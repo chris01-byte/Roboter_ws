@@ -804,9 +804,11 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
   waagerecht; gespeicherte Runden mit der alten Neigung 18,94° im TF
   werden mit waagerechter Kamera gerechnet; Kamerastart mit
   `cam_pitch:=0.0`; Nummern etwa 1 m hoch in der Öffnung zwischen zwei
-  senkrechten Kantenlinien; drei Sätze der Frage angepasst (Kamera, Nummer,
-  unterer Bildrand); neues Messwerkzeug für die Neigung aus den
-  Tiefenbildern. Rollen, Grenzen, Stufen und Kriterien unverändert.
+  senkrechten Kantenlinien; die Frage an die waagerechte Kamera angepasst
+  (Kamera, Nummer, unterer Bildrand, und in Aufgabe 1 „bis zum Boden oder
+  nach unten aus dem Foto heraus“, weil der Boden naher Öffnungen nicht im
+  Bild ist); neues Messwerkzeug für die Neigung aus den Tiefenbildern.
+  Rollen, Grenzen, Stufen und Kriterien unverändert.
 - 28.11.2026, v1.18 (Entscheidung des Projektinhabers nach KI-F11, „Ja,
   baue KI-F10 so.“): §6a Schritt 3 neu: Durchfahrt in der Mitte des freien
   Raums (gerade oder parallel zur Türachse, bis 0,15 m neben der

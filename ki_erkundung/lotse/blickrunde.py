@@ -502,7 +502,8 @@ class Blickrunde:
         (18,94°, Vorgabe von ``oak.launch.py``), stimmt er nicht: Seit die
         KI-Linie Türen im Bild erkennen lässt, sitzt die Kamera waagerecht
         (Christopher, 28.11.2026). Dann wird mit ``KAMERA_NEIGUNG_RAD``
-        gerechnet. Künstliche Runden bleiben, wie sie gezeichnet wurden.
+        gerechnet (auch bei Quelle „vorgabe“, wenn nur der LiDAR-TF fehlte).
+        Künstliche Runden bleiben, wie sie gezeichnet wurden.
         Rückgabe: ``quelle``, ``aufnahme_grad`` (``None`` ohne gespeicherte
         Montage), ``gerechnet_grad``, ``ersetzt``.
         """
@@ -511,7 +512,9 @@ class Blickrunde:
         gelesen = self._montage('boden_kamera', kamera_montage())
         gespeichert = montage.get('boden_kamera') is not None
         aufnahme = kamera_neigung(gelesen)
-        ersetzt = (gespeichert and quelle == 'tf'
+        # Eine gespeicherte Montage einer echten Aufnahme stammt immer aus dem
+        # TF; „vorgabe“ steht auch dann, wenn nur der TF des LiDAR fehlte.
+        ersetzt = (gespeichert and quelle != 'kuenstlich'
                    and abs(aufnahme - KAMERA_NEIGUNG_HAUPTLINIE_RAD) <= math.radians(1.0))
         gerechnet = KAMERA_NEIGUNG_RAD if ersetzt else aufnahme
         return {'quelle': quelle,

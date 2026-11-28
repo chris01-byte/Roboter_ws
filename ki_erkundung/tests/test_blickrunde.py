@@ -167,6 +167,7 @@ def test_fehlende_montage_faellt_auf_die_projektvorgaben_zurueck(tmp_path):
     ('tf', 0.0, False),           # Kamera mit cam_pitch:=0.0 gestartet
     ('tf', 12.0, False),          # andere Neigung: dem TF glauben
     ('kuenstlich', 18.94, False),  # künstliche Runden bleiben, wie gezeichnet
+    ('vorgabe', 18.94, True),     # nur der LiDAR-TF fehlte (Gegenprüfung 28.11.2026)
 ])
 def test_alte_neigung_der_hauptlinie_wird_durch_waagerecht_ersetzt(
         tmp_path, quelle, neigung_grad, ersetzt):

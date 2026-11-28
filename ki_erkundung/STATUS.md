@@ -17,7 +17,10 @@ zwischen zwei senkrechten Linien an ihren Kanten; drei Sätze der Frage
 angepasst; neues Werkzeug `neigung_messen.py` misst die Neigung aus den
 Tiefenbildern der Runden. **Nicht geprüft:** an echten Runden (Neigung
 messen, die KI neu fragen) und am Roboter. Die geparkte Hauptlinie rechnet
-weiter mit 18,94°.
+weiter mit 18,94°. **Achtung KI-F10:** Der Auftrag holt mit `git pull` auch
+diese Korrektur (Kamerastart, Markierung, Frage), die er nicht nennt; das
+wären zwei Verhaltensänderungen in einem Realtest. Vor einer Übergabe
+entscheidet Christopher, wie es weitergeht („Genau ein nächster Schritt“).
 
 **Stand 28.11.2026 (abends): KI-F10 gebaut, Auftrag KI-F10 erteilt.**
 Christopher: „Ja, baue KI-F10 so.“ Das Fahrwerkzeug legt die Fahrlinie
@@ -318,7 +321,11 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
    gegen den Vorlauf. Danach ein bis zwei Starts auf der Seite des
    Türblatts: gebaut am 23.11., am Roboter noch nie geprüft, kein neuer
    Code.
-6. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
+6. **Kamera waagerecht** – **gebaut 28.11.2026, spät** (Abschnitt unten):
+   Die Software rechnete mit 18,94°, die Kamera sitzt waagerecht. Vor dem
+   nächsten Realtest im Stand prüfen: Neigung aus den Tiefenbildern messen,
+   die KI an den gespeicherten Runden mit der neuen Markierung fragen.
+7. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
 
 **Christophers Ja bleibt vor jeder Fahrt.** Die frühere Zeile „Zweimal
 gelungen: Christophers Ja entfällt“ ist überholt. Vorschlag der Bewertung:
@@ -418,11 +425,14 @@ nicht geprüft.
   der Öffnung (bei waagerechter Kamera ab etwa 1 m Abstand im Bild), die
   beiden Pfosten sind senkrechte Linien vom Boden bis 2 m; früher eine
   Scheibe am Boden und eine Linie zwischen den Pfosten am Boden.
-- `lotse/frage.py`: drei Sätze (die Kamera schaut waagerecht; die Nummer als
-  Scheibe etwa 1 m hoch zwischen zwei senkrechten Linien, „beurteile, was
-  zwischen den Linien zu sehen ist“; unterer Bildrand nur noch bei sehr
-  naher Öffnung, ohne den alten Hinweis). Ein Test übersetzt die drei Sätze
-  zurück und prüft, dass der Rest byte-gleich zur Fassung vor KI-F10 ist.
+- `lotse/frage.py`: vier Stellen (die Kamera schaut waagerecht; die Nummer
+  als Scheibe etwa 1 m hoch, senkrechte Linien an den Kanten, soweit sie im
+  Foto liegen; unterer Bildrand nur noch bei sehr naher Öffnung, „über der
+  Nummer zeigt das Foto die Öffnung selbst“; in Aufgabe 1 „reicht bis zum
+  Boden oder nach unten aus dem Foto heraus, oder endet an einer
+  Fensterbank“, weil der Boden naher Öffnungen nicht im Bild ist). Ein Test
+  übersetzt sie zurück und prüft, dass der Rest byte-gleich zur Fassung vor
+  KI-F10 ist.
 - `werkzeuge/ki_lauf.py`: Kamerastart mit `cam_pitch:=0.0`.
 - Neu `werkzeuge/neigung_messen.py`: sucht in den Tiefenbildern einer Runde
   die größten Ebenen (RANSAC) und die Neigung, bei der sie senkrecht stehen;
@@ -430,6 +440,38 @@ nicht geprüft.
   Geprüft an gerenderten Räumen: bei 1 % Rauschen der Tiefe auf 0,5° genau
   (waagerecht, 18,94°, 5°, −3°, mit Verkippung zur Seite), bei 3 % innerhalb
   der Urteilsgrenze von 2°.
+
+**Gegenprüfung** (vier Prüfer: Geometrie, Markierung und Frage,
+Messwerkzeug, Einbindung; je Blickwinkel ein Widerleger): neun Befunde
+bestätigt und behoben, zwei widerlegt.
+- Frage: Der Satz zum unteren Bildrand versprach zwei Linien, die bei
+  naher Öffnung fehlen können, und der jetzt wieder richtige Hinweis „über
+  der Nummer ist die Öffnung; ist dort eine Wand, kein Ausgang“ fehlte.
+  Aufgabe 1 fragte weiter „Reicht die Öffnung bis zum Boden?“.
+- Markierung: „am Rand“ galt schon 12 Bildpunkte vor dem Rand (bei der
+  Kamera am Roboter bis 1,27 m statt bis etwa 1,1 m).
+- Alte Runden: Fehlte bei der Aufnahme nur der LiDAR-TF, stand die Quelle
+  auf „vorgabe“, und die alte Neigung blieb; jetzt wird jede echte Runde
+  mit der alten Neigung ersetzt.
+- Beispielwelt (künstliche Runden der Tests und Simulation): Boden ab dem
+  Horizont der geneigten Kamera gezeichnet.
+- Messwerkzeug: Zeigten alle Ebenen in dieselbe Richtung, lieferte die
+  gemeinsame Suche von Neigung und Seite ein eindeutiges, aber falsches
+  Paar, bei 18,94° auch „passt zu waagerecht“. Jetzt zuerst ohne Seite; die
+  Seite nur, wenn zwei Wandrichtungen sie festlegen; nur Wände von der
+  Seite: „nicht bestimmbar“. Über alle Runden zusammen wuchs der Speicher
+  mit der Zahl der Ebenen (Gefahr für den Jetson); jetzt in Blöcken, fest
+  etwa 30 MB. Ein kaputtes Tiefenbild brach das Werkzeug ab; jetzt zählt
+  es als unlesbar.
+- KI-F10 würde die Korrektur ungenannt mitnehmen (siehe oben).
+- Widerlegt: „seitlich oft nur eine Kante im Bild“ (die Geometrie stimmt;
+  der Fragetext sagt jetzt „soweit sie im Foto liegen“) und „AGENTS.md nennt
+  18,94°“ (nicht durch diese Änderung verursacht; die Zeile ist trotzdem
+  berichtigt, mit Verweis auf das Projektgedächtnis).
+- Bestätigt richtig: Vorzeichen der Neigung (positives `cam_pitch` heißt
+  nach unten; die Kette aus URDF-Winkeln, Montage und optischem Rahmen
+  nachgebaut), `cam_pitch:=0.0` wirkt nur auf den TF der Kamera, die
+  Trennung der KI-Linie hält.
 
 **Nicht geprüft:** an den echten Runden und am Roboter. Ob die Runden
 Tiefenbilder enthalten, hängt davon ab, ob der Relay sie lieferte.
@@ -2117,8 +2159,11 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Den [Auftrag KI-F10](AUFTRAG.md) am Jetson ausführen lassen, sobald
-Christopher ihn übergibt: Teil A im Stand an den gespeicherten Runden aus
-KI-F11 (Lauf 1 gegen den Vorlauf; die KI mit und ohne den Schalter „nur
-türbreite Nummern“), Teil B dreimal vom Fensterplatz mit der mittigen
-Fahrlinie und dem Wiederfinden in Stufen.
+Christopher sagt, ob der Auftrag KI-F10 schon am Jetson läuft. Läuft er,
+endet er auf dem Stand, den er geholt hat (ohne die Kamerakorrektur). Läuft
+er nicht, wird er nicht in dieser Fassung übergeben: Er würde die
+Kamerakorrektur ungenannt mitnehmen. In beiden Fällen ist der Vorschlag ein
+kurzer Auftrag im Stand, ohne Motoren: die Neigung aus den Tiefenbildern der
+gespeicherten Runden messen (`neigung_messen.py`) und die KI an den Runden
+aus KI-F11 und vom 28.11. abends mit der neuen Markierung neu fragen; danach
+KI-F10 mit nachgeführtem Auftrag.

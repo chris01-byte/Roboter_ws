@@ -111,6 +111,68 @@ def test_eine_einzelne_wand_von_vorn_reicht_fuer_die_neigung():
     assert e['seite_grad'] is None
 
 
+def ebenen_einer_wand(neigung_grad, wand_grad, anzahl=1, gewicht=1000.0):
+    """Richtungen einer senkrechten Wand, die ``wand_grad`` neben der Blickrichtung
+    steht, im Kamerarahmen einer um ``neigung_grad`` geneigten Kamera."""
+    r = kamera_montage(neigung_rad=math.radians(neigung_grad))[:3, :3]
+    a = math.radians(wand_grad)
+    n = r.T @ np.array([math.cos(a), math.sin(a), 0.0])
+    return np.tile(n, (anzahl, 1)), np.full(anzahl, gewicht)
+
+
+@pytest.mark.parametrize('wand_grad', [0.0, 40.0, 60.0, 75.0])
+def test_eine_einzige_wandrichtung_gibt_keine_falsche_seite(wand_grad):
+    """Gegenprüfung 28.11.2026: Zeigen alle Ebenen in dieselbe Richtung, lieferte die
+    gemeinsame Suche ein eindeutiges, aber falsches Paar (bei 18,94° auch
+    „passt zu waagerecht“). Jetzt: Neigung richtig, Seite nicht bestimmt."""
+    richtungen, gewichte = ebenen_einer_wand(18.94, wand_grad, anzahl=5)
+    e = nm.neigung_schaetzen(richtungen, gewichte)
+    assert e['neigung_grad'] == pytest.approx(18.94, abs=0.1)
+    assert e['seite_grad'] is None
+    assert nm.urteil(e).startswith('passt zur alten Neigung')
+
+
+def test_nur_waende_von_der_seite_sind_nicht_bestimmbar():
+    richtungen, gewichte = ebenen_einer_wand(18.94, 90.0, anzahl=5)
+    e = nm.neigung_schaetzen(richtungen, gewichte)
+    assert not e['bestimmt']
+    assert nm.urteil(e).startswith('nicht bestimmbar')
+
+
+def test_zwei_wandrichtungen_bestimmen_auch_die_seite():
+    a, ga = ebenen_einer_wand(5.0, 0.0)
+    b, gb = ebenen_einer_wand(5.0, 70.0)
+    e = nm.neigung_schaetzen(np.vstack([a, b]), np.concatenate([ga, gb]))
+    assert e['neigung_grad'] == pytest.approx(5.0, abs=0.1)
+    assert e['seite_grad'] == pytest.approx(0.0, abs=0.1)
+
+
+def test_viele_ebenen_ohne_grossen_speicher():
+    """Gegenprüfung: Das ganze Feld je Ebene brauchte 0,8 MB; über alle Runden
+    zusammen (Tausende Ebenen) drohte dem Jetson der Speicher auszugehen."""
+    import tracemalloc
+    rng = np.random.default_rng(3)
+    winkel = rng.uniform(0, 360, 6000)
+    teile = [ebenen_einer_wand(2.0, w) for w in winkel]
+    richtungen = np.vstack([r for r, _ in teile])
+    gewichte = np.concatenate([g for _, g in teile])
+    tracemalloc.start()
+    e = nm.neigung_schaetzen(richtungen, gewichte)
+    _, spitze = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert spitze < 60e6
+    assert e['neigung_grad'] == pytest.approx(2.0, abs=0.1)
+
+
+def test_kaputtes_tiefenbild_zaehlt_als_unlesbar(tmp_path):
+    ordner = schreibe_runde(
+        tmp_path / 'r', 'r', KAMERA, [b'jpeg', b'jpeg'], [None, None], [0.0, 1.0],
+        tiefen=[als_png(tiefe_im_raum(kamera_montage())), b'\x89PNG\r\n\x1a\nkaputt'],
+        boden_kamera=kamera_montage(), boden_lidar=lidar_montage(), montage_quelle='tf')
+    messung = nm.runde_messen(Blickrunde.lade(ordner))
+    assert messung['mit_tiefe'] == 1 and messung['unlesbar'] == 1
+
+
 def test_ohne_tiefenbilder_kein_urteil():
     e = nm.neigung_schaetzen(np.zeros((0, 3)), np.zeros(0))
     assert e['neigung_grad'] is None

@@ -29,7 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lotse.blickrunde import scan_als_dict, schreibe_runde  # noqa: E402
 from lotse.geometrie import (Kamera, drehung_z, invertiere,  # noqa: E402
-                             kamera_montage, lidar_montage, transformiere)
+                             kamera_montage, kamera_neigung, lidar_montage,
+                             transformiere)
 
 Strecke = Tuple[float, float, float, float]
 
@@ -168,8 +169,9 @@ def foto(flaechen: Sequence[dict], kamera: Kamera, x: float, y: float,
     kamera_welt = invertiere(welt_boden @ kamera_montage())
     bild = Image.new('RGB', (kamera.breite, kamera.hoehe), (120, 125, 130))
     zeichner = ImageDraw.Draw(bild)
-    # Boden: alles unter dem Horizont
-    horizont = kamera.cy - kamera.fy * math.tan(0.3306)
+    # Boden: alles unter dem Horizont (aus der Neigung der Montage, mit der
+    # gezeichnet wird; seit 28.11.2026 waagerecht)
+    horizont = kamera.cy - kamera.fy * math.tan(kamera_neigung(kamera_montage()))
     zeichner.rectangle([0, max(0, horizont), kamera.breite, kamera.hoehe],
                        fill=(196, 178, 150))
     stand = np.array([x, y])

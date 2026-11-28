@@ -67,7 +67,8 @@ def test_erst_einordnen_dann_waehlen_und_lieber_keine_wahl():
     assert reihenfolge.index('kandidaten') < reihenfolge.index('begruendung') \
         < reihenfolge.index('wahl')
     assert 'sicherheit' in frage.schema['properties']['kandidaten']['items']['required']
-    for satz in ('Reicht die Öffnung bis zum Boden?', 'Lieber keine Wahl als eine falsche',
+    for satz in ('Reicht die Öffnung bis zum Boden oder nach unten aus dem Foto',
+                 'Lieber keine Wahl als eine falsche',
                  'Ein Fenster ist nie ein Ausgang.', 'von 0 (geraten) bis 1 (eindeutig)',
                  'fenster = Fenster, auch mit Rollo'):
         assert satz in frage.text, satz
@@ -116,9 +117,10 @@ def test_nahe_oeffnung_am_unteren_bildrand_wird_erklaert():
     assert '| geradeaus | B1 (unterer Bildrand)\n' in frage.text
     assert '| 20° rechts | B1\n' in frage.text
     assert 'so nah am Roboter, dass ihre Mitte unter dem Foto liegt' in frage.text
-    # Der Hinweis „über der Nummer liegt, was hinter der Öffnung ist“ galt für eine
-    # nach unten geneigte Kamera; die Kamera sitzt waagerecht (28.11.2026).
-    assert 'über der Nummer' not in frage.text
+    # Bei waagerechter Kamera stehen senkrechte Kanten senkrecht: Über einer Nummer
+    # am unteren Rand ist die Öffnung selbst (Kamera waagerecht, 28.11.2026).
+    assert 'Über der Nummer zeigt das Foto die Öffnung selbst' in frage.text
+    assert 'Ist dort eine Wand, ist es kein Ausgang' in frage.text
     ohne = baue_frage([nah], 1, {1: [1]}, vollstaendig=False)
     assert 'unterer Bildrand' not in ohne.text
 
@@ -145,15 +147,34 @@ ALTE_SAETZE = [
      'Boden siehst du erst einige Meter entfernt.',
      'Die Kamera sitzt 1,34 m hoch und schaut leicht nach unten: Du siehst den Boden und '
      'den unteren Teil von Wänden, Türen und Möbeln, keine Decke.'),
-    ('Im Foto steht sie als weiße Scheibe mitten in der Öffnung, etwa 1 m über dem Boden, '
-     'zwischen zwei senkrechten Linien an ihren Kanten; beurteile, was zwischen den Linien '
-     'zu sehen ist. Dieselbe Nummer steht in der Skizze.',
+    ('Im Foto steht sie als weiße Scheibe mitten in der Öffnung, etwa 1 m über dem Boden; '
+     'senkrechte Linien zeigen ihre Kanten, soweit sie im Foto liegen. Beurteile, was '
+     'dazwischen und um die Scheibe zu sehen ist. Dieselbe Nummer steht in der Skizze.',
      'Sie steht im Foto als weiße Scheibe am Boden der Öffnung und in der Skizze.'),
     ('Steht eine Nummer am unteren Bildrand, liegt die Öffnung so nah am Roboter, dass '
-     'ihre Mitte unter dem Foto liegt. Die beiden Linien zeigen trotzdem ihre Kanten.',
+     'ihre Mitte unter dem Foto liegt; ihre Kanten können außerhalb des Fotos liegen. '
+     'Über der Nummer zeigt das Foto die Öffnung selbst. Ist dort eine Wand, ist es kein '
+     'Ausgang.',
      'Steht eine Nummer am unteren Bildrand, liegt die Öffnung näher am Roboter, als das '
      'Foto reicht: Ihr Boden ist nicht im Bild. Das Foto zeigt über der Nummer, was '
      'hinter der Öffnung liegt. Ist dort eine Wand, ist es kein Ausgang.'),
+    # Aufgabe 1: Bei waagerechter Kamera liegt der Boden naher Öffnungen unter dem Foto
+    # (Gegenprüfung 28.11.2026).
+    ('Reicht die Öffnung bis zum Boden oder nach unten aus dem Foto heraus, oder endet sie '
+     'unten an einer Fensterbank? Was ist dahinter: ein Raum oder Flur, draußen, Glas, ein '
+     'Rollo, ein Möbel? Die Arten: tuer_offen = offene Zimmertür, reicht bis zum Boden '
+     'oder unten aus dem Foto, dahinter ein anderer Raum oder Flur; tuer_geschlossen = '
+     'Tür, aber geschlossen; durchgang = offener Durchgang ohne Tür, reicht bis zum Boden '
+     'oder unten aus dem Foto; fenster = Fenster, auch mit Rollo, Jalousie oder Vorhang, '
+     'endet unten meist an einer Fensterbank, dahinter ist draußen; glas = Glastür oder '
+     'Glasscheibe bis zum Boden oder unten aus dem Foto;',
+     'Reicht die Öffnung bis zum Boden? Was ist dahinter: ein Raum oder Flur, draußen, '
+     'Glas, ein Rollo, ein Möbel? Die Arten: tuer_offen = offene Zimmertür, reicht bis zum '
+     'Boden, dahinter ein anderer Raum oder Flur; tuer_geschlossen = Tür, aber '
+     'geschlossen; durchgang = offener Durchgang ohne Tür, reicht bis zum Boden; fenster '
+     '= Fenster, auch mit Rollo, Jalousie oder Vorhang, beginnt meist erst über dem Boden '
+     'an einer Fensterbank, dahinter ist draußen; glas = Glastür oder Glasscheibe bis zum '
+     'Boden;'),
 ]
 
 
@@ -168,6 +189,7 @@ def test_neue_saetze_stehen_in_der_frage():
     for neu, _ in ALTE_SAETZE:
         assert neu in frage.text
     assert 'leicht nach unten' not in frage.text and 'am Boden der Öffnung' not in frage.text
+    assert 'Reicht die Öffnung bis zum Boden?' not in frage.text
 
 
 def test_ohne_schalter_bleibt_die_frage_wie_bisher():

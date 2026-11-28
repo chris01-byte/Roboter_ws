@@ -64,9 +64,10 @@ SEITE_GRAD = np.arange(-5.0, 5.0 + 1e-9, 0.1)
 # viel der Ebenenpunkte muss bei ihr senkrecht stehen.
 PASST_GRAD = 2.0
 DEUTLICH_ANTEIL = 0.3
-# So viel der Ebenenpunkte muss auf seitlich gesehenen Ebenen liegen, damit
-# die Verkippung zur Seite bestimmt wird.
-SEITLICH_ANTEIL = 0.1
+# Mindestens so stark müssen die Ebenen im Mittel (Quadrat) auf die Neigung
+# antworten (und für die Seite in beiden Richtungen), sonst gilt sie als nicht
+# bestimmt: 0,05 heißt etwa eine Wand, die höchstens 77° schräg gesehen wird.
+BESTIMMT = 0.05
 
 
 def tiefe_lesen(daten: bytes) -> np.ndarray:
@@ -159,14 +160,40 @@ def anteil_senkrecht(richtungen: np.ndarray, gewichte: np.ndarray, neigung_rad: 
     return float(np.sum(gewichte[senkrecht]) / np.sum(gewichte))
 
 
-def _bestes(richtungen: np.ndarray, gewichte: np.ndarray, seiten_grad: np.ndarray):
-    """(Neigung, Seite) in rad mit dem kleinsten gekappten Maß über das Raster."""
-    w, s = np.meshgrid(np.radians(NEIGUNGEN_GRAD), np.radians(seiten_grad), indexing='ij')
-    oben = oben_im_kamerarahmen(w, s).reshape(-1, 3)
+def _mass(richtungen: np.ndarray, gewichte: np.ndarray, oben: np.ndarray) -> np.ndarray:
+    """Je Kandidat für „oben“ das gekappte, gewichtete Maß; in Blöcken gerechnet,
+    damit der Speicher nicht mit der Zahl der Ebenen wächst."""
     kappe = math.sin(math.radians(KAPPE_GRAD)) ** 2
-    mass = np.minimum((richtungen @ oben.T) ** 2, kappe).T @ gewichte
-    i = int(np.argmin(mass / float(np.sum(gewichte))))
+    mass = np.zeros(len(oben))
+    for anfang in range(0, len(richtungen), 32):      # je Block etwa 13 MB
+        teil = richtungen[anfang:anfang + 32]
+        mass += np.minimum((teil @ oben.T) ** 2, kappe).T @ gewichte[anfang:anfang + 32]
+    return mass / float(np.sum(gewichte))
+
+
+def _bestes(richtungen: np.ndarray, gewichte: np.ndarray, seiten_grad: np.ndarray):
+    """(Neigung, Seite) in rad mit dem kleinsten Maß über das Raster."""
+    w, s = np.meshgrid(np.radians(NEIGUNGEN_GRAD), np.radians(seiten_grad), indexing='ij')
+    i = int(np.argmin(_mass(richtungen, gewichte, oben_im_kamerarahmen(w, s).reshape(-1, 3))))
     return float(w.reshape(-1)[i]), float(s.reshape(-1)[i])
+
+
+def _bestimmtheit(richtungen: np.ndarray, gewichte: np.ndarray, neigung: float) -> np.ndarray:
+    """2x2: wie stark die (fast) senkrechten Ebenen auf Neigung und Seite antworten.
+
+    Eintrag [0, 0] klein: nur Ebenen von der Seite, die Neigung ist nicht
+    bestimmt. Kleinster Eigenwert klein: alle Ebenen zeigen in dieselbe
+    Richtung, Neigung und Seite lassen sich nicht trennen.
+    """
+    nah = np.abs(richtungen @ oben_im_kamerarahmen(neigung, 0.0)) \
+        < math.sin(math.radians(KAPPE_GRAD))
+    g = gewichte[nah]
+    if len(g) == 0 or float(np.sum(g)) <= 0:
+        return np.zeros((2, 2))
+    n = richtungen[nah]
+    ableitungen = np.column_stack([n @ np.array([0.0, math.sin(neigung), -math.cos(neigung)]),
+                                   n[:, 0]])
+    return (ableitungen.T * g) @ ableitungen / float(np.sum(g))
 
 
 def neigung_schaetzen(richtungen: np.ndarray, gewichte: np.ndarray) -> dict:
@@ -174,43 +201,47 @@ def neigung_schaetzen(richtungen: np.ndarray, gewichte: np.ndarray) -> dict:
 
     Maß je Kandidat: Summe der Punkte je Ebene mal dem Quadrat ihrer Abweichung
     von senkrecht, gekappt bei ``KAPPE_GRAD`` (so stören Boden und Tischplatten
-    nicht). Die Verkippung zur Seite wird nur angegeben, wenn Ebenen von der
-    Seite zu sehen sind (``seite_grad`` sonst ``None``; eine Wand von vorn legt
-    sie nicht fest, die Neigung aber schon).
+    nicht). Gerechnet wird zuerst ohne Verkippung zur Seite (die KI-Linie
+    nimmt keine an). Nur wenn Ebenen aus zwei Richtungen sie festlegen, werden
+    Neigung und Seite gemeinsam gesucht (Gegenprüfung 28.11.2026: zeigen alle
+    Ebenen in dieselbe Richtung, liefert die gemeinsame Suche ein eindeutiges,
+    aber falsches Paar).
 
-    Rückgabe: ``neigung_grad`` (nach unten positiv), ``seite_grad``,
-    ``anteil`` (Ebenenpunkte senkrecht bei der Schätzung), ``anteil_waagerecht``
-    (bei 0°), ``anteil_alt`` (bei 18,94°), ``deutlich``, ``ebenen``.
+    Rückgabe: ``neigung_grad`` (nach unten positiv), ``seite_grad`` (``None``,
+    wenn nicht bestimmt), ``bestimmt`` (die Neigung ist durch Ebenen von vorn
+    festgelegt), ``anteil`` (Ebenenpunkte senkrecht bei der Schätzung),
+    ``anteil_waagerecht`` (bei 0°), ``anteil_alt`` (bei 18,94°), ``deutlich``,
+    ``ebenen``.
     """
     richtungen = np.asarray(richtungen, dtype=float).reshape(-1, 3)
     gewichte = np.asarray(gewichte, dtype=float).reshape(-1)
     ergebnis = {'ebenen': int(len(richtungen))}
-    if len(richtungen) == 0:
-        return {**ergebnis, 'neigung_grad': None, 'seite_grad': None, 'anteil': 0.0,
-                'anteil_waagerecht': 0.0, 'anteil_alt': 0.0, 'deutlich': False}
-    neigung, seite = _bestes(richtungen, gewichte, SEITE_GRAD)
-    # Die Verkippung zur Seite legen nur Ebenen fest, die von der Seite zu sehen
-    # sind (Richtung mit großem Anteil quer zum Bild); sonst ohne sie rechnen.
-    senkrecht = (np.abs(richtungen @ oben_im_kamerarahmen(neigung, seite))
-                 < math.sin(math.radians(SENKRECHT_GRAD)))
-    seitlich = float(np.sum(gewichte[senkrecht & (np.abs(richtungen[:, 0]) >= 0.5)]))
-    if seitlich < SEITLICH_ANTEIL * float(np.sum(gewichte)):
-        neigung, _ = _bestes(richtungen, gewichte, np.array([0.0]))
-        seite = None
+    if len(richtungen) == 0 or float(np.sum(gewichte)) <= 0:
+        return {**ergebnis, 'neigung_grad': None, 'seite_grad': None, 'bestimmt': False,
+                'anteil': 0.0, 'anteil_waagerecht': 0.0, 'anteil_alt': 0.0,
+                'deutlich': False}
+    neigung, _ = _bestes(richtungen, gewichte, np.array([0.0]))
+    feld = _bestimmtheit(richtungen, gewichte, neigung)
+    bestimmt = bool(feld[0, 0] >= BESTIMMT)
+    seite: Optional[float] = None
+    if bestimmt and float(np.linalg.eigvalsh(feld)[0]) >= BESTIMMT:
+        neigung, seite = _bestes(richtungen, gewichte, SEITE_GRAD)
     anteil = anteil_senkrecht(richtungen, gewichte, neigung, seite or 0.0)
     return {**ergebnis,
             'neigung_grad': math.degrees(neigung),
             'seite_grad': None if seite is None else math.degrees(seite),
-            'anteil': anteil,
+            'bestimmt': bestimmt, 'anteil': anteil,
             'anteil_waagerecht': anteil_senkrecht(richtungen, gewichte, 0.0),
             'anteil_alt': anteil_senkrecht(richtungen, gewichte, KAMERA_NEIGUNG_HAUPTLINIE_RAD),
-            'deutlich': bool(anteil >= DEUTLICH_ANTEIL)}
+            'deutlich': bool(bestimmt and anteil >= DEUTLICH_ANTEIL)}
 
 
 def urteil(schaetzung: dict) -> str:
     w = schaetzung.get('neigung_grad')
     if w is None:
         return 'nicht messbar (keine brauchbaren Tiefenbilder)'
+    if not schaetzung.get('bestimmt', True):
+        return 'nicht bestimmbar (nur Flächen von der Seite gesehen)'
     if not schaetzung['deutlich']:
         return 'kein deutliches Ergebnis (zu wenige senkrechte Flächen im Bild)'
     alt = math.degrees(KAMERA_NEIGUNG_HAUPTLINIE_RAD)
@@ -229,7 +260,7 @@ def _grad(wert: Optional[float], stellen: int = 1) -> str:
 
 def _seite(wert: Optional[float]) -> str:
     if wert is None:
-        return 'zur Seite nicht bestimmbar, nur Flächen von vorn'
+        return 'zur Seite nicht bestimmt'
     return f'zur Seite {_grad(wert)}'
 
 
@@ -246,7 +277,7 @@ def runde_messen(runde: Blickrunde) -> dict:
             continue
         try:
             tiefe = tiefe_lesen((runde.ordner / name).read_bytes())
-        except (OSError, ValueError):
+        except (OSError, ValueError, SyntaxError):   # PIL meldet kaputte PNG auch so
             fehler += 1
             continue
         mit_tiefe += 1

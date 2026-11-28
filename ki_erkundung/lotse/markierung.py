@@ -167,8 +167,8 @@ def marken_fuer_bild(oeffnungen: Sequence[Oeffnung], gier_rad: float,
 
     Eine Öffnung zählt als „im Bild“, wenn ihre Mitte in ``MARKE_HOEHE_M``
     Höhe waagerecht im Bild liegt. Liegt diese Stelle unterhalb des Bildes
-    (die Öffnung ist näher als etwa 1 m), wird die Nummer an den unteren
-    Bildrand gesetzt und als ``am_rand`` vermerkt. ``kanten_uv``: die beiden
+    (die Öffnung ist näher als etwa 1 m vor der Kamera), wird die Nummer an
+    den unteren Bildrand gesetzt und als ``am_rand`` vermerkt. ``kanten_uv``: die beiden
     senkrechten Kanten als Linienzüge (je ``None``, wenn nicht abzubilden).
     """
     marken = []
@@ -189,7 +189,10 @@ def marken_fuer_bild(oeffnungen: Sequence[Oeffnung], gier_rad: float,
                 continue
         if not (rand_px <= u <= kamera.breite - 1 - rand_px):
             continue
-        am_rand = v > kamera.hoehe - 1 - rand_px
+        # Nur, wenn die Stelle wirklich unter dem Bild liegt; die Scheibe wird
+        # trotzdem mit ``rand_px`` Abstand zum Rand gezeichnet (Gegenprüfung
+        # 28.11.2026: vorher galt schon 12 Bildpunkte vor dem Rand „am Rand“).
+        am_rand = v > kamera.hoehe - 1
         marken.append({
             'nr': o.nr, 'u': u,
             'v': min(max(v, rand_px), kamera.hoehe - 1 - rand_px),

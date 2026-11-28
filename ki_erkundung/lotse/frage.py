@@ -179,8 +179,9 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
         zeilen.append(
             f'Der Laser hat {len(oeffnungen)} Öffnung(en) vermessen. Jede hat '
             'eine Nummer. Im Foto steht sie als weiße Scheibe mitten in der '
-            'Öffnung, etwa 1 m über dem Boden, zwischen zwei senkrechten Linien an '
-            'ihren Kanten; beurteile, was zwischen den Linien zu sehen ist.'
+            'Öffnung, etwa 1 m über dem Boden; senkrechte Linien zeigen ihre '
+            'Kanten, soweit sie im Foto liegen. Beurteile, was dazwischen und um '
+            'die Scheibe zu sehen ist.'
             + (' Dieselbe Nummer steht in der Skizze.' if mit_skizze else '')
             + ' Richtungen beziehen sich auf B1.')
         zeilen.append('')
@@ -200,8 +201,10 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
                 f'{richtung_text(o.richtung_grad)} | {bilder}'.replace('.', ','))
         if any(unten.get(int(o.nr)) for o in oeffnungen):
             zeilen += ['', 'Steht eine Nummer am unteren Bildrand, liegt die Öffnung '
-                       'so nah am Roboter, dass ihre Mitte unter dem Foto liegt. Die '
-                       'beiden Linien zeigen trotzdem ihre Kanten.']
+                       'so nah am Roboter, dass ihre Mitte unter dem Foto liegt; ihre '
+                       'Kanten können außerhalb des Fotos liegen. Über der Nummer zeigt '
+                       'das Foto die Öffnung selbst. Ist dort eine Wand, ist es kein '
+                       'Ausgang.']
         if len(waehlbar) + len(nicht_tuerbreit) < len(angeboten):
             zeilen += ['', 'Nummern, die in keinem Foto stehen, kennt nur der Laser. Du '
                        'kannst sie nicht beurteilen: Ordne sie als unklar ein und wähle '
@@ -218,14 +221,16 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
         '',
         'Aufgabe:',
         '1. Ordne jede Nummer aus der Tabelle ein (kandidaten, art). Schau dazu '
-        'bei jeder Nummer: Reicht die Öffnung bis zum Boden? Was ist dahinter: '
-        'ein Raum oder Flur, draußen, Glas, ein Rollo, ein Möbel? Die Arten: '
-        'tuer_offen = offene Zimmertür, reicht bis zum Boden, dahinter ein '
-        'anderer Raum oder Flur; tuer_geschlossen = Tür, aber geschlossen; '
-        'durchgang = offener Durchgang ohne Tür, reicht bis zum Boden; '
-        'fenster = Fenster, auch mit Rollo, Jalousie oder Vorhang, beginnt meist '
-        'erst über dem Boden an einer Fensterbank, dahinter ist draußen; '
-        'glas = Glastür oder Glasscheibe bis zum Boden; spiegel = Spiegel; '
+        'bei jeder Nummer: Reicht die Öffnung bis zum Boden oder nach unten aus '
+        'dem Foto heraus, oder endet sie unten an einer Fensterbank? Was ist '
+        'dahinter: ein Raum oder Flur, draußen, Glas, ein Rollo, ein Möbel? Die '
+        'Arten: tuer_offen = offene Zimmertür, reicht bis zum Boden oder unten aus '
+        'dem Foto, dahinter ein anderer Raum oder Flur; tuer_geschlossen = Tür, '
+        'aber geschlossen; durchgang = offener Durchgang ohne Tür, reicht bis zum '
+        'Boden oder unten aus dem Foto; fenster = Fenster, auch mit Rollo, '
+        'Jalousie oder Vorhang, endet unten meist an einer Fensterbank, dahinter '
+        'ist draußen; glas = Glastür oder Glasscheibe bis zum Boden oder unten '
+        'aus dem Foto; spiegel = Spiegel; '
         'moebel = an der Nummer steht ein Möbelstück (Regal, Schrank, Stuhl, '
         'Tisch); moebelspalt = Lücke zwischen oder neben Möbeln; '
         'nische = Nische, Schrank oder Sackgasse; wand = die Nummer steht auf '

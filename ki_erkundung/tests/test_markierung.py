@@ -64,6 +64,17 @@ def test_nahe_oeffnung_steht_am_unteren_bildrand():
                                 KAMERA)[0]['am_rand']
 
 
+def test_am_rand_erst_wenn_die_stelle_unter_dem_bild_liegt():
+    """Mit dem Bild am Roboter (320 x 180, 63,9°): Die Stelle 1 m hoch liegt ab
+    etwa 0,96 m vor der Kamera im Bild. Vorher galt schon 12 Bildpunkte vor dem
+    Rand „am Rand“ (Gegenprüfung 28.11.2026)."""
+    klein = Kamera.aus_oeffnungswinkel(320, 180, 63.9)
+    assert not marken_fuer_bild([oeffnung(1, (1.2, 0.0))], 0.0, kamera_montage(),
+                                klein)[0]['am_rand']
+    marke = marken_fuer_bild([oeffnung(1, (1.05, 0.0))], 0.0, kamera_montage(), klein)[0]
+    assert marke['am_rand'] and marke['v'] <= klein.hoehe - 1
+
+
 def test_tuer_schraeg_vorn_nummer_zwischen_senkrechten_kanten():
     """Wie am Fensterplatz: Tür 1,7 m entfernt, 25° links. Bei waagerechter Kamera
     stehen die Kanten senkrecht im Bild, die Nummer zwischen ihnen in der Öffnung."""
