@@ -511,6 +511,37 @@ ein Rundblick auf der Stelle (363°); **eine Durchfahrt durch die Labortür**
 höchstens 0,050 m/s und 0,100 rad/s; nichts berührt (wo gefragt). Rückfall:
 die genannten Datenordner löschen.
 
+Nachtrag 28.11.2026, tatsächliche Wirkung von KI-F9N, KI-F9R und KI-F11
+(Berichte des Jetson-Agenten; Einzelheiten in den Archiven unter
+`ki_erkundung/archiv/`): **kein Build**, Release `kif8-20261123_2138` und
+`kif8.env` unverändert, unter `src/` seit `d61453c` nichts geändert. KI-F9N
+(24.11.) und KI-F9R (27.11.): nichts gefahren; KI-F9R ohne Stack und ohne
+Sensoren, nur gespeicherte Runden und der KI-Rechner. KI-F11 (28.11., 13:12
+bis 15:12, Arbeitskopie `9cddf94`): ein Vorlauf ohne Motorfreigabe und
+scharfe Stackstarts, alle mit `initial_scan_only:=true
+stage_drive_only:=true nahsensoren:=false`; sechs Rundblicke auf der
+Stelle; nach Christophers Ja vier Anfahrten (1,22 bis 1,46 m) und eine
+begonnene Durchfahrt (0,16 m, Halt am Nahbereichs-Halt); keine Berührung
+gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
+`~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
+`~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
+
+Stand 28.11.2026 (abends), ohne Jetson-Wirkung: Auftrag **KI-F10**
+(`ki_erkundung/AUFTRAG.md`) ist erteilt und wartet auf die Übergabe. Er
+baut nichts (Release `kif8-20261123_2138`, `kif8.env`, `src/` unverändert)
+und holt nur neue Python-Werkzeuge der KI-Linie in die Arbeitskopie. Teil A
+ohne Stack und ohne Sensoren (gespeicherte Runden, KI-Rechner). Teil B:
+Vorlauf ohne Motorfreigabe, dann drei Läufe vom Fensterplatz wie KI-F11,
+Lauf 2; **neu ist nur, welche Punkte das Werkzeug dem Erkunder schickt**
+(Fahrlinie bis 0,15 m neben der Türmitte, ein Knick an einem Punkt 1,0 bis
+1,2 m vor der Tür und bis 0,12 m seitlich, 0,30 m frei daneben, geprüft
+auch auf dem Weg, wie der Erkunder ihn fährt) und dass es die Tür nach der
+Anfahrt bis 0,50 m daneben wiederfindet (nur tiefer liegend). Bewegung wie in KI-F11 (5 cm/s, ohne Nav2, ohne
+Nahsensoren), nur nach Christophers Ja. Neu angelegt werden nur Daten unter
+`~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif10/` und
+`~/ki_trockenlauf_kif10/`. Rückfall: diese Ordner löschen; der Stand der
+Werkzeuge vor KI-F10 ist `e427271`.
+
 Davor, Stand 23.11.2026 (nachts), ohne Jetson-Wirkung: Auftrag
 **KI-F9** (`ki_erkundung/AUFTRAG.md`, die KI wählt die Tür) war erteilt und
 wartete auf die Übergabe. Er baut nichts: Release `kif8-20261123_2138` und

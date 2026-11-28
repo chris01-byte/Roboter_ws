@@ -109,7 +109,7 @@ from lotse.fahrziel import (  # noqa: E402
     ANKUNFT_M, BASIS_UEBER_BODEN_M, HINTER_DER_TUER_M, TUER_MAX_M, TUER_MIN_M, VOR_DER_TUER_M,
     abgerundet, achse_aus_karte, achse_text, anfahrt, anfahrt_im_kartenrahmen, anfahrt_text,
     aufstellung, aufstellung_hinweise, belegt_auf_dem_weg, botschaft, durchfahrt_linie,
-    ende_botschaft, erkunder_reste, erkunder_weg, freiraum_hinweise, gerade_durch_die_tuer,
+    ende_botschaft, erkunder_varianten, erkunder_weg, freiraum_hinweise, gerade_durch_die_tuer,
     geradeaus, herkunft, herkunft_text, in_den_boden, kostenkarte_text, kostenkarte_voraus,
     nah_text, pruefe_grenzen, punkt_relativ, stufe2_text, tuer_merken, tuerachse,
     weg_belegt_text, wiederfinden_stufen, wiederfinden_zeilen, wolke_xyz, zellen_um,
@@ -780,17 +780,19 @@ def main(argv=None) -> int:
             gefahren_belegt = False
             # Auch der Weg, den der Erkunder wirklich fährt (er richtet sich
             # erst ab 3,4° aus, mit bis zu 1° Rest): Gegenprüfung 28.11.2026.
-            for rest in erkunder_reste():
+            for rest, faktor, schwelle in erkunder_varianten():
                 if befund is not None:
                     break
                 gefahren = [s['nach'] for s in erkunder_weg(punkte, start=pose,
-                                                            restfehler_rad=rest)
+                                                            restfehler_rad=rest,
+                                                            laengen_faktor=faktor,
+                                                            ausrichten_rad=schwelle)
                             if s['art'] == 'fahren']
                 befund = belegt_auf_dem_weg(*raster, gefahren) if gefahren else None
                 gefahren_belegt = befund is not None
             # Er kann einen Zwischenpunkt schon 0,10 m davor als erreicht melden und
             # zielt dann von dort auf den nächsten (wie die Prüfung am Laserbild).
-            vorher = (float(pose[0]), float(pose[1]))
+            vorher, zurueck, frueh_belegt = (float(pose[0]), float(pose[1])), 0.0, False
             for i, ziel in enumerate(punkte[:-1]):
                 if befund is not None:
                     break
@@ -800,12 +802,22 @@ def main(argv=None) -> int:
                     frueh = (float(ziel[0]) - ANKUNFT_M * dx / laenge_i,
                              float(ziel[1]) - ANKUNFT_M * dy / laenge_i)
                     befund = belegt_auf_dem_weg(*raster[:-1], (*frueh, 0.0), punkte[i + 1:])
-                    gefahren_belegt = befund is not None
+                    if befund is not None:
+                        # Zählung ab dem Standplatz wie bei den anderen Prüfungen
+                        befund['strecke'] += i + 1
+                        if 'folgestrecke' in befund:
+                            befund['folgestrecke'] += i + 1
+                        befund['ab_start_m'] += zurueck + laenge_i - ANKUNFT_M
+                        frueh_belegt = True
+                zurueck += laenge_i
                 vorher = (float(ziel[0]), float(ziel[1]))
         except ValueError as grund:
             return [f'Kostenkarte auf dem Weg: {grund} – Kostenkarte passt nicht.'], False
         zeilen = [weg_belegt_text(befund, laenge)]
-        if gefahren_belegt:
+        if frueh_belegt:
+            zeilen[0] += (' (Ab der frühen Ankunft: Er kann einen Zwischenpunkt schon 0,10 m '
+                          'davor als erreicht melden und zielt dann von dort auf den nächsten.)')
+        elif gefahren_belegt:
             zeilen[0] += (' (Auf dem Weg, wie der Erkunder ihn fährt: Er richtet sich erst ab '
                           '3,4° Winkel auf einen Punkt aus; die Strecken zählen dann so.)')
         if befund is not None:

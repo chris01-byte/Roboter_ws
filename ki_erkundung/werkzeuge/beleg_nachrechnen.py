@@ -15,6 +15,9 @@ heutigen Stand nach, ohne Roboter und ohne ROS:
   Türmitte und wie viel neben ihr frei war (geplant und so, wie der Erkunder
   sie gefahren wäre).
 
+Nicht nachgerechnet werden die Kostenkarte (sie ist nicht im Beleg) und eine
+Tür, die das Werkzeug hinter einem offenen Türblatt nur geschätzt hat.
+
 Ausgegeben werden nur Maße vom Roboter aus, keine Scans, keine Karte, keine
 Koordinaten. Es wird nichts gesendet und nichts gestartet.
 
@@ -34,7 +37,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fahrziel_senden import lage_text, tabelle, vermesse, weg_text  # noqa: E402
+from fahrziel_senden import (  # noqa: E402
+    GESCHAETZT_TEXT, lage_text, nur_geschaetzt, tabelle, vermesse, weg_text,
+)
 from lotse.fahrziel import (  # noqa: E402
     FREI_NEBEN_DER_LINIE_M, HINTER_DER_TUER_M, TUER_MAX_M, TUER_MIN_M, VOR_DER_TUER_M,
     achse_aus_karte, achse_text, erkunder_frei, freiraum, gerade_linie, stufe2_text,
@@ -86,6 +91,8 @@ def nachrechnen(ordner: Path, nr: Optional[int] = None, vor_m: float = VOR_DER_T
                       'eine nennen).')
         return zeilen
     o = wahl[0]
+    if nur_geschaetzt(o):
+        zeilen.append(GESCHAETZT_TEXT + ' (Das Werkzeug fährt hier höchstens erst davor.)')
     achse = tuerachse(o.pfosten, hindernisse)
     zeilen += [lage_text(o, achse=achse), achse_text(achse),
                weg_text(o, hindernisse, vor_m, hinter_m, achse)[0],
@@ -110,6 +117,11 @@ def nachrechnen(ordner: Path, nr: Optional[int] = None, vor_m: float = VOR_DER_T
         return zeilen
     if fund['stufe'] == 2:
         zeilen.append(stufe2_text(fund))
+    if nur_geschaetzt(o2):
+        # wie durchfahrt_nach_anfahrt: durch so eine Öffnung sendet das Werkzeug nichts
+        zeilen.append('Nichts gesendet: Nach der Anfahrt ist der zweite Pfosten weiter nur '
+                      'geschätzt (Lot); durch so eine Öffnung fährt er nicht.')
+        return zeilen
     achse2 = tuerachse(o2.pfosten, hindernisse2)
     if achse2['quelle'] != 'wand' and gemerkt['quelle'] == 'wand':
         achse2 = achse_aus_karte(gemerkt, pose2)

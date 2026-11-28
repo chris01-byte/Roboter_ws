@@ -1,6 +1,20 @@
 # KI-Erkundung – aktueller Status
 
-**Stand 28.11.2026: KI-F11 ausgeführt – kein Versuch kam durch die Tür.**
+**Stand 28.11.2026 (abends): KI-F10 gebaut, Auftrag KI-F10 erteilt.**
+Christopher: „Ja, baue KI-F10 so.“ Das Fahrwerkzeug legt die Fahrlinie
+jetzt in die Mitte des freien Raums (bis 0,15 m neben der Türmitte, wenn
+nötig über einen Punkt vor der Tür parallel zur Türachse) und verlangt
+daneben 0,30 m statt 0,26 m; die Tür findet es nach der Anfahrt in Stufen
+wieder (bis 0,50 m, wenn die Messung von vorn eindeutig ist, mit Ansage).
+Getrennt davon ein Schalter, mit dem die KI nur türbreite Nummern wählen
+darf (Vorgabe aus), und zwei Prüfungen für Lauf 1 aus KI-F11. Geprüft in
+Tests mit den Zahlen aus KI-F11 und in der Simulation (Türblatt nah an der
+Linie, Start wie am Fensterplatz: hindurch, ohne Berührung). Am Roboter ist
+davon nichts gelaufen; das macht der [Auftrag KI-F10](AUFTRAG.md): erst im
+Stand an den gespeicherten Runden, dann dreimal vom Fensterplatz, mit
+Christopher in Sicht von Amadeus und Tür (Abschnitt „KI-F10 gebaut“ unten).
+
+**Davor, 28.11.2026: KI-F11 ausgeführt – kein Versuch kam durch die Tür.**
 Das neue Sehen hat seinen Teil getan: Die Tür hatte in allen sechs
 Rundblicken eine Nummer, die KI wählte sie viermal. Zweimal nannte sie die
 Tür „Wand“ und die Lücke unter dem Fenster „Tür“; der Fahrteil fährt so
@@ -9,8 +23,7 @@ des Fahrwerkzeugs, nicht an Schritt 3: Dreimal fand es die Tür nach der
 Anfahrt nicht wieder (0,37 bis 0,39 m gegen die Grenze 0,35 m, wie in KI-F9,
 2w3), und einmal ließ die Fahrlinie am Türblatt nur 1,5 cm mehr Platz, als
 der Halt des Erkunders braucht. Einmal lief der Rundblick nicht an
-(Abschnitt „KI-F11“ unten). Kein offener Auftrag; der nächste Schritt wird
-mit Christopher besprochen.
+(Abschnitt „KI-F11“ unten).
 
 **Davor, 27.11.2026 (abends): Auftrag KI-F11 erteilt – das neue Sehen am
 Roboter.** Christopher: „Ja los geht es mit KI-F11“. Wie KI-F9, mit der
@@ -238,7 +251,7 @@ fährt mit seiner Schutzkette.
 |---|---|---|---|
 | Erstes Sehen | im Stand Bild und Laser aufnehmen, die KI fragen, die Antwort prüfen | KI-0 | **erledigt** (21.11.) |
 | Blickrunde | sich selbst einmal herumdrehen; aus acht Bildern nennt die KI den Ausgang | KI-1 | **am Roboter gelungen** (21.11., eine Runde im Labor); für die Kriterien fehlen weitere Runden |
-| Die KI wählt, Amadeus fährt | zur gewählten Tür und hindurch, im nächsten Raum neu umsehen; zuerst in der Simulation, dann im Labor | KI-2, KI-3 | **in Arbeit:** Fahrteil gebaut (Etappenfahrt ohne Nav2); am Roboter gelungen: gerade Etappe (KI-F1), Ausrichten (KI-F2), drei Etappen genau auf der Linie bis kurz vor die Tür (KI-F3b); **selbst vor die Tür gestellt und hindurchgefahren (KI-F7; KI-F8: drei von drei in einem Ablauf)**; die Tür bestimmte dabei der Mensch. **Die KI wählt die Tür: am Roboter in KI-F9 einer von zwei Läufen hindurch; Ursachen und Weg in der [Bewertung](BEWERTUNG_KIF9.md); das Sehen ist repariert und an den gespeicherten Runden bestätigt (KI-F9R); als Nächstes KI-F11 am Roboter** |
+| Die KI wählt, Amadeus fährt | zur gewählten Tür und hindurch, im nächsten Raum neu umsehen; zuerst in der Simulation, dann im Labor | KI-2, KI-3 | **in Arbeit:** Fahrteil gebaut (Etappenfahrt ohne Nav2); am Roboter gelungen: gerade Etappe (KI-F1), Ausrichten (KI-F2), drei Etappen genau auf der Linie bis kurz vor die Tür (KI-F3b); **selbst vor die Tür gestellt und hindurchgefahren (KI-F7; KI-F8: drei von drei in einem Ablauf)**; die Tür bestimmte dabei der Mensch. **Die KI wählt die Tür: am Roboter in KI-F9 einer von zwei Läufen hindurch; Ursachen und Weg in der [Bewertung](BEWERTUNG_KIF9.md); das Sehen ist repariert und an den gespeicherten Runden bestätigt (KI-F9R); in KI-F11 sah die KI die Tür, das Fahren scheiterte am Werkzeug; als Nächstes KI-F10 (mittige Fahrlinie, Wiederfinden in Stufen) am Roboter** |
 | Raum für Raum | weiter, bis kein Ausgang mehr offen ist (Laborraum, Flur, Schlafzimmer) | KI-3 | offen |
 | Räume benennen, um Hilfe rufen | Raumnamen als Vorschlag in der App; Hilferuf mit Grund und Bild | KI-4 | offen |
 | Auf Zuruf | „fahr in die Küche“, „such die Tasse“ | KI-5 | offen |
@@ -248,7 +261,7 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Kein offener Auftrag.** KI-F11 ist ausgeführt (Abschnitt unten). Die Reihenfolge
+**Offener Auftrag: [KI-F10](AUFTRAG.md)** (erteilt 28.11.2026, abends). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -277,12 +290,15 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
    Fensterplatz aus KI-F9), Christophers Platz hinter Amadeus mit einem
    Schritt zum Not-Aus. Fehlschläge beim Fahren gehen mit Grund in KI-F10
    ein.
-5. **KI-F10 „Nachfassen im Stand“**, eine Verhaltensänderung: die Regeln
-   des Werkzeugs vor dem Senden (Wiederfinden in Stufen, Wegvarianten mit
-   Ansage, durch die Tür nur nach frontaler Messung mit zwei Kanten).
-   Erkunder und Schutzkette bleiben unverändert. Danach ein bis zwei Starts
-   auf der Seite des Türblatts: gebaut am 23.11., am Roboter noch nie
-   geprüft, kein neuer Code.
+5. **KI-F10 „Nachfassen im Stand“** – **gebaut 28.11.2026, Auftrag
+   erteilt** (Abschnitt „KI-F10 gebaut“ unten), eine Verhaltensänderung:
+   die Regeln des Werkzeugs vor dem Senden, mit den Zahlen aus KI-F11:
+   Fahrlinie in der Mitte des freien Raums, 0,30 m daneben, Wiederfinden in
+   Stufen. Erkunder und Schutzkette bleiben unverändert. Im Stand an den
+   gespeicherten Runden: der Schalter „nur türbreite Nummern“ und Lauf 1
+   gegen den Vorlauf. Danach ein bis zwei Starts auf der Seite des
+   Türblatts: gebaut am 23.11., am Roboter noch nie geprüft, kein neuer
+   Code.
 6. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
 
 **Christophers Ja bleibt vor jeder Fahrt.** Die frühere Zeile „Zweimal
@@ -351,6 +367,135 @@ Erkunder (21.11., `6956252`) · Bestand der Türdurchfahrten · Etappenfahrt
 gebaut und simuliert (21.11., nachts) · KI-1: erste Drehung und Blickrunde
 am Roboter (21.11., nachts).
 
+## KI-F10 gebaut – mittig durch die Tür, die Tür in Stufen wiederfinden (28.11.2026, abends)
+
+Christopher: „Ja, baue KI-F10 so.“ Gebaut nur in `ki_erkundung/`; unter
+`src/` nichts, kein Build. Erkunder und Schutzkette bleiben, wie sie sind.
+
+**Gebaut:**
+- **Fahrlinie in der Mitte des freien Raums** (`durchfahrt_linie` in
+  `lotse/fahrziel.py`): Das Werkzeug probiert Linien, die die Türlinie bis
+  0,15 m neben der Türmitte queren, in zwei Arten: gerade vom Standplatz
+  (höchstens 10° schräg zur Türachse) oder erst zu einem Punkt 1,2 m vor
+  der Türlinie und von dort **parallel zur Türachse** oder, mit dem Punkt
+  bis 0,12 m seitlich daneben, leicht schräg (der Weg dorthin höchstens
+  20° schräg; ab 10° Drehung muss am Punkt ein Kreis von 0,37 m frei sein;
+  steht er nach einer kurzen Anfahrt näher, rückt der Punkt bis 1,0 m an
+  die Tür). Der seitliche Punkt zwingt den Erkunder, sich dort neu
+  auszurichten (er richtet sich sonst erst ab 3,4° aus). Es nimmt die Linie mit dem meisten Platz links und rechts.
+  Die zweite Strecke prüft es auch von der Stelle 0,10 m vor dem Punkt
+  aus, weil der Erkunder einen Punkt so früh als erreicht meldet. Geprüft
+  und gesendet wird dieselbe Linie (an allen vier Stellen des Werkzeugs).
+- **0,30 m neben der Linie** statt 0,26 m, auch für die Anfahrt:
+  Halt-Streifen 0,255 m (die Kostenkarte übernimmt die 1-cm-Karte des
+  SLAM), 2 cm Unterschied zwischen Laser und Karte wie in KI-F11, 2,5 cm
+  Reserve. Die Prüfung der Kostenkarte auf dem Weg nimmt die halbe Zelle
+  jetzt aus der empfangenen Karte, wie der Erkunder (bei 1 cm wie bisher).
+- **Wiederfinden in Stufen:** bis 0,35 m wie bisher; sonst bis 0,50 m,
+  wenn die Messung von vorn genau eine türbreite Öffnung in der erwarteten
+  Richtung zeigt (höchstens 10° daneben, keine zweite in 30°; zwei Mitten
+  näher als 0,30 m sind dieselbe, zweimal vermessene Tür) und sie so
+  daneben liegt wie beim bekannten Fehler (mindestens 0,20 m tiefer,
+  höchstens 0,20 m seitlich), mit der Zeile „Wiedergefunden in Stufe 2: …“;
+  je Öffnung nennt das Werkzeug den Grund aus derselben Rechnung.
+- **Schalter `--nur-tuerbreit`** (Vorgabe aus) in `trockenlauf.py` und
+  `ki_tuer_waehlen.py`: Die KI darf nur 0,65 bis 0,95 m breit vermessene
+  Nummern wählen und ordnet trotzdem alle ein. Ohne Schalter ist die Frage
+  unverändert.
+- **Für den Realtest vorab:** `beleg_nachrechnen.py` rechnet an den
+  Belegen der KI-F11-Fahrten nach, was der heutige Stand nach jeder Anfahrt
+  entschieden hätte (Auftrag KI-F10, Teil A).
+- **Für Lauf 1 aus KI-F11:** `vermessung_pruefen.py` vergleicht die
+  Drehwinkel des Rundblicks mit der Odometrie; neu `lage_vergleichen.py`
+  legt die erste Aufnahme einer Blickrunde auf eine Messung im Stand und
+  sagt, ob Amadeus gleich stand oder umgestellt war. Auffällig an Lauf 1:
+  Die Tür (laut Christopher Nr. 1) stand bei „170° rechts, 1,7 m“, die Lücke
+  unter dem Fenster bei „16° rechts“; im Vorlauf vom selben Platz lag die
+  Tür 2,5 m geradeaus. Das passt zu einem um etwa 180° verdrehten
+  Rundblick oder einem umgestellten Roboter; entschieden wird es an den
+  gespeicherten Daten (Auftrag KI-F10, Teil A).
+
+**Gegenprüfung** (vier Prüfer, je ein Widerleger), wichtigster Befund:
+**Der Erkunder fährt eine leicht versetzte Linie oft gar nicht.** Er richtet
+sich auf einen Punkt erst aus, wenn der Winkel dorthin über 0,06 rad (3,4°)
+liegt, und dreht dann 0,03 rad weniger; sonst fährt er geradeaus in seiner
+Blickrichtung (`stage_drive.next_stage`). Nach der Anfahrt blickt Amadeus
+entlang der Türachse; eine um 5 cm versetzte Linie liegt nur 1 bis 3°
+schräg. Das Werkzeug prüfte nur die geplante Linie. In der ersten
+Simulationsreihe ist genau das zu sehen: Am Fensterplatz plante es gerade
+0,08 m rechts der Türmitte mit 0,30 m frei, der Erkunder fuhr geradeaus
+weiter, und die gepolsterte Kontur kam der Blattspitze bis auf 2 cm nahe
+(kein Halt, keine Berührung). **Behoben:** `erkunder_weg` bildet die
+Etappenplanung des Erkunders nach (gegen `next_stage` aus seinem Quelltext
+an 300 Zufallsfällen gleich); Laserbild und Kostenkarte werden auch entlang
+dieses Wegs geprüft, mit 0 und ±1° Rest beim Ausrichten, mit 95 % jeder Etappe (frühe Ankunft) und mit der Schwelle 0,5° tiefer und höher (sonst entschieden Bruchteile eines Grads, ob er sich ausrichtet; Befund der Nachprüfung), für Durchfahrt
+und Anfahrt, und die Linienwahl richtet sich danach. Ein Test lässt an 24
+nachgebauten Türlagen den Erkunder (mit `next_stage` und
+`obstacle_ahead_m` aus seinem Quelltext) auf einer 1-cm-Kostenkarte die
+gesendeten Punkte abfahren: In den 18 Lagen, in denen das Werkzeug sendet,
+hält er nirgends; in den 6 engsten lehnte es zunächst ab. Mit dem seitlich
+gesetzten Punkt vor der Tür (siehe oben) sendet es in allen 24, und in allen
+24 hält der Erkunder nicht (Rest beim Ausrichten bis ±1°). Weitere Befunde, behoben:
+vor einem Zwischenpunkt verlangt der Erkunder den Streifen 0,48 m weit frei
+(das Werkzeug prüfte 0,33 m); die Kostenkarte ohne Spielraum für den Rest
+beim Ausrichten; Stufe 2 nahm auch eine Öffnung 0,42 m *vor* einer richtig
+gemerkten Tür (eine Möbellücke wäre so zur Tür geworden) und zählte eine
+doppelt vermessene Tür als zwei; Meldungen an Grenzwerten; `trockenlauf.py`
+nannte die mit
+`--nur-tuerbreit` wählbaren Nummern nicht; ein Test der Frage ohne Schalter
+war eine Tautologie (jetzt Prüfsummen gegen den alten Stand). Mit der Nachbildung blieben in der Lage von Lauf 2 (Amadeus 11° schräg zur
+Tür) mit dem parallelen Weg nur 0,29 m: Ein Rest von ±1° beim ersten
+Ausrichten wirkt ohne neues Ausrichten bis in die Tür. Mit einem Punkt vor
+der Tür, der 0,12 m seitlich liegt, richtet er sich dort neu aus: je
+0,33 m, auch auf dem gefahrenen Weg. Die alte Linie ließe dort 0,25 m.
+
+**Nachprüfung** der späten Änderungen (seitlicher Punkt, neues Wiederfinden;
+zwei Prüfer, ein Widerleger; der zweite Widerleger fiel einem Neustart des
+Arbeitsrechners zum Opfer): Die Linienwahl landete gezielt auf Grenzfällen,
+in denen ein Winkel nur Bruchteile eines Grads über oder unter der Schwelle
+des Erkunders lag; jetzt zählen beide Ausgänge (Schwelle ±0,5°) und eine
+frühe Ankunft (95 % der Etappe). Die Meldung der Kostenkarte ab der frühen
+Ankunft zählte Strecke und Meter ab dem falschen Punkt; `beleg_nachrechnen.py`
+lehnte eine nur geschätzte Kante nicht wie das Fahrwerkzeug ab. Behoben.
+Bewusst so gelassen: Eine Tür, die das Werkzeug hinter einem offenen Türblatt
+nur schätzt, rechnet `beleg_nachrechnen.py` nicht nach.
+
+**An den KI-F11-Zahlen nachgerechnet (Tests):** Lage von Lauf 2 nach der
+Anfahrt nachgebaut (Blatt 0,85 m, Spitze 0,115 m zur Türmitte): alte Linie
+links 0,27 m, rechts 0,385 m (auf dem gefahrenen Weg links 0,25 m); neue
+Linie über einen Punkt 0,12 m rechts der Türmitte, durch die Türmitte, auch
+auf dem gefahrenen Weg je mindestens 0,31 m. Mit einer um 2 cm näheren Karte hielte der Erkunder an
+der alten Linie (Zelle 0,25 m neben der Mitte), an der neuen nicht. Wiederfinden mit
+0,37, 0,38 und 0,39 m daneben, 2 bis 3° neben der erwarteten Richtung:
+Stufe 2 findet die Tür; mit einer zweiten türbreiten Öffnung 20° daneben,
+0,52 m daneben, 11° daneben, 0,42 m näher statt tiefer oder 0,25 m seitlich
+nicht; eine zweimal vermessene Tür (Mitten 0,13 m) findet sie. Der Halt-Streifen des Werkzeugs
+stimmt Zelle für Zelle mit `obstacle_ahead_m` aus dem Quelltext des
+Erkunders überein (1- und 5-cm-Karte).
+
+**Simulation** (ohne Nahsensoren, Türblatt links 0,9 m in den Raum, Spitze
+12,5 cm zur Türmitte; die gerade Linie durch die Türmitte ließe dort
+0,275 m). Erste Reihe mit dem Stand ohne die Nachbildung des Erkunders,
+zweite mit ihr:
+
+| Start | erste Reihe | zweite Reihe |
+|---|---|---|
+| auf der Achse, 1,8 m vor der Tür | parallel 0,06 m rechts, 0,33/0,33 m; im Flur, keine Berührung, engste Stelle 7,8 cm | parallel 0,04 m rechts, 0,31/0,32 m; im Flur, 7,3 cm |
+| 1 m rechts der Achse, schräg (wie der Fensterplatz), ganze Kette mit gespielter KI und „ja“ | Anfahrt, wiedergefunden (Stufe 1), gerade 0,09 m rechts, 0,30/0,30 m; im Flur, 4,7 cm | Anfahrt, wiedergefunden (Stufe 1), parallel über einen Punkt 1,17 m vor der Tür (7°), 0,31/0,32 m; im Flur, 6,9 cm |
+| derselbe Start, direkt mit dem Werkzeug | gerade 0,08 m rechts, 0,30/0,31 m; **der Erkunder richtete sich nicht aus und fuhr geradeaus weiter; die gepolsterte Kontur kam der Blattspitze bis auf 2 cm** (kein Halt, keine Berührung) | parallel, 0,31/0,32 m; im Flur, 7,5 cm |
+| Anfahrt von rechts, flaches Blatt (Regression) | – | parallel 0,04 m rechts, 0,34/0,34 m; im Flur, 10 cm |
+| Tür ohne Blatt (Regression) | im Flur, 11,7 cm | gerade durch die Türmitte, 0,37/0,40 m; im Flur, 11,7 cm |
+
+Nach der Anfahrt stand Amadeus in der Simulation 1,55 m vor der Tür; bis
+zum Punkt 1,2 m davor blieben nur 0,35 m, weniger als die Mindeststrecke.
+Deshalb rückt der Punkt in diesem Fall näher an die Tür (hier 1,15 m).
+
+**Grenzen:** Am Roboter ist davon nichts gelaufen. Die Simulation stellt
+den Fehler der schrägen ersten Messung (0,36 m zu nah) nicht nach; Stufe 2
+ist nur in Tests geprüft. Am Punkt vor der Tür dreht er sich um einige Grad
+näher am Türblatt als bisher (geprüft am Laserbild und ab 10° mit dem
+Drehkreis). Der Laser sieht nichts unter 0,75 m.
+
 ## KI-F11 – das neue Sehen am Roboter (Jetson, 28.11.2026, 13:12 bis 15:12)
 
 Auftrag und Ergebnis im Archiv:
@@ -371,8 +516,11 @@ Kein Build; gefahren nur nach Christophers „ja“; keine Berührung gemeldet.
     Durchfahrt nach 0,16 m am Nahbereichs-Halt angehalten: die Türblattkante,
     belegt 0,23 m vor der Vorderkante, 0,25 m links. Die Fahrlinie ging durch
     die Türmitte und ließ links 0,27 m, rechts 0,39 m. Verlangt sind 0,26 m;
-    der Erkunder hält aber schon bei 0,255 m Halbbreite (plus Zelle). Der
-    Spielraum von 1,5 cm ist kleiner als eine Zelle der Kostenkarte.
+    der Erkunder hält aber schon, wenn eine Zelle mit ihrer Mitte 0,255 m
+    neben ihm liegt, und in der Karte lag die Kante 2 cm näher als im
+    Laserbild (0,25 statt 0,27 m). *(Berichtigt am Abend: Hier stand
+    zuerst, der Spielraum sei kleiner als eine Zelle von 5 cm; die
+    Kostenkarte übernimmt aber die 1-cm-Karte des SLAM.)*
   - **2w, 2w4, 2w5:** nach der Anfahrt nicht wiedergefunden, 0,37, 0,38 und
     0,39 m gegen die Grenze 0,35 m. Die erste Messung vom Fensterplatz, etwa
     1 m seitlich und 25° schräg, schloss die Lücke über die Wandlinie
@@ -1734,8 +1882,10 @@ KONZEPT §13.
 | `werkzeuge/ki_verbindung_ros.py` | Roboter: stellt die Frage über ROS; keine Antwort ist ein Ergebnis, kein Fehler |
 | `werkzeuge/lotse_fenster.py`, `lotse_fenster_seite.html` | KI-Rechner: Programm für den Bildschirm. Startet den Lotsen-Dienst und zeigt KI-Programm, Dienst, Roboter im Netz, die letzten Fragen mit Bildern und Antwort und das Log. Nur von diesem Rechner aus erreichbar |
 | `werkzeuge/blickrunde_aufnehmen.py`, `trockenlauf.py`, `trockenlauf_auswerten.py`, `beispielrunde_erzeugen.py` | Aufnahme, Trockenlauf (direkt oder `--ueber-ros`), Auswertung, künstliche Beispielrunde (auf Wunsch mit Türblatt) |
-| `werkzeuge/vermessung_pruefen.py`, `wahrheit_eintragen.py` | Prüftext der Vermessung zu gespeicherten Aufnahmen; Angaben des Menschen mit Lage der Nummern eintragen |
-| `lotse/fahrziel.py`, `werkzeuge/fahrziel_senden.py` | Roboter: aus der gewählten, neu vermessenen Öffnung das Fahrziel für die Etappenfahrt (Anfahrt, Durchfahrt, in einem Ablauf); mit `--wahl` die Öffnung, die die KI gewählt hat; mit `--ende` keine Fahrt |
+| `werkzeuge/vermessung_pruefen.py`, `wahrheit_eintragen.py` | Prüftext der Vermessung zu gespeicherten Aufnahmen (seit 28.11. mit den Drehwinkeln gegen die Odometrie); Angaben des Menschen mit Lage der Nummern eintragen |
+| `werkzeuge/beleg_nachrechnen.py` | An den Belegen des Fahrwerkzeugs nachrechnen, was der heutige Stand entschieden hätte (Wiederfinden, Fahrlinie, alte Linie zum Vergleich; seit 28.11.) |
+| `werkzeuge/lage_vergleichen.py` | Stand Amadeus beim Rundblick wie bei einer Messung vorher? Erste Aufnahme der Runde gegen einen Beleg des Fahrwerkzeugs; nur Winkel, Abstände, Anteile (seit 28.11.) |
+| `lotse/fahrziel.py`, `werkzeuge/fahrziel_senden.py` | Roboter: aus der gewählten, neu vermessenen Öffnung das Fahrziel für die Etappenfahrt (Anfahrt, Durchfahrt in der Mitte des freien Raums, in einem Ablauf; Wiederfinden in Stufen); mit `--wahl` die Öffnung, die die KI gewählt hat; mit `--ende` keine Fahrt |
 | `lotse/wahl.py`, `werkzeuge/ki_tuer_waehlen.py` | Roboter, nach dem Rundblick: die KI fragen und die geprüfte Wahl mit dem Ort der Öffnung in der Karte in eine Wahl-Datei schreiben (bleibt auf dem Roboter); fährt nicht |
 | `werkzeuge/sucher.py` | Jetson: das Kamerabild live in einem gewöhnlichen Browserfenster, zum Hinstellen für eine Ansicht. Liest nur mit, speichert nichts, endet von selbst |
 
@@ -1791,6 +1941,7 @@ KONZEPT §13.
 | 24.11.2026 | Sehen ohne Roboter repariert (Schritt 3 nach KI-F9) | Entwicklungsumgebung, 9000 Zufallszimmer, nachgestellte Fälle „nahe Tür“, „naher Durchgang“, „offenes Blatt“, Simulation | `8a15a11`, `7bb2deb` und Nachtrag; Scheinlücken 64 → 0, Türen 5395 → 5419 (27 gewonnen, 3 verloren); nahe Türen, Durchgänge und Türen mit Blatt wie vor Schritt 3; zwei Gegenprüfungen; drei Simulationen bis in den Flur ohne Berührung; Abschnitt „Sehen repariert“ |
 | 27.11.2026 | **KI-F9R** | Jetson, 19 gespeicherte Runden, KI-Rechner (`qwen3.5:9b`), ohne Sensoren und Motoren | Tests 433; Lauf 2: Tür angeboten und gewählt (alt: Fensterlücke gewählt); nichts verloren; K0-1 richtig 13 → 14 von 16; eine neue Fehlwahl in `labor_tuer_seite_nah`; Torwächter 86 von 88 sauber; G-1 trifft nicht zu (V-2, K-2); Einzelheiten im Archiv |
 | 28.11.2026 | **KI-F11** | Jetson, Laborraum, mit Christopher (Funk-Not-Halt, anderer Raum) | kein Build; Tests 433; Vorlauf mit `messen` und Beleg; Tür in 6 von 6 Rundblicken angeboten, von der KI 4-mal gewählt; 4 Fahrten nach Ja, keine hindurch (einmal Türblatt am Nahbereichs-Halt, dreimal nicht wiedergefunden 0,37–0,39 m); G-1 und G-2 treffen nicht zu; Einzelheiten im Archiv |
+| 28.11.2026 | KI-F10 gebaut | Entwicklungsumgebung, Simulation | `82facd5` bis `b6a3751` und Nachtrag; Tests ohne ROS 464 bestanden, 3 übersprungen; mit ROS 2 Jazzy 483 bestanden; Lauf-2-Lage nachgebaut (alt 0,27/0,385 m, auf dem gefahrenen Weg 0,25 m; neu je 0,33 m); Nachbildung des Erkunders gleich `next_stage`; 24 Türlagen mit dem Erkunder aus seinem Quelltext ohne Halt; Wiederfinden mit 0,37 bis 0,39 m in Stufe 2; Halt-Streifen Zelle für Zelle gleich dem Erkunder; drei Simulationsreihen mit Türblatt nah an der Linie, jede Fahrt im Flur, keine Berührung (zuletzt engste Stelle 7,6 bis 14,2 cm); Gegenprüfung und Nachprüfung; Abschnitt „KI-F10 gebaut“ |
 
 **Gemessen an der künstlichen Beispielwelt** (ausgedachtes Zimmer mit
 80-cm-Tür, 90-cm-Glastür zum Balkon, Schränken, Kiste; LiDAR-Rauschen 1 cm):
@@ -1833,6 +1984,10 @@ Jetson, echte Bilder.
 
 ## Was nicht geprüft ist
 
+- **KI-F10 am Roboter:** die mittige Fahrlinie mit dem Knick vor der Tür,
+  0,30 m neben der Linie an echten Messungen, Stufe 2 des Wiederfindens
+  (die Simulation stellt die zu nahe schräge Messung nicht nach), der
+  Schalter „nur türbreite Nummern“ mit der echten KI.
 - **Die Etappenfahrt am Roboter durch eine Tür.** Am Roboter gelaufen sind
   die gerade Etappe (KI-F1), ein Ausrichten um 9,4° (KI-F2) und ein Halt am
   Nahbereich (KI-F2). Offen: die Fahrt an Türblatt und Pfosten vorbei; ob
@@ -1884,12 +2039,8 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Mit Christopher den nächsten Schritt nach KI-F11 besprechen. Vorschlag:
-KI-F10 „Nachfassen im Stand“ als eine Verhaltensänderung (die Regeln des
-Fahrwerkzeugs vor dem Senden), mit den Zahlen aus KI-F11: die Fahrlinie in
-die Mitte des freien Raums legen und den Freiraum passend zum Halt-Streifen
-des Erkunders verlangen; die Tür nach der Anfahrt in Stufen wiederfinden
-(die frontale Messung zählt, wenn sie die einzige türbreite Öffnung in der
-erwarteten Richtung ist). Daneben im Stand an den gespeicherten Runden: nur
-türbreite Nummern für die KI wählbar machen, und Lauf 1 gegen den Vorlauf
-nachrechnen.
+Den [Auftrag KI-F10](AUFTRAG.md) am Jetson ausführen lassen, sobald
+Christopher ihn übergibt: Teil A im Stand an den gespeicherten Runden aus
+KI-F11 (Lauf 1 gegen den Vorlauf; die KI mit und ohne den Schalter „nur
+türbreite Nummern“), Teil B dreimal vom Fensterplatz mit der mittigen
+Fahrlinie und dem Wiederfinden in Stufen.

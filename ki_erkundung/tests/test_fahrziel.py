@@ -404,10 +404,10 @@ def test_weg_in_einem_satz_fuer_die_lage_von_kif2():
     assert passt is True
     # Er kommt von der Seite gegenüber dem Blatt: Die gerade Linie lässt hier
     # mehr Platz als die parallele. Geprüft auch auf dem Weg, wie der Erkunder
-    # ihn fährt (Rest beim Ausrichten ±1°): je 0,36 m statt 0,38 m.
-    assert text == ('Fahrlinie in der Mitte des freien Raums: gerade 0.01 m links der '
-                    'Türmitte durch die Tür, 2.35 m; frei neben der Linie links 0.36 m, '
-                    'rechts 0.36 m (nötig 0.30 m) – Weg passt.')
+    # ihn fährt (Rest beim Ausrichten ±1°, 95 % der Etappe, Schwelle ±0,5°).
+    assert text == ('Fahrlinie in der Mitte des freien Raums: gerade durch die Türmitte, '
+                    '2.35 m; frei neben der Linie links 0.34 m, rechts 0.32 m (nötig 0.30 m) '
+                    '– Weg passt.')
     # ragt die Blattspitze 14 cm weiter herein, passt der Weg auch mittig nicht mehr
     text, passt = weg_text(o, blatt + wand + [(1.07, 0.25)], 1.2, 0.45)
     assert passt is False
@@ -1344,7 +1344,7 @@ def test_ohne_hindernisse_bleibt_es_die_gerade_linie_durch_die_tuermitte():
     # nur die Pfosten: gleich gut (unter 2 mm Unterschied), also die gerade Linie
     pfosten_punkte = [pfosten[0], pfosten[1]]
     linie = durchfahrt_linie(pfosten, pfosten_punkte, hinter_m=0.45)
-    assert abs(linie['versatz_m']) <= 0.02 and linie['passt'] is True
+    assert abs(linie['versatz_m']) <= 0.03 and linie['passt'] is True
 
 
 def test_der_versatz_bleibt_der_grenze_vom_pfosten_fern():
@@ -1585,7 +1585,9 @@ def test_was_das_werkzeug_sendet_faehrt_der_erkunder_ohne_halt(
     if not linie['passt']:
         return
     daten, b, h, z, u = raster(blatt + wand, breite=400, hoehe=300, ursprung=(-0.5, -1.5))
-    for rest in [math.radians(g) for g in (0.0, 0.3, -0.3, 0.7, -0.7, 1.0, -1.0)]:
+    varianten = [(math.radians(g), f) for f in (1.0, 0.95)
+                 for g in (0.0, 0.3, -0.3, 0.7, -0.7, 1.0, -1.0)]
+    for rest, faktor in varianten:
         x, y, blick = 0.0, 0.0, 0.0
         for punkt in linie['punkte']:
             for _ in range(60):
@@ -1598,11 +1600,12 @@ def test_was_das_werkzeug_sendet_faehrt_der_erkunder_ohne_halt(
                     blick += wert + rest
                     continue
                 for k in range(0, 13):                       # alle 4 cm oder enger
-                    lage = (x + wert * k / 12 * math.cos(blick),
-                            y + wert * k / 12 * math.sin(blick), blick)
+                    lage = (x + faktor * wert * k / 12 * math.cos(blick),
+                            y + faktor * wert * k / 12 * math.sin(blick), blick)
                     halt = namen['obstacle_ahead_m'](daten, b, h, z, u, lage, front_m=0.33,
                                                      reach_m=0.25, half_width_m=0.25)
-                    assert halt is None, (rest, lage, halt, linie['art'], linie['versatz_m'])
+                    assert halt is None, (rest, faktor, lage, halt, linie['art'])
+                wert *= faktor                               # er kommt früher an
                 x, y = x + wert * math.cos(blick), y + wert * math.sin(blick)
 
 

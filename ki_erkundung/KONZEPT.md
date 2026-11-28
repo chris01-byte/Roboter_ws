@@ -423,7 +423,7 @@ So läuft es:
    wirklich fährt** (`erkunder_weg`, eine Nachbildung von `next_stage`,
    gegen dessen Quelltext getestet): Er richtet sich auf einen Punkt erst
    ab 3,4° Winkel aus, sonst fährt er in seiner Blickrichtung; nach dem
-   Ausrichten bleibt bis etwa 1° Rest (geprüft mit 0 und ±1°); vor jeder
+   Ausrichten bleibt bis etwa 1° Rest (geprüft mit 0 und ±1°, dazu mit 95 % jeder Etappe, also früher Ankunft, und mit der Schwelle 0,5° tiefer und höher, damit kein Grenzfall durchrutscht); vor jeder
    Etappe verlangt er den Streifen bis 0,15 m hinter ihr frei. Laserbild
    und Kostenkarte werden auch entlang dieses Wegs geprüft, für die
    Durchfahrt wie für die Anfahrt (Befund der Gegenprüfung vom 28.11.2026:

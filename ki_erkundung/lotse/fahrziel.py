@@ -429,6 +429,7 @@ ERKUNDER_RESERVE_VORN_M = 0.15
 
 def erkunder_weg(punkte: Sequence[Sequence[float]], *,
                  start: Sequence[float] = (0.0, 0.0, 0.0), restfehler_rad: float = 0.0,
+                 laengen_faktor: float = 1.0,
                  ankunft_m: float = ANKUNFT_M,
                  ausrichten_rad: float = ERKUNDER_AUSRICHTEN_RAD,
                  zielen_ab_m: float = ERKUNDER_ZIELEN_AB_M,
@@ -438,9 +439,12 @@ def erkunder_weg(punkte: Sequence[Sequence[float]], *,
 
     Nachbildung von ``next_stage`` und der Etappenschleife: ``start`` ist
     seine Lage (x, y, Blick) im Rahmen der Punkte. Nach dem Ausrichten zeigt
-    sein Blick um ``restfehler_rad`` neben den Punkt. Rückgabe je Schritt
-    ``{'art': 'drehen' | 'fahren', 'von', 'nach', 'blick', 'winkel'}``
-    (``winkel``: Drehung in rad; ``nach``: Ort nach dem Schritt).
+    sein Blick um ``restfehler_rad`` neben den Punkt. ``laengen_faktor``: so
+    viel der geplanten Etappe fährt er wirklich (unter 1: er kommt früh an).
+    Rückgabe je Schritt ``{'art': 'drehen' | 'fahren', 'von', 'nach', 'blick',
+    'winkel', 'fehler'}`` (``winkel``: Drehung in rad; ``nach``: Ort nach dem
+    Schritt; ``fehler``: der Winkel zum Punkt, an dem er entschied, ob er sich
+    ausrichtet, oder ``None``, wenn er dort nicht neu zielte).
     """
     x, y, blick = (float(v) for v in start)
     schritte: List[dict] = []
@@ -458,18 +462,18 @@ def erkunder_weg(punkte: Sequence[Sequence[float]], *,
                     neu = peilung + restfehler_rad
                     winkel = math.atan2(math.sin(neu - blick), math.cos(neu - blick))
                     schritte.append({'art': 'drehen', 'von': (x, y), 'nach': (x, y),
-                                     'blick': neu, 'winkel': winkel})
+                                     'blick': neu, 'winkel': winkel, 'fehler': fehler})
                     blick = neu
                     continue
-                strecke = abstand
+                strecke, entschieden = abstand, fehler
             else:
-                strecke = abstand * math.cos(fehler)
+                strecke, entschieden = abstand * math.cos(fehler), None
                 if strecke <= ankunft_m:
                     break
-            laenge = strecke / max(1, math.ceil(strecke / etappe_m - 1e-9))
+            laenge = laengen_faktor * strecke / max(1, math.ceil(strecke / etappe_m - 1e-9))
             nach = (x + laenge * math.cos(blick), y + laenge * math.sin(blick))
             schritte.append({'art': 'fahren', 'von': (x, y), 'nach': nach,
-                             'blick': blick, 'winkel': 0.0})
+                             'blick': blick, 'winkel': 0.0, 'fehler': entschieden})
             x, y = nach
         else:
             raise ValueError('Fahrziel: Der Erkunder käme mit so vielen Etappen nicht an')
@@ -482,6 +486,22 @@ def erkunder_reste(restfehler_rad: float = ERKUNDER_RESTFEHLER_RAD) -> Tuple[flo
     return (0.0, -0.5 * restfehler_rad, 0.5 * restfehler_rad, -restfehler_rad, restfehler_rad)
 
 
+# Geprüft wird auch, wenn er nur 95 % einer Etappe fährt (er kommt früher an
+# und zielt von dort weiter), und mit der Schwelle des Ausrichtens 0,5° tiefer
+# und höher: Liegt ein Winkel knapp an 0,06 rad, entscheiden Bruchteile eines
+# Grads, ob er sich ausrichtet; dann zählen beide Wege. Gegenprüfung 28.11.2026.
+ERKUNDER_LAENGEN_FAKTOREN = (1.0, 0.95)
+ERKUNDER_SCHWELLEN_RAD = (ERKUNDER_AUSRICHTEN_RAD,
+                          ERKUNDER_AUSRICHTEN_RAD - math.radians(0.5),
+                          ERKUNDER_AUSRICHTEN_RAD + math.radians(0.5))
+
+
+def erkunder_varianten(restfehler_rad: float = ERKUNDER_RESTFEHLER_RAD):
+    """(Rest, Längenfaktor, Schwelle) je Prüffahrt; die erste ist die ohne Abweichung."""
+    return [(r, f, s) for s in ERKUNDER_SCHWELLEN_RAD for f in ERKUNDER_LAENGEN_FAKTOREN
+            for r in (0.0, -restfehler_rad, restfehler_rad)]
+
+
 def erkunder_frei(hindernisse: Sequence[Sequence[float]], punkte: Sequence[Sequence[float]], *,
                   start: Sequence[float] = (0.0, 0.0, 0.0),
                   restfehler_rad: float = ERKUNDER_RESTFEHLER_RAD,
@@ -489,17 +509,18 @@ def erkunder_frei(hindernisse: Sequence[Sequence[float]], punkte: Sequence[Seque
                   drehkreis_m: float = DREHKREIS_M) -> dict:
     """Der Freiraum auf dem Weg, den der Erkunder wirklich fährt (``erkunder_weg``).
 
-    Geprüft mit einem Rest beim Ausrichten von ``-restfehler_rad`` bis
-    ``+restfehler_rad`` (``erkunder_reste``); je Seite zählt das Engste. Ergebnis wie ``freiraum``
+    Geprüft mit den Abweichungen aus ``erkunder_varianten`` (Rest beim
+    Ausrichten bis ±``restfehler_rad``, 95 % der Etappe, Schwelle ±0,5°); je
+    Seite zählt das Engste. Ergebnis wie ``freiraum``
     (``voraus`` entlang des gefahrenen Wegs), dazu ``punkte`` (die Orte nach
     jeder Etappe, ohne Rest) und ``drehkreis_m`` (kleinster freier Kreis, wo er
     sich unterwegs um mehr als 10° dreht; ``inf`` ohne solche Drehung).
     """
     gesamt, drehkreis, gefahren = [], math.inf, []
-    for rest in erkunder_reste(restfehler_rad):
+    for rest, faktor, schwelle in erkunder_varianten(restfehler_rad):
         teile, ab = [], 0.0
-        for s in erkunder_weg(punkte, start=start, restfehler_rad=rest,
-                              ankunft_m=max(ankunft_m, 1e-6)):
+        for s in erkunder_weg(punkte, start=start, restfehler_rad=rest, laengen_faktor=faktor,
+                              ausrichten_rad=schwelle, ankunft_m=max(ankunft_m, 1e-6)):
             if s['art'] == 'drehen':
                 if s['von'] != tuple(map(float, start[:2])) and abs(s['winkel']) > math.radians(10):
                     drehkreis = min(drehkreis, frei_um(hindernisse, s['von']))
@@ -512,7 +533,7 @@ def erkunder_frei(hindernisse: Sequence[Sequence[float]], punkte: Sequence[Seque
                                    vorn_m=VORDERKANTE_M + ERKUNDER_RESERVE_VORN_M,
                                    nah_m=0.15 if erste else 0.0), ab))
             ab += laenge
-            if rest == 0.0:
+            if rest == 0.0 and faktor == 1.0 and schwelle == ERKUNDER_AUSRICHTEN_RAD:
                 gefahren.append(s['nach'])
         gesamt.append(_frei_zusammen(teile, ab))
     frei = _frei_zusammen([(f, 0.0) for f in gesamt], gesamt[0]['laenge_m'])
