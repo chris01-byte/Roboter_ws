@@ -380,7 +380,10 @@ So läuft es:
    v1.18):** Stufe 1 bis 0,35 m neben der gemerkten Mitte. Sonst Stufe 2
    bis 0,50 m, aber nur, wenn die Messung von vorn genau eine türbreite
    Öffnung in der erwarteten Richtung zeigt (höchstens 10° daneben, keine
-   zweite in 30°); das Werkzeug sagt das an. Grund: Die schräge erste
+   zweite in 30°; zwei Mitten näher als 0,30 m sind dieselbe Tür) und sie
+   so daneben liegt wie beim bekannten Fehler: mindestens 0,20 m tiefer,
+   höchstens 0,20 m seitlich; das Werkzeug sagt das an und nennt je
+   Öffnung den Grund. Grund: Die schräge erste
    Messung legte die Tür in KI-F9 und KI-F11 0,36 bis 0,38 m zu nah. Passt etwas nicht, schickt es „Ende“,
    und die Mission schließt sofort.
    **Seit v1.13 entscheidet der Roboter selbst** (`--zur-tuer`): Steht er
@@ -398,9 +401,13 @@ So läuft es:
    Türmitte queren (`durchfahrt_linie` in `lotse/fahrziel.py`), in zwei
    Arten: **gerade** vom Standplatz durch die Tür (höchstens 10° schräg zur
    Türachse; ein Punkt 1,2 m vor der Türlinie liegt auf derselben Linie)
-   oder **parallel**: erst zu einem Punkt 1,2 m vor der Türlinie
-   (höchstens 20° schräg; ab 10° muss dort ein Kreis von 0,37 m frei sein),
-   dann parallel zur Türachse hindurch. Jede endet knapp einen halben Meter
+   oder **über einen Punkt 1,2 m vor der Türlinie** (höchstens 20° schräg
+   dorthin; ab 10° Drehung muss dort ein Kreis von 0,37 m frei sein), dann
+   parallel zur Türachse hindurch oder, wenn der Punkt bis 0,12 m seitlich
+   neben der Stelle liegt, an der die Linie die Türlinie quert, leicht
+   schräg (höchstens 10°). Der seitliche Punkt zwingt den Erkunder, sich
+   dort neu auszurichten; ein Rest beim ersten Ausrichten wirkt dann nur bis
+   dorthin (nachgebaut nach KI-F11, Lauf 2: 0,33 statt 0,29 m frei). Jede endet knapp einen halben Meter
    hinter der Türlinie. Genommen wird die Linie mit dem meisten Platz
    links und rechts (bei unter 2 mm Unterschied die gerade, dann der
    kleinste Versatz). **Neben ihr müssen am selben Laserbild links und

@@ -294,12 +294,13 @@ def abgerundet(meter: float) -> float:
 
 
 def freiraum_hinweise(frei: dict, *, noetig_m: float = FREI_NEBEN_DER_LINIE_M,
-                      versetzen: bool = True) -> List[str]:
+                      versetzen=True) -> List[str]:
     """Was zu ändern ist, damit neben der Fahrlinie genug frei ist; leer = reicht.
 
     ``versetzen`` falsch: Die Linie liegt schon in der Mitte des freien Raums
     und läuft parallel zur Türachse (``durchfahrt_linie`` mit Punkt vor der
-    Tür); den Standplatz zu versetzen änderte daran nichts.
+    Tür); den Standplatz zu versetzen änderte daran nichts. Statt eines Werts
+    geht auch eines je Seite (``{'links': …, 'rechts': …}``).
     """
     hinweise = []
     for seite, weg_von in (('links', 'rechts'), ('rechts', 'links')):
@@ -312,7 +313,7 @@ def freiraum_hinweise(frei: dict, *, noetig_m: float = FREI_NEBEN_DER_LINIE_M,
         fehlt = noetig_m - abstand
         text = (f'{seite} neben der Fahrlinie sind nur {abgerundet(abstand):.2f} m frei '
                 f'({voraus:.1f} m voraus), nötig {noetig_m:.2f} m')
-        if not versetzen:
+        if not (versetzen.get(seite, True) if isinstance(versetzen, dict) else versetzen):
             text += ': auch in der Mitte des freien Raums zu knapp'
         elif anteil > 0.25 and fehlt / anteil <= 0.60:
             versatz = 5 * math.ceil(100 * fehlt / anteil / 5)
@@ -394,6 +395,13 @@ MAX_KNICK_GRAD = 20.0
 # die Tür heran, bleibt aber vor der Spitze eines offenen Türblatts
 # (BLATT_BIS_M 0,95 m) ...
 VOR_PARALLEL_MIN_M = 1.0
+# ... und der Punkt vor der Tür darf so weit seitlich neben der Stelle liegen,
+# an der die Linie die Türlinie quert. Dann knickt der Weg dort um mehr als
+# 3,4°, der Erkunder richtet sich neu aus, und ein Rest von bis zu 1° beim
+# ersten Ausrichten wirkt nur bis dorthin. Nachgebaut nach KI-F11, Lauf 2
+# (Amadeus 11° schräg zur Tür): 0,34 statt 0,29 m frei.
+PUNKT_SEITLICH_M = (0.0, -0.02, 0.02, -0.04, 0.04, -0.06, 0.06, -0.08, 0.08, -0.10, 0.10,
+                    -0.12, 0.12)
 # ... und so ungenau kommt der Erkunder an einem Punkt an
 # (stage_drive_arrive_tolerance_m): Er kann so viel vor dem Punkt
 # aufhören und von dort zum nächsten zielen.
@@ -468,6 +476,12 @@ def erkunder_weg(punkte: Sequence[Sequence[float]], *,
     return schritte
 
 
+def erkunder_reste(restfehler_rad: float = ERKUNDER_RESTFEHLER_RAD) -> Tuple[float, ...]:
+    """Die Reste beim Ausrichten, mit denen geprüft wird: 0 zuerst, dann bis ±``restfehler_rad``
+    in halben Schritten (ein Zwischenwert kann ein späteres Ausrichten anders auslösen)."""
+    return (0.0, -0.5 * restfehler_rad, 0.5 * restfehler_rad, -restfehler_rad, restfehler_rad)
+
+
 def erkunder_frei(hindernisse: Sequence[Sequence[float]], punkte: Sequence[Sequence[float]], *,
                   start: Sequence[float] = (0.0, 0.0, 0.0),
                   restfehler_rad: float = ERKUNDER_RESTFEHLER_RAD,
@@ -475,14 +489,14 @@ def erkunder_frei(hindernisse: Sequence[Sequence[float]], punkte: Sequence[Seque
                   drehkreis_m: float = DREHKREIS_M) -> dict:
     """Der Freiraum auf dem Weg, den der Erkunder wirklich fährt (``erkunder_weg``).
 
-    Geprüft mit einem Rest beim Ausrichten von ``-restfehler_rad``, 0 und
-    ``+restfehler_rad``; je Seite zählt das Engste. Ergebnis wie ``freiraum``
+    Geprüft mit einem Rest beim Ausrichten von ``-restfehler_rad`` bis
+    ``+restfehler_rad`` (``erkunder_reste``); je Seite zählt das Engste. Ergebnis wie ``freiraum``
     (``voraus`` entlang des gefahrenen Wegs), dazu ``punkte`` (die Orte nach
     jeder Etappe, ohne Rest) und ``drehkreis_m`` (kleinster freier Kreis, wo er
     sich unterwegs um mehr als 10° dreht; ``inf`` ohne solche Drehung).
     """
     gesamt, drehkreis, gefahren = [], math.inf, []
-    for rest in (0.0, -restfehler_rad, restfehler_rad):
+    for rest in erkunder_reste(restfehler_rad):
         teile, ab = [], 0.0
         for s in erkunder_weg(punkte, start=start, restfehler_rad=rest,
                               ankunft_m=max(ankunft_m, 1e-6)):
@@ -631,43 +645,59 @@ def durchfahrt_linie(pfosten: Sequence[Sequence[float]],
                 'knick_grad': None, 'drehkreis_m': None,
                 'vor_m': vor_m if len(punkte) == 2 else None}
 
-    def parallel(d: float, qx: float, qy: float) -> Optional[dict]:
+    def parallel(d: float, qx: float, qy: float, w: float = 0.0) -> Optional[dict]:
+        """Über einen Punkt vor der Tür; ``w``: so viel liegt er seitlich neben der
+        Stelle, an der die Linie die Türlinie quert (0: parallel zur Türachse)."""
+        art = 'parallel' if abs(w) < 1e-9 else 'schraeg'
         vor = min(vor_m, abstand - min_anlauf_m)
         if vor < min(vor_m, VOR_PARALLEL_MIN_M):
             return None
-        vx, vy = qx - vor * nx, qy - vor * ny
+        vx, vy = qx + w * tx - vor * nx, qy + w * ty - vor * ny
         bis_v = math.hypot(vx, vy)
-        knick = math.degrees(math.atan2(abs(d - seitlich), abstand - vor))
+        knick = math.degrees(math.atan2(abs(d + w - seitlich), abstand - vor))
         if knick > max_knick_grad:
-            gruende['parallel'].append((1, abs(d), f'zum Punkt vor der Tür ginge es '
+            gruende['parallel'].append((1, abs(d) + abs(w), f'zum Punkt vor der Tür ginge es '
                                         f'{knick:.0f}° schräg zur Türachse, erlaubt '
                                         f'{max_knick_grad:.0f}°'))
             return None
+        ex, ey = qx + hinter_m * nx, qy + hinter_m * ny
+        schraeg = math.degrees(math.atan2(abs(w), vor + hinter_m))
+        if schraeg > max_schraeg_grad:
+            return None
+        drehung = abs(_winkel(math.atan2(ey - vy, ex - vx) - math.atan2(vy, vx)))
         platz = None
-        if knick > 10.0:
+        if drehung > 10.0:
             platz = frei_um(hindernisse, (vx, vy))
             if platz < drehkreis_m:
-                gruende['parallel'].append((2, abs(d), f'zum Drehen am Punkt vor der Tür ist '
-                                            f'nicht genug Platz ({platz:.2f} m frei, nötig '
-                                            f'{drehkreis_m:.2f} m)'))
+                gruende['parallel'].append((2, abs(d) + abs(w), f'zum Drehen am Punkt vor der '
+                                            f'Tür ist nicht genug Platz ({platz:.2f} m frei, '
+                                            f'nötig {drehkreis_m:.2f} m)'))
                 return None
-        ex, ey = qx + hinter_m * nx, qy + hinter_m * ny
         teile = [(freiraum(hindernisse, (vx, vy)), 0.0),
                  (freiraum(hindernisse, (ex, ey), start=(vx, vy), nah_m=0.0), bis_v)]
         frueh = max(0.0, bis_v - ankunft_m)
-        if knick > 0.5 and frueh > 0.0:
+        if drehung > 0.5 and frueh > 0.0:
             sx, sy = vx * frueh / bis_v, vy * frueh / bis_v
             teile.append((freiraum(hindernisse, (ex, ey), start=(sx, sy), nah_m=0.0), frueh))
-        return {'punkte': [(vx, vy), (ex, ey)], 'art': 'parallel', 'versatz_m': d,
-                'frei': _frei_zusammen(teile, bis_v + vor + hinter_m),
+        return {'punkte': [(vx, vy), (ex, ey)], 'art': art, 'versatz_m': d,
+                'punkt_seitlich_m': d + w, 'schraeg_grad': schraeg,
+                'frei': _frei_zusammen(teile, bis_v + math.hypot(ex - vx, ey - vy)),
                 'knick_grad': knick, 'drehkreis_m': platz, 'vor_m': vor}
 
-    for k in range(-stufen, stufen + 1):
+    bisher_bester = -math.inf
+    for k in sorted(range(-stufen, stufen + 1), key=abs):
         d = k * schritt_m
         qx, qy = mx + d * tx, my + d * ty             # hier quert die Linie die Türlinie
-        for art, bauen in (('gerade', gerade), ('parallel', parallel)):
-            kandidat = bauen(d, qx, qy)
+        versuche = [('gerade', lambda: gerade(d, qx, qy))] + [
+            ('parallel', lambda w=w: parallel(d, qx, qy, w)) for w in PUNKT_SEITLICH_M]
+        for art, bauen in versuche:
+            kandidat = bauen()
             if kandidat is None:
+                continue
+            # Der gefahrene Weg kann den Platz nur verkleinern: Liegt schon die
+            # geplante Linie unter der bisher besten, kommt sie nicht mehr in Frage.
+            geplant = min(kandidat['frei']['links_m'], kandidat['frei']['rechts_m'], 9.99)
+            if geplant < bisher_bester - gleich_m - 1e-9:
                 continue
             # Geprüft wird auch der Weg, den der Erkunder wirklich fährt.
             try:
@@ -685,6 +715,8 @@ def durchfahrt_linie(pfosten: Sequence[Sequence[float]],
                 [(kandidat['frei'], 0.0), (gefahren, 0.0)], kandidat['frei']['laenge_m'])
             kandidat['gefahren'] = gefahren['punkte']
             kandidaten.append(kandidat)
+            bisher_bester = max(bisher_bester, min(kandidat['frei']['links_m'],
+                                                   kandidat['frei']['rechts_m'], 9.99))
     if not kandidaten:
         # Je Art der Grund des Versuchs, der am weitesten kam (bei Gleichstand
         # der mit dem kleinsten Versatz).
@@ -701,7 +733,10 @@ def durchfahrt_linie(pfosten: Sequence[Sequence[float]],
     if bestwert >= noetig_m - 1e-9:
         schwelle = max(schwelle, noetig_m - 1e-9)
     gut = [w for w in kandidaten if eng(w) >= schwelle - 1e-9]
-    beste = dict(min(gut, key=lambda w: (w['art'] != 'gerade', abs(w['versatz_m']), -eng(w))))
+    rang = {'gerade': 0, 'parallel': 1, 'schraeg': 2}
+    beste = dict(min(gut, key=lambda w: (
+        rang[w['art']], abs(w['versatz_m']) + abs(w.get('punkt_seitlich_m', w['versatz_m'])
+                                                  - w['versatz_m']), -eng(w))))
     beste['noetig_m'] = noetig_m
     # Gleich der Grenze zählt als genug (die Grenze des Versatzes legt die Linie
     # genau so weit neben einen Pfosten; Rechenrauschen soll das nicht kippen).
@@ -1044,6 +1079,12 @@ WIEDERFINDEN_M = 0.35
 WIEDERFINDEN_WEIT_M = 0.50
 WIEDERFINDEN_RICHTUNG_GRAD = 10.0
 WIEDERFINDEN_ALLEIN_GRAD = 30.0
+# Stufe 2 nur in der Richtung des bekannten Fehlers: die Tür liegt tiefer,
+# kaum seitlich. Mitten näher als 0,30 m sind dieselbe Tür, zweimal vermessen
+# (wie MITTEN_GLEICH_M der Vermessung). Befunde der Gegenprüfung 28.11.2026.
+WIEDERFINDEN_TIEFER_MIN_M = 0.20
+WIEDERFINDEN_SEITLICH_MAX_M = 0.20
+WIEDERFINDEN_GLEICH_M = 0.30
 
 
 def wiederfinden(tueren: Sequence, gemerkt: dict, pose: Sequence[float],
@@ -1074,38 +1115,106 @@ def _richtung_daneben(o, ziel: Sequence[float]) -> float:
 def wiederfinden_stufen(tueren: Sequence, gemerkt: dict, pose: Sequence[float], *,
                         nah_m: float = WIEDERFINDEN_M, weit_m: float = WIEDERFINDEN_WEIT_M,
                         richtung_grad: float = WIEDERFINDEN_RICHTUNG_GRAD,
-                        allein_grad: float = WIEDERFINDEN_ALLEIN_GRAD) -> dict:
+                        allein_grad: float = WIEDERFINDEN_ALLEIN_GRAD,
+                        tiefer_min_m: float = WIEDERFINDEN_TIEFER_MIN_M,
+                        seitlich_max_m: float = WIEDERFINDEN_SEITLICH_MAX_M,
+                        gleich_m: float = WIEDERFINDEN_GLEICH_M) -> dict:
     """Die gemerkte Tür nach der Anfahrt wiederfinden, in zwei Stufen.
 
-    Stufe 1 (``wiederfinden``): die nächste türbreite Öffnung, höchstens
+    Stufe 1 (wie ``wiederfinden``): die nächste türbreite Öffnung, höchstens
     ``nah_m`` neben der gemerkten Mitte. Stufe 2, wenn Stufe 1 nichts
-    findet: Liegt genau eine türbreite Öffnung höchstens ``allein_grad``
-    neben der erwarteten Richtung, zählt sie, wenn sie höchstens
-    ``richtung_grad`` daneben und ihre Mitte höchstens ``weit_m`` neben der
-    gemerkten liegt. Die Messung von vorn gilt dann mehr als die schräge
-    erste.
+    findet: In ``allein_grad`` um die erwartete Richtung liegt genau eine
+    türbreite Öffnung (Mitten näher als ``gleich_m`` zählen als dieselbe,
+    zweimal vermessen; genommen wird dann die nähere). Sie zählt, wenn sie
+    höchstens ``richtung_grad`` daneben, höchstens ``weit_m`` neben der
+    gemerkten Mitte, mindestens ``tiefer_min_m`` **tiefer** und höchstens
+    ``seitlich_max_m`` seitlich liegt: so, wie die schräge erste Messung sich
+    irrte (in KI-F9 und KI-F11 lag die Tür 0,36 bis 0,38 m tiefer, 0,06 bis
+    0,10 m seitlich). Die Messung von vorn gilt dann mehr als die erste.
 
     Rückgabe: ``oeffnung`` (oder ``None``), ``stufe`` (1, 2 oder ``None``),
-    ``abstand_m`` (Mitten), ``daneben_grad`` (neben der erwarteten
-    Richtung), ``in_richtung`` (wie viele türbreite Öffnungen in
-    ``allein_grad`` liegen).
+    ``abstand_m``, ``daneben_grad``, ``in_richtung`` (wie viele verschiedene
+    türbreite Öffnungen in ``allein_grad`` liegen), ``urteile`` (je Öffnung
+    aus ``tueren`` ein Satz, aus derselben Rechnung wie die Entscheidung) und
+    ``grund`` (warum keine genommen wurde; sonst ``None``).
     """
     ziel = im_standpunktrahmen(gemerkt['mitte'], pose)
-    in_richtung = [o for o in tueren if _richtung_daneben(o, ziel) <= allein_grad]
-    ergebnis = {'oeffnung': None, 'stufe': None, 'abstand_m': None, 'daneben_grad': None,
-                'in_richtung': len(in_richtung)}
-    o = wiederfinden(tueren, gemerkt, pose, nah_m)
-    stufe = 1
-    if o is None and len(in_richtung) == 1:
-        kandidat = in_richtung[0]
-        if (_richtung_daneben(kandidat, ziel) <= richtung_grad
-                and abweichung(kandidat, gemerkt, pose)['abstand_m'] <= weit_m):
-            o, stufe = kandidat, 2
-    if o is not None:
-        ergebnis.update(oeffnung=o, stufe=stufe,
-                        abstand_m=abweichung(o, gemerkt, pose)['abstand_m'],
-                        daneben_grad=_richtung_daneben(o, ziel))
+    werte = [(o, abweichung(o, gemerkt, pose), _richtung_daneben(o, ziel)) for o in tueren]
+    urteile = {}
+    gewaehlt, stufe = None, None
+    nahe = sorted((w for w in werte if w[1]['abstand_m'] <= nah_m),
+                  key=lambda w: w[1]['abstand_m'])
+    gruppen: List[List[tuple]] = []
+    for w in sorted((w for w in werte if w[2] <= allein_grad),
+                    key=lambda w: w[1]['abstand_m']):
+        for gruppe in gruppen:
+            if any(math.dist(_mitte(w[0]), _mitte(g[0])) < gleich_m for g in gruppe):
+                gruppe.append(w)
+                break
+        else:
+            gruppen.append([w])
+    if nahe:
+        gewaehlt, stufe = nahe[0][0], 1
+        urteile[id(nahe[0][0])] = 'passt, genommen (Stufe 1)'
+        for w in nahe[1:]:
+            urteile[id(w[0])] = 'passt auch, aber eine andere liegt näher'
+    elif len(gruppen) == 1:
+        kandidat, a, daneben = gruppen[0][0]
+        if daneben > richtung_grad:
+            grund = f'{daneben:.0f}° neben der erwarteten Richtung, erlaubt {richtung_grad:.0f}°'
+        elif a['abstand_m'] > weit_m:
+            grund = f'zu weit (über {weit_m:.2f} m)'
+        elif a['tiefer_m'] < tiefer_min_m - 1e-9:
+            grund = (f'liegt nicht deutlich tiefer ({a["tiefer_m"]:+.2f} m; Stufe 2 nimmt nur, '
+                     f'was mindestens {tiefer_min_m:.2f} m tiefer liegt)')
+        elif abs(a['links_m']) > seitlich_max_m + 1e-9:
+            grund = (f'{abs(a["links_m"]):.2f} m seitlich daneben, erlaubt '
+                     f'{seitlich_max_m:.2f} m')
+        else:
+            grund = None
+            gewaehlt, stufe = kandidat, 2
+            urteile[id(kandidat)] = 'passt als einzige in der Richtung, genommen (Stufe 2)'
+        if grund is not None:
+            urteile[id(kandidat)] = f'nicht genommen: {grund}'
+        for w in gruppen[0][1:]:
+            urteile[id(w[0])] = (f'dieselbe Tür noch einmal vermessen (Mitten '
+                                 f'{math.dist(_mitte(w[0]), _mitte(kandidat)):.2f} m '
+                                 f'auseinander)')
+    elif len(gruppen) > 1:
+        for gruppe in gruppen:
+            for w in gruppe:
+                if w[1]['abstand_m'] <= weit_m:
+                    andere = [g[0][0].nr for g in gruppen if g is not gruppe]
+                    urteile[id(w[0])] = ('nicht genommen: in der erwarteten Richtung liegt noch '
+                                         f'eine türbreite Öffnung (Nr. '
+                                         f'{", ".join(map(str, andere))})')
+    for o, a, daneben in werte:
+        if id(o) in urteile:
+            continue
+        if a['abstand_m'] > weit_m:
+            urteile[id(o)] = f'zu weit (über {weit_m:.2f} m)'
+        elif gewaehlt is not None:
+            urteile[id(o)] = f'nicht genommen: in Stufe {stufe} passt eine andere besser'
+        else:
+            urteile[id(o)] = f'nicht genommen: {daneben:.0f}° neben der erwarteten Richtung'
+    ergebnis = {'oeffnung': gewaehlt, 'stufe': stufe, 'abstand_m': None,
+                'daneben_grad': None, 'in_richtung': len(gruppen),
+                'urteile': [urteile[id(o)] for o in tueren], 'grund': None}
+    if gewaehlt is not None:
+        ergebnis.update(abstand_m=abweichung(gewaehlt, gemerkt, pose)['abstand_m'],
+                        daneben_grad=_richtung_daneben(gewaehlt, ziel))
+    elif not werte:
+        ergebnis['grund'] = 'keine türbreite Öffnung neu vermessen'
+    else:
+        naechste = min(werte, key=lambda w: w[1]['abstand_m'])
+        ergebnis['grund'] = (f'die nächste, Öffnung {naechste[0].nr}, liegt '
+                             f'{naechste[1]["abstand_m"]:.2f} m daneben: '
+                             f'{urteile[id(naechste[0])]}')
     return ergebnis
+
+
+def _mitte(o) -> Tuple[float, float]:
+    return (0.5 * (o.pfosten[0][0] + o.pfosten[1][0]), 0.5 * (o.pfosten[0][1] + o.pfosten[1][1]))
 
 
 def stufe2_text(fund: dict, *, nah_m: float = WIEDERFINDEN_M,
@@ -1145,9 +1254,11 @@ def wiederfinden_zeilen(tueren: Sequence, gemerkt: dict, pose: Sequence[float],
                         weit_m: float = WIEDERFINDEN_WEIT_M,
                         richtung_grad: float = WIEDERFINDEN_RICHTUNG_GRAD,
                         allein_grad: float = WIEDERFINDEN_ALLEIN_GRAD) -> List[str]:
-    """Was das Wiederfinden sieht, in Zeilen: erwartete Lage, je Öffnung die Abweichung."""
+    """Was das Wiederfinden sieht, in Zeilen: erwartete Lage, je Öffnung die Abweichung
+    und das Urteil aus ``wiederfinden_stufen`` (dieselbe Rechnung wie die Entscheidung)."""
     zx, zy = im_standpunktrahmen(gemerkt['mitte'], pose)
-    allein = sum(1 for o in tueren if _richtung_daneben(o, (zx, zy)) <= allein_grad) == 1
+    fund = wiederfinden_stufen(tueren, gemerkt, pose, nah_m=max_abstand_m, weit_m=weit_m,
+                               richtung_grad=richtung_grad, allein_grad=allein_grad)
     gemerkt_text = ', '.join(teil for teil in (
         None if gemerkt.get('breite_m') is None else f'{gemerkt["breite_m"]:.2f} m breit',
         None if not gemerkt.get('schluss') else f'Schluss {gemerkt["schluss"]}',
@@ -1158,10 +1269,10 @@ def wiederfinden_zeilen(tueren: Sequence, gemerkt: dict, pose: Sequence[float],
               + (f' (erste Messung: {gemerkt_text})' if gemerkt_text else '')
               + f'; Grenze {max_abstand_m:.2f} m, als einzige türbreite Öffnung in der '
               f'erwarteten Richtung (höchstens {richtung_grad:.0f}° daneben, keine zweite in '
-              f'{allein_grad:.0f}°) {weit_m:.2f} m.']
+              f'{allein_grad:.0f}°, tiefer liegend) {weit_m:.2f} m.']
     if not tueren:
         zeilen.append('  keine türbreite Öffnung neu vermessen.')
-    for o in tueren:
+    for o, urteil in zip(tueren, fund['urteile']):
         a = abweichung(o, gemerkt, pose)
         teile = [f'{abs(a["tiefer_m"]):.2f} m {"tiefer" if a["tiefer_m"] >= 0 else "näher"}',
                  f'{abs(a["links_m"]):.2f} m {"links" if a["links_m"] >= 0 else "rechts"}']
@@ -1169,16 +1280,10 @@ def wiederfinden_zeilen(tueren: Sequence, gemerkt: dict, pose: Sequence[float],
             teile.append(f'{abs(a["breiter_m"]):.2f} m '
                          f'{"breiter" if a["breiter_m"] >= 0 else "schmaler"}')
         daneben = _richtung_daneben(o, (zx, zy))
-        if a['abstand_m'] <= max_abstand_m:
-            urteil = ' – passt.'
-        elif allein and daneben <= richtung_grad and a['abstand_m'] <= weit_m:
-            urteil = ' – passt als einzige in der Richtung.'
-        else:
-            urteil = ' – zu weit.'
         zeilen.append(f'  Öffnung {o.nr}: {o.breite_m:.2f} m breit, {o.entfernung_m:.2f} m, '
                       f'{o.richtung_grad:+.0f}°, Schluss {o.schluss}: ' + ', '.join(teile)
                       + f'; Mitten {a["abstand_m"]:.2f} m auseinander, {daneben:.0f}° neben '
-                      f'der erwarteten Richtung' + urteil)
+                      f'der erwarteten Richtung – {urteil}.')
     return zeilen
 
 

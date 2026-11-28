@@ -378,3 +378,37 @@ def test_schalter_nur_tuerbreit_im_trockenlauf_und_beim_fragen(beispielordner, t
     eintrag = befrage(vorbereitung, 'pruefmodell', url=ki_attrappe.url, zeitgrenze_s=5)
     assert eintrag['pruefung']['gueltig'] is False
     assert eintrag['pruefung']['fehler'] == ['wahl_nicht_tuerbreit']
+
+
+def test_beleg_nachrechnen_mit_dem_heutigen_fahrwerkzeug(tmp_path, capsys):
+    """KI-F10, Teil A: an gespeicherten Messungen nachrechnen, ohne Roboter."""
+    import beleg_nachrechnen
+    from fahrziel_senden import vermesse
+    from lotse.blickrunde import Blickrunde
+    welt.erzeuge(tmp_path / 'runden', 'stand', schritt_grad=0.01, gesamt_grad=0.15)
+    runde = Blickrunde.lade(tmp_path / 'runden' / 'stand')
+    scans = [runde.scan(i) for i in range(len(runde.aufnahmen))]
+    boden = runde.boden_lidar()
+    tueren = [o for o in vermesse(scans, boden, [], [], {})
+              if o.befahrbar and 0.65 <= o.breite_m <= 0.95]
+    assert tueren
+    ordner = tmp_path / 'belege' / '20261128_133000_zur_tuer'
+    ordner.mkdir(parents=True)
+    for n in (1, 2):                           # zweimal vom selben Platz: Stufe 1
+        (ordner / f'messung_{n}.json').write_text(json.dumps(
+            {'scans': scans, 'boden_lidar': boden.tolist(), 'pose_karte': [1.8, 1.5, 1.5708]}),
+            encoding='utf-8')
+    assert beleg_nachrechnen.main(['--ordner', str(ordner), '--nr', str(tueren[0].nr)]) == 0
+    text = capsys.readouterr().out
+    assert '## 20261128_133000_zur_tuer' in text
+    assert 'Erste Messung (messung_1.json)' in text and 'Zweite Messung (messung_2.json' in text
+    assert '– passt, genommen (Stufe 1).' in text
+    assert text.count('Fahrlinie') >= 2 and text.count('Alte Linie') == 2
+    # keine Koordinaten der Karte in der Ausgabe
+    assert '1.80' not in text.replace('1.80 m', '') and '1.57' not in text.replace('1.57 m', '')
+    # ohne --nr bei mehreren türbreiten Öffnungen: nichts gewählt, kein Fehler
+    if len(tueren) > 1:
+        assert beleg_nachrechnen.main(['--ordner', str(ordner)]) == 0
+        assert 'Keine Tür gewählt' in capsys.readouterr().out
+    assert beleg_nachrechnen.main(['--ordner', str(tmp_path / 'leer')]) == 0
+    assert 'keine messung_N.json' in capsys.readouterr().out

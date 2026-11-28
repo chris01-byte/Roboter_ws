@@ -106,15 +106,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse.blickrunde import profil_ursprung, scan_als_dict, stand_profil  # noqa: E402
 from lotse.fahrziel import (  # noqa: E402
-    BASIS_UEBER_BODEN_M, ERKUNDER_RESTFEHLER_RAD, HINTER_DER_TUER_M, TUER_MAX_M, TUER_MIN_M,
-    VOR_DER_TUER_M, abgerundet,
-    achse_aus_karte, achse_text, anfahrt, anfahrt_im_kartenrahmen, anfahrt_text, aufstellung,
-    aufstellung_hinweise, belegt_auf_dem_weg, botschaft, durchfahrt_linie,
-    ende_botschaft, erkunder_weg, freiraum_hinweise, gerade_durch_die_tuer, geradeaus, herkunft,
-    herkunft_text,
-    in_den_boden, kostenkarte_text, kostenkarte_voraus, nah_text, pruefe_grenzen, punkt_relativ,
-    stufe2_text, tuer_merken, tuerachse, weg_belegt_text, wiederfinden_stufen,
-    wiederfinden_zeilen, wolke_xyz, zellen_um,
+    ANKUNFT_M, BASIS_UEBER_BODEN_M, HINTER_DER_TUER_M, TUER_MAX_M, TUER_MIN_M, VOR_DER_TUER_M,
+    abgerundet, achse_aus_karte, achse_text, anfahrt, anfahrt_im_kartenrahmen, anfahrt_text,
+    aufstellung, aufstellung_hinweise, belegt_auf_dem_weg, botschaft, durchfahrt_linie,
+    ende_botschaft, erkunder_reste, erkunder_weg, freiraum_hinweise, gerade_durch_die_tuer,
+    geradeaus, herkunft, herkunft_text, in_den_boden, kostenkarte_text, kostenkarte_voraus,
+    nah_text, pruefe_grenzen, punkt_relativ, stufe2_text, tuer_merken, tuerachse,
+    weg_belegt_text, wiederfinden_stufen, wiederfinden_zeilen, wolke_xyz, zellen_um,
 )
 from lotse.fahrziel import blatt_text, tuer_hinter_blatt  # noqa: E402
 from lotse.geometrie import aus_tf  # noqa: E402
@@ -275,14 +273,13 @@ def weg_text(o: Oeffnung, hindernisse: Sequence, vor_m: float, hinter_m: float,
     except ValueError as grund:
         return f'Fahrlinie: {grund}.', False
     frei = linie['frei']
-    parallel = linie['art'] == 'parallel'
+    parallel = linie['art'] in ('parallel', 'schraeg')
     # Versetzen hilft nicht, wenn die parallele Linie hinter dem Punkt vor der Tür eng
     # wird; liegt die Engstelle davor (neben dem Standplatz), kann es helfen.
     bis_punkt = math.hypot(*linie['punkte'][0]) if parallel else 0.0
-    eng_hinten = parallel and any(
-        frei[f'{s}_m'] < linie['noetig_m'] and (frei[f'{s}_voraus_m'] or 0.0) >= bis_punkt
-        for s in ('links', 'rechts'))
-    hinweise = [] if linie['passt'] else freiraum_hinweise(frei, versetzen=not eng_hinten)
+    versetzen = {s: not (parallel and (frei[f'{s}_voraus_m'] or 0.0) >= bis_punkt)
+                 for s in ('links', 'rechts')}
+    hinweise = [] if linie['passt'] else freiraum_hinweise(frei, versetzen=versetzen)
 
     def seite(name: str) -> str:
         wert = frei[f'{name}_m']
@@ -291,9 +288,14 @@ def weg_text(o: Oeffnung, hindernisse: Sequence, vor_m: float, hinter_m: float,
     d = linie['versatz_m']
     quer = ('durch die Türmitte' if abs(d) < 0.005
             else f'{abs(d):.2f} m {"links" if d > 0 else "rechts"} der Türmitte durch die Tür')
-    if parallel:
+    if linie['art'] == 'parallel':
         wie = (f'zum Punkt {linie["vor_m"]:.2f} m vor der Tür ({linie["knick_grad"]:.0f}° zur '
                f'Türachse), dann parallel zur Türachse {quer}')
+    elif parallel:
+        s = linie['punkt_seitlich_m']
+        wie = (f'zum Punkt {linie["vor_m"]:.2f} m vor der Tür und {abs(s):.2f} m '
+               f'{"links" if s > 0 else "rechts"} der Türmitte ({linie["knick_grad"]:.0f}° zur '
+               f'Türachse), dann {linie["schraeg_grad"]:.0f}° schräg zur Türachse {quer}')
     else:
         wie = f'gerade {quer}'
     text = (f'Fahrlinie in der Mitte des freien Raums: {wie}, {frei["laenge_m"]:.2f} m; '
@@ -778,7 +780,7 @@ def main(argv=None) -> int:
             gefahren_belegt = False
             # Auch der Weg, den der Erkunder wirklich fährt (er richtet sich
             # erst ab 3,4° aus, mit bis zu 1° Rest): Gegenprüfung 28.11.2026.
-            for rest in (0.0, -ERKUNDER_RESTFEHLER_RAD, ERKUNDER_RESTFEHLER_RAD):
+            for rest in erkunder_reste():
                 if befund is not None:
                     break
                 gefahren = [s['nach'] for s in erkunder_weg(punkte, start=pose,
@@ -786,6 +788,20 @@ def main(argv=None) -> int:
                             if s['art'] == 'fahren']
                 befund = belegt_auf_dem_weg(*raster, gefahren) if gefahren else None
                 gefahren_belegt = befund is not None
+            # Er kann einen Zwischenpunkt schon 0,10 m davor als erreicht melden und
+            # zielt dann von dort auf den nächsten (wie die Prüfung am Laserbild).
+            vorher = (float(pose[0]), float(pose[1]))
+            for i, ziel in enumerate(punkte[:-1]):
+                if befund is not None:
+                    break
+                dx, dy = float(ziel[0]) - vorher[0], float(ziel[1]) - vorher[1]
+                laenge_i = math.hypot(dx, dy)
+                if laenge_i > ANKUNFT_M + 0.05:
+                    frueh = (float(ziel[0]) - ANKUNFT_M * dx / laenge_i,
+                             float(ziel[1]) - ANKUNFT_M * dy / laenge_i)
+                    befund = belegt_auf_dem_weg(*raster[:-1], (*frueh, 0.0), punkte[i + 1:])
+                    gefahren_belegt = befund is not None
+                vorher = (float(ziel[0]), float(ziel[1]))
         except ValueError as grund:
             return [f'Kostenkarte auf dem Weg: {grund} – Kostenkarte passt nicht.'], False
         zeilen = [weg_belegt_text(befund, laenge)]
@@ -956,7 +972,7 @@ def main(argv=None) -> int:
         o = fund['oeffnung']
         if o is None:
             return nichts_gesendet('Die Tür von vorhin ist nach der Anfahrt nicht '
-                                   'wiederzufinden')
+                                   f'wiederzufinden ({fund["grund"]})')
         if fund['stufe'] == 2:
             print(stufe2_text(fund))
         print(f'Wiedergefunden: Öffnung {o.nr}, {o.breite_m:.2f} m breit, '

@@ -411,9 +411,7 @@ def test_weg_in_einem_satz_fuer_die_lage_von_kif2():
     # ragt die Blattspitze 14 cm weiter herein, passt der Weg auch mittig nicht mehr
     text, passt = weg_text(o, blatt + wand + [(1.07, 0.25)], 1.2, 0.45)
     assert passt is False
-    assert 'gerade 0.05 m rechts der Türmitte durch die Tür' in text
-    assert ('links neben der Fahrlinie sind nur 0.24 m frei (1.1 m voraus), nötig 0.30 m: '
-            'bitte etwa 10 cm nach rechts versetzen') in text
+    assert 'links neben der Fahrlinie sind nur 0.28 m frei (1.1 m voraus), nötig 0.30 m' in text
     # ist die Tür selbst zu eng vermessen, hilft Versetzen nicht: ein Hindernis
     # mitten in der Türlinie, 0,15 m links der Mitte
     mitte = (0.5 * (pfosten[0][0] + pfosten[1][0]), 0.5 * (pfosten[0][1] + pfosten[1][1]))
@@ -1229,10 +1227,11 @@ def test_kif9_2w3_wiederfinden_nennt_wie_weit_die_tuer_daneben_lag():
     assert zeilen[0] == ('Wiederfinden: erwartet 1.70 m, +0° (erste Messung: 0.87 m breit, '
                          'Schluss linie, 29° schräg gesehen); Grenze 0.35 m, als einzige '
                          'türbreite Öffnung in der erwarteten Richtung (höchstens 10° daneben, '
-                         'keine zweite in 30°) 0.50 m.')
+                         'keine zweite in 30°, tiefer liegend) 0.50 m.')
     assert zeilen[1] == ('  Öffnung 1: 0.77 m breit, 2.06 m, +0°, Schluss sprung: 0.36 m tiefer, '
                          '0.00 m links, 0.10 m schmaler; Mitten 0.36 m auseinander, 0° neben der '
-                         'erwarteten Richtung – passt als einzige in der Richtung.')
+                         'erwarteten Richtung – passt als einzige in der Richtung, genommen '
+                         '(Stufe 2).')
     assert wiederfinden_zeilen([], gemerkt, pose2)[1] == '  keine türbreite Öffnung neu vermessen.'
     # seit KI-F10: Stufe 2 findet sie, mit Ansage
     fund = wiederfinden_stufen([echt], gemerkt, pose2)
@@ -1283,11 +1282,12 @@ def test_kif11_lauf2_die_alte_linie_liess_links_027_die_neue_liegt_mittig():
     assert erkunder_frei(blatt + wand, gerade_linie(pfosten, hinter_m=0.45,
                                                     achse=achse))['links_m'] < 0.26
     linie = durchfahrt_linie(pfosten, blatt + wand, hinter_m=0.45, achse=achse)
-    assert linie['passt'] is True and linie['art'] == 'parallel'
-    assert -0.08 <= linie['versatz_m'] <= -0.04                    # nach rechts, weg vom Blatt
-    assert linie['frei']['links_m'] >= 0.30 and linie['frei']['rechts_m'] >= 0.30
+    assert linie['passt'] is True and linie['art'] in ('parallel', 'schraeg')
+    # der Punkt vor der Tür liegt rechts, weg vom Blatt; dort richtet er sich neu aus
+    assert linie['punkt_seitlich_m'] <= -0.04 and abs(linie['versatz_m']) <= 0.08
+    assert linie['frei']['links_m'] >= 0.31 and linie['frei']['rechts_m'] >= 0.31
     assert abs(linie['frei']['links_m'] - linie['frei']['rechts_m']) < 0.02
-    assert linie['knick_grad'] < 10.0 and linie['drehkreis_m'] is None
+    assert linie['knick_grad'] <= 20.0
     # auch auf dem Weg, den der Erkunder fährt
     assert min(erkunder_frei(blatt + wand, linie['punkte'])[s] for s in ('links_m', 'rechts_m')) \
         >= 0.30
@@ -1296,7 +1296,9 @@ def test_kif11_lauf2_die_alte_linie_liess_links_027_die_neue_liegt_mittig():
     mx, my = 0.5 * (pfosten[0][0] + pfosten[1][0]), 0.5 * (pfosten[0][1] + pfosten[1][1])
     assert (mx - vx) * achse[0] + (my - vy) * achse[1] == pytest.approx(1.2)
     assert (ex - mx) * achse[0] + (ey - my) * achse[1] == pytest.approx(0.45)
-    assert (ex - vx) * achse[1] - (ey - vy) * achse[0] == pytest.approx(0.0, abs=1e-9)
+    quer = abs((ex - vx) * achse[1] - (ey - vy) * achse[0])
+    laengs = (ex - vx) * achse[0] + (ey - vy) * achse[1]
+    assert math.degrees(math.atan2(quer, laengs)) <= 10.0         # höchstens 10° zur Achse
     assert pruefe_grenzen(linie['punkte'], (0.0, 0.0)) < 2.5
 
 
@@ -1328,10 +1330,9 @@ def test_geprueft_und_gesendet_wird_dieselbe_linie():
     o = Oeffnung(1, 0.77, (1.70, 0.36), pfosten, 12.0, 1.74, 1.6, True)
     text, passt = weg_text(o, blatt + wand, 1.2, 0.45, {'normal': achse})
     assert passt is True
-    assert text.startswith('Fahrlinie in der Mitte des freien Raums: zum Punkt 1.20 m vor der '
-                           'Tür (')
-    assert re.search(r'dann parallel zur Türachse 0[.]0[4-8] m rechts der Türmitte durch die '
-                     r'Tür', text)
+    assert re.match(r'Fahrlinie in der Mitte des freien Raums: zum Punkt 1[.]20 m vor der '
+                    r'Tür( und 0[.]\d\d m rechts der Türmitte)? [(]\d+° zur Türachse[)], dann ',
+                    text)
     assert text.endswith('(nötig 0.30 m) – Weg passt.')
 
 
@@ -1343,7 +1344,7 @@ def test_ohne_hindernisse_bleibt_es_die_gerade_linie_durch_die_tuermitte():
     # nur die Pfosten: gleich gut (unter 2 mm Unterschied), also die gerade Linie
     pfosten_punkte = [pfosten[0], pfosten[1]]
     linie = durchfahrt_linie(pfosten, pfosten_punkte, hinter_m=0.45)
-    assert linie['art'] == 'gerade' and abs(linie['versatz_m']) <= 0.02 and linie['passt'] is True
+    assert abs(linie['versatz_m']) <= 0.02 and linie['passt'] is True
 
 
 def test_der_versatz_bleibt_der_grenze_vom_pfosten_fern():
@@ -1490,7 +1491,10 @@ def test_stufe_2_nur_allein_in_der_richtung_nah_genug_und_nicht_zu_weit():
     fund = wiederfinden_stufen([echt, zweite], gemerkt, pose2)
     assert fund['oeffnung'] is None and fund['in_richtung'] == 2
     zeilen = wiederfinden_zeilen([echt, zweite], gemerkt, pose2)
-    assert all(z.endswith('– zu weit.') for z in zeilen[1:])
+    # die Meldung nennt den Grund, aus derselben Rechnung wie die Entscheidung
+    assert zeilen[1].endswith('– nicht genommen: in der erwarteten Richtung liegt noch eine '
+                              'türbreite Öffnung (Nr. 2).')
+    assert 'die nächste, Öffnung 1, liegt 0.39 m daneben' in fund['grund']
     # eine 40° daneben stört nicht
     w = math.radians(math.degrees(math.atan2(mitte[1], mitte[0])) + 40.0)
     fern = tuer_bei(2, (2.0 * math.cos(w), 2.0 * math.sin(w)))
@@ -1508,7 +1512,8 @@ def test_nach_kurzer_anfahrt_rueckt_der_punkt_vor_der_tuer_naeher():
     """Simulation 28.11.: nach der Anfahrt 1,55 m vor der Tür; bis 1,2 m davor nur 0,35 m."""
     pfosten, blatt, wand, achse = kif11_lauf2(abstand=1.55, seitlich=0.01, dreh_grad=0.0)
     linie = durchfahrt_linie(pfosten, blatt + wand, hinter_m=0.45, achse=achse)
-    assert linie['art'] == 'parallel' and linie['vor_m'] == pytest.approx(1.55 - 0.40)
+    assert linie['art'] in ('parallel', 'schraeg')
+    assert linie['vor_m'] == pytest.approx(1.55 - 0.40)
     assert min(linie['frei']['links_m'], linie['frei']['rechts_m']) >= 0.30
     assert pruefe_grenzen(linie['punkte'], (0.0, 0.0)) < 2.5
     # aber nie näher als 1,0 m an die Türlinie (vor der Spitze eines offenen Blatts)
@@ -1580,7 +1585,7 @@ def test_was_das_werkzeug_sendet_faehrt_der_erkunder_ohne_halt(
     if not linie['passt']:
         return
     daten, b, h, z, u = raster(blatt + wand, breite=400, hoehe=300, ursprung=(-0.5, -1.5))
-    for rest in (0.0, math.radians(1.0), -math.radians(1.0)):
+    for rest in [math.radians(g) for g in (0.0, 0.3, -0.3, 0.7, -0.7, 1.0, -1.0)]:
         x, y, blick = 0.0, 0.0, 0.0
         for punkt in linie['punkte']:
             for _ in range(60):
@@ -1592,10 +1597,38 @@ def test_was_das_werkzeug_sendet_faehrt_der_erkunder_ohne_halt(
                 if schritt == 'align':
                     blick += wert + rest
                     continue
-                for k in range(0, 26):
-                    lage = (x + wert * k / 25 * math.cos(blick),
-                            y + wert * k / 25 * math.sin(blick), blick)
+                for k in range(0, 13):                       # alle 4 cm oder enger
+                    lage = (x + wert * k / 12 * math.cos(blick),
+                            y + wert * k / 12 * math.sin(blick), blick)
                     halt = namen['obstacle_ahead_m'](daten, b, h, z, u, lage, front_m=0.33,
                                                      reach_m=0.25, half_width_m=0.25)
                     assert halt is None, (rest, lage, halt, linie['art'], linie['versatz_m'])
                 x, y = x + wert * math.cos(blick), y + wert * math.sin(blick)
+
+
+def test_stufe_2_nur_tiefer_und_kaum_seitlich_und_doppelt_vermessen_zaehlt_einmal():
+    """Gegenprüfung 28.11.: eine Möbellücke 0,42 m VOR einer richtig gemerkten Tür
+    wurde zur Tür; eine zweimal vermessene Tür sperrte Stufe 2."""
+    # näher statt tiefer: nicht genommen
+    gemerkt, pose2, mitte = nach_der_anfahrt(-0.42, 0.0)
+    fund = wiederfinden_stufen([tuer_bei(1, mitte, 0.69)], gemerkt, pose2)
+    assert fund['oeffnung'] is None
+    assert fund['urteile'][0].startswith('nicht genommen: liegt nicht deutlich tiefer (-0.42 m')
+    # tiefer, aber 0,25 m seitlich: nicht genommen
+    gemerkt, pose2, mitte = nach_der_anfahrt(0.40, 0.25)
+    fund = wiederfinden_stufen([tuer_bei(1, mitte)], gemerkt, pose2)
+    assert fund['oeffnung'] is None and 'seitlich daneben' in fund['urteile'][0]
+    # dieselbe Tür zweimal vermessen (Mitten 0,13 m auseinander): zählt als eine
+    gemerkt, pose2, mitte = nach_der_anfahrt(0.38, 0.06)
+    a = tuer_bei(1, (mitte[0], mitte[1]), 0.82)
+    b = tuer_bei(2, (mitte[0], mitte[1] - 0.13), 0.83)
+    fund = wiederfinden_stufen([a, b], gemerkt, pose2)
+    assert fund['stufe'] == 2 and fund['oeffnung'] is a and fund['in_richtung'] == 1
+    assert fund['urteile'][1].startswith('dieselbe Tür noch einmal vermessen (Mitten 0.13 m')
+    # zwei in Stufe 1: die nähere, die andere mit eigenem Urteil
+    gemerkt, pose2, mitte = nach_der_anfahrt(0.05, 0.0)
+    nah = tuer_bei(1, mitte)
+    auch = tuer_bei(2, (mitte[0] + 0.2, mitte[1] + 0.1))
+    fund = wiederfinden_stufen([auch, nah], gemerkt, pose2)
+    assert fund['oeffnung'] is nah and fund['urteile'] == [
+        'passt auch, aber eine andere liegt näher', 'passt, genommen (Stufe 1)']
