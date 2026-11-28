@@ -470,6 +470,28 @@ vor der Tür und 0,12 m rechts, frei 0,34/0,33 m, „Durchfahrt
 abgeschlossen.“; im Flur, keine Berührung, engste Stelle 8,6 cm; im Zustand
 `ohne_rueckfrage` und `antwort.quelle = ki_allein`, keine `christopher.txt`.
 
+**Gegenprüfung (28.11.2026, nachts), danach nachgebessert (`d19af72`):**
+- **Gefahren laut KI:** Im Lauf mit Frage steht eine Gefahr, die die KI
+  nennt (zum Beispiel Kabel am Boden), in der Frage vor dem Ja. Ohne
+  Rückfrage sah sie niemand. Jetzt fährt Amadeus dann nicht: „Ohne Rückfrage
+  nicht gefahren: Die KI nennt Gefahren: …“, „Ende“ an den wartenden
+  Erkunder, `LAUF ergebnis=nicht_gefahren grund=ki_nennt_gefahren`.
+- **`wahl` kehrt nach dem Fahrstart nach etwa 2 s zurück** (vorher bis zu
+  100 s im Verfolgen); weiter mit `verfolgen`. Ein zweiter `wahl`-Aufruf
+  meldet nur „schon entschieden“.
+- **Auftrag KI-F12:** keine Nachricht an Christopher mitten in der Fahrt;
+  genaue Prüfzeile für `--ohne-rueckfrage`; Verweise aus KI-F10 („A3“,
+  „letzter Block“) durch ausdrücklichen Text ersetzt; Nachfrage nach der
+  wirklichen Nummer der KI und der Nummer des Fensters auch bei „gefahren,
+  aber nicht hindurch“; Wiederholung nur, wenn nichts gefahren ist.
+- **Geprüft:** Tests der Ablaufhilfe 47 (2 neu: Gefahren; Wiedereintritt,
+  solange die Kamera läuft); alle Tests ohne ROS 504 bestanden
+  (3 übersprungen), mit ROS 2 Jazzy 523 bestanden. **Simulation mit dem
+  neuen Stand:** ganz allein durch die Tür (Wahl Nr. 2, Anfahrt,
+  wiedergefunden in Stufe 1, „Durchfahrt abgeschlossen.“, im Flur, keine
+  Berührung, engste Stelle 9,1 cm); mit gespielter Gefahr nicht gefahren
+  (nur gedreht, engste Stelle 0,59 m, Erkunder beendet ohne Fahrziel).
+
 ## KI-F11R – die Kamerakorrektur im Stand geprüft (Jetson, 28.11.2026, 21:44 bis 22:44)
 
 Auftrag und Ergebnis im Archiv:
@@ -2178,6 +2200,7 @@ KONZEPT §13.
 | 28.11.2026 | Kamera waagerecht, Software korrigiert | Entwicklungsumgebung | `0f2774e` (Befund), `f393dec`, `b876471`; Tests ohne ROS 497 bestanden, 3 übersprungen (im ersten Lauf einmal ein Zeitfehler im Lotsen-Fenster, allein dreimal und im zweiten Lauf bestanden); mit ROS 2 Jazzy 516 bestanden; Nummer und Kanten an einem gezeichneten Zimmer angesehen; Neigung aus gerenderten Tiefenbildern auf 0,5° genau; Frage bis auf die geänderten Stellen byte-gleich; Gegenprüfung: neun Befunde behoben, zwei widerlegt; an echten Runden und am Roboter nicht geprüft; Abschnitt „Kamera waagerecht“ |
 | 28.11.2026 | **KI-F11R** | Jetson, ohne Stack, Sensor und Motor; Christopher an elf Blättern | Tests 516; KI alt gegen neu an 28 Runden: richtig 21 → 24 von 26, falsch 4 → 0, Fenster 3 → 0; Neigung aus den Tiefenbildern 24.11. etwa 0°, 28.11. 3,3° bis 5,4° nach unten; zehn neue `wahrheit.json`; G-1 trifft nicht zu (N-1, M-1, K-1); Einzelheiten im Archiv |
 | 28.11.2026 | Lauf ohne Rückfrage gebaut, Auftrag KI-F12 | Entwicklungsumgebung, Simulation | `951b43f`; Tests der Ablaufhilfe 45 bestanden (5 neu); Simulation ganzer Ablauf ohne Antwort: Tür gewählt, Anfahrt, wiedergefunden, Durchfahrt, im Flur, keine Berührung, engste Stelle 8,6 cm; Abschnitt „Lauf ohne Rückfrage“ |
+| 28.11.2026 | Lauf ohne Rückfrage: Gegenprüfung nachgebessert | Entwicklungsumgebung, Simulation | `d19af72`; Gefahren laut KI → nicht gefahren; Tests ohne ROS 504, Jazzy 523; Simulation: allein durch die Tür (engste Stelle 9,1 cm), mit Gefahr nicht gefahren; Abschnitt „Lauf ohne Rückfrage“ |
 
 **Gemessen an der künstlichen Beispielwelt** (ausgedachtes Zimmer mit
 80-cm-Tür, 90-cm-Glastür zum Balkon, Schränken, Kiste; LiDAR-Rauschen 1 cm):

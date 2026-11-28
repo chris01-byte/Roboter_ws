@@ -491,7 +491,9 @@ $H wahl --auftrag kif12 --lauf "$k" 2>&1 | grep -v "^Wahl-Datei" | tee -a "$O/l$
 - **„OHNE RÜCKFRAGE: Die Wahl der KI wird gefahren“:** Amadeus fährt.
   **Keine Nachricht an Christopher** (er beobachtet Amadeus und die Tür).
   `wahl` kehrt danach nach etwa 2 s zurück: Endet die Ausgabe mit „Die
-  Fahrt läuft noch; weiter mit: verfolgen“ (`rc=10`), sofort Schritt 6;
+  Fahrt läuft noch; weiter mit: verfolgen“ (`rc=10`), sofort Schritt 6
+  (nicht noch einmal `wahl`; täte man es, meldet es nur „Ohne Rückfrage
+  schon entschieden; weiter mit: verfolgen“ und fährt nicht noch einmal);
   steht schon `LAUF ergebnis=…` da: Schritt 7.
 - **„Ohne Rückfrage nicht gefahren: Die KI nennt Gefahren: …“**
   (`grund=ki_nennt_gefahren`): Nichts gefahren; die Ablaufhilfe hat dem
