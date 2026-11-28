@@ -490,6 +490,17 @@ Nach der Anfahrt stand Amadeus in der Simulation 1,55 m vor der Tür; bis
 zum Punkt 1,2 m davor blieben nur 0,35 m, weniger als die Mindeststrecke.
 Deshalb rückt der Punkt in diesem Fall näher an die Tür (hier 1,15 m).
 
+**Dritte Reihe** (mit dem seitlichen Punkt, vor der Nachprüfung): vom
+schrägen Start die ganze Kette mit gespielter KI und „ja“: Anfahrt,
+wiedergefunden (Stufe 1), über einen Punkt 1,15 m vor der Tür und 0,12 m
+rechts, dann 4° schräg durch die Türmitte, 0,34/0,33 m; im Flur, 7,6 cm.
+Auf der Achse: über einen Punkt 1,20 m vor der Tür und 0,11 m rechts,
+0,34/0,34 m; im Flur, 10,8 cm. Tür ohne Blatt: gerade, 0,38/0,38 m; im
+Flur, 14,2 cm. **Mit dem endgültigen Stand** (nach der Nachprüfung) noch
+einmal die ganze Kette vom schrägen Start: Anfahrt, wiedergefunden
+(Stufe 1), über einen Punkt 1,20 m vor der Tür und 0,11 m rechts, dann 4°
+schräg, 0,34/0,34 m; im Flur, keine Berührung, engste Stelle 8,9 cm.
+
 **Grenzen:** Am Roboter ist davon nichts gelaufen. Die Simulation stellt
 den Fehler der schrägen ersten Messung (0,36 m zu nah) nicht nach; Stufe 2
 ist nur in Tests geprüft. Am Punkt vor der Tür dreht er sich um einige Grad
@@ -1941,7 +1952,7 @@ KONZEPT §13.
 | 24.11.2026 | Sehen ohne Roboter repariert (Schritt 3 nach KI-F9) | Entwicklungsumgebung, 9000 Zufallszimmer, nachgestellte Fälle „nahe Tür“, „naher Durchgang“, „offenes Blatt“, Simulation | `8a15a11`, `7bb2deb` und Nachtrag; Scheinlücken 64 → 0, Türen 5395 → 5419 (27 gewonnen, 3 verloren); nahe Türen, Durchgänge und Türen mit Blatt wie vor Schritt 3; zwei Gegenprüfungen; drei Simulationen bis in den Flur ohne Berührung; Abschnitt „Sehen repariert“ |
 | 27.11.2026 | **KI-F9R** | Jetson, 19 gespeicherte Runden, KI-Rechner (`qwen3.5:9b`), ohne Sensoren und Motoren | Tests 433; Lauf 2: Tür angeboten und gewählt (alt: Fensterlücke gewählt); nichts verloren; K0-1 richtig 13 → 14 von 16; eine neue Fehlwahl in `labor_tuer_seite_nah`; Torwächter 86 von 88 sauber; G-1 trifft nicht zu (V-2, K-2); Einzelheiten im Archiv |
 | 28.11.2026 | **KI-F11** | Jetson, Laborraum, mit Christopher (Funk-Not-Halt, anderer Raum) | kein Build; Tests 433; Vorlauf mit `messen` und Beleg; Tür in 6 von 6 Rundblicken angeboten, von der KI 4-mal gewählt; 4 Fahrten nach Ja, keine hindurch (einmal Türblatt am Nahbereichs-Halt, dreimal nicht wiedergefunden 0,37–0,39 m); G-1 und G-2 treffen nicht zu; Einzelheiten im Archiv |
-| 28.11.2026 | KI-F10 gebaut | Entwicklungsumgebung, Simulation | `82facd5` bis `b6a3751` und Nachtrag; Tests ohne ROS 464 bestanden, 3 übersprungen; mit ROS 2 Jazzy 483 bestanden; Lauf-2-Lage nachgebaut (alt 0,27/0,385 m, auf dem gefahrenen Weg 0,25 m; neu je 0,33 m); Nachbildung des Erkunders gleich `next_stage`; 24 Türlagen mit dem Erkunder aus seinem Quelltext ohne Halt; Wiederfinden mit 0,37 bis 0,39 m in Stufe 2; Halt-Streifen Zelle für Zelle gleich dem Erkunder; drei Simulationsreihen mit Türblatt nah an der Linie, jede Fahrt im Flur, keine Berührung (zuletzt engste Stelle 7,6 bis 14,2 cm); Gegenprüfung und Nachprüfung; Abschnitt „KI-F10 gebaut“ |
+| 28.11.2026 | KI-F10 gebaut | Entwicklungsumgebung, Simulation | `82facd5` bis `0ff19bf` und Nachtrag; Tests ohne ROS 464 bestanden, 3 übersprungen; mit ROS 2 Jazzy 483 bestanden; Lauf-2-Lage nachgebaut (alt 0,27/0,385 m, auf dem gefahrenen Weg 0,25 m; neu je 0,33 m); Nachbildung des Erkunders gleich `next_stage`; 24 Türlagen mit dem Erkunder aus seinem Quelltext ohne Halt; Wiederfinden mit 0,37 bis 0,39 m in Stufe 2; Halt-Streifen Zelle für Zelle gleich dem Erkunder; drei Simulationsreihen mit Türblatt nah an der Linie, jede Fahrt im Flur, keine Berührung (dritte Reihe engste Stelle 7,6 bis 14,2 cm; mit dem endgültigen Stand vom schrägen Start 8,9 cm); Gegenprüfung und Nachprüfung; Abschnitt „KI-F10 gebaut“ |
 
 **Gemessen an der künstlichen Beispielwelt** (ausgedachtes Zimmer mit
 80-cm-Tür, 90-cm-Glastür zum Balkon, Schränken, Kiste; LiDAR-Rauschen 1 cm):
