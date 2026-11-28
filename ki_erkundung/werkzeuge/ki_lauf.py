@@ -68,7 +68,10 @@ VORGABE = {
     'umgebung_stack': '~/roboter_worktrees/kif8.env',
     'runden': '~/.local/share/amadeus/ki_erkundung/blickrunden',
     'wahl_ordner': '~/.local/share/amadeus/ki_erkundung/wahl',
-    'kamera_befehl': 'ros2 launch robot_bringup oak.launch.py pointcloud:=false',
+    # cam_pitch:=0.0: Die Kamera sitzt waagerecht, seit die KI-Linie Türen im Bild
+    # erkennen lässt (Christopher, 28.11.2026); oak.launch.py veröffentlicht ohne
+    # Angabe die alte Neigung der Hauptlinie (18,94°). Die Startdatei bleibt unverändert.
+    'kamera_befehl': 'ros2 launch robot_bringup oak.launch.py pointcloud:=false cam_pitch:=0.0',
     # Jeder Start schreibt sich hier ein, über Aufträge und Basis-Ordner hinweg.
     'marke': '~/.local/share/amadeus/ki_erkundung/letzter_start.json',
 }

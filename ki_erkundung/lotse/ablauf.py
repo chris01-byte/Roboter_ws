@@ -45,6 +45,9 @@ class Vorbereitung:
     # Drehwinkel der letzten Aufnahme gegen die erste (aus den Scans): So steht
     # der Roboter am Ende der Runde zum Standpunktrahmen.
     gier_ende_rad: Optional[float] = None
+    # Neigung der Kamera laut Aufnahme und die, mit der gezeichnet wurde
+    # (``Blickrunde.kamera_neigung``)
+    kamera_neigung: Optional[dict] = None
 
     def bilder_fuer_ki(self, mosaik: bool = False) -> List[bytes]:
         if mosaik:
@@ -70,6 +73,7 @@ class Vorbereitung:
             'kamera_winkel_grad': [round(v, 1) for v in self.kamera_winkel_grad],
             'vermessen_von': ('antriebsmitte' if not any(self.ursprung) else 'lidar'),
             'protokoll': list(self.protokoll),
+            'kamera_neigung': self.kamera_neigung,
         }
 
 
@@ -123,7 +127,21 @@ def bereite_vor(runde: Blickrunde, anzahl_bilder: int = 8,
         skizze=skizze_bild, blatt=uebersicht(fotos, skizze_bild),
         kamera_winkel_grad=kamera.oeffnungswinkel_grad(),
         ursprung=(float(ursprung[0]), float(ursprung[1])), protokoll=protokoll,
-        gier_ende_rad=float(gier[-1]) if len(gier) else None)
+        gier_ende_rad=float(gier[-1]) if len(gier) else None,
+        kamera_neigung=runde.kamera_neigung())
+
+
+def neigung_text(neigung: Optional[dict]) -> str:
+    """Eine Zeile zur Neigung der Kamera, mit der die Nummern gezeichnet sind."""
+    if not neigung:
+        return 'Kameraneigung: unbekannt.'
+    gerechnet = f'{round(neigung["gerechnet_grad"], 1) + 0.0:.1f}° nach unten'.replace('.', ',')
+    if neigung['ersetzt']:
+        aufnahme = f'{round(neigung["aufnahme_grad"], 1) + 0.0:.1f}'.replace('.', ',')
+        return (f'Kameraneigung: in der Aufnahme {aufnahme}° nach unten (alte Vorgabe der '
+                f'Hauptlinie); gezeichnet mit {gerechnet} (waagerecht).')
+    herkunft = 'aus der Aufnahme' if neigung['aufnahme_grad'] is not None else 'Vorgabe'
+    return f'Kameraneigung: {gerechnet} ({herkunft}).'
 
 
 def befrage(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,

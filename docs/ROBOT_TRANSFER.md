@@ -526,6 +526,21 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 28.11.2026 (spät), ohne Jetson-Wirkung: **Kamera waagerecht.** Die
+Kamera sitzt laut Christopher waagerecht, seit die KI-Linie Türen im Bild
+erkennen lässt; `oak.launch.py` (unverändert) veröffentlicht ohne Angabe
+weiter 18,94° nach unten. Auf dem Branch startet die Ablaufhilfe
+`ki_lauf.py` die Kamera künftig mit `cam_pitch:=0.0`; das ändert nur den TF
+der Kamera während des Rundblicks. Die Werkzeuge rechnen gespeicherte Runden
+mit der alten Neigung im TF mit waagerechter Kamera und zeichnen die
+Nummern etwa 1 m hoch in die Öffnung. Wirksam, sobald ein Auftrag den
+Stand am Jetson holt (`git pull`); ein schon laufender Auftrag hat ihn
+nicht. Ob KI-F10 schon läuft, ist hier nicht bekannt.
+Neu: `werkzeuge/neigung_messen.py` (nur Lesen gespeicherter Runden).
+Rückfall: Stand `0f2774e` der Werkzeuge. **Hauptlinie:** Ihre
+Hinderniserkennung aus der Tiefenkamera rechnet weiter mit 18,94°; vor
+ihrem nächsten Einsatz ist die Neigung dort getrennt zu klären.
+
 Stand 28.11.2026 (abends), ohne Jetson-Wirkung: Auftrag **KI-F10**
 (`ki_erkundung/AUFTRAG.md`) ist erteilt und wartet auf die Übergabe. Er
 baut nichts (Release `kif8-20261123_2138`, `kif8.env`, `src/` unverändert)

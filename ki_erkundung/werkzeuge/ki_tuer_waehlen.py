@@ -47,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse import SCHEMA_VERSION  # noqa: E402
-from lotse.ablauf import befrage, bereite_vor  # noqa: E402
+from lotse.ablauf import befrage, bereite_vor, neigung_text  # noqa: E402
 from lotse.blickrunde import Blickrunde, runden_finden  # noqa: E402
 from lotse.ki_rechner import STANDARD_URL, modelle  # noqa: E402
 from lotse.wahl import (ARTEN_TEXT, einzeilig, standpunkt_in_der_karte,  # noqa: E402
@@ -236,6 +236,7 @@ def _waehle(wahl, ende: Ende) -> int:
           f'{len(vorbereitung.auswahl["bilder"])} Bilder, {len(vorbereitung.oeffnungen)} '
           f'Öffnung(en) vermessen, angeboten {vorbereitung.frage.angeboten}; '
           f'aufbereitet in {_komma(time.monotonic() - beginn, 1)} s.')
+    print(neigung_text(vorbereitung.kamera_neigung))
     if standpunkt is None:
         print(f'Die Lage in der Karte passt nicht (Rahmen {wahl.karten_rahmen!r} erwartet); '
               'die KI wird nicht gefragt.')

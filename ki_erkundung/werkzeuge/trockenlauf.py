@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse import SCHEMA_VERSION  # noqa: E402
-from lotse.ablauf import befrage, bereite_vor  # noqa: E402
+from lotse.ablauf import befrage, bereite_vor, neigung_text  # noqa: E402
 from lotse.blickrunde import Blickrunde, runden_finden  # noqa: E402
 from lotse.ki_rechner import STANDARD_URL, modelle, umgebung  # noqa: E402
 from ros_ende import Ende, ros_beenden, ros_starten  # noqa: E402
@@ -171,6 +171,7 @@ def _trockenlauf(wahl, ende: Ende) -> int:
         print(f'{vorbereitung.name}: {len(vorbereitung.auswahl["bilder"])} Bilder, '
               f'gedreht {vorbereitung.auswahl["gedreht_grad"]}°, '
               f'{len(vorbereitung.oeffnungen)} Öffnung(en) vermessen')
+        print(f'  {neigung_text(vorbereitung.kamera_neigung)}')
         if wahl.nur_tuerbreit:
             print(f'  Nur türbreite Nummern wählbar (--nur-tuerbreit): '
                   f'{", ".join(map(str, eintrag["waehlbar"])) or "keine"}; nicht türbreit: '

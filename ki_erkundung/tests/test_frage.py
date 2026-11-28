@@ -115,8 +115,10 @@ def test_nahe_oeffnung_am_unteren_bildrand_wird_erklaert():
                        vollstaendig=False, am_rand={1: [1]})
     assert '| geradeaus | B1 (unterer Bildrand)\n' in frage.text
     assert '| 20° rechts | B1\n' in frage.text
-    assert 'näher am Roboter, als das Foto reicht' in frage.text
-    assert 'Ist dort eine Wand, ist es kein Ausgang' in frage.text
+    assert 'so nah am Roboter, dass ihre Mitte unter dem Foto liegt' in frage.text
+    # Der Hinweis „über der Nummer liegt, was hinter der Öffnung ist“ galt für eine
+    # nach unten geneigte Kamera; die Kamera sitzt waagerecht (28.11.2026).
+    assert 'über der Nummer' not in frage.text
     ohne = baue_frage([nah], 1, {1: [1]}, vollstaendig=False)
     assert 'unterer Bildrand' not in ohne.text
 
@@ -134,8 +136,43 @@ def kif11_lauf1():
             oeffnung(3, 0.57, 1.2, -60.0, False)]
 
 
+# Seit 28.11.2026 (Kamera waagerecht) bewusst geändert: die Sätze zur Kamera, zur
+# Nummer im Foto und zum unteren Bildrand. Zurückübersetzt muss der Rest byte-gleich
+# zur Fassung vor KI-F10 sein.
+ALTE_SAETZE = [
+    ('Die Kamera sitzt 1,34 m hoch und schaut waagerecht geradeaus: Was nah ist, siehst '
+     'du etwa von Hüfthöhe bis Kopfhöhe, was weiter weg ist, auch höher und tiefer; den '
+     'Boden siehst du erst einige Meter entfernt.',
+     'Die Kamera sitzt 1,34 m hoch und schaut leicht nach unten: Du siehst den Boden und '
+     'den unteren Teil von Wänden, Türen und Möbeln, keine Decke.'),
+    ('Im Foto steht sie als weiße Scheibe mitten in der Öffnung, etwa 1 m über dem Boden, '
+     'zwischen zwei senkrechten Linien an ihren Kanten; beurteile, was zwischen den Linien '
+     'zu sehen ist. Dieselbe Nummer steht in der Skizze.',
+     'Sie steht im Foto als weiße Scheibe am Boden der Öffnung und in der Skizze.'),
+    ('Steht eine Nummer am unteren Bildrand, liegt die Öffnung so nah am Roboter, dass '
+     'ihre Mitte unter dem Foto liegt. Die beiden Linien zeigen trotzdem ihre Kanten.',
+     'Steht eine Nummer am unteren Bildrand, liegt die Öffnung näher am Roboter, als das '
+     'Foto reicht: Ihr Boden ist nicht im Bild. Das Foto zeigt über der Nummer, was '
+     'hinter der Öffnung liegt. Ist dort eine Wand, ist es kein Ausgang.'),
+]
+
+
+def alte_fassung(text: str) -> str:
+    for neu, alt in ALTE_SAETZE:
+        text = text.replace(neu, alt)
+    return text
+
+
+def test_neue_saetze_stehen_in_der_frage():
+    frage = baue_frage([oeffnung(1, 0.78, 1.2, 0.0)], 1, {1: [1]}, am_rand={1: [1]})
+    for neu, _ in ALTE_SAETZE:
+        assert neu in frage.text
+    assert 'leicht nach unten' not in frage.text and 'am Boden der Öffnung' not in frage.text
+
+
 def test_ohne_schalter_bleibt_die_frage_wie_bisher():
-    """Gegen die Fassung vor KI-F10 (e427271): Text, Schema und Nummern byte-gleich.
+    """Gegen die Fassung vor KI-F10 (e427271): Text, Schema und Nummern byte-gleich,
+    bis auf die drei Sätze zur waagerechten Kamera (``ALTE_SAETZE``).
 
     Die Prüfsummen sind mit dem alten frage.py für dieselben Eingaben gerechnet.
     """
@@ -151,8 +188,8 @@ def test_ohne_schalter_bleibt_die_frage_wie_bisher():
             '2342ef0987dbdd1bfa415387cd35dd7d7e6c9f780900d07c5998b2381b3209a0']
     for (oe, n, sichtbar, kw), pruefsumme in zip(faelle, soll):
         frage = baue_frage(oe, n, sichtbar, **kw)
-        roh = (frage.text + '\n' + json.dumps(frage.schema, sort_keys=True) + '\n'
-               + json.dumps([frage.angeboten, frage.waehlbar]))
+        roh = (alte_fassung(frage.text) + '\n' + json.dumps(frage.schema, sort_keys=True)
+               + '\n' + json.dumps([frage.angeboten, frage.waehlbar]))
         assert hashlib.sha256(roh.encode('utf-8')).hexdigest() == pruefsumme
         assert frage.nicht_tuerbreit == []
         assert baue_frage(oe, n, sichtbar, nur_tuerbreit=False, **kw) == frage

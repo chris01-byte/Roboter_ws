@@ -5,7 +5,7 @@ import math
 import numpy as np
 from PIL import Image
 
-from lotse.geometrie import Kamera, kamera_montage
+from lotse.geometrie import KAMERA_NEIGUNG_HAUPTLINIE_RAD, Kamera, kamera_montage
 from lotse.kandidaten import Oeffnung
 from lotse.markierung import (als_jpeg, auseinander, marken_fuer_bild, markiere,
                               sichtbar_in, skizze, uebersicht)
@@ -37,9 +37,11 @@ def test_nummer_steht_im_bild_das_zur_oeffnung_schaut():
     marke = marken[0]
     assert marke['nr'] == 1 and not marke['am_rand']
     assert abs(marke['u'] - KAMERA.cx) < 1.0
-    assert KAMERA.cy < marke['v'] < KAMERA.hoehe          # Boden, untere Bildhälfte
-    (u1, _), (u2, _) = marke['pfosten_uv']
-    assert u1 > marke['u'] > u2 or u1 < marke['u'] < u2   # Mitte zwischen den Pfosten
+    # 1 m hoch, die Kamera 1,34 m: knapp unter der Bildmitte
+    assert KAMERA.cy < marke['v'] < KAMERA.cy + 0.25 * KAMERA.hoehe
+    kante_a, kante_b = marke['kanten_uv']
+    (u1, _), (u2, _) = kante_a[0], kante_b[0]
+    assert u1 > marke['u'] > u2 or u1 < marke['u'] < u2   # Mitte zwischen den Kanten
 
 
 def test_nummer_fehlt_im_bild_das_wegschaut_und_im_nachbarbild_seitlich():
@@ -52,11 +54,42 @@ def test_nummer_fehlt_im_bild_das_wegschaut_und_im_nachbarbild_seitlich():
 
 
 def test_nahe_oeffnung_steht_am_unteren_bildrand():
-    """Unter 1,6 m sieht die Kamera den Boden nicht mehr."""
-    nah = oeffnung(1, (1.2, 0.0))
+    """Unter etwa 1 m Abstand liegt die Stelle 1 m über dem Boden unter dem Bild."""
+    nah = oeffnung(1, (0.8, 0.0))
     marke = marken_fuer_bild([nah], 0.0, kamera_montage(), KAMERA)[0]
     assert marke['am_rand']
     assert marke['v'] <= KAMERA.hoehe - 1
+    # 1,2 m entfernt steht sie bei waagerechter Kamera im Bild (früher am Rand)
+    assert not marken_fuer_bild([oeffnung(1, (1.2, 0.0))], 0.0, kamera_montage(),
+                                KAMERA)[0]['am_rand']
+
+
+def test_tuer_schraeg_vorn_nummer_zwischen_senkrechten_kanten():
+    """Wie am Fensterplatz: Tür 1,7 m entfernt, 25° links. Bei waagerechter Kamera
+    stehen die Kanten senkrecht im Bild, die Nummer zwischen ihnen in der Öffnung."""
+    w = math.radians(25.0)
+    tuer = oeffnung(1, (1.7 * math.cos(w), 1.7 * math.sin(w)))
+    marke = marken_fuer_bild([tuer], 0.0, kamera_montage(), KAMERA)[0]
+    assert not marke['am_rand']
+    links, rechts = sorted(marke['kanten_uv'], key=lambda k: k[0][0])
+    for kante in (links, rechts):
+        spalten = [u for u, _ in kante]
+        assert max(spalten) - min(spalten) < 1e-6      # senkrecht
+        zeilen = [v for _, v in kante]
+        assert min(zeilen) < 0 and max(zeilen) > KAMERA.hoehe - 1   # ganze Bildhöhe
+    assert links[0][0] < marke['u'] < rechts[0][0]
+
+
+def test_falsche_neigung_verschiebt_die_nummer_um_ein_viertel_bildhoehe():
+    """Befund 28.11.2026: Mit 18,94° gerechnet, die Kamera aber waagerecht, steht
+    eine Nummer rund 19° (hier über 140 Bildpunkte) neben ihrer Stelle."""
+    w = math.radians(25.0)
+    tuer = oeffnung(1, (1.7 * math.cos(w), 1.7 * math.sin(w)))
+    falsch = marken_fuer_bild([tuer], 0.0,
+                              kamera_montage(neigung_rad=KAMERA_NEIGUNG_HAUPTLINIE_RAD),
+                              KAMERA)[0]
+    richtig = marken_fuer_bild([tuer], 0.0, kamera_montage(), KAMERA)[0]
+    assert richtig['v'] - falsch['v'] > 140
 
 
 def test_markiertes_foto_hat_scheibe_bildnamen_und_gleiche_groesse():

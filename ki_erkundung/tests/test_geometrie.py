@@ -4,11 +4,11 @@ import math
 import numpy as np
 import pytest
 
-from lotse.geometrie import (KAMERA_HOEHE_M, KAMERA_NEIGUNG_RAD, KAMERA_X_M,
-                             Kamera, aus_tf, drehung_z, invertiere,
-                             kamera_montage, lidar_montage,
-                             standpunkt_nach_kamera, transformiere,
-                             winkel_normieren)
+from lotse.geometrie import (KAMERA_HOEHE_M, KAMERA_NEIGUNG_HAUPTLINIE_RAD,
+                             KAMERA_NEIGUNG_RAD, KAMERA_X_M, Kamera, aus_tf,
+                             drehung_z, invertiere, kamera_montage, kamera_neigung,
+                             lidar_montage, mit_neigung, standpunkt_nach_kamera,
+                             transformiere, winkel_normieren)
 
 KAMERA = Kamera.aus_oeffnungswinkel(640, 360, 69.0)
 
@@ -35,20 +35,55 @@ def test_bodenpunkt_geradeaus_liegt_in_der_bildmitte_spalte():
     assert uv[0, 1] == pytest.approx(KAMERA.cy + KAMERA.fy * math.tan(unter_achse), abs=1e-6)
 
 
-def test_die_kamera_sieht_den_boden_erst_ab_etwa_1_6_m():
+def _boden_ab(montage):
+    weiten = np.arange(1.0, 6.0, 0.01)
+    punkte = np.column_stack([weiten + KAMERA_X_M, np.zeros_like(weiten),
+                              np.zeros_like(weiten)])
+    uv, vorn = KAMERA.projiziere(standpunkt_nach_kamera(punkte, 0.0, montage))
+    return weiten[vorn & (uv[:, 1] <= KAMERA.hoehe - 1)][0]
+
+
+def test_mit_der_alten_neigung_saehe_die_kamera_den_boden_ab_etwa_1_6_m():
     """Rechnung aus KONZEPT §5: 640 x 360, 69 Grad breit, 18,94 Grad geneigt."""
     waagerecht, senkrecht = KAMERA.oeffnungswinkel_grad()
     assert waagerecht == pytest.approx(69.0)
     assert senkrecht == pytest.approx(42.3, abs=0.1)
-    weiten = np.arange(1.0, 4.0, 0.01)
-    punkte = np.column_stack([weiten + KAMERA_X_M, np.zeros_like(weiten),
-                              np.zeros_like(weiten)])
-    uv, vorn = KAMERA.projiziere(standpunkt_nach_kamera(punkte, 0.0, kamera_montage()))
-    im_bild = vorn & (uv[:, 1] <= KAMERA.hoehe - 1)
-    assert weiten[im_bild][0] == pytest.approx(1.6, abs=0.05)
-    # nach oben reicht das Bild nur knapp über die Waagerechte
-    oben = math.degrees(math.atan(KAMERA.cy / KAMERA.fy)) - math.degrees(KAMERA_NEIGUNG_RAD)
+    assert _boden_ab(kamera_montage(neigung_rad=KAMERA_NEIGUNG_HAUPTLINIE_RAD)) \
+        == pytest.approx(1.6, abs=0.05)
+    # nach oben reichte das Bild nur knapp über die Waagerechte
+    oben = (math.degrees(math.atan(KAMERA.cy / KAMERA.fy))
+            - math.degrees(KAMERA_NEIGUNG_HAUPTLINIE_RAD))
     assert 1.5 < oben < 3.0
+
+
+def test_die_waagerechte_kamera_sieht_den_boden_erst_ab_etwa_3_5_m():
+    """Seit die KI-Linie Türen im Bild erkennen lässt, sitzt die Kamera waagerecht
+    (Christopher, 28.11.2026): Der Boden naher Öffnungen liegt unter dem Bild, eine
+    Stelle 1 m über dem Boden ist ab etwa 1 m Abstand zu sehen."""
+    assert KAMERA_NEIGUNG_RAD == 0.0
+    assert _boden_ab(kamera_montage()) == pytest.approx(3.46, abs=0.05)
+    weiten = np.arange(0.5, 3.0, 0.01)
+    punkte = np.column_stack([weiten + KAMERA_X_M, np.zeros_like(weiten),
+                              np.full_like(weiten, 1.0)])
+    uv, vorn = KAMERA.projiziere(standpunkt_nach_kamera(punkte, 0.0, kamera_montage()))
+    assert weiten[vorn & (uv[:, 1] <= KAMERA.hoehe - 1)][0] == pytest.approx(0.88, abs=0.03)
+
+
+def test_neigung_lesen_und_ersetzen_behaelt_ort_und_blickrichtung():
+    alt = kamera_montage(neigung_rad=KAMERA_NEIGUNG_HAUPTLINIE_RAD, gier_rad=0.3)
+    assert math.degrees(kamera_neigung(alt)) == pytest.approx(18.94, abs=0.01)
+    neu = mit_neigung(alt, 0.0)
+    assert kamera_neigung(neu) == pytest.approx(0.0, abs=1e-12)
+    assert np.allclose(neu[:3, 3], alt[:3, 3])
+    assert math.atan2(neu[1, 2], neu[0, 2]) == pytest.approx(0.3)
+    assert np.allclose(mit_neigung(alt, KAMERA_NEIGUNG_HAUPTLINIE_RAD), alt)
+    # aus einem TF gelesen wie bei der Aufnahme: dieselbe Neigung
+    r = alt[:3, :3]
+    w = math.sqrt(max(0.0, 1 + r[0, 0] + r[1, 1] + r[2, 2])) / 2
+    q = [(r[2, 1] - r[1, 2]) / (4 * w), (r[0, 2] - r[2, 0]) / (4 * w),
+         (r[1, 0] - r[0, 1]) / (4 * w), w]
+    gelesen = aus_tf([alt[0, 3], alt[1, 3], alt[2, 3] - 0.09], q)
+    assert kamera_neigung(gelesen) == pytest.approx(KAMERA_NEIGUNG_HAUPTLINIE_RAD, abs=1e-9)
 
 
 def test_ein_punkt_links_steht_nach_linksdrehung_in_der_bildmitte():

@@ -12,7 +12,8 @@ from lotse.blickrunde import (Blickrunde, bilder_waehlen, echo_statistik,
                               scan_als_dict, scan_felder, scan_punkte,
                               schreibe_runde)
 from lotse.kandidaten import oeffnungen
-from lotse.geometrie import Kamera, kamera_montage, lidar_montage
+from lotse.geometrie import (KAMERA_NEIGUNG_HAUPTLINIE_RAD, Kamera, kamera_montage,
+                             kamera_neigung, lidar_montage)
 
 
 def scans_der_welt(schritt_grad=5.0, gesamt_grad=365.0, drehsinn=1, saat=2,
@@ -158,6 +159,47 @@ def test_fehlende_montage_faellt_auf_die_projektvorgaben_zurueck(tmp_path):
     assert np.allclose(runde.boden_lidar(), lidar_montage())
     assert runde.scan(0) is None
     assert runde.vorgabe_gier() is None
+
+
+@pytest.mark.parametrize('quelle, neigung_grad, ersetzt', [
+    ('tf', 18.94, True),          # alte Vorgabe der Hauptlinie im TF: ersetzen
+    ('tf', 18.3, True),           # innerhalb 1°
+    ('tf', 0.0, False),           # Kamera mit cam_pitch:=0.0 gestartet
+    ('tf', 12.0, False),          # andere Neigung: dem TF glauben
+    ('kuenstlich', 18.94, False),  # künstliche Runden bleiben, wie gezeichnet
+])
+def test_alte_neigung_der_hauptlinie_wird_durch_waagerecht_ersetzt(
+        tmp_path, quelle, neigung_grad, ersetzt):
+    """Seit die KI-Linie Türen im Bild erkennen lässt, sitzt die Kamera waagerecht;
+    der TF zeigte weiter 18,94° (Christopher, 28.11.2026)."""
+    kamera = Kamera.aus_oeffnungswinkel(640, 360, 69.0)
+    gelesen = kamera_montage(neigung_rad=math.radians(neigung_grad), gier_rad=0.02)
+    ordner = schreibe_runde(tmp_path / 'r', 'x', kamera, [b'a'], [None], [0.0],
+                            boden_kamera=gelesen, boden_lidar=lidar_montage(),
+                            montage_quelle=quelle)
+    runde = Blickrunde.lade(ordner)
+    info = runde.kamera_neigung()
+    assert info['ersetzt'] is ersetzt
+    assert info['quelle'] == quelle
+    assert info['aufnahme_grad'] == pytest.approx(neigung_grad, abs=1e-6)
+    benutzt = runde.boden_kamera()
+    if ersetzt:
+        assert kamera_neigung(benutzt) == pytest.approx(0.0, abs=1e-12)
+        assert info['gerechnet_grad'] == pytest.approx(0.0)
+        assert np.allclose(benutzt[:3, 3], gelesen[:3, 3])
+    else:
+        assert np.allclose(benutzt, gelesen)
+        assert info['gerechnet_grad'] == pytest.approx(neigung_grad, abs=1e-6)
+
+
+def test_ohne_gespeicherte_montage_gilt_die_waagerechte_vorgabe(tmp_path):
+    kamera = Kamera.aus_oeffnungswinkel(640, 360, 69.0)
+    runde = Blickrunde.lade(schreibe_runde(tmp_path / 'r', 'x', kamera, [b'a'], [None],
+                                           [0.0]))
+    info = runde.kamera_neigung()
+    assert info == {'quelle': 'vorgabe', 'aufnahme_grad': None, 'gerechnet_grad': 0.0,
+                    'ersetzt': False}
+    assert KAMERA_NEIGUNG_HAUPTLINIE_RAD > 0.3      # die alte Vorgabe bleibt benannt
 
 
 def test_unbekannte_fassung_und_kaputte_montage_werden_abgelehnt(tmp_path):

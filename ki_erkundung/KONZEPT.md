@@ -1,10 +1,11 @@
 # Konzept „KI-Erkundung“ – eine KI übernimmt Ziel- und Suchwahl
 
-**Version 1.18 · 28.11.2026 · Entscheidung des Projektinhabers vom 19.11.2026,
+**Version 1.19 · 28.11.2026 · Entscheidung des Projektinhabers vom 19.11.2026,
 nachgeführt nach drei Durchgängen an echten Aufnahmen, der Freigabe der
 Schalter „nur Rundblick“ und „Etappenfahrt“, der Festlegung „die KI
 bekommt Zeit, kein stiller Rückfall“, der Reparatur des Sehens nach
-KI-F9N und der mittigen Durchfahrt nach KI-F11**
+KI-F9N, der mittigen Durchfahrt nach KI-F11 und der Korrektur auf die
+waagerechte Kamera**
 
 Dieses Dokument ist die verbindliche Beschreibung der zweiten
 Entwicklungslinie. Verankert in MASTERPLAN §10. Den aktuellen Stand führt nur
@@ -155,17 +156,21 @@ Kamera sieht nach Datenblatt rund 69° breit, zwischen vier Bildern blieben
 Lücken von gut 20°. Mit acht Bildern ist jede Richtung in zwei Bildern zu
 sehen.
 
-**Was die Kamera sieht (Rechnung aus Montage und Datenblatt, in KI-0
-nachzumessen).** *Überholt: Laut Christopher (28.11.2026) sitzt die Kamera
-waagerecht, seit die KI-Linie das Bild-Sprach-Modell nutzt; siehe STATUS.* Die OAK-D-S2 sitzt 1,34 m hoch, 0,15 m vor der Antriebsmitte
-und ist 18,94° nach unten geneigt. Der Bildstrom zum KI-Rechner hat 640 × 360
-Punkte (gemessen am 21.11.2026: 320 × 180, waagerecht 63,9°, senkrecht
-38,7°). Daraus folgt: Der Boden ist ab etwa 1,7 m vor der Kamera im Bild; nach
-oben reicht das Bild nur knapp über die Waagerechte (in 1,5 bis 3 m
-Entfernung bis etwa 1,35 bis 1,36 m Höhe; mit dem gemessenen Bildwinkel
-nachgerechnet am 24.11.2026, vorher stand hier 1,6 m und 1,45 m). Türstürze und Zimmerdecken sind also nicht zu sehen,
-Türpfosten, Schwellen, Türblätter und der Boden dahinter schon. Ob das der
-KI genügt, ist die erste Frage an KI-0.
+**Was die Kamera sieht (seit v1.19).** Die OAK-D-S2 sitzt 1,34 m hoch,
+0,15 m vor der Antriebsmitte und schaut **waagerecht** (Christopher,
+28.11.2026: so sitzt sie, seit die KI-Linie Türen im Bild erkennen lässt;
+die 18,94° nach unten galten der Hinderniserkennung der Hauptlinie). Der
+Bildstrom zum KI-Rechner hat 320 × 180 Punkte, waagerecht 63,9°, senkrecht
+38,7° (gemessen am 21.11.2026). Daraus folgt: In 1 m Entfernung sieht sie
+etwa 1,0 bis 1,7 m Höhe, in 2 m etwa 0,6 bis 2,0 m, den Boden erst ab etwa
+4 m. Türpfosten, Türblätter, ab etwa 2 m auch Türstürze, und der Raum
+hinter einer Öffnung sind zu sehen; die Schwelle einer nahen Tür nicht.
+Bis v1.18 stand hier die geneigte Kamera, und mit ihr wurden die Nummern in
+die Fotos gezeichnet, obwohl die Kamera schon waagerecht saß (Befund im
+STATUS, 28.11.2026). Runden, deren TF noch die alte Neigung zeigt, rechnet
+die KI-Linie mit waagerechter Kamera; die Ablaufhilfe startet die Kamera
+mit `cam_pitch:=0.0`. Die tatsächliche Neigung misst `neigung_messen.py`
+aus den Tiefenbildern der Runden.
 
 **Vorschläge.** Das LiDAR (0,75 m hoch, 292° Sichtfeld, 0,245 m vor der
 Antriebsmitte) liefert während der Drehung Scans. Aus ihnen wird zuerst der
@@ -222,7 +227,10 @@ Seit dem ersten echten Lauf (21.11.2026) gilt dazu:
   Kanten hat.
 
 **Nummern im Bild.** Jede Nummer wird an der vermessenen Stelle in die Fotos
-gezeichnet (am Boden der Öffnung) und in eine Kartenskizze von oben. Grund:
+gezeichnet (seit v1.19 etwa 1 m hoch mitten in der Öffnung, zwischen zwei
+senkrechten Linien an ihren Kanten; bis v1.18 am Boden der Öffnung, was
+bei waagerechter Kamera für nahe Türen unter dem Bild liegt) und in eine
+Kartenskizze von oben. Grund:
 Bild-Sprach-Modelle sind unzuverlässig bei Meterangaben, aber gut darin,
 zwischen markierten Stellen zu wählen. Liegen zwei Nummern zu dicht
 beieinander, werden die Scheiben auseinandergeschoben und mit einer Linie
@@ -714,7 +722,7 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
 
 | Punkt | Stand |
 |---|---|
-| Blick der Kamera nach unten (kein Türsturz im Bild) | Rechnung, nie nachgemessen; laut Christopher (28.11.2026) sitzt die Kamera waagerecht, die Software nimmt 18,94° an – offen, STATUS |
+| Neigung der Kamera | Laut Christopher seit Beginn der KI-Linie waagerecht; die Software nahm bis 28.11.2026 18,94° an (v1.19 korrigiert). Messung aus den Tiefenbildern (`neigung_messen.py`) am Jetson offen |
 | Rechenlast der Kamera auf dem Jetson neben der Kartierung | gemessen in KI-1 (21.11.): Last 11, 29 % Leerlauf, Kamera 11 % eines Kerns; Bilder 2,0 Hz und Scans über 9,4 Hz auch in der Drehung, keine veralteten Transformationen |
 | Eine volle Blickrunde dauert gut eine Minute und belastet die Ortung (viele Drehschritte) | gemessen in KI-1: 81 s für 363°, Endpunkt 8 mm neben dem Start; nur einmal je Raum und im Zweifel |
 | Auswahl des Bild-Sprach-Modells | Kandidaten in Abschnitt 7; KI-0 und KI-1 messen sie |
@@ -790,6 +798,15 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
   entschieden hat. Der Fahrteil soll aus vorhandenem, real bewährtem Code
   entstehen; Bestand und Vorschlag stehen im STATUS, entschieden ist dazu
   noch nichts.
+- 28.11.2026, v1.19 (Klarstellung des Projektinhabers: Die Kamera sitzt
+  waagerecht, seit die KI-Linie Türen im Bild erkennen lässt; „Das heißt,
+  wir müssen jetzt einmal die Software korrigieren.“): §5 Kamera
+  waagerecht; gespeicherte Runden mit der alten Neigung 18,94° im TF
+  werden mit waagerechter Kamera gerechnet; Kamerastart mit
+  `cam_pitch:=0.0`; Nummern etwa 1 m hoch in der Öffnung zwischen zwei
+  senkrechten Kantenlinien; drei Sätze der Frage angepasst (Kamera, Nummer,
+  unterer Bildrand); neues Messwerkzeug für die Neigung aus den
+  Tiefenbildern. Rollen, Grenzen, Stufen und Kriterien unverändert.
 - 28.11.2026, v1.18 (Entscheidung des Projektinhabers nach KI-F11, „Ja,
   baue KI-F10 so.“): §6a Schritt 3 neu: Durchfahrt in der Mitte des freien
   Raums (gerade oder parallel zur Türachse, bis 0,15 m neben der

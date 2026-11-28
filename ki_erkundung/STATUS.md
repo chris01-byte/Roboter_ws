@@ -1,26 +1,23 @@
 # KI-Erkundung – aktueller Status
 
-**28.11.2026 (spät): Befund Kameraneigung, offen.** Christopher: Die
-Kamera sitzt, seit die KI-Linie das Bild-Sprach-Modell nutzt, **waagerecht**,
-nicht mehr 18,94° nach unten geneigt. Die Software weiß das nicht:
-`oak.launch.py` (Hauptlinie, `src/`) veröffentlicht ohne Angabe weiter
-`cam_pitch` 0,3306 rad; die Ablaufhilfe startet die Kamera ohne Angabe; die
-Aufnahme der Blickrunde übernimmt die Montage aus diesem TF in jede Runde;
-die Frage an die KI sagt „schaut leicht nach unten“ und „Scheibe am Boden
-der Öffnung“; das Konzept nennt 18,94° („in KI-0 nachzumessen“, nie
-nachgemessen). Nachgerechnet mit dem gemessenen Bild (320 × 180, 63,9°):
-Waagerecht ist der Boden erst ab etwa 4 m im Bild, mit 18,94° ab etwa 2 m.
-Die Nummer einer nahen Tür steht deshalb am unteren Bildrand und zeigt dort
-in Wahrheit auf etwa 0,8 bis 0,9 m Höhe, bei einer Tür 25° seitlich auch 2
-bis 3° zur Bildmitte versetzt; der Hinweis an die KI („über der Nummer
-liegt, was hinter der Öffnung ist“) beschreibt eine Kamera, die es so nicht
-gibt. Anlass: Im Lotsen-Fenster nannte die KI am 28.11. um 19:57 die Tür
-(Nr. 1, Nummer am unteren Bildrand) „Wand“ und wählte Nr. 2 am Fenster.
-**Nicht geprüft:** welche Neigung der TF am Jetson wirklich veröffentlicht
-(steht in jeder gespeicherten Runde unter `montage`) und ob die falsche
-Markierung die „Wand“ allein erklärt. Laser, Vermessung und Fahrteil hängen
-nicht vom Kamerabild ab. Der Auftrag KI-F10 bleibt unverändert; über den
-nächsten Schritt entscheidet Christopher.
+**28.11.2026 (spät): Kamera waagerecht – Software korrigiert, am Roboter
+nicht geprüft.** Christopher: Die Kamera sitzt waagerecht, seit die KI-Linie
+Türen im Bild erkennen lässt (die 18,94° nach unten galten der
+Hinderniserkennung der Hauptlinie); „Das heißt, wir müssen jetzt einmal die
+Software korrigieren.“ Die KI-Linie rechnete bis dahin mit 18,94° (Vorgabe
+von `oak.launch.py`, über den TF in jede Runde übernommen) und zeichnete
+damit die Nummern in die Fotos; die Frage an die KI beschrieb eine nach
+unten schauende Kamera. Anlass war die Wahl der KI im Lotsen-Fenster am
+28.11. um 19:57: die Tür (Nr. 1, Nummer am unteren Bildrand) „Wand“, Nr. 2
+am Fenster „Durchgang“. Korrigiert, nur in `ki_erkundung/` (Konzept v1.19,
+Abschnitt „Kamera waagerecht“ unten): Kamerastart mit `cam_pitch:=0.0`;
+gespeicherte Runden mit der alten Neigung im TF werden mit waagerechter
+Kamera gerechnet; die Nummer steht etwa 1 m hoch mitten in der Öffnung
+zwischen zwei senkrechten Linien an ihren Kanten; drei Sätze der Frage
+angepasst; neues Werkzeug `neigung_messen.py` misst die Neigung aus den
+Tiefenbildern der Runden. **Nicht geprüft:** an echten Runden (Neigung
+messen, die KI neu fragen) und am Roboter. Die geparkte Hauptlinie rechnet
+weiter mit 18,94°.
 
 **Stand 28.11.2026 (abends): KI-F10 gebaut, Auftrag KI-F10 erteilt.**
 Christopher: „Ja, baue KI-F10 so.“ Das Fahrwerkzeug legt die Fahrlinie
@@ -388,6 +385,54 @@ auf dem KI-Rechner in Gebrauch · Sucher · Schalter „nur Rundblick“ im
 Erkunder (21.11., `6956252`) · Bestand der Türdurchfahrten · Etappenfahrt
 gebaut und simuliert (21.11., nachts) · KI-1: erste Drehung und Blickrunde
 am Roboter (21.11., nachts).
+
+## Kamera waagerecht (gebaut 28.11.2026, spät)
+
+**Befund.** Christopher hat die Kamera waagerecht gestellt, als die
+KI-Linie begann, Türen im Bild erkennen zu lassen; mitgeteilt hat er es am
+28.11.2026. Die Software nahm weiter 18,94° nach unten an:
+`src/robot_bringup/launch/oak.launch.py` veröffentlicht ohne Angabe
+`cam_pitch` 0,3306 rad; die Ablaufhilfe startete die Kamera ohne Angabe;
+die Aufnahme übernimmt die Montage aus dem TF in jede Runde. Nachgerechnet
+mit dem gemessenen Bild (320 × 180, 63,9° waagerecht, 38,7° senkrecht):
+Mit der falschen Neigung steht eine Nummer rund 19° neben ihrer Stelle
+(senkrecht im Bild, bei 640 × 360 über 140 Bildpunkte); die Nummer einer
+nahen Tür (Boden ab gerechnet 2 m im Bild, wirklich erst ab etwa 4 m) stand
+am unteren Bildrand und zeigte auf etwa 0,8 bis 0,9 m Höhe, bei einer Tür
+25° seitlich 2 bis 3° zur Bildmitte versetzt. Der Hinweis an die KI („über
+der Nummer liegt, was hinter der Öffnung ist; ist dort eine Wand, ist es
+kein Ausgang“) passte zu keiner der beiden Kameras. Ob das allein die
+„Wand“ an der Labortür erklärt (19:57, und in KI-F11 Lauf 1 und 2w3), ist
+nicht geprüft.
+
+**Korrektur** (nur `ki_erkundung/`; `oak.launch.py` und URDF unverändert):
+- `lotse/geometrie.py`: `KAMERA_NEIGUNG_RAD` 0 (waagerecht), die alte
+  Vorgabe als `KAMERA_NEIGUNG_HAUPTLINIE_RAD`; Neigung einer Montage lesen
+  und ersetzen.
+- `lotse/blickrunde.py`: Zeigt der bei der Aufnahme gelesene TF die alte
+  Neigung (bis 1° daneben), wird mit waagerechter Kamera gerechnet (Ort und
+  Blickrichtung bleiben). Künstliche Runden und andere Neigungen bleiben.
+  `trockenlauf.py` und `ki_tuer_waehlen.py` geben eine Zeile
+  „Kameraneigung: …“ aus.
+- `lotse/markierung.py`: Die Nummer steht etwa 1 m über dem Boden mitten in
+  der Öffnung (bei waagerechter Kamera ab etwa 1 m Abstand im Bild), die
+  beiden Pfosten sind senkrechte Linien vom Boden bis 2 m; früher eine
+  Scheibe am Boden und eine Linie zwischen den Pfosten am Boden.
+- `lotse/frage.py`: drei Sätze (die Kamera schaut waagerecht; die Nummer als
+  Scheibe etwa 1 m hoch zwischen zwei senkrechten Linien, „beurteile, was
+  zwischen den Linien zu sehen ist“; unterer Bildrand nur noch bei sehr
+  naher Öffnung, ohne den alten Hinweis). Ein Test übersetzt die drei Sätze
+  zurück und prüft, dass der Rest byte-gleich zur Fassung vor KI-F10 ist.
+- `werkzeuge/ki_lauf.py`: Kamerastart mit `cam_pitch:=0.0`.
+- Neu `werkzeuge/neigung_messen.py`: sucht in den Tiefenbildern einer Runde
+  die größten Ebenen (RANSAC) und die Neigung, bei der sie senkrecht stehen;
+  nennt dazu die Neigung laut Aufnahme und die, mit der gerechnet wird.
+  Geprüft an gerenderten Räumen: bei 1 % Rauschen der Tiefe auf 0,5° genau
+  (waagerecht, 18,94°, 5°, −3°, mit Verkippung zur Seite), bei 3 % innerhalb
+  der Urteilsgrenze von 2°.
+
+**Nicht geprüft:** an den echten Runden und am Roboter. Ob die Runden
+Tiefenbilder enthalten, hängt davon ab, ob der Relay sie lieferte.
 
 ## KI-F10 gebaut – mittig durch die Tür, die Tür in Stufen wiederfinden (28.11.2026, abends)
 

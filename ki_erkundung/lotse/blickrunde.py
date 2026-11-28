@@ -25,7 +25,9 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from . import SCHEMA_VERSION
-from .geometrie import Kamera, kamera_montage, lidar_montage, transformiere
+from .geometrie import (KAMERA_NEIGUNG_HAUPTLINIE_RAD, KAMERA_NEIGUNG_RAD, Kamera,
+                        kamera_montage, kamera_neigung, lidar_montage, mit_neigung,
+                        transformiere)
 from .kandidaten import lecks_schliessen
 
 
@@ -487,7 +489,34 @@ class Blickrunde:
         return matrix
 
     def boden_kamera(self) -> np.ndarray:
-        return self._montage('boden_kamera', kamera_montage())
+        """Montage der Kamera, mit der gerechnet wird (siehe ``kamera_neigung``)."""
+        gelesen = self._montage('boden_kamera', kamera_montage())
+        if self.kamera_neigung()['ersetzt']:
+            return mit_neigung(gelesen, KAMERA_NEIGUNG_RAD)
+        return gelesen
+
+    def kamera_neigung(self) -> dict:
+        """Neigung der Kamera laut Aufnahme und die, mit der gerechnet wird.
+
+        Zeigt der bei der Aufnahme gelesene TF die alte Neigung der Hauptlinie
+        (18,94°, Vorgabe von ``oak.launch.py``), stimmt er nicht: Seit die
+        KI-Linie Türen im Bild erkennen lässt, sitzt die Kamera waagerecht
+        (Christopher, 28.11.2026). Dann wird mit ``KAMERA_NEIGUNG_RAD``
+        gerechnet. Künstliche Runden bleiben, wie sie gezeichnet wurden.
+        Rückgabe: ``quelle``, ``aufnahme_grad`` (``None`` ohne gespeicherte
+        Montage), ``gerechnet_grad``, ``ersetzt``.
+        """
+        montage = self.meta.get('montage') or {}
+        quelle = str(montage.get('quelle') or 'vorgabe')
+        gelesen = self._montage('boden_kamera', kamera_montage())
+        gespeichert = montage.get('boden_kamera') is not None
+        aufnahme = kamera_neigung(gelesen)
+        ersetzt = (gespeichert and quelle == 'tf'
+                   and abs(aufnahme - KAMERA_NEIGUNG_HAUPTLINIE_RAD) <= math.radians(1.0))
+        gerechnet = KAMERA_NEIGUNG_RAD if ersetzt else aufnahme
+        return {'quelle': quelle,
+                'aufnahme_grad': math.degrees(aufnahme) if gespeichert else None,
+                'gerechnet_grad': math.degrees(gerechnet), 'ersetzt': bool(ersetzt)}
 
     def boden_lidar(self) -> np.ndarray:
         return self._montage('boden_lidar', lidar_montage())

@@ -2398,3 +2398,21 @@ Python-Standardbibliothek), hier mit einem Browser prüfbar, und die
 Trennregel bleibt gewahrt, weil die Anzeige nur an 127.0.0.1 gebunden ist
 und Schalter nur von der eigenen Seite annimmt. Der früher geplante
 Systemdienst entfällt vorerst.
+
+**Nachtrag 28.11.2026 – Kamera waagerecht (Projektinhaber):** Die OAK-D-S2
+sitzt seit Beginn der KI-Linie (Türen im Bild erkennen) waagerecht; die
+18,94° nach unten (nachgemessen 27.07.2026) galten der Hinderniserkennung
+der Hauptlinie. Mitgeteilt wurde das erst am 28.11.2026; bis dahin rechnete
+die KI-Linie mit dem Wert, den `oak.launch.py` als Vorgabe veröffentlicht,
+und zeichnete die Nummern der Öffnungen an falscher Stelle in die Fotos.
+Entscheidung („Das heißt, wir müssen jetzt einmal die Software
+korrigieren.“): Die KI-Linie korrigiert das in ihrem eigenen Ordner
+(Konzept v1.19: Kamerastart mit `cam_pitch:=0.0`, alte Runden mit
+waagerechter Kamera gerechnet, Nummern etwa 1 m hoch in der Öffnung,
+Messwerkzeug aus den Tiefenbildern). `oak.launch.py` und die URDF der
+Hauptlinie bleiben unverändert (`cam_pitch`/`oak_pitch` 0,3306). Folge für
+die geparkte Hauptlinie: Ihre Hinderniserkennung aus der Tiefenkamera und
+ihre RGB-D-Kartierung rechnen mit 18,94°, während die Kamera waagerecht
+sitzt. Vor ihrem nächsten Einsatz ist die Neigung dort zu klären (Kamera
+zurückkippen oder Wert ändern), getrennt geändert und getestet, weil
+Kalibrierung und Sensor-Frames sicherheitsrelevant sind.

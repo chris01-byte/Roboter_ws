@@ -2,8 +2,13 @@
 
 Bild-Sprach-Modelle sind unzuverlässig bei Meterangaben, aber gut darin,
 zwischen markierten Stellen zu wählen. Deshalb bekommt jede vermessene
-Öffnung eine Nummer: als weiße Scheibe am Boden der Öffnung im Foto und an
+Öffnung eine Nummer: im Foto als weiße Scheibe mitten in der Öffnung, etwa
+1 m über dem Boden, zwischen zwei senkrechten Linien an ihren Kanten, und an
 derselben Stelle in einer Skizze von oben.
+
+Bis 28.11.2026 stand die Scheibe am Boden der Öffnung, gerechnet mit einer
+18,94° nach unten geneigten Kamera. Die Kamera sitzt aber waagerecht; dann
+liegt der Boden naher Öffnungen unter dem Bild (siehe ``geometrie``).
 """
 from __future__ import annotations
 
@@ -130,31 +135,55 @@ def _schild(bild: Image.Image, text: str, hoehe: int) -> None:
     bild.paste(schrift, (rand, rand), schrift)
 
 
+# Höhe der Nummer über dem Boden: mitten in einer Türöffnung. Die waagerechte
+# Kamera (1,34 m hoch, senkrecht 38,7° Bildwinkel) sieht diese Höhe ab etwa
+# 1 m Abstand; den Boden erst ab etwa 4 m.
+MARKE_HOEHE_M = 1.0
+# Die Kanten einer Öffnung werden vom Boden bis zu dieser Höhe gezeichnet
+# (etwa der Türsturz); was außerhalb des Bildes liegt, fällt weg.
+KANTE_OBEN_M = 2.0
+
+
+def _kante(pfosten: Sequence[float], gier_rad: float, boden_kamera: np.ndarray,
+           kamera: Kamera) -> Optional[List[List[float]]]:
+    """Die senkrechte Kante an einem Pfosten als Linienzug im Bild (oder ``None``)."""
+    hoehen = np.linspace(0.0, KANTE_OBEN_M, 21)
+    punkte = np.column_stack([np.full_like(hoehen, float(pfosten[0])),
+                              np.full_like(hoehen, float(pfosten[1])), hoehen])
+    im_kamerarahmen = standpunkt_nach_kamera(punkte, gier_rad, boden_kamera)
+    uv, vorn = kamera.projiziere(im_kamerarahmen)
+    if int(vorn.sum()) >= 2:
+        return [[float(a), float(b)] for a, b in uv[vorn]]
+    ideal, davor = kamera.projiziere_ideal(im_kamerarahmen[[0, -1]])
+    if not davor.all():
+        return None
+    return [[float(a), float(b)] for a, b in ideal]
+
+
 def marken_fuer_bild(oeffnungen: Sequence[Oeffnung], gier_rad: float,
                      boden_kamera: np.ndarray, kamera: Kamera,
                      rand_px: int = 12) -> List[dict]:
     """Wo die Nummern in einem Foto stehen, das bei ``gier_rad`` entstand.
 
-    Eine Öffnung zählt als „im Bild“, wenn die Bodenmitte zwischen ihren
-    Pfosten waagerecht im Bild liegt. Liegt sie unterhalb des Bildes (nahe
-    Öffnung, die Kamera sieht den Boden erst ab etwa 1,6 m), wird die Nummer
-    an den unteren Bildrand gesetzt und als ``am_rand`` vermerkt.
+    Eine Öffnung zählt als „im Bild“, wenn ihre Mitte in ``MARKE_HOEHE_M``
+    Höhe waagerecht im Bild liegt. Liegt diese Stelle unterhalb des Bildes
+    (die Öffnung ist näher als etwa 1 m), wird die Nummer an den unteren
+    Bildrand gesetzt und als ``am_rand`` vermerkt. ``kanten_uv``: die beiden
+    senkrechten Kanten als Linienzüge (je ``None``, wenn nicht abzubilden).
     """
     marken = []
     for o in oeffnungen:
-        # Verdeckt ein Türblatt die Mitte, steht die Nummer auf dem sichtbaren
+        # Verdeckt ein Türblatt die Mitte, steht die Nummer über dem sichtbaren
         # Stück der Schwelle.
         stelle = o.marke_oder_mitte
-        punkte = np.array([[stelle[0], stelle[1], 0.0],
-                           [o.pfosten[0][0], o.pfosten[0][1], 0.0],
-                           [o.pfosten[1][0], o.pfosten[1][1], 0.0]])
-        im_kamerarahmen = standpunkt_nach_kamera(punkte, gier_rad, boden_kamera)
+        punkt = np.array([[stelle[0], stelle[1], MARKE_HOEHE_M]])
+        im_kamerarahmen = standpunkt_nach_kamera(punkt, gier_rad, boden_kamera)
         uv, vorn = kamera.projiziere(im_kamerarahmen)
         u, v = float(uv[0, 0]), float(uv[0, 1])
         if not vorn[0]:
-            # Bodenmitte außerhalb des Bildkegels: Liegt sie nur unterhalb des
-            # Bildes (nahe Öffnung), zählt die Spalte der idealen Abbildung.
-            ideal, davor = kamera.projiziere_ideal(im_kamerarahmen[:1])
+            # Außerhalb des Bildkegels: Liegt die Stelle nur unterhalb des
+            # Bildes (sehr nahe Öffnung), zählt die Spalte der idealen Abbildung.
+            ideal, davor = kamera.projiziere_ideal(im_kamerarahmen)
             u, v = float(ideal[0, 0]), float(ideal[0, 1])
             if not davor[0] or v <= kamera.hoehe - 1:
                 continue
@@ -165,9 +194,7 @@ def marken_fuer_bild(oeffnungen: Sequence[Oeffnung], gier_rad: float,
             'nr': o.nr, 'u': u,
             'v': min(max(v, rand_px), kamera.hoehe - 1 - rand_px),
             'am_rand': bool(am_rand),
-            'pfosten_uv': ([[float(uv[1, 0]), float(uv[1, 1])],
-                            [float(uv[2, 0]), float(uv[2, 1])]]
-                           if vorn[1] and vorn[2] else None),
+            'kanten_uv': [_kante(p, gier_rad, boden_kamera, kamera) for p in o.pfosten],
         })
     return marken
 
@@ -179,10 +206,12 @@ def markiere(bild_bytes: bytes, marken: Sequence[dict],
     radius = max(11, bild.width // 32)
     zeichner = ImageDraw.Draw(bild)
     for marke in marken:
-        if marke.get('pfosten_uv'):
-            (u1, v1), (u2, v2) = marke['pfosten_uv']
-            zeichner.line([u1, v1, u2, v2], fill=(0, 0, 0), width=max(5, radius // 3))
-            zeichner.line([u1, v1, u2, v2], fill=(255, 255, 255), width=max(2, radius // 6))
+        for kante in marke.get('kanten_uv') or []:
+            if not kante or len(kante) < 2:
+                continue
+            zug = [wert for punkt in kante for wert in punkt]
+            zeichner.line(zug, fill=(0, 0, 0), width=max(5, radius // 3))
+            zeichner.line(zug, fill=(255, 255, 255), width=max(2, radius // 6))
     _scheiben(bild, [(m['u'], max(min(m['v'], bild.height - 1 - radius), radius))
                      for m in marken], [m['nr'] for m in marken], radius)
     if schild:

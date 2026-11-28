@@ -12,6 +12,14 @@ Rahmen:
 Die Vorgabewerte stammen aus dem Projekt (URDF, gemessen 26./27.07.2026;
 LiDAR-Montage, gemessen 11.08.2026). Die Aufnahme speichert die tatsächlich
 gelesenen Werte; die Vorgaben gelten nur, wenn keine gelesen werden konnten.
+
+**Neigung der Kamera:** Für die Hinderniserkennung der Hauptlinie war die
+Kamera 18,94° nach unten geneigt (nachgemessen 27.07.2026). Seit die
+KI-Linie die Türen im Bild erkennen lässt, sitzt sie **waagerecht**
+(Christopher, 28.11.2026). Die Startdatei der Kamera in der Hauptlinie
+veröffentlicht ohne Angabe weiter 18,94°; Runden, deren TF diesen Wert
+zeigt, rechnet die KI-Linie deshalb mit waagerechter Kamera
+(``Blickrunde.boden_kamera``).
 """
 from __future__ import annotations
 
@@ -24,7 +32,10 @@ import numpy as np
 BASIS_HOEHE_M = 0.09          # base_link über dem Boden
 KAMERA_X_M = 0.150            # vor der Antriebsmitte
 KAMERA_HOEHE_M = 1.34         # über dem Boden
-KAMERA_NEIGUNG_RAD = 0.3306   # 18,94 Grad nach unten
+KAMERA_NEIGUNG_RAD = 0.0      # waagerecht (Christopher, 28.11.2026)
+# Vorgabe der Hauptlinie (oak.launch.py, cam_pitch): 18,94 Grad nach unten,
+# für die Hinderniserkennung; an der Kamera der KI-Linie nicht mehr eingestellt.
+KAMERA_NEIGUNG_HAUPTLINIE_RAD = 0.3306
 LIDAR_X_M = 0.245             # vor der Antriebsmitte
 LIDAR_HOEHE_M = 0.75          # über dem Boden
 LIDAR_GIER_RAD = math.pi / 2.0
@@ -49,6 +60,25 @@ def kamera_montage(x: float = KAMERA_X_M, y: float = 0.0,
     t[:3, :3] = drehung_z(gier_rad) @ np.column_stack([rechts, unten, vorn])
     t[:3, 3] = [x, y, hoehe]
     return t
+
+
+def kamera_neigung(boden_kamera: np.ndarray) -> float:
+    """Neigung der Blickrichtung unter die Waagerechte (rad, nach unten positiv)."""
+    vorn = np.asarray(boden_kamera, dtype=float)[:3, 2]
+    return math.atan2(-vorn[2], math.hypot(vorn[0], vorn[1]))
+
+
+def mit_neigung(boden_kamera: np.ndarray, neigung_rad: float) -> np.ndarray:
+    """Dieselbe Montage (Ort und Blickrichtung über Grund) mit anderer Neigung.
+
+    Eine Verkippung zur Seite fällt dabei weg; die Kamera der KI-Linie hat
+    keine (``cam_roll`` 0).
+    """
+    t = np.asarray(boden_kamera, dtype=float)
+    vorn = t[:3, 2]
+    return kamera_montage(x=float(t[0, 3]), y=float(t[1, 3]), hoehe=float(t[2, 3]),
+                          neigung_rad=neigung_rad,
+                          gier_rad=math.atan2(vorn[1], vorn[0]))
 
 
 def lidar_montage(x: float = LIDAR_X_M, y: float = 0.0,

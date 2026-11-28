@@ -158,9 +158,9 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
             'im Foto.'
             + (' Das letzte Bild ist eine Skizze von oben.' if mit_skizze else ''))
     zeilen.append(
-        'Die Kamera sitzt 1,34 m hoch und schaut leicht nach unten: Du siehst '
-        'den Boden und den unteren Teil von Wänden, Türen und Möbeln, keine '
-        'Decke.')
+        'Die Kamera sitzt 1,34 m hoch und schaut waagerecht geradeaus: Was nah '
+        'ist, siehst du etwa von Hüfthöhe bis Kopfhöhe, was weiter weg ist, auch '
+        'höher und tiefer; den Boden siehst du erst einige Meter entfernt.')
     if mit_skizze:
         zeilen.append(
             'In der Skizze steht der Roboter in der Mitte, die Blickrichtung '
@@ -178,8 +178,10 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
     if oeffnungen:
         zeilen.append(
             f'Der Laser hat {len(oeffnungen)} Öffnung(en) vermessen. Jede hat '
-            'eine Nummer. Sie steht im Foto als weiße Scheibe am Boden der '
-            'Öffnung' + (' und in der Skizze.' if mit_skizze else '.')
+            'eine Nummer. Im Foto steht sie als weiße Scheibe mitten in der '
+            'Öffnung, etwa 1 m über dem Boden, zwischen zwei senkrechten Linien an '
+            'ihren Kanten; beurteile, was zwischen den Linien zu sehen ist.'
+            + (' Dieselbe Nummer steht in der Skizze.' if mit_skizze else '')
             + ' Richtungen beziehen sich auf B1.')
         zeilen.append('')
         zeilen.append('Nr. | Breite | Entfernung | Richtung | zu sehen in')
@@ -198,9 +200,8 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
                 f'{richtung_text(o.richtung_grad)} | {bilder}'.replace('.', ','))
         if any(unten.get(int(o.nr)) for o in oeffnungen):
             zeilen += ['', 'Steht eine Nummer am unteren Bildrand, liegt die Öffnung '
-                       'näher am Roboter, als das Foto reicht: Ihr Boden ist nicht im '
-                       'Bild. Das Foto zeigt über der Nummer, was hinter der Öffnung '
-                       'liegt. Ist dort eine Wand, ist es kein Ausgang.']
+                       'so nah am Roboter, dass ihre Mitte unter dem Foto liegt. Die '
+                       'beiden Linien zeigen trotzdem ihre Kanten.']
         if len(waehlbar) + len(nicht_tuerbreit) < len(angeboten):
             zeilen += ['', 'Nummern, die in keinem Foto stehen, kennt nur der Laser. Du '
                        'kannst sie nicht beurteilen: Ordne sie als unklar ein und wähle '
