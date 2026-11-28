@@ -1,6 +1,18 @@
 # KI-Erkundung – aktueller Status
 
-**Stand 27.11.2026 (abends): Auftrag KI-F11 erteilt – das neue Sehen am
+**Stand 28.11.2026: KI-F11 ausgeführt – kein Versuch kam durch die Tür.**
+Das neue Sehen hat seinen Teil getan: Die Tür hatte in allen sechs
+Rundblicken eine Nummer, die KI wählte sie viermal. Zweimal nannte sie die
+Tür „Wand“ und die Lücke unter dem Fenster „Tür“; der Fahrteil fährt so
+breite Lücken nicht. Gescheitert ist das Fahren an zwei bekannten Schwächen
+des Fahrwerkzeugs, nicht an Schritt 3: Dreimal fand es die Tür nach der
+Anfahrt nicht wieder (0,37 bis 0,39 m gegen die Grenze 0,35 m, wie in KI-F9,
+2w3), und einmal ließ die Fahrlinie am Türblatt nur 1,5 cm mehr Platz, als
+der Halt des Erkunders braucht. Einmal lief der Rundblick nicht an
+(Abschnitt „KI-F11“ unten). Kein offener Auftrag; der nächste Schritt wird
+mit Christopher besprochen.
+
+**Davor, 27.11.2026 (abends): Auftrag KI-F11 erteilt – das neue Sehen am
 Roboter.** Christopher: „Ja los geht es mit KI-F11“. Wie KI-F9, mit der
 Ablaufhilfe: Vorlauf im Stand mit Blick zur Tür (Messen und Belege), dann
 drei Läufe von drei Plätzen, darunter der Fensterplatz aus KI-F9, Lauf 2;
@@ -236,8 +248,7 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Offener Auftrag: [KI-F11](AUFTRAG.md)** (das neue Sehen am Roboter,
-erteilt 27.11.2026, wartet auf die Übergabe an den Jetson). Die Reihenfolge
+**Kein offener Auftrag.** KI-F11 ist ausgeführt (Abschnitt unten). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -258,8 +269,9 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
    gespeicherten Runden: KI-F9R, 27.11.2026** (Lauf 2 behoben, nichts
    verloren, eine neue Fehlwahl in einer Seitenansicht). Falls nötig:
    heutiges Modell gegen Qwen3.8-27B; eine zweite Meinung als Veto.
-4. **KI-F11 – das neue Sehen am Roboter** – **Auftrag erteilt 27.11.2026**
-   ([AUFTRAG.md](AUFTRAG.md)): wie KI-F9, die KI wählt und Christopher sagt
+4. **KI-F11 – das neue Sehen am Roboter** – **ausgeführt 28.11.2026**
+   (Abschnitt unten; kein Versuch durch die Tür, Gründe im Fahrwerkzeug):
+   wie KI-F9, die KI wählt und Christopher sagt
    ja oder nein; eine Verhaltensänderung, das neue Sehen. Vorlauf mit Blick
    auf die Tür (für `messen` und die Belege), drei Läufe (Lauf 2 am
    Fensterplatz aus KI-F9), Christophers Platz hinter Amadeus mit einem
@@ -338,6 +350,44 @@ auf dem KI-Rechner in Gebrauch · Sucher · Schalter „nur Rundblick“ im
 Erkunder (21.11., `6956252`) · Bestand der Türdurchfahrten · Etappenfahrt
 gebaut und simuliert (21.11., nachts) · KI-1: erste Drehung und Blickrunde
 am Roboter (21.11., nachts).
+
+## KI-F11 – das neue Sehen am Roboter (Jetson, 28.11.2026, 13:12 bis 15:12)
+
+Auftrag und Ergebnis im Archiv:
+[archiv/20261128-kif11-neues-sehen/](archiv/20261128-kif11-neues-sehen/).
+Kein Build; gefahren nur nach Christophers „ja“; keine Berührung gemeldet.
+
+- **Voraussetzungen:** Tests unter Humble 433 bestanden; Vorlauf
+  nachweislich ohne Motorschreiber; die Ablaufhilfe lief im Stand ganz durch.
+  **`messen` und die Belege sind am Jetson erprobt** (B-1 trifft zu).
+- **Sehen:** In allen sechs Rundblicken hatte die Tür eine Nummer. Die KI
+  wählte sie in Lauf 2, 2w, 2w4 und 2w5. In Lauf 1 und 2w3 nannte sie die
+  Tür „Wand“ und wählte die 1,1 bis 1,2 m breite Lücke unter dem Fenster
+  („offene Tür“, „Durchgang“). Diese Lücke bietet die Vermessung an, weil
+  der Laser dort offenbar durch die Scheibe sieht. Der Fahrteil fährt nur
+  0,65 bis 0,95 m breite Öffnungen; in 2w3 lehnte er ab.
+- **Fahren, vier Fahrten nach einem Ja, keine hindurch:**
+  - **Lauf 2:** Anfahrt 1,22 m, Tür wiedergefunden (0,08 m), dann in der
+    Durchfahrt nach 0,16 m am Nahbereichs-Halt angehalten: die Türblattkante,
+    belegt 0,23 m vor der Vorderkante, 0,25 m links. Die Fahrlinie ging durch
+    die Türmitte und ließ links 0,27 m, rechts 0,39 m. Verlangt sind 0,26 m;
+    der Erkunder hält aber schon bei 0,255 m Halbbreite (plus Zelle). Der
+    Spielraum von 1,5 cm ist kleiner als eine Zelle der Kostenkarte.
+  - **2w, 2w4, 2w5:** nach der Anfahrt nicht wiedergefunden, 0,37, 0,38 und
+    0,39 m gegen die Grenze 0,35 m. Die erste Messung vom Fensterplatz, etwa
+    1 m seitlich und 25° schräg, schloss die Lücke über die Wandlinie
+    („linie“) und lag jedes Mal gut 0,36 m zu nah; nach der Anfahrt maß er
+    frontal mit „sprung“. Genau so in KI-F9, 2w3. Diese erste Messung ist im
+    alten und neuen Stand gleich (KI-F9R).
+- **2w2:** Rundblick nicht angelaufen („no_progress“), an den Motoren kam
+  kein Fahrbefehl an; Ursache offen.
+- **Lauf 1 passt nicht zum Vorlauf:** Im Vorlauf lag die Tür 2,5 m geradeaus,
+  im Rundblick 11 s später laut Christopher 1,7 m hinter Amadeus. Offen.
+- **Christophers Platz:** In einem anderen Raum, mit dem Not-Halt als
+  Funkbedienung in der Hand (in KI-F9N hatte er gesagt, der Not-Aus sei im
+  Gehäuse). Lauf 1: Seine Antwort kam nach der Frist des Erkunders.
+- **Über den Auftrag hinaus:** fünf Wiederholungen von Lauf 2 auf
+  ausdrückliche Anordnung; Lauf 3 nicht gefahren.
 
 ## KI-F9R – Nachrechnen nach der Reparatur des Sehens (Jetson, 27.11.2026, 18:01 bis 18:29)
 
@@ -1740,6 +1790,7 @@ KONZEPT §13.
 | 23.11.2026 | Türachse aus der Wand, `--zur-tuer` | Entwicklungsumgebung, Simulation | Test mit den Zahlen aus KI-F5 (Kanten: 0,296 m, 7,3°; Wand: mittig); KI-Linie 258 bestanden, 2 übersprungen; 268 mit ROS; Simulation siehe Abschnitt KI-F5 |
 | 24.11.2026 | Sehen ohne Roboter repariert (Schritt 3 nach KI-F9) | Entwicklungsumgebung, 9000 Zufallszimmer, nachgestellte Fälle „nahe Tür“, „naher Durchgang“, „offenes Blatt“, Simulation | `8a15a11`, `7bb2deb` und Nachtrag; Scheinlücken 64 → 0, Türen 5395 → 5419 (27 gewonnen, 3 verloren); nahe Türen, Durchgänge und Türen mit Blatt wie vor Schritt 3; zwei Gegenprüfungen; drei Simulationen bis in den Flur ohne Berührung; Abschnitt „Sehen repariert“ |
 | 27.11.2026 | **KI-F9R** | Jetson, 19 gespeicherte Runden, KI-Rechner (`qwen3.5:9b`), ohne Sensoren und Motoren | Tests 433; Lauf 2: Tür angeboten und gewählt (alt: Fensterlücke gewählt); nichts verloren; K0-1 richtig 13 → 14 von 16; eine neue Fehlwahl in `labor_tuer_seite_nah`; Torwächter 86 von 88 sauber; G-1 trifft nicht zu (V-2, K-2); Einzelheiten im Archiv |
+| 28.11.2026 | **KI-F11** | Jetson, Laborraum, mit Christopher (Funk-Not-Halt, anderer Raum) | kein Build; Tests 433; Vorlauf mit `messen` und Beleg; Tür in 6 von 6 Rundblicken angeboten, von der KI 4-mal gewählt; 4 Fahrten nach Ja, keine hindurch (einmal Türblatt am Nahbereichs-Halt, dreimal nicht wiedergefunden 0,37–0,39 m); G-1 und G-2 treffen nicht zu; Einzelheiten im Archiv |
 
 **Gemessen an der künstlichen Beispielwelt** (ausgedachtes Zimmer mit
 80-cm-Tür, 90-cm-Glastür zum Balkon, Schränken, Kiste; LiDAR-Rauschen 1 cm):
@@ -1833,8 +1884,12 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Christopher übergibt den Auftrag [KI-F11](AUFTRAG.md) an den Jetson-Agenten
-(Vorlauf im Stand, dann drei Läufe; die KI wählt, Christopher sagt ja oder
-nein). Danach wird der Bericht ausgewertet: G-1 (Sehen) entscheidet, ob das
-neue Sehen bleibt; die Gründe der Läufe ohne Durchfahrt gehen in KI-F10
-(Nachfassen im Stand) ein.
+Mit Christopher den nächsten Schritt nach KI-F11 besprechen. Vorschlag:
+KI-F10 „Nachfassen im Stand“ als eine Verhaltensänderung (die Regeln des
+Fahrwerkzeugs vor dem Senden), mit den Zahlen aus KI-F11: die Fahrlinie in
+die Mitte des freien Raums legen und den Freiraum passend zum Halt-Streifen
+des Erkunders verlangen; die Tür nach der Anfahrt in Stufen wiederfinden
+(die frontale Messung zählt, wenn sie die einzige türbreite Öffnung in der
+erwarteten Richtung ist). Daneben im Stand an den gespeicherten Runden: nur
+türbreite Nummern für die KI wählbar machen, und Lauf 1 gegen den Vorlauf
+nachrechnen.
