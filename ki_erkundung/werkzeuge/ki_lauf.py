@@ -954,6 +954,17 @@ def befehl_wahl(a) -> int:
         print('LAUF ergebnis=nicht_gefahren grund=zu_spaet')
         return RC_NEIN
     if z.get('ohne_rueckfrage'):
+        gefahren = [str(g) for g in (daten.get('gefahren') or []) if str(g).strip()]
+        if gefahren:
+            # Im Lauf mit Frage sähe der Mensch diese Zeile vor seinem Ja; ohne
+            # Rückfrage fährt Amadeus dann nicht (Gegenprüfung 28.11.2026).
+            lauf.merke(wahl={**wahl, 'rc': RC_NEIN, 'grund': 'ki_nennt_gefahren'})
+            _, einzeilig = _wahl_werkzeuge()
+            print('Ohne Rückfrage nicht gefahren: Die KI nennt Gefahren: '
+                  + '; '.join(einzeilig(g) for g in gefahren) + '.')
+            ende_wenn_er_wartet(lauf, z, wahl['wartephase_unix'], 'ki')
+            print('LAUF ergebnis=nicht_gefahren grund=ki_nennt_gefahren')
+            return RC_NEIN
         lauf.merke(wahl=wahl)
         return selbst_fahren(lauf, a)
     frage = baue_frage(daten, text, z['tuer'])
@@ -1016,7 +1027,9 @@ def selbst_fahren(lauf: Lauf, a) -> int:
     print('OHNE RÜCKFRAGE: Die Wahl der KI wird gefahren (kein Ja eines Menschen). Das '
           'Werkzeug misst neu, prüft wie sonst und gibt dem Erkunder das Fahrziel (Anfahrt '
           'und Durchfahrt in einer Mission).')
-    return verfolge(lauf, a.warten)
+    # Gleich zurückkehren: Der Aufruf hat schon bis zu --warten auf die Wahl gewartet;
+    # weiter mit „verfolgen“ (Gegenprüfung 28.11.2026).
+    return verfolge(lauf, min(a.warten, 2.0))
 
 
 def befehl_antwort(a) -> int:

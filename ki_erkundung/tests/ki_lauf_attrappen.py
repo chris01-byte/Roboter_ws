@@ -86,7 +86,8 @@ def waehlen():
         'quelle': 'ki', 'modell': 'pruefmodell', 'dauer_s': 2.0, 'nr': 2,
         'einordnung': 'tuer_offen', 'sicherheit': 0.9,
         'begruendung': 'Nr. 2 ist eine\noffene Tür.', 'raum': 'Labor',
-        'gefahren': ['Kabel am Boden'], 'breite_m': 0.83, 'tuerbreit': True,
+        'gefahren': [] if 'ohne_gefahren' in SZENARIO else ['Kabel am Boden'],
+        'breite_m': 0.83, 'tuerbreit': True,
         'entfernung_m': 2.4, 'richtung_ende_grad': 25.0, 'rahmen': 'map',
         'mitte': [1.0, 2.0], 'pfosten': [[0.6, 2.0], [1.4, 2.0]]}, ensure_ascii=False),
         encoding='utf-8')

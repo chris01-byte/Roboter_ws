@@ -352,7 +352,9 @@ So läuft es:
    28.11.2026: „sodass ich nicht wieder Ja oder Nein schreiben muss“): beim
    Start festgelegt, fährt die Ablaufhilfe die gültige Wahl der KI selbst,
    eingetragen als Entscheidung der KI, nie als Ja eines Menschen; der
-   Mensch sieht zu, mit dem Not-Halt in der Hand. Erst nach dem Ja (oder
+   Mensch sieht zu, mit dem Not-Halt in der Hand. Nennt die KI dabei
+   Gefahren (zum Beispiel Kabel am Boden), fährt Amadeus nicht: Im Lauf mit
+   Frage stünden sie vor dem Ja des Menschen. Erst nach dem Ja (oder
    im Lauf ohne Rückfrage nach der gültigen Wahl) nimmt
    das Werkzeug (`--zur-tuer --wahl`) beim neuen Messen die türbreite
    Öffnung, die an diesem Ort liegt (höchstens 0,40 m daneben, keine zweite

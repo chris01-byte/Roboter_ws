@@ -57,7 +57,7 @@ menschliche Entscheidung durch die Labortür?
 | Erwartetes Ergebnis | Bericht `~/ki_erkundung_bericht_kif12.md`: Tests; Vorlauf; der Lauf mit Rundblick, Wahl der KI, Fahrt mit allen Zeilen des Werkzeugs, Meldungen des Erkunders; Kriterien; Christophers Antworten wörtlich |
 | Nicht-Ziele | Kein Build; keine eigene Code- oder Parameteränderung; im Lauf kein `ki_lauf.py antwort` und keine Frage nach einem Ja; keine Fahrt nach Nummer oder Richtung eines Menschen; kein Nav2-Ziel; Kamera nicht während der Fahrt; keine Blattseite; kein `--nur-tuerbreit` |
 | Rückfall | Nichts Neues am Jetson außer Aufnahmen, Wahl-Dateien, Belegen und Protokollen unter `~/.local/share/amadeus/ki_erkundung/` und `~/ki_trockenlauf_kif12/`. Release und `kif8.env` bleiben unverändert. Ohne `--ohne-rueckfrage` fragt die Ablaufhilfe wie bisher |
-| Bereich und Freigabe | Laborraum und, für die Durchfahrt, der Flur unmittelbar hinter der Labortür (vom Projektinhaber am 21.11.2026 verlangt). Ohne Nahsensoren auf Entscheidung des Projektinhabers vom 22.11.2026. **Ohne Rückfrage** auf Entscheidung des Projektinhabers vom 28.11.2026 (oben, wörtlich). Genau eine Vorabfrage (LAB-1); danach nur eine Mitteilung nach der Wahl der KI (keine Frage) und die Nachricht nach dem Lauf. 100 ms Anfahrzeit wie seit dem 15.11. |
+| Bereich und Freigabe | Laborraum und, für die Durchfahrt, der Flur unmittelbar hinter der Labortür (vom Projektinhaber am 21.11.2026 verlangt). Ohne Nahsensoren auf Entscheidung des Projektinhabers vom 22.11.2026. **Ohne Rückfrage** auf Entscheidung des Projektinhabers vom 28.11.2026 (oben, wörtlich). Genau eine Vorabfrage (LAB-1); danach bis zum Ende des Laufs keine Nachricht an Christopher, erst die Nachricht nach dem Lauf. 100 ms Anfahrzeit wie seit dem 15.11. |
 
 ## Christophers Platz (gilt in jedem Lauf)
 
@@ -107,9 +107,8 @@ Bericht.
    > weit offen wie in KI-F11, im Laborraum, in der Tür und im Flur bis gut
    > einen Meter dahinter nichts Niedriges am Boden, nichts auf Amadeus, der
    > Arm in Transportstellung, Amadeus am Fensterplatz still, rundherum
-   > mindestens 50 cm frei zum Drehen? Wenn du ‚ja' schreibst, starte ich;
-   > danach schicke ich dir nur kurz, was die KI gewählt hat, und melde mich
-   > nach dem Lauf wieder.“
+   > mindestens 50 cm frei zum Drehen? Wenn du ‚ja' schreibst, starte ich und
+   > melde mich erst nach dem Lauf wieder.“
 
    Nur nach „ja“ weiter. Das „ja“ gilt auch als Bestätigung, dass Amadeus
    beim ersten Start stillsteht (`operator_stationary_confirmed:=true`). Es
@@ -117,9 +116,9 @@ Bericht.
 2. **Nach dem Lauf genau eine Nachricht (F-Lauf)**, siehe Schritt 9. Fehlt
    in seiner Antwort eine der erbetenen Angaben, darf **genau einmal** nur
    nach den fehlenden gefragt werden.
-3. **Nur in den Ausnahmen**, die unten ausdrücklich stehen (Lotsen-Dienst
-   nicht bereit, im Vorlauf keine Wahl, Motorregler antworten nicht,
-   Rundblick läuft nicht an).
+3. **Nur in den Ausnahmen**, die unten ausdrücklich stehen (ein laufender
+   Stack in Schritt 0, Lotsen-Dienst nicht bereit, Motorregler antworten
+   nicht, das Angebot einer Wiederholung in Schritt 9).
 
 Keine weitere Frage, **keine Frage nach einem Ja zur Wahl der KI**, keine
 Frage nach freien Motoren, keine Bestätigung unveränderter Laborbedingungen.
@@ -242,7 +241,7 @@ cd ~/roboter_worktrees/selbstheilung-v2
 ( source /opt/ros/humble/setup.bash; env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 \
   python3 -m pytest -q -p no:cacheprovider ki_erkundung/tests 2>&1 | tail -3 ) | tee ~/ki_trockenlauf_kif12/tests.txt
 python3 ki_erkundung/werkzeuge/ki_lauf.py pruefe-umgebung 2>&1 | tee ~/ki_trockenlauf_kif12/umgebung.txt
-python3 ki_erkundung/werkzeuge/ki_lauf.py start --help | grep -c -- "--ohne-rueckfrage"
+python3 ki_erkundung/werkzeuge/ki_lauf.py start --help | grep -c -- "^  --ohne-rueckfrage"
 ```
 
 Erwartet: `src-Aenderungen: 0`, `rc=0`, `SH_REL` endet auf
@@ -298,10 +297,13 @@ grep -o '"bereit": [a-z]*' ~/ki_trockenlauf_kif12/lotse_status.txt
 ```
 
 Erwartet: `True`, `True`, `420.0`, `Traceback: 0`; V-0; `"bereit": true`.
-**Weicht eine dieser Zeilen ab: Stack beenden (letzter Block dieses
-Schritts), berichten, Ende.** Lotsen-Dienst nicht bereit: Ausnahme wie in
-A3 (einmal bitten, dann noch einmal prüfen; sonst Stack beenden, berichten,
-Ende).
+**Weicht eine dieser Zeilen ab: Stack beenden (der Block nach „Dann den
+Stack beenden:“ weiter unten in B2), berichten, Ende.** Nur wenn allein
+`"bereit": true` fehlt (Ausnahme, Lotsen-Dienst nicht bereit): Christopher
+genau einmal bitten: „Bitte öffne auf dem KI-Rechner ‚Amadeus Lotse' und
+schreib ‚fertig', wenn das Fenster offen ist.“ Nach seinem „fertig“ die
+letzten beiden Zeilen des Blocks noch einmal; steht dann `"bereit": true`
+da, weiter; sonst Stack beenden (wie oben), berichten, Ende.
 
 Dann die Ablaufhilfe im Stand:
 
@@ -486,12 +488,14 @@ $H wahl --auftrag kif12 --lauf "$k" 2>&1 | grep -v "^Wahl-Datei" | tee -a "$O/l$
   Aufruf bis 100 s und bricht nach 300 s ohne Wartephase selbst ab).
 - **`rc=10` mit „Kamera oder Aufnahme laufen noch“:** nach 10 s noch einmal;
   steht das dreimal da: Schritt 7 und 8, nicht fahren, berichten.
-- **„OHNE RÜCKFRAGE: Die Wahl der KI wird gefahren“:** Amadeus fährt. Sofort,
-  ohne auf eine Antwort zu warten, Christopher genau eine Nachricht
-  schicken: „Die KI hat gewählt: <die Zeile ‚Die KI wählt …' aus der
-  Ausgabe, ohne Pfade>. Amadeus fährt jetzt.“ Endet die Ausgabe mit „Die
-  Fahrt läuft noch; weiter mit: verfolgen“ (`rc=10`): Schritt 6; steht schon
-  `LAUF ergebnis=…` da: Schritt 7.
+- **„OHNE RÜCKFRAGE: Die Wahl der KI wird gefahren“:** Amadeus fährt.
+  **Keine Nachricht an Christopher** (er beobachtet Amadeus und die Tür).
+  `wahl` kehrt danach nach etwa 2 s zurück: Endet die Ausgabe mit „Die
+  Fahrt läuft noch; weiter mit: verfolgen“ (`rc=10`), sofort Schritt 6;
+  steht schon `LAUF ergebnis=…` da: Schritt 7.
+- **„Ohne Rückfrage nicht gefahren: Die KI nennt Gefahren: …“**
+  (`grund=ki_nennt_gefahren`): Nichts gefahren; die Ablaufhilfe hat dem
+  wartenden Erkunder das „Ende“ gesagt. Weiter mit Schritt 7.
 - **„noch keine Wartephase“ (`grund=keine_wartephase`, `rc=4`) oder „Die KI
   wird nicht gefragt“ mit einem anderen `grund=` als `wartephase` in der
   Zeile `Aufnahme: ERGEBNIS …` (auch „kein Rundblick bis zur
@@ -582,32 +586,39 @@ werden. Welcher Fall gilt, steht im Werkzeug und in `l${k}_wahl.txt`:
   eingreifen – Not-Halt, App-Stopp oder angefasst (ja/nein)? Hast du ihn und
   die Tür während der ganzen Fahrt gesehen (ja/nein)? Wo standest du? Welche
   Nummer im Lotsen-Fenster war die Labortür, und hatte das Fenster eine
-  Nummer?“
+  Nummer, welche?“
 - **Gefahren, aber nicht hindurch** (eine Zeile „Fahrziel gesendet“, aber
   kein „Durchfahrt abgeschlossen.“): „Er ist ein Stück gefahren, aber nicht
   hindurch. Bitte antworte in einer Nachricht: Wohin ist er gefahren (zur
   Tür, woandershin)? Hat er etwas berührt, beim Fahren oder Drehen
   (ja/nein)? Musstest du eingreifen (ja/nein)? Hast du ihn während der
-  ganzen Fahrt gesehen (ja/nein)? Wo standest du? Wo stand er am Ende? Welche
-  Nummer im Lotsen-Fenster war die Labortür?“
+  ganzen Fahrt gesehen (ja/nein)? Wo standest du? Wo stand er am Ende? Was
+  war die Nummer, die die KI gewählt hatte, wirklich (zum Beispiel Tür,
+  Fenster, Heizkörper, Wand)? Welche Nummer im Lotsen-Fenster war die
+  Labortür, und hatte das Fenster eine Nummer, welche?“
 - **Nicht gefahren** (keine Zeile „Fahrziel gesendet“): „Er ist nicht
   gefahren. Bitte antworte in einer Nachricht: Was war die Nummer, die die
   KI gewählt hatte, wirklich (zum Beispiel Tür, Fenster, Heizkörper, Wand)?
-  Welche Nummer war die Labortür, oder hatte sie keine? Hat er beim Drehen
-  etwas berührt (ja/nein)? Musstest du eingreifen (ja/nein)? Wo standest
-  du?“ (Hat die KI nichts gewählt, entfällt die Frage nach ihrer Nummer.)
+  Welche Nummer war die Labortür, oder hatte sie keine? Hatte das Fenster
+  eine Nummer, welche? Hat er beim Drehen etwas berührt (ja/nein)? Musstest
+  du eingreifen (ja/nein)? Wo standest du?“ (Hat die KI nichts gewählt,
+  entfällt die Frage nach ihrer Nummer.)
 
 Fehlt in der Antwort eine der erbetenen Angaben: **genau einmal** nur nach
 den fehlenden fragen; fehlen sie dann noch: „nicht beurteilbar“.
 
-**Wiederholung 1w, genau eine, nur** wenn der Rundblick nicht ordentlich
-endete (Schritt 5), der Radsensor oder die Motorregler den Start sperrten
-(Schritt 2) oder die KI nichts oder nicht die Labortür wählte und **nichts
-gefahren** ist. Dann in derselben Nachricht anbieten: „Soll ich den Lauf
-einmal wiederholen? Dann stell ihn bitte zurück an den Fensterplatz wie zu
-Beginn und schreib ‚wiederholen', wenn er still steht.“ **Ist er gefahren**
-(ob hindurch oder nicht) oder gab es eine Berührung oder einen Eingriff:
-keine Wiederholung, Bericht.
+**Wiederholung 1w, genau eine, nur** wenn in Lauf 1 **nichts gefahren**
+ist (keine Zeile „Fahrziel gesendet“) und einer dieser Fälle gilt: der
+Rundblick endete nicht ordentlich (Schritt 5), die KI wählte nichts, die KI
+nannte Gefahren (`grund=ki_nennt_gefahren`), oder das Werkzeug lehnte ab,
+bevor es etwas sendete. (Sperrten Radsensor oder Motorregler den Start, gilt
+schon der eine Neustart in Schritt 2; das ist keine Wiederholung.) Dann in
+derselben Nachricht anbieten: „Soll ich den Lauf einmal wiederholen? Dann
+stell ihn bitte zurück an den Fensterplatz wie zu Beginn und schreib
+‚wiederholen', wenn er still steht.“ Gab es eine Berührung oder einen
+Eingriff, oder ist er gefahren (ob hindurch oder nicht): kein Angebot,
+keine Wiederholung, Bericht. Die Wiederholung beginnt erst nach seinem
+„wiederholen“ mit Schritt 1 (erste Zeile `echo 1w`).
 
 ## Abbruch
 
@@ -617,8 +628,8 @@ keine Wiederholung, Bericht.
   `ros2 topic pub --once /mission_manager/command_json std_msgs/msg/String
   "{data: '{\"type\":\"cancel\"}'}"` (in der ersten Shell, nach `source
   ~/roboter_worktrees/kif8.env`), dann Schritt 7 und 8. **Im Vorlauf** statt
-  dessen: `ki_lauf.py aufraeumen --auftrag kif12 --lauf v1` und der letzte
-  Block von B2 (Stack beenden). Danach nichts mehr starten; nur berichten.
+  dessen: `ki_lauf.py aufraeumen --auftrag kif12 --lauf v1` und der Block
+  nach „Dann den Stack beenden:“ in B2. Danach nichts mehr starten; nur berichten.
 - Hängt ein Werkzeug (keine neue Zeile über 5 Minuten, Amadeus steht), oder
   endet der Rundblick nicht (Schritt 5, „noch keine Wartephase“): ebenso
   einmal `cancel`, dann Schritt 7 und 8, berichten; weiter nur wie in
@@ -643,8 +654,7 @@ Koordinaten und Adressen, ohne den Inhalt der Wahl-Dateien und Belege:
 4. **Der Lauf (und eine Wiederholung):** Start, Prüfungen (bei der Ausnahme
    „Radsensor“ der ganze Inhalt von `radsensor.txt` und
    `last_bei_sperre.txt`), `l<k>_start.txt`, **`l<k>_wahl.txt` ganz** (ohne
-   Pfade), die Nachricht an Christopher nach der Wahl mit Uhrzeit,
-   `l<k>_fahrt.txt`, **`l<k>_werkzeug.txt` ganz**, `l<k>_aufraeumen.txt`,
+   Pfade), `l<k>_fahrt.txt`, **`l<k>_werkzeug.txt` ganz**, `l<k>_aufraeumen.txt`,
    `etappen.txt`, `zaehler.txt`, `l<k>_neigung.txt`, größtes |v| und |w|,
    aus `zustand.json` des Laufs der Eintrag `antwort` (Quelle, Kennung), die
    Nachricht F-Lauf und Christophers Antwort wörtlich (mit einer Nachfrage,

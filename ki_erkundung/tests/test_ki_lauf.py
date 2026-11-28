@@ -730,12 +730,25 @@ def test_jede_pid_bekommt_im_lauf_hoechstens_ein_sigint(tmp_path):
 
 # ---- Lauf ohne Rückfrage (Entscheidung des Projektinhabers vom 28.11.2026) ----------
 
-def test_ohne_rueckfrage_faehrt_die_wahl_der_ki_ohne_antwort(umfeld, capsys):
+def _wahl_und_verfolgen(umfeld, capsys):
+    """wahl kehrt nach dem Start der Fahrt gleich zurück; dann verfolgen bis zum Ende."""
+    rc = ki_lauf.main(umfeld.argumente('wahl'))
+    aus = capsys.readouterr().out
+    for _ in range(20):
+        if rc != ki_lauf.RC_LAEUFT:
+            break
+        rc = ki_lauf.main(umfeld.argumente('verfolgen'))
+        aus += capsys.readouterr().out
+    return rc, aus
+
+
+def test_ohne_rueckfrage_faehrt_die_wahl_der_ki_ohne_antwort(neues_umfeld, capsys):
+    umfeld = neues_umfeld('ohne_gefahren')
     assert ki_lauf.main(umfeld.argumente('start', '1', '--ohne-rueckfrage')) == ki_lauf.RC_OK
     aus = capsys.readouterr().out
     assert 'Ohne Rückfrage: Nach einer gültigen Wahl der KI fährt Amadeus' in aus
-    assert ki_lauf.main(umfeld.argumente('wahl')) == ki_lauf.RC_OK
-    aus = capsys.readouterr().out
+    rc, aus = _wahl_und_verfolgen(umfeld, capsys)
+    assert rc == ki_lauf.RC_OK, aus
     assert 'FRAGE AN CHRISTOPHER' not in aus and 'OHNE RÜCKFRAGE' in aus
     assert 'Die KI wählt Nr. 2' in aus                       # die Wahl steht im Text
     # dasselbe Fahrwerkzeug mit denselben Argumenten wie nach einem Ja
@@ -775,6 +788,46 @@ def test_entscheidung_der_ki_allein_gilt_nur_im_lauf_ohne_rueckfrage(umfeld, cap
     # im Lauf mit Frage startet wahl nie selbst eine Fahrt
     assert ki_lauf.main(umfeld.argumente('wahl')) == ki_lauf.RC_OK
     assert umfeld.eintraege('fahren') == []
+
+
+def test_ohne_rueckfrage_faehrt_nicht_wenn_die_ki_gefahren_nennt(umfeld, capsys):
+    """Gegenprüfung 28.11.2026: Im Lauf mit Frage sieht der Mensch „Gefahren laut KI“
+    vor seinem Ja; ohne Rückfrage fährt Amadeus dann nicht und der Erkunder bekommt
+    das Ende."""
+    assert ki_lauf.main(umfeld.argumente('start', '1', '--ohne-rueckfrage')) == ki_lauf.RC_OK
+    assert ki_lauf.main(umfeld.argumente('wahl')) == ki_lauf.RC_NEIN
+    aus = capsys.readouterr().out
+    assert 'Ohne Rückfrage nicht gefahren: Die KI nennt Gefahren: Kabel am Boden.' in aus
+    assert 'LAUF ergebnis=nicht_gefahren grund=ki_nennt_gefahren' in aus
+    assert 'OHNE RÜCKFRAGE' not in aus
+    (fahren,) = umfeld.eintraege('fahren')
+    assert fahren['argv'] == ['--ende', '--quelle', 'ki', '--warten', '60']
+    z = _zustand(umfeld)
+    assert z['wahl']['grund'] == 'ki_nennt_gefahren' and 'antwort' not in z
+    # auch ein zweiter Aufruf von wahl fährt nicht
+    assert ki_lauf.main(umfeld.argumente('wahl')) == ki_lauf.RC_NEIN
+    assert len(umfeld.eintraege('fahren')) == 1
+
+
+def test_ohne_rueckfrage_faehrt_erst_wenn_die_kamera_aus_ist(neues_umfeld, capsys):
+    """Der Wiedereintritt in wahl: solange eine Kamera läuft, keine Fahrt; danach
+    genau eine."""
+    umfeld = neues_umfeld('ohne_gefahren')
+    assert ki_lauf.main(umfeld.argumente('start', '1', '--ohne-rueckfrage')) == ki_lauf.RC_OK
+    kamera = _fremde_kamera()
+    try:
+        assert ki_lauf.main(umfeld.argumente('wahl')) == ki_lauf.RC_LAEUFT
+        aus = capsys.readouterr().out
+        assert 'Kamera oder Aufnahme laufen noch' in aus and 'OHNE RÜCKFRAGE' not in aus
+        assert umfeld.eintraege('fahren') == []
+    finally:
+        _beende(kamera)
+    rc, aus = _wahl_und_verfolgen(umfeld, capsys)
+    assert rc == ki_lauf.RC_OK and 'OHNE RÜCKFRAGE' in aus, aus
+    (fahren,) = umfeld.eintraege('fahren')
+    assert fahren['argv'][0] == '--zur-tuer'
+    assert ki_lauf.main(umfeld.argumente('wahl')) == ki_lauf.RC_OK
+    assert len(umfeld.eintraege('fahren')) == 1
 
 
 def test_ohne_rueckfrage_ohne_gueltige_wahl_faehrt_nicht(neues_umfeld, capsys):

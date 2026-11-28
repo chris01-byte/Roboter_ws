@@ -2434,7 +2434,8 @@ einmal einen kompletten autonomen Ablauf haben.“ Das Ja des Menschen vor
 jeder Fahrt (seit 23.11.2026) entfällt damit für diesen Auftrag (KI-F12);
 der Projektinhaber entscheidet es je Auftrag. Umsetzung nur in der
 Ablaufhilfe der KI-Linie (`ki_lauf.py start --ohne-rueckfrage`): dieselben
-Prüfungen, eingetragen als Entscheidung der KI, nie als Ja eines Menschen.
+Prüfungen, eingetragen als Entscheidung der KI, nie als Ja eines Menschen;
+nennt die KI Gefahren, fährt nichts (Gegenprüfung).
 Der Mensch bleibt mit dem Not-Halt in Sichtweite; ohne Nahsensoren ist er
 die einzige Bremse für Niedriges und für eine falsche, aber türbreit
 vermessene Wahl. Dazu: Die Kamera gilt als fest waagerecht eingestellt;
