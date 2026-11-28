@@ -33,7 +33,7 @@ Repository kann physische Wirkung haben.**
 | Rechner | Jetson, Ubuntu 22.04.5, ROS 2 Humble |
 | Arbeitskopie | `~/roboter_ws` (maßgeblich, getestet) |
 | Antrieb | 2× OMC ESS23-RS Closed-Loop-Schrittservo über RS485/Modbus |
-| Kamera | OAK-D-S2 auf 1,34 m Höhe; seit Beginn der KI-Linie **waagerecht** (vorher 18,94° nach unten; `oak.launch.py` veröffentlicht ohne Angabe noch 18,94°, siehe `docs/PROJECT_MEMORY.md`, 28.11.2026) |
+| Kamera | OAK-D-S2 auf 1,34 m Höhe; seit Beginn der KI-Linie **waagerecht** eingestellt (vorher 18,94° nach unten; am 28.11.2026 gemessen 3–5° nach unten, Halterung prüfen; `oak.launch.py` veröffentlicht ohne Angabe noch 18,94°; siehe `docs/PROJECT_MEMORY.md`, 28.11.2026) |
 | Nahbereich | 2× VL53L7CX über CH341A-USB-I2C-Adapter |
 | SLAM | RTAB-Map (RGB-D), Karten unter `~/.local/share/amadeus/` |
 

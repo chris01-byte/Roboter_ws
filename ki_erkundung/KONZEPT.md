@@ -722,7 +722,7 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
 
 | Punkt | Stand |
 |---|---|
-| Neigung der Kamera | Laut Christopher seit Beginn der KI-Linie waagerecht; die Software nahm bis 28.11.2026 18,94° an (v1.19 korrigiert). Messung aus den Tiefenbildern (`neigung_messen.py`) am Jetson offen |
+| Neigung der Kamera | Die Software nahm bis 28.11.2026 18,94° an (v1.19: waagerecht). Gemessen aus den Tiefenbildern (KI-F11R): am 21. und 24.11. waagerecht, am 28.11. 3 bis 5° nach unten, abends mehr als mittags. Halterung prüfen; die Neigung je Runde messen und damit zeichnen ist offen |
 | Rechenlast der Kamera auf dem Jetson neben der Kartierung | gemessen in KI-1 (21.11.): Last 11, 29 % Leerlauf, Kamera 11 % eines Kerns; Bilder 2,0 Hz und Scans über 9,4 Hz auch in der Drehung, keine veralteten Transformationen |
 | Eine volle Blickrunde dauert gut eine Minute und belastet die Ortung (viele Drehschritte) | gemessen in KI-1: 81 s für 363°, Endpunkt 8 mm neben dem Start; nur einmal je Raum und im Zweifel |
 | Auswahl des Bild-Sprach-Modells | Kandidaten in Abschnitt 7; KI-0 und KI-1 messen sie |
@@ -798,6 +798,10 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
   entschieden hat. Der Fahrteil soll aus vorhandenem, real bewährtem Code
   entstehen; Bestand und Vorschlag stehen im STATUS, entschieden ist dazu
   noch nichts.
+- 28.11.2026, Nachtrag zu v1.19, nach KI-F11R: keine Änderung an Rollen,
+  Grenzen, Stufen oder Kriterien. An den gespeicherten Runden bestätigt: Mit
+  der neuen Markierung wählt die KI öfter richtig und nie das Fenster.
+  Gemessen: Die Kamera war am 28.11. 3 bis 5° nach unten geneigt.
 - 28.11.2026, v1.19 (Klarstellung des Projektinhabers: Die Kamera sitzt
   waagerecht, seit die KI-Linie Türen im Bild erkennen lässt; „Das heißt,
   wir müssen jetzt einmal die Software korrigieren.“): §5 Kamera

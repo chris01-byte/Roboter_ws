@@ -2416,3 +2416,12 @@ ihre RGB-D-Kartierung rechnen mit 18,94°, während die Kamera waagerecht
 sitzt. Vor ihrem nächsten Einsatz ist die Neigung dort zu klären (Kamera
 zurückkippen oder Wert ändern), getrennt geändert und getestet, weil
 Kalibrierung und Sensor-Frames sicherheitsrelevant sind.
+
+**Nachtrag 28.11.2026 (nachts) – Neigung der Kamera gemessen (KI-F11R):**
+Aus den Tiefenbildern gespeicherter Rundblicke (Wände stehen senkrecht):
+am 21. und 24.11. waagerecht (Rundblicke vom 24.11. zwischen −0,5° und
+0,3°), am 28.11. mittags 3,3° bis 4,7° und abends 5,2° bis 5,4° nach unten,
+im selben Raum. Die Kamera hat sich also zwischen dem 24. und 28.11.
+geneigt, offenbar zunehmend; die Ursache (Halterung, Aufbau) ist offen.
+Für die Hauptlinie heißt das: Weder 18,94° noch 0° sind sicher; vor ihrem
+nächsten Einsatz die Neigung messen.

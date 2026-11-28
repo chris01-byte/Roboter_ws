@@ -1,17 +1,23 @@
-# KI-F10 – zurückgestellt (28.11.2026, spät)
+# KI-F10 – mittig durch die Tür (Jetson, 28.11.2026, 18:48 bis 20:02)
 
-Der Auftrag KI-F10 („mittig durch die Tür, die Tür in Stufen
-wiederfinden“) wurde am 28.11.2026 abends erteilt und **nicht übergeben**.
+Der Auftrag (diese `AUFTRAG.md`) wurde am 28.11.2026 abends erteilt und
+**von 18:48 bis 20:02 ausgeführt**, auf dem Stand `361f6ac` (vor der
+Kamerakorrektur). Der Bericht liegt auf dem Jetson
+(`~/ki_erkundung_bericht_kif10.md`) und ist hier **noch nicht ausgewertet**.
 
-Grund: Am selben Abend stellte sich heraus, dass die Kamera waagerecht
-sitzt, die Software aber mit 18,94° nach unten rechnete (STATUS, Abschnitt
-„Kamera waagerecht“). Die Korrektur liegt auf demselben Branch; KI-F10 hätte
-sie mit `git pull` ungenannt mitgenommen, also zwei Verhaltensänderungen in
-einem Realtest. Christopher hat entschieden („Okay, dann würde ich gerne
-Vorschlag 1 und 2 so umsetzen.“): zuerst die Korrektur im Stand prüfen
-(Auftrag KI-F11R), danach KI-F10 mit nachgeführtem Auftrag.
+**Berichtigung:** Am späten Abend stand hier „nicht übergeben,
+zurückgestellt“. Das war falsch angenommen; KI-F11R hat die Spuren von KI-F10
+gefunden (Bericht KI-F11R, Abschnitt 7).
 
-Diese Fassung ist **nicht auszuführen**. Vor einer neuen Erteilung sind
-nachzuführen: die Kamerakorrektur in Frage F0 und in der Istbasis, die
-erwarteten Testzahlen (T-1), Teil A3 (die KI an den KI-F11-Runden fragt
-schon KI-F11R) und was KI-F11R ergibt.
+Was aus KI-F11R bekannt ist (die Runden dieses Auftrags lagen in dessen
+Auswahl):
+- Runden: `kif10_laufv1` (Vorlauf, 19:28), `kif10_lauf1` (19:34) und
+  `kif10_lauf1w` (19:57).
+- Wahl der KI im Lauf: im Vorlauf Nr. 1 (die Tür), in Lauf 1 und 1w Nr. 2
+  (laut Christopher in KI-F11R „Wand mit Fenstern und Regal“); die Tür Nr. 1
+  nannte sie dort „Wand“. Das ist der Fehler, der zur Kamerakorrektur führte
+  (STATUS, „Kamera waagerecht“).
+- Mit dem korrigierten Stand wählt die KI in Lauf 1 und 1w die Tür.
+
+Ob nach einem Ja gefahren wurde und was Teil A (Lage, Drehwinkel, Schalter,
+Belege) ergab, steht nur im Bericht auf dem Jetson.

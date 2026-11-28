@@ -1,13 +1,21 @@
 # KI-Erkundung – aktueller Status
 
-**28.11.2026 (spät): Auftrag KI-F11R erteilt – die Kamerakorrektur im Stand
-prüfen; KI-F10 zurückgestellt.** Christopher: „Okay, dann würde ich gerne
-Vorschlag 1 und 2 so umsetzen.“ Zuerst [KI-F11R](AUFTRAG.md) am Jetson ohne
-Sensoren und Motoren: die Neigung aus den Tiefenbildern messen und die KI
-an den Runden vom 28.11. (KI-F11 und abends) und an allen Runden mit
-Christophers Angaben alt gegen neu fragen; Christopher sagt je Runde, was
-jede Nummer ist und ob sie in ihrer Öffnung steht. Danach KI-F10 mit
-nachgeführtem Auftrag ([zurückgestellt](archiv/20261128-kif10-zurueckgestellt/)).
+**28.11.2026 (nachts): KI-F11R ausgeführt – die korrigierte Markierung
+wirkt, die Kamera ist aber 3 bis 5° geneigt; KI-F10 lief schon vorher.**
+An den gespeicherten Runden, ohne Sensoren und Motoren
+(Abschnitt „KI-F11R“ unten, Archiv
+[20261128-kif11r-kamera-im-stand](archiv/20261128-kif11r-kamera-im-stand/)):
+- Mit der neuen Markierung wählt die KI in 24 von 26 Runden richtig (alt
+  21), nie mehr ein Fenster (alt dreimal), und vom Fensterplatz die Tür statt
+  des Fensters. Christophers Angaben bestätigen das.
+- Die Neigung aus den Tiefenbildern: am 21. und 24.11. waagerecht, am 28.11.
+  mittags 3,3 bis 4,7°, abends 5,2 bis 5,4° nach unten. Die Kamera hat sich
+  zwischen dem 24. und 28.11. geneigt, offenbar zunehmend. Ursache offen.
+- G-1 trifft nicht zu (Neigung; je eine Runde mit zu breit vermessener Tür
+  und mit der Tür außerhalb des einzigen Fotos).
+- KI-F10 wurde schon am Abend von 18:48 bis 20:02 ausgeführt (auf dem Stand
+  vor der Kamerakorrektur); die Annahme „nicht übergeben“ war falsch. Sein
+  Bericht liegt noch auf dem Jetson.
 
 **28.11.2026 (spät): Kamera waagerecht – Software korrigiert, am Roboter
 nicht geprüft.** Christopher: Die Kamera sitzt waagerecht, seit die KI-Linie
@@ -26,9 +34,7 @@ zwischen zwei senkrechten Linien an ihren Kanten; drei Sätze der Frage
 angepasst; neues Werkzeug `neigung_messen.py` misst die Neigung aus den
 Tiefenbildern der Runden. **Nicht geprüft:** an echten Runden (Neigung
 messen, die KI neu fragen) und am Roboter. Die geparkte Hauptlinie rechnet
-weiter mit 18,94°. KI-F10 hätte mit `git pull` auch diese Korrektur
-ungenannt mitgenommen (zwei Verhaltensänderungen in einem Realtest); er ist
-deshalb zurückgestellt.
+weiter mit 18,94°.
 
 **Stand 28.11.2026 (abends): KI-F10 gebaut, Auftrag KI-F10 erteilt.**
 Christopher: „Ja, baue KI-F10 so.“ Das Fahrwerkzeug legt die Fahrlinie
@@ -291,8 +297,7 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Offener Auftrag: [KI-F11R](AUFTRAG.md)** (erteilt 28.11.2026, spät; die
-Kamerakorrektur im Stand prüfen). KI-F10 ist zurückgestellt. Die Reihenfolge
+**Kein offener Auftrag** (KI-F10 und KI-F11R ausgeführt, 28.11.2026). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -321,10 +326,11 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
    Fensterplatz aus KI-F9), Christophers Platz hinter Amadeus mit einem
    Schritt zum Not-Aus. Fehlschläge beim Fahren gehen mit Grund in KI-F10
    ein.
-5. **KI-F10 „Nachfassen im Stand“** – **gebaut 28.11.2026, Auftrag
-   erteilt und zurückgestellt bis nach KI-F11R** (Abschnitt „KI-F10 gebaut“
-   unten; Auftragstext im [Archiv](archiv/20261128-kif10-zurueckgestellt/),
-   vor der neuen Erteilung nachzuführen), eine Verhaltensänderung:
+5. **KI-F10 „Nachfassen im Stand“** – **gebaut 28.11.2026, ausgeführt am
+   Abend (18:48 bis 20:02) auf dem Stand vor der Kamerakorrektur; Bericht
+   noch auf dem Jetson, hier nicht ausgewertet** (Abschnitt „KI-F10 gebaut“
+   unten; Auftrag im [Archiv](archiv/20261128-kif10-mittig-durch/); in Lauf
+   1 und 1w wählte die KI das Fenster), eine Verhaltensänderung:
    die Regeln des Werkzeugs vor dem Senden, mit den Zahlen aus KI-F11:
    Fahrlinie in der Mitte des freien Raums, 0,30 m daneben, Wiederfinden in
    Stufen. Erkunder und Schutzkette bleiben unverändert. Im Stand an den
@@ -332,11 +338,11 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
    gegen den Vorlauf. Danach ein bis zwei Starts auf der Seite des
    Türblatts: gebaut am 23.11., am Roboter noch nie geprüft, kein neuer
    Code.
-6. **Kamera waagerecht** – **gebaut 28.11.2026, spät** (Abschnitt unten):
-   Die Software rechnete mit 18,94°, die Kamera sitzt waagerecht. **Auftrag
-   KI-F11R erteilt:** im Stand die Neigung aus den Tiefenbildern messen, die
-   KI an den gespeicherten Runden alt gegen neu fragen, Christopher prüft die
-   Nummern. Kommt vor KI-F10.
+6. **Kamera waagerecht** – **gebaut 28.11.2026, spät, an den gespeicherten
+   Runden geprüft (KI-F11R)** (Abschnitte unten): Die korrigierte Markierung
+   wirkt (24 statt 21 richtig, kein Fenster mehr). Gemessen: am 24.11.
+   waagerecht, am 28.11. 3 bis 5° nach unten. Offen: die Halterung prüfen;
+   die Neigung je Runde aus den Tiefenbildern messen und damit zeichnen.
 7. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
 
 **Christophers Ja bleibt vor jeder Fahrt.** Die frühere Zeile „Zweimal
@@ -404,6 +410,42 @@ auf dem KI-Rechner in Gebrauch · Sucher · Schalter „nur Rundblick“ im
 Erkunder (21.11., `6956252`) · Bestand der Türdurchfahrten · Etappenfahrt
 gebaut und simuliert (21.11., nachts) · KI-1: erste Drehung und Blickrunde
 am Roboter (21.11., nachts).
+
+## KI-F11R – die Kamerakorrektur im Stand geprüft (Jetson, 28.11.2026, 21:44 bis 22:44)
+
+Auftrag und Ergebnis im Archiv:
+[archiv/20261128-kif11r-kamera-im-stand/](archiv/20261128-kif11r-kamera-im-stand/).
+Ohne Stack, Sensor und Motor; alter Stand `0f2774e` gegen neuen `b4b269d`;
+Christopher sah elf Blätter an (zehn neue `wahrheit.json`).
+
+- **Tests (T-1):** unter Humble 516 bestanden.
+- **Die KI alt gegen neu:** richtig 21 → **24** von 26, falsch 4 → **0**,
+  Wahl auf Fenster 3 → **0**, Einordnung der Nummern 19 → 25 von 42. Vom
+  Fensterplatz (`kif10_lauf1`, `kif10_lauf1w`, `kif11_lauf2w3`) wählt sie
+  jetzt die Tür statt des Fensters. „Alt“ wiederholt in allen Runden vom
+  28.11. genau die damalige Wahl (R-1); der Vergleich misst also die
+  Änderung. K-2 (nie das Fenster) trifft zu.
+- **Neigung (N-1, trifft nicht zu):** Rundblicke vom 24.11. 0,1°, 0,3°,
+  −0,3°, −0,5°; vom 28.11. mittags 3,3° bis 4,7°, abends 5,2° und 5,4° nach
+  unten (gleicher Raum, über 1000 Ebenen je Runde). Die Einzelaufnahmen vom
+  21.11. streuen (−5,8° bis +0,8°). Gezeichnet wurde mit 0°; am 28.11. lagen
+  die Nummern deshalb 15 bis 24 Bildpunkte (von 180) daneben, meist noch in
+  der Öffnung.
+- **Nummern in ihren Öffnungen (M-1, trifft nicht zu):** in 8 von 10 Runden
+  laut Christopher richtig. In `kif11_lauf1` ist die Tür als 1,19 m breit
+  vermessen (wahr 0,85 m): „nicht mittig und die rechte Kante fehlt“. In
+  `kif10_laufv1` liegt die Tür außerhalb des einzigen Fotos.
+- **Tür erkannt (K-1, trifft nicht zu):** neu 9 von 10 als Tür oder
+  Durchgang (alt 7); die Ausnahme ist `kif10_laufv1`, wo die Tür in keinem
+  Foto steht und die KI die Nummer „wand“ nennt (sie wählt nichts). Die
+  Erwartung war für diesen Fall zu streng gefasst.
+- **Lauf 1 aus KI-F11 neu gelesen:** Mit der neuen Markierung nennt
+  Christopher Nr. 2 (−12,5°, 1,57 m) die offene Tür und Nr. 1 Wand und
+  Fenster; in KI-F11 hatte er es mit der falsch gezeichneten Markierung
+  umgekehrt gesehen. Die KI wählt neu Nr. 2. Offen bleibt, warum die Tür
+  dort 1,19 m breit und 1,57 m entfernt vermessen ist (im Vorlauf 0,76 m und
+  2,47 m).
+- **KI-F10** war entgegen dem Auftragstext schon ausgeführt (siehe oben).
 
 ## Kamera waagerecht (gebaut 28.11.2026, spät)
 
@@ -2075,6 +2117,7 @@ KONZEPT §13.
 | 28.11.2026 | **KI-F11** | Jetson, Laborraum, mit Christopher (Funk-Not-Halt, anderer Raum) | kein Build; Tests 433; Vorlauf mit `messen` und Beleg; Tür in 6 von 6 Rundblicken angeboten, von der KI 4-mal gewählt; 4 Fahrten nach Ja, keine hindurch (einmal Türblatt am Nahbereichs-Halt, dreimal nicht wiedergefunden 0,37–0,39 m); G-1 und G-2 treffen nicht zu; Einzelheiten im Archiv |
 | 28.11.2026 | KI-F10 gebaut | Entwicklungsumgebung, Simulation | `82facd5` bis `0ff19bf` und Nachtrag; Tests ohne ROS 464 bestanden, 3 übersprungen; mit ROS 2 Jazzy 483 bestanden; Lauf-2-Lage nachgebaut (alt 0,27/0,385 m, auf dem gefahrenen Weg 0,25 m; neu je 0,33 m); Nachbildung des Erkunders gleich `next_stage`; 24 Türlagen mit dem Erkunder aus seinem Quelltext ohne Halt; Wiederfinden mit 0,37 bis 0,39 m in Stufe 2; Halt-Streifen Zelle für Zelle gleich dem Erkunder; drei Simulationsreihen mit Türblatt nah an der Linie, jede Fahrt im Flur, keine Berührung (dritte Reihe engste Stelle 7,6 bis 14,2 cm; mit dem endgültigen Stand vom schrägen Start 8,9 cm); Gegenprüfung und Nachprüfung; Abschnitt „KI-F10 gebaut“ |
 | 28.11.2026 | Kamera waagerecht, Software korrigiert | Entwicklungsumgebung | `0f2774e` (Befund), `f393dec`, `b876471`; Tests ohne ROS 497 bestanden, 3 übersprungen (im ersten Lauf einmal ein Zeitfehler im Lotsen-Fenster, allein dreimal und im zweiten Lauf bestanden); mit ROS 2 Jazzy 516 bestanden; Nummer und Kanten an einem gezeichneten Zimmer angesehen; Neigung aus gerenderten Tiefenbildern auf 0,5° genau; Frage bis auf die geänderten Stellen byte-gleich; Gegenprüfung: neun Befunde behoben, zwei widerlegt; an echten Runden und am Roboter nicht geprüft; Abschnitt „Kamera waagerecht“ |
+| 28.11.2026 | **KI-F11R** | Jetson, ohne Stack, Sensor und Motor; Christopher an elf Blättern | Tests 516; KI alt gegen neu an 28 Runden: richtig 21 → 24 von 26, falsch 4 → 0, Fenster 3 → 0; Neigung aus den Tiefenbildern 24.11. etwa 0°, 28.11. 3,3° bis 5,4° nach unten; zehn neue `wahrheit.json`; G-1 trifft nicht zu (N-1, M-1, K-1); Einzelheiten im Archiv |
 
 **Gemessen an der künstlichen Beispielwelt** (ausgedachtes Zimmer mit
 80-cm-Tür, 90-cm-Glastür zum Balkon, Schränken, Kiste; LiDAR-Rauschen 1 cm):
@@ -2172,8 +2215,8 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Den [Auftrag KI-F11R](AUFTRAG.md) am Jetson ausführen lassen, sobald
-Christopher ihn übergibt: ohne Sensoren und Motoren die Neigung aus den
-Tiefenbildern messen und die KI an den gespeicherten Runden alt gegen neu
-fragen; Christopher sagt je Runde vom 28.11., was jede Nummer ist und ob sie
-in ihrer Öffnung steht.
+Den Bericht von KI-F10 (`~/ki_erkundung_bericht_kif10.md` auf dem Jetson)
+auswerten: was die Läufe am Abend ergaben, ob nach einem Ja gefahren wurde
+und was Teil A (Lage, Drehwinkel, Schalter, Belege) zeigte. Danach mit
+Christopher über die Kamera (Halterung prüfen; Neigung je Runde messen und
+damit zeichnen) und über die Wiederholung von KI-F10 entscheiden.

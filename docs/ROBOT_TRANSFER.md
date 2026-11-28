@@ -526,14 +526,16 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
-Stand 28.11.2026 (spät), ohne Jetson-Wirkung: Auftrag **KI-F11R**
-(`ki_erkundung/AUFTRAG.md`) ist erteilt und wartet auf die Übergabe. Kein
-Stack, kein Sensor, kein Motor, kein Build; er holt den Stand der
-KI-Werkzeuge, rechnet an gespeicherten Runden (Neigung aus den
-Tiefenbildern, die KI alt gegen neu) und legt Daten nur unter
-`~/ki_trockenlauf_kif11r/` an, dazu `wahrheit.json` in Runden vom 28.11.
-ohne Angaben. Rückfall: diesen Ordner und die neuen `wahrheit.json`
-löschen. Der Auftrag KI-F10 ist zurückgestellt (nicht übergeben).
+Nachtrag 28.11.2026 (nachts), tatsächliche Wirkung: **KI-F10** lief von
+18:48 bis 20:02 auf `361f6ac` (vor der Kamerakorrektur; Runden
+`kif10_laufv1`, `kif10_lauf1`, `kif10_lauf1w`; Daten unter
+`~/ki_trockenlauf_kif10/`, Bericht `~/ki_erkundung_bericht_kif10.md`; hier
+noch nicht ausgewertet, ob gefahren wurde). **KI-F11R** lief von 21:44 bis
+22:44 auf `b4b269d`: kein Stack, kein Sensor, kein Motor; Tests unter Humble
+516 bestanden; angelegt `~/ki_trockenlauf_kif11r/` und zehn `wahrheit.json`
+in Runden vom 28.11. Rückfall: diesen Ordner und die zehn `wahrheit.json`
+löschen. Gemessen dabei: Die Kamera war am 28.11. 3 bis 5° nach unten
+geneigt (am 24.11. waagerecht).
 
 Stand 28.11.2026 (spät), ohne Jetson-Wirkung: **Kamera waagerecht.** Die
 Kamera sitzt laut Christopher waagerecht, seit die KI-Linie Türen im Bild
@@ -544,7 +546,7 @@ der Kamera während des Rundblicks. Die Werkzeuge rechnen gespeicherte Runden
 mit der alten Neigung im TF mit waagerechter Kamera und zeichnen die
 Nummern etwa 1 m hoch in die Öffnung. Wirksam, sobald ein Auftrag den
 Stand am Jetson holt (`git pull`); ein schon laufender Auftrag hat ihn
-nicht. Zuerst prüft ihn KI-F11R im Stand; KI-F10 ist zurückgestellt.
+nicht.
 Neu: `werkzeuge/neigung_messen.py` (nur Lesen gespeicherter Runden).
 Rückfall: Stand `0f2774e` der Werkzeuge. **Hauptlinie:** Ihre
 Hinderniserkennung aus der Tiefenkamera rechnet weiter mit 18,94°; vor
