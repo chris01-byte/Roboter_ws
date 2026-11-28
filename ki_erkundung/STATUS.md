@@ -1,5 +1,27 @@
 # KI-Erkundung – aktueller Status
 
+**28.11.2026 (spät): Befund Kameraneigung, offen.** Christopher: Die
+Kamera sitzt, seit die KI-Linie das Bild-Sprach-Modell nutzt, **waagerecht**,
+nicht mehr 18,94° nach unten geneigt. Die Software weiß das nicht:
+`oak.launch.py` (Hauptlinie, `src/`) veröffentlicht ohne Angabe weiter
+`cam_pitch` 0,3306 rad; die Ablaufhilfe startet die Kamera ohne Angabe; die
+Aufnahme der Blickrunde übernimmt die Montage aus diesem TF in jede Runde;
+die Frage an die KI sagt „schaut leicht nach unten“ und „Scheibe am Boden
+der Öffnung“; das Konzept nennt 18,94° („in KI-0 nachzumessen“, nie
+nachgemessen). Nachgerechnet mit dem gemessenen Bild (320 × 180, 63,9°):
+Waagerecht ist der Boden erst ab etwa 4 m im Bild, mit 18,94° ab etwa 2 m.
+Die Nummer einer nahen Tür steht deshalb am unteren Bildrand und zeigt dort
+in Wahrheit auf etwa 0,8 bis 0,9 m Höhe, bei einer Tür 25° seitlich auch 2
+bis 3° zur Bildmitte versetzt; der Hinweis an die KI („über der Nummer
+liegt, was hinter der Öffnung ist“) beschreibt eine Kamera, die es so nicht
+gibt. Anlass: Im Lotsen-Fenster nannte die KI am 28.11. um 19:57 die Tür
+(Nr. 1, Nummer am unteren Bildrand) „Wand“ und wählte Nr. 2 am Fenster.
+**Nicht geprüft:** welche Neigung der TF am Jetson wirklich veröffentlicht
+(steht in jeder gespeicherten Runde unter `montage`) und ob die falsche
+Markierung die „Wand“ allein erklärt. Laser, Vermessung und Fahrteil hängen
+nicht vom Kamerabild ab. Der Auftrag KI-F10 bleibt unverändert; über den
+nächsten Schritt entscheidet Christopher.
+
 **Stand 28.11.2026 (abends): KI-F10 gebaut, Auftrag KI-F10 erteilt.**
 Christopher: „Ja, baue KI-F10 so.“ Das Fahrwerkzeug legt die Fahrlinie
 jetzt in die Mitte des freien Raums (bis 0,15 m neben der Türmitte, wenn

@@ -156,7 +156,8 @@ Lücken von gut 20°. Mit acht Bildern ist jede Richtung in zwei Bildern zu
 sehen.
 
 **Was die Kamera sieht (Rechnung aus Montage und Datenblatt, in KI-0
-nachzumessen).** Die OAK-D-S2 sitzt 1,34 m hoch, 0,15 m vor der Antriebsmitte
+nachzumessen).** *Überholt: Laut Christopher (28.11.2026) sitzt die Kamera
+waagerecht, seit die KI-Linie das Bild-Sprach-Modell nutzt; siehe STATUS.* Die OAK-D-S2 sitzt 1,34 m hoch, 0,15 m vor der Antriebsmitte
 und ist 18,94° nach unten geneigt. Der Bildstrom zum KI-Rechner hat 640 × 360
 Punkte (gemessen am 21.11.2026: 320 × 180, waagerecht 63,9°, senkrecht
 38,7°). Daraus folgt: Der Boden ist ab etwa 1,7 m vor der Kamera im Bild; nach
@@ -713,7 +714,7 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
 
 | Punkt | Stand |
 |---|---|
-| Blick der Kamera nach unten (kein Türsturz im Bild) | Rechnung; wird in KI-0 gemessen |
+| Blick der Kamera nach unten (kein Türsturz im Bild) | Rechnung, nie nachgemessen; laut Christopher (28.11.2026) sitzt die Kamera waagerecht, die Software nimmt 18,94° an – offen, STATUS |
 | Rechenlast der Kamera auf dem Jetson neben der Kartierung | gemessen in KI-1 (21.11.): Last 11, 29 % Leerlauf, Kamera 11 % eines Kerns; Bilder 2,0 Hz und Scans über 9,4 Hz auch in der Drehung, keine veralteten Transformationen |
 | Eine volle Blickrunde dauert gut eine Minute und belastet die Ortung (viele Drehschritte) | gemessen in KI-1: 81 s für 363°, Endpunkt 8 mm neben dem Start; nur einmal je Raum und im Zweifel |
 | Auswahl des Bild-Sprach-Modells | Kandidaten in Abschnitt 7; KI-0 und KI-1 messen sie |
