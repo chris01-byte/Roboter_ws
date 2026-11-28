@@ -2425,3 +2425,18 @@ im selben Raum. Die Kamera hat sich also zwischen dem 24. und 28.11.
 geneigt, offenbar zunehmend; die Ursache (Halterung, Aufbau) ist offen.
 Für die Hauptlinie heißt das: Weder 18,94° noch 0° sind sicher; vor ihrem
 nächsten Einsatz die Neigung messen.
+
+**Nachtrag 28.11.2026 (nachts) – erster Lauf ohne Rückfrage
+(Projektinhaber):** „Ich würde sagen, wir machen jetzt nochmal einen
+kompletten Testlauf. Diesmal sucht die KI wieder die Tür und sie entscheidet
+auch, sodass ich nicht wieder Ja oder Nein schreiben muss, sondern dass wir
+einmal einen kompletten autonomen Ablauf haben.“ Das Ja des Menschen vor
+jeder Fahrt (seit 23.11.2026) entfällt damit für diesen Auftrag (KI-F12);
+der Projektinhaber entscheidet es je Auftrag. Umsetzung nur in der
+Ablaufhilfe der KI-Linie (`ki_lauf.py start --ohne-rueckfrage`): dieselben
+Prüfungen, eingetragen als Entscheidung der KI, nie als Ja eines Menschen.
+Der Mensch bleibt mit dem Not-Halt in Sichtweite; ohne Nahsensoren ist er
+die einzige Bremse für Niedriges und für eine falsche, aber türbreit
+vermessene Wahl. Dazu: Die Kamera gilt als fest waagerecht eingestellt;
+gerechnet wird mit 0°, ohne Messung je Runde (Entscheidung desselben
+Abends, trotz der in KI-F11R gemessenen 3 bis 5°).

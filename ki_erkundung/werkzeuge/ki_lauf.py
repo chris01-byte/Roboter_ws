@@ -29,9 +29,19 @@ hat; danach ruft sie nichts auf, auch kein „Ende“. Angaben für den ganzen L
 (Umgebungen, Tür, Frist …) gibt es nur bei ``start``; die späteren Schritte
 lesen sie aus dem gespeicherten Zustand.
 
+**Ohne Rückfrage** (``start --ohne-rueckfrage``, Entscheidung des
+Projektinhabers vom 28.11.2026: „sodass ich nicht wieder Ja oder Nein
+schreiben muss“): Der Lauf wird beim Start so festgelegt, bevor die KI
+gefragt ist. ``wahl`` fragt dann keinen Menschen, sondern startet nach einer
+gültigen Wahl selbst dasselbe Fahrwerkzeug mit denselben Prüfungen;
+eingetragen wird das als Entscheidung der KI („ki_allein“), nie als Ja eines
+Menschen. ``_fahrt`` nimmt so eine Entscheidung nur in einem so gestarteten
+Lauf an.
+
 **Kein Navigator, kein Aufseher:** Die Hilfe sendet selbst nichts an ROS,
 startet und stoppt keine Mission und plant keinen Weg. Gefahren wird nur
-durch den Erkunder mit seiner Schutzkette, und nur nach dem Ja des Menschen.
+durch den Erkunder mit seiner Schutzkette, und nur nach dem Ja des Menschen
+oder, in einem Lauf ohne Rückfrage, nach der gültigen Wahl der KI.
 Signale gehen immer nur als genau ein SIGINT an eine geprüfte einzelne PID
 (Befehlszeile passt), nie an eine Gruppe.
 
@@ -476,7 +486,12 @@ def fahrt_erlaubt(lauf: Lauf, z: dict) -> Optional[str]:
     w, antwort = z.get('wahl') or {}, z.get('antwort') or {}
     if z.get('nur_stand'):
         return 'Vorlauf im Stand'
-    if antwort.get('ja') is not True or not ist_ja(str(antwort.get('wortlaut', ''))):
+    # Eine Entscheidung der KI allein gilt nur in einem Lauf, der beim Start ohne
+    # Rückfrage festgelegt wurde; sonst nur ein klares Ja des Menschen.
+    ki_allein = (z.get('ohne_rueckfrage') is True and antwort.get('quelle') == 'ki_allein'
+                 and antwort.get('ja') is True)
+    if not ki_allein and (antwort.get('ja') is not True
+                          or not ist_ja(str(antwort.get('wortlaut', '')))):
         return 'kein Ja eingetragen'
     if w.get('rc') != 0 or not w.get('kennung') or not w.get('datei'):
         return 'keine Wahl der KI'
@@ -618,6 +633,7 @@ def konfiguration(a) -> dict:
             'dauer': a.dauer, 'nachlauf': a.nachlauf, 'frist': a.frist,
             'hoechstens': 300.0 if a.hoechstens is None else a.hoechstens, 'tuer': a.tuer,
             'nur_stand': bool(getattr(a, 'nur_stand', False)),
+            'ohne_rueckfrage': bool(getattr(a, 'ohne_rueckfrage', False)),
             'marke': str(Path(a.marke).expanduser()),
             'werkzeuge': str(Path(a.werkzeuge).expanduser().resolve()) if a.werkzeuge
             else str(WERKZEUGE)}
@@ -704,6 +720,9 @@ def befehl_start(a) -> int:
         print(f'Aufnahme im Stand läuft ({z["dauer"]:.0f} s). Keine Mission starten; danach: '
               'wahl.')
     else:
+        if z['ohne_rueckfrage']:
+            print('Ohne Rückfrage: Nach einer gültigen Wahl der KI fährt Amadeus ohne Ja eines '
+                  'Menschen; das Fahrwerkzeug prüft alles wie sonst.')
         print('Aufnahme läuft und endet von selbst 5 s nach dem Rundblick. Jetzt genau einmal '
               'die Mission starten.')
     return RC_OK
@@ -838,8 +857,13 @@ def befehl_wahl(a) -> int:
     if 'wahl' in z:                                   # nie zweimal fragen
         w = z['wahl']
         print(f'Die Wahl zu Lauf {a.lauf} steht schon fest (rc={w.get("rc")}).')
-        if 'antwort' in z:
+        if 'antwort' in z and z['antwort'].get('quelle') == 'ki_allein':
+            print('Ohne Rückfrage schon entschieden; weiter mit: verfolgen.')
+        elif 'antwort' in z:
             print(f'Antwort schon eingetragen: {z["antwort"].get("wortlaut")!r}.')
+        elif (z.get('ohne_rueckfrage') and not z.get('nur_stand') and w.get('rc') == 0
+              and not w.get('grund')):
+            return selbst_fahren(lauf, a)
         elif w.get('frage'):
             grund = nicht_mehr_dran(lauf, z, w.get('wartephase_unix'))
             if grund:
@@ -929,6 +953,9 @@ def befehl_wahl(a) -> int:
         print(f'Keine Frage an den Menschen: {grund}. Nichts gesendet.')
         print('LAUF ergebnis=nicht_gefahren grund=zu_spaet')
         return RC_NEIN
+    if z.get('ohne_rueckfrage'):
+        lauf.merke(wahl=wahl)
+        return selbst_fahren(lauf, a)
     frage = baue_frage(daten, text, z['tuer'])
     wahl['frage'] = frage
     lauf.merke(wahl=wahl)
@@ -940,6 +967,56 @@ def befehl_wahl(a) -> int:
           f'--basis {shlex.quote(str(lauf.ordner.parent))} --lauf {a.lauf} '
           f'--kennung {wahl["kennung"]} --wortlaut "<seine Antwort>"')
     return RC_OK
+
+
+def selbst_fahren(lauf: Lauf, a) -> int:
+    """Lauf ohne Rückfrage: die gültige Wahl der KI fahren, mit denselben Prüfungen
+    wie nach einem Ja (``antwort``) und danach noch einmal in ``_fahrt``."""
+    with lauf.sperre('antwort'):
+        z = lauf.zustand()
+        w = z.get('wahl') or {}
+        if 'antwort' in z:
+            print('Zu diesem Lauf ist schon entschieden. Nichts aufgerufen.')
+            return RC_NEIN
+        if not z.get('ohne_rueckfrage') or z.get('nur_stand') or w.get('rc') != 0 \
+                or not w.get('kennung') or not w.get('datei'):
+            print('Dieser Lauf fährt nicht ohne Rückfrage. Nichts aufgerufen.')
+            return RC_NEIN
+        datei = Path(w['datei'])
+        if not datei.is_file() or kennung_der_datei(datei) != w['kennung']:
+            print('Die Wahl-Datei fehlt oder hat sich geändert. Nichts aufgerufen.')
+            return RC_NEIN
+        grund = nicht_mehr_dran(lauf, z, w.get('wartephase_unix'))
+        if grund:
+            lauf.protokoll(f'ohne Rückfrage zu spät: {grund}')
+            print(f'Zu spät für Lauf {a.lauf}: {grund}. Nichts gesendet.')
+            print('LAUF ergebnis=nicht_gefahren grund=zu_spaet')
+            return RC_NEIN
+        fahrt = laufende(MERKMAL['fahrt_begleiter'], MERKMAL['werkzeug'])
+        if fahrt:
+            print(f'Eine Fahrt läuft noch (PID {fahrt}). Nichts aufgerufen.')
+            return RC_NEIN
+        if lauf.fahrt_datei.exists():
+            print('Zu diesem Lauf gab es schon einen Fahrversuch (fahrt.json). Nichts '
+                  'aufgerufen.')
+            return RC_NEIN
+        stoppe_begleiter(lauf)
+        kamera = laufende(MERKMAL['kamera'], MERKMAL['aufnahme'])
+        if kamera:
+            # Die Kamera läuft nie während der Fahrt.
+            print(f'Kamera oder Aufnahme laufen noch (PID {kamera}). Noch nicht gefahren; in '
+                  'einigen Sekunden „wahl“ erneut aufrufen.')
+            return RC_LAEUFT
+        z = lauf.merke(antwort={'wortlaut': '', 'ja': True, 'quelle': 'ki_allein',
+                                'kennung': w['kennung'], 'unix': round(time.time(), 1)})
+        lauf.protokoll(f'ohne Rückfrage: Wahl {w["kennung"]} wird gefahren')
+        begleiter = starte_losgeloest([sys.executable, str(Path(__file__).resolve()), '_fahrt',
+                                       '--ordner', str(lauf.ordner)], lauf.ordner / 'fahrt.log')
+        lauf.merke(fahrt_begleiter_pid=begleiter.pid)
+    print('OHNE RÜCKFRAGE: Die Wahl der KI wird gefahren (kein Ja eines Menschen). Das '
+          'Werkzeug misst neu, prüft wie sonst und gibt dem Erkunder das Fahrziel (Anfahrt '
+          'und Durchfahrt in einer Mission).')
+    return verfolge(lauf, a.warten)
 
 
 def befehl_antwort(a) -> int:
@@ -1175,6 +1252,9 @@ def eingabe() -> argparse.ArgumentParser:
     fuer_den_ganzen_lauf(p)
     p.add_argument('--nur-stand', action='store_true',
                    help='Vorlauf ohne Mission: Aufnahme im Stand, keine Frage, nichts senden')
+    p.add_argument('--ohne-rueckfrage', action='store_true',
+                   help='die gültige Wahl der KI ohne Ja eines Menschen fahren '
+                        '(Entscheidung des Projektinhabers vom 28.11.2026)')
     p.add_argument('--dauer-stand', type=float, default=10.0)
     p.add_argument('--mindestrate', type=float, default=1.8, help='Bilder je Sekunde')
     p.add_argument('--bereit-warten', type=float, default=60.0)

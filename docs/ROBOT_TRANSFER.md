@@ -526,6 +526,18 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 28.11.2026 (nachts), ohne Jetson-Wirkung: Auftrag **KI-F12**
+(`ki_erkundung/AUFTRAG.md`, der erste autonome Durchgang) ist erteilt und
+wartet auf die Übergabe. Kein Build; er holt nur Werkzeuge der KI-Linie,
+darunter `ki_lauf.py start --ohne-rueckfrage` (die gültige Wahl der KI
+fährt ohne Ja eines Menschen) und den Kamerastart mit `cam_pitch:=0.0`.
+Vorlauf ohne Motorfreigabe, dann ein Lauf vom Fensterplatz wie KI-F11,
+Lauf 2: Bewegung wie dort (5 cm/s, ohne Nav2, ohne Nahsensoren), jetzt ohne
+Rückfrage, Christopher mit dem Funk-Not-Halt in Sicht. Neu angelegt werden
+nur Daten unter `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif12/` und
+`~/ki_trockenlauf_kif12/`. Rückfall: diese Ordner löschen; ohne
+`--ohne-rueckfrage` fragt die Ablaufhilfe wie bisher.
+
 Nachtrag 28.11.2026 (nachts), tatsächliche Wirkung: **KI-F10** lief von
 18:48 bis 20:02 auf `361f6ac` (vor der Kamerakorrektur; Runden
 `kif10_laufv1`, `kif10_lauf1`, `kif10_lauf1w`; Daten unter

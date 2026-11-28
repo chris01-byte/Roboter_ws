@@ -1,5 +1,21 @@
 # KI-Erkundung – aktueller Status
 
+**28.11.2026 (nachts): Auftrag KI-F12 erteilt – der erste autonome
+Durchgang, ohne Rückfrage.** Christopher: „Ich würde sagen, wir machen jetzt
+nochmal einen kompletten Testlauf. Diesmal sucht die KI wieder die Tür und
+sie entscheidet auch, sodass ich nicht wieder Ja oder Nein schreiben muss,
+sondern dass wir einmal einen kompletten autonomen Ablauf haben.“ Und: Die
+Kamera ist fest waagerecht eingestellt; gerechnet wird mit 0°, die Neigung
+wird nicht je Runde gemessen. Gebaut: der Lauf ohne Rückfrage in der
+Ablaufhilfe (`start --ohne-rueckfrage`; die gültige Wahl der KI fährt
+dasselbe Werkzeug mit denselben Prüfungen, eingetragen als Entscheidung der
+KI, nie als Ja eines Menschen). [Auftrag KI-F12](AUFTRAG.md): Vorlauf im
+Stand, dann ein Lauf vom Fensterplatz; Christopher im Raum mit dem
+Funk-Not-Halt in der Hand, in Sicht von Amadeus und Tür (Abschnitt „Lauf
+ohne Rückfrage“ unten). Drei Neuerungen in einem Realtest, vom
+Projektinhaber bewusst zusammen: ohne Rückfrage, das korrigierte Sehen, das
+Fahrwerkzeug aus KI-F10.
+
 **28.11.2026 (nachts): KI-F11R ausgeführt – die korrigierte Markierung
 wirkt, die Kamera ist aber 3 bis 5° geneigt; KI-F10 lief schon vorher.**
 An den gespeicherten Runden, ohne Sensoren und Motoren
@@ -297,7 +313,8 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Kein offener Auftrag** (KI-F10 und KI-F11R ausgeführt, 28.11.2026). Die Reihenfolge
+**Offener Auftrag: [KI-F12](AUFTRAG.md)** (erteilt 28.11.2026, nachts; der
+erste autonome Durchgang, ohne Rückfrage). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -341,14 +358,19 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
 6. **Kamera waagerecht** – **gebaut 28.11.2026, spät, an den gespeicherten
    Runden geprüft (KI-F11R)** (Abschnitte unten): Die korrigierte Markierung
    wirkt (24 statt 21 richtig, kein Fenster mehr). Gemessen: am 24.11.
-   waagerecht, am 28.11. 3 bis 5° nach unten. Offen: die Halterung prüfen;
-   die Neigung je Runde aus den Tiefenbildern messen und damit zeichnen.
-7. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
+   waagerecht, am 28.11. 3 bis 5° nach unten. Entscheidung des
+   Projektinhabers: Die Kamera ist fest waagerecht; gerechnet wird mit 0°.
+7. **KI-F12 – der erste autonome Durchgang** – **Auftrag erteilt 28.11.2026,
+   nachts** (Abschnitt „Lauf ohne Rückfrage“ unten): ohne Ja, die KI sucht
+   und entscheidet, Amadeus fährt vom Fensterplatz durch die Labortür.
+8. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
 
-**Christophers Ja bleibt vor jeder Fahrt.** Die frühere Zeile „Zweimal
-gelungen: Christophers Ja entfällt“ ist überholt. Vorschlag der Bewertung:
-erst nach Zahlen (K0-Kriterien an mindestens 12 Runden, dann
-Schattenbetrieb); entscheiden wird das noch.
+**Christophers Ja vor jeder Fahrt** galt bis KI-F11R. **Seit 28.11.2026
+(nachts) entscheidet der Projektinhaber je Auftrag:** KI-F12 fährt ohne
+Rückfrage (Entscheidung oben, wörtlich). Ohne `--ohne-rueckfrage` fragt die
+Ablaufhilfe weiter. Der Vorschlag der Bewertung (erst nach Zahlen: K0 an
+mindestens 12 Runden) ist an den gespeicherten Runden erfüllt: In KI-F11R
+bestand die KI K0-1 und K0-2 an 26 beurteilten Runden.
 
 **Außerdem offen:**
 - Mit dem nächsten Build des Erkunders: die Grenze der Etappen je Ziel statt
@@ -410,6 +432,38 @@ auf dem KI-Rechner in Gebrauch · Sucher · Schalter „nur Rundblick“ im
 Erkunder (21.11., `6956252`) · Bestand der Türdurchfahrten · Etappenfahrt
 gebaut und simuliert (21.11., nachts) · KI-1: erste Drehung und Blickrunde
 am Roboter (21.11., nachts).
+
+## Lauf ohne Rückfrage (gebaut 28.11.2026, nachts)
+
+**Entscheidung des Projektinhabers** (wörtlich oben): ein kompletter Lauf,
+in dem die KI die Tür sucht und entscheidet, ohne Ja oder Nein von
+Christopher. Die Kamera gilt als fest waagerecht.
+
+**Gebaut** (`werkzeuge/ki_lauf.py`, nur die Ablaufhilfe der KI-Linie):
+- `start --ohne-rueckfrage` legt den Lauf fest, bevor die KI gefragt ist;
+  `start` sagt das an.
+- `wahl` baut dann keine Frage an den Menschen, sondern startet nach einer
+  gültigen Wahl selbst dasselbe Fahrwerkzeug mit denselben Argumenten
+  (`--zur-tuer --wahl … --hinter 0.45 …`), nach denselben Prüfungen wie nach
+  einem Ja: Kennung der Wahl-Datei, Frist des Erkunders, keine andere Fahrt,
+  kein früherer Fahrversuch, Kamera und Aufnahme beendet. Eingetragen wird
+  `antwort.quelle = ki_allein` (kein Wortlaut, keine `christopher.txt`).
+- `_fahrt` prüft wie bisher ein zweites Mal und nimmt eine Entscheidung
+  „ki_allein“ nur in einem Lauf an, der mit `--ohne-rueckfrage` gestartet
+  wurde; in jedem anderen Lauf gilt weiter nur ein klares Ja.
+- Ohne gültige Wahl, nach der Frist oder im Vorlauf fährt nichts; ein
+  zweiter Aufruf von `wahl`, `antwort` oder `_fahrt` fährt nicht noch einmal.
+
+**Was statt des Ja schützt:** das Fahrwerkzeug (nur türbreite Öffnungen mit
+zwei gemessenen Kanten, Neumessen vor der Durchfahrt, Laserbild und
+Kostenkarte auf dem Weg), der Halt des Erkunders am Laser, und Christopher
+in Sicht mit dem Funk-Not-Halt. Ohne Nahsensoren ist er die einzige Bremse
+für alles unter 75 cm und für eine falsche Wahl, die türbreit vermessen ist.
+
+**Geprüft:** Tests der Ablaufhilfe (45, davon 5 neu: fährt ohne Antwort mit
+denselben Argumenten; „ki_allein“ gilt nur im so gestarteten Lauf; ohne
+gültige Wahl, nach der Frist und im Vorlauf keine Fahrt). Simulation siehe
+Nachweise.
 
 ## KI-F11R – die Kamerakorrektur im Stand geprüft (Jetson, 28.11.2026, 21:44 bis 22:44)
 
@@ -2215,8 +2269,7 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Den Bericht von KI-F10 (`~/ki_erkundung_bericht_kif10.md` auf dem Jetson)
-auswerten: was die Läufe am Abend ergaben, ob nach einem Ja gefahren wurde
-und was Teil A (Lage, Drehwinkel, Schalter, Belege) zeigte. Danach mit
-Christopher über die Kamera (Halterung prüfen; Neigung je Runde messen und
-damit zeichnen) und über die Wiederholung von KI-F10 entscheiden.
+Den [Auftrag KI-F12](AUFTRAG.md) am Jetson ausführen lassen, sobald
+Christopher ihn übergibt: Vorlauf im Stand, dann ein Lauf vom Fensterplatz,
+in dem die KI die Tür sucht und entscheidet und Amadeus ohne Rückfrage
+hindurchfährt; Christopher im Raum mit dem Funk-Not-Halt in der Hand.
