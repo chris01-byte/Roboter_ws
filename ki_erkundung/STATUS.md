@@ -1,5 +1,14 @@
 # KI-Erkundung – aktueller Status
 
+**28.11.2026 (spät): Auftrag KI-F11R erteilt – die Kamerakorrektur im Stand
+prüfen; KI-F10 zurückgestellt.** Christopher: „Okay, dann würde ich gerne
+Vorschlag 1 und 2 so umsetzen.“ Zuerst [KI-F11R](AUFTRAG.md) am Jetson ohne
+Sensoren und Motoren: die Neigung aus den Tiefenbildern messen und die KI
+an den Runden vom 28.11. (KI-F11 und abends) und an allen Runden mit
+Christophers Angaben alt gegen neu fragen; Christopher sagt je Runde, was
+jede Nummer ist und ob sie in ihrer Öffnung steht. Danach KI-F10 mit
+nachgeführtem Auftrag ([zurückgestellt](archiv/20261128-kif10-zurueckgestellt/)).
+
 **28.11.2026 (spät): Kamera waagerecht – Software korrigiert, am Roboter
 nicht geprüft.** Christopher: Die Kamera sitzt waagerecht, seit die KI-Linie
 Türen im Bild erkennen lässt (die 18,94° nach unten galten der
@@ -17,10 +26,9 @@ zwischen zwei senkrechten Linien an ihren Kanten; drei Sätze der Frage
 angepasst; neues Werkzeug `neigung_messen.py` misst die Neigung aus den
 Tiefenbildern der Runden. **Nicht geprüft:** an echten Runden (Neigung
 messen, die KI neu fragen) und am Roboter. Die geparkte Hauptlinie rechnet
-weiter mit 18,94°. **Achtung KI-F10:** Der Auftrag holt mit `git pull` auch
-diese Korrektur (Kamerastart, Markierung, Frage), die er nicht nennt; das
-wären zwei Verhaltensänderungen in einem Realtest. Vor einer Übergabe
-entscheidet Christopher, wie es weitergeht („Genau ein nächster Schritt“).
+weiter mit 18,94°. KI-F10 hätte mit `git pull` auch diese Korrektur
+ungenannt mitgenommen (zwei Verhaltensänderungen in einem Realtest); er ist
+deshalb zurückgestellt.
 
 **Stand 28.11.2026 (abends): KI-F10 gebaut, Auftrag KI-F10 erteilt.**
 Christopher: „Ja, baue KI-F10 so.“ Das Fahrwerkzeug legt die Fahrlinie
@@ -283,7 +291,8 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Offener Auftrag: [KI-F10](AUFTRAG.md)** (erteilt 28.11.2026, abends). Die Reihenfolge
+**Offener Auftrag: [KI-F11R](AUFTRAG.md)** (erteilt 28.11.2026, spät; die
+Kamerakorrektur im Stand prüfen). KI-F10 ist zurückgestellt. Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -313,7 +322,9 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
    Schritt zum Not-Aus. Fehlschläge beim Fahren gehen mit Grund in KI-F10
    ein.
 5. **KI-F10 „Nachfassen im Stand“** – **gebaut 28.11.2026, Auftrag
-   erteilt** (Abschnitt „KI-F10 gebaut“ unten), eine Verhaltensänderung:
+   erteilt und zurückgestellt bis nach KI-F11R** (Abschnitt „KI-F10 gebaut“
+   unten; Auftragstext im [Archiv](archiv/20261128-kif10-zurueckgestellt/),
+   vor der neuen Erteilung nachzuführen), eine Verhaltensänderung:
    die Regeln des Werkzeugs vor dem Senden, mit den Zahlen aus KI-F11:
    Fahrlinie in der Mitte des freien Raums, 0,30 m daneben, Wiederfinden in
    Stufen. Erkunder und Schutzkette bleiben unverändert. Im Stand an den
@@ -322,9 +333,10 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
    Türblatts: gebaut am 23.11., am Roboter noch nie geprüft, kein neuer
    Code.
 6. **Kamera waagerecht** – **gebaut 28.11.2026, spät** (Abschnitt unten):
-   Die Software rechnete mit 18,94°, die Kamera sitzt waagerecht. Vor dem
-   nächsten Realtest im Stand prüfen: Neigung aus den Tiefenbildern messen,
-   die KI an den gespeicherten Runden mit der neuen Markierung fragen.
+   Die Software rechnete mit 18,94°, die Kamera sitzt waagerecht. **Auftrag
+   KI-F11R erteilt:** im Stand die Neigung aus den Tiefenbildern messen, die
+   KI an den gespeicherten Runden alt gegen neu fragen, Christopher prüft die
+   Nummern. Kommt vor KI-F10.
 7. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
 
 **Christophers Ja bleibt vor jeder Fahrt.** Die frühere Zeile „Zweimal
@@ -2160,11 +2172,8 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Christopher sagt, ob der Auftrag KI-F10 schon am Jetson läuft. Läuft er,
-endet er auf dem Stand, den er geholt hat (ohne die Kamerakorrektur). Läuft
-er nicht, wird er nicht in dieser Fassung übergeben: Er würde die
-Kamerakorrektur ungenannt mitnehmen. In beiden Fällen ist der Vorschlag ein
-kurzer Auftrag im Stand, ohne Motoren: die Neigung aus den Tiefenbildern der
-gespeicherten Runden messen (`neigung_messen.py`) und die KI an den Runden
-aus KI-F11 und vom 28.11. abends mit der neuen Markierung neu fragen; danach
-KI-F10 mit nachgeführtem Auftrag.
+Den [Auftrag KI-F11R](AUFTRAG.md) am Jetson ausführen lassen, sobald
+Christopher ihn übergibt: ohne Sensoren und Motoren die Neigung aus den
+Tiefenbildern messen und die KI an den gespeicherten Runden alt gegen neu
+fragen; Christopher sagt je Runde vom 28.11., was jede Nummer ist und ob sie
+in ihrer Öffnung steht.

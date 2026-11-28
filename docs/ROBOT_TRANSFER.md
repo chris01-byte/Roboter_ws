@@ -526,6 +526,15 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 28.11.2026 (spät), ohne Jetson-Wirkung: Auftrag **KI-F11R**
+(`ki_erkundung/AUFTRAG.md`) ist erteilt und wartet auf die Übergabe. Kein
+Stack, kein Sensor, kein Motor, kein Build; er holt den Stand der
+KI-Werkzeuge, rechnet an gespeicherten Runden (Neigung aus den
+Tiefenbildern, die KI alt gegen neu) und legt Daten nur unter
+`~/ki_trockenlauf_kif11r/` an, dazu `wahrheit.json` in Runden vom 28.11.
+ohne Angaben. Rückfall: diesen Ordner und die neuen `wahrheit.json`
+löschen. Der Auftrag KI-F10 ist zurückgestellt (nicht übergeben).
+
 Stand 28.11.2026 (spät), ohne Jetson-Wirkung: **Kamera waagerecht.** Die
 Kamera sitzt laut Christopher waagerecht, seit die KI-Linie Türen im Bild
 erkennen lässt; `oak.launch.py` (unverändert) veröffentlicht ohne Angabe
@@ -535,7 +544,7 @@ der Kamera während des Rundblicks. Die Werkzeuge rechnen gespeicherte Runden
 mit der alten Neigung im TF mit waagerechter Kamera und zeichnen die
 Nummern etwa 1 m hoch in die Öffnung. Wirksam, sobald ein Auftrag den
 Stand am Jetson holt (`git pull`); ein schon laufender Auftrag hat ihn
-nicht. Ob KI-F10 schon läuft, ist hier nicht bekannt.
+nicht. Zuerst prüft ihn KI-F11R im Stand; KI-F10 ist zurückgestellt.
 Neu: `werkzeuge/neigung_messen.py` (nur Lesen gespeicherter Runden).
 Rückfall: Stand `0f2774e` der Werkzeuge. **Hauptlinie:** Ihre
 Hinderniserkennung aus der Tiefenkamera rechnet weiter mit 18,94°; vor
