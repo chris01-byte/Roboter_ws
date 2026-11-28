@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
+from .fahrziel import TUER_MAX_M, TUER_MIN_M
 from .kandidaten import Oeffnung
 
 ARTEN = ('tuer_offen', 'tuer_geschlossen', 'durchgang', 'fenster', 'glas', 'spiegel',
@@ -51,6 +52,9 @@ class Frage:
     # Nur diese Nummern darf die KI wählen: die in einem Foto stehen. ``None``
     # (Fragen aus älteren Fassungen) lässt alle angebotenen zu.
     waehlbar: Optional[List[int]] = None
+    # Mit ``nur_tuerbreit`` (KI-F10): im Foto, aber nicht türbreit vermessen,
+    # also nicht wählbar. Leer ohne den Schalter.
+    nicht_tuerbreit: List[int] = field(default_factory=list)
 
 
 def richtung_text(grad: float) -> str:
@@ -105,8 +109,15 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
                mit_skizze: bool = True, als_mosaik: bool = False,
                schritt_grad: Optional[float] = None,
                vollstaendig: bool = True,
-               am_rand: Optional[Dict[int, List[int]]] = None) -> Frage:
+               am_rand: Optional[Dict[int, List[int]]] = None,
+               nur_tuerbreit: bool = False) -> Frage:
     """Die Frage für eine Blickrunde bauen.
+
+    ``nur_tuerbreit`` (Schalter seit KI-F10, Vorgabe aus): Wählbar sind nur
+    Nummern, die so breit vermessen sind, wie der Fahrteil durchfährt
+    (``TUER_MIN_M`` bis ``TUER_MAX_M``). Einordnen soll die KI weiter alle.
+    In KI-F11 wählte sie zweimal eine 1,1 bis 1,2 m breite Lücke unter dem
+    Fenster, die der Fahrteil nicht fährt.
 
     ``sichtbar``: je Nummer die Bilder, in denen sie eingezeichnet ist.
     ``am_rand``: je Nummer die Bilder, in denen sie nur am unteren Bildrand
@@ -158,6 +169,12 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
     zeilen.append('')
     angeboten = [int(o.nr) for o in oeffnungen]
     waehlbar = [nr for nr in angeboten if sichtbar.get(nr)]
+    nicht_tuerbreit: List[int] = []
+    if nur_tuerbreit:
+        tuerbreit = {int(o.nr) for o in oeffnungen
+                     if o.befahrbar and TUER_MIN_M <= o.breite_m <= TUER_MAX_M}
+        nicht_tuerbreit = [nr for nr in waehlbar if nr not in tuerbreit]
+        waehlbar = [nr for nr in waehlbar if nr in tuerbreit]
     if oeffnungen:
         zeilen.append(
             f'Der Laser hat {len(oeffnungen)} Öffnung(en) vermessen. Jede hat '
@@ -172,6 +189,8 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
                 f'B{b}' + (' (unterer Bildrand)' if b in unten.get(int(o.nr), []) else '')
                 for b in sichtbar.get(int(o.nr), [])) or 'keinem Foto'
             schmal = '' if o.befahrbar else ' (zu schmal für den Roboter)'
+            if not schmal and int(o.nr) in nicht_tuerbreit:
+                schmal = ' (nicht türbreit, nicht wählbar)'
             zeilen.append(
                 f'{o.nr} | {o.breite_m:.2f} m{schmal} | {o.entfernung_m:.1f} m | '
                 f'{richtung_text(o.richtung_grad)} | {bilder}'.replace('.', ','))
@@ -180,10 +199,16 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
                        'näher am Roboter, als das Foto reicht: Ihr Boden ist nicht im '
                        'Bild. Das Foto zeigt über der Nummer, was hinter der Öffnung '
                        'liegt. Ist dort eine Wand, ist es kein Ausgang.']
-        if len(waehlbar) < len(angeboten):
+        if len(waehlbar) + len(nicht_tuerbreit) < len(angeboten):
             zeilen += ['', 'Nummern, die in keinem Foto stehen, kennt nur der Laser. Du '
                        'kannst sie nicht beurteilen: Ordne sie als unklar ein und wähle '
                        'sie nicht.']
+        if nur_tuerbreit:
+            erlaubt = ', '.join(str(nr) for nr in waehlbar) or 'keine'
+            von, bis = (f'{m:.2f}'.replace('.', ',') for m in (TUER_MIN_M, TUER_MAX_M))
+            zeilen += ['', f'Der Roboter fährt nur durch Öffnungen, die {von} bis {bis} m '
+                       f'breit vermessen sind. Wählbar sind deshalb nur diese Nummern: '
+                       f'{erlaubt}. Ordne trotzdem jede Nummer ein, so wie du sie siehst.']
     else:
         zeilen.append('Der Laser hat keine Öffnung vermessen.')
     zeilen += [
@@ -230,4 +255,4 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
     ]
     return Frage(system=SYSTEM, text='\n'.join(zeilen),
                  schema=antwortschema(angeboten, waehlbar), angeboten=angeboten,
-                 waehlbar=waehlbar)
+                 waehlbar=waehlbar, nicht_tuerbreit=nicht_tuerbreit)

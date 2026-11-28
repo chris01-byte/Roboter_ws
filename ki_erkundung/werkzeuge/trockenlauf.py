@@ -74,6 +74,9 @@ def main(argv=None) -> int:
     eingabe.add_argument('--ueber-ros', action='store_true',
                          help='über den Lotsen-Dienst auf dem KI-Rechner fragen '
                               '(vom Roboter aus); das Modell bestimmt der Dienst')
+    eingabe.add_argument('--nur-tuerbreit', action='store_true',
+                         help='die KI darf nur türbreit vermessene Nummern wählen (0,65 '
+                              'bis 0,95 m; Schalter seit KI-F10, Vorgabe aus)')
     eingabe.add_argument('--nur-markieren', action='store_true',
                          help='nicht fragen, nur aufbereiten')
     wahl = eingabe.parse_args(argv)
@@ -139,6 +142,7 @@ def _trockenlauf(wahl, ende: Ende) -> int:
             'zeitgrenze_s': wahl.zeitgrenze, 'bilder': wahl.bilder,
             'mosaik': wahl.mosaik, 'kontext': wahl.kontext,
             'denken': wahl.denken, 'ueber_ros': wahl.ueber_ros,
+            'nur_tuerbreit': wahl.nur_tuerbreit,
             # Fassung des Dienstes und Kennung jedes Modells: Der Name allein
             # sagt nach einem Update nicht mehr, womit geantwortet wurde.
             'umgebung': umgebungen,
@@ -152,7 +156,8 @@ def _trockenlauf(wahl, ende: Ende) -> int:
             break
         try:
             vorbereitung = bereite_vor(Blickrunde.lade(pfad), wahl.bilder,
-                                       mosaik=wahl.mosaik)
+                                       mosaik=wahl.mosaik,
+                                       nur_tuerbreit=wahl.nur_tuerbreit)
         except (ValueError, OSError, KeyError) as fehler:
             print(f'{pfad.name}: übersprungen ({fehler})', file=sys.stderr)
             ergebnis['runden'].append({'name': pfad.name, 'fehler': str(fehler),

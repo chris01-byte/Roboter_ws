@@ -254,7 +254,21 @@ def test_pruefwerkzeug_nennt_angebotene_und_verworfene_luecken_ohne_bilddaten(tm
     # die Lücke bis zur Blattspitze steht mit Grund unter den verworfenen
     assert 'dahinter zu wenig freie Tiefe' in text
     assert 'bild_' not in text and 'scan_' not in text
+    assert 'gegen die Odometrie' not in text                  # ohne Odometrie keine Zeile
     assert vermessung_pruefen.main(['--runden', str(tmp_path / 'leer')]) == 2
+
+
+def test_pruefwerkzeug_vergleicht_die_drehwinkel_mit_der_odometrie(tmp_path, capsys):
+    """KI-F10: für Lauf 1 aus KI-F11 (Tür im Rundblick 170° daneben statt geradeaus)."""
+    import re
+    import vermessung_pruefen
+    welt.erzeuge(tmp_path / 'runden', 'mit_odometrie', mit_odometrie=True)
+    assert vermessung_pruefen.main(['--runden', str(tmp_path / 'runden')]) == 0
+    zeile = [z for z in capsys.readouterr().out.splitlines() if 'gegen die Odometrie' in z]
+    assert len(zeile) == 1
+    werte = [float(w) for w in re.findall(r'(-?[0-9]+[.][0-9])°', zeile[0])]
+    assert werte[0] == pytest.approx(365.0, abs=2.0) and werte[1] == pytest.approx(365.0, abs=2.0)
+    assert werte[2] < 3.0
 
 
 def test_wahrheit_eintragen_prueft_nummern_und_bewahrt_fruehere_angaben(beispielordner, tmp_path,
@@ -294,3 +308,40 @@ def test_wahrheit_eintragen_prueft_nummern_und_bewahrt_fruehere_angaben(beispiel
     assert wahrheit_eintragen.main(fest + ['--arten', '1=rollo']) == 2
     assert wahrheit_eintragen.main(fest[:-1] + ['gibt_es_nicht']) == 2
     assert json.loads(datei.read_text(encoding='utf-8')) == zweite
+
+
+def test_lage_vergleichen_trennt_umgestellt_von_falsch_zusammengesetzt(tmp_path, capsys):
+    """KI-F10: für Lauf 1 aus KI-F11 (Vorlauf und Rundblick vom selben Platz?)."""
+    import json as _json
+    import math
+    import lage_vergleichen
+    from lotse.blickrunde import Blickrunde
+    x, y, gier = welt.STANDPUNKT
+    welt.erzeuge(tmp_path / 'runden', 'gleich', standpunkt=(x, y, gier))
+    welt.erzeuge(tmp_path / 'runden', 'anders',
+                 standpunkt=(x + 0.3, y + 0.2, gier + math.radians(40.0)))
+    vorher = Blickrunde.lade(tmp_path / 'runden' / 'gleich')
+    beleg = tmp_path / 'messung_1.json'
+    beleg.write_text(_json.dumps({'scans': [vorher.scan(0)],
+                                  'boden_lidar': vorher.boden_lidar().tolist()}),
+                     encoding='utf-8')
+    assert lage_vergleichen.main(['--beleg', str(beleg), '--runde',
+                                  str(tmp_path / 'runden' / 'gleich')]) == 0
+    text = capsys.readouterr().out
+    assert 'um +0° gedreht und 0.00 m versetzt' in text
+    assert 'Er stand beim Rundblick so wie bei der Messung.' in text
+    assert lage_vergleichen.main(['--beleg', str(beleg), '--runde',
+                                  str(tmp_path / 'runden' / 'anders')]) == 0
+    text = capsys.readouterr().out
+    assert 'Er stand beim Rundblick anders als bei der Messung' in text
+    # erwartet: 40° gedreht, Versatz (0,3; 0,2) im Rahmen des ersten Platzes
+    c, s = math.cos(-gier), math.sin(-gier)
+    vor, links = c * 0.3 - s * 0.2, s * 0.3 + c * 0.2
+    zeile = [z for z in text.splitlines() if z.startswith('Am besten passen sie')][0]
+    import re
+    werte = re.findall(r'([+-]?[0-9]+(?:[.][0-9]+)?)', zeile)
+    assert abs(float(werte[0]) - 40.0) <= 2.0
+    assert abs(float(werte[1]) - math.hypot(vor, links)) <= 0.05
+    assert 'Bild' not in text and 'bild_' not in text
+    assert lage_vergleichen.main(['--beleg', str(tmp_path / 'fehlt.json'), '--runde',
+                                  str(tmp_path / 'runden' / 'gleich')]) == 2

@@ -1,10 +1,10 @@
 # Konzept „KI-Erkundung“ – eine KI übernimmt Ziel- und Suchwahl
 
-**Version 1.17 · 24.11.2026 · Entscheidung des Projektinhabers vom 19.11.2026,
+**Version 1.18 · 28.11.2026 · Entscheidung des Projektinhabers vom 19.11.2026,
 nachgeführt nach drei Durchgängen an echten Aufnahmen, der Freigabe der
 Schalter „nur Rundblick“ und „Etappenfahrt“, der Festlegung „die KI
-bekommt Zeit, kein stiller Rückfall“ und der Reparatur des Sehens nach
-KI-F9N**
+bekommt Zeit, kein stiller Rückfall“, der Reparatur des Sehens nach
+KI-F9N und der mittigen Durchfahrt nach KI-F11**
 
 Dieses Dokument ist die verbindliche Beschreibung der zweiten
 Entwicklungslinie. Verankert in MASTERPLAN §10. Den aktuellen Stand führt nur
@@ -265,7 +265,13 @@ Die Frage sagt ausdrücklich: Lieber keine Wahl als eine falsche; `null` ist
 eine richtige Antwort, der Roboter bleibt dann stehen. Ein Fenster ist nie
 ein Ausgang.
 Wählbar sind nur Nummern, die in einem Foto stehen: Was nur der Laser kennt,
-kann die KI nicht beurteilen (seit KI-0N).
+kann die KI nicht beurteilen (seit KI-0N). Mit dem Schalter `--nur-tuerbreit`
+(seit v1.18, Vorgabe aus; in `trockenlauf.py` und `ki_tuer_waehlen.py`) sind
+außerdem nur Nummern wählbar, die 0,65 bis 0,95 m breit vermessen sind, so
+breit, wie der Fahrteil durchfährt; die Frage nennt sie, die KI ordnet
+trotzdem alle ein, und eine andere Wahl wird verworfen
+(`wahl_nicht_tuerbreit`). Anlass: In KI-F11 wählte die KI zweimal die 1,1
+bis 1,2 m breite Lücke unter dem Fenster.
 `art` ist eines von: `tuer_offen`, `tuer_geschlossen`, `durchgang`,
 `fenster`, `glas`, `spiegel`, `moebel`, `moebelspalt`, `nische`, `wand`,
 `unklar` (`fenster` und `moebel` seit Fassung 2). `wand` heißt: Die
@@ -350,9 +356,10 @@ So läuft es:
    aus der **geraden Wand neben der Tür**, nicht aus den zwei Türkanten:
    Schräg gesehen ist die Verbindung der Kanten verdreht (Simulation: 6°,
    das sind 17 cm neben der Türmitte). Geprüft wird am Laserbild: neben
-   jeder Strecke 0,30 m frei, an jeder Drehstelle ein freier Kreis von
-   0,45 m, freie Sicht auf die Punkte; was der Laser von dort nicht sieht,
-   gilt nicht als frei. Die Anfahrt ist ein eigenes Fahrziel; die
+   jeder Strecke 0,30 m frei (seit v1.18 wieder; v1.14 bis v1.17 0,26 m),
+   an jeder Drehstelle ein freier Kreis von 0,37 m (seit v1.14), freie
+   Sicht auf die Punkte; was der Laser von dort nicht sieht, gilt nicht als
+   frei. Die Anfahrt ist ein eigenes Fahrziel; die
    Durchfahrt danach wird neu vermessen.
    **Seit v1.15 auch von der Seite des Türblatts:** Verdeckt das offene
    Blatt die Öffnung, schätzt das Werkzeug die Tür aus dem Blatt (gerades
@@ -369,7 +376,12 @@ So läuft es:
    (höchstens 120 s, höchstens drei Ziele je Mission). Das Werkzeug misst
    im Stand neu, findet die gemerkte Tür in der Karte wieder und nimmt die
    Türachse aus der ersten Messung, wenn der Laser die Wand neben der Tür
-   von dort nicht lang genug sieht. Passt etwas nicht, schickt es „Ende“,
+   von dort nicht lang genug sieht. **Wiederfinden in Stufen (seit
+   v1.18):** Stufe 1 bis 0,35 m neben der gemerkten Mitte. Sonst Stufe 2
+   bis 0,50 m, aber nur, wenn die Messung von vorn genau eine türbreite
+   Öffnung in der erwarteten Richtung zeigt (höchstens 10° daneben, keine
+   zweite in 30°); das Werkzeug sagt das an. Grund: Die schräge erste
+   Messung legte die Tür in KI-F9 und KI-F11 0,36 bis 0,38 m zu nah. Passt etwas nicht, schickt es „Ende“,
    und die Mission schließt sofort.
    **Seit v1.13 entscheidet der Roboter selbst** (`--zur-tuer`): Steht er
    passend und ist die gerade Linie frei, fährt er gleich hindurch; sonst
@@ -378,28 +390,44 @@ So läuft es:
    Wand neben der Tür** (`tuerachse`), nicht aus den zwei Türkanten allein:
    Eine Kante, die einige Zentimeter falsch gemessen ist, kippt sonst die
    Achse um Grade (KI-F5: 7 cm, 7°, „30 cm daneben“ bei mittigem Roboter).
-3. **Durchfahrt:** Der Roboter misst die Öffnung im Stand neu und legt zwei
-   Punkte auf die **gerade Linie von seinem Standplatz durch die
-   Türmitte**: einen
-   1,2 m vor der Türlinie (dort stellt der Erkunder die Richtung nach) und
-   einen 0,6 m dahinter (`lotse/fahrziel.py`). Als Tür gilt dabei nur, was
-   0,65 bis 0,95 m breit vermessen ist; der Roboter muss passend davor
-   stehen (1,5 bis 2,6 m vor der Türlinie, höchstens 0,25 m neben der
-   Türmitte, die Linie höchstens 10° schräg zur Türachse); und **neben der
-   Fahrlinie müssen am selben Laserbild links und rechts 0,26 m frei sein**
-   (seit v1.14; Gehäuse 0,23 m je Seite, der Erkunder prüft selbst 0,25 m;
-   zum Drehen 0,37 m, die Gehäuseecken kreisen 0,355 m)
-   (Türblatt, Pfosten, alles, was im Weg steht). Sonst wird nichts gesendet
-   und das Werkzeug sagt, was zu ändern ist. Ein Umweg über einen Punkt auf
-   der Türachse ist verworfen: Er führte in KI-F2 an der Spitze des offenen
-   Türblatts vorbei. (Die Anfahrt aus Schritt 2 fährt auch über einen
-   Punkt auf der Türachse, aber gut zwei Meter vor der Tür und geprüft am
-   Laserbild; gedreht wird dort, nicht neben dem Türblatt.)
+3. **Durchfahrt (seit v1.18 in der Mitte des freien Raums):** Der Roboter
+   misst die Öffnung im Stand neu. Als Tür gilt dabei nur, was 0,65 bis
+   0,95 m breit vermessen ist; der Roboter muss passend davor stehen (1,5
+   bis 2,6 m vor der Türlinie, höchstens 0,25 m neben der Türmitte). Dann
+   probiert das Werkzeug Linien, die die Türlinie bis 0,15 m neben der
+   Türmitte queren (`durchfahrt_linie` in `lotse/fahrziel.py`), in zwei
+   Arten: **gerade** vom Standplatz durch die Tür (höchstens 10° schräg zur
+   Türachse; ein Punkt 1,2 m vor der Türlinie liegt auf derselben Linie)
+   oder **parallel**: erst zu einem Punkt 1,2 m vor der Türlinie
+   (höchstens 20° schräg; ab 10° muss dort ein Kreis von 0,37 m frei sein),
+   dann parallel zur Türachse hindurch. Jede endet knapp einen halben Meter
+   hinter der Türlinie. Genommen wird die Linie mit dem meisten Platz
+   links und rechts (bei unter 2 mm Unterschied die gerade, dann der
+   kleinste Versatz). **Neben ihr müssen am selben Laserbild links und
+   rechts 0,30 m frei sein** (Entscheidung des Projektinhabers vom
+   28.11.2026 nach KI-F11; vorher 0,26 m): Der Erkunder hält, sobald eine
+   belegte Zelle der Kostenkarte mit ihrer Mitte 0,25 m und eine halbe
+   Zelle neben seiner Mitte liegt (die Kostenkarte übernimmt die 1-cm-Karte
+   des SLAM, also 0,255 m), und in KI-F11 lag die Türblattkante in der
+   Karte 2 cm näher als im Laserbild; dazu 2,5 cm Reserve. Die zweite
+   Strecke der parallelen Linie wird auch von der Stelle 0,10 m vor dem
+   Punkt aus geprüft, weil der Erkunder einen Punkt so früh als erreicht
+   meldet. Geprüft und gesendet wird dieselbe Linie. Passt keine, wird
+   nichts gesendet und das Werkzeug sagt, wo es zu eng ist. Gründe: In
+   KI-F11 ließ die gerade Linie durch die Türmitte links 0,27 m am offenen
+   Türblatt und rechts 0,39 m, und der Erkunder hielt; kommt der Roboter
+   dagegen von der Seite gegenüber dem Blatt (KI-F2), lässt die gerade
+   Linie mehr Platz als die parallele. (Verworfen bleibt der Umweg der
+   Anfahrt über einen Punkt auf der Türachse direkt vor dem Blatt: Er
+   führte in KI-F2 an der Blattspitze vorbei. Der Punkt der parallelen
+   Linie liegt 1,2 m vor der Türlinie, vor der Blattspitze, und wird wie
+   jede Strecke am Laserbild geprüft.)
    **Seit v1.11** prüft das Werkzeug vor dem Senden außerdem die
    Kostenkarte auf dem **ganzen Weg** so, wie der Nahbereichs-Halt sie liest
    (Streifen in Fahrzeugbreite, von der Vorderkante bis 0,25 m davor, über
-   jede Strecke bis zu ihrem Ende). Ist sie dort belegt, hielte der Erkunder
-   an; dann wird nichts gesendet.
+   jede Strecke bis zu ihrem Ende; seit v1.18 mit der halben Zelle der
+   empfangenen Karte wie im Erkunder). Ist sie dort belegt, hielte der
+   Erkunder an; dann wird nichts gesendet.
 4. Diese Punkte gehen als **Fahrziel** an den Erkunder
    (`/ki_erkundung/fahrziel_json`, nur auf dem Roboter). Darin steht, wer
    gewählt hat: `ki`, `mensch` oder `test`.
@@ -745,6 +773,16 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
   entschieden hat. Der Fahrteil soll aus vorhandenem, real bewährtem Code
   entstehen; Bestand und Vorschlag stehen im STATUS, entschieden ist dazu
   noch nichts.
+- 28.11.2026, v1.18 (Entscheidung des Projektinhabers nach KI-F11, „Ja,
+  baue KI-F10 so.“): §6a Schritt 3 neu: Durchfahrt in der Mitte des freien
+  Raums (gerade oder parallel zur Türachse, bis 0,15 m neben der
+  Türmitte), 0,30 m neben der Linie statt 0,26 m, auch für die Anfahrt;
+  Kostenkarte auf dem Weg mit der halben Zelle der empfangenen Karte.
+  Schritt 2: Wiederfinden in Stufen (bis 0,35 m, als einzige türbreite
+  Öffnung in der erwarteten Richtung bis 0,50 m, mit Ansage). §6: Schalter
+  `--nur-tuerbreit` (Vorgabe aus): die KI darf nur türbreit vermessene
+  Nummern wählen; eingeordnet werden weiter alle. Rollen, Grenzen, Stufen
+  und Kriterien unverändert.
 - 27.11.2026, Nachtrag zu v1.17, nach KI-F9R: keine Änderung an Rollen,
   Grenzen, Stufen oder Kriterien. An den gespeicherten Runden bestätigt: Lauf 2
   aus KI-F9 ist behoben. In §5 vermerkt, dass eine verworfene Lot-Schätzung

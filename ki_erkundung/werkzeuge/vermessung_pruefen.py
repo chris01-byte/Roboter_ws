@@ -80,6 +80,18 @@ def pruefe_runde(runde: Blickrunde, alle: bool = False) -> List[str]:
         f'{100 * unbeobachtet:.0f} % der Richtungen ohne Beobachtung, '
         f'schwächste Zuordnung der Drehwinkel {float(np.min(guete)):.2f}.', '',
     ]
+    vorgabe = runde.vorgabe_gier()
+    if vorgabe is not None and len(gier) > 1:
+        # Seit KI-F10 (Lauf 1 aus KI-F11 nachrechnen): Passen die Drehwinkel,
+        # mit denen die Scans zusammengesetzt wurden, zur Odometrie?
+        odom = np.unwrap(np.asarray(vorgabe, dtype=float))
+        abweichung = np.degrees(np.abs((gier - gier[0]) - (odom - odom[0])))
+        k = int(np.argmax(abweichung))
+        zeilen[-1:-1] = [
+            f'Drehwinkel aus den Scans gegen die Odometrie: am Ende '
+            f'{math.degrees(float(gier[-1] - gier[0])):.1f}° gegen '
+            f'{math.degrees(float(odom[-1] - odom[0])):.1f}°, größte Abweichung '
+            f'{float(abweichung[k]):.1f}° (Aufnahme {k + 1} von {len(gier)}).', '']
     if gefunden:
         zeilen += ['Angeboten:', '',
                    '| Nr. | Breite | Richtung | Entfernung | Kanten (Richtung / Entfernung) | '

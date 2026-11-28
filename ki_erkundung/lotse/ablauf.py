@@ -75,8 +75,13 @@ class Vorbereitung:
 
 def bereite_vor(runde: Blickrunde, anzahl_bilder: int = 8,
                 mosaik: bool = False,
-                verlauf: Optional[Sequence[str]] = None) -> Vorbereitung:
-    """Eine Blickrunde bis zur fertigen Frage aufbereiten."""
+                verlauf: Optional[Sequence[str]] = None,
+                nur_tuerbreit: bool = False) -> Vorbereitung:
+    """Eine Blickrunde bis zur fertigen Frage aufbereiten.
+
+    ``nur_tuerbreit``: die KI darf nur türbreit vermessene Nummern wählen
+    (``baue_frage``; Schalter seit KI-F10, Vorgabe aus).
+    """
     scans = [runde.scan(i) for i in range(len(runde.aufnahmen))]
     if not scans or any(s is None for s in scans):
         raise ValueError(f'{runde.name}: Blickrunde ohne LiDAR-Scans; '
@@ -109,7 +114,8 @@ def bereite_vor(runde: Blickrunde, anzahl_bilder: int = 8,
     frage = baue_frage(gefunden, len(auswahl['bilder']), sichtbar,
                        drehsinn=auswahl['drehsinn'], verlauf=verlauf,
                        als_mosaik=mosaik, schritt_grad=360.0 / anzahl_bilder,
-                       vollstaendig=auswahl['vollstaendig'], am_rand=am_rand)
+                       vollstaendig=auswahl['vollstaendig'], am_rand=am_rand,
+                       nur_tuerbreit=nur_tuerbreit)
     return Vorbereitung(
         name=runde.name, auswahl=auswahl,
         guete_min=float(np.min(guete)) if len(guete) else 0.0,
@@ -139,7 +145,8 @@ def befrage(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
     eintrag.update(roh.als_dict())
     if roh.fehler is None:
         pruefung = pruefe(roh.text, vorbereitung.frage.angeboten,
-                          vorbereitung.frage.waehlbar)
+                          vorbereitung.frage.waehlbar,
+                          getattr(vorbereitung.frage, 'nicht_tuerbreit', ()))
         eintrag['pruefung'] = pruefung.als_dict()
         eintrag['nachmessen'] = (wahl_nachmessen(pruefung.wahl, vorbereitung.oeffnungen)
                                  if pruefung.gueltig else None)

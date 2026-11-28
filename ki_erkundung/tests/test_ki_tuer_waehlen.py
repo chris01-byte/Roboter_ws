@@ -219,3 +219,24 @@ def test_ohne_ros_umgebung_kommt_die_meldung_sofort(runden, tmp_path):
     assert 'Traceback' not in ergebnis.stdout + ergebnis.stderr
     assert dauer < 5.0
     assert not (tmp_path / 'wahl').exists()
+
+
+def test_schalter_nur_tuerbreit_kommt_bis_in_frage_und_protokoll(runden, tmp_path, ki_attrappe,
+                                                                 capsys):
+    """KI-F10: Mit --nur-tuerbreit sieht die KI, welche Nummern sie wählen darf."""
+    ki_attrappe.antworten.append(_antwort(2, 1, 2))
+    assert _aufruf(runden, tmp_path / 'wahl', ki_attrappe, '--nur-tuerbreit') == werkzeug.RC_WAHL
+    aus = capsys.readouterr().out
+    # in der Beispielrunde sind beide Öffnungen türbreit (0,88 und 0,75 m)
+    assert ('Nur türbreite Nummern wählbar (Schalter --nur-tuerbreit): 1, 2; nicht türbreit: '
+            'keine.') in aus
+    text = ki_attrappe.anfragen[0]['messages'][1]['content']
+    assert 'Wählbar sind deshalb nur diese Nummern: 1, 2.' in text
+    protokoll = json.loads(next((tmp_path / 'wahl').glob('*_protokoll.json')).read_text(
+        encoding='utf-8'))
+    assert protokoll['nur_tuerbreit'] is True
+    # ohne Schalter: wie bisher
+    ki_attrappe.antworten.append(_antwort(2, 1, 2))
+    assert _aufruf(runden, tmp_path / 'ohne', ki_attrappe) == werkzeug.RC_WAHL
+    assert 'Nur türbreite' not in capsys.readouterr().out
+    assert 'Wählbar sind deshalb nur' not in ki_attrappe.anfragen[1]['messages'][1]['content']

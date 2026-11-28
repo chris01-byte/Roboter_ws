@@ -157,6 +157,9 @@ def eingabe() -> argparse.ArgumentParser:
     e.add_argument('--kontext', type=int, default=8192, help='Kontextlänge (num_ctx)')
     e.add_argument('--bilder', type=int, default=8, help='Anzahl Fotos')
     e.add_argument('--karten-rahmen', default='map')
+    e.add_argument('--nur-tuerbreit', action='store_true',
+                   help='die KI darf nur türbreit vermessene Nummern wählen (0,65 bis '
+                        '0,95 m; Schalter seit KI-F10, Vorgabe aus)')
     return e
 
 
@@ -223,7 +226,7 @@ def _waehle(wahl, ende: Ende) -> int:
         return RC_RUNDE
     beginn = time.monotonic()
     try:
-        vorbereitung = bereite_vor(runde, wahl.bilder)
+        vorbereitung = bereite_vor(runde, wahl.bilder, nur_tuerbreit=wahl.nur_tuerbreit)
     except (ValueError, OSError, KeyError) as fehler:
         print(f'Blickrunde {runde.name} nicht aufzubereiten: {fehler}')
         return RC_RUNDE
@@ -240,6 +243,10 @@ def _waehle(wahl, ende: Ende) -> int:
     if not vorbereitung.frage.angeboten:
         print('Keine Öffnung vermessen, die die KI wählen könnte; sie wird nicht gefragt.')
         return RC_RUNDE
+    if wahl.nur_tuerbreit:
+        erlaubt = ', '.join(map(str, vorbereitung.frage.waehlbar or [])) or 'keine'
+        print(f'Nur türbreite Nummern wählbar (Schalter --nur-tuerbreit): {erlaubt}; nicht '
+              f'türbreit: {", ".join(map(str, vorbereitung.frage.nicht_tuerbreit)) or "keine"}.')
 
     # ---- KI-Rechner ------------------------------------------------------
     verbindung, weg, modell = None, None, wahl.modell
@@ -297,6 +304,7 @@ def _waehle(wahl, ende: Ende) -> int:
     ausgabe.mkdir(parents=True, exist_ok=True)
     protokoll = {'schema_version': SCHEMA_VERSION, 'erzeugt_unix': round(jetzt, 1),
                  'runde': runde.name, 'modell': modell, 'ueber_ros': wahl.ueber_ros,
+                 'nur_tuerbreit': wahl.nur_tuerbreit,
                  'vorbereitung': vorbereitung.als_dict(), 'antworten': antworten}
     try:
         daten = wahl_aufschreiben(vorbereitung, letzte, standpunkt, jetzt_s=jetzt,

@@ -106,13 +106,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse.blickrunde import profil_ursprung, scan_als_dict, stand_profil  # noqa: E402
 from lotse.fahrziel import (  # noqa: E402
-    BASIS_UEBER_BODEN_M, FREI_NEBEN_DER_LINIE_M, HINTER_DER_TUER_M, TUER_MAX_M, TUER_MIN_M,
-    VOR_DER_TUER_M, achse_aus_karte, achse_text, anfahrt, anfahrt_im_kartenrahmen, anfahrt_text,
-    aufstellung, aufstellung_hinweise, belegt_auf_dem_weg, botschaft, ende_botschaft, freiraum,
-    freiraum_hinweise, gerade_durch_die_tuer, gerade_linie, geradeaus, herkunft, herkunft_text,
+    BASIS_UEBER_BODEN_M, HINTER_DER_TUER_M, TUER_MAX_M, TUER_MIN_M, VOR_DER_TUER_M, abgerundet,
+    achse_aus_karte, achse_text, anfahrt, anfahrt_im_kartenrahmen, anfahrt_text, aufstellung,
+    aufstellung_hinweise, belegt_auf_dem_weg, botschaft, durchfahrt_linie,
+    ende_botschaft, freiraum_hinweise, gerade_durch_die_tuer, geradeaus, herkunft, herkunft_text,
     in_den_boden, kostenkarte_text, kostenkarte_voraus, nah_text, pruefe_grenzen, punkt_relativ,
-    tuer_merken, tuerachse, weg_belegt_text, wiederfinden, wiederfinden_zeilen, wolke_xyz,
-    zellen_um,
+    stufe2_text, tuer_merken, tuerachse, weg_belegt_text, wiederfinden_stufen,
+    wiederfinden_zeilen, wolke_xyz, zellen_um,
 )
 from lotse.fahrziel import blatt_text, tuer_hinter_blatt  # noqa: E402
 from lotse.geometrie import aus_tf  # noqa: E402
@@ -262,22 +262,35 @@ def vermesse(scans: List[dict], boden_lidar,
 
 def weg_text(o: Oeffnung, hindernisse: Sequence, vor_m: float, hinter_m: float,
              achse: Optional[dict] = None):
-    """Die Fahrlinie durch eine Öffnung in einem Satz; dazu, ob sie passt."""
+    """Die Fahrlinie durch eine Öffnung in einem Satz; dazu, ob sie passt.
+
+    Es ist die Linie, die ``gerade_durch_die_tuer`` mit denselben Eingaben
+    sendet (``durchfahrt_linie``).
+    """
     try:
-        linie = gerade_linie(o.pfosten, vor_m=vor_m, hinter_m=hinter_m,
-                             achse=None if achse is None else achse['normal'])
+        linie = durchfahrt_linie(o.pfosten, hindernisse, vor_m=vor_m, hinter_m=hinter_m,
+                                 achse=None if achse is None else achse['normal'])
     except ValueError as grund:
         return f'Fahrlinie: {grund}.', False
-    frei = freiraum(hindernisse, linie[-1])
-    hinweise = freiraum_hinweise(frei)
+    frei = linie['frei']
+    parallel = linie['art'] == 'parallel'
+    hinweise = [] if linie['passt'] else freiraum_hinweise(frei, versetzen=not parallel)
 
     def seite(name: str) -> str:
         wert = frei[f'{name}_m']
-        return f'{name} {"über 2 m" if wert > 2.0 else f"{wert:.2f} m"}'
+        return f'{name} {"über 2 m" if wert > 2.0 else f"{abgerundet(wert):.2f} m"}'
 
-    text = (f'Fahrlinie: gerade durch die Türmitte, {frei["laenge_m"]:.2f} m; frei neben '
-            f'der Linie {seite("links")}, {seite("rechts")} '
-            f'(nötig {FREI_NEBEN_DER_LINIE_M:.2f} m)')
+    d = linie['versatz_m']
+    quer = ('durch die Türmitte' if abs(d) < 0.005
+            else f'{abs(d):.2f} m {"links" if d > 0 else "rechts"} der Türmitte durch die Tür')
+    if parallel:
+        wie = (f'zum Punkt {linie["vor_m"]:.2f} m vor der Tür ({linie["knick_grad"]:.0f}° zur '
+               f'Türachse), dann parallel zur Türachse {quer}')
+    else:
+        wie = f'gerade {quer}'
+    text = (f'Fahrlinie in der Mitte des freien Raums: {wie}, {frei["laenge_m"]:.2f} m; '
+            f'frei neben der Linie {seite("links")}, {seite("rechts")} '
+            f'(nötig {linie["noetig_m"]:.2f} m)')
     return (text + (' – Weg passt.' if not hinweise
                     else ' – Weg passt nicht: ' + '; '.join(hinweise) + '.'), not hinweise)
 
@@ -352,7 +365,8 @@ GESCHAETZT_TEXT = ('Der zweite Pfosten ist nur geschätzt (Lot, keine gemessene 
                    'Gleich hindurch fährt er nicht, höchstens erst davor und neu messen.')
 
 ENTSCHEIDUNG_TEXT = {
-    'durchfahrt': 'Entscheidung: Durchfahrt – er steht passend, gerade durch die Türmitte.',
+    'durchfahrt': ('Entscheidung: Durchfahrt – er steht passend, durch die Tür in der Mitte '
+                   'des freien Raums.'),
     'anfahrt': ('Entscheidung: Anfahrt – er stellt sich zuerst selbst vor die Tür; danach '
                 'misst er neu und fährt in derselben Mission hindurch.'),
     'nichts': 'Entscheidung: keine Fahrt – weder Durchfahrt noch Anfahrt passen.',
@@ -786,8 +800,9 @@ def main(argv=None) -> int:
         kosten_frei = True
         if lage_passt and weg_passt and pose is not None:
             try:
-                linie = gerade_durch_die_tuer(o.pfosten, pose, vor_m=wahl.vor,
-                                              hinter_m=wahl.hinter, achse=achse['normal'])
+                linie = gerade_durch_die_tuer(o.pfosten, pose, hindernisse=hindernisse,
+                                              vor_m=wahl.vor, hinter_m=wahl.hinter,
+                                              achse=achse['normal'])
                 kz, kosten_frei = weg_in_der_kostenkarte(linie, pose, hindernisse)
                 zeilen += kz
             except ValueError as grund:
@@ -915,10 +930,13 @@ def main(argv=None) -> int:
         # Nur zur Meldung: wie weit jede Öffnung neben der gemerkten Tür liegt.
         for zeile in wiederfinden_zeilen(tueren2, gemerkt, pose2):
             print(zeile)
-        o = wiederfinden(tueren2, gemerkt, pose2)
+        fund = wiederfinden_stufen(tueren2, gemerkt, pose2)
+        o = fund['oeffnung']
         if o is None:
             return nichts_gesendet('Die Tür von vorhin ist nach der Anfahrt nicht '
                                    'wiederzufinden')
+        if fund['stufe'] == 2:
+            print(stufe2_text(fund))
         print(f'Wiedergefunden: Öffnung {o.nr}, {o.breite_m:.2f} m breit, '
               f'{o.richtung_grad:+.0f}°, {o.entfernung_m:.2f} m.')
         if nur_geschaetzt(o):
@@ -937,8 +955,9 @@ def main(argv=None) -> int:
             return nichts_gesendet('Neben der Fahrlinie ist nicht genug frei')
         drehe(2.0)
         try:
-            punkte2 = gerade_durch_die_tuer(o.pfosten, pose2, vor_m=wahl.vor,
-                                            hinter_m=wahl.hinter, achse=achse2['normal'])
+            punkte2 = gerade_durch_die_tuer(o.pfosten, pose2, hindernisse=hindernisse2,
+                                            vor_m=wahl.vor, hinter_m=wahl.hinter,
+                                            achse=achse2['normal'])
             gesamt2 = pruefe_grenzen(punkte2, pose2[:2])
         except ValueError as grund:
             return nichts_gesendet(str(grund))
@@ -1055,6 +1074,7 @@ def main(argv=None) -> int:
                             continue
                         try:
                             linie = gerade_durch_die_tuer(o.pfosten, pose_jetzt,
+                                                          hindernisse=hindernisse,
                                                           vor_m=wahl.vor, hinter_m=wahl.hinter,
                                                           achse=achsen[o.nr]['normal'])
                         except ValueError:
@@ -1177,7 +1197,7 @@ def main(argv=None) -> int:
             if wahl.vor_die_tuer or plan == 'anfahrt':
                 punkte = anfahrt_im_kartenrahmen(weg_anfahrt, pose)
             elif wahl.tuer or plan == 'durchfahrt':
-                punkte = gerade_durch_die_tuer(gewaehlt.pfosten, pose,
+                punkte = gerade_durch_die_tuer(gewaehlt.pfosten, pose, hindernisse=hindernisse,
                                                vor_m=wahl.vor, hinter_m=wahl.hinter,
                                                achse=achse['normal'])
             elif wahl.punkt:

@@ -124,3 +124,42 @@ def test_nahe_oeffnung_am_unteren_bildrand_wird_erklaert():
 def test_wand_ist_eine_einordnung_aber_kein_ausgang():
     assert 'wand' in ARTEN and 'wand' not in ARTEN_AUSGANG
     assert 'wand = die Nummer steht auf einer Wand' in baue_frage([], 1, {}).text
+
+
+# ---------------- Schalter nur_tuerbreit (KI-F10, 28.11.2026) ----------------
+
+def kif11_lauf1():
+    """Wie KI-F11, Lauf 1: die Tür 0,76 m, die Lücke unter dem Fenster 1,19 m."""
+    return [oeffnung(1, 0.76, 1.7, 170.0), oeffnung(2, 1.19, 1.6, 60.0),
+            oeffnung(3, 0.57, 1.2, -60.0, False)]
+
+
+def test_ohne_schalter_bleibt_die_frage_wie_bisher():
+    oe, sichtbar = kif11_lauf1(), {1: [5], 2: [3], 3: [8]}
+    assert baue_frage(oe, 8, sichtbar) == baue_frage(oe, 8, sichtbar, nur_tuerbreit=False)
+    frage = baue_frage(oe, 8, sichtbar)
+    assert frage.waehlbar == [1, 2, 3] and frage.nicht_tuerbreit == []
+    assert 'Wählbar sind deshalb nur' not in frage.text
+
+
+def test_mit_schalter_waehlt_die_ki_nur_tuerbreite_nummern_und_ordnet_alle_ein():
+    frage = baue_frage(kif11_lauf1(), 8, {1: [5], 2: [3], 3: [8]}, nur_tuerbreit=True)
+    assert frage.angeboten == [1, 2, 3]
+    assert frage.waehlbar == [1] and frage.nicht_tuerbreit == [2, 3]
+    assert frage.schema['properties']['wahl'] == {'enum': [1, None]}
+    assert '2 | 1,19 m (nicht türbreit, nicht wählbar) | 1,6 m' in frage.text
+    assert '3 | 0,57 m (zu schmal für den Roboter) | 1,2 m' in frage.text
+    assert ('Der Roboter fährt nur durch Öffnungen, die 0,65 bis 0,95 m breit vermessen '
+            'sind. Wählbar sind deshalb nur diese Nummern: 1. Ordne trotzdem jede Nummer '
+            'ein, so wie du sie siehst.') in frage.text
+    # wählt sie trotzdem die Lücke unter dem Fenster, wird verworfen, mit eigenem Grund
+    antwort = json.dumps({'kandidaten': [{'nr': 1, 'art': 'wand', 'sicherheit': 0.6},
+                                         {'nr': 2, 'art': 'tuer_offen', 'sicherheit': 0.7},
+                                         {'nr': 3, 'art': 'moebel', 'sicherheit': 0.5}],
+                          'begruendung': 'x', 'wahl': 2, 'raum': 'Labor', 'gefahren': []})
+    p = pruefe(antwort, frage.angeboten, frage.waehlbar, frage.nicht_tuerbreit)
+    assert p.gueltig is False and p.fehler == ['wahl_nicht_tuerbreit'] and p.genannt == 2
+    # ohne türbreite Nummer im Foto bleibt nur „keine Wahl“
+    frage = baue_frage(kif11_lauf1(), 8, {2: [3]}, nur_tuerbreit=True)
+    assert frage.waehlbar == [] and frage.schema['properties']['wahl'] == {'enum': [None]}
+    assert 'Wählbar sind deshalb nur diese Nummern: keine.' in frage.text

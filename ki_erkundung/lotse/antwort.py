@@ -102,11 +102,15 @@ def _nummer(wert) -> Optional[int]:
 
 
 def pruefe(antwort_text, angeboten: Sequence[int],
-           waehlbar: Optional[Sequence[int]] = None) -> Pruefung:
+           waehlbar: Optional[Sequence[int]] = None,
+           nicht_tuerbreit: Sequence[int] = ()) -> Pruefung:
     """Antworttext gegen die angebotenen Nummern prüfen.
 
     ``waehlbar``: die Nummern, die in einem Foto stehen. Wählt die KI eine
     Öffnung, die sie nicht sehen konnte, wird die Antwort verworfen.
+    ``nicht_tuerbreit``: mit dem Schalter ``nur_tuerbreit`` die Nummern im
+    Foto, die nicht türbreit vermessen sind; ihre Wahl wird verworfen
+    (Fehler ``wahl_nicht_tuerbreit``).
     """
     angeboten = [int(n) for n in angeboten]
     objekt, umrahmt = _json_objekt(antwort_text)
@@ -159,6 +163,8 @@ def pruefe(antwort_text, angeboten: Sequence[int],
             return Pruefung(gueltig=False, fehler=['wahl_unlesbar'])
         if nr not in angeboten:
             return Pruefung(gueltig=False, fehler=['wahl_nicht_angeboten'], genannt=nr)
+        if nr in [int(n) for n in nicht_tuerbreit]:
+            return Pruefung(gueltig=False, fehler=['wahl_nicht_tuerbreit'], genannt=nr)
         if waehlbar is not None and nr not in [int(n) for n in waehlbar]:
             return Pruefung(gueltig=False, fehler=['wahl_nicht_im_foto'], genannt=nr)
         ergebnis.genannt = nr

@@ -50,10 +50,15 @@ geantwortet, der Not-Aus sei im Gehäuse montiert.
     0,77 m seitlich und mit „sprung“ gemessen, fand er die Tür wieder.
   - Türblatt (Lauf 2): Das Werkzeug verlangt neben der Fahrlinie 0,26 m frei
     (am Laser), der Erkunder hält aber schon, wenn in seinem Streifen von
-    0,255 m Halbbreite eine Zelle belegt ist. 1,5 cm Spielraum sind weniger
-    als eine Zelle der Kostenkarte (5 cm). Dazu legt das Werkzeug die Linie
-    durch die Türmitte, auch wenn links 0,27 m und rechts 0,39 m frei sind.
-    Die Grenzen stammen aus KI-F8.
+    0,255 m Halbbreite eine Zelle belegt ist. 1,5 cm Spielraum sind wenig:
+    Beim Halt lag die Blattkante in der Karte 0,25 m neben der Mitte, im
+    Laserbild vor dem Senden 0,27 m, also 2 cm näher. Dazu legt das Werkzeug
+    die Linie durch die Türmitte, auch wenn links 0,27 m und rechts 0,39 m
+    frei sind. Die Grenzen stammen aus KI-F8. *(Berichtigt am 28.11.2026,
+    abends: Hier stand zuerst, der Spielraum sei kleiner als eine Zelle der
+    Kostenkarte von 5 cm. Die Kostenkarte übernimmt aber die 1-cm-Karte des
+    SLAM; das zeigt die Simulation („Resizing costmap … at 0.010000
+    m/pix“).)*
 - **2w2:** Der Rundblick lief nicht an; an den Motoren kam kein Fahrbefehl
   an. Ursache offen (Hauptlinie oder ausgelöster Not-Halt).
 - **Lauf 1 passt nicht zum Vorlauf am selben Platz:** Im Vorlauf lag die Tür
