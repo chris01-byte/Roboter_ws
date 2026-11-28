@@ -173,7 +173,7 @@ Frage nach freien Motoren, keine Bestätigung unveränderter Laborbedingungen.
 
 | Kennung | Kriterium |
 |---|---|
-| T-1 Tests | Tests der KI-Linie unter Humble: `0 failed` (hier in der Cloud ohne ROS: TESTS_OHNE_ROS; mit ROS 2 Jazzy: TESTS_JAZZY) |
+| T-1 Tests | Tests der KI-Linie unter Humble: `0 failed` (hier in der Cloud ohne ROS: 504 bestanden, 3 übersprungen; mit ROS 2 Jazzy: 523 bestanden) |
 | U-1 Umgebungen | `ki_lauf.py pruefe-umgebung`: „Umgebungen passen.“ |
 
 **Vorlauf am Fensterplatz (V-0 und V-1 halten den Lauf auf, V-2 und V-3
