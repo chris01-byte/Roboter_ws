@@ -106,10 +106,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse.blickrunde import profil_ursprung, scan_als_dict, stand_profil  # noqa: E402
 from lotse.fahrziel import (  # noqa: E402
-    BASIS_UEBER_BODEN_M, HINTER_DER_TUER_M, TUER_MAX_M, TUER_MIN_M, VOR_DER_TUER_M, abgerundet,
+    BASIS_UEBER_BODEN_M, ERKUNDER_RESTFEHLER_RAD, HINTER_DER_TUER_M, TUER_MAX_M, TUER_MIN_M,
+    VOR_DER_TUER_M, abgerundet,
     achse_aus_karte, achse_text, anfahrt, anfahrt_im_kartenrahmen, anfahrt_text, aufstellung,
     aufstellung_hinweise, belegt_auf_dem_weg, botschaft, durchfahrt_linie,
-    ende_botschaft, freiraum_hinweise, gerade_durch_die_tuer, geradeaus, herkunft, herkunft_text,
+    ende_botschaft, erkunder_weg, freiraum_hinweise, gerade_durch_die_tuer, geradeaus, herkunft,
+    herkunft_text,
     in_den_boden, kostenkarte_text, kostenkarte_voraus, nah_text, pruefe_grenzen, punkt_relativ,
     stufe2_text, tuer_merken, tuerachse, weg_belegt_text, wiederfinden_stufen,
     wiederfinden_zeilen, wolke_xyz, zellen_um,
@@ -274,7 +276,13 @@ def weg_text(o: Oeffnung, hindernisse: Sequence, vor_m: float, hinter_m: float,
         return f'Fahrlinie: {grund}.', False
     frei = linie['frei']
     parallel = linie['art'] == 'parallel'
-    hinweise = [] if linie['passt'] else freiraum_hinweise(frei, versetzen=not parallel)
+    # Versetzen hilft nicht, wenn die parallele Linie hinter dem Punkt vor der Tür eng
+    # wird; liegt die Engstelle davor (neben dem Standplatz), kann es helfen.
+    bis_punkt = math.hypot(*linie['punkte'][0]) if parallel else 0.0
+    eng_hinten = parallel and any(
+        frei[f'{s}_m'] < linie['noetig_m'] and (frei[f'{s}_voraus_m'] or 0.0) >= bis_punkt
+        for s in ('links', 'rechts'))
+    hinweise = [] if linie['passt'] else freiraum_hinweise(frei, versetzen=not eng_hinten)
 
     def seite(name: str) -> str:
         wert = frei[f'{name}_m']
@@ -763,13 +771,27 @@ def main(argv=None) -> int:
             return ['Kostenkarte auf dem Weg: nicht empfangen – Kostenkarte passt nicht.'], False
         laenge = sum(math.hypot(b[0] - a[0], b[1] - a[1])
                      for a, b in zip([pose[:2], *punkte[:-1]], punkte))
+        raster = (karte.data, karte.info.width, karte.info.height, karte.info.resolution,
+                  (karte.info.origin.position.x, karte.info.origin.position.y), pose)
         try:
-            befund = belegt_auf_dem_weg(
-                karte.data, karte.info.width, karte.info.height, karte.info.resolution,
-                (karte.info.origin.position.x, karte.info.origin.position.y), pose, punkte)
+            befund = belegt_auf_dem_weg(*raster, punkte)
+            gefahren_belegt = False
+            # Auch der Weg, den der Erkunder wirklich fährt (er richtet sich
+            # erst ab 3,4° aus, mit bis zu 1° Rest): Gegenprüfung 28.11.2026.
+            for rest in (0.0, -ERKUNDER_RESTFEHLER_RAD, ERKUNDER_RESTFEHLER_RAD):
+                if befund is not None:
+                    break
+                gefahren = [s['nach'] for s in erkunder_weg(punkte, start=pose,
+                                                            restfehler_rad=rest)
+                            if s['art'] == 'fahren']
+                befund = belegt_auf_dem_weg(*raster, gefahren) if gefahren else None
+                gefahren_belegt = befund is not None
         except ValueError as grund:
             return [f'Kostenkarte auf dem Weg: {grund} – Kostenkarte passt nicht.'], False
         zeilen = [weg_belegt_text(befund, laenge)]
+        if gefahren_belegt:
+            zeilen[0] += (' (Auf dem Weg, wie der Erkunder ihn fährt: Er richtet sich erst ab '
+                          '3,4° Winkel auf einen Punkt aus; die Strecken zählen dann so.)')
         if befund is not None:
             stelle = im_roboterrahmen(befund['ort'], pose)
             quellen = herkunft_befund(stelle, pose, laser)    # derselbe Befund in Zeile und Beleg

@@ -190,7 +190,9 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
                 for b in sichtbar.get(int(o.nr), [])) or 'keinem Foto'
             schmal = '' if o.befahrbar else ' (zu schmal für den Roboter)'
             if not schmal and int(o.nr) in nicht_tuerbreit:
-                schmal = ' (nicht türbreit, nicht wählbar)'
+                grenze = (f'breiter als {TUER_MAX_M:.2f} m' if o.breite_m > TUER_MAX_M
+                          else f'schmaler als {TUER_MIN_M:.2f} m')
+                schmal = f' ({grenze}, nicht wählbar)'
             zeilen.append(
                 f'{o.nr} | {o.breite_m:.2f} m{schmal} | {o.entfernung_m:.1f} m | '
                 f'{richtung_text(o.richtung_grad)} | {bilder}'.replace('.', ','))

@@ -290,7 +290,7 @@ def abgerundet(meter: float) -> float:
 
     So steht nie „0.31 m frei, nötig 0.31 m“ neben „passt nicht“.
     """
-    return math.floor(100.0 * float(meter) + 1e-6) / 100.0
+    return math.floor(round(100.0 * float(meter), 6)) / 100.0
 
 
 def freiraum_hinweise(frei: dict, *, noetig_m: float = FREI_NEBEN_DER_LINIE_M,
@@ -304,7 +304,7 @@ def freiraum_hinweise(frei: dict, *, noetig_m: float = FREI_NEBEN_DER_LINIE_M,
     hinweise = []
     for seite, weg_von in (('links', 'rechts'), ('rechts', 'links')):
         abstand, voraus = frei[f'{seite}_m'], frei[f'{seite}_voraus_m']
-        if abstand >= noetig_m:
+        if abstand >= noetig_m - 1e-9:
             continue
         # Den Standplatz quer versetzen dreht die Linie um die Türmitte; an
         # einer Stelle ``voraus`` wirkt davon nur der Anteil bis zur Tür.
@@ -399,6 +399,112 @@ VOR_PARALLEL_MIN_M = 1.0
 # aufhören und von dort zum nächsten zielen.
 ANKUNFT_M = 0.10
 
+# Wie der Erkunder fährt (stage_drive.next_stage und die Etappenschleife in
+# explore_node.py, Vorgaben der Parameter stage_drive_*): Er richtet sich auf
+# einen Punkt nur aus, wenn der Winkel dorthin mehr als 0,06 rad (3,4°)
+# beträgt, und dreht dann 0,03 rad weniger (er läuft nach; am Roboter blieben
+# 0,4 bis 0,8° Rest). Sonst fährt er gerade in seiner Blickrichtung, in
+# gleich langen Etappen bis 0,5 m. Näher als 0,35 m zielt er nicht mehr neu.
+# Befund der Gegenprüfung vom 28.11.2026: Eine Linie, die weniger als 3,4°
+# von seinem Blick abweicht, fährt er gar nicht, sondern seine eigene.
+ERKUNDER_AUSRICHTEN_RAD = 0.06
+ERKUNDER_ZIELEN_AB_M = 0.35
+ERKUNDER_ETAPPE_M = 0.50
+ERKUNDER_RESTFEHLER_RAD = math.radians(1.0)
+# Vor jeder Etappe verlangt er den Streifen im Laser frei bis 0,15 m hinter
+# das Ende der Etappe, gemessen ab der gepolsterten Vorderkante
+# (stage_drive_front_reserve_m, front_lidar_corridor_check); sonst fährt er
+# sie nicht. Befund der Gegenprüfung: vor einem Zwischenpunkt prüfte das
+# Werkzeug nur bis zur Vorderkante.
+ERKUNDER_RESERVE_VORN_M = 0.15
+
+
+def erkunder_weg(punkte: Sequence[Sequence[float]], *,
+                 start: Sequence[float] = (0.0, 0.0, 0.0), restfehler_rad: float = 0.0,
+                 ankunft_m: float = ANKUNFT_M,
+                 ausrichten_rad: float = ERKUNDER_AUSRICHTEN_RAD,
+                 zielen_ab_m: float = ERKUNDER_ZIELEN_AB_M,
+                 etappe_m: float = ERKUNDER_ETAPPE_M,
+                 max_schritte: int = 60) -> List[dict]:
+    """Die Schritte, mit denen der Erkunder diese Punkte abfährt.
+
+    Nachbildung von ``next_stage`` und der Etappenschleife: ``start`` ist
+    seine Lage (x, y, Blick) im Rahmen der Punkte. Nach dem Ausrichten zeigt
+    sein Blick um ``restfehler_rad`` neben den Punkt. Rückgabe je Schritt
+    ``{'art': 'drehen' | 'fahren', 'von', 'nach', 'blick', 'winkel'}``
+    (``winkel``: Drehung in rad; ``nach``: Ort nach dem Schritt).
+    """
+    x, y, blick = (float(v) for v in start)
+    schritte: List[dict] = []
+    for ziel in punkte:
+        zx, zy = float(ziel[0]), float(ziel[1])
+        for _ in range(max_schritte):
+            dx, dy = zx - x, zy - y
+            abstand = math.hypot(dx, dy)
+            if abstand <= ankunft_m:
+                break
+            peilung = math.atan2(dy, dx)
+            fehler = math.atan2(math.sin(peilung - blick), math.cos(peilung - blick))
+            if abstand > zielen_ab_m:
+                if abs(fehler) > ausrichten_rad:
+                    neu = peilung + restfehler_rad
+                    winkel = math.atan2(math.sin(neu - blick), math.cos(neu - blick))
+                    schritte.append({'art': 'drehen', 'von': (x, y), 'nach': (x, y),
+                                     'blick': neu, 'winkel': winkel})
+                    blick = neu
+                    continue
+                strecke = abstand
+            else:
+                strecke = abstand * math.cos(fehler)
+                if strecke <= ankunft_m:
+                    break
+            laenge = strecke / max(1, math.ceil(strecke / etappe_m - 1e-9))
+            nach = (x + laenge * math.cos(blick), y + laenge * math.sin(blick))
+            schritte.append({'art': 'fahren', 'von': (x, y), 'nach': nach,
+                             'blick': blick, 'winkel': 0.0})
+            x, y = nach
+        else:
+            raise ValueError('Fahrziel: Der Erkunder käme mit so vielen Etappen nicht an')
+    return schritte
+
+
+def erkunder_frei(hindernisse: Sequence[Sequence[float]], punkte: Sequence[Sequence[float]], *,
+                  start: Sequence[float] = (0.0, 0.0, 0.0),
+                  restfehler_rad: float = ERKUNDER_RESTFEHLER_RAD,
+                  ankunft_m: float = ANKUNFT_M,
+                  drehkreis_m: float = DREHKREIS_M) -> dict:
+    """Der Freiraum auf dem Weg, den der Erkunder wirklich fährt (``erkunder_weg``).
+
+    Geprüft mit einem Rest beim Ausrichten von ``-restfehler_rad``, 0 und
+    ``+restfehler_rad``; je Seite zählt das Engste. Ergebnis wie ``freiraum``
+    (``voraus`` entlang des gefahrenen Wegs), dazu ``punkte`` (die Orte nach
+    jeder Etappe, ohne Rest) und ``drehkreis_m`` (kleinster freier Kreis, wo er
+    sich unterwegs um mehr als 10° dreht; ``inf`` ohne solche Drehung).
+    """
+    gesamt, drehkreis, gefahren = [], math.inf, []
+    for rest in (0.0, -restfehler_rad, restfehler_rad):
+        teile, ab = [], 0.0
+        for s in erkunder_weg(punkte, start=start, restfehler_rad=rest,
+                              ankunft_m=max(ankunft_m, 1e-6)):
+            if s['art'] == 'drehen':
+                if s['von'] != tuple(map(float, start[:2])) and abs(s['winkel']) > math.radians(10):
+                    drehkreis = min(drehkreis, frei_um(hindernisse, s['von']))
+                continue
+            laenge = math.hypot(s['nach'][0] - s['von'][0], s['nach'][1] - s['von'][1])
+            if laenge < 0.05:
+                continue
+            erste = not teile
+            teile.append((freiraum(hindernisse, s['nach'], start=s['von'],
+                                   vorn_m=VORDERKANTE_M + ERKUNDER_RESERVE_VORN_M,
+                                   nah_m=0.15 if erste else 0.0), ab))
+            ab += laenge
+            if rest == 0.0:
+                gefahren.append(s['nach'])
+        gesamt.append(_frei_zusammen(teile, ab))
+    frei = _frei_zusammen([(f, 0.0) for f in gesamt], gesamt[0]['laenge_m'])
+    frei.update(punkte=gefahren, drehkreis_m=drehkreis)
+    return frei
+
 
 def _achse_weg(pfosten: Sequence[Sequence[float]],
                achse: Optional[Sequence[float]]) -> Tuple[float, float]:
@@ -466,8 +572,11 @@ def durchfahrt_linie(pfosten: Sequence[Sequence[float]],
       dem Punkt aus geprüft: So früh kann der Erkunder den Punkt als
       erreicht melden und von dort zum Ende zielen.
 
-    Jede Linie endet ``hinter_m`` hinter der Türlinie. Gewählt wird die mit
-    dem größten engsten Abstand links oder rechts (``frei``). Unterschiede
+    Jede Linie endet ``hinter_m`` hinter der Türlinie. ``frei`` gilt für die
+    geplante Linie und zugleich für den Weg, den der Erkunder zu ihren
+    Punkten wirklich fährt (``erkunder_frei``: Er richtet sich erst ab 3,4°
+    aus). Gewählt wird die Linie mit dem größten engsten Abstand links oder
+    rechts. Unterschiede
     bis ``gleich_m`` (unter der Messgenauigkeit) gelten als gleich; dann
     die gerade Linie (ohne Drehung vor der Tür), danach der kleinste Versatz.
 
@@ -479,7 +588,8 @@ def durchfahrt_linie(pfosten: Sequence[Sequence[float]],
 
     Rückgabe: ``punkte``, ``art``, ``versatz_m``, ``frei`` (wie
     ``freiraum``; ``voraus`` ab dem Standplatz entlang des Wegs,
-    ``laenge_m`` der ganze Weg), ``passt`` (beide Seiten mindestens
+    ``laenge_m`` der ganze Weg), ``gefahren`` (die Orte nach jeder Etappe des
+    Erkunders), ``passt`` (beide Seiten mindestens
     ``noetig_m``), ``noetig_m``, ``vor_m`` (wie weit der Punkt vor der Tür
     vor der Türlinie liegt; ``None`` ohne ihn), ``knick_grad`` und
     ``drehkreis_m`` (nur ``'parallel'``, sonst ``None``). ``ValueError`` mit Grund, wenn sich
@@ -555,10 +665,26 @@ def durchfahrt_linie(pfosten: Sequence[Sequence[float]],
     for k in range(-stufen, stufen + 1):
         d = k * schritt_m
         qx, qy = mx + d * tx, my + d * ty             # hier quert die Linie die Türlinie
-        for bauen in (gerade, parallel):
+        for art, bauen in (('gerade', gerade), ('parallel', parallel)):
             kandidat = bauen(d, qx, qy)
-            if kandidat is not None:
-                kandidaten.append(kandidat)
+            if kandidat is None:
+                continue
+            # Geprüft wird auch der Weg, den der Erkunder wirklich fährt.
+            try:
+                gefahren = erkunder_frei(hindernisse, kandidat['punkte'], ankunft_m=ankunft_m,
+                                         drehkreis_m=drehkreis_m)
+            except ValueError as grund:
+                gruende[art].append((3, abs(d), str(grund)[10:]))
+                continue
+            if gefahren['drehkreis_m'] < drehkreis_m:
+                gruende[art].append((3, abs(d), 'beim Ausrichten unterwegs ist nicht genug '
+                                     f'Platz zum Drehen ({gefahren["drehkreis_m"]:.2f} m '
+                                     f'frei, nötig {drehkreis_m:.2f} m)'))
+                continue
+            kandidat['frei'] = _frei_zusammen(
+                [(kandidat['frei'], 0.0), (gefahren, 0.0)], kandidat['frei']['laenge_m'])
+            kandidat['gefahren'] = gefahren['punkte']
+            kandidaten.append(kandidat)
     if not kandidaten:
         # Je Art der Grund des Versuchs, der am weitesten kam (bei Gleichstand
         # der mit dem kleinsten Versatz).
@@ -572,12 +698,14 @@ def durchfahrt_linie(pfosten: Sequence[Sequence[float]],
     bestwert = max(eng(w) for w in kandidaten)
     # Reicht die beste Linie, muss auch die genommene reichen.
     schwelle = bestwert - gleich_m
-    if bestwert >= noetig_m:
-        schwelle = max(schwelle, noetig_m)
+    if bestwert >= noetig_m - 1e-9:
+        schwelle = max(schwelle, noetig_m - 1e-9)
     gut = [w for w in kandidaten if eng(w) >= schwelle - 1e-9]
     beste = dict(min(gut, key=lambda w: (w['art'] != 'gerade', abs(w['versatz_m']), -eng(w))))
     beste['noetig_m'] = noetig_m
-    beste['passt'] = min(beste['frei']['links_m'], beste['frei']['rechts_m']) >= noetig_m
+    # Gleich der Grenze zählt als genug (die Grenze des Versatzes legt die Linie
+    # genau so weit neben einen Pfosten; Rechenrauschen soll das nicht kippen).
+    beste['passt'] = min(beste['frei']['links_m'], beste['frei']['rechts_m']) >= noetig_m - 1e-9
     return beste
 
 
@@ -1141,6 +1269,18 @@ def anfahrt(pfosten: Sequence[Sequence[float]], hindernisse: Sequence[Sequence[f
             drehen.append(dreh)
             strecken.append(strecke)
             ort, blick = (float(ziel[0]), float(ziel[1])), richtung
+        # Auch der Weg, den der Erkunder wirklich fährt (erst ab 3,4° ausrichten).
+        gefahren = erkunder_frei(hindernisse, punkte, drehkreis_m=drehkreis_m)
+        if gefahren['drehkreis_m'] < drehkreis_m:
+            raise ValueError(
+                f'beim Ausrichten unterwegs ist nicht genug Platz zum Drehen '
+                f'({gefahren["drehkreis_m"]:.2f} m frei, nötig {drehkreis_m:.2f} m)')
+        for seite in ('links', 'rechts'):
+            if gefahren[f'{seite}_m'] < noetig_m:
+                raise ValueError(
+                    f'auf dem Weg, wie der Erkunder ihn fährt, sind {seite} nur '
+                    f'{gefahren[f"{seite}_m"]:.2f} m frei, nötig {noetig_m:.2f} m')
+            frei_seite = min(frei_seite, gefahren[f'{seite}_m'])
         return {'punkte': list(punkte), 'drehen_grad': drehen, 'strecken_m': strecken,
                 'frei_m': frei_seite, 'drehkreis_m': kreis,
                 'schraeg_grad': abs(_winkel(blick - achse))}
@@ -1252,6 +1392,7 @@ def kostenkarte_voraus(daten, breite: int, hoehe: int, zelle_m: float,
         return round(float(voraus[i]), 2), round(float(seitlich[i]), 2)
 
     streifen = streifen_halb(zelle_m)
+    ergebnis['zelle_m'] = float(zelle_m)
     ergebnis['im_streifen'] = naechste(vorn & (np.abs(seitlich) <= streifen))
     ergebnis['links_daneben'] = naechste(
         vorn & (seitlich > streifen) & (seitlich <= halb_m))
@@ -1271,7 +1412,9 @@ def kostenkarte_text(sicht: dict) -> str:
         return text
 
     streifen = sicht['im_streifen']
-    haelt = streifen is not None and streifen[0] - VORDERKANTE_M <= NAHBEREICH_M + 0.01
+    # wie obstacle_ahead_m: bis zum Nahbereich und eine halbe Zelle (Angaben auf cm gerundet)
+    haelt = (streifen is not None and streifen[0] - VORDERKANTE_M
+             <= NAHBEREICH_M + 0.5 * sicht.get('zelle_m', KOSTENKARTE_ZELLE_M) + 0.005)
     return ('Kostenkarte vor dem Roboter (belegte Zellen bis 1,5 m): im Fahrstreifen '
             f'{stelle(streifen)}' + (' – so nah hält der Erkunder an' if haelt else '')
             + f'; links daneben {stelle(sicht["links_daneben"])}'

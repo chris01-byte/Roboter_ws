@@ -135,11 +135,27 @@ def kif11_lauf1():
 
 
 def test_ohne_schalter_bleibt_die_frage_wie_bisher():
-    oe, sichtbar = kif11_lauf1(), {1: [5], 2: [3], 3: [8]}
-    assert baue_frage(oe, 8, sichtbar) == baue_frage(oe, 8, sichtbar, nur_tuerbreit=False)
-    frage = baue_frage(oe, 8, sichtbar)
-    assert frage.waehlbar == [1, 2, 3] and frage.nicht_tuerbreit == []
-    assert 'Wählbar sind deshalb nur' not in frage.text
+    """Gegen die Fassung vor KI-F10 (e427271): Text, Schema und Nummern byte-gleich.
+
+    Die Prüfsummen sind mit dem alten frage.py für dieselben Eingaben gerechnet.
+    """
+    import hashlib
+    faelle = [
+        (kif11_lauf1(), 8, {1: [5], 2: [3], 3: [8]}, {}),
+        ([oeffnung(1, 0.78, 2.44, 35.0), oeffnung(2, 0.97, 1.2, -120.0)], 8, {1: [1, 2]},
+         dict(am_rand={1: [2]}, verlauf=['Nr. 1 gefahren'])),
+        ([], 1, {}, dict(als_mosaik=True, vollstaendig=False)),
+    ]
+    soll = ['21f74647456f9063c0a65fc555b7716aa8ff792a76a4256ef909a8d511c9b47b',
+            '09a1110fb63837626b829643045e02814d506925c485a4aa5cccf367e543f8bc',
+            '2342ef0987dbdd1bfa415387cd35dd7d7e6c9f780900d07c5998b2381b3209a0']
+    for (oe, n, sichtbar, kw), pruefsumme in zip(faelle, soll):
+        frage = baue_frage(oe, n, sichtbar, **kw)
+        roh = (frage.text + '\n' + json.dumps(frage.schema, sort_keys=True) + '\n'
+               + json.dumps([frage.angeboten, frage.waehlbar]))
+        assert hashlib.sha256(roh.encode('utf-8')).hexdigest() == pruefsumme
+        assert frage.nicht_tuerbreit == []
+        assert baue_frage(oe, n, sichtbar, nur_tuerbreit=False, **kw) == frage
 
 
 def test_mit_schalter_waehlt_die_ki_nur_tuerbreite_nummern_und_ordnet_alle_ein():
@@ -147,7 +163,7 @@ def test_mit_schalter_waehlt_die_ki_nur_tuerbreite_nummern_und_ordnet_alle_ein()
     assert frage.angeboten == [1, 2, 3]
     assert frage.waehlbar == [1] and frage.nicht_tuerbreit == [2, 3]
     assert frage.schema['properties']['wahl'] == {'enum': [1, None]}
-    assert '2 | 1,19 m (nicht türbreit, nicht wählbar) | 1,6 m' in frage.text
+    assert '2 | 1,19 m (breiter als 0,95 m, nicht wählbar) | 1,6 m' in frage.text
     assert '3 | 0,57 m (zu schmal für den Roboter) | 1,2 m' in frage.text
     assert ('Der Roboter fährt nur durch Öffnungen, die 0,65 bis 0,95 m breit vermessen '
             'sind. Wählbar sind deshalb nur diese Nummern: 1. Ordne trotzdem jede Nummer '

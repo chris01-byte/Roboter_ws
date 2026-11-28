@@ -1,6 +1,7 @@
 """Fahrziel: aus der gewählten Öffnung zwei Punkte für die Etappenfahrt."""
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from lotse.fahrziel import (  # noqa: E402
 )
 from lotse.fahrziel import (  # noqa: E402
     ANKUNFT_M, FREI_NEBEN_DER_LINIE_M, KOSTENKARTE_ZELLE_M, achse_aus_karte, durchfahrt_linie,
-    ende_botschaft, streifen_halb, tuer_merken, wiederfinden,
+    ende_botschaft, erkunder_frei, erkunder_weg, streifen_halb, tuer_merken, wiederfinden,
 )
 from lotse.kandidaten import Oeffnung  # noqa: E402
 
@@ -401,16 +402,17 @@ def test_weg_in_einem_satz_fuer_die_lage_von_kif2():
     o = Oeffnung(1, 0.77, (1.896, 0.052), pfosten, 1.6, 1.90, 1.6, True)
     text, passt = weg_text(o, blatt + wand, 1.2, 0.45)
     assert passt is True
-    # Er kommt von der Seite gegenüber dem Blatt: Die gerade Linie durch die
-    # Türmitte lässt hier mehr Platz als die parallele (0,34 m).
-    assert text == ('Fahrlinie in der Mitte des freien Raums: gerade durch die Türmitte, '
-                    '2.35 m; frei neben der Linie links 0.38 m, rechts 0.38 m (nötig 0.30 m) '
-                    '– Weg passt.')
+    # Er kommt von der Seite gegenüber dem Blatt: Die gerade Linie lässt hier
+    # mehr Platz als die parallele. Geprüft auch auf dem Weg, wie der Erkunder
+    # ihn fährt (Rest beim Ausrichten ±1°): je 0,36 m statt 0,38 m.
+    assert text == ('Fahrlinie in der Mitte des freien Raums: gerade 0.01 m links der '
+                    'Türmitte durch die Tür, 2.35 m; frei neben der Linie links 0.36 m, '
+                    'rechts 0.36 m (nötig 0.30 m) – Weg passt.')
     # ragt die Blattspitze 14 cm weiter herein, passt der Weg auch mittig nicht mehr
     text, passt = weg_text(o, blatt + wand + [(1.07, 0.25)], 1.2, 0.45)
     assert passt is False
-    assert 'gerade 0.08 m rechts der Türmitte durch die Tür' in text
-    assert ('links neben der Fahrlinie sind nur 0.26 m frei (1.1 m voraus), nötig 0.30 m: '
+    assert 'gerade 0.05 m rechts der Türmitte durch die Tür' in text
+    assert ('links neben der Fahrlinie sind nur 0.24 m frei (1.1 m voraus), nötig 0.30 m: '
             'bitte etwa 10 cm nach rechts versetzen') in text
     # ist die Tür selbst zu eng vermessen, hilft Versetzen nicht: ein Hindernis
     # mitten in der Türlinie, 0,15 m links der Mitte
@@ -1277,12 +1279,18 @@ def test_kif11_lauf2_die_alte_linie_liess_links_027_die_neue_liegt_mittig():
     assert alt['links_m'] == pytest.approx(0.27, abs=0.005)
     assert alt['rechts_m'] == pytest.approx(0.385, abs=0.005)
     assert alt['links_m'] < FREI_NEBEN_DER_LINIE_M            # heute: nicht gesendet
+    # so, wie der Erkunder sie fährt, blieben links sogar nur gut 0,25 m
+    assert erkunder_frei(blatt + wand, gerade_linie(pfosten, hinter_m=0.45,
+                                                    achse=achse))['links_m'] < 0.26
     linie = durchfahrt_linie(pfosten, blatt + wand, hinter_m=0.45, achse=achse)
     assert linie['passt'] is True and linie['art'] == 'parallel'
-    assert linie['versatz_m'] == pytest.approx(-0.065, abs=0.011)    # nach rechts, weg vom Blatt
-    assert linie['frei']['links_m'] >= 0.31 and linie['frei']['rechts_m'] >= 0.31
+    assert -0.08 <= linie['versatz_m'] <= -0.04                    # nach rechts, weg vom Blatt
+    assert linie['frei']['links_m'] >= 0.30 and linie['frei']['rechts_m'] >= 0.30
     assert abs(linie['frei']['links_m'] - linie['frei']['rechts_m']) < 0.02
     assert linie['knick_grad'] < 10.0 and linie['drehkreis_m'] is None
+    # auch auf dem Weg, den der Erkunder fährt
+    assert min(erkunder_frei(blatt + wand, linie['punkte'])[s] for s in ('links_m', 'rechts_m')) \
+        >= 0.30
     # zwei Punkte: 1,2 m vor der Türlinie, dann parallel zur Achse 0,45 m hindurch
     (vx, vy), (ex, ey) = linie['punkte']
     mx, my = 0.5 * (pfosten[0][0] + pfosten[1][0]), 0.5 * (pfosten[0][1] + pfosten[1][1])
@@ -1305,6 +1313,9 @@ def test_kif11_lauf2_mit_2_cm_karte_naeher_haelt_er_an_der_alten_linie_nicht_an_
     neu = gerade_durch_die_tuer(pfosten, pose, hindernisse=blatt + wand, hinter_m=0.45,
                                 achse=achse)
     assert belegt_auf_dem_weg(daten, b, h, z, u, pose, neu) is None
+    # und auf dem Weg, den der Erkunder zu diesen Punkten wirklich fährt
+    gefahren = [s['nach'] for s in erkunder_weg(neu, start=pose) if s['art'] == 'fahren']
+    assert belegt_auf_dem_weg(daten, b, h, z, u, pose, gefahren) is None
 
 
 def test_geprueft_und_gesendet_wird_dieselbe_linie():
@@ -1319,8 +1330,8 @@ def test_geprueft_und_gesendet_wird_dieselbe_linie():
     assert passt is True
     assert text.startswith('Fahrlinie in der Mitte des freien Raums: zum Punkt 1.20 m vor der '
                            'Tür (')
-    assert ('dann parallel zur Türachse 0.06 m rechts der Türmitte durch die Tür' in text
-            or 'dann parallel zur Türachse 0.07 m rechts der Türmitte durch die Tür' in text)
+    assert re.search(r'dann parallel zur Türachse 0[.]0[4-8] m rechts der Türmitte durch die '
+                     r'Tür', text)
     assert text.endswith('(nötig 0.30 m) – Weg passt.')
 
 
@@ -1332,7 +1343,7 @@ def test_ohne_hindernisse_bleibt_es_die_gerade_linie_durch_die_tuermitte():
     # nur die Pfosten: gleich gut (unter 2 mm Unterschied), also die gerade Linie
     pfosten_punkte = [pfosten[0], pfosten[1]]
     linie = durchfahrt_linie(pfosten, pfosten_punkte, hinter_m=0.45)
-    assert linie['art'] == 'gerade' and linie['versatz_m'] == 0.0 and linie['passt'] is True
+    assert linie['art'] == 'gerade' and abs(linie['versatz_m']) <= 0.02 and linie['passt'] is True
 
 
 def test_der_versatz_bleibt_der_grenze_vom_pfosten_fern():
@@ -1373,8 +1384,8 @@ def test_zu_schraeg_zum_punkt_vor_der_tuer():
 def test_die_zweite_strecke_wird_auch_ab_der_fruehen_ankunft_geprueft():
     """Der Erkunder meldet einen Punkt schon 0,10 m davor als erreicht."""
     pfosten = ((1.7, -0.555), (1.7, 0.295))           # Türmitte 0,13 m rechts
-    # 0,31 m links der zweiten Strecke, 0,25 m hinter dem Punkt vor der Tür
-    stelle = [(0.75, -0.13 + 0.31)]
+    # 0,32 m links der zweiten Strecke, 0,25 m hinter dem Punkt vor der Tür
+    stelle = [(0.75, -0.13 + 0.32)]
     nur_parallel = dict(hinter_m=0.45, max_schraeg_grad=0.0, max_versatz_m=0.0)
     ab_punkt = durchfahrt_linie(pfosten, stelle, ankunft_m=0.0, **nur_parallel)
     assert ab_punkt['passt'] is True
@@ -1498,9 +1509,93 @@ def test_nach_kurzer_anfahrt_rueckt_der_punkt_vor_der_tuer_naeher():
     pfosten, blatt, wand, achse = kif11_lauf2(abstand=1.55, seitlich=0.01, dreh_grad=0.0)
     linie = durchfahrt_linie(pfosten, blatt + wand, hinter_m=0.45, achse=achse)
     assert linie['art'] == 'parallel' and linie['vor_m'] == pytest.approx(1.55 - 0.40)
-    assert min(linie['frei']['links_m'], linie['frei']['rechts_m']) > 0.31
+    assert min(linie['frei']['links_m'], linie['frei']['rechts_m']) >= 0.30
     assert pruefe_grenzen(linie['punkte'], (0.0, 0.0)) < 2.5
     # aber nie näher als 1,0 m an die Türlinie (vor der Spitze eines offenen Blatts)
     pfosten, blatt, wand, achse = kif11_lauf2(abstand=1.35, seitlich=0.01, dreh_grad=0.0)
     linie = durchfahrt_linie(pfosten, blatt + wand, hinter_m=0.45, achse=achse)
     assert linie['art'] == 'gerade' and linie['vor_m'] is None
+
+
+# ------ Gegenprüfung 28.11.2026: der Weg, den der Erkunder wirklich fährt ------
+
+def _erkunder_quelltext():
+    quelle = (Path(__file__).resolve().parents[2] / 'src' / 'explore' / 'explore'
+              / 'stage_drive.py')
+    namen = {}
+    exec(compile(quelle.read_text(encoding='utf-8'), str(quelle), 'exec'), namen)
+    return namen
+
+
+def _wie_der_erkunder(namen, punkte, rest=0.0, start=(0.0, 0.0, 0.0)):
+    """Die Etappenschleife aus explore_node.py mit next_stage aus dem Quelltext."""
+    x, y, blick = start
+    orte = []
+    for punkt in punkte:
+        for _ in range(60):
+            schritt, wert = namen['next_stage'](
+                (x, y, blick), punkt, arrive_tolerance_m=0.10, aim_min_distance_m=0.35,
+                align_tolerance_rad=0.06, stage_max_m=0.50)
+            if schritt == 'arrived':
+                break
+            if schritt == 'align':
+                blick = blick + wert + rest
+                continue
+            x, y = x + wert * math.cos(blick), y + wert * math.sin(blick)
+            orte.append((x, y))
+    return orte
+
+
+def test_die_nachbildung_faehrt_wie_next_stage_aus_dem_erkunder():
+    namen = _erkunder_quelltext()
+    import random
+    zufall = random.Random(7)
+    for _ in range(300):
+        punkte = [(zufall.uniform(0.3, 2.5), zufall.uniform(-1.0, 1.0)) for _ in range(2)]
+        start = (0.0, 0.0, zufall.uniform(-0.3, 0.3))
+        for rest in (0.0, math.radians(1.0)):
+            erwartet = _wie_der_erkunder(namen, punkte, rest, start)
+            unsere = [s['nach'] for s in erkunder_weg(punkte, start=start, restfehler_rad=rest)
+                      if s['art'] == 'fahren']
+            assert unsere == [pytest.approx(q, abs=1e-9) for q in erwartet]
+
+
+@pytest.mark.parametrize('halb', [0.36, 0.385])
+@pytest.mark.parametrize('abstand', [1.55, 1.74])
+@pytest.mark.parametrize('seitlich', [0.0, -0.05, -0.10])
+@pytest.mark.parametrize('blatt_grad', [81.3, 88.0])
+def test_was_das_werkzeug_sendet_faehrt_der_erkunder_ohne_halt(
+        halb, abstand, seitlich, blatt_grad):
+    """Befund der Gegenprüfung: gesendet bei 0,31 m, der Erkunder hielt am Pfosten.
+
+    Lagen wie nach der Anfahrt (Blick entlang der Türachse). Für jede Linie, die
+    das Werkzeug sendet, fährt hier der Erkunder (next_stage und
+    obstacle_ahead_m aus seinem Quelltext, Rest beim Ausrichten 0 und ±1°) auf
+    einer 1-cm-Kostenkarte aus denselben Laserpunkten und hält nicht an.
+    """
+    namen = _erkunder_quelltext()
+    pfosten, blatt, wand, achse = kif11_lauf2(blatt_grad, abstand=abstand, seitlich=seitlich,
+                                              dreh_grad=0.0, halb=halb)
+    linie = durchfahrt_linie(pfosten, blatt + wand, hinter_m=0.45, achse=achse)
+    if not linie['passt']:
+        return
+    daten, b, h, z, u = raster(blatt + wand, breite=400, hoehe=300, ursprung=(-0.5, -1.5))
+    for rest in (0.0, math.radians(1.0), -math.radians(1.0)):
+        x, y, blick = 0.0, 0.0, 0.0
+        for punkt in linie['punkte']:
+            for _ in range(60):
+                schritt, wert = namen['next_stage'](
+                    (x, y, blick), punkt, arrive_tolerance_m=0.10, aim_min_distance_m=0.35,
+                    align_tolerance_rad=0.06, stage_max_m=0.50)
+                if schritt == 'arrived':
+                    break
+                if schritt == 'align':
+                    blick += wert + rest
+                    continue
+                for k in range(0, 26):
+                    lage = (x + wert * k / 25 * math.cos(blick),
+                            y + wert * k / 25 * math.sin(blick), blick)
+                    halt = namen['obstacle_ahead_m'](daten, b, h, z, u, lage, front_m=0.33,
+                                                     reach_m=0.25, half_width_m=0.25)
+                    assert halt is None, (rest, lage, halt, linie['art'], linie['versatz_m'])
+                x, y = x + wert * math.cos(blick), y + wert * math.sin(blick)

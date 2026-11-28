@@ -345,3 +345,36 @@ def test_lage_vergleichen_trennt_umgestellt_von_falsch_zusammengesetzt(tmp_path,
     assert 'Bild' not in text and 'bild_' not in text
     assert lage_vergleichen.main(['--beleg', str(tmp_path / 'fehlt.json'), '--runde',
                                   str(tmp_path / 'runden' / 'gleich')]) == 2
+
+
+def test_schalter_nur_tuerbreit_im_trockenlauf_und_beim_fragen(beispielordner, tmp_path,
+                                                               ki_attrappe, capsys):
+    """KI-F10: wählbare Nummern je Runde in Ausgabe und Ergebnis; Wahl einer nicht
+    türbreiten Nummer wird über befrage verworfen."""
+    import dataclasses
+    from lotse.ablauf import befrage
+    from lotse.frage import baue_frage
+    aus = tmp_path / 'aus'
+    assert trockenlauf.main(['--runden', str(beispielordner), '--ausgabe', str(aus),
+                             '--nur-markieren', '--nur-tuerbreit']) == 0
+    text = capsys.readouterr().out
+    ergebnis = json.loads((aus / 'ergebnis.json').read_text(encoding='utf-8'))
+    runde = ergebnis['runden'][0]
+    assert ergebnis['einstellungen']['nur_tuerbreit'] is True
+    assert runde['nicht_tuerbreit'] == [] and runde['waehlbar']
+    assert ('  Nur türbreite Nummern wählbar (--nur-tuerbreit): '
+            + ', '.join(map(str, runde['waehlbar'])) + '; nicht türbreit: keine.') in text
+    # eine Öffnung künstlich verbreitern: dann ist sie nicht mehr wählbar
+    vorbereitung = bereite_vor(Blickrunde.lade(beispielordner / 'beispiel_zimmer'))
+    tuer, glas = nummern(vorbereitung)
+    breit = [dataclasses.replace(o, breite_m=1.19) if o.nr == glas.nr else o
+             for o in vorbereitung.oeffnungen]
+    vorbereitung.frage = baue_frage(breit, len(vorbereitung.auswahl['bilder']),
+                                    vorbereitung.sichtbar, nur_tuerbreit=True)
+    assert vorbereitung.frage.nicht_tuerbreit == [glas.nr]
+    ki_attrappe.antworten.append(json.dumps(
+        {'wahl': glas.nr, 'begruendung': 'x', 'raum': 'Zimmer', 'gefahren': [],
+         'kandidaten': [{'nr': glas.nr, 'art': 'tuer_offen', 'sicherheit': 0.5}]}))
+    eintrag = befrage(vorbereitung, 'pruefmodell', url=ki_attrappe.url, zeitgrenze_s=5)
+    assert eintrag['pruefung']['gueltig'] is False
+    assert eintrag['pruefung']['fehler'] == ['wahl_nicht_tuerbreit']

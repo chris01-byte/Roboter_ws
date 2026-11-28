@@ -412,7 +412,16 @@ So läuft es:
    Karte 2 cm näher als im Laserbild; dazu 2,5 cm Reserve. Die zweite
    Strecke der parallelen Linie wird auch von der Stelle 0,10 m vor dem
    Punkt aus geprüft, weil der Erkunder einen Punkt so früh als erreicht
-   meldet. Geprüft und gesendet wird dieselbe Linie. Passt keine, wird
+   meldet. **Geprüft wird auch der Weg, den der Erkunder zu den Punkten
+   wirklich fährt** (`erkunder_weg`, eine Nachbildung von `next_stage`,
+   gegen dessen Quelltext getestet): Er richtet sich auf einen Punkt erst
+   ab 3,4° Winkel aus, sonst fährt er in seiner Blickrichtung; nach dem
+   Ausrichten bleibt bis etwa 1° Rest (geprüft mit 0 und ±1°); vor jeder
+   Etappe verlangt er den Streifen bis 0,15 m hinter ihr frei. Laserbild
+   und Kostenkarte werden auch entlang dieses Wegs geprüft, für die
+   Durchfahrt wie für die Anfahrt (Befund der Gegenprüfung vom 28.11.2026:
+   eine um wenige Zentimeter versetzte Linie, unter 3,4° schräg, fährt er
+   sonst gar nicht). Geprüft und gesendet wird dieselbe Linie. Passt keine, wird
    nichts gesendet und das Werkzeug sagt, wo es zu eng ist. Gründe: In
    KI-F11 ließ die gerade Linie durch die Türmitte links 0,27 m am offenen
    Türblatt und rechts 0,39 m, und der Erkunder hielt; kommt der Roboter
@@ -777,7 +786,9 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
   baue KI-F10 so.“): §6a Schritt 3 neu: Durchfahrt in der Mitte des freien
   Raums (gerade oder parallel zur Türachse, bis 0,15 m neben der
   Türmitte), 0,30 m neben der Linie statt 0,26 m, auch für die Anfahrt;
-  Kostenkarte auf dem Weg mit der halben Zelle der empfangenen Karte.
+  Kostenkarte auf dem Weg mit der halben Zelle der empfangenen Karte;
+  Laserbild und Kostenkarte auch entlang des Wegs, den der Erkunder
+  wirklich fährt (Ausrichten erst ab 3,4°).
   Schritt 2: Wiederfinden in Stufen (bis 0,35 m, als einzige türbreite
   Öffnung in der erwarteten Richtung bis 0,50 m, mit Ansage). §6: Schalter
   `--nur-tuerbreit` (Vorgabe aus): die KI darf nur türbreit vermessene

@@ -166,9 +166,15 @@ def _trockenlauf(wahl, ende: Ende) -> int:
         _speichere_ansicht(vorbereitung, ausgabe / vorbereitung.name)
         eintrag = vorbereitung.als_dict()
         eintrag['antworten'] = []
+        eintrag['waehlbar'] = list(vorbereitung.frage.waehlbar or [])
+        eintrag['nicht_tuerbreit'] = list(vorbereitung.frage.nicht_tuerbreit)
         print(f'{vorbereitung.name}: {len(vorbereitung.auswahl["bilder"])} Bilder, '
               f'gedreht {vorbereitung.auswahl["gedreht_grad"]}°, '
               f'{len(vorbereitung.oeffnungen)} Öffnung(en) vermessen')
+        if wahl.nur_tuerbreit:
+            print(f'  Nur türbreite Nummern wählbar (--nur-tuerbreit): '
+                  f'{", ".join(map(str, eintrag["waehlbar"])) or "keine"}; nicht türbreit: '
+                  f'{", ".join(map(str, eintrag["nicht_tuerbreit"])) or "keine"}.')
         if not wahl.nur_markieren:
             for modell in wahl.modell:
                 for nummer in range(wahl.wiederholungen):
