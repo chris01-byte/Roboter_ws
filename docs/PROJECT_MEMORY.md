@@ -2441,3 +2441,20 @@ die einzige Bremse für Niedriges und für eine falsche, aber türbreit
 vermessene Wahl. Dazu: Die Kamera gilt als fest waagerecht eingestellt;
 gerechnet wird mit 0°, ohne Messung je Runde (Entscheidung desselben
 Abends, trotz der in KI-F11R gemessenen 3 bis 5°).
+
+**Nachtrag 29.11.2026 – KI-F12: der erste autonome Durchgang gelungen:**
+Dreimal ohne menschliche Entscheidung durch die Labortür, von drei
+Startplätzen (Fensterplatz; 3,1 m und 82° seitlich; vor der Tür): Rundblick,
+die KI (`qwen3.5:9b`, etwa 2 s) wählte jedes Mal die Labortür, das
+Fahrwerkzeug stellte Amadeus selbst vor die Tür, fand sie wieder und fuhr
+mittig hindurch (0,34 m frei je Seite); im Flur, nichts berührt, kein
+Eingriff, Kette ohne Zwischenfall. Ohne Nahsensoren, Christopher mit dem
+Funk-Not-Halt im Raum. Projektinhaber: „Prima ein neuer Meilenstein ist
+geschafft, alle Läufe liefen perfekt.“ Zu den Fragen „gesehen“ und „wo
+standest du“ nach dem Lauf: „das ist nicht von bedeutung fahre fort“, „die
+anderen offenen fragen sind irrelevant“; künftige Aufträge fragen sie nicht
+mehr ab (G-A traf deshalb nur formal nicht zu). Nicht geprüft: Türblatt-
+Seite, geschlossene Tür, jemand oder etwas Niedriges im Weg, der nächste
+Raum. Wie es weitergeht, entscheidet der Projektinhaber (Vorschlag im
+STATUS der KI-Linie: Nahsensoren am Roboter zuerst messen, parallel „Raum
+für Raum“ in der Simulation, danach der Flur).

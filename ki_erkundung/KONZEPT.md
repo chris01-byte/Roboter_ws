@@ -676,6 +676,12 @@ Laborraum, Flur, Schlafzimmer, begleitet. Kriterien wie beim Vergleichslauf
 der Hauptlinie (SH-9), dazu der Vergleich mit dessen Ergebnis. Fahrbereich
 und Freigabe legt der Projektinhaber vorher fest.
 
+**Stand 29.11.2026:** Der erste Teil ist im Labor erreicht (KI-F12): Die
+KI wählt die Tür, Amadeus fährt ohne Ja eines Menschen hindurch, dreimal
+von drei Startplätzen, ohne Nahsensoren und mit dem Menschen am Not-Halt.
+Offen sind der nächste Raum (neuer Rundblick, nicht zurück durch dieselbe
+Tür, Ende ohne neuen Ausgang) und die Nahsensoren vor der Wohnung (STATUS).
+
 ### KI-4 – Raumnamen und Hilferuf
 
 Raumnamen der KI erscheinen als Vorschlag im Raumeditor der App; der Mensch

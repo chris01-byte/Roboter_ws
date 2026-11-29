@@ -526,6 +526,19 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 29.11.2026, tatsächliche Wirkung: **KI-F12** lief von 00:21 bis
+01:32 auf `7eacc98` (kein Build, Release `kif8-20261123_2138` und
+`kif8.env` unverändert): ein Vorlauf ohne Motorfreigabe und drei Läufe ohne
+Rückfrage (`--ohne-rueckfrage`), alle mit `initial_scan_only:=true
+stage_drive_only:=true nahsensoren:=false`, scharf mit
+`hwt601_accel_ms:=100`; dreimal durch die Labortür in den Flur, höchstens
+0,05 m/s und 0,10 rad/s, keine Berührung, kein Eingriff. In Lauf 3 sperrte
+sich der Radsensor beim ersten Start; ein Neustart bestand. Neu nur Daten:
+Blickrunden `kif12_*` mit Wahl-Dateien und Belegen unter
+`~/.local/share/amadeus/ki_erkundung/`, Protokolle unter `$SH_PR/kif12/`
+und `~/ki_trockenlauf_kif12/`, Bericht `~/ki_erkundung_bericht_kif12.md`.
+Am Ende lief kein Amadeus-Knoten. Rückfall: diese Datenordner löschen.
+
 Stand 28.11.2026 (nachts), ohne Jetson-Wirkung: Auftrag **KI-F12**
 (`ki_erkundung/AUFTRAG.md`, der erste autonome Durchgang) ist erteilt und
 wartet auf die Übergabe. Kein Build; er holt nur Werkzeuge der KI-Linie,

@@ -1,5 +1,19 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026: KI-F12 ausgeführt – dreimal ohne menschliche Entscheidung
+durch die Labortür.** Christopher: „Prima ein neuer Meilenstein ist
+geschafft, alle Läufe liefen perfekt.“ Von drei Startplätzen (Fensterplatz;
+3,1 m und 82° seitlich; vor der Tür) drehte Amadeus sich einmal um sich
+selbst, die KI wählte in 2 s jedes Mal die Labortür (laut Christopher), und
+Amadeus fuhr ohne Ja hindurch: Anfahrt, Tür wiedergefunden, mittige
+Durchfahrt mit 0,34 m frei je Seite, im Flur, nichts berührt, kein Eingriff,
+Kette ohne Zwischenfall (Abschnitt „KI-F12“ unten, Archiv
+[20261129-kif12-autonom-durch](archiv/20261129-kif12-autonom-durch/)).
+Formal trifft G-A nicht zu, nur weil T-5 („gesehen“, „wo standest du“)
+unbeantwortet blieb; V-2 war falsch gefasst. **Kein offener Auftrag;** wie
+es weitergeht, entscheidet der Projektinhaber (unten, „Genau ein nächster
+Schritt“).
+
 **28.11.2026 (nachts): Auftrag KI-F12 erteilt – der erste autonome
 Durchgang, ohne Rückfrage.** Christopher: „Ich würde sagen, wir machen jetzt
 nochmal einen kompletten Testlauf. Diesmal sucht die KI wieder die Tür und
@@ -303,7 +317,7 @@ fährt mit seiner Schutzkette.
 |---|---|---|---|
 | Erstes Sehen | im Stand Bild und Laser aufnehmen, die KI fragen, die Antwort prüfen | KI-0 | **erledigt** (21.11.) |
 | Blickrunde | sich selbst einmal herumdrehen; aus acht Bildern nennt die KI den Ausgang | KI-1 | **am Roboter gelungen** (21.11., eine Runde im Labor); für die Kriterien fehlen weitere Runden |
-| Die KI wählt, Amadeus fährt | zur gewählten Tür und hindurch, im nächsten Raum neu umsehen; zuerst in der Simulation, dann im Labor | KI-2, KI-3 | **in Arbeit:** Fahrteil gebaut (Etappenfahrt ohne Nav2); am Roboter gelungen: gerade Etappe (KI-F1), Ausrichten (KI-F2), drei Etappen genau auf der Linie bis kurz vor die Tür (KI-F3b); **selbst vor die Tür gestellt und hindurchgefahren (KI-F7; KI-F8: drei von drei in einem Ablauf)**; die Tür bestimmte dabei der Mensch. **Die KI wählt die Tür: am Roboter in KI-F9 einer von zwei Läufen hindurch; Ursachen und Weg in der [Bewertung](BEWERTUNG_KIF9.md); das Sehen ist repariert und an den gespeicherten Runden bestätigt (KI-F9R); in KI-F11 sah die KI die Tür, das Fahren scheiterte am Werkzeug; als Nächstes KI-F10 (mittige Fahrlinie, Wiederfinden in Stufen) am Roboter** |
+| Die KI wählt, Amadeus fährt | zur gewählten Tür und hindurch, im nächsten Raum neu umsehen; zuerst in der Simulation, dann im Labor | KI-2, KI-3 | **in Arbeit:** Fahrteil gebaut (Etappenfahrt ohne Nav2); am Roboter gelungen: gerade Etappe (KI-F1), Ausrichten (KI-F2), drei Etappen genau auf der Linie bis kurz vor die Tür (KI-F3b); **selbst vor die Tür gestellt und hindurchgefahren (KI-F7; KI-F8: drei von drei in einem Ablauf)**; die Tür bestimmte dabei der Mensch. **Die KI wählt die Tür: am Roboter in KI-F9 einer von zwei Läufen hindurch; Ursachen und Weg in der [Bewertung](BEWERTUNG_KIF9.md); das Sehen ist repariert und an den gespeicherten Runden bestätigt (KI-F9R); in KI-F11 sah die KI die Tür, das Fahren scheiterte am Werkzeug. **KI-F12 (29.11.): dreimal ohne Rückfrage hindurch, von drei Startplätzen – die KI wählt, Amadeus fährt, im Labor erreicht.** Offen: im nächsten Raum neu umsehen** |
 | Raum für Raum | weiter, bis kein Ausgang mehr offen ist (Laborraum, Flur, Schlafzimmer) | KI-3 | offen |
 | Räume benennen, um Hilfe rufen | Raumnamen als Vorschlag in der App; Hilferuf mit Grund und Bild | KI-4 | offen |
 | Auf Zuruf | „fahr in die Küche“, „such die Tasse“ | KI-5 | offen |
@@ -313,8 +327,7 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Offener Auftrag: [KI-F12](AUFTRAG.md)** (erteilt 28.11.2026, nachts; der
-erste autonome Durchgang, ohne Rückfrage). Die Reihenfolge
+**Kein offener Auftrag** (KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -360,9 +373,9 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
    wirkt (24 statt 21 richtig, kein Fenster mehr). Gemessen: am 24.11.
    waagerecht, am 28.11. 3 bis 5° nach unten. Entscheidung des
    Projektinhabers: Die Kamera ist fest waagerecht; gerechnet wird mit 0°.
-7. **KI-F12 – der erste autonome Durchgang** – **Auftrag erteilt 28.11.2026,
-   nachts** (Abschnitt „Lauf ohne Rückfrage“ unten): ohne Ja, die KI sucht
-   und entscheidet, Amadeus fährt vom Fensterplatz durch die Labortür.
+7. **KI-F12 – der erste autonome Durchgang** – **ausgeführt 29.11.2026**
+   (Abschnitt „KI-F12“ unten): ohne Ja, die KI sucht und entscheidet;
+   dreimal von drei Startplätzen durch die Labortür.
 8. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
 
 **Christophers Ja vor jeder Fahrt** galt bis KI-F11R. **Seit 28.11.2026
@@ -432,6 +445,39 @@ auf dem KI-Rechner in Gebrauch · Sucher · Schalter „nur Rundblick“ im
 Erkunder (21.11., `6956252`) · Bestand der Türdurchfahrten · Etappenfahrt
 gebaut und simuliert (21.11., nachts) · KI-1: erste Drehung und Blickrunde
 am Roboter (21.11., nachts).
+
+## KI-F12 – der erste autonome Durchgang (Jetson, 29.11.2026, 00:21 bis 01:32)
+
+Auftrag und Ergebnis im Archiv:
+[archiv/20261129-kif12-autonom-durch/](archiv/20261129-kif12-autonom-durch/).
+Auf `7eacc98`, kein Build, ohne Nahsensoren, `--ohne-rueckfrage`; Lauf 2
+und 3 auf Christophers Anweisung („okay dann wachen wir noch zwei läufe um
+mehr daten zu sammeln“).
+
+- **Tests (T-1):** unter Humble 523 bestanden.
+- **Vorlauf im Stand:** Wahl Nr. 1 (die Tür), `messen` entschied „Anfahrt“;
+  Kamera im TF 0,0°, aus den Tiefenbildern 1,4°.
+- **Drei Läufe, dreimal hindurch:** die KI wählte jedes Mal Nr. 1, laut
+  Christopher jedes Mal die offene Labortür; nie das Fenster. Lauf 1 vom
+  Fensterplatz: Anfahrt 1,43 m, Tür in Stufe 2 wiedergefunden (die erste,
+  26° schräge Messung lag 0,38 m zu flach), Durchfahrt 2 cm links der
+  Mitte. Lauf 2 aus 3,1 m und 82° seitlich: Anfahrt 1,44 m, Stufe 1,
+  Durchfahrt durch die Mitte. Lauf 3 vor der Tür: gleich hindurch, 1,96 m.
+  Frei je Seite 0,34 bis 0,35 m; Restfehler beim Ausrichten höchstens 1,0°;
+  höchstens 0,05 m/s und 0,10 rad/s; alle Zähler der Kette 0.
+- **Kriterien:** je Lauf N-1, R-1, W-1, A-1, W-2, W-3, F-1 (Lauf 1 und 2),
+  F-2, T-2, T-3, T-4, T-6; S-2. **T-5 nicht beurteilbar** (Christopher:
+  „das ist nicht von bedeutung fahre fort“, „die anderen offenen fragen sind
+  irrelevant“), darum G-A formal nicht. **V-2 war falsch gefasst:** Bei
+  „Anfahrt“ steht die Zeile „Fahrlinie in der Mitte des freien Raums“ erst
+  nach dem neuen Messen vor der Tür, nie im Stand.
+- **Befunde:** Radsensor in Lauf 3 beim ersten Start gesperrt (wie im
+  Auftrag behandelt, ein Neustart bestand); die KI nennt den Laborraum
+  „Wohnzimmer“; in Lauf 2 nahm das Werkzeug die Türachse aus der Messung vor
+  der Anfahrt, weil der Laser die Wand danach nicht lang genug sah.
+- **Nicht geprüft:** Start auf der Seite des Türblatts, geschlossene Tür
+  (die KI darf nichts wählen), jemand im Weg, etwas Niedriges im Weg, der
+  nächste Raum.
 
 ## Lauf ohne Rückfrage (gebaut 28.11.2026, nachts)
 
@@ -2200,6 +2246,7 @@ KONZEPT §13.
 | 28.11.2026 | Kamera waagerecht, Software korrigiert | Entwicklungsumgebung | `0f2774e` (Befund), `f393dec`, `b876471`; Tests ohne ROS 497 bestanden, 3 übersprungen (im ersten Lauf einmal ein Zeitfehler im Lotsen-Fenster, allein dreimal und im zweiten Lauf bestanden); mit ROS 2 Jazzy 516 bestanden; Nummer und Kanten an einem gezeichneten Zimmer angesehen; Neigung aus gerenderten Tiefenbildern auf 0,5° genau; Frage bis auf die geänderten Stellen byte-gleich; Gegenprüfung: neun Befunde behoben, zwei widerlegt; an echten Runden und am Roboter nicht geprüft; Abschnitt „Kamera waagerecht“ |
 | 28.11.2026 | **KI-F11R** | Jetson, ohne Stack, Sensor und Motor; Christopher an elf Blättern | Tests 516; KI alt gegen neu an 28 Runden: richtig 21 → 24 von 26, falsch 4 → 0, Fenster 3 → 0; Neigung aus den Tiefenbildern 24.11. etwa 0°, 28.11. 3,3° bis 5,4° nach unten; zehn neue `wahrheit.json`; G-1 trifft nicht zu (N-1, M-1, K-1); Einzelheiten im Archiv |
 | 28.11.2026 | Lauf ohne Rückfrage gebaut, Auftrag KI-F12 | Entwicklungsumgebung, Simulation | `951b43f`; Tests der Ablaufhilfe 45 bestanden (5 neu); Simulation ganzer Ablauf ohne Antwort: Tür gewählt, Anfahrt, wiedergefunden, Durchfahrt, im Flur, keine Berührung, engste Stelle 8,6 cm; Abschnitt „Lauf ohne Rückfrage“ |
+| 29.11.2026 | **KI-F12** | Jetson, Laborraum, mit Christopher (Funk-Not-Halt) | `7eacc98`, kein Build; Tests 523; drei Läufe ohne Rückfrage von drei Startplätzen, dreimal „Durchfahrt abgeschlossen.“, im Flur, nichts berührt, kein Eingriff; KI dreimal richtig; T-5 nicht beantwortet; Abschnitt „KI-F12“ |
 | 28.11.2026 | Lauf ohne Rückfrage: Gegenprüfung nachgebessert | Entwicklungsumgebung, Simulation | `d19af72`; Gefahren laut KI → nicht gefahren; Tests ohne ROS 504, Jazzy 523; Simulation: allein durch die Tür (engste Stelle 9,1 cm), mit Gefahr nicht gefahren; Abschnitt „Lauf ohne Rückfrage“ |
 
 **Gemessen an der künstlichen Beispielwelt** (ausgedachtes Zimmer mit
@@ -2298,7 +2345,23 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Den [Auftrag KI-F12](AUFTRAG.md) am Jetson ausführen lassen, sobald
-Christopher ihn übergibt: Vorlauf im Stand, dann ein Lauf vom Fensterplatz,
-in dem die KI die Tür sucht und entscheidet und Amadeus ohne Rückfrage
-hindurchfährt; Christopher im Raum mit dem Funk-Not-Halt in der Hand.
+Der Projektinhaber entscheidet den Weg nach KI-F12. **Vorschlag**
+(Reihenfolge der [Bewertung](BEWERTUNG_KIF9.md) §10, Schritte 6 bis 8,
+nach MASTERPLAN §9: je Realtest eine Änderung, die nächste parallel in der
+Simulation):
+- **Am Roboter: die Nahsensoren**, zuerst nur messen (im Stand, ohne
+  Motorfreigabe): Was genau stört heute (Aussetzer, Punkte, die nicht da
+  sind, Stellen, die nie gelöscht werden)? Danach als eigener Auftrag im
+  Sicherheitsbereich reparieren und dreimal wie KI-F12 mit Nahsensoren
+  hindurch. Grund: Im Flur und in der Wohnung kann Christopher nicht alles
+  freiräumen und überall hinsehen; unter etwa 75 cm sieht Amadeus heute
+  nichts.
+- **Hier in der Simulation: Raum für Raum.** Nach der Durchfahrt ein neuer
+  Rundblick im nächsten Raum, die KI wählt den nächsten Ausgang; die Tür,
+  durch die er kam, merkt sich die KI-Linie und bietet sie nicht als neues
+  Ziel an; Ende, wenn kein neuer Ausgang da ist. Voraussichtlich als zweite
+  Mission im selben Stacklauf, ohne Änderung am Erkunder (zuerst zu
+  prüfen). Dazu die kleinen Nachbesserungen aus KI-F12: V-2 richtig fassen,
+  die Nachricht nach dem Lauf ohne „gesehen“ und „wo standest du“.
+- **Danach am Roboter: der Flur** mit der Freigabe des Projektinhabers für
+  den Flur und den nächsten Raum.
