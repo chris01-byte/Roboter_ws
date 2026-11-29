@@ -54,7 +54,7 @@ class Vorbereitung:
     stumm: List[dict] = field(default_factory=list)
     # Für den Zweitblick: Profil, Runde und Kamera, um im Bereich eines
     # Hinweises nachzumessen und neue Nummern einzuzeichnen (nicht gespeichert)
-    nachmessbar: Optional[dict] = field(default=None, repr=False)
+    nachmessbar: Optional[dict] = field(default=None, repr=False, compare=False)
 
     def bilder_fuer_ki(self, mosaik: bool = False) -> List[bytes]:
         if mosaik:
@@ -255,8 +255,11 @@ def nachmessen_im_bereich(vorbereitung: Vorbereitung, bereiche: Sequence[dict]
     d = vorbereitung.nachmessbar
     if not d or not bereiche:
         return [], [], {}
+    # ohne Höchstzahl: sonst verdrängen Öffnungen anderswo im Raum die gesuchte
+    # (belegte Lücken sind flach und würden beim Kürzen zuerst gestrichen)
     alle = oeffnungen(d['winkel'], d['entfernung'], ursprung=d['ursprung'],
-                      mitten_gleich_m=MITTEN_GLEICH_M, tuer_belegt=True)
+                      mitten_gleich_m=MITTEN_GLEICH_M, tuer_belegt=True,
+                      max_anzahl=10_000)
     vorhanden = vorbereitung.oeffnungen
     naechste = max([int(o.nr) for o in vorhanden] + [0]) + 1
     neu: List[Oeffnung] = []
@@ -281,7 +284,7 @@ def nachmessen_im_bereich(vorbereitung: Vorbereitung, bereiche: Sequence[dict]
 
 
 def zweitblick(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
-               zeitgrenze_s: float = 60.0, mosaik: bool = False,
+               zeitgrenze_s: float = 60.0,
                optionen: Optional[dict] = None, denken: Optional[bool] = None,
                weg: Optional[Callable[..., Rohantwort]] = None) -> dict:
     """Zweitblick (Schalter seit 30.11.2026): nach der ersten Frage zwei eigene.
@@ -290,30 +293,34 @@ def zweitblick(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
     2. Im Bereich jedes Hinweises mit ``tuer_belegt`` nachmessen.
     3. Einordnungsfrage nur zu den dort neu gefundenen Öffnungen.
     Nur Bericht: Wahl, Wahl-Datei und Fahrwerkzeug bekommen nichts davon.
+    Immer einzelne Fotos (die Hinweisfrage nennt B1 bis Bn und die Skizze;
+    die Einordnung zeigt nur Fotos mit den neuen Nummern), auch wenn die erste
+    Frage als ein Blatt gestellt wurde.
     """
     stellen = weg or frage_stellen
     anzahl = len(vorbereitung.auswahl['bilder'])
     frage = baue_hinweisfrage(anzahl, mit_skizze=vorbereitung.skizze is not None)
-    roh = stellen(frage, vorbereitung.bilder_fuer_ki(mosaik), modell, url=url,
+    roh = stellen(frage, vorbereitung.bilder_fuer_ki(False), modell, url=url,
                   zeitgrenze_s=zeitgrenze_s, optionen=optionen, denken=denken)
     ergebnis: dict = {'hinweisfrage': roh.als_dict(), 'hinweise': [], 'neu': []}
     if roh.fehler is not None:
         return ergebnis
     pruefung = pruefe_hinweise(roh.text, anzahl)
     ergebnis['hinweis_pruefung'] = pruefung.als_dict()
+    if not pruefung.gueltig:
+        return ergebnis
     bereiche = [e for e in (hinweis_erklaeren(vorbereitung, h)
                             for h in pruefung.ohne_nummer or []) if e]
     ergebnis['hinweise'] = bereiche
+    ergebnis['nachgemessen'] = bool(bereiche and vorbereitung.nachmessbar)
     neu, fotos, sichtbar = nachmessen_im_bereich(vorbereitung, bereiche)
     ergebnis['neu'] = [dict(o.als_dict(), sichtbar_in=sichtbar.get(int(o.nr), []))
                        for o in neu]
     if not neu:
         return ergebnis
     einordnung = baue_einordnungsfrage(neu, anzahl, sichtbar)
-    bilder = ([als_jpeg(uebersicht(fotos, vorbereitung.skizze))] if mosaik
-              else [als_jpeg(f) for f in fotos])
-    roh2 = stellen(einordnung, bilder, modell, url=url, zeitgrenze_s=zeitgrenze_s,
-                   optionen=optionen, denken=denken)
+    roh2 = stellen(einordnung, [als_jpeg(f) for f in fotos], modell, url=url,
+                   zeitgrenze_s=zeitgrenze_s, optionen=optionen, denken=denken)
     ergebnis['einordnungsfrage'] = roh2.als_dict()
     if roh2.fehler is None:
         ergebnis['einordnung'] = pruefe_einordnung(
@@ -332,10 +339,17 @@ def zweitblick_zeilen(z: Optional[dict]) -> List[str]:
     fehler = (z.get('hinweisfrage') or {}).get('fehler')
     if fehler:
         return [f'Zweitblick: keine Antwort auf die Hinweisfrage ({fehler}).']
+    pruefung = z.get('hinweis_pruefung') or {}
+    if not pruefung.get('gueltig'):
+        return ['Zweitblick: Antwort auf die Hinweisfrage unlesbar ('
+                + ', '.join(pruefung.get('fehler') or ['ohne Grund']) + ').']
     zeilen = ['Zweitblick: ' + hinweis_text(h) for h in z.get('hinweise') or []]
     if not z.get('hinweise'):
         zeilen.append('Zweitblick: Die KI sieht keine offene Tür ohne Nummer.')
     arten = (z.get('einordnung') or {}).get('arten') or {}
+    fehler3 = (z.get('einordnungsfrage') or {}).get('fehler')
+    if fehler3:
+        zeilen.append(f'Zweitblick: keine Antwort auf die Einordnungsfrage ({fehler3}).')
     for o in z.get('neu') or []:
         art = arten.get(str(o['nr']), 'nicht eingeordnet')
         zeilen.append(
@@ -346,7 +360,8 @@ def zweitblick_zeilen(z: Optional[dict]) -> List[str]:
             + f'; laut KI: {art}. Nicht wählbar, keine Fahrt.')
     if z.get('hinweise') and not z.get('neu'):
         zeilen.append('Zweitblick: Im Bereich der Hinweise hat das Nachmessen nichts '
-                      'Neues gefunden.')
+                      'Neues gefunden.' if z.get('nachgemessen') else
+                      'Zweitblick: nicht nachgemessen (Profil der Runde fehlt).')
     return zeilen
 
 
@@ -400,8 +415,10 @@ def befrage(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
                                                   for h in pruefung.ohne_nummer) if e]
         eintrag['nachmessen'] = (wahl_nachmessen(pruefung.wahl, vorbereitung.oeffnungen)
                                  if pruefung.gueltig else None)
-    if mit_zweitblick:
+    if mit_zweitblick and roh.fehler is None:
+        # nur nach einer Antwort auf die erste Frage (nicht nach Abbruch oder
+        # ohne KI-Rechner noch zweimal warten)
         eintrag['zweitblick'] = zweitblick(vorbereitung, modell, url=url,
-                                           zeitgrenze_s=zeitgrenze_s, mosaik=mosaik,
+                                           zeitgrenze_s=zeitgrenze_s,
                                            optionen=optionen, denken=denken, weg=weg)
     return eintrag

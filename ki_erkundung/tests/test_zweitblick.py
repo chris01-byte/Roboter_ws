@@ -146,3 +146,40 @@ def test_trockenlauf_mit_zweitblick(beispielordner, tmp_path, ki_attrappe, capsy
     ergebnis = json.loads((aus / 'ergebnis.json').read_text(encoding='utf-8'))
     assert ergebnis['einstellungen']['zweitblick'] is True
     assert ergebnis['runden'][0]['antworten'][0]['zweitblick']['neu'][0]['nr'] == 3
+
+
+def test_gegenpruefung_unlesbar_fehler_der_ersten_frage_und_mosaik(vorbereitung, ki_attrappe):
+    """Gegenprüfung 30.11.2026."""
+    v = vorbereitung
+    # unlesbare Hinweisantwort heißt nicht „keine Tür“
+    ki_attrappe.antworten.append('kein json')
+    z = zweitblick(v, 'pruefmodell', url=ki_attrappe.url)
+    assert zweitblick_zeilen(z) == ['Zweitblick: Antwort auf die Hinweisfrage unlesbar '
+                                    '(kein_json).']
+    # nach einem Fehler der ersten Frage kein Zweitblick
+    eintrag = befrage(v, 'pruefmodell', url='http://127.0.0.1:9', zeitgrenze_s=1.0,
+                      mit_zweitblick=True)
+    assert eintrag['fehler'] and 'zweitblick' not in eintrag
+    # als ein Blatt gefragt: der Zweitblick zeigt trotzdem einzelne Fotos und Skizze
+    n = len(ki_attrappe.anfragen)
+    ki_attrappe.antworten.extend([erste_antwort(v), hinweis_antwort()])
+    befrage(v, 'pruefmodell', url=ki_attrappe.url, mosaik=True, mit_zweitblick=True)
+    erste, zweite = ki_attrappe.anfragen[n:]
+    assert len(erste['messages'][-1]['images']) == 1
+    assert len(zweite['messages'][-1]['images']) == len(v.fotos) + 1
+    assert v == v                       # Vergleich stürzt nicht an den Profil-Arrays ab
+
+
+def test_nachmessen_ohne_hoechstzahl(vorbereitung, monkeypatch):
+    """Gegenprüfung 30.11.2026: Mit der Höchstzahl 8 verdrängten Öffnungen anderswo
+    im Raum die flache, belegte Lücke im Bereich des Hinweises."""
+    import lotse.ablauf as ablauf
+    gesehen = {}
+    echt = ablauf.oeffnungen
+
+    def aufzeichnen(*a, **kw):
+        gesehen.update(kw)
+        return echt(*a, **kw)
+    monkeypatch.setattr(ablauf, 'oeffnungen', aufzeichnen)
+    neu, _, _ = nachmessen_im_bereich(vorbereitung, [hinweis_erklaeren(vorbereitung, NISCHE)])
+    assert gesehen['tuer_belegt'] is True and gesehen['max_anzahl'] > 100 and neu
