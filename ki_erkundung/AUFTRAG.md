@@ -74,8 +74,8 @@ O=~/ki_trockenlauf_kir0z; mkdir -p "$O"
   python3 -m pytest -q -p no:cacheprovider ki_erkundung/tests 2>&1 | tail -3 ) | tee "$O/tests.txt"
 ```
 
-Erwartet: `0 failed` (hier in der Cloud ohne ROS 524 bestanden, 3
-übersprungen). Schlagen Tests fehl: nicht rechnen, berichten, Ende.
+Erwartet: `0 failed` (hier in der Cloud ohne ROS 526 bestanden, 3
+übersprungen; mit ROS 545). Schlagen Tests fehl: nicht rechnen, berichten, Ende.
 
 ## Schritt 2 – Lotse bereit?
 

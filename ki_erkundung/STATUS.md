@@ -8,9 +8,18 @@ Nach der ersten Frage, die Zeichen für Zeichen bleibt, wie sie ist:
 3. nur zu dort **neu** gefundenen Öffnungen eine **dritte Frage**: Was ist das?
 Wahl, Nachmessen der Wahl, Wahl-Datei und Fahrwerkzeug bekommen nichts
 davon; neue Öffnungen sind nie wählbar (Zustand „erkannt, nicht befahrbar“).
-- **Tests:** ohne ROS 524 bestanden, 3 übersprungen; ohne Schalter genau eine
-  Frage wie bisher; mit Schalter ist die erste Anfrage samt Bildern und
-  Schema gleich, ebenso Prüfung, Nachmessen und Wahl-Datei.
+- **Tests:** ohne ROS 526 bestanden, 3 übersprungen; mit ROS (Jazzy) 545;
+  ohne Schalter genau eine Frage wie bisher; mit Schalter ist die erste
+  Anfrage samt Bildern und Schema gleich, ebenso Prüfung, Nachmessen und
+  Wahl-Datei.
+- **Gegenprüfung** (unabhängig, nachgestellt): fünf Fehler gefunden und
+  behoben – die Höchstzahl von 8 Öffnungen konnte die gesuchte Tür
+  verdrängen; eine unlesbare Antwort hieß „keine Tür“; nach einem Fehler
+  der ersten Frage wurde noch zweimal gewartet; mit `--mosaik` passten Text
+  und Bilder nicht (jetzt immer einzelne Fotos); ein Vergleich stürzte ab.
+  Bekannt, ohne Wirkung auf den Roboter: Das Lotsen-Fenster zeigt die
+  zweite und dritte Frage als „verworfen, keine Wahl“; `ki_lauf.py` gibt
+  den Schalter nicht weiter (gewollt).
 - **Künstliche Türen** (4000, KI zeigt auf die Tür): mit Schrank dahinter
   frontal 8 % → 30 %, schräg 7 % → 56 % gefunden; mit Blatt schräg 37 % →
   61 %; ohne Blatt unverändert (91 % / 77 % → 82 %). Andere neue Öffnungen
