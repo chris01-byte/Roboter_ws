@@ -468,7 +468,7 @@ Am Roboter, je Auftrag eine Änderung, Kriterien und Rückfall je Auftrag:
 
 | Auftrag | Inhalt | Bewegung |
 |---|---|---|
-| R0 (Auftrag KI-R0, 29.11.) | **Flur im Stand:** Christopher stellt Amadeus an mehrere Plätze im Flur; Laser und Fotos, die KI ordnet ein, Christopher sagt, was die Nummern wirklich sind | keine, ohne Motorfreigabe |
+| R0 (KI-R0, ausgeführt 29.11.; Ergebnis im Archiv) | **Flur im Stand:** Christopher stellt Amadeus an mehrere Plätze im Flur; Laser und Fotos, die KI ordnet ein, Christopher sagt, was die Nummern wirklich sind | keine, ohne Motorfreigabe |
 | R1 | durch die Labortür wie KI-F12, dann im selben Lauf ein zweiter Rundblick im Flur; das Türbuch liest mit | neu nur die zweite Drehung |
 | R2a | eine gerade Etappe im Flur, dann den Flur entlang bis zum Halt vor einer Seitentür; dort nur neu messen | Flurfahrt |
 | R2b | durch die Seitentür, mit Ja | Durchfahrt aus dem Flur |

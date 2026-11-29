@@ -2504,3 +2504,13 @@ nichts gebaut).
 - **Vorschlag für den ersten Schritt:** R0 „Flur im Stand“ (ohne
   Motorfreigabe, echte Laserbilder und Fotos aus dem Flur), parallel
   Simulation.
+
+**Nachtrag 29.11.2026 (nachmittags) – KI-R0, der Flur im Stand:** Sieben
+Aufnahmen im Flur ohne Motorfreigabe. Die KI wählte nur echte offene Türen;
+offene Türen direkt vor Amadeus bekamen aber oft keine Nummer der
+Vermessung (Ursache offen, Nachrechnen KI-R0N). Neu vom Projektinhaber: Die
+Küchentür ist 68,5 cm breit und „muss aber auch durchfahren werden können“.
+Und: Er stellt Amadeus nicht nach genauen Platzbeschreibungen auf („weil das
+praktisch nicht so einfach zu realisieren ist“). Regel für künftige
+Aufträge: Plätze nur grob beschreiben, Vorhersagen nicht an eine genaue
+Aufstellung binden, die Lage aus der Messung lesen.

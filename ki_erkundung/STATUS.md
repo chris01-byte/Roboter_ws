@@ -1,5 +1,25 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (nachmittags): KI-R0 ausgeführt – der Flur im Stand; Auftrag
+KI-R0N erteilt.** Sieben Aufnahmen im Flur, Amadeus hat sich nicht bewegt
+(Archiv [20261129-kir0-flur-im-stand](archiv/20261129-kir0-flur-im-stand/)):
+- Die KI wählte an drei Plätzen, jedes Mal eine echte offene Tür, nie etwas
+  Falsches; das Fahrwerkzeug sendete im Flur nichts (zu nah, Strecke zu
+  lang, kein Platz zum Drehen).
+- **Hauptbefund:** Offene Türen direkt vor ihm bekamen keine Nummer (Tür A,
+  Küchentür, Schlafzimmertür mit Schrank dahinter). Die Scheinöffnung quer
+  über den Flur, die die Rechnung vorhersagte, kam nicht vor.
+- **Neu:** Die Küchentür ist nur 68,5 cm breit und soll befahrbar sein;
+  heute fährt das Werkzeug nur durch Öffnungen, die 0,65 bis 0,95 m breit
+  vermessen sind.
+- Christopher stellt Amadeus nicht nach genauen Platzbeschreibungen auf
+  („praktisch nicht so einfach zu realisieren“); künftige Aufträge
+  beschreiben nur grob, wo er stehen soll, und lesen den Rest aus der
+  Messung.
+Nächster Auftrag: **KI-R0N** ([AUFTRAG.md](AUFTRAG.md)) – nur rechnen, an
+welcher Regel der Vermessung jede dieser Türen scheiterte; dazu eine
+Nachricht an Christopher (Schrank, Maße des Flurs).
+
 **29.11.2026: Auftrag KI-R0 erteilt – der Flur im Stand.** Christopher: „Ja
 schreib den Messauftrag“. Amadeus fährt nicht: Christopher stellt ihn an
 fünf oder sechs Plätze im Flur; je Platz ein Stack ohne Motorfreigabe, eine
@@ -2381,10 +2401,8 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Den [Auftrag KI-R0](AUFTRAG.md) am Jetson ausführen lassen, sobald
-Christopher ihn übergibt: der Flur im Stand, ohne Motorfreigabe, an fünf
-oder sechs Plätzen; danach seine Beschreibung des Flurs. Parallel hier in
-der Simulation S1 (zwei Missionen mit Rundblick im selben Stacklauf) und S2
-(Vermessung im Flur als Rechentests). Die Entscheidungen aus
-[RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md), Abschnitt 7, bleiben offen; für
-KI-R0 wird keine gebraucht.
+Den [Auftrag KI-R0N](AUFTRAG.md) am Jetson ausführen lassen, sobald
+Christopher ihn übergibt: `vermessung_pruefen.py --alle` an den sieben
+Runden von KI-R0, ohne Stack, Sensoren, Motoren und KI. Danach die Regel,
+an der die Türen scheiterten, hier an nachgestellten Runden verbessern
+(Schritt S2 des Entwurfs), mit der Küchentür (68,5 cm) als neuem Fall.

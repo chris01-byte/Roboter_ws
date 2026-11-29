@@ -526,6 +526,18 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 29.11.2026 (nachmittags), ohne Jetson-Wirkung: Auftrag **KI-R0N**
+(nur `vermessung_pruefen.py` an gespeicherten Runden; kein Stack, kein
+Sensor, kein Motor). Neu nur `~/ki_trockenlauf_kir0n/`.
+
+Nachtrag 29.11.2026, tatsächliche Wirkung: **KI-R0** lief von 12:24 bis
+15:50 auf `8c574ca`: sieben Stackstarts ohne `active_drive`, je Platz
+„kein Motorschreiber“ belegt, kein Missionsstart, Amadeus hat sich nicht
+bewegt. Neu nur Daten: Runden `kir0_laufp1_*` bis `kir0_laufp7_*` (p1 bis p6
+mit `wahrheit.json`), Protokolle unter `$SH_PR/kir0/` und
+`~/ki_trockenlauf_kir0/`, Bericht `~/ki_erkundung_bericht_kir0.md`.
+Rückfall: diese Datenordner löschen.
+
 Stand 29.11.2026, ohne Jetson-Wirkung: Auftrag **KI-R0**
 (`ki_erkundung/AUFTRAG.md`, der Flur im Stand) ist erteilt und wartet auf
 die Übergabe. Kein Build, keine neue Software. Je Platz im Flur ein Stack
