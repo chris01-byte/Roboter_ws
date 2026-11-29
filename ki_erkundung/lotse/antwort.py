@@ -253,3 +253,40 @@ def wahl_nachmessen(wahl: Optional[int], oeffnungen: Sequence[Oeffnung]) -> Opti
         if int(o.nr) == int(wahl):
             return None if o.befahrbar else 'zu_schmal'
     return 'nicht_vermessen'
+
+
+def pruefe_hinweise(antwort_text, anzahl_bilder: Optional[int]) -> Pruefung:
+    """Antwort auf die Hinweisfrage des Zweitblicks: nur ``tuer_ohne_nummer``.
+
+    Gültig, wenn ein JSON-Objekt kam; die Hinweise werden wie in ``pruefe``
+    nachsichtig gelesen. Eine Wahl gibt es hier nie.
+    """
+    objekt, umrahmt = _json_objekt(antwort_text)
+    if objekt is None:
+        return Pruefung(gueltig=False, fehler=['kein_json'], ohne_nummer=[])
+    ergebnis = Pruefung(gueltig=True, ohne_nummer=[])
+    if umrahmt:
+        ergebnis.toleriert.append('json_umrahmt')
+    _ohne_nummer(objekt.get('tuer_ohne_nummer'), anzahl_bilder, ergebnis)
+    begruendung = objekt.get('begruendung')
+    if isinstance(begruendung, str):
+        ergebnis.begruendung = begruendung.strip()[:MAX_TEXT]
+    return ergebnis
+
+
+def pruefe_einordnung(antwort_text, angeboten: Sequence[int]) -> Pruefung:
+    """Antwort auf die Einordnungsfrage des Zweitblicks: Arten je neuer Nummer.
+
+    Gültig, wenn ein JSON-Objekt mit einer Liste ``kandidaten`` kam; fremde
+    Nummern und unbekannte Arten werden wie in ``pruefe`` behandelt. Eine Wahl
+    gibt es hier nie.
+    """
+    objekt, umrahmt = _json_objekt(antwort_text)
+    if objekt is None:
+        return Pruefung(gueltig=False, fehler=['kein_json'])
+    text = dict(objekt)
+    text['wahl'] = None                         # die Form von ``pruefe`` nutzen
+    ergebnis = pruefe(json.dumps(text), angeboten)
+    if umrahmt:
+        ergebnis.toleriert.append('json_umrahmt')
+    return ergebnis

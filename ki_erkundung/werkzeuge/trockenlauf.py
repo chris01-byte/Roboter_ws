@@ -32,7 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse import SCHEMA_VERSION  # noqa: E402
-from lotse.ablauf import befrage, bereite_vor, hinweis_text, neigung_text  # noqa: E402
+from lotse.ablauf import (befrage, bereite_vor, hinweis_text, neigung_text,  # noqa: E402
+                          zweitblick_zeilen)
 from lotse.blickrunde import Blickrunde, runden_finden  # noqa: E402
 from lotse.ki_rechner import STANDARD_URL, modelle, umgebung  # noqa: E402
 from ros_ende import Ende, ros_beenden, ros_starten  # noqa: E402
@@ -81,6 +82,10 @@ def main(argv=None) -> int:
                          help='die KI darf zusätzlich offene Türen ohne Nummer nennen '
                               '(Foto und Seite); nur ein Hinweis an die Vermessung, nie '
                               'ein Fahrziel (Schalter seit 29.11.2026, Vorgabe aus)')
+    eingabe.add_argument('--zweitblick', action='store_true',
+                         help='nach der ersten Frage zwei eigene Fragen zu Türen ohne '
+                              'Nummer, Nachmessen nur dort; nur Bericht, nie Wahl oder '
+                              'Fahrziel (Schalter seit 30.11.2026, Vorgabe aus)')
     eingabe.add_argument('--nur-markieren', action='store_true',
                          help='nicht fragen, nur aufbereiten')
     wahl = eingabe.parse_args(argv)
@@ -148,6 +153,7 @@ def _trockenlauf(wahl, ende: Ende) -> int:
             'denken': wahl.denken, 'ueber_ros': wahl.ueber_ros,
             'nur_tuerbreit': wahl.nur_tuerbreit,
             'tuer_ohne_nummer': wahl.tuer_ohne_nummer,
+            'zweitblick': wahl.zweitblick,
             # Fassung des Dienstes und Kennung jedes Modells: Der Name allein
             # sagt nach einem Update nicht mehr, womit geantwortet wurde.
             'umgebung': umgebungen,
@@ -191,7 +197,8 @@ def _trockenlauf(wahl, ende: Ende) -> int:
                                       zeitgrenze_s=wahl.zeitgrenze,
                                       wiederholung=nummer, mosaik=wahl.mosaik,
                                       optionen={'num_ctx': wahl.kontext},
-                                      denken=denken, weg=weg)
+                                      denken=denken, weg=weg,
+                                      mit_zweitblick=wahl.zweitblick)
                     eintrag['antworten'].append(antwort)
                     if antwort['fehler']:
                         meldung = (antwort.get('meta') or {}).get('meldung')
@@ -210,6 +217,8 @@ def _trockenlauf(wahl, ende: Ende) -> int:
                     print(f'  {modell} #{nummer + 1}: {kurz}, {antwort["dauer_s"]} s{zeiten}')
                     for hinweis in antwort.get('ohne_nummer') or []:
                         print(f'    {hinweis_text(hinweis)}')
+                    for zeile in zweitblick_zeilen(antwort.get('zweitblick')):
+                        print(f'    {zeile}')
         ergebnis['runden'].append(eintrag)
         with open(ausgabe / 'ergebnis.json', 'w', encoding='utf-8') as datei:
             json.dump(ergebnis, datei, indent=1, ensure_ascii=False)

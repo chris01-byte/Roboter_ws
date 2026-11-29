@@ -304,3 +304,108 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
                  schema=antwortschema(angeboten, waehlbar, anzahl_bilder, ohne_nummer),
                  angeboten=angeboten, waehlbar=waehlbar, nicht_tuerbreit=nicht_tuerbreit,
                  anzahl_bilder=int(anzahl_bilder))
+
+
+# ---- Zweitblick (Schalter seit 30.11.2026, Vorgabe aus) ---------------------
+# Zwei eigene, kurze Fragen nach der ersten; die erste bleibt byte-gleich. Mit
+# dem Feld in der ersten Frage (``ohne_nummer``) ordnete die KI die Nummern
+# schlechter ein (KI-R0S Teil B: 16 statt 27 von 50 richtig).
+
+HINWEIS_MUSTER = '{"tuer_ohne_nummer": [], "begruendung": "SATZ"}'
+EINORDNUNG_MUSTER = ('{"kandidaten": [{"nr": 0, "art": "ART", "sicherheit": 0.0}], '
+                     '"begruendung": "SATZ"}')
+
+
+def baue_hinweisfrage(anzahl_bilder: int, mit_skizze: bool = True) -> Frage:
+    """Zweite Frage: Gibt es offene Türen, an denen keine Nummer steht?"""
+    zeilen = [
+        'Der Roboter steht in einem Raum. '
+        + (f'Bilder: B1 bis B{anzahl_bilder} sind Fotos seiner Kamera; der Name steht '
+           'oben links im Foto.' if anzahl_bilder > 1 else
+           'Bild: B1 ist ein Foto seiner Kamera; der Name steht oben links im Foto.')
+        + (' Das letzte Bild ist eine Skizze von oben.' if mit_skizze else ''),
+        'Weiße Scheiben mit Nummern zeigen Öffnungen, die sein Laser schon vermessen hat.',
+        '',
+        'Aufgabe: Siehst du in einem Foto eine offene Tür oder einen offenen Durchgang, '
+        'an dem keine Nummer steht? Dann nenne je solche Stelle das Foto und die Seite im '
+        'Foto (tuer_ohne_nummer: bild = Nummer des Fotos, zum Beispiel 3 für B3; seite = '
+        'links, mitte oder rechts). Sonst eine leere Liste. Ein Fenster, ein Spiegel, ein '
+        'Schrank oder eine Lücke zwischen Möbeln ist keine Tür. Begründe in einem kurzen '
+        'Satz (begruendung). Das ist nur ein Hinweis: Der Roboter fährt dort nicht hin, '
+        'er misst an dieser Stelle nach.',
+        '',
+        'Antwortmuster (nur die Form):',
+        HINWEIS_MUSTER,
+    ]
+    schema = {
+        'type': 'object',
+        'properties': {
+            'tuer_ohne_nummer': {
+                'type': 'array',
+                'items': {
+                    'type': 'object',
+                    'properties': {
+                        'bild': {'type': 'integer',
+                                 'enum': list(range(1, max(1, int(anzahl_bilder)) + 1))},
+                        'seite': {'type': 'string', 'enum': list(SEITEN)},
+                    },
+                    'required': ['bild', 'seite'],
+                },
+            },
+            'begruendung': {'type': 'string'},
+        },
+        'required': ['tuer_ohne_nummer', 'begruendung'],
+    }
+    return Frage(system=SYSTEM, text='\n'.join(zeilen), schema=schema, angeboten=[],
+                 waehlbar=[], anzahl_bilder=int(anzahl_bilder))
+
+
+def baue_einordnungsfrage(neue: Sequence[Oeffnung], anzahl_bilder: int,
+                          sichtbar: Dict[int, List[int]]) -> Frage:
+    """Dritte Frage: Was sind die Öffnungen, die der Laser dort neu gefunden hat?"""
+    zeilen = [
+        'Der Roboter steht in einem Raum. Du hattest offene Türen ohne Nummer gesehen. '
+        'Dort hat sein Laser noch einmal genauer gemessen. In den Fotos stehen jetzt nur '
+        'die neu gefundenen Öffnungen als weiße Scheiben mit Nummer.',
+        '',
+        'Nr. | Breite | Entfernung | Richtung | frei dahinter | zu sehen in',
+    ]
+    for o in neue:
+        bilder = ', '.join(f'B{b}' for b in sichtbar.get(int(o.nr), [])) or 'keinem Foto'
+        zeilen.append(f'{o.nr} | {o.breite_m:.2f} m | {o.entfernung_m:.1f} m | '
+                      f'{richtung_text(o.richtung_grad)} | {o.tiefe_m:.2f} m | '
+                      f'{bilder}'.replace('.', ','))
+    zeilen += [
+        '',
+        'Aufgabe: Ordne jede Nummer ein (kandidaten, art), mit denselben Arten: '
+        'tuer_offen, tuer_geschlossen, durchgang, fenster, glas, spiegel, moebel, '
+        'moebelspalt, nische, wand, unklar; sicherheit von 0 (geraten) bis 1 '
+        '(eindeutig). Eine offene Tür bleibt eine offene Tür, auch wenn dahinter '
+        'gleich ein Möbel steht. Begründe in einem kurzen Satz (begruendung). Du '
+        'wählst hier nichts; der Roboter fährt nicht dorthin.',
+        '',
+        'Antwortmuster (nur die Form):',
+        EINORDNUNG_MUSTER,
+    ]
+    schema = {
+        'type': 'object',
+        'properties': {
+            'kandidaten': {
+                'type': 'array',
+                'items': {
+                    'type': 'object',
+                    'properties': {
+                        'nr': {'type': 'integer', 'enum': [int(o.nr) for o in neue]},
+                        'art': {'type': 'string', 'enum': list(ARTEN)},
+                        'sicherheit': {'type': 'number'},
+                    },
+                    'required': ['nr', 'art', 'sicherheit'],
+                },
+            },
+            'begruendung': {'type': 'string'},
+        },
+        'required': ['kandidaten', 'begruendung'],
+    }
+    nummern = [int(o.nr) for o in neue]
+    return Frage(system=SYSTEM, text='\n'.join(zeilen), schema=schema, angeboten=nummern,
+                 waehlbar=[], anzahl_bilder=int(anzahl_bilder))

@@ -455,6 +455,19 @@ eine vermessene, vom Fahrwerkzeug geprüfte Öffnung. Wie oft die KI dabei
 Türen sieht, die keine sind, wird an den gespeicherten Runden gemessen,
 bevor es gebaut wird.
 
+**Zweitblick (gebaut 30.11.2026, Schalter `--zweitblick`, Vorgabe aus).**
+KI-R0S Teil B zeigte: Das Feld in der ersten Frage findet Türen ohne
+Nummer, verschlechtert aber die Einordnung der Nummern. Der Laser allein
+trennt eine Tür mit Schrank dahinter nicht von einer Lücke zwischen Möbeln
+(Versuch `tuer_belegt`). Deshalb Laser und Foto zusammen, in drei Schritten
+nach der unveränderten ersten Frage: (1) eigene Frage „Siehst du offene
+Türen ohne Nummer?“ (Foto, Seite); (2) nur in diesen Richtungen misst die
+Vermessung mit `tuer_belegt` nach; (3) nur zu dort neu gefundenen
+Öffnungen fragt die KI, was sie sind. Das Ergebnis ist der Zustand
+„erkannt, nicht befahrbar“ (3.10) mit Maßen und Art; gefahren wird weiter
+nur durch eine Öffnung der ersten Frage. Wahl, Wahl-Datei und
+Fahrwerkzeug bekommen nichts davon.
+
 ## 4. Schutz ohne Nahsensoren über mehrere Räume
 
 **Geltung heute:** Der Schalter `nahsensoren:=false` gilt laut Konzept §6a

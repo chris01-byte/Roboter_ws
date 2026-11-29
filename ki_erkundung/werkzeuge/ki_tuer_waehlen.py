@@ -47,7 +47,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse import SCHEMA_VERSION  # noqa: E402
-from lotse.ablauf import befrage, bereite_vor, hinweis_text, neigung_text  # noqa: E402
+from lotse.ablauf import (befrage, bereite_vor, hinweis_text, neigung_text,  # noqa: E402
+                          zweitblick_zeilen)
 from lotse.blickrunde import Blickrunde, runden_finden  # noqa: E402
 from lotse.ki_rechner import STANDARD_URL, modelle  # noqa: E402
 from lotse.wahl import (ARTEN_TEXT, einzeilig, standpunkt_in_der_karte,  # noqa: E402
@@ -163,6 +164,10 @@ def eingabe() -> argparse.ArgumentParser:
     e.add_argument('--tuer-ohne-nummer', action='store_true',
                    help='die KI darf zusätzlich offene Türen ohne Nummer nennen (Foto und '
                         'Seite); nur ein Hinweis, nie ein Fahrziel (seit 29.11.2026, Vorgabe aus)')
+    e.add_argument('--zweitblick', action='store_true',
+                   help='nach der ersten Frage zwei eigene Fragen zu Türen ohne Nummer, '
+                        'Nachmessen nur dort; nur Bericht, nie Wahl oder Fahrziel '
+                        '(seit 30.11.2026, Vorgabe aus)')
     return e
 
 
@@ -286,7 +291,7 @@ def _waehle(wahl, ende: Ende) -> int:
                 break
             eintrag = befrage(vorbereitung, modell, url=wahl.url, zeitgrenze_s=wahl.zeitgrenze,
                               wiederholung=versuch, optionen={'num_ctx': wahl.kontext},
-                              denken=denken, weg=weg)
+                              denken=denken, weg=weg, mit_zweitblick=wahl.zweitblick)
             antworten.append(eintrag)
             print(f'Frage {versuch + 1} an {modell}: {kurz(eintrag)}, '
                   f'{_komma(float(eintrag.get("dauer_s") or 0.0), 1)} s')
@@ -311,6 +316,7 @@ def _waehle(wahl, ende: Ende) -> int:
                  'runde': runde.name, 'modell': modell, 'ueber_ros': wahl.ueber_ros,
                  'nur_tuerbreit': wahl.nur_tuerbreit,
                  'tuer_ohne_nummer': wahl.tuer_ohne_nummer,
+                 'zweitblick': wahl.zweitblick,
                  'vorbereitung': vorbereitung.als_dict(), 'antworten': antworten}
     try:
         daten = wahl_aufschreiben(vorbereitung, letzte, standpunkt, jetzt_s=jetzt,
@@ -338,6 +344,8 @@ def _waehle(wahl, ende: Ende) -> int:
             print(f'Gefahren laut KI: {einzeilig(", ".join(map(str, pruefung["gefahren"])))}')
         for hinweis in letzte.get('ohne_nummer') or []:
             print(hinweis_text(hinweis))
+    for zeile in zweitblick_zeilen(letzte.get('zweitblick')):
+        print(zeile)
     print(f'Protokoll: {protokoll_pfad}')
     if daten is None:
         print(f'Keine Wahl: {ablehnung}.')

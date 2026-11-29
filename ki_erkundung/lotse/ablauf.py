@@ -8,17 +8,18 @@ Bis einschließlich „Frage bauen“ braucht der Ablauf keinen KI-Rechner.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image
 
-from .antwort import pruefe, wahl_nachmessen
+from .antwort import pruefe, pruefe_einordnung, pruefe_hinweise, wahl_nachmessen
 from .blickrunde import (Blickrunde, bilder_waehlen, gier_schaetzen,
                          profil_der_runde)
-from .frage import Frage, baue_frage
+from .frage import Frage, baue_einordnungsfrage, baue_frage, baue_hinweisfrage
 from .kandidaten import MITTEN_GLEICH_M, Oeffnung, oeffnungen
 from .ki_rechner import STANDARD_URL, Rohantwort, frage_stellen
 from .markierung import (als_jpeg, marken_fuer_bild, markiere, sichtbar_in,
@@ -51,6 +52,9 @@ class Vorbereitung:
     # Kanten, von denen aus keine Lücke geprüft wurde (``oeffnungen(stumm=…)``);
     # nur für die Erklärung eines Hinweises „Tür ohne Nummer“
     stumm: List[dict] = field(default_factory=list)
+    # Für den Zweitblick: Profil, Runde und Kamera, um im Bereich eines
+    # Hinweises nachzumessen und neue Nummern einzuzeichnen (nicht gespeichert)
+    nachmessbar: Optional[dict] = field(default=None, repr=False)
 
     def bilder_fuer_ki(self, mosaik: bool = False) -> List[bytes]:
         if mosaik:
@@ -134,7 +138,9 @@ def bereite_vor(runde: Blickrunde, anzahl_bilder: int = 8,
         kamera_winkel_grad=kamera.oeffnungswinkel_grad(),
         ursprung=(float(ursprung[0]), float(ursprung[1])), protokoll=protokoll,
         gier_ende_rad=float(gier[-1]) if len(gier) else None,
-        kamera_neigung=runde.kamera_neigung(), stumm=stumm)
+        kamera_neigung=runde.kamera_neigung(), stumm=stumm,
+        nachmessbar={'winkel': winkel, 'entfernung': entfernung, 'ursprung': ursprung,
+                     'runde': runde, 'boden_kamera': boden_kamera, 'kamera': kamera})
 
 
 # Anteil der Bildbreite je Seite, von der Bildmitte aus (links = positive Richtung)
@@ -238,6 +244,112 @@ def hinweis_text(h: dict) -> str:
     return ' '.join(teile)
 
 
+def nachmessen_im_bereich(vorbereitung: Vorbereitung, bereiche: Sequence[dict]
+                          ) -> Tuple[List[Oeffnung], List[Image.Image], Dict[int, List[int]]]:
+    """Im Richtungsbereich von Hinweisen mit ``tuer_belegt`` nachmessen.
+
+    Rückgabe: die dort neu gefundenen Öffnungen (fortlaufend nach den
+    vorhandenen nummeriert), die Fotos nur mit diesen Nummern und je Nummer
+    die Fotos, in denen sie steht. Die vorhandenen Nummern bleiben, wie sie sind.
+    """
+    d = vorbereitung.nachmessbar
+    if not d or not bereiche:
+        return [], [], {}
+    alle = oeffnungen(d['winkel'], d['entfernung'], ursprung=d['ursprung'],
+                      mitten_gleich_m=MITTEN_GLEICH_M, tuer_belegt=True)
+    vorhanden = vorbereitung.oeffnungen
+    naechste = max([int(o.nr) for o in vorhanden] + [0]) + 1
+    neu: List[Oeffnung] = []
+    for o in alle:
+        if any(math.hypot(o.mitte[0] - v.mitte[0], o.mitte[1] - v.mitte[1]) < MITTEN_GLEICH_M
+               for v in vorhanden):
+            continue
+        if not any(_im_bereich(o.richtung_grad, b['von_grad'], b['bis_grad'])
+                   for b in bereiche):
+            continue
+        neu.append(dataclasses.replace(o, nr=naechste))
+        naechste += 1
+    if not neu:
+        return [], [], {}
+    marken_je_bild, fotos = {}, []
+    for eintrag in vorbereitung.auswahl['bilder']:
+        marken = marken_fuer_bild(neu, eintrag['gier_rad'], d['boden_kamera'], d['kamera'])
+        marken_je_bild[eintrag['bild']] = marken
+        fotos.append(markiere(d['runde'].bild_bytes(eintrag['aufnahme']), marken,
+                              schild=f'B{eintrag["bild"]}'))
+    return neu, fotos, sichtbar_in(marken_je_bild)
+
+
+def zweitblick(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
+               zeitgrenze_s: float = 60.0, mosaik: bool = False,
+               optionen: Optional[dict] = None, denken: Optional[bool] = None,
+               weg: Optional[Callable[..., Rohantwort]] = None) -> dict:
+    """Zweitblick (Schalter seit 30.11.2026): nach der ersten Frage zwei eigene.
+
+    1. Hinweisfrage: offene Türen ohne Nummer (Foto, Seite).
+    2. Im Bereich jedes Hinweises mit ``tuer_belegt`` nachmessen.
+    3. Einordnungsfrage nur zu den dort neu gefundenen Öffnungen.
+    Nur Bericht: Wahl, Wahl-Datei und Fahrwerkzeug bekommen nichts davon.
+    """
+    stellen = weg or frage_stellen
+    anzahl = len(vorbereitung.auswahl['bilder'])
+    frage = baue_hinweisfrage(anzahl, mit_skizze=vorbereitung.skizze is not None)
+    roh = stellen(frage, vorbereitung.bilder_fuer_ki(mosaik), modell, url=url,
+                  zeitgrenze_s=zeitgrenze_s, optionen=optionen, denken=denken)
+    ergebnis: dict = {'hinweisfrage': roh.als_dict(), 'hinweise': [], 'neu': []}
+    if roh.fehler is not None:
+        return ergebnis
+    pruefung = pruefe_hinweise(roh.text, anzahl)
+    ergebnis['hinweis_pruefung'] = pruefung.als_dict()
+    bereiche = [e for e in (hinweis_erklaeren(vorbereitung, h)
+                            for h in pruefung.ohne_nummer or []) if e]
+    ergebnis['hinweise'] = bereiche
+    neu, fotos, sichtbar = nachmessen_im_bereich(vorbereitung, bereiche)
+    ergebnis['neu'] = [dict(o.als_dict(), sichtbar_in=sichtbar.get(int(o.nr), []))
+                       for o in neu]
+    if not neu:
+        return ergebnis
+    einordnung = baue_einordnungsfrage(neu, anzahl, sichtbar)
+    bilder = ([als_jpeg(uebersicht(fotos, vorbereitung.skizze))] if mosaik
+              else [als_jpeg(f) for f in fotos])
+    roh2 = stellen(einordnung, bilder, modell, url=url, zeitgrenze_s=zeitgrenze_s,
+                   optionen=optionen, denken=denken)
+    ergebnis['einordnungsfrage'] = roh2.als_dict()
+    if roh2.fehler is None:
+        ergebnis['einordnung'] = pruefe_einordnung(
+            roh2.text, [int(o.nr) for o in neu]).als_dict()
+    return ergebnis
+
+
+def _komma(wert: float, stellen: int = 2) -> str:
+    return f'{wert:.{stellen}f}'.replace('.', ',')
+
+
+def zweitblick_zeilen(z: Optional[dict]) -> List[str]:
+    """Zeilen zum Zweitblick (nur Maße vom Roboter aus und Arten)."""
+    if not z:
+        return []
+    fehler = (z.get('hinweisfrage') or {}).get('fehler')
+    if fehler:
+        return [f'Zweitblick: keine Antwort auf die Hinweisfrage ({fehler}).']
+    zeilen = ['Zweitblick: ' + hinweis_text(h) for h in z.get('hinweise') or []]
+    if not z.get('hinweise'):
+        zeilen.append('Zweitblick: Die KI sieht keine offene Tür ohne Nummer.')
+    arten = (z.get('einordnung') or {}).get('arten') or {}
+    for o in z.get('neu') or []:
+        art = arten.get(str(o['nr']), 'nicht eingeordnet')
+        zeilen.append(
+            f'Zweitblick: neu vermessen Nr. {o["nr"]}: {_komma(o["breite_m"])} m breit, '
+            f'{_komma(o["entfernung_m"], 1)} m entfernt, {o["richtung_grad"]:+.0f}°, '
+            f'frei dahinter {_komma(o["tiefe_m"])} m'
+            + (' (belegt)' if o.get('belegt') else '')
+            + f'; laut KI: {art}. Nicht wählbar, keine Fahrt.')
+    if z.get('hinweise') and not z.get('neu'):
+        zeilen.append('Zweitblick: Im Bereich der Hinweise hat das Nachmessen nichts '
+                      'Neues gefunden.')
+    return zeilen
+
+
 def neigung_text(neigung: Optional[dict]) -> str:
     """Eine Zeile zur Neigung der Kamera, mit der die Nummern gezeichnet sind."""
     if not neigung:
@@ -255,8 +367,13 @@ def befrage(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
             zeitgrenze_s: float = 60.0, wiederholung: int = 0,
             mosaik: bool = False, optionen: Optional[dict] = None,
             denken: Optional[bool] = None,
-            weg: Optional[Callable[..., Rohantwort]] = None) -> dict:
+            weg: Optional[Callable[..., Rohantwort]] = None,
+            mit_zweitblick: bool = False) -> dict:
     """Den KI-Rechner fragen, die Antwort prüfen und die Wahl nachmessen.
+
+    ``mit_zweitblick``: danach zwei eigene Fragen zu Türen ohne Nummer
+    (``zweitblick``; Schalter seit 30.11.2026, Vorgabe aus). Die erste Frage,
+    ihre Prüfung und das Nachmessen der Wahl bleiben, wie sie sind.
 
     ``weg``: Übertragungsweg mit derselben Aufrufform wie
     ``ki_rechner.frage_stellen``. Ohne Angabe wird Ollama unter ``url``
@@ -283,4 +400,8 @@ def befrage(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
                                                   for h in pruefung.ohne_nummer) if e]
         eintrag['nachmessen'] = (wahl_nachmessen(pruefung.wahl, vorbereitung.oeffnungen)
                                  if pruefung.gueltig else None)
+    if mit_zweitblick:
+        eintrag['zweitblick'] = zweitblick(vorbereitung, modell, url=url,
+                                           zeitgrenze_s=zeitgrenze_s, mosaik=mosaik,
+                                           optionen=optionen, denken=denken, weg=weg)
     return eintrag
