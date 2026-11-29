@@ -1,5 +1,28 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026: Weg nach KI-F12 – Entwurf „Raum für Raum“.** Der
+Projektinhaber will als Nächstes in den Flur und weiter nach Räumen suchen:
+nie durch die gefahrene Tür als neues Ziel, mit Angaben des Anwenders zur
+Wohnung vor dem Start („Nicht, dass er nach super vielen Räumen und Türen
+sucht, es aber gar nicht so viele gibt“); die Nahsensoren bleiben „erstmal
+weiter abgeschalten“. Der Entwurf der Logik steht in
+[RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) (Fassung 0.2 nach Bestandsaufnahme
+und Gegenprüfung; nichts gebaut). Wichtigste Befunde (an künstlichen Wänden
+gemessen, nicht am Roboter):
+- Der Erkunder kann mehrere Missionen in einem Stacklauf; jede beginnt mit
+  einem Rundblick. Beim Drehen prüft er keinen Platz.
+- Bögen sind nicht nötig. Das Fahrwerkzeug verlangt aber 1,5 m vor jeder
+  Tür und fährt deshalb im 1,3-m-Flur durch keine Seitentür.
+- Vom Platz hinter der Labortür sieht die Vermessung im Flur nur die Tür
+  gegenüber und den Rückweg; mit einem Türblatt, das offen im Zimmer steht,
+  wird eine Tür von vorn nie richtig vermessen.
+- Ohne Nahsensoren gilt der Laborschalter bisher nur für Laborproben; für
+  Flur und Zimmer braucht es eine ausdrückliche Entscheidung und Bedingungen
+  je Phase.
+
+Offen sind acht Entscheidungen des Projektinhabers (dort Abschnitt 7).
+**Kein offener Auftrag.**
+
 **29.11.2026: KI-F12 ausgeführt – dreimal ohne menschliche Entscheidung
 durch die Labortür.** Christopher: „Prima ein neuer Meilenstein ist
 geschafft, alle Läufe liefen perfekt.“ Von drei Startplätzen (Fensterplatz;
@@ -376,7 +399,11 @@ Nachfassen; Schritt 1 bis 3 sind erledigt:
 7. **KI-F12 – der erste autonome Durchgang** – **ausgeführt 29.11.2026**
    (Abschnitt „KI-F12“ unten): ohne Ja, die KI sucht und entscheidet;
    dreimal von drei Startplätzen durch die Labortür.
-8. Danach Nahsensoren wieder an, „Pause statt Ende“ im Erkunder, Flur.
+8. **Raum für Raum** – **Entwurf 0.2 vom 29.11.2026**
+   ([RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md)); der Projektinhaber hat
+   entschieden: als Nächstes der Flur, die Nahsensoren bleiben vorerst aus.
+   Schritte dort in Abschnitt 6 (zuerst R0 „Flur im Stand“ und die
+   Simulation S1, S2). „Pause statt Ende“ im Erkunder bleibt offen.
 
 **Christophers Ja vor jeder Fahrt** galt bis KI-F11R. **Seit 28.11.2026
 (nachts) entscheidet der Projektinhaber je Auftrag:** KI-F12 fährt ohne
@@ -2246,6 +2273,7 @@ KONZEPT §13.
 | 28.11.2026 | Kamera waagerecht, Software korrigiert | Entwicklungsumgebung | `0f2774e` (Befund), `f393dec`, `b876471`; Tests ohne ROS 497 bestanden, 3 übersprungen (im ersten Lauf einmal ein Zeitfehler im Lotsen-Fenster, allein dreimal und im zweiten Lauf bestanden); mit ROS 2 Jazzy 516 bestanden; Nummer und Kanten an einem gezeichneten Zimmer angesehen; Neigung aus gerenderten Tiefenbildern auf 0,5° genau; Frage bis auf die geänderten Stellen byte-gleich; Gegenprüfung: neun Befunde behoben, zwei widerlegt; an echten Runden und am Roboter nicht geprüft; Abschnitt „Kamera waagerecht“ |
 | 28.11.2026 | **KI-F11R** | Jetson, ohne Stack, Sensor und Motor; Christopher an elf Blättern | Tests 516; KI alt gegen neu an 28 Runden: richtig 21 → 24 von 26, falsch 4 → 0, Fenster 3 → 0; Neigung aus den Tiefenbildern 24.11. etwa 0°, 28.11. 3,3° bis 5,4° nach unten; zehn neue `wahrheit.json`; G-1 trifft nicht zu (N-1, M-1, K-1); Einzelheiten im Archiv |
 | 28.11.2026 | Lauf ohne Rückfrage gebaut, Auftrag KI-F12 | Entwicklungsumgebung, Simulation | `951b43f`; Tests der Ablaufhilfe 45 bestanden (5 neu); Simulation ganzer Ablauf ohne Antwort: Tür gewählt, Anfahrt, wiedergefunden, Durchfahrt, im Flur, keine Berührung, engste Stelle 8,6 cm; Abschnitt „Lauf ohne Rückfrage“ |
+| 29.11.2026 | Bestand und Entwurf „Raum für Raum“ | Entwicklungsumgebung: Code gelesen, Einzelfunktionen an künstlichen Laserbildern gemessen; kein Stacklauf | Mehrere Missionen je Stacklauf möglich (gelesen); im 1,3-m-Flur keine Seitentür mit heutigen Regeln (gemessen), mit Regeln nach Platz 5 von 5 ohne Türblatt; mit Türblatt im Zimmer 0 von 96 von vorn richtig vermessen; Gegenprüfung aus drei Blickwinkeln eingearbeitet; [RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) |
 | 29.11.2026 | **KI-F12** | Jetson, Laborraum, mit Christopher (Funk-Not-Halt) | `7eacc98`, kein Build; Tests 523; drei Läufe ohne Rückfrage von drei Startplätzen, dreimal „Durchfahrt abgeschlossen.“, im Flur, nichts berührt, kein Eingriff; KI dreimal richtig; T-5 nicht beantwortet; Abschnitt „KI-F12“ |
 | 28.11.2026 | Lauf ohne Rückfrage: Gegenprüfung nachgebessert | Entwicklungsumgebung, Simulation | `d19af72`; Gefahren laut KI → nicht gefahren; Tests ohne ROS 504, Jazzy 523; Simulation: allein durch die Tür (engste Stelle 9,1 cm), mit Gefahr nicht gefahren; Abschnitt „Lauf ohne Rückfrage“ |
 
@@ -2345,23 +2373,19 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Der Projektinhaber entscheidet den Weg nach KI-F12. **Vorschlag**
-(Reihenfolge der [Bewertung](BEWERTUNG_KIF9.md) §10, Schritte 6 bis 8,
-nach MASTERPLAN §9: je Realtest eine Änderung, die nächste parallel in der
-Simulation):
-- **Am Roboter: die Nahsensoren**, zuerst nur messen (im Stand, ohne
-  Motorfreigabe): Was genau stört heute (Aussetzer, Punkte, die nicht da
-  sind, Stellen, die nie gelöscht werden)? Danach als eigener Auftrag im
-  Sicherheitsbereich reparieren und dreimal wie KI-F12 mit Nahsensoren
-  hindurch. Grund: Im Flur und in der Wohnung kann Christopher nicht alles
-  freiräumen und überall hinsehen; unter etwa 75 cm sieht Amadeus heute
-  nichts.
-- **Hier in der Simulation: Raum für Raum.** Nach der Durchfahrt ein neuer
-  Rundblick im nächsten Raum, die KI wählt den nächsten Ausgang; die Tür,
-  durch die er kam, merkt sich die KI-Linie und bietet sie nicht als neues
-  Ziel an; Ende, wenn kein neuer Ausgang da ist. Voraussichtlich als zweite
-  Mission im selben Stacklauf, ohne Änderung am Erkunder (zuerst zu
-  prüfen). Dazu die kleinen Nachbesserungen aus KI-F12: V-2 richtig fassen,
-  die Nachricht nach dem Lauf ohne „gesehen“ und „wo standest du“.
-- **Danach am Roboter: der Flur** mit der Freigabe des Projektinhabers für
-  den Flur und den nächsten Raum.
+Der Projektinhaber entscheidet die Punkte aus
+[RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md), Abschnitt 7, zuerst Punkt 1
+(Nahsensoren aus über das Labor hinaus) und den ersten Schritt. **Vorschlag
+für den ersten Schritt:**
+- **Am Roboter R0 „Flur im Stand“:** Christopher stellt Amadeus an mehrere
+  Plätze im Flur; ohne Motorfreigabe Laser und Fotos aufnehmen, die KI
+  einordnen lassen, Christopher sagt, was die Nummern wirklich sind. Zeigt
+  am echten Flur, was heute nur gerechnet ist (Türblatt im Zimmer,
+  Scheinöffnung quer über den Flur, Fotos aus der Nähe). Braucht keine neue
+  Software.
+- **Hier in der Simulation S1 und S2:** zwei Missionen mit Rundblick im
+  selben Stacklauf; die Vermessung im Flur als Rechentests (Türblatt hinter
+  der Wand, „Flur geht weiter“, „Tür vermutet“).
+
+Ein Auftrag am Roboter entsteht erst nach dieser Entscheidung
+([AUFTRAG.md](AUFTRAG.md): heute keiner).

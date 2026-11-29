@@ -2474,3 +2474,33 @@ fahren muss (zu prüfen; heute fährt er gerade Stücke und dreht auf der
 Stelle). Folge: Der Vorschlag „zuerst die Nahsensoren“ ist abgelehnt; es
 bleibt bei `nahsensoren:=false` und dem Menschen am Not-Halt. Die Logik
 „Raum für Raum“ wird im Konzept der KI-Linie entworfen.
+
+**Nachtrag 29.11.2026 – Entwurf „Raum für Raum“ (KI-Linie), Befunde und
+offene Entscheidungen:** Bestandsaufnahme (Code gelesen, Einzelfunktionen an
+künstlichen Laserbildern gemessen; kein Stacklauf, kein Roboter) und
+Gegenprüfung; Entwurf in `ki_erkundung/RAUM_FUER_RAUM.md` (Fassung 0.2,
+nichts gebaut).
+- **Bögen sind nicht nötig:** Drehen auf der Stelle braucht quer 0,61 bis
+  0,74 m (gerechnet), ein Bogen mehr. Es fehlt etwas anderes: Das
+  Fahrwerkzeug verlangt 1,5 m vor jeder Tür; im 1,3-m-Flur fährt es so
+  durch keine Seitentür.
+- **Die größte Lücke ist das Sehen:** Steht ein Türblatt offen im Zimmer,
+  vermisst der Laser die Tür vom Flur aus nie richtig (zu breit, einen
+  halben Meter im Zimmer). Vom Platz hinter der Labortür sieht er im Flur
+  nur die Tür gegenüber und den Rückweg.
+- **Regel aus der Gegenprüfung:** Angaben des Anwenders sind keine
+  Schutzmaßnahme. Zwei davon (andere Türen zu, keine Stufe) kann Amadeus
+  nicht prüfen; dagegen schützen nur die geschlossene Tür und der Mensch am
+  Not-Halt. Ein Satz wie „eine falsche Angabe kann nie etwas Gefährliches
+  bewirken“ war falsch und ist gestrichen.
+- **Regel aus der Gegenprüfung:** Fahrten ohne Wahl der KI (Suchpunkt,
+  Rückweg) sind eine Abweichung von „Wählt die KI nicht, fährt Amadeus
+  nicht“ und brauchen eine sichtbare Quelle; bis zu einer Entscheidung nur
+  nach Ja des Menschen.
+- **Geltung des Laborschalters:** `nahsensoren:=false` gilt laut MASTERPLAN
+  §10.3 und Konzept §6a nur für Laborproben. Der Satz des Projektinhabers
+  vom 29.11. („erstmal weiter abgeschalten“) wird nicht stillschweigend als
+  Freigabe für Flur und Zimmer genommen; die Entscheidung dazu steht aus.
+- **Vorschlag für den ersten Schritt:** R0 „Flur im Stand“ (ohne
+  Motorfreigabe, echte Laserbilder und Fotos aus dem Flur), parallel
+  Simulation.

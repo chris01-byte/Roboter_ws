@@ -1,11 +1,12 @@
 # Konzept „KI-Erkundung“ – eine KI übernimmt Ziel- und Suchwahl
 
-**Version 1.20 · 28.11.2026 · Entscheidung des Projektinhabers vom 19.11.2026,
+**Version 1.21 · 29.11.2026 · Entscheidung des Projektinhabers vom 19.11.2026,
 nachgeführt nach drei Durchgängen an echten Aufnahmen, der Freigabe der
 Schalter „nur Rundblick“ und „Etappenfahrt“, der Festlegung „die KI
 bekommt Zeit, kein stiller Rückfall“, der Reparatur des Sehens nach
 KI-F9N, der mittigen Durchfahrt nach KI-F11, der Korrektur auf die
-waagerechte Kamera und dem ersten Lauf ohne Rückfrage**
+waagerechte Kamera, dem ersten Lauf ohne Rückfrage und dem Entwurf „Raum
+für Raum“ nach KI-F12**
 
 Dieses Dokument ist die verbindliche Beschreibung der zweiten
 Entwicklungslinie. Verankert in MASTERPLAN §10. Den aktuellen Stand führt nur
@@ -682,6 +683,16 @@ von drei Startplätzen, ohne Nahsensoren und mit dem Menschen am Not-Halt.
 Offen sind der nächste Raum (neuer Rundblick, nicht zurück durch dieselbe
 Tür, Ende ohne neuen Ausgang) und die Nahsensoren vor der Wohnung (STATUS).
 
+**Entwurf „Raum für Raum“ (v1.21, 29.11.2026):** Die Logik für Flur und
+weitere Räume steht als Vorschlag in
+[RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md): Angaben des Anwenders vor dem Start,
+Türbuch und Raumbuch auf dem Roboter, eine Mission je Standort, Suchen im
+Flur, Fahren im engen Flur ohne Bogen, Rückweg, Ende mit Bericht, Schutz
+ohne Nahsensoren je Phase. Er ist nicht gebaut und ändert an den Abschnitten
+3, 4, 6 und 6a nichts, bevor der Projektinhaber die dort in Abschnitt 7
+genannten Punkte entschieden hat (unter anderem: Nahsensoren aus über das
+Labor hinaus, Fahrten nach Regel, Missionen in Kette).
+
 ### KI-4 – Raumnamen und Hilferuf
 
 Raumnamen der KI erscheinen als Vorschlag im Raumeditor der App; der Mensch
@@ -812,6 +823,13 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
   entschieden hat. Der Fahrteil soll aus vorhandenem, real bewährtem Code
   entstehen; Bestand und Vorschlag stehen im STATUS, entschieden ist dazu
   noch nichts.
+- 29.11.2026, v1.21 (nach KI-F12, dreimal ohne Rückfrage durch die
+  Labortür): Der Projektinhaber will in den Flur und weiter nach Räumen
+  suchen, mit Angaben des Anwenders zur Wohnung vor dem Start; die
+  Nahsensoren bleiben „erstmal“ abgeschaltet. Neu: Entwurf
+  [RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) (Vorschlag, nicht gebaut) nach
+  einer Bestandsaufnahme und einer Gegenprüfung; Verweis in §8, KI-3. An
+  den Regeln dieses Konzepts ändert sich damit noch nichts.
 - 28.11.2026, v1.20 (Entscheidung des Projektinhabers nach KI-F11R: „Ich
   würde sagen, wir machen jetzt nochmal einen kompletten Testlauf. Diesmal
   sucht die KI wieder die Tür und sie entscheidet auch, sodass ich nicht
@@ -955,7 +973,6 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
   und das Log. Es ersetzt den geplanten Systemdienst. An Rollen und Grenzen
   ändert es nichts: Es zeigt nur an und schaltet den Dienst ein und aus; die
   Anzeige ist nur vom KI-Rechner selbst erreichbar.
-
 ## 13. Übernommen aus dem HomeMy-Konzept des Projektinhabers
 
 Quelle: [quellen/HomeMy_Mobility_VLA_Projektkonzept_2026-11-19.md](quellen/HomeMy_Mobility_VLA_Projektkonzept_2026-11-19.md)
