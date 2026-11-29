@@ -1,5 +1,28 @@
 # KI-Erkundung – aktueller Status
 
+**30.11.2026: Zweitblick gebaut – Laser und Foto zusammen (Schalter
+`--zweitblick`, Vorgabe aus).** Auf Christophers „ja“ zum kombinierten Weg.
+Nach der ersten Frage, die Zeichen für Zeichen bleibt, wie sie ist:
+1. eine **eigene Frage**: „Siehst du offene Türen ohne Nummer?“ (Foto, Seite);
+2. **nur in diesen Richtungen** misst die Vermessung mit `tuer_belegt` nach;
+3. nur zu dort **neu** gefundenen Öffnungen eine **dritte Frage**: Was ist das?
+Wahl, Nachmessen der Wahl, Wahl-Datei und Fahrwerkzeug bekommen nichts
+davon; neue Öffnungen sind nie wählbar (Zustand „erkannt, nicht befahrbar“).
+- **Tests:** ohne ROS 524 bestanden, 3 übersprungen; ohne Schalter genau eine
+  Frage wie bisher; mit Schalter ist die erste Anfrage samt Bildern und
+  Schema gleich, ebenso Prüfung, Nachmessen und Wahl-Datei.
+- **Künstliche Türen** (4000, KI zeigt auf die Tür): mit Schrank dahinter
+  frontal 8 % → 30 %, schräg 7 % → 56 % gefunden; mit Blatt schräg 37 % →
+  61 %; ohne Blatt unverändert (91 % / 77 % → 82 %). Andere neue Öffnungen
+  im Bereich: höchstens 0,08 je Tür.
+- **Fehlfunde** (4000 Zufallszimmer mit Möbeln, die KI zeigt in eine
+  zufällige Richtung, schlimmster Fall): in 3,6 % der Zimmer eine neue
+  Öffnung, davon 12 die echte Tür. Ohne Beschränkung auf den Bereich waren
+  es rund 0,6 falsche je Zimmer (Versuch `tuer_belegt`). Jede neue Öffnung
+  ordnet danach die KI in der dritten Frage ein.
+- **Nicht geprüft:** echte Runden und die echte KI (Auftrag KI-R0Z).
+**Offener Auftrag: KI-R0Z** (nur rechnen, Jetson, [AUFTRAG.md](AUFTRAG.md)).
+
 **29.11.2026 (Nacht): Türblatt-Regel – erster Versuch an künstlichen Zimmern
 geprüft, so nicht brauchbar.** Nach der neuen Regel „erst prüfen, dann
 einbinden“ (nichts davon ist im Lauf eingeschaltet):
@@ -515,7 +538,7 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Kein offener Auftrag** (KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
+**Offener Auftrag: KI-R0Z** (Zweitblick an den gespeicherten Runden, nur rechnen; KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -2538,10 +2561,8 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Der Projektinhaber entscheidet über den Vorschlag: Laser und Foto
-zusammen. (1) Die KI wird in einer **eigenen zweiten, kurzen Frage** nach
-Türen ohne Nummer gefragt; die erste Frage bleibt byte-gleich, damit sich
-ihre Einordnung nicht verschlechtert (KI-R0S Teil B). (2) Nur in dem
-Richtungsbereich, den die KI nennt, misst die Vermessung mit dem Baustein
-`tuer_belegt` nach. (3) Geprüft wie bisher: künstliche Zimmer und alle
-gespeicherten Runden ohne und mit, am Jetson ohne Bewegung.
+KI-R0Z am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), nur rechnen): alle
+gespeicherten Runden ohne und mit `--zweitblick`; danach auswerten, ob Wahl
+und Einordnung der ersten Frage gleich bleiben und ob Tür A, Küchentür und
+Schlafzimmertür eine vermessene, von der KI als Tür eingeordnete Öffnung
+bekommen, ohne falsche Türen an anderen Stellen.
