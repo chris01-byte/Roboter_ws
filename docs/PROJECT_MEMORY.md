@@ -2458,3 +2458,19 @@ Seite, geschlossene Tür, jemand oder etwas Niedriges im Weg, der nächste
 Raum. Wie es weitergeht, entscheidet der Projektinhaber (Vorschlag im
 STATUS der KI-Linie: Nahsensoren am Roboter zuerst messen, parallel „Raum
 für Raum“ in der Simulation, danach der Flur).
+
+**Nachtrag 29.11.2026 – Weg nach KI-F12 (Projektinhaber):** „Genau, der
+nächste Schritt wäre, dass der Roboter in den Flur fährt und dann weiter
+nach neuen Räumen sucht.“ Dazu wörtlich: „er darf die Tür nicht nehmen,
+durch die er schon gefahren ist“; „wir brauchen insgesamt eine gute Logik,
+die entscheidet, wie viele Räume gibt es, wie viele Türen gibt es.
+Vielleicht wäre es gut, wenn der Anwender, bevor er den Roboter startet,
+kurz ein paar Fragen zur Wohnung beantwortet, damit der Roboter und die KI
+besser weiß, woran sie sich orientieren müssen. Nicht, dass er nach super
+vielen Räumen und Türen sucht, es aber gar nicht so viele gibt.“ Und: „Die
+Nahbereichssensoren werden wir erstmal weiter abgeschalten lassen.“ Der
+Flur ist eng; der Projektinhaber erwartet, dass Amadeus dort auch Bögen
+fahren muss (zu prüfen; heute fährt er gerade Stücke und dreht auf der
+Stelle). Folge: Der Vorschlag „zuerst die Nahsensoren“ ist abgelehnt; es
+bleibt bei `nahsensoren:=false` und dem Menschen am Not-Halt. Die Logik
+„Raum für Raum“ wird im Konzept der KI-Linie entworfen.
