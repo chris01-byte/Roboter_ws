@@ -453,3 +453,21 @@ def test_diagnose_aendert_angebot_und_protokoll_nicht():
     ohne = oeffnungen(winkel, r, protokoll=ohne_prot)
     assert mit == ohne
     assert mit_prot == ohne_prot
+
+
+def test_tuer_belegt_nur_mit_schalter():
+    """Tür in gerader Wand, 0,45 m dahinter ein Schrank, schräg gesehen (KI-R0).
+
+    Unter 0,35 m Abstand entsteht an den Pfosten kein Sprung; dann findet auch
+    der Schalter nichts (Grenze dieses Bausteins).
+    """
+    strecken = [(-2, -2, 2, -2), (-2, -2, -2, 2), (-2, 2, 2, 2),
+                (2, -2, 2, -0.4), (2, 0.4, 2, 2),                 # Wand mit 0,8-m-Tür
+                (2.45, -1.0, 2.45, 1.0), (2.45, -1.0, 4, -1.0), (2.45, 1.0, 4, 1.0)]
+    winkel, r = profil(strecken, ursprung=(0.5, -1.2))
+    assert oeffnungen(winkel, r) == []
+    mit = oeffnungen(winkel, r, tuer_belegt=True)
+    assert len(mit) == 1 and mit[0].belegt
+    assert mit[0].breite_m == pytest.approx(0.8, abs=0.05)
+    assert mit[0].als_dict()['belegt'] is True
+    assert 'belegt' not in oeffnungen(*profil(zimmer()))[0].als_dict()

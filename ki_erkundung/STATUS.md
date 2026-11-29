@@ -1,5 +1,29 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (Nacht): Türblatt-Regel – erster Versuch an künstlichen Zimmern
+geprüft, so nicht brauchbar.** Nach der neuen Regel „erst prüfen, dann
+einbinden“ (nichts davon ist im Lauf eingeschaltet):
+- **Nachgestellt:** 3000 künstliche Türen (Blatt 45 bis 110° ins Zimmer,
+  Wand 8 bis 25 cm, Tür nah an der Ecke, Nachbartür, Schrank 15 bis 60 cm
+  dahinter). Ohne Blatt findet die heutige Vermessung die Tür von vorn in
+  92 %, schräg in 73 %; mit Blatt nur in 16 bis 34 %, mit Schrank in 7 bis
+  9 %. Die Gründe sind dieselben wie am echten Flur: an einem Pfosten keine
+  Gegenkante, und die Lücken in Türrichtung scheitern an der Tiefe.
+- **Versuch 1, Schalter `tuer_belegt`:** Eine türbreite Lücke, deren beide
+  Pfosten in einer geraden Wand liegen, wird trotz zu wenig Tiefe angeboten
+  („belegt“). Gewinn: mit Schrank schräg 9 % → 58 %, frontal 7 % → 34 %.
+  **Schaden:** in 9000 alten Zufallszimmern rund 5600 neue falsche
+  Öffnungen (Lücken zwischen Schränken mit Fronten in einer Linie). Ein
+  zweites Merkmal (Raum seitlich hinter den Pfosten) trennt nicht.
+- **Grenze des Lasers:** Steht etwas weniger als 0,35 m hinter der
+  Türlinie, entsteht von vorn an den Pfosten gar kein Sprung; dann findet
+  keine Regel eine Kante.
+- **Folgerung:** Aus dem Laserbild allein lässt sich eine Tür mit Schrank
+  dahinter nicht sicher von einer Lücke zwischen Möbeln trennen; das Foto
+  kann es (die KI fand Tür A und die Küchentür). Der Baustein bleibt als
+  Schalter (aus), gedacht nur für den Bereich, in dem die KI eine Tür ohne
+  Nummer sieht. Tests ohne ROS 517 bestanden; ohne Schalter unverändert.
+
 **29.11.2026 (Nacht): Regel des Projektinhabers „Neue Funktionen erst
 prüfen, dann einbinden“** (Konzept §8): „Neue Funktionen immer erst testen,
 erst wenn die funktionieren und keine Querwirkungen existieren, in die
@@ -2514,8 +2538,10 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Der Projektinhaber entscheidet, ob als Nächstes hier die Regel „Türblatt an
-der Scharnierseite“ gebaut wird (die gemeinsame Ursache aller übersehenen
-Türen aus KI-R0), geprüft an künstlichen Zimmern und danach am Jetson an
-allen gespeicherten Runden; dabei auch je Nummer die Einordnung der KI ohne
-und mit Hinweis-Schalter vergleichen.
+Der Projektinhaber entscheidet über den Vorschlag: Laser und Foto
+zusammen. (1) Die KI wird in einer **eigenen zweiten, kurzen Frage** nach
+Türen ohne Nummer gefragt; die erste Frage bleibt byte-gleich, damit sich
+ihre Einordnung nicht verschlechtert (KI-R0S Teil B). (2) Nur in dem
+Richtungsbereich, den die KI nennt, misst die Vermessung mit dem Baustein
+`tuer_belegt` nach. (3) Geprüft wie bisher: künstliche Zimmer und alle
+gespeicherten Runden ohne und mit, am Jetson ohne Bewegung.

@@ -52,6 +52,10 @@ class Oeffnung:
     # Wo die Nummer stehen soll, wenn die Mitte verdeckt ist (Türblatt):
     # Mitte des Stücks der Schwelle, das vom Standpunkt aus zu sehen ist.
     marke: Optional[Tuple[float, float]] = None
+    # Schalter ``tuer_belegt`` (seit 29.11.2026): beide Pfosten in einer geraden
+    # Wand und türbreit, aber dahinter zu wenig frei (Schrank, Türblatt). Eine
+    # Tür, durch die der Roboter wahrscheinlich nicht kommt.
+    belegt: bool = False
 
     @property
     def marke_oder_mitte(self) -> Tuple[float, float]:
@@ -71,6 +75,8 @@ class Oeffnung:
         }
         if self.marke is not None:
             werte['marke'] = [round(self.marke[0], 2), round(self.marke[1], 2)]
+        if self.belegt:
+            werte['belegt'] = True
         return werte
 
 
@@ -84,7 +90,8 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
            max_abstand_m: float, weit_m: float, max_spanne_grad: float,
            anteil_frei: float, anteil_frei_linie: float,
            linie_toleranz_m: float, tuerbreit_m: float, blatt_min_m: float,
-           blatt_max_m: float, stumm: Optional[List[dict]] = None
+           blatt_max_m: float, stumm: Optional[List[dict]] = None,
+           belegt_bis_m: Optional[float] = None
            ) -> Tuple[List[dict], List[dict]]:
     """Öffnungen in aufsteigender Winkelrichtung suchen (eine Durchlaufrichtung).
 
@@ -95,6 +102,11 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
     eine Zeile mit dem Grund kommt (zu schmal, zu breit, keine zweite Kante,
     übersprungen). Nur zur Diagnose; am Ergebnis ändert sie nichts
     (KI-R0N, 29.11.2026: Türen fielen ohne Zeile heraus).
+
+    ``belegt_bis_m`` (Schalter ``tuer_belegt``): Eine Lücke, deren beide
+    Pfosten in einer geraden Wand liegen (``linie``) und die höchstens so breit
+    ist, wird trotz zu wenig freier Tiefe angenommen und als ``belegt``
+    vermerkt. ``None`` = aus, wie bisher.
     """
     n = len(w)
     schritt = float(w[1] - w[0])
@@ -186,7 +198,7 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
                   'entfernung': float(np.hypot(mitte[0], mitte[1])),
                   'strahlen': int(len(dazwischen)), 'tiefe': None,
                   'anteil_tief': None, 'anteil_davor': None, 'grund': None,
-                  'blatt': None}
+                  'blatt': None, 'belegt': False}
 
         def ablehnen(grund: str) -> dict:
             luecke['grund'] = grund
@@ -209,7 +221,14 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
         luecke['anteil_davor'] = float(np.mean(mehr < -0.05))
         if (luecke['anteil_tief'] < mindestanteil
                 or luecke['tiefe'] < min_tiefe_median_m):
-            return ablehnen('zu_flach')
+            # Tür erkennen getrennt von hineinfahren (Vereinbarung 29.11.2026):
+            # Beide Pfosten in einer geraden Wand und türbreit ist eine Tür,
+            # auch wenn dahinter etwas steht. Ob der Roboter hineinkommt,
+            # prüft das Fahrwerkzeug wie bisher.
+            if not (belegt_bis_m is not None and schluss == SCHLUSS_LINIE
+                    and breite <= belegt_bis_m and luecke['anteil_davor'] <= 0.1):
+                return ablehnen('zu_flach')
+            luecke['belegt'] = True
         if not (min_abstand_m <= luecke['entfernung'] <= max_abstand_m):
             return ablehnen('entfernung')
         return luecke
@@ -502,6 +521,7 @@ def _zeile(g: dict, ursprung: np.ndarray, ergebnis: str, nr: Optional[int] = Non
         'anteil_tief': gerundet(g['anteil_tief']),
         'anteil_davor': gerundet(g['anteil_davor']),
         'blatt': g.get('blatt'),
+        **({'belegt': True} if g.get('belegt') else {}),
     }
 
 
@@ -519,7 +539,8 @@ def oeffnungen(winkel_rad, entfernung_m, *,
                tuerbreit_m: float = TUERBREIT_M, blatt_min_m: float = 0.5,
                blatt_max_m: float = 1.1, max_anzahl: int = 8,
                mitten_gleich_m: float = 0.0,
-               stumm: Optional[List[dict]] = None) -> List[Oeffnung]:
+               stumm: Optional[List[dict]] = None,
+               tuer_belegt: bool = False, belegt_bis_m: float = 1.0) -> List[Oeffnung]:
     """Öffnungen in einem Rundum-Profil finden.
 
     ``winkel_rad``: aufsteigende, gleichmäßige Richtungen, gesehen vom Punkt
@@ -544,6 +565,15 @@ def oeffnungen(winkel_rad, entfernung_m, *,
 
     Gesucht wird in beiden Drehrichtungen, weil je nach Blickwinkel die
     erste oder die zweite Kante die undeutliche ist.
+
+    ``tuer_belegt`` (Schalter seit 29.11.2026, Vorgabe aus): Eine Lücke, deren
+    beide Pfosten in einer geraden Wand liegen und die höchstens
+    ``belegt_bis_m`` breit ist, wird auch bei zu wenig freier Tiefe angeboten,
+    mit ``belegt`` (Schrank oder Türblatt dahinter). Ohne den Schalter bleibt
+    alles wie bisher. **Nur als Baustein, nicht für das ganze Rundum-Profil:**
+    An 9000 Zufallszimmern ergab er rund 5600 falsche Öffnungen (Lücken
+    zwischen Schränken mit Fronten in einer Linie); gedacht für den Bereich,
+    in dem die KI eine Tür ohne Nummer sieht.
 
     ``stumm``: Liste für die Diagnose: je Kante, von der aus keine Lücke
     geprüft wurde, Ort der Kante, Grund (``zu_schmal``, ``zu_breit``,
@@ -570,7 +600,8 @@ def oeffnungen(winkel_rad, entfernung_m, *,
                  weit_m=weit_m, max_spanne_grad=max_spanne_grad,
                  anteil_frei=anteil_frei, anteil_frei_linie=anteil_frei_linie,
                  linie_toleranz_m=linie_toleranz_m, tuerbreit_m=tuerbreit_m,
-                 blatt_min_m=blatt_min_m, blatt_max_m=blatt_max_m)
+                 blatt_min_m=blatt_min_m, blatt_max_m=blatt_max_m,
+                 belegt_bis_m=belegt_bis_m if tuer_belegt else None)
     hin_stumm: Optional[List[dict]] = [] if stumm is not None else None
     rueck_stumm: Optional[List[dict]] = [] if stumm is not None else None
     alle, abgelehnt = _suche(w, r, stumm=hin_stumm, **werte)
@@ -629,7 +660,8 @@ def oeffnungen(winkel_rad, entfernung_m, *,
                  tiefe_m=g['tiefe'], befahrbar=g['breite'] >= befahrbar_ab_m,
                  schluss=g['schluss'],
                  marke=(None if g['marke'] is None
-                        else (float(g['marke'][0]), float(g['marke'][1]))))
+                        else (float(g['marke'][0]), float(g['marke'][1]))),
+                 belegt=bool(g.get('belegt')))
         for i, g in enumerate(fertig)
     ]
     if protokoll is not None:
