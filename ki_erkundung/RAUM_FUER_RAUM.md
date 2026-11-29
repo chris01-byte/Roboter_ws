@@ -237,6 +237,7 @@ Breite, die Blickrunde, aus der sie stammt, und ein Zustand:
 | versucht | ein Fahrversuch, der nicht am Ziel endete | Ende der Erkundung an Ort und Stelle (3.1 Nr. 7) |
 | gefahren | hindurchgefahren, mit seiner eigenen Spur durch die Tür | nie wieder ein neues Ziel; nur noch Rückweg |
 | abgelehnt | mit Grund: laut KI keine Tür; nicht türbreit vermessen; laut Angaben nicht erwartet | keine Nummer mehr; steht im Bericht |
+| erkannt, nicht befahrbar | Tür laut Laser und KI, aber das Fahrwerkzeug findet keinen Weg hinein (Grund) | nicht gefahren; im Bericht; der Mensch kann von Hand nachfahren (3.10) |
 
 **Geschrieben** wird nach jeder Fahrt, nicht nur nach „Durchfahrt
 abgeschlossen.“: Aus seiner Lage in der Karte folgt, auf welcher Seite der
@@ -397,6 +398,50 @@ Schutzgrenze, bis die Dauer eines langen Laufs gemessen ist (geschätzt 2
 bis 3 Minuten je Standplatz).
 
 Am Ende bleibt er stehen, wo er ist. „Zurück zum Start“ kommt später.
+
+### 3.10 Zwei Grundsätze vom 29.11.2026 (Projektinhaber, nach KI-R0)
+
+**Allgemein statt passend gemacht.** Der Projektinhaber: „Wir sollten jetzt
+die Software nicht konkret an den Flur anpassen, weil sie dann ja in anderer
+Wohnung nicht funktionieren würde, sondern wir müssen ja immer
+generalisieren.“ Daraus:
+- **Zwei Fragen getrennt.** „Ist das eine Tür?“ beantworten Laser und KI
+  gemeinsam: Kanten in einer geraden Wand, Wandstärke an der Öffnung,
+  Türblatt, Breite, das Foto. Eine Öffnung mit wenig freier Tiefe dahinter
+  bekommt trotzdem eine Nummer, mit Vermerk („dahinter nach 0,2 m
+  belegt“). „Kann er hinein?“ beantwortet das Fahrwerkzeug so streng wie
+  heute, nach dem Platz, den sein eigener Weg braucht. Gelockert wird nur,
+  was angeboten wird, nicht, was gefahren wird.
+- **Grenzen aus Amadeus, nicht aus der Wohnung.** Untergrenzen wie die
+  kleinste befahrbare Türbreite folgen aus Gehäuse, Drehkreis und
+  Messfehler, nicht aus einer bestimmten Tür. Die Küchentür (68,5 cm) ist
+  ein Prüffall unter vielen.
+- **Geprüft an allem, was es gibt.** Jede neue Regel wird vorher an allen
+  gespeicherten echten Runden mit Angaben des Menschen (`wahrheit.json`)
+  und an künstlichen Zufallszimmern geprüft (Schrank hinter der Tür,
+  schmale Tür, Möbellücken, Nischen). Vorab festgelegt: mehr echte Türen,
+  höchstens wenige neue falsche, und jede neue falsche lehnt das
+  Fahrwerkzeug ab.
+
+**Nicht befahrbar: der Mensch fährt nach.** Der Projektinhaber: „dass man
+Räume, die der Roboter für sich als nicht befahrbar einstuft, weil zu wenig
+Platz oder wegen was anderem, man dann halt manuell nachfahren kann und die
+Karte dann erweitert wird.“ Daraus:
+- Das Türbuch kennt den Zustand **„erkannt, nicht befahrbar“** mit Grund
+  (zu schmal, dahinter belegt, kein Platz zum Ausrichten, nicht türbreit
+  vermessen). Der Bericht am Ende nennt jede solche Tür mit Grund.
+- Danach kann der Mensch Amadeus von Hand durch diese Tür fahren. Solange
+  derselbe Stack läuft, schreibt die Kartierung dabei weiter; die Karte
+  wächst um den Raum. Das Raumbuch führt ihn als **„vom Menschen
+  erschlossen“**.
+- Amadeus fährt dorthin später nie selbst, solange die Tür als nicht
+  befahrbar gilt; ein Ziel in diesem Raum endet vor der Tür.
+- Offen, vor dem Bau zu klären: ob die Handsteuerung im Stack der KI-Linie
+  (Fahrtor, `nahsensoren:=false`) überhaupt freigegeben ist; dass dabei der
+  Mensch allein bremst (ohne Nahsensoren sieht der Kollisionsmonitor
+  nichts); und dass die Karte einen Neustart heute nicht übersteht (sie muss
+  im selben Lauf erweitert werden oder später gespeichert und fortgeführt
+  werden können).
 
 ## 4. Schutz ohne Nahsensoren über mehrere Räume
 

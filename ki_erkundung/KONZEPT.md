@@ -698,6 +698,13 @@ Labor hinaus, Fahrten nach Regel, Missionen in Kette).
 Raumnamen der KI erscheinen als Vorschlag im Raumeditor der App; der Mensch
 bestätigt. Ein Hilferuf enthält Grund und Bild.
 
+**Nachfahren von Hand (Vereinbarung vom 29.11.2026):** Räume, die Amadeus
+als nicht befahrbar einstuft (zu wenig Platz oder ein anderer Grund), fährt
+der Mensch von Hand nach; die Karte wird dabei erweitert, der Raum gilt als
+„vom Menschen erschlossen“. Das gehört zum Hilferuf dieser Stufe: Amadeus
+sagt, wo und warum er nicht weiterkommt, der Mensch hilft. Einzelheiten und
+offene Punkte: [RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) 3.10.
+
 ### KI-5 – Gegenstände finden („Fahre zur Tasse“)
 
 Fernziel, erst nach einer verlässlichen Erkundung: Ein Auftrag in Worten

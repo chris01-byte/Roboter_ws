@@ -2514,3 +2514,18 @@ Und: Er stellt Amadeus nicht nach genauen Platzbeschreibungen auf („weil das
 praktisch nicht so einfach zu realisieren ist“). Regel für künftige
 Aufträge: Plätze nur grob beschreiben, Vorhersagen nicht an eine genaue
 Aufstellung binden, die Lage aus der Messung lesen.
+
+**Nachtrag 29.11.2026 (abends) – Grundsätze nach KI-R0 (Projektinhaber):**
+(1) „Wir sollten jetzt die Software nicht konkret an den Flur anpassen, weil
+sie dann ja in anderer Wohnung nicht funktionieren würde, sondern wir müssen
+ja immer generalisieren.“ Vereinbart: „Ist das eine Tür?“ und „Kann er
+hinein?“ getrennt entscheiden; die Tiefenregel der Vermessung schützt vor
+falschen Öffnungen und darf echte Türen mit Möbeln dahinter nicht
+unsichtbar machen; das Fahren bleibt so streng wie heute; Grenzen aus den
+Maßen von Amadeus; jede Regel vorher an allen echten Runden mit Angaben und
+an Zufallszimmern prüfen. (2) „dass man Räume, die der Roboter für sich als
+nicht befahrbar einstuft, weil zu wenig Platz oder wegen was anderem, man
+dann halt manuell nachfahren kann und die Karte dann erweitert wird.“
+Vereinbart als Teil von Stufe KI-4 (Hilferuf); offen: Handsteuerung im
+Stack der KI-Linie, Karte über einen Neustart. Einzelheiten:
+`ki_erkundung/RAUM_FUER_RAUM.md` 3.10.

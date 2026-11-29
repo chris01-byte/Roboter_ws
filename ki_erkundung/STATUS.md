@@ -1,5 +1,17 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (abends): zwei Grundsätze vereinbart** (Projektinhaber, nach
+KI-R0; [RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) 3.10):
+- **Allgemein statt an den Flur angepasst:** „Ist das eine Tür?“ (Laser und
+  KI) und „Kann er hinein?“ (Fahrwerkzeug, so streng wie heute) werden
+  getrennt; Grenzen folgen aus Amadeus, nicht aus einer Wohnung; jede neue
+  Regel wird an allen echten Runden mit Angaben und an Zufallszimmern
+  geprüft, bevor sie kommt.
+- **Nicht befahrbar heißt: der Mensch fährt nach.** Türen, durch die
+  Amadeus nicht kommt, stehen mit Grund im Bericht; der Mensch fährt sie von
+  Hand nach, die Karte wächst mit (Stufe KI-4, Hilferuf). Vor dem Bau zu
+  klären: Handsteuerung im Stack der KI-Linie, Karte über einen Neustart.
+
 **29.11.2026 (nachmittags): KI-R0 ausgeführt – der Flur im Stand; Auftrag
 KI-R0N erteilt.** Sieben Aufnahmen im Flur, Amadeus hat sich nicht bewegt
 (Archiv [20261129-kir0-flur-im-stand](archiv/20261129-kir0-flur-im-stand/)):
