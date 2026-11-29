@@ -84,11 +84,17 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
            max_abstand_m: float, weit_m: float, max_spanne_grad: float,
            anteil_frei: float, anteil_frei_linie: float,
            linie_toleranz_m: float, tuerbreit_m: float, blatt_min_m: float,
-           blatt_max_m: float) -> Tuple[List[dict], List[dict]]:
+           blatt_max_m: float, stumm: Optional[List[dict]] = None
+           ) -> Tuple[List[dict], List[dict]]:
     """Öffnungen in aufsteigender Winkelrichtung suchen (eine Durchlaufrichtung).
 
     Rückgabe: (angenommene Lücken, abgelehnte Lücken mit Grund). Abgelehnt
     und vermerkt wird nur, was von der Breite her eine Öffnung sein könnte.
+
+    ``stumm``: Liste, in die je Kante, von der aus keine Lücke geprüft wurde,
+    eine Zeile mit dem Grund kommt (zu schmal, zu breit, keine zweite Kante,
+    übersprungen). Nur zur Diagnose; am Ergebnis ändert sie nichts
+    (KI-R0N, 29.11.2026: Türen fielen ohne Zeile heraus).
     """
     n = len(w)
     schritt = float(w[1] - w[0])
@@ -115,6 +121,7 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
         fallend = paar & (rr - nxt > sprung_m)      # naher Punkt bei i+1
     max_bins = int(round(math.radians(max_spanne_grad) / schritt))
     abgelehnt: List[dict] = []
+    notiz: List[Tuple[float, np.ndarray, np.ndarray, str]] = []   # still verworfen je Kante
 
     def wandlinie(a: int) -> Tuple[Optional[np.ndarray], Optional[str]]:
         """Richtung der geraden Wand, die am Kantenpunkt ``a`` endet.
@@ -170,6 +177,8 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
         ab = pfosten_b - pfosten_a
         breite = float(np.hypot(ab[0], ab[1]))
         if breite < min_breite_m or breite > hoechstbreite:
+            if stumm is not None:
+                notiz.append((breite, pfosten_a.copy(), pfosten_b.copy(), schluss))
             return None
         mitte = (pfosten_a + pfosten_b) / 2.0
         luecke = {'breite': breite, 'mitte': mitte, 'a': pfosten_a.copy(),
@@ -333,10 +342,34 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
 
     gefunden = []
     gesperrt_bis = -1                       # Kanten innerhalb einer Tür überspringen
+
+    def still(a: int, grund: str, ende: Optional[str] = None) -> None:
+        """Kante ohne geprüfte Lücke für die Diagnose festhalten."""
+        if stumm is None:
+            return
+        schmal = [x for x in notiz if x[0] < min_breite_m]
+        breit = [x for x in notiz if x[0] >= min_breite_m]
+        zeile = {'kante': kante_auf[a].copy(), 'grund': grund, 'ende': ende,
+                 'schmalste': None, 'breiteste_zu_schmal': None, 'schmalste_zu_breit': None}
+        if schmal:
+            groesste = max(schmal, key=lambda x: x[0])
+            zeile['breiteste_zu_schmal'] = (groesste[0], groesste[2].copy(), groesste[3])
+        if breit:
+            kleinste = min(breit, key=lambda x: x[0])
+            zeile['schmalste_zu_breit'] = (kleinste[0], kleinste[2].copy(), kleinste[3])
+        stumm.append(zeile)
+
     for a in np.flatnonzero(steigend):
         a = int(a)
-        if a <= gesperrt_bis or not echt[a]:
+        if not echt[a]:
             continue
+        if a <= gesperrt_bis:
+            notiz.clear()
+            still(a, 'in_einer_oeffnung')
+            continue
+        notiz.clear()
+        geprueft = False
+        ende = 'spanne'
         linie, linie_grund = wandlinie(a)
         seite_betrachter = 0.0 if linie is None else float(_kreuz(linie, -roh[a]))
         war_dahinter = False
@@ -344,9 +377,11 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
         for versatz in range(1, max_bins + 1):
             j = a + versatz
             if j >= n and not rundum:
+                ende = 'ende_des_profils'
                 break
             j %= n
             if not bekannt[j]:
+                ende = 'unbeobachtet'
                 break                       # keine Öffnung über Unbeobachtetes hinweg
             versuche = []
             # Zweite Kante, Fall 1: die Entfernung springt wieder nach vorn.
@@ -391,10 +426,15 @@ def _suche(w: np.ndarray, r: np.ndarray, *, min_breite_m: float,
                 war_dahinter = (abs(quer) > linie_toleranz_m
                                 and quer * seite_betrachter < 0.0)
             for versuch in versuche:
+                geprueft = True
                 if versuch['grund'] is None:
                     zulaessig.append((versuch, versatz))
                 else:
                     abgelehnt.append(versuch)
+        if not geprueft:
+            grund = ('zu_schmal' if any(x[0] < min_breite_m for x in notiz)
+                     else 'zu_breit' if notiz else 'keine_zweite_kante')
+            still(a, grund, ende)
         if not zulaessig:
             continue
         # Von dieser Kante aus zählt die schmalste zulässige Lücke: Die lichte
@@ -478,7 +518,8 @@ def oeffnungen(winkel_rad, entfernung_m, *,
                anteil_frei_linie: float = 0.6, linie_toleranz_m: float = 0.06,
                tuerbreit_m: float = TUERBREIT_M, blatt_min_m: float = 0.5,
                blatt_max_m: float = 1.1, max_anzahl: int = 8,
-               mitten_gleich_m: float = 0.0) -> List[Oeffnung]:
+               mitten_gleich_m: float = 0.0,
+               stumm: Optional[List[dict]] = None) -> List[Oeffnung]:
     """Öffnungen in einem Rundum-Profil finden.
 
     ``winkel_rad``: aufsteigende, gleichmäßige Richtungen, gesehen vom Punkt
@@ -504,6 +545,11 @@ def oeffnungen(winkel_rad, entfernung_m, *,
     Gesucht wird in beiden Drehrichtungen, weil je nach Blickwinkel die
     erste oder die zweite Kante die undeutliche ist.
 
+    ``stumm``: Liste für die Diagnose: je Kante, von der aus keine Lücke
+    geprüft wurde, Ort der Kante, Grund (``zu_schmal``, ``zu_breit``,
+    ``keine_zweite_kante``, ``in_einer_oeffnung``) und die nächstliegende still
+    verworfene Gegenkante. Am Ergebnis ändert sie nichts.
+
     ``mitten_gleich_m``: Lücken, deren Mitten näher liegen, gelten als
     dieselbe Öffnung (die schmalere bleibt). Für die Liste an die KI
     ``MITTEN_GLEICH_M``; der Fahrteil lässt 0 und prüft Eindeutigkeit selbst.
@@ -525,8 +571,11 @@ def oeffnungen(winkel_rad, entfernung_m, *,
                  anteil_frei=anteil_frei, anteil_frei_linie=anteil_frei_linie,
                  linie_toleranz_m=linie_toleranz_m, tuerbreit_m=tuerbreit_m,
                  blatt_min_m=blatt_min_m, blatt_max_m=blatt_max_m)
-    alle, abgelehnt = _suche(w, r, **werte)
-    rueck, rueck_abgelehnt = _suche(-w[::-1], r[::-1], **werte)   # gespiegelt, also rückwärts
+    hin_stumm: Optional[List[dict]] = [] if stumm is not None else None
+    rueck_stumm: Optional[List[dict]] = [] if stumm is not None else None
+    alle, abgelehnt = _suche(w, r, stumm=hin_stumm, **werte)
+    rueck, rueck_abgelehnt = _suche(-w[::-1], r[::-1], stumm=rueck_stumm,
+                                    **werte)   # gespiegelt, also rückwärts
     alle += [_gespiegelt(g) for g in rueck]
     abgelehnt += [_gespiegelt(g) for g in rueck_abgelehnt]
     for g in alle:
@@ -589,6 +638,30 @@ def oeffnungen(winkel_rad, entfernung_m, *,
             protokoll.append(_zeile(g, np.zeros(2), 'angeboten', nr))
         protokoll += [_zeile(g, versatz, grund) for g, grund in verdraengt]
         protokoll += [_zeile(g, versatz, g['grund']) for g in abgelehnt]
+    if stumm is not None:
+        spiegel = np.array([1.0, -1.0])
+
+        def polar(punkt) -> List[float]:
+            q = np.asarray(punkt, dtype=float) + versatz
+            return [round(math.degrees(math.atan2(q[1], q[0])), 1),
+                    round(float(np.hypot(q[0], q[1])), 2)]
+
+        for liste, faktor, lauf in ((hin_stumm, None, 'links'), (rueck_stumm, spiegel, 'rechts')):
+            for z in liste:
+                def ort(punkt):
+                    return punkt if faktor is None else punkt * faktor
+                zeile = {'kante': polar(ort(z['kante'])), 'grund': z['grund'],
+                         'ende': z['ende'], 'suchrichtung': lauf,
+                         'zu_schmal': None, 'zu_breit': None}
+                if z['breiteste_zu_schmal'] is not None:
+                    b, gegen, schluss = z['breiteste_zu_schmal']
+                    zeile['zu_schmal'] = {'breite_m': round(b, 2), 'gegenkante': polar(ort(gegen)),
+                                          'schluss': schluss}
+                if z['schmalste_zu_breit'] is not None:
+                    b, gegen, schluss = z['schmalste_zu_breit']
+                    zeile['zu_breit'] = {'breite_m': round(b, 2), 'gegenkante': polar(ort(gegen)),
+                                         'schluss': schluss}
+                stumm.append(zeile)
     return ergebnis
 
 

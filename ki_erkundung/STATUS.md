@@ -1,5 +1,23 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (spät): Diagnose der still verworfenen Kanten gebaut, Auftrag
+KI-R0S erteilt.** `lotse/kandidaten.py` kann jetzt je Kante, von der aus
+keine Lücke geprüft wurde, den Grund festhalten (jede Gegenkante zu schmal,
+zu breit, keine Gegenkante, liegt in einer schon gefundenen Öffnung);
+`vermessung_pruefen.py --still` gibt das aus. Am Angebot und am Protokoll
+ändert das nichts (Test). Tests ohne ROS 507 bestanden. KI-R0S rechnet
+damit am Jetson die sieben Runden von KI-R0 nach ([AUFTRAG.md](AUFTRAG.md)).
+
+**Zur Frage des Projektinhabers, warum die KI die Küchentür und die
+Schlafzimmertür nicht auf dem Foto erkannt hat:** Die KI bekommt nur die
+Stellen, die der Laser vermessen und nummeriert hat, und wählt nur aus
+diesen Nummern (Konzept §3). Eine Tür ohne Nummer kann sie heute weder
+wählen noch melden; die Frage an sie kennt kein Feld dafür. Vorschlag
+(nicht gebaut, [RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) 3.10): Die KI meldet
+zusätzlich „Tür ohne Nummer“ mit Foto und Seite; das ist nur ein Hinweis,
+kein Fahrziel: Die Vermessung sieht dort genauer nach, gefahren wird nur
+durch eine vermessene Öffnung.
+
 **29.11.2026 (abends): KI-R0N ausgewertet – warum die Türen keine Nummer
 bekamen** (Archiv [20261129-kir0n-nachgerechnet](archiv/20261129-kir0n-nachgerechnet/)):
 - Die Schlafzimmertür scheiterte an der Tiefenregel (0,37 und 0,47 m frei;
@@ -10,7 +28,7 @@ bekamen** (Archiv [20261129-kir0n-nachgerechnet](archiv/20261129-kir0n-nachgerec
 - Tür A und die Küchentür (68,5 cm) stehen gar nicht im Protokoll: Lücken
   unter 0,55 m Messbreite und Kanten ohne Gegenkante fallen ohne Zeile
   heraus. Vermutung für die Küchentür: zu schmal gemessen.
-**Kein offener Auftrag.**
+Offener Auftrag seither: KI-R0S (oben).
 
 **29.11.2026 (abends): zwei Grundsätze vereinbart** (Projektinhaber, nach
 KI-R0; [RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) 3.10):
@@ -2425,12 +2443,8 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Hier, ohne Roboter, Schritt S2 nach den Grundsätzen vom 29.11.2026
-([RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) 3.10): (1) das Protokoll der
-Vermessung nennt auch die Lücken, die heute ohne Zeile herausfallen (zu
-schmal, keine Gegenkante); (2) „Ist das eine Tür?“ getrennt von „Kann er
-hinein?“: eine Lücke mit Merkmalen einer Tür bekommt trotz wenig Tiefe eine
-Nummer mit Vermerk, das Fahrwerkzeug bleibt so streng wie heute; (3)
-vorab festgelegte Prüfung an künstlichen Zufallszimmern mit Schrank hinter
-der Tür, schmalen Türen, Nischen und Möbellücken. Danach am Jetson ein
-Nachrechnen an allen gespeicherten Runden mit Angaben des Menschen.
+Den [Auftrag KI-R0S](AUFTRAG.md) am Jetson ausführen lassen, sobald
+Christopher ihn übergibt: Tests und `vermessung_pruefen.py --alle --still`
+an den sieben Runden von KI-R0, ohne Stack, Sensoren, Motoren und KI.
+Danach Schritt S2 (Tür erkennen getrennt von hineinfahren, Prüfung an
+Zufallszimmern), mit dem Befund von KI-R0S.

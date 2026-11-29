@@ -443,6 +443,18 @@ Karte dann erweitert wird.“ Daraus:
   im selben Lauf erweitert werden oder später gespeichert und fortgeführt
   werden können).
 
+**Die KI als zweites Auge für Türen ohne Nummer (Vorschlag, 29.11.2026).**
+Der Projektinhaber fragte, warum die KI die Küchentür und die
+Schlafzimmertür nicht auf dem Foto erkannt habe. Sie bekommt nur die
+vermessenen Nummern und wählt nur aus ihnen; eine Tür ohne Nummer kann sie
+heute nicht melden. Vorschlag: Die Frage bekommt ein Feld „Tür ohne
+Nummer“ (Foto, links, Mitte oder rechts). Das ist ein Hinweis, kein
+Fahrziel: Die Vermessung sieht in dieser Richtung genauer nach und schreibt
+den Grund, warum dort keine Lücke entstand; gefahren wird weiter nur durch
+eine vermessene, vom Fahrwerkzeug geprüfte Öffnung. Wie oft die KI dabei
+Türen sieht, die keine sind, wird an den gespeicherten Runden gemessen,
+bevor es gebaut wird.
+
 ## 4. Schutz ohne Nahsensoren über mehrere Räume
 
 **Geltung heute:** Der Schalter `nahsensoren:=false` gilt laut Konzept §6a

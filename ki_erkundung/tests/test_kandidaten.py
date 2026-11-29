@@ -432,3 +432,24 @@ def test_hinter_der_tuer_mit_offenem_blatt_bleibt_die_tuer(blatt_grad):
     o = gefunden[0]
     assert (o.mitte[0] + stand[0], o.mitte[1] + stand[1]) == pytest.approx((0.0, 0.0), abs=0.06)
     assert o.breite_m == pytest.approx(0.83, abs=0.04)
+
+
+def test_still_verworfene_kanten_stehen_in_der_diagnose_und_aendern_nichts():
+    """KI-R0N (29.11.2026): Lücken unter der Mindestbreite fielen ohne Zeile heraus."""
+    winkel, r = profil(zimmer(tuer=(-0.2, 0.2)))       # 0,40 m: zu schmal
+    stumm = []
+    assert oeffnungen(winkel, r, stumm=stumm) == oeffnungen(winkel, r) == []
+    schmal = [z for z in stumm if z['grund'] == 'zu_schmal']
+    assert schmal, stumm
+    assert schmal[0]['zu_schmal']['breite_m'] == pytest.approx(0.40, abs=0.03)
+    assert abs(schmal[0]['kante'][0]) < 15.0           # Kante voraus, bei der Tür
+    assert schmal[0]['kante'][1] == pytest.approx(2.0, abs=0.1)
+
+
+def test_diagnose_aendert_angebot_und_protokoll_nicht():
+    winkel, r = profil(zimmer() + _kasten(1.0, 1.2, 1.6, 2.0))
+    mit_prot, ohne_prot = [], []
+    mit = oeffnungen(winkel, r, protokoll=mit_prot, stumm=[])
+    ohne = oeffnungen(winkel, r, protokoll=ohne_prot)
+    assert mit == ohne
+    assert mit_prot == ohne_prot

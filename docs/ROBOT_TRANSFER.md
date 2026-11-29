@@ -526,6 +526,13 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 29.11.2026 (spät), ohne Jetson-Wirkung: Auftrag **KI-R0S** (nur
+`vermessung_pruefen.py --alle --still` an gespeicherten Runden; kein Stack,
+kein Sensor, kein Motor). Er holt eine reine Diagnose in
+`ki_erkundung/lotse/kandidaten.py` (Vorgabe aus; Angebot und Protokoll
+unverändert). Neu nur `~/ki_trockenlauf_kir0s/`. KI-R0N lief am 29.11. ab
+17:17 auf `166951f`: nur Rechnen, neu nur `~/ki_trockenlauf_kir0n/`.
+
 Stand 29.11.2026 (nachmittags), ohne Jetson-Wirkung: Auftrag **KI-R0N**
 (nur `vermessung_pruefen.py` an gespeicherten Runden; kein Stack, kein
 Sensor, kein Motor). Neu nur `~/ki_trockenlauf_kir0n/`.

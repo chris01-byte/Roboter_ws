@@ -258,6 +258,20 @@ def test_pruefwerkzeug_nennt_angebotene_und_verworfene_luecken_ohne_bilddaten(tm
     assert vermessung_pruefen.main(['--runden', str(tmp_path / 'leer')]) == 2
 
 
+def test_pruefwerkzeug_nennt_mit_still_die_kanten_ohne_luecke(tmp_path, capsys):
+    """KI-R0N: ``--still`` zeigt Kanten, von denen aus keine Lücke geprüft wurde."""
+    import vermessung_pruefen
+    welt.erzeuge(tmp_path / 'runden', 'gedreht')
+    assert vermessung_pruefen.main(['--runden', str(tmp_path / 'runden')]) == 0
+    ohne = capsys.readouterr().out
+    assert 'Ohne Lücke' not in ohne
+    assert vermessung_pruefen.main(['--runden', str(tmp_path / 'runden'), '--still']) == 0
+    mit = capsys.readouterr().out
+    assert 'Ohne Lücke (Kanten, von denen aus keine Lücke geprüft wurde' in mit
+    assert mit.startswith(ohne.rstrip().rsplit('\n', 1)[0][:200])
+    assert 'bild_' not in mit and 'scan_' not in mit
+
+
 def test_pruefwerkzeug_vergleicht_die_drehwinkel_mit_der_odometrie(tmp_path, capsys):
     """KI-F10: für Lauf 1 aus KI-F11 (Tür im Rundblick 170° daneben statt geradeaus)."""
     import re

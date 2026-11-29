@@ -59,7 +59,7 @@ def _unruhe(oeffnung, ursprung: np.ndarray, anteil: np.ndarray,
             'unruhig': float(np.mean(np.nan_to_num(spanne[faecher]) > 0.3))}
 
 
-def pruefe_runde(runde: Blickrunde, alle: bool = False) -> List[str]:
+def pruefe_runde(runde: Blickrunde, alle: bool = False, still: bool = False) -> List[str]:
     scans = [runde.scan(i) for i in range(len(runde.aufnahmen))]
     if not scans or any(s is None for s in scans):
         return [f'## {runde.name}', '', 'Ohne LiDAR-Scans; nichts zu prüfen.', '']
@@ -68,8 +68,9 @@ def pruefe_runde(runde: Blickrunde, alle: bool = False) -> List[str]:
     winkel, entfernung, ursprung = profil_der_runde(scans, gier, lidar)
     im_stand = bool(np.any(ursprung))
     protokoll: List[dict] = []
+    stumm: Optional[List[dict]] = [] if still else None
     gefunden = oeffnungen(winkel, entfernung, ursprung=ursprung, protokoll=protokoll,
-                          mitten_gleich_m=MITTEN_GLEICH_M)
+                          mitten_gleich_m=MITTEN_GLEICH_M, stumm=stumm)
     echo = echo_statistik(scans, gier, lidar, ursprung) if im_stand else None
     gedreht = math.degrees(float(np.max(np.abs(gier - gier[0])))) if len(gier) else 0.0
     unbeobachtet = float(np.mean(np.isnan(entfernung)))
@@ -151,6 +152,54 @@ def pruefe_runde(runde: Blickrunde, alle: bool = False) -> List[str]:
         if len(einmal) > 25:
             zeilen.append(f'| … | | | {len(einmal) - 25} weitere | | | | | |')
         zeilen.append('')
+    if stumm is not None:
+        zeilen += still_zeilen(stumm)
+    return zeilen
+
+
+STILL_GRUENDE = {
+    'zu_schmal': 'jede Gegenkante zu schmal',
+    'zu_breit': 'jede Gegenkante zu breit',
+    'keine_zweite_kante': 'keine Gegenkante gefunden',
+    'in_einer_oeffnung': 'liegt in einer schon gefundenen Öffnung',
+}
+STILL_ENDE = {'spanne': 'bis 150° gesucht', 'unbeobachtet': 'an Unbeobachtetem',
+              'ende_des_profils': 'Ende des Profils', None: '–'}
+
+
+def still_zeilen(stumm: List[dict], hoechstens: int = 40) -> List[str]:
+    """Kanten, von denen aus keine Lücke geprüft wurde (bis 29.11.2026 ohne Zeile)."""
+    zeilen = ['Ohne Lücke (Kanten, von denen aus keine Lücke geprüft wurde; nur Diagnose):', '']
+    gesehen, liste = set(), []
+    for z in sorted(stumm, key=lambda z: z['kante'][0]):
+        if z['kante'][1] > 6.0:
+            continue
+        schluessel = (round(z['kante'][0]), round(z['kante'][1], 1), z['grund'], z['suchrichtung'])
+        if schluessel not in gesehen:
+            gesehen.add(schluessel)
+            liste.append(z)
+    if not liste:
+        return zeilen[:1] + ['nichts.', '']
+    zeilen += ['| Kante (Richtung / Entfernung) | Suche nach | Grund | Suche endete | '
+               'breiteste zu schmale (Breite, Gegenkante) | schmalste zu breite '
+               '(Breite, Gegenkante) |',
+               '|---|---|---|---|---|---|']
+
+    def gegen(eintrag) -> str:
+        if eintrag is None:
+            return '–'
+        r, d = eintrag['gegenkante']
+        return f'{eintrag["breite_m"]:.2f} m, {r:+.1f}° / {d:.2f} m ({eintrag["schluss"]})'
+
+    for z in liste[:hoechstens]:
+        r, d = z['kante']
+        zeilen.append(f'| {r:+.1f}° / {d:.2f} m | {z["suchrichtung"]} | '
+                      f'{STILL_GRUENDE.get(z["grund"], z["grund"])} | '
+                      f'{STILL_ENDE.get(z["ende"], z["ende"])} | {gegen(z["zu_schmal"])} | '
+                      f'{gegen(z["zu_breit"])} |')
+    if len(liste) > hoechstens:
+        zeilen.append(f'| … {len(liste) - hoechstens} weitere | | | | | |')
+    zeilen.append('')
     return zeilen
 
 
@@ -162,6 +211,9 @@ def main(argv=None) -> int:
     eingabe.add_argument('--bericht', help='Text zusätzlich in diese Datei schreiben')
     eingabe.add_argument('--alle', action='store_true',
                          help='auch verworfene Lücken nennen, die breiter als eine Tür sind')
+    eingabe.add_argument('--still', action='store_true',
+                         help='auch Kanten nennen, von denen aus keine Lücke geprüft wurde '
+                              '(zu schmal, zu breit, keine Gegenkante; nur Diagnose)')
     wahl = eingabe.parse_args(argv)
     ordner = runden_finden(wahl.runden)
     if not ordner:
@@ -181,7 +233,7 @@ def main(argv=None) -> int:
     ]
     for pfad in ordner:
         try:
-            zeilen += pruefe_runde(Blickrunde.lade(pfad), wahl.alle)
+            zeilen += pruefe_runde(Blickrunde.lade(pfad), wahl.alle, wahl.still)
         except (ValueError, OSError, KeyError) as fehler:
             zeilen += [f'## {pfad.name}', '', f'Übersprungen: {fehler}', '']
     text = '\n'.join(zeilen)
