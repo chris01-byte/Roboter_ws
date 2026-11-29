@@ -48,6 +48,9 @@ class Vorbereitung:
     # Neigung der Kamera laut Aufnahme und die, mit der gezeichnet wurde
     # (``Blickrunde.kamera_neigung``)
     kamera_neigung: Optional[dict] = None
+    # Kanten, von denen aus keine Lücke geprüft wurde (``oeffnungen(stumm=…)``);
+    # nur für die Erklärung eines Hinweises „Tür ohne Nummer“
+    stumm: List[dict] = field(default_factory=list)
 
     def bilder_fuer_ki(self, mosaik: bool = False) -> List[bytes]:
         if mosaik:
@@ -80,11 +83,13 @@ class Vorbereitung:
 def bereite_vor(runde: Blickrunde, anzahl_bilder: int = 8,
                 mosaik: bool = False,
                 verlauf: Optional[Sequence[str]] = None,
-                nur_tuerbreit: bool = False) -> Vorbereitung:
+                nur_tuerbreit: bool = False, ohne_nummer: bool = False) -> Vorbereitung:
     """Eine Blickrunde bis zur fertigen Frage aufbereiten.
 
     ``nur_tuerbreit``: die KI darf nur türbreit vermessene Nummern wählen
     (``baue_frage``; Schalter seit KI-F10, Vorgabe aus).
+    ``ohne_nummer``: die KI darf offene Türen ohne Nummer nennen (Hinweis,
+    nie Fahrziel; Schalter seit 29.11.2026, Vorgabe aus).
     """
     scans = [runde.scan(i) for i in range(len(runde.aufnahmen))]
     if not scans or any(s is None for s in scans):
@@ -99,8 +104,9 @@ def bereite_vor(runde: Blickrunde, anzahl_bilder: int = 8,
     # Drehung über das Raster von der Antriebsmitte aus (siehe blickrunde).
     winkel, entfernung, ursprung = profil_der_runde(scans, gier, boden_lidar)
     protokoll: List[dict] = []
+    stumm: List[dict] = []
     gefunden = oeffnungen(winkel, entfernung, ursprung=ursprung, protokoll=protokoll,
-                          mitten_gleich_m=MITTEN_GLEICH_M)
+                          mitten_gleich_m=MITTEN_GLEICH_M, stumm=stumm)
 
     marken_je_bild = {}
     fotos = []
@@ -119,7 +125,7 @@ def bereite_vor(runde: Blickrunde, anzahl_bilder: int = 8,
                        drehsinn=auswahl['drehsinn'], verlauf=verlauf,
                        als_mosaik=mosaik, schritt_grad=360.0 / anzahl_bilder,
                        vollstaendig=auswahl['vollstaendig'], am_rand=am_rand,
-                       nur_tuerbreit=nur_tuerbreit)
+                       nur_tuerbreit=nur_tuerbreit, ohne_nummer=ohne_nummer)
     return Vorbereitung(
         name=runde.name, auswahl=auswahl,
         guete_min=float(np.min(guete)) if len(guete) else 0.0,
@@ -128,7 +134,102 @@ def bereite_vor(runde: Blickrunde, anzahl_bilder: int = 8,
         kamera_winkel_grad=kamera.oeffnungswinkel_grad(),
         ursprung=(float(ursprung[0]), float(ursprung[1])), protokoll=protokoll,
         gier_ende_rad=float(gier[-1]) if len(gier) else None,
-        kamera_neigung=runde.kamera_neigung())
+        kamera_neigung=runde.kamera_neigung(), stumm=stumm)
+
+
+# Anteil der Bildbreite je Seite, von der Bildmitte aus (links = positive Richtung)
+SEITE_ANTEIL = {'links': (1.0 / 6.0, 0.5), 'mitte': (-1.0 / 6.0, 1.0 / 6.0),
+                'rechts': (-0.5, -1.0 / 6.0)}
+GRUND_KURZ = {
+    'zu_flach': 'dahinter zu wenig freie Tiefe', 'blick_zu_flach': 'Blick zu flach',
+    'entfernung': 'zu nah oder zu weit', 'ueberdeckt': 'von einer anderen Lücke überdeckt',
+    'verkehrt': 'Kanten verkehrt herum',
+    'schmalere_gewaehlt': 'von derselben Kante aus gab es eine schmalere',
+    'nur_bis_zur_blattspitze': 'reicht nur bis zur Spitze eines Türblatts',
+    'blatt_im_weg': 'das Türblatt steht im Weg', 'zu_viele': 'zu viele Öffnungen',
+    'zu_schmal': 'jede Gegenkante zu schmal', 'zu_breit': 'jede Gegenkante zu breit',
+    'keine_zweite_kante': 'keine Gegenkante gefunden',
+    'in_einer_oeffnung': 'liegt in einer schon gefundenen Öffnung',
+}
+
+
+def _im_bereich(grad: float, von: float, bis: float) -> bool:
+    mitte = (von + bis) / 2.0
+    return abs((grad - mitte + 180.0) % 360.0 - 180.0) <= (bis - von) / 2.0
+
+
+def hinweis_erklaeren(vorbereitung: Vorbereitung, hinweis: dict,
+                      rand_grad: float = 5.0, hoechstens: int = 3) -> Optional[dict]:
+    """Was die Vermessung dort sah, wo die KI eine Tür ohne Nummer sieht.
+
+    Nur zur Diagnose: Der Hinweis wird nie zu einem Fahrziel. Rückgabe:
+    Richtungsbereich (Grad im Standpunktrahmen, wie die Nummern), Nummern, die
+    dort schon liegen, und die nächsten dort verworfenen Lücken und Kanten
+    mit Grund; ``None``, wenn es das Foto nicht gibt.
+    """
+    eintrag = next((b for b in vorbereitung.auswahl['bilder']
+                    if int(b['bild']) == int(hinweis.get('bild', -1))), None)
+    anteil = SEITE_ANTEIL.get(hinweis.get('seite'))
+    if eintrag is None or anteil is None:
+        return None
+    breite = float(vorbereitung.kamera_winkel_grad[0] or 63.9)
+    mitte = math.degrees(eintrag['gier_rad'])
+    von = mitte + anteil[0] * breite - rand_grad
+    bis = mitte + anteil[1] * breite + rand_grad
+    angeboten = [int(o.nr) for o in vorbereitung.oeffnungen
+                 if _im_bereich(o.richtung_grad, von, bis)]
+    verworfen = sorted(
+        ({'breite_m': z['breite_m'], 'richtung_grad': z['richtung_grad'],
+          'entfernung_m': z['entfernung_m'], 'grund': z['ergebnis'],
+          'tiefe_m': z.get('tiefe_m')}
+         for z in vorbereitung.protokoll
+         if z.get('ergebnis') != 'angeboten'
+         and z.get('richtung_grad') is not None
+         and _im_bereich(z['richtung_grad'], von, bis)),
+        key=lambda z: z['entfernung_m'])
+    ohne_luecke = sorted(
+        ({'richtung_grad': z['kante'][0], 'entfernung_m': z['kante'][1], 'grund': z['grund'],
+          'breiteste_zu_schmal_m': (z['zu_schmal'] or {}).get('breite_m')}
+         for z in vorbereitung.stumm if _im_bereich(z['kante'][0], von, bis)),
+        key=lambda z: z['entfernung_m'])
+    # dieselbe Lücke aus beiden Durchlaufrichtungen nur einmal
+    einmal, gesehen = [], set()
+    for z in verworfen:
+        schluessel = (round(z['richtung_grad'] / 2.0), round(z['breite_m'], 1), z['grund'])
+        if schluessel not in gesehen:
+            gesehen.add(schluessel)
+            einmal.append(z)
+    return {'bild': int(hinweis['bild']), 'seite': hinweis['seite'],
+            'von_grad': round(von, 1), 'bis_grad': round(bis, 1),
+            'angeboten': angeboten, 'verworfen': einmal[:hoechstens],
+            'ohne_luecke': ohne_luecke[:hoechstens]}
+
+
+def hinweis_text(h: dict) -> str:
+    """Eine Zeile zu einem Hinweis „Tür ohne Nummer“ (nur Maße vom Roboter aus)."""
+    def zahl(wert, stellen=2):
+        return f'{wert:.{stellen}f}'.replace('.', ',')
+    teile = [f'Tür ohne Nummer laut KI: B{h["bild"]} {h["seite"]} '
+             f'(Richtung {h["von_grad"]:+.0f}° bis {h["bis_grad"]:+.0f}°).']
+    if h['angeboten']:
+        teile.append('Dort liegt schon Nr. ' + ', '.join(map(str, h['angeboten'])) + '.')
+    if h['verworfen']:
+        teile.append('Dort verworfen: ' + '; '.join(
+            f'{zahl(z["breite_m"])} m breit in {zahl(z["entfernung_m"], 1)} m, '
+            f'{z["richtung_grad"]:+.0f}° ({GRUND_KURZ.get(z["grund"], z["grund"])}'
+            + (f', frei {zahl(z["tiefe_m"])} m' if z.get('tiefe_m') is not None
+               and z['grund'] == 'zu_flach' else '') + ')'
+            for z in h['verworfen']) + '.')
+    if h['ohne_luecke']:
+        teile.append('Kanten ohne Lücke: ' + '; '.join(
+            f'{z["richtung_grad"]:+.0f}° in {zahl(z["entfernung_m"], 1)} m '
+            f'({GRUND_KURZ.get(z["grund"], z["grund"])}'
+            + (f', breiteste {zahl(z["breiteste_zu_schmal_m"])} m'
+               if z.get('breiteste_zu_schmal_m') is not None else '') + ')'
+            for z in h['ohne_luecke']) + '.')
+    if not (h['angeboten'] or h['verworfen'] or h['ohne_luecke']):
+        teile.append('Dort hat die Vermessung keine Kante gefunden.')
+    return ' '.join(teile)
 
 
 def neigung_text(neigung: Optional[dict]) -> str:
@@ -164,8 +265,13 @@ def befrage(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
     if roh.fehler is None:
         pruefung = pruefe(roh.text, vorbereitung.frage.angeboten,
                           vorbereitung.frage.waehlbar,
-                          getattr(vorbereitung.frage, 'nicht_tuerbreit', ()))
+                          getattr(vorbereitung.frage, 'nicht_tuerbreit', ()),
+                          anzahl_bilder=len(vorbereitung.auswahl['bilder']))
         eintrag['pruefung'] = pruefung.als_dict()
+        # Hinweise „Tür ohne Nummer“ mit dem, was die Vermessung dort sah;
+        # sie ändern nichts an Wahl und Nachmessen.
+        eintrag['ohne_nummer'] = [e for e in (hinweis_erklaeren(vorbereitung, h)
+                                              for h in pruefung.ohne_nummer) if e]
         eintrag['nachmessen'] = (wahl_nachmessen(pruefung.wahl, vorbereitung.oeffnungen)
                                  if pruefung.gueltig else None)
     return eintrag

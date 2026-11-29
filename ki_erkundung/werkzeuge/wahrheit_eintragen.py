@@ -84,6 +84,8 @@ def main(argv=None) -> int:
         'ausgaenge': sorted(set(wahl.ausgaenge)),
         # Von hier aus gibt es einen offenen Ausgang, den der Laser erreichen kann.
         'ausgang_sichtbar': bool(wahl.ausgaenge) or wahl.ausgang_ohne_nummer == 'ja',
+        # Seit 29.11.2026 eigens: eine offene Tür ohne Nummer (für den Hinweis der KI)
+        'ausgang_ohne_nummer': wahl.ausgang_ohne_nummer == 'ja',
         'arten': {str(nr): art for nr, art in sorted(arten.items())},
         'raum': wahl.raum,
         'bemerkung': wahl.bemerkung,

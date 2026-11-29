@@ -47,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse import SCHEMA_VERSION  # noqa: E402
-from lotse.ablauf import befrage, bereite_vor, neigung_text  # noqa: E402
+from lotse.ablauf import befrage, bereite_vor, hinweis_text, neigung_text  # noqa: E402
 from lotse.blickrunde import Blickrunde, runden_finden  # noqa: E402
 from lotse.ki_rechner import STANDARD_URL, modelle  # noqa: E402
 from lotse.wahl import (ARTEN_TEXT, einzeilig, standpunkt_in_der_karte,  # noqa: E402
@@ -160,6 +160,9 @@ def eingabe() -> argparse.ArgumentParser:
     e.add_argument('--nur-tuerbreit', action='store_true',
                    help='die KI darf nur türbreit vermessene Nummern wählen (0,65 bis '
                         '0,95 m; Schalter seit KI-F10, Vorgabe aus)')
+    e.add_argument('--tuer-ohne-nummer', action='store_true',
+                   help='die KI darf zusätzlich offene Türen ohne Nummer nennen (Foto und '
+                        'Seite); nur ein Hinweis, nie ein Fahrziel (seit 29.11.2026, Vorgabe aus)')
     return e
 
 
@@ -226,7 +229,8 @@ def _waehle(wahl, ende: Ende) -> int:
         return RC_RUNDE
     beginn = time.monotonic()
     try:
-        vorbereitung = bereite_vor(runde, wahl.bilder, nur_tuerbreit=wahl.nur_tuerbreit)
+        vorbereitung = bereite_vor(runde, wahl.bilder, nur_tuerbreit=wahl.nur_tuerbreit,
+                                   ohne_nummer=wahl.tuer_ohne_nummer)
     except (ValueError, OSError, KeyError) as fehler:
         print(f'Blickrunde {runde.name} nicht aufzubereiten: {fehler}')
         return RC_RUNDE
@@ -306,6 +310,7 @@ def _waehle(wahl, ende: Ende) -> int:
     protokoll = {'schema_version': SCHEMA_VERSION, 'erzeugt_unix': round(jetzt, 1),
                  'runde': runde.name, 'modell': modell, 'ueber_ros': wahl.ueber_ros,
                  'nur_tuerbreit': wahl.nur_tuerbreit,
+                 'tuer_ohne_nummer': wahl.tuer_ohne_nummer,
                  'vorbereitung': vorbereitung.als_dict(), 'antworten': antworten}
     try:
         daten = wahl_aufschreiben(vorbereitung, letzte, standpunkt, jetzt_s=jetzt,
@@ -331,6 +336,8 @@ def _waehle(wahl, ende: Ende) -> int:
             print(f'Begründung der KI: {einzeilig(pruefung["begruendung"])}')
         if pruefung.get('gefahren'):
             print(f'Gefahren laut KI: {einzeilig(", ".join(map(str, pruefung["gefahren"])))}')
+        for hinweis in letzte.get('ohne_nummer') or []:
+            print(hinweis_text(hinweis))
     print(f'Protokoll: {protokoll_pfad}')
     if daten is None:
         print(f'Keine Wahl: {ablehnung}.')

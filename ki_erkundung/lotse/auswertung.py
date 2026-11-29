@@ -308,9 +308,37 @@ def werte_aus(runden: Sequence[dict], wahrheiten: Dict[str, dict]) -> dict:
             'K0-5_anteil_gleich': _anteil(gleich, verglichen),
             'einordnung_richtig': art_richtig, 'einordnung_gesamt': art_gesamt,
             'je_runde': zeilen,
+            'ohne_nummer': _hinweise_ohne_nummer(
+                [(r, a) for r, a in erhalten if a.get('wiederholung', 0) == 0], wahrheiten),
         }
         je_modell[modell]['bestanden'] = _bestanden(je_modell[modell], vermessung)
     return {'vermessung': vermessung, 'modelle': je_modell, 'schwellen': SCHWELLEN}
+
+
+def _hinweise_ohne_nummer(erste: Sequence[Tuple[dict, dict]],
+                          wahrheiten: Dict[str, dict]) -> dict:
+    """Hinweise „Tür ohne Nummer“ gegen die Angabe des Menschen (seit 29.11.2026).
+
+    Gezählt wird je Runde die erste gültige Antwort, nur wo der Mensch eigens
+    angegeben hat, ob es von dort eine offene Tür ohne Nummer gibt
+    (``ausgang_ohne_nummer`` in ``wahrheit.json``). Nur Messung, kein Kriterium.
+    """
+    werte = {'runden_mit_hinweis': 0, 'treffer': 0, 'falsch': 0, 'verpasst': 0,
+             'richtig_keiner': 0, 'ohne_angabe': 0}
+    for r, a in erste:
+        p = a.get('pruefung') or {}
+        if not p.get('gueltig'):
+            continue
+        hinweis = bool(p.get('ohne_nummer'))
+        werte['runden_mit_hinweis'] += hinweis
+        wahr = (wahrheiten.get(r['name']) or {}).get('ausgang_ohne_nummer')
+        if wahr is None:
+            werte['ohne_angabe'] += 1
+        elif hinweis:
+            werte['treffer' if wahr else 'falsch'] += 1
+        else:
+            werte['verpasst' if wahr else 'richtig_keiner'] += 1
+    return werte
 
 
 def _bestanden(m: dict, vermessung: dict) -> Dict[str, Optional[bool]]:
@@ -421,8 +449,15 @@ def bericht(auswertung: dict) -> str:
             f'Paaren getrennter Aufnahmen | {_urteil(b["K0-5"])} |',
             f'| Einordnung der Nummern | richtig {m["einordnung_richtig"]} von '
             f'{m["einordnung_gesamt"]} | nur Messung |',
-            '',
         ]
+        h = m.get('ohne_nummer')
+        if h and (h['runden_mit_hinweis'] or h['treffer'] + h['verpasst'] + h['falsch']):
+            zeilen.append(
+                f'| Hinweis „Tür ohne Nummer“ | in {h["runden_mit_hinweis"]} Runden; gegen '
+                f'die Angabe des Menschen: Treffer {h["treffer"]}, falsch {h["falsch"]}, '
+                f'verpasst {h["verpasst"]}, richtig keiner {h["richtig_keiner"]}, ohne '
+                f'Angabe {h["ohne_angabe"]} | nur Messung |')
+        zeilen.append('')
         if m['je_runde']:
             im_foto = {True: 'ja', False: 'nur in der Skizze', None: '–'}
             zeilen += ['| Runde | Wahl | Urteil | Ausgang im Foto |', '|---|---|---|---|']

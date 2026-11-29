@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lotse import SCHEMA_VERSION  # noqa: E402
-from lotse.ablauf import befrage, bereite_vor, neigung_text  # noqa: E402
+from lotse.ablauf import befrage, bereite_vor, hinweis_text, neigung_text  # noqa: E402
 from lotse.blickrunde import Blickrunde, runden_finden  # noqa: E402
 from lotse.ki_rechner import STANDARD_URL, modelle, umgebung  # noqa: E402
 from ros_ende import Ende, ros_beenden, ros_starten  # noqa: E402
@@ -77,6 +77,10 @@ def main(argv=None) -> int:
     eingabe.add_argument('--nur-tuerbreit', action='store_true',
                          help='die KI darf nur türbreit vermessene Nummern wählen (0,65 '
                               'bis 0,95 m; Schalter seit KI-F10, Vorgabe aus)')
+    eingabe.add_argument('--tuer-ohne-nummer', action='store_true',
+                         help='die KI darf zusätzlich offene Türen ohne Nummer nennen '
+                              '(Foto und Seite); nur ein Hinweis an die Vermessung, nie '
+                              'ein Fahrziel (Schalter seit 29.11.2026, Vorgabe aus)')
     eingabe.add_argument('--nur-markieren', action='store_true',
                          help='nicht fragen, nur aufbereiten')
     wahl = eingabe.parse_args(argv)
@@ -143,6 +147,7 @@ def _trockenlauf(wahl, ende: Ende) -> int:
             'mosaik': wahl.mosaik, 'kontext': wahl.kontext,
             'denken': wahl.denken, 'ueber_ros': wahl.ueber_ros,
             'nur_tuerbreit': wahl.nur_tuerbreit,
+            'tuer_ohne_nummer': wahl.tuer_ohne_nummer,
             # Fassung des Dienstes und Kennung jedes Modells: Der Name allein
             # sagt nach einem Update nicht mehr, womit geantwortet wurde.
             'umgebung': umgebungen,
@@ -157,7 +162,8 @@ def _trockenlauf(wahl, ende: Ende) -> int:
         try:
             vorbereitung = bereite_vor(Blickrunde.lade(pfad), wahl.bilder,
                                        mosaik=wahl.mosaik,
-                                       nur_tuerbreit=wahl.nur_tuerbreit)
+                                       nur_tuerbreit=wahl.nur_tuerbreit,
+                                       ohne_nummer=wahl.tuer_ohne_nummer)
         except (ValueError, OSError, KeyError) as fehler:
             print(f'{pfad.name}: übersprungen ({fehler})', file=sys.stderr)
             ergebnis['runden'].append({'name': pfad.name, 'fehler': str(fehler),
@@ -202,6 +208,8 @@ def _trockenlauf(wahl, ende: Ende) -> int:
                               f'{meta.get("prompt_eval_count")} Teile)'
                               if 'load_s' in meta else '')
                     print(f'  {modell} #{nummer + 1}: {kurz}, {antwort["dauer_s"]} s{zeiten}')
+                    for hinweis in antwort.get('ohne_nummer') or []:
+                        print(f'    {hinweis_text(hinweis)}')
         ergebnis['runden'].append(eintrag)
         with open(ausgabe / 'ergebnis.json', 'w', encoding='utf-8') as datei:
             json.dump(ergebnis, datei, indent=1, ensure_ascii=False)

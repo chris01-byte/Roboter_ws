@@ -14,12 +14,13 @@ import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
-from .frage import ARTEN, ARTEN_AUSGANG
+from .frage import ARTEN, ARTEN_AUSGANG, SEITEN
 from .kandidaten import Oeffnung
 
 MAX_TEXT = 400
 MAX_RAUM = 40
 MAX_GEFAHREN = 5
+MAX_OHNE_NUMMER = 4
 
 
 @dataclass
@@ -39,6 +40,9 @@ class Pruefung:
     # wird: Sonst ist eine verworfene Fensterwahl in der Auswertung nicht mehr
     # zu sehen (zweite Gegenprüfung Schritt 3).
     genannt: Optional[int] = None
+    # Hinweis „Tür ohne Nummer“: je Eintrag {'bild': n, 'seite': ...}. Nur ein
+    # Hinweis an die Vermessung, nie ein Fahrziel (29.11.2026).
+    ohne_nummer: List[dict] = field(default_factory=list)
 
     def als_dict(self) -> dict:
         return {
@@ -48,6 +52,7 @@ class Pruefung:
             'raum': self.raum, 'begruendung': self.begruendung,
             'gefahren': self.gefahren, 'fehler': self.fehler,
             'toleriert': self.toleriert, 'genannt': self.genannt,
+            'ohne_nummer': [dict(h) for h in self.ohne_nummer],
         }
 
 
@@ -103,7 +108,8 @@ def _nummer(wert) -> Optional[int]:
 
 def pruefe(antwort_text, angeboten: Sequence[int],
            waehlbar: Optional[Sequence[int]] = None,
-           nicht_tuerbreit: Sequence[int] = ()) -> Pruefung:
+           nicht_tuerbreit: Sequence[int] = (),
+           anzahl_bilder: Optional[int] = None) -> Pruefung:
     """Antworttext gegen die angebotenen Nummern prüfen.
 
     ``waehlbar``: die Nummern, die in einem Foto stehen. Wählt die KI eine
@@ -111,6 +117,8 @@ def pruefe(antwort_text, angeboten: Sequence[int],
     ``nicht_tuerbreit``: mit dem Schalter ``nur_tuerbreit`` die Nummern im
     Foto, die nicht türbreit vermessen sind; ihre Wahl wird verworfen
     (Fehler ``wahl_nicht_tuerbreit``).
+    ``anzahl_bilder``: Zahl der Fotos; ein Hinweis „Tür ohne Nummer“ auf ein
+    Foto, das es nicht gibt, wird verworfen (die Antwort bleibt gültig).
     """
     angeboten = [int(n) for n in angeboten]
     objekt, umrahmt = _json_objekt(antwort_text)
@@ -190,7 +198,38 @@ def pruefe(antwort_text, angeboten: Sequence[int],
     if isinstance(gefahren, list):
         ergebnis.gefahren = [str(g).strip()[:120] for g in gefahren
                              if isinstance(g, str) and g.strip()][:MAX_GEFAHREN]
+    _ohne_nummer(objekt.get('tuer_ohne_nummer'), anzahl_bilder, ergebnis)
     return ergebnis
+
+
+def _ohne_nummer(roh, anzahl_bilder: Optional[int], ergebnis: Pruefung) -> None:
+    """Hinweise „Tür ohne Nummer“ lesen. Sie ändern nie die Wahl oder die Gültigkeit.
+
+    Fehlt das Feld (ältere Fassung der Frage), gibt es keinen Hinweis. Ein
+    unlesbarer Eintrag wird hingenommen und weggelassen.
+    """
+    if roh is None:
+        return
+    if not isinstance(roh, list):
+        ergebnis.toleriert.append('ohne_nummer_unlesbar')
+        return
+    for eintrag in roh:
+        bild = _nummer(eintrag.get('bild')) if isinstance(eintrag, dict) else None
+        if isinstance(eintrag, dict) and bild is None and isinstance(eintrag.get('bild'), str):
+            text = eintrag['bild'].strip().upper()      # „B3“ statt 3
+            bild = _nummer(text[1:]) if text.startswith('B') else None
+        seite = eintrag.get('seite') if isinstance(eintrag, dict) else None
+        seite = seite.strip().lower() if isinstance(seite, str) else seite
+        if (bild is None or bild < 1 or (anzahl_bilder and bild > anzahl_bilder)
+                or seite not in SEITEN):
+            ergebnis.toleriert.append('ohne_nummer_unlesbar')
+            continue
+        hinweis = {'bild': bild, 'seite': seite}
+        if hinweis not in ergebnis.ohne_nummer:
+            ergebnis.ohne_nummer.append(hinweis)
+    if len(ergebnis.ohne_nummer) > MAX_OHNE_NUMMER:
+        ergebnis.toleriert.append('ohne_nummer_zu_viele')
+        del ergebnis.ohne_nummer[MAX_OHNE_NUMMER:]
 
 
 def wahl_nachmessen(wahl: Optional[int], oeffnungen: Sequence[Oeffnung]) -> Optional[str]:

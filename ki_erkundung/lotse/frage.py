@@ -23,6 +23,8 @@ ARTEN = ('tuer_offen', 'tuer_geschlossen', 'durchgang', 'fenster', 'glas', 'spie
 # Nur durch diese Arten darf die KI den Roboter schicken.
 ARTEN_AUSGANG = ('tuer_offen', 'durchgang')
 ROBOTER_BREITE_M = 0.46
+# Seiten eines Fotos für den Hinweis „Tür ohne Nummer“ (seit 29.11.2026)
+SEITEN = ('links', 'mitte', 'rechts')
 
 SYSTEM = (
     'Du bist der Lotse eines fahrenden Haushaltsroboters. Der Roboter '
@@ -39,6 +41,8 @@ SYSTEM = (
 # Muster abschreibt, wählt nichts (KI-F9, Lauf 2, schrieb das alte Beispiel ab).
 ANTWORTMUSTER = ('{"kandidaten": [{"nr": 0, "art": "ART", "sicherheit": 0.0}], '
                  '"begruendung": "SATZ", "wahl": null, "raum": "RAUM", "gefahren": []}')
+# Mit dem Schalter „Tür ohne Nummer“ (seit 29.11.2026, Vorgabe aus)
+ANTWORTMUSTER_OHNE_NUMMER = ANTWORTMUSTER[:-1] + ', "tuer_ohne_nummer": []}'
 
 
 @dataclass
@@ -55,6 +59,8 @@ class Frage:
     # Mit ``nur_tuerbreit`` (KI-F10): im Foto, aber nicht türbreit vermessen,
     # also nicht wählbar. Leer ohne den Schalter.
     nicht_tuerbreit: List[int] = field(default_factory=list)
+    # Zahl der Fotos (für den Hinweis „Tür ohne Nummer“: B1 bis Bn)
+    anzahl_bilder: int = 0
 
 
 def richtung_text(grad: float) -> str:
@@ -70,7 +76,8 @@ def richtung_text(grad: float) -> str:
 
 
 def antwortschema(angeboten: Sequence[int],
-                  waehlbar: Optional[Sequence[int]] = None) -> dict:
+                  waehlbar: Optional[Sequence[int]] = None,
+                  anzahl_bilder: int = 1, ohne_nummer: bool = False) -> dict:
     """JSON-Schema der Antwort; ``wahl`` lässt nur wählbare Nummern zu.
 
     Wählbar sind die angebotenen Nummern, die in einem Foto stehen. Eine
@@ -79,7 +86,7 @@ def antwortschema(angeboten: Sequence[int],
     nummern = [int(n) for n in (angeboten if waehlbar is None else waehlbar)]
     # Reihenfolge der Felder = Reihenfolge, in der das Modell schreibt: erst
     # jede Nummer einordnen, dann begründen, dann wählen.
-    return {
+    schema = {
         'type': 'object',
         'properties': {
             'kandidaten': {
@@ -101,6 +108,23 @@ def antwortschema(angeboten: Sequence[int],
         },
         'required': ['kandidaten', 'begruendung', 'wahl', 'raum', 'gefahren'],
     }
+    if ohne_nummer:
+        # Hinweis seit 29.11.2026 (KI-R0): eine offene Tür im Foto, an der
+        # keine Nummer steht. Nur ein Hinweis, nie ein Fahrziel.
+        schema['properties']['tuer_ohne_nummer'] = {
+            'type': 'array',
+            'items': {
+                'type': 'object',
+                'properties': {
+                    'bild': {'type': 'integer',
+                             'enum': list(range(1, max(1, int(anzahl_bilder)) + 1))},
+                    'seite': {'type': 'string', 'enum': list(SEITEN)},
+                },
+                'required': ['bild', 'seite'],
+            },
+        }
+        schema['required'].append('tuer_ohne_nummer')
+    return schema
 
 
 def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
@@ -110,7 +134,7 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
                schritt_grad: Optional[float] = None,
                vollstaendig: bool = True,
                am_rand: Optional[Dict[int, List[int]]] = None,
-               nur_tuerbreit: bool = False) -> Frage:
+               nur_tuerbreit: bool = False, ohne_nummer: bool = False) -> Frage:
     """Die Frage für eine Blickrunde bauen.
 
     ``nur_tuerbreit`` (Schalter seit KI-F10, Vorgabe aus): Wählbar sind nur
@@ -126,6 +150,10 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
     (für Modelle, die nur ein Bild je Frage annehmen).
     ``vollstaendig``: Falsch, wenn sich der Roboter nicht ganz herumgedreht
     hat (im Stand aufgenommen oder Teilschwenk); die Frage sagt das dann.
+    ``ohne_nummer`` (Schalter seit 29.11.2026, Vorgabe aus): Die KI darf
+    zusätzlich offene Türen ohne Nummer nennen (Foto und Seite). Ein Hinweis an
+    die Vermessung, nie ein Fahrziel; ohne den Schalter bleibt die Frage
+    byte-gleich.
     """
     schritt = round(schritt_grad if schritt_grad else 360 / max(1, anzahl_bilder))
     herum = 'gegen den Uhrzeigersinn' if drehsinn >= 0 else 'im Uhrzeigersinn'
@@ -252,6 +280,17 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
         '5. Nenne Gefahren für einen fahrenden Roboter, die du siehst '
         '(gefahren), zum Beispiel Treppe, Kabel am Boden, Glas. Sonst eine '
         'leere Liste.',
+    ]
+    if ohne_nummer:
+        zeilen.append(
+            '6. Siehst du in einem Foto eine offene Tür oder einen offenen Durchgang, '
+            'an dem keine Nummer steht? Dann nenne je solche Stelle das Foto und die '
+            'Seite im Foto (tuer_ohne_nummer: bild = Nummer des Fotos, zum Beispiel 3 '
+            'für B3; seite = links, mitte oder rechts). Sonst eine leere Liste. Das ist '
+            'nur ein Hinweis: Der Roboter fährt dort nicht hin, er misst an dieser '
+            'Stelle nach. Ein Fenster, ein Spiegel, ein Schrank oder eine Lücke '
+            'zwischen Möbeln ist keine Tür.')
+    zeilen += [
         '',
         'Bisheriger Verlauf an diesem Standpunkt: '
         + ('; '.join(verlauf) if verlauf else 'keiner.'),
@@ -259,8 +298,9 @@ def baue_frage(oeffnungen: Sequence[Oeffnung], anzahl_bilder: int,
         'Antwortmuster (nur die Form: je Nummer aus der Tabelle ein Eintrag in '
         'kandidaten; die 0 und die großgeschriebenen Wörter durch deine Angaben '
         'ersetzen):',
-        ANTWORTMUSTER,
+        ANTWORTMUSTER_OHNE_NUMMER if ohne_nummer else ANTWORTMUSTER,
     ]
     return Frage(system=SYSTEM, text='\n'.join(zeilen),
-                 schema=antwortschema(angeboten, waehlbar), angeboten=angeboten,
-                 waehlbar=waehlbar, nicht_tuerbreit=nicht_tuerbreit)
+                 schema=antwortschema(angeboten, waehlbar, anzahl_bilder, ohne_nummer),
+                 angeboten=angeboten, waehlbar=waehlbar, nicht_tuerbreit=nicht_tuerbreit,
+                 anzahl_bilder=int(anzahl_bilder))
