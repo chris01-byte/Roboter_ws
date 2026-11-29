@@ -1,5 +1,17 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (abends): KI-R0N ausgewertet – warum die Türen keine Nummer
+bekamen** (Archiv [20261129-kir0n-nachgerechnet](archiv/20261129-kir0n-nachgerechnet/)):
+- Die Schlafzimmertür scheiterte an der Tiefenregel (0,37 und 0,47 m frei;
+  der Schrank steht etwa 20 cm hinter der Schwelle).
+- Die Tiefenregel trennt allein nicht: 28 Lücken wegen Tiefe verworfen, 13
+  davon zwischen 0,34 und 0,63 m, darunter die Schlafzimmertür und
+  Unbekanntes. Es braucht Merkmale einer Tür (Vereinbarung 3.10).
+- Tür A und die Küchentür (68,5 cm) stehen gar nicht im Protokoll: Lücken
+  unter 0,55 m Messbreite und Kanten ohne Gegenkante fallen ohne Zeile
+  heraus. Vermutung für die Küchentür: zu schmal gemessen.
+**Kein offener Auftrag.**
+
 **29.11.2026 (abends): zwei Grundsätze vereinbart** (Projektinhaber, nach
 KI-R0; [RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) 3.10):
 - **Allgemein statt an den Flur angepasst:** „Ist das eine Tür?“ (Laser und
@@ -2413,8 +2425,12 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Den [Auftrag KI-R0N](AUFTRAG.md) am Jetson ausführen lassen, sobald
-Christopher ihn übergibt: `vermessung_pruefen.py --alle` an den sieben
-Runden von KI-R0, ohne Stack, Sensoren, Motoren und KI. Danach die Regel,
-an der die Türen scheiterten, hier an nachgestellten Runden verbessern
-(Schritt S2 des Entwurfs), mit der Küchentür (68,5 cm) als neuem Fall.
+Hier, ohne Roboter, Schritt S2 nach den Grundsätzen vom 29.11.2026
+([RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) 3.10): (1) das Protokoll der
+Vermessung nennt auch die Lücken, die heute ohne Zeile herausfallen (zu
+schmal, keine Gegenkante); (2) „Ist das eine Tür?“ getrennt von „Kann er
+hinein?“: eine Lücke mit Merkmalen einer Tür bekommt trotz wenig Tiefe eine
+Nummer mit Vermerk, das Fahrwerkzeug bleibt so streng wie heute; (3)
+vorab festgelegte Prüfung an künstlichen Zufallszimmern mit Schrank hinter
+der Tür, schmalen Türen, Nischen und Möbellücken. Danach am Jetson ein
+Nachrechnen an allen gespeicherten Runden mit Angaben des Menschen.

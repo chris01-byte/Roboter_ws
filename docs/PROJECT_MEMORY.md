@@ -2529,3 +2529,12 @@ dann halt manuell nachfahren kann und die Karte dann erweitert wird.“
 Vereinbart als Teil von Stufe KI-4 (Hilferuf); offen: Handsteuerung im
 Stack der KI-Linie, Karte über einen Neustart. Einzelheiten:
 `ki_erkundung/RAUM_FUER_RAUM.md` 3.10.
+
+**Nachtrag 29.11.2026 (abends) – KI-R0N, Befund zur Vermessung:** Die
+Schlafzimmertür (Schrank etwa 20 cm hinter der Schwelle) fiel an der
+Tiefenregel. Die Tiefe allein trennt Türen nicht von Möbeln und Nischen (13
+von 28 verworfenen Lücken zwischen 0,34 und 0,63 m frei). Lücken, die
+schmaler als 0,55 m gemessen werden, und Kanten ohne Gegenkante fallen ohne
+Protokollzeile heraus; so blieben Tür A und die Küchentür (68,5 cm)
+unerklärt. Regel daraus: **Ein Filter, der etwas verwirft, schreibt eine
+Zeile.** Sonst ist ein Fehler nicht messbar.
