@@ -2547,3 +2547,12 @@ Scharnierseite geht der Rahmen ohne Sprung in das Blatt über; die
 Vermessung kennt ein Blatt bisher nur, wenn es den zweiten Pfosten
 verdeckt. Allgemeine Regel als nächster Bauschritt (nach Prüfung an
 künstlichen Zimmern, nicht am Flur zugeschnitten).
+
+**Nachtrag 29.11.2026 (Nacht) – Hinweis „Tür ohne Nummer“ gemessen
+(KI-R0S Teil B):** An 34 gespeicherten Runden blieb die Wahl der KI mit dem
+Schalter gleich (34 von 34). Die KI nannte 3 von 4 übersehenen Türen
+(Tür A, Küchentür an zwei Plätzen; nicht das Schlafzimmer), mit einem
+Hinweis auf eine schon nummerierte Öffnung und sonst keinem. Aber die
+Einordnung der Nummern fiel von 27 auf 16 richtige von 50. Regel: Ein
+zusätzlicher Satz in der Frage wirkt auch auf andere Teile der Antwort;
+deshalb bleibt der Schalter aus, bis die Ursache gemessen ist.

@@ -1,5 +1,20 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (Nacht): KI-R0S Teil B ausgewertet – der Hinweis „Tür ohne
+Nummer“ an 34 gespeicherten Runden** (Archiv
+[20261129-kir0s-kanten-und-hinweis](archiv/20261129-kir0s-kanten-und-hinweis/)):
+- Die Wahl der KI blieb mit dem Schalter in 34 von 34 Runden gleich.
+- Die KI nannte Tür A (p2) und die Küchentür (p4, p5) als Tür ohne Nummer:
+  3 von 4 Szenen, in denen Christopher eine offene Tür ohne Nummer sah; die
+  Schlafzimmertür (p6, p7) nannte sie nicht. Ein vierter Hinweis lag auf
+  einer schon nummerierten Öffnung; in den übrigen 29 Runden keiner.
+- **Nebenwirkung:** Die Einordnung der Nummern war mit dem Schalter
+  schlechter (richtig 16 statt 27 von 50). Ursache noch nicht gemessen.
+  Der Schalter bleibt deshalb aus.
+- Die Erklärungen bestätigen Teil A: Die übersehenen Türen haben nur eine
+  gefundene Kante.
+**Kein offener Auftrag.**
+
 **29.11.2026 (Nacht): KI-R0S Teil A ausgewertet – an welcher Kante die
 Türen scheiterten.** Am Jetson ab 19:15 auf `6f50a0e`, nur Rechnen; Tests
 unter Humble 526 bestanden. `vermessung_pruefen.py --still` an den sieben
@@ -2490,7 +2505,8 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-KI-R0S **Teil B** am Jetson ausführen lassen (die KI an allen gespeicherten
-Runden ohne und mit dem Hinweis „Tür ohne Nummer“; [AUFTRAG.md](AUFTRAG.md)).
-Parallel hier: die Regel „Türblatt an der Scharnierseite“ (siehe oben) an
-künstlichen Zimmern prüfen und bauen, als Teil von Schritt S2.
+Der Projektinhaber entscheidet, ob als Nächstes hier die Regel „Türblatt an
+der Scharnierseite“ gebaut wird (die gemeinsame Ursache aller übersehenen
+Türen aus KI-R0), geprüft an künstlichen Zimmern und danach am Jetson an
+allen gespeicherten Runden; dabei auch je Nummer die Einordnung der KI ohne
+und mit Hinweis-Schalter vergleichen.
