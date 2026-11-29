@@ -183,3 +183,19 @@ def test_nachmessen_ohne_hoechstzahl(vorbereitung, monkeypatch):
     monkeypatch.setattr(ablauf, 'oeffnungen', aufzeichnen)
     neu, _, _ = nachmessen_im_bereich(vorbereitung, [hinweis_erklaeren(vorbereitung, NISCHE)])
     assert gesehen['tuer_belegt'] is True and gesehen['max_anzahl'] > 100 and neu
+
+
+def test_nachrechnen_ohne_ki(beispielordner, capsys):
+    import zweitblick_nachrechnen
+    rc = zweitblick_nachrechnen.main(['--runden', str(beispielordner),
+                                      '--hinweis', 'beispiel_zimmer:4:mitte',
+                                      '--hinweis', 'beispiel:1:mitte',
+                                      '--hinweis', 'gibt_es_nicht:1:links'])
+    text = capsys.readouterr().out
+    assert rc == 1                                  # eine Runde fehlt
+    assert 'Nachgemessen neu Nr. 3: 0,56 m breit' in text and '(belegt)' in text
+    assert 'Nachgemessen: nichts Neues im Bereich.' in text
+    assert 'Runde nicht gefunden' in text
+    assert 'bild_' not in text and 'scan' not in text
+    with pytest.raises(SystemExit):
+        zweitblick_nachrechnen.main(['--runden', str(beispielordner), '--hinweis', 'x:1:oben'])

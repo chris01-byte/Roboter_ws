@@ -1,5 +1,24 @@
 # KI-Erkundung – aktueller Status
 
+**30.11.2026: KI-R0Z ausgewertet – der Zweitblick schadet nicht, findet
+aber noch nichts** (Archiv
+[20261130-kir0z-zweitblick](archiv/20261130-kir0z-zweitblick/); Jetson ab
+00:12 auf `590e0b0`, nur Rechnen, Tests unter Humble 545):
+- **Erste Frage unberührt:** Wahl gleich in 34 von 34 Runden; Einordnung
+  richtig 25 (ohne) und 27 (mit) von 50, also wie ohne Schalter in KI-R0S
+  Teil B (27). Die Nebenwirkung des Feldes in der ersten Frage (16) ist weg.
+- **Hinweisfrage fast stumm:** ein Hinweis in 34 Runden (Flur, B1 links;
+  dort eine Kante ohne Gegenkante); das Nachmessen fand nichts. An p2, p4
+  und p5 kein Hinweis, obwohl die KI dort in KI-R0S Teil B Tür A und die
+  Küchentür nannte. Eine dritte Frage wurde nie gestellt.
+- **Offen, nicht gemessen:** (A) ob die KI in der kurzen Frage die Türen
+  nicht sieht oder nur die leere Liste gibt; (B) ob das Nachmessen die
+  Türen überhaupt fände (sie haben nach KI-R0S Teil A nur eine Kante;
+  `tuer_belegt` braucht beide Pfosten in einer Wandlinie).
+- **Neu:** `werkzeuge/zweitblick_nachrechnen.py` rechnet einen Hinweis ohne
+  KI nach (was neu gefunden und was verworfen wird, nur Maße).
+**Offener Auftrag: KI-R0Z2** (nur rechnen, Jetson, [AUFTRAG.md](AUFTRAG.md)).
+
 **30.11.2026: Zweitblick gebaut – Laser und Foto zusammen (Schalter
 `--zweitblick`, Vorgabe aus).** Auf Christophers „ja“ zum kombinierten Weg.
 Nach der ersten Frage, die Zeichen für Zeichen bleibt, wie sie ist:
@@ -30,7 +49,7 @@ davon; neue Öffnungen sind nie wählbar (Zustand „erkannt, nicht befahrbar“
   es rund 0,6 falsche je Zimmer (Versuch `tuer_belegt`). Jede neue Öffnung
   ordnet danach die KI in der dritten Frage ein.
 - **Nicht geprüft:** echte Runden und die echte KI (Auftrag KI-R0Z).
-**Offener Auftrag: KI-R0Z** (nur rechnen, Jetson, [AUFTRAG.md](AUFTRAG.md)).
+Auftrag KI-R0Z ausgeführt (oben).
 
 **29.11.2026 (Nacht): Türblatt-Regel – erster Versuch an künstlichen Zimmern
 geprüft, so nicht brauchbar.** Nach der neuen Regel „erst prüfen, dann
@@ -547,7 +566,7 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Offener Auftrag: KI-R0Z** (Zweitblick an den gespeicherten Runden, nur rechnen; KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
+**Offener Auftrag: KI-R0Z2** (warum der Zweitblick nichts fand, nur rechnen; KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -2570,8 +2589,8 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-KI-R0Z am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), nur rechnen): alle
-gespeicherten Runden ohne und mit `--zweitblick`; danach auswerten, ob Wahl
-und Einordnung der ersten Frage gleich bleiben und ob Tür A, Küchentür und
-Schlafzimmertür eine vermessene, von der KI als Tür eingeordnete Öffnung
-bekommen, ohne falsche Türen an anderen Stellen.
+KI-R0Z2 am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), nur rechnen): die
+Hinweise aus KI-R0S Teil B ohne KI nachrechnen (findet das Nachmessen die
+Türen?) und die Begründungen der KI zur Hinweisfrage samt drei
+Wiederholungen lesen (sieht die KI sie in der kurzen Frage?). Erst danach
+entscheiden, an welcher Stelle der Zweitblick nachgebessert wird.

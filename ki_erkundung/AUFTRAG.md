@@ -1,41 +1,32 @@
-# Aktueller Auftrag der KI-Linie: KI-R0Z – der Zweitblick an den gespeicherten Runden (nur rechnen)
+# Aktueller Auftrag der KI-Linie: KI-R0Z2 – warum der Zweitblick nichts fand (nur rechnen)
 
-**Erteilt am 30.11.2026** (Christopher: „ja“ auf den Vorschlag, Laser und
-Foto zusammenzubringen). Er wird aktiv, sobald der Projektinhaber ihn
-übergibt. Er läuft auf dem **Jetson**, **ohne Stack, ohne Sensoren, ohne
-Motoren**; die KI auf dem KI-Rechner wird an gespeicherten Runden gefragt
-(das Lotsen-Fenster muss laufen). Keine Frage an Christopher außer der
-Ausnahme „Lotse nicht bereit“.
+**Erteilt am 30.11.2026** nach dem Bericht zu KI-R0Z
+([Archiv](archiv/20261130-kir0z-zweitblick/)). Er wird aktiv, sobald der
+Projektinhaber ihn übergibt. Er läuft auf dem **Jetson**, **ohne Stack, ohne
+Sensoren, ohne Motoren**. Teil 1 braucht keine KI. Teil 2 liest die
+Antworten aus KI-R0Z und fragt die KI noch einmal an den sieben Runden von
+KI-R0; dafür muss das Lotsen-Fenster laufen. Keine Frage an Christopher
+außer der Ausnahme „Lotse nicht bereit“.
 
-**Warum es ihn gibt:** In KI-R0S Teil B fand die KI mit einem Zusatzfeld in
-der ersten Frage drei von vier Türen ohne Nummer, aber ihre Einordnung der
-Nummern wurde schlechter (16 statt 27 von 50 richtig). Der Laser allein
-trennt eine Tür mit Schrank dahinter nicht von einer Lücke zwischen
-Möbeln. Neu ist deshalb der **Zweitblick** (Schalter `--zweitblick`,
-Vorgabe aus):
-1. Die erste Frage bleibt Zeichen für Zeichen, wie sie ist.
-2. Danach eine **eigene, kurze Frage**: Siehst du offene Türen ohne Nummer
-   (Foto, Seite)?
-3. **Nur in diesen Richtungen** misst die Vermessung noch einmal mit dem
-   Baustein `tuer_belegt` (türbreite Lücke in einer geraden Wand, dahinter
-   belegt).
-4. Nur zu dort **neu** gefundenen Öffnungen eine **dritte Frage**: Was ist
-   das (Tür, Nische, Möbel …)?
-5. Wahl, Wahl-Datei und Fahrwerkzeug bekommen davon nichts. Neue Öffnungen
-   sind nie wählbar.
-
-**Frage dieses Auftrags:** Bleiben Wahl und Einordnung der ersten Frage
-gleich, und bekommen die Türen ohne Nummer (Tür A, Küche, Schlafzimmer) mit
-dem Zweitblick eine vermessene Öffnung, die die KI als Tür einordnet, ohne
-dass an anderen Stellen falsche Türen entstehen?
+**Warum es ihn gibt:** In KI-R0Z blieb die erste Frage unberührt (Wahl 34
+von 34 gleich, Einordnung 27 statt 25 von 50 richtig). Die eigene
+Hinweisfrage brachte aber nur einen Hinweis (Flur), und dort fand das
+Nachmessen nichts. An p2, p4 und p5 kam kein Hinweis, obwohl die KI dort in
+KI-R0S Teil B Tür A und die Küchentür nannte. Zwei Ursachen sind offen,
+jede mit einer eigenen Messung:
+- **Teil 1, Laser:** Würde das Nachmessen die Tür finden, wenn der Hinweis
+  richtig ist? Dazu werden die Hinweise aus KI-R0S Teil B ohne KI
+  nachgerechnet (neues Werkzeug `zweitblick_nachrechnen.py`).
+- **Teil 2, KI:** Was schrieb die KI als Begründung zur Hinweisfrage, und
+  antwortet sie bei Wiederholung anders?
 
 | | |
 |---|---|
-| Plan | [RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md) 3.10; Konzept §8 „Neue Funktionen erst prüfen, dann einbinden“ |
-| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; kein Build; neu nur in `ki_erkundung/lotse/` (`ablauf.py`, `frage.py`, `antwort.py`) und der Schalter `--zweitblick` in `werkzeuge/trockenlauf.py` und `werkzeuge/ki_tuer_waehlen.py` |
-| Erwartetes Ergebnis | Bericht `~/ki_erkundung_bericht_kir0z.md`: Tests; je Runde die Wahl ohne und mit Schalter, die Hinweise der KI, die neu vermessenen Öffnungen mit Einordnung; beide Auswertungen |
-| Nicht-Ziele | kein Stack, keine Kamera, kein Motor; KI-Fragen nur an gespeicherten Runden; keine Frage an Christopher außer der Ausnahme; keine Code- oder Parameteränderung; keine Deutung im Bericht |
-| Rückfall | Nichts Neues am Jetson außer `~/ki_trockenlauf_kir0z/`; ohne `--zweitblick` arbeiten die Werkzeuge wie bisher |
+| Plan | Konzept §8 „Neue Funktionen erst prüfen, dann einbinden“; AGENTS.md §3 „Erst messen, dann erklären“ |
+| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; kein Build; neu nur `ki_erkundung/werkzeuge/zweitblick_nachrechnen.py` (nur lesen und rechnen) |
+| Erwartetes Ergebnis | Bericht `~/ki_erkundung_bericht_kir0z2.md`: Tests; Ausgabe von Teil 1 ganz; Begründungen und Hinweise aus KI-R0Z und aus drei Wiederholungen |
+| Nicht-Ziele | kein Stack, keine Kamera, kein Motor; keine Frage an Christopher außer der Ausnahme; keine Code- oder Parameteränderung; keine Deutung im Bericht |
+| Rückfall | Nichts Neues am Jetson außer `~/ki_trockenlauf_kir0z2/`; das Werkzeug ändert nichts an Runden oder Einstellungen |
 | Bereich und Freigabe | nur Rechnen an gespeicherten Runden; keine Aktoren |
 
 ## Regeln
@@ -46,9 +37,9 @@ dass an anderen Stellen falsche Türen entstehen?
   Build; nichts in `~/roboter_ws`, an Umgebungsdateien, Releases oder an den
   gespeicherten Runden.
 - **Keine Bilder, Scans, Karten, Koordinaten oder Adressen im Chat oder im
-  Bericht**; Wahl-Dateien nie anzeigen. Die Zeilen „Zweitblick: …“ und
-  „Tür ohne Nummer laut KI: …“ enthalten nur Maße vom Roboter aus und Arten
-  und dürfen in den Bericht.
+  Bericht**; Wahl-Dateien nie anzeigen. Die Ausgaben unten enthalten nur
+  Maße vom Roboter aus, Arten und die kurzen Begründungen der KI; sie
+  dürfen in den Bericht.
 - Signale nur als **genau ein** SIGINT an eine einzelne, geprüfte PID; kein
   `pkill -f`, kein `killall`, kein `kill -9`.
 
@@ -57,90 +48,96 @@ dass an anderen Stellen falsche Türen entstehen?
 ```bash
 date -Iseconds
 python3 ~/roboter_worktrees/selbstheilung-v2/tools/kartierung/roboterknoten.py; echo "exit=$?"
-ls -d ~/.local/share/amadeus/ki_erkundung/blickrunden/kir0_lauf* | wc -l
-ls -d ~/ki_trockenlauf_kir0z 2>/dev/null && echo "KIR0Z-ORDNER GIBT ES SCHON"
+ls ~/ki_trockenlauf_kir0z/ki_mit/ergebnis.json
+ls -d ~/ki_trockenlauf_kir0z2 2>/dev/null && echo "KIR0Z2-ORDNER GIBT ES SCHON"
 ```
 
-Erwartet: 7 Runden von KI-R0. Läuft ein Robotik-Stack: nichts beenden,
-nichts starten, weiter (dieser Auftrag braucht keinen). Gibt es
-`~/ki_trockenlauf_kir0z` schon: nicht löschen, berichten, Ende.
+Läuft ein Robotik-Stack: nichts beenden, nichts starten, weiter (dieser
+Auftrag braucht keinen). Fehlt `ergebnis.json` aus KI-R0Z: Teil 2a
+auslassen, berichten. Gibt es `~/ki_trockenlauf_kir0z2` schon: nicht
+löschen, berichten, Ende.
 
 ## Schritt 1 – Stand holen, Tests
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2 && git status --short && git pull --ff-only && git rev-parse HEAD
-O=~/ki_trockenlauf_kir0z; mkdir -p "$O"
+O=~/ki_trockenlauf_kir0z2; mkdir -p "$O"
 ( source /opt/ros/humble/setup.bash; env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 \
   python3 -m pytest -q -p no:cacheprovider ki_erkundung/tests 2>&1 | tail -3 ) | tee "$O/tests.txt"
 ```
 
-Erwartet: `0 failed` (hier in der Cloud ohne ROS 526 bestanden, 3
-übersprungen; mit ROS 545). Schlagen Tests fehl: nicht rechnen, berichten, Ende.
+Erwartet: `0 failed` (hier in der Cloud ohne ROS 527 bestanden, 3
+übersprungen; mit ROS 546). Schlagen Tests fehl: nicht rechnen, berichten,
+Ende.
 
-## Schritt 2 – Lotse bereit?
+## Teil 1 – die Hinweise aus KI-R0S Teil B ohne KI nachrechnen
+
+Die vier Hinweise, die die KI in KI-R0S Teil B gab (Tür A an p2, Küchentür
+an p4 und p5) und in KI-R0Z (Flur):
 
 ```bash
-source ~/ki_trockenlauf_ki0/umgebung_we1.bash; O=~/ki_trockenlauf_kir0z
+cd ~/roboter_worktrees/selbstheilung-v2; O=~/ki_trockenlauf_kir0z2
+R=~/.local/share/amadeus/ki_erkundung/blickrunden
+python3 ki_erkundung/werkzeuge/zweitblick_nachrechnen.py --runden "$R" \
+  --hinweis kir0_laufp2_20261129_134206:1:mitte --hinweis kir0_laufp4_20261129_141739:1:links \
+  --hinweis kir0_laufp5_20261129_151720:1:mitte --hinweis flur_20261121_163739:1:links \
+  > "$O/nachrechnen.txt" 2>&1
+echo "rc=$?" >> "$O/nachrechnen.txt"; cat "$O/nachrechnen.txt"
+```
+
+Erwartet: vier Abschnitte `=== …`, `rc=0`. Steht bei einem „Runde nicht
+gefunden“: berichten, weiter.
+
+## Teil 2 – was die KI zur Hinweisfrage schrieb
+
+**2a, aus KI-R0Z (ohne neue Frage):**
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; O=~/ki_trockenlauf_kir0z2
+cat > "$O/begruendung.py" <<'PY'
+import json, sys
+e = json.load(open(sys.argv[1], encoding='utf-8'))
+for r in e['runden']:
+    if not (r['name'].startswith('kir0_') or r['name'].startswith('flur')):
+        continue
+    for a in r['antworten']:
+        z = a.get('zweitblick') or {}
+        p = z.get('hinweis_pruefung') or {}
+        f = z.get('hinweisfrage') or {}
+        print(f"{r['name']} #{(a.get('wiederholung') or 0) + 1}: Hinweise {p.get('ohne_nummer')}, "
+              f"Fehler {f.get('fehler') or p.get('fehler')}, {f.get('dauer_s')} s, "
+              f"Begründung: {p.get('begruendung')!r}")
+PY
+python3 "$O/begruendung.py" ~/ki_trockenlauf_kir0z/ki_mit/ergebnis.json | tee "$O/begruendung_kir0z.txt"
+```
+
+**2b, drei Wiederholungen an den sieben Runden von KI-R0.** Zuerst: Lotse
+bereit?
+
+```bash
+source ~/ki_trockenlauf_ki0/umgebung_we1.bash; O=~/ki_trockenlauf_kir0z2
 timeout 15 ros2 topic echo --once --full-length /ki_erkundung/lotse_status_json > "$O/lotse_status.txt" 2>&1
 grep -o '"bereit": [a-z]*' "$O/lotse_status.txt"
 ```
 
 Fehlt `"bereit": true` (Ausnahme): Christopher genau einmal bitten: „Bitte
 öffne auf dem KI-Rechner ‚Amadeus Lotse' und schreib ‚fertig', wenn das
-Fenster offen ist.“ Danach die Zeilen noch einmal; sonst Schritt 3
-auslassen, berichten, Ende.
-
-## Schritt 3 – alle Runden ohne und mit Zweitblick
-
-Dieselbe Auswahl wie in KI-R0S Teil B: alle Runden mit Angaben des Menschen
-und die sieben Runden von KI-R0 (je Runde einige Sekunden, mit Zweitblick
-etwas länger).
+Fenster offen ist.“ Danach die Zeilen noch einmal; sonst 2b auslassen,
+berichten.
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/ki_trockenlauf_ki0/umgebung_we1.bash
-O=~/ki_trockenlauf_kir0z; R=~/.local/share/amadeus/ki_erkundung/blickrunden
-mkdir -p "$O/auswahl"
-for r in "$R"/*/; do r=${r%/}; n=$(basename "$r")
-  if [ -f "$r/wahrheit.json" ] || [[ "$n" == kir0_* ]]; then ln -s "$r" "$O/auswahl/$n"; fi
-done; ls "$O/auswahl" | tee "$O/auswahl.txt" | wc -l
-python3 ki_erkundung/werkzeuge/trockenlauf.py --runden "$O/auswahl" --ausgabe "$O/ki_ohne" \
-  --ueber-ros --denken aus > "$O/ki_ohne.txt" 2>&1; echo "rc=$?" >> "$O/ki_ohne.txt"
-python3 ki_erkundung/werkzeuge/trockenlauf.py --runden "$O/auswahl" --ausgabe "$O/ki_mit" \
-  --ueber-ros --denken aus --zweitblick > "$O/ki_mit.txt" 2>&1; echo "rc=$?" >> "$O/ki_mit.txt"
-tail -n 2 "$O/ki_ohne.txt" "$O/ki_mit.txt"; grep -c "Zweitblick: neu vermessen" "$O/ki_mit.txt"
+O=~/ki_trockenlauf_kir0z2; R=~/.local/share/amadeus/ki_erkundung/blickrunden
+mkdir -p "$O/auswahl"; for r in "$R"/kir0_lauf*/; do r=${r%/}; ln -s "$r" "$O/auswahl/$(basename "$r")"; done
+ls "$O/auswahl" | wc -l
+python3 ki_erkundung/werkzeuge/trockenlauf.py --runden "$O/auswahl" --ausgabe "$O/ki_wdh" \
+  --ueber-ros --denken aus --zweitblick --wiederholungen 3 > "$O/ki_wdh.txt" 2>&1
+echo "rc=$?" >> "$O/ki_wdh.txt"; tail -n 2 "$O/ki_wdh.txt"
+python3 "$O/begruendung.py" "$O/ki_wdh/ergebnis.json" | tee "$O/begruendung_wdh.txt"
+grep "Zweitblick:" "$O/ki_wdh.txt" | sort | uniq -c | tee "$O/zweitblick_zeilen.txt"
 ```
 
-Gegenüberstellung je Runde (nur Nummern, Arten und Maße vom Roboter aus):
-
-```bash
-cd ~/roboter_worktrees/selbstheilung-v2; O=~/ki_trockenlauf_kir0z
-PYTHONPATH=ki_erkundung python3 - "$O/ki_ohne/ergebnis.json" "$O/ki_mit/ergebnis.json" <<'PY' | tee "$O/vergleich.txt"
-import json, sys
-from lotse.ablauf import zweitblick_zeilen
-ohne, mit = (json.load(open(p, encoding='utf-8')) for p in sys.argv[1:])
-def erste(r):
-    a = (r.get('antworten') or [None])[0] or {}
-    return a.get('pruefung') or {}, a
-gleich = arten_gleich = 0
-mit_je = {r['name']: r for r in mit['runden']}
-for r in ohne['runden']:
-    p_ohne, _ = erste(r)
-    p_mit, a_mit = erste(mit_je.get(r['name'], {}))
-    same = p_ohne.get('wahl') == p_mit.get('wahl') and p_ohne.get('gueltig') == p_mit.get('gueltig')
-    gleich += same
-    arten_gleich += p_ohne.get('arten') == p_mit.get('arten')
-    print(f"## {r['name']}: Wahl ohne {p_ohne.get('wahl')} (gültig {p_ohne.get('gueltig')}), "
-          f"mit {p_mit.get('wahl')} (gültig {p_mit.get('gueltig')}){'' if same else '  <- ANDERS'}")
-    for z in zweitblick_zeilen(a_mit.get('zweitblick')):
-        print('  ' + z)
-print(f'Wahl gleich in {gleich}, Einordnung gleich in {arten_gleich} von {len(ohne["runden"])} Runden')
-PY
-R=~/.local/share/amadeus/ki_erkundung/blickrunden
-for art in ohne mit; do
-  python3 ki_erkundung/werkzeuge/trockenlauf_auswerten.py --ergebnis "$O/ki_$art/ergebnis.json" \
-    --runden "$R" --bericht "$O/auswertung_$art.md" --json "$O/auswertung_$art.json" > /dev/null
-done; cat "$O/auswertung_ohne.md" "$O/auswertung_mit.md"
-```
+Erwartet: `7`, `rc=0`, 21 Zeilen in `begruendung_wdh.txt`.
 
 ## Abbruch
 
@@ -149,14 +146,13 @@ done; cat "$O/auswertung_ohne.md" "$O/auswertung_mit.md"
 
 ## Bericht
 
-Datei `~/ki_erkundung_bericht_kir0z.md`, ohne Bilder, Scans, Karten,
+Datei `~/ki_erkundung_bericht_kir0z2.md`, ohne Bilder, Scans, Karten,
 Koordinaten und Adressen:
 
-1. Stand (HEAD), `tests.txt`, Zahl der Runden.
-2. „bereit“, `auswahl.txt`, die letzten Zeilen von `ki_ohne.txt` und
-   `ki_mit.txt`, die Zahl der neu vermessenen Öffnungen.
-3. **`vergleich.txt` ganz**, `auswertung_ohne.md` und `auswertung_mit.md`
-   ganz.
+1. Stand (HEAD), `tests.txt`.
+2. **`nachrechnen.txt` ganz.**
+3. **`begruendung_kir0z.txt` ganz**; „bereit“; die letzten Zeilen von
+   `ki_wdh.txt`; **`begruendung_wdh.txt` und `zweitblick_zeilen.txt` ganz.**
 4. Alles, was nicht lief oder abwich. Keine Deutung.
 
 ## Ende
