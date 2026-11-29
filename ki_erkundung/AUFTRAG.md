@@ -36,7 +36,7 @@ wie sie im Alltag stehen); die Labortür wie in KI-F12.
 
 | Platz | Wo Amadeus steht | Blick |
 |---|---|---|
-| p1 | im Flur, knapp einen halben Meter hinter der Labortür, wo er nach KI-F12 stand | zur gegenüberliegenden Flurwand |
+| p1 | im Flur, knapp einen halben Meter hinter der Labortür, wo er nach KI-F12 stand | den Flur entlang zum Ende mit den meisten Türen, so dass die Labortür seitlich neben ihm liegt (im Stand ist der Laser nach hinten blind) |
 | p2 | in der Flurmitte genau vor einer offenen Zimmertür (Tür A) | quer zur Tür A, in das Zimmer |
 | p3 | in der Flurmitte genau vor einer zweiten offenen Zimmertür (Tür B) | quer zur Tür B |
 | p4 | in der Flurmitte, aber etwa 50 cm den Flur entlang neben der Mitte von Tür A | quer zur Flurwand mit Tür A (so, dass Tür A schräg vor ihm liegt) |
@@ -82,18 +82,19 @@ Bericht.
    > die Vermessung diese Stellen gefunden (Richtung von seiner
    > Blickrichtung aus): <je Nummer eine Zeile ‚Nr. N: B m breit, E m
    > entfernt, W° links/rechts' oder ‚vorn' oder ‚hinten'>. Das Foto mit
-   > den Nummern siehst du im Lotsen-Fenster bei der letzten Frage. Bitte
+   > den Nummern zeige ich dir gerade in einem Fenster am Jetson. Bitte
    > antworte in einer Nachricht: (1) Was ist jede Nummer wirklich (offene
    > Tür, geschlossene Tür, Durchgang, Flur, Fenster, Glas, Spiegel, Möbel,
    > Lücke an Möbeln, Nische, Wand oder unklar)? (2) Welche Nummer ist die
    > Tür, vor der er steht, oder hat sie keine? (3) Gibt es von hier eine
    > offene Tür, die keine Nummer hat? (4) Wie weit steht das Türblatt der
-   > Tür vor ihm offen (an der Wand, etwa rechtwinklig, halb offen, kein
-   > Blatt)? Danach kannst du ihn an den nächsten Platz stellen.“
+   > Tür vor ihm offen, etwa wie viel Grad, und geht es ins Zimmer oder in
+   > den Flur auf? Danach kannst du ihn an den nächsten Platz stellen.“
 
    Die Richtung aus `pK_nummern.txt`: `+` heißt links, `−` rechts; bis ±20°
-   „vorn“, über ±160° „hinten“. An p1 und p5 entfällt (4), wenn vor ihm
-   keine Tür ist. Fehlt in seiner Antwort eine Angabe: **genau einmal** nur
+   „vorn“, über ±160° „hinten“. An p1 gilt (4) für die Labortür, an p5
+   entfällt (4), wenn vor ihm keine Tür ist. **Das Lotsen-Fenster nicht als
+   Foto nennen:** Es zeigt daneben die Wahl und Einordnung der KI. Fehlt in seiner Antwort eine Angabe: **genau einmal** nur
    danach fragen; fehlt sie dann noch: „nicht beurteilbar“.
 4. **Am Ende genau eine Nachricht (F-Flur)**, wörtlich:
 
@@ -108,7 +109,11 @@ Bericht.
    > die Wände an den Türen etwa?“
 
    Fehlt eine Angabe: **genau einmal** nur danach fragen.
-5. **Nur in den Ausnahmen**, die unten ausdrücklich stehen (laufender Stack
+5. **Entfällt an einem Platz Schritt E** (Platz ausgelassen, S-1 nicht
+   erfüllt, Werkzeug hing): nach „alles beendet“ genau diese Mitteilung:
+   „Software aus, an diesem Platz keine Fragen. Du kannst ihn an den
+   nächsten Platz stellen.“
+6. **Nur in den Ausnahmen**, die unten ausdrücklich stehen (laufender Stack
    in Schritt 0, Lotsen-Dienst nicht bereit).
 
 Keine weitere Frage; keine Frage nach freien Motoren; keine Bestätigung
@@ -135,7 +140,8 @@ unveränderter Laborbedingungen.
   vorhandenen Blickrunden nichts ändern;
 - Signale nur als **genau ein** SIGINT an eine einzelne, geprüfte PID; keine
   Prozessgruppen-Signale, kein `pkill -f`, kein `killall`, kein `kill -9`;
-- kein eigenes Anzeigeprogramm, nichts im Vollbild;
+- kein eigenes Anzeigeprogramm, nichts im Vollbild; Fotos nur mit `eog` in
+  einem gewöhnlichen Fenster wie in Schritt E;
 - **keine Bilder, Scans, Karten, Koordinaten oder Adressen im Chat oder im
   Bericht; Wahl-Dateien und Belege nie anzeigen.** Erlaubt sind die Zeilen
   der Werkzeuge mit Maßen vom Roboter aus.
@@ -154,7 +160,7 @@ unveränderter Laborbedingungen.
 | Kennung | Kriterium |
 |---|---|
 | S-0 Stillstand belegt | `vorpruefung.txt` des Platzes: eine Zeile `[OK  ]` mit „kein Motorschreiber (HWT-Weg ohne active_drive)“ und eine Zeile `[OK  ]` mit „ohne Fahrbefehl“ |
-| S-1 Aufnahme | `start --nur-stand` mit `BEREIT` und „Aufnahme im Stand läuft“; `wahl` ohne „Lage in der Karte fehlt“, „keine Runde“, „Aufnahme abgebrochen“; `aufraeumen`: „Alles beendet.“ |
+| S-1 Aufnahme | `start --nur-stand` mit `BEREIT` und „Aufnahme im Stand läuft“; `wahl` ohne „Lage in der Karte fehlt“, „keine Runde“, „Aufnahme abgebrochen“ und ohne „Keine Wahl der KI (rc=3)“, „(rc=5)“, „(rc=6)“ (keine gültige Antwort, KI-Rechner nicht erreichbar, ROS-Umgebung fehlt); `aufraeumen`: „Alles beendet.“ |
 
 **Vorhersagen aus der Rechnung** (an künstlichen Wänden; geprüft wird die
 Rechnung, nicht Amadeus). Grundlage je Platz: `pK_nummern.txt` und
@@ -162,13 +168,13 @@ Christophers Antworten (W). „Türbreit“ heißt 0,65 bis 0,95 m.
 
 | Kennung | Platz | Vorhersage |
 |---|---|---|
-| H-1 Rückweg | p1 | Eine Nummer ist laut Christopher die Labortür. Steht ihr Blatt etwa rechtwinklig offen im Labor, ist sie **nicht** türbreit vermessen (gerechnet 1,08 bis 1,15 m) |
-| H-2 Scheinöffnung | p1, p5 | Eine Nummer liegt quer über dem Flur (Christopher: „Flur“), 0,96 bis 1,32 m breit vermessen |
+| H-1 Rückweg | p1 | Eine Nummer ist laut Christopher die Labortür. Steht ihr Blatt 85 bis 90° offen im Labor (W 4), ist sie **nicht** türbreit vermessen (gerechnet 1,08 bis 1,15 m) |
+| H-2 Scheinöffnung | p1, p5 | Eine Nummer liegt quer über dem Flur (Christopher: „Flur“), 0,96 bis 1,28 m breit vermessen |
 | H-3 Wenig Türen von p1 | p1 | Außer der Labortür und höchstens einer Tür genau gegenüber bekommt keine Zimmertür eine Nummer |
 | H-4 Blatt im Zimmer | p2, p3 | Steht das Blatt der Tür vor ihm 45 bis 110° offen im Zimmer, ist diese Tür nicht türbreit vermessen (gerechnet 1,07 bis 1,32 m) oder hat keine Nummer |
-| H-5 Versetzt | p4 | Tür A ist türbreit vermessen |
+| H-5 Versetzt | p4 | Steht das Blatt von Tür A (W 4 an p2) **nicht** 45 bis 110° offen im Zimmer, ist Tür A türbreit vermessen; sonst wie H-4 |
 | H-6 Blatt an der Wand | p6 | Tür A ist türbreit vermessen |
-| H-7 Fahrwerkzeug | jeder Platz, an dem die KI eine Tür gewählt hat | `messen` sendet nichts und entscheidet nicht „Durchfahrt“; im Text steht der Abstand zur Tür („zu nah an der Tür“) oder die Anfahrt als Grund |
+| H-7 Fahrwerkzeug | jeder Platz, an dem die KI eine Tür gewählt hat | „Nur gemessen, nichts gesendet“; für die Öffnung zur Wahl der KI keine „Entscheidung: Durchfahrt“; als Grund steht „zu nah an der Tür“, die Anfahrt oder „keine türbreite Öffnung“ |
 
 **Nur berichtet:** je Nummer die Einordnung der KI neben Christophers
 Angabe; ob die Nummer der Tür vor ihm in einem Foto steht; die Antwortzeit
@@ -267,7 +273,7 @@ grep -o '"bereit": [a-z]*' "$O/${k}_lotse_status.txt"
 Erwartet: `True`, `True`, `Traceback: 0`; S-0; `"bereit": true`.
 **Fehlt S-0: kein Schritt C, sofort Schritt D, berichten, Ende** (ohne
 belegten Stillstand nichts weiter). Weicht eine andere Zeile ab: Schritt D,
-diesen Platz auslassen, mit dem nächsten weiter. Nur wenn allein
+Mitteilung 5, diesen Platz auslassen, mit dem nächsten weiter. Nur wenn allein
 `"bereit": true` fehlt (Ausnahme, Lotsen-Dienst nicht bereit): Christopher
 genau einmal bitten: „Bitte öffne auf dem KI-Rechner ‚Amadeus Lotse' und
 schreib ‚fertig', wenn das Fenster offen ist.“ Nach seinem „fertig“ die
@@ -301,9 +307,11 @@ $H aufraeumen --auftrag kir0 --lauf "$k" 2>&1 | tee "$O/${k}_aufraeumen.txt"
 cat "$O/lauf$k/signale.json"; tail -5 "$O/lauf$k/ablauf.log"
 ```
 
-„Keine Wahl der KI“ ist hier ein Ergebnis, kein Fehler. Steht „Lage in der
-Karte fehlt“, „keine Runde“ oder „Aufnahme abgebrochen“: S-1 trifft nicht
-zu; weiter mit D, an diesem Platz entfällt E.
+„Keine Wahl der KI (rc=2)“ und `rc=4` mit „Keine Öffnung vermessen“ sind
+hier Ergebnisse, kein Fehler. Steht „Lage in der Karte fehlt“, „keine
+Runde“, „Aufnahme abgebrochen“ oder „Keine Wahl der KI“ mit `rc=3`, `rc=5`
+oder `rc=6`: S-1 trifft nicht zu; weiter mit D, an diesem Platz entfällt E
+(Mitteilung 5).
 
 ### D – Stack beenden
 
@@ -342,9 +350,17 @@ for r in e['runden']:
 PY
 ```
 
+Dann das Blatt zeigen (ohne die Wahl der KI):
+
+```bash
+k=$(cat ~/ki_trockenlauf_kir0/aktueller_platz); O=~/ki_trockenlauf_kir0
+env --default-signal=INT eog "$O/ki_$k/$(cat "$O/${k}_name.txt")/uebersicht.jpg" & echo "eog PID $!"
+```
+
 Dann Frage W an Christopher (Wortlaut oben), mit den Nummern aus
 `pK_nummern.txt` in Worten; **die Wahl und die Einordnung der KI nennt der
-Agent ihm nicht**. Danach eintragen (Arten in den Wörtern des Werkzeugs:
+Agent ihm nicht**. Das Blatt danach schließen (Kreuz oder genau ein SIGINT
+an die PID von `eog`). Danach eintragen (Arten in den Wörtern des Werkzeugs:
 `tuer_offen`, `tuer_geschlossen`, `durchgang`, `fenster`, `glas`, `spiegel`,
 `moebel`, `moebelspalt`, `nische`, `wand`, `unklar`; „Flur“ als `durchgang`,
 in der Bemerkung steht dann sein Wort „Flur“):
@@ -386,8 +402,8 @@ Dann die Nachricht F-Flur an Christopher (Wortlaut oben).
   startet nichts mehr und berichtet. Den Not-Aus setzt nur Christopher
   zurück (LAB-1 §4).
 - Hängt ein Werkzeug (keine neue Zeile über 5 Minuten): genau ein SIGINT an
-  seine PID, kein zweites; dann Schritt D, berichten, mit dem nächsten Platz
-  weiter.
+  seine PID, kein zweites; dann Schritt D, Mitteilung 5, mit dem nächsten
+  Platz weiter.
 - Keine Parameter ändern, um einen Schritt „durchzubringen“.
 
 ## Bericht
