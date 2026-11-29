@@ -577,7 +577,20 @@ verwendet werden.
 
 Jede Stufe hat vorab festgelegte Kriterien. Eine Stufe beginnt erst, wenn
 die vorige bestanden ist. Auf den Roboter kommt je Realtest genau eine
-Verhaltensänderung. KI-0 und KI-1 bilden zusammen den **Trockenlauf**: Die KI
+Verhaltensänderung.
+
+**Neue Funktionen erst prüfen, dann einbinden (Regel des Projektinhabers vom
+29.11.2026):** „Neue Funktionen immer erst testen, erst wenn die
+funktionieren und keine Querwirkungen existieren, in die Hauptlinie
+einbinden.“ Jede neue Funktion kommt zuerst als Schalter mit Vorgabe aus;
+ohne Schalter bleibt alles byte-gleich (Test). Geprüft wird an künstlichen
+Zimmern und an allen gespeicherten echten Runden mit Angaben des Menschen,
+immer ohne und mit Schalter nebeneinander, mit vorab festgelegten Zahlen,
+auch für das, was sich nicht ändern soll (zum Beispiel die Wahl der KI und
+die Einordnung der Nummern). Erst wenn sie wirkt und keine Querwirkung
+zeigt, wird sie im Lauf eingeschaltet. Vorbild: der Hinweis „Tür ohne
+Nummer“ (KI-R0S Teil B: Wahl 34 von 34 gleich, aber Einordnung schlechter;
+deshalb noch aus). KI-0 und KI-1 bilden zusammen den **Trockenlauf**: Die KI
 antwortet, aber nichts fährt nach ihrer Antwort.
 
 ### KI-0 – Erstes Sehen (im Stand, ohne Bewegung)
@@ -830,6 +843,8 @@ standardmäßig aus ist. Rückfall der ganzen Linie: README.
   entschieden hat. Der Fahrteil soll aus vorhandenem, real bewährtem Code
   entstehen; Bestand und Vorschlag stehen im STATUS, entschieden ist dazu
   noch nichts.
+- 29.11.2026, Nachtrag zu v1.21: Regel „Neue Funktionen erst prüfen, dann
+  einbinden“ (Projektinhaber) in §8 aufgenommen.
 - 29.11.2026, v1.21 (nach KI-F12, dreimal ohne Rückfrage durch die
   Labortür): Der Projektinhaber will in den Flur und weiter nach Räumen
   suchen, mit Angaben des Anwenders zur Wohnung vor dem Start; die

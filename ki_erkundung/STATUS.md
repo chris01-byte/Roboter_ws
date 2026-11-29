@@ -1,5 +1,14 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (Nacht): Regel des Projektinhabers „Neue Funktionen erst
+prüfen, dann einbinden“** (Konzept §8): „Neue Funktionen immer erst testen,
+erst wenn die funktionieren und keine Querwirkungen existieren, in die
+Hauptlinie einbinden. […] Das behalten wir so bei.“ Jede neue Funktion
+kommt als Schalter mit Vorgabe aus und wird an künstlichen Zimmern und an
+allen gespeicherten Runden ohne und mit Schalter verglichen. Als Nächstes
+(„ja“): die Regel „Türblatt an der Scharnierseite“ in der Vermessung, so
+gebaut und geprüft.
+
 **29.11.2026 (Nacht): KI-R0S Teil B ausgewertet – der Hinweis „Tür ohne
 Nummer“ an 34 gespeicherten Runden** (Archiv
 [20261129-kir0s-kanten-und-hinweis](archiv/20261129-kir0s-kanten-und-hinweis/)):

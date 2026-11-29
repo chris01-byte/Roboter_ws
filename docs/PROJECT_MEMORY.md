@@ -2556,3 +2556,13 @@ Hinweis auf eine schon nummerierte Öffnung und sonst keinem. Aber die
 Einordnung der Nummern fiel von 27 auf 16 richtige von 50. Regel: Ein
 zusätzlicher Satz in der Frage wirkt auch auf andere Teile der Antwort;
 deshalb bleibt der Schalter aus, bis die Ursache gemessen ist.
+
+**Nachtrag 29.11.2026 (Nacht) – Arbeitsregel des Projektinhabers:** „Das war
+eine gute Strategie, erst die neuen Funktionen zu überprüfen und nicht gleich
+in das bestehende System einzubauen und damit wieder alles zu verwerfen. Das
+müssen wir beibehalten. Neue Funktionen immer erst testen, erst wenn die
+funktionieren und keine Querwirkungen existieren, in die Hauptlinie
+einbinden.“ Umsetzung (KI-Konzept §8): neue Funktion als Schalter mit
+Vorgabe aus, ohne Schalter byte-gleich, Vergleich ohne und mit Schalter an
+künstlichen Zimmern und allen gespeicherten Runden, Zahlen vorab, auch für
+das, was gleich bleiben soll; erst dann im Lauf einschalten.
