@@ -161,11 +161,14 @@ def uebertrage(runde: dict, wahr: dict, naehe_m: float = 0.35) -> dict:
     )
 
 
-def werte_aus(runden: Sequence[dict], wahrheiten: Dict[str, dict]) -> dict:
+def werte_aus(runden: Sequence[dict], wahrheiten: Dict[str, dict],
+              ohne_nummer: bool = False) -> dict:
     """Kennzahlen je Modell und für die Vermessung.
 
     ``runden``: Einträge aus der Ergebnisdatei des Trockenlaufs.
     ``wahrheiten``: Name der Runde -> Inhalt ihrer ``wahrheit.json``.
+    ``ohne_nummer``: der Trockenlauf lief mit dem Schalter „Tür ohne Nummer“;
+    nur dann werden die Hinweise gezählt.
     """
     je_name = {r['name']: r for r in runden}
     wahrheiten = {name: uebertrage(je_name[name], wahr) if name in je_name else wahr
@@ -308,8 +311,9 @@ def werte_aus(runden: Sequence[dict], wahrheiten: Dict[str, dict]) -> dict:
             'K0-5_anteil_gleich': _anteil(gleich, verglichen),
             'einordnung_richtig': art_richtig, 'einordnung_gesamt': art_gesamt,
             'je_runde': zeilen,
-            'ohne_nummer': _hinweise_ohne_nummer(
-                [(r, a) for r, a in erhalten if a.get('wiederholung', 0) == 0], wahrheiten),
+            'ohne_nummer': (_hinweise_ohne_nummer(
+                [(r, a) for r, a in erhalten if a.get('wiederholung', 0) == 0], wahrheiten)
+                if ohne_nummer else None),
         }
         je_modell[modell]['bestanden'] = _bestanden(je_modell[modell], vermessung)
     return {'vermessung': vermessung, 'modelle': je_modell, 'schwellen': SCHWELLEN}
@@ -319,7 +323,7 @@ def _hinweise_ohne_nummer(erste: Sequence[Tuple[dict, dict]],
                           wahrheiten: Dict[str, dict]) -> dict:
     """Hinweise „Tür ohne Nummer“ gegen die Angabe des Menschen (seit 29.11.2026).
 
-    Gezählt wird je Runde die erste gültige Antwort, nur wo der Mensch eigens
+    Gezählt wird je Runde die erste Antwort, wenn sie gültig ist, nur wo der Mensch eigens
     angegeben hat, ob es von dort eine offene Tür ohne Nummer gibt
     (``ausgang_ohne_nummer`` in ``wahrheit.json``). Nur Messung, kein Kriterium.
     """

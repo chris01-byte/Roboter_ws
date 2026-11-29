@@ -1,5 +1,20 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (Nacht): Hinweis „Tür ohne Nummer“ gebaut (Schalter, Vorgabe
+aus); KI-R0S um Teil B ergänzt.** Christopher: „Das klingt gut das machen
+wir als nächstes“. Mit `--tuer-ohne-nummer` (in `trockenlauf.py` und
+`ki_tuer_waehlen.py`) bekommt die Frage Punkt 6: Die KI nennt offene Türen,
+an denen keine Nummer steht, mit Foto und Seite. Das ist nur ein Hinweis:
+Wahl, Gültigkeit der Antwort, Wahl-Datei und Fahrwerkzeug bekommen nichts
+davon; die Vermessung nennt je Hinweis, was sie in diesem Richtungsbereich
+sah (Nummern, verworfene Lücken mit Grund, Kanten ohne Lücke). Ohne den
+Schalter bleibt die Frage byte-gleich, und das Feld wird nicht gelesen.
+Eine Gegenprüfung fand sechs Fehler (unter anderem: hochgestellte Ziffern
+ließen die Prüfung abstürzen; die Auswertung zählte auch Läufe ohne
+Schalter); alle behoben. Tests ohne ROS 516, mit ROS 2 Jazzy 535 bestanden.
+Teil B von KI-R0S fragt die KI an allen gespeicherten Runden ohne und mit
+Schalter und vergleicht ([AUFTRAG.md](AUFTRAG.md)).
+
 **29.11.2026 (spät): Diagnose der still verworfenen Kanten gebaut, Auftrag
 KI-R0S erteilt.** `lotse/kandidaten.py` kann jetzt je Kante, von der aus
 keine Lücke geprüft wurde, den Grund festhalten (jede Gegenkante zu schmal,
@@ -2444,7 +2459,7 @@ Jetson, echte Bilder.
 ## Genau ein nächster Schritt
 
 Den [Auftrag KI-R0S](AUFTRAG.md) am Jetson ausführen lassen, sobald
-Christopher ihn übergibt: Tests und `vermessung_pruefen.py --alle --still`
-an den sieben Runden von KI-R0, ohne Stack, Sensoren, Motoren und KI.
-Danach Schritt S2 (Tür erkennen getrennt von hineinfahren, Prüfung an
-Zufallszimmern), mit dem Befund von KI-R0S.
+Christopher ihn übergibt: Teil A (still verworfene Kanten der sieben Runden
+von KI-R0) und Teil B (die KI an allen gespeicherten Runden ohne und mit
+dem Hinweis „Tür ohne Nummer“), ohne Stack, Sensoren und Motoren. Danach
+Schritt S2 (Tür erkennen getrennt von hineinfahren) mit beiden Befunden.

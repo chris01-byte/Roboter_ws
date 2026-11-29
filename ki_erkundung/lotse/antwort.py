@@ -42,18 +42,21 @@ class Pruefung:
     genannt: Optional[int] = None
     # Hinweis „Tür ohne Nummer“: je Eintrag {'bild': n, 'seite': ...}. Nur ein
     # Hinweis an die Vermessung, nie ein Fahrziel (29.11.2026).
-    ohne_nummer: List[dict] = field(default_factory=list)
+    # ``None``: ohne den Schalter gefragt, das Feld wird nicht gelesen.
+    ohne_nummer: Optional[List[dict]] = None
 
     def als_dict(self) -> dict:
-        return {
+        ergebnis = {
             'gueltig': self.gueltig, 'wahl': self.wahl,
             'arten': {str(k): v for k, v in sorted(self.arten.items())},
             'sicherheit': {str(k): round(v, 2) for k, v in sorted(self.sicherheit.items())},
             'raum': self.raum, 'begruendung': self.begruendung,
             'gefahren': self.gefahren, 'fehler': self.fehler,
             'toleriert': self.toleriert, 'genannt': self.genannt,
-            'ohne_nummer': [dict(h) for h in self.ohne_nummer],
         }
+        if self.ohne_nummer is not None:
+            ergebnis['ohne_nummer'] = [dict(h) for h in self.ohne_nummer]
+        return ergebnis
 
 
 def _json_objekt(text: str):
@@ -101,15 +104,18 @@ def _nummer(wert) -> Optional[int]:
         return wert
     if isinstance(wert, float) and wert.is_integer():
         return int(wert)
-    if isinstance(wert, str) and wert.strip().lstrip('-').isdigit():
-        return int(wert.strip())
+    if isinstance(wert, str) and wert.strip().lstrip('-').isdecimal():
+        try:
+            return int(wert.strip())
+        except ValueError:          # zum Beispiel hochgestellte Ziffern
+            return None
     return None
 
 
 def pruefe(antwort_text, angeboten: Sequence[int],
            waehlbar: Optional[Sequence[int]] = None,
            nicht_tuerbreit: Sequence[int] = (),
-           anzahl_bilder: Optional[int] = None) -> Pruefung:
+           anzahl_bilder: Optional[int] = None, ohne_nummer: bool = False) -> Pruefung:
     """Antworttext gegen die angebotenen Nummern prüfen.
 
     ``waehlbar``: die Nummern, die in einem Foto stehen. Wählt die KI eine
@@ -117,6 +123,7 @@ def pruefe(antwort_text, angeboten: Sequence[int],
     ``nicht_tuerbreit``: mit dem Schalter ``nur_tuerbreit`` die Nummern im
     Foto, die nicht türbreit vermessen sind; ihre Wahl wird verworfen
     (Fehler ``wahl_nicht_tuerbreit``).
+    ``ohne_nummer``: nur mit dem Schalter wird ``tuer_ohne_nummer`` gelesen.
     ``anzahl_bilder``: Zahl der Fotos; ein Hinweis „Tür ohne Nummer“ auf ein
     Foto, das es nicht gibt, wird verworfen (die Antwort bleibt gültig).
     """
@@ -198,7 +205,9 @@ def pruefe(antwort_text, angeboten: Sequence[int],
     if isinstance(gefahren, list):
         ergebnis.gefahren = [str(g).strip()[:120] for g in gefahren
                              if isinstance(g, str) and g.strip()][:MAX_GEFAHREN]
-    _ohne_nummer(objekt.get('tuer_ohne_nummer'), anzahl_bilder, ergebnis)
+    if ohne_nummer:
+        ergebnis.ohne_nummer = []
+        _ohne_nummer(objekt.get('tuer_ohne_nummer'), anzahl_bilder, ergebnis)
     return ergebnis
 
 

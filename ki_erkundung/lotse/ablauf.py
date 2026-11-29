@@ -176,6 +176,8 @@ def hinweis_erklaeren(vorbereitung: Vorbereitung, hinweis: dict,
     mitte = math.degrees(eintrag['gier_rad'])
     von = mitte + anteil[0] * breite - rand_grad
     bis = mitte + anteil[1] * breite + rand_grad
+    # in dieselbe Zählweise wie die Nummern (±180°)
+    von, bis = (von + 180.0) % 360.0 - 180.0, (von + 180.0) % 360.0 - 180.0 + (bis - von)
     angeboten = [int(o.nr) for o in vorbereitung.oeffnungen
                  if _im_bereich(o.richtung_grad, von, bis)]
     verworfen = sorted(
@@ -192,11 +194,15 @@ def hinweis_erklaeren(vorbereitung: Vorbereitung, hinweis: dict,
           'breiteste_zu_schmal_m': (z['zu_schmal'] or {}).get('breite_m')}
          for z in vorbereitung.stumm if _im_bereich(z['kante'][0], von, bis)),
         key=lambda z: z['entfernung_m'])
-    # dieselbe Lücke aus beiden Durchlaufrichtungen nur einmal
+    # dieselbe Lücke (beide Durchlaufrichtungen, mehrere Gründe) nur einmal, und
+    # keine, die schon als Nummer angeboten ist
     einmal, gesehen = [], set()
     for z in verworfen:
-        schluessel = (round(z['richtung_grad'] / 2.0), round(z['breite_m'], 1), z['grund'])
-        if schluessel not in gesehen:
+        schluessel = (round(z['richtung_grad'] / 2.0), round(z['breite_m'], 1))
+        doppelt = any(abs((z['richtung_grad'] - o.richtung_grad + 180.0) % 360.0 - 180.0) <= 2.0
+                      and abs(z['breite_m'] - o.breite_m) <= 0.05
+                      for o in vorbereitung.oeffnungen)
+        if not doppelt and schluessel not in gesehen:
             gesehen.add(schluessel)
             einmal.append(z)
     return {'bild': int(hinweis['bild']), 'seite': hinweis['seite'],
@@ -263,15 +269,18 @@ def befrage(vorbereitung: Vorbereitung, modell: str, url: str = STANDARD_URL,
     eintrag = {'modell': modell, 'wiederholung': wiederholung}
     eintrag.update(roh.als_dict())
     if roh.fehler is None:
+        mit_hinweis = 'tuer_ohne_nummer' in vorbereitung.frage.schema.get('properties', {})
         pruefung = pruefe(roh.text, vorbereitung.frage.angeboten,
                           vorbereitung.frage.waehlbar,
                           getattr(vorbereitung.frage, 'nicht_tuerbreit', ()),
-                          anzahl_bilder=len(vorbereitung.auswahl['bilder']))
+                          anzahl_bilder=len(vorbereitung.auswahl['bilder']),
+                          ohne_nummer=mit_hinweis)
         eintrag['pruefung'] = pruefung.als_dict()
-        # Hinweise „Tür ohne Nummer“ mit dem, was die Vermessung dort sah;
-        # sie ändern nichts an Wahl und Nachmessen.
-        eintrag['ohne_nummer'] = [e for e in (hinweis_erklaeren(vorbereitung, h)
-                                              for h in pruefung.ohne_nummer) if e]
+        if mit_hinweis:
+            # Hinweise „Tür ohne Nummer“ mit dem, was die Vermessung dort sah;
+            # sie ändern nichts an Wahl und Nachmessen.
+            eintrag['ohne_nummer'] = [e for e in (hinweis_erklaeren(vorbereitung, h)
+                                                  for h in pruefung.ohne_nummer) if e]
         eintrag['nachmessen'] = (wahl_nachmessen(pruefung.wahl, vorbereitung.oeffnungen)
                                  if pruefung.gueltig else None)
     return eintrag

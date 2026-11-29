@@ -526,6 +526,11 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 29.11.2026 (Nacht), ohne Jetson-Wirkung: **KI-R0S Teil B** fragt
+die KI auf dem KI-Rechner an gespeicherten Runden ohne und mit dem neuen
+Schalter `--tuer-ohne-nummer` (Vorgabe aus; nur ein Hinweis, gelangt nicht
+in Wahl-Datei oder Fahrwerkzeug). Kein Stack, kein Sensor, kein Motor.
+
 Stand 29.11.2026 (spät), ohne Jetson-Wirkung: Auftrag **KI-R0S** (nur
 `vermessung_pruefen.py --alle --still` an gespeicherten Runden; kein Stack,
 kein Sensor, kein Motor). Er holt eine reine Diagnose in

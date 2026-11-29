@@ -50,7 +50,7 @@ def main(argv=None) -> int:
     eingabe.add_argument('--arten', nargs='*', default=[], metavar='NR=ART',
                          help='was jede Nummer wirklich ist; Arten: ' + ', '.join(ARTEN))
     eingabe.add_argument('--raum', default='')
-    eingabe.add_argument('--ausgang-ohne-nummer', choices=('ja', 'nein'), default='nein',
+    eingabe.add_argument('--ausgang-ohne-nummer', choices=('ja', 'nein'), default=None,
                          help='gibt es von hier einen offenen Ausgang, der keine Nummer hat?')
     eingabe.add_argument('--bemerkung', default='',
                          help='wörtliche Anmerkung des Menschen, zum Beispiel zur Lage der Nummer')
@@ -85,7 +85,8 @@ def main(argv=None) -> int:
         # Von hier aus gibt es einen offenen Ausgang, den der Laser erreichen kann.
         'ausgang_sichtbar': bool(wahl.ausgaenge) or wahl.ausgang_ohne_nummer == 'ja',
         # Seit 29.11.2026 eigens: eine offene Tür ohne Nummer (für den Hinweis der KI)
-        'ausgang_ohne_nummer': wahl.ausgang_ohne_nummer == 'ja',
+        'ausgang_ohne_nummer': (None if wahl.ausgang_ohne_nummer is None
+                                else wahl.ausgang_ohne_nummer == 'ja'),
         'arten': {str(nr): art for nr, art in sorted(arten.items())},
         'raum': wahl.raum,
         'bemerkung': wahl.bemerkung,

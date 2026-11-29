@@ -67,7 +67,9 @@ def main(argv=None) -> int:
     except ValueError as fehler:
         print(str(fehler), file=sys.stderr)
         return 2
-    auswertung = werte_aus(ergebnis.get('runden', []), wahrheiten)
+    auswertung = werte_aus(ergebnis.get('runden', []), wahrheiten,
+                           ohne_nummer=bool((ergebnis.get('einstellungen') or {})
+                                            .get('tuer_ohne_nummer')))
     text = bericht(auswertung)
     print(text)
     if wahl.bericht:

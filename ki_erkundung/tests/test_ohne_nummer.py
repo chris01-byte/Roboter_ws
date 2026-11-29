@@ -46,20 +46,37 @@ def test_hinweise_werden_gelesen_und_aendern_die_wahl_nicht():
         'tuer_ohne_nummer': [{'bild': 3, 'seite': 'links'}, {'bild': 'B2', 'seite': 'Mitte'},
                              {'bild': 3, 'seite': 'links'}, {'bild': 9, 'seite': 'rechts'},
                              {'bild': 2, 'seite': 'oben'}, 'B4 rechts']})
-    p = pruefe(text, [1], [1], anzahl_bilder=8)
+    p = pruefe(text, [1], [1], anzahl_bilder=8, ohne_nummer=True)
     assert p.gueltig and p.wahl == 1
     assert p.ohne_nummer == [{'bild': 3, 'seite': 'links'}, {'bild': 2, 'seite': 'mitte'}]
     assert p.toleriert.count('ohne_nummer_unlesbar') == 3
     assert p.als_dict()['ohne_nummer'] == p.ohne_nummer
     ohne_feld = pruefe(json.dumps({'kandidaten': [], 'begruendung': '', 'wahl': None,
-                                   'raum': '', 'gefahren': []}), [1])
+                                   'raum': '', 'gefahren': []}), [1], ohne_nummer=True)
     assert ohne_feld.gueltig and ohne_feld.ohne_nummer == [] and ohne_feld.toleriert == []
+    # ohne den Schalter wird das Feld nicht gelesen, und als_dict bleibt wie bisher
+    ohne_schalter = pruefe(text, [1], [1], anzahl_bilder=8)
+    assert ohne_schalter.ohne_nummer is None and 'ohne_nummer' not in ohne_schalter.als_dict()
+    assert ohne_schalter.toleriert == []
+
+
+def test_seltsame_ziffern_bringen_die_pruefung_nicht_zum_absturz():
+    """Gegenprüfung 29.11.2026: „³“ besteht isdigit(), int('³') scheitert."""
+    text = json.dumps({'kandidaten': [{'nr': 1, 'art': 'tuer_offen', 'sicherheit': 0.9}],
+                       'begruendung': '', 'wahl': 1, 'raum': '', 'gefahren': [],
+                       'tuer_ohne_nummer': [{'bild': 'B³', 'seite': 'links'},
+                                            {'bild': True, 'seite': 'links'},
+                                            {'bild': 2.0, 'seite': None}, None, [1]]})
+    p = pruefe(text, [1], [1], anzahl_bilder=8, ohne_nummer=True)
+    assert p.gueltig and p.wahl == 1 and p.ohne_nummer == []
+    assert not pruefe(json.dumps({'wahl': '³', 'kandidaten': []}), [1]).gueltig
 
 
 def test_hoechstens_vier_hinweise():
     viele = [{'bild': b, 'seite': s} for b in (1, 2) for s in ('links', 'mitte', 'rechts')]
     p = pruefe(json.dumps({'kandidaten': [], 'begruendung': '', 'wahl': None, 'raum': '',
-                           'gefahren': [], 'tuer_ohne_nummer': viele}), [], anzahl_bilder=8)
+                           'gefahren': [], 'tuer_ohne_nummer': viele}), [], anzahl_bilder=8,
+               ohne_nummer=True)
     assert len(p.ohne_nummer) == MAX_OHNE_NUMMER and 'ohne_nummer_zu_viele' in p.toleriert
 
 
@@ -81,6 +98,10 @@ def test_erklaerung_nennt_bereich_und_was_die_vermessung_dort_sah(vorbereitung_m
     text = hinweis_text(h)
     assert text.startswith(f'Tür ohne Nummer laut KI: B{bilder[0]} mitte')
     assert 'bild_' not in text and 'scan' not in text
+    assert -180.0 <= h['von_grad'] < 180.0
+    for z in h['verworfen']:                # keine Doppelung einer angebotenen Nummer
+        assert not any(abs(z['richtung_grad'] - o.richtung_grad) <= 2.0
+                       and abs(z['breite_m'] - o.breite_m) <= 0.05 for o in v.oeffnungen)
     assert hinweis_erklaeren(v, {'bild': 99, 'seite': 'mitte'}) is None
     assert hinweis_erklaeren(v, {'bild': 1, 'seite': 'oben'}) is None
 
@@ -104,7 +125,7 @@ def test_ohne_schalter_kein_hinweis_im_schema(beispielrunde, ki_attrappe):
     ki_attrappe.antworten.append(json.dumps({
         'kandidaten': [], 'begruendung': '', 'wahl': None, 'raum': '', 'gefahren': []}))
     eintrag = befrage(v, 'pruefmodell', url=ki_attrappe.url)
-    assert eintrag['ohne_nummer'] == []
+    assert 'ohne_nummer' not in eintrag and 'ohne_nummer' not in eintrag['pruefung']
     assert 'tuer_ohne_nummer' not in ki_attrappe.anfragen[0]['format']['properties']
 
 
@@ -141,7 +162,11 @@ def test_auswertung_zaehlt_hinweise_gegen_die_angabe_des_menschen():
             'c': {'ausgaenge': [], 'ausgang_ohne_nummer': True},
             'd': {'ausgaenge': [], 'ausgang_ohne_nummer': False},
             'e': {'ausgaenge': []}}
-    h = werte_aus(runden, wahr)['modelle']['m']['ohne_nummer']
+    h = werte_aus(runden, wahr, ohne_nummer=True)['modelle']['m']['ohne_nummer']
     assert h == {'runden_mit_hinweis': 3, 'treffer': 1, 'falsch': 1, 'verpasst': 1,
                  'richtig_keiner': 1, 'ohne_angabe': 1}
-    assert 'Hinweis „Tür ohne Nummer“ | in 3 Runden' in bericht(werte_aus(runden, wahr))
+    assert 'Hinweis „Tür ohne Nummer“ | in 3 Runden' in bericht(
+        werte_aus(runden, wahr, ohne_nummer=True))
+    # ohne den Schalter wird nichts gezählt und nichts berichtet
+    assert werte_aus(runden, wahr)['modelle']['m']['ohne_nummer'] is None
+    assert 'Tür ohne Nummer' not in bericht(werte_aus(runden, wahr))

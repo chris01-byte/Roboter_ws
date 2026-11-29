@@ -443,7 +443,7 @@ Karte dann erweitert wird.“ Daraus:
   im selben Lauf erweitert werden oder später gespeichert und fortgeführt
   werden können).
 
-**Die KI als zweites Auge für Türen ohne Nummer (Vorschlag, 29.11.2026).**
+**Die KI als zweites Auge für Türen ohne Nummer (gebaut 29.11.2026, Schalter `--tuer-ohne-nummer`, Vorgabe aus; Messung an den gespeicherten Runden: KI-R0S, Teil B).**
 Der Projektinhaber fragte, warum die KI die Küchentür und die
 Schlafzimmertür nicht auf dem Foto erkannt habe. Sie bekommt nur die
 vermessenen Nummern und wählt nur aus ihnen; eine Tür ohne Nummer kann sie
