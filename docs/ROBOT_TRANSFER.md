@@ -526,6 +526,15 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 29.11.2026, ohne Jetson-Wirkung: Auftrag **KI-R0**
+(`ki_erkundung/AUFTRAG.md`, der Flur im Stand) ist erteilt und wartet auf
+die Übergabe. Kein Build, keine neue Software. Je Platz im Flur ein Stack
+**ohne** `active_drive` (kein Motorschreiber, geprüft), kein Missionsstart;
+Christopher stellt Amadeus nur ohne laufenden Stack um. Neu angelegt werden
+nur Daten unter `~/.local/share/amadeus/ki_erkundung/` (Runden `kir0_*` mit
+`wahrheit.json`), `$SH_PR/kir0/` und `~/ki_trockenlauf_kir0/`. Rückfall:
+diese Ordner löschen.
+
 Nachtrag 29.11.2026, tatsächliche Wirkung: **KI-F12** lief von 00:21 bis
 01:32 auf `7eacc98` (kein Build, Release `kif8-20261123_2138` und
 `kif8.env` unverändert): ein Vorlauf ohne Motorfreigabe und drei Läufe ohne

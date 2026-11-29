@@ -1,5 +1,13 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026: Auftrag KI-R0 erteilt – der Flur im Stand.** Christopher: „Ja
+schreib den Messauftrag“. Amadeus fährt nicht: Christopher stellt ihn an
+fünf oder sechs Plätze im Flur; je Platz ein Stack ohne Motorfreigabe, eine
+Aufnahme im Stand, die Wahl der KI, `messen` (sendet nichts), danach sagt
+Christopher, was jede Nummer wirklich ist. Vorhersagen H-1 bis H-7 aus der
+Rechnung des Entwurfs werden am echten Flur geprüft; am Ende beschreibt
+Christopher den Flur für die Simulation ([AUFTRAG.md](AUFTRAG.md)).
+
 **29.11.2026: Weg nach KI-F12 – Entwurf „Raum für Raum“.** Der
 Projektinhaber will als Nächstes in den Flur und weiter nach Räumen suchen:
 nie durch die gefahrene Tür als neues Ziel, mit Angaben des Anwenders zur
@@ -21,7 +29,7 @@ gemessen, nicht am Roboter):
   je Phase.
 
 Offen sind acht Entscheidungen des Projektinhabers (dort Abschnitt 7).
-**Kein offener Auftrag.**
+Offener Auftrag seither: KI-R0 (oben).
 
 **29.11.2026: KI-F12 ausgeführt – dreimal ohne menschliche Entscheidung
 durch die Labortür.** Christopher: „Prima ein neuer Meilenstein ist
@@ -2373,19 +2381,10 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Der Projektinhaber entscheidet die Punkte aus
-[RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md), Abschnitt 7, zuerst Punkt 1
-(Nahsensoren aus über das Labor hinaus) und den ersten Schritt. **Vorschlag
-für den ersten Schritt:**
-- **Am Roboter R0 „Flur im Stand“:** Christopher stellt Amadeus an mehrere
-  Plätze im Flur; ohne Motorfreigabe Laser und Fotos aufnehmen, die KI
-  einordnen lassen, Christopher sagt, was die Nummern wirklich sind. Zeigt
-  am echten Flur, was heute nur gerechnet ist (Türblatt im Zimmer,
-  Scheinöffnung quer über den Flur, Fotos aus der Nähe). Braucht keine neue
-  Software.
-- **Hier in der Simulation S1 und S2:** zwei Missionen mit Rundblick im
-  selben Stacklauf; die Vermessung im Flur als Rechentests (Türblatt hinter
-  der Wand, „Flur geht weiter“, „Tür vermutet“).
-
-Ein Auftrag am Roboter entsteht erst nach dieser Entscheidung
-([AUFTRAG.md](AUFTRAG.md): heute keiner).
+Den [Auftrag KI-R0](AUFTRAG.md) am Jetson ausführen lassen, sobald
+Christopher ihn übergibt: der Flur im Stand, ohne Motorfreigabe, an fünf
+oder sechs Plätzen; danach seine Beschreibung des Flurs. Parallel hier in
+der Simulation S1 (zwei Missionen mit Rundblick im selben Stacklauf) und S2
+(Vermessung im Flur als Rechentests). Die Entscheidungen aus
+[RAUM_FUER_RAUM.md](RAUM_FUER_RAUM.md), Abschnitt 7, bleiben offen; für
+KI-R0 wird keine gebraucht.
