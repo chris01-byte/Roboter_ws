@@ -1,5 +1,37 @@
 # KI-Erkundung – aktueller Status
 
+**29.11.2026 (Nacht): KI-R0S Teil A ausgewertet – an welcher Kante die
+Türen scheiterten.** Am Jetson ab 19:15 auf `6f50a0e`, nur Rechnen; Tests
+unter Humble 526 bestanden. `vermessung_pruefen.py --still` an den sieben
+Runden von KI-R0 zeigt bei allen übersehenen Türen dasselbe Muster: **Eine
+Kante der Tür wird gefunden, die andere nicht.**
+- Küchentür an p4 (links neben Nr. 2): Kante bei +20,5° in 2,16 m, „keine
+  Gegenkante gefunden“.
+- Küchentür an p5 (direkt voraus): Kante bei +9,3° in 2,11 m; als Gegenkante
+  nur eine Wandlinie 1,64 m weiter (zu breit). Zwischen +9° und etwa −8° in
+  2,1 m lägen 0,64 m, passend zur 68,5 cm breiten Tür mit dem üblichen
+  Messfehler; auf der rechten Seite gibt es aber keinen Sprung.
+- Schlafzimmer an p6 und p7: Kante bei +12,8° in 1,37 m, „keine Gegenkante
+  gefunden“; dazu die schon bekannten zwei Lücken, die an der Tiefe
+  scheiterten.
+- Tür A an p2: in Blickrichtung nur Kanten in 2,9 bis 5,9 m, jede
+  Gegenkante zu breit oder zu schmal.
+„Suche endete an Unbeobachtetem“ heißt hier: Die Suche lief bis zum
+Schatten des Masts hinter Amadeus, ohne passende Gegenkante.
+
+**Deutung (Vermutung, passt zu allen vier Fällen und zur Rechnung an
+künstlichen Fluren vom 29.11.):** Alle diese Türblätter stehen etwa 80 bis
+90° ins Zimmer offen. An der Scharnierseite geht der Türrahmen dann ohne
+Sprung in das Blatt über, das vom Flur weg ins Zimmer zeigt. Die
+Vermessung findet eine Tür aber nur an zwei Sprüngen oder an der
+Rückkehr zur Wandlinie; ein Blatt erkennt sie bisher nur, wenn es den
+zweiten Pfosten verdeckt. Daraus folgt eine allgemeine Regel, keine für
+diesen Flur: Endet an einer Kante ohne Gegenkante die Wand und beginnt dort
+eine gerade Fläche, die vom Betrachter weg in den Raum dahinter läuft, ist
+ihr Anfang der zweite Pfosten (Scharnier). Vor dem Bau zu prüfen: an
+künstlichen Zimmern mit Blättern von 45 bis 110° von vorn und schräg, und
+dass dadurch keine falschen Öffnungen entstehen.
+
 **29.11.2026 (Nacht): Hinweis „Tür ohne Nummer“ gebaut (Schalter, Vorgabe
 aus); KI-R0S um Teil B ergänzt.** Christopher: „Das klingt gut das machen
 wir als nächstes“. Mit `--tuer-ohne-nummer` (in `trockenlauf.py` und
@@ -2458,8 +2490,7 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Den [Auftrag KI-R0S](AUFTRAG.md) am Jetson ausführen lassen, sobald
-Christopher ihn übergibt: Teil A (still verworfene Kanten der sieben Runden
-von KI-R0) und Teil B (die KI an allen gespeicherten Runden ohne und mit
-dem Hinweis „Tür ohne Nummer“), ohne Stack, Sensoren und Motoren. Danach
-Schritt S2 (Tür erkennen getrennt von hineinfahren) mit beiden Befunden.
+KI-R0S **Teil B** am Jetson ausführen lassen (die KI an allen gespeicherten
+Runden ohne und mit dem Hinweis „Tür ohne Nummer“; [AUFTRAG.md](AUFTRAG.md)).
+Parallel hier: die Regel „Türblatt an der Scharnierseite“ (siehe oben) an
+künstlichen Zimmern prüfen und bauen, als Teil von Schritt S2.

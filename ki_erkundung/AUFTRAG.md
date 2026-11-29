@@ -16,6 +16,13 @@ Runden mit Angaben des Menschen, ob die KI so die Türen ohne Nummer findet,
 wie oft sie Türen sieht, die keine sind, und ob sich ihre Wahl durch das
 neue Feld ändert. Ist Teil A schon gelaufen, nur Teil B ausführen.
 
+**Stand 29.11.2026, abends: Teil A ist gelaufen** (ab 19:15 auf `6f50a0e`,
+Ergebnis im STATUS unter „KI-R0S Teil A“). **Jetzt nur noch Teil B:**
+Schritt 0, aus Schritt 1 nur die erste Zeile (`git pull`) und die Tests in
+einen neuen Ordner `~/ki_trockenlauf_kir0s_b` (statt `~/ki_trockenlauf_kir0s`
+überall in Teil B `O=~/ki_trockenlauf_kir0s_b`), dann Teil B; Bericht
+`~/ki_erkundung_bericht_kir0s_b.md`.
+
 **Warum es ihn gibt:** In KI-R0N standen Tür A (p2) und die Küchentür (p4,
 p5) gar nicht im Protokoll der Vermessung, auch nicht als verworfen
 ([Archiv](archiv/20261129-kir0n-nachgerechnet/)). Die Vermessung verwarf

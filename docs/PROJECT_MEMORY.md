@@ -2538,3 +2538,12 @@ schmaler als 0,55 m gemessen werden, und Kanten ohne Gegenkante fallen ohne
 Protokollzeile heraus; so blieben Tür A und die Küchentür (68,5 cm)
 unerklärt. Regel daraus: **Ein Filter, der etwas verwirft, schreibt eine
 Zeile.** Sonst ist ein Fehler nicht messbar.
+
+**Nachtrag 29.11.2026 (Nacht) – KI-R0S Teil A, Befund zur Vermessung:** Bei
+allen übersehenen Türen im Flur (Tür A, Küchentür an zwei Plätzen,
+Schlafzimmertür) fand die Vermessung nur eine Kante, die zweite nicht. Alle
+diese Türblätter stehen etwa 80 bis 90° ins Zimmer offen. Vermutung: An der
+Scharnierseite geht der Rahmen ohne Sprung in das Blatt über; die
+Vermessung kennt ein Blatt bisher nur, wenn es den zweiten Pfosten
+verdeckt. Allgemeine Regel als nächster Bauschritt (nach Prüfung an
+künstlichen Zimmern, nicht am Flur zugeschnitten).
