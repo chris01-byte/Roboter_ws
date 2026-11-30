@@ -1,5 +1,25 @@
 # KI-Erkundung – aktueller Status
 
+**30.11.2026: KI-R0Z2 ausgewertet – warum der Zweitblick nichts fand**
+(Archiv [20261130-kir0z2-warum-nichts](archiv/20261130-kir0z2-warum-nichts/);
+Jetson 00:49 bis 01:01 auf `331de1c`, nur Rechnen, Tests unter Humble 546):
+- **Laser:** Mit dem richtigen Hinweis findet das Nachmessen Tür A an p2
+  (0,81 m breit in 2,1 m, dahinter belegt). An der Küchentür (p4, p5,
+  Flur) nicht: Dort sieht der Laser nur eine Kante, die Breite lässt sich
+  so gar nicht messen.
+- **KI:** Auf die kurze eigene Frage antwortet sie in 21 von 21
+  Wiederholungen Wort für Wort gleich und ohne Hinweis (an p5: „der einzige
+  sichtbare Durchgang ist mit der Nummer 1 markiert“). Mit dem Satz in der
+  langen ersten Frage nannte sie an denselben Fotos Tür A und die
+  Küchentür (KI-R0S Teil B). Es liegt an der Form der Frage, nicht am Sehen.
+- **Folgerung (Vorschlag, nicht gebaut):** „Ist das eine Tür?“ und „Kann er
+  hinein?“ trennen (RAUM_FUER_RAUM 3.10). Die KI zählt auf Fotos **ohne
+  Nummern** alle Türen und Durchgänge auf, die sie sieht; das Programm
+  ordnet sie über die Richtung den Nummern zu. Wo keine Nummer liegt, misst
+  der Laser nach; findet er keine Breite (Küchentür), gilt die Tür als
+  „erkannt, nicht befahrbar“ (Mensch fährt nach).
+Kein offener Auftrag.
+
 **30.11.2026: KI-R0Z ausgewertet – der Zweitblick schadet nicht, findet
 aber noch nichts** (Archiv
 [20261130-kir0z-zweitblick](archiv/20261130-kir0z-zweitblick/); Jetson ab
@@ -17,7 +37,7 @@ aber noch nichts** (Archiv
   `tuer_belegt` braucht beide Pfosten in einer Wandlinie).
 - **Neu:** `werkzeuge/zweitblick_nachrechnen.py` rechnet einen Hinweis ohne
   KI nach (was neu gefunden und was verworfen wird, nur Maße).
-**Offener Auftrag: KI-R0Z2** (nur rechnen, Jetson, [AUFTRAG.md](AUFTRAG.md)).
+Auftrag KI-R0Z2 ausgeführt (oben).
 
 **30.11.2026: Zweitblick gebaut – Laser und Foto zusammen (Schalter
 `--zweitblick`, Vorgabe aus).** Auf Christophers „ja“ zum kombinierten Weg.
@@ -566,7 +586,7 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Offener Auftrag: KI-R0Z2** (warum der Zweitblick nichts fand, nur rechnen; KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
+**Kein offener Auftrag** (KI-R0Z2 ausgeführt am 30.11.2026; KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -2589,8 +2609,9 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-KI-R0Z2 am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), nur rechnen): die
-Hinweise aus KI-R0S Teil B ohne KI nachrechnen (findet das Nachmessen die
-Türen?) und die Begründungen der KI zur Hinweisfrage samt drei
-Wiederholungen lesen (sieht die KI sie in der kurzen Frage?). Erst danach
-entscheiden, an welcher Stelle der Zweitblick nachgebessert wird.
+Der Projektinhaber entscheidet über den Vorschlag aus KI-R0Z2: Die zweite
+Frage zeigt Fotos ohne Nummern, die KI zählt alle Türen und Durchgänge auf
+(Foto, Seite, offen oder zu), das Programm ordnet sie über die Richtung den
+Nummern zu; wo keine Nummer liegt, misst der Laser nach oder die Tür gilt
+als „erkannt, nicht befahrbar“. Als Schalter gebaut und wie bisher an allen
+gespeicherten Runden ohne und mit geprüft.
