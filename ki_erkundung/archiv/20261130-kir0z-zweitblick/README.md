@@ -20,6 +20,11 @@ bestanden.
   mit dem Feld in der ersten Frage Tür A und die Küchentür nannte. Die
   Schlafzimmertür (p6, p7) nannte sie wie damals nicht.
 - Antwortzeit der ersten Frage: Median 1,5 s (ohne), 1,8 s (mit).
+- **Wahl der KI ohne Schalter** (Tabelle der Auswertung im Bericht, 34
+  Runden, 33 mit Angaben des Menschen): richtig 28 von 32, davon 23-mal die
+  richtige Tür gewählt und 5-mal zu Recht keine (kein Ausgang angeboten);
+  falsch 0; keine Wahl trotz Ausgang 4; nicht beurteilt 1. Auf Glas, Spiegel
+  oder Fenster fiel bei 9 solchen Vorschlägen keine Wahl.
 
 ## Was daraus nicht folgt
 

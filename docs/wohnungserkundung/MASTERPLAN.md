@@ -530,25 +530,41 @@ Neu ist das Werkzeug **„Wohnung kartografieren“**: Der Mensch fährt Amadeus
 mit der Fernbedienung durch die Wohnung, Amadeus misst mit dem Laser, die
 Karte wird gespeichert, die Räume werden in der App benannt. Inhalt, Bestand
 und Stufen K-0 bis K-6 stehen in
-[docs/handkartierung/KONZEPT.md](../handkartierung/KONZEPT.md).
+[docs/handkartierung/KONZEPT.md](../handkartierung/KONZEPT.md). Stand und
+Auftrag dieser Linie führen nur `docs/handkartierung/STATUS.md` und
+`docs/handkartierung/AUFTRAG.md` (Änderung gegenüber §2, wie bei der
+KI-Linie in §10).
+
+Die Handkartierung ersetzt das Produktziel aus §1 nicht („manuelles
+Vorkartieren […] erfüllt dieses Ziel nicht“) und begründet keine Abnahme
+der Wohnungserkundung. Sie ist ein eigenes Werkzeug, solange die Automatik
+ruht.
 
 Feste Grenzen:
 
 1. **Entwurf, kein Auftrag.** Jede Stufe braucht einen eigenen Auftrag des
    Projektinhabers; am Roboter läuft immer nur ein Auftrag.
 2. **Kein Navigator, kein Supervisor.** Bei der Handkartierung fährt der
-   Mensch. Der vorgeschlagene Kartierdienst startet und beendet nur die
-   Kartiersitzung und sendet nie Fahrbefehle. Die spätere Fahrt nach Karte
-   (K-6) nutzt die vorhandene Raumfahrt (`go_to_room`), keinen neuen Fahrweg.
-3. **Neue Teile neben dem Bestand.** Vorhandene Startdateien, Profile und
+   Mensch. Der vorgeschlagene Kartierdienst ist ein reiner Prozessstarter:
+   Er startet und beendet die Kartiersitzung, sendet nie Fahrbefehle, hat
+   keinen Zugriff auf Nav2, startet nach Neustart oder Absturz nie von
+   selbst und stellt nie eine Fahrfreigabe wieder her. Weil LAB-1 §5 einen
+   zweiten Sitzungsmanager untersagt, wird er erst mit einem eigenen Auftrag
+   (K-5) und einem Nachtrag hier zugelassen. Die spätere Fahrt nach Karte
+   (K-6) nutzt die vorhandene Raumfahrt (`go_to_room`), keinen neuen Fahrweg;
+   sie verlangt arbeitende Nahbereichssensoren.
+3. **Je Realtest eine Neuerung** (§9.1 gilt auch hier).
+4. **Neue Teile neben dem Bestand.** Vorhandene Startdateien, Profile und
    Werkzeuge der geparkten Linien bleiben unverändert. Eingriffe in
    Motorsteuerung, Kollisionsmonitor und Netzwerk sind eigene Änderungen mit
    eigenem Test (AGENTS §2.7).
-4. **Handfahrt ohne Nahbereichssensoren außerhalb des Labors** ist durch
-   LAB-1 und den Laborschalter aus §10.3 nicht gedeckt. Sie braucht eine
-   ausdrückliche Freigabe des Projektinhabers mit Bereich und Bedingungen
-   und einen Nachtrag zu LAB-1; sie wird mit dem ersten Fahrauftrag (K-3)
-   festgehalten, nicht aus diesem Abschnitt abgeleitet.
-5. **Keine Karten, Bilder oder Aufzeichnungen der Wohnung im Repository.**
+5. **Handfahrt ohne Nahbereichssensoren** mit direktem Fahrbefehl an den
+   Antrieb ist durch LAB-1 (§4 dort) und den Laborschalter aus §10.3 nicht
+   gedeckt, auch nicht im Laborraum. Sie braucht ab der ersten Fahrt (K-3)
+   eine ausdrückliche Freigabe des Projektinhabers mit Bereich und
+   Bedingungen, die je Fahrt gelten; sie wird mit dem Fahrauftrag
+   festgehalten, nicht aus diesem Abschnitt abgeleitet, und nicht in das
+   Dauerregime von LAB-1 aufgenommen.
+6. **Keine Karten, Bilder oder Aufzeichnungen der Wohnung im Repository.**
 
 **Rückfall:** `docs/handkartierung/` und die Verweise darauf entfernen.

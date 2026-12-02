@@ -10,9 +10,12 @@ MASTERPLAN §11). Alles Folgende beschreibt den Stand beim Parken.
   echten Aufnahmen aus einer Wohnung; drei Tage an Türen ohne Nummer brachten
   höchstens eine von vier Stellen; im Flur sendete das Fahrwerkzeug nirgends
   ein Ziel (KI-R0).
-- **Erreicht und erhalten:** Die KI wählt nummerierte Türen richtig (28 von
-  32, nie falsch, nie Glas oder Fenster); KI-F12 fuhr dreimal ohne Rückfrage
-  durch die Labortür.
+- **Erreicht und erhalten:** Die KI entscheidet an den gespeicherten
+  Aufnahmen in 28 von 32 Runden richtig (23-mal die richtige Tür, 5-mal zu
+  Recht keine; nie eine falsche, nie Glas oder Fenster; KI-R0Z, Auswertung
+  ohne Schalter). Die einzelnen Nummern ordnet sie nur in etwa der Hälfte
+  der Fälle richtig ein (25 bis 27 von 50). KI-F12 fuhr dreimal ohne
+  Rückfrage durch die Labortür.
 - **Nicht erreicht:** Türen von einem Standpunkt aus verlässlich finden
   (künstliche Türen mit offenem Blatt 16 bis 37 %); Raum für Raum.
 - **Wird die Linie wieder aufgenommen,** dann mit einer vollständigen Karte

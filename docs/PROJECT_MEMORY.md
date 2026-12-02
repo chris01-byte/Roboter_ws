@@ -2588,8 +2588,11 @@ Ziel sendete (KI-R0), auch nicht bei richtig gewählten Türen.
 **Welche Grenze erreicht ist:** die Methode „Türen von einem Standpunkt aus
 mit dem Laser finden“ (an künstlichen Türen mit offenem Blatt 16 bis 37 %,
 mit Schrank dahinter 7 bis 9 %), nicht der Roboter als Ganzes. Erreicht und
-erhalten: Die KI wählt nummerierte Türen richtig (28 von 32, nie falsch,
-nie Glas oder Fenster), die gerade Türdurchfahrt (KI-F12, drei von drei).
+erhalten: Die KI entscheidet an den gespeicherten Aufnahmen in 28 von 32
+Runden richtig (23-mal die richtige Tür, 5-mal zu Recht keine; nie eine
+falsche, nie Glas oder Fenster; Bericht KI-R0Z vom 30.11.), ordnet die
+einzelnen Nummern aber nur in etwa der Hälfte der Fälle richtig ein; die
+gerade Türdurchfahrt gelang in KI-F12 dreimal.
 
 **Warum Handkartierung:** Sie gilt in jeder Wohnung, weil der Mensch den Weg
 zeigt; die vollständige Karte ist ohnehin Voraussetzung für „fahr in die
@@ -2599,15 +2602,28 @@ Räume kartografieren können. Das hat geklappt. Dabei bin ich auch durch die
 Türen gekommen und die Nahbereichssensoren sind dabei aus, weil sie dann
 stören und ich ja alles im Blick habe.“
 
-**Bestand (gelesen 02.12.2026, sieben Durchgänge und eine Gegenprüfung):**
-Am Roboter belegt sind die Handkartierung mit dem Laser in einem Zimmer
-(14.08.2026), das Speichern, der Raumeditor der App an der Testkarte
-(14.08.) sowie Wiederfinden und Raumfahrt in einem Zimmer (15./16.08.). Die
-Teile sind nie zusammen gelaufen; ein Start aus der App fehlt; die
-Wohnungsfahrten vom August sind nur auf dem Jetson dokumentiert; der
-Nachscan von Küche und Bad scheiterte am 24.08. am Kippeln auf Fliesenfugen.
+**Bestand (gelesen 02.12.2026, sieben Durchgänge und eine Gegenprüfung;
+das Konzept danach in drei Durchgängen gegengeprüft, 40 Befunde):** Am
+Roboter belegt sind die Handkartierung mit dem Laser in einem Zimmer
+(14.08.2026), der Raumeditor der App an der Testkarte (14.08.) sowie auf
+der Handkarte ein Raum, Wiederfinden und Raumfahrt in einem Zimmer
+(15./16.08., mit Handgriffen). Handfahrt und App sind nie zusammen gelaufen;
+ein Start aus der App fehlt; die Wohnungsfahrten vom August sind nur auf dem
+Jetson dokumentiert. Zwei Dinge haben sich seit diesen Belegen geändert und
+sind von Hand nie gefahren: die berichtigte Laser-Drehrichtung (16.08.) und
+der Kreisel HWT601, der gegen das Schwanken auf den Fliesen eingebaut wurde
+(Nachscan am 24.08. verworfen, Ursache am 10./11.09. gemessen).
+
+**Sicherheitsbefund der Gegenprüfung:** Der Empfang der Fernbedienung
+wiederholt den letzten Zustand 20-mal je Sekunde, damit der Wächter des
+Antriebs nicht anspricht. Ob er das nach einem Funkabriss mit gedrückter
+Taste weiter tut, steht nirgends; dann führe Amadeus weiter. Das wird ohne
+scharfen Antrieb gemessen, bevor von Hand gefahren wird (Konzept §7, K-2).
+Außerdem: Die Freigabe für Handfahrt ohne Nahbereichssensoren ist schon im
+Laborraum nötig (LAB-1 §4), nicht erst in der Wohnung.
 
 **Wo es steht:** [docs/handkartierung/KONZEPT.md](handkartierung/KONZEPT.md)
-(Entwurf 0.1, Stufen K-0 bis K-6), MASTERPLAN §11. Nichts ist gebaut, es
+(Entwurf 0.2, Stufen K-0 bis K-6), MASTERPLAN §11; Stand und Auftrag der
+Linie in `docs/handkartierung/STATUS.md` und `AUFTRAG.md`. Nichts ist gebaut, es
 gibt keinen Auftrag. **Hardwarewirkung:** keine. **Rückfall:** Konzept und
 Verweise entfernen; die geparkten Linien sind unverändert.

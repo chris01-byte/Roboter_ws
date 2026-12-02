@@ -19,8 +19,10 @@ Status. Sie ändert nichts an der Hauptlinie; Details in Abschnitt 7.
 Kartieren liegen auf Eis; Hauptlinie und KI-Erkundung sind geparkt. Für das
 neue Werkzeug „Wohnung kartografieren“ (Handfahrt mit der Fernbedienung,
 Räume in der App benennen) zuerst
-[docs/handkartierung/KONZEPT.md](docs/handkartierung/KONZEPT.md) lesen; es
-ist ein Entwurf ohne Auftrag. Details in Abschnitt 7.
+[docs/handkartierung/KONZEPT.md](docs/handkartierung/KONZEPT.md) lesen;
+Stand und Auftrag dieser Linie stehen nur in `docs/handkartierung/STATUS.md`
+und `docs/handkartierung/AUFTRAG.md`. Es ist ein Entwurf ohne Auftrag.
+Details in Abschnitt 7.
 
 **Laborbetrieb: [LAB-1 v1.0](docs/LABORMODUS.md) ist Pflichtlektüre.**
 Die am 28.09.2026 ausdrücklich hinterlegte Laborfreigabe gilt auch für neue
@@ -225,10 +227,13 @@ Weiterentwicklung, alles bleibt erhalten; für sie nichts starten, bauen
 oder fahren, solange `ki_erkundung/AUFTRAG.md` keinen Auftrag nennt. Neu ist
 die Handkartierung in der App (MASTERPLAN §11,
 [docs/handkartierung/KONZEPT.md](docs/handkartierung/KONZEPT.md)): Entwurf
-in Stufen K-0 bis K-6, jede Stufe mit eigenem Auftrag; der Mensch fährt,
-ein Kartierdienst sendet nie Fahrbefehle. Handfahrt ohne
-Nahbereichssensoren außerhalb des Labors ist von LAB-1 nicht gedeckt und
-braucht eine eigene, festgehaltene Freigabe.
+in Stufen K-0 bis K-6, jede Stufe mit eigenem Auftrag in
+`docs/handkartierung/AUFTRAG.md`; der Mensch fährt, ein Kartierdienst
+sendet nie Fahrbefehle. Handfahrt ohne Nahbereichssensoren mit direktem
+Fahrbefehl an den Antrieb ist von LAB-1 nicht gedeckt, auch nicht im
+Laborraum; sie braucht ab der ersten Fahrt eine eigene, festgehaltene
+Freigabe mit Bereich und Bedingungen. Die Handkartierung ersetzt das
+Produktziel aus MASTERPLAN §1 nicht und begründet keine WE-Abnahme.
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen
