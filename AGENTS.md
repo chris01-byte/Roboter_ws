@@ -15,6 +15,13 @@ Aufträge sind keine zweite aktuelle Roadmap. Details in Abschnitt 7.
 [ki_erkundung/README.md](ki_erkundung/README.md) mit Konzept und eigenem
 Status. Sie ändert nichts an der Hauptlinie; Details in Abschnitt 7.
 
+**Seit 02.12.2026:** Automatisches Erkennen von Türen und automatisches
+Kartieren liegen auf Eis; Hauptlinie und KI-Erkundung sind geparkt. Für das
+neue Werkzeug „Wohnung kartografieren“ (Handfahrt mit der Fernbedienung,
+Räume in der App benennen) zuerst
+[docs/handkartierung/KONZEPT.md](docs/handkartierung/KONZEPT.md) lesen; es
+ist ein Entwurf ohne Auftrag. Details in Abschnitt 7.
+
 **Laborbetrieb: [LAB-1 v1.0](docs/LABORMODUS.md) ist Pflichtlektüre.**
 Die am 28.09.2026 ausdrücklich hinterlegte Laborfreigabe gilt auch für neue
 Agenten innerhalb des beauftragten Umfangs. Keine wiederholten Standardfragen
@@ -152,6 +159,7 @@ gemessene Evidenz mit Zahlen.
 | `docs/` | Dokumentation, udev-Regeln |
 | `docs/LABORMODUS.md` | Dauerhafte Laborarbeitsregel LAB-1; keine wiederholten Standardfreigaben |
 | `ki_erkundung/` | Getrennte Entwicklungslinie KI-Erkundung (seit 19.11.2026): Konzept, eigener Status, eigene Software; ändert keine bestehenden Pakete |
+| `docs/handkartierung/` | Konzept „Wohnung kartografieren“ in der App (seit 02.12.2026, Entwurf): Handfahrt mit der Fernbedienung, Karte speichern, Räume benennen |
 | `ios/` | Xcode-Projekt der App |
 | `integration/` | Übergabeprotokolle und Release-Werkzeuge |
 
@@ -210,6 +218,17 @@ sie. Kamerabilder der Wohnung bleiben auf Jetson und KI-Rechner.
 wird an der KI-Erkundung. Für die Hauptlinie nichts starten, bauen oder
 fahren, solange `docs/wohnungserkundung/AGENTENAUFTRAG.md` keinen Auftrag
 nennt.
+**Seit 02.12.2026 (Nutzerentscheidung nach Standortbestimmung):** Das
+automatische Erkennen von Türen und das automatische Kartieren liegen auf
+Eis. Die KI-Erkundung ist geparkt wie die Hauptlinie: kein Auftrag, keine
+Weiterentwicklung, alles bleibt erhalten; für sie nichts starten, bauen
+oder fahren, solange `ki_erkundung/AUFTRAG.md` keinen Auftrag nennt. Neu ist
+die Handkartierung in der App (MASTERPLAN §11,
+[docs/handkartierung/KONZEPT.md](docs/handkartierung/KONZEPT.md)): Entwurf
+in Stufen K-0 bis K-6, jede Stufe mit eigenem Auftrag; der Mensch fährt,
+ein Kartierdienst sendet nie Fahrbefehle. Handfahrt ohne
+Nahbereichssensoren außerhalb des Labors ist von LAB-1 nicht gedeckt und
+braucht eine eigene, festgehaltene Freigabe.
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen

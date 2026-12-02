@@ -2566,3 +2566,48 @@ einbinden.“ Umsetzung (KI-Konzept §8): neue Funktion als Schalter mit
 Vorgabe aus, ohne Schalter byte-gleich, Vergleich ohne und mit Schalter an
 künstlichen Zimmern und allen gespeicherten Runden, Zahlen vorab, auch für
 das, was gleich bleiben soll; erst dann im Lauf einschalten.
+
+## 02.12.2026 – Automatik auf Eis, Handkartierung in der App (Projektinhaber)
+
+**Entscheidung:** Das automatische Erkennen von Türen und das automatische
+Kartieren der Wohnung liegen auf Eis. Die KI-Erkundung (`ki_erkundung/`) ist
+damit geparkt wie seit 19.11.2026 die Hauptlinie; alles bleibt erhalten.
+Stattdessen soll in der App ein Werkzeug „Wohnung kartografieren“ entstehen:
+antippen, Amadeus mit der Fernbedienung durch die Wohnung fahren, Karte
+speichern, Räume in der App benennen. Wörtlich: „Und Türen automatisch erkennen und Wohnung automatisch kartografieren legen wir jetzt erstmal auf Eis. Oder?“ (von der
+Cloud-Sitzung bestätigt, die das zuvor selbst empfohlen hatte).
+
+**Anlass:** Standortbestimmung am 02.12.2026. Der Projektinhaber: „Ich bin
+der Meinung, dass wir gerade zu sehr overfitten und nicht generalisieren.“
+Das trifft zu: Alle echten Aufnahmen stammen aus einer Wohnung (34 Runden,
+ein KI-Modell). Drei Tage Arbeit an Türen ohne Nummer (Hinweisfeld,
+Türblatt-Regel, Zweitblick) brachten höchstens eine von vier übersehenen
+Stellen. Schwerer wiegt, dass das Fahrwerkzeug im Flur an keiner Stelle ein
+Ziel sendete (KI-R0), auch nicht bei richtig gewählten Türen.
+
+**Welche Grenze erreicht ist:** die Methode „Türen von einem Standpunkt aus
+mit dem Laser finden“ (an künstlichen Türen mit offenem Blatt 16 bis 37 %,
+mit Schrank dahinter 7 bis 9 %), nicht der Roboter als Ganzes. Erreicht und
+erhalten: Die KI wählt nummerierte Türen richtig (28 von 32, nie falsch,
+nie Glas oder Fenster), die gerade Türdurchfahrt (KI-F12, drei von drei).
+
+**Warum Handkartierung:** Sie gilt in jeder Wohnung, weil der Mensch den Weg
+zeigt; die vollständige Karte ist ohnehin Voraussetzung für „fahr in die
+Küche“; an ihr lässt sich später jede Automatik ohne Fahrt messen. Der
+Projektinhaber: „Ich habe vor ein paar Monaten schon mit dem Roboter die
+Räume kartografieren können. Das hat geklappt. Dabei bin ich auch durch die
+Türen gekommen und die Nahbereichssensoren sind dabei aus, weil sie dann
+stören und ich ja alles im Blick habe.“
+
+**Bestand (gelesen 02.12.2026, sieben Durchgänge und eine Gegenprüfung):**
+Am Roboter belegt sind die Handkartierung mit dem Laser in einem Zimmer
+(14.08.2026), das Speichern, der Raumeditor der App an der Testkarte
+(14.08.) sowie Wiederfinden und Raumfahrt in einem Zimmer (15./16.08.). Die
+Teile sind nie zusammen gelaufen; ein Start aus der App fehlt; die
+Wohnungsfahrten vom August sind nur auf dem Jetson dokumentiert; der
+Nachscan von Küche und Bad scheiterte am 24.08. am Kippeln auf Fliesenfugen.
+
+**Wo es steht:** [docs/handkartierung/KONZEPT.md](handkartierung/KONZEPT.md)
+(Entwurf 0.1, Stufen K-0 bis K-6), MASTERPLAN §11. Nichts ist gebaut, es
+gibt keinen Auftrag. **Hardwarewirkung:** keine. **Rückfall:** Konzept und
+Verweise entfernen; die geparkten Linien sind unverändert.

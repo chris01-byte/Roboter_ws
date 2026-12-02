@@ -1,5 +1,9 @@
 # KI-Erkundung – eigene Entwicklungslinie
 
+**Geparkt seit 02.12.2026** (Entscheidung des Projektinhabers, Stand in
+[STATUS.md](STATUS.md)): kein Auftrag, keine Weiterentwicklung, alles bleibt
+erhalten.
+
 **Angelegt am 19.11.2026 auf Entscheidung des Projektinhabers.**
 Hier entsteht eine **zweite, vollständig getrennte Entwicklungslinie** für
 Amadeus: Eine KI auf dem vorhandenen KI-Rechner (RTX 3090, im Haus) übernimmt

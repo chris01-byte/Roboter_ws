@@ -1,5 +1,12 @@
 # Wohnungserkundung – aktueller Status
 
+**02.12.2026, Entscheidung des Projektinhabers:** Automatisches Erkennen von
+Türen und automatisches Kartieren liegen auf Eis; auch die KI-Erkundung ist
+geparkt ([ki_erkundung/STATUS.md](../../ki_erkundung/STATUS.md)). Neu als
+Entwurf ohne Auftrag: Handkartierung in der App (MASTERPLAN §11,
+[docs/handkartierung/KONZEPT.md](../handkartierung/KONZEPT.md)). An dieser
+Hauptlinie ändert das nichts.
+
 **GEPARKT seit 19.11.2026 (spät), Entscheidung des Projektinhabers:** Die
 Hauptlinie `self_healing` hat keinen Auftrag und wird nicht weiterentwickelt;
 gearbeitet wird an der KI-Erkundung (`ki_erkundung/`, MASTERPLAN §10). Der

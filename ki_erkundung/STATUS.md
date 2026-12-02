@@ -1,5 +1,23 @@
 # KI-Erkundung – aktueller Status
 
+**GEPARKT seit 02.12.2026, Entscheidung des Projektinhabers:** „Und Türen automatisch erkennen und Wohnung automatisch kartografieren legen wir jetzt erstmal auf Eis. Oder?“
+Die KI-Erkundung hat keinen Auftrag und wird nicht weiterentwickelt; alles
+bleibt erhalten (Schalter aus, Aufnahmen und Werkzeuge unverändert).
+Gearbeitet wird am Werkzeug „Wohnung kartografieren“
+([docs/handkartierung/KONZEPT.md](../docs/handkartierung/KONZEPT.md),
+MASTERPLAN §11). Alles Folgende beschreibt den Stand beim Parken.
+- **Anlass:** Standortbestimmung am 02.12.2026 („zu sehr overfitten“): alle
+  echten Aufnahmen aus einer Wohnung; drei Tage an Türen ohne Nummer brachten
+  höchstens eine von vier Stellen; im Flur sendete das Fahrwerkzeug nirgends
+  ein Ziel (KI-R0).
+- **Erreicht und erhalten:** Die KI wählt nummerierte Türen richtig (28 von
+  32, nie falsch, nie Glas oder Fenster); KI-F12 fuhr dreimal ohne Rückfrage
+  durch die Labortür.
+- **Nicht erreicht:** Türen von einem Standpunkt aus verlässlich finden
+  (künstliche Türen mit offenem Blatt 16 bis 37 %); Raum für Raum.
+- **Wird die Linie wieder aufgenommen,** dann mit einer vollständigen Karte
+  als Maßstab und Aufnahmen aus mehr als einer Wohnung.
+
 **30.11.2026: KI-R0Z2 ausgewertet – warum der Zweitblick nichts fand**
 (Archiv [20261130-kir0z2-warum-nichts](archiv/20261130-kir0z2-warum-nichts/);
 Jetson 00:49 bis 01:01 auf `331de1c`, nur Rechnen, Tests unter Humble 546):
@@ -586,7 +604,7 @@ Die Stufen und ihre Kriterien stehen verbindlich im
 
 ## Arbeitsliste
 
-**Kein offener Auftrag** (KI-R0Z2 ausgeführt am 30.11.2026; KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
+**Geparkt seit 02.12.2026, kein Auftrag** (KI-R0Z2 ausgeführt am 30.11.2026; KI-F12 ausgeführt am 29.11.2026). Die Reihenfolge
 aus der [Bewertung](BEWERTUNG_KIF9.md) §10, von Christopher am 24.11.2026
 bestätigt („Ja beginne“), mit dem Realtest des neuen Sehens vor dem
 Nachfassen; Schritt 1 bis 3 sind erledigt:
@@ -2609,9 +2627,6 @@ Jetson, echte Bilder.
 
 ## Genau ein nächster Schritt
 
-Der Projektinhaber entscheidet über den Vorschlag aus KI-R0Z2: Die zweite
-Frage zeigt Fotos ohne Nummern, die KI zählt alle Türen und Durchgänge auf
-(Foto, Seite, offen oder zu), das Programm ordnet sie über die Richtung den
-Nummern zu; wo keine Nummer liegt, misst der Laser nach oder die Tür gilt
-als „erkannt, nicht befahrbar“. Als Schalter gebaut und wie bisher an allen
-gespeicherten Runden ohne und mit geprüft.
+Keiner: Die Linie ist seit 02.12.2026 geparkt. Der Vorschlag aus KI-R0Z2
+(Fotos ohne Nummern) wird nicht gebaut. Der nächste Schritt des Projekts
+steht in [docs/handkartierung/KONZEPT.md](../docs/handkartierung/KONZEPT.md).

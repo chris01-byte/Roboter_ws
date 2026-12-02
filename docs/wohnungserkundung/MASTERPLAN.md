@@ -47,6 +47,14 @@
 > Der Rückschritt gegenüber dem 08.11. wird vorerst nicht eingegrenzt.
 > Gearbeitet wird an der KI-Erkundung (§10). §9 beschreibt den Stand der
 > geparkten Linie; seine Arbeitsregeln gelten für Realtests weiter.
+>
+> **Nutzerentscheidung 02.12.2026 – Automatik auf Eis, Handkartierung in der
+> App:** Das automatische Erkennen von Türen und das automatische Kartieren
+> liegen auf Eis; die KI-Erkundung (§10) ist geparkt wie die Hauptlinie,
+> alles bleibt erhalten. Neu als Entwurf ohne Auftrag: Der Mensch fährt
+> Amadeus mit der Fernbedienung durch die Wohnung, die Karte wird gespeichert,
+> die Räume werden in der App benannt. Verbindlich in **§11** und in
+> [docs/handkartierung/KONZEPT.md](../handkartierung/KONZEPT.md).
 
 **Verbindliche Zielrichtung:** Hardwareanbindung und bewährte ROS-Basis erhalten; die metrische Erkundung vereinfachen; geeignete Open-Source-Komponenten gezielt integrieren. Fortschritt wird durch bestandene Abnahmen belegt. Zusätzliche Sonderfälle ohne nachgewiesenen Nutzen sind keine Integrationsstrategie.
 
@@ -240,6 +248,9 @@ geparkt; die KI-Erkundung (§10) ist die aktive Arbeit.
 KONZEPT v1.1 angepasst (kein Joystick, Verbindung zum KI-Rechner wie bei der
 Objekterkennung, KI-0 „Erstes Sehen“, KI-1 „Blickrunden aus eigener Kraft“,
 KI-5 Gegenstände finden).
+02.12.2026, Nachtrag (Nutzerentscheidung nach Standortbestimmung): automatisches
+Erkennen von Türen und automatisches Kartieren auf Eis; die KI-Erkundung (§10)
+ist geparkt wie die Hauptlinie; §11 Handkartierung in der App als Entwurf.
 
 ## 9. Fahrplan der Selbstheilungslinie (Nutzerentscheidung 09.11.2026)
 
@@ -508,3 +519,36 @@ sendet dort nie.
   Argument nicht setzen.
 - **Rückfall der ganzen Linie:** `ki_erkundung/` und die Verweise darauf
   entfernen. Sonst ändert sich nichts.
+
+## 11. Handkartierung in der App (Nutzerentscheidung 02.12.2026, Entwurf)
+
+Der Projektinhaber hat am 02.12.2026 entschieden: „Und Türen automatisch erkennen und Wohnung automatisch kartografieren legen wir jetzt erstmal auf Eis. Oder?“ Die
+KI-Erkundung (§10) ist damit **geparkt** wie die Hauptlinie (§9): kein
+Auftrag, keine Weiterentwicklung, alles bleibt erhalten und umschaltbar.
+
+Neu ist das Werkzeug **„Wohnung kartografieren“**: Der Mensch fährt Amadeus
+mit der Fernbedienung durch die Wohnung, Amadeus misst mit dem Laser, die
+Karte wird gespeichert, die Räume werden in der App benannt. Inhalt, Bestand
+und Stufen K-0 bis K-6 stehen in
+[docs/handkartierung/KONZEPT.md](../handkartierung/KONZEPT.md).
+
+Feste Grenzen:
+
+1. **Entwurf, kein Auftrag.** Jede Stufe braucht einen eigenen Auftrag des
+   Projektinhabers; am Roboter läuft immer nur ein Auftrag.
+2. **Kein Navigator, kein Supervisor.** Bei der Handkartierung fährt der
+   Mensch. Der vorgeschlagene Kartierdienst startet und beendet nur die
+   Kartiersitzung und sendet nie Fahrbefehle. Die spätere Fahrt nach Karte
+   (K-6) nutzt die vorhandene Raumfahrt (`go_to_room`), keinen neuen Fahrweg.
+3. **Neue Teile neben dem Bestand.** Vorhandene Startdateien, Profile und
+   Werkzeuge der geparkten Linien bleiben unverändert. Eingriffe in
+   Motorsteuerung, Kollisionsmonitor und Netzwerk sind eigene Änderungen mit
+   eigenem Test (AGENTS §2.7).
+4. **Handfahrt ohne Nahbereichssensoren außerhalb des Labors** ist durch
+   LAB-1 und den Laborschalter aus §10.3 nicht gedeckt. Sie braucht eine
+   ausdrückliche Freigabe des Projektinhabers mit Bereich und Bedingungen
+   und einen Nachtrag zu LAB-1; sie wird mit dem ersten Fahrauftrag (K-3)
+   festgehalten, nicht aus diesem Abschnitt abgeleitet.
+5. **Keine Karten, Bilder oder Aufzeichnungen der Wohnung im Repository.**
+
+**Rückfall:** `docs/handkartierung/` und die Verweise darauf entfernen.
