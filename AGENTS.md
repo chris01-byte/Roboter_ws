@@ -21,8 +21,8 @@ neue Werkzeug „Wohnung kartografieren“ (Handfahrt mit der Fernbedienung,
 Räume in der App benennen) zuerst
 [docs/handkartierung/KONZEPT.md](docs/handkartierung/KONZEPT.md) lesen;
 Stand und Auftrag dieser Linie stehen nur in `docs/handkartierung/STATUS.md`
-und `docs/handkartierung/AUFTRAG.md`. Es ist ein Entwurf ohne Auftrag.
-Details in Abschnitt 7.
+und `docs/handkartierung/AUFTRAG.md`. Es ist ein Entwurf; beauftragt ist
+K-0 (nur lesen). Details in Abschnitt 7.
 
 **Laborbetrieb: [LAB-1 v1.0](docs/LABORMODUS.md) ist Pflichtlektüre.**
 Die am 28.09.2026 ausdrücklich hinterlegte Laborfreigabe gilt auch für neue

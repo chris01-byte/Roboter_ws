@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.2 · 02.12.2026 · nichts davon ist gebaut, es gibt keinen Auftrag.**
+**Entwurf 0.3 · 02.12.2026 · nichts davon ist gebaut; beauftragt ist K-0 (nur lesen).**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -8,7 +8,8 @@ Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
 Projektinhabers.
 
 Fassung 0.2 enthält die Gegenprüfung vom 02.12.2026 (drei Durchgänge, 40
-Befunde; Abschnitt 14).
+Befunde; Abschnitt 14), Fassung 0.3 die Entscheidung des Projektinhabers zu
+Totmann-Taste und Nahbereichssensoren (Abschnitt 10).
 
 ## 0. In Kürze
 
@@ -32,12 +33,12 @@ Befunde; Abschnitt 14).
   nie von Hand kartiert worden.
 - **Räume benennen:** mit dem Bestand geht nur **danach**, auf der fertigen
   Karte. Vorschlag: so beginnen (Abschnitt 5).
-- **Vor jeder Fahrt zu klären** (Abschnitt 7): Was geschieht, wenn die
-  Fernbedienung mit gedrückter Taste die Funkverbindung verliert? Der
-  Empfang wiederholt den letzten Befehl 20-mal je Sekunde; ob er damit
-  aufhört, steht nirgends. Das wird ohne scharfen Antrieb gemessen.
-- **Erster Schritt:** Nachsehen am Jetson, nur lesen (K-0). Karten und
-  Protokolle der Wohnungsfahrten vom August liegen nur dort.
+- **Entschieden (02.12.2026):** Fernbedienung wie bisher, ohne
+  Totmann-Taste; keine Nahbereichssensoren. Der Projektinhaber: Taste
+  losgelassen, Amadeus stand.
+- **Erster Schritt:** Nachsehen am Jetson, nur lesen (K-0, beauftragt am
+  02.12.2026). Karten und Protokolle der Wohnungsfahrten vom August liegen
+  nur dort.
 
 ## 1. Anlass und Entscheidung
 
@@ -203,8 +204,8 @@ Dazu:
 
 Im Reiter „Karte“, über dem Bereich „Räume“:
 
-1. **„Wohnung kartografieren“.** Eine kurze Liste zum Abhaken (Abschnitt 7).
-   Die Liste ist eine Erinnerung, keine Freigabe. Dann „Start“.
+1. **„Wohnung kartografieren“.** Ein Hinweis „Nahbereichssensoren aus, du
+   fährst mit der Fernbedienung“, dann „Start“.
 2. **Fahren.** Die App zeigt die wachsende Karte, die Position von Amadeus
    („laut Kartierung“) und eine Zeile zum Zustand: „Kartierung läuft ·
    Antrieb scharf · Nahbereichssensoren aus“. Gefahren wird nur mit der
@@ -247,9 +248,11 @@ Daraus folgt die Aufteilung:
    Raumspeicher. Er läuft, solange die App gebraucht wird, und überlebt das
    „Fertig“. Vorhandene Knoten, neuer gemeinsamer Start.
 2. **Kartiersitzung:** Antrieb, LiDAR, `slam_toolbox`, Fernbedienung. Ohne
-   Nav2, ohne Erkunder, ohne Fahrtor, ohne Kamera. Neue Startdatei und eigene
-   Einstellungen für Fernbedienung und Kartierung; vorhandene Startdateien
-   bleiben unverändert.
+   Nav2, ohne Erkunder, ohne Fahrtor, ohne Kamera, ohne
+   Nahbereichssensoren. Neue Startdatei und eigene Einstellung für die
+   Kartierung; die Fernbedienung läuft mit ihrer vorhandenen Einstellung
+   (`teleop_joy.yaml`, unverändert). Vorhandene Startdateien bleiben
+   unverändert.
 3. **Karte bereitstellen:** die gespeicherte Fassung über den vorhandenen
    Kartenserver veröffentlichen, ohne Antrieb. Zugelassen sind nur Fassungen,
    die der Kartenspeicher geschrieben hat; die Fassung wird ausdrücklich
@@ -306,70 +309,45 @@ Was gemessen statt angenommen wird:
 
 ## 7. Sicherheit bei der Handfahrt
 
-Der Mensch fährt und sieht alles; das ist der Kern dieses Werkzeugs. Ohne
-Nahbereichssensoren bremst nichts von selbst: Der Laser sieht nur auf 75 cm
-Höhe und nach hinten gar nichts (Mast). Die Person mit Fernbedienung und
-Halt ist die einzige Sicherung.
+Der Mensch fährt und sieht alles; das ist der Kern dieses Werkzeugs.
 
-**Freigabe.** LAB-1 verlangt auch im Laborraum aktive Nahbereichssensoren
-und untersagt direkte Fahrbefehle am Kollisionsmonitor vorbei; der Schalter
-`nahsensoren:=false` gilt nur für die begrenzten Befehle des Erkunders in
-Laborproben der KI-Linie. Deshalb braucht **jede** Handfahrt dieses
-Werkzeugs, schon die erste im Laborraum (K-3), eine eigene, schriftlich
-festgehaltene Freigabe des Projektinhabers mit Bereich und Bedingungen. Sie
-wird nicht in das Dauerregime von LAB-1 aufgenommen: Wer in der Wohnung ist
-und was im Weg steht, ändert sich von Fahrt zu Fahrt.
+**Entscheidung des Projektinhabers (02.12.2026):** „Totmannschalter und
+Nahbereichssensoren brauchen wir nicht. Handfahrt mit dem DualShock hat
+bisher gut funktioniert, habe ich die Taste los gelassen ist der Roboter
+auch gestoppt! Das verkomplizieren wir nicht weiter.“ Daraus folgt:
 
-**Bestätigung je Start.** Der vorhandene Handweg verlangt die Angabe „ohne
-Nahbereichsschutz“ bei jedem Aufruf neu. Die Kartiersitzung verlangt eine
-gleichwertige Bestätigung je Start; sie ist nie dauerhaft gesetzt und steht
-im Protokoll und in der App.
+- Die Fernbedienung bleibt, wie sie ist: Steuerkreuz, 0,12 m/s und
+  0,40 rad/s, Schnellgang mit R1, keine Totmann-Taste.
+- Die Kartiersitzung startet keine Nahbereichssensoren und keinen
+  Kollisionsmonitor. Ohne sie bremst nichts von selbst; der Laser sieht nur
+  auf 75 cm Höhe und nach hinten gar nichts (Mast). Die Person mit der
+  Fernbedienung ist die Sicherung, der Halt in Reichweite (`AGENTS.md` §2.3).
+- Die App zeigt in der Zustandszeile „Nahbereichssensoren aus“.
+
+**Freigabe.** LAB-1 deckt Handfahrt ohne Nahbereichssensoren mit direktem
+Fahrbefehl an den Antrieb nicht (LAB-1 §4). Die Entscheidung oben ist die
+Grundlage; die Freigabe mit dem Bereich (zuerst der Laborraum, dann die
+Wohnung) wird mit dem jeweiligen Fahrauftrag festgehalten (K-3, K-4).
 
 **Funkabriss.** Der Empfang der Fernbedienung wiederholt den letzten Zustand
 20-mal je Sekunde, damit der Wächter des Antriebs (0,25 s ohne Befehl) nicht
-anspricht. Wiederholt er nach einem Funkabriss weiter die gedrückte Taste,
-fährt Amadeus mit 0,12 m/s weiter, und weder der Wächter noch eine
-Totmann-Taste hält ihn an. Hört er auf zu senden, steht Amadeus nach 0,25 s
-und der Bremsrampe. Welcher Fall eintritt, entscheidet fremde Software und
-steht nirgends. **Das wird ohne scharfen Antrieb gemessen, bevor gefahren
-wird (K-2):** Taste gedrückt halten, Fernbedienung ausschalten, außer
-Reichweite bringen, Akku leer; Grenze: spätestens nach 1 s kein Fahrbefehl
-mehr. Wird sie verfehlt, kommt zuerst eine eigene Abhilfe.
-
-**Der Halt.** Als unabhängiger Halt sind in den Unterlagen ein Not-Halt
-über Funk „in der Hand“ und eine Motorsperre am Roboter genannt; was er
-unterbricht, wie weit er reicht und was bei Funkverlust geschieht, ist nicht
-dokumentiert. Vor K-3 eine Funktionsprobe, vor K-4 eine Reichweitenprobe
-durch die Wohnung. Die Software behauptet keine elektrische Sperrstellung;
-sie kennt nur „Antrieb scharf“ oder „nicht scharf“.
-
-**Fernbedienung.** Eine eigene Einstellung für die Kartiersitzung:
-Totmann-Taste L1 ein (seit 28.07.2026 auf Wunsch aus; ein Druck aufs
-Steuerkreuz fährt sofort), Schnellgang aus. In K-2 prüfen, dass ohne L1 und
-mit R1 allein kein Fahrbefehl entsteht. Die Kommentare in
-`teleop_joy.launch.py` und `teleop_joy.yaml` nennen Schutzmittel, die es im
-Handweg nicht gibt; ihre Berichtigung ist eine eigene kleine Änderung.
-
-**Tempo und Richtung.** Der Antrieb selbst lässt 0,30 m/s und 0,80 rad/s zu,
-mehr als die Fernbedienung sendet; für die Sitzung wird er auf deren Werte
-begrenzt (Bereich Motorsteuerung, eigene Änderung, eigener Test). Rückwärts
-fährt Amadeus gleich schnell in den Bereich, den der Laser nicht sieht.
-
-**Was auf die Abhakliste gehört:** Halt in der Hand und geprobt; keine Stufe
-nach unten im Fahrbereich, sonst abgesperrt (es gibt keinen Absturzsensor);
-Boden frei von allem unter 75 cm; rückwärts nur mit Blick nach hinten; Akku
-der Fernbedienung geladen; niemand sonst im Fahrbereich. Fernbedienung, Halt
-und iPhone sind drei Dinge für zwei Hände: Während der Fahrt liegt das
-iPhone weg, der Blick gehört dem Roboter.
+anspricht. Loslassen hält Amadeus an, das ist erprobt. Ob der Empfang nach
+einem Funkabriss mit gedrückter Taste aufhört zu senden, steht nirgends. In
+K-2 gibt es dazu eine kurze Probe ohne scharfen Antrieb (Taste halten,
+Fernbedienung ausschalten, schauen, ob die Fahrbefehle aufhören), ohne neue
+Software. Das Ergebnis wird berichtet; was daraus folgt, entscheidet der
+Projektinhaber.
 
 **Netzwerk.** Die Verbindung zur App ist offen: ohne Anmeldung, ohne
 Verschlüsselung, ohne Themenliste. Der Antrieb nimmt jeden Sender an; auch
-ein anderes Gerät mit ROS im WLAN kann Fahrbefehle senden, an der App-
-Verbindung vorbei. In K-0 wird die Einstellung des Jetson dazu ausgelesen.
-Vor K-3 wird die App-Verbindung auf die nötigen Themen begrenzt, vor K-5
-festgelegt, wie der Startbefehl geschützt wird. Das ist der Bereich
-Netzwerk: eigene Änderung, eigener Test (`AGENTS.md` §2.7). Dazu gehört der
-WLAN-Wechsel des Jetson während der Fahrt (2.3).
+ein anderes Gerät mit ROS im WLAN könnte Fahrbefehle senden. K-0 liest die
+Einstellung des Jetson dazu aus. Vor K-3 wird die App-Verbindung auf die
+nötigen Themen begrenzt, vor K-5 festgelegt, wie der Startbefehl geschützt
+wird (Bereich Netzwerk, eigene Änderung, eigener Test, `AGENTS.md` §2.7).
+Dazu gehört der WLAN-Wechsel des Jetson während der Fahrt (2.3).
+
+**Was nicht behauptet wird:** Die Software kennt nur „Antrieb scharf“ oder
+„nicht scharf“, keine elektrische Sperrstellung.
 
 ## 8. Kartenqualität
 
@@ -405,13 +383,13 @@ wird.
 
 | Stufe | Inhalt | Bewegung | Zeigt |
 |---|---|---|---|
-| **K-0** | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
+| **K-0** (beauftragt 02.12.2026) | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
 | **K-1** | Bauen und hier prüfen, soweit es ohne Jetson geht: Dauerteil, Kartiersitzung, Karte bereitstellen, eigene Einstellungen. Automatische Prüfung „speichern → bereitstellen → gleicher Fingerabdruck“ mit gespielten Daten. Verbindung zur App und Fernbedienung lassen sich hier nicht prüfen | keine | die Kette Kartierung → Kartenspeicher → Raumspeicher → Kartenserver |
-| **K-2** | Am Jetson ohne scharfen Antrieb: Dauerteil und Sitzung starten, die App zeigt die Karte, speichern, bereitstellen, Räume anlegen, Neustart. **Sperrprüfungen für K-3:** Funkabriss, Totmann-Taste, Halt, App-Verbindung nur mit den nötigen Themen. Last bei 3 cm und 1 cm, Position unter `slam_toolbox` | keine | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart; die Fernbedienung hält sicher an |
+| **K-2** | Am Jetson ohne scharfen Antrieb: Dauerteil und Sitzung starten, die App zeigt die Karte, speichern, bereitstellen, Räume anlegen, Neustart. Kurze Probe Funkabriss der Fernbedienung (ohne neue Software); App-Verbindung nur mit den nötigen Themen. Last bei 3 cm und 1 cm, Position unter `slam_toolbox` | keine | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
 | **K-3** | Handfahrt im Laborraum, mit eigener Freigabe. Zuerst der vorhandene Handweg mit Kreisel, danach die Kartiersitzung mit App; Karte ansehen und am Terminal prüfen, Raum benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
-| **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite von Halt und Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
+| **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App) und **arbeitende Nahbereichssensoren:** Das Fahrtor sperrt Raumfahrten ohne sie | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrt Raumfahrten heute ohne Nahbereichssensoren; wie K-6 damit umgeht, ist eine eigene Entscheidung | autonom, mit eigener Freigabe | wofür die Karte da ist |
 
 Spätere Ergänzungen, einzeln: „Hier ist: Küche“ während der Fahrt; Karte
 in mehreren Sitzungen fortsetzen; Kartenliste und Umbenennen in der App;
@@ -420,15 +398,14 @@ zugeschnitten ist.
 
 ## 10. Entscheidungen des Projektinhabers
 
-1. **Handfahrt ohne Nahbereichssensoren:** eigene Freigabe ab K-3, mit
-   Bereich und den Bedingungen aus Abschnitt 7. Die Aussage vom 02.12.2026
-   („die Nahbereichssensoren sind dabei aus […] und ich ja alles im Blick
-   habe“) ist dafür die Grundlage; die Freigabe wird mit dem Auftrag
-   festgehalten, nicht stillschweigend aus diesem Konzept abgeleitet.
+1. **Handfahrt ohne Nahbereichssensoren: entschieden (02.12.2026),** keine
+   Nahbereichssensoren (Abschnitt 7). Der Bereich wird mit dem jeweiligen
+   Fahrauftrag festgehalten (K-3 Laborraum, K-4 Wohnung).
 2. **Darf die App den Antrieb scharf starten,** oder startet man am Roboter
    und die App begleitet nur? Vorschlag der Stufen: bis K-4 Start am Jetson,
    ab K-5 aus der App.
-3. **Totmann-Taste wieder ein und Schnellgang aus** für dieses Werkzeug?
+3. **Totmann-Taste: entschieden (02.12.2026),** bleibt aus; die
+   Fernbedienung bleibt, wie sie ist.
 4. **Räume danach benennen** (Vorschlag) oder „Hier ist: Küche“ früh
    mitbauen?
 5. **Einordnung:** eigene Linie neben den geparkten Linien, mit eigenem
@@ -468,7 +445,7 @@ zugeschnitten ist.
 - Wie die Wohnungskarte vom August entstand, ob die Fernbedienung heute
   gekoppelt ist und welcher Softwarestand installiert ist (K-0).
 - Handfahrt mit berichtigtem Laser und Kreisel; Verhalten der Fernbedienung
-  bei Funkabriss; Wirkung und Reichweite des Halts.
+  bei Funkabriss mit gedrückter Taste.
 - Gleicher Fingerabdruck nach dem Neuladen am echten Kartenserver; Position
   unter `slam_toolbox`; Last einer Wohnungskarte in App und Jetson.
 
@@ -482,8 +459,9 @@ was sich dadurch geändert hat:
   „zuerst Radsensoren wie im August“ vor).
 - Die Belege vom 14. bis 16.08. stammen von vor der Berichtigung der
   Laser-Drehrichtung.
-- Funkabriss: Die Wiederholrate hält den Wächter des Antriebs satt; jetzt
-  Sperrprüfung vor der ersten Fahrt.
+- Funkabriss: Die Wiederholrate hält den Wächter des Antriebs satt; dazu
+  eine kurze Probe in K-2 (nach der Entscheidung vom 02.12. ohne neue
+  Software und ohne Totmann-Taste).
 - Die Freigabe ist schon im Laborraum nötig, nicht erst „außerhalb“.
 - Die App-Verbindung muss zum Dauerteil gehören, sonst erreicht die App
   keinen Dienst und verliert die Karte beim „Fertig“.

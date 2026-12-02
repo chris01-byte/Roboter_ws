@@ -2627,3 +2627,12 @@ Laborraum nötig (LAB-1 §4), nicht erst in der Wohnung.
 Linie in `docs/handkartierung/STATUS.md` und `AUFTRAG.md`. Nichts ist gebaut, es
 gibt keinen Auftrag. **Hardwarewirkung:** keine. **Rückfall:** Konzept und
 Verweise entfernen; die geparkten Linien sind unverändert.
+
+**Nachtrag 02.12.2026 (abends) – Fernbedienung und Nahbereichssensoren
+(Projektinhaber):** „Totmannschalter und Nahbereichssensoren brauchen wir nicht. Handfahrt mit dem DualShock hat bisher gut funktioniert, habe ich die Taste los gelassen ist der Roboter auch gestoppt! Das verkomplizieren wir nicht weiter. Beginne nun mit K-0.“ Festgehalten im Konzept 0.3 (Abschnitt 7 und 10):
+Die Fernbedienung bleibt unverändert ohne Totmann-Taste, die Kartiersitzung
+startet weder Nahbereichssensoren noch Kollisionsmonitor. Der Bereich jeder
+Handfahrt wird mit dem Fahrauftrag festgehalten (K-3 Laborraum, K-4
+Wohnung). Offen und in K-2 kurz geprobt, ohne neue Software: ob der Empfang
+der Fernbedienung nach einem Funkabriss mit gedrückter Taste aufhört zu
+senden. Beauftragt ist K-0 (nur lesen).
