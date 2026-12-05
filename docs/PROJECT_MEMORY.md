@@ -2648,3 +2648,14 @@ Kartenprüfung; Räume wurden darauf nie angelegt. Alle nötigen Pakete sind
 installiert, die Fernbedienung ist gekoppelt (Bluetooth war aus). Folge: Die
 Kette Karte → App → Räume wird zuerst ohne Fahrt an dieser Karte geprüft.
 Die Befehle von damals stehen weder im Repository noch im Shellverlauf.
+
+**Nachtrag 05.12.2026 – K-1 Teil A gebaut (ohne Fahrt):** Gespeicherte
+Karten lassen sich ohne Antrieb über den Kartenserver veröffentlichen und in
+der App zeigen; die Räume darauf werden mit dem vorhandenen Editor benannt
+(`karte_ansehen.launch.py`, `app_dienste.launch.py`, Vorprüfung und
+Startskript unter `tools/kartierung/`). Befund der Probe mit echtem
+Kartenserver: `nav_msgs/MapMetaData.resolution` ist float32. Damit Räume nach
+dem Neuladen an derselben Karte hängen, muss der Fingerabdruck der
+gespeicherten Fassung mit dem der neu veröffentlichten übereinstimmen; die
+Vorprüfung rechnet das vorher aus und bricht sonst ab. Beauftragt: K-2a am
+Jetson ohne Antrieb.

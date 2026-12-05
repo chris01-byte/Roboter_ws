@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.4 · 05.12.2026 · nichts davon ist gebaut; K-0 ist ausgeführt, kein offener Auftrag.**
+**Entwurf 0.5 · 05.12.2026 · gebaut ist der Teil ohne Fahrt (K-1 Teil A); beauftragt ist K-2a.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -298,12 +298,20 @@ Daraus folgt die Aufteilung:
    Kartierung; die Fernbedienung läuft mit ihrer vorhandenen Einstellung
    (`teleop_joy.yaml`, unverändert). Vorhandene Startdateien bleiben
    unverändert.
+   *Gebaut 05.12.2026:* `src/robot_bringup/launch/app_dienste.launch.py`.
 3. **Karte bereitstellen:** die gespeicherte Fassung über den vorhandenen
    Kartenserver veröffentlichen, ohne Antrieb. Zugelassen sind nur Fassungen,
    die der Kartenspeicher geschrieben hat; die Fassung wird ausdrücklich
    angegeben und vorher geprüft. Vorlage für diesen Teil:
    `src/robot_map_manager/launch/map_manager_smoke.launch.py` (ohne dessen
    feste Test-Lage und ohne die Testwohnung als Vorgabe).
+   *Gebaut 05.12.2026:* `src/robot_bringup/launch/karte_ansehen.launch.py`,
+   gestartet über `tools/kartierung/start_karte_ansehen.sh` nach der
+   Vorprüfung `tools/kartierung/karte_ansehen_pruefen.py`. Die Vorprüfung sagt
+   den Fingerabdruck voraus, mit dem der Kartenserver die Fassung
+   veröffentlichen wird, und bricht ab, wenn er nicht der gespeicherte ist.
+   Gefunden bei der Probe: Die Rasterweite reist in der ROS-Nachricht als
+   float32; die Vorhersage rundet genauso.
 4. **Kartierdienst** (ab K-5): startet und beendet 2 und 3 auf Befehl aus
    der App. Seine Grenzen:
    - reiner Prozessstarter; er veröffentlicht nie auf Fahrthemen und hat
@@ -429,8 +437,8 @@ wird.
 | Stufe | Inhalt | Bewegung | Zeigt |
 |---|---|---|---|
 | **K-0** (ausgeführt 05.12.2026, 2.5) | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
-| **K-1** | Bauen und hier prüfen, soweit es ohne Jetson geht: Dauerteil, Kartiersitzung, Karte bereitstellen, eigene Einstellungen. Automatische Prüfung „speichern → bereitstellen → gleicher Fingerabdruck“ mit gespielten Daten. Verbindung zur App und Fernbedienung lassen sich hier nicht prüfen | keine | die Kette Kartierung → Kartenspeicher → Raumspeicher → Kartenserver |
-| **K-2** | Am Jetson ohne scharfen Antrieb: zuerst die Wohnungskarte vom 24.08. bereitstellen, die App zeigt sie, Christopher sieht sie an und benennt Räume, Neustart; dann Dauerteil und Sitzung starten, die App zeigt die wachsende Karte, speichern, bereitstellen, Räume anlegen, Neustart. Kurze Probe Funkabriss der Fernbedienung (ohne neue Software); App-Verbindung nur mit den nötigen Themen. Last bei 3 cm und 1 cm, Position unter `slam_toolbox` | keine | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
+| **K-1** | **Teil A gebaut 05.12.2026** (ohne Fahrt): `app_dienste.launch.py` (Dauerteil), `karte_ansehen.launch.py` (Karte bereitstellen), Vorprüfung `karte_ansehen_pruefen.py`, Startskript `start_karte_ansehen.sh`, Probe `karte_ansehen_probe.py`; hier mit echtem Kartenserver (Jazzy) geprüft. **Teil B offen:** Kartiersitzung, eigene Einstellung der Kartierung. Bauen und hier prüfen, soweit es ohne Jetson geht. Automatische Prüfung „speichern → bereitstellen → gleicher Fingerabdruck“ mit gespielten Daten. Verbindung zur App und Fernbedienung lassen sich hier nicht prüfen | keine | die Kette Kartierung → Kartenspeicher → Raumspeicher → Kartenserver |
+| **K-2** | Am Jetson ohne scharfen Antrieb: **K-2a (beauftragt 05.12.2026):** Probe unter Humble, dann die Wohnungskarte vom 24.08. bereitstellen, die App zeigt sie, Christopher sieht sie an und benennt Räume, Neustart. **K-2b:** dann Dauerteil und Sitzung starten, die App zeigt die wachsende Karte, speichern, bereitstellen, Räume anlegen, Neustart. Kurze Probe Funkabriss der Fernbedienung (ohne neue Software); App-Verbindung nur mit den nötigen Themen. Last bei 3 cm und 1 cm, Position unter `slam_toolbox` | keine | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
 | **K-3** | Handfahrt im Laborraum, mit eigener Freigabe. Zuerst der vorhandene Handweg mit Kreisel, danach die Kartiersitzung mit App; Karte ansehen und am Terminal prüfen, Raum benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |

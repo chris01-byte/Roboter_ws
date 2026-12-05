@@ -1,5 +1,24 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: K-1 Teil A gebaut – gespeicherte Karte in der App zeigen,
+ohne Antrieb.** Auf Christophers „ja baue so“. Neu, nichts Bestehendes
+geändert: `app_dienste.launch.py` (Kartenspeicher, Raumspeicher, Verbindung
+zur App), `karte_ansehen.launch.py` (Kartenserver mit einer Fassung aus dem
+Kartenspeicher), Vorprüfung `karte_ansehen_pruefen.py`, Startskript
+`start_karte_ansehen.sh`, Probe `karte_ansehen_probe.py`.
+- **Hier gemessen** (ROS Jazzy, echter Kartenserver, abgeschirmt):
+  Fingerabdruck nach dem Laden gleich; Raumspeicher bindet; Raum angelegt;
+  ein SIGINT beendet alles; nach Neustart ist der Raum ohne neues Speichern
+  wieder da; bei Gier 0,7 trifft die Vorhersage.
+- **Gefunden:** Die Rasterweite reist in der ROS-Nachricht als float32. Eine
+  Karte mit „glatter“ Rasterweite als double bekäme beim Neuladen einen
+  anderen Fingerabdruck; die Vorprüfung rundet jetzt genauso und lehnt solche
+  Fassungen ab. Echte Fassungen entstehen aus Nachrichten und sind nicht
+  betroffen (am Jetson zu bestätigen).
+- **Tests:** 11 Werkzeugtests, 4 Startdatei-Verträge, flake8, `bash -n`.
+- **Nicht geprüft:** Humble, rosbridge, die App, die echte Wohnungskarte.
+**Offener Auftrag: K-2a** ([AUFTRAG.md](AUFTRAG.md)): am Jetson ohne Antrieb.
+
 **05.12.2026: K-0 ausgewertet – die Wohnung ist schon einmal von Hand
 kartiert worden** (Archiv [20261205-k0-nachsehen](archiv/20261205-k0-nachsehen/);
 Jetson ab 09:39 auf `703b439`, nur gelesen):
@@ -51,7 +70,6 @@ Halts; wie die Wohnungskarte vom August entstand.
 
 ## Genau ein nächster Schritt
 
-Der Projektinhaber entscheidet über K-1: zuerst den Teil ohne Fahrt bauen
-(Dauerteil mit App-Verbindung, Kartenspeicher und Raumspeicher; gespeicherte
-Karte bereitstellen), damit in K-2 die App die Wohnungskarte vom 24.08. zeigt
-und die Räume darauf benannt werden können; danach die Kartiersitzung.
+K-2a am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), ohne Antrieb): Probe
+unter Humble, dann die Wohnungskarte vom 24.08. in der App; Christopher
+benennt die Räume und beschreibt, wie die Karte aussieht.

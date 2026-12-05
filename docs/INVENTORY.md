@@ -220,5 +220,5 @@ Bereiche enthalten.
 | iOS-App „Amadeus" | `ios/Robotersteuerung/` | Raumeditor und Raumwahl am realen ROS-System abgenommen |
 | Übergabeprotokolle | `integration/` | Dokumentation |
 | KI-Erkundung (getrennte Linie) | `ki_erkundung/` | Entwurf (Konzept v1.3; am 21.11.2026 zweimal im Stand mit Kamera, LiDAR und KI-Rechner gelaufen, noch kein Urteil nach den Kriterien; nichts fährt) |
-| Handkartierung in der App | `docs/handkartierung/` | Entwurf (Konzept 0.4 vom 05.12.2026; nichts gebaut; K-0 ausgeführt, kein offener Auftrag) |
+| Handkartierung in der App | `docs/handkartierung/` | Entwurf (Konzept 0.5 vom 05.12.2026); gebaut: Karte ansehen ohne Antrieb (`karte_ansehen.launch.py`, `app_dienste.launch.py`, `tools/kartierung/start_karte_ansehen.sh`), hier mit echtem Kartenserver geprüft, am Jetson offen (K-2a) |
 | Prüfplan | `Roboter_Pruefplan.md`, `pruefplan_jetson.sh` | produktiv genutzt |

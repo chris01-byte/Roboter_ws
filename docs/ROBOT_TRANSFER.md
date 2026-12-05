@@ -526,6 +526,15 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 05.12.2026, ohne Jetson-Wirkung: Auftrag **K-2a** (Handkartierung,
+ohne Antrieb, kein Build). Startet aus dem Arbeitsstand
+`src/robot_bringup/launch/karte_ansehen.launch.py` über ihren Pfad, mit
+Kartenspeicher und Raumspeicher aus dem Release `kif8-20261123_2138`;
+Kartenserver und Verbindung zur App aus `/opt/ros/humble`. Wirkung nach
+Ausführung: Ordner `~/handkartierung_k2a/`, Bericht und die Räume, die
+Christopher in der App anlegt (Raumablage zum Fingerabdruck
+`0f8c38e2c9ad…`). Rückfall: Räume in der App löschen, Ordner löschen.
+
 Nachtrag 05.12.2026, Handkartierung **K-0** (nur gelesen, ab 09:39, Stand
 `703b439`): kein Stack, kein `ros2`-Befehl, kein Build, nichts geändert,
 gelöscht oder gekoppelt. Neu am Jetson nur der Ordner `~/handkartierung_k0/`

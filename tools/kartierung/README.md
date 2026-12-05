@@ -394,6 +394,28 @@ Ein Kartenwechsel sperrt das alte Overlay. Es wird nicht automatisch auf eine
 neue Wohnungskarte übertragen. Details und Negativtests stehen in
 `docs/SEMANTIC_MAP_INTEGRATION.md` und `docs/ROBOT_TRANSFER.md`.
 
+### Gespeicherte Karte zeigen und Räume benennen, ohne Antrieb (seit 05.12.2026)
+
+Für das Werkzeug „Wohnung kartografieren“ (`docs/handkartierung/KONZEPT.md`):
+
+```bash
+source ~/roboter_worktrees/kif8.env          # ROS-Umgebung mit beiden Managern
+bash tools/kartierung/start_karte_ansehen.sh --liste
+bash tools/kartierung/start_karte_ansehen.sh NAME/VERSION /pfad/launch.log
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft   # danach: nichts übrig?
+```
+
+Gestartet werden nur Kartenserver (mit der gewählten Fassung),
+Kartenspeicher, Raumspeicher und die Verbindung zur App; kein Antrieb, kein
+Laser, keine Fahrbefehle. Die Vorprüfung nimmt nur Fassungen aus dem
+Kartenspeicher, sagt den Fingerabdruck voraus, mit dem der Kartenserver die
+Fassung veröffentlichen wird (Rasterweite als float32 wie in
+`nav_msgs/MapMetaData`), und bricht ab, wenn er nicht der gespeicherte ist;
+sonst hingen die Räume nicht an der Karte. Beenden mit genau einem SIGINT an
+die PID des Skripts (es ersetzt sich durch `ros2 launch`).
+`karte_ansehen_probe.py` prüft die ganze Kette abgeschirmt mit einer
+künstlichen Karte (eigene Domäne, nur lokal, temporäres Heimatverzeichnis).
+
 ## Lokalisierung prüfen
 
 Fuer die LiDAR-/AMCL-Lokalisierung immer den Starthelfer verwenden. Er prueft
