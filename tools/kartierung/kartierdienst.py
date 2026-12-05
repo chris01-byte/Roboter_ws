@@ -69,6 +69,7 @@ PRUEFEN_BEIM_KARTIEREN_S = 30.0
 STARTET_HOECHSTENS_S = 180.0
 START_WARTEN_S = 60.0                  # Vorprüfung, Netzprüfung, dann exec
 BEENDEN_WARTEN_S = 30.0
+WIEDERHOLEN_S = 2.0                    # Status mindestens so oft (die App sperrt nach 6 s)
 ANFRAGE = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
 HOECHSTENS_ZEICHEN = 4096
 
@@ -246,6 +247,15 @@ class Dienst:
         self.fehler = text
         self.bereit_zum_fahren = False
         self._setze('fehler')
+
+    def interner_fehler(self, text: str):
+        """Unerwarteter Fehler im Arbeitsfaden: melden statt verstummen.
+
+        Ein laufender Start bleibt laufen (kein Signal von hier); die Knöpfe
+        sind dann gesperrt, bis er von selbst endet oder der App-Betrieb mit
+        genau einem SIGINT beendet wird (dabei beendet der Kartierdienst ihn).
+        """
+        self._fehler(text)
 
     def erlaubt(self) -> list[str]:
         sitzung_laeuft = self.kind is not None and self.kind.art == 'sitzung'
@@ -514,8 +524,30 @@ def main(argv=None) -> int:
     sperre = threading.Lock()
     dienst = Dienst(werkzeuge, antrieb)
 
+    # Zuletzt gemeldeter Stand; ein Takt im ROS-Faden wiederholt ihn, solange
+    # der Arbeitsfaden in einem langen Schritt steckt (Start bis 60 s, „Fertig“
+    # bis etwa 150 s), damit die App ihn nicht für verstummt hält. Stirbt der
+    # Arbeitsfaden, verstummt auch die Wiederholung.
+    zuletzt = {'text': '', 'zeit': 0.0}
+
+    def senden(text):
+        try:
+            status.publish(String(data=text))
+        except Exception:  # noqa: BLE001
+            if rclpy.ok():
+                raise
+            # ROS wird gerade beendet (SIGINT): nichts mehr zu melden
+
     def melden():
-        status.publish(String(data=json.dumps(dienst.status(), ensure_ascii=False)))
+        text = json.dumps(dienst.status(), ensure_ascii=False)
+        zuletzt['text'], zuletzt['zeit'] = text, time.monotonic()
+        senden(text)
+
+    def wiederholen():
+        if (arbeiter.is_alive() and zuletzt['text']
+                and time.monotonic() - zuletzt['zeit'] > WIEDERHOLEN_S):
+            zuletzt['zeit'] = time.monotonic()
+            senden(zuletzt['text'])
 
     dienst.melder = melden
 
@@ -538,16 +570,25 @@ def main(argv=None) -> int:
                 daten = auftraege.get(timeout=1.0)
             except queue.Empty:
                 daten = queue.Empty
-            if daten is not queue.Empty:
+            try:
+                if daten is not queue.Empty:
+                    with sperre:
+                        antwort = dienst.befehl(daten)
+                    knoten.get_logger().info(f'Befehl {daten!r:.120} -> {antwort}')
+                    melden()
+                    letzte_meldung = time.monotonic()
+                    continue
                 with sperre:
-                    antwort = dienst.befehl(daten)
-                knoten.get_logger().info(f'Befehl {daten!r:.120} -> {antwort}')
-                melden()
-                letzte_meldung = time.monotonic()
-                continue
-            with sperre:
-                geaendert = dienst.takt()
-            if geaendert or time.monotonic() - letzte_meldung > 2.0:
+                    geaendert = dienst.takt()
+                if geaendert or time.monotonic() - letzte_meldung > WIEDERHOLEN_S:
+                    melden()
+                    letzte_meldung = time.monotonic()
+            except Exception as fehler:  # noqa: BLE001 – der Dienst soll melden, nicht verstummen
+                if halt.is_set() or not rclpy.ok():
+                    break
+                knoten.get_logger().error(f'Interner Fehler: {fehler!r}')
+                with sperre:
+                    dienst.interner_fehler(f'Interner Fehler im Kartierdienst: {fehler!r:.200}')
                 melden()
                 letzte_meldung = time.monotonic()
 
@@ -556,6 +597,7 @@ def main(argv=None) -> int:
     arbeiter = threading.Thread(target=arbeiten, name='kartierdienst', daemon=True)
     melden()
     arbeiter.start()
+    knoten.create_timer(1.0, wiederholen)
     knoten.get_logger().info(
         f'Kartierdienst bereit ({"MIT" if antrieb else "OHNE"} Antrieb); Befehle auf {BEFEHLE}.')
     try:
