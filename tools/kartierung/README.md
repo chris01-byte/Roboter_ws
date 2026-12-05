@@ -412,10 +412,12 @@ Kartenspeicher, sagt den Fingerabdruck voraus, mit dem der Kartenserver die
 Fassung veröffentlichen wird (Rasterweite als float32 wie in
 `nav_msgs/MapMetaData`), und bricht ab, wenn er nicht der gespeicherte ist;
 sonst hingen die Räume nicht an der Karte. Beenden mit genau einem SIGINT an
-die PID des Skripts (es ersetzt sich durch `ros2 launch`). `ros2 launch`
-reicht ein SIGINT von außen nicht an die Knoten weiter; es beendet sie nach
-5 s selbst per SIGTERM („failed to terminate … escalating to 'SIGTERM'“ im
-Protokoll ist erwartet, beide Speicher schreiben atomar).
+die PID des Skripts (es ersetzt sich durch `ros2 launch`). Danach mit
+`--laeuft` prüfen, dass nichts übrig ist. Am Jetson (Humble, K-2a) beendete
+`ros2 launch` die Knoten zweimal ohne Nachhilfe; in der Probe am Jetson und
+hier unter Jazzy beendete der Start sie nach 5 s per SIGTERM („failed to
+terminate … escalating to 'SIGTERM'“ im Protokoll). Beides ist in Ordnung,
+beide Speicher schreiben atomar.
 `karte_ansehen_probe.py` prüft die ganze Kette abgeschirmt mit einer
 künstlichen Karte (eigene Domäne, nur lokal, temporäres Heimatverzeichnis).
 

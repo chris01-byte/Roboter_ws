@@ -2659,3 +2659,14 @@ dem Neuladen an derselben Karte hängen, muss der Fingerabdruck der
 gespeicherten Fassung mit dem der neu veröffentlichten übereinstimmen; die
 Vorprüfung rechnet das vorher aus und bricht sonst ab. Beauftragt: K-2a am
 Jetson ohne Antrieb.
+
+**Nachtrag 05.12.2026 – K-2a ausgewertet (ohne Antrieb):** Die Kette Karte →
+App → Räume läuft am Jetson unter Humble: Probe mit echtem Kartenserver
+bestanden; die Wohnungskarte vom 24.08. wird mit unverändertem
+Fingerabdruck veröffentlicht, Kartenspeicher und Raumspeicher binden, die
+App war verbunden. Inhaltlich hat Christopher entschieden: „es gibt noch
+keine richtige karte von der Wohnung“. Die Augustkarte ist damit keine
+Grundlage für Räume; die Wohnung wird neu von Hand kartiert, von Anfang an
+mit dem Kreisel HWT601. Nächster Bau ist die Kartiersitzung (K-1 Teil B),
+sobald er zustimmt. Archiv:
+`docs/handkartierung/archiv/20261205-k2a-karte-in-app/`.

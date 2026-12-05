@@ -1,5 +1,27 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: K-2a ausgewertet – die Kette läuft am Jetson, die Augustkarte
+taugt nicht** (Archiv [20261205-k2a-karte-in-app](archiv/20261205-k2a-karte-in-app/);
+Jetson ab 11:15 auf `1a7ee37`, ohne Antrieb, ohne Laser, ohne Build):
+- **Unter Humble geprüft:** 16 Tests bestanden; die Probe mit echtem
+  Kartenserver „wie erwartet“ (Fingerabdruck gleich, Raum angelegt, nach
+  dem Neustart wieder da, Vorhersage bei Gier 0,7 richtig).
+- **Wohnungskarte vom 24.08. in der App:** Der Kartenserver veröffentlicht
+  sie mit unverändertem Fingerabdruck (`0f8c38e2c9ad`, 437 × 575 Zellen);
+  Kartenspeicher und Raumspeicher binden, bearbeitbar, keine Räume; die App
+  war 11:32 bis 11:36 verbunden. Kein Antrieb lief.
+- **Christopher, wörtlich:** „es gibt noch keine richtige karte von der
+  Wohnung“. Er hat keine Räume angelegt. Die Augustkarte fällt damit als
+  Grundlage aus; **die Wohnung wird neu von Hand kartiert** (mit Kreisel).
+- **Beenden:** je ein SIGINT, danach lief nichts mehr; mit `ros2 launch`
+  unter Humble ohne SIGTERM-Nachhilfe (zweimal 0). Die Probe am Jetson und
+  der Lauf hier unter Jazzy brauchten sie (Eintrag unten), beides endet
+  sauber.
+- **Offen:** Ob Räume einer echten Karte den Neustart überleben, ist nur in
+  der Probe geprüft; woran die Augustkarte scheitert, steht nicht im
+  Bericht.
+**Kein offener Auftrag.**
+
 **05.12.2026: K-1 Teil A gebaut – gespeicherte Karte in der App zeigen,
 ohne Antrieb.** Auf Christophers „ja baue so“. Neu, nichts Bestehendes
 geändert: `app_dienste.launch.py` (Kartenspeicher, Raumspeicher, Verbindung
@@ -26,7 +48,7 @@ Kartenspeicher), Vorprüfung `karte_ansehen_pruefen.py`, Startskript
   betroffen (am Jetson zu bestätigen).
 - **Tests:** 12 Werkzeugtests, 4 Startdatei-Verträge, flake8, `bash -n`.
 - **Nicht geprüft:** Humble, rosbridge, die App, die echte Wohnungskarte.
-**Offener Auftrag: K-2a** ([AUFTRAG.md](AUFTRAG.md)): am Jetson ohne Antrieb.
+Auftrag K-2a ausgeführt am 05.12.2026 (oben).
 
 **05.12.2026: K-0 ausgewertet – die Wohnung ist schon einmal von Hand
 kartiert worden** (Archiv [20261205-k0-nachsehen](archiv/20261205-k0-nachsehen/);
@@ -73,12 +95,14 @@ kartografieren“ in der App ([KONZEPT.md](KONZEPT.md), MASTERPLAN §11).
 
 ## Was nicht geprüft ist
 
-Alles in KONZEPT.md Abschnitt 13: kein Lauf mit dem heutigen Softwarestand;
-Verhalten der Fernbedienung bei Funkabriss; Wirkung und Reichweite des
-Halts; wie die Wohnungskarte vom August entstand.
+Handfahrt mit Kreisel und mit dem heutigen Softwarestand; die Kartiersitzung
+(noch nicht gebaut); Verhalten der Fernbedienung bei Funkabriss; Wirkung und
+Reichweite des Halts; Räume einer echten Karte über einen Neustart; woran die
+Wohnungskarte vom August scheitert.
 
 ## Genau ein nächster Schritt
 
-K-2a am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), ohne Antrieb): Probe
-unter Humble, dann die Wohnungskarte vom 24.08. in der App; Christopher
-benennt die Räume und beschreibt, wie die Karte aussieht.
+K-1 Teil B bauen, sobald Christopher zustimmt: die Kartiersitzung (Antrieb,
+Laser, Kreisel, `slam_toolbox`, Fernbedienung; ohne Nahbereichssensoren) mit
+eigener Einstellung der Kartierung, hier ohne Jetson geprüft. Danach K-2b am
+Jetson ohne Fahrt, dann K-3 mit eigener Freigabe im Laborraum.

@@ -526,6 +526,15 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 05.12.2026, Handkartierung **K-2a** ausgeführt (ab 11:15, Stand
+`1a7ee37`, ohne Antrieb, ohne Laser, kein Build): Probe in eigener Domäne
+nur lokal, dann zweimal „Karte ansehen“ mit
+`amadeus/20260828T132746575589Z-0f8c38e2c9ad` (Kartenserver, Kartenspeicher,
+Raumspeicher, Verbindung zur App); je ein SIGINT, danach lief nichts mehr.
+Tatsächliche Wirkung: neu nur `~/handkartierung_k2a/` (mit
+`make_k2a.py`) und `~/handkartierung_bericht_k2a.md`; keine Räume angelegt,
+keine Kartenfassung geändert. Rückfall: Ordner und Bericht löschen.
+
 Stand 05.12.2026, ohne Jetson-Wirkung: Auftrag **K-2a** (Handkartierung,
 ohne Antrieb, kein Build). Startet aus dem Arbeitsstand
 `src/robot_bringup/launch/karte_ansehen.launch.py` über ihren Pfad, mit
