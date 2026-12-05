@@ -27,8 +27,8 @@ Augustkarte taugt laut Projektinhaber nicht, die Wohnung wird neu kartiert.
 Gebaut ist auch die Kartiersitzung (Handfahrt, K-1 Teil B), am Jetson ohne
 Antrieb geprüft (K-2b), und der Knopf „Wohnung kartografieren“
 (Kartierdienst im App-Betrieb, begrenzte App-Verbindung, Bereich in der
-App); beauftragt ist K-2c (Knopf am Jetson ohne Antrieb). Details in
-Abschnitt 7.
+App), am Jetson und mit dem iPhone ohne Antrieb geprüft (K-2c); kein
+Auftrag. Details in Abschnitt 7.
 
 **Laborbetrieb: [LAB-1 v1.0](docs/LABORMODUS.md) ist Pflichtlektüre.**
 Die am 28.09.2026 ausdrücklich hinterlegte Laborfreigabe gilt auch für neue

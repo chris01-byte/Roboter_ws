@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.9 · 05.12.2026 · gebaut und am Jetson ohne Fahrt geprüft: „Karte ansehen“ (K-2a) und die Kartiersitzung (K-2b); gebaut und hier geprüft: der Knopf „Wohnung kartografieren“ (Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App); beauftragt: K-2c (Knopf am Jetson ohne Antrieb).**
+**Entwurf 0.10 · 05.12.2026 · gebaut und am Jetson ohne Fahrt geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b) und der Knopf „Wohnung kartografieren“ mit dem iPhone (K-2c); kein Auftrag. Vor der ersten Fahrt (K-3) fehlt die Fahrfreigabe.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -15,7 +15,8 @@ gebauten Teil ohne Fahrt, Fassung 0.6 das Ergebnis von K-2a (Abschnitt 2.6),
 Fassung 0.7 die gebaute Kartiersitzung samt Gegenprüfung (Abschnitt 6 und 7),
 Fassung 0.8 das Ergebnis von K-2b und Christophers Wunsch nach einem Knopf
 in der App (Abschnitt 2.7 und 10), Fassung 0.9 den gebauten Knopf samt
-Gegenprüfung (Abschnitte 6, 7, 9, 13).
+Gegenprüfung (Abschnitte 6, 7, 9, 13), Fassung 0.10 das Ergebnis von K-2c
+(Abschnitt 2.8).
 
 ## 0. In Kürze
 
@@ -60,8 +61,11 @@ Gegenprüfung (Abschnitte 6, 7, 9, 13).
   In der App „Wohnung kartografieren“, „Fertig – Karte speichern“,
   „Abbrechen“, „Karte schließen“. Am Jetson läuft dafür der App-Betrieb mit
   dem Kartierdienst, der nur die vorhandenen Startskripte aufruft; ob mit
-  Antrieb, legt nur der Start am Jetson fest. Hier geprüft, am Jetson und
-  iPhone noch nicht (Auftrag K-2c, ohne Antrieb).
+  Antrieb, legt nur der Start am Jetson fest.
+- **K-2c ausgeführt (05.12.2026):** Der Knopf läuft am Jetson und auf dem
+  iPhone ohne Antrieb: Starten, Bereit, Fertig mit derselben Fassung, Raum,
+  Abbrechen; die App-Verbindung ist begrenzt; die Radsensoren liefern bei
+  gelöstem Not-Halt (Abschnitt 2.8).
 
 ## 1. Anlass und Entscheidung
 
@@ -275,6 +279,24 @@ Archiv: [archiv/20261205-k2b-kartiersitzung-ohne-antrieb](archiv/20261205-k2b-ka
   durch Entfernung oder Wände ist nicht geprüft.
 - **Bluetooth** war per `rfkill` gesperrt; `bluetoothctl power on` schlug
   fehl; Christopher schaltete es selbst ein.
+
+### 2.8 Ergebnis K-2c (Jetson, 05.12.2026, ohne Antrieb)
+
+Ausgeführt ab 18:12 auf `9a91fea`; Einzelheiten im
+[Archiv](archiv/20261205-k2c-knopf-ohne-antrieb/). Amadeus fuhr nicht: App-Betrieb
+mit `antrieb_erlaubt:=false`, Not-Halt gelöst, nur der Leser der
+Radsensoren lief.
+
+- Unter Humble 97 Tests und drei Proben „wie erwartet“; rosbridge 2.0.8;
+  die Begrenzung wirkt (Parameter gelesen; abgelehnt im Betrieb genau die
+  fünf Themen des Reiters „Steuerung“).
+- Knopf: „Bereit (ohne Antrieb)“ 41 s nach dem Druck; Antwort auf „Starten“
+  nach 13 s (die frühere Wartezeit von 12 s wäre abgelaufen). Radsensoren
+  20,2/s, `/odom` 30,2/s, Laser 9,8/s, Karte 3 cm.
+- „Fertig“ in 10 s: gespeichert und genau diese Fassung bereitgestellt;
+  Christopher legte den Raum „labor“ an. Karte schließen, neu starten, App
+  verlassen und wieder öffnen, Abbrechen ohne Speichern: wie gebaut.
+- Ende mit einem SIGINT, SIGTERM 0, SIGKILL 0, nichts übrig.
 
 ## 3. Was fehlt
 
@@ -587,8 +609,8 @@ wird.
 |---|---|---|---|
 | **K-0** (ausgeführt 05.12.2026, 2.5) | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
 | **K-1** | **Teil A gebaut 05.12.2026** (ohne Fahrt): `app_dienste.launch.py` (Dauerteil), `karte_ansehen.launch.py` (Karte bereitstellen), Vorprüfung `karte_ansehen_pruefen.py`, Startskript `start_karte_ansehen.sh`, Probe `karte_ansehen_probe.py`; hier mit echtem Kartenserver (Jazzy) geprüft, am Jetson unter Humble (K-2a). **Teil B gebaut 05.12.2026** (Abschnitt 6): `kartiersitzung.launch.py`, Einstellung 3 cm, Startskript, Werkzeug `kartiersitzung.py`, Probe mit gespielten Geräten und echtem `slam_toolbox` „kartieren → speichern → bereitstellen → gleicher Fingerabdruck“ (hier unter Jazzy bestanden); gegengeprüft (drei Blickwinkel, neun echte Befunde behoben). Verbindung zur App und Fernbedienung lassen sich hier nicht prüfen | keine | die Kette Kartierung → Kartenspeicher → Raumspeicher → Kartenserver |
-| **K-2** | Am Jetson ohne scharfen Antrieb: **K-2c (beauftragt 05.12.2026):** der Knopf ohne Antrieb: App-Betrieb, Starten, Fertig, Raum, Abbrechen, Verlassen und Wiederöffnen der App. **K-2a (ausgeführt 05.12.2026, 2.6):** Probe unter Humble bestanden; die Wohnungskarte vom 24.08. bereitgestellt, App verbunden; laut Christopher keine richtige Wohnungskarte, keine Räume angelegt. **K-2b (ausgeführt 05.12.2026, 2.7):** Proben unter Humble bestanden, Sitzung ohne Antrieb BEREIT, App zeigt und speichert die Karte, Raum „Labor“ überlebt den Neustart; Funkabriss per Bluetooth-Abschaltung endet mit Nullbefehl; Radsensoren antworteten nicht (Prüfung ergänzt). Last bei 1 cm erst während einer Fahrt sinnvoll. Die App-Verbindung ist seit 05.12.2026 begrenzt (eigene Änderung, Bereich Netzwerk) | keine (Not-Halt in K-2c gelöst, kein Antriebsknoten) | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
-| **K-3** | Handfahrt im Laborraum, mit eigener Freigabe. Zuerst der vorhandene Handweg mit Kreisel, danach die Kartiersitzung mit App; Karte ansehen und am Terminal prüfen, Raum benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
+| **K-2** | Am Jetson ohne scharfen Antrieb: **K-2c (ausgeführt 05.12.2026, 2.8):** der Knopf ohne Antrieb mit dem iPhone: Starten, Bereit nach 41 s, Fertig mit derselben Fassung, Raum, Abbrechen, Verlassen und Wiederöffnen der App; Radsensoren 20/s mit gelöstem Not-Halt. **K-2a (ausgeführt 05.12.2026, 2.6):** Probe unter Humble bestanden; die Wohnungskarte vom 24.08. bereitgestellt, App verbunden; laut Christopher keine richtige Wohnungskarte, keine Räume angelegt. **K-2b (ausgeführt 05.12.2026, 2.7):** Proben unter Humble bestanden, Sitzung ohne Antrieb BEREIT, App zeigt und speichert die Karte, Raum „Labor“ überlebt den Neustart; Funkabriss per Bluetooth-Abschaltung endet mit Nullbefehl; Radsensoren antworteten nicht (Prüfung ergänzt). Last bei 1 cm erst während einer Fahrt sinnvoll. Die App-Verbindung ist seit 05.12.2026 begrenzt (eigene Änderung, Bereich Netzwerk) | keine (Not-Halt in K-2c gelöst, kein Antriebsknoten) | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
+| **K-3** | Handfahrt im Laborraum, mit eigener Freigabe. Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, eine Runde mit dem DualShock, „Fertig“; Karte ansehen und am Terminal prüfen, Raum benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
 | **K-6** | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrt Raumfahrten heute ohne Nahbereichssensoren; wie K-6 damit umgeht, ist eine eigene Entscheidung | autonom, mit eigener Freigabe | wofür die Karte da ist |
@@ -653,9 +675,8 @@ zugeschnitten ist.
 
 - Am Roboter gelaufen ist nur der Teil ohne Fahrt (K-2a, K-2b); keine Fahrt
   mit dem heutigen Softwarestand.
-- Der Knopf: App-Betrieb und Kartierdienst unter Humble, die Begrenzung mit
-  rosbridge 2.0.7 am Jetson, der Xcode-Build und die Ansicht auf dem iPhone
-  (K-2c). Hier geprüft nur mit Jazzy und Linux-Swift.
+- Der Knopf mit Antrieb; ohne Antrieb ist er am Jetson und auf dem iPhone
+  geprüft (K-2c).
 - Woran die Wohnungskarte vom 24.08. scheitert und mit welchen Befehlen sie
   entstand.
 - Handfahrt mit Kreisel; ob sich die Fernbedienung nach dem Einschalten von

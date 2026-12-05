@@ -2732,3 +2732,14 @@ Not-Halt. Lehre aus der Gegenprüfung: Eine Probe mit gespielten
 Startskripten verdeckte, dass das echte Skript für „Karte ansehen“ seine
 PID nicht meldete; jetzt laufen die echten Skripte mit Attrappen in den
 Tests.
+
+**Nachtrag 05.12.2026 – K-2c ausgewertet (ohne Antrieb):** Der Knopf läuft
+am Jetson unter Humble (rosbridge 2.0.8, Begrenzung wirkt) und mit dem
+iPhone: Starten → „Bereit (ohne Antrieb)“ nach 41 s, „Fertig“ speichert und
+stellt dieselbe Fassung in 10 s bereit, Raum angelegt, Abbrechen ohne
+Speichern, Ende mit einem SIGINT ohne Reste. Mit gelöstem Not-Halt liefern
+die Radsensoren 20/s (K-2b: Not-Halt gedrückt, 0). Die Antwort auf
+„Starten“ kam nach 13 s; die frühere Wartezeit der App (12 s) war also
+wirklich zu kurz. Vor der ersten Fahrt (K-3) fehlt nur die festgehaltene
+Fahrfreigabe für den Laborraum. Archiv:
+`docs/handkartierung/archiv/20261205-k2c-knopf-ohne-antrieb/`.

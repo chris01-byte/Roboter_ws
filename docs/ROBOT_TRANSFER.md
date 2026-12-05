@@ -526,6 +526,21 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 05.12.2026, Handkartierung **K-2c** ausgeführt (ab 18:12, Stand
+`9a91fea`, ohne Antrieb, kein Build): App-Betrieb mit
+`antrieb_erlaubt:=false` aus dem Arbeitsstand (rosbridge 2.0.8 aus
+`/opt/ros/humble`, begrenzt), über den Knopf in der App zweimal die
+Kartiersitzung ohne Antrieb (nur `encoder_shadow_reader`, Not-Halt gelöst)
+und einmal „Karte ansehen“, gestartet und beendet vom Kartierdienst; am Ende
+ein SIGINT an den App-Betrieb, nichts übrig. Tatsächliche Wirkung: neu
+`~/handkartierung_k2c/` (mit `make_k2c.py`), Protokolle unter
+`~/.local/share/amadeus/kartierdienst/`, der Bericht, die Kartenfassung
+`wohnung/20261205T184903640574Z-1aa4a51f4625` mit dem Raum „labor“. Ein
+lesender Beobachter (`kartierdienst.py --beobachten 10800`) lief nach dem
+Ende weiter und endet von selbst. Bluetooth am Ende aus (per `rfkill`
+gesperrt gewesen, von Christopher eingeschaltet). Rückfall: Raum in der App
+löschen, Ordner, Protokolle und Bericht löschen.
+
 Stand 05.12.2026, ohne Jetson-Wirkung: Auftrag **K-2c** (Handkartierung,
 Knopf „Wohnung kartografieren“, ohne Antrieb, kein Build). Startet aus dem
 Arbeitsstand `src/robot_bringup/launch/app_betrieb.launch.py` über ihren Pfad

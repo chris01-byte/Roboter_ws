@@ -1,5 +1,32 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: K-2c ausgewertet – der Knopf „Wohnung kartografieren“ läuft am
+Jetson und auf dem iPhone, ohne Antrieb** (Archiv
+[20261205-k2c-knopf-ohne-antrieb](archiv/20261205-k2c-knopf-ohne-antrieb/);
+Jetson ab 18:12 auf `9a91fea`, Amadeus fuhr nicht, Not-Halt gelöst, kein
+Antriebsknoten):
+- **Unter Humble:** 97 Tests, alle drei Proben „wie erwartet“; rosbridge am
+  Jetson 2.0.8, die Begrenzung wirkt (Parameter gelesen; verboten
+  durchgekommen in der Probe: 0). Abgelehnt wurden im Betrieb genau die fünf
+  Themen des Reiters „Steuerung“.
+- **Mit dem Knopf:** „Wohnung kartografieren“ → „Bereit (ohne Antrieb)“
+  nach 41 s; Radsensoren 20,2/s (mit gelöstem Not-Halt, in K-2b 0); nur der
+  Leser der Radsensoren lief, nicht der Antrieb. „Fertig“ speicherte und
+  stellte dieselbe Fassung in 10 s bereit; Christopher legte den Raum „labor“
+  an. „Karte schließen“, neuer Start, App verlassen und wieder öffnen,
+  „Abbrechen“ (nichts gespeichert): wie gebaut. Ende mit einem SIGINT,
+  SIGTERM 0, SIGKILL 0, nichts übrig.
+- **Die Antwort auf „Starten“ kam nach 13 s:** Die frühere Wartezeit der App
+  (12 s) wäre im Normalbetrieb abgelaufen; die Nachbesserung aus der
+  Gegenprüfung war nötig.
+- **Christopher:** „ja alles wie bschrieben“, „ja passt alles soweit“ (auch
+  zum Hinweis statt NOT-AUS und zum Wiederöffnen der App, nur pauschal).
+- **Hinweise:** Bluetooth wieder per `rfkill` gesperrt, Christopher schaltete
+  es ein; der Beobachter lief nach dem Ende weiter (nur lesend; künftig am
+  Schluss mit einem SIGINT beenden).
+**Kein offener Auftrag.** Vor der ersten Fahrt (K-3) fehlt nur noch die
+festgehaltene Fahrfreigabe für den Laborraum.
+
 **05.12.2026: Knopf „Wohnung kartografieren“ gebaut und gegengeprüft;
 beauftragt ist K-2c (Knopf am Jetson ohne Antrieb,
 [AUFTRAG.md](AUFTRAG.md)).** Auf Christophers „Ja, baue vor der ersten
@@ -240,6 +267,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-K-2c ausführen: Christopher spielt die App mit Xcode aufs iPhone, dann der
-Auftrag am Jetson ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)); danach den
-Bericht auswerten.
+Christophers Fahrfreigabe für die erste Handfahrt im Laborraum (K-3) mit
+Bereich und Bedingungen einholen und festhalten; dann den Auftrag K-3
+schreiben (App-Betrieb mit `antrieb_erlaubt:=true`, Knopf, eine Runde im
+Laborraum, „Fertig“, Karte ansehen).

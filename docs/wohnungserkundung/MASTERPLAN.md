@@ -600,8 +600,8 @@ rückt vor die erste Fahrt (K-3).
   Begrenzung fest (eigene Änderung im Bereich Netzwerk, eigener Test). Eine
   Anmeldung gibt es nicht; jedes Gerät im WLAN kann den Knopf drücken, aber
   ohne Freigabe beim Start nur ohne Antrieb.
-- **Nachweis:** Bis zur Prüfung am Jetson (K-2c, ohne Antrieb) ist nur die
-  Probe hier belegt.
+- **Nachweis:** Am Jetson und mit dem iPhone ohne Antrieb geprüft (K-2c,
+  05.12.2026); mit Antrieb noch nicht.
 - **Rückfall:** App-Betrieb mit genau einem SIGINT beenden und nicht mehr
   starten; die Kartiersitzung und „Karte ansehen“ gehen weiter von Hand wie
   in K-2b. Im Repository: `app_betrieb.launch.py`, `kartierdienst.py` und
