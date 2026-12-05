@@ -119,7 +119,7 @@ ganz), Ende.
 ## Schritt 3 – Vorbereitung bei Christopher (Nachricht A)
 
 ```bash
-bluetoothctl show | grep -E "Powered|Pairable" | tee "$D/bluetooth.txt"
+D=~/handkartierung_k2c; bluetoothctl show | grep -E "Powered|Pairable" | tee "$D/bluetooth.txt"
 ```
 
 Steht `Powered: no`: `bluetoothctl power on`, dann noch einmal
@@ -142,7 +142,7 @@ Schreib ‚bereit‘, wenn alles erledigt ist.“
 Auf seine Antwort warten, dann:
 
 ```bash
-ls /dev/input/js* 2>&1 | tee -a "$D/bluetooth.txt"
+D=~/handkartierung_k2c; ls /dev/input/js* 2>&1 | tee -a "$D/bluetooth.txt"
 ```
 
 Erwartet: `/dev/input/js0`. Fehlt es nach einer Minute: berichten, Ende
@@ -161,7 +161,7 @@ for p in topics_glob topics_sub_glob topics_pub_glob services_glob actions_glob;
 done | tee "$D/rosbridge_param.txt"
 grep -E "Kartierdienst bereit|Rosbridge WebSocket server started|\[ERROR\]|Traceback" "$D/app_betrieb.log" \
   | sed "s|$HOME|~|g" | cut -c1-200
-nohup python3 tools/kartierung/kartierdienst.py --beobachten 3000 > "$D/beobachten.txt" 2>&1 < /dev/null &
+nohup python3 tools/kartierung/kartierdienst.py --beobachten 10800 > "$D/beobachten.txt" 2>&1 < /dev/null &
 sleep 5; cat "$D/beobachten.txt"
 ```
 
@@ -179,11 +179,13 @@ der App:
 1. Reiter ‚Steuerung‘: Steht beim NOT-AUS ein roter Hinweis (‚wirkt hier
    nicht …‘) statt des Knopfs?
 2. Reiter ‚Karte‘: Was steht im Bereich ‚Wohnung kartografieren‘ (Satz und
-   die beiden Kennzeichen)?
+   die beiden Kennzeichen)? Und ganz unten im Reiter ‚Karte‘: Steht dort
+   statt des NOT-AUS-Knopfs derselbe rote Hinweis?
 3. ‚Wohnung kartografieren‘ antippen, die drei Schalter setzen,
    ‚Bestätigen‘.
 4. Warten, bis dort ‚Bereit (ohne Antrieb)‘ steht (etwa eine halbe bis eine
-   Minute), Amadeus dabei nicht bewegen.
+   Minute), Amadeus dabei nicht bewegen. Steht es nach 3 Minuten nicht da:
+   nichts weiter tippen und schreiben, was dort steht.
 Schreib danach, was du bei 1, 2 und 4 gesehen hast, mit Uhrzeit von 4, und
 ob die Karte erscheint.“
 
@@ -211,6 +213,10 @@ Radsensoren mit einer Rate über 0. `sitzung_start.txt` mit „VOR DEM START:
 frei“ und „PID …“. Die abgelehnten Themen (die App fragt im Reiter
 ‚Steuerung‘ nach Missions- und Sicherheitsthemen) nur zählen und auflisten.
 Meldet der Beobachter `fehler`: Text in den Bericht, Schritt 8, Ende.
+Steht der Beobachter nach 3 Minuten noch auf `startet` oder meldet
+`--zustand` NICHT BEREIT (etwa Radsensoren 0 je Sekunde): `zustand.txt` ganz
+und den Beobachter in den Bericht, Schritt 8 (dabei beendet der Kartierdienst
+die Sitzung mit genau einem SIGINT), Ende.
 
 ## Schritt 6 – Knopf: Fertig, Raum anlegen (Nachricht C)
 
@@ -237,7 +243,7 @@ mit Antwort „Gespeichert als wohnung/…; Karte bereitgestellt.“; Speicherst
 mit Räumen `['Knopf']`, bearbeitbar; `karte_start.txt` mit „Fingerabdruck: …
 – der Kartenserver veröffentlicht genau diese Fassung.“ und „PID …“;
 `--laeuft` nennt nur noch die Knoten von „Karte ansehen“, keine der
-Sitzung.
+Sitzung. Weicht etwas ab: Schritt 8, berichten, Ende.
 
 ## Schritt 7 – Karte schließen, Starten, App verlassen, Abbrechen (Nachricht D)
 
@@ -264,7 +270,7 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft --dauerteil
 Erwartet: `karte` → `beendet` → `bereit` → `startet` → `kartiert` →
 `beendet` → `bereit`; die Liste der Fassungen gleich wie in Schritt 6
 (Abbrechen speichert nichts); `--laeuft` „Nichts läuft (außer dem
-App-Betrieb).“
+App-Betrieb).“ Weicht etwas ab: Schritt 8, berichten, Ende.
 
 ## Schritt 8 – App-Betrieb beenden (Nachricht E)
 
@@ -283,14 +289,18 @@ echo "Traceback: $(grep -c Traceback "$D/app_betrieb.log")  ERROR: $(grep -c '\[
 grep -E "Kartierdienst beim Ende" "$D/app_betrieb.log"
 ```
 
-Erwartet: „SIGINT an …“, danach „Nichts läuft.“ Läuft noch etwas: genau ein
-SIGINT an die von `--laeuft` genannte PID des `ros2 launch`, 30 s, erneut
-prüfen; bleibt etwas übrig: berichten, Ende. SIGTERM-Nachhilfe für die
+Erwartet: „SIGINT an …“, danach „Nichts läuft.“ Läuft noch etwas: **kein
+weiteres Signal** (der App-Betrieb hat sein SIGINT; Sitzung und „Karte
+ansehen“ beendet nur der Kartierdienst, und der braucht bei einem laufenden
+Start bis etwa 2 Minuten). `--laeuft` alle 15 s wiederholen, bis 150 s nach
+dem SIGINT. Bleibt etwas übrig: `--laeuft`, die Zeile „Kartierdienst beim
+Ende …“ und das Ende von `app_betrieb.log` berichten, E senden, Ende.
+SIGTERM-Nachhilfe für die
 rosbridge ist bekannt (Probe hier: 1), SIGKILL soll 0 sein. Der Beobachter
 endet von selbst; läuft er noch, ist das unschädlich.
 
 **E:** „Fertig, danke. Du kannst den Not-Halt wieder drücken und den
-DualShock ausschalten.“ War Bluetooth anfangs aus: `bluetoothctl power off`.
+DualShock weglegen.“ War Bluetooth anfangs aus: `bluetoothctl power off`.
 
 ## Bericht
 
