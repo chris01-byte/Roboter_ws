@@ -185,6 +185,63 @@ class LaufendeTest(Grundlage):
                                  'PID 209: Start app_dienste', 'PID 211: ros2 topic pub',
                                  'PID 212: ros2 run'])
 
+    def dauerteil(self):
+        self.prozess(401, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
+                     '/w/src/robot_bringup/launch/app_betrieb.launch.py', 'antrieb_erlaubt:=false')
+        self.prozess(402, '/usr/bin/python3', '/w/tools/kartierung/kartierdienst.py',
+                     '--ros-args', '-r', '__node:=kartierdienst')
+        self.prozess(403, '/usr/bin/python3',
+                     '/rel/install/robot_map_manager/lib/robot_map_manager/robot_map_manager')
+        self.prozess(404, '/usr/bin/python3', '/rel/install/semantic_map_manager/lib/'
+                     'semantic_map_manager/semantic_map_manager')
+        self.prozess(405, '/usr/bin/python3',
+                     '/opt/ros/humble/lib/rosbridge_server/rosbridge_websocket')
+
+    def test_app_betrieb_wird_erkannt_und_darf_mit_dauerteil_bleiben(self):
+        self.dauerteil()
+        self.assertEqual(pruefen.laufende(self.proc), [
+            'PID 401: Start app_betrieb', 'PID 402: Kartierdienst', 'PID 403: robot_map_manager',
+            'PID 404: semantic_map_manager', 'PID 405: rosbridge_server'])
+        self.assertEqual(pruefen.laufende(self.proc, pruefen.DAUERTEIL), [])
+        self.assertEqual(pruefen.dauerteil_fehlt(self.proc), [])
+        # alles andere bleibt sichtbar, ein zweites Exemplar ebenso
+        self.prozess(406, '/opt/ros/humble/lib/slam_toolbox/async_slam_toolbox_node')
+        self.prozess(407, '/usr/bin/python3',
+                     '/rel/install/robot_map_manager/lib/robot_map_manager/robot_map_manager')
+        self.assertEqual(pruefen.laufende(self.proc, pruefen.DAUERTEIL), [
+            'PID 406: slam_toolbox',
+            'PID 407: robot_map_manager (zweites Mal neben dem App-Betrieb)'])
+
+    def test_app_betrieb_auch_in_paketform(self):
+        self.prozess(501, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
+                     'robot_bringup', 'app_betrieb.launch.py', 'antrieb_erlaubt:=false')
+        self.prozess(502, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
+                     'robot_bringup', 'robot.launch.py')
+        self.assertEqual(pruefen.laufende(self.proc), ['PID 501: Start app_betrieb',
+                                                       'PID 502: ros2 launch'])
+
+    def test_dauerteil_fehlt(self):
+        self.assertEqual(pruefen.dauerteil_fehlt(self.proc), list(pruefen.DAUERTEIL))
+        self.dauerteil()
+        (self.proc / '402' / 'cmdline').unlink()
+        self.assertEqual(pruefen.dauerteil_fehlt(self.proc), ['Kartierdienst'])
+
+    def test_pruefe_neben_dem_app_betrieb(self):
+        gespeichert, _ = speichere(self.karten)
+        with self.assertRaises(pruefen.Abbruch) as fall:
+            pruefen.pruefe(f'wohnung/{gespeichert.version}', self.karten, self.raeume,
+                           self.proc, dauerteil=True)
+        self.assertEqual(fall.exception.code, pruefen.AUFRUF)
+        self.dauerteil()
+        with self.assertRaises(pruefen.Abbruch) as fall:
+            self.pruefe(f'wohnung/{gespeichert.version}')
+        self.assertEqual(fall.exception.code, pruefen.LAEUFT)
+        zeilen = pruefen.pruefe(f'wohnung/{gespeichert.version}', self.karten, self.raeume,
+                                self.proc, dauerteil=True)
+        self.assertTrue(zeilen[-1].startswith('KARTE '))
+        self.assertEqual(pruefen.main(['--laeuft', '--dauerteil', '--proc', str(self.proc)]),
+                         pruefen.OK)
+
     def test_main_laeuft_und_liste(self):
         self.assertEqual(pruefen.main(['--laeuft', '--proc', str(self.proc)]), pruefen.OK)
         self.prozess(301, '/opt/ros/humble/lib/slam_toolbox/async_slam_toolbox_node')

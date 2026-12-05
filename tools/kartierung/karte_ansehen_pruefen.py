@@ -19,6 +19,7 @@ Aufruf:
     python3 karte_ansehen_pruefen.py --liste      # Fassungen, Fläche, Räume
     python3 karte_ansehen_pruefen.py AUSWAHL      # prüfen; letzte Zeile: KARTE <pfad>
     python3 karte_ansehen_pruefen.py --laeuft     # was läuft? Rückgabe 0 = nichts
+    python3 karte_ansehen_pruefen.py --dauerteil … # dasselbe neben dem App-Betrieb
 
 AUSWAHL: ``NAME/VERSION``, der Pfad zum Versionsordner oder zur ``map.yaml``
 darin, oder die ersten mindestens 8 Zeichen des Fingerabdrucks.
@@ -77,7 +78,14 @@ FREMDE_PAKETE = (
 
 # Startdateien der Handkartierung; erkannt auch, wenn sie ohne das
 # ros2-Kommando laufen (python -c mit dem Pfad, wie in den Proben).
-EIGENE_STARTS = ('karte_ansehen', 'kartiersitzung', 'app_dienste')
+EIGENE_STARTS = ('karte_ansehen', 'kartiersitzung', 'app_dienste', 'app_betrieb')
+KARTIERDIENST = 'kartierdienst.py'
+# Der App-Betrieb (Dauerteil, app_betrieb.launch.py): Verbindung zur App,
+# Kartenspeicher, Raumspeicher und Kartierdienst laufen dauerhaft. Mit
+# ``erlaubt=DAUERTEIL`` gelten sie nicht als „läuft schon etwas“, aber nur je
+# einmal; alles andere wird weiter erkannt.
+DAUERTEIL = ('Start app_betrieb', 'Kartierdienst', 'robot_map_manager',
+             'semantic_map_manager', 'rosbridge_server')
 
 
 class Abbruch(Exception):
@@ -279,10 +287,42 @@ def _argumente(pid: str, proc: Path) -> list[str]:
     return [teil.decode('utf-8', 'replace') for teil in roh.split(b'\0') if teil]
 
 
-def laufende(proc: Path = Path('/proc')) -> list[str]:
-    """Andere Starts, die neben „Karte ansehen“ nicht laufen dürfen."""
+def _bezeichnung(argv: list[str]) -> Optional[str]:
+    """Was dieser Prozess ist, oder None, wenn er nicht stört."""
+    kopf = argv[:2]
+    paket = next((p for p in FREMDE_PAKETE
+                  if any(f'/lib/{p}/' in teil for teil in kopf)), None)
+    if paket:
+        return paket
+    if len(argv) > 1 and argv[1].endswith('/' + KARTIERDIENST):
+        return 'Kartierdienst'
+    # Starts der Handkartierung, auch ohne ros2-Kommando (Probe)
+    start = next((name for name in EIGENE_STARTS for teil in argv[1:]
+                  if teil.endswith(f'/{name}.launch.py') and ' ' not in teil), None)
+    if start:
+        return f'Start {start}'
+    ros2 = len(argv) > 2 and os.path.basename(argv[1]) == 'ros2'
+    if ros2 and argv[2] == 'launch':
+        # auch in Paketform: ros2 launch robot_bringup app_betrieb.launch.py
+        start = next((name for name in EIGENE_STARTS if f'{name}.launch.py' in argv[3:5]), None)
+        if start:
+            return f'Start {start}'
+    if ros2 and argv[2] in ('launch', 'run'):
+        return f'ros2 {argv[2]}'
+    if ros2 and argv[2:4] == ['topic', 'pub']:
+        return 'ros2 topic pub'          # z. B. eine vergessene Testsendung auf /cmd_vel
+    return None
+
+
+def laufende(proc: Path = Path('/proc'), erlaubt=()) -> list[str]:
+    """Andere Starts, die neben „Karte ansehen“ und der Kartiersitzung nicht laufen dürfen.
+
+    ``erlaubt``: Bezeichnungen, die je einmal laufen dürfen (z. B. DAUERTEIL);
+    ein zweites Exemplar wird gemeldet.
+    """
     eigen = {str(os.getpid()), str(os.getppid())}
     funde = []
+    gesehen: dict[str, int] = {}
     try:
         eintraege = [e.name for e in proc.iterdir() if e.name.isdigit()]
     except OSError:
@@ -293,30 +333,44 @@ def laufende(proc: Path = Path('/proc')) -> list[str]:
         argv = _argumente(pid, proc)
         if not argv:
             continue
-        kopf = argv[:2]
-        paket = next((p for p in FREMDE_PAKETE
-                      if any(f'/lib/{p}/' in teil for teil in kopf)), None)
-        if paket:
-            funde.append(f'PID {pid}: {paket}')
-        elif (len(argv) > 2 and os.path.basename(argv[1]) == 'ros2'
-              and argv[2] in ('launch', 'run')):
-            funde.append(f'PID {pid}: ros2 {argv[2]}')
-        elif (len(argv) > 3 and os.path.basename(argv[1]) == 'ros2'
-              and argv[2:4] == ['topic', 'pub']):
-            # z. B. eine vergessene Testsendung auf /cmd_vel
-            funde.append(f'PID {pid}: ros2 topic pub')
-        else:
-            # Starts der Handkartierung, auch ohne ros2-Kommando (Probe)
-            start = next((name for name in EIGENE_STARTS for teil in argv[1:]
-                          if teil.endswith(f'/{name}.launch.py') and ' ' not in teil), None)
-            if start:
-                funde.append(f'PID {pid}: Start {start}')
+        name = _bezeichnung(argv)
+        if name is None:
+            continue
+        if name in erlaubt:
+            gesehen[name] = gesehen.get(name, 0) + 1
+            if gesehen[name] == 1:
+                continue
+            name = f'{name} (zweites Mal neben dem App-Betrieb)'
+        funde.append(f'PID {pid}: {name}')
     return funde
 
 
+def dauerteil_fehlt(proc: Path = Path('/proc')) -> list[str]:
+    """Welche Teile des App-Betriebs nicht laufen (leer: er läuft vollständig)."""
+    da = set()
+    try:
+        eintraege = [e.name for e in proc.iterdir() if e.name.isdigit()]
+    except OSError:
+        return list(DAUERTEIL)
+    for pid in eintraege:
+        argv = _argumente(pid, proc)
+        if argv:
+            da.add(_bezeichnung(argv))
+    return [teil for teil in DAUERTEIL if teil not in da]
+
+
 def pruefe(auswahl: str, kartenspeicher: Path, raumspeicher: Path,
-           proc: Path = Path('/proc')) -> list[str]:
-    """Prüft und gibt die Zeilen für den Menschen zurück; letzte Zeile KARTE <pfad>."""
+           proc: Path = Path('/proc'), dauerteil: bool = False) -> list[str]:
+    """Prüft und gibt die Zeilen für den Menschen zurück; letzte Zeile KARTE <pfad>.
+
+    ``dauerteil``: Der App-Betrieb läuft und bleibt; er muss vollständig laufen
+    und darf daneben stehen (Start dann mit ``app_dienste:=false``).
+    """
+    if dauerteil:
+        fehlt = dauerteil_fehlt(proc)
+        if fehlt:
+            raise Abbruch('Der App-Betrieb läuft nicht vollständig, es fehlt: '
+                          + ', '.join(fehlt), AUFRUF)
     fassung = waehle(auswahl, kartenspeicher)
     zeilen = [f'Fassung: {fassung.name}/{fassung.version} '
               f'(gespeichert {fassung.metadaten.get("saved_at", "?")})']
@@ -347,7 +401,7 @@ def pruefe(auswahl: str, kartenspeicher: Path, raumspeicher: Path,
                       'speichern“ an; danach lassen sich Räume anlegen.')
     else:
         zeilen.append(f'Räume: {len(namen)}' + (f' ({", ".join(namen)})' if namen else ''))
-    andere = laufende(proc)
+    andere = laufende(proc, DAUERTEIL if dauerteil else ())
     if andere:
         raise Abbruch('Es läuft schon ein anderer Start; nichts gestartet:\n  '
                       + '\n  '.join(andere), LAEUFT)
@@ -376,6 +430,8 @@ def main(argv=None) -> int:
     eingabe.add_argument('auswahl', nargs='?')
     eingabe.add_argument('--liste', action='store_true')
     eingabe.add_argument('--laeuft', action='store_true')
+    eingabe.add_argument('--dauerteil', action='store_true',
+                         help='Der App-Betrieb läuft und bleibt (app_betrieb.launch.py).')
     eingabe.add_argument('--kartenspeicher', type=Path, default=KARTENSPEICHER)
     eingabe.add_argument('--raumspeicher', type=Path, default=RAUMSPEICHER)
     eingabe.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
@@ -383,8 +439,12 @@ def main(argv=None) -> int:
     karten = wahl.kartenspeicher.expanduser()
     raeume_ordner = wahl.raumspeicher.expanduser()
     if wahl.laeuft:
-        andere = laufende(wahl.proc)
-        print('\n'.join(andere) if andere else 'Nichts läuft.')
+        andere = laufende(wahl.proc, DAUERTEIL if wahl.dauerteil else ())
+        rest = ' (außer dem App-Betrieb)' if wahl.dauerteil else ''
+        print('\n'.join(andere) if andere else f'Nichts läuft{rest}.')
+        if wahl.dauerteil and dauerteil_fehlt(wahl.proc):
+            print('App-Betrieb unvollständig, es fehlt: '
+                  + ', '.join(dauerteil_fehlt(wahl.proc)))
         return LAEUFT if andere else OK
     if wahl.liste:
         print('\n'.join(liste(karten, raeume_ordner)))
@@ -393,7 +453,8 @@ def main(argv=None) -> int:
         eingabe.print_usage(sys.stderr)
         return AUFRUF
     try:
-        print('\n'.join(pruefe(wahl.auswahl, karten, raeume_ordner, wahl.proc)))
+        print('\n'.join(pruefe(wahl.auswahl, karten, raeume_ordner, wahl.proc,
+                               wahl.dauerteil)))
     except Abbruch as fehler:
         print(f'ABBRUCH: {fehler}')
         return fehler.code

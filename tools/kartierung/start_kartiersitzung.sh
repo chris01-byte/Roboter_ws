@@ -12,8 +12,6 @@
 #  --mit-antrieb:  der Antrieb wird bestromt. NUR mit der festgehaltenen
 #                  Freigabe aus dem Auftrag (docs/handkartierung/AUFTRAG.md);
 #                  LAB-1 deckt diese Handfahrt nicht. Halt in Reichweite.
-#                  Bis die App-Verbindung auf die noetigen Themen begrenzt
-#                  ist (KONZEPT Abschnitt 7), startet sie mit Antrieb nicht.
 #  --steht-still:  Pflicht. Der Kreisel misst nach dem Start seinen Nullpunkt
 #                  (etwa 25-30 s); Amadeus darf so lange nicht bewegt werden,
 #                  erst wenn `kartiersitzung.py --zustand` BEREIT meldet.
@@ -27,7 +25,9 @@
 #      nohup env --default-signal=INT bash tools/kartierung/start_kartiersitzung.sh \
 #          --ohne-antrieb --steht-still "$D/sitzung.log" > "$D/start.txt" 2>&1 < /dev/null &
 #      echo $! > "$D/sitzung.pid"
-#  (--mit-antrieb statt --ohne-antrieb nur mit Freigabe.) Im Vordergrund
+#  (--mit-antrieb statt --ohne-antrieb nur mit Freigabe.) Neben dem laufenden
+#  App-Betrieb (app_betrieb.launch.py, z. B. gestartet vom Kartierdienst) vor
+#  LOGDATEI zusätzlich --dauerteil: dann ohne eigene App-Dienste. Im Vordergrund
 #  einer SSH-Sitzung NICHT mit Antrieb starten: Bricht die Verbindung ab,
 #  beendet SIGHUP den Antrieb ohne Stoppbefehl.
 #
@@ -52,14 +52,14 @@ REPO="$(cd "$HIER/../.." && pwd)"
 WERKZEUG="$HIER/kartiersitzung.py"
 START="$REPO/src/robot_bringup/launch/kartiersitzung.launch.py"
 
-AUFRUF="Aufruf: $0 --ohne-antrieb|--mit-antrieb --steht-still LOGDATEI"
-if [ $# -ne 3 ]; then
+AUFRUF="Aufruf: $0 --ohne-antrieb|--mit-antrieb --steht-still [--dauerteil] LOGDATEI"
+if [ $# -lt 3 ] || [ $# -gt 4 ]; then
     echo "$AUFRUF" >&2
     exit 3
 fi
 case "$1" in
-    --ohne-antrieb) ANTRIEB=false; MODUS=--ohne-antrieb; APP=true ;;
-    --mit-antrieb)  ANTRIEB=true;  MODUS=--mit-antrieb;  APP=false ;;
+    --ohne-antrieb) ANTRIEB=false; MODUS=--ohne-antrieb ;;
+    --mit-antrieb)  ANTRIEB=true;  MODUS=--mit-antrieb ;;
     *) echo "$AUFRUF" >&2; exit 3 ;;
 esac
 if [ "$2" != "--steht-still" ]; then
@@ -68,7 +68,22 @@ if [ "$2" != "--steht-still" ]; then
     echo "--steht-still angeben." >&2
     exit 3
 fi
-LOG=$3
+# --dauerteil: Der App-Betrieb (app_betrieb.launch.py: Verbindung zur App,
+# Kartenspeicher, Raumspeicher, Kartierdienst) läuft und bleibt; die Sitzung
+# startet dann ohne eigene App-Dienste.
+DAUERTEIL=()
+APP_DIENSTE=true
+if [ $# -eq 4 ]; then
+    if [ "$3" != "--dauerteil" ]; then
+        echo "$AUFRUF" >&2
+        exit 3
+    fi
+    DAUERTEIL=(--dauerteil)
+    APP_DIENSTE=false
+    LOG=$4
+else
+    LOG=$3
+fi
 
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
@@ -83,9 +98,9 @@ for paket in amadeus_lidar_bringup robot_state_estimation base_hardware \
     fi
 done
 
-python3 "$WERKZEUG" --vorpruefung "$MODUS"
+python3 "$WERKZEUG" --vorpruefung "$MODUS" "${DAUERTEIL[@]}"
 # Im ganzen Netz (Domäne) darf niemand Fahrbefehle senden oder empfangen
-python3 "$WERKZEUG" --vor-start
+python3 "$WERKZEUG" --vor-start "${DAUERTEIL[@]}"
 
 # Was tatsächlich läuft: Laser- und Kreiselstart sowie die Einstellung der
 # Fernbedienung kommen aus der geladenen Umgebung, nicht aus diesem Stand.
@@ -98,9 +113,10 @@ echo "Laser/Kreisel/SLAM: $LIDAR_START ($(vergleich "$LIDAR_START" "$REPO/src/am
 echo "Fernbedienung:      $TELEOP_DATEI ($(vergleich "$TELEOP_DATEI" "$REPO/src/robot_bringup/config/teleop_joy.yaml"))"
 if [ "$ANTRIEB" = "true" ]; then
     echo "Start Kartiersitzung MIT Antrieb (Fahrbefehle direkt, ohne Nahbereichssensoren);"
-    echo "App-Verbindung aus, bis sie auf die nötigen Themen begrenzt ist; Protokoll: $LOG"
+    echo "App-Verbindung begrenzt (keine Fahrbefehle über sie); Protokoll: $LOG"
 else
     echo "Start Kartiersitzung OHNE Antrieb; Protokoll: $LOG"
 fi
 echo "PID $$ (ros2 launch). Amadeus nicht bewegen, bis 'kartiersitzung.py --zustand' BEREIT meldet."
-exec ros2 launch "$START" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true rosbridge:="$APP" > "$LOG" 2>&1
+exec ros2 launch "$START" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true \
+    app_dienste:="$APP_DIENSTE" > "$LOG" 2>&1

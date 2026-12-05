@@ -210,5 +210,38 @@ class AppVerbindungVertrag(unittest.TestCase):
                              list(modul.NOETIGE_PARAMETER))
 
 
+class AppBetriebVertrag(unittest.TestCase):
+    QUELLE = (LAUNCH / 'app_betrieb.launch.py').read_text(encoding='utf-8')
+
+    def test_vorgabe_ohne_antrieb_und_nur_der_kartierdienst(self):
+        self.assertIn("'antrieb_erlaubt', default_value='false'", self.QUELLE)
+        self.assertIn("os.path.join(HIER, 'app_dienste.launch.py')", self.QUELLE)
+        self.assertNotIn('themen_begrenzen', self.QUELLE)     # immer begrenzt
+        code = '\n'.join(_zeichenketten(LAUNCH / 'app_betrieb.launch.py')).lower()
+        for wort in ('base_hardware', 'slam_toolbox', 'teleop', 'joy_node', 'cmd_vel',
+                     'nav2', 'collision_monitor', 'vl53', 'active_drive'):
+            self.assertNotIn(wort, code, wort)
+
+    def test_kartierdienst_bekommt_zeit_zum_beenden(self):
+        modul = _lade('app_betrieb.launch.py')
+        self.assertTrue(os.path.isfile(modul.KARTIERDIENST))
+        self.assertGreaterEqual(int(modul.ENDE_SIGTERM_S), 90)
+        self.assertIn('sigterm_timeout=ENDE_SIGTERM_S', self.QUELLE)
+
+    def test_antrieb_nur_true_oder_false(self):
+        from launch import LaunchContext
+        modul = _lade('app_betrieb.launch.py')
+        kontext = LaunchContext()
+        kontext.launch_configurations.update(
+            {'antrieb_erlaubt': 'ja', 'probe_sitzung_befehl': '', 'probe_karte_befehl': ''})
+        with self.assertRaisesRegex(RuntimeError, 'true oder false'):
+            modul._kartierdienst(kontext)
+        kontext.launch_configurations['antrieb_erlaubt'] = 'false'
+        prozess = modul._kartierdienst(kontext)[0]
+        befehl = ' '.join(''.join(t.perform(kontext) for t in teil) for teil in prozess.cmd)
+        self.assertIn('antrieb_erlaubt:=false', befehl)
+        self.assertNotIn('probe_', befehl)
+
+
 if __name__ == '__main__':
     unittest.main()

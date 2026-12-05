@@ -242,6 +242,54 @@ class VorStartTest(unittest.TestCase):
         self.assertTrue(ks.bewerte_vor_start({'endpunkte': e, 'knoten': []})[0])
 
 
+class DauerteilTest(Grundlage):
+    def app_betrieb(self):
+        self.prozess(401, ['/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
+                           '/w/src/robot_bringup/launch/app_betrieb.launch.py'])
+        self.prozess(402, ['/usr/bin/python3', '/w/tools/kartierung/kartierdienst.py'])
+        self.prozess(403, ['/usr/bin/python3',
+                           '/r/robot_map_manager/lib/robot_map_manager/robot_map_manager'])
+        self.prozess(404, ['/usr/bin/python3', '/r/semantic_map_manager/lib/'
+                           'semantic_map_manager/semantic_map_manager'])
+        self.prozess(405, ['/usr/bin/python3',
+                           '/opt/ros/humble/lib/rosbridge_server/rosbridge_websocket'])
+
+    def test_vorpruefung_neben_dem_app_betrieb(self):
+        (self.eingabe / 'js0').write_text('')
+        code, zeilen = ks.vorpruefung(True, 0, geraete=self.geraete, eingabe=self.eingabe,
+                                      proc=self.proc, dauerteil=True)
+        self.assertEqual(code, ks.AUFRUF)
+        self.assertTrue(any('App-Betrieb läuft nicht vollständig' in z for z in zeilen))
+        self.app_betrieb()
+        code, zeilen = ks.vorpruefung(True, 0, geraete=self.geraete, eingabe=self.eingabe,
+                                      proc=self.proc, dauerteil=True)
+        self.assertEqual(code, ks.OK, zeilen)
+        code, _ = ks.vorpruefung(True, 0, geraete=self.geraete, eingabe=self.eingabe,
+                                 proc=self.proc)
+        self.assertEqual(code, ks.BELEGT)
+
+    def test_vor_start_neben_dem_app_betrieb(self):
+        e = {thema: ([], []) for thema in ks.FREI_THEMEN}
+        e['/map'] = ([], ['robot_map_manager', 'rosbridge_websocket'])
+        g = {'endpunkte': e, 'knoten': list(ks.DAUERTEIL_KNOTEN)}
+        self.assertFalse(ks.bewerte_vor_start(g)[0])
+        frei, zeilen = ks.bewerte_vor_start(g, dauerteil=True)
+        self.assertTrue(frei, zeilen)
+        # ein Teil doppelt (z. B. zweiter Kartenspeicher) ist nicht frei
+        frei, zeilen = ks.bewerte_vor_start(dict(g, knoten=g['knoten'] + ['robot_map_manager']),
+                                            dauerteil=True)
+        self.assertFalse(frei)
+        self.assertIn('doppelt im Netz: robot_map_manager', zeilen[-1])
+        # fehlt ein Teil oder läuft schon eine Karte, ist es nicht frei
+        self.assertFalse(ks.bewerte_vor_start({'endpunkte': e, 'knoten': ['rosbridge_websocket']},
+                                              dauerteil=True)[0])
+        e['/map'] = (['slam_toolbox'], ['robot_map_manager'])
+        frei, zeilen = ks.bewerte_vor_start(dict(g, knoten=g['knoten'] + ['slam_toolbox']),
+                                            dauerteil=True)
+        self.assertFalse(frei)
+        self.assertIn('slam_toolbox', zeilen[-1])
+
+
 class AufrufTest(unittest.TestCase):
     def test_name_wie_der_kartenspeicher(self):
         self.assertEqual(ks.main(['--speichern', '--name', 'Wohnung']), ks.AUFRUF)
@@ -303,8 +351,8 @@ class StartskriptTest(unittest.TestCase):
         return skript, aufrufe, umgebung
 
     def test_ausgefuehrte_zeile_je_modus(self):
-        for modus, antrieb, app, wort in (('--ohne-antrieb', 'false', 'true', 'OHNE'),
-                                          ('--mit-antrieb', 'true', 'false', 'MIT')):
+        for modus, antrieb, wort in (('--ohne-antrieb', 'false', 'OHNE'),
+                                     ('--mit-antrieb', 'true', 'MIT')):
             with tempfile.TemporaryDirectory() as tmp:
                 skript, aufrufe, umgebung = self.nachgebaut(tmp)
                 lauf = subprocess.run(['bash', str(skript), modus, '--steht-still',
@@ -317,7 +365,27 @@ class StartskriptTest(unittest.TestCase):
                 self.assertIn(f'werkzeug --vorpruefung {modus}', text)
                 self.assertIn('werkzeug --vor-start', text)
                 self.assertIn(f'kartiersitzung.launch.py antrieb:={antrieb} '
-                              f'stillstand_bestaetigt:=true rosbridge:={app}', text)
+                              'stillstand_bestaetigt:=true app_dienste:=true', text)
+                self.assertNotIn('rosbridge:=', text)
+                self.assertNotIn('themen_begrenzen', text)     # bleibt begrenzt
+
+    def test_neben_dem_app_betrieb(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skript, aufrufe, umgebung = self.nachgebaut(tmp)
+            lauf = subprocess.run(['bash', str(skript), '--ohne-antrieb', '--steht-still',
+                                   '--dauerteil', f'{tmp}/s.log'], capture_output=True,
+                                  text=True, env=umgebung)
+            self.assertEqual(lauf.returncode, 0, lauf.stderr)
+            text = aufrufe.read_text()
+            self.assertIn('werkzeug --vorpruefung --ohne-antrieb --dauerteil', text)
+            self.assertIn('werkzeug --vor-start --dauerteil', text)
+            self.assertIn('stillstand_bestaetigt:=true app_dienste:=false', text)
+        with tempfile.TemporaryDirectory() as tmp:
+            skript, _, umgebung = self.nachgebaut(tmp)
+            lauf = subprocess.run(['bash', str(skript), '--ohne-antrieb', '--steht-still',
+                                   '--anders', f'{tmp}/s.log'], capture_output=True,
+                                  text=True, env=umgebung)
+            self.assertEqual(lauf.returncode, 3)
 
     def test_kein_start_wenn_netz_nicht_frei(self):
         with tempfile.TemporaryDirectory() as tmp:

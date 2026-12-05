@@ -78,8 +78,13 @@ FREI_THEMEN = (FAHRBEFEHLE, FERNBEDIENUNG, '/cmd_vel_smoothed', '/map')
 SITZUNGSKNOTEN = ('base_hardware', 'hwt601_encoder_shadow_reader', JOY, SENDER,
                   'slam_toolbox', 'hwt601_shadow', 'hwt601_shadow_reader',
                   'hwt601_mapping_ekf', 'rosbridge_websocket', 'robot_map_manager',
-                  'semantic_map_manager', 'karte_ansehen_map_server')
+                  'semantic_map_manager', 'karte_ansehen_map_server', 'kartierdienst')
 NAME_REGEL = r'^[a-z0-9][a-z0-9_-]{0,63}$'   # wie robot_map_manager (map_core.py)
+# Knoten des App-Betriebs (app_betrieb.launch.py); neben ihm startet die
+# Sitzung mit --dauerteil.
+DAUERTEIL_KNOTEN = ('rosbridge_websocket', 'robot_map_manager', 'semantic_map_manager',
+                    'kartierdienst')
+DAUERTEIL_KARTE_LESER = ('robot_map_manager', 'rosbridge_websocket')
 KARTENQUELLE = 'slam_toolbox'
 LASER = '/scan_normiert'
 LAGE = '/odom'
@@ -134,9 +139,15 @@ def geraete_nutzer(ziele: dict[str, str], proc: Path = Path('/proc')) -> dict[st
 
 
 def vorpruefung(antrieb: bool, joy: int, geraete=GERAETE, eingabe: Path = Path('/dev/input'),
-                proc: Path = Path('/proc')) -> tuple[int, list[str]]:
-    zeilen = [f'Vorprüfung Kartiersitzung {"MIT" if antrieb else "OHNE"} Antrieb']
+                proc: Path = Path('/proc'), dauerteil: bool = False) -> tuple[int, list[str]]:
+    zeilen = [f'Vorprüfung Kartiersitzung {"MIT" if antrieb else "OHNE"} Antrieb'
+              + (' neben dem App-Betrieb' if dauerteil else '')]
     code = OK
+    if dauerteil:
+        fehlt = pruefen.dauerteil_fehlt(proc)
+        if fehlt:
+            zeilen.append('App-Betrieb läuft nicht vollständig, es fehlt: ' + ', '.join(fehlt))
+            code = max(code, AUFRUF)
     ziele = {}
     for name, pfad in geraete:
         if not os.path.exists(pfad):
@@ -160,7 +171,7 @@ def vorpruefung(antrieb: bool, joy: int, geraete=GERAETE, eingabe: Path = Path('
     else:
         zeilen.append(f'Fernbedienung: {js} fehlt (ohne Antrieb nur ein Hinweis; der Empfang '
                       'wartet auf sie)')
-    andere = pruefen.laufende(proc)
+    andere = pruefen.laufende(proc, pruefen.DAUERTEIL if dauerteil else ())
     if andere:
         zeilen.append('Es läuft schon: ' + '; '.join(andere))
         code = max(code, BELEGT)
@@ -279,28 +290,45 @@ def bewerte(b: dict, antrieb: bool) -> tuple[bool, list[str]]:
     return not gruende, zeilen
 
 
-def bewerte_vor_start(g: dict) -> tuple[bool, list[str]]:
+def bewerte_vor_start(g: dict, dauerteil: bool = False) -> tuple[bool, list[str]]:
     """Graph vor dem Start -> (frei, Zeilen).
 
     ``g``: endpunkte {Thema: (Sender, Empfänger)} für FREI_THEMEN, knoten
     (alle Knotennamen im Netz, ohne die eigenen). Vor dem Start darf niemand
     Fahrbefehle oder Fernbedienungsdaten senden oder empfangen, keine Karte
     veröffentlichen und kein Antrieb laufen; mitlesende Werkzeuge sind erlaubt.
+    ``dauerteil``: Der App-Betrieb läuft und muss im Netz sein; seine Knoten
+    und ihr Mitlesen der Karte sind erlaubt, sonst gilt dasselbe.
     """
     gruende, zeilen = [], []
+    alle = list(g.get('knoten') or [])
+    knoten = sorted(set(alle))
+    if dauerteil:
+        fehlt = [k for k in DAUERTEIL_KNOTEN if k not in knoten]
+        if fehlt:
+            gruende.append('App-Betrieb fehlt im Netz: ' + ', '.join(fehlt))
+        doppelt = [k for k in DAUERTEIL_KNOTEN if alle.count(k) > 1]
+        if doppelt:
+            gruende.append('doppelt im Netz: ' + ', '.join(doppelt))
     for thema in FREI_THEMEN:
         sender, empfaenger = (g.get('endpunkte') or {}).get(thema, ([], []))
         uebrig = [e for e in empfaenger if e not in beobachter(empfaenger)]
+        if dauerteil and thema == '/map':
+            # Kartenspeicher und die App (über rosbridge) lesen die Karte mit
+            uebrig = [e for e in uebrig if e not in DAUERTEIL_KARTE_LESER]
         zeilen.append(f'{thema}: Sender ' + (', '.join(sorted(sender)) or 'keiner')
                       + '; Empfänger ' + (', '.join(sorted(uebrig)) or 'keiner'))
         if sender or uebrig:
             gruende.append(f'auf {thema} ist schon jemand: '
                            + ', '.join(sorted(set(sender) | set(uebrig))))
-    knoten = sorted(set(g.get('knoten') or []))
-    sitzung = [k for k in knoten if k in SITZUNGSKNOTEN]
+    sitzung = [k for k in knoten if k in SITZUNGSKNOTEN
+               and not (dauerteil and k in DAUERTEIL_KNOTEN)]
     if sitzung:
         gruende.append('Knoten einer Sitzung laufen schon im Netz: ' + ', '.join(sitzung))
-    andere = [k for k in knoten if k not in sitzung and not k.startswith(BEOBACHTER)]
+    andere = [k for k in knoten if k not in SITZUNGSKNOTEN and not k.startswith(BEOBACHTER)]
+    if dauerteil:
+        da = [k for k in DAUERTEIL_KNOTEN if k in knoten]
+        zeilen.append('App-Betrieb im Netz: ' + (', '.join(da) or 'nichts'))
     zeilen.append('Andere Knoten im Netz: ' + (', '.join(andere) or 'keine'))
     zeilen.append('VOR DEM START: frei' if not gruende else
                   'VOR DEM START: NICHT FREI – ' + '; '.join(gruende))
@@ -597,6 +625,8 @@ def main(argv=None) -> int:
     antrieb.add_argument('--mit-antrieb', action='store_true')
     antrieb.add_argument('--ohne-antrieb', action='store_true')
     p.add_argument('--joy', type=int, default=0)
+    p.add_argument('--dauerteil', action='store_true',
+                   help='Neben dem laufenden App-Betrieb (app_betrieb.launch.py) prüfen.')
     p.add_argument('--sekunden', type=float, default=5.0)
     p.add_argument('--name', default='wohnung')
     p.add_argument('--proc', default='/proc', help=argparse.SUPPRESS)
@@ -606,7 +636,8 @@ def main(argv=None) -> int:
         print('Aufruf: --mit-antrieb oder --ohne-antrieb angeben.', file=sys.stderr)
         return AUFRUF
     if a.vorpruefung:
-        code, zeilen = vorpruefung(a.mit_antrieb, a.joy, proc=Path(a.proc))
+        code, zeilen = vorpruefung(a.mit_antrieb, a.joy, proc=Path(a.proc),
+                                   dauerteil=a.dauerteil)
         print('\n'.join(zeilen))
         return code
     if a.speichern and not re.match(NAME_REGEL, a.name):
@@ -617,7 +648,7 @@ def main(argv=None) -> int:
         print('ABBRUCH: ROS-Umgebung nicht geladen.', file=sys.stderr)
         return AUFRUF
     if a.vor_start:
-        frei, zeilen = bewerte_vor_start(vor_start(max(2.0, a.sekunden)))
+        frei, zeilen = bewerte_vor_start(vor_start(max(2.0, a.sekunden)), a.dauerteil)
         print('\n'.join(zeilen))
         return OK if frei else BELEGT
     if a.speicherstand:

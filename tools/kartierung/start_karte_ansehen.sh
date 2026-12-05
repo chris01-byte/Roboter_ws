@@ -16,6 +16,8 @@
 #  Aufruf:
 #      bash tools/kartierung/start_karte_ansehen.sh --liste
 #      bash tools/kartierung/start_karte_ansehen.sh AUSWAHL LOGDATEI
+#      bash tools/kartierung/start_karte_ansehen.sh --dauerteil AUSWAHL LOGDATEI
+#  (--dauerteil: neben dem laufenden App-Betrieb, ohne eigene App-Dienste)
 #  AUSWAHL: NAME/VERSION, Pfad zur Fassung oder Anfang des Fingerabdrucks
 #  (mindestens 8 Zeichen); siehe karte_ansehen_pruefen.py.
 #
@@ -38,8 +40,17 @@ START="$REPO/src/robot_bringup/launch/karte_ansehen.launch.py"
 if [ "${1:-}" = "--liste" ]; then
     exec python3 "$PRUEFEN" --liste
 fi
+# --dauerteil: Der App-Betrieb (app_betrieb.launch.py) läuft und bleibt; dann
+# ohne eigene App-Dienste.
+DAUERTEIL=()
+APP_DIENSTE=true
+if [ "${1:-}" = "--dauerteil" ]; then
+    DAUERTEIL=(--dauerteil)
+    APP_DIENSTE=false
+    shift
+fi
 if [ $# -ne 2 ]; then
-    echo "Aufruf: $0 --liste | AUSWAHL LOGDATEI" >&2
+    echo "Aufruf: $0 --liste | [--dauerteil] AUSWAHL LOGDATEI" >&2
     exit 3
 fi
 AUSWAHL=$1
@@ -58,7 +69,7 @@ for paket in robot_map_manager semantic_map_manager nav2_map_server \
 done
 
 set +e
-AUSGABE="$(python3 "$PRUEFEN" "$AUSWAHL")"
+AUSGABE="$(python3 "$PRUEFEN" "${DAUERTEIL[@]}" "$AUSWAHL")"
 RC=$?
 set -e
 printf '%s\n' "$AUSGABE"
@@ -72,4 +83,4 @@ if [ -z "$KARTE" ] || [ ! -f "$KARTE" ]; then
 fi
 
 echo "Start „Karte ansehen“ ohne Antrieb; Protokoll: $LOG"
-exec ros2 launch "$START" karte:="$KARTE" > "$LOG" 2>&1
+exec ros2 launch "$START" karte:="$KARTE" app_dienste:="$APP_DIENSTE" > "$LOG" 2>&1
