@@ -33,6 +33,7 @@ struct RobotMapView: View {
                 LazyVStack(spacing: 12) {
                     header
                     connectionNotice
+                    HandMappingCard(mapController: mapController)
                     semanticControls
                     mapCard
                     mapInformation
@@ -237,6 +238,10 @@ struct RobotMapView: View {
             .buttonStyle(.borderedProminent)
             .tint(RobotPalette.accent)
             .disabled(mapController.mapSaveState.isPending)
+        } else if mapController.manualMapSaveBlockedByMappingService {
+            Text("Während der Kartierung speichert „Fertig – Karte speichern“ die Karte.")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.muted)
         }
 
         if let room = selectedRoom {
@@ -547,28 +552,37 @@ struct RobotMapView: View {
         }
     }
 
+    @ViewBuilder
     private var emergencySection: some View {
-        VStack(spacing: 7) {
-            EmergencyStopButton(
-                active: robotController.estopActive,
-                pending: robotController.estopRequestPending,
-                enabled: robotController.canSendEmergencyRequest
-            ) {
-                if robotController.estopActive == true {
-                    showEstopReleaseConfirmation = true
-                } else {
-                    emergencyHaptic()
-                    robotController.requestEstop(active: true)
+        // In der Handkartierung läuft kein Sicherheitsknoten: Der NOT-AUS-Knopf
+        // der App hätte keinen Empfänger. Hat sich der Kartierdienst auf der
+        // Kartenverbindung gemeldet (auch wenn sein Status gerade veraltet ist),
+        // steht hier deshalb nur der Hinweis (siehe mappingServiceDetected).
+        if mapController.mappingServiceDetected || robotController.emergencyStopHasNoReceiver {
+            EmergencyStopUnavailableNotice()
+        } else {
+            VStack(spacing: 7) {
+                EmergencyStopButton(
+                    active: robotController.estopActive,
+                    pending: robotController.estopRequestPending,
+                    enabled: robotController.canSendEmergencyRequest
+                ) {
+                    if robotController.estopActive == true {
+                        showEstopReleaseConfirmation = true
+                    } else {
+                        emergencyHaptic()
+                        robotController.requestEstop(active: true)
+                    }
                 }
-            }
 
-            HStack(spacing: 5) {
-                Image(systemName: safetyStatus.icon)
-                Text(safetyStatus.text)
+                HStack(spacing: 5) {
+                    Image(systemName: safetyStatus.icon)
+                    Text(safetyStatus.text)
+                }
+                .font(.caption)
+                .foregroundStyle(safetyStatus.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.caption)
-            .foregroundStyle(safetyStatus.color)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -743,6 +757,351 @@ struct RobotMapView: View {
 
     private func emergencyHaptic() {
         UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+}
+
+/// Bereich „Wohnung kartografieren“ (Handkartierung). Die App sendet hier nur
+/// Befehle an den Kartierdienst am Jetson; gefahren wird allein mit dem
+/// DualShock. Kein Fahrbefehl, kein /cmd_vel, kein /joy. Ob mit Antrieb
+/// gestartet wird, legt der Start am Jetson fest; die App zeigt es nur an.
+private struct HandMappingCard: View {
+    private enum Confirmation: Identifiable {
+        case finish
+        case abort
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .finish:
+                return "Karte speichern?"
+            case .abort:
+                return "Kartierung abbrechen?"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .finish:
+                return "Amadeus steht? Die Karte wird gespeichert und die Kartierung beendet."
+            case .abort:
+                return "Die Kartierung wird ohne Speichern beendet. "
+                    + "Die bisher aufgenommene Karte wird nicht gespeichert."
+            }
+        }
+
+        var confirmTitle: String {
+            switch self {
+            case .finish:
+                return "Speichern und beenden"
+            case .abort:
+                return "Ohne Speichern abbrechen"
+            }
+        }
+
+        var cancelTitle: String {
+            switch self {
+            case .finish:
+                return "Zurück"
+            case .abort:
+                return "Weiter kartieren"
+            }
+        }
+
+        var isDestructive: Bool {
+            self == .abort
+        }
+    }
+
+    @ObservedObject var mapController: RobotMapController
+
+    @State private var showsStartChecklist = false
+    @State private var confirmsStandingStill = false
+    @State private var confirmsEmergencyStopReady = false
+    @State private var confirmsControllerOn = false
+    @State private var confirmation: Confirmation?
+
+    var body: some View {
+        RobotCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Wohnung kartografieren", systemImage: "gamecontroller.fill")
+                    .font(.subheadline.weight(.semibold))
+
+                statusContent
+
+                if showsStartChecklist {
+                    startChecklist
+                } else {
+                    actionButtons
+                }
+
+                requestNotice
+            }
+        }
+        .alert(
+            confirmation?.title ?? "",
+            isPresented: Binding(
+                get: { confirmation != nil },
+                set: { if !$0 { confirmation = nil } }
+            ),
+            presenting: confirmation
+        ) { item in
+            Button(item.cancelTitle, role: .cancel) {}
+            Button(item.confirmTitle, role: item.isDestructive ? ButtonRole.destructive : nil) {
+                confirm(item)
+            }
+        } message: { item in
+            Text(item.message)
+        }
+        .onChange(of: mapController.canSendMappingServiceCommand(.start)) { allowed in
+            // Bietet der Kartierdienst den Start nicht mehr an (oder meldet
+            // er sich nicht), muss der Mensch neu bestätigen.
+            if !allowed {
+                resetStartChecklist()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusContent: some View {
+        if let status = mapController.mappingServiceStatus,
+           mapController.mappingServiceStatusIsFresh {
+            HStack(spacing: 8) {
+                StatusPill(text: stateLabel(status), tone: stateTone(status))
+                StatusPill(
+                    text: status.driveEnabled ? "mit Antrieb" : "ohne Antrieb",
+                    tone: status.driveEnabled ? .warning : .neutral
+                )
+                Spacer(minLength: 0)
+            }
+
+            Text(status.text)
+                .font(.subheadline)
+                .foregroundStyle(statusTextColor(status))
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let checkLine = status.notReadyCheckLine {
+                Text(checkLine)
+                    .font(.caption2)
+                    .foregroundStyle(RobotPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else if let status = mapController.mappingServiceStatus,
+                  let receivedAt = mapController.mappingServiceStatusReceivedAt {
+            Label(
+                "Keine aktuelle Meldung des Kartierdienstes (zuletzt "
+                    + receivedAt.formatted(date: .omitted, time: .standard)
+                    + "). Knöpfe gesperrt.",
+                systemImage: "clock.badge.exclamationmark"
+            )
+            .font(.caption)
+            .foregroundStyle(RobotPalette.highlight)
+            .fixedSize(horizontal: false, vertical: true)
+
+            Text("Zuletzt gemeldet: \(status.text)")
+                .font(.caption2)
+                .foregroundStyle(RobotPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let problem = mapController.mappingServiceStatusProblem {
+            Label(problem + " Knöpfe gesperrt.", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.danger)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Label(
+                mapController.mappingServiceDetected
+                    ? "Keine Verbindung zum Kartierdienst – die Kartierung kann weiterlaufen. "
+                        + "Anhalten: Steuerkreuz loslassen; im Notfall Not-Halt am Roboter."
+                    : "Kartierdienst nicht erreichbar – läuft der App-Betrieb am Roboter?",
+                systemImage: "wifi.slash"
+            )
+            .font(.caption)
+            .foregroundStyle(RobotPalette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        if mapController.canSendMappingServiceCommand(.start) {
+            Button {
+                resetStartChecklist()
+                showsStartChecklist = true
+            } label: {
+                Label(MappingServiceCommand.start.displayName, systemImage: "play.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(RobotPalette.accent)
+        }
+
+        if mapController.canSendMappingServiceCommand(.finish) {
+            Button {
+                confirmation = .finish
+            } label: {
+                Label(MappingServiceCommand.finish.displayName, systemImage: "checkmark.circle.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(RobotPalette.success)
+        }
+
+        if mapController.canSendMappingServiceCommand(.abort) {
+            Button(role: .destructive) {
+                confirmation = .abort
+            } label: {
+                Label(MappingServiceCommand.abort.displayName, systemImage: "xmark.circle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+
+        if mapController.canSendMappingServiceCommand(.closeMap) {
+            Button {
+                mapController.requestMappingMapClose()
+            } label: {
+                Label(MappingServiceCommand.closeMap.displayName, systemImage: "xmark.rectangle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private var startChecklist: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text("Vor dem Start bestätigen")
+                .font(.caption.weight(.semibold))
+            Toggle(isOn: $confirmsStandingStill) {
+                Text("Amadeus steht still und wird nicht bewegt, bis „Bereit zum Fahren“ bzw. „Bereit (ohne Antrieb)“ erscheint.")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Toggle(isOn: $confirmsEmergencyStopReady) {
+                Text("Der Not-Halt am Roboter ist gelöst und in Reichweite.")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Toggle(isOn: $confirmsControllerOn) {
+                Text("Der DualShock ist eingeschaltet.")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 9) {
+                Button("Zurück") {
+                    resetStartChecklist()
+                }
+                .buttonStyle(.bordered)
+                Spacer()
+                Button("Bestätigen") {
+                    let confirmed = allStartConditionsConfirmed
+                    resetStartChecklist()
+                    mapController.requestMappingStart(confirmedStandingStill: confirmed)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(RobotPalette.accent)
+                .disabled(
+                    !allStartConditionsConfirmed ||
+                        !mapController.canSendMappingServiceCommand(.start)
+                )
+            }
+        }
+        .tint(RobotPalette.accent)
+    }
+
+    @ViewBuilder
+    private var requestNotice: some View {
+        switch mapController.mappingServiceRequestState {
+        case let .pending(command):
+            HStack(spacing: 8) {
+                ProgressView()
+                    .tint(RobotPalette.accent)
+                Text("„\(command.displayName)“ gesendet – warte auf den Kartierdienst …")
+                    .font(.caption)
+                    .foregroundStyle(RobotPalette.highlight)
+            }
+        case let .succeeded(message):
+            Label(message, systemImage: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.success)
+        case let .failed(message):
+            Label(message, systemImage: "xmark.octagon.fill")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.danger)
+        case let .statusUnknown(message):
+            Label(message, systemImage: "questionmark.circle")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.danger)
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    private var allStartConditionsConfirmed: Bool {
+        confirmsStandingStill && confirmsEmergencyStopReady && confirmsControllerOn
+    }
+
+    private func resetStartChecklist() {
+        showsStartChecklist = false
+        confirmsStandingStill = false
+        confirmsEmergencyStopReady = false
+        confirmsControllerOn = false
+    }
+
+    private func confirm(_ item: Confirmation) {
+        switch item {
+        case .finish:
+            mapController.requestMappingFinish()
+        case .abort:
+            mapController.requestMappingAbort()
+        }
+    }
+
+    private func stateLabel(_ status: MappingServiceStatus) -> String {
+        switch status.state {
+        case .ready:
+            return "bereit"
+        case .starting:
+            return "startet"
+        case .mapping:
+            guard status.readyToDrive else { return "NICHT BEREIT" }
+            return status.driveEnabled ? "Bereit zum Fahren" : "Bereit (ohne Antrieb)"
+        case .saving:
+            return "speichert"
+        case .stopping:
+            return "wird beendet"
+        case .providingMap:
+            return "stellt bereit"
+        case .mapProvided:
+            return "Karte bereit"
+        case .failed:
+            return "Fehler"
+        }
+    }
+
+    private func stateTone(_ status: MappingServiceStatus) -> StatusPill.Tone {
+        switch status.state {
+        case .ready:
+            return .neutral
+        case .starting, .saving, .stopping, .providingMap:
+            return .warning
+        case .mapping:
+            return status.readyToDrive ? .success : .error
+        case .mapProvided:
+            return .success
+        case .failed:
+            return .error
+        }
+    }
+
+    private func statusTextColor(_ status: MappingServiceStatus) -> Color {
+        switch status.state {
+        case .failed:
+            return RobotPalette.danger
+        case .mapping where !status.readyToDrive:
+            return RobotPalette.danger
+        default:
+            return RobotPalette.text
+        }
     }
 }
 

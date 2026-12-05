@@ -88,6 +88,20 @@ enum MapSaveState: Equatable {
     }
 }
 
+/// Zustand der eigenen Anfrage an den Kartierdienst („Wohnung kartografieren“).
+enum MappingServiceRequestState: Equatable {
+    case idle
+    case pending(MappingServiceCommand)
+    case succeeded(String)
+    case failed(String)
+    case statusUnknown(String)
+
+    var isPending: Bool {
+        if case .pending = self { return true }
+        return false
+    }
+}
+
 @MainActor
 final class RobotMapController: NSObject, ObservableObject {
     private static let maximumMessageSize = 32 * 1_024 * 1_024
@@ -103,6 +117,21 @@ final class RobotMapController: NSObject, ObservableObject {
     @Published private(set) var semanticStatus: SemanticMapStatusEnvelope?
     @Published private(set) var semanticWriteState: SemanticMapWriteState = .idle
     @Published private(set) var mapSaveState: MapSaveState = .idle
+    /// Letzter gültiger Status des Kartierdienstes auf dieser Verbindung.
+    @Published private(set) var mappingServiceStatus: MappingServiceStatus?
+    @Published private(set) var mappingServiceStatusReceivedAt: Date?
+    /// Höchstens `MappingServiceClientPolicy.statusFreshnessInterval` alt.
+    @Published private(set) var mappingServiceStatusIsFresh = false
+    /// Der letzte Status des Kartierdienstes war ungültig (Text des Fehlers).
+    @Published private(set) var mappingServiceStatusProblem: String?
+    /// Der Kartierdienst hat sich auf der Kartenverbindung gemeldet (gültig
+    /// oder nicht). Dann wirkt der NOT-AUS-Knopf der App nicht (Handkartierung
+    /// ohne Sicherheitsknoten). Bleibt über ein Wiederverbinden erhalten und
+    /// erlischt erst, wenn sich der Kartierdienst auf einer neu geöffneten
+    /// Verbindung `MappingServiceClientPolicy.statusFreshnessInterval` lang
+    /// nicht meldet.
+    @Published private(set) var mappingServiceDetected = false
+    @Published private(set) var mappingServiceRequestState: MappingServiceRequestState = .idle
 
     private var session: URLSession?
     private var socketTask: URLSessionWebSocketTask?
@@ -123,6 +152,14 @@ final class RobotMapController: NSObject, ObservableObject {
     private var pendingSemanticFingerprint: String?
     private var pendingSemanticExpectation: SemanticMutationExpectation?
     private var pendingMapSaveRequestID: String?
+    private var mappingServiceFreshnessTask: Task<Void, Never>?
+    private var mappingServiceDetectionExpiryTask: Task<Void, Never>?
+    private var mappingServiceRequestTimeoutTask: Task<Void, Never>?
+    private var pendingMappingServiceRequestID: String?
+    /// Eigene Anfrage ohne Antwort (Zeitüberschreitung oder Verbindungsende).
+    /// Eine spätere Antwort mit derselben request_id zeigt noch ihr Ergebnis;
+    /// nichts wird automatisch wiederholt.
+    private var unresolvedMappingServiceRequestID: String?
     private let snapshotStore = RobotMapSnapshotStore()
     private var lastPersistedMapFingerprint: String?
     private var lastMapSnapshotPersistedAt: Date?
@@ -155,6 +192,28 @@ final class RobotMapController: NSObject, ObservableObject {
             semanticStatus: semanticStatus,
             saveIsPending: pendingMapSaveRequestID != nil || mapSaveState.isPending,
             previousSaveResultIsUnknown: mapSaveResultIsUnknown
+        ) && !manualMapSaveBlockedByMappingService
+    }
+
+    /// Während der Kartierdienst kartiert, speichert nur „Fertig“.
+    var manualMapSaveBlockedByMappingService: Bool {
+        MappingServiceClientPolicy.blocksManualMapSave(status: mappingServiceStatus)
+    }
+
+    var mappingServiceRequestIsPending: Bool {
+        pendingMappingServiceRequestID != nil || mappingServiceRequestState.isPending
+    }
+
+    /// Ein Knopf des Bereichs „Wohnung kartografieren“ ist nur aktiv, wenn
+    /// der Status frisch ist, der Kartierdienst den Befehl erlaubt und keine
+    /// eigene Anfrage offen ist.
+    func canSendMappingServiceCommand(_ command: MappingServiceCommand) -> Bool {
+        MappingServiceClientPolicy.canSend(
+            command,
+            status: mappingServiceStatus,
+            receivedAt: mappingServiceStatusReceivedAt,
+            now: Date(),
+            requestIsPending: mappingServiceRequestIsPending
         )
     }
 
@@ -264,6 +323,9 @@ final class RobotMapController: NSObject, ObservableObject {
         mapSaveTimeoutTask?.cancel()
         mapSaveTimeoutTask = nil
         pendingMapSaveRequestID = nil
+        // Eine offene oder unbeantwortete Anfrage an den Kartierdienst bleibt
+        // erhalten: closeCurrentSocket macht sie „unbekannt“, eine spätere
+        // Antwort mit derselben request_id wird noch angezeigt.
         cancelReconnect()
         openConnection()
     }
@@ -303,6 +365,87 @@ final class RobotMapController: NSObject, ObservableObject {
                 self.pendingMapSaveRequestID = nil
                 self.mapSaveState = .statusUnknown(
                     "Karte konnte nicht gespeichert werden: \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
+    // MARK: Kartierdienst („Wohnung kartografieren“)
+    //
+    // Die App sendet nur Befehle an den Kartierdienst; er startet und beendet
+    // Prozesse am Jetson. Gefahren wird allein mit dem DualShock. Hier gibt es
+    // keinen Fahrbefehl, kein /cmd_vel und kein /joy.
+
+    /// `starten` nur, nachdem der Mensch bestätigt hat, dass Amadeus
+    /// stillsteht und nicht bewegt wird, bis der Dienst „Bereit“ meldet.
+    func requestMappingStart(confirmedStandingStill: Bool) {
+        // Eine Anfrage zur Zeit; eine offene bleibt angezeigt.
+        guard !mappingServiceRequestIsPending else { return }
+        guard confirmedStandingStill else {
+            mappingServiceRequestState = .failed(
+                "Nicht gesendet: Der Start braucht die Bestätigung, dass Amadeus stillsteht."
+            )
+            return
+        }
+        sendMappingServiceCommand(.start, confirmedStandingStill: true)
+    }
+
+    func requestMappingFinish() {
+        sendMappingServiceCommand(.finish, confirmedStandingStill: false)
+    }
+
+    func requestMappingAbort() {
+        sendMappingServiceCommand(.abort, confirmedStandingStill: false)
+    }
+
+    func requestMappingMapClose() {
+        sendMappingServiceCommand(.closeMap, confirmedStandingStill: false)
+    }
+
+    private func sendMappingServiceCommand(
+        _ command: MappingServiceCommand,
+        confirmedStandingStill: Bool
+    ) {
+        // Eine Anfrage zur Zeit; eine offene bleibt angezeigt.
+        guard !mappingServiceRequestIsPending else { return }
+        guard canSendMappingServiceCommand(command), let task = socketTask else {
+            mappingServiceRequestState = .failed(
+                "Nicht gesendet: Der Kartierdienst bietet „\(command.displayName)“ gerade nicht an oder meldet sich nicht."
+            )
+            return
+        }
+        let requestID = "ios-kartierung-\(UUID().uuidString.lowercased())"
+        let frame: String
+        do {
+            frame = try MapRosbridgeProtocol.mappingServiceCommandFrame(
+                command: command,
+                requestID: requestID,
+                confirmedStandingStill: confirmedStandingStill
+            )
+        } catch {
+            mappingServiceRequestState = .failed(
+                "Nicht gesendet: Der Befehl ist ungültig (\(error.localizedDescription))."
+            )
+            return
+        }
+
+        pendingMappingServiceRequestID = requestID
+        unresolvedMappingServiceRequestID = nil
+        mappingServiceRequestState = .pending(command)
+        startMappingServiceRequestTimeout(requestID: requestID, command: command)
+
+        Task { [weak self, task, frame, requestID] in
+            do {
+                try await task.send(.string(frame))
+            } catch {
+                guard let self, self.pendingMappingServiceRequestID == requestID else { return }
+                self.mappingServiceRequestTimeoutTask?.cancel()
+                self.mappingServiceRequestTimeoutTask = nil
+                self.pendingMappingServiceRequestID = nil
+                self.unresolvedMappingServiceRequestID = requestID
+                self.mappingServiceRequestState = .statusUnknown(
+                    "Befehl konnte nicht gesendet werden: \(error.localizedDescription). "
+                        + "Nichts wird automatisch wiederholt; maßgeblich ist der angezeigte Zustand."
                 )
             }
         }
@@ -452,6 +595,8 @@ final class RobotMapController: NSObject, ObservableObject {
         streamState = .waitingForMap
         mapManagerStatus = nil
         semanticStatus = nil
+        clearMappingServiceStatus()
+        expireMappingServiceDetectionIfSilent()
 
         startReceiveLoop(for: task)
         startPingLoop(for: task)
@@ -626,6 +771,14 @@ final class RobotMapController: NSObject, ObservableObject {
                     )
                     lastProtocolError = error.localizedDescription
                 }
+            case MapRosbridgeProtocol.mappingServiceStatusTopic:
+                do {
+                    if let status = try MapRosbridgeProtocol.decodeMappingServiceStatus(from: text) {
+                        handleMappingServiceStatus(status)
+                    }
+                } catch {
+                    handleInvalidMappingServiceStatus(error)
+                }
             case .none:
                 break
             default:
@@ -792,6 +945,122 @@ final class RobotMapController: NSObject, ObservableObject {
         semanticWriteState = .succeeded(status.message)
     }
 
+    private func handleMappingServiceStatus(_ status: MappingServiceStatus) {
+        mappingServiceDetectionExpiryTask?.cancel()
+        mappingServiceDetectionExpiryTask = nil
+        mappingServiceDetected = true
+        mappingServiceStatus = status
+        mappingServiceStatusReceivedAt = Date()
+        mappingServiceStatusIsFresh = true
+        mappingServiceStatusProblem = nil
+        watchMappingServiceFreshness()
+
+        if let answer = MappingServiceClientPolicy.answer(
+            for: pendingMappingServiceRequestID,
+            in: status
+        ) {
+            mappingServiceRequestTimeoutTask?.cancel()
+            mappingServiceRequestTimeoutTask = nil
+            pendingMappingServiceRequestID = nil
+            unresolvedMappingServiceRequestID = nil
+            mappingServiceRequestState = answer.ok
+                ? .succeeded(answer.message)
+                : .failed(answer.message)
+        } else if let answer = MappingServiceClientPolicy.answer(
+            for: unresolvedMappingServiceRequestID,
+            in: status
+        ) {
+            // Späte Antwort nach Zeitüberschreitung oder Wiederverbinden.
+            unresolvedMappingServiceRequestID = nil
+            mappingServiceRequestState = answer.ok
+                ? .succeeded(answer.message)
+                : .failed(answer.message)
+        }
+    }
+
+    private func handleInvalidMappingServiceStatus(_ error: Error) {
+        // Fail-closed: ohne gültigen Status keine Knöpfe. Der Hinweis zum
+        // NOT-AUS bleibt, denn der Kartierdienst ist offenbar da.
+        mappingServiceDetectionExpiryTask?.cancel()
+        mappingServiceDetectionExpiryTask = nil
+        mappingServiceDetected = true
+        clearMappingServiceStatus()
+        mappingServiceStatusProblem = error.localizedDescription
+        if let requestID = pendingMappingServiceRequestID {
+            mappingServiceRequestTimeoutTask?.cancel()
+            mappingServiceRequestTimeoutTask = nil
+            pendingMappingServiceRequestID = nil
+            unresolvedMappingServiceRequestID = requestID
+            mappingServiceRequestState = .statusUnknown(
+                "Ungültiger Status des Kartierdienstes; das Ergebnis des Befehls ist unbekannt. "
+                    + "Nichts wird automatisch wiederholt."
+            )
+        }
+    }
+
+    /// Setzt `mappingServiceStatusIsFresh` zurück, sobald der letzte Status
+    /// älter als erlaubt ist (der Status kommt sonst etwa alle 2 s).
+    private func watchMappingServiceFreshness() {
+        mappingServiceFreshnessTask?.cancel()
+        mappingServiceFreshnessTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let now = Date()
+                guard let receivedAt = self.mappingServiceStatusReceivedAt,
+                      MappingServiceClientPolicy.isStatusFresh(
+                        receivedAt: receivedAt,
+                        now: now
+                      ) else {
+                    self.mappingServiceStatusIsFresh = false
+                    return
+                }
+                let remaining = MappingServiceClientPolicy.statusFreshnessInterval -
+                    now.timeIntervalSince(receivedAt)
+                do {
+                    try await Task.sleep(
+                        nanoseconds: UInt64((max(0, remaining) + 0.1) * 1_000_000_000)
+                    )
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    /// Nach dem Öffnen einer Verbindung: Meldet sich der Kartierdienst nicht
+    /// innerhalb der Frische-Frist, gilt er als nicht mehr da und der
+    /// NOT-AUS-Bereich erscheint wieder wie bisher.
+    private func expireMappingServiceDetectionIfSilent() {
+        mappingServiceDetectionExpiryTask?.cancel()
+        mappingServiceDetectionExpiryTask = nil
+        guard mappingServiceDetected else { return }
+        mappingServiceDetectionExpiryTask = Task { [weak self] in
+            do {
+                try await Task.sleep(
+                    nanoseconds: UInt64(
+                        MappingServiceClientPolicy.statusFreshnessInterval * 1_000_000_000
+                    )
+                )
+            } catch {
+                return
+            }
+            guard let self,
+                  self.mappingServiceStatus == nil,
+                  self.mappingServiceStatusProblem == nil else { return }
+            self.mappingServiceDetectionExpiryTask = nil
+            self.mappingServiceDetected = false
+        }
+    }
+
+    private func clearMappingServiceStatus() {
+        mappingServiceFreshnessTask?.cancel()
+        mappingServiceFreshnessTask = nil
+        mappingServiceStatus = nil
+        mappingServiceStatusReceivedAt = nil
+        mappingServiceStatusIsFresh = false
+        mappingServiceStatusProblem = nil
+    }
+
     private static func makeImage(from rendered: RenderedRobotMap) -> CGImage? {
         let data = Data(rendered.pixels)
         guard let provider = CGDataProvider(data: data as CFData) else {
@@ -877,6 +1146,21 @@ final class RobotMapController: NSObject, ObservableObject {
                 "Verbindung während des Speicherns beendet. Status vor einem neuen Versuch prüfen."
             )
             pendingMapSaveRequestID = nil
+        }
+        // mappingServiceDetected bleibt; erst eine neu geöffnete Verbindung
+        // ohne Meldung des Kartierdienstes setzt es zurück.
+        mappingServiceDetectionExpiryTask?.cancel()
+        mappingServiceDetectionExpiryTask = nil
+        clearMappingServiceStatus()
+        mappingServiceRequestTimeoutTask?.cancel()
+        mappingServiceRequestTimeoutTask = nil
+        if let requestID = pendingMappingServiceRequestID {
+            pendingMappingServiceRequestID = nil
+            unresolvedMappingServiceRequestID = requestID
+            mappingServiceRequestState = .statusUnknown(
+                "Verbindung beendet, bevor der Kartierdienst geantwortet hat. Nichts wird "
+                    + "automatisch wiederholt; nach dem Wiederverbinden zeigt der Zustand, was geschehen ist."
+            )
         }
 
         let task = socketTask
@@ -981,6 +1265,33 @@ final class RobotMapController: NSObject, ObservableObject {
             self.mapSaveTimeoutTask = nil
             self.mapSaveState = .statusUnknown(
                 "Keine Save-Bestätigung innerhalb von 12 Sekunden. Nichts wird automatisch wiederholt; Status neu laden."
+            )
+        }
+    }
+
+    private func startMappingServiceRequestTimeout(
+        requestID: String,
+        command: MappingServiceCommand
+    ) {
+        let seconds = MappingServiceClientPolicy.responseTimeoutSeconds(for: command)
+        mappingServiceRequestTimeoutTask?.cancel()
+        mappingServiceRequestTimeoutTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+            } catch {
+                return
+            }
+            guard let self,
+                  SemanticMapClientPolicy.timeoutResolution(
+                    pendingRequestID: self.pendingMappingServiceRequestID,
+                    firedRequestID: requestID
+                  ) == .statusUnknownNoRetry else { return }
+            self.pendingMappingServiceRequestID = nil
+            self.unresolvedMappingServiceRequestID = requestID
+            self.mappingServiceRequestTimeoutTask = nil
+            self.mappingServiceRequestState = .statusUnknown(
+                "Keine Antwort des Kartierdienstes innerhalb von \(seconds) Sekunden. Nichts wird "
+                    + "automatisch wiederholt; maßgeblich ist der angezeigte Zustand."
             )
         }
     }

@@ -136,6 +136,37 @@ struct PrimaryActionButton: View {
     }
 }
 
+/// Steht statt des NOT-AUS-Knopfs, wenn die NOT-AUS-Anforderung der App
+/// keinen Empfänger hat: kein Sicherheitsknoten hat sich auf der Verbindung
+/// gemeldet, oder der Kartierdienst (Handkartierung) läuft.
+struct EmergencyStopUnavailableNotice: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "hand.raised.fill")
+                .font(.title2)
+                .foregroundStyle(RobotPalette.danger)
+            Text(
+                "Der NOT-AUS-Knopf der App wirkt hier nicht: Kein Sicherheitsknoten "
+                    + "empfängt ihn (so in der Handkartierung). Anhalten: Steuerkreuz "
+                    + "loslassen. Im Notfall: Not-Halt am Roboter."
+            )
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(RobotPalette.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RobotPalette.dangerDark)
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(RobotPalette.danger, lineWidth: 2)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct EmergencyStopButton: View {
     let active: Bool?
     let pending: Bool

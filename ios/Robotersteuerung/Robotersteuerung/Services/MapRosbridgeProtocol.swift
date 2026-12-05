@@ -5,6 +5,7 @@ enum MapRosbridgeProtocolError: Error, LocalizedError, Sendable, Equatable {
     case invalidMapPayload
     case invalidMapManagerStatus
     case invalidSemanticMapStatus
+    case invalidMappingServiceStatus
     case invalidCommand
 
     var errorDescription: String? {
@@ -17,6 +18,8 @@ enum MapRosbridgeProtocolError: Error, LocalizedError, Sendable, Equatable {
             return "Der Status des Kartenmanagers ist unvollständig oder ungültig."
         case .invalidSemanticMapStatus:
             return "Der semantische Kartenstatus ist unvollständig oder ungültig."
+        case .invalidMappingServiceStatus:
+            return "Der Status des Kartierdienstes ist unvollständig oder ungültig."
         case .invalidCommand:
             return "Der Kartenbefehl enthält ungültige Werte."
         }
@@ -32,6 +35,12 @@ enum MapRosbridgeProtocol {
     static let semanticStatusTopic = "/semantic_map/status_json"
     static let semanticStatusSubscriptionID = "amadeus-semantic-map-status"
     static let semanticCommandTopic = "/semantic_map/command_json"
+    // Kartierdienst der Handkartierung (tools/kartierung/kartierdienst.py).
+    // Er startet und beendet nur Prozesse; Fahrbefehle kommen allein vom
+    // DualShock. Die App sendet hier nie einen Fahrbefehl.
+    static let mappingServiceStatusTopic = "/kartierdienst/status_json"
+    static let mappingServiceStatusSubscriptionID = "amadeus-kartierdienst-status"
+    static let mappingServiceCommandTopic = "/kartierdienst/command_json"
 
     // Alte Namen bleiben für bestehende Test- und Aufrufstellen kompatibel.
     static let topic = mapTopic
@@ -92,6 +101,19 @@ enum MapRosbridgeProtocol {
                 type: "std_msgs/String",
                 throttleRate: nil,
                 queueLength: 1
+            )),
+            try encode(AdvertiseFrame(
+                op: "advertise",
+                topic: mappingServiceCommandTopic,
+                type: "std_msgs/String"
+            )),
+            try encode(SubscribeFrame(
+                op: "subscribe",
+                id: mappingServiceStatusSubscriptionID,
+                topic: mappingServiceStatusTopic,
+                type: "std_msgs/String",
+                throttleRate: nil,
+                queueLength: 1
             ))
         ]
     }
@@ -116,6 +138,15 @@ enum MapRosbridgeProtocol {
             try encode(UnadvertiseFrame(
                 op: "unadvertise",
                 topic: semanticCommandTopic
+            )),
+            try encode(UnsubscribeFrame(
+                op: "unsubscribe",
+                id: mappingServiceStatusSubscriptionID,
+                topic: mappingServiceStatusTopic
+            )),
+            try encode(UnadvertiseFrame(
+                op: "unadvertise",
+                topic: mappingServiceCommandTopic
             ))
         ]
     }
@@ -221,6 +252,53 @@ enum MapRosbridgeProtocol {
         } catch {
             throw MapRosbridgeProtocolError.invalidSemanticMapStatus
         }
+    }
+
+    /// Status des Kartierdienstes. `nil` für fremde Themen; ein Fehler, wenn
+    /// `version` nicht 1 ist, `zustand` oder ein Wert in `erlaubt` unbekannt
+    /// ist oder Pflichtfelder fehlen.
+    static func decodeMappingServiceStatus(
+        from text: String
+    ) throws -> MappingServiceStatus? {
+        guard let innerData = try decodeStringMessage(
+            from: text,
+            expectedTopic: mappingServiceStatusTopic
+        ) else {
+            return nil
+        }
+        do {
+            let status = try decoder.decode(MappingServiceStatus.self, from: innerData)
+            guard status.isValid else {
+                throw MapRosbridgeProtocolError.invalidMappingServiceStatus
+            }
+            return status
+        } catch let error as MapRosbridgeProtocolError {
+            throw error
+        } catch {
+            throw MapRosbridgeProtocolError.invalidMappingServiceStatus
+        }
+    }
+
+    /// Befehl an den Kartierdienst. `steht_still: true` steht nur bei
+    /// `starten` im Befehl und nur, wenn der Mensch bestätigt hat, dass
+    /// Amadeus stillsteht. Jeder andere Befehl trägt das Feld nicht.
+    static func mappingServiceCommandFrame(
+        command: MappingServiceCommand,
+        requestID: String,
+        confirmedStandingStill: Bool = false
+    ) throws -> String {
+        guard validMappingServiceRequestID(requestID),
+              confirmedStandingStill == (command == .start) else {
+            throw MapRosbridgeProtocolError.invalidCommand
+        }
+        return try stringPublishFrame(
+            topic: mappingServiceCommandTopic,
+            command: MappingServiceCommandPayload(
+                command: command.rawValue,
+                requestID: requestID,
+                standsStill: command == .start ? true : nil
+            )
+        )
     }
 
     static func saveMapFrame(name: String, requestID: String) throws -> String {
@@ -342,6 +420,18 @@ enum MapRosbridgeProtocol {
         }
     }
 
+    /// Wie der Kartierdienst: `^[A-Za-z0-9_-]{1,80}$`.
+    private static func validMappingServiceRequestID(_ value: String) -> Bool {
+        let bytes = Array(value.utf8)
+        guard value.count == bytes.count, (1...80).contains(bytes.count) else {
+            return false
+        }
+        return bytes.allSatisfy { byte in
+            (65...90).contains(byte) || (97...122).contains(byte) ||
+                (48...57).contains(byte) || byte == 95 || byte == 45
+        }
+    }
+
     private static func encode<Value: Encodable>(_ value: Value) throws -> String {
         let data = try encoder.encode(value)
         guard let text = String(data: data, encoding: .utf8) else {
@@ -418,6 +508,18 @@ private struct SaveMapCommand: Encodable {
         case command
         case name
         case requestID = "request_id"
+    }
+}
+
+private struct MappingServiceCommandPayload: Encodable {
+    let command: String
+    let requestID: String
+    let standsStill: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case command
+        case requestID = "request_id"
+        case standsStill = "steht_still"
     }
 }
 

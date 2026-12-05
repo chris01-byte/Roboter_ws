@@ -1,0 +1,245 @@
+# Handkartierung in der App – aktueller Status
+
+**05.12.2026: Knopf „Wohnung kartografieren“ gebaut und gegengeprüft;
+beauftragt ist K-2c (Knopf am Jetson ohne Antrieb,
+[AUFTRAG.md](AUFTRAG.md)).** Auf Christophers „Ja, baue vor der ersten
+Fahrt den Button in der App“. Gebaut:
+- **Begrenzte App-Verbindung** (Bereich Netzwerk, eigene Commits `50fae73`,
+  `420a14c`): Die App liest nur Karte und Statusthemen und sendet nur an
+  Kartenspeicher, Raumspeicher und Kartierdienst; keine Fahrbefehle, keine
+  Aktionen; Dienste nur unter `/rosapi/*` (rosbridge hängt das immer an; vor
+  dem Start der Sitzung darf kein rosapi laufen). Der Start prüft, dass
+  rosbridge die Begrenzung kennt (ab 2.0.7). Im App-Betrieb ist sie fest.
+- **App-Betrieb und Kartierdienst** (`app_betrieb.launch.py`,
+  `tools/kartierung/kartierdienst.py`): reiner Prozessstarter, ruft nur die
+  vorhandenen Startskripte mit `--dauerteil` auf; „Bereit“ erst, wenn
+  `--zustand` BEREIT meldet; „Fertig“ speichert, beendet mit einem SIGINT und
+  stellt dieselbe Fassung bereit. Antrieb nur mit `antrieb_erlaubt:=true`
+  beim Start am Jetson (Vorgabe false), nie aus der App. Zugelassen im
+  MASTERPLAN §11 (Nachtrag 05.12.2026).
+- **Bereich in der App** (Reiter „Karte“): vier Knöpfe, nur wenn der Dienst
+  sie anbietet und sein Status frisch ist; Start mit drei Bestätigungen; der
+  NOT-AUS der App erscheint nur, wenn ein Sicherheitsknoten ihn empfängt.
+- **Hier geprüft:** 97 Tests (Python, Jazzy); `app_verbindung_probe.py` und
+  `kartierdienst_probe.py` „wie erwartet“ (ganzer Ablauf mit echtem
+  App-Betrieb, gespielten Geräten und App: bereit → startet → kartiert →
+  speichert → beendet → stellt_bereit → karte → … → bereit, gleicher
+  Fingerabdruck, Raum angelegt, Ende mit einem SIGINT); App: 64
+  Protokolltests und der Ablauf des Controllers unter Linux-Swift. **Nicht
+  geprüft:** Humble/rosbridge 2.0.7 am Jetson, Xcode-Build und iPhone.
+- **Gegenprüfung** (Jetson-Seite vier, App zwei Blickwinkel, jeder Befund
+  nachgeprüft), behoben u. a.: „Fertig“ wäre am Jetson immer gescheitert
+  (Startskript ohne PID-Zeile; die Probe hatte das verdeckt), ein SIGINT
+  während der Startprüfungen hätte doch noch gestartet, die Begrenzung ließ
+  sich über die Kommandozeile abschalten, der NOT-AUS der App erschien ohne
+  Empfänger bedienbar, 12 s Wartezeit waren kürzer als ein normales
+  „Fertig“, der Dienst schwieg während langer Schritte. Neu: Tests mit den
+  echten Startskripten.
+- **Vor der ersten Fahrt offen:** Xcode-Build und Bedienung am iPhone (K-2c),
+  dann die Fahrfreigabe für den Laborraum mit dem Auftrag K-3.
+
+**05.12.2026: Entscheidungen Christophers nach K-2b.** Wörtlich: „Ja, baue
+vor der ersten Fahrt den Button in der App und nein, wir testen jetzt am
+DualShock nichts weiter mit Funkenabriss. Wir lassen es so, wie es ist. Und
+die Radsensoren waren gesperrt, weil der Motornot halt noch aktiv war, weil
+ich nicht wusste, dass ich die Motoren freigeben soll mit meinem Not halt.“
+- **Knopf vor der ersten Fahrt:** Kartierdienst am Jetson (nur starten und
+  beenden), Begrenzung der App-Verbindung, Knopf in der App; zuerst ohne
+  Antrieb prüfen, dann die erste Fahrt mit dem Knopf.
+- **Funkabriss:** keine weitere Probe; es bleibt beim Ergebnis aus K-2b.
+- **Radsensoren in K-2b:** Der Not-Halt war gedrückt, der Antrieb ohne Strom.
+  `--zustand` nennt das jetzt als möglichen Grund. Für Prüfungen mit
+  Radsensoren den Not-Halt lösen (der Antrieb bleibt ohne `--mit-antrieb`
+  trotzdem aus, die Radsensoren werden nur gelesen).
+- **Gebaut:** der Knopf (Eintrag oben).
+
+**05.12.2026: K-2b ausgewertet – die Kartiersitzung läuft am Jetson ohne
+Antrieb; Raum an einer echten Karte überlebt den Neustart; die Radsensoren
+lieferten nichts** (Archiv [20261205-k2b-kartiersitzung-ohne-antrieb](archiv/20261205-k2b-kartiersitzung-ohne-antrieb/);
+Jetson ab 13:26 auf `596583a`, Amadeus fuhr nicht):
+- **Unter Humble:** 53 Tests, beide Proben „wie erwartet“ (das gepatchte
+  `slam_toolbox` ohne Lebenszyklus), SIGTERM-Nachhilfe überall 0.
+- **Sitzung ohne Antrieb:** Netz frei, Release-Dateien gleich diesem Stand,
+  nur der Leser der Radsensoren lief, nicht der Antrieb. `--zustand` nach
+  46 s BEREIT (Fernbedienung einzige Quelle, `/cmd_vel` ohne Empfänger,
+  Kreisel bereit, Karte 3 cm).
+- **App:** Christopher: „gespeichert, ich sehe Arbeitszimmer“; die App
+  speicherte die Laborkarte unter `wohnung`.
+- **Raum „Labor“** auf dieser Karte angelegt, nach dem Neustart noch da und
+  bearbeitbar (offene Frage aus K-2a beantwortet).
+- **Befund Radsensoren:** Der Antrieb antwortete über RS485 nicht („No
+  response received“, Leser nach 31 s gesperrt); `--zustand` meldete
+  trotzdem BEREIT, weil `/odom` auch nur aus dem Kreisel kommt. Jetzt prüft
+  `--zustand` den Eingang der Radsensoren mit (Probe hier „wie erwartet“,
+  Radsensoren 50/s; ein Test für den Fall „liefern nichts“). Ursache offen
+  (Strom des Antriebs aus?).
+- **Funkabriss:** DualShock ließ sich nicht ausschalten; Christopher schaltete
+  Bluetooth am Jetson aus, während er „hoch“ hielt: Befehle bis zum Abriss,
+  dann ein Nullbefehl, danach nichts mehr. Ein echter Abriss durch
+  Entfernung ist nicht geprüft (Bluetooth kann die Verbindung eine Weile
+  halten und so lange den letzten Befehl wiederholen).
+- **Bluetooth** war am Jetson per `rfkill` gesperrt; Christopher schaltete es
+  selbst ein, am Ende wieder aus.
+- **Wunsch Christophers (vor K-2b):** „Ich brauche dann in der App einen
+  Button/Funktion, wo ich dann halt dem Roboter sagen will, jetzt möchte ich
+  die Wohnung erkunden mit meinem DualShock und er soll eine Karte dabei
+  aufnehmen.“ Vorschlag: den Knopf vor der ersten Fahrt bauen; seine
+  Antwort steht aus.
+**Kein offener Auftrag.**
+
+**05.12.2026: K-1 Teil B gebaut – die Kartiersitzung (Handfahrt mit dem
+DualShock, 3 cm), gegengeprüft; beauftragt ist K-2b ohne Antrieb.** Auf
+Christophers „ja baue sie so wie du vorgeschlagen hast!“. Nur vorhandene
+Teile, bestehende Startdateien unverändert:
+- `kartiersitzung.launch.py`: `slam_lidar_hwt601.launch.py` (Laser, Kreisel,
+  Radsensoren, EKF, `slam_toolbox`) und `teleop_joy.launch.py` unverändert,
+  Fahrbefehle direkt auf `/cmd_vel`, dazu die App-Dienste. Keine
+  Nahbereichssensoren, kein Kollisionsmonitor (Entscheidung 02.12.).
+  Vorgabe motorlos; Stillstand beim Start Pflicht; mit Antrieb nur ohne
+  offene App-Verbindung.
+- `slam_toolbox_handkartierung.yaml`: 3 cm, sonst die gemessenen Werte aus
+  dem Selbstheilungsbetrieb (SL-1, X7).
+- `start_kartiersitzung.sh` und `kartiersitzung.py`: Vorprüfung ohne ROS,
+  Prüfung des ganzen Netzes vor dem Start, `--zustand` vor jeder Fahrt,
+  `--speichern` wie die App, `--fahrbefehle` (Funkabriss),
+  `--speicherstand`.
+- **Hier gemessen** (Jazzy, `kartiersitzung_probe.py`, gespielte Wohnung,
+  Fernbedienung, Laser und Kreisel, echtes `slam_toolbox` und echter
+  Kartenspeicher): „ERGEBNIS: wie erwartet“. Vor dem Start Netz frei;
+  während der Kreisel misst „NICHT BEREIT: Kreisel noch nicht bereit“, danach
+  BEREIT (Fernbedienung einzige Quelle, Empfänger Antrieb, Laser 10/s, Lage
+  50/s, Karte 3 cm von `slam_toolbox`); die Netzprüfung erkennt die laufende
+  Sitzung; Runde 8,0 m in 117 s ohne Anstoßen; gespeichert unter `wohnung`
+  wie die App, gleich der gezeigten Karte; je ein SIGINT, nichts übrig, ohne
+  SIGTERM-Nachhilfe; Vorprüfung „genau diese Fassung“; 100 % der belegten
+  Zellen an Wänden oder Möbeln, Abdeckung 100 %, Tür frei (nur die gespielte
+  Wohnung mit 1 % Odometriefehler); Karte ansehen mit gleichem
+  Fingerabdruck, Raum angelegt. Hingesehen: zwei Räume, Tür, Möbel sauber.
+- **Gegenprüfung** (drei Blickwinkel, jeder Befund nachgeprüft): neun echte
+  Befunde, behoben. Die wichtigsten: Vor dem Start mit Antrieb prüfte
+  nichts, ob im Netz schon jemand Fahrbefehle sendet (der Antrieb nimmt jeden
+  an), jetzt `--vor-start`; `--zustand` meldete BEREIT, bevor der Kreisel
+  seinen Nullpunkt hatte; mit Antrieb lief die offene App-Verbindung mit;
+  fremde Quellen auf `/joy` blieben unerkannt; Start im Vordergrund einer
+  SSH-Sitzung beendet den Antrieb bei Verbindungsabbruch ohne Stoppbefehl.
+  Zwei Befunde widerlegt.
+- **Berichtigt:** Dass `ros2 launch` in K-2a ohne SIGTERM-Nachhilfe endete,
+  lag nicht an Humble, sondern am Start ohne Terminal (dann reicht launch
+  das SIGINT weiter). Die Proben starten jetzt ebenso und enden ohne
+  Nachhilfe.
+- **Tests:** 53 (Werkzeug, Startskript, Startdatei-Verträge), flake8,
+  `bash -n`.
+- **Nicht geprüft:** alles am Jetson; Fernbedienung, Kreisel, App; Werte
+  für eine Handfahrt durch die Wohnung.
+Auftrag K-2b ausgeführt am 05.12.2026 (oben).
+
+**05.12.2026: K-2a ausgewertet – die Kette läuft am Jetson, die Augustkarte
+taugt nicht** (Archiv [20261205-k2a-karte-in-app](archiv/20261205-k2a-karte-in-app/);
+Jetson ab 11:15 auf `1a7ee37`, ohne Antrieb, ohne Laser, ohne Build):
+- **Unter Humble geprüft:** 16 Tests bestanden; die Probe mit echtem
+  Kartenserver „wie erwartet“ (Fingerabdruck gleich, Raum angelegt, nach
+  dem Neustart wieder da, Vorhersage bei Gier 0,7 richtig).
+- **Wohnungskarte vom 24.08. in der App:** Der Kartenserver veröffentlicht
+  sie mit unverändertem Fingerabdruck (`0f8c38e2c9ad`, 437 × 575 Zellen);
+  Kartenspeicher und Raumspeicher binden, bearbeitbar, keine Räume; die App
+  war 11:32 bis 11:36 verbunden. Kein Antrieb lief.
+- **Christopher, wörtlich:** „es gibt noch keine richtige karte von der
+  Wohnung“. Er hat keine Räume angelegt. Die Augustkarte fällt damit als
+  Grundlage aus; **die Wohnung wird neu von Hand kartiert** (mit Kreisel).
+- **Beenden:** je ein SIGINT, danach lief nichts mehr, zweimal ohne
+  SIGTERM-Nachhilfe. Das liegt nicht an Humble (Berichtigung nach der
+  Gegenprüfung von K-1 Teil B): Ohne Terminal gestartet reicht `ros2
+  launch` das SIGINT selbst weiter; die Proben starteten interaktiv, dort half
+  der Start nach 5 s mit SIGTERM nach. Beides endet sauber.
+- **Offen:** Ob Räume einer echten Karte den Neustart überleben, ist nur in
+  der Probe geprüft; woran die Augustkarte scheitert, steht nicht im
+  Bericht.
+**Kein offener Auftrag.**
+
+**05.12.2026: K-1 Teil A gebaut – gespeicherte Karte in der App zeigen,
+ohne Antrieb.** Auf Christophers „ja baue so“. Neu, nichts Bestehendes
+geändert: `app_dienste.launch.py` (Kartenspeicher, Raumspeicher, Verbindung
+zur App), `karte_ansehen.launch.py` (Kartenserver mit einer Fassung aus dem
+Kartenspeicher), Vorprüfung `karte_ansehen_pruefen.py`, Startskript
+`start_karte_ansehen.sh`, Probe `karte_ansehen_probe.py`.
+- **Hier gemessen** (ROS Jazzy, echter Kartenserver, abgeschirmt):
+  Fingerabdruck nach dem Laden gleich; Raumspeicher bindet; Raum angelegt;
+  ein SIGINT an den Start beendet alles (die Knoten beendet der Start nach
+  5 s selbst per SIGTERM, das steht als Fehlerzeile im Protokoll und ist
+  erwartet); nach Neustart ist der Raum ohne neues Speichern wieder da; bei
+  Gier 0,7 trifft die Vorhersage.
+- **Gegenprüfung** (drei Blickwinkel, jeder Befund nachgeprüft): fünf echte
+  Befunde, behoben. Der wichtigste: Die erste Fassung der Probe nahm beim
+  Neustart eine alte Statusnachricht an und hat ihn gar nicht gemessen; jetzt
+  frischer Beobachter je Lauf, gemessen und bestanden. Dazu: Ursprung „-0“
+  verlor sein Vorzeichen in der Vorhersage; Kameracontainer und weitere Knoten
+  wurden von `--laeuft` nicht erkannt; im Auftrag fehlte zweimal die
+  ROS-Umgebung; das Beenden über SIGTERM ist jetzt als erwartet beschrieben.
+- **Gefunden:** Die Rasterweite reist in der ROS-Nachricht als float32. Eine
+  Karte mit „glatter“ Rasterweite als double bekäme beim Neuladen einen
+  anderen Fingerabdruck; die Vorprüfung rundet jetzt genauso und lehnt solche
+  Fassungen ab. Echte Fassungen entstehen aus Nachrichten und sind nicht
+  betroffen (am Jetson zu bestätigen).
+- **Tests:** 12 Werkzeugtests, 4 Startdatei-Verträge, flake8, `bash -n`.
+- **Nicht geprüft:** Humble, rosbridge, die App, die echte Wohnungskarte.
+Auftrag K-2a ausgeführt am 05.12.2026 (oben).
+
+**05.12.2026: K-0 ausgewertet – die Wohnung ist schon einmal von Hand
+kartiert worden** (Archiv [20261205-k0-nachsehen](archiv/20261205-k0-nachsehen/);
+Jetson ab 09:39 auf `703b439`, nur gelesen):
+- **Wohnungskarte vom 24.08.2026** auf dem Jetson: Arbeitszimmer, Flur, Bad,
+  Küche, Wohnzimmer nacheinander in gut einer Stunde, mit berichtigtem
+  Laser und Radsensoren, 3 cm; Graph und Protokoll vorhanden. Die berichtigte
+  Fassung besteht die Kartenprüfung (115,97 m² frei, eine Kennzahl, kein
+  Gütebeleg; angesehen hat sie in diesem Projekt noch niemand). Räume gibt
+  es darauf keine.
+- **Alles Nötige ist installiert** (Fernbedienung, Verbindung zur App,
+  Kartenserver, `slam_toolbox`); alle installierten Stände haben die
+  berichtigte Laser-Richtung.
+- **Fernbedienung:** gekoppelt, aber Bluetooth am Jetson war aus und der
+  Controller nicht verbunden.
+- **Folge für das Konzept (0.4):** Die Kette Karte → App → Räume lässt sich
+  ohne Fahrt an der echten Wohnungskarte vom 24.08. zuerst prüfen (K-2
+  beginnt damit). Die Befehle von damals stehen nirgends im Klartext.
+**Kein offener Auftrag.**
+
+**02.12.2026 (abends): K-0 beauftragt, Entscheidung zu Fernbedienung und
+Nahbereichssensoren.** Christopher: „Totmannschalter und Nahbereichssensoren brauchen wir nicht. Handfahrt mit dem DualShock hat bisher gut funktioniert, habe ich die Taste los gelassen ist der Roboter auch gestoppt! Das verkomplizieren wir nicht weiter. Beginne nun mit K-0.“
+- Die Fernbedienung bleibt, wie sie ist (keine Totmann-Taste, Schnellgang
+  mit R1); die Kartiersitzung startet keine Nahbereichssensoren und keinen
+  Kollisionsmonitor (Konzept 0.3, Abschnitt 7 und 10).
+- Für den Funkabriss mit gedrückter Taste bleibt in K-2 eine kurze Probe
+  ohne scharfen Antrieb und ohne neue Software; das Loslassen ist erprobt.
+- Auftrag K-0 ausgeführt am 05.12.2026 (oben).
+
+**02.12.2026: Konzept als Entwurf 0.2, nichts gebaut, kein Auftrag.**
+Entscheidung des Projektinhabers vom 02.12.2026: automatisches Erkennen von
+Türen und automatisches Kartieren auf Eis; stattdessen das Werkzeug „Wohnung
+kartografieren“ in der App ([KONZEPT.md](KONZEPT.md), MASTERPLAN §11).
+
+- **Bestand gelesen** (sieben Durchgänge, eine Gegenprüfung) und **Konzept
+  gegengeprüft** (drei Durchgänge, 40 Befunde, eingearbeitet in 0.2).
+- **Am Roboter belegt** (August 2026, ein Zimmer): Laser-Karte bei Handfahrt,
+  Raum darauf, Wiederfinden, Fahrt zum Raum; Raumeditor der App an der
+  Testkarte.
+- **Seither geändert und von Hand nie gefahren:** berichtigte
+  Laser-Drehrichtung (16.08.), Kreisel HWT601 gegen das Schwanken auf
+  Fliesen.
+- **Am Roboter ist für diese Linie nichts gelaufen.**
+
+## Was nicht geprüft ist
+
+Fahrt mit der Kartiersitzung (Antrieb an); ob der Antrieb über RS485
+antwortet, wenn sein Strom an ist; ein echter Funkabriss durch Entfernung
+oder Wände; Wirkung und Reichweite des Halts; woran die Wohnungskarte vom
+August scheitert.
+
+**Vor der ersten Fahrt mit App:** die App-Verbindung auf die nötigen Themen
+begrenzen (eigene Änderung, Bereich Netzwerk, AGENTS.md §2.7); bis dahin
+startet die Sitzung mit Antrieb ohne App.
+
+## Genau ein nächster Schritt
+
+K-2c ausführen: Christopher spielt die App mit Xcode aufs iPhone, dann der
+Auftrag am Jetson ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)); danach den
+Bericht auswerten.

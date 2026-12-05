@@ -56,34 +56,454 @@ struct RobotMapProtocolTests {
     @Test
     func mapSocketRegistersSemanticAndMapManagerTopics() throws {
         let frames = try MapRosbridgeProtocol.connectionSetupFrames().map(jsonObject)
-        #expect(frames.count == 5)
+        #expect(frames.count == 7)
         #expect(frames.map { $0["op"] as? String } == [
-            "advertise", "advertise", "subscribe", "subscribe", "subscribe"
+            "advertise", "advertise", "subscribe", "subscribe", "subscribe",
+            "advertise", "subscribe"
         ])
         #expect(frames[0]["topic"] as? String == "/robot_map_manager/command_json")
         #expect(frames[1]["topic"] as? String == "/semantic_map/command_json")
         #expect(frames[2]["topic"] as? String == "/map")
         #expect(frames[3]["topic"] as? String == "/robot_map_manager/status_json")
         #expect(frames[4]["topic"] as? String == "/semantic_map/status_json")
+        #expect(frames[5]["topic"] as? String == "/kartierdienst/command_json")
+        #expect(frames[6]["topic"] as? String == "/kartierdienst/status_json")
         #expect(frames[0]["type"] as? String == "std_msgs/String")
         #expect(frames[3]["id"] as? String == "amadeus-map-manager-status")
         #expect(frames[4]["id"] as? String == "amadeus-semantic-map-status")
+        #expect(Set(frames[5].keys) == ["op", "topic", "type"])
+        #expect(frames[5]["type"] as? String == "std_msgs/String")
+        #expect(Set(frames[6].keys) == ["op", "id", "topic", "type", "queue_length"])
+        #expect(frames[6]["id"] as? String == "amadeus-kartierdienst-status")
+        #expect(frames[6]["type"] as? String == "std_msgs/String")
+        #expect(frames[6]["queue_length"] as? Int == 1)
+        // Die App sendet nie Fahrbefehle und liest keine Fernbedienung.
+        for frame in frames {
+            let topic = frame["topic"] as? String
+            #expect(topic != "/cmd_vel")
+            #expect(topic != "/joy")
+        }
     }
 
     @Test
     func mapSocketTearsDownAllSemanticAndManagerRegistrations() throws {
         let frames = try MapRosbridgeProtocol.connectionTeardownFrames().map(jsonObject)
-        #expect(frames.count == 5)
+        #expect(frames.count == 7)
         #expect(frames.map { $0["op"] as? String } == [
-            "unsubscribe", "unsubscribe", "unsubscribe", "unadvertise", "unadvertise"
+            "unsubscribe", "unsubscribe", "unsubscribe", "unadvertise", "unadvertise",
+            "unsubscribe", "unadvertise"
         ])
         #expect(frames.map { $0["topic"] as? String } == [
             "/map",
             "/robot_map_manager/status_json",
             "/semantic_map/status_json",
             "/robot_map_manager/command_json",
-            "/semantic_map/command_json"
+            "/semantic_map/command_json",
+            "/kartierdienst/status_json",
+            "/kartierdienst/command_json"
         ])
+        #expect(frames[5]["id"] as? String == "amadeus-kartierdienst-status")
+    }
+
+    // MARK: Kartierdienst
+
+    @Test
+    func mappingServiceStartCommandCarriesStandingStillConfirmation() throws {
+        let frame = try MapRosbridgeProtocol.mappingServiceCommandFrame(
+            command: .start,
+            requestID: "ios-kartierung-1",
+            confirmedStandingStill: true
+        )
+        let outer = try jsonObject(frame)
+        #expect(Set(outer.keys) == ["op", "topic", "msg"])
+        #expect(outer["op"] as? String == "publish")
+        #expect(outer["topic"] as? String == "/kartierdienst/command_json")
+        #expect(try innerCommandText(frame) ==
+            #"{"command":"starten","request_id":"ios-kartierung-1","steht_still":true}"#)
+        let inner = try innerCommand(frame)
+        #expect(Set(inner.keys) == ["command", "request_id", "steht_still"])
+        #expect(inner["steht_still"] as? Bool == true)
+    }
+
+    @Test(arguments: [
+        (MappingServiceCommand.finish, "fertig"),
+        (MappingServiceCommand.abort, "abbrechen"),
+        (MappingServiceCommand.closeMap, "karte_schliessen"),
+        (MappingServiceCommand.status, "status")
+    ])
+    func mappingServiceOtherCommandsNeverCarryStandingStill(
+        command: MappingServiceCommand,
+        wireName: String
+    ) throws {
+        let frame = try MapRosbridgeProtocol.mappingServiceCommandFrame(
+            command: command,
+            requestID: "ios-kartierung-2"
+        )
+        #expect(try jsonObject(frame)["topic"] as? String == "/kartierdienst/command_json")
+        #expect(try innerCommandText(frame) ==
+            #"{"command":"\#(wireName)","request_id":"ios-kartierung-2"}"#)
+        #expect(Set(try innerCommand(frame).keys) == ["command", "request_id"])
+
+        #expect(throws: MapRosbridgeProtocolError.invalidCommand) {
+            try MapRosbridgeProtocol.mappingServiceCommandFrame(
+                command: command,
+                requestID: "ios-kartierung-2",
+                confirmedStandingStill: true
+            )
+        }
+    }
+
+    @Test
+    func mappingServiceStartWithoutConfirmationIsNeverBuilt() {
+        #expect(throws: MapRosbridgeProtocolError.invalidCommand) {
+            try MapRosbridgeProtocol.mappingServiceCommandFrame(
+                command: .start,
+                requestID: "ios-kartierung-3"
+            )
+        }
+        #expect(throws: MapRosbridgeProtocolError.invalidCommand) {
+            try MapRosbridgeProtocol.mappingServiceCommandFrame(
+                command: .start,
+                requestID: "ios-kartierung-3",
+                confirmedStandingStill: false
+            )
+        }
+    }
+
+    @Test(arguments: [
+        "",
+        "ios kartierung",
+        "ios.kartierung",
+        "ios:kartierung",
+        "ios-kartierung\n",
+        "ios-kartierung-ä",
+        "ios-kartierung/1",
+        String(repeating: "a", count: 81)
+    ])
+    func mappingServiceRejectsInvalidRequestIDs(requestID: String) {
+        #expect(throws: MapRosbridgeProtocolError.invalidCommand) {
+            try MapRosbridgeProtocol.mappingServiceCommandFrame(
+                command: .finish,
+                requestID: requestID
+            )
+        }
+    }
+
+    @Test
+    func mappingServiceAcceptsBoundaryRequestIDs() throws {
+        let longest = String(repeating: "A", count: 80)
+        let frame = try MapRosbridgeProtocol.mappingServiceCommandFrame(
+            command: .abort,
+            requestID: longest
+        )
+        #expect(try innerCommand(frame)["request_id"] as? String == longest)
+        let appStyle = "ios-kartierung-\(UUID().uuidString.lowercased())"
+        #expect(appStyle.count <= 80)
+        _ = try MapRosbridgeProtocol.mappingServiceCommandFrame(
+            command: .closeMap,
+            requestID: appStyle
+        )
+        _ = try MapRosbridgeProtocol.mappingServiceCommandFrame(
+            command: .finish,
+            requestID: "_-9"
+        )
+    }
+
+    @Test
+    func decodesValidMappingServiceStatus() throws {
+        let status = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+            from: try stringTopicFrame(
+                topic: "/kartierdienst/status_json",
+                inner: mappingServiceInner()
+            )
+        ))
+        #expect(status.version == 1)
+        #expect(status.state == .mapping)
+        #expect(status.text == "Bereit (ohne Antrieb – Amadeus fährt nicht). Danach „Fertig“.")
+        #expect(status.driveEnabled == false)
+        #expect(status.readyToDrive == true)
+        #expect(status.allowed == [.finish, .abort])
+        #expect(status.checks == ["Kreisel: bereit, Nullpunkt gemessen", "BEREIT (ohne Antrieb)"])
+        #expect(status.mapVersion == nil)
+        #expect(status.failure == nil)
+        #expect(status.answer == MappingServiceAnswer(
+            requestID: "ios-kartierung-1",
+            ok: true,
+            message: "Kartierung gestartet (ohne Antrieb)."
+        ))
+        #expect(status.running == MappingServiceRun(kind: .session, pid: 4242))
+        #expect(status.time == "2026-12-05T12:00:00+00:00")
+        #expect(status.notReadyCheckLine == nil)
+    }
+
+    @Test
+    func decodesEveryKnownMappingServiceState() throws {
+        for state in MappingServiceState.allCases {
+            var inner = mappingServiceInner()
+            inner["zustand"] = state.rawValue
+            inner["erlaubt"] = []
+            inner["antwort"] = NSNull()
+            inner["laeuft"] = NSNull()
+            let status = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+                from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+            ))
+            #expect(status.state == state)
+            #expect(status.answer == nil)
+            #expect(status.running == nil)
+        }
+    }
+
+    @Test
+    func rejectsMappingServiceStatusWithWrongVersion() throws {
+        for version in [0, 2] {
+            var inner = mappingServiceInner()
+            inner["version"] = version
+            #expect(throws: MapRosbridgeProtocolError.invalidMappingServiceStatus) {
+                try MapRosbridgeProtocol.decodeMappingServiceStatus(
+                    from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+                )
+            }
+        }
+        var missing = mappingServiceInner()
+        missing.removeValue(forKey: "version")
+        #expect(throws: MapRosbridgeProtocolError.invalidMappingServiceStatus) {
+            try MapRosbridgeProtocol.decodeMappingServiceStatus(
+                from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: missing)
+            )
+        }
+    }
+
+    @Test
+    func rejectsMappingServiceStatusWithUnknownState() throws {
+        var inner = mappingServiceInner()
+        inner["zustand"] = "faehrt"
+        #expect(throws: MapRosbridgeProtocolError.invalidMappingServiceStatus) {
+            try MapRosbridgeProtocol.decodeMappingServiceStatus(
+                from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+            )
+        }
+    }
+
+    @Test(arguments: ["fahren", "status", "Starten", ""])
+    func rejectsMappingServiceStatusWithUnknownAllowedValue(value: String) throws {
+        var inner = mappingServiceInner()
+        inner["erlaubt"] = ["abbrechen", value]
+        #expect(throws: MapRosbridgeProtocolError.invalidMappingServiceStatus) {
+            try MapRosbridgeProtocol.decodeMappingServiceStatus(
+                from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+            )
+        }
+    }
+
+    @Test
+    func rejectsIncompleteMappingServiceStatus() throws {
+        for key in ["zustand", "text", "antrieb", "bereit_zum_fahren", "erlaubt", "pruefung", "zeit"] {
+            var inner = mappingServiceInner()
+            inner.removeValue(forKey: key)
+            #expect(throws: MapRosbridgeProtocolError.invalidMappingServiceStatus) {
+                try MapRosbridgeProtocol.decodeMappingServiceStatus(
+                    from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+                )
+            }
+        }
+        var blankText = mappingServiceInner()
+        blankText["text"] = "   "
+        #expect(throws: MapRosbridgeProtocolError.invalidMappingServiceStatus) {
+            try MapRosbridgeProtocol.decodeMappingServiceStatus(
+                from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: blankText)
+            )
+        }
+        var unknownRun = mappingServiceInner()
+        unknownRun["laeuft"] = ["art": "fahrt", "pid": 1]
+        #expect(throws: MapRosbridgeProtocolError.invalidMappingServiceStatus) {
+            try MapRosbridgeProtocol.decodeMappingServiceStatus(
+                from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: unknownRun)
+            )
+        }
+        let notJSON = """
+        {"op":"publish","topic":"/kartierdienst/status_json","msg":{"data":"kein JSON"}}
+        """
+        #expect(throws: MapRosbridgeProtocolError.invalidMappingServiceStatus) {
+            try MapRosbridgeProtocol.decodeMappingServiceStatus(from: notJSON)
+        }
+    }
+
+    @Test
+    func mappingServiceDecoderIgnoresForeignTopicsAndOps() throws {
+        let foreign = try stringTopicFrame(
+            topic: "/robot_map_manager/status_json",
+            inner: mappingServiceInner()
+        )
+        #expect(try MapRosbridgeProtocol.decodeMappingServiceStatus(from: foreign) == nil)
+        let other = """
+        {"op":"publish","topic":"/other","msg":{"anything":true}}
+        """
+        #expect(try MapRosbridgeProtocol.decodeMappingServiceStatus(from: other) == nil)
+        let statusOp = """
+        {"op":"status","level":"warning","msg":"Kartierdienst"}
+        """
+        #expect(try MapRosbridgeProtocol.decodeMappingServiceStatus(from: statusOp) == nil)
+        #expect(
+            try MapRosbridgeProtocol.incomingTopic(
+                from: try stringTopicFrame(
+                    topic: "/kartierdienst/status_json",
+                    inner: mappingServiceInner()
+                )
+            ) == MapRosbridgeProtocol.mappingServiceStatusTopic
+        )
+    }
+
+    @Test
+    func mappingServiceShowsLastCheckLineOnlyWhenNotReady() throws {
+        var inner = mappingServiceInner()
+        inner["zustand"] = "startet"
+        inner["bereit_zum_fahren"] = false
+        inner["pruefung"] = [
+            "Kreisel: noch nicht bereit (bias)",
+            "NICHT BEREIT: Kreisel noch nicht bereit (bias) – Amadeus nicht bewegen",
+            "Nach 180 s noch nicht bereit; „Abbrechen“ oder am Jetson prüfen."
+        ]
+        let starting = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+            from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+        ))
+        #expect(starting.notReadyCheckLine ==
+            "Nach 180 s noch nicht bereit; „Abbrechen“ oder am Jetson prüfen.")
+
+        inner["zustand"] = "kartiert"
+        inner["pruefung"] = ["Laser /scan: 0.0 je Sekunde", "NICHT BEREIT: Laser /scan zu selten"]
+        let mapping = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+            from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+        ))
+        #expect(mapping.notReadyCheckLine == "NICHT BEREIT: Laser /scan zu selten")
+
+        inner["zustand"] = "karte"
+        let provided = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+            from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+        ))
+        #expect(provided.notReadyCheckLine == nil)
+
+        inner["zustand"] = "startet"
+        inner["pruefung"] = []
+        let empty = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+            from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+        ))
+        #expect(empty.notReadyCheckLine == nil)
+    }
+
+    @Test
+    func mappingServiceButtonsNeedFreshStatus() throws {
+        let status = try mappingServiceStatus(allowed: [.start])
+        let receivedAt = Date(timeIntervalSinceReferenceDate: 1_000)
+        #expect(MappingServiceClientPolicy.statusFreshnessInterval == 6)
+        #expect(MappingServiceClientPolicy.canSend(
+            .start, status: status, receivedAt: receivedAt,
+            now: receivedAt, requestIsPending: false
+        ))
+        #expect(MappingServiceClientPolicy.canSend(
+            .start, status: status, receivedAt: receivedAt,
+            now: receivedAt.addingTimeInterval(6), requestIsPending: false
+        ))
+        #expect(!MappingServiceClientPolicy.canSend(
+            .start, status: status, receivedAt: receivedAt,
+            now: receivedAt.addingTimeInterval(6.01), requestIsPending: false
+        ))
+        #expect(!MappingServiceClientPolicy.canSend(
+            .start, status: status, receivedAt: nil,
+            now: receivedAt, requestIsPending: false
+        ))
+        #expect(!MappingServiceClientPolicy.canSend(
+            .start, status: nil, receivedAt: receivedAt,
+            now: receivedAt, requestIsPending: false
+        ))
+        // Eine Uhr, die rückwärts springt, macht den Status nicht frisch.
+        #expect(!MappingServiceClientPolicy.isStatusFresh(
+            receivedAt: receivedAt, now: receivedAt.addingTimeInterval(-1)
+        ))
+    }
+
+    @Test
+    func mappingServiceButtonsFollowAllowedList() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 2_000)
+        let mapping = try mappingServiceStatus(allowed: [.finish, .abort])
+        #expect(!MappingServiceClientPolicy.canSend(
+            .start, status: mapping, receivedAt: now, now: now, requestIsPending: false
+        ))
+        #expect(MappingServiceClientPolicy.canSend(
+            .finish, status: mapping, receivedAt: now, now: now, requestIsPending: false
+        ))
+        #expect(MappingServiceClientPolicy.canSend(
+            .abort, status: mapping, receivedAt: now, now: now, requestIsPending: false
+        ))
+        #expect(!MappingServiceClientPolicy.canSend(
+            .closeMap, status: mapping, receivedAt: now, now: now, requestIsPending: false
+        ))
+
+        let nothing = try mappingServiceStatus(allowed: [])
+        for command in MappingServiceCommand.allCases {
+            #expect(!MappingServiceClientPolicy.canSend(
+                command, status: nothing, receivedAt: now, now: now, requestIsPending: false
+            ))
+        }
+
+        let all = try mappingServiceStatus(allowed: [.start, .finish, .abort, .closeMap])
+        #expect(!MappingServiceClientPolicy.canSend(
+            .status, status: all, receivedAt: now, now: now, requestIsPending: false
+        ))
+    }
+
+    @Test
+    func mappingServiceTimeoutsCoverTheServiceSteps() {
+        // Der Dienst antwortet erst nach dem ganzen Schritt (START_WARTEN_S 60,
+        // BEENDEN_WARTEN_S 30, Werkzeug bis 60 s); 12 s wären im Normalbetrieb zu kurz.
+        #expect(MappingServiceClientPolicy.responseTimeoutSeconds(for: .start) >= 90)
+        #expect(MappingServiceClientPolicy.responseTimeoutSeconds(for: .finish) >= 150)
+        #expect(MappingServiceClientPolicy.responseTimeoutSeconds(for: .abort) >= 30)
+        #expect(MappingServiceClientPolicy.responseTimeoutSeconds(for: .closeMap) >= 30)
+    }
+
+    @Test
+    func manualMapSaveIsBlockedWhileMappingServiceIsBusy() throws {
+        #expect(!MappingServiceClientPolicy.blocksManualMapSave(status: nil))
+        var inner = mappingServiceInner()
+        for state in MappingServiceState.allCases {
+            inner["zustand"] = state.rawValue
+            let status = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+                from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+            ))
+            let busy = [MappingServiceState.starting, .mapping, .saving, .stopping, .providingMap]
+                .contains(state)
+            #expect(MappingServiceClientPolicy.blocksManualMapSave(status: status) == busy)
+        }
+    }
+
+    @Test
+    func mappingServiceButtonsStayLockedWhileOwnRequestIsPending() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 3_000)
+        let all = try mappingServiceStatus(allowed: [.start, .finish, .abort, .closeMap])
+        for command in MappingServiceCommand.offerable {
+            #expect(MappingServiceClientPolicy.canSend(
+                command, status: all, receivedAt: now, now: now, requestIsPending: false
+            ))
+            #expect(!MappingServiceClientPolicy.canSend(
+                command, status: all, receivedAt: now, now: now, requestIsPending: true
+            ))
+        }
+    }
+
+    @Test
+    func mappingServiceAnswerBelongsOnlyToOwnRequest() throws {
+        let status = try mappingServiceStatus(allowed: [.finish, .abort])
+        #expect(MappingServiceClientPolicy.answer(for: "ios-kartierung-1", in: status)?.ok == true)
+        #expect(MappingServiceClientPolicy.answer(for: "ios-kartierung-2", in: status) == nil)
+        #expect(MappingServiceClientPolicy.answer(for: nil, in: status) == nil)
+
+        var inner = mappingServiceInner()
+        inner["antwort"] = ["request_id": NSNull(), "ok": false, "message": "Befehl ist kein JSON-Objekt."]
+        let anonymous = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+            from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+        ))
+        #expect(anonymous.answer?.requestID == nil)
+        #expect(MappingServiceClientPolicy.answer(for: "ios-kartierung-1", in: anonymous) == nil)
     }
 
     @Test
@@ -1046,10 +1466,45 @@ struct RobotMapProtocolTests {
     }
 
     private func innerCommand(_ frame: String) throws -> [String: Any] {
+        try jsonObject(innerCommandText(frame))
+    }
+
+    private func innerCommandText(_ frame: String) throws -> String {
         let outer = try jsonObject(frame)
         let message = try #require(outer["msg"] as? [String: Any])
-        let text = try #require(message["data"] as? String)
-        return try jsonObject(text)
+        return try #require(message["data"] as? String)
+    }
+
+    /// Ein Status, wie ihn der Kartierdienst (kartierdienst.py) sendet.
+    private func mappingServiceInner() -> [String: Any] {
+        [
+            "version": 1,
+            "zustand": "kartiert",
+            "text": "Bereit (ohne Antrieb – Amadeus fährt nicht). Danach „Fertig“.",
+            "antrieb": false,
+            "bereit_zum_fahren": true,
+            "erlaubt": ["fertig", "abbrechen"],
+            "pruefung": ["Kreisel: bereit, Nullpunkt gemessen", "BEREIT (ohne Antrieb)"],
+            "fassung": NSNull(),
+            "fehler": NSNull(),
+            "antwort": [
+                "request_id": "ios-kartierung-1",
+                "ok": true,
+                "message": "Kartierung gestartet (ohne Antrieb)."
+            ],
+            "laeuft": ["art": "sitzung", "pid": 4242],
+            "zeit": "2026-12-05T12:00:00+00:00"
+        ]
+    }
+
+    private func mappingServiceStatus(
+        allowed: [MappingServiceCommand]
+    ) throws -> MappingServiceStatus {
+        var inner = mappingServiceInner()
+        inner["erlaubt"] = allowed.map(\.rawValue)
+        return try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+            from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+        ))
     }
 
     private func stringTopicFrame(
