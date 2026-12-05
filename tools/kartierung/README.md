@@ -472,10 +472,12 @@ python3 tools/kartierung/kartiersitzung.py --speicherstand            # Räume?
   laufen, die Karte kommt nur von `slam_toolbox` und hat 3 cm. `/odom` allein
   beweist die Radsensoren nicht: Der EKF gibt es auch nur mit dem Kreisel aus
   (K-2b: Antrieb antwortete über RS485 nicht, `/odom` lief weiter).
-- Mit Antrieb startet die Sitzung ohne Verbindung zur App: Die
-  App-Verbindung nimmt noch jedes Thema an, auch Fahrbefehle. Antrieb und
-  App zusammen erst, wenn sie auf die nötigen Themen begrenzt ist (KONZEPT
-  Abschnitt 7, eigene Änderung im Bereich Netzwerk).
+- Die Verbindung zur App ist begrenzt (seit 05.12.2026, Bereich Netzwerk):
+  Die App liest nur Karte und Status und sendet nur an Kartenspeicher,
+  Raumspeicher und Kartierdienst; keine Fahrbefehle, keine Dienste, keine
+  Aktionen. Der Start prüft vorher, dass rosbridge die Begrenzung kennt (ab
+  2.0.7), sonst startet nichts. Mit Antrieb lehnt die Startdatei eine
+  unbegrenzte App-Verbindung ab. Probe: `app_verbindung_probe.py`.
 - Die Laser- und Kreiselstarts und `teleop_joy.yaml` kommen aus der
   geladenen Umgebung (Release); das Startskript zeigt, ob sie diesem Stand
   gleichen.
@@ -488,6 +490,46 @@ python3 tools/kartierung/kartiersitzung.py --speicherstand            # Räume?
   `slam_toolbox` mit derselben Einstellung, echter Kartenspeicher, danach
   „Karte ansehen“ mit gleichem Fingerabdruck. Zahlen gelten nur für die
   gespielte Wohnung.
+
+### Knopf „Wohnung kartografieren“: App-Betrieb mit Kartierdienst (seit 05.12.2026)
+
+Statt von Hand startet man einmal den App-Betrieb; den Rest macht man in der
+App (Reiter „Karte“, Bereich „Wohnung kartografieren“):
+
+```bash
+source ~/roboter_worktrees/kif8.env; cd ~/roboter_worktrees/selbstheilung-v2; D=~/app_betrieb; mkdir -p "$D"
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft            # nichts darf laufen
+nohup env --default-signal=INT ros2 launch "$PWD/src/robot_bringup/launch/app_betrieb.launch.py" \
+    antrieb_erlaubt:=false > "$D/app_betrieb.log" 2>&1 < /dev/null &
+echo $! > "$D/app_betrieb.pid"
+python3 tools/kartierung/kartierdienst.py --beobachten 3600          # nur lesen
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft --dauerteil  # neben dem App-Betrieb
+kill -INT "$(cat "$D/app_betrieb.pid")"     # genau ein SIGINT; beendet auch eine laufende Sitzung
+```
+
+- **App-Betrieb** (`app_betrieb.launch.py`): begrenzte Verbindung zur App,
+  Kartenspeicher, Raumspeicher, Kartierdienst. Startet keinen Antrieb.
+  Über den Pfad aus dem Arbeitsstand starten (der Kartierdienst liegt unter
+  `tools/`).
+- **Kartierdienst** (`kartierdienst.py`): reiner Prozessstarter. „Starten“
+  (nur mit bestätigtem Stillstand) ruft `start_kartiersitzung.sh --dauerteil`
+  auf, also dieselben Prüfungen wie von Hand; „Bereit zum Fahren“ meldet er
+  erst, wenn `--zustand` BEREIT sagt. „Fertig“ speichert (Name `wohnung`),
+  verlangt dabei, dass die gespeicherte Fassung die gezeigte Karte ist,
+  beendet die Sitzung mit genau einem SIGINT und stellt die Fassung über
+  `start_karte_ansehen.sh --dauerteil` bereit. „Abbrechen“ beendet ohne
+  Speichern; „Karte schließen“ beendet „Karte ansehen“.
+- **Antrieb:** Ob der Knopf mit Antrieb startet, bestimmt nur
+  `antrieb_erlaubt` beim Start des App-Betriebs (Vorgabe false), nie die
+  App; `true` nur mit der festgehaltenen Freigabe aus dem Auftrag.
+- **Neben dem App-Betrieb** gelten die Prüfungen mit `--dauerteil`: Er muss
+  vollständig laufen, jeder seiner Teile genau einmal; alles andere wird
+  weiter gemeldet. Die Proben (`*_probe.py`) laufen nur ohne App-Betrieb.
+- Nach einem Neustart startet der Kartierdienst nie von selbst; läuft beim
+  Start schon etwas, meldet er einen Fehler. Beim eigenen Ende beendet er
+  eine laufende Sitzung oder Karte mit genau einem SIGINT.
+- `kartierdienst_probe.py` prüft den ganzen Ablauf ohne Roboter: echter
+  App-Betrieb und Kartierdienst, gespielte Geräte und App.
 
 ## Lokalisierung prüfen
 
