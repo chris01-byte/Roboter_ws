@@ -68,6 +68,11 @@ FREMDE_PAKETE = (
     'vl53_near_field', 'mission_manager', 'bt_orchestrator', 'joy',
     'teleop_twist_joy', 'rosbridge_server', 'robot_map_manager',
     'semantic_map_manager', 'robot_state_estimation',
+    # Komponentencontainer (Kamera u. a.) und übrige Knoten der vorhandenen Starts
+    'rclcpp_components', 'robot_bringup', 'smartphone_gui', 'safety_monitor',
+    'semantic_perception', 'robot_localization', 'robot_face', 'tf2_ros',
+    'nav2_velocity_smoother', 'nav2_behaviors', 'nav2_smoother',
+    'nav2_waypoint_follower', 'rtabmap_odom', 'rtabmap_util', 'rtabmap_sync',
 )
 
 
@@ -174,6 +179,26 @@ def als_float32(wert: float) -> float:
     return struct.unpack('<f', struct.pack('<f', wert))[0]
 
 
+def _skalare(text: str) -> dict:
+    """Rohe Skalare der obersten Ebene (Text), Listen als Liste von Texten.
+
+    yaml.safe_load macht aus „-0“ die Ganzzahl 0 und verliert so das
+    Vorzeichen; yaml-cpp im Kartenserver liest „-0“ als double -0.0, und der
+    Fingerabdruck unterscheidet beide (Gegenprüfung 05.12.2026).
+    """
+    knoten = yaml.compose(text)
+    werte = {}
+    if not isinstance(knoten, yaml.MappingNode):
+        return werte
+    for schluessel, wert in knoten.value:
+        if isinstance(wert, yaml.ScalarNode):
+            werte[schluessel.value] = wert.value
+        elif isinstance(wert, yaml.SequenceNode):
+            werte[schluessel.value] = [w.value for w in wert.value
+                                       if isinstance(w, yaml.ScalarNode)]
+    return werte
+
+
 def fingerabdruck_nach_laden(karte: Path, frame_id: str = 'map') -> tuple[str, int, int]:
     """Fingerabdruck der /map, die der Kartenserver aus dieser Datei macht.
 
@@ -185,7 +210,9 @@ def fingerabdruck_nach_laden(karte: Path, frame_id: str = 'map') -> tuple[str, i
     05.12.2026: 0,05 als double ergab einen anderen Fingerabdruck).
     """
     try:
-        daten = yaml.safe_load(karte.read_text(encoding='utf-8'))
+        text = karte.read_text(encoding='utf-8')
+        daten = yaml.safe_load(text)
+        roh = _skalare(text)
     except (OSError, UnicodeError, yaml.YAMLError) as fehler:
         raise Abbruch(f'map.yaml unlesbar: {fehler}', UNGEEIGNET) from fehler
     if not isinstance(daten, dict) or daten.get('image') != 'map.pgm':
@@ -193,10 +220,10 @@ def fingerabdruck_nach_laden(karte: Path, frame_id: str = 'map') -> tuple[str, i
     if daten.get('mode', 'trinary') != 'trinary' or daten.get('negate', 0) not in (0, False):
         raise Abbruch('Nur mode trinary ohne negate wird gezeigt.', UNGEEIGNET)
     try:
-        aufloesung = als_float32(float(daten['resolution']))
-        frei = float(daten['free_thresh'])
-        belegt = float(daten['occupied_thresh'])
-        x, y, gier = (float(w) for w in daten['origin'])
+        aufloesung = als_float32(float(roh['resolution']))
+        frei = float(roh['free_thresh'])
+        belegt = float(roh['occupied_thresh'])
+        x, y, gier = (float(w) for w in roh['origin'])
     except (KeyError, TypeError, ValueError) as fehler:
         raise Abbruch(f'map.yaml unvollständig: {fehler}', UNGEEIGNET) from fehler
     try:
@@ -270,6 +297,9 @@ def laufende(proc: Path = Path('/proc')) -> list[str]:
         elif (len(argv) > 2 and os.path.basename(argv[1]) == 'ros2'
               and argv[2] == 'launch'):
             funde.append(f'PID {pid}: ros2 launch')
+        elif any(teil.endswith('/karte_ansehen.launch.py') and ' ' not in teil
+                 for teil in argv[1:]):
+            funde.append(f'PID {pid}: Start karte_ansehen')
     return funde
 
 

@@ -38,8 +38,8 @@ def zellen(breite=60, hoehe=40, mitte=0):
 
 
 def speichere(wurzel: Path, name='wohnung', *, aufloesung=None, gier=0.0, z=0.0,
-              frame='map', mitte=0, sekunde=0):
-    origin = MapOrigin(-1.0, -2.0, z, 0.0, 0.0, math.sin(gier / 2), math.cos(gier / 2))
+              frame='map', mitte=0, sekunde=0, x=-1.0):
+    origin = MapOrigin(x, -2.0, z, 0.0, 0.0, math.sin(gier / 2), math.cos(gier / 2))
     karte = MapSnapshot.from_values(
         width=60, height=40,
         resolution=pruefen.als_float32(0.05) if aufloesung is None else aufloesung,
@@ -79,6 +79,13 @@ class VorpruefungTest(Grundlage):
         self.assertTrue(any(abdruck[:12] in z and 'genau diese Fassung' in z for z in zeilen))
         self.assertTrue(any('keine Raumablage' in z for z in zeilen))
         self.assertEqual(pruefen.fingerabdruck_nach_laden(karte)[0], abdruck)
+
+    def test_ursprung_minus_null_behaelt_sein_vorzeichen(self):
+        # Gegenprüfung 05.12.2026: „-0“ in map.yaml liest yaml-cpp als -0.0
+        gespeichert, abdruck = speichere(self.karten, x=-0.0)
+        yaml_text = (self.karten / 'wohnung' / gespeichert.version / 'map.yaml').read_text()
+        self.assertIn('origin: [-0, -2, 0]', yaml_text)
+        self.assertTrue(any(abdruck[:12] in z for z in self.pruefe(abdruck[:12])))
 
     def test_auswahl_ueber_abdruck_ordner_und_mapyaml(self):
         gespeichert, abdruck = speichere(self.karten)
@@ -147,9 +154,15 @@ class LaufendeTest(Grundlage):
         self.prozess(203, 'bash', '-c', 'echo /lib/base_hardware/ robot_map_manager')
         self.prozess(204, '/usr/bin/python3',
                      '/home/p/rel/install/base_hardware/lib/base_hardware/base_hardware_node')
+        self.prozess(205, '/opt/ros/humble/lib/rclcpp_components/component_container',
+                     '--ros-args', '-r', '__node:=oak_container')
+        self.prozess(206, '/usr/bin/python3', '-c', 'import launch',
+                     '/w/src/robot_bringup/launch/karte_ansehen.launch.py', 'karte:=/x')
+        self.prozess(207, 'bash', '-c', 'ros2 launch /w/karte_ansehen.launch.py karte:=/x')
         funde = pruefen.laufende(self.proc)
         self.assertEqual(funde, ['PID 201: nav2_map_server', 'PID 202: ros2 launch',
-                                 'PID 204: base_hardware'])
+                                 'PID 204: base_hardware', 'PID 205: rclcpp_components',
+                                 'PID 206: Start karte_ansehen'])
 
     def test_main_laeuft_und_liste(self):
         self.assertEqual(pruefen.main(['--laeuft', '--proc', str(self.proc)]), pruefen.OK)

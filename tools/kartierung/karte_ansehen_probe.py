@@ -209,10 +209,37 @@ def _upsert(fingerabdruck, revision, nummer):
                      'navigation_goal': {'x': 1.0, 'y': 0.0, 'yaw': 0.0}}}
 
 
-def fall_a(beob: Beobachter, karte: Path, erwartet: str, umgebung: dict, ordner: Path,
-           zeilen: list) -> None:
-    start = Start(karte, umgebung, ordner / 'a1.log')
+def _eskalationen(protokoll: Path) -> int:
     try:
+        return protokoll.read_text(errors='replace').count("escalating to 'SIGTERM'")
+    except OSError:
+        return 0
+
+
+def _lauf(karte: Path, umgebung: dict, protokoll: Path, arbeit) -> None:
+    """Ein Start mit frischem Beobachter.
+
+    Der Beobachter wird je Lauf neu angelegt, nachdem der vorige Start ganz
+    beendet ist: Sonst liefert die Warteschlange noch eine Statusnachricht des
+    vorigen Laufs (Gegenprüfung 05.12.2026: so galt der Neustart als geprüft,
+    ohne dass der neue Raumspeicher lief).
+    """
+    beob = Beobachter()
+    start = Start(karte, umgebung, protokoll)
+    try:
+        arbeit(beob)
+    finally:
+        beob.schliessen()
+        if not start.beenden():
+            raise ProbeFehler(f'Start reagiert nicht auf SIGINT (PID {start.prozess.pid}); '
+                              'kein weiteres Signal gesendet')
+    rest = pruefen.laufende()
+    if rest:
+        raise ProbeFehler('nach dem Beenden laufen noch: ' + '; '.join(rest))
+
+
+def fall_a(karte: Path, erwartet: str, umgebung: dict, ordner: Path, zeilen: list) -> None:
+    def erster_lauf(beob):
         beob.warte(lambda: beob.zusammenfassung().get('fingerprint'), 40,
                    'Kartenspeicher meldet eine Karte')
         beob.warte(lambda: beob.karte is not None, 10, '/map empfangen')
@@ -237,39 +264,35 @@ def fall_a(beob: Beobachter, karte: Path, erwartet: str, umgebung: dict, ordner:
             'rooms') or []), 20, 'Raum „Probe“ angelegt',
             lambda: beob.sende(beob.raum_befehl, befehl))
         zeilen.append(f'A Raum angelegt, Revision {beob.semantik().get("revision")}')
-    finally:
-        if not start.beenden():
-            raise ProbeFehler(f'A: Start reagiert nicht auf SIGINT (PID {start.prozess.pid})')
-    rest = pruefen.laufende()
-    if rest:
-        raise ProbeFehler('A: nach dem Beenden laufen noch: ' + '; '.join(rest))
-    zeilen.append('A beendet mit einem SIGINT, nichts übrig')
 
-    beob.raum_status = None
-    beob.karten_status = None
-    start = Start(karte, umgebung, ordner / 'a2.log')
-    try:
-        beob.warte(lambda: beob.semantik().get('editable') and any(
-            r.get('name') == 'Probe' for r in beob.semantik().get('rooms') or []), 40,
-            'nach Neustart: Raum wieder da und bearbeitbar')
-        zeilen.append('A Neustart: Raum „Probe“ wieder da, bearbeitbar, ohne neues Speichern')
-    finally:
-        if not start.beenden():
-            raise ProbeFehler(f'A2: Start reagiert nicht auf SIGINT (PID {start.prozess.pid})')
+    _lauf(karte, umgebung, ordner / 'a1.log', erster_lauf)
+    zeilen.append('A beendet mit einem SIGINT an den Start, nichts übrig '
+                  f'({_eskalationen(ordner / "a1.log")} Knoten beendete der Start nach '
+                  '5 s per SIGTERM, erwartet)')
+
+    def zweiter_lauf(beob):
+        beob.warte(lambda: beob.zusammenfassung().get('fingerprint') == erwartet, 40,
+                   'nach Neustart: Kartenspeicher meldet die Karte')
+        sem = beob.warte(lambda: beob.semantik() if beob.semantik().get('editable') and any(
+            r.get('name') == 'Probe' for r in beob.semantik().get('rooms') or []) else None,
+            40, 'nach Neustart: Raum wieder da und bearbeitbar')
+        zeilen.append('A Neustart: Raum „Probe“ wieder da, bearbeitbar, ohne neues Speichern '
+                      f'(Revision {sem.get("revision")})')
+
+    _lauf(karte, umgebung, ordner / 'a2.log', zweiter_lauf)
 
 
-def fall_b(beob: Beobachter, karte: Path, gespeichert: str, umgebung: dict, ordner: Path,
+def fall_b(karte: Path, gespeichert: str, umgebung: dict, ordner: Path,
            zeilen: list) -> None:
     vorhersage, _, _ = pruefen.fingerabdruck_nach_laden(karte)
-    beob.karte = None
-    beob.karten_status = None
-    start = Start(karte, umgebung, ordner / 'b.log')
-    try:
+    ergebnis = {}
+
+    def lauf(beob):
         beob.warte(lambda: beob.karte is not None, 40, 'B: /map empfangen')
-        eigen = beob.veroeffentlichter_abdruck()
-    finally:
-        if not start.beenden():
-            raise ProbeFehler(f'B: Start reagiert nicht auf SIGINT (PID {start.prozess.pid})')
+        ergebnis['eigen'] = beob.veroeffentlichter_abdruck()
+
+    _lauf(karte, umgebung, ordner / 'b.log', lauf)
+    eigen = ergebnis['eigen']
     zeilen.append(f'B Gier 0,7: vorhergesagt {vorhersage[:12]}, veröffentlicht {eigen[:12]}, '
                   f'gespeichert {gespeichert[:12]}'
                   + (' (gleich)' if gespeichert == eigen else ' (Neuladen ändert ihn; '
@@ -324,17 +347,15 @@ def main() -> int:
     zeilen += ['Vorprüfung A: ' + z for z in vor[:-1]]
 
     rclpy.init()   # liest Domäne und Lokalität erst hier
-    beob = Beobachter()
     ergebnis = 0
     try:
-        fall_a(beob, a_karte, a_abdruck, umgebung, ordner, zeilen)
-        fall_b(beob, b_karte, b_abdruck, umgebung, ordner, zeilen)
+        fall_a(a_karte, a_abdruck, umgebung, ordner, zeilen)
+        fall_b(b_karte, b_abdruck, umgebung, ordner, zeilen)
         zeilen.append('ERGEBNIS: wie erwartet')
     except (ProbeFehler, pruefen.Abbruch) as fehler:
         zeilen.append(f'ERGEBNIS: Abweichung – {fehler} (Protokolle in {ordner})')
         ergebnis = 1
     finally:
-        beob.schliessen()
         rclpy.shutdown()
     print('\n'.join(zeilen))
     if ergebnis == 0:

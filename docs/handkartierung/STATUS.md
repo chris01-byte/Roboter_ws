@@ -8,14 +8,23 @@ Kartenspeicher), Vorprüfung `karte_ansehen_pruefen.py`, Startskript
 `start_karte_ansehen.sh`, Probe `karte_ansehen_probe.py`.
 - **Hier gemessen** (ROS Jazzy, echter Kartenserver, abgeschirmt):
   Fingerabdruck nach dem Laden gleich; Raumspeicher bindet; Raum angelegt;
-  ein SIGINT beendet alles; nach Neustart ist der Raum ohne neues Speichern
-  wieder da; bei Gier 0,7 trifft die Vorhersage.
+  ein SIGINT an den Start beendet alles (die Knoten beendet der Start nach
+  5 s selbst per SIGTERM, das steht als Fehlerzeile im Protokoll und ist
+  erwartet); nach Neustart ist der Raum ohne neues Speichern wieder da; bei
+  Gier 0,7 trifft die Vorhersage.
+- **Gegenprüfung** (drei Blickwinkel, jeder Befund nachgeprüft): fünf echte
+  Befunde, behoben. Der wichtigste: Die erste Fassung der Probe nahm beim
+  Neustart eine alte Statusnachricht an und hat ihn gar nicht gemessen; jetzt
+  frischer Beobachter je Lauf, gemessen und bestanden. Dazu: Ursprung „-0“
+  verlor sein Vorzeichen in der Vorhersage; Kameracontainer und weitere Knoten
+  wurden von `--laeuft` nicht erkannt; im Auftrag fehlte zweimal die
+  ROS-Umgebung; das Beenden über SIGTERM ist jetzt als erwartet beschrieben.
 - **Gefunden:** Die Rasterweite reist in der ROS-Nachricht als float32. Eine
   Karte mit „glatter“ Rasterweite als double bekäme beim Neuladen einen
   anderen Fingerabdruck; die Vorprüfung rundet jetzt genauso und lehnt solche
   Fassungen ab. Echte Fassungen entstehen aus Nachrichten und sind nicht
   betroffen (am Jetson zu bestätigen).
-- **Tests:** 11 Werkzeugtests, 4 Startdatei-Verträge, flake8, `bash -n`.
+- **Tests:** 12 Werkzeugtests, 4 Startdatei-Verträge, flake8, `bash -n`.
 - **Nicht geprüft:** Humble, rosbridge, die App, die echte Wohnungskarte.
 **Offener Auftrag: K-2a** ([AUFTRAG.md](AUFTRAG.md)): am Jetson ohne Antrieb.
 

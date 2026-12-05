@@ -74,7 +74,7 @@ python3 -m pytest -q -p no:cacheprovider tools/kartierung/test_karte_ansehen_pru
 ```
 
 Erwartet: `rc=0`, `SH_REL` endet auf `kif8-20261123_2138`, „Nichts läuft.“
-mit `laeuft=0`, Tests `0 failed` (in der Cloud 11 + 4 bestanden). Weicht
+mit `laeuft=0`, Tests `0 failed` (in der Cloud 12 + 4 bestanden). Weicht
 etwas ab: berichten, Ende.
 
 ## Schritt 2 – Probe der Kette, abgeschirmt (keine echten Daten)
@@ -85,15 +85,15 @@ etwa eine Minute.
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/kif8.env; D=~/handkartierung_k2a
-timeout 300 python3 tools/kartierung/karte_ansehen_probe.py 2>&1 | grep -v '^\[WARN\]' \
+timeout --foreground 300 python3 tools/kartierung/karte_ansehen_probe.py 2>&1 | grep -v '^\[WARN\]' \
   | sed "s|$HOME|~|g" | tee "$D/probe.txt" | tail -n 12; echo "rc=${PIPESTATUS[0]}"
 python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft; echo "laeuft=$?"
 ```
 
 Erwartet: letzte Zeile „ERGEBNIS: wie erwartet“, `rc=0`, danach „Nichts
 läuft.“ Sonst: nicht weiter, berichten (mit `probe.txt` ganz), Ende. Läuft
-nach der Probe noch etwas: genau ein SIGINT an die genannte PID des
-`ros2 launch` bzw. des Startprozesses, 20 s warten, erneut prüfen, berichten.
+nach der Probe noch etwas: genau ein SIGINT an die von `--laeuft` genannte
+PID „Start karte_ansehen“, 20 s warten, erneut prüfen, berichten, Ende.
 
 ## Schritt 3 – Liste und Start mit der Wohnungskarte
 
@@ -111,8 +111,9 @@ echo "Traceback: $(grep -c Traceback "$D/launch.log")"
 
 Erwartet in `start.txt`: „Fingerabdruck: 0f8c38e2c9ad – der Kartenserver
 veröffentlicht genau diese Fassung.“, „Räume: 0“, die Zeile „Start „Karte
-ansehen“ ohne Antrieb“; in `--laeuft` Kartenserver, Lebenszyklus,
-Kartenspeicher, Raumspeicher, Verbindung zur App und `ros2 launch`; kein
+ansehen“ ohne Antrieb“; in `--laeuft` (Rückgabe 2, weil jetzt etwas läuft)
+genau `nav2_map_server`, `nav2_lifecycle_manager`, `robot_map_manager`,
+`semantic_map_manager`, `rosbridge_server` und `ros2 launch`; kein
 `base_hardware`; `Traceback: 0`. Bricht die Vorprüfung ab (Rückgabe 1, 2
 oder 3, dann läuft nichts): `start.txt` berichten, Ende.
 
@@ -120,6 +121,7 @@ Zustand lesen (nur Zahlen, Namen und Fingerabdruck; diesen Block nach jedem
 Schritt unten wieder verwenden):
 
 ```bash
+source ~/roboter_worktrees/kif8.env
 cat > ~/handkartierung_k2a/zustand.py <<'PY'
 import json, time, rclpy
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
@@ -141,14 +143,18 @@ print('Raumspeicher: bearbeitbar', r.get('editable'), '| Revision', r.get('revis
       '| Karte', str((r.get('map_ref') or {}).get('fingerprint'))[:12],
       '| Sperrgrund', r.get('edit_block_reason'))
 n.destroy_node(); rclpy.shutdown()
+fehlt = [t for t in ('/robot_map_manager/status_json', '/semantic_map/status_json') if t not in werte]
+if fehlt:
+    print('KEIN STATUS von', ', '.join(fehlt)); raise SystemExit(1)
 PY
-python3 ~/handkartierung_k2a/zustand.py | tee -a ~/handkartierung_k2a/zustand.txt
+python3 ~/handkartierung_k2a/zustand.py | tee -a ~/handkartierung_k2a/zustand.txt; echo "rc=${PIPESTATUS[0]}"
 ```
 
-Erwartet: Kartenspeicher `ok True`, Fingerabdruck `0f8c38e2c9ad`;
+Erwartet: `rc=0`, Kartenspeicher `ok True`, Fingerabdruck `0f8c38e2c9ad`;
 Raumspeicher `bearbeitbar True`, Revision `0`, Räume `[]`, Karte
-`0f8c38e2c9ad`. Weicht das ab: trotzdem Schritt 4 (Christopher sieht dann,
-was die App meldet), im Bericht vermerken.
+`0f8c38e2c9ad`. Steht „KEIN STATUS“, einmal nach 20 s wiederholen. Weicht
+es dann noch ab: trotzdem Schritt 4 (Christopher sieht, was die App
+meldet), im Bericht vermerken.
 
 ## Schritt 4 – Christopher benennt die Räume (die eine Frage)
 
@@ -166,6 +172,7 @@ Auf seine Antwort warten. Seine Sätze wörtlich in den Bericht.
 Danach:
 
 ```bash
+source ~/roboter_worktrees/kif8.env
 python3 ~/handkartierung_k2a/zustand.py | tee -a ~/handkartierung_k2a/zustand.txt
 ```
 
@@ -173,14 +180,23 @@ python3 ~/handkartierung_k2a/zustand.py | tee -a ~/handkartierung_k2a/zustand.tx
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/kif8.env; D=~/handkartierung_k2a
-P=$(cat "$D/launch.pid"); ps -o pid=,args= -p "$P" | cut -c1-120
-kill -INT "$P"; sleep 20
+P=$(cat "$D/launch.pid")
+if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q 'launch .*karte_ansehen.launch.py'; then
+  kill -INT "$P"; echo "SIGINT an $P"
+else
+  echo "PID $P ist nicht der Start – kein Signal"
+fi
+sleep 20
 python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft; echo "laeuft=$?"
+echo "SIGTERM-Eskalationen: $(grep -c "escalating to 'SIGTERM'" "$D/launch.log")"
 ```
 
-Erwartet: „Nichts läuft.“ Sonst: genau ein SIGINT an die übrig gebliebene,
-geprüfte PID eines `ros2 launch`, 20 s, erneut prüfen; bleibt etwas übrig:
-berichten, Ende.
+Erwartet: „SIGINT an …“, danach „Nichts läuft.“ Im Protokoll stehen bis zu
+fünf Zeilen „failed to terminate '5' seconds after receiving 'SIGINT',
+escalating to 'SIGTERM'“: Das ist normal (der Start reicht ein SIGINT von
+außen nicht an die Knoten weiter und beendet sie nach 5 s selbst). Läuft
+noch etwas: genau ein SIGINT an die von `--laeuft` genannte PID des `ros2
+launch`, 20 s, erneut prüfen; bleibt etwas übrig: berichten, Ende.
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/kif8.env; D=~/handkartierung_k2a
@@ -188,9 +204,15 @@ K=amadeus/20260828T132746575589Z-0f8c38e2c9ad
 nohup env --default-signal=INT bash tools/kartierung/start_karte_ansehen.sh "$K" "$D/launch2.log" \
   > "$D/start2.txt" 2>&1 < /dev/null &
 echo $! > "$D/launch2.pid"; sleep 20
-grep -E "^Räume|^Fingerabdruck" "$D/start2.txt"
+grep -E "^Räume|^Fingerabdruck|^ABBRUCH" "$D/start2.txt"
 python3 ~/handkartierung_k2a/zustand.py | tee -a ~/handkartierung_k2a/zustand.txt
-P=$(cat "$D/launch2.pid"); kill -INT "$P"; sleep 20
+P=$(cat "$D/launch2.pid")
+if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q 'launch .*karte_ansehen.launch.py'; then
+  kill -INT "$P"; echo "SIGINT an $P"
+else
+  echo "PID $P ist nicht der Start – kein Signal"
+fi
+sleep 20
 python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft; echo "laeuft=$?"
 ```
 
@@ -204,10 +226,12 @@ Koordinaten und Adressen:
 
 1. Stand (HEAD), Schritt 0, `tests.txt`.
 2. **`probe.txt` ganz.**
-3. `liste.txt`, `start.txt`, die `--laeuft`-Ausgabe, `Traceback`.
+3. `liste.txt`, `start.txt` (beide mit `sed "s|$HOME|~|g"`), die
+   `--laeuft`-Ausgabe, `Traceback`.
 4. **`zustand.txt` ganz.**
 5. **Christophers Antwort wörtlich.**
-6. Schritt 5: `start2.txt` (Zeilen Räume/Fingerabdruck), Ende „Nichts läuft.“
+6. Schritt 5: die SIGINT-Zeilen, `SIGTERM-Eskalationen`, `start2.txt`
+   (Zeilen Räume/Fingerabdruck), Ende „Nichts läuft.“
 7. Alles, was nicht lief oder abwich. Keine Deutung.
 
 ## Ende
