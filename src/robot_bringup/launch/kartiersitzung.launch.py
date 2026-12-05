@@ -35,10 +35,11 @@
 #  wird erst bewegt, wenn tools/kartierung/kartiersitzung.py --zustand
 #  BEREIT meldet.
 #
-#  Mit Antrieb nur ohne die offene App-Verbindung (rosbridge:=false), bis
-#  sie auf die noetigen Themen begrenzt ist (KONZEPT Abschnitt 7, eigene
-#  Aenderung im Bereich Netzwerk vor der ersten Fahrt mit App). Bis dahin
-#  lehnt diese Datei antrieb:=true mit rosbridge:=true ab.
+#  Die App-Verbindung ist auf die noetigen Themen begrenzt (app_dienste,
+#  seit 05.12.2026); ueber sie kommen keine Fahrbefehle. Mit Antrieb lehnt
+#  diese Datei eine unbegrenzte eigene App-Verbindung ab
+#  (themen_begrenzen:=false). Neben dem App-Betrieb (app_dienste:=false)
+#  kommt die Verbindung aus app_betrieb.launch.py, dort immer begrenzt.
 #
 #  Fertig: in der App „Karte fuer Raeume speichern“ (oder
 #  tools/kartierung/kartiersitzung.py --speichern), dann diesen Start mit
@@ -79,12 +80,12 @@ def _pruefen(context):
     if not os.path.isfile(EINSTELLUNG):
         raise RuntimeError(f'Einstellung der Handkartierung fehlt: {EINSTELLUNG}')
     offen = (LaunchConfiguration('app_dienste').perform(context) == 'true'
-             and LaunchConfiguration('rosbridge').perform(context) == 'true')
+             and LaunchConfiguration('rosbridge').perform(context) == 'true'
+             and LaunchConfiguration('themen_begrenzen').perform(context) != 'true')
     if antrieb == 'true' and offen:
         raise RuntimeError(
-            'Mit Antrieb nur ohne offene App-Verbindung (rosbridge:=false): Sie nimmt '
-            'noch jedes Thema an, auch Fahrbefehle. Erst die Begrenzung auf die noetigen '
-            'Themen (KONZEPT Abschnitt 7) erlaubt Antrieb und App zusammen.')
+            'Mit Antrieb nur mit begrenzter App-Verbindung (themen_begrenzen:=true): '
+            'unbegrenzt nimmt sie jedes Thema an, auch Fahrbefehle.')
     return []
 
 
@@ -113,6 +114,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'rosbridge', default_value='true',
             description='An app_dienste.launch.py durchgereicht.'),
+        DeclareLaunchArgument(
+            'themen_begrenzen', default_value='true',
+            description='An app_dienste.launch.py durchgereicht; mit Antrieb Pflicht.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(condition=IfCondition(antrieb),
@@ -143,6 +147,9 @@ def generate_launch_description():
 
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(HIER, 'app_dienste.launch.py')),
-            launch_arguments={'rosbridge': LaunchConfiguration('rosbridge')}.items(),
+            launch_arguments={
+                'rosbridge': LaunchConfiguration('rosbridge'),
+                'themen_begrenzen': LaunchConfiguration('themen_begrenzen'),
+            }.items(),
             condition=IfCondition(LaunchConfiguration('app_dienste'))),
     ])

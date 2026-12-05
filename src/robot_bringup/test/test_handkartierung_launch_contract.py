@@ -103,17 +103,18 @@ class KartiersitzungVertrag(unittest.TestCase):
     def test_pruefung_vor_dem_start(self):
         from launch import LaunchContext
         modul = _lade('kartiersitzung.launch.py')
-        for antrieb, still, app, bridge, fehler in (
-                ('true', 'true', 'true', 'false', None),
-                ('false', 'true', 'true', 'true', None),
-                ('true', 'true', 'false', 'true', None),
-                ('true', 'true', 'true', 'true', 'ohne offene App-Verbindung'),
-                ('true', 'false', 'true', 'false', 'Nullpunkt'),
-                ('ja', 'true', 'true', 'false', 'true oder false')):
+        for antrieb, still, app, bridge, begrenzt, fehler in (
+                ('true', 'true', 'true', 'true', 'true', None),
+                ('true', 'true', 'true', 'false', 'false', None),
+                ('false', 'true', 'true', 'true', 'false', None),
+                ('true', 'true', 'false', 'true', 'false', None),
+                ('true', 'true', 'true', 'true', 'false', 'begrenzter App-Verbindung'),
+                ('true', 'false', 'true', 'true', 'true', 'Nullpunkt'),
+                ('ja', 'true', 'true', 'true', 'true', 'true oder false')):
             kontext = LaunchContext()
             kontext.launch_configurations.update(
                 {'antrieb': antrieb, 'stillstand_bestaetigt': still, 'app_dienste': app,
-                 'rosbridge': bridge})
+                 'rosbridge': bridge, 'themen_begrenzen': begrenzt})
             if fehler is None:
                 self.assertEqual(modul._pruefen(kontext), [])
             else:
@@ -136,6 +137,11 @@ class KartiersitzungVertrag(unittest.TestCase):
         for schluessel in eigen:
             self.assertIn(schluessel, basis)
 
+    def test_reicht_die_begrenzung_durch(self):
+        self.assertIn("'themen_begrenzen', default_value='true'", self.QUELLE)
+        self.assertIn("'themen_begrenzen': LaunchConfiguration('themen_begrenzen'),",
+                      self.QUELLE)
+
     def test_probe_nimmt_dieselben_dateien(self):
         quelle = (PACKAGE_ROOT.parents[1] / 'tools' / 'kartierung' /
                   'kartiersitzung_probe.py').read_text(encoding='utf-8')
@@ -149,6 +155,59 @@ class KartiersitzungVertrag(unittest.TestCase):
                       lidar)
         self.assertIn("'normalize_scan', default_value='true'", lidar.replace('\n', '').replace(
             '        ', ''))
+
+
+class AppVerbindungVertrag(unittest.TestCase):
+    """Begrenzung der Verbindung zur App (Bereich Netzwerk, 05.12.2026)."""
+
+    def test_nur_die_noetigen_themen(self):
+        modul = _lade('app_dienste.launch.py')
+        self.assertEqual(modul.APP_LESEN, (
+            '/map', '/robot_map_manager/status_json', '/robot_map_manager/robot_pose',
+            '/semantic_map/status_json', '/kartierdienst/status_json'))
+        self.assertEqual(modul.APP_SENDEN, (
+            '/robot_map_manager/command_json', '/semantic_map/command_json',
+            '/kartierdienst/command_json'))
+        for thema in modul.APP_LESEN + modul.APP_SENDEN:
+            self.assertNotIn('*', thema)           # fnmatch: * träfe auch Unterthemen
+            for verboten in ('cmd_vel', 'joy', 'estop', 'mission', 'navigate'):
+                self.assertNotIn(verboten, thema)
+        # Lesen und Senden getrennt: auf ein Statusthema darf die App nichts senden
+        self.assertFalse(set(modul.APP_LESEN) & set(modul.APP_SENDEN))
+
+    def test_glob_format_wie_rosbridge_es_zerlegt(self):
+        modul = _lade('app_dienste.launch.py')
+        text = modul.glob_liste(['/a', '/b/c'])
+        self.assertEqual(text, '[/a, /b/c]')
+        # parse_glob_string aus rosbridge 2.0.7: erstes/letztes Zeichen ab, an Kommas trennen
+        zerlegt = [e.strip().strip("'") for e in text[1:-1].split(',') if e.strip()]
+        self.assertEqual(zerlegt, ['/a', '/b/c'])
+        self.assertEqual(modul.glob_liste([]), '[]')
+
+    def test_parameter_im_start(self):
+        quelle = (LAUNCH / 'app_dienste.launch.py').read_text(encoding='utf-8')
+        for zeile in ("'topics_sub_glob': ParameterValue(glob_liste(APP_LESEN), value_type=str)",
+                      "'topics_pub_glob': ParameterValue(glob_liste(APP_SENDEN), value_type=str)",
+                      "'services_glob': ParameterValue('[]', value_type=str)",
+                      "'actions_glob': ParameterValue(glob_liste([KEINE_AKTION]), value_type=str)",
+                      "'themen_begrenzen', default_value='true'"):
+            self.assertIn(zeile, quelle)
+        self.assertNotIn("'topics_glob'", quelle)
+
+    def test_zu_alte_rosbridge_wird_erkannt(self):
+        import tempfile
+        modul = _lade('app_dienste.launch.py')
+        with tempfile.TemporaryDirectory() as tmp:
+            alt = Path(tmp) / 'alt'
+            alt.write_text('services_glob = self.declare_parameter("services_glob", "").value\n'
+                           'topics_glob = self.declare_parameter("topics_glob", "").value\n')
+            self.assertEqual(modul.begrenzung_bekannt(str(alt)),
+                             ['topics_pub_glob', 'topics_sub_glob', 'actions_glob'])
+            neu = Path(tmp) / 'neu'
+            neu.write_text('\n'.join(f'("{n}", str, "", "x"),' for n in modul.NOETIGE_PARAMETER))
+            self.assertEqual(modul.begrenzung_bekannt(str(neu)), [])
+            self.assertEqual(modul.begrenzung_bekannt(str(Path(tmp) / 'fehlt')),
+                             list(modul.NOETIGE_PARAMETER))
 
 
 if __name__ == '__main__':
