@@ -568,3 +568,39 @@ Feste Grenzen:
 6. **Keine Karten, Bilder oder Aufzeichnungen der Wohnung im Repository.**
 
 **Rückfall:** `docs/handkartierung/` und die Verweise darauf entfernen.
+
+**Nachtrag 05.12.2026 (Nutzerentscheidung „Ja, baue vor der ersten Fahrt den
+Button in der App“): Kartierdienst zugelassen.** Damit ist die in Grenze 2
+genannte Ausnahme zu LAB-1 §5 festgehalten. Der Knopf (bisher Stufe K-5)
+rückt vor die erste Fahrt (K-3).
+
+- **Was er ist:** `tools/kartierung/kartierdienst.py`, ein ROS-Knoten
+  `kartierdienst`, gestartet nur im App-Betrieb
+  (`src/robot_bringup/launch/app_betrieb.launch.py`, zusammen mit der
+  begrenzten App-Verbindung, Kartenspeicher und Raumspeicher). Er ruft auf
+  Befehl der App nur die vorhandenen Startskripte auf
+  (`start_kartiersitzung.sh --dauerteil`, `start_karte_ansehen.sh
+  --dauerteil`) mit deren Prüfungen und beendet sie mit genau einem SIGINT.
+  Kein Navigator, kein Aufseher über eine Fahrt; er sendet nie Fahrbefehle,
+  hat keinen Zugriff auf Nav2 und keine Schutzfunktion („Abbrechen“ ist kein
+  Halt).
+- **Antrieb:** Ob die Sitzung mit Antrieb startet, legt nur der Startparameter
+  `antrieb_erlaubt` des App-Betriebs fest (Vorgabe `false`), nie die App;
+  `true` nur mit der festgehaltenen Fahrfreigabe des jeweiligen Auftrags
+  (Grenze 5). „Starten“ verlangt in der App die Bestätigung des Stillstands.
+- **Ort auf dem Jetson:** Arbeitsstand `~/roboter_worktrees/selbstheilung-v2`
+  (Start über den Pfad der Startdatei, ohne Build). Kein Autostart, kein
+  systemd-Dienst: Er läuft nur, solange der App-Betrieb von Hand gestartet
+  ist; nach Neustart oder Absturz startet er nichts von selbst. Es gibt genau
+  eine Instanz; läuft beim Start schon ein Start, meldet er einen Fehler.
+- **Netzwerk:** Die App-Verbindung nimmt nur die Themen des Kartenspeichers,
+  Raumspeichers und Kartierdienstes an, keine Fahrbefehle, keine Dienste,
+  keine Aktionen (eigene Änderung im Bereich Netzwerk, eigener Test). Eine
+  Anmeldung gibt es nicht; jedes Gerät im WLAN kann den Knopf drücken, aber
+  ohne Freigabe beim Start nur ohne Antrieb.
+- **Nachweis:** Bis zur Prüfung am Jetson (K-2c, ohne Antrieb) ist nur die
+  Probe hier belegt.
+- **Rückfall:** App-Betrieb mit genau einem SIGINT beenden und nicht mehr
+  starten; die Kartiersitzung und „Karte ansehen“ gehen weiter von Hand wie
+  in K-2b. Im Repository: `app_betrieb.launch.py`, `kartierdienst.py` und
+  diesen Nachtrag entfernen.
