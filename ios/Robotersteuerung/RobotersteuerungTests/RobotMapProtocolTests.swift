@@ -452,6 +452,16 @@ struct RobotMapProtocolTests {
     }
 
     @Test
+    func mappingServiceTimeoutsCoverTheServiceSteps() {
+        // Der Dienst antwortet erst nach dem ganzen Schritt (START_WARTEN_S 60,
+        // BEENDEN_WARTEN_S 30, Werkzeug bis 60 s); 12 s wären im Normalbetrieb zu kurz.
+        #expect(MappingServiceClientPolicy.responseTimeoutSeconds(for: .start) >= 90)
+        #expect(MappingServiceClientPolicy.responseTimeoutSeconds(for: .finish) >= 150)
+        #expect(MappingServiceClientPolicy.responseTimeoutSeconds(for: .abort) >= 30)
+        #expect(MappingServiceClientPolicy.responseTimeoutSeconds(for: .closeMap) >= 30)
+    }
+
+    @Test
     func manualMapSaveIsBlockedWhileMappingServiceIsBusy() throws {
         #expect(!MappingServiceClientPolicy.blocksManualMapSave(status: nil))
         var inner = mappingServiceInner()

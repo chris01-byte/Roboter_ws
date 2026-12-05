@@ -418,7 +418,16 @@ struct DashboardView: View {
         }
     }
 
+    @ViewBuilder
     private var emergencySection: some View {
+        if controller.emergencyStopHasNoReceiver {
+            EmergencyStopUnavailableNotice()
+        } else {
+            emergencyStopControls
+        }
+    }
+
+    private var emergencyStopControls: some View {
         VStack(spacing: 7) {
             EmergencyStopButton(
                 active: controller.estopActive,

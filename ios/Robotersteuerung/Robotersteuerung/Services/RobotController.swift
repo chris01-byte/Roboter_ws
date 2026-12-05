@@ -18,6 +18,13 @@ final class RobotController: NSObject, ObservableObject {
     @Published private(set) var exploreStatusIsFresh = false
     @Published private(set) var estopActive: Bool?
     @Published private(set) var estopIsFresh = false
+    /// Auf der aktuellen Verbindung hat sich der Sicherheitsknoten gemeldet
+    /// (/safety/estop). Ohne ihn hat die NOT-AUS-Anforderung der App keinen
+    /// Empfänger, z. B. in der Handkartierung (begrenzte Verbindung, kein
+    /// Sicherheitsknoten); die Ansichten zeigen dann statt des Knopfs einen
+    /// Hinweis. Bleibt bis zum Verbindungsende gesetzt, damit ein kurz
+    /// veralteter Status das Senden im Normalbetrieb nicht sperrt.
+    @Published private(set) var estopReceiverSeen = false
     @Published private(set) var estopRequestPending = false
     @Published private(set) var missionRequestPending = false
     @Published private(set) var missionCancelRequestPending = false
@@ -136,6 +143,12 @@ final class RobotController: NSObject, ObservableObject {
 
     var canSendEmergencyRequest: Bool {
         connectionState.isConnected
+    }
+
+    /// Verbunden, aber kein Sicherheitsknoten hat sich gemeldet: Der
+    /// NOT-AUS-Knopf der App hätte keinen Empfänger.
+    var emergencyStopHasNoReceiver: Bool {
+        connectionState.isConnected && !estopReceiverSeen
     }
 
     var canCancelMission: Bool {
@@ -559,6 +572,7 @@ final class RobotController: NSObject, ObservableObject {
         estopActive = active
         lastEstopReceivedAt = Date()
         estopIsFresh = true
+        estopReceiverSeen = true
         if requestedEstopValue == active {
             estopRequestPending = false
             estopRequestSentAt = nil
@@ -650,6 +664,7 @@ final class RobotController: NSObject, ObservableObject {
     }
 
     private func markTelemetryUnknown() {
+        estopReceiverSeen = false
         statusIsFresh = false
         exploreStatusIsFresh = false
         estopIsFresh = false

@@ -558,8 +558,8 @@ struct RobotMapView: View {
         // der App hätte keinen Empfänger. Hat sich der Kartierdienst auf der
         // Kartenverbindung gemeldet (auch wenn sein Status gerade veraltet ist),
         // steht hier deshalb nur der Hinweis (siehe mappingServiceDetected).
-        if mapController.mappingServiceDetected {
-            handMappingStopNotice
+        if mapController.mappingServiceDetected || robotController.emergencyStopHasNoReceiver {
+            EmergencyStopUnavailableNotice()
         } else {
             VStack(spacing: 7) {
                 EmergencyStopButton(
@@ -584,31 +584,6 @@ struct RobotMapView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-    }
-
-    private var handMappingStopNotice: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "hand.raised.fill")
-                .font(.title2)
-                .foregroundStyle(RobotPalette.danger)
-            Text(
-                "Der NOT-AUS-Knopf der App wirkt in der Handkartierung nicht. "
-                    + "Anhalten: Steuerkreuz loslassen. Im Notfall: Not-Halt am Roboter."
-            )
-            .font(.subheadline.weight(.bold))
-            .foregroundStyle(RobotPalette.text)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RobotPalette.dangerDark)
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(RobotPalette.danger, lineWidth: 2)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 
     private var safetyFootnote: some View {
@@ -934,7 +909,10 @@ private struct HandMappingCard: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Label(
-                "Kartierdienst nicht erreichbar – der App-Betrieb am Roboter läuft nicht.",
+                mapController.mappingServiceDetected
+                    ? "Keine Verbindung zum Kartierdienst – die Kartierung kann weiterlaufen. "
+                        + "Anhalten: Steuerkreuz loslassen; im Notfall Not-Halt am Roboter."
+                    : "Kartierdienst nicht erreichbar – läuft der App-Betrieb am Roboter?",
                 systemImage: "wifi.slash"
             )
             .font(.caption)
@@ -994,7 +972,7 @@ private struct HandMappingCard: View {
             Text("Vor dem Start bestätigen")
                 .font(.caption.weight(.semibold))
             Toggle(isOn: $confirmsStandingStill) {
-                Text("Amadeus steht still und wird bis „Bereit zum Fahren“ nicht bewegt.")
+                Text("Amadeus steht still und wird nicht bewegt, bis „Bereit zum Fahren“ bzw. „Bereit (ohne Antrieb)“ erscheint.")
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1086,7 +1064,7 @@ private struct HandMappingCard: View {
             return "startet"
         case .mapping:
             guard status.readyToDrive else { return "NICHT BEREIT" }
-            return status.driveEnabled ? "Bereit zum Fahren" : "kartiert"
+            return status.driveEnabled ? "Bereit zum Fahren" : "Bereit (ohne Antrieb)"
         case .saving:
             return "speichert"
         case .stopping:

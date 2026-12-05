@@ -108,27 +108,37 @@ kein `/joy`).
 - Ein Knopf erscheint nur, wenn der letzte Status höchstens 6 s alt ist, der
   Dienst den Befehl in `erlaubt` anbietet und keine eigene Anfrage offen ist
   (`MappingServiceClientPolicy`). Ohne Status: „Kartierdienst nicht
-  erreichbar – der App-Betrieb am Roboter läuft nicht.“ Ist der Status älter,
-  zeigt die App die Uhrzeit der letzten Meldung und sperrt die Knöpfe.
+  erreichbar – läuft der App-Betrieb am Roboter?“; hatte sich der Dienst schon
+  gemeldet und ist nur die Verbindung weg: „Keine Verbindung zum Kartierdienst –
+  die Kartierung kann weiterlaufen …“. Ist der Status älter, zeigt die App die
+  Uhrzeit der letzten Meldung und sperrt die Knöpfe. Der Kartierdienst meldet
+  sich auch während langer Schritte etwa alle 2–3 s.
 - **Wohnung kartografieren** verlangt drei ausdrückliche Bestätigungen:
-  Amadeus steht still und wird bis „Bereit zum Fahren“ nicht bewegt; der
+  Amadeus steht still und wird nicht bewegt, bis „Bereit zum Fahren“ bzw.
+  „Bereit (ohne Antrieb)“ erscheint; der
   Not-Halt am Roboter ist gelöst und in Reichweite; der DualShock ist
   eingeschaltet. Erst „Bestätigen“ sendet `starten` mit `steht_still: true`;
   kein anderer Befehl trägt dieses Feld. **Fertig – Karte speichern** und
   **Abbrechen** (ohne Speichern) fragen ebenfalls nach; **Karte schließen**
   beendet „Karte ansehen“.
 - Jede Anfrage trägt `request_id` `ios-kartierung-<uuid>`. Die Antwort kommt
-  im Status unter `antwort`. Nach 12 s ohne Antwort oder nach einem
-  Verbindungsende zeigt die App „unbekannt“ und wiederholt nichts; eine
-  spätere Antwort mit derselben `request_id` wird noch angezeigt.
-- Hat sich der Kartierdienst auf der Kartenverbindung gemeldet (auch wenn
-  sein Status gerade veraltet ist; nach einem Wiederverbinden, bis er 6 s lang
-  schweigt), ersetzt die App den NOT-AUS-Bereich im Reiter **Karte** durch den
-  Hinweis: „Der
-  NOT-AUS-Knopf der App wirkt in der Handkartierung nicht. Anhalten:
-  Steuerkreuz loslassen. Im Notfall: Not-Halt am Roboter.“ In der
-  Handkartierung läuft kein Sicherheitsknoten, der die NOT-AUS-Anforderung
-  empfangen würde. Der Reiter **Steuerung** ist davon unberührt.
+  im Status unter `antwort`, erst nach dem ganzen Schritt. Die App wartet je
+  Befehl so lange, wie der Dienst höchstens braucht (Starten 100 s, Fertig
+  180 s, Abbrechen und Karte schließen 45 s). Danach oder nach einem
+  Verbindungsende (auch über „Erneut“) zeigt sie „unbekannt“ und wiederholt
+  nichts; eine spätere Antwort mit derselben `request_id` wird noch angezeigt.
+- Während der Dienst kartiert (startet bis stellt bereit), ist „Karte für
+  Räume speichern“ gesperrt; dann speichert nur „Fertig“.
+- **NOT-AUS:** In der Handkartierung läuft kein Sicherheitsknoten, und die
+  begrenzte Verbindung nimmt die NOT-AUS-Anforderung nicht an. Die App zeigt
+  den NOT-AUS-Knopf deshalb in beiden Reitern nur, wenn sich auf der
+  Steuerverbindung der Sicherheitsknoten gemeldet hat (`/safety/estop`,
+  `RobotController.estopReceiverSeen`, bis zum Verbindungsende). Sonst, und im
+  Reiter **Karte** auch, sobald sich der Kartierdienst gemeldet hat, steht dort
+  der Hinweis: „Der NOT-AUS-Knopf der App wirkt hier nicht: Kein
+  Sicherheitsknoten empfängt ihn (so in der Handkartierung). Anhalten:
+  Steuerkreuz loslassen. Im Notfall: Not-Halt am Roboter.“ Ohne Verbindung
+  bleibt der Knopf wie bisher gesperrt sichtbar.
 - Nach „Fertig“ stellt der Dienst die gespeicherte Karte bereit; danach
   gelten Karte und Raumeditor wie oben beschrieben.
 - Der Python-Mock bildet den Kartierdienst nicht nach; die App zeigt dort

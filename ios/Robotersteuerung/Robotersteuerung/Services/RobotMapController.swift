@@ -323,11 +323,9 @@ final class RobotMapController: NSObject, ObservableObject {
         mapSaveTimeoutTask?.cancel()
         mapSaveTimeoutTask = nil
         pendingMapSaveRequestID = nil
-        mappingServiceRequestTimeoutTask?.cancel()
-        mappingServiceRequestTimeoutTask = nil
-        pendingMappingServiceRequestID = nil
-        unresolvedMappingServiceRequestID = nil
-        mappingServiceRequestState = .idle
+        // Eine offene oder unbeantwortete Anfrage an den Kartierdienst bleibt
+        // erhalten: closeCurrentSocket macht sie „unbekannt“, eine spätere
+        // Antwort mit derselben request_id wird noch angezeigt.
         cancelReconnect()
         openConnection()
     }
@@ -379,7 +377,7 @@ final class RobotMapController: NSObject, ObservableObject {
     // keinen Fahrbefehl, kein /cmd_vel und kein /joy.
 
     /// `starten` nur, nachdem der Mensch bestätigt hat, dass Amadeus
-    /// stillsteht und bis „Bereit zum Fahren“ nicht bewegt wird.
+    /// stillsteht und nicht bewegt wird, bis der Dienst „Bereit“ meldet.
     func requestMappingStart(confirmedStandingStill: Bool) {
         // Eine Anfrage zur Zeit; eine offene bleibt angezeigt.
         guard !mappingServiceRequestIsPending else { return }
@@ -434,7 +432,7 @@ final class RobotMapController: NSObject, ObservableObject {
         pendingMappingServiceRequestID = requestID
         unresolvedMappingServiceRequestID = nil
         mappingServiceRequestState = .pending(command)
-        startMappingServiceRequestTimeout(requestID: requestID)
+        startMappingServiceRequestTimeout(requestID: requestID, command: command)
 
         Task { [weak self, task, frame, requestID] in
             do {
@@ -1271,13 +1269,15 @@ final class RobotMapController: NSObject, ObservableObject {
         }
     }
 
-    private func startMappingServiceRequestTimeout(requestID: String) {
+    private func startMappingServiceRequestTimeout(
+        requestID: String,
+        command: MappingServiceCommand
+    ) {
+        let seconds = MappingServiceClientPolicy.responseTimeoutSeconds(for: command)
         mappingServiceRequestTimeoutTask?.cancel()
         mappingServiceRequestTimeoutTask = Task { [weak self] in
             do {
-                try await Task.sleep(
-                    nanoseconds: MappingServiceClientPolicy.responseTimeoutNanoseconds
-                )
+                try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
             } catch {
                 return
             }
@@ -1290,7 +1290,7 @@ final class RobotMapController: NSObject, ObservableObject {
             self.unresolvedMappingServiceRequestID = requestID
             self.mappingServiceRequestTimeoutTask = nil
             self.mappingServiceRequestState = .statusUnknown(
-                "Keine Antwort des Kartierdienstes innerhalb von 12 Sekunden. Nichts wird "
+                "Keine Antwort des Kartierdienstes innerhalb von \(seconds) Sekunden. Nichts wird "
                     + "automatisch wiederholt; maßgeblich ist der angezeigte Zustand."
             )
         }

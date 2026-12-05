@@ -1248,7 +1248,23 @@ enum MappingServiceClientPolicy {
     /// Höchstes Alter des letzten Status, damit ein Knopf aktiv ist. Der
     /// Kartierdienst meldet sich etwa alle 2 s.
     static let statusFreshnessInterval: TimeInterval = 6
-    static let responseTimeoutNanoseconds: UInt64 = 12_000_000_000
+
+    /// Wie lange die App auf die Antwort zu einem Befehl wartet. Der
+    /// Kartierdienst antwortet erst nach dem ganzen Schritt: „starten“ bis
+    /// etwa 90 s (Karte schließen bis 30 s, Prüfungen und Start bis 60 s),
+    /// „fertig“ bis etwa 150 s (Speichern bis 60 s, Beenden bis 30 s, Karte
+    /// bereitstellen bis 60 s). Ob er lebt, zeigt unabhängig davon die
+    /// Frische des Status (6 s).
+    static func responseTimeoutSeconds(for command: MappingServiceCommand) -> Int {
+        switch command {
+        case .start:
+            return 100
+        case .finish:
+            return 180
+        case .abort, .closeMap, .status:
+            return 45
+        }
+    }
 
     static func isStatusFresh(receivedAt: Date?, now: Date) -> Bool {
         guard let receivedAt else { return false }
