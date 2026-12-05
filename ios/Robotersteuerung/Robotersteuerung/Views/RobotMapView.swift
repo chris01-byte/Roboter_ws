@@ -238,6 +238,10 @@ struct RobotMapView: View {
             .buttonStyle(.borderedProminent)
             .tint(RobotPalette.accent)
             .disabled(mapController.mapSaveState.isPending)
+        } else if mapController.manualMapSaveBlockedByMappingService {
+            Text("Während der Kartierung speichert „Fertig – Karte speichern“ die Karte.")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.muted)
         }
 
         if let room = selectedRoom {
@@ -551,8 +555,9 @@ struct RobotMapView: View {
     @ViewBuilder
     private var emergencySection: some View {
         // In der Handkartierung läuft kein Sicherheitsknoten: Der NOT-AUS-Knopf
-        // der App hätte keinen Empfänger. Sobald sich der Kartierdienst auf
-        // dieser Verbindung gemeldet hat, steht hier deshalb nur der Hinweis.
+        // der App hätte keinen Empfänger. Hat sich der Kartierdienst auf der
+        // Kartenverbindung gemeldet (auch wenn sein Status gerade veraltet ist),
+        // steht hier deshalb nur der Hinweis (siehe mappingServiceDetected).
         if mapController.mappingServiceDetected {
             handMappingStopNotice
         } else {

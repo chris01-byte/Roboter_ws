@@ -121,8 +121,10 @@ kein `/joy`).
   im Status unter `antwort`. Nach 12 s ohne Antwort oder nach einem
   Verbindungsende zeigt die App „unbekannt“ und wiederholt nichts; eine
   spätere Antwort mit derselben `request_id` wird noch angezeigt.
-- Hat sich der Kartierdienst auf der Kartenverbindung gemeldet, ersetzt die
-  App den NOT-AUS-Bereich im Reiter **Karte** durch den Hinweis: „Der
+- Hat sich der Kartierdienst auf der Kartenverbindung gemeldet (auch wenn
+  sein Status gerade veraltet ist; nach einem Wiederverbinden, bis er 6 s lang
+  schweigt), ersetzt die App den NOT-AUS-Bereich im Reiter **Karte** durch den
+  Hinweis: „Der
   NOT-AUS-Knopf der App wirkt in der Handkartierung nicht. Anhalten:
   Steuerkreuz loslassen. Im Notfall: Not-Halt am Roboter.“ In der
   Handkartierung läuft kein Sicherheitsknoten, der die NOT-AUS-Anforderung

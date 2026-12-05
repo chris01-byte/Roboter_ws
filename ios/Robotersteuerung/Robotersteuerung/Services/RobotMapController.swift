@@ -192,7 +192,12 @@ final class RobotMapController: NSObject, ObservableObject {
             semanticStatus: semanticStatus,
             saveIsPending: pendingMapSaveRequestID != nil || mapSaveState.isPending,
             previousSaveResultIsUnknown: mapSaveResultIsUnknown
-        )
+        ) && !manualMapSaveBlockedByMappingService
+    }
+
+    /// Während der Kartierdienst kartiert, speichert nur „Fertig“.
+    var manualMapSaveBlockedByMappingService: Bool {
+        MappingServiceClientPolicy.blocksManualMapSave(status: mappingServiceStatus)
     }
 
     var mappingServiceRequestIsPending: Bool {

@@ -452,6 +452,21 @@ struct RobotMapProtocolTests {
     }
 
     @Test
+    func manualMapSaveIsBlockedWhileMappingServiceIsBusy() throws {
+        #expect(!MappingServiceClientPolicy.blocksManualMapSave(status: nil))
+        var inner = mappingServiceInner()
+        for state in MappingServiceState.allCases {
+            inner["zustand"] = state.rawValue
+            let status = try #require(MapRosbridgeProtocol.decodeMappingServiceStatus(
+                from: try stringTopicFrame(topic: "/kartierdienst/status_json", inner: inner)
+            ))
+            let busy = [MappingServiceState.starting, .mapping, .saving, .stopping, .providingMap]
+                .contains(state)
+            #expect(MappingServiceClientPolicy.blocksManualMapSave(status: status) == busy)
+        }
+    }
+
+    @Test
     func mappingServiceButtonsStayLockedWhileOwnRequestIsPending() throws {
         let now = Date(timeIntervalSinceReferenceDate: 3_000)
         let all = try mappingServiceStatus(allowed: [.start, .finish, .abort, .closeMap])

@@ -1275,6 +1275,20 @@ enum MappingServiceClientPolicy {
         return status.allowed.contains(command)
     }
 
+    /// Zustände, in denen der Kartierdienst eine Sitzung startet, führt oder
+    /// beendet. Dann speichert nur „Fertig“ die Karte; „Karte für Räume
+    /// speichern“ würde eine zusätzliche Fassung der wachsenden Karte anlegen.
+    static let busyStates: Set<MappingServiceState> = [
+        .starting, .mapping, .saving, .stopping, .providingMap,
+    ]
+
+    /// `true`, solange der zuletzt gemeldete Zustand (auch ein veralteter)
+    /// eine laufende Kartierung ist.
+    static func blocksManualMapSave(status: MappingServiceStatus?) -> Bool {
+        guard let status else { return false }
+        return busyStates.contains(status.state)
+    }
+
     /// Die Antwort im Status, falls sie zur eigenen Anfrage gehört.
     static func answer(
         for requestID: String?,
