@@ -1,5 +1,24 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: K-0 ausgewertet – die Wohnung ist schon einmal von Hand
+kartiert worden** (Archiv [20261205-k0-nachsehen](archiv/20261205-k0-nachsehen/);
+Jetson ab 09:39 auf `703b439`, nur gelesen):
+- **Wohnungskarte vom 24.08.2026** auf dem Jetson: Arbeitszimmer, Flur, Bad,
+  Küche, Wohnzimmer nacheinander in gut einer Stunde, mit berichtigtem
+  Laser und Radsensoren, 3 cm; Graph und Protokoll vorhanden. Die berichtigte
+  Fassung besteht die Kartenprüfung (115,97 m² frei, eine Kennzahl, kein
+  Gütebeleg; angesehen hat sie in diesem Projekt noch niemand). Räume gibt
+  es darauf keine.
+- **Alles Nötige ist installiert** (Fernbedienung, Verbindung zur App,
+  Kartenserver, `slam_toolbox`); alle installierten Stände haben die
+  berichtigte Laser-Richtung.
+- **Fernbedienung:** gekoppelt, aber Bluetooth am Jetson war aus und der
+  Controller nicht verbunden.
+- **Folge für das Konzept (0.4):** Die Kette Karte → App → Räume lässt sich
+  ohne Fahrt an der echten Wohnungskarte vom 24.08. zuerst prüfen (K-2
+  beginnt damit). Die Befehle von damals stehen nirgends im Klartext.
+**Kein offener Auftrag.**
+
 **02.12.2026 (abends): K-0 beauftragt, Entscheidung zu Fernbedienung und
 Nahbereichssensoren.** Christopher: „Totmannschalter und Nahbereichssensoren brauchen wir nicht. Handfahrt mit dem DualShock hat bisher gut funktioniert, habe ich die Taste los gelassen ist der Roboter auch gestoppt! Das verkomplizieren wir nicht weiter. Beginne nun mit K-0.“
 - Die Fernbedienung bleibt, wie sie ist (keine Totmann-Taste, Schnellgang
@@ -7,8 +26,7 @@ Nahbereichssensoren.** Christopher: „Totmannschalter und Nahbereichssensoren b
   Kollisionsmonitor (Konzept 0.3, Abschnitt 7 und 10).
 - Für den Funkabriss mit gedrückter Taste bleibt in K-2 eine kurze Probe
   ohne scharfen Antrieb und ohne neue Software; das Loslassen ist erprobt.
-- **Offener Auftrag: K-0** ([AUFTRAG.md](AUFTRAG.md)): Nachsehen am Jetson,
-  nur lesen.
+- Auftrag K-0 ausgeführt am 05.12.2026 (oben).
 
 **02.12.2026: Konzept als Entwurf 0.2, nichts gebaut, kein Auftrag.**
 Entscheidung des Projektinhabers vom 02.12.2026: automatisches Erkennen von
@@ -33,5 +51,7 @@ Halts; wie die Wohnungskarte vom August entstand.
 
 ## Genau ein nächster Schritt
 
-K-0 am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), nur lesen) und den
-Bericht `~/handkartierung_bericht_k0.md` hier auswerten.
+Der Projektinhaber entscheidet über K-1: zuerst den Teil ohne Fahrt bauen
+(Dauerteil mit App-Verbindung, Kartenspeicher und Raumspeicher; gespeicherte
+Karte bereitstellen), damit in K-2 die App die Wohnungskarte vom 24.08. zeigt
+und die Räume darauf benannt werden können; danach die Kartiersitzung.

@@ -2636,3 +2636,15 @@ Handfahrt wird mit dem Fahrauftrag festgehalten (K-3 Laborraum, K-4
 Wohnung). Offen und in K-2 kurz geprobt, ohne neue Software: ob der Empfang
 der Fernbedienung nach einem Funkabriss mit gedrückter Taste aufhört zu
 senden. Beauftragt ist K-0 (nur lesen).
+
+**Nachtrag 05.12.2026 – K-0 ausgewertet:** Die Erinnerung des Projektinhabers
+ist belegt: Am 24.08.2026 wurde die ganze Wohnung von Hand mit dem Laser
+kartiert (fünf Räume nacheinander in gut einer Stunde, Radsensoren, 3 cm;
+Karte, Graph und Protokoll unter
+`~/.local/share/amadeus/lidar_maps/wohnung_referenz_manuell_2026-08-24/` auf
+dem Jetson). Das war nach der Berichtigung der Laser-Drehrichtung; der
+Kreisel kam erst im September. Die berichtigte Fassung besteht die
+Kartenprüfung; Räume wurden darauf nie angelegt. Alle nötigen Pakete sind
+installiert, die Fernbedienung ist gekoppelt (Bluetooth war aus). Folge: Die
+Kette Karte → App → Räume wird zuerst ohne Fahrt an dieser Karte geprüft.
+Die Befehle von damals stehen weder im Repository noch im Shellverlauf.

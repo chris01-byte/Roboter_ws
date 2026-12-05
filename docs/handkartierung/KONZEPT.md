@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.3 · 02.12.2026 · nichts davon ist gebaut; beauftragt ist K-0 (nur lesen).**
+**Entwurf 0.4 · 05.12.2026 · nichts davon ist gebaut; K-0 ist ausgeführt, kein offener Auftrag.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -9,7 +9,8 @@ Projektinhabers.
 
 Fassung 0.2 enthält die Gegenprüfung vom 02.12.2026 (drei Durchgänge, 40
 Befunde; Abschnitt 14), Fassung 0.3 die Entscheidung des Projektinhabers zu
-Totmann-Taste und Nahbereichssensoren (Abschnitt 10).
+Totmann-Taste und Nahbereichssensoren (Abschnitt 10), Fassung 0.4 das
+Ergebnis von K-0 (Nachsehen am Jetson, 05.12.2026).
 
 ## 0. In Kürze
 
@@ -17,28 +18,31 @@ Totmann-Taste und Nahbereichssensoren (Abschnitt 10).
   Fernbedienung einmal durch die Wohnung fahren, am Ende „Fertig“ antippen,
   dann die Räume in der App benennen. Der Mensch zeigt den Weg, Amadeus
   misst nur; das hängt an keiner bestimmten Wohnung.
-- **Was am Roboter belegt ist** (alles August 2026, alles in einem Zimmer):
-  eine Karte aus dem Laser bei Handfahrt (14.08.), darauf ein benannter
-  Raum, das Wiederfinden nach einem Neustart und die Fahrt zu diesem Raum
-  (15./16.08., mit Handgriffen am Terminal); der Raumeditor der App an einer
-  Testkarte (14.08.).
+- **Was am Roboter belegt ist** (August 2026): **die ganze Wohnung von
+  Hand kartiert am 24.08.** (Arbeitszimmer, Flur, Bad, Küche, Wohnzimmer
+  nacheinander in gut einer Stunde, mit berichtigtem Laser, Radsensoren,
+  3 cm; die Küche danach neu gescannt und verworfen); in einem Zimmer eine
+  Handkarte (14.08.), darauf ein benannter Raum, das Wiederfinden nach einem
+  Neustart und die Fahrt zu diesem Raum (15./16.08., mit Handgriffen am
+  Terminal); der Raumeditor der App an einer Testkarte (14.08.). Karten,
+  Graphen und Protokolle liegen auf dem Jetson (K-0).
 - **Was fehlt:** Handfahrt und App sind nie zusammen gelaufen. Es gibt
   keinen Knopf, der eine Kartierung startet oder beendet, keine Position des
   Roboters auf der Karte in der App und keinen Start, der eine gespeicherte
   Karte samt Räumen ohne Fahrt bereitstellt.
-- **Zwei Dinge haben sich seit den Belegen geändert:** Am 16.08. wurde die
-  Drehrichtung des Lasers berichtigt (die Karte vom 14.08. entstand mit
-  gespiegeltem Laser), und gegen das Schwanken auf den Küchenfliesen wurde
-  der Kreisel HWT601 eingebaut. Mit berichtigtem Laser und Kreisel ist noch
-  nie von Hand kartiert worden.
+- **Seither geändert:** Gegen das Schwanken auf den Küchenfliesen wurde der
+  Kreisel HWT601 eingebaut; mit ihm ist noch nie von Hand kartiert worden.
+  Die Wohnungskarte vom 24.08. entstand ohne ihn. (Die Drehrichtung des
+  Lasers war am 16.08. berichtigt worden; nur die Zimmerkarte vom 14.08.
+  stammt von davor.)
 - **Räume benennen:** mit dem Bestand geht nur **danach**, auf der fertigen
   Karte. Vorschlag: so beginnen (Abschnitt 5).
 - **Entschieden (02.12.2026):** Fernbedienung wie bisher, ohne
   Totmann-Taste; keine Nahbereichssensoren. Der Projektinhaber: Taste
   losgelassen, Amadeus stand.
-- **Erster Schritt:** Nachsehen am Jetson, nur lesen (K-0, beauftragt am
-  02.12.2026). Karten und Protokolle der Wohnungsfahrten vom August liegen
-  nur dort.
+- **K-0 ausgeführt (05.12.2026):** alle nötigen Pakete sind installiert;
+  die Fernbedienung ist gekoppelt, Bluetooth war aber ausgeschaltet; auf der
+  Wohnungskarte gibt es noch keine Räume (Abschnitt 2.5).
 
 ## 1. Anlass und Entscheidung
 
@@ -85,12 +89,22 @@ Festgehalten:
 | Raumeditor der App (Fläche antippen, Name, Fahrziel) und Raumspeicher | App `Views/RobotMapView.swift`, `src/semantic_map_manager/` | 14.08.2026 mit iPhone und Jetson an der festen Testkarte: speichern, Raum anlegen, Neustart |
 | Raum auf der Handkarte, Wiederfinden, Fahrt zum Raum | `tools/kartierung/start_lidar_lokalisierung.sh`, `src/mission_manager/` | 15./16.08.2026 auf der Karte vom 14.08.: Raum „Arbeitszimmer“, drei Kaltstarts an derselben Stelle (höchstens 3 cm und 1° Streuung), Fahrt rund 1 m. Mit Handgriffen (Schwellwert der Kartendatei berichtigt, Raum von Hand neu gebunden); nie durch eine Tür |
 
-### 2.2 Was die Erinnerung des Projektinhabers stützt, aber nicht als Ablauf nachlesbar ist
+### 2.2 Was die Erinnerung des Projektinhabers stützt
 
-- Spätestens am 24.08.2026 gab es auf dem Jetson eine **Karte der Wohnung**
-  mit fortsetzbarem Graphen. Wann und mit welchen Befehlen sie entstand und
-  durch welche Türen gefahren wurde, steht in keinem Eintrag; Karten und
-  Protokolle „bleiben ausschließlich lokal“.
+- **Die Wohnungskarte vom 24.08.2026** (Ordner
+  `~/.local/share/amadeus/lidar_maps/wohnung_referenz_manuell_2026-08-24/`,
+  gefunden in K-0): Zwischenstände nach Räumen um 18:49 (Arbeitszimmer),
+  18:54 (Flur), 19:11 (Bad), 19:29 (Küche), 19:40 (Wohnzimmer), Endstand
+  19:45 mit fortsetzbarem Graphen (gut 300 MB) und Protokoll. Die für die
+  Navigation berichtigte Fassung (`final_nav.yaml`, 20:23) besteht die
+  Kartenprüfung: 437 × 575 Zellen bei 3 cm, 115,97 m² frei, 95,52 m²
+  unbekannt. Die freie Fläche ist eine Kennzahl, kein Beleg für die Güte;
+  angesehen hat die Karte in diesem Projekt noch niemand. Danach am selben
+  Abend der Nachscan der Küche (verworfen, 2.3). Dieselbe Karte wurde am
+  28.08. in den Kartenspeicher übernommen (`amadeus/…-0f8c38e2c9ad`); Räume
+  wurden darauf nie angelegt.
+- Die Befehle stehen weder im Repository noch im Shellverlauf des Jetson;
+  die Protokolle in den Kartenordnern wurden in K-0 nicht durchsucht.
 - **Nahbereichssensoren aus bei beaufsichtigter Fahrt** ist mehrfach belegt:
   Der Laser-Start enthält sie nicht, die Fernbedienung fährt dort direkt auf
   den Antrieb. Am 13./14.08. wurde „mit Not-Aus in der Hand“ ohne Schutz
@@ -100,8 +114,6 @@ Festgehalten:
 - Seit dem 14.08. verweigert `start_lidar_slam.sh` den Start mit scharfem
   Antrieb ohne laufenden Nahbereichsschutz, außer mit der Angabe
   `AMADEUS_OHNE_NAHBEREICH=1`, die bei jedem Aufruf neu zu setzen ist.
-- Die genauen Befehle der Läufe vom August stehen nicht im Repository. Was
-  in den Dateiköpfen steht, ist eine Anleitung, kein Protokoll.
 
 ### 2.3 Was nur Code ist oder fehlschlug
 
@@ -151,7 +163,9 @@ Dazu:
 - **Laser-Drehrichtung berichtigt (16.08.2026, abends).** Vorher war der
   Scan gespiegelt; `slam_toolbox` sah eine gemessene Drehung von −96,9° als
   etwa +97°. Die Handrunden vom 14.08. und die Läufe vom 15./16.08. stammen
-  von davor. Karte und Raum von damals taugen nicht als Vergleich.
+  von davor und taugen nicht als Vergleich; die Wohnungskarte vom 24.08.
+  entstand danach. In allen installierten Ständen auf dem Jetson ist die
+  Richtung berichtigt (K-0).
 - **Kreisel HWT601** für die Drehung (2.3); eigene Startdatei
   `slam_lidar_hwt601.launch.py`, die einen bestätigten Stillstand beim Start
   verlangt.
@@ -165,6 +179,37 @@ Dazu:
 - Welcher Softwarestand unter `~/roboter_ws/install` auf dem Jetson liegt,
   ist widersprüchlich dokumentiert; `start_lidar_slam.sh` lädt genau diesen
   Ordner.
+
+### 2.5 Ergebnis K-0 (Jetson, 05.12.2026, nur gelesen)
+
+Archiv: [archiv/20261205-k0-nachsehen](archiv/20261205-k0-nachsehen/).
+
+- **Karten:** Handkarten unter `~/.local/share/amadeus/lidar_maps/` (Zimmer
+  14.08.; Wohnung 24.08.; Küche Stop-and-go 25.08.; Stillstands-Kartierung
+  30.08. in mehreren Sitzungen, zuletzt „wohnung_stillstand_komplett“ mit
+  59,24 m² frei). Die mit `map_saver` gespeicherten Fassungen tragen
+  `free_thresh 0.25` und fallen in der Prüfung durch (unbekannt würde frei);
+  daneben liegen berichtigte `_nav`-Fassungen, die bestehen. Im
+  Kartenspeicher 23 Fassungen unter vier Namen (`amadeus` 17, `wohnung` 3,
+  zwei Testnamen 3), weit unter den Grenzen (100 je Name, 16 Namen).
+- **Räume:** nur auf den Zimmerkarten vom 14./15./17.08. („Arbeitszimmer“)
+  und an einer Testkarte; auf der Wohnungskarte keine.
+- **Fernbedienung:** „Wireless Controller“ gekoppelt und vertraut, nicht
+  verbunden; Bluetooth am Jetson „Powered: no“; kein `/dev/input/js*`. Der
+  Dienst `amadeus-dualshock-keepalive.service` ist eingerichtet und läuft
+  (nicht im Repository).
+- **Pakete:** `joy`, `teleop_twist_joy`, `rosbridge_server`,
+  `nav2_map_server`, `slam_toolbox` installiert, dazu das eigene
+  `slam_toolbox` unter `~/amadeus_slam_toolbox_ws`. Der zuletzt genutzte
+  Release (`kif8-20261123_2138`) enthält beide Laser-Startdateien,
+  Kartenspeicher und Raumspeicher. Geräte: `/dev/ttyUSB_BASE`,
+  `/dev/ttyUSB_HWT601`, LiDAR über CP210x.
+- **`~/roboter_ws`:** `main` `23928d9` (25.08.) mit 5 nicht eingecheckten
+  Dateien; Laser-Richtung berichtigt.
+- **Netzwerk:** `ROS_DOMAIN_ID=42`, CycloneDDS über die WLAN-Schnittstelle
+  mit zwei festen Gegenstellen und Multicast für die Suche,
+  `ROS_LOCALHOST_ONLY=0`.
+- **Shellverlauf:** nichts zum Kartieren (77 Zeilen).
 
 ## 3. Was fehlt
 
@@ -383,9 +428,9 @@ wird.
 
 | Stufe | Inhalt | Bewegung | Zeigt |
 |---|---|---|---|
-| **K-0** (beauftragt 02.12.2026) | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
+| **K-0** (ausgeführt 05.12.2026, 2.5) | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
 | **K-1** | Bauen und hier prüfen, soweit es ohne Jetson geht: Dauerteil, Kartiersitzung, Karte bereitstellen, eigene Einstellungen. Automatische Prüfung „speichern → bereitstellen → gleicher Fingerabdruck“ mit gespielten Daten. Verbindung zur App und Fernbedienung lassen sich hier nicht prüfen | keine | die Kette Kartierung → Kartenspeicher → Raumspeicher → Kartenserver |
-| **K-2** | Am Jetson ohne scharfen Antrieb: Dauerteil und Sitzung starten, die App zeigt die Karte, speichern, bereitstellen, Räume anlegen, Neustart. Kurze Probe Funkabriss der Fernbedienung (ohne neue Software); App-Verbindung nur mit den nötigen Themen. Last bei 3 cm und 1 cm, Position unter `slam_toolbox` | keine | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
+| **K-2** | Am Jetson ohne scharfen Antrieb: zuerst die Wohnungskarte vom 24.08. bereitstellen, die App zeigt sie, Christopher sieht sie an und benennt Räume, Neustart; dann Dauerteil und Sitzung starten, die App zeigt die wachsende Karte, speichern, bereitstellen, Räume anlegen, Neustart. Kurze Probe Funkabriss der Fernbedienung (ohne neue Software); App-Verbindung nur mit den nötigen Themen. Last bei 3 cm und 1 cm, Position unter `slam_toolbox` | keine | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
 | **K-3** | Handfahrt im Laborraum, mit eigener Freigabe. Zuerst der vorhandene Handweg mit Kreisel, danach die Kartiersitzung mit App; Karte ansehen und am Terminal prüfen, Raum benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
@@ -442,10 +487,11 @@ zugeschnitten ist.
 
 - Dieses Konzept stützt sich auf Lesen, nicht auf Läufe. Kein Teil davon ist
   mit dem heutigen Softwarestand am Roboter gelaufen.
-- Wie die Wohnungskarte vom August entstand, ob die Fernbedienung heute
-  gekoppelt ist und welcher Softwarestand installiert ist (K-0).
-- Handfahrt mit berichtigtem Laser und Kreisel; Verhalten der Fernbedienung
-  bei Funkabriss mit gedrückter Taste.
+- Ob die Wohnungskarte vom 24.08. gut ist (niemand hat sie angesehen) und
+  mit welchen Befehlen sie entstand.
+- Handfahrt mit Kreisel; Verhalten der Fernbedienung bei Funkabriss mit
+  gedrückter Taste; ob sich die Fernbedienung nach dem Einschalten von
+  Bluetooth wieder verbindet.
 - Gleicher Fingerabdruck nach dem Neuladen am echten Kartenserver; Position
   unter `slam_toolbox`; Last einer Wohnungskarte in App und Jetson.
 

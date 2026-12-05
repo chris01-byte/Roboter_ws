@@ -526,6 +526,15 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 05.12.2026, Handkartierung **K-0** (nur gelesen, ab 09:39, Stand
+`703b439`): kein Stack, kein `ros2`-Befehl, kein Build, nichts geändert,
+gelöscht oder gekoppelt. Neu am Jetson nur der Ordner `~/handkartierung_k0/`
+und der Bericht `~/handkartierung_bericht_k0.md`. Rückfall: beide löschen.
+Festgestellt (Einzelheiten in `docs/handkartierung/archiv/20261205-k0-nachsehen/`):
+Wohnungskarte vom 24.08.2026 unter `~/.local/share/amadeus/lidar_maps/`;
+alle installierten Stände mit berichtigter Laser-Richtung; Bluetooth
+ausgeschaltet, DualShock gekoppelt, nicht verbunden.
+
 Nachtrag 29.11.2026 (Nacht), ohne Jetson-Wirkung: **KI-R0S Teil B** fragt
 die KI auf dem KI-Rechner an gespeicherten Runden ohne und mit dem neuen
 Schalter `--tuer-ohne-nummer` (Vorgabe aus; nur ein Hinweis, gelangt nicht
