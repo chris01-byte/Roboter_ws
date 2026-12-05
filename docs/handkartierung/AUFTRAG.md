@@ -226,17 +226,21 @@ Christopher schreiben:
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/kif8.env; D=~/handkartierung_k3
-nohup python3 tools/kartierung/kartiersitzung.py --fahrbefehle 90 > "$D/fahrbefehle.txt" 2>&1 < /dev/null &
+nohup python3 tools/kartierung/kartiersitzung.py --fahrbefehle 240 > "$D/fahrbefehle.txt" 2>&1 < /dev/null &
 ```
 
-**C:** „Jetzt die Anfahrprobe, Not-Halt in Reichweite:
+**C:** „Jetzt gleich die Anfahrprobe, Not-Halt in Reichweite:
 1. Steuerkreuz ‚hoch‘ etwa 2 Sekunden halten, dann loslassen. Amadeus soll
-   langsam anfahren und beim Loslassen sofort stehen.
+   langsam anfahren (sanfte Anfahrrampe) und beim Loslassen nach wenigen
+   Zentimetern stehen.
 2. Einmal kurz ‚links‘ und einmal kurz ‚rechts‘ drehen, jeweils loslassen.
-Schreib, was Amadeus gemacht hat (fährt an? steht sofort?). Wenn etwas
-anders ist: Not-Halt drücken und ‚Stopp‘ schreiben.“
+Wichtig für die ganze Fahrt: immer nur eine Richtung drücken; zum Wechseln
+das Steuerkreuz ganz loslassen (gehst du von schräg nur auf ‚hoch‘ zurück,
+dreht Amadeus weiter). Macht Amadeus etwas anderes als gedrückt: ganz
+loslassen; hält er dann nicht: Not-Halt drücken und ‚Stopp‘ schreiben.
+Schreib, was Amadeus gemacht hat (fährt an? steht beim Loslassen?).“
 
-Nach seiner Antwort warten, bis die Beobachtung nach 90 s endet, dann:
+Nach seiner Antwort warten, bis die Beobachtung nach 240 s endet, dann:
 
 ```bash
 D=~/handkartierung_k3; cat "$D/fahrbefehle.txt"
@@ -244,17 +248,23 @@ cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/kif8.env
 python3 tools/kartierung/kartiersitzung.py --zustand --mit-antrieb | tail -n 1
 ```
 
-Erwartet: Christopher bestätigt Anfahren und sofortiges Stehen; in der
-Tabelle Befehle ≠ 0 nur während „hoch/links/rechts“, danach ein Nullbefehl
-und Ruhe; weiter BEREIT. Sonst: Schritt 9, berichten, Ende.
+Erwartet: Christopher bestätigt Anfahren und Stehen beim Loslassen; in der
+Tabelle „davon ≠ 0“ größer 0 nur in den Sekunden mit hoch/links/rechts,
+sonst 0 mit letztem Befehl +0,00 m/s, +0,00 rad/s. „Fahrbefehle“ und „/joy“
+laufen dabei durchgehend mit etwa 10 bis 22 je Sekunde weiter (die
+Fernbedienung wiederholt ihren Zustand, so gewollt); fallen beide auf 0, ist
+die Fernbedienung weg. Weiter BEREIT. Sonst: Schritt 9, berichten, Ende.
 
 ## Schritt 6 – Laborraum, Zwischenstand 1 (Nachricht D)
 
 **D:** „Die Probe ist gut. Jetzt bitte den Laborraum kartieren:
 - langsam an den Wänden entlang und einmal durch die Mitte; an Ecken kurz
   anhalten und drehen; rückwärts nur kurz;
-- du gehst mit und hast Amadeus immer im Blick;
-- steht in der App rot ‚Achtung …‘: anhalten und mir schreiben.
+- du gehst mit und hast Amadeus immer im Blick; aufs iPhone nur schauen,
+  wenn Amadeus steht (Steuerkreuz losgelassen);
+- immer nur eine Richtung, zum Wechseln ganz loslassen;
+- schau bei jedem Halt kurz in die App: steht dort rot ‚Achtung …‘, nicht
+  weiterfahren und mir schreiben.
 Wenn der Laborraum fertig ist: Amadeus anhalten, stehen lassen, die Karte in
 der App ansehen und schreiben ‚Labor fertig‘ und ob die Wände gerade und
 einfach aussehen (keine doppelten oder schiefen Wände).“
@@ -265,14 +275,19 @@ Nach seiner Antwort (Amadeus steht):
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/kif8.env; D=~/handkartierung_k3
 python3 tools/kartierung/kartiersitzung.py --zustand --mit-antrieb | tee "$D/zustand_labor.txt"
 python3 tools/kartierung/kartiersitzung.py --speichern | tee "$D/zwischenstand1.txt"
-ps -eo pid,pcpu,rss,etimes,args | grep '[a]sync_slam_toolbox_node' | cut -c1-80 | tee -a "$D/last.txt"
+ps -eo pid,pcpu,rss,etimes,args | grep '[a]sync_slam_toolbox_node' | sed "s|$HOME|~|g" | cut -c1-80 | tee -a "$D/last.txt"
 tail -n 6 "$D/beobachten.txt"
 ```
 
 Erwartet: BEREIT; „GESPEICHERT wohnung/…“ und „Die gespeicherte Fassung ist
 die Karte, die gerade gezeigt wird.“ (Zwischenstand 1; nur ein
-Sicherheitsnetz, Kartierdienst und Sitzung laufen weiter). Steht dort „nicht
-die gezeigte Karte“: Amadeus wurde bewegt; einmal wiederholen. Meldet
+Sicherheitsnetz, Kartierdienst und Sitzung laufen weiter). **Die Zeile
+„Weiter: Sitzung mit genau einem SIGINT beenden …“ gilt hier nicht: nichts
+beenden, nichts starten.** Steht dort „Hinweis: Die Karte hat sich um das
+Speichern herum verändert“ oder „NICHT GESPEICHERT …“: Amadeus stehen
+lassen, nach 10 s einmal wiederholen. Fehlt dann weiter „GESPEICHERT“ mit
+dem Satz oben: Nachricht „Bitte nicht fahren.“, Schritt 9, berichten, Ende
+(weiter nur nach gelungenem Zwischenstand). Meldet
 Christopher schiefe oder doppelte Wände: Nachricht „Bitte in der App
 ‚Abbrechen‘ (ohne Speichern) antippen.“, Schritt 9, berichten, Ende.
 
@@ -282,7 +297,10 @@ Christopher schiefe oder doppelte Wände: Nachricht „Bitte in der App
 und den Flur, **Küche und Bad noch nicht**:
 - Türen langsam und mittig durchfahren, du gehst mit;
 - jeden Raum wie das Labor: an den Wänden entlang, einmal durch die Mitte;
-- zwischendurch kurz in der App auf die Karte schauen.
+- zwischendurch anhalten (Steuerkreuz loslassen) und erst dann kurz in der
+  App auf die Karte schauen; Amadeus immer im Blick;
+- in der App erscheint vielleicht ‚Raum hinzufügen‘: bitte noch keine Räume
+  anlegen, das kommt erst nach ‚Fertig‘.
 Wenn alles außer Küche und Bad erfasst ist: anhalten, stehen lassen, Karte
 ansehen und schreiben ‚ohne Küche und Bad fertig‘ und wie sie aussieht.“
 
@@ -292,7 +310,7 @@ Nach seiner Antwort (Amadeus steht):
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/kif8.env; D=~/handkartierung_k3
 python3 tools/kartierung/kartiersitzung.py --zustand --mit-antrieb | tee "$D/zustand_raeume.txt"
 python3 tools/kartierung/kartiersitzung.py --speichern | tee "$D/zwischenstand2.txt"
-ps -eo pid,pcpu,rss,etimes,args | grep '[a]sync_slam_toolbox_node' | cut -c1-80 | tee -a "$D/last.txt"
+ps -eo pid,pcpu,rss,etimes,args | grep '[a]sync_slam_toolbox_node' | sed "s|$HOME|~|g" | cut -c1-80 | tee -a "$D/last.txt"
 tail -n 6 "$D/beobachten.txt"
 ```
 
