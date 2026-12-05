@@ -221,6 +221,7 @@ def welt_prozess(ordner: Path) -> int:
     tf_fest = tf2_ros.StaticTransformBroadcaster(antrieb)
     scan_pub = antrieb.create_publisher(LaserScan, '/scan', qos_profile_sensor_data)
     odom_pub = antrieb.create_publisher(Odometry, '/odom', 10)
+    rad_pub = antrieb.create_publisher(Odometry, '/fusion/hwt601/wheel_odom_raw', 10)
     joy_pub = joy.create_publisher(Joy, '/joy', 10)
     cmd_pub = teleop.create_publisher(Twist, '/cmd_vel', 10)
     kreisel_pub = kreisel.create_publisher(String, '/shadow/hwt601/status_json', 10)
@@ -277,6 +278,7 @@ def welt_prozess(ordner: Path) -> int:
         o.twist.twist.linear.x = float(welt.velocity[0])
         o.twist.twist.angular.z = float(welt.velocity[1])
         odom_pub.publish(o)
+        rad_pub.publish(o)                      # gespielte Radsensoren (Eingang des EKF)
 
     def scan():
         n = STRAHLEN[stand['scan'] % len(STRAHLEN)]

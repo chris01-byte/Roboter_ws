@@ -526,6 +526,17 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 05.12.2026, Handkartierung **K-2b** ausgeführt (ab 13:26, Stand
+`596583a`, ohne Antrieb, kein Build): Kartiersitzung mit `antrieb:=false`
+(nur `encoder_shadow_reader`, der sich nach 31 s sperrte: Modbus ohne
+Antwort), dann zweimal „Karte ansehen“; je ein SIGINT, nichts übrig.
+Tatsächliche Wirkung: neu `~/handkartierung_k2b/` (mit `make_k2b.py`), der
+Bericht, die Kartenfassung `wohnung/20261205T131724210798Z-24bf3ace009c` mit
+dem Raum „Labor“. Bluetooth war per `rfkill` gesperrt
+(`bluetoothctl power on` scheiterte); Christopher schaltete es selbst ein und
+für die Probe Funkabriss wieder aus, am Ende `Powered: no`. Rückfall: Raum in
+der App löschen, Ordner und Bericht löschen.
+
 Stand 05.12.2026, ohne Jetson-Wirkung: Auftrag **K-2b** (Handkartierung,
 ohne Antrieb, kein Build). Startet aus dem Arbeitsstand
 `src/robot_bringup/launch/kartiersitzung.launch.py` über ihren Pfad mit

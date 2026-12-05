@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HIER = Path(__file__).resolve().parent
 REPO = HIER.parents[1]
@@ -29,6 +30,12 @@ class Grundlage(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.proc = self.tmp / 'proc'
         self.proc.mkdir()
+        # Die erfundenen Prozessnummern dürfen nicht die eigene sein (laufende()
+        # lässt eigene PID und Eltern-PID aus; im Container sind PIDs klein).
+        for name in ('getpid', 'getppid'):
+            stellvertreter = mock.patch.object(os, name, return_value=4_000_000)
+            stellvertreter.start()
+            self.addCleanup(stellvertreter.stop)
         self.dev = self.tmp / 'dev'
         self.dev.mkdir()
         self.eingabe = self.dev / 'input'
@@ -103,7 +110,7 @@ def beobachtung(**aenderung):
          'joy_sender': [ks.JOY], 'joy_empfaenger': [ks.SENDER], 'sekunden': 5.0,
          'kreisel': {'ready': True, 'reason': 'shadow_yaw_bereit', 'latched_fault': None,
                      'bias': {'calibrated': True, 'reason': 'gyro_bias_eingefroren'}},
-         'scan_anzahl': 50, 'lage_anzahl': 150,
+         'scan_anzahl': 50, 'lage_anzahl': 150, 'rad_anzahl': 100,
          'karte': {'breite': 200, 'hoehe': 150, 'raster': ks.als_float32(0.03)},
          'karte_quellen': ['slam_toolbox'], 'tf_alter_s': 0.05, 'app': True,
          'kartenspeicher': 'ab' * 32}
@@ -156,6 +163,13 @@ class BewertungTest(unittest.TestCase):
         self.assertFalse(ks.bewerte(beobachtung(karte_quellen=['slam_toolbox',
                                                                'karte_ansehen_map_server']),
                                     True)[0])
+
+    def test_radsensoren_muessen_liefern(self):
+        # K-2b: Leser ohne Antwort vom Antrieb, /odom lief nur aus dem Kreisel weiter
+        bereit, zeilen = ks.bewerte(beobachtung(rad_anzahl=0), False)
+        self.assertFalse(bereit)
+        self.assertIn('Radsensoren /fusion/hwt601/wheel_odom_raw zu selten', zeilen[-1])
+        self.assertIn('RS485', zeilen[-1])
 
     def test_kreisel_muss_bereit_sein(self):
         bereit, zeilen = ks.bewerte(beobachtung(kreisel=None), True)

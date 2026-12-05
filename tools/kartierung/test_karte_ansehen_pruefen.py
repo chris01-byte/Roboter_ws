@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -56,6 +57,12 @@ class Grundlage(unittest.TestCase):
         self.raeume = self.tmp / 'heim/.local/share/amadeus/semantic_maps'
         self.proc = self.tmp / 'proc'
         self.proc.mkdir()
+        # Die erfundenen Prozessnummern dürfen nicht die eigene sein (laufende()
+        # lässt eigene PID und Eltern-PID aus; im Container sind PIDs klein).
+        for name in ('getpid', 'getppid'):
+            stellvertreter = mock.patch.object(os, name, return_value=4_000_000)
+            stellvertreter.start()
+            self.addCleanup(stellvertreter.stop)
 
     def tearDown(self):
         self._tmp.cleanup()

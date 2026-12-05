@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.7 · 05.12.2026 · gebaut sind „Karte ansehen“ (am Jetson geprüft, K-2a) und die Kartiersitzung (K-1 Teil B); beauftragt ist K-2b ohne Antrieb.**
+**Entwurf 0.8 · 05.12.2026 · gebaut und am Jetson ohne Fahrt geprüft: „Karte ansehen“ (K-2a) und die Kartiersitzung (K-2b); kein Auftrag.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -12,7 +12,9 @@ Befunde; Abschnitt 14), Fassung 0.3 die Entscheidung des Projektinhabers zu
 Totmann-Taste und Nahbereichssensoren (Abschnitt 10), Fassung 0.4 das
 Ergebnis von K-0 (Nachsehen am Jetson, 05.12.2026), Fassung 0.5 den
 gebauten Teil ohne Fahrt, Fassung 0.6 das Ergebnis von K-2a (Abschnitt 2.6),
-Fassung 0.7 die gebaute Kartiersitzung samt Gegenprüfung (Abschnitt 6 und 7).
+Fassung 0.7 die gebaute Kartiersitzung samt Gegenprüfung (Abschnitt 6 und 7),
+Fassung 0.8 das Ergebnis von K-2b und Christophers Wunsch nach einem Knopf
+in der App (Abschnitt 2.7 und 10).
 
 ## 0. In Kürze
 
@@ -49,6 +51,11 @@ Fassung 0.7 die gebaute Kartiersitzung samt Gegenprüfung (Abschnitt 6 und 7).
 - **K-2a ausgeführt (05.12.2026):** Die Kette Karte → App → Räume läuft am
   Jetson ohne Fahrt; die Wohnungskarte vom August taugt laut Christopher
   nicht. Die Wohnung wird neu kartiert, mit Kreisel (Abschnitt 2.6).
+- **K-2b ausgeführt (05.12.2026):** Die Kartiersitzung läuft am Jetson ohne
+  Antrieb, die App zeigt und speichert die Karte, ein Raum überlebt den
+  Neustart. Die Radsensoren antworteten nicht (Ursache offen); der
+  Funkabriss mit Bluetooth-Abschaltung endet mit einem Nullbefehl
+  (Abschnitt 2.7).
 
 ## 1. Anlass und Entscheidung
 
@@ -239,6 +246,29 @@ Archiv: [archiv/20261205-k2a-karte-in-app](archiv/20261205-k2a-karte-in-app/).
   brauchten die Nachhilfe nach 5 s. Beides endet sauber.
 - **Folge:** Die Wohnung wird neu von Hand kartiert, von Anfang an mit dem
   Kreisel. Die Kartiersitzung ist gebaut (K-1 Teil B, Abschnitt 6).
+
+### 2.7 Ergebnis K-2b (Jetson, 05.12.2026, ohne Antrieb)
+
+Archiv: [archiv/20261205-k2b-kartiersitzung-ohne-antrieb](archiv/20261205-k2b-kartiersitzung-ohne-antrieb/).
+
+- **Kette unter Humble:** 53 Tests; beide Proben „wie erwartet“ (das
+  gepatchte `slam_toolbox` aus dem Release `ap06-20261010T070231Z`, ohne
+  Lebenszyklus).
+- **Sitzung ohne Antrieb:** Netz vor dem Start frei; Laserstart und
+  `teleop_joy.yaml` der Umgebung gleich diesem Stand; nur der Leser der
+  Radsensoren lief. `--zustand` nach 46 s BEREIT. App verbunden; Christopher:
+  „gespeichert, ich sehe Arbeitszimmer“. Raum „Labor“ angelegt, nach dem
+  Neustart noch da und bearbeitbar.
+- **Radsensoren:** Der Antrieb antwortete über RS485 nicht („No response
+  received“), der Leser sperrte sich nach 31 s; `/odom` lief nur aus dem
+  Kreisel weiter, `--zustand` meldete trotzdem BEREIT. Jetzt prüft
+  `--zustand` den Eingang der Radsensoren mit. Ursache offen.
+- **Funkabriss:** Bluetooth am Jetson ausgeschaltet, während „hoch“ gehalten
+  wurde: Befehle bis zum Abriss, dann ein Nullbefehl, danach nichts. Der
+  DualShock ließ sich mit der PS-Taste nicht ausschalten. Ein echter Abriss
+  durch Entfernung oder Wände ist nicht geprüft.
+- **Bluetooth** war per `rfkill` gesperrt; `bluetoothctl power on` schlug
+  fehl; Christopher schaltete es selbst ein.
 
 ## 3. Was fehlt
 
@@ -436,7 +466,11 @@ einem Funkabriss mit gedrückter Taste aufhört zu senden, steht nirgends. In
 K-2 gibt es dazu eine kurze Probe ohne scharfen Antrieb (Taste halten,
 Fernbedienung ausschalten, schauen, ob die Fahrbefehle aufhören), ohne neue
 Software. Das Ergebnis wird berichtet; was daraus folgt, entscheidet der
-Projektinhaber.
+Projektinhaber. *K-2b (05.12.2026):* Bluetooth am Jetson ausgeschaltet, während
+„hoch“ gehalten wurde: Die Befehle endeten in derselben Sekunde mit einem
+Nullbefehl. Ein Abriss durch Entfernung (Bluetooth hält die Verbindung dann
+eine Weile) ist nicht geprüft; bis dahin würde der letzte Befehl
+wiederholt.
 
 **Netzwerk.** Die Verbindung zur App ist offen: ohne Anmeldung, ohne
 Verschlüsselung, ohne Themenliste. Der Antrieb nimmt jeden Sender an; auch
@@ -505,7 +539,7 @@ wird.
 |---|---|---|---|
 | **K-0** (ausgeführt 05.12.2026, 2.5) | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
 | **K-1** | **Teil A gebaut 05.12.2026** (ohne Fahrt): `app_dienste.launch.py` (Dauerteil), `karte_ansehen.launch.py` (Karte bereitstellen), Vorprüfung `karte_ansehen_pruefen.py`, Startskript `start_karte_ansehen.sh`, Probe `karte_ansehen_probe.py`; hier mit echtem Kartenserver (Jazzy) geprüft, am Jetson unter Humble (K-2a). **Teil B gebaut 05.12.2026** (Abschnitt 6): `kartiersitzung.launch.py`, Einstellung 3 cm, Startskript, Werkzeug `kartiersitzung.py`, Probe mit gespielten Geräten und echtem `slam_toolbox` „kartieren → speichern → bereitstellen → gleicher Fingerabdruck“ (hier unter Jazzy bestanden); gegengeprüft (drei Blickwinkel, neun echte Befunde behoben). Verbindung zur App und Fernbedienung lassen sich hier nicht prüfen | keine | die Kette Kartierung → Kartenspeicher → Raumspeicher → Kartenserver |
-| **K-2** | Am Jetson ohne scharfen Antrieb: **K-2a (ausgeführt 05.12.2026, 2.6):** Probe unter Humble bestanden; die Wohnungskarte vom 24.08. bereitgestellt, App verbunden; laut Christopher keine richtige Wohnungskarte, keine Räume angelegt. **K-2b (beauftragt 05.12.2026):** Proben unter Humble, Sitzung ohne Antrieb starten, `--zustand` BEREIT, die App zeigt die Karte und speichert sie, kurze Probe Funkabriss (ohne neue Software), bereitstellen, Raum anlegen, Neustart. Last nur im Stand; Last bei 1 cm erst während einer Fahrt sinnvoll. **Vor K-3:** App-Verbindung auf die nötigen Themen begrenzen (eigene Änderung, Bereich Netzwerk); bis dahin fährt die Sitzung nur ohne App | keine | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
+| **K-2** | Am Jetson ohne scharfen Antrieb: **K-2a (ausgeführt 05.12.2026, 2.6):** Probe unter Humble bestanden; die Wohnungskarte vom 24.08. bereitgestellt, App verbunden; laut Christopher keine richtige Wohnungskarte, keine Räume angelegt. **K-2b (ausgeführt 05.12.2026, 2.7):** Proben unter Humble bestanden, Sitzung ohne Antrieb BEREIT, App zeigt und speichert die Karte, Raum „Labor“ überlebt den Neustart; Funkabriss per Bluetooth-Abschaltung endet mit Nullbefehl; Radsensoren antworteten nicht (Prüfung ergänzt). Last bei 1 cm erst während einer Fahrt sinnvoll. **Vor K-3:** App-Verbindung auf die nötigen Themen begrenzen (eigene Änderung, Bereich Netzwerk); bis dahin fährt die Sitzung nur ohne App | keine | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
 | **K-3** | Handfahrt im Laborraum, mit eigener Freigabe. Zuerst der vorhandene Handweg mit Kreisel, danach die Kartiersitzung mit App; Karte ansehen und am Terminal prüfen, Raum benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
@@ -523,7 +557,13 @@ zugeschnitten ist.
    Fahrauftrag festgehalten (K-3 Laborraum, K-4 Wohnung).
 2. **Darf die App den Antrieb scharf starten,** oder startet man am Roboter
    und die App begleitet nur? Vorschlag der Stufen: bis K-4 Start am Jetson,
-   ab K-5 aus der App.
+   ab K-5 aus der App. *Wunsch des Projektinhabers (05.12.2026):* „Ich brauche
+   dann in der App einen Button/Funktion, wo ich dann halt dem Roboter sagen
+   will, jetzt möchte ich die Wohnung erkunden mit meinem DualShock und er
+   soll eine Karte dabei aufnehmen.“ Vorschlag: den Knopf vor der ersten
+   Fahrt bauen (Kartierdienst, der nur startet und beendet; Begrenzung der
+   App-Verbindung; Knopf in der App), zuerst ohne Antrieb prüfen. Offen, ob
+   er so vorgezogen wird.
 3. **Totmann-Taste: entschieden (02.12.2026),** bleibt aus; die
    Fernbedienung bleibt, wie sie ist.
 4. **Räume danach benennen** (Vorschlag) oder „Hier ist: Küche“ früh
@@ -560,17 +600,18 @@ zugeschnitten ist.
 
 ## 13. Nicht geprüft
 
-- Am Roboter gelaufen ist nur der Teil ohne Fahrt (K-2a); keine Fahrt mit
-  dem heutigen Softwarestand.
+- Am Roboter gelaufen ist nur der Teil ohne Fahrt (K-2a, K-2b); keine Fahrt
+  mit dem heutigen Softwarestand.
 - Woran die Wohnungskarte vom 24.08. scheitert und mit welchen Befehlen sie
   entstand.
-- Handfahrt mit Kreisel; Verhalten der Fernbedienung bei Funkabriss mit
-  gedrückter Taste; ob sich die Fernbedienung nach dem Einschalten von
-  Bluetooth wieder verbindet.
+- Handfahrt mit Kreisel; ob sich die Fernbedienung nach dem Einschalten von
+  Bluetooth von selbst wieder verbindet (in K-2b schaltete Christopher
+  Bluetooth von Hand ein).
 - Räume an einer echten Karte über einen Neustart (nur in der Probe);
   Position unter `slam_toolbox`; Last einer Wohnungskarte in App und Jetson.
-- Die Kartiersitzung am Jetson (K-2b); wie lange der Kreisel nach dem Start
-  braucht; was `joy_node` bei einem Funkabriss sendet.
+- Die Kartiersitzung mit Antrieb; ob der Antrieb über RS485 antwortet, wenn
+  sein Strom an ist; ein echter Funkabriss durch Entfernung; wie lange der
+  Kreisel genau braucht (K-2b: höchstens 46 s).
 - Ob die Werte aus dem Selbstheilungsbetrieb (Knotenabstand, Ringschluss)
   bei einer Handfahrt durch die Wohnung taugen; gemessen sind sie nur in der
   Simulation und bei autonomer Fahrt (SH-3).

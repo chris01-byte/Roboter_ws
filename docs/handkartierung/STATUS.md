@@ -1,5 +1,39 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: K-2b ausgewertet – die Kartiersitzung läuft am Jetson ohne
+Antrieb; Raum an einer echten Karte überlebt den Neustart; die Radsensoren
+lieferten nichts** (Archiv [20261205-k2b-kartiersitzung-ohne-antrieb](archiv/20261205-k2b-kartiersitzung-ohne-antrieb/);
+Jetson ab 13:26 auf `596583a`, Amadeus fuhr nicht):
+- **Unter Humble:** 53 Tests, beide Proben „wie erwartet“ (das gepatchte
+  `slam_toolbox` ohne Lebenszyklus), SIGTERM-Nachhilfe überall 0.
+- **Sitzung ohne Antrieb:** Netz frei, Release-Dateien gleich diesem Stand,
+  nur der Leser der Radsensoren lief, nicht der Antrieb. `--zustand` nach
+  46 s BEREIT (Fernbedienung einzige Quelle, `/cmd_vel` ohne Empfänger,
+  Kreisel bereit, Karte 3 cm).
+- **App:** Christopher: „gespeichert, ich sehe Arbeitszimmer“; die App
+  speicherte die Laborkarte unter `wohnung`.
+- **Raum „Labor“** auf dieser Karte angelegt, nach dem Neustart noch da und
+  bearbeitbar (offene Frage aus K-2a beantwortet).
+- **Befund Radsensoren:** Der Antrieb antwortete über RS485 nicht („No
+  response received“, Leser nach 31 s gesperrt); `--zustand` meldete
+  trotzdem BEREIT, weil `/odom` auch nur aus dem Kreisel kommt. Jetzt prüft
+  `--zustand` den Eingang der Radsensoren mit (Probe hier „wie erwartet“,
+  Radsensoren 50/s; ein Test für den Fall „liefern nichts“). Ursache offen
+  (Strom des Antriebs aus?).
+- **Funkabriss:** DualShock ließ sich nicht ausschalten; Christopher schaltete
+  Bluetooth am Jetson aus, während er „hoch“ hielt: Befehle bis zum Abriss,
+  dann ein Nullbefehl, danach nichts mehr. Ein echter Abriss durch
+  Entfernung ist nicht geprüft (Bluetooth kann die Verbindung eine Weile
+  halten und so lange den letzten Befehl wiederholen).
+- **Bluetooth** war am Jetson per `rfkill` gesperrt; Christopher schaltete es
+  selbst ein, am Ende wieder aus.
+- **Wunsch Christophers (vor K-2b):** „Ich brauche dann in der App einen
+  Button/Funktion, wo ich dann halt dem Roboter sagen will, jetzt möchte ich
+  die Wohnung erkunden mit meinem DualShock und er soll eine Karte dabei
+  aufnehmen.“ Vorschlag: den Knopf vor der ersten Fahrt bauen; seine
+  Antwort steht aus.
+**Kein offener Auftrag.**
+
 **05.12.2026: K-1 Teil B gebaut – die Kartiersitzung (Handfahrt mit dem
 DualShock, 3 cm), gegengeprüft; beauftragt ist K-2b ohne Antrieb.** Auf
 Christophers „ja baue sie so wie du vorgeschlagen hast!“. Nur vorhandene
@@ -44,7 +78,7 @@ Teile, bestehende Startdateien unverändert:
   `bash -n`.
 - **Nicht geprüft:** alles am Jetson; Fernbedienung, Kreisel, App; Werte
   für eine Handfahrt durch die Wohnung.
-**Offener Auftrag: K-2b** ([AUFTRAG.md](AUFTRAG.md)): am Jetson ohne Antrieb.
+Auftrag K-2b ausgeführt am 05.12.2026 (oben).
 
 **05.12.2026: K-2a ausgewertet – die Kette läuft am Jetson, die Augustkarte
 taugt nicht** (Archiv [20261205-k2a-karte-in-app](archiv/20261205-k2a-karte-in-app/);
@@ -142,17 +176,19 @@ kartografieren“ in der App ([KONZEPT.md](KONZEPT.md), MASTERPLAN §11).
 
 ## Was nicht geprüft ist
 
-Die Kartiersitzung am Jetson; Handfahrt mit Kreisel und mit dem heutigen
-Softwarestand; Verhalten der Fernbedienung bei Funkabriss; Wirkung und
-Reichweite des Halts; Räume einer echten Karte über einen Neustart; woran die
-Wohnungskarte vom August scheitert.
+Fahrt mit der Kartiersitzung (Antrieb an); ob der Antrieb über RS485
+antwortet, wenn sein Strom an ist; ein echter Funkabriss durch Entfernung
+oder Wände; Wirkung und Reichweite des Halts; woran die Wohnungskarte vom
+August scheitert.
 
-**Vor der ersten Fahrt mit App (K-3):** die App-Verbindung auf die nötigen
-Themen begrenzen (eigene Änderung, Bereich Netzwerk, AGENTS.md §2.7); bis
-dahin startet die Sitzung mit Antrieb ohne App.
+**Vor der ersten Fahrt mit App:** die App-Verbindung auf die nötigen Themen
+begrenzen (eigene Änderung, Bereich Netzwerk, AGENTS.md §2.7); bis dahin
+startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-K-2b am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), ohne Antrieb): Proben
-unter Humble, Kartiersitzung ohne Antrieb, Karte in der App speichern, Probe
-Funkabriss, bereitstellen, Raum über einen Neustart.
+Christopher entscheidet, ob der Knopf „Wohnung kartografieren“ in der App
+vor der ersten Fahrt gebaut wird (Vorschlag: ja; dazu ein kleines Programm
+am Jetson, das nur startet und beendet, und die Begrenzung der
+App-Verbindung) oder ob die erste Fahrt im Laborraum (K-3) zuerst über den
+Agenten startet.

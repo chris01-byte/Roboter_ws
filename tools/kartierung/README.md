@@ -468,8 +468,10 @@ python3 tools/kartierung/kartiersitzung.py --speicherstand            # Räume?
   `teleop_twist_joy_node`, `/cmd_vel` nur von dort), mit Antrieb genau ein
   Empfänger (`base_hardware`), ohne Antrieb keiner; mitlesende Werkzeuge
   (`kartiersitzung_*`, `ros2 topic echo`) sind erlaubt. Der Kreisel ist
-  bereit, Laser und Lage laufen, die Karte kommt nur von `slam_toolbox` und
-  hat 3 cm.
+  bereit, Laser, Radsensoren (`/fusion/hwt601/wheel_odom_raw`) und Lage
+  laufen, die Karte kommt nur von `slam_toolbox` und hat 3 cm. `/odom` allein
+  beweist die Radsensoren nicht: Der EKF gibt es auch nur mit dem Kreisel aus
+  (K-2b: Antrieb antwortete über RS485 nicht, `/odom` lief weiter).
 - Mit Antrieb startet die Sitzung ohne Verbindung zur App: Die
   App-Verbindung nimmt noch jedes Thema an, auch Fahrbefehle. Antrieb und
   App zusammen erst, wenn sie auf die nötigen Themen begrenzt ist (KONZEPT

@@ -18,8 +18,8 @@ Betriebsarten:
     die Fernbedienung ist die einzige Quelle (/joy nur von joy_node an
     teleop_twist_joy_node, /cmd_vel nur von dort), Empfänger nur mit Antrieb
     (der Antrieb); mitlesende Werkzeuge sind erlaubt. Der Kreisel hat seinen
-    Nullpunkt gemessen (bis dahin Amadeus nicht bewegen), Laser und Lage
-    laufen, die Karte kommt von slam_toolbox mit 3 cm.
+    Nullpunkt gemessen (bis dahin Amadeus nicht bewegen), Laser,
+    Radsensoren und Lage laufen, die Karte kommt von slam_toolbox mit 3 cm.
     Rückgabe 0 BEREIT, 1 NICHT BEREIT, 3 Umgebung.
 
 ``--vor-start [--sekunden S]``
@@ -83,6 +83,9 @@ NAME_REGEL = r'^[a-z0-9][a-z0-9_-]{0,63}$'   # wie robot_map_manager (map_core.p
 KARTENQUELLE = 'slam_toolbox'
 LASER = '/scan_normiert'
 LAGE = '/odom'
+# Eingang der Radsensoren in den EKF (Leser oder Antrieb). /odom allein beweist
+# sie nicht: Der EKF gibt /odom auch nur mit dem Kreisel aus (K-2b, 05.12.2026).
+RAEDER = '/fusion/hwt601/wheel_odom_raw'
 RASTER_M = 0.03
 MINDESTRATE_HZ = 5.0
 LAGE_ALTER_S = 1.0
@@ -232,13 +235,17 @@ def bewerte(b: dict, antrieb: bool) -> tuple[bool, list[str]]:
         gruende.append(f'Kreisel noch nicht bereit ({grund}) – Amadeus nicht bewegen, bis '
                        'BEREIT gemeldet wird')
     sekunden = max(float(b.get('sekunden') or 0.0), 1e-9)
-    for name, thema, anzahl in (('Laser', LASER, b.get('scan_anzahl', 0)),
-                                ('Lage', LAGE, b.get('lage_anzahl', 0))):
+    for name, thema, anzahl, hinweis in (
+            ('Laser', LASER, b.get('scan_anzahl', 0), ''),
+            ('Radsensoren', RAEDER, b.get('rad_anzahl', 0),
+             ' – antwortet der Antrieb über RS485 (Strom an)? Siehe [ERROR] im '
+             'Sitzungsprotokoll'),
+            ('Lage', LAGE, b.get('lage_anzahl', 0), '')):
         rate = anzahl / sekunden
         zeilen.append(f'{name} {thema}: {rate:.1f} je Sekunde')
         if rate < MINDESTRATE_HZ:
             gruende.append(f'{name} {thema} zu selten ({rate:.1f}/s, mindestens '
-                           f'{MINDESTRATE_HZ:.0f}/s)')
+                           f'{MINDESTRATE_HZ:.0f}/s){hinweis}')
     alter = b.get('tf_alter_s')
     if alter is None:
         zeilen.append('Lage map -> base_link: keine')
@@ -348,8 +355,8 @@ def beobachte(sekunden: float) -> dict:
     import tf2_ros
 
     rclpy, knoten = _knoten('kartiersitzung_zustand')
-    b = {'scan_anzahl': 0, 'lage_anzahl': 0, 'karte': None, 'kartenspeicher': None,
-         'kreisel': None}
+    b = {'scan_anzahl': 0, 'lage_anzahl': 0, 'rad_anzahl': 0, 'karte': None,
+         'kartenspeicher': None, 'kreisel': None}
     try:
         puffer = tf2_ros.Buffer()
         tf2_ros.TransformListener(puffer, knoten)
@@ -359,6 +366,9 @@ def beobachte(sekunden: float) -> dict:
 
         def lage(_):
             b['lage_anzahl'] += 1
+
+        def raeder(_):
+            b['rad_anzahl'] += 1
 
         def karte(m):
             b['karte'] = {'breite': m.info.width, 'hoehe': m.info.height,
@@ -382,13 +392,14 @@ def beobachte(sekunden: float) -> dict:
         knoten.create_subscription(String, KREISEL, kreisel, 10)   # 2 Hz, nicht gelatcht
         knoten.create_subscription(LaserScan, LASER, scan, qos_profile_sensor_data)
         knoten.create_subscription(Odometry, LAGE, lage, qos_profile_sensor_data)
+        knoten.create_subscription(Odometry, RAEDER, raeder, qos_profile_sensor_data)
         knoten.create_subscription(OccupancyGrid, '/map', karte, _fest())
         knoten.create_subscription(String, '/robot_map_manager/status_json', status, _fest())
         # Graph erst kennenlernen, dann zählen
         ende = time.monotonic() + 2.0
         while time.monotonic() < ende:
             rclpy.spin_once(knoten, timeout_sec=0.1)
-        b['scan_anzahl'] = b['lage_anzahl'] = 0
+        b['scan_anzahl'] = b['lage_anzahl'] = b['rad_anzahl'] = 0
         beginn = time.monotonic()
         while time.monotonic() - beginn < sekunden:
             rclpy.spin_once(knoten, timeout_sec=0.05)

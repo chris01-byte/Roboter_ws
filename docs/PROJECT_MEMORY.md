@@ -2691,3 +2691,18 @@ Start ohne Terminal, nicht von Humble. Bis zum Kartierdienst (K-5) bringen
 Kartiersitzung und „Karte ansehen“ die App-Dienste selbst mit; den
 getrennten Dauerteil braucht erst K-5. Beauftragt: K-2b am Jetson ohne
 Antrieb.
+
+**Nachtrag 05.12.2026 – K-2b ausgewertet (ohne Antrieb):** Die
+Kartiersitzung läuft am Jetson: Netz frei, `--zustand` BEREIT, die App zeigt
+und speichert die Karte („gespeichert, ich sehe Arbeitszimmer“), ein Raum auf
+dieser echten Karte überlebt den Neustart. Befund: Der Antrieb antwortete
+über RS485 nicht, der Leser der Radsensoren sperrte sich; `/odom` lief nur
+aus dem Kreisel weiter und `--zustand` meldete trotzdem BEREIT. Folge:
+`--zustand` prüft den Eingang der Radsensoren (`/fusion/hwt601/wheel_odom_raw`)
+mit. Funkabriss per Bluetooth-Abschaltung am Jetson: Befehle enden mit einem
+Nullbefehl; ein Abriss durch Entfernung ist nicht geprüft. Wunsch des
+Projektinhabers: ein Knopf in der App, mit dem er dem Roboter sagt, dass er
+jetzt mit dem DualShock die Wohnung kartieren will. Vorschlag: vor der
+ersten Fahrt bauen (Kartierdienst nur zum Starten und Beenden, Begrenzung
+der App-Verbindung, Knopf), Antwort steht aus. Archiv:
+`docs/handkartierung/archiv/20261205-k2b-kartiersitzung-ohne-antrieb/`.
