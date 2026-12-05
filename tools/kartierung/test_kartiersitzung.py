@@ -170,6 +170,7 @@ class BewertungTest(unittest.TestCase):
         self.assertFalse(bereit)
         self.assertIn('Radsensoren /fusion/hwt601/wheel_odom_raw zu selten', zeilen[-1])
         self.assertIn('RS485', zeilen[-1])
+        self.assertIn('Not-Halt gelöst?', zeilen[-1])
 
     def test_kreisel_muss_bereit_sein(self):
         bereit, zeilen = ks.bewerte(beobachtung(kreisel=None), True)

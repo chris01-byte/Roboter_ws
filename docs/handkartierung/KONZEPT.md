@@ -470,7 +470,8 @@ Projektinhaber. *K-2b (05.12.2026):* Bluetooth am Jetson ausgeschaltet, während
 „hoch“ gehalten wurde: Die Befehle endeten in derselben Sekunde mit einem
 Nullbefehl. Ein Abriss durch Entfernung (Bluetooth hält die Verbindung dann
 eine Weile) ist nicht geprüft; bis dahin würde der letzte Befehl
-wiederholt.
+wiederholt. **Entschieden (05.12.2026):** keine weitere Probe („Wir lassen es
+so, wie es ist.“).
 
 **Netzwerk.** Die Verbindung zur App ist offen: ohne Anmeldung, ohne
 Verschlüsselung, ohne Themenliste. Der Antrieb nimmt jeden Sender an; auch
@@ -562,8 +563,9 @@ zugeschnitten ist.
    will, jetzt möchte ich die Wohnung erkunden mit meinem DualShock und er
    soll eine Karte dabei aufnehmen.“ Vorschlag: den Knopf vor der ersten
    Fahrt bauen (Kartierdienst, der nur startet und beendet; Begrenzung der
-   App-Verbindung; Knopf in der App), zuerst ohne Antrieb prüfen. Offen, ob
-   er so vorgezogen wird.
+   App-Verbindung; Knopf in der App), zuerst ohne Antrieb prüfen.
+   **Entschieden (05.12.2026):** „Ja, baue vor der ersten Fahrt den Button in
+   der App“. Die Stufe K-5 (Knopf) rückt damit vor K-3 (erste Fahrt).
 3. **Totmann-Taste: entschieden (02.12.2026),** bleibt aus; die
    Fernbedienung bleibt, wie sie ist.
 4. **Räume danach benennen** (Vorschlag) oder „Hier ist: Küche“ früh

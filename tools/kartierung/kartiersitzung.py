@@ -238,8 +238,8 @@ def bewerte(b: dict, antrieb: bool) -> tuple[bool, list[str]]:
     for name, thema, anzahl, hinweis in (
             ('Laser', LASER, b.get('scan_anzahl', 0), ''),
             ('Radsensoren', RAEDER, b.get('rad_anzahl', 0),
-             ' – antwortet der Antrieb über RS485 (Strom an)? Siehe [ERROR] im '
-             'Sitzungsprotokoll'),
+             ' – Not-Halt gelöst? Ohne Strom antwortet der Antrieb über RS485 nicht '
+             '(K-2b); siehe [ERROR] im Sitzungsprotokoll'),
             ('Lage', LAGE, b.get('lage_anzahl', 0), '')):
         rate = anzahl / sekunden
         zeilen.append(f'{name} {thema}: {rate:.1f} je Sekunde')

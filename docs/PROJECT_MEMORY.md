@@ -2706,3 +2706,11 @@ jetzt mit dem DualShock die Wohnung kartieren will. Vorschlag: vor der
 ersten Fahrt bauen (Kartierdienst nur zum Starten und Beenden, Begrenzung
 der App-Verbindung, Knopf), Antwort steht aus. Archiv:
 `docs/handkartierung/archiv/20261205-k2b-kartiersitzung-ohne-antrieb/`.
+
+**Nachtrag 05.12.2026 – Entscheidungen nach K-2b (Projektinhaber):** „Ja,
+baue vor der ersten Fahrt den Button in der App und nein, wir testen jetzt
+am DualShock nichts weiter mit Funkenabriss. Wir lassen es so, wie es ist.“
+Die Radsensoren schwiegen in K-2b, weil der Not-Halt gedrückt war (Antrieb
+ohne Strom). Folge: Der Knopf (Stufe K-5: Kartierdienst, Begrenzung der
+App-Verbindung, Knopf in der App) kommt vor der ersten Fahrt (K-3); keine
+weitere Probe Funkabriss.

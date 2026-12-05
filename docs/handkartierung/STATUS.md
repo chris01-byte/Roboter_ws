@@ -1,5 +1,20 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: Entscheidungen Christophers nach K-2b.** Wörtlich: „Ja, baue
+vor der ersten Fahrt den Button in der App und nein, wir testen jetzt am
+DualShock nichts weiter mit Funkenabriss. Wir lassen es so, wie es ist. Und
+die Radsensoren waren gesperrt, weil der Motornot halt noch aktiv war, weil
+ich nicht wusste, dass ich die Motoren freigeben soll mit meinem Not halt.“
+- **Knopf vor der ersten Fahrt:** Kartierdienst am Jetson (nur starten und
+  beenden), Begrenzung der App-Verbindung, Knopf in der App; zuerst ohne
+  Antrieb prüfen, dann die erste Fahrt mit dem Knopf.
+- **Funkabriss:** keine weitere Probe; es bleibt beim Ergebnis aus K-2b.
+- **Radsensoren in K-2b:** Der Not-Halt war gedrückt, der Antrieb ohne Strom.
+  `--zustand` nennt das jetzt als möglichen Grund. Für Prüfungen mit
+  Radsensoren den Not-Halt lösen (der Antrieb bleibt ohne `--mit-antrieb`
+  trotzdem aus, die Radsensoren werden nur gelesen).
+- **In Arbeit:** Bau des Knopfs (Bestand wird gelesen).
+
 **05.12.2026: K-2b ausgewertet – die Kartiersitzung läuft am Jetson ohne
 Antrieb; Raum an einer echten Karte überlebt den Neustart; die Radsensoren
 lieferten nichts** (Archiv [20261205-k2b-kartiersitzung-ohne-antrieb](archiv/20261205-k2b-kartiersitzung-ohne-antrieb/);
@@ -187,8 +202,6 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Christopher entscheidet, ob der Knopf „Wohnung kartografieren“ in der App
-vor der ersten Fahrt gebaut wird (Vorschlag: ja; dazu ein kleines Programm
-am Jetson, das nur startet und beendet, und die Begrenzung der
-App-Verbindung) oder ob die erste Fahrt im Laborraum (K-3) zuerst über den
-Agenten startet.
+Den Knopf „Wohnung kartografieren“ bauen (Entscheidung 05.12.2026):
+Kartierdienst am Jetson, Begrenzung der App-Verbindung, Knopf in der App;
+hier prüfen, dann am Jetson ohne Antrieb.
