@@ -20,8 +20,10 @@
 #  Die Verbindung zur App ist auf die nötigen Themen begrenzt (seit
 #  05.12.2026, Bereich Netzwerk, Konzept Abschnitt 7): Die App darf nur die
 #  Karte und die Statusthemen lesen und nur die drei Befehlsthemen
-#  (Kartenspeicher, Raumspeicher, Kartierdienst) beschicken; keine Dienste,
-#  keine Aktionen, keine Parameter. Fahrbefehle (/cmd_vel, /joy) kommen über
+#  (Kartenspeicher, Raumspeicher, Kartierdienst) beschicken; keine Aktionen.
+#  Dienste: nur unter /rosapi/*, das rosbridge bei gesetzter Liste immer
+#  anhängt; im Stapel läuft kein rosapi (die Prüfung vor dem Start der
+#  Sitzung meldet einen rosapi-Knoten). Fahrbefehle (/cmd_vel, /joy) kommen über
 #  diese Verbindung nicht durch. Ohne Anmeldung und Verschlüsselung bleibt
 #  sie trotzdem: Jedes Gerät im WLAN kann diese Befehle senden.
 #  rosbridge übergeht unbekannte Parameter still; deshalb prüft der Start
@@ -71,12 +73,22 @@ def begrenzung_bekannt(skript: str) -> list:
             and f"'{name}'" not in text]
 
 
+def ja(text: str) -> bool:
+    """Wie launch (IfCondition) „wahr“ liest: true/1, Groß- und Kleinschreibung egal."""
+    return text.strip().lower() in ('true', '1')
+
+
+def nein(text: str) -> bool:
+    return text.strip().lower() in ('false', '0')
+
+
 def _rosbridge(context):
-    if LaunchConfiguration('rosbridge').perform(context) != 'true':
+    if not ja(LaunchConfiguration('rosbridge').perform(context)):
         return []
     parameter = {'port': ParameterValue(LaunchConfiguration('rosbridge_port'), value_type=int),
                  'address': LaunchConfiguration('rosbridge_address')}
-    if LaunchConfiguration('themen_begrenzen').perform(context) == 'true':
+    # Begrenzt, außer ausdrücklich false/0 (sonst hieße z. B. „True“ unbegrenzt)
+    if not nein(LaunchConfiguration('themen_begrenzen').perform(context)):
         skript = os.path.join(get_package_prefix('rosbridge_server'), 'lib',
                               'rosbridge_server', 'rosbridge_websocket')
         fehlt = begrenzung_bekannt(skript)

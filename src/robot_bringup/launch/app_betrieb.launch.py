@@ -87,6 +87,10 @@ def generate_launch_description():
                 'rosbridge': LaunchConfiguration('rosbridge'),
                 'rosbridge_address': LaunchConfiguration('rosbridge_address'),
                 'rosbridge_port': LaunchConfiguration('rosbridge_port'),
+                # Fest: Startargumente gelten im ganzen Start; ein
+                # themen_begrenzen:=false auf der Kommandozeile würde sonst die
+                # Begrenzung in app_dienste aufheben. Hier wird es überschrieben.
+                'themen_begrenzen': 'true',
             }.items()),
         OpaqueFunction(function=_kartierdienst),
     ])

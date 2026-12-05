@@ -39,7 +39,8 @@
 #  seit 05.12.2026); ueber sie kommen keine Fahrbefehle. Mit Antrieb lehnt
 #  diese Datei eine unbegrenzte eigene App-Verbindung ab
 #  (themen_begrenzen:=false). Neben dem App-Betrieb (app_dienste:=false)
-#  kommt die Verbindung aus app_betrieb.launch.py, dort immer begrenzt.
+#  kommt die Verbindung aus app_betrieb.launch.py, dort immer begrenzt
+#  (themen_begrenzen fest true, auch gegen die Kommandozeile).
 #
 #  Fertig: in der App „Karte fuer Raeume speichern“ (oder
 #  tools/kartierung/kartiersitzung.py --speichern), dann diesen Start mit
@@ -79,9 +80,15 @@ def _pruefen(context):
             'stillstand_bestaetigt:=true angeben (start_kartiersitzung.sh --steht-still).')
     if not os.path.isfile(EINSTELLUNG):
         raise RuntimeError(f'Einstellung der Handkartierung fehlt: {EINSTELLUNG}')
-    offen = (LaunchConfiguration('app_dienste').perform(context) == 'true'
-             and LaunchConfiguration('rosbridge').perform(context) == 'true'
-             and LaunchConfiguration('themen_begrenzen').perform(context) != 'true')
+    # Gleiche Lesart wie launch und app_dienste (true/1, Groß-/Kleinschreibung egal)
+
+    def ja(name):
+        return LaunchConfiguration(name).perform(context).strip().lower() in ('true', '1')
+
+    def nein(name):
+        return LaunchConfiguration(name).perform(context).strip().lower() in ('false', '0')
+
+    offen = ja('app_dienste') and ja('rosbridge') and nein('themen_begrenzen')
     if antrieb == 'true' and offen:
         raise RuntimeError(
             'Mit Antrieb nur mit begrenzter App-Verbindung (themen_begrenzen:=true): '

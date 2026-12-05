@@ -275,6 +275,11 @@ class DauerteilTest(Grundlage):
         self.assertFalse(ks.bewerte_vor_start(g)[0])
         frei, zeilen = ks.bewerte_vor_start(g, dauerteil=True)
         self.assertTrue(frei, zeilen)
+        # rosapi im Netz: rosbridge ließe /rosapi/* durch (z. B. Parameter setzen)
+        frei, zeilen = ks.bewerte_vor_start(dict(g, knoten=g['knoten'] + ['rosapi']),
+                                            dauerteil=True)
+        self.assertFalse(frei)
+        self.assertIn('rosapi läuft im Netz', zeilen[-1])
         # ein Teil doppelt (z. B. zweiter Kartenspeicher) ist nicht frei
         frei, zeilen = ks.bewerte_vor_start(dict(g, knoten=g['knoten'] + ['robot_map_manager']),
                                             dauerteil=True)

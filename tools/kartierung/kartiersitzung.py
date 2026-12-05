@@ -325,6 +325,11 @@ def bewerte_vor_start(g: dict, dauerteil: bool = False) -> tuple[bool, list[str]
                and not (dauerteil and k in DAUERTEIL_KNOTEN)]
     if sitzung:
         gruende.append('Knoten einer Sitzung laufen schon im Netz: ' + ', '.join(sitzung))
+    # rosbridge lässt Dienste unter /rosapi/* immer durch; mit rosapi im Netz
+    # könnte die App z. B. Parameter setzen.
+    rosapi = [k for k in knoten if k.startswith('rosapi')]
+    if rosapi:
+        gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
     andere = [k for k in knoten if k not in SITZUNGSKNOTEN and not k.startswith(BEOBACHTER)]
     if dauerteil:
         da = [k for k in DAUERTEIL_KNOTEN if k in knoten]

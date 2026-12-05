@@ -109,6 +109,9 @@ class KartiersitzungVertrag(unittest.TestCase):
                 ('false', 'true', 'true', 'true', 'false', None),
                 ('true', 'true', 'false', 'true', 'false', None),
                 ('true', 'true', 'true', 'true', 'false', 'begrenzter App-Verbindung'),
+                # Lesart wie launch: True/1/0 zählen, sonst ließe sich die Sperre umgehen
+                ('true', 'true', 'True', '1', '0', 'begrenzter App-Verbindung'),
+                ('true', 'true', 'true', 'true', 'True', None),
                 ('true', 'false', 'true', 'true', 'true', 'Nullpunkt'),
                 ('ja', 'true', 'true', 'true', 'true', 'true oder false')):
             kontext = LaunchContext()
@@ -194,6 +197,28 @@ class AppVerbindungVertrag(unittest.TestCase):
             self.assertIn(zeile, quelle)
         self.assertNotIn("'topics_glob'", quelle)
 
+    def test_begrenzt_ausser_ausdruecklich_false(self):
+        from launch import LaunchContext
+        modul = _lade('app_dienste.launch.py')
+        modul.Node = lambda **kw: kw                     # nur die Parameter ansehen
+        modul.get_package_prefix = lambda paket: '/nirgends'
+        modul.begrenzung_bekannt = lambda skript: []
+        for wert, begrenzt in (('true', True), ('True', True), ('1', True), ('ja', True),
+                               ('', True), ('false', False), ('False', False), ('0', False)):
+            kontext = LaunchContext()
+            kontext.launch_configurations.update(
+                {'rosbridge': 'true', 'rosbridge_port': '9090',
+                 'rosbridge_address': '0.0.0.0', 'themen_begrenzen': wert})
+            parameter = modul._rosbridge(kontext)[0]['parameters'][0]
+            self.assertEqual('topics_pub_glob' in parameter, begrenzt, wert)
+        for wert, laeuft in (('true', True), ('True', True), ('1', True),
+                             ('false', False), ('0', False)):
+            kontext = LaunchContext()
+            kontext.launch_configurations.update(
+                {'rosbridge': wert, 'rosbridge_port': '9090',
+                 'rosbridge_address': '0.0.0.0', 'themen_begrenzen': 'true'})
+            self.assertEqual(bool(modul._rosbridge(kontext)), laeuft, wert)
+
     def test_zu_alte_rosbridge_wird_erkannt(self):
         import tempfile
         modul = _lade('app_dienste.launch.py')
@@ -216,11 +241,31 @@ class AppBetriebVertrag(unittest.TestCase):
     def test_vorgabe_ohne_antrieb_und_nur_der_kartierdienst(self):
         self.assertIn("'antrieb_erlaubt', default_value='false'", self.QUELLE)
         self.assertIn("os.path.join(HIER, 'app_dienste.launch.py')", self.QUELLE)
-        self.assertNotIn('themen_begrenzen', self.QUELLE)     # immer begrenzt
+        # immer begrenzt: fest true an app_dienste, auch gegen die Kommandozeile
+        self.assertEqual(self.QUELLE.count('themen_begrenzen'), 2)
+        self.assertIn("'themen_begrenzen': 'true',", self.QUELLE)
         code = '\n'.join(_zeichenketten(LAUNCH / 'app_betrieb.launch.py')).lower()
         for wort in ('base_hardware', 'slam_toolbox', 'teleop', 'joy_node', 'cmd_vel',
                      'nav2', 'collision_monitor', 'vl53', 'active_drive'):
             self.assertNotIn(wort, code, wort)
+
+    def test_begrenzung_laesst_sich_nicht_abschalten(self):
+        from launch import LaunchContext
+        from launch.actions import IncludeLaunchDescription
+        from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
+
+        def text(teil):
+            return perform_substitutions(kontext, normalize_to_list_of_substitutions(teil))
+        modul = _lade('app_betrieb.launch.py')
+        kontext = LaunchContext()
+        kontext.launch_configurations.update(
+            {'themen_begrenzen': 'false',                 # von der Kommandozeile
+             'rosbridge': 'true', 'rosbridge_address': '0.0.0.0', 'rosbridge_port': '9090'})
+        einbindung = [a for a in modul.generate_launch_description().entities
+                      if isinstance(a, IncludeLaunchDescription)]
+        self.assertEqual(len(einbindung), 1)
+        werte = {text(name): text(wert) for name, wert in einbindung[0].launch_arguments}
+        self.assertEqual(werte['themen_begrenzen'], 'true')
 
     def test_kartierdienst_bekommt_zeit_zum_beenden(self):
         modul = _lade('app_betrieb.launch.py')
