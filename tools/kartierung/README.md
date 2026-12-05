@@ -413,11 +413,14 @@ Fassung veröffentlichen wird (Rasterweite als float32 wie in
 `nav_msgs/MapMetaData`), und bricht ab, wenn er nicht der gespeicherte ist;
 sonst hingen die Räume nicht an der Karte. Beenden mit genau einem SIGINT an
 die PID des Skripts (es ersetzt sich durch `ros2 launch`). Danach mit
-`--laeuft` prüfen, dass nichts übrig ist. Am Jetson (Humble, K-2a) beendete
-`ros2 launch` die Knoten zweimal ohne Nachhilfe; in der Probe am Jetson und
-hier unter Jazzy beendete der Start sie nach 5 s per SIGTERM („failed to
-terminate … escalating to 'SIGTERM'“ im Protokoll). Beides ist in Ordnung,
-beide Speicher schreiben atomar.
+`--laeuft` prüfen, dass nichts übrig ist. Ob `ros2 launch` das SIGINT selbst
+an die Knoten weiterreicht, hängt davon ab, ob er an einem Terminal hängt:
+Ohne Terminal (stdin aus `/dev/null`, wie in den Aufträgen mit `nohup … <
+/dev/null &`) gilt er als nicht interaktiv und reicht es weiter (K-2a: zweimal
+ohne Nachhilfe). Interaktiv nimmt er an, das Terminal habe die Knoten schon
+erreicht, und hilft nach 5 s mit SIGTERM nach („failed to terminate …
+escalating to 'SIGTERM'“; so in den Proben bis 05.12.2026). Beides endet
+sauber, beide Speicher schreiben atomar.
 `karte_ansehen_probe.py` prüft die ganze Kette abgeschirmt mit einer
 künstlichen Karte (eigene Domäne, nur lokal, temporäres Heimatverzeichnis).
 
@@ -434,23 +437,43 @@ kein Kollisionsmonitor, kein Nav2** (Entscheidung des Projektinhabers vom
 `docs/handkartierung/AUFTRAG.md`; LAB-1 deckt diese Handfahrt nicht.
 
 ```bash
-source ~/roboter_worktrees/kif8.env
+source ~/roboter_worktrees/kif8.env; D=~/sitzung; mkdir -p "$D"
 python3 tools/kartierung/kartiersitzung.py --vorpruefung --ohne-antrieb
-bash tools/kartierung/start_kartiersitzung.sh --ohne-antrieb --steht-still /pfad/sitzung.log
+nohup env --default-signal=INT bash tools/kartierung/start_kartiersitzung.sh \
+    --ohne-antrieb --steht-still "$D/sitzung.log" > "$D/start.txt" 2>&1 < /dev/null &
+echo $! > "$D/sitzung.pid"
 python3 tools/kartierung/kartiersitzung.py --zustand --ohne-antrieb   # BEREIT?
 python3 tools/kartierung/kartiersitzung.py --fahrbefehle 30           # nur lesen
 python3 tools/kartierung/kartiersitzung.py --speichern                # wie die App
-# genau ein SIGINT an die PID des Starts, dann:
+kill -INT "$(cat "$D/sitzung.pid")"     # genau ein SIGINT an die geprüfte PID
 python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft
 bash tools/kartierung/start_karte_ansehen.sh wohnung/VERSION /pfad/ansehen.log
+python3 tools/kartierung/kartiersitzung.py --speicherstand            # Räume?
 ```
 
-- `--steht-still` ist Pflicht: Der Kreisel misst beim Start seinen
-  Nullpunkt (`operator_stationary_confirmed`).
-- `--zustand` vor jeder Fahrt (erst Stillstand, dann Bewegung): genau ein
-  Sender von Fahrbefehlen (`teleop_twist_joy_node`), mit Antrieb genau ein
-  Empfänger (`base_hardware`), ohne Antrieb keiner; Laser und Lage laufen;
-  die Karte kommt nur von `slam_toolbox` und hat 3 cm.
+- Im Hintergrund ohne Terminal starten (wie oben): Dann reicht `ros2
+  launch` das eine SIGINT selbst weiter, und ein Abbruch der SSH-Verbindung
+  beendet die Sitzung nicht. Im Vordergrund einer SSH-Sitzung **nicht mit
+  Antrieb**: SIGHUP beendet den Antrieb ohne Stoppbefehl.
+- Vor dem Start prüft das Skript ohne ROS (Geräte da und von keinem eigenen
+  Prozess geöffnet, Fernbedienung, kein anderer Start, kein `ros2 run` oder
+  `ros2 topic pub`) und mit ROS im ganzen Netz (`--vor-start`: niemand sendet
+  oder empfängt `/cmd_vel`, `/joy`, `/cmd_vel_smoothed` oder `/map`, kein
+  Knoten einer Sitzung läuft).
+- `--steht-still` ist Pflicht: Der Kreisel misst nach dem Start seinen
+  Nullpunkt (etwa 25–30 s, `operator_stationary_confirmed`). **Amadeus
+  nicht bewegen, bis `--zustand` BEREIT meldet.**
+- `--zustand` vor jeder Fahrt (erst Stillstand, dann Bewegung): Die
+  Fernbedienung ist die einzige Quelle (`/joy` nur von `joy_node` an
+  `teleop_twist_joy_node`, `/cmd_vel` nur von dort), mit Antrieb genau ein
+  Empfänger (`base_hardware`), ohne Antrieb keiner; mitlesende Werkzeuge
+  (`kartiersitzung_*`, `ros2 topic echo`) sind erlaubt. Der Kreisel ist
+  bereit, Laser und Lage laufen, die Karte kommt nur von `slam_toolbox` und
+  hat 3 cm.
+- Mit Antrieb startet die Sitzung ohne Verbindung zur App: Die
+  App-Verbindung nimmt noch jedes Thema an, auch Fahrbefehle. Antrieb und
+  App zusammen erst, wenn sie auf die nötigen Themen begrenzt ist (KONZEPT
+  Abschnitt 7, eigene Änderung im Bereich Netzwerk).
 - Die Laser- und Kreiselstarts und `teleop_joy.yaml` kommen aus der
   geladenen Umgebung (Release); das Startskript zeigt, ob sie diesem Stand
   gleichen.

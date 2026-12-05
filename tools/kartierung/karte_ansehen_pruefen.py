@@ -299,8 +299,12 @@ def laufende(proc: Path = Path('/proc')) -> list[str]:
         if paket:
             funde.append(f'PID {pid}: {paket}')
         elif (len(argv) > 2 and os.path.basename(argv[1]) == 'ros2'
-              and argv[2] == 'launch'):
-            funde.append(f'PID {pid}: ros2 launch')
+              and argv[2] in ('launch', 'run')):
+            funde.append(f'PID {pid}: ros2 {argv[2]}')
+        elif (len(argv) > 3 and os.path.basename(argv[1]) == 'ros2'
+              and argv[2:4] == ['topic', 'pub']):
+            # z. B. eine vergessene Testsendung auf /cmd_vel
+            funde.append(f'PID {pid}: ros2 topic pub')
         else:
             # Starts der Handkartierung, auch ohne ros2-Kommando (Probe)
             start = next((name for name in EIGENE_STARTS for teil in argv[1:]

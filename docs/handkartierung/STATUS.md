@@ -1,5 +1,51 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: K-1 Teil B gebaut – die Kartiersitzung (Handfahrt mit dem
+DualShock, 3 cm), gegengeprüft; beauftragt ist K-2b ohne Antrieb.** Auf
+Christophers „ja baue sie so wie du vorgeschlagen hast!“. Nur vorhandene
+Teile, bestehende Startdateien unverändert:
+- `kartiersitzung.launch.py`: `slam_lidar_hwt601.launch.py` (Laser, Kreisel,
+  Radsensoren, EKF, `slam_toolbox`) und `teleop_joy.launch.py` unverändert,
+  Fahrbefehle direkt auf `/cmd_vel`, dazu die App-Dienste. Keine
+  Nahbereichssensoren, kein Kollisionsmonitor (Entscheidung 02.12.).
+  Vorgabe motorlos; Stillstand beim Start Pflicht; mit Antrieb nur ohne
+  offene App-Verbindung.
+- `slam_toolbox_handkartierung.yaml`: 3 cm, sonst die gemessenen Werte aus
+  dem Selbstheilungsbetrieb (SL-1, X7).
+- `start_kartiersitzung.sh` und `kartiersitzung.py`: Vorprüfung ohne ROS,
+  Prüfung des ganzen Netzes vor dem Start, `--zustand` vor jeder Fahrt,
+  `--speichern` wie die App, `--fahrbefehle` (Funkabriss),
+  `--speicherstand`.
+- **Hier gemessen** (Jazzy, `kartiersitzung_probe.py`, gespielte Wohnung,
+  Fernbedienung, Laser und Kreisel, echtes `slam_toolbox` und echter
+  Kartenspeicher): „ERGEBNIS: wie erwartet“. Vor dem Start Netz frei;
+  während der Kreisel misst „NICHT BEREIT: Kreisel noch nicht bereit“, danach
+  BEREIT (Fernbedienung einzige Quelle, Empfänger Antrieb, Laser 10/s, Lage
+  50/s, Karte 3 cm von `slam_toolbox`); die Netzprüfung erkennt die laufende
+  Sitzung; Runde 8,0 m in 117 s ohne Anstoßen; gespeichert unter `wohnung`
+  wie die App, gleich der gezeigten Karte; je ein SIGINT, nichts übrig, ohne
+  SIGTERM-Nachhilfe; Vorprüfung „genau diese Fassung“; 100 % der belegten
+  Zellen an Wänden oder Möbeln, Abdeckung 100 %, Tür frei (nur die gespielte
+  Wohnung mit 1 % Odometriefehler); Karte ansehen mit gleichem
+  Fingerabdruck, Raum angelegt. Hingesehen: zwei Räume, Tür, Möbel sauber.
+- **Gegenprüfung** (drei Blickwinkel, jeder Befund nachgeprüft): neun echte
+  Befunde, behoben. Die wichtigsten: Vor dem Start mit Antrieb prüfte
+  nichts, ob im Netz schon jemand Fahrbefehle sendet (der Antrieb nimmt jeden
+  an), jetzt `--vor-start`; `--zustand` meldete BEREIT, bevor der Kreisel
+  seinen Nullpunkt hatte; mit Antrieb lief die offene App-Verbindung mit;
+  fremde Quellen auf `/joy` blieben unerkannt; Start im Vordergrund einer
+  SSH-Sitzung beendet den Antrieb bei Verbindungsabbruch ohne Stoppbefehl.
+  Zwei Befunde widerlegt.
+- **Berichtigt:** Dass `ros2 launch` in K-2a ohne SIGTERM-Nachhilfe endete,
+  lag nicht an Humble, sondern am Start ohne Terminal (dann reicht launch
+  das SIGINT weiter). Die Proben starten jetzt ebenso und enden ohne
+  Nachhilfe.
+- **Tests:** 53 (Werkzeug, Startskript, Startdatei-Verträge), flake8,
+  `bash -n`.
+- **Nicht geprüft:** alles am Jetson; Fernbedienung, Kreisel, App; Werte
+  für eine Handfahrt durch die Wohnung.
+**Offener Auftrag: K-2b** ([AUFTRAG.md](AUFTRAG.md)): am Jetson ohne Antrieb.
+
 **05.12.2026: K-2a ausgewertet – die Kette läuft am Jetson, die Augustkarte
 taugt nicht** (Archiv [20261205-k2a-karte-in-app](archiv/20261205-k2a-karte-in-app/);
 Jetson ab 11:15 auf `1a7ee37`, ohne Antrieb, ohne Laser, ohne Build):
@@ -13,10 +59,11 @@ Jetson ab 11:15 auf `1a7ee37`, ohne Antrieb, ohne Laser, ohne Build):
 - **Christopher, wörtlich:** „es gibt noch keine richtige karte von der
   Wohnung“. Er hat keine Räume angelegt. Die Augustkarte fällt damit als
   Grundlage aus; **die Wohnung wird neu von Hand kartiert** (mit Kreisel).
-- **Beenden:** je ein SIGINT, danach lief nichts mehr; mit `ros2 launch`
-  unter Humble ohne SIGTERM-Nachhilfe (zweimal 0). Die Probe am Jetson und
-  der Lauf hier unter Jazzy brauchten sie (Eintrag unten), beides endet
-  sauber.
+- **Beenden:** je ein SIGINT, danach lief nichts mehr, zweimal ohne
+  SIGTERM-Nachhilfe. Das liegt nicht an Humble (Berichtigung nach der
+  Gegenprüfung von K-1 Teil B): Ohne Terminal gestartet reicht `ros2
+  launch` das SIGINT selbst weiter; die Proben starteten interaktiv, dort half
+  der Start nach 5 s mit SIGTERM nach. Beides endet sauber.
 - **Offen:** Ob Räume einer echten Karte den Neustart überleben, ist nur in
   der Probe geprüft; woran die Augustkarte scheitert, steht nicht im
   Bericht.
@@ -95,14 +142,17 @@ kartografieren“ in der App ([KONZEPT.md](KONZEPT.md), MASTERPLAN §11).
 
 ## Was nicht geprüft ist
 
-Handfahrt mit Kreisel und mit dem heutigen Softwarestand; die Kartiersitzung
-(noch nicht gebaut); Verhalten der Fernbedienung bei Funkabriss; Wirkung und
+Die Kartiersitzung am Jetson; Handfahrt mit Kreisel und mit dem heutigen
+Softwarestand; Verhalten der Fernbedienung bei Funkabriss; Wirkung und
 Reichweite des Halts; Räume einer echten Karte über einen Neustart; woran die
 Wohnungskarte vom August scheitert.
 
+**Vor der ersten Fahrt mit App (K-3):** die App-Verbindung auf die nötigen
+Themen begrenzen (eigene Änderung, Bereich Netzwerk, AGENTS.md §2.7); bis
+dahin startet die Sitzung mit Antrieb ohne App.
+
 ## Genau ein nächster Schritt
 
-K-1 Teil B bauen, sobald Christopher zustimmt: die Kartiersitzung (Antrieb,
-Laser, Kreisel, `slam_toolbox`, Fernbedienung; ohne Nahbereichssensoren) mit
-eigener Einstellung der Kartierung, hier ohne Jetson geprüft. Danach K-2b am
-Jetson ohne Fahrt, dann K-3 mit eigener Freigabe im Laborraum.
+K-2b am Jetson ausführen ([AUFTRAG.md](AUFTRAG.md), ohne Antrieb): Proben
+unter Humble, Kartiersitzung ohne Antrieb, Karte in der App speichern, Probe
+Funkabriss, bereitstellen, Raum über einen Neustart.

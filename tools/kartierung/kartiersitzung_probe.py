@@ -19,7 +19,9 @@ die App-Dienste (Kartenspeicher, Raumspeicher), ``kartiersitzung.py``
 (Zustand, Speichern), die Vorprüfung und „Karte ansehen“ mit dem echten
 Kartenserver.
 
-Ablauf: Sitzung starten → Zustand BEREIT → Runde fahren → speichern (Name
+Ablauf: Netz frei (--vor-start) → Sitzung starten → Zustand meldet „Kreisel
+noch nicht bereit“, solange der gespielte Kreisel misst → --vor-start erkennt
+die laufende Sitzung → Zustand BEREIT → Runde fahren → speichern (Name
 „wohnung“ wie die App) → Sitzung mit je einem SIGINT beenden, nichts übrig →
 Vorprüfung der Fassung → mit der Welt vergleichen (Wände, Abdeckung, Tür) →
 Karte ansehen: gleicher Fingerabdruck, Raumspeicher bindet, Raum anlegen.
@@ -75,6 +77,7 @@ V_MS, W_RADS = 0.12, 0.40                       # wie teleop_joy.yaml (ohne Schn
 STRAHLEN = (2146, 2152, 2160, 2163, 2171, 2176)  # STL-27L schwankt (gemessen 12.08.)
 LASER_X = 0.245                                 # wie ap06_world.World.laser
 ODOMETRIE_FEHLER = (1.01, 1.005)                # Weg, Drehung
+KREISEL_S = 12.0                                # gespielte Nullpunktmessung nach dem Start
 
 
 class ProbeFehler(Exception):
@@ -187,7 +190,8 @@ def welt_prozess(ordner: Path) -> int:
     from nav_msgs.msg import Odometry
     from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
     from rclpy.qos import qos_profile_sensor_data
-    from sensor_msgs.msg import LaserScan
+    from sensor_msgs.msg import Joy, LaserScan
+    from std_msgs.msg import String
     import tf2_ros
 
     from ap06_world import World, rectangle
@@ -195,11 +199,18 @@ def welt_prozess(ordner: Path) -> int:
     welt = World(.8, START)
     welt.obstacles = [rectangle(*r) for r in hindernisse()]
     rclpy.init()
-    antrieb = rclpy.create_node('base_hardware')        # Stellvertreter des Antriebs
-    fernbedienung = rclpy.create_node('teleop_twist_joy_node')  # Stellvertreter
+    # Stellvertreter mit den Namen der echten Knoten: DualShock-Empfang (joy_node)
+    # -> /joy -> Umsetzung (teleop_twist_joy_node) -> /cmd_vel -> Antrieb
+    # (base_hardware); dazu der Kreisel, der erst nach KREISEL_S seinen
+    # Nullpunkt gemessen hat.
+    antrieb = rclpy.create_node('base_hardware')
+    joy = rclpy.create_node('joy_node')
+    teleop = rclpy.create_node('teleop_twist_joy_node')
+    kreisel = rclpy.create_node('hwt601_shadow')
+    eltern = os.getppid()
     stand = {'befehl': (0.0, 0.0), 'zeit': -1.0, 'odom': [0.0, 0.0, 0.0],
              'letzt': time.monotonic(), 'ziel': 0, 'gedreht': None, 'fertig': False,
-             'scan': 0, 'beginn': None}
+             'scan': 0, 'beginn': None, 'start': time.monotonic()}
 
     def befehl(m):
         stand['befehl'] = (m.linear.x, m.angular.z)
@@ -210,7 +221,25 @@ def welt_prozess(ordner: Path) -> int:
     tf_fest = tf2_ros.StaticTransformBroadcaster(antrieb)
     scan_pub = antrieb.create_publisher(LaserScan, '/scan', qos_profile_sensor_data)
     odom_pub = antrieb.create_publisher(Odometry, '/odom', 10)
-    cmd_pub = fernbedienung.create_publisher(Twist, '/cmd_vel', 10)
+    joy_pub = joy.create_publisher(Joy, '/joy', 10)
+    cmd_pub = teleop.create_publisher(Twist, '/cmd_vel', 10)
+    kreisel_pub = kreisel.create_publisher(String, '/shadow/hwt601/status_json', 10)
+
+    def umsetzen(m):
+        # wie teleop_twist_joy mit teleop_joy.yaml: Achse 7 fahren, Achse 6 drehen
+        t = Twist()
+        t.linear.x, t.angular.z = float(m.axes[7]) * V_MS, float(m.axes[6]) * W_RADS
+        cmd_pub.publish(t)
+
+    teleop.create_subscription(Joy, '/joy', umsetzen, 10)
+
+    def kreisel_melden():
+        bereit = time.monotonic() - stand['start'] >= KREISEL_S
+        kreisel_pub.publish(String(data=json.dumps({
+            'ready': bereit, 'reason': 'shadow_yaw_bereit' if bereit else 'gyro_bias_einlaufzeit',
+            'latched_fault': None,
+            'bias': {'calibrated': bereit, 'stable': bereit,
+                     'reason': 'gyro_bias_eingefroren' if bereit else 'gyro_bias_einlaufzeit'}})))
 
     laser = TransformStamped()
     laser.header.stamp = antrieb.get_clock().now().to_msg()
@@ -268,6 +297,8 @@ def welt_prozess(ordner: Path) -> int:
         scan_pub.publish(m)
 
     def fahren():
+        if os.getppid() != eltern:              # Probe weg: nicht verwaist weiterlaufen
+            raise ExternalShutdownException()
         v = w = 0.0
         if stand['beginn'] is None and (ordner / 'los').exists():
             stand['beginn'] = time.monotonic()
@@ -302,24 +333,29 @@ def welt_prozess(ordner: Path) -> int:
                     'kleinster_abstand_m': float(welt.minimum_clearance),
                     'weg_m': float(welt.travel),
                     'dauer_s': time.monotonic() - stand['beginn']}))
-        m = Twist()
-        m.linear.x, m.angular.z = float(v), float(w)
-        cmd_pub.publish(m)                      # 20 Hz wie autorepeat_rate
+        m = Joy()
+        m.header.stamp = joy.get_clock().now().to_msg()
+        m.axes = [0.0] * 8
+        m.axes[7], m.axes[6] = v / V_MS, w / W_RADS
+        m.buttons = [0] * 13
+        joy_pub.publish(m)                      # 20 Hz wie autorepeat_rate
 
     antrieb.create_timer(0.02, schritt)
     antrieb.create_timer(0.1, scan)
-    fernbedienung.create_timer(0.05, fahren)
+    joy.create_timer(0.05, fahren)
+    kreisel.create_timer(0.5, kreisel_melden)
+    knoten = (antrieb, joy, teleop, kreisel)
     ausfuehrer = SingleThreadedExecutor()
-    ausfuehrer.add_node(antrieb)
-    ausfuehrer.add_node(fernbedienung)
+    for k in knoten:
+        ausfuehrer.add_node(k)
     try:
         ausfuehrer.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         ausfuehrer.shutdown()
-        antrieb.destroy_node()
-        fernbedienung.destroy_node()
+        for k in knoten:
+            k.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
     return 0
@@ -381,9 +417,14 @@ def _lebenszyklus(umgebung):
 
 
 def _werkzeug(argumente, umgebung, sekunden=90) -> tuple[int, str]:
+    """kartiersitzung.py aufrufen; zurück kommt nur seine Ausgabe (ohne ROS-Warnungen)."""
     lauf = subprocess.run([sys.executable, str(WERKZEUG), *argumente], env=umgebung,
                           capture_output=True, text=True, timeout=sekunden)
-    return lauf.returncode, (lauf.stdout + lauf.stderr).strip()
+    text = lauf.stdout.strip()
+    if not text:
+        fehler = [z for z in lauf.stderr.splitlines() if not z.startswith('[WARN]')]
+        text = '\n'.join(fehler[-5:]) or f'(keine Ausgabe, Rückgabe {lauf.returncode})'
+    return lauf.returncode, text
 
 
 def _warte(bedingung, sekunden, was):
@@ -396,14 +437,23 @@ def _warte(bedingung, sekunden, was):
     raise ProbeFehler(f'Zeit abgelaufen: {was}')
 
 
+def _beenden_zaehlen(ordner: Path, namen) -> tuple[int, int]:
+    """SIGTERM- und SIGKILL-Nachhilfe der Starts in den Protokollen."""
+    from karte_ansehen_probe import _eskalationen
+    return (sum(_eskalationen(ordner / f'{n}.log') for n in namen),
+            sum(_eskalationen(ordner / f'{n}.log', 'SIGKILL') for n in namen))
+
+
 def kartieren(ordner: Path, umgebung: dict, zeilen: list) -> str:
     """Sitzung, Zustand, Runde, Speichern, Beenden. Gibt NAME/VERSION zurück."""
     from karte_ansehen_probe import LAUNCH_STARTER
+    code, text = _werkzeug(['--vor-start', '--sekunden', '3'], umgebung)
+    zeilen.append('Vor dem Start: ' + text.splitlines()[-1])
+    if code != 0:
+        raise ProbeFehler('vor dem Start ist das Netz der Probe nicht frei')
     sitzung = Sitzung(ordner, umgebung)
     unterwegs = None
     try:
-        sitzung.starte('welt', [sys.executable, str(Path(__file__).resolve()), '--welt',
-                                str(ordner)])
         sitzung.starte('scan_vereinheitlichen',
                        [_programm('amadeus_lidar_bringup', 'scan_vereinheitlichen')])
         sitzung.starte('slam_toolbox', [
@@ -413,8 +463,23 @@ def kartieren(ordner: Path, umgebung: dict, zeilen: list) -> str:
         sitzung.starte('app_dienste', [sys.executable, '-c', LAUNCH_STARTER, str(APP_DIENSTE),
                                        'rosbridge:=false'])
         zeilen.append(f'Sitzung gestartet (slam_toolbox: {_lebenszyklus(umgebung)})')
-        time.sleep(6.0)
-        code, text = _werkzeug(['--zustand', '--mit-antrieb', '--sekunden', '5'], umgebung)
+        # Geräte zuletzt: Der gespielte Kreisel misst ab jetzt KREISEL_S lang
+        sitzung.starte('welt', [sys.executable, str(Path(__file__).resolve()), '--welt',
+                                str(ordner)])
+        code, text = _werkzeug(['--zustand', '--mit-antrieb', '--sekunden', '2'], umgebung)
+        zeilen.append('Zustand früh: ' + text.splitlines()[-1])
+        if code == 0 or 'Kreisel noch nicht bereit' not in text:
+            raise ProbeFehler('Zustand meldet nicht „Kreisel noch nicht bereit“, solange der '
+                              'gespielte Kreisel misst')
+        code, text = _werkzeug(['--vor-start', '--sekunden', '3'], umgebung)
+        zeilen.append('Vor-Start-Prüfung während der Sitzung: ' + text.splitlines()[-1])
+        if code != 2:
+            raise ProbeFehler('die Prüfung vor dem Start erkennt die laufende Sitzung nicht')
+        ende = time.monotonic() + 90
+        while True:
+            code, text = _werkzeug(['--zustand', '--mit-antrieb', '--sekunden', '5'], umgebung)
+            if code == 0 or time.monotonic() > ende:
+                break
         zeilen += ['Zustand: ' + z for z in text.splitlines()]
         if code != 0:
             raise ProbeFehler('Zustand vor der Fahrt nicht BEREIT')
@@ -441,15 +506,19 @@ def kartieren(ordner: Path, umgebung: dict, zeilen: list) -> str:
     finally:
         haengt = sitzung.beenden()
         rest = pruefen.laufende()
-        if haengt or rest:
-            text = ('reagiert nicht auf SIGINT (kein weiteres Signal gesendet): '
-                    + ', '.join(haengt) if haengt else
-                    'nach dem Beenden laufen noch: ' + '; '.join(rest))
-            if unterwegs is None:
-                raise ProbeFehler(text)
-            zeilen.append('Außerdem: ' + text)
-        else:
-            zeilen.append('Sitzung beendet mit je einem SIGINT, nichts übrig')
+        sigterm, sigkill = _beenden_zaehlen(ordner, ('app_dienste',))
+        text = None
+        if haengt:
+            text = 'reagiert nicht auf SIGINT (kein weiteres Signal gesendet): ' + ', '.join(haengt)
+        elif rest:
+            text = 'nach dem Beenden laufen noch: ' + '; '.join(rest)
+        elif sigkill:
+            text = f'der Start der App-Dienste musste {sigkill} Knoten per SIGKILL beenden'
+        if text and unterwegs is None:
+            raise ProbeFehler(text)
+        zeilen.append(('Außerdem: ' + text) if text else
+                      'Sitzung beendet mit je einem SIGINT, nichts übrig (SIGTERM-Nachhilfe '
+                      f'des Starts: {sigterm})')
 
 
 def bereitstellen(auswahl: str, kartenspeicher: Path, raumspeicher: Path, umgebung: dict,
@@ -495,7 +564,8 @@ def bereitstellen(auswahl: str, kartenspeicher: Path, raumspeicher: Path, umgebu
                       f'(Revision {beob.semantik().get("revision")})')
 
     teil_a._lauf(fassung.karte, umgebung, ordner / 'karte_ansehen.log', lauf)
-    zeilen.append('Karte ansehen beendet mit einem SIGINT, nichts übrig')
+    zeilen.append('Karte ansehen beendet mit einem SIGINT, nichts übrig (SIGTERM-Nachhilfe '
+                  f'des Starts: {_beenden_zaehlen(ordner, ("karte_ansehen",))[0]})')
 
 
 def main(argv=None) -> int:

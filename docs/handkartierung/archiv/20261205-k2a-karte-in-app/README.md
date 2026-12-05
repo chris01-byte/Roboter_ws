@@ -25,10 +25,13 @@ der Fassung `amadeus/20260828T132746575589Z-0f8c38e2c9ad`.
 4. **Christophers Urteil, wörtlich:** „es gibt noch keine richtige karte von
    der Wohnung“. Räume hat er nicht angelegt. Damit fällt die Augustkarte als
    Grundlage aus; die Wohnung muss neu kartiert werden.
-5. **Beenden:** je ein SIGINT an den Start, danach lief nichts mehr. Mit
-   `ros2 launch` unter Humble gab es dabei **keine** SIGTERM-Nachhilfe (zweimal
-   0), anders als hier unter Jazzy und in der Probe am Jetson (dort beendete
-   der Start 4 Knoten nach 5 s per SIGTERM). Beides endet sauber.
+5. **Beenden:** je ein SIGINT an den Start, danach lief nichts mehr, ohne
+   SIGTERM-Nachhilfe (zweimal 0); in der Probe beendete der Start 4 Knoten
+   nach 5 s per SIGTERM. Ursache (berichtigt nach der Gegenprüfung von K-1
+   Teil B, nicht Humble gegen Jazzy): Der Auftrag startete ohne Terminal
+   (`nohup … < /dev/null &`), dann reicht `ros2 launch` das SIGINT selbst an
+   die Knoten weiter; die Probe startete den Launch-Dienst interaktiv. Beides
+   endet sauber.
 
 ## Was offen bleibt
 

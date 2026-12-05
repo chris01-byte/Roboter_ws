@@ -165,11 +165,18 @@ class LaufendeTest(Grundlage):
                      '/w/launch/app_dienste.launch.py', 'rosbridge:=false')
         self.prozess(210, '/usr/bin/python3', '/w/tools/kartierung/kartiersitzung_probe.py',
                      '--welt', '/w/x_kartiersitzung.launch.py.txt')
+        self.prozess(211, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'topic', 'pub',
+                     '-r', '10', '/cmd_vel', 'geometry_msgs/msg/Twist', '{}')
+        self.prozess(212, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'run', 'joy',
+                     'joy_node')
+        self.prozess(213, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'topic', 'echo',
+                     '/cmd_vel')
         funde = pruefen.laufende(self.proc)
         self.assertEqual(funde, ['PID 201: nav2_map_server', 'PID 202: ros2 launch',
                                  'PID 204: base_hardware', 'PID 205: rclcpp_components',
                                  'PID 206: Start karte_ansehen', 'PID 208: Start kartiersitzung',
-                                 'PID 209: Start app_dienste'])
+                                 'PID 209: Start app_dienste', 'PID 211: ros2 topic pub',
+                                 'PID 212: ros2 run'])
 
     def test_main_laeuft_und_liste(self):
         self.assertEqual(pruefen.main(['--laeuft', '--proc', str(self.proc)]), pruefen.OK)

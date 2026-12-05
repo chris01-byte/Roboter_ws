@@ -103,12 +103,17 @@ class KartiersitzungVertrag(unittest.TestCase):
     def test_pruefung_vor_dem_start(self):
         from launch import LaunchContext
         modul = _lade('kartiersitzung.launch.py')
-        for antrieb, still, fehler in (('true', 'true', None), ('false', 'true', None),
-                                       ('true', 'false', 'Nullpunkt'),
-                                       ('ja', 'true', 'true oder false')):
+        for antrieb, still, app, bridge, fehler in (
+                ('true', 'true', 'true', 'false', None),
+                ('false', 'true', 'true', 'true', None),
+                ('true', 'true', 'false', 'true', None),
+                ('true', 'true', 'true', 'true', 'ohne offene App-Verbindung'),
+                ('true', 'false', 'true', 'false', 'Nullpunkt'),
+                ('ja', 'true', 'true', 'false', 'true oder false')):
             kontext = LaunchContext()
             kontext.launch_configurations.update(
-                {'antrieb': antrieb, 'stillstand_bestaetigt': still})
+                {'antrieb': antrieb, 'stillstand_bestaetigt': still, 'app_dienste': app,
+                 'rosbridge': bridge})
             if fehler is None:
                 self.assertEqual(modul._pruefen(kontext), [])
             else:

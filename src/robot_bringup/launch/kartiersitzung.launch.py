@@ -28,9 +28,17 @@
 #  Fernbedienung erreichen niemanden.
 #
 #  Gestartet wird ueber tools/kartierung/start_kartiersitzung.sh (prueft
-#  vorher Geraete, Pakete und dass nichts anderes laeuft). Der Kreisel misst
-#  beim Start seinen Nullpunkt; Amadeus muss dabei stillstehen
-#  (stillstand_bestaetigt:=true, wie operator_stationary_confirmed).
+#  vorher Geraete, Pakete, dass nichts anderes laeuft und dass im Netz
+#  niemand Fahrbefehle sendet). Der Kreisel misst nach dem Start seinen
+#  Nullpunkt (etwa 25-30 s); Amadeus muss so lange stillstehen
+#  (stillstand_bestaetigt:=true, wie operator_stationary_confirmed) und
+#  wird erst bewegt, wenn tools/kartierung/kartiersitzung.py --zustand
+#  BEREIT meldet.
+#
+#  Mit Antrieb nur ohne die offene App-Verbindung (rosbridge:=false), bis
+#  sie auf die noetigen Themen begrenzt ist (KONZEPT Abschnitt 7, eigene
+#  Aenderung im Bereich Netzwerk vor der ersten Fahrt mit App). Bis dahin
+#  lehnt diese Datei antrieb:=true mit rosbridge:=true ab.
 #
 #  Fertig: in der App „Karte fuer Raeume speichern“ (oder
 #  tools/kartierung/kartiersitzung.py --speichern), dann diesen Start mit
@@ -70,6 +78,13 @@ def _pruefen(context):
             'stillstand_bestaetigt:=true angeben (start_kartiersitzung.sh --steht-still).')
     if not os.path.isfile(EINSTELLUNG):
         raise RuntimeError(f'Einstellung der Handkartierung fehlt: {EINSTELLUNG}')
+    offen = (LaunchConfiguration('app_dienste').perform(context) == 'true'
+             and LaunchConfiguration('rosbridge').perform(context) == 'true')
+    if antrieb == 'true' and offen:
+        raise RuntimeError(
+            'Mit Antrieb nur ohne offene App-Verbindung (rosbridge:=false): Sie nimmt '
+            'noch jedes Thema an, auch Fahrbefehle. Erst die Begrenzung auf die noetigen '
+            'Themen (KONZEPT Abschnitt 7) erlaubt Antrieb und App zusammen.')
     return []
 
 

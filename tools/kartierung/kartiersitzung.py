@@ -15,9 +15,21 @@ Betriebsarten:
 
 ``--zustand --ohne-antrieb|--mit-antrieb [--sekunden S]``
     Während der Sitzung, vor jeder Fahrt (AGENTS.md §2.2, erst Stillstand):
-    genau ein Sender von Fahrbefehlen (die Fernbedienung), Empfänger nur mit
-    Antrieb (der Antrieb), Laser und Lage laufen, die Karte kommt von
-    slam_toolbox mit 3 cm. Rückgabe 0 BEREIT, 1 NICHT BEREIT, 3 Umgebung.
+    die Fernbedienung ist die einzige Quelle (/joy nur von joy_node an
+    teleop_twist_joy_node, /cmd_vel nur von dort), Empfänger nur mit Antrieb
+    (der Antrieb); mitlesende Werkzeuge sind erlaubt. Der Kreisel hat seinen
+    Nullpunkt gemessen (bis dahin Amadeus nicht bewegen), Laser und Lage
+    laufen, die Karte kommt von slam_toolbox mit 3 cm.
+    Rückgabe 0 BEREIT, 1 NICHT BEREIT, 3 Umgebung.
+
+``--vor-start [--sekunden S]``
+    Unmittelbar vor dem Start, mit ROS (das Startskript ruft es auf): Im
+    ganzen Netz (Domäne) sendet und empfängt niemand Fahrbefehle,
+    Fernbedienungsdaten oder eine Karte, und kein Knoten einer Sitzung läuft.
+    Rückgabe 0 frei, 2 nicht frei, 3 Umgebung.
+
+``--speicherstand``
+    Was Kartenspeicher und Raumspeicher melden (Fingerabdruck, Räume).
 
 ``--speichern [--name wohnung]``
     Wie „Karte für Räume speichern“ in der App: Der Kartenspeicher legt die
@@ -35,6 +47,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import sys
 import time
 import uuid
@@ -53,8 +66,20 @@ GERAETE = (('Laser', '/dev/amadeus_lidar'),
            ('Antrieb und Radsensoren', '/dev/ttyUSB_BASE'),
            ('Kreisel', '/dev/ttyUSB_HWT601'))
 FAHRBEFEHLE = '/cmd_vel'
+FERNBEDIENUNG = '/joy'
+JOY = 'joy_node'
 SENDER = 'teleop_twist_joy_node'
 EMPFAENGER = 'base_hardware'
+KREISEL = '/shadow/hwt601/status_json'
+# Mitlesende Knoten: dieses Werkzeug und ros2-Kommandos wie topic echo/hz
+BEOBACHTER = ('kartiersitzung_', '_ros2cli_')
+# Vor dem Start muss im ganzen Netz (Domäne) Ruhe sein:
+FREI_THEMEN = (FAHRBEFEHLE, FERNBEDIENUNG, '/cmd_vel_smoothed', '/map')
+SITZUNGSKNOTEN = ('base_hardware', 'hwt601_encoder_shadow_reader', JOY, SENDER,
+                  'slam_toolbox', 'hwt601_shadow', 'hwt601_shadow_reader',
+                  'hwt601_mapping_ekf', 'rosbridge_websocket', 'robot_map_manager',
+                  'semantic_map_manager', 'karte_ansehen_map_server')
+NAME_REGEL = r'^[a-z0-9][a-z0-9_-]{0,63}$'   # wie robot_map_manager (map_core.py)
 KARTENQUELLE = 'slam_toolbox'
 LASER = '/scan_normiert'
 LAGE = '/odom'
@@ -149,32 +174,63 @@ def als_float32(wert: float) -> float:
     return pruefen.als_float32(wert)
 
 
+def beobachter(namen) -> list[str]:
+    """Knoten, die nur mitlesen: eigene Werkzeuge und ros2-Kommandos (topic echo/hz)."""
+    return [n for n in namen if n.startswith(BEOBACHTER)]
+
+
+def _endpunkte(zeilen, gruende, thema, sender, empfaenger, soll_sender, soll_empfaenger):
+    """Genau die erwarteten Sender und Empfänger; mitlesende Werkzeuge sind erlaubt."""
+    sender = sorted(sender or [])
+    empfaenger = sorted(empfaenger or [])
+    lesen = beobachter(empfaenger)
+    uebrig = sorted(e for e in empfaenger if e not in lesen)
+    zeilen.append(f'{thema}: Sender ' + (', '.join(sender) or 'keiner') + '; Empfänger '
+                  + (', '.join(uebrig) or 'keiner')
+                  + (f' (dazu mitlesend: {", ".join(lesen)})' if lesen else ''))
+    fremd = [s for s in sender if s not in soll_sender]
+    if fremd:
+        gruende.append(f'fremder Sender auf {thema}: ' + ', '.join(fremd))
+    for name in soll_sender:
+        if sender.count(name) != 1:
+            gruende.append(f'auf {thema} statt genau einem {name}: {sender.count(name)}')
+    if uebrig != sorted(soll_empfaenger):
+        gruende.append(f'Empfänger auf {thema} sollten '
+                       + (', '.join(soll_empfaenger) or 'keine') + ' sein, sind: '
+                       + (', '.join(uebrig) or 'keine'))
+
+
 def bewerte(b: dict, antrieb: bool) -> tuple[bool, list[str]]:
     """Beobachtung -> (bereit, Zeilen).
 
-    ``b``: cmd_sender, cmd_empfaenger (Knotennamen), sekunden, scan_anzahl,
-    lage_anzahl, karte (None oder dict breite/hoehe/raster/quellen),
-    karte_quellen, tf_alter_s (None = keine Lage map->base_link), app (bool),
-    kartenspeicher (Fingerabdruck oder None).
+    ``b``: cmd_sender, cmd_empfaenger, joy_sender, joy_empfaenger (Knotennamen),
+    sekunden, scan_anzahl, lage_anzahl, karte (None oder dict
+    breite/hoehe/raster), karte_quellen, tf_alter_s (None = keine Lage
+    map->base_link), kreisel (letzte Meldung von /shadow/hwt601/status_json
+    oder None), app (bool), kartenspeicher (Fingerabdruck oder None).
     """
     gruende = []
     zeilen = []
-    sender = sorted(b.get('cmd_sender') or [])
-    empfaenger = sorted(b.get('cmd_empfaenger') or [])
-    fremd = [s for s in sender if s != SENDER]
-    zeilen.append('Fahrbefehle /cmd_vel: Sender ' + (', '.join(sender) or 'keiner')
-                  + '; Empfänger ' + (', '.join(empfaenger) or 'keiner'))
-    if fremd:
-        gruende.append('fremder Sender von Fahrbefehlen: ' + ', '.join(fremd))
-    if sender.count(SENDER) != 1:
-        gruende.append(f'statt genau einer Fernbedienung ({SENDER}) {sender.count(SENDER)}')
-    if antrieb:
-        if empfaenger != [EMPFAENGER]:
-            gruende.append('Empfänger der Fahrbefehle sollte genau der Antrieb sein '
-                           f'({EMPFAENGER})')
-    elif empfaenger:
-        gruende.append('ohne Antrieb hört trotzdem jemand auf Fahrbefehle: '
-                       + ', '.join(empfaenger))
+    # Die einzige Quelle von Fahrbefehlen: DualShock -> joy_node -> /joy ->
+    # teleop_twist_joy_node -> /cmd_vel -> (nur mit Antrieb) base_hardware.
+    _endpunkte(zeilen, gruende, '/joy', b.get('joy_sender'), b.get('joy_empfaenger'),
+               [JOY], [SENDER])
+    _endpunkte(zeilen, gruende, FAHRBEFEHLE, b.get('cmd_sender'), b.get('cmd_empfaenger'),
+               [SENDER], [EMPFAENGER] if antrieb else [])
+    kreisel = b.get('kreisel')
+    if kreisel is None:
+        zeilen.append('Kreisel: meldet nichts')
+        gruende.append('Kreisel meldet keinen Zustand (/shadow/hwt601/status_json) – nicht '
+                       'bewegen')
+    elif kreisel.get('ready') is True:
+        zeilen.append('Kreisel: bereit, Nullpunkt gemessen')
+    else:
+        grund = kreisel.get('latched_fault') or kreisel.get('reason') or '?'
+        bias = (kreisel.get('bias') or {}).get('reason')
+        zeilen.append(f'Kreisel: noch nicht bereit ({grund}' + (f', {bias}' if bias else '')
+                      + ')')
+        gruende.append(f'Kreisel noch nicht bereit ({grund}) – Amadeus nicht bewegen, bis '
+                       'BEREIT gemeldet wird')
     sekunden = max(float(b.get('sekunden') or 0.0), 1e-9)
     for name, thema, anzahl in (('Laser', LASER, b.get('scan_anzahl', 0)),
                                 ('Lage', LAGE, b.get('lage_anzahl', 0))):
@@ -213,6 +269,34 @@ def bewerte(b: dict, antrieb: bool) -> tuple[bool, list[str]]:
     else:
         zeilen.append('BEREIT' + (' (mit Antrieb: Halt in Reichweite, dann fahren)'
                                   if antrieb else ' (ohne Antrieb)'))
+    return not gruende, zeilen
+
+
+def bewerte_vor_start(g: dict) -> tuple[bool, list[str]]:
+    """Graph vor dem Start -> (frei, Zeilen).
+
+    ``g``: endpunkte {Thema: (Sender, Empfänger)} für FREI_THEMEN, knoten
+    (alle Knotennamen im Netz, ohne die eigenen). Vor dem Start darf niemand
+    Fahrbefehle oder Fernbedienungsdaten senden oder empfangen, keine Karte
+    veröffentlichen und kein Antrieb laufen; mitlesende Werkzeuge sind erlaubt.
+    """
+    gruende, zeilen = [], []
+    for thema in FREI_THEMEN:
+        sender, empfaenger = (g.get('endpunkte') or {}).get(thema, ([], []))
+        uebrig = [e for e in empfaenger if e not in beobachter(empfaenger)]
+        zeilen.append(f'{thema}: Sender ' + (', '.join(sorted(sender)) or 'keiner')
+                      + '; Empfänger ' + (', '.join(sorted(uebrig)) or 'keiner'))
+        if sender or uebrig:
+            gruende.append(f'auf {thema} ist schon jemand: '
+                           + ', '.join(sorted(set(sender) | set(uebrig))))
+    knoten = sorted(set(g.get('knoten') or []))
+    sitzung = [k for k in knoten if k in SITZUNGSKNOTEN]
+    if sitzung:
+        gruende.append('Knoten einer Sitzung laufen schon im Netz: ' + ', '.join(sitzung))
+    andere = [k for k in knoten if k not in sitzung and not k.startswith(BEOBACHTER)]
+    zeilen.append('Andere Knoten im Netz: ' + (', '.join(andere) or 'keine'))
+    zeilen.append('VOR DEM START: frei' if not gruende else
+                  'VOR DEM START: NICHT FREI – ' + '; '.join(gruende))
     return not gruende, zeilen
 
 
@@ -264,7 +348,8 @@ def beobachte(sekunden: float) -> dict:
     import tf2_ros
 
     rclpy, knoten = _knoten('kartiersitzung_zustand')
-    b = {'scan_anzahl': 0, 'lage_anzahl': 0, 'karte': None, 'kartenspeicher': None}
+    b = {'scan_anzahl': 0, 'lage_anzahl': 0, 'karte': None, 'kartenspeicher': None,
+         'kreisel': None}
     try:
         puffer = tf2_ros.Buffer()
         tf2_ros.TransformListener(puffer, knoten)
@@ -288,6 +373,13 @@ def beobachte(sekunden: float) -> dict:
             if abdruck:
                 b['kartenspeicher'] = abdruck
 
+        def kreisel(m):
+            try:
+                b['kreisel'] = json.loads(m.data)
+            except ValueError:
+                pass
+
+        knoten.create_subscription(String, KREISEL, kreisel, 10)   # 2 Hz, nicht gelatcht
         knoten.create_subscription(LaserScan, LASER, scan, qos_profile_sensor_data)
         knoten.create_subscription(Odometry, LAGE, lage, qos_profile_sensor_data)
         knoten.create_subscription(OccupancyGrid, '/map', karte, _fest())
@@ -301,9 +393,11 @@ def beobachte(sekunden: float) -> dict:
         while time.monotonic() - beginn < sekunden:
             rclpy.spin_once(knoten, timeout_sec=0.05)
         b['sekunden'] = time.monotonic() - beginn
-        b['cmd_sender'] = [i.node_name for i in knoten.get_publishers_info_by_topic(FAHRBEFEHLE)]
-        b['cmd_empfaenger'] = [i.node_name for i in
-                               knoten.get_subscriptions_info_by_topic(FAHRBEFEHLE)]
+        for thema, schluessel in ((FAHRBEFEHLE, 'cmd'), (FERNBEDIENUNG, 'joy')):
+            b[f'{schluessel}_sender'] = [i.node_name for i in
+                                         knoten.get_publishers_info_by_topic(thema)]
+            b[f'{schluessel}_empfaenger'] = [i.node_name for i in
+                                             knoten.get_subscriptions_info_by_topic(thema)]
         b['karte_quellen'] = [i.node_name for i in knoten.get_publishers_info_by_topic('/map')]
         b['app'] = any(n == 'rosbridge_websocket' for n in knoten.get_node_names())
         try:
@@ -317,6 +411,60 @@ def beobachte(sekunden: float) -> dict:
         knoten.destroy_node()
         rclpy.shutdown()
     return b
+
+
+def vor_start(sekunden: float = 4.0) -> dict:
+    """Den Graphen der Domäne kennenlernen, bevor die Sitzung startet (nur lesen)."""
+    rclpy, knoten = _knoten('kartiersitzung_vor_start')
+    try:
+        ende = time.monotonic() + sekunden
+        while time.monotonic() < ende:
+            rclpy.spin_once(knoten, timeout_sec=0.1)
+        eigen = knoten.get_name()
+        endpunkte = {}
+        for thema in FREI_THEMEN:
+            endpunkte[thema] = (
+                [i.node_name for i in knoten.get_publishers_info_by_topic(thema)],
+                [i.node_name for i in knoten.get_subscriptions_info_by_topic(thema)])
+        return {'endpunkte': endpunkte,
+                'knoten': [n for n in knoten.get_node_names() if n != eigen]}
+    finally:
+        knoten.destroy_node()
+        rclpy.shutdown()
+
+
+def speicherstand(sekunden: float = 10.0) -> tuple[int, list[str]]:
+    """Was Kartenspeicher und Raumspeicher melden (nur Zahlen, Namen, Fingerabdruck)."""
+    from std_msgs.msg import String
+
+    rclpy, knoten = _knoten('kartiersitzung_speicherstand')
+    werte = {}
+    themen = ('/robot_map_manager/status_json', '/semantic_map/status_json')
+    try:
+        for thema in themen:
+            knoten.create_subscription(
+                String, thema, lambda m, t=thema: werte.__setitem__(t, json.loads(m.data)),
+                _fest())
+        ende = time.monotonic() + sekunden
+        while time.monotonic() < ende and len(werte) < len(themen):
+            rclpy.spin_once(knoten, timeout_sec=0.2)
+    finally:
+        knoten.destroy_node()
+        rclpy.shutdown()
+    k = werte.get(themen[0]) or {}
+    z = (k.get('map') or {}).get('summary') or {}
+    r = (werte.get(themen[1]) or {}).get('semantic_map') or {}
+    zeilen = [f'Kartenspeicher: ok {k.get("ok")} | Karte {z.get("width")} x {z.get("height")} '
+              f'| Fingerabdruck {str(z.get("fingerprint"))[:12]}',
+              f'Raumspeicher: bearbeitbar {r.get("editable")} | Revision {r.get("revision")} '
+              f'| Räume {[x.get("name") for x in r.get("rooms") or []]} '
+              f'| Karte {str((r.get("map_ref") or {}).get("fingerprint"))[:12]} '
+              f'| Sperrgrund {r.get("edit_block_reason")}']
+    fehlt = [t for t in themen if t not in werte]
+    if fehlt:
+        zeilen.append('KEIN STATUS von ' + ', '.join(fehlt))
+        return NICHT_BEREIT, zeilen
+    return OK, zeilen
 
 
 def speichern(name: str, sekunden: float = 30.0) -> tuple[int, list[str]]:
@@ -429,7 +577,9 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     art = p.add_mutually_exclusive_group(required=True)
     art.add_argument('--vorpruefung', action='store_true')
+    art.add_argument('--vor-start', action='store_true')
     art.add_argument('--zustand', action='store_true')
+    art.add_argument('--speicherstand', action='store_true')
     art.add_argument('--speichern', action='store_true')
     art.add_argument('--fahrbefehle', type=float, metavar='SEKUNDEN')
     antrieb = p.add_mutually_exclusive_group()
@@ -448,9 +598,21 @@ def main(argv=None) -> int:
         code, zeilen = vorpruefung(a.mit_antrieb, a.joy, proc=Path(a.proc))
         print('\n'.join(zeilen))
         return code
+    if a.speichern and not re.match(NAME_REGEL, a.name):
+        print('Aufruf: --name nur Kleinbuchstaben, Ziffern, _ und -, höchstens 64 Zeichen '
+              '(wie der Kartenspeicher).', file=sys.stderr)
+        return AUFRUF
     if not _ros():
         print('ABBRUCH: ROS-Umgebung nicht geladen.', file=sys.stderr)
         return AUFRUF
+    if a.vor_start:
+        frei, zeilen = bewerte_vor_start(vor_start(max(2.0, a.sekunden)))
+        print('\n'.join(zeilen))
+        return OK if frei else BELEGT
+    if a.speicherstand:
+        code, zeilen = speicherstand(max(2.0, a.sekunden))
+        print('\n'.join(zeilen))
+        return code
     if a.zustand:
         bereit, zeilen = bewerte(beobachte(max(1.0, a.sekunden)), a.mit_antrieb)
         print('\n'.join(zeilen))

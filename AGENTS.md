@@ -22,9 +22,10 @@ Räume in der App benennen) zuerst
 [docs/handkartierung/KONZEPT.md](docs/handkartierung/KONZEPT.md) lesen;
 Stand und Auftrag dieser Linie stehen nur in `docs/handkartierung/STATUS.md`
 und `docs/handkartierung/AUFTRAG.md`. Gebaut ist der Teil ohne Fahrt
-(Karte ansehen, Räume benennen) und am Jetson geprüft (K-2a); kein Auftrag.
-Die Augustkarte taugt laut Projektinhaber nicht, die Wohnung wird neu
-kartiert. Details in Abschnitt 7.
+(Karte ansehen, Räume benennen) und am Jetson geprüft (K-2a); die
+Augustkarte taugt laut Projektinhaber nicht, die Wohnung wird neu kartiert.
+Gebaut ist auch die Kartiersitzung (Handfahrt, K-1 Teil B); beauftragt ist
+K-2b ohne Antrieb. Details in Abschnitt 7.
 
 **Laborbetrieb: [LAB-1 v1.0](docs/LABORMODUS.md) ist Pflichtlektüre.**
 Die am 28.09.2026 ausdrücklich hinterlegte Laborfreigabe gilt auch für neue

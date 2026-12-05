@@ -526,6 +526,18 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 05.12.2026, ohne Jetson-Wirkung: Auftrag **K-2b** (Handkartierung,
+ohne Antrieb, kein Build). Startet aus dem Arbeitsstand
+`src/robot_bringup/launch/kartiersitzung.launch.py` über ihren Pfad mit
+`antrieb:=false` (Radsensoren nur gelesen über `encoder_shadow_reader`);
+Laser, Kreisel, EKF und `slam_toolbox` aus dem Release `kif8-20261123_2138`,
+Fernbedienung (`joy`, `teleop_twist_joy`, `teleop_joy.yaml` der Umgebung) und
+App-Dienste wie in K-2a. Schaltet Bluetooth ein, falls aus. Wirkung nach
+Ausführung: Ordner `~/handkartierung_k2b/`, Bericht, eine neue Kartenfassung
+`wohnung/…` (Laborkarte von einem Standpunkt) mit dem Raum „Test“.
+Rückfall: Raum in der App löschen, Ordner und Bericht löschen, Bluetooth
+wieder aus (`bluetoothctl power off`), falls es vorher aus war.
+
 Nachtrag 05.12.2026, Handkartierung **K-2a** ausgeführt (ab 11:15, Stand
 `1a7ee37`, ohne Antrieb, ohne Laser, kein Build): Probe in eigener Domäne
 nur lokal, dann zweimal „Karte ansehen“ mit

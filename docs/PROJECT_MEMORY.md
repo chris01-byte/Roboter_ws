@@ -2670,3 +2670,24 @@ Grundlage für Räume; die Wohnung wird neu von Hand kartiert, von Anfang an
 mit dem Kreisel HWT601. Nächster Bau ist die Kartiersitzung (K-1 Teil B),
 sobald er zustimmt. Archiv:
 `docs/handkartierung/archiv/20261205-k2a-karte-in-app/`.
+
+**Nachtrag 05.12.2026 – K-1 Teil B gebaut (Kartiersitzung):** Auf „ja baue
+sie so wie du vorgeschlagen hast!“. Die Kartiersitzung setzt nur vorhandene
+Teile zusammen (`slam_lidar_hwt601.launch.py`, `teleop_joy.launch.py`
+unverändert, Fahrbefehle direkt auf `/cmd_vel`, App-Dienste) und bringt eine
+eigene `slam_toolbox`-Einstellung mit: 3 cm, Knotenabstand und Ringschluss
+unverändert aus dem Selbstheilungsbetrieb (SL-1, X7; dort gemessen, bei einer
+Handfahrt nicht). Festgelegt nach der Gegenprüfung: (1) Vor dem Start wird
+das ganze Netz geprüft (niemand auf `/cmd_vel`, `/joy`, `/cmd_vel_smoothed`,
+`/map`, kein Knoten einer Sitzung), weil der Antrieb jeden Befehl annimmt,
+sobald er läuft. (2) Vor jeder Fahrt `--zustand`: die Fernbedienung als
+einzige Quelle, Kreisel mit gemessenem Nullpunkt (etwa 25–30 s nach dem
+Start, bis dahin nicht bewegen). (3) Mit Antrieb keine offene
+App-Verbindung, bis sie auf die nötigen Themen begrenzt ist (eigene
+Änderung vor K-3). (4) Starts im Hintergrund ohne Terminal; im Vordergrund
+einer SSH-Sitzung beendet ein Verbindungsabbruch den Antrieb per SIGHUP
+ohne Stoppbefehl. Berichtigt: Die fehlende SIGTERM-Nachhilfe in K-2a kam vom
+Start ohne Terminal, nicht von Humble. Bis zum Kartierdienst (K-5) bringen
+Kartiersitzung und „Karte ansehen“ die App-Dienste selbst mit; den
+getrennten Dauerteil braucht erst K-5. Beauftragt: K-2b am Jetson ohne
+Antrieb.

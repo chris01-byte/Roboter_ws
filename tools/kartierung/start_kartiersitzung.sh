@@ -12,15 +12,24 @@
 #  --mit-antrieb:  der Antrieb wird bestromt. NUR mit der festgehaltenen
 #                  Freigabe aus dem Auftrag (docs/handkartierung/AUFTRAG.md);
 #                  LAB-1 deckt diese Handfahrt nicht. Halt in Reichweite.
-#  --steht-still:  Pflicht. Der Kreisel misst beim Start seinen Nullpunkt;
-#                  Amadeus muss dabei stillstehen und darf nicht bewegt werden.
+#                  Bis die App-Verbindung auf die noetigen Themen begrenzt
+#                  ist (KONZEPT Abschnitt 7), startet sie mit Antrieb nicht.
+#  --steht-still:  Pflicht. Der Kreisel misst nach dem Start seinen Nullpunkt
+#                  (etwa 25-30 s); Amadeus darf so lange nicht bewegt werden,
+#                  erst wenn `kartiersitzung.py --zustand` BEREIT meldet.
 #
 #  Vorher die ROS-Umgebung laden, auf dem Jetson zum Beispiel:
 #      source ~/roboter_worktrees/kif8.env
 #
-#  Aufruf:
-#      bash tools/kartierung/start_kartiersitzung.sh --ohne-antrieb --steht-still LOGDATEI
-#      bash tools/kartierung/start_kartiersitzung.sh --mit-antrieb  --steht-still LOGDATEI
+#  Aufruf (im Hintergrund, ohne Terminal; so ueberlebt die Sitzung einen
+#  Abbruch der SSH-Verbindung, und ros2 launch reicht das SIGINT selbst an
+#  die Knoten weiter):
+#      nohup env --default-signal=INT bash tools/kartierung/start_kartiersitzung.sh \
+#          --ohne-antrieb --steht-still "$D/sitzung.log" > "$D/start.txt" 2>&1 < /dev/null &
+#      echo $! > "$D/sitzung.pid"
+#  (--mit-antrieb statt --ohne-antrieb nur mit Freigabe.) Im Vordergrund
+#  einer SSH-Sitzung NICHT mit Antrieb starten: Bricht die Verbindung ab,
+#  beendet SIGHUP den Antrieb ohne Stoppbefehl.
 #
 #  Das Skript ersetzt sich am Ende durch `ros2 launch` (exec): Seine PID
 #  ist die des Starts. Beenden mit GENAU EINEM SIGINT an diese PID, nie an
@@ -33,8 +42,8 @@
 #  Fertig: in der App „Karte für Räume speichern“ oder
 #      python3 tools/kartierung/kartiersitzung.py --speichern
 #
-#  Rückgabe vor dem Start: 2 belegt oder es läuft etwas, 3 Aufruf, Gerät
-#  oder Umgebung fehlt.
+#  Rückgabe vor dem Start: 2 belegt, es läuft etwas oder im Netz sendet
+#  schon jemand, 3 Aufruf, Gerät oder Umgebung fehlt.
 # =====================================================================
 set -euo pipefail
 
@@ -49,8 +58,8 @@ if [ $# -ne 3 ]; then
     exit 3
 fi
 case "$1" in
-    --ohne-antrieb) ANTRIEB=false; MODUS=--ohne-antrieb ;;
-    --mit-antrieb)  ANTRIEB=true;  MODUS=--mit-antrieb ;;
+    --ohne-antrieb) ANTRIEB=false; MODUS=--ohne-antrieb; APP=true ;;
+    --mit-antrieb)  ANTRIEB=true;  MODUS=--mit-antrieb;  APP=false ;;
     *) echo "$AUFRUF" >&2; exit 3 ;;
 esac
 if [ "$2" != "--steht-still" ]; then
@@ -75,6 +84,8 @@ for paket in amadeus_lidar_bringup robot_state_estimation base_hardware \
 done
 
 python3 "$WERKZEUG" --vorpruefung "$MODUS"
+# Im ganzen Netz (Domäne) darf niemand Fahrbefehle senden oder empfangen
+python3 "$WERKZEUG" --vor-start
 
 # Was tatsächlich läuft: Laser- und Kreiselstart sowie die Einstellung der
 # Fernbedienung kommen aus der geladenen Umgebung, nicht aus diesem Stand.
@@ -86,8 +97,10 @@ TELEOP_DATEI="$(ros2 pkg prefix robot_bringup)/share/robot_bringup/config/teleop
 echo "Laser/Kreisel/SLAM: $LIDAR_START ($(vergleich "$LIDAR_START" "$REPO/src/amadeus_lidar_bringup/launch/slam_lidar_hwt601.launch.py"))"
 echo "Fernbedienung:      $TELEOP_DATEI ($(vergleich "$TELEOP_DATEI" "$REPO/src/robot_bringup/config/teleop_joy.yaml"))"
 if [ "$ANTRIEB" = "true" ]; then
-    echo "Start Kartiersitzung MIT Antrieb (Fahrbefehle direkt, ohne Nahbereichssensoren); Protokoll: $LOG"
+    echo "Start Kartiersitzung MIT Antrieb (Fahrbefehle direkt, ohne Nahbereichssensoren);"
+    echo "App-Verbindung aus, bis sie auf die nötigen Themen begrenzt ist; Protokoll: $LOG"
 else
     echo "Start Kartiersitzung OHNE Antrieb; Protokoll: $LOG"
 fi
-exec ros2 launch "$START" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true > "$LOG" 2>&1
+echo "PID $$ (ros2 launch). Amadeus nicht bewegen, bis 'kartiersitzung.py --zustand' BEREIT meldet."
+exec ros2 launch "$START" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true rosbridge:="$APP" > "$LOG" 2>&1

@@ -51,16 +51,23 @@ import karte_ansehen_pruefen as pruefen  # noqa: E402
 PAKETE = ('robot_map_manager', 'semantic_map_manager', 'nav2_map_server',
           'nav2_lifecycle_manager')
 
-# Wie `ros2 launch DATEI ARGUMENTE`, aber ohne das ros2-Kommando (das in
-# manchen Prüfumgebungen fehlt): derselbe LaunchService, dieselbe Behandlung
-# von SIGINT.
+# Wie `ros2 launch DATEI ARGUMENTE` ohne Terminal (stdin aus /dev/null, so
+# wie die Aufträge starten), aber ohne das ros2-Kommando (das in manchen
+# Prüfumgebungen fehlt): derselbe LaunchService, nicht interaktiv. Dann reicht
+# er ein SIGINT von außen selbst an die Knoten weiter (launch
+# execute_local.py: send_sigint = not due_to_sigint or noninteractive);
+# interaktiv nimmt er an, das Terminal habe die Knoten schon erreicht, und
+# hilft nach 5 s mit SIGTERM nach.
 LAUNCH_STARTER = '''
 import sys
 from launch import LaunchDescription, LaunchService
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 argumente = [a.split(':=', 1) for a in sys.argv[2:]]
-dienst = LaunchService(argv=sys.argv[2:])
+try:
+    dienst = LaunchService(argv=sys.argv[2:], noninteractive=True)
+except TypeError:  # ältere launch-Fassung ohne diese Wahl
+    dienst = LaunchService(argv=sys.argv[2:])
 dienst.include_launch_description(LaunchDescription([IncludeLaunchDescription(
     PythonLaunchDescriptionSource(sys.argv[1]), launch_arguments=argumente)]))
 sys.exit(dienst.run())
@@ -209,9 +216,9 @@ def _upsert(fingerabdruck, revision, nummer):
                      'navigation_goal': {'x': 1.0, 'y': 0.0, 'yaw': 0.0}}}
 
 
-def _eskalationen(protokoll: Path) -> int:
+def _eskalationen(protokoll: Path, signal_name: str = 'SIGTERM') -> int:
     try:
-        return protokoll.read_text(errors='replace').count("escalating to 'SIGTERM'")
+        return protokoll.read_text(errors='replace').count(f"escalating to '{signal_name}'")
     except OSError:
         return 0
 
@@ -233,6 +240,8 @@ def _lauf(karte: Path, umgebung: dict, protokoll: Path, arbeit) -> None:
         if not start.beenden():
             raise ProbeFehler(f'Start reagiert nicht auf SIGINT (PID {start.prozess.pid}); '
                               'kein weiteres Signal gesendet')
+    if _eskalationen(protokoll, 'SIGKILL'):
+        raise ProbeFehler(f'der Start musste Knoten per SIGKILL beenden ({protokoll.name})')
     rest = pruefen.laufende()
     if rest:
         raise ProbeFehler('nach dem Beenden laufen noch: ' + '; '.join(rest))
@@ -267,8 +276,7 @@ def fall_a(karte: Path, erwartet: str, umgebung: dict, ordner: Path, zeilen: lis
 
     _lauf(karte, umgebung, ordner / 'a1.log', erster_lauf)
     zeilen.append('A beendet mit einem SIGINT an den Start, nichts übrig '
-                  f'({_eskalationen(ordner / "a1.log")} Knoten beendete der Start nach '
-                  '5 s per SIGTERM, erwartet)')
+                  f'(SIGTERM-Nachhilfe des Starts: {_eskalationen(ordner / "a1.log")})')
 
     def zweiter_lauf(beob):
         beob.warte(lambda: beob.zusammenfassung().get('fingerprint') == erwartet, 40,

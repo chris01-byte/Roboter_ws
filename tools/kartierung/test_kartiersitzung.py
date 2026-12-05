@@ -99,7 +99,10 @@ class VorpruefungTest(Grundlage):
 
 
 def beobachtung(**aenderung):
-    b = {'cmd_sender': [ks.SENDER], 'cmd_empfaenger': [ks.EMPFAENGER], 'sekunden': 5.0,
+    b = {'cmd_sender': [ks.SENDER], 'cmd_empfaenger': [ks.EMPFAENGER],
+         'joy_sender': [ks.JOY], 'joy_empfaenger': [ks.SENDER], 'sekunden': 5.0,
+         'kreisel': {'ready': True, 'reason': 'shadow_yaw_bereit', 'latched_fault': None,
+                     'bias': {'calibrated': True, 'reason': 'gyro_bias_eingefroren'}},
          'scan_anzahl': 50, 'lage_anzahl': 150,
          'karte': {'breite': 200, 'hoehe': 150, 'raster': ks.als_float32(0.03)},
          'karte_quellen': ['slam_toolbox'], 'tf_alter_s': 0.05, 'app': True,
@@ -131,7 +134,8 @@ class BewertungTest(unittest.TestCase):
     def test_ohne_antrieb_darf_niemand_zuhoeren(self):
         bereit, zeilen = ks.bewerte(beobachtung(), False)
         self.assertFalse(bereit)
-        self.assertIn('ohne Antrieb hört trotzdem', zeilen[-1])
+        self.assertIn('Empfänger auf /cmd_vel sollten keine sein, sind: base_hardware',
+                      zeilen[-1])
 
     def test_mit_antrieb_muss_der_antrieb_zuhoeren(self):
         bereit, _ = ks.bewerte(beobachtung(cmd_empfaenger=[]), True)
@@ -153,10 +157,89 @@ class BewertungTest(unittest.TestCase):
                                                                'karte_ansehen_map_server']),
                                     True)[0])
 
+    def test_kreisel_muss_bereit_sein(self):
+        bereit, zeilen = ks.bewerte(beobachtung(kreisel=None), True)
+        self.assertFalse(bereit)
+        self.assertIn('Kreisel meldet keinen Zustand', zeilen[-1])
+        messend = {'ready': False, 'reason': 'gyro_bias_einlaufzeit', 'latched_fault': None,
+                   'bias': {'calibrated': False, 'reason': 'gyro_bias_einlaufzeit'}}
+        bereit, zeilen = ks.bewerte(beobachtung(kreisel=messend), False)
+        self.assertFalse(bereit)
+        self.assertIn('Kreisel noch nicht bereit (gyro_bias_einlaufzeit)', zeilen[-1])
+        fehler = dict(messend, latched_fault='imu_zeitfehler_neustart_noetig')
+        self.assertIn('imu_zeitfehler_neustart_noetig', ks.bewerte(beobachtung(kreisel=fehler),
+                                                                   True)[1][-1])
+
+    def test_fremde_quelle_auf_joy(self):
+        bereit, zeilen = ks.bewerte(beobachtung(joy_sender=[ks.JOY, 'rosbridge_websocket']),
+                                    True)
+        self.assertFalse(bereit)
+        self.assertIn('fremder Sender auf /joy: rosbridge_websocket', zeilen[-1])
+        self.assertFalse(ks.bewerte(beobachtung(joy_sender=[]), True)[0])
+        self.assertFalse(ks.bewerte(beobachtung(joy_empfaenger=[]), True)[0])
+
+    def test_mitlesende_werkzeuge_sind_erlaubt(self):
+        leser = ['kartiersitzung_fahrbefehle_ab12cd', '_ros2cli_4711']
+        bereit, zeilen = ks.bewerte(beobachtung(cmd_empfaenger=[ks.EMPFAENGER] + leser,
+                                                joy_empfaenger=[ks.SENDER, leser[0]]), True)
+        self.assertTrue(bereit, zeilen)
+        self.assertTrue(any('mitlesend' in z for z in zeilen))
+        bereit, zeilen = ks.bewerte(beobachtung(cmd_empfaenger=leser), False)
+        self.assertTrue(bereit, zeilen)
+        bereit, _ = ks.bewerte(beobachtung(cmd_empfaenger=leser + ['unbekannt']), False)
+        self.assertFalse(bereit)
+
     def test_app_und_kartenspeicher_nur_hinweis(self):
         bereit, zeilen = ks.bewerte(beobachtung(app=False, kartenspeicher=None), True)
         self.assertTrue(bereit)
         self.assertIn('Verbindung zur App: läuft nicht', zeilen)
+
+
+class VorStartTest(unittest.TestCase):
+    def leer(self):
+        return {thema: ([], []) for thema in ks.FREI_THEMEN}
+
+    def test_leeres_netz_ist_frei(self):
+        frei, zeilen = ks.bewerte_vor_start({'endpunkte': self.leer(),
+                                             'knoten': ['lotse', '_ros2cli_1']})
+        self.assertTrue(frei, zeilen)
+        self.assertEqual(zeilen[-1], 'VOR DEM START: frei')
+        self.assertIn('Andere Knoten im Netz: lotse', zeilen)
+
+    def test_vergessene_testsendung_auf_cmd_vel(self):
+        e = self.leer()
+        e['/cmd_vel'] = (['_ros2cli_9'], [])
+        frei, zeilen = ks.bewerte_vor_start({'endpunkte': e, 'knoten': ['_ros2cli_9']})
+        self.assertFalse(frei)
+        self.assertIn('auf /cmd_vel ist schon jemand: _ros2cli_9', zeilen[-1])
+
+    def test_laufender_antrieb_oder_karte(self):
+        e = self.leer()
+        e['/map'] = (['karte_ansehen_map_server'], [])
+        frei, zeilen = ks.bewerte_vor_start({'endpunkte': e, 'knoten': ['base_hardware']})
+        self.assertFalse(frei)
+        self.assertIn('base_hardware', zeilen[-1])
+        self.assertIn('/map', zeilen[-1])
+
+    def test_mitlesende_sind_erlaubt(self):
+        e = self.leer()
+        e['/joy'] = ([], ['kartiersitzung_fahrbefehle_1'])
+        self.assertTrue(ks.bewerte_vor_start({'endpunkte': e, 'knoten': []})[0])
+
+
+class AufrufTest(unittest.TestCase):
+    def test_name_wie_der_kartenspeicher(self):
+        self.assertEqual(ks.main(['--speichern', '--name', 'Wohnung']), ks.AUFRUF)
+        self.assertEqual(ks.main(['--speichern', '--name', 'a' * 65]), ks.AUFRUF)
+        import re
+        self.assertTrue(re.match(ks.NAME_REGEL, 'wohnung'))
+        quelle = (REPO / 'src' / 'robot_map_manager' / 'robot_map_manager' /
+                  'map_core.py').read_text()
+        self.assertIn(ks.NAME_REGEL[1:-1], quelle)
+
+    def test_antrieb_angeben(self):
+        self.assertEqual(ks.main(['--zustand']), ks.AUFRUF)
+        self.assertEqual(ks.main(['--vorpruefung']), ks.AUFRUF)
 
 
 class StartskriptTest(unittest.TestCase):
@@ -182,12 +265,58 @@ class StartskriptTest(unittest.TestCase):
         self.assertEqual(lauf.returncode, 3)
         self.assertIn('ros2 nicht gefunden', lauf.stderr)
 
-    def test_startet_genau_die_kartiersitzung(self):
-        text = self.SKRIPT.read_text()
-        self.assertIn('src/robot_bringup/launch/kartiersitzung.launch.py', text)
-        self.assertIn('exec ros2 launch "$START" antrieb:="$ANTRIEB" '
-                      'stillstand_bestaetigt:=true', text)
-        self.assertIn('--vorpruefung "$MODUS"', text)
+    def nachgebaut(self, tmp, vorpruefung=0, vor_start=0):
+        """Skript in einem nachgebauten Baum mit gespieltem ros2 und Werkzeug."""
+        baum = Path(tmp)
+        (baum / 'tools/kartierung').mkdir(parents=True)
+        (baum / 'src/robot_bringup/launch').mkdir(parents=True)
+        skript = baum / 'tools/kartierung/start_kartiersitzung.sh'
+        skript.write_text(self.SKRIPT.read_text())
+        aufrufe = baum / 'aufrufe.txt'
+        (baum / 'tools/kartierung/kartiersitzung.py').write_text(
+            'import sys\n'
+            f'open({str(aufrufe)!r}, "a").write("werkzeug " + " ".join(sys.argv[1:]) + "\\n")\n'
+            f'sys.exit({vorpruefung} if "--vorpruefung" in sys.argv else {vor_start})\n')
+        bin_ = baum / 'bin'
+        bin_.mkdir()
+        ros2 = bin_ / 'ros2'
+        ros2.write_text('#!/bin/bash\n'
+                        f'if [ "$1" = pkg ]; then echo {baum}/prefix; exit 0; fi\n'
+                        f'echo "ros2 $*" >> {aufrufe}\n')
+        ros2.chmod(0o755)
+        umgebung = dict(os.environ, PATH=f'{bin_}:/usr/bin:/bin')
+        return skript, aufrufe, umgebung
+
+    def test_ausgefuehrte_zeile_je_modus(self):
+        for modus, antrieb, app, wort in (('--ohne-antrieb', 'false', 'true', 'OHNE'),
+                                          ('--mit-antrieb', 'true', 'false', 'MIT')):
+            with tempfile.TemporaryDirectory() as tmp:
+                skript, aufrufe, umgebung = self.nachgebaut(tmp)
+                lauf = subprocess.run(['bash', str(skript), modus, '--steht-still',
+                                       f'{tmp}/s.log'], capture_output=True, text=True,
+                                      env=umgebung)
+                self.assertEqual(lauf.returncode, 0, lauf.stderr)
+                self.assertIn(f'Start Kartiersitzung {wort} Antrieb', lauf.stdout)
+                self.assertIn('Amadeus nicht bewegen', lauf.stdout)
+                text = aufrufe.read_text()
+                self.assertIn(f'werkzeug --vorpruefung {modus}', text)
+                self.assertIn('werkzeug --vor-start', text)
+                self.assertIn(f'kartiersitzung.launch.py antrieb:={antrieb} '
+                              f'stillstand_bestaetigt:=true rosbridge:={app}', text)
+
+    def test_kein_start_wenn_netz_nicht_frei(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skript, aufrufe, umgebung = self.nachgebaut(tmp, vor_start=2)
+            lauf = subprocess.run(['bash', str(skript), '--mit-antrieb', '--steht-still',
+                                   f'{tmp}/s.log'], capture_output=True, text=True, env=umgebung)
+            self.assertEqual(lauf.returncode, 2)
+            self.assertNotIn('ros2 launch', aufrufe.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            skript, aufrufe, umgebung = self.nachgebaut(tmp, vorpruefung=3)
+            lauf = subprocess.run(['bash', str(skript), '--ohne-antrieb', '--steht-still',
+                                   f'{tmp}/s.log'], capture_output=True, text=True, env=umgebung)
+            self.assertEqual(lauf.returncode, 3)
+            self.assertNotIn('--vor-start', aufrufe.read_text())
 
 
 class ProbeWeltTest(unittest.TestCase):
