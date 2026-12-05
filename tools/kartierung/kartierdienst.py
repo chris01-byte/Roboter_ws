@@ -279,8 +279,9 @@ class Dienst:
             return 'Bereit. „Wohnung kartografieren“ startet die Kartierung.'
         if self.zustand == 'startet':
             grund = next((z for z in reversed(self.pruefung) if z.startswith('NICHT BEREIT')), '')
-            return ('Kartierung startet – Amadeus nicht bewegen, bis „Bereit zum Fahren“ '
-                    'erscheint.' + (f' ({grund})' if grund else ''))
+            marke = 'Bereit zum Fahren' if self.antrieb_erlaubt else 'Bereit (ohne Antrieb)'
+            return (f'Kartierung startet – Amadeus nicht bewegen, bis „{marke}“ erscheint.'
+                    + (f' ({grund})' if grund else ''))
         if self.zustand == 'kartiert':
             if not self.bereit_zum_fahren:
                 grund = next((z for z in reversed(self.pruefung)
@@ -538,16 +539,22 @@ def main(argv=None) -> int:
                 raise
             # ROS wird gerade beendet (SIGINT): nichts mehr zu melden
 
+    # Eigene kleine Sperre: Die Wiederholung darf nie eine ältere Meldung nach
+    # einer neueren senden (gelatcht bliebe sonst die ältere stehen).
+    meldesperre = threading.Lock()
+
     def melden():
         text = json.dumps(dienst.status(), ensure_ascii=False)
-        zuletzt['text'], zuletzt['zeit'] = text, time.monotonic()
-        senden(text)
+        with meldesperre:
+            zuletzt['text'], zuletzt['zeit'] = text, time.monotonic()
+            senden(text)
 
     def wiederholen():
-        if (arbeiter.is_alive() and zuletzt['text']
-                and time.monotonic() - zuletzt['zeit'] > WIEDERHOLEN_S):
-            zuletzt['zeit'] = time.monotonic()
-            senden(zuletzt['text'])
+        with meldesperre:
+            if (arbeiter.is_alive() and zuletzt['text']
+                    and time.monotonic() - zuletzt['zeit'] > WIEDERHOLEN_S):
+                zuletzt['zeit'] = time.monotonic()
+                senden(zuletzt['text'])
 
     dienst.melder = melden
 
