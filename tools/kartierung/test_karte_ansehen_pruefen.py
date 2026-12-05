@@ -159,10 +159,17 @@ class LaufendeTest(Grundlage):
         self.prozess(206, '/usr/bin/python3', '-c', 'import launch',
                      '/w/src/robot_bringup/launch/karte_ansehen.launch.py', 'karte:=/x')
         self.prozess(207, 'bash', '-c', 'ros2 launch /w/karte_ansehen.launch.py karte:=/x')
+        self.prozess(208, '/usr/bin/python3', '-c', 'import launch',
+                     '/w/src/robot_bringup/launch/kartiersitzung.launch.py', 'antrieb:=false')
+        self.prozess(209, '/usr/bin/python3', '-c', 'import launch',
+                     '/w/launch/app_dienste.launch.py', 'rosbridge:=false')
+        self.prozess(210, '/usr/bin/python3', '/w/tools/kartierung/kartiersitzung_probe.py',
+                     '--welt', '/w/x_kartiersitzung.launch.py.txt')
         funde = pruefen.laufende(self.proc)
         self.assertEqual(funde, ['PID 201: nav2_map_server', 'PID 202: ros2 launch',
                                  'PID 204: base_hardware', 'PID 205: rclcpp_components',
-                                 'PID 206: Start karte_ansehen'])
+                                 'PID 206: Start karte_ansehen', 'PID 208: Start kartiersitzung',
+                                 'PID 209: Start app_dienste'])
 
     def test_main_laeuft_und_liste(self):
         self.assertEqual(pruefen.main(['--laeuft', '--proc', str(self.proc)]), pruefen.OK)

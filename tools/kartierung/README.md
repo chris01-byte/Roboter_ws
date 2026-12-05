@@ -421,6 +421,49 @@ beide Speicher schreiben atomar.
 `karte_ansehen_probe.py` prüft die ganze Kette abgeschirmt mit einer
 künstlichen Karte (eigene Domäne, nur lokal, temporäres Heimatverzeichnis).
 
+### Wohnung von Hand kartieren: Kartiersitzung (seit 05.12.2026)
+
+Der Mensch fährt mit dem DualShock, Amadeus misst nur; die App zeigt die
+wachsende Karte. Gestartet werden Laser, Kreisel, Radsensoren, EKF und
+`slam_toolbox` (unverändert `slam_lidar_hwt601.launch.py`, dazu die eigene
+Einstellung `src/robot_bringup/config/slam_toolbox_handkartierung.yaml` mit
+3 cm), die Fernbedienung (unverändert `teleop_joy.launch.py`, Fahrbefehle
+direkt auf `/cmd_vel`) und die App-Dienste. **Keine Nahbereichssensoren,
+kein Kollisionsmonitor, kein Nav2** (Entscheidung des Projektinhabers vom
+02.12.2026). Mit Antrieb nur mit der festgehaltenen Freigabe aus
+`docs/handkartierung/AUFTRAG.md`; LAB-1 deckt diese Handfahrt nicht.
+
+```bash
+source ~/roboter_worktrees/kif8.env
+python3 tools/kartierung/kartiersitzung.py --vorpruefung --ohne-antrieb
+bash tools/kartierung/start_kartiersitzung.sh --ohne-antrieb --steht-still /pfad/sitzung.log
+python3 tools/kartierung/kartiersitzung.py --zustand --ohne-antrieb   # BEREIT?
+python3 tools/kartierung/kartiersitzung.py --fahrbefehle 30           # nur lesen
+python3 tools/kartierung/kartiersitzung.py --speichern                # wie die App
+# genau ein SIGINT an die PID des Starts, dann:
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft
+bash tools/kartierung/start_karte_ansehen.sh wohnung/VERSION /pfad/ansehen.log
+```
+
+- `--steht-still` ist Pflicht: Der Kreisel misst beim Start seinen
+  Nullpunkt (`operator_stationary_confirmed`).
+- `--zustand` vor jeder Fahrt (erst Stillstand, dann Bewegung): genau ein
+  Sender von Fahrbefehlen (`teleop_twist_joy_node`), mit Antrieb genau ein
+  Empfänger (`base_hardware`), ohne Antrieb keiner; Laser und Lage laufen;
+  die Karte kommt nur von `slam_toolbox` und hat 3 cm.
+- Die Laser- und Kreiselstarts und `teleop_joy.yaml` kommen aus der
+  geladenen Umgebung (Release); das Startskript zeigt, ob sie diesem Stand
+  gleichen.
+- Speichern legt die Karte unter dem Namen `wohnung` ab, wie die App. Die
+  Räume werden danach auf der bereitgestellten Fassung benannt; auf der
+  wachsenden Karte bindet der Raumspeicher nicht.
+- `kartiersitzung_probe.py` prüft die Kette ohne Roboter: gespielte Wohnung
+  (zwei Räume, eine Tür), gespielte Fernbedienung und gespielter Laser mit
+  wechselnder Strahlenzahl, dahinter echte Scan-Vereinheitlichung, echtes
+  `slam_toolbox` mit derselben Einstellung, echter Kartenspeicher, danach
+  „Karte ansehen“ mit gleichem Fingerabdruck. Zahlen gelten nur für die
+  gespielte Wohnung.
+
 ## Lokalisierung prüfen
 
 Fuer die LiDAR-/AMCL-Lokalisierung immer den Starthelfer verwenden. Er prueft

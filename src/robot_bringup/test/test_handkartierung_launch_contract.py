@@ -1,12 +1,19 @@
-"""Vertrag der Startdateien der Handkartierung (Teil ohne Fahrt).
+"""Vertrag der Startdateien der Handkartierung.
 
 app_dienste.launch.py und karte_ansehen.launch.py dürfen nichts starten,
-was fährt oder Fahrbefehle sendet (docs/handkartierung/KONZEPT.md).
+was fährt oder Fahrbefehle sendet. kartiersitzung.launch.py setzt nur
+vorhandene Teile zusammen: Laser/Kreisel/SLAM unverändert mit der eigenen
+Einstellung, die Fernbedienung unverändert auf /cmd_vel, die App-Dienste;
+keine Nahbereichssensoren, kein Kollisionsmonitor, kein Nav2
+(docs/handkartierung/KONZEPT.md, Entscheidung vom 02.12.2026).
 """
 import ast
+import importlib.util
 import os
 from pathlib import Path
 import unittest
+
+import yaml
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +64,86 @@ class HandkartierungLaunchVertrag(unittest.TestCase):
         setup = (PACKAGE_ROOT / 'setup.py').read_text(encoding='utf-8')
         self.assertIn("glob('launch/*.launch.py')", setup)
         self.assertTrue(os.path.isfile(LAUNCH / 'app_dienste.launch.py'))
+
+
+def _lade(name):
+    spec = importlib.util.spec_from_file_location(name.replace('.', '_'), LAUNCH / name)
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
+
+
+class KartiersitzungVertrag(unittest.TestCase):
+    QUELLE = (LAUNCH / 'kartiersitzung.launch.py').read_text(encoding='utf-8')
+
+    def test_startet_keine_schutz_oder_navigationsteile(self):
+        code = '\n'.join(_zeichenketten(LAUNCH / 'kartiersitzung.launch.py')).lower()
+        for wort in ('vl53', 'collision_monitor', 'nav2', 'nav_mapping', 'explore',
+                     'depthai', 'oak', 'cmd_vel_smoothed', 'fahrtor', 'mission'):
+            self.assertNotIn(wort, code, wort)
+
+    def test_vorgaben_motorlos_und_stillstand_pflicht(self):
+        self.assertIn("'antrieb', default_value='false'", self.QUELLE)
+        self.assertIn("'stillstand_bestaetigt', default_value='false'", self.QUELLE)
+        self.assertEqual(self.QUELLE.count("'slam_lidar_hwt601.launch.py'"), 1)
+        self.assertIn("'active_drive': antrieb,", self.QUELLE)
+        self.assertIn("'operator_stationary_confirmed': LaunchConfiguration(\n"
+                      "                    'stillstand_bestaetigt'),", self.QUELLE)
+        self.assertIn("'slam_params_overlay': EINSTELLUNG,", self.QUELLE)
+
+    def test_fernbedienung_unveraendert_direkt_an_den_antrieb(self):
+        self.assertIn("os.path.join(HIER, 'teleop_joy.launch.py')", self.QUELLE)
+        self.assertIn("'cmd_topic': FAHRBEFEHLE,", self.QUELLE)
+        self.assertIn("FAHRBEFEHLE = '/cmd_vel'", self.QUELLE)
+        basis = (PACKAGE_ROOT.parent / 'base_hardware' / 'config' /
+                 'base_hardware_params.yaml').read_text(encoding='utf-8')
+        self.assertIn('cmd_vel_topic: "/cmd_vel"', basis)
+        self.assertIn("os.path.join(HIER, 'app_dienste.launch.py')", self.QUELLE)
+
+    def test_pruefung_vor_dem_start(self):
+        from launch import LaunchContext
+        modul = _lade('kartiersitzung.launch.py')
+        for antrieb, still, fehler in (('true', 'true', None), ('false', 'true', None),
+                                       ('true', 'false', 'Nullpunkt'),
+                                       ('ja', 'true', 'true oder false')):
+            kontext = LaunchContext()
+            kontext.launch_configurations.update(
+                {'antrieb': antrieb, 'stillstand_bestaetigt': still})
+            if fehler is None:
+                self.assertEqual(modul._pruefen(kontext), [])
+            else:
+                with self.assertRaisesRegex(RuntimeError, fehler):
+                    modul._pruefen(kontext)
+
+    def test_einstellung_3_cm_sonst_wie_selbstheilung(self):
+        modul = _lade('kartiersitzung.launch.py')
+        einstellung = Path(modul.EINSTELLUNG)
+        self.assertEqual(einstellung, PACKAGE_ROOT / 'config' /
+                         'slam_toolbox_handkartierung.yaml')
+        eigen = yaml.safe_load(einstellung.read_text())['slam_toolbox']['ros__parameters']
+        lidar = PACKAGE_ROOT.parent / 'amadeus_lidar_bringup' / 'config'
+        heilung = yaml.safe_load((lidar / 'slam_toolbox_self_healing.yaml').read_text())
+        heilung = heilung['slam_toolbox']['ros__parameters']
+        basis = yaml.safe_load((lidar / 'slam_toolbox_amadeus.yaml').read_text())
+        basis = basis['slam_toolbox']['ros__parameters']
+        self.assertEqual(eigen.pop('resolution'), 0.03)
+        self.assertEqual(eigen, heilung)
+        for schluessel in eigen:
+            self.assertIn(schluessel, basis)
+
+    def test_probe_nimmt_dieselben_dateien(self):
+        quelle = (PACKAGE_ROOT.parents[1] / 'tools' / 'kartierung' /
+                  'kartiersitzung_probe.py').read_text(encoding='utf-8')
+        self.assertIn("'src' / 'robot_bringup' / 'config' / 'slam_toolbox_handkartierung.yaml'",
+                      quelle)
+        self.assertIn("'config' / 'slam_toolbox_amadeus.yaml'", quelle)
+        self.assertIn("'-p', 'scan_topic:=/scan_normiert'", quelle)
+        lidar = (PACKAGE_ROOT.parent / 'amadeus_lidar_bringup' / 'launch' /
+                 'slam_lidar_hwt601.launch.py').read_text(encoding='utf-8')
+        self.assertIn("parameters=[slam_params, slam_params_overlay, {'scan_topic': scan_topic}]",
+                      lidar)
+        self.assertIn("'normalize_scan', default_value='true'", lidar.replace('\n', '').replace(
+            '        ', ''))
 
 
 if __name__ == '__main__':

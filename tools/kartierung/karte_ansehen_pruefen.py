@@ -75,6 +75,10 @@ FREMDE_PAKETE = (
     'nav2_waypoint_follower', 'rtabmap_odom', 'rtabmap_util', 'rtabmap_sync',
 )
 
+# Startdateien der Handkartierung; erkannt auch, wenn sie ohne das
+# ros2-Kommando laufen (python -c mit dem Pfad, wie in den Proben).
+EIGENE_STARTS = ('karte_ansehen', 'kartiersitzung', 'app_dienste')
+
 
 class Abbruch(Exception):
     def __init__(self, text: str, code: int) -> None:
@@ -297,9 +301,12 @@ def laufende(proc: Path = Path('/proc')) -> list[str]:
         elif (len(argv) > 2 and os.path.basename(argv[1]) == 'ros2'
               and argv[2] == 'launch'):
             funde.append(f'PID {pid}: ros2 launch')
-        elif any(teil.endswith('/karte_ansehen.launch.py') and ' ' not in teil
-                 for teil in argv[1:]):
-            funde.append(f'PID {pid}: Start karte_ansehen')
+        else:
+            # Starts der Handkartierung, auch ohne ros2-Kommando (Probe)
+            start = next((name for name in EIGENE_STARTS for teil in argv[1:]
+                          if teil.endswith(f'/{name}.launch.py') and ' ' not in teil), None)
+            if start:
+                funde.append(f'PID {pid}: Start {start}')
     return funde
 
 
