@@ -87,6 +87,51 @@ Die ausführliche, noch umzusetzende Integrationsanweisung für eine live
 aktualisierte Roboterposition und Blickrichtung im Karten-Tab steht in
 [`docs/APP_LIVE_ROBOTERPOSE_INTEGRATION.md`](../../docs/APP_LIVE_ROBOTERPOSE_INTEGRATION.md).
 
+## Wohnung kartografieren (Handkartierung)
+
+Im Reiter **Karte** steht über dem Bereich „Räume“ der Bereich **Wohnung
+kartografieren**. Gegenstelle ist der Kartierdienst am Jetson
+(`tools/kartierung/kartierdienst.py`, gestartet mit
+`src/robot_bringup/launch/app_betrieb.launch.py`). Er startet und beendet nur
+die Kartiersitzung bzw. „Karte ansehen“. Gefahren wird ausschließlich mit dem
+DualShock; weder App noch Kartierdienst senden Fahrbefehle (kein `/cmd_vel`,
+kein `/joy`).
+
+- Themen auf der Kartenverbindung: Status `/kartierdienst/status_json`
+  (Abo-id `amadeus-kartierdienst-status`) und Befehle
+  `/kartierdienst/command_json`, beide `std_msgs/String` mit JSON.
+  Statusfassung `version: 1`; unbekannte Zustände oder unbekannte Werte in
+  `erlaubt` gelten als ungültig und sperren alle Knöpfe.
+- Die App zeigt den Satz `text` des Dienstes, das Kennzeichen „mit Antrieb“
+  oder „ohne Antrieb“ (nur Anzeige; das legt der Start am Jetson fest) und bei
+  NICHT BEREIT die letzte Prüfzeile.
+- Ein Knopf erscheint nur, wenn der letzte Status höchstens 6 s alt ist, der
+  Dienst den Befehl in `erlaubt` anbietet und keine eigene Anfrage offen ist
+  (`MappingServiceClientPolicy`). Ohne Status: „Kartierdienst nicht
+  erreichbar – der App-Betrieb am Roboter läuft nicht.“ Ist der Status älter,
+  zeigt die App die Uhrzeit der letzten Meldung und sperrt die Knöpfe.
+- **Wohnung kartografieren** verlangt drei ausdrückliche Bestätigungen:
+  Amadeus steht still und wird bis „Bereit zum Fahren“ nicht bewegt; der
+  Not-Halt am Roboter ist gelöst und in Reichweite; der DualShock ist
+  eingeschaltet. Erst „Bestätigen“ sendet `starten` mit `steht_still: true`;
+  kein anderer Befehl trägt dieses Feld. **Fertig – Karte speichern** und
+  **Abbrechen** (ohne Speichern) fragen ebenfalls nach; **Karte schließen**
+  beendet „Karte ansehen“.
+- Jede Anfrage trägt `request_id` `ios-kartierung-<uuid>`. Die Antwort kommt
+  im Status unter `antwort`. Nach 12 s ohne Antwort oder nach einem
+  Verbindungsende zeigt die App „unbekannt“ und wiederholt nichts; eine
+  spätere Antwort mit derselben `request_id` wird noch angezeigt.
+- Hat sich der Kartierdienst auf der Kartenverbindung gemeldet, ersetzt die
+  App den NOT-AUS-Bereich im Reiter **Karte** durch den Hinweis: „Der
+  NOT-AUS-Knopf der App wirkt in der Handkartierung nicht. Anhalten:
+  Steuerkreuz loslassen. Im Notfall: Not-Halt am Roboter.“ In der
+  Handkartierung läuft kein Sicherheitsknoten, der die NOT-AUS-Anforderung
+  empfangen würde. Der Reiter **Steuerung** ist davon unberührt.
+- Nach „Fertig“ stellt der Dienst die gespeicherte Karte bereit; danach
+  gelten Karte und Raumeditor wie oben beschrieben.
+- Der Python-Mock bildet den Kartierdienst nicht nach; die App zeigt dort
+  „Kartierdienst nicht erreichbar“.
+
 ## Lokal bauen und prüfen
 
 Die Swift-Tests für Protokoll und Sicherheitslogik laufen auch ohne
@@ -198,7 +243,8 @@ im Repository keine Authentifizierung oder Topic-ACL. Die App erlaubt deshalb
 gezielt lokale Verbindungen, aber keine pauschalen Internet-Ausnahmen. Den
 Roboter nur in einem vertrauenswürdigen, isolierten WLAN betreiben. Für eine
 Verteilung außerhalb des eigenen Netzes ist ein authentifizierter
-`wss://`-Gateway mit einer Allowlist der neun benötigten Topics erforderlich.
+`wss://`-Gateway mit einer Allowlist der benötigten Topics (siehe
+`RosbridgeProtocol.swift` und `MapRosbridgeProtocol.swift`) erforderlich.
 
 Die dauerhaft wichtigen Details stehen in
 [`GEDAECHTNISPROTOKOLL.md`](GEDAECHTNISPROTOKOLL.md).

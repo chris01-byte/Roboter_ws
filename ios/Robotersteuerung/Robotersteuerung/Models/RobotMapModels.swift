@@ -1115,3 +1115,175 @@ enum RobotMapValidationError: Error, LocalizedError, Sendable, Equatable {
         }
     }
 }
+
+// MARK: - Kartierdienst („Wohnung kartografieren“, Handkartierung)
+//
+// Gegenstelle ist `tools/kartierung/kartierdienst.py` am Jetson. Er startet und
+// beendet nur die Kartiersitzung bzw. „Karte ansehen“; gefahren wird allein mit
+// dem DualShock. Ob mit Antrieb gestartet wird, legt der Start am Jetson fest,
+// nicht die App (Feld `antrieb` wird nur angezeigt).
+
+/// Zustand des Kartierdienstes (Feld `zustand`).
+enum MappingServiceState: String, Codable, CaseIterable, Sendable {
+    case ready = "bereit"
+    case starting = "startet"
+    case mapping = "kartiert"
+    case saving = "speichert"
+    case stopping = "beendet"
+    case providingMap = "stellt_bereit"
+    case mapProvided = "karte"
+    case failed = "fehler"
+}
+
+/// Befehle an den Kartierdienst. Keiner davon ist ein Fahrbefehl.
+enum MappingServiceCommand: String, Codable, CaseIterable, Sendable {
+    case start = "starten"
+    case finish = "fertig"
+    case abort = "abbrechen"
+    case closeMap = "karte_schliessen"
+    case status = "status"
+
+    /// Nur diese Werte dürfen im Feld `erlaubt` des Status stehen.
+    static let offerable: Set<MappingServiceCommand> = [.start, .finish, .abort, .closeMap]
+
+    var displayName: String {
+        switch self {
+        case .start:
+            return "Wohnung kartografieren"
+        case .finish:
+            return "Fertig – Karte speichern"
+        case .abort:
+            return "Abbrechen"
+        case .closeMap:
+            return "Karte schließen"
+        case .status:
+            return "Status"
+        }
+    }
+}
+
+/// Antwort auf einen Befehl (Feld `antwort`), erkennbar an der `request_id`.
+struct MappingServiceAnswer: Codable, Equatable, Sendable {
+    let requestID: String?
+    let ok: Bool
+    let message: String
+
+    enum CodingKeys: String, CodingKey {
+        case requestID = "request_id"
+        case ok
+        case message
+    }
+}
+
+/// Was der Kartierdienst gerade gestartet hat (Feld `laeuft`).
+struct MappingServiceRun: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case session = "sitzung"
+        case map = "karte"
+    }
+
+    let kind: Kind
+    let pid: Int
+
+    enum CodingKeys: String, CodingKey {
+        case kind = "art"
+        case pid
+    }
+}
+
+/// Status auf `/kartierdienst/status_json` (etwa alle 2 s und bei jeder Änderung).
+struct MappingServiceStatus: Codable, Equatable, Sendable {
+    let version: Int
+    let state: MappingServiceState
+    let text: String
+    let driveEnabled: Bool
+    let readyToDrive: Bool
+    let allowed: [MappingServiceCommand]
+    let checks: [String]
+    let mapVersion: String?
+    let failure: String?
+    let answer: MappingServiceAnswer?
+    let running: MappingServiceRun?
+    let time: String
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case state = "zustand"
+        case text
+        case driveEnabled = "antrieb"
+        case readyToDrive = "bereit_zum_fahren"
+        case allowed = "erlaubt"
+        case checks = "pruefung"
+        case mapVersion = "fassung"
+        case failure = "fehler"
+        case answer = "antwort"
+        case running = "laeuft"
+        case time = "zeit"
+    }
+
+    /// Nur Fassung 1, ein Satz für den Menschen und in `erlaubt` nur
+    /// Befehle, die ein Knopf auslösen darf.
+    var isValid: Bool {
+        version == 1 &&
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            allowed.allSatisfy { MappingServiceCommand.offerable.contains($0) }
+    }
+
+    /// Bei NICHT BEREIT während Start oder Kartierung die letzte Prüfzeile,
+    /// sonst `nil`.
+    var notReadyCheckLine: String? {
+        guard state == .starting || state == .mapping,
+              !readyToDrive,
+              checks.contains(where: { $0.hasPrefix("NICHT BEREIT") }),
+              let last = checks.last,
+              !last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return last
+    }
+}
+
+/// Reine, testbare Regeln für den Bereich „Wohnung kartografieren“.
+enum MappingServiceClientPolicy {
+    /// Höchstes Alter des letzten Status, damit ein Knopf aktiv ist. Der
+    /// Kartierdienst meldet sich etwa alle 2 s.
+    static let statusFreshnessInterval: TimeInterval = 6
+    static let responseTimeoutNanoseconds: UInt64 = 12_000_000_000
+
+    static func isStatusFresh(receivedAt: Date?, now: Date) -> Bool {
+        guard let receivedAt else { return false }
+        let age = now.timeIntervalSince(receivedAt)
+        return age >= 0 && age <= statusFreshnessInterval
+    }
+
+    /// Ein Knopf ist nur aktiv, wenn der Status frisch und gültig ist, der
+    /// Kartierdienst den Befehl in `erlaubt` anbietet und keine eigene
+    /// Anfrage offen ist. `status` ist kein Knopf.
+    static func canSend(
+        _ command: MappingServiceCommand,
+        status: MappingServiceStatus?,
+        receivedAt: Date?,
+        now: Date,
+        requestIsPending: Bool
+    ) -> Bool {
+        guard !requestIsPending,
+              MappingServiceCommand.offerable.contains(command),
+              let status, status.isValid,
+              isStatusFresh(receivedAt: receivedAt, now: now) else {
+            return false
+        }
+        return status.allowed.contains(command)
+    }
+
+    /// Die Antwort im Status, falls sie zur eigenen Anfrage gehört.
+    static func answer(
+        for requestID: String?,
+        in status: MappingServiceStatus
+    ) -> MappingServiceAnswer? {
+        guard let requestID, let answer = status.answer,
+              answer.requestID == requestID else {
+            return nil
+        }
+        return answer
+    }
+}
