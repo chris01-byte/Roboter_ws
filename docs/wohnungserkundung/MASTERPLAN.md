@@ -594,8 +594,10 @@ rückt vor die erste Fahrt (K-3).
   ist; nach Neustart oder Absturz startet er nichts von selbst. Es gibt genau
   eine Instanz; läuft beim Start schon ein Start, meldet er einen Fehler.
 - **Netzwerk:** Die App-Verbindung nimmt nur die Themen des Kartenspeichers,
-  Raumspeichers und Kartierdienstes an, keine Fahrbefehle, keine Dienste,
-  keine Aktionen (eigene Änderung im Bereich Netzwerk, eigener Test). Eine
+  Raumspeichers und Kartierdienstes an, keine Fahrbefehle, keine Aktionen,
+  Dienste nur unter `/rosapi/*`, das rosbridge immer anhängt (im Stapel läuft
+  kein rosapi; die Sitzung prüft das vor dem Start). Im App-Betrieb ist die
+  Begrenzung fest (eigene Änderung im Bereich Netzwerk, eigener Test). Eine
   Anmeldung gibt es nicht; jedes Gerät im WLAN kann den Knopf drücken, aber
   ohne Freigabe beim Start nur ohne Antrieb.
 - **Nachweis:** Bis zur Prüfung am Jetson (K-2c, ohne Antrieb) ist nur die

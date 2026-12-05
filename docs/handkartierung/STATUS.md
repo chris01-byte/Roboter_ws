@@ -1,5 +1,43 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: Knopf „Wohnung kartografieren“ gebaut und gegengeprüft;
+beauftragt ist K-2c (Knopf am Jetson ohne Antrieb,
+[AUFTRAG.md](AUFTRAG.md)).** Auf Christophers „Ja, baue vor der ersten
+Fahrt den Button in der App“. Gebaut:
+- **Begrenzte App-Verbindung** (Bereich Netzwerk, eigene Commits `50fae73`,
+  `420a14c`): Die App liest nur Karte und Statusthemen und sendet nur an
+  Kartenspeicher, Raumspeicher und Kartierdienst; keine Fahrbefehle, keine
+  Aktionen; Dienste nur unter `/rosapi/*` (rosbridge hängt das immer an; vor
+  dem Start der Sitzung darf kein rosapi laufen). Der Start prüft, dass
+  rosbridge die Begrenzung kennt (ab 2.0.7). Im App-Betrieb ist sie fest.
+- **App-Betrieb und Kartierdienst** (`app_betrieb.launch.py`,
+  `tools/kartierung/kartierdienst.py`): reiner Prozessstarter, ruft nur die
+  vorhandenen Startskripte mit `--dauerteil` auf; „Bereit“ erst, wenn
+  `--zustand` BEREIT meldet; „Fertig“ speichert, beendet mit einem SIGINT und
+  stellt dieselbe Fassung bereit. Antrieb nur mit `antrieb_erlaubt:=true`
+  beim Start am Jetson (Vorgabe false), nie aus der App. Zugelassen im
+  MASTERPLAN §11 (Nachtrag 05.12.2026).
+- **Bereich in der App** (Reiter „Karte“): vier Knöpfe, nur wenn der Dienst
+  sie anbietet und sein Status frisch ist; Start mit drei Bestätigungen; der
+  NOT-AUS der App erscheint nur, wenn ein Sicherheitsknoten ihn empfängt.
+- **Hier geprüft:** 97 Tests (Python, Jazzy); `app_verbindung_probe.py` und
+  `kartierdienst_probe.py` „wie erwartet“ (ganzer Ablauf mit echtem
+  App-Betrieb, gespielten Geräten und App: bereit → startet → kartiert →
+  speichert → beendet → stellt_bereit → karte → … → bereit, gleicher
+  Fingerabdruck, Raum angelegt, Ende mit einem SIGINT); App: 64
+  Protokolltests und der Ablauf des Controllers unter Linux-Swift. **Nicht
+  geprüft:** Humble/rosbridge 2.0.7 am Jetson, Xcode-Build und iPhone.
+- **Gegenprüfung** (Jetson-Seite vier, App zwei Blickwinkel, jeder Befund
+  nachgeprüft), behoben u. a.: „Fertig“ wäre am Jetson immer gescheitert
+  (Startskript ohne PID-Zeile; die Probe hatte das verdeckt), ein SIGINT
+  während der Startprüfungen hätte doch noch gestartet, die Begrenzung ließ
+  sich über die Kommandozeile abschalten, der NOT-AUS der App erschien ohne
+  Empfänger bedienbar, 12 s Wartezeit waren kürzer als ein normales
+  „Fertig“, der Dienst schwieg während langer Schritte. Neu: Tests mit den
+  echten Startskripten.
+- **Vor der ersten Fahrt offen:** Xcode-Build und Bedienung am iPhone (K-2c),
+  dann die Fahrfreigabe für den Laborraum mit dem Auftrag K-3.
+
 **05.12.2026: Entscheidungen Christophers nach K-2b.** Wörtlich: „Ja, baue
 vor der ersten Fahrt den Button in der App und nein, wir testen jetzt am
 DualShock nichts weiter mit Funkenabriss. Wir lassen es so, wie es ist. Und
@@ -13,7 +51,7 @@ ich nicht wusste, dass ich die Motoren freigeben soll mit meinem Not halt.“
   `--zustand` nennt das jetzt als möglichen Grund. Für Prüfungen mit
   Radsensoren den Not-Halt lösen (der Antrieb bleibt ohne `--mit-antrieb`
   trotzdem aus, die Radsensoren werden nur gelesen).
-- **In Arbeit:** Bau des Knopfs (Bestand wird gelesen).
+- **Gebaut:** der Knopf (Eintrag oben).
 
 **05.12.2026: K-2b ausgewertet – die Kartiersitzung läuft am Jetson ohne
 Antrieb; Raum an einer echten Karte überlebt den Neustart; die Radsensoren
@@ -202,6 +240,6 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Den Knopf „Wohnung kartografieren“ bauen (Entscheidung 05.12.2026):
-Kartierdienst am Jetson, Begrenzung der App-Verbindung, Knopf in der App;
-hier prüfen, dann am Jetson ohne Antrieb.
+K-2c ausführen: Christopher spielt die App mit Xcode aufs iPhone, dann der
+Auftrag am Jetson ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)); danach den
+Bericht auswerten.

@@ -475,8 +475,9 @@ python3 tools/kartierung/kartiersitzung.py --speicherstand            # Räume?
   (K-2b: Antrieb antwortete über RS485 nicht, `/odom` lief weiter).
 - Die Verbindung zur App ist begrenzt (seit 05.12.2026, Bereich Netzwerk):
   Die App liest nur Karte und Status und sendet nur an Kartenspeicher,
-  Raumspeicher und Kartierdienst; keine Fahrbefehle, keine Dienste, keine
-  Aktionen. Der Start prüft vorher, dass rosbridge die Begrenzung kennt (ab
+  Raumspeicher und Kartierdienst; keine Fahrbefehle, keine Aktionen; Dienste
+  nur unter `/rosapi/*`, das rosbridge immer anhängt (`--vor-start` meldet
+  einen rosapi-Knoten als nicht frei). Der Start prüft vorher, dass rosbridge die Begrenzung kennt (ab
   2.0.7), sonst startet nichts. Mit Antrieb lehnt die Startdatei eine
   unbegrenzte App-Verbindung ab. Probe: `app_verbindung_probe.py`.
 - Die Laser- und Kreiselstarts und `teleop_joy.yaml` kommen aus der

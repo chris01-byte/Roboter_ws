@@ -2714,3 +2714,21 @@ Die Radsensoren schwiegen in K-2b, weil der Not-Halt gedrückt war (Antrieb
 ohne Strom). Folge: Der Knopf (Stufe K-5: Kartierdienst, Begrenzung der
 App-Verbindung, Knopf in der App) kommt vor der ersten Fahrt (K-3); keine
 weitere Probe Funkabriss.
+
+**Nachtrag 05.12.2026 – Knopf gebaut, beauftragt K-2c (ohne Antrieb):**
+Entscheidungen beim Bau: (1) Der Kartierdienst ist ein reiner
+Prozessstarter im App-Betrieb (`app_betrieb.launch.py`); er ruft nur die
+vorhandenen Startskripte auf und hat keine Schutzfunktion. Zugelassen als
+Ausnahme zu LAB-1 §5 im MASTERPLAN §11 (Nachtrag 05.12.2026): kein
+Autostart, Arbeitsstand ohne Build, Rückfall: App-Betrieb nicht starten.
+(2) Ob mit Antrieb gestartet wird, entscheidet nur `antrieb_erlaubt` beim
+Start am Jetson (Vorgabe false), nie die App; die App zeigt es nur an.
+(3) Die App-Verbindung ist auf die nötigen Themen begrenzt (eigene
+Änderung, Bereich Netzwerk) und im App-Betrieb fest; Anmeldung gibt es
+nicht, jedes Gerät im WLAN kann den Knopf drücken. (4) Der NOT-AUS der App
+erscheint nur, wenn ein Sicherheitsknoten ihn empfängt; in der
+Handkartierung gibt es keinen, Halt ist Steuerkreuz loslassen bzw. der
+Not-Halt. Lehre aus der Gegenprüfung: Eine Probe mit gespielten
+Startskripten verdeckte, dass das echte Skript für „Karte ansehen“ seine
+PID nicht meldete; jetzt laufen die echten Skripte mit Attrappen in den
+Tests.
