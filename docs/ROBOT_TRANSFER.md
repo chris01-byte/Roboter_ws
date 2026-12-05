@@ -526,6 +526,22 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 05.12.2026, ohne Jetson-Wirkung: Auftrag **K-3** (Handkartierung,
+erste Handfahrt **mit Antrieb**, ganze Wohnung, kein Build). Freigabe des
+Projektinhabers im Auftrag (wörtlich). Startet aus dem Arbeitsstand
+`src/robot_bringup/launch/app_betrieb.launch.py` mit
+`antrieb_erlaubt:=true`; der Kartierdienst startet auf Knopfdruck
+`start_kartiersitzung.sh --mit-antrieb --dauerteil`, also
+`slam_lidar_hwt601.launch.py` aus dem Release `kif8-20261123_2138` mit
+`active_drive:=true` (`base_hardware` mit RS485, Anfahrrampe 2000 ms,
+Bremsrampe 400 ms, Wächter 0,25 s; Fahrbefehle nur vom DualShock über
+`teleop_twist_joy` auf `/cmd_vel`). Ohne Nahbereichssensoren und
+Kollisionsmonitor. Wirkung nach Ausführung: Ordner `~/handkartierung_k3/`,
+Protokolle unter `~/.local/share/amadeus/kartierdienst/`, Kartenfassungen
+`wohnung/…` (zwei Zwischenstände und das Ergebnis) mit Räumen, Bericht.
+Rückfall: Halt durch Loslassen bzw. Not-Halt; App-Betrieb mit einem SIGINT
+beenden; neue Fassungen und Ordner löschbar, ältere Fassungen unverändert.
+
 Nachtrag 05.12.2026, Handkartierung **K-2c** ausgeführt (ab 18:12, Stand
 `9a91fea`, ohne Antrieb, kein Build): App-Betrieb mit
 `antrieb_erlaubt:=false` aus dem Arbeitsstand (rosbridge 2.0.8 aus

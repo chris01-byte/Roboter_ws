@@ -2743,3 +2743,15 @@ die Radsensoren 20/s (K-2b: Not-Halt gedrückt, 0). Die Antwort auf
 wirklich zu kurz. Vor der ersten Fahrt (K-3) fehlt nur die festgehaltene
 Fahrfreigabe für den Laborraum. Archiv:
 `docs/handkartierung/archiv/20261205-k2c-knopf-ohne-antrieb/`.
+
+**Nachtrag 05.12.2026 – Fahrfreigabe Handkartierung (Projektinhaber):** Auf
+den Vorschlag für eine erste Handfahrt nur im Laborraum (nur Christopher
+fährt mit dem DualShock, Amadeus immer im Blick, Halt durch Loslassen,
+Not-Halt in Reichweite, ohne Nahbereichssensoren, niemand sonst im Raum,
+keine Kabel, erst bei „Bereit zum Fahren“, Anfahrprobe zuerst):
+„Ja, wir haben wieder die allgemeine Laborbedingung. Wir können auch gleich die ganze Wohnung anfahren und es ist alles safe und abgesichert.“
+Festgehalten: Bereich ganze Wohnung, Bedingungen wie vorgeschlagen ohne die
+Ortsbeschränkung plus die allgemeinen Laborbedingungen; nur für den Auftrag
+K-3 (K-3 und K-4 zusammen), nicht als Dauerregel in LAB-1. Laborraum zuerst,
+Küche und Bad zuletzt nach zwei Zwischenständen; der Agent sendet nie
+Fahrbefehle.

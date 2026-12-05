@@ -1,5 +1,24 @@
 # Handkartierung in der App – aktueller Status
 
+**05.12.2026: Fahrfreigabe des Projektinhabers; beauftragt ist K-3, die
+erste Handfahrt mit dem Knopf durch die ganze Wohnung
+([AUFTRAG.md](AUFTRAG.md)).** Auf den Vorschlag (nur Laborraum, nur
+Christopher fährt mit dem DualShock, Amadeus immer im Blick, Halt durch
+Loslassen, Not-Halt in Reichweite, ohne Nahbereichssensoren, niemand sonst im
+Raum, keine Kabel, erst bei „Bereit zum Fahren“ fahren, zuerst Anfahrprobe)
+antwortete Christopher wörtlich:
+„Ja, wir haben wieder die allgemeine Laborbedingung. Wir können auch gleich die ganze Wohnung anfahren und es ist alles safe und abgesichert.“
+- **Bereich:** die ganze Wohnung (K-3 und K-4 in einem Auftrag);
+  **Bedingungen:** die vorgeschlagenen ohne die Ortsbeschränkung, dazu die
+  allgemeinen Laborbedingungen; ergänzt aus dem KONZEPT: mitgehen, Amadeus
+  immer im Blick, nicht um uneinsehbare Ecken (Funkabriss durch Entfernung
+  ungeprüft), rückwärts nur kurz, Küche und Bad zuletzt nach Zwischenständen.
+  Gilt nur für diesen Auftrag.
+- **Ablauf:** App-Betrieb mit `antrieb_erlaubt:=true` (nur, wenn die
+  App-Verbindung begrenzt ist), Knopf, Anfahrprobe, Laborraum
+  (Zwischenstand 1), übrige Räume (Zwischenstand 2), Küche und Bad, „Fertig“,
+  Räume benennen. Der Agent sendet nie Fahrbefehle.
+
 **05.12.2026: K-2c ausgewertet – der Knopf „Wohnung kartografieren“ läuft am
 Jetson und auf dem iPhone, ohne Antrieb** (Archiv
 [20261205-k2c-knopf-ohne-antrieb](archiv/20261205-k2c-knopf-ohne-antrieb/);
@@ -267,7 +286,6 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Christophers Fahrfreigabe für die erste Handfahrt im Laborraum (K-3) mit
-Bereich und Bedingungen einholen und festhalten; dann den Auftrag K-3
-schreiben (App-Betrieb mit `antrieb_erlaubt:=true`, Knopf, eine Runde im
-Laborraum, „Fertig“, Karte ansehen).
+K-3 ausführen (Christopher fährt, der Jetson-Agent begleitet nach
+[AUFTRAG.md](AUFTRAG.md)); danach den Bericht auswerten und die Karte der
+Wohnung ansehen.
