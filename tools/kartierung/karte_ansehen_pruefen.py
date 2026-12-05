@@ -295,7 +295,8 @@ def _bezeichnung(argv: list[str]) -> Optional[str]:
     if paket:
         return paket
     if len(argv) > 1 and argv[1].endswith('/' + KARTIERDIENST):
-        return 'Kartierdienst'
+        # Der Beobachter (--beobachten) liest nur und ist kein zweiter Dienst.
+        return None if '--beobachten' in argv[2:] else 'Kartierdienst'
     # Starts der Handkartierung, auch ohne ros2-Kommando (Probe)
     start = next((name for name in EIGENE_STARTS for teil in argv[1:]
                   if teil.endswith(f'/{name}.launch.py') and ' ' not in teil), None)

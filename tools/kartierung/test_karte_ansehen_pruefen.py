@@ -212,6 +212,17 @@ class LaufendeTest(Grundlage):
             'PID 406: slam_toolbox',
             'PID 407: robot_map_manager (zweites Mal neben dem App-Betrieb)'])
 
+    def test_beobachter_ist_kein_zweiter_kartierdienst(self):
+        # README: kartierdienst.py --beobachten läuft neben dem App-Betrieb (nur lesen)
+        self.dauerteil()
+        self.prozess(408, 'python3', 'tools/kartierung/kartierdienst.py', '--beobachten', '3600')
+        self.assertEqual(pruefen.laufende(self.proc, pruefen.DAUERTEIL), [])
+        # ein zweiter echter Kartierdienst bleibt sichtbar
+        self.prozess(409, '/usr/bin/python3', '/w2/tools/kartierung/kartierdienst.py',
+                     '--ros-args', '-r', '__node:=kartierdienst')
+        self.assertEqual(pruefen.laufende(self.proc, pruefen.DAUERTEIL),
+                         ['PID 409: Kartierdienst (zweites Mal neben dem App-Betrieb)'])
+
     def test_app_betrieb_auch_in_paketform(self):
         self.prozess(501, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
                      'robot_bringup', 'app_betrieb.launch.py', 'antrieb_erlaubt:=false')

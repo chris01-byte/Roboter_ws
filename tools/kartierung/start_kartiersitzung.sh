@@ -46,6 +46,10 @@
 #  schon jemand, 3 Aufruf, Gerät oder Umgebung fehlt.
 # =====================================================================
 set -euo pipefail
+# Ein SIGINT vor dem exec (Prüfungen laufen noch) bricht ab: bash führt die
+# Falle nach dem laufenden Prüfschritt aus und startet dann NICHT mehr. Das
+# exec setzt die Falle zurück; danach gilt das SIGINT ros2 launch.
+trap 'echo "ABBRUCH: SIGINT vor dem Start – nichts gestartet." >&2; exit 130' INT
 
 HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HIER/../.." && pwd)"

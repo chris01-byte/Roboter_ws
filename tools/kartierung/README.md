@@ -445,7 +445,8 @@ echo $! > "$D/sitzung.pid"
 python3 tools/kartierung/kartiersitzung.py --zustand --ohne-antrieb   # BEREIT?
 python3 tools/kartierung/kartiersitzung.py --fahrbefehle 30           # nur lesen
 python3 tools/kartierung/kartiersitzung.py --speichern                # wie die App
-kill -INT "$(cat "$D/sitzung.pid")"     # genau ein SIGINT an die geprüfte PID
+P=$(cat "$D/sitzung.pid")               # genau ein SIGINT, nur wenn die PID noch der Start ist
+tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*kartiersitzung.launch.py' && kill -INT "$P"
 python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft
 bash tools/kartierung/start_karte_ansehen.sh wohnung/VERSION /pfad/ansehen.log
 python3 tools/kartierung/kartiersitzung.py --speicherstand            # Räume?
@@ -504,7 +505,9 @@ nohup env --default-signal=INT ros2 launch "$PWD/src/robot_bringup/launch/app_be
 echo $! > "$D/app_betrieb.pid"
 python3 tools/kartierung/kartierdienst.py --beobachten 3600          # nur lesen
 python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft --dauerteil  # neben dem App-Betrieb
-kill -INT "$(cat "$D/app_betrieb.pid")"     # genau ein SIGINT; beendet auch eine laufende Sitzung
+P=$(cat "$D/app_betrieb.pid")           # genau ein SIGINT, nur an den geprüften Start;
+tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*app_betrieb.launch.py' && kill -INT "$P"
+# (beendet auch eine laufende Sitzung oder Karte mit genau einem SIGINT)
 ```
 
 - **App-Betrieb** (`app_betrieb.launch.py`): begrenzte Verbindung zur App,
@@ -527,7 +530,17 @@ kill -INT "$(cat "$D/app_betrieb.pid")"     # genau ein SIGINT; beendet auch ein
   weiter gemeldet. Die Proben (`*_probe.py`) laufen nur ohne App-Betrieb.
 - Nach einem Neustart startet der Kartierdienst nie von selbst; läuft beim
   Start schon etwas, meldet er einen Fehler. Beim eigenen Ende beendet er
-  eine laufende Sitzung oder Karte mit genau einem SIGINT.
+  eine laufende Sitzung oder Karte mit genau einem SIGINT; ein weiteres
+  SIGINT an ihn bricht dieses Aufräumen nicht ab. Jeder Start bekommt höchstens
+  ein SIGINT; reagiert er nicht, meldet der Dienst das und wartet, bis er von
+  selbst endet (nach „Fertig“ stellt er die Karte dann noch bereit).
+- Ein SIGINT an die Startskripte, solange sie noch prüfen, bricht sie ab
+  („ABBRUCH: SIGINT vor dem Start“); danach wird nichts mehr gestartet.
+- Der App-Betrieb begrenzt die App-Verbindung immer (`themen_begrenzen` ist
+  dort fest `true`, auch gegen die Kommandozeile). `app_dienste.launch.py`
+  begrenzt, außer bei ausdrücklich `false`/`0`.
+- Der Beobachter (`kartierdienst.py --beobachten`) liest nur und zählt in den
+  Prüfungen nicht als zweiter Kartierdienst.
 - `kartierdienst_probe.py` prüft den ganzen Ablauf ohne Roboter: echter
   App-Betrieb und Kartierdienst, gespielte Geräte und App.
 

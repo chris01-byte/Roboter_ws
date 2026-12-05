@@ -75,7 +75,11 @@ HOECHSTENS_ZEICHEN = 4096
 
 
 class Fehler(Exception):
-    pass
+    """Ein Schritt scheiterte; ``kind``: ein eigener Start, der trotzdem noch läuft."""
+
+    def __init__(self, text: str, kind: Optional['Kind'] = None):
+        super().__init__(text)
+        self.kind = kind
 
 
 @dataclass
@@ -85,6 +89,8 @@ class Kind:
     prozess: subprocess.Popen
     ordner: Path
     start_text: Path
+    # Genau ein SIGINT je Start: einmal gesendet, nie wieder
+    signal_gesendet: bool = False
 
     @property
     def pid(self) -> int:
@@ -134,9 +140,14 @@ class EchteWerkzeuge:
             except OSError:
                 pass
             time.sleep(0.2)
-        self.beenden(kind)
-        raise Fehler('Start meldete sich nicht innerhalb von '
-                     f'{START_WARTEN_S:.0f} s; beendet. ' + ' | '.join(_letzte_zeilen(start_text)))
+        ok, text = self.beenden(kind)
+        zeilen = ' | '.join(_letzte_zeilen(start_text))
+        if not ok:
+            # läuft noch: dem Dienst übergeben, damit er ihn kennt und meldet
+            raise Fehler(f'Start meldete sich nicht innerhalb von {START_WARTEN_S:.0f} s; '
+                         f'{text}. {zeilen}', kind)
+        raise Fehler(f'Start meldete sich nicht innerhalb von {START_WARTEN_S:.0f} s; '
+                     f'beendet. {zeilen}')
 
     def starte_sitzung(self, antrieb: bool) -> Kind:
         ordner = self._ordner()
@@ -162,7 +173,9 @@ class EchteWerkzeuge:
         """Genau ein SIGINT an den eigenen Kindprozess, dann warten."""
         if kind.prozess.poll() is None:
             # Solange wir den Prozess nicht abgeholt haben, gehört die PID ihm.
-            kind.prozess.send_signal(signal.SIGINT)
+            if not kind.signal_gesendet:
+                kind.signal_gesendet = True
+                kind.prozess.send_signal(signal.SIGINT)
             try:
                 kind.prozess.wait(timeout=BEENDEN_WARTEN_S)
             except subprocess.TimeoutExpired:
@@ -354,6 +367,7 @@ class Dienst:
         if self.kind is not None:
             self._setze('beendet')
             ok, text = self.werkzeuge.beenden(self.kind)
+            self.kind.signal_gesendet = True
             if not ok:
                 self._fehler(text)
                 return False, text
@@ -384,6 +398,7 @@ class Dienst:
         try:
             self.kind = self.werkzeuge.starte_sitzung(self.antrieb_erlaubt)
         except Fehler as fehler:
+            self.kind = fehler.kind            # läuft er trotzdem noch, kennt ihn der Dienst
             self._fehler(str(fehler))
             return False, self.fehler
         self.naechste_pruefung = self.uhr() + ERSTE_PRUEFUNG_S
@@ -402,9 +417,14 @@ class Dienst:
         ok, text = self._beenden_zu('stellt_bereit')
         if not ok:
             return False, f'Gespeichert als {auswahl}, aber: {text}'
+        return self._bereitstellen(auswahl, ordner)
+
+    def _bereitstellen(self, auswahl: str, ordner: Optional[Path] = None) -> tuple[bool, str]:
+        self._setze('stellt_bereit')
         try:
             self.kind = self.werkzeuge.starte_karte(auswahl, ordner)
         except Fehler as fehler:
+            self.kind = fehler.kind
             self._fehler(f'Gespeichert als {auswahl}, Bereitstellen fehlgeschlagen: {fehler}')
             return False, self.fehler
         self._setze('karte')
@@ -417,9 +437,21 @@ class Dienst:
             return False
         if not self.werkzeuge.lebt(self.kind):
             art, code = self.kind.art, self.kind.prozess.returncode
+            gewollt = self.kind.signal_gesendet
             hinweis = ' | '.join(_letzte_zeilen(self.kind.ordner / f'{art}.log', 3))
             self.kind = None
             uebrig = self.werkzeuge.uebrig()
+            if gewollt and not uebrig:
+                # Er sollte enden (SIGINT gesendet), brauchte nur länger als
+                # BEENDEN_WARTEN_S. War es die Sitzung nach „Fertig“, die
+                # gespeicherte Fassung jetzt bereitstellen.
+                self.fehler, self.bereit_zum_fahren = None, False
+                if art == 'sitzung' and self.fassung:
+                    self._bereitstellen(self.fassung)
+                else:
+                    self.fassung = None
+                    self._setze('bereit')
+                return True
             self._fehler(f'{"Kartiersitzung" if art == "sitzung" else "Karte ansehen"} '
                          f'unerwartet beendet (Rückgabe {code})'
                          + (f'; läuft noch: {"; ".join(uebrig)}' if uebrig else '')
@@ -441,7 +473,11 @@ class Dienst:
 
     def herunterfahren(self) -> Optional[str]:
         if self.kind is not None and self.werkzeuge.lebt(self.kind):
+            if self.kind.signal_gesendet:
+                return (f'{self.kind.art} (PID {self.kind.pid}) läuft noch; SIGINT schon '
+                        'gesendet, kein weiteres Signal – bitte am Jetson prüfen')
             ok, text = self.werkzeuge.beenden(self.kind)
+            self.kind.signal_gesendet = True
             self.kind = None
             return text
         return None
@@ -466,7 +502,9 @@ def beobachten(sekunden: float) -> int:
     def status(nachricht):
         try:
             d = json.loads(nachricht.data)
-        except ValueError:
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(d, dict):
             return
         zeit = datetime.now().strftime('%H:%M:%S')
         merkmal = (d.get('zustand'), d.get('bereit_zum_fahren'), d.get('text'))
@@ -563,7 +601,7 @@ def main(argv=None) -> int:
             return
         try:
             daten = json.loads(nachricht.data)
-        except ValueError:
+        except (ValueError, RecursionError):   # tief verschachtelt: unter 3.10 RecursionError
             daten = None
         try:
             auftraege.put_nowait(daten)
@@ -572,6 +610,7 @@ def main(argv=None) -> int:
 
     def arbeiten():
         letzte_meldung = 0.0
+        naechster_takt = 0.0
         while not halt.is_set():
             try:
                 daten = auftraege.get(timeout=1.0)
@@ -584,12 +623,15 @@ def main(argv=None) -> int:
                     knoten.get_logger().info(f'Befehl {daten!r:.120} -> {antwort}')
                     melden()
                     letzte_meldung = time.monotonic()
-                    continue
-                with sperre:
-                    geaendert = dienst.takt()
-                if geaendert or time.monotonic() - letzte_meldung > WIEDERHOLEN_S:
-                    melden()
-                    letzte_meldung = time.monotonic()
+                # Der Takt kommt nach der Uhr, auch wenn ständig Befehle eintreffen
+                # (sonst bliebe ein Ende der Sitzung unbemerkt).
+                if time.monotonic() >= naechster_takt:
+                    naechster_takt = time.monotonic() + 1.0
+                    with sperre:
+                        geaendert = dienst.takt()
+                    if geaendert or time.monotonic() - letzte_meldung > WIEDERHOLEN_S:
+                        melden()
+                        letzte_meldung = time.monotonic()
             except Exception as fehler:  # noqa: BLE001 – der Dienst soll melden, nicht verstummen
                 if halt.is_set() or not rclpy.ok():
                     break
@@ -612,6 +654,11 @@ def main(argv=None) -> int:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        # Ein zweites SIGINT (oder SIGTERM) darf das Aufräumen nicht abbrechen:
+        # sonst bliebe die eigene Sitzung (eigene Sitzung, eigene Gruppe) ohne
+        # Signal laufen.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         halt.set()
         arbeiter.join(timeout=90.0)
         with sperre:

@@ -34,6 +34,7 @@ class Gespielt:
         self.zustaende = []          # Folge der Antworten von --zustand
         self.gespeichert = 'wohnung/20261205T120000000000Z-0123456789ab'
         self.start_fehler = None
+        self.start_laeuft_noch = False   # Zeitüberschreitung, SIGINT gesendet, lebt noch
         self.karte_fehler = None
         self.beenden_ok = True
         self.signale = []
@@ -48,6 +49,11 @@ class Gespielt:
         self.starts.append(('sitzung', antrieb))
         if self.start_fehler:
             raise kd.Fehler(self.start_fehler)
+        if self.start_laeuft_noch:
+            kind = self._kind('sitzung')
+            kind.signal_gesendet = True
+            self.signale.append(kind.pid)
+            raise kd.Fehler('Start meldete sich nicht; reagiert nicht auf SIGINT', kind)
         return self._kind('sitzung')
 
     def starte_karte(self, auswahl, ordner=None):
@@ -240,6 +246,46 @@ class DienstTest(unittest.TestCase):
         self.assertTrue(d.takt())
         self.assertEqual(d.erlaubt(), ['starten'])
 
+    def test_herunterfahren_sendet_kein_zweites_signal(self):
+        d = self.dienst()
+        self.befehl(d, 'starten', steht_still=True)
+        self.w.beenden_ok = False
+        self.assertFalse(self.befehl(d, 'abbrechen')['ok'])
+        text = d.herunterfahren()
+        self.assertIn('kein weiteres Signal', text)
+        self.assertEqual(len(self.w.signale), 1)
+
+    def test_fertig_sitzung_endet_spaeter_dann_wird_bereitgestellt(self):
+        d = self.dienst()
+        self.befehl(d, 'starten', steht_still=True)
+        self.bis_bereit(d)
+        self.w.beenden_ok = False
+        self.assertFalse(self.befehl(d, 'fertig')['ok'])
+        self.assertEqual(d.zustand, 'fehler')
+        self.assertEqual(d.erlaubt(), [])
+        self.assertEqual(d.fassung, self.w.gespeichert)
+        d.kind.prozess.returncode = -2               # endet doch noch nach dem SIGINT
+        self.assertTrue(d.takt())
+        self.assertEqual(d.zustand, 'karte')
+        self.assertNotIn('unerwartet', d.text())
+        self.assertEqual(self.w.starts[-1], ('karte', self.w.gespeichert))
+        self.assertEqual(len(self.w.signale), 1)
+
+    def test_start_zeitueberschreitung_der_start_bleibt_bekannt(self):
+        d = self.dienst()
+        self.w.start_laeuft_noch = True
+        a = self.befehl(d, 'starten', steht_still=True)
+        self.assertFalse(a['ok'])
+        self.assertEqual(d.zustand, 'fehler')
+        self.assertEqual(d.erlaubt(), [])              # nichts Neues, solange er lebt
+        self.assertEqual(d.status()['laeuft']['art'], 'sitzung')
+        self.assertIn('kein weiteres Signal', d.herunterfahren())
+        self.assertEqual(len(self.w.signale), 1)
+        d.kind.prozess.returncode = 130
+        self.assertTrue(d.takt())
+        self.assertEqual(d.zustand, 'bereit')
+        self.assertEqual(d.erlaubt(), ['starten'])
+
     def test_sitzung_endet_unerwartet(self):
         d = self.dienst()
         self.befehl(d, 'starten', steht_still=True)
@@ -335,6 +381,93 @@ class EchteWerkzeugeTest(unittest.TestCase):
         self.assertIn('nicht die gezeigte Karte', zeilen[-1])
         w._werkzeug = lambda argumente, sekunden=60.0: (1, ['NICHT GESPEICHERT: x'])
         self.assertIsNone(w.speichern()[0])
+
+    def _attrappen(self, tmp: Path, vor_start_s: float = 0.0) -> dict:
+        """ros2 und python3 als Attrappen; die echten Startskripte laufen."""
+        bin_ = tmp / 'bin'
+        bin_.mkdir()
+        (bin_ / 'ros2').write_text(
+            '#!/bin/bash\n'
+            'if [ "$1" = pkg ]; then echo "$ATTRAPPE/prefix"; exit 0; fi\n'
+            'if [ "$1" = launch ]; then echo "$*" >> "$ATTRAPPE/gestartet"\n'
+            '  trap \'echo SIGINT >> "$ATTRAPPE/signale"; exit 0\' INT\n'
+            '  while true; do sleep 0.05; done; fi\n'
+            'exit 1\n')
+        (bin_ / 'python3').write_text(
+            '#!/bin/bash\n'
+            'case "$*" in\n'
+            '  *karte_ansehen_pruefen.py*) echo "Fingerabdruck: abc"; '
+            'echo "KARTE $ATTRAPPE/karte.yaml"; exit 0 ;;\n'
+            '  *--vor-start*) sleep "$VOR_START_S"; echo "VOR DEM START: frei"; exit 0 ;;\n'
+            '  *--vorpruefung*) echo "VORPRÜFUNG: in Ordnung"; exit 0 ;;\n'
+            'esac\nexit 3\n')
+        for datei in bin_.iterdir():
+            datei.chmod(0o755)
+        (tmp / 'karte.yaml').write_text('image: karte.pgm\n')
+        import os
+        return dict(os.environ, PATH=f'{bin_}:' + os.environ.get('PATH', ''),
+                    ATTRAPPE=str(tmp), VOR_START_S=str(vor_start_s))
+
+    def _mit_umgebung(self, umgebung):
+        import os
+        alt = dict(os.environ)
+        os.environ.clear()
+        os.environ.update(umgebung)
+        return alt
+
+    def test_echte_startskripte_melden_ihre_pid(self):
+        # „Fertig“ wartet auf die PID-Zeile von start_karte_ansehen.sh (fehlte bis
+        # zur Gegenprüfung vom 05.12.2026: jedes „Fertig“ wäre am Jetson gescheitert).
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            alt = self._mit_umgebung(self._attrappen(tmp))
+            w = kd.EchteWerkzeuge(tmp / 'dienst')
+            kinder = []
+            try:
+                # nacheinander: jeder Start wird beendet, bevor der nächste beginnt
+                for starte in (lambda: w.starte_sitzung(False),
+                               lambda: w.starte_karte('wohnung/v1')):
+                    kind = starte()
+                    kinder.append(kind)
+                    self.assertTrue(w.lebt(kind))
+                    ok, _ = w.beenden(kind)
+                    self.assertTrue(ok)
+                    self.assertEqual(kind.prozess.returncode, 0)
+            finally:
+                os.environ.clear()
+                os.environ.update(alt)
+                for kind in kinder:                  # nichts übrig lassen, auch im Fehlerfall
+                    if w.lebt(kind):
+                        w.beenden(kind)
+            gestartet = (tmp / 'gestartet').read_text().splitlines()
+            self.assertEqual(len(gestartet), 2)
+            self.assertIn('kartiersitzung.launch.py antrieb:=false', gestartet[0])
+            self.assertIn('app_dienste:=false', gestartet[0])
+            self.assertIn('karte_ansehen.launch.py', gestartet[1])
+            self.assertIn('app_dienste:=false', gestartet[1])
+            self.assertEqual((tmp / 'signale').read_text().split(), ['SIGINT', 'SIGINT'])
+
+    def test_sigint_vor_dem_start_startet_nichts(self):
+        # Zeitüberschreitung während der Prüfungen: bash darf danach nicht doch
+        # noch ros2 launch ausführen (Befund der Gegenprüfung vom 05.12.2026).
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            alt = self._mit_umgebung(self._attrappen(tmp, vor_start_s=2.0))
+            warten = kd.START_WARTEN_S
+            kd.START_WARTEN_S = 0.5
+            try:
+                w = kd.EchteWerkzeuge(tmp / 'dienst')
+                with self.assertRaises(kd.Fehler) as fall:
+                    w.starte_sitzung(True)
+            finally:
+                kd.START_WARTEN_S = warten
+                os.environ.clear()
+                os.environ.update(alt)
+            self.assertIsNone(fall.exception.kind)
+            self.assertIn('beendet', str(fall.exception))
+            self.assertFalse((tmp / 'gestartet').exists())
 
     def test_skript_syntax(self):
         self.assertEqual(subprocess.run([sys.executable, '-m', 'py_compile',

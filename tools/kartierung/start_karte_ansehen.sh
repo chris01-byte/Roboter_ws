@@ -31,6 +31,10 @@
 #  3 Aufruf oder Umgebung falsch.
 # =====================================================================
 set -euo pipefail
+# Ein SIGINT vor dem exec (Prüfungen laufen noch) bricht ab: bash führt die
+# Falle nach dem laufenden Prüfschritt aus und startet dann NICHT mehr. Das
+# exec setzt die Falle zurück; danach gilt das SIGINT ros2 launch.
+trap 'echo "ABBRUCH: SIGINT vor dem Start – nichts gestartet." >&2; exit 130' INT
 
 HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HIER/../.." && pwd)"
@@ -83,4 +87,6 @@ if [ -z "$KARTE" ] || [ ! -f "$KARTE" ]; then
 fi
 
 echo "Start „Karte ansehen“ ohne Antrieb; Protokoll: $LOG"
+# Der Kartierdienst wartet auf diese Zeile (danach ist diese PID ros2 launch).
+echo "PID $$ (ros2 launch)."
 exec ros2 launch "$START" karte:="$KARTE" app_dienste:="$APP_DIENSTE" > "$LOG" 2>&1
