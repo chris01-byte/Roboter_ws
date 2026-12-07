@@ -384,8 +384,13 @@ def main(argv=None) -> int:
                 return DATEN_FEHLEN
             scan = stand['scan']
             try:
+                # Der Listener empfängt nur, während dieser Knoten dreht (kein eigener
+                # Faden); deshalb drehend warten, bis die Montagepose (/tf_static) da ist.
+                # K-6a: dreimal „base_link … does not exist“ beim ersten Aufruf.
+                warten(lambda: tf.can_transform('base_link', scan.header.frame_id, Time()),
+                       a.timeout)
                 lt = tf.lookup_transform('base_link', scan.header.frame_id, Time(),
-                                         timeout=Duration(seconds=2.0))
+                                         timeout=Duration(seconds=0.0))
             except TransformException as fehler:
                 print(f'DATEN FEHLEN: TF base_link -> {scan.header.frame_id}: {fehler}')
                 return DATEN_FEHLEN

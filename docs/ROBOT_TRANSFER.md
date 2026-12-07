@@ -526,6 +526,15 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 07.12.2026, Handkartierung **K-6a** ausgeführt (ab 23:13, Stand
+`ea9457f`, ohne Antrieb, kein Build): Probe in eigener Domäne, dann „Karte
+ansehen“ mit Laser (`start_karte_ansehen.sh --laser`) mit
+`wohnung/20261207T140133130753Z-2a35c5c2672e`; Messungen mit
+`wiederfinden_messen.py` (nur lesend); ein SIGINT am Ende, nichts übrig.
+Tatsächliche Wirkung: neu nur `~/handkartierung_k6a/` (mit `make_k6a.py`)
+und der Bericht; keine Räume, Fahrziele oder Fassungen geändert. Rückfall:
+beide löschen.
+
 Stand 07.12.2026, ohne Jetson-Wirkung: Auftrag **K-6a** (Handkartierung,
 Wiederfinden messen, **ohne Antrieb**, kein Build). Startet aus dem
 Arbeitsstand `src/robot_bringup/launch/wiederfinden_messen.launch.py` über

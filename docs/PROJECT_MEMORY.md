@@ -2777,3 +2777,11 @@ im Rahmen „weitermachen“): zuerst K-6a, das Wiederfinden ohne Antrieb messen
 Koordinaten). Erst mit diesem Ergebnis legt der Agent Christopher die
 Entscheidungen zur ersten Raumfahrt vor (Nahbereichssensoren, Freigabe,
 NOT-AUS, App).
+
+**Nachtrag 07.12.2026 – K-6a ausgewertet:** Auf der Wohnungskarte vom 07.12.
+findet sich Amadeus an 8 von 12 Stellen eindeutig wieder, jeweils im
+richtigen Raum (Labor, Küche, Wohnzimmer je 2/2, Bad 1/2, Flur 1/4); an
+keiner Stelle hätte die Initialisierung im falschen Raum freigegeben. Der
+Flur ist schwach (gleich guter zweiter Ort oder schlecht passender Scan).
+Folge: Raumfahrten beginnen in einem Raum mit belegtem Wiederfinden, nicht im
+Flur. Kein Raum hat bisher ein Fahrziel. Wunsch Christophers: „kannst du mit nicht in der app auf der karte den roboter als punkt darstellen, so kann ich auch gleich überprüfen ob der roboter seinen standort richtig bestimmt hat“

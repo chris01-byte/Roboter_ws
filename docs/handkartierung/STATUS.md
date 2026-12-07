@@ -1,5 +1,28 @@
 # Handkartierung in der App – aktueller Status
 
+**07.12.2026: K-6a ausgewertet – Amadeus findet sich an 8 von 12 Stellen
+eindeutig und immer im richtigen Raum wieder; schwach ist der Flur** (Archiv
+[20261207-k6a-wiederfinden-messen](archiv/20261207-k6a-wiederfinden-messen/);
+Jetson auf `ea9457f`, Amadeus fuhr nicht):
+- **Eindeutig:** Labor 2/2, Küche 2/2, Wohnzimmer 2/2, Bad 1/2, Flur 1/4
+  (Score 0,93 bis 0,99, Abstand zum Zweitbesten 1,17 bis 1,25). Das
+  Schlafzimmer war nicht zugänglich.
+- **Nie im falschen Raum freigegeben:** Wo der beste Treffer im falschen Raum
+  lag (Flur → Küche, Bad → Wohnzimmer), lag er unter den Grenzen und wurde
+  abgelehnt. Die Sperre arbeitet wie gebaut.
+- **Flur:** einmal fast vollkommener Treffer, aber ein gleich guter zweiter
+  Ort (Abstand 1,06); zweimal passt der Scan schlecht (Score 0,79 bis 0,80).
+  Ursache nicht gemessen.
+- **Suche** 3,1 bis 4,6 s je Versuch auf dem Jetson.
+- **Kein Raum hat ein Fahrziel**; das muss vor einer Raumfahrt in der App
+  gesetzt werden.
+- **Wunsch Christophers** (wörtlich): „kannst du mit nicht in der app auf der karte den roboter als punkt darstellen, so kann ich auch gleich überprüfen ob der roboter seinen standort richtig bestimmt hat“
+- **Behoben:** dreimal „DATEN FEHLEN“ beim ersten Aufruf (Montagepose des
+  Lasers noch nicht empfangen); das Werkzeug wartet jetzt drehend darauf.
+- **Folge für K-6:** Raumfahrten beginnen in einem Raum mit belegtem
+  Wiederfinden (Labor, Küche, Wohnzimmer), nicht im Flur.
+**Kein offener Auftrag.**
+
 **07.12.2026: K-6 begonnen – Wiederfinden ohne Antrieb messen (K-6a)
 gebaut und beauftragt ([AUFTRAG.md](AUFTRAG.md)).** Bestand für K-6
 gelesen (vier Blickwinkel und Gegenleser):
@@ -334,7 +357,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-K-6a ausführen (Wiederfinden ohne Antrieb messen, [AUFTRAG.md](AUFTRAG.md))
-und den Bericht auswerten; danach Christopher die Entscheidungen für die
-erste Raumfahrt vorlegen. Nebenbei: den Bericht des abgebrochenen ersten
-K-3-Laufs auswerten, sobald er vorliegt.
+Christophers Entscheidung einholen, ob die Raumfahrten mit
+Nahbereichssensoren (planmäßig, MASTERPLAN §11 Grenze 2) oder ohne sie
+laufen sollen; danach K-6b bauen (Punkt in der App, Wiederfinden mit der
+echten Kette ohne Antrieb, Fahrziele setzen). Nebenbei: den Bericht des
+abgebrochenen ersten K-3-Laufs auswerten, sobald er vorliegt.
