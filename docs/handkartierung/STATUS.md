@@ -1,5 +1,27 @@
 # Handkartierung in der App – aktueller Status
 
+**07.12.2026: K-3 ausgeführt – die ganze Wohnung ist mit dem Knopf von Hand
+kartiert, gespeichert und mit sechs Räumen benannt** (Archiv
+[20261207-k3-wohnung-kartiert](archiv/20261207-k3-wohnung-kartiert/);
+Jetson auf `39b8439`, Freigabe vom 05.12.2026):
+- **Erster Lauf (K-3):** abgebrochen; sein Bericht liegt hier noch nicht
+  vor (Grund und „Nachprüfung“ offen).
+- **Wiederholung K-3b** auf Christophers Wahl „Ja, wie K-3 fahren“: Knopf →
+  „Bereit zum Fahren“ nach 55 s; Anfahrprobe „alles io.“ (Befehle nur beim
+  Drücken); Christopher fuhr die ganze Wohnung in einem Zug in etwa
+  18 Minuten; „Fertig“ in 10 s, danach Antrieb aus.
+- **Karte:** `wohnung/20261207T140133130753Z-2a35c5c2672e`, 3 cm,
+  395 × 436 Zellen, frei 60,56 m², unbekannt 86,43 m² (Kennzahlen, kein
+  Gütebeleg); Räume Schlafzimmer, Wohnzimmer, Flur, Bad, Labor, Küche
+  (bearbeitbar).
+- **Technik:** Antrieb ohne Sperre und Fehler (Statusmeldung mitgelesen);
+  Prüfung während der ganzen Fahrt BEREIT; `slam_toolbox` 10,8 % CPU, 13-mal
+  „queue is full“ (einzelne Scans verworfen, 6 davon während der Fahrt);
+  Ende mit einem SIGINT, nichts übrig.
+- **Offen:** Wie die Karte aussieht (Wände, Küche und Bad), hat Christopher
+  noch nicht beschrieben; eine Kennzahl beweist nichts.
+**Kein offener Auftrag.**
+
 **05.12.2026: Fahrfreigabe des Projektinhabers; beauftragt ist K-3, die
 erste Handfahrt mit dem Knopf durch die ganze Wohnung
 ([AUFTRAG.md](AUFTRAG.md)).** Auf den Vorschlag (nur Laborraum, nur
@@ -286,6 +308,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-K-3 ausführen (Christopher fährt, der Jetson-Agent begleitet nach
-[AUFTRAG.md](AUFTRAG.md)); danach den Bericht auswerten und die Karte der
-Wohnung ansehen.
+Den Bericht des abgebrochenen ersten K-3-Laufs (`~/handkartierung_bericht_k3.md`)
+auswerten und Christophers Urteil über die neue Karte einholen (Wände
+gerade und einfach? Küche und Bad sauber?); danach über den nächsten Schritt
+entscheiden (Karte nachbessern oder K-6, Wiederfinden und Raumfahrt).

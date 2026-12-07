@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.11 · 05.12.2026 · gebaut und am Jetson ohne Fahrt geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b) und der Knopf „Wohnung kartografieren“ mit dem iPhone (K-2c); Fahrfreigabe für die ganze Wohnung erteilt, beauftragt: K-3 (erste Handfahrt, ganze Wohnung).**
+**Entwurf 0.12 · 07.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); kein Auftrag.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -17,7 +17,7 @@ Fassung 0.8 das Ergebnis von K-2b und Christophers Wunsch nach einem Knopf
 in der App (Abschnitt 2.7 und 10), Fassung 0.9 den gebauten Knopf samt
 Gegenprüfung (Abschnitte 6, 7, 9, 13), Fassung 0.10 das Ergebnis von K-2c
 (Abschnitt 2.8), Fassung 0.11 die Fahrfreigabe für die ganze Wohnung
-(Abschnitte 7, 9, 10).
+(Abschnitte 7, 9, 10), Fassung 0.12 das Ergebnis von K-3 (Abschnitt 2.9).
 
 ## 0. In Kürze
 
@@ -67,6 +67,10 @@ Gegenprüfung (Abschnitte 6, 7, 9, 13), Fassung 0.10 das Ergebnis von K-2c
   iPhone ohne Antrieb: Starten, Bereit, Fertig mit derselben Fassung, Raum,
   Abbrechen; die App-Verbindung ist begrenzt; die Radsensoren liefern bei
   gelöstem Not-Halt (Abschnitt 2.8).
+- **K-3 ausgeführt (07.12.2026):** Die ganze Wohnung ist mit dem Knopf von
+  Hand kartiert (Christopher mit dem DualShock, etwa 18 Minuten), mit „Fertig“
+  gespeichert und mit sechs Räumen benannt; der erste Lauf war abgebrochen
+  worden (Abschnitt 2.9).
 
 ## 1. Anlass und Entscheidung
 
@@ -298,6 +302,21 @@ Radsensoren lief.
   Christopher legte den Raum „labor“ an. Karte schließen, neu starten, App
   verlassen und wieder öffnen, Abbrechen ohne Speichern: wie gebaut.
 - Ende mit einem SIGINT, SIGTERM 0, SIGKILL 0, nichts übrig.
+
+### 2.9 Ergebnis K-3 (Jetson, 07.12.2026, mit Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261207-k3-wohnung-kartiert/). Der erste
+Lauf wurde abgebrochen (Bericht steht aus); die Wiederholung K-3b lief auf
+Christophers Wahl „Ja, wie K-3 fahren“ mit seiner Freigabe vom 05.12.
+
+- Knopf → „Bereit zum Fahren“ nach 55 s (Kreisel zuerst noch nicht bereit);
+  Anfahrprobe „alles io.“, Befehle nur beim Drücken.
+- Ganze Wohnung in einem Zug, etwa 18 Minuten; Prüfung durchgehend BEREIT,
+  Antrieb ohne Sperre und Fehler, `slam_toolbox` 10,8 % CPU, einzelne Scans
+  verworfen („queue is full“ 6-mal während der Fahrt).
+- „Fertig“ in 10 s: 3 cm, 395 × 436 Zellen, frei 60,56 m², unbekannt
+  86,43 m²; sechs Räume (Schlafzimmer, Wohnzimmer, Flur, Bad, Labor, Küche).
+- Wie die Karte aussieht (Wände, Küche, Bad), ist nicht beschrieben.
 
 ## 3. Was fehlt
 
@@ -615,7 +634,7 @@ wird.
 | **K-0** (ausgeführt 05.12.2026, 2.5) | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
 | **K-1** | **Teil A gebaut 05.12.2026** (ohne Fahrt): `app_dienste.launch.py` (Dauerteil), `karte_ansehen.launch.py` (Karte bereitstellen), Vorprüfung `karte_ansehen_pruefen.py`, Startskript `start_karte_ansehen.sh`, Probe `karte_ansehen_probe.py`; hier mit echtem Kartenserver (Jazzy) geprüft, am Jetson unter Humble (K-2a). **Teil B gebaut 05.12.2026** (Abschnitt 6): `kartiersitzung.launch.py`, Einstellung 3 cm, Startskript, Werkzeug `kartiersitzung.py`, Probe mit gespielten Geräten und echtem `slam_toolbox` „kartieren → speichern → bereitstellen → gleicher Fingerabdruck“ (hier unter Jazzy bestanden); gegengeprüft (drei Blickwinkel, neun echte Befunde behoben). Verbindung zur App und Fernbedienung lassen sich hier nicht prüfen | keine | die Kette Kartierung → Kartenspeicher → Raumspeicher → Kartenserver |
 | **K-2** | Am Jetson ohne scharfen Antrieb: **K-2c (ausgeführt 05.12.2026, 2.8):** der Knopf ohne Antrieb mit dem iPhone: Starten, Bereit nach 41 s, Fertig mit derselben Fassung, Raum, Abbrechen, Verlassen und Wiederöffnen der App; Radsensoren 20/s mit gelöstem Not-Halt. **K-2a (ausgeführt 05.12.2026, 2.6):** Probe unter Humble bestanden; die Wohnungskarte vom 24.08. bereitgestellt, App verbunden; laut Christopher keine richtige Wohnungskarte, keine Räume angelegt. **K-2b (ausgeführt 05.12.2026, 2.7):** Proben unter Humble bestanden, Sitzung ohne Antrieb BEREIT, App zeigt und speichert die Karte, Raum „Labor“ überlebt den Neustart; Funkabriss per Bluetooth-Abschaltung endet mit Nullbefehl; Radsensoren antworteten nicht (Prüfung ergänzt). Last bei 1 cm erst während einer Fahrt sinnvoll. Die App-Verbindung ist seit 05.12.2026 begrenzt (eigene Änderung, Bereich Netzwerk) | keine (Not-Halt in K-2c gelöst, kein Antriebsknoten) | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
-| **K-3** (beauftragt 05.12.2026, mit K-4 zusammen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
+| **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
 | **K-6** | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrt Raumfahrten heute ohne Nahbereichssensoren; wie K-6 damit umgeht, ist eine eigene Entscheidung | autonom, mit eigener Freigabe | wofür die Karte da ist |
@@ -681,8 +700,8 @@ zugeschnitten ist.
 
 - Am Roboter gelaufen ist nur der Teil ohne Fahrt (K-2a, K-2b); keine Fahrt
   mit dem heutigen Softwarestand.
-- Der Knopf mit Antrieb; ohne Antrieb ist er am Jetson und auf dem iPhone
-  geprüft (K-2c).
+- Wie gut die Wohnungskarte vom 07.12. ist (Wände, Küche und Bad auf
+  Fliesen); warum der erste K-3-Lauf abgebrochen wurde.
 - Woran die Wohnungskarte vom 24.08. scheitert und mit welchen Befehlen sie
   entstand.
 - Handfahrt mit Kreisel; ob sich die Fernbedienung nach dem Einschalten von

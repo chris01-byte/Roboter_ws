@@ -526,6 +526,22 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 07.12.2026, Handkartierung **K-3** ausgeführt (mit Antrieb, Stand
+`39b8439`, kein Build): Ein erster Lauf wurde abgebrochen (Bericht steht
+aus; er hinterließ `~/handkartierung_k3/` und die Fassung
+`wohnung/20261207T131742704881Z-d039ed4e66c3`). Die Wiederholung K-3b (ab
+14:36, auf Christophers Wahl „Ja, wie K-3 fahren“): App-Betrieb mit
+`antrieb_erlaubt:=true`, über den Knopf die Kartiersitzung mit
+`base_hardware` (Antrieb), Christopher fuhr die Wohnung mit dem DualShock,
+„Fertig“ beendete den Antrieb und stellte die Karte bereit; ein SIGINT am
+Ende, nichts übrig. Tatsächliche Wirkung: neu `~/handkartierung_k3b/` (mit
+`antrieb_status.py`, nur lesend), Protokolle unter
+`~/.local/share/amadeus/kartierdienst/20261207T144040/`, die Fassungen
+`wohnung/20261207T140036087337Z-2a35c5c2672e` (Zwischenstand) und
+`wohnung/20261207T140133130753Z-2a35c5c2672e` (Ergebnis) mit sechs Räumen,
+die Berichte. Christopher schloss vor der Fahrt die Aktualisierungsverwaltung.
+Rückfall: Fassungen und Ordner löschbar, ältere Fassungen unverändert.
+
 Stand 05.12.2026, ohne Jetson-Wirkung: Auftrag **K-3** (Handkartierung,
 erste Handfahrt **mit Antrieb**, ganze Wohnung, kein Build). Freigabe des
 Projektinhabers im Auftrag (wörtlich). Startet aus dem Arbeitsstand

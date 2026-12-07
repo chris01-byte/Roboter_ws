@@ -2755,3 +2755,13 @@ Ortsbeschränkung plus die allgemeinen Laborbedingungen; nur für den Auftrag
 K-3 (K-3 und K-4 zusammen), nicht als Dauerregel in LAB-1. Laborraum zuerst,
 Küche und Bad zuletzt nach zwei Zwischenständen; der Agent sendet nie
 Fahrbefehle.
+
+**Nachtrag 07.12.2026 – K-3: die Wohnung ist von Hand kartiert:** Erster
+Lauf abgebrochen (Bericht steht aus). Wiederholung K-3b auf Christophers
+Wahl „Ja, wie K-3 fahren“: Knopf → „Bereit zum Fahren“ nach 55 s,
+Anfahrprobe in Ordnung, die ganze Wohnung in etwa 18 Minuten, „Fertig“
+speicherte `wohnung/20261207T140133130753Z-2a35c5c2672e` (3 cm, frei
+60,56 m²) und stellte sie bereit; sechs Räume benannt. Antrieb ohne Sperre,
+Prüfung durchgehend BEREIT. Damit ist zum ersten Mal mit dem Kreisel und dem
+heutigen Stand von Hand kartiert. Ob die Karte gut ist, muss Christopher am
+Bild beurteilen. Archiv: `docs/handkartierung/archiv/20261207-k3-wohnung-kartiert/`.
