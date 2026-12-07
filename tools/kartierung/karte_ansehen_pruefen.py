@@ -78,7 +78,8 @@ FREMDE_PAKETE = (
 
 # Startdateien der Handkartierung; erkannt auch, wenn sie ohne das
 # ros2-Kommando laufen (python -c mit dem Pfad, wie in den Proben).
-EIGENE_STARTS = ('karte_ansehen', 'kartiersitzung', 'app_dienste', 'app_betrieb')
+EIGENE_STARTS = ('karte_ansehen', 'kartiersitzung', 'app_dienste', 'app_betrieb',
+                 'wiederfinden_messen')
 KARTIERDIENST = 'kartierdienst.py'
 # Der App-Betrieb (Dauerteil, app_betrieb.launch.py): Verbindung zur App,
 # Kartenspeicher, Raumspeicher und Kartierdienst laufen dauerhaft. Mit

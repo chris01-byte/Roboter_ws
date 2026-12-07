@@ -223,6 +223,11 @@ class LaufendeTest(Grundlage):
         self.assertEqual(pruefen.laufende(self.proc, pruefen.DAUERTEIL),
                          ['PID 409: Kartierdienst (zweites Mal neben dem App-Betrieb)'])
 
+    def test_wiederfinden_messen_wird_erkannt(self):
+        self.prozess(601, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
+                     '/w/src/robot_bringup/launch/wiederfinden_messen.launch.py', 'karte:=/k.yaml')
+        self.assertEqual(pruefen.laufende(self.proc), ['PID 601: Start wiederfinden_messen'])
+
     def test_app_betrieb_auch_in_paketform(self):
         self.prozess(501, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
                      'robot_bringup', 'app_betrieb.launch.py', 'antrieb_erlaubt:=false')

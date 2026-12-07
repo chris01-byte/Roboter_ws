@@ -17,7 +17,11 @@
 #      bash tools/kartierung/start_karte_ansehen.sh --liste
 #      bash tools/kartierung/start_karte_ansehen.sh AUSWAHL LOGDATEI
 #      bash tools/kartierung/start_karte_ansehen.sh --dauerteil AUSWAHL LOGDATEI
-#  (--dauerteil: neben dem laufenden App-Betrieb, ohne eigene App-Dienste)
+#      bash tools/kartierung/start_karte_ansehen.sh --laser AUSWAHL LOGDATEI
+#  (--dauerteil: neben dem laufenden App-Betrieb, ohne eigene App-Dienste;
+#   --laser: dazu der Laser, um das Wiederfinden zu messen (Stufe K-6a,
+#   wiederfinden_messen.launch.py, tools/kartierung/wiederfinden_messen.py);
+#   weiter ohne Antrieb)
 #  AUSWAHL: NAME/VERSION, Pfad zur Fassung oder Anfang des Fingerabdrucks
 #  (mindestens 8 Zeichen); siehe karte_ansehen_pruefen.py.
 #
@@ -40,6 +44,7 @@ HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HIER/../.." && pwd)"
 PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/karte_ansehen.launch.py"
+LASER_PORT=/dev/amadeus_lidar
 
 if [ "${1:-}" = "--liste" ]; then
     exec python3 "$PRUEFEN" --liste
@@ -48,13 +53,18 @@ fi
 # ohne eigene App-Dienste.
 DAUERTEIL=()
 APP_DIENSTE=true
+LASER=false
 if [ "${1:-}" = "--dauerteil" ]; then
     DAUERTEIL=(--dauerteil)
     APP_DIENSTE=false
     shift
+elif [ "${1:-}" = "--laser" ]; then
+    LASER=true
+    START="$REPO/src/robot_bringup/launch/wiederfinden_messen.launch.py"
+    shift
 fi
 if [ $# -ne 2 ]; then
-    echo "Aufruf: $0 --liste | [--dauerteil] AUSWAHL LOGDATEI" >&2
+    echo "Aufruf: $0 --liste | [--dauerteil | --laser] AUSWAHL LOGDATEI" >&2
     exit 3
 fi
 AUSWAHL=$1
@@ -64,8 +74,16 @@ if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
     exit 3
 fi
-for paket in robot_map_manager semantic_map_manager nav2_map_server \
-             nav2_lifecycle_manager rosbridge_server; do
+PAKETE=(robot_map_manager semantic_map_manager nav2_map_server nav2_lifecycle_manager
+        rosbridge_server)
+if [ "$LASER" = "true" ]; then
+    PAKETE+=(ldlidar_stl_ros2 amadeus_lidar_bringup)
+    if [ ! -e "$LASER_PORT" ]; then
+        echo "ABBRUCH: Laser $LASER_PORT fehlt." >&2
+        exit 3
+    fi
+fi
+for paket in "${PAKETE[@]}"; do
     if ! ros2 pkg prefix "$paket" >/dev/null 2>&1; then
         echo "ABBRUCH: Paket $paket fehlt in der geladenen Umgebung." >&2
         exit 3
@@ -86,7 +104,11 @@ if [ -z "$KARTE" ] || [ ! -f "$KARTE" ]; then
     exit 1
 fi
 
-echo "Start „Karte ansehen“ ohne Antrieb; Protokoll: $LOG"
+if [ "$LASER" = "true" ]; then
+    echo "Start „Karte ansehen“ mit Laser (Wiederfinden messen), ohne Antrieb; Protokoll: $LOG"
+else
+    echo "Start „Karte ansehen“ ohne Antrieb; Protokoll: $LOG"
+fi
 # Der Kartierdienst wartet auf diese Zeile (danach ist diese PID ros2 launch).
 echo "PID $$ (ros2 launch)."
 exec ros2 launch "$START" karte:="$KARTE" app_dienste:="$APP_DIENSTE" > "$LOG" 2>&1
