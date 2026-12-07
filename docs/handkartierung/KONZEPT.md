@@ -316,7 +316,8 @@ Christophers Wahl „Ja, wie K-3 fahren“ mit seiner Freigabe vom 05.12.
   verworfen („queue is full“ 6-mal während der Fahrt).
 - „Fertig“ in 10 s: 3 cm, 395 × 436 Zellen, frei 60,56 m², unbekannt
   86,43 m²; sechs Räume (Schlafzimmer, Wohnzimmer, Flur, Bad, Labor, Küche).
-- Wie die Karte aussieht (Wände, Küche, Bad), ist nicht beschrieben.
+- Christopher, wörtlich: „Die Karte sieht gut aus, wir können
+  weitermachen!“
 
 ## 3. Was fehlt
 
@@ -700,8 +701,9 @@ zugeschnitten ist.
 
 - Am Roboter gelaufen ist nur der Teil ohne Fahrt (K-2a, K-2b); keine Fahrt
   mit dem heutigen Softwarestand.
-- Wie gut die Wohnungskarte vom 07.12. ist (Wände, Küche und Bad auf
-  Fliesen); warum der erste K-3-Lauf abgebrochen wurde.
+- Warum der erste K-3-Lauf abgebrochen wurde. Die Wohnungskarte vom 07.12.
+  hat nur Christopher am Bild beurteilt („sieht gut aus“); ob Amadeus sich
+  darauf wiederfindet, zeigt erst K-6.
 - Woran die Wohnungskarte vom 24.08. scheitert und mit welchen Befehlen sie
   entstand.
 - Handfahrt mit Kreisel; ob sich die Fernbedienung nach dem Einschalten von

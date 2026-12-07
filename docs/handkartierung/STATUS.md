@@ -18,8 +18,9 @@ Jetson auf `39b8439`, Freigabe vom 05.12.2026):
   Prüfung während der ganzen Fahrt BEREIT; `slam_toolbox` 10,8 % CPU, 13-mal
   „queue is full“ (einzelne Scans verworfen, 6 davon während der Fahrt);
   Ende mit einem SIGINT, nichts übrig.
-- **Offen:** Wie die Karte aussieht (Wände, Küche und Bad), hat Christopher
-  noch nicht beschrieben; eine Kennzahl beweist nichts.
+- **Urteil Christophers (07.12.2026), wörtlich:** „Die Karte sieht gut aus,
+  wir können weitermachen!“ Damit gilt sie als Grundlage für K-6.
+- **Offen:** der Bericht des abgebrochenen ersten Laufs.
 **Kein offener Auftrag.**
 
 **05.12.2026: Fahrfreigabe des Projektinhabers; beauftragt ist K-3, die
@@ -308,7 +309,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Den Bericht des abgebrochenen ersten K-3-Laufs (`~/handkartierung_bericht_k3.md`)
-auswerten und Christophers Urteil über die neue Karte einholen (Wände
-gerade und einfach? Küche und Bad sauber?); danach über den nächsten Schritt
-entscheiden (Karte nachbessern oder K-6, Wiederfinden und Raumfahrt).
+K-6 vorbereiten (Wiederfinden auf der Wohnungskarte vom 07.12. und Fahrt zu
+einem benannten Raum): Bestand lesen, Vorschlag mit den nötigen
+Entscheidungen vorlegen. Nebenbei: den Bericht des abgebrochenen ersten
+K-3-Laufs auswerten, sobald er vorliegt.
