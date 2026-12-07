@@ -606,3 +606,25 @@ rückt vor die erste Fahrt (K-3).
   starten; die Kartiersitzung und „Karte ansehen“ gehen weiter von Hand wie
   in K-2b. Im Repository: `app_betrieb.launch.py`, `kartierdienst.py` und
   diesen Nachtrag entfernen.
+
+**Nachtrag 07.12.2026 (Nutzerentscheidung): Raumfahrten der Handkartierung
+(K-6) ohne Nahbereichssensoren.** Wörtlich: „Die Nahbereichssensoren bleiben erstmal deaktiviert. Wir befinden uns im abgesicherten Labormodus. Das heißt, ich muss auch nicht mit Nothalten mitgehen, sondern der Roboter kann sich frei in der Wohnung bewegen, da sie speziell präpariert wurde für den Roboter.“
+Damit gilt der letzte Satz von Grenze 2 („sie verlangt arbeitende
+Nahbereichssensoren“) für K-6 nicht mehr.
+
+- **Rahmen:** die ganze Wohnung, ohne Nahbereichssensoren, Christopher geht
+  nicht mit. Er wird mit jedem Fahrauftrag von K-6 festgehalten und nicht in
+  das Dauerregime von LAB-1 aufgenommen; für andere Linien und für die
+  Handfahrt (Grenze 5) ändert sich nichts.
+- **Was die Nahbereichssensoren ersetzt, soweit es geht:** der Laser für neue
+  Hindernisse in der lokalen Kostenkarte wie im Erkundungsprofil, der Laser
+  als Quelle des Kollisionsmonitors (eigene Sicherheitsänderung, eigener
+  Test). Grenze: Der Laser misst etwa 75 cm über dem Boden; Niedrigeres
+  sieht Amadeus nicht.
+- **Fahrtor:** Raumfahrten ohne Nahbereichssensoren nur über einen eigenen
+  Schalter, Vorgabe unverändert; die Startdateien und Profile der geparkten
+  Linien bleiben, wie sie sind (Grenze 4).
+- **Halt:** Weil niemand mitgeht, muss der NOT-AUS der App vor der ersten
+  Raumfahrt wirken (eigene Netzwerkänderung, eigener Test).
+- **Rückfall:** K-6 wieder nur mit Nahbereichssensoren; der Schalter bleibt
+  auf seiner Vorgabe; diesen Nachtrag entfernen.

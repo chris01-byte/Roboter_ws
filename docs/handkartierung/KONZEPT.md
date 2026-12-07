@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.14 · 07.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); kein Auftrag.**
+**Entwurf 0.15 · 07.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); kein Auftrag.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -19,7 +19,9 @@ Gegenprüfung (Abschnitte 6, 7, 9, 13), Fassung 0.10 das Ergebnis von K-2c
 (Abschnitt 2.8), Fassung 0.11 die Fahrfreigabe für die ganze Wohnung
 (Abschnitte 7, 9, 10), Fassung 0.12 das Ergebnis von K-3 (Abschnitt 2.9),
 Fassung 0.13 den Bestand für K-6 und K-6a (Abschnitt 9), Fassung 0.14 das
-Ergebnis von K-6a (Abschnitt 2.10).
+Ergebnis von K-6a (Abschnitt 2.10), Fassung 0.15 die Entscheidung für
+Raumfahrten ohne Nahbereichssensoren und die berichtigte Rolle des Lasers
+(Abschnitte 9 und 10.6).
 
 ## 0. In Kürze
 
@@ -663,8 +665,14 @@ mit Wächter (`nav_localized.launch.py`), `go_to_room` im `mission_manager`,
 Fahrziel je Raum im Raumspeicher, Fahrtor. Dieser Start bringt weder Kreisel
 noch Kartenspeicher, Raumspeicher, `safety_monitor` oder `mission_manager`
 mit; das Fahrtor lässt Raumfahrten nur mit gesunden Nahbereichssensoren durch;
-die Kostenkarten sehen Hindernisse nur über Nahbereichssensoren und Kamera
-(deren Neigung in `nav_real` nicht stimmt, also `oak:=false`).
+neue Hindernisse sehen die Kostenkarten dort nur über Nahbereichssensoren
+und Kamera (deren Neigung in `nav_real` nicht stimmt, also `oak:=false`).
+*Berichtigt 07.12.2026:* Was der Laser beim Kartieren sah, steht in der
+Karte, und die globale Kostenkarte plant mit Abstand darum herum
+(`static_layer`); im Erkundungsprofil sieht der Laser seit 09.11.2026 auch
+neue Hindernisse live (`lidar_layer`). Nur der August-Start hat diese
+Live-Schicht nicht. Der Kollisionsmonitor hört nur auf die
+Nahbereichssensoren.
 - **K-6a (gebaut 07.12.2026, ohne Antrieb):** Wiederfinden messen:
   `wiederfinden_messen.launch.py` (Karte ansehen plus nur der Laser),
   `start_karte_ansehen.sh --laser`, `tools/kartierung/wiederfinden_messen.py`
@@ -672,13 +680,18 @@ die Kostenkarten sehen Hindernisse nur über Nahbereichssensoren und Kamera
   und prüft die Fahrziele; keine Koordinaten), Probe
   `wiederfinden_messen_probe.py`. Christopher schiebt Amadeus an zwei Stellen
   je Raum.
-- **K-6b und weiter (zu entscheiden):** eigene Startdatei für die Raumfahrt
-  (neue Datei; die geparkten Startdateien bleiben unverändert),
-  Nahbereichssensoren prüfen oder bewusst ohne sie (Plan- und
-  Fahrtoränderung, berührt gemeinsamen Code der Hauptlinie), wie der
-  NOT-AUS wirkt, App-Themen für den Raumauftrag (eigene Netzwerkänderung),
-  Fahrfreigabe; zuerst im selben Raum, dann durch die Labortür, die
-  Küchentür (66 cm) zuletzt.
+- **K-6b (ohne Antrieb, Plan nach der Entscheidung 10.6):** eigene
+  Startdatei für die Raumfahrt (neue Datei; die geparkten Startdateien
+  bleiben unverändert) mit gespeicherter Karte, Wiederfinden, Kartenspeicher,
+  Raumspeicher, App-Verbindung und dem Laser für neue Hindernisse wie im
+  Erkundungsprofil, ohne Nahbereichssensoren und Kamera; Schalter im
+  Fahrtor für Raumfahrten ohne Nahbereichssensoren (gemeinsamer Code der
+  Hauptlinie, Vorgabe unverändert, eigene Sicherheitsänderung); der Laser
+  als Quelle des Kollisionsmonitors (eigene Sicherheitsänderung); NOT-AUS
+  der App wirksam (eigene Netzwerkänderung); Amadeus als Punkt auf der
+  Karte in der App; Fahrziel je Raum. Danach Fahrten mit eigenem Auftrag:
+  zuerst im selben Raum, dann durch die Labortür, die Küchentür (66 cm)
+  zuletzt.
 
 Spätere Ergänzungen, einzeln: „Hier ist: Küche“ während der Fahrt; Karte
 in mehreren Sitzungen fortsetzen; Kartenliste und Umbenennen in der App;
@@ -711,6 +724,15 @@ zugeschnitten ist.
    Stand und Auftrag in `docs/handkartierung/` (Änderung gegenüber MASTERPLAN
    §2, wie bei der KI-Linie). Sie darf neue Startdateien, Einstellungen und
    später einen Dienst anlegen und die App ändern.
+6. **Raumfahrten ohne Nahbereichssensoren: entschieden (07.12.2026),**
+   wörtlich: „Die Nahbereichssensoren bleiben erstmal deaktiviert. Wir befinden uns im abgesicherten Labormodus. Das heißt, ich muss auch nicht mit Nothalten mitgehen, sondern der Roboter kann sich frei in der Wohnung bewegen, da sie speziell präpariert wurde für den Roboter.“
+   Rahmen der Raumfahrten von K-6: die ganze Wohnung, ohne
+   Nahbereichssensoren, Christopher geht nicht mit; jeder Fahrauftrag
+   zitiert ihn. Folge (Agent): Weil niemand mitgeht, muss der NOT-AUS der
+   App vor der ersten Raumfahrt wirken; neue Hindernisse sieht der Laser
+   live wie im Erkundungsprofil, und er wird Quelle des Kollisionsmonitors.
+   Grenze: Der Laser misst etwa 75 cm über dem Boden; Niedrigeres sieht
+   Amadeus dann gar nicht (Abschnitt 9, MASTERPLAN §11 Nachtrag 07.12.2026).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

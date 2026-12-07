@@ -2785,3 +2785,21 @@ keiner Stelle hätte die Initialisierung im falschen Raum freigegeben. Der
 Flur ist schwach (gleich guter zweiter Ort oder schlecht passender Scan).
 Folge: Raumfahrten beginnen in einem Raum mit belegtem Wiederfinden, nicht im
 Flur. Kein Raum hat bisher ein Fahrziel. Wunsch Christophers: „kannst du mit nicht in der app auf der karte den roboter als punkt darstellen, so kann ich auch gleich überprüfen ob der roboter seinen standort richtig bestimmt hat“
+
+**Nachtrag 07.12.2026 – Raumfahrten ohne Nahbereichssensoren (Projektinhaber):**
+„Die Nahbereichssensoren bleiben erstmal deaktiviert. Wir befinden uns im abgesicherten Labormodus. Das heißt, ich muss auch nicht mit Nothalten mitgehen, sondern der Roboter kann sich frei in der Wohnung bewegen, da sie speziell präpariert wurde für den Roboter.“
+Das ist der Rahmen der Raumfahrten von K-6 (ganze Wohnung, ohne
+Nahbereichssensoren, ohne Mitgehen); MASTERPLAN §11 Grenze 2 („verlangt
+arbeitende Nahbereichssensoren“) ist dafür per Nachtrag geändert. Zugleich
+fragte Christopher, warum der Laser nicht mehr vor Schrank und Tür schütze.
+Nachgeprüft: Der Agent hatte unzulässig verallgemeinert. Der Laser wirkt
+über die Karte (globale Kostenkarte mit `static_layer`), beim Wiederfinden
+und seit 09.11.2026 im Erkundungsprofil auch live für neue Hindernisse; nur
+der August-Start der Raumfahrt (`nav2_params_real.yaml`) sieht neue
+Hindernisse allein über Nahbereichssensoren und Kamera, und der
+Kollisionsmonitor hört nur auf die Nahbereichssensoren. Lehre: Aussagen über
+„die“ Hinderniserkennung immer an der konkreten Startdatei und ihrem Profil
+prüfen. Der Laser misst etwa 75 cm über dem Boden. Folge für K-6b: Laser
+live in der Nahkarte, Laser als Quelle des Kollisionsmonitors, Fahrtor-
+Schalter mit unveränderter Vorgabe, wirksamer NOT-AUS der App, alles zuerst
+ohne Antrieb.

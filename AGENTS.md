@@ -31,8 +31,10 @@ App), am Jetson und mit dem iPhone ohne Antrieb geprüft (K-2c). Am
 07.12.2026 ist die ganze Wohnung mit dem Knopf von Hand kartiert und mit
 sechs Räumen benannt (K-3); das Wiederfinden darauf ist ohne Antrieb
 gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum, Flur
-schwach); kein Auftrag. Jede weitere Fahrt braucht eine eigene
-festgehaltene Freigabe. Details in Abschnitt 7.
+schwach); kein Auftrag. Raumfahrten (K-6) laufen nach Entscheidung vom
+07.12.2026 ohne Nahbereichssensoren (MASTERPLAN §11, Nachtrag 07.12.2026).
+Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in
+Abschnitt 7.
 
 **Laborbetrieb: [LAB-1 v1.0](docs/LABORMODUS.md) ist Pflichtlektüre.**
 Die am 28.09.2026 ausdrücklich hinterlegte Laborfreigabe gilt auch für neue

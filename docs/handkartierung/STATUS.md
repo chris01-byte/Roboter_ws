@@ -1,5 +1,40 @@
 # Handkartierung in der App – aktueller Status
 
+**07.12.2026: Entscheidung Christophers – Raumfahrten (K-6) ohne
+Nahbereichssensoren, im abgesicherten Labormodus, ohne Mitgehen; die
+Laserfrage ist nachgeprüft** (kein Auftrag, Amadeus fuhr nicht):
+- **Entscheidung (wörtlich):** „Die Nahbereichssensoren bleiben erstmal deaktiviert. Wir befinden uns im abgesicherten Labormodus. Das heißt, ich muss auch nicht mit Nothalten mitgehen, sondern der Roboter kann sich frei in der Wohnung bewegen, da sie speziell präpariert wurde für den Roboter.“
+- **Damit festgehalten als Rahmen der Raumfahrten von K-6:** Bereich die
+  ganze Wohnung; ohne Nahbereichssensoren; Christopher geht nicht mit.
+  Jeder Fahrauftrag von K-6 zitiert diesen Rahmen; er wird nicht erneut
+  abgefragt. Vor der ersten Raumfahrt: K-6b ohne Antrieb bestanden, Fahrziele
+  gesetzt, und der NOT-AUS der App wirkt (Folge des Nicht-Mitgehens; heute
+  erreicht er in diesem Betrieb niemanden). Erste Fahrt im selben Raum
+  (Labor, Küche oder Wohnzimmer), dann durch eine Tür (MASTERPLAN §9.1).
+- **Frage Christophers (wörtlich):** „Was ich nicht verstehe, der Laser hat bisher immer für die Navigation gesorgt und auch zur Hinderniserkennung, damit er nicht zum Beispiel an den Schrank oder an die Tür ranfährt. Warum sollte der das auf einmal nicht mehr übernehmen? Diese Hinderniserkennung wirkt zwar erst ab einer Höhe von 67 cm, glaube ich, aber das ist ja schon mal besser als nichts. Das sollte nochmal überprüft werden.“
+- **Nachgeprüft, Aussage des Agenten berichtigt:** Der Laser wirkt (1) über
+  die Karte: Was er beim Kartieren sah, steht in der gespeicherten Karte, und
+  die globale Kostenkarte plant mit Abstand darum herum (`static_layer`,
+  auch im August-Start); (2) beim Wiederfinden und Halten der Position;
+  (3) seit 09.11.2026 im Erkundungsprofil auch für neue Hindernisse live
+  (`lidar_layer` in der lokalen Kostenkarte, `nav2_params_self_healing.yaml`,
+  eingeführt nach SH-7N). Nur der August-Start der Raumfahrt
+  (`nav_localized.launch.py` mit `nav2_params_real.yaml`) sieht neue
+  Hindernisse allein über Nahbereichssensoren und Kamera; das hatte der
+  Agent unzulässig verallgemeinert (ebenso Punkt (3) im Eintrag „K-6
+  begonnen“ unten). Der Kollisionsmonitor hört nur auf die
+  Nahbereichssensoren; ohne sie bremst er nie.
+- **Höhe:** Der Laser misst etwa 75 cm über dem Boden (`tf_z` 0,66 m über
+  `base_link`, das 9 cm über dem Boden liegt). Darunter sieht er nichts,
+  weder in der Karte noch live; hinter Amadeus verdeckt der Mast einen
+  Bereich.
+- **Folge für K-6b (Vorschlag des Agenten, alles zuerst ohne Antrieb):**
+  eigener Start für die Raumfahrt mit dem Laser für neue Hindernisse; Schalter
+  im Fahrtor für Raumfahrten ohne Nahbereichssensoren (Vorgabe unverändert);
+  der Laser als Quelle des Kollisionsmonitors (eigene Sicherheitsänderung);
+  NOT-AUS der App wirksam; Amadeus als Punkt in der App; Fahrziel je Raum.
+**Kein offener Auftrag.**
+
 **07.12.2026: K-6a ausgewertet – Amadeus findet sich an 8 von 12 Stellen
 eindeutig und immer im richtigen Raum wieder; schwach ist der Flur** (Archiv
 [20261207-k6a-wiederfinden-messen](archiv/20261207-k6a-wiederfinden-messen/);
@@ -36,7 +71,8 @@ gelesen (vier Blickwinkel und Gegenleser):
   womöglich gar keinen Kandidaten); (2) das Fahrtor verlangt für Raumfahrten
   gesunde Nahbereichssensoren (seit 22.11. aus, Zustand unbekannt);
   (3) Kostenkarten und Kollisionsmonitor sehen ohne Kamera nur über die
-  Nahbereichssensoren; (4) der NOT-AUS der App erreicht im Handkartierungs-
+  Nahbereichssensoren [berichtigt 07.12.2026: gilt nur für neue Hindernisse
+  im August-Start; die Karte selbst stammt vom Laser, siehe Eintrag oben]; (4) der NOT-AUS der App erreicht im Handkartierungs-
   Betrieb niemanden, `safety_monitor` ohne Eingang gibt nur formal frei;
   (5) viele Neuerungen gegenüber August auf einmal (MASTERPLAN §9.1).
 - **Deshalb zuerst K-6a, ohne Antrieb:** `wiederfinden_messen.launch.py`
@@ -357,8 +393,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Christophers Entscheidung einholen, ob die Raumfahrten mit
-Nahbereichssensoren (planmäßig, MASTERPLAN §11 Grenze 2) oder ohne sie
-laufen sollen; danach K-6b bauen (Punkt in der App, Wiederfinden mit der
-echten Kette ohne Antrieb, Fahrziele setzen). Nebenbei: den Bericht des
-abgebrochenen ersten K-3-Laufs auswerten, sobald er vorliegt.
+K-6b bauen und hier prüfen (ohne Antrieb): eigener Start der Raumfahrt mit
+dem Laser für neue Hindernisse, Fahrtor-Schalter, Laser im
+Kollisionsmonitor, wirksamer NOT-AUS der App, Amadeus als Punkt in der App,
+Fahrziel je Raum; danach Auftrag K-6b am Jetson ohne Antrieb. Nebenbei: den
+Bericht des abgebrochenen ersten K-3-Laufs auswerten, sobald er vorliegt.
