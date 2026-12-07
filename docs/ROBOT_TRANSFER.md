@@ -526,6 +526,17 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Stand 07.12.2026, ohne Jetson-Wirkung: Auftrag **K-6a** (Handkartierung,
+Wiederfinden messen, **ohne Antrieb**, kein Build). Startet aus dem
+Arbeitsstand `src/robot_bringup/launch/wiederfinden_messen.launch.py` über
+`start_karte_ansehen.sh --laser` mit der Fassung
+`wohnung/20261207T140133130753Z-2a35c5c2672e`: Kartenserver, Kartenspeicher
+und Raumspeicher wie „Karte ansehen“, dazu nur der Laser (`stl27l.launch.py`
+aus dem Release, statischer TF) und `scan_vereinheitlichen`. Gemessen mit
+`tools/kartierung/wiederfinden_messen.py` (nur lesen, veröffentlicht nichts).
+Christopher schiebt Amadeus bei gedrücktem Not-Halt. Wirkung nach
+Ausführung: `~/handkartierung_k6a/` und der Bericht. Rückfall: beide löschen.
+
 Nachtrag 07.12.2026, Handkartierung **K-3** ausgeführt (mit Antrieb, Stand
 `39b8439`, kein Build): Ein erster Lauf wurde abgebrochen (Bericht steht
 aus; er hinterließ `~/handkartierung_k3/` und die Fassung

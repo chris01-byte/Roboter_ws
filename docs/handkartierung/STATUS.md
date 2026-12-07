@@ -1,5 +1,30 @@
 # Handkartierung in der App – aktueller Status
 
+**07.12.2026: K-6 begonnen – Wiederfinden ohne Antrieb messen (K-6a)
+gebaut und beauftragt ([AUFTRAG.md](AUFTRAG.md)).** Bestand für K-6
+gelesen (vier Blickwinkel und Gegenleser):
+- **Vorhanden:** Vollscan-Abgleich mit festen Grenzen (Score und Wandtreffer
+  ≥ 0,85, Abstand zum Zweitbesten ≥ 1,15, zwei Scans einig), AMCL mit
+  Wächter (`nav_localized.launch.py`), `go_to_room` im `mission_manager`,
+  Fahrziele je Raum im Raumspeicher, Fahrtor. Belegt nur am 16.08. auf einer
+  Zimmerkarte (vor der Laser-Berichtigung, Fahrt rund 1 m).
+- **Größte Risiken:** (1) Wiederfinden auf der Wohnungskarte (28.08.
+  mehrdeutig; enge Räume wie der Flur bieten wegen 0,40 m Mindestabstand
+  womöglich gar keinen Kandidaten); (2) das Fahrtor verlangt für Raumfahrten
+  gesunde Nahbereichssensoren (seit 22.11. aus, Zustand unbekannt);
+  (3) Kostenkarten und Kollisionsmonitor sehen ohne Kamera nur über die
+  Nahbereichssensoren; (4) der NOT-AUS der App erreicht im Handkartierungs-
+  Betrieb niemanden, `safety_monitor` ohne Eingang gibt nur formal frei;
+  (5) viele Neuerungen gegenüber August auf einmal (MASTERPLAN §9.1).
+- **Deshalb zuerst K-6a, ohne Antrieb:** `wiederfinden_messen.launch.py`
+  (Karte ansehen plus nur der Laser), `start_karte_ansehen.sh --laser`,
+  `tools/kartierung/wiederfinden_messen.py` (derselbe Abgleich, dieselben
+  Grenzen; meldet den Raum des besten Treffers und prüft die Fahrziele; keine
+  Koordinaten). Hier: 108 Tests, Probe „wie erwartet“.
+- **Danach zu entscheiden (Christopher):** K-6 mit oder ohne
+  Nahbereichssensoren; Fahrfreigabe; wie der NOT-AUS wirkt; ob die App den
+  Raumauftrag schickt.
+
 **07.12.2026: K-3 ausgeführt – die ganze Wohnung ist mit dem Knopf von Hand
 kartiert, gespeichert und mit sechs Räumen benannt** (Archiv
 [20261207-k3-wohnung-kartiert](archiv/20261207-k3-wohnung-kartiert/);
@@ -309,7 +334,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-K-6 vorbereiten (Wiederfinden auf der Wohnungskarte vom 07.12. und Fahrt zu
-einem benannten Raum): Bestand lesen, Vorschlag mit den nötigen
-Entscheidungen vorlegen. Nebenbei: den Bericht des abgebrochenen ersten
+K-6a ausführen (Wiederfinden ohne Antrieb messen, [AUFTRAG.md](AUFTRAG.md))
+und den Bericht auswerten; danach Christopher die Entscheidungen für die
+erste Raumfahrt vorlegen. Nebenbei: den Bericht des abgebrochenen ersten
 K-3-Laufs auswerten, sobald er vorliegt.

@@ -29,8 +29,9 @@ Antrieb geprüft (K-2b), und der Knopf „Wohnung kartografieren“
 (Kartierdienst im App-Betrieb, begrenzte App-Verbindung, Bereich in der
 App), am Jetson und mit dem iPhone ohne Antrieb geprüft (K-2c). Am
 07.12.2026 ist die ganze Wohnung mit dem Knopf von Hand kartiert und mit
-sechs Räumen benannt (K-3); kein Auftrag. Jede weitere Fahrt braucht eine
-eigene festgehaltene Freigabe. Details in Abschnitt 7.
+sechs Räumen benannt (K-3). Beauftragt ist K-6a: das Wiederfinden auf
+dieser Karte ohne Antrieb messen. Jede weitere Fahrt braucht eine eigene
+festgehaltene Freigabe. Details in Abschnitt 7.
 
 **Laborbetrieb: [LAB-1 v1.0](docs/LABORMODUS.md) ist Pflichtlektüre.**
 Die am 28.09.2026 ausdrücklich hinterlegte Laborfreigabe gilt auch für neue

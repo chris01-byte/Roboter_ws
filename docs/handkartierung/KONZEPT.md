@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.12 · 07.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); kein Auftrag.**
+**Entwurf 0.13 · 07.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); gebaut und beauftragt: K-6a, Wiederfinden ohne Antrieb messen.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -17,7 +17,8 @@ Fassung 0.8 das Ergebnis von K-2b und Christophers Wunsch nach einem Knopf
 in der App (Abschnitt 2.7 und 10), Fassung 0.9 den gebauten Knopf samt
 Gegenprüfung (Abschnitte 6, 7, 9, 13), Fassung 0.10 das Ergebnis von K-2c
 (Abschnitt 2.8), Fassung 0.11 die Fahrfreigabe für die ganze Wohnung
-(Abschnitte 7, 9, 10), Fassung 0.12 das Ergebnis von K-3 (Abschnitt 2.9).
+(Abschnitte 7, 9, 10), Fassung 0.12 das Ergebnis von K-3 (Abschnitt 2.9),
+Fassung 0.13 den Bestand für K-6 und K-6a (Abschnitt 9).
 
 ## 0. In Kürze
 
@@ -638,7 +639,31 @@ wird.
 | **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrt Raumfahrten heute ohne Nahbereichssensoren; wie K-6 damit umgeht, ist eine eigene Entscheidung | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** (K-6a beauftragt 07.12.2026) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrt Raumfahrten heute ohne Nahbereichssensoren; wie K-6 damit umgeht, ist eine eigene Entscheidung | autonom, mit eigener Freigabe | wofür die Karte da ist |
+
+**K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
+16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und
+Wandtreffer ≥ 0,85, Abstand zum Zweitbesten ≥ 1,15, zwei Scans einig), AMCL
+mit Wächter (`nav_localized.launch.py`), `go_to_room` im `mission_manager`,
+Fahrziel je Raum im Raumspeicher, Fahrtor. Dieser Start bringt weder Kreisel
+noch Kartenspeicher, Raumspeicher, `safety_monitor` oder `mission_manager`
+mit; das Fahrtor lässt Raumfahrten nur mit gesunden Nahbereichssensoren durch;
+die Kostenkarten sehen Hindernisse nur über Nahbereichssensoren und Kamera
+(deren Neigung in `nav_real` nicht stimmt, also `oak:=false`).
+- **K-6a (gebaut 07.12.2026, ohne Antrieb):** Wiederfinden messen:
+  `wiederfinden_messen.launch.py` (Karte ansehen plus nur der Laser),
+  `start_karte_ansehen.sh --laser`, `tools/kartierung/wiederfinden_messen.py`
+  (derselbe Abgleich, dieselben Grenzen, meldet den Raum des besten Treffers
+  und prüft die Fahrziele; keine Koordinaten), Probe
+  `wiederfinden_messen_probe.py`. Christopher schiebt Amadeus an zwei Stellen
+  je Raum.
+- **K-6b und weiter (zu entscheiden):** eigene Startdatei für die Raumfahrt
+  (neue Datei; die geparkten Startdateien bleiben unverändert),
+  Nahbereichssensoren prüfen oder bewusst ohne sie (Plan- und
+  Fahrtoränderung, berührt gemeinsamen Code der Hauptlinie), wie der
+  NOT-AUS wirkt, App-Themen für den Raumauftrag (eigene Netzwerkänderung),
+  Fahrfreigabe; zuerst im selben Raum, dann durch die Labortür, die
+  Küchentür (66 cm) zuletzt.
 
 Spätere Ergänzungen, einzeln: „Hier ist: Küche“ während der Fahrt; Karte
 in mehreren Sitzungen fortsetzen; Kartenliste und Umbenennen in der App;

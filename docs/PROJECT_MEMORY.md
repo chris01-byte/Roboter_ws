@@ -2765,3 +2765,15 @@ speicherte `wohnung/20261207T140133130753Z-2a35c5c2672e` (3 cm, frei
 Prüfung durchgehend BEREIT. Damit ist zum ersten Mal mit dem Kreisel und dem
 heutigen Stand von Hand kartiert. Ob die Karte gut ist, muss Christopher am
 Bild beurteilen. Archiv: `docs/handkartierung/archiv/20261207-k3-wohnung-kartiert/`.
+
+**Nachtrag 07.12.2026 – K-6 beginnt ohne Antrieb:** Christopher: „Die Karte
+sieht gut aus, wir können weitermachen!“ Der Bestand für K-6 (Wiederfinden
+und Raumfahrt) zeigt den Weg vom 16.08. (Vollscan, AMCL, Wächter,
+`go_to_room`), aber auch: Wiederfinden auf einer Wohnungskarte war zuletzt
+mehrdeutig; das Fahrtor verlangt für Raumfahrten Nahbereichssensoren; der
+NOT-AUS erreicht im Handkartierungsbetrieb niemanden. Entscheidung (Agent,
+im Rahmen „weitermachen“): zuerst K-6a, das Wiederfinden ohne Antrieb messen
+(nur Laser und Kartenserver; Werkzeug mit denselben Grenzen, keine
+Koordinaten). Erst mit diesem Ergebnis legt der Agent Christopher die
+Entscheidungen zur ersten Raumfahrt vor (Nahbereichssensoren, Freigabe,
+NOT-AUS, App).
