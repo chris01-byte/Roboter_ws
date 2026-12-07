@@ -23,8 +23,10 @@ Koordinaten aus, nur den Raum des besten Treffers und Gütewerte),
 
 **Fragen dieses Auftrags:**
 1. Läuft die Probe unter Humble?
-2. Findet sich Amadeus an zwei Stellen je Raum eindeutig wieder, und liegt
-   der Treffer im richtigen Raum? Wo nicht, mit welchen Werten?
+2. Würde die Initialisierung an zwei Stellen je Raum freigeben (bis zu 5
+   Versuche, zwei einige Treffer, wie `global_scan_localizer`), liegt der
+   Treffer im richtigen Raum, und lag kein angenommener Treffer in einem
+   anderen Raum? Wo nicht, mit welchen Werten?
 3. Wie lange dauert eine Suche auf dem Jetson?
 4. Welche Räume haben ein Fahrziel, liegt es im eigenen Raum, und ist um es
    genug Platz (Roboterradius 0,28 m)?
@@ -84,7 +86,7 @@ bash tools/kartierung/start_karte_ansehen.sh --liste | grep '^wohnung/2026120' |
 ```
 
 Erwartet: `rc=0`, `SH_REL` endet auf `kif8-20261123_2138`, „Nichts läuft.“
-mit `laeuft=0`, scipy vorhanden, Tests `108 passed` (in der Cloud), in der
+mit `laeuft=0`, scipy vorhanden, Tests `112 passed` (in der Cloud), in der
 Liste `wohnung/20261207T140133130753Z-2a35c5c2672e … 6 Räume`. Weicht etwas
 ab: berichten, Ende.
 
@@ -140,13 +142,15 @@ ja/nein, im eigenen Raum, Abstand). Bricht der Start ab oder fehlen Daten
 ## Schritt 5 – Messrunde (Nachricht B, dann je Stelle)
 
 **B:** „Jetzt die Messrunde, zwei Stellen je Raum, zwölf Stellen insgesamt.
-Für jede Stelle: Amadeus dorthin schieben, ganz loslassen, selbst einen
-Schritt zur Seite gehen (nicht direkt vor ihm stehen) und mir schreiben,
-wo er steht, z. B. ‚Labor Mitte‘. Ich messe etwa eine halbe Minute und
-schreibe ‚gemessen, weiter‘. Die Stellen:
+Für jede Stelle: Amadeus dorthin schieben, ganz loslassen, dich direkt
+hinter ihn stellen (dort verdeckt sein Mast den Laser) oder aus dem Raum
+gehen, nicht neben oder vor ihm stehen, und mir schreiben, wo er steht,
+z. B. ‚Labor Mitte‘. Ich messe bis zu etwa einer Minute; bitte so lange
+nicht bewegen. Dann schreibe ich ‚gemessen, weiter‘. Die Stellen:
 1. Labor Mitte (dort steht er schon), 2. Labor nahe der Tür,
 3. Flur an einem Ende, 4. Flur am anderen Ende,
-5. Wohnzimmer Mitte, 6. Wohnzimmer in einer Ecke (etwa 1 m von den Wänden),
+5. Wohnzimmer Mitte, 6. Wohnzimmer in einer Ecke (etwa 1 m von den Wänden;
+   näher als etwa 40 cm an Wand oder Möbeln findet die Suche keinen Platz),
 7. Schlafzimmer Mitte, 8. Schlafzimmer nahe der Tür,
 9. Küche Mitte, 10. Küche nahe der Tür,
 11. Bad Mitte, 12. Bad nahe der Tür.
@@ -201,9 +205,10 @@ Koordinaten und Adressen, Pfade mit `~`:
 3. Christophers Antwort auf A; aus `start.txt` die Zeilen von Schritt 4,
    `laeuft.txt`, Fehlerzeilen, **`fahrziele.txt` ganz**.
 4. **`messung.txt` ganz** (mit Christophers Worten je Stelle).
-5. Eine Tabelle: Stelle, Raum laut Christopher, Raum laut Karte, Ergebnis
-   (EINDEUTIG / NICHT EINDEUTIG und Grund), Score, Wandtreffer, Abstand zum
-   Zweitbesten, Suchzeit. Nur Werte aus `messung.txt`, keine Deutung.
+5. Eine Tabelle: Stelle, Raum laut Christopher, Freigabe bei Versuch (oder
+   keine), Raum laut Karte, Ergebnis (EINDEUTIG / NICHT EINDEUTIG und
+   Grund), Score, Wandtreffer und Abstand zum Zweitbesten des letzten
+   Versuchs, Suchzeiten. Nur Werte aus `messung.txt`, keine Deutung.
 6. Schritt 6: SIGINT-Zeile, `--laeuft`, SIGTERM/SIGKILL, Traceback, ERROR.
 7. Alles, was nicht lief oder abwich, und jede Meldung Christophers außer
    der Reihe.

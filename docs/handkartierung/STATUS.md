@@ -20,7 +20,7 @@ gelesen (vier Blickwinkel und Gegenleser):
   (Karte ansehen plus nur der Laser), `start_karte_ansehen.sh --laser`,
   `tools/kartierung/wiederfinden_messen.py` (derselbe Abgleich, dieselben
   Grenzen; meldet den Raum des besten Treffers und prüft die Fahrziele; keine
-  Koordinaten). Hier: 108 Tests, Probe „wie erwartet“.
+  Koordinaten). Hier: 112 Tests, Probe „wie erwartet“; spielt die Versuchsregel der Initialisierung nach (bis 5 Versuche, zwei einige Treffer).
 - **Danach zu entscheiden (Christopher):** K-6 mit oder ohne
   Nahbereichssensoren; Fahrfreigabe; wie der NOT-AUS wirkt; ob die App den
   Raumauftrag schickt.

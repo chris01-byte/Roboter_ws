@@ -75,17 +75,18 @@ class RaumTest(unittest.TestCase):
 
 
 class BewertungTest(unittest.TestCase):
-    RAEUME = [raum('Küche', 0, 0, 4, 4), raum('Bad', 4, 0, 8, 4)]
+    RAEUME = [raum('Küche', 0, 0, 4, 4), raum('Bad', 4, 0, 8, 4), raum('Flur', 3.9, 0, 4.2, 4)]
 
     def ohne_koordinaten(self, zeilen):
         text = '\n'.join(zeilen)
-        for teil in ('3,217', '3.217', '1,643', '1.643'):
+        for teil in ('3,217', '3.217', '1,643', '1.643', '6,511', '6.511'):
             self.assertNotIn(teil, text)
 
     def test_eindeutig_im_genannten_raum(self):
         code, zeilen = wm.bewerte([ergebnis(3.217, 1.643, 0.1), ergebnis(3.25, 1.65, 0.12)],
                                   self.RAEUME, 'küche')
         self.assertEqual(code, wm.OK, zeilen)
+        self.assertIn('Freigabe bei Versuch 2, Raum laut Karte: Küche', zeilen[-2])
         self.assertIn('EINDEUTIG, Raum laut Karte: Küche', zeilen[-1])
         self.ohne_koordinaten(zeilen)
 
@@ -96,16 +97,43 @@ class BewertungTest(unittest.TestCase):
         self.assertIn('anderer Raum als genannt (Bad)', zeilen[-1])
 
     def test_mehrdeutig_und_uneinig(self):
-        code, zeilen = wm.bewerte([ergebnis(1, 1, 0, zweit=0.90), ergebnis(1, 1, 0)],
-                                  self.RAEUME, None)
+        code, zeilen = wm.bewerte([ergebnis(1, 1, 0, zweit=0.90)] * 5, self.RAEUME, None)
         self.assertEqual(code, wm.NICHT_EINDEUTIG)
         self.assertIn('Bestenabstand', zeilen[0])
+        self.assertIn('keine Freigabe nach 5 Versuchen', zeilen[-2])
         code, zeilen = wm.bewerte([ergebnis(1, 1, 0), ergebnis(1.5, 1, 0)], self.RAEUME, None)
         self.assertEqual(code, wm.NICHT_EINDEUTIG)
-        self.assertIn('nicht einig', zeilen[-1])
-        code, zeilen = wm.bewerte([ergebnis(1, 1, 0)], self.RAEUME, None)
-        self.assertEqual(code, wm.NICHT_EINDEUTIG)
+        self.assertIn('keine Freigabe', zeilen[-1])
         self.ohne_koordinaten(zeilen)
+
+    def test_freigabe_nach_widerspruch_im_anderen_raum_wird_gemeldet(self):
+        # wie global_scan_localizer: Küche, dann zweimal Bad -> Freigabe bei Versuch 3
+        # im Bad; der angenommene Treffer in der Küche macht das Ergebnis unsicher
+        versuche = [ergebnis(2.0, 2.0, 0.0), ergebnis(6.511, 2.0, 0.0), ergebnis(6.52, 2.0, 0.0)]
+        self.assertEqual(wm.nachspielen(versuche)[0], 3)
+        code, zeilen = wm.bewerte(versuche, self.RAEUME, 'Bad')
+        self.assertEqual(code, wm.NICHT_EINDEUTIG)
+        self.assertIn('Freigabe bei Versuch 3, Raum laut Karte: Bad', '\n'.join(zeilen))
+        self.assertIn('angenommener Treffer in anderem Raum: Küche', zeilen[-1])
+        self.ohne_koordinaten(zeilen)
+
+    def test_abgelehnter_oder_gescheiterter_versuch_laesst_den_kandidaten_stehen(self):
+        versuche = [ergebnis(6.5, 2.0, 0.0), ergebnis(1, 1, 0, zweit=0.90), 'keine Hypothese',
+                    ergebnis(6.52, 2.0, 0.0)]
+        self.assertEqual(wm.nachspielen(versuche)[0], 4)
+        code, zeilen = wm.bewerte(versuche, self.RAEUME, 'Bad')
+        self.assertEqual(code, wm.OK, zeilen)
+        self.assertIn('Versuch 3: keine Hypothese', '\n'.join(zeilen))
+
+    def test_hoechstens_fuenf_versuche(self):
+        versuche = [ergebnis(1, 1, 0, zweit=0.9)] * 5 + [ergebnis(6.5, 2, 0)] * 2
+        self.assertEqual(wm.nachspielen(versuche), (None, None))
+
+    def test_ueberlappung_an_der_tuer(self):
+        code, zeilen = wm.bewerte([ergebnis(3.95, 1.0, 0.0), ergebnis(3.95, 1.0, 0.0)],
+                                  self.RAEUME, 'Küche')
+        self.assertEqual(code, wm.OK, zeilen)
+        self.assertIn('in mehreren Räumen: Küche, Flur', zeilen[-1])
 
 
 class FahrzielTest(unittest.TestCase):

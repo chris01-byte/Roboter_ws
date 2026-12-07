@@ -6,8 +6,10 @@ Bevor Amadeus nach Karte fährt (K-6), muss er sich auf der Karte eindeutig
 wiederfinden. Dieses Werkzeug misst das mit demselben Vollscan-Abgleich wie
 die automatische Initialisierung (``robot_navigation.global_scan_matcher``,
 Grenzen wie ``global_scan_localizer``: Score ≥ 0,85, Wandtreffer ≥ 0,85,
-Abstand zum Zweitbesten ≥ 1,15, zwei Scans höchstens 0,20 m und 8° auseinander)
-und sagt, **in welchem Raum** der beste Treffer laut Raumspeicher liegt.
+Abstand zum Zweitbesten ≥ 1,15, zwei aufeinanderfolgende angenommene Treffer
+höchstens 0,20 m und 8° auseinander, bis zu 5 Versuche) und spielt dessen
+Versuchsregel nach: Ob und bei welchem Versuch die Initialisierung freigeben
+würde, und **in welchem Raum** der Treffer laut Raumspeicher liegt.
 
 Nur lesen: Es veröffentlicht nichts (kein ``/initialpose``, kein map->odom,
 keine Fahrbefehle). Es gibt **keine Koordinaten** aus, nur Raumnamen, Gütewerte,
@@ -43,8 +45,7 @@ if str(_PAKET) not in sys.path:
     sys.path.insert(0, str(_PAKET))
 
 from robot_navigation.global_scan_matcher import (  # noqa: E402
-    MapScorer, SearchResult, result_is_accepted, scan_candidates_consistent,
-    search_global_pose)
+    MapScorer, result_is_accepted, scan_candidates_consistent, search_global_pose)
 
 # Grenzen wie die Vorgaben von global_scan_localizer (Test prüft die Gleichheit)
 MINDEST_SCORE = 0.85
@@ -53,6 +54,8 @@ MINDEST_ABSTAND = 1.15
 KONSENS_POSITION_M = 0.20
 KONSENS_WINKEL_GRAD = 8.0
 MINDEST_SCANPUNKTE = 400
+ERFORDERLICH_EINIG = 2
+HOECHSTENS_VERSUCHE = 5
 # Freiraum, den der Planer um ein Fahrziel braucht (robot_radius in
 # nav2_params_real.yaml); nur zur Einordnung, kein Gütebeleg.
 ROBOTERRADIUS_M = 0.28
@@ -109,62 +112,114 @@ def raeume_aus_status(status: Optional[dict]) -> list[dict]:
     return raeume
 
 
-def raum_von(x: float, y: float, raeume: Sequence[dict]) -> str:
-    """Name des Raums, in dessen Fläche (x, y) liegt; mehrere oder keiner wird benannt."""
-    treffer = [r['name'] for r in raeume if im_polygon(x, y, r['polygon'])]
-    if not treffer:
+def raeume_bei(x: float, y: float, raeume: Sequence[dict]) -> list[str]:
+    """Namen aller Räume, in deren Fläche (x, y) liegt (an Türen können sie überlappen)."""
+    return [r['name'] for r in raeume if im_polygon(x, y, r['polygon'])]
+
+
+def raum_text(namen: Sequence[str]) -> str:
+    if not namen:
         return 'in keinem benannten Raum'
-    if len(treffer) > 1:
-        return 'in mehreren Räumen: ' + ', '.join(treffer)
-    return treffer[0]
+    if len(namen) > 1:
+        return 'in mehreren Räumen: ' + ', '.join(namen)
+    return namen[0]
+
+
+def raum_von(x: float, y: float, raeume: Sequence[dict]) -> str:
+    return raum_text(raeume_bei(x, y, raeume))
 
 
 def gleicher_name(a: str, b: str) -> bool:
     return a.strip().casefold() == b.strip().casefold()
 
 
-def bewerte(ergebnisse: Sequence[SearchResult], raeume: Sequence[dict],
-            raum_erwartet: Optional[str]) -> tuple[int, list[str]]:
-    """Ergebnisse mehrerer Scans an einem Ort -> (Rückgabe, Zeilen ohne Koordinaten)."""
-    zeilen, gruende = [], []
-    raum_namen = []
-    for nummer, ergebnis in enumerate(ergebnisse, 1):
-        bester = ergebnis.best
-        ok, warum = result_is_accepted(
-            ergebnis, minimum_score=MINDEST_SCORE,
-            minimum_endpoint_ratio=MINDEST_WANDTREFFER,
-            minimum_score_ratio=MINDEST_ABSTAND)
-        raum = raum_von(bester.x_m, bester.y_m, raeume)
-        raum_namen.append(raum)
-        zeilen.append(
-            f'Scan {nummer}: Score {zahl(bester.score)}, Wandtreffer '
-            f'{zahl(100 * bester.endpoint_within_0_15_m_ratio, 1)} %, Abstand zum '
-            f'Zweitbesten {zahl(ergebnis.score_ratio)}, Raum laut Karte: {raum}'
-            + ('' if ok else ' – NICHT ANGENOMMEN: ' + '; '.join(warum)))
+def nachspielen(versuche: Sequence) -> tuple[Optional[int], Optional[object]]:
+    """Versuchsregel von global_scan_localizer: (Versuch der Freigabe, Treffer) oder (None, None).
+
+    ``versuche``: je Versuch ein SearchResult oder ein Fehlertext. Abgelehnte
+    oder gescheiterte Versuche lassen den Kandidaten stehen; ein angenommener,
+    aber widersprüchlicher Treffer ersetzt ihn (Zählung wieder 1); Freigabe bei
+    ERFORDERLICH_EINIG einigen angenommenen Treffern nacheinander.
+    """
+    kandidat, einig = None, 0
+    for nummer, v in enumerate(versuche[:HOECHSTENS_VERSUCHE], 1):
+        if isinstance(v, str):
+            continue
+        ok, _ = result_is_accepted(v, minimum_score=MINDEST_SCORE,
+                                   minimum_endpoint_ratio=MINDEST_WANDTREFFER,
+                                   minimum_score_ratio=MINDEST_ABSTAND)
         if not ok:
-            gruende.append(f'Scan {nummer} nicht angenommen')
-    if len(ergebnisse) >= 2:
-        a, b = ergebnisse[0].best, ergebnisse[1].best
-        abstand = math.hypot(a.x_m - b.x_m, a.y_m - b.y_m)
-        winkel = math.degrees(abs(math.atan2(math.sin(a.yaw_rad - b.yaw_rad),
-                                             math.cos(a.yaw_rad - b.yaw_rad))))
-        einig = scan_candidates_consistent(
-            a, b, maximum_position_error_m=KONSENS_POSITION_M,
-            maximum_yaw_error_rad=math.radians(KONSENS_WINKEL_GRAD))
-        zeilen.append(f'Scan 1 und 2 auseinander: {zahl(abstand)} m, {zahl(winkel, 1)}°'
-                      + ('' if einig else ' – NICHT EINIG'))
-        if not einig:
-            gruende.append('die Scans sind sich nicht einig')
+            continue
+        bester = v.best
+        if kandidat is None or not scan_candidates_consistent(
+                kandidat, bester, maximum_position_error_m=KONSENS_POSITION_M,
+                maximum_yaw_error_rad=math.radians(KONSENS_WINKEL_GRAD)):
+            kandidat, einig = bester, 1
+        else:
+            kandidat, einig = bester, einig + 1
+        if einig >= ERFORDERLICH_EINIG:
+            return nummer, kandidat
+    return None, None
+
+
+def bewerte(versuche: Sequence, raeume: Sequence[dict],
+            raum_erwartet: Optional[str]) -> tuple[int, list[str]]:
+    """Versuche an einem Ort -> (Rückgabe, Zeilen ohne Koordinaten).
+
+    EINDEUTIG nur, wenn die Initialisierung freigeben würde, der freigegebene
+    Treffer im genannten Raum liegt und kein angenommener Treffer in einem
+    anderen Raum lag.
+    """
+    zeilen, gruende = [], []
+    angenommen_raeume: list[list[str]] = []
+    vorher = None
+    for nummer, v in enumerate(versuche, 1):
+        if isinstance(v, str):
+            zeilen.append(f'Versuch {nummer}: keine Hypothese ({v})')
+            continue
+        bester = v.best
+        ok, warum = result_is_accepted(
+            v, minimum_score=MINDEST_SCORE, minimum_endpoint_ratio=MINDEST_WANDTREFFER,
+            minimum_score_ratio=MINDEST_ABSTAND)
+        namen = raeume_bei(bester.x_m, bester.y_m, raeume)
+        teil = (f'Versuch {nummer}: Score {zahl(bester.score)}, Wandtreffer '
+                f'{zahl(100 * bester.endpoint_within_0_15_m_ratio, 1)} %, Abstand zum '
+                f'Zweitbesten {zahl(v.score_ratio)}, Raum laut Karte: {raum_text(namen)}')
+        if not ok:
+            teil += ' – NICHT ANGENOMMEN: ' + '; '.join(warum)
+        else:
+            angenommen_raeume.append(namen)
+            if vorher is not None:
+                abstand = math.hypot(bester.x_m - vorher.x_m, bester.y_m - vorher.y_m)
+                winkel = math.degrees(abs(math.atan2(math.sin(bester.yaw_rad - vorher.yaw_rad),
+                                                     math.cos(bester.yaw_rad - vorher.yaw_rad))))
+                teil += f'; zum vorigen angenommenen Treffer {zahl(abstand)} m, {zahl(winkel, 1)}°'
+            vorher = bester
+        zeilen.append(teil)
+    freigabe, treffer = nachspielen(versuche)
+    if freigabe is None:
+        zeilen.append(f'Initialisierung: keine Freigabe nach {len(versuche)} Versuchen')
+        gruende.append('keine Freigabe')
+        frei_namen: list[str] = []
     else:
-        gruende.append('weniger als zwei Scans')
-    raum = raum_namen[0] if raum_namen else 'unbekannt'
-    if raum_erwartet is not None and raum_namen and not gleicher_name(raum, raum_erwartet):
+        frei_namen = raeume_bei(treffer.x_m, treffer.y_m, raeume)
+        zeilen.append(f'Initialisierung: Freigabe bei Versuch {freigabe}, Raum laut Karte: '
+                      f'{raum_text(frei_namen)}')
+    if raum_erwartet is not None and freigabe is not None and not any(
+            gleicher_name(n, raum_erwartet) for n in frei_namen):
         gruende.append(f'anderer Raum als genannt ({raum_erwartet})')
+    fremd = sorted({n for namen in angenommen_raeume for n in namen
+                    if raum_erwartet is not None and not gleicher_name(n, raum_erwartet)
+                    and len(namen) == 1})
+    if fremd:
+        gruende.append('angenommener Treffer in anderem Raum: ' + ', '.join(fremd))
+    if any(not namen for namen in angenommen_raeume):
+        gruende.append('angenommener Treffer in keinem benannten Raum')
     if gruende:
         zeilen.append('ERGEBNIS: NICHT EINDEUTIG – ' + '; '.join(gruende))
         return NICHT_EINDEUTIG, zeilen
     zusatz = f' (genannt: {raum_erwartet})' if raum_erwartet is not None else ''
-    zeilen.append(f'ERGEBNIS: EINDEUTIG, Raum laut Karte: {raum}{zusatz}')
+    zeilen.append(f'ERGEBNIS: EINDEUTIG, Raum laut Karte: {raum_text(frei_namen)}{zusatz}')
     return OK, zeilen
 
 
@@ -226,13 +281,15 @@ def main(argv=None) -> int:
     p.add_argument('--raum', help='Raum, in dem Amadeus laut Christopher steht')
     p.add_argument('--fahrziele', action='store_true',
                    help='nur die Fahrziele der Räume prüfen (keine Ortssuche)')
-    p.add_argument('--scans', type=int, default=2)
+    p.add_argument('--versuche', type=int, default=HOECHSTENS_VERSUCHE,
+                   help='höchstens so viele Versuche (wie die Initialisierung: 5)')
     p.add_argument('--abstand', type=float, default=2.0,
-                   help='Sekunden zwischen den Scans')
+                   help='Sekunden zwischen den Versuchen (wie die Initialisierung: 2)')
     p.add_argument('--timeout', type=float, default=20.0)
     a = p.parse_args(argv)
-    if a.scans < 1 or a.scans > 5 or not math.isfinite(a.timeout) or a.timeout <= 0:
-        p.error('--scans 1 bis 5, --timeout positiv')
+    if not 2 <= a.versuche <= HOECHSTENS_VERSUCHE or not math.isfinite(a.timeout) \
+            or a.timeout <= 0:
+        p.error(f'--versuche 2 bis {HOECHSTENS_VERSUCHE}, --timeout positiv')
 
     import json
 
@@ -279,9 +336,18 @@ def main(argv=None) -> int:
         return bedingung()
 
     try:
+        def gebunden():
+            sem = (stand['raeume'] or {}).get('semantic_map') or {}
+            sp = ((stand['speicher'] or {}).get('map') or {}).get('summary') or {}
+            fp = (sem.get('map_ref') or {}).get('fingerprint')
+            return bool(sem.get('editable')) and fp is not None and fp == sp.get('fingerprint')
+
         noetig = (lambda: stand['karte'] is not None and stand['raeume'] is not None
                   and stand['speicher'] is not None)
-        if not warten(noetig, a.timeout):
+        # erst alle Daten, dann bis zum Ende der Wartezeit auf die Bindung warten
+        if warten(noetig, a.timeout):
+            warten(gebunden, a.timeout)
+        if not noetig():
             fehlt = [n for n in ('karte', 'raeume', 'speicher') if stand[n] is None]
             print('DATEN FEHLEN: ' + ', '.join(fehlt) + ' (läuft start_karte_ansehen.sh --laser?)')
             return DATEN_FEHLEN
@@ -308,8 +374,8 @@ def main(argv=None) -> int:
                 print(zeile)
             return OK
 
-        ergebnisse = []
-        for nummer in range(a.scans):
+        versuche = []
+        for nummer in range(a.versuche):
             if nummer:
                 warten(lambda: False, a.abstand)
             stand['scan'] = None
@@ -334,14 +400,14 @@ def main(argv=None) -> int:
                     scorer, punkte, laser_translation_x=float(lt.transform.translation.x),
                     laser_translation_y=float(lt.transform.translation.y),
                     laser_yaw_rad=_gier(lt.transform.rotation))
-            except RuntimeError as fehler:
-                print(f'Scan {nummer + 1}: keine Hypothese ({fehler})')
-                print('ERGEBNIS: NICHT EINDEUTIG – keine Hypothese')
-                return NICHT_EINDEUTIG
-            print(f'Scan {nummer + 1}: {punkte.shape[0]} Punkte, Suche '
+            except (RuntimeError, ValueError) as fehler:
+                ergebnis = str(fehler)
+            print(f'Versuch {nummer + 1}: {punkte.shape[0]} Punkte, Suche '
                   f'{zahl(time.monotonic() - beginn, 1)} s')
-            ergebnisse.append(ergebnis)
-        code, zeilen = bewerte(ergebnisse, raeume, a.raum)
+            versuche.append(ergebnis)
+            if nachspielen(versuche)[0] is not None:
+                break                         # die Initialisierung hätte hier freigegeben
+        code, zeilen = bewerte(versuche, raeume, a.raum)
         for zeile in zeilen:
             print(zeile)
         return code
