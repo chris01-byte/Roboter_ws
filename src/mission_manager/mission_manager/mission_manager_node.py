@@ -66,6 +66,10 @@ from mission_manager.semantic_room_goal import (
 # K-6b: NOT-AUS beendet eine Raumfahrt (nur mit cancel_go_to_room_on_estop).
 ESTOP_TOPIC = '/safety/estop'
 ESTOP_STOP_REASON = 'NOT-AUS: Raumfahrt beendet'
+# Fehlerpfade des Abbruchs nach einem NOT-AUS (Anforderung oder Bestaetigung
+# scheitert, Nav2 nimmt ihn nicht an): Die Fahrt ist dann NICHT beendet, die
+# Meldung darf das nicht behaupten.
+ESTOP_CANCEL_FAILED_REASON = 'NOT-AUS: Abbruch fehlgeschlagen'
 ESTOP_REJECT_REASON = 'NOT-AUS aktiv oder unbekannt - keine Raumfahrt'
 
 
@@ -231,12 +235,23 @@ class MissionManager(Node):
         self.localization_ready_sub = self.create_subscription(
             Bool, self.localization_ready_topic,
             self._on_localization_ready, 10)
-        # K-6b: NOT-AUS nur mit ausdruecklichem Opt-in abonnieren. QoS wie
-        # safety_monitor (Sender) und Fahrtor: RELIABLE, TRANSIENT_LOCAL,
-        # Tiefe 1; der letzte Stand kommt auch bei spaetem Start an.
+        # K-6b: NOT-AUS nur mit ausdruecklichem Opt-in abonnieren. RELIABLE
+        # und TRANSIENT_LOCAL wie safety_monitor (Sender) und Fahrtor; der
+        # letzte Stand kommt auch bei spaetem Start an.
+        # Tiefe 10 statt 1: Mit Tiefe 1 fiele ein Puls true -> false, der
+        # innerhalb eines Executor-Durchlaufs ankommt, zu false zusammen; die
+        # Raumfahrt liefe dann weiter. Ueber die App kommt so ein Puls
+        # praktisch nicht vor: safety_monitor haelt den NOT-AUS fest und
+        # wiederholt true alle 0,2 s bis zur ausdruecklichen Freigabe, und die
+        # App gibt nur einen gemeldeten aktiven NOT-AUS frei, erst nach der
+        # Rueckfrage 'NOT-AUS freigeben?'. Tiefe 10 haelt einen solchen Puls
+        # trotzdem in Reihenfolge (true vor false), solange nicht mehr als 10
+        # Meldungen auflaufen (etwa 2 s). Die Tiefe gehoert nicht zum
+        # QoS-Abgleich: Das Abo bleibt mit dem Sender (Tiefe 1) vertraeglich,
+        # und ein spaeter Start bekommt weiterhin nur dessen letzten Stand.
         self.estop_sub = None
         if self.cancel_go_to_room_on_estop:
-            estop_qos = QoSProfile(depth=1)
+            estop_qos = QoSProfile(depth=10)
             estop_qos.reliability = QoSReliabilityPolicy.RELIABLE
             estop_qos.durability = QoSDurabilityPolicy.TRANSIENT_LOCAL
             self.estop_sub = self.create_subscription(
@@ -784,9 +799,11 @@ class MissionManager(Node):
         except Exception as exc:
             self._cancel_requested = False
             self.phase = 'laeuft'
+            # Die Fahrt ist nicht beendet: kein 'Raumfahrt beendet' melden.
             self.message = self._estop_note(
                 self._estop_stopped(action_epoch),
-                f'Abbruch konnte nicht angefordert werden: {exc}')
+                f'Abbruch konnte nicht angefordert werden: {exc}',
+                prefix=ESTOP_CANCEL_FAILED_REASON)
             self._reject(self.message)
             return
 
@@ -816,9 +833,11 @@ class MissionManager(Node):
         except Exception as exc:
             self._cancel_requested = False
             self.phase = 'laeuft'
+            # Die Fahrt ist nicht beendet: kein 'Raumfahrt beendet' melden.
             self.message = self._estop_note(
                 self._estop_stopped(action_epoch),
-                f'Abbruch konnte nicht bestaetigt werden: {exc}')
+                f'Abbruch konnte nicht bestaetigt werden: {exc}',
+                prefix=ESTOP_CANCEL_FAILED_REASON)
             self._reject(self.message)
             return
 
@@ -837,10 +856,13 @@ class MissionManager(Node):
         # success/failed/canceled.
         self._cancel_requested = False
         self.phase = 'abschluss_ausstehend'
+        # Nav2 hat den Abbruch nicht angenommen; ob die Fahrt endet,
+        # entscheidet erst das Ergebnis: kein 'Raumfahrt beendet' melden.
         self.message = self._estop_note(
             estop_stopped,
             f'Abbruch nicht angenommen (Code {response.return_code}); '
-            'warte auf Missionsergebnis.')
+            'warte auf Missionsergebnis.',
+            prefix=ESTOP_CANCEL_FAILED_REASON)
         self._reject(self.message)
 
     def _on_mission_result(self, future, goal_handle, action_epoch):
@@ -1026,33 +1048,62 @@ class MissionManager(Node):
         """NOT-AUS (true = Halt); nur mit cancel_go_to_room_on_estop abonniert.
 
         estop=true beendet eine Raumfahrt ueber denselben Weg wie der
-        Abbruch aus der App. estop=false merkt sich nur den Zustand: Es
-        setzt nichts fort und startet nichts neu (LAB-1 §4); dafuer braucht
-        es einen neuen Auftrag.
+        Abbruch aus der App. Ist dieser Abbruch gescheitert, fordert ihn erst
+        ein neu ausgeloester NOT-AUS (steigende Flanke) erneut an.
+        estop=false merkt sich nur den Zustand: Es setzt nichts fort und
+        startet nichts neu (LAB-1 §4); dafuer braucht es einen neuen Auftrag.
         """
         if not self.cancel_go_to_room_on_estop:
             return
         # Fail-closed: nur ein eindeutiges false gilt als frei.
         active = msg.data is not False
+        # Steigende Flanke: vorher frei oder unbekannt, jetzt aktiv. Das
+        # Wiederholen von true alle 0,2 s durch safety_monitor ist keine.
+        rising_edge = active and self._estop_active is not True
         if active != self._estop_active:
             self.get_logger().info(
                 'NOT-AUS-Signal: ' + ('aktiv.' if active else 'frei.'))
         self._estop_active = active
         if active:
-            self._end_room_drive_for_estop()
+            self._end_room_drive_for_estop(rising_edge)
 
-    def _end_room_drive_for_estop(self):
-        """Beendet eine wartende, startende oder laufende Raumfahrt."""
+    def _end_room_drive_for_estop(self, rising_edge: bool):
+        """Beendet eine wartende, startende oder laufende Raumfahrt.
+
+        Der Auftragstyp wird wie in _on_command verglichen (str().strip()),
+        damit eine angenommene Raumfahrt mit Leerzeichen im Typ nicht am
+        NOT-AUS vorbeilaeuft. active_command selbst bleibt unveraendert
+        (Status-JSON und Fahrtor entscheiden wie bisher). mode 'nav2' setzt
+        nur _start_room_navigation; es ist immer eine Raumfahrt.
+        """
+        command_type = str(self.active_command.get('type', '')).strip()
         if (
-                self.active_command.get('type') != 'go_to_room'
+                (self.mode != 'nav2' and command_type != 'go_to_room')
                 or (self.state != 'running' and not self._real_goal_pending)):
             return
         nav2_drive = self.mode == 'nav2' or self._real_goal_pending
         if nav2_drive:
             epoch = self._active_action_epoch
             if self._estop_stopped(epoch):
-                # Schon beendet: safety_monitor wiederholt estop=true alle
-                # 0,2 s; nichts erneut anfordern.
+                # Schon markiert: safety_monitor wiederholt estop=true alle
+                # 0,2 s; das fordert nichts erneut an. Nur ein neu
+                # ausgeloester NOT-AUS fordert einen gescheiterten Abbruch
+                # noch einmal an, wenn keiner mehr aussteht (weder angefordert
+                # noch Antwort offen). Die Markierung bleibt, damit weder
+                # Feedback noch eine spaete Zielannahme die Fahrt freigibt.
+                if (
+                        rising_edge
+                        and not self._cancel_requested
+                        and self._cancel_future is None):
+                    self.get_logger().warn(
+                        'NOT-AUS erneut ausgeloest: Abbruch der Raumfahrt '
+                        'wird erneut angefordert.')
+                    self.history.append({
+                        'event': 'estop_cancel_retry',
+                        'command': self.active_command,
+                        't': time.time(),
+                    })
+                    self._cancel_current(ESTOP_STOP_REASON)
                 return
             self._estop_stopped_epoch = epoch
         self.get_logger().warn('NOT-AUS: Raumfahrt wird beendet.')
@@ -1078,8 +1129,16 @@ class MissionManager(Node):
             and self._estop_stopped_epoch == action_epoch)
 
     @staticmethod
-    def _estop_note(estop_stopped: bool, text: str) -> str:
-        return f'{ESTOP_STOP_REASON}; {text}' if estop_stopped else text
+    def _estop_note(
+            estop_stopped: bool, text: str,
+            prefix: str = ESTOP_STOP_REASON) -> str:
+        """Stellt bei einer vom NOT-AUS markierten Raumfahrt prefix voran.
+
+        Ohne Markierung (Vorgabe aus, kein NOT-AUS) bleibt text wie bisher.
+        Auf den Fehlerpfaden des Abbruchs ist die Fahrt nicht beendet; dort
+        ESTOP_CANCEL_FAILED_REASON statt ESTOP_STOP_REASON uebergeben.
+        """
+        return f'{prefix}; {text}' if estop_stopped else text
 
     # ======================= WP-5: Offboard / dyn. Katalog =============
     def _on_offboard(self, msg: Bool):
