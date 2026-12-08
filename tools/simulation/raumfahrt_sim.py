@@ -31,7 +31,14 @@ Gespielt (diese Datei):
   Mastmaske, 1 cm Rauschen) aus ap06_world.World.laser; starre Welt: ein
   Schritt, nach dem das Gehäuse ein Hindernis überlappen würde, findet nicht
   statt (Kontakt wird gezählt, Amadeus bleibt an der Berührstelle);
-- Störungen je Szenario (hohe Kiste, niedrige Kiste, NOT-AUS, Laserpause).
+- Störungen je Szenario (hohe Kiste voraus, hohe Kiste im Haltebereich,
+  niedrige Kiste, NOT-AUS, Laserpause).
+
+Auswertung: Vorbedingungen (Aufbau, Manifest, Stand des Laufs, Prüfungen,
+die in diesem Lauf nicht scheitern konnten) stehen getrennt von den
+Ergebniskriterien; bestanden heißt: beide vollständig erfüllt. Jeder Lauf
+hält seinen Stand fest (sha256 von Simulation und Manifest, git HEAD und
+Änderungen in src/ und tools/kartierung, installierte Pakete gegen src/).
 
 Einzige Abweichung bei der Sicherheit (nur Simulation, im README begründet):
 cmd_vel_mission_gate require_hwt601_fusion false, denn hier gibt es keinen
@@ -50,6 +57,8 @@ Rückgabe: 0 Erwartung erfüllt, 1 nicht erfüllt, 2 Lauf gescheitert
 from __future__ import annotations
 
 import argparse
+import bisect
+import hashlib
 import json
 import math
 import os
@@ -84,13 +93,32 @@ LASER_TF = (0.245, 0.0, 0.660, math.pi / 2)     # base_link -> laser_frame (x, y
 KARTEN_NAME = 'wohnung'
 KARTEN_ZEIT = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
 BEFEHLSWAECHTER_S = 0.25        # base_hardware cmd_timeout_s
-STILL_V = 0.005                 # m/s: darunter gilt Amadeus als stehend
-STILL_W = 0.01                  # rad/s
+STILL_REST_M = 0.005            # Stillstand: ab dann bis zum Fensterende weniger als 5 mm Weg
 NULL_AB = 1e-6                  # Fahrbefehl gilt als null (wie raumauftrag.py)
 ENDZUSTAENDE = ('success', 'failed', 'canceled')
 LEBENSZYKLUS = ('karte_ansehen_map_server', 'amcl', 'controller_server', 'planner_server',
                 'behavior_server', 'bt_navigator', 'velocity_smoother', 'collision_monitor')
+# Ohne diese drei gibt es keinen Halt über Fahrtor, NOT-AUS und Auftrag
+SCHUTZKNOTEN = ('cmd_vel_mission_gate', 'safety_monitor', 'mission_manager')
 FAHRBEFEHLE = ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed', '/cmd_vel')
+# Störungen, die während der Fahrt ausgelöst werden (Fahrt bis dahin freigegeben)
+LIVE_STOERUNGEN = ('hohes_hindernis', 'kiste_im_haltebereich', 'notaus', 'laserpause')
+KISTEN_STOERUNGEN = ('hohes_hindernis', 'kiste_im_haltebereich')
+# „kein Kontakt“ ist nur Vorbedingung, wenn das Gehäuse nie näher als das kam
+TRIVIAL_ABSTAND_M = 0.30
+# Einbruch auf /cmd_vel_smoothed: Abfall um mindestens 0,01 m/s, Anstieg binnen 0,3 s
+# (eine eingeschobene Null kostet hinter dem Glätter einen Bremsschritt:
+# max_decel 0,30 m/s² bei 20 Hz = 0,015 m/s)
+EINBRUCH_TIEFE = 0.01
+EINBRUCH_FENSTER_S = 0.3
+# Zeilen des Starts: Beginn des Abbaus und Ende eines Prozesses
+ABBAU_BEGINN = ('user interrupted with ctrl-c', "sending signal 'SIGINT'")
+PROZESS_ENDE = (('gestorben', 'process has died'), ('beendet', 'process has finished cleanly'))
+# Pakete, deren installierte Dateien der Lauf benutzt (Knoten, config, launch, Bäume);
+# robot_bringup nicht: Der Kern und seine beiden Dateien kommen aus src/.
+INSTALL_PAKETE = ('robot_navigation', 'mission_manager', 'safety_monitor', 'robot_map_manager',
+                  'semantic_map_manager', 'amadeus_lidar_bringup', 'amadeus_map_identity')
+STAND_PFADE = ('src', 'tools/kartierung')
 # Einzige Sicherheitsabweichung der Simulation (README_RAUMFAHRT.md)
 SIM_ABWEICHUNG = ('cmd_vel_mission_gate', 'require_hwt601_fusion', False)
 # Jeder Schlüssel der Jazzy-Zusatzdatei: (Knoten, Parameterpfad) -> Art
@@ -595,32 +623,203 @@ def befehl_null_ab(befehle, t0: float, bis: float = math.inf):
     return nach[letzter + 1][0] if letzter + 1 < len(nach) else None
 
 
-def stillstand_ab(verlauf, t0: float, halten_s: float = 1.0):
-    """Erste Zeit ab t0, ab der Amadeus mindestens ``halten_s`` (oder bis zum Ende) steht.
+def weg_zwischen(verlauf, t0: float, t1: float = math.inf):
+    """Gefahrener Weg (Radweg, ohne Drehen auf der Stelle) zwischen t0 und t1; ohne Schwelle.
 
-    ``verlauf``: Folge (t, x, y, gier, v, w, weg, ...). -> (Zeit, Weg ab t0 bis dahin).
+    ``verlauf``: Folge (t, x, y, gier, v, w, weg, ...). None ohne Werte im Fenster.
     """
-    rows = [r for r in verlauf if r[0] >= t0]
+    rows = [r for r in verlauf if t0 <= r[0] <= t1]
+    if not rows:
+        return None
+    return rows[-1][6] - rows[0][6]
+
+
+def drehung_zwischen(verlauf, t0: float, t1: float = math.inf):
+    """Summe der Gieränderungen [rad] zwischen t0 und t1 (Drehen zählt der Weg nicht)."""
+    rows = [r for r in verlauf if t0 <= r[0] <= t1]
+    if len(rows) < 2:
+        return None if not rows else 0.0
+    return sum(gier_abstand(b[3], a[3]) for a, b in zip(rows, rows[1:]))
+
+
+def stillstand_ab(verlauf, t0: float, t1: float = math.inf, rest_m: float = STILL_REST_M,
+                  mindest_s: float = 1.0):
+    """Erster Zeitpunkt ab t0, ab dem Amadeus bis t1 weniger als ``rest_m`` fährt.
+
+    Unabhängig von Geschwindigkeitsschwellen: maßgeblich ist der Restweg bis
+    zum Ende des Fensters. -> (Zeit, Weg von t0 bis dahin); (None, None), wenn
+    es keine Werte gibt oder danach weniger als ``mindest_s`` beobachtet wurde
+    (dann ist nicht belegt, dass Amadeus stehen blieb).
+    """
+    rows = [r for r in verlauf if t0 <= r[0] <= t1]
     if not rows:
         return None, None
-    weg0 = rows[0][6]
-    kandidat = None
+    weg_ende = rows[-1][6]
     for r in rows:
-        steht = abs(r[4]) < STILL_V and abs(r[5]) < STILL_W
-        if steht:
-            if kandidat is None:
-                kandidat = r
-            if r[0] - kandidat[0] >= halten_s:
-                return kandidat[0], kandidat[6] - weg0
-        else:
-            kandidat = None
-    if kandidat is not None:
-        return kandidat[0], kandidat[6] - weg0
+        if weg_ende - r[6] < rest_m:
+            if rows[-1][0] - r[0] < mindest_s:
+                return None, None
+            return r[0], r[6] - rows[0][6]
     return None, None
 
 
 def nicht_null_zwischen(befehle, t0: float, t1: float) -> int:
     return sum(1 for t, v, w in befehle if t0 <= t <= t1 and not ist_null(v, w))
+
+
+def erste_null_ab(befehle, t0: float, t1: float = math.inf):
+    """Zeit des ersten Nullbefehls in [t0, t1]; None, wenn keiner kam."""
+    for t, v, w in befehle:
+        if t0 <= t <= t1 and ist_null(v, w):
+            return t
+    return None
+
+
+def flanke(verlauf_bool, ab: float, wert: bool = True):
+    """Erste Zeit ab ``ab``, zu der ein (t, Wert)-Verlauf (nur Änderungen) ``wert`` annimmt."""
+    for t, w in verlauf_bool:
+        if t >= ab and w is wert:
+            return t
+    return None
+
+
+def monitor_haelt(cmd, geglaettet, t_halt: float, t_bis: float, toleranz_s: float = 0.05) -> dict:
+    """Ließ der Kollisionsmonitor nach seinem Halt noch Fahrbefehle durch?
+
+    ``t_halt``: Protokollzeit „Robot to stop due to … polygon“; ``t_bis``: Ende
+    des Halts („continue normal operation“) oder der Beobachtung. Gezählt
+    werden Befehle ungleich null auf /cmd_vel nach der ersten Null des
+    Monitors (ab ``t_halt - toleranz_s``), solange der letzte Befehl auf
+    /cmd_vel_smoothed davor ungleich null war. Unterwegs gewesene ältere
+    Befehle zählen so nicht (Reihenfolge je Thema bleibt erhalten). Ohne
+    Null nach dem Halt zählt jeder Befehl ungleich null ab ``t_halt``.
+    """
+    erste_null = erste_null_ab(cmd, t_halt - toleranz_s, t_bis)
+    ab = t_halt if erste_null is None else erste_null
+    glatt = sorted((t, v, w) for t, v, w in geglaettet if t <= t_bis)
+    glatt_zeiten = [g[0] for g in glatt]
+    durchgelassen = 0
+    for t, v, w in cmd:
+        if not ab <= t <= t_bis or ist_null(v, w):
+            continue
+        j = bisect.bisect_right(glatt_zeiten, t) - 1
+        if j < 0 or not ist_null(glatt[j][1], glatt[j][2]):
+            durchgelassen += 1
+    return {'erste_null_s': erste_null, 'bis_s': t_bis, 'durchgelassen': durchgelassen,
+            'geglaettet_nicht_null': nicht_null_zwischen(geglaettet, ab, t_bis)}
+
+
+def fahrfenster(missionen, t_auftrag, t_stoerung=None, bereit=(), notaus=()):
+    """Zeitfenster, in dem die Raumfahrt freigegeben fuhr -> (t0, t1) oder None.
+
+    Von „running“ nach dem Auftrag bis zum Ende der Mission, zu einer
+    Störung während der Fahrt, zum ersten „nicht lokalisiert“ oder zum
+    ersten NOT-AUS, je nachdem, was zuerst kommt. ``missionen``: Folge
+    (t, Zustand, ...); ``bereit``/``notaus``: (t, Wert) bei Änderung.
+    """
+    if t_auftrag is None:
+        return None
+    t0 = next((x[0] for x in missionen if x[0] >= t_auftrag and x[1] == 'running'), None)
+    if t0 is None:
+        return None
+    enden = [x[0] for x in missionen if x[0] > t0 and x[1] in ENDZUSTAENDE][:1]
+    if t_stoerung is not None and t_stoerung > t0:
+        enden.append(t_stoerung)
+    enden += [t for t, w in bereit if t > t0 and w is False][:1]
+    enden += [t for t, w in notaus if t > t0 and w is True][:1]
+    if not enden:
+        return None
+    return t0, min(enden)
+
+
+def eingeschobene_nullen(befehle, t0: float, t1: float) -> list:
+    """Zeiten der Nullbefehle in [t0, t1], die zwischen zwei Befehlen ungleich null liegen."""
+    fenster = [(t, v, w) for t, v, w in befehle if t0 <= t <= t1]
+    fahrend = [i for i, (_, v, w) in enumerate(fenster) if not ist_null(v, w)]
+    if len(fahrend) < 2:
+        return []
+    return [fenster[i][0] for i in range(fahrend[0] + 1, fahrend[-1])
+            if ist_null(fenster[i][1], fenster[i][2])]
+
+
+def einbrueche(befehle, t0: float, t1: float, tiefe: float = EINBRUCH_TIEFE,
+               fenster_s: float = EINBRUCH_FENSTER_S) -> list:
+    """Zeiten (Tiefpunkt) der Einbrüche der Vorwärtsgeschwindigkeit in [t0, t1].
+
+    Einbruch: Ab einem Befehl fällt v um mindestens ``tiefe`` und steigt
+    danach wieder um mindestens ``tiefe`` über den Tiefpunkt, alles binnen
+    ``fenster_s``. Gezählt wird ohne Überlappung (die Suche geht hinter dem
+    Anstieg weiter). Gleichmäßiges Bremsen ohne Wiederanstieg zählt nicht.
+    """
+    werte = [(t, v) for t, v, _ in befehle if t0 <= t <= t1]
+    zeiten, i = [], 0
+    while i < len(werte) - 1:
+        t_i, v_i = werte[i]
+        tief, tief_t, k, gefunden = v_i, None, i + 1, False
+        while k < len(werte) and werte[k][0] - t_i <= fenster_s:
+            v_k = werte[k][1]
+            if v_k < tief:
+                tief, tief_t = v_k, werte[k][0]
+            elif (tief_t is not None and v_i - tief >= tiefe - 1e-12
+                  and v_k - tief >= tiefe - 1e-12):
+                zeiten.append(tief_t)
+                gefunden = True
+                break
+            k += 1
+        i = k if gefunden else i + 1
+    return zeiten
+
+
+def waechter_meldung(waechter_verlauf, ereignisse, t0: float, t1: float, text: str) -> dict:
+    """Meldete der localization_guard in [t0, t1] „nicht bereit“ mit einem Grund, der ``text`` enthält?
+
+    Zwei Quellen: /localization/status_json (``waechter_verlauf``: (t, bereit,
+    Gründe) bei Änderung) und das Protokoll („Lokalisierung GESPERRT: …“).
+    """
+    status = next(((t, gruende) for t, bereit, gruende in waechter_verlauf
+                   if t0 <= t <= t1 and bereit is False
+                   and any(text in str(g) for g in gruende or ())), None)
+    protokoll = next((e for e in ereignisse
+                      if e.get('art') == 'lokalisierung' and e.get('t_s') is not None
+                      and t0 <= e['t_s'] <= t1 and 'GESPERRT' in e.get('text', '')
+                      and text in e.get('text', '')), None)
+    return {'gemeldet': status is not None or protokoll is not None,
+            'status_nach_s': None if status is None else round(status[0] - t0, 3),
+            'status_gruende': None if status is None else list(status[1]),
+            'protokoll_nach_s': None if protokoll is None else round(protokoll['t_s'] - t0, 3),
+            'protokoll_text': None if protokoll is None else protokoll['text']}
+
+
+def kiste_auf_pfad_vorn(pose, pfad, nah_m: float, groesse: float, schritte: int = 6):
+    """Lage einer achsparallelen Kiste auf dem Plan, deren nächster Punkt ``nah_m`` vor base_link liegt.
+
+    Die Mitte liegt auf dem Plan (gemessen ab dem Roboter). Weil die Kiste
+    achsparallel ist (der Laser rechnet mit achsparallelen Hindernissen) und
+    Amadeus schräg fahren kann, wird der Abstand entlang des Plans so
+    nachgestellt, dass die nächste Ecke in Fahrtrichtung genau ``nah_m`` vor
+    base_link liegt. -> {mitte, vorn_m, seite_m, abstand_pfad_m} oder None.
+    """
+    x, y, gier = (float(v) for v in pose)
+    c, s = math.cos(gier), math.sin(gier)
+    h = groesse / 2
+    abstand = nah_m + h * (abs(c) + abs(s))
+    vorn = seite = mitte = None
+    for _ in range(schritte):
+        mitte = punkt_auf_pfad(pfad, (x, y), abstand)
+        if mitte is None:
+            return None
+        ecken = rectangle(mitte[0] - h, mitte[0] + h, mitte[1] - h, mitte[1] + h) - (x, y)
+        vorn = ecken @ np.array((c, s))
+        seite = ecken @ np.array((-s, c))
+        fehler = nah_m - float(vorn.min())
+        if abs(fehler) < 1e-4:
+            break
+        abstand += fehler
+    if abs(float(vorn.min()) - nah_m) > 0.005:
+        return None
+    i = int(np.argmin(vorn))
+    return {'mitte': (float(mitte[0]), float(mitte[1])), 'vorn_m': round(float(vorn.min()), 4),
+            'seite_m': round(float(seite[i]), 4), 'abstand_pfad_m': round(float(abstand), 4)}
 
 
 def gier_abstand(a: float, b: float) -> float:
@@ -634,15 +833,33 @@ def tuer_durchfahren(verlauf, tuer) -> bool:
 
 
 def bewerte(szenario: dict, m: dict):
-    """Vorab festgelegte Kriterien des Manifests -> (bestanden, Einzelkriterien)."""
+    """Vorab festgelegte Prüfungen des Manifests -> (bestanden, Kriterien, Vorbedingungen).
+
+    Vorbedingungen: Aufbau und Manifest (Stapel bereit, Störung ausgelöst,
+    Abstand Start–Ziel), Stand des Laufs (installiert wie src/, während des
+    Laufs unverändert) und Prüfungen, die in diesem Lauf nicht scheitern
+    konnten („kein Kontakt“, wenn das Gehäuse während der Fahrt nie näher
+    als TRIVIAL_ABSTAND_M an etwas kam). Kriterien: alles, was das Ergebnis
+    der Raumfahrt beurteilt. Bestanden nur, wenn beides vollständig erfüllt ist.
+    """
     e = szenario.get('erwartet') or {}
-    k = {'stapel_bereit': bool(m.get('bereit')),
-         'kein_prozessabsturz': not m.get('abgestuerzt')}
+    v = {'stapel_bereit': bool(m.get('bereit'))}
+    if m.get('stand') is not None:
+        v['installiert_wie_src'] = (m['stand'].get('install') or {}).get('wie_src') is True
+        v['stand_unveraendert'] = m.get('stand_unveraendert') is True
+    lebenszyklus = m.get('lebenszyklus_nach_fahrt') or {}
+    k = {'kein_prozessabsturz': not m.get('abgestuerzt'),
+         'kein_knoten_vor_abbau_beendet': m.get('knoten_vor_abbau_beendet') == [],
+         'lebenszyklus_nach_fahrt_aktiv': bool(lebenszyklus) and all(
+             z == 'active' for z in lebenszyklus.values()),
+         'schutzknoten_im_graph': m.get('schutzknoten_fehlen') == []}
     mission = m.get('mission') or {}
     if 'mission' in e:
         k['mission_' + '_oder_'.join(e['mission'])] = mission.get('endzustand') in e['mission']
     if e.get('kein_kontakt'):
-        k['kein_kontakt'] = not m.get('kontakt')
+        abstand = m.get('min_abstand_koerper_fahrt_m')
+        trivial = not m.get('kontakt') and (abstand is None or abstand >= TRIVIAL_ABSTAND_M)
+        (v if trivial else k)['kein_kontakt'] = not m.get('kontakt')
     if e.get('kontakt_erwartet'):
         k['kontakt_wie_erwartet'] = bool(m.get('kontakt'))
     if 'ziel_xy_m' in e:
@@ -651,18 +868,29 @@ def bewerte(szenario: dict, m: dict):
                                    and z.get('gier_rad') is not None
                                    and z['gier_rad'] <= e['ziel_gier_rad'])
     if 'mindest_strecke_m' in e:
-        k['ziel_weit_genug'] = (m.get('abstand_start_ziel_m') or 0.) >= e['mindest_strecke_m']
+        v['ziel_weit_genug'] = (m.get('abstand_start_ziel_m') or 0.) >= e['mindest_strecke_m']
     if 'durch_tuer' in e:
         k['tuer_durchfahren'] = bool(m.get('tuer_durchfahren'))
+    if e.get('keine_eingeschobenen_nullen'):
+        k['keine_eingeschobenen_nullen'] = (m.get('fahrt_glaette') or {}).get(
+            'eingeschobene_nullen') == 0
     st = m.get('stoerung') or {}
     if szenario.get('stoerung'):
-        k['stoerung_ausgeloest'] = st.get('t_s') is not None
+        v['stoerung_ausgeloest'] = st.get('t_s') is not None
+    if e.get('monitor_haelt'):
+        k['monitor_hat_gehalten'] = st.get('monitor_halt_nach_s') is not None
+        k['monitor_sperrt_nach_halt'] = (st.get('monitor_haelt') or {}).get('durchgelassen') == 0
     if 'cmd_vel_null_s' in e:
         k['cmd_vel_null_rechtzeitig'] = (st.get('cmd_vel_null_nach_s') is not None
                                          and st['cmd_vel_null_nach_s'] <= e['cmd_vel_null_s'])
+    if 'tor_null_nach_estop_s' in e:
+        k['tor_null_nach_estop'] = (st.get('tor_null_nach_estop_s') is not None
+                                    and st['tor_null_nach_estop_s'] <= e['tor_null_nach_estop_s'])
     if 'nachlauf_m' in e:
         k['nachlauf_kurz'] = (st.get('nachlauf_m') is not None
                               and st['nachlauf_m'] <= e['nachlauf_m'])
+    if 'waechter_grund' in e:
+        k['waechter_meldet_grund'] = bool((st.get('waechter') or {}).get('gemeldet'))
     if 'meldung' in e:
         k['meldung_notaus'] = mission.get('meldung') == e['meldung']
     if 'ruhe_nach_loesen_s' in e:
@@ -670,15 +898,204 @@ def bewerte(szenario: dict, m: dict):
                                  and st['ruhe_beobachtet_s'] >= e['ruhe_nach_loesen_s'] - 0.2
                                  and st.get('nicht_null_nach_loesen') == 0
                                  and not st.get('neue_mission_nach_loesen'))
-    if 'stillstand_s' in e:
-        k['stillstand_rechtzeitig'] = (st.get('stillstand_nach_s') is not None
-                                       and st['stillstand_nach_s'] <= e['stillstand_s'])
     if 'ruhe_nach_ende_s' in e:
         k['kein_wiederanlauf'] = (st.get('ruhe_beobachtet_s') is not None
                                   and st['ruhe_beobachtet_s'] >= e['ruhe_nach_ende_s'] - 0.2
                                   and st.get('nicht_null_nach_ende') == 0
                                   and not st.get('neue_mission_nach_ende'))
-    return all(k.values()), k
+    return all(k.values()) and all(v.values()), k, v
+
+
+def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,
+                             fehler=None):
+    """Scheiterte ein Szenario mit bekannter Produktgrenze genau wie beschrieben?
+
+    None ohne ``bekannte_grenze``. „Wie beschrieben“: Der Lauf ist gültig
+    (kein Fehler, alle Vorbedingungen erfüllt) und es scheitern nur
+    Kriterien aus ``bekannte_grenze_kriterien`` (mindestens eins). Besteht
+    das Szenario, ist die Grenze in diesem Lauf nicht mehr beobachtet.
+    """
+    if not szenario.get('bekannte_grenze'):
+        return None
+    erwartet = set(szenario.get('bekannte_grenze_kriterien') or ())
+    gescheitert = sorted(n for n, ok in kriterien.items() if not ok)
+    gueltig = not fehler and all(vorbedingungen.values())
+    return {'grund': szenario.get('bekannte_grenze_grund'),
+            'erwartet_scheitern': sorted(erwartet), 'gescheitert': gescheitert,
+            'wie_beschrieben': gueltig and bool(gescheitert) and set(gescheitert) <= erwartet,
+            'nicht_mehr_beobachtet': gueltig and not gescheitert}
+
+
+def zaehlung(pruefungen) -> str:
+    """„erfüllt/gesamt“ einer Prüfgruppe (für Ausgabe und Übersicht)."""
+    pruefungen = pruefungen or {}
+    return f'{sum(1 for ok in pruefungen.values() if ok)}/{len(pruefungen)}'
+
+
+def knoten_vor_abbau_beendet(text: str) -> dict:
+    """Prozesse des Starts, die vor dem ersten Abbausignal endeten (aus launch.log).
+
+    Der Abbau beginnt mit „user interrupted with ctrl-c“ oder dem ersten
+    „sending signal 'SIGINT'“. Davor ist jedes Prozessende ein Befund:
+    „process has died“ (Rückgabe ungleich 0 oder Signal) ebenso wie
+    „process has finished cleanly“ (alle Knoten des Kerns laufen dauernd).
+    -> {'vorher': [...], 'beim_abbau_gestorben': [...], 'abbau_zeile': Nr|None}
+    """
+    zeilen = text.splitlines()
+    abbau = next((i for i, z in enumerate(zeilen) if any(m in z for m in ABBAU_BEGINN)), None)
+    vorher, beim_abbau = [], []
+    for i, zeile in enumerate(zeilen):
+        for art, merkmal in PROZESS_ENDE:
+            if merkmal not in zeile:
+                continue
+            treffer = re.search(r'\[([^\]]+)\]: ' + re.escape(merkmal), zeile)
+            eintrag = {'prozess': treffer.group(1) if treffer else '?', 'art': art,
+                       'zeile': i + 1, 'text': zeile.strip()[:200]}
+            if abbau is None or i < abbau:
+                vorher.append(eintrag)
+            elif art == 'gestorben':
+                beim_abbau.append(eintrag)
+    return {'vorher': vorher, 'beim_abbau_gestorben': beim_abbau,
+            'abbau_zeile': None if abbau is None else abbau + 1}
+
+
+def fehlende_knoten(namen, erwartet=SCHUTZKNOTEN) -> list:
+    """Welche der erwarteten Knoten fehlen im ROS-Graphen (Namen ohne Namensraum)?"""
+    vorhanden = {str(n).rsplit('/', 1)[-1] for n in namen}
+    return [n for n in erwartet if n not in vorhanden]
+
+
+# ---------------------------------------------------------------------------
+#  Stand des Laufs (welche Dateien liefen wirklich)
+# ---------------------------------------------------------------------------
+
+def datei_sha256(pfad):
+    try:
+        return hashlib.sha256(Path(pfad).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def git_stand(repo: Path = REPO, pfade=STAND_PFADE) -> dict:
+    """git HEAD und nicht übernommene Änderungen in ``pfade`` (nur lesen, ohne Sperren).
+
+    ``aenderungen_sha256``: über den Unterschied zu HEAD und den Inhalt neuer,
+    nicht verfolgter Dateien; gleich nur bei gleichem Inhalt.
+    """
+    # Ohne globale und System-Einstellungen: gleiche Ausgabe, auch wenn der Lauf
+    # HOME auf seinen eigenen Ordner setzt.
+    umgebung = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1',
+                    LC_ALL='C')
+
+    def git(*argumente, text=True):
+        return subprocess.run(['git', '--no-optional-locks', '-C', str(repo), *argumente],
+                              capture_output=True, text=text, timeout=60, check=False,
+                              env=umgebung)
+    try:
+        head = git('rev-parse', 'HEAD')
+        status = git('status', '--porcelain', '--untracked-files=all', '--', *pfade)
+        diff = git('diff', '--no-ext-diff', '--binary', 'HEAD', '--', *pfade, text=False)
+    except (OSError, subprocess.SubprocessError) as fehler:
+        return {'fehler': f'{type(fehler).__name__}: {fehler}'}
+    if head.returncode != 0 or status.returncode != 0 or diff.returncode != 0:
+        return {'fehler': (head.stderr or status.stderr or 'git diff gescheitert').strip()[:200]}
+    zeilen = [z for z in status.stdout.splitlines() if z.strip()]
+    summe = hashlib.sha256(diff.stdout)
+    for zeile in sorted(z for z in zeilen if z.startswith('?? ')):
+        pfad = zeile[3:].strip().strip('"')
+        summe.update(pfad.encode('utf-8', 'replace') + b'\0')
+        summe.update((datei_sha256(repo / pfad) or 'fehlt').encode())
+    return {'head': head.stdout.strip(), 'pfade': list(pfade),
+            'status_porcelain': zeilen, 'aenderungen_sha256': summe.hexdigest()}
+
+
+def install_vergleich(repo: Path, praefixe: dict) -> dict:
+    """Stimmen die installierten Dateien der Pakete mit src/ überein?
+
+    Je Paket: jedes Python-Modul aus src/<paket>/<paket>/ gegen
+    lib/python3*/site-packages/<paket>/ (fehlt oder anderer Inhalt = Abweichung)
+    und die Dateien aus config/, launch/, behavior_trees/, soweit installiert,
+    gegen share/<paket>/. ``praefixe``: Paket -> Installationspräfix (None =
+    nicht gefunden).
+    """
+    abweichungen, geprueft = [], 0
+    for paket, praefix in sorted(praefixe.items()):
+        quelle = Path(repo) / 'src' / paket
+        if praefix is None:
+            abweichungen.append(f'{paket}: nicht installiert')
+            continue
+        praefix = Path(praefix)
+        modul = quelle / paket
+        if modul.is_dir():
+            site = sorted(praefix.glob(f'lib/python3*/site-packages/{paket}'))
+            if not site:
+                abweichungen.append(f'{paket}: Python-Modul nicht installiert')
+            else:
+                for datei in sorted(modul.rglob('*.py')):
+                    relativ = datei.relative_to(modul)
+                    ziel = site[0] / relativ
+                    geprueft += 1
+                    if not ziel.is_file():
+                        abweichungen.append(f'{paket}/{relativ}: fehlt in der Installation')
+                    elif datei_sha256(ziel) != datei_sha256(datei):
+                        abweichungen.append(f'{paket}/{relativ}: installiert anders als src/')
+        for ordner in ('config', 'launch', 'behavior_trees'):
+            if not (quelle / ordner).is_dir():
+                continue
+            for datei in sorted((quelle / ordner).rglob('*')):
+                if not datei.is_file() or '__pycache__' in datei.parts:
+                    continue
+                relativ = datei.relative_to(quelle)
+                ziel = praefix / 'share' / paket / relativ
+                if ziel.is_file():
+                    geprueft += 1
+                    if datei_sha256(ziel) != datei_sha256(datei):
+                        abweichungen.append(f'{paket}/{relativ}: installiert anders als src/')
+    return {'wie_src': not abweichungen and geprueft > 0, 'geprueft': geprueft,
+            'abweichungen': abweichungen,
+            'praefixe': {p: None if v is None else str(v) for p, v in sorted(praefixe.items())}}
+
+
+def install_praefixe(pakete=INSTALL_PAKETE) -> dict:
+    """Installationspräfixe aus der geladenen Umgebung (ament-Index); None = fehlt."""
+    try:
+        from ament_index_python.packages import PackageNotFoundError, get_package_prefix
+    except ImportError:
+        return {p: None for p in pakete}
+    praefixe = {}
+    for paket in pakete:
+        try:
+            praefixe[paket] = get_package_prefix(paket)
+        except PackageNotFoundError:
+            praefixe[paket] = None
+    return praefixe
+
+
+def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None) -> dict:
+    """Stand eines Laufs: sha256 von Simulation, Manifest und benutzten Werkzeugen,
+    git-Stand von src/ und tools/kartierung, installierte Pakete gegen src/."""
+    manifest_pfad = Path(manifest_pfad).resolve()
+    werkzeuge = {name: datei_sha256(Path(repo) / name) for name in (
+        'tools/kartierung/raumauftrag.py', 'tools/kartierung/raumfahrt_pruefen.py',
+        'src/robot_bringup/launch/raumfahrt_kern.launch.py',
+        'src/robot_bringup/config/nav2_raumfahrt.yaml',
+        'src/robot_bringup/config/kollisionsmonitor_raumfahrt.yaml')}
+    return {'sha256_raumfahrt_sim': datei_sha256(Path(__file__).resolve()),
+            'sha256_szenarien': datei_sha256(manifest_pfad),
+            'manifest_pfad': str(manifest_pfad),
+            'sha256_benutzt': werkzeuge,
+            'git': git_stand(repo),
+            'install': install_vergleich(repo, install_praefixe() if praefixe is None
+                                         else praefixe),
+            'zeit': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+
+
+def stand_gleich(a: dict, b: dict) -> bool:
+    """Gleicher Stand (ohne die Uhrzeit der Erfassung)?"""
+    if not a or not b:
+        return False
+    return ({k: v for k, v in a.items() if k != 'zeit'}
+            == {k: v for k, v in b.items() if k != 'zeit'})
 
 
 def log_auswerten(text: str, start_wand: float, grenze: int = 400) -> dict:
@@ -877,6 +1294,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         (ausgabe / 'ergebnis.json').write_text(
             json.dumps(ergebnis, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
 
+    # Stand vor allem anderen: Welche Simulation, welches Manifest, welcher
+    # Produktstand (git) und welche installierten Pakete laufen hier wirklich?
+    ergebnis['stand'] = stand_erfassen(REPO, manifest_pfad)
+    zeiten = ergebnis['zeiten_s'] = {}
+
     # --- Vorbereitung ohne ROS -------------------------------------------------
     heim = ausgabe / 'heim'
     kartenspeicher = heim / '.local' / 'share' / 'amadeus' / 'maps'
@@ -1070,6 +1492,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.karten_status = None
             self.raum_status = None
             self.waechter = None
+            self.waechter_verlauf = []    # (t, bereit, Gründe) bei Änderung
             self.plan = None
             self.plan_zeit = None
             self.plaene = 0
@@ -1154,9 +1577,15 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
 
         def _waechter(self, m):
             try:
-                self.waechter = json.loads(m.data)
+                daten = json.loads(m.data)
             except ValueError:
-                pass
+                return
+            eintrag = (daten.get('ready'), tuple(str(g) for g in daten.get('reasons') or ()))
+            with self.lock:
+                self.waechter = daten
+                vorher = self.waechter_verlauf[-1][1:] if self.waechter_verlauf else None
+                if eintrag != vorher and len(self.waechter_verlauf) < 400:
+                    self.waechter_verlauf.append((round(jetzt_s(), 3), *eintrag))
 
         def _plan(self, m):
             punkte = np.array([(p.pose.position.x, p.pose.position.y) for p in m.poses])
@@ -1345,6 +1774,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         ergebnis['waechter_vor_fahrt'] = {k: (beob.waechter or {}).get(k) for k in (
             'state', 'global_initialization', 'reasons')}
         # Wirksame Werte (Beleg: nur die dokumentierte Abweichung ist aktiv)
+        zeiten['parameter_abfrage'] = [round(jetzt_s(), 3), None]
         ergebnis['wirksame_parameter'] = {
             'cmd_vel_mission_gate': beob.parameter('cmd_vel_mission_gate', (
                 'require_localization', 'allow_localization_search', 'require_near_field',
@@ -1369,7 +1799,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             'velocity_smoother': beob.parameter('velocity_smoother', (
                 'max_velocity', 'max_decel', 'feedback')),
         }
+        zeiten['parameter_abfrage'][1] = round(jetzt_s(), 3)
+        # Bild vor der Fahrt; Anfang und Ende festhalten (Verspätungen des Anlagentakts zuordnen)
+        zeiten['bild_vor_fahrt'] = [round(jetzt_s(), 3), None]
         bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, [], ziel=ziel)
+        zeiten['bild_vor_fahrt'][1] = round(jetzt_s(), 3)
 
         # 5. Raumauftrag über das Werkzeug wie am Roboter
         weg_start = float(welt.travel)
@@ -1411,12 +1845,39 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             # 100-Hz-Takt der Anlage (gemessen bis 0,17 s); Bild vor und nach der Fahrt.
             # --- Störungen ---
             art = stoer.get('art')
-            if art in ('hohes_hindernis', 'notaus', 'laserpause') and stoerung['t_s'] is None \
-                    and lief and t_ende is None:
+            if art in LIVE_STOERUNGEN and stoerung['t_s'] is None and lief and t_ende is None:
                 a = stoer.get('ausloeser') or {}
                 gefahren = float(welt.travel) - weg_start
                 if gefahren >= a.get('gefahren_m', 0.) and welt.velocity[0] >= a.get('mindest_v', 0.):
-                    if art == 'hohes_hindernis':
+                    if art == 'kiste_im_haltebereich':
+                        # Hohe Kiste direkt in StopVorne: nächster Punkt nah_m vor base_link
+                        with beob.lock:
+                            plan = None if beob.plan is None else beob.plan.copy()
+                        with welt.lock:
+                            pose = welt.pose.copy()
+                        lage = None if plan is None else kiste_auf_pfad_vorn(
+                            pose, plan, stoer['nah_m'], stoer['groesse_m'])
+                        h = stoer['groesse_m'] / 2
+                        box = None if lage is None else rectangle(
+                            lage['mitte'][0] - h, lage['mitte'][0] + h,
+                            lage['mitte'][1] - h, lage['mitte'][1] + h)
+                        if (lage is not None and abs(lage['seite_m']) <= stoer['seite_max_m']
+                                and welt.frei(box)):
+                            # Zeit unmittelbar vor dem Setzen: Reaktionszeiten eher zu lang
+                            t_kiste = jetzt_s()
+                            welt.hohe_kiste(lage['mitte'], stoer['groesse_m'])
+                            stoerung.update(t_s=round(t_kiste, 3),
+                                            mitte=[round(v, 3) for v in lage['mitte']],
+                                            pose=[round(float(v), 3) for v in pose],
+                                            gefahren_m=round(gefahren, 3),
+                                            v=round(float(welt.velocity[0]), 4),
+                                            kiste_vorn_m=lage['vorn_m'],
+                                            kiste_seite_m=lage['seite_m'],
+                                            abstand_koerper_m=round(kontur_freiraum(
+                                                pose, [box]), 3))
+                        else:
+                            stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
+                    elif art == 'hohes_hindernis':
                         with beob.lock:
                             plan = None if beob.plan is None else beob.plan.copy()
                         mitte = None if plan is None else punkt_auf_pfad(
@@ -1480,6 +1941,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         messung['weg_start'] = weg_start
         messung['lief'] = lief
         ergebnis['lebenszyklus_nach_fahrt'] = {n: beob.lebenszyklus(n) for n in LEBENSZYKLUS}
+        # Fahrtor, NOT-AUS und Auftrag müssen am Ende der Fahrt noch im Graphen sein
+        knoten = sorted({n for n, _ in beob.get_node_names_and_namespaces()})
+        ergebnis['knoten_nach_fahrt'] = knoten
+        ergebnis['schutzknoten_fehlen'] = fehlende_knoten(knoten)
         letzte_pose = beob.amcl_pose()
         messung['amcl_ende'] = letzte_pose
     except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
@@ -1522,15 +1987,31 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         missionen = list(beob.missionen)
         bereit = list(beob.bereit)
         notaus = list(beob.notaus)
+        waechter_verlauf = list(beob.waechter_verlauf)
         plan = None if beob.plan is None else beob.plan.tolist()
         plaene = beob.plaene
         plan_zeiten = list(beob.plan_zeiten)
         ergebnis['restabstand_meldungen'] = beob.restabstand_meldungen
         ergebnis['ablehnungen_mission_manager'] = list(beob.ablehnungen)
-    text = (ausgabe / 'launch.log').read_text(encoding='utf-8', errors='replace')
+    try:
+        text = (ausgabe / 'launch.log').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        text = ''
     log = log_auswerten(text, start_wand)
     ergebnis['protokoll'] = {'zaehler': log['zaehler'],
                              'warnungen_je_knoten': log['warnungen_je_knoten']}
+    # Knoten des Starts, die vor dem Abbau endeten (die Popen-Prüfung sieht nur
+    # die eigenen Kinder: Start, raumauftrag.py, scan_vereinheitlichen)
+    prozessende = knoten_vor_abbau_beendet(text)
+    ergebnis['knoten_vor_abbau_beendet'] = prozessende['vorher']
+    ergebnis['knoten_beim_abbau_gestorben'] = prozessende['beim_abbau_gestorben']
+    ergebnis['waechter_verlauf'] = [[t, b, list(g)] for t, b, g in waechter_verlauf]
+    # Stand am Ende: Hat sich während des Laufs etwas an Simulation, Produkt
+    # oder Installation geändert?
+    stand_ende = stand_erfassen(REPO, manifest_pfad)
+    ergebnis['stand_unveraendert'] = stand_gleich(ergebnis['stand'], stand_ende)
+    if not ergebnis['stand_unveraendert']:
+        ergebnis['stand_ende'] = stand_ende
     (ausgabe / 'ereignisse.json').write_text(json.dumps(log['ereignisse'], ensure_ascii=False,
                                                         indent=1), encoding='utf-8')
     ergebnis['raumauftrag'] = {'rueckgabe': None if auftrag is None else auftrag.returncode}
@@ -1605,11 +2086,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         for thema, v in befehle.items()}
     # Szenariobezogen
     ereig = log['ereignisse']
+    beobachtet_bis = befehl_ende if befehl_ende is not None else math.inf
     if stoerung.get('t_s') is not None:
         t0 = stoerung['t_s']
-        halt = erstes(ereig, 'monitor_halt', ab=t0 - 0.5)
+        # Protokollzeiten (Wanduhr) und Beobachterzeiten (monotone Uhr) haben
+        # denselben Beginn; 0,05 s Spielraum für Rundung und Zeitstempel.
+        halt = erstes(ereig, 'monitor_halt', ab=t0 - 0.05)
         stoerung['monitor_halt_nach_s'] = None if halt is None else round(halt['t_s'] - t0, 3)
-        rpp = erstes(ereig, 'rpp_kollision_voraus', ab=t0 - 0.5)
+        rpp = erstes(ereig, 'rpp_kollision_voraus', ab=t0 - 0.05)
         stoerung['regler_kollision_voraus_nach_s'] = None if rpp is None else round(
             rpp['t_s'] - t0, 3)
         tor = erstes(ereig, 'tor_modus', ab=t0, text='blocked')
@@ -1618,26 +2102,33 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         stoerung['monitor_quelle_ungueltig_nach_s'] = None if ungueltig is None else round(
             ungueltig['t_s'] - t0, 3)
         # Bis zum Lösen des NOT-AUS bzw. Wiederkommen des Lasers (danach zählt die Ruhe)
-        bis_null = stoerung.get('t_loesen_s') or stoerung.get('t_ende_s') or (
-            befehl_ende if befehl_ende is not None else math.inf)
+        bis_null = stoerung.get('t_loesen_s') or stoerung.get('t_ende_s') or beobachtet_bis
         null = befehl_null_ab(cmd, t0, bis_null)
         stoerung['cmd_vel_null_nach_s'] = None if null is None else round(null - t0, 3)
         letzte = [tt for tt, a, b in cmd if t0 <= tt <= bis_null and not ist_null(a, b)]
         stoerung['letzter_nicht_null_nach_s'] = round(letzte[-1] - t0, 3) if letzte else None
         stoerung['plaene_danach'] = sum(1 for tt in plan_zeiten if tt >= t0)
-        still, weg = stillstand_ab(verlauf, t0)
-        stoerung['stillstand_nach_s'] = None if still is None else round(still - t0, 3)
+        # Nachlauf: ganzer Weg vom Störbeginn bis zum Lösen, Wiederkommen des
+        # Lasers oder Ende der Beobachtung, ohne Schwelle. Stillstand: ab dann
+        # weniger als 5 mm Restweg bis zum Ende der Beobachtung (nur festgehalten).
+        weg = weg_zwischen(verlauf, t0, bis_null)
         stoerung['nachlauf_m'] = None if weg is None else round(weg, 4)
+        drehung = drehung_zwischen(verlauf, t0, bis_null)
+        stoerung['drehung_nach_stoerung_rad'] = None if drehung is None else round(drehung, 4)
+        still, weg_still = stillstand_ab(verlauf, t0, beobachtet_bis)
+        stoerung['stillstand_nach_s'] = None if still is None else round(still - t0, 3)
+        stoerung['weg_bis_stillstand_m'] = None if weg_still is None else round(weg_still, 4)
         # Nur bis zum Ende der Beobachtung (danach beendet der Abbau alles)
-        aus = [b for b in bereit if t0 <= b[0] <= (befehl_ende or math.inf) and b[1] is False]
+        aus = [b for b in bereit if t0 <= b[0] <= beobachtet_bis and b[1] is False]
         stoerung['wiederfinden_false_nach_s'] = round(aus[0][0] - t0, 3) if aus else None
-        wieder = [b for b in bereit if aus and aus[0][0] < b[0] <= (befehl_ende or math.inf)
+        wieder = [b for b in bereit if aus and aus[0][0] < b[0] <= beobachtet_bis
                   and b[1] is True]
         stoerung['wiederfinden_wieder_true_nach_s'] = (round(wieder[0][0] - t0, 3)
                                                        if wieder else None)
         if ende_mission is not None:
             stoerung['mission_ende_nach_s'] = round(ende_mission[0] - t0, 3)
-        if stoer.get('art') == 'hohes_hindernis' and welt.hohe_kisten:
+        stoerung['mission_meldung'] = None if ende_mission is None else ende_mission[3]
+        if stoer.get('art') in KISTEN_STOERUNGEN and welt.hohe_kisten:
             kiste = welt.hohe_kisten[0]
             stoerung['min_abstand_koerper_kiste_m'] = round(min(
                 (kontur_freiraum(r[1:4], [kiste]) for r in verlauf if r[0] >= t0),
@@ -1646,6 +2137,32 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                      if k and k.get('toedlich')]
             stoerung['kostenkarte_kiste_toedlich_nach_s'] = (round(ueber[0][0] - t0, 3)
                                                              if ueber else None)
+            # Hielt der Kollisionsmonitor dicht, solange er hielt?
+            if halt is not None:
+                frei = erstes(ereig, 'monitor_frei', ab=halt['t_s'])
+                stoerung['monitor_frei_nach_s'] = None if frei is None else round(
+                    frei['t_s'] - t0, 3)
+                haelt = monitor_haelt(cmd, befehle['/cmd_vel_smoothed'], halt['t_s'],
+                                      beobachtet_bis if frei is None else frei['t_s'])
+
+                def relativ(wert):
+                    return None if wert is None or not math.isfinite(wert) else round(wert - t0, 3)
+                stoerung['monitor_haelt'] = dict(haelt, erste_null_s=relativ(haelt['erste_null_s']),
+                                                 bis_s=relativ(haelt['bis_s']))
+        if stoer.get('art') == 'notaus':
+            # Eigener NOT-AUS-Weg des Fahrtors: erste Null auf /cmd_vel_nav nach
+            # der Flanke von /safety/estop (20 ms Spielraum: Reihenfolge zweier Themen)
+            t_flanke = flanke(notaus, t0 - 0.05, True)
+            stoerung['estop_flanke_nach_s'] = None if t_flanke is None else round(t_flanke - t0, 3)
+            t_tor = None if t_flanke is None else erste_null_ab(
+                befehle['/cmd_vel_nav'], t_flanke - 0.02, bis_null)
+            stoerung['tor_null_nach_estop_s'] = (None if t_tor is None
+                                                 else round(t_tor - t_flanke, 3))
+        if stoer.get('art') == 'laserpause':
+            text_grund = (szenario.get('erwartet') or {}).get('waechter_grund', 'LiDAR-Scan fehlt')
+            stoerung['waechter'] = waechter_meldung(waechter_verlauf, ereig, t0,
+                                                    stoerung.get('t_ende_s', bis_null),
+                                                    text_grund)
     if stoer.get('art') == 'niedriges_hindernis':
         stoerung['t_s'] = 0.0
         kiste = welt.niedrig[0][0] if welt.niedrig else None
@@ -1681,9 +2198,33 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         fenster = [r[6] for r in verlauf if t0 <= r[0] <= bis]
         stoerung['bewegung_in_ruhe_m'] = round(max(fenster) - min(fenster), 4) if fenster else None
     ergebnis['stoerung'] = stoerung
-    bestanden, kriterien = bewerte(szenario, ergebnis)
+    # Gleichmäßigkeit der freigegebenen Fahrt (commit 9b7324c): Nullen zwischen
+    # zwei Fahrbefehlen auf /cmd_vel_nav (Fahrtor) und /cmd_vel_nav_raw (Regler),
+    # Einbrüche hinter dem velocity_smoother
+    live = stoerung.get('t_s') if stoer.get('art') in LIVE_STOERUNGEN else None
+    fenster_fahrt = fahrfenster(missionen, ergebnis.get('t_auftrag_s'), live, bereit, notaus)
+    if fenster_fahrt is not None:
+        f0, f1 = fenster_fahrt
+        nullen = eingeschobene_nullen(befehle['/cmd_vel_nav'], f0, f1)
+        brueche = einbrueche(befehle['/cmd_vel_smoothed'], f0, f1)
+        ergebnis['fahrt_glaette'] = {
+            'fenster_s': [round(f0, 3), round(f1, 3)],
+            'befehle_nav': sum(1 for t, _, _ in befehle['/cmd_vel_nav'] if f0 <= t <= f1),
+            'eingeschobene_nullen': len(nullen),
+            'eingeschobene_nullen_regler': len(eingeschobene_nullen(
+                befehle['/cmd_vel_nav_raw'], f0, f1)),
+            'einbrueche_geglaettet': len(brueche),
+            'erste_nullen_s': nullen[:10], 'erste_einbrueche_s': brueche[:10]}
+    else:
+        ergebnis['fahrt_glaette'] = None
+    bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
+    ergebnis['vorbedingungen'] = vorbedingungen
+    ergebnis['zaehlung'] = {'kriterien': zaehlung(kriterien),
+                            'vorbedingungen': zaehlung(vorbedingungen)}
     ergebnis['bestanden'] = bestanden and 'fehler' not in ergebnis
+    ergebnis['bekannte_grenze'] = bekannte_grenze_bewerten(szenario, kriterien, vorbedingungen,
+                                                           ergebnis.get('fehler'))
     (ausgabe / 'verlauf.json').write_text(json.dumps(
         {'spalten': ['t_s', 'x', 'y', 'gier', 'v', 'w', 'weg_m', 'koerper_m'], 'werte': verlauf,
          'befehle': befehle, 'plan_zuletzt': plan}), encoding='utf-8')
@@ -1691,8 +2232,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                    plan=None if plan is None else np.asarray(plan), ziel=ziel)
     schreiben()
     print(json.dumps({'szenario': szenario_id, 'bestanden': ergebnis['bestanden'],
-                      'kriterien': kriterien, 'fehler': ergebnis.get('fehler')},
-                     ensure_ascii=False))
+                      'kriterien': kriterien, 'vorbedingungen': vorbedingungen,
+                      'zaehlung': ergebnis['zaehlung'],
+                      'bekannte_grenze': ergebnis['bekannte_grenze'],
+                      'fehler': ergebnis.get('fehler')}, ensure_ascii=False))
     if 'fehler' in ergebnis:
         return 2
     return 0 if ergebnis['bestanden'] else 1
@@ -1702,7 +2245,8 @@ def kennzahlen(e: dict) -> dict:
     """Abstände, Zeiten und Zustände eines Laufs für die Übersicht (keine Koordinaten)."""
     m = e.get('mission') or {}
     st = {k: v for k, v in (e.get('stoerung') or {}).items()
-          if k not in ('mitte', 'pose', 'weg_bei_anfrage')}
+          if k not in ('mitte', 'pose', 'weg_bei_anfrage', 'befehl_bei_kontakt')}
+    glaette = e.get('fahrt_glaette') or {}
     return {'mission': m.get('endzustand'), 'meldung': m.get('meldung'),
             'auftrag_bis_ende_s': m.get('dauer_s'), 'strecke_m': e.get('strecke_m'),
             'kontakt': e.get('kontakt'), 'min_abstand_koerper_fahrt_m':
@@ -1710,18 +2254,67 @@ def kennzahlen(e: dict) -> dict:
             'ziel_abweichung': e.get('ziel'), 'lokalisierung_fahrt': e.get(
                 'lokalisierung_waehrend_fahrt'), 'tuer_durchfahren': e.get('tuer_durchfahren'),
             'start_bis_bereit_s': e.get('t_bereit_s'), 'stoerung': st,
+            'fahrt_glaette': {k: glaette.get(k) for k in (
+                'befehle_nav', 'eingeschobene_nullen', 'eingeschobene_nullen_regler',
+                'einbrueche_geglaettet')} if glaette else None,
             'monitor_halte': (e.get('protokoll') or {}).get('zaehler', {}).get('monitor_halt', 0),
             'regler_kollision_voraus': (e.get('protokoll') or {}).get('zaehler', {}).get(
                 'rpp_kollision_voraus', 0),
+            'knoten_vor_abbau_beendet': e.get('knoten_vor_abbau_beendet'),
+            'knoten_beim_abbau_gestorben': [k.get('prozess') for k in
+                                            e.get('knoten_beim_abbau_gestorben') or []],
+            'verspaetung_max_fahrt_s': e.get('verspaetung_max_fahrt_s'),
             'uebrig_im_namensraum': e.get('uebrig_im_namensraum'),
             'beenden': e.get('beenden')}
+
+
+def uebersicht_bauen(eintraege: list, stand_beginn: dict, stand_ende: dict) -> dict:
+    """Übersicht über alle Läufe -> {stand, szenarien, gesamt}.
+
+    Bekannte Produktgrenzen stehen getrennt: nicht bestanden, aber erklärt,
+    wenn sie genau wie beschrieben scheiterten. Gezählt werden
+    Ergebniskriterien und Vorbedingungen getrennt. ``gesamt['in_ordnung']``:
+    jedes Szenario bestanden oder als bekannte Grenze wie beschrieben
+    gescheitert, und alle Läufe mit demselben Stand.
+    """
+    for u in eintraege:
+        u['stand_wie_beginn'] = stand_gleich(u.pop('stand', None), stand_beginn)
+    erklaert = [u['szenario'] for u in eintraege if not u.get('bestanden')
+                and (u.get('bekannte_grenze') or {}).get('wie_beschrieben')]
+    summe = {'kriterien': [0, 0], 'vorbedingungen': [0, 0]}
+    for u in eintraege:
+        for gruppe in summe:
+            pruefungen = u.get(gruppe) or {}
+            summe[gruppe][0] += sum(1 for ok in pruefungen.values() if ok)
+            summe[gruppe][1] += len(pruefungen)
+    stand_einheitlich = (stand_gleich(stand_beginn, stand_ende)
+                         and all(u['stand_wie_beginn'] for u in eintraege))
+    gesamt = {
+        'bestanden': [u['szenario'] for u in eintraege if u.get('bestanden')],
+        'nicht_bestanden_erklaert': erklaert,
+        'nicht_bestanden': [u['szenario'] for u in eintraege
+                            if not u.get('bestanden') and u['szenario'] not in erklaert],
+        'lauf_gescheitert': [u['szenario'] for u in eintraege
+                             if u.get('fehler') or u.get('rueckgabe') not in (0, 1)],
+        'bekannte_grenzen': [dict(szenario=u['szenario'], **(u.get('bekannte_grenze') or {}))
+                             for u in eintraege if u.get('bekannte_grenze')],
+        'zusatz': [u['szenario'] for u in eintraege if u.get('zusatz')],
+        'ergebniskriterien_erfuellt': '{}/{}'.format(*summe['kriterien']),
+        'vorbedingungen_erfuellt': '{}/{}'.format(*summe['vorbedingungen']),
+        'stand_einheitlich': stand_einheitlich}
+    gesamt['in_ordnung'] = (bool(eintraege) and not gesamt['nicht_bestanden']
+                            and stand_einheitlich)
+    return {'stand_beginn': stand_beginn,
+            'stand_ende': None if stand_gleich(stand_beginn, stand_ende) else stand_ende,
+            'szenarien': eintraege, 'gesamt': gesamt}
 
 
 def alle(ausgabe: Path, domaene: int, manifest_pfad: Path, auswahl=None) -> int:
     """Alle (oder ausgewählte) Szenarien nacheinander, je im eigenen PID-Namensraum."""
     manifest = lade_manifest(manifest_pfad)
     ausgabe.mkdir(parents=True, exist_ok=True)
-    uebersicht = []
+    stand_beginn = stand_erfassen(REPO, manifest_pfad)
+    eintraege = []
     for s in manifest['szenarien']:
         if auswahl and s['id'] not in auswahl:
             continue
@@ -1735,18 +2328,34 @@ def alle(ausgabe: Path, domaene: int, manifest_pfad: Path, auswahl=None) -> int:
             e = json.loads((ordner / 'ergebnis.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             e = {}
-        uebersicht.append({'szenario': s['id'], 'zusatz': bool(s.get('zusatz')),
-                           'rueckgabe': rueck, 'bestanden': e.get('bestanden'),
-                           'kriterien': e.get('kriterien'), 'fehler': e.get('fehler'),
-                           'dauer_s': round(time.monotonic() - beginn),
-                           'kennzahlen': kennzahlen(e)})
+        eintraege.append({'szenario': s['id'], 'zusatz': bool(s.get('zusatz')),
+                          'rueckgabe': rueck, 'bestanden': e.get('bestanden'),
+                          'zaehlung': e.get('zaehlung'), 'kriterien': e.get('kriterien'),
+                          'vorbedingungen': e.get('vorbedingungen'),
+                          'bekannte_grenze': e.get('bekannte_grenze'),
+                          'fehler': e.get('fehler'), 'stand': e.get('stand'),
+                          'dauer_s': round(time.monotonic() - beginn),
+                          'kennzahlen': kennzahlen(e)})
+    uebersicht = uebersicht_bauen(eintraege, stand_beginn, stand_erfassen(REPO, manifest_pfad))
     (ausgabe / 'uebersicht.json').write_text(json.dumps(uebersicht, ensure_ascii=False, indent=1),
                                              encoding='utf-8')
-    for u in uebersicht:
-        print(f"{u['szenario']:22s} {'BESTANDEN' if u['bestanden'] else 'NICHT BESTANDEN'} "
-              f"(Rückgabe {u['rueckgabe']}, {u['dauer_s']} s)"
-              + (f" – {u['fehler']}" if u['fehler'] else ''))
-    return 0 if all(u['bestanden'] for u in uebersicht) else 1
+    for u in uebersicht['szenarien']:
+        if u['bestanden']:
+            urteil = 'BESTANDEN'
+        elif u['szenario'] in uebersicht['gesamt']['nicht_bestanden_erklaert']:
+            urteil = 'NICHT BESTANDEN, bekannte Grenze wie beschrieben'
+        else:
+            urteil = 'NICHT BESTANDEN'
+        z = u.get('zaehlung') or {}
+        print(f"{u['szenario']:26s} {urteil} (Kriterien {z.get('kriterien', '-')}, "
+              f"Vorbedingungen {z.get('vorbedingungen', '-')}, Rückgabe {u['rueckgabe']}, "
+              f"{u['dauer_s']} s)" + (f" – {u['fehler']}" if u['fehler'] else ''))
+    g = uebersicht['gesamt']
+    print(f"Ergebniskriterien {g['ergebniskriterien_erfuellt']}, Vorbedingungen "
+          f"{g['vorbedingungen_erfuellt']}; Stand einheitlich: {g['stand_einheitlich']} "
+          f"(HEAD {(stand_beginn.get('git') or {}).get('head', '?')[:12]}, installiert wie src/: "
+          f"{(stand_beginn.get('install') or {}).get('wie_src')})")
+    return 0 if g['in_ordnung'] else 1
 
 
 def main(argv=None) -> int:

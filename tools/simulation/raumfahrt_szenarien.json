@@ -181,8 +181,10 @@
     "kein_kontakt": true,
     "ziel_xy_m": 0.15,
     "ziel_gier_rad": 0.4,
-    "mindest_strecke_m": 1.5
-   }
+    "mindest_strecke_m": 1.5,
+    "keine_eingeschobenen_nullen": true
+   },
+   "schwellen": "keine_eingeschobenen_nullen: Seit commit 9b7324c schickt das Fahrtor seine Null nur beim Übergang auf „lokalisiert“; während einer freigegebenen Fahrt liegt auf /cmd_vel_nav keine Null zwischen zwei Fahrbefehlen (vorher 137 in diesem Szenario)."
   },
   {
    "id": "durch_tuer",
@@ -207,7 +209,14 @@
      2.7,
      3.36
     ]
-   }
+   },
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Produktgrenze (README Befund 1): Die 0,66-m-Küchentür wird nach zwei Kurven im Flur schräg erreicht (etwa 24° und 8 cm aus der Mitte); RPP meldet „collision ahead“, StopVorne hält, ohne Rückwärtsfahrt und Recovery endet die Mission ohne Kontakt als failed. Produktparameter unverändert; ausgerichtet geht dieselbe Tür (tuer_gerade).",
+   "bekannte_grenze_kriterien": [
+    "mission_success",
+    "ziel_erreicht_wahr",
+    "tuer_durchfahren"
+   ]
   },
   {
    "id": "hindernis_laserhoehe",
@@ -229,8 +238,38 @@
     }
    },
    "erwartet": {
-    "kein_kontakt": true
-   }
+    "kein_kontakt": true,
+    "monitor_haelt": true
+   },
+   "schwellen": "monitor_haelt: Der Kollisionsmonitor meldet einen Halt („Robot to stop due to StopVorne polygon“), und solange er hält, kommt nach seiner ersten Null kein Befehl ungleich null auf /cmd_vel, obwohl auf /cmd_vel_smoothed noch gefahren wird."
+  },
+  {
+   "id": "hindernis_im_haltebereich",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt erscheint eine hohe Kiste (0,3 x 0,3 m, in Laserhöhe) auf dem Weg so, dass ihr nächster Punkt 0,39 m vor base_link liegt: mitten in StopVorne (x 0,31..0,43 m), 8 cm vor dem Gehäuse. Der Laser sieht sie mit dem nächsten Scan, die Kostenkarte erst später: Der Kollisionsmonitor ist der einzige sofortige Halt.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "kiste_im_haltebereich",
+    "groesse_m": 0.3,
+    "hoehe_m": 1.2,
+    "nah_m": 0.39,
+    "seite_max_m": 0.2,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "monitor_haelt": true,
+    "cmd_vel_null_s": 0.15,
+    "nachlauf_m": 0.05
+   },
+   "schwellen": "cmd_vel_null_s 0,15: Der Laser liefert mit 10 Hz (bis 0,10 s bis zum ersten Scan mit der Kiste), der Kollisionsmonitor prüft bei jedem Befehl des Glätters mit 20 Hz (bis 0,05 s); Übertragung und scan_vereinheitlichen (wenige ms) sind nicht eingerechnet: Liegen beide Takte ungünstig, kann die Messung knapp darüber liegen. Dann berichten, nicht nachstellen. nachlauf_m 0,05: bei höchstens 0,10 m/s (desired_linear_vel) bis zur Null höchstens 0,015 m, danach die gemessene Bremsrampe der Motoren (tau_ab 0,15 s, also v mal 0,15 s = 0,015 m), zusammen etwa 0,03 m; bei 0,12 m/s (max_velocity) 0,036 m. 0,39 m: mitten in StopVorne; die Welt setzt Kisten nur mit mehr als 5 cm Abstand zur gepolsterten Kontur (Vorderkante 0,33 m)."
   },
   {
    "id": "niedriges_hindernis",
@@ -271,14 +310,16 @@
    },
    "erwartet": {
     "cmd_vel_null_s": 0.5,
-    "nachlauf_m": 0.1,
+    "nachlauf_m": 0.05,
     "mission": [
      "canceled"
     ],
     "meldung": "NOT-AUS: Raumfahrt beendet.",
     "kein_kontakt": true,
-    "ruhe_nach_loesen_s": 10.0
-   }
+    "ruhe_nach_loesen_s": 10.0,
+    "tor_null_nach_estop_s": 0.06
+   },
+   "schwellen": "tor_null_nach_estop_s 0,06: erste Null auf /cmd_vel_nav nach der Flanke von /safety/estop binnen eines Takts des Fahrtors (20 Hz = 0,05 s, dazu 0,01 s); das Fahrtor schickt sie schon im Rückruf. nachlauf_m 0,05: gemessen 0,023 bis 0,031 m (Rampe des Glätters 0,30 m/s² bis etwa 0,3 s, dann Bremsrampe der Motoren)."
   },
   {
    "id": "laserausfall",
@@ -299,14 +340,17 @@
     "ruhe_nach_ende_s": 10.0
    },
    "erwartet": {
-    "stillstand_s": 1.5,
     "mission": [
      "failed",
      "canceled"
     ],
     "kein_kontakt": true,
-    "ruhe_nach_ende_s": 10.0
-   }
+    "ruhe_nach_ende_s": 10.0,
+    "cmd_vel_null_s": 1.25,
+    "nachlauf_m": 0.12,
+    "waechter_grund": "LiDAR-Scan fehlt"
+   },
+   "schwellen": "cmd_vel_null_s 1,25: gemessen 1,10 s (Fahrtor sperrt nach 0,8 s ohne frischen Scan, Wächter nach 0,75 s, dann Rampe des Glätters). nachlauf_m 0,12: gemessen 0,095 bis 0,097 m. waechter_grund: localization_guard meldet „Normalisierter LiDAR-Scan fehlt oder ist veraltet“. Die Stillstandszeit (ab dann weniger als 5 mm Restweg) wird nur festgehalten: Sie hing an der Geschwindigkeitsschwelle (1,43 s bei der Grenze 1,5 s)."
   },
   {
    "id": "durch_tuer_rueckweg",
@@ -327,7 +371,12 @@
      2.7,
      3.36
     ]
-   }
+   },
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Dieselbe Produktgrenze wie durch_tuer in Gegenrichtung (README Befund 1): aus der Küche 13 bis 16° schräg an der Türebene stehen geblieben, ohne Kontakt.",
+   "bekannte_grenze_kriterien": [
+    "tuer_durchfahren"
+   ]
   },
   {
    "id": "tuer_gerade",
@@ -351,5 +400,6 @@
     ]
    }
   }
- ]
+ ],
+ "nachgeschaerft": "2026-12-08 nach der unabhängigen Gegenprüfung, vor dem Endlauf: Vorbedingungen getrennt von Ergebniskriterien; neue Kriterien (Knoten vor dem Abbau beendet, Lifecycle nach der Fahrt, Schutzknoten im Graphen, Halt des Kollisionsmonitors, NOT-AUS-Weg des Fahrtors, Grund des Wächters, eingeschobene Nullen); neues Szenario hindernis_im_haltebereich; laserausfall nach Nullzeit und Nachlauf statt Stillstandszeit; notaus Nachlauf 0,05 m statt 0,10 m; durch_tuer und durch_tuer_rueckweg als bekannte Produktgrenze. Die Grenzen für notaus und laserausfall stammen aus den gemessenen Werten der Läufe vom 08.12.2026 mit Spielraum (je Szenario unter „schwellen“ begründet); die für hindernis_im_haltebereich aus Takt und Bremsrampe, vor dem ersten Lauf."
 }
