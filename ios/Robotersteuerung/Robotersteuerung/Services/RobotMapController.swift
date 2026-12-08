@@ -226,6 +226,13 @@ final class RobotMapController: NSObject, ObservableObject {
     /// Zuletzt gemeldetes Ende einer Raumfahrt (`RoomDriveOutcomeTracker`);
     /// die Kartenleiste zeigt es 10 s lang.
     @Published private(set) var roomDriveOutcome: RoomDriveOutcome?
+    /// Raumfahrt, die beim letzten Verbindungsende lief oder unbestätigt
+    /// angefragt war: Ob Amadeus fährt, ist unbekannt. Bleibt über das
+    /// Verbindungsende hinweg, erlischt
+    /// mit dem ersten gültigen Missionsstatus einer neuen Verbindung oder
+    /// wenn diese `InterruptedRoomDrive.forgetInterval` lang (ab dem Öffnen)
+    /// gar keinen Missionsstatus liefert. Bis dahin sperrt sie Räume.
+    @Published private(set) var interruptedRoomDrive: InterruptedRoomDrive?
 
     private var session: URLSession?
     private var socketTask: URLSessionWebSocketTask?
@@ -292,6 +299,13 @@ final class RobotMapController: NSObject, ObservableObject {
 
     var displayedRooms: [SemanticRoom] {
         matchedSemanticMap?.rooms ?? []
+    }
+
+    /// `displayedRooms` ist die Raumbeschriftung der Live-Karte. Sonst ist
+    /// die Liste leer, weil nichts zusammenpasst (nicht live, Verbindungsende,
+    /// Offline-Stand), nicht weil es keine Räume gibt.
+    var roomsAreKnown: Bool {
+        matchedSemanticMap != nil
     }
 
     var semanticRevision: Int? {
@@ -383,6 +397,28 @@ final class RobotMapController: NSObject, ObservableObject {
             return "Das Ergebnis der letzten Änderung ist unbekannt. Kartenstand neu laden."
         }
         return nil
+    }
+
+    /// Räume und Fahrziele sind gesperrt, solange eine Raumfahrt läuft, eine
+    /// eigene „Hinfahren“-Anfrage offen ist oder nach einem Verbindungsende
+    /// unbekannt ist, ob Amadeus fährt: Jede Raumänderung bräche die Fahrt
+    /// ab (`RoomDrivePolicy.roomEditLockReason`). `nil`: keine Sperre.
+    var roomEditDriveLockReason: String? {
+        RoomDrivePolicy.roomEditLockReason(
+            missionStatus: missionStatus,
+            driveRequestPending: roomDriveSignals.driveRequestPending,
+            driveStateUnknown: interruptedRoomDrive != nil
+        )
+    }
+
+    /// Warum Räume und Fahrziele gerade nicht bearbeitbar sind, oder `nil`:
+    /// zuerst die Sperre während einer Raumfahrt, dann die Kartenbindung.
+    var roomEditBlockedReason: String? {
+        if let reason = roomEditDriveLockReason {
+            return reason
+        }
+        guard !canEditRooms else { return nil }
+        return semanticBindingIssue ?? "Räume sind gerade nicht bearbeitbar."
     }
 
     private var matchedSemanticMap: SemanticMapSnapshot? {
@@ -581,6 +617,11 @@ final class RobotMapController: NSObject, ObservableObject {
     }
 
     func upsertRoom(_ room: SemanticRoom) {
+        // Eine neue Revision bräche die laufende Raumfahrt ab: nichts senden.
+        if let reason = roomEditDriveLockReason {
+            semanticWriteState = .failed(reason)
+            return
+        }
         guard canEditRooms,
               let task = socketTask,
               let semanticMap = semanticStatus?.semanticMap,
@@ -624,6 +665,11 @@ final class RobotMapController: NSObject, ObservableObject {
     }
 
     func deleteRoom(id roomID: String) {
+        // Eine neue Revision bräche die laufende Raumfahrt ab: nichts senden.
+        if let reason = roomEditDriveLockReason {
+            semanticWriteState = .failed(reason)
+            return
+        }
         guard canEditRooms,
               let task = socketTask,
               let semanticMap = semanticStatus?.semanticMap,
@@ -704,7 +750,8 @@ final class RobotMapController: NSObject, ObservableObject {
             missionStatusIsFresh: missionStatusIsFresh,
             driveRequestPending: driveRequestPending,
             cancelRequestPending: cancelRequestPending,
-            robotPoseMarker: robotPoseMarker
+            robotPoseMarker: robotPoseMarker,
+            roomWritePending: pendingSemanticRequestID != nil || semanticWriteState.isPending
         )
     }
 
@@ -1593,6 +1640,12 @@ final class RobotMapController: NSObject, ObservableObject {
         lastMissionStatusReceivedAt = seam.now()
         missionStatusIsFresh = true
         missionStatusProblem = nil
+        // Der erste Status nach einer unterbrochenen Raumfahrt klärt ihren
+        // Stand; ein Ende in der Lücke wird noch gemeldet.
+        if let interrupted = interruptedRoomDrive {
+            roomDriveOutcomeTracker.resume(after: interrupted)
+            interruptedRoomDrive = nil
+        }
         if let outcome = roomDriveOutcomeTracker.observe(status, at: seam.now()) {
             roomDriveOutcome = outcome
         }
@@ -1700,6 +1753,13 @@ final class RobotMapController: NSObject, ObservableObject {
         ) {
             estopReceiverSeen = false
         }
+        if interruptedRoomDrive != nil, InterruptedRoomDrive.shouldForget(
+            missionStatusSeen: roomDriveModeDetected,
+            connectionOpenedAt: connectionOpenedAt,
+            now: now
+        ) {
+            interruptedRoomDrive = nil
+        }
     }
 
     private func startLiveSignalLoop(for task: URLSessionWebSocketTask) {
@@ -1722,7 +1782,8 @@ final class RobotMapController: NSObject, ObservableObject {
     /// Bei jedem Öffnen und Schließen der Verbindung: Werte der alten
     /// Verbindung gelten nicht weiter. Der gemerkte NOT-AUS-Empfänger
     /// (`estopReceiverSeen`) bleibt; offene Anfragen werden „unbekannt“ und
-    /// nicht wiederholt.
+    /// nicht wiederholt; eine laufende oder unbestätigt angefragte Raumfahrt
+    /// bleibt als unterbrochen gemerkt (`interruptedRoomDrive`).
     private func resetLiveSignals(connectionEnded: Bool) {
         robotPose = nil
         robotPoseReceivedAt = nil
@@ -1745,11 +1806,22 @@ final class RobotMapController: NSObject, ObservableObject {
         estopReceiverOnConnection = false
         lastEstopReceivedAt = nil
 
-        if pendingMissionRequest != nil {
+        // Eine unbestätigte „Hinfahren“-Anfrage kann der Roboter angenommen haben.
+        var unconfirmedDrive: RobotCommand?
+        if let request = pendingMissionRequest {
+            if case .drive = request.kind {
+                unconfirmedDrive = request.command
+            }
             pendingMissionRequest = nil
             roomDriveRequestState = .unconfirmed(
                 "Verbindung beendet, bevor der Roboter den Auftrag bestätigt hat. Nichts wird wiederholt."
             )
+        }
+        // Lief eine Raumfahrt (oder war sie angefragt), ist ihr Stand ab jetzt
+        // unbekannt; das bleibt sichtbar, bis eine neue Verbindung einen
+        // Status liefert.
+        if let interrupted = InterruptedRoomDrive(lastStatus: missionStatus, unconfirmedDrive: unconfirmedDrive) {
+            interruptedRoomDrive = interrupted
         }
         missionStatus = nil
         missionStatusIsFresh = false

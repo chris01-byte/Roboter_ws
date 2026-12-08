@@ -262,6 +262,16 @@ struct RobotMapControllerFlowTests {
             "Verbindung beendet, bevor der Roboter den Auftrag bestätigt hat. Nichts wird wiederholt."
         ))
         #expect(!c.roomDriveModeDetected && c.missionStatus == nil && !c.missionStatusIsFresh)
+        // Die unbestätigte Anfrage kann der Roboter angenommen haben: Die
+        // Leiste sagt, dass unbekannt ist, ob Amadeus fährt; Räume gesperrt.
+        let interrupted = try #require(c.interruptedRoomDrive)
+        #expect(interrupted.roomName == "Testraum" && interrupted.lastState == "idle")
+        #expect(c.roomEditDriveLockReason == RoomDrivePolicy.roomEditLockedUnknownDriveReason)
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: link.now)) ==
+            .driveInterrupted(MapActionBarInterruptedDrive(
+                roomName: "Testraum",
+                requestProblem: "Verbindung beendet, bevor der Roboter den Auftrag bestätigt hat. Nichts wird wiederholt."
+            )))
         // Der Empfänger bleibt gemerkt: kein Knopf über die Kartenverbindung,
         // aber nie ausgeblendet; kann die Steuerverbindung senden, deren Knopf.
         #expect(c.estopReceiverSeen)
@@ -289,13 +299,17 @@ struct RobotMapControllerFlowTests {
         #expect(link.count(goFrame) == 1 && link.count(trigger) == 1)
 
         // Ohne /safety/estop auf der neuen Verbindung: nach 5 s vergessen,
-        // gezählt ab dem Öffnen.
+        // gezählt ab dem Öffnen. Ebenso die unterbrochene Fahrt, wenn die
+        // neue Verbindung gar keinen Missionsstatus liefert.
+        #expect(c.interruptedRoomDrive == interrupted)
         link.now += 4.5
         c.refreshLiveSignals()
         #expect(c.estopReceiverSeen)
+        #expect(c.interruptedRoomDrive == interrupted)
         link.now += 0.7
         c.refreshLiveSignals()
         #expect(!c.estopReceiverSeen)
+        #expect(c.interruptedRoomDrive == nil)
         #expect(flowPresentation(c, controlCanSend: false) == .unavailableNotice)
         #expect(flowPresentation(c, controlCanSend: true) == .controlConnection)
 
@@ -376,6 +390,177 @@ struct RobotMapControllerFlowTests {
         let tight = try #require(c.displayedRooms.first { $0.id == "room-eng" })
         #expect(c.roomDriveBlockingReason(for: tight) == RoomDrivePolicy.storedGoalTooTightReason)
         #expect(c.alreadyAtGoalReason(for: tight) == nil)
+
+        // Position veraltet (älter als 1,5 s), alles andere frisch: gesperrt
+        // (fail-closed), denn ob Amadeus am Ziel steht, ist nicht prüfbar.
+        link.now += 1.6
+        await link.deliver(try flowBoolFrame("/safety/estop", false), on: socket)
+        await link.deliver(try flowBoolFrame("/localization/ready", true), on: socket)
+        await link.deliver(try flowMissionFrame("idle"), on: socket)
+        #expect(c.robotPoseMarker == .hidden)
+        #expect(c.localizationReadyFresh == true && c.estopIsFresh && c.missionStatusIsFresh)
+        #expect(c.alreadyAtGoalReason(for: room) == nil)
+        #expect(c.roomDriveBlockingReason == "Keine aktuelle Position von Amadeus.")
+        #expect(!c.canDrive(to: room))
+        let framesBeforeStale = link.sentFrames.count
+        c.driveToRoom(id: "room-test")
+        #expect(c.roomDriveRequestState == .failed("Nicht gesendet: Keine aktuelle Position von Amadeus."))
+        await link.settle()
+        #expect(link.sentFrames.count == framesBeforeStale)
+        // Neue Position fern vom Ziel: wieder fahrbar.
+        await link.deliver(try flowPoseFrame(x: 1.1, y: 1.3, yaw: 0.25), on: socket)
+        #expect(c.canDrive(to: room))
+
+        c.stop()
+        await link.finish()
+    }
+
+    // MARK: Räume während einer Raumfahrt (Gegenprüfung 08.12.2026)
+
+    @Test @MainActor
+    func roomWritesAreLockedWhileARoomDriveRunsAndDrivingWaitsForAPendingWrite() async throws {
+        let link = FakeMapLink()
+        let c = RobotMapController(seam: link.makeSeam())
+        defer { c.stop() }
+        let socket = try await link.connect(c)
+        try await link.deliverRoomDriveReady(on: socket)
+        let room = try #require(c.displayedRooms.first { $0.id == "room-test" })
+        let active: [String: Any] = ["type": "go_to_room", "room": "Testraum", "room_id": "room-test"]
+        let driving = RoomDrivePolicy.roomEditLockedWhileDrivingReason
+        // Freie Stelle im Testraum, mehr als 60 cm von Wand und Rand.
+        let goal = SemanticNavigationGoal(x: 0.8, y: 1.2, yaw: 0.5)
+        #expect(c.canEditRooms && c.roomEditDriveLockReason == nil && c.roomEditBlockedReason == nil)
+
+        // „Hinfahren“ offen: Räume gesperrt (die Kartenbindung bleibt gültig).
+        c.driveToRoom(id: "room-test")
+        #expect(c.roomEditDriveLockReason == driving)
+        #expect(c.roomEditBlockedReason == driving)
+        #expect(c.canEditRooms)
+        // Fahrt läuft: Fahrziel, Raum und Löschen senden nichts, mit Grund.
+        await link.deliver(
+            try flowMissionFrame("running", active: active, message: "Noch 1.20 m bis zum Raumziel.", progress: 0.4),
+            on: socket
+        )
+        #expect(c.roomEditBlockedReason == driving)
+        try c.updateNavigationGoal(roomID: room.id, goal: goal)
+        #expect(c.semanticWriteState == .failed(driving))
+        #expect(MapWriteFeedback.afterRequest(
+            kind: .setGoal, roomName: room.name, observation: c.semanticWriteState.mapWriteObservation, now: link.now
+        ).text == "Fahrziel nicht gespeichert: \(driving)")
+        c.upsertRoom(room)
+        #expect(c.semanticWriteState == .failed(driving))
+        c.deleteRoom(id: "room-flur")
+        #expect(c.semanticWriteState == .failed(driving))
+        await link.settle()
+        #expect(link.semanticCommands().isEmpty)
+        // Auch mit veraltetem Status bleibt die Sperre (die Fahrt kann laufen).
+        link.now += 3
+        c.refreshLiveSignals()
+        #expect(!c.missionStatusIsFresh)
+        #expect(c.roomEditBlockedReason == driving)
+
+        // Fahrt beendet: frei; ein Fahrziel geht wieder genau einmal hinaus.
+        try await link.deliverRoomDriveReady(on: socket, mission: "success", active: active)
+        #expect(c.roomEditDriveLockReason == nil && c.roomEditBlockedReason == nil)
+        try c.updateNavigationGoal(roomID: room.id, goal: goal)
+        #expect(c.semanticWriteState.isPending)
+        #expect(await eventually { link.semanticCommands().count == 1 })
+        // Solange diese Änderung offen ist, startet keine Fahrt: Ihre neue
+        // Revision bräche sie sofort wieder ab.
+        #expect(c.roomDriveBlockingReason == RoomDrivePolicy.roomWritePendingReason)
+        let framesBefore = link.sentFrames.count
+        c.driveToRoom(id: "room-test")
+        #expect(c.roomDriveRequestState == .failed("Nicht gesendet: \(RoomDrivePolicy.roomWritePendingReason)"))
+        await link.settle()
+        #expect(link.sentFrames.count == framesBefore)
+
+        c.stop()
+        await link.finish()
+    }
+
+    @Test @MainActor
+    func aRoomDriveCutOffByAConnectionLossStaysUnknownUntilTheNextStatus() async throws {
+        let link = FakeMapLink()
+        let c = RobotMapController(seam: link.makeSeam())
+        defer { c.stop() }
+        let socket = try await link.connect(c)
+        try await link.deliverRoomDriveReady(on: socket)
+        let active: [String: Any] = ["type": "go_to_room", "room": "Testraum", "room_id": "room-test"]
+        let unknown = RoomDrivePolicy.roomEditLockedUnknownDriveReason
+        c.driveToRoom(id: "room-test")
+        await link.deliver(
+            try flowMissionFrame("running", active: active, message: "Noch 1.20 m bis zum Raumziel.", progress: 0.4),
+            on: socket
+        )
+        #expect(c.interruptedRoomDrive == nil)
+        guard case .driving = MapActionBarPolicy.content(flowBarInput(c, now: link.now)) else {
+            Issue.record("Erwartet: laufende Fahrt, war \(MapActionBarPolicy.content(flowBarInput(c, now: link.now)))")
+            return
+        }
+
+        // WLAN weg: aus der Fahrtzeile wird „Verbindung unterbrochen …“, nie
+        // „Noch kein Raum“.
+        c.urlSession(URLSession.shared, webSocketTask: socket, didCloseWith: .goingAway, reason: nil)
+        #expect(await eventually { !c.connectionIsUp })
+        #expect(c.missionStatus == nil && !c.roomDriveModeDetected)
+        let interrupted = try #require(c.interruptedRoomDrive)
+        #expect(interrupted.roomName == "Testraum")
+        #expect(!c.roomsAreKnown && c.displayedRooms.isEmpty)
+        #expect(c.roomEditDriveLockReason == unknown && c.roomEditBlockedReason == unknown)
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: link.now)) ==
+            .driveInterrupted(MapActionBarInterruptedDrive(roomName: "Testraum")))
+        // Ohne neue Verbindung bleibt das so, auch nach einer Minute.
+        link.now += 60
+        c.refreshLiveSignals()
+        #expect(c.interruptedRoomDrive == interrupted)
+
+        // Neue Verbindung: bis zum ersten Status unverändert.
+        c.retry()
+        let reopened = try await link.openLatestSocket(of: c)
+        #expect(c.interruptedRoomDrive == interrupted)
+        link.now += 1
+        c.refreshLiveSignals()
+        #expect(c.interruptedRoomDrive == interrupted)
+        // Der erste Status: In der Lücke angekommen – gemeldet, Sperre weg.
+        await link.deliver(
+            try flowMissionFrame("success", active: active, phase: "angekommen", message: "Raumziel erreicht.", progress: 1.0),
+            on: reopened
+        )
+        #expect(c.interruptedRoomDrive == nil)
+        let arrived = RoomDriveOutcome(
+            roomName: "Testraum", roomID: "room-test", result: .arrived,
+            message: "Raumziel erreicht.", finishedAt: link.now
+        )
+        #expect(c.roomDriveOutcome == arrived)
+        #expect(c.roomEditDriveLockReason == nil)
+
+        // Läuft die Fahrt beim Wiederverbinden noch: wieder die Fahrtzeile,
+        // kein Ende.
+        await link.deliver(try flowMissionFrame("running", active: active), on: reopened)
+        c.urlSession(URLSession.shared, webSocketTask: reopened, didCloseWith: .goingAway, reason: nil)
+        #expect(await eventually { !c.connectionIsUp })
+        #expect(c.interruptedRoomDrive == interrupted)
+        c.retry()
+        let third = try await link.openLatestSocket(of: c)
+        await link.deliver(try flowMissionFrame("running", active: active), on: third)
+        #expect(c.interruptedRoomDrive == nil)
+        #expect(c.roomDriveOutcome == arrived)
+        #expect(c.roomEditDriveLockReason == RoomDrivePolicy.roomEditLockedWhileDrivingReason)
+
+        // Neue Verbindung ganz ohne Missionsstatus (kein Raumfahrt-Betrieb):
+        // nach 5 s ab dem Öffnen vergessen, die Sperre fällt.
+        c.urlSession(URLSession.shared, webSocketTask: third, didCloseWith: .goingAway, reason: nil)
+        #expect(await eventually { !c.connectionIsUp })
+        #expect(c.interruptedRoomDrive == interrupted)
+        c.retry()
+        _ = try await link.openLatestSocket(of: c)
+        link.now += 4.9
+        c.refreshLiveSignals()
+        #expect(c.interruptedRoomDrive == interrupted)
+        link.now += 0.2
+        c.refreshLiveSignals()
+        #expect(c.interruptedRoomDrive == nil)
+        #expect(c.roomEditDriveLockReason == nil)
 
         c.stop()
         await link.finish()
@@ -937,12 +1122,14 @@ private func flowBarInput(
         cancelRequestPending: c.roomDriveSignals.cancelRequestPending,
         driveRequest: c.roomDriveRequestNotice,
         driveOutcome: c.roomDriveOutcome,
+        interruptedDrive: c.interruptedRoomDrive,
         writeFeedback: feedback,
+        roomsKnown: c.roomsAreKnown,
         hasRooms: !c.displayedRooms.isEmpty,
         selectedRoom: selected,
         selectedRoomGoalIssue: selected.flatMap { c.storedGoalIssue(for: $0) },
         selectedRoomDriveBlockingReason: selected.flatMap { c.roomDriveBlockingReason(for: $0) },
-        roomEditBlockedReason: c.canEditRooms ? nil : c.semanticBindingIssue
+        roomEditBlockedReason: c.roomEditBlockedReason
     )
 }
 

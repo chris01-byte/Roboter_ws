@@ -1761,10 +1761,15 @@ struct RoomDriveSignals: Equatable {
     var driveRequestPending: Bool
     var cancelRequestPending: Bool
     /// Punkt von Amadeus, wie die Karte ihn zeigt (`.hidden`, solange keine
-    /// frische Position da ist). Steht Amadeus damit schon am Fahrziel eines
-    /// Raums, ist „Hinfahren“ zu diesem Raum gesperrt
-    /// (`RoomDrivePolicy.alreadyAtGoalReason`).
+    /// frische Position da ist). „Hinfahren“ braucht einen frischen,
+    /// bestätigten Punkt (`RoomDrivePolicy.robotPoseBlockingReason`); steht
+    /// Amadeus damit schon am Fahrziel eines Raums, ist „Hinfahren“ zu diesem
+    /// Raum gesperrt (`RoomDrivePolicy.alreadyAtGoalReason`).
     var robotPoseMarker: RobotPoseMarkerState = .hidden
+    /// Eine eigene Raumänderung (`upsert_room`, `delete_room`) wartet auf
+    /// die Bestätigung des Raumspeichers. Ihre neue Revision bräche eine eben
+    /// gestartete Raumfahrt ab.
+    var roomWritePending = false
 }
 
 /// Ergebnis einer eigenen Anfrage an den mission_manager, gelesen aus
@@ -1833,7 +1838,8 @@ enum RoomDrivePolicy {
     /// Warum „Hinfahren“ gerade gesperrt ist, ohne Raumbezug, oder `nil`:
     /// verbunden, NOT-AUS frisch und frei, Standort frisch bestätigt,
     /// frischer Missionsstatus ohne laufende Mission, keine eigene Anfrage
-    /// offen.
+    /// und keine eigene Raumänderung offen, dazu ein frischer, bestätigter
+    /// Punkt von Amadeus auf der Live-Karte (`robotPoseBlockingReason`).
     static func blockingReason(_ signals: RoomDriveSignals) -> String? {
         guard signals.connectionUp else {
             return "Keine Verbindung zu Amadeus."
@@ -1859,7 +1865,34 @@ enum RoomDrivePolicy {
         guard !signals.driveRequestPending else {
             return "Auftrag gesendet – warte auf Bestätigung."
         }
-        return nil
+        guard !signals.roomWritePending else {
+            return roomWritePendingReason
+        }
+        return robotPoseBlockingReason(signals.robotPoseMarker)
+    }
+
+    /// Eine eigene Raumänderung wartet noch auf den Raumspeicher. Käme ihre
+    /// neue Revision erst nach dem Start an, bräche der mission_manager die
+    /// Fahrt ab („Kartenfingerprint oder Revision hat sich geaendert“).
+    static let roomWritePendingReason = "Ein Raum wird gerade gespeichert – erst danach hinfahren."
+
+    /// „Hinfahren“ braucht eine frische, bestätigte Position von Amadeus auf
+    /// der Live-Karte (`.visible(_, .confirmed)`): Nur mit ihr lässt sich
+    /// prüfen, ob Amadeus schon am Fahrziel steht. Ohne sie (veraltete
+    /// Position, anderer Frame, außerhalb der Karte) liefe die Sperre „schon
+    /// am Fahrziel“ ins Leere; Nav2 meldete womöglich sofort „erreicht“, und
+    /// nichts führe (K-6b). Deshalb fail-closed: ohne Punkt gesperrt.
+    static func robotPoseBlockingReason(_ marker: RobotPoseMarkerState) -> String? {
+        switch marker {
+        case .visible(_, .confirmed):
+            return nil
+        case .visible:
+            return "Standort nicht bestätigt."
+        case .outsideMap:
+            return "Die Position von Amadeus liegt außerhalb der Karte."
+        case .hidden:
+            return "Keine aktuelle Position von Amadeus."
+        }
     }
 
     /// Wie `blockingReason(_:)`, dazu der Raum: Er braucht ein Fahrziel, das
@@ -1897,7 +1930,8 @@ enum RoomDrivePolicy {
 
     /// Steht Amadeus schon am Fahrziel? Nur mit frischer, bestätigter
     /// Position (`.visible(_, .confirmed)`); ohne frische Position
-    /// (`.hidden`), ohne Bestätigung oder außerhalb der Karte: nein. Gerechnet
+    /// (`.hidden`), ohne Bestätigung oder außerhalb der Karte: nein – dann
+    /// sperrt „Hinfahren“ schon `robotPoseBlockingReason`. Gerechnet
     /// wie im SimpleGoalChecker: Abstand höchstens 0,15 m und kürzester
     /// Winkelabstand höchstens 0,40 rad (auch über ±π hinweg).
     static func isAlreadyAtGoal(
@@ -1945,6 +1979,39 @@ enum RoomDrivePolicy {
             status.cancelPending != true &&
             !signals.cancelRequestPending
     }
+
+    /// Der Status meldet eine laufende Raumfahrt (`running` mit
+    /// `go_to_room`); auch ein veralteter Status zählt.
+    static func isRunningRoomDrive(_ status: MissionStatus?) -> Bool {
+        status?.state == "running" && status?.activeCommand?.type == "go_to_room"
+    }
+
+    /// Jede Änderung der Raumbeschriftung (neue Revision) bricht eine
+    /// laufende Raumfahrt ab: Der mission_manager meldet dann
+    /// „Kartenfingerprint oder Revision hat sich geaendert“ und bricht die
+    /// Nav2-Fahrt ab. Räume und Fahrziele sind deshalb gesperrt, solange der
+    /// letzte Status (auch veraltet) eine laufende Raumfahrt meldet, eine
+    /// eigene „Hinfahren“-Anfrage offen ist oder nach einem Verbindungsende
+    /// unbekannt ist, ob Amadeus fährt (`driveStateUnknown`). Andere
+    /// Aufträge bricht eine Raumänderung nicht ab; sie sperren nichts.
+    static func roomEditLockReason(
+        missionStatus: MissionStatus?,
+        driveRequestPending: Bool,
+        driveStateUnknown: Bool
+    ) -> String? {
+        if driveStateUnknown {
+            return roomEditLockedUnknownDriveReason
+        }
+        if driveRequestPending || isRunningRoomDrive(missionStatus) {
+            return roomEditLockedWhileDrivingReason
+        }
+        return nil
+    }
+
+    static let roomEditLockedWhileDrivingReason =
+        "Während einer Raumfahrt sind Räume und Fahrziele gesperrt: Eine Änderung würde die Fahrt abbrechen."
+    static let roomEditLockedUnknownDriveReason =
+        "Ob Amadeus fährt, ist unbekannt. Räume und Fahrziele bleiben gesperrt, bis wieder ein Status kommt."
 
     /// Angenommen ist der Auftrag, wenn der Status ihn als aktiven Auftrag
     /// laufen lässt oder ihn neu beendet meldet (nicht schon vor dem Senden
@@ -2247,10 +2314,17 @@ struct RoomDriveOutcome: Equatable, Sendable {
 /// meldet das Ende einer Raumfahrt genau einmal: wenn ein Status `success`,
 /// `failed` oder `canceled` für einen `go_to_room` meldet und der Status davor
 /// anders aussah (Zustand oder Auftrag). Meist ist das der Übergang aus
-/// `running`; ein kurzes `running`, das die App nicht empfangen hat (Status
-/// mit queue_length 1), zählt ebenso. Wiederholte gleiche Status melden nichts
-/// neu, andere Aufträge (Erkunden, Greifen) nie. Der erste Status einer
-/// Verbindung meldet nie ein Ende: wann es war, ist dann unbekannt.
+/// `running`. Ein kurzes `running`, das die App nicht empfangen hat (Status
+/// mit queue_length 1), wird nur bemerkt, wenn der Status davor anders aussah
+/// (z. B. `idle` oder eine Fahrt in einen anderen Raum). Grenze: Endet eine
+/// zweite Fahrt in denselben Raum genauso wie die vorige und kam ihr
+/// `running` nicht an, meldet er nichts – der Status trägt keine Kennung der
+/// Fahrt (dieselbe Grenze hat `RoomDrivePolicy.outcome`). Den häufigsten
+/// Fall, Amadeus steht schon am Ziel, sperrt `RoomDrivePolicy` vorher.
+/// Wiederholte gleiche Status melden nichts neu, andere Aufträge (Erkunden,
+/// Greifen) nie. Der erste Status einer Verbindung meldet kein Ende (wann es
+/// war, ist unbekannt), außer nach einer unterbrochenen Raumfahrt
+/// (`resume(after:)`).
 struct RoomDriveOutcomeTracker: Equatable, Sendable {
     private struct Observation: Equatable, Sendable {
         let state: String?
@@ -2260,6 +2334,19 @@ struct RoomDriveOutcomeTracker: Equatable, Sendable {
     private var last: Observation?
 
     init() {}
+
+    /// Nach einer unterbrochenen Raumfahrt (`InterruptedRoomDrive`): Der
+    /// erste Status der neuen Verbindung wird mit dem letzten Status vor der
+    /// Lücke verglichen, als wäre die Verbindung nie abgebrochen. So wird ein
+    /// Ende in der Lücke noch gemeldet (lief die Fahrt, oder meldet der
+    /// Roboter nach einer unbestätigten Anfrage ein anderes Ende als
+    /// vorher), ein schon vorher gemeldetes Ende aber nicht noch einmal. Wirkt
+    /// nur vor dem ersten Status dieser Verbindung und nur, wenn vor der
+    /// Lücke ein Status ankam.
+    mutating func resume(after interrupted: InterruptedRoomDrive) {
+        guard last == nil, interrupted.lastState != nil else { return }
+        last = Observation(state: interrupted.lastState, command: interrupted.lastCommand)
+    }
 
     mutating func observe(_ status: MissionStatus, at now: Date) -> RoomDriveOutcome? {
         let current = Observation(state: status.state, command: status.activeCommand)
@@ -2279,6 +2366,58 @@ struct RoomDriveOutcomeTracker: Equatable, Sendable {
             message: MapActionBarPolicy.trimmed(status.message),
             finishedAt: now
         )
+    }
+}
+
+/// Raumfahrt, deren Stand mit dem Ende einer Kartenverbindung unbekannt
+/// wurde: Der letzte Status meldete sie als laufend (`running` mit
+/// `go_to_room`, auch veraltet), oder eine eigene „Hinfahren“-Anfrage war
+/// noch unbestätigt (der Roboter kann sie angenommen haben). Ob Amadeus
+/// fährt, ist unbekannt, bis eine neue Verbindung einen gültigen
+/// Missionsstatus liefert; bis dahin zeigt die Kartenleiste das, und Räume
+/// bleiben gesperrt.
+struct InterruptedRoomDrive: Equatable, Sendable {
+    /// Der Raumauftrag (Name für die Kartenleiste).
+    let command: RobotCommand
+    /// Letzter Missionsstatus, den die App vor der Lücke empfing (Zustand
+    /// und Auftrag). Mit ihm vergleicht `RoomDriveOutcomeTracker` den ersten
+    /// Status der neuen Verbindung (`resume(after:)`), als wäre die
+    /// Verbindung nie abgebrochen.
+    let lastState: String?
+    let lastCommand: RobotCommand?
+
+    /// Beim Verbindungsende aus dem letzten Missionsstatus und einer noch
+    /// unbestätigten eigenen „Hinfahren“-Anfrage; `nil`, wenn weder eine
+    /// Raumfahrt lief noch eine solche Anfrage offen war.
+    init?(lastStatus: MissionStatus?, unconfirmedDrive: RobotCommand? = nil) {
+        if RoomDrivePolicy.isRunningRoomDrive(lastStatus), let command = lastStatus?.activeCommand {
+            self.command = command
+        } else if let command = unconfirmedDrive, command.type == "go_to_room" {
+            self.command = command
+        } else {
+            return nil
+        }
+        lastState = lastStatus?.state
+        lastCommand = lastStatus?.activeCommand
+    }
+
+    var roomName: String { MapActionBarPolicy.roomName(of: command) }
+
+    /// Liefert eine neu geöffnete Verbindung so lange gar keinen
+    /// Missionsstatus, läuft dort kein Raumfahrt-Betrieb mehr (der Status
+    /// kommt sonst alle 0,2 s, gespeichert für neue Abonnenten); die
+    /// unterbrochene Fahrt wird dann nicht mehr gezeigt.
+    static let forgetInterval: TimeInterval = 5
+
+    /// Ohne offene Verbindung nie; mit Missionsstatus (gültig oder nicht)
+    /// auf der neuen Verbindung nie.
+    static func shouldForget(
+        missionStatusSeen: Bool,
+        connectionOpenedAt: Date?,
+        now: Date
+    ) -> Bool {
+        guard !missionStatusSeen, let openedAt = connectionOpenedAt else { return false }
+        return now.timeIntervalSince(openedAt) > forgetInterval
     }
 }
 
@@ -2442,6 +2581,18 @@ enum MapEditorStep: Equatable, Sendable {
     /// Fahrziel auf der Karte wählen: für einen gespeicherten Raum oder in
     /// Schritt 3 eines neuen Raums (`isNewRoom`).
     case choosingGoal(roomName: String, isNewRoom: Bool, pointChosen: Bool)
+
+    /// Kurzer Name der offenen Bearbeitung (für „pausiert“); `nil` ohne Editor.
+    var title: String? {
+        switch self {
+        case .none:
+            return nil
+        case .drawingRoom, .namingRoom:
+            return "Neuer Raum"
+        case let .choosingGoal(roomName, isNewRoom, _):
+            return isNewRoom ? "Neuer Raum „\(roomName)“" : "Fahrziel für „\(roomName)“"
+        }
+    }
 }
 
 /// a. Raumfahrt läuft.
@@ -2466,6 +2617,10 @@ struct MapActionBarDrive: Equatable, Sendable {
     let cancel: Cancel
     /// Problem der eigenen Anfrage während der Fahrt (z. B. Abbruch abgelehnt).
     let requestProblem: String?
+    /// Offener Raumeditor (`MapEditorStep.title`): Während der Fahrt ist er
+    /// pausiert – Tippen auf die Karte ändert nichts, gespeichert wird
+    /// nichts; „Verwerfen“ beendet ihn. `nil`: kein Editor offen.
+    var pausedEditor: String? = nil
 
     var title: String {
         message.isEmpty ? "Fährt zu „\(roomName)“" : "Fährt zu „\(roomName)“ – \(message)"
@@ -2485,14 +2640,39 @@ struct MapActionBarDrive: Equatable, Sendable {
     static let staleNote = "Kein aktueller Status – ob Amadeus noch fährt, ist unbekannt."
 }
 
-/// Neuer Raum, Schritt 1, in der Kartenleiste.
+/// a. Die Kartenverbindung brach während einer Raumfahrt (oder vor der
+/// Bestätigung von „Hinfahren“) ab; ob Amadeus fährt, ist unbekannt, bis eine
+/// neue Verbindung einen Status liefert.
+struct MapActionBarInterruptedDrive: Equatable, Sendable {
+    let roomName: String
+    /// Problem der eigenen Anfrage (z. B. Abbruch unbestätigt), solange zu zeigen.
+    var requestProblem: String? = nil
+    /// Offener Raumeditor, pausiert wie während der Fahrt (`MapEditorStep.title`).
+    var pausedEditor: String? = nil
+
+    var title: String {
+        "Verbindung unterbrochen – ob Amadeus zu „\(roomName)“ fährt, ist unbekannt."
+    }
+
+    static let emergencyNote = "Im Notfall: Not-Halt am Roboter."
+}
+
+/// Kurze Meldung der Kartenleiste mit Zeitpunkt (Uhr der App), z. B. warum
+/// ein offener Raumentwurf verworfen wurde.
+struct MapActionBarNotice: Equatable, Sendable {
+    let text: String
+    let at: Date
+}
+
+/// Neuer Raum, Schritt 1, in der Kartenleiste (mit „Abbrechen“,
+/// „Rückgängig“ und „Weiter“).
 struct MapActionBarDrawing: Equatable, Sendable {
     let pointCount: Int
     let error: String?
 
     static let title = "Neuer Raum: Fläche markieren"
     static let instruction = "Tippe die Ecken des Raums der Reihe nach auf der Karte an, "
-        + "mindestens drei. Danach oben unter „Räume“ auf „Weiter“."
+        + "mindestens drei. Danach „Weiter“."
 
     var countText: String {
         switch pointCount {
@@ -2578,6 +2758,8 @@ struct MapActionBarRoom: Equatable, Sendable {
 enum MapActionBarContent: Equatable, Sendable {
     /// a. Raumfahrt läuft (oder der letzte, veraltete Status meldet sie).
     case driving(MapActionBarDrive)
+    /// a. Die Verbindung brach während einer Raumfahrt ab; Stand unbekannt.
+    case driveInterrupted(MapActionBarInterruptedDrive)
     /// Eigene Fahrt-Anfrage: offen, oder ihr Problem (10 s).
     case driveRequest(MapDriveRequestNotice)
     /// b. Fahrt eben beendet (10 s).
@@ -2586,6 +2768,9 @@ enum MapActionBarContent: Equatable, Sendable {
     case writing(MapWriteFeedback)
     /// d. Ergebnis des Speicherns (5 s).
     case writeResult(MapWriteFeedback)
+    /// Meldung zum Raumeditor (10 s), z. B. Entwurf verworfen, weil sich die
+    /// Kartenbasis geändert hat.
+    case notice(String)
     /// e. Neuer Raum, Schritt 1.
     case drawingRoom(MapActionBarDrawing)
     /// e. Neuer Raum, Schritt 2 (Name oben).
@@ -2612,13 +2797,22 @@ struct MapActionBarInput {
     var cancelRequestPending = false
     var driveRequest: MapDriveRequestNotice? = nil
     var driveOutcome: RoomDriveOutcome? = nil
+    /// Raumfahrt, die beim letzten Verbindungsende lief oder unbestätigt
+    /// angefragt war (Stand unbekannt).
+    var interruptedDrive: InterruptedRoomDrive? = nil
     var writeFeedback: MapWriteFeedback? = nil
     /// Letzte Handlung an Karte, Kartenleiste oder Raumliste; ältere
     /// Meldungen gelten damit als gesehen.
     var noticesDismissedAt: Date? = nil
+    /// Meldung zum Raumeditor (z. B. Entwurf verworfen), 10 s.
+    var editorNotice: MapActionBarNotice? = nil
     var editor: MapEditorStep = .none
     /// Grund des letzten ungültigen Tippens oder Speicherns im Editor.
     var editorError: String? = nil
+    /// Die angezeigten Räume sind die Raumbeschriftung der Live-Karte. Sonst
+    /// ist die Liste leer, weil Live-Karte und Raumbeschriftung (noch) nicht
+    /// zusammenpassen – nicht, weil es keine Räume gäbe.
+    var roomsKnown = true
     var hasRooms = true
     var selectedRoom: SemanticRoom? = nil
     /// `storedGoalIssue` des gewählten Raums.
@@ -2633,29 +2827,44 @@ struct MapActionBarInput {
 /// Entscheidet, was die Kartenleiste zeigt, in dieser Rangfolge:
 /// a. laufende Raumfahrt (frischer Status `running` mit `go_to_room`; ist er
 ///    veraltet, dieselbe Zeile mit dem Hinweis, dass der Stand unbekannt ist,
-///    denn „Fahrt abbrechen“ bleibt dann möglich),
+///    denn „Fahrt abbrechen“ bleibt dann möglich), sonst eine beim
+///    Verbindungsende unterbrochene Raumfahrt (Stand unbekannt). Ein offener
+///    Raumeditor ist währenddessen pausiert und steht als Zeile mit
+///    „Verwerfen“ darunter;
 ///    danach die eigene Fahrt-Anfrage (offen; Problem 10 s),
 /// b. eben beendete Fahrt (10 s),
 /// c. Fahrziel oder Raum wird gespeichert,
 /// d. Ergebnis des Speicherns (5 s),
+///    danach eine Meldung zum Raumeditor (10 s, z. B. Entwurf verworfen),
 /// e. Raumeditor (Fläche, Name, Fahrziel wählen),
 /// f. angetippter Raum,
 /// g. Hinweis.
-/// Zeitlich begrenzte Meldungen (b, d, Problem der Anfrage) verschwinden auch,
-/// sobald der Mensch danach wieder etwas an Karte, Kartenleiste oder
-/// Raumliste tut (`noticesDismissedAt`).
+/// Zeitlich begrenzte Meldungen (b, d, Problem der Anfrage, Meldung zum
+/// Editor) verschwinden auch, sobald der Mensch danach wieder etwas an Karte,
+/// Kartenleiste oder Raumliste tut (`noticesDismissedAt`).
 enum MapActionBarPolicy {
     static let driveNoticeSeconds: TimeInterval = 10
     static let writeResultSeconds: TimeInterval = 5
+    static let editorNoticeSeconds: TimeInterval = 10
 
     static let hintRoomDrive = "Raum auf der Karte antippen: Fahrziel setzen oder hinfahren."
     static let hintRooms = "Raum auf der Karte antippen, um sein Fahrziel zu setzen."
     static let hintNoRooms = "Noch kein Raum auf dieser Karte. Lege oben unter „Räume“ einen an."
-    /// Ohne Räume, wenn Räume gerade nicht angelegt werden können (z. B.
-    /// Karte nicht live); der Grund steht oben unter „Räume“.
+    /// Ohne Räume, wenn Räume gerade nicht angelegt werden können (z. B. die
+    /// Raumbeschriftung ist nicht zum Bearbeiten freigegeben); der Grund steht
+    /// oben unter „Räume“.
     static let hintNoRoomsLocked = "Noch kein Raum auf dieser Karte."
+    /// Live-Karte und Raumbeschriftung passen (noch) nicht zusammen, z. B.
+    /// nach einem Verbindungsende oder beim Start mit dem Offline-Stand: Ob
+    /// es Räume gibt, ist dann unbekannt.
+    static let hintRoomsUnknown = "Räume erscheinen, sobald Live-Karte und Raumbeschriftung da sind."
     static let namingRoomText = "Fläche markiert. Gib oben unter „Räume“ den Namen ein, dann "
         + "„Nur Fläche speichern“ oder „Fahrziel hinzufügen“."
+
+    /// Zeile für einen offenen Raumeditor während einer Raumfahrt.
+    static func pausedEditorText(_ title: String) -> String {
+        "\(title): pausiert, bis die Fahrt endet."
+    }
 
     /// Ist eine Meldung von `at` jetzt noch zu zeigen? Höchstens `seconds`
     /// lang und nur, solange der Mensch seitdem nichts Neues getan hat.
@@ -2677,9 +2886,8 @@ enum MapActionBarPolicy {
 
         // a. Raumfahrt läuft.
         if let status = input.missionStatus,
-           status.state == "running",
-           let command = status.activeCommand,
-           command.type == "go_to_room" {
+           RoomDrivePolicy.isRunningRoomDrive(status),
+           let command = status.activeCommand {
             let progress = status.progress.flatMap { value in
                 value.isFinite && value > 0 ? min(1, value) : nil
             }
@@ -2698,7 +2906,18 @@ enum MapActionBarPolicy {
                 isStale: !input.missionStatusIsFresh,
                 canCancel: input.canCancelDrive,
                 cancel: cancel,
-                requestProblem: requestProblem
+                requestProblem: requestProblem,
+                pausedEditor: input.editor.title
+            ))
+        }
+
+        // a. Verbindung während einer Raumfahrt unterbrochen: Stand unbekannt,
+        // bis eine neue Verbindung einen Status liefert.
+        if input.missionStatus == nil, let interrupted = input.interruptedDrive {
+            return .driveInterrupted(MapActionBarInterruptedDrive(
+                roomName: interrupted.roomName,
+                requestProblem: requestProblem,
+                pausedEditor: input.editor.title
             ))
         }
 
@@ -2739,6 +2958,17 @@ enum MapActionBarPolicy {
                ) {
                 return .writeResult(feedback)
             }
+        }
+
+        // Meldung zum Raumeditor (z. B. Entwurf verworfen).
+        if let notice = input.editorNotice,
+           isShowing(
+               noticeAt: notice.at,
+               for: editorNoticeSeconds,
+               now: input.now,
+               dismissedAt: input.noticesDismissedAt
+           ) {
+            return .notice(notice.text)
         }
 
         // e. Raumeditor.
@@ -2785,7 +3015,14 @@ enum MapActionBarPolicy {
             ))
         }
 
-        // g. Hinweis.
+        // g. Hinweis. Passen Live-Karte und Raumbeschriftung nicht zusammen,
+        // ist unbekannt, ob es Räume gibt: nie „Noch kein Raum“ behaupten.
+        if !input.roomsKnown {
+            guard let reason = input.roomEditBlockedReason else {
+                return .hint(hintRoomsUnknown)
+            }
+            return .hint("\(hintRoomsUnknown) \(reason)")
+        }
         if !input.hasRooms {
             return .hint(input.roomEditBlockedReason == nil ? hintNoRooms : hintNoRoomsLocked)
         }
