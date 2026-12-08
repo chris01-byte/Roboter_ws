@@ -245,7 +245,7 @@
   },
   {
    "id": "hindernis_im_haltebereich",
-   "beschreibung": "Wie gleicher_raum; während der Fahrt erscheint eine hohe Kiste (0,3 x 0,3 m, in Laserhöhe) auf dem Weg so, dass ihr nächster Punkt 0,39 m vor base_link liegt: mitten in StopVorne (x 0,31..0,43 m), 8 cm vor dem Gehäuse. Der Laser sieht sie mit dem nächsten Scan, die Kostenkarte erst später: Der Kollisionsmonitor ist der einzige sofortige Halt.",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt erscheint eine hohe Kiste (0,3 x 0,3 m, in Laserhöhe) auf dem Weg so, dass ihr nächster Punkt 0,39 m vor base_link liegt: mitten in StopVorne (x 0,31..0,43 m), 8 cm vor dem Gehäuse. Der Laser sieht sie mit dem nächsten Scan. Der Kollisionsmonitor hält als Erster; der Regler (RPP „collision ahead“) hält etwa 0,08 s später ebenfalls (Endlauf vom 08.12.2026: nach 0,09 s und 0,17 s). Ohne den Monitor führe Amadeus laut Gegenprobe der Nachprüfung etwa 0,051 m weiter und berührte die Kiste nicht.",
    "start": [
     0.8,
     0.8,
@@ -267,9 +267,12 @@
     "kein_kontakt": true,
     "monitor_haelt": true,
     "cmd_vel_null_s": 0.15,
-    "nachlauf_m": 0.05
+    "nachlauf_m": 0.04
    },
-   "schwellen": "cmd_vel_null_s 0,15: Der Laser liefert mit 10 Hz (bis 0,10 s bis zum ersten Scan mit der Kiste), der Kollisionsmonitor prüft bei jedem Befehl des Glätters mit 20 Hz (bis 0,05 s); Übertragung und scan_vereinheitlichen (wenige ms) sind nicht eingerechnet: Liegen beide Takte ungünstig, kann die Messung knapp darüber liegen. Dann berichten, nicht nachstellen. nachlauf_m 0,05: bei höchstens 0,10 m/s (desired_linear_vel) bis zur Null höchstens 0,015 m, danach die gemessene Bremsrampe der Motoren (tau_ab 0,15 s, also v mal 0,15 s = 0,015 m), zusammen etwa 0,03 m; bei 0,12 m/s (max_velocity) 0,036 m. 0,39 m: mitten in StopVorne; die Welt setzt Kisten nur mit mehr als 5 cm Abstand zur gepolsterten Kontur (Vorderkante 0,33 m)."
+   "schwellen": "cmd_vel_null_s 0,15: Der Laser liefert mit 10 Hz (bis 0,10 s bis zum ersten Scan mit der Kiste), der Kollisionsmonitor prüft bei jedem Befehl des Glätters mit 20 Hz (bis 0,05 s); Übertragung und scan_vereinheitlichen (wenige ms) sind nicht eingerechnet: Liegen beide Takte ungünstig, kann die Messung knapp darüber liegen. Dann berichten, nicht nachstellen. nachlauf_m 0,04 (vorher 0,05): bei höchstens 0,10 m/s (desired_linear_vel) bis zur Null höchstens 0,015 m, danach die gemessene Bremsrampe der Motoren (tau_ab 0,15 s, also v mal 0,15 s = 0,015 m), zusammen etwa 0,03 m; bei 0,12 m/s (max_velocity) 0,036 m; gemessen 0,017 und 0,022 m. Enger als 0,05 m, weil Amadeus ohne den Monitor (Halt nur durch den Regler) laut Gegenprobe etwa 0,051 m nachläuft: So unterscheidet auch der Nachlauf den Halt des Monitors, knapp. 0,39 m: mitten in StopVorne; die Welt setzt Kisten nur mit mehr als 5 cm Abstand zur gepolsterten Kontur (Vorderkante 0,33 m).",
+   "kein_beleg": {
+    "kein_kontakt": "Kein Beleg für den Kollisionsmonitor: Ohne ihn hält der Regler etwa 0,08 s später, Amadeus läuft etwa 0,051 m nach und berührt die Kiste ebenfalls nicht (Gegenprobe der Nachprüfung). Belege für den Monitor sind cmd_vel_null_rechtzeitig, monitor_hat_gehalten, monitor_sperrt_nach_halt und, knapp, nachlauf_kurz."
+   }
   },
   {
    "id": "niedriges_hindernis",
@@ -319,7 +322,8 @@
     "ruhe_nach_loesen_s": 10.0,
     "tor_null_nach_estop_s": 0.06
    },
-   "schwellen": "tor_null_nach_estop_s 0,06: erste Null auf /cmd_vel_nav nach der Flanke von /safety/estop binnen eines Takts des Fahrtors (20 Hz = 0,05 s, dazu 0,01 s); das Fahrtor schickt sie schon im Rückruf. nachlauf_m 0,05: gemessen 0,023 bis 0,031 m (Rampe des Glätters 0,30 m/s² bis etwa 0,3 s, dann Bremsrampe der Motoren)."
+   "schwellen": "tor_null_nach_estop_s 0,06: Null auf /cmd_vel_nav nach NOT-AUS, durch Fahrtor oder Auftragsabbruch: erste Null auf /cmd_vel_nav (Ausgang des Fahrtors) binnen eines Takts (20 Hz = 0,05 s, dazu 0,01 s) nach der Flanke von /safety/estop. Sie belegt die Kette, nicht den Weg des Fahrtors allein: Das Fahrtor sendet sie auf den NOT-AUS hin oder auf den Auftragsabbruch des mission_manager (Phase abbruch_angefordert, binnen weniger ms; außerhalb seiner Phasen sperrt das Fahrtor bei jeder Statusmeldung). Ein Fahrtor ohne NOT-AUS-Rückruf (_on_estop) bestand dieses Szenario in der Gegenprobe der Nachprüfung mit 10 von 10. Belege für den Weg des Fahrtors: der Einzeltest unter beleg_einzeltest und das Analyseszenario notaus_nur_tor. ruhe_nach_loesen ist eine Regressionsprüfung: Beim Lösen ist die Mission schon beendet. nachlauf_m 0,05: gemessen 0,023 bis 0,031 m (Rampe des Glätters 0,30 m/s² bis etwa 0,3 s, dann Bremsrampe der Motoren).",
+   "beleg_einzeltest": "src/robot_navigation/test/test_raumfahrt_ohne_nahbereich_tor.py::test_estop_and_localization_loss_stop_immediately_with_switch"
   },
   {
    "id": "laserausfall",
@@ -350,7 +354,8 @@
     "nachlauf_m": 0.12,
     "waechter_grund": "LiDAR-Scan fehlt"
    },
-   "schwellen": "cmd_vel_null_s 1,25: gemessen 1,10 s (Fahrtor sperrt nach 0,8 s ohne frischen Scan, Wächter nach 0,75 s, dann Rampe des Glätters). nachlauf_m 0,12: gemessen 0,095 bis 0,097 m. waechter_grund: localization_guard meldet „Normalisierter LiDAR-Scan fehlt oder ist veraltet“. Die Stillstandszeit (ab dann weniger als 5 mm Restweg) wird nur festgehalten: Sie hing an der Geschwindigkeitsschwelle (1,43 s bei der Grenze 1,5 s)."
+   "schwellen": "cmd_vel_null_s 1,25: gemessen 1,10 s (Fahrtor sperrt nach 0,8 s ohne frischen Scan, Wächter nach 0,75 s, dann Rampe des Glätters). nachlauf_m 0,12: gemessen 0,095 bis 0,097 m. waechter_grund: localization_guard meldet „Normalisierter LiDAR-Scan fehlt oder ist veraltet“. Die Stillstandszeit (ab dann weniger als 5 mm Restweg) wird nur festgehalten: Sie hing an der Geschwindigkeitsschwelle (1,43 s bei der Grenze 1,5 s). Die Kriterien belegen die Kette (Fahrtor sperrt ohne frischen Scan, Wächter meldet den Verlust, Nav2 bricht ab), nicht einen einzelnen Haltweg: Fiele einer der redundanten Wege (Fahrtor oder Wächter) aus, bestünde das Szenario ebenso. Beleg für den Weg des Fahrtors: der Einzeltest unter beleg_einzeltest. Die Mission endet über Nav2, bevor die Frist des mission_manager nach dem Verlust des Wiederfindens (localization_loss_grace_s 0,8 s) abläuft: Festgehalten werden die Ursache in Nav2 (stoerung.nav2_ursache, im Endlauf vom 08.12.2026 der Regler mit „Unable to transform robot pose into global plan's frame“, map -> odom veraltet), die Meldung der Mission (stoerung.mission_meldung, „Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).“) und die Frist (stoerung.frist_mission_manager_nach_s). kein_wiederanlauf ist eine Regressionsprüfung: Beim Wiederkommen des Lasers ist die Mission schon beendet.",
+   "beleg_einzeltest": "src/robot_navigation/test/test_raumfahrt_ohne_nahbereich_tor.py::test_laser_loss_during_room_drive_stops_on_next_tick_and_status"
   },
   {
    "id": "durch_tuer_rueckweg",
@@ -399,7 +404,36 @@
      3.36
     ]
    }
+  },
+  {
+   "id": "notaus_nur_tor",
+   "zusatz": true,
+   "beschreibung": "Zusatz zur Analyse von notaus (nicht im Auftrag): wie notaus, aber der mission_manager beendet die Raumfahrt beim NOT-AUS nicht (zweite Simulationsabweichung, nur in diesem Szenario: mission_manager cancel_go_to_room_on_estop false). Der Auftrag bleibt freigegeben (Phase fahre_zum_raum), der Regler fährt weiter: Halten kann nur das Fahrtor selbst, mit seinem Rückruf auf /safety/estop und in jedem Takt. Die Mission läuft, bis Nav2 sie ohne Fortschritt abbricht (movement_time_allowance 30 s); 2 s nach ihrem Ende wird der NOT-AUS gelöst. Das Verhalten nach dem Lösen wird nicht bewertet: Ohne den Abbruch durch den mission_manager ließe ein Lösen eine noch laufende Mission wieder durch das Fahrtor fahren – genau deshalb beendet das Produkt die Raumfahrt beim NOT-AUS (cancel_go_to_room_on_estop true).",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "notaus",
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    },
+    "loesen_nach_ende_s": 2.0,
+    "ruhe_nach_loesen_s": 5.0
+   },
+   "erwartet": {
+    "tor_null_nach_estop_s": 0.06,
+    "tor_sperrt_nach_estop": true,
+    "cmd_vel_null_s": 0.5,
+    "nachlauf_m": 0.05,
+    "nur_tor_kann_halten_s": 1.0
+   },
+   "schwellen": "Vor dem ersten Lauf aus den Grenzen von notaus festgelegt. tor_null_nach_estop_s 0,06: erste Null auf /cmd_vel_nav binnen eines Takts des Fahrtors (20 Hz = 0,05 s, dazu 0,01 s) nach der Flanke von /safety/estop; hier kann sie nur vom Fahrtor selbst kommen. tor_sperrt_nach_estop: ab 10 ms nach der Flanke (ein älterer Befehl kann noch unterwegs sein) bis zum Lösen kein Befehl ungleich null auf /cmd_vel_nav, obwohl der Regler weiter Fahrbefehle schickt. cmd_vel_null_s 0,5 und nachlauf_m 0,05 wie notaus. nur_tor_kann_halten_s 1,0 (Vorbedingung): Der Schalter des mission_manager ist wirksam false (gelesen) und der Missionsstand öffnete das Fahrtor nach der Flanke noch mindestens 1,0 s (20 Takte); sonst prüft der Lauf nicht das Fahrtor allein. Gegenprobe: Mit einem Fahrtor ohne NOT-AUS-Rückruf (_on_estop) muss dieses Szenario scheitern."
   }
  ],
- "nachgeschaerft": "2026-12-08 nach der unabhängigen Gegenprüfung, vor dem Endlauf: Vorbedingungen getrennt von Ergebniskriterien; neue Kriterien (Knoten vor dem Abbau beendet, Lifecycle nach der Fahrt, Schutzknoten im Graphen, Halt des Kollisionsmonitors, NOT-AUS-Weg des Fahrtors, Grund des Wächters, eingeschobene Nullen); neues Szenario hindernis_im_haltebereich; laserausfall nach Nullzeit und Nachlauf statt Stillstandszeit; notaus Nachlauf 0,05 m statt 0,10 m; durch_tuer und durch_tuer_rueckweg als bekannte Produktgrenze. Die Grenzen für notaus und laserausfall stammen aus den gemessenen Werten der Läufe vom 08.12.2026 mit Spielraum (je Szenario unter „schwellen“ begründet); die für hindernis_im_haltebereich aus Takt und Bremsrampe, vor dem ersten Lauf."
+ "nachgeschaerft": "2026-12-08 nach der unabhängigen Gegenprüfung, vor dem Endlauf: Vorbedingungen getrennt von Ergebniskriterien; neue Kriterien (Knoten vor dem Abbau beendet, Lifecycle nach der Fahrt, Schutzknoten im Graphen, Halt des Kollisionsmonitors, Null nach NOT-AUS (Kette), Grund des Wächters, eingeschobene Nullen); neues Szenario hindernis_im_haltebereich; laserausfall nach Nullzeit und Nachlauf statt Stillstandszeit; notaus Nachlauf 0,05 m statt 0,10 m; durch_tuer und durch_tuer_rueckweg als bekannte Produktgrenze. Die Grenzen für notaus und laserausfall stammen aus den gemessenen Werten der Läufe vom 08.12.2026 mit Spielraum (je Szenario unter „schwellen“ begründet); die für hindernis_im_haltebereich aus Takt und Bremsrampe, vor dem ersten Lauf.",
+ "nachgeschaerft_vor_k6c": "2026-12-08 nach der Nachprüfung des Endlaufs (Stand 84fd524), vor K-6c: Das NOT-AUS-Kriterium von notaus ist als Kette beschrieben (Null durch Fahrtor oder Auftragsabbruch); neues Analyseszenario notaus_nur_tor, in dem nur das Fahrtor halten kann (zweite Simulationsabweichung, nur dort); hindernis_im_haltebereich Nachlauf 0,04 m statt 0,05 m, kein_kontakt dort kein Beleg für den Monitor (kein_beleg); laserausfall als Kette beschrieben, Ursache in Nav2 und Meldung der Mission festgehalten; die Vorbedingung installiert_wie_src prüft auch die Module, die die Knoten wirklich laden; Regressionsprüfungen in ergebnis.json markiert (einordnung)."
 }

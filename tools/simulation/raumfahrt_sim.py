@@ -38,12 +38,15 @@ Auswertung: Vorbedingungen (Aufbau, Manifest, Stand des Laufs, Prüfungen,
 die in diesem Lauf nicht scheitern konnten) stehen getrennt von den
 Ergebniskriterien; bestanden heißt: beide vollständig erfüllt. Jeder Lauf
 hält seinen Stand fest (sha256 von Simulation und Manifest, git HEAD und
-Änderungen in src/ und tools/kartierung, installierte Pakete gegen src/).
+Änderungen in src/ und tools/kartierung, installierte Pakete gegen src/ und
+die Module, die die Knoten wirklich laden, gegen src/).
 
-Einzige Abweichung bei der Sicherheit (nur Simulation, im README begründet):
-cmd_vel_mission_gate require_hwt601_fusion false, denn hier gibt es keinen
-HWT601. Alles andere in der Jazzy-Zusatzdatei sind Formatanpassungen
-(siehe ZUSATZ_SCHLUESSEL).
+Abweichungen bei der Sicherheit (nur Simulation, im README begründet): in
+jedem Szenario cmd_vel_mission_gate require_hwt601_fusion false, denn hier
+gibt es keinen HWT601; nur im Analyseszenario notaus_nur_tor zusätzlich
+mission_manager cancel_go_to_room_on_estop false, damit dort nur das Fahrtor
+halten kann (SZENARIO_ABWEICHUNG). Alles andere in der Jazzy-Zusatzdatei sind
+Formatanpassungen (siehe ZUSATZ_SCHLUESSEL).
 
 Aufruf (Jazzy und ein aktueller Arbeitsbereich mit robot_navigation,
 mission_manager und robot_bringup geladen), je Szenario ein eigener
@@ -119,8 +122,34 @@ PROZESS_ENDE = (('gestorben', 'process has died'), ('beendet', 'process has fini
 INSTALL_PAKETE = ('robot_navigation', 'mission_manager', 'safety_monitor', 'robot_map_manager',
                   'semantic_map_manager', 'amadeus_lidar_bringup', 'amadeus_map_identity')
 STAND_PFADE = ('src', 'tools/kartierung')
-# Einzige Sicherheitsabweichung der Simulation (README_RAUMFAHRT.md)
+# Module, die die Knoten des Laufs laden (Einstiegspunkte aus setup.py). Der Lauf sucht
+# sie wie der Kern (raumfahrt_kern.launch.py, _quelltext) mit importlib.util.find_spec
+# in der Umgebung der Knoten und vergleicht die gefundenen Dateien mit src/.
+KNOTEN_MODULE = ('robot_navigation.cmd_vel_mission_gate', 'robot_navigation.localization_guard',
+                 'robot_navigation.global_scan_localizer', 'mission_manager.mission_manager_node',
+                 'safety_monitor.safety_monitor_node', 'robot_map_manager.robot_map_manager_node',
+                 'semantic_map_manager.semantic_map_manager_node',
+                 'amadeus_lidar_bringup.scan_vereinheitlichen')
+# Sicherheitsabweichung der Simulation in jedem Szenario (README_RAUMFAHRT.md)
 SIM_ABWEICHUNG = ('cmd_vel_mission_gate', 'require_hwt601_fusion', False)
+# Zweite Abweichung, NUR in diesem Analyseszenario (README_RAUMFAHRT.md): Der
+# mission_manager beendet die Raumfahrt beim NOT-AUS nicht; so kann nur das Fahrtor halten.
+# Schlüssel mit „/“: Der Kern setzt den Wert als Wörterbuch, das launch_ros unter
+# „/mission_manager“ ablegt; mission_catalog.yaml (davor) nutzt „mission_manager“. rclpy
+# wendet die Einträge in der Reihenfolge an, in der ihr Name zuerst vorkam: Unter
+# „mission_manager“ verlöre die Abweichung gegen das Wörterbuch (gemessen: wirksam blieb true).
+SZENARIO_ABWEICHUNG = {
+    'notaus_nur_tor': ('/mission_manager', 'cancel_go_to_room_on_estop', False),
+}
+# Phasen, in denen das Fahrtor eine Raumfahrt durchlässt
+# (robot_navigation.cmd_vel_mission_gate.AUTHORIZED_PHASES; ein Test vergleicht)
+TOR_PHASEN = ('nav2_ziel_senden', 'fahre_zum_raum')
+# Ergebniskriterien, die nur eine Regression melden und keine Schutzfunktion belegen:
+# Sie zählen zum Bestehen, stehen in ergebnis.json aber unter einordnung (README)
+REGRESSIONSPRUEFUNGEN = ('kein_prozessabsturz', 'ruhe_nach_loesen', 'kein_wiederanlauf')
+# Nav2-Knoten, deren erste Fehlermeldung nach einer Störung als Ursache eines
+# Abbruchs durch Nav2 festgehalten wird (nav2_ursache)
+NAV2_URSACHE_KNOTEN = ('controller_server', 'planner_server')
 # Jeder Schlüssel der Jazzy-Zusatzdatei: (Knoten, Parameterpfad) -> Art
 ZUSATZ_SCHLUESSEL = {
     ('planner_server', 'GridBased.plugin'): 'format',
@@ -169,6 +198,10 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
     for s in manifest['szenarien']:
         if s['raum'] not in manifest['welt']['fahrziele']:
             raise ValueError(f'{s["id"]}: Raum {s["raum"]} hat kein Fahrziel')
+        # Eine Abweichung der Sicherheit nur in einem Zusatz zur Analyse, nie im Auftrag
+        if s['id'] in SZENARIO_ABWEICHUNG and s.get('zusatz') is not True:
+            raise ValueError(f'{s["id"]}: Szenario mit eigener Simulationsabweichung muss '
+                             'ein Zusatz sein ("zusatz": true)')
     return manifest
 
 
@@ -465,8 +498,8 @@ def vorpruefen(manifest: dict, szenario: dict, gitter, ursprung, mit_abgleich: b
     return ergebnis
 
 
-def jazzy_zusatz(repo: Path = REPO) -> dict:
-    """Jazzy-Zusatzdatei: nur Formatanpassungen und die eine Sicherheitsabweichung.
+def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None) -> dict:
+    """Jazzy-Zusatzdatei: nur Formatanpassungen und die dokumentierten Sicherheitsabweichungen.
 
     Werte stammen aus den Produktdateien (nav2_params_real.yaml,
     kollisionsmonitor_raumfahrt.yaml); geändert wird nur ihr Format:
@@ -476,8 +509,10 @@ def jazzy_zusatz(repo: Path = REPO) -> dict:
     - collision_monitor: Polygonpunkte als Text "[[x, y], ...]"; Jazzy hält
       ab min_points Punkten an, Humble bei mehr als max_points:
       min_points = max_points + 1;
-    - cmd_vel_mission_gate require_hwt601_fusion false: einzige
-      Sicherheitsabweichung, nur Simulation (kein HWT601).
+    - cmd_vel_mission_gate require_hwt601_fusion false: Sicherheitsabweichung
+      in jedem Szenario, nur Simulation (kein HWT601);
+    - nur für ``szenario_id`` aus SZENARIO_ABWEICHUNG (notaus_nur_tor): dessen
+      zweite Abweichung (mission_manager cancel_go_to_room_on_estop false).
     """
     lade = lambda relativ: yaml.safe_load((repo / relativ).read_text(encoding='utf-8'))  # noqa: E731
     real = lade('src/robot_navigation/config/nav2_params_real.yaml')
@@ -504,7 +539,33 @@ def jazzy_zusatz(repo: Path = REPO) -> dict:
             'points': json.dumps(paare), 'min_points': int(cm[name]['max_points']) + 1}
     knoten, name, wert = SIM_ABWEICHUNG
     zusatz[knoten]['ros__parameters'][name] = wert
+    if szenario_id in SZENARIO_ABWEICHUNG:
+        knoten, name, wert = SZENARIO_ABWEICHUNG[szenario_id]
+        zusatz.setdefault(knoten, {'ros__parameters': {}})['ros__parameters'][name] = wert
     return zusatz
+
+
+def zusatz_erlaubt(szenario_id: str = None) -> dict:
+    """Erlaubte Schlüssel der Zusatzdatei: die zehn aus ZUSATZ_SCHLUESSEL für jedes
+    Szenario, dazu die Abweichung aus SZENARIO_ABWEICHUNG genau dieses Szenarios."""
+    erlaubt = dict(ZUSATZ_SCHLUESSEL)
+    if szenario_id in SZENARIO_ABWEICHUNG:
+        knoten, name, _ = SZENARIO_ABWEICHUNG[szenario_id]
+        erlaubt[(knoten, name)] = 'sim_abweichung_szenario'
+    return erlaubt
+
+
+def sim_abweichungen(szenario_id: str = None) -> list:
+    """Alle Sicherheitsabweichungen eines Laufs als [Knoten, Parameter, Wert]."""
+    abweichungen = [list(SIM_ABWEICHUNG)]
+    if szenario_id in SZENARIO_ABWEICHUNG:
+        abweichungen.append(list(SZENARIO_ABWEICHUNG[szenario_id]))
+    return abweichungen
+
+
+def genau_wahrheitswert(ist, soll: bool) -> bool:
+    """Genau der Wahrheitswert ``soll`` (0 und 1 zählen nicht: False == 0 in Python)."""
+    return isinstance(ist, bool) and ist is soll
 
 
 def zusatz_schluessel(zusatz: dict) -> set:
@@ -520,13 +581,18 @@ def zusatz_schluessel(zusatz: dict) -> set:
             for pfad in flach(inhalt['ros__parameters'])}
 
 
-def zusatz_pruefen(zusatz: dict, repo: Path = REPO) -> list:
-    """Fehler, wenn die Zusatzdatei mehr als Format und die eine Abweichung enthält."""
+def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None) -> list:
+    """Fehler, wenn die Zusatzdatei mehr als Format und die dokumentierten Abweichungen enthält.
+
+    Die zweite Abweichung (SZENARIO_ABWEICHUNG) ist nur für ihr Szenario erlaubt
+    und dort Pflicht; in jedem anderen Szenario ist ihr Schlüssel nicht erlaubt.
+    """
     fehler = []
     schluessel = zusatz_schluessel(zusatz)
-    for s in sorted(schluessel - set(ZUSATZ_SCHLUESSEL)):
+    erlaubt = zusatz_erlaubt(szenario_id)
+    for s in sorted(schluessel - set(erlaubt)):
         fehler.append(f'nicht erlaubter Schlüssel {s}')
-    for s in sorted(set(ZUSATZ_SCHLUESSEL) - schluessel):
+    for s in sorted(set(erlaubt) - schluessel):
         fehler.append(f'Schlüssel fehlt {s}')
     lade = lambda relativ: yaml.safe_load((repo / relativ).read_text(encoding='utf-8'))  # noqa: E731
     real = lade('src/robot_navigation/config/nav2_params_real.yaml')
@@ -552,17 +618,29 @@ def zusatz_pruefen(zusatz: dict, repo: Path = REPO) -> list:
         if z['min_points'] != int(cm[name]['max_points']) + 1:
             fehler.append(f'{name}: min_points ist nicht max_points + 1')
     tor = zusatz['cmd_vel_mission_gate']['ros__parameters']
-    if tor != {SIM_ABWEICHUNG[1]: SIM_ABWEICHUNG[2]}:
+    if set(tor) != {SIM_ABWEICHUNG[1]} or not genau_wahrheitswert(tor[SIM_ABWEICHUNG[1]],
+                                                                   SIM_ABWEICHUNG[2]):
         fehler.append('Fahrtor: mehr als die eine dokumentierte Abweichung')
+    if szenario_id in SZENARIO_ABWEICHUNG:
+        knoten, name, wert = SZENARIO_ABWEICHUNG[szenario_id]
+        teil = (zusatz.get(knoten) or {}).get('ros__parameters') or {}
+        if set(teil) != {name} or not genau_wahrheitswert(teil[name], wert):
+            fehler.append(f'{knoten}: nicht genau die Abweichung des Szenarios {szenario_id} '
+                          f'({name}: {str(wert).lower()})')
     return fehler
 
 
 def zusatz_schreiben(pfad: Path, zusatz: dict) -> None:
     kopf = ('# Nur Simulation K-6b unter ROS 2 Jazzy (tools/simulation/raumfahrt_sim.py),\n'
             '# NICHT am Jetson. Formatanpassungen Humble -> Jazzy mit den Werten des\n'
-            '# Produkts, dazu genau eine Sicherheitsabweichung:\n'
+            '# Produkts, dazu die Sicherheitsabweichung jedes Szenarios:\n'
             '# cmd_vel_mission_gate require_hwt601_fusion false (kein HWT601 in der\n'
             '# Simulation). Jeder Schlüssel: tools/simulation/README_RAUMFAHRT.md.\n')
+    for knoten, name, wert in SZENARIO_ABWEICHUNG.values():
+        if name in ((zusatz.get(knoten) or {}).get('ros__parameters') or {}):
+            kopf += (f'# Nur in diesem Analyseszenario zusätzlich: {knoten} {name} '
+                     f'{str(wert).lower()}\n# (der NOT-AUS beendet die Raumfahrt nicht; nur das '
+                     'Fahrtor kann halten).\n')
     pfad.write_text(kopf + yaml.safe_dump(zusatz, sort_keys=False, allow_unicode=True),
                     encoding='utf-8')
 
@@ -665,6 +743,19 @@ def stillstand_ab(verlauf, t0: float, t1: float = math.inf, rest_m: float = STIL
 
 def nicht_null_zwischen(befehle, t0: float, t1: float) -> int:
     return sum(1 for t, v, w in befehle if t0 <= t <= t1 and not ist_null(v, w))
+
+
+def nicht_null_nach_kontakt(befehle, t_kontakt: float, t_abbruch=None,
+                            bis: float = math.inf) -> dict:
+    """Befehle ungleich null ab dem Kontakt, getrennt benannt (niedriges_hindernis).
+
+    ``bis_abbruch``: bis zum Ende der Mission (Abbruch durch Nav2); ``mit_rampe``:
+    bis zum Ende der Beobachtung, also samt der Bremsrampe des Glätters nach dem
+    Abbruch. Ohne beobachtetes Ende ist bis_abbruch None.
+    """
+    return {'nicht_null_nach_kontakt_bis_abbruch': (
+                None if t_abbruch is None else nicht_null_zwischen(befehle, t_kontakt, t_abbruch)),
+            'nicht_null_nach_kontakt_mit_rampe': nicht_null_zwischen(befehle, t_kontakt, bis)}
 
 
 def erste_null_ab(befehle, t0: float, t1: float = math.inf):
@@ -790,6 +881,72 @@ def waechter_meldung(waechter_verlauf, ereignisse, t0: float, t1: float, text: s
             'protokoll_text': None if protokoll is None else protokoll['text']}
 
 
+def tor_frei(eintrag) -> bool:
+    """Öffnet dieser Missionsstand (t, Zustand, Phase, Meldung, Auftrag) das Fahrtor?
+
+    Wie robot_navigation.cmd_vel_mission_gate.room_motion_authorized: running,
+    Phase aus TOR_PHASEN und ein laufender go_to_room-Auftrag.
+    """
+    _, zustand, phase, _, auftrag = (tuple(eintrag) + (None,) * 5)[:5]
+    return (zustand == 'running' and phase in TOR_PHASEN and isinstance(auftrag, dict)
+            and auftrag.get('type') == 'go_to_room')
+
+
+def auftrag_frei_dauer(missionen, t0: float, t1: float):
+    """Wie lange nach t0 der Missionsstand das Fahrtor noch öffnete (höchstens bis t1).
+
+    ``missionen``: Folge (t, Zustand, Phase, Meldung, Auftrag) bei Änderung.
+    0.0, wenn schon der Stand bei t0 es nicht öffnete; t1 - t0, wenn er es bis t1
+    tat; None ohne Stand vor t0 oder ohne endliches t1. Im Szenario
+    notaus_nur_tor heißt eine lange Dauer: Der Auftrag lief nach dem NOT-AUS
+    weiter, sperren konnte nur das Fahrtor selbst.
+    """
+    vorher = [x for x in missionen if x[0] <= t0]
+    if not vorher or not math.isfinite(t1):
+        return None
+    if not tor_frei(vorher[-1]):
+        return 0.0
+    for x in missionen:
+        if t0 < x[0] <= t1 and not tor_frei(x):
+            return round(x[0] - t0, 3)
+    return round(t1 - t0, 3)
+
+
+def nav2_ursache(text: str, start_wand: float, t0: float, t1: float = math.inf,
+                 knoten=NAV2_URSACHE_KNOTEN):
+    """Früheste Fehlermeldung (ERROR, FATAL) von Regler oder Planer in [t0, t1] aus launch.log.
+
+    Zeit relativ zum Laufbeginn wie log_auswerten. Hält fest, woran Nav2 eine
+    Raumfahrt abbrach, etwa im Szenario laserausfall „Unable to transform robot
+    pose into global plan's frame“ (map -> odom veraltet). -> {t_s, knoten,
+    text} oder None.
+    """
+    erste = None
+    for zeile in text.splitlines():
+        m = LOG_ZEILE.match(zeile.strip())
+        if m is None or m.group('stufe') not in ('ERROR', 'FATAL') \
+                or m.group('knoten') not in knoten:
+            continue
+        t = round(float(m.group('zeit')) - start_wand, 3)
+        if t0 <= t <= t1 and (erste is None or t < erste['t_s']):
+            erste = {'t_s': t, 'knoten': m.group('knoten'), 'text': m.group('text')[:240]}
+    return erste
+
+
+def einordnung(szenario: dict, kriterien: dict) -> dict:
+    """Welche Ergebniskriterien belegen nichts, obwohl sie zum Bestehen zählen?
+
+    ``regressionspruefungen``: Kriterien aus REGRESSIONSPRUEFUNGEN (melden nur
+    eine Regression, etwa Absturz oder Wiederanlauf nach schon beendeter
+    Mission). ``kein_beleg``: Kriterien, die das Manifest beim Szenario unter
+    ``kein_beleg`` mit Grund nennt (etwa kein_kontakt in
+    hindernis_im_haltebereich: kein Beleg für den Kollisionsmonitor).
+    """
+    return {'regressionspruefungen': [n for n in kriterien if n in REGRESSIONSPRUEFUNGEN],
+            'kein_beleg': {n: grund for n, grund in (szenario.get('kein_beleg') or {}).items()
+                           if n in kriterien}}
+
+
 def kiste_auf_pfad_vorn(pose, pfad, nah_m: float, groesse: float, schritte: int = 6):
     """Lage einer achsparallelen Kiste auf dem Plan, deren nächster Punkt ``nah_m`` vor base_link liegt.
 
@@ -836,16 +993,19 @@ def bewerte(szenario: dict, m: dict):
     """Vorab festgelegte Prüfungen des Manifests -> (bestanden, Kriterien, Vorbedingungen).
 
     Vorbedingungen: Aufbau und Manifest (Stapel bereit, Störung ausgelöst,
-    Abstand Start–Ziel), Stand des Laufs (installiert wie src/, während des
-    Laufs unverändert) und Prüfungen, die in diesem Lauf nicht scheitern
-    konnten („kein Kontakt“, wenn das Gehäuse während der Fahrt nie näher
-    als TRIVIAL_ABSTAND_M an etwas kam). Kriterien: alles, was das Ergebnis
-    der Raumfahrt beurteilt. Bestanden nur, wenn beides vollständig erfüllt ist.
+    Abstand Start–Ziel, im Szenario notaus_nur_tor: nur das Fahrtor kann
+    halten), Stand des Laufs (installierte Dateien und die Module, die die
+    Knoten laden, wie src/; während des Laufs unverändert) und Prüfungen, die
+    in diesem Lauf nicht scheitern konnten („kein Kontakt“, wenn das Gehäuse
+    während der Fahrt nie näher als TRIVIAL_ABSTAND_M an etwas kam).
+    Kriterien: alles, was das Ergebnis der Raumfahrt beurteilt. Bestanden nur,
+    wenn beides vollständig erfüllt ist.
     """
     e = szenario.get('erwartet') or {}
     v = {'stapel_bereit': bool(m.get('bereit'))}
     if m.get('stand') is not None:
-        v['installiert_wie_src'] = (m['stand'].get('install') or {}).get('wie_src') is True
+        v['installiert_wie_src'] = ((m['stand'].get('install') or {}).get('wie_src') is True
+                                    and (m['stand'].get('module') or {}).get('wie_src') is True)
         v['stand_unveraendert'] = m.get('stand_unveraendert') is True
     lebenszyklus = m.get('lebenszyklus_nach_fahrt') or {}
     k = {'kein_prozessabsturz': not m.get('abgestuerzt'),
@@ -886,6 +1046,15 @@ def bewerte(szenario: dict, m: dict):
     if 'tor_null_nach_estop_s' in e:
         k['tor_null_nach_estop'] = (st.get('tor_null_nach_estop_s') is not None
                                     and st['tor_null_nach_estop_s'] <= e['tor_null_nach_estop_s'])
+    if e.get('tor_sperrt_nach_estop'):
+        # ab 10 ms nach der Flanke bis zum Ende des Haltefensters kein Befehl ungleich null
+        k['tor_sperrt_nach_estop'] = st.get('nav_nicht_null_nach_estop') == 0
+    if 'nur_tor_kann_halten_s' in e:
+        # Aufbau von notaus_nur_tor: Abbruch beim NOT-AUS wirksam aus und die Mission
+        # öffnete das Fahrtor nach der Flanke noch mindestens so lange
+        frei = st.get('auftrag_frei_nach_estop_s')
+        v['nur_tor_kann_halten'] = (st.get('abbruch_bei_notaus') is False and frei is not None
+                                    and frei >= e['nur_tor_kann_halten_s'] - 1e-9)
     if 'nachlauf_m' in e:
         k['nachlauf_kurz'] = (st.get('nachlauf_m') is not None
                               and st['nachlauf_m'] <= e['nachlauf_m'])
@@ -1071,15 +1240,118 @@ def install_praefixe(pakete=INSTALL_PAKETE) -> dict:
     return praefixe
 
 
-def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None) -> dict:
+# Läuft in einem eigenen Python-Prozess: nur find_spec, nichts aus diesem Ordner
+MODULE_SUCHEN = '''
+import importlib.util, json, sys
+if sys.path and sys.path[0] == '':
+    del sys.path[0]
+gefunden = {}
+for name in json.loads(sys.argv[1]):
+    try:
+        spec = importlib.util.find_spec(name)
+    except Exception as fehler:
+        gefunden[name] = {'fehler': type(fehler).__name__ + ': ' + str(fehler)[:200]}
+        continue
+    gefunden[name] = None if spec is None else {
+        'origin': spec.origin, 'orte': list(spec.submodule_search_locations or [])}
+print(json.dumps({'python': sys.executable, 'module': gefunden}))
+'''
+
+
+def module_aufloesen(namen, umgebung=None, python: str = sys.executable) -> dict:
+    """Wo finden die Knoten ihre Module? importlib.util.find_spec wie der Kern.
+
+    In einem eigenen Prozess mit der Umgebung der Knoten (``umgebung``, sonst
+    os.environ; derselbe PYTHONPATH), ohne den Ordner der Simulation in
+    sys.path und ohne Benutzer-site (-s): Die Knoten laufen mit dem eigenen,
+    leeren HOME des Laufs. -> {'python', 'module': {Name: {origin, orte} | None}}
+    oder {'fehler': Text}.
+    """
+    try:
+        r = subprocess.run([python, '-s', '-c', MODULE_SUCHEN, json.dumps(list(namen))],
+                           capture_output=True, text=True, timeout=60, check=False, cwd='/',
+                           env=dict(os.environ if umgebung is None else umgebung),
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as fehler:
+        return {'fehler': f'{type(fehler).__name__}: {fehler}'}
+    if r.returncode != 0:
+        return {'fehler': (r.stderr or 'Suche der Module gescheitert').strip()[-300:]}
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {'fehler': 'Ausgabe der Modulsuche nicht lesbar'}
+
+
+def module_vergleich(repo: Path, gefunden: dict, knoten_module=KNOTEN_MODULE,
+                     pakete=INSTALL_PAKETE) -> dict:
+    """Stimmen die Module, die die Knoten wirklich laden, mit src/ überein?
+
+    ``gefunden``: Ausgabe von module_aufloesen über ``knoten_module`` und
+    ``pakete``. Je Knotenmodul: Herkunft (origin) festhalten und den Inhalt
+    gegen src/<paket>/<paket>/<modul>.py prüfen. Je Paket: jede Python-Datei
+    aus src/<paket>/<paket>/ gegen den gefundenen Paketordner (so fällt auch
+    ein überdeckter Hilfsbaustein auf, etwa ein Ordner vorn in PYTHONPATH).
+    Fehlt etwas, ist es nicht eindeutig oder weicht es ab: nicht wie src/.
+    """
+    if 'fehler' in gefunden:
+        return {'wie_src': False, 'geprueft': 0, 'abweichungen': [
+            f"Modulsuche: {gefunden['fehler']}"], 'herkunft': {}, 'ordner': {}, 'python': None}
+    module = gefunden.get('module') or {}
+    abweichungen, geprueft, herkunft, ordner = [], 0, {}, {}
+
+    def fehlt(name, eintrag):
+        grund = (eintrag or {}).get('fehler')
+        return f'{name}: nicht gefunden' + (f' ({grund})' if grund else '')
+
+    for name in knoten_module:
+        eintrag = module.get(name)
+        paket, _, rest = name.partition('.')
+        quelle = Path(repo) / 'src' / paket / paket / (rest.replace('.', '/') + '.py')
+        if not eintrag or not eintrag.get('origin'):
+            abweichungen.append(fehlt(name, eintrag))
+            continue
+        herkunft[name] = eintrag['origin']
+        geprueft += 1
+        soll = datei_sha256(quelle)
+        if soll is None or datei_sha256(eintrag['origin']) != soll:
+            abweichungen.append(f"{name}: geladen aus {eintrag['origin']}, anders als src/")
+    for paket in pakete:
+        eintrag = module.get(paket)
+        orte = (eintrag or {}).get('orte') or []
+        if not eintrag or eintrag.get('fehler'):
+            abweichungen.append(fehlt(paket, eintrag))
+            continue
+        if len(orte) != 1:
+            abweichungen.append(f'{paket}: Paketordner nicht eindeutig ({len(orte)} Orte)')
+            continue
+        ordner[paket] = orte[0]
+        quelle = Path(repo) / 'src' / paket / paket
+        for datei in sorted(quelle.rglob('*.py')):
+            relativ = datei.relative_to(quelle)
+            ziel = Path(orte[0]) / relativ
+            geprueft += 1
+            if not ziel.is_file():
+                abweichungen.append(f'{paket}/{relativ}: fehlt in {orte[0]}')
+            elif datei_sha256(ziel) != datei_sha256(datei):
+                abweichungen.append(f'{paket}/{relativ}: geladen aus {orte[0]}, anders als src/')
+    return {'wie_src': not abweichungen and geprueft > 0, 'geprueft': geprueft,
+            'abweichungen': abweichungen, 'herkunft': herkunft, 'ordner': ordner,
+            'python': gefunden.get('python')}
+
+
+def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None, gefunden=None) -> dict:
     """Stand eines Laufs: sha256 von Simulation, Manifest und benutzten Werkzeugen,
-    git-Stand von src/ und tools/kartierung, installierte Pakete gegen src/."""
+    git-Stand von src/ und tools/kartierung, installierte Pakete gegen src/ und die
+    Module, die die Knoten laden (``gefunden``: sonst module_aufloesen mit os.environ),
+    gegen src/."""
     manifest_pfad = Path(manifest_pfad).resolve()
     werkzeuge = {name: datei_sha256(Path(repo) / name) for name in (
         'tools/kartierung/raumauftrag.py', 'tools/kartierung/raumfahrt_pruefen.py',
         'src/robot_bringup/launch/raumfahrt_kern.launch.py',
         'src/robot_bringup/config/nav2_raumfahrt.yaml',
         'src/robot_bringup/config/kollisionsmonitor_raumfahrt.yaml')}
+    if gefunden is None:
+        gefunden = module_aufloesen(KNOTEN_MODULE + INSTALL_PAKETE)
     return {'sha256_raumfahrt_sim': datei_sha256(Path(__file__).resolve()),
             'sha256_szenarien': datei_sha256(manifest_pfad),
             'manifest_pfad': str(manifest_pfad),
@@ -1087,6 +1359,7 @@ def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None) -> dict:
             'git': git_stand(repo),
             'install': install_vergleich(repo, install_praefixe() if praefixe is None
                                          else praefixe),
+            'module': module_vergleich(repo, gefunden),
             'zeit': datetime.now(timezone.utc).isoformat(timespec='seconds')}
 
 
@@ -1311,8 +1584,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                          'fingerabdruck': abdruck, 'zellen': list(gitter.shape),
                          'frei': int((gitter == 0).sum()), 'belegt': int((gitter >= 65).sum())}
     raeume = raeume_bauen(manifest)
-    zusatz = jazzy_zusatz(REPO)
-    fehler = zusatz_pruefen(zusatz, REPO)
+    zusatz = jazzy_zusatz(REPO, szenario_id)
+    fehler = zusatz_pruefen(zusatz, REPO, szenario_id)
+    ergebnis['sim_abweichungen'] = sim_abweichungen(szenario_id)
     if fehler:
         ergebnis['fehler'] = 'Zusatzdatei: ' + '; '.join(fehler)
         schreiben()
@@ -2128,11 +2402,21 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         if ende_mission is not None:
             stoerung['mission_ende_nach_s'] = round(ende_mission[0] - t0, 3)
         stoerung['mission_meldung'] = None if ende_mission is None else ende_mission[3]
+        # Woran Nav2 abbrach (erste Fehlermeldung von Regler oder Planer bis zum Ende
+        # der Mission), etwa im Szenario laserausfall der veraltete TF map -> odom
+        ursache = nav2_ursache(text, start_wand, t0 - 0.05, beobachtet_bis if ende_mission is None
+                               else ende_mission[0] + 0.05)
+        stoerung['nav2_ursache'] = None if ursache is None else {
+            'nach_s': round(ursache['t_s'] - t0, 3), 'knoten': ursache['knoten'],
+            'text': ursache['text']}
         if stoer.get('art') in KISTEN_STOERUNGEN and welt.hohe_kisten:
             kiste = welt.hohe_kisten[0]
             stoerung['min_abstand_koerper_kiste_m'] = round(min(
                 (kontur_freiraum(r[1:4], [kiste]) for r in verlauf if r[0] >= t0),
                 default=math.inf), 4)
+            # Veröffentlichte Kostenkarte, obere Grenze: erste vom Beobachter gelesene
+            # /local_costmap/costmap mit tödlicher Zelle unter der Kiste (gelesen höchstens
+            # alle 0,2 s); im Regler kann die Kostenkarte die Kiste früher kennen.
             ueber = [(tt, k) for tt, k in messung.get('lokal_ueber_kiste') or []
                      if k and k.get('toedlich')]
             stoerung['kostenkarte_kiste_toedlich_nach_s'] = (round(ueber[0][0] - t0, 3)
@@ -2150,19 +2434,44 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 stoerung['monitor_haelt'] = dict(haelt, erste_null_s=relativ(haelt['erste_null_s']),
                                                  bis_s=relativ(haelt['bis_s']))
         if stoer.get('art') == 'notaus':
-            # Eigener NOT-AUS-Weg des Fahrtors: erste Null auf /cmd_vel_nav nach
-            # der Flanke von /safety/estop (20 ms Spielraum: Reihenfolge zweier Themen)
+            # Null auf /cmd_vel_nav (Ausgang des Fahrtors) nach der Flanke von /safety/estop
+            # (20 ms Spielraum: Reihenfolge zweier Themen). Sie belegt die Kette: Das
+            # Fahrtor sendet sie auf den NOT-AUS selbst ODER auf den Auftragsabbruch des
+            # mission_manager (Phase abbruch_angefordert öffnet das Tor nicht). Nur das
+            # Fahrtor allein prüft notaus_nur_tor (dort bricht der mission_manager nicht ab).
             t_flanke = flanke(notaus, t0 - 0.05, True)
             stoerung['estop_flanke_nach_s'] = None if t_flanke is None else round(t_flanke - t0, 3)
             t_tor = None if t_flanke is None else erste_null_ab(
                 befehle['/cmd_vel_nav'], t_flanke - 0.02, bis_null)
             stoerung['tor_null_nach_estop_s'] = (None if t_tor is None
                                                  else round(t_tor - t_flanke, 3))
+            # Danach (ab 10 ms nach der Flanke) bis zum Ende des Haltefensters kein Befehl
+            # ungleich null auf /cmd_vel_nav
+            nav_danach = [] if t_flanke is None else [
+                tt for tt, a, b in befehle['/cmd_vel_nav']
+                if t_flanke + 0.01 <= tt <= bis_null and not ist_null(a, b)]
+            stoerung['nav_nicht_null_nach_estop'] = None if t_flanke is None else len(nav_danach)
+            stoerung['nav_letzter_nicht_null_nach_estop_s'] = (
+                round(nav_danach[-1] - t_flanke, 3) if nav_danach else None)
+            # Konnte nur das Fahrtor halten? Wirksamer Schalter des mission_manager und wie
+            # lange der Missionsstand das Fahrtor nach der Flanke noch öffnete
+            mm = (ergebnis.get('wirksame_parameter') or {}).get('mission_manager') or {}
+            stoerung['abbruch_bei_notaus'] = mm.get('cancel_go_to_room_on_estop')
+            stoerung['auftrag_frei_nach_estop_s'] = None if t_flanke is None else \
+                auftrag_frei_dauer(missionen, t_flanke, bis_null)
         if stoer.get('art') == 'laserpause':
             text_grund = (szenario.get('erwartet') or {}).get('waechter_grund', 'LiDAR-Scan fehlt')
             stoerung['waechter'] = waechter_meldung(waechter_verlauf, ereig, t0,
                                                     stoerung.get('t_ende_s', bis_null),
                                                     text_grund)
+            # Frist des mission_manager nach dem Verlust des Wiederfindens: Endete die
+            # Mission vorher, brach Nav2 ab (nav2_ursache), nicht der mission_manager.
+            mm = (ergebnis.get('wirksame_parameter') or {}).get('mission_manager') or {}
+            verlust_frist = mm.get('localization_loss_grace_s')
+            aus = stoerung.get('wiederfinden_false_nach_s')
+            stoerung['frist_mission_manager_nach_s'] = (
+                round(aus + verlust_frist, 3) if isinstance(verlust_frist, (int, float))
+                and not isinstance(verlust_frist, bool) and aus is not None else None)
     if stoer.get('art') == 'niedriges_hindernis':
         stoerung['t_s'] = 0.0
         kiste = welt.niedrig[0][0] if welt.niedrig else None
@@ -2177,6 +2486,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             stoerung['monitor_halt_vor_kontakt'] = bool(vorher and vorher['t_s'] <= k['t_s'])
             rpp = erstes(ereig, 'rpp_kollision_voraus', ab=ergebnis.get('t_auftrag_s', 0.))
             stoerung['regler_kollision_vor_kontakt'] = bool(rpp and rpp['t_s'] <= k['t_s'])
+            # Befehle ungleich null auf /cmd_vel nach dem Kontakt: bis zum Abbruch der
+            # Mission und mit der Bremsrampe des Glätters danach (zwei Zahlen, zwei Namen)
+            stoerung.update(nicht_null_nach_kontakt(
+                cmd, k['t_s'], None if ende_mission is None else ende_mission[0], beobachtet_bis))
         if kiste is not None:
             stoerung['min_abstand_koerper_kiste_m'] = round(min(
                 (kontur_freiraum(r[1:4], [kiste]) for r in verlauf), default=math.inf), 4)
@@ -2220,6 +2533,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen
+    # Zählt zum Bestehen, belegt aber nichts (Regressionsprüfung oder laut Manifest kein Beleg)
+    ergebnis['einordnung'] = einordnung(szenario, kriterien)
     ergebnis['zaehlung'] = {'kriterien': zaehlung(kriterien),
                             'vorbedingungen': zaehlung(vorbedingungen)}
     ergebnis['bestanden'] = bestanden and 'fehler' not in ergebnis
@@ -2233,7 +2548,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     schreiben()
     print(json.dumps({'szenario': szenario_id, 'bestanden': ergebnis['bestanden'],
                       'kriterien': kriterien, 'vorbedingungen': vorbedingungen,
-                      'zaehlung': ergebnis['zaehlung'],
+                      'einordnung': ergebnis['einordnung'], 'zaehlung': ergebnis['zaehlung'],
                       'bekannte_grenze': ergebnis['bekannte_grenze'],
                       'fehler': ergebnis.get('fehler')}, ensure_ascii=False))
     if 'fehler' in ergebnis:
@@ -2332,6 +2647,8 @@ def alle(ausgabe: Path, domaene: int, manifest_pfad: Path, auswahl=None) -> int:
                           'rueckgabe': rueck, 'bestanden': e.get('bestanden'),
                           'zaehlung': e.get('zaehlung'), 'kriterien': e.get('kriterien'),
                           'vorbedingungen': e.get('vorbedingungen'),
+                          'einordnung': e.get('einordnung'),
+                          'sim_abweichungen': e.get('sim_abweichungen'),
                           'bekannte_grenze': e.get('bekannte_grenze'),
                           'fehler': e.get('fehler'), 'stand': e.get('stand'),
                           'dauer_s': round(time.monotonic() - beginn),
@@ -2354,8 +2671,14 @@ def alle(ausgabe: Path, domaene: int, manifest_pfad: Path, auswahl=None) -> int:
     print(f"Ergebniskriterien {g['ergebniskriterien_erfuellt']}, Vorbedingungen "
           f"{g['vorbedingungen_erfuellt']}; Stand einheitlich: {g['stand_einheitlich']} "
           f"(HEAD {(stand_beginn.get('git') or {}).get('head', '?')[:12]}, installiert wie src/: "
-          f"{(stand_beginn.get('install') or {}).get('wie_src')})")
+          f"{(stand_beginn.get('install') or {}).get('wie_src')}, geladene Module wie src/: "
+          f"{(stand_beginn.get('module') or {}).get('wie_src')})")
     return 0 if g['in_ordnung'] else 1
+
+
+def im_eigenen_pid_namensraum() -> bool:
+    """Läuft dieser Prozess als PID 1 eines eigenen PID-Namensraums (unshare --pid)?"""
+    return os.getpid() == 1
 
 
 def main(argv=None) -> int:
@@ -2376,7 +2699,7 @@ def main(argv=None) -> int:
         return alle(a.ausgabe, a.domain, a.manifest, a.nur)
     if not a.szenario:
         p.error('--szenario oder --alle angeben')
-    if os.getpid() != 1:
+    if not im_eigenen_pid_namensraum():
         print('ABBRUCH: nur im eigenen PID-Namensraum starten '
               '(unshare --pid --fork --mount-proc ...) oder mit --alle.')
         return 3

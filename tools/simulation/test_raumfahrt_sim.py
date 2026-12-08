@@ -1,10 +1,15 @@
 """Tests der reinen Teile von raumfahrt_sim.py (ohne ROS).
 
 Aufruf: python3.12 -m pytest tools/simulation/test_raumfahrt_sim.py -q
+Kein Test startet einen ROS-Stapel, auch nicht, wenn pytest selbst unter
+unshare als PID 1 läuft.
 """
+import ast
 import importlib.util
 import json
 import math
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -72,8 +77,9 @@ def test_manifest_schwellen_der_nachschaerfung(manifest):
     e = {s['id']: s['erwartet'] for s in manifest['szenarien']}
     assert e['gleicher_raum']['keine_eingeschobenen_nullen'] is True
     assert e['hindernis_laserhoehe'] == {'kein_kontakt': True, 'monitor_haelt': True}
+    # 0,04 m: ohne Kollisionsmonitor (Halt nur durch den Regler) liefe Amadeus etwa 0,051 m nach
     assert e['hindernis_im_haltebereich'] == {'kein_kontakt': True, 'monitor_haelt': True,
-                                              'cmd_vel_null_s': 0.15, 'nachlauf_m': 0.05}
+                                              'cmd_vel_null_s': 0.15, 'nachlauf_m': 0.04}
     assert e['notaus']['nachlauf_m'] == 0.05 and e['notaus']['tor_null_nach_estop_s'] == 0.06
     assert 'stillstand_s' not in e['laserausfall']
     assert (e['laserausfall']['cmd_vel_null_s'], e['laserausfall']['nachlauf_m']) == (1.25, 0.12)
@@ -88,6 +94,59 @@ def test_manifest_schwellen_der_nachschaerfung(manifest):
     for s in grenzen:
         assert s['bekannte_grenze_grund'] and s['bekannte_grenze_kriterien']
         assert 'kein_kontakt' not in s['bekannte_grenze_kriterien']
+
+
+def test_notaus_nur_tor_ist_zusatz_und_bewertet_nichts_nach_dem_loesen(manifest, tmp_path):
+    s = rs.szenario_holen(manifest, 'notaus_nur_tor')
+    assert s['zusatz'] is True and not s.get('bekannte_grenze')
+    notaus = rs.szenario_holen(manifest, 'notaus')
+    # Ablauf und Grenzen wie notaus; nur die zweite Abweichung unterscheidet die beiden
+    assert s['start'] == notaus['start'] and s['raum'] == notaus['raum']
+    assert s['stoerung']['art'] == 'notaus'
+    assert s['stoerung']['ausloeser'] == notaus['stoerung']['ausloeser']
+    assert s['erwartet'] == {'tor_null_nach_estop_s': notaus['erwartet']['tor_null_nach_estop_s'],
+                             'tor_sperrt_nach_estop': True,
+                             'cmd_vel_null_s': notaus['erwartet']['cmd_vel_null_s'],
+                             'nachlauf_m': notaus['erwartet']['nachlauf_m'],
+                             'nur_tor_kann_halten_s': 1.0}
+    # Nach dem Lösen ließe ohne Opt-in eine laufende Mission wieder durch: nicht bewertet
+    assert 'ruhe_nach_loesen_s' not in s['erwartet'] and 'mission' not in s['erwartet']
+    assert 'cancel_go_to_room_on_estop true' in s['beschreibung']
+    assert rs.SZENARIO_ABWEICHUNG == {
+        'notaus_nur_tor': ('/mission_manager', 'cancel_go_to_room_on_estop', False)}
+    # Eine Abweichung der Sicherheit nur in einem Zusatz: das Manifest wird sonst abgelehnt
+    kaputt = json.loads(rs.MANIFEST.read_text(encoding='utf-8'))
+    next(x for x in kaputt['szenarien'] if x['id'] == 'notaus_nur_tor').pop('zusatz')
+    (tmp_path / 'm.json').write_text(json.dumps(kaputt), encoding='utf-8')
+    with pytest.raises(ValueError, match='Simulationsabweichung'):
+        rs.lade_manifest(tmp_path / 'm.json')
+
+
+def test_notaus_kriterium_als_kette_beschrieben_und_belege_genannt(manifest):
+    """Kein Anspruch mehr auf den eigenen Weg des Fahrtors; die Einzeltests gibt es."""
+    readme = (HIER / 'README_RAUMFAHRT.md').read_text(encoding='utf-8')
+    for text in (rs.MANIFEST.read_text(encoding='utf-8'), readme,
+                 (HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8')):
+        assert 'eigener NOT-AUS-Weg' not in text and 'Eigener NOT-AUS-Weg' not in text
+        # hindernis_im_haltebereich: der Regler hält etwa 0,08 s nach dem Monitor ebenfalls
+        assert 'einzige sofortige Halt' not in text and 'einzigen sofortigen Halt' not in text
+    notaus = rs.szenario_holen(manifest, 'notaus')
+    assert 'Null auf /cmd_vel_nav nach NOT-AUS, durch Fahrtor oder Auftragsabbruch' in \
+        notaus['schwellen']
+    assert 'Null auf `/cmd_vel_nav` nach NOT-AUS, durch Fahrtor oder Auftragsabbruch' in readme
+    belege = {s['id']: s['beleg_einzeltest'] for s in manifest['szenarien']
+              if s.get('beleg_einzeltest')}
+    assert set(belege) == {'notaus', 'laserausfall'}
+    for beleg in belege.values():
+        datei, name = beleg.split('::')
+        assert f'def {name}(' in (REPO / datei).read_text(encoding='utf-8'), beleg
+        assert name in readme
+    assert belege['notaus'].endswith('test_estop_and_localization_loss_stop_immediately_with_switch')
+    assert belege['laserausfall'].endswith(
+        'test_laser_loss_during_room_drive_stops_on_next_tick_and_status')
+    # laserausfall: Kette, Ursache in Nav2 und Meldung der Mission werden festgehalten
+    laser = rs.szenario_holen(manifest, 'laserausfall')['schwellen']
+    assert 'stoerung.nav2_ursache' in laser and 'stoerung.mission_meldung' in laser
 
 
 def test_kiste_im_haltebereich_liegt_in_stopvorne_des_produkts(manifest):
@@ -169,6 +228,58 @@ def test_zusatz_pruefen_findet_jede_weitere_aenderung():
     zusatz = rs.jazzy_zusatz(REPO)
     zusatz['cmd_vel_mission_gate']['ros__parameters']['require_localization'] = False
     assert rs.zusatz_pruefen(zusatz, REPO)
+    # 0 ist in Python gleich False, aber kein Wahrheitswert
+    zusatz = rs.jazzy_zusatz(REPO)
+    zusatz['cmd_vel_mission_gate']['ros__parameters']['require_hwt601_fusion'] = 0
+    assert any('Fahrtor' in f for f in rs.zusatz_pruefen(zusatz, REPO))
+
+
+def test_zweite_abweichung_nur_im_eigenen_szenario(manifest, tmp_path):
+    """Genau ein weiterer Schlüssel, genau für notaus_nur_tor, genau mit false."""
+    schluessel = ('/mission_manager', 'cancel_go_to_room_on_estop')
+    for s in manifest['szenarien']:
+        zusatz = rs.jazzy_zusatz(REPO, s['id'])
+        assert rs.zusatz_pruefen(zusatz, REPO, s['id']) == [], s['id']
+        erwartet = set(rs.ZUSATZ_SCHLUESSEL) | ({schluessel} if s['id'] == 'notaus_nur_tor'
+                                               else set())
+        assert rs.zusatz_schluessel(zusatz) == erwartet, s['id']
+    nur_tor = rs.jazzy_zusatz(REPO, 'notaus_nur_tor')
+    assert nur_tor['/mission_manager'] == {
+        'ros__parameters': {'cancel_go_to_room_on_estop': False}}
+    assert rs.zusatz_erlaubt('notaus_nur_tor')[schluessel] == 'sim_abweichung_szenario'
+    assert schluessel not in rs.zusatz_erlaubt('notaus') and schluessel not in rs.zusatz_erlaubt()
+    # in jedem anderen Szenario ist der Schlüssel nicht erlaubt
+    for anderes in ('notaus', None):
+        assert any('nicht erlaubter Schlüssel' in f and 'cancel_go_to_room_on_estop' in f
+                   for f in rs.zusatz_pruefen(nur_tor, REPO, anderes)), anderes
+    # in notaus_nur_tor ist er Pflicht, genau mit false und ohne weitere Werte
+    fehlt = rs.zusatz_pruefen(rs.jazzy_zusatz(REPO), REPO, 'notaus_nur_tor')
+    assert any('Schlüssel fehlt' in f for f in fehlt)
+    for wert in (True, 0, 'false'):
+        anders = rs.jazzy_zusatz(REPO, 'notaus_nur_tor')
+        anders['/mission_manager']['ros__parameters']['cancel_go_to_room_on_estop'] = wert
+        assert any('mission_manager' in f for f in rs.zusatz_pruefen(anders, REPO,
+                                                                       'notaus_nur_tor')), wert
+    mehr = rs.jazzy_zusatz(REPO, 'notaus_nur_tor')
+    mehr['/mission_manager']['ros__parameters']['enable_real_go_to_room'] = False
+    assert any('nicht erlaubter' in f for f in rs.zusatz_pruefen(mehr, REPO, 'notaus_nur_tor'))
+    # ohne „/“ (wirkungslos, siehe test_zweite_abweichung_braucht_den_vollen_knotennamen)
+    ohne = rs.jazzy_zusatz(REPO, 'notaus_nur_tor')
+    ohne['mission_manager'] = ohne.pop('/mission_manager')
+    fehler = rs.zusatz_pruefen(ohne, REPO, 'notaus_nur_tor')
+    assert any('nicht erlaubter' in f for f in fehler) and any('fehlt' in f for f in fehler)
+    # Kopf der Datei nennt die zweite Abweichung nur, wenn sie drinsteht
+    rs.zusatz_schreiben(tmp_path / 'mit.yaml', nur_tor)
+    rs.zusatz_schreiben(tmp_path / 'ohne.yaml', rs.jazzy_zusatz(REPO, 'notaus'))
+    mit = (tmp_path / 'mit.yaml').read_text(encoding='utf-8')
+    ohne = (tmp_path / 'ohne.yaml').read_text(encoding='utf-8')
+    assert 'Nur in diesem Analyseszenario' in mit and 'cancel_go_to_room_on_estop' not in ohne
+    assert yaml.safe_load(mit) == nur_tor
+    assert rs.sim_abweichungen('notaus_nur_tor') == [
+        ['cmd_vel_mission_gate', 'require_hwt601_fusion', False],
+        ['/mission_manager', 'cancel_go_to_room_on_estop', False]]
+    assert rs.sim_abweichungen('notaus') == [['cmd_vel_mission_gate', 'require_hwt601_fusion',
+                                              False]]
 
 
 def test_starre_welt_haelt_an_der_beruehrung_und_zaehlt_kontakt(manifest):
@@ -286,7 +397,27 @@ def test_stillstand_nach_restweg_ohne_geschwindigkeitsschwelle():
     assert rs.drehung_zwischen(drehen, 0., 2.) == pytest.approx(2 * math.pi - 6.2 + 0.2)
 
 
-def test_flanke_und_eigener_notaus_weg_des_fahrtors():
+def test_zweite_abweichung_braucht_den_vollen_knotennamen():
+    """Warum „/mission_manager“: Gemessen im ersten Lauf von notaus_nur_tor blieb der
+    Abbruch unter „mission_manager“ wirksam true. Der Kern reicht dem mission_manager
+    zuerst mission_catalog.yaml (Schlüssel „mission_manager“), dann sein Wörterbuch mit
+    cancel_go_to_room_on_estop true (launch_ros: Schlüssel „/mission_manager“), zuletzt
+    die Zusatzdatei; rclpy wendet die Einträge in der Reihenfolge an, in der ihr Name
+    zuerst vorkam. Nur unter „/mission_manager“ überschreibt die Zusatzdatei den Wert
+    des Wörterbuchs im selben Eintrag."""
+    katalog = yaml.safe_load((REPO / 'src' / 'mission_manager' / 'config'
+                              / 'mission_catalog.yaml').read_text(encoding='utf-8'))
+    assert 'mission_manager' in katalog and '/mission_manager' not in katalog
+    kern = (REPO / 'src' / 'robot_bringup' / 'launch'
+            / 'raumfahrt_kern.launch.py').read_text(encoding='utf-8')
+    assert "parameters=parameter(katalog, {" in kern
+    assert "'cancel_go_to_room_on_estop': True," in kern
+    knoten, name, wert = rs.SZENARIO_ABWEICHUNG['notaus_nur_tor']
+    assert (knoten, name, wert) == ('/mission_manager', 'cancel_go_to_room_on_estop', False)
+    # Das Fahrtor hat keinen früheren Eintrag ohne „/“: dort wirkt die Zusatzdatei so
+    assert 'cmd_vel_mission_gate' in rs.jazzy_zusatz(REPO)
+
+def test_flanke_und_null_nach_notaus():
     notaus = [(16.2, False), (33.885, True), (35.96, False)]
     assert rs.flanke(notaus, 33.83, True) == 33.885
     assert rs.flanke(notaus, 34.0, True) is None
@@ -294,6 +425,44 @@ def test_flanke_und_eigener_notaus_weg_des_fahrtors():
     nav = [(33.80, .1, 0.), (33.85, .1, 0.), (33.886, 0., 0.), (33.90, 0., 0.)]
     t = rs.erste_null_ab(nav, rs.flanke(notaus, 33.83, True) - 0.02)
     assert t - 33.885 == pytest.approx(0.001)
+
+
+GO = {'type': 'go_to_room', 'room': 'Labor'}
+
+
+def test_tor_phasen_wie_im_fahrtor():
+    """TOR_PHASEN = AUTHORIZED_PHASES des Fahrtors (aus dem Quelltext, ohne ROS)."""
+    quelle = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+              / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')
+    wert = next(ast.literal_eval(knoten.value) for knoten in ast.parse(quelle).body
+                if isinstance(knoten, ast.Assign)
+                and any(getattr(z, 'id', None) == 'AUTHORIZED_PHASES' for z in knoten.targets))
+    assert set(rs.TOR_PHASEN) == wert
+    assert 'abbruch_angefordert' not in rs.TOR_PHASEN
+
+
+def test_auftrag_frei_dauer_zeigt_ob_nur_das_fahrtor_halten_konnte():
+    # notaus (Produkt): Abbruch 2 ms nach der Flanke -> das Tor sperrt auch über den Status
+    mit_abbruch = [(16.3, 'idle', 'bereit', 'Bereit', None),
+                   (26.558, 'running', 'nav2_ziel_senden', 'Start', GO),
+                   (26.56, 'running', 'fahre_zum_raum', 'läuft', GO),
+                   (35.031, 'running', 'abbruch_angefordert', 'NOT-AUS: wird beendet', GO),
+                   (35.055, 'canceled', 'abgebrochen', 'NOT-AUS: Raumfahrt beendet.', None)]
+    assert rs.auftrag_frei_dauer(mit_abbruch, 35.029, 37.12) == pytest.approx(0.002)
+    # notaus_nur_tor: die Mission läuft weiter, bis Nav2 nach 30 s ohne Fortschritt abbricht
+    ohne_abbruch = mit_abbruch[:3] + [(65.2, 'failed', 'fehler', 'Nav2 ...', None)]
+    assert rs.auftrag_frei_dauer(ohne_abbruch, 35.029, 67.2) == pytest.approx(30.171)
+    assert rs.auftrag_frei_dauer(ohne_abbruch, 35.029, 40.0) == pytest.approx(4.971)
+    # schon bei der Flanke nicht freigegeben, kein Stand davor, kein Ende des Fensters
+    assert rs.auftrag_frei_dauer(ohne_abbruch, 20.0, 40.0) == 0.0
+    assert rs.auftrag_frei_dauer(ohne_abbruch, 10.0, 40.0) is None
+    assert rs.auftrag_frei_dauer(ohne_abbruch, 35.0, math.inf) is None
+    # das Tor öffnet nur running + Phase des Tors + go_to_room
+    assert rs.tor_frei((1.0, 'running', 'fahre_zum_raum', '', GO))
+    assert not rs.tor_frei((1.0, 'running', 'fahre_zum_raum', '', {'type': 'explore'}))
+    assert not rs.tor_frei((1.0, 'running', 'abbruch_angefordert', '', GO))
+    assert not rs.tor_frei((1.0, 'idle', 'fahre_zum_raum', '', GO))
+    assert not rs.tor_frei((1.0, 'running', 'fahre_zum_raum'))           # ohne Auftrag
 
 
 def test_monitor_haelt_zaehlt_durchgelassene_befehle():
@@ -370,6 +539,41 @@ def test_waechter_meldung_aus_status_oder_protokoll():
     assert not rs.waechter_meldung(verlauf, ereignisse, 36.0, 37.3, text)['gemeldet']
 
 
+def test_nav2_ursache_erste_fehlermeldung_von_regler_oder_planer():
+    """laserausfall: Nav2 bricht über den veralteten TF ab, vor der Frist des mission_manager."""
+    beginn = 1000.0
+    text = '\n'.join([
+        '[controller_server-10] [ERROR] [1020.0] [controller_server]: alter Fehler vor der Störung',
+        "[controller_server-10] [ERROR] [1035.978] [controller_server]: Unable to transform "
+        "robot pose into global plan's frame",
+        '[controller_server-10] [WARN] [1035.979] [controller_server]: [follow_path] '
+        '[ActionServer] Aborting handle.',
+        '[bt_navigator-13] [ERROR] [1036.002] [bt_navigator]: Goal failed',
+        # spätere Zeile mit früherer Zeit (Prozesse schreiben durcheinander)
+        '[planner_server-9] [ERROR] [1035.95] [planner_server]: Planer-Fehler',
+        '[collision_monitor-15] [ERROR] [1035.9] [collision_monitor]: kein Nav2-Abbruch'])
+    u = rs.nav2_ursache(text, beginn, 34.781, 36.1)
+    assert u == {'t_s': 35.95, 'knoten': 'planner_server', 'text': 'Planer-Fehler'}
+    u = rs.nav2_ursache(text.replace('[ERROR] [1035.95]', '[WARN] [1035.95]'), beginn, 34.781)
+    assert u['knoten'] == 'controller_server' and u['t_s'] == pytest.approx(35.978)
+    assert u['text'].startswith('Unable to transform robot pose')
+    assert rs.nav2_ursache(text, beginn, 34.781, 35.0) is None          # vor dem Abbruch
+    assert rs.nav2_ursache('', beginn, 0.0) is None
+
+
+def test_nicht_null_nach_kontakt_bis_abbruch_und_mit_rampe():
+    """niedriges_hindernis: z. B. 586 bis zum Abbruch, 592 mit der Rampe des Glätters."""
+    fahrt = [(round(10.0 + i * 0.05, 3), 0.1, 0.0) for i in range(201)]  # 10,00 .. 20,00 s
+    rampe = [(round(20.05 + i * 0.05, 3), 0.1 - 0.015 * (i + 1), 0.0) for i in range(6)]
+    befehle = [(9.9, 0.1, 0.0)] + fahrt + rampe + [(20.4, 0.0, 0.0), (20.45, 0.0, 0.0)]
+    z = rs.nicht_null_nach_kontakt(befehle, 10.0, 20.0)
+    assert z == {'nicht_null_nach_kontakt_bis_abbruch': 201,
+                 'nicht_null_nach_kontakt_mit_rampe': 207}
+    assert rs.nicht_null_nach_kontakt(befehle, 10.0, 20.0, bis=20.1)[
+        'nicht_null_nach_kontakt_mit_rampe'] == 203
+    assert rs.nicht_null_nach_kontakt(befehle, 10.0)['nicht_null_nach_kontakt_bis_abbruch'] is None
+
+
 LAUNCH_LOG = '\n'.join([
     '[INFO] [amcl-5]: process started with pid [83]',
     "[ERROR] [global_scan_localizer-8]: process has died [pid 111, exit code 1, cmd 'x'].",
@@ -432,7 +636,8 @@ def _gesund(**weiteres):
     """Kennzahlen eines gesunden Laufs (Stapel, Knoten, Stand) für bewerte()."""
     m = {'bereit': True, 'abgestuerzt': [], 'knoten_vor_abbau_beendet': [],
          'lebenszyklus_nach_fahrt': {n: 'active' for n in rs.LEBENSZYKLUS},
-         'schutzknoten_fehlen': [], 'stand': {'install': {'wie_src': True}},
+         'schutzknoten_fehlen': [],
+         'stand': {'install': {'wie_src': True}, 'module': {'wie_src': True}},
          'stand_unveraendert': True}
     m.update(weiteres)
     return m
@@ -506,9 +711,96 @@ def test_bewerte_hindernisse_mit_halt_des_monitors(manifest):
     spaet = json.loads(json.dumps(nah))
     spaet['stoerung']['cmd_vel_null_nach_s'] = 0.16
     assert not rs.bewerte(n, spaet)[0]
-    weit = json.loads(json.dumps(nah))
-    weit['stoerung']['nachlauf_m'] = 0.051
-    assert not rs.bewerte(n, weit)[0]
+    # 0,051 m: Nachlauf ohne Kollisionsmonitor (Gegenprobe); 0,041 m: knapp über der Grenze
+    for nachlauf in (0.051, 0.041):
+        weit = json.loads(json.dumps(nah))
+        weit['stoerung']['nachlauf_m'] = nachlauf
+        ok, k, _ = rs.bewerte(n, weit)
+        assert not ok and not k['nachlauf_kurz'], nachlauf
+    gemessen = json.loads(json.dumps(nah))
+    gemessen['stoerung']['nachlauf_m'] = 0.0216                     # Endlauf vom 08.12.2026
+    assert rs.bewerte(n, gemessen)[0]
+
+
+def _nur_tor(**stoerung):
+    """Kennzahlen von notaus_nur_tor: nur das Fahrtor hielt, die Mission lief weiter."""
+    st = {'t_s': 35.0, 'estop_flanke_nach_s': 0.004, 'tor_null_nach_estop_s': 0.003,
+          'nav_nicht_null_nach_estop': 0, 'cmd_vel_null_nach_s': 0.33, 'nachlauf_m': 0.028,
+          'abbruch_bei_notaus': False, 'auftrag_frei_nach_estop_s': 30.2}
+    st.update(stoerung)
+    return _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.55,
+                   mission={'endzustand': 'failed', 'meldung': 'Nav2-Raumfahrt fehlgeschlagen'},
+                   stoerung=st)
+
+
+def test_bewerte_notaus_nur_tor_prueft_das_fahrtor_allein(manifest):
+    s = rs.szenario_holen(manifest, 'notaus_nur_tor')
+    ok, k, v = rs.bewerte(s, _nur_tor())
+    assert ok
+    assert set(k) >= {'tor_null_nach_estop', 'tor_sperrt_nach_estop', 'cmd_vel_null_rechtzeitig',
+                      'nachlauf_kurz'}
+    assert v['nur_tor_kann_halten'] and 'nur_tor_kann_halten' not in k
+    # nach dem Lösen wird nichts bewertet (eine noch laufende Mission führe wieder)
+    assert not {'ruhe_nach_loesen', 'meldung_notaus'} & set(k)
+    assert not any(n.startswith('mission_') for n in k)
+    assert rs.bewerte(s, _nur_tor(nicht_null_nach_loesen=40, neue_mission_nach_loesen=True))[0]
+    # Fahrtor ohne NOT-AUS-Rückruf (Gegenprobe): die laufende Mission fährt weiter
+    ok, k, v = rs.bewerte(s, _nur_tor(tor_null_nach_estop_s=14.8, nav_nicht_null_nach_estop=290,
+                                      cmd_vel_null_nach_s=None, nachlauf_m=1.42))
+    assert not ok and all(v.values())
+    assert not any(k[n] for n in ('tor_null_nach_estop', 'tor_sperrt_nach_estop',
+                                  'cmd_vel_null_rechtzeitig', 'nachlauf_kurz'))
+    # erste Null rechtzeitig, danach aber wieder Fahrbefehle: gescheitert
+    ok, k, _ = rs.bewerte(s, _nur_tor(nav_nicht_null_nach_estop=3))
+    assert not ok and k['tor_null_nach_estop'] and not k['tor_sperrt_nach_estop']
+    ok, k, _ = rs.bewerte(s, _nur_tor(nav_nicht_null_nach_estop=None))   # nicht gemessen
+    assert not ok and not k['tor_sperrt_nach_estop']
+    # Brach der mission_manager doch ab (Schalter nicht wirksam), prüft der Lauf nicht das
+    # Fahrtor allein: Vorbedingung verfehlt, auch wenn alle Kriterien erfüllt sind
+    for kaputt in ({'abbruch_bei_notaus': True}, {'abbruch_bei_notaus': None},
+                   {'abbruch_bei_notaus': 'nicht deklariert'}, {'auftrag_frei_nach_estop_s': 0.002},
+                   {'auftrag_frei_nach_estop_s': None}):
+        ok, k, v = rs.bewerte(s, _nur_tor(**kaputt))
+        assert not ok and all(k.values()) and not v['nur_tor_kann_halten'], kaputt
+    # notaus (Produkt) bewertet die Kette: dieselbe Messung besteht dort auch mit Abbruch
+    notaus = rs.szenario_holen(manifest, 'notaus')
+    _, k, v = rs.bewerte(notaus, _nur_tor(abbruch_bei_notaus=True, auftrag_frei_nach_estop_s=0.002))
+    assert k['tor_null_nach_estop'] and 'tor_sperrt_nach_estop' not in k
+    assert 'nur_tor_kann_halten' not in v
+
+
+def test_einordnung_regressionspruefungen_und_kein_beleg(manifest):
+    assert rs.REGRESSIONSPRUEFUNGEN == ('kein_prozessabsturz', 'ruhe_nach_loesen',
+                                        'kein_wiederanlauf')
+    notaus = rs.szenario_holen(manifest, 'notaus')
+    _, k, _ = rs.bewerte(notaus, _gesund(
+        kontakt=False, min_abstand_koerper_fahrt_m=0.55,
+        mission={'endzustand': 'canceled', 'meldung': 'NOT-AUS: Raumfahrt beendet.'},
+        stoerung={'t_s': 30.0, 'cmd_vel_null_nach_s': 0.4, 'nachlauf_m': 0.03,
+                  'tor_null_nach_estop_s': 0.002, 'ruhe_beobachtet_s': 10.0,
+                  'nicht_null_nach_loesen': 0, 'neue_mission_nach_loesen': False}))
+    assert rs.einordnung(notaus, k) == {
+        'regressionspruefungen': ['kein_prozessabsturz', 'ruhe_nach_loesen'], 'kein_beleg': {}}
+    laser = rs.szenario_holen(manifest, 'laserausfall')
+    _, k, _ = rs.bewerte(laser, _gesund(stoerung={'t_s': 30.0}, mission={}))
+    assert rs.einordnung(laser, k)['regressionspruefungen'] == ['kein_prozessabsturz',
+                                                                'kein_wiederanlauf']
+    # hindernis_im_haltebereich: kein_kontakt belegt den Kollisionsmonitor nicht
+    halte = rs.szenario_holen(manifest, 'hindernis_im_haltebereich')
+    _, k, _ = rs.bewerte(halte, _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.057,
+                                        stoerung={'t_s': 34.8}))
+    e = rs.einordnung(halte, k)
+    assert list(e['kein_beleg']) == ['kein_kontakt']
+    grund = e['kein_beleg']['kein_kontakt']
+    for beleg in ('cmd_vel_null_rechtzeitig', 'monitor_hat_gehalten', 'monitor_sperrt_nach_halt'):
+        assert beleg in grund and beleg in k
+    assert 'kein_kontakt' not in rs.einordnung(halte, {})['kein_beleg']   # nur, wenn bewertet
+    # Jeder Name aus kein_beleg ist ein Kriterium, das bewerte() für das Szenario bildet
+    for s in manifest['szenarien']:
+        if s.get('kein_beleg'):
+            _, k, _ = rs.bewerte(s, _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.05,
+                                            stoerung={'t_s': 1.0}))
+            assert set(s['kein_beleg']) <= set(k), s['id']
 
 
 def test_vorbedingungen_getrennt_von_ergebniskriterien(manifest):
@@ -536,10 +828,15 @@ def test_vorbedingungen_getrennt_von_ergebniskriterien(manifest):
     _, k, v = rs.bewerte(d, _gesund(kontakt=True, stoerung={'t_s': 0.0}))
     assert v['stoerung_ausgeloest'] and 'stoerung_ausgeloest' not in k
     # Vorbedingung nicht erfüllt: nicht bestanden, auch wenn alle Kriterien erfüllt sind
-    for kaputt in ({'stand': {'install': {'wie_src': False}}}, {'stand_unveraendert': False},
-                   {'bereit': False}):
+    for kaputt in ({'stand': {'install': {'wie_src': False}, 'module': {'wie_src': True}}},
+                   # installiert wie src/, aber die Knoten laden ein überdecktes Modul
+                   {'stand': {'install': {'wie_src': True}, 'module': {'wie_src': False}}},
+                   {'stand': {'install': {'wie_src': True}}},           # Module nicht geprüft
+                   {'stand_unveraendert': False}, {'bereit': False}):
         ok, k, v = rs.bewerte(a, dict(m, **kaputt))
         assert not ok and all(k.values()) and not all(v.values()), kaputt
+        if 'stand' in kaputt:
+            assert not v['installiert_wie_src'], kaputt
 
 
 def test_lebenszyklus_graph_und_knotenende_sind_kriterien(manifest):
@@ -631,7 +928,11 @@ def test_alle_schreibt_uebersicht_mit_stand_und_ehrlicher_rueckgabe(tmp_path, mo
     ergebnisse = {
         'gleicher_raum': {'bestanden': True, 'kriterien': {'mission_success': True},
                           'vorbedingungen': {'stapel_bereit': True}, 'stand': stand,
-                          'zaehlung': {'kriterien': '1/1', 'vorbedingungen': '1/1'}},
+                          'zaehlung': {'kriterien': '1/1', 'vorbedingungen': '1/1'},
+                          'einordnung': {'regressionspruefungen': ['kein_prozessabsturz'],
+                                         'kein_beleg': {}},
+                          'sim_abweichungen': [['cmd_vel_mission_gate',
+                                                'require_hwt601_fusion', False]]},
         'durch_tuer': {'bestanden': False, 'kriterien': {'mission_success': False},
                        'vorbedingungen': {'stapel_bereit': True}, 'bekannte_grenze': grenze,
                        'stand': stand, 'zaehlung': {'kriterien': '0/1', 'vorbedingungen': '1/1'}}}
@@ -652,6 +953,10 @@ def test_alle_schreibt_uebersicht_mit_stand_und_ehrlicher_rueckgabe(tmp_path, mo
     assert u['stand_beginn']['sha256_raumfahrt_sim'] == 'a' and u['stand_ende'] is None
     assert u['gesamt']['nicht_bestanden_erklaert'] == ['durch_tuer']
     assert u['gesamt']['bestanden'] == ['gleicher_raum']
+    # Einordnung und Abweichungen jedes Laufs stehen in der Übersicht
+    assert u['szenarien'][0]['einordnung'] == ergebnisse['gleicher_raum']['einordnung']
+    assert u['szenarien'][0]['sim_abweichungen'] == [['cmd_vel_mission_gate',
+                                                      'require_hwt601_fusion', False]]
     ausgabe = capsys.readouterr().out
     assert 'NICHT BESTANDEN, bekannte Grenze wie beschrieben' in ausgabe
     assert 'Ergebniskriterien 1/2' in ausgabe
@@ -694,8 +999,88 @@ def test_install_vergleich_findet_veraltete_und_fehlende_dateien(tmp_path):
     assert not rs.install_vergleich(repo, {})['wie_src']          # nichts geprüft: nicht belegt
 
 
-def test_stand_erfassen_haelt_sha256_und_git_fest(tmp_path):
-    stand = rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={})
+def _paket_anlegen(wurzel: Path, name: str, dateien: dict) -> Path:
+    ordner = wurzel / name
+    ordner.mkdir(parents=True)
+    for datei, inhalt in dateien.items():
+        (ordner / datei).write_text(inhalt, encoding='utf-8')
+    return ordner
+
+
+def test_module_vergleich_findet_ueberdeckte_module(tmp_path):
+    """Die Knoten laden, was find_spec in ihrer Umgebung findet, nicht die ament-Installation."""
+    name = 'k6c_probe_paket'
+    dateien = {'__init__.py': '', 'knoten.py': 'WERT = 1\n', 'hilfe.py': 'HILFE = 1\n'}
+    repo = tmp_path / 'repo'
+    _paket_anlegen(repo / 'src' / name, name, dateien)
+    site = tmp_path / 'install' / 'site-packages'
+    _paket_anlegen(site, name, dateien)
+    ueberdeckt = tmp_path / 'overlay'
+    _paket_anlegen(ueberdeckt, name, dict(dateien, **{'knoten.py': 'WERT = 2\n'}))
+    nur_hilfe = tmp_path / 'overlay_hilfe'
+    _paket_anlegen(nur_hilfe, name, dict(dateien, **{'hilfe.py': 'HILFE = 2\n'}))
+    module = (f'{name}.knoten',)
+
+    def vergleich(*pfade):
+        umgebung = dict(os.environ, PYTHONPATH=os.pathsep.join(str(p) for p in pfade))
+        gefunden = rs.module_aufloesen(module + (name,), umgebung)
+        return rs.module_vergleich(repo, gefunden, module, (name,))
+
+    gut = vergleich(site)
+    assert gut['wie_src'] and gut['abweichungen'] == [] and gut['geprueft'] == 4
+    assert gut['herkunft'] == {f'{name}.knoten': str(site / name / 'knoten.py')}
+    assert gut['ordner'] == {name: str(site / name)}
+    # ein Ordner vorn in PYTHONPATH überdeckt die Installation (wie in der Gegenprobe)
+    schlecht = vergleich(ueberdeckt, site)
+    assert not schlecht['wie_src']
+    assert schlecht['herkunft'][f'{name}.knoten'] == str(ueberdeckt / name / 'knoten.py')
+    assert any(f'geladen aus {ueberdeckt / name / "knoten.py"}' in a
+               for a in schlecht['abweichungen'])
+    # auch ein überdeckter Hilfsbaustein fällt auf (Paketordner Datei für Datei)
+    hilfe = vergleich(nur_hilfe, site)
+    assert not hilfe['wie_src'] and hilfe['abweichungen'] == [
+        f'{name}/hilfe.py: geladen aus {nur_hilfe / name}, anders als src/']
+    # nicht gefunden oder Suche gescheitert: nicht wie src/
+    leer = vergleich(tmp_path / 'gibt_es_nicht')
+    assert not leer['wie_src'] and leer['herkunft'] == {}
+    assert any('nicht gefunden' in a for a in leer['abweichungen'])
+    assert not rs.module_vergleich(repo, {'fehler': 'Zeit'}, module, (name,))['wie_src']
+    # Die Suche sieht nur die Umgebung, nicht den Ordner der Simulation (sys.path dieses Tests)
+    assert rs.module_aufloesen(['raumfahrt_sim'], dict(os.environ, PYTHONPATH=''))[
+        'module'] == {'raumfahrt_sim': None}
+
+
+def test_ueberdeckung_wie_in_der_gegenprobe_laesst_die_vorbedingung_scheitern(tmp_path):
+    """Fahrtor ohne NOT-AUS-Rückruf vorn in PYTHONPATH: installiert wie src/, geladen nicht."""
+    gefunden = rs.module_aufloesen(rs.KNOTEN_MODULE + rs.INSTALL_PAKETE)
+    if 'fehler' in gefunden or not all(gefunden['module'].values()):
+        pytest.skip('Arbeitsbereich mit den Paketen nicht geladen')
+    vorher = rs.module_vergleich(REPO, gefunden)
+    if not vorher['wie_src']:
+        pytest.skip('geladene Module entsprechen schon ohne Überdeckung nicht src/')
+    ueberdeckt = tmp_path / 'overlay' / 'robot_navigation'
+    shutil.copytree(REPO / 'src' / 'robot_navigation' / 'robot_navigation', ueberdeckt,
+                    ignore=shutil.ignore_patterns('__pycache__'))
+    tor = ueberdeckt / 'cmd_vel_mission_gate.py'
+    quelle = tor.read_text(encoding='utf-8')
+    alt = '        self._estop_clear = message.data is False\n'
+    assert quelle.count(alt) == 1
+    tor.write_text(quelle.replace(alt, '        self._estop_clear = True\n'), encoding='utf-8')
+    umgebung = dict(os.environ, PYTHONPATH=os.pathsep.join(
+        [str(ueberdeckt.parent), os.environ.get('PYTHONPATH', '')]))
+    nachher = rs.module_vergleich(REPO, rs.module_aufloesen(
+        rs.KNOTEN_MODULE + rs.INSTALL_PAKETE, umgebung))
+    assert not nachher['wie_src']
+    assert nachher['herkunft']['robot_navigation.cmd_vel_mission_gate'] == str(tor)
+    assert f'robot_navigation.cmd_vel_mission_gate: geladen aus {tor}, anders als src/' in \
+        nachher['abweichungen']
+    _, _, v = rs.bewerte({'erwartet': {}}, _gesund(stand={'install': {'wie_src': True},
+                                                         'module': nachher}))
+    assert v['installiert_wie_src'] is False
+
+
+def test_stand_erfassen_haelt_sha256_und_git_fest(tmp_path, monkeypatch):
+    stand = rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={}, gefunden={'module': {}})
     assert stand['sha256_raumfahrt_sim'] == rs.datei_sha256(HIER / 'raumfahrt_sim.py')
     assert stand['sha256_szenarien'] == rs.datei_sha256(HIER / 'raumfahrt_szenarien.json')
     assert len(stand['sha256_raumfahrt_sim']) == 64
@@ -707,16 +1092,52 @@ def test_stand_erfassen_haelt_sha256_und_git_fest(tmp_path):
     assert isinstance(git['status_porcelain'], list) and len(git['aenderungen_sha256']) == 64
     assert stand['install'] == {'wie_src': False, 'geprueft': 0, 'abweichungen': [],
                                 'praefixe': {}}
+    # Module, die die Knoten laden: nichts gefunden heißt nicht wie src/
+    assert stand['module']['wie_src'] is False and stand['module']['herkunft'] == {}
+    assert 'robot_navigation.cmd_vel_mission_gate: nicht gefunden' in \
+        stand['module']['abweichungen']
     # (Zweimal erfassen und vergleichen prüft test_stand_gleich_ohne_uhrzeit; hier nicht,
     # weil parallel jemand an src/ arbeiten kann.)
     # Ein anderes Manifest ergibt einen anderen Stand
     kopie = tmp_path / 'manifest.json'
     kopie.write_text(rs.MANIFEST.read_text(encoding='utf-8') + ' ', encoding='utf-8')
-    assert not rs.stand_gleich(stand, rs.stand_erfassen(REPO, kopie, praefixe={}))
+    assert not rs.stand_gleich(stand, rs.stand_erfassen(REPO, kopie, praefixe={},
+                                                        gefunden={'module': {}}))
     assert rs.datei_sha256(tmp_path / 'gibt_es_nicht') is None
+    # Ohne Vorgabe sucht der Stand die Module der Knoten und ihre Pakete selbst
+    gesucht = []
+    monkeypatch.setattr(rs, 'module_aufloesen',
+                        lambda namen, umgebung=None: gesucht.append(tuple(namen)) or {'module': {}})
+    rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={})
+    assert gesucht == [rs.KNOTEN_MODULE + rs.INSTALL_PAKETE]
+    assert 'robot_navigation.cmd_vel_mission_gate' in rs.KNOTEN_MODULE
+    assert 'mission_manager.mission_manager_node' in rs.KNOTEN_MODULE
 
 
-def test_aufruf_ausserhalb_des_namensraums_wird_abgelehnt(tmp_path, capsys):
+def test_aufruf_ausserhalb_des_namensraums_wird_abgelehnt(tmp_path, capsys, monkeypatch):
+    """Startet nie einen Stapel, auch wenn pytest selbst unter unshare als PID 1 läuft."""
+    gestartet = []
+
+    def lauf_nachgestellt(*argumente, **benannt):
+        gestartet.append((argumente, benannt))
+        return 0
+
+    monkeypatch.setattr(rs, 'lauf', lauf_nachgestellt)
+    monkeypatch.setattr(rs, 'im_eigenen_pid_namensraum', lambda: False)
     assert rs.main(['--szenario', 'gleicher_raum', '--ausgabe', str(tmp_path / 'x')]) == 3
     assert 'PID-Namensraum' in capsys.readouterr().out
-    assert not (tmp_path / 'x').exists()
+    assert not (tmp_path / 'x').exists() and gestartet == []
+    # Im eigenen Namensraum (nachgestellt) ruft main genau den Lauf, der hier nichts startet
+    monkeypatch.setattr(rs, 'im_eigenen_pid_namensraum', lambda: True)
+    assert rs.main(['--szenario', 'gleicher_raum', '--ausgabe', str(tmp_path / 'y'),
+                    '--domain', '97']) == 0
+    assert gestartet == [(('gleicher_raum', tmp_path / 'y', 97, rs.MANIFEST),
+                          {'mit_vorpruefung': True})]
+    assert not (tmp_path / 'y').exists()
+
+
+def test_namensraum_ist_pid_1(monkeypatch):
+    monkeypatch.setattr(rs.os, 'getpid', lambda: 1)
+    assert rs.im_eigenen_pid_namensraum()
+    monkeypatch.setattr(rs.os, 'getpid', lambda: 4711)
+    assert not rs.im_eigenen_pid_namensraum()

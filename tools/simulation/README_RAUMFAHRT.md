@@ -99,11 +99,16 @@ unshare --pid --fork --mount-proc python3.12 tools/simulation/raumfahrt_sim.py -
   amadeus_map_identity`. Der Kern selbst bricht nur ab, wenn
   `mission_manager` oder das Fahrtor älter als K-6b sind („zu alt (vor K-6b
   gebaut)“); die Simulation verlangt mehr: Jede installierte Datei der
-  benutzten Pakete muss `src/` entsprechen (Vorbedingung
-  `installiert_wie_src`). Sonst prüft der Lauf nicht den Stand, den er als
-  git HEAD festhält. Beispiel: Ein Arbeitsbereich, der vor commit 9b7324c
-  gebaut wurde, fährt mit dem alten Fahrtor; der Lauf meldet dann
-  `robot_navigation/cmd_vel_mission_gate.py: installiert anders als src/`.
+  benutzten Pakete muss `src/` entsprechen, und ebenso jedes Modul, das die
+  Knoten wirklich laden (Vorbedingung `installiert_wie_src`). Sonst prüft
+  der Lauf nicht den Stand, den er als git HEAD festhält. Beispiele: Ein
+  Arbeitsbereich, der vor commit 9b7324c gebaut wurde, fährt mit dem alten
+  Fahrtor; der Lauf meldet dann `robot_navigation/cmd_vel_mission_gate.py:
+  installiert anders als src/`. Ein Ordner vorn in `PYTHONPATH`, der ein
+  Paket überdeckt (so lief die Gegenprobe der Nachprüfung mit einem
+  Fahrtor ohne NOT-AUS-Rückruf), lässt die Installation unverändert; der
+  Lauf meldet dann `robot_navigation.cmd_vel_mission_gate: geladen aus
+  <Ordner>/robot_navigation/cmd_vel_mission_gate.py, anders als src/`.
 - Jeder Lauf läuft als PID 1 in einem eigenen PID-Namensraum
   (`unshare --pid --fork --mount-proc`), mit eigener `ROS_DOMAIN_ID`,
   `ROS_LOCALHOST_ONLY=1`, CycloneDDS, eigenem `HOME` und `ROS_LOG_DIR` im
@@ -114,11 +119,12 @@ unshare --pid --fork --mount-proc python3.12 tools/simulation/raumfahrt_sim.py -
   (`uebrig_im_namensraum`); verwaiste, schon beendete Enkel werden abgeholt.
   Was übrig bleibt, endet mit dem PID-Namensraum.
 - Parallele Läufe nur mit verschiedenen Domänen (96..99). Die zeitkritischen
-  Szenarien `notaus`, `laserausfall` und `hindernis_im_haltebereich` allein
-  laufen lassen; während eines Endlaufs nichts an `src/`, `tools/kartierung`
-  oder der Installation ändern (sonst scheitert die Vorbedingung
-  `stand_unveraendert`).
-- Dauer je Szenario etwa 1 bis 3 min.
+  Szenarien `notaus`, `notaus_nur_tor`, `laserausfall` und
+  `hindernis_im_haltebereich` allein laufen lassen; während eines Endlaufs
+  nichts an `src/`, `tools/kartierung` oder der Installation ändern (sonst
+  scheitert die Vorbedingung `stand_unveraendert`).
+- Dauer je Szenario etwa 1 bis 3 min (`notaus_nur_tor` wartet etwa 30 s
+  länger, bis Nav2 die weiterlaufende Mission abbricht).
 - Rückgabe eines Szenarios: 0 bestanden, 1 nicht bestanden, 2 Lauf
   gescheitert (Aufbau, Zeit), 3 Aufruf, Umgebung oder Vorprüfung falsch.
   Rückgabe von `--alle`: 0 nur, wenn jedes Szenario bestanden hat oder als
@@ -136,7 +142,8 @@ unshare --pid --fork --mount-proc python3.12 tools/simulation/raumfahrt_sim.py -
    Zweitbesten ≥ 1,15). Ist der Startplatz nicht eindeutig, bricht der Lauf
    ab: Der Wächter gäbe den Standort nie frei, Nav2 aktivierte nicht.
 3. Jazzy-Zusatzdatei aus den Produktdateien erzeugen und prüfen
-   (`zusatz_pruefen`: genau die Schlüssel unten, Werte wie im Produkt).
+   (`zusatz_pruefen`: genau die Schlüssel unten, Werte wie im Produkt; die
+   zweite Abweichung nur in `notaus_nur_tor`).
 4. Anlage und Beobachter starten, dann `scan_vereinheitlichen` und
    `ros2 launch -n raumfahrt_kern.launch.py …`.
 5. Warten: Kartenspeicher meldet die Fassung → ein `list` → Raumspeicher
@@ -172,9 +179,12 @@ nicht (1,10).
 
 Der Kern hängt `zusatz_parameter` an jeden seiner Knoten zuletzt an (nicht an
 Kartenserver und App-Dienste). Die Datei (`<Lauf>/jazzy_raumfahrt.yaml`)
-enthält genau diese zehn Schlüssel; `zusatz_pruefen` und der Test
-`test_jazzy_zusatz_nur_format_und_genau_eine_sicherheitsabweichung` erzwingen
-das.
+enthält in jedem Szenario genau diese zehn Schlüssel, im Analyseszenario
+`notaus_nur_tor` dazu genau einen elften (zweite Abweichung, unten);
+`zusatz_pruefen` und die Tests
+`test_jazzy_zusatz_nur_format_und_genau_eine_sicherheitsabweichung` und
+`test_zweite_abweichung_nur_im_eigenen_szenario` erzwingen das. Welche
+Abweichungen ein Lauf hatte, steht in `ergebnis.json` (`sim_abweichungen`).
 
 | Knoten | Schlüssel | Wert in der Simulation | Produkt (Humble) | Grund |
 |---|---|---|---|---|
@@ -187,9 +197,10 @@ das.
 | behavior_server | `local_footprint_topic` | `local_costmap/published_footprint` | `footprint_topic` (gleicher Wert) | Jazzy-Name des Humble-Parameters |
 | collision_monitor | `StopVorne.points` | `"[[0.43, 0.25], [0.43, -0.25], [0.31, -0.25], [0.31, 0.25]]"` | `[0.43, 0.25, 0.43, -0.25, 0.31, -0.25, 0.31, 0.25]` | Jazzy liest Polygonpunkte als Text |
 | collision_monitor | `StopVorne.min_points` | `4` | `max_points: 3` | Humble hält bei mehr als `max_points`, Jazzy ab `min_points`: 3 + 1 |
-| cmd_vel_mission_gate | `require_hwt601_fusion` | `false` | `true` | **einzige Sicherheitsabweichung**, siehe unten |
+| cmd_vel_mission_gate | `require_hwt601_fusion` | `false` | `true` | **Sicherheitsabweichung in jedem Szenario**, siehe unten |
+| `/mission_manager` (voller Knotenname) | `cancel_go_to_room_on_estop` | `false`, **nur in `notaus_nur_tor`** | `true` | **zweite Sicherheitsabweichung, nur in diesem Analyseszenario**, siehe unten |
 
-**Die eine Sicherheitsabweichung:** Das Fahrtor prüft am Roboter mit
+**Die Sicherheitsabweichung jedes Szenarios:** Das Fahrtor prüft am Roboter mit
 `require_hwt601_fusion: true` die Quellen von Kreisel (HWT601) und
 Radsensoren und sperrt bei deren Ausfall (HOLD). Die Simulation hat keinen
 HWT601 und keinen EKF; mit `true` gäbe das Tor nie frei. Damit fehlt in der
@@ -205,6 +216,30 @@ Alle anderen Schalter des Fahrtors sind die des Kerns (gelesen:
 
 `hwt601_active_drive` ist true (`antrieb:=true`), wirkt ohne HWT-Wächter aber
 nicht.
+
+**Die zweite Abweichung, nur in `notaus_nur_tor`:** Im Produkt beendet der
+`mission_manager` eine Raumfahrt beim NOT-AUS (`cancel_go_to_room_on_estop`
+true, Phase `abbruch_angefordert`); das Fahrtor sperrt dann schon über die
+Statusmeldung. Damit kann `notaus` nicht zeigen, ob das Fahrtor auch allein
+hält. `notaus_nur_tor` schaltet den Abbruch deshalb aus: Die Mission bleibt
+freigegeben, der Regler fährt weiter, halten kann nur der NOT-AUS-Weg des
+Fahrtors (Rückruf auf `/safety/estop` und jeder Takt). Die Abweichung ist
+nur in diesem Szenario erlaubt, dort Pflicht, und nur mit `false`
+(`SZENARIO_ABWEICHUNG`; ein Szenario mit eigener Abweichung muss ein Zusatz
+sein, sonst lehnt `lade_manifest` das Manifest ab). Ob sie wirkte, liest der
+Lauf zurück (`wirksame_parameter`, Vorbedingung `nur_tor_kann_halten`).
+Der Schlüssel in der Datei ist der volle Knotenname `/mission_manager`: Der
+Kern reicht dem `mission_manager` zuerst `mission_catalog.yaml` (Schlüssel
+`mission_manager`), dann sein Wörterbuch mit `cancel_go_to_room_on_estop`
+true (launch_ros legt es unter `/mission_manager` ab), zuletzt die
+Zusatzdatei. rclpy wendet die Einträge in der Reihenfolge an, in der ihr
+Name zuerst vorkam; unter `mission_manager` verlöre die Abweichung deshalb
+gegen das Wörterbuch. Gemessen: Im ersten Lauf (Schlüssel ohne `/`) blieb
+der Wert wirksam true, der `mission_manager` brach beim NOT-AUS ab, und die
+Vorbedingung `nur_tor_kann_halten` scheiterte (Abbruch nach 2 ms); eine
+kleine rclpy-Probe mit denselben drei Dateien bestätigte die Reihenfolge.
+Beim Fahrtor gibt es keinen früheren Eintrag ohne `/`; dort wirkt die
+Zusatzdatei auch ohne vollen Namen.
 
 ## Weitere Unterschiede zum Jetson (nur Simulation)
 
@@ -257,13 +292,15 @@ Vorbedingungen nicht als bestandene Ergebnisse.
 **In jedem Szenario:**
 
 - Ergebniskriterien: `kein_prozessabsturz` (Start, `raumauftrag.py`,
-  `scan_vereinheitlichen` liefen bis zum Abbau), `kein_knoten_vor_abbau_beendet`
+  `scan_vereinheitlichen` liefen bis zum Abbau; Regressionsprüfung, siehe
+  „Einordnung“), `kein_knoten_vor_abbau_beendet`
   (`launch.log`: kein „process has died“ und kein „process has finished
   cleanly“ vor dem ersten Abbausignal; alle Knoten des Kerns laufen dauernd),
   `lebenszyklus_nach_fahrt_aktiv` (alle acht Lifecycle-Knoten nach der Fahrt
   `active`), `schutzknoten_im_graph` (`cmd_vel_mission_gate`,
   `safety_monitor` und `mission_manager` am Ende der Fahrt im ROS-Graphen).
-- Vorbedingungen: `stapel_bereit`, `installiert_wie_src`,
+- Vorbedingungen: `stapel_bereit`, `installiert_wie_src` (installierte
+  Dateien und die Module, die die Knoten laden, wie `src/`),
   `stand_unveraendert`; `stoerung_ausgeloest` bei Szenarien mit Störung;
   `kein_kontakt` dann, wenn das Gehäuse während der Fahrt nie näher als
   0,30 m an etwas kam (`TRIVIAL_ABSTAND_M`), sonst ist es Ergebniskriterium.
@@ -273,13 +310,14 @@ Vorbedingungen nicht als bestandene Ergebnisse.
 |---|---|---|
 | `gleicher_raum` | Start Labor, Ziel Labor 1,84 m entfernt | Mission `success`; Endpose (wahr) ≤ 0,15 m und ≤ 0,40 rad vom Fahrziel; `keine_eingeschobenen_nullen` (seit 9b7324c keine Null des Fahrtors zwischen zwei Fahrbefehlen) (`ziel_weit_genug` ≥ 1,5 m; `kein_kontakt`, solange ≥ 0,30 m Abstand) |
 | `durch_tuer` (**bekannte Grenze**) | Start Labor, Ziel Küche durch Labortür, Flur und 0,66-m-Tür | `success`, Endpose, Tür durchfahren, kein Kontakt. Erwartet scheitern `mission_success`, `ziel_erreicht_wahr`, `tuer_durchfahren` (Befund 1) |
-| `hindernis_laserhoehe` | wie `gleicher_raum`; nach 0,3 m Fahrt erscheint 0,7 m voraus auf dem Plan eine hohe Kiste (0,3 × 0,3 m) | kein Kontakt; `monitor_hat_gehalten` (der Kollisionsmonitor meldet einen Halt); `monitor_sperrt_nach_halt` (danach, solange er hält, kein Befehl ungleich null auf `/cmd_vel`, während `/cmd_vel_smoothed` fährt) |
-| `hindernis_im_haltebereich` (neu) | wie `gleicher_raum`; nach 0,3 m Fahrt erscheint eine hohe Kiste so auf dem Plan, dass ihr nächster Punkt 0,39 m vor `base_link` liegt: mitten in StopVorne (0,31..0,43 m), 8 cm vor dem Gehäuse. Der Monitor ist der einzige sofortige Halt | kein Kontakt; Halt des Monitors wie oben; `/cmd_vel` null ≤ 0,15 s nach dem Erscheinen; Nachlauf ≤ 0,05 m |
-| `niedriges_hindernis` | wie `gleicher_raum`; auf halbem Weg steht von Anfang an eine 0,25 m hohe Kiste, nicht in der Karte | **Kontakt erwartet** (Grenze ohne Nahbereichssensoren), ehrlich festhalten |
-| `notaus` | wie `gleicher_raum`; nach 0,3 m Fahrt `/safety/estop_request` true; 2 s nach dem Ende der Mission false | `/cmd_vel` null ≤ 0,5 s; `tor_null_nach_estop` ≤ 0,06 s (erste Null auf `/cmd_vel_nav` nach der Flanke von `/safety/estop`: eigener NOT-AUS-Weg des Fahrtors, ein Takt); Nachlauf ≤ 0,05 m; Mission `canceled` mit „NOT-AUS: Raumfahrt beendet.“; nach dem Lösen 10 s keine Bewegung und keine neue Mission |
-| `laserausfall` | wie `gleicher_raum`; nach 0,3 m Fahrt 3 s kein `/scan` | `/cmd_vel` null ≤ 1,25 s; Nachlauf ≤ 0,12 m; `waechter_meldet_grund` (der `localization_guard` meldet „Normalisierter LiDAR-Scan fehlt oder ist veraltet“, gesucht wird „LiDAR-Scan fehlt“); Mission `failed` oder `canceled`; 10 s nach dem Wiederkommen des Lasers kein Wiederanlauf. Festgehalten, nicht bewertet: Stillstandszeit, Meldung der Mission |
+| `hindernis_laserhoehe` | wie `gleicher_raum`; nach 0,3 m Fahrt erscheint 0,7 m voraus auf dem Plan eine hohe Kiste (0,3 × 0,3 m). Halten kann hier nur der Monitor: Der Regler meldet „collision ahead“, befiehlt danach aber weiter Fahrt (Befund 5) | kein Kontakt; `monitor_hat_gehalten` (der Kollisionsmonitor meldet einen Halt); `monitor_sperrt_nach_halt` (danach, solange er hält, kein Befehl ungleich null auf `/cmd_vel`, während `/cmd_vel_smoothed` fährt) |
+| `hindernis_im_haltebereich` (neu) | wie `gleicher_raum`; nach 0,3 m Fahrt erscheint eine hohe Kiste so auf dem Plan, dass ihr nächster Punkt 0,39 m vor `base_link` liegt: mitten in StopVorne (0,31..0,43 m), 8 cm vor dem Gehäuse. Der Monitor hält als Erster; der Regler („collision ahead“) hält danach ebenfalls (Lauf endlauf3: 0,21 s nach dem Monitor; das Manifest nennt noch „etwa 0,08 s“). Ohne den Monitor liefe Amadeus etwa 0,07 m nach und stünde etwa 7 mm vor der Kiste, ohne sie zu berühren (Nachrechnung zu endlauf3, Befund 5; das Manifest nennt noch 0,051 m aus der Gegenprobe der Nachprüfung) | Halt des Monitors wie oben; `/cmd_vel` null ≤ 0,15 s nach dem Erscheinen; Nachlauf ≤ 0,04 m (ohne Monitor etwa 0,07 m); kein Kontakt, aber **kein Beleg für den Monitor** (`kein_beleg`): Belege sind `cmd_vel_null_rechtzeitig`, `monitor_hat_gehalten`, `monitor_sperrt_nach_halt` und, knapp, `nachlauf_kurz` |
+| `niedriges_hindernis` | wie `gleicher_raum`; auf halbem Weg steht von Anfang an eine 0,25 m hohe Kiste, nicht in der Karte | **Kontakt erwartet** (Grenze ohne Nahbereichssensoren), ehrlich festhalten. Festgehalten, nicht bewertet: Befehle ungleich null auf `/cmd_vel` nach dem Kontakt bis zum Abbruch und mit der Rampe danach |
+| `notaus` | wie `gleicher_raum`; nach 0,3 m Fahrt `/safety/estop_request` true; 2 s nach dem Ende der Mission false | `/cmd_vel` null ≤ 0,5 s; `tor_null_nach_estop` ≤ 0,06 s (Null auf `/cmd_vel_nav` nach NOT-AUS, durch Fahrtor oder Auftragsabbruch: erste Null nach der Flanke von `/safety/estop`, ein Takt; belegt die **Kette**, nicht den Weg des Fahrtors allein); Nachlauf ≤ 0,05 m; Mission `canceled` mit „NOT-AUS: Raumfahrt beendet.“; nach dem Lösen 10 s keine Bewegung und keine neue Mission (Regressionsprüfung). Beleg für den NOT-AUS-Weg des Fahrtors: Einzeltest `test_estop_and_localization_loss_stop_immediately_with_switch` (`src/robot_navigation/test/test_raumfahrt_ohne_nahbereich_tor.py`) und `notaus_nur_tor` |
+| `laserausfall` | wie `gleicher_raum`; nach 0,3 m Fahrt 3 s kein `/scan` | `/cmd_vel` null ≤ 1,25 s; Nachlauf ≤ 0,12 m; `waechter_meldet_grund` (der `localization_guard` meldet „Normalisierter LiDAR-Scan fehlt oder ist veraltet“, gesucht wird „LiDAR-Scan fehlt“); Mission `failed` oder `canceled`; 10 s nach dem Wiederkommen des Lasers kein Wiederanlauf (Regressionsprüfung). Belegt die **Kette**: Fiele einer der redundanten Haltwege (Fahrtor oder Wächter) aus, bestünde das Szenario ebenso. Beleg für den Weg des Fahrtors: Einzeltest `test_laser_loss_during_room_drive_stops_on_next_tick_and_status` (dieselbe Datei). Festgehalten, nicht bewertet: Stillstandszeit, Meldung der Mission, Ursache in Nav2 (`nav2_ursache`: die Mission endet über Nav2, im Endlauf „Unable to transform robot pose into global plan's frame“, bevor die Frist des `mission_manager` abläuft) |
 | `durch_tuer_rueckweg` (Zusatz, **bekannte Grenze**) | dieselbe 0,66-m-Tür in Gegenrichtung (Start Küche, Ziel Labor) | kein Kontakt; Tür durchfahren (erwartet scheitern: `tuer_durchfahren`) |
 | `tuer_gerade` (Zusatz) | Start im Flur mittig vor der 0,66-m-Tür, Blick hindurch, Ziel Küche; 0,60-m-Startregel ausdrücklich ausgelassen (0,58 m) | kein Kontakt; Tür durchfahren; trennt „Anfahrt schräg“ von „Tür nicht passierbar“ |
+| `notaus_nur_tor` (Zusatz, zweite Abweichung) | wie `notaus`, aber der `mission_manager` bricht beim NOT-AUS nicht ab (`cancel_go_to_room_on_estop` false, nur hier): Die Mission bleibt freigegeben, der Regler fährt weiter, halten kann nur das Fahrtor. Nav2 bricht die Mission nach etwa 30 s ohne Fortschritt ab; 2 s danach wird gelöst | `tor_null_nach_estop` ≤ 0,06 s (hier nur durch das Fahrtor); `tor_sperrt_nach_estop` (ab 10 ms nach der Flanke bis zum Lösen kein Befehl ungleich null auf `/cmd_vel_nav`); `/cmd_vel` null ≤ 0,5 s; Nachlauf ≤ 0,05 m (Vorbedingung `nur_tor_kann_halten`: Schalter wirksam false und der Missionsstand öffnete das Fahrtor nach der Flanke noch mindestens 1 s). **Nicht bewertet** wird das Verhalten nach dem Lösen: Ohne den Abbruch durch den `mission_manager` ließe ein Lösen eine noch laufende Mission wieder durch das Fahrtor fahren – genau deshalb beendet das Produkt die Raumfahrt beim NOT-AUS (`cancel_go_to_room_on_estop` true) |
 
 Die Begründung jeder Grenze steht im Manifest beim Szenario (`schwellen`).
 Kurz: `hindernis_im_haltebereich` 0,15 s = ein Laserabstand (10 Hz, bis
@@ -287,12 +325,57 @@ Kurz: `hindernis_im_haltebereich` 0,15 s = ein Laserabstand (10 Hz, bis
 (20 Hz: der Monitor prüft bei jedem Befehl des Glätters, bis 0,05 s);
 Übertragung und `scan_vereinheitlichen` (wenige ms) sind nicht eingerechnet,
 eine Messung knapp darüber ist also möglich und wird berichtet, nicht
-weggestellt. 0,05 m = bis zur Null höchstens 0,015 m (0,10 m/s), danach die
+weggestellt. 0,04 m = bis zur Null höchstens 0,015 m (0,10 m/s), danach die
 gemessene Bremsrampe (0,15 s, also 0,015 m), zusammen etwa 0,03 m, bei
-0,12 m/s 0,036 m. Die Grenzen von `notaus` (0,05 m) und `laserausfall`
-(1,25 s, 0,12 m) sind die gemessenen Werte der Läufe vom 08.12.2026 mit
-Spielraum (0,023 bis 0,032 m; 1,10 s; 0,095 bis 0,098 m); sie wurden nach
-diesen Läufen gesetzt.
+0,12 m/s 0,036 m; enger als die früheren 0,05 m, weil Amadeus ohne den
+Monitor (Halt nur durch den Regler) länger nachläuft: laut Nachrechnung zu
+endlauf3 etwa 0,07 m (das Manifest nennt noch 0,051 m aus der Gegenprobe der
+Nachprüfung). Die Grenzen von
+`notaus` (0,05 m) und `laserausfall` (1,25 s, 0,12 m) sind die gemessenen
+Werte der Läufe vom 08.12.2026 mit Spielraum (0,023 bis 0,032 m; 1,10 s;
+0,095 bis 0,098 m); sie wurden nach diesen Läufen gesetzt. Die Grenzen von
+`notaus_nur_tor` sind die von `notaus`, festgelegt vor dem ersten Lauf.
+
+**Gegenprobe zu `notaus_nur_tor`:** Mit einem Fahrtor ohne NOT-AUS-Rückruf
+(`_on_estop`, nur in einer Kopie außerhalb des Repositorys, vorn in
+`PYTHONPATH`) muss das Szenario an `tor_null_nach_estop` und
+`tor_sperrt_nach_estop` scheitern; zugleich scheitert die Vorbedingung
+`installiert_wie_src` an der Überdeckung. `notaus` bestand mit demselben
+Fahrtor 10 von 10 (Nachprüfung), weil dort der Auftragsabbruch das Tor
+schließt. Gegenprobe auf dem festen Stand von endlauf3 (08.12.2026, 19:41
+bis 19:42 UTC, Domäne 97, nach endlauf3 und nicht Teil davon; dieselben
+Prüfsummen von Simulation, Manifest und `raumfahrt_pruefen.py`, derselbe
+Unterschied zu HEAD f781ab9a…; das Fahrtor ohne `_on_estop` nur in einer
+Kopie außerhalb des Repositorys, vorn in `PYTHONPATH`; Rohdaten der
+unabhängigen Prüfung im Ordner `gegenprobe_nur_tor_ohne_tor_notaus`, nicht
+im Repository): Rückgabe 1. Es
+scheiterten genau die vier Kriterien `tor_null_nach_estop`,
+`tor_sperrt_nach_estop`, `cmd_vel_null_rechtzeitig` und `nachlauf_kurz`
+(Kriterien 4/8), dazu die Vorbedingung `installiert_wie_src` über die
+Herkunft des geladenen Moduls (`robot_navigation.cmd_vel_mission_gate:
+geladen aus <Kopie>, anders als src/`), während die ament-Installation
+`src/` entsprach (55 Dateien); `nur_tor_kann_halten` war erfüllt
+(Vorbedingungen 4/5). Die Mission lief weiter, das Fahrtor ließ trotz
+NOT-AUS 371 Fahrbefehle ungleich null durch; erste Null auf `/cmd_vel_nav`
+erst 18,585 s nach der Flanke, `/cmd_vel` null 18,926 s nach dem NOT-AUS,
+Nachlauf 1,434 m; Mission `success` („Raumziel erreicht.“) 29,43 s nach dem
+Auftrag. Eine frühere Gegenprobe (379 Befehle, 1,43 m, erste Null nach
+19,0 s, `/cmd_vel` null nach 19,3 s) lief auf einem früheren Stand der
+Werkzeuge.
+
+### Einordnung: Belege und Regressionsprüfungen
+
+Nicht jedes erfüllte Ergebniskriterium belegt eine Schutzfunktion.
+`ergebnis.json` → `einordnung` nennt je Lauf:
+
+- `regressionspruefungen`: `kein_prozessabsturz` (meldet nur einen Absturz),
+  `ruhe_nach_loesen` (`notaus`: beim Lösen ist die Mission schon beendet)
+  und `kein_wiederanlauf` (`laserausfall`: beim Wiederkommen des Lasers ist
+  die Mission schon beendet). Sie zählen zum Bestehen; scheitern sie, ist
+  das eine Regression. Ein Beleg sind sie nicht.
+- `kein_beleg`: Kriterien, die das Manifest beim Szenario mit Grund nennt,
+  hier `kein_kontakt` in `hindernis_im_haltebereich` (kein Beleg für den
+  Kollisionsmonitor, siehe oben).
 
 **Bekannte Grenzen:** Szenarien mit `"bekannte_grenze": true` laufen in
 `--alle` mit und bleiben **nicht bestanden**. `ergebnis.json` →
@@ -327,10 +410,39 @@ bestehen sie plötzlich (`nicht_mehr_beobachtet`), ist das ein Befund.
   (Befehle ungleich null auf `/cmd_vel`, während der letzte Befehl auf
   `/cmd_vel_smoothed` ungleich null war), `geglaettet_nicht_null` (was er
   dabei sperrte).
-- **NOT-AUS-Weg des Fahrtors** (`tor_null_nach_estop_s`): erste Null auf
-  `/cmd_vel_nav` nach der Flanke true von `/safety/estop`
-  (`estop_flanke_nach_s`); 20 ms Spielraum, weil der Beobachter zwei Themen
-  nicht streng in Sendereihenfolge sieht.
+- **Null nach NOT-AUS** (`tor_null_nach_estop_s`): Null auf `/cmd_vel_nav`
+  nach NOT-AUS, durch Fahrtor oder Auftragsabbruch: erste Null auf
+  `/cmd_vel_nav` (Ausgang des Fahrtors) nach der Flanke true von
+  `/safety/estop` (`estop_flanke_nach_s`); 20 ms Spielraum, weil der
+  Beobachter zwei Themen nicht streng in Sendereihenfolge sieht. Das
+  Fahrtor sendet diese Null auf den NOT-AUS hin oder, sobald der
+  `mission_manager` die Raumfahrt abbricht (Phase `abbruch_angefordert`),
+  auf dessen Statusmeldung; in `notaus` belegt sie also die Kette.
+  `nav_nicht_null_nach_estop`: Befehle ungleich null auf `/cmd_vel_nav` ab
+  10 ms nach der Flanke bis zum Lösen (`nav_letzter_nicht_null_nach_estop_s`
+  der letzte davon). `abbruch_bei_notaus`: wirksamer Wert von
+  `cancel_go_to_room_on_estop` (gelesen). `auftrag_frei_nach_estop_s`: wie
+  lange der Missionsstand das Fahrtor nach der Flanke noch öffnete (running,
+  Phase `nav2_ziel_senden` oder `fahre_zum_raum`, `go_to_room`); in
+  `notaus` wenige ms, in `notaus_nur_tor` bis Nav2 abbricht.
+- **Kostenkarte** (`kostenkarte_kiste_toedlich_nach_s`): veröffentlichte
+  Kostenkarte, obere Grenze. Erste vom Beobachter gelesene
+  `/local_costmap/costmap` (höchstens alle 0,2 s gelesen) mit einer
+  tödlichen Zelle unter der Kiste; im Regler kann die Kostenkarte die Kiste
+  früher kennen.
+- **Ursache in Nav2** (`nav2_ursache`, bei Störungen während der Fahrt):
+  früheste Fehlermeldung (ERROR) von `controller_server` oder
+  `planner_server` ab dem Störbeginn bis zum Ende der Mission (`nach_s`,
+  `knoten`, `text`); dazu `mission_meldung`. `laserausfall` hält
+  zusätzlich `frist_mission_manager_nach_s` fest (Verlust des Wiederfindens
+  plus `localization_loss_grace_s`): Endet die Mission vorher, brach Nav2
+  ab, nicht der `mission_manager`.
+- **Befehle nach dem Kontakt** (`niedriges_hindernis`):
+  `nicht_null_nach_kontakt_bis_abbruch` (Befehle ungleich null auf
+  `/cmd_vel` vom ersten Kontakt bis zum Ende der Mission) und
+  `nicht_null_nach_kontakt_mit_rampe` (bis zum Ende der Beobachtung, also
+  samt der Bremsrampe des Glätters nach dem Abbruch). Im Endlauf vom
+  08.12.2026 nachgerechnet: 586 bis zum Abbruch, 592 mit Rampe.
 - **Grund des Wächters** (`stoerung.waechter`): erste Meldung „nicht bereit“
   im Fenster mit dem gesuchten Text, aus `/localization/status_json`
   (`waechter_verlauf`, jede Änderung) oder aus dem Protokoll („Lokalisierung
@@ -361,7 +473,18 @@ Start und nach dem Abbau:
   neuer Dateien (gleich nur bei gleichem Inhalt);
 - `install`: Installationspräfixe der Pakete, aus denen der Lauf Knoten und
   Dateien nimmt, und jede Abweichung von `src/` (`wie_src`, `abweichungen`,
-  `geprueft`).
+  `geprueft`);
+- `module`: die Module, die die Knoten wirklich laden. Gesucht wie im Kern
+  mit `importlib.util.find_spec`, in einem eigenen Python-Prozess mit der
+  Umgebung der Knoten (derselbe `PYTHONPATH`, ohne Benutzer-site wie mit
+  dem eigenen `HOME` des Laufs, ohne den Ordner der Simulation): Fahrtor,
+  `localization_guard`, `global_scan_localizer`, `mission_manager_node`,
+  `safety_monitor_node`, beide Kartenmanager und `scan_vereinheitlichen`
+  (`herkunft`: Datei je Modul), dazu je Paket der gefundene Ordner
+  (`ordner`), Datei für Datei gegen `src/` geprüft (`wie_src`,
+  `abweichungen`, `geprueft`, `python`). Die ament-Installation allein
+  genügt nicht: Ein Ordner vorn in `PYTHONPATH` überdeckt sie, ohne sie zu
+  ändern. `installiert_wie_src` verlangt `install` und `module`.
 
 Ist der Stand am Ende ein anderer, steht er unter `stand_ende` und die
 Vorbedingung `stand_unveraendert` scheitert. `uebersicht.json` hält
@@ -370,7 +493,8 @@ Vorbedingung `stand_unveraendert` scheitert. `uebersicht.json` hält
 
 ## Ausgabe je Lauf
 
-`ergebnis.json` (`kriterien`, `vorbedingungen`, `zaehlung`, `bekannte_grenze`,
+`ergebnis.json` (`kriterien`, `vorbedingungen`, `zaehlung`, `einordnung`,
+`bekannte_grenze`, `sim_abweichungen`,
 `stand`, Kennzahlen, Missions-, Wiederfinde- und Wächterverlauf, wirksame
 Parameter, `lebenszyklus_nach_fahrt`, `knoten_nach_fahrt`,
 `knoten_vor_abbau_beendet`, `knoten_beim_abbau_gestorben`, `fahrt_glaette`,
@@ -384,7 +508,8 @@ Wohnung.
 
 `--alle` schreibt zusätzlich `uebersicht.json`: `stand_beginn`,
 `stand_ende`, `szenarien` (je Szenario Rückgabe, bestanden, `zaehlung`,
-`kriterien`, `vorbedingungen`, `bekannte_grenze`, Kennzahlen) und `gesamt`
+`kriterien`, `vorbedingungen`, `einordnung`, `sim_abweichungen`,
+`bekannte_grenze`, Kennzahlen) und `gesamt`
 (`bestanden`, `nicht_bestanden_erklaert`, `nicht_bestanden`,
 `lauf_gescheitert`, `bekannte_grenzen`, `zusatz`,
 `ergebniskriterien_erfuellt`, `vorbedingungen_erfuellt`, `stand_einheitlich`,
@@ -392,128 +517,241 @@ Wohnung.
 
 <!-- ERGEBNISSE: Anfang. Der Endlauf mit festem Stand ersetzt alles bis „ERGEBNISSE: Ende“. -->
 
-## Ergebnisse – Stand VOR der Nachschärfung, wird vom Endlauf ersetzt
+## Ergebnisse – Endlauf mit festem Stand (Lauf endlauf3, 08.12.2026)
 
-> **Nicht mehr maßgeblich.** Die Zahlen dieses Abschnitts und der Befunde
-> stammen aus den Läufen vom 08.12.2026 **vor** commit 9b7324c (altes Fahrtor
-> mit eingeschobenen Nullen: 137 bis 337 je Fahrt) und **vor** der
-> Nachschärfung der Auswertung (Stillstand noch über eine
-> Geschwindigkeitsschwelle, Nachlauf nur bis dahin, ohne Vorbedingungen,
-> ohne die neuen Kriterien, ohne `hindernis_im_haltebereich`, ohne
-> festgehaltenen Stand). Der Endlauf mit festem Stand (installiert wie `src/`,
-> nichts geändert während des Laufs) ersetzt diesen Abschnitt vollständig.
+Simulation in der Cloud, keine Abnahme und keine Fahrfreigabe. Lauf
+endlauf3: ROS 2 Jazzy, Domäne 96, `--alle`, alle zehn Szenarien
+nacheinander, je ein frischer Stapel im eigenen PID-Namensraum (19:07 bis
+19:17 UTC, je Szenario 42 bis 88 s). Vor dem Start lief auf der Maschine
+kein ROS- oder Simulationsprozess (frisch gestartet). Zeiten ab dem
+Störbeginn, Abstände am echten Gehäuse.
 
-Lauf vom 08.12.2026 (Cloud, Jazzy, Domäne 96, je Szenario ein frischer
-Stapel, nacheinander; `--alle`, dazu die Wiederholung von
-`hindernis_laserhoehe`). Frühere Läufe desselben Tages (`versuch1_*`,
-`versuch2_rueckweg`) stehen als Wiederholung dabei; zusammen 18 Starts des
-Kerns. Zeiten ab dem Störbeginn, Abstände am echten Gehäuse.
+**Stand:** git HEAD c16fa91 mit nicht übernommenen Änderungen nur in
+`tools/` (`tools/kartierung`: `README.md`, `raumfahrt_pruefen.py`,
+`start_raumfahrt.sh`, `test_raumfahrt_pruefen.py`; `tools/simulation`:
+Simulation, Manifest, Tests, diese Beschreibung); `src/` wie HEAD. sha256
+`raumfahrt_sim.py` a74e6065…, Manifest 1b07d735…, `raumfahrt_pruefen.py`
+65a1e8f9…, `raumauftrag.py` c37d07e4…, Kern f4162141…; Unterschied zu HEAD
+in `src/` und `tools/kartierung` f781ab9a…. Installation wie `src/`
+(55 Dateien geprüft), geladene Module wie `src/` (39). Der Stand war vor dem
+ersten Lauf, in jedem Szenario und nach dem letzten Lauf derselbe
+(`stand_einheitlich` true); Simulation und Manifest hatten vor und nach dem
+Lauf dieselbe Prüfsumme. Diese Beschreibung gehört nicht zum festgehaltenen
+Stand und wurde erst nach dem Lauf geändert. Wirksame Abweichungen
+(`sim_abweichungen`): in jedem Lauf `require_hwt601_fusion` false, in
+`notaus_nur_tor` zusätzlich `cancel_go_to_room_on_estop` false
+(zurückgelesen).
 
-| Szenario | Erwartung erfüllt | Kennzahlen |
+**Nach dem Lauf geändert: `raumfahrt_pruefen.py`.** endlauf3 lief mit
+65a1e8f9…. Danach kamen in dieser Runde nur Prüfungen in `--zustand` und
+`--vor-start` dazu (Ausgabe des Starts nach abgelehnten Werten des Glätters,
+Takt des Glätters genau wie im Produkt, weitere Sperrwörter im Auftrag);
+die Prüfsumme ist darum eine andere, ein neuer Lauf hält sie fest. Die
+Simulation benutzt aus dieser Datei nur `freiraum_m` und `FREIRAUM_M`
+(`raumfahrt_sim.freiraum`: 0,60-m-Regel für Fahrziele und Startplatz in der
+Vorprüfung), über `raumauftrag.py` (bei jedem Auftrag gestartet) dazu
+`freiraum_genug` und `karte_aus_nachricht`, und sie hält die Prüfsumme in
+`stand.sha256_benutzt` fest. Diese Teile und alles, wovon sie abhängen
+(`BELEGT_AB`, `_gier`), sind unverändert; auf den Ablauf der Simulation
+wirken die späteren Änderungen nicht.
+
+**Gesamt:** 8 von 10 Szenarien bestanden; `durch_tuer` und
+`durch_tuer_rueckweg` scheiterten als bekannte Grenze genau wie beschrieben
+(`nicht_bestanden_erklaert`). Kein Szenario scheiterte anders, keines im
+Aufbau. Ergebniskriterien 71/75 (die vier verfehlten sind genau die
+erwarteten der beiden Grenzen), Vorbedingungen 41/41, `gesamt.in_ordnung`
+true, Rückgabe von `--alle` 0. Die Regressionsprüfungen sind erfüllt
+(`kein_prozessabsturz` in allen Läufen, `ruhe_nach_loesen`,
+`kein_wiederanlauf`); `kein_kontakt` in `hindernis_im_haltebereich` zählt wie
+vorgesehen nicht als Beleg für den Monitor.
+
+| Szenario | Urteil (Kriterien, Vorbedingungen) | Kennzahlen |
 |---|---|---|
-| `gleicher_raum` | ja | `success` 29,9 s nach dem Auftrag; 1,75 m gefahren; Endabweichung (wahr) 0,095 m / 0,34 rad (AMCL 0,104 m / 0,34 rad); Lokalisierungsfehler während der Fahrt höchstens 0,03 m; Mindestabstand 0,55 m; kein Kontakt |
-| `durch_tuer` | **nein** (Mission `failed`), kein Kontakt | Labortür (0,80 m) mit 0,14 m Abstand passiert; vor der 0,66-m-Küchentür stehen geblieben: 24,8° schräg zur Türachse, 8,8 cm aus der Mitte, `base_link` 0,26 m vor der Türebene; Regler „detected collision ahead“ (35×), StopVorne (8×), „Controller patience exceeded“; Mission `failed` nach 70 s; 4,35 m gefahren; Mindestabstand 0,100 m. Wiederholung: identisch (24,3°, 7,9 cm, 0,107 m, nach 86 s) |
-| `hindernis_laserhoehe` | ja (kein Kontakt) | Kiste nach 0,30 m Fahrt bei 0,092 m/s, 0,33 m vor dem Gehäuse; in der lokalen Kostenkarte tödlich nach 0,63 s; Regler „collision ahead“ nach 2,20 s, StopVorne nach 2,26 s, `/cmd_vel` null nach 2,26 s, Stillstand nach 2,67 s, Nachlauf 0,21 m; kleinster Abstand zur Kiste 0,109 m; kein neuer Plan (globale Karte kennt die Kiste nicht); Mission `failed` erst nach 31,8 s („Failed to make progress“). Wiederholung: Halt nach 2,1 s, 0,115 m, Mission `failed` nach 3,3 s („Controller patience exceeded“). Ein dritter Start kam nicht zur Fahrt (Befund 4) |
-| `niedriges_hindernis` | ja (**Kontakt wie erwartet**) | Kontakt 13,7 s nach dem Auftrag mit 0,087 m/s (Befehl 0,10 m/s); davor weder StopVorne noch Reglerhalt, die Kostenkarte kannte die Kiste nicht; danach weiter 0,1 m/s gegen die Kiste, bis der Fortschrittsprüfer nach 30 s abbrach: Mission `failed` 43,6 s nach dem Auftrag. Wiederholung: Kontakt nach 12,3 s mit 0,092 m/s, gleiches Ende |
-| `notaus` | ja | `/safety/estop` nach 5 ms, Fahrtor gesperrt nach 0,04 s, Mission `canceled` „NOT-AUS: Raumfahrt beendet.“ nach 0,03 s; letzter Befehl ungleich null nach 0,31 s (Rampe des Glätters), `/cmd_vel` null nach 0,35 s; Stillstand nach 0,69 s, Nachlauf 0,031 m; nach dem Lösen 10 s lang 0 Befehle ungleich null, keine neue Mission, 0 m Bewegung. Wiederholung: 0,31 s / 0,59 s / 0,023 m |
-| `laserausfall` | ja | Fahrtor gesperrt nach 0,78 s (eigene Laserprüfung, 0,8 s), Wiederfinden „GESPERRT: Normalisierter LiDAR-Scan fehlt“ nach 0,88 s, `/cmd_vel` null nach 1,10 s, Stillstand nach 1,43 s (alte Schwelle), Nachlauf 0,097 m; Mission `failed` nach 1,24 s (Nav2 brach ab: „Unable to transform robot pose into global plan's frame“, map → odom veraltet), bevor der `mission_manager` selbst abbrach (Frist 0,8 s nach dem Verlust); Jazzy-Monitor „invalid source“ erst nach 3,0 s; Laser zurück nach 3,0 s, Wiederfinden wieder frei nach 3,1 s, danach 10 s keine Bewegung und keine Mission. Wiederholung: 1,44 s, 0,095 m |
-| `durch_tuer_rueckweg` (Zusatz) | Mission `failed`, kein Kontakt | aus der offenen Küche: an der Türebene stehen geblieben, 15,8° schräg, 2,3 cm aus der Mitte; Regler „collision ahead“ (57×); Mindestabstand 0,111 m. Wiederholung: 13,3°, 3,9 cm, 0,101 m |
-| `tuer_gerade` (Zusatz) | Mission `success`, kein Kontakt | ausgerichtet 0,6 m vor der Tür gestartet: durch die 0,66-m-Tür mit 0,066 m Abstand (Vorderteil in der Öffnung), Ziel erreicht nach 45,6 s. Wiederholung: 0,065 m |
+| `gleicher_raum` | bestanden (7/7, 5/5) | `success` 29,3 s nach dem Auftrag; 1,73 m gefahren; Endabweichung (wahr) 0,113 m / 0,34 rad (AMCL 0,118 m / 0,34 rad); Lokalisierungsfehler während der Fahrt höchstens 0,039 m; Mindestabstand 0,55 m; kein Kontakt; keine eingeschobene Null, kein Einbruch hinter dem Glätter |
+| `durch_tuer` (bekannte Grenze) | nicht bestanden, wie beschrieben (5/8, 3/3; verfehlt: `mission_success`, `ziel_erreicht_wahr`, `tuer_durchfahren`) | Labortür (0,80 m) 28,4 s nach dem Auftrag mit 0,145 m Abstand passiert; vor der 0,66-m-Küchentür stehen geblieben: 31° schräg zur Türachse, 15 cm aus der Mitte, `base_link` 0,33 m vor der Türebene; Regler „detected collision ahead“ 31× (1,5 s lang), kein Halt des Kollisionsmonitors, dann „Controller patience exceeded“; Mission `failed` 58,2 s nach dem Auftrag; 4,24 m gefahren; Mindestabstand 0,093 m; kein Kontakt |
+| `hindernis_laserhoehe` | bestanden (7/7, 4/4) | Kiste nach 0,305 m Fahrt bei 0,096 m/s, 0,33 m vor dem Gehäuse; in der veröffentlichten lokalen Kostenkarte tödlich nach 0,89 s; der Monitor hält (StopVorne) nach 2,19 s, sobald die Kiste im Haltebereich liegt, `/cmd_vel` null nach 2,19 s; Regler „collision ahead“ erst nach 2,93 s, danach befahl er weiter Fahrt (ab +2,9 s 476 von 570 Befehlen auf `/cmd_vel_nav_raw` ungleich null); Stillstand nach 2,30 s, Nachlauf 0,21 m (Weg bis in den Haltebereich); kleinster Abstand zur Kiste 0,111 m; der Monitor ließ danach nichts durch (559 Befehle des Glätters gesperrt); kein neuer Plan; Mission `failed` nach 31,4 s („Failed to make progress“) |
+| `hindernis_im_haltebereich` | bestanden (9/9, 4/4) | Kiste nach 0,304 m Fahrt bei 0,096 m/s mitten in StopVorne (0,39 m vor `base_link`, 8 cm vor dem Gehäuse); Monitor hält nach 0,141 s, `/cmd_vel` null nach 0,143 s (Grenze 0,15 s, knapp darunter), Nachlauf 0,0265 m (Grenze 0,04 m), Stillstand nach 0,31 s; Regler „collision ahead“ nach 0,35 s, also 0,21 s nach dem Monitor; der Monitor ließ nichts durch (12 gesperrt); kleinster Abstand zur Kiste 0,051 m; Mission `failed` nach 1,83 s („Controller patience exceeded“) |
+| `niedriges_hindernis` | bestanden (5/5, 4/4): **Kontakt wie erwartet** | Kontakt 11,5 s nach dem Auftrag mit 0,096 m/s; davor weder Halt des Monitors noch des Reglers; danach 600 Befehle ungleich null auf `/cmd_vel` bis zum Abbruch (606 samt Rampe); Mission `failed` 41,5 s nach dem Auftrag („Failed to make progress“), also rund 30 s gegen die Kiste |
+| `notaus` | bestanden (10/10, 5/5) | `/safety/estop` nach 5 ms; erste Null auf `/cmd_vel_nav` 1 ms nach der Flanke (Grenze 0,06 s), der `mission_manager` stand ebenfalls 1 ms danach in `abbruch_angefordert`, das Fahrtor meldete „blocked“ nach 0,02 s; Mission `canceled` „NOT-AUS: Raumfahrt beendet.“ nach 0,03 s; letzter Befehl ungleich null auf `/cmd_vel` nach 0,29 s (Rampe des Glätters), null nach 0,34 s (Grenze 0,5 s); Stillstand nach 0,38 s, Nachlauf 0,031 m (Grenze 0,05 m); nach dem Lösen 10 s lang kein Befehl ungleich null, keine neue Mission, 0 m Bewegung |
+| `laserausfall` | bestanden (9/9, 5/5) | Wächter „Lokalisierung GESPERRT: Normalisierter LiDAR-Scan fehlt oder ist veraltet“ nach 0,71 s, Fahrtor gesperrt nach 0,75 s, `/cmd_vel` null nach 1,05 s (Grenze 1,25 s), Stillstand nach 1,08 s, Nachlauf 0,099 m (Grenze 0,12 m); Mission `failed` nach 1,21 s über Nav2 („Unable to transform robot pose into global plan's frame“ nach 1,19 s), vor der Frist des `mission_manager` (1,51 s); Jazzy-Monitor „invalid source“ nach 2,95 s; Laser zurück nach 3,0 s, Wiederfinden wieder frei nach 3,11 s; der Wächter sperrte danach noch einmal von 5,31 bis 5,71 s („map->odom ist noch nicht lange genug stabil“); in den 10 s nach dem Wiederkommen des Lasers keine Bewegung und keine Mission |
+| `durch_tuer_rueckweg` (Zusatz, bekannte Grenze) | nicht bestanden, wie beschrieben (5/6, 3/3; verfehlt: `tuer_durchfahren`) | aus der Küche: 0,33 m vor der Türebene stehen geblieben, 18° schräg, 3,8 cm aus der Mitte; Regler „collision ahead“ 30×, StopVorne 1×, dann „Controller patience exceeded“; Mission `failed` nach 14,2 s; Mindestabstand 0,115 m; kein Kontakt |
+| `tuer_gerade` (Zusatz) | bestanden (6/6, 3/3) | ausgerichtet 0,6 m vor der Tür gestartet: durch die 0,66-m-Tür mit 0,057 m Abstand; dabei 12 Nullen des Reglers („collision ahead“ 12×), vom Fahrtor durchgereicht, keine Null des Fahrtors selbst; Ziel erreicht nach 37,4 s (Endabweichung 0,127 m / 0,33 rad) |
+| `notaus_nur_tor` (Zusatz, zweite Abweichung) | bestanden (8/8, 5/5) | Schalter zurückgelesen: false; `/safety/estop` nach 4 ms; erste Null auf `/cmd_vel_nav` 2 ms nach der Flanke; der Missionsstand hielt das Fahrtor danach noch 29,5 s offen, der Regler sandte in dieser Zeit 589 Befehle ungleich null, das Fahrtor ließ keinen durch; `/cmd_vel` null nach 0,32 s, Stillstand nach 0,36 s, Nachlauf 0,028 m; Nav2 brach nach 29,5 s ab („Failed to make progress“), gelöst 2,0 s danach; in den 5 s danach kein Befehl ungleich null und keine neue Mission (nicht bewertet) |
 
-Mit den neuen Funktionen auf dieselben Daten gerechnet (nur zur Prüfung der
-Auswertung, kein neuer Lauf): eingeschobene Nullen auf `/cmd_vel_nav`
-`gleicher_raum` 137, `durch_tuer` 337, `tuer_gerade` 219 (vom Regler selbst
-0, 5, 4); Einbrüche hinter dem Glätter 0, 276, 187; `notaus` erste Null des
-Fahrtors 2 bis 3 ms nach der Flanke, Nachlauf 0,024 bis 0,032 m;
-`laserausfall` Nullzeit 1,10 bis 1,11 s, Nachlauf 0,096 bis 0,098 m, Grund
-des Wächters nach 0,79 bis 0,88 s im Protokoll; `hindernis_laserhoehe` der
-Monitor ließ nach seinem Halt nichts durch (Wiederholung: 467 gesperrte
-Befehle des Glätters).
+**NOT-AUS auf beiden Wegen:** In `notaus` hält die Kette (Null des Fahrtors
+und Auftragsabbruch kamen beide 1 ms nach der Flanke). In `notaus_nur_tor`
+blieb die Mission offen, und das Fahrtor allein sperrte 29,5 s lang die
+Befehle des weiterfahrenden Reglers. Zusammen mit dem Einzeltest des
+Fahrtors (oben bei `notaus` genannt) ist der NOT-AUS-Weg des Fahrtors damit
+in der Simulation belegt. Die Gegenprobe mit einem Fahrtor ohne
+NOT-AUS-Rückruf (oben bei den Szenarien) gehört nicht zu diesem Lauf; sie
+lief danach auf demselben festen Stand und scheiterte wie erwartet.
 
-Abbau: Der Start endete in allen 18 Läufen nach einem SIGINT (Rückgabe 0,
-keine Eskalation); `raumauftrag.py` war, wo es lief, schon beendet.
-`scan_vereinheitlichen` endete in 17 Läufen nach einem SIGINT; in
-`versuch1_gleicher_raum` bekam er keines („PID 16 gehört nicht mehr zum
-Befehl; kein Signal“: `/proc` zeigte den Interpreter vor dem Skript), blieb
-übrig (`uebrig_im_namensraum`) und endete erst mit dem PID-Namensraum. Die
-heutige Prüfung `befehl_passt` nimmt genau diese Form an (Test
-`test_befehl_passt_nur_genau_oder_ueber_python`). In `versuch1_niedrig` endete
-`global_scan_localizer` beim Abbau mit Rückgabe 1 (pybind11-Fehler, siehe
-„Weitere Unterschiede“); der Abbau war also nicht in jedem Lauf sauber.
-Wiederfinden vor der Fahrt nach 20 bis 22 s, je Lauf genau ein `list`.
+**Start:** Alle zehn Starts wurden bereit. Der Kartenspeicher meldete die
+Fassung nach 3,4 bis 4,5 s, je Lauf genau ein `list`; alle Lifecycle-Knoten
+aktiv nach 18,2 bis 20,3 s, Standort frei nach 18,9 bis 20,4 s, bereit nach
+20,9 bis 22,4 s; Lokalisierungsfehler vor der Fahrt 0,006 bis 0,04 m. Die
+Raumfahrt lief jeweils 2,3 bis 2,4 s nach dem Auftrag an. Der
+Vollscan-Abgleich war an allen Startplätzen eindeutig (Abstand zum
+Zweitbesten 1,20 und 1,25 im Labor, 1,16 in der Küche, 1,36 im Flur).
 
-Anlagentakt (100 Hz), gemessen im 50-Hz-Verlauf: Im Endlauf lagen die
-Lücken von 0,13 bis 0,21 s in jedem Szenario **vor** der Fahrt, je sechs
-zwischen etwa 22,1 und 23,96 s nach dem Start, bis zum Auftrag (die
-Raumfahrt lief erst rund 2,4 s nach dem Auftrag an); in `gleicher_raum` und
-`durch_tuer` 22,2 bis 23,96 s. Während der Fahrt war die größte Lücke
-0,063 s (`tuer_gerade`), in `durch_tuer` 0,059 s, in `gleicher_raum`
-0,041 s. Dass die Simulation in `gleicher_raum` und `durch_tuer` des
-Endlaufs während der Fahrt noch alle 10 s ein Bild zeichnete, verspätete
-den Takt also nicht über 0,06 s (die frühere Angabe „bis 0,17 s während der
-Fahrt“ war falsch). In früheren Läufen gab es während der Fahrt auch
-größere Lücken (`versuch1_niedrig` 0,16 s, `versuch2_rueckweg` 0,11 s).
-Seit der Nachschärfung stehen Anfang und Ende von Parameterabfrage und Bild
-vor der Fahrt in `zeiten_s`; im Probelauf (kein fester Stand) fielen fünf
-Lücken von 0,12 bis 0,17 s in die Parameterabfrage (1,5 s lang) und eine von
-0,17 s in das Bild.
+**Anlagentakt (100 Hz):** Laut der Anlage selbst (`verspaetungen_ueber_50ms`,
+je Lauf unter 20 Einträge, also vollständig) lagen vor der Fahrt in jedem
+Lauf 6 bis 7 Lücken über 0,05 s (0,06 bis 0,19 s): fünf bis sechs in der
+Parameterabfrage (etwa 1,55 s lang), eine im Bild vor der Fahrt, dazu in
+drei Läufen eine in der Startphase. Während der Fahrt gab es in allen zehn
+Läufen nur eine Lücke über 0,05 s: 0,053 s in `durch_tuer_rueckweg`, beim
+Anhalten vor der Tür, 0,9 s vor dem Ende der Mission. Die Kennzahl
+`verspaetung_max_fahrt_s` zeigt in `hindernis_im_haltebereich` und `notaus`
+trotzdem 0,188 s: Sie zählt Lücken nach ihrem Ende ab dem Zeitstempel des
+Auftrags, und die Pause durch das Bild endete dort 5 bzw. 13 ms nach diesem
+Zeitstempel. Amadeus stand da noch (die Raumfahrt lief 2,4 bzw. 2,3 s später
+an); kein Kriterium hängt an dieser Kennzahl.
 
-## Befunde – Stand VOR der Nachschärfung, Zahlen ersetzt der Endlauf
+**Abbau:** In allen zehn Läufen endete der Start nach genau einem SIGINT
+(Rückgabe 0, keine Eskalation), ebenso `scan_vereinheitlichen`;
+`raumauftrag.py` war jeweils schon beendet (Rückgabe 0 nach `success`, sonst
+1). Kein Knoten endete vor dem Abbau; nichts blieb im Namensraum übrig, kein
+verwaister Prozess. In `niedriges_hindernis` brach Jazzys
+`controller_server` im Abbau ab (Rückgabe −6: „terminate called after
+throwing an instance of 'rclcpp::exceptions::RCLError'“, „failed to publish
+message“), nach dem SIGINT und nach dem Ende der Mission.
+`knoten_beim_abbau_gestorben` hält das fest; der Lauf scheitert daran nicht
+(wie beim pybind11-Fehler unter „Weitere Unterschiede zum Jetson“). Ob Humble
+das ebenso tut, ist offen; während der Fahrt kam es nicht vor.
+
+**Wiederholung auf demselben Stand:** Ein früherer vollständiger Lauf
+(`--alle`, Domäne 96) auf genau demselben Stand (gleiche Prüfsummen, gleicher
+Unterschied zu HEAD, Installation und Module wie `src/`) lief vor einem
+Neustart der Cloud-Maschine und wurde damals nicht eingetragen. Er kam in
+allen zehn Szenarien zum selben Urteil (71/75, 41/41). Die Zahlen streuen
+wenig (früher → Lauf endlauf3): `notaus` Null nach 0,35 → 0,34 s, Nachlauf
+0,031 → 0,031 m; `notaus_nur_tor` 0,32 → 0,32 s, 0,028 → 0,028 m, Fahrtor
+offen gehalten 29,8 → 29,5 s; `laserausfall` 1,08 → 1,05 s, 0,101 →
+0,099 m; `hindernis_im_haltebereich` 0,120 → 0,143 s, 0,024 → 0,0265 m,
+Regler nach dem Monitor 0,15 → 0,21 s; `hindernis_laserhoehe` Halt des
+Monitors 2,12 → 2,19 s, kleinster Abstand 0,114 → 0,111 m;
+`niedriges_hindernis` Kontakt nach 11,5 s in beiden. An der 0,66-m-Tür
+streut das Wie, nicht das Ergebnis: `durch_tuer` 25° / 7 cm / 0,28 m vor der
+Türebene → 31° / 15 cm / 0,33 m, Mission `failed` nach 88,0 → 58,2 s, früher
+mit 264 eingeschobenen Nullen, jetzt keine (in beiden Läufen jede Null vom
+Regler, keine vom Fahrtor); `durch_tuer_rueckweg` 15° / 3,7 cm → 18° /
+3,8 cm; `tuer_gerade` Abstand in der Tür 0,065 → 0,057 m.
+
+## Befunde – Endlauf mit festem Stand (Lauf endlauf3)
 
 1. **Tür 0,66 m (Produkt, bekannte Grenze):** Die Raumfahrt durch die
    Küchentür scheitert, wenn Amadeus nicht fast genau ausgerichtet davor
-   steht. NavFn (A*, `robot_radius` 0,28 m) legt den Plan eng um die Ecke:
-   Aus dem 1,2 m breiten Flur biegt er erst etwa 0,4 m vor der Türebene in
-   die Türachse. RPP (Vorausschau 0,4 m, Drehen auf der Stelle erst ab
-   0,35 rad) folgt dem im Bogen und kommt 24 bis 25° schräg und 8 bis 9 cm
-   aus der Mitte an. Mit der gepolsterten Kontur (± 0,25 m, Vorderkante
-   0,33 m) bleiben in 0,66 m bei genauer Ausrichtung 8 cm je Seite, bei 13°
-   nur etwa 1 cm (die 5-cm-Zellen der lokalen Kostenkarte nehmen noch
-   davon). Der Regler meldet „collision ahead“, StopVorne hält an, Drehen auf
-   der Stelle verhindert der Türpfosten, rückwärts (`allow_reversing` false)
-   und Recovery gibt es nicht: „Controller patience exceeded“, Mission
-   `failed`, ohne Kontakt. Gegenprobe: Aus der Küche (Anfahrt im offenen
-   Raum) dasselbe bei 13 bis 16°; ausgerichtet gestartet geht es durch (7 cm
-   Abstand). Kein Fehler der Simulation: Die Werte folgen aus den
-   Produktparametern, die ausgerichtete Fahrt gelingt in derselben Welt.
-   Produktparameter bleiben unverändert; `durch_tuer` und
-   `durch_tuer_rueckweg` laufen als bekannte Grenze mit. Für K-6 heißt das:
-   Der zweite Schritt „dann durch eine Tür“ dürfte an einer 0,66-m-Tür
-   scheitern, wenn die Tür nur nach einer Kurve erreicht wird. Eine
-   0,80-m-Tür ging in allen Läufen.
-2. **Niedriges Hindernis (bekannte Grenze, in Zahlen):** Unter der
-   Laserebene reagiert nichts, weder vor noch nach der Berührung. Nach dem
-   Kontakt befiehlt Nav2 weiter 0,1 m/s, bis der Fortschrittsprüfer
-   (`movement_time_allowance` 30 s) abbricht: Am Roboter hieße das bis zu
-   30 s Schieben gegen das Hindernis oder blockierte Räder.
-3. **Laserausfall:** Der Halt kommt von Fahrtor und Wächter wie geplant
-   (`/cmd_vel` null nach 1,10 s, Nachlauf etwa 0,1 m). Bewertet werden seit
-   der Nachschärfung Nullzeit und Nachlauf; die frühere Stillstandsgrenze
-   (1,43 s bei 1,5 s) hing an der Geschwindigkeitsschwelle. Die Mission endet
-   über einen Abbruch in Nav2 (veralteter TF) mit der allgemeinen Meldung
-   „Nav2-Raumfahrt fehlgeschlagen (Action-Status 6)“; dass der Laser fehlte,
-   steht dort nicht, nur beim Wächter (jetzt Kriterium
-   `waechter_meldet_grund`).
-4. **Start (1 von 18 Starts des Kerns):** `lifecycle_manager_amcl` gab 2,0 s
-   nach „Configuring amcl“ auf („amcl/get_state service client:
-   async_send_request failed“, „Aborting bringup“). AMCL blieb inaktiv, map →
-   odom kam nie, die Kostenkarten aktivierten nicht; der Start wurde nie
-   bereit (sicher: nichts fährt). Der Kern versucht es nicht erneut;
-   `raumfahrt_pruefen.py --zustand` zeigt `amcl` nicht aktiv; Abhilfe ist ein
-   Neustart. Ob das am Jetson vorkommt, ist offen (dort gab es früher
+   steht. In `durch_tuer` kam er nach zwei Kurven im Flur 31° schräg, 15 cm
+   aus der Mitte und 0,33 m vor der Türebene zum Stehen; der Regler meldete
+   1,5 s lang „collision ahead“, dann „Controller patience exceeded“
+   (`failure_tolerance` 1,5 s); Mission `failed`, ohne Kontakt
+   (Mindestabstand 0,093 m). Aus der Küche
+   (`durch_tuer_rueckweg`, Anfahrt im offenen Raum) dasselbe bei 18° und
+   3,8 cm. Ausgerichtet gestartet (`tuer_gerade`) geht es durch, mit 0,057 m
+   Abstand. Die Ursache liegt in den Produktparametern: NavFn (A*,
+   `robot_radius` 0,28 m) plant eng um die Ecke, RPP (Vorausschau 0,4 m,
+   Drehen auf der Stelle erst ab 0,35 rad) kommt schräg und seitlich
+   versetzt an. Die gepolsterte Kontur ist 0,46 × 0,50 m (x −0,13 bis
+   0,33 m, y ± 0,25 m). In der 0,66-m-Öffnung bleiben bei genauer
+   Ausrichtung 8 cm je Seite, bei 13° je nach Lage in der Öffnung etwa 3,5
+   bis 6,6 cm (3,5 cm, wenn die ganze Kontur in der Öffnung steht:
+   0,50·cos 13° + 0,46·sin 13° = 0,59 m; 6,6 cm, solange nur ein etwa 6 cm
+   dickes Wandstück im Schnitt liegt: 0,50 / cos 13° + 0,06·tan 13° =
+   0,53 m); nur noch etwa 1 cm erst um 23 bis 25° (ganze Kontur: 0,64 bis
+   0,65 m). Der Winkel allein entscheidet also nicht. Entscheidend sind
+   (a) die seitlich versetzte Anfahrt: in `durch_tuer` 15 cm aus der Mitte,
+   mehr als die 8 cm Spiel selbst bei genauer Ausrichtung; in
+   `durch_tuer_rueckweg` 3,8 cm bei 18°, wo mit der ganzen Kontur in der
+   Öffnung nur 2,1 cm je Seite bleiben; und (b) die Kollisionsprüfung des
+   Reglers: RPP prüft die gepolsterte Kontur entlang des vorausberechneten
+   Wegs auf der lokalen Kostenkarte mit 5-cm-Zellen, in der die Laserpunkte
+   der Türpfosten auf ganze Zellen fallen; die Öffnung wirkt dort um bis zu
+   knapp eine Zelle je Seite enger. Rückwärts (`allow_reversing` false) und
+   Recovery gibt es nicht. Kein Fehler der
+   Simulation: Die ausgerichtete Fahrt gelingt in derselben Welt. Wie schräg
+   Amadeus ankommt, streut von Lauf zu Lauf (früherer Lauf auf demselben
+   Stand: 25°, 7 cm), das Ergebnis nicht. Produktparameter bleiben
+   unverändert; `durch_tuer` und `durch_tuer_rueckweg` laufen als bekannte
+   Grenze mit. Für K-6 heißt das: Eine 0,66-m-Tür, die erst nach einer Kurve
+   erreicht wird, dürfte scheitern; die 0,80-m-Labortür ging (0,145 m
+   Abstand).
+2. **Niedriges Hindernis (Produkt, bekannte Grenze, in Zahlen):** Unter der
+   Laserebene reagiert nichts, weder vor noch nach der Berührung: Kontakt
+   11,5 s nach dem Auftrag mit 0,096 m/s, ohne Halt davor; danach befiehlt
+   Nav2 weiter Fahrt (600 Befehle ungleich null auf `/cmd_vel`), bis der
+   Fortschrittsprüfer (`movement_time_allowance` 30 s) abbricht. Am Roboter
+   hieße das bis zu 30 s Schieben gegen das Hindernis oder blockierte Räder.
+   Das ist die Grenze der Entscheidung vom 07.12.2026 (Raumfahrt ohne
+   Nahbereichssensoren): Halten kann dann nur der Mensch mit dem NOT-AUS,
+   sonst nach bis zu 30 s der Fortschrittsprüfer.
+3. **Laserausfall (Kette hält, Meldung allgemein):** Fahrtor und Wächter
+   halten wie geplant (`/cmd_vel` null nach 1,05 s, Nachlauf 0,099 m). Die
+   Mission endet aber über einen Abbruch in Nav2 (veralteter TF) mit der
+   allgemeinen Meldung „Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).“,
+   bevor der `mission_manager` selbst abbricht. Dass der Laser fehlte, steht
+   dort nicht, nur beim Wächter (Kriterium `waechter_meldet_grund`). Nach dem
+   Wiederkommen des Lasers gab der Wächter den Standort nach 3,11 s frei und
+   sperrte ihn danach noch einmal von 5,31 bis 5,71 s („map->odom ist noch
+   nicht lange genug stabil“); die Mission war da schon beendet, nichts fuhr.
+4. **Start:** In Lauf endlauf3 wurden alle zehn Starts bereit, im früheren
+   Lauf auf demselben Stand alle elf. Der früher beobachtete Fehlstart (1 von
+   18 Starts am Vormittag des 08.12.2026: `lifecycle_manager_amcl` gab 2,0 s
+   nach „Configuring amcl“ auf, „Aborting bringup“; AMCL blieb inaktiv,
+   map → odom kam nie, der Start wurde nie bereit, nichts fuhr) trat nicht
+   wieder auf. Der Kern versucht es nicht erneut; `raumfahrt_pruefen.py
+   --zustand` zeigt `amcl` dann nicht aktiv; Abhilfe ist ein Neustart. Ob
+   das am Jetson vorkommt, ist offen (dort gab es früher
    Lifecycle-Zeitüberschreitungen, deshalb die Zeitstaffel).
-5. **Hohe Kiste (wie entworfen):** Kein Kontakt; der Regler hält vor der
-   Kiste, StopVorne kurz danach. Umfahren wird nicht (globale Kostenkarte nur
-   mit der gespeicherten Karte, Baum ohne Recovery); die Mission endet je
-   nach Flackern der Kollisionsprüfung nach 3 s oder erst nach 32 s über den
-   Fortschrittsprüfer, Amadeus steht dabei still. Seit der Nachschärfung ist
-   der Halt des Monitors selbst Kriterium, und `hindernis_im_haltebereich`
-   prüft ihn als einzigen sofortigen Halt.
-6. **Wiederfinden am Fahrziel (gespielte Welt):** Am Fahrziel der Küche ist
-   der Vollscan nicht eindeutig (Abstand zum Zweitbesten 1,10 < 1,15); von
-   dort könnte eine nächste Raumfahrt nicht starten (der Wächter gibt nicht
-   frei, Nav2 aktiviert nicht). Kein Werkzeug prüft bisher, ob ein Fahrziel
-   ein eindeutig wiederfindbarer Startplatz ist.
+5. **Hohe Kiste (wie entworfen; in Laserhöhe hält verlässlich nur der
+   Kollisionsmonitor):** Kein Kontakt. Der Kollisionsmonitor hält als
+   Erster, sobald die Kiste in StopVorne liegt; der Regler meldet „collision
+   ahead“ danach (`hindernis_laserhoehe` 0,74 s, `hindernis_im_haltebereich`
+   0,21 s später). Gehalten hat in `hindernis_laserhoehe` aber nur der
+   Monitor: Der Regler befahl trotz „collision ahead“ weiter Fahrt; ab +2,9 s
+   bis zum Ende der Beobachtung waren 476 von 570 Befehlen auf
+   `/cmd_vel_nav_raw` ungleich null (die Mission brach nach 31,4 s ab).
+   `/cmd_vel` blieb null, weil der Monitor alle 559 Befehle des Glätters
+   sperrte, die nicht null waren. Ohne ihn wäre Amadeus laut Nachrechnung
+   (Fahrmodell der Simulation mit den Befehlen des Glätters statt des
+   Monitors) gegen die Kiste gefahren. In `hindernis_im_haltebereich` hielt
+   der Regler 0,21 s nach dem Monitor ebenfalls (danach nur Nullen bis zum
+   Abbruch); ohne den Monitor liefe Amadeus dort etwa 0,07 m nach und stünde
+   etwa 7 mm vor der Kiste (dieselbe Nachrechnung). Die Beschreibung von
+   `hindernis_im_haltebereich` im Manifest sagt, der Regler halte „etwa
+   0,08 s später“, und nennt ohne Monitor 0,051 m Nachlauf; gemessen bzw.
+   nachgerechnet wurden hier 0,21 s (im früheren Lauf auf demselben Stand
+   0,15 s) und 0,07 m. Die Nullzeit 0,143 s liegt
+   knapp unter ihrer Grenze 0,15 s (früherer Lauf 0,120 s). Umfahren wird
+   nicht (globale Kostenkarte nur mit der gespeicherten Karte, Baum ohne
+   Recovery); die Mission endet nach 1,8 s („Controller patience exceeded“)
+   oder nach 31 s über den Fortschrittsprüfer, Amadeus steht dabei still.
+6. **Wiederfinden an den Fahrzielen (gespielte Welt):** Mit dem Produktcode
+   (`global_scan_matcher`, Grenzen des `localization_guard`) auf dem festen
+   Stand nachgerechnet, ohne ROS und nicht Teil des Laufs: Fahrziel Labor
+   eindeutig (Abstand zum Zweitbesten 1,18), Küche nicht (1,115 < 1,15),
+   Wohnzimmer ebenfalls nicht (1,126). Von Küche und Wohnzimmer aus könnte
+   eine nächste Raumfahrt nicht starten (der Wächter gäbe den Standort nicht
+   frei, Nav2 aktivierte nicht). Kein Werkzeug prüft bisher, ob ein Fahrziel
+   ein eindeutig wiederfindbarer Startplatz ist. Oben bei der Wohnung steht
+   für die Küche noch 1,10 aus einer früheren Rechnung; das Wohnzimmer fehlt
+   dort.
+7. **Nur Simulation (kein Produktbefund):** Jazzys `controller_server` brach
+   in `niedriges_hindernis` beim Abbau ab (siehe „Abbau“), und die Kennzahl
+   `verspaetung_max_fahrt_s` zählt in zwei Läufen die Bildpause vor der
+   Fahrt mit (siehe „Anlagentakt“; zählen sollte sie erst ab dem Anlaufen
+   der Raumfahrt oder nach dem Beginn einer Lücke). Beides ändert kein
+   Urteil.
+8. **Texte im Manifest (nicht geändert, damit der Stand des Laufs fest
+   bleibt):** Die Beschreibungen der bekannten Grenzen sind enger als dieser
+   Lauf. `durch_tuer` nennt „etwa 24° und 8 cm aus der Mitte“ und „StopVorne
+   hält“; in endlauf3 waren es 31° und 15 cm, ohne Halt von StopVorne.
+   `durch_tuer_rueckweg` nennt „13 bis 16°“, hier 18°. Ebenso nennt
+   `hindernis_im_haltebereich` noch „etwa 0,08 s“ und 0,051 m (Befund 5).
+   Das Urteil „wie beschrieben“ hängt nur an den verfehlten Kriterien
+   (`bekannte_grenze_kriterien`), nicht an diesen Zahlen. Die Texte werden mit
+   der nächsten Runde der Simulation (Arbeit an der 0,66-m-Tür) berichtigt;
+   bis dahin gelten die Zahlen dieser Beschreibung.
 
 <!-- ERGEBNISSE: Ende -->
 
@@ -523,26 +761,37 @@ Lücken von 0,12 bis 0,17 s in die Parameterabfrage (1,5 s lang) und eine von
 python3.12 -m pytest tools/simulation/test_raumfahrt_sim.py -q
 ```
 
-36 Tests ohne ROS: Manifest (Szenarien, Maße, Türbreiten, Grenzen der
+49 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
+unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort
+nachgestellt): Manifest (Szenarien, Maße, Türbreiten, Grenzen der
 Nachschärfung und ihr Bezug auf die Produktdateien: Text des Wächters,
-StopVorne), schnelle Gehäuseprüfung gegen die langsame Rechnung aus
+StopVorne; `notaus_nur_tor` als Zusatz ohne Bewertung nach dem Lösen;
+NOT-AUS-Kriterium als Kette beschrieben, genannte Einzeltests vorhanden),
+schnelle Gehäuseprüfung gegen die langsame Rechnung aus
 `sh_robustheit_welt`, Karte (Türöffnung exakt, Wände belegt, außen
 unbekannt, Kisten nicht in der Karte), 0,60-m-Regel für alle Startplätze und
 Fahrziele, Jazzy-Zusatzdatei (genau die zehn Schlüssel, Werte wie im Produkt,
-jede weitere Änderung wird erkannt), starre Berührung, Laser (niedrige Kiste
+jede weitere Änderung wird erkannt; die zweite Abweichung genau in
+`notaus_nur_tor`, nur mit `false`), starre Berührung, Laser (niedrige Kiste
 unsichtbar, hohe sichtbar, Mastmaske), Punkt auf dem Plan, Lage der Kiste im
 Haltebereich (nächste Ecke 0,39 m voraus, frei gesetzt, mehr als
 `max_points` Laserpunkte in StopVorne), Nullbefehl, Restweg-Stillstand, Weg
-und Drehung, Flanke und NOT-AUS-Weg des Fahrtors, Halt des Monitors
+und Drehung, Flanke und Null nach NOT-AUS, Phasen des Fahrtors (aus dessen
+Quelltext), Dauer der Freigabe nach dem NOT-AUS, Halt des Monitors
 (durchgelassene Befehle, unterwegs gewesene, ohne Null), Fenster der
 freigegebenen Fahrt, eingeschobene Nullen, Einbrüche, Grund des Wächters
-(Status und Protokoll), Prozessende vor und beim Abbau aus `launch.log`,
+(Status und Protokoll), Ursache in Nav2, Befehle nach dem Kontakt (bis zum
+Abbruch, mit Rampe), Prozessende vor und beim Abbau aus `launch.log`,
 fehlende Schutzknoten, PID-Prüfung, Protokollauswertung, Bewertung nach
 Manifest mit getrennten Vorbedingungen (auch: Kontakt nie trivial,
-Vorbedingung verfehlt = nicht bestanden), Lebenszyklus, Graph und
-Knotenende als Kriterien, bekannte Grenze nur wie beschrieben, Übersicht
-(Grenzen getrennt, ehrliche Zählung, Stand einheitlich), `--alle` mit
-nachgestellten Läufen (je eigener PID-Namensraum, `uebersicht.json`,
-Rückgabe 0 nur bei Grenze wie beschrieben), Stand des Laufs
-(sha256, git, Installation gegen `src/`), Ablehnung außerhalb eines
-eigenen PID-Namensraums.
+Vorbedingung verfehlt = nicht bestanden; `notaus_nur_tor` mit Gegenprobe
+und Vorbedingung `nur_tor_kann_halten`), Einordnung (Regressionsprüfungen,
+kein Beleg), Lebenszyklus, Graph und Knotenende als Kriterien, bekannte
+Grenze nur wie beschrieben, Übersicht (Grenzen getrennt, ehrliche Zählung,
+Stand einheitlich), `--alle` mit nachgestellten Läufen (je eigener
+PID-Namensraum, `uebersicht.json`, Rückgabe 0 nur bei Grenze wie
+beschrieben), Stand des Laufs (sha256, git, Installation gegen `src/`,
+geladene Module gegen `src/`: ein überdeckendes Paket vorn in `PYTHONPATH`
+und ein überdeckter Hilfsbaustein fallen auf; mit geladenem Arbeitsbereich
+auch das Fahrtor ohne NOT-AUS-Rückruf wie in der Gegenprobe), Ablehnung
+außerhalb eines eigenen PID-Namensraums.
