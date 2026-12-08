@@ -41,7 +41,7 @@ GO_TO_ROOM = {'type': 'go_to_room', 'room': 'Wohnzimmer'}
 TEST_ERROR = 'Testfehler'
 # Meldungen nach einem NOT-AUS.
 ESTOP_CANCEL_WAIT = (
-    'NOT-AUS: Raumfahrt beendet; warte auf Action-Bestaetigung ...')
+    'NOT-AUS: Raumfahrt wird beendet; warte auf Action-Bestaetigung ...')
 ESTOP_ENDED = 'NOT-AUS: Raumfahrt beendet.'
 
 
@@ -521,7 +521,7 @@ class NotausBeendetRaumfahrtTests(unittest.TestCase):
         self.assertTrue(manager._cancel_requested)
         self.assertEqual(manager.state, 'running')
         self.assertEqual(manager.phase, 'abbruch_angefordert')
-        self.assertTrue(manager.message.startswith('NOT-AUS: Raumfahrt beendet'))
+        self.assertTrue(manager.message.startswith('NOT-AUS: Raumfahrt wird beendet'))
         self.assertIn(
             'cancel_requested',
             [event['event'] for event in manager.history])
@@ -568,7 +568,7 @@ class NotausBeendetRaumfahrtTests(unittest.TestCase):
         self.estop(manager, True)
         self.assertEqual(len(handle.cancel_futures), 1)
         self.assertEqual(manager.phase, 'abbruch_angefordert')
-        self.assertTrue(manager.message.startswith('NOT-AUS: Raumfahrt beendet'))
+        self.assertTrue(manager.message.startswith('NOT-AUS: Raumfahrt wird beendet'))
         self.answer_cancel(handle, accepted=True)
         self.finish_goal(handle, self.GoalStatus.STATUS_CANCELED)
         self.assertEqual(manager.state, 'canceled')

@@ -66,6 +66,9 @@ from mission_manager.semantic_room_goal import (
 # K-6b: NOT-AUS beendet eine Raumfahrt (nur mit cancel_go_to_room_on_estop).
 ESTOP_TOPIC = '/safety/estop'
 ESTOP_STOP_REASON = 'NOT-AUS: Raumfahrt beendet'
+# Solange Nav2 den Abbruch noch nicht bestaetigt hat, ist die Fahrt nicht
+# beendet; die Zwischenmeldung sagt das so.
+ESTOP_STOPPING_REASON = 'NOT-AUS: Raumfahrt wird beendet'
 # Fehlerpfade des Abbruchs nach einem NOT-AUS (Anforderung oder Bestaetigung
 # scheitert, Nav2 nimmt ihn nicht an): Die Fahrt ist dann NICHT beendet, die
 # Meldung darf das nicht behaupten.
@@ -1010,7 +1013,9 @@ class MissionManager(Node):
                 return
             self._cancel_requested = True
             self.phase = 'abbruch_angefordert'
-            self.message = f'{reason}; warte auf Action-Bestaetigung ...'
+            wartend = (ESTOP_STOPPING_REASON if reason == ESTOP_STOP_REASON
+                       else reason)
+            self.message = f'{wartend}; warte auf Action-Bestaetigung ...'
             self.history.append({
                 'event': 'cancel_requested',
                 'command': self.active_command,
@@ -1117,7 +1122,7 @@ class MissionManager(Node):
             # zweiten anfordern, aber den NOT-AUS melden.
             self.phase = 'abbruch_angefordert'
             self.message = (
-                f'{ESTOP_STOP_REASON}; warte auf Action-Bestaetigung ...')
+                f'{ESTOP_STOPPING_REASON}; warte auf Action-Bestaetigung ...')
             self._publish_status()
             return
         self._cancel_current(ESTOP_STOP_REASON)
