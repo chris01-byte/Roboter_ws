@@ -157,6 +157,10 @@ def generate_launch_description():
             launch_arguments={
                 'rosbridge': LaunchConfiguration('rosbridge'),
                 'themen_begrenzen': LaunchConfiguration('themen_begrenzen'),
+                # Fest, auch gegen die Kommandozeile (Startargumente gelten im
+                # ganzen Start): Während einer Handfahrt nimmt die App-Verbindung
+                # nie die Themen der Raumfahrt an (NOT-AUS, Missionsbefehle).
+                'app_modus': 'handkartierung',
             }.items(),
             condition=IfCondition(LaunchConfiguration('app_dienste'))),
     ])

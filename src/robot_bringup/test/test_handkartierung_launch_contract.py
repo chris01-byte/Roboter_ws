@@ -461,6 +461,31 @@ class AppModusVertrag(unittest.TestCase):
         code = '\n'.join(_zeichenketten(LAUNCH / 'app_betrieb.launch.py')).lower()
         self.assertNotIn('raumfahrt', code)
 
+    def test_kartiersitzung_nimmt_immer_die_handkartierung(self):
+        """Die Handfahrt (einziger Start mit Antrieb) bleibt bei den alten Themen."""
+        from launch import LaunchContext
+        from launch.actions import IncludeLaunchDescription
+        sitzung = _lade('kartiersitzung.launch.py')
+        dienste = self._dienste()
+        leer = LaunchContext()
+        # die Einbindung von app_dienste: die einzige mit themen_begrenzen
+        einbindungen = [a for a in sitzung.generate_launch_description().entities
+                        if isinstance(a, IncludeLaunchDescription)
+                        and any(_text(leer, n) == 'themen_begrenzen'
+                                for n, _ in a.launch_arguments)]
+        self.assertEqual(len(einbindungen), 1)
+        for von_hand in ('raumfahrt', 'handkartierung', 'quatsch'):
+            # von der Kommandozeile: Startargumente gelten im ganzen Start
+            kontext = self._kontext(app_modus=von_hand)
+            werte = {_text(kontext, n): _text(kontext, w)
+                     for n, w in einbindungen[0].launch_arguments}
+            kontext.launch_configurations.update(werte)
+            self.assertEqual(werte['app_modus'], 'handkartierung', von_hand)
+            self.assertEqual(dienste.app_modus(kontext), 'handkartierung')
+            self.assertEqual(self._globs(dienste, kontext), HEUTE)
+        quelle = (LAUNCH / 'kartiersitzung.launch.py').read_text(encoding='utf-8')
+        self.assertIn("'app_modus': 'handkartierung',", quelle)
+
     def test_karte_ansehen_reicht_den_modus_durch(self):
         from launch import LaunchContext
         from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
