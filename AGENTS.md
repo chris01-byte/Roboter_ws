@@ -31,8 +31,12 @@ App), am Jetson und mit dem iPhone ohne Antrieb geprüft (K-2c). Am
 07.12.2026 ist die ganze Wohnung mit dem Knopf von Hand kartiert und mit
 sechs Räumen benannt (K-3); das Wiederfinden darauf ist ohne Antrieb
 gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum, Flur
-schwach); kein Auftrag. Raumfahrten (K-6) laufen nach Entscheidung vom
+schwach). Raumfahrten (K-6) laufen nach Entscheidung vom
 07.12.2026 ohne Nahbereichssensoren (MASTERPLAN §11, Nachtrag 07.12.2026).
+Die Raumfahrt ist gebaut und in der Simulation geprüft (K-6b: eigener Start,
+Laser als Quelle des Kollisionsmonitors, Schalter im Fahrtor, NOT-AUS,
+Punkt und Fahrziele in der App); als Nächstes wird sie am Jetson ohne Antrieb
+geprüft. Den aktuellen Auftrag nennt nur `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in
 Abschnitt 7.
 

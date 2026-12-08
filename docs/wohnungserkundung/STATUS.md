@@ -7,6 +7,15 @@ Entwurf ohne Auftrag: Handkartierung in der App (MASTERPLAN §11,
 [docs/handkartierung/KONZEPT.md](../handkartierung/KONZEPT.md)). An dieser
 Hauptlinie ändert das nichts.
 
+**08.12.2026, gemeinsamer Code (Handkartierung K-6b):** Im Fahrtor
+`cmd_vel_mission_gate` kamen der Schalter `room_motion_without_near_field`
+(Vorgabe aus; die Startdateien dieser Linie setzen ihn nicht) und der
+Nullbefehl bei „lokalisiert“ nur noch beim Übergang (`9b7324c`; vorher bei
+jeder Meldung des Wächters) hinzu; `mission_manager` beendet eine Raumfahrt
+beim NOT-AUS nur mit `cancel_go_to_room_on_estop:=true` (Vorgabe aus). Wird
+die Hauptlinie wieder aufgenommen, diese Änderungen kennen; Einzelheiten im
+[STATUS der Handkartierung](../handkartierung/STATUS.md).
+
 **GEPARKT seit 19.11.2026 (spät), Entscheidung des Projektinhabers:** Die
 Hauptlinie `self_healing` hat keinen Auftrag und wird nicht weiterentwickelt;
 gearbeitet wird an der KI-Erkundung (`ki_erkundung/`, MASTERPLAN §10). Der

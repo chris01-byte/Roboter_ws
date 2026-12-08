@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.15 · 07.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); kein Auftrag.**
+**Entwurf 0.16 · 08.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und in der Simulation geprüft (K-6b), als Nächstes am Jetson ohne Antrieb zu prüfen.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -21,7 +21,8 @@ Gegenprüfung (Abschnitte 6, 7, 9, 13), Fassung 0.10 das Ergebnis von K-2c
 Fassung 0.13 den Bestand für K-6 und K-6a (Abschnitt 9), Fassung 0.14 das
 Ergebnis von K-6a (Abschnitt 2.10), Fassung 0.15 die Entscheidung für
 Raumfahrten ohne Nahbereichssensoren und die berichtigte Rolle des Lasers
-(Abschnitte 9 und 10.6).
+(Abschnitte 9 und 10.6), Fassung 0.16 die gebaute Raumfahrt K-6b samt
+Gegenprüfungen und Simulation (Abschnitt 9).
 
 ## 0. In Kürze
 
@@ -656,7 +657,7 @@ wird.
 | **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** (K-6a ausgeführt 07.12.2026, 2.10) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrt Raumfahrten heute ohne Nahbereichssensoren; wie K-6 damit umgeht, ist eine eigene Entscheidung | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
 
 **K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
 16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und
@@ -680,18 +681,55 @@ Nahbereichssensoren.
   und prüft die Fahrziele; keine Koordinaten), Probe
   `wiederfinden_messen_probe.py`. Christopher schiebt Amadeus an zwei Stellen
   je Raum.
-- **K-6b (ohne Antrieb, Plan nach der Entscheidung 10.6):** eigene
-  Startdatei für die Raumfahrt (neue Datei; die geparkten Startdateien
-  bleiben unverändert) mit gespeicherter Karte, Wiederfinden, Kartenspeicher,
-  Raumspeicher, App-Verbindung und dem Laser für neue Hindernisse wie im
-  Erkundungsprofil, ohne Nahbereichssensoren und Kamera; Schalter im
-  Fahrtor für Raumfahrten ohne Nahbereichssensoren (gemeinsamer Code der
-  Hauptlinie, Vorgabe unverändert, eigene Sicherheitsänderung); der Laser
-  als Quelle des Kollisionsmonitors (eigene Sicherheitsänderung); NOT-AUS
-  der App wirksam (eigene Netzwerkänderung); Amadeus als Punkt auf der
-  Karte in der App; Fahrziel je Raum. Danach Fahrten mit eigenem Auftrag:
-  zuerst im selben Raum, dann durch die Labortür, die Küchentür (66 cm)
-  zuletzt.
+- **K-6b (gebaut 08.12.2026; als Nächstes am Jetson ohne Antrieb zu prüfen).** Nur
+  neue Dateien; die geparkten Startdateien und Profile bleiben unverändert.
+  - **Start** `raumfahrt.launch.py` aus zwei Teilen:
+    `raumfahrt_basis.launch.py` (Laser, Kreisel, Radsensoren, EKF; den
+    Antrieb nur mit `antrieb:=true`) und `raumfahrt_kern.launch.py`
+    (gespeicherte Fassung mit Kartenspeicher und Raumspeicher; Wiederfinden
+    mit Vollscan-Abgleich, AMCL und Wächter; Nav2 mit `nav2_raumfahrt.yaml`:
+    lokale Kostenkarte mit dem Laser, globale aus der Karte, keine
+    Ausweichmanöver; Kollisionsmonitor; Fahrtor; `safety_monitor`;
+    `mission_manager`). Dazu die App-Verbindung im Modus `raumfahrt`
+    (zusätzlich NOT-AUS, Missionsstatus und Standortfreigabe). Der Kern
+    verweigert den Start mit einem Fahrtor oder `mission_manager`, der älter
+    ist als die Sicherheitsänderungen unten.
+  - **Werkzeuge:** `start_raumfahrt.sh` (verlangt `--steht-still` und
+    `--fassung`; `--antrieb` nur mit einem Auftrag, dessen Titel mit K-6
+    beginnt und „(mit Antrieb)“ trägt), `raumfahrt_pruefen.py` (`--vor-start`,
+    `--zustand`), `raumauftrag.py` (Raumauftrag, Abbrechen, Beobachten).
+    Keines gibt Koordinaten aus.
+  - **Sicherheitsänderungen, je eigener Commit und eigene Tests:** Schalter
+    `room_motion_without_near_field` im Fahrtor (Vorgabe aus, nur beim Start
+    setzbar; gilt nur für Nav2-Befehle einer Raumfahrt und nur bei frischem,
+    plausiblem Laserscan); der Laser als einzige Quelle des
+    Kollisionsmonitors der Raumfahrt (`kollisionsmonitor_raumfahrt.yaml`:
+    Haltebereich 0,31 bis 0,43 m vor der Achse, ±0,25 m; ein Halt sperrt
+    auch das Drehen); der NOT-AUS beendet eine Raumfahrt, Lösen setzt nichts
+    fort (`cancel_go_to_room_on_estop`); die App-Verbindung im Modus
+    `raumfahrt` (Netzwerk). Am 08.12. dazu: Das Fahrtor schickt seinen
+    Nullbefehl bei „lokalisiert“ nur noch beim Übergang (vorher fünfmal je
+    Sekunde zwischen die Fahrbefehle; in der Simulation gefunden).
+  - **App:** Amadeus als Punkt mit Blickrichtung (nur bei bestätigtem
+    Standort), Fahrziel je Raum (auf der Karte gewählt), „Hinfahren“ und
+    NOT-AUS im Reiter Karte; ohne Verbindung zeigt die App, dass der NOT-AUS
+    nicht wirkt.
+  - **Regel 60 cm:** Fahrziel und Startplatz brauchen ringsum 0,60 m
+    Freiraum. Ein Halt des Kollisionsmonitors sperrt auch das Drehen, und
+    beim Drehen streicht Amadeus bis etwa 0,50 m um seine Achse.
+  - **Grenzen:** Ohne Antrieb sperrt das Fahrtor jede Ausgabe (Prüfung des
+    Kreisels: `readonly_preflight_no_motion`); ob es eine Raumfahrt ohne
+    Nahbereichssensoren durchlässt, zeigen nur die Simulation und die erste
+    Fahrt. Nach einem Halt des Kreisel-Wächters (HOLD) hilft nur ein
+    Neustart. Was unter etwa 75 cm liegt und nicht in der Karte steht, sieht
+    Amadeus nicht: Gegen ein festes niedriges Hindernis drückt er, bis die
+    Fortschrittsprüfung nach 30 s abbricht; ein leichtes würde er schieben.
+    Die 66-cm-Küchentür gelingt in der Simulation nur gerade angefahren;
+    kommt Amadeus schräg an, hält er ohne Berührung davor an, und die Fahrt
+    scheitert (Ergebnisse im [STATUS](STATUS.md)).
+  - **Danach** Fahrten mit eigenem Auftrag: K-6c zuerst im selben Raum
+    (Labor), dann durch eine breite Tür; die Küchentür (66 cm) erst, wenn die
+    Türfahrt in der Simulation nachgebessert ist.
 
 Spätere Ergänzungen, einzeln: „Hier ist: Küche“ während der Fahrt; Karte
 in mehreren Sitzungen fortsetzen; Kartenliste und Umbenennen in der App;

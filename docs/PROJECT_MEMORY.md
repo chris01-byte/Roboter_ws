@@ -2803,3 +2803,30 @@ prüfen. Der Laser misst etwa 75 cm über dem Boden. Folge für K-6b: Laser
 live in der Nahkarte, Laser als Quelle des Kollisionsmonitors, Fahrtor-
 Schalter mit unveränderter Vorgabe, wirksamer NOT-AUS der App, alles zuerst
 ohne Antrieb.
+
+**Nachtrag 08.12.2026 – K-6b gebaut: Raumfahrt auf der Handkarte ohne
+Nahbereichssensoren:** Eigener Start `raumfahrt.launch.py` (Basis mit Laser,
+Kreisel, Radsensoren, EKF; Kern mit gespeicherter Fassung, Wiederfinden,
+Nav2 mit dem Laser in der lokalen Kostenkarte, Kollisionsmonitor, Fahrtor,
+`safety_monitor`, `mission_manager`; App-Verbindung im Modus `raumfahrt`).
+Getroffene Festlegungen, je mit eigenem Commit und Test:
+(1) Der Laser ist in der Raumfahrt die einzige Quelle des
+Kollisionsmonitors (eigene Datei; die alten Einstellungen bleiben). Ein Halt
+sperrt auch das Drehen, darum brauchen Fahrziel und Startplatz 0,60 m
+Freiraum (Drehkreis bis etwa 0,50 m). (2) Der Fahrtor-Schalter
+`room_motion_without_near_field` ist nur beim Start setzbar, verlangt
+`require_near_field:=false` und `require_localization:=true` und gilt nur
+für Nav2-Befehle einer Raumfahrt bei frischem, plausiblem Laserscan; alle
+übrigen Sperren bleiben. (3) Der NOT-AUS beendet eine Raumfahrt, Lösen setzt
+nie fort; solange er gedrückt oder unbekannt ist, nimmt `mission_manager`
+keinen Raumauftrag an. (4) Ohne Antrieb sperrt das Fahrtor jede Ausgabe
+(Kreisel-Prüfung `readonly_preflight_no_motion`); den Schalter belegen also
+nur die Simulation und die erste Fahrt. (5) Nach einem HOLD des
+Kreisel-Wächters hilft nur ein Neustart. (6) Das Fahrtor schickte bei jeder
+Meldung „lokalisiert“ (fünfmal je Sekunde) einen Nullbefehl, auch mitten in
+einer Raumfahrt; seit 08.12. nur beim Übergang (in der Simulation gefunden,
+fail-safe, aber ruckelig). Grenzen aus der Simulation: Die 66-cm-Tür gelingt
+nur gerade angefahren; niedrige Hindernisse (unter etwa 75 cm, nicht in der
+Karte) sieht Amadeus nicht und drückt bis zu 30 s dagegen. Lehre: Eine
+Prüfung ohne Antrieb, bei der das Tor ohnehin alles sperrt, belegt keine
+Freigabelogik; dafür braucht es die Simulation mit dem echten Start.
