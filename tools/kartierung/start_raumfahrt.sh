@@ -39,8 +39,10 @@
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
-#  Vorher die ROS-Umgebung laden, auf dem Jetson zum Beispiel:
-#      source ~/roboter_worktrees/kif8.env
+#  Vorher die ROS-Umgebung laden, auf dem Jetson die des K-6b-Stands:
+#      source ~/roboter_worktrees/k6b.env
+#  (Mit einem älteren Stand wie kif8 bricht der Kern ab: Fahrtor und
+#  mission_manager müssen den Stand von K-6b haben.)
 #
 #  Aufruf (im Hintergrund, ohne Terminal; so überlebt der Start einen
 #  Abbruch der SSH-Verbindung, und ros2 launch reicht das SIGINT selbst an
