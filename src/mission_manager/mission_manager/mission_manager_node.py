@@ -21,6 +21,8 @@
 #    Eingang : /offboard/available             (std_msgs/Bool, optional)
 #    Eingang : /semantic/catalog_json          (std_msgs/String, optional)
 #    Eingang : /semantic_map/status_json       (std_msgs/String, read-only)
+#    Eingang : /safety/estop                   (std_msgs/Bool, nur mit
+#              cancel_go_to_room_on_estop; true = NOT-AUS beendet go_to_room)
 #    Ausgang : /mission_manager/status_json    (std_msgs/String)
 #
 #  ALLE PARAMETER -> config/mission_catalog.yaml.
@@ -61,6 +63,12 @@ from mission_manager.semantic_room_goal import (
 )
 
 
+# K-6b: NOT-AUS beendet eine Raumfahrt (nur mit cancel_go_to_room_on_estop).
+ESTOP_TOPIC = '/safety/estop'
+ESTOP_STOP_REASON = 'NOT-AUS: Raumfahrt beendet'
+ESTOP_REJECT_REASON = 'NOT-AUS aktiv oder unbekannt - keine Raumfahrt'
+
+
 class MissionManager(Node):
     def __init__(self):
         super().__init__('mission_manager')
@@ -95,6 +103,10 @@ class MissionManager(Node):
             'localization_ready_topic', '/localization/ready')
         self.declare_parameter('localization_ready_timeout_s', 1.0)
         self.declare_parameter('localization_loss_grace_s', 0.8)
+        # K-6b: Ein NOT-AUS beendet eine Raumfahrt endgueltig; ein spaeteres
+        # estop=false setzt sie nie fort (LAB-1 §4). Standard AUS =
+        # bisheriges Verhalten, dann gibt es kein Abo auf den NOT-AUS.
+        self.declare_parameter('cancel_go_to_room_on_estop', False)
 
         self.rooms = list(self.get_parameter('rooms').value)
         # Diese ursprüngliche Allowlist bleibt getrennt vom dynamischen
@@ -171,6 +183,13 @@ class MissionManager(Node):
                 or self.localization_loss_grace_s <= 0.0):
             raise ValueError(
                 'localization_loss_grace_s muss endlich und > 0 sein')
+        cancel_on_estop = self.get_parameter(
+            'cancel_go_to_room_on_estop').value
+        if not isinstance(cancel_on_estop, bool):
+            # bool('false') waere True: nur echte Wahrheitswerte zulassen.
+            raise ValueError(
+                'cancel_go_to_room_on_estop muss true oder false sein')
+        self.cancel_go_to_room_on_estop = cancel_on_estop
 
         # Pose-Katalog: Ablageort -> Pose. Dynamisch getypt, damit ein fehlender
         # Eintrag als None erkennbar ist (dann nutzt der BT seine Default-Pose).
@@ -212,6 +231,16 @@ class MissionManager(Node):
         self.localization_ready_sub = self.create_subscription(
             Bool, self.localization_ready_topic,
             self._on_localization_ready, 10)
+        # K-6b: NOT-AUS nur mit ausdruecklichem Opt-in abonnieren. QoS wie
+        # safety_monitor (Sender) und Fahrtor: RELIABLE, TRANSIENT_LOCAL,
+        # Tiefe 1; der letzte Stand kommt auch bei spaetem Start an.
+        self.estop_sub = None
+        if self.cancel_go_to_room_on_estop:
+            estop_qos = QoSProfile(depth=1)
+            estop_qos.reliability = QoSReliabilityPolicy.RELIABLE
+            estop_qos.durability = QoSDurabilityPolicy.TRANSIENT_LOCAL
+            self.estop_sub = self.create_subscription(
+                Bool, ESTOP_TOPIC, self._on_estop, estop_qos)
 
         # K1: Action-Client zum bt_orchestrator.
         self.mission_client = ActionClient(self, RunMission, self.run_mission_action)
@@ -237,6 +266,13 @@ class MissionManager(Node):
         self._localization_ready = False
         self._localization_ready_received_monotonic = None
         self._localization_loss_started_monotonic = None
+        # NOT-AUS (nur mit cancel_go_to_room_on_estop): None = noch kein
+        # Signal (unbekannt), True = aktiv, False = frei.
+        self._estop_active = None
+        # Action-Epoche der Raumfahrt, die ein NOT-AUS beendet hat. Fuer sie
+        # gibt weder Feedback noch eine spaete Zielannahme die Fahrt wieder
+        # frei; ein spaeteres estop=false aendert daran nichts.
+        self._estop_stopped_epoch = None
 
         # Simulation (nur fuer Typen ohne Baum)
         self.phase_index = 0
@@ -276,6 +312,10 @@ class MissionManager(Node):
             self.get_logger().warn(
                 'REALE AUTOMATISCHE ERKUNDUNG AKTIV: Explore-Auftraege '
                 'werden an den Behavior-Tree weitergegeben.')
+        if self.cancel_go_to_room_on_estop:
+            self.get_logger().info(
+                f"NOT-AUS ('{ESTOP_TOPIC}') beendet Raumfahrten; neue "
+                'Raumfahrt nur nach empfangenem estop=false.')
 
     # ======================= Eingang / Validierung =======================
     def _on_command(self, msg: String):
@@ -318,6 +358,11 @@ class MissionManager(Node):
     def _validate_command(self, command_type: str, cmd: Dict):
         if command_type == 'go_to_room':
             self._expire_semantic_snapshot_if_stale()
+            if (
+                    self.cancel_go_to_room_on_estop
+                    and self._estop_active is not False):
+                # Fail-closed: aktiv oder noch nie empfangen -> keine Fahrt.
+                return False, ESTOP_REJECT_REASON
             if self._semantic_snapshot is None:
                 return False, (
                     'Kein gueltiges semantisches Raumziel verfuegbar: '
@@ -434,24 +479,32 @@ class MissionManager(Node):
     def _on_room_navigation_goal_response(self, future, action_epoch):
         if self._active_action_epoch != action_epoch:
             return
+        estop_stopped = self._estop_stopped(action_epoch)
         try:
             goal_handle = future.result()
         except Exception as exc:
             self._clear_action_state()
             self._finish(
                 'failed', 'fehler',
-                f'Nav2-Ziel konnte nicht gesendet werden: {exc}',
+                self._estop_note(
+                    estop_stopped,
+                    f'Nav2-Ziel konnte nicht gesendet werden: {exc}'),
                 self.active_command)
             return
 
         if not goal_handle.accepted:
-            was_canceled = self._cancel_requested
+            was_canceled = self._cancel_requested or estop_stopped
             self._clear_action_state()
+            if estop_stopped:
+                message = f'{ESTOP_STOP_REASON} (vor der Zielannahme).'
+            elif was_canceled:
+                message = 'Raumfahrt vor der Zielannahme abgebrochen.'
+            else:
+                message = 'Nav2 hat das Raumziel abgelehnt.'
             self._finish(
                 'canceled' if was_canceled else 'failed',
                 'abgebrochen' if was_canceled else 'fehler',
-                'Raumfahrt vor der Zielannahme abgebrochen.'
-                if was_canceled else 'Nav2 hat das Raumziel abgelehnt.',
+                message,
                 self.active_command)
             return
 
@@ -460,6 +513,10 @@ class MissionManager(Node):
             lambda result_future, handle=goal_handle, epoch=action_epoch:
                 self._on_room_navigation_result(result_future, handle, epoch))
 
+        if estop_stopped:
+            # NOT-AUS kam vor der Zielannahme: das angenommene Ziel sofort
+            # abbrechen und die Fahrt nie freigeben.
+            self._cancel_requested = True
         if self._cancel_requested:
             self._request_real_cancel(goal_handle, action_epoch)
             return
@@ -473,7 +530,10 @@ class MissionManager(Node):
                 self._active_action_epoch != action_epoch
                 or self.state != 'running'
                 or self.mode != 'nav2'
-                or self._cancel_requested):
+                or self._cancel_requested
+                or self._estop_stopped(action_epoch)):
+            # Nach einem NOT-AUS darf Feedback die Fahrphase nie wieder
+            # setzen, auch wenn der Abbruch abgelehnt wurde.
             return
         remaining = max(0.0, float(feedback_msg.feedback.distance_remaining))
         if remaining > 0.01 and self._room_initial_distance is None:
@@ -520,6 +580,7 @@ class MissionManager(Node):
             self._reject(self.message)
             return
 
+        estop_stopped = self._estop_stopped(action_epoch)
         self._clear_action_state()
         if outcome == 'success':
             self._finish(
@@ -527,12 +588,17 @@ class MissionManager(Node):
                 self.active_command, progress=1.0)
         elif outcome == 'canceled':
             self._finish(
-                'canceled', 'abgebrochen', 'Raumfahrt abgebrochen.',
+                'canceled', 'abgebrochen',
+                f'{ESTOP_STOP_REASON}.' if estop_stopped
+                else 'Raumfahrt abgebrochen.',
                 self.active_command)
         else:
             self._finish(
                 'failed', 'fehler',
-                f'Nav2-Raumfahrt fehlgeschlagen (Action-Status {action_status}).',
+                self._estop_note(
+                    estop_stopped,
+                    'Nav2-Raumfahrt fehlgeschlagen '
+                    f'(Action-Status {action_status}).'),
                 self.active_command)
 
     def _clear_action_state(self):
@@ -542,6 +608,7 @@ class MissionManager(Node):
         self._cancel_future = None
         self._active_action_epoch = None
         self._room_initial_distance = None
+        self._estop_stopped_epoch = None
 
     def _start_real_mission(self, command_type: str, cmd: Dict):
         if not self.mission_client.server_is_ready():
@@ -717,7 +784,9 @@ class MissionManager(Node):
         except Exception as exc:
             self._cancel_requested = False
             self.phase = 'laeuft'
-            self.message = f'Abbruch konnte nicht angefordert werden: {exc}'
+            self.message = self._estop_note(
+                self._estop_stopped(action_epoch),
+                f'Abbruch konnte nicht angefordert werden: {exc}')
             self._reject(self.message)
             return
 
@@ -747,13 +816,18 @@ class MissionManager(Node):
         except Exception as exc:
             self._cancel_requested = False
             self.phase = 'laeuft'
-            self.message = f'Abbruch konnte nicht bestaetigt werden: {exc}'
+            self.message = self._estop_note(
+                self._estop_stopped(action_epoch),
+                f'Abbruch konnte nicht bestaetigt werden: {exc}')
             self._reject(self.message)
             return
 
+        estop_stopped = self._estop_stopped(action_epoch)
         if accepted:
             self.phase = 'abbruch_angefordert'
-            self.message = 'Abbruch angenommen; warte auf Action-Ergebnis ...'
+            self.message = self._estop_note(
+                estop_stopped,
+                'Abbruch angenommen; warte auf Action-Ergebnis ...')
             self._publish_status()
             return
 
@@ -763,7 +837,8 @@ class MissionManager(Node):
         # success/failed/canceled.
         self._cancel_requested = False
         self.phase = 'abschluss_ausstehend'
-        self.message = (
+        self.message = self._estop_note(
+            estop_stopped,
             f'Abbruch nicht angenommen (Code {response.return_code}); '
             'warte auf Missionsergebnis.')
         self._reject(self.message)
@@ -945,6 +1020,66 @@ class MissionManager(Node):
             self.progress = progress
         self.history.append({'event': state, 'command': cmd, 't': time.time()})
         self._publish_status()
+
+    # ======================= K-6b: NOT-AUS =============================
+    def _on_estop(self, msg: Bool):
+        """NOT-AUS (true = Halt); nur mit cancel_go_to_room_on_estop abonniert.
+
+        estop=true beendet eine Raumfahrt ueber denselben Weg wie der
+        Abbruch aus der App. estop=false merkt sich nur den Zustand: Es
+        setzt nichts fort und startet nichts neu (LAB-1 §4); dafuer braucht
+        es einen neuen Auftrag.
+        """
+        if not self.cancel_go_to_room_on_estop:
+            return
+        # Fail-closed: nur ein eindeutiges false gilt als frei.
+        active = msg.data is not False
+        if active != self._estop_active:
+            self.get_logger().info(
+                'NOT-AUS-Signal: ' + ('aktiv.' if active else 'frei.'))
+        self._estop_active = active
+        if active:
+            self._end_room_drive_for_estop()
+
+    def _end_room_drive_for_estop(self):
+        """Beendet eine wartende, startende oder laufende Raumfahrt."""
+        if (
+                self.active_command.get('type') != 'go_to_room'
+                or (self.state != 'running' and not self._real_goal_pending)):
+            return
+        nav2_drive = self.mode == 'nav2' or self._real_goal_pending
+        if nav2_drive:
+            epoch = self._active_action_epoch
+            if self._estop_stopped(epoch):
+                # Schon beendet: safety_monitor wiederholt estop=true alle
+                # 0,2 s; nichts erneut anfordern.
+                return
+            self._estop_stopped_epoch = epoch
+        self.get_logger().warn('NOT-AUS: Raumfahrt wird beendet.')
+        self.history.append({
+            'event': 'estop_stop',
+            'command': self.active_command,
+            't': time.time(),
+        })
+        if nav2_drive and self._cancel_requested:
+            # Ein Abbruch laeuft schon (App, Lokalisierung, Karte): keinen
+            # zweiten anfordern, aber den NOT-AUS melden.
+            self.phase = 'abbruch_angefordert'
+            self.message = (
+                f'{ESTOP_STOP_REASON}; warte auf Action-Bestaetigung ...')
+            self._publish_status()
+            return
+        self._cancel_current(ESTOP_STOP_REASON)
+
+    def _estop_stopped(self, action_epoch) -> bool:
+        """True, wenn ein NOT-AUS die Raumfahrt dieser Epoche beendet hat."""
+        return (
+            self._estop_stopped_epoch is not None
+            and self._estop_stopped_epoch == action_epoch)
+
+    @staticmethod
+    def _estop_note(estop_stopped: bool, text: str) -> str:
+        return f'{ESTOP_STOP_REASON}; {text}' if estop_stopped else text
 
     # ======================= WP-5: Offboard / dyn. Katalog =============
     def _on_offboard(self, msg: Bool):
