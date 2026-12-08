@@ -37,7 +37,8 @@ Die Raumfahrt ist gebaut und in der Simulation geprüft (K-6b: eigener Start,
 Laser als Quelle des Kollisionsmonitors, Schalter im Fahrtor, NOT-AUS,
 Punkt und Fahrziele in der App) und am 08.12.2026 am Jetson ohne Antrieb
 geprüft: Die Kette steht, aber Fahrziele kamen in der App nicht an; die App
-wird nachgebessert. Den aktuellen Auftrag nennt nur
+ist nachgebessert (Kartenleiste), als Nächstes prüft K-6b2 sie ohne Antrieb.
+Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in
 Abschnitt 7.

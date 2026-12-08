@@ -1,5 +1,32 @@
 # Handkartierung in der App – aktueller Status
 
+**08.12.2026 (nachts): App nachgebessert, Prüfwerkzeuge nachgeschärft;
+beauftragt ist der Nachtest K-6b2 ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).**
+- **App, Kartenleiste unter der Karte** (`ios/Robotersteuerung/README.md`):
+  Anleitung, Fehlergrund eines Tipps (etwa zu eng), Blickrichtung und
+  „Fahrziel speichern“ direkt unter der Karte; beim Speichern eine
+  Fortschrittsanzeige, danach „Fahrziel für „Raum“ gespeichert“ oder der
+  Grund; ein auf der Karte angetippter Raum zeigt dort „Fahrziel setzen“
+  und „Hinfahren“; eine laufende Raumfahrt zeigt Fortschritt und Rest,
+  danach „Angekommen“, „Fahrt beendet: …“ oder „Fahrt fehlgeschlagen: …“;
+  „Hinfahren“ ist gesperrt, wenn Amadeus schon am Fahrziel steht (Toleranz
+  von Nav2: 0,15 m und 0,40 rad) oder sein Standort nicht bestätigt ist;
+  während einer Raumfahrt sind Räume und Fahrziele gesperrt (eine Änderung
+  würde die Fahrt abbrechen). Die App sendet nichts Neues. Unter Linux
+  115 Logiktests; die Ansichten übersetzt erst Xcode (zwei Gegenprüfungen
+  ohne Übersetzungsfehler).
+- **Prüfwerkzeuge** (`aa14b56`): Überschrift des Auftrags positiv geprüft,
+  alle Werte des Glätters gegen das Produkt, ein abgelehnter falscher
+  Grenzwert (Nav2 Humble übernimmt ihn trotzdem) wird aus der Ausgabe des
+  Starts erkannt, keine fremden Ziele an Nav2. K-6b-Testsatz 640 bestanden.
+- **Simulation** (`f804d12`): Endlauf 3 sauber; der NOT-AUS wirkt auch,
+  wenn nur das Fahrtor reagieren kann.
+- **K-6b2 (ohne Antrieb, kein Build):** Fahrziele mit der neuen App
+  (Labor mindestens 1,5 m entfernt), NOT-AUS während einer laufenden
+  Raumfahrt, Abbruch ohne Bewegung nach etwa 30 s, Kollisionsmonitor mit
+  Hindernis und ohne (Christopher geht dafür ausdrücklich zur Seite).
+**Auftrag K-6b2 offen.**
+
 **08.12.2026 (spät): Entscheidung Christophers – kein Halt bei
 Verbindungsabriss der App.** Auf die Frage, ob Amadeus eine Raumfahrt
 anhalten soll, wenn die App-Verbindung abreißt (iPhone gesperrt, App
@@ -509,7 +536,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Die App nachbessern (Fahrziel direkt an der Karte setzen, mit Rückmeldung
-und Fortschritt; läuft) und danach den Nachtest K-6b2 ohne Antrieb
-beauftragen. Parallel nur in der Simulation (MASTERPLAN §9): die Fahrt durch
-die 66-cm-Tür nachbessern.
+Auftrag K-6b2 am Jetson ohne Antrieb ausführen und hier auswerten. Vor
+K-6c: Restpunkte der Prüfwerkzeuge (datierte Freigabe in der Überschrift,
+`use_sim_time`, Takt genau). Parallel nur in der Simulation (MASTERPLAN §9):
+die Fahrt durch die 66-cm-Tür nachbessern.

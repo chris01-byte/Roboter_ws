@@ -748,6 +748,12 @@ Nahbereichssensoren.
     Die 66-cm-Küchentür gelingt in der Simulation nur gerade angefahren;
     kommt Amadeus schräg an, hält er ohne Berührung davor an, und die Fahrt
     scheitert (Ergebnisse im [STATUS](STATUS.md)).
+  - **Nach K-6b (08.12.):** Fahrziele kamen in der App nicht an (Abschnitt
+    2.11). Die App hat jetzt eine Kartenleiste unter der Karte (Anleitung,
+    Fehler, Speichern mit Rückmeldung, Knöpfe des angetippten Raums,
+    Fortschritt und Ergebnis einer Raumfahrt, „steht schon am Fahrziel“);
+    der Nachtest K-6b2 ohne Antrieb prüft sie mit dem NOT-AUS während einer
+    laufenden Raumfahrt.
   - **Danach** Fahrten mit eigenem Auftrag: K-6c zuerst im selben Raum
     (Labor), dann durch eine breite Tür; die Küchentür (66 cm) erst, wenn die
     Türfahrt in der Simulation nachgebessert ist.
