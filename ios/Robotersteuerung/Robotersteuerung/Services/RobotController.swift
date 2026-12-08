@@ -25,6 +25,13 @@ final class RobotController: NSObject, ObservableObject {
     /// Hinweis. Bleibt bis zum Verbindungsende gesetzt, damit ein kurz
     /// veralteter Status das Senden im Normalbetrieb nicht sperrt.
     @Published private(set) var estopReceiverSeen = false
+    /// Wie `estopReceiverSeen`, überdauert aber das Verbindungsende: Die
+    /// Karte zeigt damit nach einem Verbindungsabriss einen gesperrten
+    /// NOT-AUS („keine Verbindung“) statt ihn auszublenden. Er erlischt erst,
+    /// wenn eine neu geöffnete Verbindung
+    /// `MapEmergencyStopPolicy.receiverForgetInterval` lang keinen
+    /// NOT-AUS-Zustand liefert (gleiche Regel wie in der Kartenverbindung).
+    @Published private(set) var estopReceiverRemembered = false
     @Published private(set) var estopRequestPending = false
     @Published private(set) var missionRequestPending = false
     @Published private(set) var missionCancelRequestPending = false
@@ -61,6 +68,9 @@ final class RobotController: NSObject, ObservableObject {
     private var reconnectAttempt = 0
     private var shouldReconnect = false
     private var hasStarted = false
+    /// Zeitpunkt, zu dem die aktuelle Verbindung geöffnet wurde; nil ohne
+    /// offene Verbindung.
+    private var connectionOpenedAt: Date?
 
     override init() {
         bridgeURL = UserDefaults.standard.string(
@@ -416,6 +426,7 @@ final class RobotController: NSObject, ObservableObject {
     private func socketDidOpen(_ task: URLSessionWebSocketTask) {
         guard socketTask === task else { return }
         connectionState = .connected
+        connectionOpenedAt = Date()
         reconnectAttempt = 0
         lastConnectionError = nil
         UserDefaults.standard.set(
@@ -573,6 +584,7 @@ final class RobotController: NSObject, ObservableObject {
         lastEstopReceivedAt = Date()
         estopIsFresh = true
         estopReceiverSeen = true
+        estopReceiverRemembered = true
         if requestedEstopValue == active {
             estopRequestPending = false
             estopRequestSentAt = nil
@@ -619,6 +631,14 @@ final class RobotController: NSObject, ObservableObject {
     }
 
     private func updateFreshness(now: Date = Date()) {
+        if MapEmergencyStopPolicy.shouldForgetReceiver(
+            receiverSeen: estopReceiverRemembered,
+            receiverOnConnection: estopReceiverSeen,
+            connectionOpenedAt: connectionOpenedAt,
+            now: now
+        ) {
+            estopReceiverRemembered = false
+        }
         if missionCancelRequestPending,
            now.timeIntervalSince(missionCancelRequestSentAt ?? .distantPast) >
             RobotController.staleAfter {
@@ -665,6 +685,8 @@ final class RobotController: NSObject, ObservableObject {
 
     private func markTelemetryUnknown() {
         estopReceiverSeen = false
+        // estopReceiverRemembered bleibt absichtlich (siehe dort).
+        connectionOpenedAt = nil
         statusIsFresh = false
         exploreStatusIsFresh = false
         estopIsFresh = false

@@ -802,7 +802,7 @@ struct RobotMapView: View {
             controlCanSend: robotController.canSendEmergencyRequest &&
                 robotController.estopReceiverSeen,
             mapReceiverSeen: mapController.estopReceiverSeen,
-            controlReceiverSeen: robotController.estopReceiverSeen
+            controlReceiverSeen: robotController.estopReceiverRemembered
         )
     }
 
