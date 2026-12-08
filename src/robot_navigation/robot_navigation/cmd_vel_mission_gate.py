@@ -127,6 +127,54 @@ def explore_health_authorized(
 # Geradeaus bis 0,08 m/s). Nur fuer sie gilt der Testbetrieb ohne VL53.
 NEAR_FIELD_WAIVABLE_SOURCES = ('explore_scan', 'explore_direct')
 
+# Raumfahrten ohne Nahsensoren (Handkartierung K-6, Entscheidung des
+# Projektinhabers 07.12.2026): nur Nav2-Befehle einer Raumfahrt und nur bei
+# frischem Laser. Erkundung, Lokalisierungssuche und Stage-3-Diagnose
+# verlangen die VL53 weiterhin.
+ROOM_NEAR_FIELD_WAIVABLE_SOURCE = 'nav'
+
+
+def room_motion_without_near_field_checked(
+        value, require_near_field, require_localization, sensor_timeout_s):
+    """Schalter fuer Raumfahrten ohne VL53 beim Start pruefen.
+
+    Zwei Schluessel: true nur zusammen mit require_near_field:=false. Dazu
+    muss die Lokalisierung Pflicht sein und das Laser-Zeitlimit endlich.
+    Sonst startet das Tor nicht.
+    """
+    if not isinstance(value, bool):
+        raise ValueError(
+            'room_motion_without_near_field muss true oder false sein')
+    if not value:
+        return False
+    if require_near_field is not False:
+        raise ValueError(
+            'room_motion_without_near_field:=true gibt es nur zusammen mit '
+            'require_near_field:=false')
+    if require_localization is not True:
+        raise ValueError(
+            'room_motion_without_near_field:=true verlangt '
+            'require_localization:=true')
+    if not (math.isfinite(sensor_timeout_s) and sensor_timeout_s > 0.0):
+        raise ValueError(
+            'room_motion_without_near_field:=true verlangt ein endliches '
+            'explore_sensor_timeout_s > 0')
+    return True
+
+
+def room_near_field_waiver_authorized(
+        enabled, require_near_field, source, scan_at, now, timeout_s):
+    """Raumfahrt ohne VL53: beide Schluessel, Nav2-Befehl, frischer Laser."""
+    return (
+        enabled is True
+        and require_near_field is False
+        and source == ROOM_NEAR_FIELD_WAIVABLE_SOURCE
+        and scan_at is not None
+        and all(math.isfinite(value) for value in (scan_at, now, timeout_s))
+        and timeout_s > 0.0
+        and 0.0 <= now - scan_at <= timeout_s
+    )
+
 
 def explore_scan_values_valid(values, max_angular_speed):
     """Allow only a bounded in-place scan on the dedicated input."""
@@ -337,8 +385,16 @@ class CmdVelMissionGate(Node):
         # false nur zusammen mit nahsensoren:=false im Startfile. Dann gibt das
         # Tor ausschliesslich die begrenzten Dreh- und Direktbefehle des
         # Explorers ohne VL53-Daten frei; Nav2- und Raumfahrten verlangen die
-        # VL53 weiterhin. Vorgabe true = unveraendert.
+        # VL53 weiterhin (Raumfahrten: Ausnahme nur mit dem Schalter darunter).
+        # Vorgabe true = unveraendert.
         self.declare_parameter('require_near_field', True)
+        # Raumfahrten ohne Nahsensoren (Handkartierung K-6, Entscheidung
+        # Projektinhaber 07.12.2026): true nur zusammen mit
+        # require_near_field:=false und require_localization:=true. Dann gibt
+        # das Tor Nav2-Befehle einer Raumfahrt (go_to_room) ohne VL53-Daten
+        # frei, solange der Laser (explore_scan_topic) frisch ist. Alle
+        # anderen Sperren bleiben. Vorgabe false = unveraendert.
+        self.declare_parameter('room_motion_without_near_field', False)
         self.declare_parameter('explore_map_timeout_s', 5.0)
         self.declare_parameter('explore_sensor_timeout_s', 0.8)
         self.declare_parameter('explore_odom_timeout_s', 0.8)
@@ -430,11 +486,25 @@ class CmdVelMissionGate(Node):
         self._require_near_field = self.get_parameter('require_near_field').value
         if not isinstance(self._require_near_field, bool):
             raise ValueError('require_near_field muss true oder false sein')
+        self._room_motion_without_near_field = (
+            room_motion_without_near_field_checked(
+                self.get_parameter('room_motion_without_near_field').value,
+                self._require_near_field, self._require_localization,
+                self._explore_sensor_timeout))
         if not self._require_near_field:
             self.get_logger().warn(
                 'TESTBETRIEB OHNE NAHSENSOREN: Dreh- und Direktbefehle des '
-                'Explorers werden ohne VL53-Daten freigegeben; Nav2- und '
-                'Raumfahrten bleiben ohne VL53 gesperrt.')
+                'Explorers werden ohne VL53-Daten freigegeben; '
+                + ('Nav2-Befehle der Erkundung bleiben ohne VL53 gesperrt.'
+                   if self._room_motion_without_near_field else
+                   'Nav2- und Raumfahrten bleiben ohne VL53 gesperrt.'))
+        if self._room_motion_without_near_field:
+            self.get_logger().warn(
+                'RAUMFAHRTEN OHNE NAHSENSOREN: Nav2-Befehle einer Raumfahrt '
+                '(go_to_room) werden ohne VL53-Daten freigegeben, nur bei '
+                'frischem Laser. Hindernisse sehen nur Laser und Karte; was '
+                'unterhalb der Laserebene liegt (etwa 75 cm ueber dem '
+                'Boden), sieht Amadeus nicht.')
         if (
                 self._status_timeout <= 0.0
                 or self._command_timeout <= 0.0
@@ -916,6 +986,14 @@ class CmdVelMissionGate(Node):
         return (getattr(self, '_require_near_field', True) is False
                 and self._command_source in NEAR_FIELD_WAIVABLE_SOURCES)
 
+    def _room_near_field_waived(self, now):
+        """Raumfahrt ohne VL53 (K-6): nur Nav2-Befehle bei frischem Laser."""
+        enabled = getattr(self, '_room_motion_without_near_field', False)
+        return enabled is True and room_near_field_waiver_authorized(
+            enabled, getattr(self, '_require_near_field', True),
+            self._command_source, self._explore_scan_time, now,
+            self._explore_sensor_timeout)
+
     def _explore_health_authorized(self, now):
         waived = self._near_field_waived()
         return ((waived or self._near_quality_authorized(now))
@@ -950,7 +1028,8 @@ class CmdVelMissionGate(Node):
     def _mission_authorized(self, status, now):
         return (
             (room_motion_authorized(status)
-             and self._near_quality_authorized(now))
+             and (self._near_quality_authorized(now)
+                  or self._room_near_field_waived(now)))
             or (
                 explore_motion_authorized(status, self._allow_explore)
                 and self._explore_health_authorized(now)
