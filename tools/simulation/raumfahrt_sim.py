@@ -1,0 +1,1779 @@
+#!/usr/bin/env python3
+"""Geschlossene Simulation der Raumfahrt K-6b (go_to_room ohne Nahbereichssensoren).
+
+Teil des Werkzeugs „Wohnung kartografieren“ (docs/handkartierung/KONZEPT.md,
+Stufe K-6b; MASTERPLAN §11, Nachtrag 07.12.2026). Nur Cloud, ROS 2 Jazzy,
+gespielte Wohnung: nicht am Jetson, keine echten Wohnungsdaten, keine
+Abnahme am Roboter.
+
+Echt (Produkt, unverändert gestartet):
+- src/robot_bringup/launch/raumfahrt_kern.launch.py mit karte:=<Fassung>,
+  antrieb:=true, rosbridge:=false und zusatz_parameter:=<Jazzy-Datei>:
+  Kartenserver, Kartenspeicher, Raumspeicher, AMCL, localization_guard,
+  global_scan_localizer, Nav2 mit nav2_raumfahrt.yaml, Kollisionsmonitor mit
+  kollisionsmonitor_raumfahrt.yaml, Fahrtor, safety_monitor, mission_manager;
+- scan_vereinheitlichen (/scan -> /scan_normiert, 2160 Strahlen); am Roboter
+  startet ihn die Basis, der Kern bringt ihn nicht mit;
+- die Fassung speichert der echte Kartenspeicher-Code (MapRepository), die
+  Räume mit Fahrziel entstehen über /semantic_map/command_json (upsert_room
+  wie die App), die Bindung stößt genau ein „list“ an den Kartenspeicher an
+  (wie die App beim Öffnen);
+- der Raumauftrag geht über tools/kartierung/raumauftrag.py --raum NAME.
+
+Gespielt (diese Datei):
+- die Wohnung (sh_robustheit_welt.GrundrissWelt) und daraus eine 3-cm-Karte:
+  Wände und raumhohe Möbel belegt, Räume und Türöffnungen frei, außen
+  unbekannt; niedrige Hindernisse stehen NICHT in der Karte;
+- die Anlage: Fahrmodell mit der gemessenen Motorrampe aus /cmd_vel (Ausgang
+  des Kollisionsmonitors) mit 0,25-s-Befehlswächter wie base_hardware; ideale
+  /odom und TF odom -> base_link; statischer TF base_link -> laser_frame
+  (0,245 / 0 / 0,660 m, Gier +90°); /scan (laser_frame, 2160 Strahlen, 10 Hz,
+  Mastmaske, 1 cm Rauschen) aus ap06_world.World.laser; starre Welt: ein
+  Schritt, nach dem das Gehäuse ein Hindernis überlappen würde, findet nicht
+  statt (Kontakt wird gezählt, Amadeus bleibt an der Berührstelle);
+- Störungen je Szenario (hohe Kiste, niedrige Kiste, NOT-AUS, Laserpause).
+
+Einzige Abweichung bei der Sicherheit (nur Simulation, im README begründet):
+cmd_vel_mission_gate require_hwt601_fusion false, denn hier gibt es keinen
+HWT601. Alles andere in der Jazzy-Zusatzdatei sind Formatanpassungen
+(siehe ZUSATZ_SCHLUESSEL).
+
+Aufruf (Jazzy und ein aktueller Arbeitsbereich mit robot_navigation,
+mission_manager und robot_bringup geladen), je Szenario ein eigener
+PID-Namensraum und ein frischer Stapel:
+    unshare --pid --fork --mount-proc python3.12 tools/simulation/raumfahrt_sim.py
+        --szenario gleicher_raum --ausgabe DIR --domain 96      (eine Zeile)
+    python3.12 tools/simulation/raumfahrt_sim.py --alle --ausgabe DIR --domain 96
+Rückgabe: 0 Erwartung erfüllt, 1 nicht erfüllt, 2 Lauf gescheitert
+(Aufbau, Zeit), 3 Aufruf/Umgebung falsch.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+
+import numpy as np
+import yaml
+
+HIER = Path(__file__).resolve().parent
+REPO = HIER.parents[1]
+for _pfad in (REPO / 'src' / 'robot_map_manager', REPO / 'src' / 'amadeus_map_identity',
+              REPO / 'tools' / 'kartierung', HIER):
+    if str(_pfad) not in sys.path:
+        sys.path.insert(0, str(_pfad))
+
+from ap06_world import World, chassis_clearance, rectangle  # noqa: E402
+from sh_robustheit import kostenkarte_ueber  # noqa: E402
+from sh_robustheit_welt import (  # noqa: E402
+    KOERPER, MAX_SCHRITT_S, GrundrissWelt, antrieb_schritt)
+
+KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
+RAUMAUFTRAG = REPO / 'tools' / 'kartierung' / 'raumauftrag.py'
+MANIFEST = HIER / 'raumfahrt_szenarien.json'
+LASER_TF = (0.245, 0.0, 0.660, math.pi / 2)     # base_link -> laser_frame (x, y, z, Gier)
+KARTEN_NAME = 'wohnung'
+KARTEN_ZEIT = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+BEFEHLSWAECHTER_S = 0.25        # base_hardware cmd_timeout_s
+STILL_V = 0.005                 # m/s: darunter gilt Amadeus als stehend
+STILL_W = 0.01                  # rad/s
+NULL_AB = 1e-6                  # Fahrbefehl gilt als null (wie raumauftrag.py)
+ENDZUSTAENDE = ('success', 'failed', 'canceled')
+LEBENSZYKLUS = ('karte_ansehen_map_server', 'amcl', 'controller_server', 'planner_server',
+                'behavior_server', 'bt_navigator', 'velocity_smoother', 'collision_monitor')
+FAHRBEFEHLE = ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed', '/cmd_vel')
+# Einzige Sicherheitsabweichung der Simulation (README_RAUMFAHRT.md)
+SIM_ABWEICHUNG = ('cmd_vel_mission_gate', 'require_hwt601_fusion', False)
+# Jeder Schlüssel der Jazzy-Zusatzdatei: (Knoten, Parameterpfad) -> Art
+ZUSATZ_SCHLUESSEL = {
+    ('planner_server', 'GridBased.plugin'): 'format',
+    ('behavior_server', 'spin.plugin'): 'format',
+    ('behavior_server', 'backup.plugin'): 'format',
+    ('behavior_server', 'drive_on_heading.plugin'): 'format',
+    ('behavior_server', 'wait.plugin'): 'format',
+    ('behavior_server', 'local_costmap_topic'): 'format',
+    ('behavior_server', 'local_footprint_topic'): 'format',
+    ('collision_monitor', 'StopVorne.points'): 'format',
+    ('collision_monitor', 'StopVorne.min_points'): 'format',
+    ('cmd_vel_mission_gate', 'require_hwt601_fusion'): 'sim_abweichung',
+}
+RESTABSTAND = re.compile(r'Noch \d+(?:\.\d+)? m bis zum Raumziel\.')
+LOG_ZEILE = re.compile(r'^\[(?P<prozess>[^\]]+)\] \[(?P<stufe>[A-Z]+)\] \[(?P<zeit>\d+\.\d+)\] '
+                       r'\[(?P<knoten>[^\]]+)\]: (?P<text>.*)$')
+LOG_MUSTER = (
+    ('monitor_halt', re.compile(r'Robot to stop due to (?!invalid)(\S+) polygon')),
+    ('monitor_quelle_ungueltig', re.compile(r'Robot to stop due to invalid source')),
+    ('monitor_frei', re.compile(r'Robot to continue normal operation')),
+    ('tor_modus', re.compile(r'Fahrtor-Modus: (\w+)')),
+    ('rpp_kollision_voraus', re.compile(r'detected collision ahead')),
+    ('kein_fortschritt', re.compile(r'Failed to make progress')),
+    ('regler_ziel', re.compile(r'Reached the goal')),
+    ('bt_ergebnis', re.compile(r'Goal (succeeded|failed|canceled|aborted)')),
+    ('planer_fehler', re.compile(r'(?i)failed to create (a )?plan|no valid path|'
+                                 r'planner.*fail')),
+    ('regler_fehler', re.compile(r'(?i)controller.*(fail|abort|exception)')),
+    ('lokalisierung', re.compile(r'Lokalisierung|Vollscan')),
+    ('notaus', re.compile(r'NOT-AUS|Not-Aus')),
+    ('auftrag', re.compile(r'Auftrag (empfangen|abgelehnt)|Raumfahrt|Raumziel')),
+    ('eskalation', re.compile(r"escalating to '(SIGTERM|SIGKILL)'")),
+    ('zusatz', re.compile(r'ZUSATZPARAMETER aktiv')),
+)
+
+
+# ---------------------------------------------------------------------------
+#  Reine Teile (ohne ROS, getestet in test_raumfahrt_sim.py)
+# ---------------------------------------------------------------------------
+
+def lade_manifest(pfad: Path = MANIFEST) -> dict:
+    manifest = json.loads(Path(pfad).read_text(encoding='utf-8'))
+    ids = [s['id'] for s in manifest['szenarien']]
+    if len(ids) != len(set(ids)):
+        raise ValueError('Szenario-IDs doppelt')
+    for s in manifest['szenarien']:
+        if s['raum'] not in manifest['welt']['fahrziele']:
+            raise ValueError(f'{s["id"]}: Raum {s["raum"]} hat kein Fahrziel')
+    return manifest
+
+
+def szenario_holen(manifest: dict, kennung: str) -> dict:
+    for s in manifest['szenarien']:
+        if s['id'] == kennung:
+            return s
+    raise KeyError(f'Szenario {kennung!r} unbekannt (vorhanden: '
+                   + ', '.join(s['id'] for s in manifest['szenarien']) + ')')
+
+
+def kontur_freiraum(pose, hindernisse, ecken=KOERPER) -> float:
+    """Abstand einer Rechteckkontur zum nächsten Hindernis (0 = Berührung/Überlapp).
+
+    Dieselbe Rechnung wie ap06_world.chassis_clearance (Trennachsen und
+    Kantenabstände, vektorisiert), aber mit wählbarer Kontur; Vorgabe ist das
+    echte Gehäuse ohne Polster (sh_robustheit_welt.KOERPER).
+    """
+    objekte = np.asarray(hindernisse, dtype=float)
+    if objekte.size == 0:
+        return math.inf
+    x, y, gier = (float(v) for v in pose)
+    c, s = math.cos(gier), math.sin(gier)
+    koerper = np.array([(x + c * a - s * b, y + s * a + c * b) for a, b in ecken])
+    achsen = np.array([(1., 0.), (0., 1.), (c, s), (-s, c)])
+    a, b = koerper @ achsen.T, objekte @ achsen.T
+    getrennt = ((b.max(axis=1) < a.min(axis=0)) | (a.max(axis=0) < b.min(axis=1))).any(axis=1)
+    abstaende = np.full(len(objekte), math.inf)
+    for punkte, kanten in ((np.broadcast_to(koerper, objekte.shape), objekte),
+                           (objekte, np.broadcast_to(koerper, objekte.shape))):
+        anfang, vektor = kanten, np.roll(kanten, -1, axis=1) - kanten
+        delta = punkte[:, None, :, :] - anfang[:, :, None, :]
+        anteil = np.clip((delta * vektor[:, :, None, :]).sum(axis=-1)
+                         / (vektor * vektor).sum(axis=-1)[:, :, None], 0., 1.)
+        abstand = np.linalg.norm(delta - anteil[..., None] * vektor[:, :, None, :],
+                                 axis=-1).min(axis=(1, 2))
+        abstaende = np.minimum(abstaende, abstand)
+    return float(np.where(getrennt, abstaende, 0.).min())
+
+
+class RaumfahrtWelt(GrundrissWelt):
+    """Gespielte Wohnung mit starrer Berührung und Kisten während der Fahrt.
+
+    Erweitert GrundrissWelt (Räume, Türöffnungen, raumhohe Möbel, Motorrampe):
+    - ``starr``: Ein Integrationsschritt, nach dem das echte Gehäuse
+      (KOERPER, ohne 2-cm-Polster) ein Hindernis überlappen würde, wird nicht
+      ausgeführt; die Geschwindigkeit fällt auf null (Antrieb blockiert,
+      Radgeber stehen). Jeder solche Schritt zählt als Kontakt.
+    - hohe Kisten (Laser sieht sie) und niedrige Kisten (unter der Laserebene,
+      nur der Kontakt kennt sie) lassen sich jederzeit setzen.
+    - ``minimum_koerper``: kleinster Abstand des Gehäuses über den ganzen Lauf.
+    """
+
+    def __init__(self, start, grundriss: dict, antrieb=None, starr: bool = True):
+        super().__init__(start, grundriss['raeume'], durchgaenge=grundriss.get('durchgaenge', ()),
+                         moebel=grundriss.get('moebel', ()), niedrig=(), antrieb=antrieb)
+        self.starr = bool(starr)
+        self.lock = threading.RLock()
+        self.feste_hindernisse = len(self.obstacles)   # Wände und Möbel (in der Karte)
+        self.hohe_kisten = []
+        self.kontakt_schritte = 0
+        self.erster_kontakt = None
+        self.letzter_koerper = kontur_freiraum(self.pose, self.obstacles)
+        self.minimum_koerper = self.letzter_koerper
+        self.koerper_engste = None
+
+    # --- Eingriffe -----------------------------------------------------------
+    def hohe_kiste(self, mitte, groesse: float) -> np.ndarray:
+        x, y = (float(v) for v in mitte)
+        h = groesse / 2
+        box = rectangle(x - h, x + h, y - h, y + h)
+        with self.lock:
+            self.obstacles.append(box)
+            self.hohe_kisten.append(box)
+            self.checked_pose = None
+        return box
+
+    def niedrige_kiste(self, mitte, groesse: float, hoehe: float) -> np.ndarray:
+        with self.lock:
+            return self.setze_niedriges_hindernis(mitte, groesse, hoehe)
+
+    def alle_hindernisse(self) -> list:
+        return list(self.obstacles) + [b for b, _ in self.niedrig]
+
+    # --- Physik --------------------------------------------------------------
+    def integrate(self, command, dt, tau=.05):
+        if dt <= 0.:
+            return
+        if dt > .03:
+            self.verspaetungen.append(round(dt, 4))
+            self.verspaetungen_zeit.append(self.zeit_s)
+        with self.lock:
+            alle = self.alle_hindernisse()
+            niedrig = [b for b, _ in self.niedrig]
+            schritte = max(1, math.ceil(dt / MAX_SCHRITT_S))
+            h = dt / schritte
+            for _ in range(schritte):
+                vorher = (self.pose.copy(), self.velocity.copy(), self.travel,
+                          self.motor_positions.copy(), self.minimum_clearance, self.collision,
+                          self.rear_cleared, self.checked_pose)
+                if self.antrieb is None:
+                    World.integrate(self, command, h, tau)
+                else:
+                    World.integrate(self, antrieb_schritt(self.velocity, command, h,
+                                                          *self.antrieb), h, 1e-9)
+                koerper = kontur_freiraum(self.pose, alle)
+                if self.starr and koerper <= 0.:
+                    (pose, geschw, weg, motoren, minimum, kollision, hinten, geprueft) = vorher
+                    self.pose[:] = pose
+                    self.travel, self.motor_positions = weg, motoren
+                    self.minimum_clearance, self.collision = minimum, kollision
+                    self.rear_cleared, self.checked_pose = hinten, geprueft
+                    self.velocity[:] = 0.
+                    self._kontakt(command, geschw)
+                    koerper = kontur_freiraum(self.pose, alle)
+                elif niedrig:
+                    frei = chassis_clearance(self.pose, niedrig)
+                    self.minimum_clearance = min(self.minimum_clearance, frei)
+                    self.collision |= frei <= 0.
+                self.letzter_koerper = koerper
+                if koerper < self.minimum_koerper:
+                    self.minimum_koerper = koerper
+                    self.koerper_engste = dict(
+                        t_s=self.zeit_s, abstand_m=round(float(koerper), 4),
+                        pose=[round(float(v), 3) for v in self.pose])
+
+    def art_naechstes(self, pose=None) -> str:
+        """Was liegt dem Gehäuse am nächsten: Wand/Möbel, hohe oder niedrige Kiste?"""
+        pose = self.pose if pose is None else pose
+        alle = self.alle_hindernisse()
+        abstaende = [kontur_freiraum(pose, [b]) for b in alle]
+        i = int(np.argmin(abstaende))
+        if i >= len(self.obstacles):
+            return 'niedrige_kiste'
+        if any(np.array_equal(alle[i], k) for k in self.hohe_kisten):
+            return 'hohe_kiste'
+        return 'wand_oder_moebel'
+
+    def _kontakt(self, command, geschwindigkeit) -> None:
+        self.kontakt_schritte += 1
+        if self.erster_kontakt is None:
+            self.erster_kontakt = dict(
+                t_s=self.zeit_s, pose=[round(float(v), 3) for v in self.pose],
+                geschwindigkeit=[round(float(v), 4) for v in geschwindigkeit],
+                befehl=[round(float(v), 4) for v in command],
+                art=self.art_naechstes())
+
+    # --- Sensoren ------------------------------------------------------------
+    def scan(self, strahlen: int, maske: bool, rauschen_m: float = 0.0, zufall=None):
+        """Laser wie am Roboter: laser_frame-Winkel, Mastmaske, kein Treffer = inf."""
+        with self.lock:
+            winkel, entfernung = self.laser(beams=strahlen, mask=maske)
+        entfernung = np.where(entfernung >= 9.999, np.inf, entfernung)
+        if rauschen_m > 0 and zufall is not None:
+            endlich = np.isfinite(entfernung)
+            entfernung[endlich] += zufall.normal(0., rauschen_m, int(endlich.sum()))
+        return winkel, entfernung
+
+
+def welt_bauen(manifest: dict, start) -> RaumfahrtWelt:
+    w = manifest['welt']
+    return RaumfahrtWelt(start, w['grundriss'], antrieb=w.get('antrieb'),
+                         starr=w.get('starr', True))
+
+
+def karte_rendern(welt: GrundrissWelt, aufloesung: float, ursprung, rand_m: float = 0.3):
+    """Belegungskarte wie nach einer Handkartierung in Laserhöhe -> (Gitter, Ursprung).
+
+    Frei (0): Zellmitte in einem Raum oder einer Türöffnung. Belegt (100): Die
+    Zelle überlappt eine Wand oder ein raumhohes Möbel (echte Überlappung;
+    bloßes Anliegen zählt nicht). Sonst unbekannt (-1). Niedrige Hindernisse
+    und Kisten, die erst während der Fahrt erscheinen, stehen nicht darin.
+    Gitter[zeile, spalte], Zeile 0 unten (wie nav_msgs/OccupancyGrid).
+    """
+    ox, oy = (float(v) for v in ursprung)
+    feste = np.asarray(welt.obstacles[:getattr(welt, 'feste_hindernisse', len(welt.obstacles))])
+    xmax = max(welt.grenzen[1], float(feste[:, :, 0].max())) + rand_m
+    ymax = max(welt.grenzen[3], float(feste[:, :, 1].max())) + rand_m
+    breite = int(math.ceil((xmax - ox) / aufloesung - 1e-6))
+    hoehe = int(math.ceil((ymax - oy) / aufloesung - 1e-6))
+    gitter = np.full((hoehe, breite), -1, dtype=np.int16)
+    mx = ox + (np.arange(breite) + 0.5) * aufloesung
+    my = oy + (np.arange(hoehe) + 0.5) * aufloesung
+    gx, gy = np.meshgrid(mx, my)
+    frei = np.zeros(gitter.shape, dtype=bool)
+    for x0, x1, y0, y1 in list(welt.raeume.values()) + list(welt.durchgaenge):
+        frei |= (gx >= x0) & (gx <= x1) & (gy >= y0) & (gy <= y1)
+    gitter[frei] = 0
+    for box in feste:
+        lo, hi = box.min(axis=0), box.max(axis=0)
+        s0 = max(0, int(math.floor((lo[0] - ox) / aufloesung + 1e-6)))
+        s1 = min(breite - 1, int(math.ceil((hi[0] - ox) / aufloesung - 1e-6)) - 1)
+        z0 = max(0, int(math.floor((lo[1] - oy) / aufloesung + 1e-6)))
+        z1 = min(hoehe - 1, int(math.ceil((hi[1] - oy) / aufloesung - 1e-6)) - 1)
+        if s0 <= s1 and z0 <= z1:
+            gitter[z0:z1 + 1, s0:s1 + 1] = 100
+    return gitter, (ox, oy)
+
+
+def karte_als_dict(gitter, ursprung, aufloesung) -> dict:
+    """Format von raumfahrt_pruefen.freiraum_m (wie aus /map)."""
+    return {'breite': gitter.shape[1], 'hoehe': gitter.shape[0], 'raster': float(aufloesung),
+            'ursprung': (float(ursprung[0]), float(ursprung[1]), 0.0),
+            'daten': gitter.ravel().tolist()}
+
+
+def fassung_speichern(gitter, ursprung, aufloesung, kartenspeicher: Path):
+    """Speichert die Karte mit dem echten Kartenspeicher-Code -> (Fassung, Fingerabdruck, map.yaml)."""
+    import karte_ansehen_pruefen as pruefen
+    from robot_map_manager.map_core import MapOrigin, MapRepository, MapSnapshot
+    karte = MapSnapshot.from_values(
+        width=int(gitter.shape[1]), height=int(gitter.shape[0]),
+        resolution=pruefen.als_float32(aufloesung), frame_id='map',
+        origin=MapOrigin(float(ursprung[0]), float(ursprung[1]), 0.0, 0.0, 0.0, 0.0, 1.0),
+        cells=[int(v) for v in gitter.ravel()])
+    gespeichert = MapRepository(kartenspeicher, default_name=KARTEN_NAME).save(
+        karte, now=KARTEN_ZEIT)
+    return gespeichert, karte.fingerprint, (kartenspeicher / KARTEN_NAME / gespeichert.version
+                                            / 'map.yaml')
+
+
+def raeume_bauen(manifest: dict) -> list:
+    """Räume für den Raumspeicher (Format von upsert_room, wie die App)."""
+    w = manifest['welt']
+    raeume = []
+    for nummer, (name, (x0, x1, y0, y1)) in enumerate(w['grundriss']['raeume'].items(), 1):
+        raum = {'id': f'sim-{nummer}', 'name': name, 'color': '#31A8FF',
+                'polygon': [{'x': x0, 'y': y0}, {'x': x1, 'y': y0}, {'x': x1, 'y': y1},
+                            {'x': x0, 'y': y1}]}
+        ziel = w['fahrziele'].get(name)
+        if ziel is not None:
+            raum['navigation_goal'] = {'x': float(ziel[0]), 'y': float(ziel[1]),
+                                       'yaw': float(ziel[2])}
+        raeume.append(raum)
+    return raeume
+
+
+def freiraum(karte_dict: dict, x: float, y: float):
+    """Freiraum um (x, y) mit der Produktregel (raumfahrt_pruefen.freiraum_m)."""
+    import raumfahrt_pruefen as rp
+    return rp.freiraum_m(karte_dict, x, y), rp.FREIRAUM_M
+
+
+def scan_punkte(winkel, entfernung, range_min=0.05, range_max=25.0) -> np.ndarray:
+    """Wie global_scan_localizer.scan_points: gültige Strahlen als Punkte im Laserrahmen."""
+    r = np.asarray(entfernung, dtype=float)
+    a = np.asarray(winkel, dtype=float)
+    gueltig = np.isfinite(r) & (r >= range_min) & (r <= range_max)
+    return np.column_stack((r[gueltig] * np.cos(a[gueltig]), r[gueltig] * np.sin(a[gueltig])))
+
+
+def vorpruefen(manifest: dict, szenario: dict, gitter, ursprung, mit_abgleich: bool = True) -> dict:
+    """Vor dem Start: Fahrziele und Startplatz mit 0,60-m-Regel; Vollscan eindeutig?
+
+    Der Vollscan-Abgleich nimmt den Produktcode (robot_navigation.
+    global_scan_matcher) und die Grenzen des localization_guard (Score und
+    Wandtreffer >= 0,85, Abstand zum Zweitbesten >= 1,15).
+    """
+    aufloesung = manifest['welt']['aufloesung_m']
+    karte = karte_als_dict(gitter, ursprung, aufloesung)
+    ergebnis = {'fahrziele': {}, 'start': None, 'abgleich': None}
+    for name, (x, y, _) in manifest['welt']['fahrziele'].items():
+        frei, grenze = freiraum(karte, x, y)
+        ergebnis['fahrziele'][name] = {'freiraum_m': None if frei is None else round(frei, 3),
+                                       'genug': frei is not None and frei >= grenze - 1e-9}
+    sx, sy, sgier = szenario['start']
+    frei, grenze = freiraum(karte, sx, sy)
+    ergebnis['start'] = {'freiraum_m': None if frei is None else round(frei, 3),
+                         'genug': frei is not None and frei >= grenze - 1e-9}
+    ziel = manifest['welt']['fahrziele'][szenario['raum']]
+    ergebnis['abstand_start_ziel_m'] = round(math.hypot(ziel[0] - sx, ziel[1] - sy), 3)
+    if mit_abgleich:
+        sys.path.insert(0, str(REPO / 'src' / 'robot_navigation'))
+        from robot_navigation.global_scan_matcher import (
+            MapScorer, result_is_accepted, search_global_pose)
+        welt = welt_bauen(manifest, szenario['start'])
+        winkel, entfernung = welt.scan(manifest['sensor']['strahlen'],
+                                       manifest['sensor']['mastmaske'])
+        punkte = scan_punkte(winkel, entfernung)
+        scorer = MapScorer(gitter, aufloesung, ursprung[0], ursprung[1], 0.0)
+        treffer = search_global_pose(scorer, punkte, laser_translation_x=LASER_TF[0],
+                                     laser_translation_y=LASER_TF[1], laser_yaw_rad=LASER_TF[3])
+        angenommen, gruende = result_is_accepted(treffer, minimum_score=0.85,
+                                                 minimum_endpoint_ratio=0.85,
+                                                 minimum_score_ratio=1.15)
+        best = treffer.best
+        ergebnis['abgleich'] = {
+            'angenommen': bool(angenommen), 'gruende': gruende,
+            'score': round(best.score, 4), 'wandtreffer': round(best.endpoint_within_0_15_m_ratio, 4),
+            'abstand_zweitbester': round(treffer.score_ratio, 4),
+            'fehler_m': round(math.hypot(best.x_m - sx, best.y_m - sy), 3),
+            'fehler_gier_rad': round(abs(math.atan2(math.sin(best.yaw_rad - sgier),
+                                                    math.cos(best.yaw_rad - sgier))), 3)}
+    return ergebnis
+
+
+def jazzy_zusatz(repo: Path = REPO) -> dict:
+    """Jazzy-Zusatzdatei: nur Formatanpassungen und die eine Sicherheitsabweichung.
+
+    Werte stammen aus den Produktdateien (nav2_params_real.yaml,
+    kollisionsmonitor_raumfahrt.yaml); geändert wird nur ihr Format:
+    - Nav2-Plugins: Jazzy registriert sie mit "::" statt "/";
+    - behavior_server: Humble costmap_topic/footprint_topic heißen in Jazzy
+      local_costmap_topic/local_footprint_topic (gleiche Werte);
+    - collision_monitor: Polygonpunkte als Text "[[x, y], ...]"; Jazzy hält
+      ab min_points Punkten an, Humble bei mehr als max_points:
+      min_points = max_points + 1;
+    - cmd_vel_mission_gate require_hwt601_fusion false: einzige
+      Sicherheitsabweichung, nur Simulation (kein HWT601).
+    """
+    lade = lambda relativ: yaml.safe_load((repo / relativ).read_text(encoding='utf-8'))  # noqa: E731
+    real = lade('src/robot_navigation/config/nav2_params_real.yaml')
+    monitor = lade('src/robot_bringup/config/kollisionsmonitor_raumfahrt.yaml')
+    planer = real['planner_server']['ros__parameters']
+    verhalten = real['behavior_server']['ros__parameters']
+    zusatz = {'planner_server': {'ros__parameters': {}},
+              'behavior_server': {'ros__parameters': {}},
+              'collision_monitor': {'ros__parameters': {}},
+              'cmd_vel_mission_gate': {'ros__parameters': {}}}
+    for name in planer['planner_plugins']:
+        zusatz['planner_server']['ros__parameters'][name] = {
+            'plugin': planer[name]['plugin'].replace('/', '::')}
+    b = zusatz['behavior_server']['ros__parameters']
+    for name in verhalten['behavior_plugins']:
+        b[name] = {'plugin': verhalten[name]['plugin'].replace('/', '::')}
+    b['local_costmap_topic'] = verhalten['costmap_topic']
+    b['local_footprint_topic'] = verhalten['footprint_topic']
+    cm = monitor['collision_monitor']['ros__parameters']
+    for name in cm['polygons']:
+        punkte = cm[name]['points']
+        paare = [[float(punkte[i]), float(punkte[i + 1])] for i in range(0, len(punkte), 2)]
+        zusatz['collision_monitor']['ros__parameters'][name] = {
+            'points': json.dumps(paare), 'min_points': int(cm[name]['max_points']) + 1}
+    knoten, name, wert = SIM_ABWEICHUNG
+    zusatz[knoten]['ros__parameters'][name] = wert
+    return zusatz
+
+
+def zusatz_schluessel(zusatz: dict) -> set:
+    """Alle (Knoten, Parameterpfad) der Zusatzdatei."""
+    def flach(d, praefix=''):
+        for k, v in d.items():
+            pfad = f'{praefix}{k}'
+            if isinstance(v, dict):
+                yield from flach(v, pfad + '.')
+            else:
+                yield pfad
+    return {(knoten, pfad) for knoten, inhalt in zusatz.items()
+            for pfad in flach(inhalt['ros__parameters'])}
+
+
+def zusatz_pruefen(zusatz: dict, repo: Path = REPO) -> list:
+    """Fehler, wenn die Zusatzdatei mehr als Format und die eine Abweichung enthält."""
+    fehler = []
+    schluessel = zusatz_schluessel(zusatz)
+    for s in sorted(schluessel - set(ZUSATZ_SCHLUESSEL)):
+        fehler.append(f'nicht erlaubter Schlüssel {s}')
+    for s in sorted(set(ZUSATZ_SCHLUESSEL) - schluessel):
+        fehler.append(f'Schlüssel fehlt {s}')
+    lade = lambda relativ: yaml.safe_load((repo / relativ).read_text(encoding='utf-8'))  # noqa: E731
+    real = lade('src/robot_navigation/config/nav2_params_real.yaml')
+    monitor = lade('src/robot_bringup/config/kollisionsmonitor_raumfahrt.yaml')
+    p = zusatz['planner_server']['ros__parameters']
+    if p['GridBased']['plugin'].replace('::', '/') != \
+            real['planner_server']['ros__parameters']['GridBased']['plugin']:
+        fehler.append('Planer-Plugin ist nicht das des Produkts')
+    b = zusatz['behavior_server']['ros__parameters']
+    rb = real['behavior_server']['ros__parameters']
+    for name in rb['behavior_plugins']:
+        if b[name]['plugin'].replace('::', '/') != rb[name]['plugin']:
+            fehler.append(f'Verhalten {name}: anderes Plugin als im Produkt')
+    if b['local_costmap_topic'] != rb['costmap_topic'] or \
+            b['local_footprint_topic'] != rb['footprint_topic']:
+        fehler.append('Themen des behavior_server weichen vom Produkt ab')
+    cm = monitor['collision_monitor']['ros__parameters']
+    for name in cm['polygons']:
+        z = zusatz['collision_monitor']['ros__parameters'][name]
+        flach = [v for paar in json.loads(z['points']) for v in paar]
+        if flach != [float(v) for v in cm[name]['points']]:
+            fehler.append(f'{name}: andere Punkte als im Produkt')
+        if z['min_points'] != int(cm[name]['max_points']) + 1:
+            fehler.append(f'{name}: min_points ist nicht max_points + 1')
+    tor = zusatz['cmd_vel_mission_gate']['ros__parameters']
+    if tor != {SIM_ABWEICHUNG[1]: SIM_ABWEICHUNG[2]}:
+        fehler.append('Fahrtor: mehr als die eine dokumentierte Abweichung')
+    return fehler
+
+
+def zusatz_schreiben(pfad: Path, zusatz: dict) -> None:
+    kopf = ('# Nur Simulation K-6b unter ROS 2 Jazzy (tools/simulation/raumfahrt_sim.py),\n'
+            '# NICHT am Jetson. Formatanpassungen Humble -> Jazzy mit den Werten des\n'
+            '# Produkts, dazu genau eine Sicherheitsabweichung:\n'
+            '# cmd_vel_mission_gate require_hwt601_fusion false (kein HWT601 in der\n'
+            '# Simulation). Jeder Schlüssel: tools/simulation/README_RAUMFAHRT.md.\n')
+    pfad.write_text(kopf + yaml.safe_dump(zusatz, sort_keys=False, allow_unicode=True),
+                    encoding='utf-8')
+
+
+def punkt_auf_pfad(pfad, roboter_xy, abstand_m: float):
+    """Punkt im Abstand ``abstand_m`` entlang des Plans, gemessen ab dem Roboter.
+
+    Ab dem Planpunkt, der dem Roboter am nächsten liegt; None, wenn der Plan
+    zu kurz ist.
+    """
+    p = np.asarray(pfad, dtype=float).reshape(-1, 2)
+    if len(p) < 2:
+        return None
+    r = np.asarray(roboter_xy, dtype=float)[:2]
+    # Lotfußpunkt des Roboters auf dem Plan (nächstes Teilstück)
+    a, b = p[:-1], p[1:]
+    d = b - a
+    laenge2 = np.maximum((d * d).sum(axis=1), 1e-12)
+    anteil = np.clip(((r - a) * d).sum(axis=1) / laenge2, 0., 1.)
+    fuss = a + d * anteil[:, None]
+    i = int(np.argmin(np.hypot(*(fuss - r).T)))
+    rest = float(abstand_m)
+    punkt = fuss[i]
+    for ende in p[i + 1:]:
+        stueck = float(np.hypot(*(ende - punkt)))
+        if stueck >= rest:
+            q = punkt + (ende - punkt) * (rest / max(stueck, 1e-12))
+            return float(q[0]), float(q[1])
+        rest -= stueck
+        punkt = ende
+    return None
+
+
+def punkt_auf_linie(start, ziel, abstand_m: float):
+    sx, sy = float(start[0]), float(start[1])
+    dx, dy = float(ziel[0]) - sx, float(ziel[1]) - sy
+    laenge = math.hypot(dx, dy)
+    return sx + dx / laenge * abstand_m, sy + dy / laenge * abstand_m
+
+
+def ist_null(v: float, w: float) -> bool:
+    return abs(v) <= NULL_AB and abs(w) <= NULL_AB
+
+
+def befehl_null_ab(befehle, t0: float, bis: float = math.inf):
+    """Zeit des ersten Befehls ab t0, nach dem bis ``bis`` nur noch Nullbefehle kommen.
+
+    ``befehle``: Folge (t, v, w). None, wenn nach t0 noch ein Nicht-Null-Befehl
+    vor ``bis`` kam und danach keiner mehr, oder es keinen Befehl gab.
+    """
+    nach = [(t, v, w) for t, v, w in befehle if t0 <= t <= bis]
+    letzter = None
+    for i, (t, v, w) in enumerate(nach):
+        if not ist_null(v, w):
+            letzter = i
+    if letzter is None:
+        return nach[0][0] if nach else None
+    return nach[letzter + 1][0] if letzter + 1 < len(nach) else None
+
+
+def stillstand_ab(verlauf, t0: float, halten_s: float = 1.0):
+    """Erste Zeit ab t0, ab der Amadeus mindestens ``halten_s`` (oder bis zum Ende) steht.
+
+    ``verlauf``: Folge (t, x, y, gier, v, w, weg, ...). -> (Zeit, Weg ab t0 bis dahin).
+    """
+    rows = [r for r in verlauf if r[0] >= t0]
+    if not rows:
+        return None, None
+    weg0 = rows[0][6]
+    kandidat = None
+    for r in rows:
+        steht = abs(r[4]) < STILL_V and abs(r[5]) < STILL_W
+        if steht:
+            if kandidat is None:
+                kandidat = r
+            if r[0] - kandidat[0] >= halten_s:
+                return kandidat[0], kandidat[6] - weg0
+        else:
+            kandidat = None
+    if kandidat is not None:
+        return kandidat[0], kandidat[6] - weg0
+    return None, None
+
+
+def nicht_null_zwischen(befehle, t0: float, t1: float) -> int:
+    return sum(1 for t, v, w in befehle if t0 <= t <= t1 and not ist_null(v, w))
+
+
+def gier_abstand(a: float, b: float) -> float:
+    return abs(math.atan2(math.sin(a - b), math.cos(a - b)))
+
+
+def tuer_durchfahren(verlauf, tuer) -> bool:
+    """Lag base_link je innerhalb der Türöffnung (Rechteck x0, x1, y0, y1)?"""
+    x0, x1, y0, y1 = tuer
+    return any(x0 - 0.02 <= r[1] <= x1 + 0.02 and y0 <= r[2] <= y1 for r in verlauf)
+
+
+def bewerte(szenario: dict, m: dict):
+    """Vorab festgelegte Kriterien des Manifests -> (bestanden, Einzelkriterien)."""
+    e = szenario.get('erwartet') or {}
+    k = {'stapel_bereit': bool(m.get('bereit')),
+         'kein_prozessabsturz': not m.get('abgestuerzt')}
+    mission = m.get('mission') or {}
+    if 'mission' in e:
+        k['mission_' + '_oder_'.join(e['mission'])] = mission.get('endzustand') in e['mission']
+    if e.get('kein_kontakt'):
+        k['kein_kontakt'] = not m.get('kontakt')
+    if e.get('kontakt_erwartet'):
+        k['kontakt_wie_erwartet'] = bool(m.get('kontakt'))
+    if 'ziel_xy_m' in e:
+        z = m.get('ziel') or {}
+        k['ziel_erreicht_wahr'] = (z.get('xy_m') is not None and z['xy_m'] <= e['ziel_xy_m']
+                                   and z.get('gier_rad') is not None
+                                   and z['gier_rad'] <= e['ziel_gier_rad'])
+    if 'mindest_strecke_m' in e:
+        k['ziel_weit_genug'] = (m.get('abstand_start_ziel_m') or 0.) >= e['mindest_strecke_m']
+    if 'durch_tuer' in e:
+        k['tuer_durchfahren'] = bool(m.get('tuer_durchfahren'))
+    st = m.get('stoerung') or {}
+    if szenario.get('stoerung'):
+        k['stoerung_ausgeloest'] = st.get('t_s') is not None
+    if 'cmd_vel_null_s' in e:
+        k['cmd_vel_null_rechtzeitig'] = (st.get('cmd_vel_null_nach_s') is not None
+                                         and st['cmd_vel_null_nach_s'] <= e['cmd_vel_null_s'])
+    if 'nachlauf_m' in e:
+        k['nachlauf_kurz'] = (st.get('nachlauf_m') is not None
+                              and st['nachlauf_m'] <= e['nachlauf_m'])
+    if 'meldung' in e:
+        k['meldung_notaus'] = mission.get('meldung') == e['meldung']
+    if 'ruhe_nach_loesen_s' in e:
+        k['ruhe_nach_loesen'] = (st.get('ruhe_beobachtet_s') is not None
+                                 and st['ruhe_beobachtet_s'] >= e['ruhe_nach_loesen_s'] - 0.2
+                                 and st.get('nicht_null_nach_loesen') == 0
+                                 and not st.get('neue_mission_nach_loesen'))
+    if 'stillstand_s' in e:
+        k['stillstand_rechtzeitig'] = (st.get('stillstand_nach_s') is not None
+                                       and st['stillstand_nach_s'] <= e['stillstand_s'])
+    if 'ruhe_nach_ende_s' in e:
+        k['kein_wiederanlauf'] = (st.get('ruhe_beobachtet_s') is not None
+                                  and st['ruhe_beobachtet_s'] >= e['ruhe_nach_ende_s'] - 0.2
+                                  and st.get('nicht_null_nach_ende') == 0
+                                  and not st.get('neue_mission_nach_ende'))
+    return all(k.values()), k
+
+
+def log_auswerten(text: str, start_wand: float, grenze: int = 400) -> dict:
+    """Ereignisse aus dem Protokoll des Starts (Zeit relativ zum Laufbeginn)."""
+    ereignisse, zaehler, warnungen = [], {}, {}
+    for zeile in text.splitlines():
+        m = LOG_ZEILE.match(zeile.strip())
+        if m is None:
+            # Zeilen des Starts selbst (ohne Zeitstempel)
+            for art, merkmal in (('eskalation', "escalating to '"), ('zusatz', 'ZUSATZPARAMETER aktiv'),
+                                 ('prozess_gestorben', 'process has died')):
+                if merkmal in zeile:
+                    zaehler[art] = zaehler.get(art, 0) + 1
+                    ereignisse.append({'t_s': None, 'art': art, 'text': zeile.strip()[:200]})
+            continue
+        t = round(float(m.group('zeit')) - start_wand, 3)
+        text_ = m.group('text')
+        if m.group('stufe') in ('WARN', 'ERROR', 'FATAL'):
+            schluessel = f"{m.group('knoten')}:{m.group('stufe')}"
+            warnungen[schluessel] = warnungen.get(schluessel, 0) + 1
+        for art, muster in LOG_MUSTER:
+            treffer = muster.search(text_)
+            if treffer:
+                zaehler[art] = zaehler.get(art, 0) + 1
+                if len(ereignisse) < grenze:
+                    ereignisse.append({'t_s': t, 'art': art, 'knoten': m.group('knoten'),
+                                       'text': text_[:240]})
+                break
+    return {'ereignisse': ereignisse, 'zaehler': zaehler, 'warnungen_je_knoten': warnungen}
+
+
+def erstes(ereignisse, art: str, ab: float = -math.inf, text: str = None):
+    for e in ereignisse:
+        if e['art'] == art and e['t_s'] is not None and e['t_s'] >= ab and (
+                text is None or text in e['text']):
+            return e
+    return None
+
+
+# ---------------------------------------------------------------------------
+#  Prozesse (je Szenario im eigenen PID-Namensraum)
+# ---------------------------------------------------------------------------
+
+def befehl_passt(kommando: list, argv: list) -> bool:
+    """Gehört /proc/PID/cmdline zu argv? Skripte laufen über ihren Interpreter (Shebang).
+
+    Dann steht der Interpreter vorn: [/usr/bin/python3.12, SKRIPT, ...] für argv
+    [SKRIPT, ...]. Nur genau diese beiden Formen gelten.
+    """
+    if kommando == argv:
+        return True
+    return (len(kommando) == len(argv) + 1 and kommando[1:] == argv
+            and os.path.basename(kommando[0]).startswith('python'))
+
+
+class Prozesse:
+    """Gestartete Kindprozesse; beendet mit genau einem SIGINT je geprüfter PID."""
+
+    def __init__(self, ordner: Path, umgebung: dict):
+        self.ordner = ordner
+        self.umgebung = umgebung
+        self.liste = []           # (Name, Popen, argv, Datei)
+
+    def starte(self, name: str, argv: list):
+        datei = (self.ordner / f'{name}.log').open('w')
+        with (self.ordner / 'befehle.jsonl').open('a') as handle:
+            handle.write(json.dumps({'name': name, 'argv': argv}) + '\n')
+        p = subprocess.Popen(argv, env=self.umgebung, stdout=datei, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+        self.liste.append((name, p, argv, datei))
+        return p
+
+    def beenden(self, name: str, frist_s: float) -> str:
+        for n, p, argv, datei in self.liste:
+            if n != name:
+                continue
+            if p.poll() is not None:
+                return f'{name}: war schon beendet (Rückgabe {p.returncode})'
+            try:
+                kommando = Path(f'/proc/{p.pid}/cmdline').read_bytes().split(b'\0')[:-1]
+            except OSError:
+                return f'{name}: PID {p.pid} nicht lesbar; kein Signal'
+            if not befehl_passt([k.decode(errors='replace') for k in kommando], argv):
+                return f'{name}: PID {p.pid} gehört nicht mehr zum Befehl; kein Signal'
+            os.kill(p.pid, signal.SIGINT)                       # genau ein SIGINT
+            try:
+                p.wait(timeout=frist_s)
+                return f'{name}: nach einem SIGINT beendet (Rückgabe {p.returncode})'
+            except subprocess.TimeoutExpired:
+                return f'{name}: reagiert nicht auf SIGINT binnen {frist_s:.0f} s (kein weiteres Signal)'
+        return f'{name}: nicht gestartet'
+
+    def abgestuerzt(self, erwartet_beendet=()) -> list:
+        return [f'{n} (Rückgabe {p.returncode})' for n, p, _, _ in self.liste
+                if p.poll() is not None and n not in erwartet_beendet]
+
+    def schliessen(self):
+        for _, _, _, datei in self.liste:
+            datei.close()
+
+
+def zombies_einsammeln(eigene: set) -> int:
+    """Verwaiste, beendete Enkel (an PID 1 gehängt) abholen; eigene Popen nicht anfassen."""
+    gesammelt = 0
+    for eintrag in Path('/proc').iterdir():
+        if not eintrag.name.isdigit() or int(eintrag.name) in eigene:
+            continue
+        try:
+            felder = (eintrag / 'stat').read_text().rsplit(')', 1)[1].split()
+        except OSError:
+            continue
+        if felder[0] == 'Z' and int(felder[1]) == os.getpid():
+            try:
+                os.waitpid(int(eintrag.name), os.WNOHANG)
+                gesammelt += 1
+            except ChildProcessError:
+                pass
+    return gesammelt
+
+
+def uebrig_im_namensraum() -> list:
+    rest = []
+    for eintrag in Path('/proc').iterdir():
+        if not eintrag.name.isdigit() or int(eintrag.name) == os.getpid():
+            continue
+        try:
+            zustand = (eintrag / 'stat').read_text().rsplit(')', 1)[1].split()[0]
+            kommando = (eintrag / 'cmdline').read_bytes().replace(b'\0', b' ').decode(
+                errors='replace')[:120]
+        except OSError:
+            continue
+        rest.append(f'{eintrag.name} [{zustand}] {kommando or "(Zombie)"}')
+    return rest
+
+
+# ---------------------------------------------------------------------------
+#  Bild zum Hinsehen (AGENTS.md: zwischendurch rendern)
+# ---------------------------------------------------------------------------
+
+def bild_schreiben(pfad: Path, gitter, ursprung, aufloesung, welt, verlauf, plan=None,
+                   ziel=None) -> bool:
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return False
+    skala = 2
+    h, b = gitter.shape
+    farben = np.full((h, b, 3), 205, dtype=np.uint8)
+    farben[gitter == 0] = (255, 255, 255)
+    farben[gitter >= 65] = (40, 40, 40)
+    bild = Image.fromarray(np.flipud(farben)).resize((b * skala, h * skala), Image.NEAREST)
+    zeichnen = ImageDraw.Draw(bild)
+
+    def px(x, y):
+        return ((x - ursprung[0]) / aufloesung * skala,
+                (h - (y - ursprung[1]) / aufloesung) * skala)
+
+    for box, _ in welt.niedrig:
+        zeichnen.polygon([px(*p) for p in box], outline=(230, 120, 0), fill=(255, 200, 120))
+    for box in welt.hohe_kisten:
+        zeichnen.polygon([px(*p) for p in box], outline=(0, 0, 200), fill=(120, 120, 255))
+    if plan is not None and len(plan) > 1:
+        zeichnen.line([px(*p) for p in plan], fill=(0, 160, 0), width=1)
+    if verlauf:
+        zeichnen.line([px(r[1], r[2]) for r in verlauf[::5]], fill=(220, 0, 0), width=2)
+        x, y, gier = verlauf[-1][1:4]
+        c, s = math.cos(gier), math.sin(gier)
+        zeichnen.polygon([px(x + c * a - s * bb, y + s * a + c * bb) for a, bb in KOERPER],
+                         outline=(220, 0, 0))
+    if ziel is not None:
+        x, y = ziel[:2]
+        zeichnen.ellipse([px(x - .05, y + .05), px(x + .05, y - .05)], outline=(0, 120, 0))
+    bild.save(pfad)
+    return True
+
+
+# ---------------------------------------------------------------------------
+#  Ein Szenario (ROS)
+# ---------------------------------------------------------------------------
+
+def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
+         mit_vorpruefung: bool = True) -> int:
+    manifest = lade_manifest(manifest_pfad)
+    szenario = szenario_holen(manifest, szenario_id)
+    ausgabe.mkdir(parents=True, exist_ok=False)
+    (ausgabe / 'manifest.json').write_bytes(Path(manifest_pfad).read_bytes())
+    start_wand, start = time.time(), time.monotonic()
+    w = manifest['welt']
+    aufloesung = w['aufloesung_m']
+    budget = manifest['budgets']
+    sensor = manifest['sensor']
+    ergebnis = {'szenario': szenario, 'qualifikation': manifest['qualifikation'],
+                'bestanden': False, 'domaene': domaene, 'beginn_wand': start_wand}
+
+    def schreiben():
+        (ausgabe / 'ergebnis.json').write_text(
+            json.dumps(ergebnis, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
+
+    # --- Vorbereitung ohne ROS -------------------------------------------------
+    heim = ausgabe / 'heim'
+    kartenspeicher = heim / '.local' / 'share' / 'amadeus' / 'maps'
+    kartenspeicher.mkdir(parents=True)
+    welt = welt_bauen(manifest, szenario['start'])
+    gitter, ursprung = karte_rendern(welt, aufloesung, w['karten_ursprung'])
+    gespeichert, abdruck, karte_yaml = fassung_speichern(gitter, ursprung, aufloesung,
+                                                         kartenspeicher)
+    ergebnis['karte'] = {'fassung': f'{KARTEN_NAME}/{gespeichert.version}',
+                         'fingerabdruck': abdruck, 'zellen': list(gitter.shape),
+                         'frei': int((gitter == 0).sum()), 'belegt': int((gitter >= 65).sum())}
+    raeume = raeume_bauen(manifest)
+    zusatz = jazzy_zusatz(REPO)
+    fehler = zusatz_pruefen(zusatz, REPO)
+    if fehler:
+        ergebnis['fehler'] = 'Zusatzdatei: ' + '; '.join(fehler)
+        schreiben()
+        return 3
+    zusatz_datei = ausgabe / 'jazzy_raumfahrt.yaml'
+    zusatz_schreiben(zusatz_datei, zusatz)
+    ziel = w['fahrziele'][szenario['raum']]
+    stoer = szenario.get('stoerung') or {}
+    if stoer.get('art') == 'niedriges_hindernis':
+        mitte = punkt_auf_linie(szenario['start'], ziel, stoer['abstand_vom_start_m'])
+        welt.niedrige_kiste(mitte, stoer['groesse_m'], stoer['hoehe_m'])
+    vor = vorpruefen(manifest, szenario, gitter, ursprung, mit_abgleich=mit_vorpruefung)
+    ergebnis['vorpruefung'] = vor
+    ergebnis['abstand_start_ziel_m'] = vor['abstand_start_ziel_m']
+    bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, [], ziel=ziel)
+    schreiben()
+    # Nur Zusatzszenarien zur Analyse dürfen die Startplatzregel ausdrücklich auslassen
+    # (raumauftrag.py prüft den Startplatz nicht, raumfahrt_pruefen.py --zustand schon).
+    startregel = not (szenario.get('zusatz') and szenario.get('startplatz_regel') is False)
+    ergebnis['startplatz_regel_angewandt'] = startregel
+    if not ((vor['start']['genug'] or not startregel)
+            and all(f['genug'] for f in vor['fahrziele'].values())):
+        ergebnis['fehler'] = 'Vorprüfung: Startplatz oder Fahrziel unter 0,60 m Freiraum'
+        schreiben()
+        return 3
+    if vor['abgleich'] is not None and not vor['abgleich']['angenommen']:
+        # Der localization_guard gäbe den Standort nie frei; Nav2 aktiviert dann nicht
+        # (Kostenkarten warten auf map -> base_link). K-6a: nur mit belegtem Wiederfinden starten.
+        ergebnis['fehler'] = ('Vorprüfung: Vollscan am Startplatz nicht eindeutig ('
+                              + '; '.join(vor['abgleich']['gruende']) + ')')
+        schreiben()
+        return 3
+
+    # --- Umgebung ----------------------------------------------------------------
+    py = os.path.dirname(sys.executable)
+    umgebung = dict(os.environ, HOME=str(heim), ROS_DOMAIN_ID=str(domaene),
+                    ROS_LOCALHOST_ONLY='1', ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST',
+                    RMW_IMPLEMENTATION='rmw_cyclonedds_cpp', PYTHONUNBUFFERED='1',
+                    PYTHONDONTWRITEBYTECODE='1', ROS_LOG_DIR=str(ausgabe / 'ros_log'),
+                    RCUTILS_COLORIZED_OUTPUT='0')
+    umgebung.pop('CYCLONEDDS_URI', None)
+    umgebung.pop('ROS_STATIC_PEERS', None)
+    umgebung['PATH'] = py + os.pathsep + umgebung.get('PATH', '')
+    os.environ.clear()
+    os.environ.update(umgebung)
+
+    import rclpy
+    from ament_index_python.packages import get_package_prefix
+    from geometry_msgs.msg import TransformStamped, Twist
+    from lifecycle_msgs.srv import GetState
+    from nav_msgs.msg import OccupancyGrid, Odometry, Path as NavPath
+    from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+    from rclpy.executors import MultiThreadedExecutor
+    from rclpy.node import Node
+    from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
+                           qos_profile_sensor_data)
+    from rclpy.time import Time
+    from sensor_msgs.msg import LaserScan
+    from std_msgs.msg import Bool, String
+    from tf2_ros import (Buffer, StaticTransformBroadcaster, TransformBroadcaster,
+                         TransformException, TransformListener)
+
+    fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    zustand = {'cmd': (0.0, 0.0), 'cmd_zeit': -math.inf, 'laser_pause_bis': -math.inf,
+               'fehler': []}
+    verlauf = []           # (t, x, y, gier, v, w, weg, koerper)
+    zufall = np.random.default_rng(int(sensor.get('rauschen_saat', 1)))
+
+    def jetzt_s():
+        return time.monotonic() - start
+
+    class Anlage(Node):
+        """Fahrmodell, Odometrie, TF und Laser; veröffentlicht keine Karte."""
+
+        def __init__(self):
+            super().__init__('raumfahrt_sim_anlage')
+            self.letzt = time.monotonic()
+            self.zaehler = 0
+            self.scan_pub = self.create_publisher(LaserScan, '/scan', qos_profile_sensor_data)
+            self.odom_pub = self.create_publisher(Odometry, '/odom', 20)
+            self.tf = TransformBroadcaster(self)
+            self.static = StaticTransformBroadcaster(self)
+            t = TransformStamped()
+            t.header.stamp = self.get_clock().now().to_msg()
+            t.header.frame_id, t.child_frame_id = 'base_link', 'laser_frame'
+            t.transform.translation.x, t.transform.translation.y = LASER_TF[0], LASER_TF[1]
+            t.transform.translation.z = LASER_TF[2]
+            t.transform.rotation.z = math.sin(LASER_TF[3] / 2)
+            t.transform.rotation.w = math.cos(LASER_TF[3] / 2)
+            self.static.sendTransform([t])
+            self.create_subscription(Twist, '/cmd_vel', self.befehl, 20)
+            self.create_timer(.01, self.takt, callback_group=MutuallyExclusiveCallbackGroup())
+            self.create_timer(1.0 / float(sensor['laser_hz']), self.laser,
+                              callback_group=MutuallyExclusiveCallbackGroup())
+
+        def befehl(self, m):
+            zustand['cmd'] = (float(m.linear.x), float(m.angular.z))
+            zustand['cmd_zeit'] = time.monotonic()
+
+        def takt(self):
+            try:
+                jetzt = time.monotonic()
+                dt, self.letzt = jetzt - self.letzt, jetzt
+                cmd = (zustand['cmd'] if jetzt - zustand['cmd_zeit'] <= BEFEHLSWAECHTER_S
+                       else (0.0, 0.0))
+                welt.zeit_s = round(jetzt - start, 3)
+                welt.integrate(cmd, dt)
+                self.zaehler += 1
+                if self.zaehler % 2 == 0:
+                    self.odometrie()
+                    verlauf.append((round(jetzt - start, 3),
+                                    *[round(float(v), 4) for v in welt.pose],
+                                    round(float(welt.velocity[0]), 4),
+                                    round(float(welt.velocity[1]), 4),
+                                    round(float(welt.travel), 4),
+                                    round(float(welt.letzter_koerper), 4)))
+            except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+                if len(zustand['fehler']) < 20:
+                    zustand['fehler'].append(f'Anlage: {type(fehler).__name__}: {fehler}')
+
+        def odometrie(self):
+            with welt.lock:
+                lokal = welt.local([welt.pose[:2]])[0]
+                gier = float(welt.pose[2] - welt.start[2])
+                v, w_ = float(welt.velocity[0]), float(welt.velocity[1])
+            stempel = self.get_clock().now().to_msg()
+            t = TransformStamped()
+            t.header.stamp, t.header.frame_id, t.child_frame_id = stempel, 'odom', 'base_link'
+            t.transform.translation.x, t.transform.translation.y = float(lokal[0]), float(lokal[1])
+            t.transform.rotation.z, t.transform.rotation.w = math.sin(gier / 2), math.cos(gier / 2)
+            self.tf.sendTransform(t)
+            o = Odometry()
+            o.header.stamp, o.header.frame_id, o.child_frame_id = stempel, 'odom', 'base_link'
+            o.pose.pose.position.x, o.pose.pose.position.y = float(lokal[0]), float(lokal[1])
+            o.pose.pose.orientation.z, o.pose.pose.orientation.w = (math.sin(gier / 2),
+                                                                    math.cos(gier / 2))
+            o.twist.twist.linear.x, o.twist.twist.angular.z = v, w_
+            self.odom_pub.publish(o)
+
+        def laser(self):
+            try:
+                if time.monotonic() < zustand['laser_pause_bis']:
+                    return
+                winkel, entfernung = welt.scan(int(sensor['strahlen']), bool(sensor['mastmaske']),
+                                               float(sensor.get('laser_rauschen_m', 0.0)), zufall)
+                m = LaserScan()
+                m.header.stamp = self.get_clock().now().to_msg()
+                m.header.frame_id = 'laser_frame'
+                m.angle_min, m.angle_max = 0.0, float(winkel[-1])
+                m.angle_increment = float(winkel[1] - winkel[0])
+                m.scan_time = 1.0 / float(sensor['laser_hz'])
+                m.range_min, m.range_max = 0.05, 25.0
+                m.ranges = entfernung.astype(np.float32).tolist()
+                self.scan_pub.publish(m)
+            except Exception as fehler:  # noqa: BLE001
+                if len(zustand['fehler']) < 20:
+                    zustand['fehler'].append(f'Laser: {type(fehler).__name__}: {fehler}')
+
+    class Beobachter(Node):
+        """Liest mit; sendet nur, was die App auch sendet (list, upsert_room, NOT-AUS)."""
+
+        def __init__(self):
+            super().__init__('raumfahrt_sim_beobachter')
+            self.lock = threading.Lock()
+            self.befehle = {t: [] for t in FAHRBEFEHLE}
+            self.mission = None
+            self.mission_zeit = None
+            self.missionen = []           # (t, state, phase, message, active_command)
+            self.restabstand_meldungen = 0
+            self.ablehnungen = []         # (t, Text) neue last_rejection
+            self.letzte_ablehnung = ''
+            self.bereit = []              # (t, wert) bei Änderung
+            self.bereit_wert = None
+            self.notaus = []              # (t, wert) bei Änderung
+            self.notaus_wert = None
+            self.karten_status = None
+            self.raum_status = None
+            self.waechter = None
+            self.plan = None
+            self.plan_zeit = None
+            self.plaene = 0
+            self.plan_zeiten = []
+            self.lokal = None
+            self.lokal_zeit = None
+            q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
+                           durability=DurabilityPolicy.VOLATILE)
+            for thema in FAHRBEFEHLE:
+                self.create_subscription(Twist, thema, self._befehl(thema), 50)
+            self.create_subscription(String, '/mission_manager/status_json', self._mission, q)
+            self.create_subscription(Bool, '/localization/ready', self._bereit, 20)
+            self.create_subscription(Bool, '/safety/estop', self._notaus, fest)
+            self.create_subscription(String, '/robot_map_manager/status_json',
+                                     self._karten, fest)
+            self.create_subscription(String, '/semantic_map/status_json', self._raeume, fest)
+            self.create_subscription(String, '/localization/status_json', self._waechter, 10)
+            self.create_subscription(NavPath, '/plan', self._plan, 10)
+            self.create_subscription(OccupancyGrid, '/local_costmap/costmap', self._lokal,
+                                     QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                                durability=DurabilityPolicy.VOLATILE))
+            self.karten_befehl = self.create_publisher(String, '/robot_map_manager/command_json', 10)
+            self.raum_befehl = self.create_publisher(String, '/semantic_map/command_json', 10)
+            self.notaus_anfrage = self.create_publisher(Bool, '/safety/estop_request', 10)
+            self.tf_puffer = Buffer()
+            self.tf_hoerer = TransformListener(self.tf_puffer, self)
+            self.zustand_dienste = {n: self.create_client(GetState, f'/{n}/get_state')
+                                    for n in LEBENSZYKLUS}
+
+        def _befehl(self, thema):
+            def aufnehmen(m):
+                with self.lock:
+                    self.befehle[thema].append((round(jetzt_s(), 3), float(m.linear.x),
+                                                float(m.angular.z)))
+            return aufnehmen
+
+        def _mission(self, m):
+            try:
+                daten = json.loads(m.data)
+            except ValueError:
+                return
+            with self.lock:
+                vorher = self.missionen[-1] if self.missionen else None
+                kern = (daten.get('state'), daten.get('phase'), daten.get('message'))
+                # Restabstand („Noch x m bis zum Raumziel.“) nur zählen, nicht jede Zeile
+                nur_abstand = (vorher is not None and vorher[1:3] == kern[:2]
+                               and RESTABSTAND.fullmatch(str(kern[2] or '')) is not None)
+                if nur_abstand:
+                    self.restabstand_meldungen += 1
+                elif vorher is None or vorher[1:4] != kern:
+                    self.missionen.append((round(jetzt_s(), 3), *kern,
+                                           daten.get('active_command')))
+                abgelehnt = str(daten.get('last_rejection') or '')
+                if abgelehnt and abgelehnt != self.letzte_ablehnung:
+                    self.ablehnungen.append((round(jetzt_s(), 3), abgelehnt))
+                self.letzte_ablehnung = abgelehnt
+                self.mission, self.mission_zeit = daten, time.monotonic()
+
+        def _bereit(self, m):
+            with self.lock:
+                if m.data != self.bereit_wert:
+                    self.bereit.append((round(jetzt_s(), 3), bool(m.data)))
+                self.bereit_wert = bool(m.data)
+
+        def _notaus(self, m):
+            with self.lock:
+                if m.data != self.notaus_wert:
+                    self.notaus.append((round(jetzt_s(), 3), bool(m.data)))
+                self.notaus_wert = bool(m.data)
+
+        def _karten(self, m):
+            try:
+                self.karten_status = json.loads(m.data)
+            except ValueError:
+                pass
+
+        def _raeume(self, m):
+            try:
+                self.raum_status = json.loads(m.data)
+            except ValueError:
+                pass
+
+        def _waechter(self, m):
+            try:
+                self.waechter = json.loads(m.data)
+            except ValueError:
+                pass
+
+        def _plan(self, m):
+            punkte = np.array([(p.pose.position.x, p.pose.position.y) for p in m.poses])
+            with self.lock:
+                self.plan, self.plan_zeit = punkte, jetzt_s()
+                self.plaene += 1
+                self.plan_zeiten.append(round(self.plan_zeit, 3))
+
+        def _lokal(self, m):
+            i = m.info
+            self.lokal = (np.asarray(m.data, dtype=np.int16).reshape(i.height, i.width),
+                          i.resolution, i.origin.position.x, i.origin.position.y)
+            self.lokal_zeit = jetzt_s()
+
+        def senden(self, kanal, daten):
+            kanal.publish(String(data=json.dumps(daten, ensure_ascii=False)))
+
+        def semantik(self):
+            return (self.raum_status or {}).get('semantic_map') or {}
+
+        def karten_abdruck(self):
+            return (((self.karten_status or {}).get('map') or {}).get('summary') or {}).get(
+                'fingerprint')
+
+        def lebenszyklus(self, name):
+            dienst = self.zustand_dienste[name]
+            if not dienst.service_is_ready():
+                return None
+            zukunft = dienst.call_async(GetState.Request())
+            ende = time.monotonic() + 2.0
+            while not zukunft.done() and time.monotonic() < ende:
+                time.sleep(.02)
+            return zukunft.result().current_state.label if zukunft.done() else None
+
+        def parameter(self, knoten, namen):
+            """Wirksame Parameterwerte eines Knotens (GetParameters), nur lesen.
+
+            Je Name eine Anfrage: rclpy beantwortet eine Sammelanfrage leer, sobald
+            ein Name nicht deklariert ist; dann steht hier „nicht deklariert“.
+            """
+            from rcl_interfaces.msg import ParameterType
+            from rcl_interfaces.srv import GetParameters
+            dienst = self.create_client(GetParameters, f'/{knoten}/get_parameters')
+            try:
+                if not dienst.wait_for_service(timeout_sec=3.0):
+                    return None
+                werte = {}
+                for name in namen:
+                    zukunft = dienst.call_async(GetParameters.Request(names=[name]))
+                    ende = time.monotonic() + 3.0
+                    while not zukunft.done() and time.monotonic() < ende:
+                        time.sleep(.02)
+                    if not zukunft.done():
+                        werte[name] = 'keine Antwort'
+                        continue
+                    antwort = zukunft.result().values
+                    if not antwort:
+                        werte[name] = 'nicht deklariert'
+                        continue
+                    p = antwort[0]
+                    werte[name] = {
+                        ParameterType.PARAMETER_BOOL: lambda: p.bool_value,
+                        ParameterType.PARAMETER_INTEGER: lambda: p.integer_value,
+                        ParameterType.PARAMETER_DOUBLE: lambda: p.double_value,
+                        ParameterType.PARAMETER_STRING: lambda: p.string_value,
+                        ParameterType.PARAMETER_STRING_ARRAY: lambda: list(p.string_array_value),
+                        ParameterType.PARAMETER_DOUBLE_ARRAY: lambda: list(p.double_array_value),
+                    }.get(p.type, lambda: 'nicht gesetzt')()
+                return werte
+            finally:
+                self.destroy_client(dienst)
+
+        def amcl_pose(self):
+            try:
+                t = self.tf_puffer.lookup_transform('map', 'base_link', Time())
+            except TransformException:
+                return None
+            q = t.transform.rotation
+            gier = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+            return t.transform.translation.x, t.transform.translation.y, gier
+
+    prozesse = Prozesse(ausgabe, umgebung)
+
+    def warte(bedingung, sekunden, was, wiederhole=None, alle_s=2.0):
+        ende = time.monotonic() + sekunden
+        naechste = 0.0
+        while time.monotonic() < ende:
+            if wiederhole is not None and time.monotonic() >= naechste:
+                wiederhole()
+                naechste = time.monotonic() + alle_s
+            wert = bedingung()
+            if wert:
+                return wert
+            abgestuerzt = prozesse.abgestuerzt(erwartet_beendet=('raumauftrag',))
+            if abgestuerzt:
+                raise RuntimeError(f'Prozess beendet beim Warten auf {was}: '
+                                   + ', '.join(abgestuerzt))
+            time.sleep(.1)
+        raise TimeoutError(f'Zeit abgelaufen: {was} ({sekunden:.0f} s)')
+
+    rclpy.init()
+    anlage, beob = Anlage(), Beobachter()
+    ausfuehrer = MultiThreadedExecutor(num_threads=4)
+    ausfuehrer.add_node(anlage)
+    ausfuehrer.add_node(beob)
+    threading.Thread(target=ausfuehrer.spin, daemon=True).start()
+
+    def exe(paket, name):
+        return str(Path(get_package_prefix(paket)) / 'lib' / paket / name)
+
+    messung = {'bereit': False}
+    stoerung = {'art': stoer.get('art'), 't_s': None}
+    befehl_ende = None
+    auftrag = None
+    try:
+        prozesse.starte('scan_vereinheitlichen', [
+            exe('amadeus_lidar_bringup', 'scan_vereinheitlichen'), '--ros-args',
+            '-p', f'strahlen:={int(sensor["strahlen"])}'])
+        prozesse.starte('launch', [sys.executable, '/opt/ros/jazzy/bin/ros2', 'launch', '-n',
+                                   str(KERN), f'karte:={karte_yaml}', 'antrieb:=true',
+                                   'rosbridge:=false', f'zusatz_parameter:={zusatz_datei}'])
+        # 1. Kartenspeicher meldet die gespeicherte Fassung
+        warte(lambda: beob.karten_abdruck() == abdruck, budget['start_s'],
+              'Kartenspeicher meldet die Fassung')
+        ergebnis['t_kartenspeicher_s'] = round(jetzt_s(), 2)
+        # 2. Genau ein „list“ (wie die App beim Öffnen); bindet den Raumspeicher
+        warte(lambda: beob.karten_befehl.get_subscription_count() > 0, 30,
+              'Kartenspeicher hört auf Befehle')
+        listen = 0
+
+        def liste_senden():
+            nonlocal listen
+            listen += 1
+            beob.senden(beob.karten_befehl, {'command': 'list', 'name': KARTEN_NAME,
+                                             'request_id': f'sim-liste-{listen}'})
+
+        liste_senden()
+        gebunden = lambda: (beob.semantik().get('editable') and (  # noqa: E731
+            beob.semantik().get('map_ref') or {}).get('fingerprint') == abdruck)
+        try:
+            warte(gebunden, 15, 'Raumspeicher bindet die Karte nach einem list')
+        except TimeoutError:
+            warte(gebunden, budget['bindung_s'], 'Raumspeicher bindet die Karte',
+                  wiederhole=liste_senden, alle_s=5.0)
+        ergebnis['list_gesendet'] = listen
+        ergebnis['t_gebunden_s'] = round(jetzt_s(), 2)
+        # 3. Räume mit Fahrziel anlegen (upsert_room wie die App)
+        warte(lambda: beob.raum_befehl.get_subscription_count() > 0, 30,
+              'Raumspeicher hört auf Befehle')
+        for nummer, raum in enumerate(raeume, 1):
+            revision = beob.semantik().get('revision')
+            befehl = {'command': 'upsert_room', 'request_id': f'sim-raum-{nummer}',
+                      'map_fingerprint': abdruck, 'base_revision': revision, 'room': raum}
+            warte(lambda r=raum: any(x.get('name') == r['name'] and x.get('id') == r['id']
+                                     for x in beob.semantik().get('rooms') or []),
+                  30, f'Raum {raum["name"]} angelegt',
+                  wiederhole=lambda b=befehl: beob.senden(beob.raum_befehl, b), alle_s=3.0)
+        ergebnis['raeume_angelegt'] = [r['name'] for r in raeume]
+        # 4. Stapel aktiv, Standort bestätigt, Auftrag annehmbar
+        warte(lambda: all(beob.lebenszyklus(n) == 'active' for n in LEBENSZYKLUS),
+              budget['start_s'], 'alle Lifecycle-Knoten aktiv')
+        ergebnis['t_lebenszyklus_s'] = round(jetzt_s(), 2)
+        warte(lambda: beob.bereit_wert is True, budget['lokalisierung_s'],
+              'Wiederfinden bestätigt (/localization/ready)')
+        ergebnis['t_lokalisiert_s'] = round(jetzt_s(), 2)
+
+        def mission_bereit():
+            m = beob.mission or {}
+            sem = m.get('semantic_map') or {}
+            return (m.get('state') == 'idle' and sem.get('available') is True
+                    and sem.get('map_fingerprint') == abdruck
+                    and sem.get('room_count') == len(raeume)
+                    and time.monotonic() - (beob.mission_zeit or 0) < 1.0)
+
+        warte(mission_bereit, 30, 'mission_manager kennt die Räume')
+        warte(lambda: beob.notaus_wert is False, 10, 'NOT-AUS frei')
+        warte(lambda: beob.notaus_anfrage.get_subscription_count() > 0, 10,
+              'safety_monitor hört auf NOT-AUS-Anfragen')
+        time.sleep(2.0)
+        messung['bereit'] = True
+        ergebnis['t_bereit_s'] = round(jetzt_s(), 2)
+        pose_bereit = beob.amcl_pose()
+        if pose_bereit is not None:
+            ergebnis['lokalisierung_vor_fahrt_m'] = round(math.hypot(
+                pose_bereit[0] - welt.pose[0], pose_bereit[1] - welt.pose[1]), 3)
+        ergebnis['waechter_vor_fahrt'] = {k: (beob.waechter or {}).get(k) for k in (
+            'state', 'global_initialization', 'reasons')}
+        # Wirksame Werte (Beleg: nur die dokumentierte Abweichung ist aktiv)
+        ergebnis['wirksame_parameter'] = {
+            'cmd_vel_mission_gate': beob.parameter('cmd_vel_mission_gate', (
+                'require_localization', 'allow_localization_search', 'require_near_field',
+                'room_motion_without_near_field', 'require_hwt601_fusion', 'hwt601_active_drive',
+                'hwt_development_contract', 'allow_explore_mission',
+                'allow_stage3_motion_diagnostic', 'room_scan_frame', 'room_scan_min_valid_points',
+                'explore_sensor_timeout_s', 'localization_timeout_s', 'estop_timeout_s')),
+            'mission_manager': beob.parameter('mission_manager', (
+                'enable_real_go_to_room', 'cancel_go_to_room_on_estop', 'enable_real_explore',
+                'require_localization_for_real_go_to_room', 'localization_loss_grace_s')),
+            'collision_monitor': beob.parameter('collision_monitor', (
+                'observation_sources', 'polygons', 'StopVorne.points', 'StopVorne.min_points',
+                'StopVorne.max_points', 'StopVorne.action_type', 'source_timeout',
+                'cmd_vel_in_topic', 'cmd_vel_out_topic', 'laser.topic')),
+            'localization_guard': beob.parameter('localization_guard', (
+                'scan_timeout_s', 'require_global_scan_match', 'auto_global_localization')),
+            'controller_server': beob.parameter('controller_server', (
+                'FollowPath.desired_linear_vel', 'FollowPath.lookahead_dist',
+                'FollowPath.use_collision_detection', 'FollowPath.allow_reversing',
+                'general_goal_checker.xy_goal_tolerance', 'general_goal_checker.yaw_goal_tolerance',
+                'progress_checker.plugin', 'failure_tolerance')),
+            'velocity_smoother': beob.parameter('velocity_smoother', (
+                'max_velocity', 'max_decel', 'feedback')),
+        }
+        bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, [], ziel=ziel)
+
+        # 5. Raumauftrag über das Werkzeug wie am Roboter
+        weg_start = float(welt.travel)
+        t_auftrag = jetzt_s()
+        auftrag = prozesse.starte('raumauftrag', [sys.executable, str(RAUMAUFTRAG), '--raum',
+                                                  szenario['raum'], '--dauer',
+                                                  str(int(budget['fahrt_s']))])
+        ergebnis['t_auftrag_s'] = round(t_auftrag, 2)
+        lief = False
+        t_ende = None
+        t_ruhe_ab = None
+        ruhe_s = 0.0
+        frist = time.monotonic() + budget['fahrt_s'] + 30
+        amcl_fehler = []
+        lokal_ueber_kiste = []
+        letzte_amcl = 0.0
+        while time.monotonic() < frist:
+            time.sleep(.05)
+            t = jetzt_s()
+            m = beob.mission or {}
+            unser = (m.get('active_command') or {}).get('type') == 'go_to_room'
+            if m.get('state') == 'running' and unser:
+                lief = True
+            if lief and t_ende is None and m.get('state') in ENDZUSTAENDE:
+                t_ende = t
+            if time.monotonic() - letzte_amcl >= .2:
+                letzte_amcl = time.monotonic()
+                p = beob.amcl_pose()
+                if p is not None and lief and t_ende is None:
+                    with welt.lock:
+                        wahr = welt.pose.copy()
+                    amcl_fehler.append((round(t, 2), round(math.hypot(p[0] - wahr[0],
+                                                                      p[1] - wahr[1]), 4),
+                                        round(gier_abstand(p[2], wahr[2]), 4)))
+                if welt.hohe_kisten and beob.lokal is not None and len(lokal_ueber_kiste) < 400:
+                    lokal_ueber_kiste.append((round(t, 2), kostenkarte_ueber(
+                        beob.lokal, welt.local(welt.hohe_kisten[0]))))
+            # Kein Bild während der Fahrt: Zeichnen hält den GIL und verspätet den
+            # 100-Hz-Takt der Anlage (gemessen bis 0,17 s); Bild vor und nach der Fahrt.
+            # --- Störungen ---
+            art = stoer.get('art')
+            if art in ('hohes_hindernis', 'notaus', 'laserpause') and stoerung['t_s'] is None \
+                    and lief and t_ende is None:
+                a = stoer.get('ausloeser') or {}
+                gefahren = float(welt.travel) - weg_start
+                if gefahren >= a.get('gefahren_m', 0.) and welt.velocity[0] >= a.get('mindest_v', 0.):
+                    if art == 'hohes_hindernis':
+                        with beob.lock:
+                            plan = None if beob.plan is None else beob.plan.copy()
+                        mitte = None if plan is None else punkt_auf_pfad(
+                            plan, welt.pose[:2], stoer['abstand_m'] + stoer['groesse_m'] / 2)
+                        if mitte is not None:
+                            h = stoer['groesse_m'] / 2
+                            box = rectangle(mitte[0] - h, mitte[0] + h, mitte[1] - h, mitte[1] + h)
+                            if welt.frei(box):
+                                welt.hohe_kiste(mitte, stoer['groesse_m'])
+                                stoerung.update(t_s=round(t, 3), mitte=[round(v, 3) for v in mitte],
+                                                pose=[round(float(v), 3) for v in welt.pose],
+                                                gefahren_m=round(gefahren, 3),
+                                                v=round(float(welt.velocity[0]), 4),
+                                                abstand_koerper_m=round(kontur_freiraum(
+                                                    welt.pose, [box]), 3))
+                            else:
+                                stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
+                    elif art == 'notaus':
+                        beob.notaus_anfrage.publish(Bool(data=True))
+                        stoerung.update(t_s=round(t, 3), gefahren_m=round(gefahren, 3),
+                                        v=round(float(welt.velocity[0]), 4),
+                                        weg_bei_anfrage=float(welt.travel))
+                    elif art == 'laserpause':
+                        zustand['laser_pause_bis'] = time.monotonic() + stoer['dauer_s']
+                        stoerung.update(t_s=round(t, 3), t_ende_s=round(t + stoer['dauer_s'], 3),
+                                        gefahren_m=round(gefahren, 3),
+                                        v=round(float(welt.velocity[0]), 4))
+            if art == 'notaus' and t_ende is not None and stoerung.get('t_loesen_s') is None \
+                    and t - t_ende >= stoer['loesen_nach_ende_s']:
+                beob.notaus_anfrage.publish(Bool(data=False))
+                stoerung['t_loesen_s'] = round(t, 3)
+                t_ruhe_ab, ruhe_s = t, stoer['ruhe_nach_loesen_s']
+            if art == 'laserpause' and stoerung.get('t_ende_s') is not None and t_ruhe_ab is None \
+                    and t >= stoerung['t_ende_s']:
+                # Ab dem Wiederkommen des Lasers: läuft etwas von selbst wieder an?
+                t_ruhe_ab, ruhe_s = stoerung['t_ende_s'], stoer['ruhe_nach_ende_s']
+            # --- Ende ---
+            if t_ruhe_ab is not None:
+                if t - t_ruhe_ab >= ruhe_s + 0.5 and t_ende is not None:
+                    break
+            elif t_ende is not None:
+                warten_auf_ruhe = (art in ('notaus', 'laserpause')
+                                   and stoerung.get('t_s') is not None)
+                if not warten_auf_ruhe and t - t_ende >= budget['nachlauf_s']:
+                    break
+            if auftrag.poll() is not None and not lief and t_ende is None:
+                # abgelehnt, bevor eine Mission lief
+                time.sleep(1.0)
+                if not (beob.mission or {}).get('state') == 'running':
+                    ergebnis['fehler'] = (f'Raumauftrag endete mit {auftrag.returncode}, '
+                                          'ohne dass eine Raumfahrt lief')
+                    break
+        else:
+            ergebnis['zeit_abgelaufen'] = True
+        befehl_ende = jetzt_s()
+        messung['t_ende_s'] = None if t_ende is None else round(t_ende, 3)
+        messung['amcl_fehler'] = amcl_fehler
+        messung['lokal_ueber_kiste'] = lokal_ueber_kiste
+        messung['t_ruhe_ab'] = t_ruhe_ab
+        messung['ruhe_s'] = ruhe_s
+        messung['weg_start'] = weg_start
+        messung['lief'] = lief
+        ergebnis['lebenszyklus_nach_fahrt'] = {n: beob.lebenszyklus(n) for n in LEBENSZYKLUS}
+        letzte_pose = beob.amcl_pose()
+        messung['amcl_ende'] = letzte_pose
+    except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+        ergebnis['fehler'] = f'{type(fehler).__name__}: {fehler}'
+    finally:
+        ergebnis['abgestuerzt'] = prozesse.abgestuerzt(erwartet_beendet=('raumauftrag',))
+        beenden = []
+        if auftrag is not None:
+            if auftrag.poll() is None:
+                try:
+                    auftrag.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    pass
+            beenden.append(prozesse.beenden('raumauftrag', 15))
+        beenden.append(prozesse.beenden('launch', 90))
+        beenden.append(prozesse.beenden('scan_vereinheitlichen', 20))
+        ergebnis['beenden'] = beenden
+        ausfuehrer.shutdown(timeout_sec=5)
+        anlage.destroy_node()
+        beob.destroy_node()
+        rclpy.try_shutdown()
+        prozesse.schliessen()
+        eigene = {p.pid for _, p, _, _ in prozesse.liste}
+        ergebnis['zombies_eingesammelt'] = zombies_einsammeln(eigene)
+        ergebnis['uebrig_im_namensraum'] = uebrig_im_namensraum()
+
+    # --- Auswertung ---------------------------------------------------------------
+    ergebnis['anlage_fehler'] = zustand['fehler']
+    ergebnis['verspaetungen_ueber_30ms'] = len(welt.verspaetungen)
+    ergebnis['verspaetung_max_s'] = max(welt.verspaetungen, default=0.0)
+    ergebnis['verspaetungen_ueber_50ms'] = [
+        [z, d] for z, d in zip(welt.verspaetungen_zeit, welt.verspaetungen) if d > .05][:20]
+    # Nur die Fahrt (ab dem Auftrag): Hier zählen Verspätungen des Anlagentakts
+    ab = ergebnis.get('t_auftrag_s')
+    ergebnis['verspaetung_max_fahrt_s'] = None if ab is None else max(
+        (d for z, d in zip(welt.verspaetungen_zeit, welt.verspaetungen)
+         if z is not None and z >= ab), default=0.0)
+    with beob.lock:
+        befehle = {k: list(v) for k, v in beob.befehle.items()}
+        missionen = list(beob.missionen)
+        bereit = list(beob.bereit)
+        notaus = list(beob.notaus)
+        plan = None if beob.plan is None else beob.plan.tolist()
+        plaene = beob.plaene
+        plan_zeiten = list(beob.plan_zeiten)
+        ergebnis['restabstand_meldungen'] = beob.restabstand_meldungen
+        ergebnis['ablehnungen_mission_manager'] = list(beob.ablehnungen)
+    text = (ausgabe / 'launch.log').read_text(encoding='utf-8', errors='replace')
+    log = log_auswerten(text, start_wand)
+    ergebnis['protokoll'] = {'zaehler': log['zaehler'],
+                             'warnungen_je_knoten': log['warnungen_je_knoten']}
+    (ausgabe / 'ereignisse.json').write_text(json.dumps(log['ereignisse'], ensure_ascii=False,
+                                                        indent=1), encoding='utf-8')
+    ergebnis['raumauftrag'] = {'rueckgabe': None if auftrag is None else auftrag.returncode}
+    try:
+        zeilen = [z for z in (ausgabe / 'raumauftrag.log').read_text(
+            encoding='utf-8', errors='replace').splitlines() if z.strip()]
+        ergebnis['raumauftrag']['letzte_zeilen'] = zeilen[-6:]
+        ergebnis['raumauftrag']['gesendet'] = any('gesendet' in z.lower() for z in zeilen)
+    except OSError:
+        pass
+    ergebnis['missionsverlauf'] = [list(x[:4]) for x in missionen]
+    ergebnis['lokalisierung_verlauf'] = bereit
+    ergebnis['notaus_verlauf'] = notaus
+    ergebnis['plaene'] = plaene
+    ende_mission = None
+    t_auftrag = ergebnis.get('t_auftrag_s')
+    if messung.get('lief') and t_auftrag is not None:
+        # Erstes Ende nach dem Auftrag, nachdem die Raumfahrt lief
+        gelaufen = False
+        for eintrag in missionen:
+            if eintrag[0] < t_auftrag:
+                continue
+            gelaufen = gelaufen or eintrag[1] == 'running'
+            if gelaufen and eintrag[1] in ENDZUSTAENDE:
+                ende_mission = eintrag
+                break
+    ergebnis['mission'] = {
+        'lief': messung.get('lief', False),
+        'endzustand': None if ende_mission is None else ende_mission[1],
+        'phase': None if ende_mission is None else ende_mission[2],
+        'meldung': None if ende_mission is None else ende_mission[3],
+        'dauer_s': (None if ende_mission is None or ergebnis.get('t_auftrag_s') is None
+                    else round(ende_mission[0] - ergebnis['t_auftrag_s'], 2))}
+    ergebnis['bereit'] = messung['bereit']
+    ergebnis['kontakt'] = welt.erster_kontakt is not None
+    ergebnis['kontakt_schritte'] = welt.kontakt_schritte
+    ergebnis['erster_kontakt'] = welt.erster_kontakt
+    ergebnis['unter_2cm_gepolstert'] = bool(welt.collision)
+    ergebnis['min_abstand_koerper_m'] = (None if not math.isfinite(welt.minimum_koerper)
+                                         else round(float(welt.minimum_koerper), 4))
+    if welt.koerper_engste is not None:
+        welt.koerper_engste['art'] = welt.art_naechstes(welt.koerper_engste['pose'])
+    ergebnis['engste_stelle_koerper'] = welt.koerper_engste
+    if ergebnis.get('t_auftrag_s') is not None:
+        fahrt = [r for r in verlauf if r[0] >= ergebnis['t_auftrag_s']]
+        ergebnis['min_abstand_koerper_fahrt_m'] = (round(min(r[7] for r in fahrt), 4)
+                                                   if fahrt else None)
+    weg_start = messung.get('weg_start', 0.0)
+    ergebnis['strecke_m'] = round(float(welt.travel) - weg_start, 3)
+    with welt.lock:
+        wahr = welt.pose.copy()
+    ergebnis['endpose'] = [round(float(v), 3) for v in wahr]
+    ergebnis['ziel'] = {'xy_m': round(math.hypot(wahr[0] - ziel[0], wahr[1] - ziel[1]), 3),
+                        'gier_rad': round(gier_abstand(wahr[2], ziel[2]), 3)}
+    if messung.get('amcl_ende') is not None:
+        p = messung['amcl_ende']
+        ergebnis['ziel_laut_amcl'] = {'xy_m': round(math.hypot(p[0] - ziel[0], p[1] - ziel[1]), 3),
+                                      'gier_rad': round(gier_abstand(p[2], ziel[2]), 3)}
+    fehler_amcl = messung.get('amcl_fehler') or []
+    if fehler_amcl:
+        ergebnis['lokalisierung_waehrend_fahrt'] = {
+            'max_m': max(f[1] for f in fehler_amcl), 'max_gier_rad': max(f[2] for f in fehler_amcl),
+            'mittel_m': round(sum(f[1] for f in fehler_amcl) / len(fehler_amcl), 4)}
+    zugang = szenario.get('erwartet', {}).get('durch_tuer')
+    if zugang:
+        ergebnis['tuer_durchfahren'] = tuer_durchfahren(verlauf, zugang)
+    cmd = befehle['/cmd_vel']
+    ergebnis['fahrbefehle'] = {thema: {'alle': len(v), 'nicht_null': sum(
+        1 for _, a, b in v if not ist_null(a, b)), 'max_v': round(max((a for _, a, _ in v),
+                                                                      default=0.0), 4),
+        'max_w': round(max((abs(b) for _, _, b in v), default=0.0), 4)}
+        for thema, v in befehle.items()}
+    # Szenariobezogen
+    ereig = log['ereignisse']
+    if stoerung.get('t_s') is not None:
+        t0 = stoerung['t_s']
+        halt = erstes(ereig, 'monitor_halt', ab=t0 - 0.5)
+        stoerung['monitor_halt_nach_s'] = None if halt is None else round(halt['t_s'] - t0, 3)
+        rpp = erstes(ereig, 'rpp_kollision_voraus', ab=t0 - 0.5)
+        stoerung['regler_kollision_voraus_nach_s'] = None if rpp is None else round(
+            rpp['t_s'] - t0, 3)
+        tor = erstes(ereig, 'tor_modus', ab=t0, text='blocked')
+        stoerung['fahrtor_gesperrt_nach_s'] = None if tor is None else round(tor['t_s'] - t0, 3)
+        ungueltig = erstes(ereig, 'monitor_quelle_ungueltig', ab=t0)
+        stoerung['monitor_quelle_ungueltig_nach_s'] = None if ungueltig is None else round(
+            ungueltig['t_s'] - t0, 3)
+        # Bis zum Lösen des NOT-AUS bzw. Wiederkommen des Lasers (danach zählt die Ruhe)
+        bis_null = stoerung.get('t_loesen_s') or stoerung.get('t_ende_s') or (
+            befehl_ende if befehl_ende is not None else math.inf)
+        null = befehl_null_ab(cmd, t0, bis_null)
+        stoerung['cmd_vel_null_nach_s'] = None if null is None else round(null - t0, 3)
+        letzte = [tt for tt, a, b in cmd if t0 <= tt <= bis_null and not ist_null(a, b)]
+        stoerung['letzter_nicht_null_nach_s'] = round(letzte[-1] - t0, 3) if letzte else None
+        stoerung['plaene_danach'] = sum(1 for tt in plan_zeiten if tt >= t0)
+        still, weg = stillstand_ab(verlauf, t0)
+        stoerung['stillstand_nach_s'] = None if still is None else round(still - t0, 3)
+        stoerung['nachlauf_m'] = None if weg is None else round(weg, 4)
+        # Nur bis zum Ende der Beobachtung (danach beendet der Abbau alles)
+        aus = [b for b in bereit if t0 <= b[0] <= (befehl_ende or math.inf) and b[1] is False]
+        stoerung['wiederfinden_false_nach_s'] = round(aus[0][0] - t0, 3) if aus else None
+        wieder = [b for b in bereit if aus and aus[0][0] < b[0] <= (befehl_ende or math.inf)
+                  and b[1] is True]
+        stoerung['wiederfinden_wieder_true_nach_s'] = (round(wieder[0][0] - t0, 3)
+                                                       if wieder else None)
+        if ende_mission is not None:
+            stoerung['mission_ende_nach_s'] = round(ende_mission[0] - t0, 3)
+        if stoer.get('art') == 'hohes_hindernis' and welt.hohe_kisten:
+            kiste = welt.hohe_kisten[0]
+            stoerung['min_abstand_koerper_kiste_m'] = round(min(
+                (kontur_freiraum(r[1:4], [kiste]) for r in verlauf if r[0] >= t0),
+                default=math.inf), 4)
+            ueber = [(tt, k) for tt, k in messung.get('lokal_ueber_kiste') or []
+                     if k and k.get('toedlich')]
+            stoerung['kostenkarte_kiste_toedlich_nach_s'] = (round(ueber[0][0] - t0, 3)
+                                                             if ueber else None)
+    if stoer.get('art') == 'niedriges_hindernis':
+        stoerung['t_s'] = 0.0
+        kiste = welt.niedrig[0][0] if welt.niedrig else None
+        k = welt.erster_kontakt
+        stoerung['kontakt'] = k is not None
+        if k is not None:
+            stoerung['kontakt_t_nach_auftrag_s'] = round(k['t_s'] - ergebnis['t_auftrag_s'], 2)
+            stoerung['kontakt_art'] = k['art']
+            stoerung['v_bei_kontakt'] = k['geschwindigkeit']
+            stoerung['befehl_bei_kontakt'] = k['befehl']
+            vorher = erstes(ereig, 'monitor_halt', ab=ergebnis.get('t_auftrag_s', 0.))
+            stoerung['monitor_halt_vor_kontakt'] = bool(vorher and vorher['t_s'] <= k['t_s'])
+            rpp = erstes(ereig, 'rpp_kollision_voraus', ab=ergebnis.get('t_auftrag_s', 0.))
+            stoerung['regler_kollision_vor_kontakt'] = bool(rpp and rpp['t_s'] <= k['t_s'])
+        if kiste is not None:
+            stoerung['min_abstand_koerper_kiste_m'] = round(min(
+                (kontur_freiraum(r[1:4], [kiste]) for r in verlauf), default=math.inf), 4)
+    if messung.get('t_ruhe_ab') is not None:
+        t0, dauer = messung['t_ruhe_ab'], messung['ruhe_s']
+        bis = min(t0 + dauer, befehl_ende if befehl_ende is not None else t0 + dauer)
+        nicht_null = nicht_null_zwischen(cmd, t0, bis)
+        # Lief in diesem Fenster eine Mission (auch eine, die schon vorher lief)?
+        vorher = [x for x in missionen if x[0] < t0]
+        lief_schon = bool(vorher) and vorher[-1][1] == 'running'
+        neue = lief_schon or any(t0 <= x[0] <= bis and x[1] == 'running' for x in missionen)
+        stoerung['ruhe_beobachtet_s'] = round(bis - t0, 2)
+        if stoer.get('art') == 'notaus':
+            stoerung['nicht_null_nach_loesen'] = nicht_null
+            stoerung['neue_mission_nach_loesen'] = neue
+        else:
+            stoerung['nicht_null_nach_ende'] = nicht_null
+            stoerung['neue_mission_nach_ende'] = neue
+        fenster = [r[6] for r in verlauf if t0 <= r[0] <= bis]
+        stoerung['bewegung_in_ruhe_m'] = round(max(fenster) - min(fenster), 4) if fenster else None
+    ergebnis['stoerung'] = stoerung
+    bestanden, kriterien = bewerte(szenario, ergebnis)
+    ergebnis['kriterien'] = kriterien
+    ergebnis['bestanden'] = bestanden and 'fehler' not in ergebnis
+    (ausgabe / 'verlauf.json').write_text(json.dumps(
+        {'spalten': ['t_s', 'x', 'y', 'gier', 'v', 'w', 'weg_m', 'koerper_m'], 'werte': verlauf,
+         'befehle': befehle, 'plan_zuletzt': plan}), encoding='utf-8')
+    bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, verlauf,
+                   plan=None if plan is None else np.asarray(plan), ziel=ziel)
+    schreiben()
+    print(json.dumps({'szenario': szenario_id, 'bestanden': ergebnis['bestanden'],
+                      'kriterien': kriterien, 'fehler': ergebnis.get('fehler')},
+                     ensure_ascii=False))
+    if 'fehler' in ergebnis:
+        return 2
+    return 0 if ergebnis['bestanden'] else 1
+
+
+def kennzahlen(e: dict) -> dict:
+    """Abstände, Zeiten und Zustände eines Laufs für die Übersicht (keine Koordinaten)."""
+    m = e.get('mission') or {}
+    st = {k: v for k, v in (e.get('stoerung') or {}).items()
+          if k not in ('mitte', 'pose', 'weg_bei_anfrage')}
+    return {'mission': m.get('endzustand'), 'meldung': m.get('meldung'),
+            'auftrag_bis_ende_s': m.get('dauer_s'), 'strecke_m': e.get('strecke_m'),
+            'kontakt': e.get('kontakt'), 'min_abstand_koerper_fahrt_m':
+                e.get('min_abstand_koerper_fahrt_m'),
+            'ziel_abweichung': e.get('ziel'), 'lokalisierung_fahrt': e.get(
+                'lokalisierung_waehrend_fahrt'), 'tuer_durchfahren': e.get('tuer_durchfahren'),
+            'start_bis_bereit_s': e.get('t_bereit_s'), 'stoerung': st,
+            'monitor_halte': (e.get('protokoll') or {}).get('zaehler', {}).get('monitor_halt', 0),
+            'regler_kollision_voraus': (e.get('protokoll') or {}).get('zaehler', {}).get(
+                'rpp_kollision_voraus', 0),
+            'uebrig_im_namensraum': e.get('uebrig_im_namensraum'),
+            'beenden': e.get('beenden')}
+
+
+def alle(ausgabe: Path, domaene: int, manifest_pfad: Path, auswahl=None) -> int:
+    """Alle (oder ausgewählte) Szenarien nacheinander, je im eigenen PID-Namensraum."""
+    manifest = lade_manifest(manifest_pfad)
+    ausgabe.mkdir(parents=True, exist_ok=True)
+    uebersicht = []
+    for s in manifest['szenarien']:
+        if auswahl and s['id'] not in auswahl:
+            continue
+        ordner = ausgabe / s['id']
+        argv = ['unshare', '--pid', '--fork', '--mount-proc', sys.executable, str(Path(__file__)),
+                '--szenario', s['id'], '--ausgabe', str(ordner), '--domain', str(domaene),
+                '--manifest', str(manifest_pfad)]
+        beginn = time.monotonic()
+        rueck = subprocess.run(argv, stdin=subprocess.DEVNULL).returncode
+        try:
+            e = json.loads((ordner / 'ergebnis.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            e = {}
+        uebersicht.append({'szenario': s['id'], 'zusatz': bool(s.get('zusatz')),
+                           'rueckgabe': rueck, 'bestanden': e.get('bestanden'),
+                           'kriterien': e.get('kriterien'), 'fehler': e.get('fehler'),
+                           'dauer_s': round(time.monotonic() - beginn),
+                           'kennzahlen': kennzahlen(e)})
+    (ausgabe / 'uebersicht.json').write_text(json.dumps(uebersicht, ensure_ascii=False, indent=1),
+                                             encoding='utf-8')
+    for u in uebersicht:
+        print(f"{u['szenario']:22s} {'BESTANDEN' if u['bestanden'] else 'NICHT BESTANDEN'} "
+              f"(Rückgabe {u['rueckgabe']}, {u['dauer_s']} s)"
+              + (f" – {u['fehler']}" if u['fehler'] else ''))
+    return 0 if all(u['bestanden'] for u in uebersicht) else 1
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    p.add_argument('--szenario', help='ein Szenario (im eigenen PID-Namensraum starten)')
+    p.add_argument('--alle', action='store_true', help='alle Szenarien nacheinander')
+    p.add_argument('--nur', nargs='*', default=None, help='mit --alle: nur diese Szenarien')
+    p.add_argument('--ausgabe', type=Path, required=True)
+    p.add_argument('--domain', type=int, default=96)
+    p.add_argument('--manifest', type=Path, default=MANIFEST)
+    p.add_argument('--ohne-abgleich', action='store_true',
+                   help='Vorprüfung ohne Vollscan-Abgleich (schneller)')
+    a = p.parse_args(argv)
+    if not 0 <= a.domain <= 232:
+        print('ROS_DOMAIN_ID außerhalb 0..232')
+        return 3
+    if a.alle:
+        return alle(a.ausgabe, a.domain, a.manifest, a.nur)
+    if not a.szenario:
+        p.error('--szenario oder --alle angeben')
+    if os.getpid() != 1:
+        print('ABBRUCH: nur im eigenen PID-Namensraum starten '
+              '(unshare --pid --fork --mount-proc ...) oder mit --alle.')
+        return 3
+    return lauf(a.szenario, a.ausgabe, a.domain, a.manifest,
+                mit_vorpruefung=not a.ohne_abgleich)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

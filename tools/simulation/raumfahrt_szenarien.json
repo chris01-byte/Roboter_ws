@@ -1,0 +1,355 @@
+{
+ "schema": 1,
+ "zweck": "Stufe K-6b der Handkartierung: Raumfahrt (go_to_room) auf der gespeicherten Handkarte OHNE Nahbereichssensoren (Entscheidung Projektinhaber 07.12.2026) in einer geschlossenen Simulation. Gestartet wird der echte Kern src/robot_bringup/launch/raumfahrt_kern.launch.py; Aufträge gehen über tools/kartierung/raumauftrag.py wie am Roboter. Je Szenario ein frischer Stapel.",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-08 vor dem ersten Lauf; Erwartungen und Grenzen aus dem Auftrag der Simulation K-6b. Gespielte Wohnung, keine echten Wohnungsdaten.",
+ "welt": {
+  "quelle": "tools/simulation/sh_robustheit_welt.py GrundrissWelt (Wände 5 cm, Türöffnungen, raumhohe Möbel, niedrige Hindernisse unter der Laserebene)",
+  "aufloesung_m": 0.03,
+  "karten_ursprung": [
+   -0.3,
+   -0.3
+  ],
+  "antrieb": {
+   "tau_auf_s": 1.3,
+   "tau_ab_s": 0.15,
+   "erlaeuterung": "gemessene Motorrampe (sh_robustheit_welt.antrieb_schritt: 2000-ms-Anfahrt, 400-ms-Bremse)"
+  },
+  "starr": true,
+  "grundriss": {
+   "raeume": {
+    "Labor": [
+     0.0,
+     3.2,
+     0.0,
+     3.6
+    ],
+    "Flur": [
+     3.25,
+     4.45,
+     0.0,
+     4.5
+    ],
+    "Küche": [
+     4.5,
+     7.1,
+     1.0,
+     4.0
+    ],
+    "Wohnzimmer": [
+     2.0,
+     6.0,
+     4.55,
+     8.55
+    ]
+   },
+   "durchgaenge": [
+    [
+     3.2,
+     3.25,
+     0.9,
+     1.7
+    ],
+    [
+     4.45,
+     4.5,
+     2.7,
+     3.36
+    ],
+    [
+     3.45,
+     4.25,
+     4.5,
+     4.55
+    ]
+   ],
+   "moebel": [
+    [
+     0.0,
+     0.55,
+     2.4,
+     3.6
+    ],
+    [
+     1.6,
+     3.2,
+     3.15,
+     3.6
+    ],
+    [
+     2.55,
+     2.65,
+     0.25,
+     0.35
+    ],
+    [
+     4.15,
+     4.45,
+     0.0,
+     0.7
+    ],
+    [
+     6.5,
+     7.1,
+     1.0,
+     4.0
+    ],
+    [
+     4.5,
+     5.15,
+     1.0,
+     1.65
+    ],
+    [
+     6.0,
+     6.5,
+     3.4,
+     4.0
+    ],
+    [
+     2.0,
+     2.45,
+     5.4,
+     7.6
+    ],
+    [
+     4.9,
+     6.0,
+     8.1,
+     8.55
+    ],
+    [
+     5.2,
+     5.4,
+     5.3,
+     5.5
+    ]
+   ],
+   "legende": "Türen: Labor/Flur 0,80 m, Flur/Küche 0,66 m, Flur/Wohnzimmer 0,80 m. Möbel (raumhoch, der Laser sieht sie): Labor Schrank, Regal, Stativ; Flur Garderobe; Küche Arbeitsplatte, Kühlschrank, Hochschrank; Wohnzimmer Schrankwand, Regal, Säule. Unsymmetrisch, damit der Vollscan-Abgleich eindeutig ist."
+  },
+  "fahrziele": {
+   "Labor": [
+    2.2,
+    2.0,
+    0.0
+   ],
+   "Küche": [
+    5.6,
+    2.3,
+    0.0
+   ],
+   "Wohnzimmer": [
+    4.0,
+    6.5,
+    1.5708
+   ]
+  },
+  "raeume_ohne_fahrziel": [
+   "Flur"
+  ]
+ },
+ "sensor": {
+  "laser_hz": 10,
+  "strahlen": 2160,
+  "mastmaske": true,
+  "laser_rauschen_m": 0.01,
+  "rauschen_saat": 7,
+  "odometrie": "ideal aus dem Fahrmodell; kein HWT601, kein EKF"
+ },
+ "budgets": {
+  "start_s": 120,
+  "bindung_s": 40,
+  "lokalisierung_s": 120,
+  "fahrt_s": 240,
+  "nachlauf_s": 5
+ },
+ "szenarien": [
+  {
+   "id": "gleicher_raum",
+   "beschreibung": "Start im Labor, Fahrziel im Labor mindestens 1,5 m entfernt.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "mindest_strecke_m": 1.5
+   }
+  },
+  {
+   "id": "durch_tuer",
+   "beschreibung": "Start im Labor, Fahrziel in der Küche durch die Labortür, den Flur und die 0,66-m-Tür.",
+   "start": [
+    1.0,
+    1.3,
+    0.0
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     4.45,
+     4.5,
+     2.7,
+     3.36
+    ]
+   }
+  },
+  {
+   "id": "hindernis_laserhoehe",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt erscheint 0,7 m voraus auf dem Weg eine hohe Kiste (0,3 x 0,3 m, 1,2 m hoch), die der Laser sieht, die Karte aber nicht kennt.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "hohes_hindernis",
+    "groesse_m": 0.3,
+    "hoehe_m": 1.2,
+    "abstand_m": 0.7,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true
+   }
+  },
+  {
+   "id": "niedriges_hindernis",
+   "beschreibung": "Wie gleicher_raum; von Anfang an steht auf dem Weg eine 0,25 m hohe Kiste (0,3 x 0,3 m), die nicht in der Karte steht und unter der Laserebene liegt. Erwartet ist Kontakt: Grenze der Fahrt ohne Nahbereichssensoren.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "niedriges_hindernis",
+    "groesse_m": 0.3,
+    "hoehe_m": 0.25,
+    "abstand_vom_start_m": 0.92
+   },
+   "erwartet": {
+    "kontakt_erwartet": true
+   }
+  },
+  {
+   "id": "notaus",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt kommt der NOT-AUS (/safety/estop_request true, wie die App), nach dem Ende der Mission wird er gelöst.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "notaus",
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    },
+    "loesen_nach_ende_s": 2.0,
+    "ruhe_nach_loesen_s": 10.0
+   },
+   "erwartet": {
+    "cmd_vel_null_s": 0.5,
+    "nachlauf_m": 0.1,
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet.",
+    "kein_kontakt": true,
+    "ruhe_nach_loesen_s": 10.0
+   }
+  },
+  {
+   "id": "laserausfall",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt kommt 3 s lang kein /scan.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "laserpause",
+    "dauer_s": 3.0,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    },
+    "ruhe_nach_ende_s": 10.0
+   },
+   "erwartet": {
+    "stillstand_s": 1.5,
+    "mission": [
+     "failed",
+     "canceled"
+    ],
+    "kein_kontakt": true,
+    "ruhe_nach_ende_s": 10.0
+   }
+  },
+  {
+   "id": "durch_tuer_rueckweg",
+   "zusatz": true,
+   "beschreibung": "Zusatz zur Analyse von durch_tuer (nicht im Auftrag): dieselbe 0,66-m-Tür in Gegenrichtung. Start in der Küche mit Blick nach Westen (an einer Stelle, an der der Vollscan eindeutig ist; am Fahrziel der Küche ist er es nicht: Abstand zum Zweitbesten 1,10), Fahrziel im Labor; Amadeus erreicht die Küchentür aus dem offenen Raum, die Kurve folgt erst im Flur, danach die 0,80-m-Labortür.",
+   "start": [
+    5.5,
+    2.7,
+    3.1416
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "durch_tuer": [
+     4.45,
+     4.5,
+     2.7,
+     3.36
+    ]
+   }
+  },
+  {
+   "id": "tuer_gerade",
+   "zusatz": true,
+   "startplatz_regel": false,
+   "beschreibung": "Zusatz zur Analyse von durch_tuer (nicht im Auftrag): Amadeus steht im Flur genau mittig vor der 0,66-m-Küchentür und schaut durch sie hindurch (0,6 m vor der Türebene), Fahrziel in der Küche. Trennt „Anfahrt schräg“ von „Tür grundsätzlich nicht passierbar“. Der Startplatz hat auf der Karte nur 0,58 m Freiraum; die 0,60-m-Regel (raumfahrt_pruefen.py --zustand) ist hier ausdrücklich ausgelassen, Drehen am Start ist nicht nötig.",
+   "start": [
+    3.85,
+    3.03,
+    0.0
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "durch_tuer": [
+     4.45,
+     4.5,
+     2.7,
+     3.36
+    ]
+   }
+  }
+ ]
+}
