@@ -548,7 +548,7 @@ def geraete_befund(geraete=GERAETE, proc: Path = Path('/proc')) -> list[dict]:
 def auftrag_titel(datei: Path = AUFTRAG) -> Optional[str]:
     """Erste Überschrift von AUFTRAG.md als ganze Zeile („# …“); None, wenn die Datei fehlt."""
     try:
-        text = datei.read_text(encoding='utf-8')
+        text = datei.read_text(encoding='utf-8-sig')        # ohne BOM vor der ersten Zeile
     except (OSError, UnicodeError):
         return None
     return next((z.strip() for z in text.splitlines() if z.startswith('#')), '')
@@ -941,7 +941,7 @@ def montage_abweichung(laser_tf, soll: dict = LASER_MONTAGE) -> tuple[float, flo
         return math.inf, 180.0
     if not math.isfinite(abstand):
         abstand = math.inf
-    if not (math.isfinite(laenge) and laenge > 1e-9):
+    if len(q) != 4 or not (math.isfinite(laenge) and laenge > 1e-9):
         return abstand, 180.0
     s = quaternion_aus_rpy(soll['roll'], soll['pitch'], soll['yaw'])
     gleich = abs(sum(a / laenge * b for a, b in zip(q, s)))
@@ -2023,6 +2023,24 @@ def _schalter(antwort):
     return _parameterwert(antwort.values[0]) if len(antwort.values) == 1 else None
 
 
+def schalter_auswerten(antworten: dict, deklariert) -> dict:
+    """Antworten von get_parameters je Schalter -> {Name: Wert, NICHT_DEKLARIERT oder None}.
+
+    Leer antwortet rclcpp, wenn der Name nicht deklariert ist, aber auch,
+    wenn er deklariert ist und keinen Wert hat. NICHT_DEKLARIERT gilt deshalb
+    nur, wenn list_parameters den Namen nicht kennt (``deklariert``: die
+    gelisteten Namen, None ohne Antwort); sonst None (nicht lesbar). Ein
+    Name ohne Antwort fehlt in ``antworten`` und im Ergebnis.
+    """
+    werte = {}
+    for name, antwort in antworten.items():
+        wert = _schalter(antwort)
+        if wert is NICHT_DEKLARIERT and (deklariert is None or name in deklariert):
+            wert = None
+        werte[name] = wert
+    return werte
+
+
 def _dienste(rclpy, knoten, anfragen: dict, frist_s: float) -> dict:
     """Dienste gleichzeitig anfragen.
 
@@ -2089,7 +2107,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
     from geometry_msgs.msg import PoseStamped
     from lifecycle_msgs.srv import GetState
     from nav_msgs.msg import OccupancyGrid, Odometry
-    from rcl_interfaces.srv import GetParameters
+    from rcl_interfaces.srv import GetParameters, ListParameters
     from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                            qos_profile_sensor_data)
     from rclpy.time import Time
@@ -2202,10 +2220,16 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                         for n in LEBENSZYKLUS_KNOTEN}
             anfragen[('parameter', MONITOR)] = (GetParameters, f'/{MONITOR}/get_parameters',
                                                 parameter_anfrage(MONITOR_PARAMETER))
-            # Schalter einzeln: ein nicht deklarierter Name leert sonst die ganze Antwort
+            # Schalter einzeln: ein nicht deklarierter Name leert sonst die ganze
+            # Antwort; list_parameters bestätigt, dass er wirklich fehlt.
             for name in MONITOR_SCHALTER:
                 anfragen[('schalter', name)] = (GetParameters, f'/{MONITOR}/get_parameters',
                                                 parameter_anfrage([name]))
+            namen_anfrage = ListParameters.Request()
+            namen_anfrage.prefixes = sorted({name.split('.')[0] for name in MONITOR_SCHALTER})
+            namen_anfrage.depth = ListParameters.Request.DEPTH_RECURSIVE
+            anfragen[('namen', MONITOR)] = (ListParameters, f'/{MONITOR}/list_parameters',
+                                            namen_anfrage)
             anfragen[('parameter', GLAETTER)] = (GetParameters, f'/{GLAETTER}/get_parameters',
                                                  parameter_anfrage(GLAETTER_PARAMETER))
             anfragen[('parameter', 'tor')] = (GetParameters,
@@ -2250,9 +2274,11 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                                  for n in LEBENSZYKLUS_KNOTEN},
                 'monitor_parameter': _parameter(MONITOR_PARAMETER,
                                                 antworten.get(('parameter', MONITOR))),
-                'monitor_schalter': {name: _schalter(antworten[('schalter', name)])
-                                     for name in MONITOR_SCHALTER
-                                     if ('schalter', name) in antworten},
+                'monitor_schalter': schalter_auswerten(
+                    {name: antworten[('schalter', name)] for name in MONITOR_SCHALTER
+                     if ('schalter', name) in antworten},
+                    None if ('namen', MONITOR) not in antworten
+                    else set(antworten[('namen', MONITOR)].result.names)),
                 'glaetter_parameter': _parameter(GLAETTER_PARAMETER,
                                                  antworten.get(('parameter', GLAETTER))),
                 'glaetter_soll': rueckwaerts_aus_profil((nav2_profil(), NAV2_UEBERLAGE)),

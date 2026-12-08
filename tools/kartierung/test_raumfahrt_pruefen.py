@@ -190,8 +190,9 @@ def endpunkte(antrieb=False):
         rp.NOTAUS_ANFORDERUNG: (['rosbridge_websocket'], ['safety_monitor']),
         '/map': ([rp.KARTENSERVER], ['amcl', 'robot_map_manager', 'rosbridge_websocket',
                                      'planner_server']),
-        '/scan_normiert': (['scan_vereinheitlichen'], ['collision_monitor', 'controller_server',
-                                                        'amcl', 'cmd_vel_mission_gate']),
+        '/scan_normiert': (['scan_vereinheitlichen'],
+                           ['collision_monitor', 'controller_server', 'amcl',
+                            'cmd_vel_mission_gate']),
         '/odom': (['hwt601_mapping_ekf'], ['velocity_smoother', 'robot_map_manager']),
         rp.WIEDERGEFUNDEN: (['localization_guard'], ['cmd_vel_mission_gate', 'mission_manager',
                                                      'rosbridge_websocket']),
@@ -199,8 +200,8 @@ def endpunkte(antrieb=False):
         '/robot_map_manager/robot_pose': (['robot_map_manager'], ['rosbridge_websocket']),
         rp.KARTENSTATUS: (['robot_map_manager'], ['semantic_map_manager', 'localization_guard',
                                                   'rosbridge_websocket']),
-        '/semantic_map/status_json': (['semantic_map_manager'], ['mission_manager',
-                                                                  'rosbridge_websocket']),
+        '/semantic_map/status_json': (['semantic_map_manager'],
+                                      ['mission_manager', 'rosbridge_websocket']),
         rp.HWT_STATUS: (['cmd_vel_mission_gate'], []),
         rp.MISSIONSSTATUS: (['mission_manager'], ['cmd_vel_mission_gate',
                                                   'rosbridge_websocket']),
@@ -1327,9 +1328,9 @@ class ZustandTest(unittest.TestCase):
                 b['monitor_schalter'] = {name: rp.NICHT_DEKLARIERT for name in rp.MONITOR_SCHALTER}
                 bereit, zeilen = self.bewerte(b, antrieb)
                 self.assertTrue(bereit, zeilen[-1])
-                self.assertIn('Kollisionsmonitor: StopVorne.enabled, laser.enabled nicht deklariert '
-                              '(älteres Nav2 ohne diesen Schalter: lässt sich nicht abschalten, '
-                              'gilt als an)', zeilen)
+                self.assertIn('Kollisionsmonitor: StopVorne.enabled, laser.enabled nicht '
+                              'deklariert (älteres Nav2 ohne diesen Schalter: lässt sich nicht '
+                              'abschalten, gilt als an)', zeilen)
         b = gute_beobachtung()
         b['monitor_schalter'] = {'StopVorne.enabled': rp.NICHT_DEKLARIERT, 'laser.enabled': False}
         bereit, zeilen = self.bewerte(b)
@@ -1346,6 +1347,22 @@ class ZustandTest(unittest.TestCase):
         self.assertIs(rp._schalter(antwort(False)), False)
         self.assertIsNone(rp._schalter(antwort(True, True)))
         self.assertEqual(repr(rp.NICHT_DEKLARIERT), 'nicht deklariert')
+        # Leer heißt nur dann nicht deklariert, wenn list_parameters den Namen nicht kennt
+        antworten = {'StopVorne.enabled': antwort(), 'laser.enabled': antwort(True)}
+        self.assertEqual(rp.schalter_auswerten(antworten, {'StopVorne.points', 'laser.topic'}),
+                         {'StopVorne.enabled': rp.NICHT_DEKLARIERT, 'laser.enabled': True})
+        # deklariert, aber ohne Wert, oder list_parameters ohne Antwort: nicht lesbar
+        self.assertEqual(rp.schalter_auswerten(antworten, {'StopVorne.enabled'}),
+                         {'StopVorne.enabled': None, 'laser.enabled': True})
+        self.assertEqual(rp.schalter_auswerten(antworten, None),
+                         {'StopVorne.enabled': None, 'laser.enabled': True})
+        self.assertEqual(rp.schalter_auswerten({'laser.enabled': antwort(False)}, set()),
+                         {'laser.enabled': False})
+        b = gute_beobachtung()
+        b['monitor_schalter'] = rp.schalter_auswerten(antworten, {'StopVorne.enabled'})
+        bereit, zeilen = self.bewerte(b)
+        self.assertFalse(bereit)
+        self.assertIn('Kollisionsmonitor: StopVorne.enabled nicht lesbar statt true', zeilen[-1])
 
     def test_unbekannte_knoten_mit_antrieb_ein_grund_ohne_ein_hinweis(self):
         """Erlaubnisliste: unbekannte Knoten sperren mit Antrieb, ohne Antrieb nur Hinweis."""
@@ -1401,8 +1418,8 @@ class ZustandTest(unittest.TestCase):
                 self.assertIn('Montagepose des Lasers (base_link -> laser_frame): ANDERS als '
                               'gemessen', '\n'.join(zeilen))
         # Grenzen: 1 cm und 1 Grad gelten noch als gemessen
-        knapp = ((0.245 + 0.0099, 0.0, 0.66), (0.0, 0.0, math.sin(math.radians(45.49)),
-                                                 math.cos(math.radians(45.49))))
+        knapp = ((0.245 + 0.0099, 0.0, 0.66),
+                 (0.0, 0.0, math.sin(math.radians(45.49)), math.cos(math.radians(45.49))))
         abstand, winkel = rp.montage_abweichung(knapp)
         self.assertLess(abstand, 0.01)
         self.assertLess(winkel, 1.0)
@@ -1411,6 +1428,7 @@ class ZustandTest(unittest.TestCase):
         self.assertTrue(self.bewerte(b)[0])
         self.assertEqual(rp.montage_abweichung(((0.245, 0.0, 0.66), (0.0, 0.0, 0.0, 0.0)))[1],
                          180.0)
+        self.assertEqual(rp.montage_abweichung(((0.245, 0.0, 0.66), (0.0, 0.0, 1.0)))[1], 180.0)
         self.assertEqual(rp.montage_abweichung((('x', 0.0, 0.66), LASER_TF[1])),
                          (math.inf, 180.0))
 
@@ -1719,6 +1737,14 @@ class TerminalUndAuftragTest(VorStartGrundlage):
                 self.assertTrue(gruende)
                 self.assertTrue(any(teil in g for g in gruende), gruende)
         self.assertIsNone(rp.auftrag_titel(self.tmp / 'fehlt.md'))
+        # Ein BOM vor der ersten Zeile macht nicht eine spätere Überschrift zur ersten
+        self.auftrag.write_bytes('﻿# Aktueller Auftrag der Handkartierung: keiner\n\n'
+                                 '# Aktueller Auftrag der Handkartierung: K-6c – Beispiel '
+                                 '(mit Antrieb)\n'.encode('utf-8'))
+        self.assertEqual(rp.auftrag_titel(self.auftrag),
+                         '# Aktueller Auftrag der Handkartierung: keiner')
+        self.assertIn('kein aktueller Auftrag', rp.auftrag_gruende(rp.auftrag_titel(
+            self.auftrag))[0])
 
     def test_auftrag_der_gegenpruefung_vor_dem_start(self):
         """Die drei Überschriften der Gegenprüfung gaben den Antrieb frei; jetzt nicht frei."""
@@ -1737,7 +1763,7 @@ class TerminalUndAuftragTest(VorStartGrundlage):
         self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
 
     def test_sigint_ignoriert_nie_frei(self):
-        """Ein Start, der SIGINT ignoriert, endet nicht mit dem einen SIGINT (mit und ohne Antrieb)."""
+        """Ein Start, der SIGINT ignoriert, endet nicht mit dem einen SIGINT (auch ohne Antrieb)."""
         self.assertIsNone(rp.sigint_gefahr(self.proc, 400))
         for maske in ('0000000000000002', '0000000000000003', '0000000000004002',
                       'ffffffffffffffff'):
@@ -2643,7 +2669,10 @@ class MitRosTest(unittest.TestCase):
         self.stoppe_gespielt()
 
     def test_schalter_einzeln_und_tempo_live(self):
-        """Ohne deklarierte Schalter (älteres Nav2) bereit mit Meldung; abgeschaltet oder zu schnell nicht."""
+        """Ohne deklarierte Schalter (älteres Nav2) bereit mit Meldung.
+
+        Abgeschaltet oder zu schnell: nicht bereit.
+        """
         self.starte_gespielt(schalter={})
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb')
         zeilen = lauf.stdout.splitlines()

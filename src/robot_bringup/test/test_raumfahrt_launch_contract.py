@@ -1257,7 +1257,7 @@ GESCHICHTE = [
 @pytest.mark.parametrize('commit, stand, pfad, fehlt', GESCHICHTE,
                          ids=[f'{c}-{s[0]}' for c, s, _, _ in GESCHICHTE])
 def test_stand_der_geschichte(karte, monkeypatch, tmp_path, commit, stand, pfad, fehlt):
-    """Ein mission_manager zwischen 23d34c2 und 8032442 (bzw. ein Fahrtor vor 5a150bf) startet nicht."""
+    """Ein mission_manager vor 8032442 oder ein Fahrtor vor 5a150bf startet nicht."""
     text = _aus_git(commit, pfad)
     if text is None:
         pytest.skip(f'Stand {commit} hier nicht verfügbar (kein git oder flacher Klon)')
