@@ -7,6 +7,16 @@ struct RobotMapView: View {
         case polygon
         case details
         case navigationGoal
+        /// Fahrziel eines gespeicherten Raums auf der Karte wählen.
+        case roomGoal
+    }
+
+    /// Fahrziel aus der Position von Amadeus ohne Standortbestätigung; es
+    /// wird erst nach der Warnung gesendet.
+    private struct UnverifiedPoseGoal {
+        let roomID: String
+        let roomName: String
+        let goal: SemanticNavigationGoal
     }
 
     @EnvironmentObject private var robotController: RobotController
@@ -14,7 +24,8 @@ struct RobotMapView: View {
 
     @StateObject private var mapController = RobotMapController()
     @State private var isVisible = false
-    @State private var showEstopReleaseConfirmation = false
+    /// Über welche Verbindung die bestätigte NOT-AUS-Freigabe gesendet wird.
+    @State private var estopReleaseTarget: MapEmergencyStopPresentation?
     @State private var roomEditorPhase: RoomEditorPhase = .inactive
     @State private var roomName = ""
     @State private var roomPoints: [MapPoint] = []
@@ -23,6 +34,13 @@ struct RobotMapView: View {
     @State private var roomEditorError: String?
     @State private var selectedRoomID: String?
     @State private var roomPendingDeletion: SemanticRoom?
+    /// Raum, dessen Fahrziel gerade auf der Karte gewählt wird.
+    @State private var goalEditRoomID: String?
+    /// Raum, für den die Wahl „Hier, wo Amadeus steht“ / „Auf der Karte
+    /// wählen“ offen ist.
+    @State private var goalChoiceRoomID: String?
+    @State private var roomGoalPendingRemoval: SemanticRoom?
+    @State private var unverifiedPoseGoal: UnverifiedPoseGoal?
 
     var body: some View {
         ZStack {
@@ -33,8 +51,15 @@ struct RobotMapView: View {
                 LazyVStack(spacing: 12) {
                     header
                     connectionNotice
-                    HandMappingCard(mapController: mapController)
+                    // Im Raumfahrt-Betrieb ohne Kartierdienst wäre „Kartierdienst
+                    // nicht erreichbar“ irreführend.
+                    if !mapController.roomDriveModeDetected || mapController.mappingServiceDetected {
+                        HandMappingCard(mapController: mapController)
+                    }
                     semanticControls
+                    if mapController.roomDriveModeDetected {
+                        RoomDriveCard(mapController: mapController)
+                    }
                     mapCard
                     mapInformation
                     emergencySection
@@ -45,6 +70,13 @@ struct RobotMapView: View {
                 .padding(.bottom, 24)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Meldet sich der NOT-AUS auf der Kartenverbindung (Raumfahrt),
+                // bleibt der Knopf beim Scrollen am unteren Rand sichtbar.
+                if emergencyPresentation == .mapConnection {
+                    mapEmergencyStopBar
+                }
             }
         }
         .preferredColorScheme(.dark)
@@ -85,13 +117,20 @@ struct RobotMapView: View {
                 resetRoomEditor()
             }
         }
-        .alert("NOT-AUS freigeben?", isPresented: $showEstopReleaseConfirmation) {
+        .alert(
+            "NOT-AUS freigeben?",
+            isPresented: Binding(
+                get: { estopReleaseTarget != nil },
+                set: { if !$0 { estopReleaseTarget = nil } }
+            ),
+            presenting: estopReleaseTarget
+        ) { target in
             Button("Abbrechen", role: .cancel) {}
             Button("Freigeben", role: .destructive) {
                 warningHaptic()
-                robotController.requestEstop(active: false)
+                releaseEstop(via: target)
             }
-        } message: {
+        } message: { _ in
             Text(
                 "Nur freigeben, wenn der Gefahrenbereich kontrolliert wurde. "
                 + "Der Roboter erhält anschließend wieder die Software-Freigabe."
@@ -199,6 +238,24 @@ struct RobotMapView: View {
                 }
             }
         }
+        .alert(
+            "Standort nicht bestätigt",
+            isPresented: Binding(
+                get: { unverifiedPoseGoal != nil },
+                set: { if !$0 { unverifiedPoseGoal = nil } }
+            ),
+            presenting: unverifiedPoseGoal
+        ) { pending in
+            Button("Abbrechen", role: .cancel) {}
+            Button("Trotzdem setzen") {
+                applyNavigationGoal(pending.goal, toRoomID: pending.roomID)
+            }
+        } message: { pending in
+            Text(
+                "Amadeus meldet keine Standortbestätigung. Nur setzen, wenn der Punkt "
+                    + "auf der Karte dort liegt, wo Amadeus in „\(pending.roomName)“ wirklich steht."
+            )
+        }
     }
 
     @ViewBuilder
@@ -244,32 +301,7 @@ struct RobotMapView: View {
                 .foregroundStyle(RobotPalette.muted)
         }
 
-        if let room = selectedRoom {
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(roomColor(room.color))
-                    .frame(width: 12, height: 12)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(room.name)
-                        .font(.subheadline.weight(.semibold))
-                    Text(room.navigationGoal == nil ? "Nur Fläche, kein Fahrziel" : "Fahrziel hinterlegt")
-                        .font(.caption2)
-                        .foregroundStyle(RobotPalette.muted)
-                }
-                Spacer()
-                Button(role: .destructive) {
-                    roomPendingDeletion = room
-                } label: {
-                    Label("Löschen", systemImage: "trash")
-                        .labelStyle(.iconOnly)
-                }
-                .disabled(!mapController.canEditRooms)
-                .accessibilityLabel("Raum \(room.name) löschen")
-            }
-            .padding(10)
-            .background(RobotPalette.surfaceRaised)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
+        roomList
 
         if let issue = mapController.semanticBindingIssue {
             Label(issue, systemImage: "lock.trianglebadge.exclamationmark")
@@ -277,11 +309,162 @@ struct RobotMapView: View {
                 .foregroundStyle(RobotPalette.highlight)
         } else {
             Label(
-                "Raumflächen sind Beschriftungen. Sie lösen keine Fahrt aus.",
+                mapController.roomDriveModeDetected
+                    ? "Raumflächen sind Beschriftungen. Gefahren wird nur nach „Hinfahren“ und Bestätigung."
+                    : "Raumflächen sind Beschriftungen. Sie lösen keine Fahrt aus.",
                 systemImage: "checkmark.shield"
             )
             .font(.caption)
             .foregroundStyle(RobotPalette.muted)
+        }
+    }
+
+    /// Liste der gespeicherten Räume; der gewählte Raum zeigt seine Aktionen.
+    @ViewBuilder
+    private var roomList: some View {
+        if !mapController.displayedRooms.isEmpty {
+            VStack(spacing: 6) {
+                ForEach(mapController.displayedRooms) { room in
+                    roomRow(room)
+                }
+            }
+            .confirmationDialog(
+                "Fahrziel entfernen?",
+                isPresented: Binding(
+                    get: { roomGoalPendingRemoval != nil },
+                    set: { if !$0 { roomGoalPendingRemoval = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: roomGoalPendingRemoval
+            ) { room in
+                Button("Fahrziel von „\(room.name)“ entfernen", role: .destructive) {
+                    applyNavigationGoal(nil, toRoomID: room.id)
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { _ in
+                Text("Die Fläche bleibt. Ohne Fahrziel ist keine Raumfahrt zu diesem Raum möglich.")
+            }
+        }
+    }
+
+    private func roomRow(_ room: SemanticRoom) -> some View {
+        let isSelected = room.id == selectedRoomID
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                selectedRoomID = isSelected ? nil : room.id
+                goalChoiceRoomID = nil
+            } label: {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(roomColor(room.color))
+                        .frame(width: 12, height: 12)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(room.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RobotPalette.text)
+                        Text(room.navigationGoal == nil ? "Kein Fahrziel" : "Fahrziel hinterlegt")
+                            .font(.caption2)
+                            .foregroundStyle(RobotPalette.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: isSelected ? "chevron.up" : "chevron.down")
+                        .font(.caption)
+                        .foregroundStyle(RobotPalette.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Raum \(room.name)")
+
+            if isSelected {
+                roomActions(room)
+            }
+        }
+        .padding(10)
+        .background(RobotPalette.surfaceRaised)
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(isSelected ? Color.white.opacity(0.55) : RobotPalette.line, lineWidth: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func roomActions(_ room: SemanticRoom) -> some View {
+        if goalChoiceRoomID == room.id {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Fahrziel setzen")
+                    .font(.caption.weight(.semibold))
+                Button {
+                    setNavigationGoalFromRobotPose(for: room)
+                } label: {
+                    Label("Hier, wo Amadeus steht", systemImage: "location.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(RobotPalette.accent)
+                .disabled(!mapController.canEditRooms)
+                Text(robotPositionHint)
+                    .font(.caption2)
+                    .foregroundStyle(RobotPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    beginGoalEditing(for: room)
+                } label: {
+                    Label("Auf der Karte wählen", systemImage: "hand.tap")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!mapController.canEditRooms)
+                Button("Abbrechen") {
+                    goalChoiceRoomID = nil
+                }
+                .buttonStyle(.bordered)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 9) {
+                    Button {
+                        goalChoiceRoomID = room.id
+                        roomEditorError = nil
+                    } label: {
+                        Label("Fahrziel setzen", systemImage: "mappin.and.ellipse")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RobotPalette.accent)
+                    .disabled(!mapController.canEditRooms)
+                    Spacer(minLength: 0)
+                    Button(role: .destructive) {
+                        roomPendingDeletion = room
+                    } label: {
+                        Label("Löschen", systemImage: "trash")
+                            .labelStyle(.iconOnly)
+                    }
+                    .disabled(!mapController.canEditRooms)
+                    .accessibilityLabel("Raum \(room.name) löschen")
+                }
+                if room.navigationGoal != nil {
+                    Button(role: .destructive) {
+                        roomGoalPendingRemoval = room
+                    } label: {
+                        Label("Fahrziel entfernen", systemImage: "mappin.slash")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!mapController.canEditRooms)
+                }
+            }
+        }
+    }
+
+    /// Hinweis unter „Hier, wo Amadeus steht“ (nur Anzeige).
+    private var robotPositionHint: String {
+        switch mapController.robotPoseGoalPreview {
+        case let .blocked(reason):
+            return reason
+        case let .available(_, _, _, confirmed):
+            return confirmed
+                ? "Standort bestätigt: Stelle und Blickrichtung von Amadeus werden übernommen."
+                : "Standort nicht bestätigt: Übernahme nur nach einer Warnung."
         }
     }
 
@@ -359,21 +542,33 @@ struct RobotMapView: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(!canSaveRoom)
+            } else if roomEditorPhase == .roomGoal {
+                Text("Fahrziel für „\(goalEditRoom?.name ?? "Raum")“ wählen")
+                    .font(.subheadline.weight(.semibold))
+                Text("Tippe in der Fläche auf einen freien Punkt (mindestens 45 cm Abstand zu Wand und Möbeln) und stelle die Blickrichtung ein.")
+                    .font(.caption)
+                    .foregroundStyle(RobotPalette.muted)
+                yawSlider
+                HStack(spacing: 9) {
+                    Button("Abbrechen") { resetRoomEditor() }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                }
+                Button("Fahrziel speichern") { saveRoomGoalFromMap() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RobotPalette.accent)
+                    .frame(maxWidth: .infinity)
+                    .disabled(
+                        navigationGoal == nil || !mapController.canEditRooms ||
+                            mapController.semanticWriteState.isPending
+                    )
             } else {
                 Text("Schritt 3 von 3: Fahrziel festlegen")
                     .font(.subheadline.weight(.semibold))
-                Text("Optional: Tippe innerhalb der Fläche auf einen freien, sicher erreichbaren Punkt. Ohne Auswahl bleibt der Raum nur eine Fläche.")
+                Text("Optional: Tippe innerhalb der Fläche auf einen freien, sicher erreichbaren Punkt (mindestens 45 cm Abstand zu Wand und Möbeln). Ohne Auswahl bleibt der Raum nur eine Fläche.")
                     .font(.caption)
                     .foregroundStyle(RobotPalette.muted)
-                HStack {
-                    Text("Blickrichtung").font(.caption)
-                    Slider(value: $navigationYaw, in: -Double.pi...Double.pi)
-                        .tint(RobotPalette.accent)
-                    Text("\(Int(navigationYaw * 180 / .pi))°")
-                        .font(.caption.monospacedDigit())
-                        .frame(width: 42, alignment: .trailing)
-                }
-                .disabled(mapController.semanticWriteState.isPending)
+                yawSlider
                 HStack(spacing: 9) {
                     Button("Zurück") {
                         navigationGoal = nil
@@ -401,6 +596,19 @@ struct RobotMapView: View {
                     .foregroundStyle(RobotPalette.danger)
             }
         }
+    }
+
+    /// Blickrichtung des Fahrziels; der Pfeil auf der Karte folgt ihr.
+    private var yawSlider: some View {
+        HStack {
+            Text("Blickrichtung").font(.caption)
+            Slider(value: $navigationYaw, in: -Double.pi...Double.pi)
+                .tint(RobotPalette.accent)
+            Text("\(Int(navigationYaw * 180 / .pi))°")
+                .font(.caption.monospacedDigit())
+                .frame(width: 42, alignment: .trailing)
+        }
+        .disabled(mapController.semanticWriteState.isPending)
     }
 
     private var canSaveRoom: Bool {
@@ -470,6 +678,8 @@ struct RobotMapView: View {
                 selectedRoomID: selectedRoomID,
                 draftPoints: roomPoints,
                 draftNavigationGoal: navigationGoal,
+                draftNavigationYaw: navigationYaw,
+                robotMarker: mapController.robotPoseMarker,
                 editorIsActive: roomEditorPhase != .inactive,
                 onMapTap: handleMapTap,
                 contentID: mapController.map.map {
@@ -552,15 +762,27 @@ struct RobotMapView: View {
         }
     }
 
+    /// NOT-AUS-Knopf, sobald sich `/safety/estop` auf der Kartenverbindung
+    /// gemeldet hat (gleich ob der Kartierdienst läuft); sonst genau wie
+    /// bisher (MapEmergencyStopPolicy.presentation).
+    private var emergencyPresentation: MapEmergencyStopPresentation {
+        MapEmergencyStopPolicy.presentation(
+            mapReceiverSeen: mapController.estopReceiverSeen,
+            mappingServiceDetected: mapController.mappingServiceDetected,
+            controlReceiverMissing: robotController.emergencyStopHasNoReceiver
+        )
+    }
+
     @ViewBuilder
     private var emergencySection: some View {
-        // In der Handkartierung läuft kein Sicherheitsknoten: Der NOT-AUS-Knopf
-        // der App hätte keinen Empfänger. Hat sich der Kartierdienst auf der
-        // Kartenverbindung gemeldet (auch wenn sein Status gerade veraltet ist),
-        // steht hier deshalb nur der Hinweis (siehe mappingServiceDetected).
-        if mapController.mappingServiceDetected || robotController.emergencyStopHasNoReceiver {
+        switch emergencyPresentation {
+        case .mapConnection:
+            // Steht fest am unteren Bildschirmrand (mapEmergencyStopBar).
+            EmptyView()
+        case .unavailableNotice:
+            // Handkartierung: Kein Sicherheitsknoten empfängt den Knopf.
             EmergencyStopUnavailableNotice()
-        } else {
+        case .controlConnection:
             VStack(spacing: 7) {
                 EmergencyStopButton(
                     active: robotController.estopActive,
@@ -568,7 +790,7 @@ struct RobotMapView: View {
                     enabled: robotController.canSendEmergencyRequest
                 ) {
                     if robotController.estopActive == true {
-                        showEstopReleaseConfirmation = true
+                        estopReleaseTarget = .controlConnection
                     } else {
                         emergencyHaptic()
                         robotController.requestEstop(active: true)
@@ -586,10 +808,58 @@ struct RobotMapView: View {
         }
     }
 
+    /// NOT-AUS über die Kartenverbindung: ein Tippen löst aus; Freigeben nur
+    /// über einen zweiten Tipp mit Bestätigung. Die App gibt nie selbst frei.
+    private var mapEmergencyStopBar: some View {
+        VStack(spacing: 6) {
+            EmergencyStopButton(
+                active: mapController.estopActive,
+                pending: mapController.estopRequestPending,
+                enabled: mapController.canSendEmergencyRequest
+            ) {
+                if mapController.estopActive == true {
+                    estopReleaseTarget = .mapConnection
+                } else {
+                    emergencyHaptic()
+                    mapController.requestEstop(active: true)
+                }
+            }
+
+            HStack(spacing: 5) {
+                Image(systemName: mapSafetyStatus.icon)
+                Text(mapSafetyStatus.text)
+            }
+            .font(.caption)
+            .foregroundStyle(mapSafetyStatus.color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let notice = mapController.estopNotice {
+                Text(notice)
+                    .font(.caption2)
+                    .foregroundStyle(RobotPalette.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
+        .background(RobotPalette.background.opacity(0.97))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(RobotPalette.line)
+                .frame(height: 1)
+        }
+    }
+
     private var safetyFootnote: some View {
         Label(
-            "Die Kartenansicht steuert keine Navigation. "
-                + "Der Software-Not-Aus ersetzt nicht den Hardware-Not-Aus.",
+            mapController.roomDriveModeDetected
+                ? "Gefahren wird nur nach „Hinfahren“ und Bestätigung. "
+                    + "Der Software-Not-Aus ersetzt nicht den Hardware-Not-Aus."
+                : "Die Kartenansicht steuert keine Navigation. "
+                    + "Der Software-Not-Aus ersetzt nicht den Hardware-Not-Aus.",
             systemImage: "exclamationmark.shield.fill"
         )
         .font(.caption2)
@@ -633,6 +903,20 @@ struct RobotMapView: View {
             : ("Sicherheitsstatus frei", "checkmark.shield.fill", RobotPalette.success)
     }
 
+    private var mapSafetyStatus: (text: String, icon: String, color: Color) {
+        let status = mapController.emergencyStopStatus
+        switch status {
+        case .offline:
+            return (status.text, "wifi.slash", RobotPalette.danger)
+        case .waiting:
+            return (status.text, "questionmark.circle", RobotPalette.highlight)
+        case .active:
+            return (status.text, "exclamationmark.octagon.fill", RobotPalette.danger)
+        case .clear:
+            return (status.text, "checkmark.shield.fill", RobotPalette.success)
+        }
+    }
+
     private func mapValue(title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
@@ -662,20 +946,37 @@ struct RobotMapView: View {
         }
     }
 
-    private var selectedRoom: SemanticRoom? {
-        guard let selectedRoomID else { return nil }
-        return mapController.displayedRooms.first { $0.id == selectedRoomID }
+    private var goalEditRoom: SemanticRoom? {
+        guard let goalEditRoomID else { return nil }
+        return mapController.displayedRooms.first { $0.id == goalEditRoomID }
     }
 
     private func beginRoomEditing() {
         guard mapController.canEditRooms else { return }
         selectedRoomID = nil
+        goalEditRoomID = nil
+        goalChoiceRoomID = nil
         roomName = ""
         roomPoints = []
         navigationGoal = nil
         navigationYaw = 0
         roomEditorError = nil
         roomEditorPhase = .polygon
+    }
+
+    /// „Auf der Karte wählen“: wie Schritt 3 des Raumeditors, für einen
+    /// gespeicherten Raum; ein vorhandenes Fahrziel ist der Ausgangspunkt.
+    private func beginGoalEditing(for room: SemanticRoom) {
+        guard mapController.canEditRooms else { return }
+        goalChoiceRoomID = nil
+        selectedRoomID = room.id
+        goalEditRoomID = room.id
+        roomName = ""
+        roomPoints = []
+        navigationGoal = room.navigationGoal?.point
+        navigationYaw = room.navigationGoal?.yaw ?? 0
+        roomEditorError = nil
+        roomEditorPhase = .roomGoal
     }
 
     private func resetRoomEditor() {
@@ -685,6 +986,8 @@ struct RobotMapView: View {
         navigationGoal = nil
         navigationYaw = 0
         roomEditorError = nil
+        goalEditRoomID = nil
+        goalChoiceRoomID = nil
     }
 
     private func cancelRoomEditing(message: String) {
@@ -699,6 +1002,7 @@ struct RobotMapView: View {
             selectedRoomID = mapController.displayedRooms.reversed().first {
                 SemanticGeometry.contains(point, in: $0.polygon)
             }?.id
+            goalChoiceRoomID = nil
         case .polygon:
             if let previous = roomPoints.last,
                hypot(point.x - previous.x, point.y - previous.y) < 0.01 {
@@ -715,8 +1019,30 @@ struct RobotMapView: View {
                     .navigationGoalOutsideRoom.localizedDescription
                 return
             }
+            chooseNavigationGoal(point, roomPolygon: roomPoints)
+        case .roomGoal:
+            guard let room = goalEditRoom else {
+                roomEditorError = NavigationGoalProblem.roomUnavailable.localizedDescription
+                return
+            }
+            chooseNavigationGoal(point, roomPolygon: room.polygon)
+        }
+    }
+
+    /// Übernimmt einen angetippten Zielpunkt nur, wenn er die Prüfung vor dem
+    /// Senden besteht (im Raum, in der Karte, mindestens 45 cm frei).
+    private func chooseNavigationGoal(_ point: MapPoint, roomPolygon: [MapPoint]) {
+        do {
+            _ = try mapController.validatedNavigationGoal(
+                x: point.x,
+                y: point.y,
+                yaw: navigationYaw,
+                roomPolygon: roomPolygon
+            )
             navigationGoal = point
             roomEditorError = nil
+        } catch {
+            roomEditorError = error.localizedDescription
         }
     }
 
@@ -726,19 +1052,90 @@ struct RobotMapView: View {
                 "#4FB3A5", "#F2B84B", "#6FA8FF", "#C77DFF",
                 "#F57C93", "#70C1B3", "#FF9F68", "#8BC34A"
             ]
+            let goal = try navigationGoal.map { point in
+                try mapController.validatedNavigationGoal(
+                    x: point.x,
+                    y: point.y,
+                    yaw: navigationYaw,
+                    roomPolygon: roomPoints
+                )
+            }
             let room = try SemanticRoom(
                 id: "room-\(UUID().uuidString.lowercased())",
                 name: roomName,
                 color: colors[mapController.displayedRooms.count % colors.count],
                 polygon: roomPoints,
-                navigationGoal: navigationGoal.map { point in
-                    SemanticNavigationGoal(x: point.x, y: point.y, yaw: navigationYaw)
-                }
+                navigationGoal: goal
             )
             mapController.upsertRoom(room)
             roomEditorError = nil
         } catch {
             roomEditorError = error.localizedDescription
+        }
+    }
+
+    private func saveRoomGoalFromMap() {
+        guard let roomID = goalEditRoomID, let point = navigationGoal else { return }
+        applyNavigationGoal(
+            SemanticNavigationGoal(x: point.x, y: point.y, yaw: navigationYaw),
+            toRoomID: roomID
+        )
+    }
+
+    /// „Hier, wo Amadeus steht“: Stelle und Blickrichtung der frischen
+    /// Position. Ohne Standortbestätigung (Thema nicht verfügbar) erst nach
+    /// einer Warnung; im Raumfahrt-Betrieb nur mit bestätigtem Standort.
+    private func setNavigationGoalFromRobotPose(for room: SemanticRoom) {
+        goalChoiceRoomID = nil
+        switch mapController.navigationGoalFromRobotPose() {
+        case let .blocked(reason):
+            roomEditorError = reason
+        case let .available(x, y, yaw, confirmed):
+            guard SemanticGeometry.strictlyContains(MapPoint(x: x, y: y), in: room.polygon) else {
+                roomEditorError = "Amadeus steht nicht in „\(room.name)“."
+                return
+            }
+            do {
+                let goal = try mapController.validatedNavigationGoal(
+                    x: x,
+                    y: y,
+                    yaw: yaw,
+                    roomPolygon: room.polygon
+                )
+                if confirmed {
+                    applyNavigationGoal(goal, toRoomID: room.id)
+                } else {
+                    unverifiedPoseGoal = UnverifiedPoseGoal(
+                        roomID: room.id,
+                        roomName: room.name,
+                        goal: goal
+                    )
+                }
+            } catch {
+                roomEditorError = error.localizedDescription
+            }
+        }
+    }
+
+    /// Sendet das Fahrziel (oder mit `nil` dessen Entfernung) als
+    /// `upsert_room` für denselben Raum.
+    private func applyNavigationGoal(_ goal: SemanticNavigationGoal?, toRoomID roomID: String) {
+        do {
+            try mapController.updateNavigationGoal(roomID: roomID, goal: goal)
+            roomEditorError = nil
+        } catch {
+            roomEditorError = error.localizedDescription
+        }
+    }
+
+    private func releaseEstop(via target: MapEmergencyStopPresentation) {
+        switch target {
+        case .mapConnection:
+            mapController.requestEstop(active: false)
+        case .controlConnection:
+            robotController.requestEstop(active: false)
+        case .unavailableNotice:
+            break
         }
     }
 
@@ -757,6 +1154,179 @@ struct RobotMapView: View {
 
     private func emergencyHaptic() {
         UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+}
+
+/// Bereich „Raumfahrt“, nur im Raumfahrt-Betrieb (der Missionsstatus kommt
+/// auf der Kartenverbindung an). „Hinfahren“ sendet nach einer Bestätigung
+/// genau einmal `go_to_room`, „Fahrt abbrechen“ sendet `cancel`. Gefahren
+/// wird nur, wenn der mission_manager den Auftrag annimmt; die App sendet
+/// keinen Fahrbefehl.
+private struct RoomDriveCard: View {
+    @ObservedObject var mapController: RobotMapController
+
+    @State private var roomToDrive: SemanticRoom?
+
+    var body: some View {
+        RobotCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Label("Raumfahrt", systemImage: "location.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    StatusPill(text: stateText, tone: stateTone)
+                }
+
+                Text(mapController.roomDriveStatusLine)
+                    .font(.caption)
+                    .foregroundStyle(
+                        mapController.missionStatusIsFresh ? RobotPalette.text : RobotPalette.highlight
+                    )
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let problem = mapController.missionStatusProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(RobotPalette.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if mapController.canCancelRoomDrive {
+                    Button(role: .destructive) {
+                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                        mapController.cancelRoomDrive()
+                    } label: {
+                        Label("Fahrt abbrechen", systemImage: "xmark.octagon.fill")
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RobotPalette.danger)
+                }
+
+                roomButtons
+
+                if let reason = mapController.roomDriveBlockingReason {
+                    Label(reason, systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(RobotPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                requestNotice
+            }
+        }
+        .confirmationDialog(
+            driveDialogTitle,
+            isPresented: Binding(
+                get: { roomToDrive != nil },
+                set: { if !$0 { roomToDrive = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: roomToDrive
+        ) { room in
+            Button("Fahren") {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                mapController.driveToRoom(id: room.id)
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: { _ in
+            Text("Amadeus fährt allein zum Fahrziel. NOT-AUS bereithalten.")
+        }
+    }
+
+    @ViewBuilder
+    private var roomButtons: some View {
+        if mapController.roomsWithNavigationGoal.isEmpty {
+            Text("Noch kein Raum mit Fahrziel. Fahrziel unter „Räume“ setzen.")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(spacing: 6) {
+                ForEach(mapController.roomsWithNavigationGoal) { room in
+                    HStack(spacing: 10) {
+                        Image(systemName: "mappin.circle.fill")
+                            .foregroundStyle(RobotPalette.accent)
+                        Text(room.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RobotPalette.text)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Button {
+                            roomToDrive = room
+                        } label: {
+                            Label("Hinfahren", systemImage: "location.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(RobotPalette.accent)
+                        .disabled(!mapController.canDrive(to: room))
+                        .accessibilityLabel("Zu \(room.name) fahren")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(RobotPalette.surfaceRaised)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var requestNotice: some View {
+        switch mapController.roomDriveRequestState {
+        case .idle:
+            EmptyView()
+        case let .pending(kind):
+            HStack(spacing: 8) {
+                ProgressView()
+                    .tint(RobotPalette.accent)
+                Text(pendingText(kind))
+                    .font(.caption)
+                    .foregroundStyle(RobotPalette.highlight)
+            }
+        case let .succeeded(message):
+            Label(message, systemImage: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.success)
+        case let .rejected(message), let .failed(message):
+            Label(message, systemImage: "xmark.octagon.fill")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.danger)
+                .fixedSize(horizontal: false, vertical: true)
+        case let .unconfirmed(message):
+            Label(message, systemImage: "questionmark.circle")
+                .font(.caption)
+                .foregroundStyle(RobotPalette.danger)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var driveDialogTitle: String {
+        guard let room = roomToDrive else { return "" }
+        return "Zu „\(room.name)“ fahren?"
+    }
+
+    private var stateText: String {
+        guard let status = mapController.missionStatus else { return "kein Status" }
+        return RoomDrivePolicy.stateLabel(status.state)
+    }
+
+    private var stateTone: StatusPill.Tone {
+        guard mapController.missionStatusIsFresh,
+              let state = mapController.missionStatus?.state else {
+            return .neutral
+        }
+        return .mission(state)
+    }
+
+    private func pendingText(_ kind: RoomDriveRequestState.Kind) -> String {
+        switch kind {
+        case let .drive(roomName):
+            return "„Hinfahren: \(roomName)“ gesendet – warte auf Bestätigung …"
+        case .cancel:
+            return "Abbruch gesendet – warte auf Bestätigung …"
+        }
     }
 }
 
@@ -1112,6 +1682,9 @@ private struct RobotMapCanvas: View {
     let selectedRoomID: String?
     let draftPoints: [MapPoint]
     let draftNavigationGoal: MapPoint?
+    let draftNavigationYaw: Double
+    /// Amadeus als Punkt (nur frische Position im Frame der Live-Karte).
+    let robotMarker: RobotPoseMarkerState
     let editorIsActive: Bool
     let onMapTap: (MapPoint) -> Void
     let contentID: String
@@ -1176,6 +1749,18 @@ private struct RobotMapCanvas: View {
                     .padding(10)
                 }
 
+                if let caption = robotMarker.caption {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            robotCaption(caption)
+                        }
+                        Spacer()
+                    }
+                    .padding(10)
+                    .allowsHitTesting(false)
+                }
+
             }
             .contentShape(Rectangle())
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -1233,6 +1818,32 @@ private struct RobotMapCanvas: View {
 
                 if let navigationGoal = room.navigationGoal {
                     let goal = transform.screenPoint(for: navigationGoal.point)
+                    // Blickrichtung des Fahrziels als Pfeil fester Größe.
+                    if let direction = transform.screenDirection(
+                        at: navigationGoal.point,
+                        yaw: navigationGoal.yaw
+                    ) {
+                        let arrow = headingArrow(
+                            from: CGPoint(x: goal.x, y: goal.y),
+                            direction: direction,
+                            startOffset: 5,
+                            length: 16,
+                            headLength: 6,
+                            headHalfWidth: 4.5
+                        )
+                        context.stroke(
+                            arrow.shaft,
+                            with: .color(.black.opacity(0.5)),
+                            style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                        )
+                        context.stroke(
+                            arrow.shaft,
+                            with: .color(color),
+                            style: StrokeStyle(lineWidth: 2, lineCap: .round)
+                        )
+                        context.fill(arrow.head, with: .color(color))
+                        context.stroke(arrow.head, with: .color(.white), lineWidth: 1)
+                    }
                     let goalRect = CGRect(
                         x: goal.x - 5,
                         y: goal.y - 5,
@@ -1293,6 +1904,31 @@ private struct RobotMapCanvas: View {
 
             if let draftNavigationGoal {
                 let screen = transform.screenPoint(for: draftNavigationGoal)
+                if let direction = transform.screenDirection(
+                    at: draftNavigationGoal,
+                    yaw: draftNavigationYaw
+                ) {
+                    let arrow = headingArrow(
+                        from: CGPoint(x: screen.x, y: screen.y),
+                        direction: direction,
+                        startOffset: 10,
+                        length: 24,
+                        headLength: 9,
+                        headHalfWidth: 6.5
+                    )
+                    context.stroke(
+                        arrow.shaft,
+                        with: .color(.black.opacity(0.5)),
+                        style: StrokeStyle(lineWidth: 6, lineCap: .round)
+                    )
+                    context.stroke(
+                        arrow.shaft,
+                        with: .color(RobotPalette.success),
+                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                    )
+                    context.fill(arrow.head, with: .color(RobotPalette.success))
+                    context.stroke(arrow.head, with: .color(.white), lineWidth: 1.5)
+                }
                 let outer = CGRect(
                     x: screen.x - 10,
                     y: screen.y - 10,
@@ -1305,9 +1941,124 @@ private struct RobotMapCanvas: View {
                 )
                 context.stroke(Path(ellipseIn: outer), with: .color(.white), lineWidth: 2)
             }
+
+            // Amadeus zuletzt, über Räumen und Entwürfen. Mittelpunkt und
+            // Richtung über dieselbe Transformation; Größe fest in Punkten.
+            if case let .visible(pose, confirmation) = robotMarker {
+                let screen = transform.screenPoint(for: pose.position)
+                let center = CGPoint(x: screen.x, y: screen.y)
+                let color = Self.markerColor(for: confirmation)
+                if let direction = transform.screenDirection(at: pose.position, yaw: pose.yaw) {
+                    let arrow = headingArrow(
+                        from: center,
+                        direction: direction,
+                        startOffset: 8,
+                        length: 22,
+                        headLength: 9,
+                        headHalfWidth: 6.5
+                    )
+                    context.stroke(
+                        arrow.shaft,
+                        with: .color(.black.opacity(0.55)),
+                        style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                    )
+                    context.stroke(
+                        arrow.shaft,
+                        with: .color(color),
+                        style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
+                    )
+                    context.fill(arrow.head, with: .color(color))
+                    context.stroke(arrow.head, with: .color(.white), lineWidth: 1.5)
+                }
+                let radius: CGFloat = 9
+                let dot = CGRect(
+                    x: center.x - radius,
+                    y: center.y - radius,
+                    width: radius * 2,
+                    height: radius * 2
+                )
+                context.fill(
+                    Path(ellipseIn: dot.insetBy(dx: -3, dy: -3)),
+                    with: .color(.black.opacity(0.35))
+                )
+                context.fill(Path(ellipseIn: dot), with: .color(color))
+                context.stroke(Path(ellipseIn: dot), with: .color(.white), lineWidth: 2.5)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
+    }
+
+    /// Pfeil mit fester Bildschirmgröße (unabhängig vom Zoom) ab `center` in
+    /// Richtung `direction` (Einheitsvektor auf dem Bildschirm).
+    private func headingArrow(
+        from center: CGPoint,
+        direction: ViewportPoint,
+        startOffset: CGFloat,
+        length: CGFloat,
+        headLength: CGFloat,
+        headHalfWidth: CGFloat
+    ) -> (shaft: Path, head: Path) {
+        let dx = CGFloat(direction.x)
+        let dy = CGFloat(direction.y)
+        let start = CGPoint(x: center.x + dx * startOffset, y: center.y + dy * startOffset)
+        let base = CGPoint(x: center.x + dx * length, y: center.y + dy * length)
+        let tip = CGPoint(
+            x: center.x + dx * (length + headLength),
+            y: center.y + dy * (length + headLength)
+        )
+        var shaft = Path()
+        shaft.move(to: start)
+        shaft.addLine(to: base)
+        var head = Path()
+        head.move(to: tip)
+        head.addLine(to: CGPoint(x: base.x - dy * headHalfWidth, y: base.y + dx * headHalfWidth))
+        head.addLine(to: CGPoint(x: base.x + dy * headHalfWidth, y: base.y - dx * headHalfWidth))
+        head.closeSubpath()
+        return (shaft, head)
+    }
+
+    /// Grün: Standort bestätigt; gelb: noch nicht bestätigt; blau: neutral
+    /// (keine Standortbestätigung verfügbar, z. B. in der Handkartierung).
+    private static func markerColor(for confirmation: RobotPoseConfirmation) -> Color {
+        switch confirmation {
+        case .confirmed:
+            return RobotPalette.success
+        case .notConfirmed:
+            return RobotPalette.highlight
+        case .unknown:
+            return Color(hex: 0x5B9BFF)
+        }
+    }
+
+    private func robotCaption(_ caption: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(captionColor)
+                .frame(width: 10, height: 10)
+                .overlay {
+                    Circle().stroke(Color.white, lineWidth: 1)
+                }
+            Text(caption)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 9)
+        .frame(minHeight: 28)
+        .background(Color.black.opacity(0.62))
+        .clipShape(Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Amadeus: \(caption)"))
+    }
+
+    private var captionColor: Color {
+        switch robotMarker {
+        case .hidden, .outsideMap:
+            return RobotPalette.highlight
+        case let .visible(_, confirmation):
+            return Self.markerColor(for: confirmation)
+        }
     }
 
     private func polygonPath(

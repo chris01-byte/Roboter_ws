@@ -138,7 +138,8 @@ struct PrimaryActionButton: View {
 
 /// Steht statt des NOT-AUS-Knopfs, wenn die NOT-AUS-Anforderung der App
 /// keinen Empfänger hat: kein Sicherheitsknoten hat sich auf der Verbindung
-/// gemeldet, oder der Kartierdienst (Handkartierung) läuft.
+/// gemeldet, oder (im Reiter „Karte“, solange sich dort kein NOT-AUS
+/// gemeldet hat) der Kartierdienst (Handkartierung) läuft.
 struct EmergencyStopUnavailableNotice: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

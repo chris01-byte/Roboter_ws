@@ -56,10 +56,11 @@ struct RobotMapProtocolTests {
     @Test
     func mapSocketRegistersSemanticAndMapManagerTopics() throws {
         let frames = try MapRosbridgeProtocol.connectionSetupFrames().map(jsonObject)
-        #expect(frames.count == 7)
+        #expect(frames.count == 13)
         #expect(frames.map { $0["op"] as? String } == [
             "advertise", "advertise", "subscribe", "subscribe", "subscribe",
-            "advertise", "subscribe"
+            "advertise", "subscribe",
+            "advertise", "subscribe", "subscribe", "subscribe", "advertise", "subscribe"
         ])
         #expect(frames[0]["topic"] as? String == "/robot_map_manager/command_json")
         #expect(frames[1]["topic"] as? String == "/semantic_map/command_json")
@@ -77,21 +78,25 @@ struct RobotMapProtocolTests {
         #expect(frames[6]["id"] as? String == "amadeus-kartierdienst-status")
         #expect(frames[6]["type"] as? String == "std_msgs/String")
         #expect(frames[6]["queue_length"] as? Int == 1)
-        // Die App sendet nie Fahrbefehle und liest keine Fernbedienung.
+        // Die App sendet nie Fahrbefehle, keine Navigationsziele und liest
+        // keine Fernbedienung; gefahren wird nur über den mission_manager.
         for frame in frames {
             let topic = frame["topic"] as? String
             #expect(topic != "/cmd_vel")
             #expect(topic != "/joy")
+            #expect(topic != "/goal_pose")
+            #expect(topic != "/initialpose")
         }
     }
 
     @Test
     func mapSocketTearsDownAllSemanticAndManagerRegistrations() throws {
         let frames = try MapRosbridgeProtocol.connectionTeardownFrames().map(jsonObject)
-        #expect(frames.count == 7)
+        #expect(frames.count == 13)
         #expect(frames.map { $0["op"] as? String } == [
             "unsubscribe", "unsubscribe", "unsubscribe", "unadvertise", "unadvertise",
-            "unsubscribe", "unadvertise"
+            "unsubscribe", "unadvertise",
+            "unsubscribe", "unadvertise", "unsubscribe", "unsubscribe", "unsubscribe", "unadvertise"
         ])
         #expect(frames.map { $0["topic"] as? String } == [
             "/map",
@@ -100,7 +105,13 @@ struct RobotMapProtocolTests {
             "/robot_map_manager/command_json",
             "/semantic_map/command_json",
             "/kartierdienst/status_json",
-            "/kartierdienst/command_json"
+            "/kartierdienst/command_json",
+            "/safety/estop",
+            "/safety/estop_request",
+            "/robot_map_manager/robot_pose",
+            "/localization/ready",
+            "/mission_manager/status_json",
+            "/mission_manager/command_json"
         ])
         #expect(frames[5]["id"] as? String == "amadeus-kartierdienst-status")
     }
@@ -1658,6 +1669,999 @@ struct RobotMapProtocolTests {
                 MapPoint(x: 1, y: 5)
             ],
             navigationGoal: SemanticNavigationGoal(x: 3, y: 3, yaw: 0)
+        )
+    }
+}
+
+// MARK: - K-6b: Amadeus auf der Karte, Fahrziele, Raumfahrt, NOT-AUS
+//
+// Alle Zahlen sind synthetische Testwerte, keine Koordinaten der Wohnung.
+
+extension RobotMapProtocolTests {
+    // MARK: Verbindung
+
+    @Test
+    func roomDriveRegistrationsHaveExactFieldsAndMirroredTeardown() throws {
+        let setup = try MapRosbridgeProtocol.connectionSetupFrames().map(jsonObject)
+        let estopRequest = setup[7]
+        #expect(Set(estopRequest.keys) == ["op", "topic", "type"])
+        #expect(estopRequest["topic"] as? String == "/safety/estop_request")
+        #expect(estopRequest["type"] as? String == "std_msgs/Bool")
+
+        let estop = setup[8]
+        #expect(Set(estop.keys) == ["op", "id", "topic", "type", "queue_length"])
+        #expect(estop["id"] as? String == "amadeus-map-estop")
+        #expect(estop["topic"] as? String == "/safety/estop")
+        #expect(estop["type"] as? String == "std_msgs/Bool")
+
+        let pose = setup[9]
+        #expect(Set(pose.keys) == ["op", "id", "topic", "type", "throttle_rate", "queue_length"])
+        #expect(pose["id"] as? String == "amadeus-robot-pose")
+        #expect(pose["topic"] as? String == "/robot_map_manager/robot_pose")
+        #expect(pose["type"] as? String == "geometry_msgs/PoseStamped")
+        #expect(pose["throttle_rate"] as? Int == 200)
+        #expect(pose["queue_length"] as? Int == 1)
+
+        let ready = setup[10]
+        #expect(Set(ready.keys) == ["op", "id", "topic", "type", "queue_length"])
+        #expect(ready["id"] as? String == "amadeus-localization-ready")
+        #expect(ready["topic"] as? String == "/localization/ready")
+        #expect(ready["type"] as? String == "std_msgs/Bool")
+
+        let command = setup[11]
+        #expect(Set(command.keys) == ["op", "topic", "type"])
+        #expect(command["topic"] as? String == "/mission_manager/command_json")
+        #expect(command["type"] as? String == "std_msgs/String")
+
+        let status = setup[12]
+        #expect(Set(status.keys) == ["op", "id", "topic", "type", "queue_length"])
+        #expect(status["id"] as? String == "amadeus-map-mission-status")
+        #expect(status["topic"] as? String == "/mission_manager/status_json")
+        #expect(status["type"] as? String == "std_msgs/String")
+
+        // Gesendet wird nur auf Befehlsthemen; nie auf Lesethemen wie
+        // /safety/estop oder /localization/ready (ein gefälschtes „frei“
+        // oder „bestätigt“ gäbe sonst die Fahrt frei).
+        let advertised = setup
+            .filter { $0["op"] as? String == "advertise" }
+            .compactMap { $0["topic"] as? String }
+        #expect(Set(advertised) == [
+            "/robot_map_manager/command_json",
+            "/semantic_map/command_json",
+            "/kartierdienst/command_json",
+            "/safety/estop_request",
+            "/mission_manager/command_json"
+        ])
+        #expect(advertised.count == 5)
+
+        // Jede Abo-ID genau einmal; jedes Abo und jede Ankündigung wird
+        // beim Abbau mit derselben ID bzw. demselben Thema zurückgenommen.
+        let teardown = try MapRosbridgeProtocol.connectionTeardownFrames().map(jsonObject)
+        let subscriptions = setup.filter { $0["op"] as? String == "subscribe" }
+        let ids = subscriptions.compactMap { $0["id"] as? String }
+        #expect(ids.count == subscriptions.count)
+        #expect(Set(ids).count == ids.count)
+        for subscription in subscriptions {
+            #expect(teardown.filter {
+                $0["op"] as? String == "unsubscribe" &&
+                    $0["id"] as? String == subscription["id"] as? String &&
+                    $0["topic"] as? String == subscription["topic"] as? String
+            }.count == 1)
+        }
+        for advertisement in setup where advertisement["op"] as? String == "advertise" {
+            #expect(teardown.filter {
+                $0["op"] as? String == "unadvertise" &&
+                    $0["topic"] as? String == advertisement["topic"] as? String
+            }.count == 1)
+        }
+    }
+
+    // MARK: Position von Amadeus
+
+    @Test
+    func decodesRobotPoseWithYawFromQuaternion() throws {
+        let frame = try k6bPoseFrame(x: 1.2, y: -0.4, yaw: .pi / 2)
+        let pose = try #require(try MapRosbridgeProtocol.decodeRobotPose(from: frame))
+        #expect(pose.frameID == "map")
+        #expect(abs(pose.position.x - 1.2) < 1e-12)
+        #expect(abs(pose.position.y + 0.4) < 1e-12)
+        #expect(abs(pose.yaw - .pi / 2) < 1e-9)
+
+        let trimmed = try #require(try MapRosbridgeProtocol.decodeRobotPose(
+            from: try k6bPoseFrame(x: 0, y: 0, yaw: 0, frameID: "  map ")
+        ))
+        #expect(trimmed.frameID == "map")
+        #expect(trimmed.yaw == 0)
+    }
+
+    @Test
+    func robotPoseDecoderIgnoresForeignTopicsAndOps() throws {
+        #expect(try MapRosbridgeProtocol.decodeRobotPose(
+            from: try k6bPoseFrame(x: 1, y: 1, yaw: 0, topic: "/amcl_pose")
+        ) == nil)
+        #expect(try MapRosbridgeProtocol.decodeRobotPose(
+            from: #"{"op":"status","level":"warning","msg":"x"}"#
+        ) == nil)
+        #expect(throws: MapRosbridgeProtocolError.invalidTextFrame) {
+            try MapRosbridgeProtocol.decodeRobotPose(from: "{kein json")
+        }
+    }
+
+    @Test
+    func rejectsRobotPoseWithInvalidOrientationOrFrame() throws {
+        // Nullquaternion, nicht normiert, leerer Frame, Steuerzeichen im Frame.
+        let invalidFrames = [
+            try k6bPoseFrame(x: 1, y: 1, yaw: 0, quaternion: (0, 0, 0, 0)),
+            try k6bPoseFrame(x: 1, y: 1, yaw: 0, quaternion: (0, 0, 0, 2)),
+            try k6bPoseFrame(x: 1, y: 1, yaw: 0, quaternion: (0, 0, 0.5, 0.5)),
+            try k6bPoseFrame(x: 1, y: 1, yaw: 0, frameID: "   "),
+            try k6bPoseFrame(x: 1, y: 1, yaw: 0, frameID: "map\u{7}")
+        ]
+        for frame in invalidFrames {
+            #expect(throws: MapRosbridgeProtocolError.invalidRobotPose) {
+                try MapRosbridgeProtocol.decodeRobotPose(from: frame)
+            }
+        }
+        // Fehlende Orientierung.
+        let missing = #"{"op":"publish","topic":"/robot_map_manager/robot_pose","#
+            + #""msg":{"header":{"frame_id":"map"},"pose":{"position":{"x":1,"y":2,"z":0}}}}"#
+        #expect(throws: MapRosbridgeProtocolError.invalidRobotPose) {
+            try MapRosbridgeProtocol.decodeRobotPose(from: missing)
+        }
+        // Nicht darstellbare Zahl: wird nie zu einem Punkt.
+        let overflow = #"{"op":"publish","topic":"/robot_map_manager/robot_pose","#
+            + #""msg":{"header":{"frame_id":"map"},"pose":{"position":{"x":1e400,"y":0,"z":0},"#
+            + #""orientation":{"x":0,"y":0,"z":0,"w":1}}}}"#
+        #expect(throws: (any Error).self) {
+            try MapRosbridgeProtocol.decodeRobotPose(from: overflow)
+        }
+        // Dieselbe Prüfung direkt am Modell (nicht endliche Werte).
+        #expect(throws: RobotPoseValidationError.invalidPose) {
+            try RobotPose(
+                positionX: .nan, positionY: 0, positionZ: 0,
+                orientationX: 0, orientationY: 0, orientationZ: 0, orientationW: 1,
+                frameID: "map"
+            )
+        }
+        #expect(throws: RobotPoseValidationError.invalidPose) {
+            try RobotPose(
+                positionX: 0, positionY: 0, positionZ: .infinity,
+                orientationX: 0, orientationY: 0, orientationZ: 0, orientationW: 1,
+                frameID: "map"
+            )
+        }
+    }
+
+    @Test
+    func decodesLocalizationReadyAndRejectsNonBooleans() throws {
+        let readyTrue = #"{"op":"publish","topic":"/localization/ready","msg":{"data":true}}"#
+        let readyFalse = #"{"op":"publish","topic":"/localization/ready","msg":{"data":false}}"#
+        #expect(try MapRosbridgeProtocol.decodeLocalizationReady(from: readyTrue) == true)
+        #expect(try MapRosbridgeProtocol.decodeLocalizationReady(from: readyFalse) == false)
+        #expect(try MapRosbridgeProtocol.decodeLocalizationReady(
+            from: #"{"op":"publish","topic":"/safety/estop","msg":{"data":true}}"#
+        ) == nil)
+        for invalid in [
+            #"{"op":"publish","topic":"/localization/ready","msg":{"data":"true"}}"#,
+            #"{"op":"publish","topic":"/localization/ready","msg":{"data":1}}"#,
+            #"{"op":"publish","topic":"/localization/ready"}"#
+        ] {
+            #expect(throws: MapRosbridgeProtocolError.invalidLocalizationReady) {
+                try MapRosbridgeProtocol.decodeLocalizationReady(from: invalid)
+            }
+        }
+    }
+
+    @Test
+    func estopAndMissionStatusUseTheControlTabDecoding() throws {
+        #expect(try MapRosbridgeProtocol.decodeEstop(
+            from: #"{"op":"publish","topic":"/safety/estop","msg":{"data":true}}"#
+        ) == true)
+        #expect(try MapRosbridgeProtocol.decodeEstop(
+            from: #"{"op":"publish","topic":"/safety/estop","msg":{"data":false}}"#
+        ) == false)
+        #expect(try MapRosbridgeProtocol.decodeEstop(
+            from: #"{"op":"publish","topic":"/safety/estop","msg":{"data":"ja"}}"#
+        ) == nil)
+        #expect(try MapRosbridgeProtocol.decodeEstop(
+            from: #"{"op":"publish","topic":"/localization/ready","msg":{"data":true}}"#
+        ) == nil)
+
+        let statusFrame = try stringTopicFrame(
+            topic: "/mission_manager/status_json",
+            inner: k6bMissionStatusObject(
+                state: "running",
+                phase: "fahre_zum_raum",
+                message: "Fahrt zu 'Testraum'",
+                activeCommand: ["type": "go_to_room", "room": "Testraum", "room_id": "room-policy"]
+            )
+        )
+        let status = try #require(try MapRosbridgeProtocol.decodeMissionStatus(from: statusFrame))
+        #expect(status.state == "running")
+        #expect(status.activeCommand == RobotCommand(
+            type: "go_to_room",
+            room: "Testraum",
+            roomID: "room-policy"
+        ))
+        var incomplete = k6bMissionStatusObject(state: "idle")
+        incomplete.removeValue(forKey: "time")
+        #expect(throws: RosbridgeProtocolError.self) {
+            try MapRosbridgeProtocol.decodeMissionStatus(
+                from: try stringTopicFrame(topic: "/mission_manager/status_json", inner: incomplete)
+            )
+        }
+    }
+
+    // MARK: Frische und Punkt
+
+    @Test
+    func liveSignalFreshnessUsesTheAppClockWithExactBounds() {
+        let received = Date(timeIntervalSinceReferenceDate: 1_000)
+        #expect(RobotLiveSignalPolicy.poseMaximumAge == 1.5)
+        #expect(RobotLiveSignalPolicy.localizationReadyMaximumAge == 1.5)
+        #expect(RobotLiveSignalPolicy.isFresh(
+            receivedAt: received, now: received.addingTimeInterval(1.5), maximumAge: 1.5
+        ))
+        #expect(!RobotLiveSignalPolicy.isFresh(
+            receivedAt: received, now: received.addingTimeInterval(1.501), maximumAge: 1.5
+        ))
+        // Empfang „in der Zukunft“ (Uhr zurückgestellt) ist nicht frisch.
+        #expect(!RobotLiveSignalPolicy.isFresh(
+            receivedAt: received, now: received.addingTimeInterval(-0.1), maximumAge: 1.5
+        ))
+        #expect(!RobotLiveSignalPolicy.isFresh(receivedAt: nil, now: received, maximumAge: 1.5))
+
+        #expect(RobotLiveSignalPolicy.freshLocalizationReady(
+            value: true, receivedAt: received, now: received.addingTimeInterval(1.4)
+        ) == true)
+        #expect(RobotLiveSignalPolicy.freshLocalizationReady(
+            value: false, receivedAt: received, now: received.addingTimeInterval(1.4)
+        ) == false)
+        #expect(RobotLiveSignalPolicy.freshLocalizationReady(
+            value: true, receivedAt: received, now: received.addingTimeInterval(1.6)
+        ) == nil)
+        #expect(RobotLiveSignalPolicy.freshLocalizationReady(
+            value: nil, receivedAt: nil, now: received
+        ) == nil)
+
+        #expect(RobotLiveSignalPolicy.confirmation(freshLocalizationReady: true) == .confirmed)
+        #expect(RobotLiveSignalPolicy.confirmation(freshLocalizationReady: false) == .notConfirmed)
+        #expect(RobotLiveSignalPolicy.confirmation(freshLocalizationReady: nil) == .unknown)
+        #expect(RobotPoseConfirmation.confirmed.caption == "Standort bestätigt")
+        #expect(RobotPoseConfirmation.notConfirmed.caption == "Standort noch nicht bestätigt")
+        #expect(RobotPoseConfirmation.unknown.caption == "Position")
+    }
+
+    @Test
+    func robotMarkerShowsOnlyFreshPoseInTheFrameOfTheLiveMap() throws {
+        let map = try k6bGridMap()
+        let now = Date(timeIntervalSinceReferenceDate: 5_000)
+        let pose = try RobotPose(
+            positionX: 1, positionY: 1, positionZ: 0,
+            orientationX: 0, orientationY: 0, orientationZ: 0, orientationW: 1,
+            frameID: "map"
+        )
+        func marker(
+            pose: RobotPose? = pose,
+            poseAge: TimeInterval = 0.2,
+            mapIsLive: Bool = true,
+            ready: Bool? = nil,
+            readyAge: TimeInterval = 0.2
+        ) -> RobotPoseMarkerState {
+            RobotLiveSignalPolicy.markerState(
+                pose: pose,
+                poseReceivedAt: now.addingTimeInterval(-poseAge),
+                map: map,
+                mapIsLive: mapIsLive,
+                localizationReady: ready,
+                localizationReadyReceivedAt: ready == nil ? nil : now.addingTimeInterval(-readyAge),
+                now: now
+            )
+        }
+
+        // Handkartierung: kein /localization/ready -> neutraler Punkt „Position“.
+        #expect(marker() == .visible(pose, .unknown))
+        #expect(marker().caption == "Position")
+        #expect(marker(ready: true) == .visible(pose, .confirmed))
+        #expect(marker(ready: true).caption == "Standort bestätigt")
+        #expect(marker(ready: false) == .visible(pose, .notConfirmed))
+        #expect(marker(ready: false).caption == "Standort noch nicht bestätigt")
+        // Bestätigung älter als 1,5 s färbt nicht mehr: Punkt neutral.
+        #expect(marker(ready: true, readyAge: 1.5) == .visible(pose, .confirmed))
+        #expect(marker(ready: true, readyAge: 1.6) == .visible(pose, .unknown))
+        // Kein alter Punkt: 1,5 s ohne neue Position, dann nichts mehr.
+        #expect(marker(poseAge: 1.5) == .visible(pose, .unknown))
+        #expect(marker(poseAge: 1.51) == .hidden)
+        #expect(marker(pose: nil) == .hidden)
+        #expect(marker(mapIsLive: false) == .hidden)
+
+        let odomPose = try RobotPose(
+            positionX: 1, positionY: 1, positionZ: 0,
+            orientationX: 0, orientationY: 0, orientationZ: 0, orientationW: 1,
+            frameID: "odom"
+        )
+        #expect(marker(pose: odomPose) == .hidden)
+        #expect(RobotLiveSignalPolicy.frameMatches(poseFrameID: "map", mapFrameID: "map"))
+        #expect(RobotLiveSignalPolicy.frameMatches(poseFrameID: "map", mapFrameID: ""))
+        #expect(RobotLiveSignalPolicy.frameMatches(poseFrameID: "map", mapFrameID: "  "))
+        #expect(!RobotLiveSignalPolicy.frameMatches(poseFrameID: "odom", mapFrameID: ""))
+        #expect(!RobotLiveSignalPolicy.frameMatches(poseFrameID: "map", mapFrameID: "karte"))
+
+        let outside = try RobotPose(
+            positionX: 2.5, positionY: 1, positionZ: 0,
+            orientationX: 0, orientationY: 0, orientationZ: 0, orientationW: 1,
+            frameID: "map"
+        )
+        #expect(marker(pose: outside, ready: true) == .outsideMap(.confirmed))
+        #expect(marker(pose: outside).caption == "Position außerhalb der Karte")
+        #expect(RobotPoseMarkerState.hidden.caption == nil)
+    }
+
+    @Test
+    func mapContainsRespectsRotatedOrigin() throws {
+        let halfSqrt = sqrt(0.5)
+        // 2 m × 1 m, um 90° gedreht: Karten-x zeigt nach Welt-y.
+        let map = try RobotMapSnapshot(
+            width: 20,
+            height: 10,
+            resolution: 0.1,
+            origin: RobotMapOrigin(
+                positionX: 0, positionY: 0, positionZ: 0,
+                orientationX: 0, orientationY: 0, orientationZ: halfSqrt, orientationW: halfSqrt
+            ),
+            frameID: "map",
+            cells: [Int](repeating: 0, count: 200)
+        )
+        #expect(map.contains(MapPoint(x: -0.5, y: 1.0)))
+        #expect(!map.contains(MapPoint(x: 0.5, y: 1.0)))
+        #expect(!map.contains(MapPoint(x: -0.5, y: 2.1)))
+        #expect(!map.contains(MapPoint(x: .nan, y: 1.0)))
+        let local = map.gridMeters(for: MapPoint(x: -0.5, y: 1.0))
+        #expect(abs(local.x - 1.0) < 1e-12)
+        #expect(abs(local.y - 0.5) < 1e-12)
+    }
+
+    @Test
+    func screenDirectionFollowsYawOriginMirroringAndRotation() throws {
+        let map = try k6bGridMap()
+        let transform = RobotMapViewportTransform(
+            map: map, viewportWidth: 300, viewportHeight: 300, scale: 2.5, offsetX: 17, offsetY: -9
+        )
+        let point = MapPoint(x: 1, y: 1)
+        func direction(_ yaw: Double, _ transform: RobotMapViewportTransform) throws -> ViewportPoint {
+            try #require(transform.screenDirection(at: point, yaw: yaw))
+        }
+        // origin-yaw 0: 0° rechts, +90° oben, ±180° links, -90° unten.
+        let right = try direction(0, transform)
+        #expect(abs(right.x - 1) < 1e-9 && abs(right.y) < 1e-9)
+        let up = try direction(.pi / 2, transform)
+        #expect(abs(up.x) < 1e-9 && abs(up.y + 1) < 1e-9)
+        let left = try direction(.pi, transform)
+        #expect(abs(left.x + 1) < 1e-9 && abs(left.y) < 1e-9)
+        let leftNegative = try direction(-.pi, transform)
+        #expect(abs(leftNegative.x + 1) < 1e-9 && abs(leftNegative.y) < 1e-9)
+        let down = try direction(-.pi / 2, transform)
+        #expect(abs(down.x) < 1e-9 && abs(down.y - 1) < 1e-9)
+
+        // origin-yaw +90°: Blick entlang Welt-y zeigt entlang Karten-x (rechts).
+        let halfSqrt = sqrt(0.5)
+        let rotatedMap = try RobotMapSnapshot(
+            width: 40, height: 40, resolution: 0.05,
+            origin: RobotMapOrigin(
+                positionX: 2, positionY: 0, positionZ: 0,
+                orientationX: 0, orientationY: 0, orientationZ: halfSqrt, orientationW: halfSqrt
+            ),
+            frameID: "map",
+            cells: [Int](repeating: 0, count: 1_600)
+        )
+        let rotatedTransform = RobotMapViewportTransform(
+            map: rotatedMap, viewportWidth: 300, viewportHeight: 300, scale: 1, offsetX: 0, offsetY: 0
+        )
+        let alongY = try #require(rotatedTransform.screenDirection(at: MapPoint(x: 1, y: 1), yaw: .pi / 2))
+        #expect(abs(alongY.x - 1) < 1e-9 && abs(alongY.y) < 1e-9)
+        let alongX = try #require(rotatedTransform.screenDirection(at: MapPoint(x: 1, y: 1), yaw: 0))
+        #expect(abs(alongX.x) < 1e-9 && abs(alongX.y - 1) < 1e-9)
+
+        // Gedrehte Ansicht (Geste +90°): 0° zeigt nach unten.
+        let gestureRotated = RobotMapViewportTransform(
+            map: map, viewportWidth: 300, viewportHeight: 300, scale: 1, offsetX: 0, offsetY: 0,
+            rotationRadians: .pi / 2
+        )
+        let rotatedRight = try direction(0, gestureRotated)
+        #expect(abs(rotatedRight.x) < 1e-9 && abs(rotatedRight.y - 1) < 1e-9)
+
+        // Dieselbe Transformation wie die Raumziele: Spitze liegt auf der
+        // Linie zum 1 m entfernten Kartenpunkt.
+        let start = transform.screenPoint(for: point)
+        let ahead = transform.screenPoint(for: MapPoint(x: 1 + cos(0.7), y: 1 + sin(0.7)))
+        let expected = try direction(0.7, transform)
+        let length = hypot(ahead.x - start.x, ahead.y - start.y)
+        #expect(abs((ahead.x - start.x) / length - expected.x) < 1e-9)
+        #expect(abs((ahead.y - start.y) / length - expected.y) < 1e-9)
+
+        #expect(transform.screenDirection(at: point, yaw: .nan) == nil)
+        #expect(transform.screenDirection(at: MapPoint(x: .infinity, y: 0), yaw: 0) == nil)
+    }
+
+    @Test
+    func anglesAreNormalizedToPlusMinusPi() throws {
+        #expect(MapAngle.normalized(1.0) == 1.0)
+        #expect(MapAngle.normalized(.pi) == .pi)
+        #expect(MapAngle.normalized(-.pi) == -.pi)
+        let wrapped = try #require(MapAngle.normalized(3 * .pi / 2))
+        #expect(abs(wrapped + .pi / 2) < 1e-12)
+        let wrappedNegative = try #require(MapAngle.normalized(-3 * .pi / 2))
+        #expect(abs(wrappedNegative - .pi / 2) < 1e-12)
+        let seven = try #require(MapAngle.normalized(7))
+        #expect(abs(seven - (7 - 2 * .pi)) < 1e-12)
+        for value in stride(from: -50.0, through: 50.0, by: 0.37) {
+            let normalized = try #require(MapAngle.normalized(value))
+            #expect(normalized >= -.pi && normalized <= .pi)
+            #expect(abs(sin(normalized) - sin(value)) < 1e-9)
+            #expect(abs(cos(normalized) - cos(value)) < 1e-9)
+        }
+        #expect(MapAngle.normalized(.nan) == nil)
+        #expect(MapAngle.normalized(.infinity) == nil)
+    }
+
+    // MARK: Fahrziel prüfen
+
+    @Test
+    func goalClearanceNeedsFortyFiveCentimetersWithoutOccupiedOrUnknownCells() throws {
+        let room = k6bRoomPolygon()
+        let goal = MapPoint(x: 1.0, y: 1.0)
+        func validate(
+            _ map: RobotMapSnapshot,
+            _ point: MapPoint = goal,
+            yaw: Double = 0.3
+        ) -> Result<SemanticNavigationGoal, NavigationGoalProblem> {
+            NavigationGoalPolicy.validatedGoal(
+                x: point.x, y: point.y, yaw: yaw, roomPolygon: room, map: map
+            )
+        }
+        #expect(NavigationGoalPolicy.minimumClearanceMeters == 0.45)
+        #expect(NavigationGoalPolicy.occupiedThreshold == 65)
+
+        // Ganz frei: Fahrziel unverändert übernommen.
+        #expect(try validate(try k6bGridMap()).get() == SemanticNavigationGoal(x: 1, y: 1, yaw: 0.3))
+
+        // Belegte Zelle 40 cm entfernt: gesperrt; 50 cm entfernt: frei.
+        #expect(validate(try k6bGridMap(cells: [(28, 20, 100)])) == .failure(.tooCloseToObstacle))
+        #expect(try validate(try k6bGridMap(cells: [(30, 20, 100)])).get().x == 1)
+        // Euklidisch, nicht quadratisch: diagonal 49,5 cm entfernt ist frei,
+        // diagonal 35 cm entfernt nicht.
+        #expect(try validate(try k6bGridMap(cells: [(27, 27, 100)])).get().y == 1)
+        #expect(validate(try k6bGridMap(cells: [(25, 25, 100)])) == .failure(.tooCloseToObstacle))
+        // Schwelle: 64 gilt als frei, ab 65 belegt.
+        #expect(try validate(try k6bGridMap(cells: [(21, 20, 64)])).get().x == 1)
+        #expect(validate(try k6bGridMap(cells: [(21, 20, 65)])) == .failure(.tooCloseToObstacle))
+        // Unbekannt (-1) gilt nicht als frei.
+        #expect(validate(try k6bGridMap(cells: [(24, 22, -1)])) == .failure(.tooCloseToUnknown))
+        // Belegt hat Vorrang vor unbekannt.
+        #expect(
+            validate(try k6bGridMap(cells: [(24, 22, -1), (21, 21, 100)])) ==
+                .failure(.tooCloseToObstacle)
+        )
+        // Kreis ragt über den Kartenrand: dort ist nichts bekannt.
+        #expect(validate(try k6bGridMap(), MapPoint(x: 0.3, y: 1.0)) == .failure(.tooCloseToUnknown))
+        // Außerhalb der Karte, aber im Raum.
+        #expect(validate(try k6bGridMap(), MapPoint(x: 2.5, y: 1.0)) == .failure(.outsideMap))
+        // Außerhalb des Raums und auf seiner Grenze (strikt innen verlangt).
+        #expect(validate(try k6bGridMap(), MapPoint(x: 3.5, y: 1.0)) == .failure(.outsideRoom))
+        #expect(validate(try k6bGridMap(), MapPoint(x: 3.0, y: 1.0)) == .failure(.outsideRoom))
+        // Ungültige Werte.
+        #expect(validate(try k6bGridMap(), MapPoint(x: .nan, y: 1.0)) == .failure(.notFinite))
+        #expect(validate(try k6bGridMap(), yaw: .infinity) == .failure(.notFinite))
+        // Blickrichtung wird auf [-π, π] gebracht.
+        let wrapped = try validate(try k6bGridMap(), yaw: 4.0).get()
+        #expect(abs(wrapped.yaw - (4.0 - 2 * .pi)) < 1e-12)
+
+        #expect(
+            NavigationGoalProblem.tooCloseToObstacle.localizedDescription ==
+                "Zu nah an Wand oder Möbel (mindestens 45 cm frei)"
+        )
+        #expect(NavigationGoalProblem.tooCloseToUnknown.localizedDescription.contains("45 cm"))
+    }
+
+    @Test
+    func goalForExistingRoomKeepsIdentityAndUsesTheBoundUpsertContract() throws {
+        let room = try policyRoom()
+        let newGoal = SemanticNavigationGoal(x: 2, y: 4, yaw: -1.5)
+        let updated = try NavigationGoalPolicy.room(room, withGoal: newGoal)
+        #expect(updated.id == room.id)
+        #expect(updated.name == room.name)
+        #expect(updated.color == room.color)
+        #expect(updated.polygon == room.polygon)
+        #expect(updated.navigationGoal == newGoal)
+
+        let fingerprint = String(repeating: "d", count: 64)
+        let frame = try MapRosbridgeProtocol.upsertRoomFrame(
+            room: updated,
+            mapFingerprint: fingerprint,
+            baseRevision: 5,
+            requestID: "ios-room-goal"
+        )
+        #expect(try jsonObject(frame)["topic"] as? String == "/semantic_map/command_json")
+        let command = try innerCommand(frame)
+        #expect(Set(command.keys) == [
+            "command", "request_id", "map_fingerprint", "base_revision", "room"
+        ])
+        #expect(command["command"] as? String == "upsert_room")
+        #expect(command["request_id"] as? String == "ios-room-goal")
+        #expect(command["map_fingerprint"] as? String == fingerprint)
+        #expect(command["base_revision"] as? Int == 5)
+        let roomPayload = try #require(command["room"] as? [String: Any])
+        #expect(roomPayload["id"] as? String == "room-policy")
+        #expect(roomPayload["name"] as? String == "Testraum")
+        let goalPayload = try #require(roomPayload["navigation_goal"] as? [String: Any])
+        #expect(goalPayload["x"] as? Double == 2)
+        #expect(goalPayload["y"] as? Double == 4)
+        #expect(goalPayload["yaw"] as? Double == -1.5)
+
+        // Fahrziel entfernen: derselbe Raum ohne navigation_goal.
+        let cleared = try NavigationGoalPolicy.room(room, withGoal: nil)
+        #expect(cleared.id == room.id && cleared.navigationGoal == nil)
+        let clearedPayload = try #require(try innerCommand(
+            MapRosbridgeProtocol.upsertRoomFrame(
+                room: cleared,
+                mapFingerprint: fingerprint,
+                baseRevision: 6,
+                requestID: "ios-room-goal-clear"
+            )
+        )["room"] as? [String: Any])
+        #expect(clearedPayload["navigation_goal"] == nil)
+        #expect(clearedPayload["id"] as? String == "room-policy")
+
+        // Bestätigung: derselbe Raum mit höherer Revision gilt als angenommen.
+        let map = try policyMap()
+        #expect(SemanticMapClientPolicy.validateMutationAcknowledgement(
+            policySemanticStatus(
+                for: map, revision: 6, editable: true, rooms: [updated], requestID: "ios-room-goal"
+            ),
+            expectedRequestID: "ios-room-goal",
+            mapIsLive: true,
+            currentMap: map,
+            managerStatus: policyManager(for: map, hasLastSaved: true),
+            expectedFingerprint: map.contentFingerprint,
+            baseRevision: 5,
+            expectation: .upsert(roomID: room.id)
+        ) == .accepted)
+
+        // Ein Ziel außerhalb des Raums lässt sich gar nicht erst bauen.
+        #expect(throws: SemanticMapValidationError.navigationGoalOutsideRoom) {
+            try NavigationGoalPolicy.room(room, withGoal: SemanticNavigationGoal(x: 9, y: 9, yaw: 0))
+        }
+    }
+
+    @Test
+    func goalFromRobotPoseNeedsConfirmationWhenTheTopicIsAvailable() throws {
+        let pose = try RobotPose(
+            positionX: 1, positionY: 1.5, positionZ: 0,
+            orientationX: 0, orientationY: 0, orientationZ: sin(0.4), orientationW: cos(0.4),
+            frameID: "map"
+        )
+        #expect(RobotLiveSignalPolicy.goalFromRobotPose(
+            marker: .visible(pose, .confirmed),
+            localizationExpected: true
+        ) == .available(x: 1, y: 1.5, yaw: pose.yaw, confirmed: true))
+        #expect(abs(pose.yaw - 0.8) < 1e-12)
+        if case .blocked = RobotLiveSignalPolicy.goalFromRobotPose(
+            marker: .visible(pose, .notConfirmed),
+            localizationExpected: true
+        ) {} else {
+            Issue.record("Ein nicht bestätigter Standort darf kein Fahrziel liefern")
+        }
+        if case .blocked = RobotLiveSignalPolicy.goalFromRobotPose(
+            marker: .visible(pose, .unknown),
+            localizationExpected: true
+        ) {} else {
+            Issue.record("Im Raumfahrt-Betrieb braucht es eine frische Bestätigung")
+        }
+        // Thema nicht verfügbar (Handkartierung): nur mit Warnung.
+        #expect(RobotLiveSignalPolicy.goalFromRobotPose(
+            marker: .visible(pose, .unknown),
+            localizationExpected: false
+        ) == .available(x: 1, y: 1.5, yaw: pose.yaw, confirmed: false))
+        #expect(RobotLiveSignalPolicy.goalFromRobotPose(
+            marker: .hidden,
+            localizationExpected: false
+        ) == .blocked("Keine aktuelle Position von Amadeus."))
+        #expect(RobotLiveSignalPolicy.goalFromRobotPose(
+            marker: .outsideMap(.confirmed),
+            localizationExpected: true
+        ) == .blocked("Die Position von Amadeus liegt außerhalb der Karte."))
+    }
+
+    // MARK: Raumfahrt
+
+    @Test
+    func goToRoomAndCancelPayloadsMatchTheMissionManagerContract() throws {
+        let room = try policyRoom()
+        let frame = try MapRosbridgeProtocol.goToRoomFrame(room: room)
+        let outer = try jsonObject(frame)
+        #expect(Set(outer.keys) == ["op", "topic", "msg"])
+        #expect(outer["op"] as? String == "publish")
+        #expect(outer["topic"] as? String == "/mission_manager/command_json")
+        #expect(try innerCommandText(frame) ==
+            #"{"room":"Testraum","room_id":"room-policy","type":"go_to_room"}"#)
+
+        let umlautRoom = try SemanticRoom(
+            id: "room-kueche",
+            name: "Küche",
+            color: nil,
+            polygon: k6bRoomPolygon(),
+            navigationGoal: SemanticNavigationGoal(x: 1, y: 1, yaw: 0)
+        )
+        let umlaut = try innerCommand(MapRosbridgeProtocol.goToRoomFrame(room: umlautRoom))
+        #expect(umlaut["room"] as? String == "Küche")
+        #expect(umlaut["room_id"] as? String == "room-kueche")
+        #expect(umlaut["type"] as? String == "go_to_room")
+
+        let cancel = try MapRosbridgeProtocol.cancelMissionFrame()
+        #expect(try jsonObject(cancel)["topic"] as? String == "/mission_manager/command_json")
+        #expect(try innerCommandText(cancel) == #"{"type":"cancel"}"#)
+
+        let withoutGoal = try SemanticRoom(
+            id: "room-ohne-ziel", name: "Flur", color: nil, polygon: k6bRoomPolygon()
+        )
+        #expect(RoomDrivePolicy.goToRoomCommand(for: withoutGoal) == nil)
+        #expect(throws: MapRosbridgeProtocolError.invalidCommand) {
+            try MapRosbridgeProtocol.goToRoomFrame(room: withoutGoal)
+        }
+
+        // Der Reiter „Steuerung“ sendet weiterhin ohne room_id.
+        let control = try jsonObject(try innerCommandText(
+            RosbridgeProtocol.commandFrame(RobotCommand(type: "go_to_room", room: "Küche"))
+        ))
+        #expect(control["room_id"] == nil)
+
+        let estop = try jsonObject(MapRosbridgeProtocol.estopRequestFrame(active: true))
+        #expect(estop["topic"] as? String == "/safety/estop_request")
+        #expect((estop["msg"] as? [String: Any])?["data"] as? Bool == true)
+        let release = try jsonObject(MapRosbridgeProtocol.estopRequestFrame(active: false))
+        #expect((release["msg"] as? [String: Any])?["data"] as? Bool == false)
+    }
+
+    @Test
+    func driveButtonNeedsEstopClearLocalizationMissionIdleAndConnection() throws {
+        let room = try policyRoom()
+        let ready = try k6bSignals()
+        #expect(RoomDrivePolicy.blockingReason(ready, room: room) == nil)
+        #expect(RoomDrivePolicy.canDrive(ready, to: room))
+
+        func reason(_ change: (inout RoomDriveSignals) throws -> Void) throws -> String? {
+            var signals = ready
+            try change(&signals)
+            #expect(!RoomDrivePolicy.canDrive(signals, to: room))
+            return RoomDrivePolicy.blockingReason(signals, room: room)
+        }
+        #expect(try reason { $0.connectionUp = false } == "Keine Verbindung zu Amadeus.")
+        #expect(try reason { $0.estopIsFresh = false } == "NOT-AUS-Zustand unbekannt.")
+        #expect(try reason { $0.estopActive = nil } == "NOT-AUS-Zustand unbekannt.")
+        #expect(try reason { $0.estopActive = true } == "NOT-AUS ist aktiv.")
+        #expect(try reason { $0.localizationReady = nil } == "Standort nicht bestätigt.")
+        #expect(try reason { $0.localizationReady = false } == "Standort nicht bestätigt.")
+        #expect(try reason { $0.missionStatusIsFresh = false } == "Kein aktueller Missionsstatus.")
+        #expect(try reason { $0.missionStatus = nil } == "Kein aktueller Missionsstatus.")
+        #expect(try reason {
+            $0.missionStatus = try self.k6bMissionStatus(state: "running")
+        } == "Eine Fahrt läuft.")
+        #expect(try reason {
+            $0.missionStatus = try self.k6bMissionStatus(state: "running", cancelPending: true)
+        } == "Abbruch läuft.")
+        #expect(try reason { $0.cancelRequestPending = true } == "Abbruch läuft.")
+        #expect(try reason { $0.driveRequestPending = true } ==
+            "Auftrag gesendet – warte auf Bestätigung.")
+
+        // Nach Ende einer Fahrt ist eine neue möglich.
+        for state in ["success", "failed", "canceled"] {
+            var finished = ready
+            finished.missionStatus = try k6bMissionStatus(state: state)
+            #expect(RoomDrivePolicy.canDrive(finished, to: room))
+        }
+        let withoutGoal = try SemanticRoom(
+            id: "room-ohne-ziel", name: "Flur", color: nil, polygon: k6bRoomPolygon()
+        )
+        #expect(!RoomDrivePolicy.canDrive(ready, to: withoutGoal))
+        #expect(RoomDrivePolicy.blockingReason(ready, room: withoutGoal) == "„Flur“ hat kein Fahrziel.")
+    }
+
+    @Test
+    func cancelIsOfferedWhileAMissionRunsEvenWithStaleStatus() throws {
+        var signals = try k6bSignals()
+        #expect(!RoomDrivePolicy.canCancel(signals))
+        signals.missionStatus = try k6bMissionStatus(state: "running")
+        #expect(RoomDrivePolicy.canCancel(signals))
+        signals.missionStatusIsFresh = false
+        signals.estopActive = nil
+        signals.localizationReady = nil
+        #expect(RoomDrivePolicy.canCancel(signals))
+        signals.cancelRequestPending = true
+        #expect(!RoomDrivePolicy.canCancel(signals))
+        signals.cancelRequestPending = false
+        signals.missionStatus = try k6bMissionStatus(state: "running", cancelPending: true)
+        #expect(!RoomDrivePolicy.canCancel(signals))
+        signals.missionStatus = try k6bMissionStatus(state: "running")
+        signals.connectionUp = false
+        #expect(!RoomDrivePolicy.canCancel(signals))
+    }
+
+    @Test
+    func missionRequestOutcomeIsReadOnlyFromStatusChanges() throws {
+        let requested = RobotCommand(type: "go_to_room", room: "Testraum", roomID: "room-policy")
+        let active: [String: Any] = ["type": "go_to_room", "room": "Testraum", "room_id": "room-policy"]
+        let idle = try k6bMissionStatus(state: "idle")
+
+        #expect(RoomDrivePolicy.outcome(
+            of: requested, baseline: idle, current: try k6bMissionStatus(state: "running", activeCommand: active)
+        ) == .accepted)
+        #expect(RoomDrivePolicy.outcome(of: requested, baseline: idle, current: idle) == .waiting)
+        // Sofort gescheitert (z. B. Nav2 nicht erreichbar) zählt als angenommen.
+        #expect(RoomDrivePolicy.outcome(
+            of: requested, baseline: idle, current: try k6bMissionStatus(state: "failed", activeCommand: active)
+        ) == .accepted)
+        // Die letzte, gleiche Fahrt ist noch als „fertig“ gemeldet: kein Beleg.
+        let previous = try k6bMissionStatus(state: "success", activeCommand: active)
+        #expect(RoomDrivePolicy.outcome(of: requested, baseline: previous, current: previous) == .waiting)
+        // Ablehnung nur, wenn sie neu ist.
+        #expect(RoomDrivePolicy.outcome(
+            of: requested,
+            baseline: idle,
+            current: try k6bMissionStatus(state: "idle", lastRejection: "NOT-AUS aktiv oder unbekannt - keine Raumfahrt")
+        ) == .rejected("NOT-AUS aktiv oder unbekannt - keine Raumfahrt"))
+        let rejectedBefore = try k6bMissionStatus(state: "idle", lastRejection: "Alt")
+        #expect(RoomDrivePolicy.outcome(
+            of: requested, baseline: rejectedBefore, current: rejectedBefore
+        ) == .waiting)
+        // Ein Auftrag ohne room_id (Reiter „Steuerung“) ist nicht unserer.
+        #expect(RoomDrivePolicy.outcome(
+            of: requested,
+            baseline: idle,
+            current: try k6bMissionStatus(state: "running", activeCommand: ["type": "go_to_room", "room": "Testraum"])
+        ) == .waiting)
+
+        let running = try k6bMissionStatus(state: "running", activeCommand: active)
+        #expect(RoomDrivePolicy.cancelOutcome(baseline: running, current: running) == .waiting)
+        #expect(RoomDrivePolicy.cancelOutcome(
+            baseline: running,
+            current: try k6bMissionStatus(state: "running", activeCommand: active, cancelPending: true)
+        ) == .accepted)
+        #expect(RoomDrivePolicy.cancelOutcome(
+            baseline: running, current: try k6bMissionStatus(state: "canceled", activeCommand: active)
+        ) == .accepted)
+        #expect(RoomDrivePolicy.cancelOutcome(
+            baseline: running,
+            current: try k6bMissionStatus(state: "running", activeCommand: active, lastRejection: "Abbruch wurde bereits angefordert")
+        ) == .rejected("Abbruch wurde bereits angefordert"))
+    }
+
+    @Test
+    func missionStatusLineIsShortAndWithoutDuplicates() throws {
+        #expect(RoomDrivePolicy.statusLine(nil, isFresh: false) == "Noch kein Missionsstatus.")
+        #expect(RoomDrivePolicy.statusLine(
+            try k6bMissionStatus(state: "idle", phase: "bereit", message: "Bereit"), isFresh: true
+        ) == "bereit")
+        #expect(RoomDrivePolicy.statusLine(
+            try k6bMissionStatus(
+                state: "running",
+                phase: "nav2_ziel_senden",
+                message: "Fahrt zu 'Testraum' wird gestartet."
+            ),
+            isFresh: true
+        ) == "läuft · nav2_ziel_senden · Fahrt zu 'Testraum' wird gestartet.")
+        #expect(RoomDrivePolicy.statusLine(
+            try k6bMissionStatus(state: "running", phase: "fahre_zum_raum", message: "Phase: fahre_zum_raum"),
+            isFresh: true
+        ) == "läuft · Phase: fahre_zum_raum")
+        #expect(RoomDrivePolicy.statusLine(
+            try k6bMissionStatus(state: "failed", phase: "fehler", message: "Nav2 hat das Raumziel abgelehnt."),
+            isFresh: false
+        ) == "Veraltet – fehlgeschlagen · fehler · Nav2 hat das Raumziel abgelehnt.")
+        #expect(RoomDrivePolicy.stateLabel("canceled") == "abgebrochen")
+        #expect(RoomDrivePolicy.stateLabel(nil) == "unbekannt")
+    }
+
+    // MARK: NOT-AUS im Reiter „Karte“
+
+    @Test
+    func mapEmergencyStopShowsButtonWheneverTheMapConnectionHeardTheEstop() {
+        // Empfänger auf der Kartenverbindung: Knopf, auch mit Kartierdienst.
+        #expect(MapEmergencyStopPolicy.presentation(
+            mapReceiverSeen: true, mappingServiceDetected: true, controlReceiverMissing: true
+        ) == .mapConnection)
+        #expect(MapEmergencyStopPolicy.presentation(
+            mapReceiverSeen: true, mappingServiceDetected: false, controlReceiverMissing: false
+        ) == .mapConnection)
+        // Sonst genau wie bisher.
+        #expect(MapEmergencyStopPolicy.presentation(
+            mapReceiverSeen: false, mappingServiceDetected: true, controlReceiverMissing: false
+        ) == .unavailableNotice)
+        #expect(MapEmergencyStopPolicy.presentation(
+            mapReceiverSeen: false, mappingServiceDetected: false, controlReceiverMissing: true
+        ) == .unavailableNotice)
+        #expect(MapEmergencyStopPolicy.presentation(
+            mapReceiverSeen: false, mappingServiceDetected: false, controlReceiverMissing: false
+        ) == .controlConnection)
+    }
+
+    @Test
+    func mapEmergencyStopReceiverIsForgottenOnlyAfterASilentNewConnection() {
+        let opened = Date(timeIntervalSinceReferenceDate: 9_000)
+        #expect(MapEmergencyStopPolicy.receiverForgetInterval == 5)
+        #expect(!MapEmergencyStopPolicy.shouldForgetReceiver(
+            receiverSeen: true, receiverOnConnection: false,
+            connectionOpenedAt: opened, now: opened.addingTimeInterval(4.9)
+        ))
+        #expect(MapEmergencyStopPolicy.shouldForgetReceiver(
+            receiverSeen: true, receiverOnConnection: false,
+            connectionOpenedAt: opened, now: opened.addingTimeInterval(5)
+        ))
+        // Ohne Verbindung bleibt er (Knopf gesperrt, „offline“).
+        #expect(!MapEmergencyStopPolicy.shouldForgetReceiver(
+            receiverSeen: true, receiverOnConnection: false,
+            connectionOpenedAt: nil, now: opened.addingTimeInterval(60)
+        ))
+        #expect(!MapEmergencyStopPolicy.shouldForgetReceiver(
+            receiverSeen: true, receiverOnConnection: true,
+            connectionOpenedAt: opened, now: opened.addingTimeInterval(60)
+        ))
+        #expect(!MapEmergencyStopPolicy.shouldForgetReceiver(
+            receiverSeen: false, receiverOnConnection: false,
+            connectionOpenedAt: opened, now: opened.addingTimeInterval(60)
+        ))
+    }
+
+    @Test
+    func mapEmergencyStopSendsOnlyWithReceiverAndNeverReleasesUnknownState() {
+        #expect(MapEmergencyStopPolicy.canSend(connectionUp: true, receiverOnConnection: true))
+        #expect(!MapEmergencyStopPolicy.canSend(connectionUp: true, receiverOnConnection: false))
+        #expect(!MapEmergencyStopPolicy.canSend(connectionUp: false, receiverOnConnection: true))
+        #expect(MapEmergencyStopPolicy.estopMaximumAge == 2.5)
+        #expect(MapEmergencyStopPolicy.requestConfirmationTimeout == 2.5)
+
+        // Dieselbe Regel wie im Reiter „Steuerung“: Auslösen immer,
+        // Freigeben nur bei frisch gemeldetem aktivem NOT-AUS.
+        #expect(EstopRequestPolicy.allows(requestedActive: true, telemetryIsFresh: false, currentActive: nil))
+        #expect(EstopRequestPolicy.allows(requestedActive: false, telemetryIsFresh: true, currentActive: true))
+        #expect(!EstopRequestPolicy.allows(requestedActive: false, telemetryIsFresh: false, currentActive: true))
+        #expect(!EstopRequestPolicy.allows(requestedActive: false, telemetryIsFresh: true, currentActive: nil))
+        #expect(!EstopRequestPolicy.allows(requestedActive: false, telemetryIsFresh: true, currentActive: false))
+
+        #expect(MapEmergencyStopPolicy.status(
+            connectionUp: false, receiverOnConnection: true, estopIsFresh: true, estopActive: false
+        ) == .offline)
+        #expect(MapEmergencyStopPolicy.status(
+            connectionUp: true, receiverOnConnection: false, estopIsFresh: false, estopActive: nil
+        ) == .waiting)
+        #expect(MapEmergencyStopPolicy.status(
+            connectionUp: true, receiverOnConnection: true, estopIsFresh: false, estopActive: nil
+        ) == .waiting)
+        #expect(MapEmergencyStopPolicy.status(
+            connectionUp: true, receiverOnConnection: true, estopIsFresh: true, estopActive: true
+        ) == .active)
+        #expect(MapEmergencyStopPolicy.status(
+            connectionUp: true, receiverOnConnection: true, estopIsFresh: true, estopActive: false
+        ) == .clear)
+        #expect(MapEmergencyStopStatus.offline.text == "Software-Not-Aus offline")
+        #expect(MapEmergencyStopStatus.clear.text == "Sicherheitsstatus frei")
+    }
+
+    // MARK: Hilfen K-6b
+
+    private func k6bPoseFrame(
+        x: Double,
+        y: Double,
+        yaw: Double,
+        frameID: String = "map",
+        topic: String = "/robot_map_manager/robot_pose",
+        quaternion: (Double, Double, Double, Double)? = nil
+    ) throws -> String {
+        let q = quaternion ?? (0, 0, sin(yaw / 2), cos(yaw / 2))
+        let object: [String: Any] = [
+            "op": "publish",
+            "topic": topic,
+            "msg": [
+                "header": [
+                    "stamp": ["sec": 123, "nanosec": 456_000_000],
+                    "frame_id": frameID
+                ],
+                "pose": [
+                    "position": ["x": x, "y": y, "z": 0.0],
+                    "orientation": ["x": q.0, "y": q.1, "z": q.2, "w": q.3]
+                ]
+            ]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        return try #require(String(data: data, encoding: .utf8))
+    }
+
+    /// 2 m × 2 m, 5 cm, Ursprung (0, 0); alle Zellen frei bis auf `cells`
+    /// (Spalte, Zeile, Wert).
+    private func k6bGridMap(cells changed: [(Int, Int, Int)] = []) throws -> RobotMapSnapshot {
+        var cells = [Int](repeating: 0, count: 40 * 40)
+        for (column, row, value) in changed {
+            cells[row * 40 + column] = value
+        }
+        return try RobotMapSnapshot(
+            width: 40,
+            height: 40,
+            resolution: 0.05,
+            origin: RobotMapOrigin(
+                positionX: 0, positionY: 0, positionZ: 0,
+                orientationX: 0, orientationY: 0, orientationZ: 0, orientationW: 1
+            ),
+            frameID: "map",
+            cells: cells
+        )
+    }
+
+    /// Raum, der über die Karte hinausreicht (für die Kartenrand-Fälle).
+    private func k6bRoomPolygon() -> [MapPoint] {
+        [
+            MapPoint(x: -1, y: -1),
+            MapPoint(x: 3, y: -1),
+            MapPoint(x: 3, y: 3),
+            MapPoint(x: -1, y: 3)
+        ]
+    }
+
+    private func k6bMissionStatusObject(
+        state: String,
+        phase: String = "bereit",
+        message: String = "Bereit",
+        activeCommand: [String: Any] = [:],
+        lastRejection: String = "",
+        cancelPending: Bool = false
+    ) -> [String: Any] {
+        [
+            "state": state,
+            "phase": phase,
+            "message": message,
+            "progress": 0.0,
+            "active_command": activeCommand,
+            "rooms": ["Testraum"],
+            "pick_and_place_rooms": [],
+            "targets": [],
+            "objects": [],
+            "offboard_available": NSNull(),
+            "cancel_pending": cancelPending,
+            "last_rejection": lastRejection,
+            "time": 1_765_000_000.25
+        ]
+    }
+
+    private func k6bMissionStatus(
+        state: String,
+        phase: String = "bereit",
+        message: String = "Bereit",
+        activeCommand: [String: Any] = [:],
+        lastRejection: String = "",
+        cancelPending: Bool = false
+    ) throws -> MissionStatus {
+        let data = try JSONSerialization.data(withJSONObject: k6bMissionStatusObject(
+            state: state,
+            phase: phase,
+            message: message,
+            activeCommand: activeCommand,
+            lastRejection: lastRejection,
+            cancelPending: cancelPending
+        ))
+        let status = try JSONDecoder().decode(MissionStatus.self, from: data)
+        #expect(status.isCompleteSnapshot)
+        return status
+    }
+
+    /// Alles bereit für „Hinfahren“.
+    private func k6bSignals() throws -> RoomDriveSignals {
+        RoomDriveSignals(
+            connectionUp: true,
+            estopActive: false,
+            estopIsFresh: true,
+            localizationReady: true,
+            missionStatus: try k6bMissionStatus(state: "idle"),
+            missionStatusIsFresh: true,
+            driveRequestPending: false,
+            cancelRequestPending: false
         )
     }
 }

@@ -32,12 +32,23 @@ struct RobotCommand: Codable, Equatable {
     let object: String?
     let room: String?
     let target: String?
+    /// Raum-ID aus dem Raumspeicher. Nur der Raumauftrag aus dem Reiter
+    /// „Karte“ trägt sie (`go_to_room` mit `room` und `room_id`); der
+    /// mission_manager verlangt dann, dass Name und ID zum selben Raum gehören.
+    let roomID: String?
 
-    init(type: String, object: String? = nil, room: String? = nil, target: String? = nil) {
+    init(
+        type: String,
+        object: String? = nil,
+        room: String? = nil,
+        target: String? = nil,
+        roomID: String? = nil
+    ) {
         self.type = type
         self.object = object
         self.room = room
         self.target = target
+        self.roomID = roomID
     }
 
     var description: String {
@@ -66,6 +77,7 @@ struct RobotCommand: Codable, Equatable {
         case object
         case room
         case target
+        case roomID = "room_id"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -74,6 +86,7 @@ struct RobotCommand: Codable, Equatable {
         try container.encodeIfPresent(object, forKey: .object)
         try container.encodeIfPresent(room, forKey: .room)
         try container.encodeIfPresent(target, forKey: .target)
+        try container.encodeIfPresent(roomID, forKey: .roomID)
     }
 }
 

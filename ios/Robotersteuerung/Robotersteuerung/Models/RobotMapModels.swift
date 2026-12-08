@@ -193,14 +193,7 @@ struct RobotMapSnapshot: Sendable, Equatable, Codable {
             throw RobotMapValidationError.invalidOrigin
         }
 
-        let cleanedFrameID = frameID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let frameBytes = Data(cleanedFrameID.utf8)
-        guard !cleanedFrameID.isEmpty,
-              cleanedFrameID.unicodeScalars.count <= 128,
-              frameBytes.count <= Int(UInt16.max),
-              cleanedFrameID.unicodeScalars.allSatisfy({ scalar in
-                  scalar.value >= 0x20 && scalar.value != 0x7F
-              }) else {
+        guard let cleanedFrameID = Self.validatedFrameID(frameID) else {
             throw RobotMapValidationError.invalidFrameID
         }
         guard cells.count == cellCount else {
@@ -228,6 +221,23 @@ struct RobotMapSnapshot: Sendable, Equatable, Codable {
             origin: origin,
             cells: self.cells
         )
+    }
+
+    /// Getrimmte ROS-Frame-ID nach den Regeln des Backends (nicht leer,
+    /// höchstens 128 Unicode-Zeichen, keine Steuerzeichen) oder `nil`.
+    /// Gilt für die Karte und für die Position von Amadeus.
+    static func validatedFrameID(_ frameID: String) -> String? {
+        let cleanedFrameID = frameID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let frameBytes = Data(cleanedFrameID.utf8)
+        guard !cleanedFrameID.isEmpty,
+              cleanedFrameID.unicodeScalars.count <= 128,
+              frameBytes.count <= Int(UInt16.max),
+              cleanedFrameID.unicodeScalars.allSatisfy({ scalar in
+                  scalar.value >= 0x20 && scalar.value != 0x7F
+              }) else {
+            return nil
+        }
+        return cleanedFrameID
     }
 
     /// Liefert RGBA8888-Pixel in Bildkoordinaten (erste Zeile oben).
@@ -1050,6 +1060,22 @@ struct RobotMapViewportTransform: Equatable, Sendable {
             y: map.origin.positionY + mapSine * localX + mapCosine * localY
         )
     }
+
+    /// Bildschirmrichtung (Einheitsvektor, y nach unten) einer Blickrichtung
+    /// `yaw` im map-Frame an `point`. Berechnet mit derselben
+    /// `screenPoint(for:)` wie alle Overlays, also mit Kartenursprung,
+    /// Spiegelung, Zoom, Verschieben und Drehen. `nil` bei ungültigen Werten.
+    func screenDirection(at point: MapPoint, yaw: Double) -> ViewportPoint? {
+        guard point.isFinite, yaw.isFinite else { return nil }
+        let ahead = MapPoint(x: point.x + cos(yaw), y: point.y + sin(yaw))
+        let start = screenPoint(for: point)
+        let end = screenPoint(for: ahead)
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let length = (dx * dx + dy * dy).squareRoot()
+        guard length.isFinite, length > 1e-9 else { return nil }
+        return ViewportPoint(x: dx / length, y: dy / length)
+    }
 }
 
 private extension RobotMapOrigin {
@@ -1315,5 +1341,676 @@ enum MappingServiceClientPolicy {
             return nil
         }
         return answer
+    }
+}
+
+// MARK: - K-6b: Amadeus auf der Karte, Fahrziele, Raumfahrt, NOT-AUS
+//
+// Reine, testbare Regeln für den Reiter „Karte“. Der Controller führt nur
+// Netzwerk-I/O und Zustandsveröffentlichung aus; die Ansicht zeichnet nur.
+// Im Raumfahrt-Betrieb (app_modus „raumfahrt“) liefert die begrenzte
+// Verbindung robot_pose, /localization/ready, /safety/estop und
+// /mission_manager/status_json und nimmt /safety/estop_request und
+// /mission_manager/command_json an. In der Handkartierung kommt davon nur
+// robot_pose an; die übrigen Abos lehnt rosbridge still ab.
+
+/// Winkel im Bogenmaß.
+enum MapAngle {
+    /// Auf [-π, π] gebracht; `nil` für nicht endliche Werte. Werte im
+    /// Bereich bleiben bitgenau erhalten.
+    static func normalized(_ radians: Double) -> Double? {
+        guard radians.isFinite else { return nil }
+        if (-Double.pi...Double.pi).contains(radians) {
+            return radians
+        }
+        let wrapped = radians.remainder(dividingBy: 2 * Double.pi)
+        return min(Double.pi, max(-Double.pi, wrapped))
+    }
+}
+
+enum RobotPoseValidationError: Error, Equatable, Sendable {
+    case invalidPose
+    case invalidFrameID
+}
+
+/// Position und Blickrichtung von Amadeus aus `/robot_map_manager/robot_pose`
+/// (geometry_msgs/PoseStamped im Frame der Karte). Geprüft wie der
+/// Kartenursprung: endliche Werte und ein endliches Einheitsquaternion
+/// (Toleranz 1e-3); die Frame-ID nach denselben Regeln wie bei der Karte.
+struct RobotPose: Equatable, Sendable {
+    let position: MapPoint
+    /// Blickrichtung im map-Frame, [-π, π].
+    let yaw: Double
+    let frameID: String
+
+    init(
+        positionX: Double,
+        positionY: Double,
+        positionZ: Double,
+        orientationX: Double,
+        orientationY: Double,
+        orientationZ: Double,
+        orientationW: Double,
+        frameID: String
+    ) throws {
+        let pose = RobotMapOrigin(
+            positionX: positionX,
+            positionY: positionY,
+            positionZ: positionZ,
+            orientationX: orientationX,
+            orientationY: orientationY,
+            orientationZ: orientationZ,
+            orientationW: orientationW
+        )
+        guard pose.isValid, let yaw = MapAngle.normalized(pose.yaw) else {
+            throw RobotPoseValidationError.invalidPose
+        }
+        guard let cleanFrameID = RobotMapSnapshot.validatedFrameID(frameID) else {
+            throw RobotPoseValidationError.invalidFrameID
+        }
+        self.position = MapPoint(x: positionX, y: positionY)
+        self.yaw = yaw
+        self.frameID = cleanFrameID
+    }
+}
+
+/// Wie sicher der angezeigte Standort ist (aus `/localization/ready`).
+enum RobotPoseConfirmation: Equatable, Sendable {
+    /// Frisches `true`: Amadeus hat sich auf der Karte wiedergefunden.
+    case confirmed
+    /// Frisches `false`: Standort noch nicht bestätigt.
+    case notConfirmed
+    /// Kein frischer Wert (in der Handkartierung lehnt rosbridge das Thema ab).
+    case unknown
+
+    var caption: String {
+        switch self {
+        case .confirmed:
+            return "Standort bestätigt"
+        case .notConfirmed:
+            return "Standort noch nicht bestätigt"
+        case .unknown:
+            return "Position"
+        }
+    }
+}
+
+/// Was die Karte für Amadeus zeigt.
+enum RobotPoseMarkerState: Equatable, Sendable {
+    /// Keine frische Position im Frame der Live-Karte: nichts zeigen.
+    case hidden
+    /// Frische Position außerhalb der Karte: kein Punkt, nur der Hinweis.
+    case outsideMap(RobotPoseConfirmation)
+    /// Punkt mit Blickrichtung.
+    case visible(RobotPose, RobotPoseConfirmation)
+
+    var caption: String? {
+        switch self {
+        case .hidden:
+            return nil
+        case .outsideMap:
+            return "Position außerhalb der Karte"
+        case let .visible(_, confirmation):
+            return confirmation.caption
+        }
+    }
+}
+
+/// Fahrziel aus der Position von Amadeus („Hier, wo Amadeus steht“).
+enum RobotPoseGoalDecision: Equatable, Sendable {
+    /// Position verwendbar. `confirmed == false`: ohne Standortbestätigung
+    /// (Thema nicht verfügbar); nur nach ausdrücklicher Warnung setzen.
+    case available(x: Double, y: Double, yaw: Double, confirmed: Bool)
+    case blocked(String)
+}
+
+/// Frische und Anzeige der Live-Signale auf der Kartenverbindung. Frisch
+/// heißt: nach der Uhr der App vor höchstens der jeweiligen Frist empfangen.
+enum RobotLiveSignalPolicy {
+    /// Höchstes Alter der Position (Quelle 5 Hz, Drossel 200 ms).
+    static let poseMaximumAge: TimeInterval = 1.5
+    /// Höchstes Alter von `/localization/ready` (Quelle 5 Hz).
+    static let localizationReadyMaximumAge: TimeInterval = 1.5
+    /// Takt, in dem der Controller die Frische neu bewertet.
+    static let refreshIntervalNanoseconds: UInt64 = 250_000_000
+
+    static func isFresh(receivedAt: Date?, now: Date, maximumAge: TimeInterval) -> Bool {
+        guard let receivedAt else { return false }
+        let age = now.timeIntervalSince(receivedAt)
+        return age >= 0 && age <= maximumAge
+    }
+
+    /// Wert von `/localization/ready`, solange er frisch ist; sonst `nil`.
+    static func freshLocalizationReady(value: Bool?, receivedAt: Date?, now: Date) -> Bool? {
+        guard let value,
+              isFresh(receivedAt: receivedAt, now: now, maximumAge: localizationReadyMaximumAge) else {
+            return nil
+        }
+        return value
+    }
+
+    static func confirmation(freshLocalizationReady: Bool?) -> RobotPoseConfirmation {
+        switch freshLocalizationReady {
+        case .some(true):
+            return .confirmed
+        case .some(false):
+            return .notConfirmed
+        case .none:
+            return .unknown
+        }
+    }
+
+    /// Der Frame der Position muss der Frame der angezeigten Karte sein;
+    /// trägt die Karte keinen, gilt „map“.
+    static func frameMatches(poseFrameID: String, mapFrameID: String) -> Bool {
+        let expected = mapFrameID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return poseFrameID == (expected.isEmpty ? "map" : expected)
+    }
+
+    /// Punkt nur bei live empfangener Karte, frischer Position und passendem
+    /// Frame; nie ein veralteter Punkt.
+    static func markerState(
+        pose: RobotPose?,
+        poseReceivedAt: Date?,
+        map: RobotMapSnapshot?,
+        mapIsLive: Bool,
+        localizationReady: Bool?,
+        localizationReadyReceivedAt: Date?,
+        now: Date
+    ) -> RobotPoseMarkerState {
+        guard mapIsLive, let pose, let map,
+              isFresh(receivedAt: poseReceivedAt, now: now, maximumAge: poseMaximumAge),
+              frameMatches(poseFrameID: pose.frameID, mapFrameID: map.frameID) else {
+            return .hidden
+        }
+        let poseConfirmation = Self.confirmation(
+            freshLocalizationReady: Self.freshLocalizationReady(
+                value: localizationReady,
+                receivedAt: localizationReadyReceivedAt,
+                now: now
+            )
+        )
+        guard map.contains(pose.position) else {
+            return .outsideMap(poseConfirmation)
+        }
+        return .visible(pose, poseConfirmation)
+    }
+
+    /// „Hier, wo Amadeus steht“: nur mit sichtbarem Punkt. Ist die
+    /// Standortfreigabe zu erwarten (Thema auf dieser Verbindung gesehen oder
+    /// Raumfahrt-Betrieb), braucht es ein frisches `true`. Ohne das Thema
+    /// (Handkartierung) ist die Position nur mit Warnung verwendbar.
+    static func goalFromRobotPose(
+        marker: RobotPoseMarkerState,
+        localizationExpected: Bool
+    ) -> RobotPoseGoalDecision {
+        switch marker {
+        case .hidden:
+            return .blocked("Keine aktuelle Position von Amadeus.")
+        case .outsideMap:
+            return .blocked("Die Position von Amadeus liegt außerhalb der Karte.")
+        case let .visible(pose, confirmation):
+            switch confirmation {
+            case .confirmed:
+                return .available(
+                    x: pose.position.x,
+                    y: pose.position.y,
+                    yaw: pose.yaw,
+                    confirmed: true
+                )
+            case .notConfirmed:
+                return .blocked(
+                    "Standort noch nicht bestätigt. Warten, bis Amadeus sich wiedergefunden hat."
+                )
+            case .unknown:
+                guard !localizationExpected else {
+                    return .blocked("Keine aktuelle Standortbestätigung von Amadeus.")
+                }
+                return .available(
+                    x: pose.position.x,
+                    y: pose.position.y,
+                    yaw: pose.yaw,
+                    confirmed: false
+                )
+            }
+        }
+    }
+}
+
+/// Freiraum um einen Punkt der Karte.
+enum NavigationGoalClearance: Equatable, Sendable {
+    case free
+    case occupiedCellNearby
+    /// Unbekannte Zelle (-1) oder Fläche außerhalb der Karte in der Nähe.
+    case unknownCellNearby
+}
+
+extension RobotMapSnapshot {
+    /// Kartenpunkt (map-Frame) in Metern entlang der Kartenachsen, gemessen
+    /// von der Ecke der Zelle (0, 0), dem Ursprung des OccupancyGrid.
+    func gridMeters(for point: MapPoint) -> (x: Double, y: Double) {
+        let dx = point.x - origin.positionX
+        let dy = point.y - origin.positionY
+        let cosine = cos(origin.yaw)
+        let sine = sin(origin.yaw)
+        return (cosine * dx + sine * dy, -sine * dx + cosine * dy)
+    }
+
+    /// Liegt der Punkt im Kartenrechteck? Gleiche Toleranz wie die
+    /// Prüfung der Raumbeschriftungen gegen die Kartenreferenz.
+    func contains(_ point: MapPoint) -> Bool {
+        guard point.isFinite else { return false }
+        let local = gridMeters(for: point)
+        let epsilon = max(resolution * 1e-6, 1e-9)
+        return local.x >= -epsilon && local.y >= -epsilon &&
+            local.x <= Double(width) * resolution + epsilon &&
+            local.y <= Double(height) * resolution + epsilon
+    }
+
+    /// Prüft jede Zelle, deren Fläche näher als `radius` am Punkt liegt.
+    /// Belegt ab `occupiedThreshold`; unbekannte Zellen (-1) und Flächen
+    /// außerhalb der Karte gelten nicht als frei.
+    func clearance(
+        around point: MapPoint,
+        radius: Double,
+        occupiedThreshold: Int
+    ) -> NavigationGoalClearance {
+        guard contains(point), radius.isFinite, radius >= 0,
+              2 * radius / resolution <= 4_000 else {
+            return .unknownCellNearby
+        }
+        let local = gridMeters(for: point)
+        let firstColumn = Int(((local.x - radius) / resolution).rounded(.down))
+        let lastColumn = Int(((local.x + radius) / resolution).rounded(.down))
+        let firstRow = Int(((local.y - radius) / resolution).rounded(.down))
+        let lastRow = Int(((local.y + radius) / resolution).rounded(.down))
+        let radiusSquared = radius * radius
+        var unknownNearby = false
+
+        for row in firstRow...lastRow {
+            let cellMinimumY = Double(row) * resolution
+            let dy = max(cellMinimumY - local.y, 0, local.y - (cellMinimumY + resolution))
+            for column in firstColumn...lastColumn {
+                let cellMinimumX = Double(column) * resolution
+                let dx = max(cellMinimumX - local.x, 0, local.x - (cellMinimumX + resolution))
+                guard dx * dx + dy * dy < radiusSquared else { continue }
+                guard column >= 0, column < width, row >= 0, row < height else {
+                    unknownNearby = true
+                    continue
+                }
+                let value = Int(cells[row * width + column])
+                if value >= occupiedThreshold {
+                    return .occupiedCellNearby
+                }
+                if value < 0 {
+                    unknownNearby = true
+                }
+            }
+        }
+        return unknownNearby ? .unknownCellNearby : .free
+    }
+}
+
+enum NavigationGoalProblem: Error, LocalizedError, Equatable, Sendable {
+    case mapUnavailable
+    case roomUnavailable
+    case notFinite
+    case outsideRoom
+    case outsideMap
+    case tooCloseToObstacle
+    case tooCloseToUnknown
+
+    var errorDescription: String? {
+        switch self {
+        case .mapUnavailable:
+            return "Keine aktuelle Karte."
+        case .roomUnavailable:
+            return "Der Raum ist gerade nicht bearbeitbar."
+        case .notFinite:
+            return "Das Fahrziel enthält ungültige Werte."
+        case .outsideRoom:
+            return "Das Fahrziel muss innerhalb des Raums liegen."
+        case .outsideMap:
+            return "Das Fahrziel liegt außerhalb der Karte."
+        case .tooCloseToObstacle:
+            return "Zu nah an Wand oder Möbel (mindestens 45 cm frei)"
+        case .tooCloseToUnknown:
+            return "Zu nah an unbekannter Fläche (mindestens 45 cm frei)"
+        }
+    }
+}
+
+/// Prüfung eines Fahrziels in der App, bevor es gesendet wird. Der
+/// Raumspeicher prüft danach selbst noch einmal (endlich, Blickrichtung in
+/// [-π, π], in der Karte, strikt im Raum); den Freiraum prüft nur die App.
+enum NavigationGoalPolicy {
+    /// Freiraum, den die App um ein Fahrziel verlangt.
+    static let minimumClearanceMeters = 0.45
+    /// Ab diesem Belegungswert gilt eine Zelle als Wand oder Möbel.
+    static let occupiedThreshold = 65
+
+    static func validatedGoal(
+        x: Double,
+        y: Double,
+        yaw: Double,
+        roomPolygon: [MapPoint],
+        map: RobotMapSnapshot
+    ) -> Result<SemanticNavigationGoal, NavigationGoalProblem> {
+        guard x.isFinite, y.isFinite, let normalizedYaw = MapAngle.normalized(yaw) else {
+            return .failure(.notFinite)
+        }
+        let point = MapPoint(x: x, y: y)
+        guard SemanticGeometry.strictlyContains(point, in: roomPolygon) else {
+            return .failure(.outsideRoom)
+        }
+        guard map.contains(point) else {
+            return .failure(.outsideMap)
+        }
+        switch map.clearance(
+            around: point,
+            radius: minimumClearanceMeters,
+            occupiedThreshold: occupiedThreshold
+        ) {
+        case .free:
+            return .success(SemanticNavigationGoal(x: x, y: y, yaw: normalizedYaw))
+        case .occupiedCellNearby:
+            return .failure(.tooCloseToObstacle)
+        case .unknownCellNearby:
+            return .failure(.tooCloseToUnknown)
+        }
+    }
+
+    /// Derselbe Raum (gleiche ID, gleicher Name, gleiche Farbe und Fläche)
+    /// mit neuem oder ohne Fahrziel. `upsert_room` mit dieser ID ersetzt den
+    /// gespeicherten Raum (Ereignis `room_updated`); ohne Fahrziel fehlt
+    /// `navigation_goal` im Befehl, der Raum hat danach keins mehr.
+    static func room(
+        _ room: SemanticRoom,
+        withGoal goal: SemanticNavigationGoal?
+    ) throws -> SemanticRoom {
+        try SemanticRoom(
+            id: room.id,
+            name: room.name,
+            color: room.color,
+            polygon: room.polygon,
+            navigationGoal: goal
+        )
+    }
+}
+
+/// Signale für die Raumfahrt-Knöpfe (Momentaufnahme des Controllers).
+struct RoomDriveSignals: Equatable {
+    var connectionUp: Bool
+    /// `nil`: unbekannt oder veraltet.
+    var estopActive: Bool?
+    var estopIsFresh: Bool
+    /// Wert von `/localization/ready`, nur solange frisch; sonst `nil`.
+    var localizationReady: Bool?
+    var missionStatus: MissionStatus?
+    var missionStatusIsFresh: Bool
+    var driveRequestPending: Bool
+    var cancelRequestPending: Bool
+}
+
+/// Ergebnis einer eigenen Anfrage an den mission_manager, gelesen aus
+/// `status_json` (dort gibt es keine request_id).
+enum MissionRequestOutcome: Equatable, Sendable {
+    case waiting
+    case accepted
+    case rejected(String)
+}
+
+/// Reine Regeln für „Hinfahren“ und „Fahrt abbrechen“ im Reiter „Karte“.
+/// Wie im Reiter „Steuerung“: Ein gesendeter Frame ist keine Bestätigung,
+/// Annahme und Ablehnung kommen nur über `status_json`, und nichts wird
+/// automatisch wiederholt.
+enum RoomDrivePolicy {
+    static let missionStatusMaximumAge: TimeInterval = 2.5
+    static let confirmationTimeout: TimeInterval = 2.5
+    static let idleStates: Set<String> = ["idle", "success", "failed", "canceled"]
+    static let finishedStates: Set<String> = ["success", "failed", "canceled"]
+
+    /// `{"type":"go_to_room","room":<Name>,"room_id":<ID>}`; nur für Räume
+    /// mit Fahrziel.
+    static func goToRoomCommand(for room: SemanticRoom) -> RobotCommand? {
+        guard room.navigationGoal != nil else { return nil }
+        return RobotCommand(type: "go_to_room", room: room.name, roomID: room.id)
+    }
+
+    /// `{"type":"cancel"}`
+    static var cancelCommand: RobotCommand {
+        RobotCommand(type: "cancel")
+    }
+
+    /// Warum „Hinfahren“ gesperrt ist, oder `nil`. Mit `room == nil` nur die
+    /// allgemeinen Bedingungen: verbunden, NOT-AUS frisch und frei, Standort
+    /// frisch bestätigt, frischer Missionsstatus ohne laufende Mission, keine
+    /// eigene Anfrage offen.
+    static func blockingReason(_ signals: RoomDriveSignals, room: SemanticRoom?) -> String? {
+        guard signals.connectionUp else {
+            return "Keine Verbindung zu Amadeus."
+        }
+        guard signals.estopIsFresh, let estopActive = signals.estopActive else {
+            return "NOT-AUS-Zustand unbekannt."
+        }
+        guard !estopActive else {
+            return "NOT-AUS ist aktiv."
+        }
+        guard signals.localizationReady == true else {
+            return "Standort nicht bestätigt."
+        }
+        guard signals.missionStatusIsFresh, let status = signals.missionStatus else {
+            return "Kein aktueller Missionsstatus."
+        }
+        guard !signals.cancelRequestPending, status.cancelPending != true else {
+            return "Abbruch läuft."
+        }
+        guard idleStates.contains(status.state ?? "") else {
+            return "Eine Fahrt läuft."
+        }
+        guard !signals.driveRequestPending else {
+            return "Auftrag gesendet – warte auf Bestätigung."
+        }
+        if let room, room.navigationGoal == nil {
+            return "„\(room.name)“ hat kein Fahrziel."
+        }
+        return nil
+    }
+
+    static func canDrive(_ signals: RoomDriveSignals, to room: SemanticRoom) -> Bool {
+        blockingReason(signals, room: room) == nil
+    }
+
+    /// „Fahrt abbrechen“: verbunden, der letzte Status (auch ein veralteter)
+    /// meldet eine laufende Mission, und kein Abbruch ist offen.
+    static func canCancel(_ signals: RoomDriveSignals) -> Bool {
+        guard signals.connectionUp, let status = signals.missionStatus else { return false }
+        return status.state == "running" &&
+            status.cancelPending != true &&
+            !signals.cancelRequestPending
+    }
+
+    /// Angenommen ist der Auftrag, wenn der Status ihn als aktiven Auftrag
+    /// laufen lässt oder ihn neu beendet meldet (nicht schon vor dem Senden
+    /// so gemeldet); abgelehnt bei einer neuen Ablehnung.
+    static func outcome(
+        of requested: RobotCommand,
+        baseline: MissionStatus?,
+        current: MissionStatus
+    ) -> MissionRequestOutcome {
+        if let rejection = newRejection(baseline: baseline, current: current) {
+            return .rejected(rejection)
+        }
+        guard current.activeCommand == requested, let state = current.state else {
+            return .waiting
+        }
+        if state == "running" {
+            return .accepted
+        }
+        if finishedStates.contains(state),
+           !(baseline?.activeCommand == requested && baseline?.state == state) {
+            return .accepted
+        }
+        return .waiting
+    }
+
+    /// Abbruch: angenommen, sobald der Status ihn meldet oder keine Mission
+    /// mehr läuft; abgelehnt bei einer neuen Ablehnung.
+    static func cancelOutcome(
+        baseline: MissionStatus?,
+        current: MissionStatus
+    ) -> MissionRequestOutcome {
+        if current.cancelPending == true {
+            return .accepted
+        }
+        if let state = current.state, state != "running" {
+            return .accepted
+        }
+        if let rejection = newRejection(baseline: baseline, current: current) {
+            return .rejected(rejection)
+        }
+        return .waiting
+    }
+
+    static func stateLabel(_ state: String?) -> String {
+        switch state {
+        case "idle":
+            return "bereit"
+        case "running":
+            return "läuft"
+        case "success":
+            return "fertig"
+        case "failed":
+            return "fehlgeschlagen"
+        case "canceled":
+            return "abgebrochen"
+        default:
+            return state ?? "unbekannt"
+        }
+    }
+
+    /// Eine Zeile aus Zustand, Phase und Meldung, ohne Doppelungen.
+    static func statusLine(_ status: MissionStatus?, isFresh: Bool) -> String {
+        guard let status else {
+            return "Noch kein Missionsstatus."
+        }
+        let label = stateLabel(status.state)
+        let message = (status.message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let phase = (status.phase ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts = [label]
+        if !phase.isEmpty,
+           !label.localizedCaseInsensitiveContains(phase),
+           !message.localizedCaseInsensitiveContains(phase) {
+            parts.append(phase)
+        }
+        if !message.isEmpty, message.caseInsensitiveCompare(label) != .orderedSame {
+            parts.append(message)
+        }
+        let line = parts.joined(separator: " · ")
+        return isFresh ? line : "Veraltet – " + line
+    }
+
+    private static func newRejection(
+        baseline: MissionStatus?,
+        current: MissionStatus
+    ) -> String? {
+        let rejection = (current.lastRejection ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let previous = (baseline?.lastRejection ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rejection.isEmpty, rejection != previous else { return nil }
+        return rejection
+    }
+}
+
+/// Was der Reiter „Karte“ an der Stelle des NOT-AUS zeigt.
+enum MapEmergencyStopPresentation: Equatable, Sendable {
+    /// NOT-AUS-Knopf über die Kartenverbindung (dort hat sich `/safety/estop`
+    /// gemeldet), gleich ob der Kartierdienst läuft.
+    case mapConnection
+    /// Wie bisher: Knopf über die Steuerverbindung (Reiter „Steuerung“).
+    case controlConnection
+    /// Wie bisher: Hinweis, dass der Knopf hier nicht wirkt (Handkartierung).
+    case unavailableNotice
+}
+
+/// Zeile unter dem NOT-AUS-Knopf der Kartenverbindung.
+enum MapEmergencyStopStatus: Equatable, Sendable {
+    case offline
+    case waiting
+    case active
+    case clear
+
+    var text: String {
+        switch self {
+        case .offline:
+            return "Software-Not-Aus offline"
+        case .waiting:
+            return "Warte auf Sicherheitsstatus"
+        case .active:
+            return "Software-Not-Aus ist aktiv"
+        case .clear:
+            return "Sicherheitsstatus frei"
+        }
+    }
+}
+
+/// NOT-AUS im Reiter „Karte“. Auslösen (`true`) geht immer, solange der
+/// Sicherheitsknoten auf dieser Verbindung empfangen wurde; Freigeben
+/// (`false`) nur nach Bestätigung und nur bei frisch gemeldetem aktivem
+/// NOT-AUS (`EstopRequestPolicy`). Die App gibt nie selbst frei.
+enum MapEmergencyStopPolicy {
+    /// Wie im Reiter „Steuerung“ (safety_monitor sendet alle 0,2 s).
+    static let estopMaximumAge: TimeInterval = 2.5
+    static let requestConfirmationTimeout: TimeInterval = 2.5
+    /// Meldet sich `/safety/estop` auf einer neu geöffneten Kartenverbindung
+    /// so lange nicht, gilt der Empfänger als weg (z. B. Handkartierung).
+    static let receiverForgetInterval: TimeInterval = 5
+
+    /// Knopf, sobald sich der NOT-AUS auf der Kartenverbindung gemeldet hat
+    /// (gleich ob der Kartierdienst läuft); sonst genau wie bisher.
+    static func presentation(
+        mapReceiverSeen: Bool,
+        mappingServiceDetected: Bool,
+        controlReceiverMissing: Bool
+    ) -> MapEmergencyStopPresentation {
+        if mapReceiverSeen {
+            return .mapConnection
+        }
+        if mappingServiceDetected || controlReceiverMissing {
+            return .unavailableNotice
+        }
+        return .controlConnection
+    }
+
+    /// Der gemerkte Empfänger erlischt erst, wenn eine neu geöffnete
+    /// Verbindung `receiverForgetInterval` lang keinen NOT-AUS-Zustand
+    /// geliefert hat. Ohne Verbindung bleibt er (Knopf gesperrt, „offline“).
+    static func shouldForgetReceiver(
+        receiverSeen: Bool,
+        receiverOnConnection: Bool,
+        connectionOpenedAt: Date?,
+        now: Date
+    ) -> Bool {
+        guard receiverSeen, !receiverOnConnection, let connectionOpenedAt else {
+            return false
+        }
+        return now.timeIntervalSince(connectionOpenedAt) >= receiverForgetInterval
+    }
+
+    /// Bedienbar nur auf einer Verbindung, auf der sich der NOT-AUS gemeldet hat.
+    static func canSend(connectionUp: Bool, receiverOnConnection: Bool) -> Bool {
+        connectionUp && receiverOnConnection
+    }
+
+    static func status(
+        connectionUp: Bool,
+        receiverOnConnection: Bool,
+        estopIsFresh: Bool,
+        estopActive: Bool?
+    ) -> MapEmergencyStopStatus {
+        guard connectionUp else { return .offline }
+        guard receiverOnConnection, estopIsFresh, let estopActive else { return .waiting }
+        return estopActive ? .active : .clear
     }
 }

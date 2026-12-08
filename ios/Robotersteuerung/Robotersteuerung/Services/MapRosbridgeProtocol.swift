@@ -7,6 +7,8 @@ enum MapRosbridgeProtocolError: Error, LocalizedError, Sendable, Equatable {
     case invalidSemanticMapStatus
     case invalidMappingServiceStatus
     case invalidCommand
+    case invalidRobotPose
+    case invalidLocalizationReady
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +24,10 @@ enum MapRosbridgeProtocolError: Error, LocalizedError, Sendable, Equatable {
             return "Der Status des Kartierdienstes ist unvollständig oder ungültig."
         case .invalidCommand:
             return "Der Kartenbefehl enthält ungültige Werte."
+        case .invalidRobotPose:
+            return "Die Position von Amadeus ist unvollständig oder ungültig."
+        case .invalidLocalizationReady:
+            return "Die Standortbestätigung /localization/ready ist kein Wahrheitswert."
         }
     }
 }
@@ -41,6 +47,25 @@ enum MapRosbridgeProtocol {
     static let mappingServiceStatusTopic = "/kartierdienst/status_json"
     static let mappingServiceStatusSubscriptionID = "amadeus-kartierdienst-status"
     static let mappingServiceCommandTopic = "/kartierdienst/command_json"
+    // K-6b (Raumfahrt): Position, Standortbestätigung, NOT-AUS und
+    // Raumauftrag laufen über dieselbe Kartenverbindung. Im Raumfahrt-Betrieb
+    // lässt die begrenzte Verbindung diese Themen durch, in der Handkartierung
+    // nur robot_pose. Abgelehnte Abos und Ankündigungen übergeht rosbridge
+    // still (nur ein Eintrag im Protokoll am Jetson); Karte und Räume
+    // arbeiten weiter. NOT-AUS und Raumauftrag verwenden dieselben Themen und
+    // dieselbe Kodierung wie der Reiter „Steuerung“ (RosbridgeProtocol).
+    static let robotPoseTopic = "/robot_map_manager/robot_pose"
+    static let robotPoseSubscriptionID = "amadeus-robot-pose"
+    /// rosbridge sendet die Position höchstens alle 200 ms (Quelle 5 Hz).
+    static let robotPoseThrottleMilliseconds = 200
+    static let localizationReadyTopic = "/localization/ready"
+    static let localizationReadySubscriptionID = "amadeus-localization-ready"
+    static let estopTopic = RosbridgeTopics.estop
+    static let estopSubscriptionID = "amadeus-map-estop"
+    static let estopRequestTopic = RosbridgeTopics.estopRequest
+    static let missionStatusTopic = RosbridgeTopics.status
+    static let missionStatusSubscriptionID = "amadeus-map-mission-status"
+    static let missionCommandTopic = RosbridgeTopics.command
 
     // Alte Namen bleiben für bestehende Test- und Aufrufstellen kompatibel.
     static let topic = mapTopic
@@ -114,6 +139,51 @@ enum MapRosbridgeProtocol {
                 type: "std_msgs/String",
                 throttleRate: nil,
                 queueLength: 1
+            )),
+            // NOT-AUS zuerst: Der Sender soll längst angemeldet sein, wenn der
+            // Knopf gedrückt wird (sonst kann ROS die erste Nachricht eines
+            // eben erst angelegten Senders verlieren).
+            try encode(AdvertiseFrame(
+                op: "advertise",
+                topic: estopRequestTopic,
+                type: "std_msgs/Bool"
+            )),
+            try encode(SubscribeFrame(
+                op: "subscribe",
+                id: estopSubscriptionID,
+                topic: estopTopic,
+                type: "std_msgs/Bool",
+                throttleRate: nil,
+                queueLength: 1
+            )),
+            try encode(SubscribeFrame(
+                op: "subscribe",
+                id: robotPoseSubscriptionID,
+                topic: robotPoseTopic,
+                type: "geometry_msgs/PoseStamped",
+                throttleRate: robotPoseThrottleMilliseconds,
+                queueLength: 1
+            )),
+            try encode(SubscribeFrame(
+                op: "subscribe",
+                id: localizationReadySubscriptionID,
+                topic: localizationReadyTopic,
+                type: "std_msgs/Bool",
+                throttleRate: nil,
+                queueLength: 1
+            )),
+            try encode(AdvertiseFrame(
+                op: "advertise",
+                topic: missionCommandTopic,
+                type: "std_msgs/String"
+            )),
+            try encode(SubscribeFrame(
+                op: "subscribe",
+                id: missionStatusSubscriptionID,
+                topic: missionStatusTopic,
+                type: "std_msgs/String",
+                throttleRate: nil,
+                queueLength: 1
             ))
         ]
     }
@@ -147,6 +217,34 @@ enum MapRosbridgeProtocol {
             try encode(UnadvertiseFrame(
                 op: "unadvertise",
                 topic: mappingServiceCommandTopic
+            )),
+            try encode(UnsubscribeFrame(
+                op: "unsubscribe",
+                id: estopSubscriptionID,
+                topic: estopTopic
+            )),
+            try encode(UnadvertiseFrame(
+                op: "unadvertise",
+                topic: estopRequestTopic
+            )),
+            try encode(UnsubscribeFrame(
+                op: "unsubscribe",
+                id: robotPoseSubscriptionID,
+                topic: robotPoseTopic
+            )),
+            try encode(UnsubscribeFrame(
+                op: "unsubscribe",
+                id: localizationReadySubscriptionID,
+                topic: localizationReadyTopic
+            )),
+            try encode(UnsubscribeFrame(
+                op: "unsubscribe",
+                id: missionStatusSubscriptionID,
+                topic: missionStatusTopic
+            )),
+            try encode(UnadvertiseFrame(
+                op: "unadvertise",
+                topic: missionCommandTopic
             ))
         ]
     }
@@ -362,6 +460,94 @@ enum MapRosbridgeProtocol {
         )
     }
 
+    // MARK: K-6b – Position, Standortbestätigung, NOT-AUS, Raumauftrag
+
+    /// Position von Amadeus (`geometry_msgs/PoseStamped`). `nil` für fremde
+    /// Themen; ein Fehler bei fehlenden Feldern, nicht endlichen Werten, einem
+    /// Null- oder nicht normierten Quaternion oder einer ungültigen Frame-ID.
+    /// Der Zeitstempel wird nicht gelesen: Frische misst die App selbst.
+    static func decodeRobotPose(from text: String) throws -> RobotPose? {
+        guard let data = text.data(using: .utf8) else {
+            throw MapRosbridgeProtocolError.invalidTextFrame
+        }
+        let route: IncomingRoute
+        do {
+            route = try decoder.decode(IncomingRoute.self, from: data)
+        } catch {
+            throw MapRosbridgeProtocolError.invalidTextFrame
+        }
+        guard route.op == "publish", route.topic == robotPoseTopic else {
+            return nil
+        }
+        do {
+            let frame = try decoder.decode(PoseStampedPublishFrame.self, from: data)
+            return try frame.msg.robotPose()
+        } catch {
+            throw MapRosbridgeProtocolError.invalidRobotPose
+        }
+    }
+
+    /// `/localization/ready` (`std_msgs/Bool`). `nil` für fremde Themen.
+    static func decodeLocalizationReady(from text: String) throws -> Bool? {
+        guard let data = text.data(using: .utf8) else {
+            throw MapRosbridgeProtocolError.invalidTextFrame
+        }
+        let route: IncomingRoute
+        do {
+            route = try decoder.decode(IncomingRoute.self, from: data)
+        } catch {
+            throw MapRosbridgeProtocolError.invalidTextFrame
+        }
+        guard route.op == "publish", route.topic == localizationReadyTopic else {
+            return nil
+        }
+        do {
+            return try decoder.decode(IncomingBoolPublishFrame.self, from: data).msg.data
+        } catch {
+            throw MapRosbridgeProtocolError.invalidLocalizationReady
+        }
+    }
+
+    /// NOT-AUS-Istzustand `/safety/estop` (`true` = Halt). Dieselbe
+    /// Dekodierung wie im Reiter „Steuerung“; `nil` für fremde Themen und
+    /// für einen Wert, der kein Wahrheitswert ist.
+    static func decodeEstop(from text: String) throws -> Bool? {
+        guard case let .estop(active)? = try RosbridgeProtocol.decodeEvent(from: text) else {
+            return nil
+        }
+        return active
+    }
+
+    /// `/mission_manager/status_json`, dekodiert und geprüft wie im Reiter
+    /// „Steuerung“ (`MissionStatus.isCompleteSnapshot`). `nil` für fremde Themen.
+    static func decodeMissionStatus(from text: String) throws -> MissionStatus? {
+        guard case let .status(status)? = try RosbridgeProtocol.decodeEvent(from: text) else {
+            return nil
+        }
+        return status
+    }
+
+    /// `{"type":"go_to_room","room":<Name>,"room_id":<ID>}` auf
+    /// `/mission_manager/command_json`, kodiert wie im Reiter „Steuerung“.
+    /// Nur für Räume mit Fahrziel.
+    static func goToRoomFrame(room: SemanticRoom) throws -> String {
+        guard let command = RoomDrivePolicy.goToRoomCommand(for: room) else {
+            throw MapRosbridgeProtocolError.invalidCommand
+        }
+        return try RosbridgeProtocol.commandFrame(command)
+    }
+
+    /// `{"type":"cancel"}` auf `/mission_manager/command_json`.
+    static func cancelMissionFrame() throws -> String {
+        try RosbridgeProtocol.commandFrame(RoomDrivePolicy.cancelCommand)
+    }
+
+    /// NOT-AUS-Anforderung `/safety/estop_request` (`std_msgs/Bool`):
+    /// `true` löst aus, `false` fordert die Freigabe an.
+    static func estopRequestFrame(active: Bool) throws -> String {
+        try RosbridgeProtocol.estopFrame(active: active)
+    }
+
     private static func decodeStringMessage(
         from text: String,
         expectedTopic: String
@@ -557,6 +743,62 @@ private struct DeleteRoomCommand: Encodable {
 
 private struct MapPublishFrame: Decodable {
     let msg: OccupancyGridMessage
+}
+
+private struct IncomingBoolPublishFrame: Decodable {
+    let msg: Message
+
+    struct Message: Decodable {
+        let data: Bool
+    }
+}
+
+private struct PoseStampedPublishFrame: Decodable {
+    let msg: PoseStampedMessage
+}
+
+private struct PoseStampedMessage: Decodable {
+    let header: Header
+    let pose: Pose
+
+    struct Header: Decodable {
+        let frameID: String
+
+        enum CodingKeys: String, CodingKey {
+            case frameID = "frame_id"
+        }
+    }
+
+    struct Pose: Decodable {
+        let position: Point
+        let orientation: Quaternion
+    }
+
+    struct Point: Decodable {
+        let x: Double
+        let y: Double
+        let z: Double
+    }
+
+    struct Quaternion: Decodable {
+        let x: Double
+        let y: Double
+        let z: Double
+        let w: Double
+    }
+
+    func robotPose() throws -> RobotPose {
+        try RobotPose(
+            positionX: pose.position.x,
+            positionY: pose.position.y,
+            positionZ: pose.position.z,
+            orientationX: pose.orientation.x,
+            orientationY: pose.orientation.y,
+            orientationZ: pose.orientation.z,
+            orientationW: pose.orientation.w,
+            frameID: header.frameID
+        )
+    }
 }
 
 private struct OccupancyGridMessage: Decodable {

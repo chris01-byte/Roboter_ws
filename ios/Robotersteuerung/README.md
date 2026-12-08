@@ -83,9 +83,11 @@ ihre lokalen Einstellungen erhalten bleiben.
   eigentlichen Sicherheitskette.
 - Der Software-NOT-AUS ersetzt nicht den verdrahteten Hardware-NOT-AUS.
 
-Die ausführliche, noch umzusetzende Integrationsanweisung für eine live
-aktualisierte Roboterposition und Blickrichtung im Karten-Tab steht in
-[`docs/APP_LIVE_ROBOTERPOSE_INTEGRATION.md`](../../docs/APP_LIVE_ROBOTERPOSE_INTEGRATION.md).
+Eine einfache Fassung der Roboterposition im Karten-Tab ist seit K-6b
+umgesetzt (Abschnitt „Karte: Amadeus, Fahrziele, Raumfahrt“ unten). Die
+ältere, ausführlichere Anweisung in
+[`docs/APP_LIVE_ROBOTERPOSE_INTEGRATION.md`](../../docs/APP_LIVE_ROBOTERPOSE_INTEGRATION.md)
+(Lokalisierungsstatus als JSON, Animation) ist nicht umgesetzt.
 
 ## Wohnung kartografieren (Handkartierung)
 
@@ -130,19 +132,79 @@ kein `/joy`).
 - Während der Dienst kartiert (startet bis stellt bereit), ist „Karte für
   Räume speichern“ gesperrt; dann speichert nur „Fertig“.
 - **NOT-AUS:** In der Handkartierung läuft kein Sicherheitsknoten, und die
-  begrenzte Verbindung nimmt die NOT-AUS-Anforderung nicht an. Die App zeigt
-  den NOT-AUS-Knopf deshalb in beiden Reitern nur, wenn sich auf der
+  begrenzte Verbindung nimmt die NOT-AUS-Anforderung nicht an. Der Reiter
+  **Steuerung** zeigt den NOT-AUS-Knopf deshalb nur, wenn sich auf der
   Steuerverbindung der Sicherheitsknoten gemeldet hat (`/safety/estop`,
-  `RobotController.estopReceiverSeen`, bis zum Verbindungsende). Sonst, und im
-  Reiter **Karte** auch, sobald sich der Kartierdienst gemeldet hat, steht dort
-  der Hinweis: „Der NOT-AUS-Knopf der App wirkt hier nicht: Kein
-  Sicherheitsknoten empfängt ihn (so in der Handkartierung). Anhalten:
-  Steuerkreuz loslassen. Im Notfall: Not-Halt am Roboter.“ Ohne Verbindung
-  bleibt der Knopf wie bisher gesperrt sichtbar.
+  `RobotController.estopReceiverSeen`, bis zum Verbindungsende). Der Reiter
+  **Karte** zeigt den Knopf, sobald `/safety/estop` auf der Kartenverbindung
+  ankam (Raumfahrt-Betrieb, unten), gleich ob der Kartierdienst läuft. Sonst
+  gilt dort die bisherige Regel: Hat sich der Kartierdienst gemeldet oder
+  fehlt der Sicherheitsknoten auf der Steuerverbindung, steht der Hinweis:
+  „Der NOT-AUS-Knopf der App wirkt hier nicht: Kein Sicherheitsknoten
+  empfängt ihn (so in der Handkartierung). Anhalten: Steuerkreuz loslassen.
+  Im Notfall: Not-Halt am Roboter.“ Ohne Verbindung bleibt der Knopf wie
+  bisher gesperrt sichtbar.
 - Nach „Fertig“ stellt der Dienst die gespeicherte Karte bereit; danach
   gelten Karte und Raumeditor wie oben beschrieben.
 - Der Python-Mock bildet den Kartierdienst nicht nach; die App zeigt dort
   „Kartierdienst nicht erreichbar“.
+
+## Karte: Amadeus, Fahrziele, Raumfahrt (K-6b)
+
+Alles läuft über die Kartenverbindung. Sie abonniert zusätzlich
+`/robot_map_manager/robot_pose` (`geometry_msgs/PoseStamped`, gedrosselt auf
+200 ms), `/localization/ready` und `/safety/estop` (`std_msgs/Bool`) sowie
+`/mission_manager/status_json` und kündigt `/safety/estop_request` und
+`/mission_manager/command_json` an. Was die begrenzte Verbindung nicht
+erlaubt, übergeht rosbridge still; Karte und Räume arbeiten weiter.
+
+- **Handkartierung (Vorgabe):** Nur die Position kommt an. Amadeus erscheint
+  als blauer Punkt mit Blickrichtung und dem Hinweis „Position“, nur wenn die
+  Position höchstens 1,5 s alt ist (Uhr der App, ein Zeitgeber blendet ihn
+  aus), zum Frame der live empfangenen Karte gehört und gültig ist (endlich,
+  Einheitsquaternion). Kein Bereich „Raumfahrt“; NOT-AUS wie bisher.
+- **Raumfahrt-Betrieb** (`app_modus` „raumfahrt“), erkannt am Missionsstatus
+  auf der Kartenverbindung: Der Punkt ist grün („Standort bestätigt“) oder
+  gelb („Standort noch nicht bestätigt“) nach `/localization/ready`, solange
+  der Wert höchstens 1,5 s alt ist. Der Bereich „Wohnung kartografieren“
+  erscheint dort nur, wenn sich der Kartierdienst meldet. Der Bereich
+  **Raumfahrt** zeigt eine
+  Statuszeile (Zustand, Phase, Meldung), je Raum mit Fahrziel **Hinfahren**
+  und während einer Fahrt **Fahrt abbrechen**. „Hinfahren“ geht nur mit
+  Verbindung, frischem `/safety/estop` = frei, frischem
+  `/localization/ready` = true und ohne laufende Mission; nach einer
+  Bestätigung sendet die App genau einmal
+  `{"type":"go_to_room","room":<Name>,"room_id":<ID>}`, „Fahrt abbrechen“
+  `{"type":"cancel"}`. Annahme oder Ablehnung zeigt nur der Missionsstatus;
+  ohne Bestätigung nach 2,5 s „unbekannt“, nichts wird wiederholt.
+- **NOT-AUS im Raumfahrt-Betrieb:** Der Knopf steht fest am unteren Rand und
+  sendet über die Kartenverbindung `/safety/estop_request`. Ein Tippen löst
+  aus; Freigeben verlangt ein zweites Tippen mit Bestätigung und einen
+  frisch gemeldeten aktiven NOT-AUS. Die App gibt nie selbst frei. Bricht
+  die Verbindung ab, bleibt der Knopf gesperrt sichtbar („offline“); liefert
+  eine neue Verbindung 5 s lang keinen NOT-AUS-Zustand, gilt wieder die
+  Regel der Handkartierung.
+- **Fahrziel für einen gespeicherten Raum:** Raum in der Liste antippen,
+  „Fahrziel setzen“ und dann „Hier, wo Amadeus steht“ (Stelle und
+  Blickrichtung der frischen Position; im Raumfahrt-Betrieb nur mit
+  bestätigtem Standort, ohne Standortbestätigung erst nach einer Warnung)
+  oder „Auf der Karte wählen“ (Punkt antippen, Blickrichtung einstellen).
+  Vor dem Senden prüft die App: strikt im Raum, in der Karte, Blickrichtung
+  auf [-π, π] und mindestens 45 cm frei (keine Zelle ≥ 65 und keine
+  unbekannte Zelle näher als 45 cm, sonst „Zu nah an Wand oder Möbel
+  (mindestens 45 cm frei)“ bzw. „Zu nah an unbekannter Fläche (mindestens
+  45 cm frei)“; dann wird nichts gesendet). Gesendet wird `upsert_room` mit derselben ID,
+  demselben Namen und derselben Fläche wie beim Anlegen (request_id,
+  Fingerabdruck, Revision). **Fahrziel entfernen** sendet denselben Raum ohne
+  `navigation_goal`. Dieselbe Prüfung gilt beim Anlegen mit Fahrziel.
+  Gespeicherte Fahrziele zeigen ihre Blickrichtung als Pfeil.
+- Die Logik steckt in reinen, getesteten Typen (`RobotLiveSignalPolicy`,
+  `NavigationGoalPolicy`, `RoomDrivePolicy`, `MapEmergencyStopPolicy` in
+  `RobotMapModels.swift`); Tests in `RobotMapProtocolTests.swift`.
+- Der Python-Mock liefert Missionsstatus und NOT-AUS auch an die
+  Kartenverbindung, aber weder Position noch Standortfreigabe: Mit ihm
+  erscheinen der Bereich „Raumfahrt“ und der NOT-AUS unten, kein Punkt, und
+  „Hinfahren“ bleibt gesperrt.
 
 ## Lokal bauen und prüfen
 
