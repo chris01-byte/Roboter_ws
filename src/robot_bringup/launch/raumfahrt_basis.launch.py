@@ -183,6 +183,12 @@ def generate_launch_description():
                 msg='Raumfahrt-Basis OHNE Antrieb: Radsensoren werden nur gelesen, '
                     'niemand nimmt /cmd_vel ab.'),
 
+        # Montagepose (tf_x … tf_yaw) und Anschluss (port) bleiben die
+        # Vorgaben von stl27l.launch.py (gemessen). Launch-Konfigurationen
+        # gelten global; deshalb nimmt raumfahrt.launch.py von der
+        # Kommandozeile nur seine eigenen Argumente an, und
+        # raumfahrt_pruefen.py --zustand vergleicht die Pose am laufenden
+        # Start mit diesen Vorgaben.
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(dateien['laser_start']),
             launch_arguments={'publish_static_tf': 'true', 'crop': 'true'}.items()),

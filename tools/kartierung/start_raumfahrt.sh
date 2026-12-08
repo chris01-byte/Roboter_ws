@@ -54,6 +54,11 @@
 #      python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb   # BEREIT?
 #  (--antrieb nur mit Freigabe, dann --zustand --antrieb. Mit --antrieb lehnt
 #  die Vorprüfung einen Start im Vordergrund eines Terminals ab.)
+#  env --default-signal=INT ist Pflicht: Ein „nohup … &“ aus einem Skript
+#  oder Werkzeugaufruf (Shell ohne Jobsteuerung) vererbt SIGINT als
+#  ignoriert. Dann setzte bash die Falle unten nicht, ros2 launch übergänge
+#  SIGINT, und das eine SIGINT zum Beenden wirkte nicht. Ein solcher Start
+#  bricht ganz oben ab (Rückgabe 2), die Vorprüfung prüft es noch einmal.
 #
 #  Das Skript ersetzt sich am Ende durch `ros2 launch` (exec): Seine PID
 #  ist die des Starts. Beenden mit GENAU EINEM SIGINT an diese PID, nie an
@@ -62,11 +67,29 @@
 #  prüfen, dass nichts übrig ist.
 #
 #  Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei (anderer
-#  Start, Netz, Gerät, Paket, Auftrag, Terminal), 3 Aufruf, Fassung oder
-#  Umgebung falsch oder die Vorprüfung selbst gescheitert („ABBRUCH:
-#  Vorprüfung fehlgeschlagen“), 130 SIGINT vor dem Start.
+#  Start, Netz, Gerät, Paket, Auftrag, Terminal, ignoriertes SIGINT; die
+#  Vorprüfung meldet das in ihrer letzten Zeile „VOR DEM START: NICHT
+#  FREI – …“), 3 Aufruf, Fassung oder Umgebung falsch oder die Vorprüfung
+#  selbst gescheitert („ABBRUCH: Vorprüfung fehlgeschlagen“, auch bei
+#  Rückgabe 2 ohne diese letzte Zeile, etwa wenn python3 das Werkzeug nicht
+#  findet), 130 SIGINT vor dem Start.
 # =====================================================================
 set -euo pipefail
+# Vor allem anderen: Ignoriert dieser Start SIGINT (SigIgn Bit 1, geerbt),
+# kann bash die Falle unten nicht setzen, und das eine SIGINT zum Beenden
+# wirkte auch auf ros2 launch nicht. Dann nicht starten.
+SIGIGN="$(sed -n 's/^SigIgn:[[:space:]]*//p' "/proc/$$/status" 2>/dev/null || true)"
+if ! [[ "$SIGIGN" =~ ^[0-9a-fA-F]+$ ]]; then
+    echo "ABBRUCH: Signale dieses Starts nicht prüfbar (/proc/$$/status); nichts gestartet." >&2
+    exit 2
+fi
+if (( 16#${SIGIGN: -1} & 2 )); then
+    echo "ABBRUCH: Dieser Start ignoriert SIGINT (geerbt, etwa von „nohup … &“ aus einem" >&2
+    echo "Skript). Dann wirkte das eine SIGINT zum Beenden nicht, ros2 launch liefe weiter." >&2
+    echo "So starten: nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh … < /dev/null &" >&2
+    echo "Nichts gestartet (nicht frei)." >&2
+    exit 2
+fi
 # Ein SIGINT vor dem exec (Prüfungen laufen noch) bricht ab: bash führt die
 # Falle nach dem laufenden Prüfschritt aus und startet dann NICHT mehr. Das
 # exec setzt die Falle zurück; danach gilt das SIGINT ros2 launch.
@@ -104,8 +127,12 @@ launch).“). Beenden mit genau einem SIGINT an diese PID. Zustand:
 python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb
 (mit Antrieb: --zustand --antrieb).
 
-Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei, 3 Aufruf, Umgebung
-oder Vorprüfung gescheitert, 130 SIGINT vor dem Start.
+Immer mit env --default-signal=INT starten: Ein Start, der SIGINT ignoriert
+(geerbt von „nohup … &“ aus einem Skript), bricht ab.
+
+Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei (auch: SIGINT
+ignoriert), 3 Aufruf, Umgebung oder Vorprüfung gescheitert, 130 SIGINT vor
+dem Start.
 TEXT
 }
 
@@ -201,21 +228,28 @@ if [ -z "$KARTE" ] || [ ! -f "$KARTE" ]; then
 fi
 
 # Unmittelbar vor dem Start: kein anderer Start, im ganzen Netz Ruhe,
-# Geräte und Pakete da; mit Antrieb auch Auftrag und Terminal. Rückgabe 2
-# (nicht frei) bleibt 2; jeder andere Fehler der Vorprüfung (Absturz,
-# Aufruf) startet nichts und endet mit 3.
+# Geräte und Pakete da, SIGINT nicht ignoriert; mit Antrieb auch Auftrag
+# und Terminal. Rückgabe 2 heißt nur dann „nicht frei“ (2), wenn die
+# letzte Zeile der Vorprüfung mit „VOR DEM START: NICHT FREI“ beginnt;
+# python3 („can't open file“) und argparse enden auch mit 2. Ebenso gilt 0
+# nur mit der letzten Zeile „VOR DEM START: frei“. Alles andere startet
+# nichts und endet mit 3.
 VOR_START=(--vor-start --start-pid "$$")
 if [ "$ANTRIEB" = "true" ]; then
     VOR_START+=(--antrieb)
 fi
 set +e
-python3 "$PRUEFEN" "${VOR_START[@]}"
+VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
 RC=$?
 set -e
-if [ "$RC" -eq 2 ]; then
+if [ -n "$VOR_START_AUSGABE" ]; then
+    printf '%s\n' "$VOR_START_AUSGABE"
+fi
+LETZTE="$(printf '%s\n' "$VOR_START_AUSGABE" | tail -n 1)"
+if [ "$RC" -eq 2 ] && [ "${LETZTE#VOR DEM START: NICHT FREI}" != "$LETZTE" ]; then
     exit 2
 fi
-if [ "$RC" -ne 0 ]; then
+if [ "$RC" -ne 0 ] || [ "$LETZTE" != "VOR DEM START: frei" ]; then
     echo "ABBRUCH: Vorprüfung fehlgeschlagen (Rückgabe $RC); nichts gestartet." >&2
     exit 3
 fi

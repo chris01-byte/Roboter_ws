@@ -21,14 +21,22 @@ Betriebsarten:
     oder /cmd_vel* empfängt, wenn ein Knoten der Raumfahrt oder rosapi schon
     läuft, ein Gerät fehlt oder von einem eigenen Prozess geöffnet ist (Laser,
     Kreisel, RS485 – auch ohne Antrieb, dort liest der Leser der Radsensoren)
-    oder ein Paket fehlt. Mit ``--antrieb`` zusätzlich (Erlaubnisliste): Die
-    erste Überschrift von docs/handkartierung/AUFTRAG.md (nach NFKC, Leerraum
-    zusammengefasst, ohne Groß/klein) nennt einen Auftrag der Stufe K-6
-    ausdrücklich „(mit Antrieb)“ und nirgends „ohne Antrieb“, „motorlos“ oder
-    „nur lesen“; der Start (``--start-pid``, Pflicht) läuft nicht im
-    Vordergrund eines Terminals (Strg+C träfe ros2 launch und alle Knoten
-    zugleich) und hängt nicht ungeschützt an einem Terminal (ein SIGHUP
-    beendete den Antrieb ohne Stoppbefehl). Rückgabe 0 frei, 2 nicht frei.
+    oder ein Paket fehlt, oder wenn Fahrtor oder Missionsdienst in der
+    geladenen Umgebung anders gebaut sind als in dem Stand, aus dem dieses
+    Werkzeug läuft. Mit ``--start-pid`` (start_raumfahrt.sh gibt sie immer)
+    auch ohne Antrieb: NICHT FREI, wenn der Start SIGINT ignoriert (geerbt,
+    etwa von „nohup … &“ aus einem Skript): Dann wirkte das eine SIGINT zum
+    Beenden nicht. Mit ``--antrieb`` zusätzlich (Erlaubnisliste): Die erste
+    Überschrift von docs/handkartierung/AUFTRAG.md heißt genau „# Aktueller
+    Auftrag der Handkartierung: TITEL“ (nach NFKC, Leerraum zusammengefasst),
+    der TITEL beginnt mit einer Stufe K-6 (K-6, K-6a …) und sagt ausdrücklich
+    „(mit Antrieb)“; nirgends „ohne Antrieb“, „motorlos“, „nur lesen“ und
+    keines der Wörter kein, keiner, abgeschlossen, nicht freigegeben,
+    ausgesetzt, beendet, zurückgezogen (ganze Wörter, ohne Groß/klein); der
+    Start (``--start-pid``, Pflicht) läuft nicht im Vordergrund eines
+    Terminals (Strg+C träfe ros2 launch und alle Knoten zugleich) und hängt
+    nicht ungeschützt an einem Terminal (ein SIGHUP beendete den Antrieb ohne
+    Stoppbefehl). Rückgabe 0 frei, 2 nicht frei.
 
 ``--zustand [--antrieb | --ohne-antrieb] [--timeout S]``
     Während der Start läuft, vor jedem Raumauftrag (erst Stillstand, dann
@@ -38,12 +46,20 @@ Betriebsarten:
     Wiederfinden, Position für die App, Bindung von Karte und Räumen (auch:
     die empfangene /map ist die gebundene Karte), je Raum Fahrziel und
     Freiraum, den Startplatz (Freiraum auf der Karte; Laserpunkte im
-    Drehbereich), NOT-AUS, die Absender von /map, Wiederfinden, HWT-Prüfung
-    und Missionsstatus, fremde Starts im Netz, die Verbindung zur App (genau
-    die vorgesehene Sende- und Leseliste aus app_dienste.launch.py, keine
-    Platzhalter; ohne /safety/estop in der Leseliste wäre der NOT-AUS der App
-    nicht bedienbar), den Kollisionsmonitor (aktiv, nur der Laser, StopVorne
-    hält an, Kette cmd_vel_smoothed -> cmd_vel), Laserpunkte im Haltebereich
+    Drehbereich), NOT-AUS, genau einen Absender je Status- und Sensorthema
+    (/map, /scan_normiert, /odom, Wiederfinden mit Status, Position und
+    Status des Kartenspeichers, Raumspeicher, HWT-Prüfung, Missionsstatus),
+    fremde Starts im Netz und jeden Knoten außerhalb der Erlaubnisliste (mit
+    Antrieb ein Grund, ohne Antrieb ein deutlicher Hinweis), die Verbindung
+    zur App (genau die vorgesehene Sende- und Leseliste aus
+    app_dienste.launch.py, gelesen wie rosbridge, keine Platzhalter; ohne
+    /safety/estop in der Leseliste wäre der NOT-AUS der App nicht
+    bedienbar), den Kollisionsmonitor (aktiv, nur der Laser vom Typ scan,
+    base_link, StopVorne und Laser eingeschaltet, StopVorne hält an, Kette
+    cmd_vel_smoothed -> cmd_vel), das Tempo des velocity_smoother (vorwärts
+    höchstens 0,12 m/s, dafür ist StopVorne bemessen; rückwärts nicht mehr
+    als das Produkt), die Montagepose des Lasers (live gegen die gemessene
+    aus stl27l.launch.py, 1 cm und 1 Grad), Laserpunkte im Haltebereich
     und in der eigenen Kontur, die Fahrbefehlskette (Sender und Empfänger),
     Fahrtor, Nav2 und Mission (Raumkarte wie die gebundene). Fahrziel und Startplatz
     brauchen auf der Karte rundum mindestens 0,60 m Freiraum (wie die App;
@@ -122,12 +138,23 @@ GERAETE = sitzung.GERAETE
 AUFTRAG = REPO / 'docs' / 'handkartierung' / 'AUFTRAG.md'
 RAUMAUFTRAG = 'raumauftrag.py'
 
-# Auftrag für eine Fahrt mit Antrieb (Erlaubnisliste, erste Überschrift
-# nach NFKC, Leerraum zusammengefasst, ohne Groß/klein): Stufe K-6 und
-# ausdrücklich „(mit Antrieb)“; nie „ohne Antrieb“, „motorlos“, „nur lesen“.
+# Auftrag für eine Fahrt mit Antrieb (Erlaubnisliste): Die erste Überschrift
+# heißt genau „# Aktueller Auftrag der Handkartierung: TITEL“ (nach NFKC,
+# Leerraum zusammengefasst). Der TITEL beginnt mit einer Stufe K-6 (K-6,
+# K-6a, K-6b …) und sagt ausdrücklich „(mit Antrieb)“ (ohne Groß/klein).
+# Nie, irgendwo in der Überschrift: „ohne Antrieb“, „motorlos“, „nur lesen“
+# und keines der Sperrwörter (ganze Wörter, ohne Groß/klein). Ein Teilwort
+# wie „mit Antrieb“ irgendwo reicht nicht: „K-3b … (mit Antrieb), danach
+# Fahrziele für K-6 setzen“ ist kein Auftrag der Stufe K-6.
+AUFTRAG_KOPF = '# Aktueller Auftrag der Handkartierung: '
 AUFTRAG_MIT_ANTRIEB = '(mit antrieb)'
 AUFTRAG_OHNE_ANTRIEB = ('ohne antrieb', 'motorlos', 'nur lesen')
-AUFTRAG_STUFE = re.compile(r'(?<![0-9a-z])k-6(?![0-9])')
+AUFTRAG_STUFE = re.compile(r'k-6[a-z]?\b')                 # am Anfang des TITELS
+AUFTRAG_SPERRWOERTER = ('kein', 'keiner', 'abgeschlossen', 'nicht freigegeben',
+                        'ausgesetzt', 'beendet', 'zurückgezogen')
+AUFTRAG_SPERRE = re.compile(r'\b(?:' + '|'.join(re.escape(w) for w in AUFTRAG_SPERRWOERTER)
+                            + r')\b')
+AUFTRAG_KEINER = re.compile(r'(?:kein|keiner)\b')          # TITEL „keiner“, „kein Auftrag“
 _STRICHE = {0x2010: '-', 0x2011: '-', 0x2012: '-', 0x2013: '-', 0x2212: '-'}
 
 EIGENER_KNOTEN = 'raumfahrt_pruefen_'
@@ -135,6 +162,10 @@ EIGENER_KNOTEN = 'raumfahrt_pruefen_'
 # Raumauftrag (zählt Fahrbefehle mit) und ros2-Kommandos wie topic echo/hz.
 # Gilt nur für Empfänger: Als Sender zählen auch sie.
 BEOBACHTER = (EIGENER_KNOTEN, '_ros2cli_', 'kartiersitzung_', 'raumauftrag_')
+# Ein Start, der SIGINT ignoriert, ließe sich mit dem einen SIGINT nicht
+# beenden (bash setzt dann keine Falle, ros2 launch übergeht es).
+RICHTIGER_START = ('nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh … '
+                   '< /dev/null &')
 
 FAHRBEFEHL_PRAEFIX = '/cmd_vel'
 NOTAUS = '/safety/estop'
@@ -161,6 +192,19 @@ RAUMFAHRT_KNOTEN = (
     'behavior_server', 'bt_navigator', 'velocity_smoother', 'lifecycle_manager_navigation',
     'collision_monitor', 'lifecycle_manager_collision', 'cmd_vel_mission_gate',
     'safety_monitor', 'mission_manager')
+# Nebenknoten, die Prozesse der Raumfahrt selbst anlegen: die DDS-Ausgabe
+# des Lesers der Radsensoren bzw. des Antriebs (encoder_publication.py,
+# base_hardware isolate_feedback_output) und des Kreisels (nur mit
+# isolate_sensor_output), die Kostenkarten in controller_server und
+# planner_server, die Hilfsknoten des bt_navigator (BtActionServer, je
+# Navigator einer).
+NEBENKNOTEN = ('hwt601_encoder_shadow_output', 'base_hardware_feedback_output',
+               'hwt601_shadow_reader_output', 'local_costmap', 'global_costmap',
+               'bt_navigator_navigate_to_pose_rclcpp_node',
+               'bt_navigator_navigate_through_poses_rclcpp_node')
+# Nebenknoten mit wechselndem Namen: ros2 launch (launch_ros_<PID>) und ein
+# tf2-TransformListener ohne eigenen Knoten (transform_listener_impl_<hex>).
+NEBENKNOTEN_MUSTER = re.compile(r'(?:launch_ros_[0-9]+|transform_listener_impl_[0-9a-f]+)')
 # Diese Knoten dürfen vor dem Start nirgends im Netz laufen: die der
 # Raumfahrt, die einer Kartiersitzung und die übrigen Fahr- und Kartenstarts.
 # Während der Raumfahrt dürfen nur die der Raumfahrt laufen.
@@ -168,10 +212,21 @@ KONFLIKT_KNOTEN = frozenset(RAUMFAHRT_KNOTEN) | frozenset(sitzung.SITZUNGSKNOTEN
     'map_server', 'slam_toolbox', 'explore', 'explore_node', 'bt_orchestrator', 'rtabmap',
     'tf_map_odom', 'lifecycle_manager_localization', 'hwt601_lidar_observer', 'kartierdienst'))
 
-# Statusthemen, die genau ein Knoten der Raumfahrt sendet (wie /safety/estop)
+# Status- und Sensorthemen, die genau ein Knoten der Raumfahrt sendet (wie
+# /safety/estop); Knotennamen aus den Startdateien: scan_vereinheitlichen
+# und hwt601_mapping_ekf (raumfahrt_basis.launch.py, der EKF ist einziger
+# Besitzer von /odom), localization_guard (raumfahrt_kern.launch.py),
+# robot_map_manager und semantic_map_manager (app_dienste.launch.py).
+# Ein zweiter oder fremder Sender ist ein Grund (auch ein Werkzeug).
 STATUS_QUELLEN = {
     '/map': KARTENSERVER,
+    '/scan_normiert': 'scan_vereinheitlichen',
+    '/odom': 'hwt601_mapping_ekf',
     WIEDERGEFUNDEN: 'localization_guard',
+    '/localization/status_json': 'localization_guard',
+    '/robot_map_manager/robot_pose': 'robot_map_manager',
+    KARTENSTATUS: 'robot_map_manager',
+    '/semantic_map/status_json': 'semantic_map_manager',
     HWT_STATUS: 'cmd_vel_mission_gate',
     MISSIONSSTATUS: 'mission_manager',
 }
@@ -208,9 +263,43 @@ MONITOR_LASERTHEMA = '/scan_normiert'
 HALTEBEREICH = ((0.43, 0.25), (0.43, -0.25), (0.31, -0.25), (0.31, 0.25))   # base_link [m]
 HALT_AB_MEHR_ALS = 3                                                          # max_points
 MONITOR_SOLL = {'polygons': ['StopVorne'], 'StopVorne.action_type': 'stop',
-                'cmd_vel_in_topic': 'cmd_vel_smoothed', 'cmd_vel_out_topic': 'cmd_vel'}
+                'cmd_vel_in_topic': 'cmd_vel_smoothed', 'cmd_vel_out_topic': 'cmd_vel',
+                'laser.type': 'scan', 'base_frame_id': 'base_link'}
 MONITOR_PARAMETER = ('observation_sources', 'laser.topic', 'StopVorne.points',
                      'StopVorne.max_points') + tuple(MONITOR_SOLL)
+# Schalter, die Nav2 (Humble 1.1.x) zur Laufzeit annimmt: Ein abgeschaltetes
+# Feld oder eine abgeschaltete Quelle übergeht der Monitor still. Ein
+# älteres Nav2 ohne diese Schalter deklariert sie nicht; dann lassen sie
+# sich nicht abschalten (zulässig, wird gemeldet). Einzeln abgefragt:
+# rclcpp antwortet leer, sobald ein Name nicht deklariert ist.
+MONITOR_SCHALTER = {'StopVorne.enabled': True, 'laser.enabled': True}
+
+
+class _NichtDeklariert:
+    """Marke: get_parameters antwortete ohne Wert, der Name ist nicht deklariert."""
+
+    def __repr__(self) -> str:
+        return 'nicht deklariert'
+
+
+NICHT_DEKLARIERT = _NichtDeklariert()
+
+# velocity_smoother (nav2_params_real.yaml): StopVorne ist 0,12 m tief und
+# für höchstens 0,12 m/s vorwärts bemessen (kollisionsmonitor_raumfahrt.yaml,
+# Anhalteweg). Rückwärts höchstens so schnell wie im Produkt (dort 0: nie),
+# denn hinten hält nichts an. Beides ändert Nav2 zur Laufzeit.
+GLAETTER = 'velocity_smoother'
+GLAETTER_PARAMETER = ('max_velocity', 'min_velocity')
+HALT_TEMPO_MPS = 0.12
+
+# Gemessene Montagepose des Lasers base_link -> laser_frame: die Vorgaben von
+# stl27l.launch.py (tf_x, tf_y, tf_z, tf_roll, tf_pitch, tf_yaw), die
+# raumfahrt_basis.launch.py unverändert lässt. Die Pose am laufenden Start
+# darf höchstens 1 cm und 1 Grad davon abweichen.
+LASER_RAHMEN = 'laser_frame'
+LASER_MONTAGE = {'x': 0.245, 'y': 0.0, 'z': 0.660, 'roll': 0.0, 'pitch': 0.0, 'yaw': 1.5708}
+MONTAGE_TOLERANZ_M = 0.01
+MONTAGE_TOLERANZ_GRAD = 1.0
 
 # Beim Drehen auf der Stelle überstreicht StopVorne einen Ring bis 0,50 m um
 # base_link (Ecke x 0,43 / y 0,25); ein Halt sperrt auch das Drehen. Ein
@@ -228,6 +317,9 @@ MAST_SEKTOR_GRAD = (146.0, 214.0)
 # (nav2_raumfahrt.yaml, footprint_clearing_enabled False): Mehr als so viele
 # Laserpunkte darin hieße, Amadeus sieht sich selbst und käme nicht los.
 NAV2_PROFIL = REPO / 'src' / 'robot_navigation' / 'config' / 'nav2_params_real.yaml'
+# Darüber lädt der Kern nav2_raumfahrt.yaml (relativ zu den Startdateien
+# dieses Stands); spätere Dateien gewinnen.
+NAV2_UEBERLAGE = REPO / 'src' / 'robot_bringup' / 'config' / 'nav2_raumfahrt.yaml'
 EIGEN_HOECHSTENS = 3
 
 # Fahrtor (cmd_vel_mission_gate) für die Raumfahrt; hwt601_active_drive = Antrieb
@@ -282,8 +374,10 @@ DIENST_FRIST_S = 3.0
 VERBINDEN_S = 5.0      # „list“: so lange höchstens auf den Kartenspeicher warten
 ANTWORT_S = 3.0        # „list“: so lange höchstens auf seine Antwort warten
 
-# Geladene Umgebung gegen diesen Stand (nur Hinweis): Name, Paket, Pfad im
-# Paket („*/…“ = Python-Modul), Pfad in diesem Stand.
+# Geladene Umgebung gegen diesen Stand: Name, Paket, Pfad im Paket („*/…“ =
+# Python-Modul), Pfad in diesem Stand. ANDERS ist ein Hinweis, außer bei
+# VERGLEICH_PFLICHT (Fahrtor und Missionsdienst tragen die Schutzkette der
+# Raumfahrt): dort ist die Vorprüfung nicht frei.
 VERGLEICHE = (
     ('Laserstart', 'amadeus_lidar_bringup', 'share/amadeus_lidar_bringup/launch/stl27l.launch.py',
      'src/amadeus_lidar_bringup/launch/stl27l.launch.py'),
@@ -310,6 +404,7 @@ VERGLEICHE = (
     ('NOT-AUS-Knoten', 'safety_monitor', '*/safety_monitor/safety_monitor_node.py',
      'src/safety_monitor/safety_monitor/safety_monitor_node.py'),
 )
+VERGLEICH_PFLICHT = ('Fahrtor', 'Missionsdienst')
 
 
 # ---------------------------------------------------------------------------
@@ -331,6 +426,16 @@ def kurz(text, laenge: int = 140) -> str:
 
 def ist_beobachter(name: str) -> bool:
     return name.startswith(BEOBACHTER)
+
+
+def ist_bekannter_knoten(name: str) -> bool:
+    """Erlaubnisliste für den laufenden Start.
+
+    Knoten der Raumfahrt (Basis, Kern, App-Dienste), ihre Nebenknoten und
+    mitlesende Werkzeuge.
+    """
+    return (name in RAUMFAHRT_KNOTEN or name in NEBENKNOTEN or ist_beobachter(name)
+            or NEBENKNOTEN_MUSTER.fullmatch(name) is not None)
 
 
 def liste(namen) -> str:
@@ -441,47 +546,68 @@ def geraete_befund(geraete=GERAETE, proc: Path = Path('/proc')) -> list[dict]:
 
 
 def auftrag_titel(datei: Path = AUFTRAG) -> Optional[str]:
-    """Erste Überschrift von AUFTRAG.md; None, wenn die Datei fehlt."""
+    """Erste Überschrift von AUFTRAG.md als ganze Zeile („# …“); None, wenn die Datei fehlt."""
     try:
         text = datei.read_text(encoding='utf-8')
     except (OSError, UnicodeError):
         return None
-    return next((z.lstrip('#').strip() for z in text.splitlines() if z.startswith('#')), '')
+    return next((z.strip() for z in text.splitlines() if z.startswith('#')), '')
 
 
-def auftrag_normal(titel: str) -> str:
-    """NFKC, Leerraum zu einem Leerzeichen, ohne Groß/klein (casefold)."""
-    return ' '.join(unicodedata.normalize('NFKC', str(titel)).split()).casefold()
+def auftrag_zeile(zeile: str) -> str:
+    """NFKC und Leerraum zu einem Leerzeichen (Groß/klein bleibt)."""
+    return ' '.join(unicodedata.normalize('NFKC', str(zeile)).split())
 
 
-def auftrag_gruende(titel: Optional[str]) -> list[str]:
+def auftrag_normal(zeile: str) -> str:
+    """Wie auftrag_zeile, dazu ohne Groß/klein (casefold) und Striche als „-“."""
+    return auftrag_zeile(zeile).casefold().translate(_STRICHE)
+
+
+def auftrag_gruende(zeile: Optional[str]) -> list[str]:
     """Gründe gegen eine Fahrt mit Antrieb laut Auftrag (Erlaubnisliste).
 
-    Frei nur, wenn die erste Überschrift einen Auftrag der Stufe K-6 nennt,
-    ausdrücklich „(mit Antrieb)“ sagt und nirgends „ohne Antrieb“,
-    „motorlos“ oder „nur lesen“. Alles andere, auch ein unbekanntes Format,
-    ist ein Grund.
+    ``zeile``: die erste Überschrift von AUFTRAG.md, ganz (auftrag_titel).
+    Frei nur, wenn sie genau „# Aktueller Auftrag der Handkartierung: TITEL“
+    heißt, der TITEL mit einer Stufe K-6 beginnt und „(mit Antrieb)“ sagt,
+    und wenn die Zeile nirgends „ohne Antrieb“, „motorlos“, „nur lesen“ oder
+    ein Sperrwort (kein, keiner, abgeschlossen, nicht freigegeben,
+    ausgesetzt, beendet, zurückgezogen; ganze Wörter) enthält. Alles andere,
+    auch ein unbekanntes Format, ist ein Grund.
     """
-    if titel is None:
+    if zeile is None:
         return ['Auftrag nicht lesbar (docs/handkartierung/AUFTRAG.md) – ohne festgehaltene '
                 'Freigabe keine Fahrt']
-    normal = auftrag_normal(titel)
-    inhalt = (normal.split(':', 1)[1] if ':' in normal else normal).strip()
-    if not inhalt or inhalt.startswith('keiner') or inhalt.startswith('kein '):
+    normal = auftrag_normal(zeile)
+    form = auftrag_zeile(zeile).startswith(AUFTRAG_KOPF)
+    if form:
+        titel = normal[len(AUFTRAG_KOPF):].strip()
+    else:
+        titel = (normal.split(':', 1)[1] if ':' in normal else normal).strip()
+    if not titel or AUFTRAG_KEINER.match(titel):
         return ['kein aktueller Auftrag in docs/handkartierung/AUFTRAG.md – ohne festgehaltene '
                 'Freigabe keine Fahrt']
     gruende = []
+    if not form:
+        gruende.append('die erste Überschrift von docs/handkartierung/AUFTRAG.md heißt nicht '
+                       f'„{AUFTRAG_KOPF}K-6… (mit Antrieb)“ – ohne festgehaltene Freigabe '
+                       'keine Fahrt')
+    sperre = AUFTRAG_SPERRE.search(normal)
+    if sperre:
+        gruende.append(f'der Auftrag ist nicht freigegeben oder vorbei („{sperre.group(0)}“ in '
+                       'der ersten Überschrift von docs/handkartierung/AUFTRAG.md) – ohne '
+                       'festgehaltene Freigabe keine Fahrt')
     verboten = [wort for wort in AUFTRAG_OHNE_ANTRIEB if wort in normal]
     if verboten:
         gruende.append(f'der aktuelle Auftrag ist ohne Antrieb („{verboten[0]}“ in '
                        'docs/handkartierung/AUFTRAG.md)')
-    elif AUFTRAG_MIT_ANTRIEB not in normal:
+    elif AUFTRAG_MIT_ANTRIEB not in titel:
         gruende.append('der aktuelle Auftrag nennt nicht ausdrücklich „(mit Antrieb)“ '
                        '(docs/handkartierung/AUFTRAG.md) – ohne festgehaltene Freigabe keine '
                        'Fahrt')
-    if not AUFTRAG_STUFE.search(normal.translate(_STRICHE)):
-        gruende.append('der aktuelle Auftrag ist keiner der Stufe K-6 (Raumfahrt; '
-                       'docs/handkartierung/AUFTRAG.md)')
+    if not AUFTRAG_STUFE.match(titel):
+        gruende.append('der aktuelle Auftrag ist keiner der Stufe K-6 (der Titel beginnt nicht '
+                       'mit K-6, K-6a …; Raumfahrt; docs/handkartierung/AUFTRAG.md)')
     return gruende
 
 
@@ -489,6 +615,12 @@ def _stat_felder(proc: Path, pid: int) -> list[str]:
     """Felder von /proc/PID/stat nach dem Programmnamen (Zustand, PPid, PGrp, …)."""
     stat = (proc / str(pid) / 'stat').read_text(errors='replace')
     return stat.rsplit(')', 1)[1].split()
+
+
+def _ignorierte_signale(proc: Path, pid: int) -> int:
+    """Maske SigIgn aus /proc/PID/status: Bit n-1 = Signal n (SIGHUP Bit 0, SIGINT Bit 1)."""
+    status = (proc / str(pid) / 'status').read_text(errors='replace')
+    return int(next(z.split()[1] for z in status.splitlines() if z.startswith('SigIgn:')), 16)
 
 
 def sighup_gefahr(proc: Path, pid: int) -> Optional[str]:
@@ -499,15 +631,33 @@ def sighup_gefahr(proc: Path, pid: int) -> Optional[str]:
     """
     try:
         terminal = int(_stat_felder(proc, pid)[4])
-        status = (proc / str(pid) / 'status').read_text(errors='replace')
-        maske = next(z.split()[1] for z in status.splitlines() if z.startswith('SigIgn:'))
-        ignoriert = bool(int(maske, 16) & 1)            # SIGHUP = 1 -> Bit 0
+        ignoriert = bool(_ignorierte_signale(proc, pid) & 1)     # SIGHUP = 1 -> Bit 0
     except (OSError, IndexError, ValueError, StopIteration):
         return f'Terminal des Starts (PID {pid}) nicht prüfbar'
     if terminal != 0 and not ignoriert:
         return ('der Start hängt an einem Terminal und ignoriert SIGHUP nicht: Bricht die '
                 'Verbindung ab, endet der Antrieb ohne Stoppbefehl. Mit nohup … < /dev/null & '
                 'starten (tools/kartierung/README.md)')
+    return None
+
+
+def sigint_gefahr(proc: Path, pid: int) -> Optional[str]:
+    """Grund, wenn der Start SIGINT ignoriert (mit und ohne Antrieb).
+
+    Ein Start im Hintergrund aus einer Shell ohne Jobsteuerung (etwa ein
+    Skript oder Werkzeugaufruf mit „nohup … &“) erbt SIGINT als ignoriert.
+    Dann setzt bash seine Falle nicht, und ros2 launch übergeht SIGINT: Das
+    eine SIGINT zum Beenden wirkte nicht, der Start liefe weiter (mit
+    Antrieb bestromt). ``env --default-signal=INT`` stellt es zurück.
+    """
+    try:
+        ignoriert = bool(_ignorierte_signale(proc, pid) & 2)     # SIGINT = 2 -> Bit 1
+    except (OSError, IndexError, ValueError, StopIteration):
+        return f'Signale des Starts (PID {pid}) nicht prüfbar'
+    if ignoriert:
+        return ('der Start ignoriert SIGINT (geerbt, etwa von „nohup … &“ aus einem Skript): '
+                'Das eine SIGINT zum Beenden wirkte nicht, ros2 launch und die Knoten liefen '
+                f'weiter. So starten: {RICHTIGER_START}')
     return None
 
 
@@ -525,8 +675,7 @@ def vordergrund_gefahr(proc: Path, pid: int) -> Optional[str]:
         return f'Prozessgruppe des Starts (PID {pid}) nicht prüfbar'
     if terminal != 0 and vordergrund == gruppe:
         return ('der Start läuft im Vordergrund eines Terminals: Strg+C träfe ros2 launch und '
-                'alle Knoten zugleich. Im Hintergrund starten: nohup env --default-signal=INT '
-                'bash tools/kartierung/start_raumfahrt.sh … < /dev/null & '
+                f'alle Knoten zugleich. Im Hintergrund starten: {RICHTIGER_START} '
                 '(tools/kartierung/README.md)')
     return None
 
@@ -544,12 +693,19 @@ def _installiert(praefix: str, muster: str) -> Optional[str]:
 
 
 def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = None
-                            ) -> list[str]:
-    """Hinweis, ob die geladenen Pakete diesem Stand gleichen (kein Grund gegen den Start)."""
+                            ) -> tuple[list[str], list[str]]:
+    """Gleichen die geladenen Pakete diesem Stand? -> (Zeilen, Gründe).
+
+    ANDERS ist nur ein Hinweis, außer bei Fahrtor und Missionsdienst
+    (VERGLEICH_PFLICHT): Dort liefe eine andere Schutzkette, als dieses
+    Werkzeug und seine Tests annehmen. „nicht gefunden“ bleibt ein Hinweis
+    (z. B. anders installiert); den Stand der geladenen Module prüft der
+    Kern selbst (raumfahrt_kern.launch.py, STAND_K6B).
+    """
     if finder is None:
         finder = _paketpraefix_finder()
         if finder is None:
-            return []
+            return [], []
     gleich, anders, fehlt = [], [], []
     for name, paket, muster, eigen in VERGLEICHE:
         praefix = finder(paket)
@@ -565,7 +721,15 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
         zeilen.append('  ANDERS als in diesem Stand: ' + ', '.join(anders))
     if fehlt:
         zeilen.append('  nicht gefunden: ' + ', '.join(fehlt))
-    return zeilen
+    pflicht = [name for name in anders if name in VERGLEICH_PFLICHT]
+    gruende = []
+    if pflicht:
+        gruende.append(
+            'die geladene Umgebung passt nicht zu diesem Stand: ' + ', '.join(pflicht)
+            + f' ist anders gebaut als im Arbeitsstand, aus dem dieses Werkzeug läuft ({REPO}). '
+            'Zuerst neu bauen (colcon build --packages-select robot_navigation '
+            'mission_manager) oder die Umgebung dieses Stands laden')
+    return zeilen, gruende
 
 
 def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
@@ -573,10 +737,12 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
 
     ``befund``: pakete_fehlen (Liste), pakete_fehler (Text oder None),
     pakete_anzahl, geraete (Liste aus geraete_befund), prozesse (Liste aus
-    fremde_starts), auftrag (Titel oder None; nur mit Antrieb), sighup und
-    vordergrund (Grund oder None), terminal_geprueft (mit --start-pid),
-    graph ({'endpunkte': {Thema: (Sender, Empfänger)}, 'knoten': [...]} oder
-    None), graph_fehler, vergleiche (Zeilen).
+    fremde_starts), auftrag (erste Überschrift oder None; nur mit Antrieb),
+    sighup und vordergrund (Grund oder None), terminal_geprueft (mit
+    --start-pid und Antrieb), sigint (Grund oder None) und signal_geprueft
+    (mit --start-pid, auch ohne Antrieb), graph ({'endpunkte': {Thema:
+    (Sender, Empfänger)}, 'knoten': [...]} oder None), graph_fehler,
+    vergleiche (Zeilen) und vergleich_gruende.
     """
     zeilen = [f'Vorprüfung Raumfahrt {"MIT" if antrieb else "OHNE"} Antrieb']
     gruende: list[str] = []
@@ -613,6 +779,18 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
         gruende.append('es läuft schon ein anderer Start (' + '; '.join(prozesse) + ')')
     else:
         zeilen.append('Prozesse: kein anderer Start von Amadeus')
+
+    # Mit und ohne Antrieb: Nur ein Start, der SIGINT nicht ignoriert, endet
+    # mit dem einen SIGINT (Kopf von start_raumfahrt.sh).
+    if befund.get('signal_geprueft'):
+        if befund.get('sigint'):
+            zeilen.append(f'Stoppsignal: {befund["sigint"]}')
+            gruende.append(befund['sigint'])
+        else:
+            zeilen.append('Stoppsignal: der Start ignoriert SIGINT nicht (das eine SIGINT '
+                          'beendet ihn)')
+    else:
+        zeilen.append('Stoppsignal: nicht geprüft (ohne --start-pid)')
 
     if antrieb:
         titel = befund.get('auftrag')
@@ -668,6 +846,7 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
                       + '; andere: ' + (', '.join(andere) or 'keine'))
 
     zeilen.extend(befund.get('vergleiche') or [])
+    gruende.extend(befund.get('vergleich_gruende') or [])
     zeilen.append('VOR DEM START: frei' if not gruende else
                   'VOR DEM START: NICHT FREI – ' + '; '.join(gruende))
     return not gruende, zeilen
@@ -682,13 +861,17 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
     befund['pakete_fehlen'], befund['pakete_fehler'] = fehlende_pakete(PAKETE, finder)
     befund['geraete'] = geraete_befund(geraete, proc)
     befund['prozesse'] = fremde_starts(proc, pid)
+    if start_pid is not None:
+        # Auch ohne Antrieb: ein Start, der SIGINT ignoriert, endet nicht.
+        befund['signal_geprueft'] = True
+        befund['sigint'] = sigint_gefahr(proc, start_pid)
     if antrieb:
         befund['auftrag'] = auftrag_titel(auftrag)
         if start_pid is not None:
             befund['terminal_geprueft'] = True
             befund['vordergrund'] = vordergrund_gefahr(proc, start_pid)
             befund['sighup'] = sighup_gefahr(proc, start_pid)
-    befund['vergleiche'] = installierte_vergleiche(finder)
+    befund['vergleiche'], befund['vergleich_gruende'] = installierte_vergleiche(finder)
     try:
         befund['graph'] = (graph or graph_kennenlernen)(sekunden)
     except Exception as fehler:  # noqa: BLE001 - jeder Fehler heißt: Netz nicht prüfbar
@@ -733,6 +916,36 @@ def drehen(q: Sequence[float], v: Sequence[float]) -> tuple[float, float, float]
     return (vx + qw * tx + (qy * tz - qz * ty),
             vy + qw * ty + (qz * tx - qx * tz),
             vz + qw * tz + (qx * ty - qy * tx))
+
+
+def quaternion_aus_rpy(roll: float, pitch: float, yaw: float) -> tuple[float, float, float, float]:
+    """(x, y, z, w) wie tf2 setRPY (static_transform_publisher --roll --pitch --yaw)."""
+    cr, sr = math.cos(roll / 2.0), math.sin(roll / 2.0)
+    cp, sp = math.cos(pitch / 2.0), math.sin(pitch / 2.0)
+    cy, sy = math.cos(yaw / 2.0), math.sin(yaw / 2.0)
+    return (sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)
+
+
+def montage_abweichung(laser_tf, soll: dict = LASER_MONTAGE) -> tuple[float, float]:
+    """(Abstand [m], Drehwinkel [Grad]) der Pose ``laser_tf`` von der gemessenen Montage.
+
+    Unlesbare Werte ergeben unendlich bzw. 180 Grad (fail closed).
+    """
+    try:
+        (x, y, z), q = laser_tf
+        abstand = math.dist((float(x), float(y), float(z)), (soll['x'], soll['y'], soll['z']))
+        q = [float(v) for v in q]
+        laenge = math.sqrt(sum(v * v for v in q))
+    except (TypeError, ValueError):
+        return math.inf, 180.0
+    if not math.isfinite(abstand):
+        abstand = math.inf
+    if not (math.isfinite(laenge) and laenge > 1e-9):
+        return abstand, 180.0
+    s = quaternion_aus_rpy(soll['roll'], soll['pitch'], soll['yaw'])
+    gleich = abs(sum(a / laenge * b for a, b in zip(q, s)))
+    return abstand, math.degrees(2.0 * math.acos(min(1.0, gleich)))
 
 
 def laserpunkte(scan: dict, laser_tf):
@@ -946,6 +1159,38 @@ def nav2_profil(finder: Optional[Callable[[str], Optional[str]]] = None) -> Path
     return NAV2_PROFIL
 
 
+def rueckwaerts_aus_profil(dateien: Sequence[Path] = (NAV2_PROFIL, NAV2_UEBERLAGE)
+                           ) -> tuple[Optional[float], Optional[str]]:
+    """min_velocity[0] des velocity_smoother im Produkt -> (Wert, Fehler).
+
+    Wie Nav2 die Dateien lädt (Realprofil, darüber nav2_raumfahrt.yaml;
+    spätere gewinnen). 0,0 heißt: nie rückwärts.
+    """
+    try:
+        import yaml
+    except ImportError:
+        return None, 'PyYAML fehlt'
+    wert = None
+    for datei in dateien:
+        try:
+            daten = yaml.safe_load(Path(datei).read_text(encoding='utf-8'))
+        except (OSError, UnicodeError, yaml.YAMLError) as fehler:
+            return None, f'{Path(datei).name}: {type(fehler).__name__}'
+        knoten = daten.get(GLAETTER) if isinstance(daten, dict) else None
+        p = knoten.get('ros__parameters') if isinstance(knoten, dict) else None
+        if not isinstance(p, dict) or 'min_velocity' not in p:
+            continue
+        liste = p['min_velocity']
+        erstes = liste[0] if isinstance(liste, list) and liste else None
+        if (isinstance(erstes, bool) or not isinstance(erstes, (int, float))
+                or not math.isfinite(erstes)):
+            return None, f'{Path(datei).name}: min_velocity nicht lesbar'
+        wert = float(erstes)
+    if wert is None:
+        return None, 'min_velocity des velocity_smoother fehlt im Realprofil'
+    return wert, None
+
+
 def _app_listen(datei: Path, namen: Sequence[str]
                 ) -> tuple[Optional[list[str]], Optional[str]]:
     """Themenlisten aus app_dienste.launch.py, ohne die Datei auszuführen (braucht launch)."""
@@ -983,16 +1228,34 @@ def app_leseliste(datei: Path = APP_DIENSTE) -> tuple[Optional[list[str]], Optio
 
 
 def glob_liste(wert) -> Optional[list[str]]:
-    """Liste der App-Verbindung lesen, „[/a, /b]“ wie rosbridge parse_glob_string.
+    """Lies die Liste der App-Verbindung genau so, wie rosbridge sie liest.
 
-    None, wenn sie fehlt, leer ist (bei rosbridge: unbegrenzt) oder nicht lesbar.
+    rosbridge_websocket.py (Humble 1.3.x): kein strip() des ganzen Werts,
+    [1:-1], an Kommas teilen, je Eintrag strip() und strip("'"), leere
+    Einträge weg. „[/a, /b]“ (app_dienste.launch.py, glob_liste) ergibt
+    ['/a', '/b']. None heißt: Begrenzung nicht nachweisbar, nämlich wenn der
+    Wert fehlt oder leer ist (bei rosbridge: unbegrenzt), nicht genau mit
+    „[“ beginnt und mit „]“ endet, ein Eintrag nur aus '' besteht oder noch
+    '"', Leerraum oder eckige Klammern enthält. Dann wendete rosbridge ein
+    anderes Muster an, als hier geprüft würde: '["/a"]' gilt dort wörtlich
+    mit Anführungszeichen (die App erreichte /a nie), ' [/a]' als '[/a'.
     """
-    if not isinstance(wert, str):
+    if not isinstance(wert, str) or not wert:
         return None
-    text = wert.strip()
-    if not (text.startswith('[') and text.endswith(']')):
+    if not (wert.startswith('[') and wert.endswith(']')):
         return None
-    return [t.strip().strip('\'"') for t in text[1:-1].split(',') if t.strip()]
+    eintraege = []
+    for roh in wert[1:-1].split(','):
+        eintrag = roh.strip().strip("'")
+        if not eintrag:
+            if roh.strip():                    # nur Anführungszeichen: ''
+                return None
+            continue
+        if ('"' in eintrag or '[' in eintrag or ']' in eintrag
+                or any(zeichen.isspace() for zeichen in eintrag)):
+            return None
+        eintraege.append(eintrag)
+    return eintraege
 
 
 def platzhalter(eintraege: Sequence[str]) -> list[str]:
@@ -1025,8 +1288,16 @@ def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Op
     return antrieb
 
 
-def _fremde_knoten(b: dict, zeilen: list, gruende: list) -> None:
-    """Knoten anderer Starts (Kartiersitzung, SLAM, Erkunder …) und rosapi im Netz."""
+def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
+                   hinweise: list) -> None:
+    """Knoten anderer Starts und rosapi (immer ein Grund), dazu die Erlaubnisliste.
+
+    Erlaubt sind nur die Knoten der Raumfahrt (Basis, Kern, App-Dienste),
+    ihre Nebenknoten und mitlesende Werkzeuge (ist_bekannter_knoten). Jeder
+    andere Knoten könnte Ziele oder Fahrbefehle senden: mit Antrieb ein
+    Grund, ohne Antrieb ein deutlicher Hinweis. So zeigt die Prüfung ohne
+    Antrieb die echte Knotenliste, ohne zu sperren.
+    """
     knoten = list(b.get('knoten') or [])
     fremd = sorted({k for k in knoten if k in KONFLIKT_KNOTEN and k not in RAUMFAHRT_KNOTEN})
     rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
@@ -1035,6 +1306,21 @@ def _fremde_knoten(b: dict, zeilen: list, gruende: list) -> None:
         gruende.append('Knoten eines anderen Starts laufen im Netz: ' + ', '.join(fremd))
     if rosapi:
         gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
+    unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k)
+                        and k not in fremd and k not in rosapi})
+    zeilen.append('Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): '
+                  + (', '.join(unbekannt) or 'keine'))
+    if not unbekannt:
+        return
+    if mit_antrieb:
+        gruende.append('unbekannte Knoten im Netz: ' + ', '.join(unbekannt) + ' – mit Antrieb '
+                       'nur Knoten der Raumfahrt und mitlesende Werkzeuge (ein fremder Knoten '
+                       'könnte Ziele oder Fahrbefehle senden)')
+    else:
+        hinweise.append('HINWEIS: unbekannte Knoten im Netz: ' + ', '.join(unbekannt) + ' – '
+                        'ohne Antrieb nur ein Hinweis, mit Antrieb NICHT BEREIT. Gehören sie zur '
+                        'Raumfahrt, in raumfahrt_pruefen.py (NEBENKNOTEN) aufnehmen; sonst den '
+                        'fremden Start beenden.')
 
 
 def _odometrie(b: dict, zeilen: list, gruende: list) -> None:
@@ -1249,7 +1535,7 @@ def _notaus(b: dict, zeilen: list, gruende: list) -> None:
 
 
 def _quellen(b: dict, zeilen: list, gruende: list) -> None:
-    """Genau ein Absender je Statusthema (wie beim NOT-AUS); auch Werkzeuge zählen."""
+    """Genau ein Absender je Status- und Sensorthema (wie beim NOT-AUS); auch Werkzeuge zählen."""
     endpunkte = b.get('endpunkte') or {}
     falsch = []
     for thema, soll in STATUS_QUELLEN.items():
@@ -1257,8 +1543,11 @@ def _quellen(b: dict, zeilen: list, gruende: list) -> None:
         if sender != [soll]:
             falsch.append(thema)
             gruende.append(f'{thema} sollte genau {soll} senden, senden: {liste(sender)}')
-    zeilen.append('Absender von /map, Wiederfinden, HWT-Prüfung und Missionsstatus: '
-                  + ('wie vorgesehen' if not falsch else 'FALSCH bei ' + ', '.join(falsch)))
+    zeilen.append(f'Absender der {len(STATUS_QUELLEN)} Status- und Sensorthemen (/map, '
+                  '/scan_normiert, /odom, Wiederfinden, Position, Karten- und Raumspeicher, '
+                  'HWT-Prüfung, Missionsstatus): '
+                  + ('je genau der vorgesehene' if not falsch else 'FALSCH bei '
+                     + ', '.join(falsch)))
 
 
 def _app(b: dict, zeilen: list, gruende: list) -> None:
@@ -1363,12 +1652,71 @@ def _monitor(b: dict, zeilen: list, gruende: list) -> tuple[list, int]:
             abweichung.append(f'StopVorne.max_points {max_punkte} statt {HALT_AB_MEHR_ALS}')
     else:
         abweichung.append('StopVorne.max_points nicht lesbar')
+    # Schalter: einzeln abgefragt; fehlt der Schlüssel, kam keine Antwort.
+    schalter = b.get('monitor_schalter') or {}
+    an, ohne = [], []
+    for name, soll in MONITOR_SCHALTER.items():
+        if name not in schalter:
+            abweichung.append(f'Kollisionsmonitor: {name} nicht lesbar (keine Antwort)')
+        elif schalter[name] is NICHT_DEKLARIERT:
+            ohne.append(name)
+        elif schalter[name] is soll:
+            an.append(name)
+        else:
+            wert = schalter[name]
+            text = (str(wert).lower() if isinstance(wert, bool) else
+                    'nicht lesbar' if wert is None else f'„{kurz(wert, 40)}“')
+            abweichung.append(
+                f'Kollisionsmonitor: {name} {text} statt true – '
+                + ('der Haltebereich hält nichts an' if name.startswith('StopVorne') else
+                   'der Laser zählt nicht, nichts hält an'))
     if not abweichung:
         teile.append('Haltebereich wie vorgesehen, hält an (StopVorne), Kette cmd_vel_smoothed '
                      '-> cmd_vel')
+        if an:
+            teile.append('eingeschaltet: ' + ', '.join(an))
     zeilen.append('Kollisionsmonitor: ' + ', '.join(teile))
+    if ohne:
+        zeilen.append('Kollisionsmonitor: ' + ', '.join(ohne) + ' nicht deklariert (älteres Nav2 '
+                      'ohne diesen Schalter: lässt sich nicht abschalten, gilt als an)')
     gruende.extend(abweichung)
     return polygon, grenze
+
+
+def _erster_wert(p, name) -> Optional[float]:
+    """Erster Eintrag einer Zahlenliste aus get_parameters (x-Richtung), sonst None."""
+    werte = p.get(name) if isinstance(p, dict) else None
+    erstes = werte[0] if isinstance(werte, list) and werte else None
+    if isinstance(erstes, bool) or not isinstance(erstes, (int, float)) \
+            or not math.isfinite(erstes):
+        return None
+    return float(erstes)
+
+
+def _tempo(b: dict, zeilen: list, gruende: list) -> None:
+    """Tempo des velocity_smoother (zur Laufzeit änderbar) gegen Haltebereich und Produkt."""
+    p = b.get('glaetter_parameter')
+    vorwaerts, rueckwaerts = _erster_wert(p, 'max_velocity'), _erster_wert(p, 'min_velocity')
+    if vorwaerts is None or rueckwaerts is None:
+        zeilen.append(f'Tempo ({GLAETTER}): nicht lesbar')
+        gruende.append(f'Tempo des {GLAETTER} nicht lesbar (max_velocity, min_velocity)')
+        return
+    zeilen.append(f'Tempo ({GLAETTER}): vorwärts höchstens {zahl(vorwaerts)} m/s, '
+                  + ('rückwärts nie' if rueckwaerts >= 0.0
+                     else f'rückwärts bis {zahl(-rueckwaerts)} m/s')
+                  + f' (StopVorne ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen)')
+    if vorwaerts > HALT_TEMPO_MPS + 1e-9:
+        gruende.append(f'{GLAETTER} fährt bis {zahl(vorwaerts)} m/s vorwärts; StopVorne (0,12 m '
+                       f'tief) ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen '
+                       '(kollisionsmonitor_raumfahrt.yaml)')
+    soll, fehler = b.get('glaetter_soll') or (None, 'nicht gelesen')
+    if soll is None:
+        gruende.append(f'Rückwärtsgrenze des Produkts nicht lesbar ({kurz(fehler, 80)})')
+    elif rueckwaerts < soll - 1e-9:
+        gruende.append(f'{GLAETTER} erlaubt rückwärts bis {zahl(-rueckwaerts)} m/s, das Produkt '
+                       + ('nie (min_velocity 0)' if soll >= 0.0
+                          else f'höchstens {zahl(-soll)} m/s')
+                       + ' – hinten hält nichts an')
 
 
 def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
@@ -1388,6 +1736,23 @@ def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
                       f'{scan.get("rahmen") or "?"} ({kurz(fehler, 80)})')
         gruende.append('Montagepose des Lasers (TF) fehlt')
         return
+    # Live-Pose gegen die gemessene Montage (nur Abweichungen ausgeben)
+    if scan.get('rahmen') != LASER_RAHMEN:
+        gruende.append(f'Laserscan im Rahmen {kurz(scan.get("rahmen"), 40)} statt '
+                       f'{LASER_RAHMEN} (Montagepose nicht prüfbar)')
+    abstand, winkel = montage_abweichung(laser_tf)
+    gut = abstand <= MONTAGE_TOLERANZ_M + 1e-9 and winkel <= MONTAGE_TOLERANZ_GRAD + 1e-9
+    abweichung = (f'{zahl(abstand * 100.0, 1)} cm, {zahl(winkel, 1)} Grad'
+                  if math.isfinite(abstand) else 'nicht lesbar')
+    zeilen.append(f'Montagepose des Lasers (base_link -> {LASER_RAHMEN}): '
+                  + ('wie gemessen' if gut else 'ANDERS als gemessen')
+                  + f' (Abweichung {abweichung}; erlaubt {zahl(MONTAGE_TOLERANZ_M * 100.0, 0)} '
+                  f'cm, {zahl(MONTAGE_TOLERANZ_GRAD, 0)} Grad)')
+    if not gut:
+        gruende.append(f'Montagepose des Lasers weicht von der gemessenen ab ({abweichung}; '
+                       'stl27l.launch.py) – der Kollisionsmonitor sähe Hindernisse an der falschen '
+                       'Stelle. Start beenden (genau ein SIGINT) und ohne Zusatzargumente neu '
+                       'starten')
     anzahl = punkte_im_haltebereich(scan, laser_tf, polygon)
     zeilen.append(f'Laserpunkte im Haltebereich: {anzahl} (der Monitor hält ab {grenze + 1})')
     if anzahl > grenze:
@@ -1532,16 +1897,20 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     (JSON-Text) mit *_alter_s, karte (breite, hoehe, raster, ursprung, daten,
     fingerprint), estop/estop_alter_s, endpunkte {Thema: (Sender,
     Empfänger)}, lebenszyklus {Knoten: Zustand}, monitor_parameter,
-    tor_parameter, app_parameter, app_soll und app_soll_lesen (Themen,
-    Fehler), fussabdruck
-    (Polygon, Fehler), scan/scan_alter_s, laser_tf/laser_tf_fehler,
-    mission/mission_alter_s. ``erwartet``: True/False verlangt den Modus,
-    None nimmt den aus dem Netz.
+    monitor_schalter ({Name: Wert oder NICHT_DEKLARIERT}; fehlt ein Name,
+    kam keine Antwort), glaetter_parameter, glaetter_soll (min_velocity des
+    Produkts, Fehler), tor_parameter, app_parameter, app_soll und
+    app_soll_lesen (Themen, Fehler), fussabdruck (Polygon, Fehler),
+    scan/scan_alter_s, laser_tf/laser_tf_fehler, mission/mission_alter_s.
+    ``erwartet``: True/False verlangt den Modus, None nimmt den aus dem Netz.
+    Hinweise (unbekannte Knoten ohne Antrieb) stehen vor der letzten Zeile.
     """
     zeilen = [f'Zustand Raumfahrt ({zahl(float(b.get("sekunden") or 0.0), 1)} s beobachtet)']
     gruende: list[str] = []
+    hinweise: list[str] = []
     antrieb = _modus(b, erwartet, zeilen, gruende)
-    _fremde_knoten(b, zeilen, gruende)
+    # Mit Antrieb (verlangt oder laut Netz) sperrt jeder unbekannte Knoten.
+    _fremde_knoten(b, erwartet is True or antrieb is True, zeilen, gruende, hinweise)
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende)
@@ -1555,11 +1924,13 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     _quellen(b, zeilen, gruende)
     _app(b, zeilen, gruende)
     polygon, grenze = _monitor(b, zeilen, gruende)
+    _tempo(b, zeilen, gruende)
     _laser(b, polygon, grenze, zeilen, gruende)
     _fahrbefehle(b, antrieb, zeilen, gruende)
     _tor(b, antrieb, zeilen, gruende)
     _nav2(b, zeilen, gruende)
     _mission(b, gebunden, zeilen, gruende)
+    zeilen.extend(hinweise)
     if gruende:
         zeilen.append('NICHT BEREIT: ' + '; '.join(gruende))
         return False, zeilen
@@ -1639,6 +2010,17 @@ def _parameter(namen: Sequence[str], antwort) -> Optional[dict]:
     if antwort is None or len(antwort.values) != len(namen):
         return None
     return {name: _parameterwert(wert) for name, wert in zip(namen, antwort.values)}
+
+
+def _schalter(antwort):
+    """Antwort von get_parameters für genau einen Namen -> Wert.
+
+    Leere Antwort: der Name ist nicht deklariert (NICHT_DEKLARIERT); mehr
+    als ein Wert: None (nicht lesbar).
+    """
+    if len(antwort.values) == 0:
+        return NICHT_DEKLARIERT
+    return _parameterwert(antwort.values[0]) if len(antwort.values) == 1 else None
 
 
 def _dienste(rclpy, knoten, anfragen: dict, frist_s: float) -> dict:
@@ -1820,6 +2202,12 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                         for n in LEBENSZYKLUS_KNOTEN}
             anfragen[('parameter', MONITOR)] = (GetParameters, f'/{MONITOR}/get_parameters',
                                                 parameter_anfrage(MONITOR_PARAMETER))
+            # Schalter einzeln: ein nicht deklarierter Name leert sonst die ganze Antwort
+            for name in MONITOR_SCHALTER:
+                anfragen[('schalter', name)] = (GetParameters, f'/{MONITOR}/get_parameters',
+                                                parameter_anfrage([name]))
+            anfragen[('parameter', GLAETTER)] = (GetParameters, f'/{GLAETTER}/get_parameters',
+                                                 parameter_anfrage(GLAETTER_PARAMETER))
             anfragen[('parameter', 'tor')] = (GetParameters,
                                               '/cmd_vel_mission_gate/get_parameters',
                                               parameter_anfrage(TOR_PARAMETER))
@@ -1862,6 +2250,12 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                                  for n in LEBENSZYKLUS_KNOTEN},
                 'monitor_parameter': _parameter(MONITOR_PARAMETER,
                                                 antworten.get(('parameter', MONITOR))),
+                'monitor_schalter': {name: _schalter(antworten[('schalter', name)])
+                                     for name in MONITOR_SCHALTER
+                                     if ('schalter', name) in antworten},
+                'glaetter_parameter': _parameter(GLAETTER_PARAMETER,
+                                                 antworten.get(('parameter', GLAETTER))),
+                'glaetter_soll': rueckwaerts_aus_profil((nav2_profil(), NAV2_UEBERLAGE)),
                 'tor_parameter': _parameter(TOR_PARAMETER, antworten.get(('parameter', 'tor'))),
                 'app_parameter': _parameter(APP_PARAMETER, antworten.get(('parameter', 'app'))),
                 'app_soll': app_sendeliste(),
@@ -1950,8 +2344,9 @@ def main(argv=None) -> int:
     p.add_argument('--sekunden', type=_sekunden, default=4.0,
                    help='vor dem Start: so lange das Netz kennenlernen (Vorgabe 4)')
     p.add_argument('--start-pid', type=int,
-                   help='vor dem Start: PID des Startskripts (Vordergrund, SIGHUP); mit '
-                        '--antrieb Pflicht')
+                   help='vor dem Start: PID des Startskripts (ignoriertes SIGINT, auch ohne '
+                        'Antrieb; mit Antrieb auch Vordergrund und SIGHUP); mit --antrieb '
+                        'Pflicht')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)

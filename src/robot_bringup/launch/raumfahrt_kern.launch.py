@@ -42,10 +42,17 @@
 #  Stand der Knoten: rclpy uebergeht unbekannte Parameter still. Ein vor
 #  K-6b gebauter mission_manager liefe ohne cancel_go_to_room_on_estop (der
 #  NOT-AUS beendete die Raumfahrt nicht), ein altes Fahrtor ohne
-#  room_motion_without_near_field und room_scan_min_valid_points. Deshalb
-#  sucht die Pruefung vor dem Start die Module, die ein hier gestarteter
-#  Knoten tatsaechlich importiert (importlib.util.find_spec in derselben
-#  Umgebung), liest deren Quelltext und bricht ab, wenn diese Namen fehlen:
+#  room_motion_without_near_field und room_scan_min_valid_points. Auch die
+#  spaeteren Sicherheitskorrekturen zaehlen, nicht nur der erste Parameter:
+#  mission_manager mit ESTOP_CANCEL_FAILED_REASON und estop_cancel_retry
+#  (3216291: Auftragstyp getrimmt, ein misslungener Abbruch heisst nicht
+#  „beendet“, ein erneuter NOT-AUS fordert ihn erneut an) und
+#  ESTOP_STOPPING_REASON (8032442: „wird beendet“, bis Nav2 bestaetigt),
+#  Fahrtor mit room_scan_plausible (5a150bf: Laserscan inhaltlich
+#  geprueft). Deshalb sucht die Pruefung vor dem Start die Module, die ein
+#  hier gestarteter Knoten tatsaechlich importiert
+#  (importlib.util.find_spec in derselben Umgebung), liest deren Quelltext
+#  und bricht ab, wenn einer dieser Namen fehlt:
 #  „… ist zu alt (vor K-6b gebaut): zuerst neu bauen“.
 #
 #  Nach einem HOLD des Kreisels (HWT601-Waechter im Fahrtor, z. B. Quelle
@@ -125,11 +132,17 @@ NAV2_KNOTEN = ('controller_server', 'planner_server', 'behavior_server',
 ZUSATZ_MELDUNG = 'ZUSATZPARAMETER aktiv – nur für die Simulation'
 # Stand K-6b der Knoten mit neuen Parametern: (Paket, Modul, Namen, die der
 # Quelltext enthalten muss). rclpy uebergeht unbekannte Parameter still.
+# Je Paket auch Namen aus der neuesten sicherheitsrelevanten Korrektur
+# (Kopf); sie gibt es erst ab diesem Commit.
 STAND_K6B = (
     ('mission_manager', 'mission_manager.mission_manager_node',
-     ('cancel_go_to_room_on_estop',)),
+     ('cancel_go_to_room_on_estop',      # 23d34c2: NOT-AUS beendet die Raumfahrt
+      'ESTOP_CANCEL_FAILED_REASON',      # 3216291: misslungener Abbruch heisst nicht beendet
+      'estop_cancel_retry',              # 3216291: erneuter NOT-AUS fordert erneut an
+      'ESTOP_STOPPING_REASON')),         # 8032442: „wird beendet“, bis Nav2 bestaetigt
     ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
-     ('room_motion_without_near_field', 'room_scan_min_valid_points')),
+     ('room_motion_without_near_field', 'room_scan_min_valid_points',
+      'room_scan_plausible')),           # 5a150bf: Laserscan inhaltlich geprueft
 )
 
 
@@ -166,15 +179,20 @@ def _quelltext(paket, modul):
 
 
 def _stand_pruefen():
-    """mission_manager und Fahrtor muessen die Parameter von K-6b kennen."""
+    """mission_manager und Fahrtor muessen den Stand von K-6b haben.
+
+    Das heisst: die Parameter von K-6b und die neuesten Sicherheitskorrekturen
+    (STAND_K6B, Kopf).
+    """
     for paket, modul, namen in STAND_K6B:
         datei, text = _quelltext(paket, modul)
         fehlt = [name for name in namen if name not in text]
         if fehlt:
             raise RuntimeError(
                 f'{paket} ist zu alt (vor K-6b gebaut): zuerst neu bauen; nichts gestartet. '
-                f'{datei} kennt {", ".join(fehlt)} nicht, und rclpy übergeht unbekannte '
-                f'Parameter still (bauen: colcon build --packages-select {paket}).')
+                f'{datei} kennt {", ".join(fehlt)} nicht (Parameter oder Sicherheitskorrektur '
+                'von K-6b; rclpy übergeht unbekannte Parameter still; bauen: colcon build '
+                f'--packages-select {paket}).')
 
 
 def _dateien():

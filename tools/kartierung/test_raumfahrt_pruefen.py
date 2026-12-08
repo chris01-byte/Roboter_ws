@@ -190,8 +190,17 @@ def endpunkte(antrieb=False):
         rp.NOTAUS_ANFORDERUNG: (['rosbridge_websocket'], ['safety_monitor']),
         '/map': ([rp.KARTENSERVER], ['amcl', 'robot_map_manager', 'rosbridge_websocket',
                                      'planner_server']),
+        '/scan_normiert': (['scan_vereinheitlichen'], ['collision_monitor', 'controller_server',
+                                                        'amcl', 'cmd_vel_mission_gate']),
+        '/odom': (['hwt601_mapping_ekf'], ['velocity_smoother', 'robot_map_manager']),
         rp.WIEDERGEFUNDEN: (['localization_guard'], ['cmd_vel_mission_gate', 'mission_manager',
                                                      'rosbridge_websocket']),
+        '/localization/status_json': (['localization_guard'], []),
+        '/robot_map_manager/robot_pose': (['robot_map_manager'], ['rosbridge_websocket']),
+        rp.KARTENSTATUS: (['robot_map_manager'], ['semantic_map_manager', 'localization_guard',
+                                                  'rosbridge_websocket']),
+        '/semantic_map/status_json': (['semantic_map_manager'], ['mission_manager',
+                                                                  'rosbridge_websocket']),
         rp.HWT_STATUS: (['cmd_vel_mission_gate'], []),
         rp.MISSIONSSTATUS: (['mission_manager'], ['cmd_vel_mission_gate',
                                                   'rosbridge_websocket']),
@@ -223,7 +232,12 @@ def gute_beobachtung(antrieb=False):
                               'StopVorne.max_points': 3, 'polygons': ['StopVorne'],
                               'StopVorne.action_type': 'stop',
                               'cmd_vel_in_topic': 'cmd_vel_smoothed',
-                              'cmd_vel_out_topic': 'cmd_vel'},
+                              'cmd_vel_out_topic': 'cmd_vel',
+                              'laser.type': 'scan', 'base_frame_id': 'base_link'},
+        'monitor_schalter': {'StopVorne.enabled': True, 'laser.enabled': True},
+        'glaetter_parameter': {'max_velocity': [0.12, 0.0, 0.25],
+                               'min_velocity': [0.0, 0.0, -0.25]},
+        'glaetter_soll': (0.0, None),
         'tor_parameter': tor,
         'app_parameter': {'topics_pub_glob': '[/robot_map_manager/command_json, '
                                              '/semantic_map/command_json, '
@@ -249,6 +263,18 @@ def gute_beobachtung(antrieb=False):
                                      'error': None}},
         'mission_alter_s': 0.1,
     }
+
+
+def app_glob_liste():
+    """glob_liste aus app_dienste.launch.py, ohne die Startdatei (und launch) zu laden."""
+    import ast
+    baum = ast.parse(rp.APP_DIENSTE.read_text(encoding='utf-8'))
+    funktion = next(k for k in baum.body
+                    if isinstance(k, ast.FunctionDef) and k.name == 'glob_liste')
+    namen: dict = {}
+    exec(compile(ast.Module(body=[funktion], type_ignores=[]), str(rp.APP_DIENSTE), 'exec'),
+         namen)
+    return namen['glob_liste']
 
 
 def ohne_koordinaten(test, text):
@@ -294,6 +320,129 @@ class VorgabenTest(unittest.TestCase):
             wert = p
             for teil in name.split('.'):
                 wert = wert[teil]
+        # Die Schalter stehen eingeschaltet in der Datei (Nav2 nimmt sie zur Laufzeit an)
+        for name, soll in rp.MONITOR_SCHALTER.items():
+            feld, schalter = name.split('.')
+            self.assertIs(p[feld][schalter], soll, name)
+        self.assertEqual(rp.MONITOR_SOLL['laser.type'], p['laser']['type'])
+        self.assertEqual(rp.MONITOR_SOLL['base_frame_id'], p['base_frame_id'])
+
+    def test_tempo_grenze_wie_haltebereich_und_produkt(self):
+        import yaml
+        real = yaml.safe_load(rp.NAV2_PROFIL.read_text())['velocity_smoother']['ros__parameters']
+        # StopVorne (0,12 m tief) ist für 0,12 m/s bemessen; das Produkt fährt genau so schnell
+        self.assertEqual(rp.HALT_TEMPO_MPS, 0.12)
+        self.assertEqual(real['max_velocity'][0], rp.HALT_TEMPO_MPS)
+        kopf = (REPO / 'src' / 'robot_bringup' / 'config'
+                / 'kollisionsmonitor_raumfahrt.yaml').read_text(encoding='utf-8')
+        self.assertIn('Hoechstens 0,12 m/s (velocity_smoother max_velocity', kopf)
+        self.assertIn('WARUM 0,12 m TIEFE', kopf)
+        # Rückwärts: das Produkt (Realprofil, darüber nav2_raumfahrt.yaml) sagt nie
+        self.assertEqual(rp.rueckwaerts_aus_profil(), (0.0, None))
+        self.assertTrue(rp.NAV2_UEBERLAGE.is_file())
+        with tempfile.TemporaryDirectory() as tmp:
+            ueber = Path(tmp) / 'ueber.yaml'
+            ueber.write_text('velocity_smoother:\n  ros__parameters:\n'
+                             '    min_velocity: [-0.05, 0.0, -0.25]\n')
+            self.assertEqual(rp.rueckwaerts_aus_profil((rp.NAV2_PROFIL, ueber)), (-0.05, None))
+            for text in ('velocity_smoother:\n  ros__parameters:\n    min_velocity: []\n',
+                         'velocity_smoother:\n  ros__parameters:\n    min_velocity: [.nan]\n',
+                         'velocity_smoother:\n  ros__parameters:\n    min_velocity: [true]\n',
+                         'kaputt: ['):
+                ueber.write_text(text)
+                wert, fehler = rp.rueckwaerts_aus_profil((rp.NAV2_PROFIL, ueber))
+                self.assertIsNone(wert, text)
+                self.assertIn('ueber.yaml', fehler)
+            ueber.write_text('x: 1\n')
+            self.assertEqual(rp.rueckwaerts_aus_profil((ueber,))[0], None)
+
+    def test_montage_wie_stl27l_vorgaben(self):
+        """Die Konstanten des Werkzeugs sind die Vorgaben von stl27l.launch.py ..."""
+        import ast
+        start = REPO / 'src' / 'amadeus_lidar_bringup' / 'launch' / 'stl27l.launch.py'
+        vorgaben = {}
+        for knoten in ast.walk(ast.parse(start.read_text(encoding='utf-8'))):
+            if (isinstance(knoten, ast.Call) and getattr(knoten.func, 'id', None)
+                    == 'DeclareLaunchArgument'):
+                name = ast.literal_eval(knoten.args[0])
+                wert = next(ast.literal_eval(k.value) for k in knoten.keywords
+                            if k.arg == 'default_value')
+                vorgaben[name] = wert
+        for achse in ('x', 'y', 'z', 'roll', 'pitch', 'yaw'):
+            self.assertEqual(float(vorgaben[f'tf_{achse}']), rp.LASER_MONTAGE[achse], achse)
+        self.assertEqual(set(rp.LASER_MONTAGE), {'x', 'y', 'z', 'roll', 'pitch', 'yaw'})
+        self.assertIn("'--child-frame-id', 'laser_frame'", start.read_text(encoding='utf-8'))
+        self.assertEqual(rp.LASER_RAHMEN, 'laser_frame')
+        # ... und die Basis lässt sie unverändert (gibt nur publish_static_tf und crop)
+        basis = (REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_basis.launch.py')
+        baum = ast.parse(basis.read_text(encoding='utf-8'))
+        laser = [k for k in ast.walk(baum) if isinstance(k, ast.Call)
+                 and getattr(k.func, 'id', None) == 'IncludeLaunchDescription'
+                 and "dateien['laser_start']" in ast.unparse(k)]
+        self.assertEqual(len(laser), 1)
+        argumente = next(k.value for k in laser[0].keywords if k.arg == 'launch_arguments')
+        self.assertEqual(ast.literal_eval(argumente.func.value),
+                         {'publish_static_tf': 'true', 'crop': 'true'})
+        # Die Montagepose der Tests ist genau diese
+        self.assertEqual(rp.montage_abweichung(LASER_TF)[0], 0.0)
+        self.assertLess(rp.montage_abweichung(LASER_TF)[1], 0.01)
+
+    def test_statusquellen_aus_den_startdateien(self):
+        """Jeder erwartete Absender wird unter genau diesem Namen gestartet."""
+        texte = {
+            'karte_ansehen': (REPO / 'src' / 'robot_bringup' / 'launch'
+                              / 'karte_ansehen.launch.py').read_text(),
+            'basis': (REPO / 'src' / 'robot_bringup' / 'launch'
+                      / 'raumfahrt_basis.launch.py').read_text(),
+            'kern': (REPO / 'src' / 'robot_bringup' / 'launch'
+                     / 'raumfahrt_kern.launch.py').read_text(),
+            'karten': (REPO / 'src' / 'robot_map_manager' / 'launch'
+                       / 'map_manager.launch.py').read_text(),
+            'raeume': (REPO / 'src' / 'semantic_map_manager' / 'launch'
+                       / 'semantic_map_manager.launch.py').read_text(),
+        }
+        for thema, knoten in rp.STATUS_QUELLEN.items():
+            with self.subTest(thema=thema):
+                self.assertIn(knoten, rp.RAUMFAHRT_KNOTEN)
+                self.assertTrue(any(f"name='{knoten}'" in t or f'name="{knoten}"' in t
+                                    or f"KARTENSERVER = '{knoten}'" in t
+                                    for t in texte.values()), knoten)
+        # /odom: der EKF ist der einzige Besitzer (odometry/filtered -> /odom)
+        self.assertIn("remappings=[('odometry/filtered', '/odom')]", texte['basis'])
+        self.assertIn("'ausgang': '/scan_normiert'", texte['basis'])
+        for thema in ('/robot_map_manager/robot_pose', rp.KARTENSTATUS):
+            self.assertIn(thema, (REPO / 'src' / 'robot_map_manager' / 'config'
+                                  / 'robot_map_manager.yaml').read_text())
+        self.assertIn('/semantic_map/status_json', (REPO / 'src' / 'semantic_map_manager'
+                                                    / 'config' / 'semantic_map_manager.yaml'
+                                                    ).read_text())
+        waechter = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+                    / 'localization_guard.py').read_text()
+        self.assertIn("'status_topic', '/localization/status_json'", waechter)
+
+    def test_nebenknoten_aus_dem_quelltext(self):
+        """Die Nebenknoten der eigenen Prozesse heißen so, wie der Quelltext sie anlegt."""
+        quelle = (REPO / 'src' / 'base_hardware' / 'base_hardware'
+                  / 'encoder_publication.py').read_text()
+        self.assertIn("node_name='hwt601_encoder_shadow_output'", quelle)
+        antrieb = (REPO / 'src' / 'base_hardware' / 'base_hardware'
+                   / 'base_hardware_node.py').read_text()
+        self.assertIn("node_name='base_hardware_feedback_output'", antrieb)
+        kreisel = (REPO / 'src' / 'robot_state_estimation' / 'robot_state_estimation'
+                   / 'hwt601_imu_node.py').read_text()
+        self.assertIn("node_name=self.get_name()+'_output'", kreisel)
+        basis = (REPO / 'src' / 'robot_bringup' / 'launch'
+                 / 'raumfahrt_basis.launch.py').read_text()
+        self.assertIn("'isolate_feedback_output': True", basis)
+        for name in ('hwt601_encoder_shadow_output', 'base_hardware_feedback_output',
+                     'hwt601_shadow_reader_output'):
+            self.assertIn(name, rp.NEBENKNOTEN)
+        for name in ('launch_ros_4711', 'transform_listener_impl_5f3a9c', '_ros2cli_daemon_0_x',
+                     'raumfahrt_pruefen_ab', 'raumauftrag_12', 'local_costmap'):
+            self.assertTrue(rp.ist_bekannter_knoten(name), name)
+        for name in ('rviz', 'launch_ros_x', 'transform_listener_impl_xyz', 'teleop',
+                     'launch_ros_12_extra', 'mein_local_costmap'):
+            self.assertFalse(rp.ist_bekannter_knoten(name), name)
 
     def test_freiraum_wie_in_der_app(self):
         swift = (REPO / 'ios' / 'Robotersteuerung' / 'Robotersteuerung' / 'Models'
@@ -564,11 +713,67 @@ class HaltebereichTest(unittest.TestCase):
 
     def test_themenliste_der_app(self):
         self.assertEqual(rp.glob_liste('[/a, /b/c]'), ['/a', '/b/c'])
+        self.assertEqual(rp.glob_liste("['/a', '/b/c']"), ['/a', '/b/c'])
+        self.assertEqual(rp.glob_liste('[/a,,/b,]'), ['/a', '/b'])
         self.assertEqual(rp.glob_liste('[]'), [])
+        self.assertEqual(rp.glob_liste('[ ]'), [])
         self.assertIsNone(rp.glob_liste(None))
+        self.assertIsNone(rp.glob_liste(''))
         self.assertIsNone(rp.glob_liste('/a, /b'))
         self.assertEqual(rp.platzhalter(['/a', '/b*', '/c?', '/d[x]', '/e{f}', '/g!']),
                          ['/b*', '/c?', '/d[x]', '/e{f}', '/g!'])
+
+    @staticmethod
+    def rosbridge_humble(wert):
+        """rosbridge_websocket.py, Humble 1.3.x (wörtlich die Zerlegung)."""
+        return [element.strip().strip("'") for element in wert[1:-1].split(',')
+                if len(element.strip().strip("'")) > 0]
+
+    @staticmethod
+    def rosbridge_jazzy(wert):
+        """rosbridge_websocket.py, Jazzy 2.7.x (parse_glob_string, wörtlich)."""
+        if not wert:
+            return None
+        if wert == '[]':
+            return []
+        return [s.strip().strip("'") for s in wert[1:-1].split(',') if s.strip()]
+
+    def test_themenliste_genau_wie_rosbridge(self):
+        """Was das Werkzeug als Liste annimmt, liest rosbridge genauso; sonst None.
+
+        Gegenbeispiele der Gegenprüfung: Anführungszeichen (rosbridge nimmt
+        '"/a"' wörtlich, die App erreichte /safety/estop_request nie) und
+        Leerraum vor oder nach den Klammern (rosbridge liest '[/a' bzw. '/b]').
+        """
+        senden = rp.app_sendeliste()[0]
+        lesen = rp.app_leseliste()[0]
+        nur_karte = rp._app_listen(rp.APP_DIENSTE, ('APP_SENDEN',))[0]
+        formatieren = app_glob_liste()          # so baut app_dienste.launch.py die Werte
+        gut = [formatieren(senden), formatieren(lesen), formatieren(nur_karte),
+               formatieren([rp.APP_KEINE_AKTION]), '[]', "['/a', '/b']", '[/a,/b]',
+               '[/a, , /b, ]']
+        for wert in gut:
+            with self.subTest(wert=wert):
+                liste_ = rp.glob_liste(wert)
+                self.assertIsNotNone(liste_)
+                self.assertEqual(liste_, self.rosbridge_humble(wert))
+                self.assertEqual(liste_, self.rosbridge_jazzy(wert))
+        self.assertEqual(rp.glob_liste(formatieren(senden)), senden)
+        self.assertEqual(rp.glob_liste(formatieren(lesen)), lesen)
+        schlecht = ['[' + ', '.join(f'"{t}"' for t in senden) + ']',
+                    ' [' + ', '.join(senden) + ']',
+                    '[' + ', '.join(senden) + '] ',
+                    '[' + ', '.join(senden) + ']\n',
+                    "[/a, '']", '[/a b]', '[[/a], /b]', '[/a]]', 'x/a, /b]', '[/a, /b',
+                    '"[/a]"', '', None, 7]
+        for wert in schlecht:
+            with self.subTest(wert=wert):
+                self.assertIsNone(rp.glob_liste(wert))
+        # Die Gegenbeispiele: rosbridge liest dort wirklich etwas anderes
+        mit_zeichen = '[' + ', '.join(f'"{t}"' for t in senden) + ']'
+        self.assertNotIn(rp.NOTAUS_ANFORDERUNG, self.rosbridge_humble(mit_zeichen))
+        self.assertNotIn(senden[0], self.rosbridge_humble(' [' + ', '.join(senden) + ']'))
+        self.assertNotIn(senden[-1], self.rosbridge_humble('[' + ', '.join(senden) + '] '))
 
 
 # ---------------------------------------------------------------------------
@@ -715,13 +920,20 @@ class ZustandTest(unittest.TestCase):
                      'Karte und Räume: gebunden (Fingerabdruck abababababab',
                      'Startplatz: Freiraum auf der Karte 1,63 m – genug',
                      'NOT-AUS (/safety/estop): frei', 'Fremde Starts im Netz: keine',
-                     'Absender von /map, Wiederfinden, HWT-Prüfung und Missionsstatus: wie '
-                     'vorgesehen',
+                     'Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): keine',
+                     'Absender der 10 Status- und Sensorthemen (/map, /scan_normiert, /odom, '
+                     'Wiederfinden, Position, Karten- und Raumspeicher, HWT-Prüfung, '
+                     'Missionsstatus): je genau der vorgesehene',
                      'Verbindung zur App: läuft, begrenzt; sendet genau die 5 vorgesehenen '
                      'Themen, liest genau die 8 vorgesehenen Themen (mit NOT-AUS und '
                      'Raumauftrag); keine Dienste, keine Aktionen',
                      'Kollisionsmonitor: Zustand active, Quellen laser, Haltebereich wie '
-                     'vorgesehen, hält an (StopVorne), Kette cmd_vel_smoothed -> cmd_vel',
+                     'vorgesehen, hält an (StopVorne), Kette cmd_vel_smoothed -> cmd_vel, '
+                     'eingeschaltet: StopVorne.enabled, laser.enabled',
+                     'Tempo (velocity_smoother): vorwärts höchstens 0,12 m/s, rückwärts nie '
+                     '(StopVorne ist für höchstens 0,12 m/s bemessen)',
+                     'Montagepose des Lasers (base_link -> laser_frame): wie gemessen '
+                     '(Abweichung 0,0 cm, 0,0 Grad; erlaubt 1 cm, 1 Grad)',
                      'Laserpunkte im Haltebereich: 0 (der Monitor hält ab 4)',
                      'Laserpunkte in der eigenen Kontur (footprint mit Polsterung): 0 '
                      '(höchstens 3)',
@@ -861,6 +1073,26 @@ class ZustandTest(unittest.TestCase):
              '/fusion/hwt601/status_json sollte genau cmd_vel_mission_gate senden'),
             (endpunkt(rp.MISSIONSSTATUS, sender=['mission_manager', 'mission_manager']),
              '/mission_manager/status_json sollte genau mission_manager senden'),
+            # F5: weitere Status- und Sensorthemen mit genau einem Absender
+            (endpunkt('/scan_normiert', sender=['scan_vereinheitlichen', 'laser_spiel']),
+             '/scan_normiert sollte genau scan_vereinheitlichen senden, senden: laser_spiel, '
+             'scan_vereinheitlichen'),
+            (endpunkt('/scan_normiert', sender=[]),
+             '/scan_normiert sollte genau scan_vereinheitlichen senden, senden: keiner'),
+            (endpunkt('/odom', sender=['hwt601_mapping_ekf', 'base_hardware']),
+             '/odom sollte genau hwt601_mapping_ekf senden'),
+            (endpunkt('/odom', sender=['_ros2cli_33']),
+             '/odom sollte genau hwt601_mapping_ekf senden, senden: _ros2cli_33'),
+            (endpunkt('/robot_map_manager/robot_pose', sender=['robot_map_manager', 'rviz']),
+             '/robot_map_manager/robot_pose sollte genau robot_map_manager senden'),
+            (endpunkt(rp.KARTENSTATUS, sender=['robot_map_manager', 'robot_map_manager']),
+             '/robot_map_manager/status_json sollte genau robot_map_manager senden'),
+            (endpunkt('/semantic_map/status_json', sender=['semantic_map_manager',
+                                                           'raumfahrt_pruefen_x']),
+             '/semantic_map/status_json sollte genau semantic_map_manager senden'),
+            (endpunkt('/localization/status_json', sender=['global_scan_localizer']),
+             '/localization/status_json sollte genau localization_guard senden, senden: '
+             'global_scan_localizer'),
             (knoten_weg('rosbridge_websocket'), 'Verbindung zur App läuft nicht'),
             (setze(app_parameter=None), 'Begrenzung der App-Verbindung nicht nachweisbar'),
             (lambda b: b['app_parameter'].update(topics_pub_glob=''),
@@ -933,6 +1165,52 @@ class ZustandTest(unittest.TestCase):
              'Kollisionsmonitor: cmd_vel_in_topic cmd_vel_nav statt cmd_vel_smoothed'),
             (lambda b: b['monitor_parameter'].update(cmd_vel_out_topic='cmd_vel_x'),
              'Kollisionsmonitor: cmd_vel_out_topic cmd_vel_x statt cmd_vel'),
+            # F1: Schalter, Quellentyp, Rahmen und Tempo (zur Laufzeit änderbar)
+            (lambda b: b['monitor_schalter'].update({'StopVorne.enabled': False}),
+             'Kollisionsmonitor: StopVorne.enabled false statt true – der Haltebereich hält '
+             'nichts an'),
+            (lambda b: b['monitor_schalter'].update({'laser.enabled': False}),
+             'Kollisionsmonitor: laser.enabled false statt true – der Laser zählt nicht'),
+            (lambda b: b['monitor_schalter'].update({'laser.enabled': None}),
+             'Kollisionsmonitor: laser.enabled nicht lesbar statt true'),
+            (lambda b: b['monitor_schalter'].update({'laser.enabled': 'true'}),
+             'Kollisionsmonitor: laser.enabled „true“ statt true'),
+            (lambda b: b['monitor_schalter'].pop('StopVorne.enabled'),
+             'Kollisionsmonitor: StopVorne.enabled nicht lesbar (keine Antwort)'),
+            (setze(monitor_schalter=None),
+             'Kollisionsmonitor: StopVorne.enabled nicht lesbar (keine Antwort)'),
+            (lambda b: b['monitor_parameter'].update({'laser.type': 'pointcloud'}),
+             'Kollisionsmonitor: laser.type pointcloud statt scan'),
+            (lambda b: b['monitor_parameter'].update(base_frame_id='base_footprint'),
+             'Kollisionsmonitor: base_frame_id base_footprint statt base_link'),
+            (lambda b: b['glaetter_parameter'].update(max_velocity=[0.2, 0.0, 0.25]),
+             'velocity_smoother fährt bis 0,20 m/s vorwärts; StopVorne (0,12 m tief) ist für '
+             'höchstens 0,12 m/s bemessen'),
+            (lambda b: b['glaetter_parameter'].update(min_velocity=[-0.1, 0.0, -0.25]),
+             'velocity_smoother erlaubt rückwärts bis 0,10 m/s, das Produkt nie (min_velocity 0) '
+             '– hinten hält nichts an'),
+            (setze(glaetter_parameter=None),
+             'Tempo des velocity_smoother nicht lesbar (max_velocity, min_velocity)'),
+            (lambda b: b['glaetter_parameter'].update(max_velocity=[]),
+             'Tempo des velocity_smoother nicht lesbar'),
+            (setze(glaetter_soll=(None, 'nav2_params_real.yaml: OSError')),
+             'Rückwärtsgrenze des Produkts nicht lesbar (nav2_params_real.yaml: OSError)'),
+            (setze(glaetter_soll=(-0.05, None), glaetter_parameter={
+                'max_velocity': [0.12, 0.0, 0.25], 'min_velocity': [-0.1, 0.0, -0.25]}),
+             'erlaubt rückwärts bis 0,10 m/s, das Produkt höchstens 0,05 m/s'),
+            # F2: Montagepose des Lasers live gegen die gemessene
+            (setze(laser_tf=((0.245, 0.0, 0.66), (0.0, 0.0, -math.sin(math.pi / 4),
+                                                  math.cos(math.pi / 4)))),
+             'Montagepose des Lasers weicht von der gemessenen ab (0,0 cm, 180,0 Grad'),
+            (setze(laser_tf=((0.265, 0.0, 0.66), LASER_TF[1])),
+             'Montagepose des Lasers weicht von der gemessenen ab (2,0 cm, 0,0 Grad'),
+            (setze(laser_tf=((0.245, 0.0, 0.66), (0.0, 0.0, math.sin(math.radians(46.0)),
+                                                  math.cos(math.radians(46.0))))),
+             'Montagepose des Lasers weicht von der gemessenen ab (0,0 cm, 2,0 Grad'),
+            (setze(laser_tf=((math.nan, 0.0, 0.66), LASER_TF[1])),
+             'Montagepose des Lasers weicht von der gemessenen ab (nicht lesbar'),
+            (lambda b: b['scan'].update(rahmen='base_laser'),
+             'Laserscan im Rahmen base_laser statt laser_frame'),
             (setze(scan=scan(hindernis_punkte=4)), '4 Laserpunkte im Haltebereich'),
             (setze(scan=scan(eigen_punkte=4)),
              'Amadeus sieht sich selbst: 4 Punkte in der eigenen Kontur'),
@@ -1040,6 +1318,101 @@ class ZustandTest(unittest.TestCase):
         bereit, zeilen = self.bewerte(b)
         self.assertFalse(bereit)
         self.assertIn('/cmd_vel_nav sollte genau cmd_vel_mission_gate senden', zeilen[-1])
+
+    def test_schalter_nicht_deklariert_ist_zulaessig_und_gemeldet(self):
+        """Älteres Nav2 ohne enabled: nicht abschaltbar, also bereit, aber sichtbar gemeldet."""
+        for antrieb in (False, True):
+            with self.subTest(antrieb=antrieb):
+                b = gute_beobachtung(antrieb)
+                b['monitor_schalter'] = {name: rp.NICHT_DEKLARIERT for name in rp.MONITOR_SCHALTER}
+                bereit, zeilen = self.bewerte(b, antrieb)
+                self.assertTrue(bereit, zeilen[-1])
+                self.assertIn('Kollisionsmonitor: StopVorne.enabled, laser.enabled nicht deklariert '
+                              '(älteres Nav2 ohne diesen Schalter: lässt sich nicht abschalten, '
+                              'gilt als an)', zeilen)
+        b = gute_beobachtung()
+        b['monitor_schalter'] = {'StopVorne.enabled': rp.NICHT_DEKLARIERT, 'laser.enabled': False}
+        bereit, zeilen = self.bewerte(b)
+        self.assertFalse(bereit)
+        self.assertIn('laser.enabled false statt true', zeilen[-1])
+        self.assertIn('Kollisionsmonitor: StopVorne.enabled nicht deklariert', '\n'.join(zeilen))
+
+    def test_schalter_antwort_einzeln(self):
+        """get_parameters je Name: leer = nicht deklariert, ein Wert = der Wert."""
+        def antwort(*werte):
+            return SimpleNamespace(values=[SimpleNamespace(type=1, bool_value=w) for w in werte])
+        self.assertIs(rp._schalter(antwort()), rp.NICHT_DEKLARIERT)
+        self.assertIs(rp._schalter(antwort(True)), True)
+        self.assertIs(rp._schalter(antwort(False)), False)
+        self.assertIsNone(rp._schalter(antwort(True, True)))
+        self.assertEqual(repr(rp.NICHT_DEKLARIERT), 'nicht deklariert')
+
+    def test_unbekannte_knoten_mit_antrieb_ein_grund_ohne_ein_hinweis(self):
+        """Erlaubnisliste: unbekannte Knoten sperren mit Antrieb, ohne Antrieb nur Hinweis."""
+        for unbekannt in (['rviz'], ['rviz', 'mein_werkzeug'], ['teleop_spiel']):
+            with self.subTest(unbekannt=unbekannt):
+                b = gute_beobachtung(antrieb=True)
+                b['knoten'] += unbekannt
+                bereit, zeilen = self.bewerte(b, True)
+                self.assertFalse(bereit)
+                self.assertIn('unbekannte Knoten im Netz: ' + ', '.join(sorted(unbekannt))
+                              + ' – mit Antrieb nur Knoten der Raumfahrt', zeilen[-1])
+                # ohne verlangten Modus: der Antrieb läuft laut Netz -> auch ein Grund
+                self.assertFalse(self.bewerte(b)[0])
+                b = gute_beobachtung()
+                b['knoten'] += unbekannt
+                bereit, zeilen = self.bewerte(b, False)
+                self.assertTrue(bereit, zeilen[-1])
+                self.assertEqual(zeilen[-1], 'BEREIT (ohne Antrieb)')
+                self.assertTrue(zeilen[-2].startswith('HINWEIS: unbekannte Knoten im Netz: '
+                                                      + ', '.join(sorted(unbekannt))), zeilen[-2])
+                self.assertIn('mit Antrieb NICHT BEREIT', zeilen[-2])
+                self.assertIn('Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): '
+                              + ', '.join(sorted(unbekannt)), zeilen)
+        # bekannt: Nebenknoten und mitlesende Werkzeuge, auch mit Antrieb
+        b = gute_beobachtung(antrieb=True)
+        b['knoten'] += ['launch_ros_4711', 'transform_listener_impl_5f3a9c', 'local_costmap',
+                        'global_costmap', 'bt_navigator_navigate_to_pose_rclcpp_node',
+                        'bt_navigator_navigate_through_poses_rclcpp_node',
+                        'base_hardware_feedback_output', 'raumfahrt_pruefen_ab12',
+                        'raumauftrag_cd34', '_ros2cli_4242']
+        bereit, zeilen = self.bewerte(b, True)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertFalse(any(z.startswith('HINWEIS') for z in zeilen))
+        # Bekannte Konflikte (anderer Start, rosapi) bleiben immer ein Grund, nicht doppelt
+        b = gute_beobachtung()
+        b['knoten'] += ['slam_toolbox', 'rosapi']
+        bereit, zeilen = self.bewerte(b, False)
+        self.assertFalse(bereit)
+        self.assertIn('Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): keine', zeilen)
+
+    def test_montagepose_von_der_kommandozeile_faellt_auf(self):
+        """Gegenprüfung: tf_yaw:=-1.5708 bzw. tf_x:=-0.245 tf_yaw:=0.0 galten als BEREIT."""
+        gedreht = ((0.245, 0.0, 0.66), (0.0, 0.0, -math.sin(math.pi / 4), math.cos(math.pi / 4)))
+        hinten = ((-0.245, 0.0, 0.66), (0.0, 0.0, 0.0, 1.0))
+        for name, tf in (('tf_yaw', gedreht), ('tf_x und tf_yaw', hinten)):
+            with self.subTest(name=name):
+                b = gute_beobachtung()
+                b['scan'] = scan(hindernis_punkte=40)   # Hindernis 0,37 m vor base_link
+                b['laser_tf'] = tf
+                bereit, zeilen = self.bewerte(b)
+                self.assertFalse(bereit)
+                self.assertIn('Montagepose des Lasers weicht von der gemessenen ab', zeilen[-1])
+                self.assertIn('Montagepose des Lasers (base_link -> laser_frame): ANDERS als '
+                              'gemessen', '\n'.join(zeilen))
+        # Grenzen: 1 cm und 1 Grad gelten noch als gemessen
+        knapp = ((0.245 + 0.0099, 0.0, 0.66), (0.0, 0.0, math.sin(math.radians(45.49)),
+                                                 math.cos(math.radians(45.49))))
+        abstand, winkel = rp.montage_abweichung(knapp)
+        self.assertLess(abstand, 0.01)
+        self.assertLess(winkel, 1.0)
+        b = gute_beobachtung()
+        b['laser_tf'] = knapp
+        self.assertTrue(self.bewerte(b)[0])
+        self.assertEqual(rp.montage_abweichung(((0.245, 0.0, 0.66), (0.0, 0.0, 0.0, 0.0)))[1],
+                         180.0)
+        self.assertEqual(rp.montage_abweichung((('x', 0.0, 0.66), LASER_TF[1])),
+                         (math.inf, 180.0))
 
     def test_laufende_mission_ist_nur_ein_hinweis(self):
         b = gute_beobachtung()
@@ -1272,47 +1645,132 @@ class TerminalUndAuftragTest(VorStartGrundlage):
         self.assertIn('nicht prüfbar', rp.vordergrund_gefahr(self.proc, 724))
 
     def test_auftrag_erlaubnisliste(self):
+        self.assertEqual(rp.auftrag_titel(self.auftrag), '# Aktueller Auftrag der '
+                         'Handkartierung: K-6c – Erste Raumfahrt im Labor (mit Antrieb)')
         self.assertEqual(rp.auftrag_gruende(rp.auftrag_titel(self.auftrag)), [])
         frei = (
-            'Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor (mit Antrieb)',
-            'Aktueller Auftrag der Handkartierung:  K-6C  –  Raumfahrt\t(MIT  Antrieb)',
-            'Aktueller Auftrag der Handkartierung: Ｋ-６c – Raumfahrt （ｍｉｔ Antrieb）',
-            'Aktueller Auftrag der Handkartierung: K‑6c – Raumfahrt (mit Antrieb)',
-            'Aktueller Auftrag der Handkartierung: K-6 – Raumfahrt (mit Antrieb)',
+            '# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor '
+            '(mit Antrieb)',
+            '# Aktueller Auftrag der Handkartierung:  K-6C  –  Raumfahrt\t(MIT  Antrieb)',
+            '# Aktueller Auftrag der Handkartierung: Ｋ-６c – Raumfahrt （ｍｉｔ Antrieb）',
+            '# Aktueller Auftrag der Handkartierung: K‑6c – Raumfahrt (mit Antrieb)',
+            '# Aktueller Auftrag der Handkartierung: K-6 – Raumfahrt (mit Antrieb)',
+            '# Aktueller Auftrag der Handkartierung: K-6d – Raumfahrt, keine Kisten im Weg '
+            '(mit Antrieb)',
         )
         for titel in frei:
             with self.subTest(titel=titel):
                 self.assertEqual(rp.auftrag_gruende(titel), [])
         nicht = (
-            ('Aktueller Auftrag der Handkartierung: keiner', 'kein aktueller Auftrag'),
-            ('Aktueller Auftrag der Handkartierung: Keiner.', 'kein aktueller Auftrag'),
-            ('Aktueller Auftrag der Handkartierung: kein Auftrag', 'kein aktueller Auftrag'),
+            ('# Aktueller Auftrag der Handkartierung: keiner', 'kein aktueller Auftrag'),
+            ('# Aktueller Auftrag der Handkartierung: Keiner.', 'kein aktueller Auftrag'),
+            ('# Aktueller Auftrag der Handkartierung: kein Auftrag', 'kein aktueller Auftrag'),
             ('', 'kein aktueller Auftrag'),
             (None, 'Auftrag nicht lesbar'),
-            ('Aktueller Auftrag der Handkartierung: K-6b – Raumfahrt prüfen (ohne Antrieb)',
+            ('# Aktueller Auftrag der Handkartierung: K-6b – Raumfahrt prüfen (ohne Antrieb)',
              'ohne Antrieb („ohne antrieb“'),
-            ('Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb), danach '
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb), danach '
              'ohne  Antrieb', 'ohne Antrieb („ohne antrieb“'),
-            ('Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt motorlos (mit Antrieb)',
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt motorlos (mit Antrieb)',
              '(„motorlos“'),
-            ('Aktueller Auftrag der Handkartierung: K-6c – NUR LESEN (mit Antrieb)',
+            ('# Aktueller Auftrag der Handkartierung: K-6c – NUR LESEN (mit Antrieb)',
              '(„nur lesen“'),
-            ('Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt',
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt',
              'nennt nicht ausdrücklich „(mit Antrieb)“'),
-            ('Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt mit Antrieb',
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt mit Antrieb',
              'nennt nicht ausdrücklich „(mit Antrieb)“'),
-            ('Aktueller Auftrag der Handkartierung: K-3 – Handfahrt (mit Antrieb)',
+            ('# Aktueller Auftrag der Handkartierung: K-3 – Handfahrt (mit Antrieb)',
              'keiner der Stufe K-6'),
-            ('Aktueller Auftrag der Handkartierung: K-60 – Fahrt (mit Antrieb)',
+            ('# Aktueller Auftrag der Handkartierung: K-60 – Fahrt (mit Antrieb)',
              'keiner der Stufe K-6'),
-            ('Raumfahrt (mit Antrieb)', 'keiner der Stufe K-6'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c2 – Fahrt (mit Antrieb)',
+             'keiner der Stufe K-6'),
+            ('Raumfahrt (mit Antrieb)', 'heißt nicht „# Aktueller Auftrag der Handkartierung: '),
+            # Die Gegenprüfung: Teilwörter irgendwo reichen nicht mehr
+            ('# Aktueller Auftrag der Handkartierung: K-3b – Nachkartieren (mit Antrieb), danach '
+             'Fahrziele für K-6 setzen', 'keiner der Stufe K-6 (der Titel beginnt nicht mit K-6'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) – noch nicht '
+             'freigegeben', 'nicht freigegeben oder vorbei („nicht freigegeben“'),
+            ('# Kein aktueller Auftrag: K-6c (mit Antrieb) ist abgeschlossen',
+             'heißt nicht „# Aktueller Auftrag der Handkartierung: K-6… (mit Antrieb)“'),
+            ('# Kein aktueller Auftrag: K-6c (mit Antrieb) ist abgeschlossen',
+             'nicht freigegeben oder vorbei („kein“'),
+            # ohne „#“ (so übergab der alte Stand den Titel) oder als Unterüberschrift
+            ('Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor '
+             '(mit Antrieb)', 'heißt nicht'),
+            ('## Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb)',
+             'heißt nicht'),
+            ('# Aktueller Auftrag der Handkartierung:K-6c – Raumfahrt (mit Antrieb)',
+             'heißt nicht'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb), '
+             'ausgesetzt', '(„ausgesetzt“'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) BEENDET',
+             '(„beendet“'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb), '
+             'Zurückgezogen', '(„zurückgezogen“'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) '
+             'abgeschlossen am 9.12.', '(„abgeschlossen“'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c (mit Antrieb) – keiner fährt mit',
+             '(„keiner“'),
         )
         for titel, teil in nicht:
-            with self.subTest(titel=titel):
+            with self.subTest(titel=titel, teil=teil):
                 gruende = rp.auftrag_gruende(titel)
                 self.assertTrue(gruende)
                 self.assertTrue(any(teil in g for g in gruende), gruende)
         self.assertIsNone(rp.auftrag_titel(self.tmp / 'fehlt.md'))
+
+    def test_auftrag_der_gegenpruefung_vor_dem_start(self):
+        """Die drei Überschriften der Gegenprüfung gaben den Antrieb frei; jetzt nicht frei."""
+        for zeile in ('# Aktueller Auftrag der Handkartierung: K-3b – Nachkartieren (mit '
+                      'Antrieb), danach Fahrziele für K-6 setzen',
+                      '# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) – '
+                      'noch nicht freigegeben',
+                      '# Kein aktueller Auftrag: K-6c (mit Antrieb) ist abgeschlossen'):
+            with self.subTest(zeile=zeile):
+                self.auftrag.write_text(zeile + '\n\nText\n')
+                code, zeilen = self.vor_start(antrieb=True)
+                self.assertEqual(code, rp.NICHT_FREI)
+                self.assertIn('docs/handkartierung/AUFTRAG.md', zeilen[-1])
+        self.auftrag.write_text('# Aktueller Auftrag der Handkartierung: K-6c – Erste '
+                                'Raumfahrt im Labor (mit Antrieb)\n')
+        self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
+
+    def test_sigint_ignoriert_nie_frei(self):
+        """Ein Start, der SIGINT ignoriert, endet nicht mit dem einen SIGINT (mit und ohne Antrieb)."""
+        self.assertIsNone(rp.sigint_gefahr(self.proc, 400))
+        for maske in ('0000000000000002', '0000000000000003', '0000000000004002',
+                      'ffffffffffffffff'):
+            with self.subTest(maske=maske):
+                self.prozess(400, 'bash', '/w/tools/kartierung/start_raumfahrt.sh',
+                             '--steht-still', ppid=300, sigign=maske)
+                grund = rp.sigint_gefahr(self.proc, 400)
+                self.assertIn('der Start ignoriert SIGINT', grund)
+                self.assertIn('nohup env --default-signal=INT bash '
+                              'tools/kartierung/start_raumfahrt.sh', grund)
+                for antrieb in (False, True):
+                    code, zeilen = self.vor_start(antrieb=antrieb)
+                    self.assertEqual(code, rp.NICHT_FREI, (antrieb, zeilen[-1]))
+                    self.assertIn('der Start ignoriert SIGINT', zeilen[-1])
+                    self.assertIn(f'Stoppsignal: {grund}', zeilen)
+        # nur SIGHUP ignoriert (nohup) oder ein anderes Signal: SIGINT wirkt
+        for maske in ('0000000000000001', '0000000000001000', '0000000000000004'):
+            with self.subTest(maske=maske):
+                self.prozess(400, 'bash', '/w/tools/kartierung/start_raumfahrt.sh',
+                             '--steht-still', ppid=300, sigign=maske)
+                self.assertIsNone(rp.sigint_gefahr(self.proc, 400))
+                code, zeilen = self.vor_start(antrieb=False)
+                self.assertEqual(code, rp.FREI, zeilen[-1])
+                self.assertIn('Stoppsignal: der Start ignoriert SIGINT nicht (das eine SIGINT '
+                              'beendet ihn)', zeilen)
+        # nicht lesbar: nicht frei; ohne --start-pid nur ohne Antrieb frei (kein Start)
+        self.assertIn('nicht prüfbar', rp.sigint_gefahr(self.proc, 799))
+        code, zeilen = self.vor_start(antrieb=False, start_pid=799)
+        self.assertEqual(code, rp.NICHT_FREI)
+        self.assertIn('Signale des Starts (PID 799) nicht prüfbar', zeilen[-1])
+        code, zeilen = self.vor_start(antrieb=False, start_pid=None)
+        self.assertEqual(code, rp.FREI)
+        self.assertIn('Stoppsignal: nicht geprüft (ohne --start-pid)', zeilen)
 
     def test_auftraege_im_archiv_und_der_aktuelle(self):
         archiv = sorted((REPO / 'docs' / 'handkartierung' / 'archiv').glob('*/AUFTRAG.md'))
@@ -1338,7 +1796,9 @@ class TerminalUndAuftragTest(VorStartGrundlage):
             self.assertEqual(len(gruende), 1)
             self.assertIn('kein aktueller Auftrag', gruende[0])
         else:
-            erlaubt = ('(mit antrieb)' in normal and 'k-6' in normal
+            erlaubt = (re.match(r'# aktueller auftrag der handkartierung: k-6[a-z]?\b'
+                                r'.*\(mit antrieb\)', normal) is not None
+                       and rp.AUFTRAG_SPERRE.search(normal) is None
                        and not any(w in normal for w in rp.AUFTRAG_OHNE_ANTRIEB))
             self.assertEqual(not gruende, erlaubt, titel)
 
@@ -1452,7 +1912,7 @@ class VorStartTest(VorStartGrundlage):
     def test_ohne_ament_index_nicht_pruefbar(self):
         with mock.patch.object(rp, '_paketpraefix_finder', return_value=None):
             fehlen, fehler = rp.fehlende_pakete(('a', 'b'))
-            self.assertEqual(rp.installierte_vergleiche(), [])
+            self.assertEqual(rp.installierte_vergleiche(), ([], []))
             self.assertEqual(rp.nav2_profil(), rp.NAV2_PROFIL)
         self.assertEqual(fehlen, ['a', 'b'])
         self.assertIn('ament_index_python fehlt', fehler)
@@ -1474,22 +1934,72 @@ class VorStartTest(VorStartGrundlage):
         ziel.write_text('x: 1\n')
         self.assertEqual(rp.nav2_profil(lambda paket: str(praefix)), ziel)
 
-    def test_vergleich_mit_der_geladenen_umgebung(self):
-        # Präfix = dieser Stand mit share/… und lib/python3.x/site-packages/… nachgebaut
+    def nachgebaute_umgebung(self):
+        """Präfix = dieser Stand mit share/… und lib/python3.x/site-packages/… nachgebaut."""
         praefix = self.tmp / 'install'
         for _name, paket, muster, eigen in rp.VERGLEICHE:
             ziel = praefix / paket / (muster if not muster.startswith('*/')
                                       else 'lib/python3.10/site-packages/' + muster[2:])
             ziel.parent.mkdir(parents=True, exist_ok=True)
             ziel.write_bytes((REPO / eigen).read_bytes())
+        return praefix
+
+    def test_vergleich_mit_der_geladenen_umgebung(self):
+        praefix = self.nachgebaute_umgebung()
+        zeilen, gruende = rp.installierte_vergleiche(lambda paket: str(praefix / paket))
+        self.assertEqual(gruende, [])
+        self.assertEqual(len(zeilen), 1)
         anders = praefix / 'robot_navigation' / 'lib/python3.10/site-packages/robot_navigation/' \
             'cmd_vel_mission_gate.py'
         anders.write_text('# alter Stand\n')
-        zeilen = rp.installierte_vergleiche(lambda paket: str(praefix / paket))
+        zeilen, gruende = rp.installierte_vergleiche(lambda paket: str(praefix / paket))
         self.assertTrue(zeilen[0].startswith('Geladene Umgebung gegen diesen Stand: gleich '
                                              'Laserstart'))
         self.assertEqual(zeilen[1], '  ANDERS als in diesem Stand: Fahrtor')
         self.assertEqual(len(zeilen), 2)
+        self.assertEqual(len(gruende), 1)
+
+    def test_anderes_fahrtor_oder_missionsdienst_nicht_frei(self):
+        """ANDERS sperrt nur bei Fahrtor und Missionsdienst; sonst bleibt es ein Hinweis."""
+        self.assertEqual(rp.VERGLEICH_PFLICHT, ('Fahrtor', 'Missionsdienst'))
+        self.assertLessEqual(set(rp.VERGLEICH_PFLICHT), {name for name, *_ in rp.VERGLEICHE})
+        site = 'lib/python3.10/site-packages/'
+        faelle = (
+            ('robot_navigation', site + 'robot_navigation/cmd_vel_mission_gate.py', 'Fahrtor'),
+            ('mission_manager', site + 'mission_manager/mission_manager_node.py',
+             'Missionsdienst'),
+        )
+        for paket, datei, name in faelle:
+            with self.subTest(name=name):
+                praefix = self.nachgebaute_umgebung()
+                (praefix / paket / datei).write_text('# vor der Korrektur gebaut\n')
+
+                def finder(p, praefix=praefix):
+                    return str(praefix / p)
+                code, zeilen = self.vor_start(finder=finder)
+                self.assertEqual(code, rp.NICHT_FREI, zeilen[-1])
+                self.assertIn(f'die geladene Umgebung passt nicht zu diesem Stand: {name} ist '
+                              'anders gebaut als im Arbeitsstand, aus dem dieses Werkzeug läuft',
+                              zeilen[-1])
+                self.assertIn('colcon build --packages-select robot_navigation mission_manager',
+                              zeilen[-1])
+                self.assertIn(f'  ANDERS als in diesem Stand: {name}', zeilen)
+                # auch mit Antrieb
+                self.assertEqual(self.vor_start(antrieb=True, finder=finder)[0], rp.NICHT_FREI)
+        # andere Abweichungen bleiben ein Hinweis
+        praefix = self.nachgebaute_umgebung()
+        (praefix / 'robot_navigation' / site / 'robot_navigation'
+         / 'localization_guard.py').write_text('# anders\n')
+        (praefix / 'base_hardware' / 'share/base_hardware/config/encoder_shadow.yaml').write_text(
+            'x: 1\n')
+        code, zeilen = self.vor_start(finder=lambda p: str(praefix / p))
+        self.assertEqual(code, rp.FREI, zeilen[-1])
+        self.assertIn('  ANDERS als in diesem Stand: Radsensoren, Wächter', zeilen)
+        # nicht gefunden (z. B. anders installiert): nur ein Hinweis
+        code, zeilen = self.vor_start(finder=lambda p: str(self.tmp / 'leer' / p))
+        self.assertEqual(code, rp.FREI, zeilen[-1])
+        self.assertTrue(any(z.startswith('  nicht gefunden: ') and 'Fahrtor' in z
+                            for z in zeilen))
 
     def test_neueste_fassung(self):
         from robot_map_manager.map_core import MapOrigin, MapRepository, MapSnapshot
@@ -1548,14 +2058,23 @@ class StartskriptTest(unittest.TestCase):
             'if [ "$1" = launch ]; then echo "$*" >> "$ATTRAPPE/gestartet"\n'
             '  echo $$ > "$ATTRAPPE/launch_pid"; echo "ros2 launch läuft"; exit 0; fi\n'
             'exit 1\n')
+        # Vorprüfung gespielt: letzte Zeile passend zur Rückgabe (wie das echte
+        # Werkzeug), VOR_START_ZEILE ersetzt sie; ECHTES_PYTHON ruft stattdessen
+        # das echte python3 mit denselben Argumenten (fehlendes Werkzeug, argparse).
         (bin_ / 'python3').write_text(
             '#!/bin/bash\n'
             'echo "$*" >> "$ATTRAPPE/python_aufrufe"\n'
             'case "$*" in\n'
             '  *karte_ansehen_pruefen.py*) echo "Fassung: geprüft"; '
             'echo "KARTE $ATTRAPPE/karte.yaml"; exit "${KARTE_RC:-0}" ;;\n'
-            '  *--vor-start*) touch "$ATTRAPPE/vor_start_laeuft"; sleep "${VOR_START_S:-0}"; '
-            'echo "VOR DEM START: frei"; exit "${VOR_START_RC:-0}" ;;\n'
+            '  *--vor-start*)\n'
+            '    if [ -n "${ECHTES_PYTHON:-}" ]; then exec "$ECHTES_PYTHON" "$@"; fi\n'
+            '    touch "$ATTRAPPE/vor_start_laeuft"; sleep "${VOR_START_S:-0}"\n'
+            '    if [ -n "${VOR_START_ZEILE+x}" ]; then printf "%s\\n" "$VOR_START_ZEILE"\n'
+            '    elif [ "${VOR_START_RC:-0}" = 2 ]; then\n'
+            '      echo "VOR DEM START: NICHT FREI – gespielt"\n'
+            '    else echo "VOR DEM START: frei"; fi\n'
+            '    exit "${VOR_START_RC:-0}" ;;\n'
             'esac\nexit 3\n')
         for datei in bin_.iterdir():
             datei.chmod(0o755)
@@ -1565,10 +2084,20 @@ class StartskriptTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def starte(self, *argumente, **umgebung):
+    @staticmethod
+    def sigint_wirkt():
+        """Im Kind SIGINT wie bei env --default-signal=INT (auch wenn der Testlauf es ignoriert)."""
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    @staticmethod
+    def sigint_ignoriert():
+        """Im Kind SIGINT ignoriert, wie nach „nohup … &“ aus einem Skript."""
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+    def starte(self, *argumente, vorher=None, **umgebung):
         return subprocess.run(['bash', str(self.skript), *argumente], stdin=subprocess.DEVNULL,
                               env=dict(self.umgebung, **umgebung), capture_output=True,
-                              text=True, timeout=60)
+                              text=True, timeout=60, preexec_fn=vorher or self.sigint_wirkt)
 
     def gestartet(self):
         datei = self.tmp / 'gestartet'
@@ -1582,7 +2111,8 @@ class StartskriptTest(unittest.TestCase):
         lauf = subprocess.Popen(['bash', str(self.skript), '--steht-still', '--fassung',
                                  'wohnung/v1'],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, env=self.umgebung)
+                                stderr=subprocess.PIPE, text=True, env=self.umgebung,
+                                preexec_fn=self.sigint_wirkt)
         ausgabe, fehler = lauf.communicate(timeout=60)
         self.assertEqual(lauf.returncode, 0, ausgabe + fehler)
         zeilen = ausgabe.splitlines()
@@ -1697,12 +2227,92 @@ class StartskriptTest(unittest.TestCase):
                 self.assertNotIn('PID ', lauf.stdout)
         self.assertEqual(self.gestartet(), [])
 
+    def test_rueckgabe_2_ohne_nicht_frei_zeile_ist_ein_abbruch(self):
+        """python3 („can't open file“) und argparse enden auch mit 2: das ist nicht „nicht frei“."""
+        # (1) Werkzeug fehlt (umbenannt): das echte python3 endet mit 2
+        werkzeug = self.skript.parent / 'raumfahrt_pruefen.py'
+        self.assertFalse(werkzeug.exists())
+        for antrieb in ((), ('--antrieb',)):
+            with self.subTest(fall='fehlt', antrieb=antrieb):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *antrieb,
+                                   ECHTES_PYTHON=sys.executable)
+                self.assertIn("can't open file", lauf.stderr)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn('ABBRUCH: Vorprüfung fehlgeschlagen (Rückgabe 2); nichts '
+                              'gestartet.', lauf.stderr)
+                self.assertNotIn('PID ', lauf.stdout)
+        # (2) ein Werkzeug, dessen argparse die Argumente ablehnt (Rückgabe 2)
+        werkzeug.write_text('import argparse\nargparse.ArgumentParser().parse_args()\n')
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                           ECHTES_PYTHON=sys.executable)
+        self.assertIn('unrecognized arguments', lauf.stderr)
+        self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+        self.assertIn('ABBRUCH: Vorprüfung fehlgeschlagen (Rückgabe 2)', lauf.stderr)
+        # (3) Rückgabe 2 mit einer anderen letzten Zeile (gespielt)
+        for zeile in ('', 'usage: raumfahrt_pruefen.py', 'VOR DEM START: frei',
+                      'Fehler: VOR DEM START: NICHT FREI'):
+            with self.subTest(zeile=zeile):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', VOR_START_RC='2',
+                                   VOR_START_ZEILE=zeile)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+        self.assertEqual(self.gestartet(), [])
+        # (4) mit der Zeile der Vorprüfung bleibt es „nicht frei“
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', VOR_START_RC='2',
+                           VOR_START_ZEILE='VOR DEM START: NICHT FREI – rosapi läuft im Netz')
+        self.assertEqual(lauf.returncode, 2, lauf.stdout + lauf.stderr)
+        self.assertIn('VOR DEM START: NICHT FREI – rosapi läuft im Netz', lauf.stdout)
+        self.assertNotIn('ABBRUCH', lauf.stderr)
+        self.assertEqual(self.gestartet(), [])
+
+    def test_rueckgabe_0_nur_mit_frei_zeile(self):
+        for zeile in ('', 'alles gut', 'VOR DEM START: NICHT FREI – x', 'VOR DEM START: frei!'):
+            with self.subTest(zeile=zeile):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                                   VOR_START_ZEILE=zeile)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn('ABBRUCH: Vorprüfung fehlgeschlagen (Rückgabe 0)', lauf.stderr)
+        self.assertEqual(self.gestartet(), [])
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                           VOR_START_ZEILE='VOR DEM START: frei')
+        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+        self.assertEqual(len(self.gestartet()), 1)
+
+    def test_ignoriertes_sigint_bricht_ganz_oben_ab(self):
+        """„nohup … &“ aus einem Skript erbt SIGINT als ignoriert: dann gar nichts starten."""
+        for argumente in (('--steht-still', '--fassung', 'wohnung/v1'),
+                          ('--steht-still', '--fassung', 'wohnung/v1', '--antrieb'),
+                          ('-h',), ()):
+            with self.subTest(argumente=argumente):
+                lauf = self.starte(*argumente, vorher=self.sigint_ignoriert)
+                self.assertEqual(lauf.returncode, 2, lauf.stdout + lauf.stderr)
+                self.assertIn('ABBRUCH: Dieser Start ignoriert SIGINT', lauf.stderr)
+                self.assertIn('So starten: nohup env --default-signal=INT bash '
+                              'tools/kartierung/start_raumfahrt.sh … < /dev/null &', lauf.stderr)
+                self.assertEqual(lauf.stdout, '')
+        self.assertEqual(self.python_aufrufe(), [])
+        self.assertEqual(self.gestartet(), [])
+        # env --default-signal=INT stellt SIGINT zurück: dann startet es
+        lauf = subprocess.run(['env', '--default-signal=INT', 'bash', str(self.skript),
+                               '--steht-still', '--fassung', 'wohnung/v1'],
+                              stdin=subprocess.DEVNULL, env=self.umgebung, capture_output=True,
+                              text=True, timeout=60, preexec_fn=self.sigint_ignoriert)
+        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+        self.assertEqual(len(self.gestartet()), 1)
+
+    def test_sigint_pruefung_steht_ganz_oben(self):
+        text = (HIER / 'start_raumfahrt.sh').read_text()
+        code = [z for z in text.splitlines() if z and not z.startswith('#')]
+        self.assertEqual(code[0], 'set -euo pipefail')
+        self.assertTrue(code[1].startswith('SIGIGN="$(sed -n'), code[1])
+        self.assertLess(text.index('(( 16#${SIGIGN: -1} & 2 ))'), text.index("trap '"))
+
     def test_sigint_vor_dem_start_startet_nichts(self):
         lauf = subprocess.Popen(['bash', str(self.skript), '--steht-still', '--fassung',
                                  'wohnung/v1'],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True,
-                                env=dict(self.umgebung, VOR_START_S='1.5'))
+                                env=dict(self.umgebung, VOR_START_S='1.5'),
+                                preexec_fn=self.sigint_wirkt)
         marke = self.tmp / 'vor_start_laeuft'
         ende = time.monotonic() + 30
         while not marke.exists() and time.monotonic() < ende and lauf.poll() is None:
@@ -1844,11 +2454,14 @@ periodisch(mission, String, '/mission_manager/status_json', lambda: String(data=
      'semantic_map': {'available': True, 'map_fingerprint': d['fp']}})), 5, fest)
 mission.create_subscription(Bool, '/safety/estop', nichts, fest)
 neu('rosbridge_websocket', **d['app_parameter'])
+# Ohne die Schalter in d['monitor_schalter'] (älteres Nav2) sind sie nicht deklariert:
+# get_parameters antwortet dann leer, wie rclcpp.
 monitor = neu('collision_monitor', **{
     'observation_sources': ['laser'], 'laser.topic': '/scan_normiert',
     'StopVorne.points': [0.43, 0.25, 0.43, -0.25, 0.31, -0.25, 0.31, 0.25],
     'StopVorne.max_points': 3, 'polygons': ['StopVorne'], 'StopVorne.action_type': 'stop',
-    'cmd_vel_in_topic': 'cmd_vel_smoothed', 'cmd_vel_out_topic': 'cmd_vel'})
+    'cmd_vel_in_topic': 'cmd_vel_smoothed', 'cmd_vel_out_topic': 'cmd_vel',
+    'laser.type': 'scan', 'base_frame_id': 'base_link'}, **d['monitor_schalter'])
 lebenszyklus(monitor)
 monitor.create_publisher(Twist, '/cmd_vel', 10)
 monitor.create_subscription(Twist, '/cmd_vel_smoothed', nichts, 10)
@@ -1861,7 +2474,7 @@ regler.create_publisher(Twist, '/cmd_vel_nav_raw', 10)
 verhalten = neu('behavior_server')
 lebenszyklus(verhalten)
 verhalten.create_publisher(Twist, '/cmd_vel_recovery_blocked', 10)
-glaetter = neu('velocity_smoother')
+glaetter = neu('velocity_smoother', max_velocity=d['tempo'][0], min_velocity=d['tempo'][1])
 lebenszyklus(glaetter)
 glaetter.create_publisher(Twist, '/cmd_vel_smoothed', 10)
 glaetter.create_subscription(Twist, '/cmd_vel_nav', nichts, 10)
@@ -1935,7 +2548,8 @@ class MitRosTest(unittest.TestCase):
             return []
         return [json.loads(z) for z in self.protokoll_datei.read_text().splitlines()]
 
-    def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False):
+    def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False,
+                        schalter=None, tempo=([0.12, 0.0, 0.25], [0.0, 0.0, -0.25])):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
@@ -1950,7 +2564,10 @@ class MitRosTest(unittest.TestCase):
                  'unbestaetigt': unbestaetigt, 'fp': fp, 'karte': dict(k, fingerprint=None),
                  'hwt': json.dumps(hwt_status(antrieb)), 'protokoll': str(self.protokoll_datei),
                  'scan': s, 'laser_tf': LASER_TF,
-                 'app_parameter': gute_beobachtung()['app_parameter']}
+                 'app_parameter': gute_beobachtung()['app_parameter'],
+                 'monitor_schalter': (dict(rp.MONITOR_SCHALTER) if schalter is None
+                                      else schalter),
+                 'tempo': tempo}
         protokoll = self.tmp / 'gespielt.log'
         with protokoll.open('w') as ausgabe:
             self.start = subprocess.Popen(
@@ -2023,6 +2640,31 @@ class MitRosTest(unittest.TestCase):
         self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (ohne Antrieb)')
         self.assertNotIn('Bindung angestoßen', lauf.stdout)
         self.assertEqual(len(self.befehle()), 1)
+        self.stoppe_gespielt()
+
+    def test_schalter_einzeln_und_tempo_live(self):
+        """Ohne deklarierte Schalter (älteres Nav2) bereit mit Meldung; abgeschaltet oder zu schnell nicht."""
+        self.starte_gespielt(schalter={})
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb')
+        zeilen = lauf.stdout.splitlines()
+        self.assertEqual(zeilen[-1], 'BEREIT (ohne Antrieb)', lauf.stdout + lauf.stderr)
+        self.assertIn('Kollisionsmonitor: StopVorne.enabled, laser.enabled nicht deklariert '
+                      '(älteres Nav2 ohne diesen Schalter: lässt sich nicht abschalten, gilt als '
+                      'an)', zeilen)
+        self.assertIn('Tempo (velocity_smoother): vorwärts höchstens 0,12 m/s, rückwärts nie '
+                      '(StopVorne ist für höchstens 0,12 m/s bemessen)', zeilen)
+        self.assertIn('Montagepose des Lasers (base_link -> laser_frame): wie gemessen '
+                      '(Abweichung 0,0 cm, 0,0 Grad; erlaubt 1 cm, 1 Grad)', zeilen)
+        self.stoppe_gespielt()
+        self.starte_gespielt(schalter={'StopVorne.enabled': False, 'laser.enabled': True},
+                             tempo=([0.2, 0.0, 0.25], [-0.1, 0.0, -0.25]))
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb')
+        letzte = lauf.stdout.splitlines()[-1]
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        for teil in ('Kollisionsmonitor: StopVorne.enabled false statt true',
+                     'velocity_smoother fährt bis 0,20 m/s vorwärts',
+                     'velocity_smoother erlaubt rückwärts bis 0,10 m/s'):
+            self.assertIn(teil, letzte)
         self.stoppe_gespielt()
 
     def test_notaus_und_hindernis_und_antrieb(self):
