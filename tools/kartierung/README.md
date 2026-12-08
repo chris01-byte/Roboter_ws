@@ -545,6 +545,74 @@ tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*app_betrieb.launch.py' && k
 - `kartierdienst_probe.py` prüft den ganzen Ablauf ohne Roboter: echter
   App-Betrieb und Kartierdienst, gespielte Geräte und App.
 
+### Raumfahrt auf der Handkarte (K-6b, seit 08.12.2026)
+
+Amadeus findet sich auf einer gespeicherten Fassung wieder und fährt auf
+Auftrag in einen benannten Raum, ohne Nahbereichssensoren (Entscheidung vom
+07.12.2026, `docs/handkartierung/KONZEPT.md` Abschnitte 9 und 10.6). Vorgabe
+ist **ohne Antrieb**; mit Antrieb nur mit der Freigabe eines Auftrags, dessen
+Titel mit K-6 beginnt und „(mit Antrieb)“ trägt.
+
+```bash
+source ~/roboter_worktrees/k6b.env; cd "$SH_SRC"; D="$SH_PR/k6b"; mkdir -p "$D"
+python3 tools/kartierung/raumfahrt_pruefen.py --vor-start                  # frei?
+nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh --steht-still \
+    --fassung wohnung/VERSION --log "$D/raumfahrt.log" > "$D/start.txt" 2>&1 < /dev/null &
+echo $! > "$D/raumfahrt.pid"                       # PID des Starts (exec auf ros2 launch)
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb     # BEREIT?
+python3 tools/kartierung/raumauftrag.py --raum Labor --ohne-antrieb        # ein Auftrag
+python3 tools/kartierung/raumauftrag.py --abbrechen                        # Auftrag beenden
+python3 tools/kartierung/raumauftrag.py --beobachten 120 --ohne-antrieb   # nur lesen
+P=$(cat "$D/raumfahrt.pid")                        # genau ein SIGINT, nur an den geprüften Start
+tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*raumfahrt.launch.py' && kill -INT "$P"
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nichts übrig?
+```
+
+- **Start** (`raumfahrt.launch.py`): Basis mit Laser, Kreisel,
+  Radsensoren und EKF (`raumfahrt_basis.launch.py`; den Antrieb nur mit
+  `antrieb:=true`), Kern mit Fassung, Kartenspeicher, Raumspeicher,
+  Wiederfinden, Nav2 (`nav2_raumfahrt.yaml`: Laser in der lokalen
+  Kostenkarte, keine Ausweichmanöver), Kollisionsmonitor nur mit dem Laser
+  (`kollisionsmonitor_raumfahrt.yaml`), Fahrtor mit Raumfahrt-Schalter,
+  `safety_monitor`, `mission_manager` (`raumfahrt_kern.launch.py`), App-
+  Verbindung im Modus `raumfahrt`. Die Startdatei nimmt nur ihre eigenen
+  Argumente an; Argumente der eingebundenen Dateien (etwa die Montage des
+  Lasers) lehnt sie ab. Der Kern bricht ab, wenn Fahrtor oder
+  `mission_manager` älter sind als K-6b.
+- **Immer `nohup env --default-signal=INT …`:** Ein Start, der SIGINT
+  ignoriert (etwa `nohup … &` aus einem Skript ohne Terminal), ließe sich mit
+  genau einem SIGINT nicht beenden; das Skript bricht dann ganz oben ab
+  (Rückgabe 2), die Vorprüfung meldet es. Mit `--antrieb` lehnt die
+  Vorprüfung auch einen Start im Vordergrund eines Terminals ab.
+- **Rückgabe vor dem Start:** 1 Karte ungeeignet, 2 nicht frei (anderer
+  Start, Netz, Gerät, Paket, Auftrag, Terminal, ignoriertes SIGINT), 3
+  Aufruf, Fassung oder Umgebung falsch oder die Vorprüfung selbst
+  gescheitert, 130 SIGINT vor dem Start.
+- **Vorprüfung** (`--vor-start`): sperrt auch, wenn Fahrtor oder
+  `mission_manager` anders gebaut sind als der Arbeitsstand, aus dem das
+  Werkzeug läuft; also immer aus dem Arbeitsstand des Builds aufrufen
+  (`$SH_SRC`).
+- **`--zustand`** meldet BEREIT nur, wenn alle Knoten aktiv sind, die
+  Lokalisierung frei ist, Kreisel und Radsensoren gesund sind, Laser und
+  Montage stimmen, Kollisionsmonitor und Glätter die vorgesehenen Werte
+  haben (Halteflächen eingeschaltet, höchstens 0,12 m/s), jedes Thema genau
+  einen Sender hat, die App genau die vorgesehenen Themen senden darf und der
+  Startplatz ringsum 0,60 m frei ist. Ohne Antrieb sind unbekannte Knoten nur
+  ein Hinweis, mit Antrieb ein Grund. Es gibt keine Koordinaten aus.
+- **Regel 60 cm:** Fahrziel und Startplatz brauchen ringsum 0,60 m Freiraum;
+  ein Halt des Kollisionsmonitors sperrt auch das Drehen. App und
+  `raumauftrag.py` lehnen engere Fahrziele ab.
+- **Ohne Antrieb** sperrt das Fahrtor jede Ausgabe
+  (`readonly_preflight_no_motion`); Nav2 rechnet, bricht aber nach etwa 30 s
+  ab, weil sich Amadeus nicht bewegt. Das ist erwartet.
+- **NOT-AUS** (App oder `/safety/estop_request`) beendet eine laufende
+  Raumfahrt („NOT-AUS: Raumfahrt beendet.“); Lösen setzt nichts fort.
+  Solange er gedrückt oder unbekannt ist, nimmt `mission_manager` keinen
+  Auftrag an.
+- **Nach einem Halt des Kreisel-Wächters (HOLD)** hilft nur ein Neustart.
+- **Simulation:** `tools/simulation/README_RAUMFAHRT.md` (echter Kern unter
+  Jazzy, synthetische Wohnung).
+
 ## Lokalisierung prüfen
 
 Fuer die LiDAR-/AMCL-Lokalisierung immer den Starthelfer verwenden. Er prueft

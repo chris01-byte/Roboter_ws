@@ -1,5 +1,71 @@
 # Handkartierung in der App – aktueller Status
 
+**08.12.2026: K-6b gebaut und hier geprüft; beauftragt ist K-6b am Jetson
+ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).** Amadeus fuhr nicht.
+- **Gebaut** (Einzelheiten KONZEPT Abschnitt 9): eigener Start der Raumfahrt
+  (`raumfahrt.launch.py` aus Basis und Kern, App-Verbindung im Modus
+  `raumfahrt`); Laser als einzige Quelle des Kollisionsmonitors; Schalter
+  im Fahrtor für Raumfahrten ohne Nahbereichssensoren; NOT-AUS beendet die
+  Raumfahrt; Werkzeuge `start_raumfahrt.sh`, `raumfahrt_pruefen.py`,
+  `raumauftrag.py`; in der App Amadeus als Punkt, Fahrziele, „Hinfahren“
+  und NOT-AUS im Reiter Karte.
+- **Geprüft hier (Jazzy):** die Tests der K-6b-Dateien (Fahrtor, NOT-AUS
+  im `mission_manager`, Start, Kollisionsmonitor, App-Verbindung,
+  Prüfwerkzeug, Raumauftrag) 619 bestanden, 7 nur auf Wunsch übersprungen,
+  mit eigenem DDS-Verkehr 414 von 414; das ganze Fahrtor-Paket 330;
+  Simulation 36; App 92 Swift-Tests (unter Linux; die Ansichten übersetzt
+  erst Xcode). Zwei Gegenprüfungen von Start und Werkzeugen sind
+  abgearbeitet, eine dritte läuft. Behoben u. a.: ein Start, der SIGINT
+  ignoriert (ließe sich mit einem SIGINT nicht beenden); im Betrieb
+  abschaltbare Halteflächen und Glättergrenzen des Kollisionsmonitors;
+  Montage des Lasers über die Kommandozeile; zu lockere Prüfung der
+  Auftragsüberschrift für Fahrten; zu alte Stände von Fahrtor und
+  `mission_manager`; fremde Sender auf Laser, Position und Raumstand.
+- **Simulation** (`tools/simulation/raumfahrt_sim.py`: echter Kern unter
+  Jazzy, synthetische Wohnung mit Labor, Flur, Küche hinter 0,66-m-Tür,
+  Wohnzimmer hinter 0,80-m-Tür; je Szenario eigener Start; einzige
+  Sicherheitsabweichung: keine Kreisel-Prüfung, weil die Simulation keinen
+  Kreisel hat). Ein Lauf mit festem Stand (`84fd524`), neun Szenarien,
+  63 von 67 Ergebniskriterien; die vier fehlenden sind genau die der
+  bekannten Türgrenze:
+  - gleicher Raum: Ziel nach 30 s erreicht, Restfehler 0,10 m und 18 Grad
+    (Grenzen 0,15 m und 23 Grad);
+  - Hindernis in Laserhöhe, 0,7 m voraus: keine Berührung; der
+    Kollisionsmonitor hält nach 2,3 s, 0,12 m davor, und lässt danach
+    keinen Fahrbefehl mehr durch;
+  - Hindernis mitten im Haltebereich (0,39 m vor der Achse): `/cmd_vel`
+    nach 0,09 s null, 2 cm Nachlauf, 6 cm Abstand;
+  - NOT-AUS: Das Fahrtor sperrt nach 3 ms, Amadeus steht nach 3 cm,
+    „NOT-AUS: Raumfahrt beendet.“, nach dem Lösen keine Bewegung;
+  - Laserausfall (3 s): Der Wächter sperrt nach 0,8 s, Amadeus steht nach
+    10 cm, die Fahrt endet, nach der Rückkehr keine Bewegung;
+  - niedriges Hindernis (25 cm): wie erwartet berührt (Grenze unten);
+  - Tür 0,80 m durchfahren; Tür 0,66 m nur gerade angefahren (Grenze
+    unten).
+- **Fehler im Fahrtor gefunden und behoben** (`9b7324c`, eigener Commit und
+  Test): Bei jeder Meldung „lokalisiert“ (fünfmal je Sekunde) schickte das
+  Tor einen Nullbefehl, auch mitten in einer Raumfahrt; der Glätter bremste
+  dadurch immer wieder kurz. Jetzt nur noch beim Übergang; im Endlauf
+  schiebt das Tor keine Null mehr ein (vorher 137 bis 337 je Fahrt).
+- **Grenzen** (bekannt, nicht behoben): Die 66-cm-Tür gelingt nur gerade
+  angefahren; schräg hält Amadeus ohne Berührung davor an, ohne Ausweg
+  (kein Rückwärts, keine Ausweichmanöver), und die Fahrt scheitert.
+  Niedrige Hindernisse (unter etwa 75 cm, nicht in der Karte) sieht er nicht;
+  gegen ein festes drückt er, bis die Fortschrittsprüfung nach 30 s abbricht.
+  Hält der Kollisionsmonitor vor einem hohen Hindernis, sendet Nav2 bis zum
+  Abbruch nach etwa 30 s weiter Fahrbefehle; nur der Kollisionsmonitor hält
+  sie auf. Bei Laserausfall beendet Nav2 die Fahrt mit einer allgemeinen
+  Meldung, die den Grund nicht nennt. Der Start von AMCL brach in der
+  Simulation einmal unter fast 30 Starts ab (nichts fährt; Neustart nötig).
+- **Ohne Antrieb nicht prüfbar:** ob das Fahrtor eine Raumfahrt ohne
+  Nahbereichssensoren durchlässt (es sperrt ohne Antrieb jede Ausgabe);
+  das zeigen nur die Simulation und K-6c.
+- **Offen vor K-6c (Frage an Christopher, 08.12.2026):** Reißt während einer
+  Raumfahrt die App-Verbindung ab (iPhone gesperrt, App verlassen, WLAN),
+  fährt Amadeus heute weiter bis zum Ziel, und der NOT-AUS der App wirkt
+  nicht (die App zeigt das an). Soll er dann von selbst anhalten?
+**Auftrag K-6b offen.**
+
 **07.12.2026: Entscheidung Christophers – Raumfahrten (K-6) ohne
 Nahbereichssensoren, im abgesicherten Labormodus, ohne Mitgehen; die
 Laserfrage ist nachgeprüft** (kein Auftrag, Amadeus fuhr nicht):
@@ -393,8 +459,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-K-6b bauen und hier prüfen (ohne Antrieb): eigener Start der Raumfahrt mit
-dem Laser für neue Hindernisse, Fahrtor-Schalter, Laser im
-Kollisionsmonitor, wirksamer NOT-AUS der App, Amadeus als Punkt in der App,
-Fahrziel je Raum; danach Auftrag K-6b am Jetson ohne Antrieb. Nebenbei: den
-Bericht des abgebrochenen ersten K-3-Laufs auswerten, sobald er vorliegt.
+Auftrag K-6b am Jetson ohne Antrieb ausführen ([AUFTRAG.md](AUFTRAG.md)) und
+hier auswerten. Parallel nur in der Simulation (MASTERPLAN §9): die Fahrt
+durch die 66-cm-Tür nachbessern. Nebenbei: den Bericht des abgebrochenen
+ersten K-3-Laufs auswerten, sobald er vorliegt.
