@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+# =====================================================================
+#  raumfahrt_kern.launch.py  -  Karte, Wiederfinden, Nav2 und Schutzkette
+#                               fuer die Raumfahrt (go_to_room)
+# ---------------------------------------------------------------------
+#  Teil des Werkzeugs „Wohnung kartografieren“, Stufe K-6b
+#  (docs/handkartierung/KONZEPT.md, Abschnitte 6, 9 und 10.6; MASTERPLAN
+#  Abschnitt 11, Nachtrag 07.12.2026). Wird von raumfahrt.launch.py
+#  eingebunden; allein nur fuer Tests und die Simulation. Laser, Kreisel,
+#  Radsensoren, EKF und Antrieb kommen aus raumfahrt_basis.launch.py.
+#
+#  Startet, gestaffelt wie nav_localized.launch.py (auf dem Jetson liefen
+#  Lifecycle-Dienste sonst in Fast-DDS-Zeitueberschreitungen):
+#     0 s  karte_ansehen.launch.py (unveraendert): Kartenserver mit der
+#          geprueften Fassung, Kartenspeicher, Raumspeicher, App-Verbindung
+#          fest im app_modus raumfahrt (NOT-AUS, Raumauftrag, Status);
+#     4 s  AMCL (nav2_params_real.yaml) und lifecycle_manager_amcl;
+#     7 s  localization_guard (Vollscan-Abgleich Pflicht) und
+#          global_scan_localizer - Wiederfinden wie in K-6a gemessen;
+#    10 s  Nav2: planner_server, controller_server, behavior_server,
+#          bt_navigator, velocity_smoother, lifecycle_manager_navigation;
+#          Einstellung nav2_params_real.yaml und danach nav2_raumfahrt.yaml
+#          (neue Hindernisse sieht nur der Laser, lidar_layer);
+#    12 s  collision_monitor nur mit kollisionsmonitor_raumfahrt.yaml
+#          (einzige Quelle der Laser), lifecycle_manager_collision,
+#          cmd_vel_mission_gate (Fahrtor), safety_monitor (NOT-AUS) und
+#          mission_manager (go_to_room echt, NOT-AUS beendet die Fahrt).
+#
+#  Fahrbefehle: controller_server -> cmd_vel_nav_raw -> Fahrtor ->
+#  cmd_vel_nav -> velocity_smoother -> cmd_vel_smoothed ->
+#  collision_monitor -> /cmd_vel -> base_hardware (nur mit antrieb:=true in
+#  der Basis). Der behavior_server sendet auf cmd_vel_recovery_blocked
+#  (niemand hoert zu); der Baum der Raumfahrt hat keine Recovery
+#  (navigate_to_pose_no_recovery.xml aus mission_manager).
+#
+#  Das Fahrtor laesst Raumfahrten ohne Nahbereichssensoren nur mit beiden
+#  Schluesseln durch (require_near_field false, room_motion_without_near_field
+#  true), nur mit bestaetigtem Standort (require_localization true) und nur
+#  bei frischem Laser. Erkundung, Lokalisierungssuche und Stage-3-Diagnose
+#  bleiben gesperrt.
+#
+#  BEWUSST NICHT DABEI: slam_toolbox, Nahbereichssensoren (VL53), Kamera
+#  (OAK), Erkunder, bt_orchestrator, Fernbedienung, Antrieb.
+#
+#  Entscheidung des Projektinhabers vom 07.12.2026: Raumfahrten ohne
+#  Nahbereichssensoren, ganze Wohnung, niemand geht mit. GRENZE: Der Laser
+#  misst nur in einer Ebene etwa 75 cm ueber dem Boden. Was niedriger ist,
+#  sieht Amadeus weder in der Karte noch live; davor haelt nichts an.
+#  Jede Fahrt braucht die eigene, festgehaltene Freigabe aus dem Auftrag
+#  (docs/handkartierung/AUFTRAG.md).
+#
+#  antrieb: nur fuer das Fahrtor (hwt601_active_drive); den Antrieb selbst
+#  startet die Basis.
+#
+#  zusatz_parameter: NUR fuer die Simulation (z. B. Jazzy-Namen der Nav2-
+#  Plugins). Eine Parameterdatei, die an JEDEN hier gestarteten Knoten
+#  zuletzt angehaengt wird (AMCL, Waechter, Vollscan, Nav2, Kollisionsmonitor,
+#  Fahrtor, safety_monitor, mission_manager und deren Lifecycle-Manager).
+#  Nicht an Kartenserver und App-Dienste. tools/kartierung/start_raumfahrt.sh
+#  gibt ihn nie an.
+# =====================================================================
+import os
+
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
+                            LogInfo, OpaqueFunction, TimerAction)
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+HIER = os.path.dirname(os.path.realpath(__file__))
+CONFIG = os.path.join(os.path.dirname(HIER), 'config')
+KARTE_ANSEHEN = os.path.join(HIER, 'karte_ansehen.launch.py')
+NAV2_RAUMFAHRT = os.path.join(CONFIG, 'nav2_raumfahrt.yaml')
+KOLLISIONSMONITOR = os.path.join(CONFIG, 'kollisionsmonitor_raumfahrt.yaml')
+APP_MODUS = 'raumfahrt'
+
+# Zeitstaffel [s] wie nav_localized.launch.py (AMCL 4 s, Waechter 7 s),
+# danach Nav2 und zuletzt Kollisionsmonitor, Fahrtor, NOT-AUS und Auftrag.
+AMCL_S = 4.0
+WAECHTER_S = 7.0
+NAV2_S = 10.0
+SCHUTZ_S = 12.0
+
+# Reihenfolge des Lifecycle-Managers wie nav_real.launch.py
+NAV2_KNOTEN = ('controller_server', 'planner_server', 'behavior_server',
+               'bt_navigator', 'velocity_smoother')
+ZUSATZ_MELDUNG = 'ZUSATZPARAMETER aktiv – nur für die Simulation'
+
+
+def _paket(name):
+    try:
+        return get_package_share_directory(name)
+    except PackageNotFoundError as fehler:
+        raise RuntimeError(f'Paket {name} fehlt in der geladenen Umgebung; '
+                           'nichts gestartet.') from fehler
+
+
+def _dateien():
+    """Einstellungen aus den installierten Paketen (Realprofil, Auftrag, NOT-AUS)."""
+    navigation = _paket('robot_navigation')
+    mission = _paket('mission_manager')
+    return {
+        'nav2_real': os.path.join(navigation, 'config', 'nav2_params_real.yaml'),
+        'katalog': os.path.join(mission, 'config', 'mission_catalog.yaml'),
+        # Recovery-freier Baum (keine Dreh-, Rueckwaerts- oder Warte-Recovery)
+        'baum': os.path.join(mission, 'behavior_trees', 'navigate_to_pose_no_recovery.xml'),
+        'not_aus': os.path.join(_paket('safety_monitor'), 'config',
+                                'safety_monitor_params.yaml'),
+    }
+
+
+def _pruefen(context):
+    """Alle Argumente pruefen, bevor irgendetwas startet."""
+    karte = LaunchConfiguration('karte').perform(context)
+    if not karte or not os.path.isabs(karte) or not os.path.isfile(karte):
+        raise RuntimeError(
+            'karte:= braucht den absoluten Pfad zur map.yaml einer gespeicherten Fassung '
+            f'(Start über tools/kartierung/start_raumfahrt.sh), nicht „{karte}“; '
+            'nichts gestartet.')
+    # Auch app_dienste und rosbridge: karte_ansehen.launch.py startet den
+    # Kartenserver, bevor es deren Bedingung auswertet.
+    for name in ('antrieb', 'app_dienste', 'rosbridge'):
+        wert = LaunchConfiguration(name).perform(context)
+        if wert not in ('true', 'false'):
+            raise RuntimeError(f'{name}:= muss true oder false sein, nicht „{wert}“; '
+                               'nichts gestartet.')
+    zusatz = LaunchConfiguration('zusatz_parameter').perform(context)
+    if zusatz and not (os.path.isabs(zusatz) and os.path.isfile(zusatz)):
+        # Eine fehlende Datei uebergeht launch nur mit einer Warnung.
+        raise RuntimeError('zusatz_parameter:= braucht den absoluten Pfad einer '
+                           f'vorhandenen Datei, nicht „{zusatz}“; nichts gestartet.')
+    # Ohne Angabe auf der Kommandozeile gilt in app_dienste.launch.py true.
+    begrenzt = LaunchConfiguration('themen_begrenzen', default='true').perform(context)
+    if begrenzt.strip().lower() in ('false', '0'):
+        raise RuntimeError('Raumfahrt nur mit begrenzter App-Verbindung '
+                           '(themen_begrenzen:=true); nichts gestartet.')
+    for datei in (KARTE_ANSEHEN, NAV2_RAUMFAHRT, KOLLISIONSMONITOR, *_dateien().values()):
+        if not os.path.isfile(datei):
+            raise RuntimeError(f'Datei fehlt: {datei}; nichts gestartet.')
+    return []
+
+
+def _knoten(context):
+    """Wiederfinden, Nav2 und Schutzkette; zusatz_parameter zuletzt angehaengt."""
+    antrieb = LaunchConfiguration('antrieb').perform(context) == 'true'
+    zusatz = LaunchConfiguration('zusatz_parameter').perform(context)
+    dateien = _dateien()
+    nav2_real, katalog = dateien['nav2_real'], dateien['katalog']
+    baum, not_aus = dateien['baum'], dateien['not_aus']
+
+    def parameter(*teile):
+        return list(teile) + ([zusatz] if zusatz else [])
+
+    nav2 = (nav2_real, NAV2_RAUMFAHRT)
+    eintraege = []
+    if zusatz:
+        eintraege.append(LogInfo(msg=f'{ZUSATZ_MELDUNG}: {zusatz}'))
+    eintraege += [
+        # Einziger Besitzer von map -> odom. Kein slam_toolbox, kein
+        # statisches map -> odom.
+        TimerAction(period=AMCL_S, actions=[
+            Node(package='nav2_amcl', executable='amcl', name='amcl', output='screen',
+                 parameters=parameter(nav2_real)),
+            Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                 name='lifecycle_manager_amcl', output='screen',
+                 parameters=parameter({'autostart': True, 'node_names': ['amcl']})),
+        ]),
+        # Standort erst nach eindeutigem Vollscan-Abgleich (K-6a); sonst
+        # bleibt /localization/ready false und das Fahrtor zu.
+        TimerAction(period=WAECHTER_S, actions=[
+            Node(package='robot_navigation', executable='localization_guard',
+                 name='localization_guard', output='screen',
+                 parameters=parameter({'auto_global_localization': True,
+                                       'require_global_scan_match': True})),
+            Node(package='robot_navigation', executable='global_scan_localizer',
+                 name='global_scan_localizer', output='screen',
+                 parameters=parameter()),
+        ]),
+        TimerAction(period=NAV2_S, actions=[
+            Node(package='nav2_planner', executable='planner_server',
+                 name='planner_server', output='screen', parameters=parameter(*nav2)),
+            # Die lokale Kostenkarte laeuft in diesem Prozess (lidar_layer).
+            Node(package='nav2_controller', executable='controller_server',
+                 name='controller_server', output='screen', parameters=parameter(*nav2),
+                 remappings=[('cmd_vel', 'cmd_vel_nav_raw')]),
+            # Humble laedt beim Aktivieren des bt_navigator auch dessen
+            # zweiten Standardbaum und erwartet dafuer die Recovery-Aktionen.
+            # Ihre Fahrbefehle bleiben von der Fahrkette getrennt.
+            Node(package='nav2_behaviors', executable='behavior_server',
+                 name='behavior_server', output='screen', parameters=parameter(*nav2),
+                 remappings=[('cmd_vel', 'cmd_vel_recovery_blocked')]),
+            Node(package='nav2_bt_navigator', executable='bt_navigator',
+                 name='bt_navigator', output='screen',
+                 parameters=parameter(*nav2, {'default_nav_to_pose_bt_xml': baum})),
+            Node(package='nav2_velocity_smoother', executable='velocity_smoother',
+                 name='velocity_smoother', output='screen', parameters=parameter(*nav2),
+                 remappings=[('cmd_vel', 'cmd_vel_nav'),
+                             ('cmd_vel_smoothed', 'cmd_vel_smoothed')]),
+            Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                 name='lifecycle_manager_navigation', output='screen',
+                 parameters=parameter({'autostart': True,
+                                       'node_names': list(NAV2_KNOTEN)})),
+        ]),
+        TimerAction(period=SCHUTZ_S, actions=[
+            # Letzte Instanz vor /cmd_vel; einzige Quelle der Laser.
+            Node(package='nav2_collision_monitor', executable='collision_monitor',
+                 name='collision_monitor', output='screen',
+                 parameters=parameter(KOLLISIONSMONITOR)),
+            Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                 name='lifecycle_manager_collision', output='screen',
+                 parameters=parameter({'autostart': True,
+                                       'node_names': ['collision_monitor']})),
+            # Alle Schalter als echte Wahrheitswerte; das Tor prueft sie
+            # beim Start und startet sonst nicht.
+            Node(package='robot_navigation', executable='cmd_vel_mission_gate',
+                 name='cmd_vel_mission_gate', output='screen',
+                 parameters=parameter({
+                     'require_localization': True,
+                     'allow_localization_search': False,
+                     'require_near_field': False,
+                     'room_motion_without_near_field': True,
+                     'require_hwt601_fusion': True,
+                     'hwt601_active_drive': antrieb,
+                     'hwt_development_contract': False,
+                     'allow_explore_mission': False,
+                     'allow_stage3_motion_diagnostic': False,
+                 })),
+            # NOT-AUS: /safety/estop_request (App) -> /safety/estop.
+            Node(package='safety_monitor', executable='safety_monitor',
+                 name='safety_monitor', output='screen', parameters=parameter(not_aus)),
+            # Wie mission_manager.launch.py mit enable_real_go_to_room:=true
+            # und cancel_go_to_room_on_estop:=true; Erkundung bleibt Simulation.
+            Node(package='mission_manager', executable='mission_manager',
+                 name='mission_manager', output='screen',
+                 parameters=parameter(katalog, {
+                     'enable_real_explore': False,
+                     'enable_real_go_to_room': True,
+                     'navigate_to_pose_action': '/navigate_to_pose',
+                     'go_to_room_behavior_tree': baum,
+                     'require_localization_for_real_go_to_room': True,
+                     'cancel_go_to_room_on_estop': True,
+                 })),
+        ]),
+    ]
+    return eintraege
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            'karte', default_value='',
+            description='Absoluter Pfad zur map.yaml einer Fassung aus dem Kartenspeicher '
+                        '(~/.local/share/amadeus/maps/NAME/VERSION/). Pflicht.'),
+        DeclareLaunchArgument(
+            'antrieb', default_value='false',
+            description='Wie die Basis gestartet ist (true/false); setzt nur '
+                        'hwt601_active_drive des Fahrtors.'),
+        DeclareLaunchArgument(
+            'app_dienste', default_value='true',
+            description='An karte_ansehen.launch.py durchgereicht (Kartenspeicher, '
+                        'Raumspeicher, App-Verbindung).'),
+        DeclareLaunchArgument(
+            'rosbridge', default_value='true',
+            description='An karte_ansehen.launch.py durchgereicht.'),
+        DeclareLaunchArgument(
+            'zusatz_parameter', default_value='',
+            description='NUR Simulation: Parameterdatei, zuletzt an jeden Knoten dieses '
+                        'Kerns angehaengt. Leer (Vorgabe): keine.'),
+        OpaqueFunction(function=_pruefen),
+
+        LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '
+                    'Neue Hindernisse sieht nur der Laser, etwa 75 cm über dem Boden; '
+                    'Niedrigeres sieht Amadeus nicht.'),
+
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(KARTE_ANSEHEN),
+            launch_arguments={
+                'karte': LaunchConfiguration('karte'),
+                'app_dienste': LaunchConfiguration('app_dienste'),
+                'rosbridge': LaunchConfiguration('rosbridge'),
+                # Fest: NOT-AUS, Raumauftrag und Status in der App, nur begrenzt
+                'app_modus': APP_MODUS,
+            }.items()),
+
+        OpaqueFunction(function=_knoten),
+    ])

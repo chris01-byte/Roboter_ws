@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  start_raumfahrt.sh  -  Raumfahrt auf der Handkarte starten (Stufe K-6b)
+# ---------------------------------------------------------------------
+#  Teil des Werkzeugs „Wohnung kartografieren“ (docs/handkartierung/
+#  KONZEPT.md, Abschnitte 9 und 10.6). Startet raumfahrt.launch.py mit
+#  einer gespeicherten Fassung: Laser, Kreisel, Radsensoren, EKF,
+#  Kartenserver, Wiederfinden (AMCL mit Wächter und Vollscan), Nav2 mit
+#  dem Laser für neue Hindernisse, Kollisionsmonitor NUR mit dem Laser,
+#  Fahrtor, NOT-AUS-Wächter, mission_manager (go_to_room), Kartenspeicher,
+#  Raumspeicher und die Verbindung zur App (Modus raumfahrt).
+#  KEINE Nahbereichssensoren, KEINE Kamera, kein SLAM, kein Erkunder.
+#
+#  Vorgabe OHNE Antrieb: Nur der Leser der Radsensoren läuft (liest das
+#  RS485, schreibt nichts); Nav2 und Kollisionsmonitor rechnen, aber
+#  niemand nimmt /cmd_vel ab.
+#  --antrieb:     der Antrieb wird bestromt; ein Raumauftrag fährt Amadeus
+#                 selbst, ohne Nahbereichssensoren (der Laser sieht nur
+#                 etwa 75 cm über dem Boden), niemand geht mit. NUR mit der
+#                 festgehaltenen Freigabe des aktuellen Auftrags
+#                 (docs/handkartierung/AUFTRAG.md) und nachdem die Prüfung
+#                 ohne Antrieb bestanden ist; der NOT-AUS der App muss
+#                 wirken. Die Vorprüfung lehnt ab, wenn AUFTRAG.md keinen
+#                 oder einen Auftrag ohne Antrieb nennt, und wenn ein
+#                 Abbruch des Terminals (SIGHUP) den Antrieb ohne
+#                 Stoppbefehl beenden könnte.
+#  --steht-still: Pflicht. Der Kreisel misst nach dem Start seinen
+#                 Nullpunkt (etwa 25-30 s); Amadeus darf so lange nicht
+#                 bewegt werden, erst wenn
+#                 `raumfahrt_pruefen.py --zustand` BEREIT meldet.
+#  --fassung AUSWAHL: Fassung aus dem Kartenspeicher (NAME/VERSION, Pfad
+#                 oder Anfang des Fingerabdrucks, wie bei
+#                 start_karte_ansehen.sh); ohne: die neueste Fassung.
+#  --log DATEI:   Ausgabe von ros2 launch in diese Datei (sonst hierher).
+#  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
+#  nie weiter.
+#
+#  Vorher die ROS-Umgebung laden, auf dem Jetson zum Beispiel:
+#      source ~/roboter_worktrees/kif8.env
+#
+#  Aufruf (im Hintergrund, ohne Terminal; so überlebt der Start einen
+#  Abbruch der SSH-Verbindung, und ros2 launch reicht das SIGINT selbst an
+#  die Knoten weiter):
+#      nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh \
+#          --steht-still --fassung wohnung/VERSION --log "$D/raumfahrt.log" \
+#          > "$D/start.txt" 2>&1 < /dev/null &
+#      echo $! > "$D/raumfahrt.pid"
+#      python3 tools/kartierung/raumfahrt_pruefen.py --zustand     # BEREIT?
+#  (--antrieb nur mit Freigabe, dann --zustand --antrieb.)
+#
+#  Das Skript ersetzt sich am Ende durch `ros2 launch` (exec): Seine PID
+#  ist die des Starts. Beenden mit GENAU EINEM SIGINT an diese PID, nie an
+#  die Prozessgruppe (tools/kartierung/README.md). Danach mit
+#      python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft
+#  prüfen, dass nichts übrig ist.
+#
+#  Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei (anderer
+#  Start, Netz, Gerät, Paket, Auftrag, Terminal), 3 Aufruf, Fassung oder
+#  Umgebung falsch, 130 SIGINT vor dem Start.
+# =====================================================================
+set -euo pipefail
+# Ein SIGINT vor dem exec (Prüfungen laufen noch) bricht ab: bash führt die
+# Falle nach dem laufenden Prüfschritt aus und startet dann NICHT mehr. Das
+# exec setzt die Falle zurück; danach gilt das SIGINT ros2 launch.
+trap 'echo "ABBRUCH: SIGINT vor dem Start – nichts gestartet." >&2; exit 130' INT
+
+HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HIER/../.." && pwd)"
+PRUEFEN="$HIER/raumfahrt_pruefen.py"
+KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
+START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
+
+AUFRUF="Aufruf: $0 --steht-still [--antrieb] [--fassung AUSWAHL] [--log DATEI]   (-h: Hilfe)"
+
+hilfe() {
+    cat <<'TEXT'
+start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
+
+  --steht-still       Pflicht: Amadeus steht still und wird während des
+                      Starts nicht bewegt (der Kreisel misst seinen Nullpunkt).
+  --antrieb           Antrieb bestromen; Raumaufträge fahren Amadeus selbst.
+                      NUR mit der festgehaltenen Freigabe des aktuellen
+                      Auftrags in docs/handkartierung/AUFTRAG.md. Vorgabe:
+                      ohne Antrieb (nur der Leser der Radsensoren läuft).
+  --fassung AUSWAHL   Fassung aus dem Kartenspeicher (NAME/VERSION, Pfad oder
+                      Anfang des Fingerabdrucks); ohne: die neueste Fassung.
+                      Alle zeigt: start_karte_ansehen.sh --liste
+  --log DATEI         Ausgabe von ros2 launch in diese Datei.
+  -h, --hilfe         Diese Hilfe.
+
+Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
+raumfahrt_pruefen.py --vor-start (anderer Start, Netz, Geräte, Pakete; mit
+--antrieb auch Auftrag und Terminal). Danach ersetzt sich das Skript durch
+ros2 launch (Zeile „PID … (ros2 launch).“). Beenden mit genau einem SIGINT
+an diese PID. Zustand: python3 tools/kartierung/raumfahrt_pruefen.py --zustand
+
+Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei, 3 Aufruf oder
+Umgebung, 130 SIGINT vor dem Start.
+TEXT
+}
+
+STEHT_STILL=false
+ANTRIEB=false
+AUSWAHL=""
+LOG=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--hilfe|--help)
+            hilfe
+            exit 0 ;;
+        --steht-still)
+            STEHT_STILL=true ;;
+        --antrieb)
+            ANTRIEB=true ;;
+        --fassung)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ] || [ -n "$AUSWAHL" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            AUSWAHL=$2
+            shift ;;
+        --log)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ] || [ -n "$LOG" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            LOG=$2
+            shift ;;
+        *)
+            echo "ABBRUCH: unbekanntes Argument „$1“; nichts gestartet." >&2
+            echo "$AUFRUF" >&2
+            exit 3 ;;
+    esac
+    shift
+done
+
+if [ "$STEHT_STILL" != "true" ]; then
+    echo "ABBRUCH: Der Kreisel misst beim Start seinen Nullpunkt. Erst prüfen, dass" >&2
+    echo "Amadeus stillsteht und während des Starts nicht bewegt wird, dann" >&2
+    echo "--steht-still angeben." >&2
+    exit 3
+fi
+if ! command -v ros2 >/dev/null 2>&1; then
+    echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
+    exit 3
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "ABBRUCH: python3 nicht gefunden." >&2
+    exit 3
+fi
+if [ ! -f "$START" ]; then
+    echo "ABBRUCH: Startdatei fehlt: $START" >&2
+    exit 3
+fi
+if [ -n "$LOG" ]; then
+    if [ -d "$LOG" ] || [ ! -d "$(dirname -- "$LOG")" ]; then
+        echo "ABBRUCH: Protokolldatei $LOG: Ordner fehlt, oder der Name ist ein Ordner." >&2
+        exit 3
+    fi
+fi
+
+if [ "$ANTRIEB" = "true" ]; then
+    echo "WARNUNG: --antrieb bestromt den Antrieb. Ein Raumauftrag fährt Amadeus dann selbst,"
+    echo "ohne Nahbereichssensoren (der Laser sieht nur etwa 75 cm über dem Boden), und"
+    echo "niemand geht mit. Eine Fahrt braucht die festgehaltene Freigabe des aktuellen"
+    echo "Auftrags in docs/handkartierung/AUFTRAG.md (Bereich und Bedingungen). Ohne sie:"
+    echo "nicht starten. Vorher muss die Prüfung ohne Antrieb bestanden sein."
+fi
+
+# Fassung: ausdrücklich gewählt oder die neueste; geprüft wie bei „Karte
+# ansehen“ (aus dem Kartenspeicher, gleicher Fingerabdruck nach dem Laden,
+# kein anderer Start). Letzte Zeile: KARTE <pfad>.
+if [ -z "$AUSWAHL" ]; then
+    AUSWAHL="$(python3 "$PRUEFEN" --neueste-fassung)"
+    echo "Ohne --fassung: die neueste Fassung, $AUSWAHL"
+fi
+set +e
+AUSGABE="$(python3 "$KARTE_PRUEFEN" "$AUSWAHL")"
+RC=$?
+set -e
+printf '%s\n' "$AUSGABE"
+if [ "$RC" -ne 0 ]; then
+    exit "$RC"
+fi
+KARTE="$(printf '%s\n' "$AUSGABE" | sed -n 's/^KARTE //p' | tail -n 1)"
+if [ -z "$KARTE" ] || [ ! -f "$KARTE" ]; then
+    echo "ABBRUCH: keine Kartendatei ermittelt." >&2
+    exit 1
+fi
+
+# Unmittelbar vor dem Start: kein anderer Start, im ganzen Netz Ruhe,
+# Geräte und Pakete da; mit Antrieb auch Auftrag und Terminal.
+VOR_START=(--vor-start --start-pid "$$")
+if [ "$ANTRIEB" = "true" ]; then
+    VOR_START+=(--antrieb)
+fi
+python3 "$PRUEFEN" "${VOR_START[@]}"
+
+if [ "$ANTRIEB" = "true" ]; then
+    echo "Start Raumfahrt MIT Antrieb (Raumaufträge fahren Amadeus; ohne Nahbereichssensoren,"
+    echo "Kollisionsmonitor nur mit dem Laser, NOT-AUS über die App); Karte: $KARTE"
+    ZUSTAND="--zustand --antrieb"
+else
+    echo "Start Raumfahrt OHNE Antrieb (niemand nimmt /cmd_vel ab); Karte: $KARTE"
+    ZUSTAND="--zustand"
+fi
+if [ -n "$LOG" ]; then
+    echo "Protokoll: $LOG"
+fi
+echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
+echo "BEREIT meldet."
+# Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
+echo "PID $$ (ros2 launch)."
+if [ -n "$LOG" ]; then
+    exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
+        stillstand_bestaetigt:=true > "$LOG" 2>&1
+fi
+exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true
