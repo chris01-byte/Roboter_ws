@@ -135,15 +135,26 @@ kein `/joy`).
   begrenzte Verbindung nimmt die NOT-AUS-Anforderung nicht an. Der Reiter
   **Steuerung** zeigt den NOT-AUS-Knopf deshalb nur, wenn sich auf der
   Steuerverbindung der Sicherheitsknoten gemeldet hat (`/safety/estop`,
-  `RobotController.estopReceiverSeen`, bis zum Verbindungsende). Der Reiter
-  **Karte** zeigt den Knopf, sobald `/safety/estop` auf der Kartenverbindung
-  ankam (Raumfahrt-Betrieb, unten), gleich ob der Kartierdienst läuft. Sonst
-  gilt dort die bisherige Regel: Hat sich der Kartierdienst gemeldet oder
-  fehlt der Sicherheitsknoten auf der Steuerverbindung, steht der Hinweis:
-  „Der NOT-AUS-Knopf der App wirkt hier nicht: Kein Sicherheitsknoten
-  empfängt ihn (so in der Handkartierung). Anhalten: Steuerkreuz loslassen.
-  Im Notfall: Not-Halt am Roboter.“ Ohne Verbindung bleibt der Knopf wie
-  bisher gesperrt sichtbar.
+  `RobotController.estopReceiverSeen`, bis zum Verbindungsende). Im Reiter
+  **Karte** zählt, wer **jetzt** senden kann
+  (`MapEmergencyStopPolicy.presentation`):
+  1. Die Kartenverbindung ist verbunden und hat `/safety/estop` empfangen:
+     NOT-AUS über die Kartenverbindung.
+  2. Sonst die Steuerverbindung, wenn sie verbunden ist und sich dort der
+     Sicherheitsknoten gemeldet hat: deren NOT-AUS (wie im Reiter
+     „Steuerung“, Zeile „Sendet über die Steuerverbindung.“).
+  3. Kann keine senden, wurde aber auf einer von beiden ein
+     Sicherheitsknoten gesehen: gesperrter NOT-AUS „NOT-AUS: keine
+     Verbindung“ (grau, gestrichelt, kein Knopf) mit „Im Notfall: Not-Halt
+     am Roboter.“ – nie ausgeblendet, nie bedienbar.
+  4. Nie ein Sicherheitsknoten gesehen (Handkartierung): wie bisher der
+     Hinweis „Der NOT-AUS-Knopf der App wirkt hier nicht: Kein
+     Sicherheitsknoten empfängt ihn (so in der Handkartierung). Anhalten:
+     Steuerkreuz loslassen. Im Notfall: Not-Halt am Roboter.“
+
+  Fälle 1 bis 3 stehen fest am unteren Rand, damit der Knopf beim Wechsel
+  der Verbindung an derselben Stelle bleibt; der Hinweis (Fall 4) steht wie
+  bisher unten in der Liste.
 - Nach „Fertig“ stellt der Dienst die gespeicherte Karte bereit; danach
   gelten Karte und Raumeditor wie oben beschrieben.
 - Der Python-Mock bildet den Kartierdienst nicht nach; die App zeigt dort
@@ -172,35 +183,60 @@ erlaubt, übergeht rosbridge still; Karte und Räume arbeiten weiter.
   Statuszeile (Zustand, Phase, Meldung), je Raum mit Fahrziel **Hinfahren**
   und während einer Fahrt **Fahrt abbrechen**. „Hinfahren“ geht nur mit
   Verbindung, frischem `/safety/estop` = frei, frischem
-  `/localization/ready` = true und ohne laufende Mission; nach einer
-  Bestätigung sendet die App genau einmal
+  `/localization/ready` = true, ohne laufende Mission und mit einem
+  gespeicherten Fahrziel, das die Prüfung beim Setzen (unten) gegen die
+  Live-Karte und den Raum noch besteht. Sonst bleibt der Knopf gesperrt, und
+  in der Raumliste wie im Bereich „Raumfahrt“ steht der Grund, für zu wenig
+  Freiraum „Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen“
+  (sonst „Fahrziel ungültig – bitte neu setzen“); gesendet wird nichts. Nach
+  einer Bestätigung sendet die App genau einmal
   `{"type":"go_to_room","room":<Name>,"room_id":<ID>}`, „Fahrt abbrechen“
   `{"type":"cancel"}`. Annahme oder Ablehnung zeigt nur der Missionsstatus;
   ohne Bestätigung nach 2,5 s „unbekannt“, nichts wird wiederholt.
 - **NOT-AUS im Raumfahrt-Betrieb:** Der Knopf steht fest am unteren Rand und
-  sendet über die Kartenverbindung `/safety/estop_request`. Ein Tippen löst
-  aus; Freigeben verlangt ein zweites Tippen mit Bestätigung und einen
-  frisch gemeldeten aktiven NOT-AUS. Die App gibt nie selbst frei. Bricht
-  die Verbindung ab, bleibt der Knopf gesperrt sichtbar („offline“); liefert
-  eine neue Verbindung 5 s lang keinen NOT-AUS-Zustand, gilt wieder die
-  Regel der Handkartierung.
+  sendet `/safety/estop_request` über die Verbindung, die jetzt senden kann
+  (Reihenfolge oben unter „NOT-AUS“: zuerst die Kartenverbindung, sonst die
+  Steuerverbindung). Ein Tippen löst sofort aus, ohne Rückfrage. Freigeben
+  verlangt immer die Rückfrage „NOT-AUS freigeben?“ und geht nur über die
+  Verbindung, für die gefragt wurde, solange sie noch angezeigt wird und
+  dort frisch ein aktiver NOT-AUS gemeldet ist; der Controller prüft beim
+  Senden noch einmal. Wechselt die Verbindung, schließt die Rückfrage. Die
+  App gibt nie selbst frei. Bricht die Kartenverbindung ab, bleibt ihr
+  Empfänger gemerkt: Kann die Steuerverbindung senden, steht deren
+  NOT-AUS dort, sonst „NOT-AUS: keine Verbindung“. Liefert eine neue
+  Kartenverbindung 5 s lang (ab dem Öffnen) keinen NOT-AUS-Zustand, gilt
+  ihr Empfänger als weg.
 - **Fahrziel für einen gespeicherten Raum:** Raum in der Liste antippen,
   „Fahrziel setzen“ und dann „Hier, wo Amadeus steht“ (Stelle und
   Blickrichtung der frischen Position; im Raumfahrt-Betrieb nur mit
   bestätigtem Standort, ohne Standortbestätigung erst nach einer Warnung)
   oder „Auf der Karte wählen“ (Punkt antippen, Blickrichtung einstellen).
   Vor dem Senden prüft die App: strikt im Raum, in der Karte, Blickrichtung
-  auf [-π, π] und mindestens 45 cm frei (keine Zelle ≥ 65 und keine
-  unbekannte Zelle näher als 45 cm, sonst „Zu nah an Wand oder Möbel
-  (mindestens 45 cm frei)“ bzw. „Zu nah an unbekannter Fläche (mindestens
-  45 cm frei)“; dann wird nichts gesendet). Gesendet wird `upsert_room` mit derselben ID,
+  auf [-π, π] und mindestens 60 cm frei (keine Zelle ≥ 65 und keine
+  unbekannte Zelle näher als 60 cm, sonst „Zu nah an Wand oder Möbel
+  (mindestens 60 cm frei)“ bzw. „Zu nah an unbekannter Fläche (mindestens
+  60 cm frei)“; dann wird nichts gesendet). Grund für 60 cm (bis
+  08.12.2026: 45 cm): Das Laser-Haltefeld vorn (x 0,31…0,43 m,
+  y ±0,25 m) sperrt auch das Drehen auf der Stelle; beim Drehen überstreicht
+  es einen Ring bis 0,50 m um die Robotermitte, und Nav2 darf bis zu 0,15 m
+  neben dem Ziel drehen. Gesendet wird `upsert_room` mit derselben ID,
   demselben Namen und derselben Fläche wie beim Anlegen (request_id,
   Fingerabdruck, Revision). **Fahrziel entfernen** sendet denselben Raum ohne
-  `navigation_goal`. Dieselbe Prüfung gilt beim Anlegen mit Fahrziel.
-  Gespeicherte Fahrziele zeigen ihre Blickrichtung als Pfeil.
+  `navigation_goal`. Dieselbe Prüfung gilt beim Anlegen mit Fahrziel und vor
+  jedem „Hinfahren“ für das gespeicherte Fahrziel (oben); ein früher mit
+  45 cm gesetztes Ziel kann deshalb gesperrt sein und muss neu gesetzt
+  werden. Gespeicherte Fahrziele zeigen ihre Blickrichtung als Pfeil.
 - Die Logik steckt in reinen, getesteten Typen (`RobotLiveSignalPolicy`,
   `NavigationGoalPolicy`, `RoomDrivePolicy`, `MapEmergencyStopPolicy` in
-  `RobotMapModels.swift`); Tests in `RobotMapProtocolTests.swift`.
+  `RobotMapModels.swift`); Tests in `RobotMapProtocolTests.swift`. Den
+  Ablauf im echten `RobotMapController` prüft
+  `RobotMapControllerFlowTests.swift` über eine kleine Prüfnaht
+  (`RobotMapControllerSeam`: Socket starten, senden, empfangen, Uhr,
+  Ablage der Offline-Karte; die Vorgaben sind das Verhalten der App): ein
+  `go_to_room` je Tippen und keins, solange eine Anfrage offen ist, ein
+  `cancel`, Zurücksetzen der Live-Werte beim Schließen und Öffnen,
+  NOT-AUS auslösen, Zeitgrenze, Freigabe nur bei bestätigt aktivem
+  NOT-AUS, Vergessen des Empfängers nach 5 s auf einer neuen Verbindung.
 - Der Python-Mock liefert Missionsstatus und NOT-AUS auch an die
   Kartenverbindung, aber weder Position noch Standortfreigabe: Mit ihm
   erscheinen der Bereich „Raumfahrt“ und der NOT-AUS unten, kein Punkt, und
@@ -216,6 +252,10 @@ cd /Volumes/64GB/roboter_ws/ios/Robotersteuerung
 swift test --scratch-path /tmp/robotersteuerung-swift-tests
 python3 -m unittest discover -s Tools -p 'test_mock_rosbridge.py' -v
 ```
+
+`swift test` baut die Controller nicht mit und lässt deshalb
+`RobotMapControllerFlowTests.swift` aus (`exclude` in `Package.swift`);
+dieser Test läuft im iOS-Test-Target (unten).
 
 Ein unsigned App-Build funktioniert, sobald in Xcode die iOS-Plattform
 installiert ist:

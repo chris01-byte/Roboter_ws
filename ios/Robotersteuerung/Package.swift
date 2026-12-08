@@ -29,7 +29,10 @@ let package = Package(
         .testTarget(
             name: "RobotersteuerungTests",
             dependencies: ["Robotersteuerung"],
-            path: "RobotersteuerungTests"
+            path: "RobotersteuerungTests",
+            // Braucht RobotMapController, den dieses Paket nicht mitbaut;
+            // läuft im iOS-Test-Target (Xcode).
+            exclude: ["RobotMapControllerFlowTests.swift"]
         )
     ]
 )

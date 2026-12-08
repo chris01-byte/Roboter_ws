@@ -2107,7 +2107,7 @@ extension RobotMapProtocolTests {
     // MARK: Fahrziel prüfen
 
     @Test
-    func goalClearanceNeedsFortyFiveCentimetersWithoutOccupiedOrUnknownCells() throws {
+    func goalClearanceNeedsSixtyCentimetersWithoutOccupiedOrUnknownCells() throws {
         let room = k6bRoomPolygon()
         let goal = MapPoint(x: 1.0, y: 1.0)
         func validate(
@@ -2119,24 +2119,29 @@ extension RobotMapProtocolTests {
                 x: point.x, y: point.y, yaw: yaw, roomPolygon: room, map: map
             )
         }
-        #expect(NavigationGoalPolicy.minimumClearanceMeters == 0.45)
+        #expect(NavigationGoalPolicy.minimumClearanceMeters == 0.60)
+        #expect(NavigationGoalPolicy.minimumClearanceCentimeters == 60)
         #expect(NavigationGoalPolicy.occupiedThreshold == 65)
 
         // Ganz frei: Fahrziel unverändert übernommen.
         #expect(try validate(try k6bGridMap()).get() == SemanticNavigationGoal(x: 1, y: 1, yaw: 0.3))
 
-        // Belegte Zelle 40 cm entfernt: gesperrt; 50 cm entfernt: frei.
-        #expect(validate(try k6bGridMap(cells: [(28, 20, 100)])) == .failure(.tooCloseToObstacle))
-        #expect(try validate(try k6bGridMap(cells: [(30, 20, 100)])).get().x == 1)
-        // Euklidisch, nicht quadratisch: diagonal 49,5 cm entfernt ist frei,
-        // diagonal 35 cm entfernt nicht.
-        #expect(try validate(try k6bGridMap(cells: [(27, 27, 100)])).get().y == 1)
-        #expect(validate(try k6bGridMap(cells: [(25, 25, 100)])) == .failure(.tooCloseToObstacle))
+        // Belegte Zelle 55 cm entfernt: gesperrt; 65 cm entfernt: frei.
+        #expect(validate(try k6bGridMap(cells: [(31, 20, 100)])) == .failure(.tooCloseToObstacle))
+        #expect(try validate(try k6bGridMap(cells: [(33, 20, 100)])).get().x == 1)
+        // 50 cm galten bis 08.12.2026 als frei (45 cm), jetzt nicht mehr.
+        #expect(validate(try k6bGridMap(cells: [(30, 20, 100)])) == .failure(.tooCloseToObstacle))
+        // Euklidisch, nicht quadratisch: diagonal 77,8 cm entfernt (in jeder
+        // Achse 55 cm) ist frei, diagonal 56,6 cm entfernt nicht.
+        #expect(try validate(try k6bGridMap(cells: [(31, 31, 100)])).get().y == 1)
+        #expect(validate(try k6bGridMap(cells: [(28, 28, 100)])) == .failure(.tooCloseToObstacle))
         // Schwelle: 64 gilt als frei, ab 65 belegt.
         #expect(try validate(try k6bGridMap(cells: [(21, 20, 64)])).get().x == 1)
         #expect(validate(try k6bGridMap(cells: [(21, 20, 65)])) == .failure(.tooCloseToObstacle))
-        // Unbekannt (-1) gilt nicht als frei.
+        // Unbekannt (-1) gilt nicht als frei, auch 55 cm entfernt.
         #expect(validate(try k6bGridMap(cells: [(24, 22, -1)])) == .failure(.tooCloseToUnknown))
+        #expect(validate(try k6bGridMap(cells: [(8, 20, -1)])) == .failure(.tooCloseToUnknown))
+        #expect(try validate(try k6bGridMap(cells: [(6, 20, -1)])).get().x == 1)
         // Belegt hat Vorrang vor unbekannt.
         #expect(
             validate(try k6bGridMap(cells: [(24, 22, -1), (21, 21, 100)])) ==
@@ -2144,6 +2149,8 @@ extension RobotMapProtocolTests {
         )
         // Kreis ragt über den Kartenrand: dort ist nichts bekannt.
         #expect(validate(try k6bGridMap(), MapPoint(x: 0.3, y: 1.0)) == .failure(.tooCloseToUnknown))
+        #expect(validate(try k6bGridMap(), MapPoint(x: 0.55, y: 1.0)) == .failure(.tooCloseToUnknown))
+        #expect(try validate(try k6bGridMap(), MapPoint(x: 0.65, y: 1.0)).get().x == 0.65)
         // Außerhalb der Karte, aber im Raum.
         #expect(validate(try k6bGridMap(), MapPoint(x: 2.5, y: 1.0)) == .failure(.outsideMap))
         // Außerhalb des Raums und auf seiner Grenze (strikt innen verlangt).
@@ -2158,9 +2165,12 @@ extension RobotMapProtocolTests {
 
         #expect(
             NavigationGoalProblem.tooCloseToObstacle.localizedDescription ==
-                "Zu nah an Wand oder Möbel (mindestens 45 cm frei)"
+                "Zu nah an Wand oder Möbel (mindestens 60 cm frei)"
         )
-        #expect(NavigationGoalProblem.tooCloseToUnknown.localizedDescription.contains("45 cm"))
+        #expect(
+            NavigationGoalProblem.tooCloseToUnknown.localizedDescription ==
+                "Zu nah an unbekannter Fläche (mindestens 60 cm frei)"
+        )
     }
 
     @Test
@@ -2325,15 +2335,20 @@ extension RobotMapProtocolTests {
     @Test
     func driveButtonNeedsEstopClearLocalizationMissionIdleAndConnection() throws {
         let room = try policyRoom()
+        let map = try policyMap()
         let ready = try k6bSignals()
-        #expect(RoomDrivePolicy.blockingReason(ready, room: room) == nil)
-        #expect(RoomDrivePolicy.canDrive(ready, to: room))
+        #expect(RoomDrivePolicy.blockingReason(ready) == nil)
+        #expect(RoomDrivePolicy.blockingReason(ready, room: room, map: map) == nil)
+        #expect(RoomDrivePolicy.canDrive(ready, to: room, map: map))
 
         func reason(_ change: (inout RoomDriveSignals) throws -> Void) throws -> String? {
             var signals = ready
             try change(&signals)
-            #expect(!RoomDrivePolicy.canDrive(signals, to: room))
-            return RoomDrivePolicy.blockingReason(signals, room: room)
+            #expect(!RoomDrivePolicy.canDrive(signals, to: room, map: map))
+            // Ohne Raumbezug derselbe Grund.
+            #expect(RoomDrivePolicy.blockingReason(signals) ==
+                RoomDrivePolicy.blockingReason(signals, room: room, map: map))
+            return RoomDrivePolicy.blockingReason(signals, room: room, map: map)
         }
         #expect(try reason { $0.connectionUp = false } == "Keine Verbindung zu Amadeus.")
         #expect(try reason { $0.estopIsFresh = false } == "NOT-AUS-Zustand unbekannt.")
@@ -2357,13 +2372,73 @@ extension RobotMapProtocolTests {
         for state in ["success", "failed", "canceled"] {
             var finished = ready
             finished.missionStatus = try k6bMissionStatus(state: state)
-            #expect(RoomDrivePolicy.canDrive(finished, to: room))
+            #expect(RoomDrivePolicy.canDrive(finished, to: room, map: map))
         }
         let withoutGoal = try SemanticRoom(
             id: "room-ohne-ziel", name: "Flur", color: nil, polygon: k6bRoomPolygon()
         )
-        #expect(!RoomDrivePolicy.canDrive(ready, to: withoutGoal))
-        #expect(RoomDrivePolicy.blockingReason(ready, room: withoutGoal) == "„Flur“ hat kein Fahrziel.")
+        #expect(!RoomDrivePolicy.canDrive(ready, to: withoutGoal, map: map))
+        #expect(RoomDrivePolicy.blockingReason(ready, room: withoutGoal, map: map) ==
+            "„Flur“ hat kein Fahrziel.")
+        #expect(RoomDrivePolicy.storedGoalIssue(for: withoutGoal, map: map) == nil)
+    }
+
+    @Test
+    func storedGoalIsCheckedAgainstTheLiveMapBeforeDriving() throws {
+        let ready = try k6bSignals()
+        let room = try SemanticRoom(
+            id: "room-alt",
+            name: "Altes Ziel",
+            color: nil,
+            polygon: k6bRoomPolygon(),
+            navigationGoal: SemanticNavigationGoal(x: 1.0, y: 1.0, yaw: 0.2)
+        )
+        let tooTight = "Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen"
+        #expect(RoomDrivePolicy.storedGoalTooTightReason == tooTight)
+        #expect(RoomDrivePolicy.storedGoalInvalidReason == "Fahrziel ungültig – bitte neu setzen")
+
+        // Frei: fahrbar.
+        let free = try k6bGridMap()
+        #expect(RoomDrivePolicy.storedGoalIssue(for: room, map: free) == nil)
+        #expect(RoomDrivePolicy.canDrive(ready, to: room, map: free))
+
+        // Wand 50 cm neben dem gespeicherten Ziel: Mit 45 cm war es gültig,
+        // mit 60 cm ist es zu eng; „Hinfahren“ bleibt gesperrt.
+        let wall = try k6bGridMap(cells: [(30, 20, 100)])
+        #expect(RoomDrivePolicy.storedGoalIssue(for: room, map: wall) == tooTight)
+        #expect(!RoomDrivePolicy.canDrive(ready, to: room, map: wall))
+        #expect(RoomDrivePolicy.blockingReason(ready, room: room, map: wall) == tooTight)
+        // Der allgemeine Grund (ohne Raum) bleibt davon unberührt.
+        #expect(RoomDrivePolicy.blockingReason(ready) == nil)
+        // Unbekannte Fläche näher als 60 cm: ebenso zu eng.
+        let unknown = try k6bGridMap(cells: [(8, 20, -1)])
+        #expect(RoomDrivePolicy.storedGoalIssue(for: room, map: unknown) == tooTight)
+        #expect(!RoomDrivePolicy.canDrive(ready, to: room, map: unknown))
+
+        // Allgemeine Sperrgründe kommen zuerst.
+        var offline = ready
+        offline.connectionUp = false
+        #expect(RoomDrivePolicy.blockingReason(offline, room: room, map: wall) ==
+            "Keine Verbindung zu Amadeus.")
+
+        // Ohne Live-Karte wird nichts geprüft und nichts gesendet.
+        #expect(RoomDrivePolicy.storedGoalIssue(for: room, map: nil) == "Keine aktuelle Karte.")
+        #expect(!RoomDrivePolicy.canDrive(ready, to: room, map: nil))
+
+        // Ziel im Raum, aber außerhalb der Karte: ungültig, nicht „zu eng“.
+        let outside = try SemanticRoom(
+            id: "room-aussen",
+            name: "Außen",
+            color: nil,
+            polygon: k6bRoomPolygon(),
+            navigationGoal: SemanticNavigationGoal(x: 2.5, y: 1.0, yaw: 0)
+        )
+        #expect(RoomDrivePolicy.storedGoalIssue(for: outside, map: free) ==
+            RoomDrivePolicy.storedGoalInvalidReason)
+        #expect(!RoomDrivePolicy.canDrive(ready, to: outside, map: free))
+        // Der Befehl selbst bleibt derselbe; gesperrt wird vor dem Senden.
+        #expect(RoomDrivePolicy.goToRoomCommand(for: room) ==
+            RobotCommand(type: "go_to_room", room: "Altes Ziel", roomID: "room-alt"))
     }
 
     @Test
@@ -2464,24 +2539,118 @@ extension RobotMapProtocolTests {
     // MARK: NOT-AUS im Reiter „Karte“
 
     @Test
-    func mapEmergencyStopShowsButtonWheneverTheMapConnectionHeardTheEstop() {
-        // Empfänger auf der Kartenverbindung: Knopf, auch mit Kartierdienst.
+    func mapEmergencyStopFollowsWhoCanSendNowInEveryCombination() {
+        // Alle 16 Kombinationen: Kartenverbindung kann senden, Steuer-
+        // verbindung kann senden, Empfänger auf der Karten- bzw. Steuer-
+        // verbindung gesehen.
+        var checked = 0
+        for mapCanSend in [false, true] {
+            for controlCanSend in [false, true] {
+                for mapSeen in [false, true] {
+                    for controlSeen in [false, true] {
+                        let expected: MapEmergencyStopPresentation
+                        if mapCanSend {
+                            expected = .mapConnection
+                        } else if controlCanSend {
+                            expected = .controlConnection
+                        } else if mapSeen || controlSeen {
+                            expected = .noConnection
+                        } else {
+                            expected = .unavailableNotice
+                        }
+                        #expect(MapEmergencyStopPolicy.presentation(
+                            mapCanSend: mapCanSend,
+                            controlCanSend: controlCanSend,
+                            mapReceiverSeen: mapSeen,
+                            controlReceiverSeen: controlSeen
+                        ) == expected)
+                        checked += 1
+                    }
+                }
+            }
+        }
+        #expect(checked == 16)
+
+        // Die gemeldeten Fälle ausdrücklich:
+        // Raumfahrt, beide Verbindungen da: Knopf der Kartenverbindung.
         #expect(MapEmergencyStopPolicy.presentation(
-            mapReceiverSeen: true, mappingServiceDetected: true, controlReceiverMissing: true
+            mapCanSend: true, controlCanSend: true, mapReceiverSeen: true, controlReceiverSeen: true
         ) == .mapConnection)
+        // Kartenverbindung weg (Empfänger bleibt gemerkt), Steuerverbindung
+        // kann senden: deren NOT-AUS, nicht ein gesperrter Kartenknopf.
         #expect(MapEmergencyStopPolicy.presentation(
-            mapReceiverSeen: true, mappingServiceDetected: false, controlReceiverMissing: false
-        ) == .mapConnection)
-        // Sonst genau wie bisher.
-        #expect(MapEmergencyStopPolicy.presentation(
-            mapReceiverSeen: false, mappingServiceDetected: true, controlReceiverMissing: false
-        ) == .unavailableNotice)
-        #expect(MapEmergencyStopPolicy.presentation(
-            mapReceiverSeen: false, mappingServiceDetected: false, controlReceiverMissing: true
-        ) == .unavailableNotice)
-        #expect(MapEmergencyStopPolicy.presentation(
-            mapReceiverSeen: false, mappingServiceDetected: false, controlReceiverMissing: false
+            mapCanSend: false, controlCanSend: true, mapReceiverSeen: true, controlReceiverSeen: true
         ) == .controlConnection)
+        // Beide können nicht senden, Empfänger der Kartenverbindung gemerkt:
+        // gesperrt sichtbar, nie ausgeblendet.
+        #expect(MapEmergencyStopPolicy.presentation(
+            mapCanSend: false, controlCanSend: false, mapReceiverSeen: true, controlReceiverSeen: false
+        ) == .noConnection)
+        // Ebenso, wenn nur auf der Steuerverbindung ein Empfänger gesehen
+        // wurde, sie aber gerade nicht senden kann.
+        #expect(MapEmergencyStopPolicy.presentation(
+            mapCanSend: false, controlCanSend: false, mapReceiverSeen: false, controlReceiverSeen: true
+        ) == .noConnection)
+        // Handkartierung: nirgends ein Sicherheitsknoten: Hinweis wie bisher.
+        #expect(MapEmergencyStopPolicy.presentation(
+            mapCanSend: false, controlCanSend: false, mapReceiverSeen: false, controlReceiverSeen: false
+        ) == .unavailableNotice)
+        #expect(MapEmergencyStopPolicy.noConnectionText == "NOT-AUS: keine Verbindung")
+    }
+
+    @Test
+    func mapEmergencyStopTriggersAtOnceAndAsksBeforeEveryRelease() {
+        // Auslösen ohne Rückfrage, auch bei unbekanntem oder veraltetem Zustand.
+        #expect(MapEmergencyStopPolicy.tapAction(estopActive: nil) == .trigger)
+        #expect(MapEmergencyStopPolicy.tapAction(estopActive: false) == .trigger)
+        // Freigeben nur über die Rückfrage.
+        #expect(MapEmergencyStopPolicy.tapAction(estopActive: true) == .askToRelease)
+    }
+
+    @Test
+    func confirmedReleaseGoesOnlyThroughTheAskedConnectionWithFreshActiveEstop() {
+        let connections: [MapEmergencyStopPresentation] = [
+            .mapConnection, .controlConnection, .noConnection, .unavailableNotice
+        ]
+        for target in connections {
+            for current in connections {
+                for mapActive in [false, true] {
+                    for controlActive in [false, true] {
+                        let route = MapEmergencyStopPolicy.releaseRoute(
+                            confirmedFor: target,
+                            current: current,
+                            mapEstopFreshlyActive: mapActive,
+                            controlEstopFreshlyActive: controlActive
+                        )
+                        let expected: MapEmergencyStopPresentation?
+                        switch (target, current == target) {
+                        case (.mapConnection, true):
+                            expected = mapActive ? .mapConnection : nil
+                        case (.controlConnection, true):
+                            expected = controlActive ? .controlConnection : nil
+                        default:
+                            expected = nil
+                        }
+                        #expect(route == expected)
+                    }
+                }
+            }
+        }
+        // Rückfrage für die Kartenverbindung, inzwischen sendet die
+        // Steuerverbindung: nichts senden, auch wenn beide aktiv melden.
+        #expect(MapEmergencyStopPolicy.releaseRoute(
+            confirmedFor: .mapConnection,
+            current: .controlConnection,
+            mapEstopFreshlyActive: true,
+            controlEstopFreshlyActive: true
+        ) == nil)
+        // Veralteter Zustand (nicht mehr frisch aktiv): nichts senden.
+        #expect(MapEmergencyStopPolicy.releaseRoute(
+            confirmedFor: .controlConnection,
+            current: .controlConnection,
+            mapEstopFreshlyActive: true,
+            controlEstopFreshlyActive: false
+        ) == nil)
     }
 
     @Test
@@ -2496,7 +2665,7 @@ extension RobotMapProtocolTests {
             receiverSeen: true, receiverOnConnection: false,
             connectionOpenedAt: opened, now: opened.addingTimeInterval(5)
         ))
-        // Ohne Verbindung bleibt er (Knopf gesperrt, „offline“).
+        // Ohne Verbindung bleibt er (gesperrter NOT-AUS „keine Verbindung“).
         #expect(!MapEmergencyStopPolicy.shouldForgetReceiver(
             receiverSeen: true, receiverOnConnection: false,
             connectionOpenedAt: nil, now: opened.addingTimeInterval(60)

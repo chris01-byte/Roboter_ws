@@ -219,8 +219,8 @@ class RegelnTest(unittest.TestCase):
         p = self.pruefe('  küche ')
         self.assertFrei(p)
         self.assertEqual(p.raum.room_id, 'kueche')
-        self.assertIn('Raum: „Küche“ (ID kueche), Fahrziel gesetzt (erkannt aus „küche“ über den '
-                      'Namen)', p.zeilen)
+        self.assertIn('Raum: „Küche“ (ID kueche), Fahrziel gesetzt (erkannt aus „küche“ '
+                      'über den Namen)', p.zeilen)
         self.assertTrue(any(z.startswith('Raumspeicher: 3 Räume') for z in p.zeilen))
         self.assertIn('Antrieb: aus (nur der Leser der Radsensoren läuft); Empfänger /cmd_vel: 0',
                       p.zeilen)
@@ -284,7 +284,8 @@ class RegelnTest(unittest.TestCase):
         self.assertFrei(mit)
         self.assertIn('ACHTUNG Antrieb: base_hardware läuft – Amadeus fährt wirklich; '
                       'Empfänger /cmd_vel: 1 (base_hardware)', mit.zeilen)
-        self.assertGrund(self.pruefe(ohne_antrieb=True, knoten=('mission_manager', 'base_hardware')),
+        self.assertGrund(self.pruefe(ohne_antrieb=True,
+                                     knoten=('mission_manager', 'base_hardware')),
                          'base_hardware läuft')
         self.assertGrund(self.pruefe(ohne_antrieb=True, cmd_vel_empfaenger=('fremder',)),
                          'niemand empfängt /cmd_vel')

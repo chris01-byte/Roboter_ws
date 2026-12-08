@@ -1673,9 +1673,9 @@ enum NavigationGoalProblem: Error, LocalizedError, Equatable, Sendable {
         case .outsideMap:
             return "Das Fahrziel liegt außerhalb der Karte."
         case .tooCloseToObstacle:
-            return "Zu nah an Wand oder Möbel (mindestens 45 cm frei)"
+            return "Zu nah an Wand oder Möbel (mindestens \(NavigationGoalPolicy.minimumClearanceCentimeters) cm frei)"
         case .tooCloseToUnknown:
-            return "Zu nah an unbekannter Fläche (mindestens 45 cm frei)"
+            return "Zu nah an unbekannter Fläche (mindestens \(NavigationGoalPolicy.minimumClearanceCentimeters) cm frei)"
         }
     }
 }
@@ -1683,9 +1683,19 @@ enum NavigationGoalProblem: Error, LocalizedError, Equatable, Sendable {
 /// Prüfung eines Fahrziels in der App, bevor es gesendet wird. Der
 /// Raumspeicher prüft danach selbst noch einmal (endlich, Blickrichtung in
 /// [-π, π], in der Karte, strikt im Raum); den Freiraum prüft nur die App.
+/// Dieselbe Prüfung gilt vor „Hinfahren“ für das gespeicherte Fahrziel
+/// (`RoomDrivePolicy.storedGoalIssue`).
 enum NavigationGoalPolicy {
-    /// Freiraum, den die App um ein Fahrziel verlangt.
-    static let minimumClearanceMeters = 0.45
+    /// Freiraum, den die App um ein Fahrziel verlangt. Das Laser-Haltefeld
+    /// vorn (x 0,31…0,43 m, y ±0,25 m) sperrt auch das Drehen auf der
+    /// Stelle; beim Drehen überstreicht es einen Ring bis 0,50 m um die
+    /// Robotermitte, und Nav2 darf bis zu 0,15 m neben dem Ziel drehen.
+    /// Deshalb 60 cm (bis 08.12.2026: 45 cm).
+    static let minimumClearanceMeters = 0.60
+    /// Dieselbe Grenze in ganzen Zentimetern für die Texte der App.
+    static var minimumClearanceCentimeters: Int {
+        Int((minimumClearanceMeters * 100).rounded())
+    }
     /// Ab diesem Belegungswert gilt eine Zelle als Wand oder Möbel.
     static let occupiedThreshold = 65
 
@@ -1782,11 +1792,44 @@ enum RoomDrivePolicy {
         RobotCommand(type: "cancel")
     }
 
-    /// Warum „Hinfahren“ gesperrt ist, oder `nil`. Mit `room == nil` nur die
-    /// allgemeinen Bedingungen: verbunden, NOT-AUS frisch und frei, Standort
-    /// frisch bestätigt, frischer Missionsstatus ohne laufende Mission, keine
-    /// eigene Anfrage offen.
-    static func blockingReason(_ signals: RoomDriveSignals, room: SemanticRoom?) -> String? {
+    /// Ein gespeichertes Fahrziel, das die Freiraumprüfung nicht mehr
+    /// besteht (z. B. vor der Änderung auf 60 cm gesetzt).
+    static var storedGoalTooTightReason: String {
+        "Fahrziel zu eng (mindestens \(NavigationGoalPolicy.minimumClearanceCentimeters) cm frei) – bitte neu setzen"
+    }
+
+    /// Ein gespeichertes Fahrziel, das aus einem anderen Grund nicht mehr
+    /// gilt (nicht im Raum, nicht in der Karte, ungültige Werte).
+    static let storedGoalInvalidReason = "Fahrziel ungültig – bitte neu setzen"
+
+    /// Prüft das gespeicherte Fahrziel eines Raums vor „Hinfahren“ mit
+    /// derselben Regel wie beim Setzen (`NavigationGoalPolicy`) gegen die
+    /// Live-Karte und den Raum. `nil`: Ziel gilt, oder der Raum hat keins
+    /// (das meldet `blockingReason`).
+    static func storedGoalIssue(for room: SemanticRoom, map: RobotMapSnapshot?) -> String? {
+        guard let goal = room.navigationGoal else { return nil }
+        guard let map else { return NavigationGoalProblem.mapUnavailable.localizedDescription }
+        switch NavigationGoalPolicy.validatedGoal(
+            x: goal.x,
+            y: goal.y,
+            yaw: goal.yaw,
+            roomPolygon: room.polygon,
+            map: map
+        ) {
+        case .success:
+            return nil
+        case .failure(.tooCloseToObstacle), .failure(.tooCloseToUnknown):
+            return storedGoalTooTightReason
+        case .failure:
+            return storedGoalInvalidReason
+        }
+    }
+
+    /// Warum „Hinfahren“ gerade gesperrt ist, ohne Raumbezug, oder `nil`:
+    /// verbunden, NOT-AUS frisch und frei, Standort frisch bestätigt,
+    /// frischer Missionsstatus ohne laufende Mission, keine eigene Anfrage
+    /// offen.
+    static func blockingReason(_ signals: RoomDriveSignals) -> String? {
         guard signals.connectionUp else {
             return "Keine Verbindung zu Amadeus."
         }
@@ -1811,14 +1854,31 @@ enum RoomDrivePolicy {
         guard !signals.driveRequestPending else {
             return "Auftrag gesendet – warte auf Bestätigung."
         }
-        if let room, room.navigationGoal == nil {
-            return "„\(room.name)“ hat kein Fahrziel."
-        }
         return nil
     }
 
-    static func canDrive(_ signals: RoomDriveSignals, to room: SemanticRoom) -> Bool {
-        blockingReason(signals, room: room) == nil
+    /// Wie `blockingReason(_:)`, dazu der Raum: Er braucht ein Fahrziel, und
+    /// das gespeicherte Ziel muss gegen die Live-Karte `map` noch gelten.
+    static func blockingReason(
+        _ signals: RoomDriveSignals,
+        room: SemanticRoom,
+        map: RobotMapSnapshot?
+    ) -> String? {
+        if let reason = blockingReason(signals) {
+            return reason
+        }
+        guard room.navigationGoal != nil else {
+            return "„\(room.name)“ hat kein Fahrziel."
+        }
+        return storedGoalIssue(for: room, map: map)
+    }
+
+    static func canDrive(
+        _ signals: RoomDriveSignals,
+        to room: SemanticRoom,
+        map: RobotMapSnapshot?
+    ) -> Bool {
+        blockingReason(signals, room: room, map: map) == nil
     }
 
     /// „Fahrt abbrechen“: verbunden, der letzte Status (auch ein veralteter)
@@ -1923,15 +1983,31 @@ enum RoomDrivePolicy {
     }
 }
 
-/// Was der Reiter „Karte“ an der Stelle des NOT-AUS zeigt.
+/// Was der Reiter „Karte“ an der Stelle des NOT-AUS zeigt. Maßgeblich ist,
+/// welche Verbindung jetzt senden kann (`MapEmergencyStopPolicy.presentation`).
 enum MapEmergencyStopPresentation: Equatable, Sendable {
-    /// NOT-AUS-Knopf über die Kartenverbindung (dort hat sich `/safety/estop`
-    /// gemeldet), gleich ob der Kartierdienst läuft.
+    /// NOT-AUS-Knopf über die Kartenverbindung: Sie ist verbunden, und
+    /// `/safety/estop` kam auf ihr an.
     case mapConnection
-    /// Wie bisher: Knopf über die Steuerverbindung (Reiter „Steuerung“).
+    /// NOT-AUS-Knopf über die Steuerverbindung (wie im Reiter „Steuerung“):
+    /// Die Kartenverbindung kann gerade nicht senden, die Steuerverbindung
+    /// schon (verbunden, Sicherheitsknoten gemeldet).
     case controlConnection
-    /// Wie bisher: Hinweis, dass der Knopf hier nicht wirkt (Handkartierung).
+    /// Ein Sicherheitsknoten wurde gesehen, aber gerade kann keine
+    /// Verbindung senden: gesperrter NOT-AUS „NOT-AUS: keine Verbindung“,
+    /// sichtbar, nie bedienbar.
+    case noConnection
+    /// Kein Sicherheitsknoten gesehen: Hinweis, dass der Knopf hier nicht
+    /// wirkt (so in der Handkartierung).
     case unavailableNotice
+}
+
+/// Was ein Tippen auf den NOT-AUS-Knopf bewirkt.
+enum MapEmergencyStopTap: Equatable, Sendable {
+    /// Sofort auslösen, ohne Rückfrage.
+    case trigger
+    /// Rückfrage „NOT-AUS freigeben?“; erst „Freigeben“ sendet.
+    case askToRelease
 }
 
 /// Zeile unter dem NOT-AUS-Knopf der Kartenverbindung.
@@ -1955,10 +2031,12 @@ enum MapEmergencyStopStatus: Equatable, Sendable {
     }
 }
 
-/// NOT-AUS im Reiter „Karte“. Auslösen (`true`) geht immer, solange der
-/// Sicherheitsknoten auf dieser Verbindung empfangen wurde; Freigeben
-/// (`false`) nur nach Bestätigung und nur bei frisch gemeldetem aktivem
-/// NOT-AUS (`EstopRequestPolicy`). Die App gibt nie selbst frei.
+/// NOT-AUS im Reiter „Karte“. Auslösen (`true`) geht sofort und ohne
+/// Rückfrage über die Verbindung, die gerade senden kann; Freigeben
+/// (`false`) nur nach der Rückfrage, nur über dieselbe, weiterhin angezeigte
+/// Verbindung und nur bei dort frisch gemeldetem aktivem NOT-AUS
+/// (`EstopRequestPolicy`, beim Senden erneut geprüft). Die App gibt nie
+/// selbst frei.
 enum MapEmergencyStopPolicy {
     /// Wie im Reiter „Steuerung“ (safety_monitor sendet alle 0,2 s).
     static let estopMaximumAge: TimeInterval = 2.5
@@ -1966,26 +2044,65 @@ enum MapEmergencyStopPolicy {
     /// Meldet sich `/safety/estop` auf einer neu geöffneten Kartenverbindung
     /// so lange nicht, gilt der Empfänger als weg (z. B. Handkartierung).
     static let receiverForgetInterval: TimeInterval = 5
+    /// Aufschrift des gesperrten NOT-AUS (`MapEmergencyStopPresentation.noConnection`).
+    static let noConnectionText = "NOT-AUS: keine Verbindung"
 
-    /// Knopf, sobald sich der NOT-AUS auf der Kartenverbindung gemeldet hat
-    /// (gleich ob der Kartierdienst läuft); sonst genau wie bisher.
+    /// Wer kann jetzt senden? Zuerst die Kartenverbindung (verbunden,
+    /// `/safety/estop` auf ihr empfangen), sonst die Steuerverbindung
+    /// (verbunden, Sicherheitsknoten gemeldet). Kann keine senden, wurde aber
+    /// auf einer von beiden ein Sicherheitsknoten gesehen: gesperrter
+    /// NOT-AUS „keine Verbindung“, nie ausgeblendet. Nie gesehen (z. B.
+    /// Handkartierung): der bisherige Hinweis.
     static func presentation(
+        mapCanSend: Bool,
+        controlCanSend: Bool,
         mapReceiverSeen: Bool,
-        mappingServiceDetected: Bool,
-        controlReceiverMissing: Bool
+        controlReceiverSeen: Bool
     ) -> MapEmergencyStopPresentation {
-        if mapReceiverSeen {
+        if mapCanSend {
             return .mapConnection
         }
-        if mappingServiceDetected || controlReceiverMissing {
-            return .unavailableNotice
+        if controlCanSend {
+            return .controlConnection
         }
-        return .controlConnection
+        if mapReceiverSeen || controlReceiverSeen {
+            return .noConnection
+        }
+        return .unavailableNotice
+    }
+
+    /// Ein Tippen löst aus. Nur bei frisch gemeldetem aktivem NOT-AUS der
+    /// angezeigten Verbindung (`estopActive == true`; veraltet ist `nil`)
+    /// fragt es stattdessen, ob freigegeben werden soll.
+    static func tapAction(estopActive: Bool?) -> MapEmergencyStopTap {
+        estopActive == true ? .askToRelease : .trigger
+    }
+
+    /// Über welche Verbindung die bestätigte Freigabe gesendet wird: nur über
+    /// die Verbindung, für die gefragt wurde, solange sie noch angezeigt wird
+    /// und dort frisch ein aktiver NOT-AUS gemeldet ist. Sonst `nil`: nichts
+    /// senden. Der Controller prüft beim Senden noch einmal.
+    static func releaseRoute(
+        confirmedFor target: MapEmergencyStopPresentation,
+        current: MapEmergencyStopPresentation,
+        mapEstopFreshlyActive: Bool,
+        controlEstopFreshlyActive: Bool
+    ) -> MapEmergencyStopPresentation? {
+        guard target == current else { return nil }
+        switch target {
+        case .mapConnection:
+            return mapEstopFreshlyActive ? .mapConnection : nil
+        case .controlConnection:
+            return controlEstopFreshlyActive ? .controlConnection : nil
+        case .noConnection, .unavailableNotice:
+            return nil
+        }
     }
 
     /// Der gemerkte Empfänger erlischt erst, wenn eine neu geöffnete
     /// Verbindung `receiverForgetInterval` lang keinen NOT-AUS-Zustand
-    /// geliefert hat. Ohne Verbindung bleibt er (Knopf gesperrt, „offline“).
+    /// geliefert hat. Ohne Verbindung bleibt er (gesperrter NOT-AUS
+    /// „keine Verbindung“, wenn auch die Steuerverbindung nicht senden kann).
     static func shouldForgetReceiver(
         receiverSeen: Bool,
         receiverOnConnection: Bool,

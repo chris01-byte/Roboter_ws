@@ -118,6 +118,27 @@ enum RoomDriveRequestState: Equatable {
     case failed(String)
 }
 
+/// Prüfnaht für Tests: Socket starten, Frames senden und empfangen, Uhr und
+/// Ablage der Offline-Karte. Die Vorgaben sind genau das Verhalten der App;
+/// nur Tests ersetzen sie, um ohne Netz zu zählen, was gesendet wird, Frames
+/// einzuspeisen und die Zeit vorzustellen.
+struct RobotMapControllerSeam {
+    var snapshotStore = RobotMapSnapshotStore()
+    var startSocket: @MainActor @Sendable (URLSessionWebSocketTask) -> Void = { task in
+        task.resume()
+    }
+    var send: @MainActor @Sendable (URLSessionWebSocketTask, String) async throws -> Void = { task, text in
+        try await task.send(.string(text))
+    }
+    var receive: @MainActor @Sendable (URLSessionWebSocketTask) async throws
+        -> URLSessionWebSocketTask.Message = { task in
+            try await task.receive()
+        }
+    /// Uhr für Frische und Fristen der Live-Signale (Position, Standort,
+    /// NOT-AUS, Missionsstatus, eigene Anfragen).
+    var now: @MainActor @Sendable () -> Date = { Date() }
+}
+
 @MainActor
 final class RobotMapController: NSObject, ObservableObject {
     private static let maximumMessageSize = 32 * 1_024 * 1_024
@@ -206,7 +227,8 @@ final class RobotMapController: NSObject, ObservableObject {
     /// Eine spätere Antwort mit derselben request_id zeigt noch ihr Ergebnis;
     /// nichts wird automatisch wiederholt.
     private var unresolvedMappingServiceRequestID: String?
-    private let snapshotStore = RobotMapSnapshotStore()
+    private let seam: RobotMapControllerSeam
+    private var snapshotStore: RobotMapSnapshotStore { seam.snapshotStore }
     private var lastPersistedMapFingerprint: String?
     private var lastMapSnapshotPersistedAt: Date?
     // K-6b: Rohwerte mit lokaler Empfangszeit (Uhr der App). Veröffentlicht
@@ -230,6 +252,13 @@ final class RobotMapController: NSObject, ObservableObject {
         /// wenn sie sich davon unterscheiden.
         let baseline: MissionStatus?
         let sentAt: Date
+    }
+
+    /// `seam`: nur Tests geben eine eigene Prüfnaht mit; die App nutzt die
+    /// Vorgabe (Socket, Systemuhr, Ablage unter Application Support).
+    init(seam: RobotMapControllerSeam = RobotMapControllerSeam()) {
+        self.seam = seam
+        super.init()
     }
 
     var displayedRooms: [SemanticRoom] {
@@ -418,14 +447,16 @@ final class RobotMapController: NSObject, ObservableObject {
         mapSaveState = .pending
         startMapSaveTimeout(requestID: requestID)
 
+        let send = seam.send
         Task { [weak self, task, requestID] in
             do {
-                try await task.send(.string(
+                try await send(
+                    task,
                     try MapRosbridgeProtocol.saveMapFrame(
                         name: "wohnung",
                         requestID: requestID
                     )
-                ))
+                )
             } catch {
                 guard let self, self.pendingMapSaveRequestID == requestID else { return }
                 self.mapSaveTimeoutTask?.cancel()
@@ -502,9 +533,10 @@ final class RobotMapController: NSObject, ObservableObject {
         mappingServiceRequestState = .pending(command)
         startMappingServiceRequestTimeout(requestID: requestID, command: command)
 
+        let send = seam.send
         Task { [weak self, task, frame, requestID] in
             do {
-                try await task.send(.string(frame))
+                try await send(task, frame)
             } catch {
                 guard let self, self.pendingMappingServiceRequestID == requestID else { return }
                 self.mappingServiceRequestTimeoutTask?.cancel()
@@ -540,16 +572,18 @@ final class RobotMapController: NSObject, ObservableObject {
         pendingSemanticExpectation = .upsert(roomID: room.id)
         semanticWriteState = .pending("Raum wird gespeichert …")
         startSemanticRequestTimeout(requestID: requestID)
+        let send = seam.send
         Task { [weak self, task, requestID] in
             do {
-                try await task.send(.string(
+                try await send(
+                    task,
                     try MapRosbridgeProtocol.upsertRoomFrame(
                         room: room,
                         mapFingerprint: mapRef.fingerprint,
                         baseRevision: revision,
                         requestID: requestID
                     )
-                ))
+                )
             } catch {
                 guard let self, self.pendingSemanticRequestID == requestID else { return }
                 self.clearPendingSemanticRequest()
@@ -582,16 +616,18 @@ final class RobotMapController: NSObject, ObservableObject {
         pendingSemanticExpectation = .delete(roomID: roomID)
         semanticWriteState = .pending("Raum wird gelöscht …")
         startSemanticRequestTimeout(requestID: requestID)
+        let send = seam.send
         Task { [weak self, task, requestID] in
             do {
-                try await task.send(.string(
+                try await send(
+                    task,
                     try MapRosbridgeProtocol.deleteRoomFrame(
                         roomID: roomID,
                         mapFingerprint: mapRef.fingerprint,
                         baseRevision: revision,
                         requestID: requestID
                     )
-                ))
+                )
             } catch {
                 guard let self, self.pendingSemanticRequestID == requestID else { return }
                 self.clearPendingSemanticRequest()
@@ -644,11 +680,23 @@ final class RobotMapController: NSObject, ObservableObject {
 
     /// Warum „Hinfahren“ gerade gesperrt ist (ohne Raumbezug), oder `nil`.
     var roomDriveBlockingReason: String? {
-        RoomDrivePolicy.blockingReason(roomDriveSignals, room: nil)
+        RoomDrivePolicy.blockingReason(roomDriveSignals)
+    }
+
+    /// Hält das gespeicherte Fahrziel des Raums die Prüfung beim Setzen
+    /// gegen die Live-Karte und den Raum noch ein? Sonst der Grund (z. B.
+    /// „Fahrziel zu eng …“); `nil` auch für Räume ohne Fahrziel.
+    func storedGoalIssue(for room: SemanticRoom) -> String? {
+        RoomDrivePolicy.storedGoalIssue(for: room, map: liveMap)
     }
 
     func canDrive(to room: SemanticRoom) -> Bool {
-        RoomDrivePolicy.canDrive(roomDriveSignals, to: room)
+        RoomDrivePolicy.canDrive(roomDriveSignals, to: room, map: liveMap)
+    }
+
+    /// Nur die live empfangene Karte; ein Offline-Stand prüft kein Fahrziel.
+    private var liveMap: RobotMapSnapshot? {
+        streamState.isLive ? map : nil
     }
 
     var canCancelRoomDrive: Bool {
@@ -701,12 +749,13 @@ final class RobotMapController: NSObject, ObservableObject {
             return
         }
         estopRequestPending = true
-        estopRequestSentAt = Date()
+        estopRequestSentAt = seam.now()
         requestedEstopValue = active
         estopNotice = nil
+        let send = seam.send
         Task { [weak self, task, frame, active] in
             do {
-                try await task.send(.string(frame))
+                try await send(task, frame)
             } catch {
                 guard let self, self.socketTask === task,
                       self.estopRequestPending,
@@ -721,6 +770,7 @@ final class RobotMapController: NSObject, ObservableObject {
 
     /// „Hinfahren“: sendet `go_to_room` genau einmal. Annahme oder Ablehnung
     /// zeigt erst der Missionsstatus; ohne Bestätigung wird nichts wiederholt.
+    /// Das gespeicherte Fahrziel wird vorher gegen die Live-Karte geprüft.
     func driveToRoom(id roomID: String) {
         // Eine Anfrage zur Zeit; eine offene bleibt angezeigt.
         guard pendingMissionRequest == nil else { return }
@@ -728,7 +778,7 @@ final class RobotMapController: NSObject, ObservableObject {
             roomDriveRequestState = .failed("Nicht gesendet: Raum nicht in der aktuellen Karte.")
             return
         }
-        if let reason = RoomDrivePolicy.blockingReason(roomDriveSignals, room: room) {
+        if let reason = RoomDrivePolicy.blockingReason(roomDriveSignals, room: room, map: liveMap) {
             roomDriveRequestState = .failed("Nicht gesendet: \(reason)")
             return
         }
@@ -749,7 +799,7 @@ final class RobotMapController: NSObject, ObservableObject {
                 kind: .drive(roomName: room.name),
                 command: command,
                 baseline: missionStatus,
-                sentAt: Date()
+                sentAt: seam.now()
             ),
             frame: frame,
             on: task
@@ -778,7 +828,7 @@ final class RobotMapController: NSObject, ObservableObject {
                 kind: .cancel,
                 command: RoomDrivePolicy.cancelCommand,
                 baseline: missionStatus,
-                sentAt: Date()
+                sentAt: seam.now()
             ),
             frame: frame,
             on: task
@@ -793,9 +843,10 @@ final class RobotMapController: NSObject, ObservableObject {
         pendingMissionRequest = request
         roomDriveRequestState = .pending(request.kind)
         let sentAt = request.sentAt
+        let send = seam.send
         Task { [weak self, task, frame, sentAt] in
             do {
-                try await task.send(.string(frame))
+                try await send(task, frame)
             } catch {
                 guard let self, self.pendingMissionRequest?.sentAt == sentAt else { return }
                 self.pendingMissionRequest = nil
@@ -808,7 +859,8 @@ final class RobotMapController: NSObject, ObservableObject {
     }
 
     /// Prüft ein Fahrziel vor dem Senden: strikt im Raum, in der Karte,
-    /// Blickrichtung auf [-π, π] gebracht, mindestens 45 cm frei.
+    /// Blickrichtung auf [-π, π] gebracht, mindestens 60 cm frei
+    /// (`NavigationGoalPolicy.minimumClearanceMeters`).
     func validatedNavigationGoal(
         x: Double,
         y: Double,
@@ -861,7 +913,7 @@ final class RobotMapController: NSObject, ObservableObject {
     /// „Hier, wo Amadeus steht“: frische Position mit Blickrichtung. Im
     /// Raumfahrt-Betrieb nur mit frischer Standortbestätigung.
     func navigationGoalFromRobotPose() -> RobotPoseGoalDecision {
-        refreshLiveSignals(now: Date())
+        refreshLiveSignals()
         return RobotLiveSignalPolicy.goalFromRobotPose(
             marker: robotPoseMarker,
             localizationExpected: localizationExpected
@@ -920,7 +972,7 @@ final class RobotMapController: NSObject, ObservableObject {
 
         self.session = session
         socketTask = task
-        task.resume()
+        seam.startSocket(task)
     }
 
     private func socketDidOpen(_ task: URLSessionWebSocketTask) {
@@ -932,16 +984,17 @@ final class RobotMapController: NSObject, ObservableObject {
         clearMappingServiceStatus()
         expireMappingServiceDetectionIfSilent()
         resetLiveSignals(connectionEnded: false)
-        connectionOpenedAt = Date()
+        connectionOpenedAt = seam.now()
 
         startReceiveLoop(for: task)
         startPingLoop(for: task)
         startLiveSignalLoop(for: task)
 
+        let send = seam.send
         Task { [weak self, task] in
             do {
                 for frame in try MapRosbridgeProtocol.connectionSetupFrames() {
-                    try await task.send(.string(frame))
+                    try await send(task, frame)
                 }
                 guard
                     let self,
@@ -960,6 +1013,7 @@ final class RobotMapController: NSObject, ObservableObject {
 
     private func startMapDiscoveryLoop(for task: URLSessionWebSocketTask) {
         mapDiscoveryTask?.cancel()
+        let send = seam.send
         mapDiscoveryTask = Task { [weak self, task] in
             while !Task.isCancelled {
                 guard
@@ -987,15 +1041,11 @@ final class RobotMapController: NSObject, ObservableObject {
                     // rosbridge kann einen untypisierten Subscribe nicht
                     // auflösen, solange der SLAM-Publisher noch nicht
                     // existiert. Neu registrieren, bis /map verfügbar ist.
-                    try await task.send(
-                        .string(try MapRosbridgeProtocol.unsubscribeFrame())
-                    )
+                    try await send(task, try MapRosbridgeProtocol.unsubscribeFrame())
                     // Nach begonnenem Unsubscribe immer neu subscriben. Eine
                     // genau jetzt eintreffende Karte setzt den Zustand auf
                     // live, darf den Socket aber nicht abgemeldet lassen.
-                    try await task.send(
-                        .string(try MapRosbridgeProtocol.subscribeFrame())
-                    )
+                    try await send(task, try MapRosbridgeProtocol.subscribeFrame())
                 } catch is CancellationError {
                     return
                 } catch {
@@ -1008,10 +1058,11 @@ final class RobotMapController: NSObject, ObservableObject {
 
     private func startReceiveLoop(for task: URLSessionWebSocketTask) {
         receiveLoopTask?.cancel()
+        let receive = seam.receive
         receiveLoopTask = Task { [weak self, task] in
             do {
                 while !Task.isCancelled {
-                    let message = try await task.receive()
+                    let message = try await receive(task)
                     guard let self, self.socketTask === task else { return }
                     self.handleIncomingMessage(message, from: task)
                 }
@@ -1125,7 +1176,7 @@ final class RobotMapController: NSObject, ObservableObject {
                     // Fail-closed: keine (alte) Position mehr zeigen.
                     robotPose = nil
                     robotPoseReceivedAt = nil
-                    refreshLiveSignals(now: Date())
+                    refreshLiveSignals()
                 }
             case MapRosbridgeProtocol.localizationReadyTopic:
                 do {
@@ -1137,7 +1188,7 @@ final class RobotMapController: NSObject, ObservableObject {
                     localizationReadySeen = true
                     localizationReadyValue = nil
                     localizationReadyReceivedAt = nil
-                    refreshLiveSignals(now: Date())
+                    refreshLiveSignals()
                 }
             case MapRosbridgeProtocol.estopTopic:
                 // Ein ungültiger Wert ändert nichts; der letzte gültige
@@ -1441,14 +1492,14 @@ final class RobotMapController: NSObject, ObservableObject {
     // MARK: K-6b – Eingänge und Frische
 
     private func handleRobotPose(_ pose: RobotPose) {
-        let now = Date()
+        let now = seam.now()
         robotPose = pose
         robotPoseReceivedAt = now
         refreshLiveSignals(now: now)
     }
 
     private func handleLocalizationReady(_ ready: Bool) {
-        let now = Date()
+        let now = seam.now()
         localizationReadySeen = true
         localizationReadyValue = ready
         localizationReadyReceivedAt = now
@@ -1456,7 +1507,7 @@ final class RobotMapController: NSObject, ObservableObject {
     }
 
     private func handleEstop(_ active: Bool) {
-        let now = Date()
+        let now = seam.now()
         estopActive = active
         lastEstopReceivedAt = now
         estopIsFresh = true
@@ -1480,7 +1531,7 @@ final class RobotMapController: NSObject, ObservableObject {
     private func handleMissionStatus(_ status: MissionStatus) {
         roomDriveModeDetected = true
         missionStatus = status
-        lastMissionStatusReceivedAt = Date()
+        lastMissionStatusReceivedAt = seam.now()
         missionStatusIsFresh = true
         missionStatusProblem = nil
 
@@ -1520,8 +1571,13 @@ final class RobotMapController: NSObject, ObservableObject {
         }
     }
 
-    /// Bewertet die Frische neu (Takt 250 ms und bei jedem Eingang). Setzt
-    /// veröffentlichte Werte nur bei einer Änderung.
+    /// Bewertet die Frische mit der Uhr der Prüfnaht neu (Takt 250 ms, bei
+    /// jedem Eingang und in Tests nach dem Vorstellen der Uhr).
+    func refreshLiveSignals() {
+        refreshLiveSignals(now: seam.now())
+    }
+
+    /// Setzt veröffentlichte Werte nur bei einer Änderung.
     private func refreshLiveSignals(now: Date) {
         let marker = RobotLiveSignalPolicy.markerState(
             pose: robotPose,
@@ -1596,7 +1652,7 @@ final class RobotMapController: NSObject, ObservableObject {
                     return
                 }
                 guard let self, self.socketTask === task else { return }
-                self.refreshLiveSignals(now: Date())
+                self.refreshLiveSignals()
             }
         }
     }
@@ -1767,6 +1823,7 @@ final class RobotMapController: NSObject, ObservableObject {
             let task,
             let frames = try? MapRosbridgeProtocol.connectionTeardownFrames()
         {
+            let send = seam.send
             Task { [task, currentSession, frames] in
                 let closeDeadline = Task { [task, currentSession] in
                     do {
@@ -1779,7 +1836,7 @@ final class RobotMapController: NSObject, ObservableObject {
                 }
 
                 for frame in frames {
-                    try? await task.send(.string(frame))
+                    try? await send(task, frame)
                 }
                 closeDeadline.cancel()
                 task.cancel(with: .normalClosure, reason: nil)

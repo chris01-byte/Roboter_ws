@@ -24,8 +24,10 @@ struct RobotMapView: View {
 
     @StateObject private var mapController = RobotMapController()
     @State private var isVisible = false
-    /// Über welche Verbindung die bestätigte NOT-AUS-Freigabe gesendet wird.
+    /// Für welche Verbindung die Rückfrage „NOT-AUS freigeben?“ offen ist.
     @State private var estopReleaseTarget: MapEmergencyStopPresentation?
+    /// Eine bestätigte Freigabe wurde nicht gesendet (Zustand inzwischen anders).
+    @State private var estopReleaseNotice: String?
     @State private var roomEditorPhase: RoomEditorPhase = .inactive
     @State private var roomName = ""
     @State private var roomPoints: [MapPoint] = []
@@ -72,10 +74,11 @@ struct RobotMapView: View {
                 .frame(maxWidth: .infinity)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // Meldet sich der NOT-AUS auf der Kartenverbindung (Raumfahrt),
-                // bleibt der Knopf beim Scrollen am unteren Rand sichtbar.
-                if emergencyPresentation == .mapConnection {
-                    mapEmergencyStopBar
+                // Wurde ein Sicherheitsknoten gesehen, steht der NOT-AUS fest
+                // am unteren Rand, gleich über welche Verbindung er sendet;
+                // kann keine senden, steht dort der gesperrte NOT-AUS.
+                if emergencyPresentation != .unavailableNotice {
+                    emergencyStopBar
                 }
             }
         }
@@ -117,6 +120,14 @@ struct RobotMapView: View {
                 resetRoomEditor()
             }
         }
+        .onChange(of: emergencyPresentation) { presentation in
+            // Eine offene Rückfrage gilt nur für die Verbindung, für die sie
+            // geöffnet wurde; wechselt die Verbindung, schließt sie.
+            if let target = estopReleaseTarget, target != presentation {
+                estopReleaseTarget = nil
+            }
+            estopReleaseNotice = nil
+        }
         .alert(
             "NOT-AUS freigeben?",
             isPresented: Binding(
@@ -128,7 +139,7 @@ struct RobotMapView: View {
             Button("Abbrechen", role: .cancel) {}
             Button("Freigeben", role: .destructive) {
                 warningHaptic()
-                releaseEstop(via: target)
+                releaseEstop(confirmedFor: target)
             }
         } message: { _ in
             Text(
@@ -362,9 +373,7 @@ struct RobotMapView: View {
                         Text(room.name)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(RobotPalette.text)
-                        Text(room.navigationGoal == nil ? "Kein Fahrziel" : "Fahrziel hinterlegt")
-                            .font(.caption2)
-                            .foregroundStyle(RobotPalette.muted)
+                        roomGoalCaption(room)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: isSelected ? "chevron.up" : "chevron.down")
@@ -387,6 +396,27 @@ struct RobotMapView: View {
                 .stroke(isSelected ? Color.white.opacity(0.55) : RobotPalette.line, lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    /// Zeile unter dem Raumnamen. Ein gespeichertes Fahrziel, das die Prüfung
+    /// gegen die Live-Karte nicht mehr besteht, steht als Grund da.
+    @ViewBuilder
+    private func roomGoalCaption(_ room: SemanticRoom) -> some View {
+        if room.navigationGoal == nil {
+            Text("Kein Fahrziel")
+                .font(.caption2)
+                .foregroundStyle(RobotPalette.muted)
+        } else if let issue = mapController.storedGoalIssue(for: room) {
+            Label(issue, systemImage: "exclamationmark.triangle.fill")
+                .font(.caption2)
+                .foregroundStyle(RobotPalette.highlight)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Fahrziel hinterlegt")
+                .font(.caption2)
+                .foregroundStyle(RobotPalette.muted)
+        }
     }
 
     @ViewBuilder
@@ -545,7 +575,7 @@ struct RobotMapView: View {
             } else if roomEditorPhase == .roomGoal {
                 Text("Fahrziel für „\(goalEditRoom?.name ?? "Raum")“ wählen")
                     .font(.subheadline.weight(.semibold))
-                Text("Tippe in der Fläche auf einen freien Punkt (mindestens 45 cm Abstand zu Wand und Möbeln) und stelle die Blickrichtung ein.")
+                Text("Tippe in der Fläche auf einen freien Punkt (mindestens \(NavigationGoalPolicy.minimumClearanceCentimeters) cm Abstand zu Wand und Möbeln) und stelle die Blickrichtung ein.")
                     .font(.caption)
                     .foregroundStyle(RobotPalette.muted)
                 yawSlider
@@ -565,7 +595,7 @@ struct RobotMapView: View {
             } else {
                 Text("Schritt 3 von 3: Fahrziel festlegen")
                     .font(.subheadline.weight(.semibold))
-                Text("Optional: Tippe innerhalb der Fläche auf einen freien, sicher erreichbaren Punkt (mindestens 45 cm Abstand zu Wand und Möbeln). Ohne Auswahl bleibt der Raum nur eine Fläche.")
+                Text("Optional: Tippe innerhalb der Fläche auf einen freien, sicher erreichbaren Punkt (mindestens \(NavigationGoalPolicy.minimumClearanceCentimeters) cm Abstand zu Wand und Möbeln). Ohne Auswahl bleibt der Raum nur eine Fläche.")
                     .font(.caption)
                     .foregroundStyle(RobotPalette.muted)
                 yawSlider
@@ -762,83 +792,71 @@ struct RobotMapView: View {
         }
     }
 
-    /// NOT-AUS-Knopf, sobald sich `/safety/estop` auf der Kartenverbindung
-    /// gemeldet hat (gleich ob der Kartierdienst läuft); sonst genau wie
-    /// bisher (MapEmergencyStopPolicy.presentation).
+    /// Wer kann jetzt senden (MapEmergencyStopPolicy.presentation): zuerst
+    /// die Kartenverbindung, sonst die Steuerverbindung; kann keine senden,
+    /// wurde aber ein Sicherheitsknoten gesehen, der gesperrte NOT-AUS;
+    /// sonst der Hinweis der Handkartierung.
     private var emergencyPresentation: MapEmergencyStopPresentation {
         MapEmergencyStopPolicy.presentation(
+            mapCanSend: mapController.canSendEmergencyRequest,
+            controlCanSend: robotController.canSendEmergencyRequest &&
+                robotController.estopReceiverSeen,
             mapReceiverSeen: mapController.estopReceiverSeen,
-            mappingServiceDetected: mapController.mappingServiceDetected,
-            controlReceiverMissing: robotController.emergencyStopHasNoReceiver
+            controlReceiverSeen: robotController.estopReceiverSeen
         )
     }
 
+    /// In der Liste steht nur noch der Hinweis, wenn kein Sicherheitsknoten
+    /// gesehen wurde (Handkartierung); jeder NOT-AUS-Knopf und der gesperrte
+    /// NOT-AUS stehen fest am unteren Rand (emergencyStopBar).
     @ViewBuilder
     private var emergencySection: some View {
-        switch emergencyPresentation {
-        case .mapConnection:
-            // Steht fest am unteren Bildschirmrand (mapEmergencyStopBar).
-            EmptyView()
-        case .unavailableNotice:
-            // Handkartierung: Kein Sicherheitsknoten empfängt den Knopf.
+        if emergencyPresentation == .unavailableNotice {
             EmergencyStopUnavailableNotice()
-        case .controlConnection:
-            VStack(spacing: 7) {
+        }
+    }
+
+    /// NOT-AUS fest am unteren Rand. Ein Tippen löst sofort aus; Freigeben
+    /// nur über die Rückfrage und über dieselbe Verbindung. Kann gerade keine
+    /// Verbindung senden, steht dort gesperrt „NOT-AUS: keine Verbindung“.
+    /// Die App gibt nie selbst frei.
+    private var emergencyStopBar: some View {
+        VStack(spacing: 6) {
+            switch emergencyPresentation {
+            case .mapConnection:
+                EmergencyStopButton(
+                    active: mapController.estopActive,
+                    pending: mapController.estopRequestPending,
+                    enabled: mapController.canSendEmergencyRequest
+                ) {
+                    handleEmergencyTap(via: .mapConnection, estopActive: mapController.estopActive)
+                }
+                emergencyStatusLine(mapSafetyStatus)
+            case .controlConnection:
                 EmergencyStopButton(
                     active: robotController.estopActive,
                     pending: robotController.estopRequestPending,
                     enabled: robotController.canSendEmergencyRequest
                 ) {
-                    if robotController.estopActive == true {
-                        estopReleaseTarget = .controlConnection
-                    } else {
-                        emergencyHaptic()
-                        robotController.requestEstop(active: true)
-                    }
+                    handleEmergencyTap(via: .controlConnection, estopActive: robotController.estopActive)
                 }
-
-                HStack(spacing: 5) {
-                    Image(systemName: safetyStatus.icon)
-                    Text(safetyStatus.text)
-                }
-                .font(.caption)
-                .foregroundStyle(safetyStatus.color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    /// NOT-AUS über die Kartenverbindung: ein Tippen löst aus; Freigeben nur
-    /// über einen zweiten Tipp mit Bestätigung. Die App gibt nie selbst frei.
-    private var mapEmergencyStopBar: some View {
-        VStack(spacing: 6) {
-            EmergencyStopButton(
-                active: mapController.estopActive,
-                pending: mapController.estopRequestPending,
-                enabled: mapController.canSendEmergencyRequest
-            ) {
-                if mapController.estopActive == true {
-                    estopReleaseTarget = .mapConnection
-                } else {
-                    emergencyHaptic()
-                    mapController.requestEstop(active: true)
-                }
-            }
-
-            HStack(spacing: 5) {
-                Image(systemName: mapSafetyStatus.icon)
-                Text(mapSafetyStatus.text)
-            }
-            .font(.caption)
-            .foregroundStyle(mapSafetyStatus.color)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let notice = mapController.estopNotice {
-                Text(notice)
+                emergencyStatusLine(safetyStatus)
+                Text("Sendet über die Steuerverbindung.")
                     .font(.caption2)
-                    .foregroundStyle(RobotPalette.danger)
+                    .foregroundStyle(RobotPalette.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+            case .noConnection, .unavailableNotice:
+                EmergencyStopNoConnectionIndicator()
+                emergencyStatusLine(
+                    ("Im Notfall: Not-Halt am Roboter.", "hand.raised.fill", RobotPalette.danger)
+                )
+            }
+
+            if let notice = estopReleaseNotice {
+                emergencyNotice(notice)
+            }
+            if let notice = mapController.estopNotice {
+                emergencyNotice(notice)
             }
         }
         .padding(.horizontal, 14)
@@ -851,6 +869,26 @@ struct RobotMapView: View {
                 .fill(RobotPalette.line)
                 .frame(height: 1)
         }
+    }
+
+    private func emergencyStatusLine(
+        _ status: (text: String, icon: String, color: Color)
+    ) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: status.icon)
+            Text(status.text)
+        }
+        .font(.caption)
+        .foregroundStyle(status.color)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func emergencyNotice(_ notice: String) -> some View {
+        Text(notice)
+            .font(.caption2)
+            .foregroundStyle(RobotPalette.danger)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var safetyFootnote: some View {
@@ -1030,7 +1068,7 @@ struct RobotMapView: View {
     }
 
     /// Übernimmt einen angetippten Zielpunkt nur, wenn er die Prüfung vor dem
-    /// Senden besteht (im Raum, in der Karte, mindestens 45 cm frei).
+    /// Senden besteht (im Raum, in der Karte, mindestens 60 cm frei).
     private func chooseNavigationGoal(_ point: MapPoint, roomPolygon: [MapPoint]) {
         do {
             _ = try mapController.validatedNavigationGoal(
@@ -1128,14 +1166,46 @@ struct RobotMapView: View {
         }
     }
 
-    private func releaseEstop(via target: MapEmergencyStopPresentation) {
-        switch target {
-        case .mapConnection:
+    /// Ein Tippen löst sofort aus (ohne Rückfrage). Nur bei frisch
+    /// gemeldetem aktivem NOT-AUS dieser Verbindung öffnet es stattdessen die
+    /// Rückfrage zum Freigeben.
+    private func handleEmergencyTap(
+        via connection: MapEmergencyStopPresentation,
+        estopActive: Bool?
+    ) {
+        estopReleaseNotice = nil
+        switch MapEmergencyStopPolicy.tapAction(estopActive: estopActive) {
+        case .askToRelease:
+            estopReleaseTarget = connection
+        case .trigger:
+            emergencyHaptic()
+            switch connection {
+            case .mapConnection:
+                mapController.requestEstop(active: true)
+            case .controlConnection:
+                robotController.requestEstop(active: true)
+            case .noConnection, .unavailableNotice:
+                break
+            }
+        }
+    }
+
+    /// Bestätigte Freigabe: nur über die Verbindung, für die gefragt wurde,
+    /// solange sie noch angezeigt wird und dort frisch ein aktiver NOT-AUS
+    /// gemeldet ist. Der Controller prüft beim Senden noch einmal.
+    private func releaseEstop(confirmedFor target: MapEmergencyStopPresentation) {
+        switch MapEmergencyStopPolicy.releaseRoute(
+            confirmedFor: target,
+            current: emergencyPresentation,
+            mapEstopFreshlyActive: mapController.estopIsFresh && mapController.estopActive == true,
+            controlEstopFreshlyActive: robotController.estopIsFresh && robotController.estopActive == true
+        ) {
+        case .mapConnection?:
             mapController.requestEstop(active: false)
-        case .controlConnection:
+        case .controlConnection?:
             robotController.requestEstop(active: false)
-        case .unavailableNotice:
-            break
+        case .noConnection?, .unavailableNotice?, nil:
+            estopReleaseNotice = "Freigabe nicht gesendet: Der NOT-AUS-Zustand hat sich inzwischen geändert."
         }
     }
 
@@ -1245,23 +1315,33 @@ private struct RoomDriveCard: View {
         } else {
             VStack(spacing: 6) {
                 ForEach(mapController.roomsWithNavigationGoal) { room in
-                    HStack(spacing: 10) {
-                        Image(systemName: "mappin.circle.fill")
-                            .foregroundStyle(RobotPalette.accent)
-                        Text(room.name)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(RobotPalette.text)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        Button {
-                            roomToDrive = room
-                        } label: {
-                            Label("Hinfahren", systemImage: "location.fill")
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "mappin.circle.fill")
+                                .foregroundStyle(RobotPalette.accent)
+                            Text(room.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(RobotPalette.text)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Button {
+                                roomToDrive = room
+                            } label: {
+                                Label("Hinfahren", systemImage: "location.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(RobotPalette.accent)
+                            .disabled(!mapController.canDrive(to: room))
+                            .accessibilityLabel("Zu \(room.name) fahren")
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(RobotPalette.accent)
-                        .disabled(!mapController.canDrive(to: room))
-                        .accessibilityLabel("Zu \(room.name) fahren")
+                        // Gespeichertes Fahrziel hält die Prüfung gegen die
+                        // Live-Karte nicht mehr ein: gesperrt, mit Grund.
+                        if let issue = mapController.storedGoalIssue(for: room) {
+                            Label(issue, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(RobotPalette.highlight)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)

@@ -138,8 +138,8 @@ struct PrimaryActionButton: View {
 
 /// Steht statt des NOT-AUS-Knopfs, wenn die NOT-AUS-Anforderung der App
 /// keinen Empfänger hat: kein Sicherheitsknoten hat sich auf der Verbindung
-/// gemeldet, oder (im Reiter „Karte“, solange sich dort kein NOT-AUS
-/// gemeldet hat) der Kartierdienst (Handkartierung) läuft.
+/// gemeldet (im Reiter „Karte“: auf keiner der beiden Verbindungen), so in
+/// der Handkartierung.
 struct EmergencyStopUnavailableNotice: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -165,6 +165,35 @@ struct EmergencyStopUnavailableNotice: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Steht im Reiter „Karte“ an der Stelle des NOT-AUS-Knopfs, wenn ein
+/// Sicherheitsknoten gesehen wurde, aber gerade keine Verbindung senden
+/// kann. Bewusst kein Knopf: grau, gestrichelt umrandet, ohne Aktion.
+struct EmergencyStopNoConnectionIndicator: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "wifi.slash")
+            Text(MapEmergencyStopPolicy.noConnectionText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .font(.headline.weight(.heavy))
+        .foregroundStyle(RobotPalette.muted)
+        .frame(maxWidth: .infinity, minHeight: 64)
+        .background(RobotPalette.surfaceRaised)
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    RobotPalette.danger,
+                    style: StrokeStyle(lineWidth: 2, dash: [7, 5])
+                )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MapEmergencyStopPolicy.noConnectionText)
+        .accessibilityHint("Nicht bedienbar. Im Notfall: Not-Halt am Roboter.")
     }
 }
 

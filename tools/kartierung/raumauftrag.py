@@ -30,9 +30,10 @@ Betriebsarten (genau eine):
     die Mission endet.
 
 ``--abbrechen [--dauer S]``
-    Sobald der mission_manager verbunden ist (höchstens 5 s), genau einmal
-    ``{"type":"cancel"}`` senden und beobachten (Vorgabe 10 s). Abbrechen
-    ist kein Sicherheitshalt; der Halt ist der NOT-AUS der App.
+    Sobald der mission_manager verbunden ist (höchstens 5 s, danach noch
+    höchstens 1 s auf seinen Status), genau einmal ``{"type":"cancel"}``
+    senden und beobachten (Vorgabe 10 s). Ohne Verbindung NICHT GESENDET.
+    Abbrechen ist kein Sicherheitshalt; der Halt ist der NOT-AUS der App.
 
 ``--beobachten S``
     Nur lesen, S Sekunden oder bis eine laufende Mission endet: eine Zeile
@@ -54,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
+import functools
 import json
 import math
 from pathlib import Path
@@ -245,8 +247,10 @@ def raum_finden(raeume: Sequence[SemanticRoom], eingabe: str
         if len(treffer) > 1:
             return None, art, (f'Raum „{zeige}“ ist nicht eindeutig: '
                                + ', '.join(f'„{r.name}“' for r in treffer))
-    vorhanden = ', '.join(f'„{r.name}“' for r in sorted(raeume, key=lambda r: _grundform(r.name)))
-    return None, '', f'Raum „{zeige}“ ist im Raumspeicher unbekannt (vorhanden: {vorhanden or "keine"})'
+    vorhanden = ', '.join(f'„{r.name}“'
+                          for r in sorted(raeume, key=lambda r: _grundform(r.name)))
+    return None, '', (f'Raum „{zeige}“ ist im Raumspeicher unbekannt '
+                      f'(vorhanden: {vorhanden or "keine"})')
 
 
 def nutzlast_raum(raum: SemanticRoom) -> str:
@@ -299,13 +303,19 @@ def empfaenger_grund(lage: Lage) -> Optional[str]:
     return None
 
 
+@functools.lru_cache(maxsize=4)
+def raumstatus_lesen(text: str):
+    """Wie der mission_manager (Rahmen map); gemerkt, weil die Prüfung oft wiederholt wird."""
+    return decode_semantic_map_status(text, expected_frame_id='map')
+
+
 def _raumspeicher(lage: Lage, jetzt: float, p: Pruefung):
     if lage.raumstatus is None:
         p.zeilen.append('Raumspeicher: meldet nichts')
         p.fehlt.append(f'kein Raumstatus ({RAUM_THEMA}; Raumspeicher?)')
         return None
     alter = _alter(lage.raumstatus, jetzt)
-    snapshot, fehler = decode_semantic_map_status(lage.raumstatus[1], expected_frame_id='map')
+    snapshot, fehler = raumstatus_lesen(lage.raumstatus[1])
     if fehler is not None:
         p.zeilen.append(f'Raumspeicher: nicht verwendbar ({fremdtext(fehler, 120)})')
         p.fehlt.append(f'Raumspeicher nicht verwendbar ({fremdtext(fehler, 120)})')
@@ -404,7 +414,8 @@ def _empfaenger(lage: Lage, p: Pruefung) -> None:
     namen = list(lage.auftrag_empfaenger)
     andere = sorted({n for n in namen if n != MISSION_KNOTEN})
     if namen.count(MISSION_KNOTEN) > 1:
-        p.gruende.append('der mission_manager läuft mehrfach im Netz – ein Auftrag liefe mehrfach')
+        p.gruende.append('der mission_manager läuft mehrfach im Netz – ein Auftrag liefe '
+                         'mehrfach')
     grund = empfaenger_grund(lage)
     if grund is not None:
         p.fehlt.append(grund)
@@ -696,8 +707,9 @@ class Beobachtung:
         zeilen.append(self._z(jetzt, self.zaehler.zeile() + '; ' + empfaenger_text(empfaenger)))
         if not self.mission_still and self._still(self.letzte_zeit, STATUS_FEHLT_S, jetzt):
             self.mission_still = True
+            alter = None if self.letzte_zeit is None else jetzt - self.letzte_zeit
             zeilen.append(self._z(jetzt, f'Missionsstatus fehlt ({MISSION_THEMA}, zuletzt '
-                                  f'{vor(None if self.letzte_zeit is None else jetzt - self.letzte_zeit)})'))
+                                  f'{vor(alter)})'))
         if not self.notaus_still and self._still(self.notaus_zeit, ALTER_S, jetzt):
             self.notaus_still = True
             zeilen.append(self._z(jetzt, f'NOT-AUS: keine frische Meldung ({NOTAUS_THEMA}; '
@@ -886,7 +898,8 @@ class Ablauf:
         return self._beobachten()
 
     def abbrechen(self, *, dauer: float = ABBRUCH_DAUER_S) -> int:
-        self.drucke([f'Abbruch: warte auf den mission_manager (höchstens {zahl(VERBINDEN_S, 0)} s)'])
+        self.drucke(['Abbruch: warte auf den mission_manager (höchstens '
+                     f'{zahl(VERBINDEN_S, 0)} s)'])
         verbunden_seit = None
         while True:
             self.drehen(0.02)
@@ -960,12 +973,15 @@ class Ablauf:
             code, zeilen = b.abschluss(jetzt)
             self.drucke(zeilen)
             return code
+        if b.letzte is None:
+            lage = 'kein Missionsstatus gehört'
+        elif b.letzte.get('state') == 'running':
+            lage = (f'{missionszeile(b.letzte)} – die Mission läuft weiter; abbrechen: '
+                    f'{WERKZEUG} --abbrechen; Halt: NOT-AUS der App')
+        else:
+            lage = f'{missionszeile(b.letzte)} – keine Mission läuft'
         self.drucke([self._z(jetzt, b.zaehler.summenzeile()),
-                     f'BEOBACHTUNG ABGEBROCHEN ({grund}): '
-                     + (missionszeile(b.letzte) if b.letzte else 'kein Missionsstatus')
-                     + ' – eine laufende Mission läuft weiter; abbrechen: '
-                     f'{WERKZEUG} --abbrechen; Halt: NOT-AUS der App '
-                     f'(Rückgabe {ZEIT_ABGELAUFEN})'])
+                     f'BEOBACHTUNG ABGEBROCHEN ({grund}): {lage} (Rückgabe {ZEIT_ABGELAUFEN})'])
         return ZEIT_ABGELAUFEN
 
 
