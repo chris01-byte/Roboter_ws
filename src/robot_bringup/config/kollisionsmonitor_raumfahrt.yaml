@@ -31,8 +31,23 @@
 #    4 cm. Der Rest ist Reserve, u. a. fuer 0,1 s zwischen zwei Scans und
 #    den Befehlstakt. Auch 0,162 m/s (nav2_params_self_healing.yaml) passt:
 #    5,3 cm Anhalteweg plus 5 cm Reserve.
-#    -> Ein Fahrziel braucht rundum mindestens 0,45 m freien Raum um
-#       base_link (in Laserhoehe), sonst haelt Amadeus davor an.
+#    -> Geradeaus haelt Amadeus spaetestens 0,43 m (ab base_link) vor
+#       einem Hindernis in Laserhoehe. Beim Drehen auf der Stelle
+#       ueberstreicht StopVorne aber einen Ring bis 0,50 m um base_link
+#       (Ecke x 0,43 / y 0,25), und ein Halt sperrt auch das Drehen. Nav2
+#       (RPP) dreht am Start und am Ziel auf der Stelle, am Ziel bis zu
+#       0,15 m daneben (xy_goal_tolerance).
+#    -> Deshalb brauchen Fahrziel und Startplatz in Laserhoehe rundum
+#       mindestens 0,60 m freien Raum (Regel der App und von
+#       raumfahrt_pruefen.py). Sonst kann Amadeus beim Drehen festsitzen;
+#       die Fahrt endet dann als fehlgeschlagen, ohne Gefahr.
+#
+#  EIGENKOERPER: Erzeugt Amadeus selbst (Arm, Halter, Kabel, Not-Halt-
+#  Taster) in Laserhoehe mehr als 3 Punkte in StopVorne, sperrt der
+#  Monitor jede Bewegung dauerhaft. Vor der ersten Raumfahrt motorlos
+#  messen (raumfahrt_pruefen.py --zustand: Laserpunkte im Haltebereich
+#  bei freier Umgebung). Zuletzt belegt war die Totzone am 11.08.2026,
+#  vor dem Umbau der Kamerahalterung.
 #
 #  LASERAUSFALL (Humble): Ist der letzte Scan aelter als source_timeout,
 #  ignoriert der Monitor die Quelle nur ("Ignoring the source") und reicht
@@ -42,8 +57,8 @@
 #      false -> das Fahrtor gibt null aus, mission_manager bricht die
 #      Raumfahrt ab;
 #    * das Fahrtor selbst: Raumfahrt ohne Nahbereichssensoren nur bei
-#      frischem Laser (room_motion_without_near_field,
-#      explore_sensor_timeout_s 0,8 s).
+#      frischem, plausiblem Scan (room_motion_without_near_field: Frame
+#      laser_frame, mindestens 50 gueltige Strahlen, hoechstens 0,8 s alt).
 #
 #  KETTE (wie collision_monitor_params.yaml):
 #    velocity_smoother -> cmd_vel_smoothed -> [collision_monitor]

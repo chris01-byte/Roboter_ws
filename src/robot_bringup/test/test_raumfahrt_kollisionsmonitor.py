@@ -303,7 +303,8 @@ def test_fuenf_zentimeter_in_vierzig_zentimetern_treffen_etwa_40_strahlen():
 
 def test_kopf_erklaert_die_grenzen():
     kopf = DATEI.read_text(encoding='utf-8').split('collision_monitor:')[0]
-    for satz in ('75 cm', 'nur VORNE', 'Mast', '0,45 m',
+    for satz in ('75 cm', 'nur VORNE', 'Mast', '0,60 m', '0,50 m',
+                 'auch das Drehen', 'EIGENKOERPER', 'plausiblem Scan',
                  'Ignoring the source', 'localization_guard',
                  'scan_timeout_s 0,75 s'):
         assert satz in kopf, satz
