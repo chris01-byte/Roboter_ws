@@ -1146,7 +1146,14 @@ class CmdVelMissionGate(Node):
         self._localization_time = time.monotonic()
         if self._localization_ready:
             self._ever_localized = True
-            self._publisher.publish(Twist())
+            if not was_ready:
+                # Die Freigabe beendet eine laufende Lokalisierungssuche
+                # sofort. Nur an der Flanke: localization_guard meldet fuenfmal
+                # je Sekunde, und ein Nullbefehl bei jeder Meldung schob
+                # waehrend einer Raumfahrt Nullen zwischen die Nav2-Befehle
+                # (K-6b-Simulation: Saegezahn hinter dem velocity_smoother).
+                # Die Suche bleibt danach ohnehin gesperrt (ever_localized).
+                self._publisher.publish(Twist())
         elif self._require_localization and (
                 was_ready or not self._allow_localization_search):
             # Lokalisierungsverlust ist ein unmittelbarer, harter Gate-Stopp.

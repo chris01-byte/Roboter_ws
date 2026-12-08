@@ -1159,3 +1159,63 @@ def test_switch_leaves_explore_branch_unchanged_and_room_branch_exact():
     gate, _, _ = make_gate(now, source='nav', status=EXPLORE,
                            allow_explore=True, vl53=True)
     assert gate._mission_authorized(EXPLORE, now) is True
+
+
+# (k) Lokalisierungsmeldungen schieben waehrend einer Raumfahrt keine Nullen
+# zwischen die Nav2-Befehle (K-6b-Simulation: localization_guard meldet
+# fuenfmal je Sekunde; vorher folgte jeder Meldung ein Nullbefehl).
+@pytest.mark.parametrize('switch,vl53', [(True, False), (False, True)])
+def test_ready_stream_during_room_drive_injects_no_zero(switch, vl53):
+    gate, output, _ = make_gate(time.monotonic(), switch=switch, vl53=vl53)
+    gate._publish()
+    assert passes_command(gate, output)
+    for _ in range(25):  # fuenf Sekunden Meldungen des Waechters
+        count = len(output)
+        gate._on_localization(Bool(data=True))
+        assert len(output) == count  # kein eingeschobener Nullbefehl
+        gate._publish()
+        assert passes_command(gate, output)
+    assert gate._ever_localized is True
+
+
+def test_first_ready_still_stops_a_search_at_once():
+    now = time.monotonic()
+    gate, output, _ = make_gate(now)
+    gate._allow_localization_search = True
+    gate._localization_ready = False
+    gate._ever_localized = False
+    gate._odom_xy = (0.0, 0.0)
+    search = Twist()
+    search.angular.z = 0.1
+    gate._on_search_command(search)
+    assert gate._search_authorized(time.monotonic())  # Suche laeuft
+    count = len(output)
+    gate._on_localization(Bool(data=True))  # Freigabe: Suche endet sofort
+    assert len(output) == count + 1 and is_zero(output[-1])
+    assert gate._ever_localized is True
+    assert not gate._search_authorized(time.monotonic())
+    count = len(output)
+    gate._on_localization(Bool(data=True))  # weitere Meldung: nichts Neues
+    assert len(output) == count
+
+
+def test_relocalization_after_loss_stops_once_and_loss_still_stops():
+    gate, output, _ = make_gate(time.monotonic())
+    gate._publish()
+    assert passes_command(gate, output)
+    count = len(output)
+    gate._on_localization(Bool(data=False))  # Verlust: sofort Null
+    assert len(output) == count + 1 and is_zero(output[-1])
+    gate._publish()
+    assert is_zero(output[-1]) and gate._mode == 'blocked'
+    count = len(output)
+    gate._on_localization(Bool(data=True))  # wieder bereit: eine Null
+    assert len(output) == count + 1 and is_zero(output[-1])
+    count = len(output)
+    gate._on_localization(Bool(data=True))
+    assert len(output) == count
+    for value in (False, None):  # jeder Nicht-bereit-Wert stoppt weiter
+        count = len(output)
+        gate._on_localization(Bool(data=False) if value is False
+                              else SimpleNamespace(data=None))
+        assert len(output) == count + 1 and is_zero(output[-1])
