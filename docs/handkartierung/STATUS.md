@@ -14,13 +14,16 @@ ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).** Amadeus fuhr nicht.
   Prüfwerkzeug, Raumauftrag) 619 bestanden, 7 nur auf Wunsch übersprungen,
   mit eigenem DDS-Verkehr 414 von 414; das ganze Fahrtor-Paket 330;
   Simulation 36; App 92 Swift-Tests (unter Linux; die Ansichten übersetzt
-  erst Xcode). Zwei Gegenprüfungen von Start und Werkzeugen sind
-  abgearbeitet, eine dritte läuft. Behoben u. a.: ein Start, der SIGINT
-  ignoriert (ließe sich mit einem SIGINT nicht beenden); im Betrieb
-  abschaltbare Halteflächen und Glättergrenzen des Kollisionsmonitors;
-  Montage des Lasers über die Kommandozeile; zu lockere Prüfung der
-  Auftragsüberschrift für Fahrten; zu alte Stände von Fahrtor und
-  `mission_manager`; fremde Sender auf Laser, Position und Raumstand.
+  erst Xcode). Drei Gegenprüfungen von Start und Werkzeugen; die dritte
+  fand nur noch fünf kleinere Punkte für Fahrten mit Antrieb (Überschrift
+  des Auftrags positiv prüfen, alle Werte des Glätters, Sender auf
+  `/goal_pose` und `/initialpose`, Rückgabe der Kartenprüfung, ein
+  Simulationstest); sie werden vor K-6c behoben. Behoben u. a.: ein
+  Start, der SIGINT ignoriert (ließe sich mit einem SIGINT nicht beenden);
+  im Betrieb abschaltbare Halteflächen und Glättergrenzen des
+  Kollisionsmonitors; Montage des Lasers über die Kommandozeile; zu lockere
+  Prüfung der Auftragsüberschrift für Fahrten; zu alte Stände von Fahrtor
+  und `mission_manager`; fremde Sender auf Laser, Position und Raumstand.
 - **Simulation** (`tools/simulation/raumfahrt_sim.py`: echter Kern unter
   Jazzy, synthetische Wohnung mit Labor, Flur, Küche hinter 0,66-m-Tür,
   Wohnzimmer hinter 0,80-m-Tür; je Szenario eigener Start; einzige
@@ -42,6 +45,10 @@ ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).** Amadeus fuhr nicht.
   - niedriges Hindernis (25 cm): wie erwartet berührt (Grenze unten);
   - Tür 0,80 m durchfahren; Tür 0,66 m nur gerade angefahren (Grenze
     unten).
+  Eine unabhängige Nachprüfung bestätigt diese Zahlen aus den Rohdaten.
+  Sie fand aber: Das NOT-AUS-Kriterium belegt die ganze Kette, nicht allein
+  den eigenen NOT-AUS-Weg des Fahrtors (den belegt ein Einzeltest). Ein
+  Szenario, in dem nur das Fahrtor reagieren kann, kommt vor K-6c dazu.
 - **Fehler im Fahrtor gefunden und behoben** (`9b7324c`, eigener Commit und
   Test): Bei jeder Meldung „lokalisiert“ (fünfmal je Sekunde) schickte das
   Tor einen Nullbefehl, auch mitten in einer Raumfahrt; der Glätter bremste
