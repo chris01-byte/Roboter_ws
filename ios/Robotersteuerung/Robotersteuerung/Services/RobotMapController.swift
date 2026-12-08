@@ -73,6 +73,24 @@ enum SemanticMapWriteState: Equatable {
             return message
         }
     }
+
+    /// Für die Rückmeldung der Kartenleiste (`MapWriteFeedback`): ein
+    /// Revisionskonflikt ist eine Ablehnung, „Status unbekannt“ bleibt
+    /// unbekannt.
+    var mapWriteObservation: MapWriteObservation {
+        switch self {
+        case .idle:
+            return .idle
+        case .pending:
+            return .pending
+        case .succeeded:
+            return .succeeded
+        case let .failed(message), let .revisionConflict(message):
+            return .failed(message)
+        case let .statusUnknown(message):
+            return .unknown(message)
+        }
+    }
 }
 
 enum MapSaveState: Equatable {
@@ -198,7 +216,16 @@ final class RobotMapController: NSObject, ObservableObject {
     @Published private(set) var missionStatus: MissionStatus?
     @Published private(set) var missionStatusIsFresh = false
     @Published private(set) var missionStatusProblem: String?
-    @Published private(set) var roomDriveRequestState: RoomDriveRequestState = .idle
+    @Published private(set) var roomDriveRequestState: RoomDriveRequestState = .idle {
+        didSet { roomDriveRequestChangedAt = seam.now() }
+    }
+    /// Uhr der App bei der letzten Zuweisung von `roomDriveRequestState`,
+    /// auch bei gleichem Wert (zweimal derselbe Grund ist zweimal eine
+    /// Rückmeldung). Für die Kartenleiste (`roomDriveRequestNotice`).
+    @Published private(set) var roomDriveRequestChangedAt: Date?
+    /// Zuletzt gemeldetes Ende einer Raumfahrt (`RoomDriveOutcomeTracker`);
+    /// die Kartenleiste zeigt es 10 s lang.
+    @Published private(set) var roomDriveOutcome: RoomDriveOutcome?
 
     private var session: URLSession?
     private var socketTask: URLSessionWebSocketTask?
@@ -241,6 +268,8 @@ final class RobotMapController: NSObject, ObservableObject {
     private var estopRequestSentAt: Date?
     private var requestedEstopValue: Bool?
     private var lastMissionStatusReceivedAt: Date?
+    /// Letzter Missionsstatus dieser Verbindung für das Ende einer Raumfahrt.
+    private var roomDriveOutcomeTracker = RoomDriveOutcomeTracker()
     private var pendingMissionRequest: PendingMissionRequest?
     private var connectionOpenedAt: Date?
     private var liveSignalTask: Task<Void, Never>?
@@ -674,13 +703,43 @@ final class RobotMapController: NSObject, ObservableObject {
             missionStatus: missionStatus,
             missionStatusIsFresh: missionStatusIsFresh,
             driveRequestPending: driveRequestPending,
-            cancelRequestPending: cancelRequestPending
+            cancelRequestPending: cancelRequestPending,
+            robotPoseMarker: robotPoseMarker
         )
     }
 
     /// Warum „Hinfahren“ gerade gesperrt ist (ohne Raumbezug), oder `nil`.
     var roomDriveBlockingReason: String? {
         RoomDrivePolicy.blockingReason(roomDriveSignals)
+    }
+
+    /// Warum „Hinfahren“ zu diesem Raum gerade gesperrt ist, oder `nil`:
+    /// dieselbe Prüfung wie in `driveToRoom` vor dem Senden (allgemeine
+    /// Gründe, Fahrziel, Prüfung gegen die Live-Karte, schon am Ziel).
+    func roomDriveBlockingReason(for room: SemanticRoom) -> String? {
+        RoomDrivePolicy.blockingReason(roomDriveSignals, room: room, map: liveMap)
+    }
+
+    /// „Amadeus steht schon am Fahrziel von „<Raum>“.“ (frische, bestätigte
+    /// Position innerhalb der Nav2-Zieltoleranz), sonst `nil`.
+    func alreadyAtGoalReason(for room: SemanticRoom) -> String? {
+        RoomDrivePolicy.alreadyAtGoalReason(for: room, robotPose: robotPoseMarker)
+    }
+
+    /// Rückmeldung der eigenen Fahrt-Anfrage für die Kartenleiste: offen
+    /// (Text) oder Problem (Text und Zeitpunkt). Angenommen oder Ruhe: `nil`;
+    /// dann spricht der Missionsstatus (Fahrt läuft, Fahrt beendet).
+    var roomDriveRequestNotice: MapDriveRequestNotice? {
+        switch roomDriveRequestState {
+        case .idle, .succeeded:
+            return nil
+        case let .pending(.drive(roomName)):
+            return .waiting(MapDriveRequestNotice.waitingText(driveTo: roomName))
+        case .pending(.cancel):
+            return .waiting(MapDriveRequestNotice.cancelWaitingText)
+        case let .rejected(message), let .unconfirmed(message), let .failed(message):
+            return .problem(message, at: roomDriveRequestChangedAt ?? seam.now())
+        }
     }
 
     /// Hält das gespeicherte Fahrziel des Raums die Prüfung beim Setzen
@@ -1534,6 +1593,9 @@ final class RobotMapController: NSObject, ObservableObject {
         lastMissionStatusReceivedAt = seam.now()
         missionStatusIsFresh = true
         missionStatusProblem = nil
+        if let outcome = roomDriveOutcomeTracker.observe(status, at: seam.now()) {
+            roomDriveOutcome = outcome
+        }
 
         guard let request = pendingMissionRequest else { return }
         let outcome: MissionRequestOutcome
@@ -1694,6 +1756,9 @@ final class RobotMapController: NSObject, ObservableObject {
         missionStatusProblem = nil
         lastMissionStatusReceivedAt = nil
         roomDriveModeDetected = false
+        // Ein Fahrtende gilt nur innerhalb einer Verbindung; ein bereits
+        // gemeldetes Ende (`roomDriveOutcome`) bleibt als Meldung stehen.
+        roomDriveOutcomeTracker = RoomDriveOutcomeTracker()
 
         if connectionEnded {
             liveSignalTask?.cancel()

@@ -317,6 +317,262 @@ struct RobotMapControllerFlowTests {
         #expect(await eventually { link.sentFrames.suffix(teardown.count).elementsEqual(teardown) })
         await link.finish()
     }
+
+    // MARK: Kartenleiste: schon am Fahrziel (K-6b: „Noch 0.00 m bis zum Raumziel“)
+
+    @Test @MainActor
+    func amadeusAtTheGoalBlocksDrivingWithItsReasonAndSendsNothing() async throws {
+        let link = FakeMapLink()
+        let c = RobotMapController(seam: link.makeSeam())
+        defer { c.stop() }
+        let socket = try await link.connect(c)
+        // Amadeus steht am Fahrziel von „Testraum“ (0,8 | 1,0 | 0,0), 0,25 rad gedreht.
+        try await link.deliverRoomDriveReady(on: socket, pose: (0.8, 1.0, 0.25))
+        let room = try #require(c.displayedRooms.first { $0.id == "room-test" })
+        let reason = "Amadeus steht schon am Fahrziel von „Testraum“."
+        #expect(c.roomDriveBlockingReason == nil)
+        #expect(c.storedGoalIssue(for: room) == nil)
+        #expect(c.alreadyAtGoalReason(for: room) == reason)
+        #expect(c.roomDriveBlockingReason(for: room) == reason)
+        #expect(!c.canDrive(to: room))
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: link.now, selected: room)) ==
+            .room(MapActionBarRoom(
+                roomID: "room-test", roomName: "Testraum", goal: .stored,
+                goalChoicesOpen: false, editBlockedReason: nil, drive: .blocked(reason)
+            )))
+
+        // „Hinfahren“ trotzdem ausgelöst: nichts gesendet, mit Grund und Zeit.
+        let framesBefore = link.sentFrames.count
+        c.driveToRoom(id: "room-test")
+        #expect(c.roomDriveRequestState == .failed("Nicht gesendet: \(reason)"))
+        #expect(c.roomDriveRequestChangedAt == link.now)
+        #expect(c.roomDriveRequestNotice == .problem("Nicht gesendet: \(reason)", at: link.now))
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: link.now, selected: room)) ==
+            .driveRequest(.problem("Nicht gesendet: \(reason)", at: link.now)))
+        // Derselbe Grund noch einmal ist eine neue Rückmeldung (neue Zeit).
+        link.now += 0.5
+        c.driveToRoom(id: "room-test")
+        #expect(c.roomDriveRequestNotice == .problem("Nicht gesendet: \(reason)", at: link.now))
+        await link.settle()
+        #expect(link.sentFrames.count == framesBefore)
+
+        // Ohne Standortbestätigung gilt der allgemeine Grund, nie „schon am Ziel“.
+        await link.deliver(try flowBoolFrame("/localization/ready", false), on: socket)
+        #expect(c.alreadyAtGoalReason(for: room) == nil)
+        #expect(c.roomDriveBlockingReason(for: room) == "Standort nicht bestätigt.")
+        await link.deliver(try flowBoolFrame("/localization/ready", true), on: socket)
+        #expect(c.roomDriveBlockingReason(for: room) == reason)
+        // 20 cm daneben: fahrbar.
+        await link.deliver(try flowPoseFrame(x: 1.0, y: 1.0, yaw: 0.0), on: socket)
+        #expect(c.alreadyAtGoalReason(for: room) == nil)
+        #expect(c.canDrive(to: room))
+        // 10 cm daneben, aber 0,5 rad verdreht: fahrbar (Nav2 dreht noch).
+        await link.deliver(try flowPoseFrame(x: 0.9, y: 1.0, yaw: 0.5), on: socket)
+        #expect(c.canDrive(to: room))
+        // 10 cm daneben, 0,3 rad verdreht: wieder gesperrt.
+        await link.deliver(try flowPoseFrame(x: 0.9, y: 1.0, yaw: 0.3), on: socket)
+        #expect(c.roomDriveBlockingReason(for: room) == reason)
+        // Die Engstelle behält ihren eigenen Grund.
+        let tight = try #require(c.displayedRooms.first { $0.id == "room-eng" })
+        #expect(c.roomDriveBlockingReason(for: tight) == RoomDrivePolicy.storedGoalTooTightReason)
+        #expect(c.alreadyAtGoalReason(for: tight) == nil)
+
+        c.stop()
+        await link.finish()
+    }
+
+    // MARK: Kartenleiste: Fahrt läuft, Fahrt beendet
+
+    @Test @MainActor
+    func roomDriveEndIsReportedOnceAndOnlyWithinOneConnection() async throws {
+        let link = FakeMapLink()
+        let c = RobotMapController(seam: link.makeSeam())
+        defer { c.stop() }
+        let socket = try await link.connect(c)
+        try await link.deliverRoomDriveReady(on: socket)
+        let active: [String: Any] = ["type": "go_to_room", "room": "Testraum", "room_id": "room-test"]
+        #expect(c.roomDriveOutcome == nil)
+        #expect(c.roomDriveRequestNotice == nil)
+
+        // „Hinfahren“: offen, dann angenommen; die Leiste zeigt die Fahrt.
+        c.driveToRoom(id: "room-test")
+        #expect(c.roomDriveRequestNotice == .waiting("„Hinfahren: Testraum“ gesendet – warte auf Bestätigung …"))
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: link.now)) ==
+            .driveRequest(.waiting("„Hinfahren: Testraum“ gesendet – warte auf Bestätigung …")))
+        await link.deliver(
+            try flowMissionFrame("running", active: active, message: "Noch 1.20 m bis zum Raumziel.", progress: 0.4),
+            on: socket
+        )
+        #expect(c.roomDriveRequestState == .succeeded("Fahrt zu „Testraum“ angenommen."))
+        #expect(c.roomDriveRequestNotice == nil)
+        #expect(c.roomDriveOutcome == nil)
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: link.now)) == .driving(MapActionBarDrive(
+            roomName: "Testraum", message: "Noch 1.20 m bis zum Raumziel.", progress: 0.4,
+            isStale: false, canCancel: true, cancel: .none, requestProblem: nil
+        )))
+
+        // Angekommen: genau eine Meldung mit der Uhr der App.
+        link.now += 0.5
+        let success = try flowMissionFrame(
+            "success", active: active, phase: "angekommen", message: "Raumziel erreicht.", progress: 1.0
+        )
+        await link.deliver(success, on: socket)
+        let arrived = RoomDriveOutcome(
+            roomName: "Testraum", roomID: "room-test", result: .arrived,
+            message: "Raumziel erreicht.", finishedAt: link.now
+        )
+        #expect(c.roomDriveOutcome == arrived)
+        // Derselbe Status wieder (alle 0,2 s): keine neue Meldung, alte Zeit.
+        link.now += 0.5
+        await link.deliver(success, on: socket)
+        #expect(c.roomDriveOutcome == arrived)
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: link.now)) == .driveFinished(arrived))
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: arrived.finishedAt.addingTimeInterval(10.01))) ==
+            .hint(MapActionBarPolicy.hintRoomDrive))
+
+        // Neue Fahrt, der NOT-AUS beendet sie.
+        try await link.deliverRoomDriveReady(on: socket, mission: "success", active: active)
+        #expect(c.roomDriveOutcome == arrived)
+        c.driveToRoom(id: "room-test")
+        await link.deliver(try flowMissionFrame("running", active: active), on: socket)
+        link.now += 0.5
+        await link.deliver(
+            try flowMissionFrame("canceled", active: active, phase: "abgebrochen", message: "NOT-AUS: Raumfahrt beendet."),
+            on: socket
+        )
+        let stopped = try #require(c.roomDriveOutcome)
+        #expect(stopped.result == .canceled && stopped.finishedAt == link.now)
+        #expect(stopped.text == "Fahrt beendet: NOT-AUS: Raumfahrt beendet.")
+
+        // Neue Verbindung: Ihr erster Status meldet kein Ende, die Meldung bleibt.
+        c.retry()
+        let reopened = try await link.openLatestSocket(of: c)
+        await link.deliver(
+            try flowMissionFrame("failed", active: active, phase: "fehler", message: "Nav2-Raumfahrt fehlgeschlagen."),
+            on: reopened
+        )
+        #expect(c.roomDriveOutcome == stopped)
+        // Ein Ende auf der neuen Verbindung wird wieder gemeldet.
+        await link.deliver(try flowMissionFrame("running", active: active), on: reopened)
+        link.now += 0.5
+        await link.deliver(
+            try flowMissionFrame("failed", active: active, phase: "fehler", message: "Nav2-Raumfahrt fehlgeschlagen."),
+            on: reopened
+        )
+        #expect(c.roomDriveOutcome?.result == .failed)
+        #expect(c.roomDriveOutcome?.text == "Fahrt fehlgeschlagen: Nav2-Raumfahrt fehlgeschlagen.")
+        #expect(c.roomDriveOutcome?.finishedAt == link.now)
+
+        c.stop()
+        await link.finish()
+    }
+
+    // MARK: Kartenleiste: Fahrziel „Hier, wo Amadeus steht“
+
+    @Test @MainActor
+    func goalSetWhereAmadeusStandsIsSentOnceConfirmedAndThenBlocksDriving() async throws {
+        let link = FakeMapLink()
+        let c = RobotMapController(seam: link.makeSeam())
+        defer { c.stop() }
+        let map = try FlowMap()
+        let socket = try await link.connect(c)
+        try await link.deliverRoomDriveReady(on: socket)
+        let room = try #require(c.displayedRooms.first { $0.id == "room-test" })
+        #expect(c.canDrive(to: room))
+
+        // „Hier, wo Amadeus steht“: frische, bestätigte Position.
+        guard case let .available(x, y, yaw, confirmed) = c.navigationGoalFromRobotPose() else {
+            Issue.record("Position erwartet, war \(c.navigationGoalFromRobotPose())")
+            return
+        }
+        #expect(confirmed)
+        #expect(abs(x - 1.1) < 1e-9 && abs(y - 1.3) < 1e-9 && abs(yaw - 0.25) < 1e-9)
+        let goal = try c.validatedNavigationGoal(x: x, y: y, yaw: yaw, roomPolygon: room.polygon)
+        try c.updateNavigationGoal(roomID: room.id, goal: goal)
+        var feedback = MapWriteFeedback.afterRequest(
+            kind: .setGoal,
+            roomName: room.name,
+            observation: c.semanticWriteState.mapWriteObservation,
+            now: link.now
+        )
+        #expect(feedback.isSaving)
+        #expect(feedback.text == "Fahrziel für „Testraum“ wird gespeichert …")
+        #expect(MapActionBarPolicy.content(flowBarInput(c, now: link.now, selected: room, feedback: feedback)) ==
+            .writing(feedback))
+
+        // Genau ein upsert_room mit dem neuen Ziel; solange offen, kein zweites.
+        #expect(await eventually { link.semanticCommands().count == 1 })
+        let command = try #require(link.semanticCommands().first)
+        #expect(command["command"] as? String == "upsert_room")
+        let payload = try #require(command["room"] as? [String: Any])
+        #expect(payload["id"] as? String == "room-test")
+        let sentGoal = try #require(payload["navigation_goal"] as? [String: Any])
+        #expect(sentGoal["x"] as? Double == goal.x)
+        #expect(sentGoal["y"] as? Double == goal.y)
+        #expect(sentGoal["yaw"] as? Double == goal.yaw)
+        let requestID = try #require(command["request_id"] as? String)
+        #expect(!c.canEditRooms)
+        #expect(throws: NavigationGoalProblem.roomUnavailable) {
+            try c.updateNavigationGoal(roomID: room.id, goal: goal)
+        }
+        await link.settle()
+        #expect(link.semanticCommands().count == 1)
+
+        // Bestätigung des Raumspeichers: gespeichert.
+        link.now += 0.3
+        await link.deliver(
+            try flowSemanticFrame(
+                mapRef: map.mapRef,
+                revision: 4,
+                rooms: [
+                    FlowMap.testRoom(goal: ["x": goal.x, "y": goal.y, "yaw": goal.yaw]),
+                    FlowMap.engRoom,
+                    FlowMap.flurRoom
+                ],
+                requestID: requestID,
+                event: "room_updated",
+                message: "Raum gespeichert"
+            ),
+            on: socket
+        )
+        #expect(c.semanticWriteState == .succeeded("Raum gespeichert"))
+        feedback = try #require(feedback.observing(c.semanticWriteState.mapWriteObservation, now: link.now))
+        #expect(feedback.phase == .succeeded(at: link.now))
+        #expect(feedback.text == "Fahrziel für „Testraum“ gespeichert")
+
+        // Amadeus steht genau dort: „Hinfahren“ gesperrt, mit Grund.
+        let updated = try #require(c.displayedRooms.first { $0.id == "room-test" })
+        let stored = try #require(updated.navigationGoal)
+        #expect(abs(stored.x - goal.x) < 1e-12 && abs(stored.y - goal.y) < 1e-12)
+        #expect(abs(stored.yaw - goal.yaw) < 1e-12)
+        let reason = "Amadeus steht schon am Fahrziel von „Testraum“."
+        #expect(c.roomDriveBlockingReason(for: updated) == reason)
+        #expect(!c.canDrive(to: updated))
+        // Leiste: 5 s das Ergebnis, danach der Raum mit gesperrtem „Hinfahren“.
+        #expect(MapActionBarPolicy.content(
+            flowBarInput(c, now: link.now.addingTimeInterval(5), selected: updated, feedback: feedback)
+        ) == .writeResult(feedback))
+        #expect(MapActionBarPolicy.content(
+            flowBarInput(c, now: link.now.addingTimeInterval(5.01), selected: updated, feedback: feedback)
+        ) == .room(MapActionBarRoom(
+            roomID: "room-test", roomName: "Testraum", goal: .stored,
+            goalChoicesOpen: false, editBlockedReason: nil, drive: .blocked(reason)
+        )))
+
+        c.stop()
+        await link.finish()
+    }
+
+    @Test
+    func writeStatesMapToTheBarObservation() {
+        #expect(SemanticMapWriteState.idle.mapWriteObservation == .idle)
+        #expect(SemanticMapWriteState.pending("Raum wird gespeichert …").mapWriteObservation == .pending)
+        #expect(SemanticMapWriteState.succeeded("Raum gespeichert").mapWriteObservation == .succeeded)
+        #expect(SemanticMapWriteState.failed("Abgelehnt.").mapWriteObservation == .failed("Abgelehnt."))
+        #expect(SemanticMapWriteState.revisionConflict("Revision alt.").mapWriteObservation == .failed("Revision alt."))
+        #expect(SemanticMapWriteState.statusUnknown("Keine Bestätigung.").mapWriteObservation ==
+            .unknown("Keine Bestätigung."))
+    }
 }
 
 // MARK: - Gegenstelle der Prüfnaht
@@ -391,15 +647,32 @@ private final class FakeMapLink {
     }
 
     /// NOT-AUS frei, Standort bestätigt, Position im Testraum, Missionsstatus.
+    /// Die Vorgabe-Position liegt 42 cm neben dem Fahrziel von „Testraum“
+    /// (0,8 | 1,0): Amadeus steht dort nicht schon am Ziel.
     func deliverRoomDriveReady(
         on socket: URLSessionWebSocketTask,
         mission state: String = "idle",
-        active: [String: Any] = [:]
+        active: [String: Any] = [:],
+        pose: (x: Double, y: Double, yaw: Double) = (1.1, 1.3, 0.25)
     ) async throws {
         await deliver(try flowBoolFrame("/safety/estop", false), on: socket)
         await deliver(try flowBoolFrame("/localization/ready", true), on: socket)
-        await deliver(try flowPoseFrame(x: 0.8, y: 1.0, yaw: 0.25), on: socket)
+        await deliver(try flowPoseFrame(x: pose.x, y: pose.y, yaw: pose.yaw), on: socket)
         await deliver(try flowMissionFrame(state, active: active), on: socket)
+    }
+
+    /// Befehle an den Raumspeicher (innerer JSON-Text der Frames auf
+    /// `/semantic_map/command_json`), in Sendereihenfolge.
+    func semanticCommands() -> [[String: Any]] {
+        sentFrames.compactMap { frame in
+            guard let outer = try? flowObject(frame),
+                  outer["topic"] as? String == "/semantic_map/command_json",
+                  let message = outer["msg"] as? [String: Any],
+                  let text = message["data"] as? String else {
+                return nil
+            }
+            return try? flowObject(text)
+        }
     }
 
     /// Gibt dem Controller einen Frame auf `socket` und wartet, bis er
@@ -465,6 +738,8 @@ private struct FlowMap {
     let mapFrame: String
     let managerFrame: String
     let semanticFrame: String
+    /// Kartenbezug der Raumbeschriftung (für Bestätigungen in Tests).
+    let mapRef: [String: Any]
 
     init() throws {
         var cells = [Int](repeating: 0, count: 60 * 40)
@@ -506,39 +781,73 @@ private struct FlowMap {
         var mapRef = summary
         mapRef["name"] = "wohnung"
         mapRef["version"] = "20260101T000000000000Z-\(fingerprint.prefix(12))"
-        semanticFrame = try flowStringFrame("/semantic_map/status_json", [
-            "schema_version": 1, "event": "snapshot", "ok": true, "request_id": NSNull(),
-            "message": "Semantische Karte bereit",
-            "semantic_map": [
-                "map_ref": mapRef, "revision": 3, "editable": true,
-                "rooms": [
-                    [
-                        "id": "room-test", "name": "Testraum", "color": "#4FB3A5",
-                        "polygon": [
-                            ["x": 0.2, "y": 0.2], ["x": 1.4, "y": 0.2],
-                            ["x": 1.4, "y": 1.8], ["x": 0.2, "y": 1.8]
-                        ],
-                        "navigation_goal": ["x": 0.8, "y": 1.0, "yaw": 0.0]
-                    ],
-                    [
-                        "id": "room-eng", "name": "Engstelle", "color": "#F2B84B",
-                        "polygon": [
-                            ["x": 1.6, "y": 0.2], ["x": 2.9, "y": 0.2],
-                            ["x": 2.9, "y": 1.8], ["x": 1.6, "y": 1.8]
-                        ],
-                        "navigation_goal": ["x": 2.2, "y": 1.0, "yaw": 0.0]
-                    ],
-                    [
-                        "id": "room-flur", "name": "Flur",
-                        "polygon": [
-                            ["x": 0.05, "y": 0.05], ["x": 0.15, "y": 0.05],
-                            ["x": 0.15, "y": 0.15], ["x": 0.05, "y": 0.15]
-                        ]
-                    ]
-                ]
-            ]
-        ])
+        self.mapRef = mapRef
+        semanticFrame = try flowSemanticFrame(
+            mapRef: mapRef,
+            revision: 3,
+            rooms: [
+                FlowMap.testRoom(goal: ["x": 0.8, "y": 1.0, "yaw": 0.0]),
+                FlowMap.engRoom,
+                FlowMap.flurRoom
+            ],
+            requestID: nil,
+            event: "snapshot",
+            message: "Semantische Karte bereit"
+        )
     }
+
+    /// „Testraum“ mit dem Fahrziel `goal` (x, y, yaw).
+    static func testRoom(goal: [String: Double]) -> [String: Any] {
+        [
+            "id": "room-test", "name": "Testraum", "color": "#4FB3A5",
+            "polygon": [
+                ["x": 0.2, "y": 0.2], ["x": 1.4, "y": 0.2],
+                ["x": 1.4, "y": 1.8], ["x": 0.2, "y": 1.8]
+            ],
+            "navigation_goal": goal
+        ]
+    }
+
+    static var flurRoom: [String: Any] {
+        [
+            "id": "room-flur", "name": "Flur",
+            "polygon": [
+                ["x": 0.05, "y": 0.05], ["x": 0.15, "y": 0.05],
+                ["x": 0.15, "y": 0.15], ["x": 0.05, "y": 0.15]
+            ]
+        ]
+    }
+
+    static var engRoom: [String: Any] {
+        [
+            "id": "room-eng", "name": "Engstelle", "color": "#F2B84B",
+            "polygon": [
+                ["x": 1.6, "y": 0.2], ["x": 2.9, "y": 0.2],
+                ["x": 2.9, "y": 1.8], ["x": 1.6, "y": 1.8]
+            ],
+            "navigation_goal": ["x": 2.2, "y": 1.0, "yaw": 0.0]
+        ]
+    }
+}
+
+/// Status des Raumspeichers (`/semantic_map/status_json`) für diese Karte.
+private func flowSemanticFrame(
+    mapRef: [String: Any],
+    revision: Int,
+    rooms: [[String: Any]],
+    requestID: String?,
+    event: String,
+    message: String
+) throws -> String {
+    try flowStringFrame("/semantic_map/status_json", [
+        "schema_version": 1, "event": event, "ok": true,
+        "request_id": requestID.map { $0 as Any } ?? NSNull(),
+        "message": message,
+        "semantic_map": [
+            "map_ref": mapRef, "revision": revision, "editable": true,
+            "rooms": rooms
+        ]
+    ])
 }
 
 private func flowJSON(_ object: Any) throws -> String {
@@ -567,17 +876,28 @@ private func flowPoseFrame(x: Double, y: Double, yaw: Double) throws -> String {
     ])
 }
 
+private func flowObject(_ text: String) throws -> [String: Any] {
+    let object = try JSONSerialization.jsonObject(with: Data(text.utf8))
+    guard let dictionary = object as? [String: Any] else {
+        throw CocoaError(.coderReadCorrupt)
+    }
+    return dictionary
+}
+
 private func flowMissionFrame(
     _ state: String,
     active: [String: Any] = [:],
     rejection: String = "",
-    cancelPending: Bool = false
+    cancelPending: Bool = false,
+    phase: String? = nil,
+    message: String? = nil,
+    progress: Double = 0.0
 ) throws -> String {
     try flowStringFrame("/mission_manager/status_json", [
         "state": state,
-        "phase": state == "running" ? "fahre_zum_raum" : "bereit",
-        "message": state == "running" ? "Phase: fahre_zum_raum" : "Bereit",
-        "progress": 0.0, "active_command": active, "rooms": ["Testraum"],
+        "phase": phase ?? (state == "running" ? "fahre_zum_raum" : "bereit"),
+        "message": message ?? (state == "running" ? "Phase: fahre_zum_raum" : "Bereit"),
+        "progress": progress, "active_command": active, "rooms": ["Testraum"],
         "pick_and_place_rooms": [], "targets": [], "objects": [],
         "offboard_available": NSNull(), "cancel_pending": cancelPending,
         "last_rejection": rejection, "time": 1_765_000_000.25
@@ -596,6 +916,33 @@ private func flowPresentation(
         controlCanSend: controlCanSend,
         mapReceiverSeen: c.estopReceiverSeen,
         controlReceiverSeen: controlCanSend
+    )
+}
+
+/// Was die Kartenleiste aus dem Controller liest – dieselbe Zuordnung wie
+/// `RobotMapView.mapActionBarInput` (ohne Raumeditor).
+@MainActor
+private func flowBarInput(
+    _ c: RobotMapController,
+    now: Date,
+    selected: SemanticRoom? = nil,
+    feedback: MapWriteFeedback? = nil
+) -> MapActionBarInput {
+    MapActionBarInput(
+        now: now,
+        roomDriveMode: c.roomDriveModeDetected,
+        missionStatus: c.missionStatus,
+        missionStatusIsFresh: c.missionStatusIsFresh,
+        canCancelDrive: c.canCancelRoomDrive,
+        cancelRequestPending: c.roomDriveSignals.cancelRequestPending,
+        driveRequest: c.roomDriveRequestNotice,
+        driveOutcome: c.roomDriveOutcome,
+        writeFeedback: feedback,
+        hasRooms: !c.displayedRooms.isEmpty,
+        selectedRoom: selected,
+        selectedRoomGoalIssue: selected.flatMap { c.storedGoalIssue(for: $0) },
+        selectedRoomDriveBlockingReason: selected.flatMap { c.roomDriveBlockingReason(for: $0) },
+        roomEditBlockedReason: c.canEditRooms ? nil : c.semanticBindingIssue
     )
 }
 

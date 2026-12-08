@@ -181,14 +181,23 @@ erlaubt, übergeht rosbridge still; Karte und Räume arbeiten weiter.
   erscheint dort nur, wenn sich der Kartierdienst meldet. Der Bereich
   **Raumfahrt** zeigt eine
   Statuszeile (Zustand, Phase, Meldung), je Raum mit Fahrziel **Hinfahren**
-  und während einer Fahrt **Fahrt abbrechen**. „Hinfahren“ geht nur mit
+  und während einer Fahrt **Fahrt abbrechen**; dieselben Knöpfe stehen in der
+  Kartenleiste unter der Karte (unten). „Hinfahren“ geht nur mit
   Verbindung, frischem `/safety/estop` = frei, frischem
   `/localization/ready` = true, ohne laufende Mission und mit einem
   gespeicherten Fahrziel, das die Prüfung beim Setzen (unten) gegen die
   Live-Karte und den Raum noch besteht. Sonst bleibt der Knopf gesperrt, und
   in der Raumliste wie im Bereich „Raumfahrt“ steht der Grund, für zu wenig
   Freiraum „Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen“
-  (sonst „Fahrziel ungültig – bitte neu setzen“); gesendet wird nichts. Nach
+  (sonst „Fahrziel ungültig – bitte neu setzen“); gesendet wird nichts.
+  Gesperrt ist „Hinfahren“ auch, solange Amadeus schon am Fahrziel steht:
+  frische, bestätigte Position höchstens 15 cm und 0,40 rad (kürzester
+  Winkel, auch über ±180°) vom Ziel entfernt. Das ist die Zieltoleranz von
+  Nav2 auf Amadeus (`general_goal_checker` in
+  `src/robot_navigation/config/nav2_params_real.yaml`); dort meldet Nav2
+  sofort „erreicht“, und nichts fährt (K-6b: „Noch 0.00 m bis zum
+  Raumziel“). Der Grund lautet „Amadeus steht schon am Fahrziel von
+  „<Raum>“.“; ohne frische, bestätigte Position gilt diese Sperre nicht. Nach
   einer Bestätigung sendet die App genau einmal
   `{"type":"go_to_room","room":<Name>,"room_id":<ID>}`, „Fahrt abbrechen“
   `{"type":"cancel"}`. Annahme oder Ablehnung zeigt nur der Missionsstatus;
@@ -206,11 +215,15 @@ erlaubt, übergeht rosbridge still; Karte und Räume arbeiten weiter.
   NOT-AUS dort, sonst „NOT-AUS: keine Verbindung“. Liefert eine neue
   Kartenverbindung 5 s lang (ab dem Öffnen) keinen NOT-AUS-Zustand, gilt
   ihr Empfänger als weg.
-- **Fahrziel für einen gespeicherten Raum:** Raum in der Liste antippen,
-  „Fahrziel setzen“ und dann „Hier, wo Amadeus steht“ (Stelle und
-  Blickrichtung der frischen Position; im Raumfahrt-Betrieb nur mit
-  bestätigtem Standort, ohne Standortbestätigung erst nach einer Warnung)
-  oder „Auf der Karte wählen“ (Punkt antippen, Blickrichtung einstellen).
+- **Fahrziel für einen gespeicherten Raum:** Raum auf der Karte antippen
+  (oder in der Liste), „Fahrziel setzen“ und dann „Hier, wo Amadeus steht“
+  (Stelle und Blickrichtung der frischen Position; im Raumfahrt-Betrieb nur
+  mit bestätigtem Standort, ohne Standortbestätigung erst nach einer
+  Warnung) oder „Auf der Karte wählen“. Dann scrollt die Ansicht zur Karte;
+  Anleitung, Prüfgrund, Blickrichtung und „Fahrziel speichern“ stehen in
+  der Kartenleiste direkt unter der Karte (unten). Kein Punkt ist
+  vorgewählt; das gespeicherte Ziel bleibt als Pfeil des Raums sichtbar,
+  seine Blickrichtung ist der Ausgangswert.
   Vor dem Senden prüft die App: strikt im Raum, in der Karte, Blickrichtung
   auf [-π, π] und mindestens 60 cm frei (keine Zelle ≥ 65 und keine
   unbekannte Zelle näher als 60 cm, sonst „Zu nah an Wand oder Möbel
@@ -227,8 +240,12 @@ erlaubt, übergeht rosbridge still; Karte und Räume arbeiten weiter.
   45 cm gesetztes Ziel kann deshalb gesperrt sein und muss neu gesetzt
   werden. Gespeicherte Fahrziele zeigen ihre Blickrichtung als Pfeil.
 - Die Logik steckt in reinen, getesteten Typen (`RobotLiveSignalPolicy`,
-  `NavigationGoalPolicy`, `RoomDrivePolicy`, `MapEmergencyStopPolicy` in
-  `RobotMapModels.swift`); Tests in `RobotMapProtocolTests.swift`. Den
+  `NavigationGoalPolicy`, `RoomDrivePolicy`, `MapEmergencyStopPolicy`,
+  `MapActionBarPolicy`, `RoomDriveOutcomeTracker`, `MapWriteFeedback` in
+  `RobotMapModels.swift`); Tests in `RobotMapProtocolTests.swift`, darunter
+  ein Test, der die Nav2-Zieltoleranz aus `nav2_params_real.yaml` liest und
+  mit der App vergleicht (und prüft, dass `nav2_raumfahrt.yaml` sie nicht
+  ändert). Den
   Ablauf im echten `RobotMapController` prüft
   `RobotMapControllerFlowTests.swift` über eine kleine Prüfnaht
   (`RobotMapControllerSeam`: Socket starten, senden, empfangen, Uhr,
@@ -236,11 +253,80 @@ erlaubt, übergeht rosbridge still; Karte und Räume arbeiten weiter.
   `go_to_room` je Tippen und keins, solange eine Anfrage offen ist, ein
   `cancel`, Zurücksetzen der Live-Werte beim Schließen und Öffnen,
   NOT-AUS auslösen, Zeitgrenze, Freigabe nur bei bestätigt aktivem
-  NOT-AUS, Vergessen des Empfängers nach 5 s auf einer neuen Verbindung.
+  NOT-AUS, Vergessen des Empfängers nach 5 s auf einer neuen Verbindung,
+  „Hinfahren“ gesperrt, solange Amadeus am Fahrziel steht (nichts gesendet),
+  ein Fahrtende genau einmal je Verbindung, und ein Fahrziel „Hier, wo
+  Amadeus steht“: genau ein `upsert_room`, Bestätigung, danach „Hinfahren“
+  mit Grund gesperrt.
 - Der Python-Mock liefert Missionsstatus und NOT-AUS auch an die
   Kartenverbindung, aber weder Position noch Standortfreigabe: Mit ihm
   erscheinen der Bereich „Raumfahrt“ und der NOT-AUS unten, kein Punkt, und
   „Hinfahren“ bleibt gesperrt.
+
+### Kartenleiste unter der Karte (seit 08.12.2026)
+
+Am Roboter (K-6b) schienen „Fahrziel setzen“ und „Hinfahren“ ohne Wirkung:
+Gewählt wurde auf der Karte, aber Anleitung, Prüfgrund (z. B. weniger als
+60 cm frei), Speichern und Ergebnis standen über der Karte, außer Sicht.
+Deshalb steht direkt unter der Karte, in derselben Karte, die
+**Kartenleiste**. Sie ist der eine Ort für die Rückmeldung zur Karte und
+zeigt genau eine Sache, in dieser Rangfolge (`MapActionBarPolicy`):
+
+1. **Fahrt läuft** (Missionsstatus `running` mit `go_to_room`): „Fährt zu
+   „<Raum>“ – <Meldung>“, ein Balken mit Fortschritt (ohne Fortschritt ein
+   Drehrad) und **Fahrt abbrechen** (sendet `cancel` wie im Bereich
+   „Raumfahrt“). Ist der Status veraltet, bleibt die Zeile mit dem Hinweis
+   „Kein aktueller Status – ob Amadeus noch fährt, ist unbekannt.“, denn
+   „Fahrt abbrechen“ bleibt dann möglich. Ein abgelehnter Abbruch steht
+   rot darunter.
+2. **Eigene Fahrt-Anfrage**: gesendet („„Hinfahren: <Raum>“ gesendet – warte
+   auf Bestätigung …“) oder ihr Problem (nicht gesendet, abgelehnt,
+   unbestätigt) für 10 s.
+3. **Fahrt eben beendet** (10 s): „Angekommen in „<Raum>““ (grün), „Fahrt
+   beendet: <Meldung>“ (z. B. NOT-AUS) oder „Fahrt fehlgeschlagen:
+   <Meldung>“. Gemeldet wird jedes Ende genau einmal je Verbindung
+   (`RoomDriveOutcomeTracker`): wenn der Status `success`, `canceled` oder
+   `failed` eines `go_to_room` meldet und der Status davor anders war; der
+   erste Status einer Verbindung zählt nie.
+4. **Speichern läuft**: „Fahrziel für „<Raum>“ wird gespeichert …“ (bzw.
+   „… wird entfernt …“, „Raum „<Raum>“ wird gespeichert …“).
+5. **Ergebnis des Speicherns** (5 s): „Fahrziel für „<Raum>“ gespeichert“
+   mit Erfolgs-Vibration, sonst „Fahrziel nicht gespeichert: <Grund>“ mit
+   Fehler-Vibration; ist das Ergebnis unbekannt (Zeitgrenze,
+   Verbindungsende), steht das so da. Auch Gründe, aus denen gar nichts
+   gesendet wird (z. B. „Amadeus steht nicht in „<Raum>“.“), stehen hier.
+6. **Raumeditor**: Beim Fahrziel „Fahrziel für „<Raum>““ und vor dem ersten
+   gültigen Tippen „Tippe auf die Karte: eine freie Stelle im Raum,
+   mindestens 60 cm Platz ringsum.“ Ein ungültiges Tippen zeigt den Grund
+   rot hier (mit Warn-Vibration), der bisherige Punkt bleibt. Nach einem
+   gültigen Tippen „Punkt gewählt. Blickrichtung einstellen, dann
+   speichern.“, der Regler für die Blickrichtung, **Fahrziel speichern** und
+   **Abbrechen** (in Schritt 3 eines neuen Raums **Mit Fahrziel
+   speichern**, **Ohne Fahrziel speichern** und **Zurück**). Beim Markieren
+   einer Fläche die Anleitung, die Zahl der Eckpunkte und Fehler; „Weiter“
+   und der Name stehen weiter oben unter „Räume“.
+7. **Angetippter Raum**: „„<Raum>“ · Fahrziel hinterlegt“ (bzw. „Kein
+   Fahrziel“ oder der Grund, warum das gespeicherte Ziel nicht mehr gilt),
+   **Fahrziel setzen** (öffnet hier „Hier, wo Amadeus steht“ und „Auf der
+   Karte wählen“) und im Raumfahrt-Betrieb mit brauchbarem Fahrziel
+   **Hinfahren** – mit derselben Rückfrage „Zu „<Raum>“ fahren?“ („Amadeus
+   fährt allein zum Fahrziel. NOT-AUS bereithalten.“) und denselben
+   Sperrgründen wie im Bereich „Raumfahrt“, der Grund steht darunter.
+8. **Nichts gewählt**: „Raum auf der Karte antippen: Fahrziel setzen oder
+   hinfahren.“ (ohne Raumfahrt-Betrieb: „Raum auf der Karte antippen, um sein
+   Fahrziel zu setzen.“).
+
+Meldungen mit Frist (2, 3, 5) verschwinden auch, sobald man danach wieder
+etwas an Karte, Kartenleiste oder Raumliste tut. Beginnt das Wählen eines
+Fahrziels („Auf der Karte wählen“ in Liste oder Leiste, Schritt 3 eines neuen
+Raums) oder das Markieren einer Fläche, scrollt die Ansicht so, dass die
+Kartenleiste ganz und die Karte so weit wie möglich zu sehen sind; unter
+„Räume“ steht dann nur „Fahrziel wird auf der Karte gewählt – unten.“ Die
+Kartenleiste sendet nichts Eigenes: Fahrziele gehen über denselben
+`upsert_room` mit der 60-cm-Prüfung, Fahrten über `go_to_room` und `cancel`
+an den mission_manager, und der NOT-AUS steht unverändert fest am unteren
+Rand. Der Bereich „Raumfahrt“ über der Karte bleibt und zeigt je Raum
+zusätzlich „Amadeus steht schon am Fahrziel von „<Raum>“.“
 
 ## Lokal bauen und prüfen
 

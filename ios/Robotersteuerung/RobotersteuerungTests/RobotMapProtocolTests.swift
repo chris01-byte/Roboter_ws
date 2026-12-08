@@ -2780,13 +2780,14 @@ extension RobotMapProtocolTests {
         message: String = "Bereit",
         activeCommand: [String: Any] = [:],
         lastRejection: String = "",
-        cancelPending: Bool = false
+        cancelPending: Bool = false,
+        progress: Double = 0.0
     ) -> [String: Any] {
         [
             "state": state,
             "phase": phase,
             "message": message,
-            "progress": 0.0,
+            "progress": progress,
             "active_command": activeCommand,
             "rooms": ["Testraum"],
             "pick_and_place_rooms": [],
@@ -2805,7 +2806,8 @@ extension RobotMapProtocolTests {
         message: String = "Bereit",
         activeCommand: [String: Any] = [:],
         lastRejection: String = "",
-        cancelPending: Bool = false
+        cancelPending: Bool = false,
+        progress: Double = 0.0
     ) throws -> MissionStatus {
         let data = try JSONSerialization.data(withJSONObject: k6bMissionStatusObject(
             state: state,
@@ -2813,7 +2815,8 @@ extension RobotMapProtocolTests {
             message: message,
             activeCommand: activeCommand,
             lastRejection: lastRejection,
-            cancelPending: cancelPending
+            cancelPending: cancelPending,
+            progress: progress
         ))
         let status = try JSONDecoder().decode(MissionStatus.self, from: data)
         #expect(status.isCompleteSnapshot)
@@ -2832,5 +2835,713 @@ extension RobotMapProtocolTests {
             driveRequestPending: false,
             cancelRequestPending: false
         )
+    }
+}
+
+// MARK: - Kartenleiste unter der Karte (nach K-6b, 08.12.2026)
+//
+// Alle Zahlen sind synthetische Testwerte, keine Koordinaten der Wohnung.
+
+extension RobotMapProtocolTests {
+    // MARK: Schon am Fahrziel
+
+    @Test
+    func alreadyAtGoalUsesTheNav2TolerancesOnlyWithAFreshConfirmedPose() throws {
+        #expect(RoomDrivePolicy.goalToleranceXYMeters == 0.15)
+        #expect(RoomDrivePolicy.goalToleranceYawRadians == 0.40)
+        let goal = SemanticNavigationGoal(x: 1.0, y: 1.0, yaw: 0.3)
+        func atGoal(
+            _ x: Double,
+            _ y: Double,
+            _ yaw: Double,
+            _ confirmation: RobotPoseConfirmation = .confirmed,
+            goal other: SemanticNavigationGoal? = nil
+        ) throws -> Bool {
+            RoomDrivePolicy.isAlreadyAtGoal(
+                robotPose: .visible(try barPose(x: x, y: y, yaw: yaw), confirmation),
+                goal: other ?? goal
+            )
+        }
+
+        // Abstand: höchstens 15 cm (euklidisch).
+        #expect(try atGoal(1.0, 1.0, 0.3))
+        #expect(try atGoal(1.149, 1.0, 0.3))
+        #expect(try atGoal(1.0, 0.851, 0.3))
+        #expect(try atGoal(1.1, 1.1, 0.3))
+        #expect(try !atGoal(1.151, 1.0, 0.3))
+        #expect(try !atGoal(1.0, 0.849, 0.3))
+        #expect(try !atGoal(1.11, 1.11, 0.3))
+        // Blickrichtung: höchstens 0,40 rad daneben, nach beiden Seiten.
+        #expect(try atGoal(1.0, 1.0, 0.3 + 0.39))
+        #expect(try atGoal(1.0, 1.0, 0.3 - 0.39))
+        #expect(try !atGoal(1.0, 1.0, 0.3 + 0.41))
+        #expect(try !atGoal(1.0, 1.0, 0.3 - 0.41))
+        // Über ±π hinweg zählt der kürzere Winkel: +3,0 und -3,0 liegen
+        // 0,28 rad auseinander, +3,0 und -2,9 0,38 rad, +3,0 und -2,8 0,48 rad.
+        let backward = SemanticNavigationGoal(x: 1.0, y: 1.0, yaw: 3.0)
+        #expect(try atGoal(1.0, 1.0, -3.0, goal: backward))
+        #expect(try atGoal(1.0, 1.0, -2.9, goal: backward))
+        #expect(try !atGoal(1.0, 1.0, -2.8, goal: backward))
+        #expect(try atGoal(1.0, 1.0, .pi, goal: SemanticNavigationGoal(x: 1.0, y: 1.0, yaw: -.pi)))
+        #expect(try atGoal(1.0, 1.0, -3.1, goal: SemanticNavigationGoal(x: 1.0, y: 1.0, yaw: 3.1)))
+        // Ziel mit Blickrichtung außerhalb von [-π, π]: gleich gerechnet.
+        #expect(try atGoal(1.0, 1.0, 0.3, goal: SemanticNavigationGoal(x: 1.0, y: 1.0, yaw: 0.3 + 2 * .pi)))
+
+        // Nur mit frischer, bestätigter Position.
+        #expect(try !atGoal(1.0, 1.0, 0.3, .notConfirmed))
+        #expect(try !atGoal(1.0, 1.0, 0.3, .unknown))
+        #expect(!RoomDrivePolicy.isAlreadyAtGoal(robotPose: .hidden, goal: goal))
+        #expect(!RoomDrivePolicy.isAlreadyAtGoal(robotPose: .outsideMap(.confirmed), goal: goal))
+        // Veraltete Position (älter als 1,5 s): kein Punkt, also nicht am Ziel.
+        let now = Date(timeIntervalSinceReferenceDate: 7_000)
+        let stale = RobotLiveSignalPolicy.markerState(
+            pose: try barPose(x: 1.0, y: 1.0, yaw: 0.3),
+            poseReceivedAt: now.addingTimeInterval(-1.6),
+            map: try k6bGridMap(),
+            mapIsLive: true,
+            localizationReady: true,
+            localizationReadyReceivedAt: now.addingTimeInterval(-0.1),
+            now: now
+        )
+        #expect(stale == .hidden)
+        #expect(!RoomDrivePolicy.isAlreadyAtGoal(robotPose: stale, goal: goal))
+        // Dieselbe Position frisch: am Ziel.
+        let fresh = RobotLiveSignalPolicy.markerState(
+            pose: try barPose(x: 1.0, y: 1.0, yaw: 0.3),
+            poseReceivedAt: now.addingTimeInterval(-0.2),
+            map: try k6bGridMap(),
+            mapIsLive: true,
+            localizationReady: true,
+            localizationReadyReceivedAt: now.addingTimeInterval(-0.1),
+            now: now
+        )
+        #expect(RoomDrivePolicy.isAlreadyAtGoal(robotPose: fresh, goal: goal))
+        // Ungültiges Ziel: nie.
+        #expect(try !atGoal(1.0, 1.0, 0.3, goal: SemanticNavigationGoal(x: .nan, y: 1.0, yaw: 0.3)))
+        #expect(try !atGoal(1.0, 1.0, 0.3, goal: SemanticNavigationGoal(x: 1.0, y: 1.0, yaw: .infinity)))
+    }
+
+    @Test
+    func alreadyAtGoalBlocksDrivingLastAndOnlyForThatRoom() throws {
+        let map = try policyMap()
+        let room = try policyRoom()
+        let reason = "Amadeus steht schon am Fahrziel von „Testraum“."
+        var signals = try k6bSignals()
+        // Vorgabe: kein Punkt, keine Sperre (bisheriges Verhalten).
+        #expect(signals.robotPoseMarker == .hidden)
+        #expect(RoomDrivePolicy.canDrive(signals, to: room, map: map))
+
+        // 7 cm neben dem Ziel (3 | 3 | 0), 0,1 rad gedreht, Standort bestätigt.
+        signals.robotPoseMarker = .visible(try barPose(x: 3.05, y: 2.95, yaw: 0.1), .confirmed)
+        #expect(RoomDrivePolicy.alreadyAtGoalReason(for: room, robotPose: signals.robotPoseMarker) == reason)
+        #expect(RoomDrivePolicy.blockingReason(signals, room: room, map: map) == reason)
+        #expect(!RoomDrivePolicy.canDrive(signals, to: room, map: map))
+        // Ohne Raumbezug bleibt „Hinfahren“ frei.
+        #expect(RoomDrivePolicy.blockingReason(signals) == nil)
+
+        // Allgemeine Gründe und ein ungültiges gespeichertes Ziel kommen zuerst.
+        var estop = signals
+        estop.estopActive = true
+        #expect(RoomDrivePolicy.blockingReason(estop, room: room, map: map) == "NOT-AUS ist aktiv.")
+        var unconfirmed = signals
+        unconfirmed.localizationReady = false
+        #expect(RoomDrivePolicy.blockingReason(unconfirmed, room: room, map: map) == "Standort nicht bestätigt.")
+        #expect(RoomDrivePolicy.blockingReason(signals, room: room, map: nil) == "Keine aktuelle Karte.")
+
+        // Ein anderer Raum mit Ziel woanders bleibt fahrbar.
+        let other = try SemanticRoom(
+            id: "room-andere",
+            name: "Andere",
+            color: nil,
+            polygon: [
+                MapPoint(x: 6, y: 6), MapPoint(x: 9, y: 6),
+                MapPoint(x: 9, y: 9), MapPoint(x: 6, y: 9)
+            ],
+            navigationGoal: SemanticNavigationGoal(x: 7.5, y: 7.5, yaw: 0)
+        )
+        #expect(RoomDrivePolicy.alreadyAtGoalReason(for: other, robotPose: signals.robotPoseMarker) == nil)
+        #expect(RoomDrivePolicy.canDrive(signals, to: other, map: map))
+        // Raum ohne Fahrziel: dessen eigener Grund, nie „schon am Ziel“.
+        let withoutGoal = try SemanticRoom(
+            id: "room-ohne-ziel", name: "Flur", color: nil, polygon: room.polygon
+        )
+        #expect(RoomDrivePolicy.alreadyAtGoalReason(for: withoutGoal, robotPose: signals.robotPoseMarker) == nil)
+        #expect(RoomDrivePolicy.blockingReason(signals, room: withoutGoal, map: map) == "„Flur“ hat kein Fahrziel.")
+        // Standort nur unbestätigt: keine Sperre aus diesem Grund.
+        signals.robotPoseMarker = .visible(try barPose(x: 3.05, y: 2.95, yaw: 0.1), .unknown)
+        #expect(RoomDrivePolicy.alreadyAtGoalReason(for: room, robotPose: signals.robotPoseMarker) == nil)
+    }
+
+    @Test
+    func goalTolerancesMatchTheNav2ProfileOfTheRoomDrive() throws {
+        let root = try #require(
+            barRepositoryRoot(),
+            "Arbeitskopie mit src/robot_navigation/config/nav2_params_real.yaml nicht gefunden"
+        )
+        let real = try String(
+            contentsOf: root.appendingPathComponent("src/robot_navigation/config/nav2_params_real.yaml"),
+            encoding: .utf8
+        )
+        let checker = try #require(
+            barYAMLBlock(named: "general_goal_checker", in: real),
+            "general_goal_checker nicht genau einmal in nav2_params_real.yaml"
+        )
+        #expect(checker["plugin"] == "\"nav2_controller::SimpleGoalChecker\"")
+        let xy = try #require(checker["xy_goal_tolerance"].flatMap(Double.init))
+        let yaw = try #require(checker["yaw_goal_tolerance"].flatMap(Double.init))
+        #expect(xy == RoomDrivePolicy.goalToleranceXYMeters)
+        #expect(yaw == RoomDrivePolicy.goalToleranceYawRadians)
+        // Die Raumfahrt lädt danach nav2_raumfahrt.yaml; sie ändert die
+        // Toleranzen nicht.
+        let overlay = try String(
+            contentsOf: root.appendingPathComponent("src/robot_bringup/config/nav2_raumfahrt.yaml"),
+            encoding: .utf8
+        )
+        #expect(!overlay.contains("goal_checker"))
+        #expect(!overlay.contains("goal_tolerance"))
+    }
+
+    // MARK: Ende einer Raumfahrt
+
+    @Test
+    func roomDriveOutcomeTrackerReportsEachEndOnce() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 20_000)
+        let toLabor: [String: Any] = ["type": "go_to_room", "room": "Labor", "room_id": "room-labor"]
+        let toFlur: [String: Any] = ["type": "go_to_room", "room": "Flur", "room_id": "room-flur"]
+        var tracker = RoomDriveOutcomeTracker()
+        var tick = 0.0
+        func observe(_ status: MissionStatus) -> RoomDriveOutcome? {
+            tick += 1
+            return tracker.observe(status, at: start.addingTimeInterval(tick))
+        }
+
+        // Der erste Status einer Verbindung meldet nie ein Ende.
+        #expect(observe(try k6bMissionStatus(state: "success", activeCommand: toLabor)) == nil)
+        #expect(observe(try k6bMissionStatus(state: "idle")) == nil)
+        #expect(observe(try k6bMissionStatus(state: "running", activeCommand: toLabor)) == nil)
+        #expect(observe(try k6bMissionStatus(
+            state: "running", phase: "fahre_zum_raum", message: "Noch 1.20 m bis zum Raumziel.", activeCommand: toLabor
+        )) == nil)
+        // running -> success: genau einmal, mit Zeit und Meldung.
+        let arrived = observe(try k6bMissionStatus(
+            state: "success", phase: "angekommen", message: " Raumziel erreicht. ", activeCommand: toLabor
+        ))
+        #expect(arrived == RoomDriveOutcome(
+            roomName: "Labor",
+            roomID: "room-labor",
+            result: .arrived,
+            message: "Raumziel erreicht.",
+            finishedAt: start.addingTimeInterval(5)
+        ))
+        #expect(arrived?.text == "Angekommen in „Labor“")
+        // Derselbe Status wiederholt (alle 0,2 s): nichts Neues.
+        #expect(observe(try k6bMissionStatus(state: "success", phase: "angekommen", activeCommand: toLabor)) == nil)
+        #expect(observe(try k6bMissionStatus(state: "success", phase: "angekommen", activeCommand: toLabor)) == nil)
+
+        // running -> canceled (NOT-AUS) und running -> failed.
+        #expect(observe(try k6bMissionStatus(state: "running", activeCommand: toLabor)) == nil)
+        let canceled = observe(try k6bMissionStatus(
+            state: "canceled", phase: "abgebrochen", message: "NOT-AUS: Raumfahrt beendet.", activeCommand: toLabor
+        ))
+        #expect(canceled?.result == .canceled)
+        #expect(canceled?.text == "Fahrt beendet: NOT-AUS: Raumfahrt beendet.")
+        #expect(observe(try k6bMissionStatus(state: "running", activeCommand: toLabor)) == nil)
+        let failed = observe(try k6bMissionStatus(
+            state: "failed", phase: "fehler", message: "Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).",
+            activeCommand: toLabor
+        ))
+        #expect(failed?.result == .failed)
+        #expect(failed?.text == "Fahrt fehlgeschlagen: Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).")
+
+        // Andere Aufträge zählen nie.
+        let explore: [String: Any] = ["type": "explore"]
+        #expect(observe(try k6bMissionStatus(state: "running", activeCommand: explore)) == nil)
+        #expect(observe(try k6bMissionStatus(state: "success", activeCommand: explore)) == nil)
+        #expect(observe(try k6bMissionStatus(state: "failed", activeCommand: explore)) == nil)
+
+        // Ein kurzes running, das die App nicht sah: idle -> success zählt.
+        #expect(observe(try k6bMissionStatus(state: "idle", activeCommand: toLabor)) == nil)
+        #expect(observe(try k6bMissionStatus(state: "success", activeCommand: toLabor))?.result == .arrived)
+        // Ende einer anderen Fahrt direkt danach: auch.
+        let flur = observe(try k6bMissionStatus(state: "success", activeCommand: toFlur))
+        #expect(flur?.roomName == "Flur" && flur?.roomID == "room-flur")
+        // Raumauftrag aus dem Reiter „Steuerung“ (ohne room_id) und ohne Namen.
+        #expect(observe(try k6bMissionStatus(state: "running", activeCommand: ["type": "go_to_room", "room": "Küche"])) == nil)
+        let control = observe(try k6bMissionStatus(state: "success", activeCommand: ["type": "go_to_room", "room": "Küche"]))
+        #expect(control?.roomName == "Küche" && control?.roomID == nil)
+        #expect(observe(try k6bMissionStatus(state: "running", activeCommand: ["type": "go_to_room"])) == nil)
+        let unnamed = observe(try k6bMissionStatus(state: "failed", message: "", activeCommand: ["type": "go_to_room"]))
+        #expect(unnamed?.roomName == "Raum")
+        #expect(unnamed?.text == "Fahrt fehlgeschlagen")
+        #expect(RoomDriveOutcome(
+            roomName: "Labor", roomID: nil, result: .canceled, message: "", finishedAt: start
+        ).text == "Fahrt beendet")
+
+        // Ein neuer Verfolger (neue Verbindung) meldet nichts aus dem ersten Status.
+        var fresh = RoomDriveOutcomeTracker()
+        let first = fresh.observe(try k6bMissionStatus(state: "canceled", activeCommand: toLabor), at: start)
+        #expect(first == nil)
+    }
+
+    // MARK: Rückmeldung zum Speichern
+
+    @Test
+    func writeFeedbackFollowsTheWriteStateOnce() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 30_000)
+        let later = start.addingTimeInterval(1.5)
+
+        let saving = MapWriteFeedback.afterRequest(
+            kind: .setGoal, roomName: "Labor", observation: .pending, now: start
+        )
+        #expect(saving.phase == .saving && saving.isSaving && saving.resultAt == nil)
+        #expect(MapWriteFeedback.afterRequest(
+            kind: .setGoal, roomName: "Labor", observation: .failed("Kartenbindung ungültig."), now: start
+        ).phase == .failed(reason: "Kartenbindung ungültig.", at: start))
+        #expect(MapWriteFeedback.afterRequest(
+            kind: .setGoal, roomName: "Labor", observation: .unknown("Verbindung beendet."), now: start
+        ).phase == .unknown(reason: "Verbindung beendet.", at: start))
+        // Nichts gesendet und kein Grund bekannt: trotzdem nie still.
+        for observation in [MapWriteObservation.idle, .succeeded] {
+            #expect(MapWriteFeedback.afterRequest(
+                kind: .removeGoal, roomName: "Labor", observation: observation, now: start
+            ).phase == .failed(reason: MapWriteFeedback.notSentReason, at: start))
+        }
+
+        // Aus „wird gespeichert“: Ergebnis mit der Zeit des Wechsels.
+        #expect(saving.observing(.pending, now: later) == saving)
+        let succeeded = saving.observing(.succeeded, now: later)
+        #expect(succeeded?.phase == .succeeded(at: later))
+        #expect(succeeded?.resultAt == later)
+        #expect(saving.observing(.failed("Abgelehnt."), now: later)?.phase == .failed(reason: "Abgelehnt.", at: later))
+        #expect(saving.observing(.unknown("Zeitgrenze."), now: later)?.phase == .unknown(reason: "Zeitgrenze.", at: later))
+        // „Erneut“ verwirft die offene Anfrage: keine Behauptung.
+        #expect(saving.observing(.idle, now: later) == nil)
+        // Ein Ergebnis bleibt, wie es ist (keine zweite Meldung, gleiche Zeit).
+        let done = try #require(succeeded)
+        let muchLater = later.addingTimeInterval(9)
+        for observation in [MapWriteObservation.idle, .pending, .succeeded, .failed("x"), .unknown("y")] {
+            #expect(done.observing(observation, now: muchLater) == done)
+        }
+        let failed = MapWriteFeedback.failed(kind: .saveRoom, roomName: "Küche", reason: "Name fehlt.", now: start)
+        #expect(failed.observing(.succeeded, now: later) == failed)
+    }
+
+    @Test
+    func writeFeedbackTextsNameRoomKindAndReason() {
+        let at = Date(timeIntervalSinceReferenceDate: 31_000)
+        func text(_ kind: MapWriteFeedback.Kind, _ phase: MapWriteFeedback.Phase) -> String {
+            MapWriteFeedback(kind: kind, roomName: "Labor", phase: phase).text
+        }
+        #expect(text(.setGoal, .saving) == "Fahrziel für „Labor“ wird gespeichert …")
+        #expect(text(.setGoal, .succeeded(at: at)) == "Fahrziel für „Labor“ gespeichert")
+        #expect(text(.setGoal, .failed(reason: "Zu nah an Wand oder Möbel (mindestens 60 cm frei)", at: at)) ==
+            "Fahrziel nicht gespeichert: Zu nah an Wand oder Möbel (mindestens 60 cm frei)")
+        #expect(text(.setGoal, .unknown(reason: "Keine Bestätigung.", at: at)) ==
+            "Fahrziel für „Labor“: Ergebnis unbekannt – Keine Bestätigung.")
+        #expect(text(.removeGoal, .saving) == "Fahrziel von „Labor“ wird entfernt …")
+        #expect(text(.removeGoal, .succeeded(at: at)) == "Fahrziel von „Labor“ entfernt")
+        #expect(text(.removeGoal, .failed(reason: "Abgelehnt.", at: at)) == "Fahrziel nicht entfernt: Abgelehnt.")
+        #expect(text(.removeGoal, .unknown(reason: "Keine Bestätigung.", at: at)) ==
+            "Fahrziel von „Labor“ entfernen: Ergebnis unbekannt – Keine Bestätigung.")
+        #expect(text(.saveRoom, .saving) == "Raum „Labor“ wird gespeichert …")
+        #expect(text(.saveRoom, .succeeded(at: at)) == "Raum „Labor“ gespeichert")
+        #expect(text(.saveRoom, .failed(reason: "Abgelehnt.", at: at)) == "Raum nicht gespeichert: Abgelehnt.")
+        #expect(text(.saveRoom, .unknown(reason: "Keine Bestätigung.", at: at)) ==
+            "Raum „Labor“: Ergebnis unbekannt – Keine Bestätigung.")
+    }
+
+    // MARK: Was die Kartenleiste zeigt
+
+    @Test
+    func mapActionBarFollowsTheFixedPriorityOrder() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 40_000)
+        let room = try policyRoom()
+        let active: [String: Any] = ["type": "go_to_room", "room": "Testraum", "room_id": "room-policy"]
+        let outcome = RoomDriveOutcome(
+            roomName: "Flur", roomID: "room-flur", result: .arrived,
+            message: "Raumziel erreicht.", finishedAt: now.addingTimeInterval(-2)
+        )
+        let saving = MapWriteFeedback.afterRequest(
+            kind: .setGoal, roomName: "Testraum", observation: .pending, now: now.addingTimeInterval(-1)
+        )
+        let problem = MapDriveRequestNotice.problem("Abgelehnt: Raum unbekannt", at: now.addingTimeInterval(-1))
+        var input = MapActionBarInput(now: now)
+        input.roomDriveMode = true
+        input.missionStatus = try k6bMissionStatus(
+            state: "running", phase: "fahre_zum_raum", message: "Noch 1.20 m bis zum Raumziel.",
+            activeCommand: active, progress: 0.4
+        )
+        input.missionStatusIsFresh = true
+        input.canCancelDrive = true
+        input.driveRequest = .waiting(MapDriveRequestNotice.waitingText(driveTo: "Küche"))
+        input.driveOutcome = outcome
+        input.writeFeedback = saving
+        input.editor = .choosingGoal(roomName: "Testraum", isNewRoom: false, pointChosen: false)
+        input.selectedRoom = room
+
+        // a. Fahrt läuft – vor allem anderen.
+        guard case .driving = MapActionBarPolicy.content(input) else {
+            Issue.record("Erwartet: laufende Fahrt, war \(MapActionBarPolicy.content(input))")
+            return
+        }
+        // Danach die eigene Fahrt-Anfrage (offen), dann ihr Problem.
+        input.missionStatus = try k6bMissionStatus(state: "idle")
+        #expect(MapActionBarPolicy.content(input) == .driveRequest(
+            .waiting("„Hinfahren: Küche“ gesendet – warte auf Bestätigung …")
+        ))
+        input.driveRequest = problem
+        #expect(MapActionBarPolicy.content(input) == .driveRequest(problem))
+        // b. Fahrt eben beendet.
+        input.driveRequest = nil
+        #expect(MapActionBarPolicy.content(input) == .driveFinished(outcome))
+        // c. Speichern läuft.
+        input.driveOutcome = nil
+        #expect(MapActionBarPolicy.content(input) == .writing(saving))
+        // d. Ergebnis des Speicherns.
+        let saved = try #require(saving.observing(.succeeded, now: now))
+        input.writeFeedback = saved
+        #expect(MapActionBarPolicy.content(input) == .writeResult(saved))
+        // e. Raumeditor.
+        input.writeFeedback = nil
+        #expect(MapActionBarPolicy.content(input) == .choosingGoal(MapActionBarGoalChoice(
+            roomName: "Testraum", isNewRoom: false, pointChosen: false, error: nil, editBlockedReason: nil
+        )))
+        // f. Angetippter Raum.
+        input.editor = .none
+        #expect(MapActionBarPolicy.content(input) == .room(MapActionBarRoom(
+            roomID: "room-policy", roomName: "Testraum", goal: .stored,
+            goalChoicesOpen: false, editBlockedReason: nil, drive: .ready
+        )))
+        // g. Hinweis.
+        input.selectedRoom = nil
+        #expect(MapActionBarPolicy.content(input) == .hint(MapActionBarPolicy.hintRoomDrive))
+    }
+
+    @Test
+    func mapActionBarShowsTheRunningDriveWithProgressCancelAndStaleNote() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 41_000)
+        let active: [String: Any] = ["type": "go_to_room", "room": "Labor", "room_id": "room-labor"]
+        func drive(
+            message: String = "Noch 1.20 m bis zum Raumziel.",
+            progress: Double = 0.4,
+            fresh: Bool = true,
+            canCancel: Bool = true,
+            cancelSent: Bool = false,
+            cancelPending: Bool = false,
+            request: MapDriveRequestNotice? = nil,
+            command: [String: Any]? = nil
+        ) throws -> MapActionBarContent {
+            var input = MapActionBarInput(now: now)
+            input.roomDriveMode = true
+            input.missionStatus = try k6bMissionStatus(
+                state: "running", phase: "fahre_zum_raum", message: message,
+                activeCommand: command ?? active, cancelPending: cancelPending, progress: progress
+            )
+            input.missionStatusIsFresh = fresh
+            input.canCancelDrive = canCancel
+            input.cancelRequestPending = cancelSent
+            input.driveRequest = request
+            return MapActionBarPolicy.content(input)
+        }
+        func expected(
+            room: String = "Labor",
+            message: String = "Noch 1.20 m bis zum Raumziel.",
+            progress: Double? = 0.4,
+            stale: Bool = false,
+            canCancel: Bool = true,
+            cancel: MapActionBarDrive.Cancel = .none,
+            problem: String? = nil
+        ) -> MapActionBarContent {
+            .driving(MapActionBarDrive(
+                roomName: room, message: message, progress: progress, isStale: stale,
+                canCancel: canCancel, cancel: cancel, requestProblem: problem
+            ))
+        }
+
+        #expect(try drive() == expected())
+        if case let .driving(value) = try drive() {
+            #expect(value.title == "Fährt zu „Labor“ – Noch 1.20 m bis zum Raumziel.")
+            #expect(value.cancelNote == nil)
+        }
+        // Fortschritt 0: Balken ohne Wert; über 1: höchstens 1.
+        #expect(try drive(progress: 0) == expected(progress: nil))
+        #expect(try drive(progress: 1.5) == expected(progress: 1))
+        // Ohne Meldung nur der Raum.
+        if case let .driving(value) = try drive(message: "  ") {
+            #expect(value.title == "Fährt zu „Labor“")
+        } else {
+            Issue.record("Erwartet: laufende Fahrt")
+        }
+        // Veralteter Status: dieselbe Zeile mit Hinweis, kein Balken; Abbrechen bleibt.
+        #expect(try drive(fresh: false) == expected(progress: nil, stale: true))
+        #expect(MapActionBarDrive.staleNote == "Kein aktueller Status – ob Amadeus noch fährt, ist unbekannt.")
+        // Abbruch gesendet bzw. vom Roboter gemeldet.
+        let sent = try drive(canCancel: false, cancelSent: true)
+        #expect(sent == expected(canCancel: false, cancel: .sent))
+        if case let .driving(value) = sent {
+            #expect(value.cancelNote == "Abbruch gesendet – warte auf Bestätigung …")
+        }
+        let accepted = try drive(canCancel: false, cancelSent: true, cancelPending: true)
+        #expect(accepted == expected(canCancel: false, cancel: .accepted))
+        if case let .driving(value) = accepted {
+            #expect(value.cancelNote == "Abbruch angenommen – Amadeus hält an …")
+        }
+        // Problem der eigenen Anfrage während der Fahrt: 10 s in derselben Zeile.
+        let rejected = MapDriveRequestNotice.problem("Abgelehnt: Abbruch wurde bereits angefordert", at: now.addingTimeInterval(-3))
+        #expect(try drive(request: rejected) == expected(problem: "Abgelehnt: Abbruch wurde bereits angefordert"))
+        let old = MapDriveRequestNotice.problem("Abgelehnt: alt", at: now.addingTimeInterval(-11))
+        #expect(try drive(request: old) == expected())
+        // Raumauftrag ohne Namen.
+        #expect(try drive(command: ["type": "go_to_room"]) == expected(room: "Raum"))
+        // Andere Aufträge sind keine Raumfahrt.
+        #expect(try drive(command: ["type": "explore"]) == .hint(MapActionBarPolicy.hintRoomDrive))
+    }
+
+    @Test
+    func mapActionBarNoticesExpireAfterTheirWindowOrTheNextAction() throws {
+        let at = Date(timeIntervalSinceReferenceDate: 42_000)
+        #expect(MapActionBarPolicy.driveNoticeSeconds == 10)
+        #expect(MapActionBarPolicy.writeResultSeconds == 5)
+        #expect(MapActionBarPolicy.isShowing(noticeAt: at, for: 5, now: at, dismissedAt: nil))
+        #expect(MapActionBarPolicy.isShowing(noticeAt: at, for: 5, now: at.addingTimeInterval(5), dismissedAt: nil))
+        #expect(!MapActionBarPolicy.isShowing(noticeAt: at, for: 5, now: at.addingTimeInterval(5.01), dismissedAt: nil))
+        // Eine Handlung davor oder im selben Augenblick blendet nichts aus,
+        // eine Handlung danach schon.
+        #expect(MapActionBarPolicy.isShowing(noticeAt: at, for: 5, now: at, dismissedAt: at.addingTimeInterval(-1)))
+        #expect(MapActionBarPolicy.isShowing(noticeAt: at, for: 5, now: at, dismissedAt: at))
+        #expect(!MapActionBarPolicy.isShowing(noticeAt: at, for: 5, now: at.addingTimeInterval(1), dismissedAt: at.addingTimeInterval(0.5)))
+
+        let room = try policyRoom()
+        func content(
+            after seconds: TimeInterval,
+            dismissed: TimeInterval? = nil,
+            outcome: RoomDriveOutcome? = nil,
+            feedback: MapWriteFeedback? = nil,
+            request: MapDriveRequestNotice? = nil
+        ) -> MapActionBarContent {
+            var input = MapActionBarInput(now: at.addingTimeInterval(seconds))
+            input.driveOutcome = outcome
+            input.writeFeedback = feedback
+            input.driveRequest = request
+            input.noticesDismissedAt = dismissed.map { at.addingTimeInterval($0) }
+            input.selectedRoom = room
+            return MapActionBarPolicy.content(input)
+        }
+        let roomContent = MapActionBarContent.room(MapActionBarRoom(
+            roomID: "room-policy", roomName: "Testraum", goal: .stored,
+            goalChoicesOpen: false, editBlockedReason: nil, drive: .notOffered
+        ))
+
+        // b. Fahrtende: 10 s.
+        let outcome = RoomDriveOutcome(
+            roomName: "Testraum", roomID: "room-policy", result: .arrived, message: "", finishedAt: at
+        )
+        #expect(content(after: 0, outcome: outcome) == .driveFinished(outcome))
+        #expect(content(after: 10, outcome: outcome) == .driveFinished(outcome))
+        #expect(content(after: 10.01, outcome: outcome) == roomContent)
+        #expect(content(after: 3, dismissed: -2, outcome: outcome) == .driveFinished(outcome))
+        #expect(content(after: 3, dismissed: 2, outcome: outcome) == roomContent)
+
+        // d. Ergebnis des Speicherns: 5 s.
+        let saved = MapWriteFeedback(kind: .setGoal, roomName: "Testraum", phase: .succeeded(at: at))
+        #expect(content(after: 5, feedback: saved) == .writeResult(saved))
+        #expect(content(after: 5.01, feedback: saved) == roomContent)
+        #expect(content(after: 1, dismissed: 0.5, feedback: saved) == roomContent)
+        let notSaved = MapWriteFeedback(
+            kind: .setGoal, roomName: "Testraum", phase: .failed(reason: "Abgelehnt.", at: at)
+        )
+        #expect(content(after: 4.9, feedback: notSaved) == .writeResult(notSaved))
+        #expect(content(after: 5.01, feedback: notSaved) == roomContent)
+        // c. Speichern läuft ohne Frist und ohne Ausblenden.
+        let saving = MapWriteFeedback(kind: .setGoal, roomName: "Testraum", phase: .saving)
+        #expect(content(after: 100, dismissed: 50, feedback: saving) == .writing(saving))
+
+        // Problem der eigenen Fahrt-Anfrage: 10 s; offene Anfrage ohne Frist.
+        let problem = MapDriveRequestNotice.problem("Nicht gesendet: NOT-AUS ist aktiv.", at: at)
+        #expect(content(after: 10, request: problem) == .driveRequest(problem))
+        #expect(content(after: 10.01, request: problem) == roomContent)
+        #expect(content(after: 2, dismissed: 1, request: problem) == roomContent)
+        let waiting = MapDriveRequestNotice.waiting(MapDriveRequestNotice.cancelWaitingText)
+        #expect(content(after: 100, dismissed: 50, request: waiting) == .driveRequest(waiting))
+    }
+
+    @Test
+    func mapActionBarRoomOffersDrivingOnlyInRoomDriveModeWithAUsableGoal() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 43_000)
+        let room = try policyRoom()
+        let flur = try SemanticRoom(id: "room-flur", name: "Flur", color: nil, polygon: room.polygon)
+        func content(
+            _ selected: SemanticRoom,
+            driveMode: Bool = true,
+            issue: String? = nil,
+            blocked: String? = nil,
+            choicesOpen: Bool = false,
+            editBlocked: String? = nil
+        ) -> MapActionBarContent {
+            var input = MapActionBarInput(now: now)
+            input.roomDriveMode = driveMode
+            input.selectedRoom = selected
+            input.selectedRoomGoalIssue = issue
+            input.selectedRoomDriveBlockingReason = blocked
+            input.goalChoicesOpen = choicesOpen
+            input.roomEditBlockedReason = editBlocked
+            return MapActionBarPolicy.content(input)
+        }
+        func bar(_ content: MapActionBarContent) throws -> MapActionBarRoom {
+            guard case let .room(value) = content else {
+                throw BarTestError.unexpected("\(content)")
+            }
+            return value
+        }
+
+        let ready = try bar(content(room))
+        #expect(ready.drive == .ready)
+        #expect(ready.title == "„Testraum“ · Fahrziel hinterlegt")
+        #expect(ready.goalChoicesTitle == "Fahrziel für „Testraum“ setzen")
+        let atGoal = "Amadeus steht schon am Fahrziel von „Testraum“."
+        #expect(try bar(content(room, blocked: atGoal)).drive == .blocked(atGoal))
+        #expect(try bar(content(room, blocked: "NOT-AUS ist aktiv.")).drive == .blocked("NOT-AUS ist aktiv."))
+        // Ohne Raumfahrt-Betrieb kein „Hinfahren“.
+        #expect(try bar(content(room, driveMode: false)).drive == .notOffered)
+        // Gespeichertes Ziel hält die Prüfung nicht: Grund statt „hinterlegt“, kein „Hinfahren“.
+        let tooTight = RoomDrivePolicy.storedGoalTooTightReason
+        let issue = try bar(content(room, issue: tooTight, blocked: tooTight))
+        #expect(issue.goal == .issue(tooTight))
+        #expect(issue.drive == .notOffered)
+        #expect(issue.title == "„Testraum“ · Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen")
+        // Kein Fahrziel.
+        let none = try bar(content(flur, blocked: "„Flur“ hat kein Fahrziel."))
+        #expect(none.goal == .none && none.drive == .notOffered)
+        #expect(none.title == "„Flur“ · Kein Fahrziel")
+        // Wahl offen und Sperrgrund fürs Bearbeiten werden durchgereicht.
+        let open = try bar(content(room, choicesOpen: true, editBlocked: "Die Karte ist nicht live. Raumänderungen bleiben gesperrt."))
+        #expect(open.goalChoicesOpen)
+        #expect(open.editBlockedReason == "Die Karte ist nicht live. Raumänderungen bleiben gesperrt.")
+        #expect(open.roomID == "room-policy" && open.roomName == "Testraum")
+
+        // g. Hinweise ohne Auswahl.
+        var input = MapActionBarInput(now: now)
+        #expect(MapActionBarPolicy.content(input) == .hint("Raum auf der Karte antippen, um sein Fahrziel zu setzen."))
+        input.roomDriveMode = true
+        #expect(MapActionBarPolicy.content(input) == .hint("Raum auf der Karte antippen: Fahrziel setzen oder hinfahren."))
+        input.hasRooms = false
+        #expect(MapActionBarPolicy.content(input) == .hint(MapActionBarPolicy.hintNoRooms))
+        input.roomEditBlockedReason = "Die Karte ist nicht live. Raumänderungen bleiben gesperrt."
+        #expect(MapActionBarPolicy.content(input) == .hint("Noch kein Raum auf dieser Karte."))
+        input.roomEditBlockedReason = nil
+        // Ein Editorfehler ohne Editor erscheint nicht in der Leiste.
+        input.hasRooms = true
+        input.editorError = "Alt"
+        #expect(MapActionBarPolicy.content(input) == .hint(MapActionBarPolicy.hintRoomDrive))
+    }
+
+    @Test
+    func mapActionBarEditorStepsShowInstructionCountsAndErrors() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 44_000)
+        func content(_ editor: MapEditorStep, error: String? = nil, editBlocked: String? = nil) -> MapActionBarContent {
+            var input = MapActionBarInput(now: now)
+            input.editor = editor
+            input.editorError = error
+            input.roomEditBlockedReason = editBlocked
+            input.selectedRoom = try? policyRoom()
+            return MapActionBarPolicy.content(input)
+        }
+
+        // Fahrziel wählen: vor dem ersten gültigen Tippen die Anleitung.
+        let before = MapActionBarGoalChoice(
+            roomName: "Labor", isNewRoom: false, pointChosen: false, error: nil, editBlockedReason: nil
+        )
+        #expect(content(.choosingGoal(roomName: "Labor", isNewRoom: false, pointChosen: false)) == .choosingGoal(before))
+        #expect(before.title == "Fahrziel für „Labor“")
+        #expect(before.instruction == "Tippe auf die Karte: eine freie Stelle im Raum, mindestens 60 cm Platz ringsum.")
+        // Ungültiges Tippen: Grund rot in der Leiste, der Punkt bleibt, wie er war.
+        let invalid = "Zu nah an Wand oder Möbel (mindestens 60 cm frei)"
+        #expect(content(.choosingGoal(roomName: "Labor", isNewRoom: false, pointChosen: false), error: invalid) ==
+            .choosingGoal(MapActionBarGoalChoice(
+                roomName: "Labor", isNewRoom: false, pointChosen: false, error: invalid, editBlockedReason: nil
+            )))
+        let keptPoint = MapActionBarGoalChoice(
+            roomName: "Labor", isNewRoom: false, pointChosen: true, error: invalid, editBlockedReason: nil
+        )
+        #expect(content(.choosingGoal(roomName: "Labor", isNewRoom: false, pointChosen: true), error: invalid) ==
+            .choosingGoal(keptPoint))
+        #expect(keptPoint.instruction == "Punkt gewählt. Blickrichtung einstellen, dann speichern.")
+        // Schritt 3 eines neuen Raums und gesperrtes Speichern.
+        #expect(content(
+            .choosingGoal(roomName: "Küche", isNewRoom: true, pointChosen: true),
+            editBlocked: "Die Karte ist nicht live. Raumänderungen bleiben gesperrt."
+        ) == .choosingGoal(MapActionBarGoalChoice(
+            roomName: "Küche", isNewRoom: true, pointChosen: true, error: nil,
+            editBlockedReason: "Die Karte ist nicht live. Raumänderungen bleiben gesperrt."
+        )))
+
+        // Fläche markieren: Anleitung, Zahl der Eckpunkte, Fehler.
+        #expect(content(.drawingRoom(pointCount: 0)) == .drawingRoom(MapActionBarDrawing(pointCount: 0, error: nil)))
+        let tooClose = "Der neue Eckpunkt liegt zu nah am vorherigen Punkt."
+        #expect(content(.drawingRoom(pointCount: 2), error: tooClose) ==
+            .drawingRoom(MapActionBarDrawing(pointCount: 2, error: tooClose)))
+        #expect(MapActionBarDrawing(pointCount: 0, error: nil).countText == "Noch kein Eckpunkt")
+        #expect(MapActionBarDrawing(pointCount: 1, error: nil).countText == "1 Eckpunkt")
+        #expect(MapActionBarDrawing(pointCount: 4, error: nil).countText == "4 Eckpunkte")
+        #expect(MapActionBarDrawing.title == "Neuer Raum: Fläche markieren")
+        #expect(MapActionBarDrawing.instruction.contains("mindestens drei"))
+        // Name oben eingeben.
+        #expect(content(.namingRoom) == .namingRoom)
+        #expect(MapActionBarPolicy.namingRoomText.contains("oben unter „Räume“"))
+    }
+
+    // MARK: Hilfen Kartenleiste
+
+    private enum BarTestError: Error {
+        case unexpected(String)
+    }
+
+    private func barPose(x: Double, y: Double, yaw: Double) throws -> RobotPose {
+        try RobotPose(
+            positionX: x, positionY: y, positionZ: 0,
+            orientationX: 0, orientationY: 0, orientationZ: sin(yaw / 2), orientationW: cos(yaw / 2),
+            frameID: "map"
+        )
+    }
+
+    /// Arbeitskopie: der erste Ordner oberhalb dieser Testdatei, der
+    /// `src/robot_navigation/config/nav2_params_real.yaml` enthält.
+    private func barRepositoryRoot(file: String = #filePath) -> URL? {
+        var directory = URL(fileURLWithPath: file).deletingLastPathComponent()
+        for _ in 0..<8 {
+            let candidate = directory.appendingPathComponent("src/robot_navigation/config/nav2_params_real.yaml")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return directory
+            }
+            directory.deleteLastPathComponent()
+        }
+        return nil
+    }
+
+    /// Schlüssel und Werte direkt unter `name:` (ohne Kommentare); `nil`, wenn
+    /// es den Block nicht genau einmal gibt.
+    private func barYAMLBlock(named name: String, in text: String) -> [String: String]? {
+        let lines = text.components(separatedBy: "\n").map { line in
+            String(line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        }
+        let starts = lines.indices.filter {
+            lines[$0].trimmingCharacters(in: .whitespaces) == "\(name):"
+        }
+        guard starts.count == 1, let start = starts.first else { return nil }
+        let blockIndent = lines[start].prefix { $0 == " " }.count
+        var childIndent: Int?
+        var values: [String: String] = [:]
+        for line in lines[(start + 1)...] {
+            guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            let indent = line.prefix { $0 == " " }.count
+            if indent <= blockIndent { break }
+            if childIndent == nil { childIndent = indent }
+            guard indent == childIndent else { continue }
+            let parts = line.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+            values[parts[0].trimmingCharacters(in: .whitespaces)] =
+                parts[1].trimmingCharacters(in: .whitespaces)
+        }
+        return values
     }
 }
