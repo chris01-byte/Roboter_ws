@@ -576,14 +576,18 @@ struct RobotMapView: View {
                         Label("Rückgängig", systemImage: "arrow.uturn.backward")
                     }
                     .buttonStyle(.bordered)
-                    .disabled(roomPoints.isEmpty)
+                    // Während einer Raumfahrt ist der Entwurf pausiert (Kartenleiste).
+                    .disabled(roomPoints.isEmpty || mapController.roomEditDriveLockReason != nil)
                     Spacer()
                     Button("Weiter") {
                         continueToRoomDetails()
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(RobotPalette.accent)
-                    .disabled(!SemanticGeometry.isSimplePolygon(roomPoints))
+                    .disabled(
+                        !SemanticGeometry.isSimplePolygon(roomPoints)
+                            || mapController.roomEditDriveLockReason != nil
+                    )
                 }
             } else if roomEditorPhase == .details {
                 Text("Schritt 2 von 3: Raum speichern")
@@ -611,6 +615,7 @@ struct RobotMapView: View {
                         roomEditorError = nil
                     }
                     .buttonStyle(.bordered)
+                    .disabled(mapController.roomEditDriveLockReason != nil)
                     Spacer()
                 }
                 Button("Nur Fläche speichern") { saveRoom() }
