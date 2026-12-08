@@ -2830,3 +2830,19 @@ nur gerade angefahren; niedrige Hindernisse (unter etwa 75 cm, nicht in der
 Karte) sieht Amadeus nicht und drückt bis zu 30 s dagegen. Lehre: Eine
 Prüfung ohne Antrieb, bei der das Tor ohnehin alles sperrt, belegt keine
 Freigabelogik; dafür braucht es die Simulation mit dem echten Start.
+
+**Nachtrag 08.12.2026 – K-6b ausgewertet:** Am Jetson ohne Antrieb ist die
+Kette der Raumfahrt unter Humble belegt: Build und Tests wie in der Cloud
+(619), Start ohne Antrieb, alle Prüfungen von `--zustand` am echten Stapel
+wie vorgesehen (auch: keine unbekannten Knoten, Montage des Lasers ohne
+Abweichung), NOT-AUS der App gedrückt und gelöst, Kollisionsmonitor hielt
+vor Christopher. Nicht belegt: Fahrziele in der App (nur eines kam an, genau
+an Amadeus' Platz; jede Raumfahrt war sofort „angekommen“), der NOT-AUS
+während einer laufenden Fahrt und der Gegentest „frei“ des
+Kollisionsmonitors. Ursache der Fahrziele: Bedienung, Fehlermeldungen und
+Ergebnis stehen über der Karte, getippt wird auf der Karte darunter.
+Lehren: (1) Was man auf der Karte tut, braucht Anleitung, Fehler und
+Ergebnis an der Karte. (2) Jeder Befehl eines Auftrags wird vor der Übergabe
+gegen die Hilfe des Werkzeugs geprüft (`--beobachten` mit `--ohne-antrieb`
+war nicht erlaubt), und Erwartungen folgen der Reihenfolge des Auftrags
+(BEREIT gibt es erst mit Fahrziel).

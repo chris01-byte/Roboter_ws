@@ -35,8 +35,10 @@ schwach). Raumfahrten (K-6) laufen nach Entscheidung vom
 07.12.2026 ohne Nahbereichssensoren (MASTERPLAN §11, Nachtrag 07.12.2026).
 Die Raumfahrt ist gebaut und in der Simulation geprüft (K-6b: eigener Start,
 Laser als Quelle des Kollisionsmonitors, Schalter im Fahrtor, NOT-AUS,
-Punkt und Fahrziele in der App); als Nächstes wird sie am Jetson ohne Antrieb
-geprüft. Den aktuellen Auftrag nennt nur `docs/handkartierung/AUFTRAG.md`.
+Punkt und Fahrziele in der App) und am 08.12.2026 am Jetson ohne Antrieb
+geprüft: Die Kette steht, aber Fahrziele kamen in der App nicht an; die App
+wird nachgebessert. Den aktuellen Auftrag nennt nur
+`docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in
 Abschnitt 7.
 

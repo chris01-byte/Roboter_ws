@@ -526,6 +526,22 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 08.12.2026, Handkartierung **K-6b** ausgeführt (ab 18:26, Stand
+`593f095`, **ohne Antrieb**): neuer Build in den Release
+`k6b-20261208_1826` (14 Pakete, 171 s) mit eigener Umgebungsdatei
+`~/roboter_worktrees/k6b.env` (Kopie von `kif8.env`, nur `SH_REL` anders);
+Tests unter Humble 619 bestanden, 7 übersprungen. Ein Start von
+`raumfahrt.launch.py` über `start_raumfahrt.sh` ohne Antrieb (nur der Leser
+der Radsensoren, `/cmd_vel` ohne Abnehmer), Fassung
+`wohnung/20261207T140133130753Z-2a35c5c2672e`; NOT-AUS der App zweimal
+gedrückt und gelöst; ein Testbefehl auf `/cmd_vel_smoothed` bei 0 Abnehmern
+von `/cmd_vel` (Kollisionsmonitor hielt); Ende mit einem SIGINT, nichts
+übrig. Amadeus fuhr nicht. Tatsächliche Wirkung: der Release-Ordner (mit
+`pruefung/k6b/`), `k6b.env`, ein Fahrziel im Raum Labor (Revision 7, in der
+App entfernbar), der Bericht und `~/handkartierung_k6b_make.py`.
+`kif8.env` und `kif8-20261123_2138` unverändert. Rückfall: `k6b.env` und den
+Ordner `k6b-20261208_1826` löschen, das Fahrziel in der App entfernen.
+
 Nachtrag 07.12.2026, Handkartierung **K-6a** ausgeführt (ab 23:13, Stand
 `ea9457f`, ohne Antrieb, kein Build): Probe in eigener Domäne, dann „Karte
 ansehen“ mit Laser (`start_karte_ansehen.sh --laser`) mit

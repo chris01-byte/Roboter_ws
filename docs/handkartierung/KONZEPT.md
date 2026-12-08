@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.16 · 08.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und in der Simulation geprüft (K-6b), als Nächstes am Jetson ohne Antrieb zu prüfen.**
+**Entwurf 0.17 · 08.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut, in der Simulation und am Jetson ohne Antrieb geprüft (K-6b; Fahrziele in der App kamen nicht an, die App wird nachgebessert); kein Auftrag.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -22,7 +22,8 @@ Fassung 0.13 den Bestand für K-6 und K-6a (Abschnitt 9), Fassung 0.14 das
 Ergebnis von K-6a (Abschnitt 2.10), Fassung 0.15 die Entscheidung für
 Raumfahrten ohne Nahbereichssensoren und die berichtigte Rolle des Lasers
 (Abschnitte 9 und 10.6), Fassung 0.16 die gebaute Raumfahrt K-6b samt
-Gegenprüfungen und Simulation (Abschnitt 9).
+Gegenprüfungen und Simulation (Abschnitt 9), Fassung 0.17 das Ergebnis von
+K-6b am Jetson (Abschnitt 2.11).
 
 ## 0. In Kürze
 
@@ -337,6 +338,26 @@ Initialisierung, an 12 Stellen (Schlafzimmer nicht zugänglich):
   schlecht passender Scan (Score 0,79 bis 0,80);
 - Suche 3,1 bis 4,6 s je Versuch auf dem Jetson;
 - kein Raum hat ein Fahrziel.
+
+### 2.11 Ergebnis K-6b (Jetson, 08.12.2026, ohne Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261208-k6b-raumfahrt-start/). Neuer
+Release `k6b-20261208_1826`, Build und Tests unter Humble wie in der Cloud
+(619 bestanden). Am echten Stapel ohne Antrieb:
+
+- `raumfahrt_pruefen.py --zustand`: alles wie vorgesehen (Wiederfinden,
+  Kreisel, Montage des Lasers, Kollisionsmonitor nur mit dem Laser,
+  Glättergrenzen, begrenzte App-Verbindung, je genau ein Sender, keine
+  unbekannten Knoten, `/cmd_vel` ohne Abnehmer);
+- Punkt und Blickrichtung in der App stimmen (Christopher);
+- NOT-AUS der App gedrückt und gelöst, danach keine neue Fahrt;
+- der Kollisionsmonitor hielt, als Christopher vor Amadeus stand; der
+  Gegentest ohne Hindernis fehlt;
+- **Fahrziele kamen nicht an:** Bedienung, Fehlermeldungen und Ergebnis
+  stehen in der App über der Karte, getippt wird auf der Karte darunter.
+  Nur ein Fahrziel kam an, genau an Amadeus' Platz; jede Raumfahrt war
+  sofort „angekommen“, der NOT-AUS während einer laufenden Fahrt blieb
+  ungeprüft.
 
 ## 3. Was fehlt
 

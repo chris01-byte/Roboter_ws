@@ -1,5 +1,35 @@
 # Handkartierung in der App – aktueller Status
 
+**08.12.2026 (abends): K-6b ausgeführt und ausgewertet – die Kette steht am
+Roboter, aber Fahrziele in der App kamen nicht an** (Archiv
+[20261208-k6b-raumfahrt-start](archiv/20261208-k6b-raumfahrt-start/);
+Jetson auf `593f095`, Amadeus fuhr nicht):
+- **Unter Humble bestanden:** Build (Release `k6b-20261208_1826`, 14
+  Pakete), Tests 619 bestanden und 7 übersprungen wie in der Cloud, Start
+  ohne Antrieb, Ende mit einem SIGINT, nichts übrig.
+- **`--zustand` am echten Stapel:** Wiederfinden bestätigt, Kreisel bereit,
+  Montage des Lasers ohne Abweichung, Kollisionsmonitor aktiv nur mit dem
+  Laser, Glätter höchstens 0,12 m/s, App-Verbindung begrenzt, je genau ein
+  Sender, keine unbekannten Knoten, `/cmd_vel` ohne Abnehmer.
+- **App:** Punkt und Blickrichtung stimmen (Christopher). NOT-AUS zweimal
+  gedrückt und gelöst, danach keine neue Fahrt.
+- **Kollisionsmonitor:** hielt, als Christopher vor Amadeus stand („Robot to
+  stop due to StopVorne polygon“, kein Testbefehl kam durch). Der Gegentest
+  ohne Hindernis fehlt: Christopher stand auch beim zweiten Test noch davor.
+- **Fahrziele kamen nicht an;** nur eines (Labor), genau an Amadeus' Platz.
+  Darum war jede Raumfahrt sofort „angekommen“, und der NOT-AUS während
+  einer laufenden Fahrt blieb ungeprüft. Christopher (wörtlich): „Ich war auch verwirrt, man kann in der App einmal über der Karte ein Fahrziel festlegen und einmal wenn man auf der Karte einen Raum anklickt. Jedoch passiert bei beiden Fällen nichts und man erhält auch keine Bestädigung oder Fortschrittsanzeige/Balken!“
+  **Ursache:** In der App stehen Anleitung, Fehlermeldung (etwa „zu eng“),
+  Speichern und Ergebnis über der Karte; getippt wird auf der Karte darunter.
+- **Zwei Fehler im Auftrag (Agent):** `--beobachten` mit `--ohne-antrieb`
+  ist nicht erlaubt, und Schritt 5 erwartete BEREIT vor den Fahrzielen. Der
+  Agent am Jetson umging beides sauber.
+- **Folge:** App nachbessern (Fahrziel direkt an der Karte, Fortschritt und
+  Ergebnis dort, Hinweis „steht schon am Fahrziel“), dann ein Nachtest ohne
+  Antrieb (K-6b2): Fahrziele mindestens 1,5 m entfernt, NOT-AUS während
+  einer laufenden Raumfahrt, Gegentest des Kollisionsmonitors.
+**Kein offener Auftrag.**
+
 **08.12.2026: K-6b gebaut und hier geprüft; beauftragt ist K-6b am Jetson
 ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).** Amadeus fuhr nicht.
 - **Gebaut** (Einzelheiten KONZEPT Abschnitt 9): eigener Start der Raumfahrt
@@ -71,7 +101,7 @@ ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).** Amadeus fuhr nicht.
   Raumfahrt die App-Verbindung ab (iPhone gesperrt, App verlassen, WLAN),
   fährt Amadeus heute weiter bis zum Ziel, und der NOT-AUS der App wirkt
   nicht (die App zeigt das an). Soll er dann von selbst anhalten?
-**Auftrag K-6b offen.**
+**Auftrag K-6b ausgeführt (Eintrag oben).**
 
 **07.12.2026: Entscheidung Christophers – Raumfahrten (K-6) ohne
 Nahbereichssensoren, im abgesicherten Labormodus, ohne Mitgehen; die
@@ -466,7 +496,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6b am Jetson ohne Antrieb ausführen ([AUFTRAG.md](AUFTRAG.md)) und
-hier auswerten. Parallel nur in der Simulation (MASTERPLAN §9): die Fahrt
-durch die 66-cm-Tür nachbessern. Nebenbei: den Bericht des abgebrochenen
-ersten K-3-Laufs auswerten, sobald er vorliegt.
+Die App nachbessern (Fahrziel direkt an der Karte setzen, mit Rückmeldung
+und Fortschritt; läuft) und danach den Nachtest K-6b2 ohne Antrieb
+beauftragen. Parallel nur in der Simulation (MASTERPLAN §9): die Fahrt durch
+die 66-cm-Tür nachbessern. Vor K-6c offen: Christophers Antwort zum
+Verbindungsabriss der App.
