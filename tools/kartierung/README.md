@@ -551,7 +551,28 @@ Amadeus findet sich auf einer gespeicherten Fassung wieder und fährt auf
 Auftrag in einen benannten Raum, ohne Nahbereichssensoren (Entscheidung vom
 07.12.2026, `docs/handkartierung/KONZEPT.md` Abschnitte 9 und 10.6). Vorgabe
 ist **ohne Antrieb**; mit Antrieb nur mit der Freigabe eines Auftrags, dessen
-Titel mit K-6 beginnt und „(mit Antrieb)“ trägt.
+erste Überschrift in `docs/handkartierung/AUFTRAG.md` genau dieses Muster hat:
+
+```text
+# Aktueller Auftrag der Handkartierung: K-6c – TITEL (mit Antrieb)
+```
+
+Der Titel beginnt mit genau einer Stufe K-6, K-6a, K-6b … und endet mit
+„(mit Antrieb)“; danach steht nichts mehr (auch kein „– erledigt“), und die
+Überschrift nennt keine weitere Stufe K-… . Nach der Stufe folgt Leerraum
+oder ein Doppelpunkt („K-6c–Raumfahrt“, „K-6c.“ oder „K-6.3“ sind keine
+Stufe). Nirgends in der Überschrift stehen „ohne Antrieb“, „motorlos“, „nur
+lesen“ oder eines dieser Wörter (ganze Wörter, Groß/klein egal): nicht, noch,
+kein, keine, keiner, keinen, keinem, keines, abgeschlossen, ohne (…) Freigabe,
+wartet auf (…) Freigabe, ausgesetzt, beendet, zurückgezogen, widerrufen,
+entzogen, abgebrochen, erledigt, ausgeführt, aufgehoben, abgesagt, pausiert,
+unterbrochen, gestoppt, gesperrt, stromlos, Entwurf, ausstehend, offen,
+folgt, verschoben, vertagt, durchgeführt, gefahren, zurückgenommen,
+verweigert, abgelaufen, Vorschlag, inaktiv. „nicht“ und „noch“ sperren
+allein, überall („noch nicht übergeben“, „Freigabe nicht erteilt“). Das gilt
+auch für einen echten Titel: „K-6d – Raumfahrt, keine Kisten im Weg (mit
+Antrieb)“ sperrt; dann anders formulieren. Frei bleibt etwa „K-6c – Erste
+Raumfahrt im Labor (mit Antrieb)“.
 
 ```bash
 source ~/roboter_worktrees/k6b.env; cd "$SH_SRC"; D="$SH_PR/k6b"; mkdir -p "$D"
@@ -595,10 +616,30 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
 - **`--zustand`** meldet BEREIT nur, wenn alle Knoten aktiv sind, die
   Lokalisierung frei ist, Kreisel und Radsensoren gesund sind, Laser und
   Montage stimmen, Kollisionsmonitor und Glätter die vorgesehenen Werte
-  haben (Halteflächen eingeschaltet, höchstens 0,12 m/s), jedes Thema genau
-  einen Sender hat, die App genau die vorgesehenen Themen senden darf und der
-  Startplatz ringsum 0,60 m frei ist. Ohne Antrieb sind unbekannte Knoten nur
-  ein Hinweis, mit Antrieb ein Grund. Es gibt keine Koordinaten aus.
+  haben (Halteflächen eingeschaltet, höchstens 0,12 m/s, der Takt des
+  Glätters genau 20 Hz wie im Produkt), jedes Thema genau einen Sender hat,
+  die App genau die vorgesehenen Themen senden darf, der Startplatz ringsum
+  0,60 m frei ist und die Ausgabe des Starts seit dem Start keine abgelehnte
+  Änderung am Glätter zeigt (nächster Punkt). Ohne Antrieb sind unbekannte
+  Knoten und eine nicht lesbare Ausgabe des Starts nur ein Hinweis, mit
+  Antrieb ein Grund. Es gibt keine Koordinaten aus.
+- **Kein `ros2 param set` an einer laufenden Raumfahrt**, auch nicht „nur zum
+  Ausprobieren“. Nav2 Humble (1.1.20) lehnt einen negativen Wert in
+  `max_accel` oder einen positiven in `max_decel` des Glätters zwar ab
+  (Warnung „Negative values set of acceleration! …“ bzw. „Positive values set
+  of deceleration! …“), übernimmt ihn aber intern; `ros2 param get` und
+  `--zustand` sehen weiter den alten Wert. Mit falschem Vorzeichen gibt der
+  Glätter auch bei einem Nullbefehl Fahrt aus. Nach jedem Versuch, auch einem
+  abgelehnten, den Start mit genau einem SIGINT beenden und neu starten.
+  `--zustand` sucht diese Warnungen (und die übrigen Ablehnungen des Glätters)
+  in der Ausgabe des laufenden Starts (`ros2 launch … raumfahrt.launch.py`,
+  gelesen über `/proc/<pid>/fd/1`: die Datei von `--log`, sonst die
+  Umleitung von nohup ab der Zeile „PID … (ros2 launch).“). Gefunden: NICHT
+  BEREIT („Nav2 hat einen abgelehnten Grenzwert des Glätters intern
+  übernommen (…) – Start mit einem SIGINT beenden und neu starten“). Läuft
+  kein solcher Start oder geht seine Ausgabe nicht in eine Datei, ist das mit
+  Antrieb ein Grund („nicht prüfbar“), ohne Antrieb ein Hinweis. Darum immer
+  mit `--log` starten, wie oben.
 - **Regel 60 cm:** Fahrziel und Startplatz brauchen ringsum 0,60 m Freiraum;
   ein Halt des Kollisionsmonitors sperrt auch das Drehen. App und
   `raumauftrag.py` lehnen engere Fahrziele ab.

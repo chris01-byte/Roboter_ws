@@ -66,13 +66,16 @@
 #      python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft
 #  prüfen, dass nichts übrig ist.
 #
-#  Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei (anderer
-#  Start, Netz, Gerät, Paket, Auftrag, Terminal, ignoriertes SIGINT; die
-#  Vorprüfung meldet das in ihrer letzten Zeile „VOR DEM START: NICHT
-#  FREI – …“), 3 Aufruf, Fassung oder Umgebung falsch oder die Vorprüfung
-#  selbst gescheitert („ABBRUCH: Vorprüfung fehlgeschlagen“, auch bei
-#  Rückgabe 2 ohne diese letzte Zeile, etwa wenn python3 das Werkzeug nicht
-#  findet), 130 SIGINT vor dem Start.
+#  Rückgabe vor dem Start: 1 Karte ungeeignet (die Kartenprüfung meldet
+#  „ABBRUCH: …“), 2 nicht frei (anderer Start, Netz, Gerät, Paket, Auftrag,
+#  Terminal, ignoriertes SIGINT; die Vorprüfung meldet das in ihrer letzten
+#  Zeile „VOR DEM START: NICHT FREI – …“, die Kartenprüfung mit „ABBRUCH: Es
+#  läuft schon ein anderer Start …“), 3 Aufruf, Fassung oder Umgebung
+#  falsch oder Kartenprüfung bzw. Vorprüfung selbst gescheitert („ABBRUCH:
+#  Kartenprüfung fehlgeschlagen“ bzw. „ABBRUCH: Vorprüfung fehlgeschlagen“,
+#  auch bei Rückgabe 1 oder 2 ohne die Zeile des Werkzeugs, etwa wenn
+#  python3 das Werkzeug nicht findet oder es mit einem Fehler abbricht),
+#  130 SIGINT vor dem Start.
 # =====================================================================
 set -euo pipefail
 # Vor allem anderen: Ignoriert dieser Start SIGINT (SigIgn Bit 1, geerbt),
@@ -131,8 +134,8 @@ Immer mit env --default-signal=INT starten: Ein Start, der SIGINT ignoriert
 (geerbt von „nohup … &“ aus einem Skript), bricht ab.
 
 Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei (auch: SIGINT
-ignoriert), 3 Aufruf, Umgebung oder Vorprüfung gescheitert, 130 SIGINT vor
-dem Start.
+ignoriert), 3 Aufruf, Umgebung, Kartenprüfung oder Vorprüfung gescheitert,
+130 SIGINT vor dem Start.
 TEXT
 }
 
@@ -212,16 +215,47 @@ fi
 
 # Fassung: ausdrücklich gewählt (der Auftrag nennt sie); geprüft wie bei
 # „Karte ansehen“ (aus dem Kartenspeicher, gleicher Fingerabdruck nach dem
-# Laden, kein anderer Start). Letzte Zeile: KARTE <pfad>.
+# Laden, kein anderer Start). Die Rückgabe gilt nur zusammen mit der
+# Ausgabe des Werkzeugs (karte_ansehen_pruefen.py, main): 0 nur mit der
+# letzten Zeile „KARTE <pfad>“; sonst beginnt seine Ausgabe mit
+# „ABBRUCH: “ (1 Karte ungeeignet, 3 Auswahl falsch), bei 2 (ein anderer
+# Start läuft) genau mit „ABBRUCH: Es läuft schon ein anderer Start; nichts
+# gestartet:“. python3 selbst endet ohne diese Zeile auch mit 2 („can't open
+# file“) oder 1 (ein unbehandelter Fehler, etwa ein fehlendes Modul): Dann
+# „ABBRUCH: Kartenprüfung fehlgeschlagen“, nichts gestartet, Rückgabe 3.
 set +e
 AUSGABE="$(python3 "$KARTE_PRUEFEN" "$AUSWAHL")"
 RC=$?
 set -e
-printf '%s\n' "$AUSGABE"
-if [ "$RC" -ne 0 ]; then
-    exit "$RC"
+if [ -n "$AUSGABE" ]; then
+    printf '%s\n' "$AUSGABE"
 fi
-KARTE="$(printf '%s\n' "$AUSGABE" | sed -n 's/^KARTE //p' | tail -n 1)"
+ERSTE="${AUSGABE%%$'\n'*}"
+LETZTE="${AUSGABE##*$'\n'}"
+KARTE_GESCHEITERT="ABBRUCH: Kartenprüfung fehlgeschlagen (Rückgabe $RC); nichts gestartet."
+case "$RC" in
+    0)
+        if [ "${LETZTE#KARTE }" = "$LETZTE" ]; then
+            echo "$KARTE_GESCHEITERT" >&2
+            exit 3
+        fi ;;
+    1|3)
+        if [ "${ERSTE#ABBRUCH: }" = "$ERSTE" ]; then
+            echo "$KARTE_GESCHEITERT" >&2
+            exit 3
+        fi
+        exit "$RC" ;;
+    2)
+        if [ "$ERSTE" != "ABBRUCH: Es läuft schon ein anderer Start; nichts gestartet:" ]; then
+            echo "$KARTE_GESCHEITERT" >&2
+            exit 3
+        fi
+        exit 2 ;;
+    *)
+        echo "$KARTE_GESCHEITERT" >&2
+        exit 3 ;;
+esac
+KARTE="${LETZTE#KARTE }"
 if [ -z "$KARTE" ] || [ ! -f "$KARTE" ]; then
     echo "ABBRUCH: keine Kartendatei ermittelt." >&2
     exit 1

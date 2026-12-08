@@ -17,26 +17,30 @@ Betriebsarten:
     wenn ein anderer Start von Amadeus läuft (auch App-Betrieb, Kartierdienst,
     „Karte ansehen“, Kartiersitzung, nav_*, SLAM, Erkunder, ein wartender
     Raumauftrag), wenn im ganzen Netz (Domäne) jemand /map, ein /cmd_vel*-
-    Thema, Raumaufträge, den NOT-AUS oder die Wiederfinden-Freigabe sendet
-    oder /cmd_vel* empfängt, wenn ein Knoten der Raumfahrt oder rosapi schon
-    läuft, ein Gerät fehlt oder von einem eigenen Prozess geöffnet ist (Laser,
-    Kreisel, RS485 – auch ohne Antrieb, dort liest der Leser der Radsensoren)
-    oder ein Paket fehlt, oder wenn Fahrtor oder Missionsdienst in der
-    geladenen Umgebung anders gebaut sind als in dem Stand, aus dem dieses
-    Werkzeug läuft. Mit ``--start-pid`` (start_raumfahrt.sh gibt sie immer)
-    auch ohne Antrieb: NICHT FREI, wenn der Start SIGINT ignoriert (geerbt,
-    etwa von „nohup … &“ aus einem Skript): Dann wirkte das eine SIGINT zum
-    Beenden nicht. Mit ``--antrieb`` zusätzlich (Erlaubnisliste): Die erste
-    Überschrift von docs/handkartierung/AUFTRAG.md heißt genau „# Aktueller
-    Auftrag der Handkartierung: TITEL“ (nach NFKC, Leerraum zusammengefasst),
-    der TITEL beginnt mit einer Stufe K-6 (K-6, K-6a …) und sagt ausdrücklich
-    „(mit Antrieb)“; nirgends „ohne Antrieb“, „motorlos“, „nur lesen“ und
-    keines der Wörter kein, keiner, abgeschlossen, nicht freigegeben,
-    ausgesetzt, beendet, zurückgezogen (ganze Wörter, ohne Groß/klein); der
-    Start (``--start-pid``, Pflicht) läuft nicht im Vordergrund eines
-    Terminals (Strg+C träfe ros2 launch und alle Knoten zugleich) und hängt
-    nicht ungeschützt an einem Terminal (ein SIGHUP beendete den Antrieb ohne
-    Stoppbefehl). Rückgabe 0 frei, 2 nicht frei.
+    Thema, Raumaufträge, den NOT-AUS, die Wiederfinden-Freigabe, ein Ziel
+    (/goal_pose) oder eine Lage (/initialpose) sendet, /cmd_vel* empfängt oder
+    Kunde der Aktion /navigate_to_pose bzw. /navigate_through_poses ist (ein
+    wartendes „ros2 action send_goal“), wenn ein Knoten der Raumfahrt oder
+    rosapi schon läuft, ein Gerät fehlt oder von einem eigenen Prozess
+    geöffnet ist (Laser, Kreisel, RS485 – auch ohne Antrieb, dort liest der
+    Leser der Radsensoren) oder ein Paket fehlt, oder wenn Fahrtor oder
+    Missionsdienst in der geladenen Umgebung anders gebaut sind als in dem
+    Stand, aus dem dieses Werkzeug läuft. Mit ``--start-pid``
+    (start_raumfahrt.sh gibt sie immer) auch ohne Antrieb: NICHT FREI, wenn der
+    Start SIGINT ignoriert (geerbt, etwa von „nohup … &“ aus einem Skript):
+    Dann wirkte das eine SIGINT zum Beenden nicht. Mit ``--antrieb``
+    zusätzlich (festes Muster, AUFTRAG_KOPF): Die erste Überschrift von
+    docs/handkartierung/AUFTRAG.md heißt genau „# Aktueller Auftrag der
+    Handkartierung: K-6c – TITEL (mit Antrieb)“, der Titel beginnt mit genau
+    einer Stufe K-6, K-6a … und endet mit „(mit Antrieb)“, keine weitere Stufe
+    K-<Zahl>, nirgends „ohne Antrieb“, „motorlos“, „nur lesen“ und keines der
+    Sperrwörter (AUFTRAG_SPERRWOERTER: kein/keine/keiner …, nicht, noch,
+    abgeschlossen, widerrufen, erledigt, pausiert, gesperrt, stromlos, Entwurf,
+    ausstehend, offen, folgt, verschoben, durchgeführt, Vorschlag …; ganze
+    Wörter, ohne Groß/klein); der Start (``--start-pid``, Pflicht) läuft nicht
+    im Vordergrund eines Terminals (Strg+C träfe ros2 launch und alle Knoten
+    zugleich) und hängt nicht ungeschützt an einem Terminal (ein SIGHUP
+    beendete den Antrieb ohne Stoppbefehl). Rückgabe 0 frei, 2 nicht frei.
 
 ``--zustand [--antrieb | --ohne-antrieb] [--timeout S]``
     Während der Start läuft, vor jedem Raumauftrag (erst Stillstand, dann
@@ -50,15 +54,26 @@ Betriebsarten:
     (/map, /scan_normiert, /odom, Wiederfinden mit Status, Position und
     Status des Kartenspeichers, Raumspeicher, HWT-Prüfung, Missionsstatus),
     fremde Starts im Netz und jeden Knoten außerhalb der Erlaubnisliste (mit
-    Antrieb ein Grund, ohne Antrieb ein deutlicher Hinweis), die Verbindung
-    zur App (genau die vorgesehene Sende- und Leseliste aus
-    app_dienste.launch.py, gelesen wie rosbridge, keine Platzhalter; ohne
-    /safety/estop in der Leseliste wäre der NOT-AUS der App nicht
-    bedienbar), den Kollisionsmonitor (aktiv, nur der Laser vom Typ scan,
-    base_link, StopVorne und Laser eingeschaltet, StopVorne hält an, Kette
-    cmd_vel_smoothed -> cmd_vel), das Tempo des velocity_smoother (vorwärts
-    höchstens 0,12 m/s, dafür ist StopVorne bemessen; rückwärts nicht mehr
-    als das Produkt), die Montagepose des Lasers (live gegen die gemessene
+    Antrieb ein Grund, ohne Antrieb ein deutlicher Hinweis; ein ros2-Kommando
+    „_ros2cli_…“ steht nur darauf, wenn es nachweislich nur liest: kein
+    Sender, keine Aktion, kein schreibender Dienst), Ziele an Nav2 (niemand
+    sendet /goal_pose, /initialpose nur global_scan_localizer, Kunden von
+    /navigate_to_pose genau bt_navigator und mission_manager, von
+    /navigate_through_poses keiner), die Verbindung zur App (genau die
+    vorgesehene Sende- und Leseliste aus app_dienste.launch.py, gelesen wie
+    rosbridge, keine Platzhalter; ohne /safety/estop in der Leseliste wäre
+    der NOT-AUS der App nicht bedienbar), den Kollisionsmonitor (aktiv, nur
+    der Laser vom Typ scan, base_link, StopVorne und Laser eingeschaltet,
+    StopVorne hält an, Kette cmd_vel_smoothed -> cmd_vel), den
+    velocity_smoother (vorwärts höchstens 0,12 m/s, dafür ist StopVorne
+    bemessen; alle zur Laufzeit änderbaren Werte – Tempo, Anfahren, Bremsen,
+    Befehlsfrist, feedback – wie im Produkt oder vorsichtiger, der Takt genau
+    wie im Produkt, ein Nullbefehl bleibt null; dazu die Ausgabe des
+    laufenden Starts seit dem Start: Hat Nav2 eine Änderung am Glätter
+    abgelehnt, NICHT BEREIT, denn Nav2 Humble übernimmt einen abgelehnten Wert
+    mit falschem Vorzeichen trotzdem und get_parameters zeigt ihn nicht; ist
+    die Ausgabe nicht lesbar, mit Antrieb ein Grund, ohne Antrieb ein
+    Hinweis), die Montagepose des Lasers (live gegen die gemessene
     aus stl27l.launch.py, 1 cm und 1 Grad), Laserpunkte im Haltebereich
     und in der eigenen Kontur, die Fahrbefehlskette (Sender und Empfänger),
     Fahrtor, Nav2 und Mission (Raumkarte wie die gebundene). Fahrziel und Startplatz
@@ -96,6 +111,7 @@ import math
 import os
 from pathlib import Path
 import re
+from stat import S_ISREG
 import sys
 import time
 from typing import Callable, Optional, Sequence
@@ -138,30 +154,79 @@ GERAETE = sitzung.GERAETE
 AUFTRAG = REPO / 'docs' / 'handkartierung' / 'AUFTRAG.md'
 RAUMAUFTRAG = 'raumauftrag.py'
 
-# Auftrag für eine Fahrt mit Antrieb (Erlaubnisliste): Die erste Überschrift
-# heißt genau „# Aktueller Auftrag der Handkartierung: TITEL“ (nach NFKC,
-# Leerraum zusammengefasst). Der TITEL beginnt mit einer Stufe K-6 (K-6,
-# K-6a, K-6b …) und sagt ausdrücklich „(mit Antrieb)“ (ohne Groß/klein).
-# Nie, irgendwo in der Überschrift: „ohne Antrieb“, „motorlos“, „nur lesen“
-# und keines der Sperrwörter (ganze Wörter, ohne Groß/klein). Ein Teilwort
-# wie „mit Antrieb“ irgendwo reicht nicht: „K-3b … (mit Antrieb), danach
-# Fahrziele für K-6 setzen“ ist kein Auftrag der Stufe K-6.
+# Auftrag für eine Fahrt mit Antrieb: ein festes Muster (Erlaubnisliste), keine
+# Liste verbotener Endungen. Die erste Überschrift von AUFTRAG.md heißt genau
+#     # Aktueller Auftrag der Handkartierung: K-6c – TITEL (mit Antrieb)
+# Verglichen nach NFKC, ohne unsichtbare Formatzeichen (weicher Trennstrich,
+# Nullbreite), mit zusammengefasstem Leerraum, ohne Groß/klein und mit jedem
+# Strich als „-“. Der Titel beginnt mit genau einer Stufe K-6, K-6a, K-6b …
+# (danach Leerraum oder Doppelpunkt) und ENDET mit „(mit Antrieb)“; danach
+# steht nichts mehr („… (mit Antrieb) – erledigt“ ist kein Auftrag). Keine
+# weitere Stufe K-<Zahl> irgendwo in der Überschrift („K-6b – … prüfen;
+# danach K-6c (mit Antrieb)“ ist ein Auftrag K-6b). Nirgends „ohne Antrieb“,
+# „motorlos“, „nur lesen“ und keines der Sperrwörter (ganze Wörter, auch vor
+# „(mit Antrieb)“). Darum darf auch ein echter Titel sie nicht enthalten:
+# „K-6d – Raumfahrt, keine Kisten im Weg (mit Antrieb)“ sperrt. „nicht“ und
+# „noch“ sperren allein, überall: Eine Freigabe sagt nie, was noch nicht ist
+# („… noch nicht übergeben“, „Freigabe nicht erteilt“, „nicht freigeschaltet“).
 AUFTRAG_KOPF = '# Aktueller Auftrag der Handkartierung: '
 AUFTRAG_MIT_ANTRIEB = '(mit antrieb)'
 AUFTRAG_OHNE_ANTRIEB = ('ohne antrieb', 'motorlos', 'nur lesen')
-AUFTRAG_STUFE = re.compile(r'k-6[a-z]?\b')                 # am Anfang des TITELS
-AUFTRAG_SPERRWOERTER = ('kein', 'keiner', 'abgeschlossen', 'nicht freigegeben',
-                        'ausgesetzt', 'beendet', 'zurückgezogen')
-AUFTRAG_SPERRE = re.compile(r'\b(?:' + '|'.join(re.escape(w) for w in AUFTRAG_SPERRWOERTER)
-                            + r')\b')
-AUFTRAG_KEINER = re.compile(r'(?:kein|keiner)\b')          # TITEL „keiner“, „kein Auftrag“
-_STRICHE = {0x2010: '-', 0x2011: '-', 0x2012: '-', 0x2013: '-', 0x2212: '-'}
+AUFTRAG_STUFE = re.compile(r'k-6[a-z]?(?=[\s:])')          # am Anfang des TITELS
+AUFTRAG_STUFEN = re.compile(r'\bk\s?-?\s?\d\w*')           # jede Stufe K-<Zahl>, auch „K 6“
+# Sperrwörter als Muster (ganze Wörter; „(?:\w+ )?“ = ein Wort dazwischen).
+# Die längeren Wendungen mit „nicht“ stehen vor „nicht“, damit die Meldung
+# die ganze Wendung nennt.
+AUFTRAG_SPERRWOERTER = (
+    r'kein(?:e|er|en|em|es)?', r'nicht (?:\w+ )?freigegeben', r'nicht (?:\w+ )?freigeben',
+    r'ohne (?:\w+ )?freigabe', r'wartet auf (?:\w+ )?freigabe', 'nicht starten',
+    'nicht', 'noch',
+    'abgeschlossen', 'ausgesetzt', 'beendet', 'zurückgezogen', 'widerrufen', 'entzogen',
+    'abgebrochen', 'erledigt', 'ausgeführt', 'aufgehoben', 'abgesagt', 'pausiert',
+    'unterbrochen', 'gestoppt', 'gesperrt', 'stromlos', 'entwurf',
+    'ausstehend', 'offen', 'folgt', 'verschoben', 'vertagt', 'durchgeführt', 'gefahren',
+    'zurückgenommen', 'verweigert', 'abgelaufen', 'vorschlag', 'inaktiv')
+AUFTRAG_SPERRE = re.compile(r'\b(?:' + '|'.join(AUFTRAG_SPERRWOERTER) + r')\b')
+AUFTRAG_KEINER = re.compile(r'kein(?:e|er|en|em|es)?\b')   # TITEL „keiner“, „kein Auftrag“
+_STRICHE = {0x2010: '-', 0x2011: '-', 0x2012: '-', 0x2013: '-', 0x2014: '-', 0x2015: '-',
+            0x2212: '-', 0x2E3A: '-', 0x2E3B: '-', 0xFE58: '-'}
 
 EIGENER_KNOTEN = 'raumfahrt_pruefen_'
 # Nur mitlesende Knoten: dieses Werkzeug, das der Kartiersitzung, der
 # Raumauftrag (zählt Fahrbefehle mit) und ros2-Kommandos wie topic echo/hz.
 # Gilt nur für Empfänger: Als Sender zählen auch sie.
 BEOBACHTER = (EIGENER_KNOTEN, '_ros2cli_', 'kartiersitzung_', 'raumauftrag_')
+# Alle ros2-Kommandos heißen „_ros2cli_…“, auch die sendenden (ros2 topic pub:
+# _ros2cli_<PID>, ros2 action send_goal: _ros2cli_send_goal_…, ros2 service
+# call: _ros2cli_requester_…). Auf der Erlaubnisliste steht so ein Knoten nur,
+# wenn der Graph zeigt, dass er nur liest (ros2cli_grund): kein Sender außer
+# den Standardthemen jedes rclpy-Knotens, kein Kunde einer Aktion
+# (Abonnement oder Dienst unter …/_action/) und keine Dienste außer lesenden.
+# Der Daemon (_ros2cli_daemon_…) gilt auch ohne diese Angaben als Beobachter.
+ROS2CLI = '_ros2cli_'
+ROS2CLI_DAEMON = '_ros2cli_daemon_'
+STANDARD_SENDER = ('/rosout', '/parameter_events')
+AKTION_TEIL = '/_action/'
+LESENDE_DIENSTE = ('/get_parameters', '/list_parameters', '/describe_parameters',
+                   '/get_parameter_types', '/get_state', '/get_available_states',
+                   '/get_available_transitions', '/get_type_description')
+
+# Wer Nav2 ein Ziel oder eine Lage geben kann. /goal_pose führt bt_navigator
+# aus (Nav2 Humble, NavigateToPoseNavigator: Abonnement goal_pose, dazu ein
+# eigener Kunde der Aktion, self_client_): niemand darf es senden.
+# /initialpose übernimmt AMCL; im Start sendet es nur global_scan_localizer
+# (robot_navigation, erst nach eindeutigem Vollscan; raumfahrt_kern.launch.py
+# ohne andere Einstellung), die App nicht (RAUMFAHRT_SENDEN in
+# app_dienste.launch.py). Kunden der Aktion /navigate_to_pose: genau
+# mission_manager (go_to_room) und bt_navigator selbst (self_client_);
+# /navigate_through_poses nutzt niemand. Kunden erkennt das Werkzeug wie
+# rcl_action an den Abonnenten von …/_action/feedback und …/_action/status.
+# Vor dem Start: niemand sendet /goal_pose oder /initialpose, keine Kunden.
+ZIELTHEMA = '/goal_pose'
+STARTLAGE = '/initialpose'
+STARTLAGE_SENDER = ('global_scan_localizer',)
+AKTIONS_KUNDEN = {'/navigate_to_pose': ('bt_navigator', 'mission_manager'),
+                  '/navigate_through_poses': ()}
 # Ein Start, der SIGINT ignoriert, ließe sich mit dem einen SIGINT nicht
 # beenden (bash setzt dann keine Falle, ros2 launch übergeht es).
 RICHTIGER_START = ('nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh … '
@@ -178,7 +243,8 @@ KARTENBEFEHL = '/robot_map_manager/command_json'
 KARTENSTATUS = '/robot_map_manager/status_json'
 KARTENSERVER = 'karte_ansehen_map_server'
 # Vor dem Start darf niemand diese Themen senden (dazu /cmd_vel*).
-SENDEVERBOT_VOR_START = ('/map', RAUMBEFEHL, NOTAUS, NOTAUS_ANFORDERUNG, WIEDERGEFUNDEN)
+SENDEVERBOT_VOR_START = ('/map', RAUMBEFEHL, NOTAUS, NOTAUS_ANFORDERUNG, WIEDERGEFUNDEN,
+                         ZIELTHEMA, STARTLAGE)
 
 ANTRIEB_KNOTEN = 'base_hardware'
 LESER_KNOTEN = 'hwt601_encoder_shadow_reader'
@@ -286,11 +352,60 @@ NICHT_DEKLARIERT = _NichtDeklariert()
 
 # velocity_smoother (nav2_params_real.yaml): StopVorne ist 0,12 m tief und
 # für höchstens 0,12 m/s vorwärts bemessen (kollisionsmonitor_raumfahrt.yaml,
-# Anhalteweg). Rückwärts höchstens so schnell wie im Produkt (dort 0: nie),
-# denn hinten hält nichts an. Beides ändert Nav2 zur Laufzeit.
+# Anhalteweg). Nav2 Humble ändert zur Laufzeit (dynamicParametersCallback)
+# alle drei Werte (x, y, Drehung) von max_velocity, min_velocity, max_accel
+# und max_decel, dazu smoothing_frequency und velocity_timeout. Der NOT-AUS
+# der App wirkt VOR dem Glätter (das Fahrtor gibt null aus): Wie schnell
+# Amadeus dann steht, bestimmen max_decel und smoothing_frequency. Jeder Wert
+# muss darum so sein wie im Produkt (Realprofil, darüber nav2_raumfahrt.yaml)
+# oder vorsichtiger: |max_velocity| und max_accel höchstens, min_velocity
+# mindestens, |max_decel| mindestens, velocity_timeout höchstens wie dort.
+# smoothing_frequency genau wie dort (TAKT_TOLERANZ_HZ): Nav2 Humble stellt
+# den Takt auf ganze Millisekunden, milliseconds(int(1000 / f)), begrenzt je
+# Takt aber mit max_accel / f. Ein höherer Takt ist darum nicht vorsichtiger:
+# Der Glätter kann stärker anziehen als vorgesehen (über 1000 Hz läuft er
+# ohne Pause, 0 ms). Dazu bleibt ein Nullbefehl null (min_velocity <= 0 <=
+# max_velocity): Der Glätter begrenzt jeden Befehl auf [min, max], auch die
+# Null des Fahrtors. Auch feedback ändert Nav2 zur Laufzeit; es bleibt wie im
+# Produkt (OPEN_LOOP): Mit CLOSED_LOOP rechnet der Glätter von der Odometrie
+# aus weiter und begrenzt nur den Befehl, nicht seine Ausgabe.
 GLAETTER = 'velocity_smoother'
-GLAETTER_PARAMETER = ('max_velocity', 'min_velocity')
+GLAETTER_LISTEN = ('max_velocity', 'min_velocity', 'max_accel', 'max_decel')
+GLAETTER_ZAHLEN = ('smoothing_frequency', 'velocity_timeout')
+GLAETTER_TEXTE = ('feedback',)
+GLAETTER_PARAMETER = GLAETTER_LISTEN + GLAETTER_ZAHLEN + GLAETTER_TEXTE
+GLAETTER_ACHSEN = ('x', 'y', 'Drehung')
 HALT_TEMPO_MPS = 0.12
+TAKT_TOLERANZ_HZ = 1e-6
+
+# Was get_parameters nicht zeigt: Nav2 Humble 1.1.20, velocity_smoother.cpp,
+# dynamicParametersCallback (Quelltext geprüft). Ein negativer Wert in
+# max_accel oder ein positiver in max_decel meldet Nav2 mit genau diesen
+# Warnungen (RCLCPP_WARN, je falschem Wert einmal) und lehnt die Änderung ab
+# (result.successful = false); den Wert übernimmt es trotzdem (max_accels_
+# bzw. max_decels_ werden danach gesetzt, kein break). get_parameters zeigt
+# weiter den alten Wert, die Prüfung der Werte oben sieht also nichts. Mit
+# falschem Vorzeichen gibt der Glätter auch bei einem Nullbefehl Fahrt aus
+# (std::clamp mit unterer Grenze über der oberen). Erkennbar ist das nur an
+# der Ausgabe des Starts.
+GLAETTER_UEBERNOMMEN = (
+    'Negative values set of acceleration! These should be positive to speed up!',
+    'Positive values set of deceleration! These should be negative to slow down!')
+# Die übrigen Ablehnungen desselben Rückrufs (Liste nicht mit 3 Werten,
+# feedback unbekannt): Der abgelehnte Wert selbst bleibt draußen, Werte, die in
+# derselben Anfrage davor standen (set_parameters_atomically), hat Nav2 aber
+# schon übernommen. Der Name des Parameters steht mitten in der ersten Meldung.
+GLAETTER_ABGELEHNT = (
+    re.compile(r'Invalid size of parameter \S+\. Must be size 3'),
+    re.compile(re.escape('Invalid feedback_type, options are OPEN_LOOP and CLOSED_LOOP.')))
+# Der laufende Start: ros2 launch mit dieser Startdatei (start_raumfahrt.sh:
+# exec ros2 launch <Pfad>/raumfahrt.launch.py …, auch in Paketform). Seine
+# Ausgabe (Kanal 1; Knoten mit output='screen', launch schreibt ihre Zeilen
+# dorthin) geht mit --log in diese Datei, sonst in die Umleitung von nohup.
+# Ohne --log steht davor in derselben Datei, was das Skript ausgab, zuletzt
+# START_ZEILE; gelesen wird ab ihrem letzten Vorkommen, sonst die ganze Datei.
+RAUMFAHRT_STARTDATEI = 'raumfahrt.launch.py'
+START_ZEILE = 'PID {pid} (ros2 launch).'
 
 # Gemessene Montagepose des Lasers base_link -> laser_frame: die Vorgaben von
 # stl27l.launch.py (tf_x, tf_y, tf_z, tf_roll, tf_pitch, tf_yaw), die
@@ -415,6 +530,12 @@ def zahl(wert: float, stellen: int = 2) -> str:
     return f'{wert:.{stellen}f}'.replace('.', ',')
 
 
+def zahl_genau(wert: float) -> str:
+    """So viele Nachkommastellen wie nötig, mindestens eine, höchstens sechs (20,0; 20,001)."""
+    text = f'{wert:.6f}'.rstrip('0')
+    return (text + '0' if text.endswith('.') else text).replace('.', ',')
+
+
 def vor(alter: Optional[float]) -> str:
     return 'nie' if alter is None else f'vor {zahl(alter)} s'
 
@@ -425,16 +546,46 @@ def kurz(text, laenge: int = 140) -> str:
 
 
 def ist_beobachter(name: str) -> bool:
+    """Mitlesendes Werkzeug als EMPFÄNGER (am Namen); als Sender zählt jeder."""
     return name.startswith(BEOBACHTER)
 
 
-def ist_bekannter_knoten(name: str) -> bool:
+def ros2cli_grund(name: str, angaben: Optional[dict] = None) -> Optional[str]:
+    """Warum ein ros2-Kommando („_ros2cli_…“) nicht nur liest; None, wenn es nur liest.
+
+    ``angaben``: {Knoten: {'sendet': [...], 'aktionen': [...], 'dienste': [...]}
+    oder None (nicht lesbar)} aus dem Graphen (graph_angaben). Ohne Angaben
+    ist nicht nachweisbar, dass es nur liest (fail closed), außer beim Daemon.
+    """
+    info = (angaben or {}).get(name)
+    if not (isinstance(info, dict) and all(isinstance(info.get(k), (list, tuple))
+                                           for k in ('sendet', 'aktionen', 'dienste'))):
+        return None if name.startswith(ROS2CLI_DAEMON) else 'Sender und Aktionen nicht prüfbar'
+    teile = []
+    if info['sendet']:
+        teile.append('sendet ' + ', '.join(info['sendet']))
+    if info['aktionen']:
+        teile.append('Kunde der Aktion ' + ', '.join(info['aktionen']))
+    if info['dienste']:
+        teile.append('ruft ' + ', '.join(info['dienste']))
+    return '; '.join(teile) or None
+
+
+def liest_nur(name: str, angaben: Optional[dict] = None) -> bool:
+    """Mitlesendes Werkzeug als Knoten: ros2-Kommandos nur, wenn sie nachweislich nur lesen."""
+    if name.startswith(ROS2CLI):
+        return ros2cli_grund(name, angaben) is None
+    return ist_beobachter(name)
+
+
+def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None) -> bool:
     """Erlaubnisliste für den laufenden Start.
 
     Knoten der Raumfahrt (Basis, Kern, App-Dienste), ihre Nebenknoten und
-    mitlesende Werkzeuge.
+    mitlesende Werkzeuge (ein ros2-Kommando nur mit ``angaben``, die zeigen,
+    dass es nur liest; liest_nur).
     """
-    return (name in RAUMFAHRT_KNOTEN or name in NEBENKNOTEN or ist_beobachter(name)
+    return (name in RAUMFAHRT_KNOTEN or name in NEBENKNOTEN or liest_nur(name, angaben)
             or NEBENKNOTEN_MUSTER.fullmatch(name) is not None)
 
 
@@ -555,8 +706,12 @@ def auftrag_titel(datei: Path = AUFTRAG) -> Optional[str]:
 
 
 def auftrag_zeile(zeile: str) -> str:
-    """NFKC und Leerraum zu einem Leerzeichen (Groß/klein bleibt)."""
-    return ' '.join(unicodedata.normalize('NFKC', str(zeile)).split())
+    """NFKC, ohne unsichtbare Formatzeichen, Leerraum zu einem Leerzeichen (Groß/klein bleibt)."""
+    text = unicodedata.normalize('NFKC', str(zeile))
+    # Formatzeichen (weicher Trennstrich, Nullbreite …) trennen sonst Wörter
+    # unsichtbar: „K​-6c“ wäre keine Stufe, „wider­rufen“ kein Sperrwort.
+    text = ''.join(z for z in text if unicodedata.category(z) != 'Cf')
+    return ' '.join(text.split())
 
 
 def auftrag_normal(zeile: str) -> str:
@@ -565,15 +720,15 @@ def auftrag_normal(zeile: str) -> str:
 
 
 def auftrag_gruende(zeile: Optional[str]) -> list[str]:
-    """Gründe gegen eine Fahrt mit Antrieb laut Auftrag (Erlaubnisliste).
+    """Gründe gegen eine Fahrt mit Antrieb laut Auftrag (festes Muster).
 
     ``zeile``: die erste Überschrift von AUFTRAG.md, ganz (auftrag_titel).
-    Frei nur, wenn sie genau „# Aktueller Auftrag der Handkartierung: TITEL“
-    heißt, der TITEL mit einer Stufe K-6 beginnt und „(mit Antrieb)“ sagt,
-    und wenn die Zeile nirgends „ohne Antrieb“, „motorlos“, „nur lesen“ oder
-    ein Sperrwort (kein, keiner, abgeschlossen, nicht freigegeben,
-    ausgesetzt, beendet, zurückgezogen; ganze Wörter) enthält. Alles andere,
-    auch ein unbekanntes Format, ist ein Grund.
+    Frei nur genau in der Form „# Aktueller Auftrag der Handkartierung:
+    K-6x – TITEL (mit Antrieb)“: Der Titel beginnt mit genau einer Stufe
+    K-6, K-6a … und endet mit „(mit Antrieb)“, die Überschrift nennt keine
+    weitere Stufe K-<Zahl> und nirgends „ohne Antrieb“, „motorlos“, „nur
+    lesen“ oder ein Sperrwort (AUFTRAG_SPERRWOERTER, ganze Wörter). Alles
+    andere, auch ein unbekanntes Format, ist ein Grund.
     """
     if zeile is None:
         return ['Auftrag nicht lesbar (docs/handkartierung/AUFTRAG.md) – ohne festgehaltene '
@@ -592,11 +747,13 @@ def auftrag_gruende(zeile: Optional[str]) -> list[str]:
         gruende.append('die erste Überschrift von docs/handkartierung/AUFTRAG.md heißt nicht '
                        f'„{AUFTRAG_KOPF}K-6… (mit Antrieb)“ – ohne festgehaltene Freigabe '
                        'keine Fahrt')
-    sperre = AUFTRAG_SPERRE.search(normal)
-    if sperre:
-        gruende.append(f'der Auftrag ist nicht freigegeben oder vorbei („{sperre.group(0)}“ in '
-                       'der ersten Überschrift von docs/handkartierung/AUFTRAG.md) – ohne '
-                       'festgehaltene Freigabe keine Fahrt')
+    # jedes Sperrwort einmal, in der Reihenfolge der Überschrift
+    sperren = list(dict.fromkeys(t.group(0) for t in AUFTRAG_SPERRE.finditer(normal)))
+    if sperren:
+        gruende.append('der Auftrag ist nicht freigegeben oder vorbei ('
+                       + ', '.join(f'„{wort}“' for wort in sperren) + ' in der ersten '
+                       'Überschrift von docs/handkartierung/AUFTRAG.md) – ohne festgehaltene '
+                       'Freigabe keine Fahrt')
     verboten = [wort for wort in AUFTRAG_OHNE_ANTRIEB if wort in normal]
     if verboten:
         gruende.append(f'der aktuelle Auftrag ist ohne Antrieb („{verboten[0]}“ in '
@@ -605,9 +762,20 @@ def auftrag_gruende(zeile: Optional[str]) -> list[str]:
         gruende.append('der aktuelle Auftrag nennt nicht ausdrücklich „(mit Antrieb)“ '
                        '(docs/handkartierung/AUFTRAG.md) – ohne festgehaltene Freigabe keine '
                        'Fahrt')
+    elif not titel.endswith(AUFTRAG_MIT_ANTRIEB):
+        rest = titel.rsplit(AUFTRAG_MIT_ANTRIEB, 1)[1].strip()
+        gruende.append(f'der Titel endet nicht mit „(mit Antrieb)“ (danach steht „{kurz(rest, 60)}“'
+                       '; docs/handkartierung/AUFTRAG.md) – ohne festgehaltene Freigabe keine '
+                       'Fahrt')
     if not AUFTRAG_STUFE.match(titel):
         gruende.append('der aktuelle Auftrag ist keiner der Stufe K-6 (der Titel beginnt nicht '
                        'mit K-6, K-6a …; Raumfahrt; docs/handkartierung/AUFTRAG.md)')
+    stufen = AUFTRAG_STUFEN.findall(normal)
+    if len(stufen) > 1:
+        gruende.append('die erste Überschrift nennt mehr als eine Stufe ('
+                       + ', '.join('K' + s[1:] for s in stufen) + ') – ein Auftrag mit Antrieb '
+                       'nennt genau eine Stufe K-6… am Anfang des Titels '
+                       '(docs/handkartierung/AUFTRAG.md)')
     return gruende
 
 
@@ -741,7 +909,8 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
     sighup und vordergrund (Grund oder None), terminal_geprueft (mit
     --start-pid und Antrieb), sigint (Grund oder None) und signal_geprueft
     (mit --start-pid, auch ohne Antrieb), graph ({'endpunkte': {Thema:
-    (Sender, Empfänger)}, 'knoten': [...]} oder None), graph_fehler,
+    (Sender, Empfänger)}, 'knoten': [...], 'knoten_angaben' und
+    'aktionskunden' wie graph_angaben} oder None), graph_fehler,
     vergleiche (Zeilen) und vergleich_gruende.
     """
     zeilen = [f'Vorprüfung Raumfahrt {"MIT" if antrieb else "OHNE"} Antrieb']
@@ -830,9 +999,24 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
                 besetzt.append(thema)
                 zeilen.append(f'{thema}: Sender {liste(sender)}')
                 gruende.append(f'{thema} sendet schon: ' + ', '.join(sender))
+        # Ein wartendes „ros2 action send_goal“ schickte sein Ziel, sobald Nav2 läuft.
+        kunden = graph.get('aktionskunden')
+        for aktion in AKTIONS_KUNDEN:
+            paar = kunden.get(aktion) if isinstance(kunden, dict) else None
+            if not (isinstance(paar, (tuple, list)) and len(paar) == 2):
+                besetzt.append(aktion)
+                gruende.append(f'Kunden der Aktion {aktion} nicht prüfbar')
+                continue
+            namen = sorted(set(paar[0]) | set(paar[1]))
+            if namen:
+                besetzt.append(aktion)
+                zeilen.append(f'{aktion}: Kunden {", ".join(namen)}')
+                gruende.append(f'die Aktion {aktion} hat schon Kunden: ' + ', '.join(namen)
+                               + ' (ein Ziel ginge an Nav2, sobald es läuft)')
         if not besetzt:
-            zeilen.append('Netz: niemand sendet /map, /cmd_vel*, Raumaufträge, NOT-AUS oder '
-                          'Wiederfinden; niemand empfängt /cmd_vel*')
+            zeilen.append('Netz: niemand sendet /map, /cmd_vel*, Raumaufträge, NOT-AUS, '
+                          f'Wiederfinden, {ZIELTHEMA} oder {STARTLAGE}; niemand empfängt '
+                          '/cmd_vel*; keine Kunden von ' + ', '.join(AKTIONS_KUNDEN))
         knoten = list(graph.get('knoten') or [])
         konflikt = sorted({k for k in knoten if k in KONFLIKT_KNOTEN})
         if konflikt:
@@ -840,8 +1024,10 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
         rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
         if rosapi:
             gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
+        # Ein ros2-Kommando, das sendet, steht bei den anderen (wie rviz).
         andere = sorted({k for k in knoten if k not in KONFLIKT_KNOTEN
-                         and not k.startswith('rosapi') and not ist_beobachter(k)})
+                         and not k.startswith('rosapi')
+                         and not liest_nur(k, graph.get('knoten_angaben'))})
         zeilen.append('Knoten der Raumfahrt im Netz: ' + (', '.join(konflikt) or 'keine')
                       + '; andere: ' + (', '.join(andere) or 'keine'))
 
@@ -885,6 +1071,108 @@ def neueste_fassung(wurzel: Path) -> Optional[str]:
     """NAME/VERSION der neuesten Fassung (Reihenfolge wie karte_ansehen_pruefen --liste)."""
     alle = pruefen.fassungen(wurzel)
     return f'{alle[-1].name}/{alle[-1].version}' if alle else None
+
+
+# ---------------------------------------------------------------------------
+#  Zustand: Ausgabe des laufenden Starts (ohne ROS, nur lesen)
+# ---------------------------------------------------------------------------
+
+def ist_raumfahrt_start(argv: Sequence[str]) -> bool:
+    """ros2 launch mit raumfahrt.launch.py, als Pfad oder in Paketform.
+
+    So sieht start_raumfahrt.sh nach exec aus: python3 …/ros2 launch
+    <Stand>/src/robot_bringup/launch/raumfahrt.launch.py karte:=… antrieb:=….
+    Erkannt nur am Programm (ros2 als erstes oder zweites Wort, dann
+    „launch“) und an den ersten beiden Angaben danach (ohne Optionen und
+    Startargumente „name:=wert“), nie an losen Wörtern.
+    """
+    argv = list(argv)
+    for i in range(min(2, len(argv))):
+        if os.path.basename(argv[i]) == 'ros2' and argv[i + 1:i + 2] == ['launch']:
+            angaben = [t for t in argv[i + 2:] if not t.startswith('-') and ':=' not in t]
+            return any(os.path.basename(t) == RAUMFAHRT_STARTDATEI for t in angaben[:2])
+    return False
+
+
+def raumfahrt_starts(proc: Path = Path('/proc')) -> tuple[list[str], Optional[str]]:
+    """PIDs laufender Starts der Raumfahrt (ist_raumfahrt_start) -> (PIDs, Fehler)."""
+    try:
+        eintraege = sorted((e.name for e in proc.iterdir() if e.name.isdigit()), key=int)
+    except OSError:
+        return [], f'{proc} nicht lesbar'
+    return [pid for pid in eintraege if ist_raumfahrt_start(pruefen._argumente(pid, proc))], None
+
+
+def start_ausgabe(proc: Path, pid: str) -> dict:
+    """Ausgabe eines Starts (Kanal 1) seit dem Start nach Warnungen des Glätters durchsuchen.
+
+    -> {'pid', 'datei' (Ziel von Kanal 1), 'uebernommen' (gefundene Texte aus
+    GLAETTER_UEBERNOMMEN), 'abgelehnt' (gefundene Meldungen aus
+    GLAETTER_ABGELEHNT), 'fehler' (Text oder None)}. Liest nur, und nur eine
+    gewöhnliche Datei: aus einem Terminal oder einer Pipe zu lesen nähme dem
+    Start Ausgabe weg. Gelesen wird ab der letzten Zeile START_ZEILE dieses
+    Starts (ohne --log steht davor die Ausgabe des Skripts), sonst die ganze
+    Datei.
+    """
+    befund = {'pid': pid, 'datei': None, 'uebernommen': [], 'abgelehnt': [], 'fehler': None}
+    kanal = proc / pid / 'fd' / '1'
+    try:
+        befund['datei'] = os.readlink(kanal)
+        art = os.stat(kanal).st_mode
+    except OSError as fehler:
+        befund['fehler'] = (f'Ausgabe des Starts (PID {pid}) nicht lesbar '
+                            f'({type(fehler).__name__})')
+        return befund
+    if not S_ISREG(art):
+        befund['fehler'] = (f'die Ausgabe des Starts (PID {pid}) geht nicht in eine Datei '
+                            f'({kurz(befund["datei"], 60)}; mit --log DATEI starten)')
+        return befund
+    marke = START_ZEILE.format(pid=pid).encode()
+    vorfilter = (b'values set of', b'Invalid ')
+    uebernommen: dict = {}
+    abgelehnt: dict = {}
+    try:
+        nummer = os.open(kanal, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+        with os.fdopen(nummer, 'rb') as datei:
+            if not S_ISREG(os.fstat(datei.fileno()).st_mode):
+                raise OSError('keine gewöhnliche Datei')
+            for roh in datei:
+                if roh.strip() == marke:        # ab hier die Ausgabe dieses Starts
+                    uebernommen.clear()
+                    abgelehnt.clear()
+                    continue
+                if not any(teil in roh for teil in vorfilter):
+                    continue
+                zeile = roh.decode('utf-8', 'replace')
+                for text in GLAETTER_UEBERNOMMEN:
+                    if text in zeile:
+                        uebernommen.setdefault(text, None)
+                for muster in GLAETTER_ABGELEHNT:
+                    treffer = muster.search(zeile)
+                    if treffer:
+                        abgelehnt.setdefault(treffer.group(0), None)
+    except OSError as fehler:
+        befund['fehler'] = (f'Ausgabe des Starts (PID {pid}, {kurz(befund["datei"], 60)}) nicht '
+                            f'lesbar ({type(fehler).__name__})')
+        return befund
+    befund['uebernommen'] = list(uebernommen)
+    befund['abgelehnt'] = list(abgelehnt)
+    return befund
+
+
+def glaetter_protokoll(proc: Path = Path('/proc')) -> dict:
+    """Ausgabe der laufenden Raumfahrt nach abgelehnten Werten des Glätters durchsuchen.
+
+    -> {'starts': [start_ausgabe je laufendem Start], 'fehler': Text oder
+    None}; 'fehler', wenn /proc nicht lesbar ist oder kein Start läuft. Nur
+    lesen (GLAETTER_UEBERNOMMEN: Nav2 Humble übernimmt einen abgelehnten Wert
+    mit falschem Vorzeichen trotzdem, get_parameters zeigt ihn nicht).
+    """
+    pids, fehler = raumfahrt_starts(proc)
+    if fehler is None and not pids:
+        fehler = (f'kein laufender Start der Raumfahrt gefunden (ros2 launch … '
+                  f'{RAUMFAHRT_STARTDATEI})')
+    return {'starts': [start_ausgabe(proc, pid) for pid in pids], 'fehler': fehler}
 
 
 # ---------------------------------------------------------------------------
@@ -1159,18 +1447,43 @@ def nav2_profil(finder: Optional[Callable[[str], Optional[str]]] = None) -> Path
     return NAV2_PROFIL
 
 
-def rueckwaerts_aus_profil(dateien: Sequence[Path] = (NAV2_PROFIL, NAV2_UEBERLAGE)
-                           ) -> tuple[Optional[float], Optional[str]]:
-    """min_velocity[0] des velocity_smoother im Produkt -> (Wert, Fehler).
+def _endliche_zahl(wert) -> Optional[float]:
+    """Endliche Zahl (kein Wahrheitswert) als float, sonst None."""
+    if isinstance(wert, bool) or not isinstance(wert, (int, float)) or not math.isfinite(wert):
+        return None
+    return float(wert)
+
+
+def glaetter_wert(name: str, wert):
+    """Ein Wert des velocity_smoother: drei endliche Zahlen (GLAETTER_LISTEN), eine
+    Zahl (GLAETTER_ZAHLEN) oder ein Text (GLAETTER_TEXTE).
+
+    -> Liste, float bzw. Text, None wenn nicht lesbar (fail closed). Nav2
+    nimmt zur Laufzeit nur Listen mit genau drei Werten an.
+    """
+    if name in GLAETTER_TEXTE:
+        return wert if isinstance(wert, str) and wert else None
+    if name in GLAETTER_LISTEN:
+        if not isinstance(wert, (list, tuple)) or len(wert) != len(GLAETTER_ACHSEN):
+            return None
+        werte = [_endliche_zahl(v) for v in wert]
+        return None if None in werte else werte
+    return _endliche_zahl(wert)
+
+
+def glaetter_aus_profil(dateien: Sequence[Path] = (NAV2_PROFIL, NAV2_UEBERLAGE)
+                        ) -> tuple[Optional[dict], Optional[str]]:
+    """Werte des velocity_smoother im Produkt (GLAETTER_PARAMETER) -> (Werte, Fehler).
 
     Wie Nav2 die Dateien lädt (Realprofil, darüber nav2_raumfahrt.yaml;
-    spätere gewinnen). 0,0 heißt: nie rückwärts.
+    spätere gewinnen je Parameter). Fehlt ein Wert oder ist er nicht lesbar:
+    (None, Fehler).
     """
     try:
         import yaml
     except ImportError:
         return None, 'PyYAML fehlt'
-    wert = None
+    werte: dict = {}
     for datei in dateien:
         try:
             daten = yaml.safe_load(Path(datei).read_text(encoding='utf-8'))
@@ -1178,17 +1491,18 @@ def rueckwaerts_aus_profil(dateien: Sequence[Path] = (NAV2_PROFIL, NAV2_UEBERLAG
             return None, f'{Path(datei).name}: {type(fehler).__name__}'
         knoten = daten.get(GLAETTER) if isinstance(daten, dict) else None
         p = knoten.get('ros__parameters') if isinstance(knoten, dict) else None
-        if not isinstance(p, dict) or 'min_velocity' not in p:
+        if not isinstance(p, dict):
             continue
-        liste = p['min_velocity']
-        erstes = liste[0] if isinstance(liste, list) and liste else None
-        if (isinstance(erstes, bool) or not isinstance(erstes, (int, float))
-                or not math.isfinite(erstes)):
-            return None, f'{Path(datei).name}: min_velocity nicht lesbar'
-        wert = float(erstes)
-    if wert is None:
-        return None, 'min_velocity des velocity_smoother fehlt im Realprofil'
-    return wert, None
+        for name in GLAETTER_PARAMETER:
+            if name in p:
+                wert = glaetter_wert(name, p[name])
+                if wert is None:
+                    return None, f'{Path(datei).name}: {name} nicht lesbar'
+                werte[name] = wert
+    fehlt = [name for name in GLAETTER_PARAMETER if name not in werte]
+    if fehlt:
+        return None, f'{", ".join(fehlt)} des {GLAETTER} fehlt im Realprofil'
+    return werte, None
 
 
 def _app_listen(datei: Path, namen: Sequence[str]
@@ -1293,12 +1607,14 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
     """Knoten anderer Starts und rosapi (immer ein Grund), dazu die Erlaubnisliste.
 
     Erlaubt sind nur die Knoten der Raumfahrt (Basis, Kern, App-Dienste),
-    ihre Nebenknoten und mitlesende Werkzeuge (ist_bekannter_knoten). Jeder
-    andere Knoten könnte Ziele oder Fahrbefehle senden: mit Antrieb ein
-    Grund, ohne Antrieb ein deutlicher Hinweis. So zeigt die Prüfung ohne
-    Antrieb die echte Knotenliste, ohne zu sperren.
+    ihre Nebenknoten und mitlesende Werkzeuge (ist_bekannter_knoten; ein
+    ros2-Kommando nur, wenn es nachweislich nur liest). Jeder andere Knoten
+    könnte Ziele oder Fahrbefehle senden: mit Antrieb ein Grund, ohne Antrieb
+    ein deutlicher Hinweis. So zeigt die Prüfung ohne Antrieb die echte
+    Knotenliste, ohne zu sperren.
     """
     knoten = list(b.get('knoten') or [])
+    angaben = b.get('knoten_angaben')
     fremd = sorted({k for k in knoten if k in KONFLIKT_KNOTEN and k not in RAUMFAHRT_KNOTEN})
     rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
     zeilen.append('Fremde Starts im Netz: ' + (', '.join(fremd + rosapi) or 'keine'))
@@ -1306,21 +1622,61 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
         gruende.append('Knoten eines anderen Starts laufen im Netz: ' + ', '.join(fremd))
     if rosapi:
         gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
-    unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k)
+    unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k, angaben)
                         and k not in fremd and k not in rosapi})
+    # Bei ros2-Kommandos steht dabei, warum sie nicht nur lesen.
+    benannt = [k + (f' (ros2-Kommando: {ros2cli_grund(k, angaben)})' if k.startswith(ROS2CLI)
+                    else '') for k in unbekannt]
     zeilen.append('Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): '
-                  + (', '.join(unbekannt) or 'keine'))
+                  + (', '.join(benannt) or 'keine'))
     if not unbekannt:
         return
     if mit_antrieb:
-        gruende.append('unbekannte Knoten im Netz: ' + ', '.join(unbekannt) + ' – mit Antrieb '
+        gruende.append('unbekannte Knoten im Netz: ' + ', '.join(benannt) + ' – mit Antrieb '
                        'nur Knoten der Raumfahrt und mitlesende Werkzeuge (ein fremder Knoten '
                        'könnte Ziele oder Fahrbefehle senden)')
     else:
-        hinweise.append('HINWEIS: unbekannte Knoten im Netz: ' + ', '.join(unbekannt) + ' – '
+        hinweise.append('HINWEIS: unbekannte Knoten im Netz: ' + ', '.join(benannt) + ' – '
                         'ohne Antrieb nur ein Hinweis, mit Antrieb NICHT BEREIT. Gehören sie zur '
                         'Raumfahrt, in raumfahrt_pruefen.py (NEBENKNOTEN) aufnehmen; sonst den '
                         'fremden Start beenden.')
+
+
+def _ziele(b: dict, zeilen: list, gruende: list) -> None:
+    """Wer Nav2 ein Ziel oder eine Lage geben kann: /goal_pose, /initialpose, Aktionskunden.
+
+    Niemand sendet /goal_pose; /initialpose nur global_scan_localizer; Kunden
+    der Aktionen genau wie in AKTIONS_KUNDEN (Abonnenten von Feedback und
+    Status). Ein fremder Kunde von /navigate_to_pose könnte die Raumfahrt des
+    mission_manager ablösen: bt_navigator führe dann dessen Ziel an.
+    """
+    endpunkte = b.get('endpunkte') or {}
+    ziel = sorted(endpunkte.get(ZIELTHEMA, ([], []))[0])
+    lage = sorted(endpunkte.get(STARTLAGE, ([], []))[0])
+    teile = [f'{ZIELTHEMA} Sender {liste(ziel)}', f'{STARTLAGE} Sender {liste(lage)}']
+    if ziel:
+        gruende.append(f'{ZIELTHEMA} sendet: ' + ', '.join(ziel) + ' – bt_navigator führte '
+                       'jedes Ziel darauf aus, auch mitten in einer Raumfahrt (niemand darf es '
+                       'senden)')
+    fremde_lage = [s for s in lage if s not in STARTLAGE_SENDER]
+    if fremde_lage or len(lage) > len(set(lage)):
+        gruende.append(f'{STARTLAGE} sollte nur {liste(STARTLAGE_SENDER)} senden, senden: '
+                       + liste(lage) + ' – AMCL übernähme jede Lage darauf')
+    kunden = b.get('aktionskunden')
+    for aktion, soll in AKTIONS_KUNDEN.items():
+        paar = kunden.get(aktion) if isinstance(kunden, dict) else None
+        if not (isinstance(paar, (tuple, list)) and len(paar) == 2):
+            teile.append(f'Kunden von {aktion} nicht lesbar')
+            gruende.append(f'Kunden der Aktion {aktion} nicht lesbar')
+            continue
+        rueck, status = sorted(paar[0]), sorted(paar[1])
+        da = rueck if rueck == status else sorted(set(rueck) | set(status))
+        teile.append(f'Kunden von {aktion} {liste(da)}')
+        if rueck != sorted(soll) or status != sorted(soll):
+            gruende.append(f'Kunden der Aktion {aktion} sollten '
+                           + (f'genau {", ".join(soll)} sein' if soll else 'keine sein')
+                           + f', da: {liste(da)} – ein fremder Kunde gäbe Nav2 ein anderes Ziel')
+    zeilen.append('Ziele an Nav2: ' + '; '.join(teile))
 
 
 def _odometrie(b: dict, zeilen: list, gruende: list) -> None:
@@ -1683,40 +2039,206 @@ def _monitor(b: dict, zeilen: list, gruende: list) -> tuple[list, int]:
     return polygon, grenze
 
 
-def _erster_wert(p, name) -> Optional[float]:
-    """Erster Eintrag einer Zahlenliste aus get_parameters (x-Richtung), sonst None."""
-    werte = p.get(name) if isinstance(p, dict) else None
-    erstes = werte[0] if isinstance(werte, list) and werte else None
-    if isinstance(erstes, bool) or not isinstance(erstes, (int, float)) \
-            or not math.isfinite(erstes):
-        return None
-    return float(erstes)
+def _glaetter_gegen_produkt(live: dict, soll: dict) -> list[str]:
+    """Abweichungen des laufenden velocity_smoother vom Produkt (je Wert und Achse).
+
+    Erlaubt ist nur, was gleich oder vorsichtiger ist, der Takt
+    (smoothing_frequency) nur genau wie im Produkt (GLAETTER, Kopf).
+    ``live`` und ``soll`` enthalten nur lesbare Werte (glaetter_wert).
+    """
+    eps = 1e-9
+    gruende = []
+    for i, achse in enumerate(GLAETTER_ACHSEN):
+        if 'max_velocity' in live and 'max_velocity' in soll:
+            wert, grenze = live['max_velocity'][i], soll['max_velocity'][i]
+            # x über 0,12 m/s meldet die feste Grenze des Haltebereichs (_tempo)
+            if wert > grenze + eps and not (i == 0 and wert > HALT_TEMPO_MPS + eps):
+                gruende.append(f'{GLAETTER}: max_velocity ({achse}) {zahl(wert)} statt höchstens '
+                               f'{zahl(grenze)} wie im Produkt – schneller als vorgesehen')
+        if 'min_velocity' in live and 'min_velocity' in soll:
+            wert, grenze = live['min_velocity'][i], soll['min_velocity'][i]
+            if wert < grenze - eps and i == 0:
+                gruende.append(f'{GLAETTER} erlaubt rückwärts bis {zahl(-wert)} m/s, das Produkt '
+                               + ('nie (min_velocity 0)' if grenze >= 0.0
+                                  else f'höchstens {zahl(-grenze)} m/s')
+                               + ' – hinten hält nichts an')
+            elif wert < grenze - eps:
+                gruende.append(f'{GLAETTER}: min_velocity ({achse}) {zahl(wert)} statt mindestens '
+                               f'{zahl(grenze)} wie im Produkt – schneller als vorgesehen')
+        # Falsches Vorzeichen: Nav2 Humble lehnt es zur Laufzeit ab, übernimmt es aber
+        # (GLAETTER_UEBERNOMMEN); get_parameters zeigt es nur bei einem anderen Nav2.
+        if 'max_accel' in live and 'max_accel' in soll:
+            wert, grenze = live['max_accel'][i], soll['max_accel'][i]
+            if wert < 0.0:
+                gruende.append(f'{GLAETTER}: max_accel ({achse}) {zahl(wert)} unter 0 – mit '
+                               'falschem Vorzeichen gibt der Glätter auch bei einem Nullbefehl '
+                               'Fahrt aus')
+            elif wert > grenze + eps:
+                gruende.append(f'{GLAETTER}: max_accel ({achse}) {zahl(wert)} statt höchstens '
+                               f'{zahl(grenze)} wie im Produkt – zieht stärker an als vorgesehen')
+        if 'max_decel' in live and 'max_decel' in soll:
+            wert, grenze = live['max_decel'][i], soll['max_decel'][i]
+            if wert > 0.0:
+                gruende.append(f'{GLAETTER}: max_decel ({achse}) {zahl(wert)} über 0 – mit '
+                               'falschem Vorzeichen gibt der Glätter auch bei einem Nullbefehl '
+                               'Fahrt aus')
+            elif wert > grenze + eps:
+                gruende.append(f'{GLAETTER}: max_decel ({achse}) {zahl(wert)} statt höchstens '
+                               f'{zahl(grenze)} wie im Produkt – bremst schwächer: Nach dem '
+                               'NOT-AUS der App (das Fahrtor gibt null) stünde Amadeus später')
+    if 'smoothing_frequency' in live and 'smoothing_frequency' in soll:
+        wert, grenze = live['smoothing_frequency'], soll['smoothing_frequency']
+        if abs(wert - grenze) > TAKT_TOLERANZ_HZ:
+            gruende.append(f'{GLAETTER}: smoothing_frequency {zahl_genau(wert)} Hz statt genau '
+                           f'{zahl_genau(grenze)} Hz wie im Produkt – '
+                           + ('jeder Halt, auch nach dem NOT-AUS der App, käme später an'
+                              if wert < grenze else
+                              'Nav2 Humble stellt den Takt auf ganze Millisekunden '
+                              '(int(1000/f)), begrenzt je Takt aber mit max_accel/f: Der Glätter '
+                              'kann stärker anziehen als vorgesehen (über 1000 Hz ohne Pause)'))
+    if 'velocity_timeout' in live and 'velocity_timeout' in soll:
+        wert, grenze = live['velocity_timeout'], soll['velocity_timeout']
+        if wert > grenze + eps:
+            gruende.append(f'{GLAETTER}: velocity_timeout {zahl(wert)} s statt höchstens '
+                           f'{zahl(grenze)} s wie im Produkt – bleiben Befehle aus, hielte '
+                           'Amadeus später an')
+    if 'feedback' in live and 'feedback' in soll and live['feedback'] != soll['feedback']:
+        gruende.append(f'{GLAETTER}: feedback {kurz(live["feedback"], 30)} statt '
+                       f'{kurz(soll["feedback"], 30)} wie im Produkt – mit CLOSED_LOOP folgt die '
+                       'Ausgabe der Odometrie, nur der Befehl bliebe begrenzt')
+    return gruende
 
 
 def _tempo(b: dict, zeilen: list, gruende: list) -> None:
-    """Tempo des velocity_smoother (zur Laufzeit änderbar) gegen Haltebereich und Produkt."""
+    """Einstellung des velocity_smoother (zur Laufzeit änderbar) gegen Haltebereich und Produkt.
+
+    Eine Zeile ohne Koordinaten. Gründe: ein Wert nicht lesbar (live oder
+    im Produkt), vorwärts über 0,12 m/s (StopVorne), ein Nullbefehl, der
+    nicht null bleibt, jede Abweichung vom Produkt, die nicht vorsichtiger ist.
+    """
     p = b.get('glaetter_parameter')
-    vorwaerts, rueckwaerts = _erster_wert(p, 'max_velocity'), _erster_wert(p, 'min_velocity')
-    if vorwaerts is None or rueckwaerts is None:
-        zeilen.append(f'Tempo ({GLAETTER}): nicht lesbar')
-        gruende.append(f'Tempo des {GLAETTER} nicht lesbar (max_velocity, min_velocity)')
-        return
-    zeilen.append(f'Tempo ({GLAETTER}): vorwärts höchstens {zahl(vorwaerts)} m/s, '
-                  + ('rückwärts nie' if rueckwaerts >= 0.0
-                     else f'rückwärts bis {zahl(-rueckwaerts)} m/s')
-                  + f' (StopVorne ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen)')
-    if vorwaerts > HALT_TEMPO_MPS + 1e-9:
-        gruende.append(f'{GLAETTER} fährt bis {zahl(vorwaerts)} m/s vorwärts; StopVorne (0,12 m '
-                       f'tief) ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen '
-                       '(kollisionsmonitor_raumfahrt.yaml)')
-    soll, fehler = b.get('glaetter_soll') or (None, 'nicht gelesen')
+    live = {}
+    for name in GLAETTER_PARAMETER:
+        wert = glaetter_wert(name, p.get(name)) if isinstance(p, dict) else None
+        if wert is not None:
+            live[name] = wert
+    unlesbar = [name for name in GLAETTER_PARAMETER if name not in live]
+    soll, soll_fehler = b.get('glaetter_soll') or (None, 'nicht gelesen')
+    if isinstance(soll, dict):
+        soll = {name: glaetter_wert(name, soll.get(name)) for name in GLAETTER_PARAMETER}
+        if None in soll.values():
+            soll_fehler = 'unvollständig'
+            soll = None
+    else:
+        soll = None
+    abweichung = []
+    if unlesbar:
+        abweichung.append(f'Tempo des {GLAETTER} nicht lesbar ({", ".join(unlesbar)})')
     if soll is None:
-        gruende.append(f'Rückwärtsgrenze des Produkts nicht lesbar ({kurz(fehler, 80)})')
-    elif rueckwaerts < soll - 1e-9:
-        gruende.append(f'{GLAETTER} erlaubt rückwärts bis {zahl(-rueckwaerts)} m/s, das Produkt '
-                       + ('nie (min_velocity 0)' if soll >= 0.0
-                          else f'höchstens {zahl(-soll)} m/s')
-                       + ' – hinten hält nichts an')
+        abweichung.append(f'Grenzen des Produkts für den {GLAETTER} nicht lesbar '
+                          f'({kurz(soll_fehler, 80)})')
+    vorwaerts = live['max_velocity'][0] if 'max_velocity' in live else None
+    if vorwaerts is not None and vorwaerts > HALT_TEMPO_MPS + 1e-9:
+        abweichung.append(f'{GLAETTER} fährt bis {zahl(vorwaerts)} m/s vorwärts; StopVorne (0,12 '
+                          f'm tief) ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen '
+                          '(kollisionsmonitor_raumfahrt.yaml)')
+    # Der Glätter begrenzt jeden Befehl auf [min_velocity, max_velocity], auch die Null.
+    for i, achse in enumerate(GLAETTER_ACHSEN):
+        unten = live['min_velocity'][i] if 'min_velocity' in live else None
+        oben = live['max_velocity'][i] if 'max_velocity' in live else None
+        if (unten is not None and unten > 0.0) or (oben is not None and oben < 0.0):
+            abweichung.append(f'{GLAETTER}: Grenzen ({achse}) schließen 0 aus (min_velocity '
+                              f'{zahl(unten) if unten is not None else "?"}, max_velocity '
+                              f'{zahl(oben) if oben is not None else "?"}) – auch der Nullbefehl '
+                              'des Fahrtors (NOT-AUS) würde zu Fahrt')
+    if soll is not None:
+        abweichung.extend(_glaetter_gegen_produkt(live, soll))
+    teile = []
+    if 'max_velocity' in live and 'min_velocity' in live:
+        rueck = live['min_velocity'][0]
+        teile.append(f'vorwärts höchstens {zahl(live["max_velocity"][0])} m/s, '
+                     + ('rückwärts nie' if rueck >= 0.0 else f'rückwärts bis {zahl(-rueck)} m/s')
+                     + ', drehen höchstens '
+                     + zahl(max(live['max_velocity'][2], -live['min_velocity'][2])) + ' rad/s')
+    if 'max_decel' in live:
+        teile.append(f'bremst mit {zahl(-live["max_decel"][0])} m/s²')
+    if 'smoothing_frequency' in live:
+        teile.append(f'{zahl(live["smoothing_frequency"], 0)} Hz')
+    if 'feedback' in live:
+        teile.append(kurz(live['feedback'], 30))
+    if 'velocity_timeout' in live:
+        teile.append(f'ohne Befehl Halt nach {zahl(live["velocity_timeout"])} s')
+    if unlesbar:
+        teile.append('nicht lesbar: ' + ', '.join(unlesbar))
+    zeilen.append(f'Tempo ({GLAETTER}): ' + ', '.join(teile) + ' – '
+                  + ('Produkt nicht lesbar' if soll is None else
+                     'nicht vollständig prüfbar' if unlesbar else
+                     'ABWEICHEND vom Produkt' if abweichung else
+                     f'alle {len(GLAETTER_LISTEN) * len(GLAETTER_ACHSEN) + len(GLAETTER_ZAHLEN)}'
+                     f' Werte und {", ".join(GLAETTER_TEXTE)} wie im Produkt oder vorsichtiger')
+                  + f' (StopVorne ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen)')
+    gruende.extend(abweichung)
+
+
+def _erster_satz(meldung: str) -> str:
+    """Bis zum ersten „!“ (Warnungen des Glätters), sonst die ganze Meldung."""
+    return meldung.split('!', 1)[0] + '!' if '!' in meldung else meldung
+
+
+def _glaetter_ausgabe(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
+                      hinweise: list) -> None:
+    """Abgelehnte Änderungen am velocity_smoother in der Ausgabe des Starts.
+
+    ``b['glaetter_protokoll']`` aus glaetter_protokoll. Gefunden: immer ein
+    Grund, nur ein Neustart hilft (Nav2 Humble übernimmt einen abgelehnten
+    Wert mit falschem Vorzeichen intern, get_parameters zeigt weiter den
+    alten). Nicht prüfbar (kein Start gefunden, Ausgabe nicht in einer Datei
+    oder nicht lesbar): mit Antrieb ein Grund, ohne Antrieb ein Hinweis.
+    """
+    p = b.get('glaetter_protokoll')
+    if not isinstance(p, dict):
+        p = {'starts': [], 'fehler': 'nicht gelesen'}
+    starts = [s for s in p.get('starts') or [] if isinstance(s, dict)]
+    fehler = (([str(p['fehler'])] if p.get('fehler') else [])
+              + [str(s['fehler']) for s in starts if s.get('fehler')])
+    if not starts and not fehler:
+        fehler = ['kein laufender Start der Raumfahrt gefunden']
+    uebernommen = list(dict.fromkeys(m for s in starts for m in s.get('uebernommen') or []))
+    abgelehnt = list(dict.fromkeys(m for s in starts for m in s.get('abgelehnt') or []))
+    dateien = ', '.join(dict.fromkeys(kurz(s['datei'], 80) for s in starts
+                                      if s.get('datei') and not s.get('fehler'))) or '?'
+
+    def zitat(meldungen):
+        return ', '.join(f'„{kurz(_erster_satz(m), 70)}“' for m in meldungen)
+    if uebernommen:
+        gruende.append(f'Nav2 hat einen abgelehnten Grenzwert des Glätters intern übernommen '
+                       f'({zitat(uebernommen)} in der Ausgabe des Starts {dateien}: '
+                       'get_parameters zeigt weiter den alten Wert, mit falschem Vorzeichen gibt '
+                       'der Glätter auch bei einem Nullbefehl Fahrt aus) – Start mit einem '
+                       'SIGINT beenden und neu starten')
+    if abgelehnt:
+        gruende.append(f'Nav2 hat eine Änderung am Glätter abgelehnt ({zitat(abgelehnt)} in der '
+                       f'Ausgabe des Starts {dateien}: Werte derselben Anfrage kann der Glätter '
+                       'intern übernommen haben, get_parameters zeigt sie nicht) – Start mit '
+                       'einem SIGINT beenden und neu starten')
+    if uebernommen or abgelehnt:
+        zeilen.append(f'Ausgabe des Starts ({dateien}): Nav2 hat Änderungen am Glätter '
+                      f'abgelehnt: {zitat(uebernommen + abgelehnt)}')
+    elif not fehler:
+        zeilen.append(f'Ausgabe des Starts ({dateien}): seit dem Start keine abgelehnte Änderung '
+                      'am Glätter')
+    if not fehler:
+        return
+    warum = '; '.join(fehler)
+    zeilen.append(f'Ausgabe des Starts (abgelehnte Werte des Glätters): nicht prüfbar ({warum})')
+    folge = ('ob Nav2 einen abgelehnten Grenzwert des Glätters intern übernommen hat, ist nicht '
+             'nachweisbar (get_parameters zeigt ihn nicht)')
+    if mit_antrieb:
+        gruende.append(f'Ausgabe des Starts nicht prüfbar ({warum}) – {folge}; mit Antrieb nur '
+                       'mit lesbarer Ausgabe (start_raumfahrt.sh --log DATEI)')
+    else:
+        hinweise.append(f'HINWEIS: Ausgabe des Starts nicht prüfbar ({warum}) – {folge}; ohne '
+                        'Antrieb nur ein Hinweis, mit Antrieb NICHT BEREIT.')
 
 
 def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
@@ -1891,26 +2413,32 @@ def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list) -> N
 def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, list[str]]:
     """Beobachtung -> (bereit, Zeilen ohne Koordinaten); letzte Zeile BEREIT/NICHT BEREIT.
 
-    ``b`` (aus beobachte): sekunden, knoten, odom_anzahl/odom_alter_s, hwt/
+    ``b`` (aus beobachte): sekunden, knoten, knoten_angaben und
+    aktionskunden (graph_angaben), odom_anzahl/odom_alter_s, hwt/
     hwt_alter_s, lok_bereit/lok_bereit_alter_s, lok_status, pose_anzahl/
     pose_alter_s, lage (Rahmen, x, y; nur gerechnet), kartenstatus/raumstatus
     (JSON-Text) mit *_alter_s, karte (breite, hoehe, raster, ursprung, daten,
     fingerprint), estop/estop_alter_s, endpunkte {Thema: (Sender,
     Empfänger)}, lebenszyklus {Knoten: Zustand}, monitor_parameter,
     monitor_schalter ({Name: Wert oder NICHT_DEKLARIERT}; fehlt ein Name,
-    kam keine Antwort), glaetter_parameter, glaetter_soll (min_velocity des
-    Produkts, Fehler), tor_parameter, app_parameter, app_soll und
-    app_soll_lesen (Themen, Fehler), fussabdruck (Polygon, Fehler),
-    scan/scan_alter_s, laser_tf/laser_tf_fehler, mission/mission_alter_s.
+    kam keine Antwort), glaetter_parameter, glaetter_soll (Werte des
+    Produkts, Fehler; glaetter_aus_profil), glaetter_protokoll (Ausgabe des
+    Starts; glaetter_protokoll), tor_parameter, app_parameter,
+    app_soll und app_soll_lesen (Themen, Fehler), fussabdruck (Polygon,
+    Fehler), scan/scan_alter_s, laser_tf/laser_tf_fehler,
+    mission/mission_alter_s.
     ``erwartet``: True/False verlangt den Modus, None nimmt den aus dem Netz.
-    Hinweise (unbekannte Knoten ohne Antrieb) stehen vor der letzten Zeile.
+    Hinweise (ohne Antrieb: unbekannte Knoten, nicht lesbare Ausgabe des
+    Starts) stehen vor der letzten Zeile.
     """
     zeilen = [f'Zustand Raumfahrt ({zahl(float(b.get("sekunden") or 0.0), 1)} s beobachtet)']
     gruende: list[str] = []
     hinweise: list[str] = []
     antrieb = _modus(b, erwartet, zeilen, gruende)
-    # Mit Antrieb (verlangt oder laut Netz) sperrt jeder unbekannte Knoten.
-    _fremde_knoten(b, erwartet is True or antrieb is True, zeilen, gruende, hinweise)
+    # Mit Antrieb (verlangt oder laut Netz) sperrt jeder unbekannte Knoten und
+    # eine nicht lesbare Ausgabe des Starts.
+    mit_antrieb = erwartet is True or antrieb is True
+    _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise)
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende)
@@ -1922,9 +2450,11 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     _startplatz(b, zeilen, gruende)
     _notaus(b, zeilen, gruende)
     _quellen(b, zeilen, gruende)
+    _ziele(b, zeilen, gruende)
     _app(b, zeilen, gruende)
     polygon, grenze = _monitor(b, zeilen, gruende)
     _tempo(b, zeilen, gruende)
+    _glaetter_ausgabe(b, mit_antrieb, zeilen, gruende, hinweise)
     _laser(b, polygon, grenze, zeilen, gruende)
     _fahrbefehle(b, antrieb, zeilen, gruende)
     _tor(b, antrieb, zeilen, gruende)
@@ -2065,6 +2595,48 @@ def _dienste(rclpy, knoten, anfragen: dict, frist_s: float) -> dict:
             knoten.destroy_client(kunde)
 
 
+def graph_angaben(knoten, eigen: str) -> tuple[dict, dict]:
+    """Aus dem Graphen (nur lesen): (Angaben je ros2-Kommando, Kunden je Aktion).
+
+    Angaben: {Knoten „_ros2cli_…“: {'sendet': Themen ohne STANDARD_SENDER,
+    'aktionen': Aktionen, deren Kunde er ist (Abonnement oder Dienst unter
+    …/_action/), 'dienste': gerufene Dienste außer lesenden} oder None, wenn
+    nicht lesbar (etwa gerade beendet)}. Kunden: {Aktion: (Abonnenten von
+    …/_action/feedback, von …/_action/status)}, wie rcl_action Kunden erkennt.
+    Mit den Aufrufen des Graphen, die rclpy auch in Humble hat.
+    """
+    angaben: dict = {}
+    for name, namensraum in knoten.get_node_names_and_namespaces():
+        if name == eigen or not name.startswith(ROS2CLI):
+            continue
+        try:
+            sendet = {t for t, _ in knoten.get_publisher_names_and_types_by_node(name, namensraum)}
+            liest = {t for t, _ in
+                     knoten.get_subscriber_names_and_types_by_node(name, namensraum)}
+            ruft = {d for d, _ in knoten.get_client_names_and_types_by_node(name, namensraum)}
+        except Exception:  # noqa: BLE001 - verschwunden oder nicht lesbar: nicht nachweisbar
+            angaben[name] = None
+            continue
+        neu = {'sendet': sorted(sendet - set(STANDARD_SENDER)),
+               'aktionen': sorted({t.split(AKTION_TEIL)[0] for t in liest | ruft
+                                   if AKTION_TEIL in t}),
+               'dienste': sorted(d for d in ruft
+                                 if AKTION_TEIL not in d and not d.endswith(LESENDE_DIENSTE))}
+        if name in angaben:                # gleicher Name in zwei Namensräumen: beide zählen
+            if angaben[name] is None:
+                continue
+            neu = {k: sorted(set(neu[k]) | set(angaben[name][k])) for k in neu}
+        angaben[name] = neu
+
+    def namen(thema):
+        return [i.node_name for i in knoten.get_subscriptions_info_by_topic(thema)
+                if i.node_name != eigen]
+    kunden = {aktion: (namen(aktion + AKTION_TEIL + 'feedback'),
+                       namen(aktion + AKTION_TEIL + 'status'))
+              for aktion in AKTIONS_KUNDEN}
+    return angaben, kunden
+
+
 def graph_kennenlernen(sekunden: float) -> dict:
     """Den Graphen der Domäne kennenlernen, bevor die Raumfahrt startet (nur lesen)."""
     import rclpy
@@ -2085,8 +2657,10 @@ def graph_kennenlernen(sekunden: float) -> dict:
         endpunkte = {t: (namen(knoten.get_publishers_info_by_topic(t)),
                          namen(knoten.get_subscriptions_info_by_topic(t)))
                      for t in sorted(pruefen_themen)}
+        angaben, kunden = graph_angaben(knoten, eigen)
         return {'endpunkte': endpunkte,
-                'knoten': [n for n in knoten.get_node_names() if n != eigen]}
+                'knoten': [n for n in knoten.get_node_names() if n != eigen],
+                'knoten_angaben': angaben, 'aktionskunden': kunden}
     finally:
         knoten.destroy_node()
         rclpy.shutdown()
@@ -2198,8 +2772,9 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                              namen(knoten.get_subscriptions_info_by_topic(t)))
                          for t in sorted({t for t in themen if t.startswith(FAHRBEFEHL_PRAEFIX)}
                                          | set(ERWARTETE_SENDER) | set(STATUS_QUELLEN)
-                                         | {NOTAUS, NOTAUS_ANFORDERUNG})}
+                                         | {NOTAUS, NOTAUS_ANFORDERUNG, ZIELTHEMA, STARTLAGE})}
             alle_knoten = [n for n in knoten.get_node_names() if n != eigen]
+            knoten_angaben, aktionskunden = graph_angaben(knoten, eigen)
 
             laser_tf, tf_fehler = None, None
             scan_msg = letzte.get('scan', (None, None))[1]
@@ -2257,6 +2832,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
             return {
                 'sekunden': sekunden,
                 'knoten': alle_knoten,
+                'knoten_angaben': knoten_angaben, 'aktionskunden': aktionskunden,
                 'odom_anzahl': anzahl['odom'], 'odom_alter_s': alter('odom'),
                 'hwt': wert('hwt'), 'hwt_alter_s': alter('hwt'),
                 'lok_bereit': wert('lok_bereit'), 'lok_bereit_alter_s': alter('lok_bereit'),
@@ -2281,7 +2857,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                     else set(antworten[('namen', MONITOR)].result.names)),
                 'glaetter_parameter': _parameter(GLAETTER_PARAMETER,
                                                  antworten.get(('parameter', GLAETTER))),
-                'glaetter_soll': rueckwaerts_aus_profil((nav2_profil(), NAV2_UEBERLAGE)),
+                'glaetter_soll': glaetter_aus_profil((nav2_profil(), NAV2_UEBERLAGE)),
                 'tor_parameter': _parameter(TOR_PARAMETER, antworten.get(('parameter', 'tor'))),
                 'app_parameter': _parameter(APP_PARAMETER, antworten.get(('parameter', 'app'))),
                 'app_soll': app_sendeliste(),
@@ -2396,6 +2972,8 @@ def main(argv=None) -> int:
     except ImportError as fehler:
         print(f'NICHT BEREIT: ROS-Umgebung nicht geladen ({kurz(fehler, 100)})')
         return NICHT_BEREIT
+    # Nach dem Sammeln: die Ausgabe des Starts bis jetzt (nur lesen)
+    beobachtung['glaetter_protokoll'] = glaetter_protokoll(a.proc)
     for zeile in beobachtung.get('vorab') or []:
         print(zeile)
     bereit, zeilen = bewerte_zustand(beobachtung, erwartet)

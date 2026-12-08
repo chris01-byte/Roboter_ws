@@ -8,13 +8,18 @@ Geräten, Auftrag, Terminal und Netz, und das echte Startskript mit gespielten
 
 Mit ROS nur auf ausdrücklichen Wunsch (``RAUMFAHRT_ROS_TEST=1``, eigene
 Domäne ``RAUMFAHRT_TEST_DOMAENE``, Vorgabe 82, nur lokal): ein gespielter
-Start der Raumfahrt (alle Knotennamen, Themen, Dienste und Parameter) und
-das echte Werkzeug dagegen, auch das einmalige „list“ an den gespielten
-Kartenspeicher. Kein Gerät, kein Antrieb, keine Fahrbefehle. Hier so
-gelaufen: ``RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=92 unshare --pid
---fork --mount-proc python3 -m pytest tools/kartierung/test_raumfahrt_pruefen.py``.
+Start der Raumfahrt (alle Knotennamen, Themen, Dienste, Parameter und Kunden
+der Aktion) und das echte Werkzeug dagegen, auch das einmalige „list“ an den
+gespielten Kartenspeicher und gespielte ros2-Kommandos (lesend, sendend,
+ros2 param get und set). Der gespielte Start läuft für /proc wie „ros2
+launch …/raumfahrt.launch.py“, seine Ausgabe geht in eine Datei; sein Glätter
+lehnt ein falsches Vorzeichen ab wie Nav2 Humble (Warnung in der Ausgabe).
+Kein Gerät, kein Antrieb, keine Fahrbefehle. Hier so gelaufen:
+``RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=216 ROS_LOCALHOST_ONLY=1 unshare
+--pid --fork --mount-proc python3 -m pytest tools/kartierung/test_raumfahrt_pruefen.py``.
 """
 from array import array
+import copy
 import json
 import math
 import os
@@ -53,6 +58,32 @@ LAGE = (12.3456, 21.6789)
 ENGE_LAGE = (10.5123, 22.5432)            # 0,46 m bis zur Randzelle: zu eng
 # Gepolsterte eigene Kontur aus nav2_params_real.yaml (footprint ± 0,02 m)
 KONTUR = [(0.33, 0.25), (0.33, -0.25), (-0.13, -0.25), (-0.13, 0.25)]
+# velocity_smoother im Produkt (nav2_params_real.yaml; nav2_raumfahrt.yaml ändert nichts)
+GLAETTER_PRODUKT = {'max_velocity': [0.12, 0.0, 0.25], 'min_velocity': [0.0, 0.0, -0.25],
+                    'max_accel': [0.12, 0.0, 0.3], 'max_decel': [-0.3, 0.0, -0.6],
+                    'smoothing_frequency': 20.0, 'velocity_timeout': 0.5,
+                    'feedback': 'OPEN_LOOP'}
+# Ein ros2-Kommando, das nur liest (wie ros2 topic echo: nur die Standardsender)
+NUR_LESEN = {'sendet': [], 'aktionen': [], 'dienste': []}
+# Ausgabe des laufenden Starts ohne abgelehnte Änderung am Glätter (glaetter_protokoll)
+SAUBERE_AUSGABE = {'starts': [{'pid': '4321', 'datei': '/w/k6b/raumfahrt.log', 'uebernommen': [],
+                               'abgelehnt': [], 'fehler': None}], 'fehler': None}
+# So steht die Warnung des Glätters (Nav2 Humble 1.1.20, dynamicParametersCallback) in
+# der Ausgabe von ros2 launch, wenn max_decel ein positiver Wert gesetzt werden sollte
+HUMBLE_WARNUNG = ('[velocity_smoother-12] [WARN] [1765200000.123456789] [velocity_smoother]: '
+                  'Positive values set of deceleration! These should be negative to slow down!')
+
+
+def aktionskunden(**aenderungen):
+    """Kunden der Aktionen wie im laufenden Start: (Abonnenten Feedback, Abonnenten Status)."""
+    kunden = {aktion: (list(soll), list(soll)) for aktion, soll in rp.AKTIONS_KUNDEN.items()}
+    kunden.update(aenderungen)
+    return kunden
+
+
+def keine_aktionskunden():
+    """Kunden der Aktionen vor dem Start: niemand."""
+    return {aktion: ([], []) for aktion in rp.AKTIONS_KUNDEN}
 
 
 # ---------------------------------------------------------------------------
@@ -205,6 +236,9 @@ def endpunkte(antrieb=False):
         rp.HWT_STATUS: (['cmd_vel_mission_gate'], []),
         rp.MISSIONSSTATUS: (['mission_manager'], ['cmd_vel_mission_gate',
                                                   'rosbridge_websocket']),
+        # bt_navigator abonniert /goal_pose, AMCL /initialpose (Nav2 Humble)
+        rp.ZIELTHEMA: ([], ['bt_navigator']),
+        rp.STARTLAGE: (['global_scan_localizer'], ['amcl']),
     }
 
 
@@ -215,6 +249,8 @@ def gute_beobachtung(antrieb=False):
     return {
         'sekunden': 4.0,
         'knoten': knoten + ['_ros2cli_daemon_82_abc'],
+        'knoten_angaben': {'_ros2cli_daemon_82_abc': dict(NUR_LESEN)},
+        'aktionskunden': aktionskunden(),
         'odom_anzahl': 120, 'odom_alter_s': 0.03,
         'hwt': hwt_status(antrieb), 'hwt_alter_s': 0.1,
         'lok_bereit': True, 'lok_bereit_alter_s': 0.15,
@@ -236,9 +272,9 @@ def gute_beobachtung(antrieb=False):
                               'cmd_vel_out_topic': 'cmd_vel',
                               'laser.type': 'scan', 'base_frame_id': 'base_link'},
         'monitor_schalter': {'StopVorne.enabled': True, 'laser.enabled': True},
-        'glaetter_parameter': {'max_velocity': [0.12, 0.0, 0.25],
-                               'min_velocity': [0.0, 0.0, -0.25]},
-        'glaetter_soll': (0.0, None),
+        'glaetter_parameter': copy.deepcopy(GLAETTER_PRODUKT),
+        'glaetter_soll': (copy.deepcopy(GLAETTER_PRODUKT), None),
+        'glaetter_protokoll': copy.deepcopy(SAUBERE_AUSGABE),
         'tor_parameter': tor,
         'app_parameter': {'topics_pub_glob': '[/robot_map_manager/command_json, '
                                              '/semantic_map/command_json, '
@@ -338,24 +374,46 @@ class VorgabenTest(unittest.TestCase):
                 / 'kollisionsmonitor_raumfahrt.yaml').read_text(encoding='utf-8')
         self.assertIn('Hoechstens 0,12 m/s (velocity_smoother max_velocity', kopf)
         self.assertIn('WARUM 0,12 m TIEFE', kopf)
-        # Rückwärts: das Produkt (Realprofil, darüber nav2_raumfahrt.yaml) sagt nie
-        self.assertEqual(rp.rueckwaerts_aus_profil(), (0.0, None))
+        # Das Produkt (Realprofil, darüber nav2_raumfahrt.yaml): alle sechs Werte,
+        # rückwärts nie (min_velocity 0)
+        self.assertEqual(rp.glaetter_aus_profil(), (GLAETTER_PRODUKT, None))
+        self.assertEqual(set(rp.GLAETTER_PARAMETER), set(GLAETTER_PRODUKT))
+        for name in rp.GLAETTER_PARAMETER:
+            self.assertIn(name, real)
         self.assertTrue(rp.NAV2_UEBERLAGE.is_file())
         with tempfile.TemporaryDirectory() as tmp:
             ueber = Path(tmp) / 'ueber.yaml'
+            # spätere Datei gewinnt je Parameter, die übrigen bleiben aus dem Realprofil
             ueber.write_text('velocity_smoother:\n  ros__parameters:\n'
-                             '    min_velocity: [-0.05, 0.0, -0.25]\n')
-            self.assertEqual(rp.rueckwaerts_aus_profil((rp.NAV2_PROFIL, ueber)), (-0.05, None))
+                             '    min_velocity: [-0.05, 0.0, -0.25]\n'
+                             '    velocity_timeout: 0.3\n')
+            werte, fehler = rp.glaetter_aus_profil((rp.NAV2_PROFIL, ueber))
+            self.assertIsNone(fehler)
+            self.assertEqual(werte, dict(GLAETTER_PRODUKT, min_velocity=[-0.05, 0.0, -0.25],
+                                         velocity_timeout=0.3))
             for text in ('velocity_smoother:\n  ros__parameters:\n    min_velocity: []\n',
                          'velocity_smoother:\n  ros__parameters:\n    min_velocity: [.nan]\n',
                          'velocity_smoother:\n  ros__parameters:\n    min_velocity: [true]\n',
+                         'velocity_smoother:\n  ros__parameters:\n    max_decel: [-0.3, 0.0]\n',
+                         'velocity_smoother:\n  ros__parameters:\n    max_accel: 0.12\n',
+                         'velocity_smoother:\n  ros__parameters:\n    smoothing_frequency: .inf\n',
+                         'velocity_smoother:\n  ros__parameters:\n    velocity_timeout: "0.5"\n',
+                         'velocity_smoother:\n  ros__parameters:\n    feedback: ""\n',
                          'kaputt: ['):
                 ueber.write_text(text)
-                wert, fehler = rp.rueckwaerts_aus_profil((rp.NAV2_PROFIL, ueber))
-                self.assertIsNone(wert, text)
+                werte, fehler = rp.glaetter_aus_profil((rp.NAV2_PROFIL, ueber))
+                self.assertIsNone(werte, text)
                 self.assertIn('ueber.yaml', fehler)
+            # ein Wert fehlt ganz (etwa velocity_timeout): nicht lesbar
+            ueber.write_text('velocity_smoother:\n  ros__parameters:\n'
+                             + ''.join(f'    {n}: {json.dumps(w)}\n'
+                                       for n, w in GLAETTER_PRODUKT.items()
+                                       if n != 'velocity_timeout'))
+            werte, fehler = rp.glaetter_aus_profil((ueber,))
+            self.assertIsNone(werte)
+            self.assertIn('velocity_timeout des velocity_smoother fehlt', fehler)
             ueber.write_text('x: 1\n')
-            self.assertEqual(rp.rueckwaerts_aus_profil((ueber,))[0], None)
+            self.assertEqual(rp.glaetter_aus_profil((ueber,))[0], None)
 
     def test_montage_wie_stl27l_vorgaben(self):
         """Die Konstanten des Werkzeugs sind die Vorgaben von stl27l.launch.py ..."""
@@ -444,6 +502,59 @@ class VorgabenTest(unittest.TestCase):
         for name in ('rviz', 'launch_ros_x', 'transform_listener_impl_xyz', 'teleop',
                      'launch_ros_12_extra', 'mein_local_costmap'):
             self.assertFalse(rp.ist_bekannter_knoten(name), name)
+
+    def test_ziele_und_kunden_aus_den_quellen(self):
+        """Wer im Start /initialpose sendet und /navigate_to_pose nutzt, steht im Quelltext.
+
+        /initialpose: nur global_scan_localizer (Vorgabe /initialpose, im Kern
+        ohne andere Einstellung); sonst nennt kein Knoten der Raumfahrt das
+        Thema, und die App darf es nicht senden. /navigate_to_pose: der
+        mission_manager (Aktion aus dem Kern) und bt_navigator selbst (Nav2
+        Humble, NavigateToPoseNavigator::configure: self_client_ für /goal_pose).
+        """
+        lokalisierer = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+                        / 'global_scan_localizer.py').read_text(encoding='utf-8')
+        self.assertIn("self.declare_parameter('initialpose_topic', '/initialpose')", lokalisierer)
+        self.assertIn('PoseWithCovarianceStamped, initialpose_topic, 10)', lokalisierer)
+        pakete = ('robot_navigation', 'mission_manager', 'robot_map_manager',
+                  'semantic_map_manager', 'safety_monitor', 'base_hardware',
+                  'robot_state_estimation', 'amadeus_lidar_bringup')
+        nennen = sorted(datei.name for paket in pakete
+                        for datei in (REPO / 'src' / paket / paket).glob('*.py')
+                        if 'initialpose' in datei.read_text(encoding='utf-8'))
+        self.assertEqual(nennen, ['global_scan_localizer.py', 'localization_contract.py'])
+        vertrag = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+                   / 'localization_contract.py').read_text(encoding='utf-8')
+        self.assertNotIn('create_publisher', vertrag)
+        starts = ('raumfahrt.launch.py', 'raumfahrt_basis.launch.py', 'raumfahrt_kern.launch.py',
+                  'karte_ansehen.launch.py', 'app_dienste.launch.py')
+        for name in starts:
+            text = (REPO / 'src' / 'robot_bringup' / 'launch' / name).read_text(encoding='utf-8')
+            for thema in ('initialpose', 'goal_pose'):
+                self.assertNotIn(thema, text, (name, thema))
+        kern = (REPO / 'src' / 'robot_bringup' / 'launch'
+                / 'raumfahrt_kern.launch.py').read_text(encoding='utf-8')
+        self.assertIn("executable='global_scan_localizer',\n                 "
+                      "name='global_scan_localizer', output='screen',\n"
+                      "                 parameters=parameter()),", kern)
+        self.assertIn("'navigate_to_pose_action': '/navigate_to_pose',", kern)
+        mission = (REPO / 'src' / 'mission_manager' / 'mission_manager'
+                   / 'mission_manager_node.py').read_text(encoding='utf-8')
+        self.assertIn('ActionClient(\n            self, NavigateToPose, '
+                      'self.navigate_to_pose_action)', mission)
+        self.assertEqual(mission.count('NavigateToPose,'), 1)
+        senden = rp.app_sendeliste()[0]
+        self.assertNotIn(rp.STARTLAGE, senden)
+        self.assertNotIn(rp.ZIELTHEMA, senden)
+        self.assertEqual(rp.STARTLAGE_SENDER, ('global_scan_localizer',))
+        self.assertEqual(rp.AKTIONS_KUNDEN, {'/navigate_to_pose': ('bt_navigator',
+                                                                   'mission_manager'),
+                                             '/navigate_through_poses': ()})
+        for name in rp.STARTLAGE_SENDER + rp.AKTIONS_KUNDEN['/navigate_to_pose']:
+            self.assertIn(name, rp.RAUMFAHRT_KNOTEN)
+        # Vor dem Start sendet niemand ein Ziel oder eine Lage
+        for thema in (rp.ZIELTHEMA, rp.STARTLAGE):
+            self.assertIn(thema, rp.SENDEVERBOT_VOR_START)
 
     def test_freiraum_wie_in_der_app(self):
         swift = (REPO / 'ios' / 'Robotersteuerung' / 'Robotersteuerung' / 'Models'
@@ -931,8 +1042,16 @@ class ZustandTest(unittest.TestCase):
                      'Kollisionsmonitor: Zustand active, Quellen laser, Haltebereich wie '
                      'vorgesehen, hält an (StopVorne), Kette cmd_vel_smoothed -> cmd_vel, '
                      'eingeschaltet: StopVorne.enabled, laser.enabled',
-                     'Tempo (velocity_smoother): vorwärts höchstens 0,12 m/s, rückwärts nie '
+                     'Tempo (velocity_smoother): vorwärts höchstens 0,12 m/s, rückwärts nie, '
+                     'drehen höchstens 0,25 rad/s, bremst mit 0,30 m/s², 20 Hz, OPEN_LOOP, ohne '
+                     'Befehl Halt nach 0,50 s – alle 14 Werte und feedback wie im Produkt oder '
+                     'vorsichtiger '
                      '(StopVorne ist für höchstens 0,12 m/s bemessen)',
+                     'Ausgabe des Starts (/w/k6b/raumfahrt.log): seit dem Start keine abgelehnte '
+                     'Änderung am Glätter',
+                     'Ziele an Nav2: /goal_pose Sender keiner; /initialpose Sender '
+                     'global_scan_localizer; Kunden von /navigate_to_pose bt_navigator, '
+                     'mission_manager; Kunden von /navigate_through_poses keiner',
                      'Montagepose des Lasers (base_link -> laser_frame): wie gemessen '
                      '(Abweichung 0,0 cm, 0,0 Grad; erlaubt 1 cm, 1 Grad)',
                      'Laserpunkte im Haltebereich: 0 (der Monitor hält ab 4)',
@@ -1191,14 +1310,36 @@ class ZustandTest(unittest.TestCase):
              'velocity_smoother erlaubt rückwärts bis 0,10 m/s, das Produkt nie (min_velocity 0) '
              '– hinten hält nichts an'),
             (setze(glaetter_parameter=None),
-             'Tempo des velocity_smoother nicht lesbar (max_velocity, min_velocity)'),
+             'Tempo des velocity_smoother nicht lesbar (max_velocity, min_velocity, max_accel, '
+             'max_decel, smoothing_frequency, velocity_timeout, feedback)'),
             (lambda b: b['glaetter_parameter'].update(max_velocity=[]),
-             'Tempo des velocity_smoother nicht lesbar'),
+             'Tempo des velocity_smoother nicht lesbar (max_velocity)'),
             (setze(glaetter_soll=(None, 'nav2_params_real.yaml: OSError')),
-             'Rückwärtsgrenze des Produkts nicht lesbar (nav2_params_real.yaml: OSError)'),
-            (setze(glaetter_soll=(-0.05, None), glaetter_parameter={
-                'max_velocity': [0.12, 0.0, 0.25], 'min_velocity': [-0.1, 0.0, -0.25]}),
+             'Grenzen des Produkts für den velocity_smoother nicht lesbar '
+             '(nav2_params_real.yaml: OSError)'),
+            (setze(glaetter_soll=(dict(GLAETTER_PRODUKT, min_velocity=[-0.05, 0.0, -0.25]), None),
+                   glaetter_parameter=dict(GLAETTER_PRODUKT, min_velocity=[-0.1, 0.0, -0.25])),
              'erlaubt rückwärts bis 0,10 m/s, das Produkt höchstens 0,05 m/s'),
+            # Dritte Gegenprüfung: alle zur Laufzeit änderbaren Werte des Glätters
+            (lambda b: b['glaetter_parameter'].update(max_decel=[-0.02, 0.0, -0.6]),
+             'velocity_smoother: max_decel (x) -0,02 statt höchstens -0,30 wie im Produkt – '
+             'bremst schwächer'),
+            (lambda b: b['glaetter_parameter'].update(smoothing_frequency=1.0),
+             'velocity_smoother: smoothing_frequency 1,0 Hz statt genau 20,0 Hz'),
+            # Runde 3 (F2): ein höherer Takt ist nicht vorsichtiger
+            (lambda b: b['glaetter_parameter'].update(smoothing_frequency=40.0),
+             'velocity_smoother: smoothing_frequency 40,0 Hz statt genau 20,0 Hz'),
+            # Runde 3 (F0): die Ausgabe des Starts zeigt, was get_parameters nicht zeigt
+            (lambda b: b['glaetter_protokoll']['starts'][0].update(
+                uebernommen=[rp.GLAETTER_UEBERNOMMEN[1]]),
+             'Nav2 hat einen abgelehnten Grenzwert des Glätters intern übernommen („Positive '
+             'values set of deceleration!“ in der Ausgabe des Starts /w/k6b/raumfahrt.log'),
+            (lambda b: b['glaetter_protokoll']['starts'][0].update(
+                abgelehnt=['Invalid size of parameter max_accel. Must be size 3']),
+             'Nav2 hat eine Änderung am Glätter abgelehnt („Invalid size of parameter max_accel. '
+             'Must be size 3“'),
+            (lambda b: b['glaetter_parameter'].update(max_velocity=[0.12, 0.0, 2.5]),
+             'velocity_smoother: max_velocity (Drehung) 2,50 statt höchstens 0,25 wie im Produkt'),
             # F2: Montagepose des Lasers live gegen die gemessene
             (setze(laser_tf=((0.245, 0.0, 0.66), (0.0, 0.0, -math.sin(math.pi / 4),
                                                   math.cos(math.pi / 4)))),
@@ -1262,6 +1403,147 @@ class ZustandTest(unittest.TestCase):
                 self.assertFalse(bereit)
                 self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: '), zeilen[-1])
                 self.assertIn(erwartet, zeilen[-1])
+
+    def test_glaetter_jeder_wert_gegen_das_produkt(self):
+        """Dritte Gegenprüfung: Nav2 ändert alle Werte des Glätters zur Laufzeit.
+
+        Vorher prüfte das Werkzeug nur max_velocity[0] und min_velocity[0]:
+        max_decel [-0.02, 0, -0.6] (der NOT-AUS bremste 15-mal schwächer),
+        smoothing_frequency 1.0 und max_velocity [0.12, 0, 2.5] galten als BEREIT.
+        """
+        faelle = (
+            ('max_velocity', [0.12, 0.0, 2.5],
+             'max_velocity (Drehung) 2,50 statt höchstens 0,25 wie im Produkt'),
+            ('max_velocity', [0.12, 0.1, 0.25],
+             'max_velocity (y) 0,10 statt höchstens 0,00 wie im Produkt'),
+            ('max_velocity', [0.12, 0.0, -0.3], 'Grenzen (Drehung) schließen 0 aus'),
+            ('max_velocity', [-0.05, 0.0, 0.25],
+             'Grenzen (x) schließen 0 aus (min_velocity 0,00, max_velocity -0,05) – auch der '
+             'Nullbefehl des Fahrtors (NOT-AUS) würde zu Fahrt'),
+            ('min_velocity', [0.0, 0.0, -2.5],
+             'min_velocity (Drehung) -2,50 statt mindestens -0,25 wie im Produkt'),
+            ('min_velocity', [0.0, -0.1, -0.25],
+             'min_velocity (y) -0,10 statt mindestens 0,00 wie im Produkt'),
+            ('min_velocity', [0.05, 0.0, -0.25],
+             'Grenzen (x) schließen 0 aus (min_velocity 0,05, max_velocity 0,12)'),
+            ('max_accel', [0.5, 0.0, 0.3],
+             'max_accel (x) 0,50 statt höchstens 0,12 wie im Produkt – zieht stärker an'),
+            ('max_accel', [0.12, 0.0, 3.2], 'max_accel (Drehung) 3,20 statt höchstens 0,30'),
+            # falsches Vorzeichen: nicht „Nav2 lehnt das ab“ (Humble übernimmt es trotzdem)
+            ('max_accel', [-0.1, 0.0, 0.3], 'max_accel (x) -0,10 unter 0 – mit falschem '
+                                            'Vorzeichen gibt der Glätter auch bei einem '
+                                            'Nullbefehl Fahrt aus'),
+            ('max_decel', [-0.02, 0.0, -0.6],
+             'max_decel (x) -0,02 statt höchstens -0,30 wie im Produkt – bremst schwächer: '
+             'Nach dem NOT-AUS der App (das Fahrtor gibt null) stünde Amadeus später'),
+            ('max_decel', [-0.3, 0.0, -0.1], 'max_decel (Drehung) -0,10 statt höchstens -0,60'),
+            ('max_decel', [0.5, 0.0, -0.6], 'max_decel (x) 0,50 über 0 – mit falschem Vorzeichen '
+                                            'gibt der Glätter auch bei einem Nullbefehl Fahrt '
+                                            'aus'),
+            ('smoothing_frequency', 1.0,
+             'smoothing_frequency 1,0 Hz statt genau 20,0 Hz wie im Produkt – jeder Halt, '
+             'auch nach dem NOT-AUS der App, käme später an'),
+            ('velocity_timeout', 5.0,
+             'velocity_timeout 5,00 s statt höchstens 0,50 s wie im Produkt'),
+            # CLOSED_LOOP: die Ausgabe folgt der Odometrie und ist nicht mehr begrenzt
+            ('feedback', 'CLOSED_LOOP',
+             'velocity_smoother: feedback CLOSED_LOOP statt OPEN_LOOP wie im Produkt – mit '
+             'CLOSED_LOOP folgt die Ausgabe der Odometrie'),
+            ('feedback', '', 'Tempo des velocity_smoother nicht lesbar (feedback)'),
+            ('feedback', None, 'Tempo des velocity_smoother nicht lesbar (feedback)'),
+            # nicht lesbar (falscher Typ, falsche Länge, NaN): fail closed
+            ('max_decel', [-0.3, 0.0], 'Tempo des velocity_smoother nicht lesbar (max_decel)'),
+            ('smoothing_frequency', math.nan,
+             'Tempo des velocity_smoother nicht lesbar (smoothing_frequency)'),
+            ('velocity_timeout', True,
+             'Tempo des velocity_smoother nicht lesbar (velocity_timeout)'),
+        )
+        for name, wert, teil in faelle:
+            for antrieb in (False, True):
+                with self.subTest(name=name, wert=wert, antrieb=antrieb):
+                    b = gute_beobachtung(antrieb)
+                    b['glaetter_parameter'][name] = wert
+                    bereit, zeilen = self.bewerte(b, antrieb)
+                    self.assertFalse(bereit)
+                    self.assertIn(teil, zeilen[-1])
+                    self.assertNotIn('lehnt das ab', zeilen[-1])
+                    tempo = next(z for z in zeilen if z.startswith('Tempo (velocity_smoother)'))
+                    self.assertNotIn('wie im Produkt oder vorsichtiger', tempo)
+        # Ein Wert des Produkts fehlt oder ist kaputt: nicht prüfbar
+        for soll in (dict(GLAETTER_PRODUKT, max_decel=None), {}, 0.0):
+            with self.subTest(soll=soll):
+                b = gute_beobachtung()
+                b['glaetter_soll'] = (soll, None)
+                bereit, zeilen = self.bewerte(b)
+                self.assertFalse(bereit)
+                self.assertIn('Grenzen des Produkts für den velocity_smoother nicht lesbar',
+                              zeilen[-1])
+        # 0,12 m/s vorwärts bleibt die feste Grenze, auch wenn das Produkt mehr erlaubte
+        b = gute_beobachtung()
+        b['glaetter_soll'] = (dict(GLAETTER_PRODUKT, max_velocity=[0.3, 0.0, 0.25]), None)
+        b['glaetter_parameter']['max_velocity'] = [0.2, 0.0, 0.25]
+        bereit, zeilen = self.bewerte(b)
+        self.assertFalse(bereit)
+        self.assertIn('velocity_smoother fährt bis 0,20 m/s vorwärts', zeilen[-1])
+        self.assertNotIn('max_velocity (x)', zeilen[-1])
+
+    def test_glaetter_vorsichtiger_als_das_produkt_ist_bereit(self):
+        # Takt genau wie im Produkt (Runde 3, F2); alles andere vorsichtiger
+        vorsichtig = {'max_velocity': [0.08, 0.0, 0.2], 'min_velocity': [0.0, 0.0, -0.1],
+                      'max_accel': [0.05, 0.0, 0.1], 'max_decel': [-0.5, 0.0, -1.0],
+                      'smoothing_frequency': 20.0, 'velocity_timeout': 0.2,
+                      'feedback': 'OPEN_LOOP'}
+        for antrieb in (False, True):
+            with self.subTest(antrieb=antrieb):
+                b = gute_beobachtung(antrieb)
+                b['glaetter_parameter'] = dict(vorsichtig)
+                bereit, zeilen = self.bewerte(b, antrieb)
+                self.assertTrue(bereit, zeilen[-1])
+                self.assertIn('Tempo (velocity_smoother): vorwärts höchstens 0,08 m/s, rückwärts '
+                              'nie, drehen höchstens 0,20 rad/s, bremst mit 0,50 m/s², 20 Hz, '
+                              'OPEN_LOOP, ohne Befehl Halt nach 0,20 s – alle 14 Werte und '
+                              'feedback wie im Produkt oder vorsichtiger', '\n'.join(zeilen))
+        # ganzzahlige Werte (rclpy liefert sie für INTEGER) zählen wie Kommazahlen
+        b = gute_beobachtung()
+        b['glaetter_parameter'].update(smoothing_frequency=20, max_decel=[-1, 0, -1])
+        self.assertTrue(self.bewerte(b)[0])
+
+    def test_glaetter_takt_genau_wie_im_produkt(self):
+        """Runde 3 (F2): Ein höherer Takt galt als vorsichtiger und war BEREIT.
+
+        Nav2 Humble stellt den Takt auf milliseconds(int(1000 / f)), begrenzt je
+        Takt aber mit max_accel / f: Über dem Produkt kann der Glätter stärker
+        anziehen (2000 Hz: 0 ms, ohne Pause). Darum genau 20 Hz (1e-6).
+        """
+        self.assertEqual(GLAETTER_PRODUKT['smoothing_frequency'], 20.0)
+        self.assertEqual(rp.TAKT_TOLERANZ_HZ, 1e-6)
+        hoeher = ('Nav2 Humble stellt den Takt auf ganze Millisekunden (int(1000/f)), begrenzt '
+                  'je Takt aber mit max_accel/f: Der Glätter kann stärker anziehen als vorgesehen')
+        for wert, teil in (
+                (40.0, 'smoothing_frequency 40,0 Hz statt genau 20,0 Hz wie im Produkt – '
+                       + hoeher),
+                (2000.0, 'smoothing_frequency 2000,0 Hz statt genau 20,0 Hz'),
+                (30.0, 'smoothing_frequency 30,0 Hz statt genau 20,0 Hz'),
+                (20.001, 'smoothing_frequency 20,001 Hz statt genau 20,0 Hz'),
+                (19.99, 'smoothing_frequency 19,99 Hz statt genau 20,0 Hz wie im Produkt – jeder '
+                        'Halt, auch nach dem NOT-AUS der App, käme später an'),
+                (20.000002, 'smoothing_frequency 20,000002 Hz statt genau 20,0 Hz')):
+            for antrieb in (False, True):
+                with self.subTest(wert=wert, antrieb=antrieb):
+                    b = gute_beobachtung(antrieb)
+                    b['glaetter_parameter']['smoothing_frequency'] = wert
+                    bereit, zeilen = self.bewerte(b, antrieb)
+                    self.assertFalse(bereit)
+                    self.assertIn(f'velocity_smoother: {teil}', zeilen[-1])
+                    tempo = next(z for z in zeilen if z.startswith('Tempo (velocity_smoother)'))
+                    self.assertIn('ABWEICHEND vom Produkt', tempo)
+        # genau wie im Produkt (auch als ganze Zahl, innerhalb 1e-6): bereit
+        for wert in (20.0, 20, 20.0000005, 19.9999995):
+            with self.subTest(wert=wert):
+                b = gute_beobachtung(True)
+                b['glaetter_parameter']['smoothing_frequency'] = wert
+                bereit, zeilen = self.bewerte(b, True)
+                self.assertTrue(bereit, zeilen[-1])
 
     def test_fahrbefehlskette_empfaenger_genau(self):
         """Genau ein echter Empfänger je Kettenglied; sonst ein Grund und keine Kettenzeile."""
@@ -1386,22 +1668,328 @@ class ZustandTest(unittest.TestCase):
                 self.assertIn('mit Antrieb NICHT BEREIT', zeilen[-2])
                 self.assertIn('Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): '
                               + ', '.join(sorted(unbekannt)), zeilen)
-        # bekannt: Nebenknoten und mitlesende Werkzeuge, auch mit Antrieb
+        # bekannt: Nebenknoten und mitlesende Werkzeuge, auch mit Antrieb (ein
+        # ros2-Kommando nur, wenn der Graph zeigt, dass es nur liest)
         b = gute_beobachtung(antrieb=True)
         b['knoten'] += ['launch_ros_4711', 'transform_listener_impl_5f3a9c', 'local_costmap',
                         'global_costmap', 'bt_navigator_navigate_to_pose_rclcpp_node',
                         'bt_navigator_navigate_through_poses_rclcpp_node',
                         'base_hardware_feedback_output', 'raumfahrt_pruefen_ab12',
                         'raumauftrag_cd34', '_ros2cli_4242']
+        b['knoten_angaben']['_ros2cli_4242'] = dict(NUR_LESEN)
         bereit, zeilen = self.bewerte(b, True)
         self.assertTrue(bereit, zeilen[-1])
         self.assertFalse(any(z.startswith('HINWEIS') for z in zeilen))
+        # ohne Angaben aus dem Graphen ist das Lesen nicht nachweisbar
+        del b['knoten_angaben']['_ros2cli_4242']
+        bereit, zeilen = self.bewerte(b, True)
+        self.assertFalse(bereit)
+        self.assertIn('unbekannte Knoten im Netz: _ros2cli_4242 (ros2-Kommando: Sender und '
+                      'Aktionen nicht prüfbar)', zeilen[-1])
         # Bekannte Konflikte (anderer Start, rosapi) bleiben immer ein Grund, nicht doppelt
         b = gute_beobachtung()
         b['knoten'] += ['slam_toolbox', 'rosapi']
         bereit, zeilen = self.bewerte(b, False)
         self.assertFalse(bereit)
         self.assertIn('Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): keine', zeilen)
+
+    def test_ros2cli_nur_lesend_ist_beobachter(self):
+        """Dritte Gegenprüfung: jedes „_ros2cli_…“ galt als lesend, auch topic pub und send_goal."""
+        def angaben(**info):
+            return {'_ros2cli_1': dict(NUR_LESEN, **info)}
+        # Beobachter: nur lesen, auch lesende Dienste (ros2 param get, lifecycle get)
+        for info in ({}, {'dienste': []}):
+            self.assertTrue(rp.liest_nur('_ros2cli_1', angaben(**info)))
+            self.assertTrue(rp.ist_bekannter_knoten('_ros2cli_1', angaben(**info)))
+        self.assertIsNone(rp.ros2cli_grund('_ros2cli_1', angaben()))
+        # Sender, Kunde einer Aktion, schreibender Dienst: kein Beobachter
+        for info, grund in (
+                ({'sendet': ['/goal_pose']}, 'sendet /goal_pose'),
+                ({'sendet': ['/cmd_vel_smoothed']}, 'sendet /cmd_vel_smoothed'),
+                ({'aktionen': ['/navigate_to_pose']}, 'Kunde der Aktion /navigate_to_pose'),
+                ({'aktionen': ['/follow_path']}, 'Kunde der Aktion /follow_path'),
+                ({'dienste': ['/velocity_smoother/set_parameters']},
+                 'ruft /velocity_smoother/set_parameters'),
+                ({'dienste': ['/collision_monitor/change_state']},
+                 'ruft /collision_monitor/change_state')):
+            with self.subTest(info=info):
+                self.assertEqual(rp.ros2cli_grund('_ros2cli_1', angaben(**info)), grund)
+                self.assertFalse(rp.liest_nur('_ros2cli_1', angaben(**info)))
+                self.assertFalse(rp.ist_bekannter_knoten('_ros2cli_1', angaben(**info)))
+                # als Empfänger zählt ein ros2-Kommando weiter nur als mitlesend
+                self.assertTrue(rp.ist_beobachter('_ros2cli_1'))
+        # ohne oder mit unvollständigen Angaben: nicht nachweisbar; der Daemon schon
+        for werte in (None, {}, {'_ros2cli_1': None}, {'_ros2cli_1': {'sendet': []}}):
+            with self.subTest(werte=werte):
+                self.assertFalse(rp.ist_bekannter_knoten('_ros2cli_1', werte))
+                self.assertTrue(rp.ist_bekannter_knoten('_ros2cli_daemon_0_ab', werte))
+        # ein „Daemon“, der nachweislich sendet, ist kein Beobachter
+        self.assertFalse(rp.ist_bekannter_knoten(
+            '_ros2cli_daemon_0_ab', {'_ros2cli_daemon_0_ab': dict(NUR_LESEN,
+                                                                  sendet=['/goal_pose'])}))
+        # Die Gegenprüfung: beide galten ohne Angaben als bekannt
+        for name in ('_ros2cli_4711', '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose'):
+            self.assertFalse(rp.ist_bekannter_knoten(name))
+
+    @staticmethod
+    def wie_cli_probe(b, mit_angaben=False):
+        """Die Änderungen aus cli_probe.py der dritten Gegenprüfung (ros2 topic pub, send_goal).
+
+        ``mit_angaben``: dazu, was der Graph für diese Kommandos liefert.
+        """
+        b = copy.deepcopy(b)
+        b['knoten'] = list(b['knoten']) + ['_ros2cli_4711',
+                                           '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose']
+        ep = dict(b['endpunkte'])
+        ep['/goal_pose'] = (['_ros2cli_4711'], ['bt_navigator_navigate_to_pose_rclcpp_node'])
+        ep['/initialpose'] = (['global_scan_localizer', '_ros2cli_4711'], ['amcl'])
+        b['endpunkte'] = ep
+        if mit_angaben:
+            b['knoten_angaben'].update({
+                '_ros2cli_4711': dict(NUR_LESEN, sendet=['/goal_pose', '/initialpose']),
+                '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose': dict(
+                    NUR_LESEN, aktionen=['/navigate_to_pose'])})
+            kunden = ['_ros2cli_send_goal_nav2_msgs_action_NavigateToPose', 'bt_navigator',
+                      'mission_manager']
+            b['aktionskunden']['/navigate_to_pose'] = (list(kunden), list(kunden))
+        return b
+
+    def test_ros2cli_sender_der_gegenpruefung_nicht_bereit(self):
+        """Wie cli_probe.py der dritten Gegenprüfung: vorher BEREIT, danach NICHT BEREIT."""
+        b = gute_beobachtung(antrieb=True)
+        bereit, zeilen = self.bewerte(b, True)
+        self.assertEqual(zeilen[-1], 'BEREIT (mit Antrieb)')
+        # genau die Änderungen der Probe (ohne Angaben aus dem Graphen)
+        bereit, zeilen = self.bewerte(self.wie_cli_probe(b), True)
+        self.assertFalse(bereit)
+        for teil in ('unbekannte Knoten im Netz: _ros2cli_4711 (ros2-Kommando: Sender und '
+                     'Aktionen nicht prüfbar), _ros2cli_send_goal_nav2_msgs_action_NavigateToPose',
+                     '/goal_pose sendet: _ros2cli_4711 – bt_navigator führte jedes Ziel darauf '
+                     'aus', '/initialpose sollte nur global_scan_localizer senden, senden: '
+                     '_ros2cli_4711, global_scan_localizer'):
+            self.assertIn(teil, zeilen[-1])
+        # dasselbe mit den Angaben, die der Graph für diese Kommandos liefert
+        bereit, zeilen = self.bewerte(self.wie_cli_probe(b, mit_angaben=True), True)
+        self.assertFalse(bereit)
+        for teil in ('_ros2cli_4711 (ros2-Kommando: sendet /goal_pose, /initialpose)',
+                     '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose (ros2-Kommando: Kunde '
+                     'der Aktion /navigate_to_pose)',
+                     'Kunden der Aktion /navigate_to_pose sollten genau bt_navigator, '
+                     'mission_manager sein, da: '
+                     '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose, '
+                     'bt_navigator, mission_manager'):
+            self.assertIn(teil, zeilen[-1])
+        # ohne Antrieb: Ziele und Kunden bleiben Gründe, die Knoten nur ein Hinweis
+        bereit, zeilen = self.bewerte(self.wie_cli_probe(gute_beobachtung(), True), False)
+        self.assertFalse(bereit)
+        self.assertIn('/goal_pose sendet: _ros2cli_4711', zeilen[-1])
+        self.assertNotIn('unbekannte Knoten', zeilen[-1])
+        self.assertTrue(zeilen[-2].startswith('HINWEIS: unbekannte Knoten im Netz: _ros2cli_4711'))
+        # Ist das Kommando beendet (wie nach K-6b Schritt 8), ist alles wieder bereit
+        self.assertTrue(self.bewerte(gute_beobachtung(antrieb=True), True)[0])
+        self.assertTrue(self.bewerte(gute_beobachtung(), False)[0])
+
+    class GespielterGraph:
+        """Graph wie rclpy ihn liefert (nur die Aufrufe, die graph_angaben nutzt).
+
+        ``knoten``: {Name: {'sendet': [...], 'liest': [...], 'ruft': [...]}}; jeder
+        Knoten sendet dazu die Standardthemen eines rclpy-Knotens.
+        """
+
+        def __init__(self, knoten):
+            self.knoten = knoten
+
+        def get_node_names_and_namespaces(self):
+            return [(name, '/') for name in self.knoten]
+
+        def get_publisher_names_and_types_by_node(self, name, _namensraum):
+            return [(t, ['x/msg/X']) for t in list(rp.STANDARD_SENDER)
+                    + self.knoten[name].get('sendet', [])]
+
+        def get_subscriber_names_and_types_by_node(self, name, _namensraum):
+            return [(t, ['x/msg/X']) for t in self.knoten[name].get('liest', [])]
+
+        def get_client_names_and_types_by_node(self, name, _namensraum):
+            return [(d, ['x/srv/X']) for d in self.knoten[name].get('ruft', [])]
+
+        def get_subscriptions_info_by_topic(self, thema):
+            return [SimpleNamespace(node_name=name) for name, info in self.knoten.items()
+                    if thema in info.get('liest', [])]
+
+    def test_graph_angaben_ros2_param_set_und_get(self):
+        """Runde 3 (F3): der Zweig der Dienste in graph_angaben und ros2cli_grund.
+
+        Ein „ros2 param set“ ist Kunde von …/set_parameters (schreibt): mit
+        Antrieb NICHT BEREIT. Ein „ros2 param get“ ist nur Kunde lesender Dienste:
+        bereit, auch mit Antrieb.
+        """
+        graph = self.GespielterGraph({
+            '_ros2cli_4713': {'ruft': ['/velocity_smoother/set_parameters']},
+            '_ros2cli_4714': {'ruft': ['/velocity_smoother/get_parameters',
+                                       '/velocity_smoother/list_parameters',
+                                       '/velocity_smoother/describe_parameters']},
+            '_ros2cli_4716': {'ruft': ['/collision_monitor/change_state']},
+            '_ros2cli_send_goal_x': {'ruft': ['/navigate_to_pose/_action/send_goal',
+                                              '/navigate_to_pose/_action/get_result'],
+                                     'liest': ['/navigate_to_pose/_action/feedback',
+                                               '/navigate_to_pose/_action/status']},
+            'raumfahrt_pruefen_eigen': {'ruft': ['/velocity_smoother/get_parameters']},
+            'velocity_smoother': {'sendet': ['/cmd_vel_smoothed']},
+        })
+        angaben, kunden = rp.graph_angaben(graph, 'raumfahrt_pruefen_eigen')
+        self.assertEqual(angaben, {
+            '_ros2cli_4713': dict(NUR_LESEN, dienste=['/velocity_smoother/set_parameters']),
+            '_ros2cli_4714': dict(NUR_LESEN),
+            '_ros2cli_4716': dict(NUR_LESEN, dienste=['/collision_monitor/change_state']),
+            '_ros2cli_send_goal_x': dict(NUR_LESEN, aktionen=['/navigate_to_pose'])})
+        self.assertEqual(kunden['/navigate_to_pose'], (['_ros2cli_send_goal_x'],
+                                                       ['_ros2cli_send_goal_x']))
+        self.assertEqual(rp.ros2cli_grund('_ros2cli_4713', angaben),
+                         'ruft /velocity_smoother/set_parameters')
+        self.assertIsNone(rp.ros2cli_grund('_ros2cli_4714', angaben))
+        # mit Antrieb: param set sperrt, param get nicht
+        for name, bereit_soll, teil in (
+                ('_ros2cli_4713', False, 'unbekannte Knoten im Netz: _ros2cli_4713 (ros2-Kommando: '
+                                         'ruft /velocity_smoother/set_parameters) – mit Antrieb'),
+                ('_ros2cli_4716', False, '_ros2cli_4716 (ros2-Kommando: ruft '
+                                         '/collision_monitor/change_state)'),
+                ('_ros2cli_4714', True, 'BEREIT (mit Antrieb)')):
+            with self.subTest(name=name):
+                b = gute_beobachtung(antrieb=True)
+                b['knoten'].append(name)
+                b['knoten_angaben'].update(angaben)
+                bereit, zeilen = self.bewerte(b, True)
+                self.assertEqual(bereit, bereit_soll, zeilen[-1])
+                self.assertIn(teil, zeilen[-1])
+
+    def test_ausgabe_des_starts_zeigt_was_get_parameters_nicht_zeigt(self):
+        """Runde 3 (F0): Nav2 Humble übernimmt einen abgelehnten Grenzwert des Glätters.
+
+        get_parameters zeigt weiter den Wert des Produkts, die Werteprüfung ist
+        zufrieden; nur die Ausgabe des Starts verrät die Ablehnung. Gefunden:
+        immer NICHT BEREIT. Nicht prüfbar: mit Antrieb ein Grund, ohne ein Hinweis.
+        """
+        for antrieb in (False, True):
+            with self.subTest(antrieb=antrieb):
+                b = gute_beobachtung(antrieb)
+                b['glaetter_protokoll']['starts'][0]['uebernommen'] = list(
+                    rp.GLAETTER_UEBERNOMMEN)
+                bereit, zeilen = self.bewerte(b, antrieb)
+                self.assertFalse(bereit)
+                self.assertIn('Nav2 hat einen abgelehnten Grenzwert des Glätters intern übernommen '
+                              '(„Negative values set of acceleration!“, „Positive values set of '
+                              'deceleration!“ in der Ausgabe des Starts /w/k6b/raumfahrt.log: '
+                              'get_parameters zeigt weiter den alten Wert, mit falschem Vorzeichen '
+                              'gibt der Glätter auch bei einem Nullbefehl Fahrt aus) – Start mit '
+                              'einem SIGINT beenden und neu starten', zeilen[-1])
+                self.assertIn('Ausgabe des Starts (/w/k6b/raumfahrt.log): Nav2 hat Änderungen am '
+                              'Glätter abgelehnt: „Negative values set of acceleration!“, '
+                              '„Positive values set of deceleration!“', zeilen)
+                # die Werte selbst sehen aus wie im Produkt
+                tempo = next(z for z in zeilen if z.startswith('Tempo (velocity_smoother)'))
+                self.assertIn('wie im Produkt oder vorsichtiger', tempo)
+        # nicht prüfbar: kein Start, Ausgabe nicht in einer Datei, nicht gelesen
+        for protokoll, teil in (
+                ({'starts': [], 'fehler': 'kein laufender Start der Raumfahrt gefunden (ros2 '
+                                          'launch … raumfahrt.launch.py)'},
+                 'kein laufender Start der Raumfahrt gefunden'),
+                ({'starts': [dict(SAUBERE_AUSGABE['starts'][0], datei='/dev/pts/3',
+                                  fehler='die Ausgabe des Starts (PID 4321) geht nicht in eine '
+                                         'Datei (/dev/pts/3; mit --log DATEI starten)')],
+                  'fehler': None}, 'geht nicht in eine Datei (/dev/pts/3'),
+                ({'starts': [], 'fehler': None}, 'kein laufender Start der Raumfahrt gefunden'),
+                (None, 'nicht gelesen')):
+            with self.subTest(protokoll=protokoll):
+                b = gute_beobachtung(antrieb=True)
+                b['glaetter_protokoll'] = protokoll
+                bereit, zeilen = self.bewerte(b, True)
+                self.assertFalse(bereit)
+                self.assertIn('Ausgabe des Starts nicht prüfbar (', zeilen[-1])
+                self.assertIn(teil, zeilen[-1])
+                self.assertIn('mit Antrieb nur mit lesbarer Ausgabe (start_raumfahrt.sh --log '
+                              'DATEI)', zeilen[-1])
+                # ohne verlangten Modus: der Antrieb läuft laut Netz -> auch ein Grund
+                self.assertFalse(self.bewerte(b)[0])
+                b = gute_beobachtung()
+                b['glaetter_protokoll'] = protokoll
+                bereit, zeilen = self.bewerte(b, False)
+                self.assertTrue(bereit, zeilen[-1])
+                self.assertEqual(zeilen[-1], 'BEREIT (ohne Antrieb)')
+                self.assertTrue(zeilen[-2].startswith('HINWEIS: Ausgabe des Starts nicht '
+                                                      'prüfbar ('),
+                                zeilen[-2])
+                self.assertIn(teil, zeilen[-2])
+                self.assertIn('mit Antrieb NICHT BEREIT', zeilen[-2])
+        # ein Start lesbar mit Fund, ein zweiter nicht lesbar: beides gemeldet
+        b = gute_beobachtung()
+        b['glaetter_protokoll']['starts'][0]['abgelehnt'] = [
+            'Invalid feedback_type, options are OPEN_LOOP and CLOSED_LOOP.']
+        b['glaetter_protokoll']['starts'].append(
+            {'pid': '4322', 'datei': None, 'uebernommen': [], 'abgelehnt': [],
+             'fehler': 'Ausgabe des Starts (PID 4322) nicht lesbar (PermissionError)'})
+        bereit, zeilen = self.bewerte(b, False)
+        self.assertFalse(bereit)
+        self.assertIn('Nav2 hat eine Änderung am Glätter abgelehnt („Invalid feedback_type, '
+                      'options are OPEN_LOOP and CLOSED_LOOP.“ in der Ausgabe des Starts '
+                      '/w/k6b/raumfahrt.log: Werte derselben Anfrage kann der Glätter intern '
+                      'übernommen haben, get_parameters zeigt sie nicht) – Start mit einem SIGINT '
+                      'beenden und neu starten', zeilen[-1])
+        self.assertTrue(zeilen[-2].startswith('HINWEIS: Ausgabe des Starts nicht prüfbar (Ausgabe '
+                                              'des Starts (PID 4322) nicht lesbar'), zeilen[-2])
+
+    def test_ziele_an_nav2(self):
+        """Niemand sendet /goal_pose; /initialpose nur global_scan_localizer; Kunden genau."""
+        faelle = (
+            (lambda b: b['endpunkte'].update({rp.ZIELTHEMA: (['rviz'], ['bt_navigator'])}),
+             '/goal_pose sendet: rviz'),
+            # auch ein Knoten der Raumfahrt darf es nicht
+            (lambda b: b['endpunkte'].update({rp.ZIELTHEMA: (['mission_manager'], [])}),
+             '/goal_pose sendet: mission_manager'),
+            (lambda b: b['endpunkte'].update({rp.STARTLAGE: (['rviz'], ['amcl'])}),
+             '/initialpose sollte nur global_scan_localizer senden, senden: rviz'),
+            (lambda b: b['endpunkte'].update({rp.STARTLAGE: (
+                ['global_scan_localizer', 'localization_guard'], ['amcl'])}),
+             'senden: global_scan_localizer, localization_guard'),
+            (lambda b: b['endpunkte'].update({rp.STARTLAGE: (
+                ['global_scan_localizer', 'global_scan_localizer'], ['amcl'])}),
+             'senden: global_scan_localizer, global_scan_localizer'),
+            (lambda b: b['aktionskunden'].update({'/navigate_to_pose': (
+                ['bt_navigator'], ['bt_navigator'])}),
+             'Kunden der Aktion /navigate_to_pose sollten genau bt_navigator, mission_manager '
+             'sein, da: bt_navigator'),
+            (lambda b: b['aktionskunden'].update({'/navigate_to_pose': (
+                ['bt_navigator', 'mission_manager', 'rviz'],
+                ['bt_navigator', 'mission_manager', 'rviz'])}),
+             'da: bt_navigator, mission_manager, rviz – ein fremder Kunde gäbe Nav2 ein '
+             'anderes Ziel'),
+            (lambda b: b['aktionskunden'].update({'/navigate_to_pose': (
+                ['bt_navigator', 'mission_manager', 'mission_manager'],
+                ['bt_navigator', 'mission_manager', 'mission_manager'])}),
+             'da: bt_navigator, mission_manager, mission_manager'),
+            # nur den Status mitlesen (ros2 topic echo …/_action/status) zählt auch
+            (lambda b: b['aktionskunden'].update({'/navigate_to_pose': (
+                ['bt_navigator', 'mission_manager'],
+                ['_ros2cli_5', 'bt_navigator', 'mission_manager'])}),
+             'da: _ros2cli_5, bt_navigator, mission_manager'),
+            (lambda b: b['aktionskunden'].update({'/navigate_through_poses': (
+                ['rviz'], ['rviz'])}),
+             'Kunden der Aktion /navigate_through_poses sollten keine sein, da: rviz'),
+            (lambda b: b['aktionskunden'].pop('/navigate_to_pose'),
+             'Kunden der Aktion /navigate_to_pose nicht lesbar'),
+            (lambda b: b.pop('aktionskunden'), 'Kunden der Aktion /navigate_to_pose nicht lesbar'),
+        )
+        for aendern, teil in faelle:
+            for antrieb in (False, True):
+                with self.subTest(teil=teil, antrieb=antrieb):
+                    b = gute_beobachtung(antrieb)
+                    aendern(b)
+                    bereit, zeilen = self.bewerte(b, antrieb)
+                    self.assertFalse(bereit)
+                    self.assertIn(teil, zeilen[-1])
+        # bt_navigator darf /goal_pose empfangen (er abonniert es), niemand muss /initialpose senden
+        b = gute_beobachtung()
+        b['endpunkte'][rp.STARTLAGE] = ([], ['amcl'])
+        self.assertTrue(self.bewerte(b)[0])
 
     def test_montagepose_von_der_kommandozeile_faellt_auf(self):
         """Gegenprüfung: tf_yaw:=-1.5708 bzw. tf_x:=-0.245 tf_yaw:=0.0 galten als BEREIT."""
@@ -1552,10 +2140,18 @@ class VorStartGrundlage(unittest.TestCase):
         self._tmp.cleanup()
 
     def prozess(self, pid, *argv, ppid=1, offen=(), terminal=0, sigign='0000000000000000',
-                gruppe=None, vordergrund=-1):
-        """/proc/PID gespielt; stat: Zustand PPid PGrp Sitzung tty_nr tpgid …"""
+                gruppe=None, vordergrund=-1, ausgabe=None):
+        """/proc/PID gespielt; stat: Zustand PPid PGrp Sitzung tty_nr tpgid …
+
+        ``ausgabe``: Ziel von Kanal 1 (fd/1), wie /proc es als Verweis zeigt.
+        """
         ordner = self.proc / str(pid)
         (ordner / 'fd').mkdir(parents=True, exist_ok=True)
+        if ausgabe is not None:
+            kanal = ordner / 'fd' / '1'
+            if kanal.is_symlink():
+                kanal.unlink()
+            kanal.symlink_to(ausgabe)
         (ordner / 'cmdline').write_bytes(b'\0'.join(a.encode() for a in argv) + b'\0')
         (ordner / 'comm').write_text(os.path.basename(argv[0])[:15] + '\n')
         (ordner / 'status').write_text(f'Name:\tx\nPPid:\t{ppid}\nSigIgn:\t{sigign}\n')
@@ -1568,8 +2164,12 @@ class VorStartGrundlage(unittest.TestCase):
     @staticmethod
     def ruhiges_netz(sekunden):
         return {'endpunkte': {'/map': ([], ['rviz']), '/cmd_vel': ([], ['_ros2cli_9']),
-                              rp.RAUMBEFEHL: ([], [])},
-                'knoten': ['rviz', '_ros2cli_daemon_0_x']}
+                              rp.RAUMBEFEHL: ([], []), rp.ZIELTHEMA: ([], []),
+                              rp.STARTLAGE: ([], [])},
+                'knoten': ['rviz', '_ros2cli_daemon_0_x', '_ros2cli_9'],
+                'knoten_angaben': {'_ros2cli_daemon_0_x': dict(NUR_LESEN),
+                                   '_ros2cli_9': dict(NUR_LESEN)},
+                'aktionskunden': keine_aktionskunden()}
 
     def vor_start(self, antrieb=False, graph=None, finder=lambda paket: '/opt/ros/x',
                   start_pid=400):
@@ -1618,6 +2218,154 @@ class ProzesseTest(VorStartGrundlage):
     def test_unlesbares_proc_ist_nicht_frei(self):
         self.assertEqual(rp.fremde_starts(self.tmp / 'gibtsnicht', 500),
                          [f'{self.tmp / "gibtsnicht"} nicht lesbar'])
+
+
+class AusgabeDesStartsTest(VorStartGrundlage):
+    """Runde 3 (F0): --zustand liest die Ausgabe des laufenden Starts (gespieltes /proc).
+
+    Nav2 Humble 1.1.20 lehnt einen negativen max_accel- oder positiven
+    max_decel-Wert ab, übernimmt ihn aber intern; get_parameters zeigt weiter
+    den alten. Nur die Warnung in der Ausgabe des Starts verrät es.
+    """
+
+    START = ('/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
+             '/w/src/robot_bringup/launch/raumfahrt.launch.py', 'karte:=/k/map.yaml',
+             'antrieb:=true', 'stillstand_bestaetigt:=true')
+
+    def start_mit_ausgabe(self, text, pid=800, argv=None):
+        datei = self.tmp / f'raumfahrt_{pid}.log'
+        datei.write_text(text, encoding='utf-8')
+        self.prozess(pid, *(argv or self.START), ppid=1, ausgabe=datei)
+        return datei
+
+    def test_start_erkannt_wie_start_raumfahrt_sh_ihn_startet(self):
+        ja = (self.START,
+              ('/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch', 'robot_bringup',
+               'raumfahrt.launch.py', 'antrieb:=false'),
+              ('/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch', '-n',
+               '/w/src/robot_bringup/launch/raumfahrt.launch.py'),
+              ('/bin/bash', '/tmp/x/bin/ros2', 'launch', '/tmp/x/raumfahrt.launch.py', 'a:=b'),
+              ('ros2', 'launch', 'raumfahrt.launch.py'))
+        nein = (('/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
+                 '/w/src/robot_bringup/launch/raumfahrt_kern.launch.py'),
+                ('/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch', 'robot_bringup',
+                 'app_betrieb.launch.py', 'x:=raumfahrt.launch.py'),
+                ('/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'run', 'robot_bringup',
+                 'raumfahrt.launch.py'),
+                ('bash', '-c', 'ros2 launch raumfahrt.launch.py'),
+                ('bash', '/w/tools/kartierung/start_raumfahrt.sh', '--steht-still'),
+                ('/usr/bin/python3', '-c', 'import launch',
+                 '/w/src/robot_bringup/launch/raumfahrt.launch.py'),
+                ('/usr/bin/python3', '/w/tools/kartierung/raumfahrt_pruefen.py', '--zustand'),
+                ())
+        for argv in ja:
+            self.assertTrue(rp.ist_raumfahrt_start(argv), argv)
+        for argv in nein:
+            self.assertFalse(rp.ist_raumfahrt_start(argv), argv)
+        # die eigenen Prozesse (Werkzeug, Startskript, Shell) sind keine Starts
+        self.assertEqual(rp.raumfahrt_starts(self.proc), ([], None))
+        self.start_mit_ausgabe('')
+        self.prozess(801, '/usr/bin/python3', '/opt/ros/humble/bin/ros2', 'launch',
+                     '/w/src/robot_bringup/launch/raumfahrt_kern.launch.py')
+        self.assertEqual(rp.raumfahrt_starts(self.proc), (['800'], None))
+        self.assertEqual(rp.raumfahrt_starts(self.tmp / 'gibtsnicht'),
+                         ([], f'{self.tmp / "gibtsnicht"} nicht lesbar'))
+
+    def test_findet_die_warnungen_des_glaetters(self):
+        datei = self.start_mit_ausgabe(
+            '[INFO] [launch]: All log files can be found below /home/x/.ros/log/1\n'
+            '[velocity_smoother-12] [INFO] [1765200000.1] [velocity_smoother]: Activating\n'
+            + HUMBLE_WARNUNG + '\n' + HUMBLE_WARNUNG + '\n'
+            '[velocity_smoother-12] [WARN] [1765200001.2] [velocity_smoother]: Negative values '
+            'set of acceleration! These should be positive to speed up!\n'
+            '[velocity_smoother-12] [WARN] [1765200002.3] [velocity_smoother]: Invalid size of '
+            'parameter max_accel. Must be size 3\n'
+            '[velocity_smoother-12] [WARN] [1765200003.4] [velocity_smoother]: Invalid '
+            'feedback_type, options are OPEN_LOOP and CLOSED_LOOP.\n')
+        self.assertEqual(rp.glaetter_protokoll(self.proc), {'starts': [{
+            'pid': '800', 'datei': str(datei),
+            'uebernommen': [rp.GLAETTER_UEBERNOMMEN[1], rp.GLAETTER_UEBERNOMMEN[0]],
+            'abgelehnt': ['Invalid size of parameter max_accel. Must be size 3',
+                          'Invalid feedback_type, options are OPEN_LOOP and CLOSED_LOOP.'],
+            'fehler': None}], 'fehler': None})
+        # genau die Texte aus Nav2 Humble 1.1.20 (velocity_smoother.cpp)
+        self.assertEqual(rp.GLAETTER_UEBERNOMMEN, (
+            'Negative values set of acceleration! These should be positive to speed up!',
+            'Positive values set of deceleration! These should be negative to slow down!'))
+        # ohne Warnung: nichts gefunden, kein Fehler
+        datei.write_text('[INFO] [launch]: ok\n[velocity_smoother-12] [WARN] [1.0] '
+                         '[velocity_smoother]: Velocity message contains NaNs\n')
+        self.assertEqual(rp.glaetter_protokoll(self.proc)['starts'][0],
+                         {'pid': '800', 'datei': str(datei), 'uebernommen': [], 'abgelehnt': [],
+                          'fehler': None})
+
+    def test_nur_die_ausgabe_seit_dem_start(self):
+        """Ohne --log steht davor, was das Skript ausgab (und in einer angehängten Datei ein
+        früherer Lauf); gezählt wird erst nach der letzten Zeile „PID <pid> (ros2 launch).“."""
+        self.start_mit_ausgabe(HUMBLE_WARNUNG + '\nPID 700 (ros2 launch).\n' + HUMBLE_WARNUNG
+                               + '\nVOR DEM START: frei\nPID 800 (ros2 launch).\n'
+                               '[INFO] [launch]: ok\n')
+        self.assertEqual(rp.glaetter_protokoll(self.proc)['starts'][0]['uebernommen'], [])
+        # nach der eigenen Zeile zählt sie, die Zeile eines anderen Starts setzt nicht zurück
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + HUMBLE_WARNUNG
+                               + '\nPID 801 (ros2 launch).\n')
+        self.assertEqual(rp.glaetter_protokoll(self.proc)['starts'][0]['uebernommen'],
+                         [rp.GLAETTER_UEBERNOMMEN[1]])
+        # ohne die Zeile (mit --log): die ganze Datei
+        self.start_mit_ausgabe(HUMBLE_WARNUNG + '\n')
+        self.assertEqual(rp.glaetter_protokoll(self.proc)['starts'][0]['uebernommen'],
+                         [rp.GLAETTER_UEBERNOMMEN[1]])
+
+    def test_nicht_pruefbar(self):
+        # kein Start
+        self.assertEqual(rp.glaetter_protokoll(self.proc), {
+            'starts': [], 'fehler': 'kein laufender Start der Raumfahrt gefunden (ros2 launch … '
+                                    'raumfahrt.launch.py)'})
+        # Kanal 1 ist eine Pipe (FIFO): nie öffnen, nie lesen (blockiert nicht)
+        rohr = self.tmp / 'rohr'
+        os.mkfifo(rohr)
+        self.prozess(800, *self.START, ausgabe=rohr)
+        start = rp.glaetter_protokoll(self.proc)['starts'][0]
+        self.assertEqual(start['fehler'], f'die Ausgabe des Starts (PID 800) geht nicht in eine '
+                                          f'Datei ({rohr}; mit --log DATEI starten)')
+        # Kanal 1 ist /dev/null (ein Gerät)
+        self.prozess(800, *self.START, ausgabe='/dev/null')
+        self.assertIn('geht nicht in eine Datei (/dev/null',
+                      rp.glaetter_protokoll(self.proc)['starts'][0]['fehler'])
+        # Kanal 1 fehlt oder zeigt ins Leere (z. B. ein anderer Benutzer, gelöschter Ordner)
+        self.prozess(801, *self.START)
+        self.prozess(802, *self.START, ausgabe=self.tmp / 'weg' / 'raumfahrt.log')
+        starts = rp.glaetter_protokoll(self.proc)['starts']
+        self.assertEqual([s['pid'] for s in starts], ['800', '801', '802'])
+        self.assertEqual(starts[1]['fehler'],
+                         'Ausgabe des Starts (PID 801) nicht lesbar (FileNotFoundError)')
+        self.assertEqual(starts[2]['fehler'],
+                         'Ausgabe des Starts (PID 802) nicht lesbar (FileNotFoundError)')
+
+    def test_zustand_mit_der_ausgabe_des_starts(self):
+        """Vom gespielten /proc bis zur Entscheidung: gefunden -> NICHT BEREIT, auch ohne
+        Antrieb."""
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + HUMBLE_WARNUNG + '\n')
+        for antrieb in (False, True):
+            with self.subTest(antrieb=antrieb):
+                b = gute_beobachtung(antrieb)
+                b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+                bereit, zeilen = rp.bewerte_zustand(b, antrieb)
+                self.assertFalse(bereit)
+                self.assertIn('Nav2 hat einen abgelehnten Grenzwert des Glätters intern übernommen '
+                              '(„Positive values set of deceleration!“ in der Ausgabe des Starts '
+                              f'{self.tmp / "raumfahrt_800.log"}: get_parameters zeigt weiter den '
+                              'alten Wert', zeilen[-1])
+                self.assertTrue(zeilen[-1].endswith('– Start mit einem SIGINT beenden und neu '
+                                                    'starten'), zeilen[-1])
+        # sauber: bereit, mit der Datei in der Zeile
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n[INFO] [launch]: ok\n')
+        b = gute_beobachtung(True)
+        b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+        bereit, zeilen = rp.bewerte_zustand(b, True)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn(f'Ausgabe des Starts ({self.tmp / "raumfahrt_800.log"}): seit dem Start '
+                      'keine abgelehnte Änderung am Glätter', zeilen)
 
 
 class TerminalUndAuftragTest(VorStartGrundlage):
@@ -1673,13 +2421,20 @@ class TerminalUndAuftragTest(VorStartGrundlage):
             '# Aktueller Auftrag der Handkartierung: Ｋ-６c – Raumfahrt （ｍｉｔ Antrieb）',
             '# Aktueller Auftrag der Handkartierung: K‑6c – Raumfahrt (mit Antrieb)',
             '# Aktueller Auftrag der Handkartierung: K-6 – Raumfahrt (mit Antrieb)',
-            '# Aktueller Auftrag der Handkartierung: K-6d – Raumfahrt, keine Kisten im Weg '
-            '(mit Antrieb)',
+            '# Aktueller Auftrag der Handkartierung: K-6c (mit Antrieb)',
+            '# Aktueller Auftrag der Handkartierung: K-6c: Raumfahrt (mit Antrieb)',
+            '# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrten in alle Räume '
+            '(mit Antrieb)   ',
+            '# Aktueller Auftrag der Handkartierung: K-6d – Raumfahrt durch den Flur (mit Antrieb)',
         )
         for titel in frei:
             with self.subTest(titel=titel):
                 self.assertEqual(rp.auftrag_gruende(titel), [])
         nicht = (
+            # Dritte Gegenprüfung: Sperrwörter stehen auch in einem echten Titel nicht
+            # (früher frei; „keine“ sperrt jetzt)
+            ('# Aktueller Auftrag der Handkartierung: K-6d – Raumfahrt, keine Kisten im Weg '
+             '(mit Antrieb)', 'nicht freigegeben oder vorbei („keine“'),
             ('# Aktueller Auftrag der Handkartierung: keiner', 'kein aktueller Auftrag'),
             ('# Aktueller Auftrag der Handkartierung: Keiner.', 'kein aktueller Auftrag'),
             ('# Aktueller Auftrag der Handkartierung: kein Auftrag', 'kein aktueller Auftrag'),
@@ -1708,7 +2463,7 @@ class TerminalUndAuftragTest(VorStartGrundlage):
             ('# Aktueller Auftrag der Handkartierung: K-3b – Nachkartieren (mit Antrieb), danach '
              'Fahrziele für K-6 setzen', 'keiner der Stufe K-6 (der Titel beginnt nicht mit K-6'),
             ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) – noch nicht '
-             'freigegeben', 'nicht freigegeben oder vorbei („nicht freigegeben“'),
+             'freigegeben', 'nicht freigegeben oder vorbei („noch“, „nicht freigegeben“'),
             ('# Kein aktueller Auftrag: K-6c (mit Antrieb) ist abgeschlossen',
              'heißt nicht „# Aktueller Auftrag der Handkartierung: K-6… (mit Antrieb)“'),
             ('# Kein aktueller Auftrag: K-6c (mit Antrieb) ist abgeschlossen',
@@ -1730,6 +2485,27 @@ class TerminalUndAuftragTest(VorStartGrundlage):
              'abgeschlossen am 9.12.', '(„abgeschlossen“'),
             ('# Aktueller Auftrag der Handkartierung: K-6c (mit Antrieb) – keiner fährt mit',
              '(„keiner“'),
+            # festes Muster: Stufe genau am Anfang, „(mit Antrieb)“ genau am Ende
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb).',
+             'der Titel endet nicht mit „(mit Antrieb)“ (danach steht „.“'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb, nur Küche)',
+             'nennt nicht ausdrücklich „(mit Antrieb)“'),
+            ('# Aktueller Auftrag der Handkartierung: **K-6c** – Raumfahrt (mit Antrieb)',
+             'keiner der Stufe K-6'),
+            ('# Aktueller Auftrag der Handkartierung: Stufe K-6c – Raumfahrt (mit Antrieb)',
+             'keiner der Stufe K-6'),
+            # genau eine Stufe: keine weitere K-<Zahl> irgendwo in der Überschrift
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt wie K-6b (mit Antrieb)',
+             'nennt mehr als eine Stufe (K-6c, K-6b)'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt nach K 3 (mit Antrieb)',
+             'nennt mehr als eine Stufe (K-6c, K 3)'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt nach K—6b (mit Antrieb)',
+             'nennt mehr als eine Stufe (K-6c, K-6b)'),
+            # unsichtbare Formatzeichen trennen weder Stufen noch Sperrwörter
+            ('# Aktueller Auftrag der Handkartierung: K-6b – Prüfung, danach K​-6c '
+             '(mit Antrieb)', 'nennt mehr als eine Stufe (K-6b, K-6c)'),
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Freigabe wider­rufen '
+             '(mit Antrieb)', '(„widerrufen“'),
         )
         for titel, teil in nicht:
             with self.subTest(titel=titel, teil=teil):
@@ -1745,6 +2521,155 @@ class TerminalUndAuftragTest(VorStartGrundlage):
                          '# Aktueller Auftrag der Handkartierung: keiner')
         self.assertIn('kein aktueller Auftrag', rp.auftrag_gruende(rp.auftrag_titel(
             self.auftrag))[0])
+
+    # Dritte Gegenprüfung: diese Überschriften gaben den Antrieb frei
+    AUFTRAG_GEGENPRUEFUNG_3 = (
+        ('K-6b – Kette am Jetson prüfen, Antrieb stromlos; danach K-6c (mit Antrieb)',
+         ('(„stromlos“', 'nennt mehr als eine Stufe (K-6b, K-6c)')),
+        ('K-6c – Raumfahrt (mit Antrieb) – keine Freigabe', ('(„keine“',)),
+        ('K-6c – Raumfahrt (mit Antrieb) – Freigabe widerrufen', ('(„widerrufen“',)),
+        ('K-6c – Raumfahrt (mit Antrieb) – Freigabe entzogen', ('(„entzogen“',)),
+        ('K-6c – Raumfahrt (mit Antrieb) – abgebrochen am 10.12.2026', ('(„abgebrochen“',)),
+        ('K-6c – Raumfahrt (mit Antrieb) – erledigt', ('(„erledigt“',)),
+        ('K-6c – Raumfahrt (mit Antrieb) – pausiert', ('(„pausiert“',)),
+        ('K-6c – Raumfahrt (mit Antrieb) – wartet auf Freigabe', ('(„wartet auf freigabe“',)),
+        ('K-6c – Raumfahrt (mit Antrieb) – gesperrt', ('(„gesperrt“',)),
+    )
+    # Sperrwörter (ganze Wörter): auch VOR „(mit Antrieb)“, wo das Ende allein nicht hilft
+    SPERRWOERTER = ('kein', 'keine', 'keiner', 'keinen', 'keinem', 'keines', 'abgeschlossen',
+                    'nicht freigegeben', 'nicht mehr freigegeben', 'nicht freigeben',
+                    'ohne Freigabe', 'ohne die Freigabe', 'wartet auf Freigabe',
+                    'wartet auf die Freigabe', 'ausgesetzt', 'beendet', 'zurückgezogen',
+                    'widerrufen', 'entzogen', 'abgebrochen', 'erledigt', 'ausgeführt',
+                    'aufgehoben', 'abgesagt', 'pausiert', 'unterbrochen', 'gestoppt', 'gesperrt',
+                    'stromlos', 'Entwurf', 'nicht starten')
+
+    def test_auftrag_der_dritten_gegenpruefung(self):
+        """Ein festes Muster statt einer Liste verbotener Endungen."""
+        kopf = rp.AUFTRAG_KOPF
+        for titel, teile in self.AUFTRAG_GEGENPRUEFUNG_3:
+            with self.subTest(titel=titel):
+                gruende = rp.auftrag_gruende(kopf + titel)
+                self.assertTrue(gruende)
+                for teil in teile:
+                    self.assertTrue(any(teil in g for g in gruende), gruende)
+                if titel.startswith('K-6c'):
+                    # schon das Ende allein sperrt (nach „(mit Antrieb)“ steht noch etwas)
+                    self.assertTrue(any('der Titel endet nicht mit „(mit Antrieb)“' in g
+                                        for g in gruende), gruende)
+        # weitere Endungen der Gegenprüfung, die kein Sperrwort brauchen
+        for rest in ('gestoppt nach NOT-AUS', 'ausgeführt', 'aufgehoben', 'nicht freigeben',
+                     'Freigabe noch offen', 'noch ohne Freigabe', 'Entwurf, nicht starten',
+                     'unterbrochen', 'ausgesetzt', 'abgeschlossen', 'folgt erst nach Freigabe'):
+            with self.subTest(rest=rest):
+                gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt (mit Antrieb) – {rest}')
+                self.assertTrue(any('der Titel endet nicht mit „(mit Antrieb)“' in g
+                                    for g in gruende), gruende)
+        for wort in self.SPERRWOERTER:
+            with self.subTest(wort=wort):
+                gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt, {wort} (mit Antrieb)')
+                self.assertTrue(any(f'(„{wort.casefold()}“' in g for g in gruende), gruende)
+                # nur das Sperrwort, das Muster selbst stimmt
+                self.assertEqual(len(gruende), 1, gruende)
+        # ganze Wörter: ein Wort, das nur so anfängt, sperrt nicht
+        for titel in ('K-6c – Keinort-Raumfahrt (mit Antrieb)',
+                      'K-6c – Raumfahrt zum Entwurfstisch (mit Antrieb)',
+                      'K-6c – Raumfahrt mit beendeter Kartierung (mit Antrieb)'):
+            with self.subTest(titel=titel):
+                self.assertEqual(rp.auftrag_gruende(kopf + titel), [])
+        # der aktuelle Auftrag K-6b und alles ohne Antrieb bleibt gesperrt
+        gruende = rp.auftrag_gruende(f'{kopf}K-6b – Raumfahrt-Start am Roboter prüfen '
+                                     '(ohne Antrieb)')
+        self.assertTrue(any('ohne Antrieb („ohne antrieb“' in g for g in gruende), gruende)
+        # Vor dem Start mit Antrieb: nicht frei
+        for titel, _ in self.AUFTRAG_GEGENPRUEFUNG_3:
+            with self.subTest(vor_start=titel):
+                self.auftrag.write_text(kopf + titel + '\n\nText\n')
+                code, zeilen = self.vor_start(antrieb=True)
+                self.assertEqual(code, rp.NICHT_FREI)
+                self.assertIn('docs/handkartierung/AUFTRAG.md', zeilen[-1])
+                self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)
+
+    # Runde 3 (F1): diese Überschriften gaben den Antrieb frei (Sperrwörter als Liste)
+    AUFTRAG_RUNDE_3 = (
+        ('K-6c – Erste Raumfahrt im Labor, noch nicht übergeben (mit Antrieb)',
+         '(„noch“, „nicht“ in der ersten'),
+        ('K-6c – Erste Raumfahrt im Labor (noch nicht aktiv) (mit Antrieb)',
+         '(„noch“, „nicht“ in der ersten'),
+        ('K-6c – Erste Raumfahrt im Labor, Freigabe ausstehend (mit Antrieb)', '(„ausstehend“'),
+        ('K-6c – Erste Raumfahrt im Labor, Freigabe nicht erteilt (mit Antrieb)', '(„nicht“'),
+        ('K-6c – Erste Raumfahrt im Labor, Freigabe zurückgenommen (mit Antrieb)',
+         '(„zurückgenommen“'),
+        ('K-6c – Erste Raumfahrt im Labor, Freigabe verweigert (mit Antrieb)', '(„verweigert“'),
+        ('K-6c – Erste Raumfahrt im Labor, noch nicht fahren (mit Antrieb)',
+         '(„noch“, „nicht“ in der ersten'),
+        ('K-6c – Erste Raumfahrt im Labor, verschoben (mit Antrieb)', '(„verschoben“'),
+        ('K-6c – Erste Raumfahrt im Labor, durchgeführt (mit Antrieb)', '(„durchgeführt“'),
+        ('K-6c – Vorschlag: Erste Raumfahrt im Labor (mit Antrieb)', '(„vorschlag“'),
+        ('K-6c – Erste Raumfahrt im Labor, Antrieb nicht freigeschaltet (mit Antrieb)',
+         '(„nicht“'),
+    )
+    # die übrigen neuen Sperrwörter, einzeln vor „(mit Antrieb)“
+    SPERRWOERTER_RUNDE_3 = ('nicht', 'noch', 'ausstehend', 'offen', 'folgt', 'verschoben',
+                            'vertagt', 'durchgeführt', 'gefahren', 'zurückgenommen', 'verweigert',
+                            'abgelaufen', 'Vorschlag', 'inaktiv')
+    # natürliche Titel eines Auftrags K-6c bleiben frei (ganze Wörter)
+    NATUERLICH_FREI = ('K-6c – Erste Raumfahrt im Labor (mit Antrieb)',
+                       'K-6c – Raumfahrt vom Labor in die Küche (mit Antrieb)',
+                       'K-6c – Erste Raumfahrt bei offener Labortür (mit Antrieb)',
+                       'K-6c – Raumfahrt nochmals ins Labor (mit Antrieb)',
+                       'K-6c: Raumfahrten Labor und Flur, Antrieb bestromt (mit Antrieb)',
+                       'K-6d – Raumfahrt durch den Flur, Nichtraucherzimmer (mit Antrieb)')
+
+    def test_auftrag_runde_3_nicht_und_noch_sperren(self):
+        """Runde 3 (F1): „nicht“ und „noch“ sperren überall, dazu weitere Wörter."""
+        kopf = rp.AUFTRAG_KOPF
+        for titel, teil in self.AUFTRAG_RUNDE_3:
+            with self.subTest(titel=titel):
+                gruende = rp.auftrag_gruende(kopf + titel)
+                self.assertEqual(len(gruende), 1, gruende)
+                self.assertIn('der Auftrag ist nicht freigegeben oder vorbei ' + teil, gruende[0])
+                self.auftrag.write_text(kopf + titel + '\n\nText\n')
+                code, zeilen = self.vor_start(antrieb=True)
+                self.assertEqual(code, rp.NICHT_FREI)
+                self.assertIn('docs/handkartierung/AUFTRAG.md', zeilen[-1])
+                self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)
+        for wort in self.SPERRWOERTER_RUNDE_3:
+            with self.subTest(wort=wort):
+                gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt, {wort} (mit Antrieb)')
+                self.assertEqual(len(gruende), 1, gruende)
+                self.assertIn(f'(„{wort.casefold()}“ in der ersten', gruende[0])
+        for titel in self.NATUERLICH_FREI:
+            with self.subTest(frei=titel):
+                self.assertEqual(rp.auftrag_gruende(kopf + titel), [])
+                self.auftrag.write_text(kopf + titel + '\n')
+                self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
+        # mehrere Sperrwörter: alle genannt, in der Reihenfolge der Überschrift
+        gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt (mit Antrieb) – noch nicht '
+                                     'freigegeben, Freigabe folgt')
+        self.assertIn('(„noch“, „nicht freigegeben“, „folgt“ in der ersten', gruende[0])
+
+    def test_stufe_nur_vor_leerraum_oder_doppelpunkt(self):
+        """Runde 3 (F3): Nach der Stufe folgt Leerraum oder ein Doppelpunkt.
+
+        Mit dem früheren Muster r'k-6[a-z]?\\b' galten diese drei als Stufe
+        K-6 (Wortgrenze vor „–“, „.“ und „/“) und gaben den Antrieb frei.
+        """
+        kopf = rp.AUFTRAG_KOPF
+        for titel in ('K-6c–Raumfahrt (mit Antrieb)', 'K-6c. – Raumfahrt (mit Antrieb)',
+                      'K-6.3 – Raumfahrt (mit Antrieb)', 'K-6c/ Raumfahrt (mit Antrieb)',
+                      'K-6c-Raumfahrt (mit Antrieb)'):
+            with self.subTest(titel=titel):
+                gruende = rp.auftrag_gruende(kopf + titel)
+                self.assertEqual(len(gruende), 1, gruende)
+                self.assertIn('der aktuelle Auftrag ist keiner der Stufe K-6 (der Titel beginnt '
+                              'nicht mit K-6, K-6a …', gruende[0])
+                self.assertIsNone(rp.AUFTRAG_STUFE.match(rp.auftrag_normal(titel)))
+        for titel in ('K-6c – Raumfahrt (mit Antrieb)', 'K-6c: Raumfahrt (mit Antrieb)',
+                      'K-6 – Raumfahrt (mit Antrieb)', 'K-6c (mit Antrieb)',
+                      'K-6c\tRaumfahrt (mit Antrieb)'):
+            with self.subTest(frei=titel):
+                self.assertEqual(rp.auftrag_gruende(kopf + titel), [])
 
     def test_auftrag_der_gegenpruefung_vor_dem_start(self):
         """Die drei Überschriften der Gegenprüfung gaben den Antrieb frei; jetzt nicht frei."""
@@ -1822,11 +2747,15 @@ class TerminalUndAuftragTest(VorStartGrundlage):
             self.assertEqual(len(gruende), 1)
             self.assertIn('kein aktueller Auftrag', gruende[0])
         else:
-            erlaubt = (re.match(r'# aktueller auftrag der handkartierung: k-6[a-z]?\b'
-                                r'.*\(mit antrieb\)', normal) is not None
+            # festes Muster: genau eine Stufe am Anfang, „(mit Antrieb)“ am Ende
+            erlaubt = (re.fullmatch(r'# aktueller auftrag der handkartierung: '
+                                    r'k-6[a-z]?[\s:].*\(mit antrieb\)', normal) is not None
+                       and len(re.findall(r'\bk\s?-?\s?\d', normal)) == 1
                        and rp.AUFTRAG_SPERRE.search(normal) is None
                        and not any(w in normal for w in rp.AUFTRAG_OHNE_ANTRIEB))
             self.assertEqual(not gruende, erlaubt, titel)
+        if 'k-6b' in normal and '(ohne antrieb)' in normal:
+            self.assertTrue(gruende, titel)               # der Auftrag K-6b fährt nie
 
 
 class VorStartTest(VorStartGrundlage):
@@ -1899,19 +2828,54 @@ class VorStartTest(VorStartGrundlage):
                                                 'collision_monitor'),
             ({}, ['slam_toolbox'], 'Knoten laufen schon im Netz: slam_toolbox'),
             ({}, ['rosapi', 'rosapi_params'], 'rosapi läuft im Netz'),
+            # Dritte Gegenprüfung: Ziele, Lagen und wartende Kunden der Aktionen
+            ({rp.ZIELTHEMA: (['_ros2cli_4711'], [])}, [], '/goal_pose sendet schon: _ros2cli_4711'),
+            ({rp.ZIELTHEMA: (['rviz'], [])}, [], '/goal_pose sendet schon: rviz'),
+            ({rp.STARTLAGE: (['_ros2cli_4711'], [])}, [],
+             '/initialpose sendet schon: _ros2cli_4711'),
+            ({rp.STARTLAGE: (['global_scan_localizer'], [])}, [],
+             '/initialpose sendet schon: global_scan_localizer'),
         )
         for endpunkte_, knoten, erwartet in faelle:
             with self.subTest(erwartet=erwartet):
                 def graph(sekunden, e=endpunkte_, k=knoten):
-                    return {'endpunkte': e, 'knoten': k}
+                    return {'endpunkte': e, 'knoten': k, 'aktionskunden': keine_aktionskunden()}
+                code, zeilen = self.vor_start(graph=graph)
+                self.assertEqual(code, rp.NICHT_FREI)
+                self.assertIn(erwartet, zeilen[-1])
+        # ein wartendes „ros2 action send_goal“ (Kunde ohne Server) und ohne Angaben
+        senden = '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose'
+        for kunden, erwartet in (
+                (dict(keine_aktionskunden(), **{'/navigate_to_pose': ([senden], [senden])}),
+                 f'die Aktion /navigate_to_pose hat schon Kunden: {senden} (ein Ziel ginge an '
+                 'Nav2, sobald es läuft)'),
+                (dict(keine_aktionskunden(), **{'/navigate_through_poses': ([], ['rviz'])}),
+                 'die Aktion /navigate_through_poses hat schon Kunden: rviz'),
+                ({'/navigate_to_pose': ([], [])},
+                 'Kunden der Aktion /navigate_through_poses nicht prüfbar'),
+                (None, 'Kunden der Aktion /navigate_to_pose nicht prüfbar')):
+            with self.subTest(kunden=kunden):
+                def graph(sekunden, kunden=kunden):
+                    return dict(self.ruhiges_netz(sekunden), aktionskunden=kunden)
                 code, zeilen = self.vor_start(graph=graph)
                 self.assertEqual(code, rp.NICHT_FREI)
                 self.assertIn(erwartet, zeilen[-1])
         # mitlesende Werkzeuge auf /cmd_vel sind erlaubt, auch ein beobachtender Raumauftrag
         code, _ = self.vor_start(graph=lambda s: {'endpunkte': {'/cmd_vel': (
             [], ['_ros2cli_3', 'kartiersitzung_zustand_ab', 'raumauftrag_ab12cd34'])},
-            'knoten': ['raumauftrag_ab12cd34']})
+            'knoten': ['raumauftrag_ab12cd34'], 'aktionskunden': keine_aktionskunden()})
         self.assertEqual(code, rp.FREI)
+
+    def test_sendendes_ros2_kommando_steht_bei_den_anderen(self):
+        """Vor dem Start: ein lesendes ros2-Kommando ist unsichtbar, ein sendendes wird genannt."""
+        code, zeilen = self.vor_start()
+        self.assertEqual(code, rp.FREI)
+        self.assertIn('Knoten der Raumfahrt im Netz: keine; andere: rviz', zeilen)
+        netz = self.ruhiges_netz(0)
+        netz['knoten_angaben']['_ros2cli_9'] = dict(NUR_LESEN, sendet=['/chatter'])
+        code, zeilen = self.vor_start(graph=lambda s: netz)
+        self.assertEqual(code, rp.FREI, zeilen[-1])            # /chatter stört nicht
+        self.assertIn('Knoten der Raumfahrt im Netz: keine; andere: _ros2cli_9, rviz', zeilen)
 
     def test_netz_nicht_pruefbar_ist_nicht_frei(self):
         def kaputt(sekunden):
@@ -2079,20 +3043,32 @@ class StartskriptTest(unittest.TestCase):
         (self.tmp / 'karte.yaml').write_text('image: map.pgm\n')
         bin_ = self.tmp / 'bin'
         bin_.mkdir()
+        # ROS2_AUSGABE: eine weitere Zeile der Ausgabe (etwa die Warnung des Glätters);
+        # ROS2_WARTEN: läuft weiter, bis es diese Datei gibt (Prüfung des laufenden Starts).
         (bin_ / 'ros2').write_text(
             '#!/bin/bash\n'
             'if [ "$1" = launch ]; then echo "$*" >> "$ATTRAPPE/gestartet"\n'
-            '  echo $$ > "$ATTRAPPE/launch_pid"; echo "ros2 launch läuft"; exit 0; fi\n'
+            '  echo $$ > "$ATTRAPPE/launch_pid"; echo "ros2 launch läuft"\n'
+            '  if [ -n "${ROS2_AUSGABE:-}" ]; then printf "%s\\n" "$ROS2_AUSGABE"; fi\n'
+            '  if [ -n "${ROS2_WARTEN:-}" ]; then touch "$ATTRAPPE/launch_bereit"\n'
+            '    while [ ! -e "$ROS2_WARTEN" ]; do sleep 0.05; done; fi\n'
+            '  exit 0; fi\n'
             'exit 1\n')
         # Vorprüfung gespielt: letzte Zeile passend zur Rückgabe (wie das echte
         # Werkzeug), VOR_START_ZEILE ersetzt sie; ECHTES_PYTHON ruft stattdessen
         # das echte python3 mit denselben Argumenten (fehlendes Werkzeug, argparse).
+        # Kartenprüfung gespielt: KARTE_AUSGABE ersetzt ihre Ausgabe (etwa die
+        # des echten Werkzeugs, echte_kartenausgabe), ECHTE_KARTE ruft das echte
+        # python3 (fehlendes oder abstürzendes Werkzeug).
         (bin_ / 'python3').write_text(
             '#!/bin/bash\n'
             'echo "$*" >> "$ATTRAPPE/python_aufrufe"\n'
             'case "$*" in\n'
-            '  *karte_ansehen_pruefen.py*) echo "Fassung: geprüft"; '
-            'echo "KARTE $ATTRAPPE/karte.yaml"; exit "${KARTE_RC:-0}" ;;\n'
+            '  *karte_ansehen_pruefen.py*)\n'
+            '    if [ -n "${ECHTE_KARTE:-}" ]; then exec "$ECHTE_KARTE" "$@"; fi\n'
+            '    if [ -n "${KARTE_AUSGABE+x}" ]; then printf "%s" "$KARTE_AUSGABE"\n'
+            '    else echo "Fassung: geprüft"; echo "KARTE $ATTRAPPE/karte.yaml"; fi\n'
+            '    exit "${KARTE_RC:-0}" ;;\n'
             '  *--vor-start*)\n'
             '    if [ -n "${ECHTES_PYTHON:-}" ]; then exec "$ECHTES_PYTHON" "$@"; fi\n'
             '    touch "$ATTRAPPE/vor_start_laeuft"; sleep "${VOR_START_S:-0}"\n'
@@ -2196,6 +3172,53 @@ class StartskriptTest(unittest.TestCase):
                                      str(self.tmp / 'fehlt' / 'x.log')).returncode, 3)
         self.assertEqual(len(self.gestartet()), 1)
 
+    def test_zustand_liest_die_ausgabe_so_wie_das_skript_sie_umleitet(self):
+        """Runde 3 (F0): Kanal 1 des laufenden Starts ist die Datei von --log, sonst die Umleitung.
+
+        Das echte Skript ersetzt sich durch das gespielte ros2 launch; dessen
+        Ausgabe liest glaetter_protokoll über /proc/<pid>/fd/1. Ein früherer
+        Lauf in derselben, angehängten Datei zählt nicht (Zeile „PID … (ros2
+        launch).“), eine --log-Datei leert das Skript beim Start.
+        """
+        for mit_log, warnung in ((True, True), (True, False), (False, True), (False, False)):
+            with self.subTest(mit_log=mit_log, warnung=warnung):
+                for name in ('ende', 'launch_bereit', 'launch_pid', 'gestartet'):
+                    (self.tmp / name).unlink(missing_ok=True)
+                start_txt = self.tmp / 'start.txt'
+                log = self.tmp / 'raumfahrt.log'
+                # früherer Lauf mit Warnung: in start.txt vor dieser Zeile, in log überschrieben
+                start_txt.write_text(HUMBLE_WARNUNG + '\nPID 1 (ros2 launch).\n')
+                log.write_text(HUMBLE_WARNUNG + '\n')
+                umgebung = dict(self.umgebung, ROS2_WARTEN=str(self.tmp / 'ende'))
+                if warnung:
+                    umgebung['ROS2_AUSGABE'] = HUMBLE_WARNUNG
+                argumente = ['--steht-still', '--fassung', 'wohnung/v1']
+                if mit_log:
+                    argumente += ['--log', str(log)]
+                with start_txt.open('a') as ausgabe:
+                    lauf = subprocess.Popen(['bash', str(self.skript), *argumente],
+                                            stdin=subprocess.DEVNULL, stdout=ausgabe,
+                                            stderr=subprocess.STDOUT, env=umgebung,
+                                            preexec_fn=self.sigint_wirkt)
+                try:
+                    ende = time.monotonic() + 30
+                    while (not (self.tmp / 'launch_bereit').exists() and lauf.poll() is None
+                           and time.monotonic() < ende):
+                        time.sleep(0.05)
+                    self.assertTrue((self.tmp / 'launch_bereit').exists(), start_txt.read_text())
+                    protokoll = rp.glaetter_protokoll(Path('/proc'))
+                    eigen = [s for s in protokoll['starts'] if s['pid'] == str(lauf.pid)]
+                    self.assertEqual(eigen, [{
+                        'pid': str(lauf.pid), 'datei': str(log if mit_log else start_txt),
+                        'uebernommen': [rp.GLAETTER_UEBERNOMMEN[1]] if warnung else [],
+                        'abgelehnt': [], 'fehler': None}], protokoll)
+                finally:
+                    (self.tmp / 'ende').touch()
+                    self.assertEqual(lauf.wait(timeout=30), 0)
+                if not mit_log:
+                    self.assertIn(f'PID {lauf.pid} (ros2 launch).\nros2 launch läuft\n',
+                                  start_txt.read_text())
+
     def test_ohne_steht_still_startet_nichts(self):
         for argumente in ((), ('--antrieb',), ('--fassung', 'wohnung/v1')):
             with self.subTest(argumente=argumente):
@@ -2233,7 +3256,8 @@ class StartskriptTest(unittest.TestCase):
         lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', VOR_START_RC='2')
         self.assertEqual(lauf.returncode, 2)
         self.assertNotIn('Vorprüfung fehlgeschlagen', lauf.stderr)
-        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', KARTE_RC='1')
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', KARTE_RC='1',
+                           KARTE_AUSGABE='ABBRUCH: Kartenprüfung: Schwelle zu niedrig\n')
         self.assertEqual(lauf.returncode, 1)
         self.assertFalse(any('--vor-start' in a for a in self.python_aufrufe()[-1:]))
         self.start.unlink()
@@ -2252,6 +3276,120 @@ class StartskriptTest(unittest.TestCase):
                               'nichts gestartet.', lauf.stderr)
                 self.assertNotIn('PID ', lauf.stdout)
         self.assertEqual(self.gestartet(), [])
+
+    def echte_kartenausgabe(self, fall):
+        """Ausgabe und Rückgabe des echten karte_ansehen_pruefen.py (main).
+
+        Gespielter Kartenspeicher und gespieltes /proc: ``gut`` (0, letzte Zeile
+        KARTE …), ``ungeeignet`` (1, Rahmen odom), ``laeuft`` (2, AMCL läuft),
+        ``auswahl`` (3, Fassung fehlt).
+        """
+        import contextlib
+        from datetime import datetime, timezone
+        import io
+        import karte_ansehen_pruefen as pruefen
+        from robot_map_manager.map_core import MapOrigin, MapRepository, MapSnapshot
+        ordner = Path(tempfile.mkdtemp(prefix=f'{fall}_', dir=self.tmp))
+        wurzel, proc = ordner / 'speicher', ordner / 'proc'
+        proc.mkdir()
+        zellen = []
+        for y in range(40):
+            for x in range(60):
+                innen = 5 <= x < 55 and 5 <= y < 35
+                rand = x in (5, 54) or y in (5, 34)
+                zellen.append((100 if rand else 0) if innen else -1)
+        karte = MapSnapshot.from_values(
+            width=60, height=40, resolution=pruefen.als_float32(0.05),
+            frame_id='odom' if fall == 'ungeeignet' else 'map',
+            origin=MapOrigin(-1.0, -2.0, 0.0, 0.0, 0.0, 0.0, 1.0), cells=zellen)
+        fassung = MapRepository(wurzel, default_name='wohnung').save(
+            karte, now=datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc))
+        if fall == 'laeuft':
+            (proc / '3999999').mkdir()
+            (proc / '3999999' / 'cmdline').write_bytes(b'/opt/ros/humble/lib/nav2_amcl/amcl\0')
+        auswahl = 'wohnung/gibtsnicht' if fall == 'auswahl' else f'wohnung/{fassung.version}'
+        ausgabe = io.StringIO()
+        with contextlib.redirect_stdout(ausgabe):
+            rueckgabe = pruefen.main([auswahl, '--kartenspeicher', str(wurzel), '--raumspeicher',
+                                      str(self.tmp / 'raeume'), '--proc', str(proc)])
+        return ausgabe.getvalue(), rueckgabe
+
+    def test_kartenpruefung_gilt_mit_ihrer_eigenen_ausgabe(self):
+        """Rückgabe und Ausgabe des echten Werkzeugs: 1 ungeeignet, 2 nicht frei, 3 Auswahl."""
+        for fall, erwartet in (('ungeeignet', 1), ('laeuft', 2), ('auswahl', 3)):
+            with self.subTest(fall=fall):
+                ausgabe, rueckgabe = self.echte_kartenausgabe(fall)
+                self.assertEqual(rueckgabe, erwartet, ausgabe)
+                self.assertTrue(ausgabe.startswith('ABBRUCH: '), ausgabe)
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                                   KARTE_AUSGABE=ausgabe, KARTE_RC=str(rueckgabe))
+                self.assertEqual(lauf.returncode, erwartet, lauf.stdout + lauf.stderr)
+                self.assertIn(ausgabe.strip(), lauf.stdout)
+                self.assertNotIn('Kartenprüfung fehlgeschlagen', lauf.stderr)
+        self.assertIn('ABBRUCH: Es läuft schon ein anderer Start; nichts gestartet:\n  PID '
+                      '3999999: nav2_amcl', self.echte_kartenausgabe('laeuft')[0])
+        self.assertFalse(any('--vor-start' in a for a in self.python_aufrufe()))
+        self.assertEqual(self.gestartet(), [])
+        # gut: die letzte Zeile nennt die Karte, mit ihr wird gestartet
+        ausgabe, rueckgabe = self.echte_kartenausgabe('gut')
+        self.assertEqual(rueckgabe, 0, ausgabe)
+        karte = ausgabe.strip().splitlines()[-1][len('KARTE '):]
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', KARTE_AUSGABE=ausgabe)
+        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+        self.assertEqual(self.gestartet(), [f'launch {self.start} karte:={karte} antrieb:=false '
+                                            'stillstand_bestaetigt:=true'])
+
+    def test_kartenpruefung_fehlt_oder_bricht_ab(self):
+        """Dritte Gegenprüfung: python3 („can't open file“ 2, Absturz 1) hieß nicht frei bzw.
+        Karte ungeeignet. Ohne die Zeile des Werkzeugs: Abbruch mit 3, nichts gestartet."""
+        werkzeug = self.skript.parent / 'karte_ansehen_pruefen.py'
+        self.assertFalse(werkzeug.exists())
+        # (1) Werkzeug fehlt: das echte python3 endet mit 2
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                           ECHTE_KARTE=sys.executable)
+        self.assertIn("can't open file", lauf.stderr)
+        self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+        self.assertIn('ABBRUCH: Kartenprüfung fehlgeschlagen (Rückgabe 2); nichts gestartet.',
+                      lauf.stderr)
+        # (2) unbehandelter Fehler (fehlendes Modul): das echte python3 endet mit 1
+        werkzeug.write_text('import yaml_gibt_es_hier_nicht\n')
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--antrieb',
+                           ECHTE_KARTE=sys.executable)
+        self.assertIn('ModuleNotFoundError', lauf.stderr)
+        self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+        self.assertIn('ABBRUCH: Kartenprüfung fehlgeschlagen (Rückgabe 1); nichts gestartet.',
+                      lauf.stderr)
+        # (3) argparse lehnt ab (2) und ein Fehler nach einer Zeile (1)
+        for text, rueckgabe in (('import argparse\nargparse.ArgumentParser().parse_args()\n', 2),
+                                ("print('Fassung: wohnung/v1')\nraise RuntimeError('kaputt')\n",
+                                 1)):
+            with self.subTest(text=text):
+                werkzeug.write_text(text)
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                                   ECHTE_KARTE=sys.executable)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn(f'ABBRUCH: Kartenprüfung fehlgeschlagen (Rückgabe {rueckgabe})',
+                              lauf.stderr)
+        # (4) gespielt: Rückgabe und Ausgabe passen nicht zusammen
+        for ausgabe, rueckgabe in (('Fassung: geprüft\n', 0), ('', 0), ('KARTE\n', 0),
+                                   ('Fassung: geprüft\nKARTE /x/map.yaml\nnoch was\n', 0),
+                                   ('Fassung: geprüft\n', 1), ('Traceback …\n', 1),
+                                   ('ABBRUCH: Kartenprüfung: kaputt\n', 2), ('', 2),
+                                   ('Fassung: geprüft\n', 3), ('ABBRUCH: x\n', 4),
+                                   ('ABBRUCH: x\n', 139)):
+            with self.subTest(ausgabe=ausgabe, rueckgabe=rueckgabe):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                                   KARTE_AUSGABE=ausgabe, KARTE_RC=str(rueckgabe))
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn(f'ABBRUCH: Kartenprüfung fehlgeschlagen (Rückgabe {rueckgabe}); '
+                              'nichts gestartet.', lauf.stderr)
+        self.assertFalse(any('--vor-start' in a for a in self.python_aufrufe()))
+        self.assertEqual(self.gestartet(), [])
+        # die Kartendatei aus der Zeile fehlt: Karte ungeeignet (wie bisher)
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                           KARTE_AUSGABE=f'KARTE {self.tmp / "fehlt.yaml"}\n')
+        self.assertEqual(lauf.returncode, 1, lauf.stdout + lauf.stderr)
+        self.assertIn('ABBRUCH: keine Kartendatei ermittelt.', lauf.stderr)
 
     def test_rueckgabe_2_ohne_nicht_frei_zeile_ist_ein_abbruch(self):
         """python3 („can't open file“) und argparse enden auch mit 2: das ist nicht „nicht frei“."""
@@ -2371,20 +3509,28 @@ class StartskriptTest(unittest.TestCase):
 #  Mit ROS (nur auf Wunsch): gespielter Start, echtes Werkzeug
 # ---------------------------------------------------------------------------
 
+# Läuft als „ros2“ mit den Argumenten „launch …/raumfahrt.launch.py daten:=DATEI“,
+# also für /proc wie der Start aus start_raumfahrt.sh; seine Ausgabe (Kanal 1) geht
+# in eine Datei, wie mit --log.
 GESPIELTER_START = r"""
 import json, math, sys, time
 import rclpy
+from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, TransformStamped, Twist
 from lifecycle_msgs.srv import GetState
+from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry
+from rcl_interfaces.msg import SetParametersResult
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 from tf2_ros import StaticTransformBroadcaster
 
-d = json.loads(sys.argv[1])
+daten = next(a.split(':=', 1)[1] for a in sys.argv[1:] if a.startswith('daten:='))
+with open(daten, encoding='utf-8') as f:
+    d = json.load(f)
 antrieb = d['antrieb']
 fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                   durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -2479,6 +3625,10 @@ periodisch(mission, String, '/mission_manager/status_json', lambda: String(data=
      'go_to_room_execution': 'nav2_explicit_opt_in',
      'semantic_map': {'available': True, 'map_fingerprint': d['fp']}})), 5, fest)
 mission.create_subscription(Bool, '/safety/estop', nichts, fest)
+# Kunden der Aktion wie Nav2 Humble (bt_navigator: self_client_) und mission_manager;
+# bt_navigator abonniert /goal_pose, AMCL /initialpose, global_scan_localizer sendet sie.
+kunden = [ActionClient(mission, NavigateToPose, '/navigate_to_pose')]
+neu('global_scan_localizer').create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
 neu('rosbridge_websocket', **d['app_parameter'])
 # Ohne die Schalter in d['monitor_schalter'] (älteres Nav2) sind sie nicht deklariert:
 # get_parameters antwortet dann leer, wie rclcpp.
@@ -2491,19 +3641,39 @@ monitor = neu('collision_monitor', **{
 lebenszyklus(monitor)
 monitor.create_publisher(Twist, '/cmd_vel', 10)
 monitor.create_subscription(Twist, '/cmd_vel_smoothed', nichts, 10)
-lebenszyklus(neu('amcl'), warten=1.0)
-for name in ('planner_server', 'bt_navigator'):
-    lebenszyklus(neu(name))
+amcl = neu('amcl')
+lebenszyklus(amcl, warten=1.0)
+amcl.create_subscription(PoseWithCovarianceStamped, '/initialpose', nichts, 10)
+lebenszyklus(neu('planner_server'))
+navigator = neu('bt_navigator')
+lebenszyklus(navigator)
+navigator.create_subscription(PoseStamped, '/goal_pose', nichts, 10)
+kunden.append(ActionClient(navigator, NavigateToPose, '/navigate_to_pose'))
 regler = neu('controller_server')
 lebenszyklus(regler)
 regler.create_publisher(Twist, '/cmd_vel_nav_raw', 10)
 verhalten = neu('behavior_server')
 lebenszyklus(verhalten)
 verhalten.create_publisher(Twist, '/cmd_vel_recovery_blocked', 10)
-glaetter = neu('velocity_smoother', max_velocity=d['tempo'][0], min_velocity=d['tempo'][1])
+glaetter = neu('velocity_smoother', **d['glaetter'])
 lebenszyklus(glaetter)
 glaetter.create_publisher(Twist, '/cmd_vel_smoothed', 10)
 glaetter.create_subscription(Twist, '/cmd_vel_nav', nichts, 10)
+def wie_humble(parameter):
+    # Nav2 Humble 1.1.20 (dynamicParametersCallback): warnt und lehnt ab; get_parameters
+    # behält den alten Wert (den abgelehnten übernähme Humble intern trotzdem)
+    ok = True
+    for p in parameter:
+        if p.name == 'max_accel' and any(v < 0.0 for v in p.value):
+            glaetter.get_logger().warning(
+                'Negative values set of acceleration! These should be positive to speed up!')
+            ok = False
+        if p.name == 'max_decel' and any(v > 0.0 for v in p.value):
+            glaetter.get_logger().warning(
+                'Positive values set of deceleration! These should be negative to slow down!')
+            ok = False
+    return SetParametersResult(successful=ok)
+glaetter.add_on_set_parameters_callback(wie_humble)
 s = d['scan']
 def laser():
     m = LaserScan()
@@ -2538,6 +3708,79 @@ finally:
 """
 
 
+# ros2-Kommandos gespielt (Knotennamen wie ros2cli): „lesen“ wie ros2 topic echo
+# (nur ein Abonnement), „senden“ wie ros2 topic pub auf /goal_pose und
+# /initialpose und ein wartendes ros2 action send_goal, „param_get“ wie ros2 param
+# get (Kunde von …/get_parameters), „param_set“ wie ein wartendes ros2 param set
+# (Kunde von …/set_parameters). Sie senden nie etwas: Sender und Kunde stehen nur
+# im Graphen. Nur „param_set_falsch“ ruft einmal set_parameters am gespielten
+# Glätter (max_decel mit falschem Vorzeichen), wie ein ros2 param set; die Antwort
+# (successful) steht danach in der Datei ``bereit``.
+ROS2CLI_GESPIELT = r"""
+import os
+import sys
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
+from nav2_msgs.action import NavigateToPose
+from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
+from rcl_interfaces.srv import GetParameters, SetParameters
+
+art, bereit = sys.argv[1], sys.argv[2]
+rclpy.init()
+knoten = []
+antwort = ''
+if art == 'lesen':
+    n = rclpy.create_node('_ros2cli_4712')
+    n.create_subscription(Twist, '/cmd_vel', lambda _m: None, 10)
+    knoten.append(n)
+elif art == 'param_get':
+    n = rclpy.create_node('_ros2cli_4714')
+    n.create_client(GetParameters, '/velocity_smoother/get_parameters')
+    knoten.append(n)
+elif art == 'param_set':
+    n = rclpy.create_node('_ros2cli_4713')
+    n.create_client(SetParameters, '/velocity_smoother/set_parameters')
+    knoten.append(n)
+elif art == 'param_set_falsch':
+    n = rclpy.create_node('_ros2cli_4715')
+    kunde = n.create_client(SetParameters, '/velocity_smoother/set_parameters')
+    if not kunde.wait_for_service(timeout_sec=20.0):
+        sys.exit(3)
+    anfrage = SetParameters.Request()
+    anfrage.parameters = [Parameter(name='max_decel', value=ParameterValue(
+        type=ParameterType.PARAMETER_DOUBLE_ARRAY, double_array_value=[0.5, 0.0, -0.6]))]
+    zukunft = kunde.call_async(anfrage)
+    rclpy.spin_until_future_complete(n, zukunft, timeout_sec=20.0)
+    if not zukunft.done():
+        sys.exit(4)
+    antwort = 'successful=' + str(zukunft.result().results[0].successful)
+    knoten.append(n)
+else:
+    n = rclpy.create_node('_ros2cli_4711')
+    n.create_publisher(PoseStamped, '/goal_pose', 10)
+    n.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+    z = rclpy.create_node('_ros2cli_send_goal_nav2_msgs_action_NavigateToPose')
+    kunde = ActionClient(z, NavigateToPose, '/navigate_to_pose')
+    knoten += [n, z]
+ausfuehren = SingleThreadedExecutor()
+for k in knoten:
+    ausfuehren.add_node(k)
+with open(bereit + '.neu', 'w') as f:
+    f.write(antwort)
+os.replace(bereit + '.neu', bereit)              # erst ganz geschrieben, dann sichtbar
+try:
+    ausfuehren.spin()
+except (KeyboardInterrupt, ExternalShutdownException):
+    pass
+finally:
+    for k in knoten:
+        k.destroy_node()
+    rclpy.try_shutdown()
+"""
+
+
 def _ros_da():
     try:
         import rclpy  # noqa: F401
@@ -2558,16 +3801,38 @@ class MitRosTest(unittest.TestCase):
         self.umgebung = dict(os.environ, ROS_DOMAIN_ID=domaene, ROS_LOCALHOST_ONLY='1',
                              ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
         self.start = None
+        self.kinder = []
         self.protokoll_datei = self.tmp / 'befehle.txt'
 
     def tearDown(self):
-        if self.start is not None and self.start.poll() is None:
-            self.start.send_signal(signal.SIGINT)          # genau ein SIGINT an das eigene Kind
-            try:
-                self.start.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                pass                                       # kein zweites Signal; Test meldet es
+        for kind in [self.start] + self.kinder:
+            if kind is not None and kind.poll() is None:
+                kind.send_signal(signal.SIGINT)            # genau ein SIGINT an das eigene Kind
+                try:
+                    kind.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    pass                                   # kein zweites Signal; Test meldet es
         self._tmp.cleanup()
+
+    def starte_kind(self, art):
+        """Gespieltes ros2-Kommando (ROS2CLI_GESPIELT) als eigenes Kind; wartet, bis es läuft."""
+        bereit = self.tmp / f'kind_{art}_{time.monotonic_ns()}'
+        kind = subprocess.Popen([sys.executable, '-c', ROS2CLI_GESPIELT, art, str(bereit)],
+                                env=self.umgebung, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.kinder.append(kind)
+        ende = time.monotonic() + 30
+        while not bereit.exists() and time.monotonic() < ende and kind.poll() is None:
+            time.sleep(0.05)
+        self.assertTrue(bereit.exists(), f'gespieltes ros2-Kommando {art} startete nicht')
+        time.sleep(1.0)                                    # im Graphen sichtbar
+        return kind
+
+    def stoppe_kind(self, kind):
+        kind.send_signal(signal.SIGINT)                    # genau ein SIGINT an das eigene Kind
+        self.assertEqual(kind.wait(timeout=20), 0)
+        self.kinder.remove(kind)
+        time.sleep(1.0)                                    # aus dem Graphen verschwunden
 
     def befehle(self):
         if not self.protokoll_datei.exists():
@@ -2575,7 +3840,7 @@ class MitRosTest(unittest.TestCase):
         return [json.loads(z) for z in self.protokoll_datei.read_text().splitlines()]
 
     def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False,
-                        schalter=None, tempo=([0.12, 0.0, 0.25], [0.0, 0.0, -0.25])):
+                        schalter=None, glaetter=None):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
@@ -2593,12 +3858,23 @@ class MitRosTest(unittest.TestCase):
                  'app_parameter': gute_beobachtung()['app_parameter'],
                  'monitor_schalter': (dict(rp.MONITOR_SCHALTER) if schalter is None
                                       else schalter),
-                 'tempo': tempo}
-        protokoll = self.tmp / 'gespielt.log'
+                 # alle zur Laufzeit änderbaren Werte des Glätters, Vorgabe wie im Produkt
+                 'glaetter': dict(GLAETTER_PRODUKT, **(glaetter or {}))}
+        datei = self.tmp / f'daten_{time.monotonic_ns()}.json'
+        datei.write_text(json.dumps(daten), encoding='utf-8')
+        # Für /proc wie der echte Start: „…/ros2 launch …/raumfahrt.launch.py“, die
+        # Ausgabe in einer Datei (--zustand liest sie über /proc/<pid>/fd/1)
+        ros2 = self.tmp / 'bin' / 'ros2'
+        ros2.parent.mkdir(exist_ok=True)
+        ros2.write_text(GESPIELTER_START, encoding='utf-8')
+        self.protokoll = protokoll = self.tmp / 'gespielt.log'
         with protokoll.open('w') as ausgabe:
             self.start = subprocess.Popen(
-                [sys.executable, '-c', GESPIELTER_START, json.dumps(daten)], env=self.umgebung,
-                stdin=subprocess.DEVNULL, stdout=ausgabe, stderr=subprocess.STDOUT)
+                [sys.executable, str(ros2), 'launch',
+                 str(REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt.launch.py'),
+                 f'antrieb:={"true" if antrieb else "false"}', f'daten:={datei}'],
+                env=self.umgebung, stdin=subprocess.DEVNULL, stdout=ausgabe,
+                stderr=subprocess.STDOUT)
         ende = time.monotonic() + 30
         while not bereit.exists() and time.monotonic() < ende:
             if self.start.poll() is not None:
@@ -2680,20 +3956,141 @@ class MitRosTest(unittest.TestCase):
         self.assertIn('Kollisionsmonitor: StopVorne.enabled, laser.enabled nicht deklariert '
                       '(älteres Nav2 ohne diesen Schalter: lässt sich nicht abschalten, gilt als '
                       'an)', zeilen)
-        self.assertIn('Tempo (velocity_smoother): vorwärts höchstens 0,12 m/s, rückwärts nie '
-                      '(StopVorne ist für höchstens 0,12 m/s bemessen)', zeilen)
+        self.assertIn('Tempo (velocity_smoother): vorwärts höchstens 0,12 m/s, rückwärts nie, '
+                      'drehen höchstens 0,25 rad/s, bremst mit 0,30 m/s², 20 Hz, OPEN_LOOP, ohne '
+                      'Befehl Halt nach 0,50 s – alle 14 Werte und feedback wie im Produkt oder '
+                      'vorsichtiger (StopVorne ist für höchstens 0,12 m/s bemessen)', zeilen)
         self.assertIn('Montagepose des Lasers (base_link -> laser_frame): wie gemessen '
                       '(Abweichung 0,0 cm, 0,0 Grad; erlaubt 1 cm, 1 Grad)', zeilen)
         self.stoppe_gespielt()
+        # Dritte Gegenprüfung: Bremsen, Takt und Drehen live wie im Produkt oder vorsichtiger
         self.starte_gespielt(schalter={'StopVorne.enabled': False, 'laser.enabled': True},
-                             tempo=([0.2, 0.0, 0.25], [-0.1, 0.0, -0.25]))
+                             glaetter={'max_velocity': [0.2, 0.0, 2.5],
+                                       'min_velocity': [-0.1, 0.0, -0.25],
+                                       'max_decel': [-0.02, 0.0, -0.6],
+                                       'smoothing_frequency': 1.0})
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb')
         letzte = lauf.stdout.splitlines()[-1]
         self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
         for teil in ('Kollisionsmonitor: StopVorne.enabled false statt true',
                      'velocity_smoother fährt bis 0,20 m/s vorwärts',
-                     'velocity_smoother erlaubt rückwärts bis 0,10 m/s'):
+                     'velocity_smoother erlaubt rückwärts bis 0,10 m/s',
+                     'velocity_smoother: max_velocity (Drehung) 2,50 statt höchstens 0,25',
+                     'velocity_smoother: max_decel (x) -0,02 statt höchstens -0,30',
+                     'velocity_smoother: smoothing_frequency 1,0 Hz statt genau 20,0 Hz'):
             self.assertIn(teil, letzte)
+        self.stoppe_gespielt()
+
+    def test_ros2_param_set_und_abgelehnter_grenzwert_live(self):
+        """Runde 3 live: ros2 param set am Glätter und was get_parameters nicht zeigt.
+
+        (F3) Ein ros2-Kommando, das Kunde von /velocity_smoother/set_parameters
+        ist, sperrt mit Antrieb; eines, das nur get_parameters ruft, nicht.
+        (F0) Nach einem abgelehnten max_decel mit falschem Vorzeichen (der
+        gespielte Glätter warnt und lehnt ab wie Nav2 Humble 1.1.20) zeigt
+        get_parameters weiter den Wert des Produkts; NICHT BEREIT kommt nur aus
+        der Ausgabe des Starts, auch nachdem das Kommando beendet ist.
+        """
+        self.starte_gespielt(antrieb=True)
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
+        self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (mit Antrieb)',
+                         lauf.stdout + lauf.stderr)
+        self.assertIn(f'Ausgabe des Starts ({self.protokoll}): seit dem Start keine abgelehnte '
+                      'Änderung am Glätter', lauf.stdout)
+        lesen = self.starte_kind('param_get')
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
+        self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (mit Antrieb)',
+                         lauf.stdout + lauf.stderr)
+        setzen = self.starte_kind('param_set')
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
+        letzte = lauf.stdout.splitlines()[-1]
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        self.assertIn('unbekannte Knoten im Netz: _ros2cli_4713 (ros2-Kommando: ruft '
+                      '/velocity_smoother/set_parameters)', letzte)
+        self.assertNotIn('_ros2cli_4714', letzte)
+        self.stoppe_kind(setzen)
+        self.stoppe_kind(lesen)
+        # einmal set_parameters mit falschem Vorzeichen, abgelehnt
+        bereit_datei = self.tmp / 'gesetzt'
+        kind = subprocess.Popen([sys.executable, '-c', ROS2CLI_GESPIELT, 'param_set_falsch',
+                                 str(bereit_datei)], env=self.umgebung,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+        self.kinder.append(kind)
+        ende = time.monotonic() + 40
+        while not bereit_datei.exists() and time.monotonic() < ende and kind.poll() is None:
+            time.sleep(0.05)
+        self.assertEqual(bereit_datei.read_text(), 'successful=False')
+        self.stoppe_kind(kind)
+        ende = time.monotonic() + 10
+        while (rp.GLAETTER_UEBERNOMMEN[1] not in self.protokoll.read_text(errors='replace')
+               and time.monotonic() < ende):
+            time.sleep(0.1)
+        self.assertIn(rp.GLAETTER_UEBERNOMMEN[1], self.protokoll.read_text(errors='replace'))
+        for argumente in (('--antrieb',), ()):
+            with self.subTest(argumente=argumente):
+                lauf = self.werkzeug('--zustand', '--timeout', '1.5', *argumente)
+                zeilen = lauf.stdout.splitlines()
+                self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+                self.assertIn('Nav2 hat einen abgelehnten Grenzwert des Glätters intern übernommen '
+                              '(„Positive values set of deceleration!“ in der Ausgabe des Starts '
+                              f'{self.protokoll}: get_parameters zeigt weiter den alten Wert',
+                              zeilen[-1])
+                self.assertTrue(zeilen[-1].endswith('Start mit einem SIGINT beenden und neu '
+                                                    'starten'), zeilen[-1])
+                # get_parameters zeigt den Wert des Produkts: die Werteprüfung ist zufrieden
+                tempo = next(z for z in zeilen if z.startswith('Tempo (velocity_smoother)'))
+                self.assertIn('bremst mit 0,30 m/s²', tempo)
+                self.assertIn('wie im Produkt oder vorsichtiger', tempo)
+                self.assertNotIn('ros2-Kommando', zeilen[-1])     # das Kommando ist beendet
+        self.stoppe_gespielt()
+
+    def test_ros2cli_sender_und_ziele_live(self):
+        """Dritte Gegenprüfung live: ros2-Kommandos, die senden, Ziele und Kunden.
+
+        Ein lesendes Kommando (nur ein Abonnement) stört auch mit Antrieb
+        nicht. Ein sendendes (topic pub auf /goal_pose und /initialpose) und
+        ein wartendes send_goal sperren; sind sie beendet (wie nach K-6b
+        Schritt 8), ist wieder alles bereit.
+        """
+        self.starte_gespielt(antrieb=True)
+        lesen = self.starte_kind('lesen')
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
+        self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (mit Antrieb)',
+                         lauf.stdout + lauf.stderr)
+        self.assertIn('Ziele an Nav2: /goal_pose Sender keiner; /initialpose Sender '
+                      'global_scan_localizer; Kunden von /navigate_to_pose bt_navigator, '
+                      'mission_manager; Kunden von /navigate_through_poses keiner', lauf.stdout)
+        senden = self.starte_kind('senden')
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
+        letzte = lauf.stdout.splitlines()[-1]
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        for teil in ('_ros2cli_4711 (ros2-Kommando: sendet /goal_pose, /initialpose)',
+                     '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose (ros2-Kommando: Kunde '
+                     'der Aktion /navigate_to_pose)',
+                     '/goal_pose sendet: _ros2cli_4711',
+                     '/initialpose sollte nur global_scan_localizer senden, senden: '
+                     '_ros2cli_4711, global_scan_localizer',
+                     'Kunden der Aktion /navigate_to_pose sollten genau bt_navigator, '
+                     'mission_manager sein, da: '
+                     '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose, '
+                     'bt_navigator, mission_manager'):
+            self.assertIn(teil, letzte)
+        self.assertNotIn('_ros2cli_4712', letzte)               # das lesende stört nicht
+        lauf = self.werkzeug('--vor-start', '--sekunden', '2')
+        letzte = lauf.stdout.splitlines()[-1]
+        self.assertEqual(lauf.returncode, rp.NICHT_FREI)
+        for teil in ('/goal_pose sendet schon: _ros2cli_4711',
+                     '/initialpose sendet schon: _ros2cli_4711, global_scan_localizer',
+                     'die Aktion /navigate_to_pose hat schon Kunden: '
+                     '_ros2cli_send_goal_nav2_msgs_action_NavigateToPose, bt_navigator, '
+                     'mission_manager'):
+            self.assertIn(teil, letzte)
+        self.stoppe_kind(senden)
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
+        self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (mit Antrieb)',
+                         lauf.stdout + lauf.stderr)
+        self.stoppe_kind(lesen)
         self.stoppe_gespielt()
 
     def test_notaus_und_hindernis_und_antrieb(self):
