@@ -64,12 +64,28 @@
 #  Beenden mit GENAU EINEM SIGINT an den Start, nie an die Prozessgruppe
 #  (tools/kartierung/README.md).
 #
-#  zusatz_parameter: NUR fuer die Simulation, an den Kern durchgereicht;
-#  start_raumfahrt.sh gibt ihn nie an.
+#  Vorpruefung (bevor irgendetwas startet, auch der Laser): dieselben
+#  Pruefungen, die Kern und Basis beim Einbinden selbst ausfuehren, und dazu:
+#    - zusatz_parameter gibt es hier nicht; jeder Wert bricht ab. Nur die
+#      Simulation startet raumfahrt_kern.launch.py allein (mit gespielten
+#      Geraeten) und gibt ihm eine Parameterdatei; start_raumfahrt.sh gibt
+#      ihn nie an.
+#    - encoder_start_verzoegerung_s ist hier fest 24 s und geht als festes
+#      Argument an die Basis, nicht von der Kommandozeile; ein anderer Wert
+#      dort bricht ab. Warum 24 s: Kopf von raumfahrt_basis.launch.py.
+#    - Mit App-Verbindung (app_dienste und rosbridge true) dieselbe Pruefung
+#      der installierten rosbridge wie app_dienste.launch.py (kennt sie die
+#      Begrenzung?). Dort laeuft sie erst, wenn die Basis schon startet;
+#      hier bricht eine fehlende oder zu alte rosbridge vorher ab.
+#    - Mit Antrieb: App-Verbindung Pflicht, und zwar dort, wohin sich die
+#      App verbindet: rosbridge_address 0.0.0.0, rosbridge_port 9090 (die
+#      Vorgaben von app_dienste.launch.py). Sonst erreicht der NOT-AUS der
+#      App Amadeus nicht.
 # =====================================================================
 import importlib.util
 import os
 
+from ament_index_python.packages import PackageNotFoundError, get_package_prefix
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             LogInfo, OpaqueFunction)
@@ -80,16 +96,53 @@ from launch.substitutions import LaunchConfiguration
 HIER = os.path.dirname(os.path.realpath(__file__))
 BASIS = os.path.join(HIER, 'raumfahrt_basis.launch.py')
 KERN = os.path.join(HIER, 'raumfahrt_kern.launch.py')
+# Wie karte_ansehen.launch.py sie einbindet (relativ zu dieser Datei)
+APP_DIENSTE = os.path.join(HIER, 'app_dienste.launch.py')
+
+# Fest an die Basis: Radsensoren bzw. Antrieb starten nach 24 s (Kopf dort)
+ENCODER_START_S = '24.0'
+# Vorgaben von app_dienste.launch.py; dorthin verbindet sich die App
+# (ws://<jetson>:9090). Mit Antrieb Pflicht.
+APP_ADRESSE = '0.0.0.0'
+APP_PORT = '9090'
 
 
-def _pruefung_aus(pfad, name):
-    """Die Pruefung einer eingebundenen Datei (dieselbe, die sie selbst ausfuehrt)."""
+def _modul_aus(pfad, name):
+    """Eine Startdatei daneben als Modul laden; startet nichts."""
     if not os.path.isfile(pfad):
         raise RuntimeError(f'Startdatei fehlt: {pfad}; nichts gestartet.')
     spec = importlib.util.spec_from_file_location(name, pfad)
     modul = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modul)
-    return modul._pruefen
+    return modul
+
+
+def _pruefung_aus(pfad, name):
+    """Die Pruefung einer eingebundenen Datei (dieselbe, die sie selbst ausfuehrt)."""
+    return _modul_aus(pfad, name)._pruefen
+
+
+def _rosbridge_pruefen():
+    """Wie app_dienste.launch.py pruefen, dass die installierte rosbridge begrenzt.
+
+    rosbridge uebergeht unbekannte Parameter still; ohne Begrenzung bliebe die
+    Verbindung zur App offen. Ohne rosbridge erreicht der NOT-AUS der App
+    Amadeus nicht.
+    """
+    dienste = _modul_aus(APP_DIENSTE, 'raumfahrt_app_dienste_pruefung')
+    try:
+        praefix = get_package_prefix('rosbridge_server')
+    except PackageNotFoundError as fehler:
+        raise RuntimeError(
+            'Paket rosbridge_server fehlt in der geladenen Umgebung: ohne Verbindung zur '
+            'App erreicht ihr NOT-AUS Amadeus nicht; nichts gestartet.') from fehler
+    skript = os.path.join(praefix, 'lib', 'rosbridge_server', 'rosbridge_websocket')
+    fehlt = dienste.begrenzung_bekannt(skript)
+    if fehlt:
+        raise RuntimeError(
+            'rosbridge_server ist zu alt für die Begrenzung (nötig ab 2.0.7; unbekannt: '
+            + ', '.join(fehlt) + '). Sie würde still übergangen und die Verbindung zur App '
+            'bliebe offen; nichts gestartet.')
 
 
 def _pruefen(context):
@@ -98,20 +151,48 @@ def _pruefen(context):
     Kern und Basis pruefen sich beim Einbinden selbst; hier laufen dieselben
     Pruefungen vorher, damit bei einem Fehler auch die Basis nicht startet.
     """
+    # Nur die Simulation startet den Kern allein und gibt ihm eine Datei.
+    if LaunchConfiguration('zusatz_parameter', default='').perform(context):
+        raise RuntimeError('zusatz_parameter nur für die Simulation des Kerns; '
+                           'nichts gestartet.')
+    # Geht fest an die Basis; ein anderer Wert von der Kommandozeile wuerde
+    # still ersetzt. Deshalb ablehnen statt uebergehen.
+    verzoegerung = LaunchConfiguration('encoder_start_verzoegerung_s',
+                                       default=ENCODER_START_S).perform(context)
+    if verzoegerung != ENCODER_START_S:
+        raise RuntimeError(
+            f'encoder_start_verzoegerung_s ist hier fest {ENCODER_START_S} s (Radsensoren '
+            f'bzw. Antrieb erst nach dem Startstoß des Kerns), nicht „{verzoegerung}“; '
+            'nicht angeben; nichts gestartet.')
     # Kern: karte, antrieb, app_dienste, rosbridge, zusatz_parameter,
-    # themen_begrenzen, Dateien. Basis: antrieb, stillstand_bestaetigt,
-    # hwt601_accel_ms, encoder_start_verzoegerung_s.
+    # themen_begrenzen, Dateien, Stand von mission_manager und Fahrtor.
+    # Basis: antrieb, stillstand_bestaetigt, hwt601_accel_ms,
+    # encoder_start_verzoegerung_s, Dateien.
     _pruefung_aus(KERN, 'raumfahrt_kern_pruefung')(context)
     _pruefung_aus(BASIS, 'raumfahrt_basis_pruefung')(context)
 
     def wahr(name):
         return LaunchConfiguration(name).perform(context) == 'true'
 
-    if wahr('antrieb') and not (wahr('app_dienste') and wahr('rosbridge')):
+    antrieb = wahr('antrieb')
+    app = wahr('app_dienste') and wahr('rosbridge')
+    if antrieb and not app:
         raise RuntimeError(
             'Mit Antrieb nur mit App-Verbindung (app_dienste:=true, rosbridge:=true): '
             'niemand geht mit, der NOT-AUS der App muss Amadeus erreichen; '
             'nichts gestartet.')
+    if antrieb:
+        # Nicht deklariert hier: ohne Angabe gelten die Vorgaben von app_dienste.
+        for name, vorgabe in (('rosbridge_address', APP_ADRESSE),
+                              ('rosbridge_port', APP_PORT)):
+            wert = LaunchConfiguration(name, default=vorgabe).perform(context)
+            if wert != vorgabe:
+                raise RuntimeError(
+                    f'Mit Antrieb nur mit der App-Verbindung auf {APP_ADRESSE}:{APP_PORT}, '
+                    f'nicht {name}:={wert}: dorthin verbindet sich die App, sonst erreicht '
+                    'ihr NOT-AUS Amadeus nicht; nichts gestartet.')
+    if app:
+        _rosbridge_pruefen()
     return []
 
 
@@ -139,12 +220,10 @@ def generate_launch_description():
                         'mit Antrieb Pflicht.'),
         DeclareLaunchArgument(
             'rosbridge', default_value='true',
-            description='Verbindung zur App (begrenzt, app_modus raumfahrt); mit Antrieb '
-                        'Pflicht.'),
-        DeclareLaunchArgument(
-            'zusatz_parameter', default_value='',
-            description='NUR Simulation: Parameterdatei, an den Kern durchgereicht. Leer '
-                        '(Vorgabe): keine.'),
+            description='Verbindung zur App (begrenzt, app_modus raumfahrt, 0.0.0.0:9090); '
+                        'mit Antrieb Pflicht.'),
+        # Kein zusatz_parameter und kein encoder_start_verzoegerung_s: beide
+        # bricht die Vorpruefung ab (Kopf).
         OpaqueFunction(function=_pruefen),
 
         LogInfo(condition=IfCondition(antrieb),
@@ -160,6 +239,8 @@ def generate_launch_description():
                 'antrieb': antrieb,
                 'stillstand_bestaetigt': LaunchConfiguration('stillstand_bestaetigt'),
                 'hwt601_accel_ms': LaunchConfiguration('hwt601_accel_ms'),
+                # Fest, nicht von der Kommandozeile (Kopf der Basis)
+                'encoder_start_verzoegerung_s': ENCODER_START_S,
             }.items()),
 
         IncludeLaunchDescription(
@@ -169,6 +250,7 @@ def generate_launch_description():
                 'antrieb': antrieb,
                 'app_dienste': LaunchConfiguration('app_dienste'),
                 'rosbridge': LaunchConfiguration('rosbridge'),
-                'zusatz_parameter': LaunchConfiguration('zusatz_parameter'),
+                # Fest leer: Parameterdateien nur in der Simulation des Kerns
+                'zusatz_parameter': '',
             }.items()),
     ])

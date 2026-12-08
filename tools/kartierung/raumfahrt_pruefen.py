@@ -2,10 +2,13 @@
 """Vorprüfung und Zustand der Raumfahrt auf der Handkarte (Stufe K-6b).
 
 Teil des Werkzeugs „Wohnung kartografieren“ (docs/handkartierung/KONZEPT.md,
-Abschnitte 9 und 10.6; MASTERPLAN §11, Nachtrag 07.12.2026). Nur lesen: Das
-Werkzeug veröffentlicht nichts, sendet keine Fahrbefehle und startet oder
-beendet nichts. Es gibt **keine Koordinaten** aus (keine Wohnungsdaten in
-Berichte), nur Namen, Zustände, Anzahlen und Abstände.
+Abschnitte 9 und 10.6; MASTERPLAN §11, Nachtrag 07.12.2026). Das Werkzeug
+sendet keine Fahrbefehle, keinen NOT-AUS und keinen Raumauftrag und startet
+oder beendet nichts. Es liest nur – mit genau einer Ausnahme in ``--zustand``
+(siehe dort: höchstens eine Anfrage „list“ an den Kartenspeicher). Es gibt
+**keine Koordinaten** aus (keine Wohnungsdaten in Berichte), nur Namen,
+Zustände, Anzahlen und Abstände; die Lage von Amadeus und die Fahrziele
+werden nur im Speicher gerechnet.
 
 Betriebsarten:
 
@@ -18,41 +21,68 @@ Betriebsarten:
     oder /cmd_vel* empfängt, wenn ein Knoten der Raumfahrt oder rosapi schon
     läuft, ein Gerät fehlt oder von einem eigenen Prozess geöffnet ist (Laser,
     Kreisel, RS485 – auch ohne Antrieb, dort liest der Leser der Radsensoren)
-    oder ein Paket fehlt. Mit ``--antrieb`` zusätzlich: Der Auftrag in
-    docs/handkartierung/AUFTRAG.md ist nicht „keiner“ und nicht „ohne
-    Antrieb“, und der Start (``--start-pid``) hängt nicht ungeschützt an einem
-    Terminal (ein SIGHUP beendete den Antrieb ohne Stoppbefehl).
-    Rückgabe 0 frei, 2 nicht frei.
+    oder ein Paket fehlt. Mit ``--antrieb`` zusätzlich (Erlaubnisliste): Die
+    erste Überschrift von docs/handkartierung/AUFTRAG.md (nach NFKC, Leerraum
+    zusammengefasst, ohne Groß/klein) nennt einen Auftrag der Stufe K-6
+    ausdrücklich „(mit Antrieb)“ und nirgends „ohne Antrieb“, „motorlos“ oder
+    „nur lesen“; der Start (``--start-pid``, Pflicht) läuft nicht im
+    Vordergrund eines Terminals (Strg+C träfe ros2 launch und alle Knoten
+    zugleich) und hängt nicht ungeschützt an einem Terminal (ein SIGHUP
+    beendete den Antrieb ohne Stoppbefehl). Rückgabe 0 frei, 2 nicht frei.
 
 ``--zustand [--antrieb | --ohne-antrieb] [--timeout S]``
     Während der Start läuft, vor jedem Raumauftrag (erst Stillstand, dann
-    Bewegung, AGENTS.md §2.2). Ein lesender ROS-Knoten sammelt S Sekunden
-    (Vorgabe 4) und meldet Odometrie, HWT-Prüfung, Wiederfinden, Position für
-    die App, Bindung von Karte und Räumen, je Raum Fahrziel und Freiraum
-    (mindestens 0,45 m wie in der App), NOT-AUS, Verbindung zur App,
-    Kollisionsmonitor (aktiv, nur der Laser), Laserpunkte im Haltebereich,
-    Fahrbefehlskette, Fahrtor, Nav2 und Mission. Ob mit Antrieb, liest es aus
-    dem Netz (base_hardware oder Leser der Radsensoren); ``--antrieb`` oder
+    Bewegung, AGENTS.md §2.2). Ein ROS-Knoten sammelt S Sekunden (Vorgabe 4)
+    und meldet Odometrie, HWT-Prüfung des Fahrtors (ohne Antrieb: Quellen
+    gesund, Grund readonly_preflight_no_motion, kein HOLD seit dem Start),
+    Wiederfinden, Position für die App, Bindung von Karte und Räumen (auch:
+    die empfangene /map ist die gebundene Karte), je Raum Fahrziel und
+    Freiraum, den Startplatz (Freiraum auf der Karte; Laserpunkte im
+    Drehbereich), NOT-AUS, die Absender von /map, Wiederfinden, HWT-Prüfung
+    und Missionsstatus, fremde Starts im Netz, die Verbindung zur App (genau
+    die vorgesehene Sendeliste aus app_dienste.launch.py, keine Platzhalter),
+    den Kollisionsmonitor (aktiv, nur der Laser, StopVorne hält an, Kette
+    cmd_vel_smoothed -> cmd_vel), Laserpunkte im Haltebereich und in der
+    eigenen Kontur, die Fahrbefehlskette (Sender und Empfänger), Fahrtor,
+    Nav2 und Mission (Raumkarte wie die gebundene). Fahrziel und Startplatz
+    brauchen auf der Karte rundum mindestens 0,60 m Freiraum (wie die App;
+    kollisionsmonitor_raumfahrt.yaml: Drehen auf der Stelle überstreicht
+    StopVorne bis 0,50 m um base_link). Ob mit Antrieb, liest es aus dem Netz
+    (base_hardware oder Leser der Radsensoren); ``--antrieb`` oder
     ``--ohne-antrieb`` verlangen den Modus zusätzlich. Letzte Zeile:
     ``BEREIT (ohne Antrieb)``, ``BEREIT (mit Antrieb)`` oder
     ``NICHT BEREIT: <Gründe>``. Rückgabe 0 BEREIT, 2 sonst.
 
+    Einzige schreibende Handlung des Werkzeugs: Fehlt die Bindung von
+    Kartenspeicher und Raumspeicher an die gezeigte Karte (der Raumspeicher
+    meldet etwa map_unconfirmed), schickt es GENAU EINMAL
+    ``{"command":"list","request_id":…}`` an den Kartenspeicher
+    (/robot_map_manager/command_json, wie die App beim Öffnen), meldet
+    „Bindung angestoßen (list an den Kartenspeicher)“, wartet kurz und prüft
+    noch einmal. „list“ zählt nur gespeicherte Fassungen auf; der Raumspeicher
+    bindet daraufhin die bestätigte Fassung. Kein Fahrbefehl, kein NOT-AUS,
+    kein Raumauftrag.
+
 ``--neueste-fassung``
-    NAME/VERSION der neuesten Fassung im Kartenspeicher (für
-    start_raumfahrt.sh ohne ``--fassung``). Rückgabe 0, 3 ohne Fassung.
+    NAME/VERSION der neuesten Fassung im Kartenspeicher, nur zur Anzeige
+    (start_raumfahrt.sh verlangt --fassung; der Auftrag nennt die Fassung).
+    Rückgabe 0, 3 ohne Fassung.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import filecmp
 import glob
 import json
 import math
 import os
 from pathlib import Path
+import re
 import sys
 import time
 from typing import Callable, Optional, Sequence
+import unicodedata
 import uuid
 
 HIER = Path(__file__).resolve().parent
@@ -91,16 +121,30 @@ GERAETE = sitzung.GERAETE
 AUFTRAG = REPO / 'docs' / 'handkartierung' / 'AUFTRAG.md'
 RAUMAUFTRAG = 'raumauftrag.py'
 
+# Auftrag für eine Fahrt mit Antrieb (Erlaubnisliste, erste Überschrift
+# nach NFKC, Leerraum zusammengefasst, ohne Groß/klein): Stufe K-6 und
+# ausdrücklich „(mit Antrieb)“; nie „ohne Antrieb“, „motorlos“, „nur lesen“.
+AUFTRAG_MIT_ANTRIEB = '(mit antrieb)'
+AUFTRAG_OHNE_ANTRIEB = ('ohne antrieb', 'motorlos', 'nur lesen')
+AUFTRAG_STUFE = re.compile(r'(?<![0-9a-z])k-6(?![0-9])')
+_STRICHE = {0x2010: '-', 0x2011: '-', 0x2012: '-', 0x2013: '-', 0x2212: '-'}
+
 EIGENER_KNOTEN = 'raumfahrt_pruefen_'
-# Nur mitlesende Knoten: dieses Werkzeug, das der Kartiersitzung und
-# ros2-Kommandos wie topic echo/hz. Als Sender zählen auch sie.
-BEOBACHTER = (EIGENER_KNOTEN, '_ros2cli_', 'kartiersitzung_')
+# Nur mitlesende Knoten: dieses Werkzeug, das der Kartiersitzung, der
+# Raumauftrag (zählt Fahrbefehle mit) und ros2-Kommandos wie topic echo/hz.
+# Gilt nur für Empfänger: Als Sender zählen auch sie.
+BEOBACHTER = (EIGENER_KNOTEN, '_ros2cli_', 'kartiersitzung_', 'raumauftrag_')
 
 FAHRBEFEHL_PRAEFIX = '/cmd_vel'
 NOTAUS = '/safety/estop'
 NOTAUS_ANFORDERUNG = '/safety/estop_request'
 RAUMBEFEHL = '/mission_manager/command_json'
 WIEDERGEFUNDEN = '/localization/ready'
+HWT_STATUS = '/fusion/hwt601/status_json'
+MISSIONSSTATUS = '/mission_manager/status_json'
+KARTENBEFEHL = '/robot_map_manager/command_json'
+KARTENSTATUS = '/robot_map_manager/status_json'
+KARTENSERVER = 'karte_ansehen_map_server'
 # Vor dem Start darf niemand diese Themen senden (dazu /cmd_vel*).
 SENDEVERBOT_VOR_START = ('/map', RAUMBEFEHL, NOTAUS, NOTAUS_ANFORDERUNG, WIEDERGEFUNDEN)
 
@@ -110,7 +154,7 @@ LESER_KNOTEN = 'hwt601_encoder_shadow_reader'
 RAUMFAHRT_KNOTEN = (
     'amadeus_stl27l', 'stl27l_static_tf', 'scan_vereinheitlichen', 'hwt601_shadow_reader',
     'hwt601_shadow', 'hwt601_mapping_ekf', LESER_KNOTEN, ANTRIEB_KNOTEN,
-    'karte_ansehen_map_server', 'karte_ansehen_lifecycle', 'robot_map_manager',
+    KARTENSERVER, 'karte_ansehen_lifecycle', 'robot_map_manager',
     'semantic_map_manager', 'rosbridge_websocket', 'amcl', 'lifecycle_manager_amcl',
     'localization_guard', 'global_scan_localizer', 'planner_server', 'controller_server',
     'behavior_server', 'bt_navigator', 'velocity_smoother', 'lifecycle_manager_navigation',
@@ -118,9 +162,18 @@ RAUMFAHRT_KNOTEN = (
     'safety_monitor', 'mission_manager')
 # Diese Knoten dürfen vor dem Start nirgends im Netz laufen: die der
 # Raumfahrt, die einer Kartiersitzung und die übrigen Fahr- und Kartenstarts.
+# Während der Raumfahrt dürfen nur die der Raumfahrt laufen.
 KONFLIKT_KNOTEN = frozenset(RAUMFAHRT_KNOTEN) | frozenset(sitzung.SITZUNGSKNOTEN) | frozenset((
     'map_server', 'slam_toolbox', 'explore', 'explore_node', 'bt_orchestrator', 'rtabmap',
     'tf_map_odom', 'lifecycle_manager_localization', 'hwt601_lidar_observer', 'kartierdienst'))
+
+# Statusthemen, die genau ein Knoten der Raumfahrt sendet (wie /safety/estop)
+STATUS_QUELLEN = {
+    '/map': KARTENSERVER,
+    WIEDERGEFUNDEN: 'localization_guard',
+    HWT_STATUS: 'cmd_vel_mission_gate',
+    MISSIONSSTATUS: 'mission_manager',
+}
 
 # Nav2-Knoten mit Lebenszyklus; der Kollisionsmonitor hat eine eigene Zeile.
 NAV2_KNOTEN = ('amcl', 'planner_server', 'controller_server', 'behavior_server',
@@ -137,6 +190,12 @@ ERWARTETE_SENDER = {
     '/cmd_vel_smoothed': ('velocity_smoother',),
     '/cmd_vel': (MONITOR,),
 }
+# Genau diese Empfänger (ohne mitlesende Werkzeuge); /cmd_vel je nach Antrieb.
+ERWARTETE_EMPFAENGER = {
+    '/cmd_vel_nav_raw': ('cmd_vel_mission_gate',),
+    '/cmd_vel_nav': ('velocity_smoother',),
+    '/cmd_vel_smoothed': (MONITOR,),
+}
 # behavior_server sendet ins Leere (umgelenkt, Rückfallverhalten gesperrt).
 GESPERRT = '/cmd_vel_recovery_blocked'
 ERLAUBTE_SENDER = {GESPERRT: ('behavior_server',)}
@@ -147,8 +206,28 @@ MONITOR_QUELLEN = ['laser']
 MONITOR_LASERTHEMA = '/scan_normiert'
 HALTEBEREICH = ((0.43, 0.25), (0.43, -0.25), (0.31, -0.25), (0.31, 0.25))   # base_link [m]
 HALT_AB_MEHR_ALS = 3                                                          # max_points
+MONITOR_SOLL = {'polygons': ['StopVorne'], 'StopVorne.action_type': 'stop',
+                'cmd_vel_in_topic': 'cmd_vel_smoothed', 'cmd_vel_out_topic': 'cmd_vel'}
 MONITOR_PARAMETER = ('observation_sources', 'laser.topic', 'StopVorne.points',
-                     'StopVorne.max_points')
+                     'StopVorne.max_points') + tuple(MONITOR_SOLL)
+
+# Beim Drehen auf der Stelle überstreicht StopVorne einen Ring bis 0,50 m um
+# base_link (Ecke x 0,43 / y 0,25); ein Halt sperrt auch das Drehen. Ein
+# gültiger Laserpunkt darin (außer in der eigenen Kontur und im Mastsektor)
+# hielte Amadeus beim Drehen an (kollisionsmonitor_raumfahrt.yaml).
+DREHRING_M = 0.50
+# Vom Mast verdeckter Sektor (Strahlrichtung vom Laser aus, in der
+# Ausrichtung von base_link, Grad): stl27l.yaml angle_crop 236..304 nativ,
+# gespiegelt (laser_scan_dir) und um +90° gedreht -> 146..214. Dort sind die
+# Strahlen NaN; ein einzelner Ausreißer zählt nicht als Hindernis.
+MAST_SEKTOR_GRAD = (146.0, 214.0)
+
+# Eigene Kontur: footprint der lokalen Kostenkarte mit footprint_padding aus
+# dem Realprofil. Die lokale Kostenkarte der Raumfahrt löscht darunter nichts
+# (nav2_raumfahrt.yaml, footprint_clearing_enabled False): Mehr als so viele
+# Laserpunkte darin hieße, Amadeus sieht sich selbst und käme nicht los.
+NAV2_PROFIL = REPO / 'src' / 'robot_navigation' / 'config' / 'nav2_params_real.yaml'
+EIGEN_HOECHSTENS = 3
 
 # Fahrtor (cmd_vel_mission_gate) für die Raumfahrt; hwt601_active_drive = Antrieb
 TOR_SOLL = {
@@ -162,6 +241,8 @@ TOR_SOLL = {
     'allow_stage3_motion_diagnostic': False,
 }
 TOR_PARAMETER = tuple(TOR_SOLL) + ('hwt601_active_drive',)
+# Hwt601FusionHealth.motion_failure ohne Antrieb: Das Fahrtor gibt nie frei.
+HWT_OHNE_ANTRIEB = 'readonly_preflight_no_motion'
 
 # Verbindung zur App (app_dienste.launch.py, app_modus raumfahrt). rosbridge
 # vereinigt topics_glob mit der Sendeliste; eine leere Liste („“) heißt dort
@@ -170,13 +251,21 @@ APP_KNOTEN = 'rosbridge_websocket'
 APP_PARAMETER = ('topics_pub_glob', 'topics_glob', 'services_glob', 'actions_glob')
 APP_MUSS_SENDEN = (NOTAUS_ANFORDERUNG, RAUMBEFEHL)
 APP_KEINE_AKTION = '/rosbridge_keine_aktion'
+# Die erlaubte Sendeliste steht nur in app_dienste.launch.py (gelesen, nicht
+# abgeschrieben): Handkartierung (APP_SENDEN) und Raumfahrt (RAUMFAHRT_SENDEN).
+APP_DIENSTE = REPO / 'src' / 'robot_bringup' / 'launch' / 'app_dienste.launch.py'
+APP_SENDELISTEN = ('APP_SENDEN', 'RAUMFAHRT_SENDEN')
+GLOB_ZEICHEN = frozenset('*?[]{}!')
 
 GO_TO_ROOM_ECHT = 'nav2_explicit_opt_in'
 
-# Freiraum um ein Fahrziel wie in der App (RobotMapModels.swift,
-# NavigationGoalPolicy): mindestens 0,45 m bis zur nächsten belegten (ab 65)
-# oder unbekannten Zelle oder zum Kartenrand. Grund: kollisionsmonitor_raumfahrt.yaml.
-FREIRAUM_M = 0.45
+# Freiraum um ein Fahrziel und um den Startplatz wie in der App
+# (RobotMapModels.swift, NavigationGoalPolicy): mindestens 0,60 m bis zur
+# nächsten belegten (ab 65) oder unbekannten Zelle oder zum Kartenrand.
+# Grund: kollisionsmonitor_raumfahrt.yaml (Drehen überstreicht StopVorne bis
+# 0,50 m; Nav2 dreht am Ziel bis 0,15 m daneben). raumauftrag.py nutzt
+# dieselbe Grenze und dieselbe Rechnung.
+FREIRAUM_M = 0.60
 BELEGT_AB = 65
 
 ALTER_S = 1.0          # Odometrie, HWT-Prüfung, Wiederfinden, NOT-AUS, Laser, Mission
@@ -185,6 +274,8 @@ STATUS_ALTER_S = 5.0   # Karten- und Raumspeicher (alle 2 s, Wächter: 5 s)
 MINDESTRATE_HZ = 5.0
 WARMLAUF_S = 2.0
 DIENST_FRIST_S = 3.0
+VERBINDEN_S = 5.0      # „list“: so lange höchstens auf den Kartenspeicher warten
+ANTWORT_S = 3.0        # „list“: so lange höchstens auf seine Antwort warten
 
 # Geladene Umgebung gegen diesen Stand (nur Hinweis): Name, Paket, Pfad im
 # Paket („*/…“ = Python-Modul), Pfad in diesem Stand.
@@ -194,7 +285,8 @@ VERGLEICHE = (
     ('Kreiselstart', 'robot_state_estimation',
      'share/robot_state_estimation/launch/hwt601_shadow.launch.py',
      'src/robot_state_estimation/launch/hwt601_shadow.launch.py'),
-    ('EKF', 'robot_state_estimation', 'share/robot_state_estimation/config/ekf_hwt601_mapping.yaml',
+    ('EKF', 'robot_state_estimation',
+     'share/robot_state_estimation/config/ekf_hwt601_mapping.yaml',
      'src/robot_state_estimation/config/ekf_hwt601_mapping.yaml'),
     ('Radsensoren', 'base_hardware', 'share/base_hardware/config/encoder_shadow.yaml',
      'src/base_hardware/config/encoder_shadow.yaml'),
@@ -352,18 +444,46 @@ def auftrag_titel(datei: Path = AUFTRAG) -> Optional[str]:
     return next((z.lstrip('#').strip() for z in text.splitlines() if z.startswith('#')), '')
 
 
+def auftrag_normal(titel: str) -> str:
+    """NFKC, Leerraum zu einem Leerzeichen, ohne Groß/klein (casefold)."""
+    return ' '.join(unicodedata.normalize('NFKC', str(titel)).split()).casefold()
+
+
 def auftrag_gruende(titel: Optional[str]) -> list[str]:
-    """Gründe gegen eine Fahrt laut Auftrag (nur die eindeutigen Fälle)."""
+    """Gründe gegen eine Fahrt mit Antrieb laut Auftrag (Erlaubnisliste).
+
+    Frei nur, wenn die erste Überschrift einen Auftrag der Stufe K-6 nennt,
+    ausdrücklich „(mit Antrieb)“ sagt und nirgends „ohne Antrieb“,
+    „motorlos“ oder „nur lesen“. Alles andere, auch ein unbekanntes Format,
+    ist ein Grund.
+    """
     if titel is None:
         return ['Auftrag nicht lesbar (docs/handkartierung/AUFTRAG.md) – ohne festgehaltene '
                 'Freigabe keine Fahrt']
-    inhalt = (titel.split(':', 1)[1] if ':' in titel else titel).strip().casefold()
+    normal = auftrag_normal(titel)
+    inhalt = (normal.split(':', 1)[1] if ':' in normal else normal).strip()
     if not inhalt or inhalt.startswith('keiner') or inhalt.startswith('kein '):
         return ['kein aktueller Auftrag in docs/handkartierung/AUFTRAG.md – ohne festgehaltene '
                 'Freigabe keine Fahrt']
-    if 'ohne antrieb' in inhalt:
-        return ['der aktuelle Auftrag ist ohne Antrieb (docs/handkartierung/AUFTRAG.md)']
-    return []
+    gruende = []
+    verboten = [wort for wort in AUFTRAG_OHNE_ANTRIEB if wort in normal]
+    if verboten:
+        gruende.append(f'der aktuelle Auftrag ist ohne Antrieb („{verboten[0]}“ in '
+                       'docs/handkartierung/AUFTRAG.md)')
+    elif AUFTRAG_MIT_ANTRIEB not in normal:
+        gruende.append('der aktuelle Auftrag nennt nicht ausdrücklich „(mit Antrieb)“ '
+                       '(docs/handkartierung/AUFTRAG.md) – ohne festgehaltene Freigabe keine '
+                       'Fahrt')
+    if not AUFTRAG_STUFE.search(normal.translate(_STRICHE)):
+        gruende.append('der aktuelle Auftrag ist keiner der Stufe K-6 (Raumfahrt; '
+                       'docs/handkartierung/AUFTRAG.md)')
+    return gruende
+
+
+def _stat_felder(proc: Path, pid: int) -> list[str]:
+    """Felder von /proc/PID/stat nach dem Programmnamen (Zustand, PPid, PGrp, …)."""
+    stat = (proc / str(pid) / 'stat').read_text(errors='replace')
+    return stat.rsplit(')', 1)[1].split()
 
 
 def sighup_gefahr(proc: Path, pid: int) -> Optional[str]:
@@ -373,9 +493,8 @@ def sighup_gefahr(proc: Path, pid: int) -> Optional[str]:
     ignoriert (nohup ignoriert es, ein Start in eigener Sitzung hat keins).
     """
     try:
-        stat = (proc / str(pid) / 'stat').read_text(errors='replace')
+        terminal = int(_stat_felder(proc, pid)[4])
         status = (proc / str(pid) / 'status').read_text(errors='replace')
-        terminal = int(stat.rsplit(')', 1)[1].split()[4])
         maske = next(z.split()[1] for z in status.splitlines() if z.startswith('SigIgn:'))
         ignoriert = bool(int(maske, 16) & 1)            # SIGHUP = 1 -> Bit 0
     except (OSError, IndexError, ValueError, StopIteration):
@@ -384,6 +503,26 @@ def sighup_gefahr(proc: Path, pid: int) -> Optional[str]:
         return ('der Start hängt an einem Terminal und ignoriert SIGHUP nicht: Bricht die '
                 'Verbindung ab, endet der Antrieb ohne Stoppbefehl. Mit nohup … < /dev/null & '
                 'starten (tools/kartierung/README.md)')
+    return None
+
+
+def vordergrund_gefahr(proc: Path, pid: int) -> Optional[str]:
+    """Grund, wenn der Start in der Vordergrund-Prozessgruppe seines Terminals läuft.
+
+    /proc/PID/stat: tty_nr != 0 und tpgid == pgrp. Dann träfe ein Strg+C im
+    Terminal ros2 launch und alle Knoten zugleich (jeder Knoten bekäme sein
+    SIGINT doppelt, README „Prozesse sauber beenden“).
+    """
+    try:
+        felder = _stat_felder(proc, pid)
+        gruppe, terminal, vordergrund = int(felder[2]), int(felder[4]), int(felder[5])
+    except (OSError, IndexError, ValueError):
+        return f'Prozessgruppe des Starts (PID {pid}) nicht prüfbar'
+    if terminal != 0 and vordergrund == gruppe:
+        return ('der Start läuft im Vordergrund eines Terminals: Strg+C träfe ros2 launch und '
+                'alle Knoten zugleich. Im Hintergrund starten: nohup env --default-signal=INT '
+                'bash tools/kartierung/start_raumfahrt.sh … < /dev/null & '
+                '(tools/kartierung/README.md)')
     return None
 
 
@@ -429,9 +568,10 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
 
     ``befund``: pakete_fehlen (Liste), pakete_fehler (Text oder None),
     pakete_anzahl, geraete (Liste aus geraete_befund), prozesse (Liste aus
-    fremde_starts), auftrag (Titel oder None; nur mit Antrieb), sighup (Grund
-    oder None), sighup_geprueft, graph ({'endpunkte': {Thema: (Sender,
-    Empfänger)}, 'knoten': [...]} oder None), graph_fehler, vergleiche (Zeilen).
+    fremde_starts), auftrag (Titel oder None; nur mit Antrieb), sighup und
+    vordergrund (Grund oder None), terminal_geprueft (mit --start-pid),
+    graph ({'endpunkte': {Thema: (Sender, Empfänger)}, 'knoten': [...]} oder
+    None), graph_fehler, vergleiche (Zeilen).
     """
     zeilen = [f'Vorprüfung Raumfahrt {"MIT" if antrieb else "OHNE"} Antrieb']
     gruende: list[str] = []
@@ -474,13 +614,17 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
         zeilen.append('Auftrag (docs/handkartierung/AUFTRAG.md): '
                       + (kurz(titel) if titel else 'nicht lesbar'))
         gruende.extend(auftrag_gruende(titel))
-        if befund.get('sighup'):
-            zeilen.append(f'Terminal: {befund["sighup"]}')
-            gruende.append(befund['sighup'])
-        elif befund.get('sighup_geprueft'):
-            zeilen.append('Terminal: kein SIGHUP-Risiko (nohup oder ohne Terminal)')
-        else:
+        if not befund.get('terminal_geprueft'):
             zeilen.append('Terminal: nicht geprüft (ohne --start-pid)')
+            gruende.append('Terminal des Starts nicht geprüft (--start-pid fehlt)')
+        else:
+            for schluessel in ('vordergrund', 'sighup'):
+                if befund.get(schluessel):
+                    zeilen.append(f'Terminal: {befund[schluessel]}')
+                    gruende.append(befund[schluessel])
+            if not befund.get('vordergrund') and not befund.get('sighup'):
+                zeilen.append('Terminal: im Hintergrund, kein SIGHUP-Risiko (nohup oder ohne '
+                              'Terminal)')
 
     graph = befund.get('graph')
     if graph is None:
@@ -536,7 +680,8 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
     if antrieb:
         befund['auftrag'] = auftrag_titel(auftrag)
         if start_pid is not None:
-            befund['sighup_geprueft'] = True
+            befund['terminal_geprueft'] = True
+            befund['vordergrund'] = vordergrund_gefahr(proc, start_pid)
             befund['sighup'] = sighup_gefahr(proc, start_pid)
     befund['vergleiche'] = installierte_vergleiche(finder)
     try:
@@ -585,16 +730,16 @@ def drehen(q: Sequence[float], v: Sequence[float]) -> tuple[float, float, float]
             vz + qw * tz + (qx * ty - qy * tx))
 
 
-def punkte_im_haltebereich(scan: dict, laser_tf, polygon=HALTEBEREICH) -> int:
-    """Laserpunkte, die der Kollisionsmonitor im Haltebereich zählen würde.
+def laserpunkte(scan: dict, laser_tf):
+    """Gültige Strahlen wie die Scan-Quelle des Kollisionsmonitors (Humble).
 
-    Wie die Scan-Quelle des Monitors (Humble): nur Strahlen mit
-    range_min <= r <= range_max (NaN und unendlich fallen weg), Punkt
+    Nur range_min <= r <= range_max (NaN und unendlich fallen weg), Punkt
     (r cos a, r sin a, 0) im Laserrahmen, mit der Montagepose
-    ``laser_tf = ((tx, ty, tz), (qx, qy, qz, qw))`` nach base_link.
+    ``laser_tf = ((tx, ty, tz), (qx, qy, qz, qw))`` nach base_link. Liefert je
+    Strahl (x, y, Richtung): Richtung des Strahls vom Laser aus in der
+    Ausrichtung von base_link, 0..360°.
     """
     (tx, ty, _tz), q = laser_tf
-    anzahl = 0
     winkel0 = float(scan['angle_min'])
     schritt = float(scan['angle_increment'])
     r_min, r_max = float(scan['range_min']), float(scan['range_max'])
@@ -603,10 +748,39 @@ def punkte_im_haltebereich(scan: dict, laser_tf, polygon=HALTEBEREICH) -> int:
         if not (math.isfinite(r) and r_min <= r <= r_max):
             continue
         winkel = winkel0 + i * schritt
-        bx, by, _ = drehen(q, (r * math.cos(winkel), r * math.sin(winkel), 0.0))
-        if im_haltebereich(bx + tx, by + ty, polygon):
-            anzahl += 1
-    return anzahl
+        ux, uy, _ = drehen(q, (math.cos(winkel), math.sin(winkel), 0.0))
+        yield tx + r * ux, ty + r * uy, math.degrees(math.atan2(uy, ux)) % 360.0
+
+
+def punkte_im_haltebereich(scan: dict, laser_tf, polygon=HALTEBEREICH) -> int:
+    """Laserpunkte, die der Kollisionsmonitor im Haltebereich zählen würde."""
+    return sum(1 for x, y, _ in laserpunkte(scan, laser_tf) if im_haltebereich(x, y, polygon))
+
+
+def im_mastsektor(richtung: float, sektor: Sequence[float] = MAST_SEKTOR_GRAD) -> bool:
+    return float(sektor[0]) <= richtung % 360.0 <= float(sektor[1])
+
+
+def drehring_m(polygon: Sequence[tuple[float, float]] = HALTEBEREICH) -> float:
+    """Halbmesser, bis zu dem der Haltebereich beim Drehen auf der Stelle reicht."""
+    return max([DREHRING_M] + [math.hypot(x, y) for x, y in polygon])
+
+
+def laser_naehe(scan: dict, laser_tf, kontur: Sequence[tuple[float, float]],
+                ring_m: float = DREHRING_M) -> tuple[int, int]:
+    """(Punkte in der eigenen Kontur, Punkte im Drehbereich).
+
+    Drehbereich: höchstens ``ring_m`` um base_link, außerhalb der eigenen
+    Kontur und außerhalb des Mastsektors. Punkte der eigenen Kontur drehen mit
+    Amadeus mit; die zählt die erste Zahl.
+    """
+    eigen = dreh = 0
+    for x, y, richtung in laserpunkte(scan, laser_tf):
+        if kontur and im_haltebereich(x, y, kontur):
+            eigen += 1
+        elif math.hypot(x, y) <= ring_m and not im_mastsektor(richtung):
+            dreh += 1
+    return eigen, dreh
 
 
 def freiraum_m(karte: Optional[dict], x: float, y: float) -> Optional[float]:
@@ -647,13 +821,19 @@ def freiraum_m(karte: Optional[dict], x: float, y: float) -> Optional[float]:
     return float(min(bis_rand, math.sqrt(float((ddx * ddx + ddy * ddy).min()))))
 
 
+def freiraum_genug(frei: Optional[float]) -> bool:
+    """Mindestens FREIRAUM_M frei (ein Hauch Rundung zählt als genug)."""
+    return frei is not None and frei >= FREIRAUM_M - 1e-9
+
+
 def raeume_pruefen(raumstatus: Optional[str], karte: Optional[dict]
                    ) -> tuple[list[str], list[str], list[str]]:
     """Je Raum: Fahrziel? im eigenen Raum? Freiraum (ohne Koordinaten).
 
     -> (Zeilen, Gründe, Namen der Räume, die eine Raumfahrt erreichen kann).
-    Ein Raum ohne Fahrziel oder mit zu wenig Freiraum ist nur ein Hinweis;
-    NICHT BEREIT erst, wenn kein Raum ein brauchbares Fahrziel hat.
+    Ein Raum ohne Fahrziel oder mit zu wenig Freiraum (unter 0,60 m) ist nur
+    ein Hinweis; NICHT BEREIT erst, wenn kein Raum ein brauchbares Fahrziel
+    hat. Vor dem Senden prüft raumauftrag.py das gewählte Fahrziel genauso.
     """
     try:
         import wiederfinden_messen as wf      # Raumliste und Polygon wie K-6a
@@ -692,8 +872,9 @@ def raeume_pruefen(raumstatus: Optional[str], karte: Optional[dict]
             zeilen.append(teil + ('außerhalb der Karte' if karte is not None
                                   else 'Freiraum unbekannt'))
             continue
-        genug = frei >= FREIRAUM_M
-        zeilen.append(teil + f'Freiraum {zahl(frei)} m – ' + ('genug' if genug else 'zu eng'))
+        genug = freiraum_genug(frei)
+        zeilen.append(teil + f'Freiraum {zahl(frei)} m – '
+                      + ('genug' if genug else 'zu eng (in der App neu setzen)'))
         if innen and genug:
             fahrbereit.append(name)
     if fahrbereit:
@@ -705,7 +886,7 @@ def raeume_pruefen(raumstatus: Optional[str], karte: Optional[dict]
 
 
 def polygon_aus_parameter(wert) -> Optional[list[tuple[float, float]]]:
-    """Haltebereich aus dem Parameter: Humble 8 Zahlen, Jazzy Text „[[x, y], …]“."""
+    """Polygon aus einem Parameter: Humble 8 Zahlen, Jazzy oder footprint Text „[[x, y], …]“."""
     if isinstance(wert, str):
         try:
             wert = [float(v) for paar in json.loads(wert) for v in paar]
@@ -716,6 +897,77 @@ def polygon_aus_parameter(wert) -> Optional[list[tuple[float, float]]]:
                        and math.isfinite(v) for v in wert)):
         return None
     return [(float(wert[i]), float(wert[i + 1])) for i in range(0, len(wert), 2)]
+
+
+def _vorzeichen(wert: float) -> int:
+    return (wert > 0) - (wert < 0)
+
+
+def fussabdruck_aus_profil(datei: Path = NAV2_PROFIL
+                           ) -> tuple[Optional[list[tuple[float, float]]], Optional[str]]:
+    """Eigene Kontur der lokalen Kostenkarte mit Polsterung -> (Polygon, Fehler).
+
+    footprint und footprint_padding (falls gesetzt) aus local_costmap im
+    Realprofil; gepolstert wie Nav2 (padFootprint): jede Ecke in x und y je
+    um die Polsterung nach außen.
+    """
+    try:
+        import yaml
+    except ImportError:
+        return None, 'PyYAML fehlt'
+    try:
+        daten = yaml.safe_load(Path(datei).read_text(encoding='utf-8'))
+        p = daten['local_costmap']['local_costmap']['ros__parameters']
+        roh = polygon_aus_parameter(p['footprint'])
+        polster = p.get('footprint_padding', 0.0)
+    except (OSError, UnicodeError, yaml.YAMLError, KeyError, TypeError, AttributeError) as fehler:
+        return None, f'{Path(datei).name}: {type(fehler).__name__}'
+    if roh is None:
+        return None, f'{Path(datei).name}: footprint nicht lesbar'
+    if (isinstance(polster, bool) or not isinstance(polster, (int, float))
+            or not math.isfinite(polster) or polster < 0):
+        return None, f'{Path(datei).name}: footprint_padding nicht lesbar'
+    return [(x + _vorzeichen(x) * polster, y + _vorzeichen(y) * polster) for x, y in roh], None
+
+
+def nav2_profil(finder: Optional[Callable[[str], Optional[str]]] = None) -> Path:
+    """Das Realprofil, das Nav2 lädt (installiertes Paket), sonst das dieses Stands."""
+    finder = finder or _paketpraefix_finder()
+    praefix = finder('robot_navigation') if finder else None
+    if praefix:
+        installiert = Path(praefix) / 'share' / 'robot_navigation' / 'config' / NAV2_PROFIL.name
+        if installiert.is_file():
+            return installiert
+    return NAV2_PROFIL
+
+
+def app_sendeliste(datei: Path = APP_DIENSTE) -> tuple[Optional[list[str]], Optional[str]]:
+    """Sendeliste der App im app_modus raumfahrt -> (Themen, Fehler).
+
+    APP_SENDEN und RAUMFAHRT_SENDEN aus app_dienste.launch.py, gelesen ohne
+    die Datei auszuführen (sie braucht launch).
+    """
+    try:
+        baum = ast.parse(Path(datei).read_text(encoding='utf-8'), filename=str(datei))
+    except (OSError, UnicodeError, SyntaxError, ValueError) as fehler:
+        return None, f'{Path(datei).name} nicht lesbar ({type(fehler).__name__})'
+    werte = {}
+    for knoten in baum.body:
+        if (isinstance(knoten, ast.Assign) and len(knoten.targets) == 1
+                and isinstance(knoten.targets[0], ast.Name)
+                and knoten.targets[0].id in APP_SENDELISTEN):
+            try:
+                werte[knoten.targets[0].id] = ast.literal_eval(knoten.value)
+            except (ValueError, TypeError, SyntaxError, RecursionError):
+                return None, f'{knoten.targets[0].id} in {Path(datei).name} nicht lesbar'
+    themen: list[str] = []
+    for name in APP_SENDELISTEN:
+        wert = werte.get(name)
+        if (not isinstance(wert, (tuple, list)) or not wert
+                or not all(isinstance(t, str) and t.startswith('/') for t in wert)):
+            return None, f'{name} fehlt in {Path(datei).name} oder ist keine Themenliste'
+        themen.extend(wert)
+    return themen, None
 
 
 def glob_liste(wert) -> Optional[list[str]]:
@@ -729,6 +981,11 @@ def glob_liste(wert) -> Optional[list[str]]:
     if not (text.startswith('[') and text.endswith(']')):
         return None
     return [t.strip().strip('\'"') for t in text[1:-1].split(',') if t.strip()]
+
+
+def platzhalter(eintraege: Sequence[str]) -> list[str]:
+    """Einträge mit Platzhaltern (fnmatch: * ? [ ] und { } !)."""
+    return [t for t in eintraege if any(z in GLOB_ZEICHEN for z in t)]
 
 
 def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Optional[bool]:
@@ -756,6 +1013,18 @@ def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Op
     return antrieb
 
 
+def _fremde_knoten(b: dict, zeilen: list, gruende: list) -> None:
+    """Knoten anderer Starts (Kartiersitzung, SLAM, Erkunder …) und rosapi im Netz."""
+    knoten = list(b.get('knoten') or [])
+    fremd = sorted({k for k in knoten if k in KONFLIKT_KNOTEN and k not in RAUMFAHRT_KNOTEN})
+    rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
+    zeilen.append('Fremde Starts im Netz: ' + (', '.join(fremd + rosapi) or 'keine'))
+    if fremd:
+        gruende.append('Knoten eines anderen Starts laufen im Netz: ' + ', '.join(fremd))
+    if rosapi:
+        gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
+
+
 def _odometrie(b: dict, zeilen: list, gruende: list) -> None:
     sekunden = max(float(b.get('sekunden') or 0.0), 1e-9)
     rate = int(b.get('odom_anzahl') or 0) / sekunden
@@ -766,21 +1035,54 @@ def _odometrie(b: dict, zeilen: list, gruende: list) -> None:
 
 
 def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
+    """HWT-Prüfung des Fahrtors (/fusion/hwt601/status_json, cmd_vel_mission_gate).
+
+    Mit Antrieb: hwt_motion_ready true. Ohne Antrieb meldet das Fahrtor immer
+    hwt_motion_ready false mit dem Grund readonly_preflight_no_motion
+    (Hwt601FusionHealth.motion_failure); dort heißt bereit: Quellen gesund
+    (sources_ready), genau dieser Grund, das Fahrtor rechnet ohne Antrieb und
+    seit dem Start kein HOLD (mit Antrieb bliebe das Fahrtor danach bis zum
+    Neustart zu; raumfahrt_kern.launch.py).
+    """
     hwt, alter = b.get('hwt'), b.get('hwt_alter_s')
     if not isinstance(hwt, dict) or alter is None:
-        zeilen.append('HWT-Prüfung (/fusion/hwt601/status_json): meldet nichts')
+        zeilen.append(f'HWT-Prüfung ({HWT_STATUS}): meldet nichts')
         gruende.append('HWT-Prüfung des Fahrtors meldet nichts')
         return
-    bereit = hwt.get('hwt_motion_ready') is True
+    laut_tor = hwt.get('active_drive')
+    modus = antrieb if antrieb is not None else (laut_tor if isinstance(laut_tor, bool) else None)
     grund = kurz(hwt.get('reason') or '?', 80)
-    zeilen.append(f'HWT-Prüfung: {"bereit" if bereit else "NICHT bereit"} ({grund}), '
-                  f'zuletzt {vor(alter)}')
+    holds = [hwt.get('hwt_recovery_attempts'), hwt.get('wheel_recovery_attempts')]
+    holds_lesbar = all(type(h) is int and h >= 0 for h in holds)
+    hold_zahl = sum(holds) if holds_lesbar else 0
+    hold_grund = None
+    if modus is True:
+        quellen = hwt.get('hwt_motion_ready') is True
+        text = 'bereit' if quellen else 'NICHT bereit'
+    elif modus is False:
+        quellen = (hwt.get('sources_ready') is True and hwt.get('reason') == HWT_OHNE_ANTRIEB
+                   and laut_tor is False)
+        if not holds_lesbar:
+            hold_grund = 'HWT-Prüfung: Zähler der HOLDs fehlen im Status des Fahrtors'
+        elif hold_zahl:
+            hold_grund = (f'HWT-Prüfung: seit dem Start {hold_zahl}-mal HOLD (Kreisel oder '
+                          'Radsensoren unterbrochen) – mit Antrieb bliebe das Fahrtor bis zum '
+                          'Neustart zu')
+        text = ('bereit ohne Antrieb (Quellen gesund; ohne Antrieb gibt das Fahrtor nichts '
+                'frei)' if quellen and hold_grund is None else
+                'NICHT bereit ohne Antrieb (Quellen gesund: ' + ('ja' if quellen else 'nein')
+                + (f', {hold_zahl}-mal HOLD' if hold_zahl else '') + ')')
+    else:
+        quellen = False
+        text = 'unklar (Antrieb unbekannt)'
+    zeilen.append(f'HWT-Prüfung: {text} ({grund}), zuletzt {vor(alter)}')
     if alter > ALTER_S:
         gruende.append('HWT-Prüfung zu alt')
-    if not bereit:
+    if not quellen:
         gruende.append(f'HWT-Prüfung nicht bereit ({grund}) – Kreisel-Nullpunkt oder '
                        'Radsensoren; Amadeus nicht bewegen')
-    laut_tor = hwt.get('active_drive')
+    if hold_grund is not None:
+        gruende.append(hold_grund)
     if isinstance(laut_tor, bool) and antrieb is not None and laut_tor != antrieb:
         gruende.append(f'HWT-Prüfung im Fahrtor rechnet {"mit" if laut_tor else "ohne"} '
                        f'Antrieb, im Netz läuft es {"mit" if antrieb else "ohne"}')
@@ -798,9 +1100,9 @@ def _wiederfinden(b: dict, zeilen: list, gruende: list) -> None:
         warum = status.get('reasons')
         if bereit is not True and isinstance(warum, list) and warum:
             teil += f', zuerst: {kurz(warum[0], 100)}'
-    zeilen.append(f'Wiederfinden (/localization/ready): {teil}, zuletzt {vor(alter)}')
+    zeilen.append(f'Wiederfinden ({WIEDERGEFUNDEN}): {teil}, zuletzt {vor(alter)}')
     if not (bereit is True and frisch):
-        gruende.append('Wiederfinden nicht bestätigt (/localization/ready nicht frisch true)')
+        gruende.append(f'Wiederfinden nicht bestätigt ({WIEDERGEFUNDEN} nicht frisch true)')
 
 
 def _position(b: dict, zeilen: list, gruende: list) -> None:
@@ -813,7 +1115,8 @@ def _position(b: dict, zeilen: list, gruende: list) -> None:
         gruende.append('Position für die App fehlt oder ist alt')
 
 
-def _bindung(b: dict, zeilen: list, gruende: list) -> None:
+def _bindungen(b: dict):
+    """(Kartenspeicher-Bindung, Raumspeicher-Bindung, Texte, warum nicht)."""
     teile = []
     karte_b = raum_b = None
     for schluessel, alter_schluessel, dekodieren, name in (
@@ -832,14 +1135,82 @@ def _bindung(b: dict, zeilen: list, gruende: list) -> None:
             karte_b = bindung
         else:
             raum_b = bindung
+    return karte_b, raum_b, teile
+
+
+def _bindung(b: dict, zeilen: list, gruende: list) -> Optional[str]:
+    """Karte und Räume gebunden? -> Fingerabdruck der gebundenen Karte oder None."""
+    karte_b, raum_b, teile = _bindungen(b)
     if karte_b is not None and raum_b is not None and karte_b == raum_b:
         zeilen.append(f'Karte und Räume: gebunden (Fingerabdruck {karte_b.fingerprint[:12]}, '
                       'Kartenspeicher und Raumspeicher gleich)')
-        return
+        karte = b.get('karte')
+        if isinstance(karte, dict):
+            abdruck = karte.get('fingerprint')
+            if abdruck is None:
+                gruende.append('Fingerabdruck der empfangenen Karte /map nicht berechenbar')
+            elif abdruck != karte_b.fingerprint:
+                gruende.append('die empfangene Karte /map ist nicht die gebundene Karte')
+        return karte_b.fingerprint
     if karte_b is not None and raum_b is not None:
         teile.append('Kartenspeicher und Raumspeicher nennen verschiedene Karten')
     zeilen.append('Karte und Räume: NICHT gebunden (' + '; '.join(teile) + ')')
     gruende.append('Karte und Räume nicht gebunden')
+    return None
+
+
+def bindung_anstossen_noetig(b: dict) -> bool:
+    """True, wenn nur die Bindung des Raumspeichers an die Karte fehlt.
+
+    Der Kartenspeicher meldet frisch genau eine Karte; der Raumspeicher meldet
+    frisch, ist aber nicht an sie gebunden (z. B. map_unconfirmed). Dann hilft
+    eine Anfrage „list“ an den Kartenspeicher (wie die App beim Öffnen).
+    """
+    karte_b, raum_b, _ = _bindungen(b)
+    if karte_b is None or (raum_b is not None and raum_b == karte_b):
+        return False
+    text, alter = b.get('raumstatus'), b.get('raumstatus_alter_s')
+    if text is None or alter is None or alter > STATUS_ALTER_S:
+        return False
+    try:
+        status = json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        return False
+    return isinstance(status, dict) and isinstance(status.get('semantic_map'), dict)
+
+
+def _startplatz(b: dict, zeilen: list, gruende: list) -> None:
+    """Freiraum am Startplatz auf der Karte (Lage nur gerechnet, nie ausgegeben)."""
+    karte, lage = b.get('karte'), b.get('lage')
+    if not (isinstance(lage, (tuple, list)) and len(lage) == 3):
+        zeilen.append('Startplatz: keine Position (/robot_map_manager/robot_pose)')
+        gruende.append('Freiraum am Startplatz nicht prüfbar (keine Position)')
+        return
+    rahmen = lage[0]
+    try:
+        x, y = float(lage[1]), float(lage[2])
+    except (TypeError, ValueError):
+        x = y = math.nan
+    if rahmen != 'map' or not (math.isfinite(x) and math.isfinite(y)):
+        zeilen.append('Startplatz: Position nicht im Rahmen map oder ungültig')
+        gruende.append('Freiraum am Startplatz nicht prüfbar (Position nicht im Rahmen map)')
+        return
+    if not isinstance(karte, dict):
+        zeilen.append('Startplatz: keine Karte /map')
+        gruende.append('Freiraum am Startplatz nicht prüfbar (keine Karte /map)')
+        return
+    frei = freiraum_m(karte, x, y)
+    if frei is None:
+        zeilen.append('Startplatz: außerhalb der Karte /map')
+        gruende.append('der Startplatz liegt außerhalb der Karte /map')
+        return
+    genug = freiraum_genug(frei)
+    zeilen.append(f'Startplatz: Freiraum auf der Karte {zahl(frei)} m – '
+                  + ('genug' if genug else 'zu eng'))
+    if not genug:
+        gruende.append(f'Startplatz zu eng (Freiraum {zahl(frei)} m auf der Karte, mindestens '
+                       f'{zahl(FREIRAUM_M)} m) – beim Drehen kann Amadeus festsitzen; Start '
+                       'beenden, Amadeus freier stellen, neu starten')
 
 
 def _notaus(b: dict, zeilen: list, gruende: list) -> None:
@@ -865,11 +1236,21 @@ def _notaus(b: dict, zeilen: list, gruende: list) -> None:
         gruende.append('safety_monitor empfängt die NOT-AUS-Anforderung der App nicht')
 
 
+def _quellen(b: dict, zeilen: list, gruende: list) -> None:
+    """Genau ein Absender je Statusthema (wie beim NOT-AUS); auch Werkzeuge zählen."""
+    endpunkte = b.get('endpunkte') or {}
+    falsch = []
+    for thema, soll in STATUS_QUELLEN.items():
+        sender = sorted(endpunkte.get(thema, ([], []))[0])
+        if sender != [soll]:
+            falsch.append(thema)
+            gruende.append(f'{thema} sollte genau {soll} senden, senden: {liste(sender)}')
+    zeilen.append('Absender von /map, Wiederfinden, HWT-Prüfung und Missionsstatus: '
+                  + ('wie vorgesehen' if not falsch else 'FALSCH bei ' + ', '.join(falsch)))
+
+
 def _app(b: dict, zeilen: list, gruende: list) -> None:
     knoten = list(b.get('knoten') or [])
-    rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
-    if rosapi:
-        gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
     if APP_KNOTEN not in knoten:
         zeilen.append('Verbindung zur App: läuft nicht')
         gruende.append('Verbindung zur App läuft nicht (der NOT-AUS der App wirkt nicht)')
@@ -885,14 +1266,32 @@ def _app(b: dict, zeilen: list, gruende: list) -> None:
                        'topics_glob, services_glob, actions_glob)')
         return
     senden = senden + alt
-    fehlt = [t for t in APP_MUSS_SENDEN if t not in senden]
-    fahren = [t for t in senden if t.startswith(FAHRBEFEHL_PRAEFIX) or t == '/joy' or '*' in t]
+    soll, soll_fehler = b.get('app_soll') or (None, 'nicht gelesen')
+    platz = sorted(set(platzhalter(senden + dienste + aktionen)))
+    fahren = [t for t in senden if t.startswith(FAHRBEFEHL_PRAEFIX) or t == '/joy']
     aktionen = [a for a in aktionen if a != APP_KEINE_AKTION]
-    zeilen.append('Verbindung zur App: läuft, begrenzt; NOT-AUS und Raumauftrag '
-                  + ('erlaubt' if not fehlt else 'NICHT erlaubt')
+    genau = False
+    if soll is None:
+        gruende.append(f'Sendeliste der App nicht prüfbar (app_dienste.launch.py: '
+                       f'{kurz(soll_fehler, 80)})')
+    else:
+        fehlt = [t for t in soll if t not in senden]
+        extra = sorted({t for t in senden if t not in soll})
+        doppelt = sorted({t for t in senden if senden.count(t) > 1})
+        genau = sorted(senden) == sorted(soll)
+        if fehlt:
+            gruende.append('die App darf nicht senden: ' + ', '.join(fehlt)
+                           + ' (app_modus raumfahrt?)')
+        if extra:
+            gruende.append('die App darf mehr senden als vorgesehen: ' + ', '.join(extra))
+        if doppelt:
+            gruende.append('Sendeliste der App nennt Themen doppelt: ' + ', '.join(doppelt))
+    zeilen.append('Verbindung zur App: läuft, begrenzt; '
+                  + (f'sendet genau die {len(soll)} vorgesehenen Themen (mit NOT-AUS und '
+                     'Raumauftrag)' if genau else 'Sendeliste NICHT wie vorgesehen')
                   + ('' if dienste or aktionen else '; keine Dienste, keine Aktionen'))
-    if fehlt:
-        gruende.append('die App darf nicht senden: ' + ', '.join(fehlt) + ' (app_modus raumfahrt?)')
+    if platz:
+        gruende.append('Platzhalter in der App-Verbindung: ' + ', '.join(platz))
     if fahren:
         gruende.append('die App-Verbindung lässt Fahrbefehle durch: ' + ', '.join(fahren))
     if dienste:
@@ -925,6 +1324,10 @@ def _monitor(b: dict, zeilen: list, gruende: list) -> tuple[list, int]:
     if p.get('laser.topic') != MONITOR_LASERTHEMA:
         abweichung.append(f'Laserquelle des Kollisionsmonitors ist {p.get("laser.topic")} '
                           f'statt {MONITOR_LASERTHEMA}')
+    for name, soll in MONITOR_SOLL.items():
+        if p.get(name) != soll:
+            abweichung.append(f'Kollisionsmonitor: {name} {kurz(p.get(name), 60)} statt '
+                              f'{kurz(soll, 60)}')
     live = polygon_aus_parameter(p.get('StopVorne.points'))
     if live is None:
         abweichung.append('Haltebereich StopVorne nicht lesbar')
@@ -941,16 +1344,19 @@ def _monitor(b: dict, zeilen: list, gruende: list) -> tuple[list, int]:
     else:
         abweichung.append('StopVorne.max_points nicht lesbar')
     if not abweichung:
-        teile.append('Haltebereich wie vorgesehen')
+        teile.append('Haltebereich wie vorgesehen, hält an (StopVorne), Kette cmd_vel_smoothed '
+                     '-> cmd_vel')
     zeilen.append('Kollisionsmonitor: ' + ', '.join(teile))
     gruende.extend(abweichung)
     return polygon, grenze
 
 
-def _haltebereich(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
+def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
+    """Laserpunkte im Haltebereich, in der eigenen Kontur und im Drehbereich."""
     scan, alter = b.get('scan'), b.get('scan_alter_s')
     if not isinstance(scan, dict) or alter is None:
-        zeilen.append('Laserpunkte im Haltebereich: kein Scan /scan_normiert')
+        zeilen.append('Laserpunkte im Haltebereich: kein Scan /scan_normiert (auch eigene Kontur '
+                      'und Drehbereich nicht prüfbar)')
         gruende.append('kein Laserscan /scan_normiert')
         return
     if alter > ALTER_S:
@@ -967,6 +1373,28 @@ def _haltebereich(b: dict, polygon, grenze: int, zeilen: list, gruende: list) ->
     if anzahl > grenze:
         gruende.append(f'{anzahl} Laserpunkte im Haltebereich – der Kollisionsmonitor hält '
                        'Amadeus an (vorne steht etwas zu nah)')
+    kontur, fehler = b.get('fussabdruck') or (None, 'nicht gelesen')
+    if kontur is None:
+        zeilen.append(f'Eigene Kontur: nicht lesbar ({kurz(fehler, 80)})')
+        gruende.append(f'eigene Kontur (footprint aus nav2_params_real.yaml) nicht lesbar '
+                       f'({kurz(fehler, 80)})')
+    ring = drehring_m(polygon)
+    eigen, dreh = laser_naehe(scan, laser_tf, kontur or [], ring)
+    if kontur is not None:
+        zeilen.append(f'Laserpunkte in der eigenen Kontur (footprint mit Polsterung): {eigen} '
+                      f'(höchstens {EIGEN_HOECHSTENS})')
+        if eigen > EIGEN_HOECHSTENS:
+            gruende.append(f'Amadeus sieht sich selbst: {eigen} Punkte in der eigenen Kontur – '
+                           'die lokale Kostenkarte löscht darunter nichts '
+                           '(footprint_clearing_enabled False), Amadeus käme nicht los; Arm, '
+                           'Halter und Kabel prüfen')
+    zeilen.append(f'Laserpunkte im Drehbereich (bis {zahl(ring)} m um base_link, ohne eigene '
+                  f'Kontur und Mastsektor): {dreh}')
+    if dreh:
+        gruende.append(f'{dreh} Laserpunkte im Drehbereich (bis {zahl(ring)} m um base_link) – '
+                       'beim Drehen auf der Stelle hielte der Kollisionsmonitor an: Startplatz '
+                       'zu eng (Start beenden, Amadeus freier stellen) oder Amadeus sieht sich '
+                       'selbst')
 
 
 def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
@@ -975,12 +1403,14 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) 
     echt = sorted(e for e in empfaenger if not ist_beobachter(e))
     zeilen.append(f'Fahrbefehle /cmd_vel: Sender {liste(sorted(sender))}; Empfänger '
                   f'{liste(echt)}')
+    kette_gut = True
     if antrieb is not None and echt != ([ANTRIEB_KNOTEN] if antrieb else []):
+        kette_gut = False
         gruende.append('/cmd_vel sollte ' + ('genau base_hardware' if antrieb else 'niemand')
                        + ' empfangen, empfangen: ' + liste(echt))
     elif antrieb is None and echt not in ([], [ANTRIEB_KNOTEN]):
+        kette_gut = False
         gruende.append('/cmd_vel empfangen: ' + liste(echt))
-    kette_gut = True
     for thema in sorted(set(endpunkte) | set(ERWARTETE_SENDER)):
         if not thema.startswith(FAHRBEFEHL_PRAEFIX):
             continue
@@ -996,12 +1426,18 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) 
             if fremd:
                 kette_gut = False
                 gruende.append(f'fremder Sender auf {thema}: ' + ', '.join(fremd))
+        if thema in ERWARTETE_EMPFAENGER:
+            hoert = sorted(x for x in e if not ist_beobachter(x))
+            if hoert != sorted(ERWARTETE_EMPFAENGER[thema]):
+                kette_gut = False
+                gruende.append(f'{thema} sollte genau {ERWARTETE_EMPFAENGER[thema][0]} '
+                               f'empfangen, empfangen: {liste(hoert)}')
         if thema in KEIN_EMPFAENGER:
             hoert = sorted(x for x in e if not ist_beobachter(x))
             if hoert:
                 kette_gut = False
                 gruende.append(f'{thema} sollte niemand empfangen, empfangen: ' + ', '.join(hoert))
-    if kette_gut:
+    if kette_gut and antrieb is not None:
         zeilen.append('Fahrbefehlskette: controller_server -> Fahrtor -> velocity_smoother -> '
                       'collision_monitor -> ' + ('base_hardware' if antrieb else 'niemand'))
 
@@ -1041,10 +1477,10 @@ def _nav2(b: dict, zeilen: list, gruende: list) -> None:
         gruende.append('Nav2 nicht vollständig aktiv: ' + ', '.join(nicht))
 
 
-def _mission(b: dict, zeilen: list, gruende: list) -> None:
+def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list) -> None:
     m, alter = b.get('mission'), b.get('mission_alter_s')
     if not isinstance(m, dict) or alter is None:
-        zeilen.append('Mission (/mission_manager/status_json): meldet nichts')
+        zeilen.append(f'Mission ({MISSIONSSTATUS}): meldet nichts')
         gruende.append('mission_manager meldet nichts')
         return
     zeilen.append(f'Mission: {m.get("state")} / {m.get("phase")} – {kurz(m.get("message"), 120)}')
@@ -1053,6 +1489,16 @@ def _mission(b: dict, zeilen: list, gruende: list) -> None:
     if m.get('go_to_room_execution') != GO_TO_ROOM_ECHT:
         gruende.append('mission_manager führt Raumfahrten nur simuliert aus '
                        f'(go_to_room_execution {m.get("go_to_room_execution")})')
+    sem = m.get('semantic_map') if isinstance(m.get('semantic_map'), dict) else {}
+    if sem.get('available') is not True:
+        zeilen.append('Raumkarte im mission_manager: keine')
+        gruende.append('mission_manager hat keine gültige Raumkarte '
+                       f'({kurz(sem.get("error") or "?", 100)})')
+    elif gebunden is not None and sem.get('map_fingerprint') != gebunden:
+        zeilen.append('Raumkarte im mission_manager: eine andere Karte')
+        gruende.append('mission_manager kennt eine andere Karte als Karten- und Raumspeicher')
+    elif gebunden is not None:
+        zeilen.append('Raumkarte im mission_manager: die gebundene Karte')
     if m.get('state') == 'running':
         zeilen.append('Hinweis: Gerade läuft eine Mission.')
 
@@ -1062,33 +1508,37 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
 
     ``b`` (aus beobachte): sekunden, knoten, odom_anzahl/odom_alter_s, hwt/
     hwt_alter_s, lok_bereit/lok_bereit_alter_s, lok_status, pose_anzahl/
-    pose_alter_s, kartenstatus/raumstatus (JSON-Text) mit *_alter_s, karte
-    (breite, hoehe, raster, ursprung, daten), estop/estop_alter_s, endpunkte
-    {Thema: (Sender, Empfänger)}, lebenszyklus {Knoten: Zustand},
-    monitor_parameter, tor_parameter, app_parameter, scan/scan_alter_s,
-    laser_tf/laser_tf_fehler, mission/mission_alter_s. ``erwartet``: True/False
-    verlangt den Modus, None nimmt den aus dem Netz.
+    pose_alter_s, lage (Rahmen, x, y; nur gerechnet), kartenstatus/raumstatus
+    (JSON-Text) mit *_alter_s, karte (breite, hoehe, raster, ursprung, daten,
+    fingerprint), estop/estop_alter_s, endpunkte {Thema: (Sender,
+    Empfänger)}, lebenszyklus {Knoten: Zustand}, monitor_parameter,
+    tor_parameter, app_parameter, app_soll (Themen, Fehler), fussabdruck
+    (Polygon, Fehler), scan/scan_alter_s, laser_tf/laser_tf_fehler,
+    mission/mission_alter_s. ``erwartet``: True/False verlangt den Modus,
+    None nimmt den aus dem Netz.
     """
-    zeilen = [f'Zustand Raumfahrt (nur lesen, {zahl(float(b.get("sekunden") or 0.0), 1)} s '
-              'beobachtet)']
+    zeilen = [f'Zustand Raumfahrt ({zahl(float(b.get("sekunden") or 0.0), 1)} s beobachtet)']
     gruende: list[str] = []
     antrieb = _modus(b, erwartet, zeilen, gruende)
+    _fremde_knoten(b, zeilen, gruende)
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende)
     _position(b, zeilen, gruende)
-    _bindung(b, zeilen, gruende)
+    gebunden = _bindung(b, zeilen, gruende)
     raum_zeilen, raum_gruende, _ = raeume_pruefen(b.get('raumstatus'), b.get('karte'))
     zeilen.extend(raum_zeilen)
     gruende.extend(raum_gruende)
+    _startplatz(b, zeilen, gruende)
     _notaus(b, zeilen, gruende)
+    _quellen(b, zeilen, gruende)
     _app(b, zeilen, gruende)
     polygon, grenze = _monitor(b, zeilen, gruende)
-    _haltebereich(b, polygon, grenze, zeilen, gruende)
+    _laser(b, polygon, grenze, zeilen, gruende)
     _fahrbefehle(b, antrieb, zeilen, gruende)
     _tor(b, antrieb, zeilen, gruende)
     _nav2(b, zeilen, gruende)
-    _mission(b, zeilen, gruende)
+    _mission(b, gebunden, zeilen, gruende)
     if gruende:
         zeilen.append('NICHT BEREIT: ' + '; '.join(gruende))
         return False, zeilen
@@ -1100,11 +1550,42 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
 
 
 # ---------------------------------------------------------------------------
-#  ROS-Teil (nur lesen)
+#  ROS-Teil
 # ---------------------------------------------------------------------------
 
 def _gier(q) -> float:
     return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+
+def karte_aus_nachricht(nachricht) -> dict:
+    """nav_msgs/OccupancyGrid -> Karte für freiraum_m, mit Fingerabdruck.
+
+    Fingerabdruck wie der Kartenspeicher (amadeus_map_identity, wie
+    karte_ansehen_probe.py); None, wenn er nicht berechenbar ist.
+    """
+    info = nachricht.info
+    o = info.origin
+    karte = {'breite': int(info.width), 'hoehe': int(info.height),
+             'raster': float(info.resolution),
+             'ursprung': (float(o.position.x), float(o.position.y), _gier(o.orientation)),
+             'daten': nachricht.data, 'rahmen': str(nachricht.header.frame_id),
+             'fingerprint': None}
+    try:
+        from amadeus_map_identity import compact_occupancy_cells, map_snapshot_fingerprint
+        daten = nachricht.data
+        roh = (bytes(daten.tobytes()) if hasattr(daten, 'tobytes')
+               else bytes(int(v) & 0xff for v in daten))
+        kompakt = compact_occupancy_cells(cells=roh, cell_count=karte['breite'] * karte['hoehe'])
+        karte['fingerprint'] = map_snapshot_fingerprint(
+            width=karte['breite'], height=karte['hoehe'], resolution=float(info.resolution),
+            frame_id=nachricht.header.frame_id,
+            origin=(float(o.position.x), float(o.position.y), float(o.position.z),
+                    float(o.orientation.x), float(o.orientation.y), float(o.orientation.z),
+                    float(o.orientation.w)),
+            compact_cells=kompakt)
+    except (ImportError, ValueError, TypeError, AttributeError, OverflowError):
+        pass                                       # ohne Fingerabdruck: nicht bereit
+    return karte
 
 
 def _parameterwert(wert):
@@ -1190,11 +1671,16 @@ def graph_kennenlernen(sekunden: float) -> dict:
         rclpy.shutdown()
 
 
-def beobachte(sammeln_s: float) -> dict:
-    """Ein lesender Knoten sammelt alles für bewerte_zustand.
+def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
+    """Ein ROS-Knoten sammelt alles für bewerte_zustand.
 
-    Lagen werden nur gezählt (Zeit und Anzahl), nie gespeichert; Karte und Scan
-    dienen nur zum Messen von Freiraum und Laserpunkten im Haltebereich.
+    Die Lage von Amadeus (/robot_map_manager/robot_pose) wird nur im Speicher
+    gehalten, um den Freiraum am Startplatz zu rechnen, nie ausgegeben; Karte
+    und Scan dienen nur zum Messen von Freiraum und Laserpunkten. Fehlt die
+    Bindung des Raumspeichers (bindung_anstossen_noetig) und ist ``anstossen``
+    gesetzt, geht GENAU EINMAL „list“ an den Kartenspeicher (einzige
+    schreibende Handlung); danach wird noch einmal gesammelt. Zeilen dazu
+    stehen unter ``vorab``.
     """
     import rclpy
     from geometry_msgs.msg import PoseStamped
@@ -1212,6 +1698,7 @@ def beobachte(sammeln_s: float) -> dict:
     knoten = rclpy.create_node(f'{EIGENER_KNOTEN}{uuid.uuid4().hex[:8]}')
     letzte: dict = {}
     zaehler = {'odom': 0, 'pose': 0}
+    antworten_liste: dict = {}
     try:
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -1229,129 +1716,172 @@ def beobachte(sammeln_s: float) -> dict:
                 return None
             return wert if isinstance(wert, dict) else None
 
-        def zaehle(schluessel):
-            def rueckruf(_):
-                zaehler[schluessel] += 1
-                merke(schluessel, None)        # nur Zeit und Anzahl, keine Lage
-            return rueckruf
+        def odom(_):
+            zaehler['odom'] += 1
+            merke('odom', None)                  # nur Zeit und Anzahl
 
-        knoten.create_subscription(Odometry, '/odom', zaehle('odom'), qos_profile_sensor_data)
-        knoten.create_subscription(PoseStamped, '/robot_map_manager/robot_pose', zaehle('pose'),
-                                   normal)
-        knoten.create_subscription(String, '/fusion/hwt601/status_json',
+        def lage(m):
+            zaehler['pose'] += 1
+            merke('pose', None)
+            # nur für den Freiraum am Startplatz, nie ausgegeben
+            letzte['lage'] = (m.header.frame_id, m.pose.position.x, m.pose.position.y)
+
+        def kartenstatus(m):
+            merke('kartenstatus', m.data)
+            daten = als_json(m.data)
+            if daten is not None and daten.get('request_id') is not None:
+                antworten_liste[daten.get('request_id')] = daten
+
+        knoten.create_subscription(Odometry, '/odom', odom, qos_profile_sensor_data)
+        knoten.create_subscription(PoseStamped, '/robot_map_manager/robot_pose', lage, normal)
+        knoten.create_subscription(String, HWT_STATUS,
                                    lambda m: merke('hwt', als_json(m.data)), normal)
         knoten.create_subscription(Bool, WIEDERGEFUNDEN,
                                    lambda m: merke('lok_bereit', bool(m.data)), normal)
         knoten.create_subscription(String, '/localization/status_json',
                                    lambda m: merke('lok_status', als_json(m.data)), fest)
-        knoten.create_subscription(String, '/robot_map_manager/status_json',
-                                   lambda m: merke('kartenstatus', m.data), fest)
+        knoten.create_subscription(String, KARTENSTATUS, kartenstatus, fest)
         knoten.create_subscription(String, '/semantic_map/status_json',
                                    lambda m: merke('raumstatus', m.data), fest)
-        knoten.create_subscription(OccupancyGrid, '/map', lambda m: merke('karte', m), fest)
+        knoten.create_subscription(OccupancyGrid, '/map',
+                                   lambda m: merke('karte', karte_aus_nachricht(m)), fest)
         knoten.create_subscription(Bool, NOTAUS, lambda m: merke('estop', bool(m.data)), fest)
-        knoten.create_subscription(LaserScan, '/scan_normiert', lambda m: merke('scan', m),
+        knoten.create_subscription(LaserScan, MONITOR_LASERTHEMA, lambda m: merke('scan', m),
                                    qos_profile_sensor_data)
-        knoten.create_subscription(String, '/mission_manager/status_json',
+        knoten.create_subscription(String, MISSIONSSTATUS,
                                    lambda m: merke('mission', als_json(m.data)), fest)
 
         def drehen_bis(ende):
             while time.monotonic() < ende:
                 rclpy.spin_once(knoten, timeout_sec=0.05)
 
-        drehen_bis(time.monotonic() + WARMLAUF_S)      # Graph und gehaltene Meldungen
-        zaehler['odom'] = zaehler['pose'] = 0
-        beginn = time.monotonic()
-        drehen_bis(beginn + sammeln_s)
-        sekunden = time.monotonic() - beginn
-
-        eigen = knoten.get_name()
-
-        def namen(infos):
-            return [i.node_name for i in infos if i.node_name != eigen]
-        themen = {name for name, _ in knoten.get_topic_names_and_types()}
-        endpunkte = {t: (namen(knoten.get_publishers_info_by_topic(t)),
-                         namen(knoten.get_subscriptions_info_by_topic(t)))
-                     for t in sorted({t for t in themen if t.startswith(FAHRBEFEHL_PRAEFIX)}
-                                     | set(ERWARTETE_SENDER) | {NOTAUS, NOTAUS_ANFORDERUNG})}
-        alle_knoten = [n for n in knoten.get_node_names() if n != eigen]
-
-        laser_tf, tf_fehler = None, None
-        scan_msg = letzte.get('scan', (None, None))[1]
-        if scan_msg is not None:
-            rahmen = scan_msg.header.frame_id
-            ende = time.monotonic() + 1.0
-            while (time.monotonic() < ende
-                   and not puffer.can_transform('base_link', rahmen, Time())):
-                rclpy.spin_once(knoten, timeout_sec=0.05)
-            try:
-                t = puffer.lookup_transform('base_link', rahmen, Time())
-                v, r = t.transform.translation, t.transform.rotation
-                laser_tf = ((v.x, v.y, v.z), (r.x, r.y, r.z, r.w))
-            except Exception as fehler:  # noqa: BLE001 - jede TF-Ausnahme: keine Montagepose
-                tf_fehler = type(fehler).__name__
-
         def parameter_anfrage(namen_liste):
             anfrage = GetParameters.Request()
             anfrage.names = list(namen_liste)
             return anfrage
-        anfragen = {('zustand', n): (GetState, f'/{n}/get_state', GetState.Request())
-                    for n in LEBENSZYKLUS_KNOTEN}
-        anfragen[('parameter', MONITOR)] = (GetParameters, f'/{MONITOR}/get_parameters',
-                                            parameter_anfrage(MONITOR_PARAMETER))
-        anfragen[('parameter', 'tor')] = (GetParameters, '/cmd_vel_mission_gate/get_parameters',
-                                          parameter_anfrage(TOR_PARAMETER))
-        anfragen[('parameter', 'app')] = (GetParameters, f'/{APP_KNOTEN}/get_parameters',
-                                          parameter_anfrage(APP_PARAMETER))
-        antworten = _dienste(rclpy, knoten, anfragen, DIENST_FRIST_S)
 
-        jetzt = time.monotonic()
+        def sammle() -> dict:
+            drehen_bis(time.monotonic() + WARMLAUF_S)      # Graph und gehaltene Meldungen
+            zaehler['odom'] = zaehler['pose'] = 0
+            beginn = time.monotonic()
+            drehen_bis(beginn + sammeln_s)
+            sekunden = time.monotonic() - beginn
+            anzahl = dict(zaehler)                          # Fenster zu: Raten zählen bis hier
 
-        def alter(schluessel):
-            return None if schluessel not in letzte else max(0.0, jetzt - letzte[schluessel][0])
+            eigen = knoten.get_name()
 
-        def wert(schluessel):
-            return letzte.get(schluessel, (None, None))[1]
+            def namen(infos):
+                return [i.node_name for i in infos if i.node_name != eigen]
+            themen = {name for name, _ in knoten.get_topic_names_and_types()}
+            endpunkte = {t: (namen(knoten.get_publishers_info_by_topic(t)),
+                             namen(knoten.get_subscriptions_info_by_topic(t)))
+                         for t in sorted({t for t in themen if t.startswith(FAHRBEFEHL_PRAEFIX)}
+                                         | set(ERWARTETE_SENDER) | set(STATUS_QUELLEN)
+                                         | {NOTAUS, NOTAUS_ANFORDERUNG})}
+            alle_knoten = [n for n in knoten.get_node_names() if n != eigen]
 
-        karte = None
-        karte_msg = wert('karte')
-        if karte_msg is not None:
-            info = karte_msg.info
-            karte = {'breite': int(info.width), 'hoehe': int(info.height),
-                     'raster': float(info.resolution),
-                     'ursprung': (float(info.origin.position.x), float(info.origin.position.y),
-                                  _gier(info.origin.orientation)),
-                     'daten': karte_msg.data}
-        scan = None
-        if scan_msg is not None:
-            scan = {'ranges': list(scan_msg.ranges), 'angle_min': scan_msg.angle_min,
-                    'angle_increment': scan_msg.angle_increment,
-                    'range_min': scan_msg.range_min, 'range_max': scan_msg.range_max,
-                    'rahmen': scan_msg.header.frame_id}
-        return {
-            'sekunden': sekunden,
-            'knoten': alle_knoten,
-            'odom_anzahl': zaehler['odom'], 'odom_alter_s': alter('odom'),
-            'hwt': wert('hwt'), 'hwt_alter_s': alter('hwt'),
-            'lok_bereit': wert('lok_bereit'), 'lok_bereit_alter_s': alter('lok_bereit'),
-            'lok_status': wert('lok_status'),
-            'pose_anzahl': zaehler['pose'], 'pose_alter_s': alter('pose'),
-            'kartenstatus': wert('kartenstatus'), 'kartenstatus_alter_s': alter('kartenstatus'),
-            'raumstatus': wert('raumstatus'), 'raumstatus_alter_s': alter('raumstatus'),
-            'karte': karte,
-            'estop': wert('estop'), 'estop_alter_s': alter('estop'),
-            'endpunkte': endpunkte,
-            'lebenszyklus': {n: (antworten[('zustand', n)].current_state.label
-                                 if ('zustand', n) in antworten else None)
-                             for n in LEBENSZYKLUS_KNOTEN},
-            'monitor_parameter': _parameter(MONITOR_PARAMETER,
-                                            antworten.get(('parameter', MONITOR))),
-            'tor_parameter': _parameter(TOR_PARAMETER, antworten.get(('parameter', 'tor'))),
-            'app_parameter': _parameter(APP_PARAMETER, antworten.get(('parameter', 'app'))),
-            'scan': scan, 'scan_alter_s': alter('scan'),
-            'laser_tf': laser_tf, 'laser_tf_fehler': tf_fehler,
-            'mission': wert('mission'), 'mission_alter_s': alter('mission'),
-        }
+            laser_tf, tf_fehler = None, None
+            scan_msg = letzte.get('scan', (None, None))[1]
+            if scan_msg is not None:
+                rahmen = scan_msg.header.frame_id
+                ende = time.monotonic() + 1.0
+                while (time.monotonic() < ende
+                       and not puffer.can_transform('base_link', rahmen, Time())):
+                    rclpy.spin_once(knoten, timeout_sec=0.05)
+                try:
+                    t = puffer.lookup_transform('base_link', rahmen, Time())
+                    v, r = t.transform.translation, t.transform.rotation
+                    laser_tf = ((v.x, v.y, v.z), (r.x, r.y, r.z, r.w))
+                except Exception as fehler:  # noqa: BLE001 - jede TF-Ausnahme: keine Montagepose
+                    tf_fehler = type(fehler).__name__
+
+            anfragen = {('zustand', n): (GetState, f'/{n}/get_state', GetState.Request())
+                        for n in LEBENSZYKLUS_KNOTEN}
+            anfragen[('parameter', MONITOR)] = (GetParameters, f'/{MONITOR}/get_parameters',
+                                                parameter_anfrage(MONITOR_PARAMETER))
+            anfragen[('parameter', 'tor')] = (GetParameters,
+                                              '/cmd_vel_mission_gate/get_parameters',
+                                              parameter_anfrage(TOR_PARAMETER))
+            anfragen[('parameter', 'app')] = (GetParameters, f'/{APP_KNOTEN}/get_parameters',
+                                              parameter_anfrage(APP_PARAMETER))
+            antworten = _dienste(rclpy, knoten, anfragen, DIENST_FRIST_S)
+
+            jetzt = time.monotonic()
+
+            def alter(schluessel):
+                return (None if schluessel not in letzte
+                        else max(0.0, jetzt - letzte[schluessel][0]))
+
+            def wert(schluessel):
+                return letzte.get(schluessel, (None, None))[1]
+
+            scan = None
+            if scan_msg is not None:
+                scan = {'ranges': list(scan_msg.ranges), 'angle_min': scan_msg.angle_min,
+                        'angle_increment': scan_msg.angle_increment,
+                        'range_min': scan_msg.range_min, 'range_max': scan_msg.range_max,
+                        'rahmen': scan_msg.header.frame_id}
+            return {
+                'sekunden': sekunden,
+                'knoten': alle_knoten,
+                'odom_anzahl': anzahl['odom'], 'odom_alter_s': alter('odom'),
+                'hwt': wert('hwt'), 'hwt_alter_s': alter('hwt'),
+                'lok_bereit': wert('lok_bereit'), 'lok_bereit_alter_s': alter('lok_bereit'),
+                'lok_status': wert('lok_status'),
+                'pose_anzahl': anzahl['pose'], 'pose_alter_s': alter('pose'),
+                'lage': letzte.get('lage'),
+                'kartenstatus': wert('kartenstatus'),
+                'kartenstatus_alter_s': alter('kartenstatus'),
+                'raumstatus': wert('raumstatus'), 'raumstatus_alter_s': alter('raumstatus'),
+                'karte': wert('karte'),
+                'estop': wert('estop'), 'estop_alter_s': alter('estop'),
+                'endpunkte': endpunkte,
+                'lebenszyklus': {n: (antworten[('zustand', n)].current_state.label
+                                     if ('zustand', n) in antworten else None)
+                                 for n in LEBENSZYKLUS_KNOTEN},
+                'monitor_parameter': _parameter(MONITOR_PARAMETER,
+                                                antworten.get(('parameter', MONITOR))),
+                'tor_parameter': _parameter(TOR_PARAMETER, antworten.get(('parameter', 'tor'))),
+                'app_parameter': _parameter(APP_PARAMETER, antworten.get(('parameter', 'app'))),
+                'app_soll': app_sendeliste(),
+                'fussabdruck': fussabdruck_aus_profil(nav2_profil()),
+                'scan': scan, 'scan_alter_s': alter('scan'),
+                'laser_tf': laser_tf, 'laser_tf_fehler': tf_fehler,
+                'mission': wert('mission'), 'mission_alter_s': alter('mission'),
+            }
+
+        def liste_senden() -> tuple[bool, list[str]]:
+            """GENAU EINMAL „list“ an den Kartenspeicher; -> (gesendet, Zeilen)."""
+            sender = knoten.create_publisher(String, KARTENBEFEHL, QoSProfile(depth=10))
+            ende = time.monotonic() + VERBINDEN_S
+            while time.monotonic() < ende and sender.get_subscription_count() < 1:
+                rclpy.spin_once(knoten, timeout_sec=0.05)
+            if sender.get_subscription_count() < 1:
+                return False, [f'Bindung NICHT angestoßen: niemand empfängt {KARTENBEFEHL} '
+                               '(Kartenspeicher?)']
+            anfrage = f'raumfahrt-pruefen-{uuid.uuid4().hex[:12]}'
+            sender.publish(String(data=json.dumps({'command': 'list', 'request_id': anfrage},
+                                                  separators=(',', ':'))))
+            zeilen = ['Bindung angestoßen (list an den Kartenspeicher)']
+            ende = time.monotonic() + ANTWORT_S
+            while time.monotonic() < ende and anfrage not in antworten_liste:
+                rclpy.spin_once(knoten, timeout_sec=0.05)
+            antwort = antworten_liste.get(anfrage)
+            if antwort is None:
+                zeilen.append(f'Kartenspeicher: keine Antwort auf die Liste in '
+                              f'{zahl(ANTWORT_S, 0)} s')
+            else:
+                zeilen.append(f'Kartenspeicher: Antwort {kurz(antwort.get("last_operation"), 40)} '
+                              f'({"ok" if antwort.get("ok") is True else "nicht ok"})')
+            return True, zeilen
+
+        b = sammle()
+        if anstossen and bindung_anstossen_noetig(b):
+            gesendet, vorab = liste_senden()
+            if gesendet:
+                b = sammle()
+            b['vorab'] = vorab
+        return b
     finally:
         knoten.destroy_node()
         if rclpy.ok():
@@ -1376,14 +1906,17 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(
         description=__doc__.split('\n')[0],
         epilog='Rückgabe: 0 frei bzw. BEREIT, 2 nicht frei bzw. NICHT BEREIT, '
-               '3 ohne Fassung (--neueste-fassung).')
+               '3 ohne Fassung (--neueste-fassung). Einzige schreibende Handlung: '
+               '--zustand schickt höchstens einmal „list“ an den Kartenspeicher, wenn die '
+               'Bindung von Karte und Räumen fehlt.')
     art = p.add_mutually_exclusive_group(required=True)
     art.add_argument('--vor-start', action='store_true',
                      help='unmittelbar vor dem Start prüfen (start_raumfahrt.sh)')
     art.add_argument('--zustand', action='store_true',
-                     help='den laufenden Start prüfen, vor jedem Raumauftrag')
+                     help='den laufenden Start prüfen, vor jedem Raumauftrag (fehlt die Bindung: '
+                          'genau einmal „list“ an den Kartenspeicher)')
     art.add_argument('--neueste-fassung', action='store_true',
-                     help='NAME/VERSION der neuesten Fassung im Kartenspeicher')
+                     help='NAME/VERSION der neuesten Fassung im Kartenspeicher (nur Anzeige)')
     modus = p.add_mutually_exclusive_group()
     modus.add_argument('--antrieb', action='store_true',
                        help='mit Antrieb (vor dem Start: Auftrag und Terminal; Zustand: '
@@ -1395,7 +1928,8 @@ def main(argv=None) -> int:
     p.add_argument('--sekunden', type=_sekunden, default=4.0,
                    help='vor dem Start: so lange das Netz kennenlernen (Vorgabe 4)')
     p.add_argument('--start-pid', type=int,
-                   help='vor dem Start: PID des Startskripts (Prüfung auf SIGHUP)')
+                   help='vor dem Start: PID des Startskripts (Vordergrund, SIGHUP); mit '
+                        '--antrieb Pflicht')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
@@ -1419,6 +1953,8 @@ def main(argv=None) -> int:
     except ImportError as fehler:
         print(f'NICHT BEREIT: ROS-Umgebung nicht geladen ({kurz(fehler, 100)})')
         return NICHT_BEREIT
+    for zeile in beobachtung.get('vorab') or []:
+        print(zeile)
     bereit, zeilen = bewerte_zustand(beobachtung, erwartet)
     print('\n'.join(zeilen))
     return BEREIT if bereit else NICHT_BEREIT

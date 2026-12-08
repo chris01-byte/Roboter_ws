@@ -20,17 +20,21 @@
 #                 festgehaltenen Freigabe des aktuellen Auftrags
 #                 (docs/handkartierung/AUFTRAG.md) und nachdem die Prüfung
 #                 ohne Antrieb bestanden ist; der NOT-AUS der App muss
-#                 wirken. Die Vorprüfung lehnt ab, wenn AUFTRAG.md keinen
-#                 oder einen Auftrag ohne Antrieb nennt, und wenn ein
-#                 Abbruch des Terminals (SIGHUP) den Antrieb ohne
-#                 Stoppbefehl beenden könnte.
+#                 wirken. Die Vorprüfung startet nur, wenn die erste
+#                 Überschrift von AUFTRAG.md einen Auftrag der Stufe K-6
+#                 ausdrücklich „(mit Antrieb)“ nennt (nie „ohne Antrieb“,
+#                 „motorlos“, „nur lesen“), der Start nicht im Vordergrund
+#                 eines Terminals läuft (Strg+C träfe alle Knoten zugleich)
+#                 und ein Abbruch des Terminals (SIGHUP) den Antrieb nicht
+#                 ohne Stoppbefehl beenden kann.
 #  --steht-still: Pflicht. Der Kreisel misst nach dem Start seinen
 #                 Nullpunkt (etwa 25-30 s); Amadeus darf so lange nicht
 #                 bewegt werden, erst wenn
 #                 `raumfahrt_pruefen.py --zustand` BEREIT meldet.
-#  --fassung AUSWAHL: Fassung aus dem Kartenspeicher (NAME/VERSION, Pfad
-#                 oder Anfang des Fingerabdrucks, wie bei
-#                 start_karte_ansehen.sh); ohne: die neueste Fassung.
+#  --fassung AUSWAHL: Pflicht. Fassung aus dem Kartenspeicher (NAME/VERSION,
+#                 Pfad oder Anfang des Fingerabdrucks, wie bei
+#                 start_karte_ansehen.sh); der Auftrag nennt sie. Keine
+#                 stille Wahl der neuesten Fassung.
 #  --log DATEI:   Ausgabe von ros2 launch in diese Datei (sonst hierher).
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
@@ -45,8 +49,9 @@
 #          --steht-still --fassung wohnung/VERSION --log "$D/raumfahrt.log" \
 #          > "$D/start.txt" 2>&1 < /dev/null &
 #      echo $! > "$D/raumfahrt.pid"
-#      python3 tools/kartierung/raumfahrt_pruefen.py --zustand     # BEREIT?
-#  (--antrieb nur mit Freigabe, dann --zustand --antrieb.)
+#      python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb   # BEREIT?
+#  (--antrieb nur mit Freigabe, dann --zustand --antrieb. Mit --antrieb lehnt
+#  die Vorprüfung einen Start im Vordergrund eines Terminals ab.)
 #
 #  Das Skript ersetzt sich am Ende durch `ros2 launch` (exec): Seine PID
 #  ist die des Starts. Beenden mit GENAU EINEM SIGINT an diese PID, nie an
@@ -56,7 +61,8 @@
 #
 #  Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei (anderer
 #  Start, Netz, Gerät, Paket, Auftrag, Terminal), 3 Aufruf, Fassung oder
-#  Umgebung falsch, 130 SIGINT vor dem Start.
+#  Umgebung falsch oder die Vorprüfung selbst gescheitert („ABBRUCH:
+#  Vorprüfung fehlgeschlagen“), 130 SIGINT vor dem Start.
 # =====================================================================
 set -euo pipefail
 # Ein SIGINT vor dem exec (Prüfungen laufen noch) bricht ab: bash führt die
@@ -70,7 +76,7 @@ PRUEFEN="$HIER/raumfahrt_pruefen.py"
 KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
 
-AUFRUF="Aufruf: $0 --steht-still [--antrieb] [--fassung AUSWAHL] [--log DATEI]   (-h: Hilfe)"
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI]   (-h: Hilfe)"
 
 hilfe() {
     cat <<'TEXT'
@@ -82,20 +88,22 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       NUR mit der festgehaltenen Freigabe des aktuellen
                       Auftrags in docs/handkartierung/AUFTRAG.md. Vorgabe:
                       ohne Antrieb (nur der Leser der Radsensoren läuft).
-  --fassung AUSWAHL   Fassung aus dem Kartenspeicher (NAME/VERSION, Pfad oder
-                      Anfang des Fingerabdrucks); ohne: die neueste Fassung.
-                      Alle zeigt: start_karte_ansehen.sh --liste
+  --fassung AUSWAHL   Pflicht: Fassung aus dem Kartenspeicher (NAME/VERSION,
+                      Pfad oder Anfang des Fingerabdrucks); der Auftrag nennt
+                      sie. Alle zeigt: start_karte_ansehen.sh --liste
   --log DATEI         Ausgabe von ros2 launch in diese Datei.
   -h, --hilfe         Diese Hilfe.
 
 Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
 raumfahrt_pruefen.py --vor-start (anderer Start, Netz, Geräte, Pakete; mit
---antrieb auch Auftrag und Terminal). Danach ersetzt sich das Skript durch
-ros2 launch (Zeile „PID … (ros2 launch).“). Beenden mit genau einem SIGINT
-an diese PID. Zustand: python3 tools/kartierung/raumfahrt_pruefen.py --zustand
+--antrieb auch Auftrag und Terminal: nur im Hintergrund, nohup … < /dev/null &).
+Danach ersetzt sich das Skript durch ros2 launch (Zeile „PID … (ros2
+launch).“). Beenden mit genau einem SIGINT an diese PID. Zustand:
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb
+(mit Antrieb: --zustand --antrieb).
 
-Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei, 3 Aufruf oder
-Umgebung, 130 SIGINT vor dem Start.
+Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei, 3 Aufruf, Umgebung
+oder Vorprüfung gescheitert, 130 SIGINT vor dem Start.
 TEXT
 }
 
@@ -140,6 +148,12 @@ if [ "$STEHT_STILL" != "true" ]; then
     echo "--steht-still angeben." >&2
     exit 3
 fi
+if [ -z "$AUSWAHL" ]; then
+    echo "ABBRUCH: --fassung AUSWAHL fehlt (NAME/VERSION, wie im Auftrag genannt); keine" >&2
+    echo "stille Wahl der neuesten Fassung. Alle zeigt: start_karte_ansehen.sh --liste" >&2
+    echo "$AUFRUF" >&2
+    exit 3
+fi
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
     exit 3
@@ -167,13 +181,9 @@ if [ "$ANTRIEB" = "true" ]; then
     echo "nicht starten. Vorher muss die Prüfung ohne Antrieb bestanden sein."
 fi
 
-# Fassung: ausdrücklich gewählt oder die neueste; geprüft wie bei „Karte
-# ansehen“ (aus dem Kartenspeicher, gleicher Fingerabdruck nach dem Laden,
-# kein anderer Start). Letzte Zeile: KARTE <pfad>.
-if [ -z "$AUSWAHL" ]; then
-    AUSWAHL="$(python3 "$PRUEFEN" --neueste-fassung)"
-    echo "Ohne --fassung: die neueste Fassung, $AUSWAHL"
-fi
+# Fassung: ausdrücklich gewählt (der Auftrag nennt sie); geprüft wie bei
+# „Karte ansehen“ (aus dem Kartenspeicher, gleicher Fingerabdruck nach dem
+# Laden, kein anderer Start). Letzte Zeile: KARTE <pfad>.
 set +e
 AUSGABE="$(python3 "$KARTE_PRUEFEN" "$AUSWAHL")"
 RC=$?
@@ -189,12 +199,24 @@ if [ -z "$KARTE" ] || [ ! -f "$KARTE" ]; then
 fi
 
 # Unmittelbar vor dem Start: kein anderer Start, im ganzen Netz Ruhe,
-# Geräte und Pakete da; mit Antrieb auch Auftrag und Terminal.
+# Geräte und Pakete da; mit Antrieb auch Auftrag und Terminal. Rückgabe 2
+# (nicht frei) bleibt 2; jeder andere Fehler der Vorprüfung (Absturz,
+# Aufruf) startet nichts und endet mit 3.
 VOR_START=(--vor-start --start-pid "$$")
 if [ "$ANTRIEB" = "true" ]; then
     VOR_START+=(--antrieb)
 fi
+set +e
 python3 "$PRUEFEN" "${VOR_START[@]}"
+RC=$?
+set -e
+if [ "$RC" -eq 2 ]; then
+    exit 2
+fi
+if [ "$RC" -ne 0 ]; then
+    echo "ABBRUCH: Vorprüfung fehlgeschlagen (Rückgabe $RC); nichts gestartet." >&2
+    exit 3
+fi
 
 if [ "$ANTRIEB" = "true" ]; then
     echo "Start Raumfahrt MIT Antrieb (Raumaufträge fahren Amadeus; ohne Nahbereichssensoren,"
@@ -202,7 +224,7 @@ if [ "$ANTRIEB" = "true" ]; then
     ZUSTAND="--zustand --antrieb"
 else
     echo "Start Raumfahrt OHNE Antrieb (niemand nimmt /cmd_vel ab); Karte: $KARTE"
-    ZUSTAND="--zustand"
+    ZUSTAND="--zustand --ohne-antrieb"
 fi
 if [ -n "$LOG" ]; then
     echo "Protokoll: $LOG"

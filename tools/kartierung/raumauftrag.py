@@ -16,8 +16,13 @@ Betriebsarten (genau eine):
     Raumspeicher steht (/semantic_map/status_json, dieselbe Prüfung wie im
     mission_manager; Groß- und Kleinschreibung und Leerzeichen am Rand egal,
     Umlaute auch als ae/oe/ue/ss, zuletzt die Raum-ID) und ein Fahrziel hat;
-    der NOT-AUS (/safety/estop) höchstens 1 s alt und frei ist; das
-    Wiederfinden (/localization/ready) höchstens 1 s alt und bestätigt ist;
+    das gespeicherte Fahrziel auf der Karte (/map, gehalten; dieselbe Karte
+    wie der Raumspeicher) rundum mindestens 0,60 m frei hat – dieselbe Regel
+    und dieselbe Rechnung wie die App und raumfahrt_pruefen.py, sonst
+    „Fahrziel zu eng (mindestens 60 cm frei) – in der App neu setzen“; ohne
+    /map DATEN FEHLEN; der NOT-AUS (/safety/estop) höchstens 1 s alt und
+    frei ist; das Wiederfinden (/localization/ready) höchstens 1 s alt und
+    bestätigt ist;
     der Missionsstatus höchstens 1 s alt ist und weder eine Mission noch ein
     Abbruch läuft, Raumfahrten echt (Nav2) sind und der mission_manager
     dieselbe Karte kennt; genau ein mission_manager Aufträge empfängt und
@@ -44,7 +49,8 @@ Betriebsarten (genau eine):
     Fahrtor), /cmd_vel_smoothed (nach dem Glätter) und /cmd_vel (nach dem
     Kollisionsmonitor), dazu die Empfänger von /cmd_vel.
 
-Strg+C beendet nur die Beobachtung, nie die Fahrt.
+Strg+C beendet nur die Beobachtung, nie die Fahrt. Koordinaten der Karte
+oder des Fahrziels werden nur gerechnet, nie ausgegeben.
 
 Rückgabe: 0 Mission erfolgreich beendet; 1 Mission fehlgeschlagen oder
 abgebrochen (auch nach --abbrechen); 2 abgelehnt (vom Werkzeug oder vom
@@ -82,6 +88,23 @@ except ImportError as _fehler:  # pragma: no cover - nur bei kaputtem Arbeitssta
           '(Rückgabe 2)', file=sys.stderr)
     raise SystemExit(2)
 
+# Freiraum um das Fahrziel: dieselbe Grenze und dieselbe Rechnung wie
+# raumfahrt_pruefen.py (und die App). Fehlt sie, lehnt --raum ab; Abbrechen
+# und Beobachten gehen weiter.
+if str(HIER) not in sys.path:
+    sys.path.insert(0, str(HIER))
+try:
+    import raumfahrt_pruefen as _rp  # noqa: E402
+except ImportError as _fehler:  # pragma: no cover - nur bei kaputtem Arbeitsstand
+    _rp = None
+    _RP_FEHLER = f'{type(_fehler).__name__}: {_fehler}'
+else:
+    _RP_FEHLER = None
+FREIRAUM_M = _rp.FREIRAUM_M if _rp is not None else None
+freiraum_m = _rp.freiraum_m if _rp is not None else None
+freiraum_genug = _rp.freiraum_genug if _rp is not None else None
+karte_aus_nachricht = _rp.karte_aus_nachricht if _rp is not None else None
+
 # Rückgabe
 ERFOLG, GESCHEITERT, ABGELEHNT, ZEIT_ABGELAUFEN = 0, 1, 2, 3
 
@@ -89,6 +112,7 @@ ERFOLG, GESCHEITERT, ABGELEHNT, ZEIT_ABGELAUFEN = 0, 1, 2, 3
 AUFTRAG_THEMA = '/mission_manager/command_json'
 MISSION_THEMA = '/mission_manager/status_json'
 RAUM_THEMA = '/semantic_map/status_json'
+KARTE_THEMA = '/map'
 NOTAUS_THEMA = '/safety/estop'
 WIEDERFINDEN_THEMA = '/localization/ready'
 # Fahrbefehlskette: Regler -> Fahrtor -> Glätter -> Kollisionsmonitor -> Antrieb
@@ -275,6 +299,8 @@ class Lage:
     cmd_vel_empfaenger: tuple = ()
     knoten: tuple = ()
     fahrbefehl_typen: dict = field(default_factory=dict)
+    karte: Optional[tuple] = None               # (Zeit, Karte mit fingerprint; nur gerechnet)
+    freiraum: dict = field(default_factory=dict)  # (Fingerabdruck, x, y) -> Freiraum [m]
 
 
 @dataclass
@@ -332,7 +358,7 @@ def _raumspeicher(lage: Lage, jetzt: float, p: Pruefung):
     return snapshot
 
 
-def _raum(snapshot, eingabe: str, p: Pruefung) -> None:
+def _raum(snapshot, eingabe: str, lage: Lage, p: Pruefung) -> None:
     raum, art, fehler = raum_finden(snapshot.rooms, eingabe)
     if fehler is not None:
         p.gruende.append(fehler)
@@ -341,7 +367,7 @@ def _raum(snapshot, eingabe: str, p: Pruefung) -> None:
         p.gruende.append(f'Raum „{raum.name}“ hat noch kein Fahrziel (in der App setzen)')
         return
     # Gegenprobe genau wie der mission_manager mit dem Auftrag, der gesendet wird
-    _, fehler = resolve_room_goal(snapshot, room_name=raum.name, room_id=raum.room_id)
+    ziel, fehler = resolve_room_goal(snapshot, room_name=raum.name, room_id=raum.room_id)
     if fehler is not None:
         p.gruende.append(f'Raum „{raum.name}“: {fremdtext(fehler, 120)}')
         return
@@ -349,6 +375,52 @@ def _raum(snapshot, eingabe: str, p: Pruefung) -> None:
     erkannt = ('' if art == 'name' and str(eingabe).strip() == raum.name else
                f' (erkannt aus „{kurz(str(eingabe).strip(), 80)}“ über {ART_TEXT[art]})')
     p.zeilen.append(f'Raum: „{raum.name}“ (ID {raum.room_id}), Fahrziel gesetzt{erkannt}')
+    _freiraum(snapshot, ziel, lage, p)
+
+
+def zentimeter(meter: float) -> str:
+    return f'{round(meter * 100)} cm'
+
+
+def _freiraum(snapshot, ziel, lage: Lage, p: Pruefung) -> None:
+    """Fahrziel auf der Karte rundum mindestens FREIRAUM_M frei (wie die App).
+
+    Dieselbe Rechnung wie raumfahrt_pruefen.py (freiraum_m): Abstand zur
+    nächsten belegten oder unbekannten Zelle oder zum Kartenrand. Nur auf der
+    Karte, die der Raumspeicher meint (gleicher Fingerabdruck). Koordinaten
+    werden nur gerechnet, nie ausgegeben.
+    """
+    if _rp is None:
+        p.gruende.append(f'Freiraumprüfung nicht verfügbar ({kurz(_RP_FEHLER, 100)})')
+        return
+    if lage.karte is None:
+        p.zeilen.append(f'Karte {KARTE_THEMA}: meldet nichts')
+        p.fehlt.append(f'keine Karte {KARTE_THEMA} (Kartenserver; läuft start_raumfahrt.sh?)')
+        return
+    karte = lage.karte[1]
+    abdruck = karte.get('fingerprint') if isinstance(karte, dict) else None
+    if abdruck is None:
+        p.zeilen.append(f'Karte {KARTE_THEMA}: nicht lesbar')
+        p.fehlt.append(f'Karte {KARTE_THEMA} nicht lesbar (Fingerabdruck nicht berechenbar)')
+        return
+    if abdruck != snapshot.fingerprint:
+        p.zeilen.append(f'Karte {KARTE_THEMA}: {abdruck[:12]}, nicht die des Raumspeichers')
+        p.fehlt.append(f'Karte {KARTE_THEMA} und Raumspeicher nennen verschiedene Karten')
+        return
+    schluessel = (abdruck, ziel.x, ziel.y)
+    if schluessel not in lage.freiraum:
+        lage.freiraum[schluessel] = freiraum_m(karte, ziel.x, ziel.y)
+    frei = lage.freiraum[schluessel]
+    grenze = f'mindestens {zahl(FREIRAUM_M, 2)} m'
+    if frei is None:
+        p.zeilen.append(f'Fahrziel: außerhalb der Karte {KARTE_THEMA}')
+        p.gruende.append('Fahrziel liegt außerhalb der Karte – in der App neu setzen')
+    elif not freiraum_genug(frei):
+        p.zeilen.append(f'Fahrziel: Freiraum {zahl(frei, 2)} m auf der Karte ({grenze}) – zu eng')
+        p.gruende.append(f'Fahrziel zu eng (mindestens {zentimeter(FREIRAUM_M)} frei) – in der '
+                         'App neu setzen')
+    else:
+        p.zeilen.append(f'Fahrziel: Freiraum {zahl(frei, 2)} m auf der Karte ({grenze}) – genug')
 
 
 def _notaus(lage: Lage, jetzt: float, p: Pruefung) -> None:
@@ -357,7 +429,8 @@ def _notaus(lage: Lage, jetzt: float, p: Pruefung) -> None:
         p.fehlt.append(f'NOT-AUS-Zustand fehlt ({NOTAUS_THEMA}; safety_monitor?)')
         return
     alter, wert = _alter(lage.notaus, jetzt), lage.notaus[1]
-    p.zeilen.append(f'NOT-AUS: {"frei" if wert is False else "AKTIV (Halt)"}, zuletzt {vor(alter)}')
+    p.zeilen.append(f'NOT-AUS: {"frei" if wert is False else "AKTIV (Halt)"}, '
+                    f'zuletzt {vor(alter)}')
     if alter > ALTER_S:
         p.fehlt.append(f'NOT-AUS-Zustand zu alt ({vor(alter)}, höchstens {zahl(ALTER_S)} s)')
     elif wert is not False:
@@ -453,7 +526,7 @@ def pruefe_raumauftrag(lage: Lage, eingabe: str, jetzt: float,
     p = Pruefung()
     snapshot = _raumspeicher(lage, jetzt, p)
     if snapshot is not None:
-        _raum(snapshot, eingabe, p)
+        _raum(snapshot, eingabe, lage, p)
     _notaus(lage, jetzt, p)
     _wiederfinden(lage, jetzt, p)
     _mission(lage, jetzt, snapshot, p)
@@ -822,6 +895,10 @@ class Ablauf:
     def raumstatus(self, text: str) -> None:
         self.lage.raumstatus = (self.uhr(), text)
 
+    def karte(self, karte: Optional[dict]) -> None:
+        """/map als Karte (raumfahrt_pruefen.karte_aus_nachricht); nur gerechnet."""
+        self.lage.karte = None if karte is None else (self.uhr(), karte)
+
     def missionsstatus(self, text: str) -> None:
         jetzt, status = self.uhr(), mission_lesen(text)
         self.lage.mission = (jetzt, status)
@@ -992,6 +1069,7 @@ class Ablauf:
 def ros_lauf(a: argparse.Namespace) -> int:
     try:
         from geometry_msgs.msg import Twist
+        from nav_msgs.msg import OccupancyGrid
         import rclpy
         from rclpy.executors import ExternalShutdownException
         from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -1051,6 +1129,12 @@ def ros_lauf(a: argparse.Namespace) -> int:
         knoten.create_subscription(String, RAUM_THEMA, lambda m: ablauf.raumstatus(m.data),
                                    QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                                               durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        if a.raum is not None and karte_aus_nachricht is not None:
+            # Gehaltene Karte (wie der Kartenserver): nur für den Freiraum am Fahrziel.
+            knoten.create_subscription(
+                OccupancyGrid, KARTE_THEMA, lambda m: ablauf.karte(karte_aus_nachricht(m)),
+                QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                           durability=DurabilityPolicy.TRANSIENT_LOCAL))
         knoten.create_subscription(String, MISSION_THEMA,
                                    lambda m: ablauf.missionsstatus(m.data), fest)
         knoten.create_subscription(Bool, NOTAUS_THEMA, lambda m: ablauf.notaus(m.data), fest)

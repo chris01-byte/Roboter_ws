@@ -8,7 +8,14 @@
 #      Der lidar_layer ist unveraendert aus nav2_params_self_healing.yaml
 #      uebernommen (Erkundungsprofil, eingefuehrt nach SH-7N am 08./
 #      09.11.2026): markiert und raeumt mit /scan_normiert, bis 2,5 m, und
-#      loescht nichts unter der eigenen Kontur.
+#      loescht nichts unter der eigenen Kontur (footprint_clearing_enabled
+#      False). Damit gilt auch die Voraussetzung jenes Profils: Kein Sensor
+#      sieht Amadeus selbst. Ein Eigenecho (Mast, Aufbau) bliebe als
+#      Hindernis unter der Kontur stehen, und Amadeus kaeme nicht los. Der
+#      Laser blendet den Mast aus (stl27l.launch.py crop:=true); vor jeder
+#      Fahrt zaehlt tools/kartierung/raumfahrt_pruefen.py --zustand die
+#      Laserpunkte innerhalb der gepolsterten Kontur (footprint plus
+#      footprint_padding aus dem Realprofil).
 #    * globale Kostenkarte: die gespeicherte Karte (static_layer, was der
 #      Laser beim Kartieren sah) und die Polsterung.
 #  Keine VL53- und keine Kameraquellen: Die obstacle_layer-Bloecke des

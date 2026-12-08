@@ -14,7 +14,7 @@
 #    - scan_vereinheitlichen: /scan -> /scan_normiert, 2160 Strahlen;
 #    - Kreisel HWT601 (hwt601_shadow.launch.py, unveraendert): misst beim
 #      Start seinen Nullpunkt, nur mit stillstand_bestaetigt:=true;
-#    - nach encoder_start_verzoegerung_s (15 s, wie dort) GENAU EINER von
+#    - nach encoder_start_verzoegerung_s (24 s, siehe unten) GENAU EINER von
 #      beiden am Bus des Antriebs:
 #        antrieb:=false (Vorgabe): encoder_shadow_reader
 #          „hwt601_encoder_shadow_reader“ - liest die Radsensoren nur,
@@ -26,7 +26,22 @@
 #      /odom und odom -> base_link.
 #  Die Parameter von base_hardware und encoder_shadow_reader sind aus
 #  slam_lidar_hwt601.launch.py abgeschrieben; der Test
-#  test_raumfahrt_launch_contract.py vergleicht beide Auswertungen.
+#  test_raumfahrt_launch_contract.py vergleicht beide Auswertungen (alles
+#  ausser der Verzoegerung, die er getrennt prueft).
+#
+#  WARUM 24 s statt 15 s wie in slam_lidar_hwt601.launch.py (einzige
+#  gewollte Abweichung): Dort startet neben der Basis nur slam_toolbox.
+#  Hier startet raumfahrt_kern.launch.py daneben gestaffelt AMCL (4 s),
+#  Waechter und Vollscan (7 s), Nav2 (10 s) und als schwerste Gruppe
+#  Kollisionsmonitor, Fahrtor, safety_monitor und mission_manager (12 s).
+#  Das Paarfenster der Radsensoren verzeiht vor 20 gesunden Paaren keine
+#  Luecke ueber 0,18 s (encoder_stale_timeout_s/encoder_max_recovery_gap_s;
+#  erst danach gibt es die Zeit-Erholung): eine Luecke im Startstoss sperrt
+#  Leser bzw. Antrieb bis zum Neustart. Der Kreisel braucht fuer seinen
+#  Nullpunkt ohnehin 25-30 s, vorher meldet raumfahrt_pruefen.py --zustand
+#  nicht BEREIT; der spaetere Start kostet also keine Zeit. Unter 20 s
+#  bricht diese Datei ab. raumfahrt.launch.py gibt 24 s fest vor (nicht
+#  von der Kommandozeile).
 #
 #  BEWUSST NICHT DABEI: slam_toolbox (die Karte kommt gespeichert aus
 #  raumfahrt_kern.launch.py, map -> odom aus AMCL) und der LiDAR-Beobachter
@@ -43,7 +58,7 @@ import math
 import os
 import re
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             LogInfo, OpaqueFunction, TimerAction)
@@ -57,12 +72,38 @@ from launch_ros.parameter_descriptions import ParameterValue
 STRAHLEN = 2160
 # Grenzen der Anfahrrampe wie slam_lidar_hwt601.launch.py (LAB-Vergleich)
 RAMPE_MS = (100, 2000)
-# Wie encoder_shadow_start_delay_s in slam_lidar_hwt601.launch.py [s]
-VERZOEGERUNG_S = '15.0'
+# Start der Radsensoren bzw. des Antriebs [s] nach dem Startstoss des Kerns
+# (Kopf); slam_lidar_hwt601.launch.py nimmt dafuer 15 s.
+VERZOEGERUNG_S = '24.0'
+# Darunter bricht der Start ab [s]: Der Startstoss des Kerns (bis 12 s)
+# soll vorbei sein, bevor das Paarfenster der Radsensoren zaehlt.
+MIN_VERZOEGERUNG_S = 20.0
+
+
+def _paket(name):
+    try:
+        return get_package_share_directory(name)
+    except PackageNotFoundError as fehler:
+        raise RuntimeError(f'Paket {name} fehlt in der geladenen Umgebung; '
+                           'nichts gestartet.') from fehler
+
+
+def _dateien():
+    """Was die Basis aus den installierten Paketen liest (wie slam_lidar_hwt601)."""
+    laser = _paket('amadeus_lidar_bringup')
+    zustand = _paket('robot_state_estimation')
+    bus = _paket('base_hardware')
+    return {
+        'laser_start': os.path.join(laser, 'launch', 'stl27l.launch.py'),
+        'kreisel_start': os.path.join(zustand, 'launch', 'hwt601_shadow.launch.py'),
+        'base_params': os.path.join(bus, 'config', 'base_hardware_params.yaml'),
+        'encoder_params': os.path.join(bus, 'config', 'encoder_shadow.yaml'),
+        'hwt_ekf_params': os.path.join(zustand, 'config', 'ekf_hwt601_mapping.yaml'),
+    }
 
 
 def _pruefen(context):
-    """Alle Argumente pruefen, bevor irgendetwas startet."""
+    """Alle Argumente und Dateien pruefen, bevor irgendetwas startet."""
     antrieb = LaunchConfiguration('antrieb').perform(context)
     if antrieb not in ('true', 'false'):
         raise RuntimeError(f'antrieb:= muss true oder false sein, nicht „{antrieb}“; '
@@ -87,19 +128,24 @@ def _pruefen(context):
         verzoegerung = float(text)
     except ValueError:
         verzoegerung = float('nan')
-    if not (math.isfinite(verzoegerung) and verzoegerung > 0.0):
-        raise RuntimeError('encoder_start_verzoegerung_s:= muss eine Zahl > 0 sein, '
-                           f'nicht „{text}“; nichts gestartet.')
+    if not (math.isfinite(verzoegerung) and verzoegerung >= MIN_VERZOEGERUNG_S):
+        raise RuntimeError(
+            f'encoder_start_verzoegerung_s:= muss eine Zahl ab {MIN_VERZOEGERUNG_S:g} sein '
+            '(Radsensoren bzw. Antrieb erst nach dem Startstoß des Kerns), nicht '
+            f'„{text}“; nichts gestartet.')
+    # Eine fehlende Einstellung faellt sonst erst nach dem Start des Lasers
+    # auf (oder, bei den Radsensoren, erst nach 24 s).
+    for datei in _dateien().values():
+        if not os.path.isfile(datei):
+            raise RuntimeError(f'Datei fehlt: {datei}; nichts gestartet.')
     return []
 
 
 def generate_launch_description():
-    lidar_share = get_package_share_directory('amadeus_lidar_bringup')
-    state_share = get_package_share_directory('robot_state_estimation')
-    base_share = get_package_share_directory('base_hardware')
-    base_params = os.path.join(base_share, 'config', 'base_hardware_params.yaml')
-    encoder_params = os.path.join(base_share, 'config', 'encoder_shadow.yaml')
-    hwt_ekf_params = os.path.join(state_share, 'config', 'ekf_hwt601_mapping.yaml')
+    dateien = _dateien()
+    base_params = dateien['base_params']
+    encoder_params = dateien['encoder_params']
+    hwt_ekf_params = dateien['hwt_ekf_params']
 
     antrieb = LaunchConfiguration('antrieb')
     verzoegerung = LaunchConfiguration('encoder_start_verzoegerung_s')
@@ -125,8 +171,9 @@ def generate_launch_description():
                         'slam_lidar_hwt601.launch.py; Bremsen unveraendert).'),
         DeclareLaunchArgument(
             'encoder_start_verzoegerung_s', default_value=VERZOEGERUNG_S,
-            description='Radsensoren bzw. Antrieb starten erst nach dem Startstoss '
-                        '(wie encoder_shadow_start_delay_s in slam_lidar_hwt601.launch.py).'),
+            description='Radsensoren bzw. Antrieb starten erst nach dem Startstoss des '
+                        'Kerns [s], mindestens 20 (Kopf; slam_lidar_hwt601.launch.py: '
+                        'encoder_shadow_start_delay_s 15). raumfahrt.launch.py gibt 24 fest vor.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(condition=IfCondition(antrieb),
@@ -137,8 +184,7 @@ def generate_launch_description():
                     'niemand nimmt /cmd_vel ab.'),
 
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(
-                lidar_share, 'launch', 'stl27l.launch.py')),
+            PythonLaunchDescriptionSource(dateien['laser_start']),
             launch_arguments={'publish_static_tf': 'true', 'crop': 'true'}.items()),
         Node(
             package='amadeus_lidar_bringup', executable='scan_vereinheitlichen',
@@ -147,8 +193,7 @@ def generate_launch_description():
                          'strahlen': STRAHLEN}]),
 
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(
-                state_share, 'launch', 'hwt601_shadow.launch.py')),
+            PythonLaunchDescriptionSource(dateien['kreisel_start']),
             launch_arguments={
                 'operator_stationary_confirmed': LaunchConfiguration(
                     'stillstand_bestaetigt'),

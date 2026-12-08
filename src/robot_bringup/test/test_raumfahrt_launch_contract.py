@@ -12,7 +12,11 @@ Die Startbeschreibungen werden ausgewertet wie von ``ros2 launch``: der
 Reihe nach Argumente, Prüfungen, Einbindungen, Bedingungen und Zeitstufen,
 ohne einen Prozess zu starten. Der Vergleich mit slam_lidar_hwt601.launch.py,
 nav_localized.launch.py, mission_manager.launch.py und
-safety_monitor.launch.py hält die abgeschriebenen Teile gleich.
+safety_monitor.launch.py hält die abgeschriebenen Teile gleich: Name,
+Paket, Programm, Parameter, Umbenennungen, Argumente, Zeitstufe und die
+Prozessangaben (Namensraum, ROS-Argumente, Präfix, Neustart, Umgebung,
+SIGTERM-Frist). Einzige gewollte Abweichung der Basis: Radsensoren bzw.
+Antrieb starten nach 24 s statt 15 s (getrennt geprüft).
 """
 import dataclasses
 from dataclasses import dataclass, field
@@ -20,6 +24,7 @@ import importlib.util
 import os
 from pathlib import Path
 import runpy
+import sys
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -124,8 +129,13 @@ ZEITEN = {
     'bt_navigator': 10.0, 'velocity_smoother': 10.0, 'lifecycle_manager_navigation': 10.0,
     'collision_monitor': 12.0, 'lifecycle_manager_collision': 12.0,
     'cmd_vel_mission_gate': 12.0, 'safety_monitor': 12.0, 'mission_manager': 12.0,
-    'hwt601_encoder_shadow_reader': 15.0, 'base_hardware': 15.0,
+    'hwt601_encoder_shadow_reader': 24.0, 'base_hardware': 24.0,
 }
+# Radsensoren bzw. Antrieb: fest 24 s in der Raumfahrt, 15 s in der Vorlage
+# slam_lidar_hwt601.launch.py; die Basis lehnt unter 20 s ab.
+RADSENSOREN_S = 24.0
+VORLAGE_S = 15.0
+MIN_S = 20.0
 NAV2_KNOTEN = ('controller_server', 'planner_server', 'behavior_server', 'bt_navigator',
                'velocity_smoother')
 NAV2_UMBENENNUNGEN = {
@@ -172,6 +182,15 @@ class Knoten:
     umbenennungen: list
     argumente: list
     zeit: float
+    # Was ros2 launch außer Parametern noch an den Prozess gibt
+    namensraum: tuple          # (geschobener Namensraum, eigener), sonst (None, None)
+    ros_argumente: list        # None: keine
+    praefix: str               # '' : keiner (z. B. kein gdb, kein Wrapper)
+    neustart: bool             # respawn
+    neustart_verzoegerung: float
+    umgebung: list             # additional_env, None: keine
+    umgebung_ersetzt: list     # env (ganze Umgebung ersetzt), None: nein
+    sigterm_s: str             # sigterm_timeout
 
     @property
     def dateien(self):
@@ -209,6 +228,23 @@ def _text(kontext, teil):
     return perform_substitutions(kontext, normalize_to_list_of_substitutions(teil))
 
 
+FEHLT = object()
+
+
+def _feld(objekt, *namen):
+    """Erstes vorhandene Attribut (Humble und Jazzy benennen manches anders)."""
+    for name in namen:
+        wert = getattr(objekt, name, FEHLT)
+        if wert is not FEHLT:
+            return wert
+    raise AssertionError(f'{type(objekt).__name__} ohne {namen}: unbekannte launch-Fassung')
+
+
+def _paare(kontext, paare):
+    return None if paare is None else [(_text(kontext, a), _text(kontext, b))
+                                       for a, b in paare]
+
+
 def _knoten(eintrag, kontext, zeit):
     parameter = []
     for teil in evaluate_parameters(kontext, eintrag._Node__parameters):
@@ -218,6 +254,9 @@ def _knoten(eintrag, kontext, zeit):
             parameter.append(dict(teil))
         else:
             parameter.append(teil)
+    prozess = _feld(eintrag, 'process_description', '_ExecuteLocal__process_description')
+    namensraum = eintrag._Node__node_namespace
+    ros_argumente = _feld(eintrag, '_Node__ros_arguments')
     return Knoten(
         name=_text(kontext, eintrag._Node__node_name),
         paket=_text(kontext, eintrag.node_package),
@@ -226,7 +265,23 @@ def _knoten(eintrag, kontext, zeit):
         umbenennungen=[(_text(kontext, a), _text(kontext, b))
                        for a, b in eintrag._Node__remappings],
         argumente=[_text(kontext, a) for a in (eintrag._Node__arguments or [])],
-        zeit=zeit)
+        zeit=zeit,
+        # PushRosNamespace legt ros_namespace in den Kontext (launch_ros)
+        namensraum=(kontext.launch_configurations.get('ros_namespace'),
+                    None if namensraum is None else _text(kontext, namensraum)),
+        ros_argumente=(None if ros_argumente is None
+                       else [_text(kontext, a) for a in ros_argumente]),
+        praefix=_text(kontext, _feld(prozess, 'prefix', '_Executable__prefix')),
+        neustart=perform_typed_substitution(
+            kontext, _feld(eintrag, '_ExecuteLocal__respawn', '_ExecuteProcess__respawn'),
+            bool),
+        neustart_verzoegerung=_feld(eintrag, '_ExecuteLocal__respawn_delay',
+                                    '_ExecuteProcess__respawn_delay'),
+        umgebung=_paare(kontext, _feld(prozess, 'additional_env',
+                                       '_Executable__additional_env')),
+        umgebung_ersetzt=_paare(kontext, _feld(prozess, 'env', '_Executable__env')),
+        sigterm_s=_text(kontext, _feld(eintrag, '_ExecuteLocal__sigterm_timeout',
+                                       '_ExecuteProcess__sigterm_timeout')))
 
 
 def _besuchen(eintraege, kontext, zeit, lauf):
@@ -340,17 +395,28 @@ def test_basis_und_kern_einzeln(karte, antrieb):
 
 
 # --- (2) Radsensoren oder Antrieb, abgeschrieben aus slam_lidar_hwt601 ----
+def _vorlage(antrieb, **mehr):
+    """slam_lidar_hwt601.launch.py mit der Verzögerung der Raumfahrt (24 s).
+
+    Mit derselben Verzögerung muss die Vorlage genau die Knoten der Basis
+    liefern (alles außer slam_toolbox und dem LiDAR-Beobachter); dass die
+    Vorlage selbst 15 s nimmt, prüft test_radsensoren_oder_antrieb_nach_24_s.
+    """
+    return _auswerten(SLAM_HWT, active_drive=antrieb, operator_stationary_confirmed='true',
+                      encoder_shadow_start_delay_s=str(RADSENSOREN_S), **mehr)
+
+
 @braucht_pakete
 @pytest.mark.parametrize('antrieb', ['false', 'true'])
 @pytest.mark.parametrize('rampe', ['2000', '1500', '100'])
 def test_antriebsteil_gleich_slam_lidar_hwt601(karte, antrieb, rampe):
     eigen = _raumfahrt(karte, antrieb=antrieb, hwt601_accel_ms=rampe)
-    vorlage = _auswerten(SLAM_HWT, active_drive=antrieb, operator_stationary_confirmed='true',
-                         hwt601_accel_ms=rampe)
+    vorlage = _vorlage(antrieb, hwt601_accel_ms=rampe)
     da, weg = ((ANTRIEB[0], NUR_LESEN[0]) if antrieb == 'true'
                else (NUR_LESEN[0], ANTRIEB[0]))
     assert weg not in eigen.namen()
-    # Name, Paket, Programm, Parameter, Umbenennungen und 15 s Verzögerung
+    # Name, Paket, Programm, Parameter, Umbenennungen, Prozessangaben und
+    # (bei gleicher Verzögerung) Zeitstufe
     assert eigen.eins(da) == vorlage.eins(da)
     if antrieb == 'true':
         werte = eigen.eins(da).werte
@@ -365,12 +431,60 @@ def test_antriebsteil_gleich_slam_lidar_hwt601(karte, antrieb, rampe):
 @pytest.mark.parametrize('antrieb', ['false', 'true'])
 def test_basis_ist_slam_lidar_hwt601_ohne_slam(antrieb):
     eigen = _auswerten(BASIS, antrieb=antrieb, stillstand_bestaetigt='true')
-    vorlage = _auswerten(SLAM_HWT, active_drive=antrieb, operator_stationary_confirmed='true')
+    vorlage = _vorlage(antrieb)
     assert vorlage.namen() - {'slam_toolbox', 'hwt601_lidar_observer'} == eigen.namen()
     for k in eigen.knoten:
+        # Alle Felder: auch Namensraum, ROS-Argumente, Präfix, Neustart,
+        # Umgebung und SIGTERM-Frist
         assert k == vorlage.eins(k.name), k.name
     # Der Kreisel bekommt den bestätigten Stillstand als echten Wahrheitswert
     assert eigen.eins('hwt601_shadow').werte['operator_stationary_confirmed'] is True
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+def test_radsensoren_oder_antrieb_nach_24_s(karte, antrieb):
+    """Einzige gewollte Abweichung von slam_lidar_hwt601.launch.py (Kopf der Basis)."""
+    da = ANTRIEB[0] if antrieb == 'true' else NUR_LESEN[0]
+    lauf = _raumfahrt(karte, antrieb=antrieb)
+    assert lauf.eins(da).zeit == RADSENSOREN_S
+    assert lauf.kontext.launch_configurations['encoder_start_verzoegerung_s'] == '24.0'
+    # Erst wenn der Startstoß des Kerns (bis 12 s) vorbei ist
+    assert max(k.zeit for k in lauf.knoten if k.name != da) == 12.0 < MIN_S
+    # Basis allein: Vorgabe 24 s, Untergrenze 20 s
+    basis = _auswerten(BASIS, antrieb=antrieb, stillstand_bestaetigt='true')
+    assert basis.eins(da).zeit == RADSENSOREN_S
+    grenze = _auswerten(BASIS, antrieb=antrieb, stillstand_bestaetigt='true',
+                        encoder_start_verzoegerung_s='20')
+    assert grenze.eins(da).zeit == MIN_S
+    # Die Vorlage nimmt 15 s; sonst sind beide gleich (Tests oben)
+    vorlage = _auswerten(SLAM_HWT, active_drive=antrieb, operator_stationary_confirmed='true')
+    assert vorlage.eins(da).zeit == VORLAGE_S
+    assert dataclasses.replace(lauf.eins(da), zeit=VORLAGE_S) == vorlage.eins(da)
+    # Fest von oben, nicht von der Kommandozeile (dort lehnt die Vorprüfung ab)
+    quelle = RAUMFAHRT.read_text(encoding='utf-8')
+    assert "ENCODER_START_S = '24.0'" in quelle
+    assert "'encoder_start_verzoegerung_s': ENCODER_START_S," in quelle
+    basis_modul = _modul(BASIS)
+    assert basis_modul.VERZOEGERUNG_S == '24.0' and basis_modul.MIN_VERZOEGERUNG_S == MIN_S
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+def test_kein_neustart_kein_praefix(karte, antrieb):
+    # Jeder Knoten des Kerns (und der Basis): kein respawn - ein gestorbener
+    # Knoten der Schutzkette kommt nicht still wieder -, kein Präfix (gdb,
+    # Wrapper), kein Namensraum, keine eigene Umgebung, SIGTERM-Frist wie
+    # launch sie vorgibt.
+    for lauf in (_raumfahrt(karte, antrieb=antrieb), _auswerten(KERN, karte=karte,
+                                                                antrieb=antrieb)):
+        assert lauf.knoten
+        for k in lauf.knoten:
+            assert k.neustart is False and k.neustart_verzoegerung is None, k.name
+            assert k.praefix == '', k.name
+            assert k.namensraum == (None, None) and k.ros_argumente is None, k.name
+            assert k.umgebung is None and k.umgebung_ersetzt is None, k.name
+            assert k.sigterm_s == '5', k.name
 
 
 # --- (3) Was nicht startet ---------------------------------------------------
@@ -584,15 +698,12 @@ def test_ueberlage_auf_dem_realprofil():
         assert glob[name] == real['global_costmap']['global_costmap']['ros__parameters'][name]
 
 
-# --- (10) Zusatzparameter nur für die Simulation ---------------------------------
+# --- (10) Zusatzparameter nur für die Simulation des Kerns -----------------------
 @braucht_pakete
-@pytest.mark.parametrize('datei', [RAUMFAHRT, KERN], ids=['raumfahrt', 'kern'])
-def test_zusatzparameter_zuletzt_an_jedem_knoten_des_kerns(karte, zusatz, datei):
-    argumente = {'karte': karte}
-    if datei == RAUMFAHRT:
-        argumente['stillstand_bestaetigt'] = 'true'
-    ohne = _auswerten(datei, **argumente)
-    mit = _auswerten(datei, zusatz_parameter=zusatz, **argumente)
+def test_zusatzparameter_zuletzt_an_jedem_knoten_des_kerns(karte, zusatz):
+    # Nur der Kern allein (Simulation mit gespielten Geräten) nimmt ihn an
+    ohne = _auswerten(KERN, karte=karte)
+    mit = _auswerten(KERN, karte=karte, zusatz_parameter=zusatz)
     assert mit.namen() == ohne.namen() and KERN_NAMEN <= mit.namen()
     for k in mit.knoten:
         vorher = ohne.eins(k.name)
@@ -604,6 +715,36 @@ def test_zusatzparameter_zuletzt_an_jedem_knoten_des_kerns(karte, zusatz, datei)
     assert not [m for m in ohne.meldungen if 'ZUSATZPARAMETER' in m]
     for k in ohne.knoten:
         assert 'simulation.yaml' not in str(k.parameter), k.name
+
+
+@braucht_pakete
+@pytest.mark.parametrize('wert', ['DATEI', 'simulation.yaml', '/nirgends/simulation.yaml', ' '])
+def test_raumfahrt_lehnt_zusatzparameter_ab(karte, zusatz, wert):
+    # Der echte Start auf dem Jetson: jeder Wert bricht ab, auch eine
+    # vorhandene Datei, bevor irgendetwas startet (auch der Laser).
+    wert = zusatz if wert == 'DATEI' else wert
+    for antrieb in ('false', 'true'):
+        lauf = Lauf()
+        with pytest.raises(RuntimeError, match='zusatz_parameter nur für die Simulation des '
+                                               'Kerns; nichts gestartet'):
+            _raumfahrt(karte, lauf, antrieb=antrieb, zusatz_parameter=wert)
+        assert lauf.knoten == [] and lauf.meldungen == []
+
+
+@braucht_pakete
+def test_raumfahrt_gibt_dem_kern_keinen_zusatzparameter(karte):
+    lauf = _raumfahrt(karte, zusatz_parameter='')       # leer: wie ohne Angabe
+    assert lauf.kontext.launch_configurations['zusatz_parameter'] == ''
+    assert not [m for m in lauf.meldungen if 'ZUSATZPARAMETER' in m]
+    for name in KERN_NAMEN:
+        assert all(not (isinstance(teil, str) and teil.endswith('simulation.yaml'))
+                   for teil in lauf.eins(name).parameter), name
+    quelle = RAUMFAHRT.read_text(encoding='utf-8')
+    assert "'zusatz_parameter': ''," in quelle
+    deklariert = {e.name for e in _modul(RAUMFAHRT).generate_launch_description().entities
+                  if isinstance(e, DeclareLaunchArgument)}
+    # Beide gibt es oben nicht; die Vorprüfung lehnt sie ab
+    assert not deklariert & {'zusatz_parameter', 'encoder_start_verzoegerung_s'}
 
 
 # --- (11) Falsche Argumente brechen ab, bevor etwas startet ------------------------
@@ -628,17 +769,28 @@ FEHLER_RAUMFAHRT = [
     ({'hwt601_accel_ms': '1500.0'}, 'hwt601_accel_ms'),
     ({'hwt601_accel_ms': 'sanft'}, 'hwt601_accel_ms'),
     ({'hwt601_accel_ms': ''}, 'hwt601_accel_ms'),
-    ({'zusatz_parameter': 'simulation.yaml'}, 'zusatz_parameter:= braucht'),
-    ({'zusatz_parameter': '/nirgends/simulation.yaml'}, 'zusatz_parameter:= braucht'),
+    # Nur die Simulation des Kerns nimmt eine Parameterdatei an
+    ({'zusatz_parameter': 'simulation.yaml'}, 'zusatz_parameter nur für die Simulation'),
+    ({'zusatz_parameter': '/nirgends/simulation.yaml'},
+     'zusatz_parameter nur für die Simulation'),
     ({'antrieb': 'true', 'rosbridge': 'false'}, 'Mit Antrieb nur mit App-Verbindung'),
     ({'antrieb': 'true', 'app_dienste': 'false'}, 'Mit Antrieb nur mit App-Verbindung'),
+    # Mit Antrieb nur dort, wohin sich die App verbindet (Vorgaben app_dienste)
+    ({'antrieb': 'true', 'rosbridge_port': '9091'}, 'App-Verbindung auf 0.0.0.0:9090'),
+    ({'antrieb': 'true', 'rosbridge_port': '09090'}, 'App-Verbindung auf 0.0.0.0:9090'),
+    ({'antrieb': 'true', 'rosbridge_port': ''}, 'App-Verbindung auf 0.0.0.0:9090'),
+    ({'antrieb': 'true', 'rosbridge_address': '127.0.0.1'}, 'App-Verbindung auf 0.0.0.0:9090'),
+    ({'antrieb': 'true', 'rosbridge_address': 'localhost'}, 'App-Verbindung auf 0.0.0.0:9090'),
     ({'rosbridge': 'ja'}, 'rosbridge:= muss true oder false'),
     ({'app_dienste': 'True'}, 'app_dienste:= muss true oder false'),
     ({'themen_begrenzen': 'false'}, 'begrenzter App-Verbindung'),
     ({'themen_begrenzen': ' False '}, 'begrenzter App-Verbindung'),
     ({'themen_begrenzen': '0'}, 'begrenzter App-Verbindung'),
-    # Nur in der Basis deklariert; trotzdem vor dem Laser geprüft
-    ({'encoder_start_verzoegerung_s': '0'}, 'encoder_start_verzoegerung_s'),
+    # Fest 24 s an die Basis; die Kommandozeile ändert es nicht still
+    ({'encoder_start_verzoegerung_s': '0'}, 'encoder_start_verzoegerung_s ist hier fest'),
+    ({'encoder_start_verzoegerung_s': '15.0'}, 'encoder_start_verzoegerung_s ist hier fest'),
+    ({'encoder_start_verzoegerung_s': '30'}, 'encoder_start_verzoegerung_s ist hier fest'),
+    ({'encoder_start_verzoegerung_s': '24'}, 'encoder_start_verzoegerung_s ist hier fest'),
 ]
 FEHLER_BASIS = [
     ({'antrieb': 'ja'}, 'antrieb:= muss true oder false'),
@@ -653,6 +805,11 @@ FEHLER_BASIS = [
     ({'encoder_start_verzoegerung_s': 'nan'}, 'encoder_start_verzoegerung_s'),
     ({'encoder_start_verzoegerung_s': 'inf'}, 'encoder_start_verzoegerung_s'),
     ({'encoder_start_verzoegerung_s': 'bald'}, 'encoder_start_verzoegerung_s'),
+    ({'encoder_start_verzoegerung_s': ''}, 'encoder_start_verzoegerung_s'),
+    # Unter 20 s: Startstoß des Kerns noch nicht vorbei (Kopf der Basis)
+    ({'encoder_start_verzoegerung_s': '15.0'}, 'ab 20 sein'),
+    ({'encoder_start_verzoegerung_s': '15'}, 'ab 20 sein'),
+    ({'encoder_start_verzoegerung_s': '19.99'}, 'ab 20 sein'),
 ]
 FEHLER_KERN = [
     ({'karte': WEG}, 'karte:= braucht'),
@@ -690,6 +847,92 @@ def test_raumfahrt_bricht_vor_dem_start_ab(karte, aenderung, meldung):
 @pytest.mark.parametrize('aenderung, meldung', FEHLER_BASIS)
 def test_basis_bricht_vor_dem_start_ab(aenderung, meldung):
     _abbruch(BASIS, {'stillstand_bestaetigt': 'true'}, aenderung, meldung)
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+def test_app_verbindung_mit_antrieb_auf_den_vorgaben(karte, antrieb):
+    # Ausdrücklich die Vorgaben: geht auch mit Antrieb
+    lauf = _raumfahrt(karte, antrieb=antrieb, rosbridge_address='0.0.0.0',
+                      rosbridge_port='9090')
+    werte = lauf.eins('rosbridge_websocket').werte
+    assert (werte['address'], werte['port']) == ('0.0.0.0', 9090)
+    # Ohne Angabe: dieselben Werte (Vorgaben von app_dienste.launch.py)
+    werte = _raumfahrt(karte, antrieb=antrieb).eins('rosbridge_websocket').werte
+    assert (werte['address'], werte['port']) == ('0.0.0.0', 9090)
+    raumfahrt = _modul(RAUMFAHRT)
+    assert (raumfahrt.APP_ADRESSE, raumfahrt.APP_PORT) == ('0.0.0.0', '9090')
+    dienste = _modul(LAUNCH / 'app_dienste.launch.py')
+    vorgaben = {e.name: _text(LaunchContext(), e.default_value)
+                for e in dienste.generate_launch_description().entities
+                if isinstance(e, DeclareLaunchArgument)}
+    assert vorgaben['rosbridge_address'] == raumfahrt.APP_ADRESSE
+    assert vorgaben['rosbridge_port'] == raumfahrt.APP_PORT
+
+
+@braucht_pakete
+def test_ohne_antrieb_andere_adresse_erlaubt(karte):
+    # Ohne Antrieb (Proben, Tests) darf die Verbindung woanders liegen
+    werte = _raumfahrt(karte, rosbridge_address='127.0.0.1',
+                       rosbridge_port='9091').eins('rosbridge_websocket').werte
+    assert (werte['address'], werte['port']) == ('127.0.0.1', 9091)
+
+
+def _alte_rosbridge(tmp_path, monkeypatch, text):
+    """rosbridge_server mit einem Startprogramm, das ``text`` enthält."""
+    import ament_index_python.packages as pakete
+    echt = pakete.get_package_prefix
+    praefix = tmp_path / 'rosbridge_alt'
+    skript = praefix / 'lib' / 'rosbridge_server' / 'rosbridge_websocket'
+    skript.parent.mkdir(parents=True)
+    if text is not None:
+        skript.write_text(text)
+    monkeypatch.setattr(pakete, 'get_package_prefix',
+                        lambda paket: str(praefix) if paket == 'rosbridge_server'
+                        else echt(paket))
+
+
+@braucht_pakete
+@pytest.mark.parametrize('text', [
+    None,                                                      # Programm fehlt
+    '#!/usr/bin/env python3\n# topics_glob, services_glob, params_glob\n',
+    '"topics_pub_glob", "topics_sub_glob", "services_glob"\n',  # actions_glob fehlt
+])
+def test_alte_rosbridge_bricht_vor_dem_laser_ab(karte, monkeypatch, tmp_path, text):
+    _alte_rosbridge(tmp_path, monkeypatch, text)
+    for antrieb in ('false', 'true'):
+        lauf = Lauf()
+        with pytest.raises(RuntimeError, match='rosbridge_server ist zu alt für die Begrenzung'):
+            _raumfahrt(karte, lauf, antrieb=antrieb)
+        assert lauf.knoten == []                          # auch der Laser nicht
+    # Ohne App-Verbindung prüft niemand rosbridge (dann nur ohne Antrieb)
+    for argumente in ({'rosbridge': 'false'}, {'app_dienste': 'false'}):
+        assert NUR_LESEN[0] in _raumfahrt(karte, **argumente).namen()
+
+
+@braucht_pakete
+def test_neue_rosbridge_geht(karte, monkeypatch, tmp_path):
+    namen = ('topics_pub_glob', 'topics_sub_glob', 'services_glob', 'actions_glob')
+    _alte_rosbridge(tmp_path, monkeypatch, ''.join(f"'{name}'\n" for name in namen))
+    assert 'rosbridge_websocket' in _raumfahrt(karte, antrieb='true').namen()
+
+
+@braucht_pakete
+def test_fehlende_rosbridge_bricht_vor_dem_laser_ab(karte, monkeypatch):
+    import ament_index_python.packages as pakete
+    echt = pakete.get_package_prefix
+
+    def fehlt(paket):
+        if paket == 'rosbridge_server':
+            raise PackageNotFoundError(paket)
+        return echt(paket)
+    monkeypatch.setattr(pakete, 'get_package_prefix', fehlt)
+    for antrieb in ('false', 'true'):
+        lauf = Lauf()
+        with pytest.raises(RuntimeError, match='Paket rosbridge_server fehlt'):
+            _raumfahrt(karte, lauf, antrieb=antrieb)
+        assert lauf.knoten == []
+    assert NUR_LESEN[0] in _raumfahrt(karte, rosbridge='false').namen()
 
 
 @braucht_pakete
@@ -742,6 +985,147 @@ def test_fehlende_installierte_datei_bricht_vor_dem_laser_ab(karte, monkeypatch,
     assert lauf.knoten == []
 
 
+# Was die Basis aus den installierten Paketen liest: (Paket, Datei)
+BASIS_DATEIEN = (
+    ('base_hardware', 'config/base_hardware_params.yaml'),
+    ('base_hardware', 'config/encoder_shadow.yaml'),
+    ('robot_state_estimation', 'config/ekf_hwt601_mapping.yaml'),
+    ('robot_state_estimation', 'launch/hwt601_shadow.launch.py'),
+    ('amadeus_lidar_bringup', 'launch/stl27l.launch.py'),
+)
+
+
+@braucht_pakete
+@pytest.mark.parametrize('paket, fehlt', BASIS_DATEIEN)
+def test_fehlende_datei_der_basis_bricht_vor_dem_laser_ab(karte, monkeypatch, tmp_path,
+                                                          paket, fehlt):
+    import ament_index_python.packages as pakete
+    echt = pakete.get_package_share_directory
+    # Gespieltes Paket: alle Dateien der Basis da, nur ``fehlt`` nicht
+    teilen = tmp_path / paket
+    for name, datei in BASIS_DATEIEN:
+        if name == paket and datei != fehlt:
+            (teilen / datei).parent.mkdir(parents=True, exist_ok=True)
+            (teilen / datei).write_text('')
+    monkeypatch.setattr(pakete, 'get_package_share_directory',
+                        lambda name: str(teilen) if name == paket else echt(name))
+    for datei, argumente in ((BASIS, {'stillstand_bestaetigt': 'true'}),
+                             (RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'})):
+        for antrieb in ('false', 'true'):
+            lauf = Lauf()
+            with pytest.raises(RuntimeError, match=f'Datei fehlt: .*{os.path.basename(fehlt)}; '
+                                                   'nichts gestartet'):
+                _auswerten(datei, lauf, antrieb=antrieb, **argumente)
+            assert lauf.knoten == [], (datei.name, antrieb)
+
+
+@braucht_pakete
+def test_fehlendes_paket_der_basis_bricht_vor_dem_laser_ab(karte, monkeypatch):
+    import ament_index_python.packages as pakete
+    echt = pakete.get_package_share_directory
+
+    def fehlt(paket):
+        if paket == 'base_hardware':
+            raise PackageNotFoundError(paket)
+        return echt(paket)
+    monkeypatch.setattr(pakete, 'get_package_share_directory', fehlt)
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match='Paket base_hardware fehlt'):
+        _raumfahrt(karte, lauf)
+    assert lauf.knoten == []
+
+
+# --- Stand von mission_manager und Fahrtor (rclpy übergeht unbekannte Parameter) ----
+def _stand_vorgeben(tmp_path, monkeypatch, paket, modul_datei, text):
+    """Ein gespieltes Paket ``paket`` vor allen anderen auf sys.path.
+
+    ``text`` None: das Modul fehlt im Paket. Danach findet find_spec das
+    gespielte Paket wie ein frisch gestarteter Knoten (sys.modules geleert,
+    am Testende wiederhergestellt).
+    """
+    ordner = tmp_path / f'stand_{paket}'
+    (ordner / paket).mkdir(parents=True)
+    (ordner / paket / '__init__.py').write_text('')
+    if text is not None:
+        (ordner / paket / modul_datei).write_text(text)
+    modul = f'{paket}.{modul_datei[:-3]}'
+    for name in [paket, modul] + [n for n in list(sys.modules) if n.startswith(paket + '.')]:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.syspath_prepend(str(ordner))
+    return ordner / paket / modul_datei
+
+
+ALT_MISSION = ('mission_manager', 'mission_manager_node.py')
+ALT_TOR = ('robot_navigation', 'cmd_vel_mission_gate.py')
+NEU_MISSION = "self.declare_parameter('cancel_go_to_room_on_estop', False)\n"
+NEU_TOR = ("self.declare_parameter('room_motion_without_near_field', False)\n"
+           "self.declare_parameter('room_scan_min_valid_points', 50)\n")
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stand, text, fehlt', [
+    (ALT_MISSION, '# mission_manager vor K-6b\n', 'cancel_go_to_room_on_estop'),
+    (ALT_MISSION, 'cancel_go_to_room\n', 'cancel_go_to_room_on_estop'),
+    (ALT_TOR, '# Fahrtor vor K-6b\n', 'room_motion_without_near_field'),
+    (ALT_TOR, "'room_motion_without_near_field'\n", 'room_scan_min_valid_points'),
+    (ALT_TOR, "'room_scan_min_valid_points'\n", 'room_motion_without_near_field'),
+], ids=['mission-alt', 'mission-fast', 'tor-alt', 'tor-ohne-strahlen', 'tor-ohne-schalter'])
+def test_alter_stand_bricht_vor_dem_start_ab(karte, monkeypatch, tmp_path, stand, text, fehlt):
+    paket, modul_datei = stand
+    datei = _stand_vorgeben(tmp_path, monkeypatch, paket, modul_datei, text)
+    meldung = f'{paket} ist zu alt \\(vor K-6b gebaut\\): zuerst neu bauen; nichts gestartet'
+    for start, argumente in ((KERN, {'karte': karte}),
+                             (RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'})):
+        lauf = Lauf()
+        with pytest.raises(RuntimeError, match=meldung) as fehler:
+            _auswerten(start, lauf, **argumente)
+        assert lauf.knoten == [], start.name                # auch der Laser nicht
+        assert str(datei) in str(fehler.value) and fehlt in str(fehler.value)
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stand', [ALT_MISSION, ALT_TOR], ids=['mission', 'tor'])
+def test_nicht_importierbar_bricht_vor_dem_start_ab(karte, monkeypatch, tmp_path, stand):
+    paket, modul_datei = stand
+    _stand_vorgeben(tmp_path, monkeypatch, paket, modul_datei, None)
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match=f'{paket} ist nicht importierbar'):
+        _raumfahrt(karte, lauf)
+    assert lauf.knoten == []
+
+
+@braucht_pakete
+def test_stand_aus_der_gefundenen_datei(karte, monkeypatch, tmp_path):
+    # Gespielte Pakete mit den Namen von K-6b: Der Start geht. Geprüft wird
+    # also die Datei, die find_spec findet, nicht dieses Repository.
+    _stand_vorgeben(tmp_path, monkeypatch, *ALT_MISSION, NEU_MISSION)
+    _stand_vorgeben(tmp_path, monkeypatch, *ALT_TOR, NEU_TOR)
+    assert KERN_NAMEN <= _raumfahrt(karte).namen()
+    kern = _modul(KERN)
+    for paket, modul, _ in kern.STAND_K6B:
+        assert kern._quelltext(paket, modul)[0].startswith(str(tmp_path)), modul
+
+
+def test_stand_k6b_nennt_die_parameter_der_knoten():
+    kern = _modul(KERN)
+    assert kern.STAND_K6B == (
+        ('mission_manager', 'mission_manager.mission_manager_node',
+         ('cancel_go_to_room_on_estop',)),
+        ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+         ('room_motion_without_near_field', 'room_scan_min_valid_points')),
+    )
+    # Die Namen sind echte Parameter dieser Knoten (Quelltext hier) ...
+    for paket, modul, namen in kern.STAND_K6B:
+        quelle = (SRC / paket / Path(*modul.split('.'))).with_suffix('.py').read_text(
+            encoding='utf-8')
+        for name in namen:
+            assert f"'{name}'" in quelle, (modul, name)
+    # ... und der Kern setzt sie
+    kern_text = KERN.read_text(encoding='utf-8')
+    for name in ('cancel_go_to_room_on_estop', 'room_motion_without_near_field'):
+        assert f"'{name}': True" in kern_text, name
+
+
 @braucht_pakete
 def test_meldungen_sagen_nichts_gestartet(karte):
     for datei, argumente in ((RAUMFAHRT, {'karte': karte}), (BASIS, {}),
@@ -764,7 +1148,7 @@ def test_vorgaben_motorlos(karte):
     assert lauf.eins('cmd_vel_mission_gate').werte['hwt601_active_drive'] is False
     for name, vorgabe in (('antrieb', 'false'), ('stillstand_bestaetigt', 'false'),
                           ('hwt601_accel_ms', '2000'), ('app_dienste', 'true'),
-                          ('rosbridge', 'true'), ('zusatz_parameter', '')):
+                          ('rosbridge', 'true')):
         quelle = RAUMFAHRT.read_text(encoding='utf-8')
         assert f"'{name}', default_value='{vorgabe}'" in quelle, name
     assert any('OHNE Antrieb' in m for m in lauf.meldungen)
@@ -807,9 +1191,27 @@ def test_koepfe_erklaeren_rahmen_und_grenzen():
             assert satz in kopf, (datei.name, satz)
     raumfahrt = RAUMFAHRT.read_text(encoding='utf-8').split('import os')[0]
     for satz in ('--steht-still', '--antrieb', '--fassung', 'raumfahrt_pruefen.py',
-                 '--zustand', 'BEREIT', 'raumauftrag.py', 'SIGINT'):
+                 '--zustand', 'BEREIT', 'raumauftrag.py', 'SIGINT',
+                 # Vorprüfung oben
+                 'zusatz_parameter gibt es hier nicht', 'fest 24 s', 'rosbridge',
+                 'app_dienste.launch.py', 'rosbridge_address 0.0.0.0', 'rosbridge_port 9090'):
         assert satz in raumfahrt, satz
+    # Basis: warum 24 s statt 15 s
+    basis = BASIS.read_text(encoding='utf-8').split('import math')[0]
+    for satz in ('WARUM 24 s', '15 s', '12 s', '20 gesunden Paaren', '0,18 s', '25-30 s',
+                 'Unter 20 s'):
+        assert satz in basis, satz
+    # Kern: Stand der Knoten, HOLD, Bindung, Eigenecho
+    kern = KERN.read_text(encoding='utf-8').split('import importlib.util')[0]
+    for satz in ('rclpy uebergeht unbekannte Parameter still', 'cancel_go_to_room_on_estop',
+                 'ist zu alt (vor K-6b gebaut): zuerst neu bauen',
+                 'HOLD', 'GESPERRT', '/explore/status_json', 'start_raumfahrt.sh --steht-still',
+                 'Kartenspeicher „list“', 'raumfahrt_pruefen.py --zustand schickt es einmal',
+                 'footprint_clearing_enabled', 'gepolsterten Kontur',
+                 'raumfahrt.launch.py lehnt ihn ab'):
+        assert satz in kern, satz
     ueberlage = UEBERLAGE.read_text(encoding='utf-8').split('local_costmap:')[0]
     for satz in ('nav2_params_real.yaml', 'nav2_params_self_healing.yaml', '07.12.2026',
-                 '75 cm', 'Rueckfall'):
+                 '75 cm', 'Rueckfall', 'footprint_clearing_enabled', 'Kein Sensor',
+                 'raumfahrt_pruefen.py --zustand', 'gepolsterten Kontur'):
         assert satz in ueberlage, satz

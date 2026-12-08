@@ -39,6 +39,40 @@
 #  bei frischem Laser. Erkundung, Lokalisierungssuche und Stage-3-Diagnose
 #  bleiben gesperrt.
 #
+#  Stand der Knoten: rclpy uebergeht unbekannte Parameter still. Ein vor
+#  K-6b gebauter mission_manager liefe ohne cancel_go_to_room_on_estop (der
+#  NOT-AUS beendete die Raumfahrt nicht), ein altes Fahrtor ohne
+#  room_motion_without_near_field und room_scan_min_valid_points. Deshalb
+#  sucht die Pruefung vor dem Start die Module, die ein hier gestarteter
+#  Knoten tatsaechlich importiert (importlib.util.find_spec in derselben
+#  Umgebung), liest deren Quelltext und bricht ab, wenn diese Namen fehlen:
+#  „… ist zu alt (vor K-6b gebaut): zuerst neu bauen“.
+#
+#  Nach einem HOLD des Kreisels (HWT601-Waechter im Fahrtor, z. B. Quelle
+#  kurz ausgefallen) bleiben Raumfahrten GESPERRT, bis der ganze Start neu
+#  laeuft: Das Fahrtor gibt nach einem HOLD nur ueber /explore/status_json
+#  wieder frei (HOLD/RESUME des Erkunders), und das sendet hier niemand -
+#  kein Erkunder, und die App darf es nicht senden. Neustart: genau ein
+#  SIGINT an den Start, Amadeus steht still, dann erneut
+#  tools/kartierung/start_raumfahrt.sh --steht-still.
+#
+#  Wiederfinden braucht die Bindung von Kartenspeicher und Raumspeicher an
+#  die veroeffentlichte Fassung (localization_guard: derselbe Fingerabdruck
+#  in /robot_map_manager/status_json und /semantic_map/status_json, Raum-
+#  speicher editierbar). Der Raumspeicher bindet erst, nachdem jemand dem
+#  Kartenspeicher „list“ geschickt hat: Die App tut das beim Oeffnen,
+#  tools/kartierung/raumfahrt_pruefen.py --zustand schickt es einmal, wenn
+#  die Bindung fehlt. Bis dahin bleibt /localization/ready false und das
+#  Fahrtor zu.
+#
+#  Die lokale Kostenkarte (nav2_raumfahrt.yaml) loescht nichts unter der
+#  eigenen Kontur (footprint_clearing_enabled False, aus dem Erkundungsprofil
+#  nav2_params_self_healing.yaml). Voraussetzung dort wie hier: Kein Sensor
+#  sieht Amadeus selbst; ein Eigenecho bliebe als Hindernis stehen, und
+#  Amadeus kaeme nicht los. Dafuer zaehlt raumfahrt_pruefen.py --zustand
+#  die Laserpunkte innerhalb der gepolsterten Kontur (footprint plus
+#  footprint_padding).
+#
 #  BEWUSST NICHT DABEI: slam_toolbox, Nahbereichssensoren (VL53), Kamera
 #  (OAK), Erkunder, bt_orchestrator, Fernbedienung, Antrieb.
 #
@@ -53,12 +87,14 @@
 #  startet die Basis.
 #
 #  zusatz_parameter: NUR fuer die Simulation (z. B. Jazzy-Namen der Nav2-
-#  Plugins). Eine Parameterdatei, die an JEDEN hier gestarteten Knoten
-#  zuletzt angehaengt wird (AMCL, Waechter, Vollscan, Nav2, Kollisionsmonitor,
-#  Fahrtor, safety_monitor, mission_manager und deren Lifecycle-Manager).
-#  Nicht an Kartenserver und App-Dienste. tools/kartierung/start_raumfahrt.sh
-#  gibt ihn nie an.
+#  Plugins), die diesen Kern allein mit gespielten Geraeten startet. Eine
+#  Parameterdatei, die an JEDEN hier gestarteten Knoten zuletzt angehaengt
+#  wird (AMCL, Waechter, Vollscan, Nav2, Kollisionsmonitor, Fahrtor,
+#  safety_monitor, mission_manager und deren Lifecycle-Manager). Nicht an
+#  Kartenserver und App-Dienste. raumfahrt.launch.py lehnt ihn ab, und
+#  tools/kartierung/start_raumfahrt.sh gibt ihn nie an.
 # =====================================================================
+import importlib.util
 import os
 
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
@@ -87,6 +123,14 @@ SCHUTZ_S = 12.0
 NAV2_KNOTEN = ('controller_server', 'planner_server', 'behavior_server',
                'bt_navigator', 'velocity_smoother')
 ZUSATZ_MELDUNG = 'ZUSATZPARAMETER aktiv – nur für die Simulation'
+# Stand K-6b der Knoten mit neuen Parametern: (Paket, Modul, Namen, die der
+# Quelltext enthalten muss). rclpy uebergeht unbekannte Parameter still.
+STAND_K6B = (
+    ('mission_manager', 'mission_manager.mission_manager_node',
+     ('cancel_go_to_room_on_estop',)),
+    ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+     ('room_motion_without_near_field', 'room_scan_min_valid_points')),
+)
 
 
 def _paket(name):
@@ -95,6 +139,42 @@ def _paket(name):
     except PackageNotFoundError as fehler:
         raise RuntimeError(f'Paket {name} fehlt in der geladenen Umgebung; '
                            'nichts gestartet.') from fehler
+
+
+def _quelltext(paket, modul):
+    """Datei und Quelltext des Moduls, das ein hier gestarteter Knoten importiert.
+
+    Die Knoten laufen in derselben Umgebung (PYTHONPATH) wie dieser Start;
+    find_spec findet also dieselbe Datei wie ihr Import.
+    """
+    try:
+        spec = importlib.util.find_spec(modul)
+    except Exception:  # noqa: BLE001 - jeder Fehler beim Suchen: nicht starten
+        spec = None
+    datei = getattr(spec, 'origin', None)
+    if not (isinstance(datei, str) and datei.endswith('.py') and os.path.isfile(datei)):
+        raise RuntimeError(
+            f'{paket} ist nicht importierbar ({modul} als Quelldatei nicht gefunden, '
+            f'gefunden: {datei!r}): Umgebung laden oder {paket} neu bauen; '
+            'nichts gestartet.')
+    try:
+        with open(datei, encoding='utf-8', errors='replace') as quelle:
+            return datei, quelle.read()
+    except OSError as fehler:
+        raise RuntimeError(f'{paket}: {datei} nicht lesbar ({fehler}); '
+                           'nichts gestartet.') from fehler
+
+
+def _stand_pruefen():
+    """mission_manager und Fahrtor muessen die Parameter von K-6b kennen."""
+    for paket, modul, namen in STAND_K6B:
+        datei, text = _quelltext(paket, modul)
+        fehlt = [name for name in namen if name not in text]
+        if fehlt:
+            raise RuntimeError(
+                f'{paket} ist zu alt (vor K-6b gebaut): zuerst neu bauen; nichts gestartet. '
+                f'{datei} kennt {", ".join(fehlt)} nicht, und rclpy übergeht unbekannte '
+                f'Parameter still (bauen: colcon build --packages-select {paket}).')
 
 
 def _dateien():
@@ -126,7 +206,9 @@ def _pruefen(context):
         if wert not in ('true', 'false'):
             raise RuntimeError(f'{name}:= muss true oder false sein, nicht „{wert}“; '
                                'nichts gestartet.')
-    zusatz = LaunchConfiguration('zusatz_parameter').perform(context)
+    # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
+    # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
+    zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
     if zusatz and not (os.path.isabs(zusatz) and os.path.isfile(zusatz)):
         # Eine fehlende Datei uebergeht launch nur mit einer Warnung.
         raise RuntimeError('zusatz_parameter:= braucht den absoluten Pfad einer '
@@ -139,6 +221,8 @@ def _pruefen(context):
     for datei in (KARTE_ANSEHEN, NAV2_RAUMFAHRT, KOLLISIONSMONITOR, *_dateien().values()):
         if not os.path.isfile(datei):
             raise RuntimeError(f'Datei fehlt: {datei}; nichts gestartet.')
+    # Zuletzt: findet die Module, die mission_manager und Fahrtor laden
+    _stand_pruefen()
     return []
 
 
