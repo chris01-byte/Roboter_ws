@@ -11,6 +11,7 @@ from rclpy.time import Time
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import (
     ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor)
@@ -129,9 +130,17 @@ NEAR_FIELD_WAIVABLE_SOURCES = ('explore_scan', 'explore_direct')
 
 # Raumfahrten ohne Nahsensoren (Handkartierung K-6, Entscheidung des
 # Projektinhabers 07.12.2026): nur Nav2-Befehle einer Raumfahrt und nur bei
-# frischem Laser. Erkundung, Lokalisierungssuche und Stage-3-Diagnose
-# verlangen die VL53 weiterhin.
+# frischem, plausiblem Laserscan. Die Dreh- und Direktkanaele des Explorers
+# laufen mit require_near_field:=false schon ohne VL53 (bestehende
+# Laborprobe, NEAR_FIELD_WAIVABLE_SOURCES oben). Ohne VL53 gesperrt bleiben
+# nur Nav2-Befehle der Erkundung, die Lokalisierungssuche und die
+# Stage-3-Diagnose.
 ROOM_NEAR_FIELD_WAIVABLE_SOURCE = 'nav'
+
+# Ein Laserscan zaehlt fuer die Raumfahrt ohne VL53 nur mit mindestens so
+# vielen endlichen Strahlen in [range_min, range_max]; dieselbe Schwelle wie
+# im Lokalisierungswaechter (localization_guard.py, _on_scan: valid >= 50).
+ROOM_SCAN_MIN_VALID_POINTS = 50
 
 
 def room_motion_without_near_field_checked(
@@ -162,9 +171,62 @@ def room_motion_without_near_field_checked(
     return True
 
 
+def room_scan_parameters_checked(frame, min_valid_points):
+    """Laser-Frame und Mindestzahl gueltiger Strahlen beim Start pruefen.
+
+    Ohne gueltige Werte startet das Tor nicht (fail-closed). Der Frame wird
+    nicht umgeschrieben: angezeigter und wirksamer Wert bleiben gleich.
+    """
+    if (not isinstance(frame, str) or not frame
+            or any(character.isspace() for character in frame)):
+        raise ValueError(
+            'room_scan_frame muss ein nichtleerer Frame-Name ohne '
+            'Leerzeichen sein')
+    if (isinstance(min_valid_points, bool)
+            or not isinstance(min_valid_points, int)
+            or min_valid_points < 1):
+        raise ValueError(
+            'room_scan_min_valid_points muss eine ganze Zahl >= 1 sein')
+    return frame, min_valid_points
+
+
+def room_scan_plausible(message, expected_frame, min_valid_points):
+    """Laserscan fuer Raumfahrten ohne VL53 (K-6) inhaltlich pruefen.
+
+    Plausibel ist nur ein Scan aus dem erwarteten Frame mit mindestens
+    min_valid_points endlichen Strahlen in [range_min, range_max] (Regel
+    des Lokalisierungswaechters). Leere Strahlenliste, nur NaN/inf,
+    falscher Frame, zu wenige Strahlen oder ein unlesbarer Scan: nicht
+    plausibel (fail-closed).
+    """
+    if (not isinstance(expected_frame, str) or not expected_frame
+            or isinstance(min_valid_points, bool)
+            or not isinstance(min_valid_points, int)
+            or min_valid_points < 1):
+        return False
+    try:
+        if message.header.frame_id != expected_frame:
+            return False
+        range_min = float(message.range_min)
+        range_max = float(message.range_max)
+        valid = 0
+        for value in message.ranges:
+            if math.isfinite(value) and range_min <= value <= range_max:
+                valid += 1
+                if valid >= min_valid_points:
+                    return True
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return False
+
+
 def room_near_field_waiver_authorized(
         enabled, require_near_field, source, scan_at, now, timeout_s):
-    """Raumfahrt ohne VL53: beide Schluessel, Nav2-Befehl, frischer Laser."""
+    """Raumfahrt ohne VL53: beide Schluessel, Nav2-Befehl, frischer Laser.
+
+    scan_at ist die Zeit des letzten plausiblen Laserscans
+    (room_scan_plausible), nicht nur die Empfangszeit.
+    """
     return (
         enabled is True
         and require_near_field is False
@@ -392,9 +454,26 @@ class CmdVelMissionGate(Node):
         # Projektinhaber 07.12.2026): true nur zusammen mit
         # require_near_field:=false und require_localization:=true. Dann gibt
         # das Tor Nav2-Befehle einer Raumfahrt (go_to_room) ohne VL53-Daten
-        # frei, solange der Laser (explore_scan_topic) frisch ist. Alle
-        # anderen Sperren bleiben. Vorgabe false = unveraendert.
-        self.declare_parameter('room_motion_without_near_field', False)
+        # frei, solange ein frischer, plausibler Laserscan
+        # (explore_scan_topic, room_scan_frame, room_scan_min_valid_points)
+        # vorliegt. Alle anderen Sperren bleiben. Vorgabe false =
+        # unveraendert. Das Tor liest den Wert nur beim Start; read_only
+        # sorgt dafuer, dass ein spaeteres "ros2 param set" abgelehnt wird
+        # und der angezeigte Wert immer der wirksame ist. Start und Launch
+        # (-p, Parameterdatei) setzen ihn wie bisher.
+        self.declare_parameter(
+            'room_motion_without_near_field', False,
+            descriptor=ParameterDescriptor(read_only=True))
+        # Plausibler Laserscan fuer diese Raumfahrten: nur aus diesem Frame
+        # (STL-27L: laser_frame) und mit mindestens so vielen endlichen
+        # Strahlen in [range_min, range_max] (50 wie im
+        # Lokalisierungswaechter). Ebenfalls nur beim Start setzbar.
+        self.declare_parameter(
+            'room_scan_frame', 'laser_frame',
+            descriptor=ParameterDescriptor(read_only=True))
+        self.declare_parameter(
+            'room_scan_min_valid_points', ROOM_SCAN_MIN_VALID_POINTS,
+            descriptor=ParameterDescriptor(read_only=True))
         self.declare_parameter('explore_map_timeout_s', 5.0)
         self.declare_parameter('explore_sensor_timeout_s', 0.8)
         self.declare_parameter('explore_odom_timeout_s', 0.8)
@@ -491,6 +570,10 @@ class CmdVelMissionGate(Node):
                 self.get_parameter('room_motion_without_near_field').value,
                 self._require_near_field, self._require_localization,
                 self._explore_sensor_timeout))
+        self._room_scan_frame, self._room_scan_min_valid_points = (
+            room_scan_parameters_checked(
+                self.get_parameter('room_scan_frame').value,
+                self.get_parameter('room_scan_min_valid_points').value))
         if not self._require_near_field:
             self.get_logger().warn(
                 'TESTBETRIEB OHNE NAHSENSOREN: Dreh- und Direktbefehle des '
@@ -502,7 +585,10 @@ class CmdVelMissionGate(Node):
             self.get_logger().warn(
                 'RAUMFAHRTEN OHNE NAHSENSOREN: Nav2-Befehle einer Raumfahrt '
                 '(go_to_room) werden ohne VL53-Daten freigegeben, nur bei '
-                'frischem Laser. Hindernisse sehen nur Laser und Karte; was '
+                'frischem, plausiblem Laserscan (Frame '
+                f'{self._room_scan_frame}, mindestens '
+                f'{self._room_scan_min_valid_points} gueltige Strahlen). '
+                'Hindernisse sehen nur Laser und Karte; was '
                 'unterhalb der Laserebene liegt (etwa 75 cm ueber dem '
                 'Boden), sieht Amadeus nicht.')
         if (
@@ -548,6 +634,7 @@ class CmdVelMissionGate(Node):
         self._search_distance = 0.0
         self._explore_map_time = None
         self._explore_scan_time = None
+        self._room_scan_valid_time = None
         self._explore_left_time = None
         self._explore_right_time = None
         self._near_clouds = {'left': {}, 'right': {}}
@@ -883,8 +970,20 @@ class CmdVelMissionGate(Node):
     def _on_explore_map(self, _message):
         self._explore_map_time = time.monotonic()
 
-    def _on_explore_scan(self, _message):
-        self._explore_scan_time = time.monotonic()
+    def _on_explore_scan(self, message):
+        now = time.monotonic()
+        # Erkundung und Stage-3-Diagnose: nur die Empfangszeit, unveraendert.
+        self._explore_scan_time = now
+        # Raumfahrt ohne VL53 (K-6): eigene Zeit nur fuer einen plausiblen
+        # Scan. Ein unplausibler Scan (leer, NaN, falscher Frame, zu wenige
+        # Strahlen) sperrt sofort, nicht erst nach dem Zeitlimit. Ohne
+        # Schalter wird der Scan gar nicht ausgewertet.
+        if getattr(self, '_room_motion_without_near_field', False) is True:
+            self._room_scan_valid_time = (
+                now if room_scan_plausible(
+                    message, getattr(self, '_room_scan_frame', None),
+                    getattr(self, '_room_scan_min_valid_points', None))
+                else None)
 
     def _near_cloud(self, side, message):
         now = time.monotonic()
@@ -987,11 +1086,16 @@ class CmdVelMissionGate(Node):
                 and self._command_source in NEAR_FIELD_WAIVABLE_SOURCES)
 
     def _room_near_field_waived(self, now):
-        """Raumfahrt ohne VL53 (K-6): nur Nav2-Befehle bei frischem Laser."""
+        """Raumfahrt ohne VL53 (K-6): nur Nav2-Befehle bei frischem Laser.
+
+        Massgeblich ist die Zeit des letzten plausiblen Laserscans
+        (_room_scan_valid_time), nicht die blosse Empfangszeit.
+        """
         enabled = getattr(self, '_room_motion_without_near_field', False)
         return enabled is True and room_near_field_waiver_authorized(
             enabled, getattr(self, '_require_near_field', True),
-            self._command_source, self._explore_scan_time, now,
+            self._command_source,
+            getattr(self, '_room_scan_valid_time', None), now,
             self._explore_sensor_timeout)
 
     def _explore_health_authorized(self, now):
