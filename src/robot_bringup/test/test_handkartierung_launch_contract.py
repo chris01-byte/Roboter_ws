@@ -288,5 +288,217 @@ class AppBetriebVertrag(unittest.TestCase):
         self.assertNotIn('probe_', befehl)
 
 
+# Was rosbridge in der Handkartierung bekommt, Zeichen für Zeichen wie vor app_modus.
+HEUTE = {
+    'topics_sub_glob': '[/map, /robot_map_manager/status_json, /robot_map_manager/robot_pose, '
+                       '/semantic_map/status_json, /kartierdienst/status_json]',
+    'topics_pub_glob': '[/robot_map_manager/command_json, /semantic_map/command_json, '
+                       '/kartierdienst/command_json]',
+    'services_glob': '[]',
+    'actions_glob': '[/rosbridge_keine_aktion]',
+}
+# Raumfahrt (K-6b): dieselben Listen und genau diese fünf Themen dazu.
+DAZU_LESEN = ['/safety/estop', '/mission_manager/status_json', '/localization/ready']
+DAZU_SENDEN = ['/safety/estop_request', '/mission_manager/command_json']
+RAUMFAHRT = dict(
+    HEUTE,
+    topics_sub_glob=HEUTE['topics_sub_glob'][:-1] + ', ' + ', '.join(DAZU_LESEN) + ']',
+    topics_pub_glob=HEUTE['topics_pub_glob'][:-1] + ', ' + ', '.join(DAZU_SENDEN) + ']')
+
+
+def _zerlegt(text):
+    """Wie parse_glob_string in rosbridge: Klammern ab, an Kommas trennen."""
+    return [e.strip().strip("'") for e in text[1:-1].split(',') if e.strip()]
+
+
+def _text(kontext, teil):
+    from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
+    return perform_substitutions(kontext, normalize_to_list_of_substitutions(teil))
+
+
+class AppModusVertrag(unittest.TestCase):
+    """app_modus (K-6b, Bereich Netzwerk): handkartierung (Vorgabe) wie bisher,
+    raumfahrt genau fünf Themen mehr (NOT-AUS, Missionsauftrag, Standort), nur begrenzt."""
+
+    @staticmethod
+    def _dienste():
+        modul = _lade('app_dienste.launch.py')
+        modul.Node = lambda **kw: kw                     # nur die Parameter ansehen
+        modul.get_package_prefix = lambda paket: '/nirgends'
+        modul.get_package_share_directory = lambda paket: '/nirgends'
+        modul.begrenzung_bekannt = lambda skript: []
+        return modul
+
+    @staticmethod
+    def _kontext(**werte):
+        from launch import LaunchContext
+        kontext = LaunchContext()
+        kontext.launch_configurations.update(dict(
+            {'rosbridge': 'true', 'rosbridge_port': '9090', 'rosbridge_address': '0.0.0.0',
+             'themen_begrenzen': 'true'}, **werte))
+        return kontext
+
+    def _globs(self, modul, kontext):
+        """Die vier Listen so, wie launch sie an rosbridge übergibt."""
+        knoten = modul._rosbridge(kontext)
+        self.assertEqual(len(knoten), 1)
+        parameter = knoten[0]['parameters'][0]
+        self.assertEqual(set(parameter), {'port', 'address'} | set(HEUTE))  # kein topics_glob
+        return {name: parameter[name].evaluate(kontext) for name in HEUTE}
+
+    def _start_bis_zur_pruefung(self, modul, kontext):
+        """Den Start der Reihe nach ausführen; vor der Prüfung darf nichts eingebunden sein."""
+        from launch.actions import IncludeLaunchDescription
+        for eintrag in modul.generate_launch_description().entities:
+            self.assertNotIsInstance(eintrag, IncludeLaunchDescription,
+                                     'Manager starten vor der Prüfung von app_modus')
+            eintrag.execute(kontext)
+
+    def test_vorgabe_wie_heute(self):
+        quelle = (LAUNCH / 'app_dienste.launch.py').read_text(encoding='utf-8')
+        self.assertIn("'app_modus', default_value='handkartierung'", quelle)
+        modul = self._dienste()
+        self.assertEqual(modul.APP_MODI, ('handkartierung', 'raumfahrt'))
+        # ohne app_modus (wie die Tests oben) und ausdrücklich
+        for werte in ({}, {'app_modus': 'handkartierung'}):
+            self.assertEqual(self._globs(modul, self._kontext(**werte)), HEUTE, werte)
+        # die Vorgabe so, wie launch sie setzt
+        from launch.actions import DeclareLaunchArgument
+        kontext = self._kontext()
+        for eintrag in modul.generate_launch_description().entities:
+            if isinstance(eintrag, DeclareLaunchArgument):
+                eintrag.execute(kontext)
+        self.assertEqual(kontext.launch_configurations['app_modus'], 'handkartierung')
+        self.assertEqual(self._globs(modul, kontext), HEUTE)
+
+    def test_raumfahrt_genau_fuenf_themen_mehr(self):
+        modul = self._dienste()
+        self.assertEqual(modul.RAUMFAHRT_LESEN, tuple(DAZU_LESEN))
+        self.assertEqual(modul.RAUMFAHRT_SENDEN, tuple(DAZU_SENDEN))
+        globs = self._globs(modul, self._kontext(app_modus='raumfahrt'))
+        self.assertEqual(globs, RAUMFAHRT)
+        lesen, senden = _zerlegt(globs['topics_sub_glob']), _zerlegt(globs['topics_pub_glob'])
+        self.assertEqual(lesen, _zerlegt(HEUTE['topics_sub_glob']) + DAZU_LESEN)
+        self.assertEqual(senden, _zerlegt(HEUTE['topics_pub_glob']) + DAZU_SENDEN)
+        self.assertEqual(len(set(lesen)), len(lesen))
+        self.assertEqual(len(set(senden)), len(senden))
+        # Lesen und Senden getrennt: kein gefälschtes „frei“, „bereit“ oder Status
+        self.assertFalse(set(lesen) & set(senden))
+        # Die Handkartierung bleibt danach unverändert
+        self.assertEqual(self._globs(modul, self._kontext(app_modus='handkartierung')), HEUTE)
+
+    def test_kein_fahrbefehl_in_keiner_art(self):
+        modul = self._dienste()
+        for modus in modul.APP_MODI:
+            globs = self._globs(modul, self._kontext(app_modus=modus))
+            self.assertEqual(_zerlegt(globs['services_glob']), [], modus)
+            self.assertEqual(_zerlegt(globs['actions_glob']), [modul.KEINE_AKTION], modus)
+            for thema in _zerlegt(globs['topics_sub_glob']) + _zerlegt(globs['topics_pub_glob']):
+                self.assertTrue(thema.startswith('/'), (modus, thema))
+                for zeichen in '*?[], ':                 # fnmatch träfe sonst weitere Themen
+                    self.assertNotIn(zeichen, thema, (modus, thema))
+                for verboten in ('cmd_vel', 'joy', 'teleop', 'navigate'):
+                    self.assertNotIn(verboten, thema, (modus, thema))
+
+    def test_falscher_modus_bricht_ab(self):
+        modul = self._dienste()
+        for falsch in ('', 'Raumfahrt', 'RAUMFAHRT', 'raumfahrt ', ' handkartierung',
+                       'handkartierung,raumfahrt', 'true', 'frei'):
+            for bridge in ('true', 'false'):
+                kontext = self._kontext(app_modus=falsch, rosbridge=bridge)
+                with self.assertRaisesRegex(RuntimeError, 'app_modus:= muss handkartierung oder '
+                                                          'raumfahrt sein'):
+                    modul.app_modus(kontext)
+                with self.assertRaisesRegex(RuntimeError, 'handkartierung oder raumfahrt'):
+                    modul._rosbridge(kontext)
+            with self.assertRaisesRegex(RuntimeError, 'handkartierung oder raumfahrt'):
+                self._start_bis_zur_pruefung(modul, self._kontext(app_modus=falsch))
+
+    def test_raumfahrt_nur_begrenzt(self):
+        modul = self._dienste()
+        for wert in ('false', 'False', '0', ' FALSE '):
+            for bridge in ('true', 'false'):             # auch ohne rosbridge: nie gewollt
+                kontext = self._kontext(app_modus='raumfahrt', themen_begrenzen=wert,
+                                        rosbridge=bridge)
+                with self.assertRaisesRegex(RuntimeError, 'Raumfahrt nur mit begrenzter '
+                                                          'App-Verbindung'):
+                    modul._rosbridge(kontext)
+            with self.assertRaisesRegex(RuntimeError, 'Raumfahrt nur mit begrenzter'):
+                self._start_bis_zur_pruefung(
+                    modul, self._kontext(app_modus='raumfahrt', themen_begrenzen=wert))
+        # jede andere Schreibweise heißt begrenzt (wie bisher)
+        for wert in ('true', 'True', '1', 'ja', ''):
+            globs = self._globs(modul, self._kontext(app_modus='raumfahrt', themen_begrenzen=wert))
+            self.assertEqual(globs, RAUMFAHRT, wert)
+        # Handkartierung unbegrenzt bleibt möglich (Gegenprobe der Probe, ohne Antrieb)
+        kontext = self._kontext(app_modus='handkartierung', themen_begrenzen='false')
+        self.assertNotIn('topics_pub_glob', modul._rosbridge(kontext)[0]['parameters'][0])
+
+    def test_app_betrieb_nimmt_immer_die_handkartierung(self):
+        from launch.actions import IncludeLaunchDescription
+        betrieb = _lade('app_betrieb.launch.py')
+        dienste = self._dienste()
+        for von_hand in ('raumfahrt', 'handkartierung', 'quatsch'):
+            # von der Kommandozeile: Startargumente gelten im ganzen Start
+            kontext = self._kontext(app_modus=von_hand, themen_begrenzen='false')
+            einbindung = [a for a in betrieb.generate_launch_description().entities
+                          if isinstance(a, IncludeLaunchDescription)]
+            self.assertEqual(len(einbindung), 1)
+            # die Einbindung setzt ihre Werte vor app_dienste (wie SetLaunchConfiguration)
+            werte = {_text(kontext, n): _text(kontext, w)
+                     for n, w in einbindung[0].launch_arguments}
+            kontext.launch_configurations.update(werte)
+            self.assertEqual(werte['app_modus'], 'handkartierung', von_hand)
+            self.assertEqual(dienste.app_modus(kontext), 'handkartierung')
+            self.assertEqual(self._globs(dienste, kontext), HEUTE)
+        # kein eigenes Startargument und kein Weg zur Raumfahrt
+        quelle = (LAUNCH / 'app_betrieb.launch.py').read_text(encoding='utf-8')
+        self.assertIn("'app_modus': 'handkartierung',", quelle)
+        deklariert = [k for k in ast.walk(ast.parse(quelle)) if isinstance(k, ast.Call)
+                      and getattr(k.func, 'id', '') == 'DeclareLaunchArgument'
+                      and k.args and getattr(k.args[0], 'value', '') == 'app_modus']
+        self.assertEqual(deklariert, [])
+        code = '\n'.join(_zeichenketten(LAUNCH / 'app_betrieb.launch.py')).lower()
+        self.assertNotIn('raumfahrt', code)
+
+    def test_karte_ansehen_reicht_den_modus_durch(self):
+        from launch import LaunchContext
+        from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+        quelle = (LAUNCH / 'karte_ansehen.launch.py').read_text(encoding='utf-8')
+        self.assertIn("'app_modus', default_value='handkartierung'", quelle)
+        beschreibung = _lade('karte_ansehen.launch.py').generate_launch_description()
+        argumente = {a.name: a for a in beschreibung.entities
+                     if isinstance(a, DeclareLaunchArgument)}
+        einbindung = [a for a in beschreibung.entities if isinstance(a, IncludeLaunchDescription)]
+        self.assertEqual(len(einbindung), 1)
+        for von_hand, erwartet in ((None, 'handkartierung'), ('handkartierung', 'handkartierung'),
+                                   ('raumfahrt', 'raumfahrt'), ('quatsch', 'quatsch')):
+            kontext = LaunchContext()
+            if von_hand is not None:
+                kontext.launch_configurations['app_modus'] = von_hand
+            for name in ('rosbridge', 'app_modus'):     # setzt die Vorgabe, falls nicht angegeben
+                argumente[name].execute(kontext)
+            werte = {_text(kontext, n): _text(kontext, w)
+                     for n, w in einbindung[0].launch_arguments}
+            # unverändert weiter; geprüft wird in app_dienste (test_falscher_modus_bricht_ab)
+            self.assertEqual(werte['app_modus'], erwartet)
+
+    def test_probe_prueft_weiter_die_vorgabe(self):
+        # tools/kartierung/app_verbindung_probe.py startet app_dienste ohne app_modus,
+        # also als Handkartierung, und nimmt /mission_manager/* als verbotene Fälle.
+        probe = (PACKAGE_ROOT.parents[1] / 'tools' / 'kartierung' /
+                 'app_verbindung_probe.py').read_text(encoding='utf-8')
+        self.assertNotIn('app_modus', probe)
+        lesen, senden = _zerlegt(HEUTE['topics_sub_glob']), _zerlegt(HEUTE['topics_pub_glob'])
+        self.assertIn("'topic': '/mission_manager/status_json'", probe)
+        self.assertNotIn('/mission_manager/status_json', lesen)
+        for thema in ('/mission_manager/command_json', '/cmd_vel', '/joy',
+                      '/robot_map_manager/status_json'):
+            self.assertIn(f"'topic': '{thema}'", probe)
+            self.assertNotIn(thema, senden)
+        self.assertIn('/kartierdienst/status_json', lesen)
+        self.assertIn('/kartierdienst/command_json', senden)
+
+
 if __name__ == '__main__':
     unittest.main()

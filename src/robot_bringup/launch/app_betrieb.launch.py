@@ -11,7 +11,8 @@
 #  mit „Fertig“ speichert er, beendet sie und stellt die Karte bereit.
 #
 #  Startet selbst keinen Antrieb, keinen Laser, kein SLAM und keine
-#  Fahrbefehle. Der Kartierdienst ist nur ein Prozessstarter.
+#  Fahrbefehle. Der Kartierdienst ist nur ein Prozessstarter. Die
+#  Verbindung zur App ist hier immer die der Handkartierung (app_modus fest).
 #
 #  antrieb_erlaubt:=false (Vorgabe): Der Knopf startet die Sitzung OHNE
 #  Antrieb. antrieb_erlaubt:=true nur mit der festgehaltenen Freigabe aus
@@ -91,6 +92,10 @@ def generate_launch_description():
                 # themen_begrenzen:=false auf der Kommandozeile würde sonst die
                 # Begrenzung in app_dienste aufheben. Hier wird es überschrieben.
                 'themen_begrenzen': 'true',
+                # Ebenso fest, auch gegen die Kommandozeile: Der App-Betrieb
+                # kennt nur die Handkartierung, nie die Themen der Raumfahrt
+                # (NOT-AUS, Missionsauftrag; K-6).
+                'app_modus': 'handkartierung',
             }.items()),
         OpaqueFunction(function=_kartierdienst),
     ])

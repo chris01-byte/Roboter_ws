@@ -61,6 +61,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'rosbridge', default_value='true',
             description='An app_dienste.launch.py durchgereicht.'),
+        DeclareLaunchArgument(
+            'app_modus', default_value='handkartierung',
+            description='An app_dienste.launch.py durchgereicht (handkartierung oder '
+                        'raumfahrt; dort geprüft).'),
         OpaqueFunction(function=_karte_pruefen),
 
         Node(
@@ -82,7 +86,8 @@ def generate_launch_description():
 
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(HIER, 'app_dienste.launch.py')),
-            launch_arguments={'rosbridge': LaunchConfiguration('rosbridge')}.items(),
+            launch_arguments={'rosbridge': LaunchConfiguration('rosbridge'),
+                              'app_modus': LaunchConfiguration('app_modus')}.items(),
             condition=IfCondition(LaunchConfiguration('app_dienste')),
         ),
     ])
