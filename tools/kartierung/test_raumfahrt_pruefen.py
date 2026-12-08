@@ -1,32 +1,39 @@
 """Tests für raumfahrt_pruefen.py und start_raumfahrt.sh (Stufe K-6b).
 
-Ohne ROS: reine Rechnungen (Haltebereich mit NaN und Montagepose, Frische,
-Status, Freiraum, Entscheidung BEREIT), die Vorprüfung mit gespielten
-Prozessen, Geräten und Netz, und das echte Startskript mit gespielten
+Ohne ROS: reine Rechnungen (Haltebereich mit NaN und Montagepose, eigene
+Kontur, Drehbereich und Mastsektor, Frische, Status, Freiraum am Fahrziel und
+am Startplatz, Entscheidung BEREIT), die Vorprüfung mit gespielten Prozessen,
+Geräten, Auftrag, Terminal und Netz, und das echte Startskript mit gespielten
 ``ros2`` und ``python3`` (wie test_kartierdienst.py).
 
 Mit ROS nur auf ausdrücklichen Wunsch (``RAUMFAHRT_ROS_TEST=1``, eigene
 Domäne ``RAUMFAHRT_TEST_DOMAENE``, Vorgabe 82, nur lokal): ein gespielter
 Start der Raumfahrt (alle Knotennamen, Themen, Dienste und Parameter) und
-das echte Werkzeug dagegen. Kein Gerät, kein Antrieb, keine Fahrbefehle.
+das echte Werkzeug dagegen, auch das einmalige „list“ an den gespielten
+Kartenspeicher. Kein Gerät, kein Antrieb, keine Fahrbefehle. Hier so
+gelaufen: ``RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=92 unshare --pid
+--fork --mount-proc python3 -m pytest tools/kartierung/test_raumfahrt_pruefen.py``.
 """
+from array import array
 import json
 import math
 import os
 from pathlib import Path
 import re
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 HIER = Path(__file__).resolve().parent
 REPO = HIER.parents[1]
 for pfad in (HIER, REPO / 'src' / 'amadeus_map_identity', REPO / 'src' / 'robot_map_manager',
-             REPO / 'src' / 'robot_navigation'):
+             REPO / 'src' / 'robot_navigation', REPO / 'src' / 'robot_state_estimation'):
     if str(pfad) not in sys.path:
         sys.path.insert(0, str(pfad))
 
@@ -43,6 +50,9 @@ URSPRUNG = (10.0, 20.0, 0.0)
 ZIEL_LABOR = (11.3456, 22.4321)
 ZIEL_FLUR = (14.7123, 22.9876)
 LAGE = (12.3456, 21.6789)
+ENGE_LAGE = (10.5123, 22.5432)            # 0,46 m bis zur Randzelle: zu eng
+# Gepolsterte eigene Kontur aus nav2_params_real.yaml (footprint ± 0,02 m)
+KONTUR = [(0.33, 0.25), (0.33, -0.25), (-0.13, -0.25), (-0.13, 0.25)]
 
 
 # ---------------------------------------------------------------------------
@@ -76,6 +86,16 @@ def raumstatus(fingerprint=FP, beobachtet=FP, editierbar=True, raeume=None):
         'map_manager': {'observed_fingerprint': beobachtet}})
 
 
+def raumstatus_unbestaetigt(beobachtet=FP):
+    """Wie semantic_map_manager vor der Bestätigung der Fassung (map_unconfirmed)."""
+    return json.dumps({'schema_version': 1, 'event': 'map_binding_required', 'ok': False,
+                       'last_operation': 'map_unconfirmed', 'semantic_map': {
+                           'map_ref': None, 'revision': None, 'rooms': [], 'editable': False,
+                           'edit_block_reason': 'Die aktuelle metrische Karte wurde noch nicht '
+                                                'als gespeicherte Version bestätigt.'},
+                       'map_manager': {'observed_fingerprint': beobachtet}})
+
+
 def karte_daten(breite=100, hoehe=100):
     """5 m × 5 m bei 5 cm, Rand belegt, innen frei."""
     daten = []
@@ -86,13 +106,19 @@ def karte_daten(breite=100, hoehe=100):
     return daten
 
 
-def karte(ursprung=URSPRUNG):
+def karte(ursprung=URSPRUNG, fingerprint=FP):
     return {'breite': 100, 'hoehe': 100, 'raster': 0.05, 'ursprung': ursprung,
-            'daten': karte_daten()}
+            'daten': karte_daten(), 'rahmen': 'map', 'fingerprint': fingerprint}
 
 
-def scan(hindernis_punkte=0):
-    """2160 Strahlen rundum; Mast hinten NaN; optional Punkte direkt vor Amadeus."""
+def scan(hindernis_punkte=0, eigen_punkte=0, seite_punkte=0, mast_punkte=0):
+    """2160 Strahlen rundum; Mast hinten NaN; optional Punkte (Laserrahmen):
+
+    hindernis: -90° in 0,125 m = 0,37 m vor base_link (im Haltebereich);
+    eigen: -30° in 0,08 m (in der eigenen Kontur);
+    seite: +10° in 0,40 m (links, im Drehbereich, außerhalb der Kontur);
+    mast: +90° in 0,40 m (genau nach hinten, im Mastsektor).
+    """
     anzahl = 2160
     schritt = 2 * math.pi / anzahl
     ranges = [3.0] * anzahl
@@ -100,12 +126,56 @@ def scan(hindernis_punkte=0):
         winkel = -math.pi + i * schritt
         if abs(winkel - math.pi / 2) < 0.3:        # Mast (nach der Drehung hinten)
             ranges[i] = math.nan
-    # vorne = -90° im Laserrahmen; 0,125 m vom Laser = 0,37 m vor base_link
-    mitte = round((-math.pi / 2 + math.pi) / schritt)
-    for k in range(hindernis_punkte):
-        ranges[mitte - hindernis_punkte // 2 + k] = 0.125
+
+    def setze(winkel, n, abstand):
+        mitte = round((winkel + math.pi) / schritt)
+        for k in range(n):
+            ranges[mitte - n // 2 + k] = abstand
+    setze(-math.pi / 2, hindernis_punkte, 0.125)
+    setze(math.radians(-30.0), eigen_punkte, 0.08)
+    setze(math.radians(10.0), seite_punkte, 0.40)
+    setze(math.pi / 2, mast_punkte, 0.40)
     return {'ranges': ranges, 'angle_min': -math.pi, 'angle_increment': schritt,
             'range_min': 0.05, 'range_max': 25.0, 'rahmen': 'laser_frame'}
+
+
+def strahlen(*paare):
+    """Scan in 0,1°-Schritten nur mit den Strahlen (Winkel im Laserrahmen [°], Abstand)."""
+    ranges = [math.nan] * 3600
+    for grad, abstand in paare:
+        ranges[round((grad + 180.0) * 10) % 3600] = abstand
+    return {'ranges': ranges, 'angle_min': -math.pi, 'angle_increment': 2 * math.pi / 3600,
+            'range_min': 0.05, 'range_max': 25.0, 'rahmen': 'laser_frame'}
+
+
+def hwt_status(antrieb=False, **mehr):
+    """Wie cmd_vel_mission_gate._publish auf /fusion/hwt601/status_json, Quellen gesund.
+
+    Ohne Antrieb meldet das Fahrtor immer hwt_motion_ready false und den
+    Grund readonly_preflight_no_motion (Hwt601FusionHealth.motion_failure).
+    """
+    status = {
+        'sources_ready': True, 'active_drive': antrieb, 'latched_fault': None,
+        'first_fault': None, 'last_fault': None, 'recovery_state': 'HEALTHY',
+        'hwt_recovery_attempts': 0, 'wheel_recovery_attempts': 0,
+        'recovery_attempt_limit_per_source': 2, 'recovery_budget_s': 5.0,
+        'recovery_events_tail': [{
+            'event_id': 1, 'component': 'Hwt601FusionHealth',
+            'observer': 'cmd_vel_mission_gate', 'state_before': 'STARTUP',
+            'state_after': 'STARTUP', 'state': 'STARTUP',
+            'reason': 'imu_sample_missing_stale_or_invalid', 'monotonic_s': 3.25}],
+        'source_contract': {
+            'contract': 'legacy', 'transport_ok': True, 'transport_degraded': False,
+            'data_valid': True, 'data_fresh': True, 'raw_max_age_s': 0.2,
+            'hold_required': False, 'recovery_pending': False, 'terminal_fault': None,
+            'hwt_recovery_interval_s': None, 'hwt_attempts_in_window': 0,
+            'hwt_lifetime_attempts': 0},
+        'hwt_motion_ready': antrieb,
+        'reason': 'raw_sources_ready' if antrieb else rp.HWT_OHNE_ANTRIEB,
+        'resume_sequence': None,
+    }
+    status.update(mehr)
+    return status
 
 
 def endpunkte(antrieb=False):
@@ -118,6 +188,13 @@ def endpunkte(antrieb=False):
         '/cmd_vel_explore_scan_raw': ([], ['cmd_vel_mission_gate']),
         rp.NOTAUS: (['safety_monitor'], ['cmd_vel_mission_gate', 'mission_manager']),
         rp.NOTAUS_ANFORDERUNG: (['rosbridge_websocket'], ['safety_monitor']),
+        '/map': ([rp.KARTENSERVER], ['amcl', 'robot_map_manager', 'rosbridge_websocket',
+                                     'planner_server']),
+        rp.WIEDERGEFUNDEN: (['localization_guard'], ['cmd_vel_mission_gate', 'mission_manager',
+                                                     'rosbridge_websocket']),
+        rp.HWT_STATUS: (['cmd_vel_mission_gate'], []),
+        rp.MISSIONSSTATUS: (['mission_manager'], ['cmd_vel_mission_gate',
+                                                  'rosbridge_websocket']),
     }
 
 
@@ -129,11 +206,11 @@ def gute_beobachtung(antrieb=False):
         'sekunden': 4.0,
         'knoten': knoten + ['_ros2cli_daemon_82_abc'],
         'odom_anzahl': 120, 'odom_alter_s': 0.03,
-        'hwt': {'hwt_motion_ready': True, 'reason': 'raw_sources_ready', 'active_drive': antrieb},
-        'hwt_alter_s': 0.1,
+        'hwt': hwt_status(antrieb), 'hwt_alter_s': 0.1,
         'lok_bereit': True, 'lok_bereit_alter_s': 0.15,
         'lok_status': {'state': 'localized', 'global_initialization': 'completed', 'reasons': []},
         'pose_anzahl': 20, 'pose_alter_s': 0.2,
+        'lage': ('map',) + LAGE,
         'kartenstatus': kartenstatus(), 'kartenstatus_alter_s': 1.0,
         'raumstatus': raumstatus(), 'raumstatus_alter_s': 1.2,
         'karte': karte(),
@@ -143,29 +220,56 @@ def gute_beobachtung(antrieb=False):
         'monitor_parameter': {'observation_sources': ['laser'], 'laser.topic': '/scan_normiert',
                               'StopVorne.points': [0.43, 0.25, 0.43, -0.25, 0.31, -0.25,
                                                    0.31, 0.25],
-                              'StopVorne.max_points': 3},
+                              'StopVorne.max_points': 3, 'polygons': ['StopVorne'],
+                              'StopVorne.action_type': 'stop',
+                              'cmd_vel_in_topic': 'cmd_vel_smoothed',
+                              'cmd_vel_out_topic': 'cmd_vel'},
         'tor_parameter': tor,
         'app_parameter': {'topics_pub_glob': '[/robot_map_manager/command_json, '
                                              '/semantic_map/command_json, '
                                              '/kartierdienst/command_json, '
                                              '/safety/estop_request, '
                                              '/mission_manager/command_json]',
+                          'topics_sub_glob': '[/map, /robot_map_manager/status_json, '
+                                             '/robot_map_manager/robot_pose, '
+                                             '/semantic_map/status_json, '
+                                             '/kartierdienst/status_json, /safety/estop, '
+                                             '/mission_manager/status_json, '
+                                             '/localization/ready]',
                           'topics_glob': '', 'services_glob': '[]',
                           'actions_glob': '[/rosbridge_keine_aktion]'},
+        'app_soll': rp.app_sendeliste(),
+        'app_soll_lesen': rp.app_leseliste(),
+        'fussabdruck': (list(KONTUR), None),
         'scan': scan(), 'scan_alter_s': 0.05,
         'laser_tf': LASER_TF, 'laser_tf_fehler': None,
         'mission': {'state': 'idle', 'phase': 'bereit', 'message': 'Bereit',
-                    'go_to_room_execution': 'nav2_explicit_opt_in'},
+                    'go_to_room_execution': 'nav2_explicit_opt_in',
+                    'semantic_map': {'available': True, 'map_fingerprint': FP,
+                                     'error': None}},
         'mission_alter_s': 0.1,
     }
 
 
 def ohne_koordinaten(test, text):
     """Keine der erfundenen Koordinaten (Fahrziele, Lage) steht in der Ausgabe."""
-    for wert in (*ZIEL_LABOR, *ZIEL_FLUR, *LAGE):
+    for wert in (*ZIEL_LABOR, *ZIEL_FLUR, *LAGE, *ENGE_LAGE):
         for stellen in (2, 3, 4):
             for form in (f'{wert:.{stellen}f}', f'{wert:.{stellen}f}'.replace('.', ',')):
                 test.assertNotIn(form, text)
+
+
+def kartennachricht(k):
+    """Karte als nav_msgs/OccupancyGrid-Ersatz (Rasterweite als float32 wie in ROS)."""
+    raster = struct.unpack('f', struct.pack('f', k['raster']))[0]
+    return SimpleNamespace(
+        header=SimpleNamespace(frame_id='map'),
+        info=SimpleNamespace(width=k['breite'], height=k['hoehe'], resolution=raster,
+                             origin=SimpleNamespace(
+                                 position=SimpleNamespace(x=k['ursprung'][0],
+                                                          y=k['ursprung'][1], z=0.0),
+                                 orientation=SimpleNamespace(x=0.0, y=0.0, z=0.0, w=1.0))),
+        data=array('b', k['daten']))
 
 
 # ---------------------------------------------------------------------------
@@ -181,26 +285,121 @@ class VorgabenTest(unittest.TestCase):
         self.assertEqual(p['laser']['topic'], rp.MONITOR_LASERTHEMA)
         self.assertEqual(p['StopVorne']['points'], [w for paar in rp.HALTEBEREICH for w in paar])
         self.assertEqual(p['StopVorne']['max_points'], rp.HALT_AB_MEHR_ALS)
-        self.assertEqual(p['cmd_vel_out_topic'], 'cmd_vel')
-        self.assertEqual(p['cmd_vel_in_topic'], 'cmd_vel_smoothed')
-        for name in rp.MONITOR_PARAMETER:
-            teile = name.split('.')
+        for name, soll in rp.MONITOR_SOLL.items():
             wert = p
-            for teil in teile:
+            for teil in name.split('.'):
+                wert = wert[teil]
+            self.assertEqual(wert, soll, name)
+        for name in rp.MONITOR_PARAMETER:
+            wert = p
+            for teil in name.split('.'):
                 wert = wert[teil]
 
     def test_freiraum_wie_in_der_app(self):
         swift = (REPO / 'ios' / 'Robotersteuerung' / 'Robotersteuerung' / 'Models'
                  / 'RobotMapModels.swift').read_text()
-        self.assertRegex(swift, r'minimumClearanceMeters = 0\.45\b')
+        self.assertRegex(swift, r'minimumClearanceMeters = 0\.60\b')
         self.assertRegex(swift, rf'occupiedThreshold = {rp.BELEGT_AB}\b')
-        self.assertEqual(rp.FREIRAUM_M, 0.45)
+        self.assertEqual(rp.FREIRAUM_M, 0.60)
+        kopf = (REPO / 'src' / 'robot_bringup' / 'config'
+                / 'kollisionsmonitor_raumfahrt.yaml').read_text(encoding='utf-8')
+        self.assertIn('0,60 m', kopf)
+        self.assertIn('0,50 m', kopf)
+
+    def test_drehbereich_wie_haltebereich(self):
+        ecke = max(math.hypot(x, y) for x, y in rp.HALTEBEREICH)
+        self.assertLessEqual(ecke, rp.DREHRING_M)
+        self.assertAlmostEqual(ecke, 0.4975, places=3)
+        self.assertEqual(rp.drehring_m(), rp.DREHRING_M)
+        groesser = [(0.5, 0.25), (0.5, -0.25), (0.31, -0.25), (0.31, 0.25)]
+        self.assertAlmostEqual(rp.drehring_m(groesser), math.hypot(0.5, 0.25))
+
+    def test_mastsektor_wie_lasereinstellung(self):
+        import yaml
+        laser = yaml.safe_load((REPO / 'src' / 'amadeus_lidar_bringup' / 'config'
+                                / 'stl27l.yaml').read_text())['amadeus_stl27l']['ros__parameters']
+        self.assertIs(laser['laser_scan_dir'], True)          # gespiegelt
+        start = (REPO / 'src' / 'amadeus_lidar_bringup' / 'launch'
+                 / 'stl27l.launch.py').read_text()
+        self.assertIn("'tf_yaw', default_value='1.5708'", start)
+        # nativ im Uhrzeigersinn, gespiegelt (-a) und um +90° gedreht
+        sektor = sorted(((360.0 - laser[grenze]) + 90.0) % 360.0
+                        for grenze in ('angle_crop_min', 'angle_crop_max'))
+        self.assertEqual(tuple(sektor), rp.MAST_SEKTOR_GRAD)
+        kopf = (REPO / 'src' / 'robot_bringup' / 'config'
+                / 'kollisionsmonitor_raumfahrt.yaml').read_text(encoding='utf-8')
+        self.assertIn('146..214 Grad', kopf)
+
+    def test_eigene_kontur_aus_dem_realprofil(self):
+        kontur, fehler = rp.fussabdruck_aus_profil()
+        self.assertIsNone(fehler)
+        for (x, y), (sx, sy) in zip(kontur, KONTUR):
+            self.assertAlmostEqual(x, sx)
+            self.assertAlmostEqual(y, sy)
+        ueberlage = (REPO / 'src' / 'robot_bringup' / 'config'
+                     / 'nav2_raumfahrt.yaml').read_text(encoding='utf-8')
+        self.assertIn('footprint_clearing_enabled: False', ueberlage)
+
+    def test_eigene_kontur_ohne_polsterung_und_kaputt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            datei = Path(tmp) / 'nav2.yaml'
+            datei.write_text('local_costmap:\n  local_costmap:\n    ros__parameters:\n'
+                             '      footprint: "[[0.3, 0.2], [0.3, -0.2], [-0.1, -0.2], '
+                             '[-0.1, 0.2]]"\n')
+            self.assertEqual(rp.fussabdruck_aus_profil(datei)[0],
+                             [(0.3, 0.2), (0.3, -0.2), (-0.1, -0.2), (-0.1, 0.2)])
+            datei.write_text('local_costmap:\n  local_costmap:\n    ros__parameters:\n'
+                             '      footprint: "[[0.3, 0.0], [0.0, -0.2], [-0.1, 0.0]]"\n'
+                             '      footprint_padding: 0.05\n')
+            # Nav2 (padFootprint): Vorzeichen 0 bleibt 0
+            kontur = rp.fussabdruck_aus_profil(datei)[0]
+            for (x, y), (sx, sy) in zip(kontur, [(0.35, 0.0), (0.0, -0.25), (-0.15, 0.0)]):
+                self.assertAlmostEqual(x, sx)
+                self.assertAlmostEqual(y, sy)
+            self.assertEqual(len(kontur), 3)
+            for text in ('kaputt: [', 'local_costmap: {}\n',
+                         'local_costmap:\n  local_costmap:\n    ros__parameters:\n'
+                         '      footprint: "[[0.3, 0.2]]"\n',
+                         'local_costmap:\n  local_costmap:\n    ros__parameters:\n'
+                         '      footprint: "[[0.3, 0.2], [0.3, -0.2], [-0.1, -0.2]]"\n'
+                         '      footprint_padding: -1.0\n'):
+                datei.write_text(text)
+                kontur, fehler = rp.fussabdruck_aus_profil(datei)
+                self.assertIsNone(kontur, text)
+                self.assertIn('nav2.yaml', fehler)
+            self.assertIsNone(rp.fussabdruck_aus_profil(Path(tmp) / 'fehlt.yaml')[0])
+
+    def test_sendeliste_der_app_aus_app_dienste(self):
+        themen, fehler = rp.app_sendeliste()
+        self.assertIsNone(fehler)
+        self.assertEqual(themen, ['/robot_map_manager/command_json', '/semantic_map/command_json',
+                                  '/kartierdienst/command_json', '/safety/estop_request',
+                                  '/mission_manager/command_json'])
+        for thema in rp.APP_MUSS_SENDEN:
+            self.assertIn(thema, themen)
+        themen, fehler = rp.app_leseliste()
+        self.assertIsNone(fehler)
+        self.assertEqual(themen, ['/map', '/robot_map_manager/status_json',
+                                  '/robot_map_manager/robot_pose', '/semantic_map/status_json',
+                                  '/kartierdienst/status_json', '/safety/estop',
+                                  '/mission_manager/status_json', '/localization/ready'])
+        for thema in rp.APP_MUSS_LESEN:
+            self.assertIn(thema, themen)
+        with tempfile.TemporaryDirectory() as tmp:
+            datei = Path(tmp) / 'app_dienste.launch.py'
+            for text in ("APP_SENDEN = ('/a',)\n", 'APP_SENDEN = (\n',
+                         "APP_SENDEN = ('/a',)\nRAUMFAHRT_SENDEN = (irgendwas(),)\n",
+                         "APP_SENDEN = ('/a',)\nRAUMFAHRT_SENDEN = ('kein_schraegstrich',)\n"):
+                datei.write_text(text)
+                self.assertIsNone(rp.app_sendeliste(datei)[0], text)
+            self.assertIsNone(rp.app_sendeliste(Path(tmp) / 'fehlt.py')[0])
 
     def test_geraete_wie_einstellungen(self):
         geraete = dict(rp.GERAETE)
         text = (REPO / 'src' / 'base_hardware' / 'config' / 'encoder_shadow.yaml').read_text()
         self.assertIn(f'port: {geraete["Antrieb und Radsensoren"]}\n', text)
-        text = (REPO / 'src' / 'base_hardware' / 'config' / 'base_hardware_params.yaml').read_text()
+        text = (REPO / 'src' / 'base_hardware' / 'config'
+                / 'base_hardware_params.yaml').read_text()
         self.assertIn(f'rs485_port: "{geraete["Antrieb und Radsensoren"]}"', text)
         text = (REPO / 'src' / 'robot_state_estimation' / 'config'
                 / 'hwt601_shadow.yaml').read_text()
@@ -226,6 +425,27 @@ class VorgabenTest(unittest.TestCase):
         for name in rp.TOR_PARAMETER:
             self.assertTrue(f"'{name}'" in tor or f"'{name}'" in hwt, name)
 
+    def test_hwt_status_wie_das_fahrtor(self):
+        """Die gespielte HWT-Meldung hat genau die Felder, die das Fahrtor sendet."""
+        tor = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+               / 'cmd_vel_mission_gate.py').read_text()
+        block = tor.split('health_status = {', 1)[1].split('}', 1)[0]
+        felder = set(re.findall(r"'(\w+)':", block))
+        nachtrag = tor.split('health_status.update(', 1)[1].split('\n            worker', 1)[0]
+        felder |= set(re.findall(r'(\w+)=', nachtrag))
+        self.assertEqual(felder, set(hwt_status()))
+        self.assertIn(f"'{rp.HWT_STATUS}'", tor)
+
+    def test_ohne_antrieb_gibt_das_fahrtor_nie_frei(self):
+        from robot_state_estimation.hwt601_fusion_health import Hwt601FusionHealth
+        for antrieb, erwartet in ((False, rp.HWT_OHNE_ANTRIEB), (True, None)):
+            gesund = Hwt601FusionHealth(antrieb)
+            with mock.patch.object(gesund, 'source_failure', return_value=None):
+                self.assertEqual(gesund.motion_failure(), erwartet)
+            krank = Hwt601FusionHealth(antrieb)
+            with mock.patch.object(krank, 'source_failure', return_value='wheel_stale'):
+                self.assertEqual(krank.motion_failure(), 'wheel_stale')
+
     def test_app_modus_raumfahrt_erlaubt_not_aus_und_raumauftrag(self):
         text = (REPO / 'src' / 'robot_bringup' / 'launch' / 'app_dienste.launch.py').read_text()
         senden = re.search(r'RAUMFAHRT_SENDEN = \(([^)]*)\)', text).group(1)
@@ -236,16 +456,33 @@ class VorgabenTest(unittest.TestCase):
         self.assertIn("'services_glob': ParameterValue('[]', value_type=str)", text)
         self.assertNotIn("'topics_glob'", text)
         self.assertEqual(set(rp.APP_PARAMETER) - {'topics_glob'},
-                         {'topics_pub_glob', 'services_glob', 'actions_glob'})
+                         {'topics_pub_glob', 'topics_sub_glob', 'services_glob',
+                          'actions_glob'})
+        lesen = re.search(r'RAUMFAHRT_LESEN = \(([^)]*)\)', text).group(1)
+        for thema in rp.APP_MUSS_LESEN:
+            self.assertIn(f"'{thema}'", lesen)
+        for name in rp.APP_PARAMETER:
+            if name != 'topics_glob':
+                self.assertIn(f"'{name}'", text)
 
     def test_echte_raumfahrt_im_missionsdienst(self):
         text = (REPO / 'src' / 'mission_manager' / 'mission_manager'
                 / 'execution_policy.py').read_text()
         self.assertIn(f"GO_TO_ROOM_NAV2_STATUS = '{rp.GO_TO_ROOM_ECHT}'", text)
 
+    def test_statusquellen_wie_der_start(self):
+        kern = (REPO / 'src' / 'robot_bringup' / 'launch'
+                / 'raumfahrt_kern.launch.py').read_text()
+        ansehen = (REPO / 'src' / 'robot_bringup' / 'launch'
+                   / 'karte_ansehen.launch.py').read_text()
+        self.assertIn(f"KARTENSERVER = '{rp.KARTENSERVER}'", ansehen)
+        for knoten in ('localization_guard', 'cmd_vel_mission_gate', 'mission_manager'):
+            self.assertIn(f"name='{knoten}'", kern)
+        self.assertEqual(set(rp.STATUS_QUELLEN.values()) - set(rp.RAUMFAHRT_KNOTEN), set())
+
 
 # ---------------------------------------------------------------------------
-#  Haltebereich, Montagepose, NaN
+#  Haltebereich, Montagepose, NaN, eigene Kontur, Drehbereich
 # ---------------------------------------------------------------------------
 
 class HaltebereichTest(unittest.TestCase):
@@ -286,6 +523,35 @@ class HaltebereichTest(unittest.TestCase):
         self.assertEqual(rp.punkte_im_haltebereich(s, ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0))), 1)
         self.assertEqual(rp.punkte_im_haltebereich(s, ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))), 0)
 
+    def test_richtung_in_base_link(self):
+        richtungen = [round(r) % 360 for _, _, r in rp.laserpunkte(
+            strahlen((-90.0, 1.0), (0.0, 1.0), (90.0, 1.0), (180.0, 1.0)), LASER_TF)]
+        self.assertEqual(richtungen, [270, 0, 90, 180])     # -90° im Laser = vorne
+
+    def test_mastsektor(self):
+        for richtung, drin in ((145.9, False), (146.0, True), (180.0, True), (214.0, True),
+                               (214.1, False), (0.0, False), (-180.0, True), (540.0, True)):
+            self.assertEqual(rp.im_mastsektor(richtung), drin, richtung)
+
+    def test_eigene_kontur_und_drehbereich(self):
+        # -30° in 0,08 m: in der Kontur; +10° in 0,40 m: im Drehbereich (0,43 m um base_link)
+        self.assertEqual(rp.laser_naehe(strahlen((-30.0, 0.08)), LASER_TF, KONTUR), (1, 0))
+        self.assertEqual(rp.laser_naehe(strahlen((10.0, 0.40)), LASER_TF, KONTUR), (0, 1))
+        # genau hinten (Mastsektor) zählt nicht, knapp daneben (145°) schon
+        self.assertEqual(rp.laser_naehe(strahlen((90.0, 0.40)), LASER_TF, KONTUR), (0, 0))
+        self.assertEqual(rp.laser_naehe(strahlen((55.0, 0.45)), LASER_TF, KONTUR), (0, 1))
+        # vorne im Haltebereich (0,37 m) liegt auch im Drehbereich
+        self.assertEqual(rp.laser_naehe(strahlen((-90.0, 0.125)), LASER_TF, KONTUR), (0, 1))
+        # weiter als 0,50 m um base_link: frei
+        self.assertEqual(rp.laser_naehe(strahlen((10.0, 0.55), (-90.0, 0.30)), LASER_TF,
+                                        KONTUR), (0, 0))
+        # ohne Kontur zählt alles im Ring (fail closed)
+        self.assertEqual(rp.laser_naehe(strahlen((-30.0, 0.08)), LASER_TF, []), (0, 1))
+        # der ganze gespielte Scan
+        self.assertEqual(rp.laser_naehe(scan(eigen_punkte=5, seite_punkte=2, mast_punkte=7),
+                                        LASER_TF, KONTUR), (5, 2))
+        self.assertEqual(rp.laser_naehe(scan(), LASER_TF, KONTUR), (0, 0))
+
     def test_parameter_humble_und_jazzy(self):
         humble = rp.polygon_aus_parameter([0.43, 0.25, 0.43, -0.25, 0.31, -0.25, 0.31, 0.25])
         jazzy = rp.polygon_aus_parameter('[[0.43, 0.25], [0.43, -0.25], [0.31, -0.25], '
@@ -301,32 +567,35 @@ class HaltebereichTest(unittest.TestCase):
         self.assertEqual(rp.glob_liste('[]'), [])
         self.assertIsNone(rp.glob_liste(None))
         self.assertIsNone(rp.glob_liste('/a, /b'))
+        self.assertEqual(rp.platzhalter(['/a', '/b*', '/c?', '/d[x]', '/e{f}', '/g!']),
+                         ['/b*', '/c?', '/d[x]', '/e{f}', '/g!'])
 
 
 # ---------------------------------------------------------------------------
-#  Freiraum und Räume
+#  Freiraum, Räume, Startplatz
 # ---------------------------------------------------------------------------
+
+def gitter(zellen, breite=40, hoehe=40, raster=0.1, ursprung=(0.0, 0.0, 0.0)):
+    daten = [0] * (breite * hoehe)
+    for (zeile, spalte), wert in zellen.items():
+        daten[zeile * breite + spalte] = wert
+    return {'breite': breite, 'hoehe': hoehe, 'raster': raster, 'ursprung': ursprung,
+            'daten': daten, 'fingerprint': FP}
+
 
 class FreiraumTest(unittest.TestCase):
-    def gitter(self, zellen, breite=40, hoehe=40, raster=0.1, ursprung=(0.0, 0.0, 0.0)):
-        daten = [0] * (breite * hoehe)
-        for (zeile, spalte), wert in zellen.items():
-            daten[zeile * breite + spalte] = wert
-        return {'breite': breite, 'hoehe': hoehe, 'raster': raster, 'ursprung': ursprung,
-                'daten': daten}
-
     def test_abstand_bis_zum_rand_der_zelle_wie_die_app(self):
-        k = self.gitter({(20, 30): 100})
+        k = gitter({(20, 30): 100})
         self.assertAlmostEqual(rp.freiraum_m(k, 2.05, 2.05), 0.95)
-        k = self.gitter({(20, 15): -1})               # unbekannt zählt wie belegt
+        k = gitter({(20, 15): -1})               # unbekannt zählt wie belegt
         self.assertAlmostEqual(rp.freiraum_m(k, 2.05, 2.05), 0.45)
-        k = self.gitter({(25, 25): 100})              # schräg: bis zur Ecke
+        k = gitter({(25, 25): 100})              # schräg: bis zur Ecke
         self.assertAlmostEqual(rp.freiraum_m(k, 2.05, 2.05), math.hypot(0.45, 0.45))
-        k = self.gitter({(20, 30): 64, (20, 31): 65})  # 64 gilt als frei, ab 65 belegt
+        k = gitter({(20, 30): 64, (20, 31): 65})  # 64 gilt als frei, ab 65 belegt
         self.assertAlmostEqual(rp.freiraum_m(k, 2.05, 2.05), 1.05)
 
     def test_kartenrand_und_ausserhalb(self):
-        k = self.gitter({})
+        k = gitter({})
         self.assertAlmostEqual(rp.freiraum_m(k, 0.3, 2.0), 0.3)
         self.assertIsNone(rp.freiraum_m(k, -0.2, 2.0))
         self.assertIsNone(rp.freiraum_m(k, 2.0, 4.5))
@@ -336,18 +605,23 @@ class FreiraumTest(unittest.TestCase):
         self.assertIsNone(rp.freiraum_m(falsch, 1.0, 1.0))
 
     def test_gedrehter_ursprung(self):
-        gerade = self.gitter({(20, 30): 100})
-        gedreht = self.gitter({(20, 30): 100}, ursprung=(5.0, -1.0, math.pi / 2))
+        gerade = gitter({(20, 30): 100})
+        gedreht = gitter({(20, 30): 100}, ursprung=(5.0, -1.0, math.pi / 2))
         # lokaler Punkt (2,05 | 2,05) liegt bei gedrehtem Ursprung in der Welt bei
         # (ox - ly, oy + lx)
         self.assertAlmostEqual(rp.freiraum_m(gedreht, 5.0 - 2.05, -1.0 + 2.05),
                                rp.freiraum_m(gerade, 2.05, 2.05))
 
-    def test_schwelle_genau_045_ist_genug(self):
-        k = self.gitter({(20, 25): 100})
-        frei = rp.freiraum_m(k, 2.05, 2.05)
-        self.assertAlmostEqual(frei, 0.45)
-        self.assertGreaterEqual(frei + 1e-12, rp.FREIRAUM_M)
+    def test_schwelle_060_ist_genug_059_nicht(self):
+        k = gitter({(20, 26): 100})              # Zelle x 2,6..2,7, y 2,0..2,1
+        genau = rp.freiraum_m(k, 2.0, 2.05)
+        self.assertAlmostEqual(genau, 0.60)
+        self.assertTrue(rp.freiraum_genug(genau))
+        knapp = rp.freiraum_m(k, 2.01, 2.05)
+        self.assertAlmostEqual(knapp, 0.59)
+        self.assertFalse(rp.freiraum_genug(knapp))
+        self.assertFalse(rp.freiraum_genug(0.45))
+        self.assertFalse(rp.freiraum_genug(None))
 
     def test_raeume_ohne_koordinaten(self):
         zeilen, gruende, fahrbereit = rp.raeume_pruefen(raumstatus(), karte())
@@ -359,6 +633,19 @@ class FreiraumTest(unittest.TestCase):
         self.assertIn('Bad: kein Fahrziel', text)
         self.assertIn('Raumfahrt möglich nach: Labor', text)
         ohne_koordinaten(self, text)
+
+    def test_fahrziel_mit_060_und_059(self):
+        k = gitter({(20, 26): 100}, ursprung=(10.0, 20.0, 0.0))
+        for x, genug in ((12.0, True), (12.01, False)):
+            raeume = [{'id': 'r1', 'name': 'Labor', 'polygon': rechteck(10.1, 20.1, 13.9, 23.9),
+                       'navigation_goal': {'x': x, 'y': 22.05, 'yaw': 0.0}}]
+            zeilen, gruende, fahrbereit = rp.raeume_pruefen(raumstatus(raeume=raeume), k)
+            with self.subTest(x=x):
+                self.assertEqual(fahrbereit, ['Labor'] if genug else [])
+                self.assertEqual(bool(gruende), not genug)
+                if not genug:
+                    self.assertIn('Freiraum 0,59 m – zu eng', '\n'.join(zeilen))
+                    self.assertIn('mindestens 0,60 m', gruende[0])
 
     def test_kein_brauchbares_fahrziel_ist_ein_grund(self):
         raeume = raeume_liste()[1:]
@@ -379,6 +666,32 @@ class FreiraumTest(unittest.TestCase):
         _, gruende, _ = rp.raeume_pruefen(raumstatus(raeume=[]), karte())
         self.assertEqual(gruende, ['keine Räume im Raumspeicher'])
 
+    def test_startplatz(self):
+        def pruefe(lage, k):
+            zeilen, gruende = [], []
+            rp._startplatz({'lage': lage, 'karte': k}, zeilen, gruende)
+            ohne_koordinaten(self, '\n'.join(zeilen + gruende))
+            return zeilen, gruende
+        zeilen, gruende = pruefe(('map',) + LAGE, karte())
+        self.assertEqual(gruende, [])
+        self.assertEqual(zeilen, ['Startplatz: Freiraum auf der Karte 1,63 m – genug'])
+        zeilen, gruende = pruefe(('map',) + ENGE_LAGE, karte())
+        self.assertEqual(zeilen, ['Startplatz: Freiraum auf der Karte 0,46 m – zu eng'])
+        self.assertIn('Startplatz zu eng (Freiraum 0,46 m auf der Karte, mindestens 0,60 m)',
+                      gruende[0])
+        k = gitter({(20, 26): 100})
+        self.assertEqual(pruefe(('map', 2.0, 2.05), k)[1], [])
+        self.assertIn('Startplatz zu eng', pruefe(('map', 2.01, 2.05), k)[1][0])
+        for lage, k, teil in ((None, karte(), 'keine Position'),
+                              (('odom',) + LAGE, karte(), 'nicht im Rahmen map'),
+                              (('map', math.nan, 1.0), karte(), 'nicht im Rahmen map'),
+                              (('map',) + LAGE, None, 'keine Karte /map'),
+                              (('map', 30.0, 1.0), karte(), 'außerhalb der Karte')):
+            with self.subTest(teil=teil):
+                gruende = pruefe(lage, k)[1]
+                self.assertEqual(len(gruende), 1)
+                self.assertIn(teil, gruende[0])
+
 
 # ---------------------------------------------------------------------------
 #  Zustand: Entscheidung BEREIT / NICHT BEREIT
@@ -395,14 +708,30 @@ class ZustandTest(unittest.TestCase):
         self.assertTrue(bereit, zeilen[-1])
         self.assertEqual(zeilen[-1], 'BEREIT (ohne Antrieb)')
         text = '\n'.join(zeilen)
-        for teil in ('Antrieb laut Netz: ohne Antrieb', 'HWT-Prüfung: bereit',
+        for teil in ('Antrieb laut Netz: ohne Antrieb',
+                     'HWT-Prüfung: bereit ohne Antrieb (Quellen gesund; ohne Antrieb gibt das '
+                     'Fahrtor nichts frei) (readonly_preflight_no_motion)',
                      'Wiederfinden (/localization/ready): bestätigt',
                      'Karte und Räume: gebunden (Fingerabdruck abababababab',
-                     'NOT-AUS (/safety/estop): frei', 'Kollisionsmonitor: Zustand active, '
-                     'Quellen laser, Haltebereich wie vorgesehen',
+                     'Startplatz: Freiraum auf der Karte 1,63 m – genug',
+                     'NOT-AUS (/safety/estop): frei', 'Fremde Starts im Netz: keine',
+                     'Absender von /map, Wiederfinden, HWT-Prüfung und Missionsstatus: wie '
+                     'vorgesehen',
+                     'Verbindung zur App: läuft, begrenzt; sendet genau die 5 vorgesehenen '
+                     'Themen, liest genau die 8 vorgesehenen Themen (mit NOT-AUS und '
+                     'Raumauftrag); keine Dienste, keine Aktionen',
+                     'Kollisionsmonitor: Zustand active, Quellen laser, Haltebereich wie '
+                     'vorgesehen, hält an (StopVorne), Kette cmd_vel_smoothed -> cmd_vel',
                      'Laserpunkte im Haltebereich: 0 (der Monitor hält ab 4)',
+                     'Laserpunkte in der eigenen Kontur (footprint mit Polsterung): 0 '
+                     '(höchstens 3)',
+                     'Laserpunkte im Drehbereich (bis 0,50 m um base_link, ohne eigene Kontur '
+                     'und Mastsektor): 0',
                      'Fahrbefehle /cmd_vel: Sender collision_monitor; Empfänger keiner',
-                     'collision_monitor -> niemand', 'Mission: idle / bereit – Bereit',
+                     'Fahrbefehlskette: controller_server -> Fahrtor -> velocity_smoother -> '
+                     'collision_monitor -> niemand',
+                     'Raumkarte im mission_manager: die gebundene Karte',
+                     'Mission: idle / bereit – Bereit',
                      'Fahrtor: Raumfahrt ohne Nahbereichssensoren an'):
             self.assertIn(teil, text)
 
@@ -411,6 +740,8 @@ class ZustandTest(unittest.TestCase):
         self.assertTrue(bereit, zeilen[-1])
         self.assertEqual(zeilen[-1], 'BEREIT (mit Antrieb)')
         self.assertIn('AUFTRAG.md', zeilen[-2])
+        self.assertIn('HWT-Prüfung: bereit (raw_sources_ready)', '\n'.join(zeilen))
+        self.assertIn('collision_monitor -> base_hardware', '\n'.join(zeilen))
 
     def test_verlangter_modus_muss_laufen(self):
         bereit, zeilen = self.bewerte(gute_beobachtung(), erwartet=True)
@@ -418,6 +749,40 @@ class ZustandTest(unittest.TestCase):
         self.assertIn('verlangt mit Antrieb, es läuft ohne Antrieb', zeilen[-1])
         bereit, zeilen = self.bewerte(gute_beobachtung(antrieb=True), erwartet=False)
         self.assertFalse(bereit)
+
+    def test_hwt_pruefung_je_modus(self):
+        faelle = (
+            # (Antrieb im Netz, HWT-Meldung, bereit, Teil des Grundes)
+            (False, hwt_status(False), True, None),
+            (False, hwt_status(False, sources_ready=False, reason='wheel_stale'), False,
+             'HWT-Prüfung nicht bereit (wheel_stale)'),
+            (False, hwt_status(False, reason='awaiting_explore_resume'), False,
+             'HWT-Prüfung nicht bereit (awaiting_explore_resume)'),
+            (False, hwt_status(False, wheel_recovery_attempts=1), False,
+             'seit dem Start 1-mal HOLD'),
+            (False, hwt_status(False, hwt_recovery_attempts=1, wheel_recovery_attempts=1),
+             False, 'seit dem Start 2-mal HOLD'),
+            (False, {k: v for k, v in hwt_status(False).items()
+                     if k != 'wheel_recovery_attempts'}, False, 'Zähler der HOLDs fehlen'),
+            (False, hwt_status(False, active_drive=True), False,
+             'HWT-Prüfung im Fahrtor rechnet mit Antrieb'),
+            # die alte, falsche Erwartung: ohne Antrieb kein hwt_motion_ready true
+            (False, hwt_status(False, hwt_motion_ready=True, reason='raw_sources_ready'), False,
+             'HWT-Prüfung nicht bereit (raw_sources_ready)'),
+            (True, hwt_status(True), True, None),
+            (True, hwt_status(True, hwt_motion_ready=False, reason='awaiting_explore_resume'),
+             False, 'HWT-Prüfung nicht bereit (awaiting_explore_resume)'),
+            (True, hwt_status(True, hwt_motion_ready=False, reason='readonly_preflight_no_motion',
+                              active_drive=False), False, 'rechnet ohne Antrieb'),
+        )
+        for antrieb, hwt, bereit, teil in faelle:
+            with self.subTest(antrieb=antrieb, teil=teil):
+                b = gute_beobachtung(antrieb)
+                b['hwt'] = hwt
+                ok, zeilen = self.bewerte(b, antrieb)
+                self.assertEqual(ok, bereit, zeilen[-1])
+                if teil:
+                    self.assertIn(teil, zeilen[-1])
 
     def test_jeder_grund_macht_nicht_bereit(self):
         def setze(**werte):
@@ -433,11 +798,21 @@ class ZustandTest(unittest.TestCase):
         def knoten_weg(name):
             return lambda b: b['knoten'].remove(name)
 
+        def knoten_dazu(name):
+            return lambda b: b['knoten'].append(name)
+
         faelle = [
             (knoten_weg(rp.LESER_KNOTEN), 'weder Antrieb (base_hardware) noch Leser'),
-            (lambda b: b['knoten'].append('base_hardware'), 'laufen beide'),
-            (lambda b: b['knoten'].append('collision_monitor'), 'doppelt im Netz: '
-                                                                'collision_monitor'),
+            (knoten_dazu('base_hardware'), 'laufen beide'),
+            (knoten_dazu('collision_monitor'), 'doppelt im Netz: collision_monitor'),
+            (knoten_dazu('slam_toolbox'), 'Knoten eines anderen Starts laufen im Netz: '
+                                          'slam_toolbox'),
+            (knoten_dazu('joy_node'), 'Knoten eines anderen Starts laufen im Netz: joy_node'),
+            (knoten_dazu('kartierdienst'), 'anderen Starts laufen im Netz: kartierdienst'),
+            (knoten_dazu('explore_node'), 'anderen Starts laufen im Netz: explore_node'),
+            (knoten_dazu('map_server'), 'anderen Starts laufen im Netz: map_server'),
+            (knoten_dazu('rosapi'), 'rosapi läuft im Netz'),
+            (knoten_dazu('rosapi_params'), 'rosapi läuft im Netz'),
             (setze(odom_alter_s=1.5), 'Odometrie /odom'),
             (setze(odom_anzahl=10), 'Odometrie /odom'),
             (setze(hwt=None, hwt_alter_s=None), 'HWT-Prüfung des Fahrtors meldet nichts'),
@@ -456,8 +831,14 @@ class ZustandTest(unittest.TestCase):
             (setze(kartenstatus_alter_s=6.0), 'Karte und Räume nicht gebunden'),
             (setze(kartenstatus=None, kartenstatus_alter_s=None), 'Karte und Räume nicht'),
             (setze(karte=None), 'keine Karte /map empfangen'),
+            (setze(karte=karte(fingerprint=FP2)),
+             'die empfangene Karte /map ist nicht die gebundene Karte'),
+            (setze(karte=karte(fingerprint=None)),
+             'Fingerabdruck der empfangenen Karte /map nicht berechenbar'),
             (setze(raumstatus=raumstatus(raeume=raeume_liste()[1:])),
-             'kein Raum mit Fahrziel und genug Freiraum'),
+             'kein Raum mit Fahrziel und genug Freiraum (mindestens 0,60 m)'),
+            (setze(lage=('map',) + ENGE_LAGE), 'Startplatz zu eng (Freiraum 0,46 m'),
+            (setze(lage=None), 'Freiraum am Startplatz nicht prüfbar (keine Position)'),
             (setze(estop=True), 'NOT-AUS aktiv'),
             (setze(estop_alter_s=1.5), 'NOT-AUS-Zustand fehlt oder ist alt'),
             (setze(estop=None, estop_alter_s=None), 'NOT-AUS-Zustand fehlt oder ist alt'),
@@ -467,8 +848,20 @@ class ZustandTest(unittest.TestCase):
              'mission_manager empfängt den NOT-AUS nicht'),
             (endpunkt(rp.NOTAUS_ANFORDERUNG, empfaenger=[]),
              'safety_monitor empfängt die NOT-AUS-Anforderung der App nicht'),
+            (endpunkt('/map', sender=[rp.KARTENSERVER, 'map_server']),
+             '/map sollte genau karte_ansehen_map_server senden, senden: '
+             'karte_ansehen_map_server, map_server'),
+            (endpunkt('/map', sender=['_ros2cli_77']),
+             '/map sollte genau karte_ansehen_map_server senden, senden: _ros2cli_77'),
+            (endpunkt(rp.WIEDERGEFUNDEN, sender=[]),
+             '/localization/ready sollte genau localization_guard senden, senden: keiner'),
+            (endpunkt(rp.WIEDERGEFUNDEN, sender=['localization_guard', 'raumfahrt_pruefen_1']),
+             '/localization/ready sollte genau localization_guard senden'),
+            (endpunkt(rp.HWT_STATUS, sender=['cmd_vel_mission_gate', 'explore_node']),
+             '/fusion/hwt601/status_json sollte genau cmd_vel_mission_gate senden'),
+            (endpunkt(rp.MISSIONSSTATUS, sender=['mission_manager', 'mission_manager']),
+             '/mission_manager/status_json sollte genau mission_manager senden'),
             (knoten_weg('rosbridge_websocket'), 'Verbindung zur App läuft nicht'),
-            (lambda b: b['knoten'].append('rosapi'), 'rosapi läuft im Netz'),
             (setze(app_parameter=None), 'Begrenzung der App-Verbindung nicht nachweisbar'),
             (lambda b: b['app_parameter'].update(topics_pub_glob=''),
              'Begrenzung der App-Verbindung nicht nachweisbar'),
@@ -476,13 +869,49 @@ class ZustandTest(unittest.TestCase):
              'Begrenzung der App-Verbindung nicht nachweisbar'),
             (lambda b: b['app_parameter'].update(
                 topics_pub_glob='[/robot_map_manager/command_json]'),
-             'die App darf nicht senden: /safety/estop_request, /mission_manager/command_json'),
+             'die App darf nicht senden: /semantic_map/command_json, '
+             '/kartierdienst/command_json, /safety/estop_request, /mission_manager/command_json'),
+            (lambda b: b['app_parameter'].update(
+                topics_pub_glob=b['app_parameter']['topics_pub_glob'][:-1] + ', /cmd_vel]'),
+             'die App darf mehr senden als vorgesehen: /cmd_vel'),
+            (lambda b: b['app_parameter'].update(
+                topics_pub_glob=b['app_parameter']['topics_pub_glob'][:-1]
+                + ', /semantic_map/status_json]'),
+             'die App darf mehr senden als vorgesehen: /semantic_map/status_json'),
+            (lambda b: b['app_parameter'].update(
+                topics_pub_glob=b['app_parameter']['topics_pub_glob'][:-1]
+                + ', /mission_manager/command_json]'),
+             'Sendeliste der App nennt Themen doppelt: /mission_manager/command_json'),
             (lambda b: b['app_parameter'].update(topics_glob='[/cmd_vel]'),
              'lässt Fahrbefehle durch: /cmd_vel'),
+            (lambda b: b['app_parameter'].update(
+                topics_pub_glob=b['app_parameter']['topics_pub_glob'][:-1] + ', /mission_*]'),
+             'Platzhalter in der App-Verbindung: /mission_*'),
+            (lambda b: b['app_parameter'].update(topics_glob='[/sem?ntic]'),
+             'Platzhalter in der App-Verbindung: /sem?ntic'),
             (lambda b: b['app_parameter'].update(services_glob='[/collision_monitor/*]'),
              'die App darf Dienste rufen: /collision_monitor/*'),
+            (lambda b: b['app_parameter'].update(services_glob='[/collision_monitor/*]'),
+             'Platzhalter in der App-Verbindung: /collision_monitor/*'),
             (lambda b: b['app_parameter'].update(actions_glob='[/navigate_to_pose]'),
              'die App darf Aktionen senden: /navigate_to_pose'),
+            (setze(app_soll=(None, 'app_dienste.launch.py nicht lesbar (OSError)')),
+             'Sendeliste der App nicht prüfbar'),
+            (setze(app_soll_lesen=(None, 'app_dienste.launch.py nicht lesbar (OSError)')),
+             'Leseliste der App nicht prüfbar'),
+            (lambda b: b['app_parameter'].update(topics_sub_glob=''),
+             'Begrenzung der App-Verbindung nicht nachweisbar'),
+            (lambda b: b['app_parameter'].update(
+                topics_sub_glob=b['app_parameter']['topics_sub_glob'].replace(
+                    '/safety/estop, ', '')),
+             'die App darf nicht lesen: /safety/estop – ohne /safety/estop ist der NOT-AUS '
+             'der App nicht bedienbar'),
+            (lambda b: b['app_parameter'].update(
+                topics_sub_glob=b['app_parameter']['topics_sub_glob'][:-1] + ', /tf]'),
+             'die App darf mehr lesen als vorgesehen: /tf'),
+            (lambda b: b['app_parameter'].update(
+                topics_sub_glob=b['app_parameter']['topics_sub_glob'][:-1] + ', /semantic*]'),
+             'Platzhalter in der App-Verbindung: /semantic*'),
             (lambda b: b['lebenszyklus'].update(collision_monitor='inactive'),
              'Kollisionsmonitor nicht aktiv (inactive)'),
             (setze(monitor_parameter=None), 'Einstellung des Kollisionsmonitors nicht lesbar'),
@@ -496,7 +925,21 @@ class ZustandTest(unittest.TestCase):
              'Haltebereich StopVorne weicht'),
             (lambda b: b['monitor_parameter'].update({'StopVorne.max_points': 10}),
              'StopVorne.max_points 10 statt 3'),
+            (lambda b: b['monitor_parameter'].update(polygons=['StopVorne', 'LangsamVorne']),
+             "Kollisionsmonitor: polygons ['StopVorne', 'LangsamVorne'] statt ['StopVorne']"),
+            (lambda b: b['monitor_parameter'].update({'StopVorne.action_type': 'slowdown'}),
+             'Kollisionsmonitor: StopVorne.action_type slowdown statt stop'),
+            (lambda b: b['monitor_parameter'].update(cmd_vel_in_topic='cmd_vel_nav'),
+             'Kollisionsmonitor: cmd_vel_in_topic cmd_vel_nav statt cmd_vel_smoothed'),
+            (lambda b: b['monitor_parameter'].update(cmd_vel_out_topic='cmd_vel_x'),
+             'Kollisionsmonitor: cmd_vel_out_topic cmd_vel_x statt cmd_vel'),
             (setze(scan=scan(hindernis_punkte=4)), '4 Laserpunkte im Haltebereich'),
+            (setze(scan=scan(eigen_punkte=4)),
+             'Amadeus sieht sich selbst: 4 Punkte in der eigenen Kontur'),
+            (setze(scan=scan(seite_punkte=1)), '1 Laserpunkte im Drehbereich (bis 0,50 m um '
+                                               'base_link)'),
+            (setze(fussabdruck=(None, 'nav2_params_real.yaml: KeyError')),
+             'eigene Kontur (footprint aus nav2_params_real.yaml) nicht lesbar'),
             (setze(scan=None, scan_alter_s=None), 'kein Laserscan /scan_normiert'),
             (setze(scan_alter_s=1.5), 'Laserscan zu alt'),
             (setze(laser_tf=None, laser_tf_fehler='LookupException'),
@@ -522,9 +965,15 @@ class ZustandTest(unittest.TestCase):
              'Nav2 nicht vollständig aktiv: bt_navigator (keine Antwort)'),
             (setze(mission=None, mission_alter_s=None), 'mission_manager meldet nichts'),
             (setze(mission_alter_s=3.0), 'Missionsstatus zu alt'),
-            (setze(mission={'state': 'idle', 'go_to_room_execution':
-                            'simulation_only_no_navigation'}),
+            (lambda b: b['mission'].update(go_to_room_execution='simulation_only_no_navigation'),
              'nur simuliert'),
+            (lambda b: b['mission'].update(semantic_map={
+                'available': False, 'error': 'Noch kein gueltiger Semantik-Status empfangen'}),
+             'mission_manager hat keine gültige Raumkarte (Noch kein gueltiger'),
+            (lambda b: b['mission'].pop('semantic_map'), 'mission_manager hat keine gültige'),
+            (lambda b: b['mission'].update(semantic_map={'available': True,
+                                                         'map_fingerprint': FP2}),
+             'mission_manager kennt eine andere Karte als Karten- und Raumspeicher'),
         ]
         for aendern, erwartet in faelle:
             with self.subTest(erwartet=erwartet):
@@ -535,11 +984,62 @@ class ZustandTest(unittest.TestCase):
                 self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: '), zeilen[-1])
                 self.assertIn(erwartet, zeilen[-1])
 
+    def test_fahrbefehlskette_empfaenger_genau(self):
+        """Genau ein echter Empfänger je Kettenglied; sonst ein Grund und keine Kettenzeile."""
+        faelle = (
+            ('/cmd_vel_nav_raw', [], 'sollte genau cmd_vel_mission_gate empfangen, empfangen: '
+                                     'keiner'),
+            ('/cmd_vel_nav_raw', ['cmd_vel_mission_gate', 'velocity_smoother'],
+             'empfangen: cmd_vel_mission_gate, velocity_smoother'),
+            ('/cmd_vel_nav_raw', ['cmd_vel_mission_gate', 'cmd_vel_mission_gate'],
+             'empfangen: cmd_vel_mission_gate, cmd_vel_mission_gate'),
+            ('/cmd_vel_nav', ['collision_monitor'],
+             '/cmd_vel_nav sollte genau velocity_smoother empfangen, empfangen: '
+             'collision_monitor'),
+            ('/cmd_vel_nav', ['velocity_smoother', 'base_hardware'],
+             '/cmd_vel_nav sollte genau velocity_smoother empfangen'),
+            ('/cmd_vel_smoothed', [], '/cmd_vel_smoothed sollte genau collision_monitor '
+                                      'empfangen, empfangen: keiner'),
+            ('/cmd_vel_smoothed', ['collision_monitor', 'base_hardware'],
+             '/cmd_vel_smoothed sollte genau collision_monitor empfangen'),
+        )
+        for thema, empfaenger, teil in faelle:
+            with self.subTest(thema=thema, empfaenger=empfaenger):
+                b = gute_beobachtung()
+                b['endpunkte'][thema] = (b['endpunkte'][thema][0], empfaenger)
+                bereit, zeilen = self.bewerte(b)
+                self.assertFalse(bereit)
+                self.assertIn(teil, zeilen[-1])
+                self.assertFalse(any(z.startswith('Fahrbefehlskette:') for z in zeilen))
+        # Kette mit falschem /cmd_vel-Empfänger: auch keine Kettenzeile
+        b = gute_beobachtung()
+        b['endpunkte']['/cmd_vel'] = (['collision_monitor'], ['base_hardware'])
+        _, zeilen = self.bewerte(b)
+        self.assertFalse(any(z.startswith('Fahrbefehlskette:') for z in zeilen))
+
     def test_mitlesende_werkzeuge_sind_erlaubt(self):
         b = gute_beobachtung()
-        b['endpunkte']['/cmd_vel'] = (['collision_monitor'], ['_ros2cli_77', 'raumfahrt_pruefen_x'])
+        b['endpunkte']['/cmd_vel'] = (['collision_monitor'], ['_ros2cli_77', 'raumfahrt_pruefen_x',
+                                                              'raumauftrag_ab12cd34'])
         b['endpunkte']['/cmd_vel_recovery_blocked'] = (['behavior_server'], ['_ros2cli_78'])
-        self.assertTrue(self.bewerte(b)[0])
+        for thema, (sender, empfaenger) in list(b['endpunkte'].items()):
+            if thema in rp.ERWARTETE_EMPFAENGER:
+                b['endpunkte'][thema] = (sender, empfaenger + ['raumauftrag_ab12cd34',
+                                                               'kartiersitzung_1', '_ros2cli_2'])
+        b['knoten'] += ['raumauftrag_ab12cd34', 'raumfahrt_pruefen_x']
+        bereit, zeilen = self.bewerte(b)
+        self.assertTrue(bereit, zeilen[-1])
+
+    def test_beobachter_nur_als_empfaenger(self):
+        self.assertIn('raumauftrag_', rp.BEOBACHTER)
+        self.assertTrue(rp.ist_beobachter('raumauftrag_1234abcd'))
+        # als Sender zählt ein Raumauftrag wie jeder andere (auch vor dem Start)
+        b = gute_beobachtung()
+        b['endpunkte']['/cmd_vel_nav'] = (['cmd_vel_mission_gate', 'raumauftrag_1'],
+                                          ['velocity_smoother'])
+        bereit, zeilen = self.bewerte(b)
+        self.assertFalse(bereit)
+        self.assertIn('/cmd_vel_nav sollte genau cmd_vel_mission_gate senden', zeilen[-1])
 
     def test_laufende_mission_ist_nur_ein_hinweis(self):
         b = gute_beobachtung()
@@ -559,9 +1059,72 @@ class ZustandTest(unittest.TestCase):
                             'Vollscan-Treffer ist nicht eindeutig genug' in z for z in zeilen))
 
     def test_haltebereich_mit_echter_grenze_des_monitors(self):
+        # genau max_points im Haltebereich: der Monitor hält noch nicht, aber die Punkte
+        # liegen auch im Drehbereich (0,37 m) – ein Hindernis direkt vor Amadeus.
         b = gute_beobachtung()
-        b['scan'] = scan(hindernis_punkte=3)          # genau max_points: hält noch nicht
-        self.assertTrue(self.bewerte(b)[0])
+        b['scan'] = scan(hindernis_punkte=3)
+        bereit, zeilen = self.bewerte(b)
+        self.assertFalse(bereit)
+        self.assertNotIn('Laserpunkte im Haltebereich –', zeilen[-1])
+        self.assertIn('3 Laserpunkte im Drehbereich', zeilen[-1])
+        self.assertIn('Laserpunkte im Haltebereich: 3 (der Monitor hält ab 4)', zeilen)
+
+    def test_eigene_kontur_bis_drei_punkte_und_mast(self):
+        b = gute_beobachtung()
+        b['scan'] = scan(eigen_punkte=3, mast_punkte=9)
+        bereit, zeilen = self.bewerte(b)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn('Laserpunkte in der eigenen Kontur (footprint mit Polsterung): 3 '
+                      '(höchstens 3)', zeilen)
+
+    def test_drehbereich_mit_groesserem_haltebereich(self):
+        b = gute_beobachtung()
+        b['monitor_parameter']['StopVorne.points'] = [0.60, 0.25, 0.60, -0.25, 0.31, -0.25,
+                                                      0.31, 0.25]
+        # +10° in 0,55 m liegt 0,57 m von base_link: im größeren Drehbereich (0,65 m)
+        b['scan'] = strahlen((10.0, 0.55))
+        _, zeilen = self.bewerte(b)
+        self.assertIn('Laserpunkte im Drehbereich (bis 0,65 m um base_link, ohne eigene Kontur '
+                      'und Mastsektor): 1', zeilen)
+
+    def test_bindung_anstossen_noetig(self):
+        b = gute_beobachtung()
+        self.assertFalse(rp.bindung_anstossen_noetig(b))               # schon gebunden
+        b['raumstatus'] = raumstatus_unbestaetigt()
+        self.assertTrue(rp.bindung_anstossen_noetig(b))
+        bereit, zeilen = self.bewerte(b)
+        self.assertFalse(bereit)
+        self.assertIn('Karte und Räume nicht gebunden', zeilen[-1])
+        # an eine andere Karte gebunden: dieselbe Anfrage hilft
+        b['raumstatus'] = raumstatus(fingerprint=FP2, beobachtet=FP2)
+        self.assertTrue(rp.bindung_anstossen_noetig(b))
+        for aenderung in ({'kartenstatus': None}, {'kartenstatus': kartenstatus(publisher=2)},
+                          {'kartenstatus_alter_s': 6.0}, {'raumstatus': None},
+                          {'raumstatus_alter_s': 6.0}, {'raumstatus': '{kaputt'},
+                          {'raumstatus': '[1, 2]'}):
+            with self.subTest(aenderung=aenderung):
+                b = gute_beobachtung()
+                b['raumstatus'] = raumstatus_unbestaetigt()
+                b.update(aenderung)
+                self.assertFalse(rp.bindung_anstossen_noetig(b))
+
+    def test_karte_aus_nachricht_mit_fingerabdruck(self):
+        from amadeus_map_identity import compact_occupancy_cells, map_snapshot_fingerprint
+        k = karte()
+        nachricht = kartennachricht(k)
+        ergebnis = rp.karte_aus_nachricht(nachricht)
+        erwartet = map_snapshot_fingerprint(
+            width=100, height=100, resolution=nachricht.info.resolution, frame_id='map',
+            origin=(10.0, 20.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+            compact_cells=compact_occupancy_cells(cells=bytes(v & 0xff for v in k['daten']),
+                                                  cell_count=10000))
+        self.assertEqual(ergebnis['fingerprint'], erwartet)
+        self.assertEqual((ergebnis['breite'], ergebnis['hoehe'], ergebnis['rahmen']),
+                         (100, 100, 'map'))
+        self.assertAlmostEqual(rp.freiraum_m(ergebnis, *LAGE), 1.6289, places=3)
+        kaputt = kartennachricht(k)
+        kaputt.data = array('b', k['daten'][:-1])
+        self.assertIsNone(rp.karte_aus_nachricht(kaputt)['fingerprint'])
 
 
 # ---------------------------------------------------------------------------
@@ -597,14 +1160,17 @@ class VorStartGrundlage(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def prozess(self, pid, *argv, ppid=1, offen=(), terminal=0, sigign='0000000000000000'):
+    def prozess(self, pid, *argv, ppid=1, offen=(), terminal=0, sigign='0000000000000000',
+                gruppe=None, vordergrund=-1):
+        """/proc/PID gespielt; stat: Zustand PPid PGrp Sitzung tty_nr tpgid …"""
         ordner = self.proc / str(pid)
         (ordner / 'fd').mkdir(parents=True, exist_ok=True)
         (ordner / 'cmdline').write_bytes(b'\0'.join(a.encode() for a in argv) + b'\0')
         (ordner / 'comm').write_text(os.path.basename(argv[0])[:15] + '\n')
         (ordner / 'status').write_text(f'Name:\tx\nPPid:\t{ppid}\nSigIgn:\t{sigign}\n')
-        (ordner / 'stat').write_text(f'{pid} ({os.path.basename(argv[0])}) S {ppid} {pid} '
-                                     f'{ppid} {terminal} -1 4194560 0 0 0 0\n')
+        (ordner / 'stat').write_text(f'{pid} ({os.path.basename(argv[0])}) S {ppid} '
+                                     f'{pid if gruppe is None else gruppe} {ppid} {terminal} '
+                                     f'{vordergrund} 4194560 0 0 0 0\n')
         for nummer, ziel in enumerate(offen):
             (ordner / 'fd' / str(nummer + 3)).symlink_to(ziel)
 
@@ -679,20 +1245,102 @@ class TerminalUndAuftragTest(VorStartGrundlage):
         (ordner / 'stat').write_text('704 (a) b) S 1 704 1 34816 -1 0\n')
         (ordner / 'status').write_text('PPid:\t1\nSigIgn:\t0000000000000000\n')
         self.assertIn('ignoriert SIGHUP nicht', rp.sighup_gefahr(self.proc, 704))
+        self.assertIsNone(rp.vordergrund_gefahr(self.proc, 704))
 
-    def test_auftrag(self):
+    def test_vordergrund_des_terminals(self):
+        # nohup im Vordergrund: SIGHUP egal, aber Strg+C träfe alle Knoten
+        self.prozess(720, 'bash', 'start_raumfahrt.sh', terminal=34816, vordergrund=720,
+                     sigign='0000000000000001')
+        self.assertIn('im Vordergrund eines Terminals', rp.vordergrund_gefahr(self.proc, 720))
+        self.assertIn('nohup env --default-signal=INT', rp.vordergrund_gefahr(self.proc, 720))
+        self.assertIsNone(rp.sighup_gefahr(self.proc, 720))
+        # im Hintergrund (eigene Prozessgruppe, Terminal gehört der Shell)
+        self.prozess(721, 'bash', 'start_raumfahrt.sh', terminal=34816, vordergrund=300,
+                     sigign='0000000000000001')
+        self.assertIsNone(rp.vordergrund_gefahr(self.proc, 721))
+        # ohne Terminal (auch wenn tpgid zufällig gleich wäre)
+        self.prozess(722, 'bash', 'start_raumfahrt.sh', terminal=0, vordergrund=722)
+        self.assertIsNone(rp.vordergrund_gefahr(self.proc, 722))
+        # Gruppe ungleich PID, aber Vordergrund (Skript als Kind eines Vordergrund-Jobs)
+        self.prozess(723, 'bash', 'start_raumfahrt.sh', terminal=34816, gruppe=710,
+                     vordergrund=710, sigign='0000000000000001')
+        self.assertIn('Vordergrund', rp.vordergrund_gefahr(self.proc, 723))
+        self.assertIn('nicht prüfbar', rp.vordergrund_gefahr(self.proc, 799))
+        ordner = self.proc / '724'
+        ordner.mkdir()
+        (ordner / 'stat').write_text('724 (x) S 1 724\n')           # zu kurz
+        self.assertIn('nicht prüfbar', rp.vordergrund_gefahr(self.proc, 724))
+
+    def test_auftrag_erlaubnisliste(self):
         self.assertEqual(rp.auftrag_gruende(rp.auftrag_titel(self.auftrag)), [])
-        for titel, teil in (
-                ('Aktueller Auftrag der Handkartierung: keiner', 'kein aktueller Auftrag'),
-                ('Aktueller Auftrag der Handkartierung: K-6b – Raumfahrt prüfen (ohne Antrieb)',
-                 'ohne Antrieb'),
-                ('', 'kein aktueller Auftrag'),
-                (None, 'Auftrag nicht lesbar')):
+        frei = (
+            'Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor (mit Antrieb)',
+            'Aktueller Auftrag der Handkartierung:  K-6C  –  Raumfahrt\t(MIT  Antrieb)',
+            'Aktueller Auftrag der Handkartierung: Ｋ-６c – Raumfahrt （ｍｉｔ Antrieb）',
+            'Aktueller Auftrag der Handkartierung: K‑6c – Raumfahrt (mit Antrieb)',
+            'Aktueller Auftrag der Handkartierung: K-6 – Raumfahrt (mit Antrieb)',
+        )
+        for titel in frei:
+            with self.subTest(titel=titel):
+                self.assertEqual(rp.auftrag_gruende(titel), [])
+        nicht = (
+            ('Aktueller Auftrag der Handkartierung: keiner', 'kein aktueller Auftrag'),
+            ('Aktueller Auftrag der Handkartierung: Keiner.', 'kein aktueller Auftrag'),
+            ('Aktueller Auftrag der Handkartierung: kein Auftrag', 'kein aktueller Auftrag'),
+            ('', 'kein aktueller Auftrag'),
+            (None, 'Auftrag nicht lesbar'),
+            ('Aktueller Auftrag der Handkartierung: K-6b – Raumfahrt prüfen (ohne Antrieb)',
+             'ohne Antrieb („ohne antrieb“'),
+            ('Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb), danach '
+             'ohne  Antrieb', 'ohne Antrieb („ohne antrieb“'),
+            ('Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt motorlos (mit Antrieb)',
+             '(„motorlos“'),
+            ('Aktueller Auftrag der Handkartierung: K-6c – NUR LESEN (mit Antrieb)',
+             '(„nur lesen“'),
+            ('Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt',
+             'nennt nicht ausdrücklich „(mit Antrieb)“'),
+            ('Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt mit Antrieb',
+             'nennt nicht ausdrücklich „(mit Antrieb)“'),
+            ('Aktueller Auftrag der Handkartierung: K-3 – Handfahrt (mit Antrieb)',
+             'keiner der Stufe K-6'),
+            ('Aktueller Auftrag der Handkartierung: K-60 – Fahrt (mit Antrieb)',
+             'keiner der Stufe K-6'),
+            ('Raumfahrt (mit Antrieb)', 'keiner der Stufe K-6'),
+        )
+        for titel, teil in nicht:
             with self.subTest(titel=titel):
                 gruende = rp.auftrag_gruende(titel)
-                self.assertEqual(len(gruende), 1)
-                self.assertIn(teil, gruende[0])
+                self.assertTrue(gruende)
+                self.assertTrue(any(teil in g for g in gruende), gruende)
         self.assertIsNone(rp.auftrag_titel(self.tmp / 'fehlt.md'))
+
+    def test_auftraege_im_archiv_und_der_aktuelle(self):
+        archiv = sorted((REPO / 'docs' / 'handkartierung' / 'archiv').glob('*/AUFTRAG.md'))
+        if not archiv:
+            self.skipTest('kein Archiv der Aufträge in diesem Stand')
+        erwartet = {'k0': 'nur lesen', 'k2a': 'ohne antrieb', 'k2b': 'ohne antrieb',
+                    'k2c': 'ohne antrieb', 'k3': 'keiner der Stufe K-6', 'k6a': 'ohne antrieb'}
+        for datei in archiv:
+            titel = rp.auftrag_titel(datei)
+            gruende = rp.auftrag_gruende(titel)
+            with self.subTest(auftrag=datei.parent.name):
+                self.assertTrue(titel)
+                # kein archivierter Auftrag gibt eine Raumfahrt mit Antrieb frei
+                self.assertTrue(gruende, titel)
+                stufe = datei.parent.name.split('-')[1]
+                if stufe in erwartet:
+                    self.assertTrue(any(erwartet[stufe] in g for g in gruende), gruende)
+        titel = rp.auftrag_titel(rp.AUFTRAG)
+        self.assertIsNotNone(titel)
+        normal = rp.auftrag_normal(titel)
+        gruende = rp.auftrag_gruende(titel)
+        if normal.split(':', 1)[-1].strip().startswith('keiner'):
+            self.assertEqual(len(gruende), 1)
+            self.assertIn('kein aktueller Auftrag', gruende[0])
+        else:
+            erlaubt = ('(mit antrieb)' in normal and 'k-6' in normal
+                       and not any(w in normal for w in rp.AUFTRAG_OHNE_ANTRIEB))
+            self.assertEqual(not gruende, erlaubt, titel)
 
 
 class VorStartTest(VorStartGrundlage):
@@ -706,17 +1354,20 @@ class VorStartTest(VorStartGrundlage):
         self.assertIn('Prozesse: kein anderer Start von Amadeus', text)
         self.assertIn('andere: rviz', text)
         self.assertNotIn('Auftrag', text)                  # nur mit Antrieb geprüft
+        self.assertNotIn('Terminal', text)
 
-    def test_frei_mit_antrieb_nur_mit_auftrag_und_ohne_sighup(self):
+    def test_frei_mit_antrieb_nur_mit_auftrag_und_im_hintergrund(self):
         code, zeilen = self.vor_start(antrieb=True)
         self.assertEqual(code, rp.FREI, zeilen)
-        self.assertIn('Terminal: kein SIGHUP-Risiko (nohup oder ohne Terminal)', zeilen)
+        self.assertIn('Terminal: im Hintergrund, kein SIGHUP-Risiko (nohup oder ohne Terminal)',
+                      zeilen)
         self.auftrag.write_text('# Aktueller Auftrag der Handkartierung: keiner\n')
         code, zeilen = self.vor_start(antrieb=True)
         self.assertEqual(code, rp.NICHT_FREI)
         self.assertIn('kein aktueller Auftrag', zeilen[-1])
         self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)  # ohne Antrieb egal
         self.auftrag.write_text('# Aktueller Auftrag der Handkartierung: K-6c (mit Antrieb)\n')
+        self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
         # dasselbe Startskript, aber im Vordergrund eines Terminals ohne nohup
         self.prozess(400, 'bash', '/w/tools/kartierung/start_raumfahrt.sh', '--steht-still',
                      ppid=300, terminal=34816)
@@ -724,6 +1375,25 @@ class VorStartTest(VorStartGrundlage):
         self.assertEqual(code, rp.NICHT_FREI)
         self.assertIn('ignoriert SIGHUP nicht', zeilen[-1])
         self.assertNotIn('Startskript', zeilen[-1])
+        # mit nohup, aber in der Vordergrund-Prozessgruppe des Terminals
+        self.prozess(400, 'bash', '/w/tools/kartierung/start_raumfahrt.sh', '--steht-still',
+                     ppid=300, terminal=34816, vordergrund=400, sigign='0000000000000001')
+        code, zeilen = self.vor_start(antrieb=True)
+        self.assertEqual(code, rp.NICHT_FREI)
+        self.assertIn('der Start läuft im Vordergrund eines Terminals', zeilen[-1])
+        self.assertNotIn('ignoriert SIGHUP nicht', zeilen[-1])
+        self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)  # ohne Antrieb egal
+        # im Hintergrund mit nohup: frei
+        self.prozess(400, 'bash', '/w/tools/kartierung/start_raumfahrt.sh', '--steht-still',
+                     ppid=300, terminal=34816, vordergrund=300, sigign='0000000000000001')
+        self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
+
+    def test_mit_antrieb_ohne_start_pid_nicht_frei(self):
+        code, zeilen = self.vor_start(antrieb=True, start_pid=None)
+        self.assertEqual(code, rp.NICHT_FREI)
+        self.assertIn('Terminal: nicht geprüft (ohne --start-pid)', zeilen)
+        self.assertIn('Terminal des Starts nicht geprüft (--start-pid fehlt)', zeilen[-1])
+        self.assertEqual(self.vor_start(antrieb=False, start_pid=None)[0], rp.FREI)
 
     def test_netz_nicht_frei(self):
         faelle = (
@@ -731,7 +1401,11 @@ class VorStartTest(VorStartGrundlage):
             ({'/cmd_vel': ([], ['base_hardware'])}, [], 'auf /cmd_vel ist schon jemand: '
                                                         'base_hardware'),
             ({'/cmd_vel_nav_raw': (['_ros2cli_42'], [])}, [], 'auf /cmd_vel_nav_raw ist schon'),
+            ({'/cmd_vel_nav_raw': (['raumauftrag_1'], [])}, [],
+             'auf /cmd_vel_nav_raw ist schon jemand: raumauftrag_1'),
             ({rp.RAUMBEFEHL: (['_ros2cli_7'], [])}, [], f'{rp.RAUMBEFEHL} sendet schon'),
+            ({rp.RAUMBEFEHL: (['raumauftrag_1'], [])}, [],
+             f'{rp.RAUMBEFEHL} sendet schon: raumauftrag_1'),
             ({rp.NOTAUS: (['safety_monitor'], [])}, [], f'{rp.NOTAUS} sendet schon'),
             ({rp.WIEDERGEFUNDEN: (['localization_guard'], [])}, [],
              f'{rp.WIEDERGEFUNDEN} sendet schon'),
@@ -747,9 +1421,10 @@ class VorStartTest(VorStartGrundlage):
                 code, zeilen = self.vor_start(graph=graph)
                 self.assertEqual(code, rp.NICHT_FREI)
                 self.assertIn(erwartet, zeilen[-1])
-        # mitlesende Werkzeuge auf /cmd_vel sind erlaubt
+        # mitlesende Werkzeuge auf /cmd_vel sind erlaubt, auch ein beobachtender Raumauftrag
         code, _ = self.vor_start(graph=lambda s: {'endpunkte': {'/cmd_vel': (
-            [], ['_ros2cli_3', 'kartiersitzung_zustand_ab'])}, 'knoten': []})
+            [], ['_ros2cli_3', 'kartiersitzung_zustand_ab', 'raumauftrag_ab12cd34'])},
+            'knoten': ['raumauftrag_ab12cd34']})
         self.assertEqual(code, rp.FREI)
 
     def test_netz_nicht_pruefbar_ist_nicht_frei(self):
@@ -778,6 +1453,7 @@ class VorStartTest(VorStartGrundlage):
         with mock.patch.object(rp, '_paketpraefix_finder', return_value=None):
             fehlen, fehler = rp.fehlende_pakete(('a', 'b'))
             self.assertEqual(rp.installierte_vergleiche(), [])
+            self.assertEqual(rp.nav2_profil(), rp.NAV2_PROFIL)
         self.assertEqual(fehlen, ['a', 'b'])
         self.assertIn('ament_index_python fehlt', fehler)
         befund = {'pakete_fehlen': fehlen, 'pakete_fehler': fehler, 'geraete': [],
@@ -789,6 +1465,14 @@ class VorStartTest(VorStartGrundlage):
         # mit einem Finder: was er nicht kennt, fehlt
         self.assertEqual(rp.fehlende_pakete(('a', 'b'), finder=lambda p: p == 'a' and '/x'),
                          (['b'], None))
+
+    def test_nav2_profil_des_geladenen_pakets(self):
+        praefix = self.tmp / 'install' / 'robot_navigation'
+        ziel = praefix / 'share' / 'robot_navigation' / 'config' / 'nav2_params_real.yaml'
+        self.assertEqual(rp.nav2_profil(lambda paket: str(praefix)), rp.NAV2_PROFIL)
+        ziel.parent.mkdir(parents=True)
+        ziel.write_text('x: 1\n')
+        self.assertEqual(rp.nav2_profil(lambda paket: str(praefix)), ziel)
 
     def test_vergleich_mit_der_geladenen_umgebung(self):
         # Präfix = dieser Stand mit share/… und lib/python3.x/site-packages/… nachgebaut
@@ -852,7 +1536,8 @@ class StartskriptTest(unittest.TestCase):
         werkzeuge.mkdir(parents=True)
         self.skript = werkzeuge / 'start_raumfahrt.sh'
         self.skript.write_bytes((HIER / 'start_raumfahrt.sh').read_bytes())
-        self.start = self.tmp / 'stand' / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt.launch.py'
+        self.start = (self.tmp / 'stand' / 'src' / 'robot_bringup' / 'launch'
+                      / 'raumfahrt.launch.py')
         self.start.parent.mkdir(parents=True)
         self.start.write_text('# leer\n')
         (self.tmp / 'karte.yaml').write_text('image: map.pgm\n')
@@ -869,7 +1554,6 @@ class StartskriptTest(unittest.TestCase):
             'case "$*" in\n'
             '  *karte_ansehen_pruefen.py*) echo "Fassung: geprüft"; '
             'echo "KARTE $ATTRAPPE/karte.yaml"; exit "${KARTE_RC:-0}" ;;\n'
-            '  *--neueste-fassung*) echo "wohnung/20261207T140133130753Z-2a35c5c2672e"; exit 0 ;;\n'
             '  *--vor-start*) touch "$ATTRAPPE/vor_start_laeuft"; sleep "${VOR_START_S:-0}"; '
             'echo "VOR DEM START: frei"; exit "${VOR_START_RC:-0}" ;;\n'
             'esac\nexit 3\n')
@@ -895,7 +1579,8 @@ class StartskriptTest(unittest.TestCase):
         return datei.read_text().splitlines() if datei.exists() else []
 
     def test_pid_zeile_und_vorgabe_ohne_antrieb(self):
-        lauf = subprocess.Popen(['bash', str(self.skript), '--steht-still'],
+        lauf = subprocess.Popen(['bash', str(self.skript), '--steht-still', '--fassung',
+                                 'wohnung/v1'],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, env=self.umgebung)
         ausgabe, fehler = lauf.communicate(timeout=60)
@@ -910,12 +1595,13 @@ class StartskriptTest(unittest.TestCase):
             f'launch {self.start} karte:={self.tmp / "karte.yaml"} antrieb:=false '
             'stillstand_bestaetigt:=true'])
         aufrufe = self.python_aufrufe()
-        self.assertTrue(aufrufe[0].endswith('raumfahrt_pruefen.py --neueste-fassung'))
-        self.assertTrue(aufrufe[1].endswith('karte_ansehen_pruefen.py '
-                                            'wohnung/20261207T140133130753Z-2a35c5c2672e'))
-        self.assertRegex(aufrufe[2], r'raumfahrt_pruefen\.py --vor-start --start-pid \d+$')
+        self.assertEqual(len(aufrufe), 2)                  # nie eine stille neueste Fassung
+        self.assertTrue(aufrufe[0].endswith('karte_ansehen_pruefen.py wohnung/v1'))
+        self.assertRegex(aufrufe[1], r'raumfahrt_pruefen\.py --vor-start --start-pid \d+$')
         self.assertNotIn('WARNUNG', ausgabe)
         self.assertIn('OHNE Antrieb', ausgabe)
+        self.assertIn("'python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb'",
+                      ausgabe)
 
     def test_mit_antrieb_warnung_und_vorpruefung_mit_antrieb(self):
         lauf = self.starte('--antrieb', '--steht-still', '--fassung', 'wohnung/v1')
@@ -924,6 +1610,8 @@ class StartskriptTest(unittest.TestCase):
         self.assertIn('docs/handkartierung/AUFTRAG.md', lauf.stdout)
         self.assertIn('festgehaltene Freigabe', lauf.stdout)
         self.assertIn('MIT Antrieb', lauf.stdout)
+        self.assertIn("'python3 tools/kartierung/raumfahrt_pruefen.py --zustand --antrieb'",
+                      lauf.stdout)
         self.assertEqual(self.gestartet(), [
             f'launch {self.start} karte:={self.tmp / "karte.yaml"} antrieb:=true '
             'stillstand_bestaetigt:=true'])
@@ -932,13 +1620,23 @@ class StartskriptTest(unittest.TestCase):
         self.assertTrue(aufrufe[0].endswith('karte_ansehen_pruefen.py wohnung/v1'))
         self.assertRegex(aufrufe[1], r'--vor-start --start-pid \d+ --antrieb$')
 
+    def test_ohne_fassung_startet_nichts(self):
+        for argumente in (('--steht-still',), ('--steht-still', '--antrieb'),
+                          ('--steht-still', '--log', str(self.tmp / 'x.log'))):
+            with self.subTest(argumente=argumente):
+                lauf = self.starte(*argumente)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn('--fassung AUSWAHL fehlt', lauf.stderr)
+        self.assertEqual(self.gestartet(), [])
+        self.assertEqual(self.python_aufrufe(), [])
+
     def test_protokolldatei(self):
         log = self.tmp / 'raumfahrt.log'
-        lauf = self.starte('--steht-still', '--log', str(log))
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--log', str(log))
         self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
         self.assertEqual(log.read_text(), 'ros2 launch läuft\n')
         self.assertNotIn('ros2 launch läuft', lauf.stdout)
-        self.assertEqual(self.starte('--steht-still', '--log',
+        self.assertEqual(self.starte('--steht-still', '--fassung', 'wohnung/v1', '--log',
                                      str(self.tmp / 'fehlt' / 'x.log')).returncode, 3)
         self.assertEqual(len(self.gestartet()), 1)
 
@@ -959,13 +1657,14 @@ class StartskriptTest(unittest.TestCase):
                           ('--steht-still', '--fassung'),
                           ('--steht-still', '--fassung', '--antrieb'),
                           ('--steht-still', '--log', '--antrieb'),
-                          ('--steht-still', '--fassung', 'a', '--fassung', 'b')):
+                          ('--steht-still', '--fassung', 'a', '--fassung', 'b'),
+                          ('--steht-still', '--fassung', 'a', 'antrieb:=true')):
             with self.subTest(argumente=argumente):
                 lauf = self.starte(*argumente)
                 self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
         self.assertEqual(self.gestartet(), [])
         for antrieb in ((), ('--antrieb',)):
-            self.starte('--steht-still', *antrieb)
+            self.starte('--steht-still', '--fassung', 'wohnung/v1', *antrieb)
         self.assertEqual(len(self.gestartet()), 2)
         for zeile, antrieb in zip(self.gestartet(), ('false', 'true')):
             self.assertNotIn('zusatz', zeile)
@@ -975,19 +1674,32 @@ class StartskriptTest(unittest.TestCase):
                                                  'stillstand_bestaetigt:=true'])
 
     def test_vorpruefung_oder_karte_nicht_frei_startet_nichts(self):
-        lauf = self.starte('--steht-still', VOR_START_RC='2')
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', VOR_START_RC='2')
         self.assertEqual(lauf.returncode, 2)
-        lauf = self.starte('--steht-still', KARTE_RC='1')
+        self.assertNotIn('Vorprüfung fehlgeschlagen', lauf.stderr)
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', KARTE_RC='1')
         self.assertEqual(lauf.returncode, 1)
         self.assertFalse(any('--vor-start' in a for a in self.python_aufrufe()[-1:]))
         self.start.unlink()
-        lauf = self.starte('--steht-still')
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1')
         self.assertEqual(lauf.returncode, 3)
         self.assertIn('Startdatei fehlt', lauf.stderr)
         self.assertEqual(self.gestartet(), [])
 
+    def test_absturz_der_vorpruefung_endet_mit_3(self):
+        for rueckgabe in ('1', '3', '139'):
+            with self.subTest(rueckgabe=rueckgabe):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--antrieb',
+                                   VOR_START_RC=rueckgabe)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn(f'ABBRUCH: Vorprüfung fehlgeschlagen (Rückgabe {rueckgabe}); '
+                              'nichts gestartet.', lauf.stderr)
+                self.assertNotIn('PID ', lauf.stdout)
+        self.assertEqual(self.gestartet(), [])
+
     def test_sigint_vor_dem_start_startet_nichts(self):
-        lauf = subprocess.Popen(['bash', str(self.skript), '--steht-still'],
+        lauf = subprocess.Popen(['bash', str(self.skript), '--steht-still', '--fassung',
+                                 'wohnung/v1'],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True,
                                 env=dict(self.umgebung, VOR_START_S='1.5'))
@@ -1006,7 +1718,8 @@ class StartskriptTest(unittest.TestCase):
     def test_hilfe(self):
         lauf = self.starte('-h')
         self.assertEqual(lauf.returncode, 0)
-        for teil in ('--steht-still', '--antrieb', '--fassung', 'AUFTRAG.md', 'SIGINT'):
+        for teil in ('--steht-still', '--antrieb', '--fassung', 'AUFTRAG.md', 'SIGINT',
+                     '--zustand --ohne-antrieb', 'Pflicht'):
             self.assertIn(teil, lauf.stdout)
         self.assertEqual(self.gestartet(), [])
 
@@ -1015,6 +1728,7 @@ class StartskriptTest(unittest.TestCase):
                                         ).returncode, 0)
         self.assertEqual(subprocess.run([sys.executable, '-m', 'py_compile',
                                          str(HIER / 'raumfahrt_pruefen.py')]).returncode, 0)
+        self.assertNotIn('--neueste-fassung', (HIER / 'start_raumfahrt.sh').read_text())
 
 
 # ---------------------------------------------------------------------------
@@ -1022,7 +1736,7 @@ class StartskriptTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 GESPIELTER_START = r"""
-import json, math, sys
+import json, math, sys, time
 import rclpy
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
@@ -1046,8 +1760,9 @@ def neu(name, **parameter):
         n.declare_parameter(k, v)
     alle.append(n)
     return n
-def lebenszyklus(n):
+def lebenszyklus(n, warten=0.0):
     def antwort(_anfrage, r):
+        time.sleep(warten)          # langsamer Dienst: die Raten zählen trotzdem nur im Fenster
         r.current_state.id = 3
         r.current_state.label = 'active'
         return r
@@ -1058,6 +1773,9 @@ def periodisch(n, typ, thema, erzeugen, hz, qos=10):
     pub.publish(erzeugen())
 def nichts(_m):
     pass
+def protokoll(text):
+    with open(d['protokoll'], 'a', encoding='utf-8') as f:
+        f.write(text + '\n')
 
 if antrieb:
     neu('base_hardware').create_subscription(Twist, '/cmd_vel', nichts, 10)
@@ -1069,8 +1787,7 @@ tor = neu('cmd_vel_mission_gate', require_localization=True, allow_localization_
           require_hwt601_fusion=True, hwt_development_contract=False,
           allow_explore_mission=False, allow_stage3_motion_diagnostic=False,
           hwt601_active_drive=antrieb)
-periodisch(tor, String, '/fusion/hwt601/status_json', lambda: String(data=json.dumps(
-    {'hwt_motion_ready': True, 'reason': 'raw_sources_ready', 'active_drive': antrieb})), 5)
+periodisch(tor, String, '/fusion/hwt601/status_json', lambda: String(data=d['hwt']), 5)
 tor.create_publisher(Twist, '/cmd_vel_nav', 10)
 tor.create_subscription(Twist, '/cmd_vel_nav_raw', nichts, 10)
 tor.create_subscription(Bool, '/safety/estop', nichts, fest)
@@ -1078,9 +1795,26 @@ waechter = neu('localization_guard')
 periodisch(waechter, Bool, '/localization/ready', lambda: Bool(data=True), 5)
 periodisch(waechter, String, '/localization/status_json', lambda: String(data=json.dumps(
     {'state': 'localized', 'global_initialization': 'completed', 'reasons': []})), 5, fest)
+zustand = {'gebunden': not d['unbestaetigt']}
 speicher = neu('robot_map_manager')
-periodisch(speicher, String, '/robot_map_manager/status_json',
-           lambda: String(data=d['kartenstatus']), 2, fest)
+karten_pub = speicher.create_publisher(String, '/robot_map_manager/status_json', fest)
+def kartenstatus(extra=None):
+    daten = json.loads(d['kartenstatus'])
+    daten.update(extra or {})
+    karten_pub.publish(String(data=json.dumps(daten)))
+speicher.create_timer(0.5, kartenstatus)
+kartenstatus()
+def kartenbefehl(m):
+    protokoll(m.data)
+    befehl = json.loads(m.data)
+    if befehl.get('command') == 'list':
+        # wie robot_map_manager: Antwort mit request_id; der Raumspeicher bindet danach
+        kartenstatus({'event': 'list_result', 'command': 'list',
+                      'request_id': befehl.get('request_id'), 'last_operation': 'list',
+                      'maps': [{'name': 'wohnung', 'version': 'v1',
+                                'fingerprint': d['fp']}]})
+        zustand['gebunden'] = True
+speicher.create_subscription(String, '/robot_map_manager/command_json', kartenbefehl, 10)
 def lage():
     p = PoseStamped()
     p.header.frame_id = 'map'
@@ -1089,11 +1823,13 @@ def lage():
     return p
 periodisch(speicher, PoseStamped, '/robot_map_manager/robot_pose', lage, 5)
 periodisch(neu('semantic_map_manager'), String, '/semantic_map/status_json',
-           lambda: String(data=d['raumstatus']), 2, fest)
+           lambda: String(data=d['raumstatus'] if zustand['gebunden']
+                          else d['raumstatus_offen']), 2, fest)
 k = d['karte']
 gitter = OccupancyGrid()
 gitter.header.frame_id = 'map'
-gitter.info.width, gitter.info.height, gitter.info.resolution = k['breite'], k['hoehe'], k['raster']
+gitter.info.width, gitter.info.height = k['breite'], k['hoehe']
+gitter.info.resolution = k['raster']
 gitter.info.origin.position.x, gitter.info.origin.position.y = k['ursprung'][0], k['ursprung'][1]
 gitter.info.origin.orientation.w = 1.0
 gitter.data = k['daten']
@@ -1104,17 +1840,20 @@ wache.create_subscription(Bool, '/safety/estop_request', nichts, 10)
 mission = neu('mission_manager')
 periodisch(mission, String, '/mission_manager/status_json', lambda: String(data=json.dumps(
     {'state': 'idle', 'phase': 'bereit', 'message': 'Bereit',
-     'go_to_room_execution': 'nav2_explicit_opt_in'})), 5, fest)
+     'go_to_room_execution': 'nav2_explicit_opt_in',
+     'semantic_map': {'available': True, 'map_fingerprint': d['fp']}})), 5, fest)
 mission.create_subscription(Bool, '/safety/estop', nichts, fest)
 neu('rosbridge_websocket', **d['app_parameter'])
 monitor = neu('collision_monitor', **{
     'observation_sources': ['laser'], 'laser.topic': '/scan_normiert',
     'StopVorne.points': [0.43, 0.25, 0.43, -0.25, 0.31, -0.25, 0.31, 0.25],
-    'StopVorne.max_points': 3})
+    'StopVorne.max_points': 3, 'polygons': ['StopVorne'], 'StopVorne.action_type': 'stop',
+    'cmd_vel_in_topic': 'cmd_vel_smoothed', 'cmd_vel_out_topic': 'cmd_vel'})
 lebenszyklus(monitor)
 monitor.create_publisher(Twist, '/cmd_vel', 10)
 monitor.create_subscription(Twist, '/cmd_vel_smoothed', nichts, 10)
-for name in ('amcl', 'planner_server', 'bt_navigator'):
+lebenszyklus(neu('amcl'), warten=1.0)
+for name in ('planner_server', 'bt_navigator'):
     lebenszyklus(neu(name))
 regler = neu('controller_server')
 lebenszyklus(regler)
@@ -1145,7 +1884,7 @@ tf.header.frame_id, tf.child_frame_id = 'base_link', 'laser_frame'
  tf.transform.rotation.w) = d['laser_tf'][1]
 statisch = neu('stl27l_static_tf')
 StaticTransformBroadcaster(statisch).sendTransform(tf)
-ausfuehren = MultiThreadedExecutor()
+ausfuehren = MultiThreadedExecutor(num_threads=8)
 for n in alle:
     ausfuehren.add_node(n)
 open(d['bereit'], 'w').close()
@@ -1180,6 +1919,7 @@ class MitRosTest(unittest.TestCase):
         self.umgebung = dict(os.environ, ROS_DOMAIN_ID=domaene, ROS_LOCALHOST_ONLY='1',
                              ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
         self.start = None
+        self.protokoll_datei = self.tmp / 'befehle.txt'
 
     def tearDown(self):
         if self.start is not None and self.start.poll() is None:
@@ -1190,12 +1930,25 @@ class MitRosTest(unittest.TestCase):
                 pass                                       # kein zweites Signal; Test meldet es
         self._tmp.cleanup()
 
-    def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0):
+    def befehle(self):
+        if not self.protokoll_datei.exists():
+            return []
+        return [json.loads(z) for z in self.protokoll_datei.read_text().splitlines()]
+
+    def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
+        k = karte()
+        # Fingerabdruck der gespielten Karte genau so, wie das Werkzeug ihn aus /map rechnet
+        fp = rp.karte_aus_nachricht(kartennachricht(k))['fingerprint']
+        self.assertIsNotNone(fp)
         daten = {'antrieb': antrieb, 'notaus': notaus, 'bereit': str(bereit), 'lage': LAGE,
-                 'kartenstatus': kartenstatus(), 'raumstatus': raumstatus(), 'karte': karte(),
+                 'kartenstatus': kartenstatus(fingerprint=fp),
+                 'raumstatus': raumstatus(fingerprint=fp, beobachtet=fp),
+                 'raumstatus_offen': raumstatus_unbestaetigt(beobachtet=fp),
+                 'unbestaetigt': unbestaetigt, 'fp': fp, 'karte': dict(k, fingerprint=None),
+                 'hwt': json.dumps(hwt_status(antrieb)), 'protokoll': str(self.protokoll_datei),
                  'scan': s, 'laser_tf': LASER_TF,
                  'app_parameter': gute_beobachtung()['app_parameter']}
         protokoll = self.tmp / 'gespielt.log'
@@ -1219,18 +1972,26 @@ class MitRosTest(unittest.TestCase):
     def werkzeug(self, *argumente):
         lauf = subprocess.run([sys.executable, str(HIER / 'raumfahrt_pruefen.py'), *argumente],
                               env=self.umgebung, stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, timeout=90)
+                              text=True, timeout=120)
         ohne_koordinaten(self, lauf.stdout)
         return lauf
 
     def test_bereit_ohne_antrieb_und_vor_start_nicht_frei(self):
         self.starte_gespielt()
-        lauf = self.werkzeug('--zustand', '--timeout', '2')
+        lauf = self.werkzeug('--zustand', '--timeout', '2', '--ohne-antrieb')
         zeilen = lauf.stdout.splitlines()
         self.assertEqual(zeilen[-1], 'BEREIT (ohne Antrieb)', lauf.stdout + lauf.stderr)
         self.assertEqual(lauf.returncode, 0)
         self.assertIn('Raumfahrt möglich nach: Labor', zeilen)
         self.assertIn('Laserpunkte im Haltebereich: 0 (der Monitor hält ab 4)', zeilen)
+        self.assertIn('Startplatz: Freiraum auf der Karte 1,63 m – genug', zeilen)
+        self.assertNotIn('Bindung angestoßen', lauf.stdout)        # schon gebunden
+        self.assertEqual(self.befehle(), [])
+        # Raten nur im Sammelfenster (amcl antwortet erst nach 1 s; /odom mit 30 je s)
+        rate = re.search(r'Odometrie /odom: (\d+),(\d) je Sekunde', lauf.stdout)
+        self.assertIsNotNone(rate, lauf.stdout)
+        self.assertLess(float(f'{rate.group(1)}.{rate.group(2)}'), 38.0, lauf.stdout)
+        self.assertGreater(float(f'{rate.group(1)}.{rate.group(2)}'), 20.0, lauf.stdout)
         lauf = self.werkzeug('--vor-start', '--sekunden', '2')
         self.assertEqual(lauf.returncode, rp.NICHT_FREI)
         letzte = lauf.stdout.splitlines()[-1]
@@ -1244,6 +2005,26 @@ class MitRosTest(unittest.TestCase):
         self.assertIn('verlangt mit Antrieb, es läuft ohne Antrieb', lauf.stdout)
         self.stoppe_gespielt()
 
+    def test_fehlende_bindung_genau_ein_list(self):
+        self.starte_gespielt(unbestaetigt=True)
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5')
+        zeilen = lauf.stdout.splitlines()
+        self.assertIn('Bindung angestoßen (list an den Kartenspeicher)', zeilen,
+                      lauf.stdout + lauf.stderr)
+        self.assertIn('Kartenspeicher: Antwort list (ok)', zeilen)
+        self.assertEqual(zeilen[-1], 'BEREIT (ohne Antrieb)', lauf.stdout + lauf.stderr)
+        befehle = self.befehle()
+        self.assertEqual(len(befehle), 1, befehle)
+        self.assertEqual(befehle[0]['command'], 'list')
+        self.assertEqual(set(befehle[0]), {'command', 'request_id'})
+        self.assertTrue(befehle[0]['request_id'].startswith('raumfahrt-pruefen-'))
+        # gebunden: kein weiteres list
+        lauf = self.werkzeug('--zustand', '--timeout', '1')
+        self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (ohne Antrieb)')
+        self.assertNotIn('Bindung angestoßen', lauf.stdout)
+        self.assertEqual(len(self.befehle()), 1)
+        self.stoppe_gespielt()
+
     def test_notaus_und_hindernis_und_antrieb(self):
         self.starte_gespielt(notaus=True, hindernis=6)
         lauf = self.werkzeug('--zustand', '--timeout', '1.5')
@@ -1251,6 +2032,7 @@ class MitRosTest(unittest.TestCase):
         self.assertEqual(lauf.returncode, rp.NICHT_BEREIT)
         self.assertIn('NOT-AUS aktiv', letzte)
         self.assertIn('6 Laserpunkte im Haltebereich', letzte)
+        self.assertIn('6 Laserpunkte im Drehbereich', letzte)
         self.stoppe_gespielt()
         self.starte_gespielt(antrieb=True)
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')

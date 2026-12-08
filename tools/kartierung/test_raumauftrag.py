@@ -1,27 +1,32 @@
 #!/usr/bin/env python3
 """Tests für raumauftrag.py (Stufe K-6b).
 
-Ohne ROS: Regeln vor dem Senden, Raumsuche (Umlaute, Leerzeichen am Rand),
-genau ein Auftrag, Zählung der Fahrbefehle, Antwort des mission_manager,
-Rückgaben und keine Koordinaten in der Ausgabe. Gespielt werden Uhr,
-Meldungen und ein einfacher mission_manager.
+Ohne ROS: Regeln vor dem Senden (auch der Freiraum von 0,60 m am Fahrziel
+auf der Karte, gleiche Regel und Rechnung wie raumfahrt_pruefen.py),
+Raumsuche (Umlaute, Leerzeichen am Rand), genau ein Auftrag, Zählung der
+Fahrbefehle, Antwort des mission_manager, Rückgaben und keine Koordinaten in
+der Ausgabe. Gespielt werden Uhr, Meldungen, Karte und ein einfacher
+mission_manager.
 
 Mit ROS nur mit ``RAUMAUFTRAG_ROS_TEST=1`` in einer eigenen, leeren Domäne
 (``RAUMAUFTRAG_TEST_DOMAENE``, Vorgabe 83, nur lokal): gespielter
 mission_manager in einem eigenen Prozess, echtes Werkzeug dagegen. Hier so
 gelaufen:
-``RAUMAUFTRAG_ROS_TEST=1 unshare --pid --fork --mount-proc python3 -m pytest
-tools/kartierung/test_raumauftrag.py``. Nie in der Domäne eines laufenden
-Amadeus: Der gespielte Start bricht ab, wenn die Domäne nicht leer ist.
+``RAUMAUFTRAG_ROS_TEST=1 RAUMAUFTRAG_TEST_DOMAENE=92 unshare --pid --fork
+--mount-proc python3 -m pytest tools/kartierung/test_raumauftrag.py``. Nie in
+der Domäne eines laufenden Amadeus: Der gespielte Start bricht ab, wenn die
+Domäne nicht leer ist.
 """
 from __future__ import annotations
 
+from array import array
 import json
 import math
 import os
 from pathlib import Path
 import re
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -29,6 +34,7 @@ import time
 from types import SimpleNamespace
 import unicodedata
 import unittest
+from unittest import mock
 
 HIER = Path(__file__).resolve().parent
 REPO = HIER.parents[1]
@@ -37,6 +43,7 @@ for _pfad in (HIER, REPO / 'src' / 'mission_manager'):
         sys.path.insert(0, str(_pfad))
 
 import raumauftrag as ra  # noqa: E402
+import raumfahrt_pruefen as rp  # noqa: E402
 from mission_manager.command_payload import decode_command_payload  # noqa: E402
 from mission_manager.semantic_room_goal import (  # noqa: E402
     decode_semantic_map_status, resolve_room_goal)
@@ -46,6 +53,7 @@ FP = 'ab12' * 16
 KOORDINATEN = ('1.137', '0.523', '4.561', '2.749', '3.217', '1.893', '5.137', '7.561',
                '6.311', '1.402', '0.731')
 KUECHE = '{"type":"go_to_room","room":"Küche","room_id":"kueche"}'
+KUECHE_ZIEL = (3.217, 1.893)
 
 
 def polygon(x0, y0, x1, y1):
@@ -71,6 +79,37 @@ def raumstatus(raeume=None, ok=True, editable=True, fingerprint=FP, revision=3):
         'map_ref': {'fingerprint': fingerprint, 'frame_id': 'map'}, 'revision': revision,
         'rooms': RAEUME if raeume is None else raeume, 'editable': editable}},
         ensure_ascii=False)
+
+
+def karte(wand_abstand=None, fingerprint=FP, breite=160, hoehe=70):
+    """8 m × 3,5 m bei 5 cm, Rand belegt, innen frei (Fahrziele mit genug Freiraum).
+
+    ``wand_abstand``: eine Wand (Spalte 76) genau so weit rechts vom Küchenziel;
+    dafür wird der Ursprung verschoben.
+    """
+    raster, spalte_wand = 0.05, 76
+    daten = []
+    for zeile in range(hoehe):
+        for spalte in range(breite):
+            rand = zeile in (0, hoehe - 1) or spalte in (0, breite - 1)
+            wand = wand_abstand is not None and spalte == spalte_wand
+            daten.append(100 if rand or wand else 0)
+    ox = 0.0 if wand_abstand is None else KUECHE_ZIEL[0] + wand_abstand - spalte_wand * raster
+    return {'breite': breite, 'hoehe': hoehe, 'raster': raster, 'ursprung': (ox, 0.0, 0.0),
+            'daten': daten, 'rahmen': 'map', 'fingerprint': fingerprint}
+
+
+def kartennachricht(k):
+    """Karte als nav_msgs/OccupancyGrid-Ersatz (Rasterweite als float32 wie in ROS)."""
+    raster = struct.unpack('f', struct.pack('f', k['raster']))[0]
+    return SimpleNamespace(
+        header=SimpleNamespace(frame_id='map'),
+        info=SimpleNamespace(width=k['breite'], height=k['hoehe'], resolution=raster,
+                             origin=SimpleNamespace(
+                                 position=SimpleNamespace(x=k['ursprung'][0],
+                                                          y=k['ursprung'][1], z=0.0),
+                                 orientation=SimpleNamespace(x=0.0, y=0.0, z=0.0, w=1.0))),
+        data=array('b', k['daten']))
 
 
 def snapshot(raeume=None):
@@ -101,7 +140,8 @@ def gute_lage(jetzt=100.0, **aenderung):
                    notaus=(jetzt - 0.1, False), wiederfinden=(jetzt - 0.1, True),
                    auftrag_empfaenger=('mission_manager',), auftrag_verbunden=1,
                    cmd_vel_empfaenger=(),
-                   knoten=('mission_manager', 'safety_monitor', ra.LESER_KNOTEN))
+                   knoten=('mission_manager', 'safety_monitor', ra.LESER_KNOTEN),
+                   karte=(jetzt - 30.0, karte()))
     for name, wert in aenderung.items():
         setattr(lage, name, wert)
     return lage
@@ -221,10 +261,68 @@ class RegelnTest(unittest.TestCase):
         self.assertEqual(p.raum.room_id, 'kueche')
         self.assertIn('Raum: „Küche“ (ID kueche), Fahrziel gesetzt (erkannt aus „küche“ '
                       'über den Namen)', p.zeilen)
+        self.assertIn('Fahrziel: Freiraum 1,56 m auf der Karte (mindestens 0,60 m) – genug',
+                      p.zeilen)
         self.assertTrue(any(z.startswith('Raumspeicher: 3 Räume') for z in p.zeilen))
         self.assertIn('Antrieb: aus (nur der Leser der Radsensoren läuft); Empfänger /cmd_vel: 0',
                       p.zeilen)
         ohne_koordinaten(self, p.zeilen)
+
+    def test_freiraum_wie_raumfahrt_pruefen(self):
+        """Dieselbe Grenze und dieselbe Rechnung wie raumfahrt_pruefen.py (und die App)."""
+        self.assertEqual(ra.FREIRAUM_M, 0.60)
+        self.assertIs(ra.FREIRAUM_M, rp.FREIRAUM_M)
+        self.assertIs(ra.freiraum_m, rp.freiraum_m)
+        self.assertIs(ra.freiraum_genug, rp.freiraum_genug)
+        self.assertIs(ra.karte_aus_nachricht, rp.karte_aus_nachricht)
+        self.assertEqual(ra.zentimeter(ra.FREIRAUM_M), '60 cm')
+
+    def test_fahrziel_060_genug_059_zu_eng(self):
+        for abstand, frei in ((0.60, True), (0.59, False), (0.45, False)):
+            with self.subTest(abstand=abstand):
+                k = karte(wand_abstand=abstand)
+                self.assertAlmostEqual(ra.freiraum_m(k, *KUECHE_ZIEL), abstand)
+                p = self.pruefe(karte=(99.0, k))
+                ohne_koordinaten(self, p.zeilen + p.gruende + p.fehlt)
+                if frei:
+                    self.assertFrei(p)
+                    self.assertIn(f'Fahrziel: Freiraum {ra.zahl(abstand, 2)} m auf der Karte '
+                                  '(mindestens 0,60 m) – genug', p.zeilen)
+                else:
+                    self.assertGrund(p, 'Fahrziel zu eng (mindestens 60 cm frei) – in der App '
+                                        'neu setzen')
+                    self.assertIn(f'Fahrziel: Freiraum {ra.zahl(abstand, 2)} m auf der Karte '
+                                  '(mindestens 0,60 m) – zu eng', p.zeilen)
+
+    def test_fahrziel_ohne_passende_karte(self):
+        self.assertFehlt(self.pruefe(karte=None), 'keine Karte /map')
+        self.assertFehlt(self.pruefe(karte=(99.0, karte(fingerprint='cd34' * 16))),
+                         'Karte /map und Raumspeicher nennen verschiedene Karten')
+        self.assertFehlt(self.pruefe(karte=(99.0, karte(fingerprint=None))),
+                         'Karte /map nicht lesbar')
+        self.assertGrund(self.pruefe(karte=(99.0, karte(breite=40))),
+                         'Fahrziel liegt außerhalb der Karte – in der App neu setzen')
+        # ohne Fahrziel oder unbekannter Raum: die Karte spielt keine Rolle
+        self.assertGrund(self.pruefe('Bad', karte=None), 'hat noch kein Fahrziel')
+
+    def test_freiraum_wird_je_karte_und_ziel_einmal_gerechnet(self):
+        lage = gute_lage()
+        with mock.patch.object(ra, 'freiraum_m', wraps=rp.freiraum_m) as rechnung:
+            for _ in range(5):
+                self.assertTrue(ra.pruefe_raumauftrag(lage, 'Küche', 100.0).frei)
+        self.assertEqual(rechnung.call_count, 1)
+
+    def test_ohne_freiraumpruefung_kein_auftrag(self):
+        with mock.patch.object(ra, '_rp', None), \
+                mock.patch.object(ra, '_RP_FEHLER', 'ImportError: kaputt'):
+            self.assertGrund(self.pruefe(), 'Freiraumprüfung nicht verfügbar')
+
+    def test_karte_aus_der_nachricht(self):
+        k = karte()
+        ergebnis = ra.karte_aus_nachricht(kartennachricht(k))
+        self.assertRegex(ergebnis['fingerprint'], r'^[0-9a-f]{64}$')
+        # Rasterweite als float32 wie in ROS: auf 1e-5 m gleich
+        self.assertAlmostEqual(ra.freiraum_m(ergebnis, *KUECHE_ZIEL), 1.557, places=5)
 
     def test_raum_ohne_fahrziel_oder_unbekannt(self):
         self.assertGrund(self.pruefe('Bad'), 'Raum „Bad“ hat noch kein Fahrziel')
@@ -459,11 +557,11 @@ class BeobachtungTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class Spiel:
-    """Uhr, Meldungen (alle 0,2 s) und ein einfacher mission_manager, ohne ROS."""
+    """Uhr, Meldungen (alle 0,2 s), Karte und ein einfacher mission_manager, ohne ROS."""
 
     def __init__(self, *, notaus=False, bereit=True, status=None, antwort='erfolg',
                  empfaenger=('mission_manager',), verbunden=1, knoten=None, cmd_vel=(),
-                 fahrzeit=3.0, notaus_nach=None, mit_status=True):
+                 fahrzeit=3.0, notaus_nach=None, mit_status=True, karte_=None, ohne_karte=False):
         self.t = 1000.0
         self.zeilen: list[str] = []
         self.gesendet: list[str] = []
@@ -480,6 +578,8 @@ class Spiel:
         self.ereignisse: list = []
         self.takt = self.t
         self.ablauf = ra.Ablauf(lambda: self.t, self.zeilen.append, self.senden, self.drehen)
+        if not ohne_karte:                      # gehaltene Karte: kommt sofort
+            self.ablauf.karte(karte() if karte_ is None else karte_)
 
     # --- gespielter ROS-Teil ---
     def plane(self, nach, aktion):
@@ -638,6 +738,27 @@ class AblaufRaumTest(unittest.TestCase):
             self.assertEqual(spiel.gesendet, [], teil)
             self.assertIn(teil, spiel.zeilen[-1])
 
+    def test_fahrziel_zu_eng_nichts_gesendet(self):
+        spiel = Spiel(karte_=karte(wand_abstand=0.59))
+        self.assertEqual(self.lauf(spiel), ra.ABGELEHNT)
+        self.assertEqual(spiel.gesendet, [])
+        self.assertTrue(spiel.zeilen[-1].startswith('ABGELEHNT: Fahrziel zu eng (mindestens '
+                                                    '60 cm frei) – in der App neu setzen'),
+                        spiel.zeilen[-1])
+        self.assertIn('nichts gesendet (Rückgabe 2)', spiel.zeilen[-1])
+        self.assertLess(spiel.dauer(), 2.2)                  # sofort nach dem Zuhören
+        spiel = Spiel(karte_=karte(wand_abstand=0.60))
+        self.assertEqual(self.lauf(spiel), ra.ERFOLG, '\n'.join(spiel.zeilen))
+        self.assertEqual(spiel.gesendet, [KUECHE])
+
+    def test_ohne_karte_daten_fehlen(self):
+        spiel = Spiel(ohne_karte=True)
+        self.assertEqual(self.lauf(spiel), ra.ABGELEHNT)
+        self.assertEqual(spiel.gesendet, [])
+        self.assertTrue(spiel.zeilen[-1].startswith('DATEN FEHLEN: keine Karte /map'),
+                        spiel.zeilen[-1])
+        self.assertGreaterEqual(spiel.dauer(), ra.HOECHSTENS_WARTEN_S)
+
     def test_mission_manager_lehnt_ab(self):
         spiel = Spiel(antwort='ablehnen')
         self.assertEqual(self.lauf(spiel), ra.ABGELEHNT)
@@ -780,6 +901,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import OccupancyGrid
 from std_msgs.msg import Bool, String
 
 d = json.loads(sys.argv[1])
@@ -804,7 +926,8 @@ sf = rclpy.create_node('safety_monitor')
 lg = rclpy.create_node('localization_guard')
 leser = rclpy.create_node('hwt601_encoder_shadow_reader')
 cs = rclpy.create_node('controller_server')
-alle = [mm, sm, sf, lg, leser, cs]
+ks = rclpy.create_node('karte_ansehen_map_server')
+alle = [mm, sm, sf, lg, leser, cs, ks]
 status = {'state': 'idle', 'phase': 'bereit', 'message': 'Bereit', 'progress': 0.0,
           'active_command': {}, 'cancel_pending': False, 'last_rejection': '',
           'semantic_map': {'available': True, 'map_fingerprint': d['fp']},
@@ -850,6 +973,15 @@ def takt():
 mm.create_timer(0.1, takt)
 raum_pub.publish(String(data=d['raumstatus']))
 sm.create_timer(2.0, lambda: raum_pub.publish(String(data=d['raumstatus'])))
+k = d['karte']
+gitter = OccupancyGrid()
+gitter.header.frame_id = 'map'
+gitter.info.width, gitter.info.height = k['breite'], k['hoehe']
+gitter.info.resolution = k['raster']
+gitter.info.origin.position.x, gitter.info.origin.position.y = k['ursprung'][0], k['ursprung'][1]
+gitter.info.origin.orientation.w = 1.0
+gitter.data = k['daten']
+ks.create_publisher(OccupancyGrid, '/map', fest).publish(gitter)   # gehalten wie der Kartenserver
 ausfuehrer = SingleThreadedExecutor()
 for n in alle:
     ausfuehrer.add_node(n)
@@ -895,10 +1027,15 @@ class MitRosTest(unittest.TestCase):
                 pass                                       # kein zweites Signal
         self._tmp.cleanup()
 
-    def starte(self, notaus=False):
+    def starte(self, notaus=False, wand_abstand=None):
         bereit = self.tmp / 'bereit'
+        k = karte(wand_abstand=wand_abstand)
+        # Fingerabdruck der gespielten Karte genau so, wie das Werkzeug ihn aus /map rechnet
+        fp = ra.karte_aus_nachricht(kartennachricht(k))['fingerprint']
+        self.assertIsNotNone(fp)
         daten = {'notaus': notaus, 'bereit': str(bereit), 'protokoll': str(self.protokoll_datei),
-                 'raumstatus': raumstatus(), 'fp': FP}
+                 'raumstatus': raumstatus(fingerprint=fp), 'fp': fp,
+                 'karte': dict(k, fingerprint=None)}
         ausgabe = (self.tmp / 'gespielt.log').open('w')
         self.addCleanup(ausgabe.close)
         self.gespielt = subprocess.Popen([sys.executable, '-c', GESPIELT, json.dumps(daten)],
@@ -942,6 +1079,16 @@ class MitRosTest(unittest.TestCase):
         self.assertIn('Keine laufende Mission', lauf.stdout.splitlines()[-1])
         time.sleep(0.5)
         self.assertEqual(self.protokoll(), [KUECHE, ra.NUTZLAST_ABBRUCH])
+
+    def test_fahrziel_zu_eng_kein_auftrag(self):
+        self.starte(wand_abstand=0.59)
+        lauf = self.werkzeug('--raum', 'Küche', '--dauer', '5')
+        self.assertEqual(lauf.returncode, ra.ABGELEHNT, lauf.stdout + lauf.stderr)
+        self.assertIn('Fahrziel zu eng (mindestens 60 cm frei) – in der App neu setzen',
+                      lauf.stdout.splitlines()[-1])
+        self.assertIn('Fahrziel: Freiraum 0,59 m auf der Karte', lauf.stdout)
+        time.sleep(0.5)
+        self.assertEqual(self.protokoll(), [])
 
     def test_notaus_aktiv_kein_auftrag(self):
         self.starte(notaus=True)

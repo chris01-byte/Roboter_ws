@@ -40,11 +40,12 @@ Betriebsarten:
     Freiraum, den Startplatz (Freiraum auf der Karte; Laserpunkte im
     Drehbereich), NOT-AUS, die Absender von /map, Wiederfinden, HWT-Prüfung
     und Missionsstatus, fremde Starts im Netz, die Verbindung zur App (genau
-    die vorgesehene Sendeliste aus app_dienste.launch.py, keine Platzhalter),
-    den Kollisionsmonitor (aktiv, nur der Laser, StopVorne hält an, Kette
-    cmd_vel_smoothed -> cmd_vel), Laserpunkte im Haltebereich und in der
-    eigenen Kontur, die Fahrbefehlskette (Sender und Empfänger), Fahrtor,
-    Nav2 und Mission (Raumkarte wie die gebundene). Fahrziel und Startplatz
+    die vorgesehene Sende- und Leseliste aus app_dienste.launch.py, keine
+    Platzhalter; ohne /safety/estop in der Leseliste wäre der NOT-AUS der App
+    nicht bedienbar), den Kollisionsmonitor (aktiv, nur der Laser, StopVorne
+    hält an, Kette cmd_vel_smoothed -> cmd_vel), Laserpunkte im Haltebereich
+    und in der eigenen Kontur, die Fahrbefehlskette (Sender und Empfänger),
+    Fahrtor, Nav2 und Mission (Raumkarte wie die gebundene). Fahrziel und Startplatz
     brauchen auf der Karte rundum mindestens 0,60 m Freiraum (wie die App;
     kollisionsmonitor_raumfahrt.yaml: Drehen auf der Stelle überstreicht
     StopVorne bis 0,50 m um base_link). Ob mit Antrieb, liest es aus dem Netz
@@ -248,13 +249,17 @@ HWT_OHNE_ANTRIEB = 'readonly_preflight_no_motion'
 # vereinigt topics_glob mit der Sendeliste; eine leere Liste („“) heißt dort
 # unbegrenzt. Dienste bleiben zu ([]), Aktionen nur die, die es nicht gibt.
 APP_KNOTEN = 'rosbridge_websocket'
-APP_PARAMETER = ('topics_pub_glob', 'topics_glob', 'services_glob', 'actions_glob')
+APP_PARAMETER = ('topics_pub_glob', 'topics_glob', 'services_glob', 'actions_glob',
+                 'topics_sub_glob')
 APP_MUSS_SENDEN = (NOTAUS_ANFORDERUNG, RAUMBEFEHL)
+APP_MUSS_LESEN = (NOTAUS,)          # sonst ist der NOT-AUS der App nicht bedienbar
 APP_KEINE_AKTION = '/rosbridge_keine_aktion'
-# Die erlaubte Sendeliste steht nur in app_dienste.launch.py (gelesen, nicht
-# abgeschrieben): Handkartierung (APP_SENDEN) und Raumfahrt (RAUMFAHRT_SENDEN).
+# Die erlaubten Listen stehen nur in app_dienste.launch.py (gelesen, nicht
+# abgeschrieben): Handkartierung (APP_SENDEN, APP_LESEN) und Raumfahrt
+# (RAUMFAHRT_SENDEN, RAUMFAHRT_LESEN).
 APP_DIENSTE = REPO / 'src' / 'robot_bringup' / 'launch' / 'app_dienste.launch.py'
 APP_SENDELISTEN = ('APP_SENDEN', 'RAUMFAHRT_SENDEN')
+APP_LESELISTEN = ('APP_LESEN', 'RAUMFAHRT_LESEN')
 GLOB_ZEICHEN = frozenset('*?[]{}!')
 
 GO_TO_ROOM_ECHT = 'nav2_explicit_opt_in'
@@ -941,12 +946,9 @@ def nav2_profil(finder: Optional[Callable[[str], Optional[str]]] = None) -> Path
     return NAV2_PROFIL
 
 
-def app_sendeliste(datei: Path = APP_DIENSTE) -> tuple[Optional[list[str]], Optional[str]]:
-    """Sendeliste der App im app_modus raumfahrt -> (Themen, Fehler).
-
-    APP_SENDEN und RAUMFAHRT_SENDEN aus app_dienste.launch.py, gelesen ohne
-    die Datei auszuführen (sie braucht launch).
-    """
+def _app_listen(datei: Path, namen: Sequence[str]
+                ) -> tuple[Optional[list[str]], Optional[str]]:
+    """Themenlisten aus app_dienste.launch.py, ohne die Datei auszuführen (braucht launch)."""
     try:
         baum = ast.parse(Path(datei).read_text(encoding='utf-8'), filename=str(datei))
     except (OSError, UnicodeError, SyntaxError, ValueError) as fehler:
@@ -955,19 +957,29 @@ def app_sendeliste(datei: Path = APP_DIENSTE) -> tuple[Optional[list[str]], Opti
     for knoten in baum.body:
         if (isinstance(knoten, ast.Assign) and len(knoten.targets) == 1
                 and isinstance(knoten.targets[0], ast.Name)
-                and knoten.targets[0].id in APP_SENDELISTEN):
+                and knoten.targets[0].id in namen):
             try:
                 werte[knoten.targets[0].id] = ast.literal_eval(knoten.value)
             except (ValueError, TypeError, SyntaxError, RecursionError):
                 return None, f'{knoten.targets[0].id} in {Path(datei).name} nicht lesbar'
     themen: list[str] = []
-    for name in APP_SENDELISTEN:
+    for name in namen:
         wert = werte.get(name)
         if (not isinstance(wert, (tuple, list)) or not wert
                 or not all(isinstance(t, str) and t.startswith('/') for t in wert)):
             return None, f'{name} fehlt in {Path(datei).name} oder ist keine Themenliste'
         themen.extend(wert)
     return themen, None
+
+
+def app_sendeliste(datei: Path = APP_DIENSTE) -> tuple[Optional[list[str]], Optional[str]]:
+    """Sendeliste der App im app_modus raumfahrt: APP_SENDEN + RAUMFAHRT_SENDEN."""
+    return _app_listen(datei, APP_SENDELISTEN)
+
+
+def app_leseliste(datei: Path = APP_DIENSTE) -> tuple[Optional[list[str]], Optional[str]]:
+    """Leseliste der App im app_modus raumfahrt: APP_LESEN + RAUMFAHRT_LESEN."""
+    return _app_listen(datei, APP_LESELISTEN)
 
 
 def glob_liste(wert) -> Optional[list[str]]:
@@ -1257,38 +1269,46 @@ def _app(b: dict, zeilen: list, gruende: list) -> None:
         return
     p = b.get('app_parameter') or {}
     senden = glob_liste(p.get('topics_pub_glob'))
+    lesen = glob_liste(p.get('topics_sub_glob'))
     alt = [] if p.get('topics_glob') == '' else glob_liste(p.get('topics_glob'))
     dienste = glob_liste(p.get('services_glob'))
     aktionen = glob_liste(p.get('actions_glob'))
-    if senden is None or alt is None or dienste is None or aktionen is None:
+    if senden is None or lesen is None or alt is None or dienste is None or aktionen is None:
         zeilen.append('Verbindung zur App: läuft, Begrenzung nicht lesbar oder offen')
         gruende.append('Begrenzung der App-Verbindung nicht nachweisbar (topics_pub_glob, '
-                       'topics_glob, services_glob, actions_glob)')
+                       'topics_sub_glob, topics_glob, services_glob, actions_glob)')
         return
-    senden = senden + alt
-    soll, soll_fehler = b.get('app_soll') or (None, 'nicht gelesen')
-    platz = sorted(set(platzhalter(senden + dienste + aktionen)))
+    # rosbridge vereinigt topics_glob mit beiden Listen
+    senden, lesen = senden + alt, lesen + alt
+    platz = sorted(set(platzhalter(senden + lesen + dienste + aktionen)))
     fahren = [t for t in senden if t.startswith(FAHRBEFEHL_PRAEFIX) or t == '/joy']
     aktionen = [a for a in aktionen if a != APP_KEINE_AKTION]
-    genau = False
-    if soll is None:
-        gruende.append(f'Sendeliste der App nicht prüfbar (app_dienste.launch.py: '
-                       f'{kurz(soll_fehler, 80)})')
-    else:
-        fehlt = [t for t in soll if t not in senden]
-        extra = sorted({t for t in senden if t not in soll})
-        doppelt = sorted({t for t in senden if senden.count(t) > 1})
-        genau = sorted(senden) == sorted(soll)
+    genau = []
+    for art, ist, schluessel in (('senden', senden, 'app_soll'),
+                                 ('lesen', lesen, 'app_soll_lesen')):
+        soll, soll_fehler = b.get(schluessel) or (None, 'nicht gelesen')
+        wort = 'Sendeliste' if art == 'senden' else 'Leseliste'
+        if soll is None:
+            gruende.append(f'{wort} der App nicht prüfbar (app_dienste.launch.py: '
+                           f'{kurz(soll_fehler, 80)})')
+            continue
+        fehlt = [t for t in soll if t not in ist]
+        extra = sorted({t for t in ist if t not in soll})
+        doppelt = sorted({t for t in ist if ist.count(t) > 1})
         if fehlt:
-            gruende.append('die App darf nicht senden: ' + ', '.join(fehlt)
-                           + ' (app_modus raumfahrt?)')
+            folge = (' – ohne /safety/estop ist der NOT-AUS der App nicht bedienbar'
+                     if any(t in fehlt for t in APP_MUSS_LESEN) else ' (app_modus raumfahrt?)')
+            gruende.append(f'die App darf nicht {art}: ' + ', '.join(fehlt) + folge)
         if extra:
-            gruende.append('die App darf mehr senden als vorgesehen: ' + ', '.join(extra))
+            gruende.append(f'die App darf mehr {art} als vorgesehen: ' + ', '.join(extra))
         if doppelt:
-            gruende.append('Sendeliste der App nennt Themen doppelt: ' + ', '.join(doppelt))
+            gruende.append(f'{wort} der App nennt Themen doppelt: ' + ', '.join(doppelt))
+        if sorted(ist) == sorted(soll):
+            genau.append(('sendet' if art == 'senden' else 'liest')
+                         + f' genau die {len(soll)} vorgesehenen Themen')
     zeilen.append('Verbindung zur App: läuft, begrenzt; '
-                  + (f'sendet genau die {len(soll)} vorgesehenen Themen (mit NOT-AUS und '
-                     'Raumauftrag)' if genau else 'Sendeliste NICHT wie vorgesehen')
+                  + (', '.join(genau) + ' (mit NOT-AUS und Raumauftrag)' if len(genau) == 2
+                     else 'Listen NICHT wie vorgesehen')
                   + ('' if dienste or aktionen else '; keine Dienste, keine Aktionen'))
     if platz:
         gruende.append('Platzhalter in der App-Verbindung: ' + ', '.join(platz))
@@ -1512,7 +1532,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     (JSON-Text) mit *_alter_s, karte (breite, hoehe, raster, ursprung, daten,
     fingerprint), estop/estop_alter_s, endpunkte {Thema: (Sender,
     Empfänger)}, lebenszyklus {Knoten: Zustand}, monitor_parameter,
-    tor_parameter, app_parameter, app_soll (Themen, Fehler), fussabdruck
+    tor_parameter, app_parameter, app_soll und app_soll_lesen (Themen,
+    Fehler), fussabdruck
     (Polygon, Fehler), scan/scan_alter_s, laser_tf/laser_tf_fehler,
     mission/mission_alter_s. ``erwartet``: True/False verlangt den Modus,
     None nimmt den aus dem Netz.
@@ -1844,6 +1865,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                 'tor_parameter': _parameter(TOR_PARAMETER, antworten.get(('parameter', 'tor'))),
                 'app_parameter': _parameter(APP_PARAMETER, antworten.get(('parameter', 'app'))),
                 'app_soll': app_sendeliste(),
+                'app_soll_lesen': app_leseliste(),
                 'fussabdruck': fussabdruck_aus_profil(nav2_profil()),
                 'scan': scan, 'scan_alter_s': alter('scan'),
                 'laser_tf': laser_tf, 'laser_tf_fehler': tf_fehler,

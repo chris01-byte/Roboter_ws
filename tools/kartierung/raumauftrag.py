@@ -95,7 +95,7 @@ if str(HIER) not in sys.path:
     sys.path.insert(0, str(HIER))
 try:
     import raumfahrt_pruefen as _rp  # noqa: E402
-except ImportError as _fehler:  # pragma: no cover - nur bei kaputtem Arbeitsstand
+except Exception as _fehler:  # noqa: BLE001 - jeder Fehler: --raum lehnt ab (fail closed)
     _rp = None
     _RP_FEHLER = f'{type(_fehler).__name__}: {_fehler}'
 else:
