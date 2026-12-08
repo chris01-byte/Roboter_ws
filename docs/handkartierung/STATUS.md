@@ -1,5 +1,17 @@
 # Handkartierung in der App – aktueller Status
 
+**08.12.2026 (spät): Entscheidung Christophers – kein Halt bei
+Verbindungsabriss der App.** Auf die Frage, ob Amadeus eine Raumfahrt
+anhalten soll, wenn die App-Verbindung abreißt (iPhone gesperrt, App
+verlassen, WLAN weg), antwortete er wörtlich:
+„nein Amadeus soll bei Verbindungsabriss nicht anhalten!“
+- **Folge:** Reißt die Verbindung während einer Raumfahrt ab, fährt Amadeus
+  weiter bis zum Ziel oder bis zum Halt durch Kollisionsmonitor, Fahrtor oder
+  Nav2. Der NOT-AUS der App erreicht ihn dann nicht; die App zeigt das an
+  („keine Verbindung“). Bleibt nur der Not-Halt am Roboter. Gebaut wird
+  dafür nichts; jeder Fahrauftrag von K-6 nennt diese Folge.
+**Kein offener Auftrag.**
+
 **08.12.2026 (abends): K-6b ausgeführt und ausgewertet – die Kette steht am
 Roboter, aber Fahrziele in der App kamen nicht an** (Archiv
 [20261208-k6b-raumfahrt-start](archiv/20261208-k6b-raumfahrt-start/);
@@ -97,7 +109,8 @@ ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).** Amadeus fuhr nicht.
 - **Ohne Antrieb nicht prüfbar:** ob das Fahrtor eine Raumfahrt ohne
   Nahbereichssensoren durchlässt (es sperrt ohne Antrieb jede Ausgabe);
   das zeigen nur die Simulation und K-6c.
-- **Offen vor K-6c (Frage an Christopher, 08.12.2026):** Reißt während einer
+- **Offen vor K-6c (Frage an Christopher, 08.12.2026; beantwortet, siehe
+  Eintrag „spät“ oben):** Reißt während einer
   Raumfahrt die App-Verbindung ab (iPhone gesperrt, App verlassen, WLAN),
   fährt Amadeus heute weiter bis zum Ziel, und der NOT-AUS der App wirkt
   nicht (die App zeigt das an). Soll er dann von selbst anhalten?
@@ -499,5 +512,4 @@ startet die Sitzung mit Antrieb ohne App.
 Die App nachbessern (Fahrziel direkt an der Karte setzen, mit Rückmeldung
 und Fortschritt; läuft) und danach den Nachtest K-6b2 ohne Antrieb
 beauftragen. Parallel nur in der Simulation (MASTERPLAN §9): die Fahrt durch
-die 66-cm-Tür nachbessern. Vor K-6c offen: Christophers Antwort zum
-Verbindungsabriss der App.
+die 66-cm-Tür nachbessern.

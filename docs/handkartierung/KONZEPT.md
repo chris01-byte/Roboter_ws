@@ -792,6 +792,12 @@ zugeschnitten ist.
    live wie im Erkundungsprofil, und er wird Quelle des Kollisionsmonitors.
    Grenze: Der Laser misst etwa 75 cm über dem Boden; Niedrigeres sieht
    Amadeus dann gar nicht (Abschnitt 9, MASTERPLAN §11 Nachtrag 07.12.2026).
+7. **Verbindungsabriss der App während einer Raumfahrt: entschieden
+   (08.12.2026),** wörtlich: „nein Amadeus soll bei Verbindungsabriss nicht anhalten!“
+   Folge: Amadeus fährt dann weiter bis zum Ziel oder bis zu einem Halt durch
+   Kollisionsmonitor, Fahrtor oder Nav2; der NOT-AUS der App erreicht ihn
+   nicht (die App zeigt „keine Verbindung“), es bleibt der Not-Halt am
+   Roboter. Kein Lebenszeichen der App, kein Halt bei Abriss.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

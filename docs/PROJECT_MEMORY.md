@@ -2846,3 +2846,10 @@ Ergebnis an der Karte. (2) Jeder Befehl eines Auftrags wird vor der Übergabe
 gegen die Hilfe des Werkzeugs geprüft (`--beobachten` mit `--ohne-antrieb`
 war nicht erlaubt), und Erwartungen folgen der Reihenfolge des Auftrags
 (BEREIT gibt es erst mit Fahrziel).
+
+**Nachtrag 08.12.2026 – kein Halt bei Verbindungsabriss (Projektinhaber):**
+Auf die Frage, ob Amadeus eine Raumfahrt bei abreißender App-Verbindung von
+selbst anhalten soll: „nein Amadeus soll bei Verbindungsabriss nicht anhalten!“ Damit bleibt der NOT-AUS der App eine Möglichkeit
+nur bei bestehender Verbindung; bei Abriss fährt Amadeus weiter bis zum Ziel
+oder bis zu einem Halt durch Kollisionsmonitor, Fahrtor oder Nav2, sonst
+bleibt der Not-Halt am Roboter. Es wird kein Lebenszeichen der App gebaut.
