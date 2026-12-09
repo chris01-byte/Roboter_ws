@@ -21,12 +21,21 @@
 #                 (docs/handkartierung/AUFTRAG.md) und nachdem die Prüfung
 #                 ohne Antrieb bestanden ist; der NOT-AUS der App muss
 #                 wirken. Die Vorprüfung startet nur, wenn die erste
-#                 Überschrift von AUFTRAG.md einen Auftrag der Stufe K-6
-#                 ausdrücklich „(mit Antrieb)“ nennt (nie „ohne Antrieb“,
-#                 „motorlos“, „nur lesen“), der Start nicht im Vordergrund
-#                 eines Terminals läuft (Strg+C träfe alle Knoten zugleich)
-#                 und ein Abbruch des Terminals (SIGHUP) den Antrieb nicht
-#                 ohne Stoppbefehl beenden kann.
+#                 Überschrift von AUFTRAG.md genau so heißt:
+#                   # Aktueller Auftrag der Handkartierung: K-6… – TITEL
+#                     (mit Antrieb, freigegeben am TT.MM.JJJJ)
+#                 (eine Zeile; genau eine Stufe K-6… am Anfang, die
+#                 datierte Freigabe genau einmal und ganz am Ende). Das
+#                 Datum gilt höchstens 14 Tage und darf nicht in der Zukunft
+#                 liegen, gemessen am lokalen Datum dieses Rechners, ohne
+#                 Toleranz für eine falsch gehende Uhr (dann die Uhr
+#                 richten). Nie „ohne Antrieb“, „motorlos“, „nur lesen“ oder
+#                 eine starke Sperre (etwa „nicht freigegeben“, „widerrufen“);
+#                 die ganze Regel steht in tools/kartierung/README.md
+#                 („Raumfahrt auf der Handkarte“). Außerdem läuft der
+#                 Start nicht im Vordergrund eines Terminals (Strg+C träfe
+#                 alle Knoten zugleich), und ein Abbruch des Terminals
+#                 (SIGHUP) kann den Antrieb nicht ohne Stoppbefehl beenden.
 #  --steht-still: Pflicht. Der Kreisel misst nach dem Start seinen
 #                 Nullpunkt (etwa 25-30 s); Amadeus darf so lange nicht
 #                 bewegt werden, erst wenn

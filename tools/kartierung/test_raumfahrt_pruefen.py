@@ -20,6 +20,7 @@ Kein Gerät, kein Antrieb, keine Fahrbefehle. Hier so gelaufen:
 """
 from array import array
 import copy
+from datetime import date, timedelta
 import json
 import math
 import os
@@ -68,10 +69,57 @@ NUR_LESEN = {'sendet': [], 'aktionen': [], 'dienste': []}
 # Ausgabe des laufenden Starts ohne abgelehnte Änderung am Glätter (glaetter_protokoll)
 SAUBERE_AUSGABE = {'starts': [{'pid': '4321', 'datei': '/w/k6b/raumfahrt.log', 'uebernommen': [],
                                'abgelehnt': [], 'fehler': None}], 'fehler': None}
+# Datum der Tests für die Freigabe im Auftrag (fest, damit kein Test am Tageswechsel kippt)
+HEUTE = date(2026, 12, 9)
+
+
+def freigabe(tag=HEUTE):
+    """„(mit Antrieb, freigegeben am TT.MM.JJJJ)“ für ein Datum."""
+    return f'(mit Antrieb, freigegeben am {tag:%d.%m.%Y})'
+
+
 # So steht die Warnung des Glätters (Nav2 Humble 1.1.20, dynamicParametersCallback) in
 # der Ausgabe von ros2 launch, wenn max_decel ein positiver Wert gesetzt werden sollte
 HUMBLE_WARNUNG = ('[velocity_smoother-12] [WARN] [1765200000.123456789] [velocity_smoother]: '
                   'Positive values set of deceleration! These should be negative to slow down!')
+
+
+def vollscan_zeile(text, stufe='WARN'):
+    """Eine Zeile von global_scan_localizer, wie ros2 launch sie in die Ausgabe schreibt."""
+    return f'[global_scan_localizer-14] [{stufe}] [1796791490.5] [global_scan_localizer]: {text}'
+
+
+# K-6b2 (09.12.2026): je fünf Ablehnungen des Vollscan-Abgleichs, dann wartet die globale
+# Kostenkarte in planner_server (Nav2 Humble) auf map -> base_link
+K6B2_ABLEHNUNGEN = tuple(vollscan_zeile(f'Globaler Vollscan-Treffer abgelehnt: Bestenabstand '
+                                        f'{wert} < 1.150')
+                         for wert in ('1.128', '1.120', '1.124', '1.121', '1.126'))
+COSTMAP_ZEILE = ('[planner_server-16] [INFO] [1796791503.5] [global_costmap.global_costmap]: '
+                 'Timed out waiting for transform from base_link to map to become available, '
+                 'tf error: Invalid frame ID "map" passed to canTransform argument target_frame - '
+                 'frame does not exist')
+# Nach dem fünften Versuch gibt global_scan_localizer auf (maximum_attempts_per_reset 5):
+# erst dann der Rat, neu zu starten
+K6B2_GRUND = ('Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,13 < 1,15, 5 '
+              'Ablehnungen), Abgleich nach 5 von 5 Versuchen aufgegeben – Start mit einem SIGINT '
+              'beenden, Amadeus an eine Stelle schieben, an der er sich schon wiedergefunden hat '
+              '(etwa die Mitte des Raums), neu starten')
+K6B2_ZEILE = ('Wiederfinden laut Ausgabe des Starts: 5 Ablehnungen des Vollscan-Abgleichs seit '
+              'dem Start, zuletzt Stelle nicht eindeutig (Bestenabstand 1,13 < 1,15); Abgleich '
+              'nach 5 von 5 Versuchen aufgegeben')
+K6B2_NAV2 = ('Nav2 wartet auf das Wiederfinden (planner_server schaltet erst mit map → base_link '
+             'ein): nicht aktiv planner_server (keine Antwort), behavior_server (inactive), '
+             'bt_navigator (inactive), velocity_smoother (inactive)')
+K6B2_BELEG = ('; in der Ausgabe des Starts: „Timed out waiting for transform from base_link to '
+              'map“')
+K6B2_WIEDERFINDEN = {'ablehnungen': 5, 'versuche': 5, 'letztes': 'abgelehnt',
+                     'art': 'Stelle nicht eindeutig', 'beleg': 'Bestenabstand 1,13 < 1,15'}
+# Die Kostenkarte wartet, tf2 meldet keinen ungültigen Rahmen (ohne „Invalid “ in der Zeile)
+COSTMAP_ZEILE_VERBINDUNG = ('[planner_server-16] [INFO] [1796791503.5] '
+                            '[global_costmap.global_costmap]: Timed out waiting for transform '
+                            'from base_link to map to become available, tf error: Could not find '
+                            "a connection between 'map' and 'base_link' because they are not "
+                            'part of the same tree.Tf has two or more unconnected trees.')
 
 
 def aktionskunden(**aenderungen):
@@ -276,6 +324,7 @@ def gute_beobachtung(antrieb=False):
         'glaetter_soll': (copy.deepcopy(GLAETTER_PRODUKT), None),
         'glaetter_protokoll': copy.deepcopy(SAUBERE_AUSGABE),
         'tor_parameter': tor,
+        'simzeit': {k: False for k in rp.SIMZEIT_KNOTEN},
         'app_parameter': {'topics_pub_glob': '[/robot_map_manager/command_json, '
                                              '/semantic_map/command_json, '
                                              '/kartierdienst/command_json, '
@@ -300,6 +349,26 @@ def gute_beobachtung(antrieb=False):
                                      'error': None}},
         'mission_alter_s': 0.1,
     }
+
+
+def k6b2_beobachtung(antrieb=False):
+    """Wie am 09.12.2026: Wiederfinden nicht bestätigt, keine Position, Nav2 hängt ab
+    planner_server (die übrigen Werte wie in gute_beobachtung)."""
+    b = gute_beobachtung(antrieb)
+    b.update(lok_bereit=False, lok_bereit_alter_s=0.1,
+             lok_status={'state': 'converging', 'global_initialization': 'scan_matching',
+                         'reasons': ['Vollscan-Status bestaetigt den Zustand nicht mit ok=true']},
+             pose_anzahl=0, pose_alter_s=None, lage=None)
+    b['lebenszyklus'].update(planner_server=None, behavior_server='inactive',
+                             bt_navigator='inactive', velocity_smoother='inactive')
+    return b
+
+
+def ausgabe_mit(wiederfinden, costmap=False):
+    """SAUBERE_AUSGABE mit Angaben zum Wiederfinden und zur Kostenkarte (start_ausgabe)."""
+    ausgabe = copy.deepcopy(SAUBERE_AUSGABE)
+    ausgabe['starts'][0].update(wiederfinden=dict(wiederfinden), costmap_wartet=costmap)
+    return ausgabe
 
 
 def app_glob_liste():
@@ -740,6 +809,133 @@ class VorgabenTest(unittest.TestCase):
         for knoten in ('localization_guard', 'cmd_vel_mission_gate', 'mission_manager'):
             self.assertIn(f"name='{knoten}'", kern)
         self.assertEqual(set(rp.STATUS_QUELLEN.values()) - set(rp.RAUMFAHRT_KNOTEN), set())
+
+    @staticmethod
+    def texte_im_quelltext(datei):
+        """Alle Zeichenketten einer Python-Datei; in f-Strings jede Einsetzung als „{}“."""
+        import ast
+        texte = []
+        for knoten in ast.walk(ast.parse(datei.read_text(encoding='utf-8'))):
+            if isinstance(knoten, ast.Constant) and isinstance(knoten.value, str):
+                texte.append(knoten.value)
+            elif isinstance(knoten, ast.JoinedStr):
+                texte.append(''.join(t.value if isinstance(t, ast.Constant) else '{}'
+                                     for t in knoten.values))
+        return texte
+
+    def test_texte_des_vollscan_abgleichs_aus_dem_quelltext(self):
+        """K-6c: Die gesuchten Meldungen stehen so in robot_navigation (alle Arten)."""
+        ordner = REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+        lokalisierer = self.texte_im_quelltext(ordner / 'global_scan_localizer.py')
+        abgleich = self.texte_im_quelltext(ordner / 'global_scan_matcher.py')
+        for text in (rp.VOLLSCAN_ABGELEHNT, rp.VOLLSCAN_WIDERSPRUCH, rp.VOLLSCAN_FEHLGESCHLAGEN,
+                     rp.VOLLSCAN_ANGENOMMEN, rp.VOLLSCAN_ERSTER):
+            with self.subTest(text=text):
+                self.assertTrue(any(text in s for s in lokalisierer), text)
+        # Gründe der Ablehnung: Gesamtscore, Wandtrefferquote, Bestenabstand (result_is_accepted)
+        self.assertEqual(rp.VOLLSCAN_GRUENDE, ('Gesamtscore', 'Wandtrefferquote', 'Bestenabstand'))
+        for name in rp.VOLLSCAN_GRUENDE:
+            with self.subTest(grund=name):
+                self.assertIn(f'{name} {{}} < {{}}', abgleich)
+        # zu wenige Scanpunkte (der Fehler, den der Abgleich selbst meldet)
+        vorlage = next(s for s in lokalisierer if 'gueltige Scanpunkte' in s)
+        self.assertIsNotNone(rp.VOLLSCAN_ZU_WENIG.search(vorlage.replace('{}', '12')), vorlage)
+        # die Zeile genau so gebaut wie global_scan_localizer, mit den Gründen aus dem
+        # echten result_is_accepted und seinen Vorgaben (0,85; 0,85; 1,15)
+        from robot_navigation.global_scan_matcher import (
+            result_is_accepted, ScanCandidate, SearchResult)
+        quelle = (ordner / 'global_scan_localizer.py').read_text(encoding='utf-8')
+        for name, wert in (('minimum_score', 0.85), ('minimum_endpoint_ratio', 0.85),
+                           ('minimum_score_ratio', 1.15)):
+            self.assertIn(f"self.declare_parameter('{name}', {wert})", quelle)
+        self.assertIn("'Globaler Vollscan-Treffer abgelehnt: ' + self._reason", quelle)
+        self.assertIn("self._reason = '; '.join(reasons)", quelle)
+        # K-6c (F1): Versuche je Auftrag (Vorgabe aus declare_parameter, die Startdatei ändert
+        # sie nicht), danach gibt er auf; jeder Versuch endet mit genau einer Zeile, weil
+        # schon der zweite passende Treffer angenommen wird
+        import ast
+        vorgaben = {}
+        for knoten in ast.walk(ast.parse(quelle)):
+            if (isinstance(knoten, ast.Call) and getattr(knoten.func, 'attr', None)
+                    == 'declare_parameter' and len(knoten.args) == 2):
+                vorgaben[ast.literal_eval(knoten.args[0])] = ast.literal_eval(knoten.args[1])
+        self.assertEqual(vorgaben['maximum_attempts_per_reset'], rp.VOLLSCAN_VERSUCHE)
+        self.assertEqual(vorgaben['required_consistent_matches'], 2)
+        self.assertEqual(vorgaben['retry_interval_s'], 2.0)
+        self.assertIn('if self._attempts >= self._maximum_attempts:', quelle)
+        self.assertIn('Kein eindeutiger Treffer nach {} Versuchen', lokalisierer)
+        kern = (REPO / 'src' / 'robot_bringup' / 'launch'
+                / 'raumfahrt_kern.launch.py').read_text(encoding='utf-8')
+        for name in ('maximum_attempts_per_reset', 'required_consistent_matches',
+                     'retry_interval_s'):
+            self.assertNotIn(name, kern)
+        # ein neuer Auftrag (localization_guard) setzt die Versuche zurück
+        self.assertTrue(any(rp.VOLLSCAN_NEU in s for s in self.texte_im_quelltext(
+            ordner / 'localization_guard.py')))
+        self.assertIn('self._attempts = 0', quelle)
+        self.assertIn('except (RuntimeError, ValueError, TransformException) as error:', quelle)
+        # Fehler des Abgleichs: jeder Kartenfehler nennt „Karte“, kein anderer
+        for datei in ('global_scan_localizer.py', 'global_scan_matcher.py'):
+            for knoten in ast.walk(ast.parse((ordner / datei).read_text(encoding='utf-8'))):
+                if not (isinstance(knoten, ast.Raise) and isinstance(knoten.exc, ast.Call)
+                        and knoten.exc.args and isinstance(knoten.exc.args[0], ast.Constant)):
+                    continue
+                text = knoten.exc.args[0].value
+                with self.subTest(fehler=text):
+                    beleg = rp.vollscan_ereignis(vollscan_zeile(
+                        rp.VOLLSCAN_FEHLGESCHLAGEN + text, 'ERROR'))[2]
+                    karte = text.startswith('Karte') or ' Karte ' in text
+                    self.assertEqual(beleg == rp.BELEG_KARTE, karte, text)
+                    self.assertNotEqual(beleg, rp.BELEG_TF, text)
+        # Texte von tf2 (so meldet TransformException): gegen die Bibliothek, wenn installiert
+        bibliotheken = sorted(Path('/opt/ros').glob('*/lib/libtf2.so'))
+        for datei in bibliotheken:
+            inhalt = datei.read_bytes()
+            for teil in rp.VOLLSCAN_TF:
+                with self.subTest(bibliothek=str(datei), teil=teil):
+                    self.assertIn(teil.encode(), inhalt)
+
+        def zeile(*kandidaten):
+            ergebnis = SearchResult(candidates=tuple(
+                ScanCandidate(x_m=LAGE[0], y_m=LAGE[1], yaw_rad=0.5, score=s,
+                              endpoint_within_0_15_m_ratio=q) for s, q in kandidaten),
+                valid_scan_points=300)
+            ok, gruende = result_is_accepted(ergebnis, minimum_score=0.85,
+                                             minimum_endpoint_ratio=0.85,
+                                             minimum_score_ratio=1.15)
+            self.assertFalse(ok)
+            return vollscan_zeile(rp.VOLLSCAN_ABGELEHNT + '; '.join(gruende))
+        self.assertEqual(rp.vollscan_ereignis(zeile((0.9024, 0.95), (0.8, 0.9))),
+                         ('abgelehnt', 'Stelle nicht eindeutig', 'Bestenabstand 1,13 < 1,15'))
+        self.assertEqual(rp.vollscan_ereignis(zeile((0.41, 0.5), (0.4, 0.5))),
+                         ('abgelehnt', 'Laserbild passt nicht genug zur Karte',
+                          'Gesamtscore 0,41 < 0,85, Wandtrefferquote 0,50 < 0,85, '
+                          'Bestenabstand 1,02 < 1,15'))
+
+    def test_kostenkarte_wartet_wie_nav2(self):
+        """K-6c: Meldung der Kostenkarte (Nav2) und Reihenfolge des Einschaltens (Startdatei)."""
+        import ast
+        import yaml
+        profil = yaml.safe_load(rp.NAV2_PROFIL.read_text(encoding='utf-8'))
+        global_karte = profil['global_costmap']['global_costmap']['ros__parameters']
+        self.assertEqual(rp.COSTMAP_WARTET, 'Timed out waiting for transform from %s to %s'
+                         % (global_karte['robot_base_frame'], global_karte['global_frame']))
+        kern = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
+        baum = ast.parse(kern.read_text(encoding='utf-8'))
+        reihenfolge = next(ast.literal_eval(k.value) for k in baum.body
+                           if isinstance(k, ast.Assign)
+                           and getattr(k.targets[0], 'id', None) == 'NAV2_KNOTEN')
+        # planner_server und alles, was der lifecycle_manager danach einschaltet
+        self.assertEqual(rp.NAV2_NACH_KARTE,
+                         tuple(reihenfolge[reihenfolge.index('planner_server'):]))
+        self.assertEqual(set(reihenfolge) | {'amcl'}, set(rp.NAV2_KNOTEN))
+        bibliotheken = sorted(Path('/opt/ros').glob('*/lib/libnav2_costmap_2d_core.so'))
+        if not bibliotheken:
+            self.skipTest('Nav2 hier nicht installiert (Text nur gegen das Profil geprüft)')
+        for datei in bibliotheken:
+            with self.subTest(bibliothek=str(datei)):
+                self.assertIn(b'Timed out waiting for transform from %s to %s to become '
+                              b'available', datei.read_bytes())
 
 
 # ---------------------------------------------------------------------------
@@ -1325,10 +1521,20 @@ class ZustandTest(unittest.TestCase):
              'velocity_smoother: max_decel (x) -0,02 statt höchstens -0,30 wie im Produkt – '
              'bremst schwächer'),
             (lambda b: b['glaetter_parameter'].update(smoothing_frequency=1.0),
-             'velocity_smoother: smoothing_frequency 1,0 Hz statt genau 20,0 Hz'),
+             'velocity_smoother: smoothing_frequency nicht genau wie im Produkt (1,0 Hz statt '
+             '20,0 Hz)'),
             # Runde 3 (F2): ein höherer Takt ist nicht vorsichtiger
             (lambda b: b['glaetter_parameter'].update(smoothing_frequency=40.0),
-             'velocity_smoother: smoothing_frequency 40,0 Hz statt genau 20,0 Hz'),
+             'velocity_smoother: smoothing_frequency nicht genau wie im Produkt (40,0 Hz statt '
+             '20,0 Hz)'),
+            # K-6c: use_sim_time am Roboter (keine /clock): Fristen liefen nie ab
+            (lambda b: b['simzeit'].update(controller_server=True),
+             'controller_server mit Simulationszeit (use_sim_time true) – am Roboter sendet '
+             'niemand /clock'),
+            (lambda b: b['simzeit'].update(velocity_smoother=None),
+             'use_sim_time nicht lesbar: velocity_smoother (keine Antwort)'),
+            (lambda b: b['simzeit'].pop('collision_monitor'),
+             'use_sim_time nicht lesbar: collision_monitor (keine Antwort)'),
             # Runde 3 (F0): die Ausgabe des Starts zeigt, was get_parameters nicht zeigt
             (lambda b: b['glaetter_protokoll']['starts'][0].update(
                 uebernommen=[rp.GLAETTER_UEBERNOMMEN[1]]),
@@ -1441,8 +1647,7 @@ class ZustandTest(unittest.TestCase):
                                             'gibt der Glätter auch bei einem Nullbefehl Fahrt '
                                             'aus'),
             ('smoothing_frequency', 1.0,
-             'smoothing_frequency 1,0 Hz statt genau 20,0 Hz wie im Produkt – jeder Halt, '
-             'auch nach dem NOT-AUS der App, käme später an'),
+             'smoothing_frequency nicht genau wie im Produkt (1,0 Hz statt 20,0 Hz)'),
             ('velocity_timeout', 5.0,
              'velocity_timeout 5,00 s statt höchstens 0,50 s wie im Produkt'),
             # CLOSED_LOOP: die Ausgabe folgt der Odometrie und ist nicht mehr begrenzt
@@ -1509,36 +1714,41 @@ class ZustandTest(unittest.TestCase):
         self.assertTrue(self.bewerte(b)[0])
 
     def test_glaetter_takt_genau_wie_im_produkt(self):
-        """Runde 3 (F2): Ein höherer Takt galt als vorsichtiger und war BEREIT.
+        """Runde 3 (F2) und K-6c: Der Takt genau wie im Produkt, ohne jede Toleranz.
 
         Nav2 Humble stellt den Takt auf milliseconds(int(1000 / f)), begrenzt je
         Takt aber mit max_accel / f: Über dem Produkt kann der Glätter stärker
-        anziehen (2000 Hz: 0 ms, ohne Pause). Darum genau 20 Hz (1e-6).
+        anziehen (2000 Hz: 0 ms, ohne Pause), darunter käme jeder Halt später.
+        Früher galt eine Toleranz von 1e-6 Hz (20,0000005 war BEREIT).
         """
         self.assertEqual(GLAETTER_PRODUKT['smoothing_frequency'], 20.0)
-        self.assertEqual(rp.TAKT_TOLERANZ_HZ, 1e-6)
-        hoeher = ('Nav2 Humble stellt den Takt auf ganze Millisekunden (int(1000/f)), begrenzt '
-                  'je Takt aber mit max_accel/f: Der Glätter kann stärker anziehen als vorgesehen')
+        self.assertFalse(hasattr(rp, 'TAKT_TOLERANZ_HZ'))
         for wert, teil in (
-                (40.0, 'smoothing_frequency 40,0 Hz statt genau 20,0 Hz wie im Produkt – '
-                       + hoeher),
-                (2000.0, 'smoothing_frequency 2000,0 Hz statt genau 20,0 Hz'),
-                (30.0, 'smoothing_frequency 30,0 Hz statt genau 20,0 Hz'),
-                (20.001, 'smoothing_frequency 20,001 Hz statt genau 20,0 Hz'),
-                (19.99, 'smoothing_frequency 19,99 Hz statt genau 20,0 Hz wie im Produkt – jeder '
-                        'Halt, auch nach dem NOT-AUS der App, käme später an'),
-                (20.000002, 'smoothing_frequency 20,000002 Hz statt genau 20,0 Hz')):
+                (40.0, '40,0 Hz statt 20,0 Hz'),
+                (2000.0, '2000,0 Hz statt 20,0 Hz'),
+                (30.0, '30,0 Hz statt 20,0 Hz'),
+                (20.001, '20,001 Hz statt 20,0 Hz'),
+                (19.99, '19,99 Hz statt 20,0 Hz'),
+                (20.000002, '20,000002 Hz statt 20,0 Hz'),
+                # innerhalb der früheren Toleranz: jetzt auch NICHT BEREIT
+                (20.0000005, '20,0000005 Hz statt 20,0 Hz'),
+                (19.9999995, '19,9999995 Hz statt 20,0 Hz'),
+                (math.nextafter(20.0, 21.0), '20,000000000000004 Hz statt 20,0 Hz')):
             for antrieb in (False, True):
                 with self.subTest(wert=wert, antrieb=antrieb):
                     b = gute_beobachtung(antrieb)
                     b['glaetter_parameter']['smoothing_frequency'] = wert
                     bereit, zeilen = self.bewerte(b, antrieb)
                     self.assertFalse(bereit)
-                    self.assertIn(f'velocity_smoother: {teil}', zeilen[-1])
+                    grund = next(g for g in zeilen[-1].split('; ')
+                                 if 'smoothing_frequency' in g)
+                    # nur diese Wendung, ohne lange Erklärung
+                    self.assertTrue(grund.endswith(f'velocity_smoother: smoothing_frequency nicht '
+                                                   f'genau wie im Produkt ({teil})'), grund)
                     tempo = next(z for z in zeilen if z.startswith('Tempo (velocity_smoother)'))
                     self.assertIn('ABWEICHEND vom Produkt', tempo)
-        # genau wie im Produkt (auch als ganze Zahl, innerhalb 1e-6): bereit
-        for wert in (20.0, 20, 20.0000005, 19.9999995):
+        # genau wie im Produkt (auch als ganze Zahl): bereit
+        for wert in (20.0, 20):
             with self.subTest(wert=wert):
                 b = gute_beobachtung(True)
                 b['glaetter_parameter']['smoothing_frequency'] = wert
@@ -2105,6 +2315,348 @@ class ZustandTest(unittest.TestCase):
         kaputt.data = array('b', k['daten'][:-1])
         self.assertIsNone(rp.karte_aus_nachricht(kaputt)['fingerprint'])
 
+    def test_wiederfinden_zuerst_und_nav2_als_folge(self):
+        """K-6b2 (09.12.2026): Die Ursache stand nur in der Ausgabe des Starts.
+
+        Der erste Grund nennt das Wiederfinden mit der letzten Ablehnung; Nav2
+        steht als Folge da (bleibt ein Grund), mit der Zeile der Kostenkarte als
+        Beleg.
+        """
+        for antrieb in (False, True):
+            with self.subTest(antrieb=antrieb):
+                b = k6b2_beobachtung(antrieb)
+                b['glaetter_protokoll'] = ausgabe_mit(K6B2_WIEDERFINDEN, costmap=True)
+                bereit, zeilen = self.bewerte(b, antrieb)
+                self.assertFalse(bereit)
+                self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: ' + K6B2_GRUND + '; '),
+                                zeilen[-1])
+                self.assertIn(K6B2_NAV2 + K6B2_BELEG, zeilen[-1])
+                self.assertNotIn('Nav2 nicht vollständig aktiv', zeilen[-1])
+                self.assertNotIn('Wiederfinden nicht bestätigt', zeilen[-1])
+                self.assertIn('Position für die App fehlt oder ist alt', zeilen[-1])
+                self.assertIn(K6B2_ZEILE, zeilen)
+                self.assertIn('Nav2: nicht aktiv: planner_server (keine Antwort), behavior_server '
+                              '(inactive), bt_navigator (inactive), velocity_smoother (inactive) '
+                              '– wartet auf das Wiederfinden', zeilen)
+        # zuerst auch vor einem Grund, der früher geprüft wird (verlangter Modus)
+        b = k6b2_beobachtung()
+        b['glaetter_protokoll'] = ausgabe_mit(K6B2_WIEDERFINDEN)
+        bereit, zeilen = self.bewerte(b, True)
+        self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: ' + K6B2_GRUND + '; '), zeilen[-1])
+        self.assertIn('verlangt mit Antrieb, es läuft ohne Antrieb', zeilen[-1])
+        # ohne die Zeile der Kostenkarte: Folge ohne Beleg
+        self.assertIn(K6B2_NAV2, zeilen[-1])
+        self.assertNotIn('Timed out', zeilen[-1])
+        # Einzahl und die übrigen Arten der letzten Ablehnung
+        for wiederfinden, anfang in (
+                (dict(K6B2_WIEDERFINDEN, ablehnungen=1, versuche=1),
+                 'Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,13 < 1,15, 1 '
+                 'Ablehnung), Abgleich läuft noch (1 von 5 Versuchen) – kurz warten und noch '
+                 'einmal prüfen; '),
+                ({'ablehnungen': 2, 'versuche': 3, 'letztes': 'abgelehnt',
+                  'art': 'Treffer widersprechen sich',
+                  'beleg': 'zwei Treffer nacheinander an verschiedenen Stellen'},
+                 'Wiederfinden: Treffer widersprechen sich (zuletzt zwei Treffer nacheinander an '
+                 'verschiedenen Stellen, 2 Ablehnungen), der neue Treffer wartet auf einen '
+                 'zweiten, Abgleich läuft noch (3 von 5 Versuchen) – kurz warten und noch einmal '
+                 'prüfen; '),
+                ({'ablehnungen': 5, 'versuche': 5, 'letztes': 'abgelehnt',
+                  'art': 'Laserbild passt nicht genug zur Karte',
+                  'beleg': 'Gesamtscore 0,41 < 0,85, Wandtrefferquote 0,50 < 0,85'},
+                 'Wiederfinden: Laserbild passt nicht genug zur Karte (zuletzt Gesamtscore 0,41 '
+                 '< 0,85, Wandtrefferquote 0,50 < 0,85, 5 Ablehnungen), Abgleich nach 5 von 5 '
+                 'Versuchen aufgegeben – Start mit einem SIGINT beenden, Amadeus an eine Stelle '
+                 'schieben, an der er sich schon wiedergefunden hat (etwa die Mitte des Raums), '
+                 'neu starten; '),
+                (dict(K6B2_WIEDERFINDEN, ablehnungen=1, versuche=2, letztes='treffer'),
+                 'Wiederfinden: ein erster gültiger Vollscan-Treffer wartet auf einen zweiten, '
+                 'Abgleich läuft noch (2 von 5 Versuchen) – kurz warten und noch einmal prüfen; '),
+                ({'ablehnungen': 0, 'versuche': 0, 'letztes': 'angenommen', 'art': None,
+                  'beleg': None},
+                 'Wiederfinden nicht bestätigt (/localization/ready nicht frisch true; der '
+                 'Vollscan-Treffer ist an AMCL übergeben, der Wächter bestätigt nicht); '),
+                (rp._wiederfinden_leer(),
+                 'Wiederfinden nicht bestätigt (/localization/ready nicht frisch true); ')):
+            with self.subTest(wiederfinden=wiederfinden):
+                b = k6b2_beobachtung()
+                b['glaetter_protokoll'] = ausgabe_mit(wiederfinden)
+                bereit, zeilen = self.bewerte(b, False)
+                self.assertFalse(bereit)
+                self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: ' + anfang), zeilen[-1])
+                self.assertIn(K6B2_NAV2, zeilen[-1])
+        # Ausgabe ohne Angaben, nicht lesbar oder kein Start: der allgemeine Grund, zuerst
+        for protokoll in (copy.deepcopy(SAUBERE_AUSGABE), None,
+                          {'starts': [], 'fehler': 'kein laufender Start der Raumfahrt gefunden'},
+                          {'starts': [dict(ausgabe_mit(K6B2_WIEDERFINDEN)['starts'][0],
+                                           fehler='nicht lesbar (PermissionError)')],
+                           'fehler': None}):
+            with self.subTest(protokoll=protokoll):
+                b = k6b2_beobachtung()
+                b['glaetter_protokoll'] = protokoll
+                bereit, zeilen = self.bewerte(b, False)
+                self.assertTrue(zeilen[-1].startswith(
+                    'NICHT BEREIT: Wiederfinden nicht bestätigt (/localization/ready nicht frisch '
+                    'true); '), zeilen[-1])
+                self.assertIn(K6B2_NAV2, zeilen[-1])
+                self.assertFalse(any(z.startswith('Wiederfinden laut') for z in zeilen))
+        # Wiederfinden bestätigt: alte Ablehnungen in der Ausgabe zählen nicht
+        b = gute_beobachtung()
+        b['glaetter_protokoll'] = ausgabe_mit(K6B2_WIEDERFINDEN, costmap=True)
+        bereit, zeilen = self.bewerte(b)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertFalse(any('laut Ausgabe' in z for z in zeilen))
+        # Nav2 nur als Folge, wenn planner_server und die danach eingeschalteten hängen
+        for bestaetigt, zustaende, teil in (
+                (True, {'planner_server': None},
+                 'Nav2 nicht vollständig aktiv: planner_server (keine Antwort)'),
+                (False, {'controller_server': 'inactive', 'planner_server': 'inactive'},
+                 'Nav2 nicht vollständig aktiv: planner_server (inactive), controller_server '
+                 '(inactive)'),
+                (False, {'amcl': 'inactive', 'planner_server': None},
+                 'Nav2 nicht vollständig aktiv: amcl (inactive), planner_server (keine Antwort)'),
+                (False, {'bt_navigator': 'inactive'},
+                 'Nav2 nicht vollständig aktiv: bt_navigator (inactive)')):
+            with self.subTest(bestaetigt=bestaetigt, zustaende=zustaende):
+                b = gute_beobachtung()
+                b['glaetter_protokoll'] = ausgabe_mit(K6B2_WIEDERFINDEN, costmap=True)
+                b['lok_bereit'] = bestaetigt
+                b['lebenszyklus'].update(zustaende)
+                bereit, zeilen = self.bewerte(b)
+                self.assertFalse(bereit)
+                self.assertIn(teil, zeilen[-1])
+                self.assertNotIn('Nav2 wartet', zeilen[-1])
+                self.assertNotIn('Timed out', zeilen[-1])
+                if not bestaetigt:
+                    self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: ' + K6B2_GRUND),
+                                    zeilen[-1])
+
+    RAT = ('Start mit einem SIGINT beenden, Amadeus an eine Stelle schieben, an der er sich '
+           'schon wiedergefunden hat (etwa die Mitte des Raums), neu starten')
+
+    def test_neustart_erst_wenn_der_abgleich_aufgegeben_hat(self):
+        """K-6c (F1): global_scan_localizer versucht es bis zu 5-mal, mindestens 2 s auseinander.
+
+        Nach einer einzelnen Ablehnung ist ein Neustart verfrüht; geraten wird er
+        erst nach dem fünften Versuch. Nach einem Widerspruch wartet der neue
+        Treffer wie ein erster. Scheitert der Abgleich an TF oder Karte, hilft
+        Schieben nicht: Der Grund nennt die Ursache. Ein Grund bleibt es immer.
+        """
+        self.assertEqual(rp.VOLLSCAN_VERSUCHE, 5)
+        stelle = {'letztes': 'abgelehnt', 'art': 'Stelle nicht eindeutig',
+                  'beleg': 'Bestenabstand 1,13 < 1,15'}
+        widerspruch = {'letztes': 'abgelehnt', 'art': 'Treffer widersprechen sich',
+                       'beleg': 'zwei Treffer nacheinander an verschiedenen Stellen'}
+        tf = {'letztes': 'abgelehnt', 'art': 'Vollscan-Abgleich fehlgeschlagen',
+              'beleg': rp.BELEG_TF}
+        karte = {'letztes': 'abgelehnt', 'art': 'Vollscan-Abgleich fehlgeschlagen',
+                 'beleg': rp.BELEG_KARTE}
+        punkte = {'letztes': 'abgelehnt', 'art': 'Vollscan-Abgleich fehlgeschlagen',
+                  'beleg': 'zu wenige Laserpunkte (12 statt mindestens 400)'}
+        faelle = []
+        for v in (1, 2, 3, 4):
+            faelle.append((dict(stelle, ablehnungen=v, versuche=v),
+                           'Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,13 < '
+                           f'1,15, {v} Ablehnung{"" if v == 1 else "en"}), Abgleich läuft noch '
+                           f'({v} von 5 Versuchen) – kurz warten und noch einmal prüfen'))
+        faelle += [
+            (dict(stelle, ablehnungen=5, versuche=5), K6B2_GRUND),
+            (dict(stelle, ablehnungen=4, versuche=6),
+             'Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,13 < 1,15, 4 '
+             'Ablehnungen), Abgleich nach 6 von 5 Versuchen aufgegeben – ' + self.RAT),
+            # Widerspruch: der neue Treffer ist der Kandidat
+            (dict(widerspruch, ablehnungen=1, versuche=2),
+             'Wiederfinden: Treffer widersprechen sich (zuletzt zwei Treffer nacheinander an '
+             'verschiedenen Stellen, 1 Ablehnung), der neue Treffer wartet auf einen zweiten, '
+             'Abgleich läuft noch (2 von 5 Versuchen) – kurz warten und noch einmal prüfen'),
+            (dict(widerspruch, ablehnungen=4, versuche=5),
+             'Wiederfinden: Treffer widersprechen sich (zuletzt zwei Treffer nacheinander an '
+             'verschiedenen Stellen, 4 Ablehnungen), der neue Treffer blieb ohne Bestätigung, '
+             'Abgleich nach 5 von 5 Versuchen aufgegeben – ' + self.RAT),
+            # erster Treffer
+            ({'ablehnungen': 0, 'versuche': 1, 'letztes': 'treffer', 'art': None,
+              'beleg': None},
+             'Wiederfinden: ein erster gültiger Vollscan-Treffer wartet auf einen zweiten, '
+             'Abgleich läuft noch (1 von 5 Versuchen) – kurz warten und noch einmal prüfen'),
+            (dict(stelle, ablehnungen=4, versuche=5, letztes='treffer'),
+             'Wiederfinden: ein erster gültiger Vollscan-Treffer blieb ohne Bestätigung, '
+             'Abgleich nach 5 von 5 Versuchen aufgegeben – ' + self.RAT),
+            # TF und Karte: nie schieben, die Ursache nennen
+            (dict(tf, ablehnungen=2, versuche=2),
+             'Wiederfinden: Vollscan-Abgleich fehlgeschlagen (zuletzt TF-Fehler: Lage des Lasers '
+             'zu base_link fehlt, 2 Ablehnungen), Abgleich läuft noch (2 von 5 Versuchen) – TF '
+             'des Lasers prüfen (base_link → Laser, Laserstart), kurz warten und noch einmal '
+             'prüfen'),
+            (dict(tf, ablehnungen=5, versuche=5),
+             'Wiederfinden: Vollscan-Abgleich fehlgeschlagen (zuletzt TF-Fehler: Lage des Lasers '
+             'zu base_link fehlt, 5 Ablehnungen), Abgleich nach 5 von 5 Versuchen aufgegeben – '
+             'TF des Lasers prüfen (base_link → Laser, Laserstart), dann Start mit einem SIGINT '
+             'beenden und neu starten'),
+            (dict(karte, ablehnungen=1, versuche=1),
+             'Wiederfinden: Vollscan-Abgleich fehlgeschlagen (zuletzt keine brauchbare Karte im '
+             'Abgleich, 1 Ablehnung), Abgleich läuft noch (1 von 5 Versuchen) – Karte prüfen '
+             '(/map vom Kartenserver, gewählte Fassung), kurz warten und noch einmal prüfen'),
+            (dict(karte, ablehnungen=5, versuche=5),
+             'Wiederfinden: Vollscan-Abgleich fehlgeschlagen (zuletzt keine brauchbare Karte im '
+             'Abgleich, 5 Ablehnungen), Abgleich nach 5 von 5 Versuchen aufgegeben – Karte '
+             'prüfen (/map vom Kartenserver, gewählte Fassung), dann Start mit einem SIGINT '
+             'beenden und neu starten'),
+            # zu wenige Laserpunkte: wie eine Ablehnung (schieben kann helfen)
+            (dict(punkte, ablehnungen=3, versuche=3),
+             'Wiederfinden: Vollscan-Abgleich fehlgeschlagen (zuletzt zu wenige Laserpunkte (12 '
+             'statt mindestens 400), 3 Ablehnungen), Abgleich läuft noch (3 von 5 Versuchen) – '
+             'kurz warten und noch einmal prüfen'),
+            (dict(punkte, ablehnungen=5, versuche=5),
+             'Wiederfinden: Vollscan-Abgleich fehlgeschlagen (zuletzt zu wenige Laserpunkte (12 '
+             'statt mindestens 400), 5 Ablehnungen), Abgleich nach 5 von 5 Versuchen aufgegeben '
+             '– ' + self.RAT),
+        ]
+        for wiederfinden, grund in faelle:
+            for antrieb in (False, True):
+                with self.subTest(wiederfinden=wiederfinden, antrieb=antrieb):
+                    b = k6b2_beobachtung(antrieb)
+                    b['glaetter_protokoll'] = ausgabe_mit(wiederfinden)
+                    bereit, zeilen = self.bewerte(b, antrieb)
+                    self.assertFalse(bereit)
+                    self.assertTrue(zeilen[-1].startswith(f'NICHT BEREIT: {grund}; '),
+                                    zeilen[-1])
+                    aufgegeben = wiederfinden['versuche'] >= 5
+                    ursache = wiederfinden['beleg'] in (rp.BELEG_TF, rp.BELEG_KARTE)
+                    self.assertEqual('schieben' in zeilen[-1], aufgegeben and not ursache,
+                                     zeilen[-1])
+                    self.assertEqual('Abgleich läuft noch' in zeilen[-1], not aufgegeben)
+                    self.assertIn(K6B2_NAV2, zeilen[-1])
+        # Zeile zum Wiederfinden: Ablehnungen und Versuche
+        b = k6b2_beobachtung()
+        b['glaetter_protokoll'] = ausgabe_mit(dict(stelle, ablehnungen=2, versuche=2))
+        self.assertIn('Wiederfinden laut Ausgabe des Starts: 2 Ablehnungen des '
+                      'Vollscan-Abgleichs seit dem Start, zuletzt Stelle nicht eindeutig '
+                      '(Bestenabstand 1,13 < 1,15); Abgleich läuft noch (2 von 5 Versuchen)',
+                      self.bewerte(b)[1])
+        b['glaetter_protokoll'] = ausgabe_mit({'ablehnungen': 1, 'versuche': 2,
+                                               'letztes': 'treffer', 'art': 'x', 'beleg': 'y'})
+        self.assertIn('Wiederfinden laut Ausgabe des Starts: ein erster gültiger '
+                      'Vollscan-Treffer wartet auf einen zweiten (1 Ablehnung davor); Abgleich '
+                      'läuft noch (2 von 5 Versuchen)', self.bewerte(b)[1])
+        b['glaetter_protokoll'] = ausgabe_mit({'ablehnungen': 4, 'versuche': 5,
+                                               'letztes': 'treffer', 'art': 'x', 'beleg': 'y'})
+        self.assertIn('Wiederfinden laut Ausgabe des Starts: ein erster gültiger '
+                      'Vollscan-Treffer blieb ohne Bestätigung (4 Ablehnungen davor); Abgleich '
+                      'nach 5 von 5 Versuchen aufgegeben', self.bewerte(b)[1])
+
+    def test_nav2_als_folge_nur_wenn_planner_server_haengt(self):
+        """K-6c (F2): Antwortet planner_server „inactive“ (ohne die Zeile der Kostenkarte),
+        hängt er nicht im Einschalten: Nav2 nicht vollständig aktiv, nicht „wartet auf das
+        Wiederfinden“. Keine Antwort oder die Zeile der Kostenkarte: Folge."""
+        inaktiv = ('planner_server (inactive), behavior_server (inactive), bt_navigator '
+                   '(inactive), velocity_smoother (inactive)')
+        for planner, costmap, folge in ((None, False, True), (None, True, True),
+                                        ('inactive', True, True), ('inactive', False, False),
+                                        ('unconfigured', False, False)):
+            with self.subTest(planner=planner, costmap=costmap):
+                b = k6b2_beobachtung()
+                b['lebenszyklus']['planner_server'] = planner
+                b['glaetter_protokoll'] = ausgabe_mit(K6B2_WIEDERFINDEN, costmap=costmap)
+                bereit, zeilen = self.bewerte(b)
+                self.assertFalse(bereit)
+                self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: ' + K6B2_GRUND),
+                                zeilen[-1])
+                teil = (K6B2_NAV2 if planner is None
+                        else K6B2_NAV2.replace('(keine Antwort)', f'({planner})'))
+                if folge:
+                    self.assertIn(teil + (K6B2_BELEG if costmap else ''), zeilen[-1])
+                    self.assertNotIn('Nav2 nicht vollständig aktiv', zeilen[-1])
+                else:
+                    self.assertIn('Nav2 nicht vollständig aktiv: '
+                                  + inaktiv.replace('inactive), behavior',
+                                                    f'{planner}), behavior'), zeilen[-1])
+                    self.assertNotIn('Nav2 wartet', zeilen[-1])
+                    self.assertIn('Nav2: nicht aktiv: ' + inaktiv.replace(
+                        'inactive), behavior', f'{planner}), behavior'), zeilen)
+
+    def test_simulationszeit_je_knoten(self):
+        """K-6c: use_sim_time true an einem Knoten der Kette ist ein Grund (am Roboter keine
+        /clock: Fristen liefen nie ab); nicht deklariert ist zulässig, keine Antwort nicht."""
+        self.assertEqual(rp.SIMZEIT_KNOTEN, ('velocity_smoother', 'collision_monitor',
+                                             'cmd_vel_mission_gate', 'controller_server'))
+        bereit, zeilen = self.bewerte(gute_beobachtung())
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn('Simulationszeit (use_sim_time): aus bei velocity_smoother, '
+                      'collision_monitor, cmd_vel_mission_gate, controller_server', zeilen)
+        for knoten in rp.SIMZEIT_KNOTEN:
+            for antrieb in (False, True):
+                with self.subTest(knoten=knoten, antrieb=antrieb):
+                    b = gute_beobachtung(antrieb)
+                    b['simzeit'][knoten] = True
+                    bereit, zeilen = self.bewerte(b, antrieb)
+                    self.assertFalse(bereit)
+                    self.assertIn(f'{knoten} mit Simulationszeit (use_sim_time true) – am Roboter '
+                                  'sendet niemand /clock, die Uhr stünde und Befehlsfristen '
+                                  'liefen nie ab; Start mit einem SIGINT beenden und ohne '
+                                  'Zusatzparameter neu starten', zeilen[-1])
+                    zeile = next(z for z in zeilen if z.startswith('Simulationszeit'))
+                    self.assertIn(f'AN bei {knoten}', zeile)
+        b = gute_beobachtung()
+        b['simzeit'].update(velocity_smoother=True, controller_server=True)
+        self.assertIn('velocity_smoother, controller_server mit Simulationszeit',
+                      self.bewerte(b)[1][-1])
+        # nicht deklariert: zulässig und gemeldet
+        b = gute_beobachtung()
+        b['simzeit'] = {k: rp.NICHT_DEKLARIERT for k in rp.SIMZEIT_KNOTEN}
+        bereit, zeilen = self.bewerte(b)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn('Simulationszeit (use_sim_time): nicht deklariert bei velocity_smoother, '
+                      'collision_monitor, cmd_vel_mission_gate, controller_server', zeilen)
+        # keine Antwort, fehlend oder ein unerwarteter Wert: Grund (fail closed)
+        alle = ('use_sim_time nicht lesbar: velocity_smoother (keine Antwort), collision_monitor '
+                '(keine Antwort), cmd_vel_mission_gate (keine Antwort), controller_server (keine '
+                'Antwort)')
+        for simzeit, teil in (
+                ({}, alle), (None, alle), ('kaputt', alle),
+                (dict.fromkeys(rp.SIMZEIT_KNOTEN, False) | {'controller_server': 'true'},
+                 "use_sim_time nicht lesbar: controller_server ('true')"),
+                (dict.fromkeys(rp.SIMZEIT_KNOTEN, False) | {'collision_monitor': 1},
+                 'use_sim_time nicht lesbar: collision_monitor (1)'),
+                (dict.fromkeys(rp.SIMZEIT_KNOTEN, False) | {'cmd_vel_mission_gate': None},
+                 'use_sim_time nicht lesbar: cmd_vel_mission_gate (keine Antwort)')):
+            with self.subTest(simzeit=simzeit):
+                b = gute_beobachtung()
+                b['simzeit'] = simzeit
+                bereit, zeilen = self.bewerte(b)
+                self.assertFalse(bereit)
+                self.assertIn(teil, zeilen[-1])
+        b = gute_beobachtung()
+        del b['simzeit']
+        self.assertIn(alle, self.bewerte(b)[1][-1])
+
+    def test_simulationszeit_aus_der_antwort(self):
+        """get_parameters für use_sim_time: rclcpp leer, rclpy ohne Typ, wenn nicht deklariert."""
+        def antwort(*werte):
+            return SimpleNamespace(values=list(werte))
+        aus = SimpleNamespace(type=1, bool_value=False)
+        an = SimpleNamespace(type=1, bool_value=True)
+        ohne_typ = SimpleNamespace(type=0)
+        text = SimpleNamespace(type=4, string_value='true')
+        gelistet = {'use_sim_time'}
+        for antwort_, deklariert, erwartet in (
+                (antwort(aus), gelistet, False),
+                (antwort(an), gelistet, True),
+                (antwort(an), None, True),
+                (antwort(), set(), rp.NICHT_DEKLARIERT),            # rclcpp, nicht deklariert
+                (antwort(ohne_typ), set(), rp.NICHT_DEKLARIERT),    # rclpy, nicht deklariert
+                (antwort(), gelistet, None),                        # deklariert, aber leer
+                (antwort(ohne_typ), gelistet, None),
+                (antwort(), None, None),                            # list_parameters schwieg
+                (None, set(), None),                                # keine Antwort
+                (antwort(aus, aus), gelistet, None),
+                (antwort(text), gelistet, 'true')):
+            with self.subTest(antwort=antwort_, deklariert=deklariert):
+                wert = rp.simzeit_auswerten(antwort_, deklariert)
+                if erwartet is rp.NICHT_DEKLARIERT or erwartet is None:
+                    self.assertIs(wert, erwartet)
+                else:
+                    self.assertEqual(wert, erwartet)
+                    self.assertIs(type(wert), type(erwartet))
+
 
 # ---------------------------------------------------------------------------
 #  Vor dem Start: Prozesse, Geräte, Auftrag, Terminal, Netz
@@ -2134,7 +2686,7 @@ class VorStartGrundlage(unittest.TestCase):
                      '--vor-start', ppid=400)
         self.auftrag = self.tmp / 'AUFTRAG.md'
         self.auftrag.write_text('# Aktueller Auftrag der Handkartierung: K-6c – Erste '
-                                'Raumfahrt im Labor (mit Antrieb)\n\nText\n')
+                                f'Raumfahrt im Labor {freigabe()}\n\nText\n')
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -2172,10 +2724,11 @@ class VorStartGrundlage(unittest.TestCase):
                 'aktionskunden': keine_aktionskunden()}
 
     def vor_start(self, antrieb=False, graph=None, finder=lambda paket: '/opt/ros/x',
-                  start_pid=400):
+                  start_pid=400, heute=HEUTE):
         return rp.vor_start(antrieb, proc=self.proc, pid=500, geraete=self.geraete,
                             finder=finder, graph=graph or self.ruhiges_netz,
-                            auftrag=self.auftrag, start_pid=start_pid, sekunden=0.1)
+                            auftrag=self.auftrag, start_pid=start_pid, sekunden=0.1,
+                            heute=heute)
 
 
 class ProzesseTest(VorStartGrundlage):
@@ -2287,7 +2840,9 @@ class AusgabeDesStartsTest(VorStartGrundlage):
             'uebernommen': [rp.GLAETTER_UEBERNOMMEN[1], rp.GLAETTER_UEBERNOMMEN[0]],
             'abgelehnt': ['Invalid size of parameter max_accel. Must be size 3',
                           'Invalid feedback_type, options are OPEN_LOOP and CLOSED_LOOP.'],
-            'fehler': None}], 'fehler': None})
+            'wiederfinden': {'ablehnungen': 0, 'versuche': 0, 'letztes': None, 'art': None,
+                             'beleg': None},
+            'costmap_wartet': False, 'fehler': None}], 'fehler': None})
         # genau die Texte aus Nav2 Humble 1.1.20 (velocity_smoother.cpp)
         self.assertEqual(rp.GLAETTER_UEBERNOMMEN, (
             'Negative values set of acceleration! These should be positive to speed up!',
@@ -2297,7 +2852,9 @@ class AusgabeDesStartsTest(VorStartGrundlage):
                          '[velocity_smoother]: Velocity message contains NaNs\n')
         self.assertEqual(rp.glaetter_protokoll(self.proc)['starts'][0],
                          {'pid': '800', 'datei': str(datei), 'uebernommen': [], 'abgelehnt': [],
-                          'fehler': None})
+                          'wiederfinden': {'ablehnungen': 0, 'versuche': 0, 'letztes': None,
+                                           'art': None, 'beleg': None},
+                          'costmap_wartet': False, 'fehler': None})
 
     def test_nur_die_ausgabe_seit_dem_start(self):
         """Ohne --log steht davor, was das Skript ausgab (und in einer angehängten Datei ein
@@ -2367,6 +2924,267 @@ class AusgabeDesStartsTest(VorStartGrundlage):
         self.assertIn(f'Ausgabe des Starts ({self.tmp / "raumfahrt_800.log"}): seit dem Start '
                       'keine abgelehnte Änderung am Glätter', zeilen)
 
+    ABGELEHNT_GROESSE = ('[velocity_smoother-12] [WARN] [1765200002.3] [velocity_smoother]: '
+                         'Invalid size of parameter max_accel. Must be size 3')
+    ABGELEHNT_FEEDBACK = ('[velocity_smoother-12] [WARN] [1765200003.4] [velocity_smoother]: '
+                          'Invalid feedback_type, options are OPEN_LOOP and CLOSED_LOOP.')
+
+    def test_glaetter_abgelehnt_vor_der_startzeile_und_zwei_startzeilen(self):
+        """K-6c (Testlücke): Eine Ablehnung des Glätters VOR der Startzeile zählt nicht (die
+        Startzeile setzt auch „abgelehnt“ zurück); bei zwei Startzeilen derselben PID zählt nur,
+        was nach der letzten steht."""
+        self.start_mit_ausgabe(self.ABGELEHNT_GROESSE + '\n' + self.ABGELEHNT_FEEDBACK
+                               + '\nVOR DEM START: frei\nPID 800 (ros2 launch).\n'
+                               '[INFO] [launch]: ok\n')
+        start = rp.glaetter_protokoll(self.proc)['starts'][0]
+        self.assertEqual((start['abgelehnt'], start['uebernommen']), ([], []))
+        b = gute_beobachtung(True)
+        b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+        bereit, zeilen = rp.bewerte_zustand(b, True)
+        self.assertTrue(bereit, zeilen[-1])
+        # zwei Startzeilen derselben PID: nur was nach der letzten steht
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + self.ABGELEHNT_GROESSE + '\n'
+                               + HUMBLE_WARNUNG + '\nPID 800 (ros2 launch).\n'
+                               + self.ABGELEHNT_FEEDBACK + '\n')
+        start = rp.glaetter_protokoll(self.proc)['starts'][0]
+        self.assertEqual(start['abgelehnt'],
+                         ['Invalid feedback_type, options are OPEN_LOOP and CLOSED_LOOP.'])
+        self.assertEqual(start['uebernommen'], [])
+        b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+        bereit, zeilen = rp.bewerte_zustand(b, True)
+        self.assertFalse(bereit)
+        self.assertIn('Nav2 hat eine Änderung am Glätter abgelehnt („Invalid feedback_type, '
+                      'options are OPEN_LOOP and CLOSED_LOOP.“', zeilen[-1])
+        self.assertNotIn('Invalid size', zeilen[-1])
+        self.assertNotIn('Positive values', zeilen[-1])
+        # nach der zweiten Startzeile nichts: sauber (auch mit Leerraum und \r\n um die Zeile)
+        for text in ('PID 800 (ros2 launch).\n' + self.ABGELEHNT_GROESSE + '\n'
+                     + HUMBLE_WARNUNG + '\nPID 800 (ros2 launch).\n[INFO] [launch]: ok\n',
+                     self.ABGELEHNT_GROESSE + '\r\n  PID 800 (ros2 launch).  \r\n'):
+            with self.subTest(text=text):
+                self.start_mit_ausgabe(text)
+                start = rp.glaetter_protokoll(self.proc)['starts'][0]
+                self.assertEqual((start['abgelehnt'], start['uebernommen']), ([], []))
+        # die Startzeile eines anderen Starts setzt nichts zurück
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + self.ABGELEHNT_GROESSE
+                               + '\nPID 801 (ros2 launch).\n')
+        self.assertEqual(rp.glaetter_protokoll(self.proc)['starts'][0]['abgelehnt'],
+                         ['Invalid size of parameter max_accel. Must be size 3'])
+
+    def test_wiederfinden_in_der_ausgabe_des_starts(self):
+        """K-6b2: Ablehnungen des Vollscan-Abgleichs und die wartende Kostenkarte seit dem Start;
+        nie eine Koordinate."""
+        vor = ('[INFO] [launch]: All log files can be found below /home/x/.ros/log/1\n'
+               + vollscan_zeile('Globaler Vollscan-Abgleich aktiv: keine Fahrbefehle, '
+                                'AMCL-Freigabe nur nach eindeutigem Kartentreffer.') + '\n'
+               + vollscan_zeile('Kartenfeste Vollscan-Initialisierung gestartet; AMCL erhaelt '
+                                'erst nach eindeutigem Treffer eine Startpose.') + '\n')
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + vor + '\n'.join(K6B2_ABLEHNUNGEN)
+                               + '\n' + (COSTMAP_ZEILE + '\n') * 3)
+        start = rp.glaetter_protokoll(self.proc)['starts'][0]
+        self.assertEqual(start['wiederfinden'], K6B2_WIEDERFINDEN)
+        self.assertTrue(start['costmap_wartet'])
+        self.assertEqual((start['abgelehnt'], start['uebernommen'], start['fehler']),
+                         ([], [], None))
+        # vor der Startzeile: zählt nicht
+        self.start_mit_ausgabe('\n'.join(K6B2_ABLEHNUNGEN) + '\n' + COSTMAP_ZEILE
+                               + '\nPID 800 (ros2 launch).\n' + vor)
+        start = rp.glaetter_protokoll(self.proc)['starts'][0]
+        self.assertEqual(start['wiederfinden'], rp._wiederfinden_leer())
+        self.assertFalse(start['costmap_wartet'])
+        # Ablauf: erster gültiger Treffer, Widerspruch, angenommen, wieder abgelehnt
+        konsens = vollscan_zeile(f'Vollscan-Konsens verworfen: vorher ({LAGE[0]:.3f}, '
+                                 f'{LAGE[1]:.3f}, 45.0 Grad), jetzt ({ZIEL_FLUR[0]:.3f}, '
+                                 f'{ZIEL_FLUR[1]:.3f}, 90.0 Grad).')
+        erster = vollscan_zeile(f'Erster Vollscan-Treffer noch nicht freigegeben: '
+                                f'x={LAGE[0]:.3f} m, y={LAGE[1]:.3f} m, yaw=45.0 Grad. Warte auf '
+                                'zweiten konsistenten Scan.')
+        angenommen = vollscan_zeile(f'Globaler Vollscan-Treffer akzeptiert und an AMCL '
+                                    f'uebergeben: x={LAGE[0]:.3f} m, y={LAGE[1]:.3f} m, '
+                                    'yaw=45.0 Grad, Score=0.912, Abstand=1.203.')
+        zu_wenig = vollscan_zeile('Globaler Vollscan-Abgleich fehlgeschlagen: Nur 12 gueltige '
+                                  'Scanpunkte; mindestens 120 erforderlich', 'ERROR')
+        neu = vor.splitlines()[2]           # localization_guard: neuer Auftrag, Versuche von vorn
+        for zeilen, erwartet in (
+                ((K6B2_ABLEHNUNGEN[0], erster),
+                 dict(K6B2_WIEDERFINDEN, ablehnungen=1, versuche=2, letztes='treffer')),
+                ((K6B2_ABLEHNUNGEN[0], erster, konsens),
+                 {'ablehnungen': 2, 'versuche': 3, 'letztes': 'abgelehnt',
+                  'art': 'Treffer widersprechen sich',
+                  'beleg': 'zwei Treffer nacheinander an verschiedenen Stellen'}),
+                (K6B2_ABLEHNUNGEN + (erster, angenommen),
+                 {'ablehnungen': 0, 'versuche': 0, 'letztes': 'angenommen', 'art': None,
+                  'beleg': None}),
+                ((angenommen, zu_wenig, K6B2_ABLEHNUNGEN[1]),
+                 {'ablehnungen': 2, 'versuche': 2, 'letztes': 'abgelehnt',
+                  'art': 'Stelle nicht eindeutig', 'beleg': 'Bestenabstand 1,12 < 1,15'}),
+                ((angenommen, zu_wenig),
+                 {'ablehnungen': 1, 'versuche': 1, 'letztes': 'abgelehnt',
+                  'art': 'Vollscan-Abgleich fehlgeschlagen',
+                  'beleg': 'zu wenige Laserpunkte (12 statt mindestens 120)'}),
+                # ein neuer Auftrag zählt von vorn (auch die Ablehnungen)
+                (K6B2_ABLEHNUNGEN + (neu, K6B2_ABLEHNUNGEN[2]),
+                 {'ablehnungen': 1, 'versuche': 1, 'letztes': 'abgelehnt',
+                  'art': 'Stelle nicht eindeutig', 'beleg': 'Bestenabstand 1,12 < 1,15'}),
+                (K6B2_ABLEHNUNGEN[:2] + (erster, neu), rp._wiederfinden_leer())):
+            with self.subTest(zeilen=zeilen):
+                self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + '\n'.join(zeilen) + '\n')
+                wiederfinden = rp.glaetter_protokoll(self.proc)['starts'][0]['wiederfinden']
+                self.assertEqual(wiederfinden, erwartet)
+                ohne_koordinaten(self, repr(wiederfinden))
+        # einzelne Zeilen: alle Arten, ohne Koordinaten
+        for zeile, erwartet in (
+                (vollscan_zeile('Globaler Vollscan-Treffer abgelehnt: Gesamtscore 0.412 < 0.850; '
+                                'Wandtrefferquote 0.701 < 0.850'),
+                 ('abgelehnt', 'Laserbild passt nicht genug zur Karte',
+                  'Gesamtscore 0,41 < 0,85, Wandtrefferquote 0,70 < 0,85')),
+                (vollscan_zeile('Globaler Vollscan-Treffer abgelehnt: Bestenabstand 1.148 < 1.150'),
+                 ('abgelehnt', 'Stelle nicht eindeutig', 'Bestenabstand 1,148 < 1,150')),
+                (vollscan_zeile('Globaler Vollscan-Treffer abgelehnt: etwas Neues'),
+                 ('abgelehnt', 'Vollscan-Treffer abgelehnt', 'Grund nicht lesbar')),
+                (vollscan_zeile('Globaler Vollscan-Abgleich fehlgeschlagen: Keine zwei '
+                                'unterscheidbaren Scan-Hypothesen gefunden', 'ERROR'),
+                 ('abgelehnt', 'Vollscan-Abgleich fehlgeschlagen', 'Fehler im Abgleich')),
+                (konsens, ('abgelehnt', 'Treffer widersprechen sich',
+                           'zwei Treffer nacheinander an verschiedenen Stellen')),
+                (erster, ('treffer', None, None)),
+                (angenommen, ('angenommen', None, None)),
+                (vor.splitlines()[1], None), (vor.splitlines()[2], ('neu', None, None)),
+                (COSTMAP_ZEILE, None), (COSTMAP_ZEILE_VERBINDUNG, None),
+                (HUMBLE_WARNUNG, None)):
+            with self.subTest(zeile=zeile):
+                self.assertEqual(rp.vollscan_ereignis(zeile), erwartet)
+                ohne_koordinaten(self, repr(rp.vollscan_ereignis(zeile)))
+
+    def test_zustand_nennt_die_ursache_des_wiederfindens(self):
+        """K-6b2 (09.12.2026) vom gespielten /proc bis zur Entscheidung: Die Ursache zuerst,
+        Nav2 als Folge mit Beleg, nie eine Koordinate."""
+        konsens = vollscan_zeile(f'Vollscan-Konsens verworfen: vorher ({LAGE[0]:.3f}, '
+                                 f'{LAGE[1]:.3f}, 45.0 Grad), jetzt ({ZIEL_LABOR[0]:.3f}, '
+                                 f'{ZIEL_LABOR[1]:.3f}, 90.0 Grad).')
+        # fünf Versuche: ein Widerspruch, dann vier Ablehnungen (der Abgleich gibt auf)
+        self.start_mit_ausgabe('Start Raumfahrt OHNE Antrieb (niemand nimmt /cmd_vel ab)\n'
+                               'PID 800 (ros2 launch).\n' + konsens + '\n'
+                               + '\n'.join(K6B2_ABLEHNUNGEN[1:]) + '\n'
+                               + (COSTMAP_ZEILE + '\n') * 3)
+        for antrieb in (False, True):
+            with self.subTest(antrieb=antrieb):
+                b = k6b2_beobachtung(antrieb)
+                b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+                bereit, zeilen = rp.bewerte_zustand(b, antrieb)
+                ohne_koordinaten(self, '\n'.join(zeilen))
+                self.assertFalse(bereit)
+                self.assertEqual(zeilen[-1], 'NICHT BEREIT: ' + '; '.join((
+                    K6B2_GRUND,
+                    'Position für die App fehlt oder ist alt',
+                    'Freiraum am Startplatz nicht prüfbar (keine Position)',
+                    K6B2_NAV2 + K6B2_BELEG)))
+
+    def test_neustart_erst_nach_dem_letzten_versuch_aus_der_ausgabe(self):
+        """K-6c (F1) vom gespielten /proc bis zur Entscheidung: Versuche seit dem Auftrag."""
+        neu = vollscan_zeile('Kartenfeste Vollscan-Initialisierung gestartet; AMCL erhaelt erst '
+                             'nach eindeutigem Treffer eine Startpose.')
+        for zeilen, grund in (
+                (K6B2_ABLEHNUNGEN[:2],
+                 'Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,12 < 1,15, 2 '
+                 'Ablehnungen), Abgleich läuft noch (2 von 5 Versuchen) – kurz warten und noch '
+                 'einmal prüfen'),
+                (K6B2_ABLEHNUNGEN[:4],
+                 'Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,12 < 1,15, 4 '
+                 'Ablehnungen), Abgleich läuft noch (4 von 5 Versuchen) – kurz warten und noch '
+                 'einmal prüfen'),
+                (K6B2_ABLEHNUNGEN, K6B2_GRUND),
+                # nach einem neuen Auftrag zählt global_scan_localizer von vorn
+                (K6B2_ABLEHNUNGEN + (neu, K6B2_ABLEHNUNGEN[0]),
+                 'Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,13 < 1,15, 1 '
+                 'Ablehnung), Abgleich läuft noch (1 von 5 Versuchen) – kurz warten und noch '
+                 'einmal prüfen')):
+            with self.subTest(zeilen=len(zeilen)):
+                self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + '\n'.join(zeilen) + '\n')
+                b = k6b2_beobachtung()
+                b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+                bereit, ergebnis = rp.bewerte_zustand(b, False)
+                self.assertFalse(bereit)
+                self.assertTrue(ergebnis[-1].startswith(f'NICHT BEREIT: {grund}; '),
+                                ergebnis[-1])
+
+    def test_tf_fehler_der_kostenkarte_ohne_invalid(self):
+        """K-6c (F4): Die Zeile der Kostenkarte zählt auch ohne „Invalid “ (Vorfilter)."""
+        self.assertNotIn('Invalid ', COSTMAP_ZEILE_VERBINDUNG)
+        self.assertNotIn('Vollscan', COSTMAP_ZEILE_VERBINDUNG)
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + COSTMAP_ZEILE_VERBINDUNG + '\n')
+        start = rp.glaetter_protokoll(self.proc)['starts'][0]
+        self.assertTrue(start['costmap_wartet'])
+        self.assertEqual(start['wiederfinden'], rp._wiederfinden_leer())
+        b = k6b2_beobachtung()
+        b['lebenszyklus']['planner_server'] = 'inactive'
+        b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+        bereit, zeilen = rp.bewerte_zustand(b, False)
+        self.assertFalse(bereit)
+        self.assertIn(K6B2_NAV2.replace('(keine Antwort)', '(inactive)') + K6B2_BELEG,
+                      zeilen[-1])
+
+    def test_fehlgeschlagen_an_tf_oder_karte(self):
+        """K-6c (F1): TF-Fehler (Texte von tf2) und Kartenfehler werden als Ursache erkannt."""
+        for fehler, beleg in (
+                ('"laser_frame" passed to lookupTransform argument source_frame does not exist. ',
+                 rp.BELEG_TF),
+                ("Could not find a connection between 'base_link' and 'laser_frame' because they "
+                 'are not part of the same tree.Tf has two or more unconnected trees.',
+                 rp.BELEG_TF),
+                ('Lookup would require extrapolation into the future.  Requested time 1.5 but '
+                 'the latest data is at time 1.2, when looking up transform from frame '
+                 '[laser_frame] to frame [base_link]', rp.BELEG_TF),
+                ('Invalid argument "" passed to lookupTransform argument source_frame - frame '
+                 'does not exist', rp.BELEG_TF),
+                ('Gueltige Karte im map-Frame fehlt', rp.BELEG_KARTE),
+                ('Kartenabmessungen oder Kartendaten sind ungueltig', rp.BELEG_KARTE),
+                ('Karte enthaelt keine Position mit Roboterfreiraum', rp.BELEG_KARTE),
+                ('Keine zwei unterscheidbaren Scan-Hypothesen gefunden', 'Fehler im Abgleich'),
+                ('Nur 12 gueltige Scanpunkte; mindestens 400 erforderlich',
+                 'zu wenige Laserpunkte (12 statt mindestens 400)')):
+            with self.subTest(fehler=fehler):
+                zeile = vollscan_zeile(rp.VOLLSCAN_FEHLGESCHLAGEN + fehler, 'ERROR')
+                self.assertEqual(rp.vollscan_ereignis(zeile),
+                                 ('abgelehnt', 'Vollscan-Abgleich fehlgeschlagen', beleg))
+        # vom gespielten /proc: TF-Fehler zweimal -> läuft noch, Ursache genannt, kein Schieben
+        tf = vollscan_zeile(rp.VOLLSCAN_FEHLGESCHLAGEN + '"laser_frame" passed to '
+                            'lookupTransform argument source_frame does not exist. ', 'ERROR')
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + (tf + '\n') * 2)
+        b = k6b2_beobachtung()
+        b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+        bereit, zeilen = rp.bewerte_zustand(b, False)
+        self.assertFalse(bereit)
+        self.assertTrue(zeilen[-1].startswith(
+            'NICHT BEREIT: Wiederfinden: Vollscan-Abgleich fehlgeschlagen (zuletzt TF-Fehler: '
+            'Lage des Lasers zu base_link fehlt, 2 Ablehnungen), Abgleich läuft noch (2 von 5 '
+            'Versuchen) – TF des Lasers prüfen (base_link → Laser, Laserstart), kurz warten und '
+            'noch einmal prüfen; '), zeilen[-1])
+        self.assertNotIn('schieben', zeilen[-1])
+
+    def test_zwei_starts_der_neueste_zaehlt(self):
+        """K-6c (F4): Laufen zwei Starts, zählt fürs Wiederfinden der neueste (höchste PID)."""
+        alt = 'PID 800 (ros2 launch).\n' + '\n'.join(K6B2_ABLEHNUNGEN) + '\n' + COSTMAP_ZEILE
+        neu = 'PID 900 (ros2 launch).\n' + K6B2_ABLEHNUNGEN[0] + '\n'
+        einer = ('Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,13 < 1,15, 1 '
+                 'Ablehnung), Abgleich läuft noch (1 von 5 Versuchen) – kurz warten und noch '
+                 'einmal prüfen; ')
+        for texte, grund, beleg in (((alt, neu), einer, False),
+                                    ((neu.replace('900', '800'), alt.replace('800', '900')),
+                                     K6B2_GRUND + '; ', True)):
+            with self.subTest(neuester=grund[:60]):
+                self.start_mit_ausgabe(texte[0], pid=800)
+                self.start_mit_ausgabe(texte[1], pid=900)
+                protokoll = rp.glaetter_protokoll(self.proc)
+                self.assertEqual([s['pid'] for s in protokoll['starts']], ['800', '900'])
+                b = k6b2_beobachtung()
+                b['glaetter_protokoll'] = protokoll
+                bereit, zeilen = rp.bewerte_zustand(b, False)
+                self.assertFalse(bereit)
+                self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: ' + grund), zeilen[-1])
+                self.assertIn(K6B2_NAV2, zeilen[-1])
+                self.assertEqual(K6B2_BELEG in zeilen[-1], beleg)
+
 
 class TerminalUndAuftragTest(VorStartGrundlage):
     def test_sighup_nur_mit_terminal_ohne_nohup(self):
@@ -2411,30 +3229,30 @@ class TerminalUndAuftragTest(VorStartGrundlage):
         self.assertIn('nicht prüfbar', rp.vordergrund_gefahr(self.proc, 724))
 
     def test_auftrag_erlaubnisliste(self):
+        f = freigabe()
         self.assertEqual(rp.auftrag_titel(self.auftrag), '# Aktueller Auftrag der '
-                         'Handkartierung: K-6c – Erste Raumfahrt im Labor (mit Antrieb)')
-        self.assertEqual(rp.auftrag_gruende(rp.auftrag_titel(self.auftrag)), [])
+                         f'Handkartierung: K-6c – Erste Raumfahrt im Labor {f}')
+        self.assertEqual(rp.auftrag_gruende(rp.auftrag_titel(self.auftrag), HEUTE), [])
         frei = (
-            '# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor '
-            '(mit Antrieb)',
-            '# Aktueller Auftrag der Handkartierung:  K-6C  –  Raumfahrt\t(MIT  Antrieb)',
-            '# Aktueller Auftrag der Handkartierung: Ｋ-６c – Raumfahrt （ｍｉｔ Antrieb）',
-            '# Aktueller Auftrag der Handkartierung: K‑6c – Raumfahrt (mit Antrieb)',
-            '# Aktueller Auftrag der Handkartierung: K-6 – Raumfahrt (mit Antrieb)',
-            '# Aktueller Auftrag der Handkartierung: K-6c (mit Antrieb)',
-            '# Aktueller Auftrag der Handkartierung: K-6c: Raumfahrt (mit Antrieb)',
-            '# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrten in alle Räume '
-            '(mit Antrieb)   ',
-            '# Aktueller Auftrag der Handkartierung: K-6d – Raumfahrt durch den Flur (mit Antrieb)',
+            f'# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor {f}',
+            '# Aktueller Auftrag der Handkartierung:  K-6C  –  Raumfahrt\t(MIT  Antrieb,  '
+            'FREIGEGEBEN am 09.12.2026)',
+            '# Aktueller Auftrag der Handkartierung: Ｋ-６c – Raumfahrt （ｍｉｔ Antrieb， '
+            'ｆｒｅｉｇｅｇｅｂｅｎ am ０９．１２．２０２６）',
+            f'# Aktueller Auftrag der Handkartierung: K‑6c – Raumfahrt {f}',
+            f'# Aktueller Auftrag der Handkartierung: K-6 – Raumfahrt {f}',
+            f'# Aktueller Auftrag der Handkartierung: K-6c {f}',
+            f'# Aktueller Auftrag der Handkartierung: K-6c: Raumfahrt {f}',
+            f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrten in alle Räume {f}   ',
+            f'# Aktueller Auftrag der Handkartierung: K-6d – Raumfahrt durch den Flur {f}',
         )
         for titel in frei:
             with self.subTest(titel=titel):
-                self.assertEqual(rp.auftrag_gruende(titel), [])
+                self.assertEqual(rp.auftrag_gruende(titel, HEUTE), [])
         nicht = (
-            # Dritte Gegenprüfung: Sperrwörter stehen auch in einem echten Titel nicht
-            # (früher frei; „keine“ sperrt jetzt)
-            ('# Aktueller Auftrag der Handkartierung: K-6d – Raumfahrt, keine Kisten im Weg '
-             '(mit Antrieb)', 'nicht freigegeben oder vorbei („keine“'),
+            # Dritte Gegenprüfung: starke Sperren stehen auch in einem echten Titel nicht
+            (f'# Aktueller Auftrag der Handkartierung: K-6d – Raumfahrt, keine Kisten im Weg '
+             f'{f}', 'nicht freigegeben oder vorbei („keine“'),
             ('# Aktueller Auftrag der Handkartierung: keiner', 'kein aktueller Auftrag'),
             ('# Aktueller Auftrag der Handkartierung: Keiner.', 'kein aktueller Auftrag'),
             ('# Aktueller Auftrag der Handkartierung: kein Auftrag', 'kein aktueller Auftrag'),
@@ -2442,144 +3260,245 @@ class TerminalUndAuftragTest(VorStartGrundlage):
             (None, 'Auftrag nicht lesbar'),
             ('# Aktueller Auftrag der Handkartierung: K-6b – Raumfahrt prüfen (ohne Antrieb)',
              'ohne Antrieb („ohne antrieb“'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb), danach '
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f}, danach '
              'ohne  Antrieb', 'ohne Antrieb („ohne antrieb“'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt motorlos (mit Antrieb)',
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt motorlos {f}',
              '(„motorlos“'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – NUR LESEN (mit Antrieb)',
-             '(„nur lesen“'),
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – NUR LESEN {f}', '(„nur lesen“'),
             ('# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt',
-             'nennt nicht ausdrücklich „(mit Antrieb)“'),
+             'nennt keine datierte Freigabe „(mit Antrieb, freigegeben am TT.MM.JJJJ)“'),
             ('# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt mit Antrieb',
-             'nennt nicht ausdrücklich „(mit Antrieb)“'),
-            ('# Aktueller Auftrag der Handkartierung: K-3 – Handfahrt (mit Antrieb)',
+             'nennt keine datierte Freigabe'),
+            # das alte Muster ohne Datum gibt nichts mehr frei
+            ('# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor '
+             '(mit Antrieb)',
+             'der Titel endet nicht genau mit „(mit Antrieb, freigegeben am TT.MM.JJJJ)“'),
+            (f'# Aktueller Auftrag der Handkartierung: K-3 – Handfahrt {f}',
              'keiner der Stufe K-6'),
-            ('# Aktueller Auftrag der Handkartierung: K-60 – Fahrt (mit Antrieb)',
+            (f'# Aktueller Auftrag der Handkartierung: K-60 – Fahrt {f}', 'keiner der Stufe K-6'),
+            (f'# Aktueller Auftrag der Handkartierung: K-6c2 – Fahrt {f}',
              'keiner der Stufe K-6'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c2 – Fahrt (mit Antrieb)',
-             'keiner der Stufe K-6'),
-            ('Raumfahrt (mit Antrieb)', 'heißt nicht „# Aktueller Auftrag der Handkartierung: '),
+            (f'Raumfahrt {f}', 'heißt nicht „# Aktueller Auftrag der Handkartierung: '),
             # Die Gegenprüfung: Teilwörter irgendwo reichen nicht mehr
-            ('# Aktueller Auftrag der Handkartierung: K-3b – Nachkartieren (mit Antrieb), danach '
+            (f'# Aktueller Auftrag der Handkartierung: K-3b – Nachkartieren {f}, danach '
              'Fahrziele für K-6 setzen', 'keiner der Stufe K-6 (der Titel beginnt nicht mit K-6'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) – noch nicht '
-             'freigegeben', 'nicht freigegeben oder vorbei („noch“, „nicht freigegeben“'),
-            ('# Kein aktueller Auftrag: K-6c (mit Antrieb) ist abgeschlossen',
-             'heißt nicht „# Aktueller Auftrag der Handkartierung: K-6… (mit Antrieb)“'),
-            ('# Kein aktueller Auftrag: K-6c (mit Antrieb) ist abgeschlossen',
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f} – noch nicht '
+             'freigegeben', 'nicht freigegeben oder vorbei („nicht freigegeben“'),
+            (f'# Kein aktueller Auftrag: K-6c {f} ist abgeschlossen',
+             'heißt nicht „# Aktueller Auftrag der Handkartierung: K-6… (mit Antrieb, '
+             'freigegeben am TT.MM.JJJJ)“'),
+            (f'# Kein aktueller Auftrag: K-6c {f} ist abgeschlossen',
              'nicht freigegeben oder vorbei („kein“'),
             # ohne „#“ (so übergab der alte Stand den Titel) oder als Unterüberschrift
-            ('Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor '
-             '(mit Antrieb)', 'heißt nicht'),
-            ('## Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb)',
+            (f'Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor {f}',
              'heißt nicht'),
-            ('# Aktueller Auftrag der Handkartierung:K-6c – Raumfahrt (mit Antrieb)',
-             'heißt nicht'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb), '
-             'ausgesetzt', '(„ausgesetzt“'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) BEENDET',
+            (f'## Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f}', 'heißt nicht'),
+            (f'# Aktueller Auftrag der Handkartierung:K-6c – Raumfahrt {f}', 'heißt nicht'),
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f}, ausgesetzt',
+             '(„ausgesetzt“'),
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f} BEENDET',
              '(„beendet“'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb), '
-             'Zurückgezogen', '(„zurückgezogen“'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) '
-             'abgeschlossen am 9.12.', '(„abgeschlossen“'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c (mit Antrieb) – keiner fährt mit',
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f}, Zurückgezogen',
+             '(„zurückgezogen“'),
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f} abgeschlossen am '
+             '9.12.', '(„abgeschlossen“'),
+            (f'# Aktueller Auftrag der Handkartierung: K-6c {f} – keiner fährt mit',
              '(„keiner“'),
-            # festes Muster: Stufe genau am Anfang, „(mit Antrieb)“ genau am Ende
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb).',
-             'der Titel endet nicht mit „(mit Antrieb)“ (danach steht „.“'),
+            # festes Muster: Stufe genau am Anfang, die Freigabe genau am Ende
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f}.',
+             'der Titel endet nicht mit der Freigabe „(mit Antrieb, freigegeben am '
+             'TT.MM.JJJJ)“ (danach steht „.“'),
             ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb, nur Küche)',
-             'nennt nicht ausdrücklich „(mit Antrieb)“'),
-            ('# Aktueller Auftrag der Handkartierung: **K-6c** – Raumfahrt (mit Antrieb)',
+             'der Titel endet nicht genau mit'),
+            (f'# Aktueller Auftrag der Handkartierung: **K-6c** – Raumfahrt {f}',
              'keiner der Stufe K-6'),
-            ('# Aktueller Auftrag der Handkartierung: Stufe K-6c – Raumfahrt (mit Antrieb)',
+            (f'# Aktueller Auftrag der Handkartierung: Stufe K-6c – Raumfahrt {f}',
              'keiner der Stufe K-6'),
             # genau eine Stufe: keine weitere K-<Zahl> irgendwo in der Überschrift
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt wie K-6b (mit Antrieb)',
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt wie K-6b {f}',
              'nennt mehr als eine Stufe (K-6c, K-6b)'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt nach K 3 (mit Antrieb)',
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt nach K 3 {f}',
              'nennt mehr als eine Stufe (K-6c, K 3)'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt nach K—6b (mit Antrieb)',
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt nach K—6b {f}',
              'nennt mehr als eine Stufe (K-6c, K-6b)'),
-            # unsichtbare Formatzeichen trennen weder Stufen noch Sperrwörter
-            ('# Aktueller Auftrag der Handkartierung: K-6b – Prüfung, danach K​-6c '
-             '(mit Antrieb)', 'nennt mehr als eine Stufe (K-6b, K-6c)'),
-            ('# Aktueller Auftrag der Handkartierung: K-6c – Freigabe wider­rufen '
-             '(mit Antrieb)', '(„widerrufen“'),
+            # unsichtbare Formatzeichen trennen weder Stufen noch Sperren
+            (f'# Aktueller Auftrag der Handkartierung: K-6b – Prüfung, danach K​-6c {f}',
+             'nennt mehr als eine Stufe (K-6b, K-6c)'),
+            (f'# Aktueller Auftrag der Handkartierung: K-6c – Freigabe wider­rufen {f}',
+             '(„widerrufen“'),
         )
         for titel, teil in nicht:
             with self.subTest(titel=titel, teil=teil):
-                gruende = rp.auftrag_gruende(titel)
+                gruende = rp.auftrag_gruende(titel, HEUTE)
                 self.assertTrue(gruende)
                 self.assertTrue(any(teil in g for g in gruende), gruende)
         self.assertIsNone(rp.auftrag_titel(self.tmp / 'fehlt.md'))
         # Ein BOM vor der ersten Zeile macht nicht eine spätere Überschrift zur ersten
         self.auftrag.write_bytes('﻿# Aktueller Auftrag der Handkartierung: keiner\n\n'
                                  '# Aktueller Auftrag der Handkartierung: K-6c – Beispiel '
-                                 '(mit Antrieb)\n'.encode('utf-8'))
+                                 f'{f}\n'.encode('utf-8'))
         self.assertEqual(rp.auftrag_titel(self.auftrag),
                          '# Aktueller Auftrag der Handkartierung: keiner')
         self.assertIn('kein aktueller Auftrag', rp.auftrag_gruende(rp.auftrag_titel(
-            self.auftrag))[0])
+            self.auftrag), HEUTE)[0])
+
+    def test_auftrag_freigabe_mit_datum(self):
+        """K-6c: Frei nur mit „(mit Antrieb, freigegeben am TT.MM.JJJJ)“ am Ende.
+
+        Das Datum ist gültig, nicht in der Zukunft (keine Toleranz für eine
+        falsch gehende Uhr) und höchstens 14 Tage alt; lokales Datum des
+        Rechners, wenn keines übergeben wird.
+        """
+        kopf = rp.AUFTRAG_KOPF + 'K-6c – Erste Raumfahrt im Labor '
+        self.assertEqual(rp.FREIGABE_TAGE, 14)
+        for tage in (0, 1, 13, 14):
+            with self.subTest(frei_vor_tagen=tage):
+                self.assertEqual(rp.auftrag_gruende(
+                    kopf + freigabe(HEUTE - timedelta(days=tage)), HEUTE), [])
+        faelle = (
+            (freigabe(HEUTE - timedelta(days=15)), 'Freigabe vom 24.11.2026 ist älter als 14 '
+             'Tage (heute laut diesem Rechner 09.12.2026'),
+            (freigabe(HEUTE - timedelta(days=400)), 'ist älter als 14 Tage'),
+            (freigabe(HEUTE + timedelta(days=1)), 'Datum der Freigabe liegt in der Zukunft '
+             '(10.12.2026, heute laut diesem Rechner 09.12.2026'),
+            (freigabe(HEUTE + timedelta(days=365)), 'liegt in der Zukunft'),
+            ('(mit Antrieb, freigegeben am 31.02.2026)', 'Datum der Freigabe ungültig '
+             '(31.02.2026'),
+            ('(mit Antrieb, freigegeben am 00.12.2026)', 'Datum der Freigabe ungültig'),
+            ('(mit Antrieb, freigegeben am 09.13.2026)', 'Datum der Freigabe ungültig'),
+            # genau dieses Muster: zweistellig, vierstellig, nur Ziffern 0-9
+            ('(mit Antrieb, freigegeben am 9.12.2026)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben am 09.12.26)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben am 2026-12-09)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben am ٠٩.١٢.٢٠٢٦)', 'endet nicht genau mit'),
+            # gemischte Ziffern (\d nähme sie an, int() auch): nur 0-9
+            ('(mit Antrieb, freigegeben am 09.12.٢٠٢٦)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben am ٠٩.12.2026)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben am 09.١٢.2026)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben am 09.12.२०२६)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben am 09.12.2026', 'endet nicht genau mit'),
+            ('(mit Antrieb freigegeben am 09.12.2026)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben am TT.MM.JJJJ)', 'endet nicht genau mit'),
+            ('(mit Antrieb, freigegeben)', 'endet nicht genau mit'),
+            ('(mit Antrieb)', 'endet nicht genau mit'),
+            ('freigegeben am 09.12.2026 (mit Antrieb)', 'endet nicht genau mit'),
+            (freigabe() + ' bis 10.12.', 'endet nicht mit der Freigabe'),
+        )
+        for ende, teil in faelle:
+            with self.subTest(ende=ende):
+                gruende = rp.auftrag_gruende(kopf + ende, HEUTE)
+                self.assertEqual(len(gruende), 1, gruende)
+                self.assertIn(teil, gruende[0])
+                self.assertIn('docs/handkartierung/AUFTRAG.md', gruende[0])
+        # ohne Vergleichsdatum: das lokale Datum dieses Rechners
+        heute = date.today()
+        self.assertEqual(rp.auftrag_gruende(kopf + freigabe(heute)), [])
+        self.assertIn('liegt in der Zukunft', rp.auftrag_gruende(
+            kopf + freigabe(heute + timedelta(days=1)))[0])
+        self.assertIn('ist älter als 14 Tage', rp.auftrag_gruende(
+            kopf + freigabe(heute - timedelta(days=15)))[0])
+        # vor dem Start mit Antrieb (gespieltes Datum und das des Rechners)
+        for tage, code in ((0, rp.FREI), (14, rp.FREI), (15, rp.NICHT_FREI), (-1, rp.NICHT_FREI)):
+            with self.subTest(vor_start_tage=tage):
+                self.auftrag.write_text(kopf + freigabe(HEUTE - timedelta(days=tage)) + '\n')
+                self.assertEqual(self.vor_start(antrieb=True)[0], code)
+                self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)
+        self.auftrag.write_text(kopf + freigabe(heute) + '\n')
+        self.assertEqual(self.vor_start(antrieb=True, heute=None)[0], rp.FREI)
+        self.auftrag.write_text(kopf + freigabe(heute + timedelta(days=1)) + '\n')
+        code, zeilen = self.vor_start(antrieb=True, heute=None)
+        self.assertEqual(code, rp.NICHT_FREI)
+        self.assertIn('Datum der Freigabe liegt in der Zukunft', zeilen[-1])
 
     # Dritte Gegenprüfung: diese Überschriften gaben den Antrieb frei
     AUFTRAG_GEGENPRUEFUNG_3 = (
-        ('K-6b – Kette am Jetson prüfen, Antrieb stromlos; danach K-6c (mit Antrieb)',
+        (f'K-6b – Kette am Jetson prüfen, Antrieb stromlos; danach K-6c {freigabe()}',
          ('(„stromlos“', 'nennt mehr als eine Stufe (K-6b, K-6c)')),
-        ('K-6c – Raumfahrt (mit Antrieb) – keine Freigabe', ('(„keine“',)),
-        ('K-6c – Raumfahrt (mit Antrieb) – Freigabe widerrufen', ('(„widerrufen“',)),
-        ('K-6c – Raumfahrt (mit Antrieb) – Freigabe entzogen', ('(„entzogen“',)),
-        ('K-6c – Raumfahrt (mit Antrieb) – abgebrochen am 10.12.2026', ('(„abgebrochen“',)),
-        ('K-6c – Raumfahrt (mit Antrieb) – erledigt', ('(„erledigt“',)),
-        ('K-6c – Raumfahrt (mit Antrieb) – pausiert', ('(„pausiert“',)),
-        ('K-6c – Raumfahrt (mit Antrieb) – wartet auf Freigabe', ('(„wartet auf freigabe“',)),
-        ('K-6c – Raumfahrt (mit Antrieb) – gesperrt', ('(„gesperrt“',)),
+        (f'K-6c – Raumfahrt {freigabe()} – keine Freigabe', ('(„keine“',)),
+        (f'K-6c – Raumfahrt {freigabe()} – Freigabe widerrufen', ('(„widerrufen“',)),
+        (f'K-6c – Raumfahrt {freigabe()} – Freigabe entzogen', ('(„entzogen“',)),
+        (f'K-6c – Raumfahrt {freigabe()} – abgebrochen am 10.12.2026', ('(„abgebrochen“',)),
+        (f'K-6c – Raumfahrt {freigabe()} – erledigt', ('(„erledigt“',)),
+        (f'K-6c – Raumfahrt {freigabe()} – pausiert', ('(„pausiert“',)),
+        (f'K-6c – Raumfahrt {freigabe()} – wartet auf Freigabe', ('(„wartet auf freigabe“',)),
+        (f'K-6c – Raumfahrt {freigabe()} – gesperrt', ('(„gesperrt“',)),
     )
-    # Sperrwörter (ganze Wörter): auch VOR „(mit Antrieb)“, wo das Ende allein nicht hilft
-    SPERRWOERTER = ('kein', 'keine', 'keiner', 'keinen', 'keinem', 'keines', 'abgeschlossen',
-                    'nicht freigegeben', 'nicht mehr freigegeben', 'nicht freigeben',
-                    'ohne Freigabe', 'ohne die Freigabe', 'wartet auf Freigabe',
-                    'wartet auf die Freigabe', 'ausgesetzt', 'beendet', 'zurückgezogen',
-                    'widerrufen', 'entzogen', 'abgebrochen', 'erledigt', 'ausgeführt',
-                    'aufgehoben', 'abgesagt', 'pausiert', 'unterbrochen', 'gestoppt', 'gesperrt',
-                    'stromlos', 'Entwurf', 'nicht starten')
+    # Starke Sperren (ganze Wörter): auch VOR der Freigabe, wo das Ende allein nicht hilft;
+    # (Wendung, so gemeldet)
+    SPERRWOERTER = (
+        ('kein', 'kein'), ('keine', 'keine'), ('keiner', 'keiner'), ('keinen', 'keinen'),
+        ('keinem', 'keinem'), ('keines', 'keines'),
+        ('nicht freigegeben', 'nicht freigegeben'),
+        ('nicht mehr freigegeben', 'nicht mehr freigegeben'),
+        ('noch nicht freigegeben', 'nicht freigegeben'),
+        ('nicht freigeben', 'nicht freigeben'), ('nicht freigeschaltet', 'nicht freigeschaltet'),
+        ('nicht übergeben', 'nicht übergeben'), ('noch nicht übergeben', 'nicht übergeben'),
+        ('nicht erteilt', 'nicht erteilt'), ('Freigabe nicht erteilt', 'nicht erteilt'),
+        ('nicht aktiv', 'nicht aktiv'), ('nicht mehr aktiv', 'nicht mehr aktiv'),
+        ('nicht starten', 'nicht starten'), ('noch nicht fahren', 'nicht fahren'),
+        ('ohne Freigabe', 'ohne freigabe'), ('ohne die Freigabe', 'ohne die freigabe'),
+        ('wartet auf Freigabe', 'wartet auf freigabe'),
+        ('wartet auf die Freigabe', 'wartet auf die freigabe'),
+        ('Freigabe ausstehend', 'freigabe ausstehend'),
+        ('Freigabe noch ausstehend', 'freigabe noch ausstehend'),
+        ('widerrufen', 'widerrufen'), ('entzogen', 'entzogen'), ('abgebrochen', 'abgebrochen'),
+        ('zurückgezogen', 'zurückgezogen'), ('ausgesetzt', 'ausgesetzt'), ('Entwurf', 'entwurf'),
+        ('abgeschlossen', 'abgeschlossen'), ('beendet', 'beendet'), ('erledigt', 'erledigt'),
+        ('ausgeführt', 'ausgeführt'), ('aufgehoben', 'aufgehoben'), ('abgesagt', 'abgesagt'),
+        ('pausiert', 'pausiert'), ('unterbrochen', 'unterbrochen'), ('gestoppt', 'gestoppt'),
+        ('gesperrt', 'gesperrt'), ('stromlos', 'stromlos'), ('verschoben', 'verschoben'),
+        ('vertagt', 'vertagt'), ('durchgeführt', 'durchgeführt'),
+        ('zurückgenommen', 'zurückgenommen'), ('verweigert', 'verweigert'),
+        ('abgelaufen', 'abgelaufen'), ('Vorschlag', 'vorschlag'),
+        # K-6c (F0): bis zu drei Wörter zwischen „nicht“ und dem Verb, weitere Verben
+        ('nicht von Christopher freigegeben', 'nicht von christopher freigegeben'),
+        ('nicht von ihm schon freigegeben', 'nicht von ihm schon freigegeben'),
+        ('nicht erlaubt', 'nicht erlaubt'), ('nicht gültig', 'nicht gültig'),
+        ('nicht genehmigt', 'nicht genehmigt'), ('nicht bestätigt', 'nicht bestätigt'),
+        ('nicht zugelassen', 'nicht zugelassen'), ('nicht aktiviert', 'nicht aktiviert'),
+        ('gilt nicht', 'gilt nicht'), ('gilt noch nicht', 'gilt noch nicht'),
+        ('Freigabe folgt', 'freigabe folgt'), ('Freigabe offen', 'freigabe offen'),
+        ('Freigabe durch Christopher folgt', 'freigabe durch christopher folgt'),
+        ('erst nach Freigabe', 'erst nach freigabe'),
+        ('erst nach der Freigabe', 'erst nach der freigabe'),
+        ('ungültig', 'ungültig'), ('storniert', 'storniert'), ('verboten', 'verboten'))
 
     def test_auftrag_der_dritten_gegenpruefung(self):
         """Ein festes Muster statt einer Liste verbotener Endungen."""
         kopf = rp.AUFTRAG_KOPF
         for titel, teile in self.AUFTRAG_GEGENPRUEFUNG_3:
             with self.subTest(titel=titel):
-                gruende = rp.auftrag_gruende(kopf + titel)
+                gruende = rp.auftrag_gruende(kopf + titel, HEUTE)
                 self.assertTrue(gruende)
                 for teil in teile:
                     self.assertTrue(any(teil in g for g in gruende), gruende)
                 if titel.startswith('K-6c'):
-                    # schon das Ende allein sperrt (nach „(mit Antrieb)“ steht noch etwas)
-                    self.assertTrue(any('der Titel endet nicht mit „(mit Antrieb)“' in g
+                    # schon das Ende allein sperrt (nach der Freigabe steht noch etwas)
+                    self.assertTrue(any('der Titel endet nicht mit der Freigabe' in g
                                         for g in gruende), gruende)
-        # weitere Endungen der Gegenprüfung, die kein Sperrwort brauchen
+        # weitere Endungen, die keine Sperre brauchen: nach der Freigabe steht etwas
         for rest in ('gestoppt nach NOT-AUS', 'ausgeführt', 'aufgehoben', 'nicht freigeben',
                      'Freigabe noch offen', 'noch ohne Freigabe', 'Entwurf, nicht starten',
                      'unterbrochen', 'ausgesetzt', 'abgeschlossen', 'folgt erst nach Freigabe'):
             with self.subTest(rest=rest):
-                gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt (mit Antrieb) – {rest}')
-                self.assertTrue(any('der Titel endet nicht mit „(mit Antrieb)“' in g
+                gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt {freigabe()} – {rest}',
+                                             HEUTE)
+                self.assertTrue(any('der Titel endet nicht mit der Freigabe' in g
                                     for g in gruende), gruende)
-        for wort in self.SPERRWOERTER:
+        for wort, gemeldet in self.SPERRWOERTER:
             with self.subTest(wort=wort):
-                gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt, {wort} (mit Antrieb)')
-                self.assertTrue(any(f'(„{wort.casefold()}“' in g for g in gruende), gruende)
-                # nur das Sperrwort, das Muster selbst stimmt
-                self.assertEqual(len(gruende), 1, gruende)
+                gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt, {wort} {freigabe()}',
+                                             HEUTE)
+                self.assertEqual(len(gruende), 1, gruende)       # nur die Sperre
+                self.assertIn(f'(„{gemeldet}“ in der ersten', gruende[0])
         # ganze Wörter: ein Wort, das nur so anfängt, sperrt nicht
-        for titel in ('K-6c – Keinort-Raumfahrt (mit Antrieb)',
-                      'K-6c – Raumfahrt zum Entwurfstisch (mit Antrieb)',
-                      'K-6c – Raumfahrt mit beendeter Kartierung (mit Antrieb)'):
+        for titel in ('K-6c – Keinort-Raumfahrt', 'K-6c – Raumfahrt zum Entwurfstisch',
+                      'K-6c – Raumfahrt mit beendeter Kartierung'):
             with self.subTest(titel=titel):
-                self.assertEqual(rp.auftrag_gruende(kopf + titel), [])
-        # der aktuelle Auftrag K-6b und alles ohne Antrieb bleibt gesperrt
+                self.assertEqual(rp.auftrag_gruende(f'{kopf}{titel} {freigabe()}', HEUTE), [])
+        # der Auftrag K-6b und alles ohne Antrieb bleibt gesperrt
         gruende = rp.auftrag_gruende(f'{kopf}K-6b – Raumfahrt-Start am Roboter prüfen '
-                                     '(ohne Antrieb)')
+                                     '(ohne Antrieb)', HEUTE)
         self.assertTrue(any('ohne Antrieb („ohne antrieb“' in g for g in gruende), gruende)
         # Vor dem Start mit Antrieb: nicht frei
         for titel, _ in self.AUFTRAG_GEGENPRUEFUNG_3:
@@ -2590,64 +3509,148 @@ class TerminalUndAuftragTest(VorStartGrundlage):
                 self.assertIn('docs/handkartierung/AUFTRAG.md', zeilen[-1])
                 self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)
 
-    # Runde 3 (F1): diese Überschriften gaben den Antrieb frei (Sperrwörter als Liste)
+    # Runde 3 (F1): diese Überschriften gaben den Antrieb frei; mit Freigabe und Datum
+    # bleiben sie gesperrt (starke Sperre vor der Freigabe)
     AUFTRAG_RUNDE_3 = (
-        ('K-6c – Erste Raumfahrt im Labor, noch nicht übergeben (mit Antrieb)',
-         '(„noch“, „nicht“ in der ersten'),
-        ('K-6c – Erste Raumfahrt im Labor (noch nicht aktiv) (mit Antrieb)',
-         '(„noch“, „nicht“ in der ersten'),
-        ('K-6c – Erste Raumfahrt im Labor, Freigabe ausstehend (mit Antrieb)', '(„ausstehend“'),
-        ('K-6c – Erste Raumfahrt im Labor, Freigabe nicht erteilt (mit Antrieb)', '(„nicht“'),
-        ('K-6c – Erste Raumfahrt im Labor, Freigabe zurückgenommen (mit Antrieb)',
-         '(„zurückgenommen“'),
-        ('K-6c – Erste Raumfahrt im Labor, Freigabe verweigert (mit Antrieb)', '(„verweigert“'),
-        ('K-6c – Erste Raumfahrt im Labor, noch nicht fahren (mit Antrieb)',
-         '(„noch“, „nicht“ in der ersten'),
-        ('K-6c – Erste Raumfahrt im Labor, verschoben (mit Antrieb)', '(„verschoben“'),
-        ('K-6c – Erste Raumfahrt im Labor, durchgeführt (mit Antrieb)', '(„durchgeführt“'),
-        ('K-6c – Vorschlag: Erste Raumfahrt im Labor (mit Antrieb)', '(„vorschlag“'),
-        ('K-6c – Erste Raumfahrt im Labor, Antrieb nicht freigeschaltet (mit Antrieb)',
-         '(„nicht“'),
+        ('K-6c – Erste Raumfahrt im Labor, noch nicht übergeben', '(„nicht übergeben“'),
+        ('K-6c – Erste Raumfahrt im Labor (noch nicht aktiv)', '(„nicht aktiv“'),
+        ('K-6c – Erste Raumfahrt im Labor, Freigabe ausstehend', '(„freigabe ausstehend“'),
+        ('K-6c – Erste Raumfahrt im Labor, Freigabe nicht erteilt', '(„nicht erteilt“'),
+        ('K-6c – Erste Raumfahrt im Labor, Freigabe zurückgenommen', '(„zurückgenommen“'),
+        ('K-6c – Erste Raumfahrt im Labor, Freigabe verweigert', '(„verweigert“'),
+        ('K-6c – Erste Raumfahrt im Labor, noch nicht fahren', '(„nicht fahren“'),
+        ('K-6c – Erste Raumfahrt im Labor, verschoben', '(„verschoben“'),
+        ('K-6c – Erste Raumfahrt im Labor, durchgeführt', '(„durchgeführt“'),
+        ('K-6c – Vorschlag: Erste Raumfahrt im Labor', '(„vorschlag“'),
+        ('K-6c – Erste Raumfahrt im Labor, Antrieb nicht freigeschaltet',
+         '(„nicht freigeschaltet“'),
     )
-    # die übrigen neuen Sperrwörter, einzeln vor „(mit Antrieb)“
-    SPERRWOERTER_RUNDE_3 = ('nicht', 'noch', 'ausstehend', 'offen', 'folgt', 'verschoben',
-                            'vertagt', 'durchgeführt', 'gefahren', 'zurückgenommen', 'verweigert',
-                            'abgelaufen', 'Vorschlag', 'inaktiv')
-    # natürliche Titel eines Auftrags K-6c bleiben frei (ganze Wörter)
-    NATUERLICH_FREI = ('K-6c – Erste Raumfahrt im Labor (mit Antrieb)',
-                       'K-6c – Raumfahrt vom Labor in die Küche (mit Antrieb)',
-                       'K-6c – Erste Raumfahrt bei offener Labortür (mit Antrieb)',
-                       'K-6c – Raumfahrt nochmals ins Labor (mit Antrieb)',
-                       'K-6c: Raumfahrten Labor und Flur, Antrieb bestromt (mit Antrieb)',
-                       'K-6d – Raumfahrt durch den Flur, Nichtraucherzimmer (mit Antrieb)')
+    # natürliche Titel eines Auftrags K-6c bleiben frei (ganze Wörter); die ersten sperrten
+    # früher an mehrdeutigen Einzelwörtern
+    NATUERLICH_FREI = ('K-6c – Erste Raumfahrt im Labor, Gefahren beachten',
+                       'K-6c – Erste Raumfahrt bei offener Labortür, Tür bleibt offen',
+                       'K-6c – Raumfahrt noch einmal ins Labor',
+                       'K-6c – Raumfahrt, Nahbereichssensoren inaktiv',
+                       'K-6c – Raumfahrt, Amadeus folgt dem Flur',
+                       'K-6c – Raumfahrt ins Labor, nicht in die Küche',
+                       'K-6c – Raumfahrt, Ergebnis ausstehend',
+                       'K-6c – Raumfahrt vom Labor in die Küche',
+                       'K-6c – Raumfahrt nochmals ins Labor',
+                       'K-6c: Raumfahrten Labor und Flur, Antrieb bestromt',
+                       'K-6d – Raumfahrt durch den Flur, Nichtraucherzimmer')
 
-    def test_auftrag_runde_3_nicht_und_noch_sperren(self):
-        """Runde 3 (F1): „nicht“ und „noch“ sperren überall, dazu weitere Wörter."""
+    # Runde 4 (F0): mit dem Wegfall von „nicht“, „noch“, „folgt“, „offen“ als Einzelsperre
+    # gaben diese Überschriften den Antrieb frei; (X, so gemeldet)
+    AUFTRAG_RUNDE_4 = (
+        ('Freigabe gilt nicht mehr', 'gilt nicht'),
+        ('Freigabe nicht mehr gültig', 'nicht mehr gültig'),
+        ('Fahrt nicht erlaubt', 'nicht erlaubt'),
+        ('Antrieb nicht aktiviert', 'nicht aktiviert'),
+        ('Freigabe nicht bestätigt', 'nicht bestätigt'),
+        ('Fahrt noch nicht zugelassen', 'nicht zugelassen'),
+        ('noch nicht von Christopher freigegeben', 'nicht von christopher freigegeben'),
+        ('Freigabe durch Christopher folgt', 'freigabe durch christopher folgt'),
+        ('Freigabe noch offen', 'freigabe noch offen'),
+        ('Raumfahrt nicht genehmigt', 'nicht genehmigt'),
+        ('Freigabe ungültig', 'ungültig'),
+        ('storniert', 'storniert'),
+        ('verboten', 'verboten'),
+        ('Fahrt erst nach Freigabe', 'erst nach freigabe'))
+
+    def test_auftrag_runde_4_starke_sperren_mit_abstand(self):
+        """K-6c (F0): Diese Überschriften gaben den Antrieb frei; jetzt sperren sie.
+
+        Die natürlichen Titel (NATUERLICH_FREI) bleiben frei, auch „nicht in
+        die Küche“ und „Amadeus folgt dem Flur“.
+        """
+        kopf = rp.AUFTRAG_KOPF + 'K-6c – Erste Raumfahrt im Labor, '
+        for x, gemeldet in self.AUFTRAG_RUNDE_4:
+            with self.subTest(x=x):
+                titel = f'{kopf}{x} {freigabe()}'
+                self.assertEqual(titel, '# Aktueller Auftrag der Handkartierung: K-6c – Erste '
+                                        f'Raumfahrt im Labor, {x} (mit Antrieb, freigegeben am '
+                                        '09.12.2026)')
+                gruende = rp.auftrag_gruende(titel, HEUTE)
+                self.assertEqual(gruende, ['der Auftrag ist nicht freigegeben oder vorbei '
+                                           f'(„{gemeldet}“ in der ersten Überschrift von '
+                                           'docs/handkartierung/AUFTRAG.md) – ohne festgehaltene '
+                                           'Freigabe keine Fahrt'])
+                self.auftrag.write_text(titel + '\n\nText\n')
+                code, zeilen = self.vor_start(antrieb=True)
+                self.assertEqual(code, rp.NICHT_FREI)
+                self.assertIn(f'„{gemeldet}“', zeilen[-1])
+                self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)
+        for titel in self.NATUERLICH_FREI:
+            with self.subTest(frei=titel):
+                self.assertEqual(rp.auftrag_gruende(
+                    f'{rp.AUFTRAG_KOPF}{titel} {freigabe()}', HEUTE), [])
+
+    def test_auftrag_genau_eine_datierte_freigabe(self):
+        """K-6c (F0): Mehr als eine Freigabe in der Überschrift ist ein Grund."""
+        kopf = rp.AUFTRAG_KOPF + 'K-6c – Erste Raumfahrt im Labor '
+        gestern = freigabe(HEUTE - timedelta(days=1))
+        for titel, mal in (
+                (f'{kopf}{gestern} {freigabe()}', 2),
+                (f'{kopf}{freigabe()} {freigabe()}', 2),
+                (f'{kopf}{gestern}, {gestern} {freigabe()}', 3),
+                # auch eine zweite, nicht genau geschriebene Freigabe
+                (f'{kopf}(mit Antrieb, freigegeben am 1.12.2026) {freigabe()}', 2),
+                (f'{kopf}freigegeben am 01.12.2026 {freigabe()}', 2),
+                (f'{kopf}FREIGEGEBEN  AM 01.12.2026 {freigabe()}', 2)):
+            with self.subTest(titel=titel):
+                gruende = rp.auftrag_gruende(titel, HEUTE)
+                self.assertEqual(gruende, [
+                    f'die erste Überschrift nennt mehr als eine Freigabe („freigegeben am“ '
+                    f'{mal}-mal) – ein Auftrag mit Antrieb nennt genau eine datierte Freigabe '
+                    '„(mit Antrieb, freigegeben am TT.MM.JJJJ)“ am Ende des Titels '
+                    '(docs/handkartierung/AUFTRAG.md)'])
+                self.auftrag.write_text(titel + '\n')
+                code, zeilen = self.vor_start(antrieb=True)
+                self.assertEqual(code, rp.NICHT_FREI)
+                self.assertIn('mehr als eine Freigabe', zeilen[-1])
+        # genau eine: frei
+        self.assertEqual(rp.auftrag_gruende(kopf + freigabe(), HEUTE), [])
+        self.assertEqual(rp.auftrag_gruende(kopf.replace('im Labor', 'freigegebener Raum')
+                                            + freigabe(), HEUTE), [])
+
+    def test_auftrag_starke_sperren_statt_mehrdeutiger_woerter(self):
+        """K-6c: Mehrdeutige Einzelwörter sperren nicht mehr, die starken Sperren schon."""
         kopf = rp.AUFTRAG_KOPF
+        self.assertEqual(rp.AUFTRAG_FREIE_WOERTER, ('noch', 'nicht', 'offen', 'folgt',
+                                                    'gefahren', 'inaktiv', 'ausstehend'))
+        for wort in rp.AUFTRAG_FREIE_WOERTER:
+            with self.subTest(frei=wort):
+                self.assertIsNone(rp.AUFTRAG_SPERRE.search(rp.auftrag_normal(
+                    f'Raumfahrt, {wort} Labor')))
+                self.assertEqual(rp.auftrag_gruende(
+                    f'{kopf}K-6c – Raumfahrt, {wort} {freigabe()}', HEUTE), [])
+        # der Titel aus dem Auftrag dieser Runde
+        titel = f'{kopf}K-6c – Erste Raumfahrt im Labor, Gefahren beachten {freigabe()}'
+        self.assertEqual(rp.auftrag_gruende(titel, HEUTE), [])
+        self.auftrag.write_text(titel + '\n\nText\n')
+        self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
+        for titel in self.NATUERLICH_FREI:
+            with self.subTest(frei=titel):
+                self.assertEqual(rp.auftrag_gruende(f'{kopf}{titel} {freigabe()}', HEUTE), [])
+                self.auftrag.write_text(f'{kopf}{titel} {freigabe()}\n')
+                self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
+                # ohne datierte Freigabe nie frei
+                self.assertTrue(rp.auftrag_gruende(f'{kopf}{titel} (mit Antrieb)', HEUTE))
         for titel, teil in self.AUFTRAG_RUNDE_3:
             with self.subTest(titel=titel):
-                gruende = rp.auftrag_gruende(kopf + titel)
+                gruende = rp.auftrag_gruende(f'{kopf}{titel} {freigabe()}', HEUTE)
                 self.assertEqual(len(gruende), 1, gruende)
                 self.assertIn('der Auftrag ist nicht freigegeben oder vorbei ' + teil, gruende[0])
-                self.auftrag.write_text(kopf + titel + '\n\nText\n')
+                self.auftrag.write_text(f'{kopf}{titel} {freigabe()}\n\nText\n')
                 code, zeilen = self.vor_start(antrieb=True)
                 self.assertEqual(code, rp.NICHT_FREI)
                 self.assertIn('docs/handkartierung/AUFTRAG.md', zeilen[-1])
                 self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)
-        for wort in self.SPERRWOERTER_RUNDE_3:
-            with self.subTest(wort=wort):
-                gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt, {wort} (mit Antrieb)')
-                self.assertEqual(len(gruende), 1, gruende)
-                self.assertIn(f'(„{wort.casefold()}“ in der ersten', gruende[0])
-        for titel in self.NATUERLICH_FREI:
-            with self.subTest(frei=titel):
-                self.assertEqual(rp.auftrag_gruende(kopf + titel), [])
-                self.auftrag.write_text(kopf + titel + '\n')
-                self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
-        # mehrere Sperrwörter: alle genannt, in der Reihenfolge der Überschrift
-        gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt (mit Antrieb) – noch nicht '
-                                     'freigegeben, Freigabe folgt')
-        self.assertIn('(„noch“, „nicht freigegeben“, „folgt“ in der ersten', gruende[0])
+        # mehrere Sperren: alle genannt, in der Reihenfolge der Überschrift
+        gruende = rp.auftrag_gruende(f'{kopf}K-6c – Raumfahrt, noch nicht freigegeben, '
+                                     f'Freigabe ausstehend {freigabe()}', HEUTE)
+        self.assertEqual(len(gruende), 1, gruende)
+        self.assertIn('(„nicht freigegeben“, „freigabe ausstehend“ in der ersten', gruende[0])
 
     def test_stufe_nur_vor_leerraum_oder_doppelpunkt(self):
         """Runde 3 (F3): Nach der Stufe folgt Leerraum oder ein Doppelpunkt.
@@ -2656,35 +3659,38 @@ class TerminalUndAuftragTest(VorStartGrundlage):
         K-6 (Wortgrenze vor „–“, „.“ und „/“) und gaben den Antrieb frei.
         """
         kopf = rp.AUFTRAG_KOPF
-        for titel in ('K-6c–Raumfahrt (mit Antrieb)', 'K-6c. – Raumfahrt (mit Antrieb)',
-                      'K-6.3 – Raumfahrt (mit Antrieb)', 'K-6c/ Raumfahrt (mit Antrieb)',
-                      'K-6c-Raumfahrt (mit Antrieb)'):
+        f = freigabe()
+        for titel in (f'K-6c–Raumfahrt {f}', f'K-6c. – Raumfahrt {f}', f'K-6.3 – Raumfahrt {f}',
+                      f'K-6c/ Raumfahrt {f}', f'K-6c-Raumfahrt {f}'):
             with self.subTest(titel=titel):
-                gruende = rp.auftrag_gruende(kopf + titel)
+                gruende = rp.auftrag_gruende(kopf + titel, HEUTE)
                 self.assertEqual(len(gruende), 1, gruende)
                 self.assertIn('der aktuelle Auftrag ist keiner der Stufe K-6 (der Titel beginnt '
                               'nicht mit K-6, K-6a …', gruende[0])
                 self.assertIsNone(rp.AUFTRAG_STUFE.match(rp.auftrag_normal(titel)))
-        for titel in ('K-6c – Raumfahrt (mit Antrieb)', 'K-6c: Raumfahrt (mit Antrieb)',
-                      'K-6 – Raumfahrt (mit Antrieb)', 'K-6c (mit Antrieb)',
-                      'K-6c\tRaumfahrt (mit Antrieb)'):
+        for titel in (f'K-6c – Raumfahrt {f}', f'K-6c: Raumfahrt {f}', f'K-6 – Raumfahrt {f}',
+                      f'K-6c {f}', f'K-6c\tRaumfahrt {f}'):
             with self.subTest(frei=titel):
-                self.assertEqual(rp.auftrag_gruende(kopf + titel), [])
+                self.assertEqual(rp.auftrag_gruende(kopf + titel, HEUTE), [])
 
     def test_auftrag_der_gegenpruefung_vor_dem_start(self):
         """Die drei Überschriften der Gegenprüfung gaben den Antrieb frei; jetzt nicht frei."""
-        for zeile in ('# Aktueller Auftrag der Handkartierung: K-3b – Nachkartieren (mit '
-                      'Antrieb), danach Fahrziele für K-6 setzen',
-                      '# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt (mit Antrieb) – '
+        f = freigabe()
+        for zeile in (f'# Aktueller Auftrag der Handkartierung: K-3b – Nachkartieren {f}, '
+                      'danach Fahrziele für K-6 setzen',
+                      f'# Aktueller Auftrag der Handkartierung: K-6c – Raumfahrt {f} – '
                       'noch nicht freigegeben',
-                      '# Kein aktueller Auftrag: K-6c (mit Antrieb) ist abgeschlossen'):
+                      f'# Kein aktueller Auftrag: K-6c {f} ist abgeschlossen',
+                      # das alte Muster ohne Datum
+                      '# Aktueller Auftrag der Handkartierung: K-6c – Erste Raumfahrt im Labor '
+                      '(mit Antrieb)'):
             with self.subTest(zeile=zeile):
                 self.auftrag.write_text(zeile + '\n\nText\n')
                 code, zeilen = self.vor_start(antrieb=True)
                 self.assertEqual(code, rp.NICHT_FREI)
                 self.assertIn('docs/handkartierung/AUFTRAG.md', zeilen[-1])
         self.auftrag.write_text('# Aktueller Auftrag der Handkartierung: K-6c – Erste '
-                                'Raumfahrt im Labor (mit Antrieb)\n')
+                                f'Raumfahrt im Labor {f}\n')
         self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
 
     def test_sigint_ignoriert_nie_frei(self):
@@ -2728,10 +3734,14 @@ class TerminalUndAuftragTest(VorStartGrundlage):
         if not archiv:
             self.skipTest('kein Archiv der Aufträge in diesem Stand')
         erwartet = {'k0': 'nur lesen', 'k2a': 'ohne antrieb', 'k2b': 'ohne antrieb',
-                    'k2c': 'ohne antrieb', 'k3': 'keiner der Stufe K-6', 'k6a': 'ohne antrieb'}
+                    'k2c': 'ohne antrieb', 'k3': 'keiner der Stufe K-6', 'k6a': 'ohne antrieb',
+                    'k6b': 'ohne antrieb', 'k6b2': 'ohne antrieb'}
         for datei in archiv:
             titel = rp.auftrag_titel(datei)
             gruende = rp.auftrag_gruende(titel)
+            # auch an jedem Tag der Freigabefrist: nie frei
+            for tage in range(rp.FREIGABE_TAGE + 2):
+                self.assertTrue(rp.auftrag_gruende(titel, HEUTE + timedelta(days=tage)), titel)
             with self.subTest(auftrag=datei.parent.name):
                 self.assertTrue(titel)
                 # kein archivierter Auftrag gibt eine Raumfahrt mit Antrieb frei
@@ -2747,15 +3757,25 @@ class TerminalUndAuftragTest(VorStartGrundlage):
             self.assertEqual(len(gruende), 1)
             self.assertIn('kein aktueller Auftrag', gruende[0])
         else:
-            # festes Muster: genau eine Stufe am Anfang, „(mit Antrieb)“ am Ende
-            erlaubt = (re.fullmatch(r'# aktueller auftrag der handkartierung: '
-                                    r'k-6[a-z]?[\s:].*\(mit antrieb\)', normal) is not None
+            # festes Muster: genau eine Stufe am Anfang, die datierte Freigabe am Ende
+            ende = re.fullmatch(r'# aktueller auftrag der handkartierung: k-6[a-z]?[\s:].*'
+                                r'\(mit antrieb, freigegeben am ([0-9]{2})\.([0-9]{2})\.'
+                                r'([0-9]{4})\)', normal)
+            erlaubt = (ende is not None
                        and len(re.findall(r'\bk\s?-?\s?\d', normal)) == 1
+                       and len(re.findall(r'\bfreigegeben am\b', normal)) == 1
                        and rp.AUFTRAG_SPERRE.search(normal) is None
                        and not any(w in normal for w in rp.AUFTRAG_OHNE_ANTRIEB))
+            if erlaubt:
+                try:
+                    tag = date(*(int(x) for x in reversed(ende.groups())))
+                except ValueError:
+                    erlaubt = False
+                else:
+                    erlaubt = 0 <= (date.today() - tag).days <= rp.FREIGABE_TAGE
             self.assertEqual(not gruende, erlaubt, titel)
-        if 'k-6b' in normal and '(ohne antrieb)' in normal:
-            self.assertTrue(gruende, titel)               # der Auftrag K-6b fährt nie
+        if '(ohne antrieb)' in normal or 'freigegeben am' not in normal:
+            self.assertTrue(gruende, titel)     # ohne Antrieb oder ohne datierte Freigabe nie
 
 
 class VorStartTest(VorStartGrundlage):
@@ -2781,7 +3801,7 @@ class VorStartTest(VorStartGrundlage):
         self.assertEqual(code, rp.NICHT_FREI)
         self.assertIn('kein aktueller Auftrag', zeilen[-1])
         self.assertEqual(self.vor_start(antrieb=False)[0], rp.FREI)  # ohne Antrieb egal
-        self.auftrag.write_text('# Aktueller Auftrag der Handkartierung: K-6c (mit Antrieb)\n')
+        self.auftrag.write_text(f'# Aktueller Auftrag der Handkartierung: K-6c {freigabe()}\n')
         self.assertEqual(self.vor_start(antrieb=True)[0], rp.FREI)
         # dasselbe Startskript, aber im Vordergrund eines Terminals ohne nohup
         self.prozess(400, 'bash', '/w/tools/kartierung/start_raumfahrt.sh', '--steht-still',
@@ -3211,7 +4231,8 @@ class StartskriptTest(unittest.TestCase):
                     self.assertEqual(eigen, [{
                         'pid': str(lauf.pid), 'datei': str(log if mit_log else start_txt),
                         'uebernommen': [rp.GLAETTER_UEBERNOMMEN[1]] if warnung else [],
-                        'abgelehnt': [], 'fehler': None}], protokoll)
+                        'abgelehnt': [], 'wiederfinden': rp._wiederfinden_leer(),
+                        'costmap_wartet': False, 'fehler': None}], protokoll)
                 finally:
                     (self.tmp / 'ende').touch()
                     self.assertEqual(lauf.wait(timeout=30), 0)
@@ -3504,6 +4525,22 @@ class StartskriptTest(unittest.TestCase):
                                          str(HIER / 'raumfahrt_pruefen.py')]).returncode, 0)
         self.assertNotIn('--neueste-fassung', (HIER / 'start_raumfahrt.sh').read_text())
 
+    def test_kopf_nennt_die_datierte_freigabe(self):
+        """K-6c (F3): Der Kopf des Skripts nennt das Muster mit Datum, nicht das alte."""
+        text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
+        kopf = ' '.join(z.lstrip('#').strip()
+                        for z in text.split('\nset -euo pipefail', 1)[0].splitlines())
+        kopf = ' '.join(kopf.split())
+        for teil in ('# Aktueller Auftrag der Handkartierung: K-6… – TITEL '
+                     + rp.AUFTRAG_FREIGABE_TEXT, f'höchstens {rp.FREIGABE_TAGE} Tage',
+                     'ohne Toleranz für eine falsch gehende Uhr', 'tools/kartierung/README.md',
+                     'Raumfahrt auf der Handkarte'):
+            self.assertIn(teil, kopf)
+        self.assertNotIn('„(mit Antrieb)“', kopf)
+        # der Abschnitt der README gibt es so
+        self.assertIn('### Raumfahrt auf der Handkarte',
+                      (HIER / 'README.md').read_text(encoding='utf-8'))
+
 
 # ---------------------------------------------------------------------------
 #  Mit ROS (nur auf Wunsch): gespielter Start, echtes Werkzeug
@@ -3524,6 +4561,7 @@ from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry
 from rcl_interfaces.msg import SetParametersResult
+from rclpy.parameter import Parameter
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 from tf2_ros import StaticTransformBroadcaster
@@ -3543,10 +4581,15 @@ def neu(name, **parameter):
     alle.append(n)
     return n
 def lebenszyklus(n, warten=0.0):
+    # d['nav2']: anderer Zustand je Knoten; None = keine Antwort (wie planner_server, der
+    # beim Einschalten auf map -> base_link wartet)
+    zustand = d['nav2'].get(n.get_name(), 'active')
+    if zustand is None:
+        return
     def antwort(_anfrage, r):
         time.sleep(warten)          # langsamer Dienst: die Raten zählen trotzdem nur im Fenster
-        r.current_state.id = 3
-        r.current_state.label = 'active'
+        r.current_state.id = 3 if zustand == 'active' else 2
+        r.current_state.label = zustand
         return r
     n.create_service(GetState, '/' + n.get_name() + '/get_state', antwort)
 def periodisch(n, typ, thema, erzeugen, hz, qos=10):
@@ -3574,9 +4617,12 @@ tor.create_publisher(Twist, '/cmd_vel_nav', 10)
 tor.create_subscription(Twist, '/cmd_vel_nav_raw', nichts, 10)
 tor.create_subscription(Bool, '/safety/estop', nichts, fest)
 waechter = neu('localization_guard')
-periodisch(waechter, Bool, '/localization/ready', lambda: Bool(data=True), 5)
+periodisch(waechter, Bool, '/localization/ready', lambda: Bool(data=d['wiederfinden']), 5)
 periodisch(waechter, String, '/localization/status_json', lambda: String(data=json.dumps(
-    {'state': 'localized', 'global_initialization': 'completed', 'reasons': []})), 5, fest)
+    {'state': 'localized', 'global_initialization': 'completed', 'reasons': []}
+    if d['wiederfinden'] else
+    {'state': 'converging', 'global_initialization': 'scan_matching',
+     'reasons': ['Vollscan-Status bestaetigt den Zustand nicht mit ok=true']})), 5, fest)
 zustand = {'gebunden': not d['unbestaetigt']}
 speicher = neu('robot_map_manager')
 karten_pub = speicher.create_publisher(String, '/robot_map_manager/status_json', fest)
@@ -3603,7 +4649,8 @@ def lage():
     p.pose.position.x, p.pose.position.y = d['lage']
     p.pose.orientation.w = 1.0
     return p
-periodisch(speicher, PoseStamped, '/robot_map_manager/robot_pose', lage, 5)
+if d['wiederfinden']:              # ohne Wiederfinden kein map -> base_link, keine Position
+    periodisch(speicher, PoseStamped, '/robot_map_manager/robot_pose', lage, 5)
 periodisch(neu('semantic_map_manager'), String, '/semantic_map/status_json',
            lambda: String(data=d['raumstatus'] if zustand['gebunden']
                           else d['raumstatus_offen']), 2, fest)
@@ -3693,6 +4740,13 @@ tf.header.frame_id, tf.child_frame_id = 'base_link', 'laser_frame'
  tf.transform.rotation.w) = d['laser_tf'][1]
 statisch = neu('stl27l_static_tf')
 StaticTransformBroadcaster(statisch).sendTransform(tf)
+# Simulationszeit nur an Knoten ohne eigene Zeitgeber (sonst stünden sie ohne /clock)
+for n in alle:
+    if n.get_name() in d['simzeit']:
+        n.set_parameters([Parameter('use_sim_time', Parameter.Type.BOOL, True)])
+# Zeilen wie aus den Knoten des echten Starts (Ausgabe in derselben Datei)
+for zeile in d['ausgabe']:
+    print(zeile, flush=True)
 ausfuehren = MultiThreadedExecutor(num_threads=8)
 for n in alle:
     ausfuehren.add_node(n)
@@ -3840,7 +4894,8 @@ class MitRosTest(unittest.TestCase):
         return [json.loads(z) for z in self.protokoll_datei.read_text().splitlines()]
 
     def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False,
-                        schalter=None, glaetter=None):
+                        schalter=None, glaetter=None, wiederfinden=True, nav2=None,
+                        ausgabe=(), simzeit=()):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
@@ -3859,7 +4914,9 @@ class MitRosTest(unittest.TestCase):
                  'monitor_schalter': (dict(rp.MONITOR_SCHALTER) if schalter is None
                                       else schalter),
                  # alle zur Laufzeit änderbaren Werte des Glätters, Vorgabe wie im Produkt
-                 'glaetter': dict(GLAETTER_PRODUKT, **(glaetter or {}))}
+                 'glaetter': dict(GLAETTER_PRODUKT, **(glaetter or {})),
+                 'wiederfinden': wiederfinden, 'nav2': dict(nav2 or {}),
+                 'ausgabe': list(ausgabe), 'simzeit': list(simzeit)}
         datei = self.tmp / f'daten_{time.monotonic_ns()}.json'
         datei.write_text(json.dumps(daten), encoding='utf-8')
         # Für /proc wie der echte Start: „…/ros2 launch …/raumfahrt.launch.py“, die
@@ -3977,7 +5034,8 @@ class MitRosTest(unittest.TestCase):
                      'velocity_smoother erlaubt rückwärts bis 0,10 m/s',
                      'velocity_smoother: max_velocity (Drehung) 2,50 statt höchstens 0,25',
                      'velocity_smoother: max_decel (x) -0,02 statt höchstens -0,30',
-                     'velocity_smoother: smoothing_frequency 1,0 Hz statt genau 20,0 Hz'):
+                     'velocity_smoother: smoothing_frequency nicht genau wie im Produkt '
+                     '(1,0 Hz statt 20,0 Hz)'):
             self.assertIn(teil, letzte)
         self.stoppe_gespielt()
 
@@ -4106,6 +5164,27 @@ class MitRosTest(unittest.TestCase):
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
         self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (mit Antrieb)',
                          lauf.stdout + lauf.stderr)
+        self.stoppe_gespielt()
+
+    def test_wiederfinden_abgelehnt_und_simulationszeit_live(self):
+        """K-6b2 live: Der Vollscan-Abgleich lehnt ab (Ausgabe des Starts), Nav2 hängt ab
+        planner_server; dazu controller_server mit use_sim_time true (get_parameters)."""
+        self.starte_gespielt(
+            wiederfinden=False,
+            nav2={'planner_server': None, 'behavior_server': 'inactive',
+                  'bt_navigator': 'inactive', 'velocity_smoother': 'inactive'},
+            ausgabe=K6B2_ABLEHNUNGEN + (COSTMAP_ZEILE, COSTMAP_ZEILE),
+            simzeit=('controller_server',))
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb')
+        zeilen = lauf.stdout.splitlines()
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: ' + K6B2_GRUND + '; '), zeilen[-1])
+        self.assertIn(K6B2_NAV2 + K6B2_BELEG, zeilen[-1])
+        self.assertNotIn('Nav2 nicht vollständig aktiv', zeilen[-1])
+        self.assertIn('controller_server mit Simulationszeit (use_sim_time true)', zeilen[-1])
+        self.assertIn('Simulationszeit (use_sim_time): aus bei velocity_smoother, '
+                      'collision_monitor, cmd_vel_mission_gate; AN bei controller_server', zeilen)
+        self.assertIn(K6B2_ZEILE, zeilen)
         self.stoppe_gespielt()
 
 

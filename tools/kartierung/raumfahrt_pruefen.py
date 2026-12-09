@@ -29,15 +29,21 @@ Betriebsarten:
     (start_raumfahrt.sh gibt sie immer) auch ohne Antrieb: NICHT FREI, wenn der
     Start SIGINT ignoriert (geerbt, etwa von „nohup … &“ aus einem Skript):
     Dann wirkte das eine SIGINT zum Beenden nicht. Mit ``--antrieb``
-    zusätzlich (festes Muster, AUFTRAG_KOPF): Die erste Überschrift von
-    docs/handkartierung/AUFTRAG.md heißt genau „# Aktueller Auftrag der
-    Handkartierung: K-6c – TITEL (mit Antrieb)“, der Titel beginnt mit genau
-    einer Stufe K-6, K-6a … und endet mit „(mit Antrieb)“, keine weitere Stufe
-    K-<Zahl>, nirgends „ohne Antrieb“, „motorlos“, „nur lesen“ und keines der
-    Sperrwörter (AUFTRAG_SPERRWOERTER: kein/keine/keiner …, nicht, noch,
-    abgeschlossen, widerrufen, erledigt, pausiert, gesperrt, stromlos, Entwurf,
-    ausstehend, offen, folgt, verschoben, durchgeführt, Vorschlag …; ganze
-    Wörter, ohne Groß/klein); der Start (``--start-pid``, Pflicht) läuft nicht
+    zusätzlich (festes Muster mit datierter Freigabe, AUFTRAG_KOPF): Die erste
+    Überschrift von docs/handkartierung/AUFTRAG.md heißt genau „# Aktueller
+    Auftrag der Handkartierung: K-6c – TITEL (mit Antrieb, freigegeben am
+    TT.MM.JJJJ)“; der Titel beginnt mit genau einer Stufe K-6, K-6a … und
+    endet mit dieser Freigabe, ihr Datum ist gültig, nicht in der Zukunft und
+    höchstens 14 Tage alt (lokales Datum dieses Rechners, keine Toleranz für
+    eine falsch gehende Uhr); genau eine Freigabe („freigegeben am“ nur
+    einmal), keine weitere Stufe K-<Zahl>, nirgends „ohne Antrieb“,
+    „motorlos“, „nur lesen“ und keine der starken Sperren
+    (AUFTRAG_SPERRWOERTER: kein/keine/keiner …, nicht … freigegeben, nicht …
+    erlaubt, nicht … gültig, nicht … aktiviert und weitere Verben der Freigabe
+    mit bis zu drei Wörtern nach „nicht“, gilt nicht, Freigabe … folgt, offen
+    oder ausstehend, erst nach Freigabe, ungültig, storniert, verboten,
+    widerrufen, entzogen, abgebrochen, zurückgezogen, ausgesetzt, Entwurf …;
+    ganze Wörter, ohne Groß/klein); der Start (``--start-pid``, Pflicht) läuft nicht
     im Vordergrund eines Terminals (Strg+C träfe ros2 launch und alle Knoten
     zugleich) und hängt nicht ungeschützt an einem Terminal (ein SIGHUP
     beendete den Antrieb ohne Stoppbefehl). Rückgabe 0 frei, 2 nicht frei.
@@ -68,15 +74,28 @@ Betriebsarten:
     velocity_smoother (vorwärts höchstens 0,12 m/s, dafür ist StopVorne
     bemessen; alle zur Laufzeit änderbaren Werte – Tempo, Anfahren, Bremsen,
     Befehlsfrist, feedback – wie im Produkt oder vorsichtiger, der Takt genau
-    wie im Produkt, ein Nullbefehl bleibt null; dazu die Ausgabe des
+    wie im Produkt (ohne Toleranz), ein Nullbefehl bleibt null; dazu die Ausgabe des
     laufenden Starts seit dem Start: Hat Nav2 eine Änderung am Glätter
     abgelehnt, NICHT BEREIT, denn Nav2 Humble übernimmt einen abgelehnten Wert
     mit falschem Vorzeichen trotzdem und get_parameters zeigt ihn nicht; ist
     die Ausgabe nicht lesbar, mit Antrieb ein Grund, ohne Antrieb ein
-    Hinweis), die Montagepose des Lasers (live gegen die gemessene
+    Hinweis), use_sim_time aus bei velocity_smoother, collision_monitor,
+    Fahrtor und controller_server (nicht deklariert zulässig; am Roboter
+    sendet niemand /clock), die Montagepose des Lasers (live gegen die gemessene
     aus stl27l.launch.py, 1 cm und 1 Grad), Laserpunkte im Haltebereich
     und in der eigenen Kontur, die Fahrbefehlskette (Sender und Empfänger),
-    Fahrtor, Nav2 und Mission (Raumkarte wie die gebundene). Fahrziel und Startplatz
+    Fahrtor, Nav2 und Mission (Raumkarte wie die gebundene). Ist das
+    Wiederfinden nicht bestätigt, nennt der ERSTE Grund die Ursache aus der
+    Ausgabe des Starts (die letzten Ablehnungen des Vollscan-Abgleichs, etwa
+    „Wiederfinden: Stelle nicht eindeutig (zuletzt Bestenabstand 1,13 <
+    1,15, 5 Ablehnungen), Abgleich nach 5 von 5 Versuchen aufgegeben – …“;
+    einen Neustart an anderer Stelle rät er erst, wenn global_scan_localizer
+    aufgegeben hat, vorher „Abgleich läuft noch (n von 5 Versuchen) – kurz
+    warten und noch einmal prüfen“; bei einem TF- oder Kartenfehler nennt er,
+    was zu prüfen ist), und hängt Nav2 deshalb beim Einschalten
+    (planner_server antwortet nicht oder die Kostenkarte wartet laut Ausgabe
+    auf map -> base_link), heißt der Grund „Nav2 wartet auf das Wiederfinden
+    …“. Fahrziel und Startplatz
     brauchen auf der Karte rundum mindestens 0,60 m Freiraum (wie die App;
     kollisionsmonitor_raumfahrt.yaml: Drehen auf der Stelle überstreicht
     StopVorne bis 0,50 m um base_link). Ob mit Antrieb, liest es aus dem Netz
@@ -104,6 +123,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from datetime import date
 import filecmp
 import glob
 import json
@@ -154,40 +174,67 @@ GERAETE = sitzung.GERAETE
 AUFTRAG = REPO / 'docs' / 'handkartierung' / 'AUFTRAG.md'
 RAUMAUFTRAG = 'raumauftrag.py'
 
-# Auftrag für eine Fahrt mit Antrieb: ein festes Muster (Erlaubnisliste), keine
-# Liste verbotener Endungen. Die erste Überschrift von AUFTRAG.md heißt genau
-#     # Aktueller Auftrag der Handkartierung: K-6c – TITEL (mit Antrieb)
+# Auftrag für eine Fahrt mit Antrieb: eine POSITIVE, DATIERTE Freigabe (festes
+# Muster, Erlaubnisliste) ist die Hauptregel, keine wachsende Liste verbotener
+# Wörter. Die erste Überschrift von AUFTRAG.md heißt genau
+#     # Aktueller Auftrag der Handkartierung: K-6c – TITEL (mit Antrieb, freigegeben am TT.MM.JJJJ)
 # Verglichen nach NFKC, ohne unsichtbare Formatzeichen (weicher Trennstrich,
 # Nullbreite), mit zusammengefasstem Leerraum, ohne Groß/klein und mit jedem
 # Strich als „-“. Der Titel beginnt mit genau einer Stufe K-6, K-6a, K-6b …
-# (danach Leerraum oder Doppelpunkt) und ENDET mit „(mit Antrieb)“; danach
-# steht nichts mehr („… (mit Antrieb) – erledigt“ ist kein Auftrag). Keine
-# weitere Stufe K-<Zahl> irgendwo in der Überschrift („K-6b – … prüfen;
-# danach K-6c (mit Antrieb)“ ist ein Auftrag K-6b). Nirgends „ohne Antrieb“,
-# „motorlos“, „nur lesen“ und keines der Sperrwörter (ganze Wörter, auch vor
-# „(mit Antrieb)“). Darum darf auch ein echter Titel sie nicht enthalten:
-# „K-6d – Raumfahrt, keine Kisten im Weg (mit Antrieb)“ sperrt. „nicht“ und
-# „noch“ sperren allein, überall: Eine Freigabe sagt nie, was noch nicht ist
-# („… noch nicht übergeben“, „Freigabe nicht erteilt“, „nicht freigeschaltet“).
+# (danach Leerraum oder Doppelpunkt) und ENDET genau mit „(mit Antrieb,
+# freigegeben am TT.MM.JJJJ)“ (Tag und Monat zweistellig, Jahr vierstellig,
+# nur Ziffern 0-9); danach steht nichts mehr („… – erledigt“ ist kein
+# Auftrag). Das Datum ist ein gültiges Kalenderdatum, nicht in der Zukunft und
+# höchstens FREIGABE_TAGE Tage alt, gemessen am lokalen Datum dieses Rechners
+# (date.today()). Bewusst KEINE Toleranz für eine falsch gehende Uhr: Geht
+# die Uhr des Rechners nach, liegt eine Freigabe von heute „in der Zukunft“
+# und sperrt – dann die Uhr richten, nicht das Datum im Auftrag. Keine weitere
+# Stufe K-<Zahl> irgendwo in der Überschrift („K-6b – … prüfen; danach K-6c
+# (mit Antrieb, …)“ ist ein Auftrag K-6b) und genau EINE datierte Freigabe
+# („freigegeben am“ nur einmal: Zwei Freigaben machen unklar, welche gilt).
+# Nirgends „ohne Antrieb“, „motorlos“, „nur lesen“ und keine der starken
+# Sperren (ganze Wörter, auch vor der Freigabe): Sie erklären den Auftrag oder
+# die Freigabe für nicht erteilt, ungültig oder vorbei. Mehrdeutige
+# Einzelwörter sperren NICHT allein („noch“, „nicht“, „offen“, „folgt“,
+# „gefahren“, „inaktiv“, „ausstehend“): Sie stehen auch in natürlichen Titeln
+# („Gefahren beachten“, „bei offener Tür“, „Amadeus folgt dem Flur“, „nicht
+# in die Küche“). „nicht“ sperrt vor einem Verb der Freigabe (bis zu drei
+# Wörter dazwischen: „nicht von Christopher freigegeben“), „folgt“, „offen“
+# und „ausstehend“ sperren nach „Freigabe“ (ebenso bis zu drei Wörter
+# dazwischen: „Freigabe durch Christopher folgt“).
 AUFTRAG_KOPF = '# Aktueller Auftrag der Handkartierung: '
-AUFTRAG_MIT_ANTRIEB = '(mit antrieb)'
+AUFTRAG_MIT_ANTRIEB = '(mit antrieb'                          # Anfang der Freigabe
+AUFTRAG_FREIGABE_TEXT = '(mit Antrieb, freigegeben am TT.MM.JJJJ)'
+AUFTRAG_FREIGABE = re.compile(r'\(mit antrieb, freigegeben am ([0-9]{2})\.([0-9]{2})\.'
+                              r'([0-9]{4})\)')
+FREIGABE_TAGE = 14
 AUFTRAG_OHNE_ANTRIEB = ('ohne antrieb', 'motorlos', 'nur lesen')
 AUFTRAG_STUFE = re.compile(r'k-6[a-z]?(?=[\s:])')          # am Anfang des TITELS
 AUFTRAG_STUFEN = re.compile(r'\bk\s?-?\s?\d\w*')           # jede Stufe K-<Zahl>, auch „K 6“
-# Sperrwörter als Muster (ganze Wörter; „(?:\w+ )?“ = ein Wort dazwischen).
-# Die längeren Wendungen mit „nicht“ stehen vor „nicht“, damit die Meldung
-# die ganze Wendung nennt.
+# Starke Sperren als Muster (ganze Wörter; „(?:\w+ )?“ = höchstens ein Wort
+# dazwischen, „(?:\w+ ){0,3}“ = höchstens drei, etwa „nicht mehr freigegeben“,
+# „noch nicht von Christopher freigegeben“, „Freigabe durch Christopher folgt“).
+# Verben, vor denen „nicht“ sperrt (aktiv… auch „aktiviert“, „aktiviere“):
+AUFTRAG_NICHT_VERBEN = ('freigegeben', 'freigeben', 'freigeschaltet', 'übergeben', 'erteilt',
+                        r'aktiv\w*', 'starten', 'fahren', 'gültig', 'erlaubt', 'genehmigt',
+                        'bestätigt', 'zugelassen')
 AUFTRAG_SPERRWOERTER = (
-    r'kein(?:e|er|en|em|es)?', r'nicht (?:\w+ )?freigegeben', r'nicht (?:\w+ )?freigeben',
-    r'ohne (?:\w+ )?freigabe', r'wartet auf (?:\w+ )?freigabe', 'nicht starten',
-    'nicht', 'noch',
-    'abgeschlossen', 'ausgesetzt', 'beendet', 'zurückgezogen', 'widerrufen', 'entzogen',
-    'abgebrochen', 'erledigt', 'ausgeführt', 'aufgehoben', 'abgesagt', 'pausiert',
-    'unterbrochen', 'gestoppt', 'gesperrt', 'stromlos', 'entwurf',
-    'ausstehend', 'offen', 'folgt', 'verschoben', 'vertagt', 'durchgeführt', 'gefahren',
-    'zurückgenommen', 'verweigert', 'abgelaufen', 'vorschlag', 'inaktiv')
+    r'kein(?:e|er|en|em|es)?',
+    r'nicht (?:\w+ ){0,3}(?:' + '|'.join(AUFTRAG_NICHT_VERBEN) + ')',
+    r'gilt (?:\w+ )?nicht',
+    r'ohne (?:\w+ )?freigabe', r'wartet auf (?:\w+ )?freigabe',
+    r'freigabe (?:\w+ ){0,3}(?:folgt|offen|ausstehend)', r'erst nach (?:\w+ )?freigabe',
+    'ungültig', 'storniert', 'verboten',
+    'widerrufen', 'entzogen', 'abgebrochen', 'zurückgezogen', 'ausgesetzt', 'entwurf',
+    'abgeschlossen', 'beendet', 'erledigt', 'ausgeführt', 'aufgehoben', 'abgesagt', 'pausiert',
+    'unterbrochen', 'gestoppt', 'gesperrt', 'stromlos', 'verschoben', 'vertagt',
+    'durchgeführt', 'zurückgenommen', 'verweigert', 'abgelaufen', 'vorschlag')
+# Sperren nicht allein (mehrdeutig, sperrten natürliche Titel); ein Test hält fest,
+# dass sie allein frei bleiben.
+AUFTRAG_FREIE_WOERTER = ('noch', 'nicht', 'offen', 'folgt', 'gefahren', 'inaktiv', 'ausstehend')
 AUFTRAG_SPERRE = re.compile(r'\b(?:' + '|'.join(AUFTRAG_SPERRWOERTER) + r')\b')
 AUFTRAG_KEINER = re.compile(r'kein(?:e|er|en|em|es)?\b')   # TITEL „keiner“, „kein Auftrag“
+AUFTRAG_FREIGABE_MARKE = re.compile(r'\bfreigegeben am\b')   # je datierte Freigabe genau einmal
 _STRICHE = {0x2010: '-', 0x2011: '-', 0x2012: '-', 0x2013: '-', 0x2014: '-', 0x2015: '-',
             0x2212: '-', 0x2E3A: '-', 0x2E3B: '-', 0xFE58: '-'}
 
@@ -360,7 +407,7 @@ NICHT_DEKLARIERT = _NichtDeklariert()
 # muss darum so sein wie im Produkt (Realprofil, darüber nav2_raumfahrt.yaml)
 # oder vorsichtiger: |max_velocity| und max_accel höchstens, min_velocity
 # mindestens, |max_decel| mindestens, velocity_timeout höchstens wie dort.
-# smoothing_frequency genau wie dort (TAKT_TOLERANZ_HZ): Nav2 Humble stellt
+# smoothing_frequency genau wie dort, ohne Toleranz: Nav2 Humble stellt
 # den Takt auf ganze Millisekunden, milliseconds(int(1000 / f)), begrenzt je
 # Takt aber mit max_accel / f. Ein höherer Takt ist darum nicht vorsichtiger:
 # Der Glätter kann stärker anziehen als vorgesehen (über 1000 Hz läuft er
@@ -376,7 +423,6 @@ GLAETTER_TEXTE = ('feedback',)
 GLAETTER_PARAMETER = GLAETTER_LISTEN + GLAETTER_ZAHLEN + GLAETTER_TEXTE
 GLAETTER_ACHSEN = ('x', 'y', 'Drehung')
 HALT_TEMPO_MPS = 0.12
-TAKT_TOLERANZ_HZ = 1e-6
 
 # Was get_parameters nicht zeigt: Nav2 Humble 1.1.20, velocity_smoother.cpp,
 # dynamicParametersCallback (Quelltext geprüft). Ein negativer Wert in
@@ -406,6 +452,75 @@ GLAETTER_ABGELEHNT = (
 # START_ZEILE; gelesen wird ab ihrem letzten Vorkommen, sonst die ganze Datei.
 RAUMFAHRT_STARTDATEI = 'raumfahrt.launch.py'
 START_ZEILE = 'PID {pid} (ros2 launch).'
+
+# Wiederfinden in der Ausgabe des Starts (global_scan_localizer, output
+# screen; Quelltext geprüft: robot_navigation/global_scan_localizer.py und
+# global_scan_matcher.py, ein Test hält fest, dass diese Texte dort stehen).
+# Ohne eindeutigen Treffer bekommt AMCL keine Startlage, map -> odom bleibt
+# aus und /localization/ready false (gewollt: fail closed). Arten:
+#  - VOLLSCAN_ABGELEHNT + Gründe aus result_is_accepted, mit „; “ verbunden,
+#    je „NAME WERT < GRENZE“ (drei Nachkommastellen): VOLLSCAN_GRUENDE
+#    Gesamtscore (Bild passt schlecht), Wandtrefferquote (zu wenige
+#    Laserpunkte an Wänden der Karte), Bestenabstand (der zweitbeste Platz
+#    passt fast so gut: die Stelle ist nicht eindeutig);
+#  - VOLLSCAN_WIDERSPRUCH: zwei Treffer nacheinander an verschiedenen Stellen
+#    (die Zeile nennt Koordinaten: nur gezählt, nie zitiert); der neue
+#    Treffer ist danach der Kandidat, der nächste passende Scan wird
+#    angenommen (wie VOLLSCAN_ERSTER);
+#  - VOLLSCAN_FEHLGESCHLAGEN: der Abgleich selbst scheiterte (etwa
+#    VOLLSCAN_ZU_WENIG Scanpunkte, ein TF-Fehler VOLLSCAN_TF beim Nachschlagen
+#    base_link -> Laser oder keine brauchbare Karte VOLLSCAN_KARTE); der
+#    Fehlertext wird nicht zitiert;
+#  - VOLLSCAN_ERSTER: ein erster gültiger Treffer wartet auf einen zweiten;
+#  - VOLLSCAN_ANGENOMMEN: Treffer an AMCL übergeben (Zähler zurück);
+#  - VOLLSCAN_NEU (localization_guard): ein neuer Auftrag zum Wiederfinden,
+#    global_scan_localizer zählt seine Versuche von vorn (Zähler zurück).
+# Versuche: global_scan_localizer versucht es je Auftrag höchstens
+# VOLLSCAN_VERSUCHE-mal (maximum_attempts_per_reset, Vorgabe aus
+# declare_parameter; raumfahrt_kern.launch.py ändert sie nicht), mindestens
+# retry_interval_s (2 s) auseinander; danach meldet er nur noch „Kein
+# eindeutiger Treffer nach N Versuchen“ (nur im Status, nicht in der
+# Ausgabe) und versucht es erst nach einem Neustart wieder. Jeder Versuch
+# endet mit genau einer der Zeilen oben (required_consistent_matches 2: der
+# zweite passende Treffer wird angenommen), also zählt jede Zeile als ein
+# Versuch. Erst danach lohnt ein Neustart (WIEDERFINDEN_RAT).
+VOLLSCAN_ABGELEHNT = 'Globaler Vollscan-Treffer abgelehnt: '
+VOLLSCAN_GRUENDE = ('Gesamtscore', 'Wandtrefferquote', 'Bestenabstand')
+VOLLSCAN_GRUND = re.compile(r'\b(' + '|'.join(VOLLSCAN_GRUENDE)
+                            + r') (-?[0-9]+(?:\.[0-9]+)?) < (-?[0-9]+(?:\.[0-9]+)?)')
+VOLLSCAN_WIDERSPRUCH = 'Vollscan-Konsens verworfen'
+VOLLSCAN_FEHLGESCHLAGEN = 'Globaler Vollscan-Abgleich fehlgeschlagen: '
+VOLLSCAN_ZU_WENIG = re.compile(r'Nur ([0-9]+) gueltige Scanpunkte; mindestens ([0-9]+) '
+                               r'erforderlich')
+VOLLSCAN_ANGENOMMEN = 'Globaler Vollscan-Treffer akzeptiert und an AMCL uebergeben'
+VOLLSCAN_NEU = 'Kartenfeste Vollscan-Initialisierung gestartet'
+VOLLSCAN_VERSUCHE = 5
+# Fehlertexte von tf2 (LookupException, ConnectivityException,
+# ExtrapolationException) und von Karte und Abgleich (global_scan_localizer,
+# global_scan_matcher: jeder Kartenfehler nennt „Karte“)
+VOLLSCAN_TF = ('lookupTransform', 'Could not find a connection', 'extrapolation',
+               'frame does not exist')
+VOLLSCAN_KARTE = 'Karte'
+ART_WIDERSPRUCH = 'Treffer widersprechen sich'
+ART_FEHLGESCHLAGEN = 'Vollscan-Abgleich fehlgeschlagen'
+# Ursachen, bei denen Schieben nichts hilft -> was zu prüfen ist
+BELEG_TF = 'TF-Fehler: Lage des Lasers zu base_link fehlt'
+BELEG_KARTE = 'keine brauchbare Karte im Abgleich'
+URSACHE_PRUEFEN = {BELEG_TF: 'TF des Lasers prüfen (base_link → Laser, Laserstart)',
+                   BELEG_KARTE: 'Karte prüfen (/map vom Kartenserver, gewählte Fassung)'}
+# Erster gültiger Treffer, wartet auf einen zweiten (Zeile mit Koordinaten: nie zitiert)
+VOLLSCAN_ERSTER = 'Erster Vollscan-Treffer noch nicht freigegeben'
+# Nav2 Humble (costmap_2d_ros.cpp, on_activate): Die globale Kostenkarte in
+# planner_server wartet beim Einschalten ohne Frist auf map -> base_link und
+# meldet alle 0,5 s „Timed out waiting for transform from base_link to map to
+# become available, tf error: …“. lifecycle_manager_navigation schaltet
+# controller_server, planner_server, behavior_server, bt_navigator,
+# velocity_smoother nacheinander ein (raumfahrt_kern.launch.py): Ohne
+# Wiederfinden bleibt planner_server hängen, die übrigen inaktiv.
+COSTMAP_WARTET = 'Timed out waiting for transform from base_link to map'
+NAV2_NACH_KARTE = ('planner_server', 'behavior_server', 'bt_navigator', 'velocity_smoother')
+WIEDERFINDEN_RAT = ('Start mit einem SIGINT beenden, Amadeus an eine Stelle schieben, an der er '
+                    'sich schon wiedergefunden hat (etwa die Mitte des Raums), neu starten')
 
 # Gemessene Montagepose des Lasers base_link -> laser_frame: die Vorgaben von
 # stl27l.launch.py (tf_x, tf_y, tf_z, tf_roll, tf_pitch, tf_yaw), die
@@ -449,6 +564,17 @@ TOR_SOLL = {
     'allow_stage3_motion_diagnostic': False,
 }
 TOR_PARAMETER = tuple(TOR_SOLL) + ('hwt601_active_drive',)
+
+# Simulationszeit: Am Roboter sendet niemand /clock. Mit use_sim_time true
+# stünde die Uhr eines Knotens (ROS-Zeit 0), Fristen gegen diese Uhr liefen nie
+# ab: velocity_smoother (velocity_timeout), collision_monitor (Alter der
+# Laserdaten), Fahrtor (Frische von Befehlen und Freigaben) und
+# controller_server – ein alter Befehl hielte nie von selbst an. Gelesen mit
+# get_parameters; false ist richtig, nicht deklariert (list_parameters kennt
+# den Namen nicht) heißt keine Simulationszeit und ist zulässig, true ist ein
+# Grund, keine Antwort auch (fail closed).
+SIMZEIT = 'use_sim_time'
+SIMZEIT_KNOTEN = (GLAETTER, MONITOR, 'cmd_vel_mission_gate', 'controller_server')
 # Hwt601FusionHealth.motion_failure ohne Antrieb: Das Fahrtor gibt nie frei.
 HWT_OHNE_ANTRIEB = 'readonly_preflight_no_motion'
 
@@ -534,6 +660,14 @@ def zahl_genau(wert: float) -> str:
     """So viele Nachkommastellen wie nötig, mindestens eine, höchstens sechs (20,0; 20,001)."""
     text = f'{wert:.6f}'.rstrip('0')
     return (text + '0' if text.endswith('.') else text).replace('.', ',')
+
+
+def zahl_exakt(wert: float) -> str:
+    """Wie zahl_genau; reichen sechs Stellen nicht, alle (20,0000005; nie gerundet)."""
+    text = zahl_genau(wert)
+    if float(text.replace(',', '.')) == float(wert):
+        return text
+    return repr(float(wert)).replace('.', ',')
 
 
 def vor(alter: Optional[float]) -> str:
@@ -719,17 +853,56 @@ def auftrag_normal(zeile: str) -> str:
     return auftrag_zeile(zeile).casefold().translate(_STRICHE)
 
 
-def auftrag_gruende(zeile: Optional[str]) -> list[str]:
-    """Gründe gegen eine Fahrt mit Antrieb laut Auftrag (festes Muster).
+def _freigabe_gruende(titel: str, heute: date) -> list[str]:
+    """Die datierte Freigabe am Ende des Titels (AUFTRAG_FREIGABE) -> Gründe."""
+    treffer = list(AUFTRAG_FREIGABE.finditer(titel))
+    ende = treffer[-1] if treffer else None              # die letzte Freigabe im Titel
+    if ende is None:
+        if AUFTRAG_MIT_ANTRIEB in titel:
+            return [f'der Titel endet nicht genau mit „{AUFTRAG_FREIGABE_TEXT}“ (Freigabe mit '
+                    'Datum fehlt oder ist anders geschrieben; docs/handkartierung/AUFTRAG.md) – '
+                    'ohne festgehaltene Freigabe keine Fahrt']
+        return [f'der aktuelle Auftrag nennt keine datierte Freigabe „{AUFTRAG_FREIGABE_TEXT}“ '
+                '(docs/handkartierung/AUFTRAG.md) – ohne festgehaltene Freigabe keine Fahrt']
+    if ende.end() != len(titel):
+        rest = titel[ende.end():].strip()
+        return [f'der Titel endet nicht mit der Freigabe „{AUFTRAG_FREIGABE_TEXT}“ (danach steht '
+                f'„{kurz(rest, 60)}“; docs/handkartierung/AUFTRAG.md) – ohne festgehaltene '
+                'Freigabe keine Fahrt']
+    text = '.'.join(ende.groups())
+    tag, monat, jahr = (int(teil) for teil in ende.groups())
+    try:
+        datum = date(jahr, monat, tag)
+    except ValueError:
+        return [f'Datum der Freigabe ungültig ({text}; docs/handkartierung/AUFTRAG.md) – ohne '
+                'festgehaltene Freigabe keine Fahrt']
+    if datum > heute:
+        return [f'Datum der Freigabe liegt in der Zukunft ({text}, heute laut diesem Rechner '
+                f'{heute:%d.%m.%Y}; docs/handkartierung/AUFTRAG.md) – Datum oder Uhr des '
+                'Rechners prüfen']
+    if (heute - datum).days > FREIGABE_TAGE:
+        return [f'Freigabe vom {text} ist älter als {FREIGABE_TAGE} Tage (heute laut diesem '
+                f'Rechner {heute:%d.%m.%Y}; docs/handkartierung/AUFTRAG.md) – Freigabe neu '
+                'festhalten']
+    return []
+
+
+def auftrag_gruende(zeile: Optional[str], heute: Optional[date] = None) -> list[str]:
+    """Gründe gegen eine Fahrt mit Antrieb laut Auftrag (festes Muster, datierte Freigabe).
 
     ``zeile``: die erste Überschrift von AUFTRAG.md, ganz (auftrag_titel).
+    ``heute``: Vergleichsdatum; None = lokales Datum dieses Rechners.
     Frei nur genau in der Form „# Aktueller Auftrag der Handkartierung:
-    K-6x – TITEL (mit Antrieb)“: Der Titel beginnt mit genau einer Stufe
-    K-6, K-6a … und endet mit „(mit Antrieb)“, die Überschrift nennt keine
-    weitere Stufe K-<Zahl> und nirgends „ohne Antrieb“, „motorlos“, „nur
-    lesen“ oder ein Sperrwort (AUFTRAG_SPERRWOERTER, ganze Wörter). Alles
-    andere, auch ein unbekanntes Format, ist ein Grund.
+    K-6x – TITEL (mit Antrieb, freigegeben am TT.MM.JJJJ)“: Der Titel
+    beginnt mit genau einer Stufe K-6, K-6a … und endet mit dieser Freigabe;
+    ihr Datum ist gültig, nicht in der Zukunft und höchstens FREIGABE_TAGE
+    Tage alt (keine Toleranz für eine falsch gehende Uhr). Die Überschrift
+    nennt nur diese eine Freigabe („freigegeben am“ genau einmal), keine
+    weitere Stufe K-<Zahl> und nirgends „ohne Antrieb“,
+    „motorlos“, „nur lesen“ oder eine starke Sperre (AUFTRAG_SPERRWOERTER,
+    ganze Wörter). Alles andere, auch ein unbekanntes Format, ist ein Grund.
     """
+    heute = heute or date.today()
     if zeile is None:
         return ['Auftrag nicht lesbar (docs/handkartierung/AUFTRAG.md) – ohne festgehaltene '
                 'Freigabe keine Fahrt']
@@ -745,28 +918,27 @@ def auftrag_gruende(zeile: Optional[str]) -> list[str]:
     gruende = []
     if not form:
         gruende.append('die erste Überschrift von docs/handkartierung/AUFTRAG.md heißt nicht '
-                       f'„{AUFTRAG_KOPF}K-6… (mit Antrieb)“ – ohne festgehaltene Freigabe '
-                       'keine Fahrt')
-    # jedes Sperrwort einmal, in der Reihenfolge der Überschrift
+                       f'„{AUFTRAG_KOPF}K-6… {AUFTRAG_FREIGABE_TEXT}“ – ohne festgehaltene '
+                       'Freigabe keine Fahrt')
+    # jede starke Sperre einmal, in der Reihenfolge der Überschrift
     sperren = list(dict.fromkeys(t.group(0) for t in AUFTRAG_SPERRE.finditer(normal)))
     if sperren:
         gruende.append('der Auftrag ist nicht freigegeben oder vorbei ('
                        + ', '.join(f'„{wort}“' for wort in sperren) + ' in der ersten '
                        'Überschrift von docs/handkartierung/AUFTRAG.md) – ohne festgehaltene '
                        'Freigabe keine Fahrt')
+    marken = len(AUFTRAG_FREIGABE_MARKE.findall(normal))
+    if marken > 1:
+        gruende.append(f'die erste Überschrift nennt mehr als eine Freigabe („freigegeben am“ '
+                       f'{marken}-mal) – ein Auftrag mit Antrieb nennt genau eine datierte '
+                       f'Freigabe „{AUFTRAG_FREIGABE_TEXT}“ am Ende des Titels '
+                       '(docs/handkartierung/AUFTRAG.md)')
     verboten = [wort for wort in AUFTRAG_OHNE_ANTRIEB if wort in normal]
     if verboten:
         gruende.append(f'der aktuelle Auftrag ist ohne Antrieb („{verboten[0]}“ in '
                        'docs/handkartierung/AUFTRAG.md)')
-    elif AUFTRAG_MIT_ANTRIEB not in titel:
-        gruende.append('der aktuelle Auftrag nennt nicht ausdrücklich „(mit Antrieb)“ '
-                       '(docs/handkartierung/AUFTRAG.md) – ohne festgehaltene Freigabe keine '
-                       'Fahrt')
-    elif not titel.endswith(AUFTRAG_MIT_ANTRIEB):
-        rest = titel.rsplit(AUFTRAG_MIT_ANTRIEB, 1)[1].strip()
-        gruende.append(f'der Titel endet nicht mit „(mit Antrieb)“ (danach steht „{kurz(rest, 60)}“'
-                       '; docs/handkartierung/AUFTRAG.md) – ohne festgehaltene Freigabe keine '
-                       'Fahrt')
+    else:
+        gruende.extend(_freigabe_gruende(titel, heute))
     if not AUFTRAG_STUFE.match(titel):
         gruende.append('der aktuelle Auftrag ist keiner der Stufe K-6 (der Titel beginnt nicht '
                        'mit K-6, K-6a …; Raumfahrt; docs/handkartierung/AUFTRAG.md)')
@@ -906,7 +1078,8 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
     ``befund``: pakete_fehlen (Liste), pakete_fehler (Text oder None),
     pakete_anzahl, geraete (Liste aus geraete_befund), prozesse (Liste aus
     fremde_starts), auftrag (erste Überschrift oder None; nur mit Antrieb),
-    sighup und vordergrund (Grund oder None), terminal_geprueft (mit
+    heute (Datum für die Freigabe im Auftrag; fehlt oder None: lokales
+    Datum), sighup und vordergrund (Grund oder None), terminal_geprueft (mit
     --start-pid und Antrieb), sigint (Grund oder None) und signal_geprueft
     (mit --start-pid, auch ohne Antrieb), graph ({'endpunkte': {Thema:
     (Sender, Empfänger)}, 'knoten': [...], 'knoten_angaben' und
@@ -965,7 +1138,7 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
         titel = befund.get('auftrag')
         zeilen.append('Auftrag (docs/handkartierung/AUFTRAG.md): '
                       + (kurz(titel) if titel else 'nicht lesbar'))
-        gruende.extend(auftrag_gruende(titel))
+        gruende.extend(auftrag_gruende(titel, befund.get('heute')))
         if not befund.get('terminal_geprueft'):
             zeilen.append('Terminal: nicht geprüft (ohne --start-pid)')
             gruende.append('Terminal des Starts nicht geprüft (--start-pid fehlt)')
@@ -1041,9 +1214,12 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
 def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] = None,
               geraete=GERAETE, finder=None, graph: Optional[Callable[[float], dict]] = None,
               auftrag: Path = AUFTRAG, start_pid: Optional[int] = None,
-              sekunden: float = 4.0) -> tuple[int, list[str]]:
-    """Alles sammeln und bewerten -> (Rückgabe, Zeilen). Prüfbar mit gespielten Quellen."""
-    befund: dict = {'pakete_anzahl': len(PAKETE)}
+              sekunden: float = 4.0, heute: Optional[date] = None) -> tuple[int, list[str]]:
+    """Alles sammeln und bewerten -> (Rückgabe, Zeilen). Prüfbar mit gespielten Quellen.
+
+    ``heute``: Datum für die Freigabe im Auftrag; None = lokales Datum dieses Rechners.
+    """
+    befund: dict = {'pakete_anzahl': len(PAKETE), 'heute': heute}
     befund['pakete_fehlen'], befund['pakete_fehler'] = fehlende_pakete(PAKETE, finder)
     befund['geraete'] = geraete_befund(geraete, proc)
     befund['prozesse'] = fremde_starts(proc, pid)
@@ -1103,18 +1279,80 @@ def raumfahrt_starts(proc: Path = Path('/proc')) -> tuple[list[str], Optional[st
     return [pid for pid in eintraege if ist_raumfahrt_start(pruefen._argumente(pid, proc))], None
 
 
+def _verhaeltnis(wert: str, grenze: str) -> str:
+    """„1.128“, „1.150“ -> „1,13 < 1,15“; drei Stellen, wenn zwei gleich aussähen."""
+    links, rechts = float(wert), float(grenze)
+    for stellen in (2, 3):
+        text = f'{zahl(links, stellen)} < {zahl(rechts, stellen)}'
+        if zahl(links, stellen) != zahl(rechts, stellen):
+            break
+    return text
+
+
+def vollscan_ereignis(zeile: str) -> Optional[tuple[str, Optional[str], Optional[str]]]:
+    """Eine Zeile der Ausgabe des Starts -> Ereignis des Wiederfindens oder None.
+
+    ('abgelehnt', Art, Beleg), ('treffer', None, None) für einen ersten
+    gültigen Treffer, ('angenommen', None, None), ('neu', None, None) für
+    einen neuen Auftrag (VOLLSCAN_NEU); Art und Beleg ohne Koordinaten (Kopf
+    VOLLSCAN_ABGELEHNT). Für jede Zeile, die nicht dazu gehört, None.
+    """
+    if VOLLSCAN_ANGENOMMEN in zeile:
+        return ('angenommen', None, None)
+    if VOLLSCAN_NEU in zeile:
+        return ('neu', None, None)
+    if VOLLSCAN_ERSTER in zeile:
+        return ('treffer', None, None)
+    if VOLLSCAN_ABGELEHNT in zeile:
+        gruende = VOLLSCAN_GRUND.findall(zeile.split(VOLLSCAN_ABGELEHNT, 1)[1])
+        if not gruende:
+            return ('abgelehnt', 'Vollscan-Treffer abgelehnt', 'Grund nicht lesbar')
+        art = ('Stelle nicht eindeutig' if {name for name, _, _ in gruende} == {'Bestenabstand'}
+               else 'Laserbild passt nicht genug zur Karte')
+        return ('abgelehnt', art,
+                ', '.join(f'{name} {_verhaeltnis(wert, grenze)}' for name, wert, grenze in gruende))
+    if VOLLSCAN_WIDERSPRUCH in zeile:
+        return ('abgelehnt', ART_WIDERSPRUCH,
+                'zwei Treffer nacheinander an verschiedenen Stellen')
+    if VOLLSCAN_FEHLGESCHLAGEN in zeile:
+        fehler = zeile.split(VOLLSCAN_FEHLGESCHLAGEN, 1)[1]
+        zu_wenig = VOLLSCAN_ZU_WENIG.search(fehler)
+        if zu_wenig:
+            beleg = (f'zu wenige Laserpunkte ({zu_wenig.group(1)} statt mindestens '
+                     f'{zu_wenig.group(2)})')
+        elif any(teil in fehler for teil in VOLLSCAN_TF):
+            beleg = BELEG_TF
+        elif VOLLSCAN_KARTE in fehler:
+            beleg = BELEG_KARTE
+        else:
+            beleg = 'Fehler im Abgleich'
+        return ('abgelehnt', ART_FEHLGESCHLAGEN, beleg)
+    return None
+
+
+def _wiederfinden_leer() -> dict:
+    return {'ablehnungen': 0, 'versuche': 0, 'letztes': None, 'art': None, 'beleg': None}
+
+
 def start_ausgabe(proc: Path, pid: str) -> dict:
-    """Ausgabe eines Starts (Kanal 1) seit dem Start nach Warnungen des Glätters durchsuchen.
+    """Ausgabe eines Starts (Kanal 1) seit dem Start durchsuchen: Glätter und Wiederfinden.
 
     -> {'pid', 'datei' (Ziel von Kanal 1), 'uebernommen' (gefundene Texte aus
     GLAETTER_UEBERNOMMEN), 'abgelehnt' (gefundene Meldungen aus
-    GLAETTER_ABGELEHNT), 'fehler' (Text oder None)}. Liest nur, und nur eine
-    gewöhnliche Datei: aus einem Terminal oder einer Pipe zu lesen nähme dem
-    Start Ausgabe weg. Gelesen wird ab der letzten Zeile START_ZEILE dieses
-    Starts (ohne --log steht davor die Ausgabe des Skripts), sonst die ganze
-    Datei.
+    GLAETTER_ABGELEHNT), 'wiederfinden' ({'ablehnungen': Ablehnungen des
+    Vollscan-Abgleichs seit dem Start bzw. seit dem letzten angenommenen
+    Treffer oder neuen Auftrag (VOLLSCAN_NEU), 'versuche': Versuche seitdem
+    (jede Zeile eines Versuchs), 'letztes': 'abgelehnt', 'treffer',
+    'angenommen' oder None, 'art' und 'beleg' der letzten Ablehnung;
+    vollscan_ereignis}),
+    'costmap_wartet' (COSTMAP_WARTET gesehen), 'fehler' (Text oder None)}.
+    Liest nur, und nur eine gewöhnliche Datei: aus einem Terminal oder einer
+    Pipe zu lesen nähme dem Start Ausgabe weg. Gelesen wird ab der letzten
+    Zeile START_ZEILE dieses Starts (ohne --log steht davor die Ausgabe des
+    Skripts), sonst die ganze Datei.
     """
-    befund = {'pid': pid, 'datei': None, 'uebernommen': [], 'abgelehnt': [], 'fehler': None}
+    befund = {'pid': pid, 'datei': None, 'uebernommen': [], 'abgelehnt': [],
+              'wiederfinden': _wiederfinden_leer(), 'costmap_wartet': False, 'fehler': None}
     kanal = proc / pid / 'fd' / '1'
     try:
         befund['datei'] = os.readlink(kanal)
@@ -1128,9 +1366,11 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
                             f'({kurz(befund["datei"], 60)}; mit --log DATEI starten)')
         return befund
     marke = START_ZEILE.format(pid=pid).encode()
-    vorfilter = (b'values set of', b'Invalid ')
+    vorfilter = (b'values set of', b'Invalid ', b'Vollscan', COSTMAP_WARTET.encode())
     uebernommen: dict = {}
     abgelehnt: dict = {}
+    wiederfinden = _wiederfinden_leer()
+    costmap = False
     try:
         nummer = os.open(kanal, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
         with os.fdopen(nummer, 'rb') as datei:
@@ -1140,6 +1380,8 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
                 if roh.strip() == marke:        # ab hier die Ausgabe dieses Starts
                     uebernommen.clear()
                     abgelehnt.clear()
+                    wiederfinden = _wiederfinden_leer()
+                    costmap = False
                     continue
                 if not any(teil in roh for teil in vorfilter):
                     continue
@@ -1151,12 +1393,27 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
                     treffer = muster.search(zeile)
                     if treffer:
                         abgelehnt.setdefault(treffer.group(0), None)
+                ereignis = vollscan_ereignis(zeile)
+                if ereignis is not None:
+                    was, art, beleg = ereignis
+                    if was in ('angenommen', 'neu'):
+                        wiederfinden = _wiederfinden_leer()
+                    else:                             # ein Versuch: abgelehnt oder Treffer
+                        wiederfinden['versuche'] += 1
+                    if was == 'abgelehnt':
+                        wiederfinden.update(ablehnungen=wiederfinden['ablehnungen'] + 1,
+                                            art=art, beleg=beleg)
+                    wiederfinden['letztes'] = None if was == 'neu' else was
+                if COSTMAP_WARTET in zeile:
+                    costmap = True
     except OSError as fehler:
         befund['fehler'] = (f'Ausgabe des Starts (PID {pid}, {kurz(befund["datei"], 60)}) nicht '
                             f'lesbar ({type(fehler).__name__})')
         return befund
     befund['uebernommen'] = list(uebernommen)
     befund['abgelehnt'] = list(abgelehnt)
+    befund['wiederfinden'] = wiederfinden
+    befund['costmap_wartet'] = costmap
     return befund
 
 
@@ -1742,10 +1999,83 @@ def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
                        f'Antrieb, im Netz läuft es {"mit" if antrieb else "ohne"}')
 
 
+def wiederfinden_bestaetigt(b: dict) -> bool:
+    """/localization/ready frisch true (höchstens ALTER_S alt)."""
+    alter = b.get('lok_bereit_alter_s')
+    return b.get('lok_bereit') is True and alter is not None and alter <= ALTER_S
+
+
+def _ausgabe_wiederfinden(b: dict) -> Optional[dict]:
+    """Wiederfinden und Kostenkarte laut Ausgabe des Starts (start_ausgabe), sonst None.
+
+    Aus dem letzten lesbaren Start (höchste PID; mehr als einer ist schon ein
+    anderer Grund): {'ablehnungen', 'letztes', 'art', 'beleg',
+    'costmap_wartet'}. None, wenn keine Ausgabe gelesen wurde.
+    """
+    p = b.get('glaetter_protokoll')
+    starts = [s for s in (p.get('starts') or [] if isinstance(p, dict) else [])
+              if isinstance(s, dict) and not s.get('fehler')
+              and isinstance(s.get('wiederfinden'), dict)]
+    if not starts:
+        return None
+    return dict(starts[-1]['wiederfinden'], costmap_wartet=starts[-1].get('costmap_wartet') is True)
+
+
+def _wiederfinden_aus_ausgabe(w: dict, zeilen: list) -> Optional[str]:
+    """Ausgabe des Starts (start_ausgabe) -> Grund zum Wiederfinden, None = allgemein.
+
+    Den Neustart (WIEDERFINDEN_RAT: Amadeus an eine andere Stelle schieben)
+    rät der Grund erst, wenn global_scan_localizer aufgegeben hat
+    (VOLLSCAN_VERSUCHE Versuche seit dem Auftrag); vorher „Abgleich läuft
+    noch (n von 5 Versuchen) – kurz warten und noch einmal prüfen“. Nach
+    einem Widerspruch wartet der neue Treffer wie ein erster auf einen
+    zweiten. Scheiterte der Abgleich an TF oder Karte (BELEG_TF,
+    BELEG_KARTE), hilft Schieben nicht: Der Grund nennt, was zu prüfen ist.
+    """
+    n = int(w.get('ablehnungen') or 0)
+    v = int(w.get('versuche') or 0)
+    anzahl = f'{n} Ablehnung' + ('' if n == 1 else 'en')
+    letztes, art, beleg = w.get('letztes'), w.get('art'), w.get('beleg')
+    aufgegeben = v >= VOLLSCAN_VERSUCHE
+    versuche = (f'Abgleich nach {v} von {VOLLSCAN_VERSUCHE} Versuchen aufgegeben' if aufgegeben
+                else f'Abgleich läuft noch ({v} von {VOLLSCAN_VERSUCHE} Versuchen)')
+    wartet = 'blieb ohne Bestätigung' if aufgegeben else 'wartet auf einen zweiten'
+    if letztes == 'abgelehnt' and n:
+        zeilen.append(f'Wiederfinden laut Ausgabe des Starts: {anzahl} des '
+                      f'Vollscan-Abgleichs seit dem Start, zuletzt {art} ({beleg}); {versuche}')
+        kopf = f'Wiederfinden: {art} (zuletzt {beleg}, {anzahl})'
+        if art == ART_WIDERSPRUCH:          # der neue Treffer ist der Kandidat
+            kopf += f', der neue Treffer {wartet}'
+        pruefen = URSACHE_PRUEFEN.get(beleg) if art == ART_FEHLGESCHLAGEN else None
+        if pruefen:                         # Schieben hilft nicht: die Ursache beheben
+            return (f'{kopf}, {versuche} – {pruefen}, '
+                    + ('dann Start mit einem SIGINT beenden und neu starten' if aufgegeben
+                       else 'kurz warten und noch einmal prüfen'))
+        if aufgegeben:
+            return f'{kopf}, {versuche} – {WIEDERFINDEN_RAT}'
+        return f'{kopf}, {versuche} – kurz warten und noch einmal prüfen'
+    if letztes == 'treffer':
+        zeilen.append('Wiederfinden laut Ausgabe des Starts: ein erster gültiger '
+                      f'Vollscan-Treffer {wartet}'
+                      + (f' ({anzahl} davor)' if n else '') + f'; {versuche}')
+        kopf = f'Wiederfinden: ein erster gültiger Vollscan-Treffer {wartet}'
+        if aufgegeben:
+            return f'{kopf}, {versuche} – {WIEDERFINDEN_RAT}'
+        return f'{kopf}, {versuche} – kurz warten und noch einmal prüfen'
+    return None
+
+
 def _wiederfinden(b: dict, zeilen: list, gruende: list) -> None:
+    """Wiederfinden; nicht bestätigt: der Grund steht ZUERST, mit der Ursache aus der Ausgabe.
+
+    Lehnt global_scan_localizer jeden Vollscan-Treffer ab, bekommt AMCL
+    keine Startlage (gewollt, fail closed); daraus folgen die fehlende
+    Position und Nav2, das auf map -> base_link wartet (_nav2). Wann ein
+    Neustart lohnt: _wiederfinden_aus_ausgabe.
+    """
     bereit, alter = b.get('lok_bereit'), b.get('lok_bereit_alter_s')
-    frisch = alter is not None and alter <= ALTER_S
-    teil = ('bestätigt' if bereit is True and frisch else
+    bestaetigt = wiederfinden_bestaetigt(b)
+    teil = ('bestätigt' if bestaetigt else
             'nicht bestätigt' if bereit is not None else 'meldet nichts')
     status = b.get('lok_status')
     if isinstance(status, dict):
@@ -1755,8 +2085,21 @@ def _wiederfinden(b: dict, zeilen: list, gruende: list) -> None:
         if bereit is not True and isinstance(warum, list) and warum:
             teil += f', zuerst: {kurz(warum[0], 100)}'
     zeilen.append(f'Wiederfinden ({WIEDERGEFUNDEN}): {teil}, zuletzt {vor(alter)}')
-    if not (bereit is True and frisch):
-        gruende.append(f'Wiederfinden nicht bestätigt ({WIEDERGEFUNDEN} nicht frisch true)')
+    if bestaetigt:
+        return
+    w = _ausgabe_wiederfinden(b)
+    grund = None if w is None else _wiederfinden_aus_ausgabe(w, zeilen)
+    if grund is None:
+        zusatz = ''
+        if w is not None and w.get('letztes') == 'angenommen':
+            zeilen.append('Wiederfinden laut Ausgabe des Starts: eindeutiger Vollscan-Treffer an '
+                          'AMCL übergeben')
+            zusatz = '; der Vollscan-Treffer ist an AMCL übergeben, der Wächter bestätigt nicht'
+        elif w is not None:
+            zeilen.append('Wiederfinden laut Ausgabe des Starts: noch kein Ergebnis des '
+                          'Vollscan-Abgleichs')
+        grund = f'Wiederfinden nicht bestätigt ({WIEDERGEFUNDEN} nicht frisch true{zusatz})'
+    gruende.insert(0, grund)                 # zuerst: Position und Nav2 folgen daraus
 
 
 def _position(b: dict, zeilen: list, gruende: list) -> None:
@@ -2043,7 +2386,7 @@ def _glaetter_gegen_produkt(live: dict, soll: dict) -> list[str]:
     """Abweichungen des laufenden velocity_smoother vom Produkt (je Wert und Achse).
 
     Erlaubt ist nur, was gleich oder vorsichtiger ist, der Takt
-    (smoothing_frequency) nur genau wie im Produkt (GLAETTER, Kopf).
+    (smoothing_frequency) nur genau wie im Produkt, ohne Toleranz (GLAETTER, Kopf).
     ``live`` und ``soll`` enthalten nur lesbare Werte (glaetter_wert).
     """
     eps = 1e-9
@@ -2088,14 +2431,9 @@ def _glaetter_gegen_produkt(live: dict, soll: dict) -> list[str]:
                                'NOT-AUS der App (das Fahrtor gibt null) stünde Amadeus später')
     if 'smoothing_frequency' in live and 'smoothing_frequency' in soll:
         wert, grenze = live['smoothing_frequency'], soll['smoothing_frequency']
-        if abs(wert - grenze) > TAKT_TOLERANZ_HZ:
-            gruende.append(f'{GLAETTER}: smoothing_frequency {zahl_genau(wert)} Hz statt genau '
-                           f'{zahl_genau(grenze)} Hz wie im Produkt – '
-                           + ('jeder Halt, auch nach dem NOT-AUS der App, käme später an'
-                              if wert < grenze else
-                              'Nav2 Humble stellt den Takt auf ganze Millisekunden '
-                              '(int(1000/f)), begrenzt je Takt aber mit max_accel/f: Der Glätter '
-                              'kann stärker anziehen als vorgesehen (über 1000 Hz ohne Pause)'))
+        if wert != grenze:                              # genau, ohne Toleranz (Kopf GLAETTER)
+            gruende.append(f'{GLAETTER}: smoothing_frequency nicht genau wie im Produkt '
+                           f'({zahl_exakt(wert)} Hz statt {zahl_exakt(grenze)} Hz)')
     if 'velocity_timeout' in live and 'velocity_timeout' in soll:
         wert, grenze = live['velocity_timeout'], soll['velocity_timeout']
         if wert > grenze + eps:
@@ -2374,14 +2712,75 @@ def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
                        + ', '.join(abweichend))
 
 
+def _simzeit(b: dict, zeilen: list, gruende: list) -> None:
+    """use_sim_time je Knoten in SIMZEIT_KNOTEN (Kopf SIMZEIT).
+
+    ``b['simzeit']``: {Knoten: False, True, NICHT_DEKLARIERT, anderer Wert
+    oder None (keine Antwort)}; fehlt ein Knoten, kam keine Antwort.
+    """
+    werte = b.get('simzeit') if isinstance(b.get('simzeit'), dict) else {}
+    aus, frei, an, unlesbar = [], [], [], []
+    for knoten in SIMZEIT_KNOTEN:
+        wert = werte.get(knoten)
+        if wert is False:
+            aus.append(knoten)
+        elif wert is NICHT_DEKLARIERT:
+            frei.append(knoten)
+        elif wert is True:
+            an.append(knoten)
+        elif wert is None:
+            unlesbar.append(f'{knoten} (keine Antwort)')
+        else:
+            unlesbar.append(f'{knoten} ({kurz(repr(wert), 30)})')
+    teile = []
+    if aus:
+        teile.append('aus bei ' + ', '.join(aus))
+    if frei:
+        teile.append('nicht deklariert bei ' + ', '.join(frei))
+    if an:
+        teile.append('AN bei ' + ', '.join(an))
+    if unlesbar:
+        teile.append('nicht lesbar bei ' + ', '.join(unlesbar))
+    zeilen.append(f'Simulationszeit ({SIMZEIT}): ' + '; '.join(teile))
+    if an:
+        gruende.append(f'{", ".join(an)} mit Simulationszeit ({SIMZEIT} true) – am Roboter '
+                       'sendet niemand /clock, die Uhr stünde und Befehlsfristen liefen nie ab; '
+                       'Start mit einem SIGINT beenden und ohne Zusatzparameter neu starten')
+    if unlesbar:
+        gruende.append(f'{SIMZEIT} nicht lesbar: ' + ', '.join(unlesbar))
+
+
 def _nav2(b: dict, zeilen: list, gruende: list) -> None:
+    """Lebenszyklus von Nav2; ohne Wiederfinden als Folge davon (Kopf COSTMAP_WARTET).
+
+    Folge nur, wenn das Wiederfinden nicht bestätigt ist, planner_server
+    nicht aktiv ist, alle nicht aktiven Knoten NAV2_NACH_KARTE sind (amcl
+    und controller_server aktiv) und planner_server im Einschalten hängt:
+    Er antwortet nicht (keine Antwort) oder die Ausgabe des Starts zeigt
+    COSTMAP_WARTET. Antwortet er „inactive“ ohne diese Zeile, hängt er nicht
+    am Wiederfinden: „Nav2 nicht vollständig aktiv“. Es bleibt ein Grund.
+    """
     zustaende = b.get('lebenszyklus') or {}
-    nicht = [f'{k} ({zustaende.get(k) or "keine Antwort"})' for k in NAV2_KNOTEN
-             if zustaende.get(k) != 'active']
-    zeilen.append('Nav2: ' + ('aktiv (' + ', '.join(NAV2_KNOTEN) + ')' if not nicht else
-                              'nicht aktiv: ' + ', '.join(nicht)))
-    if nicht:
+    nicht_aktiv = [k for k in NAV2_KNOTEN if zustaende.get(k) != 'active']
+    nicht = [f'{k} ({zustaende.get(k) or "keine Antwort"})' for k in nicht_aktiv]
+    if not nicht:
+        zeilen.append('Nav2: aktiv (' + ', '.join(NAV2_KNOTEN) + ')')
+        return
+    w = _ausgabe_wiederfinden(b)
+    costmap = w is not None and w.get('costmap_wartet') is True
+    # hängt im Einschalten: planner_server antwortet nicht (on_activate blockiert
+    # seine Dienste) oder die Kostenkarte meldet COSTMAP_WARTET
+    haengt = not zustaende.get('planner_server') or costmap
+    folge = (not wiederfinden_bestaetigt(b) and 'planner_server' in nicht_aktiv
+             and all(k in NAV2_NACH_KARTE for k in nicht_aktiv) and haengt)
+    if not folge:
+        zeilen.append('Nav2: nicht aktiv: ' + ', '.join(nicht))
         gruende.append('Nav2 nicht vollständig aktiv: ' + ', '.join(nicht))
+        return
+    beleg = f'; in der Ausgabe des Starts: „{COSTMAP_WARTET}“' if costmap else ''
+    zeilen.append('Nav2: nicht aktiv: ' + ', '.join(nicht) + ' – wartet auf das Wiederfinden')
+    gruende.append('Nav2 wartet auf das Wiederfinden (planner_server schaltet erst mit map → '
+                   'base_link ein): nicht aktiv ' + ', '.join(nicht) + beleg)
 
 
 def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list) -> None:
@@ -2423,13 +2822,16 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     monitor_schalter ({Name: Wert oder NICHT_DEKLARIERT}; fehlt ein Name,
     kam keine Antwort), glaetter_parameter, glaetter_soll (Werte des
     Produkts, Fehler; glaetter_aus_profil), glaetter_protokoll (Ausgabe des
-    Starts; glaetter_protokoll), tor_parameter, app_parameter,
+    Starts mit Glätter, Wiederfinden und Kostenkarte; glaetter_protokoll),
+    tor_parameter, simzeit ({Knoten: use_sim_time}; simzeit_auswerten), app_parameter,
     app_soll und app_soll_lesen (Themen, Fehler), fussabdruck (Polygon,
     Fehler), scan/scan_alter_s, laser_tf/laser_tf_fehler,
     mission/mission_alter_s.
     ``erwartet``: True/False verlangt den Modus, None nimmt den aus dem Netz.
     Hinweise (ohne Antrieb: unbekannte Knoten, nicht lesbare Ausgabe des
-    Starts) stehen vor der letzten Zeile.
+    Starts) stehen vor der letzten Zeile. Ist das Wiederfinden nicht
+    bestätigt, steht sein Grund (mit der Ursache aus der Ausgabe des
+    Starts) als erster in NICHT BEREIT.
     """
     zeilen = [f'Zustand Raumfahrt ({zahl(float(b.get("sekunden") or 0.0), 1)} s beobachtet)']
     gruende: list[str] = []
@@ -2458,6 +2860,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     _laser(b, polygon, grenze, zeilen, gruende)
     _fahrbefehle(b, antrieb, zeilen, gruende)
     _tor(b, antrieb, zeilen, gruende)
+    _simzeit(b, zeilen, gruende)
     _nav2(b, zeilen, gruende)
     _mission(b, gebunden, zeilen, gruende)
     zeilen.extend(hinweise)
@@ -2551,6 +2954,22 @@ def _schalter(antwort):
     if len(antwort.values) == 0:
         return NICHT_DEKLARIERT
     return _parameterwert(antwort.values[0]) if len(antwort.values) == 1 else None
+
+
+def simzeit_auswerten(antwort, deklariert):
+    """Antwort von get_parameters für [use_sim_time] -> True/False, NICHT_DEKLARIERT oder None.
+
+    Leer (rclcpp) oder ein Wert ohne Typ (rclpy, PARAMETER_NOT_SET) heißt
+    nur dann nicht deklariert, wenn list_parameters den Namen nicht kennt
+    (``deklariert``: die gelisteten Namen, None ohne Antwort); sonst None.
+    Keine Antwort oder mehr als ein Wert: None (nicht lesbar).
+    """
+    if antwort is None:
+        return None
+    werte = list(antwort.values)
+    if len(werte) == 0 or (len(werte) == 1 and int(werte[0].type) == 0):
+        return NICHT_DEKLARIERT if deklariert is not None and SIMZEIT not in deklariert else None
+    return _parameterwert(werte[0]) if len(werte) == 1 else None
 
 
 def schalter_auswerten(antworten: dict, deklariert) -> dict:
@@ -2812,6 +3231,14 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                                               parameter_anfrage(TOR_PARAMETER))
             anfragen[('parameter', 'app')] = (GetParameters, f'/{APP_KNOTEN}/get_parameters',
                                               parameter_anfrage(APP_PARAMETER))
+            for name in SIMZEIT_KNOTEN:
+                anfragen[('simzeit', name)] = (GetParameters, f'/{name}/get_parameters',
+                                               parameter_anfrage([SIMZEIT]))
+                simzeit_namen = ListParameters.Request()
+                simzeit_namen.prefixes = [SIMZEIT]
+                simzeit_namen.depth = ListParameters.Request.DEPTH_RECURSIVE
+                anfragen[('simzeit_namen', name)] = (ListParameters, f'/{name}/list_parameters',
+                                                     simzeit_namen)
             antworten = _dienste(rclpy, knoten, anfragen, DIENST_FRIST_S)
 
             jetzt = time.monotonic()
@@ -2859,6 +3286,11 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                                                  antworten.get(('parameter', GLAETTER))),
                 'glaetter_soll': glaetter_aus_profil((nav2_profil(), NAV2_UEBERLAGE)),
                 'tor_parameter': _parameter(TOR_PARAMETER, antworten.get(('parameter', 'tor'))),
+                'simzeit': {name: simzeit_auswerten(
+                    antworten.get(('simzeit', name)),
+                    None if ('simzeit_namen', name) not in antworten
+                    else set(antworten[('simzeit_namen', name)].result.names))
+                    for name in SIMZEIT_KNOTEN if ('simzeit', name) in antworten},
                 'app_parameter': _parameter(APP_PARAMETER, antworten.get(('parameter', 'app'))),
                 'app_soll': app_sendeliste(),
                 'app_soll_lesen': app_leseliste(),

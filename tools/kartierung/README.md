@@ -550,29 +550,50 @@ tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*app_betrieb.launch.py' && k
 Amadeus findet sich auf einer gespeicherten Fassung wieder und fährt auf
 Auftrag in einen benannten Raum, ohne Nahbereichssensoren (Entscheidung vom
 07.12.2026, `docs/handkartierung/KONZEPT.md` Abschnitte 9 und 10.6). Vorgabe
-ist **ohne Antrieb**; mit Antrieb nur mit der Freigabe eines Auftrags, dessen
-erste Überschrift in `docs/handkartierung/AUFTRAG.md` genau dieses Muster hat:
+ist **ohne Antrieb**; mit Antrieb nur mit der **datierten Freigabe** eines
+Auftrags, dessen erste Überschrift in `docs/handkartierung/AUFTRAG.md` genau
+dieses Muster hat:
 
 ```text
-# Aktueller Auftrag der Handkartierung: K-6c – TITEL (mit Antrieb)
+# Aktueller Auftrag der Handkartierung: K-6c – TITEL (mit Antrieb, freigegeben am TT.MM.JJJJ)
 ```
 
-Der Titel beginnt mit genau einer Stufe K-6, K-6a, K-6b … und endet mit
-„(mit Antrieb)“; danach steht nichts mehr (auch kein „– erledigt“), und die
-Überschrift nennt keine weitere Stufe K-… . Nach der Stufe folgt Leerraum
-oder ein Doppelpunkt („K-6c–Raumfahrt“, „K-6c.“ oder „K-6.3“ sind keine
-Stufe). Nirgends in der Überschrift stehen „ohne Antrieb“, „motorlos“, „nur
-lesen“ oder eines dieser Wörter (ganze Wörter, Groß/klein egal): nicht, noch,
-kein, keine, keiner, keinen, keinem, keines, abgeschlossen, ohne (…) Freigabe,
-wartet auf (…) Freigabe, ausgesetzt, beendet, zurückgezogen, widerrufen,
-entzogen, abgebrochen, erledigt, ausgeführt, aufgehoben, abgesagt, pausiert,
-unterbrochen, gestoppt, gesperrt, stromlos, Entwurf, ausstehend, offen,
-folgt, verschoben, vertagt, durchgeführt, gefahren, zurückgenommen,
-verweigert, abgelaufen, Vorschlag, inaktiv. „nicht“ und „noch“ sperren
-allein, überall („noch nicht übergeben“, „Freigabe nicht erteilt“). Das gilt
-auch für einen echten Titel: „K-6d – Raumfahrt, keine Kisten im Weg (mit
-Antrieb)“ sperrt; dann anders formulieren. Frei bleibt etwa „K-6c – Erste
-Raumfahrt im Labor (mit Antrieb)“.
+Hauptregel ist diese positive Freigabe mit Datum, keine Liste verbotener
+Wörter. Der Titel beginnt mit genau einer Stufe K-6, K-6a, K-6b … und endet
+genau mit „(mit Antrieb, freigegeben am TT.MM.JJJJ)“ (Tag und Monat
+zweistellig, Jahr vierstellig); danach steht nichts mehr (auch kein „–
+erledigt“), und die Überschrift nennt keine weitere Stufe K-… und keine
+zweite Freigabe („freigegeben am“ genau einmal). Nach der
+Stufe folgt Leerraum oder ein Doppelpunkt („K-6c–Raumfahrt“, „K-6c.“ oder
+„K-6.3“ sind keine Stufe). Das Datum muss ein gültiges Datum sein, darf nicht
+in der Zukunft liegen und höchstens 14 Tage alt sein; verglichen wird mit dem
+lokalen Datum des Rechners, auf dem die Prüfung läuft. Es gibt **keine
+Toleranz** für eine falsch gehende Uhr: Geht die Uhr des Jetson nach, liegt
+eine Freigabe von heute „in der Zukunft“ und sperrt – dann die Uhr richten,
+nicht das Datum. Eine ältere Freigabe wird mit neuem Datum neu festgehalten.
+Das alte Muster „(mit Antrieb)“ ohne Datum gibt nichts mehr frei.
+
+Zusätzlich sperren weiterhin „ohne Antrieb“, „motorlos“, „nur lesen“ und diese
+starken Sperren (ganze Wörter, Groß/klein egal, auch vor der Freigabe):
+kein, keine, keiner, keinen, keinem, keines; „nicht“ vor einem Verb der
+Freigabe mit höchstens drei Wörtern dazwischen (nicht … freigegeben,
+freigeben, freigeschaltet, übergeben, erteilt, aktiv/aktiviert, starten,
+fahren, gültig, erlaubt, genehmigt, bestätigt, zugelassen – etwa „noch nicht
+von Christopher freigegeben“, „Freigabe nicht mehr gültig“); gilt (…) nicht;
+ohne (…) Freigabe; wartet auf (…) Freigabe; Freigabe … folgt, offen oder
+ausstehend (höchstens drei Wörter dazwischen, etwa „Freigabe durch
+Christopher folgt“, „Freigabe noch offen“); erst nach (…) Freigabe;
+ungültig, storniert, verboten, widerrufen, entzogen, abgebrochen,
+zurückgezogen, ausgesetzt, Entwurf, abgeschlossen, beendet, erledigt,
+ausgeführt, aufgehoben, abgesagt, pausiert, unterbrochen, gestoppt, gesperrt,
+stromlos, verschoben, vertagt, durchgeführt, zurückgenommen, verweigert,
+abgelaufen, Vorschlag („(…)“ = höchstens ein Wort dazwischen). Mehrdeutige
+Einzelwörter sperren nicht allein: noch, nicht, offen, folgt, gefahren,
+inaktiv, ausstehend. Frei ist darum etwa „K-6c – Erste Raumfahrt im Labor, Gefahren
+beachten (mit Antrieb, freigegeben am 09.12.2026)“ – an einem Tag, an dem
+diese Freigabe höchstens 14 Tage alt ist. Ein Titel mit einer starken Sperre
+(„K-6d – Raumfahrt, keine Kisten im Weg (mit Antrieb, freigegeben am …)“)
+sperrt; dann anders formulieren.
 
 ```bash
 source ~/roboter_worktrees/k6b.env; cd "$SH_SRC"; D="$SH_PR/k6b"; mkdir -p "$D"
@@ -617,12 +638,48 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Lokalisierung frei ist, Kreisel und Radsensoren gesund sind, Laser und
   Montage stimmen, Kollisionsmonitor und Glätter die vorgesehenen Werte
   haben (Halteflächen eingeschaltet, höchstens 0,12 m/s, der Takt des
-  Glätters genau 20 Hz wie im Produkt), jedes Thema genau einen Sender hat,
+  Glätters genau wie im Produkt, 20 Hz, ohne jede Toleranz; sonst „nicht
+  genau wie im Produkt (… Hz statt … Hz)“), `use_sim_time` bei
+  `velocity_smoother`, `collision_monitor`, `cmd_vel_mission_gate` und
+  `controller_server` aus ist (nicht deklariert ist zulässig; mit
+  Simulationszeit stünde am Roboter die Uhr, denn niemand sendet `/clock`,
+  und Befehlsfristen liefen nie ab), jedes Thema genau einen Sender hat,
   die App genau die vorgesehenen Themen senden darf, der Startplatz ringsum
   0,60 m frei ist und die Ausgabe des Starts seit dem Start keine abgelehnte
-  Änderung am Glätter zeigt (nächster Punkt). Ohne Antrieb sind unbekannte
+  Änderung am Glätter zeigt (übernächster Punkt). Ohne Antrieb sind unbekannte
   Knoten und eine nicht lesbare Ausgabe des Starts nur ein Hinweis, mit
   Antrieb ein Grund. Es gibt keine Koordinaten aus.
+- **Wiederfinden nicht bestätigt:** Dann steht dieser Grund in NICHT BEREIT
+  an erster Stelle, mit der Ursache aus der Ausgabe des Starts (seit der
+  Zeile „PID … (ros2 launch).“, gelesen wie beim Glätter; laufen zwei
+  Starts, der neueste). `global_scan_localizer` versucht es je Auftrag
+  höchstens 5-mal (`maximum_attempts_per_reset`), mindestens 2 s
+  auseinander, und gibt dann auf, bis neu gestartet wird. Den Neustart rät
+  `--zustand` erst danach, etwa „Wiederfinden: Stelle nicht eindeutig
+  (zuletzt Bestenabstand 1,13 < 1,15, 5 Ablehnungen), Abgleich nach 5 von 5
+  Versuchen aufgegeben – Start mit einem SIGINT beenden, Amadeus an eine
+  Stelle schieben, an der er sich schon wiedergefunden hat (etwa die Mitte
+  des Raums), neu starten“; vorher „…, Abgleich läuft noch (2 von 5
+  Versuchen) – kurz warten und noch einmal prüfen“. Ein neuer Auftrag des
+  Wächters („Kartenfeste Vollscan-Initialisierung gestartet“) zählt von
+  vorn. Weitere Arten: „Laserbild passt nicht genug zur Karte“ (Gesamtscore
+  oder Wandtrefferquote zu klein), „Treffer widersprechen sich“ (der neue
+  Treffer wartet dann wie ein erster auf einen zweiten), „Vollscan-Abgleich
+  fehlgeschlagen“ (etwa zu wenige Laserpunkte). Scheitert der Abgleich an
+  einem TF-Fehler (Lage des Lasers zu base_link fehlt) oder an der Karte,
+  hilft Schieben nicht: `--zustand` nennt, was zu prüfen ist (TF des Lasers
+  bzw. Karte), und rät erst nach dem letzten Versuch zum Neustart. Ohne
+  eindeutigen Treffer bekommt AMCL keine Startlage, es gibt kein map →
+  base_link, und Nav2 Humble bleibt beim Einschalten von `planner_server`
+  stehen (die globale Kostenkarte wartet ohne Frist; `behavior_server`,
+  `bt_navigator`, `velocity_smoother` bleiben inaktiv). Das ist gewollt
+  (fail closed). `--zustand` nennt Nav2 dann als Folge: „Nav2 wartet auf das
+  Wiederfinden (planner_server schaltet erst mit map → base_link ein): …“,
+  aber nur, wenn `planner_server` nicht antwortet oder die Zeile „Timed out
+  waiting for transform from base_link to map“ in der Ausgabe steht (dann
+  mit ihr als Beleg). Antwortet er „inactive“ ohne diese Zeile, heißt es
+  „Nav2 nicht vollständig aktiv“. Es bleibt immer ein Grund. So am
+  09.12.2026 (K-6b2): Bestenabstand 1,120 bis 1,128, Grenze 1,150.
 - **Kein `ros2 param set` an einer laufenden Raumfahrt**, auch nicht „nur zum
   Ausprobieren“. Nav2 Humble (1.1.20) lehnt einen negativen Wert in
   `max_accel` oder einen positiven in `max_decel` des Glätters zwar ab

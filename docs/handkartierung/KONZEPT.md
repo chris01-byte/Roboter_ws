@@ -737,9 +737,14 @@ Nahbereichssensoren.
     ist als die Sicherheitsänderungen unten.
   - **Werkzeuge:** `start_raumfahrt.sh` (verlangt `--steht-still` und
     `--fassung`; `--antrieb` nur mit einem Auftrag, dessen Titel mit K-6
-    beginnt und „(mit Antrieb)“ trägt), `raumfahrt_pruefen.py` (`--vor-start`,
-    `--zustand`), `raumauftrag.py` (Raumauftrag, Abbrechen, Beobachten).
-    Keines gibt Koordinaten aus.
+    beginnt und auf „(mit Antrieb, freigegeben am TT.MM.JJJJ)“ endet, die
+    Freigabe höchstens 14 Tage alt; seit 09.12.2026, vorher genügte
+    „(mit Antrieb)“), `raumfahrt_pruefen.py` (`--vor-start`, `--zustand`;
+    nennt seit 09.12.2026 beim Wiederfinden die Ursache und rät einen
+    Neustart erst, wenn der Abgleich nach 5 Versuchen aufgegeben hat),
+    `raumauftrag.py` (Raumauftrag, Abbrechen, Beobachten; seit 09.12.2026
+    mit Weg der Odometrie und Nachlauf nach dem NOT-AUS). Keines gibt
+    Koordinaten aus.
   - **Sicherheitsänderungen, je eigener Commit und eigene Tests:** Schalter
     `room_motion_without_near_field` im Fahrtor (Vorgabe aus, nur beim Start
     setzbar; gilt nur für Nav2-Befehle einer Raumfahrt und nur bei frischem,
