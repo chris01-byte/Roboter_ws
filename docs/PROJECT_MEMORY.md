@@ -2853,3 +2853,13 @@ selbst anhalten soll: „nein Amadeus soll bei Verbindungsabriss nicht anhalten!
 nur bei bestehender Verbindung; bei Abriss fährt Amadeus weiter bis zum Ziel
 oder bis zu einem Halt durch Kollisionsmonitor, Fahrtor oder Nav2, sonst
 bleibt der Not-Halt am Roboter. Es wird kein Lebenszeichen der App gebaut.
+
+**Nachtrag 09.12.2026 – K-6b2 erster Versuch:** An einer neuen Stelle im
+Labor fand sich Amadeus nicht eindeutig wieder (Abstand zum Zweitbesten
+1,12 < 1,15). Ohne Wiederfinden aktiviert Nav2 nicht: Die globale
+Kostenkarte des `planner_server` wartet beim Einschalten auf `map` →
+`base_link`, die erst mit dem eindeutigen Treffer kommt. Lehren: (1) Der
+Startplatz einer Raumfahrt muss eine Stelle mit eindeutigem Wiederfinden
+sein; Aufträge nennen erprobte Stellen und regeln das Verschieben. (2)
+„Nav2 nicht aktiv“ ist bei fehlendem Wiederfinden eine Folge, keine eigene
+Störung; das Prüfwerkzeug soll den eigentlichen Grund nennen.

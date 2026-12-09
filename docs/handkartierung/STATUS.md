@@ -1,5 +1,28 @@
 # Handkartierung in der App – aktueller Status
 
+**09.12.2026: K-6b2 erster Versuch – Amadeus fand sich an seinem Platz
+nicht eindeutig wieder; Wiederholung beauftragt ([AUFTRAG.md](AUFTRAG.md))**
+(Archiv [20261209-k6b2-wiederfinden-abgelehnt](archiv/20261209-k6b2-wiederfinden-abgelehnt/);
+Jetson auf `5ee8a06`, ohne Build, Amadeus fuhr nicht):
+- **Bestanden:** Tests unter Humble 640/9 wie in der Cloud; Vorprüfung frei
+  mit den neuen Prüfungen; in `--zustand` alles wie vorgesehen außer
+  Wiederfinden und Nav2 (Glätter mit allen 14 Werten wie im Produkt, keine
+  abgelehnte Änderung in der Ausgabe des Starts, Ziele an Nav2 nur von den
+  vorgesehenen Stellen).
+- **Nicht eindeutig:** An Christophers Platz im Labor lehnte das
+  Wiederfinden jeden Treffer ab (Abstand zum Zweitbesten 1,12 statt
+  mindestens 1,15), in zwei Starts. Ohne Wiederfinden schaltet sich Nav2
+  bewusst nicht ein (der Planer wartet auf `map` → `base_link`; in der
+  Simulation genauso). Die Fehlerzeilen kamen erst beim Beenden.
+- **Darum nicht gelaufen:** Fahrziele mit der neuen App, NOT-AUS während
+  einer laufenden Raumfahrt, Gegentest des Kollisionsmonitors.
+- **Ein anderer Start** lief kurz vor dem eigenen (Christopher: „Nur ich,
+  neu starten“); er war vorher beendet.
+- **Wiederholung:** Amadeus an die Stelle von K-6b oder in die Mitte des
+  Labors; bei „nicht eindeutig“ beenden, verschieben, neu starten (höchstens
+  zweimal); nur ein Agent am Roboter.
+**Auftrag K-6b2 (Wiederholung) offen.**
+
 **08.12.2026 (nachts): App nachgebessert, Prüfwerkzeuge nachgeschärft;
 beauftragt ist der Nachtest K-6b2 ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).**
 - **App, Kartenleiste unter der Karte** (`ios/Robotersteuerung/README.md`):
@@ -25,7 +48,7 @@ beauftragt ist der Nachtest K-6b2 ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).**
   (Labor mindestens 1,5 m entfernt), NOT-AUS während einer laufenden
   Raumfahrt, Abbruch ohne Bewegung nach etwa 30 s, Kollisionsmonitor mit
   Hindernis und ohne (Christopher geht dafür ausdrücklich zur Seite).
-**Auftrag K-6b2 offen.**
+**Auftrag K-6b2 ausgeführt, erster Versuch nicht durchgekommen (Eintrag oben).**
 
 **08.12.2026 (spät): Entscheidung Christophers – kein Halt bei
 Verbindungsabriss der App.** Auf die Frage, ob Amadeus eine Raumfahrt

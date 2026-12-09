@@ -526,6 +526,16 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 09.12.2026, Handkartierung **K-6b2** erster Versuch (ab 05:35,
+Stand `5ee8a06`, **ohne Antrieb, kein Build**, Release `k6b-20261208_1826`
+über `k6b.env`): zwei Starts von `raumfahrt.launch.py` ohne Antrieb, je mit
+einem SIGINT beendet, nichts übrig; Wiederfinden nicht eindeutig, Nav2 nicht
+aktiv, Amadeus fuhr nicht. Kurz davor ein anderer Start (05:41:43, laut
+Christopher von ihm, vor dem eigenen beendet). Tatsächliche Wirkung: neu nur
+`$SH_PR/k6b2/` (mit Notizen und umbenannten Protokollen), der Bericht und
+`~/handkartierung_k6b2_make.py`; Räume, Fahrziele, Release und
+Umgebungsdateien unverändert. Rückfall: diese Dateien löschen.
+
 Nachtrag 08.12.2026, Handkartierung **K-6b** ausgeführt (ab 18:26, Stand
 `593f095`, **ohne Antrieb**): neuer Build in den Release
 `k6b-20261208_1826` (14 Pakete, 171 s) mit eigener Umgebungsdatei
