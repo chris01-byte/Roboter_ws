@@ -780,8 +780,12 @@ Nahbereichssensoren.
     der Nachtest K-6b2 ohne Antrieb prüft sie mit dem NOT-AUS während einer
     laufenden Raumfahrt.
   - **Danach** Fahrten mit eigenem Auftrag: K-6c zuerst im selben Raum
-    (Labor), dann durch eine breite Tür; die Küchentür (66 cm) erst, wenn die
-    Türfahrt in der Simulation nachgebessert ist.
+    (Labor; Auftrag festgehalten 09.12.2026: Start in der Labormitte, erste
+    Fahrt mit dem NOT-AUS der App bei voller Fahrt, Nachlauf aus der
+    Odometrie, dann eine Fahrt bis zum Ziel; freigegeben erst mit
+    Christophers „Fahrt freigegeben“), dann durch eine breite Tür; die
+    Küchentür (66 cm) erst, wenn die Türfahrt in der Simulation
+    nachgebessert ist.
 
 Spätere Ergänzungen, einzeln: „Hier ist: Küche“ während der Fahrt; Karte
 in mehreren Sitzungen fortsetzen; Kartenliste und Umbenennen in der App;

@@ -1,5 +1,28 @@
 # Handkartierung in der App – aktueller Status
 
+**09.12.2026: Auftrag K-6c festgehalten – erste Raumfahrt mit Antrieb im
+Labor** ([AUFTRAG.md](AUFTRAG.md); wartet auf Übergabe und die Antwort
+„Fahrt freigegeben“ von Christopher):
+- **Ablauf:** Start mit Antrieb in der Labormitte; erste Fahrt zum
+  Fahrziel „Labor“ mit dem NOT-AUS der App bei voller Fahrt (einmal
+  wiederholbar, wenn er zu früh kam), Lösen unter Beobachtung, dann eine
+  Fahrt bis zum Ziel. Jede Fahrt löst Christopher in der App aus.
+- **Grenzen:** steht Amadeus nach dem NOT-AUS in höchstens 1,5 s und
+  rollt höchstens 0,10 m nach, gibt es die zweite Fahrt; über 0,15 m,
+  ohne Halt oder bei Bewegung ohne Mission bittet der Agent sofort um den
+  Funk-Not-Halt bzw. den Not-Halt am Roboter und beendet den Start.
+- **Werkzeuge dafür:** `raumauftrag.py` meldet Weg und Nachlauf aus der
+  Odometrie, das Tempo beim NOT-AUS und ob sich Amadeus ohne Mission
+  bewegt hat (`7a74fb3`, `6ad79e1`); `raumfahrt_pruefen.py` verlangt die
+  datierte Freigabe in der Überschrift, nennt beim Wiederfinden die Ursache
+  und prüft `use_sim_time` (`10bd3c9`). K-6b-Testsatz unter Jazzy: 673
+  bestanden, 10 übersprungen.
+- **Gegenprüfung:** zwei Runden (Werkzeuge, Verhalten mit Antrieb, Regeln;
+  jeder Befund von einem zweiten Agenten nachgeprüft); 29 bzw. 20 echte
+  Befunde eingearbeitet, darunter: NOT-AUS gedrückt lassen, bis der Agent
+  den Halt geprüft hat; der NOT-AUS der App wirkt nur am Fahrtor, darum im
+  Ernstfall der Funk-Not-Halt; außer Christopher niemand im Labor.
+
 **09.12.2026: K-6b2 bestanden (Wiederholung, ohne Antrieb) – Voraussetzungen
 für die erste Raumfahrt erfüllt** (Archiv
 [20261209-k6b2w-fahrziele-notaus](archiv/20261209-k6b2w-fahrziele-notaus/);
@@ -581,8 +604,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6c schreiben und übergeben: die erste Raumfahrt mit Antrieb im
-Labor (Start in der Labormitte, Fahrziel Labor), mit NOT-AUS während der
-Fahrt; vorher die Restpunkte der Prüfwerkzeuge einspielen (datierte Freigabe
-in der Überschrift, Grund beim Wiederfinden, `use_sim_time`). Parallel nur in
-der Simulation (MASTERPLAN §9): die Fahrt durch die 66-cm-Tür nachbessern.
+Auftrag K-6c übergeben und ausführen lassen (Jetson, mit Antrieb, nur im
+Labor; [AUFTRAG.md](AUFTRAG.md)), danach den Bericht
+`~/handkartierung_bericht_k6c.md` auswerten. Parallel nur in der
+Simulation (MASTERPLAN §9): die Fahrt durch die 66-cm-Tür nachbessern.
