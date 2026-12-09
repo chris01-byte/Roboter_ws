@@ -1,5 +1,27 @@
 # Handkartierung in der App – aktueller Status
 
+**09.12.2026: K-6b2 bestanden (Wiederholung, ohne Antrieb) – Voraussetzungen
+für die erste Raumfahrt erfüllt** (Archiv
+[20261209-k6b2w-fahrziele-notaus](archiv/20261209-k6b2w-fahrziele-notaus/);
+Jetson auf `e8444c2`, Amadeus fuhr nicht):
+- **Wiederfinden:** an Christophers erster Stelle wieder nicht eindeutig
+  (1,12 bis 1,13 < 1,15); nach dem Verschieben in die **Mitte des Labors**
+  eindeutig (Score 0,96), Nav2 aktiv, BEREIT.
+- **Fahrziele mit der neuen App:** Labor (0,67 m frei), Küche (0,61 m),
+  Wohnzimmer (0,71 m). Zur Leiste unter der Karte keine Einzelheiten von
+  Christopher.
+- **NOT-AUS während einer laufenden Raumfahrt:** beendet sie („NOT-AUS:
+  Raumfahrt beendet.“, Nav2-Ziel abgebrochen); Lösen setzt nichts fort.
+  Christopher: „Nach dem Not-Aus wurde die Fahrt beendet“.
+- **Ohne Bewegung:** nach 30 s „fehlgeschlagen“, in der App sichtbar
+  (Christopher: „Fahrt fehlgeschlagen“).
+- **Kollisionsmonitor mit dem Laser:** hält mit Christopher davor, lässt
+  ohne ihn Befehle durch – beide Richtungen am Roboter belegt.
+- **Damit erfüllt** (Entscheidung 07.12.2026): Prüfung ohne Antrieb
+  bestanden, Fahrziele gesetzt, NOT-AUS der App wirkt. Als Nächstes K-6c,
+  die erste Raumfahrt mit Antrieb im Labor, Start in der Labormitte.
+**Kein offener Auftrag.**
+
 **09.12.2026: K-6b2 erster Versuch – Amadeus fand sich an seinem Platz
 nicht eindeutig wieder; Wiederholung beauftragt ([AUFTRAG.md](AUFTRAG.md))**
 (Archiv [20261209-k6b2-wiederfinden-abgelehnt](archiv/20261209-k6b2-wiederfinden-abgelehnt/);
@@ -21,7 +43,7 @@ Jetson auf `5ee8a06`, ohne Build, Amadeus fuhr nicht):
 - **Wiederholung:** Amadeus an die Stelle von K-6b oder in die Mitte des
   Labors; bei „nicht eindeutig“ beenden, verschieben, neu starten (höchstens
   zweimal); nur ein Agent am Roboter.
-**Auftrag K-6b2 (Wiederholung) offen.**
+**Auftrag K-6b2 (Wiederholung) ausgeführt (Eintrag oben).**
 
 **08.12.2026 (nachts): App nachgebessert, Prüfwerkzeuge nachgeschärft;
 beauftragt ist der Nachtest K-6b2 ohne Antrieb ([AUFTRAG.md](AUFTRAG.md)).**
@@ -559,7 +581,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6b2 am Jetson ohne Antrieb ausführen und hier auswerten. Vor
-K-6c: Restpunkte der Prüfwerkzeuge (datierte Freigabe in der Überschrift,
-`use_sim_time`, Takt genau). Parallel nur in der Simulation (MASTERPLAN §9):
-die Fahrt durch die 66-cm-Tür nachbessern.
+Auftrag K-6c schreiben und übergeben: die erste Raumfahrt mit Antrieb im
+Labor (Start in der Labormitte, Fahrziel Labor), mit NOT-AUS während der
+Fahrt; vorher die Restpunkte der Prüfwerkzeuge einspielen (datierte Freigabe
+in der Überschrift, Grund beim Wiederfinden, `use_sim_time`). Parallel nur in
+der Simulation (MASTERPLAN §9): die Fahrt durch die 66-cm-Tür nachbessern.

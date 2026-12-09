@@ -2863,3 +2863,12 @@ Startplatz einer Raumfahrt muss eine Stelle mit eindeutigem Wiederfinden
 sein; Aufträge nennen erprobte Stellen und regeln das Verschieben. (2)
 „Nav2 nicht aktiv“ ist bei fehlendem Wiederfinden eine Folge, keine eigene
 Störung; das Prüfwerkzeug soll den eigentlichen Grund nennen.
+
+**Nachtrag 09.12.2026 – K-6b2 bestanden:** In der Wiederholung (ohne
+Antrieb) kamen Fahrziele mit der neuen App an (Labor, Küche, Wohnzimmer),
+der NOT-AUS der App beendete eine laufende Raumfahrt ohne Fortsetzung nach
+dem Lösen, und der Kollisionsmonitor mit dem Laser hielt mit Hindernis und
+ließ ohne durch. Damit sind die Voraussetzungen der Entscheidung vom
+07.12.2026 für die erste Raumfahrt erfüllt. Startplatz: In der Labormitte
+findet Amadeus eindeutig zurück, an Christophers bevorzugter Stelle zweimal
+nicht; Fahraufträge nennen deshalb die Labormitte als Start.

@@ -526,6 +526,17 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 09.12.2026, Handkartierung **K-6b2** Wiederholung (ab 06:01,
+Stand `e8444c2`, **ohne Antrieb, kein Build**, Release `k6b-20261208_1826`):
+zwei Starts ohne Antrieb (erster an nicht eindeutiger Stelle beendet, zweiter
+in der Labormitte BEREIT), je ein SIGINT, nichts übrig; zwei Raumaufträge ohne
+Bewegung (einer durch den NOT-AUS der App beendet, einer nach 30 s
+fehlgeschlagen); Testbefehle auf `/cmd_vel_smoothed` nur bei 0 Abnehmern von
+`/cmd_vel`. Amadeus fuhr nicht. Tatsächliche Wirkung: Fahrziele für Labor
+(neu), Küche und Wohnzimmer (Raumspeicher Revision 12, in der App
+entfernbar), `$SH_PR/k6b2w/`, der Bericht und `~/handkartierung_k6b2w_make.py`.
+Rückfall: Fahrziele in der App entfernen, Dateien löschen.
+
 Nachtrag 09.12.2026, Handkartierung **K-6b2** erster Versuch (ab 05:35,
 Stand `5ee8a06`, **ohne Antrieb, kein Build**, Release `k6b-20261208_1826`
 über `k6b.env`): zwei Starts von `raumfahrt.launch.py` ohne Antrieb, je mit

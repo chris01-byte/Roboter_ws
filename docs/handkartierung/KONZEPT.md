@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.18 · 09.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut, in der Simulation und am Jetson ohne Antrieb geprüft (K-6b; Fahrziele in der App kamen nicht an, die App wird nachgebessert); kein Auftrag.**
+**Entwurf 0.19 · 09.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut, in der Simulation und am Jetson ohne Antrieb geprüft (K-6b; Fahrziele in der App kamen nicht an, die App wird nachgebessert); kein Auftrag.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -24,7 +24,7 @@ Raumfahrten ohne Nahbereichssensoren und die berichtigte Rolle des Lasers
 (Abschnitte 9 und 10.6), Fassung 0.16 die gebaute Raumfahrt K-6b samt
 Gegenprüfungen und Simulation (Abschnitt 9), Fassung 0.17 das Ergebnis von
 K-6b am Jetson (Abschnitt 2.11), Fassung 0.18 den ersten Versuch von K-6b2
-(Abschnitt 2.12).
+(Abschnitt 2.12), Fassung 0.19 die bestandene Wiederholung (Abschnitt 2.13).
 
 ## 0. In Kürze
 
@@ -368,6 +368,16 @@ der gewählten Stelle im Labor fand sich Amadeus nicht eindeutig wieder
 bewusst nicht ein, weil die globale Kostenkarte auf `map` → `base_link`
 wartet. Der Startplatz einer Raumfahrt muss also eine Stelle sein, an der das
 Wiederfinden eindeutig ist; das prüft bisher kein Werkzeug vorab.
+
+### 2.13 Ergebnis K-6b2, Wiederholung (Jetson, 09.12.2026, ohne Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261209-k6b2w-fahrziele-notaus/). In der
+Mitte des Labors fand sich Amadeus eindeutig wieder; Fahrziele für Labor,
+Küche und Wohnzimmer kamen mit der neuen App an; der NOT-AUS der App beendete
+eine laufende Raumfahrt, Lösen setzte nichts fort; ohne Bewegung endete eine
+Raumfahrt nach 30 s als „fehlgeschlagen“; der Kollisionsmonitor hielt mit
+Hindernis und ließ ohne durch. Damit sind die Voraussetzungen aus 10.6 für
+die erste Raumfahrt erfüllt.
 
 ## 3. Was fehlt
 
