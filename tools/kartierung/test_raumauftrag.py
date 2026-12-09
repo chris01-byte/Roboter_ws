@@ -427,6 +427,109 @@ class FahrbefehleTest(unittest.TestCase):
                          'Empfänger /cmd_vel: 1 (base_hardware)')
 
 
+class OdometrieTest(unittest.TestCase):
+    def test_weg_drehung_und_spruenge(self):
+        o = ra.Odometrie()
+        self.assertEqual(o.text(0.0), 'Odometrie: keine Meldung (/odom)')
+        o.messung(0.0, 1.137, 0.523, 0.0, 0.1, 0.0)
+        o.messung(0.1, 1.147, 0.523, 0.0, 0.1, 0.0)
+        o.messung(0.2, 1.147, 0.533, math.radians(10), 0.1, 0.0)
+        o.messung(0.3, 4.561, 2.749, math.radians(10), 0.1, 0.0)      # Sprung: nicht gezählt
+        o.messung(0.4, 4.561, 2.749, math.radians(200), 0.0, 0.0)     # Drehsprung: nicht gezählt
+        o.messung(0.5, float('nan'), 2.749, 0.0, 0.0, 0.0)           # unlesbar
+        self.assertAlmostEqual(o.weg, 0.02, places=6)
+        self.assertAlmostEqual(o.drehung, math.radians(10), places=6)
+        self.assertEqual((o.spruenge, o.unlesbar), (2, 1))
+        text = o.text(0.6)
+        self.assertEqual(text, 'Odometrie: Weg 0,02 m, Drehung 10°, jetzt 0,00 m/s, 0°/s '
+                               '(2 Sprünge nicht gezählt, 1 Meldungen unlesbar)')
+        self.assertIn('keine frische Meldung (zuletzt vor 1,60 s)', o.text(2.0))
+        self.assertTrue(o.summe().startswith('Odometrie gesamt: Weg 0,02 m, Drehung 10°'))
+        ohne_koordinaten(self, [text, o.text(2.0), o.summe()])
+
+    def test_drehung_ueber_pi_hinweg(self):
+        o = ra.Odometrie()
+        o.messung(0.0, 0.0, 0.0, math.radians(179), 0.0, 0.2)
+        o.messung(0.1, 0.0, 0.0, math.radians(-179), 0.0, 0.2)
+        self.assertAlmostEqual(o.drehung, math.radians(2), places=6)
+
+    def test_steht_erst_nach_einer_halben_sekunde(self):
+        o = ra.Odometrie()
+        self.assertIsNone(o.steht(0.0))
+        o.messung(0.0, 0.0, 0.0, 0.0, 0.1, 0.0)
+        self.assertFalse(o.steht(0.0))
+        o.messung(0.1, 0.01, 0.0, 0.0, 0.005, 0.0)
+        o.messung(0.4, 0.01, 0.0, 0.0, 0.0, 0.0)
+        self.assertFalse(o.steht(0.4))
+        o.messung(0.6, 0.01, 0.0, 0.0, 0.0, 0.0)
+        self.assertTrue(o.steht(0.6))
+        o.messung(0.7, 0.01, 0.0, 0.0, 0.0, math.radians(5))         # dreht: steht nicht
+        self.assertFalse(o.steht(0.7))
+        self.assertIsNone(o.steht(2.0))                               # nicht frisch
+
+    def test_gier_aus_quaternion(self):
+        for winkel in (0.0, 0.5, -2.0, 3.0):
+            q = (0.0, 0.0, math.sin(winkel / 2), math.cos(winkel / 2))
+            self.assertAlmostEqual(ra.gier_aus(*q), winkel, places=9)
+
+
+class NachlaufTest(unittest.TestCase):
+    def neu(self):
+        b = ra.Beobachtung('beobachten', start=0.0, beginn=0.0, dauer=60.0)
+        b.notaus(0.0, False)
+        return b
+
+    def test_stand_schon(self):
+        b = self.neu()
+        for i in range(8):
+            b.odometrie(i * 0.1, 0.0, 0.0, 0.0, 0.0, 0.0)
+        b.notaus(0.8, True)
+        zeilen = b.odometrie(0.85, 0.0, 0.0, 0.0, 0.0, 0.0)
+        self.assertEqual(len(zeilen), 1)
+        self.assertIn('NOT-AUS: Amadeus stand schon (laut Odometrie) – kein Nachlauf', zeilen[0])
+
+    def test_nur_beim_uebergang_frei_nach_aktiv(self):
+        b = ra.Beobachtung('beobachten', start=0.0, beginn=0.0, dauer=60.0)
+        b.notaus(0.0, True)                    # schon aktiv beim Beginn: kein Nachlauf
+        self.assertIsNone(b.nachlauf)
+        b.notaus(0.2, False)
+        b.notaus(0.4, True)
+        self.assertIsNotNone(b.nachlauf)
+
+    def test_nachlauf_mit_drehung(self):
+        b = self.neu()
+        b.odometrie(0.0, 0.0, 0.0, 0.0, 0.1, 0.3)
+        b.odometrie(0.1, 0.01, 0.0, 0.03, 0.1, 0.3)
+        b.notaus(0.1, True)
+        b.odometrie(0.2, 0.02, 0.0, 0.06, 0.05, 0.2)
+        b.odometrie(0.3, 0.025, 0.0, 0.08, 0.0, 0.0)
+        self.assertEqual(b.odometrie(0.6, 0.025, 0.0, 0.08, 0.0, 0.0), [])
+        zeilen = b.odometrie(0.85, 0.025, 0.0, 0.08, 0.0, 0.0)
+        self.assertEqual(len(zeilen), 1)
+        self.assertIn('steht laut Odometrie nach 0,2 s; Nachlauf 0,02 m, 3°', zeilen[0])
+        self.assertEqual(b.odometrie(2.0, 0.025, 0.0, 0.08, 0.0, 0.0), [])   # nur einmal
+
+    def test_odometrie_bleibt_aus(self):
+        b = self.neu()
+        b.odometrie(0.0, 0.0, 0.0, 0.0, 0.1, 0.0)
+        b.notaus(0.2, True)
+        self.assertTrue(b.nachlauf_offen(1.0))
+        self.assertFalse(b.fertig(5.0))
+        zeilen = b.sekunde(5.3)
+        self.assertIn('NOT-AUS: Nachlauf unbekannt – Odometrie (/odom) seit dem NOT-AUS nicht '
+                      'mehr frisch', '\n'.join(zeilen))
+        self.assertFalse(b.nachlauf_offen(5.3))
+
+    def test_abschluss_meldet_offenen_nachlauf(self):
+        b = self.neu()
+        b.odometrie(0.0, 0.0, 0.0, 0.0, 0.1, 0.0)
+        b.notaus(0.05, True)
+        b.odometrie(0.1, 0.01, 0.0, 0.0, 0.1, 0.0)
+        _, zeilen = b.abschluss(0.2)
+        self.assertIn('NOT-AUS: Nachlauf offen – Beobachtung endet vorher (Weg seit dem NOT-AUS '
+                      '0,01 m)', '\n'.join(zeilen))
+
+
 class AusgabeTest(unittest.TestCase):
     def test_koordinaten_fallen_weg(self):
         for text in ('Ziel x=3.217, y: 1.893, yaw=0.731', "{'x': 3.217, 'y': 1.893}",
@@ -561,7 +664,8 @@ class Spiel:
 
     def __init__(self, *, notaus=False, bereit=True, status=None, antwort='erfolg',
                  empfaenger=('mission_manager',), verbunden=1, knoten=None, cmd_vel=(),
-                 fahrzeit=3.0, notaus_nach=None, mit_status=True, karte_=None, ohne_karte=False):
+                 fahrzeit=3.0, notaus_nach=None, mit_status=True, karte_=None, ohne_karte=False,
+                 mit_odom=False, odom_haelt=True):
         self.t = 1000.0
         self.zeilen: list[str] = []
         self.gesendet: list[str] = []
@@ -575,6 +679,11 @@ class Spiel:
         self.cmd_vel = cmd_vel
         self.fahrzeit = fahrzeit
         self.notaus_nach = notaus_nach
+        # Odometrie (gespielt): Start auf einer auffälligen Koordinate, die nie
+        # ausgegeben werden darf; nach dem NOT-AUS bremst Amadeus mit 0,3 m/s²
+        # (oder mit odom_haelt=False gar nicht).
+        self.mit_odom, self.odom_haelt = mit_odom, odom_haelt
+        self.x, self.v = 1.137, 0.0
         self.ereignisse: list = []
         self.takt = self.t
         self.ablauf = ra.Ablauf(lambda: self.t, self.zeilen.append, self.senden, self.drehen)
@@ -618,6 +727,13 @@ class Spiel:
         self.ablauf.fahrbefehl('/cmd_vel_nav', twist(lx=0.1 if faehrt else 0.0))
         self.ablauf.fahrbefehl('/cmd_vel_smoothed', twist(lx=0.08 if faehrt else 0.0))
         self.ablauf.fahrbefehl('/cmd_vel', twist(lx=0.08 if faehrt else 0.0))
+        if self.mit_odom:
+            if faehrt or (self.v > 0 and not self.odom_haelt):
+                self.v = 0.1
+            else:
+                self.v = max(0.0, round(self.v - 0.06, 6))
+            self.x = round(self.x + self.v * 0.2, 6)
+            self.ablauf.odometrie(self.x, 0.523, 0.731, self.v, 0.0)
 
     def senden(self, text):
         self.gesendet.append(text)
@@ -800,6 +916,37 @@ class AblaufRaumTest(unittest.TestCase):
         letzte = [z for z in spiel.zeilen if 'Fahrbefehle je s' in z][-1]
         self.assertIn('/cmd_vel_nav 5/0', letzte)
 
+    def test_notaus_nachlauf_aus_der_odometrie(self):
+        spiel = Spiel(notaus_nach=1.0, mit_odom=True)
+        self.assertEqual(self.lauf(spiel), ra.GESCHEITERT)
+        text = '\n'.join(spiel.zeilen)
+        zeile = next(z for z in spiel.zeilen if 'Nachlauf' in z)
+        treffer = re.search(r'steht laut Odometrie nach (\d+),(\d) s; Nachlauf (\d+),(\d\d) m, '
+                            r'0°', zeile)
+        self.assertIsNotNone(treffer, zeile)
+        self.assertLessEqual(float(f'{treffer.group(3)}.{treffer.group(4)}'), 0.05)
+        self.assertLessEqual(float(f'{treffer.group(1)}.{treffer.group(2)}'), 1.5)
+        self.assertIn('Odometrie: Weg', text)
+        self.assertIn('Odometrie gesamt: Weg', spiel.zeilen[-2])
+        self.assertIn('abgebrochen – NOT-AUS: Raumfahrt beendet.', spiel.zeilen[-1])
+        self.assertEqual(sum('Nachlauf' in z for z in spiel.zeilen), 1)
+
+    def test_notaus_ohne_halt_meldet_noch_nicht(self):
+        spiel = Spiel(notaus_nach=1.0, mit_odom=True, odom_haelt=False)
+        self.assertEqual(self.lauf(spiel), ra.GESCHEITERT)
+        zeile = next(z for z in spiel.zeilen if 'Nachlauf' in z or 'NOCH NICHT' in z)
+        self.assertIn('steht laut Odometrie nach 5 s NOCH NICHT', zeile)
+        self.assertIn('jetzt 0,10 m/s', zeile)
+        # Die Beobachtung wartet auf die Frist, obwohl die Mission vorher endet.
+        self.assertGreaterEqual(spiel.dauer(), 2.0 + 1.0 + ra.NACHLAUF_FRIST_S)
+
+    def test_notaus_ohne_odometrie(self):
+        spiel = Spiel(notaus_nach=1.0)
+        self.assertEqual(self.lauf(spiel), ra.GESCHEITERT)
+        self.assertIn('NOT-AUS: Nachlauf unbekannt – keine frische Odometrie',
+                      '\n'.join(spiel.zeilen))
+        self.assertIn('Odometrie: keine Meldung (/odom)', spiel.zeilen[-2])
+
     def test_zeit_abgelaufen(self):
         spiel = Spiel(antwort='endlos')
         self.assertEqual(self.lauf(spiel, dauer=6.0), ra.ZEIT_ABGELAUFEN)
@@ -901,7 +1048,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from geometry_msgs.msg import Twist
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Odometry
 from std_msgs.msg import Bool, String
 
 d = json.loads(sys.argv[1])
@@ -927,7 +1074,8 @@ lg = rclpy.create_node('localization_guard')
 leser = rclpy.create_node('hwt601_encoder_shadow_reader')
 cs = rclpy.create_node('controller_server')
 ks = rclpy.create_node('karte_ansehen_map_server')
-alle = [mm, sm, sf, lg, leser, cs, ks]
+ekf = rclpy.create_node('ekf_filter_node')
+alle = [mm, sm, sf, lg, leser, cs, ks, ekf]
 status = {'state': 'idle', 'phase': 'bereit', 'message': 'Bereit', 'progress': 0.0,
           'active_command': {}, 'cancel_pending': False, 'last_rejection': '',
           'semantic_map': {'available': True, 'map_fingerprint': d['fp']},
@@ -937,7 +1085,22 @@ raum_pub = sm.create_publisher(String, '/semantic_map/status_json', fest)
 notaus_pub = sf.create_publisher(Bool, '/safety/estop', fest)
 bereit_pub = lg.create_publisher(Bool, '/localization/ready', 1)
 roh_pub = cs.create_publisher(Twist, '/cmd_vel_nav_raw', 10)
+odom_pub = ekf.create_publisher(Odometry, '/odom', 10)
 fahrt = {'ende': None}
+# Odometrie auf einer auffälligen Koordinate (darf nie ausgegeben werden)
+lage = {'x': 4.561, 'v': 0.0}
+
+def odom_takt():
+    lage['v'] = 0.1 if status['state'] == 'running' else 0.0
+    lage['x'] += lage['v'] * 0.05
+    o = Odometry()
+    o.header.frame_id, o.child_frame_id = 'odom', 'base_link'
+    o.pose.pose.position.x, o.pose.pose.position.y = lage['x'], 2.749
+    o.pose.pose.orientation.w = 1.0
+    o.twist.twist.linear.x = lage['v']
+    odom_pub.publish(o)
+
+ekf.create_timer(0.05, odom_takt)
 
 def melde():
     status_pub.publish(String(data=json.dumps(status, ensure_ascii=False)))
@@ -1073,6 +1236,11 @@ class MitRosTest(unittest.TestCase):
                         lauf.stdout)
         self.assertRegex(lauf.stdout, r'/cmd_vel_nav_raw \d+/[1-9]')
         self.assertIn('Empfänger /cmd_vel: 0', lauf.stdout)
+        # Odometrie aus echten Nachrichten: etwa 1,5 s mit 0,1 m/s
+        weg = re.search(r'Odometrie gesamt: Weg (\d+),(\d\d) m, Drehung 0°', lauf.stdout)
+        self.assertIsNotNone(weg, lauf.stdout)
+        self.assertTrue(0.08 <= float(f'{weg.group(1)}.{weg.group(2)}') <= 0.25, weg.group(0))
+        self.assertIn('jetzt 0,10 m/s', lauf.stdout)
         # Abbruch ohne laufende Mission: genau ein Abbruch kommt an, abgelehnt
         lauf = self.werkzeug('--abbrechen', '--dauer', '5')
         self.assertEqual(lauf.returncode, ra.ABGELEHNT, lauf.stdout + lauf.stderr)

@@ -583,7 +583,7 @@ echo $! > "$D/raumfahrt.pid"                       # PID des Starts (exec auf ro
 python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb     # BEREIT?
 python3 tools/kartierung/raumauftrag.py --raum Labor --ohne-antrieb        # ein Auftrag
 python3 tools/kartierung/raumauftrag.py --abbrechen                        # Auftrag beenden
-python3 tools/kartierung/raumauftrag.py --beobachten 120 --ohne-antrieb   # nur lesen
+python3 tools/kartierung/raumauftrag.py --beobachten 120                  # nur lesen
 P=$(cat "$D/raumfahrt.pid")                        # genau ein SIGINT, nur an den geprüften Start
 tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*raumfahrt.launch.py' && kill -INT "$P"
 python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nichts übrig?
@@ -650,6 +650,15 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Raumfahrt („NOT-AUS: Raumfahrt beendet.“); Lösen setzt nichts fort.
   Solange er gedrückt oder unbekannt ist, nimmt `mission_manager` keinen
   Auftrag an.
+- **Beobachten** (`raumauftrag.py`, nach `--raum` oder mit `--beobachten S`;
+  `--ohne-antrieb` gibt es nur mit `--raum`): je Sekunde die Fahrbefehle
+  der Kette, die Empfänger von `/cmd_vel` und die Odometrie (`/odom`: Weg
+  und Drehung seit Beginn, Tempo jetzt; nur Beträge, nie eine Lage). Wird
+  der NOT-AUS während der Beobachtung aktiv, meldet eine Zeile den
+  Nachlauf: „NOT-AUS: Amadeus steht laut Odometrie nach … s; Nachlauf … m,
+  …°“ (steht = höchstens 0,01 m/s und 1 °/s für 0,5 s), sonst nach 5 s
+  „… NOCH NICHT …“. Die Beobachtung wartet darauf, auch wenn die Mission
+  vorher endet.
 - **Nach einem Halt des Kreisel-Wächters (HOLD)** hilft nur ein Neustart.
 - **Simulation:** `tools/simulation/README_RAUMFAHRT.md` (echter Kern unter
   Jazzy, synthetische Wohnung).

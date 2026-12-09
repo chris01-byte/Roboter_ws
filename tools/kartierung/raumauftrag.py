@@ -47,7 +47,13 @@ Betriebsarten (genau eine):
     einmal je Sekunde die Zahl aller Nachrichten und der Nachrichten
     ungleich null auf /cmd_vel_nav_raw (Regler), /cmd_vel_nav (nach dem
     Fahrtor), /cmd_vel_smoothed (nach dem Glätter) und /cmd_vel (nach dem
-    Kollisionsmonitor), dazu die Empfänger von /cmd_vel.
+    Kollisionsmonitor), dazu die Empfänger von /cmd_vel und die Odometrie
+    (/odom, EKF aus Radsensoren und Kreisel): Weg und Drehung seit Beginn
+    der Beobachtung und die Geschwindigkeit jetzt – nur Beträge, nie eine
+    Lage. Wird der NOT-AUS während der Beobachtung aktiv, meldet eine Zeile,
+    nach welcher Zeit und welchem Weg Amadeus laut Odometrie steht
+    (Nachlauf; höchstens 0,01 m/s und 1 °/s für 0,5 s), oder dass er nach
+    5 s noch nicht steht.
 
 Strg+C beendet nur die Beobachtung, nie die Fahrt. Koordinaten der Karte
 oder des Fahrziels werden nur gerechnet, nie ausgegeben.
@@ -115,6 +121,7 @@ RAUM_THEMA = '/semantic_map/status_json'
 KARTE_THEMA = '/map'
 NOTAUS_THEMA = '/safety/estop'
 WIEDERFINDEN_THEMA = '/localization/ready'
+ODOM_THEMA = '/odom'          # EKF (raumfahrt_basis.launch.py), einziger Sender
 # Fahrbefehlskette: Regler -> Fahrtor -> Glätter -> Kollisionsmonitor -> Antrieb
 FAHRBEFEHL_THEMEN = ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed', '/cmd_vel')
 CMD_VEL = '/cmd_vel'
@@ -143,6 +150,14 @@ ABBRUCH_DAUER_S = 10.0
 HOECHSTE_DAUER_S = 3600.0
 NICHT_NULL_AB = 1e-6        # wie kartiersitzung.py
 MAX_STATUS_ZEICHEN = 2_000_000
+# Odometrie: nur Beträge (Weg, Drehung, Tempo), nie eine Lage
+STEHT_V = 0.01              # m/s: darunter steht Amadeus ...
+STEHT_W = math.radians(1.0)  # rad/s: ... und dreht nicht ...
+STEHT_DAUER_S = 0.5         # ... mindestens so lange
+NACHLAUF_FRIST_S = 5.0      # nach dem NOT-AUS: steht er dann noch nicht, eine Zeile
+ODOM_ALTER_S = 1.0          # /odom kommt etwa 30-mal je Sekunde
+SPRUNG_M = 0.5              # größerer Schritt zwischen zwei Meldungen: Sprung, kein Weg
+SPRUNG_RAD = math.pi / 2
 
 ENDZUSTAENDE = ('success', 'failed', 'canceled')
 RUHEZUSTAENDE = ('idle',) + ENDZUSTAENDE
@@ -613,6 +628,130 @@ class Zaehler:
             f'{t} {a}/{n}' for t, (a, n) in self.summe.items())
 
 
+def gier_aus(qx: float, qy: float, qz: float, qw: float) -> float:
+    """Gierwinkel aus einem Quaternion (nur für Drehbeträge, nie ausgegeben)."""
+    return math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
+
+
+def grad(rad: float) -> str:
+    return zahl(math.degrees(rad), 0)
+
+
+class Odometrie:
+    """Weg, Drehung und Tempo laut /odom; nur Beträge, nie eine Lage.
+
+    Der Weg ist die Summe der Schritte zwischen zwei Meldungen, die Drehung
+    die Summe der Beträge der Gieränderung. Ein Schritt über SPRUNG_M bzw.
+    SPRUNG_RAD (etwa ein Neustart des EKF) zählt nicht als Weg, nur als
+    Sprung.
+    """
+
+    def __init__(self):
+        self.lage: Optional[tuple] = None        # (x, y, gier), nur intern
+        self.zeit: Optional[float] = None
+        self.weg = 0.0
+        self.drehung = 0.0
+        self.v = 0.0
+        self.w = 0.0
+        self.spruenge = 0
+        self.unlesbar = 0
+        self.steht_seit: Optional[float] = None
+        self.steht_weg = 0.0
+        self.steht_drehung = 0.0
+
+    def messung(self, jetzt: float, x: float, y: float, gier: float, v: float,
+                w: float) -> None:
+        werte = (x, y, gier, v, w)
+        if not all(isinstance(z, (int, float)) and math.isfinite(z) for z in werte):
+            self.unlesbar += 1
+            return
+        if self.lage is not None:
+            schritt = math.hypot(x - self.lage[0], y - self.lage[1])
+            dreh = abs(math.atan2(math.sin(gier - self.lage[2]), math.cos(gier - self.lage[2])))
+            if schritt > SPRUNG_M or dreh > SPRUNG_RAD:
+                self.spruenge += 1
+            else:
+                self.weg += schritt
+                self.drehung += dreh
+        self.lage, self.zeit, self.v, self.w = (x, y, gier), jetzt, v, w
+        if abs(v) <= STEHT_V and abs(w) <= STEHT_W:
+            if self.steht_seit is None:
+                self.steht_seit, self.steht_weg, self.steht_drehung = jetzt, self.weg, self.drehung
+        else:
+            self.steht_seit = None
+
+    def frisch(self, jetzt: float) -> bool:
+        return self.zeit is not None and jetzt - self.zeit <= ODOM_ALTER_S
+
+    def steht(self, jetzt: float) -> Optional[bool]:
+        """True steht (seit STEHT_DAUER_S), False fährt, None ohne frische Meldung."""
+        if not self.frisch(jetzt):
+            return None
+        return self.steht_seit is not None and jetzt - self.steht_seit >= STEHT_DAUER_S
+
+    def _zusatz(self) -> str:
+        teile = []
+        if self.spruenge:
+            teile.append(f'{self.spruenge} Sprünge nicht gezählt')
+        if self.unlesbar:
+            teile.append(f'{self.unlesbar} Meldungen unlesbar')
+        return f' ({", ".join(teile)})' if teile else ''
+
+    def text(self, jetzt: float) -> str:
+        if self.zeit is None:
+            return f'Odometrie: keine Meldung ({ODOM_THEMA})'
+        summe = f'Weg {zahl(self.weg, 2)} m, Drehung {grad(self.drehung)}°'
+        if not self.frisch(jetzt):
+            return (f'Odometrie: {summe}; keine frische Meldung (zuletzt '
+                    f'{vor(jetzt - self.zeit)}){self._zusatz()}')
+        return (f'Odometrie: {summe}, jetzt {zahl(abs(self.v), 2)} m/s, '
+                f'{grad(abs(self.w))}°/s{self._zusatz()}')
+
+    def summe(self) -> str:
+        if self.zeit is None:
+            return f'Odometrie: keine Meldung ({ODOM_THEMA})'
+        return (f'Odometrie gesamt: Weg {zahl(self.weg, 2)} m, Drehung {grad(self.drehung)}°'
+                f'{self._zusatz()}')
+
+
+class Nachlauf:
+    """Wie weit Amadeus nach dem NOT-AUS noch fährt (laut Odometrie)."""
+
+    def __init__(self, zeit: float, odo: Odometrie):
+        self.zeit = zeit
+        self.weg = odo.weg
+        self.drehung = odo.drehung
+        self.frisch = odo.frisch(zeit)
+        self.stand_schon = odo.steht(zeit) is True
+        self.gemeldet = False
+
+    def pruefen(self, jetzt: float, odo: Odometrie) -> Optional[str]:
+        if self.gemeldet:
+            return None
+        if not self.frisch:
+            self.gemeldet = True
+            return (f'NOT-AUS: Nachlauf unbekannt – keine frische Odometrie ({ODOM_THEMA}) beim '
+                    'NOT-AUS')
+        steht = odo.steht(jetzt)
+        if steht and odo.steht_seit is not None:
+            self.gemeldet = True
+            if self.stand_schon or odo.steht_seit <= self.zeit:
+                return 'NOT-AUS: Amadeus stand schon (laut Odometrie) – kein Nachlauf'
+            return (f'NOT-AUS: Amadeus steht laut Odometrie nach '
+                    f'{zahl(odo.steht_seit - self.zeit)} s; Nachlauf '
+                    f'{zahl(max(0.0, odo.steht_weg - self.weg), 2)} m, '
+                    f'{grad(max(0.0, odo.steht_drehung - self.drehung))}°')
+        if jetzt - self.zeit >= NACHLAUF_FRIST_S:
+            self.gemeldet = True
+            if steht is None:
+                return (f'NOT-AUS: Nachlauf unbekannt – Odometrie ({ODOM_THEMA}) seit dem NOT-AUS '
+                        'nicht mehr frisch')
+            return (f'NOT-AUS: Amadeus steht laut Odometrie nach {zahl(NACHLAUF_FRIST_S, 0)} s '
+                    f'NOCH NICHT (Weg seit dem NOT-AUS {zahl(odo.weg - self.weg, 2)} m, jetzt '
+                    f'{zahl(abs(odo.v), 2)} m/s, {grad(abs(odo.w))}°/s)')
+        return None
+
+
 class Beobachtung:
     """Was nach dem Senden (oder allein) passiert; jede Methode liefert Zeilen."""
 
@@ -645,6 +784,8 @@ class Beobachtung:
         self.lok_zeit, self.lok_wert = wiederfinden if wiederfinden else (None, None)
         self.mission_still = self.notaus_still = self.lok_still = False
         self.zaehler = Zaehler()
+        self.odo = Odometrie()
+        self.nachlauf: Optional[Nachlauf] = None
         self.abstand_offen: Optional[dict] = None
         self.letzte_abstand_zeit = -math.inf
         self.typ_hinweise: set = set()
@@ -671,10 +812,24 @@ class Beobachtung:
     def fahrbefehl(self, thema: str, twist: Any) -> None:
         self.zaehler.zaehle(thema, twist)
 
+    def odometrie(self, jetzt: float, x: float, y: float, gier: float, v: float,
+                  w: float) -> list[str]:
+        self.odo.messung(jetzt, x, y, gier, v, w)
+        return self._nachlauf(jetzt)
+
+    def _nachlauf(self, jetzt: float) -> list[str]:
+        if self.nachlauf is None:
+            return []
+        zeile = self.nachlauf.pruefen(jetzt, self.odo)
+        return [self._z(jetzt, zeile)] if zeile else []
+
     def notaus(self, jetzt: float, wert: bool) -> list[str]:
         zeilen = []
         if self.notaus_still or wert != self.notaus_wert:
             zeilen.append(self._z(jetzt, 'NOT-AUS: ' + ('AKTIV (Halt)' if wert else 'frei')))
+        if wert and self.notaus_wert is False:
+            # Übergang frei -> AKTIV während der Beobachtung: Nachlauf messen
+            self.nachlauf = Nachlauf(jetzt, self.odo)
         self.notaus_zeit, self.notaus_wert, self.notaus_still = jetzt, wert, False
         return zeilen
 
@@ -777,7 +932,9 @@ class Beobachtung:
                 self.typ_hinweise.add(thema)
                 zeilen.append(self._z(jetzt, f'Hinweis: {thema} hat den Typ {", ".join(arten)}'
                                       ' – hier nicht gezählt'))
-        zeilen.append(self._z(jetzt, self.zaehler.zeile() + '; ' + empfaenger_text(empfaenger)))
+        zeilen.append(self._z(jetzt, self.zaehler.zeile() + '; ' + empfaenger_text(empfaenger)
+                              + '; ' + self.odo.text(jetzt)))
+        zeilen += self._nachlauf(jetzt)
         if not self.mission_still and self._still(self.letzte_zeit, STATUS_FEHLT_S, jetzt):
             self.mission_still = True
             alter = None if self.letzte_zeit is None else jetzt - self.letzte_zeit
@@ -813,7 +970,14 @@ class Beobachtung:
 
     # --- Ende -------------------------------------------------------------
 
+    def nachlauf_offen(self, jetzt: float) -> bool:
+        """Der Nachlauf nach einem NOT-AUS ist noch nicht gemeldet (höchstens bis zur Frist)."""
+        return (self.nachlauf is not None and not self.nachlauf.gemeldet
+                and jetzt < self.nachlauf.zeit + NACHLAUF_FRIST_S + 1.0)
+
     def fertig(self, jetzt: float) -> bool:
+        if self.nachlauf_offen(jetzt):
+            return False
         if self.ende is not None:
             zeit, _, _, nachlauf = self.ende
             return not nachlauf or jetzt >= zeit + NACHLAUF_S
@@ -821,7 +985,13 @@ class Beobachtung:
 
     def abschluss(self, jetzt: float) -> tuple[int, list[str]]:
         """-> (Rückgabe, Zeilen); die letzte Zeile nennt Ergebnis und Rückgabe."""
-        zeilen = [self._z(jetzt, self.zaehler.summenzeile())]
+        zeilen = self._nachlauf(jetzt)
+        if self.nachlauf is not None and not self.nachlauf.gemeldet:
+            self.nachlauf.gemeldet = True
+            zeilen.append(self._z(jetzt, f'NOT-AUS: Nachlauf offen – Beobachtung endet vorher (Weg '
+                                  f'seit dem NOT-AUS {zahl(self.odo.weg - self.nachlauf.weg, 2)} '
+                                  'm)'))
+        zeilen.append(self._z(jetzt, self.zaehler.summenzeile() + '; ' + self.odo.summe()))
         if self.ende is not None:
             _, code, text, _ = self.ende
             return code, zeilen + [f'{text} (Rückgabe {code})']
@@ -920,6 +1090,11 @@ class Ablauf:
     def fahrbefehl(self, thema: str, twist: Any) -> None:
         if self.beobachtung is not None:
             self.beobachtung.fahrbefehl(thema, twist)
+
+    def odometrie(self, x: float, y: float, gier: float, v: float, w: float) -> None:
+        """/odom: Lage nur gerechnet (Weg, Drehung), nie ausgegeben."""
+        if self.beobachtung is not None:
+            self.drucke(self.beobachtung.odometrie(self.uhr(), x, y, gier, v, w))
 
     def graph(self, *, auftrag_empfaenger: Sequence[str] = (), auftrag_verbunden: int = 0,
               cmd_vel_empfaenger: Sequence[str] = (), knoten: Sequence[str] = (),
@@ -1057,7 +1232,7 @@ class Ablauf:
                     f'{WERKZEUG} --abbrechen; Halt: NOT-AUS der App')
         else:
             lage = f'{missionszeile(b.letzte)} – keine Mission läuft'
-        self.drucke([self._z(jetzt, b.zaehler.summenzeile()),
+        self.drucke([self._z(jetzt, b.zaehler.summenzeile() + '; ' + b.odo.summe()),
                      f'BEOBACHTUNG ABGEBROCHEN ({grund}): {lage} (Rückgabe {ZEIT_ABGELAUFEN})'])
         return ZEIT_ABGELAUFEN
 
@@ -1069,7 +1244,7 @@ class Ablauf:
 def ros_lauf(a: argparse.Namespace) -> int:
     try:
         from geometry_msgs.msg import Twist
-        from nav_msgs.msg import OccupancyGrid
+        from nav_msgs.msg import OccupancyGrid, Odometry
         import rclpy
         from rclpy.executors import ExternalShutdownException
         from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -1145,6 +1320,13 @@ def ros_lauf(a: argparse.Namespace) -> int:
         for thema in FAHRBEFEHL_THEMEN:
             knoten.create_subscription(Twist, thema,
                                        lambda m, t=thema: ablauf.fahrbefehl(t, m), zaehlen)
+
+        def odom(m) -> None:
+            p, q = m.pose.pose.position, m.pose.pose.orientation
+            ablauf.odometrie(p.x, p.y, gier_aus(q.x, q.y, q.z, q.w),
+                             m.twist.twist.linear.x, m.twist.twist.angular.z)
+        knoten.create_subscription(Odometry, ODOM_THEMA, odom,
+                                   QoSProfile(depth=50, reliability=ReliabilityPolicy.BEST_EFFORT))
         if a.raum is not None:
             return ablauf.raum(a.raum, dauer=a.dauer or RAUM_DAUER_S,
                                ohne_antrieb=a.ohne_antrieb)
