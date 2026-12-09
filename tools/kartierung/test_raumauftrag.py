@@ -530,6 +530,42 @@ class NachlaufTest(unittest.TestCase):
                       '0,01 m)', '\n'.join(zeilen))
 
 
+class OhneMissionTest(unittest.TestCase):
+    def test_bewegung_ohne_mission_wird_gezaehlt(self):
+        b = ra.Beobachtung('beobachten', start=0.0, beginn=0.0, dauer=10.0)
+        b.mission(0.0, mission('canceled', phase='abgebrochen', message='NOT-AUS: Raumfahrt beendet.'))
+        for i, x in enumerate((0.0, 0.02, 0.05)):
+            b.odometrie(i * 0.1, x, 0.0, 0.0, 0.2, 0.0)
+            b.fahrbefehl('/cmd_vel', twist(lx=0.1))
+            b.fahrbefehl('/cmd_vel_smoothed', twist(lx=0.1))       # andere Themen zählen hier nicht
+        b.fahrbefehl('/cmd_vel', twist())                            # null zählt nicht
+        b.mission(9.9, mission('canceled', phase='abgebrochen', message='NOT-AUS: Raumfahrt beendet.'))
+        rueckgabe, zeilen = b.abschluss(10.0)
+        self.assertEqual(rueckgabe, ra.ZEIT_ABGELAUFEN)
+        self.assertIn('Ohne Mission (ganze Beobachtung): Befehle ≠0 auf /cmd_vel 3, Weg 0,05 m',
+                      '\n'.join(zeilen))
+        ohne_koordinaten(self, zeilen)
+
+    def test_vor_der_mission_und_danach(self):
+        b = ra.Beobachtung('beobachten', start=0.0, beginn=0.0, dauer=60.0)
+        b.mission(0.0, mission())
+        b.odometrie(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        b.fahrbefehl('/cmd_vel', twist(lx=0.05))                    # vor der Mission: zählt
+        b.odometrie(0.5, 0.01, 0.0, 0.0, 0.0, 0.0)
+        b.mission(1.0, mission('running', phase='fahre_zum_raum'))
+        for i in range(5):                                           # während der Mission: nicht
+            b.fahrbefehl('/cmd_vel', twist(lx=0.1))
+            b.odometrie(1.1 + i * 0.1, 0.01 + 0.01 * (i + 1), 0.0, 0.0, 0.1, 0.0)
+        self.assertEqual(b.ohne_mission_zeile(),
+                         'Vor der Mission: Befehle ≠0 auf /cmd_vel 1, Weg 0,01 m')
+
+    def test_ohne_odometrie(self):
+        b = ra.Beobachtung('beobachten', start=0.0, beginn=0.0, dauer=5.0)
+        self.assertEqual(b.ohne_mission_zeile(), 'Ohne Mission (ganze Beobachtung): Befehle ≠0 '
+                                                 'auf /cmd_vel 0, Weg unbekannt (keine Odometrie, '
+                                                 '/odom)')
+
+
 class AusgabeTest(unittest.TestCase):
     def test_koordinaten_fallen_weg(self):
         for text in ('Ziel x=3.217, y: 1.893, yaw=0.731', "{'x': 3.217, 'y': 1.893}",
@@ -926,6 +962,8 @@ class AblaufRaumTest(unittest.TestCase):
         self.assertIsNotNone(treffer, zeile)
         self.assertLessEqual(float(f'{treffer.group(3)}.{treffer.group(4)}'), 0.05)
         self.assertLessEqual(float(f'{treffer.group(1)}.{treffer.group(2)}'), 1.5)
+        self.assertRegex(zeile, r'\(beim NOT-AUS 0,10 m/s, Weg bis dahin 0,\d\d m\)$')
+        self.assertIn('Vor der Mission: Befehle ≠0 auf /cmd_vel 0, Weg 0,00 m', spiel.zeilen[-3])
         self.assertIn('Odometrie: Weg', text)
         self.assertIn('Odometrie gesamt: Weg', spiel.zeilen[-2])
         self.assertIn('abgebrochen – NOT-AUS: Raumfahrt beendet.', spiel.zeilen[-1])
@@ -1241,6 +1279,7 @@ class MitRosTest(unittest.TestCase):
         self.assertIsNotNone(weg, lauf.stdout)
         self.assertTrue(0.08 <= float(f'{weg.group(1)}.{weg.group(2)}') <= 0.25, weg.group(0))
         self.assertIn('jetzt 0,10 m/s', lauf.stdout)
+        self.assertIn('Vor der Mission: Befehle ≠0 auf /cmd_vel 0, Weg 0,00 m', lauf.stdout)
         # Abbruch ohne laufende Mission: genau ein Abbruch kommt an, abgelehnt
         lauf = self.werkzeug('--abbrechen', '--dauer', '5')
         self.assertEqual(lauf.returncode, ra.ABGELEHNT, lauf.stdout + lauf.stderr)

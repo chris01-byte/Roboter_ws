@@ -52,8 +52,12 @@ Betriebsarten (genau eine):
     der Beobachtung und die Geschwindigkeit jetzt – nur Beträge, nie eine
     Lage. Wird der NOT-AUS während der Beobachtung aktiv, meldet eine Zeile,
     nach welcher Zeit und welchem Weg Amadeus laut Odometrie steht
-    (Nachlauf; höchstens 0,01 m/s und 1 °/s für 0,5 s), oder dass er nach
-    5 s noch nicht steht.
+    (Nachlauf; höchstens 0,01 m/s und 1 °/s für 0,5 s; dazu das Tempo beim
+    NOT-AUS und der Weg bis dahin), oder dass er nach 5 s noch nicht steht.
+    Am Ende eine Zeile, ob sich Amadeus ohne Mission bewegt hat: „Vor der
+    Mission: …“ (Befehle ungleich null auf /cmd_vel und Weg, bevor eine
+    laufende Mission zu sehen war) bzw. „Ohne Mission (ganze Beobachtung):
+    …“, wenn keine lief.
 
 Strg+C beendet nur die Beobachtung, nie die Fahrt. Koordinaten der Karte
 oder des Fahrziels werden nur gerechnet, nie ausgegeben.
@@ -721,6 +725,7 @@ class Nachlauf:
         self.zeit = zeit
         self.weg = odo.weg
         self.drehung = odo.drehung
+        self.v = abs(odo.v)
         self.frisch = odo.frisch(zeit)
         self.stand_schon = odo.steht(zeit) is True
         self.gemeldet = False
@@ -740,7 +745,8 @@ class Nachlauf:
             return (f'NOT-AUS: Amadeus steht laut Odometrie nach '
                     f'{zahl(odo.steht_seit - self.zeit)} s; Nachlauf '
                     f'{zahl(max(0.0, odo.steht_weg - self.weg), 2)} m, '
-                    f'{grad(max(0.0, odo.steht_drehung - self.drehung))}°')
+                    f'{grad(max(0.0, odo.steht_drehung - self.drehung))}° (beim NOT-AUS '
+                    f'{zahl(self.v, 2)} m/s, Weg bis dahin {zahl(self.weg, 2)} m)')
         if jetzt - self.zeit >= NACHLAUF_FRIST_S:
             self.gemeldet = True
             if steht is None:
@@ -786,6 +792,9 @@ class Beobachtung:
         self.zaehler = Zaehler()
         self.odo = Odometrie()
         self.nachlauf: Optional[Nachlauf] = None
+        # Bewegung ohne Mission: bis eine laufende Mission zu sehen ist
+        self.ohne_mission_nicht_null = 0
+        self.weg_bis_mission: Optional[float] = None
         self.abstand_offen: Optional[dict] = None
         self.letzte_abstand_zeit = -math.inf
         self.typ_hinweise: set = set()
@@ -811,6 +820,8 @@ class Beobachtung:
 
     def fahrbefehl(self, thema: str, twist: Any) -> None:
         self.zaehler.zaehle(thema, twist)
+        if thema == CMD_VEL and not self.lief and ist_nicht_null(twist):
+            self.ohne_mission_nicht_null += 1
 
     def odometrie(self, jetzt: float, x: float, y: float, gier: float, v: float,
                   w: float) -> list[str]:
@@ -853,7 +864,19 @@ class Beobachtung:
         zeilen += self._aenderungen(jetzt, alt, status)
         if self.ende is None:
             zeilen += self._bewerten(jetzt, status)
+        if self.lief and self.weg_bis_mission is None:
+            self.weg_bis_mission = self.odo.weg
         return zeilen
+
+    def ohne_mission_zeile(self) -> str:
+        """Hat sich Amadeus bewegt, bevor (oder ohne dass) eine Mission lief?"""
+        if self.lief and self.weg_bis_mission is not None:
+            return (f'Vor der Mission: Befehle ≠0 auf {CMD_VEL} {self.ohne_mission_nicht_null}, '
+                    f'Weg {zahl(self.weg_bis_mission, 2)} m')
+        weg = (f'Weg {zahl(self.odo.weg, 2)} m' if self.odo.zeit is not None
+               else f'Weg unbekannt (keine Odometrie, {ODOM_THEMA})')
+        return (f'Ohne Mission (ganze Beobachtung): Befehle ≠0 auf {CMD_VEL} '
+                f'{self.ohne_mission_nicht_null}, {weg}')
 
     def _aenderungen(self, jetzt: float, alt: Optional[dict], status: dict) -> list[str]:
         zeilen = []
@@ -991,6 +1014,7 @@ class Beobachtung:
             zeilen.append(self._z(jetzt, f'NOT-AUS: Nachlauf offen – Beobachtung endet vorher (Weg '
                                   f'seit dem NOT-AUS {zahl(self.odo.weg - self.nachlauf.weg, 2)} '
                                   'm)'))
+        zeilen.append(self._z(jetzt, self.ohne_mission_zeile()))
         zeilen.append(self._z(jetzt, self.zaehler.summenzeile() + '; ' + self.odo.summe()))
         if self.ende is not None:
             _, code, text, _ = self.ende
@@ -1232,7 +1256,8 @@ class Ablauf:
                     f'{WERKZEUG} --abbrechen; Halt: NOT-AUS der App')
         else:
             lage = f'{missionszeile(b.letzte)} – keine Mission läuft'
-        self.drucke([self._z(jetzt, b.zaehler.summenzeile() + '; ' + b.odo.summe()),
+        self.drucke([self._z(jetzt, b.ohne_mission_zeile()),
+                     self._z(jetzt, b.zaehler.summenzeile() + '; ' + b.odo.summe()),
                      f'BEOBACHTUNG ABGEBROCHEN ({grund}): {lage} (Rückgabe {ZEIT_ABGELAUFEN})'])
         return ZEIT_ABGELAUFEN
 

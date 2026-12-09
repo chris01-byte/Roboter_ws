@@ -714,8 +714,11 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   der NOT-AUS während der Beobachtung aktiv, meldet eine Zeile den
   Nachlauf: „NOT-AUS: Amadeus steht laut Odometrie nach … s; Nachlauf … m,
   …°“ (steht = höchstens 0,01 m/s und 1 °/s für 0,5 s), sonst nach 5 s
-  „… NOCH NICHT …“. Die Beobachtung wartet darauf, auch wenn die Mission
-  vorher endet.
+  „… NOCH NICHT …“; dazu das Tempo beim NOT-AUS und der Weg bis dahin. Die
+  Beobachtung wartet darauf, auch wenn die Mission vorher endet. Am Ende
+  sagt eine Zeile, ob sich Amadeus ohne Mission bewegt hat: „Vor der
+  Mission: Befehle ≠0 auf /cmd_vel N, Weg … m“ (bis eine laufende Mission
+  zu sehen war) oder „Ohne Mission (ganze Beobachtung): …“.
 - **Nach einem Halt des Kreisel-Wächters (HOLD)** hilft nur ein Neustart.
 - **Simulation:** `tools/simulation/README_RAUMFAHRT.md` (echter Kern unter
   Jazzy, synthetische Wohnung).
