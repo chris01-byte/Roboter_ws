@@ -656,4 +656,5 @@ eigene Stufe nach K-6d: Türmitte aus der Karte, Haltepunkt davor,
 Feinausrichtung mit dem Laser, gerade hindurch (entschieden 10.12.2026:
 „ja baue es wenn der entsprechende Meilenstein dran kommt“). Ebenfalls
 vorgemerkt: Wiederfinden durch Umsehen (Vorschlag Christophers 10.12.2026,
-KONZEPT 10.10).
+KONZEPT 10.10). Reihenfolge, bestätigt von Christopher am 10.12.2026 („ja die
+Reihenfolge passt“): K-6d, dann die Küchentür, dann Umsehen.
