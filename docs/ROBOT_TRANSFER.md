@@ -526,6 +526,20 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 10.12.2026, Handkartierung **K-6d** (19:56 bis 20:37, Stand
+`bcb1e02`, **mit Antrieb, kein Build**, Release `k6b-20261208_1826`): drei
+Starts von `raumfahrt.launch.py` mit Antrieb und 100 ms Anfahrzeit, je ein
+SIGINT, am Ende „Nichts läuft.“; drei Raumfahrten, alle in der App von
+Christopher ausgelöst: Flur (Lauf 1, vom Agenten mit SIGINT abgebrochen,
+0,72 m), Labor (Lauf 2, NOT-AUS der App nach 6 s), Flur durch die Labortür
+(Lauf 3, 4,40 m, StopVorne vor der Garderobe, fehlgeschlagen); keine
+Berührung. Danach einmal HOLD des Wächters für Räder und Kreisel, beim
+Beenden ein Modbus-Fehler (Motor 1 ohne Antwort). Tatsächliche Wirkung:
+neues Fahrziel im Flur (Raumspeicher Revision 22, in der App entfernbar),
+`$SH_PR/k6d/` (mit `lauf1/`), der Bericht und
+`~/handkartierung_k6d_make.py`; Release und Umgebungsdateien unverändert.
+Rückfall: Fahrziel in der App entfernen, Dateien löschen.
+
 Nachtrag 10.12.2026, Handkartierung **K-6c** (ab 14:28, Stand `6e77a0b`,
 **mit Antrieb, kein Build**, Release `k6b-20261208_1826`): drei Starts von
 `raumfahrt.launch.py` mit Antrieb (der zweite an nicht eindeutiger Stelle

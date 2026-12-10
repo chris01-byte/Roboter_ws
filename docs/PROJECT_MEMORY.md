@@ -2904,3 +2904,19 @@ bei Unsicherheit keine Durchfahrt. Wörtlich: „ja baue es wenn der
 entsprechende Meilenstein dran kommt“. Das hebt das auf Eis gelegte
 automatische Türerkennen (02.12.2026) nur für bekannte Türen auf der Karte
 auf; gebaut wird es als eigene Stufe nach K-6d (KONZEPT 10.9).
+
+**Nachtrag 10.12.2026 – K-6d, erste Türfahrt mit Antrieb:** Mit 100 ms
+Anfahrzeit fuhr Amadeus bis 0,10 m/s und selbst durch die Labortür (78 cm)
+in den Flur, ohne Berührung; 1,20 m vor dem Ziel hielt der
+Kollisionsmonitor vor der Jackengarderobe, die Fahrt endete
+fehlgeschlagen. Der Halt aus voller Fahrt und die Rückfahrt sind weiter
+nicht gemessen. Lehren: (1) Hängende Kleidung auf Laserhöhe ist für den
+Laser ein Hindernis bis an das Gehäuse; Fahrziele gehören nicht an eine
+Garderobe. (2) Ein Auftrag, der jede Fahrt einzeln erbittet, passt nicht
+zum Projektinhaber: Er tippte zweimal selbst „Hinfahren“, die App bietet
+jede Raumfahrt an, und die Grenzen des Auftrags stehen nur im Text. Künftige
+Aufträge mit Antrieb beobachten durchgehend und nennen den freigegebenen
+Bereich so, dass Christopher darin selbst fahren darf. (3) Nach einem HOLD
+des Wächters für Räder und Kreisel bleibt das Fahrtor in der Raumfahrt bis
+zum Neustart zu, weil kein Erkunder quittiert; das ist sicher, ein Auftrag
+muss es aber vorhersehen.

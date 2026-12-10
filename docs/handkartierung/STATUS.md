@@ -1,5 +1,36 @@
 # Handkartierung in der App – aktueller Status
 
+**10.12.2026 (nachts): K-6d ausgeführt – erste Fahrt durch die Labortür,
+ohne Berührung, aber vor der Garderobe im Flur stehen geblieben**
+(Archiv [20261210-k6d-flur](archiv/20261210-k6d-flur/); Jetson auf
+`bcb1e02`, Release `k6b-20261208_1826` ohne Build, mit Antrieb, Freigabe
+„ja“ auf die Nachfrage nach „Fahrt freigegeben“):
+- **100 ms wirkt:** In jedem Start bestätigt; Amadeus fuhr bis 0,10 m/s
+  statt 1 cm/s (Flurfahrt 4,40 m in rund 50 s, 186° Drehung).
+- **Labortür (78 cm) ohne Berührung** in den Flur. 1,20 m vor dem Ziel hielt
+  der Kollisionsmonitor (StopVorne) vor der Jackengarderobe, eine Sekunde
+  später „Controller patience exceeded“, Mission fehlgeschlagen. Danach 166
+  Laserpunkte im Haltebereich, 137 in der eigenen Kontur, 0,33 m frei:
+  Hängende Jacken auf Laserhöhe reichen bis an das Gehäuse. Keine
+  Rückfahrt.
+- **Halt aus voller Fahrt weiter nicht gemessen:** Bremstest ausgelassen
+  (Entscheidung Christopher in Lauf 3); in Lauf 2 beendete Christophers
+  NOT-AUS eine Laborfahrt nach 6 s („Not aus getestet und bestanden“),
+  aber ohne Beobachtung.
+- **Ablauf:** Zweimal startete eine Fahrt aus der App ohne Bitte des
+  Agenten (Lauf 1: Flur, vom Agenten abgebrochen; Lauf 2: Labor, NOT-AUS).
+  Die App bietet jede Raumfahrt an, auch in die Küche; die Grenzen des
+  Auftrags stehen nur im Text.
+- **HOLD nach der Fahrt:** Rund zwei Minuten nach dem Halt meldete der
+  Wächter für Räder und Kreisel „awaiting_explore_resume“ (mindestens ein
+  HOLD, Ursache nicht im Bericht). Ohne Erkunder bleibt das Fahrtor danach
+  bis zum Neustart zu (so gebaut).
+- **Räume:** fünf (Schlafzimmer, Flur, Labor, Bad, Küche); das Wohnzimmer
+  ist noch nicht wieder angelegt. Fahrziele in Flur (0,68 m frei), Labor
+  (0,69 m) und Küche (0,61 m).
+- Beim Beenden ein Modbus-Fehler (Motor 1 antwortete einmal nicht).
+  Tests unter Humble: 686 bestanden, 11 übersprungen.
+
 **10.12.2026 (spät): Simulation mit gemessenem Antriebsmodell** (nur
 Simulation, `tools/simulation/`, README „Antriebsmodell“): Die Raumfahrt-
 Simulation nutzt statt der einfachen Verzögerung die Regel aus AT-1b
@@ -661,17 +692,18 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6d übergeben und ausführen lassen ([AUFTRAG.md](AUFTRAG.md); zwei Gegenprüfungen eingearbeitet):
-zuerst im Labor mit 100 ms Anfahrzeit (eingespielt in `3a58f16`) Tempo und
-NOT-AUS aus voller Fahrt, dann – auf Wunsch des Projektinhabers vom
-10.12.2026 – die erste Fahrt durch die Labortür in den Flur oder das
-Wohnzimmer und zurück; danach den Bericht auswerten. Parallel nur in der
-Simulation (MASTERPLAN §9): das gemessene Antriebsmodell übernehmen, dann
-die Fahrt durch die Küchentür nachbessern (real 68,5 cm; seit 10.12.2026 ein
-Hauptziel des Projektinhabers, KONZEPT 10.9). Gebaut wird die Türfahrt als
-eigene Stufe nach K-6d: Türmitte aus der Karte, Haltepunkt davor,
-Feinausrichtung mit dem Laser, gerade hindurch (entschieden 10.12.2026:
-„ja baue es wenn der entsprechende Meilenstein dran kommt“). Ebenfalls
-vorgemerkt: Wiederfinden durch Umsehen (Vorschlag Christophers 10.12.2026,
-KONZEPT 10.10). Reihenfolge, bestätigt von Christopher am 10.12.2026 („ja die
-Reihenfolge passt“): K-6d, dann die Küchentür, dann Umsehen.
+Christopher entscheidet, wie die offenen Punkte aus K-6d vor der
+Küchentür geprüft werden: Rückfahrt Flur → Labor, Fahrziel im Flur frei
+von der Garderobe und NOT-AUS aus voller Fahrt gemessen – entweder als
+kurzer eigener Realtest K-6e mit der unveränderten Software (Christopher
+darf dabei innerhalb des freigegebenen Bereichs selbst „Hinfahren“
+tippen; die Beobachtung läuft durchgehend) oder als Vorlauf der ersten
+Küchentür-Fahrt. Parallel nur in der Simulation (MASTERPLAN §9): die
+Küchentür-Stufe bauen (Türmitte aus der Karte, Haltepunkt davor,
+Feinausrichtung mit dem Laser, gerade hindurch; entschieden 10.12.2026:
+„ja baue es wenn der entsprechende Meilenstein dran kommt“), real 68,5 cm.
+Vorher braucht die Simulation eine Antriebsprobe am Roboter mit kleinen
+Sollwertschritten (eigene Freigabe), sonst trägt sie für die enge Tür
+nicht. Danach: Wiederfinden durch Umsehen (KONZEPT 10.10). Reihenfolge,
+bestätigt von Christopher am 10.12.2026 („ja die Reihenfolge passt“):
+K-6d, dann die Küchentür, dann Umsehen.

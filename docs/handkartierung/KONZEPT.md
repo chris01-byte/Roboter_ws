@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.19 · 09.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut, in der Simulation und am Jetson ohne Antrieb geprüft (K-6b; Fahrziele in der App kamen nicht an, die App wird nachgebessert); kein Auftrag.**
+**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); kein Auftrag.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -24,7 +24,9 @@ Raumfahrten ohne Nahbereichssensoren und die berichtigte Rolle des Lasers
 (Abschnitte 9 und 10.6), Fassung 0.16 die gebaute Raumfahrt K-6b samt
 Gegenprüfungen und Simulation (Abschnitt 9), Fassung 0.17 das Ergebnis von
 K-6b am Jetson (Abschnitt 2.11), Fassung 0.18 den ersten Versuch von K-6b2
-(Abschnitt 2.12), Fassung 0.19 die bestandene Wiederholung (Abschnitt 2.13).
+(Abschnitt 2.12), Fassung 0.19 die bestandene Wiederholung (Abschnitt 2.13),
+Fassung 0.20 die Ergebnisse von K-6c und K-6d (Abschnitte 2.14 und 2.15)
+und die Entscheidungen 10.8 bis 10.10.
 
 ## 0. In Kürze
 
@@ -389,6 +391,25 @@ Raumfahrt den Antrieb mit 2000 ms Anfahrzeit startete; seit 15.11.2026 ist
 für autonome Fahrten 100 ms Standard (AT-1b/AT-2). Nächster Schritt: 100 ms
 für Raumfahrten, dann Tempo und Halt aus voller Fahrt messen.
 
+### 2.15 Ergebnis K-6d (Jetson, 10.12.2026, mit Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261210-k6d-flur/). Mit 100 ms
+Anfahrzeit fuhr Amadeus bis 0,10 m/s und zum ersten Mal selbst durch eine
+Tür: durch die Labortür (78 cm) in den Flur, ohne Berührung, 4,40 m. 1,20 m
+vor dem Ziel hielt der Kollisionsmonitor vor der Jackengarderobe; hängende
+Jacken auf Laserhöhe reichten danach bis an das Gehäuse (137 Laserpunkte in
+der eigenen Kontur), die Fahrt endete „fehlgeschlagen“. Nicht gemessen: der
+Halt aus voller Fahrt (Bremstest auf Christophers Entscheidung
+ausgelassen; ein NOT-AUS in einer Laborfahrt lief ohne Beobachtung) und
+die Rückfahrt. Zweimal startete eine Fahrt aus der App, bevor der Agent
+darum gebeten hatte; die App bietet jede Raumfahrt an, die Grenzen eines
+Auftrags stehen nur im Text. Nach dem Halt ging der Wächter für Räder und
+Kreisel einmal in HOLD (Ursache nicht im Bericht); ohne Erkunder bleibt
+das Fahrtor dann bis zum Neustart zu. Folgerungen: Fahrziele im Flur nicht
+an die Garderobe setzen; Aufträge mit Antrieb beobachten durchgehend,
+statt jede Fahrt einzeln zu erbitten; Rückfahrt und Halt aus voller Fahrt
+vor der Küchentür nachholen.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -708,7 +729,7 @@ wird.
 | **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
 
 **K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
 16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und
