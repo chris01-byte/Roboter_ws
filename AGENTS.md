@@ -43,7 +43,9 @@ Am 10.12.2026 fuhr Amadeus im Labor erstmals selbst mit Antrieb (K-6c: drei
 Fahrten, ohne Berührung, NOT-AUS hielt), aber im Kriechtempo, weil die
 Raumfahrt den Antrieb mit 2000 statt 100 ms Anfahrzeit startete. Mit
 100 ms fuhr er am selben Abend bis 0,10 m/s und ohne Berührung durch die
-Labortür in den Flur, blieb aber vor der Garderobe stehen (K-6d).
+Labortür in den Flur, blieb aber vor der Garderobe stehen (K-6d). Seither
+ist „Umfahren mit dem Laser“ (Schritt a, KONZEPT 10.11) gebaut und in der
+Simulation geprüft, am Roboter noch nicht.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

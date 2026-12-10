@@ -1,5 +1,36 @@
 # Handkartierung in der App – aktueller Status
 
+**10.12.2026 (nachts, später): Umfahren Schritt a gebaut, Auftrag K-6e
+festgehalten** ([AUFTRAG.md](AUFTRAG.md); KONZEPT 10.11, nur Laser):
+- **Gebaut** (`7147c2d` bis `dacf007`, nur Raumfahrt): Der Planer sieht den
+  Laser (lidar_layer auch in der globalen Kostenkarte, 2 Hz); der Baum
+  `navigate_to_pose_raumfahrt.xml` leert zu Beginn jeder Fahrt die
+  Laserebene der Planung, prüft den Weg zweimal je Sekunde und plant sonst
+  neu; ist der Weg versperrt, wartet er 3 s im Stand und versucht es erneut
+  (höchstens fünf Versuche), bei freiem Weg endet eine gescheiterte Fahrt
+  sofort; kein Fortschritt nach 10 s statt 30 s. Der mission_manager meldet
+  „Weg versperrt (N. Mal) …“ und am Ende „Weg versperrt: Amadeus kam nach
+  …“ (nur Text, die Phase bleibt fahre_zum_raum für das Fahrtor);
+  `raumfahrt_pruefen.py` zeigt die Zeile „Umfahren“ und vergleicht Profil
+  und Baum mit dem Arbeitsstand.
+- **Gegenprüfung** (drei Prüfer, je ein Skeptiker): 16 von 23 Befunden
+  bestätigt, eingearbeitet (u. a. Warten nur bei versperrtem Weg,
+  Laserebene je Fahrt leeren, Zählung ab der ersten Rückmeldung).
+- **Simulation** (fünf Gesamtläufe; letzter auf `dacf007`): bestanden
+  `gleicher_raum`, `flur_engstelle` (Jacken umfahren), `wohnzimmer`,
+  `weg_versperrt`, `sperre_geht_weg`, `hindernis_im_haltebereich`,
+  `notaus`, `niedriges_hindernis` (Kontakt wie erwartet, nach 22 s beendet
+  statt 42 s); bekannte Grenzen wie beschrieben: 66-cm-Küchentür (beide
+  Richtungen) und eine Kiste, die 0,7 m vor Amadeus erscheint (Halt ohne
+  Berührung in StopVorne, Freikommen ist Schritt b); knapp nicht bestanden
+  wie vorher: Nachlauf `laserausfall` 0,1204 m (0,12), `notaus_nur_tor`
+  0,0508 m (0,05), `tuer_gerade`, `gleicher_raum_2000ms`.
+- **Versucht und verworfen:** RPP-Vorausschau 2,5 s (hielt beim Drehen an
+  der Labortür an) und die Polsterung 0,60 aus dem Selbstheilungsprofil
+  (Kiste umfahren, aber im schmalen Flur neben Jacken hängen geblieben).
+- **Am Roboter nichts geändert**; K-6e braucht einen Build (Release
+  `k6e-<STAMP>`, `k6b-20261208_1826` bleibt der Rückweg).
+
 **10.12.2026 (nachts): K-6d ausgeführt – erste Fahrt durch die Labortür,
 ohne Berührung, aber vor der Garderobe im Flur stehen geblieben**
 (Archiv [20261210-k6d-flur](archiv/20261210-k6d-flur/); Jetson auf
@@ -694,12 +725,13 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Stufe „Umfahren“, Schritt (a) bauen und in der Simulation prüfen
-(entschieden 10.12.2026, KONZEPT 10.11: nur der Laser, keine
-Nahbereichssensoren, Schritt für Schritt): Der Planer sieht den Laser,
-bei versperrtem Weg wartet Amadeus kurz, plant neu und meldet „Weg
-versperrt“. Danach der Auftrag K-6e am Roboter (Build, Flur mit der
-Garderobe, Rückfahrt ins Labor, NOT-AUS aus voller Fahrt). Parallel in
-der Simulation Schritt (b) Befreien. Danach die Küchentür (KONZEPT 10.9;
-vorher eine Antriebsprobe mit kleinen Sollwertschritten, eigene Freigabe),
-dann Umsehen (KONZEPT 10.10).
+Auftrag K-6e übergeben und ausführen lassen ([AUFTRAG.md](AUFTRAG.md)):
+Build in `k6e-<STAMP>`, dann im Labor der Halt aus voller Fahrt mit dem
+NOT-AUS (gemessen), die Fahrt in den Flur zum Fahrziel hinter der
+Garderobe (Jacken umfahren oder „Weg versperrt“, ohne Berührung) und
+zurück ins Labor; Christopher darf im freigegebenen Bereich selbst
+„Hinfahren“ tippen, die Beobachtung läuft durchgehend. Danach den Bericht
+auswerten. Parallel in der Simulation: Schritt b, Befreien (zurück auf der
+eigenen Spur, angepasst an die Raumfahrt), dann die Küchentür (KONZEPT
+10.9; vorher eine Antriebsprobe mit kleinen Sollwertschritten, eigene
+Freigabe), dann Umsehen (KONZEPT 10.10).

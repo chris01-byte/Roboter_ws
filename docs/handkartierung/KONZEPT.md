@@ -729,7 +729,7 @@ wird.
 | **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15; Umfahren Schritt a gebaut 10.12.2026, 10.11) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
 
 **K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
 16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und
@@ -941,7 +941,12 @@ zugeschnitten ist.
    die Nahbereichssensoren – das hebt 10.6 auf und entscheidet Christopher.
    **Entschieden (10.12.2026),** wörtlich: „Genau, baue so wie besprochen und danach geht es mit der Küchentür und dem Umsehen weiter, immer schön Schritt für Schritt. Die Nahbereichssensoren lassen wir wieder komplett weg, sondern nutzen nur den Laser. Los geht es.“
    Folge: gebaut werden (a) und danach (b), je erst Simulation, dann ein
-   Realtest; (c) entfällt, 10.6 bleibt. Bekannte Grenze bleibt: Was
+   Realtest; (c) entfällt, 10.6 bleibt. *Schritt (a) gebaut und in der
+   Simulation geprüft am 10.12.2026* (STATUS; Realtest K-6e): Warten nur
+   bei versperrtem Weg, Laserebene der Planung je Fahrt leer; Grenze: Steht
+   ein Hindernis im Haltebereich vorn (StopVorne), hält der
+   Kollisionsmonitor auch das Drehen an, Amadeus bleibt ohne Berührung
+   stehen – das löst erst (b). Bekannte Grenze bleibt: Was
    niedriger als etwa 75 cm ist (Karton, Sitzfläche, Stuhlbeine), sieht
    Amadeus nicht; er kann es weder umfahren noch davor halten. Die Wohnung
    bleibt dafür präpariert (10.6). Danach die Küchentür (10.9), dann

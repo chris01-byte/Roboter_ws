@@ -728,9 +728,28 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   des Kollisionsmonitors sperrt auch das Drehen (überstrichener Ring bis
   0,50 m, Nav2 hält bis 0,15 m neben dem Ziel). App und `raumauftrag.py`
   lehnen engere Fahrziele ab.
+- **Umfahren (Schritt a, seit 10.12.2026; KONZEPT 10.11):** Der Planer
+  sieht den Laser (auch die globale Kostenkarte, 2 Hz) und plant um neue
+  Hindernisse auf Laserhöhe herum. Der Baum `navigate_to_pose_raumfahrt.xml`
+  leert zu Beginn jeder Fahrt die Laserebene der Planung, wartet bei
+  **versperrtem** Weg 3 s im Stand und plant neu (höchstens fünf Versuche)
+  und beendet eine gescheiterte Fahrt bei freiem Weg sofort (kein
+  wiederholtes Anschieben gegen Unsichtbares). Die App zeigt währenddessen
+  „Weg versperrt (N. Mal): Amadeus wartet kurz und plant neu.“ und am Ende
+  „Weg versperrt: Amadeus kam nach N-mal Warten und Neuplanen nicht zum
+  Raumziel …“; sonst wie bisher „Nav2-Raumfahrt fehlgeschlagen (Action-Status
+  6).“ Während „Weg versperrt“ kann Amadeus **von selbst wieder anfahren**,
+  sobald der Weg frei ist. `--zustand` zeigt „Umfahren: Planer sieht den
+  Laser, Baum mit Neuplanen und Warten (navigate_to_pose_raumfahrt.xml) – wie
+  vorgesehen“; `--vor-start` vergleicht `nav2_raumfahrt.yaml` und den Baum
+  mit dem Arbeitsstand („Raumfahrt-Profil“, „Raumfahrt-Baum“; anders gebaut
+  ist NICHT FREI). Grenze: Gerät ein Hindernis in den Haltebereich vorn
+  (StopVorne), hält der Kollisionsmonitor jede Bewegung an, auch das
+  Drehen; Amadeus bleibt ohne Berührung stehen (Freikommen: Schritt b).
 - **Ohne Antrieb** sperrt das Fahrtor jede Ausgabe
-  (`readonly_preflight_no_motion`); Nav2 rechnet, bricht aber nach etwa 30 s
-  ab, weil sich Amadeus nicht bewegt. Das ist erwartet.
+  (`readonly_preflight_no_motion`); Nav2 rechnet, bricht aber nach etwa 10 s
+  ab (seit Umfahren a; vorher 30 s), weil sich Amadeus nicht bewegt. Das ist
+  erwartet.
 - **NOT-AUS** (App oder `/safety/estop_request`) beendet eine laufende
   Raumfahrt („NOT-AUS: Raumfahrt beendet.“); Lösen setzt nichts fort.
   Solange er gedrückt oder unbekannt ist, nimmt `mission_manager` keinen

@@ -2935,3 +2935,17 @@ Nahbereichssensoren bleiben weg (Entscheidung 07.12.2026 gilt weiter);
 gebaut wird Schritt für Schritt (Planer sieht den Laser, dann Befreien),
 danach Küchentür und Umsehen. Niedriges unter etwa 75 cm sieht Amadeus
 weiterhin nicht.
+
+**Nachtrag 10.12.2026 – Umfahren Schritt a gebaut (nur Simulation geprüft):**
+Lehren aus Bau, Gegenprüfung und fünf Gesamtläufen: (1) Ein Recovery-Baum
+mit Warten muss nach dem Warten wirklich neu planen; sonst fährt er
+denselben Weg fünfmal ab. Warten lohnt nur, wenn der Weg sichtbar versperrt
+ist (IsPathValid); sonst endet die Fahrt sofort – das begrenzt auch das
+Anschieben gegen Unsichtbares. (2) Eine Laserebene in der globalen
+Kostenkarte vergisst nichts außer Sicht; sie wird je Fahrt geleert. (3)
+Nav2 zählt auch ClearEntireCostmap als Recovery; wer number_of_recoveries
+auswertet, braucht einen Grundstand. (4) StopVorne hält jede Bewegung an,
+auch das Drehen: Gerät ein Hindernis dort hinein, kommt Amadeus allein
+nicht los (Schritt b). (5) Größere Polsterung hilft um eine Kiste herum
+und schadet im schmalen Flur; eine Einstellung, die einen Fall löst, kann
+einen anderen brechen – darum je Änderung der ganze Satz Szenarien.

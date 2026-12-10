@@ -708,6 +708,48 @@ Wohnung.
 
 <!-- ERGEBNISSE: Anfang. Der Endlauf mit festem Stand ersetzt alles bis „ERGEBNISSE: Ende“. -->
 
+## Umfahren Schritt a (10.12.2026)
+
+Neu (KONZEPT 10.11): Laser in der globalen Kostenkarte (2 Hz), Baum
+`navigate_to_pose_raumfahrt.xml` (Laserebene je Fahrt leeren, Neuplanen,
+Warten nur bei versperrtem Weg, höchstens fünf Versuche), Frist ohne
+Fortschritt 10 s, Meldungen „Weg versperrt“ im mission_manager. In der
+Simulation neu: **Sperre** (`stoerung.art` `sperre`, Rechteck in Laserhöhe,
+nicht in der Karte; mit `entfernen_nach_s` verschwindet sie wieder) und die
+Kriterien `weg_versperrt_gemeldet` (Meldungen „Weg versperrt (N. Mal)“
+unterwegs), `meldung_beginnt` (Endmeldung) und `keine_fahrt_ohne_laser`
+(laserausfall: ab der ersten Null bis zum Wiederkommen des Lasers kein Befehl
+ungleich null auf `/cmd_vel`). Neue Szenarien: `weg_versperrt`,
+`sperre_geht_weg`, `wohnzimmer`, `flur_engstelle`; Begründungen im Manifest
+unter `schwellen` und `nachgeschaerft_umfahren`.
+
+Fünf Gesamtläufe (`--alle`, Jazzy, Domäne 213; je Stand einheitlich):
+
+| Lauf (Stand) | Was anders war | Ergebnis |
+|---|---|---|
+| umf1 (`7147c2d`, nur drei) | 1 Hz, RPP 1,0 s, Baum wartet nach jedem Fehlschlag | weg_versperrt und sperre_geht_weg bestanden; hindernis_laserhoehe: Umweg nach etwa 2 s, Amadeus schon in StopVorne, fest |
+| umf2 (`e8cf429`) | 2 Hz, RPP 2,5 s, Frist 10 s | 10/15; flur_engstelle und wohnzimmer bestanden; hindernis_laserhoehe weiter fest (Umweg nach 1 s, Kiste auf dem Bogen in StopVorne); laserausfall: Erwartung „Weiterfahrt“ falsch (mission_manager bricht nach 0,8 s ohne Wiederfinden ab), zurückgenommen |
+| umf3 (`584ee46`) | Polsterung 0,60/2,5 wie Selbstheilung | 11/15; hindernis_laserhoehe bestanden; flur_engstelle an der Labortür fest (176-mal „collision ahead“) |
+| umf4 (`3ed2a94`) | Warten nur bei versperrtem Weg, Laserebene je Fahrt leeren, RPP wieder 1,0 s | flur_engstelle weiter fest (107-mal „collision ahead“, Polsterung 0,60); jede Fahrt meldete „Weg versperrt (1. Mal)“, weil Nav2 das Leeren als Recovery zählt |
+| **umf5 (`dacf007`)** | Grundstand der Zählung, Polsterung wieder 0,45 | **8 bestanden, 3 bekannte Grenzen wie beschrieben** (siehe unten) |
+
+umf5 im Einzelnen: bestanden `gleicher_raum` (33 s, 1,85 m),
+`flur_engstelle` (Jacken umfahren, 7,96 m in 111 s, kleinster Abstand 0,12 m,
+kein Warten), `wohnzimmer` (8,0 m in 100 s), `weg_versperrt` (4-mal
+gewartet, Ende nach 23,7 s mit „Weg versperrt: Amadeus kam nach 4-mal …“,
+kein Kontakt), `sperre_geht_weg` (3-mal gewartet, angekommen nach 42 s),
+`hindernis_im_haltebereich`, `notaus` (Nachlauf 0,044 m),
+`niedriges_hindernis` (Kontakt wie erwartet, Fahrt nach 22 s beendet; vor
+dem Umfahren 42 s, mit fünf Versuchen ohne Wegprüfung 74 s). Bekannte
+Grenzen wie beschrieben: `durch_tuer`, `durch_tuer_rueckweg` (66-cm-Tür) und
+`hindernis_laserhoehe` (Halt ohne Berührung in StopVorne, Freikommen ist
+Schritt b). Nicht bestanden: `laserausfall` und `notaus_nur_tor` nur am
+Nachlauf (0,1204 m bei 0,12 und 0,0508 m bei 0,05; wie vor dem Umfahren an
+der Grenze des Antriebsmodells), `tuer_gerade` (66-cm-Tür gerade, 30-mal
+„collision ahead“, wie vor dem Umfahren) und `gleicher_raum_2000ms` (Zusatz,
+kommt mit 2000 ms nicht an, wie vorher). Meldungen „Weg versperrt“ nur in
+weg_versperrt und sperre_geht_weg; sonst die neutrale Endmeldung.
+
 ## Ergebnisse – Endlauf mit festem Stand (Lauf endlauf3, 08.12.2026)
 
 Simulation in der Cloud, keine Abnahme und keine Fahrfreigabe. Lauf
