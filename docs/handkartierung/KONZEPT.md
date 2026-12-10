@@ -914,6 +914,31 @@ zugeschnitten ist.
    eine Handlung Christophers, nicht von selbst beim Start. Erst in der
    Simulation (dort sind die Fahrziele Küche und Wohnzimmer mit 1,115 bzw.
    1,126 nicht eindeutig), dann mit eigener Freigabe am Roboter.
+11. **Neue Hindernisse umfahren: Anforderung des Projektinhabers
+   (10.12.2026, nach K-6d),** wörtlich: „Das ist aber sehr wichtig, dass der Roboter auf neue Hindernisse reagieren kann und diese zum Beispiel umfahren kann. Es kann ja sein, dass mal ein Stuhl im Weg ist oder ein Karton oder was anderes. Dann muss er ja das Hindernis erkennen und umfahren und darf dann nicht davor stehen bleiben. So was hatten wir ja schon mal gebaut vor einigen Monaten mit in dem Projekt Selbstheilung, dass er halt versucht, möglichst selber aus Situationen sich immer zu befreien“
+   Bestand (Agent, nachgelesen): Die Raumfahrt plant nur auf der
+   gespeicherten Karte (globale Kostenkarte ohne Laser), der Laser wirkt nur
+   in der lokalen Kostenkarte und im Kollisionsmonitor, der Baum hat keine
+   Recovery (`nav2_raumfahrt.yaml`, `navigate_to_pose_no_recovery.xml`).
+   Die Selbstheilung hatte drei Dinge, die hier fehlen: eine live
+   entstehende Karte (der Planer kannte neue Hindernisse), die
+   Nahbereichssensoren in beiden Kostenkarten (auch niedrige Hindernisse;
+   Simulationsfall `hindernis_im_weg`, 10 cm hoch, nur die VL53 sehen es)
+   und die Heilungsleiter H0–H5 (Warten, Neu rechnen, Ziel zurückstellen,
+   lokale Befreiung, Spur zurück bis 0,4 m, Hilfe in der App;
+   `docs/wohnungserkundung/KONZEPT_SELBSTHEILUNG.md` §5). Grenze ohne
+   Nahbereichssensoren (10.6): Der Laser misst nur etwa 75 cm über dem
+   Boden; einen niedrigeren Karton oder Stuhlbeine und Sitzfläche sieht
+   Amadeus nicht und kann sie weder umfahren noch davor halten.
+   Vorschlag (Agent): eigene Stufe „Umfahren“ vor der Küchentür, in
+   Schritten, jeder erst in der Simulation, dann ein Realtest:
+   (a) der Planer sieht den Laser (Laser auch in der globalen
+   Kostenkarte; der Baum plant schon jede Sekunde neu, sobald der Weg
+   blockiert ist), bei versperrtem Weg kurz warten, neu planen und in der
+   App „Weg versperrt“ melden; erster Realtest der Flur mit der Garderobe,
+   dazu Rückfahrt und NOT-AUS aus voller Fahrt; (b) Befreien nach der
+   Heilungsleiter, angepasst an die Raumfahrt; (c) für niedrige Hindernisse
+   die Nahbereichssensoren – das hebt 10.6 auf und entscheidet Christopher.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

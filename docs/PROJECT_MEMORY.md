@@ -2920,3 +2920,13 @@ Bereich so, dass Christopher darin selbst fahren darf. (3) Nach einem HOLD
 des Wächters für Räder und Kreisel bleibt das Fahrtor in der Raumfahrt bis
 zum Neustart zu, weil kein Erkunder quittiert; das ist sicher, ein Auftrag
 muss es aber vorhersehen.
+
+**Anforderung des Projektinhabers 10.12.2026 – neue Hindernisse umfahren:**
+Amadeus soll neue Hindernisse (Stuhl, Karton) erkennen und umfahren, statt
+davor stehen zu bleiben, und sich wie in der Selbstheilung möglichst selbst
+befreien (wörtlich in KONZEPT 10.11). Die Raumfahrt aus K-6b kann das nicht:
+Sie plant nur auf der gespeicherten Karte, hat keine Recovery und ohne
+Nahbereichssensoren (10.6) keinen Blick unter etwa 75 cm. Lehre: Eine
+bewusst schlanke Fahrstufe verliert Fähigkeiten einer älteren Linie; welche,
+gehört schon beim Bau in den Abschnitt „Grenzen“ des Konzepts und vor die
+erste Fahrt zum Projektinhaber, nicht erst in den Kopf einer Profildatei.

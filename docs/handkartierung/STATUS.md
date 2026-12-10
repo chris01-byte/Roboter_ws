@@ -694,18 +694,16 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Christopher entscheidet, wie die offenen Punkte aus K-6d vor der
-Küchentür geprüft werden: Rückfahrt Flur → Labor, Fahrziel im Flur frei
-von der Garderobe und NOT-AUS aus voller Fahrt gemessen – entweder als
-kurzer eigener Realtest K-6e mit der unveränderten Software (Christopher
-darf dabei innerhalb des freigegebenen Bereichs selbst „Hinfahren“
-tippen; die Beobachtung läuft durchgehend) oder als Vorlauf der ersten
-Küchentür-Fahrt. Parallel nur in der Simulation (MASTERPLAN §9): die
-Küchentür-Stufe bauen (Türmitte aus der Karte, Haltepunkt davor,
-Feinausrichtung mit dem Laser, gerade hindurch; entschieden 10.12.2026:
-„ja baue es wenn der entsprechende Meilenstein dran kommt“), real 68,5 cm.
-Vorher braucht die Simulation eine Antriebsprobe am Roboter mit kleinen
-Sollwertschritten (eigene Freigabe), sonst trägt sie für die enge Tür
-nicht. Danach: Wiederfinden durch Umsehen (KONZEPT 10.10). Reihenfolge,
-bestätigt von Christopher am 10.12.2026 („ja die Reihenfolge passt“):
-K-6d, dann die Küchentür, dann Umsehen.
+Christopher entscheidet, ob Raumfahrten die Nahbereichssensoren wieder
+nutzen (hebt KONZEPT 10.6 auf), damit Amadeus auch niedrige Hindernisse
+wie Kartons sieht. Anlass ist seine Anforderung vom 10.12.2026 nach K-6d,
+neue Hindernisse zu umfahren statt davor stehen zu bleiben (KONZEPT 10.11).
+Vorschlag dazu: eine eigene Stufe „Umfahren“ vor der Küchentür, in
+Schritten (a) Planer sieht den Laser, „Weg versperrt“ in der App,
+(b) Befreien nach der Heilungsleiter der Selbstheilung, (c) niedrige
+Hindernisse mit den Nahbereichssensoren; jeder Schritt erst in der
+Simulation, dann ein Realtest (MASTERPLAN §9). Der erste Realtest ersetzt
+den erwogenen K-6e: Flur mit der Garderobe, Rückfahrt ins Labor, NOT-AUS
+aus voller Fahrt. Danach wie bestätigt die Küchentür (KONZEPT 10.9) und
+Wiederfinden durch Umsehen (KONZEPT 10.10); vor der Küchentür eine
+Antriebsprobe mit kleinen Sollwertschritten (eigene Freigabe).
