@@ -855,6 +855,14 @@ zugeschnitten ist.
    gibt es keinen Halt; seine Ecken reichen 0,39 m um die Achse. Der Kopf von
    `kollisionsmonitor_raumfahrt.yaml` nennt noch 0,60 m (`src/` bleibt bis
    zum nächsten Build unverändert).
+9. **Küche ist ein Hauptziel: festgehalten (10.12.2026),** wörtlich:
+   „durch die schmalere Küchentür muss er Perspektive immer fahren weil da
+   die Wichtigsten Gegenstände in der küche liegen“. Folge (Agent): Die
+   Fahrt durch die 68,5 cm breite Küchentür ist das nächste große Ziel nach
+   K-6d. In der Simulation gelingt die (dort 66 cm breite) Tür bisher nur
+   gerade angefahren; schräg hält Amadeus ohne Berührung davor an. Bevor
+   Amadeus real durch sie fährt, wird die Anfahrt in der Simulation
+   nachgebessert (MASTERPLAN §9: parallel in der Simulation).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -650,4 +650,5 @@ NOT-AUS aus voller Fahrt, dann – auf Wunsch des Projektinhabers vom
 10.12.2026 – die erste Fahrt durch die Labortür in den Flur oder das
 Wohnzimmer und zurück; danach den Bericht auswerten. Parallel nur in der
 Simulation (MASTERPLAN §9): das gemessene Antriebsmodell übernehmen, dann
-die Fahrt durch die 66-cm-Tür nachbessern.
+die Fahrt durch die Küchentür nachbessern (real 68,5 cm; seit 10.12.2026 ein
+Hauptziel des Projektinhabers, KONZEPT 10.9).
