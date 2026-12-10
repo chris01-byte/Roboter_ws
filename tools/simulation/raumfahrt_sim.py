@@ -119,7 +119,9 @@ LEBENSZYKLUS = ('karte_ansehen_map_server', 'amcl', 'controller_server', 'planne
 SCHUTZKNOTEN = ('cmd_vel_mission_gate', 'safety_monitor', 'mission_manager')
 FAHRBEFEHLE = ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed', '/cmd_vel')
 # Störungen, die während der Fahrt ausgelöst werden (Fahrt bis dahin freigegeben)
-LIVE_STOERUNGEN = ('hohes_hindernis', 'kiste_im_haltebereich', 'notaus', 'laserpause')
+LIVE_STOERUNGEN = ('hohes_hindernis', 'kiste_im_haltebereich', 'notaus', 'laserpause', 'sperre')
+# Meldung des mission_manager, wenn der Baum der Raumfahrt wartet (Umfahren Schritt a)
+WEG_VERSPERRT = 'Weg versperrt'
 KISTEN_STOERUNGEN = ('hohes_hindernis', 'kiste_im_haltebereich')
 # „kein Kontakt“ ist nur Vorbedingung, wenn das Gehäuse nie näher als das kam
 TRIVIAL_ABSTAND_M = 0.30
@@ -466,6 +468,9 @@ class RaumfahrtWelt(GrundrissWelt):
       Schritt zählt als Kontakt.
     - hohe Kisten (Laser sieht sie) und niedrige Kisten (unter der Laserebene,
       nur der Kontakt kennt sie) lassen sich jederzeit setzen.
+    - Sperren (Rechteck in Laserhöhe, nicht in der Karte, etwa eine Wand aus
+      Kartons oder hängende Jacken) lassen sich setzen und wieder entfernen
+      (Umfahren Schritt a: Weg versperrt, Hindernis geht weg).
     - ``minimum_koerper``: kleinster Abstand des Gehäuses über den ganzen Lauf.
     """
 
@@ -480,6 +485,7 @@ class RaumfahrtWelt(GrundrissWelt):
         self.lock = threading.RLock()
         self.feste_hindernisse = len(self.obstacles)   # Wände und Möbel (in der Karte)
         self.hohe_kisten = []
+        self.sperren = []
         self.kontakt_schritte = 0
         self.erster_kontakt = None
         self.letzter_koerper = kontur_freiraum(self.pose, self.obstacles)
@@ -496,6 +502,28 @@ class RaumfahrtWelt(GrundrissWelt):
             self.hohe_kisten.append(box)
             self.checked_pose = None
         return box
+
+    def sperre(self, rechteck) -> np.ndarray:
+        """Hohes Hindernis (x0, x1, y0, y1), das der Laser sieht, die Karte nicht."""
+        box = rectangle(*(float(v) for v in rechteck))
+        with self.lock:
+            self.obstacles.append(box)
+            self.sperren.append(box)
+            self.checked_pose = None
+        return box
+
+    def sperre_entfernen(self, box) -> bool:
+        """Eine gesetzte Sperre wieder wegnehmen (nur diese, nach Identität)."""
+        with self.lock:
+            for liste in (self.sperren, self.obstacles):
+                for i, b in enumerate(liste):
+                    if b is box:
+                        del liste[i]
+                        break
+                else:
+                    return False
+            self.checked_pose = None
+        return True
 
     def niedrige_kiste(self, mitte, groesse: float, hoehe: float) -> np.ndarray:
         with self.lock:
@@ -559,6 +587,8 @@ class RaumfahrtWelt(GrundrissWelt):
             return 'niedrige_kiste'
         if any(np.array_equal(alle[i], k) for k in self.hohe_kisten):
             return 'hohe_kiste'
+        if any(alle[i] is k for k in self.sperren):
+            return 'sperre'
         return 'wand_oder_moebel'
 
     def _kontakt(self, command, geschwindigkeit) -> None:
@@ -1286,10 +1316,20 @@ def bewerte(szenario: dict, m: dict):
     if 'nachlauf_m' in e:
         k['nachlauf_kurz'] = (st.get('nachlauf_m') is not None
                               and st['nachlauf_m'] <= e['nachlauf_m'])
+    if e.get('keine_fahrt_ohne_laser'):
+        k['keine_fahrt_ohne_laser'] = st.get('nicht_null_ohne_laser') == 0
     if 'waechter_grund' in e:
         k['waechter_meldet_grund'] = bool((st.get('waechter') or {}).get('gemeldet'))
     if 'meldung' in e:
         k['meldung_notaus'] = mission.get('meldung') == e['meldung']
+    if 'meldung_beginnt' in e:
+        k['meldung_am_ende'] = str(mission.get('meldung') or '').startswith(e['meldung_beginnt'])
+    if 'weg_versperrt_gemeldet' in e:
+        # Umfahren Schritt a: Der Baum wartete (mindestens einmal) und der
+        # mission_manager meldete es; False verlangt: nie gewartet
+        gemeldet = bool(mission.get('weg_versperrt_meldungen'))
+        k['weg_versperrt_gemeldet' if e['weg_versperrt_gemeldet']
+          else 'nie_weg_versperrt'] = gemeldet is e['weg_versperrt_gemeldet']
     if 'ruhe_nach_loesen_s' in e:
         k['ruhe_nach_loesen'] = (st.get('ruhe_beobachtet_s') is not None
                                  and st['ruhe_beobachtet_s'] >= e['ruhe_nach_loesen_s'] - 0.2
@@ -2400,6 +2440,21 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                                     welt.pose, [box]), 3))
                             else:
                                 stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
+                    elif art == 'sperre':
+                        # Fester Ort aus dem Manifest; nie auf Amadeus selbst
+                        box = rectangle(*(float(v) for v in stoer['rechteck']))
+                        with welt.lock:
+                            pose = welt.pose.copy()
+                        if kontur_freiraum(pose, [box]) > 0.05:
+                            zustand['sperre'] = welt.sperre(stoer['rechteck'])
+                            stoerung.update(t_s=round(t, 3),
+                                            pose=[round(float(v), 3) for v in pose],
+                                            gefahren_m=round(gefahren, 3),
+                                            v=round(float(welt.velocity[0]), 4),
+                                            abstand_koerper_m=round(kontur_freiraum(
+                                                pose, [box]), 3))
+                        else:
+                            stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
                     elif art == 'notaus':
                         beob.notaus_anfrage.publish(Bool(data=True))
                         stoerung.update(t_s=round(t, 3), gefahren_m=round(gefahren, 3),
@@ -2410,6 +2465,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                         stoerung.update(t_s=round(t, 3), t_ende_s=round(t + stoer['dauer_s'], 3),
                                         gefahren_m=round(gefahren, 3),
                                         v=round(float(welt.velocity[0]), 4))
+            if (art == 'sperre' and stoer.get('entfernen_nach_s') is not None
+                    and stoerung.get('t_s') is not None and stoerung.get('t_entfernt_s') is None
+                    and t - stoerung['t_s'] >= stoer['entfernen_nach_s']):
+                if welt.sperre_entfernen(zustand.get('sperre')):
+                    stoerung['t_entfernt_s'] = round(t, 3)
             if art == 'notaus' and t_ende is not None and stoerung.get('t_loesen_s') is None \
                     and t - t_ende >= stoer['loesen_nach_ende_s']:
                 beob.notaus_anfrage.publish(Bool(data=False))
@@ -2549,7 +2609,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         'phase': None if ende_mission is None else ende_mission[2],
         'meldung': None if ende_mission is None else ende_mission[3],
         'dauer_s': (None if ende_mission is None or ergebnis.get('t_auftrag_s') is None
-                    else round(ende_mission[0] - ergebnis['t_auftrag_s'], 2))}
+                    else round(ende_mission[0] - ergebnis['t_auftrag_s'], 2)),
+        # Umfahren Schritt a: wie oft meldete der mission_manager „Weg versperrt“
+        # (je Warten des Baums eine neue Meldung; bis zum Ende der Mission)
+        'weg_versperrt_meldungen': sorted({
+            str(x[3]) for x in missionen
+            if t_auftrag is not None and x[0] >= t_auftrag
+            and (ende_mission is None or x[0] <= ende_mission[0])
+            and str(x[3] or '').startswith(WEG_VERSPERRT)})}
     ergebnis['bereit'] = messung['bereit']
     ergebnis['kontakt'] = welt.erster_kontakt is not None
     ergebnis['kontakt_schritte'] = welt.kontakt_schritte
@@ -2618,6 +2685,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         bis_null = stoerung.get('t_loesen_s') or stoerung.get('t_ende_s') or beobachtet_bis
         null = befehl_null_ab(cmd, t0, bis_null)
         stoerung['cmd_vel_null_nach_s'] = None if null is None else round(null - t0, 3)
+        if (stoer.get('art') == 'laserpause' and null is not None
+                and stoerung.get('t_ende_s') is not None):
+            # Umfahren Schritt a: Nach dem Halt fährt Amadeus erst wieder, wenn der
+            # Laser zurück ist (der Baum wartet und versucht es dann erneut)
+            stoerung['nicht_null_ohne_laser'] = nicht_null_zwischen(
+                cmd, null + 0.01, stoerung['t_ende_s'])
         letzte = [tt for tt, a, b in cmd if t0 <= tt <= bis_null and not ist_null(a, b)]
         stoerung['letzter_nicht_null_nach_s'] = round(letzte[-1] - t0, 3) if letzte else None
         stoerung['plaene_danach'] = sum(1 for tt in plan_zeiten if tt >= t0)
@@ -2802,6 +2875,7 @@ def kennzahlen(e: dict) -> dict:
           if k not in ('mitte', 'pose', 'weg_bei_anfrage', 'befehl_bei_kontakt')}
     glaette = e.get('fahrt_glaette') or {}
     return {'mission': m.get('endzustand'), 'meldung': m.get('meldung'),
+            'weg_versperrt': len(m.get('weg_versperrt_meldungen') or []),
             'auftrag_bis_ende_s': m.get('dauer_s'), 'strecke_m': e.get('strecke_m'),
             'tempo_mittel_m_s': (e.get('tempo_fahrt') or {}).get('mittel_m_s'),
             'anfahr_ms': (e.get('antrieb') or {}).get('anfahr_ms'),

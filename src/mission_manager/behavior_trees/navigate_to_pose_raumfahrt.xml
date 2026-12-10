@@ -3,9 +3,10 @@
   seit 10.12.2026: Umfahren mit dem Laser, Schritt (a)
   (docs/handkartierung/KONZEPT.md 10.11).
 
-  Jede Sekunde prueft der Baum, ob der Weg noch frei ist (IsPathValid gegen
-  die globale Kostenkarte, die seit diesem Schritt auch den Laser enthaelt),
-  und plant sonst neu, also um ein neues Hindernis herum. Kommt Amadeus
+  Zweimal je Sekunde prueft der Baum, ob der Weg noch frei ist (IsPathValid
+  gegen die globale Kostenkarte, die seit diesem Schritt auch den Laser
+  enthaelt und mit 2 Hz aktualisiert), und plant sonst neu, also um ein
+  neues Hindernis herum. Kommt Amadeus
   trotzdem nicht weiter (kein Weg, Regler haelt vor einem Hindernis, kein
   Fortschritt), wartet er 3 s im Stand und versucht es erneut: Fuer einen
   Menschen, der durch die Tuer geht, reicht das; der Laser raeumt die Zellen,
@@ -25,7 +26,7 @@
   <BehaviorTree ID="MainTree">
     <RecoveryNode number_of_retries="4" name="RaumfahrtMitWarten">
       <PipelineSequence name="FahrenMitNeuplanung">
-        <RateController hz="1.0">
+        <RateController hz="2.0">
           <Fallback>
             <ReactiveSequence>
               <Inverter>

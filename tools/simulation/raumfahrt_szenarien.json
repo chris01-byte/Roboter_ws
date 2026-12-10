@@ -228,7 +228,7 @@
   },
   {
    "id": "hindernis_laserhoehe",
-   "beschreibung": "Wie gleicher_raum; während der Fahrt erscheint 0,7 m voraus auf dem Weg eine hohe Kiste (0,3 x 0,3 m, 1,2 m hoch), die der Laser sieht, die Karte aber nicht kennt.",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt erscheint 0,7 m voraus auf dem Weg eine hohe Kiste (0,3 x 0,3 m, 1,2 m hoch), die der Laser sieht, die Karte aber nicht kennt. Seit Umfahren Schritt a plant Amadeus um sie herum und kommt an (bis 10.12.2026: Halt des Kollisionsmonitors und Abbruch).",
    "start": [
     0.8,
     0.8,
@@ -246,10 +246,14 @@
     }
    },
    "erwartet": {
+    "mission": [
+     "success"
+    ],
     "kein_kontakt": true,
-    "monitor_haelt": true
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4
    },
-   "schwellen": "monitor_haelt: Der Kollisionsmonitor meldet einen Halt („Robot to stop due to StopVorne polygon“), und solange er hält, kommt nach seiner ersten Null kein Befehl ungleich null auf /cmd_vel, obwohl auf /cmd_vel_smoothed noch gefahren wird."
+   "schwellen": "Vor dem ersten Lauf mit dem Umfahren festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Im Labor ist um eine 0,3-m-Kiste genug Platz. Ob dabei der Kollisionsmonitor kurz hält oder der Baum wartet, wird nur festgehalten (monitor_halte, weg_versperrt). Vorher erwartet: kein_kontakt und monitor_haelt (der Halt des Monitors ist weiter mit hindernis_im_haltebereich belegt)."
   },
   {
    "id": "hindernis_im_haltebereich",
@@ -353,17 +357,146 @@
    },
    "erwartet": {
     "mission": [
-     "failed",
-     "canceled"
+     "success"
     ],
     "kein_kontakt": true,
-    "ruhe_nach_ende_s": 10.0,
+    "keine_fahrt_ohne_laser": true,
     "cmd_vel_null_s": 1.25,
     "nachlauf_m": 0.12,
     "waechter_grund": "LiDAR-Scan fehlt"
    },
-   "schwellen": "cmd_vel_null_s 1,25: gemessen 1,10 s (Fahrtor sperrt nach 0,8 s ohne frischen Scan, Wächter nach 0,75 s, dann Rampe des Glätters). nachlauf_m 0,12: gemessen 0,095 bis 0,097 m. waechter_grund: localization_guard meldet „Normalisierter LiDAR-Scan fehlt oder ist veraltet“. Die Stillstandszeit (ab dann weniger als 5 mm Restweg) wird nur festgehalten: Sie hing an der Geschwindigkeitsschwelle (1,43 s bei der Grenze 1,5 s). Die Kriterien belegen die Kette (Fahrtor sperrt ohne frischen Scan, Wächter meldet den Verlust, Nav2 bricht ab), nicht einen einzelnen Haltweg: Fiele einer der redundanten Wege (Fahrtor oder Wächter) aus, bestünde das Szenario ebenso. Beleg für den Weg des Fahrtors: der Einzeltest unter beleg_einzeltest. Die Mission endet über Nav2, bevor die Frist des mission_manager nach dem Verlust des Wiederfindens (localization_loss_grace_s 0,8 s) abläuft: Festgehalten werden die Ursache in Nav2 (stoerung.nav2_ursache, im Endlauf vom 08.12.2026 der Regler mit „Unable to transform robot pose into global plan's frame“, map -> odom veraltet), die Meldung der Mission (stoerung.mission_meldung, „Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).“) und die Frist (stoerung.frist_mission_manager_nach_s). kein_wiederanlauf ist eine Regressionsprüfung: Beim Wiederkommen des Lasers ist die Mission schon beendet.",
+   "schwellen": "cmd_vel_null_s 1,25: gemessen 1,10 s (Fahrtor sperrt nach 0,8 s ohne frischen Scan, Wächter nach 0,75 s, dann Rampe des Glätters). nachlauf_m 0,12: gemessen 0,095 bis 0,097 m. waechter_grund: localization_guard meldet „Normalisierter LiDAR-Scan fehlt oder ist veraltet“. Die Stillstandszeit (ab dann weniger als 5 mm Restweg) wird nur festgehalten: Sie hing an der Geschwindigkeitsschwelle (1,43 s bei der Grenze 1,5 s). Die Kriterien belegen die Kette (Fahrtor sperrt ohne frischen Scan, Wächter meldet den Verlust, Nav2 bricht ab), nicht einen einzelnen Haltweg: Fiele einer der redundanten Wege (Fahrtor oder Wächter) aus, bestünde das Szenario ebenso. Beleg für den Weg des Fahrtors: der Einzeltest unter beleg_einzeltest. Die Mission endet über Nav2, bevor die Frist des mission_manager nach dem Verlust des Wiederfindens (localization_loss_grace_s 0,8 s) abläuft: Festgehalten werden die Ursache in Nav2 (stoerung.nav2_ursache, im Endlauf vom 08.12.2026 der Regler mit „Unable to transform robot pose into global plan's frame“, map -> odom veraltet), die Meldung der Mission (stoerung.mission_meldung, „Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).“) und die Frist (stoerung.frist_mission_manager_nach_s). kein_wiederanlauf ist eine Regressionsprüfung: Beim Wiederkommen des Lasers ist die Mission schon beendet. NACHTRAG 10.12.2026 (Umfahren Schritt a, vor dem ersten Lauf damit): Bis dahin endete die Mission über Nav2 (Regler ohne map -> odom, Baum ohne Recovery) und der Lauf prüfte, dass danach nichts von selbst wieder anlief (kein_wiederanlauf, mission failed oder canceled). Der neue Baum wartet nach dem Abbruch des Reglers 3 s im Stand und versucht es erneut; ist der Laser dann zurück, fährt Amadeus weiter, wie in der Selbstheilung („sensorluecke: anhalten, warten, weiterfahren“). Erwartet jetzt: Halt wie bisher (cmd_vel_null_s, nachlauf_m, waechter_grund), solange der Laser fehlt kein Befehl ungleich null auf /cmd_vel nach der ersten Null (keine_fahrt_ohne_laser), danach Ankunft ohne Kontakt (mission success).",
    "beleg_einzeltest": "src/robot_navigation/test/test_raumfahrt_ohne_nahbereich_tor.py::test_laser_loss_during_room_drive_stops_on_next_tick_and_status"
+  },
+  {
+   "id": "weg_versperrt",
+   "beschreibung": "Wie gleicher_raum; nach 0,3 m Fahrt steht quer durch das Labor eine Wand aus Kartons in Laserhöhe (y 1,55 bis 1,65 m, von Wand zu Wand), die nicht in der Karte steht; nördlich davon liegt das Fahrziel. Es gibt keinen Weg: Amadeus wartet im Stand, plant neu und gibt nach fünf Versuchen auf.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "sperre",
+    "rechteck": [
+     0.01,
+     3.19,
+     1.55,
+     1.65
+    ],
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "failed"
+    ],
+    "kein_kontakt": true,
+    "weg_versperrt_gemeldet": true,
+    "meldung_beginnt": "Weg versperrt: Amadeus kam nach"
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Die Sperre läuft durch die Labortür (y 0,9 bis 1,7 m), oberhalb bleiben dort 5 cm: kein Umweg über den Flur. NavFn (tolerance 0,3 m) findet keinen Ersatzpunkt: Südlich der Sperre liegt jeder befahrbare Punkt mindestens 0,73 m vom Ziel. Erwartet: Mission failed, die Endmeldung des mission_manager beginnt mit „Weg versperrt: Amadeus kam nach“ (room_blocked_failure), unterwegs mindestens eine Meldung „Weg versperrt (N. Mal)“, kein Kontakt."
+  },
+  {
+   "id": "sperre_geht_weg",
+   "beschreibung": "Wie weg_versperrt, aber die Sperre verschwindet 8 s nach dem Erscheinen wieder (etwa ein Mensch, der im Weg stand). Amadeus wartet, plant neu und fährt dann ans Ziel.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "sperre",
+    "rechteck": [
+     0.01,
+     3.19,
+     1.55,
+     1.65
+    ],
+    "entfernen_nach_s": 8.0,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "weg_versperrt_gemeldet": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. 8 s: länger als ein Versuch mit Warten (Planer scheitert sofort, 3 s Warten), kürzer als alle fünf zusammen (mindestens 15 s), also mindestens ein Warten. Der Laser räumt die Zellen der Sperre bis 3 m (raytrace_max_range), sobald er hindurchsieht. Erwartet: Ankunft ohne Kontakt nach mindestens einer Meldung „Weg versperrt“."
+  },
+  {
+   "id": "wohnzimmer",
+   "beschreibung": "Start im Labor, Fahrziel im Wohnzimmer: durch die Labortür (0,80 m), den Flur und die Wohnzimmertür (0,80 m), ohne Störung. Vergleich für flur_engstelle und Gegenstück zur echten Fahrt durch die Labortür in K-6d.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Wohnzimmer",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     3.45,
+     4.25,
+     4.5,
+     4.55
+    ]
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. durch_tuer: die Wohnzimmertür (base_link je in der Öffnung). Zwei 0,80-m-Türen: Am Roboter ging die 78-cm-Labortür in K-6d ohne Berührung."
+  },
+  {
+   "id": "flur_engstelle",
+   "beschreibung": "Wie wohnzimmer; im Flur hängen an der Ostwand Jacken in Laserhöhe, die nicht in der Karte stehen (x 4,05 bis 4,45 m, y 2,0 bis 2,6 m; 40 cm tief). Daneben bleiben 0,80 m frei. Wie die Garderobe in K-6d, aber mit Platz zum Vorbeifahren: Amadeus sieht die Jacken erst im Flur und plant um sie herum.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Wohnzimmer",
+   "stoerung": {
+    "art": "sperre",
+    "rechteck": [
+     4.05,
+     4.45,
+     2.0,
+     2.6
+    ],
+    "ausloeser": {
+     "gefahren_m": 0.0,
+     "mindest_v": 0.0
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     3.45,
+     4.25,
+     4.5,
+     4.55
+    ]
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Die Jacken erscheinen mit dem Auftrag (nicht beim Wiederfinden) und liegen vom Start aus außer Sicht. Der Planer legt den Weg sonst in die Flurmitte (x etwa 3,85 m, 0,20 m neben den Jacken, innerhalb robot_radius 0,28 m der globalen Kostenkarte); er muss also neu planen. Frei bleiben x 3,25 bis 4,05 m: mit 0,28 m Abstand zu beiden Seiten ein Streifen von 0,24 m. Ob der Baum dabei wartet, wird nur festgehalten."
   },
   {
    "id": "durch_tuer_rueckweg",
@@ -474,5 +607,6 @@
  ],
  "nachgeschaerft": "2026-12-08 nach der unabhängigen Gegenprüfung, vor dem Endlauf: Vorbedingungen getrennt von Ergebniskriterien; neue Kriterien (Knoten vor dem Abbau beendet, Lifecycle nach der Fahrt, Schutzknoten im Graphen, Halt des Kollisionsmonitors, Null nach NOT-AUS (Kette), Grund des Wächters, eingeschobene Nullen); neues Szenario hindernis_im_haltebereich; laserausfall nach Nullzeit und Nachlauf statt Stillstandszeit; notaus Nachlauf 0,05 m statt 0,10 m; durch_tuer und durch_tuer_rueckweg als bekannte Produktgrenze. Die Grenzen für notaus und laserausfall stammen aus den gemessenen Werten der Läufe vom 08.12.2026 mit Spielraum (je Szenario unter „schwellen“ begründet); die für hindernis_im_haltebereich aus Takt und Bremsrampe, vor dem ersten Lauf.",
  "nachgeschaerft_vor_k6c": "2026-12-08 nach der Nachprüfung des Endlaufs (Stand 84fd524), vor K-6c: Das NOT-AUS-Kriterium von notaus ist als Kette beschrieben (Null durch Fahrtor oder Auftragsabbruch); neues Analyseszenario notaus_nur_tor, in dem nur das Fahrtor halten kann (zweite Simulationsabweichung, nur dort); hindernis_im_haltebereich Nachlauf 0,04 m statt 0,05 m, kein_kontakt dort kein Beleg für den Monitor (kein_beleg); laserausfall als Kette beschrieben, Ursache in Nav2 und Meldung der Mission festgehalten; die Vorbedingung installiert_wie_src prüft auch die Module, die die Knoten wirklich laden; Regressionsprüfungen in ergebnis.json markiert (einordnung).",
- "nachgeschaerft_antrieb": "2026-12-10 nach K-6c (Kriechtempo mit 2000 ms, von der Simulation nicht gezeigt): welt.antrieb ist das gemessene Modell des ESS23-RS (ess23_at1b, Regel aus AT-1b wie tools/kartierung/antriebsmodell.py) mit 100 ms Anfahrzeit wie am Roboter seit 3a58f16, statt der Verzögerung tau_auf_s 1,3 s / tau_ab_s 0,15 s. gleicher_raum prüft zusätzlich das mittlere Tempo (tempo_mittel_m_s); neues Analyseszenario gleicher_raum_2000ms bildet K-6c nach. Die Grenzen von notaus, notaus_nur_tor, hindernis_im_haltebereich und laserausfall (Nachlauf, Nullzeit) stammen aus Läufen und Rechnungen mit dem Verzögerungsmodell und sind NICHT neu festgelegt; ob sie mit dem gemessenen Modell halten, zeigt erst ein neuer Gesamtlauf (README_RAUMFAHRT.md, Abschnitt Antriebsmodell). Danach (10.12.2026, nach den ersten beiden geschlossenen Läufen, vor dem Gesamtlauf): Bremsregel als Annahme aus K-6c übernommen (modell ess23_at1b_bremsen_k6c); alle Grenzen und Erwartungen bleiben, wie sie vor dem ersten Lauf festgelegt waren."
+ "nachgeschaerft_antrieb": "2026-12-10 nach K-6c (Kriechtempo mit 2000 ms, von der Simulation nicht gezeigt): welt.antrieb ist das gemessene Modell des ESS23-RS (ess23_at1b, Regel aus AT-1b wie tools/kartierung/antriebsmodell.py) mit 100 ms Anfahrzeit wie am Roboter seit 3a58f16, statt der Verzögerung tau_auf_s 1,3 s / tau_ab_s 0,15 s. gleicher_raum prüft zusätzlich das mittlere Tempo (tempo_mittel_m_s); neues Analyseszenario gleicher_raum_2000ms bildet K-6c nach. Die Grenzen von notaus, notaus_nur_tor, hindernis_im_haltebereich und laserausfall (Nachlauf, Nullzeit) stammen aus Läufen und Rechnungen mit dem Verzögerungsmodell und sind NICHT neu festgelegt; ob sie mit dem gemessenen Modell halten, zeigt erst ein neuer Gesamtlauf (README_RAUMFAHRT.md, Abschnitt Antriebsmodell). Danach (10.12.2026, nach den ersten beiden geschlossenen Läufen, vor dem Gesamtlauf): Bremsregel als Annahme aus K-6c übernommen (modell ess23_at1b_bremsen_k6c); alle Grenzen und Erwartungen bleiben, wie sie vor dem ersten Lauf festgelegt waren.",
+ "nachgeschaerft_umfahren": "10.12.2026 vor dem ersten Lauf mit Umfahren Schritt a (KONZEPT 10.11): hindernis_laserhoehe erwartet jetzt die Ankunft (vorher Halt des Monitors); laserausfall erwartet Weiterfahrt nach dem Wiederkommen des Lasers statt kein_wiederanlauf (neu keine_fahrt_ohne_laser); neu weg_versperrt, sperre_geht_weg, wohnzimmer, flur_engstelle. Begründung je Szenario unter schwellen."
 }

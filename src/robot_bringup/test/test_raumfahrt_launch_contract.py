@@ -18,6 +18,7 @@ Prozessangaben (Namensraum, ROS-Argumente, Präfix, Neustart, Umgebung,
 SIGTERM-Frist). Einzige gewollte Abweichung der Basis: Radsensoren bzw.
 Antrieb starten nach 24 s statt 15 s (getrennt geprüft).
 """
+import copy
 import dataclasses
 from dataclasses import dataclass, field
 import importlib.util
@@ -669,9 +670,10 @@ def test_baum_plant_neu_und_wartet_nur_im_stand():
     fahren, warten = list(oben)
     assert fahren.tag == 'PipelineSequence' and warten.tag == 'Wait'
     assert 0 < float(warten.get('wait_duration')) <= 5
-    # Neuplanung höchstens einmal je Sekunde, nur bei ungültigem Weg
+    # Weg zweimal je Sekunde prüfen (wie die globale Kostenkarte, 2 Hz);
+    # neu geplant wird nur bei ungültigem Weg
     takt = fahren.find('RateController')
-    assert float(takt.get('hz')) == 1.0
+    assert float(takt.get('hz')) == 2.0
     assert takt.find('Fallback/ReactiveSequence/IsPathValid') is not None
     assert takt.find('Fallback/ComputePathToPose').get('planner_id') == 'GridBased'
     assert fahren.find('FollowPath').get('controller_id') == 'FollowPath'
@@ -718,8 +720,14 @@ def test_ueberlage_nur_die_ebenen_der_kostenkarten():
             'plugins': ['lidar_layer', 'inflation_layer'],
             'lidar_layer': lidar}}},
         'global_costmap': {'global_costmap': {'ros__parameters': {
+            'update_frequency': 2.0,
             'plugins': ['static_layer', 'lidar_layer', 'inflation_layer'],
             'lidar_layer': dict(lidar, footprint_clearing_enabled=True)}}},
+        # Umfahren Schritt a: Frist ohne Fortschritt 10 s statt 30 s, Berührung
+        # 2,5 s statt 1,0 s voraus erkennen
+        'controller_server': {'ros__parameters': {
+            'progress_checker': {'movement_time_allowance': 10.0},
+            'FollowPath': {'max_allowed_time_to_collision_up_to_carrot': 2.5}}},
     }
 
 
@@ -747,10 +755,27 @@ def test_ueberlage_auf_dem_realprofil():
     assert glob['lidar_layer']['footprint_clearing_enabled'] is True
     assert glob['lidar_layer']['lidar'] == lokal['lidar_layer']['lidar']
     assert "default_value='0.660'" in STL27L.read_text(encoding='utf-8')
-    # Unverändert aus dem Realprofil: Tempo, keine Rückwärtsfahrt, Polsterung
-    for schluessel in ('velocity_smoother', 'controller_server', 'planner_server',
+    # Unverändert aus dem Realprofil: Tempo, keine Rückwärtsfahrt, Polsterung;
+    # im Regler nur die Frist ohne Fortschritt (10 s statt 30 s, Umfahren a)
+    for schluessel in ('velocity_smoother', 'planner_server',
                        'behavior_server', 'bt_navigator', 'amcl'):
         assert gemischt[schluessel] == real[schluessel], schluessel
+    regler = copy.deepcopy(gemischt['controller_server'])
+    pruefer = regler['ros__parameters']['progress_checker']
+    assert real['controller_server']['ros__parameters']['progress_checker'][
+        'movement_time_allowance'] == 30.0
+    assert pruefer['movement_time_allowance'] == 10.0
+    pruefer['movement_time_allowance'] = 30.0
+    rpp = regler['ros__parameters']['FollowPath']
+    # Im Realprofil nicht gesetzt: Vorgabe von RPP (Humble 1.1.20) 1,0 s
+    assert 'max_allowed_time_to_collision_up_to_carrot' not in real['controller_server'][
+        'ros__parameters']['FollowPath']
+    assert rpp.pop('max_allowed_time_to_collision_up_to_carrot') == 2.5
+    assert regler == real['controller_server']
+    # Globale Kostenkarte: 2 Hz statt 1 Hz
+    assert real['global_costmap']['global_costmap']['ros__parameters'][
+        'update_frequency'] == 1.0
+    assert glob['update_frequency'] == 2.0
     assert gemischt['velocity_smoother']['ros__parameters']['min_velocity'][0] == 0.0
     assert gemischt['velocity_smoother']['ros__parameters']['max_velocity'][0] == 0.12
     assert gemischt['controller_server']['ros__parameters']['FollowPath'][

@@ -73,7 +73,9 @@ def _stopvorne():
 def test_manifest_hat_alle_szenarien_mit_erwartung(manifest):
     ids = [s['id'] for s in manifest['szenarien'] if not s.get('zusatz')]
     assert ids == ['gleicher_raum', 'durch_tuer', 'hindernis_laserhoehe',
-                   'hindernis_im_haltebereich', 'niedriges_hindernis', 'notaus', 'laserausfall']
+                   'hindernis_im_haltebereich', 'niedriges_hindernis', 'notaus', 'laserausfall',
+                   # Umfahren Schritt a (KONZEPT 10.11, 10.12.2026)
+                   'weg_versperrt', 'sperre_geht_weg', 'wohnzimmer', 'flur_engstelle']
     # Zusätze dienen nur der Analyse und sind als solche markiert
     assert all(s['id'] not in ids for s in manifest['szenarien'] if s.get('zusatz'))
     for s in manifest['szenarien']:
@@ -92,12 +94,30 @@ def test_manifest_hat_alle_szenarien_mit_erwartung(manifest):
 def test_manifest_schwellen_der_nachschaerfung(manifest):
     e = {s['id']: s['erwartet'] for s in manifest['szenarien']}
     assert e['gleicher_raum']['keine_eingeschobenen_nullen'] is True
-    assert e['hindernis_laserhoehe'] == {'kein_kontakt': True, 'monitor_haelt': True}
+    # Seit Umfahren Schritt a: Amadeus plant um die Kiste herum und kommt an
+    assert e['hindernis_laserhoehe'] == {'mission': ['success'], 'kein_kontakt': True,
+                                         'ziel_xy_m': 0.15, 'ziel_gier_rad': 0.4}
     # 0,04 m: ohne Kollisionsmonitor (Halt nur durch den Regler) liefe Amadeus etwa 0,051 m nach
     assert e['hindernis_im_haltebereich'] == {'kein_kontakt': True, 'monitor_haelt': True,
                                               'cmd_vel_null_s': 0.15, 'nachlauf_m': 0.04}
     assert e['notaus']['nachlauf_m'] == 0.05 and e['notaus']['tor_null_nach_estop_s'] == 0.06
     assert 'stillstand_s' not in e['laserausfall']
+    # Seit Umfahren Schritt a: weiter erst, wenn der Laser zurück ist, dann Ankunft
+    assert e['laserausfall']['mission'] == ['success']
+    assert e['laserausfall']['keine_fahrt_ohne_laser'] is True
+    assert 'ruhe_nach_ende_s' not in e['laserausfall']
+    assert e['weg_versperrt'] == {'mission': ['failed'], 'kein_kontakt': True,
+                                  'weg_versperrt_gemeldet': True,
+                                  'meldung_beginnt': 'Weg versperrt: Amadeus kam nach'}
+    assert e['sperre_geht_weg']['mission'] == ['success']
+    assert e['sperre_geht_weg']['weg_versperrt_gemeldet'] is True
+    for sid in ('wohnzimmer', 'flur_engstelle'):
+        assert e[sid]['mission'] == ['success'] and e[sid]['kein_kontakt'] is True
+    # Meldung wortgleich mit dem mission_manager (room_blocked_failure)
+    knoten = (REPO / 'src' / 'mission_manager' / 'mission_manager'
+              / 'mission_manager_node.py').read_text(encoding='utf-8')
+    assert "f'Weg versperrt: Amadeus kam nach {count}-mal Warten und '" in knoten
+    assert "return (f'Weg versperrt ({count}. Mal): Amadeus wartet kurz '" in knoten
     assert (e['laserausfall']['cmd_vel_null_s'], e['laserausfall']['nachlauf_m']) == (1.25, 0.12)
     assert e['laserausfall']['waechter_grund'] in \
         'Normalisierter LiDAR-Scan fehlt oder ist veraltet'   # Text des localization_guard
@@ -703,6 +723,25 @@ def test_niedrige_kiste_sieht_der_laser_nicht_die_hohe_schon(manifest):
     assert np.isnan(r[maske]).all() and not np.isnan(r[~maske]).any()
 
 
+def test_sperre_sieht_der_laser_und_sie_geht_wieder_weg(manifest):
+    """Umfahren Schritt a: Sperre setzen und entfernen (nur sie, nach Identität)."""
+    welt = rs.welt_bauen(manifest, [0.8, 0.8, 0.0])
+    feste = len(welt.obstacles)
+    _, vorher = welt.scan(720, True)
+    box = welt.sperre([0.01, 3.19, 1.55, 1.65])
+    _, mit = welt.scan(720, True)
+    assert np.nanmin(mit) < np.nanmin(vorher) or np.nansum(mit) < np.nansum(vorher)
+    assert welt.art_naechstes() in ('sperre', 'wand_oder_moebel')
+    assert len(welt.obstacles) == feste + 1 and len(welt.sperren) == 1
+    andere = rs.rectangle(0.01, 3.19, 1.55, 1.65)                  # gleich, aber nicht dieselbe
+    assert welt.sperre_entfernen(andere) is False
+    assert welt.sperre_entfernen(box) is True
+    assert len(welt.obstacles) == feste and welt.sperren == []
+    _, nachher = welt.scan(720, True)
+    assert np.allclose(np.nan_to_num(vorher, posinf=99.), np.nan_to_num(nachher, posinf=99.))
+    assert welt.sperre_entfernen(box) is False                      # nur einmal
+
+
 def test_punkt_auf_pfad_und_linie():
     pfad = [(0., 0.), (1., 0.), (1., 1.)]
     assert rs.punkt_auf_pfad(pfad, (0.1, 0.05), 0.5) == pytest.approx((0.6, 0.0), abs=1e-9)
@@ -1070,31 +1109,62 @@ def test_bewerte_nach_manifest(manifest):
         assert not ok and not k[kriterium], schluessel
     f = rs.szenario_holen(manifest, 'laserausfall')
     laser = _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.55,
-                    mission={'endzustand': 'failed'},
+                    mission={'endzustand': 'success'},
                     stoerung={'t_s': 30.0, 'cmd_vel_null_nach_s': 1.10, 'nachlauf_m': 0.097,
                               'stillstand_nach_s': 1.6, 'waechter': {'gemeldet': True},
-                              'ruhe_beobachtet_s': 10.0, 'nicht_null_nach_ende': 0,
-                              'neue_mission_nach_ende': False})
+                              'nicht_null_ohne_laser': 0})
     ok, k, _ = rs.bewerte(f, laser)
     assert ok and 'stillstand_rechtzeitig' not in k          # Stillstand nur festgehalten
-    for schluessel, wert in (('neue_mission_nach_ende', True), ('cmd_vel_null_nach_s', 1.3),
+    assert 'kein_wiederanlauf' not in k                        # seit Umfahren Schritt a
+    for schluessel, wert in (('nicht_null_ohne_laser', 1), ('nicht_null_ohne_laser', None),
+                             ('cmd_vel_null_nach_s', 1.3),
                              ('nachlauf_m', 0.13), ('waechter', {'gemeldet': False})):
         anders = json.loads(json.dumps(laser))
         anders['stoerung'][schluessel] = wert
         assert not rs.bewerte(f, anders)[0], schluessel
+    assert not rs.bewerte(f, dict(laser, mission={'endzustand': 'failed'}))[0]
+
+
+def test_bewerte_weg_versperrt_und_sperre_geht_weg(manifest):
+    """Umfahren Schritt a: Endmeldung und Meldungen unterwegs des mission_manager."""
+    w = rs.szenario_holen(manifest, 'weg_versperrt')
+    ende = ('Weg versperrt: Amadeus kam nach 5-mal Warten und Neuplanen nicht zum Raumziel '
+            '(Action-Status 6). Hindernis wegraeumen oder ein anderes Fahrziel waehlen.')
+    unterwegs = ['Weg versperrt (1. Mal): Amadeus wartet kurz und plant neu.']
+    m = _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.4,
+                mission={'endzustand': 'failed', 'meldung': ende,
+                         'weg_versperrt_meldungen': unterwegs},
+                stoerung={'t_s': 30.0})
+    ok, k, _ = rs.bewerte(w, m)
+    assert ok and k['weg_versperrt_gemeldet'] and k['meldung_am_ende']
+    alt = dict(m, mission={'endzustand': 'failed',
+                           'meldung': 'Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).',
+                           'weg_versperrt_meldungen': []})
+    ok, k, _ = rs.bewerte(w, alt)
+    assert not ok and not k['weg_versperrt_gemeldet'] and not k['meldung_am_ende']
+    g = rs.szenario_holen(manifest, 'sperre_geht_weg')
+    weiter = _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.4,
+                     ziel={'xy_m': 0.1, 'gier_rad': 0.2},
+                     mission={'endzustand': 'success', 'meldung': 'Raumziel erreicht.',
+                              'weg_versperrt_meldungen': unterwegs},
+                     stoerung={'t_s': 30.0, 't_entfernt_s': 38.0})
+    assert rs.bewerte(g, weiter)[0]
+    assert not rs.bewerte(g, dict(weiter, mission=dict(weiter['mission'],
+                                                         weg_versperrt_meldungen=[])))[0]
 
 
 def test_bewerte_hindernisse_mit_halt_des_monitors(manifest):
+    # hindernis_laserhoehe: seit Umfahren Schritt a Ankunft um die Kiste herum;
+    # ob der Monitor dabei hält, zählt nicht mehr
     h = rs.szenario_holen(manifest, 'hindernis_laserhoehe')
     m = _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.109,
-                stoerung={'t_s': 34.3, 'monitor_halt_nach_s': 2.258,
-                          'monitor_haelt': {'durchgelassen': 0, 'geglaettet_nicht_null': 3}})
+                mission={'endzustand': 'success'}, ziel={'xy_m': 0.1, 'gier_rad': 0.2},
+                stoerung={'t_s': 34.3, 'monitor_halt_nach_s': None})
     ok, k, v = rs.bewerte(h, m)
     assert ok and k['kein_kontakt'] and 'kein_kontakt' not in v      # 0,109 m: echtes Kriterium
-    for stoerung in ({'t_s': 34.3, 'monitor_halt_nach_s': None},
-                     {'t_s': 34.3, 'monitor_halt_nach_s': 2.2,
-                      'monitor_haelt': {'durchgelassen': 1}}):
-        assert not rs.bewerte(h, dict(m, stoerung=stoerung))[0]
+    assert 'monitor_hat_gehalten' not in k
+    assert not rs.bewerte(h, dict(m, mission={'endzustand': 'failed'}))[0]
+    assert not rs.bewerte(h, dict(m, kontakt=True))[0]
     n = rs.szenario_holen(manifest, 'hindernis_im_haltebereich')
     nah = _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.05,
                   stoerung={'t_s': 34.3, 'monitor_halt_nach_s': 0.08, 'cmd_vel_null_nach_s': 0.09,
@@ -1178,8 +1248,10 @@ def test_einordnung_regressionspruefungen_und_kein_beleg(manifest):
         'regressionspruefungen': ['kein_prozessabsturz', 'ruhe_nach_loesen'], 'kein_beleg': {}}
     laser = rs.szenario_holen(manifest, 'laserausfall')
     _, k, _ = rs.bewerte(laser, _gesund(stoerung={'t_s': 30.0}, mission={}))
-    assert rs.einordnung(laser, k)['regressionspruefungen'] == ['kein_prozessabsturz',
-                                                                'kein_wiederanlauf']
+    # seit Umfahren Schritt a fährt Amadeus nach dem Laserausfall weiter (kein
+    # kein_wiederanlauf mehr); belegt wird keine_fahrt_ohne_laser
+    assert rs.einordnung(laser, k)['regressionspruefungen'] == ['kein_prozessabsturz']
+    assert 'keine_fahrt_ohne_laser' in k
     # hindernis_im_haltebereich: kein_kontakt belegt den Kollisionsmonitor nicht
     halte = rs.szenario_holen(manifest, 'hindernis_im_haltebereich')
     _, k, _ = rs.bewerte(halte, _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.057,
