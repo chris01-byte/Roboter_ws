@@ -14,8 +14,9 @@
 #        (/odom); wie slam_lidar_hwt601.launch.py, aber ohne slam_toolbox;
 #    raumfahrt_kern.launch.py   „Karte ansehen“ mit der Fassung (App-
 #        Verbindung im app_modus raumfahrt), Wiederfinden (AMCL,
-#        localization_guard, global_scan_localizer), Nav2 ohne Recovery,
-#        Kollisionsmonitor nur mit dem Laser, Fahrtor, safety_monitor
+#        localization_guard, global_scan_localizer), Nav2 mit Neuplanung
+#        um neue Hindernisse und Warten im Stand (ohne Dreh- oder
+#        Rueckwaerts-Recovery), Kollisionsmonitor nur mit dem Laser, Fahrtor, safety_monitor
 #        (NOT-AUS der App) und mission_manager (go_to_room echt; ein NOT-AUS
 #        beendet die Raumfahrt).
 #

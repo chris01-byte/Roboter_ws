@@ -603,6 +603,23 @@ TOR_SOLL = {
 }
 TOR_PARAMETER = tuple(TOR_SOLL) + ('hwt601_active_drive',)
 
+# Umfahren Schritt a (docs/handkartierung/KONZEPT.md 10.11, 10.12.2026): Der
+# Planer sieht den Laser (lidar_layer in der globalen Kostenkarte), und der
+# Baum der Raumfahrt plant neu und wartet im Stand. Beides steht in src/ seit
+# dem Umfahren; ein Release davor startet den Baum ohne Recovery und plant
+# nur auf der Karte. Gelesen mit get_parameters an bt_navigator,
+# mission_manager und der globalen Kostenkarte; die Ebenenliste allein, weil
+# ein nicht deklarierter Name (lidar_layer.* auf altem Stand) sonst die ganze
+# Antwort leert.
+UMFAHREN_BAUM = 'navigate_to_pose_raumfahrt.xml'
+NAVIGATOR = 'bt_navigator'
+NAVIGATOR_PARAMETER = ('default_nav_to_pose_bt_xml',)
+AUFTRAGSDIENST = 'mission_manager'
+AUFTRAG_PARAMETER = ('go_to_room_behavior_tree',)
+GLOBALE_KOSTENKARTE = 'global_costmap/global_costmap'
+GLOBAL_EBENEN = ('plugins',)
+GLOBAL_LASER = ('lidar_layer.observation_sources', 'lidar_layer.lidar.topic')
+
 # Simulationszeit: Am Roboter sendet niemand /clock. Mit use_sim_time true
 # stünde die Uhr eines Knotens (ROS-Zeit 0), Fristen gegen diese Uhr liefen nie
 # ab: velocity_smoother (velocity_timeout), collision_monitor (Alter der
@@ -2894,6 +2911,47 @@ def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
                        + ', '.join(abweichend))
 
 
+def _umfahren(b: dict, zeilen: list, gruende: list) -> None:
+    """Umfahren Schritt a: Baum der Raumfahrt und Laser in der globalen Kostenkarte.
+
+    ``b``: navigator_parameter, auftrag_parameter, global_ebenen und
+    global_laser (je {Name: Wert} oder None, wenn nicht lesbar).
+    """
+    nav, auftrag = b.get('navigator_parameter'), b.get('auftrag_parameter')
+    ebenen_p, laser = b.get('global_ebenen'), b.get('global_laser')
+    fehlt = [name for name, wert in ((NAVIGATOR, nav), (AUFTRAGSDIENST, auftrag),
+                                     ('globale Kostenkarte', ebenen_p))
+             if not isinstance(wert, dict)]
+    if fehlt:
+        zeilen.append('Umfahren: Einstellung nicht lesbar (' + ', '.join(fehlt) + ')')
+        gruende.append('Einstellung für das Umfahren nicht lesbar (' + ', '.join(fehlt) + ')')
+        return
+    abweichend = []
+    for wer, pfad in ((NAVIGATOR, nav.get('default_nav_to_pose_bt_xml')),
+                      (AUFTRAGSDIENST, auftrag.get('go_to_room_behavior_tree'))):
+        name = os.path.basename(str(pfad or '')) or 'keinen'
+        if name != UMFAHREN_BAUM:
+            abweichend.append(f'{wer} nutzt den Baum {name} statt {UMFAHREN_BAUM}')
+    ebenen = ebenen_p.get('plugins')
+    if not isinstance(ebenen, list) or 'lidar_layer' not in ebenen:
+        text = ', '.join(ebenen) if isinstance(ebenen, list) else 'unbekannt'
+        abweichend.append(f'globale Kostenkarte ohne Laser (Ebenen: {text})')
+    elif not isinstance(laser, dict):
+        abweichend.append('Laser der globalen Kostenkarte nicht lesbar')
+    elif (laser.get('lidar_layer.observation_sources') != 'lidar'
+          or laser.get('lidar_layer.lidar.topic') != '/scan_normiert'):
+        abweichend.append('Laser der globalen Kostenkarte anders eingestellt (Quelle '
+                          f"{laser.get('lidar_layer.observation_sources')}, Thema "
+                          f"{laser.get('lidar_layer.lidar.topic')} statt lidar, /scan_normiert)")
+    if abweichend:
+        zeilen.append('Umfahren: NICHT wie vorgesehen – ' + '; '.join(abweichend))
+        gruende.append('Umfahren nicht wie vorgesehen (Stand vor Umfahren Schritt a? '
+                       'neu bauen): ' + '; '.join(abweichend))
+    else:
+        zeilen.append('Umfahren: Planer sieht den Laser, Baum mit Neuplanen und Warten '
+                      f'({UMFAHREN_BAUM}) – wie vorgesehen')
+
+
 def _simzeit(b: dict, zeilen: list, gruende: list) -> None:
     """use_sim_time je Knoten in SIMZEIT_KNOTEN (Kopf SIMZEIT).
 
@@ -3007,6 +3065,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     Starts mit Glätter, Wiederfinden, Kostenkarte und Anfahrverhalten des
     Antriebs; glaetter_protokoll),
     tor_parameter, simzeit ({Knoten: use_sim_time}; simzeit_auswerten), app_parameter,
+    navigator_parameter, auftrag_parameter, global_ebenen, global_laser (_umfahren),
     app_soll und app_soll_lesen (Themen, Fehler), fussabdruck (Polygon,
     Fehler), scan/scan_alter_s, laser_tf/laser_tf_fehler,
     mission/mission_alter_s.
@@ -3049,6 +3108,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     _tor(b, antrieb, zeilen, gruende)
     _simzeit(b, zeilen, gruende)
     _nav2(b, zeilen, gruende)
+    _umfahren(b, zeilen, gruende)
     _mission(b, gebunden, zeilen, gruende)
     zeilen.extend(hinweise)
     if gruende:
@@ -3418,6 +3478,18 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                                               parameter_anfrage(TOR_PARAMETER))
             anfragen[('parameter', 'app')] = (GetParameters, f'/{APP_KNOTEN}/get_parameters',
                                               parameter_anfrage(APP_PARAMETER))
+            anfragen[('parameter', NAVIGATOR)] = (
+                GetParameters, f'/{NAVIGATOR}/get_parameters',
+                parameter_anfrage(NAVIGATOR_PARAMETER))
+            anfragen[('parameter', AUFTRAGSDIENST)] = (
+                GetParameters, f'/{AUFTRAGSDIENST}/get_parameters',
+                parameter_anfrage(AUFTRAG_PARAMETER))
+            anfragen[('parameter', 'global_ebenen')] = (
+                GetParameters, f'/{GLOBALE_KOSTENKARTE}/get_parameters',
+                parameter_anfrage(GLOBAL_EBENEN))
+            anfragen[('parameter', 'global_laser')] = (
+                GetParameters, f'/{GLOBALE_KOSTENKARTE}/get_parameters',
+                parameter_anfrage(GLOBAL_LASER))
             for name in SIMZEIT_KNOTEN:
                 anfragen[('simzeit', name)] = (GetParameters, f'/{name}/get_parameters',
                                                parameter_anfrage([SIMZEIT]))
@@ -3479,6 +3551,14 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                     else set(antworten[('simzeit_namen', name)].result.names))
                     for name in SIMZEIT_KNOTEN if ('simzeit', name) in antworten},
                 'app_parameter': _parameter(APP_PARAMETER, antworten.get(('parameter', 'app'))),
+                'navigator_parameter': _parameter(
+                    NAVIGATOR_PARAMETER, antworten.get(('parameter', NAVIGATOR))),
+                'auftrag_parameter': _parameter(
+                    AUFTRAG_PARAMETER, antworten.get(('parameter', AUFTRAGSDIENST))),
+                'global_ebenen': _parameter(
+                    GLOBAL_EBENEN, antworten.get(('parameter', 'global_ebenen'))),
+                'global_laser': _parameter(
+                    GLOBAL_LASER, antworten.get(('parameter', 'global_laser'))),
                 'app_soll': app_sendeliste(),
                 'app_soll_lesen': app_leseliste(),
                 'fussabdruck': fussabdruck_aus_profil(nav2_profil()),

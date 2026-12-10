@@ -47,6 +47,11 @@ for pfad in (HIER, REPO / 'src' / 'amadeus_map_identity', REPO / 'src' / 'robot_
 import raumfahrt_pruefen as rp  # noqa: E402
 
 FP = 'ab' * 32
+# Wie am Jetson installiert (Pfad nur zur Anschauung; geprüft wird der Dateiname)
+BAUM_RAUMFAHRT = ('/home/amadeus/.local/share/amadeus/releases/x/install/mission_manager/'
+                  'share/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml')
+BAUM_ALT = BAUM_RAUMFAHRT.replace('navigate_to_pose_raumfahrt.xml',
+                                  'navigate_to_pose_no_recovery.xml')
 FP2 = 'cd' * 32
 # Montagepose des Lasers wie stl27l.launch.py: 0,245 m vor base_link, 0,66 m
 # hoch, um +90° gedreht (Frontobjekt bei -90° im Laserrahmen).
@@ -369,6 +374,12 @@ def gute_beobachtung(antrieb=False):
                     'semantic_map': {'available': True, 'map_fingerprint': FP,
                                      'error': None}},
         'mission_alter_s': 0.1,
+        # Umfahren Schritt a (KONZEPT 10.11): Baum und Laser im Planer
+        'navigator_parameter': {'default_nav_to_pose_bt_xml': BAUM_RAUMFAHRT},
+        'auftrag_parameter': {'go_to_room_behavior_tree': BAUM_RAUMFAHRT},
+        'global_ebenen': {'plugins': ['static_layer', 'lidar_layer', 'inflation_layer']},
+        'global_laser': {'lidar_layer.observation_sources': 'lidar',
+                         'lidar_layer.lidar.topic': '/scan_normiert'},
     }
 
 
@@ -1641,6 +1652,23 @@ class ZustandTest(unittest.TestCase):
             (endpunkt('/cmd_vel_recovery_blocked', empfaenger=['base_hardware']),
              '/cmd_vel_recovery_blocked sollte niemand empfangen'),
             (setze(tor_parameter=None), 'Einstellung des Fahrtors (cmd_vel_mission_gate) nicht'),
+            # Umfahren Schritt a (KONZEPT 10.11): alter Stand sperrt
+            (setze(navigator_parameter=None),
+             'Einstellung für das Umfahren nicht lesbar (bt_navigator)'),
+            (setze(auftrag_parameter=None, global_ebenen=None),
+             'Einstellung für das Umfahren nicht lesbar (mission_manager, globale Kostenkarte)'),
+            (lambda b: b['navigator_parameter'].update(
+                default_nav_to_pose_bt_xml=BAUM_ALT),
+             'bt_navigator nutzt den Baum navigate_to_pose_no_recovery.xml statt '
+             'navigate_to_pose_raumfahrt.xml'),
+            (lambda b: b['auftrag_parameter'].update(go_to_room_behavior_tree=''),
+             'mission_manager nutzt den Baum keinen statt navigate_to_pose_raumfahrt.xml'),
+            (lambda b: b['global_ebenen'].update(plugins=['static_layer', 'inflation_layer']),
+             'globale Kostenkarte ohne Laser (Ebenen: static_layer, inflation_layer)'),
+            (setze(global_laser=None), 'Laser der globalen Kostenkarte nicht lesbar'),
+            (lambda b: b['global_laser'].update({'lidar_layer.lidar.topic': '/scan'}),
+             'Laser der globalen Kostenkarte anders eingestellt (Quelle lidar, Thema /scan '
+             'statt lidar, /scan_normiert)'),
             (lambda b: b['tor_parameter'].update(room_motion_without_near_field=False),
              'room_motion_without_near_field false statt true'),
             (lambda b: b['tor_parameter'].update(allow_explore_mission=True),
@@ -5037,7 +5065,10 @@ neu('karte_ansehen_map_server').create_publisher(OccupancyGrid, '/map', fest).pu
 wache = neu('safety_monitor')
 periodisch(wache, Bool, '/safety/estop', lambda: Bool(data=d['notaus']), 5, fest)
 wache.create_subscription(Bool, '/safety/estop_request', nichts, 10)
-mission = neu('mission_manager')
+# Umfahren Schritt a (KONZEPT 10.11): Baum der Raumfahrt und Laser im Planer
+BAUM = '/x/share/mission_manager/behavior_trees/' + d.get(
+    'baum', 'navigate_to_pose_raumfahrt.xml')
+mission = neu('mission_manager', go_to_room_behavior_tree=BAUM)
 periodisch(mission, String, '/mission_manager/status_json', lambda: String(data=json.dumps(
     {'state': 'idle', 'phase': 'bereit', 'message': 'Bereit',
      'go_to_room_execution': 'nav2_explicit_opt_in',
@@ -5063,8 +5094,15 @@ amcl = neu('amcl')
 lebenszyklus(amcl, warten=1.0)
 amcl.create_subscription(PoseWithCovarianceStamped, '/initialpose', nichts, 10)
 lebenszyklus(neu('planner_server'))
-navigator = neu('bt_navigator')
+navigator = neu('bt_navigator', default_nav_to_pose_bt_xml=BAUM)
 lebenszyklus(navigator)
+global_kosten = Node('global_costmap', namespace='global_costmap')
+global_kosten.declare_parameter('plugins', d.get(
+    'global_ebenen', ['static_layer', 'lidar_layer', 'inflation_layer']))
+if 'lidar_layer' in d.get('global_ebenen', ['lidar_layer']):
+    global_kosten.declare_parameter('lidar_layer.observation_sources', 'lidar')
+    global_kosten.declare_parameter('lidar_layer.lidar.topic', '/scan_normiert')
+alle.append(global_kosten)
 navigator.create_subscription(PoseStamped, '/goal_pose', nichts, 10)
 kunden.append(ActionClient(navigator, NavigateToPose, '/navigate_to_pose'))
 regler = neu('controller_server')
@@ -5266,7 +5304,7 @@ class MitRosTest(unittest.TestCase):
 
     def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False,
                         schalter=None, glaetter=None, wiederfinden=True, nav2=None,
-                        ausgabe=(), simzeit=(), anfahren_ms=100):
+                        ausgabe=(), simzeit=(), anfahren_ms=100, alter_stand=False):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
@@ -5290,6 +5328,10 @@ class MitRosTest(unittest.TestCase):
                  'ausgabe': list(ausgabe), 'simzeit': list(simzeit),
                  # mit Antrieb meldet der gespielte base_hardware diese Anfahrzeit
                  'anfahren_ms': anfahren_ms}
+        if alter_stand:
+            # Release vor Umfahren Schritt a: Baum ohne Recovery, Planer nur auf der Karte
+            daten.update(baum='navigate_to_pose_no_recovery.xml',
+                         global_ebenen=['static_layer', 'inflation_layer'])
         datei = self.tmp / f'daten_{time.monotonic_ns()}.json'
         datei.write_text(json.dumps(daten), encoding='utf-8')
         # Für /proc wie der echte Start: „…/ros2 launch …/raumfahrt.launch.py“, die
@@ -5343,6 +5385,8 @@ class MitRosTest(unittest.TestCase):
         self.assertIn('Startplatz: Freiraum auf der Karte 1,63 m – genug', zeilen)
         self.assertIn('Anfahrverhalten des Antriebs: ohne Antrieb nicht geprüft (base_hardware '
                       'läuft nicht)', zeilen)
+        self.assertIn('Umfahren: Planer sieht den Laser, Baum mit Neuplanen und Warten '
+                      '(navigate_to_pose_raumfahrt.xml) – wie vorgesehen', zeilen)
         self.assertNotIn('Bindung angestoßen', lauf.stdout)        # schon gebunden
         self.assertEqual(self.befehle(), [])
         # Raten nur im Sammelfenster (amcl antwortet erst nach 1 s; /odom mit 30 je s)
@@ -5563,6 +5607,25 @@ class MitRosTest(unittest.TestCase):
                 self.assertEqual(zeilen[-1], 'NICHT BEREIT: ' + AnfahrverhaltenTest.GRUND_2000,
                                  lauf.stdout + lauf.stderr)
                 self.assertIn(AnfahrverhaltenTest.ZEILE_2000, zeilen)
+        self.stoppe_gespielt()
+
+    def test_alter_stand_ohne_umfahren_live(self):
+        """Umfahren Schritt a live: Ein Release davor (Baum ohne Recovery, globale
+        Kostenkarte ohne Laser) ist NICHT BEREIT; get_parameters an bt_navigator,
+        mission_manager und /global_costmap/global_costmap, die Laserwerte dort nicht
+        deklariert (wie auf altem Stand)."""
+        self.starte_gespielt(alter_stand=True)
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb')
+        zeilen = lauf.stdout.splitlines()
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        abweichend = ('bt_navigator nutzt den Baum navigate_to_pose_no_recovery.xml statt '
+                      'navigate_to_pose_raumfahrt.xml; mission_manager nutzt den Baum '
+                      'navigate_to_pose_no_recovery.xml statt navigate_to_pose_raumfahrt.xml; '
+                      'globale Kostenkarte ohne Laser (Ebenen: static_layer, inflation_layer)')
+        self.assertIn('Umfahren: NICHT wie vorgesehen – ' + abweichend, zeilen)
+        self.assertEqual(zeilen[-1], 'NICHT BEREIT: Umfahren nicht wie vorgesehen (Stand vor '
+                         'Umfahren Schritt a? neu bauen): ' + abweichend,
+                         lauf.stdout + lauf.stderr)
         self.stoppe_gespielt()
 
     def test_wiederfinden_abgelehnt_und_simulationszeit_live(self):

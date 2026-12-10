@@ -17,7 +17,18 @@
 #      Laserpunkte innerhalb der gepolsterten Kontur (footprint plus
 #      footprint_padding aus dem Realprofil).
 #    * globale Kostenkarte: die gespeicherte Karte (static_layer, was der
-#      Laser beim Kartieren sah) und die Polsterung.
+#      Laser beim Kartieren sah), seit 10.12.2026 dazu der Laser live
+#      (lidar_layer, Werte wie in der lokalen Kostenkarte) und die
+#      Polsterung. So kennt auch der Planer neue Hindernisse auf Laserhoehe
+#      (Stuhllehne, Karton auf dem Tisch, haengende Jacken) und plant um sie
+#      herum. Der Baum der Raumfahrt (navigate_to_pose_raumfahrt.xml) prueft
+#      jede Sekunde, ob der Weg noch frei ist, und plant sonst neu; kommt
+#      Amadeus nicht weiter, wartet er kurz und versucht es erneut.
+#      Anders als lokal raeumt die globale Ebene unter der eigenen Kontur
+#      (footprint_clearing_enabled True, Vorgabe von Nav2): Sie plant nur,
+#      sie schuetzt nicht. Ein altes Echo unter Amadeus (etwa Jacken, unter
+#      denen er stand) soll den Start der naechsten Planung nicht sperren;
+#      die lokale Kostenkarte und der Kollisionsmonitor sehen es weiter.
 #  Keine VL53- und keine Kameraquellen: Die obstacle_layer-Bloecke des
 #  Realprofils bleiben in der Datei, werden ohne Eintrag in plugins aber
 #  nicht geladen.
@@ -29,17 +40,21 @@
 #  WARUM: Entscheidung Projektinhaber 07.12.2026
 #  (docs/handkartierung/KONZEPT.md 10.6, MASTERPLAN Abschnitt 11, Nachtrag
 #  07.12.2026): Raumfahrten ohne Nahbereichssensoren, niemand geht mit; der
-#  Laser sieht neue Hindernisse live wie im Erkundungsprofil.
+#  Laser sieht neue Hindernisse live wie im Erkundungsprofil. Laser auch in
+#  der globalen Kostenkarte: Anforderung und Entscheidung 10.12.2026
+#  (KONZEPT 10.11, nach K-6d: Amadeus blieb vor haengenden Jacken stehen,
+#  die nicht in der Karte standen, weil der Planer nur die Karte kannte).
 #
 #  GRENZE: Der Laser misst nur in einer Ebene etwa 75 cm ueber dem Boden
 #  (laser_frame 0,66 m ueber base_link). Niedrigeres (Kisten, Hocker,
-#  Schwellen, Kabel) steht in keiner Kostenkarte; Nav2 plant und faehrt
-#  hinein. Neue Hindernisse kennt nur die lokale Kostenkarte: Der Planer
-#  plant durch sie hindurch, der Regler haelt davor an, der Baum ohne
-#  Recovery bricht die Fahrt ab.
+#  Sitzflaechen, Stuhlbeine, Schwellen, Kabel) steht in keiner Kostenkarte;
+#  Nav2 plant und faehrt hinein (entschieden 10.12.2026: weiter nur der
+#  Laser). Nach hinten sieht der Laser im Mastsektor nichts; dort Markiertes
+#  raeumt er erst, wenn Amadeus sich dreht.
 #
-#  Rueckfall: diese Datei nicht laden; K-6 wieder nur mit
-#  Nahbereichssensoren (nav_localized.launch.py).
+#  Rueckfall: im globalen Block plugins wieder auf ["static_layer",
+#  "inflation_layer"] setzen (Stand K-6d); ganz: diese Datei nicht laden,
+#  K-6 wieder nur mit Nahbereichssensoren (nav_localized.launch.py).
 # =====================================================================
 
 local_costmap:
@@ -64,4 +79,18 @@ local_costmap:
 global_costmap:
   global_costmap:
     ros__parameters:
-      plugins: ["static_layer", "inflation_layer"]
+      plugins: ["static_layer", "lidar_layer", "inflation_layer"]
+      lidar_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        footprint_clearing_enabled: True
+        observation_sources: lidar
+        lidar:
+          topic: /scan_normiert
+          data_type: "LaserScan"
+          marking: True
+          clearing: True
+          min_obstacle_height: 0.0
+          max_obstacle_height: 1.0
+          obstacle_max_range: 2.5
+          raytrace_max_range: 3.0

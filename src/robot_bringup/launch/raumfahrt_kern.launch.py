@@ -30,8 +30,12 @@
 #  cmd_vel_nav -> velocity_smoother -> cmd_vel_smoothed ->
 #  collision_monitor -> /cmd_vel -> base_hardware (nur mit antrieb:=true in
 #  der Basis). Der behavior_server sendet auf cmd_vel_recovery_blocked
-#  (niemand hoert zu); der Baum der Raumfahrt hat keine Recovery
-#  (navigate_to_pose_no_recovery.xml aus mission_manager).
+#  (niemand hoert zu). Der Baum der Raumfahrt
+#  (navigate_to_pose_raumfahrt.xml aus mission_manager, seit 10.12.2026)
+#  plant jede Sekunde neu, wenn der Weg nicht mehr frei ist, und wartet
+#  sonst im Stand (Wait, kein Fahrbefehl), hoechstens fuenf Versuche; keine
+#  Dreh-, Rueckwaerts- oder Costmap-Recovery (Umfahren Schritt a, KONZEPT
+#  10.11). Rueckfall: wieder navigate_to_pose_no_recovery.xml (Stand K-6d).
 #
 #  Das Fahrtor laesst Raumfahrten ohne Nahbereichssensoren nur mit beiden
 #  Schluesseln durch (require_near_field false, room_motion_without_near_field
@@ -202,8 +206,9 @@ def _dateien():
     return {
         'nav2_real': os.path.join(navigation, 'config', 'nav2_params_real.yaml'),
         'katalog': os.path.join(mission, 'config', 'mission_catalog.yaml'),
-        # Recovery-freier Baum (keine Dreh-, Rueckwaerts- oder Warte-Recovery)
-        'baum': os.path.join(mission, 'behavior_trees', 'navigate_to_pose_no_recovery.xml'),
+        # Baum mit Neuplanung und Warten im Stand (keine Dreh-, Rueckwaerts-
+        # oder Costmap-Recovery); Umfahren Schritt a, KONZEPT 10.11
+        'baum': os.path.join(mission, 'behavior_trees', 'navigate_to_pose_raumfahrt.xml'),
         'not_aus': os.path.join(_paket('safety_monitor'), 'config',
                                 'safety_monitor_params.yaml'),
     }

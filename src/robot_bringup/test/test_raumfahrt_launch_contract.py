@@ -580,8 +580,15 @@ def test_mission_manager_wie_sein_start_mit_raumfahrt(karte):
     eigen = _raumfahrt(karte).eins('mission_manager')
     vorlage = _auswerten(MISSION_START, enable_real_go_to_room='true',
                          cancel_go_to_room_on_estop='true').eins('mission_manager')
-    assert eigen == dataclasses.replace(vorlage, zeit=12.0)
-    baum = _share('mission_manager', 'behavior_trees', 'navigate_to_pose_no_recovery.xml')
+    baum = _share('mission_manager', 'behavior_trees', 'navigate_to_pose_raumfahrt.xml')
+    # Wie der eigene Start, nur mit dem Baum der Raumfahrt (Umfahren
+    # Schritt a, KONZEPT 10.11) statt seiner Vorgabe ohne Recovery
+    assert vorlage.werte['go_to_room_behavior_tree'].endswith(
+        'navigate_to_pose_no_recovery.xml')
+    mit_baum = [dict(teil, go_to_room_behavior_tree=baum) if isinstance(teil, dict)
+                and 'go_to_room_behavior_tree' in teil else teil
+                for teil in vorlage.parameter]
+    assert eigen == dataclasses.replace(vorlage, zeit=12.0, parameter=mit_baum)
     assert eigen.dateien == [_share('mission_manager', 'config', 'mission_catalog.yaml')]
     assert eigen.werte == {
         'enable_real_explore': False,
@@ -624,7 +631,7 @@ def test_kollisionsmonitor_nur_mit_der_laserdatei(karte):
 def test_nav2_mit_realprofil_und_ueberlage(karte):
     lauf = _raumfahrt(karte)
     real = _share('robot_navigation', 'config', 'nav2_params_real.yaml')
-    baum = _share('mission_manager', 'behavior_trees', 'navigate_to_pose_no_recovery.xml')
+    baum = _share('mission_manager', 'behavior_trees', 'navigate_to_pose_raumfahrt.xml')
     for name, umbenennungen in NAV2_UMBENENNUNGEN.items():
         k = lauf.eins(name)
         erwartet = [real, str(UEBERLAGE)]
@@ -640,15 +647,43 @@ def test_nav2_mit_realprofil_und_ueberlage(karte):
 
 
 @braucht_pakete
-def test_baum_ohne_recovery():
+def test_baum_plant_neu_und_wartet_nur_im_stand():
+    """Umfahren Schritt a (KONZEPT 10.11): Neuplanung, Warten, sonst nichts."""
+    baum = Path(_share('mission_manager', 'behavior_trees',
+                       'navigate_to_pose_raumfahrt.xml'))
+    assert baum.is_file()
+    wurzel = ET.parse(baum).getroot()
+    elemente = [e.tag for e in wurzel.iter()]
+    assert {'ComputePathToPose', 'FollowPath', 'IsPathValid', 'RateController',
+            'RecoveryNode', 'Wait'} <= set(elemente)
+    # Keine Recovery, die Amadeus bewegt oder ein gesehenes Hindernis löscht
+    for verboten in ('Spin', 'BackUp', 'DriveOnHeading', 'AssistedTeleop',
+                     'RoundRobin', 'ClearEntireCostmap', 'ClearCostmapAroundRobot',
+                     'ClearCostmapExceptRegion'):
+        assert verboten not in elemente, verboten
+    # Genau ein Wait, genau ein RecoveryNode an der Wurzel, begrenzte Versuche
+    assert elemente.count('Wait') == 1 and elemente.count('RecoveryNode') == 1
+    oben = wurzel.find('BehaviorTree')[0]
+    assert oben.tag == 'RecoveryNode'
+    assert int(oben.get('number_of_retries')) == 4
+    fahren, warten = list(oben)
+    assert fahren.tag == 'PipelineSequence' and warten.tag == 'Wait'
+    assert 0 < float(warten.get('wait_duration')) <= 5
+    # Neuplanung höchstens einmal je Sekunde, nur bei ungültigem Weg
+    takt = fahren.find('RateController')
+    assert float(takt.get('hz')) == 1.0
+    assert takt.find('Fallback/ReactiveSequence/IsPathValid') is not None
+    assert takt.find('Fallback/ComputePathToPose').get('planner_id') == 'GridBased'
+    assert fahren.find('FollowPath').get('controller_id') == 'FollowPath'
+
+
+@braucht_pakete
+def test_alter_baum_ohne_recovery_bleibt_als_rueckfall():
     baum = Path(_share('mission_manager', 'behavior_trees',
                        'navigate_to_pose_no_recovery.xml'))
     assert baum.is_file()
     elemente = {e.tag for e in ET.parse(baum).iter()}
-    assert {'ComputePathToPose', 'FollowPath'} <= elemente
-    for recovery in ('Spin', 'BackUp', 'Wait', 'DriveOnHeading', 'AssistedTeleop',
-                     'RecoveryNode', 'RoundRobin', 'ClearEntireCostmap',
-                     'ClearCostmapAroundRobot', 'ClearCostmapExceptRegion'):
+    for recovery in ('Spin', 'BackUp', 'Wait', 'RecoveryNode'):
         assert recovery not in elemente, recovery
 
 
@@ -683,7 +718,8 @@ def test_ueberlage_nur_die_ebenen_der_kostenkarten():
             'plugins': ['lidar_layer', 'inflation_layer'],
             'lidar_layer': lidar}}},
         'global_costmap': {'global_costmap': {'ros__parameters': {
-            'plugins': ['static_layer', 'inflation_layer']}}},
+            'plugins': ['static_layer', 'lidar_layer', 'inflation_layer'],
+            'lidar_layer': dict(lidar, footprint_clearing_enabled=True)}}},
     }
 
 
@@ -694,17 +730,22 @@ def test_ueberlage_auf_dem_realprofil():
     lokal = gemischt['local_costmap']['local_costmap']['ros__parameters']
     glob = gemischt['global_costmap']['global_costmap']['ros__parameters']
     for kosten, ebenen in ((lokal, ['lidar_layer', 'inflation_layer']),
-                           (glob, ['static_layer', 'inflation_layer'])):
+                           (glob, ['static_layer', 'lidar_layer', 'inflation_layer'])):
         assert kosten['plugins'] == ebenen
         for ebene in ebenen:
             assert 'plugin' in kosten[ebene], ebene       # Block vorhanden
-    # Einzige Quelle neuer Hindernisse: der vereinheitlichte Laser
-    laser = lokal['lidar_layer']
-    assert laser['observation_sources'] == 'lidar'
-    assert laser['lidar']['topic'] == '/scan_normiert'
-    assert laser['lidar']['data_type'] == 'LaserScan'
-    assert (laser['lidar']['min_obstacle_height'] <= LASER_Z
-            <= laser['lidar']['max_obstacle_height'])
+    # Einzige Quelle neuer Hindernisse: der vereinheitlichte Laser, lokal
+    # und seit Umfahren Schritt a (KONZEPT 10.11) auch global
+    for laser in (lokal['lidar_layer'], glob['lidar_layer']):
+        assert laser['observation_sources'] == 'lidar'
+        assert laser['lidar']['topic'] == '/scan_normiert'
+        assert laser['lidar']['data_type'] == 'LaserScan'
+        assert (laser['lidar']['min_obstacle_height'] <= LASER_Z
+                <= laser['lidar']['max_obstacle_height'])
+    # Lokal schützt die Ebene und löscht nichts unter der Kontur; global plant sie nur
+    assert lokal['lidar_layer']['footprint_clearing_enabled'] is False
+    assert glob['lidar_layer']['footprint_clearing_enabled'] is True
+    assert glob['lidar_layer']['lidar'] == lokal['lidar_layer']['lidar']
     assert "default_value='0.660'" in STL27L.read_text(encoding='utf-8')
     # Unverändert aus dem Realprofil: Tempo, keine Rückwärtsfahrt, Polsterung
     for schluessel in ('velocity_smoother', 'controller_server', 'planner_server',

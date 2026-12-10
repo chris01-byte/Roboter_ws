@@ -75,6 +75,25 @@ ESTOP_STOPPING_REASON = 'NOT-AUS: Raumfahrt wird beendet'
 ESTOP_CANCEL_FAILED_REASON = 'NOT-AUS: Abbruch fehlgeschlagen'
 ESTOP_REJECT_REASON = 'NOT-AUS aktiv oder unbekannt - keine Raumfahrt'
 
+# Umfahren Schritt a (docs/handkartierung/KONZEPT.md 10.11): Der Baum der
+# Raumfahrt (navigate_to_pose_raumfahrt.xml) wartet im Stand und plant neu,
+# wenn Amadeus nicht weiterkommt; jedes Warten zaehlt Nav2 in
+# number_of_recoveries. Die Meldung aendert nur den Text, nie die Phase:
+# Das Fahrtor laesst eine Raumfahrt nur in nav2_ziel_senden und
+# fahre_zum_raum durch (AUTHORIZED_PHASES in cmd_vel_mission_gate).
+ROOM_BLOCKED_MESSAGE_S = 8.0
+
+
+def room_blocked_message(count: int) -> str:
+    return (f'Weg versperrt ({count}. Mal): Amadeus wartet kurz '
+            'und plant neu.')
+
+
+def room_blocked_failure(count: int, action_status) -> str:
+    return (f'Weg versperrt: Amadeus kam nach {count}-mal Warten und '
+            f'Neuplanen nicht zum Raumziel (Action-Status {action_status}). '
+            'Hindernis wegraeumen oder ein anderes Fahrziel waehlen.')
+
 
 class MissionManager(Node):
     def __init__(self):
@@ -309,6 +328,9 @@ class MissionManager(Node):
         self._action_epoch = 0
         self._active_action_epoch = None
         self._room_initial_distance = None
+        # Wie oft der Baum der Raumfahrt gewartet hat (Weg versperrt)
+        self._room_recoveries = 0
+        self._room_recovery_monotonic = None
         self._hwt_hold_active = False
         self._hwt_seen_sequence = 0
         self._hwt_session_floor = 0
@@ -469,6 +491,8 @@ class MissionManager(Node):
         self.message = f"Fahrt zu '{resolved.room_name}' wird gestartet."
         self.progress = 0.0
         self._room_initial_distance = None
+        self._room_recoveries = 0
+        self._room_recovery_monotonic = None
         self._localization_loss_started_monotonic = None
         self._goal_handle = None
         self._real_goal_pending = True
@@ -560,8 +584,20 @@ class MissionManager(Node):
             self.progress = max(
                 0.0,
                 min(0.99, 1.0 - remaining / self._room_initial_distance))
+        now = time.monotonic()
+        recoveries = int(getattr(
+            feedback_msg.feedback, 'number_of_recoveries', 0) or 0)
+        if recoveries > self._room_recoveries:
+            self._room_recoveries = recoveries
+            self._room_recovery_monotonic = now
+        # Phase bleibt fahre_zum_raum: Nur sie laesst das Fahrtor durch.
         self.phase = 'fahre_zum_raum'
-        self.message = f'Noch {remaining:.2f} m bis zum Raumziel.'
+        if (self._room_recovery_monotonic is not None
+                and now - self._room_recovery_monotonic
+                < ROOM_BLOCKED_MESSAGE_S):
+            self.message = room_blocked_message(self._room_recoveries)
+        else:
+            self.message = f'Noch {remaining:.2f} m bis zum Raumziel.'
         self._publish_status()
 
     def _on_room_navigation_result(self, future, goal_handle, action_epoch):
@@ -599,6 +635,7 @@ class MissionManager(Node):
             return
 
         estop_stopped = self._estop_stopped(action_epoch)
+        recoveries = self._room_recoveries
         self._clear_action_state()
         if outcome == 'success':
             self._finish(
@@ -615,7 +652,9 @@ class MissionManager(Node):
                 'failed', 'fehler',
                 self._estop_note(
                     estop_stopped,
-                    'Nav2-Raumfahrt fehlgeschlagen '
+                    room_blocked_failure(recoveries, action_status)
+                    if recoveries > 0
+                    else 'Nav2-Raumfahrt fehlgeschlagen '
                     f'(Action-Status {action_status}).'),
                 self.active_command)
 
@@ -626,6 +665,8 @@ class MissionManager(Node):
         self._cancel_future = None
         self._active_action_epoch = None
         self._room_initial_distance = None
+        self._room_recoveries = 0
+        self._room_recovery_monotonic = None
         self._estop_stopped_epoch = None
 
     def _start_real_mission(self, command_type: str, cmd: Dict):
