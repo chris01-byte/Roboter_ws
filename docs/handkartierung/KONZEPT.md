@@ -878,6 +878,21 @@ zugeschnitten ist.
    geparkten KI-Linie (Selbstausrichtung, Tür wiederfinden, gerade
    Durchfahrt; in KI-F12 dreimal am Roboter gelungen) dürfen dafür
    übernommen werden.
+10. **Wiederfinden durch Umsehen: Vorschlag des Projektinhabers
+   (10.12.2026),** wörtlich: „Ich habe noch eine Idee, damit er sich in Zukunft sicherer und stabiler wiederfindet, kann er ja, wenn er sich unsicher ist, zum Beispiel wenn er nur 1,12 oder so hat, kann er einmal sich auf der Stelle drehen oder vielleicht auch ein Stück nach vorwärts oder ein Stück rückwärts fahren, je nachdem wo frei ist, um so seine Position genauer zu bestimmen. Das wäre doch eine Strategie, oder?“
+   Bewertung (Agent): tragfähig („aktives Wiederfinden“). Nach einer
+   Bewegung mit bekanntem Weg (Odometrie) passt die richtige Lage weiter zum
+   neuen Laserbild, eine falsche meist nicht; Drehen füllt zudem den vom Mast
+   verdeckten Sektor (146–214°). Bausteine aus dem August: der eng begrenzte
+   Suchmodus des Fahrtors (`allow_localization_search`, eigener Eingang
+   `/cmd_vel_localization_raw`, höchstens 0,15 rad/s, 0,04 m/s, 0,35 m,
+   110 s; Vorgabe aus) und `tools/kartierung/amcl_lokalisierungsdrehung.py`.
+   Bedingungen: zuerst nur Drehen, wenn der Laser den Drehbereich frei
+   zeigt; vor/zurück nur 20–30 cm in freie Richtung; Kollisionsmonitor
+   bleibt; niedrige Hindernisse sieht der Laser nicht; ausgelöst nur durch
+   eine Handlung Christophers, nicht von selbst beim Start. Erst in der
+   Simulation (dort sind die Fahrziele Küche und Wohnzimmer mit 1,115 bzw.
+   1,126 nicht eindeutig), dann mit eigener Freigabe am Roboter.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

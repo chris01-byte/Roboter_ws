@@ -654,4 +654,6 @@ die Fahrt durch die Küchentür nachbessern (real 68,5 cm; seit 10.12.2026 ein
 Hauptziel des Projektinhabers, KONZEPT 10.9). Gebaut wird die Türfahrt als
 eigene Stufe nach K-6d: Türmitte aus der Karte, Haltepunkt davor,
 Feinausrichtung mit dem Laser, gerade hindurch (entschieden 10.12.2026:
-„ja baue es wenn der entsprechende Meilenstein dran kommt“).
+„ja baue es wenn der entsprechende Meilenstein dran kommt“). Ebenfalls
+vorgemerkt: Wiederfinden durch Umsehen (Vorschlag Christophers 10.12.2026,
+KONZEPT 10.10).
