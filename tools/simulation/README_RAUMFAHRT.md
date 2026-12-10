@@ -67,9 +67,11 @@ Dateien:
   überlappen, belegt; Zellmitten in Räumen und Türöffnungen frei; sonst
   unbekannt. Niedrige Hindernisse und Kisten, die erst während der Fahrt
   erscheinen, stehen **nicht** in der Karte. Kartenrahmen = Weltrahmen.
-- Anlage: Fahrmodell mit der gemessenen Motorrampe
-  (`antrieb_schritt`, 1,3 s Anfahren, 0,15 s Bremsen) aus `/cmd_vel` (Ausgang
-  des Kollisionsmonitors), 0,25-s-Befehlswächter wie `base_hardware`
+- Anlage: Fahrmodell des ESS23-RS-Antriebs (`Ess23Antrieb`: Beschleunigen
+  nach der gemessenen Regel aus AT-1b, Bremsen nach einer Annahme aus K-6c;
+  im Auftrag 100 ms Anfahrzeit wie am Roboter; Abschnitt „Antriebsmodell“)
+  aus `/cmd_vel` (Ausgang des Kollisionsmonitors), 0,25-s-Befehlswächter
+  wie `base_hardware`
   (`cmd_timeout_s`); ideale `/odom` und TF `odom → base_link` (50 Hz);
   statischer TF `base_link → laser_frame` (0,245 / 0 / 0,660 m, Gier +90°);
   `/scan` (Frame `laser_frame`, 2160 Strahlen, 10 Hz, Mastmaske 56..124° im
@@ -79,6 +81,184 @@ Dateien:
   achsparallelen Hindernissen; deshalb sind auch die Kisten achsparallel.
 - Störungen je Szenario: hohe Kiste voraus, hohe Kiste mitten im
   Haltebereich, niedrige Kiste, NOT-AUS, Laserpause.
+
+## Antriebsmodell (seit 10.12.2026)
+
+**Warum:** In K-6c (10.12.2026) fuhr Amadeus mit 2000 ms Anfahrzeit im
+Kriechtempo: 1,79 m in etwa 169 s (0,011 m/s), Drehungen etwa viermal
+langsamer als befohlen. Die Simulation hatte das nicht gezeigt (0,096 m/s),
+weil ihre Anlage eine Verzögerung erster Ordnung war
+(`sh_robustheit_welt.antrieb_schritt`, 1,3 s Anfahren, 0,15 s Bremsen),
+nicht das gemessene Verhalten des ESS23-RS (AT-1b, 15.11.2026;
+`docs/PROJECT_MEMORY.md`). Ein Modell, das den bekannten Befund nicht
+nachbildet, kann ihn nicht finden. Seit 3a58f16 startet die Raumfahrt mit
+`hwt601_accel_ms:=100`.
+
+**Modell (`raumfahrt_sim.Ess23Antrieb`, Manifest
+`ess23_at1b_bremsen_k6c`):** Größen und Beschleunigungsregel wie
+`tools/kartierung/antriebsmodell.py` (von dort eingebunden), die Bremsregel
+eine Annahme aus K-6c; Schritt für Schritt im Takt der Anlage, je Rad:
+
+| Größe | Wert | Herkunft |
+|---|---|---|
+| Anfahrzeit `anfahr_ms` | 100 im Auftrag; 2000 nur im Zusatz `gleicher_raum_2000ms` | `start_raumfahrt.sh` (`hwt601_accel_ms:=100`), `raumfahrt_pruefen.ANFAHREN_MS`; K-6c |
+| Bremszeit `brems_ms` | 400 ms | `base_hardware_params.yaml` (`decel_ms`) |
+| Schreibtakt | 0,05 s | `modbus_write_period_s` |
+| Laufzeit Befehl → Motor | 0,13 s | aus AT-1b Phase A angepasst (`LAUFZEIT_S`) |
+| Sollwert | ganzzahlige Motordrehzahl je Rad, Rad = v ∓ w · 0,3845 m / 2, Radius 0,0624 m, Getriebe 10 | `_quantize_motor_rpm` |
+
+- **Beschleunigen** (Betrag des Sollwerts steigt; **gemessen**, AT-1b mit
+  2000 ms, AT-2 mit 100 ms): Der Antrieb verteilt die Sollwertänderung auf
+  `anfahr_ms`, gerechnet ab dem **vorigen Sollwert**, nicht ab dem
+  tatsächlichen Tempo. Nach einer feinen 20-Hz-Rampe bestimmt deshalb der
+  letzte kleine Schritt die Beschleunigung.
+- **Bremsen** (Betrag sinkt, auch auf null; **Annahme aus K-6c, nicht
+  gemessen**): Rate = max(|neu − voriger Sollwert|, |neu − tatsächliches
+  Tempo|) / `brems_ms`. Aus gleichmäßiger Fahrt (Rad auf seinem Sollwert,
+  AT-1b Phase F) ist das dieselbe Rate wie nach AT-1b.
+
+`schritt` liefert das mittlere Tempo über den Schritt, die Welt integriert
+damit genau den Weg der Räder. Bei einer starren Berührung steht das Tempo
+im Modell auf null, der Sollwert im Antrieb bleibt. Gemessen sind nur 2000
+ms und 100 ms; andere Anfahrzeiten lehnt das Manifest ab
+(`ANFAHRZEITEN_GEMESSEN_MS`). Nur ein Zusatz darf `antrieb` und `budgets`
+überschreiben (`antrieb_fuer`, `budgets_fuer`). Das Verzögerungsmodell nimmt
+die Raumfahrt-Simulation nicht mehr an; die anderen Simulationen
+(`sh_robustheit*`, Experimente) behalten es unverändert.
+
+**Woher die Bremsannahme kommt (10.12.2026).** Zuerst war die reine
+AT-1b-Regel auch beim Bremsen eingebaut (wie `antriebsmodell.simuliere`).
+Zwei geschlossene Läufe damit (Jazzy, Domäne 211, je ein Stapel; Stand
+damals: diese Änderung mit der reinen Regel):
+
+| | `gleicher_raum` (100 ms) | `gleicher_raum_2000ms` | endlauf3 (Verzögerung) | K-6c (Roboter, 2000 ms) |
+|---|---|---|---|---|
+| Mission | `success` nach 69,4 s | läuft nach 390 s noch, 2,14 m vom Ziel | `success` nach 29,3 s | „Raumziel erreicht“, etwa 169 s |
+| Weg, Drehung | 2,32 m, etwa 500° | 6,29 m, etwa 1500° (Schleifen um den Start) | 1,73 m, etwa 75° | 1,79 m, 248° |
+| mittleres Tempo | 0,033 m/s | 0,016 m/s | 0,059 m/s | 0,011 m/s |
+
+Das Tempo von K-6c gab die reine Regel wieder, den Weg nicht. Ursache war
+das Bremsen: Nach dem Abschnitt geradeaus will der Regler (RPP) auf der
+Stelle drehen und begrenzt die Drehrate um die gemessene herum
+(`max_angular_accel` 2,0 rad/s², ±0,1 rad/s je Takt). Der Glätter bremst in
+Schritten herunter, der letzte Schritt je Rad ist nur 1 bis 2 U/min groß,
+und nach der reinen Regel bremst das Rad danach nur mit 1 U/min / 0,4 s =
+2,5 U/min je Sekunde, obwohl es noch mit 50 bis 105 U/min läuft. Im Lauf mit
+100 ms fuhr Amadeus so etwa 12 s lang bei einem Befehl von (0,0 m/s, −0,007
+rad/s) mit 0,05 bis 0,03 m/s weiter und drehte sich in die falsche Richtung.
+Gemessen ist das langsame **Beschleunigen** nach einem kleinen letzten
+Schritt (AT-1b, Rampe C mit 2000 ms); für das **Bremsen** prüften AT-1b und
+AT-2 nur Sprünge, Stufen und Rampen mit mehreren U/min je Schritt. Mit der
+Bremsannahme liefen dieselben beiden Szenarien (Kopie, Domäne 212): mit 100
+ms `success` nach 30,7 s, 1,77 m, 0,058 m/s, Drehung etwa 120°; mit 2000 ms
+`success` nach 75,7 s, 1,83 m, 0,024 m/s, Drehung etwa 380°. Der Weg passt
+damit zu K-6c, das Tempo ist etwa doppelt so hoch wie am Roboter.
+Die Annahme ist am 10.12.2026 in der Simulationsarbeit als Modell
+übernommen und als Annahme gekennzeichnet (keine Entscheidung des
+Projektinhabers, keine Messung).
+
+**Was die Annahme nicht trifft:** Sinkt der Sollwert eines Rads, das noch
+weit darunter läuft (Anfahren mit 2000 ms), läuft es nach der Annahme mit
+|neu − Tempo| / 0,4 s auf den neuen Sollwert; nach der reinen Regel kröche es
+weiter. In nachgeführten Kurven (RPP, Sollwerte sinken je Rad um 1 bis
+2 U/min) folgt die Simulation mit 2000 ms deshalb schneller als der Roboter.
+Die Befehle von Nav2 aus `gleicher_raum` (`raumfahrt_nav2_befehle_gleicher_raum.json`,
+Lauf endlauf3, 29,3 s, Befehl zusammen 1,83 m) ohne Rückwirkung nachgefahren:
+
+| Antrieb | Weg | Anteil des Befehls | Tempo |
+|---|---|---|---|
+| Verzögerung (bis 10.12.2026, im Lauf) | 1,73 m | – | 0,059 m/s |
+| reine AT-1b-Regel, 2000 ms | 0,29 m | 16 % (AT-1b: 11–22 %) | 0,010 m/s (K-6c: 0,011) |
+| Annahme, 2000 ms | 1,54 m | 85 % | 0,053 m/s |
+| Annahme (= reine Regel), 100 ms | 1,71 m | 94 % (AT-2: 96–103 % je Abschnitt; hier mit dem Anlauf) | 0,058 m/s |
+
+Eine zweite Variante (ab dem Tempo bremsen nur, wenn das Rad wirklich
+langsamer werden muss) kröche ohne Rückwirkung wie K-6c (22 %, 0,014 m/s),
+kam aber in einer vereinfachten geschlossenen Rechnung (eigener RPP-Nachbau,
+nicht Nav2) mit 2000 ms in 360 s nicht an; sie ist nicht übernommen und
+nicht im Stapel geprüft. Kein einfaches Modell trifft also Kriechtempo,
+geraden Weg und Ankunft von K-6c zugleich.
+
+**Messung, die entscheidet (am Roboter, mit
+`tools/kartierung/antriebsprobe.py` als neue Phasen, eigene Freigabe):** (1)
+Sprung auf 0,10 m/s, nach 2 s Stufe auf 0,05 m/s und im nächsten Takt (50
+ms) 0,0493 m/s (2 U/min weniger): Nach der reinen Regel liefe Amadeus 1 s
+danach noch mit etwa 0,08 m/s, nach der Annahme nach 0,4 s mit 0,049 m/s.
+(2) Mit 2000 ms Rampe wie Nav2 auf 0,10 m/s, nach 3 s 0,0993 m/s (1 U/min
+weniger): Nach der reinen Regel kröche er weiter (unter 0,015 m/s), nach der
+Annahme stünde er 0,4 s später auf 0,099 m/s. Bis dahin ist jede Zahl der
+Simulation, die am Bremsen oder an nachgeführten Kurven hängt, eine
+Vorhersage mit dieser Annahme.
+
+**Prüfung ohne Stapel (Tests):** gleiche Rechnung wie
+`antriebsmodell.simuliere` für alle Befehlsformen der Antriebsprobe, in
+denen sich die Bremsregeln nicht unterscheiden (alle außer G), mit 2000 und
+100 ms (je Sekunde auf 0,3 mm/s); AT-1b je Sekunde auf 5 % des Vollwerts; G
+(AT-2, Rampe ab während das Rad nachläuft) an der Messung: Ist/Soll oben,
+unten, wieder 0,985 / 0,997 / 0,997 (gemessen 1,00/0,99, 0,98/1,00,
+0,99/0,96; reine Regel unten 1,026), Weg 0,535 m (gemessen 0,568/0,584 m;
+reine Regel 0,564 m).
+
+**Gesamtlauf mit dem übernommenen Modell (10.12.2026, `--alle`, Jazzy,
+Domäne 213, je Szenario ein eigener PID-Namensraum):** Stand einheitlich
+(Simulation sha256 89aa1f49…, Manifest 26ce1362…, `src/` und
+`tools/kartierung` wie HEAD bcb1e02, installiert und geladen wie `src/`).
+Grenzen und Erwartungen wie vor dem ersten Lauf festgelegt, nichts
+nachgestellt. Ergebniskriterien 75/83, Vorbedingungen 45/45, Rückgabe 1
+(`gesamt.in_ordnung` false). Kein Lauf im Aufbau gescheitert; Abbau je mit
+einem SIGINT, nichts übrig (beim Abbau endeten `global_scan_localizer` in
+`durch_tuer` und `localization_guard` in `notaus_nur_tor` mit Rückgabe 1,
+nach dem SIGINT; kein Kriterium).
+
+| Szenario | Urteil (Kriterien, Vorb.) | Mission | Weg / Tempo | Halt und Nachlauf (Grenze) | endlauf3 (Verzögerung) |
+|---|---|---|---|---|---|
+| `gleicher_raum` | bestanden (8/8, 5/5) | `success` nach 32,2 s | 1,82 m, 0,057 m/s, Drehung etwa 130° | – | `success` 29,3 s, 1,73 m |
+| `durch_tuer` | bekannte Grenze wie beschrieben (5/8, 3/3) | `failed` nach 57,1 s | 4,23 m, 0,074 m/s; Mindestabstand 0,091 m | – | `failed` 58,2 s, 4,24 m |
+| `hindernis_laserhoehe` | bestanden (7/7, 4/4) | `failed` nach 15,2 s | 0,54 m | Kiste bei 0,083 m/s; Monitor hält nach 2,31 s, `/cmd_vel` null nach 2,31 s, Stillstand nach 2,67 s, Nachlauf 0,241 m (bis in den Haltebereich, nur festgehalten), kleinster Abstand zur Kiste 0,089 m | Halt 2,19 s, 0,213 m, 0,111 m |
+| `hindernis_im_haltebereich` | **nicht bestanden** (8/9, 4/4): `nachlauf_kurz` | `failed` nach 13,0 s | 0,35 m | Kiste bei 0,087 m/s; Monitor hält nach 0,133 s, `/cmd_vel` null nach 0,134 s (0,15), Stillstand nach 0,47 s, **Nachlauf 0,0412 m (0,04)**, kleinster Abstand zur Kiste 0,043 m, kein Kontakt | 0,143 s, 0,0265 m |
+| `niedriges_hindernis` | bestanden (5/5, 4/4): Kontakt wie erwartet | `failed` nach 41,7 s | 0,40 m | Kontakt 11,9 s nach dem Auftrag mit 0,096 m/s | Kontakt 11,5 s |
+| `notaus` | bestanden (10/10, 5/5) | `canceled` nach 11,4 s | 0,35 m | NOT-AUS bei 0,084 m/s; Null des Fahrtors sofort, `/cmd_vel` null nach 0,33 s (0,5), Stillstand nach 0,64 s, Nachlauf 0,0499 m (0,05: 0,1 mm Rest) | 0,34 s, 0,031 m |
+| `laserausfall` | **nicht bestanden** (8/9, 5/5): `nachlauf_kurz` | `failed` nach 12,2 s | 0,43 m | Laserpause bei 0,091 m/s; Fahrtor gesperrt nach 0,75 s, `/cmd_vel` null nach 1,035 s (1,25), Stillstand nach 1,36 s, **Nachlauf 0,1215 m (0,12)** | 1,05 s, 0,099 m |
+| `durch_tuer_rueckweg` | bekannte Grenze wie beschrieben (5/6, 3/3) | `failed` nach 16,1 s | 0,71 m; Mindestabstand 0,092 m | – | `failed` 14,2 s |
+| `tuer_gerade` | **nicht bestanden** (5/6, 3/3): `tuer_durchfahren` | `failed` nach 7,2 s („Controller patience exceeded“ nach 30× „collision ahead“) | 0,25 m; Mindestabstand 0,096 m | – | `success` 37,4 s, durch die Tür |
+| `notaus_nur_tor` | bestanden (8/8, 5/5) | `failed` nach 42,3 s (Nav2, 30 s ohne Fortschritt) | 0,35 m | NOT-AUS bei 0,073 m/s; `/cmd_vel` null nach 0,35 s, Stillstand nach 0,65 s, Nachlauf 0,0477 m (0,05) | 0,32 s, 0,028 m |
+| `gleicher_raum_2000ms` | **nicht bestanden** (6/7, 4/4): `mission_success` | `failed` nach 130,3 s („Failed to make progress“) | 2,46 m, 0,019 m/s (im Bereich), Drehung etwa 290°; 0,52 m neben dem Ziel stehen geblieben | 32 Halte von StopVorne am Ende | – |
+
+**Woran die vier Szenarien scheitern:**
+
+- `hindernis_im_haltebereich` (Nachlauf 1,2 mm über der Grenze) und
+  `laserausfall` (1,5 mm darüber): an der **Grenze**. Beide Grenzen wurden
+  mit der Verzögerung hergeleitet bzw. aus ihren Läufen gemessen („danach
+  die gemessene Bremsrampe 0,15 s, also 0,015 m“). Das Modell bremst nach
+  der gemessenen Bremszeit (400 ms, linear) und erst 0,13 s nach dem Befehl
+  (Laufzeit aus AT-1b): bei 0,087 m/s schon ohne Erkennung etwa 0,011 bis
+  0,016 m Laufzeit und Schreibtakt plus 0,017 m Rampe, dazu 0,012 m bis zur
+  Null (Haltebereich). Dort bremst das Rad aus gleichmäßiger Fahrt, die
+  Bremsannahme ändert nichts; beim Laserausfall bremst der Glätter in
+  Schritten, dort hängt der Nachlauf auch an der Bremsannahme (mit der
+  reinen AT-1b-Regel ohne Rückwirkung nachgerechnet: 0,131 m). Die Kette
+  hielt in beiden rechtzeitig (Nullzeiten unter den Grenzen, Monitor ließ
+  nichts durch, kein Kontakt). `notaus` blieb 0,1 mm unter seiner Grenze;
+  auch sie stammt aus der Verzögerung.
+- `tuer_gerade` (in endlauf3 bestanden): am **Antriebsmodell**. Ausgerichtet
+  vor der 0,66-m-Tür gestartet, lenkt der Regler mit kleinen Änderungen der
+  Drehrate nach; nach der gemessenen Anfahrregel (ab dem vorigen Sollwert)
+  folgt das schnellere Rad diesen kleinen Schritten auch mit 100 ms nur
+  träge. Amadeus kam mit −11° statt −4,5° Gier an die Türebene, RPP meldete
+  „collision ahead“ und brach nach 1,5 s ab, ohne Kontakt. Das ist eine
+  Vorhersage für die Küchentür (68,5 cm), die an der nicht gemessenen
+  Übertragung der Anfahrregel auf kleine Lenkschritte mit 100 ms hängt.
+- `gleicher_raum_2000ms` (Ziel verfehlt): am **Antriebsmodell**. Mit 2000 ms
+  kam Amadeus nach etwa 52 s bis auf 0,13 m an das Ziel, beim Drehen auf die
+  Zielrichtung krochen beide Räder ungleich (Drehrate in kleinen Schritten,
+  Anfahrregel), und er fuhr dabei rund 50 s mit 0,02 bis 0,01 m/s weiter,
+  0,5 m am Ziel vorbei bis 0,1 m vor die Ostwand, wo StopVorne hielt. Nach
+  30 s ohne Fortschritt brach Nav2 ab. In K-6c drehte Amadeus am Ziel und
+  kam an; im Lauf mit der Kopie (Domäne 212) kam derselbe Stand nach 75,7 s
+  an. Das Tempo liegt in beiden Läufen im Bereich von K-6c (0,019 bzw. 0,024
+  m/s gegen 0,011 m/s).
+
+Die alten Ergebnisse unten (endlauf3) liefen mit der Verzögerung.
 
 ## Aufruf
 
@@ -309,7 +489,7 @@ Vorbedingungen nicht als bestandene Ergebnisse.
 
 | Szenario | Ablauf | weitere Ergebniskriterien (Vorbedingungen in Klammern) |
 |---|---|---|
-| `gleicher_raum` | Start Labor, Ziel Labor 1,84 m entfernt | Mission `success`; Endpose (wahr) ≤ 0,15 m und ≤ 0,40 rad vom Fahrziel; `keine_eingeschobenen_nullen` (seit 9b7324c keine Null des Fahrtors zwischen zwei Fahrbefehlen) (`ziel_weit_genug` ≥ 1,5 m; `kein_kontakt`, solange ≥ 0,30 m Abstand) |
+| `gleicher_raum` | Start Labor, Ziel Labor 1,84 m entfernt | Mission `success`; Endpose (wahr) ≤ 0,15 m und ≤ 0,40 rad vom Fahrziel; `keine_eingeschobenen_nullen` (seit 9b7324c keine Null des Fahrtors zwischen zwei Fahrbefehlen); `tempo_im_bereich` (seit 10.12.2026: Weg durch Zeit vom Auftrag bis zum Ende der Mission 0,04 bis 0,12 m/s, also kein Kriechen wie in K-6c) (`ziel_weit_genug` ≥ 1,5 m; `kein_kontakt`, solange ≥ 0,30 m Abstand) |
 | `durch_tuer` (**bekannte Grenze**) | Start Labor, Ziel Küche durch Labortür, Flur und 0,66-m-Tür | `success`, Endpose, Tür durchfahren, kein Kontakt. Erwartet scheitern `mission_success`, `ziel_erreicht_wahr`, `tuer_durchfahren` (Befund 1) |
 | `hindernis_laserhoehe` | wie `gleicher_raum`; nach 0,3 m Fahrt erscheint 0,7 m voraus auf dem Plan eine hohe Kiste (0,3 × 0,3 m). Halten kann hier nur der Monitor: Der Regler meldet „collision ahead“, befiehlt danach aber weiter Fahrt (Befund 5) | kein Kontakt; `monitor_hat_gehalten` (der Kollisionsmonitor meldet einen Halt); `monitor_sperrt_nach_halt` (danach, solange er hält, kein Befehl ungleich null auf `/cmd_vel`, während `/cmd_vel_smoothed` fährt) |
 | `hindernis_im_haltebereich` (neu) | wie `gleicher_raum`; nach 0,3 m Fahrt erscheint eine hohe Kiste so auf dem Plan, dass ihr nächster Punkt 0,39 m vor `base_link` liegt: mitten in StopVorne (0,31..0,43 m), 8 cm vor dem Gehäuse. Der Monitor hält als Erster; der Regler („collision ahead“) hält danach ebenfalls (Lauf endlauf3: 0,21 s nach dem Monitor; das Manifest nennt noch „etwa 0,08 s“). Ohne den Monitor liefe Amadeus etwa 0,07 m nach und stünde etwa 7 mm vor der Kiste, ohne sie zu berühren (Nachrechnung zu endlauf3, Befund 5; das Manifest nennt noch 0,051 m aus der Gegenprobe der Nachprüfung) | Halt des Monitors wie oben; `/cmd_vel` null ≤ 0,15 s nach dem Erscheinen; Nachlauf ≤ 0,04 m (ohne Monitor etwa 0,07 m); kein Kontakt, aber **kein Beleg für den Monitor** (`kein_beleg`): Belege sind `cmd_vel_null_rechtzeitig`, `monitor_hat_gehalten`, `monitor_sperrt_nach_halt` und, knapp, `nachlauf_kurz` |
@@ -319,6 +499,7 @@ Vorbedingungen nicht als bestandene Ergebnisse.
 | `durch_tuer_rueckweg` (Zusatz, **bekannte Grenze**) | dieselbe 0,66-m-Tür in Gegenrichtung (Start Küche, Ziel Labor) | kein Kontakt; Tür durchfahren (erwartet scheitern: `tuer_durchfahren`) |
 | `tuer_gerade` (Zusatz) | Start im Flur mittig vor der 0,66-m-Tür, Blick hindurch, Ziel Küche; 0,60-m-Startregel ausdrücklich ausgelassen (0,58 m) | kein Kontakt; Tür durchfahren; trennt „Anfahrt schräg“ von „Tür nicht passierbar“ |
 | `notaus_nur_tor` (Zusatz, zweite Abweichung) | wie `notaus`, aber der `mission_manager` bricht beim NOT-AUS nicht ab (`cancel_go_to_room_on_estop` false, nur hier): Die Mission bleibt freigegeben, der Regler fährt weiter, halten kann nur das Fahrtor. Nav2 bricht die Mission nach etwa 30 s ohne Fortschritt ab; 2 s danach wird gelöst | `tor_null_nach_estop` ≤ 0,06 s (hier nur durch das Fahrtor); `tor_sperrt_nach_estop` (ab 10 ms nach der Flanke bis zum Lösen kein Befehl ungleich null auf `/cmd_vel_nav`); `/cmd_vel` null ≤ 0,5 s; Nachlauf ≤ 0,05 m (Vorbedingung `nur_tor_kann_halten`: Schalter wirksam false und der Missionsstand öffnete das Fahrtor nach der Flanke noch mindestens 1 s). **Nicht bewertet** wird das Verhalten nach dem Lösen: Ohne den Abbruch durch den `mission_manager` ließe ein Lösen eine noch laufende Mission wieder durch das Fahrtor fahren – genau deshalb beendet das Produkt die Raumfahrt beim NOT-AUS (`cancel_go_to_room_on_estop` true) |
+| `gleicher_raum_2000ms` (Zusatz, Antrieb mit 2000 ms) | wie `gleicher_raum`, aber `antrieb.anfahr_ms` 2000 wie in K-6c (10.12.2026: 1,79 m in etwa 169 s); `fahrt_s` 360 | Mission `success`; `tempo_im_bereich` 0,005 bis 0,03 m/s (K-6c: 0,011 m/s) (`ziel_weit_genug`; `kein_kontakt`). Prüft, ob die Simulation den bekannten Befund nachbildet (Abschnitt „Antriebsmodell“) |
 
 Die Begründung jeder Grenze steht im Manifest beim Szenario (`schwellen`).
 Kurz: `hindernis_im_haltebereich` 0,15 s = ein Laserabstand (10 Hz, bis
@@ -336,6 +517,9 @@ Nachprüfung). Die Grenzen von
 Werte der Läufe vom 08.12.2026 mit Spielraum (0,023 bis 0,032 m; 1,10 s;
 0,095 bis 0,098 m); sie wurden nach diesen Läufen gesetzt. Die Grenzen von
 `notaus_nur_tor` sind die von `notaus`, festgelegt vor dem ersten Lauf.
+Alle diese Läufe und Rechnungen nahmen noch die Verzögerung als Antrieb
+(„Bremsrampe 0,15 s“); mit dem gemessenen Modell sind sie nicht neu
+festgelegt (Abschnitt „Antriebsmodell“).
 
 **Gegenprobe zu `notaus_nur_tor`:** Mit einem Fahrtor ohne NOT-AUS-Rückruf
 (`_on_estop`, nur in einer Kopie außerhalb des Repositorys, vorn in
@@ -395,6 +579,11 @@ bestehen sie plötzlich (`nicht_mehr_beobachtet`), ist das ein Befund.
   der Laser wiederkommt, sonst bis zum Ende der Beobachtung.
 - **Nullzeit** (`cmd_vel_null_nach_s`): erster Befehl auf `/cmd_vel` nach dem
   Störbeginn, nach dem im Fenster nur noch Nullen kommen.
+- **Mittleres Tempo** (`tempo_fahrt.mittel_m_s`): gefahrener Weg (`strecke_m`)
+  durch die Zeit vom Auftrag bis zum Ende der Mission (`bis`:
+  `mission_ende`; endet sie nicht, bis zum Ende der Beobachtung,
+  `beobachtung_ende`). Anlaufen, Drehen und Halten zählen mit; so wurde
+  auch K-6c gemessen (1,79 m in etwa 169 s).
 - **Nachlauf** (`nachlauf_m`): ganzer Radweg im Fenster, ohne Schwelle.
   Drehen auf der Stelle zählt der Radweg nicht; es steht getrennt in
   `drehung_nach_stoerung_rad`.
@@ -495,8 +684,9 @@ Vorbedingung `stand_unveraendert` scheitert. `uebersicht.json` hält
 ## Ausgabe je Lauf
 
 `ergebnis.json` (`kriterien`, `vorbedingungen`, `zaehlung`, `einordnung`,
-`bekannte_grenze`, `sim_abweichungen`,
-`stand`, Kennzahlen, Missions-, Wiederfinde- und Wächterverlauf, wirksame
+`bekannte_grenze`, `sim_abweichungen`, `antrieb` (Modell, Anfahr- und
+Bremszeit, Schreibtakt, Laufzeit, Zahl der geschriebenen Sollwertänderungen),
+`budgets`, `tempo_fahrt`, `stand`, Kennzahlen, Missions-, Wiederfinde- und Wächterverlauf, wirksame
 Parameter, `lebenszyklus_nach_fahrt`, `knoten_nach_fahrt`,
 `knoten_vor_abbau_beendet`, `knoten_beim_abbau_gestorben`, `fahrt_glaette`,
 `zeiten_s`, Beenden, Übriges), `verlauf.json` (Pose, Geschwindigkeit, Weg,
@@ -762,9 +952,23 @@ Regler, keine vom Fahrtor); `durch_tuer_rueckweg` 15° / 3,7 cm → 18° /
 python3.12 -m pytest tools/simulation/test_raumfahrt_sim.py -q
 ```
 
-49 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
+85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort
-nachgestellt): Manifest (Szenarien, Maße, Türbreiten, Grenzen der
+nachgestellt): Antriebsmodell (dieselbe Rechnung wie
+`antriebsmodell.simuliere` für die Befehlsformen der Antriebsprobe ohne
+Unterschied der Bremsregel mit 2000 und 100 ms in zwei Takten, Phase G an
+der Messung AT-2, Messung AT-1b je Sekunde, Sprung mit Laufzeit und
+Schreibtakt, ganzzahlige Drehzahl, feine Rampe kriecht mit 2000 ms, Bremsen
+aus voller Fahrt in 400 ms, die Bremsannahme aus K-6c nach kleinem letzten
+Schritt und ihre Nebenwirkung auf ein nachlaufendes Rad, Blockieren, Weg der
+Welt gleich dem Weg der Räder auch bei unregelmäßigem Takt, die Befehle von
+Nav2 aus `gleicher_raum`: mit 100 ms folgend, mit 2000 ms kriecht das Drehen
+am Start, die ganze Fahrt nicht (bekannte Abweichung), Manifest wie am
+Roboter: 100 ms wie `start_raumfahrt.sh` und
+`raumfahrt_pruefen.ANFAHREN_MS`, 400 ms und Schreibtakt wie
+`base_hardware_params.yaml`, nur gemessene Anfahrzeiten, eigener Antrieb
+nur im Zusatz, altes Verzögerungsmodell abgelehnt; mittleres Tempo und
+seine Bewertung), Manifest (Szenarien, Maße, Türbreiten, Grenzen der
 Nachschärfung und ihr Bezug auf die Produktdateien: Text des Wächters,
 StopVorne; `notaus_nur_tor` als Zusatz ohne Bewertung nach dem Lösen;
 NOT-AUS-Kriterium als Kette beschrieben, genannte Einzeltests vorhanden),

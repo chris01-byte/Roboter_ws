@@ -1,5 +1,22 @@
 # Handkartierung in der App – aktueller Status
 
+**10.12.2026 (spät): Simulation mit gemessenem Antriebsmodell** (nur
+Simulation, `tools/simulation/`, README „Antriebsmodell“): Die Raumfahrt-
+Simulation nutzt statt der einfachen Verzögerung die Regel aus AT-1b
+(Anfahren: jede Sollwertänderung über die Anfahrzeit, ab dem vorigen
+Sollwert). Mit 2000 ms kriecht sie wie K-6c; das Bremsen ist eine aus K-6c
+gefolgerte Annahme (nicht gemessen), weil die reine Regel Schleifen fuhr,
+wo der echte Roboter fast gerade fuhr. Volllauf mit 100 ms: 5 von 11
+bestanden, 2 bekannte Türgrenzen wie beschrieben; `hindernis_im_haltebereich`
+und `laserausfall` verfehlen alte Nachlaufgrenzen um 1–2 mm (Grenzen aus
+dem alten Modell, nicht angepasst); `tuer_gerade` (vorher bestanden)
+scheitert jetzt an trägen Lenkkorrekturen – das sagt Schwierigkeiten an der
+Küchentür voraus, beruht aber auf ungemessenem Verhalten bei kleinen
+Sollwertschritten; `gleicher_raum_2000ms` erreicht das Ziel nicht.
+**Offen:** Eine Antriebsprobe am Roboter mit kleinen Sollwertschritten
+(eigene Freigabe) muss das Verhalten klären, bevor die Simulation für die
+Küchentür trägt; die Fahrten aus K-6d (100 ms) liefern erste Vergleichswerte.
+
 **10.12.2026 (abends): Auftrag K-6d festgehalten** ([AUFTRAG.md](AUFTRAG.md)):
 im Labor mit 100 ms Anfahrzeit ein Bremstest (NOT-AUS aus voller Fahrt,
 Tempo), danach die erste Fahrt durch die Labortür (78 cm) in den Flur oder

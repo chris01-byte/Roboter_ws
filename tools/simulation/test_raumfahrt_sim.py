@@ -25,6 +25,22 @@ spec.loader.exec_module(rs)
 REPO = HIER.parents[1]
 
 import sh_robustheit_welt as shw  # noqa: E402
+import antriebsmodell as am  # noqa: E402  (tools/kartierung, über raumfahrt_sim im Pfad)
+import antriebsprobe as ap  # noqa: E402
+
+# Befehle von Nav2 an die Anlage in gleicher_raum (Lauf endlauf3, Simulation 08.12.2026)
+NAV2_PROFIL = HIER / 'raumfahrt_nav2_befehle_gleicher_raum.json'
+# AT-1b, 15.11.2026, Probe 1, 2000 ms: Tempo je Sekunde (m/s bzw. rad/s), gemessen
+# (dieselben Zahlen wie tools/kartierung/test_antriebsmodell.py)
+AT1B = {
+    'A': [0.0182, 0.0694, 0.1017, 0.1023, 0.1008],
+    'B': [0.0038, 0.0141, 0.0208, 0.0204, 0.035, 0.0755, 0.1016, 0.0995, 0.0992],
+    'C': [0.0013, 0.004, 0.0059, 0.0079, 0.01, 0.0119],
+    'F': [0.0178, 0.0686, 0.1005, 0.0558, 0.03, 0.0303, 0.0296],
+    'D': [0.0461, 0.1738, 0.2604, 0.2567, 0.2529, 0.2557],
+    'E': [0.0006, 0.0104, 0.0163, 0.0217, 0.0271, 0.0309],
+}
+PHASEN = {p[0]: p for p in ap.PHASEN}
 
 
 @pytest.fixture(scope='module')
@@ -293,6 +309,382 @@ def test_starre_welt_haelt_an_der_beruehrung_und_zaehlt_kontakt(manifest):
     assert rs.kontur_freiraum(welt.pose, welt.alle_hindernisse()) >= 0.0
     assert welt.pose[0] + 0.31 <= 3.2 + 1e-9                 # Gehäuse nie in der Wand
     assert welt.velocity[0] == pytest.approx(0.0, abs=0.02)
+
+
+# ---------------------------------------------------------------------------
+#  Antrieb: gemessenes Verhalten des ESS23-RS (AT-1b, AT-2, K-6c)
+# ---------------------------------------------------------------------------
+
+def _fahre(antrieb, befehl, dauer, dt=0.01):
+    """Befehl (v, w) oder Funktion t -> (v, w) für ``dauer`` anlegen -> Liste der (v, w)."""
+    werte = []
+    for i in range(int(round(dauer / dt))):
+        soll = befehl(i * dt) if callable(befehl) else befehl
+        werte.append(antrieb.schritt(soll, dt))
+    return werte
+
+
+def _je_sekunde(werte, dt, achse):
+    je = int(round(1 / dt))
+    return [round(float(np.mean([w[achse] for w in werte[s * je:(s + 1) * je]])), 4)
+            for s in range(len(werte) // je)]
+
+
+def _referenz(kennung, anfahr_ms):
+    """antriebsmodell.simuliere zur AT-1b-Phase (Rad-U/min wie Ess23Antrieb)."""
+    _, art, dauer, soll, _ = PHASEN[kennung]
+    if art == 'gerade':
+        return am.tempo_je_sekunde(am.simuliere(
+            lambda t: am.motor_rpm(soll(max(0., t))[0]), dauer, anfahr_ms), am.MPS_JE_RPM), 0
+    halb = rs.RADABSTAND_M / 2
+    return am.tempo_je_sekunde(am.simuliere(
+        lambda t: am.motor_rpm(soll(max(0., t))[1] * halb), dauer, anfahr_ms),
+        am.MPS_JE_RPM / halb), 1
+
+
+# Befehlsformen der Antriebsprobe, in denen die Bremsannahme aus K-6c nichts ändert:
+# nur Beschleunigen, oder Bremsen aus gleichmäßiger Fahrt (Rad auf seinem Sollwert).
+# Nur in G (Rampe ab, während das Rad der Rampe noch nachläuft) unterscheiden sich
+# die Regeln; G prüft test_ess23_bremsannahme_gibt_at2_phase_g_wieder an der Messung.
+GLEICHE_PHASEN = sorted(k for k in PHASEN if k != 'G')
+
+
+@pytest.mark.parametrize('anfahr_ms', [2000, 100])
+@pytest.mark.parametrize('kennung', GLEICHE_PHASEN)
+def test_ess23_antrieb_rechnet_wie_antriebsmodell(kennung, anfahr_ms):
+    """Schritt für Schritt dieselbe Rechnung wie tools/kartierung/antriebsmodell.simuliere.
+
+    Befehlsformen der Antriebsprobe ohne Unterschied der Bremsregel (Sprung,
+    Stufen auf und ab, Rampe wie Nav2, Drehen, Drehrampe, Rückfahrt, Stufe aus
+    der Langsam-Zone), beide gemessenen Anfahrzeiten, im Anlagentakt (10 ms)
+    und in einem anderen Takt: je Sekunde gleich auf 0,3 mm/s.
+    """
+    referenz, achse = _referenz(kennung, anfahr_ms)
+    _, _, dauer, soll, _ = PHASEN[kennung]
+    for dt in (0.01, 0.004):
+        gerechnet = _je_sekunde(_fahre(rs.Ess23Antrieb(anfahr_ms), soll, dauer, dt), dt, achse)
+        assert len(gerechnet) == int(dauer)                  # volle Sekunden (G: 8,5 s)
+        for g, r in zip(gerechnet, referenz):
+            assert g == pytest.approx(r, abs=3e-4), (dt, gerechnet, referenz)
+
+
+@pytest.mark.parametrize('kennung', sorted(AT1B))
+def test_ess23_antrieb_gibt_die_messung_at1b_wieder(kennung):
+    """Mit 2000 ms je Sekunde auf 5 % des Vollwerts an der Messung AT-1b (15.11.2026)."""
+    _, art, dauer, soll, _ = PHASEN[kennung]
+    achse, voll = (0, 0.10) if art == 'gerade' else (1, 0.25)
+    gerechnet = _je_sekunde(_fahre(rs.Ess23Antrieb(2000), soll, dauer), 0.01, achse)
+    assert len(gerechnet) == len(AT1B[kennung])
+    for g, m in zip(gerechnet, AT1B[kennung]):
+        assert g == pytest.approx(m, abs=0.05 * voll)
+
+
+def test_ess23_sprung_laufzeit_schreibtakt_und_ganze_drehzahlen():
+    a = rs.Ess23Antrieb(100)
+    # Ganzzahlige Motordrehzahl je Rad wie base_hardware (Rad = v ∓ w·Radabstand/2)
+    assert a.sollwert_rpm((0.10, 0.0)) == (153, 153)
+    assert a.sollwert_rpm((0.0, 0.25)) == (-74, 74)
+    assert a.sollwert_rpm((0.0003, 0.0)) == (0, 0)          # unter einer halben U/min: nichts
+    v = [w[0] for w in _fahre(a, (0.10, 0.0), 1.0)]
+    # Wirkung erst beim ersten Schreibtakt nach der Laufzeit (0,13 s -> Takt bei 0,15 s),
+    # dann 100 ms Rampe: voll ab 0,25 s
+    assert max(v[:15]) == 0.0 and v[15] > 0.0
+    assert v[24] < 0.0999 and v[25] == pytest.approx(0.10, abs=1e-3)
+    langsam = [w[0] for w in _fahre(rs.Ess23Antrieb(2000), (0.10, 0.0), 3.0)]
+    assert max(langsam[:15]) == 0.0
+    assert langsam[214] < 0.0999 and langsam[216] == pytest.approx(0.10, abs=1e-3)
+    # Weg nach 5 s wie antriebsmodell (0,480 m bzw. 0,385 m), unabhängig vom Takt
+    for anfahr_ms in (100, 2000):
+        soll = am.weg_m(am.simuliere(lambda t: am.motor_rpm(0.10), 5.0, anfahr_ms))
+        for dt in (0.01, 0.025, 0.002):
+            weg = sum(w[0] for w in _fahre(rs.Ess23Antrieb(anfahr_ms), (0.10, 0.0), 5.0, dt)) * dt
+            assert weg == pytest.approx(soll, abs=0.002), (anfahr_ms, dt)
+
+
+def test_ess23_feine_rampe_kriecht_mit_2000_ms_und_folgt_mit_100_ms():
+    """Rampe wie Nav2 (Glätter 0,12 m/s² in 20-Hz-Schritten auf 0,10 m/s), AT-1b/AT-2."""
+    rampe = PHASEN['C'][3]
+    langsam = _je_sekunde(_fahre(rs.Ess23Antrieb(2000), rampe, 6.0), 0.01, 0)
+    schnell = _je_sekunde(_fahre(rs.Ess23Antrieb(100), rampe, 6.0), 0.01, 0)
+    assert langsam[-1] < 0.015                    # nach 6 s noch Kriechtempo (gemessen 0,0119)
+    assert schnell[3] == pytest.approx(0.10, abs=0.002)   # ab der vierten Sekunde voll
+    # Dagegen ein Sprung: auch mit 2000 ms nach drei Sekunden voll (gemessen 0,1023)
+    sprung = _je_sekunde(_fahre(rs.Ess23Antrieb(2000), (0.10, 0.0), 5.0), 0.01, 0)
+    assert sprung[3] == pytest.approx(0.10, abs=0.002)
+
+
+def test_ess23_bremsannahme_gibt_at2_phase_g_wieder():
+    """G (AT-2, 100 ms): Rampe auf 0,10, ab auf 0,04, auf 0,08 m/s, je 20-Hz-Schritte.
+
+    Hier läuft das Rad der Rampe ab noch nach, deshalb unterscheiden sich die
+    Bremsregeln. Gemessen (STATUS 15.11.2026, Ist/Soll Probe 1/2): oben 1,00/0,99,
+    unten 0,98/1,00, wieder 0,99/0,96, Weg 0,568/0,584 m. Die Bremsannahme trifft
+    „unten“ besser als die reine AT-1b-Regel (0,997 statt 1,026), den Weg etwas
+    schlechter (0,535 statt 0,564 m); beides liegt bei der Messung.
+    """
+    _, _, dauer, soll, _ = PHASEN['G']
+    v = [w[0] for w in _fahre(rs.Ess23Antrieb(100), soll, dauer)]
+
+    def ist_soll(von, bis, sollwert):
+        return float(np.mean(v[int(round(von / 0.01)):int(round(bis / 0.01))])) / sollwert
+    for von, bis, sollwert in ((2.0, 3.0, 0.10), (4.5, 5.5, 0.04), (7.5, 8.5, 0.08)):
+        assert 0.95 <= ist_soll(von, bis, sollwert) <= 1.04, (von, bis)
+    assert sum(v) * 0.01 == pytest.approx(0.576, abs=0.05)
+    # Die reine AT-1b-Regel (antriebsmodell.simuliere) liegt in „unten“ über 1,02
+    referenz, _ = _referenz('G', 100)
+    assert referenz[4] / 0.04 > 1.02 and ist_soll(4.0, 5.0, 0.04) < referenz[4] / 0.04
+
+
+@pytest.mark.parametrize('anfahr_ms,anlauf_s', [(100, 2.0), (2000, 4.0)])
+def test_ess23_bremst_aus_voller_fahrt_in_400_ms(anfahr_ms, anlauf_s):
+    """Null nach voller Fahrt: 0,13 s Laufzeit bis zum Schreibtakt, dann 400 ms Rampe.
+
+    Das Rad läuft auf seinem Sollwert; AT-1b-Regel und Bremsannahme sind gleich.
+    """
+    a = rs.Ess23Antrieb(anfahr_ms)
+    _fahre(a, (0.10, 0.0), anlauf_s)
+    assert a.geschwindigkeit()[0] == pytest.approx(0.10, abs=1e-3)
+    v = [w[0] for w in _fahre(a, (0.0, 0.0), 1.0)]
+    # Null wirkt beim Takt 0,15 s nach dem Befehl, steht 0,40 s danach
+    assert min(v[:15]) == pytest.approx(0.10, abs=1e-3)
+    assert v[54] > 0.001 and max(abs(x) for x in v[55:]) < 1e-12
+    assert sum(v) * 0.01 == pytest.approx(0.10 * 0.15 + 0.10 * 0.40 / 2, abs=0.001)   # 0,035 m
+
+
+def test_ess23_bremsen_nach_kleinem_letzten_schritt_ab_dem_tatsaechlichen_tempo():
+    """Bremsannahme aus K-6c (nicht gemessen): Rate mindestens |neu − Tempo| / 400 ms.
+
+    Folgt auf einen großen Schritt nach unten gleich ein kleiner, bremste der
+    Antrieb nach der reinen AT-1b-Regel (antriebsmodell.simuliere) danach nur so
+    stark wie der kleine Schritt (2 U/min / 0,4 s = 5 U/min je s) und liefe
+    sekundenlang weit über dem Sollwert. Mit dieser Regel fuhr die geschlossene
+    Simulation mit 2000 ms Schleifen und kam nie an; Amadeus kam in K-6c fast
+    gerade an (README_RAUMFAHRT.md, Abschnitt Antriebsmodell). Mit der Annahme
+    steht das Rad nach höchstens 0,4 s auf dem neuen Sollwert. Klären kann das
+    eine Messung mit antriebsprobe.py: großer und gleich danach kleiner Schritt
+    nach unten.
+    """
+    a = rs.Ess23Antrieb(100)
+    _fahre(a, (0.10, 0.0), 2.0)                                # 153 U/min
+    _fahre(a, (0.05, 0.0), 0.10)                               # 77 U/min geschrieben
+    tempo_vorher = a.tempo[0]
+    _fahre(a, (0.0493, 0.0), 0.05)                             # 75 U/min: 2 U/min weniger
+    _fahre(a, (0.0493, 0.0), 0.20)                             # nach der Laufzeit geschrieben
+    assert a.ziel == [75, 75] and tempo_vorher > 120
+    assert a.rate[0] > 100.0                                   # (Tempo − 75) / 0,4 s, nicht 5
+    _fahre(a, (0.0493, 0.0), 0.40)
+    assert a.tempo == [75.0, 75.0]
+    # Die reine AT-1b-Regel stünde nach 1 s noch über 120 U/min
+    treu = am.simuliere(lambda t: am.motor_rpm(0.10 if t < 2.0 else 0.05 if t < 2.1
+                                               else 0.0493), 3.1, 100)
+    assert treu[-1][1] > 120
+
+
+def test_ess23_bremsannahme_holt_ein_nachlaufendes_rad_ein():
+    """Nebenwirkung der Bremsannahme, festgehalten: Sinkt der Sollwert eines Rads, das
+    noch weit darunter läuft (Anfahren mit 2000 ms), läuft es mit |neu − Tempo| / 0,4 s
+    auf den neuen Sollwert. Nach der reinen AT-1b-Regel kröche es weiter (Rate aus dem
+    kleinen Schritt). Darum folgt die Simulation mit 2000 ms nachgeführten Kurven (RPP,
+    Sollwerte sinken je Rad um 1 bis 2 U/min) schneller als der Roboter in K-6c
+    (geschlossen 0,024 statt 0,011 m/s); reine Anfahrrampen kriechen weiter (AT-1b).
+    """
+    a = rs.Ess23Antrieb(2000)
+    _fahre(a, PHASEN['C'][3], 3.0)                             # Rampe auf 0,10 m/s
+    assert a.ziel == [153, 153] and a.tempo[0] < 20            # kriecht (AT-1b)
+    _fahre(a, (0.0993, 0.0), 0.60)                             # 152 U/min: 1 weniger
+    assert a.ziel == [152, 152] and a.tempo[0] == pytest.approx(152.0)
+
+
+def test_ess23_blockiert_und_prueft_seine_werte():
+    a = rs.Ess23Antrieb(100)
+    _fahre(a, (0.10, 0.0), 1.0)
+    a.blockiert()
+    assert a.tempo == [0.0, 0.0] and a.ziel == [153, 153]      # Sollwert bleibt im Antrieb
+    with pytest.raises(ValueError):
+        rs.Ess23Antrieb(0)
+
+
+def test_welt_faehrt_mit_dem_antrieb_des_szenarios(manifest):
+    """Verdrahtung: Die Welt integriert genau den Weg der Räder aus dem Antriebsmodell."""
+    welt = rs.welt_bauen(manifest, [0.8, 0.8, 0.0])
+    assert isinstance(welt.motoren, rs.Ess23Antrieb) and welt.motoren.anfahr_ms == 100
+    assert welt.antrieb is None                    # kein Verzögerungsmodell der GrundrissWelt
+    for _ in range(500):                                         # 5 s geradeaus, 0,10 m/s
+        welt.integrate((0.10, 0.0), 0.01)
+    soll = am.weg_m(am.simuliere(lambda t: am.motor_rpm(0.10), 5.0, 100))
+    assert welt.travel == pytest.approx(soll, abs=0.003)
+    assert welt.pose[0] - 0.8 == pytest.approx(welt.travel, abs=1e-6)
+    # Unregelmäßiger Anlagentakt (verspätete Timer) ändert den Weg nicht
+    holprig = rs.welt_bauen(manifest, [0.8, 0.8, 0.0])
+    for dt in [0.017, 0.045, 0.008, 0.03] * 50:
+        holprig.integrate((0.10, 0.0), dt)
+    assert holprig.travel == pytest.approx(soll, abs=0.003)
+    s = rs.szenario_holen(manifest, 'gleicher_raum_2000ms')
+    langsam = rs.welt_bauen(manifest, s['start'], s)
+    assert langsam.motoren.anfahr_ms == 2000
+    for _ in range(500):
+        langsam.integrate((0.10, 0.0), 0.01)
+    assert langsam.travel == pytest.approx(
+        am.weg_m(am.simuliere(lambda t: am.motor_rpm(0.10), 5.0, 2000)), abs=0.003)
+
+
+def _nav2_profil_nachfahren(anfahr_ms, dt=0.01):
+    """Befehle von Nav2 aus gleicher_raum (endlauf3) offen nachgefahren -> (Weg, Befehl, Dauer)."""
+    daten = json.loads(NAV2_PROFIL.read_text(encoding='utf-8'))
+    befehle, ende = daten['befehle'], daten['damals']['auftrag_bis_ende_s']
+    antrieb = rs.Ess23Antrieb(anfahr_ms)
+    weg = befohlen = 0.0
+    i = -1
+    for n in range(int(round(ende / dt))):
+        t = n * dt
+        while i + 1 < len(befehle) and befehle[i + 1][0] <= t:
+            i += 1
+        # Befehlswächter wie base_hardware und die Anlage (0,25 s)
+        befehl = ((0.0, 0.0) if i < 0 or t - befehle[i][0] > rs.BEFEHLSWAECHTER_S
+                  else (befehle[i][1], befehle[i][2]))
+        weg += abs(float(antrieb.schritt(befehl, dt)[0])) * dt
+        befohlen += abs(befehl[0]) * dt
+    return weg, befohlen, ende
+
+
+def _nav2_drehen_am_start(anfahr_ms, dt=0.01):
+    """Drehen auf der Stelle am Start des Profils (bis zum ersten Befehl mit v > 0)."""
+    befehle = json.loads(NAV2_PROFIL.read_text(encoding='utf-8'))['befehle']
+    bis = next(b[0] for b in befehle if b[1] > 0.0)
+    antrieb = rs.Ess23Antrieb(anfahr_ms)
+    dreh = soll = 0.0
+    i = -1
+    for n in range(int(round(bis / dt))):
+        t = n * dt
+        while i + 1 < len(befehle) and befehle[i + 1][0] <= t:
+            i += 1
+        befehl = ((0.0, 0.0) if i < 0 or t - befehle[i][0] > rs.BEFEHLSWAECHTER_S
+                  else (befehle[i][1], befehle[i][2]))
+        dreh += abs(float(antrieb.schritt(befehl, dt)[1])) * dt
+        soll += abs(befehl[1]) * dt
+    return dreh, soll
+
+
+def test_nav2_profil_mit_100_ms_folgt_mit_2000_ms_kriecht_das_drehen():
+    """Die Befehle, die Nav2 in gleicher_raum wirklich sandte, ohne Rückwirkung nachgefahren.
+
+    100 ms (AT-2: 96–103 % je Abschnitt): folgt, hier mit dem Anlauf am Start.
+    2000 ms: Das Drehen am Start ist eine reine Anfahrrampe und kriecht wie in AT-1b
+    (Drehrampe E: 11 %). Die ganze Fahrt kriecht ohne Rückwirkung NICHT (etwa 85 %
+    des Befehls; mit der reinen AT-1b-Regel 16 %, 0,010 m/s): In der Kurve sinken
+    die Sollwerte je Rad in kleinen Schritten, und die Bremsannahme holt das
+    nachlaufende Rad ein (test_ess23_bremsannahme_holt_ein_nachlaufendes_rad_ein).
+    Das ist eine bekannte Abweichung von K-6c (0,011 m/s), festgehalten, nicht
+    weggestellt; geschlossen fuhr die Simulation mit 2000 ms 0,024 m/s.
+    """
+    daten = json.loads(NAV2_PROFIL.read_text(encoding='utf-8'))
+    assert daten['damals'] == {'antrieb': 'Verzögerungsmodell tau_auf_s 1,3 / tau_ab_s 0,15',
+                               'mission': 'success', 'auftrag_bis_ende_s': 29.28,
+                               'strecke_m': 1.734}
+    assert len(daten['befehle']) == 585
+    assert daten['spalten'] == ['t_s_ab_auftrag', 'v_m_s', 'w_rad_s']
+    weg, befohlen, dauer = _nav2_profil_nachfahren(100)
+    assert befohlen == pytest.approx(1.83, abs=0.01)
+    assert 0.90 <= weg / befohlen <= 1.05                     # folgt (mit Anlauf)
+    assert weg / dauer >= 0.05
+    dreh, soll = _nav2_drehen_am_start(2000)
+    assert soll == pytest.approx(math.radians(34.2), abs=0.01)     # befohlen etwa 34°
+    assert dreh / soll <= 0.11                                # kriecht (AT-1b E: 0,11)
+    weg, befohlen, dauer = _nav2_profil_nachfahren(2000)
+    assert weg / befohlen > 0.5                               # bekannte Abweichung (oben)
+
+
+def test_manifest_antrieb_wie_am_roboter(manifest):
+    """Im Auftrag fährt jede Raumfahrt mit dem gemessenen Modell und 100 ms wie am Roboter."""
+    import raumfahrt_pruefen as rp
+    a = manifest['welt']['antrieb']
+    basis = yaml.safe_load((REPO / 'src' / 'base_hardware' / 'config' / 'base_hardware_params.yaml')
+                           .read_text(encoding='utf-8'))['base_hardware']['ros__parameters']
+    assert a['modell'] == rs.ANTRIEB_MODELL and not {'tau_auf_s', 'tau_ab_s'} & set(a)
+    assert a['anfahr_ms'] == rp.ANFAHREN_MS == 100
+    assert a['brems_ms'] == rp.BREMSEN_HOECHSTENS_MS == am.BREMSEN_MS == basis['decel_ms']
+    assert a['schreibtakt_s'] == am.SCHREIBTAKT_S == basis['modbus_write_period_s']
+    assert a['laufzeit_s'] == am.LAUFZEIT_S
+    assert rs.BEFEHLSWAECHTER_S == basis['cmd_timeout_s']
+    start = (REPO / 'tools' / 'kartierung' / 'start_raumfahrt.sh').read_text(encoding='utf-8')
+    assert 'hwt601_accel_ms:=100' in start
+    for s in manifest['szenarien']:
+        antrieb = rs.antrieb_fuer(manifest, s)
+        if not s.get('zusatz'):
+            assert 'antrieb' not in s and antrieb['anfahr_ms'] == 100, s['id']
+        welt = rs.welt_bauen(manifest, s['start'], s)
+        assert welt.motoren.anfahr_ms == antrieb['anfahr_ms'] in rs.ANFAHRZEITEN_GEMESSEN_MS
+        assert welt.motoren.brems_ms == 400 and welt.motoren.laufzeit_s == am.LAUFZEIT_S
+
+
+def test_k6c_nachbildung_ist_zusatz_mit_eigenem_budget(manifest):
+    g = rs.szenario_holen(manifest, 'gleicher_raum')
+    s = rs.szenario_holen(manifest, 'gleicher_raum_2000ms')
+    assert s['zusatz'] is True and s['antrieb'] == {'anfahr_ms': 2000}
+    assert (s['start'], s['raum'], s['stoerung']) == (g['start'], g['raum'], None)
+    assert rs.budgets_fuer(manifest, s) == dict(manifest['budgets'], fahrt_s=360)
+    assert rs.budgets_fuer(manifest, g) == manifest['budgets']
+    k6c = rs.tempo_der_fahrt(1.79, 169.0)['mittel_m_s']
+    unten, oben = s['erwartet']['tempo_mittel_m_s']
+    assert unten < k6c < oben
+    # Der Bereich von gleicher_raum trennt Folgen vom Kriechen; oben die Grenze des Glätters
+    g_unten, g_oben = g['erwartet']['tempo_mittel_m_s']
+    nav2 = yaml.safe_load((REPO / 'src' / 'robot_navigation' / 'config' / 'nav2_params_real.yaml')
+                          .read_text(encoding='utf-8'))
+    assert oben < g_unten and g_oben == nav2['velocity_smoother']['ros__parameters'][
+        'max_velocity'][0]
+    assert 'K-6c' in s['beschreibung'] and 'Vor dem ersten Lauf' in s['schwellen']
+    assert 'tempo_mittel_m_s' in g['schwellen'] and 'nachgeschaerft_antrieb' in manifest
+
+
+def test_antrieb_nur_gemessen_und_nur_im_zusatz_anders(manifest, tmp_path):
+    with pytest.raises(ValueError, match='Verzögerungsmodell'):
+        rs.antrieb_bauen({'tau_auf_s': 1.3, 'tau_ab_s': 0.15})
+    with pytest.raises(ValueError, match='modell'):
+        rs.antrieb_bauen({'anfahr_ms': 100})
+    with pytest.raises(ValueError, match='gemessene Anfahrzeit'):
+        rs.antrieb_bauen(dict(manifest['welt']['antrieb'], anfahr_ms=500))
+    with pytest.raises(ValueError, match='fehlt'):
+        rs.antrieb_bauen({})
+    with pytest.raises(ValueError, match='Ess23Antrieb'):
+        rs.RaumfahrtWelt([0.8, 0.8, 0.0], manifest['welt']['grundriss'],
+                         antrieb={'tau_auf_s': 1.3, 'tau_ab_s': 0.15})
+    # Ein eigener Antrieb nur in einem Zusatz; das alte Modell lädt nicht mehr
+    for aendern, text in (
+            (lambda m: next(s for s in m['szenarien'] if s['id'] == 'gleicher_raum')
+             .__setitem__('antrieb', {'anfahr_ms': 2000}), 'Zusatz'),
+            (lambda m: m['welt'].__setitem__('antrieb', {'tau_auf_s': 1.3, 'tau_ab_s': 0.15}),
+             'Verzögerungsmodell')):
+        kaputt = json.loads(rs.MANIFEST.read_text(encoding='utf-8'))
+        aendern(kaputt)
+        pfad = tmp_path / 'kaputt.json'
+        pfad.write_text(json.dumps(kaputt, ensure_ascii=False), encoding='utf-8')
+        with pytest.raises(ValueError, match=text):
+            rs.lade_manifest(pfad)
+    # Die anderen Simulationen behalten das Verzögerungsmodell der GrundrissWelt
+    alt = shw.GrundrissWelt([0.5, 0.5, 0.0], {'A': [0.0, 2.0, 0.0, 2.0]},
+                            antrieb={'tau_auf_s': 1.3, 'tau_ab_s': 0.15})
+    assert alt.antrieb == (1.3, 0.15)
+
+
+def test_tempo_der_fahrt_wie_k6c_und_bewertung(manifest):
+    assert rs.tempo_der_fahrt(1.79, 169.0) == {'mittel_m_s': 0.0106, 'dauer_s': 169.0,
+                                               'bis': 'mission_ende'}
+    assert rs.tempo_der_fahrt(0.5, None, 100.0) == {'mittel_m_s': 0.005, 'dauer_s': 100.0,
+                                                    'bis': 'beobachtung_ende'}
+    assert rs.tempo_der_fahrt(None, 29.0)['mittel_m_s'] is None
+    assert rs.tempo_der_fahrt(1.0, None, None)['mittel_m_s'] is None
+    g = rs.szenario_holen(manifest, 'gleicher_raum')
+    z = rs.szenario_holen(manifest, 'gleicher_raum_2000ms')
+    kriechen = rs.tempo_der_fahrt(1.79, 169.0)
+    folgen = rs.tempo_der_fahrt(1.734, 29.28)
+    for szenario, tempo, erwartet in ((g, kriechen, False), (g, folgen, True),
+                                      (z, kriechen, True), (z, folgen, False),
+                                      (g, None, False), (z, None, False)):
+        _, k, _ = rs.bewerte(szenario, _gesund(tempo_fahrt=tempo))
+        assert k['tempo_im_bereich'] is erwartet, (szenario['id'], tempo)
+    kz = rs.kennzahlen({'tempo_fahrt': kriechen, 'antrieb': {'anfahr_ms': 2000}})
+    assert kz['tempo_mittel_m_s'] == 0.0106 and kz['anfahr_ms'] == 2000
 
 
 def test_niedrige_kiste_sieht_der_laser_nicht_die_hohe_schon(manifest):
@@ -649,7 +1041,8 @@ def test_bewerte_nach_manifest(manifest):
     a = rs.szenario_holen(manifest, 'gleicher_raum')
     gut = _gesund(mission={'endzustand': 'success'}, kontakt=False, min_abstand_koerper_fahrt_m=0.55,
                   ziel={'xy_m': 0.1, 'gier_rad': 0.3}, abstand_start_ziel_m=1.8,
-                  fahrt_glaette={'eingeschobene_nullen': 0})
+                  fahrt_glaette={'eingeschobene_nullen': 0},
+                  tempo_fahrt={'mittel_m_s': 0.059, 'dauer_s': 29.28, 'bis': 'mission_ende'})
     ok, k, v = rs.bewerte(a, gut)
     assert ok
     assert not rs.bewerte(a, dict(gut, kontakt=True))[0]
@@ -809,7 +1202,8 @@ def test_vorbedingungen_getrennt_von_ergebniskriterien(manifest):
     a = rs.szenario_holen(manifest, 'gleicher_raum')
     m = _gesund(mission={'endzustand': 'success'}, kontakt=False, min_abstand_koerper_fahrt_m=0.545,
                 ziel={'xy_m': 0.1, 'gier_rad': 0.3}, abstand_start_ziel_m=1.84,
-                fahrt_glaette={'eingeschobene_nullen': 0})
+                fahrt_glaette={'eingeschobene_nullen': 0},
+                tempo_fahrt={'mittel_m_s': 0.059, 'dauer_s': 29.28, 'bis': 'mission_ende'})
     ok, k, v = rs.bewerte(a, m)
     # ziel_weit_genug (Manifest), stapel_bereit (Aufbau) und kein_kontakt ohne Annäherung
     # unter 0,30 m können hier nicht scheitern: Vorbedingungen, keine Ergebniskriterien
@@ -817,8 +1211,9 @@ def test_vorbedingungen_getrennt_von_ergebniskriterien(manifest):
                       'ziel_weit_genug', 'kein_kontakt'}
     assert set(k) == {'kein_prozessabsturz', 'kein_knoten_vor_abbau_beendet',
                       'lebenszyklus_nach_fahrt_aktiv', 'schutzknoten_im_graph',
-                      'mission_success', 'ziel_erreicht_wahr', 'keine_eingeschobenen_nullen'}
-    assert rs.zaehlung(k) == '7/7' and rs.zaehlung(v) == '5/5'
+                      'mission_success', 'ziel_erreicht_wahr', 'keine_eingeschobenen_nullen',
+                      'tempo_im_bereich'}
+    assert rs.zaehlung(k) == '8/8' and rs.zaehlung(v) == '5/5'
     # näher als 0,30 m: kein_kontakt wird Ergebniskriterium
     _, k, v = rs.bewerte(a, dict(m, min_abstand_koerper_fahrt_m=0.29))
     assert 'kein_kontakt' in k and 'kein_kontakt' not in v
@@ -845,7 +1240,8 @@ def test_lebenszyklus_graph_und_knotenende_sind_kriterien(manifest):
     a = rs.szenario_holen(manifest, 'gleicher_raum')
     m = _gesund(mission={'endzustand': 'success'}, kontakt=False, min_abstand_koerper_fahrt_m=0.5,
                 ziel={'xy_m': 0.1, 'gier_rad': 0.3}, abstand_start_ziel_m=1.84,
-                fahrt_glaette={'eingeschobene_nullen': 0})
+                fahrt_glaette={'eingeschobene_nullen': 0},
+                tempo_fahrt={'mittel_m_s': 0.059, 'dauer_s': 29.28, 'bis': 'mission_ende'})
     assert rs.bewerte(a, m)[0]
     zyklus = dict(m['lebenszyklus_nach_fahrt'], amcl='inactive')
     for kaputt, kriterium in (

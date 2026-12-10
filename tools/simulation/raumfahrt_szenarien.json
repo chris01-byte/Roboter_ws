@@ -11,9 +11,13 @@
    -0.3
   ],
   "antrieb": {
-   "tau_auf_s": 1.3,
-   "tau_ab_s": 0.15,
-   "erlaeuterung": "gemessene Motorrampe (sh_robustheit_welt.antrieb_schritt: 2000-ms-Anfahrt, 400-ms-Bremse)"
+   "modell": "ess23_at1b_bremsen_k6c",
+   "anfahr_ms": 100,
+   "brems_ms": 400,
+   "schreibtakt_s": 0.05,
+   "laufzeit_s": 0.13,
+   "quelle": "raumfahrt_sim.Ess23Antrieb: Größen und Beschleunigungsregel wie tools/kartierung/antriebsmodell.py (AT-1b 15.11.2026 mit 2000 ms gemessen, AT-2 mit 100 ms bestätigt); Bremsregel eine Annahme aus K-6c (10.12.2026), nicht gemessen",
+   "erlaeuterung": "Beschleunigen (gemessen): Der ESS23-RS verteilt jede Sollwertänderung auf anfahr_ms, gerechnet ab dem vorigen Sollwert, nicht ab dem tatsächlichen Tempo. Bremsen (Annahme aus K-6c, nicht gemessen): Rate = max(|neu − voriger Sollwert|, |neu − tatsächliches Tempo|) / brems_ms; mit der reinen AT-1b-Regel auch beim Bremsen fuhr die Simulation mit 2000 ms Schleifen und kam nie an, während Amadeus in K-6c fast gerade ankam (README_RAUMFAHRT.md, Abschnitt Antriebsmodell). base_hardware schreibt alle 0,05 s ganzzahlige Motordrehzahlen je Rad, sie wirken 0,13 s nach dem Befehl. anfahr_ms 100 wie am Roboter seit 3a58f16 (start_raumfahrt.sh gibt hwt601_accel_ms:=100 weiter, raumfahrt_pruefen.ANFAHREN_MS). Bis 10.12.2026 stand hier ein Verzögerungsmodell (tau_auf_s 1,3 s, tau_ab_s 0,15 s), das AT-1b nicht nachbildet: Mit ihm fuhr die Simulation 0,096 m/s, während der Roboter in K-6c mit 2000 ms etwa 1 cm/s kroch."
   },
   "starr": true,
   "grundriss": {
@@ -182,9 +186,13 @@
     "ziel_xy_m": 0.15,
     "ziel_gier_rad": 0.4,
     "mindest_strecke_m": 1.5,
-    "keine_eingeschobenen_nullen": true
+    "keine_eingeschobenen_nullen": true,
+    "tempo_mittel_m_s": [
+     0.04,
+     0.12
+    ]
    },
-   "schwellen": "keine_eingeschobenen_nullen: Seit commit 9b7324c schickt das Fahrtor seine Null nur beim Übergang auf „lokalisiert“; während einer freigegebenen Fahrt liegt auf /cmd_vel_nav keine Null zwischen zwei Fahrbefehlen (vorher 137 in diesem Szenario)."
+   "schwellen": "keine_eingeschobenen_nullen: Seit commit 9b7324c schickt das Fahrtor seine Null nur beim Übergang auf „lokalisiert“; während einer freigegebenen Fahrt liegt auf /cmd_vel_nav keine Null zwischen zwei Fahrbefehlen (vorher 137 in diesem Szenario). tempo_mittel_m_s 0,04 bis 0,12 (10.12.2026, vor dem ersten Lauf mit dem gemessenen Antriebsmodell festgelegt): Weg durch Zeit vom Auftrag bis zum Ende der Mission, wie in K-6c gemessen. Mit dem früheren Verzögerungsmodell 1,734 m in 29,3 s = 0,059 m/s, samt etwa 2,3 s bis zum Anlaufen und dem Drehen an Start und Ziel. 0,04 trennt eine Fahrt, in der der Antrieb Nav2 folgt, vom Kriechen (K-6c mit 2000 ms: 0,011 m/s); 0,12 ist die Höchstgeschwindigkeit des Glätters."
   },
   {
    "id": "durch_tuer",
@@ -432,8 +440,39 @@
     "nur_tor_kann_halten_s": 1.0
    },
    "schwellen": "Vor dem ersten Lauf aus den Grenzen von notaus festgelegt. tor_null_nach_estop_s 0,06: erste Null auf /cmd_vel_nav binnen eines Takts des Fahrtors (20 Hz = 0,05 s, dazu 0,01 s) nach der Flanke von /safety/estop; hier kann sie nur vom Fahrtor selbst kommen. tor_sperrt_nach_estop: ab 10 ms nach der Flanke (ein älterer Befehl kann noch unterwegs sein) bis zum Lösen kein Befehl ungleich null auf /cmd_vel_nav, obwohl der Regler weiter Fahrbefehle schickt. cmd_vel_null_s 0,5 und nachlauf_m 0,05 wie notaus. nur_tor_kann_halten_s 1,0 (Vorbedingung): Der Schalter des mission_manager ist wirksam false (gelesen) und der Missionsstand öffnete das Fahrtor nach der Flanke noch mindestens 1,0 s (20 Takte); sonst prüft der Lauf nicht das Fahrtor allein. Gegenprobe: Mit einem Fahrtor ohne NOT-AUS-Rückruf (_on_estop) muss dieses Szenario scheitern."
+  },
+  {
+   "id": "gleicher_raum_2000ms",
+   "zusatz": true,
+   "beschreibung": "Zusatz zur Analyse des Antriebsmodells (nicht im Auftrag): wie gleicher_raum, aber der Antrieb mit 2000 ms Anfahrzeit wie in K-6c (10.12.2026, Labor, Vorgabe von raumfahrt.launch.py, die start_raumfahrt.sh damals nicht überschrieb). Am Roboter: 1,79 m in etwa 169 s, also etwa 1 cm/s, Drehungen etwa viermal langsamer als befohlen; die Simulation mit dem früheren Verzögerungsmodell zeigte 0,096 m/s. Prüft, ob die Simulation den bekannten Befund nachbildet.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "antrieb": {
+    "anfahr_ms": 2000
+   },
+   "budgets": {
+    "fahrt_s": 360
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "mindest_strecke_m": 1.5,
+    "tempo_mittel_m_s": [
+     0.005,
+     0.03
+    ]
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). tempo_mittel_m_s 0,005 bis 0,03: K-6c am Roboter 1,79 m in etwa 169 s = 0,011 m/s (Weg durch Zeit bis „Raumziel erreicht“); Spielraum etwa Faktor 2 bis 3 nach beiden Seiten, weil die gespielte Fahrt (1,84 m Abstand, eigene Drehungen) nicht dieselbe ist. Mit den Befehlen von Nav2 aus gleicher_raum (Lauf endlauf3) offen nachgerechnet: 0,33 m in 29,3 s statt 1,73 m (19 %, AT-1b: 11–22 %). mission success wie in beiden ganzen Fahrten von K-6c; fahrt_s 360 statt 240, weil K-6c 169 s brauchte."
   }
  ],
  "nachgeschaerft": "2026-12-08 nach der unabhängigen Gegenprüfung, vor dem Endlauf: Vorbedingungen getrennt von Ergebniskriterien; neue Kriterien (Knoten vor dem Abbau beendet, Lifecycle nach der Fahrt, Schutzknoten im Graphen, Halt des Kollisionsmonitors, Null nach NOT-AUS (Kette), Grund des Wächters, eingeschobene Nullen); neues Szenario hindernis_im_haltebereich; laserausfall nach Nullzeit und Nachlauf statt Stillstandszeit; notaus Nachlauf 0,05 m statt 0,10 m; durch_tuer und durch_tuer_rueckweg als bekannte Produktgrenze. Die Grenzen für notaus und laserausfall stammen aus den gemessenen Werten der Läufe vom 08.12.2026 mit Spielraum (je Szenario unter „schwellen“ begründet); die für hindernis_im_haltebereich aus Takt und Bremsrampe, vor dem ersten Lauf.",
- "nachgeschaerft_vor_k6c": "2026-12-08 nach der Nachprüfung des Endlaufs (Stand 84fd524), vor K-6c: Das NOT-AUS-Kriterium von notaus ist als Kette beschrieben (Null durch Fahrtor oder Auftragsabbruch); neues Analyseszenario notaus_nur_tor, in dem nur das Fahrtor halten kann (zweite Simulationsabweichung, nur dort); hindernis_im_haltebereich Nachlauf 0,04 m statt 0,05 m, kein_kontakt dort kein Beleg für den Monitor (kein_beleg); laserausfall als Kette beschrieben, Ursache in Nav2 und Meldung der Mission festgehalten; die Vorbedingung installiert_wie_src prüft auch die Module, die die Knoten wirklich laden; Regressionsprüfungen in ergebnis.json markiert (einordnung)."
+ "nachgeschaerft_vor_k6c": "2026-12-08 nach der Nachprüfung des Endlaufs (Stand 84fd524), vor K-6c: Das NOT-AUS-Kriterium von notaus ist als Kette beschrieben (Null durch Fahrtor oder Auftragsabbruch); neues Analyseszenario notaus_nur_tor, in dem nur das Fahrtor halten kann (zweite Simulationsabweichung, nur dort); hindernis_im_haltebereich Nachlauf 0,04 m statt 0,05 m, kein_kontakt dort kein Beleg für den Monitor (kein_beleg); laserausfall als Kette beschrieben, Ursache in Nav2 und Meldung der Mission festgehalten; die Vorbedingung installiert_wie_src prüft auch die Module, die die Knoten wirklich laden; Regressionsprüfungen in ergebnis.json markiert (einordnung).",
+ "nachgeschaerft_antrieb": "2026-12-10 nach K-6c (Kriechtempo mit 2000 ms, von der Simulation nicht gezeigt): welt.antrieb ist das gemessene Modell des ESS23-RS (ess23_at1b, Regel aus AT-1b wie tools/kartierung/antriebsmodell.py) mit 100 ms Anfahrzeit wie am Roboter seit 3a58f16, statt der Verzögerung tau_auf_s 1,3 s / tau_ab_s 0,15 s. gleicher_raum prüft zusätzlich das mittlere Tempo (tempo_mittel_m_s); neues Analyseszenario gleicher_raum_2000ms bildet K-6c nach. Die Grenzen von notaus, notaus_nur_tor, hindernis_im_haltebereich und laserausfall (Nachlauf, Nullzeit) stammen aus Läufen und Rechnungen mit dem Verzögerungsmodell und sind NICHT neu festgelegt; ob sie mit dem gemessenen Modell halten, zeigt erst ein neuer Gesamtlauf (README_RAUMFAHRT.md, Abschnitt Antriebsmodell). Danach (10.12.2026, nach den ersten beiden geschlossenen Läufen, vor dem Gesamtlauf): Bremsregel als Annahme aus K-6c übernommen (modell ess23_at1b_bremsen_k6c); alle Grenzen und Erwartungen bleiben, wie sie vor dem ersten Lauf festgelegt waren."
 }

@@ -24,8 +24,12 @@ Gespielt (diese Datei):
 - die Wohnung (sh_robustheit_welt.GrundrissWelt) und daraus eine 3-cm-Karte:
   Wände und raumhohe Möbel belegt, Räume und Türöffnungen frei, außen
   unbekannt; niedrige Hindernisse stehen NICHT in der Karte;
-- die Anlage: Fahrmodell mit der gemessenen Motorrampe aus /cmd_vel (Ausgang
-  des Kollisionsmonitors) mit 0,25-s-Befehlswächter wie base_hardware; ideale
+- die Anlage: Fahrmodell des ESS23-RS-Antriebs (Ess23Antrieb: Beschleunigen
+  nach der gemessenen Regel aus AT-1b wie tools/kartierung/antriebsmodell.py,
+  Bremsen nach einer Annahme aus K-6c; Anfahrzeit aus dem Manifest, im
+  Auftrag 100 ms wie start_raumfahrt.sh) aus
+  /cmd_vel (Ausgang des Kollisionsmonitors) mit 0,25-s-Befehlswächter wie
+  base_hardware; ideale
   /odom und TF odom -> base_link; statischer TF base_link -> laser_frame
   (0,245 / 0 / 0,660 m, Gier +90°); /scan (laser_frame, 2160 Strahlen, 10 Hz,
   Mastmaske, 1 cm Rauschen) aus ap06_world.World.laser; starre Welt: ein
@@ -61,6 +65,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+from collections import deque
 import hashlib
 import json
 import math
@@ -84,10 +89,11 @@ for _pfad in (REPO / 'src' / 'robot_map_manager', REPO / 'src' / 'amadeus_map_id
     if str(_pfad) not in sys.path:
         sys.path.insert(0, str(_pfad))
 
+import antriebsmodell  # noqa: E402  (tools/kartierung, nur Rechnung: AT-1b)
 from ap06_world import World, chassis_clearance, rectangle  # noqa: E402
 from sh_robustheit import kostenkarte_ueber  # noqa: E402
 from sh_robustheit_welt import (  # noqa: E402
-    KOERPER, MAX_SCHRITT_S, GrundrissWelt, antrieb_schritt)
+    KOERPER, MAX_SCHRITT_S, RADABSTAND_M, GrundrissWelt)
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 RAUMAUFTRAG = REPO / 'tools' / 'kartierung' / 'raumauftrag.py'
@@ -96,6 +102,14 @@ LASER_TF = (0.245, 0.0, 0.660, math.pi / 2)     # base_link -> laser_frame (x, y
 KARTEN_NAME = 'wohnung'
 KARTEN_ZEIT = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
 BEFEHLSWAECHTER_S = 0.25        # base_hardware cmd_timeout_s
+# Antrieb der Anlage (welt.antrieb im Manifest, nur in Zusätzen überschreibbar):
+# ESS23-RS, Beschleunigen nach der gemessenen Regel aus AT-1b
+# (tools/kartierung/antriebsmodell.py), Bremsen nach einer Annahme aus K-6c
+# (Ess23Antrieb). Gemessen sind nur diese Anfahrzeiten: 2000 ms (AT-1b, K-6c)
+# und 100 ms (AT-2; Raumfahrt seit 3a58f16).
+ANTRIEB_MODELL = 'ess23_at1b_bremsen_k6c'
+ANFAHRZEITEN_GEMESSEN_MS = (100, 2000)
+ANTRIEB_SCHLUESSEL = ('modell', 'anfahr_ms', 'brems_ms', 'schreibtakt_s', 'laufzeit_s')
 STILL_REST_M = 0.005            # Stillstand: ab dann bis zum Fensterende weniger als 5 mm Weg
 NULL_AB = 1e-6                  # Fahrbefehl gilt als null (wie raumauftrag.py)
 ENDZUSTAENDE = ('success', 'failed', 'canceled')
@@ -198,6 +212,12 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
     for s in manifest['szenarien']:
         if s['raum'] not in manifest['welt']['fahrziele']:
             raise ValueError(f'{s["id"]}: Raum {s["raum"]} hat kein Fahrziel')
+        # Jedes Szenario fährt mit dem gemessenen Antriebsmodell (sonst ValueError)
+        antrieb_bauen(antrieb_fuer(manifest, s))
+        # Ein anderer Antrieb als im Auftrag nur in einem Zusatz zur Analyse
+        if s.get('antrieb') and s.get('zusatz') is not True:
+            raise ValueError(f'{s["id"]}: Szenario mit eigenem Antrieb muss ein Zusatz sein '
+                             '("zusatz": true)')
         # Eine Abweichung der Sicherheit nur in einem Zusatz zur Analyse, nie im Auftrag
         if s['id'] in SZENARIO_ABWEICHUNG and s.get('zusatz') is not True:
             raise ValueError(f'{s["id"]}: Szenario mit eigener Simulationsabweichung muss '
@@ -242,22 +262,220 @@ def kontur_freiraum(pose, hindernisse, ecken=KOERPER) -> float:
     return float(np.where(getrennt, abstaende, 0.).min())
 
 
+class Ess23Antrieb:
+    """Beide Radantriebe (ESS23-RS) nach AT-1b und einer Bremsannahme aus K-6c.
+
+    Rechnung wie ``antriebsmodell.simuliere`` (tools/kartierung; dort für eine
+    Sollwertfunktion in 1-ms-Schritten, hier für die Anlage mit den Schritten
+    ihres Takts), mit dessen Größen, bis auf die Bremsregel:
+
+    - base_hardware schreibt alle ``schreibtakt_s`` (0,05 s, modbus_write_period_s)
+      je Rad die ganzzahlige Motordrehzahl (``antriebsmodell.motor_rpm``,
+      gerundet wie ``_quantize_motor_rpm``; Rad = v ∓ w·Radabstand/2);
+    - ein Befehl wirkt ``laufzeit_s`` (0,13 s, aus AT-1b Phase A angepasst)
+      nach seinem Eintreffen;
+    - BESCHLEUNIGEN (Betrag des Sollwerts steigt; gemessen, AT-1b/AT-2): Der
+      Antrieb verteilt die Sollwertänderung auf ``anfahr_ms``, gerechnet ab
+      dem VORIGEN SOLLWERT, nicht ab dem tatsächlichen Tempo. Nach einer
+      feinen 20-Hz-Rampe bestimmt deshalb der letzte kleine Schritt die
+      Beschleunigung (AT-1b: mit 2000 ms 11–22 % des Befehls, K-6c: etwa
+      1 cm/s; mit 100 ms 96–103 %, AT-2);
+    - BREMSEN (Betrag sinkt, auch auf null; ANNAHME aus K-6c, nicht gemessen):
+      Rate = max(|neu − voriger Sollwert|, |neu − tatsächliches Tempo|) /
+      ``brems_ms`` (400 ms). Bei Sprüngen und Stufen aus gleichmäßiger Fahrt
+      (AT-1b Phase F) ist das dasselbe wie die AT-1b-Regel. Es unterscheidet
+      sich, wenn ein Rad weit über seinem neuen Sollwert läuft und der letzte
+      Schritt klein war: Nach der reinen AT-1b-Regel bremste es dann nur mit
+      z. B. 1 U/min / 0,4 s. So fuhr die Simulation mit 2000 ms (geschlossen,
+      gleicher_raum_2000ms) Schleifen um den Start (6,3 m, etwa 1500°, nie am
+      Ziel), während Amadeus in K-6c fast gerade ankam (1,79 m, 248°, etwa
+      169 s); mit dieser Annahme kommt er an (1,83 m), aber etwa doppelt so
+      schnell (0,024 statt 0,011 m/s). Entscheiden kann eine Messung am
+      Roboter mit tools/kartierung/antriebsprobe.py: fahren, dann ein großer
+      und gleich danach ein kleiner Schritt nach unten (README_RAUMFAHRT.md,
+      Abschnitt Antriebsmodell).
+
+    Für andere Anfahrzeiten als 2000 und 100 ms ist das Modell eine
+    Vorhersage. ``schritt`` gibt das mittlere (v, w) über den Schritt zurück,
+    damit die Welt mit konstanter Geschwindigkeit genau den Weg der Räder
+    integriert.
+    """
+
+    def __init__(self, anfahr_ms: float, brems_ms: float = antriebsmodell.BREMSEN_MS,
+                 schreibtakt_s: float = antriebsmodell.SCHREIBTAKT_S,
+                 laufzeit_s: float = antriebsmodell.LAUFZEIT_S,
+                 radabstand_m: float = RADABSTAND_M):
+        if not (0. < float(anfahr_ms) and 0. < float(brems_ms) and 0. < float(schreibtakt_s)
+                and 0. <= float(laufzeit_s) and 0. < float(radabstand_m)):
+            raise ValueError('Ess23Antrieb: Rampenzeiten, Schreibtakt und Radabstand > 0, '
+                             'Laufzeit >= 0 erwartet')
+        self.anfahr_ms, self.brems_ms = float(anfahr_ms), float(brems_ms)
+        self.schreibtakt_s, self.laufzeit_s = float(schreibtakt_s), float(laufzeit_s)
+        self.radabstand_m = float(radabstand_m)
+        self.t = 0.0                  # Zeit des Modells (Summe der Schritte)
+        self.naechster = 0.0          # nächster Schreibzeitpunkt von base_hardware
+        self.tempo = [0.0, 0.0]       # U/min am Motor, links/rechts (vorzeichenbehaftet)
+        self.ziel = [0, 0]            # zuletzt geschriebener Sollwert (U/min, ganzzahlig)
+        self.rate = [0.0, 0.0]        # U/min je Sekunde bis zum Sollwert
+        self.befehle = deque()        # (Eintreffen, (links, rechts) in U/min)
+        self.schreibvorgaenge = 0     # geschriebene Sollwertänderungen (je Rad gezählt)
+
+    def sollwert_rpm(self, befehl) -> tuple:
+        """(v, w) -> ganzzahlige Motordrehzahl (links, rechts) wie base_hardware."""
+        v, w = float(befehl[0]), float(befehl[1])
+        return (antriebsmodell.motor_rpm(v - w * self.radabstand_m / 2),
+                antriebsmodell.motor_rpm(v + w * self.radabstand_m / 2))
+
+    def geschwindigkeit(self) -> np.ndarray:
+        """Augenblickliches (v, w) aus dem Tempo beider Motoren."""
+        links, rechts = (u * antriebsmodell.MPS_JE_RPM for u in self.tempo)
+        return np.array([(links + rechts) / 2, (rechts - links) / self.radabstand_m])
+
+    def blockiert(self) -> None:
+        """Räder stehen (starre Berührung); der Sollwert im Antrieb bleibt."""
+        self.tempo = [0.0, 0.0]
+
+    def _laufen(self, dauer: float) -> list:
+        """Tempo um ``dauer`` weiterführen -> Fläche (U/min · s) je Rad."""
+        flaeche = []
+        for i in range(2):
+            a, z, r = self.tempo[i], float(self.ziel[i]), self.rate[i]
+            if dauer <= 0. or a == z or r <= 0.:
+                flaeche.append(a * max(dauer, 0.))
+            elif r * dauer >= abs(z - a):
+                bis = abs(z - a) / r
+                flaeche.append((a + z) / 2 * bis + z * (dauer - bis))
+                self.tempo[i] = z
+            else:
+                e = a + math.copysign(r * dauer, z - a)
+                flaeche.append((a + e) / 2 * dauer)
+                self.tempo[i] = e
+        return flaeche
+
+    def _schreiben(self) -> None:
+        """Ein Schreibtakt von base_hardware: Sollwert von vor ``laufzeit_s`` übernehmen."""
+        stand = self.naechster - self.laufzeit_s
+        neu = (0, 0)
+        if self.naechster >= self.laufzeit_s:
+            for zeit, wert in self.befehle:
+                if zeit > stand + 1e-12:
+                    break
+                neu = wert
+            # Ältere Befehle braucht kein späterer Schreibtakt mehr
+            while len(self.befehle) >= 2 and self.befehle[1][0] <= stand + 1e-12:
+                self.befehle.popleft()
+        for i in range(2):
+            if neu[i] != self.ziel[i]:
+                if abs(neu[i]) > abs(self.ziel[i]):
+                    # Beschleunigen (AT-1b, gemessen): ab dem vorigen Sollwert
+                    self.rate[i] = abs(neu[i] - self.ziel[i]) / (self.anfahr_ms / 1000.0)
+                else:
+                    # Bremsen (Annahme aus K-6c, nicht gemessen): mindestens die Rate ab
+                    # dem tatsächlichen Tempo, sonst wie AT-1b ab dem vorigen Sollwert
+                    abstand = max(abs(neu[i] - self.ziel[i]), abs(neu[i] - self.tempo[i]))
+                    self.rate[i] = abstand / (self.brems_ms / 1000.0)
+                self.ziel[i] = neu[i]
+                self.schreibvorgaenge += 1
+        self.naechster += self.schreibtakt_s
+
+    def schritt(self, befehl, dt: float) -> np.ndarray:
+        """Befehl (v, w) für ``dt`` Sekunden anlegen -> mittleres (v, w) über den Schritt."""
+        if dt <= 0.:
+            return self.geschwindigkeit()
+        self.befehle.append((self.t, self.sollwert_rpm(befehl)))
+        ende = self.t + dt
+        flaeche = [0.0, 0.0]
+        while self.naechster < ende:
+            for i, f in enumerate(self._laufen(self.naechster - self.t)):
+                flaeche[i] += f
+            self.t = max(self.t, self.naechster)
+            self._schreiben()
+        for i, f in enumerate(self._laufen(ende - self.t)):
+            flaeche[i] += f
+        self.t = ende
+        links, rechts = (f / dt * antriebsmodell.MPS_JE_RPM for f in flaeche)
+        return np.array([(links + rechts) / 2, (rechts - links) / self.radabstand_m])
+
+
+def antrieb_fuer(manifest: dict, szenario: dict = None) -> dict:
+    """Antrieb eines Szenarios: welt.antrieb, überschrieben von szenario.antrieb (Zusätze)."""
+    antrieb = dict(manifest['welt'].get('antrieb') or {})
+    antrieb.update((szenario or {}).get('antrieb') or {})
+    return antrieb
+
+
+def budgets_fuer(manifest: dict, szenario: dict = None) -> dict:
+    """Zeitbudgets: manifest.budgets, je Szenario überschreibbar (szenario.budgets)."""
+    return dict(manifest['budgets'], **((szenario or {}).get('budgets') or {}))
+
+
+def tempo_der_fahrt(strecke_m, mission_dauer_s, beobachtet_s=None) -> dict:
+    """Mittleres Tempo vom Auftrag bis zum Ende der Mission (wie K-6c: Weg durch Zeit).
+
+    Endete die Mission nicht, zählt die Zeit bis zum Ende der Beobachtung
+    (``bis`` sagt, welche). Enthält Anlauf, Drehen und Halten: vergleichbar mit
+    K-6c (1,79 m in etwa 169 s, also etwa 0,011 m/s), nicht mit dem Befehl.
+    """
+    dauer, bis = ((mission_dauer_s, 'mission_ende') if mission_dauer_s is not None
+                  else (beobachtet_s, 'beobachtung_ende'))
+    if strecke_m is None or dauer is None or dauer <= 0:
+        return {'mittel_m_s': None, 'dauer_s': dauer, 'bis': bis}
+    return {'mittel_m_s': round(float(strecke_m) / float(dauer), 4),
+            'dauer_s': round(float(dauer), 2), 'bis': bis}
+
+
+def antrieb_bauen(antrieb: dict) -> Ess23Antrieb:
+    """Antrieb aus dem Manifest; nur dieses Modell (ANTRIEB_MODELL) mit gemessener Anfahrzeit.
+
+    Ein Modell mit der reinen AT-1b-Regel auch beim Bremsen gibt es nicht mehr
+    (siehe Ess23Antrieb: widerspricht K-6c).
+
+    Das frühere Verzögerungsmodell (tau_auf_s/tau_ab_s, sh_robustheit_welt.
+    antrieb_schritt) bildet AT-1b nicht nach: Es zeigte vor K-6c 0,096 m/s, wo
+    der Roboter mit 2000 ms etwa 1 cm/s kroch. Die Raumfahrt-Simulation nimmt es
+    deshalb nicht mehr an (die anderen Simulationen behalten es).
+    """
+    if not antrieb:
+        raise ValueError(f'welt.antrieb fehlt (Antriebsmodell {ANTRIEB_MODELL} erwartet)')
+    if 'tau_auf_s' in antrieb or 'tau_ab_s' in antrieb:
+        raise ValueError('welt.antrieb: Verzögerungsmodell (tau_auf_s/tau_ab_s) bildet AT-1b '
+                         f'nicht nach; modell "{ANTRIEB_MODELL}" mit anfahr_ms erwartet')
+    if antrieb.get('modell') != ANTRIEB_MODELL:
+        raise ValueError(f'welt.antrieb: modell "{ANTRIEB_MODELL}" erwartet, nicht '
+                         f'{antrieb.get("modell")!r}')
+    werte = {k: antrieb[k] for k in ANTRIEB_SCHLUESSEL if k in antrieb}
+    if werte.get('anfahr_ms') not in ANFAHRZEITEN_GEMESSEN_MS:
+        raise ValueError('welt.antrieb: anfahr_ms muss eine gemessene Anfahrzeit sein '
+                         f'{ANFAHRZEITEN_GEMESSEN_MS}, nicht {werte.get("anfahr_ms")!r}')
+    werte.pop('modell')
+    return Ess23Antrieb(**werte)
+
+
 class RaumfahrtWelt(GrundrissWelt):
     """Gespielte Wohnung mit starrer Berührung und Kisten während der Fahrt.
 
-    Erweitert GrundrissWelt (Räume, Türöffnungen, raumhohe Möbel, Motorrampe):
+    Erweitert GrundrissWelt (Räume, Türöffnungen, raumhohe Möbel):
+    - ``antrieb``: das gemessene Antriebsmodell (``Ess23Antrieb``, aus dem
+      Manifest über ``antrieb_bauen``); ohne Antrieb folgt die Welt dem Befehl
+      wie ap06_world.World (nur für Tests). Das Verzögerungsmodell der
+      GrundrissWelt (tau_auf_s/tau_ab_s) gibt es hier nicht.
     - ``starr``: Ein Integrationsschritt, nach dem das echte Gehäuse
       (KOERPER, ohne 2-cm-Polster) ein Hindernis überlappen würde, wird nicht
       ausgeführt; die Geschwindigkeit fällt auf null (Antrieb blockiert,
-      Radgeber stehen). Jeder solche Schritt zählt als Kontakt.
+      Radgeber stehen, auch das Tempo im Antriebsmodell). Jeder solche
+      Schritt zählt als Kontakt.
     - hohe Kisten (Laser sieht sie) und niedrige Kisten (unter der Laserebene,
       nur der Kontakt kennt sie) lassen sich jederzeit setzen.
     - ``minimum_koerper``: kleinster Abstand des Gehäuses über den ganzen Lauf.
     """
 
-    def __init__(self, start, grundriss: dict, antrieb=None, starr: bool = True):
+    def __init__(self, start, grundriss: dict, antrieb: Ess23Antrieb = None, starr: bool = True):
+        if antrieb is not None and not isinstance(antrieb, Ess23Antrieb):
+            raise ValueError('RaumfahrtWelt: antrieb muss ein Ess23Antrieb sein '
+                             '(aus dem Manifest: antrieb_bauen)')
         super().__init__(start, grundriss['raeume'], durchgaenge=grundriss.get('durchgaenge', ()),
-                         moebel=grundriss.get('moebel', ()), niedrig=(), antrieb=antrieb)
+                         moebel=grundriss.get('moebel', ()), niedrig=(), antrieb=None)
+        self.motoren = antrieb
         self.starr = bool(starr)
         self.lock = threading.RLock()
         self.feste_hindernisse = len(self.obstacles)   # Wände und Möbel (in der Karte)
@@ -302,11 +520,12 @@ class RaumfahrtWelt(GrundrissWelt):
                 vorher = (self.pose.copy(), self.velocity.copy(), self.travel,
                           self.motor_positions.copy(), self.minimum_clearance, self.collision,
                           self.rear_cleared, self.checked_pose)
-                if self.antrieb is None:
+                if self.motoren is None:
                     World.integrate(self, command, h, tau)
                 else:
-                    World.integrate(self, antrieb_schritt(self.velocity, command, h,
-                                                          *self.antrieb), h, 1e-9)
+                    # Mittleres Tempo der Räder über den Schritt; die Basisklasse
+                    # übernimmt es sofort (tau 1e-9) und integriert damit die Pose.
+                    World.integrate(self, self.motoren.schritt(command, h), h, 1e-9)
                 koerper = kontur_freiraum(self.pose, alle)
                 if self.starr and koerper <= 0.:
                     (pose, geschw, weg, motoren, minimum, kollision, hinten, geprueft) = vorher
@@ -315,6 +534,8 @@ class RaumfahrtWelt(GrundrissWelt):
                     self.minimum_clearance, self.collision = minimum, kollision
                     self.rear_cleared, self.checked_pose = hinten, geprueft
                     self.velocity[:] = 0.
+                    if self.motoren is not None:
+                        self.motoren.blockiert()
                     self._kontakt(command, geschw)
                     koerper = kontur_freiraum(self.pose, alle)
                 elif niedrig:
@@ -361,9 +582,11 @@ class RaumfahrtWelt(GrundrissWelt):
         return winkel, entfernung
 
 
-def welt_bauen(manifest: dict, start) -> RaumfahrtWelt:
+def welt_bauen(manifest: dict, start, szenario: dict = None) -> RaumfahrtWelt:
+    """Welt mit dem Antrieb des Szenarios (welt.antrieb, in Zusätzen überschreibbar)."""
     w = manifest['welt']
-    return RaumfahrtWelt(start, w['grundriss'], antrieb=w.get('antrieb'),
+    return RaumfahrtWelt(start, w['grundriss'],
+                         antrieb=antrieb_bauen(antrieb_fuer(manifest, szenario)),
                          starr=w.get('starr', True))
 
 
@@ -477,7 +700,7 @@ def vorpruefen(manifest: dict, szenario: dict, gitter, ursprung, mit_abgleich: b
         sys.path.insert(0, str(REPO / 'src' / 'robot_navigation'))
         from robot_navigation.global_scan_matcher import (
             MapScorer, result_is_accepted, search_global_pose)
-        welt = welt_bauen(manifest, szenario['start'])
+        welt = welt_bauen(manifest, szenario['start'], szenario)
         winkel, entfernung = welt.scan(manifest['sensor']['strahlen'],
                                        manifest['sensor']['mastmaske'])
         punkte = scan_punkte(winkel, entfernung)
@@ -1031,6 +1254,11 @@ def bewerte(szenario: dict, m: dict):
         v['ziel_weit_genug'] = (m.get('abstand_start_ziel_m') or 0.) >= e['mindest_strecke_m']
     if 'durch_tuer' in e:
         k['tuer_durchfahren'] = bool(m.get('tuer_durchfahren'))
+    if 'tempo_mittel_m_s' in e:
+        # Weg durch Zeit vom Auftrag bis zum Ende der Mission (tempo_der_fahrt)
+        unten, oben = e['tempo_mittel_m_s']
+        tempo = (m.get('tempo_fahrt') or {}).get('mittel_m_s')
+        k['tempo_im_bereich'] = tempo is not None and unten <= tempo <= oben
     if e.get('keine_eingeschobenen_nullen'):
         k['keine_eingeschobenen_nullen'] = (m.get('fahrt_glaette') or {}).get(
             'eingeschobene_nullen') == 0
@@ -1347,6 +1575,7 @@ def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None, gefunden=None
     manifest_pfad = Path(manifest_pfad).resolve()
     werkzeuge = {name: datei_sha256(Path(repo) / name) for name in (
         'tools/kartierung/raumauftrag.py', 'tools/kartierung/raumfahrt_pruefen.py',
+        'tools/kartierung/antriebsmodell.py',
         'src/robot_bringup/launch/raumfahrt_kern.launch.py',
         'src/robot_bringup/config/nav2_raumfahrt.yaml',
         'src/robot_bringup/config/kollisionsmonitor_raumfahrt.yaml')}
@@ -1558,10 +1787,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     start_wand, start = time.time(), time.monotonic()
     w = manifest['welt']
     aufloesung = w['aufloesung_m']
-    budget = manifest['budgets']
+    budget = budgets_fuer(manifest, szenario)
     sensor = manifest['sensor']
     ergebnis = {'szenario': szenario, 'qualifikation': manifest['qualifikation'],
-                'bestanden': False, 'domaene': domaene, 'beginn_wand': start_wand}
+                'bestanden': False, 'domaene': domaene, 'beginn_wand': start_wand,
+                'antrieb': {k: v for k, v in antrieb_fuer(manifest, szenario).items()
+                            if k in ANTRIEB_SCHLUESSEL}, 'budgets': budget}
 
     def schreiben():
         (ausgabe / 'ergebnis.json').write_text(
@@ -1576,7 +1807,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     heim = ausgabe / 'heim'
     kartenspeicher = heim / '.local' / 'share' / 'amadeus' / 'maps'
     kartenspeicher.mkdir(parents=True)
-    welt = welt_bauen(manifest, szenario['start'])
+    welt = welt_bauen(manifest, szenario['start'], szenario)
     gitter, ursprung = karte_rendern(welt, aufloesung, w['karten_ursprung'])
     gespeichert, abdruck, karte_yaml = fassung_speichern(gitter, ursprung, aufloesung,
                                                          kartenspeicher)
@@ -2335,6 +2566,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                                    if fahrt else None)
     weg_start = messung.get('weg_start', 0.0)
     ergebnis['strecke_m'] = round(float(welt.travel) - weg_start, 3)
+    # Mittleres Tempo wie in K-6c (Weg durch Zeit vom Auftrag bis zum Ende der Mission)
+    t_auftrag_s = ergebnis.get('t_auftrag_s')
+    ergebnis['tempo_fahrt'] = tempo_der_fahrt(
+        ergebnis['strecke_m'] if t_auftrag_s is not None else None,
+        ergebnis['mission'].get('dauer_s'),
+        None if befehl_ende is None or t_auftrag_s is None else befehl_ende - t_auftrag_s)
+    if welt.motoren is not None:
+        ergebnis['antrieb']['schreibvorgaenge'] = welt.motoren.schreibvorgaenge
     with welt.lock:
         wahr = welt.pose.copy()
     ergebnis['endpose'] = [round(float(v), 3) for v in wahr]
@@ -2564,6 +2803,8 @@ def kennzahlen(e: dict) -> dict:
     glaette = e.get('fahrt_glaette') or {}
     return {'mission': m.get('endzustand'), 'meldung': m.get('meldung'),
             'auftrag_bis_ende_s': m.get('dauer_s'), 'strecke_m': e.get('strecke_m'),
+            'tempo_mittel_m_s': (e.get('tempo_fahrt') or {}).get('mittel_m_s'),
+            'anfahr_ms': (e.get('antrieb') or {}).get('anfahr_ms'),
             'kontakt': e.get('kontakt'), 'min_abstand_koerper_fahrt_m':
                 e.get('min_abstand_koerper_fahrt_m'),
             'ziel_abweichung': e.get('ziel'), 'lokalisierung_fahrt': e.get(
