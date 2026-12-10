@@ -863,6 +863,21 @@ zugeschnitten ist.
    gerade angefahren; schräg hält Amadeus ohne Berührung davor an. Bevor
    Amadeus real durch sie fährt, wird die Anfahrt in der Simulation
    nachgebessert (MASTERPLAN §9: parallel in der Simulation).
+   **Türmitte selbst finden: entschieden (10.12.2026).** Auf die Frage, ob
+   Amadeus die Türmitte selbst findet, und den Vorschlag (Türmitte und
+   Richtung aus der gespeicherten Karte als engste Stelle auf dem Weg
+   zwischen den benannten Räumen, Haltepunkt etwa 60–80 cm davor, dort
+   Feinausrichtung an beiden Türkanten mit dem Laser, gerade hindurch; bei
+   Unsicherheit keine Durchfahrt, sondern Meldung, dann Markieren von Hand;
+   nur bekannte Türen auf der Karte, keine Suche in unbekannten Räumen)
+   wörtlich: „ja baue es wenn der entsprechende Meilenstein dran kommt“.
+   Damit ist das auf Eis gelegte automatische Türerkennen (02.12.2026) nur
+   für diesen engen Fall aufgehoben. Gebaut wird es als eigene Stufe nach
+   K-6d, zuerst in der Simulation (68,5 cm, schräge Anfahrten), dann ohne
+   Antrieb am Jetson, dann die Fahrt Flur → Küche. Bausteine aus der
+   geparkten KI-Linie (Selbstausrichtung, Tür wiederfinden, gerade
+   Durchfahrt; in KI-F12 dreimal am Roboter gelungen) dürfen dafür
+   übernommen werden.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -2894,3 +2894,13 @@ App, `raumfahrt_pruefen.py` und `raumauftrag.py` (KONZEPT 10.8). Bekannte
 Folge: Am Ziel kann das Drehen gesperrt werden, wenn Amadeus daneben hält
 und im überstrichenen Ring etwas steht. Dazu der Wunsch: im nächsten
 Auftrag schon in einen anderen Raum fahren.
+
+**Entscheidung des Projektinhabers 10.12.2026 – Küche als Hauptziel,
+Türmitte selbst finden:** Durch die 68,5 cm breite Küchentür muss Amadeus
+künftig immer fahren („weil da die Wichtigsten Gegenstände in der küche
+liegen“). Die Türmitte findet er selbst: aus der gespeicherten Karte als
+engste Stelle auf dem Weg, mit Feinausrichtung durch den Laser vor der Tür;
+bei Unsicherheit keine Durchfahrt. Wörtlich: „ja baue es wenn der
+entsprechende Meilenstein dran kommt“. Das hebt das auf Eis gelegte
+automatische Türerkennen (02.12.2026) nur für bekannte Türen auf der Karte
+auf; gebaut wird es als eigene Stufe nach K-6d (KONZEPT 10.9).

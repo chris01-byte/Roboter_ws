@@ -651,4 +651,7 @@ NOT-AUS aus voller Fahrt, dann – auf Wunsch des Projektinhabers vom
 Wohnzimmer und zurück; danach den Bericht auswerten. Parallel nur in der
 Simulation (MASTERPLAN §9): das gemessene Antriebsmodell übernehmen, dann
 die Fahrt durch die Küchentür nachbessern (real 68,5 cm; seit 10.12.2026 ein
-Hauptziel des Projektinhabers, KONZEPT 10.9).
+Hauptziel des Projektinhabers, KONZEPT 10.9). Gebaut wird die Türfahrt als
+eigene Stufe nach K-6d: Türmitte aus der Karte, Haltepunkt davor,
+Feinausrichtung mit dem Laser, gerade hindurch (entschieden 10.12.2026:
+„ja baue es wenn der entsprechende Meilenstein dran kommt“).
