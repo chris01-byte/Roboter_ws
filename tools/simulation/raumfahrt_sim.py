@@ -2610,13 +2610,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         'meldung': None if ende_mission is None else ende_mission[3],
         'dauer_s': (None if ende_mission is None or ergebnis.get('t_auftrag_s') is None
                     else round(ende_mission[0] - ergebnis['t_auftrag_s'], 2)),
-        # Umfahren Schritt a: wie oft meldete der mission_manager „Weg versperrt“
-        # (je Warten des Baums eine neue Meldung; bis zum Ende der Mission)
+        # Umfahren Schritt a: welche Meldungen „Weg versperrt (N. Mal) …“ kamen
+        # unterwegs (je Warten des Baums eine; ohne die Endmeldung)
         'weg_versperrt_meldungen': sorted({
             str(x[3]) for x in missionen
             if t_auftrag is not None and x[0] >= t_auftrag
             and (ende_mission is None or x[0] <= ende_mission[0])
-            and str(x[3] or '').startswith(WEG_VERSPERRT)})}
+            and str(x[3] or '').startswith(WEG_VERSPERRT + ' (')})}
     ergebnis['bereit'] = messung['bereit']
     ergebnis['kontakt'] = welt.erster_kontakt is not None
     ergebnis['kontakt_schritte'] = welt.kontakt_schritte
@@ -2689,8 +2689,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 and stoerung.get('t_ende_s') is not None):
             # Umfahren Schritt a: Nach dem Halt fährt Amadeus erst wieder, wenn der
             # Laser zurück ist (der Baum wartet und versucht es dann erneut)
-            stoerung['nicht_null_ohne_laser'] = nicht_null_zwischen(
-                cmd, null + 0.01, stoerung['t_ende_s'])
+            # ab der ERSTEN Null nach dem Ausfall (befehl_null_ab liefert die
+            # Null nach dem letzten Befehl ungleich null; ab dort wäre die
+            # Zählung immer 0, Gegenprüfung 10.12.2026)
+            erste = erste_null_ab(cmd, t0, stoerung['t_ende_s'])
+            stoerung['nicht_null_ohne_laser'] = (
+                None if erste is None
+                else nicht_null_zwischen(cmd, erste + 0.01, stoerung['t_ende_s']))
         letzte = [tt for tt, a, b in cmd if t0 <= tt <= bis_null and not ist_null(a, b)]
         stoerung['letzter_nicht_null_nach_s'] = round(letzte[-1] - t0, 3) if letzte else None
         stoerung['plaene_danach'] = sum(1 for tt in plan_zeiten if tt >= t0)

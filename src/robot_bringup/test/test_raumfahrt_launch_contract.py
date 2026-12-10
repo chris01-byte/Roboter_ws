@@ -656,20 +656,29 @@ def test_baum_plant_neu_und_wartet_nur_im_stand():
     wurzel = ET.parse(baum).getroot()
     elemente = [e.tag for e in wurzel.iter()]
     assert {'ComputePathToPose', 'FollowPath', 'IsPathValid', 'RateController',
-            'RecoveryNode', 'Wait'} <= set(elemente)
-    # Keine Recovery, die Amadeus bewegt oder ein gesehenes Hindernis löscht
+            'RecoveryNode', 'Wait', 'ClearEntireCostmap'} <= set(elemente)
+    # Keine Recovery, die Amadeus bewegt; kein Leeren während der Fahrt
     for verboten in ('Spin', 'BackUp', 'DriveOnHeading', 'AssistedTeleop',
-                     'RoundRobin', 'ClearEntireCostmap', 'ClearCostmapAroundRobot',
-                     'ClearCostmapExceptRegion'):
+                     'RoundRobin', 'ClearCostmapAroundRobot', 'ClearCostmapExceptRegion'):
         assert verboten not in elemente, verboten
-    # Genau ein Wait, genau ein RecoveryNode an der Wurzel, begrenzte Versuche
-    assert elemente.count('Wait') == 1 and elemente.count('RecoveryNode') == 1
+    # Zu Beginn genau einmal die globale Kostenkarte leeren, dann der RecoveryNode
     oben = wurzel.find('BehaviorTree')[0]
-    assert oben.tag == 'RecoveryNode'
-    assert int(oben.get('number_of_retries')) == 4
-    fahren, warten = list(oben)
-    assert fahren.tag == 'PipelineSequence' and warten.tag == 'Wait'
-    assert 0 < float(warten.get('wait_duration')) <= 5
+    assert oben.tag == 'Sequence'
+    leeren, wiederholen = list(oben)
+    assert leeren.tag == 'ClearEntireCostmap'
+    assert leeren.get('service_name') == 'global_costmap/clear_entirely_global_costmap'
+    assert elemente.count('ClearEntireCostmap') == 1
+    assert wiederholen.find('.//ClearEntireCostmap') is None
+    # Genau ein Wait, genau ein RecoveryNode, begrenzte Versuche
+    assert elemente.count('Wait') == 1 and elemente.count('RecoveryNode') == 1
+    assert wiederholen.tag == 'RecoveryNode'
+    assert int(wiederholen.get('number_of_retries')) == 4
+    fahren, nur_wenn = list(wiederholen)
+    assert fahren.tag == 'PipelineSequence' and nur_wenn.tag == 'Sequence'
+    # Gewartet wird nur, wenn der Weg wirklich versperrt ist
+    pruefung, warten = list(nur_wenn)
+    assert pruefung.tag == 'Inverter' and [k.tag for k in pruefung] == ['IsPathValid']
+    assert warten.tag == 'Wait' and 0 < float(warten.get('wait_duration')) <= 5
     # Weg zweimal je Sekunde prüfen (wie die globale Kostenkarte, 2 Hz);
     # neu geplant wird nur bei ungültigem Weg
     takt = fahren.find('RateController')
@@ -726,11 +735,9 @@ def test_ueberlage_nur_die_ebenen_der_kostenkarten():
             'inflation_layer': heilung['global_costmap']['global_costmap'][
                 'ros__parameters']['inflation_layer'],
             'lidar_layer': dict(lidar, footprint_clearing_enabled=True)}}},
-        # Umfahren Schritt a: Frist ohne Fortschritt 10 s statt 30 s, Berührung
-        # 2,5 s statt 1,0 s voraus erkennen
+        # Umfahren Schritt a: Frist ohne Fortschritt 10 s statt 30 s
         'controller_server': {'ros__parameters': {
-            'progress_checker': {'movement_time_allowance': 10.0},
-            'FollowPath': {'max_allowed_time_to_collision_up_to_carrot': 2.5}}},
+            'progress_checker': {'movement_time_allowance': 10.0}}},
     }
 
 
@@ -769,11 +776,10 @@ def test_ueberlage_auf_dem_realprofil():
         'movement_time_allowance'] == 30.0
     assert pruefer['movement_time_allowance'] == 10.0
     pruefer['movement_time_allowance'] = 30.0
-    rpp = regler['ros__parameters']['FollowPath']
-    # Im Realprofil nicht gesetzt: Vorgabe von RPP (Humble 1.1.20) 1,0 s
-    assert 'max_allowed_time_to_collision_up_to_carrot' not in real['controller_server'][
+    # Vorausschau des Reglers bleibt die Vorgabe (1,0 s): 2,5 s hielt beim
+    # Drehen an der Labortür an (Simulation flur_engstelle, 10.12.2026)
+    assert 'max_allowed_time_to_collision_up_to_carrot' not in regler[
         'ros__parameters']['FollowPath']
-    assert rpp.pop('max_allowed_time_to_collision_up_to_carrot') == 2.5
     assert regler == real['controller_server']
     # Globale Kostenkarte: 2 Hz statt 1 Hz
     assert real['global_costmap']['global_costmap']['ros__parameters'][

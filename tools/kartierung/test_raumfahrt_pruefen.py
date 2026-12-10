@@ -4329,14 +4329,22 @@ class VorStartTest(VorStartGrundlage):
         self.assertEqual(len(gruende), 1)
 
     def test_anderes_fahrtor_oder_missionsdienst_nicht_frei(self):
-        """ANDERS sperrt nur bei Fahrtor und Missionsdienst; sonst bleibt es ein Hinweis."""
-        self.assertEqual(rp.VERGLEICH_PFLICHT, ('Fahrtor', 'Missionsdienst'))
+        """ANDERS sperrt nur bei Fahrtor, Missionsdienst, Profil und Baum der Raumfahrt;
+        sonst bleibt es ein Hinweis."""
+        self.assertEqual(rp.VERGLEICH_PFLICHT, ('Fahrtor', 'Missionsdienst',
+                                                'Raumfahrt-Profil', 'Raumfahrt-Baum'))
         self.assertLessEqual(set(rp.VERGLEICH_PFLICHT), {name for name, *_ in rp.VERGLEICHE})
         site = 'lib/python3.10/site-packages/'
         faelle = (
             ('robot_navigation', site + 'robot_navigation/cmd_vel_mission_gate.py', 'Fahrtor'),
             ('mission_manager', site + 'mission_manager/mission_manager_node.py',
              'Missionsdienst'),
+            # Umfahren Schritt a: ein Release vor e8cf429/584ee46 und der Baum
+            ('robot_bringup', 'share/robot_bringup/config/nav2_raumfahrt.yaml',
+             'Raumfahrt-Profil'),
+            ('mission_manager',
+             'share/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml',
+             'Raumfahrt-Baum'),
         )
         for paket, datei, name in faelle:
             with self.subTest(name=name):
@@ -4350,8 +4358,8 @@ class VorStartTest(VorStartGrundlage):
                 self.assertIn(f'die geladene Umgebung passt nicht zu diesem Stand: {name} ist '
                               'anders gebaut als im Arbeitsstand, aus dem dieses Werkzeug läuft',
                               zeilen[-1])
-                self.assertIn('colcon build --packages-select robot_navigation mission_manager',
-                              zeilen[-1])
+                self.assertIn('colcon build --packages-select robot_navigation mission_manager '
+                              'robot_bringup', zeilen[-1])
                 self.assertIn(f'  ANDERS als in diesem Stand: {name}', zeilen)
                 # auch mit Antrieb
                 self.assertEqual(self.vor_start(antrieb=True, finder=finder)[0], rp.NICHT_FREI)

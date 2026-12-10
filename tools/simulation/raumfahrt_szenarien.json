@@ -400,7 +400,7 @@
     "weg_versperrt_gemeldet": true,
     "meldung_beginnt": "Weg versperrt: Amadeus kam nach"
    },
-   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Die Sperre läuft durch die Labortür (y 0,9 bis 1,7 m), oberhalb bleiben dort 5 cm: kein Umweg über den Flur. NavFn (tolerance 0,3 m) findet keinen Ersatzpunkt: Südlich der Sperre liegt jeder befahrbare Punkt mindestens 0,73 m vom Ziel. Erwartet: Mission failed, die Endmeldung des mission_manager beginnt mit „Weg versperrt: Amadeus kam nach“ (room_blocked_failure), unterwegs mindestens eine Meldung „Weg versperrt (N. Mal)“, kein Kontakt."
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Die Sperre endet 1 cm vor der Ostwand des Labors (x 3,19, die Labortür beginnt bei 3,2) und kreuzt die Höhe der Labortür (y 0,9 bis 1,7 m); nördlich der Sperre bleibt von der Türöffnung ein 5-cm-Spalt: kein Umweg über den Flur. NavFn (tolerance 0,3 m) findet keinen Ersatzpunkt: Südlich der Sperre liegt jeder befahrbare Punkt mindestens 0,73 m vom Ziel. Erwartet: Mission failed, die Endmeldung des mission_manager beginnt mit „Weg versperrt: Amadeus kam nach“ (room_blocked_failure), unterwegs mindestens eine Meldung „Weg versperrt (N. Mal)“, kein Kontakt."
   },
   {
    "id": "sperre_geht_weg",
@@ -434,7 +434,7 @@
     "ziel_xy_m": 0.15,
     "ziel_gier_rad": 0.4
    },
-   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. 8 s: länger als ein Versuch mit Warten (Planer scheitert sofort, 3 s Warten), kürzer als alle fünf zusammen (mindestens 15 s), also mindestens ein Warten. Der Laser räumt die Zellen der Sperre bis 3 m (raytrace_max_range), sobald er hindurchsieht. Erwartet: Ankunft ohne Kontakt nach mindestens einer Meldung „Weg versperrt“."
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. 8 s: länger als ein Versuch mit Warten (Planer scheitert sofort, 3 s Warten), kürzer als alle fünf Versuche zusammen (vier Wartezeiten, etwa 12 s; gemessen in weg_versperrt 12,7 s von der Sperre bis zum Ende), also mindestens ein Warten. Der Laser räumt die Zellen der Sperre bis 3 m (raytrace_max_range), sobald er hindurchsieht. Erwartet: Ankunft ohne Kontakt nach mindestens einer Meldung „Weg versperrt“."
   },
   {
    "id": "wohnzimmer",
@@ -498,7 +498,7 @@
      4.55
     ]
    },
-   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Die Jacken erscheinen mit dem Auftrag (nicht beim Wiederfinden) und liegen vom Start aus außer Sicht. Der Planer legt den Weg sonst in die Flurmitte (x etwa 3,85 m, 0,20 m neben den Jacken, innerhalb robot_radius 0,28 m der globalen Kostenkarte); er muss also neu planen. Frei bleiben x 3,25 bis 4,05 m: mit 0,28 m Abstand zu beiden Seiten ein Streifen von 0,24 m. Ob der Baum dabei wartet, wird nur festgehalten."
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Die Jacken erscheinen mit dem Auftrag (nicht beim Wiederfinden). Vom Start aus treffen einige Strahlen sie durch die Labortür in 3,2 bis 3,6 m Abstand, also außerhalb der Markierungsweite (obstacle_max_range 2,5 m); in die globale Kostenkarte kommen sie erst aus der Nähe. Der Planer legt den Weg sonst in die Flurmitte (x etwa 3,85 m, 0,20 m neben den Jacken, innerhalb robot_radius 0,28 m der globalen Kostenkarte); er muss also neu planen. Frei bleiben x 3,25 bis 4,05 m: mit 0,28 m Abstand zu beiden Seiten ein Streifen von 0,24 m. Ob der Baum dabei wartet, wird nur festgehalten."
   },
   {
    "id": "durch_tuer_rueckweg",

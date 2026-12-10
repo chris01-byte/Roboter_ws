@@ -38,32 +38,38 @@
 #  Bewegung an, auch das Drehen, und Amadeus kaeme nicht mehr los):
 #    * globale Kostenkarte 2 Hz statt 1 Hz, der Baum prueft den Weg ebenfalls
 #      zweimal je Sekunde;
-#    * der Regler (RPP) sieht eine Beruehrung 2,5 s voraus statt 1,0 s
-#      (max_allowed_time_to_collision_up_to_carrot, hoechstens bis zum
-#      Carrot 0,4 m): bei 0,10 m/s haelt er etwa 0,25 m vor dem Hindernis.
+#    * nicht geaendert: die Vorausschau des Reglers (RPP
+#      max_allowed_time_to_collision_up_to_carrot, Vorgabe 1,0 s). Mit 2,5 s
+#      (e8cf429, 584ee46) hielt RPP beim Drehen an der Labortuer 176-mal
+#      „collision ahead“ (Simulation flur_engstelle, 10.12.2026), und vor
+#      einem Hindernis brachte es nur 0,10 bis 0,20 m (Schritte von 5 cm Weg;
+#      Gegenpruefung 10.12.2026).
 #    * die Polsterung der globalen Kostenkarte wie im Selbstheilungsprofil
 #      (nav2_params_self_healing.yaml, am Roboter erprobt): inflation_radius
 #      0,60 statt 0,45, cost_scaling_factor 2,5 statt 3,0. Der Umweg haelt
 #      so mehr Abstand; StopVorne reicht vorn bis 0,43 m und seitlich bis
 #      0,25 m, schraeg also bis etwa 0,50 m um base_link.
 #  Gemessen in der Simulation (hindernis_laserhoehe, 10.12.2026): mit 1 Hz
-#  und 1,0 s plante Amadeus den Umweg erst nach etwa 2 s, fuhr bis in
-#  StopVorne und stand dann fest (Weg versperrt nach fuenf Versuchen); mit
-#  2 Hz und 2,5 s plante er nach etwa 1 s, geriet aber auf dem engen Bogen
-#  um die Kiste mit ihr in StopVorne.
+#  plante Amadeus den Umweg erst nach etwa 2 s, fuhr bis in StopVorne und
+#  stand dann fest (Weg versperrt nach fuenf Versuchen); mit 2 Hz plante er
+#  nach etwa 1 s, geriet aber mit der Polsterung 0,45 auf dem engen Bogen um
+#  die Kiste mit ihr in StopVorne; mit 0,60 kam er an.
 #
 #  Dazu seit 10.12.2026 eine Frist im Regler: Kein Fortschritt
 #  (progress_checker) gilt nach 10 s statt 30 s als Fehlschlag. Die 30 s
 #  stammen aus der Zeit der 2000-ms-Rampe (0,19 m in 15 s); Raumfahrten
 #  starten den Antrieb mit 100 ms (start_raumfahrt.sh, raumfahrt_pruefen.py
-#  verlangt es). Grund ist der neue Baum: Er versucht es bis zu fuenfmal.
-#  Gegen ein Hindernis unter der Laserebene, das niemand sieht, schoebe
-#  Amadeus sonst bis zu fuenfmal 30 s; mit 10 s hoechstens etwa 50 s
-#  (vorher einmal 30 s).
+#  verlangt es). Gegen ein Hindernis unter der Laserebene, das niemand
+#  sieht, schiebt Amadeus so etwa 10 s statt 30 s; der Baum versucht es
+#  danach nicht erneut, weil der Weg in der Kostenkarte frei bleibt (er
+#  wartet nur bei versperrtem Weg). Die 10 s gelten je Stillstand: Bewegt
+#  sich Amadeus dazwischen um mehr als 0,10 m oder 0,05 rad, beginnt die
+#  Frist neu.
 #
 #  Alles andere bleibt wie im Realprofil: Tempo (Regler 0,10 m/s, Glaetter
 #  hoechstens 0,12 m/s), keine Rueckwaertsfahrt (min_velocity 0,0,
-#  RPP allow_reversing false), Footprint, Polsterung, Planer, Toleranzen.
+#  RPP allow_reversing false), Footprint, lokale Polsterung, Planer,
+#  Toleranzen.
 #
 #  WARUM: Entscheidung Projektinhaber 07.12.2026
 #  (docs/handkartierung/KONZEPT.md 10.6, MASTERPLAN Abschnitt 11, Nachtrag
@@ -81,8 +87,8 @@
 #  raeumt er erst, wenn Amadeus sich dreht.
 #
 #  Rueckfall: im globalen Block plugins wieder auf ["static_layer",
-#  "inflation_layer"] setzen, dort update_frequency, inflation_layer und
-#  den Block controller_server entfernen
+#  "inflation_layer"] setzen, dort update_frequency und inflation_layer
+#  und den Block controller_server entfernen
 #  (Stand K-6d); ganz: diese Datei nicht laden,
 #  K-6 wieder nur mit Nahbereichssensoren (nav_localized.launch.py).
 # =====================================================================
@@ -133,5 +139,3 @@ controller_server:
   ros__parameters:
     progress_checker:
       movement_time_allowance: 10.0
-    FollowPath:
-      max_allowed_time_to_collision_up_to_carrot: 2.5

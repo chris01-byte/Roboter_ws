@@ -678,7 +678,8 @@ ANTWORT_S = 3.0        # „list“: so lange höchstens auf seine Antwort warte
 # Geladene Umgebung gegen diesen Stand: Name, Paket, Pfad im Paket („*/…“ =
 # Python-Modul), Pfad in diesem Stand. ANDERS ist ein Hinweis, außer bei
 # VERGLEICH_PFLICHT (Fahrtor und Missionsdienst tragen die Schutzkette der
-# Raumfahrt): dort ist die Vorprüfung nicht frei.
+# Raumfahrt, Profil und Baum der Raumfahrt das Umfahren): dort ist die
+# Vorprüfung nicht frei.
 VERGLEICHE = (
     ('Laserstart', 'amadeus_lidar_bringup', 'share/amadeus_lidar_bringup/launch/stl27l.launch.py',
      'src/amadeus_lidar_bringup/launch/stl27l.launch.py'),
@@ -704,8 +705,16 @@ VERGLEICHE = (
      'src/mission_manager/config/mission_catalog.yaml'),
     ('NOT-AUS-Knoten', 'safety_monitor', '*/safety_monitor/safety_monitor_node.py',
      'src/safety_monitor/safety_monitor/safety_monitor_node.py'),
+    # Umfahren Schritt a (KONZEPT 10.11): Profil und Baum der Raumfahrt; Werte
+    # wie Takt, Vorausschau und Polsterung zeigt get_parameters nur teilweise,
+    # der Baum gar nicht – darum der Dateivergleich
+    ('Raumfahrt-Profil', 'robot_bringup', 'share/robot_bringup/config/nav2_raumfahrt.yaml',
+     'src/robot_bringup/config/nav2_raumfahrt.yaml'),
+    ('Raumfahrt-Baum', 'mission_manager',
+     'share/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml',
+     'src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml'),
 )
-VERGLEICH_PFLICHT = ('Fahrtor', 'Missionsdienst')
+VERGLEICH_PFLICHT = ('Fahrtor', 'Missionsdienst', 'Raumfahrt-Profil', 'Raumfahrt-Baum')
 
 
 # ---------------------------------------------------------------------------
@@ -1096,9 +1105,10 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
                             ) -> tuple[list[str], list[str]]:
     """Gleichen die geladenen Pakete diesem Stand? -> (Zeilen, Gründe).
 
-    ANDERS ist nur ein Hinweis, außer bei Fahrtor und Missionsdienst
-    (VERGLEICH_PFLICHT): Dort liefe eine andere Schutzkette, als dieses
-    Werkzeug und seine Tests annehmen. „nicht gefunden“ bleibt ein Hinweis
+    ANDERS ist nur ein Hinweis, außer bei Fahrtor, Missionsdienst, Profil
+    und Baum der Raumfahrt (VERGLEICH_PFLICHT): Dort liefe eine andere
+    Schutzkette bzw. ein anderes Umfahren, als dieses Werkzeug und seine
+    Tests annehmen. „nicht gefunden“ bleibt ein Hinweis
     (z. B. anders installiert); den Stand der geladenen Module prüft der
     Kern selbst (raumfahrt_kern.launch.py, STAND_K6B).
     """
@@ -1128,7 +1138,7 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
             'die geladene Umgebung passt nicht zu diesem Stand: ' + ', '.join(pflicht)
             + f' ist anders gebaut als im Arbeitsstand, aus dem dieses Werkzeug läuft ({REPO}). '
             'Zuerst neu bauen (colcon build --packages-select robot_navigation '
-            'mission_manager) oder die Umgebung dieses Stands laden')
+            'mission_manager robot_bringup) oder die Umgebung dieses Stands laden')
     return zeilen, gruende
 
 
