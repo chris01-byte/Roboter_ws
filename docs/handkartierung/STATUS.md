@@ -1,5 +1,14 @@
 # Handkartierung in der App – aktueller Status
 
+**10.12.2026 (abends): Auftrag K-6d festgehalten** ([AUFTRAG.md](AUFTRAG.md)):
+im Labor mit 100 ms Anfahrzeit ein Bremstest (NOT-AUS aus voller Fahrt,
+Tempo), danach die erste Fahrt durch die Labortür (78 cm) in den Flur oder
+das Wohnzimmer (Christopher wählt; das Wohnzimmer hatte er in K-6c
+versehentlich gelöscht und legt es neu an) und zurück. Jede Fahrt erst nach
+der vorigen, „Hinfahren“ nur auf Bitte des Agenten, Christopher nie im Weg
+oder in der Tür; bleibt Amadeus stehen, nicht hingehen, NOT-AUS. Zwei
+Gegenprüfungen (20 und 9 Befunde) eingearbeitet.
+
 **10.12.2026: K-6c ausgeführt – Amadeus fährt selbst, aber im Kriechtempo**
 (Archiv [20261210-k6c-erste-raumfahrt](archiv/20261210-k6c-erste-raumfahrt/);
 Jetson auf `6e77a0b`, mit Antrieb, Freigabe „freigegeben und bereit“):
@@ -635,7 +644,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6d fertigstellen (Entwurf in der Gegenprüfung), festhalten und übergeben:
+Auftrag K-6d übergeben und ausführen lassen ([AUFTRAG.md](AUFTRAG.md); zwei Gegenprüfungen eingearbeitet):
 zuerst im Labor mit 100 ms Anfahrzeit (eingespielt in `3a58f16`) Tempo und
 NOT-AUS aus voller Fahrt, dann – auf Wunsch des Projektinhabers vom
 10.12.2026 – die erste Fahrt durch die Labortür in den Flur oder das
