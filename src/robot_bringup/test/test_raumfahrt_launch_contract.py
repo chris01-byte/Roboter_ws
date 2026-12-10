@@ -722,6 +722,9 @@ def test_ueberlage_nur_die_ebenen_der_kostenkarten():
         'global_costmap': {'global_costmap': {'ros__parameters': {
             'update_frequency': 2.0,
             'plugins': ['static_layer', 'lidar_layer', 'inflation_layer'],
+            # Polsterung wie im Selbstheilungsprofil (dort global)
+            'inflation_layer': heilung['global_costmap']['global_costmap'][
+                'ros__parameters']['inflation_layer'],
             'lidar_layer': dict(lidar, footprint_clearing_enabled=True)}}},
         # Umfahren Schritt a: Frist ohne Fortschritt 10 s statt 30 s, Berührung
         # 2,5 s statt 1,0 s voraus erkennen
@@ -782,8 +785,12 @@ def test_ueberlage_auf_dem_realprofil():
         'allow_reversing'] is False
     for name in ('footprint', 'footprint_padding', 'inflation_layer', 'resolution'):
         assert lokal[name] == real['local_costmap']['local_costmap']['ros__parameters'][name]
-    for name in ('robot_radius', 'static_layer', 'inflation_layer', 'track_unknown_space'):
+    for name in ('robot_radius', 'static_layer', 'track_unknown_space'):
         assert glob[name] == real['global_costmap']['global_costmap']['ros__parameters'][name]
+    # Polsterung global wie im Selbstheilungsprofil: 0,60 m, Abfall 2,5
+    assert glob['inflation_layer']['plugin'] == 'nav2_costmap_2d::InflationLayer'
+    assert (glob['inflation_layer']['inflation_radius'],
+            glob['inflation_layer']['cost_scaling_factor']) == (0.60, 2.5)
 
 
 # --- (10) Zusatzparameter nur für die Simulation des Kerns -----------------------

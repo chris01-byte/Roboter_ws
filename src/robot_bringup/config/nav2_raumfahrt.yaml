@@ -41,9 +41,16 @@
 #    * der Regler (RPP) sieht eine Beruehrung 2,5 s voraus statt 1,0 s
 #      (max_allowed_time_to_collision_up_to_carrot, hoechstens bis zum
 #      Carrot 0,4 m): bei 0,10 m/s haelt er etwa 0,25 m vor dem Hindernis.
+#    * die Polsterung der globalen Kostenkarte wie im Selbstheilungsprofil
+#      (nav2_params_self_healing.yaml, am Roboter erprobt): inflation_radius
+#      0,60 statt 0,45, cost_scaling_factor 2,5 statt 3,0. Der Umweg haelt
+#      so mehr Abstand; StopVorne reicht vorn bis 0,43 m und seitlich bis
+#      0,25 m, schraeg also bis etwa 0,50 m um base_link.
 #  Gemessen in der Simulation (hindernis_laserhoehe, 10.12.2026): mit 1 Hz
 #  und 1,0 s plante Amadeus den Umweg erst nach etwa 2 s, fuhr bis in
-#  StopVorne und stand dann fest (Weg versperrt nach fuenf Versuchen).
+#  StopVorne und stand dann fest (Weg versperrt nach fuenf Versuchen); mit
+#  2 Hz und 2,5 s plante er nach etwa 1 s, geriet aber auf dem engen Bogen
+#  um die Kiste mit ihr in StopVorne.
 #
 #  Dazu seit 10.12.2026 eine Frist im Regler: Kein Fortschritt
 #  (progress_checker) gilt nach 10 s statt 30 s als Fehlschlag. Die 30 s
@@ -74,8 +81,8 @@
 #  raeumt er erst, wenn Amadeus sich dreht.
 #
 #  Rueckfall: im globalen Block plugins wieder auf ["static_layer",
-#  "inflation_layer"] setzen, dort update_frequency und den Block
-#  controller_server entfernen
+#  "inflation_layer"] setzen, dort update_frequency, inflation_layer und
+#  den Block controller_server entfernen
 #  (Stand K-6d); ganz: diese Datei nicht laden,
 #  K-6 wieder nur mit Nahbereichssensoren (nav_localized.launch.py).
 # =====================================================================
@@ -104,6 +111,9 @@ global_costmap:
     ros__parameters:
       update_frequency: 2.0
       plugins: ["static_layer", "lidar_layer", "inflation_layer"]
+      inflation_layer:
+        inflation_radius: 0.60
+        cost_scaling_factor: 2.5
       lidar_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True

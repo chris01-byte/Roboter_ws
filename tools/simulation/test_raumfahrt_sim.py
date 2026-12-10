@@ -102,10 +102,11 @@ def test_manifest_schwellen_der_nachschaerfung(manifest):
                                               'cmd_vel_null_s': 0.15, 'nachlauf_m': 0.04}
     assert e['notaus']['nachlauf_m'] == 0.05 and e['notaus']['tor_null_nach_estop_s'] == 0.06
     assert 'stillstand_s' not in e['laserausfall']
-    # Seit Umfahren Schritt a: weiter erst, wenn der Laser zurück ist, dann Ankunft
-    assert e['laserausfall']['mission'] == ['success']
+    # Seit Umfahren Schritt a (nach dem Gesamtlauf umf2): der mission_manager bricht
+    # nach Verlust des Wiederfindens ab, nichts läuft wieder an; ohne Laser keine Fahrt
+    assert e['laserausfall']['mission'] == ['failed', 'canceled']
     assert e['laserausfall']['keine_fahrt_ohne_laser'] is True
-    assert 'ruhe_nach_ende_s' not in e['laserausfall']
+    assert e['laserausfall']['ruhe_nach_ende_s'] == 10.0
     assert e['weg_versperrt'] == {'mission': ['failed'], 'kein_kontakt': True,
                                   'weg_versperrt_gemeldet': True,
                                   'meldung_beginnt': 'Weg versperrt: Amadeus kam nach'}
@@ -1109,20 +1110,20 @@ def test_bewerte_nach_manifest(manifest):
         assert not ok and not k[kriterium], schluessel
     f = rs.szenario_holen(manifest, 'laserausfall')
     laser = _gesund(kontakt=False, min_abstand_koerper_fahrt_m=0.55,
-                    mission={'endzustand': 'success'},
+                    mission={'endzustand': 'canceled'},
                     stoerung={'t_s': 30.0, 'cmd_vel_null_nach_s': 1.10, 'nachlauf_m': 0.097,
                               'stillstand_nach_s': 1.6, 'waechter': {'gemeldet': True},
-                              'nicht_null_ohne_laser': 0})
+                              'nicht_null_ohne_laser': 0, 'ruhe_beobachtet_s': 10.0,
+                              'nicht_null_nach_ende': 0, 'neue_mission_nach_ende': False})
     ok, k, _ = rs.bewerte(f, laser)
     assert ok and 'stillstand_rechtzeitig' not in k          # Stillstand nur festgehalten
-    assert 'kein_wiederanlauf' not in k                        # seit Umfahren Schritt a
     for schluessel, wert in (('nicht_null_ohne_laser', 1), ('nicht_null_ohne_laser', None),
-                             ('cmd_vel_null_nach_s', 1.3),
+                             ('neue_mission_nach_ende', True), ('cmd_vel_null_nach_s', 1.3),
                              ('nachlauf_m', 0.13), ('waechter', {'gemeldet': False})):
         anders = json.loads(json.dumps(laser))
         anders['stoerung'][schluessel] = wert
         assert not rs.bewerte(f, anders)[0], schluessel
-    assert not rs.bewerte(f, dict(laser, mission={'endzustand': 'failed'}))[0]
+    assert not rs.bewerte(f, dict(laser, mission={'endzustand': 'success'}))[0]
 
 
 def test_bewerte_weg_versperrt_und_sperre_geht_weg(manifest):
@@ -1248,9 +1249,8 @@ def test_einordnung_regressionspruefungen_und_kein_beleg(manifest):
         'regressionspruefungen': ['kein_prozessabsturz', 'ruhe_nach_loesen'], 'kein_beleg': {}}
     laser = rs.szenario_holen(manifest, 'laserausfall')
     _, k, _ = rs.bewerte(laser, _gesund(stoerung={'t_s': 30.0}, mission={}))
-    # seit Umfahren Schritt a fährt Amadeus nach dem Laserausfall weiter (kein
-    # kein_wiederanlauf mehr); belegt wird keine_fahrt_ohne_laser
-    assert rs.einordnung(laser, k)['regressionspruefungen'] == ['kein_prozessabsturz']
+    assert rs.einordnung(laser, k)['regressionspruefungen'] == ['kein_prozessabsturz',
+                                                                'kein_wiederanlauf']
     assert 'keine_fahrt_ohne_laser' in k
     # hindernis_im_haltebereich: kein_kontakt belegt den Kollisionsmonitor nicht
     halte = rs.szenario_holen(manifest, 'hindernis_im_haltebereich')
