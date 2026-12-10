@@ -635,9 +635,10 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6c2 schreiben: Raumfahrt im Labor mit 100 ms Anfahrzeit
-(eingespielt in `3a58f16`: Startskript gibt `hwt601_accel_ms:=100` weiter,
-`--zustand` prüft die Bestätigung des Antriebs je Start), Tempo messen und
-NOT-AUS aus voller Fahrt. Parallel nur in der
+Auftrag K-6d fertigstellen (Entwurf in der Gegenprüfung), festhalten und übergeben:
+zuerst im Labor mit 100 ms Anfahrzeit (eingespielt in `3a58f16`) Tempo und
+NOT-AUS aus voller Fahrt, dann – auf Wunsch des Projektinhabers vom
+10.12.2026 – die erste Fahrt durch die Labortür in den Flur oder das
+Wohnzimmer und zurück; danach den Bericht auswerten. Parallel nur in der
 Simulation (MASTERPLAN §9): das gemessene Antriebsmodell übernehmen, dann
 die Fahrt durch die 66-cm-Tür nachbessern.
