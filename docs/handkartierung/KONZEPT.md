@@ -410,6 +410,17 @@ an die Garderobe setzen; Aufträge mit Antrieb beobachten durchgehend,
 statt jede Fahrt einzeln zu erbitten; Rückfahrt und Halt aus voller Fahrt
 vor der Küchentür nachholen.
 
+### 2.16 Ergebnis K-6e (Jetson, 10./11.12.2026, mit Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261211-k6e-umfahren-flur/). Mit
+Umfahren Schritt a (Laser in der Planung, Baum mit Neuplanen) drehte sich
+Amadeus in beiden Fahrten etwa 80 % der Zeit auf der Stelle (über drei
+Umdrehungen je Fahrt, 24 bzw. 12 Neuplanungen) und kam im Flur nicht an
+(fehlgeschlagen schräg in der Labortür, ohne Berührung). In der Simulation
+plante er einmal neu und drehte 121°. Der NOT-AUS hielt ihn aus 0,06 m/s
+nach 0,9 s und 0,04 m. Folgerung: Schritt a ist am Roboter so nicht
+tauglich; die Ursache des ständigen Neuplanens wird zuerst gemessen.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -729,7 +740,7 @@ wird.
 | **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15; Umfahren Schritt a gebaut 10.12.2026, 10.11) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15; Umfahren Schritt a gebaut 10.12.2026, 10.11; K-6e damit am Roboter fast nur Drehen, 2.16) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
 
 **K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
 16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und

@@ -45,7 +45,9 @@ Raumfahrt den Antrieb mit 2000 statt 100 ms Anfahrzeit startete. Mit
 100 ms fuhr er am selben Abend bis 0,10 m/s und ohne Berührung durch die
 Labortür in den Flur, blieb aber vor der Garderobe stehen (K-6d). Seither
 ist „Umfahren mit dem Laser“ (Schritt a, KONZEPT 10.11) gebaut und in der
-Simulation geprüft, am Roboter noch nicht.
+Simulation geprüft; am Roboter (K-6e, 10./11.12.2026) drehte sich Amadeus
+damit fast nur auf der Stelle und kam im Flur nicht an. Die Ursache wird
+zuerst gemessen.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

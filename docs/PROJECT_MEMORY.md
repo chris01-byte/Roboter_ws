@@ -2949,3 +2949,18 @@ auch das Drehen: Gerät ein Hindernis dort hinein, kommt Amadeus allein
 nicht los (Schritt b). (5) Größere Polsterung hilft um eine Kiste herum
 und schadet im schmalen Flur; eine Einstellung, die einen Fall löst, kann
 einen anderen brechen – darum je Änderung der ganze Satz Szenarien.
+
+**Nachtrag 11.12.2026 – K-6e, Umfahren Schritt a am Roboter:** Mit dem
+Laser in der Planung drehte sich Amadeus in beiden Fahrten etwa 80 % der
+Zeit auf der Stelle (1165° bzw. 1127° auf rund 2 m, 24 bzw. 12
+Neuplanungen) und kam im Flur nicht an; die Simulation zeigte eine
+Neuplanung und 121°. Der NOT-AUS hielt aus 0,06 m/s nach 0,9 s und
+0,04 m. Lehren: (1) Die Simulation mit idealer Odometrie, leisem Laser
+und ohne Menschen sagt über das Neuplanen in der echten Wohnung nichts;
+eine Änderung, die Wege aus dem Laser neu bewertet, braucht vor der
+Fahrt mit Antrieb eine Messung am Roboter ohne Antrieb oder eine
+Simulation mit realistischem Rauschen. (2) Erst die Ursache des
+Neuplanens messen (welche Wege, warum ungültig), dann ändern – nicht
+Polsterung oder Raten auf Verdacht drehen. (3) Ein HOLD des Wächters für
+Räder und Kreisel folgte zum zweiten Mal einer festgefahrenen Fahrt
+(K-6d, K-6e); das ist ein Muster, keine Einzelheit.

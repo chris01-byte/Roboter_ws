@@ -1,5 +1,22 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026: K-6e ausgeführt – Amadeus dreht sich mit der Planung mit dem
+Laser fast nur noch auf der Stelle** (Archiv
+[20261211-k6e-umfahren-flur](archiv/20261211-k6e-umfahren-flur/); Jetson
+auf `f303a4b`, neuer Build `k6e-20261210_2326`, Tests 734/12, mit
+Antrieb, Freigabe „freigegeben, bereit“):
+- **Drehen:** in beiden Fahrten etwa 80 % der Befehlssekunden reines Drehen
+  (Fahrt 1 1165° auf 2,24 m, Fahrt 2 1127° auf 2,03 m; K-6c 248° auf
+  1,79 m); der Restabstand stieg 24- bzw. 12-mal (Neuplanung); höchstens
+  0,07 m/s. Die Simulation zeigte das nicht (`gleicher_raum` 121°, eine
+  Neuplanung). Ursache nicht belegt.
+- **Fahrt 2 (Flur)** fehlgeschlagen schräg in der Labortür nah am
+  Türrahmen, ohne Berührung, 3,21 m vor dem Ziel; Jacken nicht erreicht;
+  danach HOLD des Rad-/Kreisel-Wächters (wie in K-6d).
+- **NOT-AUS** aus 0,06 m/s: Halt nach 0,9 s, 0,04 m; Lösen setzte nichts
+  fort. Aus voller Fahrt weiter nicht gemessen.
+- Christopher: „die vielen Umdrehungen müssen geklährt werden.“
+
 **10.12.2026 (nachts, später): Umfahren Schritt a gebaut, Auftrag K-6e
 festgehalten** ([AUFTRAG.md](AUFTRAG.md); KONZEPT 10.11, nur Laser):
 - **Gebaut** (`7147c2d` bis `dacf007`, nur Raumfahrt): Der Planer sieht den
@@ -725,13 +742,15 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6e übergeben und ausführen lassen ([AUFTRAG.md](AUFTRAG.md)):
-Build in `k6e-<STAMP>`, dann im Labor der Halt aus voller Fahrt mit dem
-NOT-AUS (gemessen), die Fahrt in den Flur zum Fahrziel hinter der
-Garderobe (Jacken umfahren oder „Weg versperrt“, ohne Berührung) und
-zurück ins Labor; Christopher darf im freigegebenen Bereich selbst
-„Hinfahren“ tippen, die Beobachtung läuft durchgehend. Danach den Bericht
-auswerten. Parallel in der Simulation: Schritt b, Befreien (zurück auf der
-eigenen Spur, angepasst an die Raumfahrt), dann die Küchentür (KONZEPT
-10.9; vorher eine Antriebsprobe mit kleinen Sollwertschritten, eigene
-Freigabe), dann Umsehen (KONZEPT 10.10).
+Das Drehen aus K-6e klären, bevor wieder gefahren wird (Christopher,
+11.12.2026: „die vielen Umdrehungen müssen geklährt werden“). Zuerst
+messen, nicht raten: welche Wege Nav2 plant, wie oft und warum ein Weg
+ungültig wird (Laserpunkte auf dem Weg, Sprünge von AMCL, Menschen), und
+wohin der Regler dreht – am Jetson mit einer Aufzeichnung der Pläne, der
+Lage und der Fahrbefehle während einer kurzen Laborfahrt und einem
+Auswertewerkzeug, das nur Zahlen ausgibt; parallel in der Simulation
+nachstellen, was die Messung zeigt. Erst danach die Planung mit dem Laser
+ändern; danach weiter in der Reihenfolge Befreien (Schritt b), Küchentür,
+Umsehen. Ob eine Messfahrt mit Antrieb oder zuerst eine Messung ohne
+Antrieb und die Simulation, entscheidet Christopher; ebenso, ob der Jetson
+bis dahin auf den Stand K-6d zurückgeht (Rückweg im ROBOT_TRANSFER).

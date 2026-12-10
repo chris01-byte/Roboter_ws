@@ -526,6 +526,23 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 11.12.2026, Handkartierung **K-6e** (10.12.2026 23:26 bis
+11.12.2026 00:13, Arbeitskopie auf `f303a4b`, **neuer Build, mit Antrieb**):
+neues Release `~/.local/share/amadeus/releases/k6e-20261210_2326` (14
+Pakete, 174 s; Tests unter Humble 734 bestanden, 12 übersprungen) mit
+eigener Umgebungsdatei `~/roboter_worktrees/k6e.env` (Kopie von `k6b.env`,
+nur `SH_REL` anders); zwei Starts von `raumfahrt.launch.py` mit Antrieb und
+100 ms Anfahrzeit (der erste NICHT BEREIT wegen Startplatz 0,49 m), je ein
+SIGINT; zwei Raumfahrten: Labor (NOT-AUS der App aus 0,06 m/s, Halt nach
+0,9 s und 0,04 m) und Flur (fehlgeschlagen schräg in der Labortür, ohne
+Berührung); danach HOLD des Wächters für Räder und Kreisel. Tatsächliche
+Wirkung: das neue Release, `k6e.env`, `$SH_PR/k6e/`, der Bericht
+`~/handkartierung_bericht_k6e.md` und `~/handkartierung_k6e_make.py`;
+`k6b-20261208_1826`, `k6b.env`, Räume und Fahrziele unverändert. Rückfall:
+diese Dateien löschen; Rückweg zum Stand K-6d: Arbeitskopie auf `bcb1e02`
+und `k6b.env` (das alte Release startet mit `f303a4b` nicht, weil der Kern
+den neuen Baum verlangt).
+
 Nachtrag 10.12.2026, Handkartierung **K-6d** (19:56 bis 20:37, Stand
 `bcb1e02`, **mit Antrieb, kein Build**, Release `k6b-20261208_1826`): drei
 Starts von `raumfahrt.launch.py` mit Antrieb und 100 ms Anfahrzeit, je ein
