@@ -77,8 +77,12 @@ ESTOP_REJECT_REASON = 'NOT-AUS aktiv oder unbekannt - keine Raumfahrt'
 
 # Umfahren Schritt a (docs/handkartierung/KONZEPT.md 10.11): Der Baum der
 # Raumfahrt (navigate_to_pose_raumfahrt.xml) wartet im Stand und plant neu,
-# wenn Amadeus nicht weiterkommt; jedes Warten zaehlt Nav2 in
-# number_of_recoveries. Die Meldung aendert nur den Text, nie die Phase:
+# wenn der Weg versperrt ist; jedes Warten zaehlt Nav2 in
+# number_of_recoveries. Auch das Leeren der globalen Kostenkarte zu Beginn
+# zaehlt dort mit (ClearEntireCostmap ruft increment_recovery_count); darum
+# gilt der Wert der ersten Rueckmeldung einer Fahrt als Grundstand, gezaehlt
+# wird nur, was danach dazukommt. Die Meldung aendert nur den Text, nie die
+# Phase:
 # Das Fahrtor laesst eine Raumfahrt nur in nav2_ziel_senden und
 # fahre_zum_raum durch (AUTHORIZED_PHASES in cmd_vel_mission_gate).
 ROOM_BLOCKED_MESSAGE_S = 8.0
@@ -328,8 +332,10 @@ class MissionManager(Node):
         self._action_epoch = 0
         self._active_action_epoch = None
         self._room_initial_distance = None
-        # Wie oft der Baum der Raumfahrt gewartet hat (Weg versperrt)
+        # Wie oft der Baum der Raumfahrt gewartet hat (Weg versperrt), gezaehlt
+        # ab dem Grundstand der ersten Rueckmeldung einer Fahrt
         self._room_recoveries = 0
+        self._room_recoveries_basis = None
         self._room_recovery_monotonic = None
         self._hwt_hold_active = False
         self._hwt_seen_sequence = 0
@@ -492,6 +498,7 @@ class MissionManager(Node):
         self.progress = 0.0
         self._room_initial_distance = None
         self._room_recoveries = 0
+        self._room_recoveries_basis = None
         self._room_recovery_monotonic = None
         self._localization_loss_started_monotonic = None
         self._goal_handle = None
@@ -585,8 +592,12 @@ class MissionManager(Node):
                 0.0,
                 min(0.99, 1.0 - remaining / self._room_initial_distance))
         now = time.monotonic()
-        recoveries = int(getattr(
+        gezaehlt = int(getattr(
             feedback_msg.feedback, 'number_of_recoveries', 0) or 0)
+        if self._room_recoveries_basis is None:
+            # Erste Rueckmeldung: enthaelt das Leeren zu Beginn, kein Warten
+            self._room_recoveries_basis = gezaehlt
+        recoveries = max(0, gezaehlt - self._room_recoveries_basis)
         if recoveries > self._room_recoveries:
             self._room_recoveries = recoveries
             self._room_recovery_monotonic = now
@@ -666,6 +677,7 @@ class MissionManager(Node):
         self._active_action_epoch = None
         self._room_initial_distance = None
         self._room_recoveries = 0
+        self._room_recoveries_basis = None
         self._room_recovery_monotonic = None
         self._estop_stopped_epoch = None
 

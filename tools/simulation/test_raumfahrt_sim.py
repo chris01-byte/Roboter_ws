@@ -127,7 +127,8 @@ def test_manifest_schwellen_der_nachschaerfung(manifest):
     assert e['laserausfall']['waechter_grund'] in guard
     # Bekannte Grenzen: nur mit Grund und den Kriterien, die scheitern dürfen
     grenzen = [s for s in manifest['szenarien'] if s.get('bekannte_grenze')]
-    assert [s['id'] for s in grenzen] == ['durch_tuer', 'durch_tuer_rueckweg']
+    assert [s['id'] for s in grenzen] == ['durch_tuer', 'hindernis_laserhoehe',
+                                          'durch_tuer_rueckweg']
     for s in grenzen:
         assert s['bekannte_grenze_grund'] and s['bekannte_grenze_kriterien']
         assert 'kein_kontakt' not in s['bekannte_grenze_kriterien']

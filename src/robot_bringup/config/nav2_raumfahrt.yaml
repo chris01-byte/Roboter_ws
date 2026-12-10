@@ -44,16 +44,18 @@
 #      „collision ahead“ (Simulation flur_engstelle, 10.12.2026), und vor
 #      einem Hindernis brachte es nur 0,10 bis 0,20 m (Schritte von 5 cm Weg;
 #      Gegenpruefung 10.12.2026).
-#    * die Polsterung der globalen Kostenkarte wie im Selbstheilungsprofil
-#      (nav2_params_self_healing.yaml, am Roboter erprobt): inflation_radius
-#      0,60 statt 0,45, cost_scaling_factor 2,5 statt 3,0. Der Umweg haelt
-#      so mehr Abstand; StopVorne reicht vorn bis 0,43 m und seitlich bis
-#      0,25 m, schraeg also bis etwa 0,50 m um base_link.
+#    * nicht geaendert: die Polsterung der globalen Kostenkarte (0,45, Abfall
+#      3,0 aus dem Realprofil). Mit 0,60/2,5 wie im Selbstheilungsprofil
+#      (584ee46) kam Amadeus in der Simulation um eine Kiste herum, die 0,7 m
+#      vor ihm erschien, blieb aber im schmalen Flur neben Jacken an der
+#      Labortuer haengen (flur_engstelle: der Weg drueckte an die Wand,
+#      „collision ahead“ beim Abbiegen). Fuer den Flur zaehlt 0,45.
 #  Gemessen in der Simulation (hindernis_laserhoehe, 10.12.2026): mit 1 Hz
 #  plante Amadeus den Umweg erst nach etwa 2 s, fuhr bis in StopVorne und
-#  stand dann fest (Weg versperrt nach fuenf Versuchen); mit 2 Hz plante er
-#  nach etwa 1 s, geriet aber mit der Polsterung 0,45 auf dem engen Bogen um
-#  die Kiste mit ihr in StopVorne; mit 0,60 kam er an.
+#  stand dann fest; mit 2 Hz plante er nach etwa 1 s, geriet aber auf dem
+#  engen Bogen um die Kiste mit ihr in StopVorne (StopVorne haelt jede
+#  Bewegung an, auch das Drehen). Das bleibt eine Grenze dieses Schritts;
+#  das Freikommen (zurueck auf der eigenen Spur) ist Schritt b.
 #
 #  Dazu seit 10.12.2026 eine Frist im Regler: Kein Fortschritt
 #  (progress_checker) gilt nach 10 s statt 30 s als Fehlschlag. Die 30 s
@@ -87,8 +89,8 @@
 #  raeumt er erst, wenn Amadeus sich dreht.
 #
 #  Rueckfall: im globalen Block plugins wieder auf ["static_layer",
-#  "inflation_layer"] setzen, dort update_frequency und inflation_layer
-#  und den Block controller_server entfernen
+#  "inflation_layer"] setzen, dort update_frequency und den Block
+#  controller_server entfernen
 #  (Stand K-6d); ganz: diese Datei nicht laden,
 #  K-6 wieder nur mit Nahbereichssensoren (nav_localized.launch.py).
 # =====================================================================
@@ -117,9 +119,6 @@ global_costmap:
     ros__parameters:
       update_frequency: 2.0
       plugins: ["static_layer", "lidar_layer", "inflation_layer"]
-      inflation_layer:
-        inflation_radius: 0.60
-        cost_scaling_factor: 2.5
       lidar_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
