@@ -2886,3 +2886,11 @@ nutzte ein vereinfachtes Antriebsmodell (Verzögerung 1,3 s) statt des
 gemessenen (`tools/kartierung/antriebsmodell.py`) und zeigte darum 0,096 m/s;
 ein Modell, das den bekannten Befund nicht nachbildet, kann ihn nicht
 finden.
+
+**Entscheidung des Projektinhabers 10.12.2026 – Freiraum um ein Fahrziel
+50 cm:** wörtlich „Setze die Grenze nur auf 50cm und gut ist!“ (vorher
+60 cm; mit 60 cm ließ sich auf der Karte kaum ein Fahrziel setzen). Gilt für
+App, `raumfahrt_pruefen.py` und `raumauftrag.py` (KONZEPT 10.8). Bekannte
+Folge: Am Ziel kann das Drehen gesperrt werden, wenn Amadeus daneben hält
+und im überstrichenen Ring etwas steht. Dazu der Wunsch: im nächsten
+Auftrag schon in einen anderen Raum fahren.

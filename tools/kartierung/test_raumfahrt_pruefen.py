@@ -649,12 +649,15 @@ class VorgabenTest(unittest.TestCase):
     def test_freiraum_wie_in_der_app(self):
         swift = (REPO / 'ios' / 'Robotersteuerung' / 'Robotersteuerung' / 'Models'
                  / 'RobotMapModels.swift').read_text()
-        self.assertRegex(swift, r'minimumClearanceMeters = 0\.60\b')
+        self.assertRegex(swift, r'minimumClearanceMeters = 0\.50\b')
         self.assertRegex(swift, rf'occupiedThreshold = {rp.BELEGT_AB}\b')
-        self.assertEqual(rp.FREIRAUM_M, 0.60)
+        # Entscheidung des Projektinhabers vom 10.12.2026: 0,50 m (vorher 0,60 m).
+        # Der Kopf von kollisionsmonitor_raumfahrt.yaml nennt noch 0,60 m (Stand
+        # des Builds k6b, src/ bleibt bis zum nächsten Build unverändert); er
+        # begründet den Ring von 0,50 m, den das Drehen überstreicht.
+        self.assertEqual(rp.FREIRAUM_M, 0.50)
         kopf = (REPO / 'src' / 'robot_bringup' / 'config'
                 / 'kollisionsmonitor_raumfahrt.yaml').read_text(encoding='utf-8')
-        self.assertIn('0,60 m', kopf)
         self.assertIn('0,50 m', kopf)
 
     def test_drehbereich_wie_haltebereich(self):
@@ -1182,13 +1185,13 @@ class FreiraumTest(unittest.TestCase):
         self.assertAlmostEqual(rp.freiraum_m(gedreht, 5.0 - 2.05, -1.0 + 2.05),
                                rp.freiraum_m(gerade, 2.05, 2.05))
 
-    def test_schwelle_060_ist_genug_059_nicht(self):
+    def test_schwelle_050_ist_genug_049_nicht(self):
         k = gitter({(20, 26): 100})              # Zelle x 2,6..2,7, y 2,0..2,1
-        genau = rp.freiraum_m(k, 2.0, 2.05)
-        self.assertAlmostEqual(genau, 0.60)
+        genau = rp.freiraum_m(k, 2.1, 2.05)
+        self.assertAlmostEqual(genau, 0.50)
         self.assertTrue(rp.freiraum_genug(genau))
-        knapp = rp.freiraum_m(k, 2.01, 2.05)
-        self.assertAlmostEqual(knapp, 0.59)
+        knapp = rp.freiraum_m(k, 2.11, 2.05)
+        self.assertAlmostEqual(knapp, 0.49)
         self.assertFalse(rp.freiraum_genug(knapp))
         self.assertFalse(rp.freiraum_genug(0.45))
         self.assertFalse(rp.freiraum_genug(None))
@@ -1204,9 +1207,9 @@ class FreiraumTest(unittest.TestCase):
         self.assertIn('Raumfahrt möglich nach: Labor', text)
         ohne_koordinaten(self, text)
 
-    def test_fahrziel_mit_060_und_059(self):
+    def test_fahrziel_mit_050_und_049(self):
         k = gitter({(20, 26): 100}, ursprung=(10.0, 20.0, 0.0))
-        for x, genug in ((12.0, True), (12.01, False)):
+        for x, genug in ((12.1, True), (12.11, False)):
             raeume = [{'id': 'r1', 'name': 'Labor', 'polygon': rechteck(10.1, 20.1, 13.9, 23.9),
                        'navigation_goal': {'x': x, 'y': 22.05, 'yaw': 0.0}}]
             zeilen, gruende, fahrbereit = rp.raeume_pruefen(raumstatus(raeume=raeume), k)
@@ -1214,8 +1217,8 @@ class FreiraumTest(unittest.TestCase):
                 self.assertEqual(fahrbereit, ['Labor'] if genug else [])
                 self.assertEqual(bool(gruende), not genug)
                 if not genug:
-                    self.assertIn('Freiraum 0,59 m – zu eng', '\n'.join(zeilen))
-                    self.assertIn('mindestens 0,60 m', gruende[0])
+                    self.assertIn('Freiraum 0,49 m – zu eng', '\n'.join(zeilen))
+                    self.assertIn('mindestens 0,50 m', gruende[0])
 
     def test_kein_brauchbares_fahrziel_ist_ein_grund(self):
         raeume = raeume_liste()[1:]
@@ -1247,11 +1250,11 @@ class FreiraumTest(unittest.TestCase):
         self.assertEqual(zeilen, ['Startplatz: Freiraum auf der Karte 1,63 m – genug'])
         zeilen, gruende = pruefe(('map',) + ENGE_LAGE, karte())
         self.assertEqual(zeilen, ['Startplatz: Freiraum auf der Karte 0,46 m – zu eng'])
-        self.assertIn('Startplatz zu eng (Freiraum 0,46 m auf der Karte, mindestens 0,60 m)',
+        self.assertIn('Startplatz zu eng (Freiraum 0,46 m auf der Karte, mindestens 0,50 m)',
                       gruende[0])
         k = gitter({(20, 26): 100})
-        self.assertEqual(pruefe(('map', 2.0, 2.05), k)[1], [])
-        self.assertIn('Startplatz zu eng', pruefe(('map', 2.01, 2.05), k)[1][0])
+        self.assertEqual(pruefe(('map', 2.1, 2.05), k)[1], [])
+        self.assertIn('Startplatz zu eng', pruefe(('map', 2.11, 2.05), k)[1][0])
         for lage, k, teil in ((None, karte(), 'keine Position'),
                               (('odom',) + LAGE, karte(), 'nicht im Rahmen map'),
                               (('map', math.nan, 1.0), karte(), 'nicht im Rahmen map'),
@@ -1421,7 +1424,7 @@ class ZustandTest(unittest.TestCase):
             (setze(karte=karte(fingerprint=None)),
              'Fingerabdruck der empfangenen Karte /map nicht berechenbar'),
             (setze(raumstatus=raumstatus(raeume=raeume_liste()[1:])),
-             'kein Raum mit Fahrziel und genug Freiraum (mindestens 0,60 m)'),
+             'kein Raum mit Fahrziel und genug Freiraum (mindestens 0,50 m)'),
             (setze(lage=('map',) + ENGE_LAGE), 'Startplatz zu eng (Freiraum 0,46 m'),
             (setze(lage=None), 'Freiraum am Startplatz nicht prüfbar (keine Position)'),
             (setze(estop=True), 'NOT-AUS aktiv'),

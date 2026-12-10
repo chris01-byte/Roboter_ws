@@ -655,7 +655,7 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Simulationszeit stünde am Roboter die Uhr, denn niemand sendet `/clock`,
   und Befehlsfristen liefen nie ab), jedes Thema genau einen Sender hat,
   die App genau die vorgesehenen Themen senden darf, der Startplatz ringsum
-  0,60 m frei ist und die Ausgabe des Starts seit dem Start keine abgelehnte
+  0,50 m frei ist und die Ausgabe des Starts seit dem Start keine abgelehnte
   Änderung am Glätter zeigt (übernächster Punkt). Ohne Antrieb sind unbekannte
   Knoten und eine nicht lesbare Ausgabe des Starts nur ein Hinweis, mit
   Antrieb ein Grund. Es gibt keine Koordinaten aus.
@@ -723,9 +723,11 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   kein solcher Start oder geht seine Ausgabe nicht in eine Datei, ist das mit
   Antrieb ein Grund („nicht prüfbar“), ohne Antrieb ein Hinweis. Darum immer
   mit `--log` starten, wie oben.
-- **Regel 60 cm:** Fahrziel und Startplatz brauchen ringsum 0,60 m Freiraum;
-  ein Halt des Kollisionsmonitors sperrt auch das Drehen. App und
-  `raumauftrag.py` lehnen engere Fahrziele ab.
+- **Regel 50 cm** (Entscheidung des Projektinhabers vom 10.12.2026, vorher
+  60 cm): Fahrziel und Startplatz brauchen ringsum 0,50 m Freiraum; ein Halt
+  des Kollisionsmonitors sperrt auch das Drehen (überstrichener Ring bis
+  0,50 m, Nav2 hält bis 0,15 m neben dem Ziel). App und `raumauftrag.py`
+  lehnen engere Fahrziele ab.
 - **Ohne Antrieb** sperrt das Fahrtor jede Ausgabe
   (`readonly_preflight_no_motion`); Nav2 rechnet, bricht aber nach etwa 30 s
   ab, weil sich Amadeus nicht bewegt. Das ist erwartet.

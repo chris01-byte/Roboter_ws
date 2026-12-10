@@ -454,7 +454,7 @@ def scan_punkte(winkel, entfernung, range_min=0.05, range_max=25.0) -> np.ndarra
 
 
 def vorpruefen(manifest: dict, szenario: dict, gitter, ursprung, mit_abgleich: bool = True) -> dict:
-    """Vor dem Start: Fahrziele und Startplatz mit 0,60-m-Regel; Vollscan eindeutig?
+    """Vor dem Start: Fahrziele und Startplatz mit der Freiraum-Regel (raumfahrt_pruefen.FREIRAUM_M); Vollscan eindeutig?
 
     Der Vollscan-Abgleich nimmt den Produktcode (robot_navigation.
     global_scan_matcher) und die Grenzen des localization_guard (Score und
@@ -1609,7 +1609,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     ergebnis['startplatz_regel_angewandt'] = startregel
     if not ((vor['start']['genug'] or not startregel)
             and all(f['genug'] for f in vor['fahrziele'].values())):
-        ergebnis['fehler'] = 'Vorprüfung: Startplatz oder Fahrziel unter 0,60 m Freiraum'
+        ergebnis['fehler'] = 'Vorprüfung: Startplatz oder Fahrziel mit zu wenig Freiraum (raumfahrt_pruefen.FREIRAUM_M)'
         schreiben()
         return 3
     if vor['abgleich'] is not None and not vor['abgleich']['angenommen']:

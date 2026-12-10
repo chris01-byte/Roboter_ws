@@ -196,7 +196,9 @@ def test_fahrziele_und_startplaetze_mit_der_produktregel(manifest, karte):
         v = rs.vorpruefen(manifest, s, gitter, ursprung, mit_abgleich=False)
         if s.get('startplatz_regel') is False:
             # nur ein ausdrücklich markierter Zusatz darf die Startplatzregel auslassen
-            assert s.get('zusatz') is True and not v['start']['genug'], s['id']
+            # (tuer_gerade: 0,58 m; unter der Regel von 0,60 m zu eng, seit dem
+            # 10.12.2026 gilt 0,50 m)
+            assert s.get('zusatz') is True, s['id']
         else:
             assert v['start']['genug'], s['id']
         assert all(f['genug'] for f in v['fahrziele'].values())

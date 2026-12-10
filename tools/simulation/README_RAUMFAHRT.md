@@ -49,7 +49,8 @@ Dateien:
 - Räume mit Fahrziel über `/semantic_map/command_json` (`upsert_room` mit
   Fingerabdruck und Revision, wie die App).
 - Der Auftrag geht über `tools/kartierung/raumauftrag.py --raum NAME`
-  (alle Prüfungen des Werkzeugs, auch die 0,60-m-Regel für das Fahrziel).
+  (alle Prüfungen des Werkzeugs, auch die Freiraum-Regel für das Fahrziel;
+  seit 10.12.2026 0,50 m, die Läufe unten liefen mit 0,60 m).
 - NOT-AUS wie die App: `/safety/estop_request` (`std_msgs/Bool`).
 
 **Gespielt (`raumfahrt_sim.py`):**

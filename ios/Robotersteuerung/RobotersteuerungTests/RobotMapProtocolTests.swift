@@ -2119,29 +2119,29 @@ extension RobotMapProtocolTests {
                 x: point.x, y: point.y, yaw: yaw, roomPolygon: room, map: map
             )
         }
-        #expect(NavigationGoalPolicy.minimumClearanceMeters == 0.60)
-        #expect(NavigationGoalPolicy.minimumClearanceCentimeters == 60)
+        #expect(NavigationGoalPolicy.minimumClearanceMeters == 0.50)
+        #expect(NavigationGoalPolicy.minimumClearanceCentimeters == 50)
         #expect(NavigationGoalPolicy.occupiedThreshold == 65)
 
         // Ganz frei: Fahrziel unverändert übernommen.
         #expect(try validate(try k6bGridMap()).get() == SemanticNavigationGoal(x: 1, y: 1, yaw: 0.3))
 
-        // Belegte Zelle 55 cm entfernt: gesperrt; 65 cm entfernt: frei.
-        #expect(validate(try k6bGridMap(cells: [(31, 20, 100)])) == .failure(.tooCloseToObstacle))
-        #expect(try validate(try k6bGridMap(cells: [(33, 20, 100)])).get().x == 1)
-        // 50 cm galten bis 08.12.2026 als frei (45 cm), jetzt nicht mehr.
-        #expect(validate(try k6bGridMap(cells: [(30, 20, 100)])) == .failure(.tooCloseToObstacle))
-        // Euklidisch, nicht quadratisch: diagonal 77,8 cm entfernt (in jeder
-        // Achse 55 cm) ist frei, diagonal 56,6 cm entfernt nicht.
-        #expect(try validate(try k6bGridMap(cells: [(31, 31, 100)])).get().y == 1)
-        #expect(validate(try k6bGridMap(cells: [(28, 28, 100)])) == .failure(.tooCloseToObstacle))
+        // Belegte Zelle 45 cm entfernt: gesperrt; 55 cm entfernt: frei.
+        #expect(validate(try k6bGridMap(cells: [(29, 20, 100)])) == .failure(.tooCloseToObstacle))
+        #expect(try validate(try k6bGridMap(cells: [(31, 20, 100)])).get().x == 1)
+        // Genau 50 cm: frei (seit 10.12.2026; 08.–10.12.2026 galten 60 cm).
+        #expect(try validate(try k6bGridMap(cells: [(30, 20, 100)])).get().x == 1)
+        // Euklidisch, nicht quadratisch: diagonal 56,6 cm entfernt (in jeder
+        // Achse 40 cm) ist frei, diagonal 49,5 cm entfernt nicht.
+        #expect(try validate(try k6bGridMap(cells: [(28, 28, 100)])).get().y == 1)
+        #expect(validate(try k6bGridMap(cells: [(27, 27, 100)])) == .failure(.tooCloseToObstacle))
         // Schwelle: 64 gilt als frei, ab 65 belegt.
         #expect(try validate(try k6bGridMap(cells: [(21, 20, 64)])).get().x == 1)
         #expect(validate(try k6bGridMap(cells: [(21, 20, 65)])) == .failure(.tooCloseToObstacle))
-        // Unbekannt (-1) gilt nicht als frei, auch 55 cm entfernt.
+        // Unbekannt (-1) gilt nicht als frei, auch 45 cm entfernt.
         #expect(validate(try k6bGridMap(cells: [(24, 22, -1)])) == .failure(.tooCloseToUnknown))
-        #expect(validate(try k6bGridMap(cells: [(8, 20, -1)])) == .failure(.tooCloseToUnknown))
-        #expect(try validate(try k6bGridMap(cells: [(6, 20, -1)])).get().x == 1)
+        #expect(validate(try k6bGridMap(cells: [(10, 20, -1)])) == .failure(.tooCloseToUnknown))
+        #expect(try validate(try k6bGridMap(cells: [(8, 20, -1)])).get().x == 1)
         // Belegt hat Vorrang vor unbekannt.
         #expect(
             validate(try k6bGridMap(cells: [(24, 22, -1), (21, 21, 100)])) ==
@@ -2149,8 +2149,8 @@ extension RobotMapProtocolTests {
         )
         // Kreis ragt über den Kartenrand: dort ist nichts bekannt.
         #expect(validate(try k6bGridMap(), MapPoint(x: 0.3, y: 1.0)) == .failure(.tooCloseToUnknown))
-        #expect(validate(try k6bGridMap(), MapPoint(x: 0.55, y: 1.0)) == .failure(.tooCloseToUnknown))
-        #expect(try validate(try k6bGridMap(), MapPoint(x: 0.65, y: 1.0)).get().x == 0.65)
+        #expect(validate(try k6bGridMap(), MapPoint(x: 0.45, y: 1.0)) == .failure(.tooCloseToUnknown))
+        #expect(try validate(try k6bGridMap(), MapPoint(x: 0.55, y: 1.0)).get().x == 0.55)
         // Außerhalb der Karte, aber im Raum.
         #expect(validate(try k6bGridMap(), MapPoint(x: 2.5, y: 1.0)) == .failure(.outsideMap))
         // Außerhalb des Raums und auf seiner Grenze (strikt innen verlangt).
@@ -2165,11 +2165,11 @@ extension RobotMapProtocolTests {
 
         #expect(
             NavigationGoalProblem.tooCloseToObstacle.localizedDescription ==
-                "Zu nah an Wand oder Möbel (mindestens 60 cm frei)"
+                "Zu nah an Wand oder Möbel (mindestens 50 cm frei)"
         )
         #expect(
             NavigationGoalProblem.tooCloseToUnknown.localizedDescription ==
-                "Zu nah an unbekannter Fläche (mindestens 60 cm frei)"
+                "Zu nah an unbekannter Fläche (mindestens 50 cm frei)"
         )
     }
 
@@ -2426,7 +2426,7 @@ extension RobotMapProtocolTests {
             polygon: k6bRoomPolygon(),
             navigationGoal: SemanticNavigationGoal(x: 1.0, y: 1.0, yaw: 0.2)
         )
-        let tooTight = "Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen"
+        let tooTight = "Fahrziel zu eng (mindestens 50 cm frei) – bitte neu setzen"
         #expect(RoomDrivePolicy.storedGoalTooTightReason == tooTight)
         #expect(RoomDrivePolicy.storedGoalInvalidReason == "Fahrziel ungültig – bitte neu setzen")
 
@@ -2435,16 +2435,16 @@ extension RobotMapProtocolTests {
         #expect(RoomDrivePolicy.storedGoalIssue(for: room, map: free) == nil)
         #expect(RoomDrivePolicy.canDrive(ready, to: room, map: free))
 
-        // Wand 50 cm neben dem gespeicherten Ziel: Mit 45 cm war es gültig,
-        // mit 60 cm ist es zu eng; „Hinfahren“ bleibt gesperrt.
-        let wall = try k6bGridMap(cells: [(30, 20, 100)])
+        // Wand 45 cm neben dem gespeicherten Ziel: mit 50 cm (seit 10.12.2026)
+        // zu eng; „Hinfahren“ bleibt gesperrt.
+        let wall = try k6bGridMap(cells: [(29, 20, 100)])
         #expect(RoomDrivePolicy.storedGoalIssue(for: room, map: wall) == tooTight)
         #expect(!RoomDrivePolicy.canDrive(ready, to: room, map: wall))
         #expect(RoomDrivePolicy.blockingReason(ready, room: room, map: wall) == tooTight)
         // Der allgemeine Grund (ohne Raum) bleibt davon unberührt.
         #expect(RoomDrivePolicy.blockingReason(ready) == nil)
-        // Unbekannte Fläche näher als 60 cm: ebenso zu eng.
-        let unknown = try k6bGridMap(cells: [(8, 20, -1)])
+        // Unbekannte Fläche näher als 50 cm: ebenso zu eng.
+        let unknown = try k6bGridMap(cells: [(10, 20, -1)])
         #expect(RoomDrivePolicy.storedGoalIssue(for: room, map: unknown) == tooTight)
         #expect(!RoomDrivePolicy.canDrive(ready, to: room, map: unknown))
 
@@ -3186,8 +3186,8 @@ extension RobotMapProtocolTests {
         }
         #expect(text(.setGoal, .saving) == "Fahrziel für „Labor“ wird gespeichert …")
         #expect(text(.setGoal, .succeeded(at: at)) == "Fahrziel für „Labor“ gespeichert")
-        #expect(text(.setGoal, .failed(reason: "Zu nah an Wand oder Möbel (mindestens 60 cm frei)", at: at)) ==
-            "Fahrziel nicht gespeichert: Zu nah an Wand oder Möbel (mindestens 60 cm frei)")
+        #expect(text(.setGoal, .failed(reason: "Zu nah an Wand oder Möbel (mindestens 50 cm frei)", at: at)) ==
+            "Fahrziel nicht gespeichert: Zu nah an Wand oder Möbel (mindestens 50 cm frei)")
         #expect(text(.setGoal, .unknown(reason: "Keine Bestätigung.", at: at)) ==
             "Fahrziel für „Labor“: Ergebnis unbekannt – Keine Bestätigung.")
         #expect(text(.removeGoal, .saving) == "Fahrziel von „Labor“ wird entfernt …")
@@ -3460,7 +3460,7 @@ extension RobotMapProtocolTests {
         let issue = try bar(content(room, issue: tooTight, blocked: tooTight))
         #expect(issue.goal == .issue(tooTight))
         #expect(issue.drive == .notOffered)
-        #expect(issue.title == "„Testraum“ · Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen")
+        #expect(issue.title == "„Testraum“ · Fahrziel zu eng (mindestens 50 cm frei) – bitte neu setzen")
         // Kein Fahrziel.
         let none = try bar(content(flur, blocked: "„Flur“ hat kein Fahrziel."))
         #expect(none.goal == .none && none.drive == .notOffered)
@@ -3506,9 +3506,9 @@ extension RobotMapProtocolTests {
         )
         #expect(content(.choosingGoal(roomName: "Labor", isNewRoom: false, pointChosen: false)) == .choosingGoal(before))
         #expect(before.title == "Fahrziel für „Labor“")
-        #expect(before.instruction == "Tippe auf die Karte: eine freie Stelle im Raum, mindestens 60 cm Platz ringsum.")
+        #expect(before.instruction == "Tippe auf die Karte: eine freie Stelle im Raum, mindestens 50 cm Platz ringsum.")
         // Ungültiges Tippen: Grund rot in der Leiste, der Punkt bleibt, wie er war.
-        let invalid = "Zu nah an Wand oder Möbel (mindestens 60 cm frei)"
+        let invalid = "Zu nah an Wand oder Möbel (mindestens 50 cm frei)"
         #expect(content(.choosingGoal(roomName: "Labor", isNewRoom: false, pointChosen: false), error: invalid) ==
             .choosingGoal(MapActionBarGoalChoice(
                 roomName: "Labor", isNewRoom: false, pointChosen: false, error: invalid, editBlockedReason: nil
@@ -3614,7 +3614,7 @@ extension RobotMapProtocolTests {
         input.roomEditBlockedReason = RoomDrivePolicy.roomEditLockedWhileDrivingReason
         // Offener Editor mit gewähltem Punkt und Prüfgrund (Befund der Gegenprüfung).
         input.editor = .choosingGoal(roomName: "Labor", isNewRoom: false, pointChosen: true)
-        input.editorError = "Zu nah an Wand oder Möbel (mindestens 60 cm frei)"
+        input.editorError = "Zu nah an Wand oder Möbel (mindestens 50 cm frei)"
 
         func drive(_ input: MapActionBarInput) throws -> MapActionBarDrive {
             guard case let .driving(value) = MapActionBarPolicy.content(input) else {
@@ -3657,7 +3657,7 @@ extension RobotMapProtocolTests {
         input.now = now.addingTimeInterval(10.01)
         #expect(MapActionBarPolicy.content(input) == .choosingGoal(MapActionBarGoalChoice(
             roomName: "Labor", isNewRoom: false, pointChosen: true,
-            error: "Zu nah an Wand oder Möbel (mindestens 60 cm frei)", editBlockedReason: nil
+            error: "Zu nah an Wand oder Möbel (mindestens 50 cm frei)", editBlockedReason: nil
         )))
     }
 

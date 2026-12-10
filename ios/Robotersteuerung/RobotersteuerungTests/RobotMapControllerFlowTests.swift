@@ -103,16 +103,16 @@ struct RobotMapControllerFlowTests {
         #expect(c.roomDriveRequestState == .failed("Nicht gesendet: NOT-AUS ist aktiv."))
         await link.deliver(try flowBoolFrame("/safety/estop", false), on: socket)
 
-        // Gespeichertes Fahrziel zu eng für 60 cm: gesperrt, nichts gesendet.
+        // Gespeichertes Fahrziel zu eng für 50 cm: gesperrt, nichts gesendet.
         let tight = try #require(c.displayedRooms.first { $0.id == "room-eng" })
-        #expect(c.storedGoalIssue(for: tight) == "Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen")
+        #expect(c.storedGoalIssue(for: tight) == "Fahrziel zu eng (mindestens 50 cm frei) – bitte neu setzen")
         #expect(c.roomDriveBlockingReason == nil)
         #expect(!c.canDrive(to: tight))
         #expect(c.roomsWithNavigationGoal.map(\.id) == ["room-test", "room-eng"])
         let framesBefore = link.sentFrames.count
         c.driveToRoom(id: "room-eng")
         #expect(c.roomDriveRequestState ==
-            .failed("Nicht gesendet: Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen"))
+            .failed("Nicht gesendet: Fahrziel zu eng (mindestens 50 cm frei) – bitte neu setzen"))
         // Raum ohne Fahrziel: ebenso nichts.
         c.driveToRoom(id: "room-flur")
         #expect(c.roomDriveRequestState == .failed("Nicht gesendet: „Flur“ hat kein Fahrziel."))
@@ -427,7 +427,7 @@ struct RobotMapControllerFlowTests {
         let room = try #require(c.displayedRooms.first { $0.id == "room-test" })
         let active: [String: Any] = ["type": "go_to_room", "room": "Testraum", "room_id": "room-test"]
         let driving = RoomDrivePolicy.roomEditLockedWhileDrivingReason
-        // Freie Stelle im Testraum, mehr als 60 cm von Wand und Rand.
+        // Freie Stelle im Testraum, mehr als 50 cm von Wand und Rand.
         let goal = SemanticNavigationGoal(x: 0.8, y: 1.2, yaw: 0.5)
         #expect(c.canEditRooms && c.roomEditDriveLockReason == nil && c.roomEditBlockedReason == nil)
 
@@ -917,8 +917,8 @@ private final class FakeMapLink {
 
 /// Synthetische Karte 3 m × 2 m (5 cm) mit einer Wandzelle bei
 /// x 2,70…2,75 m, y 1,00…1,05 m und drei Räumen: „Testraum“ (Fahrziel frei),
-/// „Engstelle“ (Fahrziel 50 cm vor der Wand: mit 45 cm gültig, mit 60 cm zu
-/// eng) und „Flur“ ohne Fahrziel.
+/// „Engstelle“ (Fahrziel 45 cm vor der Wand: mit 50 cm zu eng) und „Flur“
+/// ohne Fahrziel.
 private struct FlowMap {
     let mapFrame: String
     let managerFrame: String
@@ -1010,7 +1010,7 @@ private struct FlowMap {
                 ["x": 1.6, "y": 0.2], ["x": 2.9, "y": 0.2],
                 ["x": 2.9, "y": 1.8], ["x": 1.6, "y": 1.8]
             ],
-            "navigation_goal": ["x": 2.2, "y": 1.0, "yaw": 0.0]
+            "navigation_goal": ["x": 2.25, "y": 1.0, "yaw": 0.0]
         ]
     }
 }

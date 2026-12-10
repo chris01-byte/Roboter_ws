@@ -770,9 +770,10 @@ Nahbereichssensoren.
     Standort), Fahrziel je Raum (auf der Karte gewählt), „Hinfahren“ und
     NOT-AUS im Reiter Karte; ohne Verbindung zeigt die App, dass der NOT-AUS
     nicht wirkt.
-  - **Regel 60 cm:** Fahrziel und Startplatz brauchen ringsum 0,60 m
-    Freiraum. Ein Halt des Kollisionsmonitors sperrt auch das Drehen, und
-    beim Drehen streicht Amadeus bis etwa 0,50 m um seine Achse.
+  - **Regel 50 cm** (seit 10.12.2026, Entscheidung 10.8; vorher 60 cm):
+    Fahrziel und Startplatz brauchen ringsum 0,50 m Freiraum. Ein Halt des
+    Kollisionsmonitors sperrt auch das Drehen, und beim Drehen streicht
+    Amadeus bis etwa 0,50 m um seine Achse.
   - **Grenzen:** Ohne Antrieb sperrt das Fahrtor jede Ausgabe (Prüfung des
     Kreisels: `readonly_preflight_no_motion`); ob es eine Raumfahrt ohne
     Nahbereichssensoren durchlässt, zeigen nur die Simulation und die erste
@@ -843,6 +844,17 @@ zugeschnitten ist.
    Kollisionsmonitor, Fahrtor oder Nav2; der NOT-AUS der App erreicht ihn
    nicht (die App zeigt „keine Verbindung“), es bleibt der Not-Halt am
    Roboter. Kein Lebenszeichen der App, kein Halt bei Abriss.
+8. **Freiraum um ein Fahrziel: entschieden (10.12.2026),** wörtlich:
+   „Setze die Grenze nur auf 50cm und gut ist!“ Vorher 0,60 m (seit
+   08.12.2026; davor 0,45 m). Anlass: Mit 0,60 m ließ sich auf der Karte
+   kaum ein Fahrziel setzen. Gilt für App, `raumfahrt_pruefen.py`
+   (Fahrziel und Startplatz) und `raumauftrag.py`. Folge (Agent): Hält
+   Amadeus am Ziel bis zu 0,15 m daneben und dreht in die Blickrichtung,
+   kann ein Hindernis im überstrichenen Ring (bis 0,50 m) das Drehen über den
+   Kollisionsmonitor sperren; die Fahrt scheitert dann nach 30 s. Seitlich
+   gibt es keinen Halt; seine Ecken reichen 0,39 m um die Achse. Der Kopf von
+   `kollisionsmonitor_raumfahrt.yaml` nennt noch 0,60 m (`src/` bleibt bis
+   zum nächsten Build unverändert).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

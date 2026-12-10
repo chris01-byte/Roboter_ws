@@ -104,7 +104,8 @@ Betriebsarten:
     (planner_server antwortet nicht oder die Kostenkarte wartet laut Ausgabe
     auf map -> base_link), heißt der Grund „Nav2 wartet auf das Wiederfinden
     …“. Fahrziel und Startplatz
-    brauchen auf der Karte rundum mindestens 0,60 m Freiraum (wie die App;
+    brauchen auf der Karte rundum mindestens 0,50 m Freiraum (wie die App;
+    Entscheidung des Projektinhabers vom 10.12.2026, vorher 0,60 m;
     kollisionsmonitor_raumfahrt.yaml: Drehen auf der Stelle überstreicht
     StopVorne bis 0,50 m um base_link). Ob mit Antrieb, liest es aus dem Netz
     (base_hardware oder Leser der Radsensoren); ``--antrieb`` oder
@@ -635,12 +636,17 @@ GLOB_ZEICHEN = frozenset('*?[]{}!')
 GO_TO_ROOM_ECHT = 'nav2_explicit_opt_in'
 
 # Freiraum um ein Fahrziel und um den Startplatz wie in der App
-# (RobotMapModels.swift, NavigationGoalPolicy): mindestens 0,60 m bis zur
+# (RobotMapModels.swift, NavigationGoalPolicy): mindestens 0,50 m bis zur
 # nächsten belegten (ab 65) oder unbekannten Zelle oder zum Kartenrand.
-# Grund: kollisionsmonitor_raumfahrt.yaml (Drehen überstreicht StopVorne bis
-# 0,50 m; Nav2 dreht am Ziel bis 0,15 m daneben). raumauftrag.py nutzt
-# dieselbe Grenze und dieselbe Rechnung.
-FREIRAUM_M = 0.60
+# Entscheidung des Projektinhabers vom 10.12.2026 (KONZEPT 10.8), wörtlich:
+# „Setze die Grenze nur auf 50cm und gut ist!“ (vorher 0,60 m: Drehen
+# überstreicht StopVorne bis 0,50 m um base_link, und Nav2 dreht am Ziel bis
+# 0,15 m daneben, kollisionsmonitor_raumfahrt.yaml). Folge: Hält Amadeus am
+# Ziel daneben und dreht, kann der Haltebereich das Drehen sperren (die Fahrt
+# scheitert dann nach 30 s), und seine Ecken (0,39 m um base_link) kommen
+# Möbeln näher; seitlich gibt es keinen Halt. raumauftrag.py nutzt dieselbe
+# Grenze und dieselbe Rechnung.
+FREIRAUM_M = 0.50
 BELEGT_AB = 65
 
 ALTER_S = 1.0          # Odometrie, HWT-Prüfung, Wiederfinden, NOT-AUS, Laser, Mission
@@ -1669,7 +1675,7 @@ def raeume_pruefen(raumstatus: Optional[str], karte: Optional[dict]
     """Je Raum: Fahrziel? im eigenen Raum? Freiraum (ohne Koordinaten).
 
     -> (Zeilen, Gründe, Namen der Räume, die eine Raumfahrt erreichen kann).
-    Ein Raum ohne Fahrziel oder mit zu wenig Freiraum (unter 0,60 m) ist nur
+    Ein Raum ohne Fahrziel oder mit zu wenig Freiraum (unter 0,50 m) ist nur
     ein Hinweis; NICHT BEREIT erst, wenn kein Raum ein brauchbares Fahrziel
     hat. Vor dem Senden prüft raumauftrag.py das gewählte Fahrziel genauso.
     """

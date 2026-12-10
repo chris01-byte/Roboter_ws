@@ -1778,7 +1778,7 @@ struct RobotMapView: View {
     }
 
     /// Übernimmt einen angetippten Zielpunkt nur, wenn er die Prüfung vor dem
-    /// Senden besteht (im Raum, in der Karte, mindestens 60 cm frei). Sonst
+    /// Senden besteht (im Raum, in der Karte, mindestens 50 cm frei). Sonst
     /// bleibt der bisherige Punkt, und der Grund steht in der Kartenleiste.
     private func chooseNavigationGoal(_ point: MapPoint, roomPolygon: [MapPoint]) {
         do {

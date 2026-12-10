@@ -1686,12 +1686,14 @@ enum NavigationGoalProblem: Error, LocalizedError, Equatable, Sendable {
 /// Dieselbe Prüfung gilt vor „Hinfahren“ für das gespeicherte Fahrziel
 /// (`RoomDrivePolicy.storedGoalIssue`).
 enum NavigationGoalPolicy {
-    /// Freiraum, den die App um ein Fahrziel verlangt. Das Laser-Haltefeld
-    /// vorn (x 0,31…0,43 m, y ±0,25 m) sperrt auch das Drehen auf der
-    /// Stelle; beim Drehen überstreicht es einen Ring bis 0,50 m um die
-    /// Robotermitte, und Nav2 darf bis zu 0,15 m neben dem Ziel drehen.
-    /// Deshalb 60 cm (bis 08.12.2026: 45 cm).
-    static let minimumClearanceMeters = 0.60
+    /// Freiraum, den die App um ein Fahrziel verlangt: 50 cm, Entscheidung
+    /// des Projektinhabers vom 10.12.2026 („Setze die Grenze nur auf 50cm
+    /// und gut ist!“; 08.–10.12.2026: 60 cm, davor 45 cm). Das Laser-
+    /// Haltefeld vorn (x 0,31…0,43 m, y ±0,25 m) sperrt auch das Drehen auf
+    /// der Stelle und überstreicht dabei einen Ring bis 0,50 m um die
+    /// Robotermitte; Nav2 darf bis zu 0,15 m neben dem Ziel drehen. Steht
+    /// dort etwas, kann das Drehen am Ziel gesperrt werden.
+    static let minimumClearanceMeters = 0.50
     /// Dieselbe Grenze in ganzen Zentimetern für die Texte der App.
     static var minimumClearanceCentimeters: Int {
         Int((minimumClearanceMeters * 100).rounded())

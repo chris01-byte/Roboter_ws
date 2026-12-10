@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests für raumauftrag.py (Stufe K-6b).
 
-Ohne ROS: Regeln vor dem Senden (auch der Freiraum von 0,60 m am Fahrziel
+Ohne ROS: Regeln vor dem Senden (auch der Freiraum von 0,50 m am Fahrziel
 auf der Karte, gleiche Regel und Rechnung wie raumfahrt_pruefen.py),
 Raumsuche (Umlaute, Leerzeichen am Rand), genau ein Auftrag, Zählung der
 Fahrbefehle, Antwort des mission_manager, Rückgaben und keine Koordinaten in
@@ -261,7 +261,7 @@ class RegelnTest(unittest.TestCase):
         self.assertEqual(p.raum.room_id, 'kueche')
         self.assertIn('Raum: „Küche“ (ID kueche), Fahrziel gesetzt (erkannt aus „küche“ '
                       'über den Namen)', p.zeilen)
-        self.assertIn('Fahrziel: Freiraum 1,56 m auf der Karte (mindestens 0,60 m) – genug',
+        self.assertIn('Fahrziel: Freiraum 1,56 m auf der Karte (mindestens 0,50 m) – genug',
                       p.zeilen)
         self.assertTrue(any(z.startswith('Raumspeicher: 3 Räume') for z in p.zeilen))
         self.assertIn('Antrieb: aus (nur der Leser der Radsensoren läuft); Empfänger /cmd_vel: 0',
@@ -270,15 +270,15 @@ class RegelnTest(unittest.TestCase):
 
     def test_freiraum_wie_raumfahrt_pruefen(self):
         """Dieselbe Grenze und dieselbe Rechnung wie raumfahrt_pruefen.py (und die App)."""
-        self.assertEqual(ra.FREIRAUM_M, 0.60)
+        self.assertEqual(ra.FREIRAUM_M, 0.50)
         self.assertIs(ra.FREIRAUM_M, rp.FREIRAUM_M)
         self.assertIs(ra.freiraum_m, rp.freiraum_m)
         self.assertIs(ra.freiraum_genug, rp.freiraum_genug)
         self.assertIs(ra.karte_aus_nachricht, rp.karte_aus_nachricht)
-        self.assertEqual(ra.zentimeter(ra.FREIRAUM_M), '60 cm')
+        self.assertEqual(ra.zentimeter(ra.FREIRAUM_M), '50 cm')
 
-    def test_fahrziel_060_genug_059_zu_eng(self):
-        for abstand, frei in ((0.60, True), (0.59, False), (0.45, False)):
+    def test_fahrziel_050_genug_049_zu_eng(self):
+        for abstand, frei in ((0.50, True), (0.49, False), (0.45, False)):
             with self.subTest(abstand=abstand):
                 k = karte(wand_abstand=abstand)
                 self.assertAlmostEqual(ra.freiraum_m(k, *KUECHE_ZIEL), abstand)
@@ -287,12 +287,12 @@ class RegelnTest(unittest.TestCase):
                 if frei:
                     self.assertFrei(p)
                     self.assertIn(f'Fahrziel: Freiraum {ra.zahl(abstand, 2)} m auf der Karte '
-                                  '(mindestens 0,60 m) – genug', p.zeilen)
+                                  '(mindestens 0,50 m) – genug', p.zeilen)
                 else:
-                    self.assertGrund(p, 'Fahrziel zu eng (mindestens 60 cm frei) – in der App '
+                    self.assertGrund(p, 'Fahrziel zu eng (mindestens 50 cm frei) – in der App '
                                         'neu setzen')
                     self.assertIn(f'Fahrziel: Freiraum {ra.zahl(abstand, 2)} m auf der Karte '
-                                  '(mindestens 0,60 m) – zu eng', p.zeilen)
+                                  '(mindestens 0,50 m) – zu eng', p.zeilen)
 
     def test_fahrziel_ohne_passende_karte(self):
         self.assertFehlt(self.pruefe(karte=None), 'keine Karte /map')
@@ -891,15 +891,15 @@ class AblaufRaumTest(unittest.TestCase):
             self.assertIn(teil, spiel.zeilen[-1])
 
     def test_fahrziel_zu_eng_nichts_gesendet(self):
-        spiel = Spiel(karte_=karte(wand_abstand=0.59))
+        spiel = Spiel(karte_=karte(wand_abstand=0.49))
         self.assertEqual(self.lauf(spiel), ra.ABGELEHNT)
         self.assertEqual(spiel.gesendet, [])
         self.assertTrue(spiel.zeilen[-1].startswith('ABGELEHNT: Fahrziel zu eng (mindestens '
-                                                    '60 cm frei) – in der App neu setzen'),
+                                                    '50 cm frei) – in der App neu setzen'),
                         spiel.zeilen[-1])
         self.assertIn('nichts gesendet (Rückgabe 2)', spiel.zeilen[-1])
         self.assertLess(spiel.dauer(), 2.2)                  # sofort nach dem Zuhören
-        spiel = Spiel(karte_=karte(wand_abstand=0.60))
+        spiel = Spiel(karte_=karte(wand_abstand=0.50))
         self.assertEqual(self.lauf(spiel), ra.ERFOLG, '\n'.join(spiel.zeilen))
         self.assertEqual(spiel.gesendet, [KUECHE])
 
@@ -1288,12 +1288,12 @@ class MitRosTest(unittest.TestCase):
         self.assertEqual(self.protokoll(), [KUECHE, ra.NUTZLAST_ABBRUCH])
 
     def test_fahrziel_zu_eng_kein_auftrag(self):
-        self.starte(wand_abstand=0.59)
+        self.starte(wand_abstand=0.49)
         lauf = self.werkzeug('--raum', 'Küche', '--dauer', '5')
         self.assertEqual(lauf.returncode, ra.ABGELEHNT, lauf.stdout + lauf.stderr)
-        self.assertIn('Fahrziel zu eng (mindestens 60 cm frei) – in der App neu setzen',
+        self.assertIn('Fahrziel zu eng (mindestens 50 cm frei) – in der App neu setzen',
                       lauf.stdout.splitlines()[-1])
-        self.assertIn('Fahrziel: Freiraum 0,59 m auf der Karte', lauf.stdout)
+        self.assertIn('Fahrziel: Freiraum 0,49 m auf der Karte', lauf.stdout)
         time.sleep(0.5)
         self.assertEqual(self.protokoll(), [])
 

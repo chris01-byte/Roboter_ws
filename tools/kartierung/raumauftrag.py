@@ -17,9 +17,9 @@ Betriebsarten (genau eine):
     mission_manager; Groß- und Kleinschreibung und Leerzeichen am Rand egal,
     Umlaute auch als ae/oe/ue/ss, zuletzt die Raum-ID) und ein Fahrziel hat;
     das gespeicherte Fahrziel auf der Karte (/map, gehalten; dieselbe Karte
-    wie der Raumspeicher) rundum mindestens 0,60 m frei hat – dieselbe Regel
+    wie der Raumspeicher) rundum mindestens 0,50 m frei hat – dieselbe Regel
     und dieselbe Rechnung wie die App und raumfahrt_pruefen.py, sonst
-    „Fahrziel zu eng (mindestens 60 cm frei) – in der App neu setzen“; ohne
+    „Fahrziel zu eng (mindestens 50 cm frei) – in der App neu setzen“; ohne
     /map DATEN FEHLEN; der NOT-AUS (/safety/estop) höchstens 1 s alt und
     frei ist; das Wiederfinden (/localization/ready) höchstens 1 s alt und
     bestätigt ist;

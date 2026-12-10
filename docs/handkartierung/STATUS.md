@@ -20,6 +20,11 @@ Jetson auf `6e77a0b`, mit Antrieb, Freigabe „freigegeben und bereit“):
   oben), das Wiederfinden und die Grenze 1,15, und die Regel „60 cm frei
   rund ums Fahrziel“ – er schlägt 20 cm vor. Antwort und Vorschlag im Chat;
   seine Entscheidung zur Fahrziel-Regel ist offen.
+- **Fahrziel-Regel 50 cm** (Entscheidung Christopher 10.12.2026: „Setze die
+  Grenze nur auf 50cm und gut ist!“, KONZEPT 10.8): App, `raumfahrt_pruefen.py`
+  und `raumauftrag.py` verlangen 0,50 m statt 0,60 m Freiraum; die App muss
+  dafür neu gebaut werden. Wunsch: Im nächsten Auftrag in einen anderen Raum
+  fahren.
 - **Anfahrzeit 100 ms eingespielt** (`3a58f16`, nur Werkzeuge, kein Build):
   `start_raumfahrt.sh` gibt `hwt601_accel_ms:=100` weiter; mit Antrieb
   verlangt `raumfahrt_pruefen.py --zustand` die Zeile „Anfahrverhalten

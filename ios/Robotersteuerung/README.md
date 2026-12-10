@@ -193,7 +193,7 @@ erlaubt, übergeht rosbridge still; Karte und Räume arbeiten weiter.
   gespeicherten Fahrziel, das die Prüfung beim Setzen (unten) gegen die
   Live-Karte und den Raum noch besteht. Sonst bleibt der Knopf gesperrt, und
   in der Raumliste wie im Bereich „Raumfahrt“ steht der Grund, für zu wenig
-  Freiraum „Fahrziel zu eng (mindestens 60 cm frei) – bitte neu setzen“
+  Freiraum „Fahrziel zu eng (mindestens 50 cm frei) – bitte neu setzen“
   (sonst „Fahrziel ungültig – bitte neu setzen“); gesendet wird nichts.
   Gesperrt ist „Hinfahren“ auch, solange Amadeus schon am Fahrziel steht:
   frische, bestätigte Position höchstens 15 cm und 0,40 rad (kürzester
@@ -232,14 +232,16 @@ erlaubt, übergeht rosbridge still; Karte und Räume arbeiten weiter.
   vorgewählt; das gespeicherte Ziel bleibt als Pfeil des Raums sichtbar,
   seine Blickrichtung ist der Ausgangswert.
   Vor dem Senden prüft die App: strikt im Raum, in der Karte, Blickrichtung
-  auf [-π, π] und mindestens 60 cm frei (keine Zelle ≥ 65 und keine
-  unbekannte Zelle näher als 60 cm, sonst „Zu nah an Wand oder Möbel
-  (mindestens 60 cm frei)“ bzw. „Zu nah an unbekannter Fläche (mindestens
-  60 cm frei)“; dann wird nichts gesendet). Grund für 60 cm (bis
-  08.12.2026: 45 cm): Das Laser-Haltefeld vorn (x 0,31…0,43 m,
-  y ±0,25 m) sperrt auch das Drehen auf der Stelle; beim Drehen überstreicht
-  es einen Ring bis 0,50 m um die Robotermitte, und Nav2 darf bis zu 0,15 m
-  neben dem Ziel drehen. Gesendet wird `upsert_room` mit derselben ID,
+  auf [-π, π] und mindestens 50 cm frei (keine Zelle ≥ 65 und keine
+  unbekannte Zelle näher als 50 cm, sonst „Zu nah an Wand oder Möbel
+  (mindestens 50 cm frei)“ bzw. „Zu nah an unbekannter Fläche (mindestens
+  50 cm frei)“; dann wird nichts gesendet). 50 cm seit der Entscheidung des
+  Projektinhabers vom 10.12.2026 („Setze die Grenze nur auf 50cm und gut
+  ist!“; 08.–10.12.2026: 60 cm, davor 45 cm). Das Laser-Haltefeld vorn
+  (x 0,31…0,43 m, y ±0,25 m) sperrt auch das Drehen auf der Stelle; beim
+  Drehen überstreicht es einen Ring bis 0,50 m um die Robotermitte, und Nav2
+  darf bis zu 0,15 m neben dem Ziel drehen. Steht dort etwas, kann das
+  Drehen am Ziel gesperrt werden; die Fahrt scheitert dann nach 30 s. Gesendet wird `upsert_room` mit derselben ID,
   demselben Namen und derselben Fläche wie beim Anlegen (request_id,
   Fingerabdruck, Revision). **Fahrziel entfernen** sendet denselben Raum ohne
   `navigation_goal`. Dieselbe Prüfung gilt beim Anlegen mit Fahrziel und vor
@@ -356,7 +358,7 @@ zeigt genau eine Sache, in dieser Rangfolge (`MapActionBarPolicy`):
    Warn-Vibration), dort, wo eben noch der Editor stand.
 7. **Raumeditor**: Beim Fahrziel „Fahrziel für „<Raum>““ und vor dem ersten
    gültigen Tippen „Tippe auf die Karte: eine freie Stelle im Raum,
-   mindestens 60 cm Platz ringsum.“ Ein ungültiges Tippen zeigt den Grund
+   mindestens 50 cm Platz ringsum.“ Ein ungültiges Tippen zeigt den Grund
    rot hier (mit Warn-Vibration), der bisherige Punkt bleibt. Nach einem
    gültigen Tippen „Punkt gewählt. Blickrichtung einstellen, dann
    speichern.“, der Regler für die Blickrichtung, **Fahrziel speichern** und

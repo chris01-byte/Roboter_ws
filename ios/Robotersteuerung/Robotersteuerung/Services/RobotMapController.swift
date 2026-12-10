@@ -965,7 +965,7 @@ final class RobotMapController: NSObject, ObservableObject {
     }
 
     /// Prüft ein Fahrziel vor dem Senden: strikt im Raum, in der Karte,
-    /// Blickrichtung auf [-π, π] gebracht, mindestens 60 cm frei
+    /// Blickrichtung auf [-π, π] gebracht, mindestens 50 cm frei
     /// (`NavigationGoalPolicy.minimumClearanceMeters`).
     func validatedNavigationGoal(
         x: Double,
