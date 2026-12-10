@@ -1,5 +1,26 @@
 # Handkartierung in der App – aktueller Status
 
+**10.12.2026: K-6c ausgeführt – Amadeus fährt selbst, aber im Kriechtempo**
+(Archiv [20261210-k6c-erste-raumfahrt](archiv/20261210-k6c-erste-raumfahrt/);
+Jetson auf `6e77a0b`, mit Antrieb, Freigabe „freigegeben und bereit“):
+- **Drei Fahrten im Labor** zum Fahrziel „Labor“, jede von Christopher in
+  der App ausgelöst, ohne Berührung: zwei bis zum Ziel („tatelos
+  funktioniert“; beobachtet: 1,79 m in etwa 169 s, „Raumziel erreicht“),
+  eine mit NOT-AUS (Halt nach 0,4 s, Nachlauf 0,00 m, Lösen setzte nichts
+  fort). Beim NOT-AUS fuhr er nur 0,01 m/s: **Halt aus voller Fahrt nicht
+  gemessen.**
+- **Kriechtempo erklärt:** Die Raumfahrt startete den Antrieb mit 2000 ms
+  Anfahrzeit (Vorgabe von `raumfahrt.launch.py`); damit folgt der ESS23 den
+  Rampen von Nav2 nur zu 11–22 % (AT-1b, 15.11.2026). Für autonome Fahrten
+  ist seit 15.11.2026 100 ms Standard; das Startskript gab es nicht weiter.
+  Die Simulation zeigte es nicht (vereinfachtes Antriebsmodell).
+- **Wiederfinden:** einmal an der Stelle nach den Fahrten nicht eindeutig
+  (1,12 < 1,15); nach dem Verschieben BEREIT.
+- **Fragen von Christopher** (10.12.2026): langsame Fahrt (erklärt, siehe
+  oben), das Wiederfinden und die Grenze 1,15, und die Regel „60 cm frei
+  rund ums Fahrziel“ – er schlägt 20 cm vor. Antwort und Vorschlag im Chat;
+  seine Entscheidung zur Fahrziel-Regel ist offen.
+
 **09.12.2026: Auftrag K-6c festgehalten – erste Raumfahrt mit Antrieb im
 Labor** ([AUFTRAG.md](AUFTRAG.md); wartet auf Übergabe und die Antwort
 „Fahrt freigegeben“ von Christopher):
@@ -604,7 +625,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6c übergeben und ausführen lassen (Jetson, mit Antrieb, nur im
-Labor; [AUFTRAG.md](AUFTRAG.md)), danach den Bericht
-`~/handkartierung_bericht_k6c.md` auswerten. Parallel nur in der
-Simulation (MASTERPLAN §9): die Fahrt durch die 66-cm-Tür nachbessern.
+Anfahrzeit 100 ms für Raumfahrten einspielen (Startskript und Prüfung je
+Start, kein Build) und danach Auftrag K-6c2 schreiben: Raumfahrt im Labor
+mit 100 ms, Tempo messen und NOT-AUS aus voller Fahrt. Parallel nur in der
+Simulation (MASTERPLAN §9): das gemessene Antriebsmodell übernehmen, dann
+die Fahrt durch die 66-cm-Tür nachbessern.

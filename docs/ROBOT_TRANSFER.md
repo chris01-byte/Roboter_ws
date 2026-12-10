@@ -526,6 +526,17 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 10.12.2026, Handkartierung **K-6c** (ab 14:28, Stand `6e77a0b`,
+**mit Antrieb, kein Build**, Release `k6b-20261208_1826`): drei Starts von
+`raumfahrt.launch.py` mit Antrieb (der zweite an nicht eindeutiger Stelle
+beendet), je ein SIGINT, nichts übrig; drei Raumfahrten im Labor zum
+Fahrziel „Labor“, ausgelöst von Christopher in der App, eine davon mit dem
+NOT-AUS der App beendet; keine Berührung. Der Antrieb lief mit 2000 ms
+Anfahrzeit (Vorgabe der Startdatei). Tatsächliche Wirkung: neu nur
+`$SH_PR/k6c/` (mit `start1/`, `start2/`, Freigabe- und Missionsnotizen),
+der Bericht und `~/handkartierung_k6c_make.py`; Räume, Fahrziele, Release
+und Umgebungsdateien unverändert. Rückfall: diese Dateien löschen.
+
 Nachtrag 09.12.2026, Handkartierung **K-6b2** Wiederholung (ab 06:01,
 Stand `e8444c2`, **ohne Antrieb, kein Build**, Release `k6b-20261208_1826`):
 zwei Starts ohne Antrieb (erster an nicht eindeutiger Stelle beendet, zweiter

@@ -379,6 +379,16 @@ Raumfahrt nach 30 s als „fehlgeschlagen“; der Kollisionsmonitor hielt mit
 Hindernis und ließ ohne durch. Damit sind die Voraussetzungen aus 10.6 für
 die erste Raumfahrt erfüllt.
 
+### 2.14 Ergebnis K-6c (Jetson, 10.12.2026, mit Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261210-k6c-erste-raumfahrt/). Amadeus
+fuhr im Labor dreimal selbst zum Fahrziel, jede Fahrt von Christopher in
+der App ausgelöst, ohne Berührung; der NOT-AUS der App hielt ihn (0,4 s,
+kein Nachlauf), aber nur aus 0,01 m/s. Er kroch mit etwa 1 cm/s, weil die
+Raumfahrt den Antrieb mit 2000 ms Anfahrzeit startete; seit 15.11.2026 ist
+für autonome Fahrten 100 ms Standard (AT-1b/AT-2). Nächster Schritt: 100 ms
+für Raumfahrten, dann Tempo und Halt aus voller Fahrt messen.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -698,7 +708,7 @@ wird.
 | **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
 
 **K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
 16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und

@@ -39,6 +39,9 @@ Punkt und Fahrziele in der App) und am 08.12.2026 am Jetson ohne Antrieb
 geprüft: Die Kette steht, aber Fahrziele kamen in der App nicht an; die App
 ist nachgebessert (Kartenleiste) und mit K-6b2 am 09.12.2026 ohne Antrieb
 bestanden (Fahrziele, NOT-AUS während einer Raumfahrt, Kollisionsmonitor).
+Am 10.12.2026 fuhr Amadeus im Labor erstmals selbst mit Antrieb (K-6c: drei
+Fahrten, ohne Berührung, NOT-AUS hielt), aber im Kriechtempo, weil die
+Raumfahrt den Antrieb mit 2000 statt 100 ms Anfahrzeit startete.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

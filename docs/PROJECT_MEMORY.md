@@ -2872,3 +2872,17 @@ ließ ohne durch. Damit sind die Voraussetzungen der Entscheidung vom
 07.12.2026 für die erste Raumfahrt erfüllt. Startplatz: In der Labormitte
 findet Amadeus eindeutig zurück, an Christophers bevorzugter Stelle zweimal
 nicht; Fahraufträge nennen deshalb die Labormitte als Start.
+
+**Nachtrag 10.12.2026 – K-6c, erste Raumfahrten mit Antrieb:** Amadeus fuhr
+im Labor dreimal selbst zum Fahrziel, ohne Berührung, aber mit etwa 1 cm/s.
+Ursache ist der Befund AT-1b vom 15.11.2026: Mit 2000 ms Anfahrzeit folgt
+der ESS23-Antrieb den Rampen von Nav2 nur zu 11–22 %. Die Hauptlinie startet
+seitdem mit `hwt601_accel_ms:=100`; die neue Raumfahrt (K-6b) übernahm die
+Vorgabe 2000 ihrer Startdatei, und das Startskript gab 100 nicht weiter.
+Lehren: (1) Eine neue Startdatei für eine alte Fahrkette übernimmt die
+**Startargumente** der bewährten Fahrten, nicht nur die Profile; was dort
+„je Start geprüft“ wird, prüft auch die neue Vorprüfung. (2) Die Simulation
+nutzte ein vereinfachtes Antriebsmodell (Verzögerung 1,3 s) statt des
+gemessenen (`tools/kartierung/antriebsmodell.py`) und zeigte darum 0,096 m/s;
+ein Modell, das den bekannten Befund nicht nachbildet, kann ihn nicht
+finden.
