@@ -939,6 +939,13 @@ zugeschnitten ist.
    dazu Rückfahrt und NOT-AUS aus voller Fahrt; (b) Befreien nach der
    Heilungsleiter, angepasst an die Raumfahrt; (c) für niedrige Hindernisse
    die Nahbereichssensoren – das hebt 10.6 auf und entscheidet Christopher.
+   **Entschieden (10.12.2026),** wörtlich: „Genau, baue so wie besprochen und danach geht es mit der Küchentür und dem Umsehen weiter, immer schön Schritt für Schritt. Die Nahbereichssensoren lassen wir wieder komplett weg, sondern nutzen nur den Laser. Los geht es.“
+   Folge: gebaut werden (a) und danach (b), je erst Simulation, dann ein
+   Realtest; (c) entfällt, 10.6 bleibt. Bekannte Grenze bleibt: Was
+   niedriger als etwa 75 cm ist (Karton, Sitzfläche, Stuhlbeine), sieht
+   Amadeus nicht; er kann es weder umfahren noch davor halten. Die Wohnung
+   bleibt dafür präpariert (10.6). Danach die Küchentür (10.9), dann
+   Umsehen (10.10).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

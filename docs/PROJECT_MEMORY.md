@@ -2930,3 +2930,8 @@ Nahbereichssensoren (10.6) keinen Blick unter etwa 75 cm. Lehre: Eine
 bewusst schlanke Fahrstufe verliert Fähigkeiten einer älteren Linie; welche,
 gehört schon beim Bau in den Abschnitt „Grenzen“ des Konzepts und vor die
 erste Fahrt zum Projektinhaber, nicht erst in den Kopf einer Profildatei.
+Entschieden am selben Tag: Umfahren nur mit dem Laser, die
+Nahbereichssensoren bleiben weg (Entscheidung 07.12.2026 gilt weiter);
+gebaut wird Schritt für Schritt (Planer sieht den Laser, dann Befreien),
+danach Küchentür und Umsehen. Niedriges unter etwa 75 cm sieht Amadeus
+weiterhin nicht.

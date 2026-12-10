@@ -694,16 +694,12 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Christopher entscheidet, ob Raumfahrten die Nahbereichssensoren wieder
-nutzen (hebt KONZEPT 10.6 auf), damit Amadeus auch niedrige Hindernisse
-wie Kartons sieht. Anlass ist seine Anforderung vom 10.12.2026 nach K-6d,
-neue Hindernisse zu umfahren statt davor stehen zu bleiben (KONZEPT 10.11).
-Vorschlag dazu: eine eigene Stufe „Umfahren“ vor der Küchentür, in
-Schritten (a) Planer sieht den Laser, „Weg versperrt“ in der App,
-(b) Befreien nach der Heilungsleiter der Selbstheilung, (c) niedrige
-Hindernisse mit den Nahbereichssensoren; jeder Schritt erst in der
-Simulation, dann ein Realtest (MASTERPLAN §9). Der erste Realtest ersetzt
-den erwogenen K-6e: Flur mit der Garderobe, Rückfahrt ins Labor, NOT-AUS
-aus voller Fahrt. Danach wie bestätigt die Küchentür (KONZEPT 10.9) und
-Wiederfinden durch Umsehen (KONZEPT 10.10); vor der Küchentür eine
-Antriebsprobe mit kleinen Sollwertschritten (eigene Freigabe).
+Stufe „Umfahren“, Schritt (a) bauen und in der Simulation prüfen
+(entschieden 10.12.2026, KONZEPT 10.11: nur der Laser, keine
+Nahbereichssensoren, Schritt für Schritt): Der Planer sieht den Laser,
+bei versperrtem Weg wartet Amadeus kurz, plant neu und meldet „Weg
+versperrt“. Danach der Auftrag K-6e am Roboter (Build, Flur mit der
+Garderobe, Rückfahrt ins Labor, NOT-AUS aus voller Fahrt). Parallel in
+der Simulation Schritt (b) Befreien. Danach die Küchentür (KONZEPT 10.9;
+vorher eine Antriebsprobe mit kleinen Sollwertschritten, eigene Freigabe),
+dann Umsehen (KONZEPT 10.10).
