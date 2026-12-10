@@ -48,6 +48,22 @@
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
+#  Anfahrzeit des Antriebs: Das Skript gibt immer hwt601_accel_ms:=100
+#  weiter (raumfahrt.launch.py hat als Vorgabe noch 2000; ohne Antrieb
+#  bleibt der Wert ungenutzt, die Basis prüft ihn trotzdem auf 100..2000).
+#  Warum (docs/PROJECT_MEMORY.md, Nachträge 15.11.2026 zu AT-1b und AT-2):
+#  Der ESS23-RS verteilt jede Sollwertänderung auf seine Anfahrzeit. Mit
+#  2000 ms folgt er den 20-Hz-Rampen von Nav2 nur zu 11–22 %, mit 100 ms zu
+#  96–103 %. K-6c (10.12.2026) lief ohne dieses Argument mit 2000 ms und
+#  kroch (1,79 m in 169 s, Drehungen etwa viermal langsamer als befohlen).
+#  Entscheidung des Projektinhabers vom 15.11.2026: eine Rampe statt zwei –
+#  Nav2 (Glätter) fährt sanft an und bremst, der Antrieb folgt dem Befehl
+#  möglichst direkt; 100 ms ist der Standard für autonome Fahrten. Bremsen
+#  bleibt bei 400 ms (base_hardware_params.yaml). Mit Antrieb verlangt
+#  `raumfahrt_pruefen.py --zustand` die Zeile „Anfahrverhalten bestaetigt:
+#  Beschleunigen 100 ms, Bremsen 400 ms, …“ von base_hardware in der
+#  Ausgabe des Starts.
+#
 #  Vorher die ROS-Umgebung laden, auf dem Jetson die des K-6b-Stands:
 #      source ~/roboter_worktrees/k6b.env
 #  (Mit einem älteren Stand wie kif8 bricht der Kern ab: Fahrtor und
@@ -312,8 +328,10 @@ echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py 
 echo "BEREIT meldet."
 # Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
 echo "PID $$ (ros2 launch)."
+# Anfahrzeit 100 ms immer (Kopf: „Anfahrzeit des Antriebs“, AT-1b/AT-2).
 if [ -n "$LOG" ]; then
     exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
-        stillstand_bestaetigt:=true > "$LOG" 2>&1
+        stillstand_bestaetigt:=true hwt601_accel_ms:=100 > "$LOG" 2>&1
 fi
-exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true
+exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true \
+    hwt601_accel_ms:=100

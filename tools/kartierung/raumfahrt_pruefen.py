@@ -79,7 +79,15 @@ Betriebsarten:
     abgelehnt, NICHT BEREIT, denn Nav2 Humble übernimmt einen abgelehnten Wert
     mit falschem Vorzeichen trotzdem und get_parameters zeigt ihn nicht; ist
     die Ausgabe nicht lesbar, mit Antrieb ein Grund, ohne Antrieb ein
-    Hinweis), use_sim_time aus bei velocity_smoother, collision_monitor,
+    Hinweis), das Anfahrverhalten des Antriebs (mit Antrieb, also mit
+    ``--antrieb`` oder wenn base_hardware im Netz ist: die LETZTE Zeile
+    „Anfahrverhalten bestaetigt: Beschleunigen N ms, Bremsen M ms, …“ von
+    base_hardware in der Ausgabe seit dem Start muss N = 100 und M höchstens
+    400 nennen, ANFAHREN_MS; mit 2000 ms folgt der Antrieb Nav2 nur zu
+    11–22 %, AT-1b. Andere Werte, keine solche Zeile, zuletzt
+    „Anfahrparameter … nicht bestaetigt“ oder eine nicht lesbare Ausgabe:
+    NICHT BEREIT; ohne Antrieb nur eine Zeile, nie ein Grund),
+    use_sim_time aus bei velocity_smoother, collision_monitor,
     Fahrtor und controller_server (nicht deklariert zulässig; am Roboter
     sendet niemand /clock), die Montagepose des Lasers (live gegen die gemessene
     aus stl27l.launch.py, 1 cm und 1 Grad), Laserpunkte im Haltebereich
@@ -452,6 +460,35 @@ GLAETTER_ABGELEHNT = (
 # START_ZEILE; gelesen wird ab ihrem letzten Vorkommen, sonst die ganze Datei.
 RAUMFAHRT_STARTDATEI = 'raumfahrt.launch.py'
 START_ZEILE = 'PID {pid} (ros2 launch).'
+
+# Anfahrverhalten des Antriebs in der Ausgabe des Starts (base_hardware,
+# _write_ramps, output screen; Quelltext geprüft, ein Test hält fest, dass
+# diese Texte dort stehen): Nach jedem Aufbau der RS485-Verbindung schreibt
+# base_hardware Anfahrzeit, Bremszeit und Startdrehzahl in beide Motoren und
+# meldet ANFAHREN_BESTAETIGT erst, wenn alle Register bestätigt sind; scheitert
+# ein Register, meldet es ANFAHREN_NICHT_BESTAETIGT und bricht den Aufbau ab
+# (beim nächsten Aufbau schreibt es wieder). Es gilt die LETZTE dieser Zeilen
+# seit dem Start.
+# Warum genau 100 ms (docs/PROJECT_MEMORY.md, Nachträge 15.11.2026 zu AT-1b
+# und AT-2): Der ESS23-RS verteilt jede Sollwertänderung auf seine
+# Anfahrzeit. Mit 2000 ms folgt er den 20-Hz-Rampen von Nav2 nur zu 11–22 %
+# (K-6c am 10.12.2026: 1,79 m in 169 s, Drehungen etwa viermal langsamer als
+# befohlen), mit 100 ms zu 96–103 %. Entscheidung des Projektinhabers vom
+# 15.11.2026: eine Rampe statt zwei, Nav2 (Glätter) fährt sanft an und
+# bremst, der Antrieb folgt dem Befehl möglichst direkt; 100 ms ist der
+# Standard für autonome Fahrten. start_raumfahrt.sh gibt darum immer
+# hwt601_accel_ms:=100 weiter (raumfahrt.launch.py hat als Vorgabe noch 2000).
+ANFAHREN_MS = 100
+# Bremszeit höchstens wie im Produkt (base_hardware_params.yaml, decel_ms:
+# 800 und 1200 ms liefen sichtbar nach, 400 ms passt). Fest hier, weil das
+# Werkzeug die Parameter des Antriebs nicht liest; ein Test hält fest, dass
+# der Wert dort so steht.
+BREMSEN_HOECHSTENS_MS = 400
+ANFAHREN_MARKE = 'Anfahrverhalten bestaetigt'
+ANFAHREN_BESTAETIGT = re.compile(re.escape(ANFAHREN_MARKE)
+                                 + r': Beschleunigen ([0-9]+) ms, Bremsen ([0-9]+) ms')
+ANFAHREN_NICHT_BESTAETIGT = re.compile(r'Anfahrparameter Motor ([0-9]+), Reg (0x[0-9A-Fa-f]+) '
+                                       r'nicht bestaetigt')
 
 # Wiederfinden in der Ausgabe des Starts (global_scan_localizer, output
 # screen; Quelltext geprüft: robot_navigation/global_scan_localizer.py und
@@ -1330,12 +1367,37 @@ def vollscan_ereignis(zeile: str) -> Optional[tuple[str, Optional[str], Optional
     return None
 
 
+def anfahr_ereignis(zeile: str) -> Optional[dict]:
+    """Eine Zeile der Ausgabe des Starts -> Meldung des Antriebs zum Anfahrverhalten oder None.
+
+    {'art': 'bestaetigt', 'beschleunigen_ms', 'bremsen_ms'} für
+    ANFAHREN_BESTAETIGT, {'art': 'nicht_bestaetigt', 'motor', 'register'}
+    für ANFAHREN_NICHT_BESTAETIGT, {'art': 'unlesbar'} für eine Zeile mit
+    ANFAHREN_MARKE in anderer Form (fail closed). Sonst None.
+    """
+    treffer = ANFAHREN_BESTAETIGT.search(zeile)
+    if treffer:
+        return {'art': 'bestaetigt', 'beschleunigen_ms': int(treffer.group(1)),
+                'bremsen_ms': int(treffer.group(2))}
+    treffer = ANFAHREN_NICHT_BESTAETIGT.search(zeile)
+    if treffer:
+        return {'art': 'nicht_bestaetigt', 'motor': treffer.group(1),
+                'register': treffer.group(2)}
+    if ANFAHREN_MARKE in zeile:
+        return {'art': 'unlesbar'}
+    return None
+
+
+def _anfahren_leer() -> dict:
+    return {'letztes': None, 'nicht_bestaetigt': 0}
+
+
 def _wiederfinden_leer() -> dict:
     return {'ablehnungen': 0, 'versuche': 0, 'letztes': None, 'art': None, 'beleg': None}
 
 
 def start_ausgabe(proc: Path, pid: str) -> dict:
-    """Ausgabe eines Starts (Kanal 1) seit dem Start durchsuchen: Glätter und Wiederfinden.
+    """Ausgabe eines Starts (Kanal 1) seit dem Start durchsuchen: Glätter, Wiederfinden, Antrieb.
 
     -> {'pid', 'datei' (Ziel von Kanal 1), 'uebernommen' (gefundene Texte aus
     GLAETTER_UEBERNOMMEN), 'abgelehnt' (gefundene Meldungen aus
@@ -1345,14 +1407,18 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
     (jede Zeile eines Versuchs), 'letztes': 'abgelehnt', 'treffer',
     'angenommen' oder None, 'art' und 'beleg' der letzten Ablehnung;
     vollscan_ereignis}),
-    'costmap_wartet' (COSTMAP_WARTET gesehen), 'fehler' (Text oder None)}.
+    'costmap_wartet' (COSTMAP_WARTET gesehen), 'anfahren' ({'letztes': die
+    letzte Meldung des Antriebs zum Anfahrverhalten seit dem Start
+    (anfahr_ereignis) oder None, 'nicht_bestaetigt': wie oft seitdem
+    ANFAHREN_NICHT_BESTAETIGT}), 'fehler' (Text oder None)}.
     Liest nur, und nur eine gewöhnliche Datei: aus einem Terminal oder einer
     Pipe zu lesen nähme dem Start Ausgabe weg. Gelesen wird ab der letzten
     Zeile START_ZEILE dieses Starts (ohne --log steht davor die Ausgabe des
     Skripts), sonst die ganze Datei.
     """
     befund = {'pid': pid, 'datei': None, 'uebernommen': [], 'abgelehnt': [],
-              'wiederfinden': _wiederfinden_leer(), 'costmap_wartet': False, 'fehler': None}
+              'wiederfinden': _wiederfinden_leer(), 'costmap_wartet': False,
+              'anfahren': _anfahren_leer(), 'fehler': None}
     kanal = proc / pid / 'fd' / '1'
     try:
         befund['datei'] = os.readlink(kanal)
@@ -1366,11 +1432,13 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
                             f'({kurz(befund["datei"], 60)}; mit --log DATEI starten)')
         return befund
     marke = START_ZEILE.format(pid=pid).encode()
-    vorfilter = (b'values set of', b'Invalid ', b'Vollscan', COSTMAP_WARTET.encode())
+    vorfilter = (b'values set of', b'Invalid ', b'Vollscan', COSTMAP_WARTET.encode(),
+                 b'Anfahr')
     uebernommen: dict = {}
     abgelehnt: dict = {}
     wiederfinden = _wiederfinden_leer()
     costmap = False
+    anfahren = _anfahren_leer()
     try:
         nummer = os.open(kanal, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
         with os.fdopen(nummer, 'rb') as datei:
@@ -1382,6 +1450,7 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
                     abgelehnt.clear()
                     wiederfinden = _wiederfinden_leer()
                     costmap = False
+                    anfahren = _anfahren_leer()
                     continue
                 if not any(teil in roh for teil in vorfilter):
                     continue
@@ -1406,6 +1475,11 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
                     wiederfinden['letztes'] = None if was == 'neu' else was
                 if COSTMAP_WARTET in zeile:
                     costmap = True
+                meldung = anfahr_ereignis(zeile)
+                if meldung is not None:            # die letzte gilt
+                    anfahren['letztes'] = meldung
+                    if meldung['art'] == 'nicht_bestaetigt':
+                        anfahren['nicht_bestaetigt'] += 1
     except OSError as fehler:
         befund['fehler'] = (f'Ausgabe des Starts (PID {pid}, {kurz(befund["datei"], 60)}) nicht '
                             f'lesbar ({type(fehler).__name__})')
@@ -1414,11 +1488,12 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
     befund['abgelehnt'] = list(abgelehnt)
     befund['wiederfinden'] = wiederfinden
     befund['costmap_wartet'] = costmap
+    befund['anfahren'] = anfahren
     return befund
 
 
 def glaetter_protokoll(proc: Path = Path('/proc')) -> dict:
-    """Ausgabe der laufenden Raumfahrt nach abgelehnten Werten des Glätters durchsuchen.
+    """Ausgabe der laufenden Raumfahrt durchsuchen (start_ausgabe: Glätter, Wiederfinden, Antrieb).
 
     -> {'starts': [start_ausgabe je laufendem Start], 'fehler': Text oder
     None}; 'fehler', wenn /proc nicht lesbar ist oder kein Start läuft. Nur
@@ -2579,6 +2654,107 @@ def _glaetter_ausgabe(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
                         'Antrieb nur ein Hinweis, mit Antrieb NICHT BEREIT.')
 
 
+NEU_STARTEN = 'Start mit einem SIGINT beenden und mit start_raumfahrt.sh neu starten'
+
+
+def _anfahren_gruende(meldung: Optional[dict]) -> tuple[str, list[str]]:
+    """Letzte Meldung des Antriebs zum Anfahrverhalten (anfahr_ereignis) -> (Zeile, Gründe).
+
+    Bereit nur mit „bestaetigt“, Beschleunigen genau ANFAHREN_MS und Bremsen
+    höchstens BREMSEN_HOECHSTENS_MS. Die Zeile ohne „Anfahrverhalten des
+    Antriebs: “ am Anfang.
+    """
+    soll = (f'Beschleunigen {ANFAHREN_MS} ms, Bremsen höchstens {BREMSEN_HOECHSTENS_MS} ms')
+    if meldung is None:
+        return ('seit dem Start nicht bestätigt (keine Zeile „Anfahrverhalten bestaetigt“ von '
+                'base_hardware in der Ausgabe des Starts)',
+                ['Anfahrverhalten des Antriebs nicht bestätigt (seit dem Start keine Zeile '
+                 '„Anfahrverhalten bestaetigt: Beschleunigen … ms, Bremsen … ms“ von base_hardware '
+                 f'in der Ausgabe des Starts; verlangt {soll}) – base_hardware startet 24 s nach '
+                 'dem Start: kurz warten und noch einmal prüfen, sonst ' + NEU_STARTEN])
+    art = meldung.get('art')
+    if art == 'nicht_bestaetigt':
+        zitat = (f'„Anfahrparameter Motor {meldung.get("motor")}, Reg {meldung.get("register")} '
+                 'nicht bestaetigt“')
+        return (f'zuletzt nicht bestätigt ({zitat})',
+                [f'Anfahrverhalten des Antriebs nicht bestätigt (zuletzt {zitat} in der Ausgabe '
+                 f'des Starts) – RS485 und Antrieb prüfen, dann {NEU_STARTEN}'])
+    beschleunigen, bremsen = meldung.get('beschleunigen_ms'), meldung.get('bremsen_ms')
+    if art != 'bestaetigt' or not isinstance(beschleunigen, int) or not isinstance(bremsen, int):
+        return ('Zeile „Anfahrverhalten bestaetigt“ in unbekannter Form',
+                ['Anfahrverhalten des Antriebs nicht lesbar (Zeile „Anfahrverhalten bestaetigt“ '
+                 f'ohne Beschleunigen und Bremsen in ms; verlangt {soll}) – Stand von '
+                 'base_hardware und von raumfahrt_pruefen.py prüfen'])
+    gruende = []
+    if beschleunigen != ANFAHREN_MS:
+        if beschleunigen == 2000:
+            folge = 'der Antrieb folgt Nav2 dann nur zu 11–22 % (AT-1b)'
+        elif beschleunigen > ANFAHREN_MS:
+            folge = ('der Antrieb folgt Nav2 dann nur zum Teil (mit 2000 ms nur zu 11–22 %, '
+                     'AT-1b)')
+        else:
+            folge = ('nicht die für Raumfahrten vorgesehene Anfahrzeit (Entscheidung '
+                     '15.11.2026)')
+        gruende.append(f'Anfahrzeit des Antriebs {beschleunigen} ms statt {ANFAHREN_MS} ms – '
+                       f'{folge}; {NEU_STARTEN}')
+    if bremsen > BREMSEN_HOECHSTENS_MS:
+        gruende.append(f'Bremszeit des Antriebs {bremsen} ms statt höchstens '
+                       f'{BREMSEN_HOECHSTENS_MS} ms – Amadeus liefe nach einem Halt länger '
+                       'nach; decel_ms in base_hardware_params.yaml des geladenen Stands prüfen, '
+                       f'dann {NEU_STARTEN}')
+    zeile = (f'Beschleunigen {beschleunigen} ms, Bremsen {bremsen} ms – '
+             + (f'NICHT wie für Raumfahrten vorgesehen ({soll})' if gruende
+                else 'wie für Raumfahrten vorgesehen'))
+    return zeile, gruende
+
+
+def _anfahrverhalten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list) -> None:
+    """Anfahrverhalten des Antriebs laut Ausgabe des Starts (base_hardware, ANFAHREN_*).
+
+    ``b['glaetter_protokoll']`` aus glaetter_protokoll. Mit Antrieb (verlangt
+    oder base_hardware im Netz) muss die LETZTE Meldung seit dem Start
+    „Anfahrverhalten bestaetigt: Beschleunigen 100 ms, Bremsen M ms, …“ mit
+    M höchstens 400 sein (_anfahren_gruende); sonst ein Grund: andere Werte
+    (etwa 2000 ms: Kriechtempo, AT-1b), keine solche Zeile, zuletzt
+    „Anfahrparameter … nicht bestaetigt“, Ausgabe nicht lesbar. Ohne Antrieb
+    nur eine Zeile, nie ein Grund (es läuft kein base_hardware).
+    """
+    if not mit_antrieb:
+        zeilen.append('Anfahrverhalten des Antriebs: ohne Antrieb nicht geprüft (base_hardware '
+                      'läuft nicht)')
+        return
+    p = b.get('glaetter_protokoll')
+    if not isinstance(p, dict):
+        p = {'starts': [], 'fehler': 'nicht gelesen'}
+    starts = [s for s in p.get('starts') or [] if isinstance(s, dict)]
+    fehler = (([str(p['fehler'])] if p.get('fehler') else [])
+              + [str(s['fehler']) for s in starts if s.get('fehler')])
+    if not starts and not fehler:
+        fehler = ['kein laufender Start der Raumfahrt gefunden']
+    if fehler:
+        warum = '; '.join(fehler)
+        zeilen.append(f'Anfahrverhalten des Antriebs: nicht prüfbar ({warum})')
+        gruende.append(f'Anfahrverhalten des Antriebs nicht prüfbar, die Ausgabe des Starts ist '
+                       f'nicht lesbar ({warum}) – ob der Antrieb mit {ANFAHREN_MS} ms Anfahrzeit '
+                       'läuft, ist nicht nachweisbar; mit Antrieb nur mit lesbarer Ausgabe '
+                       '(start_raumfahrt.sh --log DATEI)')
+        return
+    for start in starts:
+        anfahren = start.get('anfahren')
+        if not isinstance(anfahren, dict):
+            anfahren = _anfahren_leer()
+        meldung = anfahren.get('letztes')
+        zeile, neu = _anfahren_gruende(meldung if isinstance(meldung, dict) else None)
+        davor = int(anfahren.get('nicht_bestaetigt') or 0)
+        if davor and isinstance(meldung, dict) and meldung.get('art') == 'bestaetigt':
+            zeile += (f' (seit dem Start {davor}-mal „Anfahrparameter … nicht bestaetigt“, '
+                      'danach bestätigt)')
+        if len(starts) > 1:
+            zeile = f'Start PID {start.get("pid")}: ' + zeile
+        zeilen.append('Anfahrverhalten des Antriebs: ' + zeile)
+        gruende.extend(g for g in neu if g not in gruende)
+
+
 def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
     """Laserpunkte im Haltebereich, in der eigenen Kontur und im Drehbereich."""
     scan, alter = b.get('scan'), b.get('scan_alter_s')
@@ -2822,7 +2998,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     monitor_schalter ({Name: Wert oder NICHT_DEKLARIERT}; fehlt ein Name,
     kam keine Antwort), glaetter_parameter, glaetter_soll (Werte des
     Produkts, Fehler; glaetter_aus_profil), glaetter_protokoll (Ausgabe des
-    Starts mit Glätter, Wiederfinden und Kostenkarte; glaetter_protokoll),
+    Starts mit Glätter, Wiederfinden, Kostenkarte und Anfahrverhalten des
+    Antriebs; glaetter_protokoll),
     tor_parameter, simzeit ({Knoten: use_sim_time}; simzeit_auswerten), app_parameter,
     app_soll und app_soll_lesen (Themen, Fehler), fussabdruck (Polygon,
     Fehler), scan/scan_alter_s, laser_tf/laser_tf_fehler,
@@ -2857,6 +3034,10 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     polygon, grenze = _monitor(b, zeilen, gruende)
     _tempo(b, zeilen, gruende)
     _glaetter_ausgabe(b, mit_antrieb, zeilen, gruende, hinweise)
+    # Anfahrzeit des Antriebs: mit Antrieb, und immer, wenn base_hardware im Netz ist
+    # (auch wenn der Modus wegen eines zweiten Lesers unklar ist)
+    _anfahrverhalten(b, mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []), zeilen,
+                     gruende)
     _laser(b, polygon, grenze, zeilen, gruende)
     _fahrbefehle(b, antrieb, zeilen, gruende)
     _tor(b, antrieb, zeilen, gruende)

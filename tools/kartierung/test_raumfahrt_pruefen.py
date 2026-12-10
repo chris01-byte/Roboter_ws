@@ -13,7 +13,8 @@ der Aktion) und das echte Werkzeug dagegen, auch das einmalige „list“ an den
 gespielten Kartenspeicher und gespielte ros2-Kommandos (lesend, sendend,
 ros2 param get und set). Der gespielte Start läuft für /proc wie „ros2
 launch …/raumfahrt.launch.py“, seine Ausgabe geht in eine Datei; sein Glätter
-lehnt ein falsches Vorzeichen ab wie Nav2 Humble (Warnung in der Ausgabe).
+lehnt ein falsches Vorzeichen ab wie Nav2 Humble (Warnung in der Ausgabe), und
+mit Antrieb meldet sein base_hardware dort das Anfahrverhalten wie das echte.
 Kein Gerät, kein Antrieb, keine Fahrbefehle. Hier so gelaufen:
 ``RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=216 ROS_LOCALHOST_ONLY=1 unshare
 --pid --fork --mount-proc python3 -m pytest tools/kartierung/test_raumfahrt_pruefen.py``.
@@ -66,9 +67,29 @@ GLAETTER_PRODUKT = {'max_velocity': [0.12, 0.0, 0.25], 'min_velocity': [0.0, 0.0
                     'feedback': 'OPEN_LOOP'}
 # Ein ros2-Kommando, das nur liest (wie ros2 topic echo: nur die Standardsender)
 NUR_LESEN = {'sendet': [], 'aktionen': [], 'dienste': []}
-# Ausgabe des laufenden Starts ohne abgelehnte Änderung am Glätter (glaetter_protokoll)
+
+
+def anfahr_zeile(beschleunigen=100, bremsen=400):
+    """So meldet base_hardware (base_hardware_node.py, _write_ramps) das Anfahrverhalten in
+    der Ausgabe von ros2 launch; Vorgabe wie mit start_raumfahrt.sh (hwt601_accel_ms:=100) und
+    base_hardware_params.yaml (decel_ms 400, start_speed_rpm 5)."""
+    return ('[base_hardware-5] [INFO] [1796791520.5] [base_hardware]: Anfahrverhalten '
+            f'bestaetigt: Beschleunigen {beschleunigen} ms, Bremsen {bremsen} ms, Startdrehzahl '
+            '5 rpm.')
+
+
+ANFAHR_ZEILE = anfahr_zeile()
+ANFAHR_FEHLER_ZEILE = ('[base_hardware-5] [ERROR] [1796791520.4] [base_hardware]: '
+                       'Anfahrparameter Motor 2, Reg 0x001E nicht bestaetigt')
+# start_ausgabe nach ANFAHR_ZEILE: Anfahrverhalten wie für Raumfahrten vorgesehen
+ANFAHREN_OK = {'letztes': {'art': 'bestaetigt', 'beschleunigen_ms': 100, 'bremsen_ms': 400},
+               'nicht_bestaetigt': 0}
+# Ausgabe des laufenden Starts ohne abgelehnte Änderung am Glätter (glaetter_protokoll); mit
+# Antrieb hat base_hardware darin das Anfahrverhalten bestätigt (ohne Antrieb wird es nicht
+# ausgewertet)
 SAUBERE_AUSGABE = {'starts': [{'pid': '4321', 'datei': '/w/k6b/raumfahrt.log', 'uebernommen': [],
-                               'abgelehnt': [], 'fehler': None}], 'fehler': None}
+                               'abgelehnt': [], 'anfahren': copy.deepcopy(ANFAHREN_OK),
+                               'fehler': None}], 'fehler': None}
 # Datum der Tests für die Freigabe im Auftrag (fest, damit kein Test am Tageswechsel kippt)
 HEUTE = date(2026, 12, 9)
 
@@ -936,6 +957,42 @@ class VorgabenTest(unittest.TestCase):
             with self.subTest(bibliothek=str(datei)):
                 self.assertIn(b'Timed out waiting for transform from %s to %s to become '
                               b'available', datei.read_bytes())
+
+    def test_anfahrverhalten_aus_dem_quelltext_des_antriebs(self):
+        """K-6c: Die Meldungen zum Anfahrverhalten stehen so in base_hardware (_write_ramps);
+        die Bremszeit des Produkts ist BREMSEN_HOECHSTENS_MS, die Basis ändert sie nicht und
+        nimmt die Anfahrzeit 100 ms an."""
+        import ast
+        import yaml
+        knoten = REPO / 'src' / 'base_hardware' / 'base_hardware' / 'base_hardware_node.py'
+        baum = ast.parse(knoten.read_text(encoding='utf-8'))
+        rampen = next(k for k in ast.walk(baum)
+                      if isinstance(k, ast.FunctionDef) and k.name == '_write_ramps')
+        # jede Meldung aus _write_ramps so ausgefüllt, wie base_hardware sie ausgibt
+        werte = {'self': SimpleNamespace(accel_ms=100, decel_ms=400, start_speed_rpm=5),
+                 'motor_id': 2, 'register': 0x001E}
+        texte = [eval(compile(ast.Expression(body=m), str(knoten), 'eval'), {}, dict(werte))
+                 for m in ast.walk(rampen) if isinstance(m, ast.JoinedStr)]
+        ereignisse = [rp.anfahr_ereignis(t) for t in texte]
+        self.assertIn({'art': 'bestaetigt', 'beschleunigen_ms': 100, 'bremsen_ms': 400},
+                      ereignisse, texte)
+        self.assertIn({'art': 'nicht_bestaetigt', 'motor': '2', 'register': '0x001E'},
+                      ereignisse, texte)
+        # die Zeilen der Tests sehen aus wie die echten
+        self.assertIn(rp.anfahr_ereignis(ANFAHR_ZEILE), ereignisse)
+        self.assertIn(rp.anfahr_ereignis(ANFAHR_FEHLER_ZEILE), ereignisse)
+        parameter = yaml.safe_load((REPO / 'src' / 'base_hardware' / 'config'
+                                    / 'base_hardware_params.yaml').read_text(encoding='utf-8'))
+        parameter = parameter['base_hardware']['ros__parameters']
+        self.assertEqual(parameter['decel_ms'], rp.BREMSEN_HOECHSTENS_MS)
+        self.assertEqual(parameter['start_speed_rpm'], 5)
+        self.assertEqual((parameter['accel_register'], parameter['decel_register']),
+                         (0x001E, 0x001F))
+        basis = (REPO / 'src' / 'robot_bringup' / 'launch'
+                 / 'raumfahrt_basis.launch.py').read_text(encoding='utf-8')
+        self.assertNotIn('decel_ms', basis)
+        self.assertIn("'accel_ms': ParameterValue(LaunchConfiguration('hwt601_accel_ms'),", basis)
+        self.assertIn(f'RAMPE_MS = ({rp.ANFAHREN_MS}, 2000)', basis)
 
 
 # ---------------------------------------------------------------------------
@@ -2662,6 +2719,218 @@ class ZustandTest(unittest.TestCase):
 #  Vor dem Start: Prozesse, Geräte, Auftrag, Terminal, Netz
 # ---------------------------------------------------------------------------
 
+def bestaetigt(beschleunigen=100, bremsen=400):
+    """Letzte Meldung des Antriebs „Anfahrverhalten bestaetigt“ (anfahr_ereignis)."""
+    return {'art': 'bestaetigt', 'beschleunigen_ms': beschleunigen, 'bremsen_ms': bremsen}
+
+
+NICHT_BESTAETIGT = {'art': 'nicht_bestaetigt', 'motor': '2', 'register': '0x001E'}
+
+
+class AnfahrverhaltenTest(unittest.TestCase):
+    """K-6c (10.12.2026): Mit Antrieb nur mit 100 ms Anfahrzeit (AT-1b, AT-2).
+
+    Die erste Raumfahrt mit Antrieb kroch (1,79 m in 169 s), weil der Start ohne
+    hwt601_accel_ms:=100 lief und base_hardware „Beschleunigen 2000 ms“ meldete. Mit
+    Antrieb verlangt --zustand darum als letzte Meldung seit dem Start „Anfahrverhalten
+    bestaetigt: Beschleunigen 100 ms, Bremsen höchstens 400 ms“; ohne Antrieb nur eine Zeile.
+    """
+
+    GRUND_2000 = ('Anfahrzeit des Antriebs 2000 ms statt 100 ms – der Antrieb folgt Nav2 dann '
+                  'nur zu 11–22 % (AT-1b); Start mit einem SIGINT beenden und mit '
+                  'start_raumfahrt.sh neu starten')
+    ZEILE_2000 = ('Anfahrverhalten des Antriebs: Beschleunigen 2000 ms, Bremsen 400 ms – NICHT wie '
+                  'für Raumfahrten vorgesehen (Beschleunigen 100 ms, Bremsen höchstens 400 ms)')
+    GRUND_FEHLT = ('Anfahrverhalten des Antriebs nicht bestätigt (seit dem Start keine Zeile '
+                   '„Anfahrverhalten bestaetigt: Beschleunigen … ms, Bremsen … ms“ von '
+                   'base_hardware in der Ausgabe des Starts; verlangt Beschleunigen 100 ms, '
+                   'Bremsen höchstens 400 ms) – base_hardware startet 24 s nach dem Start: kurz '
+                   'warten und noch einmal prüfen, sonst Start mit einem SIGINT beenden und mit '
+                   'start_raumfahrt.sh neu starten')
+    GRUND_FEHLER = ('Anfahrverhalten des Antriebs nicht bestätigt (zuletzt „Anfahrparameter Motor '
+                    '2, Reg 0x001E nicht bestaetigt“ in der Ausgabe des Starts) – RS485 und '
+                    'Antrieb prüfen, dann Start mit einem SIGINT beenden und mit '
+                    'start_raumfahrt.sh neu starten')
+    OHNE = 'Anfahrverhalten des Antriebs: ohne Antrieb nicht geprüft (base_hardware läuft nicht)'
+
+    @staticmethod
+    def mit(letztes, nicht_bestaetigt=0, antrieb=True):
+        b = gute_beobachtung(antrieb)
+        b['glaetter_protokoll']['starts'][0]['anfahren'] = {
+            'letztes': copy.deepcopy(letztes), 'nicht_bestaetigt': nicht_bestaetigt}
+        return b
+
+    def bewerte(self, b, erwartet):
+        bereit, zeilen = rp.bewerte_zustand(b, erwartet)
+        ohne_koordinaten(self, '\n'.join(zeilen))
+        return bereit, zeilen
+
+    def test_zeilen_des_antriebs_lesen(self):
+        self.assertEqual(rp.anfahr_ereignis(ANFAHR_ZEILE), bestaetigt(100, 400))
+        self.assertEqual(rp.anfahr_ereignis(anfahr_zeile(2000)), bestaetigt(2000, 400))
+        self.assertEqual(rp.anfahr_ereignis(ANFAHR_FEHLER_ZEILE), NICHT_BESTAETIGT)
+        for zeile in ('[base_hardware-5] [INFO] [1.0] [base_hardware]: Anfahrverhalten '
+                      'bestaetigt: Beschleunigen schnell, Bremsen 400 ms',
+                      'Anfahrverhalten bestaetigt: Beschleunigen -100 ms, Bremsen 400 ms'):
+            with self.subTest(zeile=zeile):
+                self.assertEqual(rp.anfahr_ereignis(zeile), {'art': 'unlesbar'})
+        for zeile in ('[base_hardware-5] [WARN] [1.0] [base_hardware]: RS485 verbunden auf '
+                      '/dev/ttyUSB_BASE @ 115200; Fahrfreigabe erst nach bestaetigtem Stop, '
+                      'Rampen und Feedback.', HUMBLE_WARNUNG, ''):
+            with self.subTest(zeile=zeile):
+                self.assertIsNone(rp.anfahr_ereignis(zeile))
+
+    def test_100_ms_und_bremsen_bis_400_ms_ist_bereit(self):
+        for bremsen in (400, 250):
+            with self.subTest(bremsen=bremsen):
+                b = self.mit(bestaetigt(100, bremsen))
+                for erwartet in (True, None):             # verlangt oder laut Netz
+                    bereit, zeilen = self.bewerte(b, erwartet)
+                    self.assertTrue(bereit, zeilen[-1])
+                    self.assertEqual(zeilen[-1], 'BEREIT (mit Antrieb)')
+                    self.assertIn(f'Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen '
+                                  f'{bremsen} ms – wie für Raumfahrten vorgesehen', zeilen)
+
+    def test_2000_ms_wie_am_10_12_ist_nicht_bereit(self):
+        b = self.mit(bestaetigt(2000, 400))
+        for erwartet in (True, None):
+            with self.subTest(erwartet=erwartet):
+                bereit, zeilen = self.bewerte(b, erwartet)
+                self.assertFalse(bereit)
+                self.assertEqual(zeilen[-1], 'NICHT BEREIT: ' + self.GRUND_2000)
+                self.assertIn(self.ZEILE_2000, zeilen)
+
+    def test_andere_werte_sind_nicht_bereit(self):
+        neu = 'Start mit einem SIGINT beenden und mit start_raumfahrt.sh neu starten'
+        for meldung, gruende in (
+                (bestaetigt(500, 400),
+                 ['Anfahrzeit des Antriebs 500 ms statt 100 ms – der Antrieb folgt Nav2 dann nur '
+                  f'zum Teil (mit 2000 ms nur zu 11–22 %, AT-1b); {neu}']),
+                (bestaetigt(101, 400),
+                 ['Anfahrzeit des Antriebs 101 ms statt 100 ms – der Antrieb folgt Nav2 dann nur '
+                  f'zum Teil (mit 2000 ms nur zu 11–22 %, AT-1b); {neu}']),
+                (bestaetigt(50, 400),
+                 ['Anfahrzeit des Antriebs 50 ms statt 100 ms – nicht die für Raumfahrten '
+                  f'vorgesehene Anfahrzeit (Entscheidung 15.11.2026); {neu}']),
+                (bestaetigt(100, 401),
+                 ['Bremszeit des Antriebs 401 ms statt höchstens 400 ms – Amadeus liefe nach '
+                  'einem Halt länger nach; decel_ms in base_hardware_params.yaml des geladenen '
+                  f'Stands prüfen, dann {neu}']),
+                (bestaetigt(2000, 800),
+                 [self.GRUND_2000,
+                  'Bremszeit des Antriebs 800 ms statt höchstens 400 ms – Amadeus liefe nach '
+                  'einem Halt länger nach; decel_ms in base_hardware_params.yaml des geladenen '
+                  f'Stands prüfen, dann {neu}']),
+                ({'art': 'unlesbar'},
+                 ['Anfahrverhalten des Antriebs nicht lesbar (Zeile „Anfahrverhalten bestaetigt“ '
+                  'ohne Beschleunigen und Bremsen in ms; verlangt Beschleunigen 100 ms, Bremsen '
+                  'höchstens 400 ms) – Stand von base_hardware und von raumfahrt_pruefen.py '
+                  'prüfen'])):
+            with self.subTest(meldung=meldung):
+                bereit, zeilen = self.bewerte(self.mit(meldung), True)
+                self.assertFalse(bereit)
+                self.assertEqual(zeilen[-1], 'NICHT BEREIT: ' + '; '.join(gruende))
+
+    def test_fehlende_zeile_mit_antrieb_ist_nicht_bereit(self):
+        b = self.mit(None)
+        bereit, zeilen = self.bewerte(b, True)
+        self.assertFalse(bereit)
+        self.assertEqual(zeilen[-1], 'NICHT BEREIT: ' + self.GRUND_FEHLT)
+        self.assertIn('Anfahrverhalten des Antriebs: seit dem Start nicht bestätigt (keine Zeile '
+                      '„Anfahrverhalten bestaetigt“ von base_hardware in der Ausgabe des Starts)',
+                      zeilen)
+        # eine Ausgabe ohne Angabe zum Antrieb (älteres start_ausgabe) zählt wie keine Zeile
+        del b['glaetter_protokoll']['starts'][0]['anfahren']
+        self.assertEqual(self.bewerte(b, True)[1][-1], 'NICHT BEREIT: ' + self.GRUND_FEHLT)
+        self.assertEqual(self.bewerte(b, None)[1][-1], 'NICHT BEREIT: ' + self.GRUND_FEHLT)
+
+    def test_zuletzt_nicht_bestaetigt_ist_nicht_bereit(self):
+        bereit, zeilen = self.bewerte(self.mit(NICHT_BESTAETIGT, nicht_bestaetigt=1), True)
+        self.assertFalse(bereit)
+        self.assertEqual(zeilen[-1], 'NICHT BEREIT: ' + self.GRUND_FEHLER)
+        self.assertIn('Anfahrverhalten des Antriebs: zuletzt nicht bestätigt („Anfahrparameter '
+                      'Motor 2, Reg 0x001E nicht bestaetigt“)', zeilen)
+        # danach beim Neuaufbau der Verbindung bestätigt: die letzte Meldung gilt
+        bereit, zeilen = self.bewerte(self.mit(bestaetigt(), nicht_bestaetigt=2), True)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 400 ms – wie '
+                      'für Raumfahrten vorgesehen (seit dem Start 2-mal „Anfahrparameter … nicht '
+                      'bestaetigt“, danach bestätigt)', zeilen)
+
+    def test_ausgabe_nicht_lesbar_mit_antrieb_ein_grund(self):
+        for protokoll, warum in (
+                ({'starts': [], 'fehler': 'kein laufender Start der Raumfahrt gefunden (ros2 '
+                                          'launch … raumfahrt.launch.py)'},
+                 'kein laufender Start der Raumfahrt gefunden (ros2 launch … '
+                 'raumfahrt.launch.py)'),
+                ({'starts': [dict(SAUBERE_AUSGABE['starts'][0], datei='/dev/pts/3',
+                                  anfahren=copy.deepcopy(ANFAHREN_OK),
+                                  fehler='die Ausgabe des Starts (PID 4321) geht nicht in eine '
+                                         'Datei (/dev/pts/3; mit --log DATEI starten)')],
+                  'fehler': None},
+                 'die Ausgabe des Starts (PID 4321) geht nicht in eine Datei (/dev/pts/3; mit '
+                 '--log DATEI starten)'),
+                ({'starts': [], 'fehler': None}, 'kein laufender Start der Raumfahrt gefunden'),
+                (None, 'nicht gelesen')):
+            with self.subTest(warum=warum):
+                b = gute_beobachtung(True)
+                b['glaetter_protokoll'] = protokoll
+                bereit, zeilen = self.bewerte(b, True)
+                self.assertFalse(bereit)
+                self.assertIn('Anfahrverhalten des Antriebs nicht prüfbar, die Ausgabe des Starts '
+                              f'ist nicht lesbar ({warum}) – ob der Antrieb mit 100 ms '
+                              'Anfahrzeit läuft, ist nicht nachweisbar; mit Antrieb nur mit '
+                              'lesbarer Ausgabe (start_raumfahrt.sh --log DATEI)', zeilen[-1])
+                self.assertIn(f'Anfahrverhalten des Antriebs: nicht prüfbar ({warum})', zeilen)
+
+    def test_ohne_antrieb_nur_eine_zeile_nie_ein_grund(self):
+        for letztes in (None, bestaetigt(2000, 800), NICHT_BESTAETIGT, {'art': 'unlesbar'},
+                        bestaetigt()):
+            for erwartet in (False, None):
+                with self.subTest(letztes=letztes, erwartet=erwartet):
+                    bereit, zeilen = self.bewerte(self.mit(letztes, 1, antrieb=False), erwartet)
+                    self.assertTrue(bereit, zeilen[-1])
+                    self.assertEqual(zeilen[-1], 'BEREIT (ohne Antrieb)')
+                    self.assertIn(self.OHNE, zeilen)
+                    self.assertEqual([z for z in zeilen if 'Anfahr' in z], [self.OHNE])
+        # Ausgabe nicht lesbar: nur der Hinweis zum Glätter, keiner zum Antrieb
+        b = gute_beobachtung(False)
+        b['glaetter_protokoll'] = None
+        bereit, zeilen = self.bewerte(b, False)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertEqual([z for z in zeilen if 'Anfahr' in z], [self.OHNE])
+        self.assertTrue(zeilen[-2].startswith('HINWEIS: Ausgabe des Starts nicht prüfbar'))
+
+    def test_base_hardware_im_netz_wird_immer_geprueft(self):
+        """Auch wenn der Modus unklar ist (Antrieb und Leser laufen beide) oder ohne Antrieb
+        verlangt war: läuft base_hardware, gilt die Anfahrzeit."""
+        b = self.mit(bestaetigt(2000, 400), antrieb=False)
+        b['knoten'].append(rp.ANTRIEB_KNOTEN)
+        bereit, zeilen = self.bewerte(b, None)
+        self.assertFalse(bereit)
+        self.assertIn('Antrieb und Leser der Radsensoren laufen beide', zeilen[-1])
+        self.assertIn(self.GRUND_2000, zeilen[-1])
+        self.assertIn(self.ZEILE_2000, zeilen)
+        bereit, zeilen = self.bewerte(self.mit(bestaetigt(2000, 400)), False)
+        self.assertFalse(bereit)
+        self.assertIn('verlangt ohne Antrieb, es läuft mit Antrieb', zeilen[-1])
+        self.assertIn(self.GRUND_2000, zeilen[-1])
+
+    def test_zwei_starts_jeder_zaehlt(self):
+        b = self.mit(bestaetigt())
+        b['glaetter_protokoll']['starts'].append(
+            dict(copy.deepcopy(SAUBERE_AUSGABE['starts'][0]), pid='4322',
+                 anfahren={'letztes': bestaetigt(2000, 400), 'nicht_bestaetigt': 0}))
+        bereit, zeilen = self.bewerte(b, True)
+        self.assertFalse(bereit)
+        self.assertIn(self.GRUND_2000, zeilen[-1])
+        self.assertIn('Anfahrverhalten des Antriebs: Start PID 4321: Beschleunigen 100 ms, '
+                      'Bremsen 400 ms – wie für Raumfahrten vorgesehen', zeilen)
+        self.assertIn('Anfahrverhalten des Antriebs: Start PID 4322: Beschleunigen 2000 ms, '
+                      'Bremsen 400 ms – NICHT wie für Raumfahrten vorgesehen (Beschleunigen 100 '
+                      'ms, Bremsen höchstens 400 ms)', zeilen)
+
+
 class VorStartGrundlage(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -2842,7 +3111,8 @@ class AusgabeDesStartsTest(VorStartGrundlage):
                           'Invalid feedback_type, options are OPEN_LOOP and CLOSED_LOOP.'],
             'wiederfinden': {'ablehnungen': 0, 'versuche': 0, 'letztes': None, 'art': None,
                              'beleg': None},
-            'costmap_wartet': False, 'fehler': None}], 'fehler': None})
+            'costmap_wartet': False, 'anfahren': {'letztes': None, 'nicht_bestaetigt': 0},
+            'fehler': None}], 'fehler': None})
         # genau die Texte aus Nav2 Humble 1.1.20 (velocity_smoother.cpp)
         self.assertEqual(rp.GLAETTER_UEBERNOMMEN, (
             'Negative values set of acceleration! These should be positive to speed up!',
@@ -2854,7 +3124,8 @@ class AusgabeDesStartsTest(VorStartGrundlage):
                          {'pid': '800', 'datei': str(datei), 'uebernommen': [], 'abgelehnt': [],
                           'wiederfinden': {'ablehnungen': 0, 'versuche': 0, 'letztes': None,
                                            'art': None, 'beleg': None},
-                          'costmap_wartet': False, 'fehler': None})
+                          'costmap_wartet': False,
+                          'anfahren': {'letztes': None, 'nicht_bestaetigt': 0}, 'fehler': None})
 
     def test_nur_die_ausgabe_seit_dem_start(self):
         """Ohne --log steht davor, was das Skript ausgab (und in einer angehängten Datei ein
@@ -2902,7 +3173,8 @@ class AusgabeDesStartsTest(VorStartGrundlage):
     def test_zustand_mit_der_ausgabe_des_starts(self):
         """Vom gespielten /proc bis zur Entscheidung: gefunden -> NICHT BEREIT, auch ohne
         Antrieb."""
-        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + HUMBLE_WARNUNG + '\n')
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n' + ANFAHR_ZEILE + '\n' + HUMBLE_WARNUNG
+                               + '\n')
         for antrieb in (False, True):
             with self.subTest(antrieb=antrieb):
                 b = gute_beobachtung(antrieb)
@@ -2915,14 +3187,18 @@ class AusgabeDesStartsTest(VorStartGrundlage):
                               'alten Wert', zeilen[-1])
                 self.assertTrue(zeilen[-1].endswith('– Start mit einem SIGINT beenden und neu '
                                                     'starten'), zeilen[-1])
-        # sauber: bereit, mit der Datei in der Zeile
-        self.start_mit_ausgabe('PID 800 (ros2 launch).\n[INFO] [launch]: ok\n')
+        # sauber: bereit, mit der Datei in der Zeile (mit Antrieb hat base_hardware das
+        # Anfahrverhalten bestätigt)
+        self.start_mit_ausgabe('PID 800 (ros2 launch).\n[INFO] [launch]: ok\n' + ANFAHR_ZEILE
+                               + '\n')
         b = gute_beobachtung(True)
         b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
         bereit, zeilen = rp.bewerte_zustand(b, True)
         self.assertTrue(bereit, zeilen[-1])
         self.assertIn(f'Ausgabe des Starts ({self.tmp / "raumfahrt_800.log"}): seit dem Start '
                       'keine abgelehnte Änderung am Glätter', zeilen)
+        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 400 ms – wie '
+                      'für Raumfahrten vorgesehen', zeilen)
 
     ABGELEHNT_GROESSE = ('[velocity_smoother-12] [WARN] [1765200002.3] [velocity_smoother]: '
                          'Invalid size of parameter max_accel. Must be size 3')
@@ -2935,7 +3211,7 @@ class AusgabeDesStartsTest(VorStartGrundlage):
         was nach der letzten steht."""
         self.start_mit_ausgabe(self.ABGELEHNT_GROESSE + '\n' + self.ABGELEHNT_FEEDBACK
                                + '\nVOR DEM START: frei\nPID 800 (ros2 launch).\n'
-                               '[INFO] [launch]: ok\n')
+                               '[INFO] [launch]: ok\n' + ANFAHR_ZEILE + '\n')
         start = rp.glaetter_protokoll(self.proc)['starts'][0]
         self.assertEqual((start['abgelehnt'], start['uebernommen']), ([], []))
         b = gute_beobachtung(True)
@@ -3062,13 +3338,17 @@ class AusgabeDesStartsTest(VorStartGrundlage):
         konsens = vollscan_zeile(f'Vollscan-Konsens verworfen: vorher ({LAGE[0]:.3f}, '
                                  f'{LAGE[1]:.3f}, 45.0 Grad), jetzt ({ZIEL_LABOR[0]:.3f}, '
                                  f'{ZIEL_LABOR[1]:.3f}, 90.0 Grad).')
-        # fünf Versuche: ein Widerspruch, dann vier Ablehnungen (der Abgleich gibt auf)
-        self.start_mit_ausgabe('Start Raumfahrt OHNE Antrieb (niemand nimmt /cmd_vel ab)\n'
-                               'PID 800 (ros2 launch).\n' + konsens + '\n'
-                               + '\n'.join(K6B2_ABLEHNUNGEN[1:]) + '\n'
-                               + (COSTMAP_ZEILE + '\n') * 3)
+        # fünf Versuche: ein Widerspruch, dann vier Ablehnungen (der Abgleich gibt auf); mit
+        # Antrieb hat base_hardware das Anfahrverhalten bestätigt
         for antrieb in (False, True):
             with self.subTest(antrieb=antrieb):
+                self.start_mit_ausgabe(('Start Raumfahrt MIT Antrieb\n' if antrieb else
+                                        'Start Raumfahrt OHNE Antrieb (niemand nimmt /cmd_vel '
+                                        'ab)\n')
+                                       + 'PID 800 (ros2 launch).\n'
+                                       + (ANFAHR_ZEILE + '\n' if antrieb else '')
+                                       + konsens + '\n' + '\n'.join(K6B2_ABLEHNUNGEN[1:]) + '\n'
+                                       + (COSTMAP_ZEILE + '\n') * 3)
                 b = k6b2_beobachtung(antrieb)
                 b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
                 bereit, zeilen = rp.bewerte_zustand(b, antrieb)
@@ -3184,6 +3464,54 @@ class AusgabeDesStartsTest(VorStartGrundlage):
                 self.assertTrue(zeilen[-1].startswith('NICHT BEREIT: ' + grund), zeilen[-1])
                 self.assertIn(K6B2_NAV2, zeilen[-1])
                 self.assertEqual(K6B2_BELEG in zeilen[-1], beleg)
+
+    def test_anfahrverhalten_die_letzte_meldung_seit_dem_start_gilt(self):
+        """K-6c: Vom gespielten /proc bis zur Entscheidung. Es gilt die letzte Meldung des
+        Antriebs seit der Startzeile (ein Neuaufbau der RS485-Verbindung schreibt und meldet
+        wieder); was davor steht (ein früherer Lauf), zählt nicht."""
+        zweitausend = bestaetigt(2000, 400)
+        for nach, letztes, nicht_bestaetigt, bereit_soll in (
+                ((ANFAHR_ZEILE,), bestaetigt(), 0, True),
+                ((anfahr_zeile(2000), ANFAHR_ZEILE), bestaetigt(), 0, True),
+                ((ANFAHR_ZEILE, anfahr_zeile(2000)), zweitausend, 0, False),
+                ((anfahr_zeile(2000),), zweitausend, 0, False),
+                ((ANFAHR_FEHLER_ZEILE, ANFAHR_ZEILE), bestaetigt(), 1, True),
+                ((ANFAHR_ZEILE, ANFAHR_FEHLER_ZEILE), NICHT_BESTAETIGT, 1, False),
+                (('[INFO] [launch]: ok',), None, 0, False)):
+            with self.subTest(nach=nach):
+                self.start_mit_ausgabe('Start Raumfahrt MIT Antrieb\nPID 800 (ros2 launch).\n'
+                                       + ''.join(z + '\n' for z in nach))
+                protokoll = rp.glaetter_protokoll(self.proc)
+                self.assertEqual(protokoll['starts'][0]['anfahren'],
+                                 {'letztes': letztes, 'nicht_bestaetigt': nicht_bestaetigt})
+                b = gute_beobachtung(True)
+                b['glaetter_protokoll'] = protokoll
+                bereit, zeilen = rp.bewerte_zustand(b, True)
+                self.assertEqual(bereit, bereit_soll, zeilen[-1])
+                if not bereit_soll:
+                    self.assertIn('des Antriebs', zeilen[-1])
+                # ohne Antrieb (Leser der Radsensoren statt base_hardware): nie ein Grund
+                b = gute_beobachtung(False)
+                b['glaetter_protokoll'] = protokoll
+                self.assertEqual(rp.bewerte_zustand(b, False)[1][-1], 'BEREIT (ohne Antrieb)')
+        # vor der Startzeile: 100 ms eines früheren Laufs zählen nicht
+        self.start_mit_ausgabe(ANFAHR_ZEILE + '\nVOR DEM START: frei\nPID 800 (ros2 launch).\n'
+                               '[INFO] [launch]: ok\n')
+        protokoll = rp.glaetter_protokoll(self.proc)
+        self.assertEqual(protokoll['starts'][0]['anfahren'], rp._anfahren_leer())
+        b = gute_beobachtung(True)
+        b['glaetter_protokoll'] = protokoll
+        bereit, zeilen = rp.bewerte_zustand(b, True)
+        self.assertFalse(bereit)
+        self.assertIn('Anfahrverhalten des Antriebs nicht bestätigt (seit dem Start keine Zeile',
+                      zeilen[-1])
+        # 2000 ms und ein Fehlschlag eines früheren Laufs, 100 ms dieses Laufs: bereit
+        self.start_mit_ausgabe(anfahr_zeile(2000) + '\n' + ANFAHR_FEHLER_ZEILE
+                               + '\nPID 800 (ros2 launch).\n' + ANFAHR_ZEILE + '\n')
+        protokoll = rp.glaetter_protokoll(self.proc)
+        self.assertEqual(protokoll['starts'][0]['anfahren'], ANFAHREN_OK)
+        b['glaetter_protokoll'] = protokoll
+        self.assertEqual(rp.bewerte_zustand(b, True)[1][-1], 'BEREIT (mit Antrieb)')
 
 
 class TerminalUndAuftragTest(VorStartGrundlage):
@@ -4145,7 +4473,7 @@ class StartskriptTest(unittest.TestCase):
         self.assertEqual(zeilen[pid_zeile + 1], 'ros2 launch läuft')
         self.assertEqual(self.gestartet(), [
             f'launch {self.start} karte:={self.tmp / "karte.yaml"} antrieb:=false '
-            'stillstand_bestaetigt:=true'])
+            'stillstand_bestaetigt:=true hwt601_accel_ms:=100'])
         aufrufe = self.python_aufrufe()
         self.assertEqual(len(aufrufe), 2)                  # nie eine stille neueste Fassung
         self.assertTrue(aufrufe[0].endswith('karte_ansehen_pruefen.py wohnung/v1'))
@@ -4166,7 +4494,7 @@ class StartskriptTest(unittest.TestCase):
                       lauf.stdout)
         self.assertEqual(self.gestartet(), [
             f'launch {self.start} karte:={self.tmp / "karte.yaml"} antrieb:=true '
-            'stillstand_bestaetigt:=true'])
+            'stillstand_bestaetigt:=true hwt601_accel_ms:=100'])
         aufrufe = self.python_aufrufe()
         self.assertEqual(len(aufrufe), 2)                  # keine neueste Fassung gesucht
         self.assertTrue(aufrufe[0].endswith('karte_ansehen_pruefen.py wohnung/v1'))
@@ -4198,7 +4526,9 @@ class StartskriptTest(unittest.TestCase):
         Das echte Skript ersetzt sich durch das gespielte ros2 launch; dessen
         Ausgabe liest glaetter_protokoll über /proc/<pid>/fd/1. Ein früherer
         Lauf in derselben, angehängten Datei zählt nicht (Zeile „PID … (ros2
-        launch).“), eine --log-Datei leert das Skript beim Start.
+        launch).“), eine --log-Datei leert das Skript beim Start. Das gilt auch
+        für das Anfahrverhalten des Antriebs: 2000 ms aus dem früheren Lauf
+        zählen nicht, die Zeile dieses Laufs schon.
         """
         for mit_log, warnung in ((True, True), (True, False), (False, True), (False, False)):
             with self.subTest(mit_log=mit_log, warnung=warnung):
@@ -4206,12 +4536,14 @@ class StartskriptTest(unittest.TestCase):
                     (self.tmp / name).unlink(missing_ok=True)
                 start_txt = self.tmp / 'start.txt'
                 log = self.tmp / 'raumfahrt.log'
-                # früherer Lauf mit Warnung: in start.txt vor dieser Zeile, in log überschrieben
-                start_txt.write_text(HUMBLE_WARNUNG + '\nPID 1 (ros2 launch).\n')
-                log.write_text(HUMBLE_WARNUNG + '\n')
+                # früherer Lauf mit Warnung und 2000 ms: in start.txt vor dieser Zeile, in
+                # log überschrieben
+                frueher = HUMBLE_WARNUNG + '\n' + anfahr_zeile(2000) + '\n'
+                start_txt.write_text(frueher + 'PID 1 (ros2 launch).\n')
+                log.write_text(frueher)
                 umgebung = dict(self.umgebung, ROS2_WARTEN=str(self.tmp / 'ende'))
                 if warnung:
-                    umgebung['ROS2_AUSGABE'] = HUMBLE_WARNUNG
+                    umgebung['ROS2_AUSGABE'] = HUMBLE_WARNUNG + '\n' + ANFAHR_ZEILE
                 argumente = ['--steht-still', '--fassung', 'wohnung/v1']
                 if mit_log:
                     argumente += ['--log', str(log)]
@@ -4232,7 +4564,9 @@ class StartskriptTest(unittest.TestCase):
                         'pid': str(lauf.pid), 'datei': str(log if mit_log else start_txt),
                         'uebernommen': [rp.GLAETTER_UEBERNOMMEN[1]] if warnung else [],
                         'abgelehnt': [], 'wiederfinden': rp._wiederfinden_leer(),
-                        'costmap_wartet': False, 'fehler': None}], protokoll)
+                        'costmap_wartet': False,
+                        'anfahren': ANFAHREN_OK if warnung else rp._anfahren_leer(),
+                        'fehler': None}], protokoll)
                 finally:
                     (self.tmp / 'ende').touch()
                     self.assertEqual(lauf.wait(timeout=30), 0)
@@ -4268,10 +4602,39 @@ class StartskriptTest(unittest.TestCase):
         self.assertEqual(len(self.gestartet()), 2)
         for zeile, antrieb in zip(self.gestartet(), ('false', 'true')):
             self.assertNotIn('zusatz', zeile)
-            # genau drei Argumente: Karte, Antrieb, Stillstand
+            # genau vier Argumente: Karte, Antrieb, Stillstand, Anfahrzeit 100 ms (AT-2)
             self.assertEqual(zeile.split()[2:], [f'karte:={self.tmp / "karte.yaml"}',
                                                  f'antrieb:={antrieb}',
-                                                 'stillstand_bestaetigt:=true'])
+                                                 'stillstand_bestaetigt:=true',
+                                                 'hwt601_accel_ms:=100'])
+
+    def test_anfahrzeit_100_ms_in_beiden_exec_zeilen(self):
+        """K-6c: start_raumfahrt.sh gibt immer hwt601_accel_ms:=100 weiter, mit und ohne --log
+        (raumfahrt.launch.py hat als Vorgabe noch 2000: der Antrieb folgte Nav2 nur zu 11–22 %,
+        AT-1b; am 10.12.2026 kroch Amadeus so)."""
+        text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
+        befehle = [z.strip() for z in text.replace('\\\n', ' ').splitlines()
+                   if z.strip().startswith('exec ')]
+        self.assertEqual(len(befehle), 2, befehle)                # mit und ohne --log
+        for befehl in befehle:
+            with self.subTest(befehl=befehl):
+                self.assertTrue(befehl.startswith('exec ros2 launch "$START" '), befehl)
+                self.assertEqual(befehl.split().count('hwt601_accel_ms:=100'), 1, befehl)
+                self.assertEqual(befehl.count('hwt601_accel_ms'), 1, befehl)
+        self.assertIn('> "$LOG" 2>&1', befehle[0])
+        # so gestartet: mit und ohne --log, mit und ohne Antrieb
+        log = self.tmp / 'raumfahrt.log'
+        for mit_log in (False, True):
+            for antrieb in ((), ('--antrieb',)):
+                with self.subTest(mit_log=mit_log, antrieb=antrieb):
+                    (self.tmp / 'gestartet').unlink(missing_ok=True)
+                    lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *antrieb,
+                                       *(('--log', str(log)) if mit_log else ()))
+                    self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+                    self.assertEqual(self.gestartet(), [
+                        f'launch {self.start} karte:={self.tmp / "karte.yaml"} '
+                        f'antrieb:={"true" if antrieb else "false"} stillstand_bestaetigt:=true '
+                        'hwt601_accel_ms:=100'])
 
     def test_vorpruefung_oder_karte_nicht_frei_startet_nichts(self):
         lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', VOR_START_RC='2')
@@ -4358,7 +4721,7 @@ class StartskriptTest(unittest.TestCase):
         lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', KARTE_AUSGABE=ausgabe)
         self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
         self.assertEqual(self.gestartet(), [f'launch {self.start} karte:={karte} antrieb:=false '
-                                            'stillstand_bestaetigt:=true'])
+                                            'stillstand_bestaetigt:=true hwt601_accel_ms:=100'])
 
     def test_kartenpruefung_fehlt_oder_bricht_ab(self):
         """Dritte Gegenprüfung: python3 („can't open file“ 2, Absturz 1) hieß nicht frei bzw.
@@ -4603,7 +4966,12 @@ def protokoll(text):
         f.write(text + '\n')
 
 if antrieb:
-    neu('base_hardware').create_subscription(Twist, '/cmd_vel', nichts, 10)
+    basis = neu('base_hardware')
+    basis.create_subscription(Twist, '/cmd_vel', nichts, 10)
+    # wie base_hardware (_write_ramps) nach dem Aufbau der RS485-Verbindung; die Anfahrzeit
+    # aus d['anfahren_ms'] (start_raumfahrt.sh: 100, Vorgabe der Startdatei: 2000)
+    basis.get_logger().info(f'Anfahrverhalten bestaetigt: Beschleunigen {d["anfahren_ms"]} ms, '
+                            'Bremsen 400 ms, Startdrehzahl 5 rpm.')
 else:
     neu('hwt601_encoder_shadow_reader')
 periodisch(neu('hwt601_mapping_ekf'), Odometry, '/odom', Odometry, 30)
@@ -4895,7 +5263,7 @@ class MitRosTest(unittest.TestCase):
 
     def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False,
                         schalter=None, glaetter=None, wiederfinden=True, nav2=None,
-                        ausgabe=(), simzeit=()):
+                        ausgabe=(), simzeit=(), anfahren_ms=100):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
@@ -4916,7 +5284,9 @@ class MitRosTest(unittest.TestCase):
                  # alle zur Laufzeit änderbaren Werte des Glätters, Vorgabe wie im Produkt
                  'glaetter': dict(GLAETTER_PRODUKT, **(glaetter or {})),
                  'wiederfinden': wiederfinden, 'nav2': dict(nav2 or {}),
-                 'ausgabe': list(ausgabe), 'simzeit': list(simzeit)}
+                 'ausgabe': list(ausgabe), 'simzeit': list(simzeit),
+                 # mit Antrieb meldet der gespielte base_hardware diese Anfahrzeit
+                 'anfahren_ms': anfahren_ms}
         datei = self.tmp / f'daten_{time.monotonic_ns()}.json'
         datei.write_text(json.dumps(daten), encoding='utf-8')
         # Für /proc wie der echte Start: „…/ros2 launch …/raumfahrt.launch.py“, die
@@ -4938,6 +5308,13 @@ class MitRosTest(unittest.TestCase):
                 self.fail('gespielter Start endete: ' + protokoll.read_text()[-2000:])
             time.sleep(0.05)
         self.assertTrue(bereit.exists(), protokoll.read_text()[-2000:])
+        if antrieb:            # die Meldung des Antriebs steht in der Ausgabe des Starts
+            ende = time.monotonic() + 10
+            while (rp.ANFAHREN_MARKE not in protokoll.read_text(errors='replace')
+                   and time.monotonic() < ende):
+                time.sleep(0.05)
+            self.assertIn(f'{rp.ANFAHREN_MARKE}: Beschleunigen {anfahren_ms} ms',
+                          protokoll.read_text(errors='replace'))
         time.sleep(1.0)
 
     def stoppe_gespielt(self):
@@ -4961,6 +5338,8 @@ class MitRosTest(unittest.TestCase):
         self.assertIn('Raumfahrt möglich nach: Labor', zeilen)
         self.assertIn('Laserpunkte im Haltebereich: 0 (der Monitor hält ab 4)', zeilen)
         self.assertIn('Startplatz: Freiraum auf der Karte 1,63 m – genug', zeilen)
+        self.assertIn('Anfahrverhalten des Antriebs: ohne Antrieb nicht geprüft (base_hardware '
+                      'läuft nicht)', zeilen)
         self.assertNotIn('Bindung angestoßen', lauf.stdout)        # schon gebunden
         self.assertEqual(self.befehle(), [])
         # Raten nur im Sammelfenster (amcl antwortet erst nach 1 s; /odom mit 30 je s)
@@ -5055,6 +5434,8 @@ class MitRosTest(unittest.TestCase):
                          lauf.stdout + lauf.stderr)
         self.assertIn(f'Ausgabe des Starts ({self.protokoll}): seit dem Start keine abgelehnte '
                       'Änderung am Glätter', lauf.stdout)
+        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 400 ms – wie '
+                      'für Raumfahrten vorgesehen', lauf.stdout.splitlines())
         lesen = self.starte_kind('param_get')
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
         self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (mit Antrieb)',
@@ -5164,6 +5545,21 @@ class MitRosTest(unittest.TestCase):
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')
         self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (mit Antrieb)',
                          lauf.stdout + lauf.stderr)
+        self.stoppe_gespielt()
+
+    def test_anfahrzeit_des_antriebs_live(self):
+        """K-6c live: Der gespielte base_hardware meldet in der Ausgabe des Starts
+        „Beschleunigen 2000 ms“ (ein Start ohne hwt601_accel_ms:=100, wie am 10.12.2026):
+        NICHT BEREIT mit Antrieb, auch ohne verlangten Modus; alles andere ist bereit."""
+        self.starte_gespielt(antrieb=True, anfahren_ms=2000)
+        for argumente in (('--antrieb',), ()):
+            with self.subTest(argumente=argumente):
+                lauf = self.werkzeug('--zustand', '--timeout', '1.5', *argumente)
+                zeilen = lauf.stdout.splitlines()
+                self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+                self.assertEqual(zeilen[-1], 'NICHT BEREIT: ' + AnfahrverhaltenTest.GRUND_2000,
+                                 lauf.stdout + lauf.stderr)
+                self.assertIn(AnfahrverhaltenTest.ZEILE_2000, zeilen)
         self.stoppe_gespielt()
 
     def test_wiederfinden_abgelehnt_und_simulationszeit_live(self):

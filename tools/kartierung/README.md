@@ -621,6 +621,16 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Argumente an; Argumente der eingebundenen Dateien (etwa die Montage des
   Lasers) lehnt sie ab. Der Kern bricht ab, wenn Fahrtor oder
   `mission_manager` älter sind als K-6b.
+- **Anfahrzeit 100 ms (seit K-6c, 10.12.2026):** `start_raumfahrt.sh` gibt
+  immer `hwt601_accel_ms:=100` weiter (die Startdatei hat als Vorgabe noch
+  2000 ms; ohne Antrieb bleibt der Wert ungenutzt). Der ESS23-RS verteilt
+  jede Sollwertänderung auf seine Anfahrzeit: Mit 2000 ms folgt er den
+  20-Hz-Rampen von Nav2 nur zu 11–22 % (AT-1b), mit 100 ms zu 96–103 %
+  (AT-2). Die erste Raumfahrt mit Antrieb (K-6c) lief ohne das Argument und
+  kroch (1,79 m in 169 s, Drehungen etwa viermal langsamer als befohlen).
+  Eine Rampe statt zwei (Entscheidung vom 15.11.2026): Nav2 (Glätter) fährt
+  sanft an und bremst, der Antrieb folgt direkt. Bremsen bleibt 400 ms
+  (`base_hardware_params.yaml`).
 - **Immer `nohup env --default-signal=INT …`:** Ein Start, der SIGINT
   ignoriert (etwa `nohup … &` aus einem Skript ohne Terminal), ließe sich mit
   genau einem SIGINT nicht beenden; das Skript bricht dann ganz oben ab
@@ -649,6 +659,22 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Änderung am Glätter zeigt (übernächster Punkt). Ohne Antrieb sind unbekannte
   Knoten und eine nicht lesbare Ausgabe des Starts nur ein Hinweis, mit
   Antrieb ein Grund. Es gibt keine Koordinaten aus.
+- **Anfahrverhalten des Antriebs** (`--zustand` mit Antrieb, also mit
+  `--antrieb` oder wenn `base_hardware` im Netz ist): Die letzte Zeile
+  „Anfahrverhalten bestaetigt: Beschleunigen N ms, Bremsen M ms, …“ von
+  `base_hardware` in der Ausgabe des Starts (seit der Zeile „PID … (ros2
+  launch).“, gelesen wie beim Glätter) muss N = 100 und M höchstens 400
+  nennen; dann steht in der Ausgabe „Anfahrverhalten des Antriebs:
+  Beschleunigen 100 ms, Bremsen 400 ms – wie für Raumfahrten vorgesehen“.
+  Sonst NICHT BEREIT, etwa „Anfahrzeit des Antriebs 2000 ms statt 100 ms –
+  der Antrieb folgt Nav2 dann nur zu 11–22 % (AT-1b); Start mit einem SIGINT
+  beenden und mit start_raumfahrt.sh neu starten“. Ebenso ohne diese Zeile
+  („Anfahrverhalten des Antriebs nicht bestätigt …“; `base_hardware` startet
+  24 s nach dem Start), wenn zuletzt „Anfahrparameter Motor …, Reg …
+  nicht bestaetigt“ kam, oder wenn die Ausgabe nicht lesbar ist. Ein
+  Fehlschlag, nach dem beim Neuaufbau der Verbindung doch bestätigt wurde,
+  steht nur in der Zeile. Ohne Antrieb nur die Zeile „ohne Antrieb nicht
+  geprüft“, nie ein Grund.
 - **Wiederfinden nicht bestätigt:** Dann steht dieser Grund in NICHT BEREIT
   an erster Stelle, mit der Ursache aus der Ausgabe des Starts (seit der
   Zeile „PID … (ros2 launch).“, gelesen wie beim Glätter; laufen zwei
