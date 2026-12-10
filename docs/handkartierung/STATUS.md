@@ -20,6 +20,11 @@ Jetson auf `6e77a0b`, mit Antrieb, Freigabe „freigegeben und bereit“):
   oben), das Wiederfinden und die Grenze 1,15, und die Regel „60 cm frei
   rund ums Fahrziel“ – er schlägt 20 cm vor. Antwort und Vorschlag im Chat;
   seine Entscheidung zur Fahrziel-Regel ist offen.
+- **Anfahrzeit 100 ms eingespielt** (`3a58f16`, nur Werkzeuge, kein Build):
+  `start_raumfahrt.sh` gibt `hwt601_accel_ms:=100` weiter; mit Antrieb
+  verlangt `raumfahrt_pruefen.py --zustand` die Zeile „Anfahrverhalten
+  bestaetigt: Beschleunigen 100 ms, Bremsen 400 ms“ des Antriebs.
+  K-6b-Testsatz: 686 bestanden, 11 übersprungen.
 
 **09.12.2026: Auftrag K-6c festgehalten – erste Raumfahrt mit Antrieb im
 Labor** ([AUFTRAG.md](AUFTRAG.md); wartet auf Übergabe und die Antwort
@@ -625,8 +630,9 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Anfahrzeit 100 ms für Raumfahrten einspielen (Startskript und Prüfung je
-Start, kein Build) und danach Auftrag K-6c2 schreiben: Raumfahrt im Labor
-mit 100 ms, Tempo messen und NOT-AUS aus voller Fahrt. Parallel nur in der
+Auftrag K-6c2 schreiben: Raumfahrt im Labor mit 100 ms Anfahrzeit
+(eingespielt in `3a58f16`: Startskript gibt `hwt601_accel_ms:=100` weiter,
+`--zustand` prüft die Bestätigung des Antriebs je Start), Tempo messen und
+NOT-AUS aus voller Fahrt. Parallel nur in der
 Simulation (MASTERPLAN §9): das gemessene Antriebsmodell übernehmen, dann
 die Fahrt durch die 66-cm-Tür nachbessern.
