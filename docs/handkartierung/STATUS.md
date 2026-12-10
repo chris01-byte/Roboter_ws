@@ -12,7 +12,9 @@ ohne Berührung, aber vor der Garderobe im Flur stehen geblieben**
   später „Controller patience exceeded“, Mission fehlgeschlagen. Danach 166
   Laserpunkte im Haltebereich, 137 in der eigenen Kontur, 0,33 m frei:
   Hängende Jacken auf Laserhöhe reichen bis an das Gehäuse. Keine
-  Rückfahrt.
+  Rückfahrt. Warum er darauf zufuhr: Nav2 plant nur auf der gespeicherten
+  Karte; neue Hindernisse sieht nur der Laser live, der hält davor an,
+  einen Umweg plant er nie (Grenze im Kopf von `nav2_raumfahrt.yaml`).
 - **Halt aus voller Fahrt weiter nicht gemessen:** Bremstest ausgelassen
   (Entscheidung Christopher in Lauf 3); in Lauf 2 beendete Christophers
   NOT-AUS eine Laborfahrt nach 6 s („Not aus getestet und bestanden“),

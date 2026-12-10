@@ -50,6 +50,19 @@ dann zurück) zweimal durch Fahrten ohne Bitte unterbrochen wurde:
 - **Halt aus voller Fahrt nicht gemessen:** Der NOT-AUS beendete in Lauf 2
   eine laufende Fahrt mit Antrieb (Christophers Beobachtung), Nachlauf und
   Tempo fehlen.
+- **Warum er auf die Jacken zufuhr** (nachgelesen in `nav2_raumfahrt.yaml`
+  und `navigate_to_pose_no_recovery.xml`): Den Weg plant Nav2 nur auf der
+  gespeicherten Karte vom 07.12.2026 (globale Kostenkarte: `static_layer`
+  und Polsterung, kein Laser). Was dort an der Garderobe frei war, gilt dem
+  Planer als frei, auch wenn heute Jacken hineinhängen; er plant jede
+  Sekunde neu, aber immer gegen dieselbe Karte. Die Jacken sieht nur der
+  Laser live: in der lokalen Kostenkarte (der Regler bremst davor) und im
+  Kollisionsmonitor (StopVorne). Ein Umweg wird so nie geplant, und der
+  Baum ohne Recovery bricht ab, sobald der Regler 1,5 s lang nicht
+  weiterkommt („Controller patience exceeded“). Diese Grenze steht im Kopf
+  von `nav2_raumfahrt.yaml`. Ob die Jacken beim Kartieren anders hingen oder
+  die Karte sie nur zum Teil enthält, zeigt erst ein Blick auf die Karte an
+  der Garderobe.
 - **Garderobe:** Hängende Jacken auf Laserhöhe engen den Flur ein; Amadeus
   blieb davor stehen. Die 137 Punkte in der eigenen Kontur danach zeigen
   Gegenstände auf Laserhöhe dicht an oder über dem Gehäuse (vermutlich die
