@@ -428,6 +428,16 @@ def test_lage_in_belegter_zelle_oder_ausserhalb_der_karte_widerlegt():
     assert 'belegten Kartenzelle' in ergebnis.reason
     draussen = pc.check_pose(scorer, (-1.0, 2.0, 0.0), punkte, **GRENZEN)
     assert draussen.verdict == 'refuted' and 'ausserhalb' in draussen.reason
+    # Befund 5 der Gegenpruefung: auch bei zu wenigen Punkten (Sicht
+    # verdeckt) widerlegt, nicht "nicht pruefbar"; dafuer braucht es keinen Scan.
+    for wenig in (punkte[:399], punkte[:0]):
+        wand = pc.check_pose(scorer, in_der_wand, wenig, **GRENZEN)
+        assert (wand.verdict, wand.path) == ('refuted', 'none'), wand.reason
+        assert 'belegten Kartenzelle' in wand.reason
+        aussen = pc.check_pose(scorer, (-1.0, 2.0, 0.0), wenig, **GRENZEN)
+        assert aussen.verdict == 'refuted' and 'ausserhalb' in aussen.reason
+    # An einer freien Lage bleiben zu wenige Punkte "nicht pruefbar".
+    assert pc.check_pose(scorer, lage, punkte[:399], **GRENZEN).verdict == 'occluded'
     # Die beste Lage im Fenster liegt nie in einer belegten Zelle.
     nah = (0.62, 2.2, 0.0)                    # 12 cm vor der Aussenwand
     best, _, _ = pc.best_pose_in_window(

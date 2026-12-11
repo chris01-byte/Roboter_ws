@@ -15,9 +15,9 @@ global_scan_localizer, localization_guard). Kein eigener Schwellwert:
 
 Stufen je Probe:
 
-1. weniger gueltige Punkte als der Start verlangt: ``occluded``;
-2. Lage in einer belegten Zelle oder ausserhalb der Karte: ``refuted``
-   (Amadeus kann dort nicht stehen; Entscheidung 3.12 c);
+1. Lage in einer belegten Zelle oder ausserhalb der Karte: ``refuted``
+   (Amadeus kann dort nicht stehen; Entscheidung 3.12 c), auch ohne Scan;
+2. weniger gueltige Punkte als der Start verlangt: ``occluded``;
 3. direkt: an der Lage Score und Wandtrefferquote des Starts ueber alle
    Strahlen: ``confirmed``;
 4. Fenster um die Lage bis zur Toleranz des Starts (0,30 m, 12 Grad), eine
@@ -415,10 +415,10 @@ def check_pose(scorer: MapScorer, pose: Pose2D, laser_points: np.ndarray, *,
         values.update(fields)
         return PoseCheck(**values)
 
-    if valid < minimum_scan_points:
-        return result('occluded', 'none', (
-            f'Nur {valid} gueltige Scanpunkte; mindestens '
-            f'{minimum_scan_points} erforderlich'))
+    # Zuerst die Lage selbst: Dafuer braucht es keinen Scan (Entscheidung
+    # 3.12 c). Sonst hiesse eine Lage in der Wand bei verdeckter Sicht nur
+    # "nicht pruefbar", und Stufe b suchte nie neu (Befund 5 der
+    # Gegenpruefung).
     _, _, inside = scorer.world_to_grid_arrays(
         np.asarray([pose[0]]), np.asarray([pose[1]]))
     if not inside[0]:
@@ -427,6 +427,10 @@ def check_pose(scorer: MapScorer, pose: Pose2D, laser_points: np.ndarray, *,
         return result('refuted', 'none', (
             'Lage liegt in einer belegten Kartenzelle; dort kann Amadeus '
             'nicht stehen'))
+    if valid < minimum_scan_points:
+        return result('occluded', 'none', (
+            f'Nur {valid} gueltige Scanpunkte; mindestens '
+            f'{minimum_scan_points} erforderlich'))
 
     endpoints = transform_points(
         select_evenly(points, REFINE_RAYS), laser[0], laser[1],
