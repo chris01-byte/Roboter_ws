@@ -1203,11 +1203,17 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     `localization_contract.PoseCheckHold` aus diesem Stand, genau wie der
     Lokalisierer mit `continuous_pose_check` (Vorgaben gleich, ein Test
     vergleicht sie mit `global_scan_localizer.py`): alle 0,5 s (Zeit des
-    Empfangs) der jüngste Scan (höchstens 0,75 s alt, neuer Stempel), die
-    jüngste empfangene map->odom (nie interpoliert; Stempel höchstens
-    1,5 s neben der Zeit) und die jüngste `/amcl_pose` mit der Odometrie
-    zu ihrem Stempel; eine Probe nur, wenn map->odom zu dieser Pose gehört
-    (`pose_basis_agrees`), sonst „ausgesetzt“ mit Grund. Grenzen des
+    Empfangs) die jüngste empfangene map->odom (nie interpoliert; Stempel
+    höchstens 1,5 s neben der Zeit) und die jüngste `/amcl_pose` mit der
+    Odometrie zu ihrem Stempel; eine Probe nur, wenn map->odom zu dieser
+    Pose gehört (`pose_basis_agrees`), sonst „ausgesetzt“ mit Grund; dann
+    der jüngste Scan oder, fehlt die Odometrie zu seinem Stempel, der
+    vorige (je höchstens 0,75 s alt, Stempel größer als der zuletzt
+    geprüfte). Odometrie nur, wie tf2 sie zur Taktzeit hätte (Abtastwerte
+    bis zur Taktzeit, Empfang ≈ Stempel, nie aus der Zukunft), Karte mit
+    der Gier ihres Ursprungs. Ein Test spielt dieselben Eingänge in den
+    Lokalisierer und in die Nachrechnung und verlangt je Takt dasselbe
+    Urteil. Grenzen des
     Starts 0,85 / 85 % / 400 Punkte, Toleranz 0,30 m / 12°. Je Fahrt und
     Pause: Urteile (bestätigt, davon direkt, gestützt, nicht prüfbar,
     widerlegt, ausgesetzt), die Halteregel (frei, gesperrt nach Art,

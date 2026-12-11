@@ -2034,6 +2034,227 @@ class LagepruefungNachrechnungTest(unittest.TestCase):
         self.assertTrue(p[-1]['frei'])
 
 
+def _verknuepfen(a, b):
+    c, s = math.cos(a[2]), math.sin(a[2])
+    return (a[0] + c * b[0] - s * b[1], a[1] + s * b[0] + c * b[1],
+            math.atan2(math.sin(a[2] + b[2]), math.cos(a[2] + b[2])))
+
+
+def _umkehren(a):
+    c, s = math.cos(a[2]), math.sin(a[2])
+    return (-(c * a[0] + s * a[1]), s * a[0] - c * a[1], -a[2])
+
+
+class KnotenGegenNachrechnungTest(unittest.TestCase):
+    """Befund 6 der Gegenprüfung: der Lokalisierer (seine echten Methoden, ohne
+    rclpy.init) und die Nachrechnung an denselben gespielten Eingängen. Karte
+    mit gedrehtem Ursprung, map->odom wie AMCL 1 s vorausdatiert, Odometrie
+    teils dichter, teils gröber als die Scans (dann fehlt TF zum jüngsten Scan
+    und der vorige gilt), eine Scanpause, eine Korrektur von AMCL, deren
+    map->odom später kommt als die Pose, dann Versetzen. Je Takt gleiches
+    Urteil, gleicher Weg, gleicher Scanstempel, gleicher Grund."""
+
+    T0 = 100.0
+    GIER_URSPRUNG = 0.3
+    LAGE_GITTER = (2.1, 2.1, 0.0)        # base_link im Rahmen des Kartenfelds
+    LASER = (0.245, 0.0, math.pi / 2)
+    M1 = (0.4, -0.2, 0.25)               # map->odom vor und nach der Korrektur
+    M2 = (0.45, -0.2, 0.25)
+
+    @staticmethod
+    def _ns(sekunden):
+        return int(round(sekunden * 1e9))
+
+    def _eingaenge(self):
+        """Ereignisse (Empfang, Art, Daten) in der Zeit der Zeitstempel."""
+        T0 = self.T0
+        ursprung = (0.0, 0.0, self.GIER_URSPRUNG)
+        lage = _verknuepfen(ursprung, self.LAGE_GITTER)          # base_link in map
+        odom = _verknuepfen(_umkehren(self.M1), lage)            # konstant, steht
+        ereignisse = []
+        # Odometrie: bis 6 s alle 0,02 s, danach alle 0,1 s (gröber als die Scans)
+        stempel = [k * 0.02 for k in range(300)] + [6.0 + k * 0.1 for k in range(61)]
+        for s in stempel:
+            ereignisse.append((T0 + s, 'odom', (T0 + s, odom)))
+        # map->odom alle 0,1 s, 1,0 s vorausdatiert; M2 erst ab 5,6 s
+        for k in range(121):
+            t = T0 + 0.005 + 0.1 * k
+            ereignisse.append((t, 'mo', (t + 1.0, self.M1 if t < T0 + 5.6 else self.M2)))
+        # AMCL-Pose alle 0,5 s (Empfang 0,011 s nach dem Stempel); ab 5,0 s aus M2
+        for k in range(24):
+            s = T0 + 0.46 + 0.5 * k
+            m = self.M1 if s < T0 + 5.0 else self.M2
+            ereignisse.append((s + 0.011, 'amcl', (s, _verknuepfen(m, odom))))
+        # Scans alle 0,1 s (Empfang 0,02 s nach dem Stempel); Pause 2,6 bis 3,1 s;
+        # ab 9,0 s steht Amadeus 0,45/0,30 m woanders (versetzt, Odometrie still)
+        for k in range(118):
+            s = 0.05 + 0.1 * k
+            if 2.6 <= s < 3.1:
+                continue
+            x, y, g = self.LAGE_GITTER
+            if s >= 9.0:
+                x, y = x + 0.45, y + 0.30
+            a, r = strahlen_welt(raum(), (x + self.LASER[0], y, g + self.LASER[2]))
+            r32 = np.asarray(r, dtype=np.float32)
+            ereignisse.append((T0 + s + 0.02, 'scan', (T0 + s, a, r32)))
+        ereignisse.sort(key=lambda e: e[0])
+        return ereignisse
+
+    def _karte(self):
+        from nav_msgs.msg import OccupancyGrid
+        feld = raum()
+        m = OccupancyGrid()
+        m.header.frame_id = 'map'
+        m.info.width, m.info.height = feld.shape[1], feld.shape[0]
+        m.info.resolution = 0.03
+        m.info.origin.orientation.z = math.sin(self.GIER_URSPRUNG / 2)
+        m.info.origin.orientation.w = math.cos(self.GIER_URSPRUNG / 2)
+        m.data = [int(v) for v in feld.ravel()]
+        return m
+
+    def _tf(self, eltern, kind, stempel, lage):
+        from geometry_msgs.msg import TransformStamped
+        tr = TransformStamped()
+        tr.header.frame_id, tr.child_frame_id = eltern, kind
+        ns = self._ns(stempel)
+        tr.header.stamp.sec, tr.header.stamp.nanosec = ns // 10 ** 9, ns % 10 ** 9
+        tr.transform.translation.x, tr.transform.translation.y = lage[0], lage[1]
+        tr.transform.rotation.z = math.sin(lage[2] / 2)
+        tr.transform.rotation.w = math.cos(lage[2] / 2)
+        return tr
+
+    def _knoten(self, karte):
+        from types import SimpleNamespace
+        from robot_navigation import global_scan_localizer as gsl
+        from tf2_ros import Buffer
+        k = gsl.GlobalScanLocalizer.__new__(gsl.GlobalScanLocalizer)
+        k._continuous_pose_check = True
+        k._scan_message = k._scan_received = k._previous_scan = None
+        k._map_message = karte
+        k._pose_check_scorer = k._pose_check_scorer_map = None
+        k._target = ('f' * 64, 1, '1' * 32)
+        k._accepted_payload = {'state': 'accepted'}
+        k._scan_timeout = rm.LP_SCAN_ALTER_S
+        k._minimum_score = rm.VOLLSCAN_GRENZEN['minimum_score']
+        k._minimum_endpoint_ratio = rm.VOLLSCAN_GRENZEN['minimum_endpoint_ratio']
+        k._minimum_scan_points = rm.VOLLSCAN_PUNKTE
+        k._pose_check_tolerance = rm.LP_TOLERANZ_M
+        k._pose_check_tolerance_yaw = math.radians(rm.LP_TOLERANZ_GRAD)
+        k._pose_check_tf_timeout = rm.LP_TF_ALTER_S
+        k._tf_buffer = Buffer()
+        k._tf_buffer.set_transform_static(
+            self._tf('base_link', 'laser_frame', 0.0, self.LASER), 'test')
+        k._reset_pose_check()
+        k.proben = []
+        k._pose_check_publisher = SimpleNamespace(
+            publish=lambda m: k.proben.append(json.loads(m.data)))
+        return k, gsl
+
+    def test_gleiche_urteile_an_denselben_eingaengen(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from geometry_msgs.msg import PoseWithCovarianceStamped
+        from sensor_msgs.msg import LaserScan
+        b = rm.bausteine()
+        karte_msg = self._karte()
+        ereignisse = self._eingaenge()
+        # --- Nachrechnung -----------------------------------------------------
+        tf = rm.TfBaum()
+        tf.statisch_setzen('base_link', 'laser_frame', *self.LASER)
+        odom_t = []
+        for _, art, daten in ereignisse:
+            if art == 'odom':
+                tf.dynamisch_dazu('odom', 'base_link', daten[0], *daten[1])
+                odom_t.append(daten[0])
+        tf.fertig()
+        mo = [(t, d[0]) + tuple(d[1]) for t, art, d in ereignisse if art == 'mo']
+        amcl = [(t, d[0]) + tuple(d[1]) for t, art, d in ereignisse if art == 'amcl']
+        lp = rm.LagepruefungNachrechnung(
+            b, rm.Gitter.aus_nachricht(karte_msg), tf, mo, amcl, np.asarray(odom_t),
+            np.zeros(len(odom_t)), {'laser_frame': self.LASER})
+        self.assertAlmostEqual(lp.scorer.origin_yaw, self.GIER_URSPRUNG)
+        for t, art, (ts, a, r) in (e for e in ereignisse if e[1] == 'scan'):
+            lp.scan(t, ts, 'laser_frame', rm.scan_lokal(a[0], a[1] - a[0], r.astype(np.float64),
+                                                        0.05, 25.0, bis_m=math.inf))
+        ende = self.T0 + 11.9
+        nachgerechnet = lp.fertig(ende)
+        takte = [p['t'] for p in nachgerechnet]
+        # --- Lokalisierer an denselben Eingängen, je Takt dieselbe Sicht -----
+        knoten, gsl = self._knoten(karte_msg)
+        uhr = {'jetzt': 0.0}
+        zeit = SimpleNamespace(monotonic=lambda: uhr['jetzt'], time=lambda: 0.0)
+        knoten.get_clock = lambda: SimpleNamespace(
+            now=lambda: SimpleNamespace(nanoseconds=self._ns(uhr['jetzt'])))
+        i = 0
+        with mock.patch.object(gsl, 'time', zeit):
+            for takt in takte:
+                # sichtbar ist, was bis zum Takt empfangen wurde (wie in der Nachrechnung)
+                while i < len(ereignisse) and not takt < ereignisse[i][0]:
+                    t, art, daten = ereignisse[i]
+                    uhr['jetzt'] = t
+                    if art == 'odom':
+                        knoten._tf_buffer.set_transform(
+                            self._tf('odom', 'base_link', *daten), 'test')
+                    elif art == 'mo':
+                        knoten._tf_buffer.set_transform(self._tf('map', 'odom', *daten), 'test')
+                    elif art == 'amcl':
+                        m = PoseWithCovarianceStamped()
+                        m.header.frame_id = 'map'
+                        ns = self._ns(daten[0])
+                        m.header.stamp.sec, m.header.stamp.nanosec = ns // 10 ** 9, ns % 10 ** 9
+                        m.pose.pose.position.x, m.pose.pose.position.y = daten[1][:2]
+                        m.pose.pose.orientation.z = math.sin(daten[1][2] / 2)
+                        m.pose.pose.orientation.w = math.cos(daten[1][2] / 2)
+                        knoten._on_amcl_pose(m)
+                    else:
+                        ts, a, r = daten
+                        m = LaserScan()
+                        m.header.frame_id = 'laser_frame'
+                        ns = self._ns(ts)
+                        m.header.stamp.sec, m.header.stamp.nanosec = ns // 10 ** 9, ns % 10 ** 9
+                        m.angle_min, m.angle_increment = float(a[0]), float(a[1] - a[0])
+                        m.range_min, m.range_max = 0.05, 25.0
+                        m.ranges = r.tolist()
+                        knoten._on_scan(m)
+                    i += 1
+                uhr['jetzt'] = takt
+                knoten._pose_check_tick()
+        self.assertEqual(len(knoten.proben), len(nachgerechnet))
+
+        def ascii(text):
+            return (text.replace('ü', 'ue').replace('ö', 'oe').replace('ä', 'ae')
+                    .replace('ß', 'ss'))
+        gesehen = set()
+        for k, p in zip(knoten.proben, nachgerechnet):
+            wo = round(p['t'] - self.T0, 2)
+            self.assertEqual(k['verdict'], p['urteil'], (wo, k.get('reason'), p['grund']))
+            stempel = k.get('scan_stamp')
+            if p['scan_t'] is None:
+                self.assertIsNone(stempel, wo)
+            else:
+                self.assertAlmostEqual(stempel['sec'] + stempel['nanosec'] * 1e-9,
+                                       p['scan_t'], places=6, msg=wo)
+            if p['urteil'] == 'skipped':
+                self.assertTrue(k['reason'].startswith(ascii(p['grund'])),
+                                (wo, k['reason'], p['grund']))
+                gesehen.add(ascii(p['grund']))
+            else:
+                self.assertEqual(k['path'], p['weg'], wo)
+                self.assertEqual(k['reason'], p['grund'], wo)
+                gesehen.add(p['urteil'])
+        # Der Ablauf hat die Fälle des Befunds wirklich durchlaufen.
+        for fall in ('confirmed', 'refuted', 'Kein neuer Scan seit der letzten Pruefung',
+                     'map->odom gehoert nicht zur juengsten AMCL-Pose'):
+            self.assertIn(fall, gesehen)
+        neuester = {}
+        for _, art, d in ereignisse:
+            if art == 'scan':
+                neuester[d[0]] = d[0]
+        vorige = [p for p in nachgerechnet if p['scan_t'] is not None
+                  and any(p['scan_t'] < s <= p['t'] - 0.02 + 1e-9 for s in neuester)]
+        self.assertTrue(vorige, 'kein Takt mit dem vorigen Scan')
+
+
 class LagepruefungAbschnittTest(unittest.TestCase):
     def proben(self):
         aus = []

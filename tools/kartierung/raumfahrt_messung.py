@@ -264,18 +264,25 @@ class TfBaum:
 # --- Karten ------------------------------------------------------------------
 
 class Gitter:
-    """OccupancyGrid als Feld (ohne Drehung des Ursprungs, wie Nav2)."""
+    """OccupancyGrid als Feld (ohne Drehung des Ursprungs, wie Nav2).
 
-    def __init__(self, breite, hoehe, aufloesung, ox, oy, daten):
+    ``gier``: Gier des Kartenursprungs, nur für die Nachrechnung der
+    Lageprüfung (MapScorer rechnet wie der Lokalisierer mit ihr); alle
+    übrigen Auswertungen lassen sie weg wie Nav2.
+    """
+
+    def __init__(self, breite, hoehe, aufloesung, ox, oy, daten, gier=0.0):
         self.breite, self.hoehe = int(breite), int(hoehe)
         self.aufloesung = float(aufloesung)
         self.ox, self.oy = float(ox), float(oy)
+        self.gier = float(gier)
         self.feld = np.asarray(daten, dtype=np.int16).reshape(self.hoehe, self.breite)
 
     @classmethod
     def aus_nachricht(cls, m):
         o = m.info.origin.position
-        return cls(m.info.width, m.info.height, m.info.resolution, o.x, o.y, m.data)
+        return cls(m.info.width, m.info.height, m.info.resolution, o.x, o.y, m.data,
+                   gier=gier_aus(m.info.origin.orientation))
 
     def zellen(self, xy):
         xy = np.atleast_2d(np.asarray(xy, dtype=float))
@@ -2573,14 +2580,22 @@ class LagepruefungNachrechnung:
     ``continuous_pose_check`` rechnet (global_scan_localizer._pose_check_payload),
     dazu die Halteregel des Wächters (``PoseCheckHold``) und Verlustfolgen.
 
-    Je Takt (LP_TAKT_S, in der Zeit des Empfangs): der jüngste empfangene Scan
-    (höchstens LP_SCAN_ALTER_S alt, mit neuem Stempel), die jüngste empfangene
+    Je Takt (LP_TAKT_S, in der Zeit des Empfangs): die jüngste empfangene
     map->odom (nie interpoliert; AMCL datiert sie voraus; Stempel höchstens
     LP_TF_ALTER_S neben der Zeit) und die jüngste /amcl_pose mit der Odometrie
     zu ihrem Stempel – eine Probe nur, wenn map->odom zu dieser Pose gehört
-    (``pose_basis_agrees``). Lage = map->odom ∘ odom->base_link zum
-    Scanstempel; Grenzen des Starts. Jeder Fehlschlag ist „ausgesetzt“ mit
-    Grund, nie eine Bestätigung.
+    (``pose_basis_agrees``); dann der jüngste empfangene Scan oder, fehlt
+    die Odometrie zu dessen Stempel, der vorige (je höchstens
+    LP_SCAN_ALTER_S alt und mit größerem Stempel als der zuletzt geprüfte).
+    Lage = map->odom ∘ odom->base_link zum Scanstempel; Grenzen des Starts,
+    Karte mit der Gier ihres Ursprungs. Jeder Fehlschlag ist „ausgesetzt“
+    mit Grund, nie eine Bestätigung. Alles wie
+    global_scan_localizer._pose_check_payload, auch die Reihenfolge.
+
+    Odometrie (odom->base_link) gilt nur, wie tf2 sie zur Taktzeit hätte:
+    aus Abtastwerten mit Stempel bis zur Taktzeit (die Zeit des Empfangs ist
+    auf die Zeitstempel umgerechnet, Empfang ≈ Stempel), zwischen zwei
+    Abtastwerten, nie aus der Zukunft und ohne Spiel über den letzten hinaus.
 
     Die Halteregel beginnt mit der Aufzeichnung (der Start davor ist nicht
     aufgezeichnet; zwei bestätigte Proben geben frei) und bleibt nach einem
@@ -2591,7 +2606,7 @@ class LagepruefungNachrechnung:
                  laser_in_basis: dict, scorer=None):
         self.b = b
         self.scorer = scorer if scorer is not None else b.MapScorer(
-            karte.feld, karte.aufloesung, karte.ox, karte.oy)
+            karte.feld, karte.aufloesung, karte.ox, karte.oy, getattr(karte, 'gier', 0.0))
         self.tf = tf
         self.mo = self._geordnet(mo)        # Empfang, Stempel, x, y, Gier
         self.amcl = self._geordnet(amcl)
@@ -2600,6 +2615,7 @@ class LagepruefungNachrechnung:
         self.laser_in_basis = laser_in_basis
         self.naechster = None
         self.letzter = None                 # (Empfang, Stempel, Rahmen, Punkte im Laser)
+        self.vorletzter = None              # der Scan davor (wie _previous_scan)
         self.geprueft = None
         self.proben = []
         self.halt = b.vertrag.PoseCheckHold()
@@ -2619,7 +2635,7 @@ class LagepruefungNachrechnung:
         while self.naechster < t:           # Takte vor diesem Scan sehen den vorigen
             self._takt(self.naechster)
             self.naechster += LP_TAKT_S
-        self.letzter = (t, ts, rahmen, punkte)
+        self.vorletzter, self.letzter = self.letzter, (t, ts, rahmen, punkte)
         return True
 
     def fertig(self, ende: float) -> list:
@@ -2633,10 +2649,16 @@ class LagepruefungNachrechnung:
         i = int(np.searchsorted(reihe[:, 0], t, side='right')) - 1
         return reihe[i] if i >= 0 else None
 
-    def _odometrie(self, zeit):
+    def _odometrie(self, zeit, jetzt):
+        """odom->base_link zu ``zeit``, wie tf2 sie zur Taktzeit ``jetzt`` hätte."""
         rahmen = self.tf.eltern.get(BASIS)
         if not rahmen:
             return None
+        if BASIS in self.tf.dynamisch:
+            t = self.tf.dynamisch[BASIS][0]
+            k = int(np.searchsorted(t, jetzt, side='right')) - 1
+            if k < 0 or not t[0] <= zeit <= t[k]:
+                return None
         lage = self.tf.lage(rahmen, BASIS, [zeit])[0]
         return tuple(float(v) for v in lage) if np.isfinite(lage).all() else None
 
@@ -2661,20 +2683,28 @@ class LagepruefungNachrechnung:
         if amcl is None:
             return 'AMCL-Pose fehlt'
         probe['amcl_t'] = float(amcl[1])
-        o_s = self._odometrie(amcl[1])
+        o_s = self._odometrie(amcl[1], jetzt)
         if o_s is None:
             return 'Odometrie zum Stempel der AMCL-Pose fehlt'
         mo_lage = tuple(float(v) for v in mo[2:5])
         if not pc.pose_basis_agrees(mo_lage, o_s, tuple(float(v) for v in amcl[2:5])):
             return 'map->odom gehört nicht zur jüngsten AMCL-Pose'
-        if self.letzter is None or jetzt - self.letzter[0] > LP_SCAN_ALTER_S:
-            return 'Frischer normalisierter LiDAR-Scan fehlt'
-        _, ts, rahmen, punkte = self.letzter
-        if ts == self.geprueft:
-            return 'Kein neuer Scan seit der letzten Prüfung'
-        ob = self._odometrie(ts)
-        if ob is None:
-            return 'odom->base_link zum Scanstempel fehlt'
+        grund, gewaehlt = 'Frischer normalisierter LiDAR-Scan fehlt', None
+        for kandidat in (self.letzter, self.vorletzter):
+            if kandidat is None or jetzt - kandidat[0] > LP_SCAN_ALTER_S:
+                continue
+            if self.geprueft is not None and kandidat[1] <= self.geprueft:
+                grund = 'Kein neuer Scan seit der letzten Prüfung'
+                continue
+            ob = self._odometrie(kandidat[1], jetzt)
+            if ob is None:
+                grund = 'odom->base_link zum Scanstempel fehlt'
+                continue
+            gewaehlt = kandidat + (ob,)
+            break
+        if gewaehlt is None:
+            return grund
+        _, ts, rahmen, punkte, ob = gewaehlt
         probe['scan_t'] = float(ts)
         laser = self.laser_in_basis.get(rahmen)
         if laser is None:
