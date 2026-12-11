@@ -3245,3 +3245,23 @@ allgemeine Lösungen, sie stellen keine Zahlen ein; Prüfung an mehr als einem
 Grundriss. Verworfen sind damit Abhilfen wie „Fahrziele auf die Türachse
 legen“ oder eine Markierreichweite, die auf diesen Flur passt.
 
+
+**Nachtrag 11.12.2026 (nachts) – K-6k ausgewertet; Bauauftrag für
+Simulation und beide Pakete** (KONZEPT 2.23 und 10.16, Archiv K-6k).
+Auftrag des Projektinhabers wörtlich: „Ja, passe die Simulation an und baue
+dann beide Pakete.“ Die Neuauswertung der Aufzeichnung von K-6j zeigt: An
+der Küchentür hielt der Regler (nicht der Kollisionsmonitor) bei guter
+Lage, der Haltebereich war nur 2 cm frei; das Versetzen von Hand sah die
+Odometrie nur als Drehung (0,00 m Weg), das Maß des Starts trennte gute
+Fahrten (nie unter 85 %) vom Versetzen (38–50 %), fiel aber auch im Stand
+mit etwas dicht vor dem Laser unter die Grenze; die neue Suche hätte alle
+drei Orte gefunden; in Fahrt 13 drehte Amadeus bei 1,68 m falscher Lage
+mit Antrieb (die Lücke im Wächter ist damit auch mit Bewegung belegt).
+Festgelegt (Agent als Integrator, KONZEPT 10.16): Simulation vor den
+Paketen; Wiederfinden in Stufen hinter einem Schalter, Umsehen nur mit
+eigenem, vom Projektinhaber zu bestätigendem Zusatz; Freikommen nur mit
+laufender Lageprüfung, strenge Spurregel im Fahrtor, Kollisionsmonitor
+unverändert (keine „Weiche“ an ihm vorbei), Antriebsprobe rückwärts vor dem
+ersten Start mit Antrieb. Lehre aus dem Auftrag K-6k: Prüfzeilen nur auf
+Text, der wörtlich im Quelltext steht (der Satz der Auswertung wird zur
+Laufzeit zusammengesetzt; der Jetson-Agent musste deshalb nachfragen).

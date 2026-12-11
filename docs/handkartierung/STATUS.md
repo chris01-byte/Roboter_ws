@@ -1,5 +1,46 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (nachts): K-6k ausgewertet – Küchentür und Versetzen
+vermessen; es gibt keinen Auftrag am Roboter, gebaut werden Simulation und
+die zwei Pakete** ([Archiv](archiv/20261211-k6k-neu-ausgewertet/),
+[AUFTRAG.md](AUFTRAG.md) nennt keinen Auftrag).
+- **Auftrag des Projektinhabers:** „Ja, passe die Simulation an und baue
+  dann beide Pakete.“ Entwürfe für Simulation, Wiederfinden und Freikommen
+  sind geschrieben und gegengeprüft (je ein Gegenprüfer, danach
+  überarbeitet); die Entscheidungen dazu stehen im KONZEPT (10.16). Gebaut
+  wird in dieser Reihenfolge: Simulation, Wiederfinden, Freikommen; jedes
+  Paket mit eigenem Schalter (Vorgabe aus), Schutzbereiche einzeln
+  geändert und getestet, Prüfung an mehreren erfundenen Grundrissen.
+- **K-6k am Jetson** (19:55–20:10, `3149d3d`, ohne Start und Build, Tests
+  99/1): Die Prüfzeile in Schritt 1 des Auftrags war falsch (der Satz
+  steht nicht wörtlich im Quelltext); der Agent hielt an, Christopher
+  antwortete „Ja, fortsetzen“.
+- **Küchentür:** Am Ende hielt der Regler, nicht der Kollisionsmonitor;
+  rechts 4 cm, links 8 cm zur gepolsterten Kontur, der Haltebereich nur
+  2 cm frei, die Lage gut (96–100 %). Dieselbe Tür gelang in der
+  Gegenrichtung mit 5 cm. Der geplante Weg hatte selbst keine Reserve
+  (0,28 m zur Sperre bei 0,275 m Inkreis).
+- **Versetzen:** dreimal, die Odometrie zählte nur die Drehung (0,00 m);
+  Lagefehler danach 1,2 bis 2,0 m. Das Maß des Starts lag in guten Fahrten
+  nie unter seiner Grenze (tiefstes 89 %), nach dem Versetzen bei 38–50 %;
+  im Stand mit etwas dicht vor dem Laser aber zweimal darunter. Die neue
+  Suche fand alle drei Orte eindeutig; in der engen Tür ist keine Suche
+  möglich.
+- **Neu gefunden:** In Fahrt 13 drehte Amadeus bei 1,68 m falscher Lage
+  52° mit Antrieb; angehalten hat der Regler ohne Laserpunkt in der Nähe
+  (Archiv K-6j an dieser Stelle berichtigt). Das bestätigt die Lücke im
+  Wächter; die Regel „bei laufendem Start nicht versetzen“ bleibt, bis
+  Wiederfinden gebaut und am Roboter geprüft ist.
+- **Offen, zu keinem Paket:** „kein Weg“ in Fahrt 5 (NavFn scheitert bei
+  offener Kostenkarte an der Wegbildung). Sechs Schwächen des
+  Messwerkzeugs sind notiert und werden mit der nächsten Auswertung
+  behoben.
+- **Am Roboter:** nichts läuft, kein Auftrag. Die nächsten Schritte am
+  Jetson kommen mit den Paketen: zuerst ohne Antrieb (Lageprüfung nur
+  beobachtend, offline an der Aufzeichnung K-6j nachgerechnet), dann die
+  Antriebsprobe rückwärts (aufgebockt, eigene Freigabe), dann freies
+  Erproben mit beiden Schaltern.
+
 **11.12.2026 (spät): drei Entscheidungen des Projektinhabers nach K-6j**
 (KONZEPT 10.12 bis 10.14, MASTERPLAN §11, wörtlich dort):
 - **Freies Erproben:** Christopher entscheidet im Ablauf, wohin und wie oft

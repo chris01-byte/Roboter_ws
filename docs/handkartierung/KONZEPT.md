@@ -537,6 +537,32 @@ dann die Lage laufend prüfen und eine neue Suche ohne Neustart; die
 Küchentür (gerade Anfahrt, Freikommen) danach. **Regel bis dahin:** Amadeus
 bei laufendem Start nicht von Hand versetzen.
 
+### 2.23 Ergebnis K-6k (Jetson, 11.12.2026, ohne Antrieb)
+
+[Archiv](archiv/20261211-k6k-neu-ausgewertet/). Die Aufzeichnung von K-6j
+mit der Auswertung 4 neu gerechnet, gegengeprüft:
+1. **Küchentür:** Gehalten hat der Regler, nicht der Kollisionsmonitor;
+   rechts 4 cm, links 8 cm zur gepolsterten Kontur, der Haltebereich nur
+   2 cm frei, die Lage gut. Dieselbe Tür gelang in der Gegenrichtung mit
+   5 cm; eine Zelle der lokalen Kostenkarte entscheidet. Der geplante Weg
+   lief mit 0,28 m an der Sperre vorbei (Inkreis 0,275 m). Das ist der Fall
+   des Pakets Freikommen; die Reserve zum Haltebereich ist klein.
+2. **Versetzen:** Die Odometrie zählte nur die Drehung (Kreisel), 0,00 m
+   Weg; Lagefehler danach 1,2 bis 2,0 m. Das Maß des Starts trennt: in
+   guten Fahrten nie unter 85 % (tiefstes 89 %), nach dem Versetzen 38–50 %.
+   Im Stand mit etwas dicht vor dem Laser fiel es bei richtiger Lage
+   zweimal unter 85 %, und die Suche war dann nicht eindeutig. Die neue
+   Suche fand alle drei Orte nach dem Versetzen eindeutig; in der engen Tür
+   ist keine Suche möglich (Freiraum unter 0,40 m).
+3. **Fahrt 13:** Bei 1,68 m falscher Lage drehte Amadeus 52° mit Antrieb;
+   angehalten hat der Regler, ohne Laserpunkt näher als 29 cm (vermutlich
+   alte Marken in der lokalen Kostenkarte). Die Lücke aus 2.22 Nr. 2 ist
+   damit auch mit Bewegung belegt.
+4. **„Kein Weg“:** 24 von 33 Folge der falschen Lage; Fahrt 5 (NavFn
+   scheitert bei offener Kostenkarte an der Wegbildung) bleibt offen.
+
+Folgerungen für die Pakete stehen in 10.16.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -1224,6 +1250,61 @@ zugeschnitten ist.
    festgelegt: rückwärts **nur über eben selbst befahrenen Boden** (die
    eigene Spur), höchstens 0,4 m, langsam; ohne solche Spur (etwa direkt
    nach dem Start oder nach einem Versetzen) kein Rückwärtsfahren.
+
+### 10.16 Bauauftrag: Simulation und beide Pakete (11.12.2026)
+
+**Auftrag des Projektinhabers** (wörtlich): „Ja, passe die Simulation an
+und baue dann beide Pakete.“ Für jedes der drei Teile gibt es einen
+Entwurf mit Gegenprüfung und Überarbeitung (Arbeitsunterlagen in der Cloud,
+nicht im Repository). Festgelegt vom Agenten (Integrator), soweit es keine
+Entscheidung des Projektinhabers braucht:
+
+- **Reihenfolge:** Simulation zuerst (erst was Wiederfinden braucht), dann
+  Wiederfinden, dann Freikommen. Jeder Schalter Vorgabe aus, „aus“ verhält
+  sich wie heute (mit Referenzen und einer Grundlinie der heutigen
+  Simulation geprüft). Fahrtor, Wächter, Kollisionsmonitor, der
+  Missionsdienst und das Prüfwerkzeug werden je einzeln geändert und
+  getestet.
+- **Simulation:** eigene Odometrie getrennt von der wahren Lage (Schlupf,
+  Kreisel, Türschwelle), Versetzen von Hand (auch in laufender Mission),
+  Laserstörungen, Karte ungleich Welt, mehrere Aufträge je Lauf, mehrere
+  erfundene Grundrisse mit Türen von 0,66 bis 0,90 m, darunter zwei gleich
+  aussehende Zimmer; Bewertung in der Welt, die bestätigten Grenzen
+  (0,4 m, 0,05 m/s) ohne Zuschlag.
+- **Wiederfinden** in Stufen hinter einem Schalter
+  (`aus`, `beobachten`, `pruefen`, `suchen`, `umsehen`): `beobachten` rechnet
+  nur und handelt nicht (zuerst so am Roboter); `pruefen` hält bei Verlust
+  über den Wächter; `suchen` sucht im Stand neu; `umsehen` dreht auf der
+  Stelle, aber **nur mit einem eigenen, bestätigten Zusatzschalter**, weil
+  der Laser direkt hinter Amadeus nichts sieht (Frage an den
+  Projektinhaber, noch offen). Nach K-6k zusätzlich: Strahlen, die im
+  kartierten Freiraum an etwas Neuem enden, zählen nicht gegen die Lage;
+  eine Suche, die an etwas dicht vor dem Laser scheitert, meldet nicht
+  „verloren“, solange nichts für ein Versetzen spricht; nach erkanntem
+  Verlust wird die lokale Kostenkarte geleert; eine Lage in einer belegten
+  Zelle der Karte gilt als widerlegt; wo die Suche nicht möglich ist (enge
+  Stelle), sagt Amadeus das. Nach dem Wiederfinden bleibt die Fahrt
+  beendet; der Nutzer beauftragt neu. Kein Umsehen vor der ersten Freigabe
+  nach dem Start. `pruefen` kommt nur zusammen mit `suchen` an den Roboter.
+- **Freikommen:** Die Spur führt und prüft das Fahrtor. Zurück nur, wo die
+  Räder eben vorwärts waren und das Gehäuse die Fläche eben überstrichen
+  hat (2 cm Rand, das Polster des Fußabdrucks); nach einer Wende, einem
+  engen Bogen oder mehr als etwa 3° Drehen keine Rückfahrt. Höchstens
+  0,4 m mit befohlenen 0,049 m/s (der Antrieb rundet 0,05 auf 0,0503),
+  zwei Rückfahrten je Stelle (die zweite beendet die Fahrt frei stehend),
+  vier je Fahrt, Spur nur in derselben Fahrt und höchstens 25 s alt. Nur
+  mit `wiederfinden` ab `pruefen` (ohne bestätigte Lage keine Rückfahrt,
+  auch nicht in der Tür). Ist der Haltebereich belegt, fährt Amadeus nicht
+  zurück; der Kollisionsmonitor bleibt unverändert die letzte Instanz (die
+  „Weiche“ an ihm vorbei ist verworfen). Vor dem ersten Start mit Antrieb
+  steht eine Antriebsprobe rückwärts (aufgebockt, dann freies Labor), je
+  mit eigener Freigabe.
+- **Am Jetson ohne Antrieb vorab:** Die Lageprüfung und die Spurregel
+  werden offline an der Aufzeichnung von K-6j nachgerechnet (Fehlalarme in
+  guten Fahrten; hätte die Spurregel den Halt an der Küchentür befreit?).
+- **Fragen an den Projektinhaber** (einzeln, wenn das jeweilige Paket so
+  weit ist): Umsehen trotz unsichtbarem Heckbereich; die 2 cm Rand und die
+  Strenge der Spurregel.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

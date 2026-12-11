@@ -75,6 +75,10 @@ Amadeus fährt (**freies Erproben**; der Agent bittet nicht um jede Fahrt,
 liest und zeichnet durchgehend mit), und die Software bleibt **allgemein**:
 keine Werte dieser Wohnung in Code oder Profilen, Grenzen aus Gründen, die
 in jeder Wohnung gelten, Prüfung an mehr als einem Grundriss.
+Die Neuauswertung K-6k (ohne Antrieb) hat Küchentür und Versetzen vermessen
+(KONZEPT 2.23); seither werden in der Cloud die angepasste Simulation und
+die Pakete Wiederfinden und Freikommen gebaut (KONZEPT 10.15, 10.16), je
+mit eigenem Schalter (Vorgabe aus).
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Sitzung mit Antrieb braucht eine eigene festgehaltene Freigabe

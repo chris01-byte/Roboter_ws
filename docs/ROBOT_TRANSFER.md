@@ -526,6 +526,18 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 11.12.2026, Handkartierung **K-6k** (19:55 bis 20:10, **ohne
+Start, ohne Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only`
+von `09c93b5` auf `3149d3d`; am Jetson läuft weiter der Build von K-6j
+(Release `k6j-20261211_1436`, `k6j.env`), gebaut wurde nichts. Tests des
+Messwerkzeugs 99 bestanden, 1 übersprungen; `raumfahrt_messung.py
+auswerten` über `$SH_PR/k6j/aufz/`. Neu am Jetson nur
+`$SH_PR/k6j/messung4*` (bleibt dort, kommt nicht ins Repository) und der
+Bericht `~/handkartierung_bericht_k6k.md`. Die alte `messung.txt` und die
+Aufzeichnung unverändert. Eine Rückfrage an Christopher wegen einer
+falschen Prüfzeile im Auftrag („Ja, fortsetzen“). Nichts läuft. Rückfall:
+`messung4*` und Bericht löschen.
+
 Nachtrag 11.12.2026, Handkartierung **K-6j** (14:32 bis 15:30, Arbeitskopie
 auf `09c93b5`, **mit Build**): neues Release
 `~/.local/share/amadeus/releases/k6j-20261211_1436` mit
