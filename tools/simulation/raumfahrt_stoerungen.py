@@ -32,6 +32,7 @@ from __future__ import annotations
 import math
 import os
 import signal
+import time
 from pathlib import Path
 
 import numpy as np
@@ -812,6 +813,64 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
         ids.append(kennung)
         aus.append(eintrag)
     return aus
+
+
+WARTE_TAKT_S = 0.05
+
+
+def warten_auf(auftrag: dict, roh: dict, jetzt_s, bereit, tick, uhr=time.monotonic,
+               schlafen=time.sleep, takt_s: float = WARTE_TAKT_S) -> bool:
+    """Wartebedingung vor dem Senden eines Auftrags (Entwurf 3.9) -> True: senden.
+
+    Rein (Uhr, Schlafen, Takt und /localization/ready von außen), seit der Nachbesserung
+    nach Gegenprüfung aus raumfahrt_sim.lauf herausgezogen, damit sie ohne ROS geprüft
+    ist. ``nichts``: sofort, ohne Takt. ``zeit``: ``pause_s`` lang alle ``takt_s`` ein
+    ``tick()`` (Ereignisplan, lage_verlauf), danach noch einer (ein genau zum Ende
+    fälliges Ereignis fällt so vor dem Senden). ``bereit``: erst die Pause, dann bis
+    ``bereit()`` True ist, höchstens ``frist_s``. Läuft die Frist ab
+    (``frist_bereit_abgelaufen``): mit ``direkt`` trotzdem senden (die Ablehnung des
+    Produkts ist das Ergebnis), mit ``werkzeug`` nicht (``nicht_gesendet_frist``; das
+    Werkzeug lehnte ab, die Vorbedingung auftraege_gesendet scheitert).
+    """
+    roh['t_warte_ab_s'] = round(jetzt_s(), 3)
+    if auftrag['warte_auf'] == 'nichts':
+        return True
+    ende_pause = uhr() + auftrag['pause_s']
+    while uhr() < ende_pause:
+        schlafen(takt_s)
+        tick()
+    tick()
+    if auftrag['warte_auf'] == 'zeit':
+        return True
+    ende_frist = uhr() + auftrag['frist_s']
+    while bereit() is not True:
+        if uhr() >= ende_frist:
+            roh['frist_bereit_abgelaufen'] = True
+            if auftrag['weg'] == 'direkt':
+                return True
+            roh['nicht_gesendet_frist'] = True
+            return False
+        schlafen(takt_s)
+        tick()
+    return True
+
+
+ABBRECHEN_NACHRICHT = {'type': 'cancel'}
+
+
+def abbrechen_ausfuehren(senden, thema, ereignisplan, kennung: str, t: float) -> dict:
+    """Ereignis ``abbrechen``: genau eine Nachricht {"type": "cancel"} wie die App
+    (MapRosbridgeProtocol.swift) auf ``thema``.
+
+    Erst im Plan als ausgeführt vermerkt, dann gesendet: Ein Ereignis, das schon
+    ausgeführt ist, wirft dort (ValueError) und sendet nichts; der Plan gibt ein
+    ausgeführtes Ereignis nie wieder als fällig zurück. Rein bis auf ``senden``
+    (seit der Nachbesserung aus raumfahrt_sim.lauf herausgezogen).
+    """
+    ereignisplan.ausgefuehrt(kennung, t)
+    nachricht = dict(ABBRECHEN_NACHRICHT)
+    senden(thema, nachricht)
+    return nachricht
 
 
 def bereit_vor_erstem_auftrag(ereignisse, auftraege, wo: str = 'ereignisse') -> None:

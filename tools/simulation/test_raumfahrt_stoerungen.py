@@ -958,6 +958,93 @@ def test_ereignisse_pruefen_nimmt_jede_art_an():
         'odom_pause', 'knoten_beenden'}
 
 
+class _Uhr:
+    """Nachgestellte Uhr für warten_auf: Schlafen rückt die Zeit vor; je tick() ein Eintrag."""
+
+    def __init__(self, bereit_ab=None):
+        self.t, self.ticks, self.bereit_ab = 100.0, [], bereit_ab
+
+    def __call__(self):
+        return self.t
+
+    def schlafen(self, s):
+        self.t += s
+
+    def tick(self):
+        self.ticks.append(self.t)
+
+    def bereit(self):
+        return None if self.bereit_ab is None else self.t >= self.bereit_ab
+
+
+def _warten(auftrag, uhr):
+    roh = {}
+    senden = rst.warten_auf(dict({'weg': 'werkzeug', 'pause_s': 0.0, 'frist_s': None}, **auftrag),
+                            roh, lambda: uhr.t - 100.0, uhr.bereit, uhr.tick, uhr=uhr,
+                            schlafen=uhr.schlafen)
+    return senden, roh
+
+
+def test_warten_auf_frist_bei_bereit_mit_werkzeug_sendet_nicht():
+    """Entwurf 7.1 (Befund der Gegenprüfung: ohne ROS ungeprüft): Frist bei „bereit“ mit
+    werkzeug sendet nicht; mit direkt wird gesendet (die Ablehnung ist das Ergebnis)."""
+    uhr = _Uhr()
+    senden, roh = _warten({'warte_auf': 'bereit', 'frist_s': 2.0}, uhr)
+    assert senden is False and roh['frist_bereit_abgelaufen'] and roh['nicht_gesendet_frist']
+    assert uhr.t - 100.0 == pytest.approx(2.0, abs=0.06) and len(uhr.ticks) >= 40
+    # Der Lauf sendet dann nichts (Schleife: „if not warten(...): continue“) und bewerte
+    # macht den Lauf ungültig
+    assert rs.bewerte(_szen(auftraege=[{}]), {'auftraege': [roh]})[2][
+        'auftraege_gesendet'] is False
+    uhr = _Uhr()
+    senden, roh = _warten({'warte_auf': 'bereit', 'frist_s': 2.0, 'weg': 'direkt'}, uhr)
+    assert senden is True and roh['frist_bereit_abgelaufen'] and 'nicht_gesendet_frist' not in roh
+    # Wird ready rechtzeitig true: senden, ohne Vermerk
+    uhr = _Uhr(bereit_ab=101.0)
+    senden, roh = _warten({'warte_auf': 'bereit', 'frist_s': 2.0}, uhr)
+    assert senden is True and roh == {'t_warte_ab_s': 0.0}
+    assert uhr.t == pytest.approx(101.0, abs=0.06)
+
+
+def test_warten_auf_nichts_und_zeit():
+    uhr = _Uhr()
+    senden, roh = _warten({'warte_auf': 'nichts'}, uhr)
+    assert senden is True and roh == {'t_warte_ab_s': 0.0} and uhr.ticks == []
+    uhr = _Uhr()
+    senden, roh = _warten({'warte_auf': 'zeit', 'pause_s': 1.0}, uhr)
+    assert senden is True and roh == {'t_warte_ab_s': 0.0}
+    # Je Takt ein tick(), dazu einer nach dem Ende der Pause (bereit_s gleich pause_s)
+    assert len(uhr.ticks) >= 21 and uhr.ticks[-1] >= 101.0 - 1e-9
+    assert uhr.ticks[-1] == uhr.ticks[-2]
+    # Pause vor „bereit“ zählt mit: erst die Pause, dann die Frist
+    uhr = _Uhr()
+    senden, roh = _warten({'warte_auf': 'bereit', 'pause_s': 1.0, 'frist_s': 0.5}, uhr)
+    assert senden is False and uhr.t - 100.0 == pytest.approx(1.5, abs=0.11)
+
+
+def test_abbrechen_sendet_genau_eine_nachricht():
+    """Entwurf 7.1 (Befund der Gegenprüfung: ohne ROS ungeprüft): Das Ereignis abbrechen
+    sendet genau eine Nachricht wie die App, auch wenn sein Auslöser weiter gilt."""
+    plan = rst.Ereignisplan(rst.ereignisse_pruefen([
+        _e('c', art='abbrechen', nach={'bewegung': 'rueckwaerts', 'seit_s': 0.2})]))
+    gesendet = []
+    for i in range(40):                                  # 2 s lang gilt der Auslöser
+        zustand = _zustand(10.0 + i * 0.05, bewegung={'rueckwaerts': 0.3 + i * 0.05})
+        for e in plan.faellig(zustand):
+            assert e['art'] == 'abbrechen'
+            rst.abbrechen_ausfuehren(lambda thema, n: gesendet.append((thema, n)),
+                                     '/mission_manager/command_json', plan, e['id'], zustand['t'])
+    assert gesendet == [('/mission_manager/command_json', {'type': 'cancel'})]
+    assert plan.bericht()[0]['status'] == 'ausgefuehrt'
+    # Ein zweiter Aufruf für dasselbe Ereignis sendet nichts (erst vermerkt, dann gesendet)
+    with pytest.raises(ValueError, match='schon'):
+        rst.abbrechen_ausfuehren(lambda thema, n: gesendet.append((thema, n)), 'x', plan, 'c',
+                                 13.0)
+    assert len(gesendet) == 1
+    # Die Nachricht ist eine Kopie (die Vorlage bleibt unverändert)
+    assert rst.ABBRECHEN_NACHRICHT == {'type': 'cancel'}
+
+
 def test_sperre_rechteck_auch_mit_frist_aus_geprueft(monkeypatch):
     """Befund der Gegenprüfung: Die Prüfung von rechteck hing als elif an „frist_aus in e“.
     Heute lehnt EREIGNIS_SCHLUESSEL frist_aus an einer Sperre ab; erlaubte man es, fiele

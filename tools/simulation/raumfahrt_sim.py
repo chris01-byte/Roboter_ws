@@ -120,8 +120,9 @@ from sh_robustheit_welt import (  # noqa: E402
     KOERPER, MAX_SCHRITT_S, RADABSTAND_M, GrundrissWelt)
 from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne ROS)
     KNOTEN_BEENDEN_ERLAUBT, ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL,
-    Bewegungsmelder, Ereignisplan, Odometrie, auftraege_fuer, auftraege_pruefen,
-    bereit_vor_erstem_auftrag, ereignisse_pruefen, knoten_beenden,
+    Bewegungsmelder, Ereignisplan, Odometrie, abbrechen_ausfuehren, auftraege_fuer,
+    auftraege_pruefen, bereit_vor_erstem_auftrag, ereignisse_pruefen, knoten_beenden,
+    warten_auf,
     gier_differenz, odom_abweichung, odom_pause_aktiv, odom_rahmen_start, odometrie_bauen,
     odometrie_konfig, odometrie_werte, quote_klasse, rahmen_nach_versetzen, stoerungen_fuer,
     tuer_von, versatz_ziel, welt_zu_odom)
@@ -3722,8 +3723,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     folgen.append({'t': t + ereignis['loesen_nach_s'], 'art': 'notaus_loesen',
                                    'id': kennung})
             elif art_e == 'abbrechen':
-                beob.senden(beob.auftrag_befehl, {'type': 'cancel'})     # wie die App
-                ereignisplan.ausgefuehrt(kennung, t)
+                # genau eine Nachricht wie die App (raumfahrt_stoerungen.abbrechen_ausfuehren)
+                abbrechen_ausfuehren(beob.senden, beob.auftrag_befehl, ereignisplan, kennung, t)
             elif art_e in ('laserpause', 'odom_pause'):
                 feld = 'laser_pause_bis' if art_e == 'laserpause' else 'odom_pause_bis'
                 zustand[feld] = max(zustand[feld], time.monotonic() + ereignis['dauer_s'])
@@ -3807,30 +3808,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             amcl_probe(t_jetzt)
             nebenher(t_jetzt)
 
-        def warten_auf(a, roh):
-            """Wartebedingung vor dem Senden -> True: senden; False: nicht senden."""
-            roh['t_warte_ab_s'] = round(jetzt_s(), 3)
-            if a['warte_auf'] == 'nichts':
-                return True
-            ende_pause = time.monotonic() + a['pause_s']
-            while time.monotonic() < ende_pause:
-                time.sleep(.05)
-                tick()
-            # Seit der Nachbesserung: ein Takt nach dem Ende der Pause, damit ein Ereignis,
-            # das genau zum Ende fällig wird (bereit_s gleich pause_s), vor dem Senden fällt
-            tick()
-            if a['warte_auf'] == 'zeit':
-                return True
-            ende_frist = time.monotonic() + a['frist_s']
-            while beob.bereit_wert is not True:
-                if time.monotonic() >= ende_frist:
-                    # direkt: trotzdem senden (die Ablehnung des Produkts ist das
-                    # Ergebnis); werkzeug: nicht senden (es lehnte ab: Fehler des Laufs)
-                    roh['frist_bereit_abgelaufen'] = True
-                    return a['weg'] == 'direkt'
-                time.sleep(.05)
-                tick()
-            return True
+        def warten(a, roh):
+            """Wartebedingung vor dem Senden -> True: senden; False: nicht senden
+            (raumfahrt_stoerungen.warten_auf; markiert nicht_gesendet_frist selbst)."""
+            return warten_auf(a, roh, jetzt_s, lambda: beob.bereit_wert, tick)
 
         def nachspiel():
             """Nach dem letzten Auftrag: offene Ereignisse, die noch eintreten können, und
@@ -3855,9 +3836,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             if abbruch is not None:
                 roh['nicht_erreicht'] = abbruch
                 continue
-            if not warten_auf(auftrag_n, roh):
-                roh['nicht_gesendet_frist'] = True
-                continue
+            if not warten(auftrag_n, roh):
+                continue                                # nicht_gesendet_frist (warten_auf)
             weg_start_n = float(welt.travel)
             roh.update(weg_start=weg_start_n, kontakte_vorher=welt.kontakt_schritte)
             t_senden = jetzt_s()
