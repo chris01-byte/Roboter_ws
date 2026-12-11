@@ -53,7 +53,7 @@ Zahlen):
 - **„Kein Weg“:** je Ereignis das Kostenkartenbild davor und danach:
   verbunden (Planer scheiterte bei offener Karte), getrennt, Start oder Ziel
   gesperrt; dasselbe für die gespeicherte Karte allein.
-- **Geprüft (Cloud):** 90 Tests des Messwerkzeugs bestanden, 1 übersprungen; an Aufzeichnungen der
+- **Geprüft (Cloud):** 99 Tests des Messwerkzeugs bestanden, 1 übersprungen; an Aufzeichnungen der
   Simulation gelaufen (Halt an der Labortür: rechte Vorderecke 4 cm vor der
   Kontur, 13 Punkte im Haltebereich; versperrter Weg: fünfmal getrennt, die
   Karte allein offen); die Gegenprüfung durch zwei Prüfer mit je einem

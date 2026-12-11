@@ -87,7 +87,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   tools/kartierung/test_raumfahrt_messung.py 2>&1 | tail -3 | tee "$SH_PR/k6j/messung4_tests.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 90 bestanden, 1
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 99 bestanden, 1
 übersprungen). Die Tests bauen kleine Aufzeichnungen in einem
 Temp-Verzeichnis und starten keinen ROS-Knoten. Schlägt etwas fehl:
 Ausgabe ganz in den Bericht, Ende.
@@ -95,7 +95,7 @@ Ausgabe ganz in den Bericht, Ende.
 ## Schritt 3 – Auswerten
 
 Im Hintergrund starten (die Auswertung von K-6j dauerte wenige Minuten; neu
-dazu kommen bis zu 16 globale Suchen von je einigen Sekunden):
+dazu kommen bis zu 32 globale Suchen von je einigen Sekunden):
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
@@ -123,9 +123,10 @@ Danach der Abschnitt „Zwischen den Fahrten (Auswertung 4; ohne Mission):“
 mit je einer Zeile je Pause und darunter „Vollscan-Suche wie beim Start,
 am Ende der Pause: …“, dann „Wächter (localization_guard) im Log: N
 Zeile(n)“. Steht bei der Vollscan-Suche „nicht berechnet (robot_navigation
-nicht geladen)“: so in den Bericht, nicht wiederholen. Endet die
-Auswertung mit einem Fehler (Traceback): Ausgabe ganz in den Bericht.
-Läuft sie nach vier Abfragen noch: berichten (kein Signal).
+nicht geladen)“ oder am Ende „FEHLER in der Auswertung 4 …“: so in den
+Bericht, nicht wiederholen. Endet die Auswertung mit einem Fehler
+(Traceback): Ausgabe ganz in den Bericht. Läuft sie nach vier Abfragen
+noch: berichten (kein Signal).
 
 ## Bericht
 
