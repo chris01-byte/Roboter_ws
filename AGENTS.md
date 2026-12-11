@@ -51,7 +51,9 @@ zuerst gemessen: Werkzeug `tools/kartierung/raumfahrt_messung.py` gebaut;
 die Messfahrt K-6f (11.12.2026, angekommen) zeigte Drehen ohne jede
 Neuplanung; die Neuauswertung K-6g zeigt, dass Amadeus auf der Stelle nie
 rechts herum drehte, auch wenn Nav2 es wollte. Verdacht: Der Servo wechselt
-die Richtung nicht, solange er läuft (Antriebsprobe steht aus).
+die Richtung nicht, solange er läuft. Gemessen wird das mit einer
+Antriebsprobe am aufgebockten Amadeus (Auftrag K-6h, Werkzeug
+`tools/kartierung/antriebsprobe_richtung.py`, Entscheidung 11.12.2026).
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

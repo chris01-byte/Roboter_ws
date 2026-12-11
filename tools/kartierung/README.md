@@ -993,6 +993,66 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Aufzeichner in eigener Domäne (liest nur, keine Dienste, kein Abonnent
   von `/cmd_vel`, die dauerhaft gesendete Karte kommt an).
 
+### Antriebsprobe Richtungswechsel, aufgebockt (K-6h, 11.12.2026)
+
+`antriebsprobe_richtung.py` misst, ob ein ESS23-RS einen Vorzeichenwechsel
+seines Sollwerts (0x001D) übernimmt, **solange der Motor läuft**. Anlass:
+K-6f/K-6g (Amadeus drehte auf der Stelle nie rechts herum). `base_hardware`
+sendet den Startimpuls seit dem 16.08.2026 nur aus dem Stillstand; die
+Antriebsproben AT-1/AT-2 hielten zwischen ihren Phasen immer an.
+
+```bash
+# nur aufgebockt (Räder frei), Basis wie in der Raumfahrt, sonst nichts:
+ros2 launch robot_bringup raumfahrt_basis.launch.py antrieb:=true \
+    stillstand_bestaetigt:=true hwt601_accel_ms:=100
+python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung   # sendet nichts
+python3 tools/kartierung/antriebsprobe_richtung.py --freigabe K-6h --aufgebockt --json DIR/lauf1.json
+# ohne Roboter: gegen das Antriebsmodell der Simulation bzw. gespeicherte Proben
+python3 tools/kartierung/antriebsprobe_richtung.py --modell betrag
+python3 tools/kartierung/antriebsprobe_richtung.py --neu-auswerten DIR/lauf1.json
+```
+
+- Sendet direkt auf `/cmd_vel` (Eingang von `base_hardware`) mit 20 Hz und
+  liest je Rad Soll (`motor_rpm_*`), Ist (Register 0x000C,
+  `meas_motor_rpm_*`) und Encoderstellung aus `/base_hardware/state_json`.
+  Programm (etwa 75 s): **H** Kontrolle mit Halt (links, Halt, rechts) –
+  eicht das Vorzeichen Ist zu Soll je Rad; **W, U, F** Wechsel ohne Halt als
+  Sprung (links→rechts, links→vorwärts, vorwärts→links); **R, A** dieselben
+  Wechsel mit der Rampe des Glätters wie unter Nav2, je 8 s. Drehrate
+  0,2 rad/s wie RPP, vorwärts 0,05 m/s, nie rückwärts.
+- **Warum Sprünge:** Nach dem Antriebsmodell aus AT-1b holt ein Rad nach
+  einer feinen Rampe nur mit der Rate des letzten kleinen Schritts auf; auch
+  bei richtigem Wechsel dauerte es im Modell nach der Glätter-Rampe 2–6 s,
+  bis das Rad wieder mit vollem Tempo lief. Ein Sprung trennt
+  „folgt“, „alte Richtung“ und „bleibt stehen“ nach weniger als 1 s
+  eindeutig; R und A zeigen den Fall wie unter Nav2 und die Zeit, bis das
+  Rad in der befohlenen Richtung läuft.
+- **Urteil vorab festgelegt** (Kopf der Datei): je Rad über die letzten
+  1,5 s eines Abschnitts `folgt` (Ist/Soll 0,8–1,2), `alte_richtung`
+  (≤ −0,5), `steht` (|…| < 0,2), sonst `unklar`; Encoder gegen Register
+  sonst `widerspruch`. `richtungswechsel_im_lauf` aus W, U, F:
+  `bestaetigt` (Form `alte_richtung`/`steht`/`gemischt`), `widerlegt`,
+  `teilweise`, `kontrolle_fehlgeschlagen`, `widerspruechlich`, `gestoert`
+  (Befehl an der Basis ≠ gesendet), `nicht_auswertbar`; dazu `WIE NAV2`
+  aus R, A. Ein Übergang mit beiden Sollwerten null (Stopp und neuer
+  Startimpuls) zählt nicht.
+- **Schutz:** Ohne `--freigabe K-6h --aufgebockt` sendet es nichts. Vor dem
+  ersten Befehl: Antrieb an (dry_run aus, RS485 bereit, Radsensoren
+  gesund), Anfahrzeit 100 ms (Parameter von `base_hardware`), Räder stehen,
+  Kreisel frisch und ruhig, auf `/cmd_vel` hört nur `base_hardware` und
+  sendet niemand (2 s gelauscht). Abbruch mit Nullbefehlen, wenn der
+  **Kreisel eine Drehung misst** (dann steht Amadeus nicht frei), bei
+  veraltetem Zustand oder Kreisel, kranken Radsensoren, fremdem Sender,
+  gemeldetem NOT-AUS oder Strg-C; der Watchdog der Basis hält nach 0,25 s.
+- Tests: `test_antriebsprobe_richtung.py` (Programm ohne Halt mit den echten
+  Radparametern, Auswertung mit gebauten Proben, Eichung bei umgekehrtem
+  Register, Modell frei/betrag/null wenn die Simulation importierbar ist);
+  mit `ANTRIEBSPROBE_ROS_TEST=1 ANTRIEBSPROBE_TEST_DOMAENE=…` zusätzlich über
+  ROS gegen eine nachgebildete Basis (eigenes kleines Antriebsmodell, ohne
+  scipy): alte Richtung erkannt, ganzes Programm mit folgendem Antrieb
+  „widerlegt“, am Boden Abbruch in H, mit 2000 ms und mit
+  `--nur-vorpruefung` kein Befehl.
+
 ### Laufenden SQLite-Bag nicht direkt auswerten (29.09.2026)
 
 Auch eine `mode=ro`-Verbindung kann bei einer langen Abfrage den SQLite-Writer

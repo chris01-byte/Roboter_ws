@@ -3047,3 +3047,20 @@ Lehre: Eine Änderung an der Motorsteuerung gilt nur für die Fahrarten,
 mit denen sie geprüft wurde; kommt eine neue Fahrart dazu (hier: Nav2
 dreht und fährt ohne Halt), gehört vorher eine Antriebsprobe mit genau
 diesen Übergängen dazu.
+
+**Entscheidung des Projektinhabers 11.12.2026 – Antriebsprobe aufgebockt
+(K-6h):** Auf die Frage „Kannst du Amadeus so aufbocken, dass beide Räder
+frei in der Luft drehen, oder machen wir die Probe am Boden?“ wörtlich
+„aufgebockt“. Gebaut: `tools/kartierung/antriebsprobe_richtung.py` (nur
+mit der Basis der Raumfahrt, Freigabewort und `--aufgebockt`; Abbruch, wenn
+der Kreisel Drehung misst). Lehren aus dem Bau: (1) Das Antriebsmodell aus
+AT-1b sagt voraus, dass ein Rad nach einer feinen Glätter-Rampe auch bei
+richtigem Richtungswechsel erst nach etwa 2 s wieder in der befohlenen
+Richtung läuft. Eine Probe nur mit Nav2-Rampen könnte deshalb „folgt
+langsam“ mit „bleibt stehen“ verwechseln. Ein Sprung im Lauf trennt die
+Fälle nach weniger als 1 s; die Rampen messen danach den echten Fall. Erst
+die Probe gegen das Modell rechnen, dann die Befehlsformen festlegen. (2)
+`GetParameters` mit einem unbekannten Namen liefert in rclpy eine leere
+Antwort für alle Namen; je Name einzeln fragen. (3) Die ROS-Tests des
+Werkzeugs laufen gegen eine nachgebildete Basis mit eigenem kleinem Modell,
+damit sie auch am Jetson ohne scipy laufen.

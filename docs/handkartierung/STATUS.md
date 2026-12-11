@@ -1,5 +1,30 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (später): Auftrag K-6h – Antriebsprobe Richtungswechsel,
+aufgebockt** ([AUFTRAG.md](AUFTRAG.md)): Christopher wählte „aufgebockt“.
+Der Diagnosebericht vom 24.07.2026 ist nicht mehr auffindbar; dokumentiert
+ist nur die Vorzeichenregel für 0x001D, nicht das Verhalten beim Wechsel im
+Lauf. Warum es erst bei der Raumfahrt auffiel: Projektgedächtnis,
+Nachtrag 11.12.2026.
+- **Gebaut:** `tools/kartierung/antriebsprobe_richtung.py`, aufgebockt, nur
+  die Basis der Raumfahrt (`raumfahrt_basis.launch.py`, 100 ms):
+  - H, Kontrolle mit Halt, eicht das Vorzeichen;
+  - W, U, F: Wechsel ohne Halt als Sprung;
+  - R, A: derselbe Wechsel mit der Rampe wie unter Nav2.
+
+  Je Rad liest es Soll, Ist (0x000C) und Encoder; das Urteil ist vorab
+  festgelegt. Bricht ab, wenn der Kreisel Drehung misst (nicht aufgebockt).
+- **Geprüft (Cloud):** Tests 24/5 ohne ROS, 5/5 über ROS gegen eine
+  nachgebildete Basis. Gegen das Antriebsmodell der Simulation erkennt das
+  Werkzeug alle drei Fälle: Richtung folgt („widerlegt“), alte Richtung
+  läuft weiter, Rad bleibt stehen (beide „bestaetigt“).
+- **Erkenntnis aus dem Modell:** Mit der Rampe des Glätters läuft ein Rad
+  auch bei richtigem Wechsel erst nach 1,7–2,4 s wieder mit mindestens dem
+  halben Sollwert in die befohlene Richtung. Deshalb klären Sprünge den
+  Mechanismus, R und A messen den Nav2-Fall.
+- Noch nicht am Roboter. Freigabe: Christophers „Probe freigegeben“ auf
+  Nachricht A.
+
 **11.12.2026 (nachts): K-6g ausgewertet – Verdacht auf den Antrieb: ein Rad
 wechselt seine Richtung nicht, solange es läuft** (Archiv
 [20261211-k6g-neu-ausgewertet](archiv/20261211-k6g-neu-ausgewertet/); ohne
@@ -814,10 +839,9 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Den Richtungswechsel am Antrieb messen, bevor etwas geändert wird: eine
-kurze Antriebsprobe (Drehen links, ohne Halt rechts; vorwärts, ohne Halt auf
-der Stelle drehen), gemessen mit Odometrie und der Ist-Drehzahl der Servos
-aus `base_hardware`; Form (aufgebockt oder auf dem Boden) und Freigabe
-entscheidet Christopher. Bestätigt sie den Verdacht: eine getrennte
-Korrektur in `base_hardware` (Motorsteuerung, eigener Test), dann K-6f
-wiederholen. Danach weiter mit Befreien (Schritt b), Küchentür, Umsehen.
+Auftrag K-6h ausführen: Antriebsprobe zum Richtungswechsel, aufgebockt
+([AUFTRAG.md](AUFTRAG.md), Freigabe „Probe freigegeben“). Bestätigt sie den
+Verdacht: eine getrennte Korrektur in `base_hardware` (Motorsteuerung,
+eigener Test), dann K-6f wiederholen. Widerlegt sie ihn: die Befehlskette
+vor dem Antrieb messen (Soll an `/cmd_vel` und Ist je Rad während einer
+Raumfahrt). Danach weiter mit Befreien (Schritt b), Küchentür, Umsehen.

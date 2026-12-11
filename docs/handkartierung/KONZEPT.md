@@ -448,6 +448,25 @@ diesem Antriebsverhalten kreiselt wie Amadeus. Nächster Schritt: eine
 Antriebsprobe zum Richtungswechsel, eigene Freigabe; „Umfahren“ selbst ist
 damit nicht als Ursache belegt.
 
+### 2.19 Antriebsprobe aufgebockt (Entscheidung 11.12.2026, Auftrag K-6h)
+
+Christopher wählte auf die Frage „Kannst du Amadeus so aufbocken, dass beide
+Räder frei in der Luft drehen, oder machen wir die Probe am Boden?“ wörtlich
+„aufgebockt“. Der Diagnosebericht vom 24.07.2026 ist nicht mehr auffindbar;
+belegt ist nur die Vorzeichenregel für 0x001D. Die Probe läuft mit der Basis
+der Raumfahrt allein (`raumfahrt_basis.launch.py`, Antrieb, 100 ms), ohne
+Nav2 und Kollisionsmonitor. Das Werkzeug sendet auf `/cmd_vel` und liest je
+Rad Soll, Ist und Encoder:
+- H: Kontrolle mit Halt;
+- W, U, F: Wechsel ohne Halt als Sprung, der den Mechanismus klärt;
+- R, A: derselbe Wechsel mit der Rampe des Glätters, wie unter Nav2.
+
+Abbruch, wenn der Kreisel eine Drehung misst. Nach dem Antriebsmodell holt
+ein Rad nach einer Glätter-Rampe auch bei richtigem Wechsel erst nach
+1,7–2,4 s auf; R und A melden diese Zeit. Bestätigt die Probe den Verdacht,
+folgt eine getrennte Korrektur in `base_hardware`: Startimpuls bei
+Vorzeichenwechsel oder kurzer Halt, Motorsteuerung mit eigenem Test.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -767,7 +786,7 @@ wird.
 | **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15; Umfahren Schritt a gebaut 10.12.2026, 10.11; K-6e damit am Roboter fast nur Drehen, 2.16; K-6f Messfahrt: Drehen ohne Neuplanen, 2.17; K-6g: Verdacht Richtungswechsel im Antrieb, 2.18) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15; Umfahren Schritt a gebaut 10.12.2026, 10.11; K-6e damit am Roboter fast nur Drehen, 2.16; K-6f Messfahrt: Drehen ohne Neuplanen, 2.17; K-6g: Verdacht Richtungswechsel im Antrieb, 2.18; Antriebsprobe aufgebockt beauftragt, K-6h, 2.19) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
 
 **K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
 16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und
