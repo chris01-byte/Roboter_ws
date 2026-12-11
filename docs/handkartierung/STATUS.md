@@ -71,8 +71,9 @@ freigegenen“ ohne „Flur auch“.
   Start. Das Hängenbleiben ist die bekannte Grenze der 66-cm-Tür (3 bis
   8 cm Luft je Seite, 5 bis 16° Schräglage; kein Freikommen). 24 der 32
   „kein Weg“ sind Folge der falschen Lage; Fahrt 5 ist nicht erklärt.
-  Nicht gemessen: wie Amadeus an der Tür stand, ob er sie berührte, ob ein
-  Mensch im Laserbild stand.
+  Nicht gemessen: wie Amadeus an der Tür stand, ob ein Mensch im Laserbild
+  stand. Die Zarge hat er laut Christopher nicht berührt („nein er hat die
+  Zarge nicht berührt, er hat ja den Laser als Schutz“).
 - **Am Roboter jetzt:** nichts läuft; Amadeus steht laut Christopher in der
   Küche. Zum Umstellen: Not-Halt drücken, schieben; beim nächsten Start
   sucht er seine Lage neu. Bei laufendem Start nicht von Hand versetzen.

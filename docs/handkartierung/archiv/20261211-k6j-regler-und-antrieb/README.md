@@ -126,6 +126,13 @@ zur Karte 3,6 cm). Die nächste Fahrt fand einen Weg, der Regler gab nach
 mit seinen Mitteln (vorwärts fahren, auf der Stelle drehen) nicht mehr
 loskam. „Freikommen“ ist nicht gebaut (Schritt b, KONZEPT 10.11).
 
+**Keine Berührung.** Christopher auf Nachfrage (11.12.2026, wörtlich):
+„nein er hat die Zarge nicht berührt, er hat ja den Laser als Schutz“.
+Gehalten hat hier die Konturprüfung des Reglers gegen die Laserpunkte
+(„collision ahead“). Dieser Schutz reicht so weit wie der Laser: eine Ebene
+in etwa 75 cm Höhe; der Kollisionsmonitor hält nur vorn, und was niedriger
+ist, sieht Amadeus nicht.
+
 ## Befund 2: Versetzen von Hand wird nicht bemerkt (Fahrten 10 bis 14)
 
 Nach Fahrt 9 wurde Amadeus bei laufendem Start von Hand versetzt. Die
@@ -264,8 +271,9 @@ installierte Fassung geprüft.
   (KONZEPT 10.11 Schritt b, 10.9). Rückwärts ist in der Raumfahrt dreifach
   gesperrt, und nach hinten sieht kein Sensor.
 - **Nicht gemessen:** wie schräg und wie weit neben der Mitte Amadeus
-  stand, ob die Kontur schon im Stand anlag, ob er die Tür berührt hat, ob
-  ein Mensch neben der Tür stand (in Laserhöhe ein Hindernis). Die lokale
+  stand, ob die Kontur schon im Stand anlag, ob ein Mensch neben der Tür
+  stand (in Laserhöhe ein Hindernis). Berührt hat er die Zarge laut
+  Christopher nicht. Die lokale
   Kostenkarte ist nicht aufgezeichnet. **Vermutet:** Auf dem Rückweg folgt
   hinter der Küchentür gleich die Kurve in den Flur; der Regler lenkt ein,
   während der Aufbau noch in der Öffnung steht. Das würde erklären, warum
