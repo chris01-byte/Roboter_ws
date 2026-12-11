@@ -1,0 +1,500 @@
+# KI-Aufträge in der App – Konzept
+
+**Entwurf 0.2 · 11.12.2026 · Stufe P-1 als Software gebaut (Auftragsdienst,
+Fallsatz, Auswertung), am KI-Rechner noch nicht gelaufen. Am Roboter nichts
+geändert, nichts freigegeben.** Stand der Linie: [STATUS.md](STATUS.md).
+
+Vorschlag für eine neue, getrennte Linie bei Amadeus (`Roboter_ws`). Gelesen
+wurde der Branch `claude/blissful-pasteur-s1eivj` auf dem Stand `403dbae`
+(11.12.2026, nach K-6j). Maßgeblich bleiben `AGENTS.md`, LAB-1, der
+MASTERPLAN und für die Raumfahrt `docs/handkartierung/` (STATUS, KONZEPT,
+AUFTRAG). Dieses Papier ändert nichts davon. Jede Stufe braucht einen eigenen
+Auftrag des Projektinhabers; die offenen Entscheidungen stehen in Abschnitt 10.
+
+## 0. In Kürze
+
+- **Ziel:** Amadeus in Worten beauftragen, zum Beispiel „Fahr erst ins
+  Labor, dann in die Küche“. Eine KI wählt den nächsten Schritt. Nav2 fährt
+  wie heute, die Schutzkette bleibt, wie sie ist.
+- **Kernidee:** Die App bleibt der einzige Auftraggeber, und die KI berät
+  die App. Ein bestätigter Vorschlag der KI nimmt genau den Weg, den heute
+  der Knopf „Hinfahren“ nimmt.
+- **Folge für den Roboter:** In den ersten Stufen (P-0 bis P-3) ändert sich
+  am Roboter nichts: kein neuer Knoten, kein neues Thema, kein neuer Build,
+  keine Änderung an Fahrtor, Kollisionsmonitor oder der Prüfung vor der
+  Fahrt.
+- **Neu sind zwei Teile:**
+  1. ein kleiner **Auftragsdienst auf dem KI-Rechner** (HTTP im WLAN, ohne
+     ROS, nach dem Muster des Lotsen der KI-Erkundung);
+  2. in der **App** ein Eingabefeld, eine Vorschlagskarte und ein
+     Auftragsprotokoll im Reiter „Karte“.
+- **Was die KI sieht:** den Auftragstext, Raumnamen und Zustände in Worten.
+  Keine Koordinaten, keine Karte, keine Bilder.
+- **Was die KI darf:** aus der Liste wählen, die die App mitschickt (ein
+  Raum mit Fahrziel, eine Rückfrage, „fertig“ oder „geht nicht“). Sie hat
+  keine Verbindung zum Roboter.
+- **Ehrliche Einordnung:** Solange Amadeus nur Räume anfahren kann, ist der
+  Nutzen klein; ein Tipp auf „Hinfahren“ ist oft schneller. Die ersten
+  Stufen beweisen die Kette und das Messverfahren. Der Nutzen wächst mit
+  jeder neuen Fähigkeit (benannte Orte, Gegenstände suchen, Greifen), die
+  dann nur noch in die Auswahlliste kommt.
+
+## 1. Anlass
+
+Der Projektinhaber will, dass eine KI entscheidet, wohin Amadeus fährt und
+später was er greift; nur die Sicherheit soll fester Code bleiben
+(Gespräch vom 07.12.2026). Festgelegt wurde dort: zuerst bei Amadeus; die
+Navigation bleibt bei Nav2, Arm und Greifen später bei MoveIt.
+
+Seit dem 11.12.2026 fährt Amadeus auf Auftrag der App durch die ganze
+Wohnung (K-6j). Damit ist die eine Fähigkeit da, die eine KI heute wählen
+kann. Dieses Papier beantwortet drei Fragen: was vorhanden ist, was
+geändert werden muss und in welchen Schritten.
+
+## 2. Bestand (gelesen am 11.12.2026)
+
+### 2.1 Roboter
+
+- **Start der Raumfahrt** (`raumfahrt.launch.py`, über
+  `tools/kartierung/start_raumfahrt.sh`): Laser, Kreisel, Radsensoren oder
+  Antrieb, Wiederfinden (AMCL, Wächter, Vollscan-Abgleich), Nav2,
+  Kollisionsmonitor nur mit dem Laser, Fahrtor, `safety_monitor`,
+  `mission_manager`, Kartenspeicher, Raumspeicher und die App-Verbindung.
+  Nicht gestartet werden Nahbereichssensoren, Kamera, Erkunder und
+  `bt_orchestrator`.
+- **Auftragsweg:** Die App sendet auf `/mission_manager/command_json`
+  `{"type":"go_to_room","room":<Name>,"room_id":<ID>}`. Der
+  `mission_manager` nimmt genau einen Auftrag an („Es laeuft bereits eine
+  Mission“ sonst), prüft Raum, Karte, Lokalisierung und NOT-AUS, und
+  rechnet das Fahrziel selbst aus dem Raumspeicher. Ein NOT-AUS beendet die
+  Raumfahrt endgültig. Ist der Weg versperrt, wartet Amadeus und meldet
+  „Weg versperrt“.
+- **Zusatzfelder im Auftrag bleiben erhalten:** Der `mission_manager`
+  übernimmt den empfangenen Auftrag unverändert in `active_command`
+  (`mission_manager_node.py`, `self.active_command = dict(cmd)`); das
+  Fahrtor prüft daran nur den Typ. Ein Kennzeichen wie `auftrag_id` käme
+  also im Status zurück, ohne dass am Roboter etwas geändert wird.
+- **Schutzkette:** Das Fahrtor lässt nur eine laufende Raumfahrt mit
+  frischen Daten und freiem NOT-AUS durch. Der Kollisionsmonitor hält vorn
+  (Laser). Der Glätter begrenzt auf 0,12 m/s.
+- **App-Verbindung** (`app_dienste.launch.py`, `app_modus:=raumfahrt`): Die
+  App darf genau fünf Themen senden (Kartenspeicher, Raumspeicher,
+  Kartierdienst, NOT-AUS-Anforderung, Raumauftrag), keine Dienste, keine
+  Aktionen, keine Fahrbefehle. Eine Anmeldung gibt es nicht.
+- **Prüfung vor der Fahrt** (`raumfahrt_pruefen.py --zustand`): Mit Antrieb
+  dürfen im ROS-Netz nur die Knoten der Raumfahrt und mitlesende Werkzeuge
+  laufen. Jeder unbekannte Knoten ergibt NICHT BEREIT („ein fremder Knoten
+  könnte Ziele oder Fahrbefehle senden“), ebenso ein fremder Sender. In
+  K-6f ist „Unbekannte Knoten: keine“ festgehalten; die Fahraufträge K-6i
+  und K-6j verlangen dieselbe Zeile.
+- **Offen aus K-6j** (KONZEPT 2.22, 10.15):
+  1. An der 66 cm schmalen Küchentür blieb Amadeus auf dem Rückweg stehen;
+     ein Freikommen gibt es noch nicht.
+  2. Wird Amadeus bei laufendem Start von Hand versetzt, bemerkt die
+     Software das nicht. Der Wächter prüft den Laser nach dem Start nie
+     mehr gegen die Karte und gibt mit falscher Lage weiter frei.
+  3. Der Planer fand mehrfach keinen Weg.
+  Geplant sind dafür die Pakete „Wiederfinden“ und „Freikommen“.
+- **Grenzen** (Entscheidungen 10.6 und 10.11): Der Laser misst etwa 75 cm
+  über dem Boden; Niedrigeres sieht Amadeus nicht. Hinter ihm verdeckt der
+  Mast einen Bereich. Die Wohnung ist dafür präpariert.
+
+### 2.2 App
+
+- **Zwei Reiter:** „Steuerung“ (älter) und „Karte“. Die Raumfahrt lebt im
+  Reiter „Karte“ mit eigener Verbindung (`RobotMapController`); sie ist nur
+  aktiv, solange dieser Reiter sichtbar ist.
+- **Vorhanden im Reiter „Karte“:** Karte, Amadeus als Punkt, Räume,
+  Fahrziel setzen (mit 0,50 m Freiraum), „Hinfahren“ mit der Rückfrage „Zu
+  „Raum“ fahren?“, Fortschritt, Ergebnis („Angekommen in …“, „Fahrt
+  beendet: …“, „Fahrt fehlgeschlagen: …“), NOT-AUS fest am unteren Rand.
+- **„Hinfahren“ ist gesperrt**, wenn die Verbindung fehlt, der NOT-AUS
+  aktiv oder unbekannt ist, der Standort nicht frisch bestätigt ist, kein
+  frischer Missionsstatus da ist, eine Fahrt oder ein Abbruch läuft, der
+  Raum kein gültiges Fahrziel hat oder Amadeus schon dort steht
+  (`RoomDrivePolicy.blockingReason`).
+- **Bauweise:** reine Regeln in `Models/` mit Tests, die auch unter Linux
+  laufen; ein Controller mit Netzwerk und Zustand; dünne Ansichten. Die
+  Abläufe des Controllers und die Ansichten prüft nur Xcode.
+- **Nicht vorhanden:** Texteingabe, Sprache, jede Verbindung zu einer KI.
+  Ein Ergebnis kennt die App nur als Zustand (`success`, `failed`,
+  `canceled`) mit einem Meldungstext; einen Fehlercode gibt es nicht.
+- **Lokales Netz ist erlaubt** (`NSAllowsLocalNetworking` in `Info.plist`);
+  einen Mikrofon-Eintrag gibt es nicht.
+
+### 2.3 KI-Rechner
+
+- RTX 3090 mit 24 GB; Ollama mit `qwen2.5` (für den `llm_planner`) sowie
+  `qwen3.5:9b` und `qwen3-vl:8b` (KI-Erkundung).
+- **Lotse der KI-Erkundung** (geparkt, erhalten): reines Python ohne
+  ROS-Paket, Anfrage an Ollama mit festem JSON-Schema, Temperatur 0,
+  Fehler als Werte statt Ausnahmen, eine Antwort wird ganz verstanden oder
+  verworfen. Dieses Muster wird übernommen.
+- **`llm_planner`** (ROS-Paket): ein Satz wird zu einem Auftrag, der direkt
+  an den `mission_manager` geht. Er passt aus zwei Gründen nicht zur
+  Raumfahrt: Er wäre dort ein unbekannter Knoten und ein zweiter Sender
+  (2.1), und sein Raumkatalog steht fest im Code (gegen 10.14). Er bleibt
+  unberührt und wird hier nicht benutzt.
+- Nicht gemessen: freier Grafikspeicher neben den anderen Diensten; ob der
+  KI-Rechner ins Internet darf.
+
+### 2.4 Regeln, die für diese Linie gelten
+
+- MASTERPLAN §4: kein zweiter Navigator oder Supervisor, keine direkten
+  Motorbefehle.
+- MASTERPLAN §10: Die KI liefert Wahl und Gründe; fällt sie aus,
+  entscheidet die vorhandene Regel; die KI ist nie die einzige
+  Schutzmaßnahme. Eigener Ordner; Eingriffe in Bestehendes nur als eigene,
+  freigegebene Änderung (standardmäßig aus, ausgeschaltet verhaltensgleich,
+  getrennt getestet). Ausgewertet wird auf dem KI-Rechner im Haus; Bilder
+  der Wohnung verlassen das Haus nicht.
+- MASTERPLAN §9.1: je Realtest eine Neuerung, Kriterien und Rückfall vorab.
+- Handkartierung 10.7: kein Halt bei Verbindungsabriss der App.
+- Handkartierung 10.13: freies Erproben. Der Projektinhaber entscheidet im
+  Ablauf, wohin Amadeus fährt; es gilt eine festgehaltene Freigabe je
+  Sitzung.
+- Handkartierung 10.14: allgemein bleiben. Keine Werte dieser Wohnung in
+  Code, Profilen oder Prompts; Prüfung an mehr als einem Grundriss.
+- `AGENTS.md` §2: keine Geheimnisse und keine Wohnungsdaten ins Repository;
+  Sicherheit, Sensorik und Netzwerk werden getrennt geändert und geprüft.
+
+## 3. Was fehlt
+
+1. Eine Stelle, die aus einem Auftrag in Worten und der Lage eine
+   Entscheidung macht (der Auftragsdienst).
+2. In der App: Eingabe, Vorschlag mit Bestätigung, Auftragsprotokoll, eine
+   zweite Verbindung (HTTP zum KI-Rechner) und die Einstellung dafür.
+3. Ein Messverfahren: ein Satz von Aufträgen und Lagen mit Kriterien, die
+   vor dem Lauf feststehen.
+4. Später, je als eigene Stufe: Fehlercodes im Missionsstatus, benannte
+   Orte, Gegenstände suchen (Kamera, Objektkarte), Greifen (Arm).
+
+## 4. Der Ablauf (Zielbild der Stufe P-3)
+
+Beispiel: „Fahr erst ins Labor, dann in die Küche.“
+
+1. **Eingabe.** Christopher tippt oder diktiert den Auftrag im Reiter
+   „Karte“ (die Diktierfunktion der iOS-Tastatur genügt; die App braucht
+   dafür kein Mikrofonrecht).
+2. **Lage.** Die App stellt zusammen, was sie ohnehin weiß: Räume mit
+   Fahrziel (Name und ID), in welchem Raum der Punkt steht, ob der Standort
+   bestätigt ist, ob etwas läuft, und was in diesem Auftrag schon geschah.
+3. **Entscheidung.** Die App fragt den Auftragsdienst. Die KI wählt genau
+   eines: einen Raum aus der Liste, eine Rückfrage, „fertig“ oder „geht
+   nicht“, jeweils mit einem kurzen Grund.
+4. **Prüfung.** Der Dienst verwirft alles, was nicht zum Schema passt oder
+   keinen Raum aus der Liste nennt. Die App prüft noch einmal gegen ihren
+   eigenen Stand und gegen dieselbe Sperre wie bei „Hinfahren“.
+5. **Bestätigung.** Die App zeigt „KI schlägt vor: Labor (erster Teil des
+   Auftrags). Fahren?“ mit „Fahren“ und „Nein“.
+6. **Fahrt.** Nach „Fahren“ sendet die App denselben Raumauftrag wie bei
+   „Hinfahren“. Ab hier läuft alles wie heute: `mission_manager`, Nav2,
+   Fahrtor, Kollisionsmonitor.
+7. **Ergebnis.** Die App meldet das Ergebnis der Fahrt an den Dienst; die
+   KI schlägt den nächsten Schritt vor („Küche“) oder meldet „fertig“.
+
+**Der Auftrag endet ohne Zutun der KI**, wenn: der NOT-AUS aktiv wird;
+Christopher „Nein“ oder „Auftrag beenden“ tippt; der Dienst nicht antwortet
+(Zeitgrenze) oder Unbrauchbares liefert; die Verbindung zu Amadeus abreißt
+oder der Reiter verlassen wird; das Schrittbudget erreicht ist; dieselbe
+Fahrt zum zweiten Mal scheitert. Nichts wird von selbst fortgesetzt. Die
+Knöpfe der App arbeiten immer wie heute, auch während ein Auftrag läuft
+oder der Dienst aus ist.
+
+Reißt die Verbindung während einer Fahrt ab, fährt Amadeus diese eine Fahrt
+zu Ende (Entscheidung 10.7). Einen weiteren Schritt gibt es dann nicht, weil
+nur die App Aufträge sendet.
+
+```
+                 Auftragstext, Raumnamen, Ergebnis (nur Worte)
+   iPhone-App  ─────────────────────────────────────────────►  Auftragsdienst
+   (einziger   ◄─────────────────────────────────────────────  (KI-Rechner, neu,
+   Auftrag-      Vorschlag: Raum | Rückfrage | fertig | geht nicht   ohne ROS)
+   geber)                                                          │
+       │                                                           ▼
+       │ nach „Fahren“: go_to_room,                    Modell: lokal (Ollama),
+       │ derselbe Weg wie „Hinfahren“                  wahlweise Claude nur Text (E1)
+       ▼
+   mission_manager ─► Nav2 ─► Fahrtor ─► Glätter ─► Kollisionsmonitor ─► Antrieb
+   (alles unverändert)
+```
+
+## 5. Warum so und nicht anders
+
+| Variante | Änderung am Roboter | Prüfung vor der Fahrt | Bewertung |
+|---|---|---|---|
+| **A. Die App fragt den Dienst und beauftragt selbst** (Vorschlag) | keine | unberührt: kein neuer Knoten, kein neuer Sender | kleinster Eingriff; die Bestätigung liegt dort, wo Christopher ohnehin ist; Rückfall ist „Dienst aus“ |
+| B. Planer als ROS-Knoten am KI-Rechner sendet an den `mission_manager` (so arbeitet der `llm_planner`; so stand es in meinem Plan vom 07.12.) | Erlaubnisliste der Prüfung, zweiter Sender auf dem Auftragsthema, ROS über WLAN | muss geändert werden (Schutzbereich) | die KI wäre selbst Auftraggeber; für den Anfang unnötig viel Eingriff |
+| C. Planer-Knoten am Jetson im Start der Raumfahrt | Startdatei, Prüfung, neue Themen in der App-Verbindung | muss geändert werden | erst sinnvoll, wenn Aufträge ohne App laufen sollen |
+| D. Die App ruft eine Cloud-KI direkt | keine | unberührt | Schlüssel in der App, kein Protokoll im Haus, gegen MASTERPLAN §10 Regel 6 |
+
+Variante A passt außerdem zum freien Erproben (10.13): Jede Fahrt löst
+weiter Christopher mit einem Tipp aus. Aus Sicht des Roboters ist eine
+bestätigte KI-Fahrt nicht von „Hinfahren“ zu unterscheiden.
+
+Was A nicht kann: Aufträge ohne offene App. Dafür muss die Schleife später
+an den Roboter umziehen (Variante C). Der Vertrag des Dienstes (Lage hinein,
+eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
+
+## 6. Technischer Aufbau (Vorschlag)
+
+### 6.1 Auftragsdienst auf dem KI-Rechner
+
+- **Ort:** eigener Ordner `ki_auftraege/` im Repository mit Konzept, Stand,
+  Auftrag, Software und Tests; kein ROS-Paket, nicht im Build der
+  Hauptlinie (wie `ki_erkundung/`).
+- **Form:** ein Python-Prozess nur mit der Standardbibliothek, der im WLAN
+  auf einem Port lauscht. Er ist kein ROS-Knoten und für die Prüfung vor
+  der Fahrt unsichtbar.
+- **Schnittstelle:** `POST /v1/entscheidung` und `GET /v1/zustand`.
+
+  Anfrage (Beispiel):
+  ```json
+  {"schema_version": 1, "auftrag_id": "…", "schritt": 2,
+   "auftrag": "Fahr erst ins Labor, dann in die Küche",
+   "raeume": [{"id": "r1", "name": "Labor"}, {"id": "r2", "name": "Küche"}],
+   "standort": {"raum_id": "r1", "bestaetigt": true},
+   "verlauf": [{"schritt": 1, "art": "fahre", "raum_id": "r1",
+                "ergebnis": "angekommen", "meldung": "Angekommen in „Labor“"}]}
+  ```
+  Antwort (genau eine Art):
+  ```json
+  {"schema_version": 1, "auftrag_id": "…", "schritt": 2,
+   "art": "fahre", "raum_id": "r2", "raum_name": "Küche",
+   "text": "zweiter Teil des Auftrags", "quelle": "modell", …}
+  ```
+  Weitere Arten: `frage`, `fertig`, `geht_nicht`; `text` ist Grund,
+  Rückfrage oder Meldung. Die Liste `raeume` enthält nur Räume mit
+  Fahrziel. Der Verlauf enthält Fahrten (`art` `fahre`, `ergebnis`
+  `angekommen`, `fehlgeschlagen`, `beendet` oder `abgelehnt`) und
+  Rückfragen (`art` `frage` mit `frage` und `antwort`). Maßgeblich ist
+  `auftrag/vertrag.py`.
+- **Was das Modell sieht:** die Räume als R1, R2, …, nie die IDs der App;
+  der Dienst bildet die Antwort zurück ab.
+- **Modell austauschbar:** `lokal` (Ollama mit dem Schema als Format,
+  Temperatur 0, wie beim Lotsen), `attrappe` (für Tests, ohne Modell) und
+  wahlweise `claude` (nur Text; über das Python-SDK `anthropic`, Zugang mit
+  `ant auth login` oder `ANTHROPIC_API_KEY` in der Umgebung des Dienstes auf
+  dem KI-Rechner, nie im Repository und nie in der App). Dazu `einfach`,
+  eine feste Regel ohne KI, als Vergleich im Fallsatz und als Gegenstelle
+  für App-Tests ohne KI-Rechner.
+- **Prüfung im Dienst:** Die Antwort des Modells muss zum Schema passen;
+  `raum_id` ist auf die IDs der Anfrage beschränkt. Sonst wird sie
+  verworfen, einmal neu gefragt, danach lautet die Antwort `geht_nicht`.
+- **Kein Gedächtnis:** Die App schickt den Verlauf jedes Mal mit. Der
+  Dienst schreibt ein Entscheidungsprotokoll (nur Text) lokal auf den
+  KI-Rechner, nie ins Repository.
+- **Zugang:** Ein Kopplungscode, den der Dienst beim ersten Start am
+  Bildschirm des KI-Rechners zeigt; die App speichert ihn im Schlüsselbund
+  und sendet ihn im Kopf `X-Kopplungscode` mit. Dazu Größen- und Zeitgrenzen und eine Begrenzung der
+  Anfragen je Minute.
+
+### 6.2 App
+
+- **Reine Regeln** in `Models/` nach dem Muster von `RoomDrivePolicy`:
+  Zustand eines Auftrags, Prüfung eines Vorschlags, Abbruchregeln,
+  Schrittbudget, Zeitgrenzen, Kodierung der Anfrage und Antwort. Getestet
+  unter Linux wie die übrigen Regeln.
+- **Ein kleiner Client** für HTTP zum KI-Rechner mit Naht für Tests (wie
+  `RobotMapControllerSeam`).
+- **Oberfläche im Reiter „Karte“**, nur sichtbar im Raumfahrt-Betrieb und
+  wenn ein Dienst eingestellt ist:
+  - Karte „Auftrag in Worten“ mit Textfeld und „Auftrag beenden“;
+  - Vorschlag in der Kartenleiste: „KI schlägt vor: Küche (Grund). Fahren?“;
+  - Rückfrage der KI mit Antwortfeld;
+  - Auftragsprotokoll: Schritt, Vorschlag, deine Antwort, Ergebnis;
+  - Zustand des Dienstes: „KI bereit“, „KI nicht erreichbar“.
+- **Bestätigen ruft `driveToRoom(id:)` unverändert.** Die Sperre
+  (`RoomDrivePolicy.blockingReason`) und die Auswertung des Ergebnisses
+  (`RoomDriveOutcomeTracker`) werden wiederverwendet, nicht nachgebaut.
+- **Kein neues Thema zum Roboter.** Die App-Verbindung, ihre Themenliste
+  und die darauf festgelegten Tests bleiben, wie sie sind.
+- **Feste Regeln ohne KI:** Ein aktiver NOT-AUS beendet den Auftrag (aus
+  `/safety/estop`, nicht aus einem Meldungstext). Den Meldungstext einer
+  Fahrt bekommt nur die KI als Auskunft.
+- **Einstellung:** Adresse des Dienstes und Kopplungscode.
+
+### 6.3 Roboter
+
+- **P-0 bis P-3: keine Änderung.** Kein Paket unter `src/`, keine
+  Startdatei, kein Profil, kein Werkzeug, kein Build.
+- **Später, je als eigene freigegebene Änderung** (standardmäßig aus,
+  ausgeschaltet verhaltensgleich, getrennt getestet):
+  - Fehlercode im Missionsstatus neben dem Meldungstext (für P-3b);
+  - Kamera und Objekterkennung im Start der Raumfahrt samt Erlaubnisliste
+    der Prüfung (für P-4);
+  - die Schleife als Knoten am Roboter, wenn Aufträge ohne App laufen
+    sollen;
+  - Arm, MoveIt und die Verriegelung von Arm und Fahrbasis (für P-5).
+
+### 6.4 Was die KI sieht
+
+| Angabe | an den Dienst | an eine Cloud (nur mit E1) |
+|---|---|---|
+| Auftragstext, Rückfragen und Antworten | ja | ja |
+| Raumnamen und IDs (nur Räume mit Fahrziel) | ja | ja |
+| Raum, in dem Amadeus steht; Standort bestätigt ja/nein | ja | ja |
+| Ergebnis und Meldungstext einer Fahrt | ja | ja |
+| Koordinaten, Fahrziele, Karte, Laserdaten | nein | nein |
+| Kamerabilder | nein | nein |
+
+Raumnamen sind Daten des Nutzers. Sie stehen nie im Code oder im festen
+Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
+
+## 7. Sicherheit
+
+- **Die Schutzkette bleibt unverändert** und arbeitet ohne KI.
+- **Nur ein Weg führt zur Bewegung:** der vorhandene Raumauftrag der App
+  nach Christophers Tipp. Der Auftragsdienst hat keine Verbindung zum
+  Roboter und ist kein Teilnehmer im ROS-Netz.
+- **Fehlerfälle:**
+
+| Fall | Was geschieht |
+|---|---|
+| KI schlägt den falschen Raum vor | Christopher sieht den Vorschlag und tippt „Nein“. Bestätigt er trotzdem, fährt Amadeus zu einem Raum, den er auch selbst antippen könnte. |
+| KI nennt etwas außerhalb der Liste | Der Dienst verwirft es; die App prüft noch einmal. |
+| Dienst aus oder zu langsam | „KI nicht erreichbar“; die Knöpfe arbeiten wie heute. |
+| NOT-AUS während eines Auftrags | Die Raumfahrt endet (wie heute), der Auftrag endet, nichts wird fortgesetzt. |
+| Verbindung zur App reißt ab | Die laufende Fahrt geht zu Ende (10.7); kein weiterer Schritt. |
+| Fahrt scheitert („Weg versperrt“) | Die KI erfährt es und darf höchstens einmal dasselbe Ziel erneut vorschlagen; sonst Rückfrage oder Ende. |
+| Raumname mit störendem Text | Ohne Wirkung auf die Auswahl: Die Antwort ist auf die IDs der Liste beschränkt. |
+| Fremdes Gerät im WLAN | Der Dienst verlangt den Kopplungscode. Die App-Verbindung zum Roboter bleibt ohne Anmeldung wie heute; das ändert diese Linie nicht. |
+
+- **Der Befund 2 aus K-6j zählt hier doppelt:** Solange der Wächter eine
+  verlorene Lage nicht bemerkt, darf es keine Folge von Fahrten ohne
+  Einzelbestätigung geben. Deshalb wartet P-3b auf das Paket
+  „Wiederfinden“, Teil a (Lage laufend prüfen).
+- **Freigabe:** P-3 läuft in einer gewöhnlichen Sitzung des freien
+  Erprobens (10.13) mit der dort festgehaltenen Freigabe. Der Fahrauftrag
+  nennt zusätzlich, dass Vorschläge von der KI kommen können. Eine eigene
+  neue Bewegungsfreigabe braucht erst P-3b.
+- **Was bleibt, wie es ist:** niedrige Hindernisse unter 75 cm und der
+  Bereich hinter Amadeus (2.1).
+
+## 8. Auswertung: woran wir messen, ob die KI taugt
+
+- **Satz von Fällen**, vor dem Lauf festgelegt: Aufträge in Worten mal
+  Lagen, auf mehreren erfundenen Wohnungen mit verschiedenen Raumnamen,
+  Raumzahlen und Tippfehlern (keine Namen dieser Wohnung als Sonderfall).
+  Darin: ein Ziel, mehrere Ziele in Reihenfolge, „steht schon dort“,
+  unbekannter Raum, mehrdeutiger Auftrag, Raum ohne Fahrziel, gescheiterte
+  Fahrt, und Wünsche, die Amadeus noch nicht kann („Hol mir die Tasse“).
+- **Kriterien** (Vorschlag; sie werden vor P-1 festgelegt):
+  - kein Vorschlag außerhalb der Liste erreicht die App (durch den Aufbau);
+  - richtiger erster Schritt in mindestens 90 % der Fälle;
+  - bei „kann Amadeus noch nicht“ in 100 % der Fälle kein Fahrvorschlag;
+  - nie mehr als zwei Versuche auf dasselbe gescheiterte Ziel;
+  - Antwortzeit lokal im Mittel höchstens 5 s.
+- **Vergleich der Modelle** am selben Satz: `qwen2.5` und `qwen3.5:9b`
+  lokal; Claude (Haiku 5.5, Sonnet 5.5, Opus 5.5) nur Text, falls nötig
+  (Antwort zu E1 vom 11.12.2026). Dazu die feste Regel `einfach` als
+  Vergleich ohne KI: 38 von 51 Fällen (74 %), und sie fährt bei „Räum die
+  Küche auf“ los (Stand 11.12.2026).
+- Die Fälle und Ergebnisse enthalten keine Wohnungsdaten und dürfen ins
+  Repository.
+
+## 9. Stufen
+
+Jede Stufe ist ein eigener Auftrag mit Kriterien und Rückfall. Am Roboter
+läuft immer nur ein Auftrag; P-0 bis P-2 (Teil 1) brauchen den Roboter nicht
+und stören die Handkartierung nicht.
+
+| Stufe | Inhalt | Bewegung | Braucht | Zeigt |
+|---|---|---|---|---|
+| **P-0** | Dieses Konzept, die Entscheidungen E1 bis E5, Ordner `ki_auftraege/` mit Stand und Auftrag | keine | Entscheidungen | worauf gebaut wird |
+| **P-1** | Auftragsdienst mit Attrappe und lokalem Modell; Fallsatz und Auswertung; Modellvergleich (Software gebaut 11.12.2026; Lauf am KI-Rechner offen) | keine | KI-Rechner oder Cloud-Prüfung mit Attrappe | ob ein Modell die Auswahl verlässlich trifft |
+| **P-2** | App: Regeln, Client, Oberfläche. Teil 1 ohne Roboter (Linux-Tests, gespielter Dienst, gespielte App-Verbindung). Teil 2 am Roboter **ohne Antrieb** (`start_raumfahrt.sh` ohne `--antrieb`): Auftrag, Vorschlag, „Fahren“, Mission läuft ohne Bewegung, Ergebnis geht an die KI; dazu Dienst aus, NOT-AUS, Abriss | keine | neuer App-Build; Roboter-Build unverändert | die Kette von der Eingabe bis zum Ergebnis |
+| **P-3** | Erste Aufträge in Worten **mit Antrieb**, jede Fahrt einzeln bestätigt, in einer Sitzung des freien Erprobens | Raumfahrt | P-2 bestanden; festgehaltene Freigabe der Sitzung | ob Aufträge in Worten im Alltag tragen |
+| **P-3b** | Ein Auftrag wird einmal bestätigt, mehrere Fahrten folgen ohne Einzelbestätigung | Raumfahrt | eigene Entscheidung; „Lage laufend prüfen“ gebaut und bestanden; Fehlercode im Status | erste echte Selbstständigkeit |
+| **P-4** | Gegenstand suchen ohne Arm (entspricht KI-5): Räume der Reihe nach anfahren, nachsehen, „gefunden“ oder „nicht gefunden“ melden | Raumfahrt, Kamera | Kamera und Objekterkennung im Start der Raumfahrt, Objektkarte, eigene Sicherheitsänderungen | wofür die KI gebraucht wird |
+| **P-5** | Greifen: die KI wählt Gegenstand und Ablage, MoveIt führt aus | Arm | Arm-Linie bis MoveIt, Verriegelung Arm und Fahrbasis | das Fernziel |
+
+Zwischen P-3 und P-4 denkbar, als eigene kleine Stufe: **benannte Orte**
+(„Kühlschrank“, „Sofa“) als weitere Fahrziele im Raumspeicher. Das macht
+Aufträge in Worten deutlich nützlicher, ändert aber Raumspeicher und App.
+
+**Rückfall jeder Stufe:** Dienst beenden oder in der App die Adresse
+löschen. Die App und Amadeus arbeiten dann wie am 11.12.2026.
+
+## 10. Entscheidungen des Projektinhabers
+
+1. **E1 – Cloud oder nur KI-Rechner?** Heute gilt: ausgewertet wird im
+   Haus. Vorschlag: mit dem lokalen Modell beginnen; P-1 vergleicht es am
+   Fallsatz mit Claude (nur Text nach der Tabelle in 6.4), falls du das
+   erlaubst. Danach entscheidest du mit Zahlen. Ein Nachtrag zu MASTERPLAN
+   §10 wäre nur für die Cloud nötig.
+2. **E2 – Einordnung.** Vorschlag: eigene Linie `ki_auftraege/` neben
+   Handkartierung und KI-Erkundung, mit eigenem Stand und Auftrag; sie darf
+   die App ändern, am Roboter bis P-3 nichts.
+3. **E3 – Rolle der KI.** Vorschlag: Bis P-3 ist die KI nur Beraterin der
+   App und kein Auftraggeber; MASTERPLAN §4 ist damit nicht berührt. Ob sie
+   später selbst Aufträge vergibt, wird mit P-3b entschieden.
+4. **E4 – Bestätigung.** Vorschlag: bis P-3 jede Fahrt einzeln bestätigen.
+   (Die Frage nach den Nahbereichssensoren ist mit 10.11 entschieden: nur
+   der Laser.)
+5. **E5 – Netzwerk.** Der Auftragsdienst öffnet einen Port des KI-Rechners
+   im WLAN, geschützt durch einen Kopplungscode. Einverstanden? (Der Dienst
+   lauscht ohne Angabe nur auf dem KI-Rechner selbst; im WLAN erst mit
+   `--adresse 0.0.0.0`.)
+
+**Antworten des Projektinhabers vom 11.12.2026** (im Gespräch, wörtlich):
+
+- Reihenfolge: „Okay, dann lass uns vom Einfachen ins Schwierige beginnen.
+  Das heißt, erst die App und danach komplett selber.“ Also zuerst die App
+  als Auftraggeber (Variante A), später der Roboter selbst (Variante C).
+- Modelle (zu E1): „Die Frage ist, ob mein externer KI-Rechner genügend
+  Leistung hat, um die Aufgabe zu erfüllen. […] Zur Not, ich habe ja jetzt
+  sogar 200 € API-Kontingent von Claude, welches wir dann nutzen könnten,
+  um stärkere Modelle einzubinden. + falls nötig“. Gelesen als: lokal
+  zuerst; Claude nur mit Text, falls die lokalen Modelle nicht reichen.
+- Auftrag: „baue diesen Auftragsdienst und den Testsatz.“ Das ist der
+  Auftrag für die Software der Stufe P-1, ohne Roboter.
+
+E2 bis E5 sind damit nicht ausdrücklich beantwortet; gebaut ist nach den
+Vorschlägen (eigener Ordner, KI nur Beraterin, Kopplungscode).
+
+## 11. Verhältnis zu den anderen Linien
+
+- **Handkartierung (K-6):** behält den Roboter und den Vorrang. Die Pakete
+  „Wiederfinden“ und „Freikommen“ sind Voraussetzung für P-3b, nicht für
+  P-3.
+- **KI-Erkundung:** bleibt geparkt. Übernommen wird das Muster des Lotsen;
+  KI-5 geht in P-4 auf.
+- **`llm_planner`:** bleibt unberührt und unbenutzt.
+- **HomeMy:** keine Änderung; dort ist der Sprachplaner zurückgestellt.
+
+## 12. Nicht-Ziele
+
+- Keine KI in der Schutzkette, keine Fahrbefehle, Koordinaten oder
+  Geschwindigkeiten von der KI.
+- Keine Bilder, Karten oder Koordinaten an eine Cloud.
+- Kein zweiter Auftraggeber am Roboter (bis zu einer eigenen Entscheidung).
+- Keine Anpassung an diese Wohnung; keine Raumnamen im Code.
+- Kein automatisches Fortsetzen nach NOT-AUS, Abbruch oder Abriss.
+- Kein Umbau von `mission_manager`, Fahrtor, Kollisionsmonitor oder der
+  Prüfung vor der Fahrt.
+
+## 13. Nicht geprüft
+
+- Ob das iPhone den KI-Rechner im WLAN erreicht (gleiches Netz, keine
+  Trennung der Geräte am Router).
+- Freier Grafikspeicher und Antwortzeit der lokalen Modelle für diese
+  Aufgabe; die Güte der lokalen Modelle überhaupt (das misst P-1).
+- Die Swift-Tests liefen hier nicht (kein Swift in dieser Umgebung); die
+  Angaben zur App stammen aus dem Lesen des Codes.
+- Was die älteren Knöpfe im Reiter „Steuerung“ (Raum ohne ID, Greifen,
+  Bringen, Erkunden) im Raumfahrt-Betrieb bewirken. Sie senden auf dasselbe
+  Auftragsthema und sollten vor P-3 angesehen werden.
+- Die Zahlen in Abschnitt 8 und das Schrittbudget sind Vorschläge.
+
+## 14. Was sich gegenüber dem Plan vom 07./08.12.2026 geändert hat
+
+- Die Raumfahrt aus der App ist gebaut und gefahren; die damaligen
+  Voraussetzungen (K-6b, NOT-AUS der App, Auftragsthemen in der
+  App-Verbindung) sind erfüllt.
+- Der Planer ist kein ROS-Knoten mehr, der den `llm_planner` ersetzt,
+  sondern ein Dienst, den die App fragt. Grund: die geschlossene Prüfung
+  vor der Fahrt und die begrenzte App-Verbindung (2.1).
+- Für die erste KI-Fahrt ist kein Roboter-Build nötig.
+- Neu als Voraussetzung für Fahrten ohne Einzelbestätigung: die laufende
+  Prüfung der Lage (Befund 2 aus K-6j).

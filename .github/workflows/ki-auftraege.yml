@@ -1,0 +1,38 @@
+name: KI-Auftraege offline
+
+# Eigene Linie ki_auftraege/: Auftragsdienst und Fallsatz ohne ROS, ohne Netz.
+# Laeuft nur mit der Standardbibliothek; die Tests fuer das Claude-SDK werden
+# uebersprungen, solange anthropic nicht installiert ist.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/ki-auftraege.yml"
+      - "ki_auftraege/**"
+  pull_request:
+    paths:
+      - ".github/workflows/ki-auftraege.yml"
+      - "ki_auftraege/**"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - name: Compile
+        run: python -m compileall -q ki_auftraege
+      - name: Unit tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s ki_auftraege/tests -v
+      - name: Fallsatz mit der einfachen Regel (Auskunft, kein Kriterium)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python ki_auftraege/werkzeuge/fallsatz_auswerten.py --modell einfach --leise || true

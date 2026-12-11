@@ -217,6 +217,7 @@ gemessene Evidenz mit Zahlen.
 | `docs/` | Dokumentation, udev-Regeln |
 | `docs/LABORMODUS.md` | Dauerhafte Laborarbeitsregel LAB-1; keine wiederholten Standardfreigaben |
 | `ki_erkundung/` | Getrennte Entwicklungslinie KI-Erkundung (seit 19.11.2026): Konzept, eigener Status, eigene Software; ändert keine bestehenden Pakete |
+| `ki_auftraege/` | Getrennte Linie KI-Aufträge (seit 11.12.2026): Auftragsdienst auf dem KI-Rechner, der der App den nächsten Schritt eines Auftrags in Worten vorschlägt; Konzept und eigener Status im Ordner; ändert nichts am Roboter |
 | `docs/handkartierung/` | Konzept „Wohnung kartografieren“ in der App (seit 02.12.2026, Entwurf): Handfahrt mit der Fernbedienung, Karte speichern, Räume benennen |
 | `ios/` | Xcode-Projekt der App |
 | `integration/` | Übergabeprotokolle und Release-Werkzeuge |

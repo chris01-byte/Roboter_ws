@@ -1,0 +1,106 @@
+# KI-Aufträge
+
+Getrennte Linie seit 11.12.2026. Amadeus soll Aufträge in Worten verstehen
+(„Fahr erst ins Bad, dann in die Küche“). Eine KI auf dem KI-Rechner im
+Haus schlägt den jeweils nächsten Schritt vor, Christopher bestätigt in der
+App, und die App sendet denselben Raumauftrag wie bei „Hinfahren“.
+
+- **Konzept:** [KONZEPT.md](KONZEPT.md) (Ablauf, Sicherheit, Stufen P-0 bis
+  P-5, Entscheidungen)
+- **Stand und nächster Schritt:** nur in [STATUS.md](STATUS.md)
+
+Diese Linie ändert nichts am Roboter: kein ROS-Paket, keine Startdatei,
+kein Profil, kein Build. Der Dienst hat keine Verbindung zu Amadeus. Er
+antwortet nur der App. Am Roboter läuft weiter genau ein Auftrag der
+Handkartierung (`docs/handkartierung/AUFTRAG.md`).
+
+## Inhalt
+
+| Pfad | Zweck |
+|---|---|
+| `auftragsdienst.py` | HTTP-Dienst für den KI-Rechner (`GET /v1/zustand`, `POST /v1/entscheidung`) |
+| `auftrag/vertrag.py` | Anfrage und Entscheidung: Felder, Grenzen, Prüfung der Modellantwort |
+| `auftrag/anweisung.py` | Was das Modell liest (fester Teil ohne Raumnamen, Lage als Angaben) |
+| `auftrag/modelle.py` | `lokal` (Ollama), `claude` (nur Text), `einfach` (feste Regel ohne KI) |
+| `auftrag/entscheider.py` | Regeln vorher, Modell, Prüfung, ein zweiter Versuch, Rückfall |
+| `faelle/fallsatz.json` | 51 Fälle auf fünf erfundenen Wohnungen mit den erlaubten Antworten |
+| `werkzeuge/fallsatz_auswerten.py` | Modelle am Fallsatz messen (Kriterien K1 bis K5, Antwortzeit, Kosten) |
+| `tests/` | Tests ohne Netz, ohne ROS (`python3 -m unittest discover -s ki_auftraege/tests`) |
+
+Nur Python-Standardbibliothek; für `claude` zusätzlich `pip install anthropic`.
+
+## Auf dem KI-Rechner
+
+Alle Befehle im Ordner des Repositorys.
+
+**1. Was ist da?**
+
+```bash
+ollama list
+nvidia-smi
+```
+
+**2. Modelle am Fallsatz messen** (ohne Roboter, ohne App):
+
+```bash
+python3 ki_auftraege/werkzeuge/fallsatz_auswerten.py --modell einfach --modell lokal:qwen3.5:9b --denken aus --ergebnis ~/ki_auftraege_p1.json
+```
+
+`--denken aus` schaltet bei Qwen3.5 das Nachdenken vor der Antwort ab
+(kürzer). Kennt ein Modell den Schalter nicht, antwortet Ollama mit einem
+Fehler; dann `--denken vorgabe`. Jede Zeile zeigt einen Fall, am Ende stehen
+die Kriterien. Das Ergebnis enthält nur den erfundenen Fallsatz.
+
+**3. Claude zum Vergleich** (nur falls die lokalen Modelle nicht reichen):
+
+```bash
+pip install anthropic
+ant auth login      # oder ANTHROPIC_API_KEY in der Umgebung setzen
+python3 ki_auftraege/werkzeuge/fallsatz_auswerten.py --modell claude:claude-haiku-5-5 --modell claude:claude-sonnet-5-5
+```
+
+Hinaus geht nur Text: Auftrag, Raumnamen, Meldungen. Ein Lauf über den
+Fallsatz kostet wenige Cent; die Auswertung schätzt die Kosten aus den Token.
+Für Opus 5.5 und Sonnet 5.5 ist der Rückfall der API bei Ablehnung
+eingeschaltet (`fallbacks: "default"`); Haiku 5.5 hat keinen.
+
+**4. Dienst starten:**
+
+```bash
+python3 ki_auftraege/auftragsdienst.py --modell lokal:qwen3.5:9b --denken aus --adresse 0.0.0.0
+```
+
+Ohne `--adresse` ist der Dienst nur auf dem KI-Rechner selbst erreichbar.
+Beim Start zeigt er den Kopplungscode für die App. `--modell einfach`
+startet ihn ohne KI (zum Beispiel für App-Tests).
+
+## Sicherheit und Daten
+
+- Ein Vorschlag der KI führt erst nach einem Tipp auf „Fahren“ in der App
+  zu einer Fahrt. Vorher prüft die App dieselbe Sperre wie bei
+  „Hinfahren“, danach prüft der Roboter wie immer (`mission_manager`,
+  Fahrtor, Kollisionsmonitor, NOT-AUS). Der App-Teil ist noch nicht gebaut
+  (Stufe P-2); bis dahin kommt kein Vorschlag beim Roboter an.
+- Der Dienst schlägt nur Räume aus der mitgeschickten Liste vor. Er schlägt
+  nicht den Raum vor, in dem Amadeus bestätigt steht, und nach zwei
+  gescheiterten Fahrten nicht ein drittes Mal dasselbe Ziel. Nach Abbruch,
+  NOT-AUS oder „Nein“ endet der Auftrag ohne KI.
+- **Kopplungscode:** jede Anfrage braucht ihn (Kopf `X-Kopplungscode`). Er
+  liegt in `~/.config/amadeus_ki_auftraege/kopplungscode` (nur für den
+  Nutzer lesbar); `--neuer-code` erzeugt einen neuen. Die Verbindung ist
+  HTTP ohne Verschlüsselung: Wer das WLAN mitliest, kann den Code sehen.
+  Er hält versehentliche und fremde Anfragen fern, nicht einen Lauscher im
+  eigenen WLAN. Mehr als einen Vorschlag kann auch ein Lauscher nicht
+  erreichen; fahren kann Amadeus nur über die App.
+- **Protokoll:** jede Entscheidung als Textzeile in
+  `~/.local/share/amadeus_ki_auftraege/protokoll.jsonl` (`--ohne-protokoll`
+  schaltet es ab). Es enthält Raumnamen und bleibt auf dem KI-Rechner;
+  Code-Datei und Protokoll im Repository lehnt der Dienst ab.
+- Nie ins Repository: Kopplungscode, API-Schlüssel, Protokolle, Raumnamen
+  der echten Wohnung.
+
+## Rückfall
+
+Dienst beenden (Strg+C) oder in der App die Adresse löschen. App und
+Amadeus arbeiten dann wie am 11.12.2026. Am Roboter ist nichts
+zurückzunehmen.
