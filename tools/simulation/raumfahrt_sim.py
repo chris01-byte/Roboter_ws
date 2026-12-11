@@ -53,6 +53,14 @@ startet der Kern genau wie vorher; die Befehlskette wird nur gelesen und
 festgehalten. ``--abzug`` nimmt den Abzug des Produkts in einem Lauf (Referenz:
 raumfahrt_grundlinie.py abzug-ablegen).
 
+Mehrere Grundrisse (seit S5, Entwurf 3.8): je Grundriss ein eigenes Manifest unter
+``raumfahrt_grundrisse/`` (``--manifest``), mit Wanddicke ``grundriss.wand_m`` und
+schrägen Möbeln als Treppe (``moebel_schraeg``); ``g0_pakete.json`` übernimmt Welt,
+Sensor und Budgets der heutigen Wohnung (``welt_aus``). Neue Manifeste tragen
+``"bewertung": 2`` (allgemeine Kriterien in jedem Lauf); Versetzziele zieht ein
+Szenario aus der Lagenschau (``raumfahrt_lagenschau.py``, Datei neben dem Manifest).
+Das Manifest des Auftrags hat nichts davon und läuft wie vorher.
+
 Auswertung: Vorbedingungen (Aufbau, Manifest, Stand des Laufs, Prüfungen,
 die in diesem Lauf nicht scheitern konnten) stehen getrennt von den
 Ergebniskriterien; bestanden heißt: beide vollständig erfüllt. Jeder Lauf
@@ -242,11 +250,32 @@ ZUSATZ_SCHLUESSEL = {
 # Schlüssel täte sonst still nichts (etwa ein Kriterium, das nie bewertet wird).
 # Schlüssel des Manifests, die mit einem Vorsatz beginnen, sind Text der Nachschärfungen.
 MANIFEST_SCHLUESSEL = frozenset({'schema', 'zweck', 'qualifikation', 'festgelegt', 'welt',
-                                 'sensor', 'budgets', 'szenarien', 'stoerungen'})
+                                 'sensor', 'budgets', 'szenarien', 'stoerungen',
+                                 # seit S5 (Entwurf 3.8): Welt aus einem anderen Manifest
+                                 # und die allgemeinen Kriterien der neuen Manifeste
+                                 'welt_aus', 'bewertung'})
 MANIFEST_VORSATZ = ('nachgeschaerft',)
 WELT_SCHLUESSEL = frozenset({'quelle', 'aufloesung_m', 'karten_ursprung', 'antrieb', 'starr',
                              'grundriss', 'fahrziele', 'raeume_ohne_fahrziel'})
-GRUNDRISS_SCHLUESSEL = frozenset({'raeume', 'durchgaenge', 'moebel', 'legende'})
+# seit S5: Wanddicke und schräge Möbel (Entwurf 3.8); ohne sie wie vorher (5 cm, keine)
+GRUNDRISS_SCHLUESSEL = frozenset({'raeume', 'durchgaenge', 'moebel', 'legende', 'wand_m',
+                                  'moebel_schraeg'})
+# welt_aus (seit S5): Diese Teile kommen aus dem Quellmanifest (Pfad relativ zum
+# Manifest); das Manifest selbst trägt sie dann nicht. Die Quelle darf selbst kein
+# welt_aus haben (keine Kette).
+WELT_AUS_TEILE = ('welt', 'sensor', 'budgets')
+# bewertung (seit S5, Entwurf 3.11 und 5): fehlt = wie vorher; 2 = allgemeine
+# Kriterien der neuen Manifeste. Heute: Schalternachweis, Befehlskette, Vorläufer und
+# (alle Schalter auf Vorgabe) Abzug des Produkts in jedem Szenario, wie S4 mit
+# „schalter“; Bewegungsfenster und Jazzy-Vorbedingung kommen mit S6.
+BEWERTUNGEN = (2,)
+# Schräge Möbel (seit S5): als Treppe achsparalleler Scheiben dieser Höhe (Kartenraster
+# der Handkarte 3 cm; die Welt kann nur achsparallele Rechtecke, ap06_world)
+TREPPE_STUFE_M = 0.03
+# Wanddicke (seit S5): Vorgabe wie GrundrissWelt.WAND_M; Grenzen aus der Welt: dünner
+# als ein Kartenraster wäre in der Karte nicht sicher belegt, dicker als 0,40 m gibt es
+# in keiner Wohnung als Innenwand
+WAND_M_GRENZEN = (0.03, 0.40)
 # welt.antrieb und szenario.antrieb: die Größen des Modells und zwei Texte
 ANTRIEB_ERLAUBT = frozenset(ANTRIEB_SCHLUESSEL) | {'quelle', 'erlaeuterung'}
 # sensor.odometrie ist Text (beschreibt die Odometrie der Anlage); laser_zeitversatz_s
@@ -348,12 +377,74 @@ def stoerung_pruefen(stoerung, wo: str) -> None:
         schluessel_pruefen(stoerung['ausloeser'], AUSLOESER_SCHLUESSEL, f'{wo}.ausloeser')
 
 
+def welt_aus_quelle(pfad: Path):
+    """Pfad des Quellmanifests von ``welt_aus`` (relativ zum Manifest), sonst None."""
+    pfad = Path(pfad)
+    roh = json.loads(pfad.read_text(encoding='utf-8'))
+    if not isinstance(roh, dict) or 'welt_aus' not in roh:
+        return None
+    quelle = roh['welt_aus']
+    if not isinstance(quelle, str) or not quelle:
+        raise ValueError('welt_aus: Pfad des Quellmanifests als Text erwartet')
+    return (pfad.resolve().parent / quelle).resolve()
+
+
+def welt_aus_aufloesen(manifest: dict, pfad: Path) -> dict:
+    """``welt_aus`` (seit S5, Entwurf 3.8): welt, sensor und budgets aus der Quelle.
+
+    Das Manifest trägt diese Teile dann selbst nicht (sonst wäre unklar, was gilt);
+    die Quelle wird vollständig geladen und geprüft, darf aber selbst kein
+    ``welt_aus`` haben. Ohne ``welt_aus`` bleibt das Manifest, wie es ist.
+    """
+    if 'welt_aus' not in manifest:
+        return manifest
+    doppelt = [t for t in WELT_AUS_TEILE if t in manifest]
+    if doppelt:
+        raise ValueError(f'Manifest: welt_aus und {", ".join(doppelt)} zugleich (die Teile '
+                         f'{", ".join(WELT_AUS_TEILE)} kommen dann aus der Quelle)')
+    quelle = welt_aus_quelle(pfad)
+    if not quelle.is_file():
+        raise ValueError(f'welt_aus: Quellmanifest {quelle} fehlt')
+    if welt_aus_quelle(quelle) is not None:
+        raise ValueError(f'welt_aus: das Quellmanifest {quelle.name} hat selbst welt_aus '
+                         '(keine Kette)')
+    geladen = lade_manifest(quelle)
+    for teil in WELT_AUS_TEILE:
+        manifest[teil] = geladen[teil]
+    return manifest
+
+
+def grundriss_pruefen(grundriss: dict, wo: str = 'welt.grundriss') -> None:
+    """Wanddicke und schräge Möbel (seit S5) prüfen; ohne sie gibt es nichts zu prüfen."""
+    if 'wand_m' in grundriss:
+        wand = grundriss['wand_m']
+        unten, oben = WAND_M_GRENZEN
+        if (isinstance(wand, bool) or not isinstance(wand, (int, float))
+                or not unten <= wand <= oben):
+            raise ValueError(f'{wo}.wand_m: Zahl von {unten:g} bis {oben:g} m erwartet, '
+                             f'nicht {wand!r}')
+    for nummer, m in enumerate(grundriss.get('moebel_schraeg') or (), 1):
+        if (not isinstance(m, (list, tuple)) or len(m) != 5
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                           and math.isfinite(v) for v in m)
+                or m[2] <= 0 or m[3] <= 0):
+            raise ValueError(f'{wo}.moebel_schraeg[{nummer}]: [Mitte x, Mitte y, Länge, Breite, '
+                             'Grad] mit Länge und Breite über 0 erwartet')
+
+
 def lade_manifest(pfad: Path = MANIFEST) -> dict:
     manifest = json.loads(Path(pfad).read_text(encoding='utf-8'))
     # Strenge Schlüssel je Ebene, vor allem anderen (Entwurf Simulation 3.11)
     schluessel_pruefen(manifest, MANIFEST_SCHLUESSEL, 'Manifest', vorsatz=MANIFEST_VORSATZ)
+    # Seit S5: Welt aus einem anderen Manifest und Art der Bewertung; ohne beides wie vorher
+    manifest = welt_aus_aufloesen(manifest, pfad)
+    if 'bewertung' in manifest and (isinstance(manifest['bewertung'], bool)
+                                    or manifest['bewertung'] not in BEWERTUNGEN):
+        raise ValueError(f'Manifest: bewertung {manifest["bewertung"]!r} unbekannt (bekannt: '
+                         f'{", ".join(str(b) for b in BEWERTUNGEN)}; fehlt: wie vorher)')
     schluessel_pruefen(manifest['welt'], WELT_SCHLUESSEL, 'welt')
     schluessel_pruefen(manifest['welt']['grundriss'], GRUNDRISS_SCHLUESSEL, 'welt.grundriss')
+    grundriss_pruefen(manifest['welt']['grundriss'])
     schluessel_pruefen(manifest['sensor'], SENSOR_SCHLUESSEL, 'sensor')
     schluessel_pruefen(manifest['budgets'], BUDGET_SCHLUESSEL, 'budgets')
     schluessel_pruefen(manifest.get('stoerungen') or {}, STOERUNGEN_SCHLUESSEL, 'stoerungen')
@@ -677,6 +768,48 @@ class NichtImStand(ValueError):
     """Versetzen abgelehnt, weil Amadeus gerade nicht steht (ein späterer Versuch kann gehen)."""
 
 
+def schraeg_als_treppe(cx: float, cy: float, lx: float, ly: float, grad: float,
+                       stufe_m: float = TREPPE_STUFE_M) -> list:
+    """Gedrehtes Rechteck als Treppe achsparalleler Scheiben [x0, x1, y0, y1] (seit S5).
+
+    Mitte (cx, cy), Seiten lx (entlang der um ``grad`` gedrehten x-Achse) und ly.
+    Je Scheibe der Höhe ``stufe_m`` (auf dem Raster y = n·stufe_m) die x-Ausdehnung
+    des Rechtecks in dieser Scheibe (Schnitte der Kanten an beiden Scheibenrändern
+    und Ecken darin): Die Treppe deckt das Rechteck ganz, ein Überstand ist höchstens
+    eine Stufe mal max(|cos|, |sin|) des Drehwinkels (bei 3 cm 2,1 bis 3,0 cm, so
+    groß wie das Kartenraster). Welt und Karte haben dieselbe Treppe; der Überstand
+    ist also kein Unterschied zwischen Karte und Welt. Dieselbe Rechnung wie die
+    Grundrisse des Entwurfs (Rundung auf 0,1 mm), damit dessen Lagenschau gilt.
+    """
+    a = math.radians(grad)
+    c, s = math.cos(a), math.sin(a)
+    ecken = [(cx + c * u - s * v, cy + s * u + c * v) for u, v in
+             ((-lx / 2, -ly / 2), (lx / 2, -ly / 2), (lx / 2, ly / 2), (-lx / 2, ly / 2))]
+    y0 = min(p[1] for p in ecken)
+    y1 = max(p[1] for p in ecken)
+    n0 = math.floor(y0 / stufe_m + 1e-9)
+    n1 = math.ceil(y1 / stufe_m - 1e-9)
+    boxen = []
+    for n in range(n0, n1):
+        ya, yb = max(n * stufe_m, y0), min((n + 1) * stufe_m, y1)
+        xs = []
+        for (xa, ya_), (xb, yb_) in zip(ecken, ecken[1:] + ecken[:1]):
+            for y in (ya, yb):
+                if (ya_ - y) * (yb_ - y) <= 0 and abs(yb_ - ya_) > 1e-12:
+                    xs.append(xa + (xb - xa) * (y - ya_) / (yb_ - ya_))
+            if ya <= ya_ <= yb:
+                xs.append(xa)
+        if xs and yb - ya > 1e-6:
+            boxen.append([round(min(xs), 4), round(max(xs), 4), round(ya, 4), round(yb, 4)])
+    return boxen
+
+
+def grundriss_moebel(grundriss: dict) -> list:
+    """Raumhohe Möbel der Welt: ``moebel`` und dahinter die Treppen von ``moebel_schraeg``."""
+    return list(grundriss.get('moebel', ())) + [
+        box for m in grundriss.get('moebel_schraeg') or () for box in schraeg_als_treppe(*m)]
+
+
 class RaumfahrtWelt(GrundrissWelt):
     """Gespielte Wohnung mit starrer Berührung und Kisten während der Fahrt.
 
@@ -706,6 +839,10 @@ class RaumfahrtWelt(GrundrissWelt):
       springt, die Odometrie zählt 0 m Weg und (wie der Kreisel) die Drehung.
       Nur mit getrennter Odometrie und nur im Stand; ``versetzungen`` hält
       jeden Sprung fest.
+    - Grundriss (seit S5, Entwurf 3.8): ``wand_m`` setzt die Wanddicke vor dem Bau
+      der Wände (GrundrissWelt liest ``self.WAND_M``; ohne den Schlüssel bleibt die
+      Vorgabe 5 cm), ``moebel_schraeg`` kommt als Treppe hinter ``moebel``
+      (schraeg_als_treppe). Beides steht wie jedes raumhohe Möbel in der Karte.
     """
 
     def __init__(self, start, grundriss: dict, antrieb: Ess23Antrieb = None, starr: bool = True,
@@ -719,8 +856,10 @@ class RaumfahrtWelt(GrundrissWelt):
         if odometrie is not None and antrieb is None:
             raise ValueError('RaumfahrtWelt: getrennte Odometrie braucht das Antriebsmodell '
                              '(Räder)')
+        if 'wand_m' in grundriss:
+            self.WAND_M = float(grundriss['wand_m'])
         super().__init__(start, grundriss['raeume'], durchgaenge=grundriss.get('durchgaenge', ()),
-                         moebel=grundriss.get('moebel', ()), niedrig=(), antrieb=None)
+                         moebel=grundriss_moebel(grundriss), niedrig=(), antrieb=None)
         self.motoren = antrieb
         self.odometrie = odometrie
         self.starr = bool(starr)
@@ -1113,6 +1252,54 @@ def quote_an_lage(scorer, punkte, lage) -> tuple:
     score, quote = scorer.score(np.array([float(lage[0])]), np.array([float(lage[1])]),
                                 np.array([float(lage[2])]), endpunkte, strahlen)
     return float(score[0]), float(quote[0])
+
+
+def versetzziele_ziehen(manifest: dict, manifest_pfad: Path, ereignisse, gitter=None,
+                        ursprung=None, neu_rechnen: bool = True) -> tuple:
+    """Orte aus der Lagenschau für Versetzen ziehen (seit S5, Entwurf 3.4) -> (Zielorte, Fehler).
+
+    Nur Ereignisse ``versetzen`` mit ``ort.aus`` "lagenschau". Die Datei liegt neben
+    dem Manifest (lagenschau_pfad) und muss zu Grundriss und Code passen (veraltet:
+    Fehler, Rückgabe 3). Gezogen wird die n-te Lage der Klasse (ort_ziehen); das Ziel
+    steht danach im Ereignis. Mit ``neu_rechnen`` und Karte rechnet die Vorprüfung
+    Klasse und Merkmale gegen die Karte des Laufs neu; weicht die Klasse ab, läuft der
+    Lauf trotzdem (festgehalten in ``klasse_wie_gezogen``). Ohne solche Ereignisse:
+    ([], None), nichts geladen.
+    """
+    gezogen = [e for e in ereignisse if e['art'] == 'versetzen'
+               and e['versatz']['form'] == 'lagenschau']
+    if not gezogen:
+        return [], None
+    import raumfahrt_lagenschau as rl
+    pfad = lagenschau_pfad(manifest_pfad)
+    if not pfad.is_file():
+        return [], (f'Lagenschau {pfad.name} fehlt (raumfahrt_lagenschau.py rechnen '
+                    f'--manifest {Path(manifest_pfad).name})')
+    schau = rl.laden(pfad)
+    alt = rl.veraltet(schau, manifest)
+    if alt:
+        return [], f'Lagenschau {pfad.name} veraltet ({", ".join(alt)}); neu rechnen'
+    aus = []
+    for e in gezogen:
+        v = e['versatz']
+        try:
+            ziel = rl.ort_ziehen(schau, v['klasse'], v['drehbereich_frei'], v['nummer'])
+        except ValueError as fehler:
+            return [], f'{e["id"]}: {fehler}'
+        v['ziel'] = tuple(ziel)
+        eintrag = {'id': e['id'], 'gezogen': {'klasse': v['klasse'],
+                                              'drehbereich_frei': v['drehbereich_frei'],
+                                              'nummer': v['nummer'],
+                                              'lage': [round(z, 4) for z in ziel]}}
+        if neu_rechnen and gitter is not None:
+            gerechnet = rl.ort_neu_rechnen(manifest, gitter, ursprung, ziel,
+                                           schau['eingaben']['blickrichtungen'])
+            eintrag['gerechnet'] = gerechnet
+            eintrag['klasse_wie_gezogen'] = (gerechnet['klasse'] == v['klasse'] and (
+                v['drehbereich_frei'] is None
+                or gerechnet['drehbereich_frei'] == v['drehbereich_frei']))
+        aus.append(eintrag)
+    return aus, None
 
 
 def versetzen_vorab(welt: RaumfahrtWelt, ereignisse) -> list:
@@ -1701,6 +1888,20 @@ def tuer_durchfahren(verlauf, tuer) -> bool:
     return any(x0 - 0.02 <= r[1] <= x1 + 0.02 and y0 <= r[2] <= y1 for r in verlauf)
 
 
+def tuer_breite(tuer) -> float:
+    """Lichte Breite einer Türöffnung [x0, x1, y0, y1]: die längere Seite (die kürzere
+    ist die Wanddicke)."""
+    x0, x1, y0, y1 = (float(v) for v in tuer)
+    return max(x1 - x0, y1 - y0)
+
+
+def tueren_durchfahren(verlauf, grundriss: dict) -> list:
+    """Je Türöffnung des Grundrisses: Breite und ob base_link sie durchfuhr (seit S5)."""
+    return [{'tuer': nummer, 'breite_m': round(tuer_breite(t), 3),
+             'durchfahren': tuer_durchfahren(verlauf, t)}
+            for nummer, t in enumerate(grundriss.get('durchgaenge') or ())]
+
+
 def bewerte(szenario: dict, m: dict):
     """Vorab festgelegte Prüfungen des Manifests -> (bestanden, Kriterien, Vorbedingungen).
 
@@ -1824,11 +2025,12 @@ def bewerte(szenario: dict, m: dict):
         plan = m.get('ereignisplan') or []
         v['ereignisse_ausgefuehrt'] = (len(plan) == len(szenario['ereignisse'])
                                        and all(x.get('ausgefuehrt') for x in plan))
-    if 'schalter' in szenario:
+    if 'schalter' in szenario or m.get('bewertung') in BEWERTUNGEN:
         # Seit S4 (Entwurf 3.10, 3.13), nur mit dem Schlüssel schalter (auch leer oder
         # nur mit Vorgaben): Nachweis je Wert, Befehlskette wie Soll in jeder Lesung,
         # bei allen Schaltern auf Vorgabe das Produkt wie der Abzug; Vorläufer jedes
-        # Fahrbefehls als Kriterium. Ohne den Schlüssel wie vorher.
+        # Fahrbefehls als Kriterium. Seit S5 ebenso in jedem Lauf eines Manifests mit
+        # „bewertung“ 2 (der Lauf schreibt sie ins Ergebnis). Ohne beides wie vorher.
         v['schalter_wirksam'] = (m.get('schalter_nachweis') or {}).get('wirksam') is True
         kette = m.get('kette') or {}
         v['kette_wie_soll'] = kette.get('wie_soll') is True
@@ -2229,6 +2431,16 @@ def module_vergleich(repo: Path, gefunden: dict, knoten_module=KNOTEN_MODULE,
             'python': gefunden.get('python')}
 
 
+def lagenschau_pfad(manifest_pfad: Path) -> Path:
+    """Datei der Lagenschau neben dem Manifest (seit S5, Entwurf 3.4).
+
+    Kürzel ist der Name des Manifests bis zum ersten Unterstrich:
+    ``raumfahrt_grundrisse/g1_zimmerflucht.json`` -> ``lagenschau_g1.json``.
+    """
+    manifest_pfad = Path(manifest_pfad).resolve()
+    return manifest_pfad.parent / f'lagenschau_{manifest_pfad.stem.split("_")[0]}.json'
+
+
 def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None, gefunden=None) -> dict:
     """Stand eines Laufs: sha256 von Simulation, Manifest und benutzten Werkzeugen,
     git-Stand von src/ und tools/kartierung, installierte Pakete gegen src/ und die
@@ -2246,7 +2458,20 @@ def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None, gefunden=None
     knoten_module = knoten_module_alle(KNOTEN_MODULE)
     if gefunden is None:
         gefunden = module_aufloesen(knoten_module + INSTALL_PAKETE)
-    return {'sha256_raumfahrt_sim': datei_sha256(Path(__file__).resolve()),
+    # Seit S5, nur wo es sie gibt (das Manifest des Auftrags hat keins von beiden): Quelle
+    # der Welt (welt_aus) und Lagenschau neben dem Manifest samt ihrem Werkzeug
+    zusatz = {}
+    try:
+        quelle = welt_aus_quelle(manifest_pfad)
+    except (OSError, ValueError):
+        quelle = None       # unlesbares Manifest: dessen Prüfsumme (None) zeigt es schon
+    if quelle is not None:
+        zusatz['welt_aus'] = {'pfad': str(quelle), 'sha256': datei_sha256(quelle)}
+    schau = lagenschau_pfad(manifest_pfad)
+    if schau.is_file():
+        zusatz['lagenschau'] = {'pfad': str(schau), 'sha256': datei_sha256(schau),
+                                'sha256_werkzeug': datei_sha256(HIER / 'raumfahrt_lagenschau.py')}
+    return {**zusatz, 'sha256_raumfahrt_sim': datei_sha256(Path(__file__).resolve()),
             # Module der Simulation, die der Lauf rechnet (schaltbare Störungen, seit
             # S4 Schalter, Befehlskette und Abzug)
             'sha256_module_sim': {name: datei_sha256(HIER / name) for name in (
@@ -2453,6 +2678,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     szenario = szenario_holen(manifest, szenario_id)
     ausgabe.mkdir(parents=True, exist_ok=False)
     (ausgabe / 'manifest.json').write_bytes(Path(manifest_pfad).read_bytes())
+    # Seit S5: Quelle der Welt (welt_aus) daneben, damit der Lauf vollständig vorliegt
+    quelle_welt = welt_aus_quelle(manifest_pfad)
+    if quelle_welt is not None:
+        (ausgabe / 'welt_aus.json').write_bytes(quelle_welt.read_bytes())
     start_wand, start = time.time(), time.monotonic()
     w = manifest['welt']
     aufloesung = w['aufloesung_m']
@@ -2462,6 +2691,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 'bestanden': False, 'domaene': domaene, 'beginn_wand': start_wand,
                 'antrieb': {k: v for k, v in antrieb_fuer(manifest, szenario).items()
                             if k in ANTRIEB_SCHLUESSEL}, 'budgets': budget}
+    # Seit S5: allgemeine Kriterien der neuen Manifeste (bewerte liest es hier)
+    bewertung = manifest.get('bewertung')
+    if bewertung is not None:
+        ergebnis['bewertung'] = bewertung
 
     def schreiben():
         (ausgabe / 'ergebnis.json').write_text(
@@ -2488,7 +2721,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # und Deklaration im Kern, sonst Rückgabe 3 vor dem Start. Mit „schalter“ (auch leer)
     # werden Nachweis, Befehlskette und (alle auf Vorgabe) der Abzug Vorbedingungen.
     schalter = schalter_fuer(szenario)
-    mit_schalter = 'schalter' in szenario
+    # Seit S5 auch in jedem Lauf eines Manifests mit „bewertung“ 2 (Entwurf 5)
+    mit_schalter = 'schalter' in szenario or bewertung in BEWERTUNGEN
     abzug_vergleich = mit_schalter and alle_auf_vorgabe(schalter)
     if mit_schalter:
         ergebnis['schalter'] = {'werte': schalter,
@@ -2553,6 +2787,16 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         szenario.get('ereignisse'), anzahl_auftraege=len(auftraege),
         anzahl_tueren=len(w['grundriss'].get('durchgaenge') or ()),
         zusatz=szenario.get('zusatz') is True, mit_odometrie=welt.odometrie is not None)
+    # Versetzziele aus der Lagenschau (seit S5, Entwurf 3.4): vor dem Start gezogen und
+    # gegen die Karte des Laufs neu gerechnet; eine abweichende Klasse ist kein Fehler
+    zielorte, fehler = versetzziele_ziehen(manifest, manifest_pfad, ereignisse, gitter, ursprung,
+                                           neu_rechnen=mit_vorpruefung)
+    if zielorte:
+        ergebnis['zielort'] = zielorte
+    if fehler:
+        ergebnis['fehler'] = 'Vorprüfung: ' + fehler
+        schreiben()
+        return 3
     ereignisplan = Ereignisplan(ereignisse) if ereignisse else None
     # Prozessnamen der Werkzeug-Aufträge: der erste wie vorher „raumauftrag“
     auftrag_prozesse = ('raumauftrag',) + tuple(f'raumauftrag_{n}'
@@ -3798,6 +4042,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     if zugang:
         ergebnis['tuer_durchfahren'] = tuer_durchfahren(
             verlauf if ende_1 is None else [r for r in verlauf if r[0] <= ende_1['t_s']], zugang)
+    if bewertung in BEWERTUNGEN:
+        # Seit S5 (Grundlinie je Tür, Regel E1): welche Türöffnungen der Lauf wirklich
+        # durchfuhr, festgehalten, nicht bewertet
+        ergebnis['tueren_durchfahren'] = tueren_durchfahren(verlauf, w['grundriss'])
     cmd = befehle['/cmd_vel']
     ergebnis['fahrbefehle'] = {thema: {'alle': len(v), 'nicht_null': sum(
         1 for _, a, b in v if not ist_null(a, b)), 'max_v': round(max((a for _, a, _ in v),

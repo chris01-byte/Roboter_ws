@@ -1756,9 +1756,10 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     # Das heutige Manifest lädt unverändert (16 Schlüssel je Szenario, 22 in erwartet).
     # Neu erlaubt sind nur die Schlüssel der schaltbaren Störungen (seit S2), der
     # Aufträge und des Ereignisplans (seit S3) und der Produktschalter (seit S4), die das
-    # Manifest des Auftrags nicht nutzt: Vorgabe aus
+    # Manifest des Auftrags nicht nutzt: Vorgabe aus. Seit S5 im Manifest welt_aus und
+    # bewertung (nur die neuen Manifeste unter raumfahrt_grundrisse/ nutzen sie)
     neu_szenario = {'stoerungen', 'auftraege', 'ereignisse', 'schalter'}
-    neu_manifest, neu_art = {'stoerungen'}, {'odom_pause'}
+    neu_manifest, neu_art = {'stoerungen', 'welt_aus', 'bewertung'}, {'odom_pause'}
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert {k for s in manifest['szenarien'] for k in s['erwartet']} == rs.ERWARTET_SCHLUESSEL
@@ -2082,3 +2083,137 @@ def test_main_abzug_nur_als_argument_und_nur_mit_szenario(tmp_path, monkeypatch,
     monkeypatch.setattr(rs, 'alle', lambda *a, **k: pytest.fail('alle gestartet'))
     assert rs.main(['--alle', '--ausgabe', str(tmp_path / 'c'), '--abzug']) == 3
     assert '--abzug nur mit --szenario' in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+#  Mehrere Grundrisse: Wanddicke, Treppung, welt_aus, bewertung (Entwurf 3.8; Commit S5)
+# ---------------------------------------------------------------------------
+
+def test_welt_mit_wand_m_und_schraegen_moebeln():
+    raum = {'raeume': {'A': [0.0, 3.0, 0.0, 2.0]}, 'moebel': [[0.0, 0.4, 1.6, 2.0]]}
+    vorher = rs.RaumfahrtWelt([1.5, 1.0, 0.0], raum)
+    assert vorher.WAND_M == 0.05 == shw.GrundrissWelt.WAND_M
+    dick = rs.RaumfahrtWelt([1.5, 1.0, 0.0], dict(raum, wand_m=0.24))
+    assert dick.WAND_M == 0.24 and shw.GrundrissWelt.WAND_M == 0.05     # nur diese Welt
+    assert np.asarray(dick.obstacles)[:, :, 0].min() == pytest.approx(-0.24)
+    schraeg = rs.RaumfahrtWelt([1.5, 1.0, 0.0], dict(raum, moebel_schraeg=[[2.2, 0.8, 0.6, 0.3,
+                                                                             30.0]]))
+    treppe = rs.schraeg_als_treppe(2.2, 0.8, 0.6, 0.3, 30.0)
+    assert len(schraeg.obstacles) == len(vorher.obstacles) + len(treppe)
+    assert schraeg.feste_hindernisse == len(schraeg.obstacles)       # in der Karte
+    # Ohne die Schlüssel genau die Hindernisse von vorher (gleiche Reihenfolge)
+    assert np.array_equal(np.asarray(vorher.obstacles), np.asarray(schraeg.obstacles[:len(
+        vorher.obstacles)]))
+    assert rs.grundriss_moebel(raum) == raum['moebel']
+
+
+@pytest.mark.parametrize('aendern, text', [
+    (lambda g: g.__setitem__('wand_m', 0.01), 'wand_m'),
+    (lambda g: g.__setitem__('wand_m', 0.5), 'wand_m'),
+    (lambda g: g.__setitem__('wand_m', True), 'wand_m'),
+    (lambda g: g.__setitem__('moebel_schraeg', [[1.0, 1.0, 0.5, 0.3]]), 'moebel_schraeg'),
+    (lambda g: g.__setitem__('moebel_schraeg', [[1.0, 1.0, 0.0, 0.3, 10.0]]), 'moebel_schraeg'),
+    (lambda g: g.__setitem__('moebel_schraeg', [[1.0, 1.0, 0.5, 0.3, '10']]), 'moebel_schraeg'),
+])
+def test_grundriss_wand_und_schraege_moebel_streng(tmp_path, aendern, text):
+    with pytest.raises(ValueError, match=f'welt.grundriss.{text}'):
+        rs.lade_manifest(_manifest_mit(tmp_path, lambda m: aendern(m['welt']['grundriss'])))
+    # gültig: in den Grenzen (3 cm bis 0,40 m), fünf Zahlen mit Seiten über 0
+    rs.lade_manifest(_manifest_mit(tmp_path, lambda m: m['welt']['grundriss'].update(
+        wand_m=0.12, moebel_schraeg=[[1.5, 2.0, 0.5, 0.3, -20]])))
+
+
+def _mit_welt_aus(tmp_path, inhalt, quelle_name='quelle.json'):
+    shutil.copy(rs.MANIFEST, tmp_path / quelle_name)
+    roh = {'schema': 1, 'zweck': 'x', 'qualifikation': 'nur_software_cloud_ros2_jazzy',
+           'festgelegt': 'x', 'welt_aus': quelle_name, 'szenarien': []}
+    roh.update(inhalt)
+    pfad = tmp_path / 'p.json'
+    pfad.write_text(json.dumps(roh, ensure_ascii=False), encoding='utf-8')
+    return pfad
+
+
+def test_welt_aus_uebernimmt_welt_sensor_budgets(tmp_path, manifest):
+    pfad = _mit_welt_aus(tmp_path, {'szenarien': [{
+        'id': 'x', 'beschreibung': 'x', 'start': [0.8, 0.8, 0.0], 'raum': 'Labor',
+        'stoerung': None, 'erwartet': {}}]})
+    m = rs.lade_manifest(pfad)
+    assert all(m[t] == manifest[t] for t in rs.WELT_AUS_TEILE)
+    assert rs.welt_aus_quelle(pfad) == (tmp_path / 'quelle.json').resolve()
+    assert rs.welt_aus_quelle(rs.MANIFEST) is None
+    # Ein Raum, den die Quelle nicht kennt, fällt wie vorher auf
+    with pytest.raises(ValueError, match='hat kein Fahrziel'):
+        rs.lade_manifest(_mit_welt_aus(tmp_path, {'szenarien': [{
+            'id': 'x', 'beschreibung': 'x', 'start': [0.8, 0.8, 0.0], 'raum': 'Keller',
+            'stoerung': None, 'erwartet': {}}]}))
+
+
+def test_welt_aus_fehler(tmp_path):
+    with pytest.raises(ValueError, match='welt_aus und welt zugleich'):
+        rs.lade_manifest(_mit_welt_aus(tmp_path, {'welt': {}}))
+    with pytest.raises(ValueError, match='welt_aus und sensor, budgets zugleich'):
+        rs.lade_manifest(_mit_welt_aus(tmp_path, {'sensor': {}, 'budgets': {}}))
+    with pytest.raises(ValueError, match='fehlt'):
+        rs.lade_manifest(_mit_welt_aus(tmp_path, {'welt_aus': 'gibt_es_nicht.json'}))
+    with pytest.raises(ValueError, match='als Text'):
+        rs.lade_manifest(_mit_welt_aus(tmp_path, {'welt_aus': 3}))
+    # Keine Kette: Die Quelle darf selbst kein welt_aus haben
+    kette = _mit_welt_aus(tmp_path, {})
+    (tmp_path / 'k.json').write_text(json.dumps({'schema': 1, 'welt_aus': kette.name,
+                                                 'szenarien': []}), encoding='utf-8')
+    (tmp_path / 'k2.json').write_text(json.dumps({'schema': 1, 'welt_aus': 'k.json',
+                                                  'szenarien': []}), encoding='utf-8')
+    with pytest.raises(ValueError, match='keine Kette'):
+        rs.lade_manifest(tmp_path / 'k2.json')
+
+
+def test_bewertung_nur_bekannte_werte(tmp_path):
+    for wert in (1, 3, True, '2'):
+        with pytest.raises(ValueError, match='bewertung'):
+            rs.lade_manifest(_manifest_mit(tmp_path, lambda m: m.__setitem__('bewertung', wert)))
+    assert rs.lade_manifest(_manifest_mit(tmp_path, lambda m: m.__setitem__(
+        'bewertung', 2)))['bewertung'] == 2
+    assert rs.BEWERTUNGEN == (2,)
+
+
+def test_bewerte_mit_bewertung_2_wie_mit_schalter(manifest):
+    """Seit S5: ein Lauf eines Manifests mit „bewertung“ 2 bekommt die Prüfungen aus S4
+    auch ohne „schalter“ im Szenario; ohne beides bleibt alles wie vorher."""
+    s = dict(_szenario(manifest, 'gleicher_raum'))
+    m = {'bereit': True, 'abgestuerzt': [], 'knoten_vor_abbau_beendet': [],
+         'lebenszyklus_nach_fahrt': {'amcl': 'active'}, 'schutzknoten_fehlen': [],
+         'mission': {'endzustand': 'success'}, 'kontakt': False,
+         'min_abstand_koerper_fahrt_m': 0.5, 'ziel': {'xy_m': 0.05, 'gier_rad': 0.05},
+         'abstand_start_ziel_m': 2.0, 'schalter_nachweis': {'wirksam': True},
+         'produkt_abzug': {'wie_referenz': True},
+         'kette': {'wie_soll': True, 'vorlaeufer': {'erfuellt': True}}}
+    _, k_ohne, v_ohne = rs.bewerte(s, m)
+    neu = {'schalter_wirksam', 'kette_wie_soll', 'produkt_wie_abzug', 'befehle_haben_vorlaeufer'}
+    assert not neu & (set(k_ohne) | set(v_ohne))
+    _, k, v = rs.bewerte(s, dict(m, bewertung=2))
+    assert neu == (set(k) | set(v)) - (set(k_ohne) | set(v_ohne))
+    assert all(v[x] for x in neu & set(v)) and k['befehle_haben_vorlaeufer']
+    assert rs.bewerte(dict(s, schalter={}), m)[1:] == (k, v)          # wie mit schalter
+    assert rs.bewerte(s, dict(m, bewertung=2, kette={'wie_soll': False, 'vorlaeufer': {
+        'erfuellt': True}}))[2]['kette_wie_soll'] is False
+
+
+def test_stand_mit_welt_aus_und_lagenschau(manifest):
+    g0 = HIER / 'raumfahrt_grundrisse' / 'g0_pakete.json'
+    stand = rs.stand_erfassen(REPO, g0, praefixe={}, gefunden={'module': {}})
+    assert stand['welt_aus'] == {'pfad': str(rs.MANIFEST.resolve()),
+                                 'sha256': rs.datei_sha256(rs.MANIFEST)}
+    schau = HIER / 'raumfahrt_grundrisse' / 'lagenschau_g0.json'
+    assert stand['lagenschau'] == {'pfad': str(schau), 'sha256': rs.datei_sha256(schau),
+                                   'sha256_werkzeug': rs.datei_sha256(
+                                       HIER / 'raumfahrt_lagenschau.py')}
+    # Das Manifest des Auftrags hat beides nicht: Stand wie vorher
+    haupt = rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={}, gefunden={'module': {}})
+    assert 'welt_aus' not in haupt and 'lagenschau' not in haupt
+    assert rs.lagenschau_pfad(rs.MANIFEST).name == 'lagenschau_raumfahrt.json'
+    assert not rs.lagenschau_pfad(rs.MANIFEST).exists()
+
+
+def test_tuer_breite_ist_die_laengere_seite(manifest):
+    tueren = manifest['welt']['grundriss']['durchgaenge']
+    assert [round(rs.tuer_breite(t), 2) for t in tueren] == [0.8, 0.66, 0.8]

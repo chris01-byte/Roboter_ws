@@ -7,7 +7,8 @@ Simulation rechnet genau wie vorher (test_aus_unveraendert_befehlsprofil).
 Bisher: Odometrie getrennt von der wahren Lage (Abschnitt 3.1, Commit S2);
 mehrere Aufträge je Lauf mit den Auftragswegen „werkzeug“ und „direkt“,
 Ereignisplan mit Bewegungsauslösern und Versetzen von Hand als Matrix
-(Abschnitte 3.3 und 3.9, Commit S3).
+(Abschnitte 3.3 und 3.9, Commit S3); Versetzziele aus der Lagenschau und
+erklärte Sonderorte (Abschnitt 3.4, Commit S5).
 
 Wie die Odometrie am Roboter entsteht (gelesen, Entwurf 3.1):
 ``base_hardware`` zählt die Radgeber und veröffentlicht sie in der Raumfahrt
@@ -324,39 +325,54 @@ STUFEN['versetzen'] = {
 }
 VERSATZ_SCHLUESSEL = frozenset({'verschiebung_m', 'drehung_grad', 'richtung', 'vorzeichen',
                                 'drehsinn', 'stufe'})
-# Freier Zielort (x, y, Gier im Weltrahmen) nur in einem Zusatz zur Analyse
-VERSATZ_ZUSATZ_SCHLUESSEL = frozenset({'ziel'})
-# Orte aus der Lagenschau ({"aus": "lagenschau", ...}) kommen mit dem Commit S5
-VERSATZ_SPAETER = {'aus': 'Orte aus der Lagenschau kommen mit S5'}
+# Freier Zielort (x, y, Gier im Weltrahmen) nur in einem Zusatz zur Analyse oder als
+# erklärter Sonderort (seit S5, Entwurf 3.4: etwa „in der Tür“; ``sonderort`` ist der
+# Grund als Text)
+VERSATZ_ZUSATZ_SCHLUESSEL = frozenset({'ziel', 'sonderort'})
+# Ort aus der Lagenschau (seit S5, Entwurf 3.4): {"aus": "lagenschau", "klasse": …,
+# "drehbereich_frei": true/false (fehlt: gleich), "nummer": n}. Gezogen wird vor dem
+# Start aus der Datei neben dem Manifest (raumfahrt_lagenschau.ort_ziehen), nicht von
+# Hand gewählt.
+VERSATZ_LAGENSCHAU_SCHLUESSEL = frozenset({'aus', 'klasse', 'drehbereich_frei', 'nummer'})
+# Klassen von Lagen (Entwurf 3.4; Regeln in raumfahrt_lagenschau.klasse)
+LAGEN_KLASSEN = ('falsch_eindeutig', 'eindeutig', 'grenzfall', 'umsehen_hilft',
+                 'nie_eindeutig')
 
 
 def versatz_konfig(ort, zusatz: bool = False) -> dict:
     """Ort eines Versetzens (Ereignis ``versetzen``, Schlüssel ``ort``) prüfen.
 
-    Drei Formen: Zelle der Matrix (``verschiebung_m`` aus VERSATZ_VERSCHIEBUNG_M,
+    Vier Formen: Zelle der Matrix (``verschiebung_m`` aus VERSATZ_VERSCHIEBUNG_M,
     ``drehung_grad`` aus VERSATZ_DREHUNG_GRAD, nicht beide null), benannte Stufe
-    (``stufe`` aus STUFEN['versetzen']) oder, nur im Zusatz, ``ziel`` (x, y, Gier).
+    (``stufe`` aus STUFEN['versetzen']), Ort aus der Lagenschau (``aus``
+    "lagenschau", seit S5) oder ``ziel`` (x, y, Gier), nur im Zusatz oder mit
+    ``sonderort`` (Grund als Text, seit S5).
     Mit Verschiebung Pflicht: ``richtung`` (laengs/quer zur längeren Raumseite) und
     ``vorzeichen`` (plus/minus); mit Drehung Pflicht: ``drehsinn`` (links/rechts).
     """
     if not isinstance(ort, dict):
         raise ValueError('ort: Wörterbuch erwartet')
-    for schluessel, grund in VERSATZ_SPAETER.items():
-        if schluessel in ort:
-            raise ValueError(f'ort: {grund}')
+    if 'aus' in ort:
+        return _versatz_lagenschau(ort)
     _unbekannt(ort, VERSATZ_SCHLUESSEL | VERSATZ_ZUSATZ_SCHLUESSEL, 'ort')
+    if 'sonderort' in ort and 'ziel' not in ort:
+        raise ValueError('ort: sonderort nur mit ziel')
     if 'ziel' in ort:
-        if not zusatz:
-            raise ValueError('ort: freier Zielort (ziel) nur in einem Zusatz ("zusatz": true); '
-                             'sonst Matrix oder benannte Stufe')
-        if set(ort) != {'ziel'}:
-            raise ValueError('ort: ziel steht allein')
+        sonderort = ort.get('sonderort')
+        if 'sonderort' in ort and not (isinstance(sonderort, str) and sonderort.strip()):
+            raise ValueError('ort.sonderort: Grund als Text erwartet')
+        if not zusatz and sonderort is None:
+            raise ValueError('ort: freier Zielort (ziel) nur in einem Zusatz ("zusatz": true) '
+                             'oder als erklärter Sonderort (sonderort: Grund); sonst Matrix, '
+                             'benannte Stufe oder Ort aus der Lagenschau')
+        if set(ort) - {'sonderort'} != {'ziel'}:
+            raise ValueError('ort: ziel steht allein (höchstens mit sonderort)')
         ziel = ort['ziel']
         if not isinstance(ziel, (list, tuple)) or len(ziel) != 3:
             raise ValueError('ort.ziel: (x, y, Gier) erwartet')
         ziel = tuple(_zahl(v, 'ort.ziel', minimum=-math.inf) for v in ziel)
         return {'form': 'ziel', 'ziel': ziel, 'stufe': None, 'zelle': None,
-                'blinde_zelle': False}
+                'blinde_zelle': False, 'sonderort': sonderort}
     if 'stufe' in ort:
         if ort['stufe'] not in STUFEN['versetzen']:
             raise ValueError(f'ort: stufe {ort["stufe"]!r} unbekannt (bekannt: '
@@ -396,15 +412,38 @@ def versatz_konfig(ort, zusatz: bool = False) -> dict:
             'zelle': zelle, 'blinde_zelle': zelle in VERSATZ_BLINDE_ZELLEN}
 
 
+def _versatz_lagenschau(ort: dict) -> dict:
+    """Form „Ort aus der Lagenschau“ (seit S5): Klasse, Merkmal, Nummer; Ziel erst gezogen."""
+    _unbekannt(ort, VERSATZ_LAGENSCHAU_SCHLUESSEL, 'ort (lagenschau)')
+    if ort['aus'] != 'lagenschau':
+        raise ValueError(f'ort.aus: nur "lagenschau", nicht {ort["aus"]!r}')
+    if ort.get('klasse') not in LAGEN_KLASSEN:
+        raise ValueError(f'ort.klasse: {ort.get("klasse")!r} nicht in {LAGEN_KLASSEN}')
+    frei = ort.get('drehbereich_frei')
+    if frei is not None and not isinstance(frei, bool):
+        raise ValueError('ort.drehbereich_frei: Wahrheitswert erwartet (fehlt: gleich)')
+    if 'nummer' not in ort:
+        raise ValueError('ort.nummer fehlt (die n-te Lage der Klasse in fester Reihenfolge)')
+    nummer = _ganz(ort['nummer'], 'ort.nummer', 10 ** 6)
+    return {'form': 'lagenschau', 'klasse': ort['klasse'], 'drehbereich_frei': frei,
+            'nummer': nummer, 'ziel': None, 'stufe': None, 'zelle': None,
+            'blinde_zelle': False}
+
+
 def versatz_ziel(pose, raum, konfig: dict) -> tuple:
     """Zielort (x, y, Gier) eines Versetzens ab der wahren Lage ``pose``.
 
     ``raum``: Rechteck (x0, x1, y0, y1) des Raums, in dem base_link steht (None:
     ValueError, außer beim freien Zielort). „längs“ ist die Achse der längeren Seite
     (bei gleich langen Seiten x), „quer“ die andere; die Verschiebung geht im
-    Weltrahmen entlang dieser Achse, die Drehung um base_link.
+    Weltrahmen entlang dieser Achse, die Drehung um base_link. Ein Ort aus der
+    Lagenschau muss vor dem Start gezogen sein (``ziel`` gesetzt, raumfahrt_sim).
     """
     if konfig['form'] == 'ziel':
+        return tuple(konfig['ziel'])
+    if konfig['form'] == 'lagenschau':
+        if konfig.get('ziel') is None:
+            raise ValueError('Ort aus der Lagenschau ist noch nicht gezogen')
         return tuple(konfig['ziel'])
     if raum is None:
         raise ValueError('base_link steht in keinem Raum (Richtung längs/quer unbestimmt)')

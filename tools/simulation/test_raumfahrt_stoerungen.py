@@ -3,7 +3,7 @@
 Aufruf: python3.12 -m pytest tools/simulation/test_raumfahrt_stoerungen.py -q
 Bisher: Odometrie getrennt von der wahren Lage, Odometriepause (Commit S2); mehrere
 Aufträge, Auftragsweg „direkt“, Ereignisplan mit Bewegungsauslösern, Versetzen von
-Hand als Matrix, lage_verlauf (Commit S3).
+Hand als Matrix, lage_verlauf (Commit S3); Ort aus der Lagenschau und Sonderort (S5).
 """
 import importlib.util
 import ast
@@ -536,7 +536,8 @@ def test_blinde_zellen_und_vorhersage_aus_der_quote():
     ({'verschiebung_m': True, 'richtung': 'quer', 'vorzeichen': 'plus'}, False, 'Matrix'),
     ({'stufe': 'geworfen'}, False, 'unbekannt'),
     ({'stufe': 'getragen', 'verschiebung_m': 0.3}, False, 'nicht beides'),
-    ({'aus': 'lagenschau', 'klasse': 'eindeutig'}, False, 'S5'),
+    # seit S5 eine gültige Form (Ort aus der Lagenschau); ohne Nummer abgelehnt
+    ({'aus': 'lagenschau', 'klasse': 'eindeutig'}, False, 'nummer fehlt'),
     ({'ziel': [1.0, 1.0, 0.0]}, False, 'nur in einem Zusatz'),
     ({'ziel': [1.0, 1.0]}, True, r'\(x, y, Gier\)'),
     ({'ziel': [1.0, 1.0, 0.0], 'drehsinn': 'links'}, True, 'allein'),
@@ -546,6 +547,44 @@ def test_blinde_zellen_und_vorhersage_aus_der_quote():
 def test_versatz_konfig_lehnt_ab(ort, zusatz, text):
     with pytest.raises(ValueError, match=text):
         rst.versatz_konfig(ort, zusatz=zusatz)
+
+
+def test_versatz_ort_aus_der_lagenschau_und_sonderort():
+    """Seit S5 (Entwurf 3.4): Ort aus der Lagenschau (Klasse, Merkmal, Nummer; das Ziel
+    zieht der Lauf vor dem Start) und freier Zielort als erklärter Sonderort."""
+    k = rst.versatz_konfig({'aus': 'lagenschau', 'klasse': 'umsehen_hilft',
+                            'drehbereich_frei': True, 'nummer': 2})
+    assert k == {'form': 'lagenschau', 'klasse': 'umsehen_hilft', 'drehbereich_frei': True,
+                 'nummer': 2, 'ziel': None, 'stufe': None, 'zelle': None,
+                 'blinde_zelle': False}
+    assert rst.versatz_konfig({'aus': 'lagenschau', 'klasse': 'nie_eindeutig',
+                               'nummer': 0})['drehbereich_frei'] is None
+    with pytest.raises(ValueError, match='noch nicht gezogen'):
+        rst.versatz_ziel((0.0, 0.0, 0.0), None, k)
+    gezogen = dict(k, ziel=(1.0, 2.0, 0.5))
+    assert rst.versatz_ziel((9.0, 9.0, 0.0), None, gezogen) == (1.0, 2.0, 0.5)
+    sonder = rst.versatz_konfig({'ziel': [1.0, 2.0, 0.5], 'sonderort': 'in der Tür'})
+    assert sonder['form'] == 'ziel' and sonder['sonderort'] == 'in der Tür'
+    assert rst.versatz_konfig({'ziel': [1, 2, 0]}, zusatz=True)['sonderort'] is None
+    for ort, text in (
+            ({'aus': 'liste', 'klasse': 'eindeutig', 'nummer': 0}, 'nur "lagenschau"'),
+            ({'aus': 'lagenschau', 'klasse': 'eng', 'nummer': 0}, 'ort.klasse'),
+            ({'aus': 'lagenschau', 'klasse': 'eindeutig', 'nummer': -1}, 'ort.nummer'),
+            ({'aus': 'lagenschau', 'klasse': 'eindeutig', 'nummer': True}, 'ort.nummer'),
+            ({'aus': 'lagenschau', 'klasse': 'eindeutig', 'nummer': 0,
+              'drehbereich_frei': 'ja'}, 'Wahrheitswert'),
+            ({'aus': 'lagenschau', 'klasse': 'eindeutig', 'nummer': 0, 'ziel': [1, 1, 0]},
+             'unbekannte Schlüssel'),
+            ({'sonderort': 'Tür'}, 'nur mit ziel'),
+            ({'ziel': [1, 1, 0], 'sonderort': ' '}, 'Grund als Text'),
+            ({'ziel': [1, 1, 0], 'sonderort': 'Tür', 'drehsinn': 'links'}, 'allein')):
+        with pytest.raises(ValueError, match=text):
+            rst.versatz_konfig(ort)
+    plan = rst.ereignisse_pruefen([{'id': 'v', 'art': 'versetzen',
+                                    'nach': {'bereit_s': 1.0, 'steht': True},
+                                    'ort': {'aus': 'lagenschau', 'klasse': 'eindeutig',
+                                            'nummer': 0}}], mit_odometrie=True)
+    assert plan[0]['versatz']['form'] == 'lagenschau'
 
 
 def test_stufe_getragen_in_der_groessenordnung_von_k6k(manifest):

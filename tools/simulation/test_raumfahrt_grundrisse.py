@@ -1,0 +1,354 @@
+"""Tests der Grundrisse der Simulation (Entwurf 3.8 und 7.1, Commit S5), ohne ROS.
+
+Aufruf: python3.12 -m pytest tools/simulation/test_raumfahrt_grundrisse.py -q
+Je Manifest unter raumfahrt_grundrisse/: Türbreiten in Welt und Karte, Wanddicke,
+Start und Fahrziele mit der Produktregel und der Suche des Starts, Treppung der
+schrägen Möbel, Szenarien nur mit benannten Stufen, Versetzziele aus der Lagenschau
+oder als Sonderort, Lagenschau passend zu Grundriss und Matcher (Stichprobe neu
+gerechnet). Kein Test startet einen Stapel; die Suchen kosten zusammen etwa 30 s.
+"""
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+HIER = Path(__file__).parent
+sys.path.insert(0, str(HIER))
+import raumfahrt_sim as rs  # noqa: E402
+import raumfahrt_lagenschau as rl  # noqa: E402
+import raumfahrt_stoerungen as rst  # noqa: E402
+
+ORDNER = HIER / 'raumfahrt_grundrisse'
+G1 = ORDNER / 'g1_zimmerflucht.json'
+G2 = ORDNER / 'g2_diele.json'
+G0 = ORDNER / 'g0_pakete.json'
+NEU = (G1, G2, G0)
+# Türbreiten nach Entwurf 3.8 (Welt) und im 3-cm-Raster der Karte
+TUEREN = {G1: ([0.75, 0.70, 0.66], [0.75, 0.69, 0.66]),
+          G2: ([0.90, 0.81, 0.72, 0.69], [0.90, 0.81, 0.72, 0.69])}
+WAND = {G1: 0.24, G2: 0.12}
+
+
+@pytest.fixture(scope='module')
+def manifeste():
+    return {p: rs.lade_manifest(p) for p in NEU}
+
+
+@pytest.fixture(scope='module')
+def haupt():
+    return rs.lade_manifest()
+
+
+def _welt_karte(m):
+    w = m['welt']
+    welt = rs.RaumfahrtWelt(next(iter(w['fahrziele'].values())), w['grundriss'])
+    gitter, ursprung = rs.karte_rendern(welt, w['aufloesung_m'], w['karten_ursprung'])
+    return welt, gitter, ursprung
+
+
+def _breite_in_karte(gitter, ursprung, aufloesung, tuer):
+    """Freie Zellen quer zur Öffnung in der Mitte der Wand (wie die Rechnung des Entwurfs)."""
+    x0, x1, y0, y1 = tuer
+    if (x1 - x0) < (y1 - y0):
+        spalte = int(math.floor(((x0 + x1) / 2 - ursprung[0]) / aufloesung))
+        frei = sum(1 for z in range(gitter.shape[0]) if gitter[z, spalte] == 0
+                   and y0 - 0.3 < ursprung[1] + (z + .5) * aufloesung < y1 + 0.3)
+    else:
+        zeile = int(math.floor(((y0 + y1) / 2 - ursprung[1]) / aufloesung))
+        frei = sum(1 for s in range(gitter.shape[1]) if gitter[zeile, s] == 0
+                   and x0 - 0.3 < ursprung[0] + (s + .5) * aufloesung < x1 + 0.3)
+    return round(frei * aufloesung, 3)
+
+
+# ---------------------------------------------------------------------------
+#  Manifeste, Welt, Karte
+# ---------------------------------------------------------------------------
+
+def test_manifeste_laden_mit_bewertung_2_und_das_des_auftrags_ohne(manifeste, haupt):
+    for pfad, m in manifeste.items():
+        assert m['bewertung'] == 2, pfad.name
+        assert m['qualifikation'] == haupt['qualifikation']
+        assert m['szenarien'], pfad.name
+    roh = json.loads(rs.MANIFEST.read_text(encoding='utf-8'))
+    assert 'bewertung' not in roh and 'welt_aus' not in roh
+    assert not {'wand_m', 'moebel_schraeg'} & set(roh['welt']['grundriss'])
+
+
+def test_g0_pakete_uebernimmt_welt_sensor_und_budgets(manifeste, haupt):
+    m = manifeste[G0]
+    roh = json.loads(G0.read_text(encoding='utf-8'))
+    assert roh['welt_aus'] == '../raumfahrt_szenarien.json'
+    assert not set(rs.WELT_AUS_TEILE) & set(roh)
+    for teil in rs.WELT_AUS_TEILE:
+        assert m[teil] == haupt[teil], teil
+    assert rs.welt_aus_quelle(G0) == rs.MANIFEST.resolve()
+    # Das Szenario fährt wie gleicher_raum (Start, Raum, Erwartung)
+    s, g = rs.szenario_holen(m, 'g0_gleicher_raum'), rs.szenario_holen(haupt, 'gleicher_raum')
+    assert (s['start'], s['raum'], s['erwartet']) == (g['start'], g['raum'], g['erwartet'])
+
+
+def test_antrieb_sensor_und_budgets_wie_im_auftrag(manifeste, haupt):
+    for pfad in (G1, G2):
+        m = manifeste[pfad]
+        assert m['welt']['antrieb'] == haupt['welt']['antrieb'], pfad.name
+        assert m['sensor'] == haupt['sensor'] and m['budgets'] == haupt['budgets']
+        assert m['welt']['aufloesung_m'] == haupt['welt']['aufloesung_m']
+        assert m['welt']['starr'] is True
+
+
+def test_tuerbreiten_in_welt_und_karte(manifeste):
+    for pfad, (welt_soll, karte_soll) in TUEREN.items():
+        m = manifeste[pfad]
+        tueren = m['welt']['grundriss']['durchgaenge']
+        assert [round(rs.tuer_breite(t), 3) for t in tueren] == welt_soll, pfad.name
+        _, gitter, ursprung = _welt_karte(m)
+        assert [_breite_in_karte(gitter, ursprung, m['welt']['aufloesung_m'], t)
+                for t in tueren] == karte_soll, pfad.name
+        # Rahmen 6: Türbreiten 0,66 bis 0,90 m
+        assert all(0.66 - 1e-9 <= b <= 0.90 + 1e-9 for b in welt_soll)
+    alle = sorted(b for w, _ in TUEREN.values() for b in w)
+    assert alle[0] == 0.66 and alle[-1] == 0.90
+
+
+def test_wanddicke_in_der_welt(manifeste, haupt):
+    for pfad, dicke in WAND.items():
+        m = manifeste[pfad]
+        assert m['welt']['grundriss']['wand_m'] == dicke
+        welt = _welt_karte(m)[0]
+        anzahl_moebel = len(rs.grundriss_moebel(m['welt']['grundriss']))
+        waende = welt.obstacles[:welt.feste_hindernisse - anzahl_moebel]
+        dicken = {round(float(min(np.ptp(b[:, 0]), np.ptp(b[:, 1]))), 6) for b in waende}
+        assert max(dicken) == pytest.approx(dicke), pfad.name   # Stümpfe neben Türen dünner
+        assert welt.WAND_M == dicke
+    # Ohne den Schlüssel bleibt die Vorgabe der Welt (heutige Wohnung, 5 cm)
+    welt = rs.RaumfahrtWelt([0.8, 0.8, 0.0], haupt['welt']['grundriss'])
+    assert welt.WAND_M == 0.05 and 'WAND_M' not in vars(welt)
+
+
+def test_raumfolgen_verschieden(manifeste, haupt):
+    """G1: Kette mit Sackgasse, ohne Flur; G2: Stern um die Diele; G0: Flur mit zwei Räumen."""
+    def grade(m):
+        g = m['welt']['grundriss']
+        t = g.get('wand_m', 0.05) + 1e-3
+        grad = {name: 0 for name in g['raeume']}
+        for x0, x1, y0, y1 in g['durchgaenge']:
+            beruehrt = [n for n, (a0, a1, b0, b1) in g['raeume'].items()
+                        if a0 - t <= x1 and x0 <= a1 + t and b0 - t <= y1 and y0 <= b1 + t]
+            assert len(beruehrt) == 2, (x0, y0, beruehrt)
+            for n in beruehrt:
+                grad[n] += 1
+        return grad
+    assert grade(manifeste[G1]) == {'Zimmer': 1, 'Durchgang': 3, 'Salon': 1, 'Kammer': 1}
+    assert grade(manifeste[G2]) == {'Diele': 4, 'West': 1, 'Ost': 1, 'Nord': 1, 'Sued': 1}
+    assert grade(haupt) == {'Labor': 1, 'Flur': 3, 'Küche': 1, 'Wohnzimmer': 1}
+
+
+_VORPRUEFUNG = {}
+
+
+def _vorpruefung(m, s):
+    """Vorprüfung mit der Suche des Starts, je Startplatz einmal (etwa 2 s)."""
+    schluessel = (id(m), tuple(s['start']))
+    if schluessel not in _VORPRUEFUNG:
+        _, gitter, ursprung = _welt_karte(m)
+        _VORPRUEFUNG[schluessel] = rs.vorpruefen(m, s, gitter, ursprung, mit_abgleich=True)
+    return _VORPRUEFUNG[schluessel]
+
+
+def test_start_und_fahrziele_mit_produktregel_und_suche_des_starts(manifeste):
+    """Wie die Vorprüfung des Laufs: Freiraum (raumfahrt_pruefen.FREIRAUM_M) an Start und allen
+    Fahrzielen, Vollscan am Start angenommen und richtig (sonst würde der Stapel nie bereit)."""
+    for pfad, m in manifeste.items():
+        for s in m['szenarien']:
+            vor = _vorpruefung(m, s)
+            assert vor['start']['genug'], (pfad.name, s['id'], vor['start'])
+            assert all(f['genug'] for f in vor['fahrziele'].values()), (pfad.name, vor)
+            ab = vor['abgleich']
+            assert ab['angenommen'], (pfad.name, s['id'], ab)
+            assert ab['fehler_m'] <= rl.RICHTIG_M and ab['fehler_gier_rad'] <= math.radians(8)
+
+
+def test_grundlinie_je_tuer_jede_tuer_mindestens_einmal(manifeste):
+    """N2: Jede Tür von G1 und G2 liegt auf mindestens einer Fahrt; durch_tuer ist eine Tür des
+    Grundrisses; Erwartung wie im Auftrag (Ankommen ohne Kontakt)."""
+    for pfad in (G1, G2):
+        m = manifeste[pfad]
+        tueren = m['welt']['grundriss']['durchgaenge']
+        befahren = set()
+        for s in m['szenarien']:
+            assert s['stoerung'] is None and 'zusatz' not in s and 'schalter' not in s
+            e = s['erwartet']
+            assert e['mission'] == ['success'] and e['kein_kontakt'] is True
+            assert e['durch_tuer'] in tueren
+            ziel = rs.tuer_von(tueren, [(e['durch_tuer'][0] + e['durch_tuer'][1]) / 2,
+                                        (e['durch_tuer'][2] + e['durch_tuer'][3]) / 2])
+            befahren.add(ziel)
+            # Start in einem anderen Raum als das Ziel
+            assert s['raum'] != rs.RaumfahrtWelt(s['start'], m['welt']['grundriss']).raum_von(
+                s['start'][:2])
+        assert befahren == set(range(len(tueren))), pfad.name
+    assert len(manifeste[G1]['szenarien']) == 4 and len(manifeste[G2]['szenarien']) == 5
+
+
+def test_szenarien_nur_benannte_stufen_bekannte_grenzen_mit_grund(manifeste):
+    """Freie Zahlen nur im Zusatz (lade_manifest prüft das schon); jede bekannte Grenze
+    mit Grund und Kriterien; Versetzziele aus der Lagenschau, als Matrix oder Stufe
+    (relativ, nicht gewählt) oder als erklärter Sonderort."""
+    for pfad, m in manifeste.items():
+        for s in m['szenarien']:
+            if s.get('bekannte_grenze'):
+                assert s.get('bekannte_grenze_grund') and s.get('bekannte_grenze_kriterien'), \
+                    (pfad.name, s['id'])
+            for e in s.get('ereignisse') or ():
+                if e['art'] != 'versetzen':
+                    continue
+                ort = e['ort']
+                assert ort.get('aus') == 'lagenschau' or 'ziel' not in ort \
+                    or ort.get('sonderort'), (pfad.name, s['id'], e['id'])
+
+
+# ---------------------------------------------------------------------------
+#  Treppung der schrägen Möbel
+# ---------------------------------------------------------------------------
+
+def _im_rechteck(px, py, cx, cy, lx, ly, grad):
+    a = math.radians(grad)
+    u = (px - cx) * math.cos(a) + (py - cy) * math.sin(a)
+    v = -(px - cx) * math.sin(a) + (py - cy) * math.cos(a)
+    return abs(u) <= lx / 2 + 1e-9 and abs(v) <= ly / 2 + 1e-9
+
+
+def _abstand_zum_rechteck(px, py, cx, cy, lx, ly, grad):
+    a = math.radians(grad)
+    u = (px - cx) * math.cos(a) + (py - cy) * math.sin(a)
+    v = -(px - cx) * math.sin(a) + (py - cy) * math.cos(a)
+    return math.hypot(max(0.0, abs(u) - lx / 2), max(0.0, abs(v) - ly / 2))
+
+
+def _schraege(manifeste):
+    aus = [tuple(m) for p in (G1, G2) for m in manifeste[p]['welt']['grundriss']['moebel_schraeg']]
+    return aus + [(1.0, 1.0, 1.2, 0.45, g) for g in (0.0, 15.0, 45.0, 60.0, 90.0, -35.0, 120.0)]
+
+
+def test_treppung_deckt_das_gedrehte_rechteck(manifeste):
+    """Jeder Punkt des Rechtecks liegt in einer Stufe; jeder Punkt einer Stufe höchstens eine
+    Stufe mal max(|cos|, |sin|) neben dem Rechteck (plus 0,1 mm Rundung)."""
+    zufall = np.random.default_rng(5)
+    for cx, cy, lx, ly, grad in _schraege(manifeste):
+        boxen = rs.schraeg_als_treppe(cx, cy, lx, ly, grad)
+        assert boxen and all(b[3] - b[2] <= rs.TREPPE_STUFE_M + 1e-9 for b in boxen)
+        # Scheiben auf dem Raster y = n · Stufe, ohne Lücke übereinander
+        for oben, unten in zip(boxen[1:], boxen):
+            assert oben[2] == pytest.approx(unten[3], abs=1e-4)
+        a = math.radians(grad)
+        punkte = [(cx + math.cos(a) * u - math.sin(a) * v, cy + math.sin(a) * u + math.cos(a) * v)
+                  for u, v in zip(zufall.uniform(-lx / 2, lx / 2, 4000),
+                                  zufall.uniform(-ly / 2, ly / 2, 4000))]
+        for px, py in punkte:
+            assert any(b[0] - 1e-4 <= px <= b[1] + 1e-4 and b[2] - 1e-4 <= py <= b[3] + 1e-4
+                       for b in boxen), (grad, px, py)
+        grenze = rs.TREPPE_STUFE_M * max(abs(math.cos(a)), abs(math.sin(a))) + 2e-4
+        groesster = max(_abstand_zum_rechteck(x, y, cx, cy, lx, ly, grad)
+                        for b in boxen for x in (b[0], b[1]) for y in (b[2], b[3]))
+        assert groesster <= grenze, (grad, groesster, grenze)
+        if grad in (0.0, 90.0):
+            assert groesster <= 2e-4                      # achsparallel: genau das Rechteck
+    # Höchstens eine Stufe (3 cm, das Kartenraster), nicht 1,5 cm wie im Entwurf genannt
+    assert rs.TREPPE_STUFE_M == pytest.approx(0.03)
+
+
+def test_treppung_steht_in_welt_und_karte(manifeste):
+    for pfad in (G1, G2):
+        m = manifeste[pfad]
+        g = m['welt']['grundriss']
+        welt, gitter, ursprung = _welt_karte(m)
+        treppe = [b for s in g['moebel_schraeg'] for b in rs.schraeg_als_treppe(*s)]
+        assert len(welt.obstacles) == welt.feste_hindernisse
+        hinten = np.asarray(welt.obstacles[welt.feste_hindernisse - len(treppe):])
+        assert np.allclose(hinten, [rs.rectangle(*b) for b in treppe])
+        a = m['welt']['aufloesung_m']
+        for cx, cy, *_ in g['moebel_schraeg']:
+            zeile = int(math.floor((cy - ursprung[1]) / a))
+            spalte = int(math.floor((cx - ursprung[0]) / a))
+            assert gitter[zeile, spalte] == 100, (pfad.name, cx, cy)
+
+
+# ---------------------------------------------------------------------------
+#  Lagenschau je Grundriss
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope='module')
+def schauen():
+    return {p: rl.laden(rs.lagenschau_pfad(p)) for p in NEU}
+
+
+def test_lagenschau_dateien_neben_den_manifesten_und_aktuell(manifeste, schauen):
+    assert [rs.lagenschau_pfad(p).name for p in NEU] == [
+        'lagenschau_g1.json', 'lagenschau_g2.json', 'lagenschau_g0.json']
+    for pfad in NEU:
+        schau = schauen[pfad]
+        assert schau['manifest'] == pfad.name
+        assert rl.veraltet(schau, manifeste[pfad]) == [], pfad.name
+        assert schau['eingaben']['raster_m'] == rl.RASTER_M
+        assert schau['eingaben']['blickrichtungen'] == rl.BLICKRICHTUNGEN
+        assert schau['bericht'] == rl.bericht(schau), pfad.name
+        # Jede Lage des Rasters genau einmal
+        soll = sorted((x, y, round(g, 4)) for x, y, g in rl.lagen(manifeste[pfad]))
+        assert [(e['x'], e['y'], e['gier']) for e in schau['lagen']] == soll, pfad.name
+
+
+def test_lagenschau_stichprobe_neu_gerechnet(manifeste, schauen):
+    """Je Grundriss eine Lage (die neunte in fester Reihenfolge; die ersten acht prüfte die
+    Übernahme) mit dem Werkzeug neu: alle Spalten gleich."""
+    for pfad in NEU:
+        schau, m = schauen[pfad], manifeste[pfad]
+        e = sorted(schau['lagen'],
+                   key=lambda z: rl.reihenfolge(schau['eingaben']['grundriss_sha256'], z))[8]
+        welt, gitter, ursprung = rl.welt_und_karte(m)
+        neu = rl.lage_rechnen(rl.scorer_bauen(m, gitter, ursprung), welt,
+                              (e['x'], e['y'], rl.gier_von(rl.blick_von(e['gier']))),
+                              schau['eingaben']['ring'])
+        assert neu == e, pfad.name
+
+
+def test_lagenschau_klassen_wie_die_rechnung_des_entwurfs(schauen):
+    """Entwurf 2.3: eindeutig G0 37,2 %, G1 18,5 %, G2 50,7 %; angenommen und falsch 1 / 0 / 3."""
+    erwartet = {G0: (0.372, 1), G1: (0.185, 0), G2: (0.507, 3)}
+    for pfad, (eindeutig, falsch) in erwartet.items():
+        b = schauen[pfad]['bericht']
+        assert b['klassen']['eindeutig']['anteil'] == pytest.approx(eindeutig, abs=0.001)
+        assert b['klassen']['falsch_eindeutig']['anzahl'] == falsch
+        assert b['suche_fehler'] == 0
+        # Jede Klasse außer falsch_eindeutig kommt vor (Orte zum Ziehen gibt es)
+        assert all(b['klassen'][k]['anzahl'] > 0 for k in rst.LAGEN_KLASSEN
+                   if k != 'falsch_eindeutig')
+
+
+def test_ort_ziehen_auf_den_grundrissen(schauen, manifeste):
+    """Gezogene Orte liegen auf Lagen mit freiem Gehäuse, je Klasse und Merkmal fest."""
+    for pfad in (G1, G2):
+        schau = schauen[pfad]
+        welt = rl.welt_und_karte(manifeste[pfad])[0]
+        for klasse in ('eindeutig', 'umsehen_hilft', 'nie_eindeutig'):
+            for frei in (True, False):
+                ziel = rl.ort_ziehen(schau, klasse, frei, 0)
+                assert ziel == rl.ort_ziehen(schau, klasse, frei, 0)
+                assert rs.kontur_freiraum(np.array(ziel), welt.obstacles) > 0
+                assert welt.versetzen_grund(ziel) is None, (pfad.name, klasse, frei, ziel)
+
+
+# ---------------------------------------------------------------------------
+#  Messung „welche Türen“ (Grundlinie je Tür)
+# ---------------------------------------------------------------------------
+
+def test_tueren_durchfahren_je_tuer(manifeste):
+    g = manifeste[G1]['welt']['grundriss']
+    # Gerade Fahrt vom Zimmer durch die 0,75-m-Tür in den Durchgang (50 Hz, 0,1 m/s)
+    verlauf = [(i * 0.02, 3.0 + i * 0.002, 0.885, 0.0) for i in range(1000)]
+    aus = rs.tueren_durchfahren(verlauf, g)
+    assert [a['durchfahren'] for a in aus] == [True, False, False]
+    assert [a['breite_m'] for a in aus] == [0.75, 0.7, 0.66]
+    assert rs.tueren_durchfahren([], g)[0]['durchfahren'] is False

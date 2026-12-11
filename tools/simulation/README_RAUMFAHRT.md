@@ -1576,6 +1576,151 @@ sichern „aus“ die Vertragstests der Pakete). Welche Werte außer den genannt
 je Lauf wechseln, zeigt erst der Vergleich zweier echter Läufe; dann kommt
 der Wert mit Grund in `ABZUG_AUSNAHMEN`, nie ein Nachstellen.
 
+## Mehrere Grundrisse und Lagenschau (S5, 11.12.2026)
+
+Die Pakete werden auf mehr als einem Grundriss geprüft (Rahmen 1 und 6,
+Entwurf 3.4 und 3.8). Alles Neue steht in eigenen Dateien unter
+`raumfahrt_grundrisse/`; das Manifest des Auftrags (`raumfahrt_szenarien.json`)
+bleibt unverändert und hat keinen der neuen Schlüssel. Die Grundrisse sind
+erfunden, keine echten Wohnungsdaten.
+
+**Manifeste** (je Grundriss eines, Entscheidungen 2.1; Aufruf mit
+`--manifest tools/simulation/raumfahrt_grundrisse/<Datei>`):
+
+| Datei | Raumfolge | Wand | Türen (Welt / Karte) | Szenarien |
+|---|---|---|---|---|
+| `g1_zimmerflucht.json` | Zimmer, Durchgang, Salon in Reihe ohne Flur, Kammer als Sackgasse | 24 cm | 0,75 / 0,70 (Karte 0,69) / 0,66 m | 4 Fahrten „Grundlinie je Tür“ |
+| `g2_diele.json` | Diele 2,4 × 2,4 m, vier Räume sternförmig | 12 cm | 0,90 / 0,81 / 0,72 / 0,69 m | 5 Fahrten „Grundlinie je Tür“ |
+| `g0_pakete.json` | heutige gespielte Wohnung (`welt_aus`) | 5 cm | 0,80 / 0,66 / 0,80 m | `g0_gleicher_raum` |
+
+Maße, Fahrziele und Startplätze stammen aus der Rechnung des Entwurfs
+(`entwurf_simulation_grundrisse.json`); `test_raumfahrt_grundrisse.py` rechnet
+sie nach: Hindernisse und Karte gleich der Rechnung des Entwurfs, Freiraum an
+Start und allen Fahrzielen nach der Produktregel (`raumfahrt_pruefen.FREIRAUM_M`),
+Vollscan am Start angenommen und richtig (Bestenabstand auf G1 und G2 1,24 bis
+1,35, in `g0_gleicher_raum` 1,20 wie in `gleicher_raum`). Jede
+Tür liegt auf mindestens einer Fahrt. Fahrten durch zwei Türen prüfen mit
+`durch_tuer` die letzte (sie ist nur über die erste erreichbar); welche Türen
+ein Lauf wirklich durchfuhr, steht in `ergebnis.tueren_durchfahren` (je Tür
+Breite und ja/nein, nur mit `bewertung` 2, nicht bewertet). Die Fahrten sind
+„nur festgehalten“ (Entwurf 7.3 N2): Ankommen an engen Türen ist kein
+Kriterium der Pakete; sie sind deren Vergleichsläufe und die Grundlage der
+Regel E1 (kommen auf Türen ab 0,75 m in zwei von drei Läufen weniger als die
+Hälfte der Fahrten an, wird erst das Antriebsmodell an Türen geklärt).
+Antrieb, Sensor und Budgets sind die des Auftrags (ein Test vergleicht).
+
+**Welt, drei Erweiterungen** (ohne die Schlüssel wie vorher):
+
+- `grundriss.wand_m` (3 cm bis 0,40 m): `RaumfahrtWelt` setzt die Wanddicke vor
+  dem Bau der Wände (`GrundrissWelt` liest `self.WAND_M`); ohne den Schlüssel
+  bleibt die Klasse bei 5 cm. Mit 12 bis 24 cm hat jede Tür eine Laibung, in
+  der Amadeus nicht drehen kann.
+- `grundriss.moebel_schraeg`: `[Mitte x, Mitte y, Länge, Breite, Grad]`.
+  `schraeg_als_treppe` zerlegt das gedrehte Rechteck in achsparallele Scheiben
+  von 3 cm (die Welt kann nur achsparallele Rechtecke). Die Treppe deckt das
+  Rechteck ganz; ein Überstand ist höchstens eine Stufe mal max(|cos|, |sin|)
+  des Drehwinkels, also 2,1 bis 3,0 cm (der Entwurf nannte 1,5 cm; das geht mit
+  vollständiger Deckung und 3-cm-Scheiben nicht). Welt und Karte haben dieselbe
+  Treppe, der Überstand ist kein Unterschied zwischen Karte und Welt. Dieselbe
+  Rechnung wie die Grundrisse des Entwurfs, damit dessen Lagenschau gilt.
+- `welt_aus` im Manifest: `welt`, `sensor` und `budgets` kommen aus dem
+  Quellmanifest (Pfad relativ zum Manifest), das vollständig geladen und
+  geprüft wird; das Manifest trägt diese Teile dann nicht, die Quelle hat
+  selbst kein `welt_aus`. Der Lauf legt die Quelle als `welt_aus.json` neben
+  `manifest.json`; der Stand hält Pfad und Prüfsumme fest.
+
+**`bewertung: 2`** (nur die neuen Manifeste): In jedem Lauf gelten die
+Prüfungen aus S4 auch ohne `schalter` im Szenario: Vorbedingungen
+`schalter_wirksam`, `kette_wie_soll`, bei allen Schaltern auf Vorgabe
+`produkt_wie_abzug`, Kriterium `befehle_haben_vorlaeufer`. Bewegungsfenster und
+die Jazzy-Vorbedingung kommen mit S6. Deshalb braucht jeder Lauf eines neuen
+Manifests die Referenz des Abzugs (`raumfahrt_grundlinie/produkt_abzug_aus.json`,
+S4); bis sie abgelegt ist, endet er mit Rückgabe 3.
+
+**Lagenschau** (`raumfahrt_lagenschau.py`, ohne ROS, Entwurf 3.4): je
+Grundriss alle Lagen auf einem 0,5-m-Raster über Räume und Türen mit zwölf
+Blickrichtungen, an denen das Gehäuse frei steht. Je Lage die Suche des
+Produkts (`search_global_pose`, Grenzen 0,85 / 0,85 / 1,15, Scan ohne Rauschen,
+Karte gleich Welt) und der Drehbereich laut Laser: Punkte bis 0,50 m um
+`base_link` außerhalb der eigenen Kontur und des Mastsektors, gezählt mit
+`raumfahrt_pruefen.laser_naehe` (Kontur = footprint mit Polster aus
+`nav2_params_real.yaml`; frei heißt höchstens 3 Punkte, StopVorne hält ab 4).
+
+Klassen (erste zutreffende Zeile; „richtig“ = höchstens 0,20 m und 8°):
+
+| Klasse | Regel |
+|---|---|
+| `falsch_eindeutig` | angenommen und nicht richtig |
+| `eindeutig` | angenommen, richtig, Bestenabstand ab 1,20 |
+| `grenzfall` | Score und Quote ab 0,85, Bestenabstand 1,12 bis unter 1,20 |
+| `umsehen_hilft` | hier nicht eindeutig, eine andere Blickrichtung am Ort eindeutig |
+| `nie_eindeutig` | keine Blickrichtung am Ort eindeutig oder im Band |
+| sonst | `grenzfall` |
+
+Merkmale: `drehbereich_frei` und `suche_schliesst_lage_aus` (Freiraum der
+Karte unter 0,40 m, `ROBOT_CLEARANCE_M`: die Suche prüft dort keinen
+Kandidaten). Das Band 1,12 bis 1,20 ist eine Einteilung dieses Berichts, keine
+Grenze eines Pakets; `rauschprobe` (50 Lagen, je 10 Scans mit dem Rauschen des
+Sensors) zeigt, ob die Streuung durch Rauschen hineinpasst, und läuft vor dem
+ersten Paketlauf.
+
+Ergebnis je Grundriss (`raumfahrt_grundrisse/lagenschau_g0.json`, `_g1`, `_g2`):
+
+| | G0 heutige Wohnung | G1 Zimmerflucht | G2 Diele |
+|---|---|---|---|
+| Lagen (Orte) | 1050 (130) | 1170 (139) | 1248 (135) |
+| `eindeutig` | 37,2 % | 18,6 % | 50,7 % |
+| `grenzfall` | 46,3 % | 59,8 % | 34,1 % |
+| `umsehen_hilft` | 9,0 % | 16,9 % | 11,1 % |
+| `nie_eindeutig` | 7,3 % | 4,7 % | 3,9 % |
+| `falsch_eindeutig` | 1 Lage (0,225 m, Freiraum 0,21 m) | 0 | 3 Lagen an einem Ort (0,21 m, Freiraum 0,24 m) |
+| Orte ohne eindeutige Blickrichtung | 56 | 69 | 35 |
+| Drehbereich frei | 65,7 % | 62,2 % | 53,1 % |
+| Suche schließt Lage aus | 29,1 % | 32,3 % | 30,8 % |
+| Lagen mit Punkten im Polster der Kontur | 76 (keine mit freiem Drehbereich) | 51 (keine) | 76 (keine) |
+
+Herkunft der drei Dateien: Die Suche je Lage ist aus der Rechnung des Entwurfs
+(Abschnitt 2.3, vier Prozesse) übernommen, weil Hindernisse, Karte, Lagenmenge,
+Punkte je Scan und Freiraum der Karte je Lage mit diesem Werkzeug gleich sind;
+den Ring hat das Werkzeug gerechnet; je Grundriss sind die ersten acht Lagen in
+der festen Reihenfolge voll neu gerechnet und in allen Spalten gleich
+(`herkunft` in der Datei, ein Test rechnet eine neunte nach). Neu rechnen:
+`raumfahrt_lagenschau.py rechnen --manifest … --ueberschreiben` (7 bis 19 min
+mit vier Prozessen).
+
+Die Datei hält ihre Eingaben fest: Grundriss ohne Legende, Fingerabdruck der
+festen Hindernisse, der Karte und des Lasers (Mitte jedes Raums), Prüfsumme von
+`global_scan_matcher.py`, Raster, Grenzen, Ring. `veraltet` nennt jede, die
+nicht mehr passt (`raumfahrt_lagenschau.py pruefen --manifest …`); Fahrziele,
+Szenarien und Antrieb gehören nicht dazu.
+
+**Versetzziele aus der Lagenschau.** Ein Ereignis `versetzen` nennt keine
+Koordinaten, sondern `"ort": {"aus": "lagenschau", "klasse": "umsehen_hilft",
+"drehbereich_frei": true, "nummer": 0}` (`drehbereich_frei` darf fehlen).
+`ort_ziehen` nimmt die n-te Lage der Klasse in einer festen Reihenfolge
+(Prüfsumme aus Grundriss und Lage). Der Lauf zieht vor dem Start aus der Datei
+neben dem Manifest (`lagenschau_<Kürzel>.json`, Kürzel = Name des Manifests bis
+zum ersten Unterstrich); fehlt sie oder ist sie veraltet, oder gibt es die
+Nummer nicht: Rückgabe 3. Die Vorprüfung rechnet Klasse und Merkmale am
+gezogenen Ort gegen die Karte des Laufs neu (alle freien Blickrichtungen,
+etwa 2 s je Richtung; nicht mit `--ohne-abgleich`) und schreibt beides nach
+`ergebnis.zielort`; eine abweichende Klasse ist kein Fehler
+(`klasse_wie_gezogen`). Ausnahme: ein erklärter Sonderort,
+`"ort": {"ziel": [x, y, Gier], "sonderort": "Grund"}`; ein freier Zielort
+ohne Grund bleibt Zusätzen vorbehalten. Zellen der Matrix und benannte Stufen
+(relativ zur Lage, nicht gewählt) bleiben erlaubt. Die Erwartung je Klasse
+(`ERWARTUNG_JE_KLASSE`) bringt das Paket Wiederfinden mit.
+
+**Aus bleibt wie heute.** Ohne die neuen Schlüssel: dieselben Hindernisse in
+derselben Reihenfolge, dieselbe Karte, derselbe Aufruf des Kerns, dieselben
+Kriterien und Vorbedingungen (nachgerechnet an den 37 Läufen der Grundlinie
+`bestand_3149d3d`, nur gelesen), dasselbe Befehlsprofil (Referenz aus 3149d3d).
+Neu im Stand sind `welt_aus` und `lagenschau` nur bei Manifesten, die sie haben.
+
+Nicht in S5: G3 und G4 (S11), zufällige Grundrisse (nur für Werkzeuge ohne
+ROS, S7), Rauschen und Karte ungleich Welt in der Lagenschau (Laserstufen S8,
+Karte S9). Gemessen ist noch kein geschlossener Lauf auf G1 und G2.
+
 ## Tests
 
 ```bash
@@ -1583,6 +1728,8 @@ python3.12 -m pytest tools/simulation/test_raumfahrt_sim.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_grundlinie.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_stoerungen.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_messgroessen.py -q
+python3.12 -m pytest tools/simulation/test_raumfahrt_grundrisse.py -q
+python3.12 -m pytest tools/simulation/test_raumfahrt_lagenschau.py -q
 ```
 
 Seit dem Umbau S1 zusätzlich: unbekannter Schlüssel je Ebene des Manifests,
@@ -1634,6 +1781,25 @@ Zusatzdatei mit Schalter, Modulsuche mit den Modulen aller Schalter,
 `--abzug` nur als Argument und nur mit `--szenario`; in
 `test_raumfahrt_grundlinie.py` `abzug-ablegen` (nur aus passendem Lauf, nie
 überschreiben, Aufruf).
+Seit S5 in `test_raumfahrt_grundrisse.py`: je Manifest Türbreiten in Welt
+und Karte (0,66 bis 0,90 m), Wanddicke, Raumfolgen verschieden, Start und
+Fahrziele mit Produktregel und Suche des Starts, jede Tür auf einer Fahrt,
+Szenarien nur mit benannten Stufen und Versetzzielen aus der Lagenschau oder
+als Sonderort, Treppung deckt das gedrehte Rechteck (Überstand höchstens eine
+Stufe) und steht in Welt und Karte, `welt_aus` übernimmt Welt, Sensor und
+Budgets, Antrieb wie im Auftrag, Lagenschau aktuell, vollständig, Bericht wie
+gespeichert, Stichprobe neu gerechnet, Klassen wie die Rechnung des Entwurfs,
+gezogene Orte frei, `tueren_durchfahren`. In `test_raumfahrt_lagenschau.py`:
+jede Zeile der Klassentabelle und ihre Grenzen, Merkmale, Ring wie das
+Prüfwerkzeug (auch dicht am Gehäuse), Lagen nur mit freiem Gehäuse, echte
+Suche an einer Lage und Neurechnung eines Orts, feste Reihenfolge beim
+Ziehen, Datei, `veraltet` je Eingabe, Bericht, Rechnen mit einem und zwei
+Prozessen, Aufruf, Rauschprobe, Versetzziele im Lauf (fehlt, veraltet,
+gezogen vor dem Start). In `test_raumfahrt_sim.py`: Welt mit Wanddicke und
+schrägen Möbeln, Grundriss streng, `welt_aus` und seine Fehler, `bewertung`
+nur 2, `bewerte` mit `bewertung` 2 wie mit `schalter`, Stand mit Quelle und
+Lagenschau; in `test_raumfahrt_stoerungen.py` Ort aus der Lagenschau und
+Sonderort.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort
