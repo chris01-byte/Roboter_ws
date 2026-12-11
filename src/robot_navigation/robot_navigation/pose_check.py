@@ -25,8 +25,11 @@ Stufen je Probe:
    Strahl (1/720) besser als innen und gelten an der besten Innenlage die
    Grenzen des Starts ueber die Strahlen mit Aussage: ``confirmed``;
 5. wie 4, aber ohne die an der Lage verdeckten Strahlen, und es stuetzen
-   mehr Strahlen, als verdeckt entschuldigt werden: ``supported``;
-6. sonst ``occluded`` (zu wenig Aussage) oder ``refuted``.
+   mehr Strahlen, als verdeckt entschuldigt werden: ``supported``; gelten
+   die Grenzen, aber es ist mehr verdeckt, als stuetzt: ``occluded`` (nichts
+   spricht gegen die Lage, etwa Menschen dicht um Amadeus);
+6. sonst ``occluded`` (zu wenig Aussage) oder ``refuted`` (passt jenseits
+   der Toleranz besser oder verfehlt die Grenzen des Starts).
 
 Herleitung und Rechnung: Entwurf Wiederfinden, Abschnitte 2.1 und 2.2.
 Alle Groessen in Metern und Radiant, unabhaengig vom Kartenraster.
@@ -500,14 +503,18 @@ def check_pose(scorer: MapScorer, pose: Pose2D, laser_points: np.ndarray, *,
             'Sichtbare Waende stuetzen die Lage; etwas Neues verdeckt den Rest'),
             **at_pose, **last)
     if stage.passed:
-        reason = (
-            f'Nur {stage.hits} Treffer gegen {stage.occluded} verdeckte Strahlen')
-    elif stage.informative_points < minimum_scan_points:
+        # Die sichtbaren Strahlen bestehen alle Grenzen des Starts, nur
+        # verdeckt ist mehr, als sie stuetzen (etwa Menschen dicht um
+        # Amadeus). Nichts davon spricht gegen die Lage: nicht pruefbar, kein
+        # Verlust (Entscheidung 3.12 a). Widerlegt bleibt nur, was jenseits
+        # der Toleranz besser passt oder die Grenzen verfehlt.
+        return result('occluded', 'none', (
+            f'Sicht verdeckt: nur {stage.hits} Treffer gegen '
+            f'{stage.occluded} verdeckte Strahlen'), **at_pose, **last)
+    if stage.informative_points < minimum_scan_points:
         return result('occluded', 'none', 'Sicht verdeckt: ' + stage.reason,
                       **at_pose, **last)
-    else:
-        reason = stage.reason
-    return result('refuted', 'none', reason, **at_pose, **last)
+    return result('refuted', 'none', stage.reason, **at_pose, **last)
 
 
 def compose(a: Pose2D, b: Pose2D) -> Pose2D:

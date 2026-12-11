@@ -190,8 +190,10 @@ fährt (jüngste `map -> odom`, nie interpoliert, mit der Odometrie zum
 Scanstempel; nur wenn `map -> odom` zur jüngsten `/amcl_pose` gehört), gegen
 den Laser, mit Maß und Grenzen des Starts (`pose_check.py`): Score und
 Wandtrefferquote 0,85, 400 Punkte, Toleranz 0,30 m / 12 Grad. Strahlen, die im
-kartierten Freiraum an etwas Neuem enden, zählen nicht gegen die Lage; eine
-Lage in einer belegten Kartenzelle gilt als widerlegt. Das Urteil
+kartierten Freiraum an etwas Neuem enden, zählen nicht gegen die Lage;
+verdeckt etwas Neues mehr, als die sichtbaren Wände stützen, und gelten an
+ihnen die Grenzen (etwa Menschen dicht um Amadeus), heißt das `occluded`,
+nie `refuted`. Eine Lage in einer belegten Kartenzelle gilt als widerlegt. Das Urteil
 (`confirmed`, `supported`, `occluded`, `refuted` oder `skipped` mit Grund)
 steht auf `/localization/pose_check_json`. Der Knoten sendet dabei keine
 Fahrbefehle, und noch handelt niemand nach dem Urteil. Mit der Vorgabe

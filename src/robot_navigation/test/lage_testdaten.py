@@ -154,6 +154,18 @@ def stoerer(karte_belegt, raster, lage, art):
     elif art == 'umstellt':
         for richtung in np.linspace(-2.4, 2.4, 9):
             kreis(0.6, richtung, 0.22)
+    # Menschen dicht um Amadeus (Gegenpruefung zu Befund 1: Mehrheitsregel)
+    elif art == 'zwei_nah':
+        kreis(0.35, 0.9, 0.2)
+        kreis(0.35, -0.9, 0.2)
+    elif art == 'drei_nah':
+        kreis(0.35, 0.0, 0.2)
+        kreis(0.4, 1.2, 0.2)
+        kreis(0.4, -1.2, 0.2)
+    elif art in ('vier_0.5', 'vier_0.6'):
+        abstand = float(art[-3:])
+        for richtung in (0.45, -0.45, 1.5, -1.5):
+            kreis(abstand, richtung, 0.2)
     else:
         raise ValueError(art)
     return welt

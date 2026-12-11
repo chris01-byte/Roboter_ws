@@ -349,9 +349,42 @@ def test_gestuetzt_braucht_die_mehrheit():
     ergebnis = pc.check_pose(scorer, lage, punkte, **GRENZEN)
     assert (ergebnis.verdict, ergebnis.path) == ('supported', 'supported')
     assert ergebnis.hits >= ergebnis.occluded
-    # Ohne Mehrheitsregel waere es bestaetigt; mit strenger Mehrheit nicht.
+    # Ohne Mehrheit nie gestuetzt; die Grenzen gelten aber, nichts spricht
+    # gegen die Lage: nicht pruefbar, nie widerlegt (Befund 1 der
+    # Gegenpruefung, Entscheidung 3.12 a).
     with mock.patch.object(pc, 'majority_supports', lambda *args: False):
-        assert pc.check_pose(scorer, lage, punkte, **GRENZEN).verdict == 'refuted'
+        ohne = pc.check_pose(scorer, lage, punkte, **GRENZEN)
+    assert (ohne.verdict, ohne.path) == ('occluded', 'none')
+    assert 'verdeckte Strahlen' in ohne.reason
+
+
+MENSCHEN_DICHT = ('zwei_nah', 'drei_nah', 'vier_0.5', 'vier_0.6')
+
+
+def test_menschen_dicht_um_amadeus_widerlegen_die_richtige_lage_nie():
+    # Befund 1 der Gegenpruefung: Zwei bis vier Menschen 0,35 bis 0,6 m vor
+    # dem Laser, geglaubte Lage = wahre Lage. Frueher kam hier in bis zu der
+    # Haelfte der Lagen zweimal 'refuted' ohne einen widersprechenden Strahl
+    # (Mehrheitsregel T >= V in Stufe 3). Jetzt nie 'refuted'.
+    ueber_mehrheit = 0
+    for plan in ('a', 'b', 'c'):
+        grid, scorer = karte(plan, 0.03)
+        frei_r, frei_c = np.nonzero((grid == 0) & (scorer.clearance >= 0.45))
+        rng = np.random.default_rng(31)
+        for art in MENSCHEN_DICHT:
+            for _ in range(5):
+                k = rng.integers(len(frei_r))
+                x, y = scorer.grid_centers_to_world(frei_r[k], frei_c[k])
+                lage = (float(x), float(y), float(rng.uniform(-math.pi, math.pi)))
+                welt = T.stoerer(scorer.occupied, 0.03, lage, art)
+                punkte = T.scan(welt, 0.03, lage, rng)
+                ergebnis = pc.check_pose(scorer, lage, punkte, **GRENZEN)
+                assert ergebnis.verdict != 'refuted', (plan, art, lage, ergebnis.reason)
+                if ergebnis.verdict == 'occluded' and 'Treffer gegen' in ergebnis.reason:
+                    ueber_mehrheit += 1
+                    assert ergebnis.hits < ergebnis.occluded
+    # Der Fall des Befunds kommt in dieser Stichprobe wirklich vor.
+    assert ueber_mehrheit >= 3
 
 
 @pytest.mark.parametrize('raster', RASTER)
