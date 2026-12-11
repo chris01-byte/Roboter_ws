@@ -475,3 +475,42 @@ def test_versetzt_widerlegt():
         spiel.scan(lage=(R.WAHRE_LAGE[0] + 0.6, R.WAHRE_LAGE[1] + 0.3, R.WAHRE_LAGE[2]))
         probe = spiel.probe()
     assert probe['ok'] is True and probe['verdict'] == 'refuted'
+
+
+def test_waechter_liest_die_echten_proben_mit_dem_dekodierer():
+    """Vertrag Lokalisierer -> Waechter (Commit 4): Was der Knoten schreibt,
+    liest decode_pose_check; gebunden an Auftrag und Mindeststempel."""
+    from robot_navigation.localization_contract import decode_pose_check
+
+    def lesen(probe, mindeststempel):
+        return decode_pose_check(
+            json.dumps(probe), expected_fingerprint=R.KARTE_A,
+            expected_generation=1, expected_initialization_id='1' * 32,
+            minimum_amcl_pose_stamp_ns=mindeststempel)
+
+    with lauf() as spiel:
+        amcl_stamp = bereit(spiel)
+        mindeststempel = int(amcl_stamp.sec) * 1_000_000_000 + int(
+            amcl_stamp.nanosec)
+        scan_stamp = spiel.scan()
+        bestaetigt = spiel.probe()
+        spiel.zeit.now += 0.8                       # Scan zu alt: ausgesetzt
+        ausgesetzt = spiel.probe()
+        spiel.odometrie()
+        spiel.karte_zu_odom()
+        spiel.scan(lage=(R.WAHRE_LAGE[0] + 0.6, R.WAHRE_LAGE[1] + 0.3,
+                         R.WAHRE_LAGE[2]))
+        widerlegt = spiel.probe()
+    sample, error = lesen(bestaetigt, mindeststempel)
+    assert error is None
+    assert (sample.verdict, sample.scan_stamp_ns, sample.amcl_pose_stamp_ns) == (
+        'confirmed', scan_stamp, mindeststempel)
+    assert sample.sequence == bestaetigt['sequence']
+    sample, error = lesen(ausgesetzt, mindeststempel)
+    assert error is None and sample.verdict == 'skipped'
+    assert sample.reason == 'Frischer normalisierter LiDAR-Scan fehlt'
+    sample, error = lesen(widerlegt, mindeststempel)
+    assert error is None and sample.verdict == 'refuted'
+    # Eine Probe zu einer AMCL-Pose vor dem bestaetigten Treffer zaehlt nicht.
+    sample, error = lesen(bestaetigt, mindeststempel + 1)
+    assert sample is None and 'vor dem bestaetigten' in error

@@ -1,14 +1,37 @@
 import json
 import math
 from array import array
+from pathlib import Path
+import re
 
+import pytest
+import yaml
+
+from robot_navigation import localization_contract as contract
 from robot_navigation.localization_contract import (
+    CONTINUITY_EPOCH_MAX_AGE_S,
+    CONTINUITY_EPOCH_PERIOD_S,
+    CONTINUITY_EPOCH_TOPIC,
+    POSE_CHECK_BRIDGE_DISTANCE_M,
+    POSE_CHECK_CONFIRM_COUNT,
+    POSE_CHECK_REFUTED_COUNT,
+    POSE_CHECK_TIMEOUT_S,
+    Continuity,
+    PoseCheckHold,
+    PoseCheckSample,
+    continuity_epoch_matches,
+    continuity_epoch_text,
     covariance_hysteresis_limits,
     covariance_quality,
+    current_continuity_epoch,
+    decode_continuity_epoch,
     decode_global_initialization_target,
     decode_global_scan_match,
     decode_map_manager_binding,
+    decode_pose_check,
     decode_semantic_binding,
+    global_scan_exhausted,
+    global_scan_exhaustion,
     initialization_matches_bindings,
     matching_bindings,
     pose_matches_global_scan,
@@ -342,3 +365,593 @@ def test_malformed_and_error_statuses_never_create_bindings():
         binding, error = decode_map_manager_binding(payload)
         assert binding is None
         assert error
+
+
+# ---------------------------------------------------------------------------
+# Paket Wiederfinden: laufende Lagepruefung im Waechter (Entwurf 2.4, 2.13)
+# ---------------------------------------------------------------------------
+PAKET = Path(__file__).resolve().parents[1]
+AMCL_SEC = 1_700_000_000
+MINDESTSTEMPEL = AMCL_SEC * 1_000_000_000
+
+
+def pose_check_status(**overrides):
+    """Probe mit den Schluesseln von global_scan_localizer._pose_check_payload."""
+    payload = {
+        'schema_version': 1, 'ok': True, 'sequence': 12,
+        'map_fingerprint': FINGERPRINT,
+        'global_initialization_generation': 3,
+        'global_initialization_id': INITIALIZATION_ID,
+        'verdict': 'confirmed',
+        'map_to_odom_stamp': {'sec': AMCL_SEC + 1, 'nanosec': 0},
+        'amcl_pose_stamp': {'sec': AMCL_SEC, 'nanosec': 0},
+        'scan_stamp': {'sec': AMCL_SEC, 'nanosec': 400_000_000},
+        'pose': {'x_m': 1.0, 'y_m': 2.0, 'yaw_rad': 0.3},
+        'path': 'direct', 'reason': '', 'valid_scan_points': 1752,
+        'rays': 720, 'score_at_pose': 0.95,
+        'endpoint_within_0_15_m_ratio': 0.97, 'score_best': None,
+        'hits': 698, 'occluded': 20, 'contradicting': 2,
+        'supported_ratio': 0.997, 'informative_points': 1703.0,
+        'best': {'x_m': 1.0, 'y_m': 2.0, 'yaw_rad': 0.3},
+        'offset_m': 0.0, 'offset_yaw_deg': 0.0, 'at_window_edge': False,
+        'edge_margin': None, 'compute_ms': 7.2, 'time': 0.0,
+    }
+    payload.update(overrides)
+    return json.dumps(payload)
+
+
+def skipped_status(**overrides):
+    payload = {
+        'schema_version': 1, 'ok': False, 'sequence': 13,
+        'map_fingerprint': FINGERPRINT,
+        'global_initialization_generation': 3,
+        'global_initialization_id': INITIALIZATION_ID,
+        'verdict': 'skipped', 'reason': 'AMCL-Pose fehlt',
+        'compute_ms': 0.1, 'time': 0.0,
+    }
+    payload.update(overrides)
+    return json.dumps(payload)
+
+
+def decode_check(data, minimum=MINDESTSTEMPEL):
+    return decode_pose_check(
+        data, expected_fingerprint=FINGERPRINT, expected_generation=3,
+        expected_initialization_id=INITIALIZATION_ID,
+        minimum_amcl_pose_stamp_ns=minimum)
+
+
+def test_lagepruefung_gebunden_an_karte_generation_und_id():
+    sample, error = decode_check(pose_check_status())
+    assert error is None
+    assert sample == PoseCheckSample(
+        sequence=12, scan_stamp_ns=MINDESTSTEMPEL + 400_000_000,
+        amcl_pose_stamp_ns=MINDESTSTEMPEL, verdict='confirmed',
+        endpoint_ratio=0.97, supported_ratio=0.997,
+        informative_points=1703.0, reason='')
+    for changed, text in (
+            ({'map_fingerprint': 'b' * 64}, 'aktuellen Karte'),
+            ({'global_initialization_generation': 4}, 'Reset-Generation'),
+            ({'global_initialization_id': '2' * 32}, 'Global-Reset'),
+            ({'map_fingerprint': 'A' * 64}, 'Fingerprint'),
+            ({'global_initialization_generation': True}, 'Reset-Generation'),
+            ({'global_initialization_id': None}, 'Reset-ID')):
+        for status in (pose_check_status, skipped_status):
+            sample, error = decode_check(status(**changed))
+            assert sample is None
+            assert text in error
+
+
+@pytest.mark.parametrize('verdict,path', [
+    ('confirmed', 'direct'), ('confirmed', 'window'),
+    ('supported', 'supported'), ('occluded', 'none'), ('refuted', 'none')])
+def test_jedes_urteil_mit_seinem_weg(verdict, path):
+    sample, error = decode_check(pose_check_status(verdict=verdict, path=path))
+    assert error is None and sample.verdict == verdict
+    if verdict in ('occluded', 'refuted'):
+        # Zu wenige Punkte oder Lage in belegter Zelle: Quote nicht gerechnet.
+        sample, error = decode_check(pose_check_status(
+            verdict=verdict, path=path, endpoint_within_0_15_m_ratio=None,
+            supported_ratio=None, informative_points=0.0))
+        assert error is None and sample.endpoint_ratio is None
+
+
+def _riesig():
+    return json.dumps({'schema_version': 1, 'ok': True,
+                       'pad': 'x' * (1024 * 1024)})
+
+
+@pytest.mark.parametrize('data', [
+    None, b'{}', 5, 'kein json', '[]', _riesig(),
+    pose_check_status(schema_version=2),
+    pose_check_status(ok=None), pose_check_status(ok='true'),
+    pose_check_status(ok=1),
+    pose_check_status(sequence=True), pose_check_status(sequence=0),
+    pose_check_status(sequence=-1), pose_check_status(sequence=1.5),
+    pose_check_status(sequence=None), pose_check_status(reason=5),
+    pose_check_status(verdict='skipped', path='none'),
+    pose_check_status(verdict='gut'), pose_check_status(verdict=None),
+    skipped_status(verdict='confirmed'), skipped_status(verdict=None),
+    pose_check_status(path='none'), pose_check_status(path=None),
+    pose_check_status(verdict='supported', path='direct'),
+    pose_check_status(verdict='refuted', path='window'),
+    pose_check_status(verdict='occluded', path='supported'),
+    pose_check_status(scan_stamp=None),
+    pose_check_status(amcl_pose_stamp=None),
+    pose_check_status(scan_stamp={'sec': -1, 'nanosec': 0}),
+    pose_check_status(scan_stamp={'sec': AMCL_SEC, 'nanosec': 1_000_000_000}),
+    pose_check_status(scan_stamp={'sec': True, 'nanosec': 0}),
+    pose_check_status(scan_stamp={'sec': float(AMCL_SEC), 'nanosec': 0}),
+    pose_check_status(amcl_pose_stamp={'sec': 0, 'nanosec': 0}),
+    pose_check_status(endpoint_within_0_15_m_ratio=float('nan')),
+    pose_check_status(endpoint_within_0_15_m_ratio=1.2),
+    pose_check_status(endpoint_within_0_15_m_ratio=-0.1),
+    pose_check_status(endpoint_within_0_15_m_ratio='0.9'),
+    pose_check_status(endpoint_within_0_15_m_ratio=None),
+    pose_check_status(verdict='supported', path='supported',
+                      endpoint_within_0_15_m_ratio=None),
+    pose_check_status(supported_ratio=1.5),
+    pose_check_status(supported_ratio=float('inf')),
+    pose_check_status(informative_points=None),
+    pose_check_status(informative_points=-1.0),
+    pose_check_status(informative_points=float('inf')),
+    skipped_status(amcl_pose_stamp={'sec': -1, 'nanosec': 0}),
+    skipped_status(reason=None),
+])
+def test_jeder_formfehler_ergibt_keine_probe(data):
+    sample, error = decode_check(data)
+    assert sample is None
+    assert error
+
+
+def test_nur_proben_ab_dem_mindeststempel_der_amcl_pose():
+    sample, error = decode_check(pose_check_status(), minimum=MINDESTSTEMPEL + 1)
+    assert sample is None
+    assert 'vor dem bestaetigten Suchtreffer' in error
+    for status in (pose_check_status(), skipped_status()):
+        sample, error = decode_check(status, minimum=None)
+        assert sample is None and 'Mindeststempel' in error
+    sample, _ = decode_check(pose_check_status(
+        amcl_pose_stamp={'sec': AMCL_SEC, 'nanosec': 5}))
+    assert sample.amcl_pose_stamp_ns == MINDESTSTEMPEL + 5
+    for minimum in (0, -5, True, 1.5):
+        with pytest.raises(ValueError):
+            decode_check(pose_check_status(), minimum=minimum)
+
+
+def test_ausgesetzte_probe_kommt_als_skipped_und_kann_nur_sperren():
+    sample, error = decode_check(skipped_status())
+    assert error is None
+    assert (sample.verdict, sample.scan_stamp_ns, sample.amcl_pose_stamp_ns) == (
+        'skipped', None, None)
+    assert sample.reason == 'AMCL-Pose fehlt'
+    assert sample.endpoint_ratio is None and sample.informative_points == 0.0
+    # Auch zu einer aelteren AMCL-Pose: ausgesetzt ist nie eine Bestaetigung.
+    sample, error = decode_check(skipped_status(
+        scan_stamp={'sec': AMCL_SEC, 'nanosec': 1},
+        amcl_pose_stamp={'sec': AMCL_SEC - 5, 'nanosec': 0}))
+    assert error is None and sample.verdict == 'skipped'
+    assert sample.amcl_pose_stamp_ns == MINDESTSTEMPEL - 5_000_000_000
+    sample, _ = decode_check(skipped_status(reason=''))
+    assert sample.reason == 'Lagepruefung ausgesetzt'
+
+
+def probe(verdict, sequence):
+    return PoseCheckSample(
+        sequence=sequence, scan_stamp_ns=MINDESTSTEMPEL + sequence,
+        amcl_pose_stamp_ns=MINDESTSTEMPEL, verdict=verdict,
+        endpoint_ratio=None if verdict == 'skipped' else 0.9,
+        supported_ratio=None, informative_points=0.0,
+        reason='TF fehlt' if verdict == 'skipped' else '')
+
+
+class Halten:
+    """Halteregel mit den Vorgaben; Proben alle 0,5 s, Freigabe je Probe."""
+
+    def __init__(self):
+        self.hold = PoseCheckHold()
+        self.now = 100.0
+        self.path = 0.0
+        self.odom = True
+        self.ready = False
+        self.sequence = 0
+
+    def release(self):
+        free, reason, kind = self.hold.release(
+            now=self.now, odom_path_m=self.path if self.odom else None,
+            previously_ready=self.ready, timeout_s=POSE_CHECK_TIMEOUT_S,
+            bridge_distance_m=POSE_CHECK_BRIDGE_DISTANCE_M,
+            refuted_count=POSE_CHECK_REFUTED_COUNT,
+            confirm_count=POSE_CHECK_CONFIRM_COUNT)
+        assert kind in contract.POSE_CHECK_KINDS
+        assert free == (reason is None)
+        self.ready = free
+        return free, reason, kind
+
+    def probe(self, verdict, *, dt=0.5, path_step=0.0):
+        self.now += dt
+        self.path += path_step
+        self.sequence += 1
+        self.hold.update(probe(verdict, self.sequence), now=self.now,
+                         odom_path_m=self.path if self.odom else None)
+        return self.release()
+
+    def warten(self, dt):
+        self.now += dt
+        return self.release()
+
+    def erwerben(self):
+        self.probe('confirmed')
+        assert self.probe('confirmed') == (True, None, 'confirmed')
+
+
+def test_erwerb_braucht_zwei_bestaetigte_proben_in_folge():
+    halten = Halten()
+    assert halten.release() == (
+        False, 'Laufende Lagepruefung fehlt oder ist veraltet', 'stale')
+    free, reason, kind = halten.probe('confirmed')
+    assert (free, kind) == (False, 'unchecked') and '1-mal' in reason
+    assert halten.probe('confirmed') == (True, None, 'confirmed')
+    for zwischen in ('skipped', 'occluded', 'supported', 'refuted'):
+        halten = Halten()
+        halten.probe('confirmed')
+        halten.probe(zwischen)
+        assert halten.probe('confirmed')[0] is False, zwischen
+        assert halten.probe('confirmed') == (True, None, 'confirmed')
+
+
+def test_zwei_widerlegte_in_folge_setzen_lost_eine_nicht():
+    halten = Halten()
+    halten.erwerben()
+    assert halten.probe('refuted') == (True, None, 'confirmed')
+    assert not halten.hold.lost
+    assert halten.probe('refuted') == (
+        False, 'Laser passt nicht mehr zur Karte: Standort verloren', 'refuted')
+    assert halten.hold.lost and halten.hold.lost_kind == 'refuted'
+    # Auch vor jeder Freigabe (angenommen und gleich widerlegt).
+    halten = Halten()
+    halten.probe('refuted')
+    assert halten.probe('refuted')[2] == 'refuted' and halten.hold.lost
+
+
+@pytest.mark.parametrize('zwischen,verloren', [
+    ('occluded', True), ('skipped', True), ('supported', False),
+    ('confirmed', False)])
+def test_folge_reisst_nur_durch_bestaetigt_oder_gestuetzt(zwischen, verloren):
+    halten = Halten()
+    halten.erwerben()
+    halten.probe('refuted')
+    halten.probe(zwischen)
+    halten.probe('refuted')
+    assert halten.hold.lost is verloren
+
+
+def test_aus_lost_fuehren_bestaetigte_proben_nicht_heraus_nur_reset():
+    halten = Halten()
+    halten.erwerben()
+    halten.probe('refuted')
+    halten.probe('refuted')
+    for _ in range(20):
+        assert halten.probe('confirmed')[:1] == (False,)
+    assert halten.release()[2] == 'refuted'
+    halten.hold.reset()
+    assert halten.release()[2] == 'stale' and not halten.hold.lost
+    halten.erwerben()
+
+
+def test_ohne_probe_nach_der_frist_gesperrt_zwei_bestaetigte_geben_frei():
+    halten = Halten()
+    halten.erwerben()
+    assert halten.warten(1.9) == (True, None, 'confirmed')
+    assert halten.warten(0.2) == (
+        False, 'Laufende Lagepruefung fehlt oder ist veraltet', 'stale')
+    halten.erwerben()
+    # Nur ausgesetzte Proben: nach der Frist veraltet, mit dem Grund.
+    for _ in range(4):
+        assert halten.probe('skipped')[0] is True
+    free, reason, kind = halten.probe('skipped')
+    assert (free, kind) == (False, 'stale')
+    assert reason.endswith('(zuletzt ausgesetzt: TF fehlt)')
+    halten.erwerben()
+
+
+def test_verdeckt_haelt_hoechstens_die_frist_und_fuehrt_nie_zum_verlust():
+    halten = Halten()
+    halten.erwerben()
+    for _ in range(4):                         # bis 2,0 s nach der Bestaetigung
+        assert halten.probe('occluded') == (True, None, 'confirmed')
+    for _ in range(20):
+        assert halten.probe('occluded') == (
+            False, 'Standort nicht pruefbar: Sicht verdeckt', 'occluded')
+    assert not halten.hold.lost
+    halten.erwerben()
+
+
+def test_gestuetzt_haelt_bis_zur_bruecke_erwirbt_nie_und_nie_ohne_odometrie():
+    halten = Halten()
+    halten.erwerben()
+    arten = [halten.probe('supported', path_step=0.04)[2] for _ in range(7)]
+    assert arten == ['confirmed'] * 4 + ['supported'] * 3   # 0,28 m
+    free, reason, kind = halten.probe('supported', path_step=0.04)   # 0,32 m
+    assert (free, kind) == (False, 'unconfirmed') and halten.hold.lost
+    assert reason == (
+        'Standort seit 0.30 m nicht mehr streng bestaetigt: Neues im Blick')
+    # Entscheidung 3.12 a: etwas Neues im Blick heisst nicht "verloren".
+    assert 'verloren' not in reason
+    # Im Stand haelt "gestuetzt" beliebig lange.
+    halten = Halten()
+    halten.erwerben()
+    assert {halten.probe('supported')[2] for _ in range(120)} == {
+        'confirmed', 'supported'}
+    assert halten.release() == (True, None, 'supported')
+    # Erwirbt nie.
+    halten = Halten()
+    for _ in range(10):
+        assert halten.probe('supported') == (
+            False, 'Standort nur gestuetzt, noch nicht streng bestaetigt',
+            'unchecked')
+    # Ohne frische Odometrie haelt es nicht, ist aber kein Verlust.
+    halten = Halten()
+    halten.erwerben()
+    halten.odom = False
+    arten = [halten.probe('supported')[2] for _ in range(6)]
+    assert arten[-1] == 'unchecked' and not halten.hold.lost
+    # Weg seit der letzten Bestaetigung unbekannt (Odometrie fehlte dort).
+    halten = Halten()
+    halten.odom = False
+    halten.erwerben()
+    halten.odom = True
+    arten = [halten.probe('supported', path_step=0.5)[2] for _ in range(6)]
+    assert arten[-1] == 'unchecked' and not halten.hold.lost
+    assert halten.hold.distance_since_confirmed(1.0) is None
+
+
+def test_einzelne_widerlegte_probe_sperrt_ohne_freigabe_nur_vorlaeufig():
+    halten = Halten()
+    halten.probe('refuted')
+    assert halten.release() == (False, 'Standort nicht bestaetigt', 'unchecked')
+    halten.probe('confirmed')
+    assert halten.probe('confirmed') == (True, None, 'confirmed')
+
+
+def test_dieselbe_probe_zaehlt_nicht_doppelt():
+    hold = PoseCheckHold()
+    sample = probe('refuted', 1)
+    for _ in range(3):
+        hold.update(sample, now=1.0, odom_path_m=0.0)
+    assert hold.refuted_run == 1
+
+
+def test_halteregel_wirft_bei_ungueltigen_eingaben():
+    hold = PoseCheckHold()
+    gueltig = dict(
+        now=1.0, odom_path_m=0.0, previously_ready=False, timeout_s=2.0,
+        bridge_distance_m=0.3, refuted_count=2, confirm_count=2)
+    for changed in (
+            {'timeout_s': 0.0}, {'timeout_s': float('nan')},
+            {'bridge_distance_m': -0.1}, {'refuted_count': 0},
+            {'confirm_count': True}, {'now': float('inf')},
+            {'odom_path_m': float('nan')}):
+        with pytest.raises(ValueError):
+            hold.release(**{**gueltig, **changed})
+    with pytest.raises(ValueError):
+        hold.update('confirmed', now=1.0, odom_path_m=0.0)
+    with pytest.raises(ValueError):
+        hold.update(probe('gut', 1), now=1.0, odom_path_m=0.0)
+
+
+class Kennungen:
+    def __init__(self, *werte):
+        self.werte = list(werte)
+        self.zaehler = 0
+
+    def __call__(self):
+        if self.werte:
+            return self.werte.pop(0)
+        self.zaehler += 1
+        return f'{self.zaehler:032x}'
+
+
+def stetig(continuity, verdict, now, *, ready=True, odom=True):
+    return continuity.sample(
+        verdict, now=now, ready=ready, odom_fresh=odom,
+        timeout_s=POSE_CHECK_TIMEOUT_S)
+
+
+def takt(continuity, now, *, ready=True, odom=True, interrupted=None):
+    return continuity.step(
+        now=now, ready=ready, odom_fresh=odom, interrupted=interrupted,
+        timeout_s=POSE_CHECK_TIMEOUT_S)
+
+
+def test_epoche_beginnt_nur_mit_bestaetigter_probe_bei_freigabe():
+    continuity = Continuity(new_id=Kennungen())
+    assert stetig(continuity, 'supported', 0.0) is None
+    assert stetig(continuity, 'confirmed', 0.5, ready=False) is None
+    assert stetig(continuity, 'confirmed', 1.0, odom=False) is None
+    epoche = stetig(continuity, 'confirmed', 1.5)
+    assert epoche == f'{1:032x}' and continuity.epoch == epoche
+    assert stetig(continuity, 'supported', 2.0) == epoche
+    assert takt(continuity, 2.2) == epoche
+    assert stetig(continuity, 'confirmed', 2.5) == epoche
+
+
+UNTERBRECHUNGEN = {
+    'refuted': lambda c, t: stetig(c, 'refuted', t),
+    'occluded': lambda c, t: stetig(c, 'occluded', t),
+    'skipped': lambda c, t: stetig(c, 'skipped', t),
+    'luecke_im_takt': lambda c, t: takt(c, t + POSE_CHECK_TIMEOUT_S),
+    'luecke_bei_der_probe': lambda c, t: stetig(
+        c, 'supported', t + POSE_CHECK_TIMEOUT_S),
+    'sperre': lambda c, t: takt(c, t, ready=False),
+    'sperre_bei_der_probe': lambda c, t: stetig(c, 'supported', t, ready=False),
+    'odometrie_alt': lambda c, t: takt(c, t, odom=False),
+    'bewegung_ohne_befehl': lambda c, t: takt(
+        c, t, interrupted='Bewegung ohne Befehl'),
+    'umsehen_fenster': lambda c, t: takt(c, t, interrupted='Umsehen-Fenster'),
+    'neuer_suchauftrag': lambda c, t: takt(c, t, interrupted='Suchauftrag'),
+    'kartenwechsel': lambda c, t: takt(c, t, interrupted='Kartenwechsel'),
+}
+
+
+@pytest.mark.parametrize('art', sorted(UNTERBRECHUNGEN))
+def test_jede_unterbrechung_beendet_die_epoche_neue_kennung_danach(art):
+    continuity = Continuity()
+    stetig(continuity, 'confirmed', 10.0)
+    erste = stetig(continuity, 'supported', 10.5)
+    assert erste is not None
+    assert UNTERBRECHUNGEN[art](continuity, 11.0) is None
+    assert continuity.epoch is None and continuity.ended_reason
+    assert takt(continuity, 13.5) is None              # bleibt leer
+    assert stetig(continuity, 'supported', 14.0) is None
+    zweite = stetig(continuity, 'confirmed', 14.5)
+    assert zweite is not None and zweite != erste
+
+
+def test_luecke_vor_einer_bestaetigten_probe_beginnt_neue_epoche():
+    continuity = Continuity(new_id=Kennungen())
+    erste = stetig(continuity, 'confirmed', 0.0)
+    zweite = stetig(continuity, 'confirmed', 2.1)
+    assert erste != zweite and zweite is not None
+    assert continuity.ended_reason == 'Luecke zwischen zwei Proben'
+
+
+def test_kennungen_wiederholen_sich_nicht():
+    continuity = Continuity()
+    gesehen = []
+    for index in range(1000):
+        gesehen.append(stetig(continuity, 'confirmed', index * 1.0))
+        stetig(continuity, 'occluded', index * 1.0 + 0.5)
+    assert len(set(gesehen)) == 1000
+    assert all(re.fullmatch('[0-9a-f]{32}', kennung) for kennung in gesehen)
+    # Eine Quelle, die sich wiederholt oder Unsinn liefert: keine Epoche.
+    continuity = Continuity(new_id=Kennungen('a' * 32, 'a' * 32, 'nicht hex'))
+    assert stetig(continuity, 'confirmed', 0.0) == 'a' * 32
+    stetig(continuity, 'refuted', 0.5)
+    assert stetig(continuity, 'confirmed', 1.0) is None
+    assert stetig(continuity, 'confirmed', 1.5) is None
+    assert stetig(continuity, 'confirmed', 2.0) == f'{1:032x}'
+    # Ein neuer Waechter (Neustart) beginnt mit eigenen Kennungen.
+    assert stetig(Continuity(), 'confirmed', 0.0) not in gesehen
+    with pytest.raises(ValueError):
+        stetig(continuity, 'gut', 3.0)
+
+
+def test_thema_der_stetigkeit_kennung_oder_leer_hoechstens_eine_sekunde():
+    kennung = '0123456789abcdef' * 2
+    assert CONTINUITY_EPOCH_TOPIC == '/localization/continuity_epoch'
+    assert continuity_epoch_text(None) == ''
+    assert continuity_epoch_text(kennung) == kennung
+    for falsch in ('', 'x', kennung.upper(), 5):
+        with pytest.raises(ValueError):
+            continuity_epoch_text(falsch)
+    assert decode_continuity_epoch(kennung) == kennung
+    for falsch in ('', None, kennung.upper(), kennung + ' ', kennung[:-1], 7):
+        assert decode_continuity_epoch(falsch) is None
+    assert current_continuity_epoch(kennung, 10.0, 11.0) == kennung
+    assert current_continuity_epoch(kennung, 10.0, 11.01) is None
+    assert current_continuity_epoch(kennung, 10.0, 9.9) is None
+    assert current_continuity_epoch(kennung, None, 11.0) is None
+    assert current_continuity_epoch('', 10.0, 10.1) is None
+    assert continuity_epoch_matches(kennung, kennung, 10.0, 10.5)
+    assert not continuity_epoch_matches('f' * 32, kennung, 10.0, 10.5)
+    assert not continuity_epoch_matches(kennung, '', 10.0, 10.5)
+    assert not continuity_epoch_matches(kennung, kennung, 10.0, 11.5)
+    assert not continuity_epoch_matches(None, kennung, 10.0, 10.5)
+    with pytest.raises(ValueError):
+        current_continuity_epoch(kennung, 10.0, 10.5, max_age_s=0.0)
+
+
+def search_status(**overrides):
+    payload = {
+        'schema_version': 1, 'ok': False, 'state': 'rejected',
+        'reason': 'Kein eindeutiger Treffer nach 5 Versuchen', 'attempt': 5,
+        'consistent_matches': 0, 'map_fingerprint': FINGERPRINT,
+        'global_initialization_generation': 3,
+        'global_initialization_id': INITIALIZATION_ID,
+        'score': 0.91, 'endpoint_within_0_15_m_ratio': 0.93,
+        'score_ratio': 1.05, 'exhausted': True, 'time': 0.0,
+    }
+    payload.update(overrides)
+    return json.dumps(payload)
+
+
+def exhaustion(data):
+    return global_scan_exhaustion(
+        data, expected_fingerprint=FINGERPRINT, expected_generation=3,
+        expected_initialization_id=INITIALIZATION_ID, minimum_score=0.85,
+        minimum_endpoint_ratio=0.85)
+
+
+def exhausted(data):
+    return global_scan_exhausted(
+        data, expected_fingerprint=FINGERPRINT, expected_generation=3,
+        expected_initialization_id=INITIALIZATION_ID)
+
+
+def test_erschoepfter_suchauftrag_nicht_eindeutig_oder_passt_nirgends():
+    assert exhaustion(search_status()) == 'ambiguous'
+    assert exhaustion(search_status(score=0.6)) == 'no_fit'
+    assert exhaustion(search_status(endpoint_within_0_15_m_ratio=0.81)) == 'no_fit'
+    ohne = json.loads(search_status())
+    for key in ('score', 'endpoint_within_0_15_m_ratio', 'score_ratio'):
+        ohne.pop(key)
+    assert exhaustion(json.dumps(ohne)) == 'unknown'
+    assert exhaustion(search_status(score=float('nan'))) == 'unknown'
+    for data in (search_status(), search_status(score=0.6), json.dumps(ohne)):
+        assert exhausted(data) is True
+
+
+@pytest.mark.parametrize('data', [
+    search_status(exhausted=False), search_status(exhausted='true'),
+    search_status(exhausted=1), search_status(exhausted=None),
+    search_status(state='accepted'), search_status(ok=True),
+    search_status(ok=None), search_status(map_fingerprint='b' * 64),
+    search_status(global_initialization_generation=4),
+    search_status(global_initialization_id='2' * 32),
+    search_status(schema_version=2), 'kein json', None, '[]',
+])
+def test_nicht_erschoepft_nicht_gebunden_oder_kaputt_zaehlt_nicht(data):
+    assert exhaustion(data) is None
+    assert exhausted(data) is False
+
+
+def test_grenzen_der_erschoepfung_muessen_gueltig_sein():
+    for score, ratio in ((0.0, 0.85), (0.85, 1.2), (float('nan'), 0.85)):
+        with pytest.raises(ValueError):
+            global_scan_exhaustion(
+                search_status(), expected_fingerprint=FINGERPRINT,
+                expected_generation=3,
+                expected_initialization_id=INITIALIZATION_ID,
+                minimum_score=score, minimum_endpoint_ratio=ratio)
+
+
+def _referenz_parameter(knoten):
+    daten = json.loads(
+        (PAKET / 'test' / 'referenz' / 'knoten_schnittstellen.json')
+        .read_text(encoding='utf-8'))
+    return {name: eintrag['wert']
+            for name, eintrag in daten[f'{knoten}/vorgabe']['parameter'].items()}
+
+
+def test_vorgaben_folgen_aus_den_grenzen_des_starts():
+    waechter = _referenz_parameter('localization_guard')
+    lokalisierer = _referenz_parameter('global_scan_localizer')
+    nav2 = yaml.safe_load(
+        (PAKET / 'config' / 'nav2_params_real.yaml').read_text(encoding='utf-8'))
+    hoechsttempo = nav2['velocity_smoother']['ros__parameters']['max_velocity'][0]
+    assert POSE_CHECK_BRIDGE_DISTANCE_M == waechter['global_scan_maximum_seed_error_m']
+    assert POSE_CHECK_TIMEOUT_S == waechter['global_scan_match_timeout_s']
+    # Ohne Bestaetigung nie weiter als die Toleranz des Starts.
+    assert POSE_CHECK_TIMEOUT_S * hoechsttempo <= (
+        waechter['global_scan_maximum_seed_error_m'])
+    assert POSE_CHECK_REFUTED_COUNT == lokalisierer['required_consistent_matches']
+    assert POSE_CHECK_CONFIRM_COUNT == lokalisierer['required_consistent_matches']
+    assert CONTINUITY_EPOCH_PERIOD_S == pytest.approx(
+        1.0 / waechter['publish_rate_hz'])
+    assert CONTINUITY_EPOCH_MAX_AGE_S == pytest.approx(5 * CONTINUITY_EPOCH_PERIOD_S)
+
+
+def test_vertrag_bleibt_ros_frei_und_sendet_nichts():
+    quelle = (PAKET / 'robot_navigation' / 'localization_contract.py').read_text(
+        encoding='utf-8')
+    assert 'rclpy' not in quelle and 'create_publisher' not in quelle

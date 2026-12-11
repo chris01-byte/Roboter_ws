@@ -1,10 +1,11 @@
 """ROS-unabhaengiger Vertrag fuer eine belastbare Kartenlokalisierung."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
 import re
-from typing import Any, Optional, Sequence, Tuple
+from typing import Any, Callable, Optional, Sequence, Tuple
+import uuid
 
 
 MAXIMUM_STATUS_BYTES = 1024 * 1024
@@ -445,3 +446,621 @@ def transform_window_motion(
     maximum_yaw = max(
         angular_distance(sample[3], first[3]) for sample in samples)
     return max(0.0, last[0] - first[0]), maximum_translation, maximum_yaw
+
+
+# ---------------------------------------------------------------------------
+# Paket Wiederfinden: laufende Lagepruefung im Waechter (Entwurf Wiederfinden
+# 2.4 und 2.13, Entscheidungen des Integrators 3.11 und 3.12). Reine
+# Bausteine; noch nutzt sie kein Knoten. Der Waechter bekommt die Vorgaben
+# spaeter als Parameter mit genau diesen Werten (eigene Aenderung).
+# ---------------------------------------------------------------------------
+
+# Ohne Bestaetigung hoechstens so weit fahren, wie der Start als Abweichung
+# zulaesst (global_scan_maximum_seed_error_m 0,30 m bei 0,12 m/s: 2,5 s);
+# gewaehlt die vorhandene Frist des Vollscan-Status im Waechter
+# (global_scan_match_timeout_s 2,0 s), also hoechstens 0,24 m.
+POSE_CHECK_TIMEOUT_S = 2.0
+# Zwei uebereinstimmende Scans wie beim Start (required_consistent_matches),
+# fuer den Verlust wie fuer den Erwerb.
+POSE_CHECK_REFUTED_COUNT = 2
+POSE_CHECK_CONFIRM_COUNT = 2
+# "Gestuetzt" ueberbrueckt hoechstens die Toleranz des Starts
+# (global_scan_maximum_seed_error_m).
+POSE_CHECK_BRIDGE_DISTANCE_M = 0.30
+
+POSE_CHECK_VERDICTS = ('confirmed', 'supported', 'occluded', 'refuted')
+POSE_CHECK_KINDS = (
+    'confirmed', 'supported', 'refuted', 'unconfirmed', 'stale', 'occluded',
+    'unchecked')
+# Weg je Urteil, wie pose_check.check_pose ihn setzt.
+_POSE_CHECK_PATHS = {
+    'confirmed': ('direct', 'window'),
+    'supported': ('supported',),
+    'occluded': ('none',),
+    'refuted': ('none',),
+}
+
+# Kennung der Stetigkeit (Entwurf 2.13): Thema mit der Kennung der laufenden
+# Epoche oder leer, im Takt des Waechters (publish_rate_hz 5,0) und bei jeder
+# Aenderung. Ein Empfaenger wertet eine Kennung hoechstens fuenf Perioden.
+CONTINUITY_EPOCH_TOPIC = '/localization/continuity_epoch'
+CONTINUITY_EPOCH_PERIOD_S = 0.2
+CONTINUITY_EPOCH_MAX_AGE_S = 1.0
+_EPOCH_RE = re.compile(r"[0-9a-f]{32}")
+
+
+@dataclass(frozen=True)
+class PoseCheckSample:
+    """Eine Probe der laufenden Lagepruefung, gebunden an den Suchauftrag.
+
+    ``skipped`` heisst ausgesetzt (kein Urteil): Eine solche Probe bestaetigt
+    nie etwas, zaehlt nicht als Probe fuer die Frist und beendet die
+    Stetigkeit. Nur dann fehlen Stempel und Quote.
+    """
+    sequence: int
+    scan_stamp_ns: Optional[int]
+    amcl_pose_stamp_ns: Optional[int]
+    verdict: str
+    endpoint_ratio: Optional[float]
+    supported_ratio: Optional[float]
+    informative_points: float
+    reason: str
+
+
+def _load_json_object(data: Any, label: str) -> Tuple[Optional[dict], Optional[str]]:
+    if not isinstance(data, str):
+        return None, f"{label} muss Text sein"
+    try:
+        size = len(data.encode("utf-8"))
+    except UnicodeError:
+        return None, f"{label} enthaelt ungueltiges Unicode"
+    if size > MAXIMUM_STATUS_BYTES:
+        return None, f"{label} ist groesser als {MAXIMUM_STATUS_BYTES} Bytes"
+    try:
+        payload = json.loads(data)
+    except (json.JSONDecodeError, TypeError, RecursionError, UnicodeError):
+        return None, f"{label} enthaelt kein gueltiges JSON"
+    if not isinstance(payload, dict):
+        return None, f"{label} muss ein JSON-Objekt sein"
+    if payload.get("schema_version") != 1:
+        return None, f"{label} hat keine unterstuetzte schema_version"
+    return payload, None
+
+
+def _order_binding_error(
+        payload: dict, label: str, *, expected_fingerprint: Optional[str],
+        expected_generation: int,
+        expected_initialization_id: Optional[str]) -> Optional[str]:
+    """Fehlertext, wenn der Status nicht zum aktuellen Suchauftrag gehoert."""
+    fingerprint = payload.get("map_fingerprint")
+    if (
+            not isinstance(fingerprint, str)
+            or _FINGERPRINT_RE.fullmatch(fingerprint) is None):
+        return f"{label} enthaelt keinen gueltigen Karten-Fingerprint"
+    generation = payload.get("global_initialization_generation")
+    if (
+            isinstance(generation, bool)
+            or not isinstance(generation, int)
+            or generation <= 0):
+        return f"{label} enthaelt keine gueltige Reset-Generation"
+    initialization_id = payload.get("global_initialization_id")
+    if (
+            not isinstance(initialization_id, str)
+            or _INITIALIZATION_ID_RE.fullmatch(initialization_id) is None):
+        return f"{label} enthaelt keine gueltige Reset-ID"
+    if fingerprint != expected_fingerprint:
+        return f"{label} gehoert nicht zur aktuellen Karte"
+    if generation != expected_generation:
+        return f"{label} gehoert nicht zur aktuellen Reset-Generation"
+    if initialization_id != expected_initialization_id:
+        return f"{label} gehoert nicht zum aktuellen Global-Reset"
+    return None
+
+
+def _stamp_ns(value: Any, label: str) -> Tuple[Optional[int], Optional[str]]:
+    if not isinstance(value, dict):
+        return None, f"{label} fehlt"
+    sec = value.get("sec")
+    nanosec = value.get("nanosec")
+    for number in (sec, nanosec):
+        if isinstance(number, bool) or not isinstance(number, int):
+            return None, f"{label} ist ungueltig"
+    if sec < 0 or not 0 <= nanosec < 1_000_000_000:
+        return None, f"{label} ist ungueltig"
+    stamp = sec * 1_000_000_000 + nanosec
+    if stamp <= 0:
+        return None, f"{label} hat keinen Zeitstempel"
+    return stamp, None
+
+
+def _optional_ratio(value: Any, label: str) -> Tuple[Optional[float], Optional[str]]:
+    if value is None:
+        return None, None
+    number, error = _finite_number(value, label)
+    if error:
+        return None, error
+    if not 0.0 <= number <= 1.0:
+        return None, f"{label} liegt nicht zwischen 0 und 1"
+    return number, None
+
+
+def decode_pose_check(
+        data: Any, *, expected_fingerprint: Optional[str],
+        expected_generation: int, expected_initialization_id: Optional[str],
+        minimum_amcl_pose_stamp_ns: Optional[int],
+) -> Tuple[Optional[PoseCheckSample], Optional[str]]:
+    """Liest eine Probe von /localization/pose_check_json, fail-closed.
+
+    Gebunden wie ``decode_global_scan_match`` an Karte, Generation und ID des
+    Suchauftrags. Eine gewertete Probe zaehlt nur, wenn ihre AMCL-Pose nicht
+    aelter ist als die, mit der der Waechter den Suchtreffer bestaetigt hat
+    (``minimum_amcl_pose_stamp_ns``); ohne diesen Mindeststempel gibt es gar
+    keine Probe. Jeder Formfehler: keine Probe. Eine ausgesetzte Probe
+    (``ok`` false, Urteil ``skipped``) kommt als ``skipped`` zurueck: Sie
+    kann nur sperren und die Stetigkeit beenden, nie freigeben.
+    """
+    label = "Lagepruefung"
+    if minimum_amcl_pose_stamp_ns is None:
+        return None, (
+            f"{label}: Mindeststempel der AMCL-Pose fehlt "
+            "(Suchtreffer noch nicht bestaetigt)")
+    if (
+            isinstance(minimum_amcl_pose_stamp_ns, bool)
+            or not isinstance(minimum_amcl_pose_stamp_ns, int)
+            or minimum_amcl_pose_stamp_ns <= 0):
+        raise ValueError(
+            "Mindeststempel der AMCL-Pose muss eine positive ganze Zahl sein")
+    payload, error = _load_json_object(data, label)
+    if error:
+        return None, error
+    ok = payload.get("ok")
+    if not isinstance(ok, bool):
+        return None, f"{label} enthaelt kein ok"
+    error = _order_binding_error(
+        payload, label, expected_fingerprint=expected_fingerprint,
+        expected_generation=expected_generation,
+        expected_initialization_id=expected_initialization_id)
+    if error:
+        return None, error
+    sequence = payload.get("sequence")
+    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence <= 0:
+        return None, f"{label} enthaelt keine gueltige Folgenummer"
+    reason = payload.get("reason", "")
+    if not isinstance(reason, str):
+        return None, f"{label} enthaelt keinen Grund als Text"
+    verdict = payload.get("verdict")
+    stamps = {}
+    if not ok:
+        if verdict != "skipped":
+            return None, f"{label} ohne ok=true muss ausgesetzt (skipped) sein"
+        for key, name in (
+                ("scan_stamp", "Scanstempel"),
+                ("amcl_pose_stamp", "Stempel der AMCL-Pose")):
+            stamps[key] = None
+            if key in payload:
+                stamps[key], error = _stamp_ns(payload[key], f"{label}: {name}")
+                if error:
+                    return None, error
+        return PoseCheckSample(
+            sequence=sequence, scan_stamp_ns=stamps["scan_stamp"],
+            amcl_pose_stamp_ns=stamps["amcl_pose_stamp"], verdict="skipped",
+            endpoint_ratio=None, supported_ratio=None, informative_points=0.0,
+            reason=reason or "Lagepruefung ausgesetzt"), None
+    if verdict not in POSE_CHECK_VERDICTS:
+        return None, f"{label} enthaelt kein gueltiges Urteil"
+    if payload.get("path") not in _POSE_CHECK_PATHS[verdict]:
+        return None, f"{label}: Weg der Pruefung passt nicht zum Urteil"
+    for key, name in (
+            ("scan_stamp", "Scanstempel"),
+            ("amcl_pose_stamp", "Stempel der AMCL-Pose")):
+        stamps[key], error = _stamp_ns(payload.get(key), f"{label}: {name}")
+        if error:
+            return None, error
+    if stamps["amcl_pose_stamp"] < minimum_amcl_pose_stamp_ns:
+        return None, (
+            f"{label} wertet eine AMCL-Pose von vor dem bestaetigten "
+            "Suchtreffer")
+    endpoint_ratio, error = _optional_ratio(
+        payload.get("endpoint_within_0_15_m_ratio"),
+        f"{label}: Wandtrefferquote")
+    if error:
+        return None, error
+    if endpoint_ratio is None and verdict in ("confirmed", "supported"):
+        return None, f"{label}: Wandtrefferquote fehlt"
+    supported_ratio, error = _optional_ratio(
+        payload.get("supported_ratio"), f"{label}: Anteil Treffer")
+    if error:
+        return None, error
+    informative, error = _finite_number(
+        payload.get("informative_points"), f"{label}: Punkte mit Aussage")
+    if error:
+        return None, error
+    if informative < 0.0:
+        return None, f"{label}: Punkte mit Aussage sind negativ"
+    return PoseCheckSample(
+        sequence=sequence, scan_stamp_ns=stamps["scan_stamp"],
+        amcl_pose_stamp_ns=stamps["amcl_pose_stamp"], verdict=verdict,
+        endpoint_ratio=endpoint_ratio, supported_ratio=supported_ratio,
+        informative_points=informative, reason=reason), None
+
+
+def _check_finite(value: Any, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} muss eine Zahl sein")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{label} muss endlich sein")
+    return number
+
+
+def _check_positive(value: Any, label: str) -> float:
+    number = _check_finite(value, label)
+    if number <= 0.0:
+        raise ValueError(f"{label} muss positiv sein")
+    return number
+
+
+def _check_count(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{label} muss eine ganze Zahl >= 1 sein")
+    return value
+
+
+def _optional_path(value: Any) -> Optional[float]:
+    """Aufsummierter Weg der Odometrie; None heisst: nicht frisch."""
+    if value is None:
+        return None
+    return _check_finite(value, "Weg der Odometrie")
+
+
+@dataclass
+class PoseCheckHold:
+    """Halteregel der Freigabe aus der laufenden Lagepruefung (Entwurf 2.4).
+
+    ``update`` je Probe, ``release`` je Takt und direkt nach jeder Probe.
+    Aus ``lost`` fuehrt nur ``reset()`` (neuer Suchauftrag, Kartenwechsel,
+    Neustart); Proben ``confirmed`` aendern daran nichts. Aus "veraltet" und
+    "nicht pruefbar" fuehren zwei Proben ``confirmed`` in Folge heraus.
+    Strahlen, die im kartierten Freiraum an etwas Neuem enden, wertet schon
+    pose_check nicht gegen die Lage (Entscheidung 3.12 a); deshalb fuehrt
+    ``occluded`` hier nie zum Verlust und ``supported`` nur nach mehr als
+    der Toleranz des Starts gefahrenem Weg.
+    """
+    lost: bool = False
+    lost_kind: Optional[str] = None
+    lost_reason: Optional[str] = None
+    latest: Optional[PoseCheckSample] = None
+    latest_at: Optional[float] = None
+    last_skipped_reason: Optional[str] = None
+    last_skipped_at: Optional[float] = None
+    last_confirmed_at: Optional[float] = None
+    last_confirmed_path_m: Optional[float] = None
+    refuted_run: int = 0
+    confirmed_run: int = 0
+    _last_key: Optional[tuple] = field(default=None, repr=False)
+
+    def reset(self) -> None:
+        """Nur bei neuem Suchauftrag, Kartenwechsel oder Neustart."""
+        self.lost = False
+        self.lost_kind = None
+        self.lost_reason = None
+        self.latest = None
+        self.latest_at = None
+        self.last_skipped_reason = None
+        self.last_skipped_at = None
+        self.last_confirmed_at = None
+        self.last_confirmed_path_m = None
+        self.refuted_run = 0
+        self.confirmed_run = 0
+        self._last_key = None
+
+    def update(self, sample: PoseCheckSample, *, now: float,
+               odom_path_m: Optional[float]) -> None:
+        if not isinstance(sample, PoseCheckSample):
+            raise ValueError("Probe muss eine PoseCheckSample sein")
+        if sample.verdict not in (*POSE_CHECK_VERDICTS, "skipped"):
+            raise ValueError("Probe hat kein gueltiges Urteil")
+        now = _check_finite(now, "Zeit")
+        odom_path_m = _optional_path(odom_path_m)
+        key = (
+            sample.sequence, sample.scan_stamp_ns, sample.amcl_pose_stamp_ns,
+            sample.verdict)
+        if key == self._last_key:
+            return  # dieselbe Nachricht noch einmal: nicht doppelt zaehlen
+        self._last_key = key
+        if sample.verdict != "confirmed":
+            self.confirmed_run = 0
+        if sample.verdict == "skipped":
+            # Kein Urteil: zaehlt nicht, setzt die Folge "refuted" nicht
+            # zurueck und erneuert die Frist nicht.
+            self.last_skipped_reason = sample.reason
+            self.last_skipped_at = now
+            return
+        self.latest = sample
+        self.latest_at = now
+        if sample.verdict == "confirmed":
+            self.confirmed_run += 1
+            self.refuted_run = 0
+            self.last_confirmed_at = now
+            self.last_confirmed_path_m = odom_path_m
+        elif sample.verdict == "supported":
+            self.refuted_run = 0
+        elif sample.verdict == "refuted":
+            self.refuted_run += 1
+        # occluded: zaehlt nicht und setzt die Folge "refuted" nicht zurueck
+
+    def distance_since_confirmed(
+            self, odom_path_m: Optional[float]) -> Optional[float]:
+        """Weg seit der letzten Probe ``confirmed``; None, wenn unbekannt."""
+        odom_path_m = _optional_path(odom_path_m)
+        if odom_path_m is None or self.last_confirmed_path_m is None:
+            return None
+        travelled = odom_path_m - self.last_confirmed_path_m
+        return travelled if travelled >= 0.0 else None
+
+    def _set_lost(self, kind: str, reason: str) -> Tuple[bool, str, str]:
+        self.lost = True
+        self.lost_kind = kind
+        self.lost_reason = reason
+        return False, reason, kind
+
+    def release(self, *, now: float, odom_path_m: Optional[float],
+                previously_ready: bool, timeout_s: float,
+                bridge_distance_m: float, refuted_count: int,
+                confirm_count: int) -> Tuple[bool, Optional[str], str]:
+        """(frei, Grund, Art). Art ist eine aus ``POSE_CHECK_KINDS``."""
+        now = _check_finite(now, "Zeit")
+        odom_path_m = _optional_path(odom_path_m)
+        timeout_s = _check_positive(timeout_s, "Frist der Lagepruefung")
+        bridge_distance_m = _check_positive(
+            bridge_distance_m, "Bruecke der Lagepruefung")
+        refuted_count = _check_count(refuted_count, "Zahl der Widerlegungen")
+        confirm_count = _check_count(confirm_count, "Zahl der Bestaetigungen")
+        if self.lost:
+            return False, self.lost_reason, self.lost_kind
+        if self.refuted_run >= refuted_count:
+            return self._set_lost(
+                "refuted", "Laser passt nicht mehr zur Karte: Standort verloren")
+        latest = self.latest
+        fresh = (
+            latest is not None
+            and 0.0 <= now - self.latest_at <= timeout_s)
+        travelled = self.distance_since_confirmed(odom_path_m)
+        if (
+                previously_ready is True and fresh
+                and latest.verdict == "supported"
+                and travelled is not None and travelled > bridge_distance_m):
+            return self._set_lost("unconfirmed", (
+                f"Standort seit {bridge_distance_m:.2f} m nicht mehr streng "
+                "bestaetigt: Neues im Blick"))
+        if not fresh:
+            reason = "Laufende Lagepruefung fehlt oder ist veraltet"
+            if (
+                    self.last_skipped_reason
+                    and (self.latest_at is None
+                         or self.last_skipped_at >= self.latest_at)):
+                reason += f" (zuletzt ausgesetzt: {self.last_skipped_reason})"
+            return False, reason, "stale"
+        if (
+                self.last_confirmed_at is not None
+                and 0.0 <= now - self.last_confirmed_at <= timeout_s
+                and (previously_ready is True
+                     or self.confirmed_run >= confirm_count)):
+            return True, None, "confirmed"
+        if (
+                previously_ready is True and latest.verdict == "supported"
+                and travelled is not None):
+            # travelled <= bridge_distance_m, sonst oben verloren
+            return True, None, "supported"
+        if latest.verdict == "occluded":
+            return False, "Standort nicht pruefbar: Sicht verdeckt", "occluded"
+        if latest.verdict == "supported":
+            return False, (
+                "Standort nur gestuetzt, noch nicht streng bestaetigt"), "unchecked"
+        if latest.verdict == "refuted":
+            return False, "Standort nicht bestaetigt", "unchecked"
+        return False, (
+            f"Standort erst {self.confirmed_run}-mal in Folge bestaetigt; "
+            f"{confirm_count} noetig"), "unchecked"
+
+
+class Continuity:
+    """Kennung der Stetigkeit der Lage (Entwurf 2.4 und 2.13).
+
+    Positiv festgelegt: Eine Epoche beginnt mit einer Probe ``confirmed`` bei
+    gegebener Freigabe und frischer Odometrie und gilt nur, solange alles
+    zutrifft: Freigabe gegeben, jede Probe seither ``confirmed`` oder
+    ``supported``, kein Abstand zwischen zwei solchen Proben ueber der Frist,
+    Odometrie frisch, keine Unterbrechung von aussen (Bewegung ohne Befehl,
+    Umsehen-Fenster, Suchauftrag, Kartenwechsel). Was nicht aufgezaehlt ist,
+    bricht die Epoche trotzdem, weil jede Probe sie neu tragen muss. Die
+    naechste Epoche bekommt eine neue, zufaellige Kennung; ein Neustart des
+    Waechters erzeugt ohnehin neue.
+
+    ``sample`` je Probe (auch ``skipped``), ``step`` je Takt.
+    """
+
+    def __init__(self, *, new_id: Optional[Callable[[], str]] = None):
+        self._new_id = new_id if new_id is not None else (
+            lambda: uuid.uuid4().hex)
+        self._epoch: Optional[str] = None
+        self._previous: Optional[str] = None
+        self._last_good_at: Optional[float] = None
+        self.ended_reason: Optional[str] = None
+        self.started = 0
+
+    @property
+    def epoch(self) -> Optional[str]:
+        return self._epoch
+
+    def _end(self, reason: str) -> None:
+        if self._epoch is not None:
+            self.ended_reason = reason
+        self._epoch = None
+        self._last_good_at = None
+
+    def _start(self, now: float) -> None:
+        candidate = self._new_id()
+        if (
+                not isinstance(candidate, str)
+                or _EPOCH_RE.fullmatch(candidate) is None
+                or candidate == self._previous):
+            # fail-closed: lieber keine Epoche als eine wiederholte Kennung
+            self.ended_reason = "Keine neue gueltige Kennung"
+            return
+        self._epoch = candidate
+        self._previous = candidate
+        self._last_good_at = now
+        self.started += 1
+
+    def _gap(self, now: float, timeout_s: float) -> bool:
+        return (
+            self._epoch is not None
+            and not 0.0 <= now - self._last_good_at <= timeout_s)
+
+    def sample(self, verdict: str, *, now: float, ready: bool,
+               odom_fresh: bool, timeout_s: float) -> Optional[str]:
+        """Je Probe, nachdem die Freigabe fuer diese Probe gewertet ist."""
+        if verdict not in (*POSE_CHECK_VERDICTS, "skipped"):
+            raise ValueError("Probe hat kein gueltiges Urteil")
+        now = _check_finite(now, "Zeit")
+        timeout_s = _check_positive(timeout_s, "Frist der Stetigkeit")
+        if verdict not in ("confirmed", "supported"):
+            self._end(f"Probe {verdict}")
+        elif ready is not True:
+            self._end("Freigabe fehlt")
+        elif odom_fresh is not True:
+            self._end("Odometrie fehlt oder ist veraltet")
+        elif self._gap(now, timeout_s):
+            self._end("Luecke zwischen zwei Proben")
+            if verdict == "confirmed":
+                self._start(now)
+        elif self._epoch is not None:
+            self._last_good_at = now
+        elif verdict == "confirmed":
+            self._start(now)
+        return self._epoch
+
+    def step(self, *, now: float, ready: bool, odom_fresh: bool,
+             interrupted: Optional[str], timeout_s: float) -> Optional[str]:
+        """Je Takt; ``interrupted`` nennt eine Unterbrechung von aussen."""
+        now = _check_finite(now, "Zeit")
+        timeout_s = _check_positive(timeout_s, "Frist der Stetigkeit")
+        if interrupted:
+            self._end(str(interrupted))
+        elif ready is not True:
+            self._end("Freigabe fehlt")
+        elif odom_fresh is not True:
+            self._end("Odometrie fehlt oder ist veraltet")
+        elif self._gap(now, timeout_s):
+            self._end("Luecke zwischen zwei Proben")
+        return self._epoch
+
+
+def continuity_epoch_text(epoch: Optional[str]) -> str:
+    """Inhalt von /localization/continuity_epoch: Kennung oder leer."""
+    if epoch is None:
+        return ""
+    if not isinstance(epoch, str) or _EPOCH_RE.fullmatch(epoch) is None:
+        raise ValueError("Kennung der Stetigkeit ist ungueltig")
+    return epoch
+
+
+def decode_continuity_epoch(data: Any) -> Optional[str]:
+    """Kennung aus dem Thema; leer, fremd oder ungueltig: keine Epoche."""
+    if isinstance(data, str) and _EPOCH_RE.fullmatch(data) is not None:
+        return data
+    return None
+
+
+def current_continuity_epoch(
+        data: Any, received_at: Optional[float], now: float, *,
+        max_age_s: float = CONTINUITY_EPOCH_MAX_AGE_S) -> Optional[str]:
+    """Jetzt gueltige Kennung; leer, aelter als ``max_age_s`` oder kaputt: None."""
+    max_age_s = _check_positive(max_age_s, "Hoechstalter der Kennung")
+    now = _check_finite(now, "Zeit")
+    if received_at is None:
+        return None
+    received_at = _check_finite(received_at, "Empfangszeit der Kennung")
+    if not 0.0 <= now - received_at <= max_age_s:
+        return None
+    return decode_continuity_epoch(data)
+
+
+def continuity_epoch_matches(
+        track_epoch: Any, data: Any, received_at: Optional[float],
+        now: float, *, max_age_s: float = CONTINUITY_EPOCH_MAX_AGE_S) -> bool:
+    """Gilt eine gemerkte Kennung (etwa eines Spurpunkts) jetzt noch?"""
+    current = current_continuity_epoch(
+        data, received_at, now, max_age_s=max_age_s)
+    return current is not None and decode_continuity_epoch(track_epoch) == current
+
+
+def _exhausted_search_status(
+        data: Any, *, expected_fingerprint: Optional[str],
+        expected_generation: int,
+        expected_initialization_id: Optional[str]) -> Optional[dict]:
+    payload, error = _load_json_object(data, "Vollscan-Status")
+    if error:
+        return None
+    if payload.get("ok") is not False or payload.get("state") == "accepted":
+        return None
+    if _order_binding_error(
+            payload, "Vollscan-Status",
+            expected_fingerprint=expected_fingerprint,
+            expected_generation=expected_generation,
+            expected_initialization_id=expected_initialization_id):
+        return None
+    if payload.get("exhausted") is not True:
+        return None
+    return payload
+
+
+def global_scan_exhausted(
+        data: Any, *, expected_fingerprint: Optional[str],
+        expected_generation: int,
+        expected_initialization_id: Optional[str]) -> bool:
+    """Wahr nur, wenn der gebundene Suchauftrag seine Versuche verbraucht hat.
+
+    Jeder Form- oder Bindungsfehler ist falsch: Der Ablauf wartet dann auf
+    seine Frist, statt einen Auftrag vorschnell als gescheitert zu zaehlen.
+    """
+    return _exhausted_search_status(
+        data, expected_fingerprint=expected_fingerprint,
+        expected_generation=expected_generation,
+        expected_initialization_id=expected_initialization_id) is not None
+
+
+def global_scan_exhaustion(
+        data: Any, *, expected_fingerprint: Optional[str],
+        expected_generation: int, expected_initialization_id: Optional[str],
+        minimum_score: float, minimum_endpoint_ratio: float) -> Optional[str]:
+    """Warum der gebundene Suchauftrag ohne eindeutigen Treffer endete.
+
+    None: nicht erschoepft (oder nicht gebunden, nicht lesbar).
+    ``no_fit``: Der beste Kandidat des letzten Versuchs verfehlt Score oder
+    Wandtrefferquote des Starts; der Scan passt nirgends gut genug zur Karte,
+    etwa weil etwas Neues dicht vor dem Laser steht (Entscheidung 3.12 a).
+    ``ambiguous``: Die Grenzen gelten, eindeutig war der Treffer nicht.
+    ``unknown``: kein Kandidat gemeldet.
+    """
+    for value, label in (
+            (minimum_score, "Mindestscore"),
+            (minimum_endpoint_ratio, "Mindestquote")):
+        number = _check_positive(value, label)
+        if number > 1.0:
+            raise ValueError(f"{label} darf hoechstens 1 sein")
+    payload = _exhausted_search_status(
+        data, expected_fingerprint=expected_fingerprint,
+        expected_generation=expected_generation,
+        expected_initialization_id=expected_initialization_id)
+    if payload is None:
+        return None
+    score, score_error = _finite_number(payload.get("score"), "Vollscan-Score")
+    ratio, ratio_error = _finite_number(
+        payload.get("endpoint_within_0_15_m_ratio"), "Vollscan-Wandtrefferquote")
+    if score_error or ratio_error:
+        return "unknown"
+    if score < minimum_score or ratio < minimum_endpoint_ratio:
+        return "no_fit"
+    return "ambiguous"
