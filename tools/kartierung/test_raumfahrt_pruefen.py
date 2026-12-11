@@ -1677,7 +1677,7 @@ class ZustandTest(unittest.TestCase):
             # K-6i: Release vor der Drehgrenze 20,0 sperrt
             (setze(regler_parameter=None), 'Drehgrenze des Reglers nicht lesbar (controller_server)'),
             (lambda b: b['regler_parameter'].update({'FollowPath.max_angular_accel': 2.0}),
-             'Drehgrenze des Reglers 2,0 statt 20,0 (Stand vor K-6i? neu bauen)'),
+             'Drehgrenze des Reglers 2,0 statt 20,0 (Stand vor K-6j? neu bauen)'),
             (lambda b: b['regler_parameter'].update({'FollowPath.max_angular_accel': None}),
              'Drehgrenze des Reglers unbekannt statt 20,0'),
             (lambda b: b['tor_parameter'].update(room_motion_without_near_field=False),
@@ -2844,7 +2844,7 @@ class AnfahrverhaltenTest(unittest.TestCase):
         bereit, zeilen = self.bewerte(self.mit(bestaetigt(100, 400)), True)
         self.assertFalse(bereit)
         self.assertIn('Bremszeit des Antriebs 400 ms statt höchstens 100 ms', zeilen[-1])
-        self.assertIn('Stand vor K-6j? neu bauen', zeilen[-1])
+        self.assertIn('Arbeitskopie vor K-6j? Stand holen und neu bauen', zeilen[-1])
         for bremsen in (100, 60):
             with self.subTest(bremsen=bremsen):
                 b = self.mit(bestaetigt(100, bremsen))
@@ -2878,13 +2878,15 @@ class AnfahrverhaltenTest(unittest.TestCase):
                   f'vorgesehene Anfahrzeit (Entscheidung 15.11.2026); {neu}']),
                 (bestaetigt(100, 101),
                  ['Bremszeit des Antriebs 101 ms statt höchstens 100 ms – die Räder folgen dann '
-                  'träge, und Amadeus dreht über die Wegrichtung hinaus (K-6i); Stand vor K-6j? '
-                  f'neu bauen (raumfahrt_basis.launch.py, BREMSEN_MS), dann {neu}']),
+                  'träge, und Amadeus dreht über die Wegrichtung hinaus (K-6i); '
+                  'Arbeitskopie vor K-6j? Stand holen und neu bauen '
+                  f'(raumfahrt_basis.launch.py, BREMSEN_MS), dann {neu}']),
                 (bestaetigt(2000, 800),
                  [self.GRUND_2000,
                   'Bremszeit des Antriebs 800 ms statt höchstens 100 ms – die Räder folgen dann '
-                  'träge, und Amadeus dreht über die Wegrichtung hinaus (K-6i); Stand vor K-6j? '
-                  f'neu bauen (raumfahrt_basis.launch.py, BREMSEN_MS), dann {neu}']),
+                  'träge, und Amadeus dreht über die Wegrichtung hinaus (K-6i); '
+                  'Arbeitskopie vor K-6j? Stand holen und neu bauen '
+                  f'(raumfahrt_basis.launch.py, BREMSEN_MS), dann {neu}']),
                 ({'art': 'unlesbar'},
                  ['Anfahrverhalten des Antriebs nicht lesbar (Zeile „Anfahrverhalten bestaetigt“ '
                   'ohne Beschleunigen und Bremsen in ms; verlangt Beschleunigen 100 ms, Bremsen '
@@ -3538,6 +3540,9 @@ class AusgabeDesStartsTest(VorStartGrundlage):
                 ((ANFAHR_ZEILE,), bestaetigt(), 0, True),
                 ((anfahr_zeile(2000), ANFAHR_ZEILE), bestaetigt(), 0, True),
                 ((ANFAHR_ZEILE, anfahr_zeile(2000)), zweitausend, 0, False),
+                # K-6j: Bremszeit 400 ms (Stand davor) ist nicht bereit, 100 ms danach schon
+                ((ANFAHR_ZEILE, anfahr_zeile(100, 400)), bestaetigt(100, 400), 0, False),
+                ((anfahr_zeile(100, 400), ANFAHR_ZEILE), bestaetigt(), 0, True),
                 ((anfahr_zeile(2000),), zweitausend, 0, False),
                 ((ANFAHR_FEHLER_ZEILE, ANFAHR_ZEILE), bestaetigt(), 1, True),
                 ((ANFAHR_ZEILE, ANFAHR_FEHLER_ZEILE), NICHT_BESTAETIGT, 1, False),
@@ -5370,7 +5375,8 @@ class MitRosTest(unittest.TestCase):
 
     def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False,
                         schalter=None, glaetter=None, wiederfinden=True, nav2=None,
-                        ausgabe=(), simzeit=(), anfahren_ms=100, alter_stand=False):
+                        ausgabe=(), simzeit=(), anfahren_ms=100, alter_stand=False,
+                        bremsen_ms=100):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
@@ -5392,8 +5398,9 @@ class MitRosTest(unittest.TestCase):
                  'glaetter': dict(GLAETTER_PRODUKT, **(glaetter or {})),
                  'wiederfinden': wiederfinden, 'nav2': dict(nav2 or {}),
                  'ausgabe': list(ausgabe), 'simzeit': list(simzeit),
-                 # mit Antrieb meldet der gespielte base_hardware diese Anfahrzeit
-                 'anfahren_ms': anfahren_ms}
+                 # mit Antrieb meldet der gespielte base_hardware diese Anfahrzeit und
+                 # diese Bremszeit (Raumfahrt seit K-6j: 100; Stand davor: 400)
+                 'anfahren_ms': anfahren_ms, 'bremsen_ms': bremsen_ms}
         if alter_stand:
             # Release vor Umfahren Schritt a: Baum ohne Recovery, Planer nur auf der Karte
             daten.update(baum='navigate_to_pose_no_recovery.xml',
@@ -5678,6 +5685,27 @@ class MitRosTest(unittest.TestCase):
                 self.assertIn(AnfahrverhaltenTest.ZEILE_2000, zeilen)
         self.stoppe_gespielt()
 
+    def test_bremszeit_des_antriebs_live(self):
+        """K-6j live: Der gespielte base_hardware meldet „Bremsen 400 ms“ (Arbeitskopie vor
+        K-6j, raumfahrt_basis.launch.py ohne BREMSEN_MS): NICHT BEREIT mit Antrieb, auch
+        ohne verlangten Modus, und der einzige Grund ist die Bremszeit."""
+        self.starte_gespielt(antrieb=True, bremsen_ms=400)
+        for argumente in (('--antrieb',), ()):
+            with self.subTest(argumente=argumente):
+                lauf = self.werkzeug('--zustand', '--timeout', '1.5', *argumente)
+                zeilen = lauf.stdout.splitlines()
+                self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+                self.assertTrue(zeilen[-1].startswith(
+                    'NICHT BEREIT: Bremszeit des Antriebs 400 ms statt höchstens 100 ms'),
+                    lauf.stdout + lauf.stderr)
+                self.assertNotIn(';', zeilen[-1].split('dann ', 1)[0].replace('(K-6i);', ''),
+                                 zeilen[-1])
+                self.assertTrue(any(
+                    z.startswith('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, '
+                                 'Bremsen 400 ms – NICHT wie für Raumfahrten vorgesehen')
+                    for z in zeilen), lauf.stdout)
+        self.stoppe_gespielt()
+
     def test_alter_stand_ohne_umfahren_live(self):
         """Umfahren Schritt a live: Ein Release davor (Baum ohne Recovery, globale
         Kostenkarte ohne Laser) ist NICHT BEREIT; get_parameters an bt_navigator,
@@ -5698,7 +5726,7 @@ class MitRosTest(unittest.TestCase):
         self.assertTrue(zeilen[-1].startswith(
             'NICHT BEREIT: Umfahren nicht wie vorgesehen (Stand vor Umfahren Schritt a? neu '
             'bauen): ' + abweichend + '; Drehgrenze des Reglers 2,0 statt 20,0 (Stand vor '
-            'K-6i? neu bauen)'), lauf.stdout + lauf.stderr)
+            'K-6j? neu bauen)'), lauf.stdout + lauf.stderr)
         self.stoppe_gespielt()
 
     def test_wiederfinden_abgelehnt_und_simulationszeit_live(self):

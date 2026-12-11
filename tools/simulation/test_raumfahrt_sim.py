@@ -630,8 +630,9 @@ def test_manifest_antrieb_wie_am_roboter(manifest):
     assert am.BREMSEN_MS == basis['decel_ms'] == 400
     assert a['schreibtakt_s'] == am.SCHREIBTAKT_S == basis['modbus_write_period_s']
     assert a['laufzeit_s'] == am.LAUFZEIT_S
-    # K-6i (11.12.2026): Bremsrate beim Richtungswechsel gemessen; die Annahme aus
-    # K-6c (Anteil 1,0) ist damit widerlegt
+    # K-6i (11.12.2026): Bremsrate beim Richtungswechsel abgeschätzt (0,015 bis
+    # 0,04 rad/s², nicht direkt gemessen); die Annahme aus K-6c (Anteil 1,0)
+    # passt dazu nicht
     assert a['bremsen_ist_anteil'] == 0.12
     assert rs.BEFEHLSWAECHTER_S == basis['cmd_timeout_s']
     start = (REPO / 'tools' / 'kartierung' / 'start_raumfahrt.sh').read_text(encoding='utf-8')

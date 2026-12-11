@@ -102,7 +102,7 @@ eine Annahme aus K-6c; Schritt für Schritt im Takt der Anlage, je Rad:
 | Größe | Wert | Herkunft |
 |---|---|---|
 | Anfahrzeit `anfahr_ms` | 100 im Auftrag; 2000 nur im Zusatz `gleicher_raum_2000ms` | `start_raumfahrt.sh` (`hwt601_accel_ms:=100`), `raumfahrt_pruefen.ANFAHREN_MS`; K-6c |
-| Bremszeit `brems_ms` | 400 ms | `base_hardware_params.yaml` (`decel_ms`) |
+| Bremszeit `brems_ms` | 100 ms seit K-6j (vorher 400; die Endläufe unten liefen mit 400) | `raumfahrt_basis.launch.py` (`BREMSEN_MS`); die anderen Starts 400 aus `base_hardware_params.yaml` |
 | Schreibtakt | 0,05 s | `modbus_write_period_s` |
 | Laufzeit Befehl → Motor | 0,13 s | aus AT-1b Phase A angepasst (`LAUFZEIT_S`) |
 | Sollwert | ganzzahlige Motordrehzahl je Rad, Rad = v ∓ w · 0,3845 m / 2, Radius 0,0624 m, Getriebe 10 | `_quantize_motor_rpm` |

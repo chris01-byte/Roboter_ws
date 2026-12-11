@@ -58,10 +58,12 @@
 #  kroch (1,79 m in 169 s, Drehungen etwa viermal langsamer als befohlen).
 #  Entscheidung des Projektinhabers vom 15.11.2026: eine Rampe statt zwei –
 #  Nav2 (Glätter) fährt sanft an und bremst, der Antrieb folgt dem Befehl
-#  möglichst direkt; 100 ms ist der Standard für autonome Fahrten. Bremsen
-#  bleibt bei 400 ms (base_hardware_params.yaml). Mit Antrieb verlangt
+#  möglichst direkt; 100 ms ist der Standard für autonome Fahrten. Seit
+#  K-6j (11.12.2026) bremst der Antrieb in der Raumfahrt ebenfalls mit
+#  100 ms (raumfahrt_basis.launch.py, BREMSEN_MS; die anderen Starts
+#  behalten 400 ms aus base_hardware_params.yaml). Mit Antrieb verlangt
 #  `raumfahrt_pruefen.py --zustand` die Zeile „Anfahrverhalten bestaetigt:
-#  Beschleunigen 100 ms, Bremsen 400 ms, …“ von base_hardware in der
+#  Beschleunigen 100 ms, Bremsen 100 ms, …“ von base_hardware in der
 #  Ausgabe des Starts.
 #
 #  Vorher die ROS-Umgebung laden, auf dem Jetson die des K-6b-Stands:

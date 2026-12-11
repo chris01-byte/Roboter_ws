@@ -629,8 +629,12 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   (AT-2). Die erste Raumfahrt mit Antrieb (K-6c) lief ohne das Argument und
   kroch (1,79 m in 169 s, Drehungen etwa viermal langsamer als befohlen).
   Eine Rampe statt zwei (Entscheidung vom 15.11.2026): Nav2 (Glätter) fährt
-  sanft an und bremst, der Antrieb folgt direkt. Bremsen bleibt 400 ms
-  (`base_hardware_params.yaml`).
+  sanft an und bremst, der Antrieb folgt direkt. Seit K-6j (11.12.2026)
+  bremst der Antrieb in der Raumfahrt auch mit 100 ms
+  (`raumfahrt_basis.launch.py`, `BREMSEN_MS`; Grund: K-6i, die Räder folgten
+  mit 400 ms nur träge). Die anderen Starts behalten 400 ms
+  (`base_hardware_params.yaml`). Jeder Halt ohne Rampe (Kollisionsmonitor,
+  Watchdog) ist damit härter; am Roboter gemessen wird das erst mit K-6j.
 - **Immer `nohup env --default-signal=INT …`:** Ein Start, der SIGINT
   ignoriert (etwa `nohup … &` aus einem Skript ohne Terminal), ließe sich mit
   genau einem SIGINT nicht beenden; das Skript bricht dann ganz oben ab
@@ -663,9 +667,12 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   `--antrieb` oder wenn `base_hardware` im Netz ist): Die letzte Zeile
   „Anfahrverhalten bestaetigt: Beschleunigen N ms, Bremsen M ms, …“ von
   `base_hardware` in der Ausgabe des Starts (seit der Zeile „PID … (ros2
-  launch).“, gelesen wie beim Glätter) muss N = 100 und M höchstens 400
-  nennen; dann steht in der Ausgabe „Anfahrverhalten des Antriebs:
-  Beschleunigen 100 ms, Bremsen 400 ms – wie für Raumfahrten vorgesehen“.
+  launch).“, gelesen wie beim Glätter) muss N = 100 und M höchstens 100
+  nennen (seit K-6j; vorher höchstens 400); dann steht in der Ausgabe
+  „Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 100 ms – wie
+  für Raumfahrten vorgesehen“. Mit 400 ms nennt der Grund „Bremszeit des
+  Antriebs 400 ms statt höchstens 100 ms“ (Arbeitskopie vor K-6j: Startdatei
+  und Profil liest der Start aus der Arbeitskopie, nicht aus dem Release).
   Sonst NICHT BEREIT, etwa „Anfahrzeit des Antriebs 2000 ms statt 100 ms –
   der Antrieb folgt Nav2 dann nur zu 11–22 % (AT-1b); Start mit einem SIGINT
   beenden und mit start_raumfahrt.sh neu starten“. Ebenso ohne diese Zeile

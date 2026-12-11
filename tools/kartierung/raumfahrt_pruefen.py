@@ -488,7 +488,8 @@ ANFAHREN_MS = 100
 # BREMSEN_MS 100, seit K-6j am 11.12.2026; base_hardware_params.yaml hat für
 # die anderen Starts 400). Mit 400 ms folgten die Räder beim Langsamerwerden
 # nur träge (K-6i: 1,6 s Verzug), Amadeus drehte über die Wegrichtung hinaus.
-# Ein Release vor K-6j meldet 400 und ist darum NICHT BEREIT. Fest hier, weil
+# Ein Stand vor K-6j meldet 400 und ist darum NICHT BEREIT (die Startdatei
+# kommt aus der Arbeitskopie, nicht aus dem Release). Fest hier, weil
 # das Werkzeug die Parameter des Antriebs nicht liest; ein Test hält fest,
 # dass der Wert in der Startdatei so steht.
 BREMSEN_HOECHSTENS_MS = 100
@@ -2751,8 +2752,9 @@ def _anfahren_gruende(meldung: Optional[dict]) -> tuple[str, list[str]]:
     if bremsen > BREMSEN_HOECHSTENS_MS:
         gruende.append(f'Bremszeit des Antriebs {bremsen} ms statt höchstens '
                        f'{BREMSEN_HOECHSTENS_MS} ms – die Räder folgen dann träge, und Amadeus '
-                       'dreht über die Wegrichtung hinaus (K-6i); Stand vor K-6j? neu bauen '
-                       f'(raumfahrt_basis.launch.py, BREMSEN_MS), dann {NEU_STARTEN}')
+                       'dreht über die Wegrichtung hinaus (K-6i); Arbeitskopie vor K-6j? '
+                       'Stand holen und neu bauen (raumfahrt_basis.launch.py, '
+                       f'BREMSEN_MS), dann {NEU_STARTEN}')
     zeile = (f'Beschleunigen {beschleunigen} ms, Bremsen {bremsen} ms – '
              + (f'NICHT wie für Raumfahrten vorgesehen ({soll})' if gruende
                 else 'wie für Raumfahrten vorgesehen'))
@@ -2765,7 +2767,7 @@ def _anfahrverhalten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list) ->
     ``b['glaetter_protokoll']`` aus glaetter_protokoll. Mit Antrieb (verlangt
     oder base_hardware im Netz) muss die LETZTE Meldung seit dem Start
     „Anfahrverhalten bestaetigt: Beschleunigen 100 ms, Bremsen M ms, …“ mit
-    M höchstens 400 sein (_anfahren_gruende); sonst ein Grund: andere Werte
+    M höchstens 100 sein (_anfahren_gruende, seit K-6j); sonst ein Grund: andere Werte
     (etwa 2000 ms: Kriechtempo, AT-1b), keine solche Zeile, zuletzt
     „Anfahrparameter … nicht bestaetigt“, Ausgabe nicht lesbar. Ohne Antrieb
     nur eine Zeile, nie ein Grund (es läuft kein base_hardware).
@@ -2998,7 +3000,7 @@ def _regler(b: dict, zeilen: list, gruende: list) -> None:
         zeilen.append(f'Drehgrenze des Reglers: NICHT wie vorgesehen – {REGLER_PARAMETER[0]} '
                       f'{text} statt {zahl(REGLER_DREHGRENZE, 1)}')
         gruende.append(f'Drehgrenze des Reglers {text} statt {zahl(REGLER_DREHGRENZE, 1)} '
-                       '(Stand vor K-6i? neu bauen): mit 2,0 bremst sich der Regler beim '
+                       '(Stand vor K-6j? neu bauen): mit 2,0 bremst sich der Regler beim '
                        'Richtungswechsel an der gemessenen Drehrate aus')
     else:
         zeilen.append(f'Drehgrenze des Reglers: {zahl(REGLER_DREHGRENZE, 1)} rad/s² (bremst '
