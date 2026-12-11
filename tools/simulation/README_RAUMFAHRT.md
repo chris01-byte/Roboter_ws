@@ -1642,6 +1642,31 @@ Regel E1 (kommen auf Türen ab 0,75 m in zwei von drei Läufen weniger als die
 Hälfte der Fahrten an, wird erst das Antriebsmodell an Türen geklärt).
 Antrieb, Sensor und Budgets sind die des Auftrags (ein Test vergleicht).
 
+**Grundlinie je Tür, gefahren am 11.12.2026** (Stand 96b9b81 für G0/G1,
+afba7b4 für G2; je zwei Läufe, Schalter aus; abgelegt unter
+`raumfahrt_grundlinie/g0`, `g1`, `g2`). Gezählt sind Türen, an die Amadeus
+kam (die erste Tür einer Fahrt immer, die zweite nur nach der ersten):
+
+| Tür | durchfahren / erreicht | Bemerkung |
+|---|---|---|
+| G2 0,90 m | 2 / 2 | |
+| G2 0,81 m | 4 / 4 | |
+| G1 0,75 m | 2 / 3 | |
+| G2 0,72 m | 3 / 4 | |
+| G1 0,70 m (Karte 0,69) | 2 / 4 | |
+| G2 0,69 m | 3 / 6 | hinein 3 / 4, hinaus 0 / 2 |
+| G1 0,66 m | 0 / 2 | |
+
+Fahrten ans Ziel: G1 3 von 8, G2 6 von 10, G0 1 von 1. Jeder Halt war ein
+Abbruch von Nav2 (Action-Status 6) ohne Berührung (engster Abstand des
+Gehäuses 6 bis 15 cm), wie an der Küchentür in K-6j. Regel E1 ist nicht
+ausgelöst (Türen ab 0,75 m: 8 von 9). Ein Lauf auf G2 lief nicht an (alle
+Lebenszyklus-Knoten nicht rechtzeitig aktiv, vor jeder Fahrt) und ist
+wiederholt. Der erste Versuch auf G2 scheiterte für alle Läufe am Anlegen
+des Raums West (Blickrichtung 3,1416 > π, vom Raumspeicher abgelehnt); seit
+afba7b4 prüft `test_raeume_besteht_die_pruefung_des_raumspeichers` jeden Raum
+aller Manifeste mit der echten Prüfung des Raumspeichers.
+
 **Welt, drei Erweiterungen** (ohne die Schlüssel wie vorher):
 
 - `grundriss.wand_m` (3 cm bis 0,40 m): `RaumfahrtWelt` setzt die Wanddicke vor
