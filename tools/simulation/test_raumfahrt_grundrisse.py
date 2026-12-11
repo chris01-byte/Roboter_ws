@@ -14,12 +14,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.ndimage import distance_transform_edt, label
 
 HIER = Path(__file__).parent
 sys.path.insert(0, str(HIER))
 import raumfahrt_sim as rs  # noqa: E402
 import raumfahrt_lagenschau as rl  # noqa: E402
 import raumfahrt_stoerungen as rst  # noqa: E402
+from sh_robustheit_welt import KOERPER  # noqa: E402
 
 ORDNER = HIER / 'raumfahrt_grundrisse'
 G1 = ORDNER / 'g1_zimmerflucht.json'
@@ -63,6 +65,66 @@ def _breite_in_karte(gitter, ursprung, aufloesung, tuer):
     return round(frei * aufloesung, 3)
 
 
+def _breite_an_hindernissen(hindernisse, tuer):
+    """Freier Lauf entlang der Wandmitte durch die Öffnung, an den Hindernissen der Welt
+    gemessen (Wände, Möbel, Treppe), nicht am erklärten Rechteck des Manifests."""
+    x0, x1, y0, y1 = tuer
+    senkrecht = (x1 - x0) < (y1 - y0)             # Öffnung in einer senkrechten Wand
+    a, b = (0, 1) if senkrecht else (1, 0)        # a: quer zur Wand, b: entlang der Wand
+    wand = (x0 + x1) / 2 if senkrecht else (y0 + y1) / 2
+    mitte = (y0 + y1) / 2 if senkrecht else (x0 + x1) / 2
+    unten, oben = -math.inf, math.inf
+    for o in hindernisse:
+        lo, hi = o.min(axis=0), o.max(axis=0)
+        if not lo[a] <= wand <= hi[a]:
+            continue
+        if lo[b] <= mitte <= hi[b]:
+            return 0.0
+        if hi[b] < mitte:
+            unten = max(unten, float(hi[b]))
+        else:
+            oben = min(oben, float(lo[b]))
+    return round(oben - unten, 4)
+
+
+RASTER_ZUSAMMENHANG_M = 0.01
+# Gehäuse ohne Polster: schmalste halbe Breite (KOERPER y ±0,23). Wo dieser Freiraum nicht
+# hinpasst, kommt Amadeus nicht durch
+GEHAEUSE_HALB_M = min(abs(y) for _, y in KOERPER)
+
+
+def _zusammenhang(m, freiraum_m=0.0):
+    """Je Raum die Zusammenhangskomponenten seiner freien Fläche, Türöffnungen gesperrt.
+
+    Frei: in einem Raum, kein Hindernis der Welt (1-cm-Raster, Zellmitten); mit
+    ``freiraum_m`` nur Zellen mindestens so weit vom nächsten Hindernis, Rand oder einer
+    Türöffnung (Distanztransformation). -> {Raum: Menge der Kennungen} (Komponenten ab
+    50 Zellen; kleinere Taschen in Ecken zählen nicht).
+    """
+    g = m['welt']['grundriss']
+    welt = _welt_karte(m)[0]
+    r = RASTER_ZUSAMMENHANG_M
+    gx0, gx1, gy0, gy1 = welt.grenzen
+    ys, xs = np.mgrid[gy0 - 0.3:gy1 + 0.3:r, gx0 - 0.3:gx1 + 0.3:r]
+    cx, cy = xs + r / 2, ys + r / 2
+    innen = np.zeros(cx.shape, dtype=bool)
+    for x0, x1, y0, y1 in g['raeume'].values():
+        innen |= (cx >= x0) & (cx <= x1) & (cy >= y0) & (cy <= y1)
+    for o in welt.obstacles:
+        lo, hi = o.min(axis=0), o.max(axis=0)
+        innen &= ~((cx >= lo[0]) & (cx <= hi[0]) & (cy >= lo[1]) & (cy <= hi[1]))
+    for x0, x1, y0, y1 in g.get('durchgaenge') or ():
+        innen &= ~((cx >= x0) & (cx <= x1) & (cy >= y0) & (cy <= y1))
+    frei = innen if freiraum_m <= 0 else distance_transform_edt(innen) * r >= freiraum_m
+    teile, _ = label(frei)
+    aus = {}
+    for name, (x0, x1, y0, y1) in g['raeume'].items():
+        maske = frei & (cx >= x0) & (cx <= x1) & (cy >= y0) & (cy <= y1)
+        kennungen, anzahl = np.unique(teile[maske], return_counts=True)
+        aus[name] = {int(k) for k, n in zip(kennungen, anzahl) if k and n >= 50}
+    return aus
+
+
 # ---------------------------------------------------------------------------
 #  Manifeste, Welt, Karte
 # ---------------------------------------------------------------------------
@@ -104,7 +166,11 @@ def test_tuerbreiten_in_welt_und_karte(manifeste):
         m = manifeste[pfad]
         tueren = m['welt']['grundriss']['durchgaenge']
         assert [round(rs.tuer_breite(t), 3) for t in tueren] == welt_soll, pfad.name
-        _, gitter, ursprung = _welt_karte(m)
+        # Seit der Nachbesserung nach Gegenprüfung auch an den Hindernissen der Welt
+        # gemessen (freier Lauf entlang der Wandmitte), nicht nur am erklärten Rechteck
+        welt, gitter, ursprung = _welt_karte(m)
+        assert [_breite_an_hindernissen(welt.obstacles, t) for t in tueren] == welt_soll, \
+            pfad.name
         assert [_breite_in_karte(gitter, ursprung, m['welt']['aufloesung_m'], t)
                 for t in tueren] == karte_soll, pfad.name
         # Rahmen 6: Türbreiten 0,66 bis 0,90 m
@@ -128,8 +194,39 @@ def test_wanddicke_in_der_welt(manifeste, haupt):
     assert welt.WAND_M == 0.05 and 'WAND_M' not in vars(welt)
 
 
+def test_raeume_nur_durch_tueren_verbunden(manifeste, haupt):
+    """Befund der Gegenprüfung: In G2 überlappten West/Süd, West/Nord und Ost/Nord; dort
+    entsteht keine Wand (GrundrissWelt zieht Räume von den Wandstreifen ab). West und Süd
+    waren ohne Tür verbunden, auch für das Gehäuse, Ost und Nord für den Laser. Jetzt:
+    Kein Raum überlappt einen anderen oder liegt näher als eine Wanddicke an ihm; ohne
+    Türöffnungen hat jeder Raum genau eine Komponente, die in keinem anderen liegt
+    (1-cm-Raster, also auch für den Laser), und mit dem Freiraum des Gehäuses verbindet
+    keine Komponente zwei Räume."""
+    for m, name in ((manifeste[G1], 'G1'), (manifeste[G2], 'G2'), (haupt, 'G0')):
+        g = m['welt']['grundriss']
+        t = g.get('wand_m', 0.05)
+        raeume = list(g['raeume'].items())
+        for i, (a, ra) in enumerate(raeume):
+            for b, rb in raeume[i + 1:]:
+                abstand_x = max(ra[0], rb[0]) - min(ra[1], rb[1])
+                abstand_y = max(ra[2], rb[2]) - min(ra[3], rb[3])
+                assert max(abstand_x, abstand_y) >= t - 1e-9, (name, a, b, abstand_x, abstand_y)
+        laser = _zusammenhang(m)
+        assert all(len(k) == 1 for k in laser.values()), (name, laser)
+        alle = [next(iter(k)) for k in laser.values()]
+        assert len(set(alle)) == len(alle), (name, laser)
+        gehaeuse = _zusammenhang(m, GEHAEUSE_HALB_M)
+        for a, ka in gehaeuse.items():
+            assert ka, (name, a)
+            for b, kb in gehaeuse.items():
+                assert a == b or not ka & kb, (name, a, b)
+    assert GEHAEUSE_HALB_M == pytest.approx(0.23)
+
+
 def test_raumfolgen_verschieden(manifeste, haupt):
-    """G1: Kette mit Sackgasse, ohne Flur; G2: Stern um die Diele; G0: Flur mit zwei Räumen."""
+    """G1: Kette mit Sackgasse, ohne Flur; G2: Stern um die Diele; G0: Flur mit zwei Räumen.
+    Gezählt werden Türen je Raum; dass Räume nur über Türen verbunden sind, prüft
+    test_raeume_nur_durch_tueren_verbunden."""
     def grade(m):
         g = m['welt']['grundriss']
         t = g.get('wand_m', 0.05) + 1e-3
@@ -315,8 +412,10 @@ def test_lagenschau_stichprobe_neu_gerechnet(manifeste, schauen):
 
 
 def test_lagenschau_klassen_wie_die_rechnung_des_entwurfs(schauen):
-    """Entwurf 2.3: eindeutig G0 37,2 %, G1 18,5 %, G2 50,7 %; angenommen und falsch 1 / 0 / 3."""
-    erwartet = {G0: (0.372, 1), G1: (0.185, 0), G2: (0.507, 3)}
+    """Entwurf 2.3: eindeutig G0 37,2 %, G1 18,5 %; angenommen und falsch 1 / 0. G2 seit
+    der Nachbesserung nach Gegenprüfung neu gerechnet (Räume ohne Überlappung): 42,7 %
+    statt 50,7 % des fehlerhaften Grundrisses, falsch weiter 3 Lagen an einem Ort."""
+    erwartet = {G0: (0.372, 1), G1: (0.185, 0), G2: (0.427, 3)}
     for pfad, (eindeutig, falsch) in erwartet.items():
         b = schauen[pfad]['bericht']
         assert b['klassen']['eindeutig']['anteil'] == pytest.approx(eindeutig, abs=0.001)

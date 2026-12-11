@@ -1608,15 +1608,24 @@ erfunden, keine echten Wohnungsdaten.
 | Datei | Raumfolge | Wand | Türen (Welt / Karte) | Szenarien |
 |---|---|---|---|---|
 | `g1_zimmerflucht.json` | Zimmer, Durchgang, Salon in Reihe ohne Flur, Kammer als Sackgasse | 24 cm | 0,75 / 0,70 (Karte 0,69) / 0,66 m | 4 Fahrten „Grundlinie je Tür“ |
-| `g2_diele.json` | Diele 2,4 × 2,4 m, vier Räume sternförmig | 12 cm | 0,90 / 0,81 / 0,72 / 0,69 m | 5 Fahrten „Grundlinie je Tür“ |
+| `g2_diele.json` | Diele 2,4 × 2,4 m, vier Räume sternförmig (nur über die Diele verbunden) | 12 cm | 0,90 / 0,81 / 0,72 / 0,69 m | 5 Fahrten „Grundlinie je Tür“ |
 | `g0_pakete.json` | heutige gespielte Wohnung (`welt_aus`) | 5 cm | 0,80 / 0,66 / 0,80 m | `g0_gleicher_raum` |
 
 Maße, Fahrziele und Startplätze stammen aus der Rechnung des Entwurfs
-(`entwurf_simulation_grundrisse.json`); `test_raumfahrt_grundrisse.py` rechnet
-sie nach: Hindernisse und Karte gleich der Rechnung des Entwurfs, Freiraum an
+(`entwurf_simulation_grundrisse.json`). In G2 überlappten dort West und Süd,
+West und Nord sowie Ost und Nord; an den Überlappungen entsteht keine Wand
+(West und Süd waren ohne Tür verbunden). Berichtigt nach Gegenprüfung, vor dem
+ersten Lauf: Nachbarräume liegen genau eine Wanddicke auseinander (West und Ost
+enden an der Wand zu Nord, Süd samt Möbeln, Start und Fahrziel 0,30 m nach
+Osten). `test_raumfahrt_grundrisse.py` rechnet nach: Hindernisse und Karte gleich der Rechnung des Entwurfs, Freiraum an
 Start und allen Fahrzielen nach der Produktregel (`raumfahrt_pruefen.FREIRAUM_M`),
 Vollscan am Start angenommen und richtig (Bestenabstand auf G1 und G2 1,24 bis
-1,35, in `g0_gleicher_raum` 1,20 wie in `gleicher_raum`). Jede
+1,35, in `g0_gleicher_raum` 1,20 wie in `gleicher_raum`). Kein Raum überlappt
+einen anderen oder liegt näher als eine Wanddicke; ohne Türöffnungen hat jeder
+Raum genau eine Komponente (1-cm-Raster, also auch für den Laser) und mit dem
+Freiraum des Gehäuses (0,23 m) verbindet keine zwei Räume; die Türbreiten
+stimmen auch an den Hindernissen der Welt (freier Lauf entlang der Wandmitte),
+nicht nur am Rechteck des Manifests. Jede
 Tür liegt auf mindestens einer Fahrt. Fahrten durch zwei Türen prüfen mit
 `durch_tuer` die letzte (sie ist nur über die erste erreichbar); welche Türen
 ein Lauf wirklich durchfuhr, steht in `ergebnis.tueren_durchfahren` (je Tür
@@ -1686,18 +1695,21 @@ Ergebnis je Grundriss (`raumfahrt_grundrisse/lagenschau_g0.json`, `_g1`, `_g2`):
 
 | | G0 heutige Wohnung | G1 Zimmerflucht | G2 Diele |
 |---|---|---|---|
-| Lagen (Orte) | 1050 (130) | 1170 (139) | 1248 (135) |
-| `eindeutig` | 37,2 % | 18,6 % | 50,7 % |
-| `grenzfall` | 46,3 % | 59,8 % | 34,1 % |
-| `umsehen_hilft` | 9,0 % | 16,9 % | 11,1 % |
-| `nie_eindeutig` | 7,3 % | 4,7 % | 3,9 % |
+| Lagen (Orte) | 1050 (130) | 1170 (139) | 1137 (123) |
+| `eindeutig` | 37,2 % | 18,6 % | 42,7 % |
+| `grenzfall` | 46,3 % | 59,8 % | 39,6 % |
+| `umsehen_hilft` | 9,0 % | 16,9 % | 13,3 % |
+| `nie_eindeutig` | 7,3 % | 4,7 % | 4,1 % |
 | `falsch_eindeutig` | 1 Lage (0,225 m, Freiraum 0,21 m) | 0 | 3 Lagen an einem Ort (0,21 m, Freiraum 0,24 m) |
-| Orte ohne eindeutige Blickrichtung | 56 | 69 | 35 |
-| Drehbereich frei | 65,7 % | 62,2 % | 53,1 % |
-| Suche schließt Lage aus | 29,1 % | 32,3 % | 30,8 % |
-| Lagen mit Punkten im Polster der Kontur | 76 (keine mit freiem Drehbereich) | 51 (keine) | 76 (keine) |
+| Orte ohne eindeutige Blickrichtung | 56 | 69 | 40 |
+| Drehbereich frei | 65,7 % | 62,2 % | 52,7 % |
+| Suche schließt Lage aus | 29,1 % | 32,3 % | 29,3 % |
+| Lagen mit Punkten im Polster der Kontur | 76 (keine mit freiem Drehbereich) | 51 (keine) | 68 (keine) |
 
-Herkunft der drei Dateien: Die Suche je Lage ist aus der Rechnung des Entwurfs
+Herkunft der drei Dateien: G2 ist nach der Berichtigung des Grundrisses mit
+diesem Werkzeug ganz neu gerechnet (zwei Prozesse, 942 s; die Zahlen des
+Entwurfs, 50,7 % eindeutig, galten für den fehlerhaften Grundriss). Für G0 und
+G1 ist die Suche je Lage aus der Rechnung des Entwurfs
 (Abschnitt 2.3, vier Prozesse) übernommen, weil Hindernisse, Karte, Lagenmenge,
 Punkte je Scan und Freiraum der Karte je Lage mit diesem Werkzeug gleich sind;
 den Ring hat das Werkzeug gerechnet; je Grundriss sind die ersten acht Lagen in

@@ -2,7 +2,7 @@
  "schema": 1,
  "zweck": "Grundlinie je Tür auf einem weiteren Grundriss (Entwurf 7.3 N2, Regel E1): Raumfahrt mit allen Schaltern auf Vorgabe durch Türen von 0,90 / 0,81 / 0,72 / 0,69 m in 12-cm-Wänden. Nur festgehalten: Ankommen an engen Türen ist kein Kriterium der Pakete (Entwurf 8); die Läufe sind die Vergleichsläufe der Pakete. Echter Kern wie im Manifest des Auftrags, Auftrag über tools/kartierung/raumauftrag.py, je Szenario ein frischer Stapel. Mit „bewertung“ 2: Befehlskette, Vorläufer jedes Fahrbefehls und Abzug des Produkts in jedem Lauf.",
  "qualifikation": "nur_software_cloud_ros2_jazzy",
- "festgelegt": "2026-12-11 vor dem ersten Lauf (Commit S5 des Umbaus der Simulation, Entwurf „Simulation der Raumfahrt anpassen“ 3.8 und 7.3 N2). Erfundener Grundriss, keine echten Wohnungsdaten; Maße aus der Rechnung des Entwurfs, Startplätze dort mit der Suche des Produkts geprüft und hier mit test_raumfahrt_grundrisse.py nachgerechnet.",
+ "festgelegt": "2026-12-11 vor dem ersten Lauf (Commit S5 des Umbaus der Simulation, Entwurf „Simulation der Raumfahrt anpassen“ 3.8 und 7.3 N2). Erfundener Grundriss, keine echten Wohnungsdaten; Maße aus der Rechnung des Entwurfs, Startplätze dort mit der Suche des Produkts geprüft und hier mit test_raumfahrt_grundrisse.py nachgerechnet. Berichtigt am 11.12.2026 nach Gegenprüfung, vor dem ersten Lauf: Vorher überlappten West und Süd, West und Nord sowie Ost und Nord (dort entstand keine Wand; West und Süd waren ohne Tür verbunden, Ost und Nord für den Laser). Jetzt liegen Nachbarräume genau eine Wanddicke (12 cm) auseinander: West und Ost enden an der Wand zu Nord (y 2,40, ihre Möbel dort mit), Süd beginnt an der Wand zu West (x 0,0) und ist samt Möbeln, Start von g2_sued_west und Fahrziel um 0,30 m nach Osten verschoben. Türen, Diele und Nord unverändert; Lagenschau neu gerechnet. test_raumfahrt_grundrisse.py prüft jetzt den Zusammenhang der Räume ohne Türöffnungen und die Türbreiten an den Hindernissen.",
  "bewertung": 2,
  "welt": {
   "quelle": "tools/simulation/sh_robustheit_welt.py GrundrissWelt über raumfahrt_sim.RaumfahrtWelt (Wände 12 cm aus grundriss.wand_m, Türöffnungen, raumhohe Möbel, zwei schräge Möbel als Treppe aus 3-cm-Scheiben)",
@@ -34,13 +34,13 @@
      -3.72,
      -0.12,
      -0.9,
-     2.7
+     2.4
     ],
     "Ost": [
      2.52,
      5.52,
      -0.3,
-     3.3
+     2.4
     ],
     "Nord": [
      -0.6,
@@ -49,8 +49,8 @@
      5.82
     ],
     "Sued": [
-     -0.3,
-     2.1,
+     0.0,
+     2.4,
      -2.82,
      -0.12
     ]
@@ -103,8 +103,8 @@
     [
      -2.0,
      -0.12,
-     2.25,
-     2.7
+     1.95,
+     2.4
     ],
     [
      -2.6,
@@ -116,13 +116,13 @@
      4.9,
      5.52,
      1.2,
-     3.3
+     2.4
     ],
     [
      2.52,
      3.4,
-     2.85,
-     3.3
+     1.95,
+     2.4
     ],
     [
      -0.6,
@@ -137,14 +137,14 @@
      5.0
     ],
     [
-     -0.3,
-     0.3,
+     0.0,
+     0.6,
      -2.82,
      -1.9
     ],
     [
-     1.5,
-     2.1,
+     1.8,
+     2.4,
      -1.2,
      -0.12
     ]
@@ -185,7 +185,7 @@
     1.5708
    ],
    "Sued": [
-    0.9,
+    1.2,
     -1.5,
     -1.5708
    ],
@@ -291,7 +291,7 @@
    "id": "g2_sued_west",
    "beschreibung": "Grundlinie je Tür: Start in Süd, Fahrziel in West durch die 0,69-m-Tür, die Diele und die 0,90-m-Tür. Nur festgehalten (Entwurf 7.3 N2, Regel E1).",
    "start": [
-    0.25,
+    0.55,
     -1.07,
     1.0472
    ],
