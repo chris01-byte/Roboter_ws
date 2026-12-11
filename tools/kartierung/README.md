@@ -1064,59 +1064,94 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Weg“ (11.12.2026, nach K-6j):** Fragen der Fahrt K-6j, in der Amadeus an
   der Küchentür stehen blieb und danach von Hand versetzt wurde. Alles aus
   den schon aufgezeichneten Themen; eine alte Aufzeichnung lässt sich damit
-  neu auswerten (ohne Start, ohne Fahrt).
+  neu auswerten (ohne Start, ohne Fahrt). Ein Fehler in einem Teil der
+  Auswertung 4 kostet nicht den Bericht: Der Teil fehlt dann, am Ende steht
+  „FEHLER in der Auswertung 4 …“ mit dem Grund.
   - **Laserpunkte zur gepolsterten Kontur** (je Fahrt): Abstand der
     nächsten Laserpunkte zur Kontur der lokalen Kostenkarte (0,46 × 0,50 m
     mit Polster, `KONTUR_RECHTECK`), links und rechts getrennt, mit dem Ort
-    (Seite, Vorderecke, vorn, Heckecke, hinten) und wie weit vor der Achse;
-    dazu Punkte in der Kontur, im Saum bis 5 cm (eine Zelle der lokalen
-    Kostenkarte: dort kann der Regler „collision ahead“ melden) und im
-    Haltebereich StopVorne (hält ab 4). „Am Ende“ ist der letzte Scan der
-    Fahrt, die Zählwerte das Höchste der letzten Sekunde. „Engster
-    Durchgang“ ist der Scan mit der kleinsten Summe der seitlichen Abstände
-    neben dem Aufbau (nur wenn beide unter 30 cm liegen); die lichte Breite
-    gilt quer zu Amadeus, steht er schräg, erscheint die Tür schmaler
-    (Breite × Kosinus der Schräglage). Gerechnet wird nur aus dem Scan und
-    der festen Lage des Lasers am Roboter, ohne Karte und ohne
-    Lokalisierung; die lokale Kostenkarte selbst ist nicht aufgezeichnet.
-  - **Wandtrefferquote** (je Fahrt, je Pause, gesamt): Anteil der
-    Laserpunkte (alle Reichweiten), die mit der Lage aus `map → odom →
-    base_link` höchstens 15 cm von einer belegten Kartenzelle liegen, also
-    dasselbe Maß wie beim Vollscan-Abgleich (`global_scan_matcher`).
-    Median, 5-%-Wert und das schlechteste Mittel über 2 s. Daraus kommen die
-    Grenzwerte für eine laufende Prüfung der Lage (in K-6j: gute Fahrten
-    gegen die Zeit nach dem Versetzen).
+    (Seite, Vorderecke, vorn, Heckecke, hinten) und wie weit vor oder
+    hinter der Achse; dazu Punkte in der Kontur, im Saum bis 5 cm (eine
+    Zelle der lokalen Kostenkarte) und im Haltebereich StopVorne (hält ab
+    4). „Am Ende“ ist der letzte Scan der Fahrt, die Zählwerte das Höchste
+    der letzten Sekunde. Der Saum gilt für die Lage im Stand; der Regler
+    prüft auch die bis zu 1 s vorausgerechnete Lage, „im Saum 0“ schließt
+    „collision ahead“ also nicht aus. „Engster Durchgang“ ist der Scan mit
+    der kleinsten Summe der seitlichen Abstände neben dem Aufbau (nur wenn
+    beide unter 30 cm liegen). Die lichte Breite gilt quer zu Amadeus:
+    Steht er schräg, erscheint die Tür schmaler, etwa um Breite × (1 −
+    Kosinus) plus Wanddicke × Sinus der Schräglage (links zählt die vordere,
+    rechts die hintere Kante der Laibung); aus der Breite allein lässt sich
+    die Schräglage darum nicht zurückrechnen. Gerechnet wird nur aus dem
+    Scan (bis 2,5 m) und der festen Lage des Lasers am Roboter, ohne Karte
+    und ohne Lokalisierung; die lokale Kostenkarte selbst ist nicht
+    aufgezeichnet.
+  - **Wandtrefferquote** (je Fahrt, je Pause, gesamt): Anteil aller
+    gültigen Laserpunkte (alle Reichweiten), die mit der Lage aus `map →
+    odom → base_link` höchstens 15 cm von einer belegten Kartenzelle
+    liegen; Punkte außerhalb der Karte zählen als Fehltreffer. Das ist das
+    Maß des Vollscan-Abgleichs (`global_scan_matcher.MapScorer.score`,
+    dort mit 720 statt allen Strahlen). Median, 5-%-Wert, das schlechteste
+    Mittel über 2 s und wie lange dieses Mittel unter 85 % lag (die Grenze
+    des Starts), mit dem Zeitpunkt des ersten Unterschreitens. **Die Quote
+    trennt eine falsche Lage nicht von Neuem im Blick:** Steht etwas
+    Großes vor dem Laser, das nicht in der Karte ist, fällt sie auch bei
+    richtiger Lage (Simulation mit versperrtem Weg: 47 %).
   - **Zwischen den Fahrten:** je Pause ab 2 s Weg und Drehung laut
     Odometrie und die Zahl der Fahrbefehle ≠ 0 auf `/cmd_vel` (die erste
-    halbe Sekunde und die letzten 0,2 s zählen nicht). Mehr als 2 cm oder
-    5° ohne Befehl: „BEWEGT OHNE BEFEHL“ (von Hand gedreht; reines
-    Verschieben sieht die Odometrie nicht).
-  - **Log je Fahrt:** „collision ahead“, „Controller patience exceeded“,
+    halbe Sekunde und die letzten 0,2 s zählen nicht). „Ohne Fahrbefehl“
+    zählt nur Abtastwerte über dem Totband (0,005 m/s, 0,01 rad/s; Rauschen
+    und Restfehler des Kreisels summieren sich sonst über Minuten), in deren
+    Nähe (± 0,5 s) kein Fahrbefehl ≠ 0 lag. Mehr als 2 cm oder 5°: „BEWEGT
+    OHNE BEFEHL“ (von Hand gedreht; reines Verschieben mit stehenden Rädern
+    sieht die Odometrie nicht). Ohne aufgezeichnetes `/cmd_vel` (vor K-6i)
+    steht „Fahrbefehle nicht aufgezeichnet“, ohne Urteil.
+  - **Log je Fahrt:** Zeilen „collision ahead“ (der Regler schreibt 20 je
+    Sekunde, es sind keine Ereignisse), „Controller patience exceeded“,
     „kein Weg“ des Planers, NavFn „legal potential“ und die Halte des
-    Kollisionsmonitors (INFO-Zeile „Robot to stop due to …“), dazu alle
-    Zeilen des Wächters (`localization_guard`: „Lokalisierung GESPERRT: …“
-    mit Gründen und Grenzen; Zahlenpaare in Klammern werden ersetzt).
+    Kollisionsmonitors (INFO-Zeile „Robot to stop due to …“). Jede Zeile
+    zählt in genau einem Abschnitt: Eine Fahrt reicht bis 0,5 s nach ihrem
+    Ende (oder bis zum Start der nächsten), die Pause von dort bis zum
+    nächsten Start. Dazu alle Zeilen des Wächters (`localization_guard`);
+    Zahlen bleiben dort nur stehen, wenn direkt eine Einheit folgt, alles
+    andere wird ersetzt (könnte eine Lage sein).
   - **Kein Weg gegen das Kostenkartenbild:** Zu jeder Warnung „failed to
     generate a valid path to (x, y)“ (Humble; unter Jazzy „failed to plan
     from … to (x, y)“; das Ziel bleibt intern) das letzte Bild der globalen
     Kostenkarte davor und das erste danach (je höchstens 1,5 s entfernt; sie
     kommt nur mit 1 Hz, „verbunden“ gilt darum nur, wenn beide Bilder offen
-    waren): Sind Amadeus
-    und das Ziel (Toleranz 0,3 m) über freie Zellen (Kosten unter 99, nicht
-    unbekannt, vier Nachbarn) verbunden? „verbunden“ heißt: Die Kostenkarte
-    war offen, der Planer scheiterte trotzdem. Sonst „getrennt“, „Start
-    gesperrt“ oder „Ziel gesperrt“, und dasselbe für die gespeicherte Karte
-    allein (gepolstert mit 0,28 m, unbekannt gesperrt). War die Karte
-    allein offen, sperrten Lasermarken: Abstand des Rands der Sperre zu
-    Amadeus und Abstand der Marken dort zur Karte. Braucht scipy.
-  - **Vollscan-Suche am Ende jeder Pause:** dieselbe globale Suche wie beim
-    Start (`robot_navigation.global_scan_matcher`, Grenzen des Wächters
-    0,85 / 85 % / 1,15) auf einem aufgezeichneten Scan im Stand: eindeutig
-    oder nicht, und wie weit der Treffer neben der Lage liegt, die Amadeus
-    auf der Karte hatte. Nach einem Versetzen von Hand ist das der Versatz;
-    es zeigt auch, ob eine neue Suche ihn an dieser Stelle gefunden hätte.
-    Die gefundene Lage selbst wird nicht ausgegeben. Braucht die geladene
-    Umgebung des Releases; `--ohne-vollscan` lässt es weg.
+    waren). Gerechnet wird wie NavFn unter Humble: Zellen gerundet (nicht
+    abgeschnitten), die Zelle von Amadeus freigesetzt, Ausbreitung ab ihren
+    vier Nachbarn über freie Zellen (Kosten unter 99, nicht unbekannt), das
+    Ziel als Quadrat ± 0,3 m. „verbunden“ heißt: Die Kostenkarte war offen,
+    der Planer scheiterte trotzdem. Sonst „getrennt“, „Start gesperrt“ oder
+    „Ziel gesperrt“, und dasselbe für die gespeicherte Karte allein
+    (gepolstert wie die Kostenkarte bis zum Inkreis 0,275 m des 16-Ecks,
+    unbekannt gesperrt). War die Karte allein offen, sperrten Lasermarken.
+    Gesucht wird dann die **trennende** Sperre: Stücke aus Zellen, die laut
+    Karte frei und im Bild gesperrt sind und sowohl an den Bereich von
+    Amadeus als auch an einen anderen freien Bereich grenzen (ein Streifen
+    vor einer Wand, die der Laser eine Zelle versetzt sieht, zählt nicht).
+    Ausgegeben werden ihr Abstand zu Amadeus und der Abstand der tödlichen
+    Zellen dort zur Karte (Median und die weiteste: Marken an bekannten
+    Wänden liegen bis etwa 6 cm daneben, ein frei stehendes Hindernis
+    weiter). **Gegenprobe ohne Bild:** NavFn schreibt „legal potential“
+    genau dann, wenn es das Ziel erreicht hat und nur die Wegbildung
+    scheiterte; die Zeile wird je „kein Weg“ gepaart (bis 0,5 s davor).
+    Braucht scipy.
+  - **Vollscan-Suche am Ende jeder Pause:** die globale Suche des Starts
+    (`robot_navigation.global_scan_matcher`) auf zwei aufgezeichneten Scans
+    im Stand, 2 s auseinander. „Eindeutig“ wie beim Start: jeder Scan hält
+    die Grenzen (0,85 / 85 % / 1,15), und beide liefern dieselbe Lage
+    (0,20 m, 8°); die Bestätigung durch AMCL, die der Start danach noch
+    verlangt, fehlt hier. Bei „eindeutig“ ist der Abstand des Treffers zur
+    Lage auf der Karte der Versatz; bei „NICHT eindeutig“ steht nur „bester
+    Kandidat … nicht als Versatz lesbar“. Dazu der Freiraum der Karte an
+    der Lage: Unter 40 cm lässt die Suche diese Stelle gar nicht zu (in
+    einer Tür oder dicht an einer Wand findet sie Amadeus auch ohne
+    Versetzen nicht). Die gefundene Lage selbst wird nicht ausgegeben.
+    Braucht die geladene Umgebung des Releases; `--ohne-vollscan` lässt es
+    weg.
 - **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
   zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
   heißen gleich; welches scheiterte, zeigt der nächste Knoten

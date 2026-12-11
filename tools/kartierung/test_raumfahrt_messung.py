@@ -792,6 +792,7 @@ class DurchlaufTest(unittest.TestCase):
     VERSETZT = None                   # (ab s, dx, dy): wahre Lage ab dann versetzt, Odometrie nicht
     HAND = None                       # (von s, bis s, w): der Kreisel sieht Drehung ohne Befehl
     ZUSATZ_LOG = ()                   # (s, Stufe, Knoten, Text) zusätzlich in /rosout
+    STRAHLEN = 360                    # je Scan (die Vollscan-Suche verlangt 400 gültige Punkte)
 
     @classmethod
     def setUpClass(cls):
@@ -830,7 +831,8 @@ class DurchlaufTest(unittest.TestCase):
         return 0.1, 0.0
 
     @classmethod
-    def strahlen(cls, welt, lage, n=360):
+    def strahlen(cls, welt, lage, n=None):
+        n = n or cls.STRAHLEN
         a = np.linspace(-math.pi, math.pi, n, endpoint=False)
         r = np.full(n, np.inf)
         rr = np.arange(0.05, 2.6, 0.01)
@@ -948,7 +950,7 @@ class DurchlaufTest(unittest.TestCase):
             s.angle_min, s.angle_increment = float(a[0]), float(a[1] - a[0])
             s.angle_max = float(a[-1])
             s.range_min, s.range_max = 0.05, 25.0
-            s.scan_time, s.time_increment = 0.1, 0.1 / 360
+            s.scan_time, s.time_increment = 0.1, 0.1 / cls.STRAHLEN
             s.ranges = [float(v) for v in r]
             dazu('/scan_normiert', s, t_echt + 0.02)
         # Baum: Fahrt 10,0 .. 29,0; Neuplanungen bei 12,0 und 16,0
@@ -1095,13 +1097,16 @@ class DurchlaufTest(unittest.TestCase):
         self.assertEqual(f['kein_weg'], [])
         p = self.e['pausen'][0]
         self.assertEqual((p['name'], p['befehle']), ('vor Fahrt 1', 0))
+        self.assertEqual(self.e['fehler_auswertung_4'], [])
+        self.assertNotIn('FEHLER in der Auswertung 4', self.text)
         self.assertNotIn('BEWEGT OHNE BEFEHL', self.text)
         self.assertEqual(self.e['waechter'], [])
         self.assertIn('Wächter (localization_guard) im Log: 0 Zeile(n)', self.text)
-        v = p['vollscan']
-        if not v.get('fehlt'):                            # Treffer an der Lage auf der Karte
-            self.assertLess(v['abstand_m'], 0.10)
-            self.assertGreater(v['treffer'], 0.9)
+        # 360 Strahlen: zu wenige gültige Punkte für die Suche des Starts (400)
+        self.assertRegex(p['vollscan'].get('fehlt', ''), r'^(nur \d+ Scanpunkte|robot_navigation)')
+        self.assertEqual(p['ohne_befehl']['drehung_grad'], 0.0)
+        self.assertEqual(f['treffer']['unter_s'], 0.0)
+        self.assertIsNone(f['treffer']['erst_nach_s'])
 
     def test_warnungen_ohne_zahlen(self):
         w = self.e['warnungen']
@@ -1248,6 +1253,29 @@ class StandTest(unittest.TestCase):
         self.assertAlmostEqual(k['abstand_m'], 0.03)
         self.assertAlmostEqual(k['nach_s'], 9.5, delta=0.01)
 
+    def test_punkte_nur_auf_einer_seite(self):
+        # links kein Punkt in Reichweite (nan): kein Absturz, die andere Seite zählt
+        for nur in ('rechts', 'links'):
+            zeilen = []
+            for k in range(20):
+                nah = (0.5 - 0.02 * k, 0, 0.10)
+                leer = (math.nan, -1, math.nan)
+                zeilen.append((200.0 + 0.1 * k,) + (leer + nah if nur == 'rechts' else nah + leer)
+                              + (math.nan, math.nan, math.nan, 0, 0, 0))
+            s = rm.stand_auswerten(rm.stand_feld(zeilen), 200.0, 202.0)
+            self.assertEqual(s['kleinster']['seite'], nur)
+            self.assertAlmostEqual(s['kleinster']['abstand_m'], 0.12)
+            self.assertIsNone(s['ende']['links' if nur == 'rechts' else 'rechts'])
+            self.assertIn('kleinster Abstand ' + nur, rm.stand_zeilen({'stand': s})[1])
+
+    def test_fehler_kostet_nicht_den_bericht(self):
+        rm.FEHLER_AUSWERTUNG_4.clear()
+        self.assertIsNone(rm._sicher(rm.stand_auswerten, {'t': [1.0, 2.0]}, 0.0, 5.0))   # Spalten fehlen
+        self.assertEqual(rm.FEHLER_AUSWERTUNG_4[0][0], 'stand_auswerten')
+        text = '\n'.join(rm.pausen_zeilen({'fehler_auswertung_4': rm.FEHLER_AUSWERTUNG_4}))
+        self.assertIn('FEHLER in der Auswertung 4 (1 Teil(e) nicht berechnet)', text)
+        rm.FEHLER_AUSWERTUNG_4.clear()
+
     def test_text_und_ohne_daten(self):
         z = rm.stand_zeilen({'stand': self.s})
         self.assertIn('am Ende links 3 cm (Vorderecke, 30 cm vor der Achse)', z[0])
@@ -1270,6 +1298,48 @@ class TrefferTest(unittest.TestCase):
         self.assertAlmostEqual(alles['p05'], 0.55)
         self.assertIsNone(rm.treffer_auswerten(t, q, 0.0, 0.3))    # zu wenige Scans
         self.assertIn('schlechteste 2 s 55 %', rm.treffer_text(alles))
+        # unter der Grenze des Starts (85 %): ab 10 s, sobald das 2-s-Mittel fällt
+        self.assertEqual(gut['unter_s'], 0.0)
+        self.assertIsNone(gut['erst_nach_s'])
+        self.assertAlmostEqual(alles['unter_s'], 9.4, delta=0.3)
+        self.assertAlmostEqual(alles['erst_nach_s'], 10.5, delta=0.4)
+        self.assertIn('unter 85 % (Grenze des Starts) im 2-s-Mittel 9,', rm.treffer_text(alles))
+        self.assertIn('zuerst nach 1', rm.treffer_text(alles))
+
+    def test_punkte_ausserhalb_der_karte_sind_fehltreffer(self):
+        karte = gitter(100, 100)
+        karte.feld[:, 50] = 100                           # Wand bei x = 1,5 m
+        ab = rm.KartenAbstand(karte)
+        an_der_wand = np.stack([np.full(20, 1.45), np.linspace(0.5, 2.5, 20)], 1)
+        draussen = np.stack([np.full(20, 5.0), np.linspace(0.5, 2.5, 20)], 1)
+        self.assertEqual(rm.wandtreffer(an_der_wand, ab), 1.0)
+        self.assertEqual(rm.wandtreffer(np.vstack([an_der_wand, draussen]), ab), 0.5)
+        self.assertIsNone(rm.wandtreffer(an_der_wand[:5], ab))
+
+
+class OhneBefehlTest(unittest.TestCase):
+    """Bewegung ohne Fahrbefehl: Rauschen des Kreisels zählt nicht, eine Drehung
+    von Hand zählt auch dann, wenn irgendwo anders in der Pause ein Befehl lag."""
+
+    def test_rauschen_ueber_zehn_minuten_ist_keine_bewegung(self):
+        t = np.arange(0.0, 600.0, 1 / 30)
+        w = np.full(len(t), 0.0005) * np.sign(np.sin(t))          # Restfehler unter dem Totband
+        o = rm.bewegung_ohne_befehl(t, np.zeros(len(t)), w, [], 0.0, 600.0)
+        self.assertEqual((o['weg_m'], o['drehung_grad'], o['dauer_s']), (0.0, 0.0, 0.0))
+        # die einfache Summe wächst dagegen über die Meldegrenze
+        self.assertGreater(rm.bewegung(t, np.zeros(len(t)), w)['drehung_grad'], 5.0)
+
+    def test_handdrehung_trotz_befehl_an_anderer_stelle(self):
+        t = np.arange(0.0, 60.0, 1 / 30)
+        w = np.where((t >= 40.0) & (t < 42.0), 0.4, 0.0)          # von Hand: 46° bei 40 s
+        w = np.where((t >= 10.0) & (t < 12.0), 0.2, w)            # befohlen bei 10 s
+        befehle = np.arange(9.8, 12.2, 0.05)
+        o = rm.bewegung_ohne_befehl(t, np.zeros(len(t)), w, befehle, 0.0, 60.0)
+        self.assertAlmostEqual(o['drehung_grad'], math.degrees(0.8), delta=1.5)
+        self.assertAlmostEqual(o['dauer_s'], 2.0, delta=0.1)
+        nur_befohlen = rm.bewegung_ohne_befehl(t, np.zeros(len(t)), w, befehle, 0.0, 30.0)
+        self.assertEqual(nur_befohlen['drehung_grad'], 0.0)
+        self.assertIsNone(rm.bewegung_ohne_befehl(t[:1], [0.0], [0.0], [], 0.0, 1.0))
 
 
 class KeinWegTest(unittest.TestCase):
@@ -1282,12 +1352,22 @@ class KeinWegTest(unittest.TestCase):
         self.karte.feld[:, 49:52] = 100                  # Wand, drei Zellen dick
         self.karte.feld[39:61, 49:52] = 0                # Tür: 22 Zellen = 66 cm
 
-    def bild(self, marken=()):
+    def bild(self, marken=(), zusatz=None):
+        """(Abstände zur gespeicherten Karte, Kostenkartenbild wie Nav2): tödlich sind
+        die Karte, die Marken und ``zusatz``; gesperrt (99) alles bis zum Inkreis
+        des Planerradius um eine tödliche Zelle; unbekannt bleibt unbekannt."""
         ab = rm.KartenAbstand(self.karte)
+        toedlich = self.karte.feld >= 65
+        if zusatz is not None:
+            toedlich = toedlich | zusatz
         b = gitter(100, 100)
-        b.feld[:, :] = self.karte.feld
-        b.feld[(ab.feld <= rm.PLANER_RADIUS_M) & (self.karte.feld < 65) & (self.karte.feld >= 0)] = 99
-        polstern(b, marken)
+        for x, y in marken:
+            mx, my, _ = b.zellen([(x, y)])
+            toedlich[my[0], mx[0]] = True
+        b.feld[:, :] = np.where(self.karte.feld < 0, -1, 0)
+        nah = rm.abstandsfeld(toedlich, 0.03) <= rm.PLANER_INKREIS_M
+        b.feld[nah & (b.feld >= 0)] = 99
+        b.feld[toedlich] = 100
         return ab, b
 
     def test_offen_also_scheiterte_der_planer(self):
@@ -1316,10 +1396,51 @@ class KeinWegTest(unittest.TestCase):
         self.assertEqual((befund['bild'], befund['karte']), ('Start gesperrt', 'verbunden'))
         self.assertLess(befund['sperre_m'], 0.10)
 
-    def test_ziel_in_der_wand(self):
+    def test_ziel_in_einem_block(self):
+        # NavFn probiert ein Quadrat ± 0,3 m um das Ziel; erst ein Block, der es
+        # samt Polsterung ganz deckt, sperrt das Ziel
+        self.karte.feld[5:35, 60:95] = 100
         ab, b = self.bild()
-        befund = rm.kein_weg_befund(b, ab, self.START, (1.515, 0.45))
+        befund = rm.kein_weg_befund(b, ab, self.START, (2.325, 0.6))
         self.assertEqual((befund['bild'], befund['karte']), ('Ziel gesperrt', 'Ziel gesperrt'))
+        # dicht neben dem Block reicht eine Ecke des Quadrats ins Freie: für NavFn erreichbar
+        self.assertEqual(rm.kein_weg_befund(b, ab, self.START, (2.325, 1.20))['bild'], 'verbunden')
+
+    def test_rasterung_wie_navfn(self):
+        g = gitter(100, 100)
+        self.assertEqual(rm._zelle_rund(g, (0.044, 0.044)), (1, 1))      # 1,47 Zellen: gerundet 1
+        self.assertEqual(rm._zelle_rund(g, (0.046, 0.076)), (2, 3))      # 1,53 und 2,53: aufgerundet
+        self.assertEqual(tuple(int(v[0]) for v in g.zellen([(0.046, 0.076)])[:2]), (1, 2))  # Kostenkarte
+        self.assertIsNone(rm._zelle_rund(g, (-0.1, 0.5)))
+        ziele = rm._zielzellen(g, (1.5, 1.5))
+        self.assertEqual(len(ziele), 21 * 21)                            # Quadrat, nicht Kreis
+        self.assertIn((40, 40), ziele)                                   # Ecke, 0,42 m vom Ziel
+        # Inkreis des 16-Ecks: eine Zelle 0,2766 m (Wurzel 85 Zellen) neben der Wand ist frei
+        self.assertLess(rm.PLANER_INKREIS_M, math.sqrt(85) * 0.03)
+        self.assertGreater(rm.PLANER_INKREIS_M, 0.2717)
+
+    def test_startzelle_gesperrt_aber_nachbar_frei(self):
+        # NavFn setzt die Zelle von Amadeus frei und beginnt bei ihren vier Nachbarn
+        ab, b = self.bild()
+        sx, sy = rm._zelle_rund(b, self.START[:2])
+        b.feld[sy, sx] = 99
+        self.assertEqual(rm.kein_weg_befund(b, ab, self.START, self.ZIEL)['bild'], 'verbunden')
+        b.feld[sy - 1:sy + 2, sx - 1:sx + 2] = 99                         # auch alle Nachbarn zu
+        self.assertEqual(rm.kein_weg_befund(b, ab, self.START, self.ZIEL)['bild'], 'Start gesperrt')
+
+    def test_versetzt_gesehene_wand_ist_nicht_die_sperre(self):
+        # Der Laser sieht die Wand links von Amadeus eine Zelle vor der Kartenwand
+        # (üblich bei 3 bis 5 cm Passung); die Sperre ist trotzdem die Marke in der Tür
+        self.karte.feld[:, 0:2] = 100                     # Wand am linken Rand
+        vor_der_wand = np.zeros((100, 100), dtype=bool)
+        vor_der_wand[:, 2] = True                         # eine Zelle vor der Kartenwand
+        ab, versetzt = self.bild(marken=[(1.60, 1.5)], zusatz=vor_der_wand)
+        # der Streifen vor der Wand ist laut Karte frei und im Bild gesperrt, 0,25 m von Amadeus
+        self.assertEqual(int(versetzt.feld[50, 11]), 99)
+        befund = rm.kein_weg_befund(versetzt, ab, self.START, self.ZIEL)
+        self.assertEqual((befund['bild'], befund['karte']), ('getrennt', 'verbunden'))
+        self.assertAlmostEqual(befund['sperre_m'], 0.72, delta=0.12)       # die Tür, nicht die Wand
+        self.assertAlmostEqual(befund['marken_karte_max_m'], 0.33, delta=0.06)
 
     def test_anderes_raster_und_zeile(self):
         ab, b = self.bild(marken=[(1.60, 1.5)])
@@ -1331,8 +1452,11 @@ class KeinWegTest(unittest.TestCase):
                                   + [{'bild': 'verbunden'}])
         self.assertIn('Kein Weg (3-mal)', zeile)
         self.assertIn('getrennt 2, verbunden 1', zeile)
-        self.assertIn('die gespeicherte Karte allein (gepolstert 0,28 m): verbunden 2', zeile)
-        self.assertIn('Rand der Sperre durch Lasermarken ab 0,', zeile)
+        self.assertIn('die gespeicherte Karte allein (gepolstert wie die Kostenkarte, Inkreis '
+                      '0,275 m): verbunden 2', zeile)
+        self.assertIn('trennende Sperre durch Lasermarken ab 0,', zeile)
+        self.assertIn('die weiteste 0,3', zeile)
+        self.assertIn('fand er kein Potential', zeile)
         self.assertIsNone(rm.kein_weg_zeile([]))
 
     def test_bild_davor_und_danach(self):
@@ -1365,6 +1489,26 @@ class LogTest(unittest.TestCase):
         self.assertEqual(rm.log_zaehlen(zeilen, 0.0, 5.0),
                          {'kollision': 2, 'geduld': 1, 'kein_weg': 2, 'navfn': 1, 'halt': 1})
         self.assertEqual(rm.log_zaehlen(zeilen, 8.0, 10.0)['kollision'], 1)
+        # halboffen: eine Zeile genau auf der Grenze gehört zum späteren Abschnitt
+        self.assertEqual(rm.log_zaehlen(zeilen, 0.0, 2.0)['kollision'], 1)
+        self.assertEqual(rm.log_zaehlen(zeilen, 2.0, 5.0)['kollision'], 1)
+
+    def test_vollscan_text(self):
+        v = {'scans': 2, 'einig': True, 'eindeutig': True, 'wertung': 0.93, 'treffer': 0.95,
+             'bestenabstand': 1.31, 'abstand_m': 0.54, 'winkel_grad': 2.0, 'freiraum_m': 0.80}
+        text = rm.vollscan_text(v)
+        self.assertIn('eindeutig (', text)
+        self.assertIn('zwei Scans einig', text)
+        self.assertIn('Treffer 54 cm und 2° neben der Lage auf der Karte', text)
+        self.assertNotIn('unter 40 cm', text)
+        schlecht = rm.vollscan_text(dict(v, eindeutig=False, einig=False, freiraum_m=0.12))
+        self.assertIn('NICHT eindeutig', schlecht)
+        self.assertIn('zwei Scans NICHT einig', schlecht)
+        self.assertIn('nicht als Versatz lesbar', schlecht)
+        self.assertIn('unter 40 cm: Die Suche lässt diese Stelle nicht zu', schlecht)
+        self.assertIn('nur ein Scan', rm.vollscan_text(dict(v, scans=1, einig=None)))
+        self.assertEqual(rm.vollscan_text(None), 'kein Scan im Stand')
+        self.assertEqual(rm.vollscan_text({'fehlt': 'abgeschaltet'}), 'nicht berechnet (abgeschaltet)')
 
     def test_waechter_text_ohne_lagen(self):
         text = rm.waechter_text('Lokalisierung GESPERRT: AMCL-Positionsstreuung 0.35 m > 0.30 m; '
@@ -1372,6 +1516,14 @@ class LogTest(unittest.TestCase):
         self.assertIn('0.35 m > 0.30 m', text)            # Grenzen bleiben lesbar
         self.assertIn('(#, #)', text)
         self.assertNotIn('1.20', text)
+        # jede Schreibweise einer Lage wird ersetzt, Werte mit Einheit bleiben
+        for roh in ('Treffer x=2.550 m, y=-2.400 m, yaw=31.0 Grad', 'Lage (2.55, 2.40, 0.31)',
+                    'Lage [2.55, 2.40]', 'Lage (2.55,2.40)', 'bei 2.55 2.40'):
+            sauber = rm.waechter_text(roh)
+            for zahl in ('2.55', '2.40', '2.550', '0.31', '31.0'):
+                self.assertNotIn(zahl, sauber, roh)
+        bleibt = rm.waechter_text('map->odom 0.25 m und 13.5 Grad in 3 s, 12 % der 40 Messpunkte')
+        self.assertEqual(bleibt, 'map->odom 0.25 m und 13.5 Grad in 3 s, 12 % der 40 Messpunkte')
 
 
 @unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
@@ -1384,6 +1536,7 @@ class VersetztTest(unittest.TestCase):
     def setUpClass(cls):
         class Bau(DurchlaufTest):
             VERSATZ = 0.0
+            STRAHLEN = 1080
             VERSETZT = (4.0, 0.45, 0.30)
             HAND = (4.0, 6.0, 0.4)
             ZUSATZ_LOG = (
@@ -1408,12 +1561,18 @@ class VersetztTest(unittest.TestCase):
         self.assertEqual(p['befehle'], 0)
         self.assertAlmostEqual(p['bewegung']['drehung_grad'], math.degrees(0.8), delta=3)
         self.assertAlmostEqual(p['bewegung']['weg_m'], 0.0, delta=0.01)
+        self.assertAlmostEqual(p['ohne_befehl']['drehung_grad'], math.degrees(0.8), delta=3)
+        self.assertAlmostEqual(p['ohne_befehl']['dauer_s'], 2.0, delta=0.2)
         self.assertIn('BEWEGT OHNE BEFEHL', self.text)
 
     def test_wandtrefferquote_bricht_ein(self):
-        self.assertLess(self.e['pausen'][0]['treffer']['schlechteste'], 0.5)
-        self.assertGreater(self.e['pausen'][0]['treffer']['median'], 0.0)
+        tr = self.e['pausen'][0]['treffer']
+        self.assertLess(tr['schlechteste'], 0.5)
+        self.assertGreater(tr['median'], 0.0)
         self.assertLess(self.e['fahrten'][0]['treffer']['median'], 0.5)
+        # unter der Grenze des Starts ab dem Versetzen bei 4 s (die Pause zählt ab 0,5 s)
+        self.assertAlmostEqual(tr['erst_nach_s'], 4.5, delta=1.2)
+        self.assertGreater(tr['unter_s'], 4.0)
 
     def test_waechter_und_log_der_fahrt(self):
         w = self.e['waechter']
@@ -1425,6 +1584,9 @@ class VersetztTest(unittest.TestCase):
         self.assertNotIn('3.60', self.text)
         self.assertEqual(self.e['fahrten'][0]['log'],
                          {'kollision': 1, 'geduld': 1, 'kein_weg': 1, 'navfn': 0, 'halt': 1})
+        # jede Zeile in genau einem Abschnitt: die Summe über Fahrten und Pausen stimmt
+        summe = sum(sum(x['log'].values()) for x in self.e['fahrten'] + self.e['pausen'])
+        self.assertEqual(summe, 4)
 
     def test_vollscan_suche_zeigt_den_versatz(self):
         v = self.e['pausen'][0]['vollscan']
@@ -1434,6 +1596,8 @@ class VersetztTest(unittest.TestCase):
         self.assertAlmostEqual(v['abstand_m'], math.hypot(0.45, 0.30), delta=0.10)
         self.assertLess(v['winkel_grad'], 6.0)
         self.assertGreater(v['treffer'], 0.85)
+        self.assertEqual((v['scans'], v['einig']), (2, True))      # wie beim Start: zwei Scans
+        self.assertGreater(v['freiraum_m'], 0.40)
         self.assertIn('Vollscan-Suche wie beim Start, am Ende der Pause:', self.text)
         self.assertNotIn('2.55', self.text)               # die gefundene Lage bleibt intern
 
@@ -1446,6 +1610,7 @@ class VersetztTest(unittest.TestCase):
         kw = self.e['fahrten'][0]['kein_weg']
         self.assertEqual(len(kw), 1)
         self.assertEqual(kw[0]['bild'], 'verbunden')      # um die Kiste herum ist frei
+        self.assertFalse(kw[0]['navfn'])                  # keine NavFn-Fehlerzeile dazu
         self.assertIn('Kein Weg (1-mal) gegen das Kostenkartenbild des Augenblicks: verbunden 1',
                       self.text)
 
