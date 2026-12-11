@@ -139,9 +139,17 @@ def test_status_der_suche_wie_heute_exhausted_nur_mit_schalter():
                 assert neu == alt          # bytegleich bis auf die Wanduhr
                 continue
             neu = dict(neu)
-            erschoepft.append(neu.pop('exhausted'))
+            erschoepft.append((neu['state'], neu['attempt'], neu.pop('exhausted')))
             assert neu == alt, heute['schritt']
-    assert True in erschoepft and False in erschoepft
+    assert {wert for _, _, wert in erschoepft} == {True, False}
+    # Befund 2 der Gegenpruefung: erst das Ergebnis des letzten Versuchs
+    # erschoepft den Auftrag; solange er rechnet ('searching', auch beim
+    # letzten Versuch), nie.
+    letzter = 5                                   # maximum_attempts_per_reset
+    assert ('searching', letzter, False) in erschoepft
+    assert ('searching', letzter, True) not in erschoepft
+    assert not any(zustand == 'searching' and wert for zustand, _, wert in erschoepft)
+    assert ('rejected', letzter, True) in erschoepft
     # Ohne Schalter erscheint das Feld nie (Commit-1-Referenz).
     assert not any(
         'exhausted' in payload for schritt in soll for payload in schritt['status'])

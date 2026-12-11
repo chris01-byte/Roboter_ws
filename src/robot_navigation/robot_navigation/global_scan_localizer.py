@@ -523,10 +523,13 @@ class GlobalScanLocalizer(Node):
                     'score_ratio': self._latest_result.score_ratio,
                 })
             if self._continuous_pose_check:
-                # Versuche dieses Auftrags ohne eindeutigen Treffer verbraucht.
+                # Versuche dieses Auftrags ohne eindeutigen Treffer verbraucht,
+                # und zwar erst mit dem Ergebnis des letzten Versuchs: Waehrend
+                # er rechnet ('searching'), kann er noch angenommen werden.
                 payload['exhausted'] = (
                     self._target is not None
-                    and self._attempts >= self._maximum_attempts)
+                    and self._attempts >= self._maximum_attempts
+                    and self._state != 'searching')
         payload['time'] = time.time()
         self._status_publisher.publish(
             String(data=json.dumps(payload, ensure_ascii=False)))
