@@ -34,7 +34,7 @@ liest sie aus der vorhandenen Aufzeichnung, nur mit Zahlen:
 | | |
 |---|---|
 | Plan | [KONZEPT.md](KONZEPT.md) Stufe K-6 (Abschnitt 2.22) |
-| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` gleich `09c93b5` (Stand von K-6j); Aufzeichnung `$SH_PR/k6j/aufz/` aus K-6j (mit `k6j.env`, Release `k6j-20261211_1436`) |
+| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; die Auswertung (`raumfahrt_messung.py` und ihr Test) unverändert seit `c8c0385`; Aufzeichnung `$SH_PR/k6j/aufz/` aus K-6j (mit `k6j.env`, Release `k6j-20261211_1436`). Der Branch kann darüber hinaus schon Commits für die nächsten Pakete enthalten (auch unter `src/` und `tools/simulation/`); sie werden in K-6k weder gebaut noch gestartet und ändern am Jetson nichts, solange niemand baut |
 | Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6k.md` mit der ganzen neuen Auswertung |
 | Nicht-Ziele | kein Start, kein Build, keine Fahrt, kein ROS-Knoten am Roboter; die Aufzeichnung nicht öffnen, kopieren, anzeigen, ändern oder löschen (nur `auswerten`); keine Änderung an Code, Parametern, `k6j.env`, Release oder den Dateien aus K-6j (die alte `messung.txt` bleibt) |
 | Rückfall | Neu am Jetson nur `$SH_PR/k6j/messung4*` und der Bericht; löschen genügt |
@@ -70,14 +70,18 @@ Erwartet: „Keine Amadeus-Knoten aktiv.“ (exit=0), beide Pfade vorhanden,
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2 && git status --short && git pull --ff-only && git rev-parse HEAD
 head -n 1 docs/handkartierung/AUFTRAG.md
-echo "src seit K-6j: $(git diff --stat 09c93b5 HEAD -- src/ | wc -l) Zeilen"
-git diff --stat 09c93b5 HEAD -- tools/ | tail -n 4
+grep -c 'Stand der Auswertung raumfahrt_messung 4' tools/kartierung/raumfahrt_messung.py
+echo "Auswertung seit c8c0385: $(git diff --stat c8c0385 HEAD -- tools/kartierung/raumfahrt_messung.py tools/kartierung/test_raumfahrt_messung.py | wc -l) Zeilen"
 ```
 
 Erwartet: `git status` leer, `pull` ohne Fehler, die Überschrift dieses
-Auftrags, „src seit K-6j: 0 Zeilen“ und unter `tools/` genau
-`tools/kartierung/README.md`, `raumfahrt_messung.py`,
-`test_raumfahrt_messung.py`. Sonst: berichten, Ende.
+Auftrags, eine Zahl ab `1` und „Auswertung seit c8c0385: 0 Zeilen“.
+Sonst: berichten, Ende.
+
+Der Branch kann seit diesem Auftrag weitere Commits enthalten (Simulation
+und die nächsten Pakete, auch unter `src/`). Das ist für K-6k ohne Belang:
+Dieser Auftrag baut nichts und startet nichts; am Jetson läuft weiter der
+Build von K-6j, und die Auswertung rechnet mit `k6j.env`. **Nicht bauen.**
 
 ## Schritt 2 – Tests
 
