@@ -713,6 +713,46 @@ def test_einzelne_widerlegte_probe_sperrt_ohne_freigabe_nur_vorlaeufig():
     assert halten.probe('confirmed') == (True, None, 'confirmed')
 
 
+def test_verlust_entsteht_in_update_auch_ohne_release_dazwischen():
+    # Befund 3 der Gegenpruefung: refuted, refuted, confirmed, confirmed
+    # ohne release() dazwischen gab frueher wieder frei.
+    hold = PoseCheckHold()
+    for nummer, urteil in enumerate(
+            ('refuted', 'refuted', 'confirmed', 'confirmed'), start=1):
+        hold.update(probe(urteil, nummer), now=100.0 + 0.5 * nummer,
+                    odom_path_m=0.0)
+        if nummer == 2:
+            assert hold.lost and hold.lost_kind == 'refuted'
+    assert hold.release(
+        now=102.0, odom_path_m=0.0, previously_ready=False,
+        timeout_s=POSE_CHECK_TIMEOUT_S,
+        bridge_distance_m=POSE_CHECK_BRIDGE_DISTANCE_M,
+        refuted_count=POSE_CHECK_REFUTED_COUNT,
+        confirm_count=POSE_CHECK_CONFIRM_COUNT) == (
+        False, 'Laser passt nicht mehr zur Karte: Standort verloren', 'refuted')
+    assert hold.lost
+    # Eine einzelne widerlegte Probe setzt nichts; die Zahl kommt aus dem
+    # Konstruktor und reset() behaelt sie.
+    drei = PoseCheckHold(refuted_count=3)
+    for nummer in (1, 2):
+        drei.update(probe('refuted', nummer), now=float(nummer), odom_path_m=0.0)
+    assert not drei.lost
+    drei.update(probe('refuted', 3), now=3.0, odom_path_m=0.0)
+    assert drei.lost
+    drei.reset()
+    assert drei.refuted_count == 3 and not drei.lost
+
+
+def test_zahl_der_widerlegungen_aus_dem_konstruktor_gilt_auch_in_release():
+    for falsch in (0, True, 1.5, None):
+        with pytest.raises(ValueError):
+            PoseCheckHold(refuted_count=falsch)
+    with pytest.raises(ValueError):
+        PoseCheckHold().release(
+            now=1.0, odom_path_m=0.0, previously_ready=False, timeout_s=2.0,
+            bridge_distance_m=0.3, refuted_count=3, confirm_count=2)
+
+
 def test_dieselbe_probe_zaehlt_nicht_doppelt():
     hold = PoseCheckHold()
     sample = probe('refuted', 1)

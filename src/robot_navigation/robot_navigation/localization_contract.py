@@ -472,6 +472,7 @@ POSE_CHECK_VERDICTS = ('confirmed', 'supported', 'occluded', 'refuted')
 POSE_CHECK_KINDS = (
     'confirmed', 'supported', 'refuted', 'unconfirmed', 'stale', 'occluded',
     'unchecked')
+_REFUTED_LOSS_REASON = "Laser passt nicht mehr zur Karte: Standort verloren"
 # Weg je Urteil, wie pose_check.check_pose ihn setzt.
 _POSE_CHECK_PATHS = {
     'confirmed': ('direct', 'window'),
@@ -718,7 +719,9 @@ class PoseCheckHold:
     """Halteregel der Freigabe aus der laufenden Lagepruefung (Entwurf 2.4).
 
     ``update`` je Probe, ``release`` je Takt und direkt nach jeder Probe.
-    Aus ``lost`` fuehrt nur ``reset()`` (neuer Suchauftrag, Kartenwechsel,
+    ``refuted_count`` Proben ``refuted`` in Folge setzen ``lost`` schon in
+    ``update``, ob ``release`` dazwischen gerufen wird oder nicht. Aus
+    ``lost`` fuehrt nur ``reset()`` (neuer Suchauftrag, Kartenwechsel,
     Neustart); Proben ``confirmed`` aendern daran nichts. Aus "veraltet" und
     "nicht pruefbar" fuehren zwei Proben ``confirmed`` in Folge heraus.
     Strahlen, die im kartierten Freiraum an etwas Neuem enden, wertet schon
@@ -726,6 +729,9 @@ class PoseCheckHold:
     ``occluded`` hier nie zum Verlust und ``supported`` nur nach mehr als
     der Toleranz des Starts gefahrenem Weg.
     """
+    # Zwei uebereinstimmende Scans wie beim Start; Wert des Konstruktors,
+    # damit schon ``update`` den Verlust setzt.
+    refuted_count: int = POSE_CHECK_REFUTED_COUNT
     lost: bool = False
     lost_kind: Optional[str] = None
     lost_reason: Optional[str] = None
@@ -738,6 +744,10 @@ class PoseCheckHold:
     refuted_run: int = 0
     confirmed_run: int = 0
     _last_key: Optional[tuple] = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        self.refuted_count = _check_count(
+            self.refuted_count, "Zahl der Widerlegungen")
 
     def reset(self) -> None:
         """Nur bei neuem Suchauftrag, Kartenwechsel oder Neustart."""
@@ -787,6 +797,11 @@ class PoseCheckHold:
             self.refuted_run = 0
         elif sample.verdict == "refuted":
             self.refuted_run += 1
+            if self.refuted_run >= self.refuted_count and not self.lost:
+                # Hier und nicht erst in release(): Folgen zwei Proben
+                # confirmed, bevor release() gerufen wird, gaeben sie sonst
+                # wieder frei (Befund 3 der Gegenpruefung).
+                self._set_lost("refuted", _REFUTED_LOSS_REASON)
         # occluded: zaehlt nicht und setzt die Folge "refuted" nicht zurueck
 
     def distance_since_confirmed(
@@ -815,12 +830,14 @@ class PoseCheckHold:
         bridge_distance_m = _check_positive(
             bridge_distance_m, "Bruecke der Lagepruefung")
         refuted_count = _check_count(refuted_count, "Zahl der Widerlegungen")
+        if refuted_count != self.refuted_count:
+            raise ValueError(
+                "Zahl der Widerlegungen muss der des Konstruktors gleichen")
         confirm_count = _check_count(confirm_count, "Zahl der Bestaetigungen")
         if self.lost:
             return False, self.lost_reason, self.lost_kind
         if self.refuted_run >= refuted_count:
-            return self._set_lost(
-                "refuted", "Laser passt nicht mehr zur Karte: Standort verloren")
+            return self._set_lost("refuted", _REFUTED_LOSS_REASON)
         latest = self.latest
         fresh = (
             latest is not None
