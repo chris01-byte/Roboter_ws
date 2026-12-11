@@ -1,5 +1,41 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (spät nachts): Simulation umgebaut, Wiederfinden bis
+„beobachten“ gebaut – beide auf dem Arbeitszweig, alles mit Vorgabe aus;
+kein Auftrag am Roboter.**
+- **Wiederfinden, Stufe beobachten** (`1d07caf..4cdbf67`, 16 Commits): Die
+  laufende Lageprüfung (`pose_check`) rechnet im Lokalisierer mit und
+  meldet nur; niemand handelt danach. Startargument `wiederfinden` (aus,
+  beobachten; die übrigen Stufen lehnt der Start ab), Prüfwerkzeug und
+  Messwerkzeug (Offline-Nachrechnung über eine Aufzeichnung, die sechs
+  Schwächen aus K-6k behoben, Stand „raumfahrt_messung 5“). Die
+  Gegenprüfung fand sieben Fehler, alle behoben; der wichtigste: Menschen
+  dicht um Amadeus ließen die richtige Lage als widerlegt gelten, jetzt
+  „nicht prüfbar“ (nachgerechnet an erfundenen Grundrissen: zweimal
+  widerlegt an der richtigen Lage von bis zu 60 % auf 0 %).
+- **Simulation S1–S6** (15 Commits): getrennte Odometrie (Versetzen von
+  Hand), mehrere Aufträge und Ereignisse, Produktschalter mit Nachweis,
+  Befehlskette, Abzug des Produkts, Grundrisse G1 und G2 mit Lagenschau,
+  neue Messgrößen. Die Gegenprüfung fand neun Fehler, alle behoben (u. a.
+  zwei Räume in G2 ohne Wand dazwischen). Beim Zusammenführen: zwei Tests
+  angepasst (der Kern deklariert `wiederfinden` seit dem Paket) und in G2
+  ein ungültiges Fahrziel berichtigt (Blickrichtung über π, vom
+  Raumspeicher abgelehnt; neuer Test für alle Grundrisse).
+- **Grundlinie** (37 Läufe, abgelegt): Mit allem aus verhält sich der
+  Stand wie heute – 13 von 15 Szenarien enden wie in der Grundlinie, die
+  zwei anderen (Flur-Engstelle, Anfahrzeit 2000 ms) streuen auch in der
+  Wiederholung (bestanden 1 von 6 bzw. 1 von 3). Grundlinie je Tür auf
+  den erfundenen Grundrissen: durch Türen ab 0,75 m 8 von 9, durch
+  0,69–0,72 m 8 von 14, durch 0,66 m 0 von 2; jeder Halt ohne Berührung,
+  wie an der Küchentür (Tabelle in `tools/simulation/README_RAUMFAHRT.md`).
+  Regel E1 ist nicht ausgelöst, das Antriebsmodell bleibt.
+- **Läuft in der Cloud:** Wiederfinden Stufen „prüfen“ und „suchen“
+  (Wächter, Missionsdienst, Prüfwerkzeug je eigener Commit; Fahrtor und
+  Kollisionsmonitor unverändert). Danach die Simulation dazu, dann
+  Freikommen.
+- **Am Roboter:** nichts läuft, kein Auftrag; Amadeus bei laufendem Start
+  weiter nicht von Hand versetzen.
+
 **11.12.2026 (nachts): K-6k ausgewertet – Küchentür und Versetzen
 vermessen; es gibt keinen Auftrag am Roboter, gebaut werden Simulation und
 die zwei Pakete** ([Archiv](archiv/20261211-k6k-neu-ausgewertet/),
