@@ -98,9 +98,13 @@
 #  Simulation mit einer an K-6i angepassten Bremsrate (trifft die
 #  Groessenordnung, nicht das Bild am Roboter)
 #  (tools/simulation/README_RAUMFAHRT.md): gleicher_raum mit 2,0 747 bis
-#  879 Grad und 116 bis 132 s, mit 20,0 375 bis 499 Grad und 49 bis 56 s.
+#  879 Grad und 116 bis 132 s, mit 20,0 375 bis 499 Grad und 49 bis 56 s
+#  (beides mit 400 ms Bremszeit des Antriebs; seit K-6j bremst er in der
+#  Raumfahrt mit 100 ms, raumfahrt_basis.launch.py, BREMSEN_MS).
 #  Rueckfall: die zwei Zeilen FollowPath am Ende dieser Datei entfernen
-#  (Stand K-6e) und neu bauen.
+#  UND REGLER_DREHGRENZE in tools/kartierung/raumfahrt_pruefen.py samt
+#  Tests wieder auf 2,0 setzen (sonst meldet die Pruefung vor der Fahrt
+#  NICHT BEREIT); als Commit, dann neu bauen.
 #
 #  Alles andere bleibt wie im Realprofil: Tempo (Regler 0,10 m/s, Glaetter
 #  hoechstens 0,12 m/s), keine Rueckwaertsfahrt (min_velocity 0,0,

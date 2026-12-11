@@ -7,7 +7,9 @@
 #  raumfahrt.launch.py eingebunden; allein nur fuer Tests.
 #
 #  Startet dieselben Teile wie slam_lidar_hwt601.launch.py (Kartiersitzung,
-#  am 07.12.2026 mit der ganzen Wohnung belegt), mit denselben Parametern:
+#  am 07.12.2026 mit der ganzen Wohnung belegt), mit denselben Parametern
+#  (zwei gewollte Abweichungen: die Verzoegerung unten und seit K-6j die
+#  Bremszeit des Antriebs, BREMSEN_MS):
 #    - Laser STL-27L (stl27l.launch.py, unveraendert) mit seiner gemessenen
 #      Montagepose base_link -> laser_frame (publish_static_tf:=true) und
 #      der Maske fuer den Mast (crop:=true);
@@ -27,10 +29,9 @@
 #  Die Parameter von base_hardware und encoder_shadow_reader sind aus
 #  slam_lidar_hwt601.launch.py abgeschrieben; der Test
 #  test_raumfahrt_launch_contract.py vergleicht beide Auswertungen (alles
-#  ausser der Verzoegerung, die er getrennt prueft).
+#  ausser der Verzoegerung und der Bremszeit, die er getrennt prueft).
 #
-#  WARUM 24 s statt 15 s wie in slam_lidar_hwt601.launch.py (einzige
-#  gewollte Abweichung): Dort startet neben der Basis nur slam_toolbox.
+#  WARUM 24 s statt 15 s wie in slam_lidar_hwt601.launch.py: Dort startet neben der Basis nur slam_toolbox.
 #  Hier startet raumfahrt_kern.launch.py daneben gestaffelt AMCL (4 s),
 #  Waechter und Vollscan (7 s), Nav2 (10 s) und als schwerste Gruppe
 #  Kollisionsmonitor, Fahrtor, safety_monitor und mission_manager (12 s).
@@ -78,11 +79,20 @@ RAMPE_MS = (100, 2000)
 # base_hardware schreibt alle 50 ms. Mit 400 ms aus base_hardware_params.yaml
 # folgt ein Rad beim Langsamerwerden feinen Schritten nur mit einem Achtel
 # der befohlenen Steigung (K-6i: 1,6 s Verzug, Richtungswechsel am Rad 1,8
-# bis 2,4 s); Amadeus dreht ueber die Wegrichtung hinaus. 100 ms ist derselbe
-# Wert wie beim Anfahren (seit 15.11.2026). Wirkung auch auf jeden Halt:
-# Aus 0,10 m/s steht der Antrieb nach einem Stopp in 0,1 s statt 0,4 s
-# (kuerzerer Weg, haerterer Ruck). Die anderen Starts behalten 400 ms.
-# Rueckfall: die Zeile 'decel_ms' unten entfernen (Stand K-6e).
+# bis 2,4 s); Amadeus dreht ueber die Wegrichtung hinaus. Mit 100 ms folgt
+# es mit der halben Steigung, wie beim Anfahren (seit 15.11.2026).
+# Wirkung auch auf jeden Halt: Angefahren wird immer ueber die Rampe des
+# Glaetters, gehalten wird beim Kollisionsmonitor und beim Watchdog aber als
+# Sprung auf null (der Monitor sitzt hinter dem Glaetter). Aus 0,10 m/s
+# steht der Antrieb dann rechnerisch (Registerwert) in etwa 0,1 s statt
+# 0,4 s: kuerzerer Weg, haerterer Ruck. Am Roboter nicht gemessen (Stand
+# 11.12.2026). Beim Fahren von Hand hat der Projektinhaber 250 ms als „zu
+# ruppig“ beurteilt und 400 ms gewaehlt (base_hardware_params.yaml); die
+# anderen Starts behalten darum 400 ms.
+# Rueckfall: die Zeile 'decel_ms' unten entfernen UND BREMSEN_HOECHSTENS_MS
+# in tools/kartierung/raumfahrt_pruefen.py samt Tests wieder auf 400 setzen
+# (sonst meldet die Pruefung vor der Fahrt NICHT BEREIT); als Commit, dann
+# neu bauen.
 BREMSEN_MS = 100
 # Start der Radsensoren bzw. des Antriebs [s] nach dem Startstoss des Kerns
 # (Kopf); slam_lidar_hwt601.launch.py nimmt dafuer 15 s.
@@ -219,7 +229,8 @@ def generate_launch_description():
             }.items()),
 
         # Einzige Verbindung zum Antrieb, nur mit antrieb:=true. Parameter
-        # unveraendert aus slam_lidar_hwt601.launch.py: kein /odom, kein TF
+        # aus slam_lidar_hwt601.launch.py, bis auf decel_ms (BREMSEN_MS,
+        # oben): kein /odom, kein TF
         # (das macht der EKF), Radsensoren auf /fusion/hwt601/wheel_odom_raw.
         TimerAction(period=verzoegerung, condition=IfCondition(antrieb), actions=[Node(
             package='base_hardware', executable='base_hardware',
