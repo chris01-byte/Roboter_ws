@@ -1844,7 +1844,12 @@ einmal gelesen; dann genau ein `SIGKILL` an diese eine PID, nie an eine Gruppe. 
 Knoten steht in `ergebnis.erwartet_beendet` (Knoten, PID, Zeit);
 `kein_knoten_vor_abbau_beendet` nimmt genau die Zeile mit dieser PID aus,
 `lebenszyklus_nach_fahrt_aktiv` und `schutzknoten_im_graph` genau diesen Knoten;
-jedes andere Prozessende bleibt ein Befund. Endet dadurch der Start selbst, ist das
+jedes andere Prozessende bleibt ein Befund. Lesungen der Befehlskette nach dem
+Ereignis (`kette_wie_soll`) lassen die Endpunkte dieses Knotens in Lesung und Soll
+weg (`kette_ohne_knoten`; er darf fehlen oder, weil DDS einen getöteten Prozess
+verzögert abmeldet, noch dastehen); jede andere Abweichung bleibt ein Grund
+(Nachbesserung nach Gegenprüfung: vorher war jeder solche Lauf mit `bewertung: 2`
+ungültig). Endet dadurch der Start selbst, ist das
 ein Fehler des Laufs (Rückgabe 2). Der Abbau bleibt: genau ein SIGINT je geprüfter
 PID. Dass `__node:=` im Lauf wirklich in der Kommandozeile steht, ist am Quelltext
 von `launch_ros` gelesen, an einem Lauf noch nicht gesehen. Ereigniskennungen

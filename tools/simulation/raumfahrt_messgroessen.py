@@ -453,8 +453,36 @@ def kette_lesen(knoten, themen=(), mitleser=(), rp=None) -> dict:
     return kette_aus_graph(endpunkte, mitleser, praefix, rp)
 
 
-def kette_vergleichen(ist: dict, soll: dict) -> list:
-    """Gründe, warum die gelesene Kette nicht dem Soll entspricht (leer: wie Soll)."""
+def kette_ohne_knoten(kette: dict, knoten) -> dict:
+    """Lesung oder Soll der Kette ohne die Endpunkte der genannten Knoten (Kurznamen).
+
+    Für Lesungen nach einem Ereignis knoten_beenden: Der beendete Knoten darf als Sender
+    und Empfänger fehlen, er darf aber auch noch im Graphen stehen (das Abmelden eines
+    getöteten Prozesses braucht in DDS eine Weile). Regeln ohne festen Satz (None)
+    bleiben None.
+    """
+    weg = set(knoten or ())
+    aus = {}
+    for thema, eintrag in (kette or {}).items():
+        neu = dict(eintrag or {})
+        for feld in ('sender', 'empfaenger', 'erlaubte_sender'):
+            if neu.get(feld) is not None:
+                gefiltert = [k for k in neu[feld] if k not in weg]
+                neu[feld] = tuple(gefiltert) if isinstance(neu[feld], tuple) else gefiltert
+        aus[thema] = neu
+    return aus
+
+
+def kette_vergleichen(ist: dict, soll: dict, beendet=()) -> list:
+    """Gründe, warum die gelesene Kette nicht dem Soll entspricht (leer: wie Soll).
+
+    ``beendet``: Knoten, die ein Ereignis knoten_beenden vor dieser Lesung beendet hat
+    (seit der Nachbesserung nach Gegenprüfung). Ihre Endpunkte zählen dann weder in der
+    Lesung noch im Soll (kette_ohne_knoten); jede andere Abweichung bleibt ein Grund.
+    Ohne ``beendet`` genau der Vergleich von vorher.
+    """
+    if beendet:
+        ist, soll = kette_ohne_knoten(ist, beendet), kette_ohne_knoten(soll, beendet)
     gruende = []
     for thema in sorted(set(ist) | set(soll)):
         regel = soll.get(thema) or _regel()

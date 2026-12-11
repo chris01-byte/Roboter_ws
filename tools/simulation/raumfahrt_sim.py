@@ -3451,10 +3451,15 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
 
     def kette_lesung(wann):
         eintrag = {'wann': wann, 't_s': round(jetzt_s(), 3)}
+        # Seit der Nachbesserung: Knoten, die knoten_beenden vorher beendet hat, zählen in
+        # dieser Lesung nicht (kette_vergleichen); alle anderen Endpunkte wie das Soll
+        beendet = [b['knoten'] for b in ablauf.get('beendet') or ()]
+        if beendet:
+            eintrag['ohne_beendete'] = beendet
         try:
             ist = kette_lesen(beob, themen=tuple(kette_soll_lauf),
                               mitleser=(BEOBACHTER_KNOTEN,))
-            eintrag.update(ist=ist, gruende=kette_vergleichen(ist, kette_soll_lauf))
+            eintrag.update(ist=ist, gruende=kette_vergleichen(ist, kette_soll_lauf, beendet))
         except Exception as grund:  # noqa: BLE001 - als Befund festhalten
             eintrag.update(ist=None, gruende=[
                 f'Graph nicht lesbar: {type(grund).__name__}: {grund}'])

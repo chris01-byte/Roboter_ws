@@ -260,6 +260,45 @@ def test_kette_wie_heute_ist_wie_soll_und_fremde_sender_scheitern():
                for g in mg.kette_vergleichen(_ist(graph), soll))
 
 
+def test_kette_nach_knoten_beenden_ohne_den_beendeten_knoten():
+    """Befund der Gegenprüfung: Stirbt ein Glied der Kette durch knoten_beenden, fehlen
+    seine Endpunkte in den Lesungen danach. Gegen das Soll vor dem Start war dann
+    kette_wie_soll falsch und jeder Lauf mit bewertung 2 ungültig (N6 „Fahrtor stirbt“
+    konnte nie gültig werden). Seit der Nachbesserung zählen die Endpunkte des beendeten
+    Knotens weder in der Lesung noch im Soll; alles andere bleibt geprüft."""
+    soll = mg.kette_soll(mg.schalter_voll())
+    tor = 'cmd_vel_mission_gate'
+    graph = _graph_heute()
+    for thema, (sender, empfaenger) in list(graph.items()):
+        graph[thema] = ([n for n in sender if n != '/' + tor],
+                        [n for n in empfaenger if n != '/' + tor])
+    ohne_tor = _ist(graph)
+    # Vorher (und ohne Angabe weiterhin): Gründe wie im Befund
+    gruende = mg.kette_vergleichen(ohne_tor, soll)
+    assert "/cmd_vel_nav: Sender [] statt ['cmd_vel_mission_gate']" in gruende
+    assert any(g.startswith('/cmd_vel_nav_raw: Empfänger []') for g in gruende)
+    # Mit dem beendeten Fahrtor: wie Soll
+    assert mg.kette_vergleichen(ohne_tor, soll, beendet=[tor]) == []
+    # Steht der getötete Knoten noch im Graphen (DDS meldet ihn verzögert ab): auch wie Soll
+    assert mg.kette_vergleichen(_ist(_graph_heute()), soll, beendet=[tor]) == []
+    # Jede andere Abweichung bleibt ein Grund, auch nach dem Ereignis
+    graph['/cmd_vel_nav'] = (['/sucher'], graph['/cmd_vel_nav'][1])
+    assert mg.kette_vergleichen(_ist(graph), soll, beendet=[tor]) == [
+        "/cmd_vel_nav: Sender ['sucher'] statt []"]
+    graph = _graph_heute()
+    del graph['/cmd_vel_smoothed']
+    assert any('/cmd_vel_smoothed: Sender [] statt' in g
+               for g in mg.kette_vergleichen(_ist(graph), soll, beendet=[tor]))
+    # Das Soll selbst bleibt unverändert (gefiltert wird eine Kopie)
+    assert soll['/cmd_vel_nav']['sender'] == (tor,)
+    ohne = mg.kette_ohne_knoten(soll, [tor])
+    assert ohne['/cmd_vel_nav']['sender'] == ()
+    # Regeln ohne festen Satz bleiben ohne festen Satz
+    assert [t for t, r in soll.items() if r['sender'] is None] == [
+        t for t, r in ohne.items() if r['sender'] is None]
+    assert any(r['sender'] is None for r in soll.values())
+
+
 def test_kette_mit_schalter_aus_der_tabelle():
     kette = {('freikommen', 'true'): {'sender': {'/cmd_vel_freikommen_raw': ('freikommen',)},
                                       'empfaenger': {'/cmd_vel_freikommen_raw':
