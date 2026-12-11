@@ -255,6 +255,33 @@ def _vorpruefung(m, s):
     return _VORPRUEFUNG[schluessel]
 
 
+def test_raeume_besteht_die_pruefung_des_raumspeichers(manifeste, haupt):
+    """Jeder Raum, wie ihn der Lauf anlegt (raeume_bauen, upsert_room wie die App), besteht
+    die echte Prüfung des Raumspeichers (semantic_core.Room.from_dict): Polygon, Fahrziel
+    strikt im Raum, Blickrichtung in [-π, π], alles in der Karte. Sonst wartet der Lauf
+    30 s auf „Raum … angelegt“ und endet ohne Fahrt (G2: Blickrichtung 3,1416 > π)."""
+    from semantic_map_manager.semantic_core import Room
+
+    class Kartenbezug:
+        def __init__(self, gitter, ursprung, aufloesung):
+            self.x0, self.y0 = float(ursprung[0]), float(ursprung[1])
+            self.breite = gitter.shape[1] * float(aufloesung)
+            self.hoehe = gitter.shape[0] * float(aufloesung)
+
+        def contains_map_point(self, p, *, tolerance=1e-9):
+            return (-tolerance <= p.x - self.x0 <= self.breite + tolerance
+                    and -tolerance <= p.y - self.y0 <= self.hoehe + tolerance)
+
+    for name, m in [('auftrag', haupt), *((p.name, m) for p, m in manifeste.items())]:
+        _, gitter, ursprung = _welt_karte(m)
+        bezug = Kartenbezug(gitter, ursprung, m['welt']['aufloesung_m'])
+        for raum in rs.raeume_bauen(m):
+            try:
+                Room.from_dict(raum, map_ref=bezug)
+            except ValueError as fehler:
+                pytest.fail(f'{name}, Raum {raum["name"]}: {fehler}')
+
+
 def test_start_und_fahrziele_mit_produktregel_und_suche_des_starts(manifeste):
     """Wie die Vorprüfung des Laufs: Freiraum (raumfahrt_pruefen.FREIRAUM_M) an Start und allen
     Fahrzielen, Vollscan am Start angenommen und richtig (sonst würde der Stapel nie bereit)."""
