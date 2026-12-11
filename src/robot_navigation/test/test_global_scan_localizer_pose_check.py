@@ -406,6 +406,32 @@ def test_vorigen_scan_pruefen_wenn_tf_zum_juengsten_fehlt():
         'sec': voriger // 1_000_000_000, 'nanosec': voriger % 1_000_000_000}
 
 
+def test_nach_einem_neueren_scan_nie_wieder_ein_aelterer():
+    # Befund 7 der Gegenpruefung: der juengste Scan ist geprueft, ein neuer
+    # kam nicht; der vorige (aeltere) Scan ist noch frisch und hat TF. Frueher
+    # wurde er dann geprueft, die Stempel der Proben stiegen nicht mehr.
+    def ns(stempel):
+        return stempel['sec'] * 1_000_000_000 + stempel['nanosec']
+
+    with lauf() as spiel:
+        bereit(spiel)
+        aelter = spiel.scan(offset_s=-0.10)
+        neuer = spiel.scan(offset_s=-0.05)
+        erste = spiel.probe()
+        assert erste['ok'] is True and ns(erste['scan_stamp']) == neuer
+        spiel.zeit.now += 0.2                      # beide noch unter 0,75 s alt
+        zweite = spiel.probe()
+        assert (zweite['ok'], zweite['verdict']) == (False, 'skipped')
+        assert zweite['reason'] == 'Kein neuer Scan seit der letzten Pruefung'
+        assert 'scan_stamp' not in zweite
+        assert aelter < neuer
+        # Ein neuer Scan wird wieder geprueft; die Stempel steigen.
+        spiel.odometrie()
+        dritter = spiel.scan()
+        dritte = spiel.probe()
+        assert dritte['ok'] is True and ns(dritte['scan_stamp']) == dritter > neuer
+
+
 def test_map_odom_fehlt_oder_stempel_unplausibel():
     with lauf() as spiel:
         spiel.annehmen()

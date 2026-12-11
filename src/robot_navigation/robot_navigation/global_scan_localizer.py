@@ -561,7 +561,12 @@ class GlobalScanLocalizer(Node):
                     or now - received > self._scan_timeout):
                 continue
             stamp = message.header.stamp
-            if (int(stamp.sec), int(stamp.nanosec)) == self._checked_scan_stamp:
+            if (
+                    self._checked_scan_stamp is not None
+                    and (int(stamp.sec), int(stamp.nanosec))
+                    <= self._checked_scan_stamp):
+                # Nur Scans mit neuerem Stempel als dem zuletzt geprueften:
+                # nie nach einem neueren Scan wieder einen aelteren.
                 reason = 'Kein neuer Scan seit der letzten Pruefung'
                 continue
             try:
