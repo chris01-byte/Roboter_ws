@@ -627,6 +627,9 @@ def test_manifest_antrieb_wie_am_roboter(manifest):
     assert a['brems_ms'] == rp.BREMSEN_HOECHSTENS_MS == am.BREMSEN_MS == basis['decel_ms']
     assert a['schreibtakt_s'] == am.SCHREIBTAKT_S == basis['modbus_write_period_s']
     assert a['laufzeit_s'] == am.LAUFZEIT_S
+    # K-6i (11.12.2026): Bremsrate beim Richtungswechsel gemessen; die Annahme aus
+    # K-6c (Anteil 1,0) ist damit widerlegt
+    assert a['bremsen_ist_anteil'] == 0.12
     assert rs.BEFEHLSWAECHTER_S == basis['cmd_timeout_s']
     start = (REPO / 'tools' / 'kartierung' / 'start_raumfahrt.sh').read_text(encoding='utf-8')
     assert 'hwt601_accel_ms:=100' in start
@@ -637,6 +640,7 @@ def test_manifest_antrieb_wie_am_roboter(manifest):
         welt = rs.welt_bauen(manifest, s['start'], s)
         assert welt.motoren.anfahr_ms == antrieb['anfahr_ms'] in rs.ANFAHRZEITEN_GEMESSEN_MS
         assert welt.motoren.brems_ms == 400 and welt.motoren.laufzeit_s == am.LAUFZEIT_S
+        assert welt.motoren.bremsen_ist_anteil == 0.12
 
 
 def test_k6c_nachbildung_ist_zusatz_mit_eigenem_budget(manifest):
@@ -1640,6 +1644,51 @@ def test_richtungswechsel_null_haelt_das_rad_an():
     w = _drehen_mit_wechsel('null')
     assert w[70] == pytest.approx(0.0, abs=0.01)
     assert w[130] == pytest.approx(-0.2, abs=0.02)
+
+
+def _umkehr_mit_regler_bremse(anteil, klemme=0.1):
+    """Drehen links, dann will der Regler rechts (K-6i): RPP begrenzt den Befehl
+    auf die gemessene Drehrate +/- ``klemme``; Glätter 0,30/0,60 rad/s²."""
+    a = rs.Ess23Antrieb(100, bremsen_ist_anteil=anteil)
+    befehl, odom, verlauf = 0.0, 0.0, []
+    for i in range(400):
+        wunsch = 0.2 if i < 100 else -0.2
+        roh = min(max(wunsch, odom - klemme), odom + klemme) if klemme else wunsch
+        auf = abs(roh) >= abs(befehl) and roh * befehl >= 0
+        grenze = (0.30 if auf else 0.60) * 0.05
+        befehl += max(-grenze, min(grenze, roh - befehl))
+        a.schritt((0.0, befehl), 0.05)
+        odom = float(a.geschwindigkeit()[1])
+        verlauf.append(odom)
+    return verlauf
+
+
+def test_bremsen_ist_anteil_regler_bremse_haelt_die_alte_drehrichtung():
+    """K-6i (11.12.2026): Mit der Bremse von RPP gegen /odom bremste Amadeus beim
+    Richtungswechsel nur mit etwa 0,03 rad/s². Die Annahme aus K-6c (Anteil 1,0)
+    rechnet dafür etwa 2 s bis zum Stillstand der Drehung, der an K-6i
+    angepasste Anteil 0,12 über 6 s; ohne die Bremse des Reglers sind es in
+    beiden Fällen etwa 2 s (K-6h: das Rad läuft noch etwa 2 s in der alten
+    Richtung)."""
+    def stillstand_nach(verlauf):
+        return next(i for i, w in enumerate(verlauf) if i >= 100 and w <= 0.0) * 0.05 - 5.0
+    assert stillstand_nach(_umkehr_mit_regler_bremse(1.0)) == pytest.approx(2.35, abs=0.3)
+    gemessen = _umkehr_mit_regler_bremse(0.12)
+    assert stillstand_nach(gemessen) == pytest.approx(6.35, abs=0.5)
+    # Verzögerung zwischen 0,19 und 0,11 rad/s wie in den Phasen von K-6i (0,023–0,035)
+    t1 = next(i for i, w in enumerate(gemessen) if i >= 100 and w <= 0.19)
+    t2 = next(i for i, w in enumerate(gemessen) if i >= 100 and w <= 0.11)
+    assert 0.023 <= 0.08 / ((t2 - t1) * 0.05) <= 0.035
+    for anteil in (1.0, 0.12):
+        assert stillstand_nach(_umkehr_mit_regler_bremse(anteil, klemme=0.0)) \
+            == pytest.approx(1.7, abs=0.4)
+
+
+def test_bremsen_ist_anteil_grenzen_und_manifest():
+    with pytest.raises(ValueError):
+        rs.Ess23Antrieb(100, bremsen_ist_anteil=1.5)
+    assert rs.Ess23Antrieb(100).bremsen_ist_anteil == 1.0
+    assert 'bremsen_ist_anteil' in rs.ANTRIEB_SCHLUESSEL
 
 
 def test_richtungswechsel_unbekannt():

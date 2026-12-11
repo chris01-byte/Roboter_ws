@@ -53,9 +53,14 @@ Neuplanung; die Neuauswertung K-6g zeigt, dass Amadeus auf der Stelle nie
 rechts herum drehte, auch wenn Nav2 es wollte. Der Verdacht, der Servo
 wechsle die Richtung nicht, solange er läuft, ist mit der Antriebsprobe am
 aufgebockten Amadeus widerlegt (K-6h, 11.12.2026). Ein Wechsel mit der Rampe
-des Glätters braucht am Rad aber 1,25–3 s. Die Ursache des Drehens ist offen;
-als Nächstes wird die Befehlskette während einer Raumfahrt gemessen
-(Auftrag K-6i, Aufzeichner und Auswertung 3 in `raumfahrt_messung.py`).
+des Glätters braucht am Rad aber 1,25–3 s. Die Messfahrt K-6i (11.12.2026,
+Aufzeichner und Auswertung 3 in `raumfahrt_messung.py`) fand die Stelle:
+Der Regler von Nav2 begrenzt seinen Drehbefehl gegen die gemessene Drehrate
+(`max_angular_accel` 2,0), der Antrieb folgt feinen Schritten langsam, und
+beim Richtungswechsel dreht der Befehl in die falsche Richtung. Die Abhilfe
+(20,0 nur im Profil der Raumfahrt, `nav2_raumfahrt.yaml`) ist gebaut und in
+der Simulation geprüft, aber nicht am Roboter; eine Fahrt damit braucht
+Christophers Entscheidung und einen neuen Build.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

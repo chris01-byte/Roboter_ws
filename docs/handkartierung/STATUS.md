@@ -1,5 +1,55 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (mittags): K-6i ausgeführt – die Stelle des Drehens ist
+gefunden; Abhilfe gebaut, noch nicht am Roboter** (Archiv
+[20261211-k6i-befehlskette](archiv/20261211-k6i-befehlskette/); Jetson auf
+`09f2ca6`, ohne Build, Release `k6e-20261210_2326`, Tests 802/13 und 1/1):
+- **Fahrt:** eine Fahrt, in der App zum Flur ausgelöst (erbeten war das
+  Labor). Fehlgeschlagen nach 188,9 s („Failed to make progress“), 3,30 m,
+  **1939° Drehung**, 66 % der Zeit auf der Stelle, am Ende 2,62 m vom Ziel.
+  Aufzeichnung 16 von 16 Themen, Auswertung vollständig.
+- **Nicht die Ursache:** Neuplanung (3-mal), Lokalisierung (ruhig), Fahrtor,
+  Glätter, Kollisionsmonitor und Basis (99–100 % gleiches Vorzeichen).
+- **Gemessen:**
+  - Die Räder folgen dem Sollwert mit 1,6 s Verzug; ein Richtungswechsel
+    dauert am Rad im Median 1,8 bis 2,4 s (wie K-6h).
+  - Bei seitlichem Zielpunkt befiehlt der Regler 35 % der Zeit vom
+    Zielpunkt weg, jedes Mal durch seine Beschleunigungsgrenze gegen
+    `/odom`.
+  - Von 27,9 s Drehen in die falsche Richtung ist diese Grenze 27,1 s lang
+    das erste falsche Glied. Der Befehl lag dabei 0,10 rad/s neben der
+    gemessenen Drehrate; Amadeus bremste nur mit etwa 0,03 rad/s².
+- **Die Stelle:** `nav2_params_real.yaml`, Regler `FollowPath`,
+  `max_angular_accel: 2.0`. Der Regler von Nav2 darf beim Drehen auf der
+  Stelle je Takt nur 0,1 rad/s von der gemessenen Drehrate abweichen. Der
+  Antrieb folgt feinen Schritten aber langsam. Beim Richtungswechsel läuft
+  der Befehl darum der alten Drehung hinterher; der Zielpunkt wandert hinter
+  Amadeus, und er dreht ganze Runden.
+- **Warum erst jetzt:** Erst seit K-6d (100 ms) fährt dieser Regler Amadeus
+  mit echtem Tempo. Steht Amadeus beim Start in Fahrtrichtung, bleibt alles
+  ruhig (Simulation: 49°); muss er sich erst ausrichten, kreiselt er.
+  **Die Simulation hatte den Fehler am 10.12. gezeigt**; ihr Modell wurde
+  damals durch eine Annahme ersetzt, die K-6i jetzt widerlegt.
+- **Simulation mit der gemessenen Bremsrate** (neuer Schalter
+  `bremsen_ist_anteil`, je Fall mehrere Läufe):
+  - Labor: mit der Grenze 747–879° und 116–132 s, ohne sie 375–499° und
+    49–56 s.
+  - Durch die Labortür: mit der Grenze zweimal fehlgeschlagen (rund 1000°);
+    ohne sie einmal angekommen, zweimal an der Tür stehen geblieben.
+  - Die Abhilfe halbiert das Drehen, heilt es aber nicht ganz: Die Räder
+    folgen weiter langsam.
+- **Abhilfe gebaut:** `nav2_raumfahrt.yaml`, `FollowPath.max_angular_accel:
+  20.0` (nur Raumfahrt). Die Rampe bleibt der Glätter; Tempo, Halten und
+  Kollisionsmonitor ändern sich nicht. Tests: Vertrag 203, Simulation 94.
+  Noch nicht am Roboter (braucht Build und Freigabe).
+- **Fehler im Ablauf:**
+  - Die Überschrift des Auftrags trug kein Freigabedatum; der erste Start
+    war darum „NICHT FREI“. Der Agent ergänzte sie auf Christophers
+    Anweisung lokal. Ein Test in der Cloud prüft das jetzt. Am Jetson ist
+    `AUFTRAG.md` seitdem lokal geändert.
+  - Vier Simulationsläufe waren zuerst falsch beschriftet (die Simulation
+    liest die Reglerdatei aus dem Arbeitsstand); sauber wiederholt.
+
 **11.12.2026 (später): Auftrag K-6i – Messfahrt mit Fahrbefehlen**
 ([AUFTRAG.md](AUFTRAG.md)): Christopher: „ja bereite die messfahrt vor“.
 Dieselbe Raumfahrt wie in K-6f, Software und Parameter unverändert. Neu ist
@@ -905,8 +955,9 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6i ausführen: Messfahrt im Labor mit aufgezeichneter Befehlskette
-([AUFTRAG.md](AUFTRAG.md), Freigabe „Fahrt freigegeben“). Danach zeigt die
-Auswertung, an welchem Glied das Drehen entsteht. Erst dann folgt eine
-Änderung, getrennt und mit eigenem Test. Danach weiter mit Befreien
+Entscheidung von Christopher: eine Fahrt mit genau einer Änderung, dem
+Regler ohne Bremse gegen die gemessene Drehrate (neuer Build am Jetson, mit
+Aufzeichnung wie in K-6i). Erst mit seiner Freigabe entsteht der Auftrag
+K-6j. Parallel in der Simulation: die nächste Stellschraube (Drehbefehle
+ohne feine Rampe, Bremszeit des Antriebs). Danach weiter mit Befreien
 (Schritt b), Küchentür, Umsehen.

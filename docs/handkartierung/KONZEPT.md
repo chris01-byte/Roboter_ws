@@ -478,6 +478,27 @@ lange läuft das Rad in der alten Richtung weiter. Die Ursache des Drehens
 in K-6e/K-6f ist damit offen. Nächster Schritt: die Befehlskette während
 einer Raumfahrt messen (Regler, Glätter, `/cmd_vel`, Soll und Ist je Rad).
 
+### 2.21 Ergebnis K-6i (Jetson, 11.12.2026, mit Antrieb, Messfahrt)
+
+Einzelheiten im [Archiv](archiv/20261211-k6i-befehlskette/). Die Fahrt (zum
+Flur, 188,9 s, 1939°, fehlgeschlagen) zeichnete erstmals die Fahrbefehle
+jedes Glieds und Soll und Ist der Räder auf. Fahrtor, Glätter,
+Kollisionsmonitor und Basis geben den Drehbefehl treu weiter. Falsch dreht
+zuerst der Regler von Nav2 selbst: Beim Drehen auf der Stelle begrenzt er
+seinen Befehl auf die gemessene Drehrate ± 0,1 rad/s je Takt
+(`max_angular_accel` 2,0). Der Antrieb folgt feinen Schritten nur langsam
+(Verzug 1,6 s, Richtungswechsel am Rad 1,8 bis 2,4 s). Beim Richtungswechsel
+läuft der Befehl deshalb der alten Drehung hinterher (35 % der Zeit vom
+Zielpunkt weg, immer durch diese Grenze), Amadeus bremst nur mit etwa
+0,03 rad/s², der Zielpunkt wandert hinter ihn, und er dreht ganze Runden.
+Die Simulation hatte das am 10.12.2026 mit der reinen AT-1b-Regel gezeigt;
+die Bremsannahme, die sie ersetzte, ist durch K-6i widerlegt. Mit der
+gemessenen Bremsrate bildet die Simulation das Kreiseln nach (Labor
+747–879°) und zeigt ohne die Grenze die Hälfte (375–499°). Die Abhilfe
+(`FollowPath.max_angular_accel: 20.0` in `nav2_raumfahrt.yaml`) ist gebaut,
+aber nicht am Roboter. Sie heilt das Drehen nicht ganz: Der Antrieb folgt
+weiter langsam; das ist der nächste Schritt danach.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

@@ -4944,6 +4944,22 @@ class StartskriptTest(unittest.TestCase):
                                          str(HIER / 'raumfahrt_pruefen.py')]).returncode, 0)
         self.assertNotIn('--neueste-fassung', (HIER / 'start_raumfahrt.sh').read_text())
 
+    def test_aktueller_auftrag_mit_antrieb_traegt_die_datierte_freigabe(self):
+        """K-6i (11.12.2026): Der Auftrag hieß „… (mit Antrieb)“ ohne Datum; der
+        erste Start am Jetson war darum NICHT FREI. Nennt die Überschrift des
+        aktuellen Auftrags den Antrieb, muss sie am Tag ihrer Freigabe frei
+        sein (ein archivierter oder antriebsloser Auftrag ist nicht gemeint)."""
+        titel = rp.auftrag_titel(rp.AUFTRAG)
+        self.assertIsNotNone(titel)
+        normal = rp.auftrag_normal(titel)
+        if 'mit antrieb' not in normal or 'archiviert' in normal:
+            return
+        treffer = rp.AUFTRAG_FREIGABE.search(normal)
+        self.assertIsNotNone(treffer, 'Überschrift nennt „mit Antrieb“ ohne '
+                             f'„{rp.AUFTRAG_FREIGABE_TEXT}“: {titel}')
+        tag, monat, jahr = (int(x) for x in treffer.groups())
+        self.assertEqual(rp.auftrag_gruende(titel, date(jahr, monat, tag)), [], titel)
+
     def test_kopf_nennt_die_datierte_freigabe(self):
         """K-6c (F3): Der Kopf des Skripts nennt das Muster mit Datum, nicht das alte."""
         text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')

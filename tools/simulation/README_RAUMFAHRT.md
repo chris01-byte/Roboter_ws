@@ -190,6 +190,61 @@ Annahme stünde er 0,4 s später auf 0,099 m/s. Bis dahin ist jede Zahl der
 Simulation, die am Bremsen oder an nachgeführten Kurven hängt, eine
 Vorhersage mit dieser Annahme.
 
+**K-6i (11.12.2026): Die Annahme ist widerlegt; `bremsen_ist_anteil` 0,12.**
+Die Messfahrt K-6i zeichnete Soll und Ist je Rad und die Fahrbefehle auf
+(`docs/handkartierung/archiv/20261211-k6i-befehlskette/`). Beim
+Richtungswechsel auf der Stelle lag der Befehl des Reglers 0,10 rad/s neben
+der gemessenen Drehrate (seine Grenze `max_angular_accel` 2,0), und die
+Drehrate sank zwischen 0,19 und 0,11 rad/s nur mit 0,023 bis 0,035 rad/s².
+Dieselbe Rechnung (RPP-Grenze, Glätter 0,30/0,60 rad/s², Modell) ergibt mit
+der Annahme 0,18 rad/s² und mit der reinen AT-1b-Regel 0,009. Die Wahrheit
+liegt dazwischen, viel näher an der reinen Regel. Genau diesen Mechanismus
+hatte der Lauf mit der reinen Regel am 10.12. gezeigt (oben: 100 ms, etwa
+500°, „drehte sich in die falsche Richtung“); die Annahme hat ihn aus der
+Simulation genommen, und der Lauf mit 121° galt als Vergleich, während
+Amadeus kreiselte.
+
+Das Modell hat darum einen Anteil (`bremsen_ist_anteil`, 0 bis 1): Rate =
+max(|neu − voriger Sollwert|, Anteil · |neu − tatsächliches Tempo|) /
+`brems_ms`. 1,0 ist die Annahme aus K-6c (Vorgabe der Klasse, damit die
+Tests zur Annahme gelten), 0,0 die reine Regel. **Das Manifest setzt seit
+11.12.2026 0,12:** Das gibt 0,029 rad/s² in der Rechnung oben und ohne die
+Grenze des Reglers etwa 2 s, bis die Drehung steht (K-6h: Das Rad läuft
+noch etwa 2 s in der alten Richtung; R gerechnet 2,95 s, gemessen
+2,6–3,05 s). Der Anteil ist an eine Größe angepasst, keine Messung der
+Regel selbst. Test:
+`test_bremsen_ist_anteil_regler_bremse_haelt_die_alte_drehrichtung`.
+
+Läufe mit 0,12 (11.12.2026, Jazzy, je ein frischer Stapel mit Aufzeichnung;
+„mit Grenze“ ist `FollowPath.max_angular_accel` 2,0 wie in K-6e bis K-6i,
+„ohne“ 20,0 wie seit 11.12. in `nav2_raumfahrt.yaml`):
+
+| Szenario | mit Grenze 2,0 | ohne Grenze (20,0) |
+|---|---|---|
+| `gleicher_raum` | `success` nach 132 / 116 / 124 s; 879° / 747° / 813°; 2,5–2,7 m | `success` nach 50 / 49 / 56 s; 378° / 375° / 499°; 1,8 m |
+| `gleicher_raum`, Start in Fahrtrichtung (Zusatz, nur im Lauf) | `success` nach 30 s; 49° | `success` nach 25 s; 72° |
+| `wohnzimmer` | zweimal `failed` nach 160 / 154 s, 3,4 m; 974° / 999° | einmal `success` (140 s, 8,1 m, 715°); zweimal `failed` an der Labortür („collision ahead“, 67 / 66 s, 2,4 m) |
+| `gleicher_raum_2000ms` | `failed` (127 s, „Failed to make progress“) | `failed` (192 s, „Failed to make progress“) |
+
+Am Roboter: K-6e 1165° auf 2,24 m, K-6f 1253° auf 2,19 m in 114,9 s, K-6i
+1939° auf 3,30 m (`failed` nach 188,9 s).
+
+- Mit 0,12 bildet die Simulation das Kreiseln nach. Die Zahlen aller
+  Szenarien aus den Endläufen (Annahme) gelten damit nicht mehr als
+  Vorhersage für den Roboter; ein Endlauf aller Szenarien mit 0,12 steht
+  aus. `tempo_mittel_m_s` von `gleicher_raum` (0,04 bis 0,12) verfehlen
+  beide Spalten (0,02 und 0,032 bis 0,037 m/s).
+- `gleicher_raum_2000ms` scheitert jetzt an der Frist ohne Fortschritt
+  (10 s seit K-6e; K-6c fuhr mit 30 s) und ist so kein Vergleich mit K-6c
+  mehr.
+- Im Modell befiehlt der Regler seltener „vom Zielpunkt weg“ als am Roboter
+  (0–2 % statt 35 %); dort zeigt sich die Grenze eher als „kein
+  Drehbefehl“. Einzelne Läufe streuen; je Fall mehrere fahren.
+- **Die Simulation liest `nav2_raumfahrt.yaml` aus dem Arbeitsstand**
+  (`src/`, über `raumfahrt_kern.launch.py`), nicht aus der Installation.
+  Welche Datei galt, steht je Lauf in `ergebnis.json` unter
+  `stand.sha256_benutzt`. Vor einem Vergleich prüfen.
+
 **Prüfung ohne Stapel (Tests):** gleiche Rechnung wie
 `antriebsmodell.simuliere` für alle Befehlsformen der Antriebsprobe, in
 denen sich die Bremsregeln nicht unterscheiden (alle außer G), mit 2000 und
@@ -820,6 +875,10 @@ Feldern, die `raumfahrt_messung.py` für die Befehlskette liest:
 Neu ausgewertet nach der Gegenprüfung (Verzug bis 4 s, Bremse nach
 Empfangszeit, Wechsel nur auf der Stelle, je Rad, 0,15 m); das Bild beider
 Läufe bleibt gleich.
+
+Beide Läufe liefen noch mit der Bremsannahme aus K-6c. Mit der in K-6i
+gemessenen Bremsrate kreiselt auch „frei“ (Abschnitt Antriebsmodell,
+„K-6i“).
 
 ## Ergebnisse – Endlauf mit festem Stand (Lauf endlauf3, 08.12.2026)
 

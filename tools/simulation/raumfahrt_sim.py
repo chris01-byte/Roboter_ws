@@ -110,7 +110,14 @@ BEFEHLSWAECHTER_S = 0.25        # base_hardware cmd_timeout_s
 ANTRIEB_MODELL = 'ess23_at1b_bremsen_k6c'
 ANFAHRZEITEN_GEMESSEN_MS = (100, 2000)
 ANTRIEB_SCHLUESSEL = ('modell', 'anfahr_ms', 'brems_ms', 'schreibtakt_s', 'laufzeit_s',
-                      'richtungswechsel')
+                      'richtungswechsel', 'bremsen_ist_anteil')
+# Nur zur Analyse (K-6i, 11.12.2026): Wie stark zählt beim Bremsen der Abstand
+# zum tatsächlichen Tempo? 1,0 (Vorgabe) ist die Annahme aus K-6c; 0,0 die
+# reine AT-1b-Regel (nur der letzte Schritt). K-6i maß beim Richtungswechsel
+# mit der Grenze von RPP gegen /odom zwischen 0,19 und 0,11 rad/s eine
+# Verzögerung von 0,023 bis 0,035 rad/s²: weit langsamer als die Annahme aus
+# K-6c (gerechnet 0,18), schneller als die reine Regel (0,009). 0,12 gibt
+# 0,029 (test_bremsen_ist_anteil_regler_bremse_haelt_die_alte_drehrichtung).
 # Nur zur Analyse (K-6g, 11.12.2026): Wie nimmt der Servo einen Vorzeichenwechsel
 # des Sollwerts an, solange er läuft? base_hardware gibt einen Startimpuls nur
 # aus dem Stillstand (beide Sollwerte 0) und schreibt danach nur den Sollwert.
@@ -314,7 +321,8 @@ class Ess23Antrieb:
     def __init__(self, anfahr_ms: float, brems_ms: float = antriebsmodell.BREMSEN_MS,
                  schreibtakt_s: float = antriebsmodell.SCHREIBTAKT_S,
                  laufzeit_s: float = antriebsmodell.LAUFZEIT_S,
-                 radabstand_m: float = RADABSTAND_M, richtungswechsel: str = 'frei'):
+                 radabstand_m: float = RADABSTAND_M, richtungswechsel: str = 'frei',
+                 bremsen_ist_anteil: float = 1.0):
         if not (0. < float(anfahr_ms) and 0. < float(brems_ms) and 0. < float(schreibtakt_s)
                 and 0. <= float(laufzeit_s) and 0. < float(radabstand_m)):
             raise ValueError('Ess23Antrieb: Rampenzeiten, Schreibtakt und Radabstand > 0, '
@@ -326,6 +334,9 @@ class Ess23Antrieb:
             raise ValueError(f'Ess23Antrieb: richtungswechsel {richtungswechsel!r} nicht in '
                              f'{RICHTUNGSWECHSEL}')
         self.richtungswechsel = richtungswechsel
+        if not 0. <= float(bremsen_ist_anteil) <= 1.:
+            raise ValueError('Ess23Antrieb: bremsen_ist_anteil zwischen 0 und 1 erwartet')
+        self.bremsen_ist_anteil = float(bremsen_ist_anteil)
         self.befohlen = [0, 0]        # zuletzt geschriebener Sollwert wie base_hardware
         self.richtung = [0, 0]        # beim Start aus dem Stillstand übernommene Richtung
         self.t = 0.0                  # Zeit des Modells (Summe der Schritte)
@@ -389,7 +400,8 @@ class Ess23Antrieb:
                 else:
                     # Bremsen (Annahme aus K-6c, nicht gemessen): mindestens die Rate ab
                     # dem tatsächlichen Tempo, sonst wie AT-1b ab dem vorigen Sollwert
-                    abstand = max(abs(neu[i] - self.ziel[i]), abs(neu[i] - self.tempo[i]))
+                    abstand = max(abs(neu[i] - self.ziel[i]),
+                                  self.bremsen_ist_anteil * abs(neu[i] - self.tempo[i]))
                     self.rate[i] = abstand / (self.brems_ms / 1000.0)
                 self.ziel[i] = neu[i]
                 self.schreibvorgaenge += 1

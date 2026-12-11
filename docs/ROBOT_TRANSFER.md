@@ -526,6 +526,26 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 11.12.2026, Handkartierung **K-6i** (11:30 bis 12:00,
+Arbeitskopie auf `09f2ca6`, **ohne Build, mit Antrieb**, Release
+`k6e-20261210_2326` mit `k6e.env`): zwei Starts von `raumfahrt.launch.py`
+mit Antrieb. Der erste endete vor dem Start („NICHT FREI“, die Überschrift
+des Auftrags trug kein Freigabedatum); der zweite lief, ein SIGINT, am Ende
+„Nichts läuft.“. Daneben der Aufzeichner `raumfahrt_messung.py aufzeichnen`
+(16 Themen, endete selbst mit dem Start) und die Beobachtungsschleife. Eine
+Raumfahrt, von Christopher in der App zum Flur ausgelöst (erbeten war das
+Labor), fehlgeschlagen nach 188,9 s und 3,30 m; StopVorne zweimal; ob
+Amadeus etwas berührte, wurde nicht erfragt. Tatsächliche Wirkung:
+`$SH_PR/k6i/` mit der Aufzeichnung `aufz/` (214,5 MB, Karte und Scans,
+bleibt lokal), `messung.txt`/`messung.json`, Prüfdateien, `start1/` und der
+Bericht `~/handkartierung_bericht_k6i.md`. **In der Arbeitskopie ist
+`docs/handkartierung/AUFTRAG.md` lokal geändert** (nur die Überschrift, auf
+Christophers Anweisung, nicht committet): vor dem nächsten `git pull` mit
+`git checkout -- docs/handkartierung/AUFTRAG.md` zurücksetzen (der nächste
+Auftrag nennt den Schritt). Release, `k6e.env`, Räume und Fahrziele
+unverändert. Rückfall: diese Dateien löschen, die lokale Änderung
+zurücksetzen.
+
 Nachtrag 11.12.2026, Handkartierung **K-6h** (04:18 bis 04:42,
 Arbeitskopie auf `560e8dc`, **ohne Build, mit Antrieb, aufgebockt**, Release
 `k6e-20261210_2326` mit `k6e.env`): zwei Starts von
