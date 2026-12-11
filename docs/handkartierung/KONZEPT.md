@@ -1060,7 +1060,23 @@ zugeschnitten ist.
    hält damit auch härter an, bei jedem Stopp). Die Aufzeichnung trennt
    beide Wirkungen (Befehlsrichtung des Reglers, Umkehrzeit der Räder).
    Weitere Reglereinstellungen werden in der Simulation verglichen und
-   kommen erst nach der Messung von K-6j an den Roboter.
+   kommen erst nach der Messung von K-6j an den Roboter (Vergleich vom
+   11.12.2026: kein Kandidat belegt besser, `tools/simulation/README_RAUMFAHRT.md`).
+   **Was dabei offen ausgesprochen bleibt (Gegenprüfung 11.12.2026):**
+   (a) Die Bremszeit ändert die Motorsteuerung und geht ohne eigene
+   Vorprobe in die Fahrt; das weicht auch von AGENTS.md §2 Regel 7 ab
+   („separat geändert und separat getestet“; eigener Commit `6dd1713` und
+   eigener Vertragstest, aber kein eigener Realtest) und von der Lehre aus
+   AT-1b (Änderungen der Motorsteuerung mit den Befehlsformen prüfen, die
+   im Betrieb vorkommen). Ausgleich im Auftrag: erste Fahrt in der
+   Labormitte, in den Flur nur nach gelungener Laborfahrt mit ruhigem Halt.
+   (b) Das Halten mit 100 ms ist nur gerechnet (etwa 0,1 s statt 0,4 s aus
+   0,10 m/s), nicht gemessen. (c) Christopher hat beim Fahren von Hand
+   250 ms als „zu ruppig“ beurteilt und 400 ms gewählt
+   (`base_hardware_params.yaml`; Tempo damals nicht festgehalten). Ein Halt
+   des Kollisionsmonitors (Sprung auf null) mit 100 ms kann ebenso hart
+   oder härter sein. Nachricht A des Auftrags nennt ihm das vor der
+   Freigabe; seine Antwort „Fahrt freigegeben“ gilt in Kenntnis davon.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

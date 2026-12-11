@@ -42,7 +42,12 @@ Flur und zurück; ohne dieses Wort endet der Auftrag nach der Laborfahrt.
    3,30 m).
 
 **Zwei Änderungen in einer Fahrt** (Entscheidung 10.12, abweichend von
-MASTERPLAN §9.1 und nur für diesen Test):
+MASTERPLAN §9.1 und nur für diesen Test). Die zweite ändert die
+Motorsteuerung und wird nicht vorab für sich erprobt, auch das nach der
+Entscheidung 10.12 (AGENTS.md §2 Regel 7 sieht sonst einen eigenen Test
+vor; eigener Commit `6dd1713`, eigener Vertragstest). Darum gilt: Die erste
+Fahrt läuft in der Labormitte mit Abstand zu allem, und in den Flur geht es
+nur, wenn sie ankam und Amadeus dabei ruhig anhielt:
 - **Regler** (`83f47d8`): `nav2_raumfahrt.yaml` setzt für die Raumfahrt
   `FollowPath.max_angular_accel: 20.0`. Damit greift die Grenze bei
   0,2 rad/s nie. Die Rampe bleibt der Glätter (0,30 rad/s² auf, 0,60 ab,
@@ -50,16 +55,22 @@ MASTERPLAN §9.1 und nur für diesen Test):
   Kommentar (der Wert bleibt 2,0 für die anderen Starts).
 - **Antrieb:** `raumfahrt_basis.launch.py` setzt für die Raumfahrt die
   Bremszeit des Antriebs auf 100 ms (`BREMSEN_MS`; `base_hardware_params.yaml`
-  behält 400 ms für die anderen Starts). 100 ms ist derselbe Wert wie beim
-  Anfahren seit dem 15.11.2026. **Folge für jeden Halt:** Nach einem Stopp
-  (NOT-AUS über das Fahrtor nach der Rampe des Glätters, Halt des
-  Kollisionsmonitors, Ende einer Fahrt) steht der Antrieb aus 0,10 m/s in
-  0,1 s statt in 0,4 s: kürzerer Weg, härterer Ruck.
+  behält 400 ms für die anderen Starts). **Folge für jeden Halt:** Am Ende
+  einer Fahrt und beim NOT-AUS der App bremst zuerst der Glätter sanft
+  (Rampe); ein Halt des Kollisionsmonitors und der Watchdog sind dagegen ein
+  Sprung auf null. Dann steht der Antrieb aus 0,10 m/s rechnerisch (nach dem
+  Wert im Register) in etwa 0,1 s statt 0,4 s: kürzerer Weg, härterer Ruck.
+  **Am Roboter ist das nicht gemessen**; bisher lief dort immer 400 ms.
+  Christopher hat beim Fahren von Hand 250 ms als „zu ruppig“ beurteilt und
+  400 ms gewählt (`base_hardware_params.yaml`, bei welchem Tempo, ist nicht
+  festgehalten); ein Halt des Kollisionsmonitors mit 100 ms kann ebenso hart
+  oder härter sein. Nachricht A sagt ihm das.
 - Höchsttempo, NOT-AUS, Kollisionsmonitor, Karte und Fahrziele sind
   unverändert.
 - Neu in den Werkzeugen (kein Fahrverhalten): `raumfahrt_pruefen.py
   --zustand` ist nur mit der Drehgrenze 20,0 und der Bremszeit 100 ms
-  BEREIT (ein Release vor K-6j ist NICHT BEREIT); `raumfahrt_messung.py
+  BEREIT (ein Stand vor K-6j ist NICHT BEREIT; Startdatei und Profil liest
+  der Start aus der Arbeitskopie, nicht aus dem Release); `raumfahrt_messung.py
   auswerten` rechnet mit der Drehgrenze des Profils.
 
 **Was erwartet wird:** weniger Drehen und kürzere Fahrten als in K-6f und
@@ -71,8 +82,8 @@ Aufzeichnung trennt beide Änderungen: die Befehlsrichtung des Reglers und
 die Umkehrzeit der Räder sind eigene Messwerte.
 
 **Wie Amadeus anhält:** Der NOT-AUS der App wirkt über das Fahrtor (der
-Glätter bremst mit 0,3 m/s²; nach seinem Nullbefehl steht der Antrieb jetzt
-in 0,1 s statt 0,4 s) und beendet die Raumfahrt; ohne Verbindung zur App
+Glätter bremst mit 0,3 m/s²; dem Nullbefehl am Ende folgt der Antrieb jetzt
+mit 100 statt 400 ms Bremszeit) und beendet die Raumfahrt; ohne Verbindung zur App
 wirkt er nicht (10.7). Unabhängig davon halten der **Funk-Not-Halt** bzw.
 der **Not-Halt am Roboter** (Strom des Antriebs) und ein SIGINT an den
 Start. Der Kollisionsmonitor hält nur **vorn** (Laser auf etwa 75 cm Höhe)
@@ -114,7 +125,9 @@ durch Deuten):
   kein `--abbrechen` (die Fahrten löst nur Christopher in der App aus), kein
   App-Betrieb, kein `systemctl start/stop`, kein `colcon` außer dem Build in
   Schritt 1.
-- **Alle Blöcke ab Schritt 2** mit einem Zeitlimit von 600000 ms ausführen.
+- **Alle Blöcke ab Schritt 1** mit einem Zeitlimit von 600000 ms ausführen;
+  die Vorgabe von 120 s reicht nicht (der Build in Schritt 1 dauert am
+  Jetson rund drei Minuten, dazu Tests und Wartezeiten).
 - **Jeder Befehlsblock läuft in einer neuen Shell** und beginnt darum mit
   `cd`, `source ~/roboter_worktrees/k6j.env` und `D="$SH_PR/k6j"` – so wie
   unten abgedruckt, nichts weglassen.
@@ -141,6 +154,20 @@ durch Deuten):
   Fällen dieser Regeln. **Nach A, B, C, R, D und V auf seine Antwort
   warten**; nach N, F, X1, X2 und E nicht. Seine Antworten wörtlich in den
   Bericht.
+- **Zielprüfung nach jeder Bitte um eine Fahrt (B, C, R):** nicht nur
+  warten, sondern gleich nach der Nachricht einmal den Block „Zielprüfung“
+  aus Schritt 6 ausführen (er wartet 30 s und zeigt die gestarteten
+  Fahrten). Zeigt er eine neue Fahrt zu einem anderen Ziel als erbeten, und
+  ist dieses Ziel nicht freigegeben (weder „Labor“ noch, mit „Flur auch“,
+  „Flur“): **sofort X2**, Schritt 10. Ein anderes, aber freigegebenes Ziel:
+  Regel „Ungebetene Fahrt“. Zeigt er noch keine neue Fahrt: den Block einmal
+  wiederholen, dann auf Christophers Antwort warten. (In K-6d und K-6i lief
+  je eine Fahrt zum falschen Ziel ungelesen bis zum Ende.)
+- **Hartes Anhalten:** Meldet Christopher, dass der Aufbau beim Anhalten
+  stark nickt, schwankt oder kippelt, oder dass ein Rad abhebt oder
+  rutscht: keine weitere Fahrt, Schritt 9, Schritt 10. Ist seine Antwort
+  dazu unklar: einmal fragen „War das Nicken oder Schwanken leicht oder
+  stark?“; ohne klare Antwort gilt es als stark.
 - **Aufzeichnung:** Ab Schritt 5 läuft sie im Hintergrund. **Vor jeder
   weiteren Fahrt** muss der Zustandsblock „Aufzeichnung läuft“ und
   „Traceback 0“ zeigen; sonst keine weitere Fahrt (ohne Aufzeichnung ist sie
@@ -221,6 +248,19 @@ Läuft ein Robotik-Stack: nichts beenden, berichten, Ende. Fehlt
 Lauf dieses Auftrags): berichten, Christopher fragen, ohne seine Antwort
 nichts bauen und nichts starten. Sind weniger als **10** GB frei:
 berichten, Ende (Build und Aufzeichnung).
+
+**Woher dieser Auftrag gelesen wird:** Bis zum `git pull` in Schritt 1
+liegt in der Arbeitskopie noch der Auftrag K-6i (mit der lokalen Änderung
+unten), und mit ihr scheitert der `git pull`. Darum wird dieser Auftrag
+zuerst aus dem geholten Stand gelesen, ohne die Arbeitskopie zu ändern (so
+steht es auch im Prompt):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2 && git fetch origin claude/blissful-pasteur-s1eivj && git show origin/claude/blissful-pasteur-s1eivj:docs/handkartierung/AUFTRAG.md > /tmp/auftrag_k6j.md && head -n 1 /tmp/auftrag_k6j.md
+```
+
+Erwartet: die Überschrift dieses Auftrags (K-6j). Nach dem `git pull` in
+Schritt 1 ist die Datei in der Arbeitskopie dieselbe.
 
 **Die lokale Änderung aus K-6i:** Erwartet zeigt `git status --short` genau
 ` M docs/handkartierung/AUFTRAG.md`, `git diff --stat` nur diese Datei mit
@@ -332,7 +372,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 RAUMFAHRT_ROS_TEST=
   2>&1 | tail -5 | tee "$SH_PR/k6j/tests_aufzeichner.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 806 bestanden, 13
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 806 bestanden, 14
 übersprungen; der zweite Aufruf: 1 bestanden). Der zweite Aufruf startet den
 Aufzeichner kurz in einer eigenen Domäne (229, nur lokal) und prüft, dass er
 nur liest. Schlägt etwas fehl: Ausgabe ganz in den Bericht, nichts starten,
@@ -345,15 +385,22 @@ Kreiseln beheben sollen: (1) Der Regler, der ihn lenkt, bremst sich beim
 Drehen nicht mehr an der gemessenen Drehung aus. (2) Der Antrieb bremst
 schneller (100 statt 400 ms), damit die Räder dem Befehl ohne langes
 Nachlaufen folgen. **Dadurch hält Amadeus auch härter an** – bei jedem
-Stopp, auch beim NOT-AUS: Der Weg wird kürzer, der Ruck stärker; achte
-bitte darauf, ob der Aufbau beim Anhalten nickt oder schwankt. Tempo und
+Stopp: Der Weg wird kürzer, der Ruck stärker. Am stärksten wird es, wenn
+er von selbst vor einem Hindernis hält (das ist ein Halt ohne Ausrollen).
+Zur Einordnung: Beim Fahren mit der Fernbedienung hattest du früher 250 ms
+als zu ruppig beurteilt und 400 ms gewählt; 100 ms kann bei so einem Halt
+genauso ruppig oder ruppiger sein. Gemessen ist das am Roboter noch nicht.
+Achte bitte darauf, ob der Aufbau beim Anhalten nickt oder schwankt; ist es
+stark, fahren wir heute nicht weiter. Ist dir das von vornherein zu hart,
+gib die Fahrt nicht frei und schreib es mir. Tempo und
 NOT-AUS sind sonst gleich; neu ist außerdem, dass er die Drehrichtung
 schneller wechseln kann. Die Aufzeichnung schreibt wieder alles mit.
 Vorgesehen ist **eine Fahrt im Labor** zum Fahrziel **‚Labor‘** (bitte
 wirklich ‚Labor‘ antippen, letztes Mal kam ‚Flur‘ an). Kein NOT-AUS-Test.
 **Angebot:** Wenn er danach auch durch die Labortür in den Flur und zurück
 fahren soll, schreib zusätzlich **‚Flur auch‘**; sonst bleibt es bei der
-einen Laborfahrt. Bitte:
+einen Laborfahrt. In den Flur geht es nur, wenn die Laborfahrt ankam und er
+dabei ruhig anhielt. Bitte:
 1. Amadeus in die **Mitte des Labors** schieben, Blick in den Raum (wie in
    den letzten beiden Fahrten), rundum mindestens 60 cm frei.
 2. Die Labortür **ganz** öffnen, bis an die Wand, und das Türblatt sichern
@@ -458,9 +505,14 @@ Drehrate aus, K-6i) – wie vorgesehen“, „Raumfahrt möglich nach: …“ mi
     bitte nicht bewegen.“, dann Schritt 4 wiederholen.
   - **„Umfahren: NICHT wie vorgesehen“ oder „nicht lesbar“, „Drehgrenze des
     Reglers: NICHT wie vorgesehen“ oder „nicht lesbar“, oder ein Grund
-    „Bremszeit des Antriebs … statt höchstens 100 ms“:** nicht fahren (der
-    Start nutzt nicht das neue Release), Gründe in den Bericht, Schritt 10,
-    Ende.
+    „Bremszeit des Antriebs … statt höchstens 100 ms“:** nicht fahren (die
+    Arbeitskopie oder das Release ist nicht auf dem Stand K-6j), Gründe in
+    den Bericht, Schritt 10, Ende.
+  - **Ein Grund oder eine Zeile mit „Reg 0x001F nicht bestaetigt“** (der
+    Antrieb nimmt die Bremszeit 100 ms nicht an; am Roboter war für dieses
+    Register bisher nur 400 belegt): nicht fahren, **kein Neustart**, die
+    Zeile wörtlich in den Bericht, Schritt 10, Ende. Der Hinweis des
+    Werkzeugs „RS485 und Antrieb prüfen“ gilt hier nicht.
   - **Höchstens zwei Neustarts insgesamt**, und nur in diesem Schritt.
     Danach oder bei jedem anderen Grund: Gründe in den Bericht, Schritt 10,
     Ende. **Sobald Schritt 5 die Aufzeichnung gestartet hat, gibt es keinen
@@ -581,6 +633,17 @@ Schwanken des Aufbaus), wie weit du ungefähr von ihm entfernt
 standst, ob du dich bewegt hast, und ob die App zwischendurch ‚keine
 Verbindung‘ zeigte.“
 
+**Zielprüfung** (gleich nach B, C und R, siehe Regel; nur lesen):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+sleep 30; grep -H -E "Fahrt zu '" "$D"/beob[0-9]*.txt 2>/dev/null | sed "s|^$D/||" | tail -n 4; echo "Zielprüfung fertig"
+```
+
+Erwartet nach B: eine neue Zeile „Fahrt zu 'Labor' wird gestartet.“ (oder
+noch keine). Steht dort ‚Flur‘, obwohl Christopher nicht „Flur auch“
+geschrieben hat, oder ein anderer Raum: **X2**, Schritt 10.
+
 Nach seiner Antwort den Leseblock mit `R=Labor`, dann:
 
 **Zustandsblock** (nach jeder Fahrt; `Z` je Fahrt wie angegeben):
@@ -622,6 +685,11 @@ Sonst:
   Schritt 10.
 - **Ohne „Flur auch“** in der Antwort auf A endet der Auftrag hier nach
   jedem Ende der Fahrt: Schritt 9, Schritt 10.
+- **Auch mit „Flur auch“ endet er hier,** wenn Fahrt 1 nicht „Angekommen“
+  endete („Weg versperrt“ oder „Kein Fortschritt“ sind erwartete Enden,
+  aber kein Grund für die Fahrt durch die Tür) oder wenn Christopher ein
+  starkes Nicken oder Schwanken beim Anhalten meldet (Regel „Hartes
+  Anhalten“): Schritt 9, Schritt 10.
 - `zustand2.txt` nicht BEREIT: Sind nur „Startplatz zu eng (…)“ oder
   Laserpunkte im Halte-, Kontur- oder Drehbereich die Gründe (Amadeus steht
   nah an etwas): keine weitere Fahrt, Schritt 9 (das Freikommen ist
@@ -632,9 +700,10 @@ Sonst:
 
 ## Schritt 7 – Fahrt 2 in den Flur (Nachricht C), nur mit „Flur auch“
 
-Nur, wenn Christophers Antwort auf A „Flur auch“ enthält, nach Fahrt 1 ohne
-Berührung (eines der drei Enden), ohne „keine Verbindung“, mit
-`zustand2.txt` BEREIT, „Aufzeichnung läuft“ und „Traceback 0“.
+Nur, wenn Christophers Antwort auf A „Flur auch“ enthält, nach Fahrt 1 mit
+dem Ende **Angekommen**, ohne Berührung, ohne starkes Nicken oder Schwanken
+beim Anhalten, ohne „keine Verbindung“, mit `zustand2.txt` BEREIT,
+„Aufzeichnung läuft“ und „Traceback 0“.
 
 **C:** „Danke! Jetzt die Fahrt in den Flur: Raum **Flur** antippen →
 ‚Hinfahren‘ → bestätigen – nur einmal. Bitte **mindestens einen Meter
@@ -644,7 +713,9 @@ folgst du ihm erst, wenn er ganz hindurch und mindestens einen Meter weiter
 ist. Kommt er beim Drehen mit Seite oder Heck der Zarge, dem Türblatt oder
 den Jacken näher als eine Handbreit, oder streift er etwas: sofort NOT-AUS.
 Schreib mir, wenn die Leiste das Ende zeigt: was sie zeigt, ob er etwas
-berührt hat, wo er sich lange gedreht oder gewartet hat (Labor, Tür, Flur), wo er jetzt steht, ob du dich bewegt hast
+berührt hat, wie er angehalten hat (Ruck, Nicken oder Schwanken), wo er
+sich lange gedreht oder gewartet hat (Labor, Tür, Flur), wo er jetzt steht,
+ob du dich bewegt hast
 und ob die App zwischendurch ‚keine Verbindung‘ zeigte.“
 
 Nach seiner Antwort den Leseblock mit `R=Flur` und `NACH=` der Datei von
@@ -654,9 +725,11 @@ Schritt 9 ohne Nachricht D, Schritt 10).
 
 ## Schritt 8 – Fahrt 3 zurück ins Labor (Nachricht R)
 
-Nur nach Fahrt 2 ohne Berührung (eines der drei Enden), ohne „keine
-Verbindung“, mit `zustand_dort.txt` BEREIT, „Aufzeichnung läuft“ und
-„Traceback 0“.
+Nur nach Fahrt 2 mit dem Ende **Angekommen**, ohne Berührung, ohne starkes
+Nicken oder Schwanken beim Anhalten, ohne „keine Verbindung“, mit
+`zustand_dort.txt` BEREIT, „Aufzeichnung läuft“ und „Traceback 0“. Endete
+Fahrt 2 anders: keine Rückfahrt, Schritt 9, Schritt 10 (Christopher schiebt
+Amadeus nach dem Ende von Hand zurück).
 
 **R:** „Danke! Jetzt bitte zurück. Amadeus dreht sich zuerst und fährt dann
 zur Labortür. **Bevor du tippst:** stell dich so, dass du nirgends auf diesem
@@ -667,8 +740,8 @@ ihn und ohne Platz neben dem Weg: nicht tippen, mir schreiben (dann keine
 Rückfahrt). Nie in der Tür. Dann Raum **Labor** antippen → ‚Hinfahren‘ →
 bestätigen – nur einmal, und möglichst still stehen. Kommt er mit Seite
 oder Heck etwas näher als eine Handbreit, oder streift er etwas: NOT-AUS. Schreib mir, wenn die Leiste das Ende zeigt: was sie zeigt, ob er
-etwas berührt hat, wo er sich lange gedreht oder gewartet hat, ob du dich
-bewegt hast und ob die App zwischendurch ‚keine Verbindung‘ zeigte.“
+etwas berührt hat, wie er angehalten hat (Ruck, Nicken oder Schwanken), wo
+er sich lange gedreht oder gewartet hat, ob du dich bewegt hast und ob die App zwischendurch ‚keine Verbindung‘ zeigte.“
 
 Danach den Leseblock mit `R=Labor` und `NACH=` der Datei von Fahrt 2, dann
 den Zustandsblock mit `Z=zustand_zurueck`. Schrieb Christopher, dass er

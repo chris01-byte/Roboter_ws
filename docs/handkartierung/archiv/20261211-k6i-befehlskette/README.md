@@ -107,9 +107,9 @@ Unterschied größer.
 falsches Glied nennt (27,1 von 27,9 s), folgt zum Teil aus ihrem Aufbau:
 Dreht Amadeus schneller als 0,08 rad/s falsch herum, liegt der begrenzte
 Befehl zwangsläufig auch auf der falschen Seite. Belegt ist deshalb vor
-allem, dass die Grenze **während** des Falschdrehens wirkte und die
-Bremsrate auf 0,03 rad/s² drückte; dass sie das Drehen **auslöst**, ist
-nicht belegt (das tut der träge Antrieb). Die Simulation zeigt dieselbe
+allem, dass die Grenze **während** des Falschdrehens wirkte; die Bremsrate
+lag dabei abgeschätzt (nicht gemessen) bei 0,015 bis 0,04 rad/s². Dass sie
+das Drehen **auslöst**, ist nicht belegt (das tut der träge Antrieb). Die Simulation zeigt dieselbe
 Richtung (mit der Grenze doppelt so viel Drehen). Dabei wandert der Zielpunkt
 hinter Amadeus; ab 180° ist die alte Drehrichtung wieder die kürzere, und
 er dreht eine ganze Runde.
@@ -196,8 +196,12 @@ Am Roboter zum Vergleich: K-6e 1165° auf 2,24 m, K-6f 1253° auf 2,19 m in
 20.0` (nur Raumfahrt; das Realprofil bleibt bei 2,0). Mit ±1,0 rad/s je Takt
 greift die Grenze bei 0,2 rad/s Drehrate nie. Die Rampe bleibt der Glätter
 (0,30 rad/s² auf, 0,60 ab, höchstens 0,25 rad/s); Tempo, Halten und
-Kollisionsmonitor ändern sich nicht. Vertragstest
-`test_ueberlage_auf_dem_realprofil`. Rückfall: die zwei Zeilen entfernen.
+Kollisionsmonitor ändern sich durch diese Änderung nicht. Vertragstest
+`test_ueberlage_auf_dem_realprofil`. Rückfall: die zwei Zeilen entfernen
+und `REGLER_DREHGRENZE` im Prüfwerkzeug samt Tests zurücksetzen (Commit aus
+der Cloud, neuer Build). **Seit K-6j dazu:** Bremszeit des Antriebs 100
+statt 400 ms, nur Raumfahrt (`raumfahrt_basis.launch.py`, `BREMSEN_MS`);
+damit wird jeder Halt ohne Rampe härter (KONZEPT 10.12).
 Die Änderung braucht einen Build am Jetson und eine eigene freigegebene
 Fahrt.
 

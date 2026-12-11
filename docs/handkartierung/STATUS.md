@@ -12,7 +12,19 @@ abweichend von MASTERPLAN §9.1 und nur für diesen Test:
   (`83f47d8`).
 - **Antrieb:** Bremszeit 100 statt 400 ms, nur in der Basis der Raumfahrt
   (`raumfahrt_basis.launch.py`, `BREMSEN_MS`); das Produkt behält 400 ms.
-  Amadeus hält damit auch härter an (aus 0,10 m/s in 0,1 s statt 0,4 s).
+  Amadeus hält damit auch härter an (aus 0,10 m/s rechnerisch in etwa
+  0,1 s statt 0,4 s; am Roboter nicht gemessen). Christopher hatte beim
+  Fahren von Hand 250 ms als „zu ruppig“ beurteilt und 400 ms gewählt;
+  Nachricht A nennt ihm das vor der Freigabe. Die Motorsteuerung wird
+  damit ohne eigene Vorprobe geändert (Abweichung auch von AGENTS.md §2
+  Regel 7, KONZEPT 10.12).
+- **Gegenprüfung des Auftrags (11.12.2026, drei Prüfer, je ein Gegenprüfer):**
+  eingearbeitet sind das Zeitlimit für den Build, eine Zielprüfung 30 s
+  nach jeder Bitte um eine Fahrt (falsches Ziel wie in K-6d und K-6i wird
+  jetzt während der Fahrt bemerkt), Flur und Rückfahrt nur nach
+  „Angekommen“ und ruhigem Halt, ein eigener Zweig, falls der Antrieb die
+  Bremszeit nicht annimmt, und das Lesen des Auftrags aus dem geholten
+  Stand vor dem `git pull`.
 - **Prüfung vor der Fahrt:** `raumfahrt_pruefen.py --zustand` ist nur mit
   Drehgrenze 20,0 und Bremszeit 100 ms BEREIT; ein Release davor fährt
   nicht.
@@ -21,7 +33,7 @@ abweichend von MASTERPLAN §9.1 und nur für diesen Test:
   Änderungen (Befehlsrichtung des Reglers, Umkehrzeit der Räder).
 - **Vorher am Jetson:** Die lokale Änderung von `AUFTRAG.md` aus K-6i wird in
   Schritt 0 geprüft und zurückgesetzt.
-- **Geprüft (Cloud):** Tests 806/13 (Satz des Auftrags), dazu Simulation,
+- **Geprüft (Cloud):** Tests 806/14 (Satz des Auftrags), dazu Simulation,
   Antriebsprobe, base_hardware und Realprofil 282/6.
 - **Erwartung:** weniger Drehen, kürzere Fahrten; eine Zahl dafür gibt es
   nicht (das Modell trifft das Bild am Roboter nicht, und 100 ms sind
