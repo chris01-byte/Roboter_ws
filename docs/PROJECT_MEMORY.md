@@ -3160,3 +3160,20 @@ liest die Reglerdatei aus dem Arbeitsstand: Vier Vergleichsläufe waren
 falsch beschriftet, bis `sha256_benutzt` in `ergebnis.json` es zeigte.
 Vor einem Vergleich prüfen, welche Datei galt; einzelne Läufe streuen, je
 Fall mehrere fahren.
+
+**Nachtrag 11.12.2026 – Warum das Kreiseln „nie vorher“ auftrat
+(Frage des Projektinhabers).** Es trat vorher auf, wurde aber falsch
+gedeutet. Bis zum 08.11. kroch der Antrieb (2000 ms), Amadeus drehte real
+nur mit etwa 0,03 bis 0,05 rad/s; die Grenze des Reglers (± 0,1 rad/s um
+die gemessene Drehrate) erlaubt dann jederzeit die Gegenrichtung. Am 15.11.
+wurde 100 ms Standard (AT-2), der Regler nicht nachgezogen. Die erste lange
+Fahrt danach (W-1, 15.11.) drehte etwa 20 volle Umdrehungen auf 13 m, SH-9
+(19.11.) etwa 15 auf 8,7 m mit 75 % Drehen an den Befehlen; der
+Projektinhaber nannte SH-9 einen Rückschritt gegenüber dem 08.11. Die
+Ursache wurde damals in der Ziel- und Suchwahl gesucht. Lehre: Wird ein
+Teil der Kette schneller gemacht (hier der Antrieb), müssen die Annahmen
+der Glieder davor (hier die Beschleunigungsgrenze des Reglers) mit geprüft
+werden; „der Antrieb folgt jetzt“ war bestanden, „die Kette regelt jetzt
+richtig“ nicht. Für W-1 und SH-9 ist das sehr wahrscheinlich, aber ohne
+aufgezeichnete Fahrbefehle nicht gemessen. Auftrag K-6j (Fahrt mit 20,0,
+neuer Build) beauftragt: „ja baue es so“.

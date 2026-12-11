@@ -1,5 +1,31 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (später): Auftrag K-6j – Raumfahrt mit abgestimmtem Regler**
+([AUFTRAG.md](AUFTRAG.md)): Christopher: „ja baue es so“. Neuer Build am
+Jetson (Release `k6j-<STAMP>`) mit genau einer Änderung im Fahrverhalten,
+der Drehgrenze des Reglers 20,0 statt 2,0 (`83f47d8`); eine Laborfahrt mit
+Aufzeichnung wie in K-6i, auf Wunsch („Flur auch“) Flur und zurück.
+- **Neu in den Werkzeugen:** `raumfahrt_pruefen.py --zustand` liest die
+  Drehgrenze am `controller_server`; nur mit 20,0 BEREIT. So fährt kein
+  Release ohne die Änderung.
+- **Vorher am Jetson:** Die lokale Änderung von `AUFTRAG.md` aus K-6i wird in
+  Schritt 0 geprüft und zurückgesetzt.
+- **Geprüft (Cloud):** Tests 804/13 (Satz des Auftrags), Prüfwerkzeug mit
+  ROS 8/8 (darunter: ein alter Stand mit 2,0 ist NICHT BEREIT), Simulation
+  94. Erwartung aus der Simulation: im Labor etwa halb so viel Drehen wie
+  bisher, nicht null.
+- Noch nicht am Roboter. Freigabe: Christophers „Fahrt freigegeben“ auf
+  Nachricht A.
+- **Zur Frage „warum nie vorher“:** Bis zum 08.11. kroch der Antrieb
+  (2000 ms), Amadeus drehte real nur mit etwa 0,03 bis 0,05 rad/s; dann
+  reicht der Spielraum von 0,1 rad/s für jeden Richtungswechsel. Seit dem
+  15.11. (100 ms) dreht er wirklich mit 0,2 rad/s, und der Regler wurde nicht
+  angepasst. Schon W-1 (15.11., etwa 20 Umdrehungen) und SH-9 (19.11., etwa
+  15 Umdrehungen, „Rückschritt gegenüber dem 08.11.“) zeigten das Kreiseln;
+  es wurde damals der Ziel- und Suchwahl der Erkundung zugeschrieben. Ohne
+  Aufzeichnung der Fahrbefehle ist das für diese Fahrten sehr
+  wahrscheinlich, aber nicht gemessen.
+
 **11.12.2026 (mittags): K-6i ausgeführt – die Stelle des Drehens ist
 gefunden; Abhilfe gebaut, noch nicht am Roboter** (Archiv
 [20261211-k6i-befehlskette](archiv/20261211-k6i-befehlskette/); Jetson auf
@@ -955,9 +981,12 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Entscheidung von Christopher: eine Fahrt mit genau einer Änderung, dem
-Regler ohne Bremse gegen die gemessene Drehrate (neuer Build am Jetson, mit
-Aufzeichnung wie in K-6i). Erst mit seiner Freigabe entsteht der Auftrag
-K-6j. Parallel in der Simulation: die nächste Stellschraube (Drehbefehle
-ohne feine Rampe, Bremszeit des Antriebs). Danach weiter mit Befreien
-(Schritt b), Küchentür, Umsehen.
+Auftrag K-6j ausführen: Build mit der Drehgrenze 20,0, eine Laborfahrt mit
+Aufzeichnung ([AUFTRAG.md](AUFTRAG.md), Freigabe „Fahrt freigegeben“).
+Danach zeigt die Auswertung, ob der Regler noch in die falsche Richtung
+befiehlt und wie viel Drehen bleibt. Parallel in der Simulation die nächste
+Stellschraube vorbereiten: die Bremszeit des Antriebs (400 ms; in der
+Simulation mit 100 ms deutlich weniger Drehen und zweimal durch die
+Labortür), als eigener Schritt mit eigener Entscheidung, weil sie die
+Motorsteuerung ändert. Danach weiter mit Befreien (Schritt b), Küchentür,
+Umsehen.

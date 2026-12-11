@@ -240,6 +240,17 @@ Am Roboter: K-6e 1165° auf 2,24 m, K-6f 1253° auf 2,19 m in 114,9 s, K-6i
 - Im Modell befiehlt der Regler seltener „vom Zielpunkt weg“ als am Roboter
   (0–2 % statt 35 %); dort zeigt sich die Grenze eher als „kein
   Drehbefehl“. Einzelne Läufe streuen; je Fall mehrere fahren.
+- Zwei weitere Stellschrauben, jeweils zusätzlich zur Drehgrenze 20,0 (nur
+  in einer Kopie des Arbeitsstands, nicht im Repository):
+  - Glätter beim Drehen ohne feine Rampe (3,2 rad/s² statt 0,30/0,60):
+    `gleicher_raum` 414° / 483°, 55 s; `wohnzimmer` einmal `failed` an der
+    Labortür (65 s), einmal `success` nach 206 s mit 1645°. Bringt nichts.
+  - Bremszeit des Antriebs 100 statt 400 ms (nur Modell; `brems_ms` im
+    Manifest): `gleicher_raum` 257° / 114°, 37 / 30 s; `wohnzimmer` zweimal
+    `success` nach 103 / 104 s mit 258° / 275°. Der zweite, größere Hebel;
+    eine Vorhersage (angepasst ist das Modell nur bei 400 ms), und eine
+    Änderung der Motorsteuerung (Amadeus hielte auch härter an), die eine
+    eigene Entscheidung und einen eigenen Test braucht.
 - **Die Simulation liest `nav2_raumfahrt.yaml` aus dem Arbeitsstand**
   (`src/`, über `raumfahrt_kern.launch.py`), nicht aus der Installation.
   Welche Datei galt, steht je Lauf in `ergebnis.json` unter
