@@ -1,11 +1,68 @@
 """Side-effect-free mission execution policy."""
 
+import json
 import math
 from typing import Any, Iterable, Optional, Set, Tuple
 
 
 GO_TO_ROOM_SIMULATION_STATUS = 'simulation_only_no_navigation'
 GO_TO_ROOM_NAV2_STATUS = 'nav2_explicit_opt_in'
+
+# ---------------------------------------------------------------------------
+# Paket Wiederfinden, Stufe pruefen (report_localization_state): Standort-
+# zustand des localization_guard melden (Entwurf Wiederfinden 2.9,
+# Entscheidung 3.10). Die Texte stehen woertlich hier, damit Auftraege sie
+# mit grep finden; der Missionsdienst bildet sie nur ueber die Funktionen
+# unten.
+# ---------------------------------------------------------------------------
+# Phasen im Status des Waechters (gleich relocalization_policy.PHASES; ein
+# Test haelt die Gleichheit fest). Stufe a sendet start, localized,
+# unchecked, occluded und lost; die uebrigen kommen mit Stufe b und c.
+LOCALIZATION_PHASES = (
+    'start', 'localized', 'unchecked', 'occluded', 'lost', 'view_blocked',
+    'searching', 'pausing', 'looking_around', 'needs_help')
+# Phasen nach einem Verlust: Danach heisst eine Freigabe "wiedergefunden".
+LOCALIZATION_LOSS_PHASES = (
+    'lost', 'view_blocked', 'searching', 'pausing', 'looking_around',
+    'needs_help')
+# Arten eines Verlusts (loss.kind im Status des Waechters).
+LOCALIZATION_LOST_KINDS = ('refuted', 'unconfirmed', 'unbidden')
+# Arten einer Freigabe (pose_check.kind bei ready true).
+LOCALIZATION_RELEASE_KINDS = ('confirmed', 'supported')
+# Wie das Missionskommando: groessere Status sind kein Status des Waechters.
+LOCALIZATION_REPORT_MAX_BYTES = 64 * 1024
+
+LOCALIZATION_TEXT_LOST_NO_SEARCH = (
+    'Standort verloren: Der Laser passt nicht mehr zur Karte. '
+    'Start beenden und neu starten.')
+LOCALIZATION_TEXT_SEARCHING = 'Standort verloren. Amadeus sucht sich neu'
+LOCALIZATION_TEXT_OCCLUDED = (
+    'Standort nicht prüfbar: Der Laser sieht fast nur Neues. Amadeus wartet.')
+# Nach K-6k (Entscheidung 3.12 a): Etwas Neues dicht vor dem Laser und nichts
+# spricht fuer ein Versetzen; das heisst nicht "verloren".
+LOCALIZATION_TEXT_VIEW_BLOCKED = (
+    'Standort nicht prüfbar: Etwas Neues steht dicht vor dem Laser. '
+    'Amadeus wartet auf freie Sicht und sucht dann neu.')
+LOCALIZATION_TEXT_UNCHECKED = 'Standort nicht bestätigt: '
+LOCALIZATION_TEXT_LOOKING_AROUND = 'Amadeus sieht sich um: dreht auf der Stelle'
+LOCALIZATION_TEXT_NEEDS_HELP = (
+    'Amadeus findet seinen Standort nicht und braucht Hilfe: an eine freie '
+    'Stelle schieben oder drehen, er sucht dann von selbst neu.')
+LOCALIZATION_TEXT_RECOVERED = 'Standort wiedergefunden. Fahrt neu beauftragen.'
+LOCALIZATION_TEXT_SUPPORTED = (
+    'Standort nur gestützt: etwas Neues verdeckt die Sicht.')
+LOCALIZATION_TEXT_UNKNOWN = 'Standort unbekannt: keine Meldung des Wächters.'
+LOCALIZATION_NO_REASON = 'kein Grund gemeldet'
+LOCALIZATION_NO_REPORT = 'keine Meldung des Wächters'
+
+# Ende einer Raumfahrt, die der Missionsdienst wegen fehlender
+# Standortfreigabe abgebrochen hat (nach dem Grund des Waechters).
+LOSS_END_LOST = 'Raumfahrt beendet: Standort verloren.'
+LOSS_END_OCCLUDED = 'Raumfahrt beendet: Standort nicht prüfbar (Sicht verdeckt).'
+LOSS_END_STALE = 'Raumfahrt beendet: Lageprüfung ausgefallen.'
+LOSS_END_MISSING = 'Raumfahrt beendet: Standortfreigabe fehlt ('
+# Ablehnung eines neuen Auftrags ohne streng bestaetigte Lage.
+ORDER_REJECT_PREFIX = 'Raumfahrt gesperrt: '
 
 
 def go_to_room_execution_status(real_navigation_enabled: bool) -> str:
@@ -68,3 +125,218 @@ def localization_loss_state(
     if loss_started is None or not math.isfinite(loss_started) or loss_started > now:
         return now, False
     return loss_started, now - loss_started >= grace_s
+
+
+# ---------------------------------------------------------------------------
+# Paket Wiederfinden, Stufe pruefen: Status des Waechters lesen und melden
+# ---------------------------------------------------------------------------
+def _optional_text(value: Any) -> Tuple[bool, Optional[str]]:
+    """(gueltig, Text oder None); leerer Text gilt als None."""
+    if value is None:
+        return True, None
+    if not isinstance(value, str):
+        return False, None
+    value = value.strip()
+    return True, value or None
+
+
+def _count(value: Any, minimum: int) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        return None
+    return value
+
+
+def _decode_relocalization(block: Any) -> Optional[dict]:
+    """Block ``relocalization`` der Stufe b; None bei jedem Formfehler."""
+    if not isinstance(block, dict):
+        return None
+    failed = _count(block.get('failed_orders'), 0)
+    orders_max = _count(block.get('orders_max'), 1)
+    step = _count(block.get('look_around_step', 0), 0)
+    steps = block.get('look_around_steps')
+    if steps is not None:
+        steps = _count(steps, 1)
+        if steps is None:
+            return None
+    valid_help, help_text = _optional_text(block.get('help_text'))
+    if None in (failed, orders_max, step) or not valid_help:
+        return None
+    return {
+        'failed_orders': failed,
+        'orders_max': orders_max,
+        'look_around_step': step,
+        'look_around_steps': steps,
+        'help_text': help_text,
+    }
+
+
+def decode_localization_report(data: Any) -> Optional[dict]:
+    """Status des localization_guard (/localization/status_json) lesen.
+
+    Gelesen wird nur ein Status der Stufe pruefen (continuous_pose_check):
+    ``schema_version`` 1, ``ready`` als Wahrheitswert, ``phase`` aus
+    LOCALIZATION_PHASES, ``reasons`` als Textliste, ``loss`` mit ``kind`` und
+    ``reason``, ``pose_check`` mit ``kind`` (Art der Freigabe). ``phase``
+    ``localized`` gilt genau mit ``ready`` true und nur mit der Art
+    ``confirmed`` oder ``supported``. Ab Stufe b liefert der Waechter dazu den
+    Block ``relocalization``: ``failed_orders`` (>= 0), ``orders_max`` (>= 1),
+    ``look_around_step`` (>= 0), wahlweise ``look_around_steps`` (>= 1) und
+    ``help_text`` (Grund in ``needs_help``).
+
+    Rueckgabe: dict mit ``phase``, ``ready``, ``loss`` (Art), ``reason``
+    (Grund des Waechters: loss.reason, sonst der erste aus reasons),
+    ``release_kind``, ``reasons``, ``relocalization`` (dict oder None). Bei
+    jedem Formfehler None (fail-closed: "Standort unbekannt", keine Annahme).
+    """
+    if not isinstance(data, str) or len(data.encode('utf-8', 'replace')) > (
+            LOCALIZATION_REPORT_MAX_BYTES):
+        return None
+    try:
+        payload = json.loads(data)
+    except (ValueError, TypeError, RecursionError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    version = payload.get('schema_version')
+    if isinstance(version, bool) or version != 1:
+        return None
+    ready = payload.get('ready')
+    phase = payload.get('phase')
+    reasons = payload.get('reasons')
+    loss = payload.get('loss')
+    pose_check = payload.get('pose_check', {})
+    if (
+            not isinstance(ready, bool)
+            or not isinstance(phase, str) or phase not in LOCALIZATION_PHASES
+            or not isinstance(reasons, list)
+            or not all(isinstance(item, str) for item in reasons)
+            or not isinstance(loss, dict)
+            or not isinstance(pose_check, dict)):
+        return None
+    valid_kind, loss_kind = _optional_text(loss.get('kind'))
+    valid_reason, loss_reason = _optional_text(loss.get('reason'))
+    valid_release, release_kind = _optional_text(pose_check.get('kind'))
+    if not (valid_kind and valid_reason and valid_release):
+        return None
+    if (phase == 'localized') != ready:
+        return None
+    if ready and release_kind not in LOCALIZATION_RELEASE_KINDS:
+        return None
+    relocalization = None
+    if payload.get('relocalization') is not None:
+        relocalization = _decode_relocalization(payload['relocalization'])
+        if relocalization is None:
+            return None
+    first_reason = next(
+        (item.strip() for item in reasons if item.strip()), None)
+    return {
+        'phase': phase,
+        'ready': ready,
+        'loss': loss_kind,
+        'reason': loss_reason or first_reason,
+        'release_kind': release_kind,
+        'reasons': tuple(reasons),
+        'relocalization': relocalization,
+    }
+
+
+def _searching_text(relocalization: Optional[dict]) -> str:
+    if relocalization is None:
+        return f'{LOCALIZATION_TEXT_SEARCHING}.'
+    orders_max = relocalization['orders_max']
+    current = min(relocalization['failed_orders'] + 1, orders_max)
+    return f'{LOCALIZATION_TEXT_SEARCHING} (Suche {current} von {orders_max}).'
+
+
+def _looking_around_text(relocalization: Optional[dict]) -> str:
+    if relocalization is None:
+        return f'{LOCALIZATION_TEXT_LOOKING_AROUND}.'
+    step = relocalization['look_around_step']
+    steps = relocalization['look_around_steps']
+    if steps is None:
+        return f'{LOCALIZATION_TEXT_LOOKING_AROUND} (Schritt {step}).'
+    return f'{LOCALIZATION_TEXT_LOOKING_AROUND} (Schritt {step} von {steps}).'
+
+
+def _needs_help_text(relocalization: Optional[dict]) -> str:
+    help_text = None if relocalization is None else relocalization['help_text']
+    if not help_text:
+        return LOCALIZATION_TEXT_NEEDS_HELP
+    return f'{LOCALIZATION_TEXT_NEEDS_HELP} Grund: {help_text.rstrip(".")}.'
+
+
+def localization_user_text(
+        report: Optional[dict], *, fresh: bool,
+        recovered: bool = False) -> Optional[str]:
+    """Klartext zum Standortzustand; None bei streng bestaetigter Lage.
+
+    ``recovered``: Der Missionsdienst hat seit dem letzten Auftrag einen
+    Verlust gesehen (Phase aus LOCALIZATION_LOSS_PHASES), und jetzt ist die
+    Lage wieder freigegeben.
+    """
+    if fresh is not True or report is None:
+        return LOCALIZATION_TEXT_UNKNOWN
+    phase = report['phase']
+    relocalization = report['relocalization']
+    if phase == 'localized':
+        if report['release_kind'] == 'supported':
+            return LOCALIZATION_TEXT_SUPPORTED
+        return LOCALIZATION_TEXT_RECOVERED if recovered is True else None
+    if phase == 'occluded':
+        return LOCALIZATION_TEXT_OCCLUDED
+    if phase == 'view_blocked':
+        return LOCALIZATION_TEXT_VIEW_BLOCKED
+    if phase == 'needs_help':
+        return _needs_help_text(relocalization)
+    if phase == 'looking_around':
+        return _looking_around_text(relocalization)
+    if phase in ('searching', 'pausing'):
+        return _searching_text(relocalization)
+    if phase == 'lost':
+        # Ohne Stufe b (kein Block relocalization) fuehrt nur der Neustart
+        # aus dem Verlust; der Text sagt das.
+        if relocalization is None:
+            return LOCALIZATION_TEXT_LOST_NO_SEARCH
+        return _searching_text(relocalization)
+    # start, unchecked: Lage nicht widerlegt, aber nicht bestaetigt.
+    return LOCALIZATION_TEXT_UNCHECKED + (report['reason'] or LOCALIZATION_NO_REASON)
+
+
+def loss_end_message(
+        report: Optional[dict], *, fresh: bool,
+        default_reason: str = LOCALIZATION_NO_REASON) -> str:
+    """Endtext einer Raumfahrt, die wegen fehlender Freigabe abgebrochen wurde.
+
+    ``report`` ist der Status des Waechters beim Abbruch. Ohne frischen
+    Status heisst der Grund "keine Meldung des Waechters"; meldet der Waechter
+    keinen Grund, gilt ``default_reason``.
+    """
+    if fresh is not True or report is None:
+        return f'{LOSS_END_MISSING}{LOCALIZATION_NO_REPORT}).'
+    kind = report['loss']
+    if kind in LOCALIZATION_LOST_KINDS:
+        return LOSS_END_LOST
+    if kind == 'occluded':
+        return LOSS_END_OCCLUDED
+    if kind == 'stale':
+        return LOSS_END_STALE
+    reason = (report['reason'] or default_reason).rstrip('.')
+    return f'{LOSS_END_MISSING}{reason}).'
+
+
+def order_allowed(report: Optional[dict], *, fresh: bool) -> Tuple[bool, str]:
+    """Neuer Auftrag nur bei frischem Status, Phase localized, Art confirmed.
+
+    Nur gestuetzt ueberbrueckt eine laufende Fahrt; aus dem Stand faehrt
+    Amadeus damit nicht los. Rueckgabe (erlaubt, Text fuer die Ablehnung).
+    Diese Bedingung kommt zu allen anderen hinzu; sie erlaubt nie etwas, das
+    eine andere verweigert.
+    """
+    if (
+            fresh is True and report is not None
+            and report['ready'] is True
+            and report['phase'] == 'localized'
+            and report['release_kind'] == 'confirmed'):
+        return True, ''
+    text = localization_user_text(report, fresh=fresh)
+    return False, text or LOCALIZATION_TEXT_UNCHECKED + LOCALIZATION_NO_REASON

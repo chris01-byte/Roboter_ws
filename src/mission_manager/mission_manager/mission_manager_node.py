@@ -49,10 +49,16 @@ from robot_interfaces.action import RunMission
 from mission_manager.action_outcome import cancel_was_accepted, terminal_state
 from mission_manager.command_payload import decode_command_payload
 from mission_manager.execution_policy import (
+    LOCALIZATION_LOSS_PHASES,
+    ORDER_REJECT_PREFIX,
+    decode_localization_report,
     effective_real_types,
     execution_mode,
     go_to_room_execution_status,
     localization_loss_state,
+    localization_user_text,
+    loss_end_message,
+    order_allowed,
     pick_and_place_room_allowed,
 )
 from mission_manager.semantic_catalog import decode_catalog_payload
@@ -74,6 +80,16 @@ ESTOP_STOPPING_REASON = 'NOT-AUS: Raumfahrt wird beendet'
 # Meldung darf das nicht behaupten.
 ESTOP_CANCEL_FAILED_REASON = 'NOT-AUS: Abbruch fehlgeschlagen'
 ESTOP_REJECT_REASON = 'NOT-AUS aktiv oder unbekannt - keine Raumfahrt'
+
+# Paket Wiederfinden, Stufe pruefen (report_localization_state): Logzeilen
+# woertlich, damit Auftraege sie mit grep finden. Die Texte fuer die App
+# stehen in execution_policy.
+LOCALIZATION_REPORT_ACTIVE_LOG = (
+    'Standortzustand des Waechters wird gemeldet: neue Raumfahrt nur bei '
+    'streng bestaetigter Lage')
+LOCALIZATION_STATE_LOG = 'Standortzustand des Waechters'
+LOCALIZATION_LOSS_STOP_LOG = (
+    'Raumfahrt wird wegen fehlender Standortfreigabe abgebrochen')
 
 # Umfahren Schritt a (docs/handkartierung/KONZEPT.md 10.11): Der Baum der
 # Raumfahrt (navigate_to_pose_raumfahrt.xml) wartet im Stand und plant neu,
@@ -137,6 +153,11 @@ class MissionManager(Node):
         # estop=false setzt sie nie fort (LAB-1 §4). Standard AUS =
         # bisheriges Verhalten, dann gibt es kein Abo auf den NOT-AUS.
         self.declare_parameter('cancel_go_to_room_on_estop', False)
+        # Paket Wiederfinden, Stufe pruefen: Standortzustand des Waechters
+        # melden und eine neue Raumfahrt nur bei streng bestaetigter Lage
+        # annehmen. Mit false (Vorgabe) abonniert, meldet und entscheidet der
+        # Dienst wie vor dem Paket; neu ist dann nur dieser Parameter.
+        self.declare_parameter('report_localization_state', False)
 
         self.rooms = list(self.get_parameter('rooms').value)
         # Diese ursprüngliche Allowlist bleibt getrennt vom dynamischen
@@ -220,6 +241,17 @@ class MissionManager(Node):
             raise ValueError(
                 'cancel_go_to_room_on_estop muss true oder false sein')
         self.cancel_go_to_room_on_estop = cancel_on_estop
+        report_state = self.get_parameter('report_localization_state').value
+        if not isinstance(report_state, bool):
+            raise ValueError(
+                'report_localization_state muss true oder false sein')
+        if report_state and not self.require_localization_for_real_go_to_room:
+            # Die Meldung macht die Annahme nur strenger; ohne Pflicht zur
+            # Lokalisierungsfreigabe waere das ein Widerspruch im Start.
+            raise ValueError(
+                'report_localization_state verlangt '
+                'require_localization_for_real_go_to_room true')
+        self.report_localization_state = report_state
 
         # Pose-Katalog: Ablageort -> Pose. Dynamisch getypt, damit ein fehlender
         # Eintrag als None erkennbar ist (dann nutzt der BT seine Default-Pose).
@@ -314,6 +346,20 @@ class MissionManager(Node):
         # gibt weder Feedback noch eine spaete Zielannahme die Fahrt wieder
         # frei; ein spaeteres estop=false aendert daran nichts.
         self._estop_stopped_epoch = None
+        # Paket Wiederfinden (nur mit report_localization_state gesetzt):
+        # Action-Epoche der Raumfahrt, die der Takt wegen fehlender
+        # Standortfreigabe abgebrochen hat, und ihr Endtext nach dem Grund
+        # des Waechters beim Abbruch. Ein NOT-AUS derselben Epoche geht vor.
+        self._loss_stopped_epoch = None
+        self._loss_end_text = None
+        # Letzter gueltiger Status des Waechters (decode_localization_report)
+        self._localization_report = None
+        self._localization_report_received_monotonic = None
+        self._localization_report_error = 'Noch kein Status des Waechters empfangen'
+        # Seit dem letzten angenommenen Auftrag ein Verlust gesehen: eine
+        # spaetere Freigabe heisst dann "wiedergefunden".
+        self._localization_loss_seen = False
+        self._localization_logged_phase = None
 
         # Simulation (nur fuer Typen ohne Baum)
         self.phase_index = 0
@@ -341,6 +387,9 @@ class MissionManager(Node):
         self._hwt_seen_sequence = 0
         self._hwt_session_floor = 0
 
+        if self.report_localization_state:
+            self._setup_localization_report()
+
         self.timer = self.create_timer(0.2, self._timer_tick)
         self._publish_status()
         self.get_logger().info(
@@ -362,6 +411,49 @@ class MissionManager(Node):
             self.get_logger().info(
                 f"NOT-AUS ('{ESTOP_TOPIC}') beendet Raumfahrten; neue "
                 'Raumfahrt nur nach empfangenem estop=false.')
+        if self.report_localization_state:
+            self.get_logger().warn(
+                f'{LOCALIZATION_REPORT_ACTIVE_LOG} (Status '
+                f"'{self.localization_status_topic}', Frist "
+                f'{self.localization_status_timeout_s:.1f} s).')
+
+    def _setup_localization_report(self):
+        """Stufe pruefen: Status des Waechters lesen (Entwurf 2.9).
+
+        Nur mit report_localization_state. Der Status meldet Verlust, Suche,
+        Umsehen, "nicht pruefbar" und "braucht Hilfe" als Klartext im Feld
+        message; eine neue Raumfahrt braucht zusaetzlich eine frisch und
+        streng bestaetigte Lage. Die Meldung kann nur verweigern, nie
+        erlauben; der NOT-AUS geht immer vor.
+        """
+        self.declare_parameter(
+            'localization_status_topic', '/localization/status_json')
+        # Ein Status, der aelter ist als die Frist der laufenden
+        # Lagepruefung des Waechters (pose_check_timeout_s, 2,0 s), sagt
+        # nichts mehr; der Waechter sendet ihn im Takt von 5 Hz.
+        self.declare_parameter('localization_status_timeout_s', 2.0)
+        self.localization_status_topic = str(
+            self.get_parameter('localization_status_topic').value).strip()
+        if not self.localization_status_topic:
+            raise ValueError('localization_status_topic darf nicht leer sein')
+        timeout = self.get_parameter('localization_status_timeout_s').value
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            raise ValueError('localization_status_timeout_s muss eine Zahl sein')
+        self.localization_status_timeout_s = float(timeout)
+        if (
+                not math.isfinite(self.localization_status_timeout_s)
+                or self.localization_status_timeout_s <= 0.0):
+            raise ValueError(
+                'localization_status_timeout_s muss endlich und > 0 sein')
+        # Fluechtig statt transient-local: Ein spaet verbundener Dienst soll
+        # keinen alten Status als frisch empfangen; der Waechter sendet ihn
+        # ohnehin im Takt.
+        report_qos = QoSProfile(depth=1)
+        report_qos.reliability = QoSReliabilityPolicy.RELIABLE
+        report_qos.durability = QoSDurabilityPolicy.VOLATILE
+        self.localization_report_sub = self.create_subscription(
+            String, self.localization_status_topic,
+            self._on_localization_report, report_qos)
 
     # ======================= Eingang / Validierung =======================
     def _on_command(self, msg: String):
@@ -420,6 +512,15 @@ class MissionManager(Node):
             if error is not None:
                 return False, error
             self.resolved_room_goal = goal
+            if self.enable_real_go_to_room and self.report_localization_state:
+                # Stufe pruefen: nur bei frischem Status, Phase localized und
+                # Art confirmed; zusaetzlich zur Pruefung darunter, nie statt
+                # ihrer.
+                allowed, text = order_allowed(
+                    self._localization_report_if_fresh(),
+                    fresh=self._localization_report_is_fresh())
+                if not allowed:
+                    return False, ORDER_REJECT_PREFIX + text
             if (
                     self.enable_real_go_to_room
                     and self.require_localization_for_real_go_to_room
@@ -501,6 +602,8 @@ class MissionManager(Node):
         self._room_recoveries_basis = None
         self._room_recovery_monotonic = None
         self._localization_loss_started_monotonic = None
+        # Neuer Auftrag: "wiedergefunden" gilt bis hierher (nur Meldung).
+        self._localization_loss_seen = False
         self._goal_handle = None
         self._real_goal_pending = True
         self._cancel_requested = False
@@ -543,9 +646,14 @@ class MissionManager(Node):
 
         if not goal_handle.accepted:
             was_canceled = self._cancel_requested or estop_stopped
+            loss_end = self._loss_end_note(action_epoch)
             self._clear_action_state()
             if estop_stopped:
                 message = f'{ESTOP_STOP_REASON} (vor der Zielannahme).'
+            elif loss_end is not None:
+                # Nur mit report_localization_state: Endtext nach dem Grund
+                # des Waechters statt "abgebrochen" ohne Grund.
+                message = loss_end
             elif was_canceled:
                 message = 'Raumfahrt vor der Zielannahme abgebrochen.'
             else:
@@ -646,6 +754,8 @@ class MissionManager(Node):
             return
 
         estop_stopped = self._estop_stopped(action_epoch)
+        # Nur mit report_localization_state gesetzt; der NOT-AUS geht vor.
+        loss_end = None if estop_stopped else self._loss_end_note(action_epoch)
         recoveries = self._room_recoveries
         self._clear_action_state()
         if outcome == 'success':
@@ -656,8 +766,11 @@ class MissionManager(Node):
             self._finish(
                 'canceled', 'abgebrochen',
                 f'{ESTOP_STOP_REASON}.' if estop_stopped
-                else 'Raumfahrt abgebrochen.',
+                else loss_end or 'Raumfahrt abgebrochen.',
                 self.active_command)
+        elif loss_end is not None:
+            # Abbruch wegen fehlender Standortfreigabe: kein "Weg versperrt".
+            self._finish('failed', 'fehler', loss_end, self.active_command)
         else:
             self._finish(
                 'failed', 'fehler',
@@ -680,6 +793,8 @@ class MissionManager(Node):
         self._room_recoveries_basis = None
         self._room_recovery_monotonic = None
         self._estop_stopped_epoch = None
+        self._loss_stopped_epoch = None
+        self._loss_end_text = None
 
     def _start_real_mission(self, command_type: str, cmd: Dict):
         if not self.mission_client.server_is_ready():
@@ -1220,6 +1335,64 @@ class MissionManager(Node):
             self._localization_loss_started_monotonic = None
         self._publish_status()
 
+    # ------------------------------------------------------------------
+    # Paket Wiederfinden, Stufe pruefen (nur mit report_localization_state)
+    # ------------------------------------------------------------------
+    def _on_localization_report(self, msg: String):
+        """Status des Waechters; nur gemerkt, gesendet wird im Takt."""
+        report = decode_localization_report(msg.data)
+        if report is None:
+            # Ein ungueltiger Status verwirft den letzten gueltigen: Danach
+            # gilt "Standort unbekannt", bis wieder ein gueltiger kommt.
+            self._localization_report = None
+            self._localization_report_received_monotonic = None
+            self._localization_report_error = (
+                'Status des Waechters nicht lesbar oder nicht von Stufe '
+                'pruefen')
+            return
+        self._localization_report = report
+        self._localization_report_received_monotonic = time.monotonic()
+        self._localization_report_error = ''
+        phase = report['phase']
+        if phase in LOCALIZATION_LOSS_PHASES:
+            self._localization_loss_seen = True
+        if phase != self._localization_logged_phase:
+            self._localization_logged_phase = phase
+            text = self._localization_text()
+            self.get_logger().info(
+                f'{LOCALIZATION_STATE_LOG}: {phase}'
+                + (f' ({text})' if text else ''))
+
+    def _localization_report_is_fresh(self) -> bool:
+        received = self._localization_report_received_monotonic
+        if received is None or self._localization_report is None:
+            return False
+        age = time.monotonic() - received
+        return 0.0 <= age <= self.localization_status_timeout_s
+
+    def _localization_report_if_fresh(self) -> Optional[dict]:
+        return (
+            self._localization_report
+            if self._localization_report_is_fresh() else None)
+
+    def _localization_text(self) -> Optional[str]:
+        """Klartext zum Standort; None bei streng bestaetigter Lage."""
+        report = self._localization_report_if_fresh()
+        recovered = (
+            report is not None
+            and report['phase'] == 'localized'
+            and self._localization_loss_seen)
+        return localization_user_text(
+            report, fresh=report is not None, recovered=recovered)
+
+    def _loss_end_note(self, action_epoch) -> Optional[str]:
+        """Endtext, wenn der Takt diese Raumfahrt ohne Freigabe abbrach."""
+        if (
+                self._loss_stopped_epoch is None
+                or self._loss_stopped_epoch != action_epoch):
+            return None
+        return self._loss_end_text
+
     def _localization_loss_requires_cancel(self) -> bool:
         now = time.monotonic()
         (
@@ -1237,6 +1410,18 @@ class MissionManager(Node):
             return False
         if not self._cancel_requested:
             self._cancel_requested = True
+            if self.report_localization_state:
+                # Wie beim NOT-AUS die Epoche merken; der Endtext folgt dem
+                # Grund, den der Waechter beim Abbruch meldet. Ein NOT-AUS
+                # derselben Epoche geht beim Ende immer vor.
+                self._loss_stopped_epoch = self._active_action_epoch
+                self._loss_end_text = loss_end_message(
+                    self._localization_report_if_fresh(),
+                    fresh=self._localization_report_is_fresh(),
+                    default_reason=reason)
+                self.get_logger().warn(
+                    f'{LOCALIZATION_LOSS_STOP_LOG} (Endtext: '
+                    f'{self._loss_end_text})')
             self.phase = 'lokalisierung_verloren'
             self.message = f'{reason}; Nav2-Abbruch angefordert.'
             if self._goal_handle is not None:
@@ -1425,7 +1610,35 @@ class MissionManager(Node):
             'metric_exploration_result': getattr(self, '_metric_exploration_result', None),
             'time': time.time(),
         }
+        if self.report_localization_state:
+            self._add_localization_report(payload)
         self.status_pub.publish(String(data=json.dumps(payload, ensure_ascii=False)))
+
+    def _add_localization_report(self, payload: Dict):
+        """Stufe pruefen: Standortzustand im Status (nur mit Schalter).
+
+        Ohne laufende Mission haengt der Klartext an message an; die App
+        zeigt message schon heute. Die Meldung selbst (self.message) bleibt
+        unveraendert, ein NOT-AUS-Text steht also immer vorn.
+        """
+        report = self._localization_report_if_fresh()
+        text = self._localization_text()
+        received = self._localization_report_received_monotonic
+        payload['localization'].update({
+            'phase': None if report is None else report['phase'],
+            'release_kind': None if report is None else report['release_kind'],
+            'text': text,
+            'report_age_seconds': (
+                None if received is None
+                else max(0.0, time.monotonic() - received)),
+            'report_timeout_seconds': self.localization_status_timeout_s,
+            'report_error': self._localization_report_error or None,
+        })
+        if (
+                text is not None
+                and self.state != 'running'
+                and not self._real_goal_pending):
+            payload['message'] = f'{self.message} | {text}'
 
 
 def main(args=None):

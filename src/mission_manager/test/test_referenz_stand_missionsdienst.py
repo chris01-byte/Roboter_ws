@@ -50,7 +50,11 @@ FAELLE = {
     },
 }
 # Neue Schalter, die mit Vorgabe false hinzukommen duerfen (Name -> False).
-NEUE_SCHALTER_AUS = {}
+NEUE_SCHALTER_AUS = {
+    # Paket Wiederfinden, Commit 12: Standortzustand melden, Annahme nur bei
+    # streng bestaetigter Lage.
+    'report_localization_state': False,
+}
 
 
 def _typname(cls):

@@ -53,6 +53,42 @@ hinzu:
 - `semantic_map.status_age_seconds` und `stale_timeout_seconds`: Frische des
   ausschließlich vorbereitenden Raumziels.
 
+## Standortzustand (Paket Wiederfinden, Stufe `pruefen`)
+
+Schalter `report_localization_state` (Vorgabe `false`). Mit `false` abonniert,
+meldet und entscheidet der Dienst wie vor dem Paket; neu ist nur dieser
+Parameter (Referenz `test_referenz_stand_missionsdienst.py`). Mit `true`
+(verlangt `require_localization_for_real_go_to_room:=true`):
+
+- liest der Dienst `/localization/status_json` des `localization_guard`
+  (Parameter `localization_status_topic`, Frist `localization_status_timeout_s`
+  2,0 s = Frist der laufenden Lageprüfung; flüchtig abonniert). Gelesen wird
+  nur ein Status mit den Blöcken der Stufe `pruefen` (`phase`, `loss`,
+  `pose_check`); jeder andere Status heißt „Standort unbekannt“.
+- nimmt er eine neue echte Raumfahrt nur an, wenn der Status frisch ist, die
+  Phase `localized` und die Art der Freigabe `confirmed`; sonst Ablehnung
+  „Raumfahrt gesperrt: “ mit dem Standorttext. Das kommt zu allen heutigen
+  Prüfungen hinzu (NOT-AUS zuerst, `/localization/ready` weiter Pflicht) und
+  erlaubt nie, was eine von ihnen verweigert. Nur gestützt überbrückt eine
+  laufende Fahrt; aus dem Stand fährt Amadeus damit nicht los.
+- endet eine Raumfahrt, die der Takt nach `localization_loss_grace_s` ohne
+  Freigabe abbricht, nach dem Grund des Wächters beim Abbruch: „Raumfahrt
+  beendet: Standort verloren.“, „… Standort nicht prüfbar (Sicht verdeckt).“,
+  „… Lageprüfung ausgefallen.“ oder „… Standortfreigabe fehlt (Grund).“; kein
+  „Weg versperrt“ in dieser Fahrt. Ein NOT-AUS derselben Fahrt behält immer
+  seine heutigen Texte.
+- hängt er ohne laufende Mission den Standorttext an `message` an
+  (`… | Standort verloren: …`); `self.message` bleibt unverändert. Der Block
+  `localization` bekommt `phase`, `release_kind`, `text`,
+  `report_age_seconds`, `report_timeout_seconds`, `report_error`.
+
+Die Texte stehen wörtlich in `execution_policy.py`. Phasen der Stufen `suchen`
+und `umsehen` (`searching`, `pausing`, `looking_around`, `needs_help`,
+`view_blocked`) liest der Dienst schon; ihre Zähler erwartet er im Block
+`relocalization` des Wächters (`failed_orders`, `orders_max`,
+`look_around_step`, wahlweise `look_around_steps`, `help_text`).
+Tests: `test/test_standort_meldungen.py`.
+
 ## Read-only Vertrag zur semantischen Karte
 
 Der Manager abonniert transient-local:
