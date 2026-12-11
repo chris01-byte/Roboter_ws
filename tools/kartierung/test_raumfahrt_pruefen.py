@@ -4547,19 +4547,47 @@ class WiederfindenStufeTest(unittest.TestCase):
         self.assertEqual(zeilen[-1], 'NICHT BEREIT: /localization/pose_check_json sollte niemand '
                                      '(Stufe aus) senden, senden: _ros2cli_4711')
 
-    def test_nicht_lesbar_ist_ein_grund_auch_mit_aus(self):
-        for stufe in ('aus', 'beobachten'):
-            for schalter, text in (({}, 'nicht lesbar'), ({SCHALTER_LOK: None}, 'nicht lesbar'),
-                                   ({SCHALTER_LOK: 'true'}, "nicht lesbar ('true')"),
-                                   ({SCHALTER_LOK: 1}, 'nicht lesbar (1)')):
-                with self.subTest(stufe=stufe, schalter=schalter):
-                    b = wiederfinden_beobachtung(stufe)
+    NICHT_LESBAR = (({}, 'nicht lesbar'), ({SCHALTER_LOK: None}, 'nicht lesbar'),
+                    ({SCHALTER_LOK: 'true'}, "nicht lesbar ('true')"),
+                    ({SCHALTER_LOK: 1}, 'nicht lesbar (1)'))
+
+    def test_nicht_lesbar_ist_ab_beobachten_ein_grund(self):
+        for schalter, text in self.NICHT_LESBAR:
+            with self.subTest(schalter=schalter):
+                b = wiederfinden_beobachtung('beobachten')
+                b['wiederfinden_schalter'] = schalter
+                bereit, zeilen = self.bewerte(b, None, 'beobachten')
+                self.assertFalse(bereit)
+                self.assertIn('verlangt Wiederfinden-Stufe beobachten, es läuft eine gemischte '
+                              'oder nicht lesbare Einstellung: global_scan_localizer '
+                              f'continuous_pose_check {text} statt', zeilen[-1])
+
+    def test_nicht_lesbar_mit_aus_nur_ein_hinweis(self):
+        """Befund 4 der Gegenprüfung: Vor dem Paket fragte das Werkzeug den Lokalisierer
+        nie; antwortet er nicht binnen der Frist (etwa während einer Vollscan-Suche), ist
+        das mit aus kein neuer Grund, nur ein Hinweis vor der letzten Zeile. Die Zeilen
+        sonst wie vor dem Paket; true und ein Sender bleiben Gründe."""
+        for antrieb, erwartet in ((False, None), (True, True)):
+            vorher = rp.bewerte_zustand(gute_beobachtung(antrieb), erwartet)
+            for schalter, text in self.NICHT_LESBAR:
+                with self.subTest(antrieb=antrieb, schalter=schalter):
+                    b = wiederfinden_beobachtung('aus', antrieb)
                     b['wiederfinden_schalter'] = schalter
-                    bereit, zeilen = self.bewerte(b, None, stufe)
-                    self.assertFalse(bereit)
-                    self.assertIn(f'verlangt Wiederfinden-Stufe {stufe}, es läuft eine gemischte '
-                                  'oder nicht lesbare Einstellung: global_scan_localizer '
-                                  f'continuous_pose_check {text} statt', zeilen[-1])
+                    bereit, zeilen = self.bewerte(b, erwartet, 'aus')
+                    self.assertTrue(bereit, zeilen[-1])
+                    self.assertEqual(zeilen[-1], vorher[1][-1])
+                    hinweis = (f'HINWEIS: Wiederfinden-Schalter global_scan_localizer '
+                               f'continuous_pose_check {text} – mit Stufe aus kein Grund '
+                               '(geprüft: Sender von /localization/pose_check_json)')
+                    self.assertEqual(zeilen.count(hinweis), 1)
+                    self.assertEqual([z for z in zeilen if z != hinweis], vorher[1])
+        # Läuft dabei doch eine höhere Stufe, zeigt sie der Sender (ein Grund).
+        b = wiederfinden_beobachtung('aus', sender=['global_scan_localizer'])
+        b['wiederfinden_schalter'] = {}
+        bereit, zeilen = self.bewerte(b, None, 'aus')
+        self.assertFalse(bereit)
+        self.assertEqual(zeilen[-1], 'NICHT BEREIT: /localization/pose_check_json sollte niemand '
+                                     '(Stufe aus) senden, senden: global_scan_localizer')
 
     def test_beobachten_wie_verlangt(self):
         for antrieb, erwartet, letzte in ((False, False, 'BEREIT (ohne Antrieb)'),

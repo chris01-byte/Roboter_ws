@@ -137,7 +137,9 @@ Betriebsarten:
     beobachten (pruefen, suchen, umsehen: noch nicht gebaut, argparse lehnt
     ab). ``--zustand``: der Schalter continuous_pose_check des
     global_scan_localizer (einzeln abgefragt, mit list_parameters
-    gegengeprüft; mit aus „nicht deklariert oder false“, mit beobachten true)
+    gegengeprüft; mit aus „nicht deklariert oder false“, mit beobachten true;
+    mit aus ist „nicht lesbar“, etwa ohne Antwort während einer Vollscan-Suche,
+    nur ein Hinweis, true dagegen ein Grund)
     und die Sender von /localization/pose_check_json (mit aus keiner, mit
     beobachten genau global_scan_localizer); mit beobachten dazu eine Zeile
     zur letzten Probe der Lageprüfung (Urteil, Rechenzeit, Alter; nie eine
@@ -2340,7 +2342,8 @@ def _lagepruefung_zeile(b: dict) -> str:
     return kopf + ', '.join(teile) + f', {vor(alter)}'
 
 
-def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list) -> None:
+def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
+                        hinweise: Optional[list] = None) -> None:
     """Laufende Einstellung des Pakets Wiederfinden gegen die verlangte Stufe.
 
     ``b``: wiederfinden_schalter ({(Knoten, Name): Wert, NICHT_DEKLARIERT
@@ -2349,7 +2352,12 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list) -> Non
     lagepruefung und lagepruefung_alter_s (letzte Probe, nur mit
     beobachten). Höher, niedriger, gemischt oder nicht lesbar ist je ein
     Grund. Mit aus und passender Einstellung keine Zeile (wie vor dem
-    Paket); fehlt der Schlüssel ganz, ist das nur mit aus unauffällig.
+    Paket); fehlt der Schlüssel ganz, ist das nur mit aus unauffällig. Mit
+    aus ist ein nicht lesbarer Schalter (keine Antwort binnen der Frist, etwa
+    solange der einsträngige Lokalisierer sucht, oder kein Wahrheitswert)
+    nur ein Hinweis in ``hinweise`` (ohne: in ``zeilen``): Vor dem Paket
+    fragte das Werkzeug den Lokalisierer nie, eine höhere Stufe zeigt der
+    Sender der Lageprüfung; nur true bleibt dort ein Grund.
     """
     rang = wiederfinden_rang(stufe)
     schalter = b.get('wiederfinden_schalter')
@@ -2362,6 +2370,11 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list) -> Non
         for knoten, name, ab in WIEDERFINDEN_SCHALTER:
             an = rang >= wiederfinden_rang(ab)
             wert = schalter.get((knoten, name))
+            if stufe == 'aus' and wert is not True and not _schalter_passt(wert, an):
+                (zeilen if hinweise is None else hinweise).append(
+                    f'HINWEIS: Wiederfinden-Schalter {knoten} {name} {_schalter_text(wert)} '
+                    f'– mit Stufe aus kein Grund (geprüft: Sender von {LAGEPRUEFUNG})')
+                continue
             if not _schalter_passt(wert, an):
                 soll = 'true' if an else 'nicht deklariert oder false'
                 abweichend.append(f'{knoten} {name} {_schalter_text(wert)} statt {soll}'
@@ -3311,7 +3324,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende)
-    _wiederfinden_stufe(b, wiederfinden, zeilen, gruende)
+    _wiederfinden_stufe(b, wiederfinden, zeilen, gruende, hinweise)
     _position(b, zeilen, gruende)
     gebunden = _bindung(b, zeilen, gruende)
     raum_zeilen, raum_gruende, _ = raeume_pruefen(b.get('raumstatus'), b.get('karte'))

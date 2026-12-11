@@ -637,7 +637,9 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   (Schalter `continuous_pose_check` des Lokalisierers und Sender von
   `/localization/pose_check_json`); mit `aus` (Vorgabe) gelten „nicht
   deklariert oder false“ und kein Sender, die Ausgabe bleibt wie vor dem
-  Paket. Mit `beobachten` zeigt eine Zeile die letzte Probe (Urteil,
+  Paket. Antwortet der Lokalisierer mit `aus` nicht binnen der Frist (etwa
+  während einer Vollscan-Suche), ist das nur ein HINWEIS, kein Grund; eine
+  höhere Stufe zeigt dann der Sender der Lageprüfung. Mit `beobachten` zeigt eine Zeile die letzte Probe (Urteil,
   Rechenzeit, Alter, nie eine Lage); sie ist nie ein Grund, denn niemand
   handelt danach.
 - **Anfahrzeit 100 ms (seit K-6c, 10.12.2026):** `start_raumfahrt.sh` gibt
