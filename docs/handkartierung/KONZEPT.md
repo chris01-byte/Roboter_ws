@@ -1216,6 +1216,14 @@ zugeschnitten ist.
      etwas oder jemand dahinter, sieht er es nicht. Das braucht die
      ausdrückliche Bestätigung des Projektinhabers, bevor es an den Roboter
      kommt.
+   **Bestätigt (11.12.2026),** auf die Frage „Bist du damit einverstanden,
+   dass Amadeus zum Befreien bis zu 40 cm rückwärts fährt, obwohl er nach
+   hinten nichts sieht?“ wörtlich: „Ich bin einverstanden und wie du gesagt
+   hast, er kann dann halt nur rückwärts fahren, wenn er zuvor den Bereich
+   passiert hat und somit weiß, dass da frei ist.“ Bedingung damit
+   festgelegt: rückwärts **nur über eben selbst befahrenen Boden** (die
+   eigene Spur), höchstens 0,4 m, langsam; ohne solche Spur (etwa direkt
+   nach dem Start oder nach einem Versetzen) kein Rückwärtsfahren.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

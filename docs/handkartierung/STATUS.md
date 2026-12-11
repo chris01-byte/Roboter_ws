@@ -25,9 +25,11 @@
   das wird hingenommen, die Software muss damit umgehen. Vorgehen: Paket
   Wiederfinden (Lage laufend prüfen, im Stand neu suchen, Umsehen durch
   Drehen) und Paket Freikommen (kurz zurück auf der eigenen Spur), je mit
-  eigenem Schalter, zuerst in der Simulation an mehreren Grundrissen. Offen:
-  die Bestätigung, dass Amadeus rückwärts ohne Sicht fahren darf (der Mast
-  verdeckt den Bereich hinter ihm).
+  eigenem Schalter, zuerst in der Simulation an mehreren Grundrissen.
+  **Rückwärts ohne Sicht bestätigt** (der Mast verdeckt den Bereich hinter
+  ihm): „Ich bin einverstanden … er kann dann halt nur rückwärts fahren,
+  wenn er zuvor den Bereich passiert hat“; also nur auf der eigenen Spur,
+  höchstens 0,4 m, langsam.
 
 **11.12.2026 (spät): Auftrag K-6k – Aufzeichnung von K-6j neu auswerten,
 ohne Antrieb und ohne Start** ([AUFTRAG.md](AUFTRAG.md)). Christopher nach
