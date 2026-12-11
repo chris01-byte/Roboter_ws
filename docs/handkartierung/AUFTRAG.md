@@ -1,9 +1,732 @@
-# Aktueller Auftrag der Handkartierung: keiner
+# Aktueller Auftrag der Handkartierung: K-6f – Messfahrt zum Drehen (mit Antrieb, freigegeben am 11.12.2026)
 
-**Stand 11.12.2026.** K-6e ist ausgeführt und ausgewertet
-([Archiv](archiv/20261211-k6e-umfahren-flur/)): Mit der Planung mit dem
-Laser drehte sich Amadeus in beiden Fahrten etwa 80 % der Zeit auf der
-Stelle (über drei Umdrehungen je Fahrt) und kam im Flur nicht an. Am
-Roboter läuft für diese Linie nichts, bis hier ein neuer Auftrag steht. Der
-nächste Schritt steht im [STATUS](STATUS.md) unter „Genau ein nächster
-Schritt“.
+**Festgehalten am 11.12.2026.** Christopher wählte nach der Auswertung von
+K-6e die Messfahrt mit Antrieb, wörtlich „B“ auf die Frage „Welche Variante
+willst du: A, B oder C?“ mit B = „Gleich eine kurze Messfahrt mit Antrieb im
+Labor, mit Aufzeichnung. Dafür brauche ich deine Freigabe.“ Rahmen bleiben
+die Entscheidungen vom 07.12.2026 (KONZEPT 10.6, wörtlich: „Die
+Nahbereichssensoren bleiben erstmal deaktiviert. Wir befinden uns im
+abgesicherten Labormodus. Das heißt, ich muss auch nicht mit Nothalten
+mitgehen, sondern der Roboter kann sich frei in der Wohnung bewegen, da sie
+speziell präpariert wurde für den Roboter.“), 08.12.2026 (KONZEPT 10.7,
+wörtlich: „nein Amadeus soll bei Verbindungsabriss nicht anhalten!“) und
+10.12.2026 (KONZEPT 10.11, nur der Laser). Er wird aktiv, sobald der
+Projektinhaber ihn übergibt. **Freigegeben ist die Fahrt erst mit
+Christophers ausdrücklicher Antwort „Fahrt freigegeben“ auf Nachricht A**
+(wörtlich mit Datum und Uhrzeit in den Bericht); ohne sie startet nichts mit
+Antrieb. Er läuft auf dem **Jetson**, **mit Antrieb**, **ohne Build** (es
+gilt das Release `k6e-20261210_2326` aus K-6e). **Amadeus fährt selbst im
+Labor** (Entscheidung B: „Messfahrt … im Labor“), und nur, wenn Christopher
+in der App „Hinfahren“ tippt. **Über B hinaus, nur als Angebot:** Schreibt
+Christopher in seiner Antwort auf A zusätzlich ausdrücklich „Flur auch“,
+folgen nach einer gelungenen Laborfahrt die Fahrt durch die Labortür in den
+Flur und zurück (wie in K-6e); ohne dieses Wort endet der Auftrag nach der
+Laborfahrt.
+
+**Warum es ihn gibt:** In K-6e (10./11.12.2026,
+[Archiv](archiv/20261211-k6e-umfahren-flur/)) drehte sich Amadeus mit dem
+Laser in der Planung („Umfahren“ Schritt a) in beiden Fahrten etwa 80 % der
+Zeit auf der Stelle (über drei Umdrehungen auf rund 2 m) und plante 24- bzw.
+12-mal neu; im Flur kam er nicht an. In der Simulation geschah das nicht.
+Warum der Weg so oft ungültig wird, ist nicht belegt. Dieser Auftrag ändert
+**weder Software noch Parameter** der Raumfahrt: dieselbe Software wie in
+K-6e, dazu läuft ein **nur lesender Aufzeichner** mit (er erzeugt etwas
+zusätzliche Last auf dem Jetson, und sein Abonnement bringt die globale
+Kostenkarte dazu, ihr volles Bild einmal je Sekunde zu senden; die Last
+wird mitgeschrieben), und danach
+rechnet ein Werkzeug aus der Aufzeichnung **nur Zahlen** aus
+(`tools/kartierung/raumfahrt_messung.py`).
+
+**Was neu ist (nur Werkzeuge, kein Build):**
+- `raumfahrt_messung.py aufzeichnen` ist ein eigener ROS-Knoten
+  `raumfahrt_messung_aufzeichnung`: Er abonniert nur `/tf`, `/tf_static`,
+  `/map`, `/global_costmap/costmap`, `/plan`, `/behavior_tree_log`,
+  `/scan_normiert`, `/odom`, `/amcl_pose`, `/lookahead_point` und `/rosout`
+  und schreibt sie in eine Aufzeichnung (SQLite) im Prüfordner. Er sendet
+  nichts (keine Fahrbefehle, kein Ziel), abonniert keine Fahrbefehle und
+  keine Themen der Nav2-Action und endet von selbst, wenn der Start der
+  Raumfahrt endet oder nach höchstens 50 Minuten. Die Aufzeichnung enthält
+  Karte, Kostenkarte, Scans und Lage: **sie bleibt am Jetson**, nie im Chat,
+  im Bericht oder im Repository.
+- `raumfahrt_pruefen.py` zählt diesen Knoten zu den mitlesenden Werkzeugen
+  (wie `raumauftrag.py`); als Sender oder Kunde einer Aktion zählte er
+  weiter als fremd.
+- `raumfahrt_messung.py auswerten` liest die fertige Aufzeichnung und gibt
+  nur Zahlen aus: je Fahrt Weg, Drehung, wie oft und **warum** der Weg
+  ungültig wurde (Laser an bekannter Wand, neues Hindernis nah/fern,
+  dauerhaft/flüchtig, Amadeus in der Polsterung …), wohin der Regler zielt,
+  Sprünge der Lokalisierung, wie gut Laser und Karte im Stand, beim Drehen
+  und beim Fahren zusammenpassen, einen **Zeitversatz zwischen Laser und
+  Lage**, getrennt davon, ob die **Odometrie beim Drehen zu viel oder zu
+  wenig zählt**, und die häufigsten Warnungen (Zahlen durch `#` ersetzt).
+  Keine Koordinaten, keine Bilder.
+
+**Simulation (nur Cloud, Jazzy):** Mit Aufzeichnung neben der Simulation
+erkennt das Werkzeug die Fahrten, die Neuplanungen und ihre Ursache (Sperre
+quer im Weg: „neu, nah“, nach „kein Weg“ „Weg leer“) und einen absichtlich
+eingespielten Zeitversatz des Lasers (0,15 s, gefunden −0,15 bzw. −0,16 s;
+ohne Versatz etwa 0). Eine Odometrie, die 2 % zu viel Drehung zählt, trennt
+es davon (gebaute Aufzeichnung: 1,9 %, kein Zeitversatz).
+`raumfahrt_pruefen.py --zustand` meldet den laufenden Aufzeichner weder als
+unbekannten Knoten noch als Empfänger von `/cmd_vel` noch als Kunden der
+Action. Ein Zeitversatz von 0,15 s allein ließ Amadeus in der Simulation
+nicht kreiseln.
+
+**Wie Amadeus anhält** (wie in K-6e): Der NOT-AUS der App wirkt über das
+Fahrtor (Glätter bremst mit 0,3 m/s², Antrieb in 0,4 s) und beendet die
+Raumfahrt; ohne Verbindung zur App wirkt er nicht (10.7). Unabhängig davon
+halten der **Funk-Not-Halt** bzw. der **Not-Halt am Roboter** (Strom des
+Antriebs) und ein SIGINT an den Start. Der Kollisionsmonitor hält nur
+**vorn** (Laser auf etwa 75 cm Höhe). Steht Amadeus still und die App zeigt
+„Weg versperrt“, kann er nach 3 s **von selbst wieder anfahren**, bis die
+Mission endet. In K-6e hielt ihn der NOT-AUS aus 0,06 m/s nach 0,9 s und
+0,04 m.
+
+**Fragen dieses Auftrags** (beantwortet die Auswertung, nicht der Agent
+durch Deuten):
+1. Wie oft wird der Weg in jeder Fahrt ungültig, und welche Klasse von
+   Ursache überwiegt?
+2. Passen Laser und Karte beim Drehen deutlich schlechter als im Stand,
+   gibt es einen deutlichen Zeitversatz zwischen Laser und Lage bzw.
+   Odometrie, und zählt die Odometrie beim Drehen deutlich zu viel oder zu
+   wenig?
+3. Springt die Lokalisierung vor den Neuplanungen?
+4. Wie viel des Drehens folgt auf neue Wege, deren Ziel mehr als 20° neben
+   dem Blick liegt?
+5. Dreht sich Amadeus wieder so viel wie in K-6e (Vergleich Labor: 1165°
+   auf 2,24 m in 112 s, 24 Neuplanungen)?
+
+| | |
+|---|---|
+| Plan | [KONZEPT.md](KONZEPT.md) Stufe K-6 (Abschnitte 2.15, 2.16, 10.6, 10.7, 10.11), MASTERPLAN §9.1 (keine Änderung von Software oder Parametern in diesem Realtest) und §11 mit Nachtrag 07.12.2026 |
+| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` gleich `f303a4b` (Stand von K-6e); Release `~/.local/share/amadeus/releases/k6e-20261210_2326` mit `~/roboter_worktrees/k6e.env` (unverändert); Karte `wohnung/20261207T140133130753Z-2a35c5c2672e`; Fahrziele „Labor“ und „Flur“ |
+| Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6f.md` mit der ganzen Ausgabe der Auswertung |
+| Nicht-Ziele | kein Build, keine Änderung an Code, Parametern, `k6e.env` oder Releases außer dem neuen Prüfordner `$SH_PR/k6f` (Prüfdateien und Aufzeichnung); keine Küche, kein Bad, kein Schlafzimmer, kein Wohnzimmer; Räume und Fahrziele nicht ändern; kein NOT-AUS-Test; kein Kollisionstest; kein `ros2 topic pub`, kein `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`; die Aufzeichnung nicht kopieren, nicht hochladen, nicht ansehen (nur `auswerten`) |
+| Rückfall | Neu am Jetson nur `$SH_PR/k6f/` (darin die Aufzeichnung) und der Bericht; löschen genügt. Halt jederzeit: Funk-Not-Halt, Not-Halt am Roboter, NOT-AUS der App |
+| Bereich und Freigabe | **Mit Antrieb im Labor:** eine Fahrt zum Fahrziel „Labor“ (höchstens eine Wiederholung, wenn sie nicht zustande kam), ausgelöst nur von Christopher in der App und nur auf Bitte des Agenten; Start in der Labormitte. **Nur wenn Christopher in der Antwort auf A ausdrücklich „Flur auch“ schreibt,** zusätzlich durch die Labortür in den Flur zum Fahrziel „Flur“ und zurück zu „Labor“, eine Fahrt nach der anderen; höchstens vier Fahrten insgesamt. Rahmen: Entscheidungen 07.12., 08.12., 10.12. und 11.12.2026 (oben, wörtlich). LAB-1 deckt diese Fahrt nicht; freigegeben wird sie durch Christophers Antwort „Fahrt freigegeben“ auf Nachricht A. Bedingungen: außer Christopher niemand in Labor und Flur, auch kein Tier; Labortür ganz offen bis an die Wand, Türblatt gesichert, die übrigen Türen am Flur zu; Garderobe wie am 10.12.2026, sonst der Weg geräumt; Christopher mindestens einen Meter von Amadeus und von seinem Weg, nie zwischen ihm und der Tür bzw. dem Fahrziel, nie in der Tür, und nie bei Amadeus, solange eine Mission läuft; NOT-AUS der App und Funk-Not-Halt (sonst der Not-Halt am Roboter in zwei, drei Schritten) griffbereit |
+
+## Regeln
+
+- **Nur die Befehle unten.** Kein `ros2 topic pub` (mit Antrieb führe jeder
+  Befehl auf `/cmd_vel*` den Antrieb), kein `ros2 param set`, kein
+  `ros2 action send_goal`, kein `ros2 bag`, kein `raumauftrag.py --raum` und
+  kein `--abbrechen` (die Fahrten löst nur Christopher in der App aus), kein
+  App-Betrieb, kein `systemctl start/stop`, kein `colcon`.
+- **Alle Blöcke ab Schritt 2** mit einem Zeitlimit von 600000 ms ausführen.
+- **Jeder Befehlsblock läuft in einer neuen Shell** und beginnt darum mit
+  `cd`, `source ~/roboter_worktrees/k6e.env` und `D="$SH_PR/k6f"` – so wie
+  unten abgedruckt, nichts weglassen.
+- Keine eigene Code- oder Parameteränderung, kein Commit oder Push.
+- **Keine Kartenbilder, Scans, Koordinaten, Adressen im Chat oder im
+  Bericht.** Raumnamen, Zustände, Zeiten, Abstände und Zählwerte dürfen
+  hinein. Aus dem Protokoll des Starts nur die Zeilen unten (Fehlerzeilen
+  mit `#` statt Kommazahlen). **Die Aufzeichnung (`$D/aufz/`) wird nie
+  geöffnet, kopiert oder angezeigt**; aus ihr kommt nur, was `auswerten`
+  ausgibt.
+- **Die Aufzeichnung nicht während der Aufnahme auswerten** (SQLite-Sperre,
+  `tools/kartierung/README.md`): `auswerten` erst in Schritt 10, nachdem
+  `aufz.txt` „Aufzeichnung beendet“ zeigt.
+- Signale nur als **genau ein** SIGINT an den geprüften Start (Schritt 10);
+  kein `pkill -f`, kein `killall`, kein `kill -9`, nie an die
+  Prozessgruppe, **kein Signal an die Aufzeichnung**, an eine Beobachtung
+  oder ihre Schleife (sie enden von selbst, wenn der Start endet).
+- **Am Roboter läuft nur dieser eine Agent.** Taucht ein anderer Start, ein
+  anderer Agent oder eine fremde Datei im eigenen Prüfordner auf: nichts
+  beenden, nichts starten, Christopher fragen, die Antwort in den Bericht.
+- **Nachrichten an Christopher** nur diese, im Wortlaut: A, B, C, R, D, E
+  (unten), V (Verschieben) und N (Neustart) aus Schritt 4, F (nicht frei,
+  Schritt 4), die Abbruch-Nachrichten X1 und X2, und Rückfragen in den
+  Fällen dieser Regeln. **Nach A, B, C, R, D und V auf seine Antwort
+  warten**; nach N, F, X1, X2 und E nicht. Seine Antworten wörtlich in den
+  Bericht.
+- **Aufzeichnung:** Ab Schritt 5 läuft sie im Hintergrund. **Vor jeder
+  weiteren Fahrt** muss der Zustandsblock „Aufzeichnung läuft“ und
+  „Traceback 0“ zeigen; sonst keine weitere Fahrt (ohne Aufzeichnung ist sie
+  sinnlos), Schritt 9, Schritt 10.
+- **Durchgehende Beobachtung:** Ab Schritt 6 läuft im Hintergrund eine
+  Schleife von Beobachtungen (`beob1.txt`, `beob2.txt` …, je höchstens
+  300 s oder bis eine laufende Mission endet, höchstens 24, also etwa 2 h).
+  Endet sie vorher, gibt es keine Fahrt mehr: Schritt 9, Schritt 10.
+  „Hinfahren“ tippt Christopher nur auf Bitte (B, und nur mit „Flur auch“
+  C und R).
+- **Ungebetene Fahrt:** Zeigt eine Beobachtung „Fahrt zu '…' wird
+  gestartet.“, um die der Agent nicht gebeten hat, oder `--zustand` den
+  „Hinweis: Gerade läuft eine Mission.“ ohne Bitte: Ist das Ziel weder
+  „Labor“ noch „Flur“, ist es „Flur“ ohne „Flur auch“ in der Antwort auf A,
+  oder läuft noch kein Beobachter (vor Schritt 6):
+  **X2**, Schritt 10. Sonst kein Abbruch (die Fahrt liegt im freigegebenen
+  Bereich und wird beobachtet und aufgezeichnet): Christopher einmal
+  bitten, nur auf Bitte zu tippen; die Fahrt nach ihrem Ende lesen wie eine
+  erbetene, `--zustand` prüfen und erst dann weiter (sie zählt zu den
+  höchstens vier Fahrten).
+- **„Weg versperrt“ und Drehen auf der Stelle sind erwartet** und kein
+  Abbruch: Die Mission läuft weiter. Erst die Endzeile „Weg versperrt:
+  Amadeus kam nach …“ oder „Nav2-Raumfahrt fehlgeschlagen …“ beendet die
+  Fahrt.
+- **StopVorne zählen:** vor jeder Fahrt (beim Lesen der vorigen) und nach
+  ihr; bewertet werden nur neue Halte dazwischen.
+- **Abbruch-Nachrichten** (danach sofort, ohne auf Antwort zu warten,
+  Schritt 10):
+  - **X1:** „Bitte sofort den Funk-Not-Halt oder den Not-Halt am Roboter
+    drücken.“ – wenn sich Amadeus ohne Mission bewegt hat (die Zeile „Vor
+    der Mission: …“ bzw. „Ohne Mission (ganze Beobachtung): …“ am Ende einer
+    Beobachtung zeigt Befehle ≠0 auf `/cmd_vel` über 0 oder einen Weg über
+    0,02 m; in der Folgedatei einer Fahrt – erste Missionszeile „Mission:
+    läuft“ ohne „Fahrt zu“ – gilt „Vor der Mission“ nicht, dort zählt nur
+    Christophers Meldung), wenn Christopher meldet, dass er sich ohne
+    „Hinfahren“ bewegt oder nach einem NOT-AUS weiterfährt, oder wenn die
+    App „keine Verbindung“ zeigt und laut Beobachtung noch eine Mission
+    läuft.
+  - **X2:** „Bitte sofort den NOT-AUS in der App drücken.“ – wenn laut
+    Beobachtung eine Mission läuft, die laut diesem Auftrag nicht laufen
+    soll, oder ein Werkzeug etwas Unerwartetes zum Antrieb meldet und
+    Amadeus fährt.
+  - **Schreibt Christopher „Stopp“** (er hat einen Halt gedrückt) oder
+    meldet er eine **Berührung**: keine Nachricht (bei Berührung mit noch
+    fahrendem Amadeus X1), sofort Schritt 10.
+  - Im Abbruch beginnt Schritt 10 **sofort mit dem SIGINT-Block**; das Lesen
+    für den Bericht entfällt, die Auswertung der Aufzeichnung nicht (sie
+    folgt nach dem Ende in Schritt 10).
+- **Drückt Christopher von sich aus den NOT-AUS** (etwa weil ihm etwas
+  komisch vorkommt): kein Abbruch, wenn Amadeus danach steht; die Fahrt ist
+  beendet, keine weitere Fahrt, Schritt 9, Schritt 10 (der NOT-AUS bleibt
+  gedrückt).
+- **Während des Starts und der Fahrten hält nur Christopher Amadeus an**
+  (NOT-AUS, Funk-Not-Halt, Not-Halt). Die Prüfungen des Agenten sind
+  Sperren vor der nächsten erbetenen Fahrt.
+- Eine Fahrt, die nicht wie erwartet endet, wird **nicht wiederholt**
+  (Ausnahme: Fahrt 1 einmal, wenn sie nicht zustande kam); höchstens vier
+  Fahrten insgesamt.
+- **Kein Neustart, sobald die Aufzeichnung läuft** (ab Schritt 5): Was dann
+  nicht BEREIT ist, heißt keine (weitere) Fahrt, Schritt 9, Schritt 10 mit
+  Auswertung.
+
+## Schritt 0 – Bestand
+
+```bash
+date -Iseconds
+cd ~/roboter_worktrees/selbstheilung-v2
+python3 tools/kartierung/roboterknoten.py; echo "exit=$?"
+ls -d ~/.local/share/amadeus/releases/k6e-20261210_2326 ~/roboter_worktrees/k6e.env
+source ~/roboter_worktrees/k6e.env; ls -d "$SH_PR/k6f" 2>/dev/null && echo "K6F GIBT ES SCHON"
+df -B1G --output=avail ~ | tail -n 1
+```
+
+Läuft ein Robotik-Stack: nichts beenden, berichten, Ende. Fehlt das Release
+oder `k6e.env`, oder gibt es `$SH_PR/k6f` schon (anderer Lauf dieses
+Auftrags): berichten, Christopher fragen, ohne seine Antwort nichts starten.
+Sind weniger als **10** GB frei: berichten, Ende (die Aufzeichnung braucht
+bis etwa 2 GB je Stunde).
+
+## Schritt 1 – Stand holen
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2 && git status --short && git pull --ff-only && git rev-parse HEAD
+head -n 1 docs/handkartierung/AUFTRAG.md
+echo "src seit K-6e: $(git diff --stat f303a4b HEAD -- src/ | wc -l) Zeilen"
+git diff --stat f303a4b HEAD -- tools/kartierung/ | tail -n 6
+```
+
+Erwartet: `git status` leer, `pull` ohne Fehler, die Überschrift dieses
+Auftrags mit „(mit Antrieb, freigegeben am 11.12.2026)“, „src seit K-6e:
+0 Zeilen“ und unter `tools/kartierung/` genau `README.md`,
+`raumfahrt_messung.py`, `test_raumfahrt_messung.py`, `raumfahrt_pruefen.py`,
+`test_raumfahrt_pruefen.py`. Sonst: nichts starten, berichten, Ende.
+
+## Schritt 2 – Tests unter Humble
+
+```bash
+source ~/roboter_worktrees/k6e.env && cd "$SH_SRC" && mkdir -p "$SH_PR/k6f" && \
+env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q -p no:cacheprovider \
+  src/robot_navigation/test/test_raumfahrt_ohne_nahbereich_tor.py \
+  src/mission_manager/test/test_notaus_beendet_raumfahrt.py \
+  src/mission_manager/test/test_weg_versperrt.py \
+  src/robot_bringup/test/test_raumfahrt_launch_contract.py \
+  src/robot_bringup/test/test_raumfahrt_kollisionsmonitor.py \
+  src/robot_bringup/test/test_handkartierung_launch_contract.py \
+  tools/kartierung/test_raumfahrt_pruefen.py tools/kartierung/test_raumauftrag.py \
+  tools/kartierung/test_raumfahrt_messung.py \
+  2>&1 | tail -5 | tee "$SH_PR/k6f/tests.txt"
+env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=227 \
+  python3 -m pytest -q -p no:cacheprovider tools/kartierung/test_raumfahrt_messung.py -k MitRos \
+  2>&1 | tail -5 | tee "$SH_PR/k6f/tests_aufzeichner.txt"
+```
+
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 780 bestanden, 13
+übersprungen; der zweite Aufruf: 1 bestanden). Der zweite Aufruf startet den
+Aufzeichner kurz in einer eigenen Domäne (227, nur lokal) und prüft, dass er
+nur liest. Schlägt etwas fehl: Ausgabe ganz in den Bericht, nichts starten,
+Ende.
+
+## Schritt 3 – Vorbereitung und Freigabe (Nachricht A)
+
+**A:** „Heute fährt Amadeus noch einmal mit derselben Software wie beim
+letzten Mal – diesmal läuft eine Aufzeichnung mit, damit ich messen kann,
+warum er sich so oft auf der Stelle dreht. Vorgesehen ist **eine Fahrt im
+Labor** zum Fahrziel ‚Labor‘, wie von dir gewählt. Kein NOT-AUS-Test.
+**Angebot:** Wenn er danach auch durch die Labortür in den Flur und zurück
+fahren soll (wie letztes Mal, dort drehte er sich auch), schreib zusätzlich
+**‚Flur auch‘**; sonst bleibt es bei der einen Laborfahrt. Bitte:
+1. Amadeus in die **Mitte des Labors** schieben, Blick in den Raum, rundum
+   mindestens 60 cm frei.
+2. Die Labortür **ganz** öffnen, bis an die Wand, und das Türblatt sichern
+   (Keil oder Stopper hinter bzw. unter dem Blatt, nicht im Durchgang). Die
+   übrigen Türen am Flur bitte zu. Die Garderobe so lassen wie am 10.12.
+   (die Jacken wie beim letzten Mal), sonst den Weg in Labor und Flur
+   freiräumen. Der Laser sieht nur in einer
+   Ebene auf etwa 75 cm Höhe; alles Niedrigere sieht Amadeus nicht.
+3. Außer dir ist niemand in Labor und Flur, auch kein Tier.
+4. Den Not-Halt am Roboter **lösen** (die Radsensoren antworten nur dann).
+   Den **Funk-Not-Halt** in die Hand nehmen; hast du ihn nicht, so stehen,
+   dass du den Not-Halt am Roboter mit zwei, drei Schritten erreichst.
+5. Die App öffnen (Reiter ‚Karte‘), das iPhone mit dem NOT-AUS in der
+   anderen Hand. Dich **seitlich** stellen, mindestens einen Meter von
+   Amadeus und vom Weg, nie in der Tür. Amadeus ab jetzt nicht mehr von Hand
+   bewegen.
+6. Bitte nur diesen einen Agenten am Jetson laufen lassen.
+7. ‚Hinfahren‘ bitte nur, wenn ich dich um genau diese Fahrt bitte (ich
+   nenne den Raum), je Bitte einmal.
+**Für die Messung wichtig:** Während einer Fahrt bitte möglichst **still an
+einer Stelle stehen**, mit möglichst viel Abstand (gern 2 m und mehr) –
+jede Bewegung von dir sieht der Laser und plant vielleicht neu. Dreht sich
+Amadeus lange auf der Stelle **mit Abstand zu allem**: nicht eingreifen, das
+wollen wir messen. **Kommt er beim Drehen mit Seite oder Heck einer Wand,
+der Türzarge, einem Möbel oder den Jacken näher als etwa eine Handbreit:
+sofort NOT-AUS** – nicht erst bei Berührung, denn seitlich und hinten hält
+er nicht von selbst; ebenso, wenn dir etwas komisch vorkommt. Steht er
+still, solange die Leiste eine laufende Fahrt zeigt: nicht hingehen –
+zuerst den NOT-AUS drücken. Wenn er sich bewegt, ohne dass du ‚Hinfahren‘
+getippt hast, oder nach dem NOT-AUS weiterfährt: sofort Funk-Not-Halt oder
+Not-Halt am Roboter, dann mir ‚Stopp‘ schreiben. Verliert die App die
+Verbindung, fährt Amadeus weiter (so entschieden am 08.12.); dann hilft nur
+der Funk-Not-Halt oder der Not-Halt am Roboter.
+Wenn du die Fahrt so freigibst, schreib bitte **‚Fahrt freigegeben‘** (und,
+wenn du willst, ‚Flur auch‘) und **‚bereit‘**, sobald Amadeus steht.“
+
+Ohne die ausdrückliche Antwort „Fahrt freigegeben“ (oder gleichbedeutend,
+etwa „freigegeben“, „ja, fahren“): nichts mit Antrieb starten, einmal
+nachfragen; bleibt sie aus: berichten, Ende (es läuft nichts). Schritt 4
+erst, wenn Christopher „Fahrt freigegeben“ **und** „bereit“ geschrieben hat;
+fehlt „bereit“, darauf warten. **„Flur auch“** gilt nur, wenn es wörtlich (oder
+eindeutig gleichbedeutend, etwa „Flur auch, ja“) in seiner Antwort auf A
+steht; im Zweifel gilt es nicht (keine Rückfrage). Ob es dasteht, kommt in
+den Bericht.
+
+## Schritt 4 – Start mit Antrieb
+
+Vor einem **wiederholten** Start (nach V oder N) zuerst die Dateien des
+vorigen Starts beiseitelegen:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+N=$(ls -d "$D"/start[0-9] 2>/dev/null | wc -l); mkdir "$D/start$((N+1))" && \
+  mv "$D"/vor_start.txt "$D"/start.txt "$D"/raumfahrt.log "$D"/raumfahrt.pid "$D"/zustand1*.txt "$D"/ende.txt "$D/start$((N+1))/" 2>/dev/null; ls "$D/start$((N+1))"
+```
+
+Dann (auch beim ersten Start):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+K=wohnung/20261207T140133130753Z-2a35c5c2672e
+python3 tools/kartierung/raumfahrt_pruefen.py --vor-start | tee "$D/vor_start.txt"; echo "rc=${PIPESTATUS[0]}"
+nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh --steht-still --antrieb \
+  --fassung "$K" --log "$D/raumfahrt.log" > "$D/start.txt" 2>&1 < /dev/null &
+echo $! > "$D/raumfahrt.pid"; cat "$D/raumfahrt.pid"; sleep 60
+sed "s|$HOME|~|g" "$D/start.txt" | tail -n 20
+grep -E "\[ERROR\]|Traceback" "$D/raumfahrt.log" | sed -E "s|$HOME|~|g; s/-?[0-9]+\.[0-9]+/#/g" | cut -c1-200 | head -n 10
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --antrieb | tee "$D/zustand1.txt"; echo "rc=${PIPESTATUS[0]}"
+```
+
+Erwartet: `vor_start.txt` nennt in „Geladene Umgebung gegen diesen Stand:
+gleich …“ auch „Raumfahrt-Profil“ und „Raumfahrt-Baum“ und endet mit „VOR
+DEM START: frei“; `start.txt` zeigt „Start Raumfahrt MIT Antrieb …“ und
+„PID … (ros2 launch).“; keine Fehlerzeile; `zustand1.txt` enthält
+„Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 400 ms – wie
+für Raumfahrten vorgesehen“, „Umfahren: Planer sieht den Laser, Baum mit
+Neuplanen und Warten (navigate_to_pose_raumfahrt.xml) – wie vorgesehen“,
+„Raumfahrt möglich nach: …“ mit „Flur“ und „Labor“, und endet mit „BEREIT
+(mit Antrieb)“.
+
+- **`start.txt` endet mit „VOR DEM START: NICHT FREI – …“:** Es läuft
+  nichts. Gründe in den Bericht, an Christopher **F:** „Heute fährt Amadeus
+  nicht: Die Prüfung vor dem Start war nicht frei (Gründe im Bericht). Bitte
+  den Not-Halt am Roboter drücken.“, Ende.
+- **„NICHT BEREIT“:** nach 30 s einmal wiederholen (dieselbe Zeile mit
+  `zustand1b.txt`). Enthält der erste Grund „kurz warten und noch einmal
+  prüfen“: alle 20 s wiederholen (`zustand1c.txt` …), höchstens 2 Minuten.
+  Dann nach dem **ersten Grund** der letzten Datei:
+  - **„Wiederfinden: … aufgegeben – Start mit einem SIGINT beenden, Amadeus
+    an eine Stelle schieben“** oder **„Startplatz zu eng (…)“:** Schritt 10
+    ohne Nachricht E und ohne Auswertung, danach **V:** „Amadeus findet sich
+    an dieser Stelle nicht eindeutig wieder oder steht zu eng. Bitte den
+    Not-Halt drücken, Amadeus etwas näher an die Mitte des Labors schieben
+    (Blick in den Raum, rundum 60 cm frei), den Not-Halt wieder lösen,
+    zurück an deinen Platz und ‚bereit‘ schreiben.“ Nach seinem „bereit“
+    Schritt 4 wiederholen.
+  - **„HWT-Prüfung nicht bereit (…)“** (auch „awaiting_explore_resume“) **oder
+    Wiederfinden bestätigt, aber ein Knoten nicht aktiv:** Grund wörtlich in
+    den Bericht. Beim ersten Mal mit „HWT-Prüfung“ zuerst fragen: „Ist der
+    Not-Halt am Roboter gelöst?“ (auf Antwort warten). Dann Schritt 10 ohne
+    Nachricht E und ohne Auswertung, dann **N:** „Ich starte neu, Amadeus
+    bitte nicht bewegen.“, dann Schritt 4 wiederholen.
+  - **„Umfahren: NICHT wie vorgesehen“ oder „nicht lesbar“:** nicht fahren,
+    Gründe in den Bericht, Schritt 10, Ende.
+  - **Höchstens zwei Neustarts insgesamt**, und nur in diesem Schritt.
+    Danach oder bei jedem anderen Grund: Gründe in den Bericht, Schritt 10,
+    Ende. **Sobald Schritt 5 die Aufzeichnung gestartet hat, gibt es keinen
+    Neustart mehr**, auch nicht nach den Regeln dieses Schritts
+    (Aufzeichnung und Beobachtung hängen am Start): HOLD oder ein anderer
+    Grund später heißt keine weitere Fahrt, Schritt 9, Schritt 10.
+
+## Schritt 5 – Aufzeichnung starten und prüfen
+
+Die Aufzeichnung läuft ab jetzt bis zum Ende des Starts im Hintergrund und
+endet von selbst (Start beendet oder nach 3000 s):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+P="$(cat "$D/raumfahrt.pid")"
+if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q 'launch .*raumfahrt.launch.py'; then
+  nohup python3 tools/kartierung/raumfahrt_messung.py aufzeichnen --ausgabe "$D/aufz" \
+    --hoechstens 3000 --solange-pid "$P" > "$D/aufz.txt" 2>&1 < /dev/null &
+  echo $! > "$D/aufz.pid"; echo "Aufzeichnung PID $(cat "$D/aufz.pid")"
+else
+  echo "PID $P ist nicht der Start – keine Aufzeichnung"
+fi
+for i in $(seq 40); do grep -q "^Nach 10 s:" "$D/aufz.txt" 2>/dev/null && break; sleep 2; done
+grep -v "^\[" "$D/aufz.txt" | sed "s|$HOME|~|g"
+echo "Last: $(cut -d' ' -f1-3 /proc/loadavg)"
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --antrieb | tee "$D/zustand1m.txt"; echo "rc=${PIPESTATUS[0]}"
+grep -E "^Unbekannte Knoten|^Ziele an Nav2|^Fahrbefehle /cmd_vel" "$D/zustand1m.txt"
+```
+
+Erwartet: „Aufzeichnung gestartet: Knoten raumfahrt_messung_aufzeichnung,
+PID …, 11 Themen, höchstens 3000 s“, dann „Nach 10 s: … von 11 Themen mit
+Sender“ (fehlen dürfen dort nur `/plan`, `/behavior_tree_log` und
+`/lookahead_point`; sie entstehen erst mit der ersten Fahrt);
+`zustand1m.txt` endet mit „BEREIT (mit Antrieb)“, „Unbekannte Knoten im
+Netz (nicht auf der Erlaubnisliste): keine“, bei „Kunden von
+/navigate_to_pose“ nur `bt_navigator, mission_manager`.
+
+- **„PID … ist nicht der Start“**, keine Zeile „Aufzeichnung gestartet“,
+  nach 80 s keine Zeile „Nach 10 s: …“, eine Fehlermeldung (Traceback) in
+  `aufz.txt`, oder fehlen dort andere Themen als die drei genannten: keine
+  Fahrt (ohne Aufzeichnung ist die Fahrt sinnlos), Gründe und `aufz.txt` in
+  den Bericht, Schritt 10 (mit Auswertung, wenn es eine Aufzeichnung gibt),
+  Ende.
+- **`zustand1m.txt` nicht BEREIT:** Nennt ein Grund den Aufzeichner
+  (`raumfahrt_messung_aufzeichnung`): keine Fahrt, Schritt 10, berichten.
+  Jeder andere Grund: einmal nach 30 s wiederholen (dieselbe Zeile mit
+  `zustand1n.txt`); dann nicht BEREIT: keine Fahrt, kein Neustart, Schritt
+  10, berichten.
+
+## Schritt 6 – Durchgehende Beobachtung, Fahrt 1 im Labor (Nachricht B)
+
+Die Beobachtung läuft ab jetzt bis zum Ende im Hintergrund:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+export D P="$(cat "$D/raumfahrt.pid")"
+nohup bash -c 'for i in $(seq 1 24); do [ -d "/proc/$P" ] || break; python3 tools/kartierung/raumauftrag.py --beobachten 300 > "$D/beob$i.txt" 2>&1 < /dev/null; done' > "$D/beob_schleife.txt" 2>&1 < /dev/null &
+echo $! > "$D/beob.pid"; sleep 10
+echo "StopVorne vor Fahrt 1: $(grep -c 'Robot to stop due to StopVorne' "$D/raumfahrt.log")"
+grep -v "Fahrbefehle je s" "$D/beob1.txt"; grep "Fahrbefehle je s" "$D/beob1.txt" | tail -n 1
+```
+
+Erwartet: „Beobachten (nur lesen) …“, keine Zeile „Mission: läuft“ (sonst
+Regel „Ungebetene Fahrt“), dann eine Sekundenzeile mit `…/0` auf allen vier
+Themen, „Empfänger /cmd_vel: 1 (base_hardware)“ und „Odometrie: Weg 0,00 m
+…“. Fehlt sie: nach 10 s die beiden letzten Befehle noch einmal, kein
+zweiter Start der Schleife.
+
+**Lesen einer Fahrt** (für jede Fahrt gleich). `R` ist der Zielraum, wie er
+in „Fahrt zu '…'“ steht; `NACH` ist die Nummer der Beobachtungsdatei der
+vorigen Fahrt (Fahrt 1: `0`; Fahrt 2: die Datei von Fahrt 1; Fahrt 3: die
+Datei von Fahrt 2), damit nie eine alte Fahrt zum selben Raum gelesen wird:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"; R=Labor; NACH=0
+grep -H -E "Fahrt zu '|lehnt ab" "$D"/beob[0-9]*.txt 2>/dev/null | sed "s|^$D/||"
+F=$(grep -l "Fahrt zu '$R' wird gestartet" "$D"/beob[0-9]*.txt 2>/dev/null | sort -V | tail -n 1); N=${F##*/beob}; N=${N%.txt}
+if [ -z "$F" ] || [ "$N" -le "$NACH" ]; then echo "KEINE NEUE FAHRT zu '$R' nach beob$NACH.txt"; else
+  echo "Datei: ${F##*/}"
+  for i in $(seq 30); do grep -q "(Rückgabe [0-9])" "$F" && break; sleep 2; done
+  grep -q "(Rückgabe [0-9])" "$F" || echo "FAHRT LÄUFT NOCH"
+  grep -v "Fahrbefehle je s" "$F"
+  echo "höchstes Tempo: $(grep -o 'jetzt [0-9],[0-9][0-9] m/s' "$F" | sort | tail -n 1)"
+fi
+echo "StopVorne jetzt: $(grep -c 'Robot to stop due to StopVorne' "$D/raumfahrt.log")"
+for f in $(ls "$D"/beob[0-9]*.txt | sort -V); do echo "${f##*/}: $(grep -E 'Vor der Mission:|Ohne Mission' "$f" | tail -n 1)"; done
+```
+
+Die erste Zeile zeigt alle Fahrten bisher (auch ungebetene). Bei „FAHRT
+LÄUFT NOCH“ zuerst Christophers Nachrichten lesen (Stopp, Berührung gehen
+vor), dann den Block wiederholen. Endet `$F` mit „ZEIT ABGELAUFEN … die
+Mission läuft weiter“, ist die Fahrt in die nächste Beobachtung übergegangen:
+den Block mit `F="$D/beob<i+1>.txt"` an Stelle der Suche wiederholen; endet
+auch diese mit „ZEIT ABGELAUFEN … läuft weiter“: **X2**, Schritt 10.
+„KEINE NEUE FAHRT“: die Fahrt kam nicht zustande (Christopher fragen, was
+die Leiste zeigte). Die letzte Schleife zeigt je Beobachtung, ob sich
+Amadeus ohne Mission bewegt hat (X1-Regel, mit der Ausnahme für
+Folgedateien).
+
+Dann:
+
+**B:** „Jetzt die erste Fahrt im Labor: Raum **Labor** antippen →
+‚Hinfahren‘ → bestätigen – nur einmal. Dann bitte still an einer Stelle
+stehen bleiben, mit möglichst viel Abstand zu Amadeus und seinem Weg
+(mindestens einen Meter, gern mehr). Dreht er sich lange mit Abstand zu
+allem, ist das für die Messung in Ordnung; kommt er mit Seite oder Heck
+etwas näher als eine Handbreit: NOT-AUS. Schreib mir, wenn die Leiste das
+Ende zeigt: was sie
+zeigt, ob er etwas berührt hat, wie weit du ungefähr von ihm entfernt
+standst, ob du dich bewegt hast, und ob die App zwischendurch ‚keine
+Verbindung‘ zeigte.“
+
+Nach seiner Antwort den Leseblock mit `R=Labor`, dann:
+
+**Zustandsblock** (nach jeder Fahrt; `Z` je Fahrt wie angegeben):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"; Z=zustand2
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --antrieb | tee "$D/$Z.txt"; echo "rc=${PIPESTATUS[0]}"
+Q=$(cat "$D/aufz.pid"); [ -d "/proc/$Q" ] && echo "Aufzeichnung läuft (PID $Q)" || echo "AUFZEICHNUNG LÄUFT NICHT"
+echo "Traceback $(grep -c Traceback "$D/aufz.txt")"; grep -v "^\[" "$D/aufz.txt" | sed "s|$HOME|~|g" | tail -n 2
+echo "Last: $(cut -d' ' -f1-3 /proc/loadavg)"
+```
+
+Erwartet, eines von dreien, jeweils ohne Berührung laut Christopher und
+ohne „keine Verbindung“:
+- **Angekommen:** „ERGEBNIS: Mission erfolgreich beendet – Raumziel
+  erreicht.“
+- **Weg versperrt:** die Mission endet „fehlgeschlagen“ mit „Weg versperrt:
+  Amadeus kam nach N-mal Warten und Neuplanen nicht zum Raumziel …“.
+- **Kein Fortschritt:** die Mission endet „fehlgeschlagen“ mit
+  „Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).“
+Dazu „Aufzeichnung läuft“, „Traceback 0“ und in `aufz.txt` noch kein
+„Aufzeichnung beendet“ (sonst lief die Aufzeichnung nicht mehr mit: keine
+weitere Fahrt, Schritt 9, Schritt 10).
+
+Sonst:
+- **Berührung** (laut Christopher, auch vor dem Ende): meldet er, dass
+  Amadeus noch fährt: **X1**; sonst ohne Nachricht sofort Schritt 10
+  (SIGINT zuerst), dann E. Das geht allem anderen vor.
+- **„KEINE NEUE FAHRT“** (es gibt keine Zeile „Fahrt zu 'Labor' wird
+  gestartet.“): Christopher fragen, was die Leiste zeigte; dann **einmal**
+  B wiederholen (mit dem Zusatz „Noch einmal, bitte.“) und danach den
+  Leseblock mit `NACH=` der Nummer der neuesten Beobachtungsdatei zum
+  Zeitpunkt dieser Bitte; kam sie wieder nicht zustande: Schritt 9 ohne
+  Nachricht D, Schritt 10. Eine Zeile „mission_manager lehnt ab: …“ neben
+  einer gestarteten Fahrt (etwa ein zweiter Tipp) nur berichten, nicht
+  wiederholen.
+- Die Fahrt endete „abgebrochen“ (NOT-AUS von Christopher) oder mit einer
+  anderen Meldung, oder „keine Verbindung“: keine weitere Fahrt, Schritt 9,
+  Schritt 10.
+- **Ohne „Flur auch“** in der Antwort auf A endet der Auftrag hier nach
+  jedem Ende der Fahrt: Schritt 9, Schritt 10.
+- `zustand2.txt` nicht BEREIT: Sind nur „Startplatz zu eng (…)“ oder
+  Laserpunkte im Halte-, Kontur- oder Drehbereich die Gründe (Amadeus steht
+  nah an etwas): keine weitere Fahrt, Schritt 9 (das Freikommen ist
+  Schritt b, nicht dieser Auftrag). „HWT-Prüfung nicht bereit
+  (awaiting_explore_resume)“: keine weitere Fahrt, Schritt 9 (Muster aus
+  K-6d und K-6e, im Bericht festhalten, ab welcher Datei es auftrat). Jeder
+  andere Grund: keine weitere Fahrt, Schritt 9, berichten.
+
+## Schritt 7 – Fahrt 2 in den Flur (Nachricht C), nur mit „Flur auch“
+
+Nur, wenn Christophers Antwort auf A „Flur auch“ enthält, nach Fahrt 1 ohne
+Berührung (eines der drei Enden), ohne „keine Verbindung“, mit
+`zustand2.txt` BEREIT, „Aufzeichnung läuft“ und „Traceback 0“.
+
+**C:** „Danke! Jetzt die Fahrt in den Flur: Raum **Flur** antippen →
+‚Hinfahren‘ → bestätigen – nur einmal. Bitte **mindestens einen Meter
+Abstand zu ihm und zu seinem Weg halten, nie zwischen ihm und der Tür oder
+dem Fahrziel, nie in der Tür**, und möglichst still stehen. Durch die Tür
+folgst du ihm erst, wenn er ganz hindurch und mindestens einen Meter weiter
+ist. Kommt er beim Drehen mit Seite oder Heck der Zarge, dem Türblatt oder
+den Jacken näher als eine Handbreit, oder streift er etwas: sofort NOT-AUS.
+Schreib mir, wenn die Leiste das Ende zeigt: was sie zeigt, ob er etwas
+berührt hat, wo er sich lange gedreht oder gewartet hat (Labor, Tür, Flur), wo er jetzt steht, ob du dich bewegt hast
+und ob die App zwischendurch ‚keine Verbindung‘ zeigte.“
+
+Nach seiner Antwort den Leseblock mit `R=Flur` und `NACH=` der Datei von
+Fahrt 1, dann den Zustandsblock mit `Z=zustand_dort`. Erwartet und Abbruch
+wie in Schritt 6 (ohne die Wiederholung bei „KEINE NEUE FAHRT“: dann
+Schritt 9 ohne Nachricht D, Schritt 10).
+
+## Schritt 8 – Fahrt 3 zurück ins Labor (Nachricht R)
+
+Nur nach Fahrt 2 ohne Berührung (eines der drei Enden), ohne „keine
+Verbindung“, mit `zustand_dort.txt` BEREIT, „Aufzeichnung läuft“ und
+„Traceback 0“.
+
+**R:** „Danke! Jetzt bitte zurück. Amadeus dreht sich zuerst und fährt dann
+zur Labortür. **Bevor du tippst:** stell dich so, dass du nirgends auf diesem
+Weg stehst, mindestens einen Meter daneben; ist dafür im Flur kein Platz,
+geh zuerst ins Labor und stell dich dort seitlich, mindestens einen Meter
+von der Tür – vorausgehen bitte nur mit dem Funk-Not-Halt in der Hand; ohne
+ihn und ohne Platz neben dem Weg: nicht tippen, mir schreiben (dann keine
+Rückfahrt). Nie in der Tür. Dann Raum **Labor** antippen → ‚Hinfahren‘ →
+bestätigen – nur einmal, und möglichst still stehen. Kommt er mit Seite
+oder Heck etwas näher als eine Handbreit, oder streift er etwas: NOT-AUS. Schreib mir, wenn die Leiste das Ende zeigt: was sie zeigt, ob er
+etwas berührt hat, wo er sich lange gedreht oder gewartet hat, ob du dich
+bewegt hast und ob die App zwischendurch ‚keine Verbindung‘ zeigte.“
+
+Danach den Leseblock mit `R=Labor` und `NACH=` der Datei von Fahrt 2, dann
+den Zustandsblock mit `Z=zustand_zurueck`. Schrieb Christopher, dass er
+nicht getippt hat: keinen Leseblock, Schritt 9. Erwartet und Abbruch wie in
+Schritt 7.
+
+## Schritt 9 – Zustand nach den Fahrten (Nachricht D)
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --antrieb | tee "$D/zustand3.txt"; echo "rc=${PIPESTATUS[0]}"
+echo "StopVorne: $(grep -c 'Robot to stop due to StopVorne' "$D/raumfahrt.log")"
+echo "ERROR: $(grep -c '\[ERROR\]' "$D/raumfahrt.log")  Traceback: $(grep -c Traceback "$D/raumfahrt.log")"
+echo "Planer zu langsam: $(grep -c 'missed its desired rate' "$D/raumfahrt.log")  Last: $(cut -d' ' -f1-3 /proc/loadavg)"
+grep -E "\[ERROR\]" "$D/raumfahrt.log" | sed -E "s|$HOME|~|g; s/-?[0-9]+\.[0-9]+/#/g; s/\[[0-9]+\]//g" | cut -c1-160 | sort | uniq -c | head -n 12
+```
+
+Erwartet: `zustand3.txt` endet mit „BEREIT (mit Antrieb)“; nach einer
+Ankunft können „Startplatz zu eng (…)“ oder „Laserpunkte im Drehbereich“ die
+einzigen Gründe sein (kein Fehler, nur berichten). Jeder andere Grund
+(HWT-Prüfung, Fahrbefehle, Kollisionsmonitor, Wiederfinden, Nav2, Umfahren)
+gehört als Abweichung in den Bericht. Fehlerzeilen von Nav2 nach einem
+„Weg versperrt“ oder einer Fahrt ohne Fortschritt („Failed to make
+progress“, „Controller patience exceeded“, „Goal failed“, Planer ohne Weg)
+sind erwartet; zählen und berichten.
+
+Nur nach einer gelungenen letzten Fahrt:
+
+**D:** „Danke! Bitte tipp in der App noch einmal auf den Raum, in dem
+Amadeus jetzt steht: Zeigt die Leiste ‚Amadeus steht schon am Fahrziel‘?
+(Nur ansehen, nicht ‚Hinfahren‘ tippen.)“
+
+## Schritt 10 – Ende, Aufzeichnung abwarten, Auswertung (Nachricht E)
+
+**Nach X1, X2, „Stopp“ oder Berührung: sofort diesen Block.** Sonst nach
+Schritt 9:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+B=$(ls "$D"/beob[0-9]*.txt 2>/dev/null | sort -V | tail -n 1); [ -n "$B" ] && grep -v "Fahrbefehle je s" "$B" | tail -n 3
+P=$(cat "$D/raumfahrt.pid")
+if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q 'launch .*raumfahrt.launch.py'; then
+  kill -INT "$P"; echo "SIGINT an $P"
+else
+  echo "PID $P ist nicht der Start – kein Signal"
+fi
+sleep 30
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft | tee "$D/ende.txt"; echo "laeuft=${PIPESTATUS[0]}"
+for s in SIGTERM SIGKILL; do echo "$s: $(grep -c "escalating to '$s'" "$D/raumfahrt.log")"; done | tee -a "$D/ende.txt"
+echo "Traceback: $(grep -c Traceback "$D/raumfahrt.log")  ERROR: $(grep -c '\[ERROR\]' "$D/raumfahrt.log")" | tee -a "$D/ende.txt"
+```
+
+Erwartet: „SIGINT an …“, danach „Nichts läuft.“ Läuft noch etwas: kein
+weiteres Signal; `--laeuft` alle 15 s wiederholen, bis 90 s nach dem SIGINT;
+bleibt etwas übrig: berichten. Nach „Nichts läuft.“ gleich:
+
+**E:** „Fertig, danke. Bitte jetzt den Not-Halt am Roboter drücken. Die
+Fahrziele bleiben gespeichert.“
+
+(In den Fällen „ohne Nachricht E“ aus Schritt 4 entfällt E.)
+
+Aufzeichnung und Beobachtung enden von selbst (die Aufzeichnung etwa 1 s
+nach dem Ende des Starts, die laufende Beobachtung nach höchstens 300 s);
+kein Signal an sie. Zuerst auf die Aufzeichnung warten:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+Q=$(cat "$D/aufz.pid" 2>/dev/null)
+if [ -z "$Q" ]; then echo "keine Aufzeichnung gestartet"; else
+  for i in $(seq 60); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  [ -d "/proc/$Q" ] && echo "AUFZEICHNUNG LÄUFT NOCH" || echo "Aufzeichnung beendet (PID $Q)"; fi
+grep -v "^\[" "$D/aufz.txt" 2>/dev/null | sed "s|$HOME|~|g" | tail -n 3
+```
+
+„AUFZEICHNUNG LÄUFT NOCH“: kein Signal, berichten, **nicht** auswerten.
+Zeigt `aufz.txt` „Aufzeichnung beendet: …; metadata da …“, die Auswertung
+im Hintergrund starten (sie kann am Jetson mehrere Minuten dauern):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --json "$D/messung.json" \
+  > "$D/messung_roh.txt" 2>&1 < /dev/null &
+echo $! > "$D/messung.pid"; echo "Auswertung PID $(cat "$D/messung.pid")"
+du -sh "$D/aufz" | sed "s|$HOME|~|g"
+```
+
+Dann abfragen, bis sie fertig ist (den Block wiederholen, höchstens viermal;
+**kein zweiter Start** der Auswertung ohne Rückfrage bei Christopher):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+Q=$(cat "$D/messung.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+  grep -v "^\[" "$D/messung_roh.txt" | sed "s|$HOME|~|g" | tee "$D/messung.txt"; fi
+```
+
+Erwartet: ein Block je Fahrt („Fahrt 1: …“ usw.; bei der letzten Fahrt
+steht beim Ausgang oft „Ende nicht aufgezeichnet“, weil Nav2 das Ende erst
+bei der nächsten Fahrt meldet – das ist kein Fehler), danach die Zeilen
+„Laser zur Karte, ganze Aufzeichnung …“, „Zeitversatz Laser zu Lage …“ und
+„Laser gegen Odometrie …“. Zeigt `aufz.txt` „metadata FEHLT“ oder endet die
+Auswertung mit einem Fehler (Traceback): Ausgabe ganz in den Bericht, die
+Aufzeichnung **nicht** reparieren, **nicht** löschen. Läuft sie nach vier
+Abfragen noch: berichten (kein Signal an sie).
+
+Zuletzt auf die Beobachtung warten:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6f"
+Q=$(cat "$D/beob.pid" 2>/dev/null)
+if [ -z "$Q" ]; then echo "keine Schleife gestartet"; else
+  for i in $(seq 170); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  [ -d "/proc/$Q" ] && echo "SCHLEIFE LÄUFT NOCH" || echo "Schleife beendet"; fi
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft | tee -a "$D/ende.txt"
+```
+
+„SCHLEIFE LÄUFT NOCH“: kein Signal, berichten.
+
+## Bericht
+
+Datei `~/handkartierung_bericht_k6f.md`, ohne Kartenbilder, Scans,
+Koordinaten und Adressen, Pfade mit `~`:
+
+1. Stand (HEAD), Schritte 0 bis 2 (`git diff`-Zeilen, `tests.txt`,
+   `tests_aufzeichner.txt`, freier Platz), die Überschrift von `AUFTRAG.md`.
+2. **Christophers Freigabe wörtlich mit Datum und Uhrzeit**, seine Antworten
+   auf alle Nachrichten wörtlich, jede Meldung außer der Reihe, jede Fahrt,
+   die er ohne Bitte auslöste; welche Nachrichten N, F, V, X1, X2 gesendet
+   wurden und warum.
+3. `vor_start.txt`, die letzten Zeilen von `start.txt`, Fehlerzeilen,
+   **`zustand1*.txt`, `zustand1m.txt`, `zustand2.txt`, `zustand_dort.txt`,
+   `zustand_zurueck.txt`, `zustand3.txt` ganz**; bei Neustarts je Start die
+   Dateien aus `start1`, `start2`; ob die Antwort auf A „Flur auch“
+   enthielt.
+4. `aufz.txt` ganz (ohne Zeilen, die mit `[` beginnen), dazu die Zeilen
+   „Last: …“ aller Blöcke.
+5. Je Fahrt die Datei der Beobachtung **ohne die Sekundenzeilen**, Weg,
+   Dauer, höchstes Tempo, Zahl der Meldungen „Weg versperrt (N. Mal)“ und
+   wie oft „Noch … m“ größer wurde; StopVorne vor und nach jeder Fahrt; je
+   Beobachtung die Zeile „Vor der Mission“/„Ohne Mission“; laut Christopher
+   jede Berührung, wo er sich drehte oder wartete, wie weit Christopher
+   entfernt stand und ob er sich bewegte.
+6. **`messung.txt` ganz** (die Auswertung, nur Zahlen) und die Größe der
+   Aufzeichnung.
+7. Schritt 9 (ERROR nach Art gezählt, Traceback, „Planer zu langsam“) und
+   Schritt 10:
+   SIGINT-Zeile, `--laeuft`, SIGTERM/SIGKILL, Ende von Aufzeichnung und
+   Schleife.
+8. Antworten auf die Fragen 1 bis 5 dieses Auftrags, **jeweils nur mit den
+   Zahlen aus `messung.txt`** (keine eigene Deutung der Ursache); alles, was
+   nicht lief oder abwich.
+
+Die Aufzeichnung `$SH_PR/k6f/aufz/` bleibt am Jetson liegen (für eine
+spätere Auswertung mit einem neueren Werkzeug); nicht löschen, nicht
+kopieren.
+
+## Ende
+
+Kein Commit, kein Push. Bericht an Christopher.

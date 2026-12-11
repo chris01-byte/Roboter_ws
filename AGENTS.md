@@ -47,7 +47,8 @@ Labortür in den Flur, blieb aber vor der Garderobe stehen (K-6d). Seither
 ist „Umfahren mit dem Laser“ (Schritt a, KONZEPT 10.11) gebaut und in der
 Simulation geprüft; am Roboter (K-6e, 10./11.12.2026) drehte sich Amadeus
 damit fast nur auf der Stelle und kam im Flur nicht an. Die Ursache wird
-zuerst gemessen.
+zuerst gemessen: Werkzeug `tools/kartierung/raumfahrt_messung.py` gebaut,
+Messfahrt K-6f beauftragt.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

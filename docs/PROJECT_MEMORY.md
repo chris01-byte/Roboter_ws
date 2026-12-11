@@ -2964,3 +2964,22 @@ Neuplanens messen (welche Wege, warum ungültig), dann ändern – nicht
 Polsterung oder Raten auf Verdacht drehen. (3) Ein HOLD des Wächters für
 Räder und Kreisel folgte zum zweiten Mal einer festgefahrenen Fahrt
 (K-6d, K-6e); das ist ein Muster, keine Einzelheit.
+
+**Nachtrag 11.12.2026 – Messwerkzeug für K-6f:** Entschieden (Christopher,
+„B“): Messfahrt mit Antrieb und Aufzeichnung. Lehren aus dem Bau: (1) Ein
+`ros2 bag record` neben einer Raumfahrt mit Antrieb macht die eigene
+Prüfung NICHT BEREIT (unbekannter Knoten; mit Action-Themen ein fremder
+Kunde von `/navigate_to_pose`; mit `/cmd_vel*` ein fremder Empfänger). Ein
+Mess- oder Beobachtungswerkzeug braucht einen festen Namen auf der Liste
+der mitlesenden Werkzeuge und darf weder Fahrbefehle noch Action-Themen
+abonnieren. Erst in der Simulation mit laufender Prüfung gesehen, nicht
+beim Schreiben. (2) Ein Zeitversatz des Lasers ist gegen die Karte nur
+halb sichtbar, weil AMCL ihn teilweise in map->odom ausgleicht; Scan gegen
+Scan über die Odometrie zeigt ihn klar – aber nur, wenn zugleich die
+Drehskala der Odometrie geschätzt wird, sonst sieht ein Skalenfehler von
+1–2 % wie ein Zeitversatz aus (Gegenprüfung). (5) Nach „kein Weg“ ist der
+Weg in Nav2 Humble leer; eine Auswertung, die jedes Scheitern von
+IsPathValid am letzten Weg erklärt, nennt dann eine falsche Ursache. (3) bt_navigator schreibt die
+letzten Zeilen einer Fahrt in `/behavior_tree_log` erst bei der nächsten
+Fahrt. (4) Ein Laser-Zeitversatz von 0,15 s allein ließ Amadeus in der
+Simulation nicht kreiseln.

@@ -1,5 +1,38 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (später): Messwerkzeug gebaut, Auftrag K-6f (Messfahrt)
+festgehalten** ([AUFTRAG.md](AUFTRAG.md); Christopher wählte nach K-6e
+„B“ = Messfahrt mit Antrieb und Aufzeichnung):
+- **Gebaut** (nur Werkzeuge, kein Build, keine Verhaltensänderung):
+  `tools/kartierung/raumfahrt_messung.py` – ein eigener, nur lesender
+  Aufzeichner (`raumfahrt_messung_aufzeichnung`, 11 Themen, keine
+  `/cmd_vel*`, keine Action-Themen, endet mit dem Start) und eine
+  Auswertung nur mit Zahlen: je Fahrt Drehung, Neuplanungen und **warum
+  der Weg ungültig war**, Ziel des Reglers, Sprünge der Lokalisierung,
+  Passung Laser/Karte im Stand, beim Drehen und Fahren, **Zeitversatz**
+  Laser/Lage und Laser/Odometrie, ob die **Odometrie beim Drehen zu viel
+  oder zu wenig zählt**, Warnungen. `raumfahrt_pruefen.py` zählt
+  den Aufzeichner zu den mitlesenden Werkzeugen.
+- **Geprüft:** Tests (Cloud, Jazzy) 777 bestanden, 13 übersprungen, dazu
+  der Aufzeichner mit echtem ROS; Simulation mit Aufzeichnung: Fahrten,
+  Neuplanungen und Ursachen erkannt (Sperre: „neu, nah, dauerhaft“), ein
+  eingespielter Laser-Zeitversatz von 0,15 s gefunden (−0,16 s), ohne
+  Versatz 0,00 s. `ros2 bag record` hätte `--zustand` auf NICHT BEREIT
+  gesetzt (unbekannter Knoten, fremder Kunde der Action) – darum der
+  eigene Aufzeichner. Nebenbefund: Ein Zeitversatz von 0,15 s allein ließ
+  Amadeus in der Simulation nicht kreiseln.
+- **Auftrag K-6f:** gleiche Software wie K-6e (Release
+  `k6e-20261210_2326`), Aufzeichnung ab BEREIT, eine Fahrt zum Fahrziel
+  „Labor“ (wie gewählt); nur wenn Christopher in der Freigabe ausdrücklich
+  „Flur auch“ schreibt, danach Flur und zurück. Christopher möglichst still
+  und weit weg; danach die Auswertung in den Bericht. Die Aufzeichnung
+  bleibt am Jetson.
+- **Gegenprüfung** (zwei Prüfer, zwei Gegenprüfer): 7 von 7 Befunden am
+  Werkzeug bestätigt und behoben (u. a. Drehskala der Odometrie getrennt
+  vom Zeitversatz, leerer Weg nach „kein Weg“, Sprünge nach Zeitstempel,
+  Zielpunkt wie RPP), 5 von 11 am Auftrag (u. a. Umfang wie gewählt nur
+  Labor, Lebendprüfung der Aufzeichnung vor jeder Fahrt).
+
 **11.12.2026: K-6e ausgeführt – Amadeus dreht sich mit der Planung mit dem
 Laser fast nur noch auf der Stelle** (Archiv
 [20261211-k6e-umfahren-flur](archiv/20261211-k6e-umfahren-flur/); Jetson
@@ -742,15 +775,10 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Das Drehen aus K-6e klären, bevor wieder gefahren wird (Christopher,
-11.12.2026: „die vielen Umdrehungen müssen geklährt werden“). Zuerst
-messen, nicht raten: welche Wege Nav2 plant, wie oft und warum ein Weg
-ungültig wird (Laserpunkte auf dem Weg, Sprünge von AMCL, Menschen), und
-wohin der Regler dreht – am Jetson mit einer Aufzeichnung der Pläne, der
-Lage und der Fahrbefehle während einer kurzen Laborfahrt und einem
-Auswertewerkzeug, das nur Zahlen ausgibt; parallel in der Simulation
-nachstellen, was die Messung zeigt. Erst danach die Planung mit dem Laser
-ändern; danach weiter in der Reihenfolge Befreien (Schritt b), Küchentür,
-Umsehen. Ob eine Messfahrt mit Antrieb oder zuerst eine Messung ohne
-Antrieb und die Simulation, entscheidet Christopher; ebenso, ob der Jetson
-bis dahin auf den Stand K-6d zurückgeht (Rückweg im ROBOT_TRANSFER).
+Auftrag K-6f übergeben und ausführen lassen ([AUFTRAG.md](AUFTRAG.md)):
+Messfahrt mit Antrieb und Aufzeichnung im Labor (gleiche Software wie
+K-6e; Flur nur mit „Flur auch“), danach
+den Bericht mit der Auswertung lesen und erst dann entscheiden, was am
+Umfahren geändert wird (Christopher, 11.12.2026: „die vielen Umdrehungen
+müssen geklährt werden“). Danach weiter in der Reihenfolge Befreien
+(Schritt b), Küchentür, Umsehen.

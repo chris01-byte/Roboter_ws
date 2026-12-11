@@ -420,6 +420,10 @@ Umdrehungen je Fahrt, 24 bzw. 12 Neuplanungen) und kam im Flur nicht an
 plante er einmal neu und drehte 121°. Der NOT-AUS hielt ihn aus 0,06 m/s
 nach 0,9 s und 0,04 m. Folgerung: Schritt a ist am Roboter so nicht
 tauglich; die Ursache des ständigen Neuplanens wird zuerst gemessen.
+Entschieden am 11.12.2026 (wörtlich „B“): eine Messfahrt mit Antrieb und
+Aufzeichnung (K-6f), gleiche Software, dazu das Werkzeug
+`tools/kartierung/raumfahrt_messung.py` (nur lesend; Auswertung nur mit
+Zahlen).
 
 ## 3. Was fehlt
 
