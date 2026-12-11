@@ -195,6 +195,49 @@ ZUSATZ_SCHLUESSEL = {
     ('collision_monitor', 'StopVorne.min_points'): 'format',
     ('cmd_vel_mission_gate', 'require_hwt601_fusion'): 'sim_abweichung',
 }
+# Strenge Schlüssel des Manifests (Entwurf Simulation 3.11): Ein Schlüssel, den die
+# Simulation nicht kennt, ist vor dem Start ein Fehler, je Ebene. Ein verschriebener
+# Schlüssel täte sonst still nichts (etwa ein Kriterium, das nie bewertet wird).
+# Schlüssel des Manifests, die mit einem Vorsatz beginnen, sind Text der Nachschärfungen.
+MANIFEST_SCHLUESSEL = frozenset({'schema', 'zweck', 'qualifikation', 'festgelegt', 'welt',
+                                 'sensor', 'budgets', 'szenarien'})
+MANIFEST_VORSATZ = ('nachgeschaerft',)
+WELT_SCHLUESSEL = frozenset({'quelle', 'aufloesung_m', 'karten_ursprung', 'antrieb', 'starr',
+                             'grundriss', 'fahrziele', 'raeume_ohne_fahrziel'})
+GRUNDRISS_SCHLUESSEL = frozenset({'raeume', 'durchgaenge', 'moebel', 'legende'})
+# welt.antrieb und szenario.antrieb: die Größen des Modells und zwei Texte
+ANTRIEB_ERLAUBT = frozenset(ANTRIEB_SCHLUESSEL) | {'quelle', 'erlaeuterung'}
+# sensor.odometrie ist Text (beschreibt die Odometrie der Anlage); laser_zeitversatz_s
+# nur zur Analyse (K-6f)
+SENSOR_SCHLUESSEL = frozenset({'laser_hz', 'strahlen', 'mastmaske', 'laser_rauschen_m',
+                               'rauschen_saat', 'laser_zeitversatz_s', 'odometrie'})
+BUDGET_SCHLUESSEL = frozenset({'start_s', 'bindung_s', 'lokalisierung_s', 'fahrt_s',
+                               'nachlauf_s'})
+SZENARIO_SCHLUESSEL = frozenset({
+    'id', 'beschreibung', 'raum', 'start', 'erwartet', 'stoerung', 'schwellen', 'kein_beleg',
+    'beleg_einzeltest', 'bekannte_grenze', 'bekannte_grenze_grund',
+    'bekannte_grenze_kriterien', 'zusatz', 'antrieb', 'budgets', 'startplatz_regel'})
+# Genau die Schlüssel, die bewerte (und der Lauf) aus „erwartet“ lesen; ein Test
+# sammelt die Zugriffe mit ast und vergleicht (test_erwartet_schluessel_wie_bewerte)
+ERWARTET_SCHLUESSEL = frozenset({
+    'mission', 'kein_kontakt', 'kontakt_erwartet', 'ziel_xy_m', 'ziel_gier_rad',
+    'mindest_strecke_m', 'durch_tuer', 'tempo_mittel_m_s', 'keine_eingeschobenen_nullen',
+    'monitor_haelt', 'cmd_vel_null_s', 'tor_null_nach_estop_s', 'tor_sperrt_nach_estop',
+    'nur_tor_kann_halten_s', 'nachlauf_m', 'keine_fahrt_ohne_laser', 'waechter_grund',
+    'meldung', 'meldung_beginnt', 'weg_versperrt_gemeldet', 'ruhe_nach_loesen_s',
+    'ruhe_nach_ende_s'})
+# Je Art der Störung die Schlüssel, die der Lauf liest (hoehe_m der hohen Kisten ist
+# Beschreibung: hoch heißt in Laserhöhe)
+STOERUNG_SCHLUESSEL = {
+    'hohes_hindernis': frozenset({'art', 'groesse_m', 'hoehe_m', 'abstand_m', 'ausloeser'}),
+    'kiste_im_haltebereich': frozenset({'art', 'groesse_m', 'hoehe_m', 'nah_m', 'seite_max_m',
+                                        'ausloeser'}),
+    'niedriges_hindernis': frozenset({'art', 'groesse_m', 'hoehe_m', 'abstand_vom_start_m'}),
+    'notaus': frozenset({'art', 'ausloeser', 'loesen_nach_ende_s', 'ruhe_nach_loesen_s'}),
+    'laserpause': frozenset({'art', 'dauer_s', 'ausloeser', 'ruhe_nach_ende_s'}),
+    'sperre': frozenset({'art', 'rechteck', 'ausloeser', 'entfernen_nach_s'}),
+}
+AUSLOESER_SCHLUESSEL = frozenset({'gefahren_m', 'mindest_v'})
 RESTABSTAND = re.compile(r'Noch \d+(?:\.\d+)? m bis zum Raumziel\.')
 LOG_ZEILE = re.compile(r'^\[(?P<prozess>[^\]]+)\] \[(?P<stufe>[A-Z]+)\] \[(?P<zeit>\d+\.\d+)\] '
                        r'\[(?P<knoten>[^\]]+)\]: (?P<text>.*)$')
@@ -222,8 +265,47 @@ LOG_MUSTER = (
 #  Reine Teile (ohne ROS, getestet in test_raumfahrt_sim.py)
 # ---------------------------------------------------------------------------
 
+def schluessel_pruefen(eintrag, erlaubt, wo: str, vorsatz=()) -> None:
+    """Unbekannte Schlüssel einer Ebene des Manifests sind ein Fehler (ValueError)."""
+    if not isinstance(eintrag, dict):
+        raise ValueError(f'{wo}: Wörterbuch erwartet, nicht {type(eintrag).__name__}')
+    unbekannt = sorted(k for k in eintrag
+                       if k not in erlaubt and not any(str(k).startswith(v) for v in vorsatz))
+    if unbekannt:
+        raise ValueError(f'{wo}: unbekannte Schlüssel {unbekannt} (erlaubt: '
+                         + ', '.join(sorted(erlaubt))
+                         + (f'; Vorsatz {", ".join(vorsatz)}' if vorsatz else '') + ')')
+
+
+def stoerung_pruefen(stoerung, wo: str) -> None:
+    """Art und Schlüssel der (alten) Störung eines Szenarios."""
+    if stoerung is None:
+        return
+    if not isinstance(stoerung, dict):
+        raise ValueError(f'{wo}: Wörterbuch oder null erwartet')
+    art = stoerung.get('art')
+    if art not in STOERUNG_SCHLUESSEL:
+        raise ValueError(f'{wo}: unbekannte Art {art!r} (bekannt: '
+                         + ', '.join(sorted(STOERUNG_SCHLUESSEL)) + ')')
+    schluessel_pruefen(stoerung, STOERUNG_SCHLUESSEL[art], f'{wo} ({art})')
+    if 'ausloeser' in stoerung:
+        schluessel_pruefen(stoerung['ausloeser'], AUSLOESER_SCHLUESSEL, f'{wo}.ausloeser')
+
+
 def lade_manifest(pfad: Path = MANIFEST) -> dict:
     manifest = json.loads(Path(pfad).read_text(encoding='utf-8'))
+    # Strenge Schlüssel je Ebene, vor allem anderen (Entwurf Simulation 3.11)
+    schluessel_pruefen(manifest, MANIFEST_SCHLUESSEL, 'Manifest', vorsatz=MANIFEST_VORSATZ)
+    schluessel_pruefen(manifest['welt'], WELT_SCHLUESSEL, 'welt')
+    schluessel_pruefen(manifest['welt']['grundriss'], GRUNDRISS_SCHLUESSEL, 'welt.grundriss')
+    schluessel_pruefen(manifest['sensor'], SENSOR_SCHLUESSEL, 'sensor')
+    schluessel_pruefen(manifest['budgets'], BUDGET_SCHLUESSEL, 'budgets')
+    for s in manifest['szenarien']:
+        wo = str(s.get('id', '?'))
+        schluessel_pruefen(s, SZENARIO_SCHLUESSEL, wo)
+        schluessel_pruefen(s.get('erwartet') or {}, ERWARTET_SCHLUESSEL, f'{wo}.erwartet')
+        schluessel_pruefen(s.get('budgets') or {}, BUDGET_SCHLUESSEL, f'{wo}.budgets')
+        stoerung_pruefen(s.get('stoerung'), f'{wo}.stoerung')
     ids = [s['id'] for s in manifest['szenarien']]
     if len(ids) != len(set(ids)):
         raise ValueError('Szenario-IDs doppelt')
@@ -232,6 +314,8 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
             raise ValueError(f'{s["id"]}: Raum {s["raum"]} hat kein Fahrziel')
         # Jedes Szenario fährt mit dem gemessenen Antriebsmodell (sonst ValueError)
         antrieb_bauen(antrieb_fuer(manifest, s))
+        # Erst nach antrieb_bauen: Das alte Verzögerungsmodell meldet sich dort mit Namen
+        schluessel_pruefen(s.get('antrieb') or {}, ANTRIEB_ERLAUBT, f'{s["id"]}.antrieb')
         # Ein anderer Antrieb als im Auftrag nur in einem Zusatz zur Analyse
         if s.get('antrieb') and s.get('zusatz') is not True:
             raise ValueError(f'{s["id"]}: Szenario mit eigenem Antrieb muss ein Zusatz sein '
@@ -240,6 +324,7 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
         if s['id'] in SZENARIO_ABWEICHUNG and s.get('zusatz') is not True:
             raise ValueError(f'{s["id"]}: Szenario mit eigener Simulationsabweichung muss '
                              'ein Zusatz sein ("zusatz": true)')
+    schluessel_pruefen(manifest['welt'].get('antrieb') or {}, ANTRIEB_ERLAUBT, 'welt.antrieb')
     return manifest
 
 

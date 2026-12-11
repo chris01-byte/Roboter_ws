@@ -1,0 +1,243 @@
+"""Tests von raumfahrt_grundlinie.py (ohne ROS): Grundlinie ablegen und vergleichen.
+
+Aufruf: python3.12 -m pytest tools/simulation/test_raumfahrt_grundlinie.py -q
+Die Läufe sind nachgestellt (ergebnis.json wie raumfahrt_sim.lauf sie schreibt).
+"""
+import importlib.util
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+HIER = Path(__file__).parent
+sys.path.insert(0, str(HIER))
+spec = importlib.util.spec_from_file_location('raumfahrt_sim', HIER / 'raumfahrt_sim.py')
+rs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rs)
+import raumfahrt_grundlinie as rg  # noqa: E402
+
+
+def _stand(head='a' * 40, **anders):
+    stand = {'sha256_raumfahrt_sim': 's', 'sha256_szenarien': 'm', 'manifest_pfad': '/x',
+             'git': {'head': head, 'status_porcelain': [], 'aenderungen_sha256': 'g'},
+             'install': {'wie_src': True}, 'module': {'wie_src': True}, 'zeit': 'jetzt'}
+    stand.update(anders)
+    return stand
+
+
+def _lauf(ordner: Path, szenario='gleicher_raum', strecke=1.8, dauer=30.0, kontakt=False,
+          bestanden=True, kriterien=None, stand=None, fehler=None):
+    ordner.mkdir(parents=True)
+    e = {'szenario': {'id': szenario}, 'bestanden': bestanden,
+         'kriterien': kriterien if kriterien is not None else {'mission_success': bestanden,
+                                                                 'kein_kontakt': not kontakt},
+         'vorbedingungen': {'stapel_bereit': True},
+         'mission': {'endzustand': 'success' if bestanden else 'failed', 'meldung': 'ok',
+                     'dauer_s': dauer},
+         'strecke_m': strecke, 'kontakt': kontakt, 'antrieb': {'anfahr_ms': 100},
+         'uebrig_im_namensraum': [f'{ordner.name} [S] python3'],
+         'stand': stand or _stand()}
+    if fehler:
+        e['fehler'] = fehler
+    (ordner / 'ergebnis.json').write_text(json.dumps(e), encoding='utf-8')
+    return ordner
+
+
+def _grundlinie(tmp_path):
+    for n, (strecke, dauer) in enumerate(((1.80, 30.0), (1.84, 31.0), (1.82, 29.0))):
+        _lauf(tmp_path / f'lauf{n}' / 'gleicher_raum', strecke=strecke, dauer=dauer)
+        _lauf(tmp_path / f'lauf{n}' / 'durch_tuer', szenario='durch_tuer', bestanden=False,
+              strecke=3.0 + n * 0.1)
+    laeufe = [rg.lauf_lesen(o, rs) for o in rg.laeufe_finden(
+        [tmp_path / 'lauf0', tmp_path / 'lauf1', tmp_path / 'lauf2'])]
+    return rg.grundlinie_bauen(laeufe)
+
+
+def test_grundlinie_haelt_spanne_und_werte_je_szenario(tmp_path):
+    g = _grundlinie(tmp_path)
+    assert set(g['szenarien']) == {'gleicher_raum', 'durch_tuer'}
+    gr = g['szenarien']['gleicher_raum']
+    assert gr['laeufe'] == 3
+    assert gr['werte']['kennzahlen.strecke_m']['zahlen'] == {'min': 1.80, 'max': 1.84, 'n': 3}
+    assert gr['werte']['kennzahlen.auftrag_bis_ende_s']['zahlen']['min'] == 29.0
+    assert gr['werte']['kriterien.mission_success']['andere'] == ['true']
+    assert gr['werte']['kennzahlen.mission']['andere'] == ['"success"']
+    # Rückgabe und Anfahrzeit sind Zustände, keine Messgrößen mit Spanne
+    assert gr['werte']['rueckgabe'] == {'andere': ['0']}
+    assert gr['werte']['kennzahlen.anfahr_ms'] == {'andere': ['100']}
+    assert g['stand']['head'] == 'a' * 40 and g['stand']['git_sauber'] is True
+    assert g['spielraum_anteil'] == 0.2
+
+
+def test_grundlinie_nur_aus_einem_stand(tmp_path):
+    a = _lauf(tmp_path / 'a', stand=_stand())
+    b = _lauf(tmp_path / 'b', stand=_stand(sha256_raumfahrt_sim='anders'))
+    with pytest.raises(ValueError, match='verschiedenem Stand'):
+        rg.grundlinie_bauen([rg.lauf_lesen(a, rs), rg.lauf_lesen(b, rs)])
+    # Die Uhrzeit der Erfassung zählt nicht
+    c = _lauf(tmp_path / 'c', stand=_stand(zeit='später'))
+    rg.grundlinie_bauen([rg.lauf_lesen(a, rs), rg.lauf_lesen(c, rs)])
+    with pytest.raises(ValueError, match='keine Läufe'):
+        rg.grundlinie_bauen([])
+
+
+def test_vergleich_spanne_plus_20_prozent_und_kriterien(tmp_path):
+    g = _grundlinie(tmp_path)
+    # Spanne 1,80 bis 1,84: mit 20 % der Spanne 1,792 bis 1,848
+    gleich = _lauf(tmp_path / 'neu' / 'gleich', strecke=1.847, dauer=29.5)
+    weit = _lauf(tmp_path / 'neu' / 'weit', strecke=1.85, dauer=29.5)
+    kontakt = _lauf(tmp_path / 'neu' / 'kontakt', kontakt=True)
+    neu_krit = _lauf(tmp_path / 'neu' / 'neu_krit', kriterien={
+        'mission_success': True, 'kein_kontakt': True, 'odom_gleich_wahr': True})
+    ohne = _lauf(tmp_path / 'neu' / 'ohne', kriterien={'mission_success': True})
+    fremd = _lauf(tmp_path / 'neu' / 'fremd', szenario='wohnzimmer')
+    bericht = rg.grundlinie_vergleichen(g, [rg.lauf_lesen(o, rs) for o in (
+        gleich, weit, kontakt, neu_krit, ohne, fremd)])
+    ergebnis = {Path(e['ordner']).name: e for e in bericht['laeufe']}
+    assert ergebnis['gleich']['wie_grundlinie'], ergebnis['gleich']['abweichungen']
+    assert not ergebnis['weit']['wie_grundlinie']
+    assert any('kennzahlen.strecke_m: 1.85 außerhalb' in z
+               for z in ergebnis['weit']['abweichungen'])
+    befunde = ergebnis['kontakt']['abweichungen']
+    assert any(z.startswith('kriterien.kein_kontakt: false') for z in befunde)
+    assert any(z.startswith('kennzahlen.kontakt: true') for z in befunde)
+    assert any('odom_gleich_wahr: neu' in z for z in ergebnis['neu_krit']['abweichungen'])
+    assert any(z.startswith(f'kriterien.kein_kontakt: {rg.FEHLT}')
+               for z in ergebnis['ohne']['abweichungen'])
+    assert ergebnis['fremd']['abweichungen'] == ['Szenario nicht in der Grundlinie']
+    assert bericht['gesamt']['ohne_lauf'] == ['durch_tuer']
+    assert not bericht['gesamt']['wie_grundlinie']
+    assert bericht['gesamt']['abweichende_laeufe'] == 5
+    # Prozessnummern im Namensraum werden nicht verglichen (jeder Lauf hat andere)
+    assert not any('uebrig_im_namensraum' in z for e in bericht['laeufe']
+                   for z in e['abweichungen'])
+
+
+def test_vergleich_zahl_gegen_nichtzahl_und_fehlende_werte():
+    basis = {'zahlen': {'min': 1.0, 'max': 2.0, 'n': 2}, 'andere': ['null']}
+    assert rg.wert_vergleichen('k', 1.5, basis) is None
+    assert rg.wert_vergleichen('k', None, basis) is None
+    assert rg.wert_vergleichen('k', 2.2, basis) is None          # Rand: 2,0 + 0,2
+    assert rg.wert_vergleichen('k', 2.21, basis) is not None
+    assert 'Grundlinie ohne Zahl' in rg.wert_vergleichen('k', 1.0, {'andere': ['null']})
+    assert rg.wert_vergleichen('k', rg.FEHLT, basis) is not None
+    assert rg.wert_vergleichen('k', rg.FEHLT, {'andere': [rg.FEHLT]}) is None
+    # Spanne null: nur genau dieser Wert
+    null = {'zahlen': {'min': 3.0, 'max': 3.0, 'n': 3}, 'andere': []}
+    assert rg.wert_vergleichen('k', 3.0, null) is None
+    assert rg.wert_vergleichen('k', 3.001, null) is not None
+    # Wahrheitswerte sind keine Zahlen
+    assert rg.wert_vergleichen('k', True, basis) is not None
+
+
+def test_ablegen_schreibt_bestand_head_und_ueberschreibt_nie(tmp_path):
+    for n in range(2):
+        _lauf(tmp_path / 'alle' / f'l{n}' / 'gleicher_raum')
+    ziel = tmp_path / 'grundlinie'
+    pfad = rg.grundlinie_ablegen([tmp_path / 'alle' / 'l0', tmp_path / 'alle' / 'l1'], ziel, rs)
+    assert pfad == ziel / f'bestand_{"a" * 40}.json'
+    g = json.loads(pfad.read_text(encoding='utf-8'))
+    assert g['szenarien']['gleicher_raum']['laeufe'] == 2
+    with pytest.raises(FileExistsError):
+        rg.grundlinie_ablegen([tmp_path / 'alle' / 'l0'], ziel, rs)
+    # Ein einzelner Laufordner geht auch; ein Lauf mit Fehler hat Rückgabe 2
+    einzeln = _lauf(tmp_path / 'einzeln', fehler='Zeit abgelaufen')
+    assert rg.laeufe_finden([einzeln]) == [einzeln]
+    assert rg.lauf_lesen(einzeln, rs)['werte']['rueckgabe'] == 2
+    assert rg.lauf_lesen(einzeln, rs)['werte']['lauf_gescheitert'] is True
+
+
+def test_main_vergleichen_rueckgabe_und_bericht(tmp_path, capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'raumfahrt_sim', rs)
+    g = _grundlinie(tmp_path)
+    datei = tmp_path / 'bestand.json'
+    datei.write_text(json.dumps(g), encoding='utf-8')
+    gleich = _lauf(tmp_path / 'neu' / 'gleicher_raum', strecke=1.82)
+    assert rg.main(['vergleichen', '--grundlinie', str(datei), '--laeufe', str(gleich),
+                    '--ausgabe', str(tmp_path / 'bericht.json')]) == 0
+    assert json.loads((tmp_path / 'bericht.json').read_text())['gesamt']['wie_grundlinie']
+    weit = _lauf(tmp_path / 'neu2' / 'gleicher_raum', strecke=2.5)
+    assert rg.main(['vergleichen', '--grundlinie', str(datei), '--laeufe', str(weit)]) == 1
+    assert 'ABWEICHUNG' in capsys.readouterr().out
+    assert rg.main(['vergleichen', '--grundlinie', str(datei), '--laeufe',
+                    str(tmp_path / 'leer')]) == 3
+    assert rg.main(['vergleichen', '--grundlinie', str(tmp_path / 'fehlt.json'), '--laeufe',
+                    str(gleich)]) == 3
+
+
+def test_fingerabdruck_und_toleranz_je_strahl():
+    r = np.array([1.0, np.nan, np.inf, 2.0, 3.0])
+    f = rg.fingerabdruck(r)
+    assert list(f[:3]) == [3.0, 1.0, 1.0]
+    assert f[3] == 6.0 and f[4] == 14.0 and f[5] == 0 * 1.0 + 3 * 2.0 + 4 * 3.0
+    assert (f[6], f[7]) == (1.0, 3.0)
+    t = rg.fingerabdruck_toleranz(f[None, :])[0]
+    assert list(t[:3]) == [0.0, 0.0, 0.0]
+    assert t[3] == pytest.approx(3e-9) and t[4] == pytest.approx(12e-9)
+    assert t[5] == pytest.approx(3 * 5 * 1e-9)
+    # Jeder Strahl um weniger als 1e-9 verschoben (Rundung der Subtraktion bleibt
+    # unter dem Rest): Fingerabdruck in der Toleranz
+    verschoben = rg.fingerabdruck(r + np.array([0.9e-9, 0, 0, -0.9e-9, 0.9e-9]))
+    assert not rg._ungleich(verschoben, f, t).any()
+    # Ein Strahl mehr ohne Echo ist immer eine Abweichung
+    assert rg._ungleich(rg.fingerabdruck(np.array([1.0, np.nan, np.inf, 2.0, np.inf])), f, t).any()
+    leer = rg.fingerabdruck(np.array([np.nan, np.inf]))
+    assert math.isnan(leer[6]) and leer[0] == 0
+
+
+def test_referenz_wird_nie_ueberschrieben(tmp_path):
+    profil = {'bahn': np.zeros((2, 13)), 'scans': np.zeros((1, 8)),
+              'volle_scans': np.zeros((1, 4)), 'winkel': np.zeros(4), 'meta': {'a': 1}}
+    pfad = tmp_path / 'r.npz'
+    rg.befehlsprofil_schreiben(pfad, profil, {'git_head': 'x'})
+    geladen = rg.befehlsprofil_laden(pfad)
+    assert geladen['meta'] == {'a': 1, 'erzeugt_aus': {'git_head': 'x'}}
+    with pytest.raises(FileExistsError):
+        rg.befehlsprofil_schreiben(pfad, profil, {'git_head': 'y'})
+    # Andere Eingaben (Befehle, Schritt, Saat) sind eine Abweichung, nicht nur andere Zahlen
+    anders = dict(geladen, meta=dict(geladen['meta'], saat=8))
+    assert any(z.startswith('meta.saat') for z in rg.befehlsprofil_vergleichen(anders, geladen))
+    kurz = dict(geladen, bahn=np.zeros((1, 13)))
+    assert any('Form' in z for z in rg.befehlsprofil_vergleichen(kurz, geladen))
+
+
+def test_verschiedene_heads_nur_ohne_unterschied_im_verhalten(tmp_path):
+    """Ein Commit nur an docs/ während der Grundlinie trennt die Läufe nicht."""
+    a = rg.lauf_lesen(_lauf(tmp_path / 'a', stand=_stand(head='1' * 40)), rs)
+    b = rg.lauf_lesen(_lauf(tmp_path / 'b', stand=_stand(head='2' * 40)), rs)
+    c = rg.lauf_lesen(_lauf(tmp_path / 'c', stand=_stand(head='2' * 40)), rs)
+    gefragt = []
+
+    def gleich(x, y):
+        gefragt.append((x, y))
+        return True
+
+    g = rg.grundlinie_bauen([a, b, c], pfade_gleich=gleich)
+    # Benannt nach dem häufigsten HEAD; alle stehen mit ihrer Zahl im Stand
+    assert g['stand']['head'] == '2' * 40
+    assert g['stand']['heads'] == {'1' * 40: 1, '2' * 40: 2}
+    assert gefragt == [('2' * 40, '1' * 40)]
+    with pytest.raises(ValueError, match='unterscheidet sich'):
+        rg.grundlinie_bauen([a, b], pfade_gleich=lambda x, y: False)
+    # Bei Gleichstand der erste
+    assert rg.grundlinie_bauen([a, b], pfade_gleich=gleich)['stand']['head'] == '1' * 40
+    # git selbst: derselbe Commit ist gleich, ein unbekannter nicht (nur lesen)
+    head = rg.subprocess.run(['git', '-C', str(rg.REPO), 'rev-parse', 'HEAD'],
+                             capture_output=True, text=True).stdout.strip()
+    assert rg.git_pfade_gleich(head, head)
+    assert not rg.git_pfade_gleich(head, '0' * 40)
+    ohne = rg.lauf_lesen(_lauf(tmp_path / 'd', stand=_stand(git={})), rs)
+    with pytest.raises(ValueError, match='ohne git HEAD'):
+        rg.grundlinie_bauen([ohne])
+
+
+def test_laeufe_auch_in_unterordnern(tmp_path):
+    """Ablage wie bei mehreren Wiederholungen: <ordner>/<szenario>_<n>/sim/ergebnis.json."""
+    for n in (1, 2):
+        _lauf(tmp_path / 'bestand' / f'gleicher_raum_{n}' / 'sim')
+    gefunden = rg.laeufe_finden([tmp_path / 'bestand'])
+    assert [p.parent.name for p in gefunden] == ['gleicher_raum_1', 'gleicher_raum_2']
+    assert {rg.lauf_lesen(p, rs)['szenario'] for p in gefunden} == {'gleicher_raum'}

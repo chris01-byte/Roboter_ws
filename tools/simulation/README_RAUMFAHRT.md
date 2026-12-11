@@ -18,6 +18,9 @@ Dateien:
 | `raumfahrt_sim.py` | Simulation: Welt, Karte, Anlage, Beobachter, Störungen, Auswertung |
 | `raumfahrt_szenarien.json` | Wohnung, Fahrziele, Szenarien mit vorab festgelegten Erwartungen und deren Begründung (`schwellen`) |
 | `test_raumfahrt_sim.py` | Tests der reinen Teile (ohne ROS) |
+| `raumfahrt_grundlinie.py` | „Aus bleibt wie heute“: Grundlinie des Bestands ablegen und vergleichen, Befehlsprofil gegen die Referenz (ohne ROS) |
+| `raumfahrt_grundlinie/` | `befehlsprofil_referenz.npz` (aus dem unveränderten Stand 3149d3d), später `bestand_<HEAD>.json` |
+| `test_raumfahrt_grundlinie.py` | Tests von `raumfahrt_grundlinie.py` (ohne ROS) |
 | `README_RAUMFAHRT.md` | diese Beschreibung |
 
 ## Was echt ist und was gespielt ist
@@ -1165,11 +1168,78 @@ Regler, keine vom Fahrtor); `durch_tuer_rueckweg` 15° / 3,7 cm → 18° /
 
 <!-- ERGEBNISSE: Ende -->
 
+## Umbau für die Pakete: „aus bleibt wie heute“ (S1, 11.12.2026)
+
+Vor den Paketen Wiederfinden und Freikommen bekommt die Simulation
+schaltbare Störungen (Entwurf „Simulation der Raumfahrt anpassen“, Commit-Plan
+S1 bis S13). Jede neue Störung und jeder Schalter hat die Vorgabe aus; das
+Manifest des Auftrags verhält sich dann genau wie vorher. Drei Sicherungen:
+
+- **Strenge Schlüssel** (`lade_manifest`): Jede Ebene des Manifests kennt
+  ihre Schlüssel (`MANIFEST_SCHLUESSEL` mit dem Vorsatz `nachgeschaerft` für
+  die Texte der Nachschärfungen, `WELT_SCHLUESSEL`, `GRUNDRISS_SCHLUESSEL`,
+  `ANTRIEB_ERLAUBT`, `SENSOR_SCHLUESSEL`, `BUDGET_SCHLUESSEL`,
+  `SZENARIO_SCHLUESSEL`, `ERWARTET_SCHLUESSEL`, je Art der Störung
+  `STOERUNG_SCHLUESSEL`, `AUSLOESER_SCHLUESSEL`). Ein unbekannter Schlüssel
+  oder eine unbekannte Art der Störung ist vor dem Start ein Fehler; ein
+  verschriebenes Kriterium in `erwartet` würde sonst still nie bewertet.
+  Frei bleiben nur `kein_beleg` (Kriterium → Grund) und die Texte.
+  `ERWARTET_SCHLUESSEL` ist genau die Menge, die `bewerte` liest: Ein Test
+  sammelt die Zugriffe mit `ast` (`e['x']`, `e.get('x')`, `'x' in e`) und
+  lehnt jeden anderen Zugriff auf `e` ab. Ein Zugriffsprotokoll zur Laufzeit
+  gibt es nicht (`bewerte` liest bedingt und läuft außerhalb des `try`).
+- **Befehlsprofil** (`test_aus_unveraendert_befehlsprofil`): Die 585
+  Befehle von Nav2 aus `gleicher_raum`
+  (`raumfahrt_nav2_befehle_gleicher_raum.json`) laufen offen mit 0,01 s
+  Schritt und dem Befehlswächter der Anlage durch die Welt des Szenarios, die
+  veröffentlichte Odometrie und den Laser (jeder zehnte Schritt, Saat 7).
+  Die Referenz `raumfahrt_grundlinie/befehlsprofil_referenz.npz` ist aus dem
+  unveränderten Stand gerechnet (HEAD 3149d3d, vor jeder Änderung an Welt,
+  Odometrie und Laser) und wird nie überschrieben. Verglichen wird auf
+  1·10⁻⁹: je Schritt Zeit, wahre Lage, Geschwindigkeit, Weg,
+  Gehäuseabstand, Odometrie (x, y, Gier, v, w); drei Scans vollständig; jeder
+  der 293 Scans über einen Fingerabdruck (Zahl der endlichen, NaN- und
+  inf-Strahlen, Summe, Summe der Quadrate, Summe mit Strahlindex, kleinster
+  und größter Wert; Summen mit `math.fsum`) mit der auf ihn fortgepflanzten
+  Toleranz von 1·10⁻⁹ je Strahl. Alle Scans vollständig wären etwa 5 MB;
+  der Fingerabdruck sieht jede Änderung der Rauschfolge, der Mastmaske und
+  der Geometrie, aber nicht die Änderung eines einzelnen Strahls um weniger
+  als etwa 2·10⁻⁶ m.
+- **Grundlinie des Bestands** (`raumfahrt_grundlinie.py`): Vor dem Umbau
+  laufen die Szenarien des Auftrags mehrfach mit dem heutigen Stand
+  (`--alle`, je Wiederholung ein eigener Ausgabeordner). `ablegen` liest die
+  `ergebnis.json` aller Läufe (gefunden auch in Unterordnern; alle mit
+  demselben Stand, sonst Fehler; verschiedene git HEADs nur, wenn sich
+  `src/`, `tools/kartierung` und `tools/simulation` darin nicht
+  unterscheiden, etwa bei einem Commit nur an `docs/`) und
+  schreibt `raumfahrt_grundlinie/bestand_<HEAD>.json`: je Szenario die
+  beobachteten Werte jedes Kriteriums und jeder Vorbedingung, Rückgabe und
+  Endzustand, je Kennzahl aus `kennzahlen` kleinster und größter Wert.
+  `vergleichen` prüft spätere Läufe: jedes Kriterium und jeder Zustand wie in
+  der Grundlinie, jede Kennzahl in deren Spanne plus 20 % der Spanne; sonst
+  wird berichtet (Rückgabe 1), nicht nachgestellt. Nicht verglichen werden
+  nur die Prozessnummern in `uebrig_im_namensraum`.
+
+```bash
+python3.12 tools/simulation/raumfahrt_grundlinie.py ablegen --laeufe <ALLE_1> <ALLE_2> <ALLE_3>
+python3.12 tools/simulation/raumfahrt_grundlinie.py vergleichen \
+    --grundlinie tools/simulation/raumfahrt_grundlinie/bestand_<HEAD>.json --laeufe <ALLE_NEU>
+python3.12 tools/simulation/raumfahrt_grundlinie.py befehlsprofil
+```
+
 ## Tests
 
 ```bash
 python3.12 -m pytest tools/simulation/test_raumfahrt_sim.py -q
+python3.12 -m pytest tools/simulation/test_raumfahrt_grundlinie.py -q
 ```
+
+Seit dem Umbau S1 zusätzlich: unbekannter Schlüssel je Ebene des Manifests,
+Vorsatz und freie Ebenen, Menge `ERWARTET_SCHLUESSEL` gleich den Zugriffen
+in `bewerte` (ast), Befehlsprofil gegen die Referenz; in
+`test_raumfahrt_grundlinie.py` Grundlinie (Spanne, Zustände, nur ein Stand),
+Vergleich (Spanne plus 20 %, Kriterien, neue und fehlende Werte), Ablegen
+ohne Überschreiben, Aufruf, Fingerabdruck und seine Toleranz.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort

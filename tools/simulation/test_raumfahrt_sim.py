@@ -1706,3 +1706,168 @@ def test_richtungswechsel_im_manifest_aus():
     m = rs.lade_manifest()
     assert 'richtungswechsel' not in m['welt']['antrieb']
     assert rs.antrieb_bauen(rs.antrieb_fuer(m)).richtungswechsel == 'frei'
+
+
+# ---------------------------------------------------------------------------
+#  „Aus bleibt wie heute“ (Entwurf Simulation 3.11, 3.13; Commit S1)
+# ---------------------------------------------------------------------------
+
+def _manifest_mit(tmp_path, aendern):
+    kaputt = json.loads(rs.MANIFEST.read_text(encoding='utf-8'))
+    aendern(kaputt)
+    pfad = tmp_path / 'kaputt.json'
+    pfad.write_text(json.dumps(kaputt, ensure_ascii=False), encoding='utf-8')
+    return pfad
+
+
+def _szenario(m, kennung):
+    return next(s for s in m['szenarien'] if s['id'] == kennung)
+
+
+@pytest.mark.parametrize('ebene, aendern', [
+    ('Manifest', lambda m: m.__setitem__('zwek', 'x')),
+    ('welt', lambda m: m['welt'].__setitem__('aufloesung', 0.03)),
+    ('welt.grundriss', lambda m: m['welt']['grundriss'].__setitem__('wand_dicke_m', 0.12)),
+    ('welt.antrieb', lambda m: m['welt']['antrieb'].__setitem__('brems_m', 100)),
+    ('sensor', lambda m: m['sensor'].__setitem__('laser_rauschen', 0.03)),
+    ('budgets', lambda m: m['budgets'].__setitem__('fahrt', 10)),
+    # ein verschriebenes „stoerungen“ neben dem bestehenden „stoerung“
+    ('gleicher_raum', lambda m: _szenario(m, 'gleicher_raum').__setitem__(
+        'stoerungn', {'odometrie': {'stufe': 'ueblich'}})),
+    ('gleicher_raum.erwartet', lambda m: _szenario(m, 'gleicher_raum')['erwartet'].__setitem__(
+        'kein_kontak', True)),
+    ('gleicher_raum.budgets', lambda m: _szenario(m, 'gleicher_raum').__setitem__(
+        'budgets', {'fahrt': 10})),
+    ('notaus.stoerung (notaus)', lambda m: _szenario(m, 'notaus')['stoerung'].__setitem__(
+        'dauer_s', 2.0)),
+    ('notaus.stoerung.ausloeser', lambda m: _szenario(m, 'notaus')['stoerung'][
+        'ausloeser'].__setitem__('gefahren', 0.3)),
+    ('gleicher_raum_2000ms.antrieb', lambda m: _szenario(m, 'gleicher_raum_2000ms')[
+        'antrieb'].__setitem__('anfahrt_ms', 2000)),
+])
+def test_manifest_unbekannter_schluessel_je_ebene(tmp_path, ebene, aendern):
+    """Jede Ebene des Manifests kennt ihre Schlüssel; ein unbekannter ist vor dem Start ein Fehler."""
+    with pytest.raises(ValueError, match='unbekannte Schlüssel') as fehler:
+        rs.lade_manifest(_manifest_mit(tmp_path, aendern))
+    assert str(fehler.value).startswith(ebene + ':')
+
+
+def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_path):
+    # Das heutige Manifest lädt unverändert (16 Schlüssel je Szenario, 22 in erwartet)
+    assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL
+    assert len(rs.SZENARIO_SCHLUESSEL) == 16
+    assert {k for s in manifest['szenarien'] for k in s['erwartet']} == rs.ERWARTET_SCHLUESSEL
+    assert len(rs.ERWARTET_SCHLUESSEL) == 22
+    assert {k for k in manifest if not k.startswith('nachgeschaerft')} == rs.MANIFEST_SCHLUESSEL
+    assert {s['stoerung']['art'] for s in manifest['szenarien'] if s.get('stoerung')} == set(
+        rs.STOERUNG_SCHLUESSEL)
+    # Text der Nachschärfungen über den Vorsatz
+    rs.lade_manifest(_manifest_mit(tmp_path, lambda m: m.__setitem__(
+        'nachgeschaerft_spaeter', 'Text')))
+    # kein_beleg ist frei (Kriterium -> Grund), beleg_einzeltest Text
+    rs.lade_manifest(_manifest_mit(tmp_path, lambda m: _szenario(m, 'notaus').__setitem__(
+        'kein_beleg', {'irgendein_kriterium': 'Grund'})))
+    # Unbekannte Art der Störung
+    with pytest.raises(ValueError, match="unbekannte Art 'laserpaus'"):
+        rs.lade_manifest(_manifest_mit(tmp_path, lambda m: _szenario(
+            m, 'laserausfall')['stoerung'].__setitem__('art', 'laserpaus')))
+    # Schlüssel einer anderen Art: dauer_s gehört zur Laserpause, nicht zur Sperre
+    with pytest.raises(ValueError, match=r'weg_versperrt\.stoerung \(sperre\)'):
+        rs.lade_manifest(_manifest_mit(tmp_path, lambda m: _szenario(
+            m, 'weg_versperrt')['stoerung'].__setitem__('dauer_s', 3.0)))
+    with pytest.raises(ValueError, match='Wörterbuch'):
+        rs.schluessel_pruefen(['a'], {'a'}, 'x')
+
+
+def _erwartet_zugriffe_in(funktion, name='e'):
+    """Konstante Schlüssel, die eine Funktion aus dem Wörterbuch ``name`` liest, und ungeklärte Zugriffe."""
+    gelesen, ungeklaert, erklaert = set(), [], set()
+    for knoten in ast.walk(funktion):
+        if (isinstance(knoten, ast.Subscript) and isinstance(knoten.value, ast.Name)
+                and knoten.value.id == name):
+            erklaert.add(id(knoten.value))
+            if isinstance(knoten.slice, ast.Constant):
+                gelesen.add(knoten.slice.value)
+            else:
+                ungeklaert.append(ast.unparse(knoten))
+        elif (isinstance(knoten, ast.Call) and isinstance(knoten.func, ast.Attribute)
+              and knoten.func.attr == 'get' and isinstance(knoten.func.value, ast.Name)
+              and knoten.func.value.id == name):
+            erklaert.add(id(knoten.func.value))
+            if knoten.args and isinstance(knoten.args[0], ast.Constant):
+                gelesen.add(knoten.args[0].value)
+            else:
+                ungeklaert.append(ast.unparse(knoten))
+        elif isinstance(knoten, ast.Compare) and any(
+                isinstance(op, (ast.In, ast.NotIn)) for op in knoten.ops):
+            for vergleich in knoten.comparators:
+                if isinstance(vergleich, ast.Name) and vergleich.id == name:
+                    erklaert.add(id(vergleich))
+                    if isinstance(knoten.left, ast.Constant):
+                        gelesen.add(knoten.left.value)
+                    else:
+                        ungeklaert.append(ast.unparse(knoten))
+    for knoten in ast.walk(funktion):
+        if (isinstance(knoten, ast.Name) and knoten.id == name
+                and isinstance(knoten.ctx, ast.Load) and id(knoten) not in erklaert):
+            ungeklaert.append(f'{name} (Zeile {knoten.lineno})')
+    return gelesen, ungeklaert
+
+
+def _ist_erwartet(knoten):
+    """Ist der Ausdruck X.get('erwartet'…), X['erwartet'] oder (… or {}) davon?"""
+    if isinstance(knoten, ast.BoolOp):
+        return any(_ist_erwartet(v) for v in knoten.values)
+    if (isinstance(knoten, ast.Call) and isinstance(knoten.func, ast.Attribute)
+            and knoten.func.attr == 'get' and knoten.args
+            and isinstance(knoten.args[0], ast.Constant)):
+        return knoten.args[0].value == 'erwartet'
+    return (isinstance(knoten, ast.Subscript) and isinstance(knoten.slice, ast.Constant)
+            and knoten.slice.value == 'erwartet')
+
+
+def test_erwartet_schluessel_wie_bewerte():
+    """Die Schlüssel von „erwartet“ sind genau die, die bewerte liest (mit ast gesammelt).
+
+    Kein Zugriffsprotokoll zur Laufzeit (Entwurf 3.11): bewerte liest bedingt
+    (ziel_gier_rad nur mit ziel_xy_m) und läuft außerhalb des try.
+    """
+    baum = ast.parse((HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8'))
+    bewerte = next(k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == 'bewerte')
+    gelesen, ungeklaert = _erwartet_zugriffe_in(bewerte)
+    assert ungeklaert == []
+    assert gelesen == rs.ERWARTET_SCHLUESSEL
+    # Auch außerhalb von bewerte liest der Lauf nur bekannte Schlüssel aus „erwartet“
+    sonst = set()
+    for knoten in ast.walk(baum):
+        if (isinstance(knoten, ast.Call) and isinstance(knoten.func, ast.Attribute)
+                and knoten.func.attr == 'get' and _ist_erwartet(knoten.func.value)):
+            sonst.add(knoten.args[0].value)
+        elif isinstance(knoten, ast.Subscript) and _ist_erwartet(knoten.value):
+            sonst.add(knoten.slice.value)
+    assert sonst and sonst <= rs.ERWARTET_SCHLUESSEL, sonst - rs.ERWARTET_SCHLUESSEL
+    # Die Hilfsfunktion findet einen dynamischen Zugriff
+    probe = ast.parse('def f(e):\n    k = "x"\n    return e[k], e.get("y"), "z" in e, len(e)\n')
+    gelesen, ungeklaert = _erwartet_zugriffe_in(probe.body[0])
+    assert gelesen == {'y', 'z'} and len(ungeklaert) == 2
+
+
+def test_aus_unveraendert_befehlsprofil():
+    """Befehle von Nav2 durch Welt, Odometrie und Laser: wie vor dem Umbau auf 1e-9.
+
+    Referenz aus dem unveränderten Stand (raumfahrt_grundlinie/befehlsprofil_referenz.npz,
+    nie überschrieben); raumfahrt_grundlinie.py beschreibt Inhalt und Toleranz.
+    """
+    import raumfahrt_grundlinie as rg
+    referenz = rg.befehlsprofil_laden()
+    assert referenz['meta']['erzeugt_aus']['git_head'].startswith('3149d3d')
+    assert referenz['meta']['befehlsprofil_sha256'] == rs.datei_sha256(NAV2_PROFIL)
+    neu = rg.befehlsprofil_rechnen(rs)
+    assert neu['bahn'].shape == (2928, 13) and neu['scans'].shape == (293, 8)
+    assert rg.befehlsprofil_vergleichen(neu, referenz) == []
+    # Der Vergleich sieht eine kleine Änderung in Lage, Odometrie und Scan
+    for name, stelle, delta in (('bahn', (1500, 1), 1e-8), ('bahn', (1500, 10), 1e-8),
+                                ('volle_scans', (1, 1500), 1e-8), ('scans', (100, 3), 1e-3)):
+        anders = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in neu.items()}
+        anders[name][stelle] += delta
+        assert rg.befehlsprofil_vergleichen(anders, referenz), (name, stelle)
