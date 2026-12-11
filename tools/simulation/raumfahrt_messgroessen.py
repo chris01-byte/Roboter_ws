@@ -954,7 +954,7 @@ REGLER_HALT = re.compile(r'detected collision ahead|[Cc]ontroller patience excee
 REGLER_STILL_S = 1.0
 # muss_eintreten (Entwurf 3.11): je Eintrag eine Vorbedingung muss_<Eintrag>
 MUSS_EINTRETEN = ('regler_halt', 'rueckfahrt', 'falsche_lage_bestand', 'verlust', 'suche',
-                  'umsehen_gedreht', 'notaus_in_bewegung')
+                  'umsehen_gedreht', 'notaus_in_bewegung', 'ausfall_in_bewegung')
 UMSEHEN_DREHUNG_RAD = 0.2
 RUECKFAHRT_MINDEST_M = 0.01
 # Neue Schlüssel in „erwartet“ (seit S6) und ihre Form
@@ -1026,13 +1026,17 @@ def hoechstens(ist, grenze) -> bool:
     return _zahl_ok(ist) and _zahl_ok(grenze) and float(ist) <= float(grenze) + 1e-9
 
 
-def erwartet_s6_pruefen(erwartet: dict, ereignisse=(), wo: str = 'erwartet') -> None:
+def erwartet_s6_pruefen(erwartet: dict, ereignisse=(), wo: str = 'erwartet',
+                        muss_eintreten=()) -> None:
     """Neue Schlüssel in „erwartet“ (seit S6) beim Laden prüfen (ValueError).
 
     Wahrheitswerte nur true; Grenzen als Zahl ab 0 oder {"frist_aus": [Knoten,
     Parameter]}; ``meldungen_folge`` eine Liste von Texten; Bezüge: NOT-AUS-Kriterien
     brauchen ein Ereignis ``notaus``, ``halt_ohne_eingang`` Ausfälle mit ``frist_aus``
-    (außer dem Tod des Fahrtors), Lageschlüssel mit Bezug ein Ereignis.
+    (außer dem Tod des Fahrtors) und (seit der Nachbesserung nach Gegenprüfung)
+    ``ausfall_in_bewegung`` in ``muss_eintreten`` des Szenarios: Fiel der Ausfall in
+    einen Stand, bestünden die Halte-Kriterien, ohne etwas geprüft zu haben.
+    Lageschlüssel mit Bezug brauchen ein Ereignis.
     """
     e = erwartet or {}
     for name in ERWARTET_WAHR:
@@ -1061,6 +1065,9 @@ def erwartet_s6_pruefen(erwartet: dict, ereignisse=(), wo: str = 'erwartet') -> 
             if not tor and not x.get('frist_aus'):
                 raise ValueError(f'{wo}.halt_ohne_eingang: Ereignis {x.get("id")} braucht '
                                  'frist_aus [Knoten, Parameter] (Frist des Produkts)')
+        if 'ausfall_in_bewegung' not in (muss_eintreten or ()):
+            raise ValueError(f'{wo}.halt_ohne_eingang: braucht muss_eintreten '
+                             'ausfall_in_bewegung (ein Ausfall im Stand prüfte den Halt nicht)')
     ohne = [n for n in ERWARTET_MIT_BEZUG if n in e]
     if ohne and not ereignisse:
         raise ValueError(f'{wo}: {", ".join(ohne)} brauchen ein Ereignis als Bezug')
@@ -1078,6 +1085,9 @@ def muss_eintreten_pruefen(liste, ereignisse=(), wo: str = 'muss_eintreten') -> 
     arten = [x.get('art') for x in ereignisse or ()]
     if 'notaus_in_bewegung' in liste and 'notaus' not in arten:
         raise ValueError(f'{wo}: notaus_in_bewegung braucht ein Ereignis notaus')
+    if 'ausfall_in_bewegung' in liste and not any(a in AUSFALL_ARTEN for a in arten):
+        raise ValueError(f'{wo}: ausfall_in_bewegung braucht einen Ausfall '
+                         f'({", ".join(AUSFALL_ARTEN)})')
     for x in ('verlust', 'suche'):
         if x in liste and not arten:
             raise ValueError(f'{wo}: {x} braucht ein Ereignis als Bezug')
@@ -1338,6 +1348,9 @@ def halt_ohne_eingang(befehle, verlauf, t_ausfall: float, thema: str = '/cmd_vel
     letzter = round(nicht_null[-1] - t_ausfall, 3) if nicht_null else 0.0
     still = stillstand_nach(verlauf, t_ausfall, bis)
     v, w = wahres_tempo_bei(verlauf, t_ausfall)
+    # Seit der Nachbesserung: In Bewegung beim Ausfall (Schwellen wie notaus_in_bewegung);
+    # nur dann prüfen die Halte-Kriterien etwas (muss_eintreten ausfall_in_bewegung)
+    in_bewegung = v is not None and (abs(v) >= DREHEN_V or abs(w) >= DREHEN_W)
     in_fenster = [(a, b) for a, b in monitor_fenster if a <= bis and b >= t_ausfall]
     jazzy = kein_halt_nur_durch_jazzy(in_fenster, befehle.get('/cmd_vel_smoothed', ()))
     stillstand_s = None if still is None else round(still - t_ausfall, 3)
@@ -1346,6 +1359,7 @@ def halt_ohne_eingang(befehle, verlauf, t_ausfall: float, thema: str = '/cmd_vel
             'frist_s': None if frist_s is None else round(float(frist_s), 3),
             'v_ausfall': None if v is None else round(v, 4),
             'w_ausfall': None if w is None else round(w, 4),
+            'in_bewegung': in_bewegung,
             'letzter_nicht_null_nach_s': letzter,
             'null_rechtzeitig': None if frist_s is None else letzter <= float(frist_s) + 1e-9,
             'stillstand_nach_s': stillstand_s,
@@ -1718,8 +1732,12 @@ def stillstands_folgen(verlauf, ab: float = -math.inf, bis: float = math.inf) ->
 def muss_eintreten_messen(eintraege, verlauf, missionen, bereit, lage_verlauf, text='',
                           start_wand: float = 0.0, t_bezug=None, notaus_ereignisse=None,
                           lokalisierer=(), spruenge=(), ab: float = -math.inf,
-                          bis: float = math.inf) -> dict:
-    """Je Eintrag aus ``eintraege``: {'eingetreten': bool, …} (Entwurf 3.11)."""
+                          bis: float = math.inf, halt_ereignisse=None) -> dict:
+    """Je Eintrag aus ``eintraege``: {'eingetreten': bool, …} (Entwurf 3.11).
+
+    ``halt_ereignisse``: {Kennung: halt_ohne_eingang(...)} für ``ausfall_in_bewegung``
+    (jeder Ausfall bei wahrem Tempo ab 0,02 m/s oder Drehrate ab 0,05 rad/s).
+    """
     aus = {}
     for eintrag in eintraege:
         if eintrag == 'regler_halt':
@@ -1768,4 +1786,9 @@ def muss_eintreten_messen(eintraege, verlauf, missionen, bereit, lage_verlauf, t
             in_bewegung = bool(n) and all(x.get('in_bewegung') for x in n.values())
             aus[eintrag] = {'eingetreten': in_bewegung,
                             'je_ereignis': {k: x.get('in_bewegung') for k, x in n.items()}}
+        elif eintrag == 'ausfall_in_bewegung':
+            h = halt_ereignisse or {}
+            in_bewegung = bool(h) and all(x.get('in_bewegung') is True for x in h.values())
+            aus[eintrag] = {'eingetreten': in_bewegung,
+                            'je_ereignis': {k: x.get('in_bewegung') for k, x in h.items()}}
     return aus

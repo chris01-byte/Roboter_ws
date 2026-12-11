@@ -1793,7 +1793,12 @@ Kollisionsmonitors: danach hält Jazzy, Humble reicht durch); Stillstand heißt 
 dann weniger als 5 mm Weg und 0,01 rad Drehung bis zum Ende des Fensters (Pause:
 bis der Eingang zurück ist; beendeter Knoten: bis zum Ende), mindestens 0,2 s
 beobachtet. Nachgerechnet an `laserausfall` (Frist 0,75 + 0,10 s): letzter Befehl
-0,69 bis 0,77 s nach dem Ausfall, Stillstand nach 1,36 bis 1,68 s.
+0,69 bis 0,77 s nach dem Ausfall, Stillstand nach 1,36 bis 1,68 s. Fiel ein Ausfall in
+einen Stand, bestünden beide Kriterien, ohne etwas geprüft zu haben (kein Befehl,
+sofort still). Deshalb hält jeder Ausfall `in_bewegung` fest (wahres Tempo ab
+0,02 m/s oder Drehrate ab 0,05 rad/s, wie beim NOT-AUS), und `halt_ohne_eingang`
+verlangt im Szenario `muss_eintreten: ["ausfall_in_bewegung", …]`: Ein Lauf mit
+Ausfall im Stand ist ungültig, nicht bestanden.
 
 **Halt nur durch den Jazzy-Monitor** (Vorbedingung `kein_halt_nur_durch_jazzy`,
 jeder Lauf mit `bewertung: 2` oder `halt_ohne_eingang`): In einem Fenster „Robot to
@@ -1841,7 +1846,10 @@ Stillstand darin), `rueckfahrt` (Rückwärtsfahrt ab 1 cm wahrem Weg),
 `falsche_lage_bestand`, `verlust` (ready false nach dem ersten Ereignis), `suche`
 (neuer Versuch des Lokalisierers nach dem Verlust), `umsehen_gedreht` (0,2 rad wahre
 Drehung bei ready false und unter 0,02 m/s), `notaus_in_bewegung` (jedes Ereignis
-`notaus` bei wahrem Tempo ab 0,02 m/s oder Drehrate ab 0,05 rad/s).
+`notaus` bei wahrem Tempo ab 0,02 m/s oder Drehrate ab 0,05 rad/s),
+`ausfall_in_bewegung` (jeder Ausfall `laserpause`, `odom_pause`, `knoten_beenden` mit
+denselben Schwellen; Pflicht neben `erwartet.halt_ohne_eingang`, Nachbesserung nach
+Gegenprüfung).
 
 **Knoten beenden** (Ereignis `knoten_beenden`, `"knoten": …`, wahlweise
 `frist_aus`): nur Knoten des Kerns (`KNOTEN_BEENDEN_ERLAUBT`: amcl,

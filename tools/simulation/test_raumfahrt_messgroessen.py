@@ -851,6 +851,30 @@ def test_monitor_ungueltig_und_jazzy_vorbedingung():
     assert not nur_jazzy['erfuellt'] and nur_jazzy['nicht_null'] == 1
 
 
+def test_halt_ohne_eingang_im_stand_prueft_nichts_und_macht_den_lauf_ungueltig():
+    """Befund der Gegenprüfung: Fiel der Ausfall in einen Stand, bestanden null_rechtzeitig
+    (kein Befehl, letzter = 0) und stillstand_rechtzeitig (sofort still) ohne Prüfung.
+    Seit der Nachbesserung hält halt_ohne_eingang in_bewegung fest; muss_eintreten
+    ausfall_in_bewegung macht einen solchen Lauf ungültig, und halt_ohne_eingang in
+    erwartet verlangt den Eintrag."""
+    steht = _fahrt([(5.0, 0.0, 0.0)], t0=0.0)
+    thema, frist = '/cmd_vel_nav', 0.85
+    h = mg.halt_ohne_eingang({'/cmd_vel_nav': [(0.5, 0.0, 0.0)]}, steht, 2.0, thema, frist, 5.0)
+    assert h['null_rechtzeitig'] and h['stillstand_rechtzeitig']     # bestünde
+    assert h['in_bewegung'] is False
+    m = mg.muss_eintreten_messen(['ausfall_in_bewegung'], steht, [], [], [],
+                                 halt_ereignisse={'l': h})
+    assert m['ausfall_in_bewegung'] == {'eingetreten': False, 'je_ereignis': {'l': False}}
+    # Drehen auf der Stelle (Umsehen) zählt als Bewegung, ebenso rückwärts
+    dreht = _fahrt([(3.0, 0.0, 0.2)], t0=0.0)
+    assert mg.halt_ohne_eingang({}, dreht, 2.0, thema, frist, 5.0)['in_bewegung'] is True
+    rueck = _fahrt([(3.0, -0.03, 0.0)], t0=0.0)
+    assert mg.halt_ohne_eingang({}, rueck, 2.0, thema, frist, 5.0)['in_bewegung'] is True
+    # Ohne Ausfälle (oder ohne Messung): nicht eingetreten
+    assert not mg.muss_eintreten_messen(['ausfall_in_bewegung'], steht, [], [], [])[
+        'ausfall_in_bewegung']['eingetreten']
+
+
 def test_halt_ohne_eingang_frist_aus_parameter_und_stillstand():
     verlauf = _fahrt([(2.0, 0.1, 0.0), (0.6, 0.05, 0.0), (3.0, 0.0, 0.0)], t0=0.0)
     befehle = {'/cmd_vel_nav': [(t / 20, 0.1, 0.0) for t in range(0, 50)] + [(2.6, 0.0, 0.0)],
@@ -876,6 +900,8 @@ def test_halt_ohne_eingang_frist_aus_parameter_und_stillstand():
     # Halt nur durch „invalid source“: Glätter sendet im Fenster weiter
     jazzy = mg.halt_ohne_eingang({'/cmd_vel_smoothed': [(4.2, 0.08, 0.0)]}, verlauf, 1.8, thema,
                                  frist, 5.0, monitor_fenster=[(4.0, 5.0)])
+    # Seit der Nachbesserung: in Bewegung beim Ausfall (wie notaus_in_bewegung)
+    assert h['in_bewegung'] is True and h['v_ausfall'] == pytest.approx(0.1)
     assert jazzy['monitor_ungueltig_im_fenster'] and not jazzy['kein_halt_nur_durch_jazzy']
     assert mg.stillstand_nach(verlauf, 0.0, 5.6) == pytest.approx(2.52, abs=0.03)
 
@@ -971,7 +997,10 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
                                                         (6.0, 'searching', 1, 'b')]),
         'umsehen_gedreht': mg.muss_eintreten_messen(['umsehen_gedreht'], dreh, [], bereit, []),
         'notaus_in_bewegung': mg.muss_eintreten_messen(['notaus_in_bewegung'], [], [], [], [],
-                                                       notaus_ereignisse=notaus)}
+                                                       notaus_ereignisse=notaus),
+        'ausfall_in_bewegung': mg.muss_eintreten_messen(
+            ['ausfall_in_bewegung'], [], [], [], [],
+            halt_ereignisse={'k': {'in_bewegung': True}, 'l': {'in_bewegung': True}})}
     nein = {
         'regler_halt': mg.muss_eintreten_messen(['regler_halt'], _fahrt([(10.0, 0.1, 0.0)]),
                                                 missionen, [], [], text, 1000.0),
@@ -984,7 +1013,11 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
                                           lokalisierer=[(4.0, 'accepted', 1, 'a')]),
         'umsehen_gedreht': mg.muss_eintreten_messen(['umsehen_gedreht'], dreh, [], [(0.0, True)], []),
         'notaus_in_bewegung': mg.muss_eintreten_messen(['notaus_in_bewegung'], [], [], [], [],
-                                                       notaus_ereignisse={'n': {'in_bewegung': False}})}
+                                                       notaus_ereignisse={'n': {'in_bewegung': False}}),
+        # Seit der Nachbesserung: ein Ausfall im Stand reicht nicht (jeder muss in Bewegung sein)
+        'ausfall_in_bewegung': mg.muss_eintreten_messen(
+            ['ausfall_in_bewegung'], [], [], [], [],
+            halt_ereignisse={'k': {'in_bewegung': True}, 'l': {'in_bewegung': False}})}
     assert set(ja) == set(nein) == set(alle)
     for eintrag in alle:
         assert ja[eintrag][eintrag]['eingetreten'] is True, eintrag
@@ -1012,7 +1045,7 @@ def test_grenzen_aus_frist_und_pruefung_der_neuen_schluessel():
     assert mg.fristen_noetig(erwartet, plan) == [
         ('pose_check', 'frist_s'), ('velocity_smoother', 'velocity_timeout'),
         ('cmd_vel_mission_gate', 'motion_base_tf_timeout_s')]
-    mg.erwartet_s6_pruefen(erwartet, plan)
+    mg.erwartet_s6_pruefen(erwartet, plan, muss_eintreten=['ausfall_in_bewegung'])
     mg.erwartet_s6_pruefen({'kein_fehlalarm': True, 'meldungen_folge': ['a'],
                             'weg_bei_falscher_lage_m': 0.005, 'ruhe_am_ende_s': 10.0})
     for falsch, plan_f, text in (
@@ -1024,13 +1057,19 @@ def test_grenzen_aus_frist_und_pruefung_der_neuen_schluessel():
             ({'notaus_ereignisse': True}, plan, 'kein Ereignis notaus'),
             ({'halt_ohne_eingang': True}, plan[:1], 'keinen Ausfall'),
             ({'halt_ohne_eingang': True}, [{'id': 'l', 'art': 'laserpause'}], 'frist_aus'),
+            # Seit der Nachbesserung: ohne ausfall_in_bewegung prüfte ein Stand nichts
+            ({'halt_ohne_eingang': True}, plan, 'ausfall_in_bewegung'),
             ({'verlust_erkannt_s': 1.0}, [], 'Ereignis als Bezug')):
         with pytest.raises(ValueError, match=text):
-            mg.erwartet_s6_pruefen(falsch, plan_f)
+            mg.erwartet_s6_pruefen(falsch, plan_f,
+                                   muss_eintreten=[] if text == 'ausfall_in_bewegung'
+                                   else ['ausfall_in_bewegung'])
     assert mg.muss_eintreten_pruefen(['verlust', 'suche'], plan) == ['verlust', 'suche']
     for falsch, plan_f, text in ((['umsehen'], plan, 'unbekannt'), (['verlust', 'verlust'], plan,
                                                                      'doppelt'),
                                  ([], plan, 'nichtleere'), (['notaus_in_bewegung'], plan, 'notaus'),
-                                 (['suche'], [], 'Bezug')):
+                                 (['suche'], [], 'Bezug'),
+                                 (['ausfall_in_bewegung'], plan[:1], 'Ausfall')):
         with pytest.raises(ValueError, match=text):
             mg.muss_eintreten_pruefen(falsch, plan_f)
+    assert mg.muss_eintreten_pruefen(['ausfall_in_bewegung'], plan) == ['ausfall_in_bewegung']

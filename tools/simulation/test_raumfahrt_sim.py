@@ -2356,9 +2356,10 @@ def test_manifest_s6_schluessel_streng(tmp_path):
                 'frist_aus': ['cmd_vel_mission_gate', 'localization_timeout_s'],
                 'nach': {'auftrag': 1, 'gefahren_m': 0.3}}
     gut = rs.lade_manifest(mit(lambda s: s.update(
-        ereignisse=[ereignis], muss_eintreten=['regler_halt'],
+        ereignisse=[ereignis], muss_eintreten=['regler_halt', 'ausfall_in_bewegung'],
         erwartet=dict(s['erwartet'], halt_ohne_eingang=True, ruhe_am_ende_s=10.0))))
-    assert _szenario(gut, 'gleicher_raum')['muss_eintreten'] == ['regler_halt']
+    assert _szenario(gut, 'gleicher_raum')['muss_eintreten'] == ['regler_halt',
+                                                                  'ausfall_in_bewegung']
     for aendern, text in (
             (lambda s: s.update(muss_eintreten=['fliegt']), r'gleicher_raum: .*unbekannt'),
             (lambda s: s.update(muss_eintreten=['verlust']), 'Bezug'),
@@ -2368,7 +2369,12 @@ def test_manifest_s6_schluessel_streng(tmp_path):
             (lambda s: s.update(ereignisse=[{k: x for k, x in ereignis.items() if k != 'frist_aus'}
                                             | {'knoten': 'amcl'}],
                                 erwartet=dict(s['erwartet'], halt_ohne_eingang=True)), 'frist_aus'),
-            (lambda s: s.update(erwartet=dict(s['erwartet'], kein_fehlalarm='ja')), 'nur true')):
+            (lambda s: s.update(erwartet=dict(s['erwartet'], kein_fehlalarm='ja')), 'nur true'),
+            # Seit der Nachbesserung: Halt ohne Eingang nur mit Ausfall in Bewegung
+            (lambda s: s.update(ereignisse=[ereignis], muss_eintreten=['regler_halt'],
+                                erwartet=dict(s['erwartet'], halt_ohne_eingang=True)),
+             'ausfall_in_bewegung'),
+            (lambda s: s.update(muss_eintreten=['ausfall_in_bewegung']), 'Ausfall')):
         with pytest.raises(ValueError, match=text):
             rs.lade_manifest(mit(aendern))
 

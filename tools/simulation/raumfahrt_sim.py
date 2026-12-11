@@ -497,7 +497,8 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
             # Seit der Nachbesserung: Auslöser bereit_s nur mit Pause vor dem ersten Auftrag
             bereit_vor_erstem_auftrag(plan, auftraege)
             # Seit S6: neue Schlüssel in erwartet (Form und Bezug) und muss_eintreten
-            erwartet_s6_pruefen(s.get('erwartet') or {}, plan, f'{wo}.erwartet')
+            erwartet_s6_pruefen(s.get('erwartet') or {}, plan, f'{wo}.erwartet',
+                                s.get('muss_eintreten') or ())
             if 'muss_eintreten' in s:
                 muss_eintreten_pruefen(s['muss_eintreten'], plan, f'{wo}.muss_eintreten')
         except (ValueError, KeyError) as fehler:
@@ -2289,10 +2290,12 @@ def s6_messgroessen(ergebnis: dict, szenario: dict, ereignisse, schalter, befehl
         rechnen('ruhe_am_ende', lambda: ruhe_messen(befehle, verlauf, missionen, r0, r1))
     if szenario.get('muss_eintreten'):
         n = ergebnis.get('notaus_ereignisse')
+        h = ergebnis.get('halt_ohne_eingang')
         rechnen('muss_eintreten', lambda: muss_eintreten_messen(
             szenario['muss_eintreten'], verlauf, missionen, bereit, lage_verlauf, text,
             start_wand, t_bezug, n if isinstance(n, dict) and S6_FEHLER not in n else None,
-            lokalisierer, spruenge, -math.inf if ab_bereit is None else ab_bereit, beob_ende))
+            lokalisierer, spruenge, -math.inf if ab_bereit is None else ab_bereit, beob_ende,
+            h if isinstance(h, dict) and S6_FEHLER not in h else None))
 
 
 def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,
