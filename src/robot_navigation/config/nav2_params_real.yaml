@@ -152,6 +152,15 @@ controller_server:
       # auf 0,015 rad/s. Der nachgeschaltete velocity_smoother bleibt die
       # verbindliche Komfortgrenze bei 0,30 rad/s^2; danach folgt weiterhin
       # die verifizierte 2000-ms-Hardwarerampe der Motoren.
+      # ACHTUNG (K-6i, 11.12.2026): Mit 100 ms Anfahrzeit (seit 15.11.2026)
+      # reicht 2,0 nicht. RPP begrenzt den Drehbefehl auf die gemessene
+      # Drehrate +/- 0,1 rad/s; der Antrieb folgt feinen Schritten langsam,
+      # und beim Richtungswechsel lief der Befehl der alten Drehung
+      # hinterher (ganze Runden). Die Raumfahrt setzt 20,0 im Overlay
+      # (robot_bringup/config/nav2_raumfahrt.yaml). Hier bleibt 2,0, weil
+      # test_nav_real_contract.py und der Vertrag des Erkunders
+      # (metric_frontier_runtime.py) daran haengen; aendern nur mit eigener
+      # Entscheidung und eigenem Test.
       max_angular_accel: 2.0
       regulated_linear_scaling_min_radius: 0.8
       regulated_linear_scaling_min_speed: 0.04

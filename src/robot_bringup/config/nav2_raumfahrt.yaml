@@ -75,18 +75,29 @@
 #  +/- max_angular_accel x 0,05 s, mit 2,0 also +/- 0,1 rad/s. Der Antrieb
 #  folgt feinen Sollwertschritten aber nur langsam (K-6h: Richtungswechsel
 #  am Rad 1,25 bis 3 s; K-6i: Verzug 1,6 s). Muss Amadeus die Drehrichtung
-#  wechseln, laeuft der Befehl deshalb der gemessenen Drehrate nur 0,1 rad/s
+#  wechseln (der traege Antrieb laesst ihn ueber die Wegrichtung hinaus
+#  drehen), laeuft der Befehl der gemessenen Drehrate nur 0,1 rad/s
 #  hinterher, die Schritte werden winzig, und der Antrieb bremst noch
-#  langsamer. Gemessen in K-6i (Fahrt 188,9 s, 1939 Grad): Bei seitlichem
-#  Zielpunkt befahl der Regler 35 % der Zeit vom Zielpunkt weg, immer durch
-#  diese Grenze; beim Drehen vom Zielpunkt weg war sie 27,1 von 27,9 s das
-#  erste falsche Glied; der Befehl lag dabei 0,10 rad/s neben /odom, und
-#  Amadeus bremste nur mit etwa 0,03 rad/s^2. Mit 20,0 (+/- 1,0 rad/s je
-#  Takt) greift die Grenze bei 0,2 rad/s Drehrate nie. Die Rampe bleibt der
-#  Glaetter (0,30 rad/s^2 auf, 0,60 ab, hoechstens 0,25 rad/s): Tempo,
-#  Beschleunigung und Halten aendern sich nicht. Simulation mit der in
-#  K-6i gemessenen Bremsrate (tools/simulation/README_RAUMFAHRT.md):
-#  gleicher_raum mit 2,0 879 Grad und 132 s, mit 20,0 378 Grad und 50 s.
+#  langsamer. Die Grenze loest die Umkehr nicht aus, sie verlaengert sie:
+#  gerechnet 6,4 s und 37 Grad in die falsche Richtung statt 2,0 s und 12
+#  Grad. Gemessen in K-6i (Fahrt 188,9 s, 1939 Grad): Bei seitlichem
+#  Zielpunkt befahl der Regler 35 % der Zeit vom Zielpunkt weg, immer an
+#  dieser Grenze; der Befehl lag dabei 0,10 rad/s neben /odom, und Amadeus
+#  bremste nur mit etwa 0,03 rad/s^2. Mit 20,0 (+/- 1,0 rad/s je Takt)
+#  greift die Grenze bei 0,2 rad/s Drehrate nie. Die Rampe bleibt der
+#  Glaetter (0,30 rad/s^2 auf, 0,60 ab, hoechstens 0,25 rad/s):
+#  Hoechsttempo, Halten, NOT-AUS und Kollisionsmonitor aendern sich nicht.
+#  Nebenwirkungen: RPP prueft beim Drehen ab 0,12 rad/s eine um 6,9 Grad
+#  vorausgedrehte Lage auf Kollision (vorher lagen viele begrenzte Befehle
+#  darunter), an engen Stellen also eher „collision ahead“; und beim
+#  Wechsel von Kurvenfahrt auf Drehen klingt der Vorwaertsbefehl im
+#  Glaetter (scale_velocities) langsamer ab (gerechnet 0,9 s und 2,5 cm statt
+#  0,25 s und 0,7 cm). Erwartet ist Pendeln um die Wegrichtung statt
+#  Kreiseln: RPP dreht beim Ausrichten mit voller Rate bis 0,35 rad
+#  (rotate_to_heading_min_angle), der Antrieb laeuft rund 2 s nach.
+#  Simulation mit der in K-6i gemessenen Bremsrate
+#  (tools/simulation/README_RAUMFAHRT.md): gleicher_raum mit 2,0 747 bis
+#  879 Grad und 116 bis 132 s, mit 20,0 375 bis 499 Grad und 49 bis 56 s.
 #  Rueckfall: die zwei Zeilen FollowPath am Ende dieser Datei entfernen
 #  (Stand K-6e) und neu bauen.
 #
