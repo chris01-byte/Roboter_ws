@@ -122,8 +122,9 @@ from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne R
     KNOTEN_BEENDEN_ERLAUBT, ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL,
     Bewegungsmelder, Ereignisplan, Odometrie, auftraege_fuer, auftraege_pruefen,
     ereignisse_pruefen, knoten_beenden,
-    gier_differenz, odom_abweichung, odom_pause_aktiv, odometrie_bauen, odometrie_konfig,
-    odometrie_werte, quote_klasse, stoerungen_fuer, tuer_von, versatz_ziel, welt_zu_odom)
+    gier_differenz, odom_abweichung, odom_pause_aktiv, odom_rahmen_start, odometrie_bauen,
+    odometrie_konfig, odometrie_werte, quote_klasse, rahmen_nach_versetzen, stoerungen_fuer,
+    tuer_von, versatz_ziel, welt_zu_odom)
 # Seit S4: Schalter, Befehlskette, Abzug. Die Tabellen sind auch als raumfahrt_sim.X
 # erreichbar (dieselben Objekte); eingetragen wird in raumfahrt_messgroessen.py.
 from raumfahrt_messgroessen import (  # noqa: E402,F401
@@ -911,6 +912,9 @@ class RaumfahrtWelt(GrundrissWelt):
         self.minimum_koerper = self.letzter_koerper
         self.koerper_engste = None
         self.versetzungen = []      # je Versetzen von Hand: Zeit, von, nach, Drehung
+        # Rahmen einer fehlerfreien Odometrie nach dem ersten Versetzen (None: Rahmen des
+        # Starts, wie vorher); raumfahrt_stoerungen.wahre_lage_odom und odom_abweichung
+        self.odom_rahmen = None
 
     # --- Eingriffe -----------------------------------------------------------
     def hohe_kiste(self, mitte, groesse: float) -> np.ndarray:
@@ -1011,7 +1015,13 @@ class RaumfahrtWelt(GrundrissWelt):
             grund = self.versetzen_grund(ziel)
             if grund is not None:
                 raise ValueError(f'versetzen: {grund}')
-            self.pose[:] = ziel[0], ziel[1], math.atan2(math.sin(ziel[2]), math.cos(ziel[2]))
+            neu = (ziel[0], ziel[1], math.atan2(math.sin(ziel[2]), math.cos(ziel[2])))
+            # Fehlerfreie Odometrie: 0 m Weg, die Drehung nur, wenn der Kreisel sie sieht;
+            # sonst wäre jeder Lauf mit getrennt_ideal und Versetzen „odom ungleich wahr“
+            self.odom_rahmen = rahmen_nach_versetzen(
+                self.odom_rahmen if self.odom_rahmen is not None else odom_rahmen_start(
+                    self.start), (x, y, gier), neu, dgier if kreisel_sieht_drehung else 0.0)
+            self.pose[:] = neu
             self.velocity[:] = 0.
             self.checked_pose = None
             if kreisel_sieht_drehung:

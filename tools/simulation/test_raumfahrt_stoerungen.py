@@ -432,10 +432,83 @@ def test_versetzen_odometrie_zaehlt_null_weg_und_die_drehung():
     assert sprung['verschiebung_m'] == pytest.approx(math.hypot(1.0, 0.5), abs=1e-4)
     assert sprung['drehung_rad'] == pytest.approx(0.3, abs=1e-4)
     assert welt.versetzungen == [sprung]
-    # Danach fährt die Welt von der neuen Lage weiter, die Odometrie von der alten
+    # Danach fährt die Welt von der neuen Lage weiter, die Odometrie von der alten: Gegen
+    # die wahre Lage im Rahmen des Starts liegt sie um den Sprung daneben ...
     for _ in range(100):
         welt.integrate((0.1, 0.0), 0.01)
-    assert rst.odom_abweichung(welt)[0] > 0.5
+    lokal = welt.local([welt.pose[:2]])[0]
+    assert math.hypot(welt.odometrie.lage[0] - lokal[0],
+                      welt.odometrie.lage[1] - lokal[1]) > 0.5
+    # ... gegen eine fehlerfreie Odometrie (0 m Weg beim Sprung, Drehung gesehen) nicht:
+    # Der Sprung ist kein Fehler der Odometrie (seit der Nachbesserung nach Gegenprüfung)
+    m, rad = rst.odom_abweichung(welt)
+    assert m <= rst.ODOM_GLEICH_WAHR_M and rad <= rst.ODOM_GLEICH_WAHR_RAD
+
+
+def test_getrennt_ideal_mit_versetzen_bleibt_gleich_der_fehlerfreien_odometrie():
+    """Befund der Gegenprüfung: Mit getrennt_ideal und Versetzen war odom_gleich_wahr in
+    jedem Lauf falsch (Abweichung mindestens der Versatz). Gemessen wird jetzt gegen eine
+    fehlerfreie Odometrie; Fahrt mit Kurven, drei Sprünge (relativ, Ziel, ohne Kreisel)."""
+    welt = _welt()
+    groesste = [0.0, 0.0]
+
+    def beobachten(w):
+        m, rad = rst.odom_abweichung(w)
+        groesste[0], groesste[1] = max(groesste[0], m), max(groesste[1], rad)
+
+    _kurvenfahrt(welt, dauer_s=15.0, beobachten=beobachten)
+    _anhalten(welt)
+    assert welt.odom_rahmen is None                       # ohne Versetzen wie vorher
+    welt.versetzen(relativ=(0.3, 0.0, 0.0))               # wie im Befund: 0,30 m längs
+    beobachten(welt)
+    _kurvenfahrt(welt, dauer_s=10.0, beobachten=beobachten)
+    _anhalten(welt)
+    welt.versetzen(ziel=(welt.pose[0] - 0.5, welt.pose[1] + 0.4, welt.pose[2] + 2.5))
+    beobachten(welt)
+    _kurvenfahrt(welt, dauer_s=10.0, beobachten=beobachten)
+    _anhalten(welt)
+    welt.versetzen(relativ=(0.0, 0.2, -1.0), kreisel_sieht_drehung=False)
+    beobachten(welt)
+    _kurvenfahrt(welt, dauer_s=10.0, beobachten=beobachten)
+    assert len(welt.versetzungen) == 3 and welt.travel > 3.0
+    assert groesste[0] <= rst.ODOM_GLEICH_WAHR_M and groesste[1] <= rst.ODOM_GLEICH_WAHR_RAD
+    # Gegen die wahre Lage im Rahmen des Starts wäre die Abweichung so groß wie die Sprünge
+    lokal = welt.local([welt.pose[:2]])[0]
+    assert math.hypot(welt.odometrie.lage[0] - lokal[0],
+                      welt.odometrie.lage[1] - lokal[1]) > 0.25
+
+
+def test_odometrie_mit_fehlern_bleibt_nach_dem_versetzen_messbar_falsch():
+    """Der Rahmen nimmt nur den Sprung heraus, nicht die Fehler der Odometrie: Schlupf
+    und Maßstab des Kreisels (auch beim Sprung) bleiben als Abweichung sichtbar."""
+    welt = _welt(start=(10.0, 10.0, 0.0), schlupf=(0.01, 0.01), kreisel_skala=0.01)
+    for _ in range(500):
+        welt.integrate((0.10, 0.0), 0.01)
+    _anhalten(welt)
+    vorher = rst.odom_abweichung(welt)
+    assert vorher[0] > 1e-3                                   # Schlupf: Weg zu lang
+    welt.versetzen(relativ=(0.5, 0.0, 1.0))
+    m, rad = rst.odom_abweichung(welt)
+    assert m == pytest.approx(vorher[0], abs=1e-9)            # Weg: Fehler bleibt, Sprung nicht
+    assert rad == pytest.approx(0.01, abs=1e-9)               # Maßstab sah 1 % zu viel Drehung
+
+
+def test_rahmen_der_fehlerfreien_odometrie():
+    start = (12.0, 9.0, 0.7)
+    rahmen = rst.odom_rahmen_start(start)
+    # Rahmen des Starts wie welt.local: Start -> (0, 0, 0)
+    assert rst.rahmen_anwenden(rahmen, start) == pytest.approx((0.0, 0.0, 0.0), abs=1e-12)
+    welt = _welt(start=start)
+    punkt = (13.1, 10.4, -0.2)
+    lokal = welt.local([punkt[:2]])[0]
+    assert rst.rahmen_anwenden(rahmen, punkt)[:2] == pytest.approx(tuple(lokal), abs=1e-12)
+    # Sprung: dieselbe odom-Stelle, Gier plus die gesehene Drehung
+    von, nach = (2.5, -0.5, 0.9), (4.0, 1.0, -2.0)
+    neu = rst.rahmen_nach_versetzen(rahmen, von, nach, 0.4)
+    alt_odom = rst.rahmen_anwenden(rahmen, von)
+    neu_odom = rst.rahmen_anwenden(neu, nach)
+    assert neu_odom[:2] == pytest.approx(alt_odom[:2], abs=1e-12)
+    assert neu_odom[2] == pytest.approx(alt_odom[2] + 0.4, abs=1e-12)
 
 
 def test_versetzen_mit_massstab_und_ohne_kreisel():

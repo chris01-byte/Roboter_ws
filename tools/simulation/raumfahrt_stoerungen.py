@@ -237,14 +237,55 @@ def odometrie_werte(welt) -> tuple:
     return x, y, gier, v, w_
 
 
+def odom_rahmen_start(start) -> tuple:
+    """Rahmen odom einer fehlerfreien Odometrie vor jedem Versetzen: der Rahmen des
+    Starts (wie ``welt.local``) als (theta, tx, ty) mit p_odom = R(theta)·p_welt + t."""
+    theta = -float(start[2])
+    c, s = math.cos(theta), math.sin(theta)
+    x, y = float(start[0]), float(start[1])
+    return theta, -(c * x - s * y), -(s * x + c * y)
+
+
+def rahmen_anwenden(rahmen, lage) -> tuple:
+    """Lage (x, y, Gier) der Welt im Rahmen (theta, tx, ty) -> (x, y, Gier)."""
+    theta, tx, ty = (float(v) for v in rahmen)
+    c, s = math.cos(theta), math.sin(theta)
+    x, y, gier = (float(v) for v in lage)
+    return c * x - s * y + tx, s * x + c * y + ty, gier + theta
+
+
+def rahmen_nach_versetzen(rahmen, von, nach, dgier_odom: float) -> tuple:
+    """Rahmen der fehlerfreien Odometrie nach einem Versetzen von Hand.
+
+    Eine fehlerfreie Odometrie zählt beim Versetzen 0 m Weg und die Drehung, die der
+    Kreisel sieht (``dgier_odom``: die Drehung oder 0). Vorher zeigte sie
+    ``rahmen(von)``, danach dieselbe Stelle mit der Gier plus ``dgier_odom``; der neue
+    Rahmen bildet ``nach`` genau dorthin ab (seit der Nachbesserung nach Gegenprüfung).
+    """
+    ox, oy, ogier = rahmen_anwenden(rahmen, von)
+    theta = ogier + float(dgier_odom) - float(nach[2])
+    c, s = math.cos(theta), math.sin(theta)
+    nx, ny = float(nach[0]), float(nach[1])
+    return theta, ox - (c * nx - s * ny), oy - (s * nx + c * ny)
+
+
 def wahre_lage_odom(welt) -> tuple:
-    """Wahre Lage im Rahmen odom, wenn die Odometrie fehlerfrei wäre (Rahmen des Starts)."""
+    """Wahre Lage im Rahmen odom, wenn die Odometrie fehlerfrei wäre.
+
+    Ohne Versetzen der Rahmen des Starts (genau die Rechnung von vorher). Nach einem
+    Versetzen der Rahmen ``welt.odom_rahmen`` (rahmen_nach_versetzen): Der Sprung selbst
+    ist dann kein Fehler der Odometrie, sie zählt ihn gewollt nicht mit.
+    """
+    rahmen = getattr(welt, 'odom_rahmen', None)
+    if rahmen is not None:
+        return rahmen_anwenden(rahmen, welt.pose)
     lokal = welt.local([welt.pose[:2]])[0]
     return float(lokal[0]), float(lokal[1]), float(welt.pose[2] - welt.start[2])
 
 
 def odom_abweichung(welt) -> tuple:
-    """(Abstand m, Gier rad) zwischen veröffentlichter Odometrie und wahrer Lage."""
+    """(Abstand m, Gier rad) zwischen veröffentlichter Odometrie und der Lage, die eine
+    fehlerfreie Odometrie zeigte (wahre_lage_odom; ohne Versetzen die wahre Lage)."""
     x, y, gier = odometrie_werte(welt)[:3]
     wx, wy, wgier = wahre_lage_odom(welt)
     return math.hypot(x - wx, y - wy), abs(gier_differenz(gier, wgier))

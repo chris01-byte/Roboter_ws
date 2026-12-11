@@ -1311,7 +1311,12 @@ der Kreiselfusion prüft das Fahrtor in der Simulation weiter nicht
 
 **Vorbedingung `odom_gleich_wahr`** (nur in der Stufe `getrennt_ideal` ohne
 freie Zahlen): Die größte Abweichung der veröffentlichten Odometrie von der
-wahren Lage im ganzen Lauf ist höchstens 1·10⁻⁶ m und 1·10⁻⁶ rad. In jedem
+wahren Lage im ganzen Lauf ist höchstens 1·10⁻⁶ m und 1·10⁻⁶ rad. Nach einem
+Versetzen von Hand gilt als Bezug eine fehlerfreie Odometrie (0 m Weg beim
+Sprung, die Drehung nur, wenn der Kreisel sie sieht;
+`raumfahrt_stoerungen.rahmen_nach_versetzen`): Der Sprung selbst ist kein
+Fehler der Odometrie, sonst wäre jeder Lauf mit `getrennt_ideal` und
+Versetzen ungültig (Nachbesserung nach Gegenprüfung). In jedem
 Lauf mit Odometrie steht in `ergebnis.json` unter `odometrie`: Stufe,
 Vorzeichen, Saat, Werte, `ideal`, Zahl der Veröffentlichungen,
 `abweichung_max_m`, `abweichung_max_rad`, Endlage; in `verlauf.json` die
