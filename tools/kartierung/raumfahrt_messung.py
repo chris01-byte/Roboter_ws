@@ -34,7 +34,14 @@ Amadeus nicht bewegen:
     stand), die Wandtrefferquote über die Zeit (ab wann der Laser nicht mehr
     zur Karte passt), Bewegung ohne Befehl zwischen den Fahrten, die Zeilen
     des Wächters und zu jedem „kein Weg“ des Planers, ob die Kostenkarte
-    wirklich zu war. Keine Koordinaten,
+    wirklich zu war. Seit Auswertung 5 (nach K-6k, Paket Wiederfinden):
+    die laufende Lageprüfung (``pose_check``) offline wie der Lokalisierer
+    nachgerechnet, mit der Halteregel des Wächters (Zustände je Fahrt und
+    Pause, Fehlalarme in Fahrten ohne Anlass), die Regel „Bewegung ohne
+    Befehl“ des Pakets aus ``/odom`` und ``/cmd_vel_nav`` (auch während der
+    Fahrten) und die Zeit von einer solchen Bewegung bis „widerlegt“; dazu
+    die aufgezeichnete Lageprüfung des Lokalisierers, wenn sie lief
+    (``wiederfinden`` ab ``beobachten``). Keine Koordinaten,
     keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
@@ -60,8 +67,23 @@ import re
 import signal
 import sys
 import time
+from types import SimpleNamespace
 
 import numpy as np
+
+HIER = Path(__file__).resolve().parent
+REPO = HIER.parents[1]
+# Reine Bausteine aus diesem Stand (pose_check, localization_contract,
+# relocalization_policy, global_scan_matcher), wie raumfahrt_pruefen.py: Die
+# Auswertung rechnet die Regel, die dieser Stand am Roboter rechnet, auch wenn
+# das installierte Paket älter ist. Woher sie kam, steht im Bericht.
+_BAUSTEINE = REPO / 'src' / 'robot_navigation'
+if str(_BAUSTEINE) not in sys.path:
+    sys.path.insert(0, str(_BAUSTEINE))
+
+# Diese Zeile steht wörtlich im Kopf des Berichts (grep findet sie im Quelltext).
+STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 5'
+WERKZEUG = STAND_DER_AUSWERTUNG[len('Stand der Auswertung '):]
 
 # --- feste Größen (aus den Profilen der Raumfahrt) -------------------------
 
@@ -76,6 +98,12 @@ KETTE = ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed', '/cmd_vel')
 KETTE_NAMEN = {'/cmd_vel_nav_raw': 'Regler', '/cmd_vel_nav': 'Fahrtor',
                '/cmd_vel_smoothed': 'Glätter', '/cmd_vel': 'Kollisionsmonitor'}
 BASIS_ZUSTAND = '/base_hardware/state_json'
+# Laufende Lageprüfung des global_scan_localizer (Paket Wiederfinden): Nur mit
+# wiederfinden ab beobachten gibt es einen Sender, und erst nach der eigenen
+# Annahme des Lokalisierers. Das Urteil enthält Lagen auf der Karte; die
+# Auswertung liest daraus nur Urteil, Weg, Grund, Rechenzeit und Stempel.
+LAGEPRUEFUNG = '/localization/pose_check_json'
+NUR_MIT_WIEDERFINDEN = (LAGEPRUEFUNG,)
 TYPEN = {
     '/tf': 'tf2_msgs/msg/TFMessage', '/tf_static': 'tf2_msgs/msg/TFMessage',
     '/map': 'nav_msgs/msg/OccupancyGrid', '/global_costmap/costmap': 'nav_msgs/msg/OccupancyGrid',
@@ -84,7 +112,7 @@ TYPEN = {
     '/amcl_pose': 'geometry_msgs/msg/PoseWithCovarianceStamped',
     '/lookahead_point': 'geometry_msgs/msg/PointStamped', '/rosout': 'rcl_interfaces/msg/Log',
     **{thema: 'geometry_msgs/msg/Twist' for thema in KETTE},
-    BASIS_ZUSTAND: 'std_msgs/msg/String'}
+    BASIS_ZUSTAND: 'std_msgs/msg/String', LAGEPRUEFUNG: 'std_msgs/msg/String'}
 THEMEN = tuple(TYPEN)
 # Ohne Fahrt sendet niemand auf diesen Themen (Zwischenstand „Nach 10 s“).
 ERST_BEI_FAHRT = ('/plan', '/behavior_tree_log', '/lookahead_point', '/cmd_vel_nav_raw',
@@ -95,7 +123,10 @@ QOS = {'/tf': (True, False, 200), '/tf_static': (True, True, 100), '/map': (True
        '/behavior_tree_log': (True, False, 100), '/scan_normiert': (False, False, 20),
        '/odom': (False, False, 50), '/amcl_pose': (True, True, 10),
        '/lookahead_point': (False, False, 20), '/rosout': (True, False, 1000),
-       **{thema: (False, False, 50) for thema in KETTE}, BASIS_ZUSTAND: (False, False, 200)}
+       **{thema: (False, False, 50) for thema in KETTE}, BASIS_ZUSTAND: (False, False, 200),
+       # „best effort“, flüchtig: passt zu jedem Sender (der Lokalisierer sendet
+       # verlässlich und dauerhaft) und kann ihn nie bremsen; 2 Hz
+       LAGEPRUEFUNG: (False, False, 20)}
 KNOTEN_NAME = 'raumfahrt_messung_aufzeichnung'   # raumfahrt_pruefen.BEOBACHTER
 KARTE = 'map'
 BASIS = 'base_link'
@@ -615,23 +646,50 @@ def zustand_zu(t_odom, v, w, zeiten):
     return aus
 
 
-def lok_spruenge(t, x, y, g, fenster=None):
-    """Änderungen von map->odom zwischen zwei Korrekturen der Lokalisierung."""
+def lok_spruenge(t, x, y, g, fenster=None, basis=None):
+    """Änderungen von map->odom zwischen zwei Korrekturen der Lokalisierung.
+
+    Die Verschiebung von map->odom wächst mit dem Abstand vom Ursprung der
+    Odometrie, auch bei reiner Gierkorrektur (K-6k). ``basis`` ((n, 3),
+    odom->base_link zu jeder Korrektur) rechnet jede Änderung zusätzlich auf
+    die Lage von Amadeus um: dieselbe Odometrie mit der alten und der neuen
+    map->odom (``lage_*``). Ohne ``basis`` fehlen diese Schlüssel."""
     t, x, y, g = (np.asarray(a, dtype=float) for a in (t, x, y, g))
+    if basis is not None:
+        basis = np.asarray(basis, dtype=float).reshape(-1, 3)
     if fenster is not None:
         wahl = (t >= fenster[0]) & (t <= fenster[1])
         t, x, y, g = t[wahl], x[wahl], y[wahl], g[wahl]
+        if basis is not None:
+            basis = basis[wahl]
     if len(t) < 2:
-        return {'korrekturen': 0, 'spruenge': 0, 'max_m': 0.0, 'max_grad': 0.0,
+        leer = {'korrekturen': 0, 'spruenge': 0, 'max_m': 0.0, 'max_grad': 0.0,
                 'zeiten': []}
+        if basis is not None:
+            leer.update({'lage_spruenge': 0, 'lage_max_m': 0.0, 'lage_zeiten': []})
+        return leer
     dm = np.hypot(np.diff(x), np.diff(y))
     dg = np.abs(winkel_norm(np.diff(g)))
     sprung = (dm > SPRUNG_M) | (dg > SPRUNG_RAD)
     # AMCL sendet map->odom mit jedem Scan neu; gezählt wird nur, was sich ändert
-    return {'korrekturen': int(np.sum((dm > 1e-5) | (dg > 1e-6))), 'spruenge': int(sprung.sum()),
-            'max_m': float(dm.max()), 'max_grad': float(np.degrees(dg.max())),
-            'summe_m': float(dm.sum()), 'summe_grad': float(np.degrees(dg.sum())),
-            'zeiten': [float(z) for z in t[1:][sprung]]}
+    aus = {'korrekturen': int(np.sum((dm > 1e-5) | (dg > 1e-6))), 'spruenge': int(sprung.sum()),
+           'max_m': float(dm.max()), 'max_grad': float(np.degrees(dg.max())),
+           'summe_m': float(dm.sum()), 'summe_grad': float(np.degrees(dg.sum())),
+           'zeiten': [float(z) for z in t[1:][sprung]]}
+    if basis is not None:
+        ox, oy = basis[1:, 0], basis[1:, 1]
+
+        def lage(mx, my, mg):
+            return mx + np.cos(mg) * ox - np.sin(mg) * oy, my + np.sin(mg) * ox + np.cos(mg) * oy
+        x0, y0 = lage(x[:-1], y[:-1], g[:-1])
+        x1, y1 = lage(x[1:], y[1:], g[1:])
+        dl = np.hypot(x1 - x0, y1 - y0)
+        gut = np.isfinite(dl)
+        l_sprung = gut & ((np.nan_to_num(dl) > SPRUNG_M) | (dg > SPRUNG_RAD))
+        aus.update({'lage_spruenge': int(l_sprung.sum()),
+                    'lage_max_m': float(dl[gut].max()) if gut.any() else 0.0,
+                    'lage_zeiten': [float(z) for z in t[1:][l_sprung]]})
+    return aus
 
 
 # --- Laser ------------------------------------------------------------------
@@ -1553,6 +1611,10 @@ def weg_zeile(w) -> str:
 
 
 def bahn_zeilen(b) -> list:
+    if b and b.get('kein_eigener_weg'):
+        # K-6k: ohne eigenen Weg rechneten Bahn und Ziel mit dem Weg der vorigen Fahrt
+        return ['  Bahn und Ziel: kein eigener Weg in dieser Fahrt (der Weg einer früheren '
+                'Fahrt zählt nicht; Abstände zum Weg und zum Ziel nicht berechnet)']
     if not b:
         return ['  Bahn: zu wenig Daten']
     z = [f"  Bahn: Abstand zum Weg Median {komma(b['weg_median_cm'], 1)} cm, 95 % "
@@ -1561,6 +1623,9 @@ def bahn_zeilen(b) -> list:
          f"gekommen ({komma(b['ziel_04_s'], 0)} s), näher als 0,15 m {b['ziel_tol_eintritte']}-mal; "
          f"am Ende {komma(b['ende_ziel_cm'], 0)} cm vom Ziel, Blick "
          f"{komma(b['ende_gier_grad'], 0)}° neben der Zielrichtung"]
+    if (b.get('ohne_weg_s') or 0.0) >= BAHN_TAKT_S:
+        z[0] += (f"; die ersten {komma(b['ohne_weg_s'], 1)} s der Fahrt ohne eigenen Weg "
+                 f"zählen nicht")
     teile = []
     for x in b['bereiche']:
         teile.append(f"{x['name']}: {komma(x['drehen_grad'], 0)}° in {komma(x['drehen_s'], 0)} s "
@@ -1803,7 +1868,8 @@ def bewegung_ohne_befehl(t, v, w, befehl_t, start, ende, um_s=OHNE_BEFEHL_UM_S) 
     (STEHEN_V, STEHEN_W; Rauschen und Restfehler des Kreisels zählen nicht)
     und nur, wo im Umkreis von ``um_s`` kein Fahrbefehl ≠ 0 lag: von Hand
     gedreht oder geschoben. Reines Verschieben mit stehenden Rädern sieht die
-    Odometrie nicht."""
+    Odometrie nicht. ``erst_t``/``letzt_t``: Zeit des ersten und letzten
+    solchen Abtastwerts (None ohne Bewegung; K-6k: der Zeitpunkt fehlte)."""
     t, v, w = (np.asarray(a, dtype=float) for a in (t, v, w))
     wahl = (t >= start) & (t <= ende)
     t, v, w = t[wahl], v[wahl], w[wahl]
@@ -1821,9 +1887,12 @@ def bewegung_ohne_befehl(t, v, w, befehl_t, start, ende, um_s=OHNE_BEFEHL_UM_S) 
         ruhig = np.ones(len(t), dtype=bool)
     fahrt = (np.abs(v) >= STEHEN_V) & ruhig
     dreht = (np.abs(w) >= STEHEN_W) & ruhig
+    bewegt = t[fahrt | dreht]
     return {'weg_m': float(np.sum(np.abs(v[fahrt]) * dt[fahrt])),
             'drehung_grad': float(np.degrees(np.sum(np.abs(w[dreht]) * dt[dreht]))),
-            'dauer_s': float(dt[fahrt | dreht].sum())}
+            'dauer_s': float(dt[fahrt | dreht].sum()),
+            'erst_t': float(bewegt[0]) if len(bewegt) else None,
+            'letzt_t': float(bewegt[-1]) if len(bewegt) else None}
 
 
 def _zelle_rund(bild: Gitter, xy):
@@ -1964,7 +2033,11 @@ def vollscan_suche(karte: Gitter, scans, laser_in_basis, lage, speicher=None) ->
     ``abstand_m`` ist der Abstand des Treffers zur Lage, die Amadeus auf der
     Karte hatte (die gefundene Lage selbst bleibt intern); er ist nur bei
     „eindeutig“ als Versatz lesbar. ``freiraum_m``: Freiraum der Karte an der
-    Lage; unter 0,40 m lässt die Suche diese Stelle gar nicht zu."""
+    geglaubten Lage; unter 0,40 m lässt die Suche diese Stelle gar nicht zu.
+    ``freiraum_treffer_m``: derselbe Freiraum am Treffer (nach einem Versetzen
+    sagt die geglaubte Lage nichts über den wahren Ort). ``je_scan``: Werte
+    und Urteil jedes Scans; „nicht eindeutig“ mit bestandenen Werten des
+    letzten Scans heißt, ein früherer bestand nicht (K-6k)."""
     try:
         from robot_navigation.global_scan_matcher import (
             MapScorer, result_is_accepted, scan_candidates_consistent, search_global_pose)
@@ -1975,7 +2048,7 @@ def vollscan_suche(karte: Gitter, scans, laser_in_basis, lage, speicher=None) ->
         if 'scorer' not in speicher:
             speicher['scorer'] = MapScorer(karte.feld, karte.aufloesung, karte.ox, karte.oy)
         scorer = speicher['scorer']
-        beste, angenommen = [], []
+        beste, angenommen, je_scan = [], [], []
         for punkte in scans:
             punkte = np.asarray(punkte, dtype=np.float64)
             if len(punkte) < VOLLSCAN_PUNKTE:
@@ -1986,11 +2059,19 @@ def vollscan_suche(karte: Gitter, scans, laser_in_basis, lage, speicher=None) ->
                 laser_yaw_rad=float(laser_in_basis[2]))
             angenommen.append(bool(result_is_accepted(ergebnis, **VOLLSCAN_GRENZEN)[0]))
             beste.append(ergebnis.best)
+            je_scan.append({'wertung': float(ergebnis.best.score),
+                            'treffer': float(ergebnis.best.endpoint_within_0_15_m_ratio),
+                            'bestenabstand': float(ergebnis.score_ratio),
+                            'bestanden': angenommen[-1]})
         einig = (bool(scan_candidates_consistent(beste[0], beste[1], **VOLLSCAN_EINIG))
                  if len(beste) == 2 else None)
-        zeilen, spalten, drin = scorer.world_to_grid_arrays(
-            np.array([float(lage[0])]), np.array([float(lage[1])]))
-        freiraum = float(scorer.clearance[zeilen[0], spalten[0]]) if drin[0] else None
+
+        def freiraum_an(x, y):
+            zeilen, spalten, drin = scorer.world_to_grid_arrays(
+                np.array([float(x)]), np.array([float(y)]))
+            return float(scorer.clearance[zeilen[0], spalten[0]]) if drin[0] else None
+        freiraum = freiraum_an(lage[0], lage[1])
+        freiraum_treffer = freiraum_an(beste[-1].x_m, beste[-1].y_m)
     except (ValueError, RuntimeError) as fehler:
         return {'fehlt': ohne_zahlen(str(fehler))}
     bester = beste[-1]
@@ -2001,7 +2082,8 @@ def vollscan_suche(karte: Gitter, scans, laser_in_basis, lage, speicher=None) ->
             'bestenabstand': float(ergebnis.score_ratio),
             'abstand_m': float(math.hypot(bester.x_m - lage[0], bester.y_m - lage[1])),
             'winkel_grad': float(abs(math.degrees(winkel_norm(bester.yaw_rad - lage[2])))),
-            'freiraum_m': freiraum}
+            'freiraum_m': freiraum, 'freiraum_treffer_m': freiraum_treffer,
+            'je_scan': je_scan}
 
 
 def vollscan_text(v) -> str:
@@ -2011,17 +2093,37 @@ def vollscan_text(v) -> str:
         return f"nicht berechnet ({v['fehlt']})"
     wie = ('zwei Scans einig' if v['einig'] else 'zwei Scans NICHT einig' if v['einig'] is False
            else 'nur ein Scan, der Start verlangt zwei einige')
-    werte = (f"Wertung {komma(v['wertung'])}, Wandtrefferquote {prozent(v['treffer'], 1)}, "
-             f"Bestenabstand {komma(v['bestenabstand'])}; verlangt 0,85 / 85 % / 1,15; {wie}")
+
+    def werte_text(s):
+        return (f"Wertung {komma(s['wertung'])}, Wandtrefferquote {prozent(s['treffer'], 1)}, "
+                f"Bestenabstand {komma(s['bestenabstand'])}")
+    je_scan = v.get('je_scan') or []
+    if len(je_scan) >= 2:
+        # beide Scans: „nicht eindeutig“ kann am früheren Scan liegen (K-6k)
+        werte = '; '.join(
+            f"Scan {i} ({'2 s früher' if i < len(je_scan) else 'zuletzt'}): {werte_text(s)} – "
+            f"{'bestanden' if s['bestanden'] else 'NICHT bestanden'}"
+            for i, s in enumerate(je_scan, 1))
+    else:
+        werte = werte_text(v)
+    werte += f"; verlangt 0,85 / 85 % / 1,15; {wie}"
     wo = f"{komma(v['abstand_m'] * 100, 0)} cm und {komma(v['winkel_grad'], 0)}°"
     text = (f"eindeutig ({werte}), Treffer {wo} neben der Lage auf der Karte" if v['eindeutig'] else
             f"NICHT eindeutig ({werte}); bester Kandidat {wo} neben der Lage auf der Karte – "
             f"nicht als Versatz lesbar")
+    raum = []
     if v.get('freiraum_m') is not None:
-        text += f"; Freiraum der Karte an dieser Lage {komma(v['freiraum_m'] * 100, 0)} cm"
+        teil = f"an der geglaubten Lage {komma(v['freiraum_m'] * 100, 0)} cm"
         if v['freiraum_m'] < VOLLSCAN_FREIRAUM_M:
-            text += (f" (unter {komma(VOLLSCAN_FREIRAUM_M * 100, 0)} cm: Die Suche lässt diese "
-                     f"Stelle nicht zu, auch ohne Versetzen)")
+            # gilt nur für die geglaubte Lage; nach einem Versetzen nicht für den wahren Ort
+            teil += (f" (unter {komma(VOLLSCAN_FREIRAUM_M * 100, 0)} cm: Die Suche lässt diese "
+                     f"Stelle nicht zu – steht Amadeus wirklich dort, findet sie ihn dort nicht)")
+        raum.append(teil)
+    if v.get('freiraum_treffer_m') is not None:
+        raum.append(f"{'am Treffer' if v['eindeutig'] else 'am besten Kandidaten'} "
+                    f"{komma(v['freiraum_treffer_m'] * 100, 0)} cm")
+    if raum:
+        text += '; Freiraum der Karte ' + ', '.join(raum)
     return text
 
 
@@ -2173,7 +2275,8 @@ def stand_zeilen(f) -> list:
     if lg:
         z.append(f"  Log der Fahrt: collision ahead {lg['kollision']}, Controller patience exceeded "
                  f"{lg['geduld']}, kein Weg {lg['kein_weg']}, NavFn „legal potential“ {lg['navfn']}, "
-                 f"Halte des Kollisionsmonitors {lg['halt']}")
+                 f"Halte des Kollisionsmonitors {lg['halt']}"
+                 + (f", NOT-AUS {f['notaus']}" if 'notaus' in f else ''))
     zeile = kein_weg_zeile(f.get('kein_weg'))
     if zeile:
         z.append(zeile)
@@ -2198,6 +2301,10 @@ def pausen_zeilen(e) -> list:
                 text += (f"; davon ohne Fahrbefehl in der Nähe und über dem Totband: Weg "
                          f"{komma(o['weg_m'])} m, Drehung {komma(o['drehung_grad'], 0)}° in "
                          f"{komma(o['dauer_s'], 0)} s")
+                if o.get('ab_s') is not None:
+                    # K-6k: der Zeitpunkt fehlte
+                    text += (f" (von {komma(o['ab_s'], 1)} bis {komma(o['bis_s'], 1)} s der "
+                             f"Aufzeichnung, {komma(o['ab_pause_s'], 1)} s nach Beginn der Pause)")
                 if o['weg_m'] > 0.02 or o['drehung_grad'] > 5.0:
                     text += ' – BEWEGT OHNE BEFEHL'
             text += '; Wandtrefferquote ' + treffer_text(p.get('treffer'))
@@ -2208,6 +2315,11 @@ def pausen_zeilen(e) -> list:
             z.append(text)
             z.append('    Vollscan-Suche wie beim Start, am Ende der Pause: '
                      + vollscan_text(p.get('vollscan')))
+            z.extend(lagepruefung_zeilen(p.get('lagepruefung'), p.get('lagepruefung_aufgezeichnet'),
+                                         einzug='    '))
+            zeile = ohne_befehl_regel_zeile(p.get('ohne_befehl_regel'), 'der Pause', einzug='    ')
+            if zeile:
+                z.append(zeile)
     if e.get('treffer_gesamt'):
         z.append('Wandtrefferquote, ganze Aufzeichnung: ' + treffer_text(e['treffer_gesamt']))
     w = e.get('waechter')
@@ -2215,6 +2327,14 @@ def pausen_zeilen(e) -> list:
         z.append(f"Wächter ({WAECHTER}) im Log: {len(w)} Zeile(n)")
         for zeile in w:
             z.append(f"  nach {komma(zeile['nach_s'], 0)} s ({zeile['wo']}): {zeile['text']}")
+    n = e.get('notaus')
+    if n is not None:
+        # K-6k: die Warnungsliste ordnete die NOT-AUS keiner Fahrt zu
+        z.append(f"NOT-AUS im Log: {len(n)} Zeile(n)")
+        for zeile in n:
+            wann = (f", {komma(zeile['nach_fahrtbeginn_s'], 1)} s nach ihrem Start"
+                    if zeile.get('nach_fahrtbeginn_s') is not None else '')
+            z.append(f"  nach {komma(zeile['nach_s'], 0)} s ({zeile['wo']}{wann}): {zeile['text']}")
     fehler = e.get('fehler_auswertung_4') or []
     if fehler:
         z.append(f"FEHLER in der Auswertung 4 ({len(fehler)} Teil(e) nicht berechnet):")
@@ -2230,9 +2350,10 @@ def bericht_text(e: dict) -> str:
     z = []
     a = e['aufzeichnung']
     z.append(f"Messung der Raumfahrt (nur Zahlen) – Aufzeichnung {a['name']}, "
-             f"{komma(a['dauer_s'], 0)} s, Stand der Auswertung {e['werkzeug']}")
+             f"{komma(a['dauer_s'], 0)} s, {STAND_DER_AUSWERTUNG}")
     z.append('Nachrichten: ' + ', '.join(f"{k} {v}" for k, v in sorted(a['nachrichten'].items())))
-    fehlt = [t for t in THEMEN if not a['nachrichten'].get(t)]
+    # die Lageprüfung sendet nur mit wiederfinden ab beobachten: kein Fehlen
+    fehlt = [t for t in THEMEN if not a['nachrichten'].get(t) and t not in NUR_MIT_WIEDERFINDEN]
     if fehlt:
         z.append('FEHLT in der Aufzeichnung: ' + ', '.join(fehlt))
     d = e.get('drehgrenze')
@@ -2311,24 +2432,39 @@ def bericht_text(e: dict) -> str:
                     f"{r} {n}" for r, n in sorted(u['richtungen'].items(), key=lambda kv: -kv[1])))
             z.append(f"    Kostenkartenbild: vor dem Ereignis {u['bild_vorher']}, danach "
                      f"{u['bild_nachher']}, keines {u['bild_keines']}; "
-                     f"Lokalisierung sprang in den 2 s davor: {u['nach_sprung']}")
+                     f"Lage von Amadeus sprang (map->odom umgerechnet) in den 2 s davor: "
+                     f"{u['nach_sprung']}")
         z.append(weg_zeile(f.get('weg_form')))
         z.extend(bahn_zeilen(f.get('bahn')))
         if any(a['nachrichten'].get(t) for t in KETTE):
             z.extend(kette_zeilen(f.get('kette')))
         L = f['lokalisierung']
-        z.append(f"  Lokalisierung (map->odom): Korrekturen {L['korrekturen']}, Sprünge über 2 cm "
-                 f"oder 1° {L['spruenge']}, größter {komma(L['max_m'] * 100, 1)} cm / "
-                 f"{komma(L['max_grad'], 1)}°")
+        # K-6k: Sprünge von map->odom wachsen mit dem Abstand vom Ursprung der
+        # Odometrie, auch bei reiner Gierkorrektur; umgerechnet zählt die Lage
+        z.append(f"  Lokalisierung: Sprünge von map->odom (wachsen mit dem Abstand vom Ursprung "
+                 f"der Odometrie, auch bei reiner Gierkorrektur): Korrekturen {L['korrekturen']}, "
+                 f"über 2 cm oder 1° {L['spruenge']}, größter {komma(L['max_m'] * 100, 1)} cm / "
+                 f"{komma(L['max_grad'], 1)}°"
+                 + (f"; umgerechnet auf die Lage von Amadeus: über 2 cm oder 1° "
+                    f"{L['lage_spruenge']}, größte Verschiebung {komma(L['lage_max_m'] * 100, 1)} cm"
+                    if 'lage_spruenge' in L else ''))
         z.append('  Laser zur Karte (mittlerer Abstand der Punkte an bekannten Wänden): '
                  + passung_zeile(f['passung']))
         z.extend(stand_zeilen(f))
+        z.extend(lagepruefung_zeilen(f.get('lagepruefung'), f.get('lagepruefung_aufgezeichnet')))
+        zeile = ohne_befehl_regel_zeile(f.get('ohne_befehl_regel'), 'der Fahrt')
+        if zeile:
+            z.append(zeile)
     v = e.get('versatz')
     vo = e.get('drehfehler_odom')
     z.append('')
     nachlese = pausen_zeilen(e)
     if nachlese:
         z.extend(nachlese)
+        z.append('')
+    fuenf = wiederfinden_zeilen(e.get('wiederfinden'))
+    if fuenf:
+        z.extend(fuenf)
         z.append('')
     if e.get('passung_gesamt'):
         p = e['passung_gesamt']
@@ -2369,8 +2505,617 @@ def bericht_text(e: dict) -> str:
     if e['warnungen']:
         z.append('Warnungen und Fehler im Log (Zahlen durch # ersetzt), häufigste zuerst:')
         for w in e['warnungen'][:15]:
-            z.append(f"  {w['anzahl']}× [{w['stufe']}] {w['knoten']}: {w['text']}")
+            z.append(f"  {w['anzahl']}× [{w['stufe']}] {w['knoten']}: {w['text']}"
+                     + (f" ({w['wo']})" if w.get('wo') else ''))
     return '\n'.join(z) + '\n'
+
+
+# --- Auswertung 5: Lageprüfung nachgerechnet, Bewegung ohne Befehl -----------
+#
+# Nach K-6k (Paket Wiederfinden, Entscheidung des Integrators 3.7): die
+# laufende Lageprüfung offline über eine Aufzeichnung rechnen, ohne dass
+# etwas fährt – Zustände je Fahrt und Pause, Fehlalarme in Fahrten ohne
+# Anlass, Zeit von einer Bewegung ohne Befehl bis „widerlegt“. Gerechnet wird
+# mit den Bausteinen dieses Stands (pose_check, localization_contract,
+# relocalization_policy) und den Vorgaben des Lokalisierers; ein Test hält
+# die Zahlen gleich mit global_scan_localizer.py.
+
+LP_TAKT_S = 0.5            # pose_check_period_s des Lokalisierers
+LP_SCAN_ALTER_S = 0.75     # scan_timeout_s des Lokalisierers
+LP_TF_ALTER_S = 1.5        # pose_check_tf_timeout_s (= tf_timeout_s des Wächters)
+LP_TOLERANZ_M = 0.30       # pose_check_tolerance_m (= global_scan_maximum_seed_error_m)
+LP_TOLERANZ_GRAD = 12.0    # pose_check_tolerance_yaw_deg (= global_scan_maximum_seed_yaw_deg)
+LP_ODOM_ALTER_S = 0.5      # odom_timeout_s des Wächters (Entwurf Wiederfinden 2.4)
+URTEILE = ('confirmed', 'supported', 'occluded', 'refuted', 'skipped')
+URTEIL_TEXT = {'confirmed': 'bestätigt', 'supported': 'gestützt', 'occluded': 'nicht prüfbar',
+               'refuted': 'widerlegt', 'skipped': 'ausgesetzt', 'unbekannt': 'unbekannt'}
+ART_TEXT = {'confirmed': 'bestätigt', 'supported': 'gestützt', 'stale': 'veraltet',
+            'occluded': 'nicht prüfbar', 'unchecked': 'noch nicht bestätigt',
+            'refuted': 'verloren (widerlegt)', 'unconfirmed': 'verloren (Neues im Blick)'}
+
+
+def bausteine():
+    """Die reinen Bausteine des Pakets Wiederfinden; ImportError, wenn sie fehlen."""
+    from robot_navigation import localization_contract, pose_check, relocalization_policy
+    from robot_navigation.global_scan_matcher import MapScorer
+    try:
+        Path(pose_check.__file__).resolve().relative_to(_BAUSTEINE.resolve())
+        quelle = 'Quelltext dieses Stands'
+    except ValueError:
+        quelle = 'installiertes Paket'
+    return SimpleNamespace(vertrag=localization_contract, pose_check=pose_check,
+                           policy=relocalization_policy, MapScorer=MapScorer, quelle=quelle)
+
+
+class Verlustfolge:
+    """„Verlust“ wie die Halteregel des Wächters, aber ohne Gedächtnis:
+    ``noetig`` widerlegte Proben in Folge. Nur „bestätigt“ oder „gestützt“
+    beendet eine Folge; „ausgesetzt“ und „nicht prüfbar“ zählen nicht und
+    beenden sie nicht (localization_contract.PoseCheckHold). Jede Folge zählt
+    einmal, damit sich Fehlalarme auch nach einem ersten Verlust zählen lassen."""
+
+    def __init__(self, noetig: int):
+        self.noetig, self.folge, self.gemeldet = int(noetig), 0, False
+
+    def probe(self, urteil: str) -> bool:
+        if urteil in ('confirmed', 'supported'):
+            self.folge, self.gemeldet = 0, False
+        elif urteil == 'refuted':
+            self.folge += 1
+            if self.folge >= self.noetig and not self.gemeldet:
+                self.gemeldet = True
+                return True
+        return False
+
+
+class LagepruefungNachrechnung:
+    """pose_check offline, so wie der Lokalisierer ihn mit
+    ``continuous_pose_check`` rechnet (global_scan_localizer._pose_check_payload),
+    dazu die Halteregel des Wächters (``PoseCheckHold``) und Verlustfolgen.
+
+    Je Takt (LP_TAKT_S, in der Zeit des Empfangs): der jüngste empfangene Scan
+    (höchstens LP_SCAN_ALTER_S alt, mit neuem Stempel), die jüngste empfangene
+    map->odom (nie interpoliert; AMCL datiert sie voraus; Stempel höchstens
+    LP_TF_ALTER_S neben der Zeit) und die jüngste /amcl_pose mit der Odometrie
+    zu ihrem Stempel – eine Probe nur, wenn map->odom zu dieser Pose gehört
+    (``pose_basis_agrees``). Lage = map->odom ∘ odom->base_link zum
+    Scanstempel; Grenzen des Starts. Jeder Fehlschlag ist „ausgesetzt“ mit
+    Grund, nie eine Bestätigung.
+
+    Die Halteregel beginnt mit der Aufzeichnung (der Start davor ist nicht
+    aufgezeichnet; zwei bestätigte Proben geben frei) und bleibt nach einem
+    Verlust gesperrt, wie Stufe a allein bis zum Neustart (keine Neusuche).
+    """
+
+    def __init__(self, b, karte: Gitter, tf: TfBaum, mo, amcl, odom_t, odom_weg,
+                 laser_in_basis: dict, scorer=None):
+        self.b = b
+        self.scorer = scorer if scorer is not None else b.MapScorer(
+            karte.feld, karte.aufloesung, karte.ox, karte.oy)
+        self.tf = tf
+        self.mo = self._geordnet(mo)        # Empfang, Stempel, x, y, Gier
+        self.amcl = self._geordnet(amcl)
+        self.odom_t = np.asarray(odom_t, dtype=float)
+        self.odom_weg = np.asarray(odom_weg, dtype=float)
+        self.laser_in_basis = laser_in_basis
+        self.naechster = None
+        self.letzter = None                 # (Empfang, Stempel, Rahmen, Punkte im Laser)
+        self.geprueft = None
+        self.proben = []
+        self.halt = b.vertrag.PoseCheckHold()
+        self.frei = False
+        self.folge = Verlustfolge(b.vertrag.POSE_CHECK_REFUTED_COUNT)
+        self.nummer = 0
+
+    @staticmethod
+    def _geordnet(reihe):
+        a = np.asarray(reihe, dtype=float).reshape(-1, 5)
+        return a[np.argsort(a[:, 0], kind='stable')]
+
+    def scan(self, t: float, ts: float, rahmen: str, punkte) -> bool:
+        """Ein Scan, empfangen bei ``t`` (Zeit des Empfangs), Stempel ``ts``."""
+        if self.naechster is None:
+            self.naechster = t + LP_TAKT_S
+        while self.naechster < t:           # Takte vor diesem Scan sehen den vorigen
+            self._takt(self.naechster)
+            self.naechster += LP_TAKT_S
+        self.letzter = (t, ts, rahmen, punkte)
+        return True
+
+    def fertig(self, ende: float) -> list:
+        while self.naechster is not None and self.naechster <= ende:
+            self._takt(self.naechster)
+            self.naechster += LP_TAKT_S
+        return self.proben
+
+    @staticmethod
+    def _juengste(reihe, t):
+        i = int(np.searchsorted(reihe[:, 0], t, side='right')) - 1
+        return reihe[i] if i >= 0 else None
+
+    def _odometrie(self, zeit):
+        rahmen = self.tf.eltern.get(BASIS)
+        if not rahmen:
+            return None
+        lage = self.tf.lage(rahmen, BASIS, [zeit])[0]
+        return tuple(float(v) for v in lage) if np.isfinite(lage).all() else None
+
+    def _weg(self, jetzt):
+        """Weg der Odometrie über dem Totband bis jetzt; None, wenn sie alt ist."""
+        i = int(np.searchsorted(self.odom_t, jetzt, side='right')) - 1
+        if i < 0 or jetzt - self.odom_t[i] > LP_ODOM_ALTER_S:
+            return None
+        return float(self.odom_weg[i])
+
+    def _pruefen(self, jetzt, probe):
+        """Wie _pose_check_payload; Rückgabe der Grund für „ausgesetzt“ oder None."""
+        pc = self.b.pose_check
+        mo = self._juengste(self.mo, jetzt)
+        if mo is None:
+            return 'map->odom nicht verfügbar'
+        if mo[1] <= 0.0:
+            return 'map->odom hat keinen dynamischen Zeitstempel'
+        if not abs(jetzt - mo[1]) <= LP_TF_ALTER_S:
+            return 'map->odom-Zeitstempel ist unplausibel'
+        amcl = self._juengste(self.amcl, jetzt)
+        if amcl is None:
+            return 'AMCL-Pose fehlt'
+        probe['amcl_t'] = float(amcl[1])
+        o_s = self._odometrie(amcl[1])
+        if o_s is None:
+            return 'Odometrie zum Stempel der AMCL-Pose fehlt'
+        mo_lage = tuple(float(v) for v in mo[2:5])
+        if not pc.pose_basis_agrees(mo_lage, o_s, tuple(float(v) for v in amcl[2:5])):
+            return 'map->odom gehört nicht zur jüngsten AMCL-Pose'
+        if self.letzter is None or jetzt - self.letzter[0] > LP_SCAN_ALTER_S:
+            return 'Frischer normalisierter LiDAR-Scan fehlt'
+        _, ts, rahmen, punkte = self.letzter
+        if ts == self.geprueft:
+            return 'Kein neuer Scan seit der letzten Prüfung'
+        ob = self._odometrie(ts)
+        if ob is None:
+            return 'odom->base_link zum Scanstempel fehlt'
+        probe['scan_t'] = float(ts)
+        laser = self.laser_in_basis.get(rahmen)
+        if laser is None:
+            return 'Laserlage nicht verfügbar'
+        try:
+            r = pc.check_pose(
+                self.scorer, pc.compose(mo_lage, ob), np.asarray(punkte, dtype=np.float64),
+                laser_translation_x=float(laser[0]), laser_translation_y=float(laser[1]),
+                laser_yaw_rad=float(laser[2]),
+                minimum_score=VOLLSCAN_GRENZEN['minimum_score'],
+                minimum_endpoint_ratio=VOLLSCAN_GRENZEN['minimum_endpoint_ratio'],
+                minimum_scan_points=VOLLSCAN_PUNKTE, tolerance_m=LP_TOLERANZ_M,
+                tolerance_yaw_rad=math.radians(LP_TOLERANZ_GRAD))
+        except ValueError as fehler:
+            return 'Lageprüfung nicht berechenbar: ' + ohne_zahlen(str(fehler))
+        self.geprueft = ts
+        probe.update({'urteil': r.verdict, 'weg': r.path, 'grund': r.reason,
+                      'quote': r.endpoint_ratio_at_pose, 'anteil': r.supported_ratio,
+                      'aussage': float(r.informative_points)})
+        return None
+
+    def _takt(self, jetzt):
+        v = self.b.vertrag
+        self.nummer += 1
+        probe = {'t': float(jetzt), 'urteil': 'skipped', 'weg': None, 'grund': '',
+                 'scan_t': None, 'amcl_t': None, 'quote': None, 'anteil': None, 'aussage': 0.0}
+        beginn = time.perf_counter()
+        grund = self._pruefen(jetzt, probe)
+        probe['ms'] = (time.perf_counter() - beginn) * 1000.0
+        if grund is not None:
+            probe.update({'urteil': 'skipped', 'grund': grund})
+
+        def ns(wert):
+            return None if wert is None else int(round(wert * 1e9))
+        stichprobe = v.PoseCheckSample(
+            sequence=self.nummer, scan_stamp_ns=ns(probe['scan_t']),
+            amcl_pose_stamp_ns=ns(probe['amcl_t']), verdict=probe['urteil'],
+            endpoint_ratio=probe['quote'], supported_ratio=probe['anteil'],
+            informative_points=probe['aussage'], reason=probe['grund'])
+        weg = self._weg(jetzt)
+        self.halt.update(stichprobe, now=jetzt, odom_path_m=weg)
+        frei, _, art = self.halt.release(
+            now=jetzt, odom_path_m=weg, previously_ready=self.frei,
+            timeout_s=v.POSE_CHECK_TIMEOUT_S, bridge_distance_m=v.POSE_CHECK_BRIDGE_DISTANCE_M,
+            refuted_count=v.POSE_CHECK_REFUTED_COUNT, confirm_count=v.POSE_CHECK_CONFIRM_COUNT)
+        self.frei = bool(frei)
+        probe.update({'art': art, 'frei': self.frei, 'verloren': bool(self.halt.lost),
+                      'verlust': self.folge.probe(probe['urteil']),
+                      'in_verlust': self.folge.gemeldet})
+        self.proben.append(probe)
+
+
+def odometrie_weg(odom_t, odom_v) -> np.ndarray:
+    """Aufsummierter Weg der Odometrie über dem Totband (STEHEN_V) je Abtastwert,
+    wie ihn der Wächter für die Brücke „gestützt“ führt."""
+    t, v = np.asarray(odom_t, dtype=float), np.abs(np.asarray(odom_v, dtype=float))
+    if len(t) < 2:
+        return np.zeros(len(t))
+    dt = np.minimum(np.diff(t), 0.5)
+    stueck = np.where(v[:-1] >= STEHEN_V, v[:-1] * dt, 0.0)
+    return np.concatenate([[0.0], np.cumsum(stueck)])
+
+
+def lagepruefung_abschnitt(proben, start, ende) -> dict | None:
+    """Zustände der Lageprüfung in [start, ende): Urteile, Halteregel, Verluste."""
+    p = [x for x in proben if start <= x['t'] < ende]
+    if not p:
+        return None
+    vorher = [x for x in proben if x['t'] < start]
+    verloren_vorher = bool(vorher and vorher[-1]['verloren'])
+    arten, gruende, ausgesetzt = {}, {}, {}
+    for x in p:
+        arten[x['art']] = arten.get(x['art'], 0) + 1
+        if x['urteil'] == 'refuted':
+            g = ohne_zahlen(x['grund']) or '–'
+            gruende[g] = gruende.get(g, 0) + 1
+        elif x['urteil'] == 'skipped':
+            g = ohne_zahlen(x['grund']) or '–'
+            ausgesetzt[g] = ausgesetzt.get(g, 0) + 1
+    verloren_ab = next((x['t'] - start for x in p if x['verloren']), None)
+    return {'proben': len(p),
+            'urteile': {u: sum(1 for x in p if x['urteil'] == u) for u in URTEILE},
+            'direkt': sum(1 for x in p if x.get('weg') == 'direct'),
+            'frei': sum(1 for x in p if x['frei']), 'arten': arten,
+            'verlust_nach_s': [x['t'] - start for x in p if x['verlust']],
+            'verlust_laeuft': bool(vorher and vorher[-1]['in_verlust']),
+            'verloren_vorher': verloren_vorher,
+            'verloren_ab_s': None if verloren_vorher else verloren_ab,
+            'gruende_widerlegt': sorted(gruende.items(), key=lambda kv: -kv[1])[:3],
+            'gruende_ausgesetzt': sorted(ausgesetzt.items(), key=lambda kv: -kv[1])[:3]}
+
+
+def aufgezeichnete_lagepruefung(roh) -> list:
+    """Proben von /localization/pose_check_json (Zeit, Text) zu Einträgen. Gelesen
+    werden nur Urteil, Weg, Grund, Rechenzeit, Stempel und Generation – nie
+    ``pose`` oder ``best`` (Lagen auf der Karte). Verlustfolgen wie nachgerechnet."""
+    aus = []
+    for t, text in sorted(roh, key=lambda r: r[0]):
+        try:
+            d = json.loads(text)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(d, dict):
+            continue
+        urteil = d.get('verdict') if d.get('verdict') in URTEILE else 'unbekannt'
+        if d.get('ok') is not True:
+            urteil = 'skipped'
+        stempel = d.get('scan_stamp')
+        scan_t = None
+        if isinstance(stempel, dict) and all(isinstance(stempel.get(k), int)
+                                              for k in ('sec', 'nanosec')):
+            scan_t = stempel['sec'] + stempel['nanosec'] * 1e-9
+        ms = d.get('compute_ms')
+        aus.append({'t': float(t), 'urteil': urteil, 'weg': d.get('path'),
+                    'grund': ohne_zahlen(str(d.get('reason') or '')),
+                    'ms': float(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool)
+                    and math.isfinite(ms) else None,
+                    'scan_t': scan_t, 'generation': d.get('global_initialization_generation')})
+    folge = Verlustfolge(2)
+    try:
+        folge = Verlustfolge(bausteine().vertrag.POSE_CHECK_REFUTED_COUNT)
+    except ImportError:
+        pass
+    for x in aus:
+        x['verlust'] = folge.probe(x['urteil'])
+        x['in_verlust'] = folge.gemeldet
+    return aus
+
+
+def aufgezeichnet_abschnitt(aufz, nachgerechnet, start, ende) -> dict | None:
+    """Aufgezeichnete Proben in [start, ende) und der Vergleich mit der
+    Nachrechnung an denselben Scans (gleicher Scanstempel)."""
+    a = [x for x in aufz if start <= x['t'] < ende]
+    if not a:
+        return None
+    nach = {round(x['scan_t'], 6): x['urteil'] for x in (nachgerechnet or [])
+            if x['scan_t'] is not None and x['urteil'] != 'skipped'}
+    paare = []
+    for x in a:
+        if x['scan_t'] is not None and x['urteil'] != 'skipped':
+            k = round(x['scan_t'], 6)
+            if k in nach:
+                paare.append((x['urteil'], nach[k]))
+    ms = [x['ms'] for x in a if x['ms'] is not None]
+    urteile = {u: sum(1 for x in a if x['urteil'] == u) for u in URTEILE}
+    if any(x['urteil'] == 'unbekannt' for x in a):
+        urteile['unbekannt'] = sum(1 for x in a if x['urteil'] == 'unbekannt')
+    vorher = [x for x in aufz if x['t'] < start]
+    return {'proben': len(a), 'urteile': urteile,
+            'verlust_nach_s': [x['t'] - start for x in a if x['verlust']],
+            'verlust_laeuft': bool(vorher and vorher[-1]['in_verlust']),
+            'ms_median': float(np.median(ms)) if ms else None,
+            'ms_max': float(max(ms)) if ms else None,
+            'gemeinsam': len(paare), 'gleich': sum(1 for p, q in paare if p == q)}
+
+
+def ohne_befehl_regel(b, odom_e, odom_x, odom_y, odom_g, odom_v, odom_w,
+                      cmd_t, cmd_v, cmd_w) -> list:
+    """Regel „Bewegung ohne Befehl“ des Pakets (relocalization_policy.UnbiddenMotion)
+    über die ganze Aufzeichnung, auch während der Fahrten: ``/odom`` (Lage und
+    Geschwindigkeit, Zeit des Empfangs) und der Ausgang des Fahrtors
+    (``/cmd_vel_nav``, auch Nullen). Jede Auslösung (2 cm oder 0,05 rad ohne
+    Befehl) setzt die Summe zurück; Auslösungen, die höchstens die Ruhezeit
+    der Regel auseinanderliegen, sind eine Bewegung. Rückgabe je Bewegung:
+    beginn (erster Abtastwert der Summe), ausloesung (erste Auslösung), ende
+    (letzte), ausloesungen, weg_m, drehung_grad."""
+    regel = b.policy.UnbiddenMotion()
+    reihe = [(float(t), 0, bool(abs(v) > 1e-4 or abs(w) > 1e-4))
+             for t, v, w in zip(cmd_t, cmd_v, cmd_w)]
+    reihe += [(float(t), 1, i) for i, t in enumerate(odom_e)]
+    reihe.sort(key=lambda r: (r[0], r[1]))
+    ausloesungen, beginn = [], None
+    for t, art, wert in reihe:
+        if art == 0:
+            regel.command(now=t, nonzero=wert)
+            continue
+        r = regel.odom(now=t, x=float(odom_x[wert]), y=float(odom_y[wert]),
+                       yaw=float(odom_g[wert]), v=float(odom_v[wert]), w=float(odom_w[wert]))
+        if r is not None:
+            ausloesungen.append((t if beginn is None else beginn, t, r[0], r[1]))
+            beginn = None
+        elif regel.accumulated == (0.0, 0.0):
+            beginn = None
+        elif beginn is None:
+            beginn = t
+    bewegungen = []
+    for a0, a1, weg, dreh in ausloesungen:
+        if bewegungen and a0 - bewegungen[-1]['ende'] <= regel.quiet_s:
+            m = bewegungen[-1]
+            m.update(ende=a1, ausloesungen=m['ausloesungen'] + 1, weg_m=m['weg_m'] + weg,
+                     drehung_grad=m['drehung_grad'] + math.degrees(dreh))
+        else:
+            bewegungen.append({'beginn': a0, 'ausloesung': a1, 'ende': a1, 'ausloesungen': 1,
+                               'weg_m': float(weg), 'drehung_grad': math.degrees(dreh)})
+    return bewegungen
+
+
+def bis_widerlegt(bewegung, proben, bis=math.inf) -> dict:
+    """Wann nach einer Bewegung ohne Befehl die Lageprüfung widersprach.
+
+    Gesucht wird ab der letzten bestätigten oder gestützten Probe vor der
+    Auslösung (eine Widerlegung danach gehört zu dieser Bewegung; Anheben und
+    Tragen sieht die Odometrie nicht, die Widerlegung kann darum auch vor der
+    Auslösung liegen) bis ``bis``. ``widerlegt_t``: erste widerlegte Probe,
+    ``verlust_t``: Beginn der ersten Verlustfolge (zweimal widerlegt);
+    ``vorher``: schon vor dem Beginn der Bewegung widerlegt."""
+    t1 = bewegung['ausloesung']
+    ab = -math.inf
+    for x in proben:
+        if x['t'] > t1:
+            break
+        if x['urteil'] in ('confirmed', 'supported'):
+            ab = x['t']
+    erst_w = erst_v = None
+    for x in proben:
+        if x['t'] <= ab or x['t'] >= bis:
+            continue
+        if erst_w is None and x['urteil'] == 'refuted':
+            erst_w = x['t']
+        if erst_v is None and x['verlust']:
+            erst_v = x['t']
+    return {'widerlegt_t': erst_w, 'verlust_t': erst_v,
+            'vorher': erst_w is not None and erst_w < bewegung['beginn']}
+
+
+def wiederfinden_zusammenfassen(b, proben, fehlt, aufz, bewegungen, bew_fehlt, fahrten, pausen,
+                                ort, fahrt_um, anfang) -> dict:
+    """Auswertung 5 über die ganze Aufzeichnung. ``fahrten`` und ``pausen``
+    tragen schon ihre Abschnitte (``lagepruefung``, ``ohne_anlass``); ``ort``
+    benennt eine Zeit („nach Fahrt 9“), ``fahrt_um`` findet die Fahrt dazu."""
+    w = {'fehlt': fehlt, 'quelle': b.quelle if b is not None else None,
+         'aufgezeichnet': (aufgezeichnet_abschnitt(aufz, proben, anfang, math.inf)
+                           if aufz else None),
+         'bewegung_fehlt': bew_fehlt, 'bewegungen': None, 'gute': None}
+    gerechnet = proben is not None and fehlt is None
+    if gerechnet:
+        ms = np.array([x['ms'] for x in proben], dtype=float)
+        ausgesetzt = {}
+        for x in proben:
+            if x['urteil'] == 'skipped':
+                g = ohne_zahlen(x['grund']) or '–'
+                ausgesetzt[g] = ausgesetzt.get(g, 0) + 1
+        w.update({
+            'proben': len(proben),
+            'urteile': {u: sum(1 for x in proben if x['urteil'] == u) for u in URTEILE},
+            'rechenzeit': ({'median_ms': float(np.median(ms)), 'p95_ms': float(np.percentile(ms, 95)),
+                            'max_ms': float(ms.max())} if len(ms) else
+                           {'median_ms': None, 'p95_ms': None, 'max_ms': None}),
+            'gruende_ausgesetzt': sorted(ausgesetzt.items(), key=lambda kv: -kv[1])[:3],
+            'frist_s': float(b.vertrag.POSE_CHECK_TIMEOUT_S),
+            'verlust_folge': int(b.vertrag.POSE_CHECK_REFUTED_COUNT)})
+        if bewegungen is not None:
+            gf = [f for f in fahrten if f.get('ohne_anlass') and f.get('lagepruefung')]
+            gp = [p for p in pausen if p.get('ohne_anlass') and p.get('lagepruefung')]
+            w['gute'] = {
+                'fahrten': len(gf), 'fahrten_alle': len(fahrten),
+                'fahrten_mit_verlust': sum(1 for f in gf if f['lagepruefung']['verlust_nach_s']),
+                'verluste_fahrten': sum(len(f['lagepruefung']['verlust_nach_s']) for f in gf),
+                'widerlegt_fahrten': sum(f['lagepruefung']['urteile']['refuted'] for f in gf),
+                'pausen': len(gp),
+                'pausen_mit_verlust': sum(1 for p in gp if p['lagepruefung']['verlust_nach_s']),
+                'verluste_pausen': sum(len(p['lagepruefung']['verlust_nach_s']) for p in gp)}
+    if bewegungen is not None:
+        liste = []
+        for i, m in enumerate(bewegungen):
+            bis = bewegungen[i + 1]['beginn'] if i + 1 < len(bewegungen) else math.inf
+            eintrag = {'nach_s': m['beginn'] - anfang, 'wo': ort(m['beginn'])[0],
+                       'in_fahrt': fahrt_um(m['beginn']) is not None,
+                       'dauer_s': m['ende'] - m['beginn'], 'drehung_grad': m['drehung_grad'],
+                       'weg_m': m['weg_m'], 'ausloesungen': m['ausloesungen']}
+            for wer, reihe in (('nachgerechnet', proben if gerechnet else None),
+                               ('aufgezeichnet', aufz or None)):
+                if reihe is None:
+                    eintrag[wer] = None
+                    continue
+                r = bis_widerlegt(m, reihe, bis)
+                eintrag[wer] = {
+                    'vorher': r['vorher'],
+                    'widerlegt_nach_s': (None if r['widerlegt_t'] is None
+                                         else r['widerlegt_t'] - m['ausloesung']),
+                    'verlust_nach_s': (None if r['verlust_t'] is None
+                                       else r['verlust_t'] - m['ausloesung']),
+                    'widerlegt_wo': None if r['widerlegt_t'] is None else ort(r['widerlegt_t'])[0]}
+            liste.append(eintrag)
+        w['bewegungen'] = liste
+    return w
+
+
+def _urteile_text(u) -> str:
+    return ', '.join(f"{URTEIL_TEXT[k]} {n}" for k, n in u.items() if n or k != 'unbekannt')
+
+
+def _sekunden_liste(werte, wie_viele=5) -> str:
+    teile = [f"nach {komma(s, 1)} s" for s in werte[:wie_viele]]
+    return ', '.join(teile) + (f" und {len(werte) - wie_viele} weitere" if len(werte) > wie_viele else '')
+
+
+def _verlust_text(abschnitt) -> str:
+    """Verlustfolgen eines Abschnitts; eine Folge, die schon vorher begann, zählt dort."""
+    v = abschnitt['verlust_nach_s']
+    if v:
+        return '; Verlust (zweimal widerlegt in Folge) ' + _sekunden_liste(v)
+    if abschnitt.get('verlust_laeuft'):
+        return '; Verlust schon vorher, die Folge widerlegter Proben läuft weiter'
+    return '; nie zweimal widerlegt in Folge'
+
+
+def lagepruefung_zeilen(lp, aufz=None, einzug='  ') -> list:
+    """Zeilen zur Lageprüfung eines Abschnitts (Fahrt oder Pause)."""
+    z = []
+    if lp:
+        text = (f"{einzug}Lageprüfung nachgerechnet (Auswertung 5, wie der Lokalisierer alle "
+                f"{komma(LP_TAKT_S, 1)} s): {lp['proben']} Proben: {_urteile_text(lp['urteile'])} "
+                f"(direkt bestätigt {lp['direkt']})")
+        if lp['verloren_vorher']:
+            text += ('; Halteregel des Wächters schon vorher verloren (Stufe a allein: gesperrt '
+                     'bis zum Neustart)')
+        else:
+            gesperrt = {k: n for k, n in lp['arten'].items() if k not in ('confirmed', 'supported')}
+            text += (f"; Halteregel des Wächters (ab pruefen, ohne Neusuche): frei "
+                     f"{prozent(lp['frei'], lp['proben'])} der Proben")
+            if gesperrt:
+                text += ', gesperrt: ' + ', '.join(
+                    f"{ART_TEXT.get(k, k)} {n}" for k, n in sorted(gesperrt.items(), key=lambda kv: -kv[1]))
+            if lp['verloren_ab_s'] is not None:
+                text += f"; verloren nach {komma(lp['verloren_ab_s'], 1)} s"
+        text += _verlust_text(lp)
+        if lp['gruende_widerlegt']:
+            text += '; Gründe der widerlegten: ' + '; '.join(
+                f"{n}× {g}" for g, n in lp['gruende_widerlegt'])
+        if lp['gruende_ausgesetzt']:
+            text += '; ausgesetzt: ' + '; '.join(f"{n}× {g}" for g, n in lp['gruende_ausgesetzt'])
+        z.append(text)
+    if aufz:
+        text = (f"{einzug}Lageprüfung aufgezeichnet ({LAGEPRUEFUNG}, Lokalisierer): "
+                f"{aufz['proben']} Proben: {_urteile_text(aufz['urteile'])}")
+        text += _verlust_text(aufz)
+        if aufz['ms_median'] is not None:
+            text += (f"; Rechenzeit am Roboter Median {komma(aufz['ms_median'], 1)} ms, höchstens "
+                     f"{komma(aufz['ms_max'], 0)} ms")
+        if aufz['gemeinsam']:
+            text += (f"; gleiches Urteil wie nachgerechnet bei {prozent(aufz['gleich'], aufz['gemeinsam'])} "
+                     f"von {aufz['gemeinsam']} gemeinsamen Scans")
+        z.append(text)
+    return z
+
+
+def ohne_befehl_regel_zeile(bewegungen, wo='der Fahrt', einzug='  ') -> str | None:
+    """Zeile zur Regel „Bewegung ohne Befehl“ in einem Abschnitt; None ohne Daten."""
+    if bewegungen is None:
+        return None
+    text = (f"{einzug}Bewegung ohne Befehl (Regel des Pakets Wiederfinden, aus /odom und "
+            f"/cmd_vel_nav nachgerechnet): ")
+    if not bewegungen:
+        return text + 'keine Auslösung'
+    return text + '; '.join(
+        f"ab {komma(m['beginn_s'], 1)} s {wo} für {komma(m['dauer_s'], 1)} s, Drehung "
+        f"{komma(m['drehung_grad'], 0)}°, Weg {komma(m['weg_m'])} m ({m['ausloesungen']} Auslösungen)"
+        for m in bewegungen)
+
+
+def wiederfinden_zeilen(w) -> list:
+    """Zusammenfassung der Auswertung 5 über die ganze Aufzeichnung."""
+    if not w:
+        return []
+    z = ['Lageprüfung und Bewegung ohne Befehl, ganze Aufzeichnung (Auswertung 5, Paket '
+         'Wiederfinden):']
+    a = w.get('aufgezeichnet')
+    if a:
+        z.append(f"  Lageprüfung des Lokalisierers aufgezeichnet: {a['proben']} Proben: "
+                 f"{_urteile_text(a['urteile'])}; Verlust (zweimal widerlegt in Folge) "
+                 f"{len(a['verlust_nach_s'])}-mal"
+                 + (f"; Rechenzeit am Roboter Median {komma(a['ms_median'], 1)} ms, höchstens "
+                    f"{komma(a['ms_max'], 0)} ms" if a['ms_median'] is not None else '')
+                 + (f"; gleiches Urteil wie nachgerechnet bei {prozent(a['gleich'], a['gemeinsam'])} "
+                    f"von {a['gemeinsam']} gemeinsamen Scans" if a['gemeinsam'] else ''))
+    else:
+        z.append(f"  Lageprüfung des Lokalisierers ({LAGEPRUEFUNG}) nicht aufgezeichnet: Sie "
+                 f"sendet nur mit wiederfinden ab beobachten.")
+    if w.get('fehlt'):
+        z.append(f"  Lageprüfung nicht nachgerechnet ({w['fehlt']})")
+    else:
+        r = w['rechenzeit']
+        z.append(f"  Nachgerechnet mit pose_check ({w['quelle']}): Grenzen des Starts 0,85 / 85 % / "
+                 f"{VOLLSCAN_PUNKTE} Punkte, Toleranz {komma(LP_TOLERANZ_M)} m / "
+                 f"{komma(LP_TOLERANZ_GRAD, 0)}°, alle {komma(LP_TAKT_S, 1)} s; Halteregel wie der "
+                 f"Wächter (Frist {komma(w['frist_s'], 1)} s, Verlust nach {w['verlust_folge']} "
+                 f"widerlegten Proben in Folge, beginnt mit der Aufzeichnung); {w['proben']} Proben: "
+                 f"{_urteile_text(w['urteile'])}; Rechenzeit hier Median {komma(r['median_ms'], 1)} ms, "
+                 f"95 % {komma(r['p95_ms'], 1)} ms, höchstens {komma(r['max_ms'], 0)} ms")
+        if w['gruende_ausgesetzt']:
+            z.append('  Ausgesetzt: ' + '; '.join(f"{n}× {g}" for g, n in w['gruende_ausgesetzt']))
+        g = w.get('gute')
+        if g is None:
+            z.append('  Fehlalarme: nicht einzuordnen (ohne /cmd_vel_nav keine Regel „Bewegung '
+                     'ohne Befehl“)')
+        else:
+            z.append(f"  Fahrten ohne Anlass (vor der Fahrt keine Bewegung ohne Befehl zwischen den "
+                     f"Fahrten): {g['fahrten']} von {g['fahrten_alle']}; darin Verlust in "
+                     f"{g['fahrten_mit_verlust']} Fahrt(en), zusammen {g['verluste_fahrten']}-mal, "
+                     f"einzelne widerlegte Proben {g['widerlegt_fahrten']}; Pausen ohne Anlass "
+                     f"{g['pausen']}: Verlust in {g['pausen_mit_verlust']}, zusammen "
+                     f"{g['verluste_pausen']}-mal. Jeder Verlust dort ist ein Fehlalarm, sofern die "
+                     f"Lage stimmte – den wahren Ort kennt das Werkzeug nicht (Wandtrefferquote "
+                     f"und Vollscan-Suche daneben lesen).")
+    bew = w.get('bewegungen')
+    if bew is None:
+        z.append('  Bewegung ohne Befehl (Regel des Pakets): nicht nachgerechnet '
+                 f"({w.get('bewegung_fehlt') or 'keine Daten'})")
+    else:
+        z.append(f"  Bewegung ohne Befehl (Regel des Pakets, aus /odom und /cmd_vel_nav): "
+                 f"{len(bew)} Bewegung(en), davon in Fahrten "
+                 f"{sum(1 for m in bew if m['in_fahrt'])}")
+        for m in bew:
+            text = (f"    {m['wo']}, ab {komma(m['nach_s'], 1)} s der Aufzeichnung, {komma(m['dauer_s'], 1)} s: "
+                    f"Drehung {komma(m['drehung_grad'], 0)}°, Weg {komma(m['weg_m'])} m; ")
+            text += _widerlegt_text(m.get('nachgerechnet'), 'nachgerechnet')
+            if m.get('aufgezeichnet') is not None:
+                text += '; ' + _widerlegt_text(m['aufgezeichnet'], 'aufgezeichnet')
+            z.append(text)
+    return z
+
+
+def _widerlegt_text(r, wer) -> str:
+    if r is None:
+        return f"{wer}: –"
+    if r['vorher']:
+        return f"{wer}: schon vor der Bewegung widerlegt"
+    if r['widerlegt_nach_s'] is None:
+        return f"{wer}: bis zur nächsten Bewegung bzw. zum Ende nie widerlegt"
+
+    def wann(s):
+        # Anheben und Tragen sieht die Odometrie nicht: widerlegt kann vor der Auslösung liegen
+        return (f"{komma(s, 1)} s nach der Auslösung" if s >= 0.0
+                else f"{komma(-s, 1)} s vor der Auslösung")
+    text = f"{wer}: erste widerlegte Probe {wann(r['widerlegt_nach_s'])} ({r['widerlegt_wo']})"
+    if r['verlust_nach_s'] is not None:
+        text += f", Verlust (zweimal widerlegt) {wann(r['verlust_nach_s'])}"
+    else:
+        text += ', nie zweimal in Folge'
+    return text
 
 
 # --- Aufzeichnung lesen -----------------------------------------------------
@@ -2400,11 +3145,14 @@ def _leser(pfad: Path, themen):
         yield thema, deserialize_message(daten, klassen[thema]), t_ns * 1e-9
 
 
-def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
+def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
+              lagepruefung: bool = True) -> dict:
     """``drehgrenze``: FollowPath.max_angular_accel der aufgezeichneten Fahrt
     (rad/s²); None liest sie aus dem Profil der Raumfahrt dieses Stands.
     ``vollscan``: am Ende jeder Pause die globale Suche des Starts nachrechnen
-    (einige Sekunden je Pause)."""
+    (einige Sekunden je Pause). ``lagepruefung``: die laufende Lageprüfung alle
+    0,5 s nachrechnen (Auswertung 5; nach einem Versetzen bis etwa 0,1 s je
+    Probe)."""
     FEHLER_AUSWERTUNG_4.clear()
     grenze_quelle = 'Angabe'
     if drehgrenze is None:
@@ -2417,7 +3165,10 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
     odom_t, odom_v, odom_w, odom_e = [], [], [], []
     karte = None
     versatz_baum, versatz_lage = [], []
-    lok = {'t': [], 'x': [], 'y': [], 'g': []}
+    lok = {'t': [], 'x': [], 'y': [], 'g': [], 'e': [], 'kind': []}
+    odom_x, odom_y, odom_g = [], [], []
+    amcl_lagen = []           # Auswertung 5: (Empfang, Stempel, x, y, Gier) im Rahmen map
+    lp_roh = []               # Auswertung 5: (Empfang, Text) von /localization/pose_check_json
     kette_roh = {thema: ([], [], []) for thema in KETTE}
     basis_roh = {k: [] for k in ('t', 'cmd_w', 'soll_l', 'soll_r', 'enc_l', 'enc_r', 'aus', 'ok')}
     basis_roh['je_umdrehung'] = None
@@ -2443,6 +3194,8 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
                         # eine Korrektur erst ab diesem Stempel
                         for k, wert in zip('txyg', (ts, p.x, p.y, gier_aus(q))):
                             lok[k].append(wert)
+                        lok['e'].append(t)        # Empfang: Auswertung 5, Umrechnung
+                        lok['kind'].append(kind)
         elif thema == '/map':
             karte = Gitter.aus_nachricht(m)
         elif thema == '/odom':
@@ -2451,6 +3204,12 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
             odom_w.append(m.twist.twist.angular.z)
             odom_e.append(t)
             versatz_lage.append(t - odom_t[-1])
+            # Lage der Odometrie für die Regel „Bewegung ohne Befehl“ (Auswertung 5)
+            odom_x.append(m.pose.pose.position.x)
+            odom_y.append(m.pose.pose.position.y)
+            odom_g.append(gier_aus(m.pose.pose.orientation))
+        elif thema == LAGEPRUEFUNG:
+            lp_roh.append((t, m.data))
         elif thema == '/behavior_tree_log':
             for ev in m.event_log:
                 ts = zeit_s(ev.timestamp)
@@ -2468,6 +3227,13 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
         elif thema == '/amcl_pose':
             c = m.pose.covariance
             amcl.append((t, math.sqrt(max(c[0], 0) + max(c[7], 0)), math.sqrt(max(c[35], 0))))
+            pp = m.pose.pose
+            werte = (pp.position.x, pp.position.y, pp.orientation.x, pp.orientation.y,
+                     pp.orientation.z, pp.orientation.w)
+            # wie der Lokalisierer: nur Posen im Rahmen map mit endlichen Werten
+            if m.header.frame_id.lstrip('/') == KARTE and all(math.isfinite(w) for w in werte):
+                amcl_lagen.append((t, zeit_s(m.header.stamp), pp.position.x, pp.position.y,
+                                   gier_aus(pp.orientation)))
         elif thema == '/lookahead_point':
             voraus.append((t, m.point.x, m.point.y, m.header.frame_id))
         elif thema in kette_roh:
@@ -2529,7 +3295,30 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
     odom_v = np.asarray(odom_v)[order]
     odom_w = np.asarray(odom_w)[order]
     odom_e = np.asarray(odom_e, dtype=float)[order] - vl     # Empfangszeit im Bezug der Stempel
+    odom_x, odom_y, odom_g = (np.asarray(a, dtype=float)[order] for a in (odom_x, odom_y, odom_g))
     abstand = KartenAbstand(karte) if karte is not None else None
+
+    # Auswertung 5: Bausteine des Pakets Wiederfinden, Lagegrundlage wie der
+    # Lokalisierer (map->odom und /amcl_pose nach Empfang), aufgezeichnete Proben
+    odom_rahmen = tf.eltern.get(BASIS)
+    lp_aufz = aufgezeichnete_lagepruefung([(t - vl, text) for t, text in lp_roh])
+    try:
+        bs = bausteine()
+        bs_fehlt = None
+    except ImportError as fehler:
+        bs, bs_fehlt = None, f'robot_navigation nicht geladen: {ohne_zahlen(str(fehler))}'
+    lp = None
+    lp_fehlt = ('abgeschaltet' if not lagepruefung else bs_fehlt if bs is None
+                else 'Karte fehlt in der Aufzeichnung' if karte is None else None)
+    if lp_fehlt is None:
+        mo_reihe = [(e - vl, t, x, y, g) for t, x, y, g, e, kind in
+                    zip(lok['t'], lok['x'], lok['y'], lok['g'], lok['e'], lok['kind'])
+                    if kind == odom_rahmen]
+        lp = _sicher(LagepruefungNachrechnung, bs, karte, tf, mo_reihe,
+                     [(t - vl, ts, x, y, g) for t, ts, x, y, g in amcl_lagen],
+                     odom_t, odometrie_weg(odom_t, odom_v), laser_in_basis)
+        if lp is None:
+            lp_fehlt = 'Fehler in der Auswertung'
 
     # Fahrten aus dem Baumlog (Wurzel „Raumfahrt“); dessen letzte Zeilen einer
     # Fahrt schreibt bt_navigator erst bei der nächsten Fahrt – das Ende der
@@ -2646,14 +3435,17 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
                 laser_in_basis[rahmen_scan] = lb
         if rahmen_scan in laser_in_basis:        # Auswertung 4: Stand an Hindernissen
             stand_roh.append((ts,) + kontur_abstand(in_karte(lokal, laser_in_basis[rahmen_scan])))
+        # Auswertungen 4 und 5, alle Reichweiten (vor der Abfrage auf nahe Punkte);
+        # wie global_scan_localizer.scan_points
+        voll = scan_lokal(m.angle_min, m.angle_increment, m.ranges, m.range_min, m.range_max,
+                          bis_m=math.inf)
+        if lp is not None and not _sicher(lp.scan, t - vl, ts, rahmen_scan, voll):
+            lp, lp_fehlt = None, 'Fehler in der Auswertung'
         if abstand is None:
             continue
         lage = tf.lage(KARTE, rahmen_scan, [ts])[0]
         if not np.isfinite(lage).all():
             continue
-        # Auswertung 4, alle Reichweiten (vor der Abfrage auf nahe Punkte)
-        voll = scan_lokal(m.angle_min, m.angle_increment, m.ranges, m.range_min, m.range_max,
-                          bis_m=math.inf)
         for k in np.flatnonzero(np.abs(such_t - ts) <= VOLLSCAN_SUCHFENSTER_S):
             schluessel = such_ziel[int(k)][:2]
             if schluessel not in such_scan or abs(such_t[k] - ts) < such_scan[schluessel][0]:
@@ -2706,6 +3498,45 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
         # es das Ziel erreicht hat und nur die Wegbildung scheiterte
         befund['navfn'] = bool(np.any((navfn_t <= t + 0.05) & (navfn_t >= t - NAVFN_PAAR_S)))
         kein_weg.append((t, befund))
+
+    # Auswertung 5: Lageprüfung zu Ende rechnen; Regel „Bewegung ohne Befehl“ über
+    # die ganze Aufzeichnung; Anlass = eine solche Bewegung zwischen den Fahrten
+    lp_proben = None
+    if lp is not None:
+        lp_proben = _sicher(lp.fertig, ende_aufz)
+        if lp_proben is None:
+            lp_fehlt = 'Fehler in der Auswertung'
+    cmd_nav = kette_s['/cmd_vel_nav']
+    bewegungen = None
+    if bs is None:
+        bew_fehlt = bs_fehlt
+    elif not len(cmd_nav[0]):
+        bew_fehlt = 'Ausgang des Fahrtors (/cmd_vel_nav) nicht aufgezeichnet'
+    elif len(odom_t) < 2:
+        bew_fehlt = 'Odometrie fehlt'
+    else:
+        bewegungen = _sicher(ohne_befehl_regel, bs, odom_e, odom_x, odom_y, odom_g, odom_v,
+                             odom_w, *cmd_nav)
+        bew_fehlt = None if bewegungen is not None else 'Fehler in der Auswertung'
+
+    def fahrt_um(t):
+        return next((f for f in fahrten if f['start'] <= t <= f['ende_s']), None)
+    anlass = (None if bewegungen is None else
+              sorted(m['beginn'] for m in bewegungen if fahrt_um(m['beginn']) is None))
+    # Sprünge von map->odom auf die Lage umrechnen: odom->base_link beim Empfang
+    lok_ordnung = np.argsort(lok['t'])
+    lok_basis = (tf.lage(odom_rahmen, BASIS, np.asarray(lok['e'], dtype=float)[lok_ordnung] - vl)
+                 if odom_rahmen and len(lok['t']) else None)
+
+    def bewegungen_in(start, ende):
+        """Bewegungen ohne Befehl, die in [start, ende) beginnen, relativ zu start."""
+        if bewegungen is None:
+            return None
+        return [{'beginn_s': m['beginn'] - start, 'dauer_s': m['ende'] - m['beginn'],
+                 'drehung_grad': m['drehung_grad'], 'weg_m': m['weg_m'],
+                 'ausloesungen': m['ausloesungen']}
+                for m in bewegungen if start <= m['beginn'] < ende]
+
     for i, f in enumerate(fahrten):
         s, e = f['start'], f['ende_s']
         f['bewegung'] = bewegung(odom_t, odom_v, odom_w, s, e)
@@ -2755,15 +3586,17 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
                        'voraus_links': int(sum(1 for a in vor if a > DREH_SCHWELLE_RAD)),
                        'voraus_hinten': int(sum(1 for a in vor if abs(a) > math.pi / 2))}
         # Ursachen
-        ordnung = np.argsort(lok['t'])
-        L = lok_spruenge(*(np.asarray(lok[k])[ordnung] for k in 'txyg'), fenster=(s, e))
-        f['lokalisierung'] = {k: v for k, v in L.items() if k != 'zeiten'}
+        L = lok_spruenge(*(np.asarray(lok[k])[lok_ordnung] for k in 'txyg'), fenster=(s, e),
+                         basis=lok_basis)
+        f['lokalisierung'] = {k: v for k, v in L.items() if k not in ('zeiten', 'lage_zeiten')}
+        # zählt, was die Lage von Amadeus bewegte (umgerechnet), nicht map->odom selbst
+        sprung_zeiten = L.get('lage_zeiten', L['zeiten'])
         u = {'klassen': {}, 'entlang': [], 'amadeus': [], 'karte': [], 'richtungen': {},
              'bild_vorher': 0, 'bild_nachher': 0, 'bild_keines': 0, 'nach_sprung': 0}
         for k, (t, fi) in enumerate(ereignisse):
             if fi != i:
                 continue
-            if any(0.0 <= t - z <= 2.0 for z in L['zeiten']):
+            if any(0.0 <= t - z <= 2.0 for z in sprung_zeiten):
                 u['nach_sprung'] += 1
             weg = [xy for tp, xy in plaene if tp <= t]
             lage = tf.lage(KARTE, BASIS, [t])[0]
@@ -2800,14 +3633,29 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
         eigene_i = [i for i, (t, _) in enumerate(plaene) if s <= t <= e]
         f['weg_form'] = (weg_form(plaene[eigene_i[0]][1], plan_bilder.get(eigene_i[0]))
                          if eigene_i else None)
-        f['bahn'] = bahn_diagnose(
-            tf, [(t, xy, g) for (t, xy), g in zip(plaene, plan_gier) if t <= e],
-            odom_t, odom_w,
-            [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e)
+        # Bahn und Ziel nur gegen die eigenen Wege der Fahrt (K-6k: ohne eigenen Weg
+        # rechneten sie mit dem Weg der vorigen Fahrt)
+        eigene_wege = [(t, xy, g) for (t, xy), g in zip(plaene, plan_gier) if s <= t <= e]
+        if eigene_wege:
+            f['bahn'] = bahn_diagnose(
+                tf, eigene_wege, odom_t, odom_w,
+                [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e)
+            if f['bahn']:
+                f['bahn']['ohne_weg_s'] = float(eigene_wege[0][0] - s)
+        else:
+            f['bahn'] = {'kein_eigener_weg': True}
         f['kette'] = befehlskette(
             kette_s, basis_s, odom_t, odom_w, tf,
             [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e,
             odom_empfang=odom_e, klemme=klemme)
+        # Auswertung 5
+        if lp_proben is not None:
+            f['lagepruefung'] = _sicher(lagepruefung_abschnitt, lp_proben, s, e)
+        if lp_aufz:
+            f['lagepruefung_aufgezeichnet'] = _sicher(aufgezeichnet_abschnitt, lp_aufz, lp_proben,
+                                                      s, e)
+        f['ohne_befehl_regel'] = bewegungen_in(s, e)
+        f['ohne_anlass'] = None if anlass is None else not any(a < s for a in anlass)
 
     passung_gesamt = passung_je_zustand(pass_werte, zustaende)
 
@@ -2827,14 +3675,46 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
     # (wächst mit der Drehung seit dem Stand)
     drehfehler = drehfehler_odom(tf, [v for v in drehscans if v[3] is not None], bezuege,
                                  odom_t, odom_w)
-    # Warnungen
-    gruppen = {}
+    def ort(t):
+        """(„in Fahrt N“ | „nach Fahrt N“ | „vor Fahrt 1“, Fahrt oder None) nach den
+        Logfenstern der Auswertung 4 (eine Fahrt reicht bis 0,5 s nach ihrem Ende)."""
+        for f in fahrten:
+            if f['start'] <= t < f['log_bis']:
+                return f"in Fahrt {f['nr']}", f
+        vorher = [f['nr'] for f in fahrten if f['start'] <= t]
+        return (f"nach Fahrt {vorher[-1]}" if vorher else 'vor Fahrt 1'), None
+
+    # Warnungen; je Gruppe, wo sie auftrat (K-6k: die NOT-AUS ließen sich keiner
+    # Fahrt zuordnen)
+    gruppen, orte = {}, {}
     for t, stufe, knoten, text in rosout_s:
         schluessel = (stufe, knoten, ohne_zahlen(text))
         gruppen[schluessel] = gruppen.get(schluessel, 0) + 1
+        orte.setdefault(schluessel, []).append(ort(t))
     stufen = {30: 'WARN', 40: 'ERROR', 50: 'FATAL'}
-    warnungen = [{'anzahl': n, 'stufe': stufen.get(s, str(s)), 'knoten': k, 'text': x}
+
+    def orte_text(liste):
+        if len(liste) <= 3:
+            namen = list(dict.fromkeys(name for name, _ in liste))
+            zahl = {n: sum(1 for m, _ in liste if m == n) for n in namen}
+            return ', '.join(n if zahl[n] == 1 else f"{n} {zahl[n]}×" for n in namen)
+        drin = sum(1 for _, f in liste if f is not None)
+        return f"in Fahrten {drin}, zwischen den Fahrten {len(liste) - drin}"
+    warnungen = [{'anzahl': n, 'stufe': stufen.get(s, str(s)), 'knoten': k, 'text': x,
+                  'in_fahrten': sum(1 for _, f in orte[(s, k, x)] if f is not None),
+                  'wo': orte_text(orte[(s, k, x)])}
                  for (s, k, x), n in sorted(gruppen.items(), key=lambda kv: -kv[1])]
+    notaus = []
+    for t, _, knoten, text in rosout_s:
+        if 'NOT-AUS' in text:
+            name, f = ort(t)
+            notaus.append({'nach_s': t - anfang, 'wo': name, 'knoten': knoten,
+                           'nach_fahrtbeginn_s': None if f is None else t - f['start'],
+                           'text': waechter_text(text)})
+            if f is not None:
+                f['notaus'] = f.get('notaus', 0) + 1
+    for f in fahrten:
+        f.setdefault('notaus', 0)
     amcl_f = [(xy, g) for t, xy, g in amcl
               if any(f['start'] <= t - vl <= f['ende_s'] for f in fahrten)]
     scan = None
@@ -2875,6 +3755,27 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
                        # (oder dem Anfang) bis zum Start der nächsten Fahrt
                        'log': log_zaehlen(log_s, log_von.get(a, -math.inf),
                                           math.inf if nr == len(grenzen) - 1 and b >= ende_aufz else b)})
+        p = pausen[-1]
+        o = p['ohne_befehl']
+        if o and o.get('erst_t') is not None:
+            # Zeitpunkt der Bewegung ohne Befehl (K-6k: fehlte), ohne absolute Zeiten
+            o.update(ab_s=o['erst_t'] - anfang, bis_s=o['letzt_t'] - anfang,
+                     ab_pause_s=o['erst_t'] - a)
+        if o:
+            o.pop('erst_t', None)
+            o.pop('letzt_t', None)
+        # Auswertung 5: Lageprüfung und Regel „Bewegung ohne Befehl“ in der ganzen Pause
+        if lp_proben is not None:
+            p['lagepruefung'] = _sicher(lagepruefung_abschnitt, lp_proben, a, b)
+        if lp_aufz:
+            p['lagepruefung_aufgezeichnet'] = _sicher(aufgezeichnet_abschnitt, lp_aufz, lp_proben,
+                                                      a, b)
+        p['ohne_befehl_regel'] = bewegungen_in(a, b)
+        p['ohne_anlass'] = None if anlass is None else not any(x < b for x in anlass)
+
+    # Auswertung 5: Zusammenfassung
+    wiederfinden = _sicher(wiederfinden_zusammenfassen, bs, lp_proben, lp_fehlt, lp_aufz,
+                           bewegungen, bew_fehlt, fahrten, pausen, ort, fahrt_um, anfang)
 
     def wo(t):
         for f in fahrten:
@@ -2889,9 +3790,10 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
         for k in ('start', 'ende', 'ende_s', 'log_bis'):
             f.pop(k, None)
     return {
-        'werkzeug': 'raumfahrt_messung 4',
+        'werkzeug': WERKZEUG,
         'fehler_auswertung_4': [list(x) for x in FEHLER_AUSWERTUNG_4],
-        'pausen': pausen, 'waechter': waechter,
+        'pausen': pausen, 'waechter': waechter, 'notaus': notaus,
+        'wiederfinden': wiederfinden,
         'treffer_gesamt': (treffer_auswerten(tr_t, tr_q, -math.inf, math.inf)
                            if len(tr_t) else None),
         'drehgrenze': {'max_angular_accel': drehgrenze, 'klemme_rad': klemme,
@@ -3046,7 +3948,10 @@ def aufzeichnen(ausgabe: Path, hoechstens_s: float, solange_pid=None) -> dict:
             print(f'Nach 10 s: {len(THEMEN) - len(ohne)} von {len(THEMEN)} Themen mit Sender'
                   + (f"; ohne Sender: {', '.join(ohne)}" if ohne else '')
                   + (f" (erst bei einer Fahrt: {', '.join(t for t in ohne if t in ERST_BEI_FAHRT)})"
-                     if any(t in ERST_BEI_FAHRT for t in ohne) else ''), flush=True)
+                     if any(t in ERST_BEI_FAHRT for t in ohne) else '')
+                  + (f" (nur mit wiederfinden ab beobachten: "
+                     f"{', '.join(t for t in ohne if t in NUR_MIT_WIEDERFINDEN)})"
+                     if any(t in NUR_MIT_WIEDERFINDEN for t in ohne) else ''), flush=True)
 
     try:
         info['grund'] = warten_bis_stopp(
@@ -3099,6 +4004,8 @@ def main(argv=None) -> int:
                         'nav2_raumfahrt.yaml dieses Stands (K-6e bis K-6i: 2.0)')
     b.add_argument('--ohne-vollscan', action='store_true',
                    help='die globale Suche am Ende jeder Pause nicht nachrechnen')
+    b.add_argument('--ohne-lagepruefung', action='store_true',
+                   help='die laufende Lageprüfung (Auswertung 5) nicht nachrechnen')
     args = p.parse_args(argv)
     if args.befehl == 'aufzeichnen':
         info = aufzeichnen(args.ausgabe, args.hoechstens, args.solange_pid)
@@ -3117,7 +4024,8 @@ def main(argv=None) -> int:
     elif not (pfad / 'metadata.yaml').exists():
         print('Die Aufzeichnung ist nicht fertig (metadata.yaml fehlt).')
         return 2
-    e = auswerten(pfad, args.drehgrenze, vollscan=not args.ohne_vollscan)
+    e = auswerten(pfad, args.drehgrenze, vollscan=not args.ohne_vollscan,
+                  lagepruefung=not args.ohne_lagepruefung)
     print(bericht_text(e), end='')
     if args.json:
         args.json.write_text(json.dumps(e, ensure_ascii=False, indent=1, default=float),

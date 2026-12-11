@@ -1006,6 +1006,13 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     Lokalisierung zählen ab ihrem Zeitstempel (ab dann nutzt tf2 sie; AMCL
     stempelt 1 s in die Zukunft). Der Zielpunkt des Reglers wie RPP:
     erster Wegpunkt mindestens 0,4 m entfernt, auf 0,4 m gelegt.
+  - **Sprünge von map->odom** heißen seit Auswertung 5 so (vorher
+    „Sprünge der Lokalisierung“): Sie wachsen mit dem Abstand vom Ursprung
+    der Odometrie, auch bei reiner Gierkorrektur (K-6k). Daneben steht jede
+    Änderung umgerechnet auf die Lage von Amadeus (dieselbe
+    odom->base_link beim Empfang mit der alten und der neuen map->odom);
+    „Lage von Amadeus sprang in den 2 s davor“ zählt diese umgerechneten
+    Sprünge.
 - **Auswertung 2 (11.12.2026, nach K-6f: ein Weg, keine Neuplanung, trotzdem
   1253° Drehen):** je Fahrt zusätzlich die Form des ersten Wegs (Länge,
   Luftlinie, Knicke auf 0,2 m, Umkehr; Abstand zur nächsten tödlichen Zelle
@@ -1018,6 +1025,10 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   (Vorzeichen, Verhältnis, Verzug; RPP begrenzt seine Beschleunigung mit
   `/odom`) und den Takt des Reglers (Abstand der `lookahead_point` beim
   Empfang). Alles relativ zu Amadeus oder zum Weg, keine Koordinaten.
+  Seit Auswertung 5 rechnen Bahn und Ziel nur mit den eigenen Wegen der
+  Fahrt (K-6k: ohne eigenen Weg nahmen sie den der vorigen Fahrt): Ohne
+  eigenen Weg steht „Bahn und Ziel: kein eigener Weg in dieser Fahrt“, und
+  die Sekunden vor dem ersten eigenen Weg zählen nicht (steht dabei).
 - **Auswertung 3 – Befehlskette (11.12.2026, nach K-6h: der Servo wechselt
   die Richtung auch im Lauf; was Nav2 befahl, war nie gemessen):** Der
   Aufzeichner liest dafür zusätzlich `/cmd_vel_nav_raw` (Regler),
@@ -1124,7 +1135,9 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     Nähe (± 0,5 s) kein Fahrbefehl ≠ 0 lag. Mehr als 2 cm oder 5°: „BEWEGT
     OHNE BEFEHL“ (von Hand gedreht; reines Verschieben mit stehenden Rädern
     sieht die Odometrie nicht). Ohne aufgezeichnetes `/cmd_vel` (vor K-6i)
-    steht „Fahrbefehle nicht aufgezeichnet“, ohne Urteil.
+    steht „Fahrbefehle nicht aufgezeichnet“, ohne Urteil. Seit Auswertung 5
+    mit Zeitpunkt (erster bis letzter solcher Abtastwert, in Sekunden der
+    Aufzeichnung und nach Beginn der Pause).
   - **Log je Fahrt:** Zeilen „collision ahead“ (der Regler schreibt 20 je
     Sekunde, es sind keine Ereignisse), „Controller patience exceeded“,
     „kein Weg“ des Planers, NavFn „legal potential“ und die Halte des
@@ -1133,7 +1146,12 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     Ende (oder bis zum Start der nächsten), die Pause von dort bis zum
     nächsten Start. Dazu alle Zeilen des Wächters (`localization_guard`);
     Zahlen bleiben dort nur stehen, wenn direkt eine Einheit folgt, alles
-    andere wird ersetzt (könnte eine Lage sein).
+    andere wird ersetzt (könnte eine Lage sein). Seit Auswertung 5 auch die
+    NOT-AUS-Zeilen (`mission_manager`, „NOT-AUS: …“) je Fahrt in der
+    Logzeile und als eigener Abschnitt „NOT-AUS im Log“ mit Ort („in Fahrt
+    N, … s nach ihrem Start“, nach denselben Logfenstern); jede Gruppe der
+    Warnungsliste nennt, wo sie auftrat (bis drei Zeilen einzeln, sonst
+    „in Fahrten …, zwischen den Fahrten …“).
   - **Kein Weg gegen das Kostenkartenbild:** Zu jeder Warnung „failed to
     generate a valid path to (x, y)“ (Humble; unter Jazzy „failed to plan
     from … to (x, y)“; das Ziel bleibt intern) das letzte Bild der globalen
@@ -1166,11 +1184,69 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     verlangt, fehlt hier. Bei „eindeutig“ ist der Abstand des Treffers zur
     Lage auf der Karte der Versatz; bei „NICHT eindeutig“ steht nur „bester
     Kandidat … nicht als Versatz lesbar“. Dazu der Freiraum der Karte an
-    der Lage: Unter 40 cm lässt die Suche diese Stelle gar nicht zu (in
-    einer Tür oder dicht an einer Wand findet sie Amadeus auch ohne
-    Versetzen nicht). Die gefundene Lage selbst wird nicht ausgegeben.
-    Braucht die geladene Umgebung des Releases; `--ohne-vollscan` lässt es
-    weg.
+    der geglaubten Lage: Unter 40 cm lässt die Suche diese Stelle gar nicht
+    zu (steht Amadeus wirklich dort, etwa in einer Tür, findet sie ihn dort
+    nicht). Nach einem Versetzen sagt die geglaubte Lage nichts über den
+    wahren Ort; darum steht seit Auswertung 5 auch der Freiraum am Treffer
+    (am besten Kandidaten) dabei, und die Werte beider Scans mit ihrem
+    Urteil („nicht eindeutig“ mit bestandenen Werten des letzten Scans hieß
+    in K-6k: der frühere Scan bestand nicht). Die gefundene Lage selbst wird
+    nicht ausgegeben. Braucht die Bausteine aus `src/robot_navigation`
+    dieses Stands (seit Auswertung 5 aus dem Quelltext, wie
+    `raumfahrt_pruefen.py`); `--ohne-vollscan` lässt es weg.
+- **Auswertung 5 – Lageprüfung nachgerechnet, Bewegung ohne Befehl
+  (11.12.2026, nach K-6k, Paket Wiederfinden):** Die Regel der laufenden
+  Lageprüfung lässt sich so an einer Aufzeichnung prüfen, ohne dass etwas
+  fährt (Entscheidung des Integrators 3.7). Kopfzeile „Stand der
+  Auswertung raumfahrt_messung 5“ (steht wörtlich im Quelltext).
+  - **Nachgerechnet** mit `robot_navigation.pose_check` und der Halteregel
+    `localization_contract.PoseCheckHold` aus diesem Stand, genau wie der
+    Lokalisierer mit `continuous_pose_check` (Vorgaben gleich, ein Test
+    vergleicht sie mit `global_scan_localizer.py`): alle 0,5 s (Zeit des
+    Empfangs) der jüngste Scan (höchstens 0,75 s alt, neuer Stempel), die
+    jüngste empfangene map->odom (nie interpoliert; Stempel höchstens
+    1,5 s neben der Zeit) und die jüngste `/amcl_pose` mit der Odometrie
+    zu ihrem Stempel; eine Probe nur, wenn map->odom zu dieser Pose gehört
+    (`pose_basis_agrees`), sonst „ausgesetzt“ mit Grund. Grenzen des
+    Starts 0,85 / 85 % / 400 Punkte, Toleranz 0,30 m / 12°. Je Fahrt und
+    Pause: Urteile (bestätigt, davon direkt, gestützt, nicht prüfbar,
+    widerlegt, ausgesetzt), die Halteregel (frei, gesperrt nach Art,
+    verloren ab), Verluste (zwei widerlegte Proben in Folge; ausgesetzt und
+    nicht prüfbar beenden die Folge nicht) und die häufigsten Gründe. Die
+    Halteregel beginnt mit der Aufzeichnung (zwei bestätigte Proben geben
+    frei) und bleibt nach einem Verlust gesperrt wie Stufe a allein; die
+    Verluste zählen dagegen jede neue Folge, damit Fehlalarme auch nach
+    einem ersten Verlust sichtbar bleiben. Rechenzeit je Probe auf dem
+    Rechner der Auswertung (Median, 95 %, höchstens; bei falscher Lage bis
+    etwa 0,1 s je Probe, hier gemessen); `--ohne-lagepruefung` lässt es weg.
+  - **Bewegung ohne Befehl** mit der Regel des Pakets
+    (`relocalization_policy.UnbiddenMotion`) aus `/odom` (Lage und
+    Geschwindigkeit, Zeit des Empfangs) und dem Ausgang des Fahrtors
+    (`/cmd_vel_nav`, auch Nullen), über die ganze Aufzeichnung, **auch
+    während der Fahrten** (dort fehlte die Nachrechnung nach K-6k).
+    Auslösungen bis zur Ruhezeit der Regel (2,0 s) auseinander sind eine
+    Bewegung. Je Bewegung: Ort, Zeitpunkt, Drehung, Weg und die Zeit bis
+    zur ersten widerlegten Probe und bis zum Verlust, gerechnet ab der
+    letzten bestätigten Probe vor der Auslösung (Tragen sieht die
+    Odometrie nicht; „widerlegt“ kann darum vor der Auslösung liegen).
+  - **Fehlalarme:** Fahrten und Pausen „ohne Anlass“ (vor ihnen keine
+    Bewegung ohne Befehl zwischen den Fahrten) mit Verlust. Den wahren Ort
+    kennt das Werkzeug nicht; Wandtrefferquote und Vollscan-Suche stehen
+    daneben. Reines Verschieben ohne Drehung bei stehenden Rädern bleibt
+    unsichtbar und kann eine Fahrt fälschlich „ohne Anlass“ lassen.
+  - **Aufgezeichnet:** Lief der Lokalisierer mit `wiederfinden` ab
+    `beobachten`, liest die Auswertung `/localization/pose_check_json`
+    mit: Urteile, Verluste und Rechenzeit am Roboter je Abschnitt und der
+    Vergleich mit der Nachrechnung an denselben Scans (gleicher
+    Scanstempel; die Takte sind nicht gleich, darum nur ein Teil der
+    Proben). Gelesen werden nur Urteil, Weg, Grund, Rechenzeit, Stempel und
+    Generation, nie `pose` oder `best`. Der Aufzeichner liest das Thema
+    seit Auswertung 5 mit („best effort“, flüchtig; 17 Themen); ohne
+    Sender (Stufe `aus`) steht im Bericht „nicht aufgezeichnet: Sie sendet
+    nur mit wiederfinden ab beobachten“, kein „FEHLT“.
+  - Ein Fehler in einem Teil der Auswertung 5 kostet wie in Auswertung 4
+    nicht den Bericht; er steht unter „FEHLER in der Auswertung 4 …“ mit
+    dem Namen des Teils.
 - **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
   zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
   heißen gleich; welches scheiterte, zeigt der nächste Knoten
@@ -1178,7 +1254,10 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Mittelwert bis 15 cm Abstand und hängt vom Rauschen des Lasers ab;
   vergleichbar sind nur Werte derselben Aufzeichnung.
 - Tests: `test_raumfahrt_messung.py` (Rechnung, eine gebaute Aufzeichnung
-  mit Zeitversatz, Ende ohne letzte Baumzeile); mit
+  mit Zeitversatz, Ende ohne letzte Baumzeile; seit Auswertung 5 gute
+  Fahrt mit AMCL-Posen, Versetzen mit Drehung von Hand und mitgeschriebener
+  Lageprüfung, drei Fahrten mit und ohne eigenen Weg, Lageprüfung an einem
+  erfundenen Raum ohne ROS); mit
   `RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=…` zusätzlich der echte
   Aufzeichner in eigener Domäne (liest nur, keine Dienste, `/cmd_vel` nur
   mitlesend „best effort“, die dauerhaft gesendete Karte kommt an).

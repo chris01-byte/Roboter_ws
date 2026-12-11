@@ -793,6 +793,27 @@ class DurchlaufTest(unittest.TestCase):
     HAND = None                       # (von s, bis s, w): der Kreisel sieht Drehung ohne Befehl
     ZUSATZ_LOG = ()                   # (s, Stufe, Knoten, Text) zusätzlich in /rosout
     STRAHLEN = 360                    # je Scan (die Vollscan-Suche verlangt 400 gültige Punkte)
+    # Auswertung 5 (Vorgaben lassen die Aufzeichnung wie bisher):
+    AMCL_LAGEN = False                # /amcl_pose mit 10 Hz passend zu map->odom (Rahmen map)
+    HAND_IN_ODOM = False              # die Drehung von Hand dreht Odometrie und wahre Lage mit
+    LAGEPRUEFUNG_AUFGEZEICHNET = False  # Proben des Lokalisierers alle 0,5 s mitschreiben
+    EREIGNISSE = None                 # Baumlog (s, Knoten, vorher, nachher); None: eine Fahrt
+    WEGE = None                       # (s, 'ost' | 'nord'); None: drei Wege der einen Fahrt
+    REICHWEITE = 2.6                  # Laser bis hier (m); die Lageprüfung nutzt alle Reichweiten
+
+    @classmethod
+    def hand_gier(cls, s):
+        """Gier, um die die Hand Amadeus bis s gedreht hat (nur mit HAND_IN_ODOM)."""
+        if not (cls.HAND and cls.HAND_IN_ODOM) or s <= cls.HAND[0]:
+            return 0.0
+        return cls.HAND[2] * (min(s, cls.HAND[1]) - cls.HAND[0])
+
+    @classmethod
+    def aufgezeichnetes_urteil(cls, s):
+        """Urteil der aufgezeichneten Lageprüfung bei s (nur mit LAGEPRUEFUNG_AUFGEZEICHNET)."""
+        if s < 1.2:
+            return 'skipped'
+        return 'refuted' if cls.VERSETZT and s >= cls.VERSETZT[0] + 0.6 else 'confirmed'
 
     @classmethod
     def setUpClass(cls):
@@ -835,7 +856,7 @@ class DurchlaufTest(unittest.TestCase):
         n = n or cls.STRAHLEN
         a = np.linspace(-math.pi, math.pi, n, endpoint=False)
         r = np.full(n, np.inf)
-        rr = np.arange(0.05, 2.6, 0.01)
+        rr = np.arange(0.05, cls.REICHWEITE, 0.01)
         ga = lage[2] + a
         xs = lage[0] + np.outer(np.cos(ga), rr)
         ys = lage[1] + np.outer(np.sin(ga), rr)
@@ -865,6 +886,8 @@ class DurchlaufTest(unittest.TestCase):
                  '/base_hardware/state_json': 'std_msgs/msg/String',
                  '/lookahead_point': 'geometry_msgs/msg/PointStamped',
                  '/rosout': 'rcl_interfaces/msg/Log'}
+        if cls.LAGEPRUEFUNG_AUFGEZEICHNET:
+            typen[rm.LAGEPRUEFUNG] = 'std_msgs/msg/String'
 
         for i, (name, typ) in enumerate(typen.items()):
             try:
@@ -904,10 +927,13 @@ class DurchlaufTest(unittest.TestCase):
             t = T0 + k * 0.02
             x, y, g = cls.lage_echt(t - T0)
             g = g * cls.SKALA                    # Odometrie dreht anders als die Welt
+            g += cls.hand_gier(t - T0)           # 0 ohne HAND_IN_ODOM
             v, w = cls.geschw(t - T0)
             o = Odometry()
             o.header.stamp = zeit(t)
             o.header.frame_id, o.child_frame_id = 'odom', 'base_link'
+            o.pose.pose.position.x, o.pose.pose.position.y = x, y    # wie TF odom->base_link
+            o.pose.pose.orientation = quat(g)
             hand = cls.HAND[2] if cls.HAND and cls.HAND[0] <= t - T0 < cls.HAND[1] else 0.0
             o.twist.twist.linear.x, o.twist.twist.angular.z = v, w + hand
             dazu('/odom', o, t + 0.01)
@@ -916,6 +942,18 @@ class DurchlaufTest(unittest.TestCase):
                 sprung = 0.03 if t - T0 >= 22.0 else 0.0
                 dazu('/tf', TFMessage(transforms=[tr('map', 'odom', t + 1.0, sprung, 0.0, 0.0)]),
                      t + 0.01)
+                if cls.AMCL_LAGEN:
+                    # wie AMCL: Pose zum Scan (Stempel t) = map->odom ∘ odom->base_link
+                    p = PoseWithCovarianceStamped()
+                    p.header.frame_id = 'map'
+                    p.header.stamp = zeit(t)
+                    p.pose.pose.position.x, p.pose.pose.position.y = x + sprung, y
+                    p.pose.pose.orientation = quat(g)
+                    cov = [0.0] * 36
+                    cov[0] = cov[7] = 0.0002
+                    cov[35] = 0.0004
+                    p.pose.covariance = cov
+                    dazu('/amcl_pose', p, t + 0.011)
                 tw = Twist()
                 tw.angular.z = w
                 tw.linear.x = v
@@ -940,6 +978,7 @@ class DurchlaufTest(unittest.TestCase):
         for k in range(0, 300):
             t_echt = T0 + k * 0.1 + 0.05
             x, y, g = cls.lage_echt(t_echt - T0)
+            g += cls.hand_gier(t_echt - T0)
             if cls.VERSETZT and t_echt - T0 >= cls.VERSETZT[0]:
                 x, y = x + cls.VERSETZT[1], y + cls.VERSETZT[2]
             lx, ly = x + 0.245 * math.cos(g), y + 0.245 * math.sin(g)
@@ -966,6 +1005,8 @@ class DurchlaufTest(unittest.TestCase):
                       (16.0, 'ComputePathToPose', 'IDLE', 'RUNNING'),
                       (16.1, 'ComputePathToPose', 'RUNNING', 'SUCCESS'),
                       (29.0, 'Raumfahrt', 'RUNNING', 'SUCCESS')]
+        if cls.EREIGNISSE is not None:
+            ereignisse = list(cls.EREIGNISSE)
         if not cls.MIT_ENDE:              # bt_navigator schreibt das Ende erst später
             ereignisse = ereignisse[:-1]
         for t, knoten, a, b in ereignisse:
@@ -988,9 +1029,27 @@ class DurchlaufTest(unittest.TestCase):
             return p
         ost = np.stack([np.linspace(2.1, 3.6, 51), np.full(51, 2.1)], 1)
         nord = np.stack([np.full(40, 2.1), np.linspace(2.1, 3.3, 40)], 1)
-        dazu('/plan', weg(ost, T0 + 10.1), T0 + 10.1)
-        dazu('/plan', weg(nord, T0 + 12.1), T0 + 12.1)
-        dazu('/plan', weg(ost, T0 + 16.1), T0 + 16.1)
+        wege = cls.WEGE if cls.WEGE is not None else ((10.1, 'ost'), (12.1, 'nord'), (16.1, 'ost'))
+        for s_weg, name in wege:
+            dazu('/plan', weg(ost if name == 'ost' else nord, T0 + s_weg), T0 + s_weg)
+        if cls.LAGEPRUEFUNG_AUFGEZEICHNET:
+            # Proben wie der Lokalisierer, mit Lagen auf der Karte (dürfen nie in den Bericht)
+            for n, s_lp in enumerate(np.arange(1.0, 29.6, 0.5), 1):
+                urteil = cls.aufgezeichnetes_urteil(s_lp)
+                k_scan = int((s_lp - 0.05) / 0.1)
+                scan_zeit = zeit(T0 + k_scan * 0.1 + 0.05 - cls.VERSATZ)
+                daten = {'schema_version': 1, 'ok': urteil != 'skipped', 'sequence': n,
+                         'map_fingerprint': 'ab' * 32, 'global_initialization_generation': 1,
+                         'global_initialization_id': 'cd' * 16, 'verdict': urteil,
+                         'scan_stamp': {'sec': scan_zeit.sec, 'nanosec': scan_zeit.nanosec},
+                         'pose': {'x_m': 7.654321, 'y_m': 6.54321, 'yaw_rad': 0.1},
+                         'best': {'x_m': 7.654321, 'y_m': 6.54321, 'yaw_rad': 0.1},
+                         'path': {'confirmed': 'direct', 'refuted': 'none'}.get(urteil),
+                         'reason': ('Kein neuer Scan seit der letzten Pruefung' if urteil == 'skipped'
+                                    else 'Scan passt jenseits der Toleranz des Starts besser'
+                                    if urteil == 'refuted' else ''),
+                         'compute_ms': 80.0 if urteil == 'refuted' else 0.4}
+                dazu(rm.LAGEPRUEFUNG, String(data=json.dumps(daten)), T0 + s_lp + 0.03)
         # Kostenkarte 1 Hz: Kiste gepolstert; ab 15,5 s auch eine Marke 0,2 m neben Amadeus
         for k in range(0, 30):
             t = T0 + k + 0.5
@@ -1010,7 +1069,7 @@ class DurchlaufTest(unittest.TestCase):
             m = Log()
             m.level, m.name, m.msg = stufe, knoten, text
             dazu('/rosout', m, T0 + t_log)
-        for k in range(10):
+        for k in range(0 if cls.AMCL_LAGEN else 10):
             p = PoseWithCovarianceStamped()
             p.header.stamp = zeit(T0 + 10 + k)
             cov = [0.0] * 36
@@ -1088,7 +1147,8 @@ class DurchlaufTest(unittest.TestCase):
         self.assertGreaterEqual(g['neu_stehen'], 1)
 
     def test_auswertung_4_im_guten_lauf(self):
-        self.assertEqual(self.e['werkzeug'], 'raumfahrt_messung 4')
+        # Stand der Auswertung seit Auswertung 5 (K-6k); geprüft auch in WiederfindenTextTest
+        self.assertEqual(self.e['werkzeug'], 'raumfahrt_messung 5')
         f = self.e['fahrten'][0]
         self.assertGreater(f['treffer']['median'], 0.9)
         self.assertGreater(f['treffer']['schlechteste'], 0.9)
@@ -1698,6 +1758,620 @@ class AufzeichnerMitRosTest(unittest.TestCase):
         self.assertGreaterEqual(n.get('/scan_normiert', 0), 20)
         self.assertGreaterEqual(n.get('/tf', 0), 20)
         self.assertGreaterEqual(n.get('/cmd_vel', 0), 20)
+
+
+# --- Auswertung 5 (nach K-6k): Lageprüfung nachgerechnet, Bewegung ohne Befehl --
+
+LOKALISIERER = (Path(rm.__file__).resolve().parents[2] / 'src' / 'robot_navigation'
+                / 'robot_navigation' / 'global_scan_localizer.py')
+
+
+def strahlen_welt(welt, lage, n=1080, reichweite=6.0, aufl=0.03):
+    """Laserentfernungen in einer erfundenen Welt (Raster ``aufl``), wie DurchlaufTest."""
+    a = np.linspace(-math.pi, math.pi, n, endpoint=False)
+    r = np.full(n, np.inf)
+    rr = np.arange(0.05, reichweite, 0.01)
+    ga = lage[2] + a
+    mx = np.clip(((lage[0] + np.outer(np.cos(ga), rr)) / aufl).astype(int), 0, welt.shape[1] - 1)
+    my = np.clip(((lage[1] + np.outer(np.sin(ga), rr)) / aufl).astype(int), 0, welt.shape[0] - 1)
+    treffer = welt[my, mx] >= 65
+    hat = treffer.any(axis=1)
+    r[hat] = rr[np.argmax(treffer, axis=1)[hat]]
+    return a, r
+
+
+def raum():
+    """Raum 4,2 × 4,2 m mit Schrank in einer Ecke (wie DurchlaufTest.welt, ohne Kiste)."""
+    feld = np.zeros((140, 140), dtype=np.int16)
+    feld[:2, :] = feld[-2:, :] = feld[:, :2] = feld[:, -2:] = 100
+    feld[20:40, 100:120] = 100
+    return feld
+
+
+class StandUndVorgabenTest(unittest.TestCase):
+    def test_stand_steht_woertlich_im_quelltext(self):
+        # K-6k: Prüfzeilen nur auf Text, der wörtlich im Quelltext steht (grep)
+        quelltext = Path(rm.__file__).read_text(encoding='utf-8')
+        self.assertIn('Stand der Auswertung raumfahrt_messung 5', quelltext)
+        self.assertEqual(rm.STAND_DER_AUSWERTUNG, 'Stand der Auswertung raumfahrt_messung 5')
+        self.assertEqual(rm.WERKZEUG, 'raumfahrt_messung 5')
+
+    def test_vorgaben_wie_der_lokalisierer(self):
+        import re
+        quelltext = LOKALISIERER.read_text(encoding='utf-8')
+        for name, wert in (('pose_check_period_s', rm.LP_TAKT_S),
+                           ('scan_timeout_s', rm.LP_SCAN_ALTER_S),
+                           ('pose_check_tf_timeout_s', rm.LP_TF_ALTER_S),
+                           ('pose_check_tolerance_m', rm.LP_TOLERANZ_M),
+                           ('pose_check_tolerance_yaw_deg', rm.LP_TOLERANZ_GRAD),
+                           ('minimum_score', rm.VOLLSCAN_GRENZEN['minimum_score']),
+                           ('minimum_endpoint_ratio', rm.VOLLSCAN_GRENZEN['minimum_endpoint_ratio']),
+                           ('minimum_scan_points', rm.VOLLSCAN_PUNKTE)):
+            treffer = re.search(rf"declare_parameter\(\s*'{name}',\s*([0-9.]+)\)", quelltext)
+            self.assertIsNotNone(treffer, name)
+            self.assertEqual(float(treffer.group(1)), float(wert), name)
+        self.assertIn(f"'pose_check_status_topic', '{rm.LAGEPRUEFUNG}'",
+                      quelltext.replace('\n', '').replace('  ', ''))
+        b = rm.bausteine()
+        # Frist der Odometrie wie die Suchfrist des Fahrtors (Entwurf Wiederfinden 2.4)
+        self.assertEqual(rm.LP_ODOM_ALTER_S, b.policy.GATE_OUTPUT_TIMEOUT_S)
+        self.assertEqual(b.quelle, 'Quelltext dieses Stands')
+
+    def test_thema_der_lagepruefung_im_aufzeichner(self):
+        import raumfahrt_pruefen as rp
+        self.assertEqual(rm.LAGEPRUEFUNG, rp.LAGEPRUEFUNG)
+        self.assertIn(rm.LAGEPRUEFUNG, rm.THEMEN)
+        self.assertEqual(rm.TYPEN[rm.LAGEPRUEFUNG], 'std_msgs/msg/String')
+        self.assertNotIn(rm.LAGEPRUEFUNG, rm.KETTE)
+        self.assertEqual(rm.NUR_MIT_WIEDERFINDEN, (rm.LAGEPRUEFUNG,))
+        # „best effort“ und flüchtig: passt zu jedem Sender, bremst ihn nie
+        self.assertEqual(rm.QOS[rm.LAGEPRUEFUNG][:2], (False, False))
+
+
+class VerlustfolgeTest(unittest.TestCase):
+    def folge(self, urteile):
+        f = rm.Verlustfolge(2)
+        return [f.probe(u) for u in urteile]
+
+    def test_wie_die_halteregel(self):
+        self.assertEqual(self.folge(['refuted', 'refuted']), [False, True])
+        # ausgesetzt und nicht prüfbar zählen nicht und beenden die Folge nicht
+        self.assertEqual(self.folge(['refuted', 'skipped', 'occluded', 'refuted']),
+                         [False, False, False, True])
+        self.assertEqual(self.folge(['refuted', 'confirmed', 'refuted']), [False] * 3)
+        self.assertEqual(self.folge(['refuted', 'supported', 'refuted']), [False] * 3)
+
+    def test_jede_folge_einmal(self):
+        self.assertEqual(self.folge(['refuted'] * 4 + ['confirmed'] + ['refuted'] * 2),
+                         [False, True, False, False, False, False, True])
+
+
+class OhneBefehlZeitpunktTest(unittest.TestCase):
+    def test_erster_und_letzter_abtastwert(self):
+        # K-6k: „Der Zeitpunkt der Bewegung ohne Befehl wird nicht ausgegeben.“
+        t = np.arange(0.0, 60.0, 1 / 30)
+        w = np.where((t >= 40.0) & (t < 42.0), 0.4, 0.0)
+        o = rm.bewegung_ohne_befehl(t, np.zeros(len(t)), w, [], 0.0, 60.0)
+        self.assertAlmostEqual(o['erst_t'], 40.0, delta=0.05)
+        self.assertAlmostEqual(o['letzt_t'], 42.0, delta=0.05)
+        ruhig = rm.bewegung_ohne_befehl(t, np.zeros(len(t)), np.zeros(len(t)), [], 0.0, 60.0)
+        self.assertIsNone(ruhig['erst_t'])
+
+    def test_zeile_nennt_den_zeitpunkt(self):
+        p = {'name': 'nach Fahrt 9', 'dauer_s': 60.0,
+             'bewegung': {'weg_m': 0.0, 'drehung_grad': 46.0}, 'befehle': 0,
+             'ohne_befehl': {'weg_m': 0.0, 'drehung_grad': 46.0, 'dauer_s': 2.0,
+                             'ab_s': 812.3, 'bis_s': 814.3, 'ab_pause_s': 40.0}}
+        text = '\n'.join(rm.pausen_zeilen({'pausen': [p]}))
+        self.assertIn('(von 812,3 bis 814,3 s der Aufzeichnung, 40,0 s nach Beginn der Pause)', text)
+        self.assertIn('BEWEGT OHNE BEFEHL', text)
+
+
+class OhneBefehlRegelTest(unittest.TestCase):
+    """Regel „Bewegung ohne Befehl“ des Pakets (UnbiddenMotion), offline."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = rm.bausteine()
+
+    def rechnen(self, w_odom, befehl=None, dauer=20.0, mit_befehlen=True):
+        t = np.arange(0.0, dauer, 0.02)
+        w = np.array([w_odom(x) for x in t])
+        gier = np.concatenate([[0.0], np.cumsum(w[:-1] * 0.02)])
+        cmd_t = np.arange(0.0, dauer, 0.05) if mit_befehlen else np.zeros(0)
+        cmd_w = np.array([befehl(x) if befehl else 0.0 for x in cmd_t])
+        return rm.ohne_befehl_regel(self.b, t, np.zeros(len(t)), np.zeros(len(t)), gier,
+                                    np.zeros(len(t)), w, cmd_t, np.zeros(len(cmd_t)), cmd_w)
+
+    def test_handdrehung_ohne_befehl(self):
+        b = self.rechnen(lambda x: 0.4 if 4.0 <= x < 6.0 else 0.0)
+        self.assertEqual(len(b), 1)
+        self.assertAlmostEqual(b[0]['beginn'], 4.0, delta=0.05)
+        self.assertAlmostEqual(b[0]['ausloesung'], 4.0 + 0.05 / 0.4, delta=0.05)
+        self.assertGreater(b[0]['drehung_grad'], 40.0)
+        self.assertLessEqual(b[0]['drehung_grad'], math.degrees(0.8) + 0.5)
+        self.assertEqual(b[0]['weg_m'], 0.0)
+        self.assertGreaterEqual(b[0]['ausloesungen'], 14)
+
+    def test_befohlene_drehung_und_nachlauf(self):
+        self.assertEqual(self.rechnen(lambda x: 0.4 if 4.0 <= x < 6.0 else 0.0,
+                                      befehl=lambda x: 0.4 if 3.9 <= x < 6.0 else 0.0), [])
+        # Nachlauf bis 1,5 s nach dem letzten Befehl ≠ 0: noch befohlen
+        self.assertEqual(self.rechnen(lambda x: 0.2 if 4.0 <= x < 7.5 else 0.0,
+                                      befehl=lambda x: 0.2 if 3.9 <= x < 6.0 else 0.0), [])
+        # Nachlauf über die Ruhezeit (2,0 s) hinaus: ohne Befehl
+        spaet = self.rechnen(lambda x: 0.2 if 4.0 <= x < 9.0 else 0.0,
+                             befehl=lambda x: 0.2 if 3.9 <= x < 6.0 else 0.0)
+        self.assertEqual(len(spaet), 1)
+        self.assertGreater(spaet[0]['beginn'], 7.9)
+
+    def test_ohne_ausgang_des_fahrtors_zaehlt_jede_bewegung(self):
+        b = self.rechnen(lambda x: 0.4 if 4.0 <= x < 6.0 else 0.0, mit_befehlen=False)
+        self.assertEqual(len(b), 1)
+
+    def test_rauschen_unter_dem_totband(self):
+        self.assertEqual(self.rechnen(lambda x: 0.005 * math.sin(x), dauer=600.0), [])
+
+
+class BisWiderlegtTest(unittest.TestCase):
+    def proben(self, urteile, ab=0.0, takt=0.5):
+        f = rm.Verlustfolge(2)
+        return [{'t': ab + takt * i, 'urteil': u, 'verlust': f.probe(u)} for i, u in enumerate(urteile)]
+
+    def test_zeit_bis_widerlegt_und_verlust(self):
+        p = self.proben(['confirmed'] * 8 + ['occluded', 'refuted', 'refuted', 'refuted'])
+        r = rm.bis_widerlegt({'beginn': 3.9, 'ausloesung': 4.1}, p)
+        self.assertAlmostEqual(r['widerlegt_t'], 4.5)
+        self.assertAlmostEqual(r['verlust_t'], 5.0)
+        self.assertFalse(r['vorher'])
+
+    def test_vor_der_ausloesung_und_schon_vorher(self):
+        # Getragen (Odometrie sieht nichts), dann gedreht: widerlegt vor der Auslösung
+        p = self.proben(['confirmed'] * 6 + ['refuted'] * 6)
+        r = rm.bis_widerlegt({'beginn': 3.5, 'ausloesung': 4.6}, p)
+        self.assertAlmostEqual(r['widerlegt_t'], 3.0)
+        self.assertTrue(r['vorher'])
+        self.assertAlmostEqual(r['verlust_t'], 3.5)
+        # nie widerlegt bis zur nächsten Bewegung
+        nie = rm.bis_widerlegt({'beginn': 1.0, 'ausloesung': 1.1}, self.proben(['confirmed'] * 10))
+        self.assertIsNone(nie['widerlegt_t'])
+        self.assertIsNone(nie['verlust_t'])
+
+    def test_text(self):
+        self.assertIn('0,4 s vor der Auslösung', rm._widerlegt_text(
+            {'vorher': False, 'widerlegt_nach_s': -0.4, 'verlust_nach_s': 0.1,
+             'widerlegt_wo': 'nach Fahrt 9'}, 'nachgerechnet'))
+        self.assertIn('nie widerlegt', rm._widerlegt_text(
+            {'vorher': False, 'widerlegt_nach_s': None, 'verlust_nach_s': None,
+             'widerlegt_wo': None}, 'aufgezeichnet'))
+
+
+class LagepruefungNachrechnungTest(unittest.TestCase):
+    """pose_check offline wie der Lokalisierer, an einem erfundenen Raum."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = rm.bausteine()
+        cls.feld = raum()
+        cls.karte = rm.Gitter(140, 140, 0.03, 0.0, 0.0, cls.feld.ravel())
+        cls.scorer = cls.b.MapScorer(cls.karte.feld, 0.03, 0.0, 0.0)
+
+    T0 = 100.0                    # Zeitstempel positiv, wie in einer Aufzeichnung
+
+    def nachrechnen(self, versetzt_ab=None, amcl=True, amcl_fehler=0.0, mo_alter=-1.0,
+                    luecke=None, laser=True, dauer=10.0):
+        """Proben mit Zeiten relativ zu T0. ``mo_alter`` -1,0: map->odom wie AMCL 1 s
+        vorausdatiert."""
+        lage = (2.1, 2.1, 0.0)
+        T0 = self.T0
+        tf = rm.TfBaum()
+        tf.statisch_setzen('base_link', 'laser_frame', 0.245, 0.0, math.pi / 2)
+        odom_t = T0 + np.arange(0.0, dauer, 0.02)
+        for t in odom_t:
+            tf.dynamisch_dazu('odom', 'base_link', t, *lage)
+        tf.fertig()
+        zeiten = T0 + np.arange(0.0, dauer, 0.1)
+        mo = [(t + 0.01, t - mo_alter, 0.0, 0.0, 0.0) for t in zeiten]
+        amcl_l = ([(t + 0.011, t, lage[0] + amcl_fehler, lage[1], lage[2]) for t in zeiten]
+                  if amcl else [])
+        lp = rm.LagepruefungNachrechnung(
+            self.b, self.karte, tf, mo, amcl_l, odom_t, np.zeros(len(odom_t)),
+            {'laser_frame': (0.245, 0.0, math.pi / 2)} if laser else {}, scorer=self.scorer)
+        for k in range(int(dauer * 10)):
+            s = 0.05 + 0.1 * k
+            if luecke and luecke[0] <= s < luecke[1]:
+                continue
+            x, y, g = lage
+            if versetzt_ab is not None and s >= versetzt_ab:
+                x, y = x + 0.45, y + 0.30
+            a, r = strahlen_welt(self.feld, (x + 0.245, y, g + math.pi / 2))
+            lp.scan(T0 + s + 0.02, T0 + s, 'laser_frame',
+                    rm.scan_lokal(a[0], a[1] - a[0], r, 0.05, 25.0, bis_m=math.inf))
+        return [dict(x, t=x['t'] - T0) for x in lp.fertig(T0 + dauer)]
+
+    def test_richtige_lage_bestaetigt(self):
+        p = self.nachrechnen()
+        self.assertGreaterEqual(len(p), 18)
+        self.assertEqual({x['urteil'] for x in p}, {'confirmed'})
+        self.assertTrue(all(x['frei'] for x in p[1:]))       # zwei bestätigte geben frei
+        self.assertFalse(p[0]['frei'])
+        self.assertFalse(any(x['verlust'] or x['verloren'] for x in p))
+        self.assertTrue(all(x['scan_t'] is not None and x['ms'] >= 0.0 for x in p))
+
+    def test_versetzt_widerlegt_und_bleibt_verloren(self):
+        p = self.nachrechnen(versetzt_ab=5.0)
+        vor = [x for x in p if x['t'] < 5.0]
+        nach = [x for x in p if x['t'] >= 5.6]
+        self.assertTrue(all(x['urteil'] == 'confirmed' for x in vor))
+        self.assertTrue(all(x['urteil'] == 'refuted' for x in nach))
+        verlust = [x['t'] for x in p if x['verlust']]
+        self.assertEqual(len(verlust), 1)
+        self.assertLessEqual(verlust[0] - 5.0, 2 * rm.LP_TAKT_S + 0.1)
+        erst = next(x for x in p if x['verloren'])
+        self.assertEqual(erst['art'], 'refuted')
+        self.assertTrue(all(x['verloren'] and not x['frei'] for x in p if x['t'] >= erst['t']))
+
+    def test_ausgesetzt_mit_grund(self):
+        for kwargs, grund in (({'amcl': False}, 'AMCL-Pose fehlt'),
+                              ({'amcl_fehler': 0.05}, 'map->odom gehört nicht zur jüngsten AMCL-Pose'),
+                              ({'mo_alter': 2.0}, 'map->odom-Zeitstempel ist unplausibel'),
+                              ({'laser': False}, 'Laserlage nicht verfügbar')):
+            p = self.nachrechnen(dauer=4.0, **kwargs)
+            self.assertEqual({x['urteil'] for x in p}, {'skipped'}, kwargs)
+            self.assertEqual({x['grund'] for x in p}, {grund}, kwargs)
+            self.assertFalse(any(x['frei'] for x in p), kwargs)
+            self.assertEqual(p[-1]['art'], 'stale', kwargs)
+
+    def test_scanpause_ist_ausgesetzt_und_sperrt_nach_der_frist(self):
+        p = self.nachrechnen(luecke=(4.0, 7.0))
+        in_luecke = [x for x in p if 4.9 <= x['t'] < 7.0]
+        self.assertTrue(all(x['urteil'] == 'skipped' for x in in_luecke))
+        self.assertIn('Frischer normalisierter LiDAR-Scan fehlt', {x['grund'] for x in in_luecke})
+        # Frist 2,0 s ohne gewertete Probe: gesperrt, aber nicht verloren
+        spaet = [x for x in in_luecke if x['t'] > 6.1]
+        self.assertTrue(spaet and all(not x['frei'] and x['art'] == 'stale' for x in spaet))
+        self.assertFalse(any(x['verloren'] for x in p))
+        self.assertTrue(p[-1]['frei'])
+
+
+class LagepruefungAbschnittTest(unittest.TestCase):
+    def proben(self):
+        aus = []
+        f = rm.Verlustfolge(2)
+        for i, u in enumerate(['confirmed'] * 4 + ['refuted'] * 3 + ['skipped']):
+            v = f.probe(u)
+            aus.append({'t': 10.0 + 0.5 * i, 'urteil': u, 'weg': 'direct' if u == 'confirmed' else None,
+                        'grund': ('Nur 123 Treffer gegen 45 verdeckte Strahlen' if u == 'refuted'
+                                  else 'Frischer normalisierter LiDAR-Scan fehlt' if u == 'skipped'
+                                  else ''),
+                        'art': 'confirmed' if i < 5 else 'refuted', 'frei': i < 5,
+                        'verloren': i >= 5, 'verlust': v, 'in_verlust': f.gemeldet})
+        return aus
+
+    def test_zustaende_und_text(self):
+        lp = rm.lagepruefung_abschnitt(self.proben(), 10.0, 20.0)
+        self.assertEqual(lp['proben'], 8)
+        self.assertEqual(lp['urteile'], {'confirmed': 4, 'supported': 0, 'occluded': 0,
+                                         'refuted': 3, 'skipped': 1})
+        self.assertEqual((lp['direkt'], lp['frei']), (4, 5))
+        self.assertEqual(lp['verlust_nach_s'], [2.5])
+        self.assertAlmostEqual(lp['verloren_ab_s'], 2.5)
+        self.assertEqual(lp['gruende_widerlegt'], [('Nur # Treffer gegen # verdeckte Strahlen', 3)])
+        text = rm.lagepruefung_zeilen(lp)[0]
+        self.assertIn('8 Proben: bestätigt 4, gestützt 0, nicht prüfbar 0, widerlegt 3, ausgesetzt 1', text)
+        self.assertIn('Verlust (zweimal widerlegt in Folge) nach 2,5 s', text)
+        self.assertIn('3× Nur # Treffer gegen # verdeckte Strahlen', text)
+
+    def test_abschnitt_nach_dem_verlust(self):
+        lp = rm.lagepruefung_abschnitt(self.proben(), 13.2, 20.0)
+        self.assertTrue(lp['verloren_vorher'])
+        self.assertTrue(lp['verlust_laeuft'])
+        self.assertEqual(lp['verlust_nach_s'], [])
+        text = rm.lagepruefung_zeilen(lp)[0]
+        self.assertIn('schon vorher verloren', text)
+        self.assertIn('Verlust schon vorher, die Folge widerlegter Proben läuft weiter', text)
+        self.assertIsNone(rm.lagepruefung_abschnitt(self.proben(), 30.0, 40.0))
+
+
+class AufgezeichneteLagepruefungTest(unittest.TestCase):
+    def roh(self):
+        def probe(n, urteil, ok=True, sekunde=100):
+            return json.dumps({'schema_version': 1, 'ok': ok, 'sequence': n, 'verdict': urteil,
+                               'path': 'direct', 'reason': 'Nur 12 Punkte', 'compute_ms': 4.0 * n,
+                               'scan_stamp': {'sec': sekunde, 'nanosec': 500_000_000},
+                               'pose': {'x_m': 7.654321, 'y_m': 6.54321, 'yaw_rad': 0.1},
+                               'best': {'x_m': 7.654321, 'y_m': 6.54321, 'yaw_rad': 0.1}})
+        return [(1.0, probe(1, 'confirmed', sekunde=100)), (1.5, probe(2, 'refuted', sekunde=101)),
+                (2.0, probe(3, 'refuted', sekunde=102)), (2.5, probe(4, 'skipped', ok=False)),
+                (3.0, 'kein JSON'), (3.5, probe(5, 'seltsam', sekunde=103))]
+
+    def test_liest_keine_lagen(self):
+        a = rm.aufgezeichnete_lagepruefung(self.roh())
+        self.assertEqual([x['urteil'] for x in a],
+                         ['confirmed', 'refuted', 'refuted', 'skipped', 'unbekannt'])
+        self.assertEqual([x['verlust'] for x in a], [False, False, True, False, False])
+        self.assertNotIn('7.654', json.dumps(a))
+        self.assertEqual(a[0]['grund'], 'Nur # Punkte')
+        self.assertAlmostEqual(a[1]['scan_t'], 101.5)
+
+    def test_vergleich_an_denselben_scans(self):
+        a = rm.aufgezeichnete_lagepruefung(self.roh())
+        nach = [{'scan_t': 100.5, 'urteil': 'confirmed'}, {'scan_t': 101.5, 'urteil': 'refuted'},
+                {'scan_t': 102.5, 'urteil': 'confirmed'}, {'scan_t': 109.5, 'urteil': 'refuted'}]
+        s = rm.aufgezeichnet_abschnitt(a, nach, 0.0, 10.0)
+        self.assertEqual((s['proben'], s['gemeinsam'], s['gleich']), (5, 3, 2))
+        self.assertEqual(s['urteile']['unbekannt'], 1)
+        self.assertEqual(s['verlust_nach_s'], [2.0])
+        self.assertAlmostEqual(s['ms_max'], 20.0)
+        text = rm.lagepruefung_zeilen(None, s)[0]
+        self.assertIn('gleiches Urteil wie nachgerechnet bei 67 % von 3 gemeinsamen Scans', text)
+        self.assertIn('unbekannt 1', text)
+        self.assertNotIn('7,65', text)
+
+
+class VollscanBeideScansTest(unittest.TestCase):
+    """K-6k: Die Suche zeigte nur den letzten Scan; der Freiraum galt der geglaubten Lage."""
+
+    V = {'scans': 2, 'einig': True, 'eindeutig': False, 'wertung': 0.93, 'treffer': 0.95,
+         'bestenabstand': 1.31, 'abstand_m': 0.54, 'winkel_grad': 2.0, 'freiraum_m': 0.30,
+         'freiraum_treffer_m': 0.80,
+         'je_scan': [{'wertung': 0.84, 'treffer': 0.80, 'bestenabstand': 1.02, 'bestanden': False},
+                     {'wertung': 0.93, 'treffer': 0.95, 'bestenabstand': 1.31, 'bestanden': True}]}
+
+    def test_werte_beider_scans(self):
+        text = rm.vollscan_text(self.V)
+        self.assertIn('Scan 1 (2 s früher): Wertung 0,84, Wandtrefferquote 80 %, Bestenabstand 1,02 '
+                      '– NICHT bestanden', text)
+        self.assertIn('Scan 2 (zuletzt): Wertung 0,93, Wandtrefferquote 95 %, Bestenabstand 1,31 '
+                      '– bestanden', text)
+
+    def test_freiraum_an_geglaubter_lage_und_am_treffer(self):
+        text = rm.vollscan_text(self.V)
+        self.assertIn('Freiraum der Karte an der geglaubten Lage 30 cm (unter 40 cm: Die Suche lässt '
+                      'diese Stelle nicht zu – steht Amadeus wirklich dort', text)
+        self.assertIn('am besten Kandidaten 80 cm', text)
+        self.assertNotIn('auch ohne Versetzen', text)
+        eindeutig = rm.vollscan_text(dict(self.V, eindeutig=True, freiraum_m=0.90))
+        self.assertIn('an der geglaubten Lage 90 cm, am Treffer 80 cm', eindeutig)
+
+
+class LokalisierungUmgerechnetTest(unittest.TestCase):
+    """K-6k: Sprünge von map->odom wachsen mit dem Abstand vom Ursprung der Odometrie."""
+
+    def test_reine_gierkorrektur_weit_vom_ursprung(self):
+        # Amadeus 10 m vom Ursprung der Odometrie; AMCL dreht 0,5° um Amadeus
+        ob = np.array([10.0, 0.0, 0.0])
+        d = math.radians(0.5)
+        neu_x, neu_y = 10.0 - (math.cos(d) * 10.0), -(math.sin(d) * 10.0)
+        t = np.array([0.0, 1.0])
+        L = rm.lok_spruenge(t, np.array([0.0, neu_x]), np.array([0.0, neu_y]), np.array([0.0, d]),
+                            basis=np.vstack([ob, ob]))
+        self.assertEqual(L['spruenge'], 1)                       # map->odom: 8,7 cm
+        self.assertGreater(L['max_m'], 0.08)
+        self.assertEqual(L['lage_spruenge'], 0)                  # Amadeus selbst: 0 cm, 0,5°
+        self.assertLess(L['lage_max_m'], 1e-6)
+        self.assertEqual(L['lage_zeiten'], [])
+        # ohne Odometrie bleibt es bei map->odom (Schlüssel wie bisher)
+        self.assertNotIn('lage_spruenge', rm.lok_spruenge(t, np.zeros(2), np.zeros(2), np.zeros(2)))
+
+    def test_verschiebung_zaehlt_auch_umgerechnet(self):
+        t = np.arange(3.0)
+        ob = np.tile([2.0, 1.0, 0.3], (3, 1))
+        L = rm.lok_spruenge(t, np.array([0.0, 0.0, 0.05]), np.zeros(3), np.zeros(3), basis=ob,
+                            fenster=(0.5, 2.5))
+        self.assertEqual((L['spruenge'], L['lage_spruenge']), (1, 1))
+        self.assertAlmostEqual(L['lage_max_m'], 0.05, places=6)
+
+
+class BahnOhneEigenenWegTest(unittest.TestCase):
+    def test_kein_eigener_weg(self):
+        self.assertEqual(rm.bahn_zeilen({'kein_eigener_weg': True}),
+                         ['  Bahn und Ziel: kein eigener Weg in dieser Fahrt (der Weg einer früheren '
+                          'Fahrt zählt nicht; Abstände zum Weg und zum Ziel nicht berechnet)'])
+
+    def test_anfang_ohne_eigenen_weg(self):
+        b = BahnTest().kreisen()
+        b['ohne_weg_s'] = 2.1
+        self.assertIn('die ersten 2,1 s der Fahrt ohne eigenen Weg zählen nicht', rm.bahn_zeilen(b)[0])
+        b['ohne_weg_s'] = 0.05
+        self.assertNotIn('ohne eigenen Weg', rm.bahn_zeilen(b)[0])
+
+
+@unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
+class WiederfindenGutTest(unittest.TestCase):
+    """Gute Fahrt mit AMCL-Posen: Die Lageprüfung bestätigt, nichts löst aus."""
+
+    @classmethod
+    def setUpClass(cls):
+        class Bau(DurchlaufTest):
+            VERSATZ = 0.0
+            STRAHLEN = 1080
+            REICHWEITE = 6.0
+            AMCL_LAGEN = True
+        cls.tmp = Path(tempfile.mkdtemp())
+        Bau.bauen(cls.tmp / 'aufz')
+        cls.e = rm.auswerten(cls.tmp / 'aufz')
+        cls.text = rm.bericht_text(cls.e)
+
+    def test_stand_im_kopf(self):
+        self.assertTrue(self.text.splitlines()[0].endswith(
+            ', Stand der Auswertung raumfahrt_messung 5'))
+
+    def test_bestaetigt_ohne_verlust(self):
+        w = self.e['wiederfinden']
+        self.assertIsNone(w['fehlt'])
+        self.assertEqual(w['quelle'], 'Quelltext dieses Stands')
+        self.assertGreaterEqual(w['proben'], 55)
+        self.assertGreaterEqual(w['urteile']['confirmed'], w['proben'] - 2)
+        self.assertEqual(w['urteile']['refuted'], 0)
+        f = self.e['fahrten'][0]
+        self.assertEqual(f['lagepruefung']['verlust_nach_s'], [])
+        self.assertGreaterEqual(f['lagepruefung']['frei'], f['lagepruefung']['proben'] - 1)
+        self.assertFalse(f['lagepruefung']['verloren_vorher'])
+        self.assertEqual(self.e['fehler_auswertung_4'], [])
+
+    def test_fehlalarme_und_bewegung(self):
+        w = self.e['wiederfinden']
+        self.assertEqual(w['bewegungen'], [])
+        f, p = self.e['fahrten'][0], self.e['pausen'][0]
+        self.assertEqual((f['ohne_befehl_regel'], p['ohne_befehl_regel']), ([], []))
+        self.assertTrue(f['ohne_anlass'] and p['ohne_anlass'])
+        self.assertEqual(w['gute'], {'fahrten': 1, 'fahrten_alle': 1, 'fahrten_mit_verlust': 0,
+                                     'verluste_fahrten': 0, 'widerlegt_fahrten': 0, 'pausen': 1,
+                                     'pausen_mit_verlust': 0, 'verluste_pausen': 0})
+        self.assertIn('Fahrten ohne Anlass (vor der Fahrt keine Bewegung ohne Befehl zwischen den '
+                      'Fahrten): 1 von 1; darin Verlust in 0 Fahrt(en)', self.text)
+        self.assertIn('nicht aufgezeichnet: Sie sendet nur mit wiederfinden ab beobachten', self.text)
+        self.assertIn('Bewegung ohne Befehl (Regel des Pakets Wiederfinden, aus /odom und '
+                      '/cmd_vel_nav nachgerechnet): keine Auslösung', self.text)
+        self.assertNotIn('FEHLT', self.text)
+
+    def test_abschaltbar(self):
+        e = rm.auswerten(self.tmp / 'aufz', vollscan=False, lagepruefung=False)
+        self.assertEqual(e['wiederfinden']['fehlt'], 'abgeschaltet')
+        self.assertNotIn('lagepruefung', e['fahrten'][0])
+        self.assertIn('Lageprüfung nicht nachgerechnet (abgeschaltet)', rm.bericht_text(e))
+        r = subprocess.run([sys.executable, str(Path(rm.__file__)), 'auswerten', str(self.tmp / 'aufz'),
+                            '--ohne-lagepruefung', '--ohne-vollscan'], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('Lageprüfung nicht nachgerechnet (abgeschaltet)', r.stdout)
+
+
+@unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
+class WiederfindenVersetztTest(unittest.TestCase):
+    """Wie K-6j: in der Pause von Hand gedreht und versetzt (die Odometrie sieht nur
+    die Drehung), die Lageprüfung des Lokalisierers lief mit; zwei NOT-AUS."""
+
+    @classmethod
+    def setUpClass(cls):
+        class Bau(DurchlaufTest):
+            VERSATZ = 0.0
+            STRAHLEN = 1080
+            REICHWEITE = 6.0
+            AMCL_LAGEN = True
+            VERSETZT = (4.0, 0.45, 0.30)
+            HAND = (4.0, 6.0, 0.4)
+            HAND_IN_ODOM = True
+            LAGEPRUEFUNG_AUFGEZEICHNET = True
+            ZUSATZ_LOG = ((3.0, 30, 'mission_manager', 'NOT-AUS: Raumfahrt wird beendet.'),
+                          (25.0, 30, 'mission_manager', 'NOT-AUS: Raumfahrt wird beendet.'))
+        cls.tmp = Path(tempfile.mkdtemp())
+        Bau.bauen(cls.tmp / 'aufz')
+        cls.e = rm.auswerten(cls.tmp / 'aufz')
+        cls.text = rm.bericht_text(cls.e)
+
+    def test_bewegung_ohne_befehl_mit_zeitpunkt(self):
+        b = self.e['wiederfinden']['bewegungen']
+        self.assertEqual(len(b), 1)
+        self.assertEqual((b[0]['wo'], b[0]['in_fahrt']), ('vor Fahrt 1', False))
+        self.assertAlmostEqual(b[0]['nach_s'], 4.0, delta=0.2)
+        self.assertGreater(b[0]['drehung_grad'], 40.0)
+        self.assertEqual(b[0]['weg_m'], 0.0)
+        p = self.e['pausen'][0]
+        self.assertEqual(len(p['ohne_befehl_regel']), 1)
+        self.assertAlmostEqual(p['ohne_befehl_regel'][0]['beginn_s'], 4.0, delta=0.2)
+        self.assertAlmostEqual(p['ohne_befehl']['ab_s'], 4.0, delta=0.2)
+        self.assertIn('Bewegung ohne Befehl (Regel des Pakets Wiederfinden, aus /odom und '
+                      '/cmd_vel_nav nachgerechnet): ab 4,0 s der Pause', self.text)
+
+    def test_zeit_bis_widerlegt(self):
+        b = self.e['wiederfinden']['bewegungen'][0]
+        n = b['nachgerechnet']
+        self.assertFalse(n['vorher'])
+        self.assertEqual(n['widerlegt_wo'], 'vor Fahrt 1')
+        self.assertGreaterEqual(n['widerlegt_nach_s'], -2 * rm.LP_TAKT_S)
+        self.assertLessEqual(n['widerlegt_nach_s'], 2 * rm.LP_TAKT_S)
+        self.assertLessEqual(n['verlust_nach_s'], n['widerlegt_nach_s'] + 2 * rm.LP_TAKT_S + 0.01)
+        # aufgezeichnet: widerlegt ab der Probe bei 5,0 s (aufgezeichnetes_urteil), alle 0,5 s
+        a = b['aufgezeichnet']
+        self.assertGreater(a['widerlegt_nach_s'], 0.3)
+        self.assertLess(a['widerlegt_nach_s'], 1.5)
+        self.assertAlmostEqual(a['verlust_nach_s'], a['widerlegt_nach_s'] + 0.5, delta=0.01)
+        self.assertIn('Verlust (zweimal widerlegt)', self.text)
+
+    def test_zustaende_nach_dem_versetzen(self):
+        p = self.e['pausen'][0]['lagepruefung']
+        self.assertEqual(len(p['verlust_nach_s']), 1)
+        self.assertAlmostEqual(p['verlust_nach_s'][0], 4.5, delta=0.6)
+        f = self.e['fahrten'][0]
+        self.assertTrue(f['lagepruefung']['verloren_vorher'])
+        self.assertEqual(f['lagepruefung']['urteile']['refuted'], f['lagepruefung']['proben'])
+        self.assertEqual(f['lagepruefung']['frei'], 0)
+        self.assertFalse(f['ohne_anlass'])
+        self.assertEqual(self.e['wiederfinden']['gute']['fahrten'], 0)
+        self.assertIn('Halteregel des Wächters schon vorher verloren', self.text)
+
+    def test_aufgezeichnete_lagepruefung_ohne_lagen(self):
+        a = self.e['wiederfinden']['aufgezeichnet']
+        self.assertEqual(a['proben'], 58)
+        self.assertEqual(a['urteile']['skipped'], 1)
+        self.assertGreater(a['gemeinsam'], 0)
+        self.assertGreaterEqual(a['gleich'] / a['gemeinsam'], 0.8)
+        self.assertAlmostEqual(a['ms_max'], 80.0)
+        self.assertIn('Lageprüfung des Lokalisierers aufgezeichnet: 58 Proben', self.text)
+        self.assertNotIn('FEHLT', self.text)
+        for zahl in ('7.65', '7,65', '6.54', '6,54'):
+            self.assertNotIn(zahl, self.text)
+        self.assertNotIn('7.654', json.dumps(self.e, default=float))
+
+    def test_notaus_der_fahrt_zugeordnet(self):
+        n = self.e['notaus']
+        self.assertEqual([x['wo'] for x in n], ['vor Fahrt 1', 'in Fahrt 1'])
+        self.assertIsNone(n[0]['nach_fahrtbeginn_s'])
+        self.assertAlmostEqual(n[1]['nach_fahrtbeginn_s'], 15.0, delta=0.1)
+        self.assertEqual(self.e['fahrten'][0]['notaus'], 1)
+        self.assertIn('NOT-AUS im Log: 2 Zeile(n)', self.text)
+        self.assertIn('(in Fahrt 1, 15,0 s nach ihrem Start): NOT-AUS: Raumfahrt wird beendet.',
+                      self.text)
+        self.assertIn('Halte des Kollisionsmonitors 0, NOT-AUS 1', self.text)
+        w = [x for x in self.e['warnungen'] if 'NOT-AUS' in x['text']][0]
+        self.assertEqual((w['anzahl'], w['in_fahrten'], w['wo']), (2, 1, 'vor Fahrt 1, in Fahrt 1'))
+        self.assertIn('NOT-AUS: Raumfahrt wird beendet. (vor Fahrt 1, in Fahrt 1)', self.text)
+
+    def test_vollscan_beide_scans_und_freiraum_am_treffer(self):
+        v = self.e['pausen'][0]['vollscan']
+        if v.get('fehlt'):
+            self.skipTest('robot_navigation nicht geladen: ' + v['fehlt'])
+        self.assertEqual(len(v['je_scan']), 2)
+        self.assertGreater(v['freiraum_treffer_m'], rm.VOLLSCAN_FREIRAUM_M)
+        self.assertIn('Scan 1 (2 s früher): Wertung', self.text)
+        self.assertRegex(self.text, r'Freiraum der Karte an der geglaubten Lage \d+ cm, am '
+                                    r'(Treffer|besten Kandidaten) \d+ cm')
+
+
+@unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
+class MehrereFahrtenTest(unittest.TestCase):
+    """Drei Fahrten: die zweite bekommt ihren Weg erst nach 1,6 s, die dritte keinen
+    (K-6k: Bahn und Ziel rechneten dann mit dem Weg der vorigen Fahrt). NOT-AUS
+    0,2 s nach dem Ende der ersten Fahrt gehört noch zu ihr."""
+
+    @classmethod
+    def setUpClass(cls):
+        class Bau(DurchlaufTest):
+            EREIGNISSE = ((10.0, 'Raumfahrt', 'IDLE', 'RUNNING'),
+                          (14.0, 'Raumfahrt', 'RUNNING', 'FAILURE'),
+                          (14.5, 'Raumfahrt', 'IDLE', 'RUNNING'),
+                          (22.0, 'Raumfahrt', 'RUNNING', 'SUCCESS'),
+                          (22.5, 'Raumfahrt', 'IDLE', 'RUNNING'),
+                          (29.0, 'Raumfahrt', 'RUNNING', 'SUCCESS'))
+            WEGE = ((10.1, 'ost'), (16.1, 'nord'))
+            ZUSATZ_LOG = ((14.2, 30, 'mission_manager', 'NOT-AUS: Raumfahrt wird beendet.'),)
+        cls.tmp = Path(tempfile.mkdtemp())
+        Bau.bauen(cls.tmp / 'aufz')
+        cls.e = rm.auswerten(cls.tmp / 'aufz', vollscan=False)
+        cls.text = rm.bericht_text(cls.e)
+
+    def test_bahn_nur_mit_eigenem_weg(self):
+        f1, f2, f3 = self.e['fahrten']
+        self.assertNotIn('kein_eigener_weg', f1['bahn'] or {})
+        self.assertAlmostEqual(f2['bahn']['ohne_weg_s'], 1.6, delta=0.05)
+        self.assertEqual(f3['bahn'], {'kein_eigener_weg': True})
+        self.assertIn('Bahn und Ziel: kein eigener Weg in dieser Fahrt', self.text)
+        self.assertIn('die ersten 1,6 s der Fahrt ohne eigenen Weg zählen nicht', self.text)
+
+    def test_notaus_kurz_nach_dem_ende(self):
+        self.assertEqual([x['wo'] for x in self.e['notaus']], ['in Fahrt 1'])
+        self.assertEqual([f['notaus'] for f in self.e['fahrten']], [1, 0, 0])
 
 
 if __name__ == '__main__':
