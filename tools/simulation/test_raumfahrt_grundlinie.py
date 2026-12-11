@@ -245,3 +245,67 @@ def test_laeufe_auch_in_unterordnern(tmp_path):
     gefunden = rg.laeufe_finden([tmp_path / 'bestand'])
     assert [p.parent.name for p in gefunden] == ['gleicher_raum_1', 'gleicher_raum_2']
     assert {rg.lauf_lesen(p, rs)['szenario'] for p in gefunden} == {'gleicher_raum'}
+
+
+# ---------------------------------------------------------------------------
+#  Abzug des Produkts als Referenz ablegen (seit S4, Entwurf 3.13)
+# ---------------------------------------------------------------------------
+
+def _lauf_mit_abzug(ordner: Path, **anders):
+    ordner.mkdir(parents=True)
+    abzug = {'format': 1, 'knoten': ['/amcl'], 'parameter': {'/amcl': {'alpha1': 0.2}},
+             'themen': {}, 'baeume': {}}
+    datei = ordner / 'produkt_abzug.json'
+    datei.write_text(json.dumps(abzug), encoding='utf-8')
+    e = {'szenario': {'id': 'gleicher_raum'},
+         'vorbedingungen': {'installiert_wie_src': True, 'stand_unveraendert': True},
+         'stand': _stand(), 'produkt_abzug': {'datei': datei.name,
+                                              'sha256': rg.datei_sha256(datei)}}
+    for schluessel, wert in anders.items():
+        if wert is None:
+            e.pop(schluessel, None)
+        else:
+            e[schluessel] = wert
+    (ordner / 'ergebnis.json').write_text(json.dumps(e), encoding='utf-8')
+    return ordner
+
+
+def test_abzug_ablegen_nur_aus_passendem_lauf_und_nie_ueberschreiben(tmp_path):
+    ziel = tmp_path / 'ref' / 'produkt_abzug_aus.json'
+    lauf = _lauf_mit_abzug(tmp_path / 'gut')
+    assert rg.abzug_ablegen(lauf, ziel) == ziel
+    abgelegt = json.loads(ziel.read_text(encoding='utf-8'))
+    assert abgelegt['parameter'] == {'/amcl': {'alpha1': 0.2}}
+    assert abgelegt['herkunft']['head'] == 'a' * 40
+    with pytest.raises(FileExistsError):
+        rg.abzug_ablegen(lauf, ziel)
+    for name, anders, text in (
+            ('anderes', {'szenario': {'id': 'durch_tuer'}}, 'nur aus gleicher_raum'),
+            ('schalter', {'szenario': {'id': 'gleicher_raum',
+                                       'schalter': {'wiederfinden': 'suchen'}}}, 'Vorgabe'),
+            ('fehler', {'fehler': 'Zeit abgelaufen'}, 'gescheitert'),
+            ('install', {'vorbedingungen': {'installiert_wie_src': False,
+                                            'stand_unveraendert': True}}, 'Installation'),
+            ('schmutzig', {'stand': _stand(git={'head': 'a' * 40,
+                                                'status_porcelain': [' M src/x.py']})},
+             'Änderungen'),
+            ('ohne', {'produkt_abzug': None}, 'Prüfsumme')):
+        with pytest.raises(ValueError, match=text):
+            rg.abzug_ablegen(_lauf_mit_abzug(tmp_path / name, **anders), tmp_path / f'{name}.json')
+    # Eine nachträglich geänderte Datei passt nicht mehr zur Prüfsumme
+    lauf = _lauf_mit_abzug(tmp_path / 'geaendert')
+    (lauf / 'produkt_abzug.json').write_text('{}', encoding='utf-8')
+    with pytest.raises(ValueError, match='Prüfsumme'):
+        rg.abzug_ablegen(lauf, tmp_path / 'geaendert.json')
+    # Vorgabe des Ziels ist die Referenz, die die Simulation liest
+    import raumfahrt_messgroessen as mg
+    assert mg.ABZUG_REFERENZ == rg.GRUNDLINIE_ORDNER / 'produkt_abzug_aus.json'
+
+
+def test_main_abzug_ablegen(tmp_path, capsys):
+    lauf = _lauf_mit_abzug(tmp_path / 'gut')
+    ziel = tmp_path / 'ref.json'
+    assert rg.main(['abzug-ablegen', '--lauf', str(lauf), '--ziel', str(ziel)]) == 0
+    assert str(ziel) in capsys.readouterr().out
+    assert rg.main(['abzug-ablegen', '--lauf', str(lauf), '--ziel', str(ziel)]) == 3
+    assert 'nie überschrieben' in capsys.readouterr().out

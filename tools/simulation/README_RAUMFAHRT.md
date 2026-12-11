@@ -1477,12 +1477,112 @@ der Fahrt; `amcl_fehler` (nur während der ersten Mission) und
 `lokalisierung_waehrend_fahrt` bleiben, wie sie waren. `ergebnis.ablauf_s`
 nennt Beginn und Ende des Ablaufs.
 
+## Produktschalter, Befehlskette und Abzug des Produkts (S4, 11.12.2026)
+
+Die Pakete Wiederfinden und Freikommen bringen je ein Startargument des Kerns
+mit (Vorgabe aus). Die Simulation kann sie je Szenario setzen und prüft, dass
+sie wirken (Entwurf 3.10 und 3.13). Tabellen und reine Prüfungen stehen in
+`raumfahrt_messgroessen.py`; die Anbindung in `raumfahrt_sim.py`.
+
+**Schalter** (`PRODUKT_SCHALTER`, Entscheidungen 2.2 und 4.11), Werte als
+Text wie auf der Kommandozeile:
+
+| Schalter | Werte | Vorgabe |
+|---|---|---|
+| `wiederfinden` | `aus`, `beobachten`, `pruefen`, `suchen`, `umsehen` | `aus` |
+| `wiederfinden_bewegung_scharf` | `false`, `true` (nur mit `pruefen`, `suchen`, `umsehen`) | `false` |
+| `wiederfinden_heck_bestaetigt` | `false`, `true` (nur mit `umsehen`) | `false` |
+| `freikommen` | `false`, `true` (nur mit `wiederfinden` ab `pruefen`) | `false` |
+
+Kein `freikommen_weiche` (gestrichen). Die Verbindungen
+(`SCHALTER_VORAUSSETZUNG`) sind die, die die Startprüfung des Kerns nach den
+Entwürfen verlangen wird; die Simulation lehnt sie schon beim Laden ab.
+
+Im Szenario: `"schalter": {"wiederfinden": "suchen"}`. `lade_manifest`
+lehnt jeden anderen Namen, jeden Wert außerhalb der Liste (auch `true` als
+Wahrheitswert) und jede ungültige Verbindung ab. Vor dem Start (Rückgabe 3,
+nur dieses Szenario, nichts gestartet): die Tabellen sind stimmig
+(`schalter_tabellen_pruefen`), jeder Wert ungleich der Vorgabe hat einen
+Eintrag in `SCHALTER_NACHWEIS`, und der Kern deklariert das Argument
+(`kern_deklariert` sucht mit `ast` einen Aufruf `DeclareLaunchArgument` mit
+genau diesem Namen; ein Kommentar genügt nicht, denn `ros2 launch` nimmt ein
+unbekanntes Argument still an). **Solange kein Paket einträgt, kennt jeder
+Schalter wirksam nur seine Vorgabe**; heute endet jedes Szenario mit einem
+anderen Wert mit Rückgabe 3. Aus dem Manifest kommen nur Name und Wert in den
+Aufruf (`start_argumente`: die vier Argumente von vorher, dazu `name:=wert`
+je Wert ungleich der Vorgabe); kein Szenario setzt Parameter.
+
+Tabellen, die die Pakete in ihren Commits füllen (heute leer):
+`SCHALTER_NACHWEIS` (Knoten im Graphen, Knoten, die fehlen müssen, Parameter
+mit Sollwert, nach „bereit“ über `GetParameters` gelesen; bei der Vorgabe
+dürfen die Knoten der anderen Werte nicht laufen), `ZUSATZ_SCHLUESSEL_SCHALTER`
+(Formatschlüssel der Jazzy-Zusatzdatei, nur mit dem Wert erlaubt und dann
+Pflicht, nie eine Sicherheitsabweichung, nie ein Schlüssel des Bestands; wer
+einträgt, ergänzt `jazzy_zusatz`), `KNOTEN_MODULE_SCHALTER` (in jedem Lauf
+mit `src/` verglichen, unabhängig vom Szenario), `KETTE_SCHALTER` (Sender,
+Empfänger, erklärte Eingänge des Fahrtors), `BEWEGUNG_SCHALTER` (ab S6) und
+`PRUEFFUNKTION_SCHALTER` (ab S7).
+
+**Befehlskette.** Nach „bereit“, nach jedem Auftrag und am Ende liest der
+Lauf aus dem Graphen Sender und Empfänger aller Themen `/cmd_vel…` und der
+Themen des Solls (`kette_lesen`, nur Graph-Abfragen, nichts gesendet). Soll
+(`kette_soll`) ohne Schalter: `ERWARTETE_SENDER`, `ERWARTETE_EMPFAENGER`,
+`ERLAUBTE_SENDER`, `KEIN_EMPFAENGER` aus `tools/kartierung/raumfahrt_pruefen.py`
+(importiert, nicht abgeschrieben); Empfänger von `/cmd_vel` ist die Anlage
+(`raumfahrt_sim_anlage`, am Roboter `base_hardware`); der Eingang des Fahrtors
+für Pakete (`/cmd_vel_localization_raw`) hat keinen Sender; jedes andere Thema
+`/cmd_vel…` darf keinen Sender haben. Als Empfänger zählen mitlesende
+Werkzeuge (`raumfahrt_pruefen.ist_beobachter`) und der Beobachter der
+Simulation nicht, als Sender zählt jeder. Dazu `befehle_haben_vorlaeufer` aus
+den mitgeschriebenen Befehlen: jeder Befehl ungleich null hat einen Vorläufer
+ungleich null auf einem erklärten Eingang, auf `/cmd_vel_nav` höchstens 0,30 s
+vorher (das Fahrtor wiederholt den letzten frischen Befehl mit 20 Hz bis
+`command_timeout_s` 0,25 s; der Entwurf nannte 0,10 s), auf
+`/cmd_vel_smoothed` höchstens 0,52 s (Rampe des Glätters 0,42 s und zwei
+Takte), auf `/cmd_vel` höchstens 0,10 s; ein Vorläufer darf bis 0,05 s nach
+dem Befehl gestempelt sein (Reihenfolge zweier Themen beim Mitschreiben). Die
+Fristen prüft ein Test gegen Fahrtor und `nav2_params_real.yaml`.
+
+**Abzug des Produkts bei „aus“.** `raumfahrt_sim.py --szenario gleicher_raum
+… --abzug` nimmt nach „bereit“ alle Knoten, je Knoten alle Parameter
+(`ListParameters`, `GetParameters`), alle Themen mit Typen, Sendern und
+Empfängern und die Prüfsumme jeder Datei `.xml`, auf die ein Parameter zeigt
+(Bäume der Navigation), und schreibt `produkt_abzug.json`. Was am Lauf hängt,
+steht fest in `ABZUG_AUSNAHMEN` und wird ersetzt oder weggelassen:
+`launch_ros_<pid>`, `transform_listener_impl_<adresse>`, Ausgabeordner,
+Arbeitskopie, Fassung und Fingerabdruck der Karte, Knoten der Simulation,
+mitlesende Werkzeuge; beim Vergleich der Parameter der Szenario-Abweichung
+(`notaus_nur_tor`). `raumfahrt_grundlinie.py abzug-ablegen --lauf DIR` legt
+ihn als `raumfahrt_grundlinie/produkt_abzug_aus.json` ab (nur aus
+`gleicher_raum` mit allen Schaltern auf Vorgabe, nicht gescheitert,
+installiert und geladen wie `src/`, Stand unverändert, `src/` und
+`tools/kartierung` ohne Änderungen; überschreibt nie). Die Referenz legt der
+Integrator mit einem Lauf ab; bis dahin endet ein Szenario, das sie braucht,
+mit Rückgabe 3.
+
+**Wann geprüft wird.** Nur mit dem Szenarioschlüssel `schalter` (auch leer
+oder nur mit Vorgaben) werden Vorbedingungen: `schalter_wirksam`,
+`kette_wie_soll` (jede Lesung wie das Soll) und, wenn alle Schalter auf
+Vorgabe stehen, `produkt_wie_abzug`; Kriterium: `befehle_haben_vorlaeufer`.
+Ohne den Schlüssel bleibt alles wie vorher: dieselben Argumente des Kerns,
+derselbe Graph des Beobachters, dieselben Kriterien und Vorbedingungen
+(nachgerechnet an den 37 Läufen der Grundlinie `bestand_3149d3d`, nur
+gelesen); neu in `ergebnis.json` sind nur `kette` (Soll, Lesungen, Vorläufer)
+und die Prüfsumme von `raumfahrt_messgroessen.py` im Stand. Ab S5 schaltet
+`bewertung: 2` im Manifest dieselben Prüfungen ein.
+
+Nicht nachgebildet oder offen: Der Abzug ist ein Jazzy-Abzug (unter Humble
+sichern „aus“ die Vertragstests der Pakete). Welche Werte außer den genannten
+je Lauf wechseln, zeigt erst der Vergleich zweier echter Läufe; dann kommt
+der Wert mit Grund in `ABZUG_AUSNAHMEN`, nie ein Nachstellen.
+
 ## Tests
 
 ```bash
 python3.12 -m pytest tools/simulation/test_raumfahrt_sim.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_grundlinie.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_stoerungen.py -q
+python3.12 -m pytest tools/simulation/test_raumfahrt_messgroessen.py -q
 ```
 
 Seit dem Umbau S1 zusätzlich: unbekannter Schlüssel je Ebene des Manifests,
@@ -1515,6 +1615,25 @@ aus Status oder Protokoll, Fahrt mit Tür), `bewerte_auftrag`, Vorbedingungen
 neuen Prüfungen), Ablehnungen aus `launch.log`, `lage_zusammenfassung`. In
 `test_raumfahrt_sim.py`: Schlüssel von `erwartet` je Auftrag gleich den
 Zugriffen in `bewerte_auftrag` (ast).
+Seit S4 in `test_raumfahrt_messgroessen.py`: Schalter nach Entscheidung
+ohne Weiche, jeder Schalter kennt ohne Eintrag nur seine Vorgabe, Name, Wert
+als Text und Verbindungen, Tabellen (jeder Fehler), Module aller Schalter,
+Nachweis (Knoten, Knoten der anderen Werte, Parameter, Wahrheitswerte
+streng); Soll der Kette gleich den Listen des Prüfwerkzeugs, Kette wie heute
+ohne Grund, fremde Sender und Empfänger, fehlendes Glied, Kette mit Schalter,
+Mitleser nur als Empfänger, Lesen aus einem nachgestellten Graphen, Eingang
+der Pakete und Fristen wie im Produkt, Vorläufer je Glied, Reihenfolge und
+erklärter Eingang; Abzug (Parameterwerte je Typ, Knotennamen, was am Lauf
+hängt, zwei Läufe gleich trotz Ordner, Prozessnummer und Adresse, jede
+Änderung gefunden, gleichnamige Knoten, Prüfsummen der Bäume). In
+`test_raumfahrt_sim.py`: Argumente des Kerns ohne Schalter wie vorher,
+`kern_deklariert` (Kommentar und Text zählen nicht), Rückgabe 3 ohne Nachweis,
+ohne Deklaration und ohne Referenz des Abzugs (Lauf bis vor dem Start),
+Schalter im Manifest streng, neue Vorbedingungen nur mit `schalter`,
+Zusatzdatei mit Schalter, Modulsuche mit den Modulen aller Schalter,
+`--abzug` nur als Argument und nur mit `--szenario`; in
+`test_raumfahrt_grundlinie.py` `abzug-ablegen` (nur aus passendem Lauf, nie
+überschreiben, Aufruf).
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort

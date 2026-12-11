@@ -45,6 +45,14 @@ Gespielt (diese Datei):
   Ereignisplan (``ereignisse``: Versetzen von Hand, NOT-AUS, Abbruch,
   Laser- und Odometriepause, Sperre, mit Bewegungsauslösern), Vorgabe aus.
 
+Produktschalter (seit S4, raumfahrt_messgroessen.py): ``schalter`` im Szenario
+setzt Startargumente des Kerns (nur Werte ungleich der Vorgabe, nur mit Nachweis
+und Deklaration im Kern, sonst Rückgabe 3) und schaltet die Prüfungen
+Schalternachweis, Befehlskette und Abzug des Produkts ein. Ohne den Schlüssel
+startet der Kern genau wie vorher; die Befehlskette wird nur gelesen und
+festgehalten. ``--abzug`` nimmt den Abzug des Produkts in einem Lauf (Referenz:
+raumfahrt_grundlinie.py abzug-ablegen).
+
 Auswertung: Vorbedingungen (Aufbau, Manifest, Stand des Laufs, Prüfungen,
 die in diesem Lauf nicht scheitern konnten) stehen getrennt von den
 Ergebniskriterien; bestanden heißt: beide vollständig erfüllt. Jeder Lauf
@@ -71,6 +79,7 @@ Rückgabe: 0 Erwartung erfüllt, 1 nicht erfüllt, 2 Lauf gescheitert
 from __future__ import annotations
 
 import argparse
+import ast
 import bisect
 from collections import deque
 import hashlib
@@ -106,8 +115,22 @@ from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne R
     Ereignisplan, Odometrie, auftraege_fuer, auftraege_pruefen, ereignisse_pruefen,
     gier_differenz, odom_abweichung, odom_pause_aktiv, odometrie_bauen, odometrie_konfig,
     odometrie_werte, quote_klasse, stoerungen_fuer, tuer_von, versatz_ziel, welt_zu_odom)
+# Seit S4: Schalter, Befehlskette, Abzug. Die Tabellen sind auch als raumfahrt_sim.X
+# erreichbar (dieselben Objekte); eingetragen wird in raumfahrt_messgroessen.py.
+from raumfahrt_messgroessen import (  # noqa: E402,F401
+    ABZUG_REFERENZ, KEINE_PARAMETERDIENSTE, KETTE_SCHALTER, KNOTEN_MODULE_SCHALTER,
+    PRODUKT_SCHALTER, SCHALTER_NACHWEIS, ZUSATZ_SCHLUESSEL_SCHALTER, abzug_bauen,
+    abzug_vergleichen, alle_auf_vorgabe, baeume_pruefsummen, befehle_haben_vorlaeufer,
+    kette_lesen, kette_soll, kette_vergleichen, knoten_module_alle, nachweis_pruefen,
+    nachweis_soll, parameter_wert, pruef_modul, schalter_abweichend, schalter_fuer,
+    schalter_ohne_nachweis, schalter_pruefen, schalter_tabellen_pruefen, tor_eingaenge,
+    voller_name, vorlaeufer_stufen)
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
+# Knoten der Simulation: die Anlage empfängt /cmd_vel (am Roboter base_hardware),
+# der Beobachter liest mit (für Befehlskette und Abzug kein Produkt)
+ANLAGE_KNOTEN = 'raumfahrt_sim_anlage'
+BEOBACHTER_KNOTEN = 'raumfahrt_sim_beobachter'
 RAUMAUFTRAG = REPO / 'tools' / 'kartierung' / 'raumauftrag.py'
 MANIFEST = HIER / 'raumfahrt_szenarien.json'
 LASER_TF = (0.245, 0.0, 0.660, math.pi / 2)     # base_link -> laser_frame (x, y, z, Gier)
@@ -240,7 +263,10 @@ SZENARIO_SCHLUESSEL = frozenset({
     'stoerungen',
     # seit S3: mehrere Aufträge und Ereignisplan (raumfahrt_stoerungen.auftraege_pruefen,
     # ereignisse_pruefen); ohne sie ein Auftrag über das Werkzeug wie vorher
-    'auftraege', 'ereignisse'})
+    'auftraege', 'ereignisse',
+    # seit S4: Produktschalter (raumfahrt_messgroessen.PRODUKT_SCHALTER); ohne ihn startet
+    # der Kern wie vorher, und Nachweis, Kette und Abzug sind keine Vorbedingungen
+    'schalter'})
 # Genau die Schlüssel, die bewerte (und der Lauf) aus „erwartet“ lesen; ein Test
 # sammelt die Zugriffe mit ast und vergleicht (test_erwartet_schluessel_wie_bewerte)
 ERWARTET_SCHLUESSEL = frozenset({
@@ -355,6 +381,10 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                                mit_odometrie=odometrie is not None)
         except (ValueError, KeyError) as fehler:
             raise ValueError(f'{wo}: {fehler}') from None
+        # Produktschalter (seit S4): Name und Wert aus der Liste, gültige Verbindung;
+        # den Nachweis prüft der Lauf vor dem Start (Rückgabe 3, nur dieses Szenario)
+        if 'schalter' in s:
+            schalter_pruefen(s['schalter'], f'{wo}.schalter')
     ids = [s['id'] for s in manifest['szenarien']]
     if len(ids) != len(set(ids)):
         raise ValueError('Szenario-IDs doppelt')
@@ -1155,14 +1185,37 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None) -> dict:
     return zusatz
 
 
-def zusatz_erlaubt(szenario_id: str = None) -> dict:
+def zusatz_erlaubt(szenario_id: str = None, schalter: dict = None) -> dict:
     """Erlaubte Schlüssel der Zusatzdatei: die zehn aus ZUSATZ_SCHLUESSEL für jedes
-    Szenario, dazu die Abweichung aus SZENARIO_ABWEICHUNG genau dieses Szenarios."""
+    Szenario, dazu die Abweichung aus SZENARIO_ABWEICHUNG genau dieses Szenarios und
+    (seit S4) die Formatschlüssel der gesetzten Schalterwerte
+    (ZUSATZ_SCHLUESSEL_SCHALTER; ohne gesetzten Schalter keiner). Einen Schlüssel des
+    Bestands belegt ein Schalter nicht neu (zusatz_pruefen meldet es)."""
     erlaubt = dict(ZUSATZ_SCHLUESSEL)
     if szenario_id in SZENARIO_ABWEICHUNG:
         knoten, name, _ = SZENARIO_ABWEICHUNG[szenario_id]
         erlaubt[(knoten, name)] = 'sim_abweichung_szenario'
+    for wert in schalter_abweichend(schalter or {}):
+        for schluessel, art in (ZUSATZ_SCHLUESSEL_SCHALTER.get(wert) or {}).items():
+            erlaubt.setdefault(schluessel, f'schalter_{art}')
     return erlaubt
+
+
+def zusatz_schalter_fehler(szenario_id: str = None, schalter: dict = None) -> list:
+    """Formatschlüssel eines Schalterwerts, die einen Schlüssel des Bestands neu belegten
+    oder keine Formatanpassung sind (eine Sicherheitsabweichung über einen Schalter ist
+    nicht zulässig)."""
+    bestand = zusatz_erlaubt(szenario_id)
+    fehler = []
+    for wert in schalter_abweichend(schalter or {}):
+        for schluessel, art in (ZUSATZ_SCHLUESSEL_SCHALTER.get(wert) or {}).items():
+            if schluessel in bestand:
+                fehler.append(f'Schalter {wert[0]}={wert[1]} belegt den Schlüssel {schluessel} '
+                              'des Bestands neu')
+            if art != 'format':
+                fehler.append(f'Schalter {wert[0]}={wert[1]}: {schluessel} ist keine '
+                              f'Formatanpassung ({art!r})')
+    return fehler
 
 
 def sim_abweichungen(szenario_id: str = None) -> list:
@@ -1191,15 +1244,18 @@ def zusatz_schluessel(zusatz: dict) -> set:
             for pfad in flach(inhalt['ros__parameters'])}
 
 
-def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None) -> list:
+def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
+                   schalter: dict = None) -> list:
     """Fehler, wenn die Zusatzdatei mehr als Format und die dokumentierten Abweichungen enthält.
 
     Die zweite Abweichung (SZENARIO_ABWEICHUNG) ist nur für ihr Szenario erlaubt
     und dort Pflicht; in jedem anderen Szenario ist ihr Schlüssel nicht erlaubt.
+    Ebenso die Formatschlüssel eines Schalterwerts (seit S4): nur mit ihm erlaubt
+    und dann Pflicht.
     """
-    fehler = []
+    fehler = zusatz_schalter_fehler(szenario_id, schalter)
     schluessel = zusatz_schluessel(zusatz)
-    erlaubt = zusatz_erlaubt(szenario_id)
+    erlaubt = zusatz_erlaubt(szenario_id, schalter)
     for s in sorted(schluessel - set(erlaubt)):
         fehler.append(f'nicht erlaubter Schlüssel {s}')
     for s in sorted(set(erlaubt) - schluessel):
@@ -1253,6 +1309,52 @@ def zusatz_schreiben(pfad: Path, zusatz: dict) -> None:
                      'Fahrtor kann halten).\n')
     pfad.write_text(kopf + yaml.safe_dump(zusatz, sort_keys=False, allow_unicode=True),
                     encoding='utf-8')
+
+
+def kern_deklariert(name: str, kern: Path = KERN) -> bool:
+    """Deklariert der Kern das Startargument ``name``? (seit S4, Entwurf 3.10)
+
+    Sucht mit ast einen Aufruf DeclareLaunchArgument mit genau diesem Namen als
+    erstem Argument (oder ``name=``); ein Kommentar oder ein Text genügt nicht.
+    Grund: ros2 launch nimmt ein unbekanntes Argument still an, der Schalter
+    wirkte dann nicht.
+    """
+    baum = ast.parse(Path(kern).read_text(encoding='utf-8'))
+    for knoten in ast.walk(baum):
+        if not isinstance(knoten, ast.Call):
+            continue
+        f = knoten.func
+        aufruf = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute)
+                                                        else None)
+        if aufruf != 'DeclareLaunchArgument':
+            continue
+        erstes = knoten.args[0] if knoten.args else next(
+            (k.value for k in knoten.keywords if k.arg == 'name'), None)
+        if isinstance(erstes, ast.Constant) and erstes.value == name:
+            return True
+    return False
+
+
+def start_argumente(karte_yaml, zusatz_datei, schalter: dict = None) -> list:
+    """Argumente des Kerns: die heutigen vier, dazu ``name:=wert`` je Schalter, dessen
+    Wert von der Vorgabe abweicht (Reihenfolge von PRODUKT_SCHALTER). Alle auf
+    Vorgabe: genau die Liste von vorher. Aus dem Manifest kommen nur Name und Wert,
+    nie ein Parameter."""
+    return ([f'karte:={karte_yaml}', 'antrieb:=true', 'rosbridge:=false',
+             f'zusatz_parameter:={zusatz_datei}']
+            + [f'{name}:={wert}' for name, wert in schalter_abweichend(schalter or {})])
+
+
+def schalter_vorab(schalter: dict, kern: Path = KERN) -> list:
+    """Vor dem Start (Rückgabe 3 bei Fehler): Schaltertabellen stimmig, jeder Wert
+    ungleich der Vorgabe mit Nachweis und vom Kern deklariert."""
+    fehler = list(schalter_tabellen_pruefen())
+    fehler += [f'{name}={wert}: kein Nachweis in SCHALTER_NACHWEIS (trägt das Paket ein; '
+               'bis dahin kennt der Schalter nur seine Vorgabe)'
+               for name, wert in schalter_ohne_nachweis(schalter)]
+    fehler += [f'{name}: der Kern deklariert das Startargument nicht (DeclareLaunchArgument)'
+               for name, _ in schalter_abweichend(schalter) if not kern_deklariert(name, kern)]
+    return fehler
 
 
 def punkt_auf_pfad(pfad, roboter_xy, abstand_m: float):
@@ -1722,6 +1824,17 @@ def bewerte(szenario: dict, m: dict):
         plan = m.get('ereignisplan') or []
         v['ereignisse_ausgefuehrt'] = (len(plan) == len(szenario['ereignisse'])
                                        and all(x.get('ausgefuehrt') for x in plan))
+    if 'schalter' in szenario:
+        # Seit S4 (Entwurf 3.10, 3.13), nur mit dem Schlüssel schalter (auch leer oder
+        # nur mit Vorgaben): Nachweis je Wert, Befehlskette wie Soll in jeder Lesung,
+        # bei allen Schaltern auf Vorgabe das Produkt wie der Abzug; Vorläufer jedes
+        # Fahrbefehls als Kriterium. Ohne den Schlüssel wie vorher.
+        v['schalter_wirksam'] = (m.get('schalter_nachweis') or {}).get('wirksam') is True
+        kette = m.get('kette') or {}
+        v['kette_wie_soll'] = kette.get('wie_soll') is True
+        if alle_auf_vorgabe(schalter_fuer(szenario)):
+            v['produkt_wie_abzug'] = (m.get('produkt_abzug') or {}).get('wie_referenz') is True
+        k['befehle_haben_vorlaeufer'] = (kette.get('vorlaeufer') or {}).get('erfuellt') is True
     return all(k.values()) and all(v.values()), k, v
 
 
@@ -2128,19 +2241,23 @@ def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None, gefunden=None
         'src/robot_bringup/launch/raumfahrt_kern.launch.py',
         'src/robot_bringup/config/nav2_raumfahrt.yaml',
         'src/robot_bringup/config/kollisionsmonitor_raumfahrt.yaml')}
+    # Seit S4 mit den Modulen ALLER Produktschalter (KNOTEN_MODULE_SCHALTER), unabhängig
+    # vom Szenario; mit leerer Tabelle genau KNOTEN_MODULE
+    knoten_module = knoten_module_alle(KNOTEN_MODULE)
     if gefunden is None:
-        gefunden = module_aufloesen(KNOTEN_MODULE + INSTALL_PAKETE)
+        gefunden = module_aufloesen(knoten_module + INSTALL_PAKETE)
     return {'sha256_raumfahrt_sim': datei_sha256(Path(__file__).resolve()),
-            # Module der Simulation, die der Lauf rechnet (schaltbare Störungen)
-            'sha256_module_sim': {name: datei_sha256(HIER / name)
-                                  for name in ('raumfahrt_stoerungen.py',)},
+            # Module der Simulation, die der Lauf rechnet (schaltbare Störungen, seit
+            # S4 Schalter, Befehlskette und Abzug)
+            'sha256_module_sim': {name: datei_sha256(HIER / name) for name in (
+                'raumfahrt_stoerungen.py', 'raumfahrt_messgroessen.py')},
             'sha256_szenarien': datei_sha256(manifest_pfad),
             'manifest_pfad': str(manifest_pfad),
             'sha256_benutzt': werkzeuge,
             'git': git_stand(repo),
             'install': install_vergleich(repo, install_praefixe() if praefixe is None
                                          else praefixe),
-            'module': module_vergleich(repo, gefunden),
+            'module': module_vergleich(repo, gefunden, knoten_module=knoten_module),
             'zeit': datetime.now(timezone.utc).isoformat(timespec='seconds')}
 
 
@@ -2331,7 +2448,7 @@ def bild_schreiben(pfad: Path, gitter, ursprung, aufloesung, welt, verlauf, plan
 # ---------------------------------------------------------------------------
 
 def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
-         mit_vorpruefung: bool = True) -> int:
+         mit_vorpruefung: bool = True, abzug: bool = False) -> int:
     manifest = lade_manifest(manifest_pfad)
     szenario = szenario_holen(manifest, szenario_id)
     ausgabe.mkdir(parents=True, exist_ok=False)
@@ -2367,8 +2484,35 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                          'fingerabdruck': abdruck, 'zellen': list(gitter.shape),
                          'frei': int((gitter == 0).sum()), 'belegt': int((gitter >= 65).sum())}
     raeume = raeume_bauen(manifest)
+    # Produktschalter (seit S4, Entwurf 3.10): Werte ungleich der Vorgabe nur mit Nachweis
+    # und Deklaration im Kern, sonst Rückgabe 3 vor dem Start. Mit „schalter“ (auch leer)
+    # werden Nachweis, Befehlskette und (alle auf Vorgabe) der Abzug Vorbedingungen.
+    schalter = schalter_fuer(szenario)
+    mit_schalter = 'schalter' in szenario
+    abzug_vergleich = mit_schalter and alle_auf_vorgabe(schalter)
+    if mit_schalter:
+        ergebnis['schalter'] = {'werte': schalter,
+                                'abweichend': [list(x) for x in schalter_abweichend(schalter)]}
+    fehler = schalter_vorab(schalter)
+    if fehler:
+        ergebnis['fehler'] = 'Schalter: ' + '; '.join(fehler)
+        schreiben()
+        return 3
+    # Soll der Befehlskette (raumfahrt_pruefen und KETTE_SCHALTER), vor dem Start gerechnet
+    kette_soll_lauf = kette_soll(schalter, anlage=ANLAGE_KNOTEN)
+    abzug_referenz = None
+    if abzug_vergleich:
+        try:
+            abzug_referenz = json.loads(ABZUG_REFERENZ.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as grund:
+            ergebnis['fehler'] = (f'Referenz des Produktabzugs fehlt oder ist nicht lesbar '
+                                  f'({ABZUG_REFERENZ}: {type(grund).__name__}); erst gleicher_raum '
+                                  'mit --abzug laufen lassen und mit raumfahrt_grundlinie.py '
+                                  'abzug-ablegen ablegen')
+            schreiben()
+            return 3
     zusatz = jazzy_zusatz(REPO, szenario_id)
-    fehler = zusatz_pruefen(zusatz, REPO, szenario_id)
+    fehler = zusatz_pruefen(zusatz, REPO, szenario_id, schalter)
     ergebnis['sim_abweichungen'] = sim_abweichungen(szenario_id)
     if fehler:
         ergebnis['fehler'] = 'Zusatzdatei: ' + '; '.join(fehler)
@@ -2415,6 +2559,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                                 for n in range(2, len(auftraege) + 1))
     befehlsthema_noetig = (any(a['weg'] == 'direkt' for a in auftraege)
                            or any(e['art'] == 'abbrechen' for e in ereignisse))
+    # Mitgeschriebene Fahrbefehle: die vier der Kette, mit Schaltern dazu deren erklärte
+    # Eingänge des Fahrtors (KETTE_SCHALTER); ohne Schalter genau die vier wie vorher
+    befehlsthemen = FAHRBEFEHLE + tuple(t for t in tor_eingaenge(schalter)
+                                        if t not in FAHRBEFEHLE)
     vorab = versetzen_vorab(welt, ereignisse)
     if vorab:
         ergebnis['versetzen_vorab'] = vorab
@@ -2478,7 +2626,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         """Fahrmodell, Odometrie, TF und Laser; veröffentlicht keine Karte."""
 
         def __init__(self):
-            super().__init__('raumfahrt_sim_anlage')
+            super().__init__(ANLAGE_KNOTEN)
             self.letzt = time.monotonic()
             self.zaehler = 0
             self.scan_pub = self.create_publisher(LaserScan, '/scan', qos_profile_sensor_data)
@@ -2607,9 +2755,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         """
 
         def __init__(self):
-            super().__init__('raumfahrt_sim_beobachter')
+            super().__init__(BEOBACHTER_KNOTEN)
             self.lock = threading.Lock()
-            self.befehle = {t: [] for t in FAHRBEFEHLE}
+            self.befehle = {t: [] for t in befehlsthemen}
             self.mission = None
             self.mission_zeit = None
             self.missionen = []           # (t, state, phase, message, active_command)
@@ -2632,7 +2780,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.lokal_zeit = None
             q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE)
-            for thema in FAHRBEFEHLE:
+            for thema in befehlsthemen:
                 self.create_subscription(Twist, thema, self._befehl(thema), 50)
             self.create_subscription(String, '/mission_manager/status_json', self._mission, q)
             self.create_subscription(Bool, '/localization/ready', self._bereit, 20)
@@ -2791,6 +2939,73 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             finally:
                 self.destroy_client(dienst)
 
+        def _antwort(self, dienst, anfrage, sekunden=3.0):
+            zukunft = dienst.call_async(anfrage)
+            ende = time.monotonic() + sekunden
+            while not zukunft.done() and time.monotonic() < ende:
+                time.sleep(.02)
+            return zukunft.result() if zukunft.done() else None
+
+        def alle_parameter(self, voll):
+            """Alle Parameter eines Knotens (ListParameters, GetParameters), nur lesen.
+
+            -> {Name: Wert} oder ein Text, wenn der Knoten nicht antwortet (seit S4).
+            """
+            from rcl_interfaces.srv import GetParameters, ListParameters
+            liste = self.create_client(ListParameters, f'{voll}/list_parameters')
+            holen = self.create_client(GetParameters, f'{voll}/get_parameters')
+            try:
+                if not (liste.wait_for_service(timeout_sec=3.0)
+                        and holen.wait_for_service(timeout_sec=3.0)):
+                    return 'Parameterdienste antworten nicht'
+                antwort = self._antwort(liste, ListParameters.Request(depth=0))
+                if antwort is None:
+                    return 'keine Antwort (list_parameters)'
+                namen = sorted(antwort.result.names)
+                werte = {}
+                for i in range(0, len(namen), 50):
+                    teil = namen[i:i + 50]
+                    antwort = self._antwort(holen, GetParameters.Request(names=teil))
+                    if antwort is None or len(antwort.values) != len(teil):
+                        return f'keine vollständige Antwort (get_parameters, {teil[0]} …)'
+                    werte.update({n: parameter_wert(p) for n, p in zip(teil, antwort.values)})
+                return werte
+            finally:
+                self.destroy_client(liste)
+                self.destroy_client(holen)
+
+        def abzug_lesen(self):
+            """Knoten, je Knoten alle Parameter, alle Themen mit Sendern und Empfängern.
+
+            Ohne die Knoten der Simulation und mitlesende Werkzeuge abzufragen (sie
+            fehlen im Abzug ohnehin); ein Knoten ohne Parameterdienste (tf2_ros-
+            Hilfsknoten) wird nicht abgewartet. -> (Knoten, Parameter, Themen) roh
+            """
+            rp = pruef_modul()
+            knoten, parameter, themen = [], {}, {}
+            for name, namensraum in self.get_node_names_and_namespaces():
+                voll = voller_name(namensraum, name)
+                knoten.append(voll)
+                if name in (ANLAGE_KNOTEN, BEOBACHTER_KNOTEN) or rp.ist_beobachter(name):
+                    continue
+                try:
+                    dienste = {d for d, _ in self.get_service_names_and_types_by_node(
+                        name, namensraum)}
+                except Exception:  # noqa: BLE001 - Knoten eben verschwunden
+                    dienste = set()
+                if not {f'{voll}/list_parameters', f'{voll}/get_parameters'} <= dienste:
+                    parameter[voll] = KEINE_PARAMETERDIENSTE
+                    continue
+                parameter[voll] = self.alle_parameter(voll)
+            for thema, typen in self.get_topic_names_and_types():
+                themen[thema] = {
+                    'typen': sorted(typen),
+                    'sender': [voller_name(i.node_namespace, i.node_name)
+                               for i in self.get_publishers_info_by_topic(thema)],
+                    'empfaenger': [voller_name(i.node_namespace, i.node_name)
+                                   for i in self.get_subscriptions_info_by_topic(thema)]}
+            return knoten, parameter, themen
+
         def amcl_pose(self):
             try:
                 t = self.tf_puffer.lookup_transform('map', 'base_link', Time())
@@ -2841,13 +3056,63 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     lage_verlauf = []
     ablauf = {'letzte_amcl': 0.0}
     weg_start = float(welt.travel)
+    # Seit S4: Befehlskette (Sender und Empfänger) nach „bereit“, nach jedem Auftrag und
+    # am Ende; nur Graph-Abfragen, in jedem Lauf festgehalten (Soll vor dem Start gerechnet)
+    kette_lesungen = []
+
+    def kette_lesung(wann):
+        eintrag = {'wann': wann, 't_s': round(jetzt_s(), 3)}
+        try:
+            ist = kette_lesen(beob, themen=tuple(kette_soll_lauf),
+                              mitleser=(BEOBACHTER_KNOTEN,))
+            eintrag.update(ist=ist, gruende=kette_vergleichen(ist, kette_soll_lauf))
+        except Exception as grund:  # noqa: BLE001 - als Befund festhalten
+            eintrag.update(ist=None, gruende=[
+                f'Graph nicht lesbar: {type(grund).__name__}: {grund}'])
+        kette_lesungen.append(eintrag)
+
+    def abzug_nehmen():
+        """Abzug des Produkts (seit S4, Entwurf 3.13), geschrieben nach produkt_abzug.json."""
+        knoten_roh, parameter_roh, themen_roh = beob.abzug_lesen()
+        # Nur absolute Pfade ersetzen (ein kurzer relativer Text träfe auch anderes)
+        ersetzen = [(str(ausgabe.resolve()), '<ausgabe>'), (str(REPO), '<repo>'),
+                    (str(gespeichert.version), '<fassung>'), (str(abdruck), '<fingerabdruck>')]
+        if ausgabe.is_absolute():
+            ersetzen.append((str(ausgabe), '<ausgabe>'))
+        daten = abzug_bauen(knoten_roh, parameter_roh, themen_roh,
+                            baeume_pruefsummen(parameter_roh), ersetzen=ersetzen,
+                            weglassen=(ANLAGE_KNOTEN, BEOBACHTER_KNOTEN))
+        git = (ergebnis.get('stand') or {}).get('git') or {}
+        daten.update(szenario=szenario_id,
+                     zeit=datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                     stand={'head': git.get('head'),
+                            'git_sauber': git.get('status_porcelain') == []})
+        datei = ausgabe / 'produkt_abzug.json'
+        datei.write_text(json.dumps(daten, ensure_ascii=False, indent=1), encoding='utf-8')
+        bericht = {'datei': datei.name, 'sha256': datei_sha256(datei),
+                   'knoten': len(daten['knoten']), 'themen': len(daten['themen']),
+                   'parameter': sum(len(p) for p in daten['parameter'].values()
+                                    if isinstance(p, dict)),
+                   'ohne_parameterdienste': sorted(k for k, p in daten['parameter'].items()
+                                                   if not isinstance(p, dict))}
+        if abzug_vergleich:
+            ohne = (['{}.{}'.format(*SZENARIO_ABWEICHUNG[szenario_id][:2])]
+                    if szenario_id in SZENARIO_ABWEICHUNG else [])
+            abweichungen = abzug_vergleichen(daten, abzug_referenz, ohne)
+            bericht.update(referenz=str(ABZUG_REFERENZ), ausgenommen=ohne,
+                           referenz_stand=abzug_referenz.get('stand'),
+                           abweichungen=abweichungen[:200],
+                           abweichungen_zahl=len(abweichungen),
+                           wie_referenz=not abweichungen)
+        return bericht
     try:
         prozesse.starte('scan_vereinheitlichen', [
             exe('amadeus_lidar_bringup', 'scan_vereinheitlichen'), '--ros-args',
             '-p', f'strahlen:={int(sensor["strahlen"])}'])
+        # Ohne Schalter ungleich der Vorgabe genau die vier Argumente von vorher (S4)
         prozesse.starte('launch', [sys.executable, '/opt/ros/jazzy/bin/ros2', 'launch', '-n',
-                                   str(KERN), f'karte:={karte_yaml}', 'antrieb:=true',
-                                   'rosbridge:=false', f'zusatz_parameter:={zusatz_datei}'])
+                                   str(KERN), *start_argumente(karte_yaml, zusatz_datei,
+                                                               schalter)])
         # 1. Kartenspeicher meldet die gespeicherte Fassung
         warte(lambda: beob.karten_abdruck() == abdruck, budget['start_s'],
               'Kartenspeicher meldet die Fassung')
@@ -2944,6 +3209,20 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 'max_velocity', 'max_decel', 'feedback')),
         }
         zeiten['parameter_abfrage'][1] = round(jetzt_s(), 3)
+        # Seit S4: Nachweis je Schalterwert (nur mit „schalter“), Befehlskette (jeder
+        # Lauf, nur Graph), Abzug des Produkts (mit --abzug oder mit „schalter“, alle
+        # auf Vorgabe); ohne „schalter“ und ohne --abzug nur die Kette (Millisekunden)
+        if mit_schalter:
+            soll_nachweis = nachweis_soll(schalter)
+            ergebnis['schalter_nachweis'] = nachweis_pruefen(
+                soll_nachweis,
+                [voller_name(ns, n) for n, ns in beob.get_node_names_and_namespaces()],
+                {k: beob.parameter(k, tuple(p)) for k, p in soll_nachweis['parameter'].items()})
+        kette_lesung('bereit')
+        if abzug or abzug_vergleich:
+            zeiten['produkt_abzug'] = [round(jetzt_s(), 3), None]
+            ergebnis['produkt_abzug'] = abzug_nehmen()
+            zeiten['produkt_abzug'][1] = round(jetzt_s(), 3)
         # Bild vor der Fahrt; Anfang und Ende festhalten (Verspätungen des Anlagentakts zuordnen)
         zeiten['bild_vor_fahrt'] = [round(jetzt_s(), 3), None]
         bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, [], ziel=ziel)
@@ -3330,6 +3609,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 messung['ende_1'] = {'weg': roh['weg_ende'], 'pose': roh['endpose'],
                                      'amcl': beob.amcl_pose(),
                                      't_s': roh['t_beobachtet_bis_s']}
+            kette_lesung(f'auftrag_{nummer}')       # seit S4: nach jedem Auftrag
             if 'fehler' in ergebnis:
                 abbruch = f'Lauf in Auftrag {nummer} mit Fehler beendet'
             elif roh.get('zeit_abgelaufen'):
@@ -3337,6 +3617,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         if ereignisplan is not None and abbruch is None:
             nachspiel()
         ablauf['t_ende_s'] = round(jetzt_s(), 3)
+        kette_lesung('ende')                          # seit S4: am Ende
         ergebnis['lebenszyklus_nach_fahrt'] = {n: beob.lebenszyklus(n) for n in LEBENSZYKLUS}
         # Fahrtor, NOT-AUS und Auftrag müssen am Ende der Fahrt noch im Graphen sein
         knoten = sorted({n for n, _ in beob.get_node_names_and_namespaces()})
@@ -3735,6 +4016,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                           ergebnis.get('ablehnungen_mission_manager') or [],
                           protokoll_abgelehnt, verlauf, w['fahrziele'][a['raum']])
             for roh, a in zip(roh_alle, auftraege)]
+    # Seit S4: Befehlskette in jedem Lauf festgehalten (Lesungen gegen das Soll, Vorläufer
+    # jedes Fahrbefehls); bewertet nur mit „schalter“ (bewerte)
+    ergebnis['kette'] = {
+        'soll': kette_soll_lauf, 'lesungen': kette_lesungen,
+        'wie_soll': bool(kette_lesungen) and all(not x['gruende'] for x in kette_lesungen),
+        'vorlaeufer': befehle_haben_vorlaeufer(befehle, vorlaeufer_stufen(
+            tor_eingaenge(schalter)))}
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen
@@ -3904,9 +4192,15 @@ def main(argv=None) -> int:
     p.add_argument('--manifest', type=Path, default=MANIFEST)
     p.add_argument('--ohne-abgleich', action='store_true',
                    help='Vorprüfung ohne Vollscan-Abgleich (schneller)')
+    p.add_argument('--abzug', action='store_true',
+                   help='mit --szenario: Abzug des Produkts nach „bereit“ nehmen '
+                        '(produkt_abzug.json; Referenz mit raumfahrt_grundlinie.py abzug-ablegen)')
     a = p.parse_args(argv)
     if not 0 <= a.domain <= 232:
         print('ROS_DOMAIN_ID außerhalb 0..232')
+        return 3
+    if a.alle and a.abzug:
+        print('--abzug nur mit --szenario (ein Lauf, etwa gleicher_raum)')
         return 3
     if a.alle:
         return alle(a.ausgabe, a.domain, a.manifest, a.nur)
@@ -3916,8 +4210,9 @@ def main(argv=None) -> int:
         print('ABBRUCH: nur im eigenen PID-Namensraum starten '
               '(unshare --pid --fork --mount-proc ...) oder mit --alle.')
         return 3
+    # --abzug nur, wenn verlangt, als Argument (Aufruf sonst genau wie vorher)
     return lauf(a.szenario, a.ausgabe, a.domain, a.manifest,
-                mit_vorpruefung=not a.ohne_abgleich)
+                mit_vorpruefung=not a.ohne_abgleich, **({'abzug': True} if a.abzug else {}))
 
 
 if __name__ == '__main__':

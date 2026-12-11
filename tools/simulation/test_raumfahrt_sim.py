@@ -1754,10 +1754,10 @@ def test_manifest_unbekannter_schluessel_je_ebene(tmp_path, ebene, aendern):
 
 def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_path):
     # Das heutige Manifest lädt unverändert (16 Schlüssel je Szenario, 22 in erwartet).
-    # Neu erlaubt sind nur die Schlüssel der schaltbaren Störungen (seit S2) und der
-    # Aufträge und des Ereignisplans (seit S3), die das Manifest des Auftrags nicht
-    # nutzt: Vorgabe aus
-    neu_szenario = {'stoerungen', 'auftraege', 'ereignisse'}
+    # Neu erlaubt sind nur die Schlüssel der schaltbaren Störungen (seit S2), der
+    # Aufträge und des Ereignisplans (seit S3) und der Produktschalter (seit S4), die das
+    # Manifest des Auftrags nicht nutzt: Vorgabe aus
+    neu_szenario = {'stoerungen', 'auftraege', 'ereignisse', 'schalter'}
     neu_manifest, neu_art = {'stoerungen'}, {'odom_pause'}
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
@@ -1890,3 +1890,195 @@ def test_aus_unveraendert_befehlsprofil():
         anders = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in neu.items()}
         anders[name][stelle] += delta
         assert rg.befehlsprofil_vergleichen(anders, referenz), (name, stelle)
+
+
+# ---------------------------------------------------------------------------
+#  Produktschalter, Befehlskette, Abzug: Anbindung (Entwurf 3.10, 3.13, Commit S4)
+# ---------------------------------------------------------------------------
+
+def _start_argumente_vorher(karte_yaml, zusatz_datei):
+    """Die Argumente des Kerns vor S4 (raumfahrt_sim.py bis d74b6c6)."""
+    return [f'karte:={karte_yaml}', 'antrieb:=true', 'rosbridge:=false',
+            f'zusatz_parameter:={zusatz_datei}']
+
+
+def test_start_argumente_ohne_schalter_genau_wie_vorher(manifest):
+    assert rs.start_argumente('/k/map.yaml', '/z.yaml') == _start_argumente_vorher(
+        '/k/map.yaml', '/z.yaml')
+    # Jedes Szenario des Auftrags: kein Schalter, Aufruf wie vorher
+    for s in manifest['szenarien']:
+        assert 'schalter' not in s
+        assert rs.start_argumente('/k', '/z', rs.schalter_fuer(s)) == _start_argumente_vorher(
+            '/k', '/z')
+    # Vorgaben ausdrücklich gesetzt: ebenfalls wie vorher
+    alle_aus = rs.schalter_fuer({'schalter': {'wiederfinden': 'aus', 'freikommen': 'false'}})
+    assert rs.start_argumente('/k', '/z', alle_aus) == _start_argumente_vorher('/k', '/z')
+    # Nur Werte ungleich der Vorgabe, in der Reihenfolge der Tabelle
+    gesetzt = rs.schalter_fuer({'schalter': {'freikommen': 'true', 'wiederfinden': 'pruefen'}})
+    assert rs.start_argumente('/k', '/z', gesetzt) == _start_argumente_vorher('/k', '/z') + [
+        'wiederfinden:=pruefen', 'freikommen:=true']
+
+
+def test_kern_deklariert_nur_echte_argumente(tmp_path):
+    for name in ('karte', 'antrieb', 'app_dienste', 'rosbridge', 'zusatz_parameter'):
+        assert rs.kern_deklariert(name), name
+    # Die Schalter der Pakete deklariert der Kern noch nicht (bringen die Pakete mit)
+    for name in rs.PRODUKT_SCHALTER:
+        assert not rs.kern_deklariert(name), name
+    datei = tmp_path / 'kern.launch.py'
+    datei.write_text(
+        "from launch.actions import DeclareLaunchArgument\n"
+        "import launch\n"
+        "# DeclareLaunchArgument('wiederfinden', default_value='aus')\n"
+        "TEXT = \"DeclareLaunchArgument('freikommen')\"\n"
+        "A = DeclareLaunchArgument(name='wiederfinden_heck_bestaetigt')\n"
+        "B = launch.actions.DeclareLaunchArgument('wiederfinden_bewegung_scharf')\n"
+        "C = LaunchConfiguration('nur_gelesen')\n", encoding='utf-8')
+    assert not rs.kern_deklariert('wiederfinden', datei)       # nur im Kommentar
+    assert not rs.kern_deklariert('freikommen', datei)         # nur im Text
+    assert not rs.kern_deklariert('nur_gelesen', datei)
+    assert rs.kern_deklariert('wiederfinden_heck_bestaetigt', datei)
+    assert rs.kern_deklariert('wiederfinden_bewegung_scharf', datei)
+
+
+def test_schalter_vorab_ohne_nachweis_und_ohne_deklaration(monkeypatch, tmp_path):
+    assert rs.schalter_vorab(rs.schalter_fuer({})) == []
+    gesetzt = rs.schalter_fuer({'schalter': {'wiederfinden': 'suchen'}})
+    fehler = rs.schalter_vorab(gesetzt)
+    assert any('wiederfinden=suchen: kein Nachweis' in f for f in fehler)
+    assert any('deklariert das Startargument nicht' in f for f in fehler)
+    # Mit Nachweis bleibt nur die fehlende Deklaration; mit Deklaration nichts
+    monkeypatch.setitem(rs.SCHALTER_NACHWEIS, ('wiederfinden', 'suchen'), {})
+    assert rs.schalter_vorab(gesetzt) == [
+        'wiederfinden: der Kern deklariert das Startargument nicht (DeclareLaunchArgument)']
+    kern = tmp_path / 'kern.launch.py'
+    kern.write_text("DeclareLaunchArgument('wiederfinden', default_value='aus')\n",
+                    encoding='utf-8')
+    assert rs.schalter_vorab(gesetzt, kern) == []
+    # Eine kaputte Tabelle ist in jedem Lauf ein Fehler
+    monkeypatch.setitem(rs.SCHALTER_NACHWEIS, ('wiederfinden', 'aus'), {})
+    assert rs.schalter_vorab(rs.schalter_fuer({}), kern)
+
+
+def test_manifest_schalter_streng(tmp_path):
+    def mit(schalter):
+        return _manifest_mit(tmp_path, lambda m: _szenario(m, 'gleicher_raum').__setitem__(
+            'schalter', schalter))
+    # Name und Wert aus der Liste laden (den Nachweis prüft der Lauf)
+    s = _szenario(rs.lade_manifest(mit({'wiederfinden': 'suchen'})), 'gleicher_raum')
+    assert s['schalter'] == {'wiederfinden': 'suchen'}
+    rs.lade_manifest(mit({}))
+    for schalter, text in (({'freikommen_weiche': 'true'}, 'unbekannter Schalter'),
+                           ({'wiederfinden': 'ja'}, 'nicht in der Liste'),
+                           ({'freikommen': True}, 'Werte als Text'),
+                           ({'freikommen': 'true'}, 'nur mit wiederfinden'),
+                           ('suchen', 'Wörterbuch')):
+        with pytest.raises(ValueError, match=f'gleicher_raum.schalter.*{text}|{text}'):
+            rs.lade_manifest(mit(schalter))
+
+
+def _lauf_bis_vor_dem_start(tmp_path, monkeypatch, schalter):
+    """lauf mit einem Szenario mit Schaltern, ohne Stand und ohne ROS (endet vor dem Start)."""
+    pfad = _manifest_mit(tmp_path, lambda m: _szenario(m, 'gleicher_raum').__setitem__(
+        'schalter', schalter))
+    monkeypatch.setattr(rs, 'stand_erfassen', lambda repo, pfad_: {})
+    monkeypatch.setattr(rs, 'vorpruefen', lambda *a, **k: pytest.fail('lief zu weit'))
+    rueck = rs.lauf('gleicher_raum', tmp_path / 'aus', 97, pfad)
+    return rueck, json.loads((tmp_path / 'aus' / 'ergebnis.json').read_text(encoding='utf-8'))
+
+
+def test_lauf_wert_ohne_nachweis_rueckgabe_3_vor_dem_start(tmp_path, monkeypatch):
+    rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {'wiederfinden': 'beobachten'})
+    assert rueck == 3 and 'wiederfinden=beobachten: kein Nachweis' in e['fehler']
+    assert e['schalter'] == {'werte': rs.schalter_fuer({'schalter': {
+        'wiederfinden': 'beobachten'}}), 'abweichend': [['wiederfinden', 'beobachten']]}
+    assert not (tmp_path / 'aus' / 'launch.log').exists()
+
+
+def test_lauf_ohne_referenz_des_abzugs_rueckgabe_3(tmp_path, monkeypatch):
+    monkeypatch.setattr(rs, 'ABZUG_REFERENZ', tmp_path / 'gibt_es_nicht.json')
+    rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {})
+    assert rueck == 3 and 'Referenz des Produktabzugs fehlt' in e['fehler']
+    assert 'abzug-ablegen' in e['fehler']
+
+
+def test_bewerte_mit_schalter_neue_vorbedingungen_ohne_wie_vorher(manifest):
+    s = dict(_szenario(manifest, 'gleicher_raum'))
+    m = {'bereit': True, 'abgestuerzt': [], 'knoten_vor_abbau_beendet': [],
+         'lebenszyklus_nach_fahrt': {'amcl': 'active'}, 'schutzknoten_fehlen': [],
+         'mission': {'endzustand': 'success'}, 'kontakt': False,
+         'min_abstand_koerper_fahrt_m': 0.5, 'ziel': {'xy_m': 0.05, 'gier_rad': 0.05},
+         'abstand_start_ziel_m': 2.0,
+         'kette': {'wie_soll': False, 'vorlaeufer': {'erfuellt': False}}}
+    _, k_ohne, v_ohne = rs.bewerte(s, m)
+    neu = {'schalter_wirksam', 'kette_wie_soll', 'produkt_wie_abzug', 'befehle_haben_vorlaeufer'}
+    assert not neu & (set(k_ohne) | set(v_ohne))      # ohne „schalter“ wie vorher
+    gut = dict(m, schalter_nachweis={'wirksam': True}, produkt_abzug={'wie_referenz': True},
+               kette={'wie_soll': True, 'vorlaeufer': {'erfuellt': True}})
+    _, k, v = rs.bewerte(dict(s, schalter={}), gut)
+    assert v['schalter_wirksam'] and v['kette_wie_soll']
+    assert v['produkt_wie_abzug'] and k['befehle_haben_vorlaeufer']
+    assert {x: k_ohne[x] for x in k_ohne} == {x: k[x] for x in k_ohne}
+    # Jede Prüfung kann scheitern
+    for feld, wert, gruppe, name in (
+            ('schalter_nachweis', {'wirksam': False}, 2, 'schalter_wirksam'),
+            ('produkt_abzug', {'wie_referenz': False}, 2, 'produkt_wie_abzug'),
+            ('kette', {'wie_soll': False, 'vorlaeufer': {'erfuellt': True}}, 2,
+             'kette_wie_soll'),
+            ('kette', {'wie_soll': True, 'vorlaeufer': {'erfuellt': False}}, 1,
+             'befehle_haben_vorlaeufer')):
+        ergebnis = rs.bewerte(dict(s, schalter={}), dict(gut, **{feld: wert}))
+        assert ergebnis[gruppe][name] is False, name
+    # Mit einem Schalter ungleich der Vorgabe gilt der Abzug nicht
+    _, _, v = rs.bewerte(dict(s, schalter={'wiederfinden': 'suchen'}), gut)
+    assert 'produkt_wie_abzug' not in v and 'schalter_wirksam' in v
+
+
+def test_zusatz_mit_schalter_nur_format_und_dann_pflicht(monkeypatch):
+    zusatz = rs.jazzy_zusatz(REPO)
+    gesetzt = rs.schalter_fuer({'schalter': {'wiederfinden': 'suchen'}})
+    # Ohne Einträge: mit und ohne Schalter dieselben zehn Schlüssel
+    assert rs.zusatz_erlaubt(None, gesetzt) == rs.zusatz_erlaubt() == rs.ZUSATZ_SCHLUESSEL
+    assert rs.zusatz_pruefen(zusatz, REPO, None, gesetzt) == []
+    schluessel = ('behavior_server', 'neu.plugin')
+    monkeypatch.setitem(rs.ZUSATZ_SCHLUESSEL_SCHALTER, ('wiederfinden', 'suchen'),
+                        {schluessel: 'format'})
+    # Mit dem Wert Pflicht ...
+    assert any(f"Schlüssel fehlt {schluessel}" in f
+               for f in rs.zusatz_pruefen(zusatz, REPO, None, gesetzt))
+    mit = rs.jazzy_zusatz(REPO)
+    mit['behavior_server']['ros__parameters']['neu'] = {'plugin': 'x::Y'}
+    assert rs.zusatz_pruefen(mit, REPO, None, gesetzt) == []
+    # ... ohne ihn nicht erlaubt
+    assert any('nicht erlaubter Schlüssel' in f for f in rs.zusatz_pruefen(mit, REPO))
+    # Keine Sicherheitsabweichung und kein Schlüssel des Bestands über einen Schalter
+    monkeypatch.setitem(rs.ZUSATZ_SCHLUESSEL_SCHALTER, ('wiederfinden', 'suchen'), {
+        ('cmd_vel_mission_gate', 'require_hwt601_fusion'): 'format',
+        ('mission_manager', 'enable_real_go_to_room'): 'sim_abweichung'})
+    fehler = rs.zusatz_schalter_fehler(None, gesetzt)
+    assert any('belegt den Schlüssel' in f for f in fehler)
+    assert any('keine Formatanpassung' in f for f in fehler)
+
+
+def test_stand_vergleicht_module_aller_schalter(monkeypatch):
+    gesucht = []
+    monkeypatch.setattr(rs, 'module_aufloesen',
+                        lambda namen, umgebung=None: gesucht.append(tuple(namen)) or {'module': {}})
+    monkeypatch.setitem(rs.KNOTEN_MODULE_SCHALTER, 'freikommen', ('robot_navigation.freikommen',))
+    stand = rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={})
+    assert gesucht == [rs.KNOTEN_MODULE + ('robot_navigation.freikommen',) + rs.INSTALL_PAKETE]
+    assert 'robot_navigation.freikommen: nicht gefunden' in stand['module']['abweichungen']
+
+
+def test_main_abzug_nur_als_argument_und_nur_mit_szenario(tmp_path, monkeypatch, capsys):
+    gestartet = []
+    monkeypatch.setattr(rs, 'lauf', lambda *a, **k: gestartet.append((a, k)) or 0)
+    monkeypatch.setattr(rs, 'im_eigenen_pid_namensraum', lambda: True)
+    assert rs.main(['--szenario', 'gleicher_raum', '--ausgabe', str(tmp_path / 'a'),
+                    '--abzug']) == 0
+    assert gestartet[-1][1] == {'mit_vorpruefung': True, 'abzug': True}
+    assert rs.main(['--szenario', 'gleicher_raum', '--ausgabe', str(tmp_path / 'b')]) == 0
+    assert gestartet[-1][1] == {'mit_vorpruefung': True}
+    monkeypatch.setattr(rs, 'alle', lambda *a, **k: pytest.fail('alle gestartet'))
+    assert rs.main(['--alle', '--ausgabe', str(tmp_path / 'c'), '--abzug']) == 3
+    assert '--abzug nur mit --szenario' in capsys.readouterr().out

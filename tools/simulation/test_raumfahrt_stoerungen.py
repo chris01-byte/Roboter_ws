@@ -388,9 +388,11 @@ def test_bewerte_odom_gleich_wahr_nur_in_der_idealen_stufe(manifest):
 
 
 def test_stand_haelt_pruefsumme_des_stoerungsmoduls():
+    # Seit S4 auch das Modul der Messgrößen (Schalter, Befehlskette, Abzug; Entwurf 4.2)
     stand = rs.stand_erfassen(rs.REPO, rs.MANIFEST, praefixe={}, gefunden={'module': {}})
     assert stand['sha256_module_sim'] == {
-        'raumfahrt_stoerungen.py': rs.datei_sha256(HIER / 'raumfahrt_stoerungen.py')}
+        'raumfahrt_stoerungen.py': rs.datei_sha256(HIER / 'raumfahrt_stoerungen.py'),
+        'raumfahrt_messgroessen.py': rs.datei_sha256(HIER / 'raumfahrt_messgroessen.py')}
 
 
 # ---------------------------------------------------------------------------

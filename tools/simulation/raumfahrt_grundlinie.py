@@ -36,11 +36,22 @@ verglichen wird:
    Die Toleranz des Fingerabdrucks ist die auf ihn fortgepflanzte Toleranz
    von 1e-9 je Strahl.
 
+3. Abzug des Produkts bei „aus“ (seit S4, Entwurf 3.13). Ein Lauf von
+   ``gleicher_raum`` mit ``raumfahrt_sim.py --abzug`` schreibt nach „bereit“
+   ``produkt_abzug.json`` (alle Knoten, je Knoten alle Parameter, alle Themen
+   mit Sendern und Empfängern, Prüfsumme der Bäume; was am Lauf hängt, steht
+   ersetzt oder weggelassen in einer festen Ausnahmeliste,
+   raumfahrt_messgroessen.ABZUG_AUSNAHMEN). ``abzug-ablegen`` legt ihn als
+   ``raumfahrt_grundlinie/produkt_abzug_aus.json`` ab (überschreibt nie). Jeder
+   Lauf mit dem Szenarioschlüssel ``schalter`` und allen Schaltern auf Vorgabe
+   vergleicht damit (Vorbedingung ``produkt_wie_abzug``).
+
 Aufruf:
     python3.12 tools/simulation/raumfahrt_grundlinie.py ablegen --laeufe DIR [DIR ...]
     python3.12 tools/simulation/raumfahrt_grundlinie.py vergleichen \
         --grundlinie raumfahrt_grundlinie/bestand_<HEAD>.json --laeufe DIR [DIR ...]
     python3.12 tools/simulation/raumfahrt_grundlinie.py befehlsprofil
+    python3.12 tools/simulation/raumfahrt_grundlinie.py abzug-ablegen --lauf DIR
 ``--laeufe`` nimmt Laufordner (mit ``ergebnis.json``) oder Ausgabeordner von
 ``--alle`` (je Szenario ein Unterordner). Rückgabe: 0 wie Grundlinie bzw.
 Referenz, 1 Abweichung (berichtet), 3 Aufruf oder Daten falsch.
@@ -469,6 +480,55 @@ def grundlinie_ablegen(pfade, ziel_ordner: Path = GRUNDLINIE_ORDNER, rs=None,
     return ziel
 
 
+def _messgroessen():
+    if str(HIER) not in sys.path:
+        sys.path.insert(0, str(HIER))
+    import raumfahrt_messgroessen
+    return raumfahrt_messgroessen
+
+
+def abzug_ablegen(lauf_ordner: Path, ziel: Path = None) -> Path:
+    """Abzug eines Laufs als Referenz ablegen (überschreibt nie).
+
+    Nur aus einem Lauf von PROFIL_SZENARIO mit allen Schaltern auf Vorgabe, der nicht
+    gescheitert ist, dessen installierte Pakete und geladene Module wie src/ waren,
+    dessen Stand sich während des Laufs nicht änderte und dessen src/ und
+    tools/kartierung ohne Änderungen gegen HEAD waren; die Datei muss zur Prüfsumme
+    in ergebnis.json passen.
+    """
+    mg = _messgroessen()
+    ziel = Path(ziel) if ziel is not None else mg.ABZUG_REFERENZ
+    ordner = Path(lauf_ordner)
+    e = json.loads((ordner / 'ergebnis.json').read_text(encoding='utf-8'))
+    szenario = e.get('szenario') if isinstance(e.get('szenario'), dict) else {}
+    if szenario.get('id') != PROFIL_SZENARIO:
+        raise ValueError(f'Abzug nur aus {PROFIL_SZENARIO}, nicht {szenario.get("id")!r}')
+    if not mg.alle_auf_vorgabe(mg.schalter_fuer(szenario)):
+        raise ValueError('Abzug nur mit allen Schaltern auf Vorgabe')
+    if e.get('fehler'):
+        raise ValueError(f'Lauf gescheitert: {e["fehler"]}')
+    vor = e.get('vorbedingungen') or {}
+    if vor.get('installiert_wie_src') is not True or vor.get('stand_unveraendert') is not True:
+        raise ValueError('Installation oder geladene Module nicht wie src/, oder Stand während '
+                         'des Laufs geändert')
+    git = (e.get('stand') or {}).get('git') or {}
+    if not git.get('head') or git.get('status_porcelain') != []:
+        raise ValueError('src/ oder tools/kartierung mit Änderungen gegen HEAD (der Abzug '
+                         'gehört zu einem festen Stand)')
+    bericht = e.get('produkt_abzug') or {}
+    datei = ordner / str(bericht.get('datei') or 'produkt_abzug.json')
+    if not datei.is_file() or datei_sha256(datei) != bericht.get('sha256'):
+        raise ValueError(f'{datei}: fehlt oder passt nicht zur Prüfsumme in ergebnis.json '
+                         '(Lauf mit --abzug?)')
+    abzug = json.loads(datei.read_text(encoding='utf-8'))
+    if ziel.exists():
+        raise FileExistsError(f'{ziel} existiert; die Referenz wird nie überschrieben')
+    abzug['herkunft'] = {'lauf': str(ordner), 'head': git['head'], 'sha256_lauf': bericht['sha256']}
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    ziel.write_text(json.dumps(abzug, ensure_ascii=False, indent=1), encoding='utf-8')
+    return ziel
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     teile = p.add_subparsers(dest='befehl', required=True)
@@ -480,8 +540,15 @@ def main(argv=None) -> int:
     vergleich.add_argument('--laeufe', nargs='+', type=Path, required=True)
     vergleich.add_argument('--ausgabe', type=Path, help='Bericht als JSON')
     teile.add_parser('befehlsprofil', help='Befehlsprofil gegen die Referenz prüfen')
+    abzug = teile.add_parser('abzug-ablegen', help='Abzug des Produkts eines Laufs als '
+                             'Referenz ablegen')
+    abzug.add_argument('--lauf', type=Path, required=True)
+    abzug.add_argument('--ziel', type=Path, default=None)
     a = p.parse_args(argv)
     try:
+        if a.befehl == 'abzug-ablegen':
+            print(abzug_ablegen(a.lauf, a.ziel))
+            return 0
         if a.befehl == 'ablegen':
             print(grundlinie_ablegen(a.laeufe, a.ziel))
             return 0
