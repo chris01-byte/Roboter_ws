@@ -72,6 +72,18 @@ from launch_ros.parameter_descriptions import ParameterValue
 STRAHLEN = 2160
 # Grenzen der Anfahrrampe wie slam_lidar_hwt601.launch.py (LAB-Vergleich)
 RAMPE_MS = (100, 2000)
+# Bremsrampe des Antriebs [ms] fuer die Raumfahrt, fest (K-6j, 11.12.2026,
+# Entscheidung Projektinhaber: „ja baue es neu“). Der ESS23-RS verteilt jede
+# Sollwertaenderung auf die Rampenzeit, gerechnet ab dem vorigen Sollwert;
+# base_hardware schreibt alle 50 ms. Mit 400 ms aus base_hardware_params.yaml
+# folgt ein Rad beim Langsamerwerden feinen Schritten nur mit einem Achtel
+# der befohlenen Steigung (K-6i: 1,6 s Verzug, Richtungswechsel am Rad 1,8
+# bis 2,4 s); Amadeus dreht ueber die Wegrichtung hinaus. 100 ms ist derselbe
+# Wert wie beim Anfahren (seit 15.11.2026). Wirkung auch auf jeden Halt:
+# Aus 0,10 m/s steht der Antrieb nach einem Stopp in 0,1 s statt 0,4 s
+# (kuerzerer Weg, haerterer Ruck). Die anderen Starts behalten 400 ms.
+# Rueckfall: die Zeile 'decel_ms' unten entfernen (Stand K-6e).
+BREMSEN_MS = 100
 # Start der Radsensoren bzw. des Antriebs [s] nach dem Startstoss des Kerns
 # (Kopf); slam_lidar_hwt601.launch.py nimmt dafuer 15 s.
 VERZOEGERUNG_S = '24.0'
@@ -168,7 +180,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'hwt601_accel_ms', default_value='2000',
             description='Anfahrrampe des Antriebs [ms], ganze Zahl 100..2000 (wie '
-                        'slam_lidar_hwt601.launch.py; Bremsen unveraendert).'),
+                        'slam_lidar_hwt601.launch.py; Bremsen fest 100 ms, BREMSEN_MS).'),
         DeclareLaunchArgument(
             'encoder_start_verzoegerung_s', default_value=VERZOEGERUNG_S,
             description='Radsensoren bzw. Antrieb starten erst nach dem Startstoss des '
@@ -220,6 +232,7 @@ def generate_launch_description():
                 'allow_rs485': allow_rs485,
                 'accel_ms': ParameterValue(LaunchConfiguration('hwt601_accel_ms'),
                                            value_type=int),
+                'decel_ms': BREMSEN_MS,
                 'encoder_timing_recovery_enabled': True,
                 'isolate_feedback_output': True,
                 'feedback_output_cpu_affinity': [-1],

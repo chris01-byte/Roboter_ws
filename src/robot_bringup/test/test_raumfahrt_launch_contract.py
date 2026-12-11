@@ -416,6 +416,42 @@ def _vorlage(antrieb, **mehr):
                       encoder_shadow_start_delay_s=str(RADSENSOREN_S), **mehr)
 
 
+BREMSEN_MS = 100
+
+
+def _ohne_bremszeit(knoten):
+    """Antrieb der Raumfahrt ohne ihre eine gewollte Abweichung von der Vorlage:
+    die Bremszeit (K-6j, 11.12.2026). Der Antrieb der Raumfahrt bremst mit 100 ms
+    statt 400 ms aus base_hardware_params.yaml, weil die Räder sonst beim
+    Langsamerwerden nur träge folgen (K-6i: 1,6 s Verzug)."""
+    if knoten.name != ANTRIEB[0]:
+        return knoten
+    parameter = copy.deepcopy(knoten.parameter)
+    eigene = [p for p in parameter if isinstance(p, dict) and 'decel_ms' in p]
+    assert len(eigene) == 1 and eigene[0].pop('decel_ms') == BREMSEN_MS, knoten.parameter
+    return dataclasses.replace(knoten, parameter=parameter)
+
+
+@braucht_pakete
+def test_bremszeit_der_raumfahrt(karte):
+    """K-6j: decel_ms 100 nur im Antrieb der Raumfahrt, fest in der Basis; das Produkt
+    und die Vorlage (slam_lidar_hwt601.launch.py) behalten 400 ms."""
+    eigen = _raumfahrt(karte, antrieb='true', hwt601_accel_ms='100')
+    assert eigen.eins(ANTRIEB[0]).werte['decel_ms'] == BREMSEN_MS
+    assert eigen.eins(ANTRIEB[0]).werte['accel_ms'] == 100
+    vorlage = _vorlage('true', hwt601_accel_ms='100')
+    assert 'decel_ms' not in vorlage.eins(ANTRIEB[0]).werte
+    produkt = yaml.safe_load((SRC / 'base_hardware' / 'config'
+                              / 'base_hardware_params.yaml').read_text(encoding='utf-8'))
+    assert produkt['base_hardware']['ros__parameters']['decel_ms'] == 400
+    quelle = BASIS.read_text(encoding='utf-8')
+    assert f'BREMSEN_MS = {BREMSEN_MS}\n' in quelle
+    assert quelle.count("'decel_ms': BREMSEN_MS,") == 1
+    # ohne Antrieb liest die Raumfahrt die Radsensoren nur; dort gibt es keine Bremszeit
+    lesend = _raumfahrt(karte, antrieb='false')
+    assert 'decel_ms' not in lesend.eins(NUR_LESEN[0]).werte
+
+
 @braucht_pakete
 @pytest.mark.parametrize('antrieb', ['false', 'true'])
 @pytest.mark.parametrize('rampe', ['2000', '1500', '100'])
@@ -426,8 +462,8 @@ def test_antriebsteil_gleich_slam_lidar_hwt601(karte, antrieb, rampe):
                else (NUR_LESEN[0], ANTRIEB[0]))
     assert weg not in eigen.namen()
     # Name, Paket, Programm, Parameter, Umbenennungen, Prozessangaben und
-    # (bei gleicher Verzögerung) Zeitstufe
-    assert eigen.eins(da) == vorlage.eins(da)
+    # (bei gleicher Verzögerung) Zeitstufe; einzige Abweichung: die Bremszeit
+    assert _ohne_bremszeit(eigen.eins(da)) == vorlage.eins(da)
     if antrieb == 'true':
         werte = eigen.eins(da).werte
         assert werte['dry_run'] is False and werte['allow_rs485'] is True
@@ -446,7 +482,7 @@ def test_basis_ist_slam_lidar_hwt601_ohne_slam(antrieb):
     for k in eigen.knoten:
         # Alle Felder: auch Namensraum, ROS-Argumente, Präfix, Neustart,
         # Umgebung und SIGTERM-Frist
-        assert k == vorlage.eins(k.name), k.name
+        assert _ohne_bremszeit(k) == vorlage.eins(k.name), k.name
     # Der Kreisel bekommt den bestätigten Stillstand als echten Wahrheitswert
     assert eigen.eins('hwt601_shadow').werte['operator_stationary_confirmed'] is True
 
@@ -454,7 +490,8 @@ def test_basis_ist_slam_lidar_hwt601_ohne_slam(antrieb):
 @braucht_pakete
 @pytest.mark.parametrize('antrieb', ['false', 'true'])
 def test_radsensoren_oder_antrieb_nach_24_s(karte, antrieb):
-    """Einzige gewollte Abweichung von slam_lidar_hwt601.launch.py (Kopf der Basis)."""
+    """Gewollte Abweichung von slam_lidar_hwt601.launch.py (Kopf der Basis); seit K-6j
+    dazu die Bremszeit des Antriebs (test_bremszeit_der_raumfahrt)."""
     da = ANTRIEB[0] if antrieb == 'true' else NUR_LESEN[0]
     lauf = _raumfahrt(karte, antrieb=antrieb)
     assert lauf.eins(da).zeit == RADSENSOREN_S
@@ -470,7 +507,7 @@ def test_radsensoren_oder_antrieb_nach_24_s(karte, antrieb):
     # Die Vorlage nimmt 15 s; sonst sind beide gleich (Tests oben)
     vorlage = _auswerten(SLAM_HWT, active_drive=antrieb, operator_stationary_confirmed='true')
     assert vorlage.eins(da).zeit == VORLAGE_S
-    assert dataclasses.replace(lauf.eins(da), zeit=VORLAGE_S) == vorlage.eins(da)
+    assert dataclasses.replace(_ohne_bremszeit(lauf.eins(da)), zeit=VORLAGE_S) == vorlage.eins(da)
     # Fest von oben, nicht von der Kommandozeile (dort lehnt die Vorprüfung ab)
     quelle = RAUMFAHRT.read_text(encoding='utf-8')
     assert "ENCODER_START_S = '24.0'" in quelle
