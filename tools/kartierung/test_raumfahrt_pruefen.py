@@ -1889,6 +1889,23 @@ class ZustandTest(unittest.TestCase):
         bereit, zeilen = self.bewerte(b)
         self.assertTrue(bereit, zeilen[-1])
 
+    def test_aufzeichnung_der_messung_liest_nur_mit(self):
+        """K-6f: Der Aufzeichner (raumfahrt_messung.py) ist ein mitlesendes Werkzeug."""
+        self.assertTrue(rp.ist_beobachter('raumfahrt_messung_aufzeichnung'))
+        b = gute_beobachtung()
+        b['knoten'] += ['raumfahrt_messung_aufzeichnung']
+        b['endpunkte']['/cmd_vel'] = (['collision_monitor'], ['raumfahrt_messung_aufzeichnung'])
+        bereit, zeilen = self.bewerte(b)
+        self.assertTrue(bereit, zeilen[-1])
+        # als Sender zählt er wie jeder andere
+        b = gute_beobachtung()
+        b['knoten'] += ['raumfahrt_messung_aufzeichnung']
+        b['endpunkte']['/cmd_vel_nav'] = (['cmd_vel_mission_gate', 'raumfahrt_messung_aufzeichnung'],
+                                          ['velocity_smoother'])
+        bereit, zeilen = self.bewerte(b)
+        self.assertFalse(bereit)
+        self.assertIn('/cmd_vel_nav sollte genau cmd_vel_mission_gate senden', zeilen[-1])
+
     def test_beobachter_nur_als_empfaenger(self):
         self.assertIn('raumauftrag_', rp.BEOBACHTER)
         self.assertTrue(rp.ist_beobachter('raumauftrag_1234abcd'))

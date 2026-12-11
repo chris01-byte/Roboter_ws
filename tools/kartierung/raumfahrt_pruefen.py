@@ -249,9 +249,13 @@ _STRICHE = {0x2010: '-', 0x2011: '-', 0x2012: '-', 0x2013: '-', 0x2014: '-', 0x2
 
 EIGENER_KNOTEN = 'raumfahrt_pruefen_'
 # Nur mitlesende Knoten: dieses Werkzeug, das der Kartiersitzung, der
-# Raumauftrag (zählt Fahrbefehle mit) und ros2-Kommandos wie topic echo/hz.
-# Gilt nur für Empfänger: Als Sender zählen auch sie.
-BEOBACHTER = (EIGENER_KNOTEN, '_ros2cli_', 'kartiersitzung_', 'raumauftrag_')
+# Raumauftrag (zählt Fahrbefehle mit), die Aufzeichnung der Messung
+# (raumfahrt_messung.py, K-6f: nur Abonnements, keine Fahrbefehle, keine
+# Action-Themen) und ros2-Kommandos wie topic echo/hz.
+# Gilt nur für Empfänger: Als Sender zählen auch sie, und als Kunde einer
+# Aktion (Abonnent von …/_action/status) zählt jeder Knoten.
+BEOBACHTER = (EIGENER_KNOTEN, '_ros2cli_', 'kartiersitzung_', 'raumauftrag_',
+              'raumfahrt_messung_')
 # Alle ros2-Kommandos heißen „_ros2cli_…“, auch die sendenden (ros2 topic pub:
 # _ros2cli_<PID>, ros2 action send_goal: _ros2cli_send_goal_…, ros2 service
 # call: _ros2cli_requester_…). Auf der Erlaubnisliste steht so ein Knoten nur,
