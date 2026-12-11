@@ -1,27 +1,143 @@
-# Aktueller Auftrag der Handkartierung: keiner
+# Aktueller Auftrag der Handkartierung: K-6k – Aufzeichnung von K-6j neu auswerten (ohne Antrieb)
 
-Stand 11.12.2026 (abends): K-6j ist ausgeführt und ausgewertet
-([Archiv](archiv/20261211-k6j-regler-und-antrieb/)). Das Kreiseln ist
-behoben (Drehgrenze des Reglers 20,0 und Bremszeit des Antriebs 100 ms, beide
-nur in der Raumfahrt). Amadeus fuhr erstmals selbst durch die ganze Wohnung
-und durch die schmale Küchentür in die Küche.
+**Festgehalten am 11.12.2026.** Er wird aktiv, sobald der Projektinhaber
+ihn übergibt. Er läuft auf dem **Jetson**, **ohne Antrieb und ohne Start**:
+kein Robotik-Stack, kein ROS-Knoten am Roboter, keine Fahrt, kein Build,
+keine Nachricht an Christopher außer dem Ende. Er rechnet nur die
+vorhandene Aufzeichnung aus K-6j (`$SH_PR/k6j/aufz/`) mit der erweiterten
+Auswertung neu. Wo Amadeus steht und ob sein Not-Halt gedrückt ist, spielt
+dafür keine Rolle.
 
-Offen sind drei Befunde aus dieser Fahrt:
+**Warum es ihn gibt:** In K-6j
+([Archiv](archiv/20261211-k6j-regler-und-antrieb/)) fuhr Amadeus erstmals
+selbst durch die ganze Wohnung. Auf dem Rückweg blieb er an der Küchentür
+stehen; danach wurde er von Hand versetzt, die Software bemerkte das nicht,
+und jeder Auftrag endete mit „Weg versperrt“. Die Ursachen sind im Code
+geprüft, aber vier Dinge sind nicht gemessen. Die Auswertung („Stand der
+Auswertung raumfahrt_messung 4“, `tools/kartierung/raumfahrt_messung.py`)
+liest sie aus der vorhandenen Aufzeichnung, nur mit Zahlen:
 
-1. Auf dem Rückweg blieb Amadeus an der Küchentür stehen und kam von selbst
-   nicht mehr weg (Freikommen ist nicht gebaut).
-2. Wird Amadeus bei laufendem Start von Hand versetzt, bemerkt die Software
-   das nicht: Die Lage auf der Karte stimmt nicht mehr, „Wiederfinden“ bleibt
-   „bestätigt“, und jeder Auftrag endet mit „Weg versperrt“.
-3. Der Planer fand mehrfach keinen Weg, obwohl es einen gab.
+1. **Wie stand Amadeus an der Küchentür?** Je Fahrt die Abstände der
+   Laserpunkte zur gepolsterten Kontur (links, rechts, voraus, mit Ort),
+   Punkte in Kontur, Saum und Haltebereich, der engste Durchgang.
+2. **Wie gut passt der Laser zur Karte, und ab wann nicht mehr?** Die
+   Wandtrefferquote je Fahrt und je Pause; daraus kommen die Grenzwerte für
+   eine laufende Prüfung der Lage.
+3. **Wie weit wurde Amadeus versetzt, und hätte er sich dort
+   wiedergefunden?** Am Ende jeder Pause dieselbe globale Suche wie beim
+   Start; dazu Bewegung ohne Fahrbefehl und die Zeilen des Wächters.
+4. **War die Kostenkarte bei „kein Weg“ wirklich zu?** Zu jedem „kein Weg“
+   das Kostenkartenbild davor und danach, und zu welcher Fahrt die Fehler
+   des Planers gehören.
 
-Welcher davon zuerst gebaut und gefahren wird, entscheidet Christopher; jede
-Fahrt braucht eine eigene, festgehaltene Freigabe. Bis dahin läuft am
-Roboter nichts für die Handkartierung.
+| | |
+|---|---|
+| Plan | [KONZEPT.md](KONZEPT.md) Stufe K-6 (Abschnitt 2.22) |
+| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` gleich `09c93b5` (Stand von K-6j); Aufzeichnung `$SH_PR/k6j/aufz/` aus K-6j (mit `k6j.env`, Release `k6j-20261211_1436`) |
+| Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6k.md` mit der ganzen neuen Auswertung |
+| Nicht-Ziele | kein Start, kein Build, keine Fahrt, kein ROS-Knoten am Roboter; die Aufzeichnung nicht öffnen, kopieren, anzeigen, ändern oder löschen (nur `auswerten`); keine Änderung an Code, Parametern, `k6j.env`, Release oder den Dateien aus K-6j (die alte `messung.txt` bleibt) |
+| Rückfall | Neu am Jetson nur `$SH_PR/k6j/messung4*` und der Bericht; löschen genügt |
 
-**Bis dahin gilt am Roboter:** Amadeus nicht von Hand versetzen, solange ein
-Start läuft. Muss er umgestellt werden: Start beenden, Amadeus (Not-Halt
-gedrückt) an eine freie Stelle schieben, neu starten; beim Start sucht er
-seine Lage von Grund auf neu.
+## Regeln
 
-Stand und nächster Schritt: [STATUS.md](STATUS.md).
+- **Nur die Befehle unten**, jeder Block in einer neuen Shell mit dem
+  abgedruckten Anfang; Zeitlimit je Block 600000 ms.
+- Kein `ros2 launch`, kein Start eines Werkzeugs außer den Tests und
+  `raumfahrt_messung.py auswerten`; kein Signal an irgendeinen Prozess.
+- **Keine Kartenbilder, Scans, Koordinaten, Adressen im Chat oder im
+  Bericht**; aus der Aufzeichnung nur, was `auswerten` ausgibt. Die Datei
+  `messung4.json` bleibt am Jetson und kommt nicht in den Bericht.
+- Läuft am Jetson ein Robotik-Stack oder ein anderer Agent: nichts beenden,
+  nichts starten, berichten, Ende.
+
+## Schritt 0 – Bestand
+
+```bash
+date -Iseconds
+cd ~/roboter_worktrees/selbstheilung-v2
+python3 tools/kartierung/roboterknoten.py; echo "exit=$?"
+source ~/roboter_worktrees/k6j.env; ls -d "$SH_PR/k6j/aufz" "$SH_PR/k6j/aufz/metadata.yaml"
+grep -c '"ende"' "$SH_PR/k6j/aufz-aufzeichnung.json"; ls "$SH_PR/k6j" | grep -c '^messung4'
+df -BG --output=avail "$SH_PR" | tail -n 1
+```
+
+Erwartet: „Keine Amadeus-Knoten aktiv.“ (exit=0), beide Pfade vorhanden,
+`1`, `0`, mindestens 2 GB frei. Sonst: berichten, Ende.
+
+## Schritt 1 – Stand holen
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2 && git status --short && git pull --ff-only && git rev-parse HEAD
+head -n 1 docs/handkartierung/AUFTRAG.md
+echo "src seit K-6j: $(git diff --stat 09c93b5 HEAD -- src/ | wc -l) Zeilen"
+git diff --stat 09c93b5 HEAD -- tools/ | tail -n 4
+```
+
+Erwartet: `git status` leer, `pull` ohne Fehler, die Überschrift dieses
+Auftrags, „src seit K-6j: 0 Zeilen“ und unter `tools/` genau
+`tools/kartierung/README.md`, `raumfahrt_messung.py`,
+`test_raumfahrt_messung.py`. Sonst: berichten, Ende.
+
+## Schritt 2 – Tests
+
+```bash
+source ~/roboter_worktrees/k6j.env && cd "$SH_SRC" && \
+env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q -p no:cacheprovider \
+  tools/kartierung/test_raumfahrt_messung.py 2>&1 | tail -3 | tee "$SH_PR/k6j/messung4_tests.txt"
+```
+
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 90 bestanden, 1
+übersprungen). Die Tests bauen kleine Aufzeichnungen in einem
+Temp-Verzeichnis und starten keinen ROS-Knoten. Schlägt etwas fehl:
+Ausgabe ganz in den Bericht, Ende.
+
+## Schritt 3 – Auswerten
+
+Im Hintergrund starten (die Auswertung von K-6j dauerte wenige Minuten; neu
+dazu kommen bis zu 16 globale Suchen von je einigen Sekunden):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --json "$D/messung4.json" \
+  > "$D/messung4_roh.txt" 2>&1 < /dev/null &
+echo $! > "$D/messung4.pid"; echo "Auswertung PID $(cat "$D/messung4.pid")"
+```
+
+Dann abfragen, bis sie fertig ist (den Block höchstens viermal; kein
+zweiter Start):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+Q=$(cat "$D/messung4.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+  grep -v "^\[" "$D/messung4_roh.txt" | sed "s|$HOME|~|g" | tee "$D/messung4.txt"; fi
+```
+
+Erwartet: Die erste Zeile endet mit „Stand der Auswertung raumfahrt_messung
+4“. In jedem Block „Fahrt N“ stehen am Ende die neuen Zeilen
+„Laserpunkte zur gepolsterten Kontur (Auswertung 4 …“, „Während der
+Fahrt: …“, „Wandtrefferquote …“ und „Log der Fahrt: …“; bei Fahrten mit
+„kein Weg“ zusätzlich „Kein Weg (N-mal) gegen das Kostenkartenbild …“.
+Danach der Abschnitt „Zwischen den Fahrten (Auswertung 4; ohne Mission):“
+mit je einer Zeile je Pause und darunter „Vollscan-Suche wie beim Start,
+am Ende der Pause: …“, dann „Wächter (localization_guard) im Log: N
+Zeile(n)“. Steht bei der Vollscan-Suche „nicht berechnet (robot_navigation
+nicht geladen)“: so in den Bericht, nicht wiederholen. Endet die
+Auswertung mit einem Fehler (Traceback): Ausgabe ganz in den Bericht.
+Läuft sie nach vier Abfragen noch: berichten (kein Signal).
+
+## Bericht
+
+Datei `~/handkartierung_bericht_k6k.md`, ohne Kartenbilder, Scans,
+Koordinaten und Adressen, Pfade mit `~`:
+
+1. Stand (HEAD), Schritte 0 bis 2 (Ausgaben).
+2. **`messung4.txt` ganz**, auch die Befehlskette je Fahrt.
+3. Alles, was nicht lief oder abwich.
+
+Keine eigene Deutung der Ursache nötig.
+
+## Ende
+
+Kein Commit, kein Push. An Christopher nur: „K-6k fertig, Bericht unter
+~/handkartierung_bericht_k6k.md.“

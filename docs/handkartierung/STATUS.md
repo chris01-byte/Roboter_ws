@@ -1,5 +1,32 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (spät): Auftrag K-6k – Aufzeichnung von K-6j neu auswerten,
+ohne Antrieb und ohne Start** ([AUFTRAG.md](AUFTRAG.md)). Christopher nach
+der Fahrt: „… an der Küchentür hängen geblieben und hat dann irgendwie
+seine Position verloren. … Prüfe das alles mal jetzt ab.“ Die Ursachen sind
+im Code geprüft (Eintrag darunter); vier Dinge sind nicht gemessen und
+stehen in der vorhandenen Aufzeichnung am Jetson. Dafür hat
+`raumfahrt_messung.py` die **Auswertung 4** bekommen (nur lesend, nur
+Zahlen):
+- **Stand an der Tür:** Abstände der Laserpunkte zur gepolsterten Kontur je
+  Fahrt (links, rechts, voraus, mit Ort), Punkte in Kontur, Saum und
+  Haltebereich, engster Durchgang.
+- **Passung über die Zeit:** Wandtrefferquote je Fahrt und je Pause (gleiches
+  Maß wie der Vollscan-Abgleich); daraus die Grenzwerte für eine laufende
+  Prüfung der Lage.
+- **Versetzen:** Bewegung ohne Fahrbefehl zwischen den Fahrten, die Zeilen
+  des Wächters, und am Ende jeder Pause dieselbe globale Suche wie beim
+  Start (eindeutig oder nicht, Abstand des Treffers zur Lage auf der Karte).
+- **„Kein Weg“:** je Ereignis das Kostenkartenbild davor und danach:
+  verbunden (Planer scheiterte bei offener Karte), getrennt, Start oder Ziel
+  gesperrt; dasselbe für die gespeicherte Karte allein.
+- **Geprüft (Cloud):** 90 Tests des Messwerkzeugs bestanden, 1 übersprungen; an Aufzeichnungen der
+  Simulation gelaufen (Halt an der Labortür: rechte Vorderecke 4 cm vor der
+  Kontur, 13 Punkte im Haltebereich; versperrter Weg: fünfmal getrennt, die
+  Karte allein offen); die Gegenprüfung durch zwei Prüfer mit je einem
+  Gegenprüfer läuft noch, der Auftrag wird erst danach übergeben.
+- Am Roboter läuft dafür nichts; Christopher muss nicht dabei sein.
+
 **11.12.2026 (abends): K-6j ausgeführt – das Kreiseln ist behoben, Amadeus
 fuhr durch die ganze Wohnung; an der Küchentür blieb er hängen**
 ([Archiv](archiv/20261211-k6j-regler-und-antrieb/)). Neuer Build am Jetson
@@ -1090,15 +1117,13 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Die Aufzeichnung von K-6j am Jetson neu auswerten, ohne Fahrt und ohne
-Start: wie Amadeus an der Küchentür stand (Abstände der Laserpunkte zur
-Kontur, Schräglage), wie gut der Laser über die Zeit zur Karte passte (gute
-Fahrten gegen die Zeit nach dem Versetzen; daraus die Grenzwerte für eine
-laufende Prüfung der Lage), warum der Wächter am Ende kippte, und zu
-welchen Fahrten die Fehler des Planers gehören. Dafür bekommt
-`raumfahrt_messung.py` neue Auswertungen. Danach, mit Entscheidung des
-Projektinhabers: Lage laufend prüfen und neu suchen ohne Neustart; dann die
-Küchentür (gerade Anfahrt, Freikommen). Offen ist auch die Entscheidung
-über den Ablauf (freies Erproben mit eigener Freigabe oder einzelne
-erbetene Fahrten).
+Auftrag K-6k ausführen ([AUFTRAG.md](AUFTRAG.md)): die Aufzeichnung von
+K-6j am Jetson mit der Auswertung 4 neu rechnen, ohne Start und ohne Fahrt.
+Der Bericht zeigt, wie Amadeus an der Küchentür stand, ab wann der Laser
+nicht mehr zur Karte passte und wie weit er versetzt wurde, und ob die
+Kostenkarte bei „kein Weg“ zu war. Danach, mit Entscheidung des
+Projektinhabers: die Lage laufend prüfen und ohne Neustart neu suchen
+(Grenzwerte aus dem Bericht); dann die Küchentür (gerade Anfahrt,
+Freikommen). Offen ist auch die Entscheidung über den Ablauf (freies
+Erproben mit eigener Freigabe oder einzelne erbetene Fahrten).
 
