@@ -732,9 +732,11 @@ def test_ueberlage_nur_die_ebenen_der_kostenkarten():
             'update_frequency': 2.0,
             'plugins': ['static_layer', 'lidar_layer', 'inflation_layer'],
             'lidar_layer': dict(lidar, footprint_clearing_enabled=True)}}},
-        # Umfahren Schritt a: Frist ohne Fortschritt 10 s statt 30 s
+        # Umfahren Schritt a: Frist ohne Fortschritt 10 s statt 30 s; nach
+        # K-6i: der Regler bremst sich nicht mehr an der gemessenen Drehrate aus
         'controller_server': {'ros__parameters': {
-            'progress_checker': {'movement_time_allowance': 10.0}}},
+            'progress_checker': {'movement_time_allowance': 10.0},
+            'FollowPath': {'max_angular_accel': 20.0}}},
     }
 
 
@@ -773,6 +775,20 @@ def test_ueberlage_auf_dem_realprofil():
         'movement_time_allowance'] == 30.0
     assert pruefer['movement_time_allowance'] == 10.0
     pruefer['movement_time_allowance'] = 30.0
+    # Nach K-6i (11.12.2026): RPP begrenzt den Drehbefehl auf /odom
+    # +/- max_angular_accel x 0,05 s. Mit 2,0 (0,1 rad/s) lief der Befehl beim
+    # Richtungswechsel der gemessenen Drehrate hinterher; mit 20,0 (1,0 rad/s)
+    # greift die Grenze bei 0,2 rad/s Drehrate und 20 Hz nie. Die Rampe bleibt
+    # der Glaetter.
+    folgen = regler['ros__parameters']['FollowPath']
+    echt = real['controller_server']['ros__parameters']
+    assert echt['FollowPath']['max_angular_accel'] == 2.0
+    assert folgen['max_angular_accel'] == 20.0
+    grenze_je_takt = folgen['max_angular_accel'] / echt['controller_frequency']
+    assert grenze_je_takt >= 2 * max(
+        folgen['rotate_to_heading_angular_vel'],
+        gemischt['velocity_smoother']['ros__parameters']['max_velocity'][2])
+    folgen['max_angular_accel'] = 2.0
     # Vorausschau des Reglers bleibt die Vorgabe (1,0 s): 2,5 s hielt beim
     # Drehen an der Labortür an (Simulation flur_engstelle, 10.12.2026)
     assert 'max_allowed_time_to_collision_up_to_carrot' not in regler[

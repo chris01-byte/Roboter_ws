@@ -68,6 +68,28 @@
 #  sich Amadeus dazwischen um mehr als 0,10 m oder 0,05 rad, beginnt die
 #  Frist neu.
 #
+#  Seit 11.12.2026 (nach K-6i) bremst sich der Regler beim Drehen auf der
+#  Stelle nicht mehr an der gemessenen Drehrate aus (FollowPath
+#  max_angular_accel 20,0 statt 2,0 aus dem Realprofil). RPP begrenzt seinen
+#  Drehbefehl je Takt auf die Drehrate der letzten /odom-Nachricht
+#  +/- max_angular_accel x 0,05 s, mit 2,0 also +/- 0,1 rad/s. Der Antrieb
+#  folgt feinen Sollwertschritten aber nur langsam (K-6h: Richtungswechsel
+#  am Rad 1,25 bis 3 s; K-6i: Verzug 1,6 s). Muss Amadeus die Drehrichtung
+#  wechseln, laeuft der Befehl deshalb der gemessenen Drehrate nur 0,1 rad/s
+#  hinterher, die Schritte werden winzig, und der Antrieb bremst noch
+#  langsamer. Gemessen in K-6i (Fahrt 188,9 s, 1939 Grad): Bei seitlichem
+#  Zielpunkt befahl der Regler 35 % der Zeit vom Zielpunkt weg, immer durch
+#  diese Grenze; beim Drehen vom Zielpunkt weg war sie 27,1 von 27,9 s das
+#  erste falsche Glied; der Befehl lag dabei 0,10 rad/s neben /odom, und
+#  Amadeus bremste nur mit etwa 0,03 rad/s^2. Mit 20,0 (+/- 1,0 rad/s je
+#  Takt) greift die Grenze bei 0,2 rad/s Drehrate nie. Die Rampe bleibt der
+#  Glaetter (0,30 rad/s^2 auf, 0,60 ab, hoechstens 0,25 rad/s): Tempo,
+#  Beschleunigung und Halten aendern sich nicht. Simulation mit der in
+#  K-6i gemessenen Bremsrate (tools/simulation/README_RAUMFAHRT.md):
+#  gleicher_raum mit 2,0 879 Grad und 132 s, mit 20,0 378 Grad und 50 s.
+#  Rueckfall: die zwei Zeilen FollowPath am Ende dieser Datei entfernen
+#  (Stand K-6e) und neu bauen.
+#
 #  Alles andere bleibt wie im Realprofil: Tempo (Regler 0,10 m/s, Glaetter
 #  hoechstens 0,12 m/s), keine Rueckwaertsfahrt (min_velocity 0,0,
 #  RPP allow_reversing false), Footprint, lokale Polsterung, Planer,
@@ -138,3 +160,5 @@ controller_server:
   ros__parameters:
     progress_checker:
       movement_time_allowance: 10.0
+    FollowPath:
+      max_angular_accel: 20.0
