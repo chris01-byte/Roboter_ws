@@ -1587,7 +1587,13 @@ derselbe Graph des Beobachters, dieselben Kriterien und Vorbedingungen
 (nachgerechnet an den 37 Läufen der Grundlinie `bestand_3149d3d`, nur
 gelesen); neu in `ergebnis.json` sind nur `kette` (Soll, Lesungen, Vorläufer)
 und die Prüfsumme von `raumfahrt_messgroessen.py` im Stand. Ab S5 schaltet
-`bewertung: 2` im Manifest dieselben Prüfungen ein.
+`bewertung: 2` im Manifest dieselben Prüfungen ein. Weil dann alle Schalter auf
+Vorgabe stehen, braucht **jeder Lauf auf G0 (`g0_pakete.json`), G1 und G2 die
+Referenz des Abzugs**: Reihenfolge vor dem ersten solchen Lauf: `gleicher_raum`
+mit `--abzug` laufen lassen, `raumfahrt_grundlinie.py abzug-ablegen --lauf DIR`,
+die Datei `raumfahrt_grundlinie/produkt_abzug_aus.json` committen, erst dann die
+Grundlinie je Tür (G1, G2) und G0 (Nachtrag nach Gegenprüfung; ohne die Datei
+endet jeder dieser Läufe mit Rückgabe 3 vor dem Start).
 
 Nicht nachgebildet oder offen: Der Abzug ist ein Jazzy-Abzug (unter Humble
 sichern „aus“ die Vertragstests der Pakete). Welche Werte außer den genannten
