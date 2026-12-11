@@ -1170,6 +1170,52 @@ zugeschnitten ist.
      gerade durchfahren (aus Karte und Laser, nicht für die Küchentür
      eingerichtet); kein Verschieben von Fahrzielen auf Türachsen als
      Abhilfe.
+15. **Selbst wiederfinden und sich selbst befreien: Anforderung des
+   Projektinhabers (11.12.2026, nach K-6j),** wörtlich: „Genau, wir müssen immer schön allgemein bleiben. Was mir noch aufgefallen ist, dass er halt, wenn er sich nicht selber wiederfindet, muss er halt eine kurze Drehung machen oder kurz umherfahren, um die Position zu ermitteln. Das hatten wir ja schon mal so festgelegt. Und das mit den Türen ist halt auch etwas das Problem von der Konstruktion, dass er an den Türschwellen manchmal etwas driftet und somit halt wahrscheinlich auch zu nah an die Zake kommen kann, ohne dass er was dafür kann. Aber das können wir jetzt in der Software nicht ändern. Das ist nun mal ein konstruktiver Mangel meinerseits. Damit müssen wir leben. Aber er muss sich auf jeden Fall selber wiederfinden und er darf nicht weiter so feststecken, sondern muss dann halt schauen, dass er rückwärts fahren kann oder rückwärts fährt, um sich zu befreien. Wir bleiben ja immer auf der Laserebene von 75 und dafür ist die Wohnung auch so hergerichtet und ausgebaut. Das könnten wir dann zum Beispiel in den nächsten Auftrag mit einbauen. Oder wie ist deine Vorgehensweise? Evaluiere.“
+   („Zake“: die Zarge.)
+   **Neu daran:** (1) Amadeus soll sich **von selbst** wiederfinden, nicht
+   erst auf eine Handlung Christophers (das ändert die Bedingung aus
+   10.10). (2) **Türschwellen:** An ihnen driftet Amadeus manchmal
+   (Konstruktion); er kann dadurch der Zarge nahekommen. Das wird nicht in
+   der Software „weggeregelt“, sondern hingenommen; die Software muss damit
+   umgehen können. (3) Rückwärtsfahren zum Befreien ist gewollt (bestätigt
+   10.11 Schritt b).
+   **Bewertung und Vorgehen (Agent):**
+   - **Paket Wiederfinden**, in dieser Reihenfolge gebaut: (a) die Lage
+     laufend gegen den Laser prüfen, mit Maß und Grenze des Starts
+     (schließt die Lücke aus 2.22; bei Verlust hält das Fahrtor); (b) im
+     Stand von selbst neu suchen wie beim Start, mit denselben Grenzen und
+     zwei übereinstimmenden Scans; (c) ist die Suche nicht eindeutig: auf
+     der Stelle drehen („Umsehen“, 10.10), nur wenn der Laser den
+     Drehbereich frei zeigt; kurzes Vor- oder Zurückfahren zum Umsehen erst
+     danach als eigener Schritt.
+   - **Paket Freikommen:** Nach einem Halt des Reglers an einer Engstelle
+     einmal kurz und langsam auf der eigenen, eben gefahrenen Spur zurück
+     (Vorbild H4: höchstens 0,4 m mit 0,05 m/s), neu ausrichten, neu
+     versuchen; begrenzte Zahl von Versuchen, dann ehrliche Meldung.
+   - **Die Pakete brauchen einander:** In einer Tür kann Amadeus weder
+     drehen noch sich suchen (die Suche verlangt 0,40 m Freiraum). Steht er
+     dort fest, muss er zuerst zurück.
+   - **Türschwellen:** Der Drift selbst bleibt. Die laufende Prüfung der
+     Lage fängt den Fehler der Odometrie, das Freikommen den Halt an der
+     Zarge. K-6k zeigt aus der Aufzeichnung, wie er an der Küchentür stand.
+   - **Allgemein (10.14):** nichts davon wird für die Küchentür
+     eingerichtet; geprüft wird in der Simulation an mehreren Grundrissen
+     und Türbreiten.
+   - **Ablauf:** beide Pakete je mit eigenem Schalter (Vorgabe aus), so
+     dass sie in einer Sitzung des freien Erprobens (10.13) nacheinander
+     eingeschaltet werden können und die Aufzeichnung ihre Wirkung trennt;
+     jedes zuerst in der Simulation, jedes mit eigener Gegenprüfung
+     (Fahrtor, Wächter und Kollisionsmonitor sind Schutzbereiche: eigene
+     Änderung, eigener Test).
+   - **Was offen ausgesprochen werden muss:** Die Laserebene schützt
+     **nicht nach hinten**. Der Mast verdeckt 146 bis 214°, also genau den
+     Bereich hinter Amadeus; der Kollisionsmonitor hält nur vorn. Beim
+     Rückwärtsfahren schützt allein, dass er nur über Boden zurückfährt,
+     den er eben selbst befahren hat, kurz und langsam. Steht inzwischen
+     etwas oder jemand dahinter, sieht er es nicht. Das braucht die
+     ausdrückliche Bestätigung des Projektinhabers, bevor es an den Roboter
+     kommt.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -19,6 +19,15 @@
   Verschieben von Fahrzielen als Abhilfe.
 - Keine Berührung an der Küchentür (Christopher: „nein er hat die Zarge
   nicht berührt“).
+- **Anforderung (KONZEPT 10.15):** Amadeus muss sich von selbst
+  wiederfinden (wenn nötig durch Drehen) und sich aus einer Engstelle
+  rückwärts befreien. An Türschwellen driftet er manchmal (Konstruktion);
+  das wird hingenommen, die Software muss damit umgehen. Vorgehen: Paket
+  Wiederfinden (Lage laufend prüfen, im Stand neu suchen, Umsehen durch
+  Drehen) und Paket Freikommen (kurz zurück auf der eigenen Spur), je mit
+  eigenem Schalter, zuerst in der Simulation an mehreren Grundrissen. Offen:
+  die Bestätigung, dass Amadeus rückwärts ohne Sicht fahren darf (der Mast
+  verdeckt den Bereich hinter ihm).
 
 **11.12.2026 (spät): Auftrag K-6k – Aufzeichnung von K-6j neu auswerten,
 ohne Antrieb und ohne Start** ([AUFTRAG.md](AUFTRAG.md)). Christopher nach
