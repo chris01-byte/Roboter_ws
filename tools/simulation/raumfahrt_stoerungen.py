@@ -794,9 +794,9 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
                                  'des Kerns und der Schaltertabellen: '
                                  + ', '.join(erlaubt) + ')')
             eintrag['knoten'] = e['knoten']
-        if 'frist_aus' in e:
-            eintrag['frist_aus'] = _frist_aus(e['frist_aus'], f'{wo}.frist_aus')
         elif art == 'sperre':
+            # Seit der Nachbesserung in der Kette der Arten (vorher ein elif zu
+            # „frist_aus in e“: mit frist_aus an einer Sperre fiele diese Prüfung still weg)
             rechteck = e.get('rechteck')
             if (not isinstance(rechteck, (list, tuple)) or len(rechteck) != 4
                     or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -807,6 +807,8 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
             if 'entfernen_nach_s' in e:
                 eintrag['entfernen_nach_s'] = _zahl(e['entfernen_nach_s'],
                                                     f'{wo}.entfernen_nach_s', groesser=True)
+        if 'frist_aus' in e:
+            eintrag['frist_aus'] = _frist_aus(e['frist_aus'], f'{wo}.frist_aus')
         ids.append(kennung)
         aus.append(eintrag)
     return aus

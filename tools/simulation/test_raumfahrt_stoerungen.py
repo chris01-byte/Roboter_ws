@@ -958,6 +958,23 @@ def test_ereignisse_pruefen_nimmt_jede_art_an():
         'odom_pause', 'knoten_beenden'}
 
 
+def test_sperre_rechteck_auch_mit_frist_aus_geprueft(monkeypatch):
+    """Befund der Gegenprüfung: Die Prüfung von rechteck hing als elif an „frist_aus in e“.
+    Heute lehnt EREIGNIS_SCHLUESSEL frist_aus an einer Sperre ab; erlaubte man es, fiele
+    die Prüfung still weg. Seit der Nachbesserung steht sie in der Kette der Arten."""
+    sperre = {'id': 's', 'art': 'sperre', 'nach': {'bereit_s': 0.0}, 'rechteck': [1, 0, 0, 1]}
+    with pytest.raises(ValueError, match='rechteck'):
+        rst.ereignisse_pruefen([sperre])
+    with pytest.raises(ValueError, match='unbekannte Schlüssel'):
+        rst.ereignisse_pruefen([dict(sperre, rechteck=[0, 1, 0, 1], frist_aus=['a', 'b'])])
+    monkeypatch.setitem(rst.EREIGNIS_SCHLUESSEL, 'sperre',
+                        rst.EREIGNIS_SCHLUESSEL['sperre'] | {'frist_aus'})
+    with pytest.raises(ValueError, match='rechteck'):
+        rst.ereignisse_pruefen([dict(sperre, frist_aus=['a', 'b'])])
+    plan = rst.ereignisse_pruefen([dict(sperre, rechteck=[0, 1, 0, 1], frist_aus=['a', 'b'])])
+    assert plan[0]['rechteck'] == [0.0, 1.0, 0.0, 1.0] and plan[0]['frist_aus'] == ['a', 'b']
+
+
 def _zustand(t, **schluessel):
     return dict({'t': t, 't_bereit': 10.0, 'auftraege': {}, 'v': 0.0, 'steht': True,
                  'tuer': None, 'bewegung': {}}, **schluessel)
