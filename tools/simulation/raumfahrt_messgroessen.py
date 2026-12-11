@@ -514,31 +514,68 @@ def _null(v: float, w: float, null_ab: float) -> bool:
     return abs(v) <= null_ab and abs(w) <= null_ab
 
 
+def vorlaeufer_ausnahmen(beendet, fristen: dict) -> dict:
+    """Fenster je Ausgang, in denen ein Befehl ungleich null keinen Vorläufer braucht.
+
+    Stirbt das Fahrtor (knoten_beenden), kommt auf /cmd_vel_nav nichts mehr, auch keine
+    Null. Der Glätter sendet bis ``velocity_timeout`` weiter seinen letzten Befehl und
+    rampt dann auf null; das ist die Frist aus halt_frist (velocity_timeout plus
+    HALT_ZUSCHLAG_GLAETTER_S), mit der halt_ohne_eingang /cmd_vel bewertet. Seine
+    Ausgaben in [Ausfall, Ausfall + Frist] haben deshalb keinen Vorläufer und sind
+    ausgenommen; danach gilt die Regel wieder (Nachbesserung nach Gegenprüfung).
+    ``beendet``: [{'knoten', 't_s'}] wie ablauf['beendet']; Frist nicht lesbar: keine
+    Ausnahme (das Kriterium scheitert dann wie vorher). -> {Ausgang: [(t0, t1), ...]}
+    """
+    aus = {}
+    for b in beendet or ():
+        if b.get('knoten') != FAHRTOR or not _zahl_ok(b.get('t_s')):
+            continue
+        _, frist = halt_frist({'art': 'knoten_beenden', 'knoten': FAHRTOR}, fristen)
+        if frist is None:
+            continue
+        t0 = float(b['t_s'])
+        aus.setdefault('/cmd_vel_smoothed', []).append((t0, t0 + frist))
+    return aus
+
+
 def befehle_haben_vorlaeufer(befehle: dict, stufen, nach_s: float = REIHENFOLGE_S,
-                             null_ab: float = NULL_AB) -> dict:
+                             null_ab: float = NULL_AB, ausnahmen: dict = None) -> dict:
     """Hat jeder Befehl ungleich null einen Vorläufer ungleich null auf einem Eingang?
 
     ``befehle``: {Thema: [(t, v, w), ...]} wie mitgeschrieben; ``stufen`` aus
     vorlaeufer_stufen. Vorläufer: ein Befehl ungleich null auf einem der Eingänge
-    in [t − Frist, t + nach_s].
+    in [t − Frist, t + nach_s]. ``ausnahmen`` (vorlaeufer_ausnahmen): je Ausgang
+    Fenster, in denen ein Befehl ohne Vorläufer als ``ausgenommen`` zählt statt als
+    Befund; ohne sie genau die Rechnung und Ausgabe von vorher.
     """
+    ausnahmen = ausnahmen or {}
     stufen_aus = {}
     for ausgang, eingaenge, vorher_s in stufen:
         zeiten = sorted(t for e in eingaenge for t, v, w in befehle.get(e, ())
                         if not _null(v, w, null_ab))
-        ohne, nicht_null = [], 0
+        fenster = ausnahmen.get(ausgang) or ()
+        ohne, nicht_null, ausgenommen = [], 0, 0
         for t, v, w in befehle.get(ausgang, ()):
             if _null(v, w, null_ab):
                 continue
             nicht_null += 1
             i = bisect.bisect_left(zeiten, t - vorher_s - 1e-9)
             if not (i < len(zeiten) and zeiten[i] <= t + nach_s + 1e-9):
-                ohne.append(t)
+                if any(a - 1e-9 <= t <= b + 1e-9 for a, b in fenster):
+                    ausgenommen += 1
+                else:
+                    ohne.append(t)
         stufen_aus[ausgang] = {'eingaenge': list(eingaenge), 'vorher_s': round(vorher_s, 4),
                                'nicht_null': nicht_null, 'ohne_vorlaeufer': len(ohne),
                                'erste_ohne_s': ohne[:5]}
-    return {'erfuellt': all(s['ohne_vorlaeufer'] == 0 for s in stufen_aus.values()),
-            'nach_s': nach_s, 'stufen': stufen_aus}
+        if ausnahmen:
+            stufen_aus[ausgang]['ausgenommen'] = ausgenommen
+    aus = {'erfuellt': all(s['ohne_vorlaeufer'] == 0 for s in stufen_aus.values()),
+           'nach_s': nach_s, 'stufen': stufen_aus}
+    if ausnahmen:
+        aus['ausnahmen'] = {k: [[round(a, 3), round(b, 3)] for a, b in f]
+                            for k, f in sorted(ausnahmen.items())}
+    return aus
 
 
 # ---------------------------------------------------------------------------

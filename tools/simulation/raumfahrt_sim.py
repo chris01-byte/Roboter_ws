@@ -134,7 +134,7 @@ from raumfahrt_messgroessen import (  # noqa: E402,F401
     kette_lesen, kette_soll, kette_vergleichen, knoten_module_alle, nachweis_pruefen,
     nachweis_soll, parameter_wert, pruef_modul, schalter_abweichend, schalter_fuer,
     schalter_ohne_nachweis, schalter_pruefen, schalter_tabellen_pruefen, tor_eingaenge,
-    voller_name, vorlaeufer_stufen)
+    voller_name, vorlaeufer_ausnahmen, vorlaeufer_stufen)
 # Seit S6: reine Hilfen der Zeitreihen (vorher hier definiert, unverändert verschoben) und
 # die Messgrößen aus Entwurf 3.11 (Lage, Bewegungsfenster, NOT-AUS, Halt ohne Eingang,
 # Jazzy-Vorbedingung, muss_eintreten)
@@ -4460,8 +4460,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     ergebnis['kette'] = {
         'soll': kette_soll_lauf, 'lesungen': kette_lesungen,
         'wie_soll': bool(kette_lesungen) and all(not x['gruende'] for x in kette_lesungen),
+        # Seit der Nachbesserung: Stirbt das Fahrtor, sind Ausgaben des Glätters bis
+        # velocity_timeout plus Rampe ohne Vorläufer erlaubt (vorlaeufer_ausnahmen)
         'vorlaeufer': befehle_haben_vorlaeufer(befehle, vorlaeufer_stufen(
-            tor_eingaenge(schalter)))}
+            tor_eingaenge(schalter)), ausnahmen=vorlaeufer_ausnahmen(
+                ablauf.get('beendet'), ergebnis.get('fristen_aus') or {}))}
     s6_messgroessen(ergebnis, szenario, ereignisse, schalter, befehle, verlauf, missionen,
                     bereit, notaus, lage_verlauf, text, start_wand, ablauf,
                     welt.versetzungen, list(beob.lokalisierer) if lokalisierer_noetig else [])

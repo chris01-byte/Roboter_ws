@@ -1545,7 +1545,12 @@ vorher (das Fahrtor wiederholt den letzten frischen Befehl mit 20 Hz bis
 `/cmd_vel_smoothed` höchstens 0,52 s (Rampe des Glätters 0,42 s und zwei
 Takte), auf `/cmd_vel` höchstens 0,10 s; ein Vorläufer darf bis 0,05 s nach
 dem Befehl gestempelt sein (Reihenfolge zweier Themen beim Mitschreiben). Die
-Fristen prüft ein Test gegen Fahrtor und `nav2_params_real.yaml`.
+Fristen prüft ein Test gegen Fahrtor und `nav2_params_real.yaml`. Stirbt das
+Fahrtor durch `knoten_beenden`, kommt auf `/cmd_vel_nav` nichts mehr; der Glätter
+sendet bis `velocity_timeout` weiter und rampt dann ab. Seine Ausgaben in [Tod,
+Tod + `velocity_timeout` + 0,5 s] (dieselbe Frist wie „Halt ohne frische
+Eingänge“) zählen deshalb als `ausgenommen`, danach gilt die Regel wieder
+(`vorlaeufer_ausnahmen`, Nachbesserung nach Gegenprüfung).
 
 **Abzug des Produkts bei „aus“.** `raumfahrt_sim.py --szenario gleicher_raum
 … --abzug` nimmt nach „bereit“ alle Knoten, je Knoten alle Parameter

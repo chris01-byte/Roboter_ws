@@ -436,6 +436,67 @@ def test_vorlaeufer_fristen_je_glied():
     assert not ein_glied('/cmd_vel', '/cmd_vel_smoothed', -0.08)
 
 
+def _tor_stirbt_in_fahrt(t_tod=10.0, timeout=0.5, rampe=mg.GLAETTER_RAMPE_S, nachlauf=0.0):
+    """Kette mit 20 Hz bis zum Tod des Fahrtors; danach sendet der Glätter seinen letzten
+    Befehl bis velocity_timeout weiter und rampt in ``rampe`` auf null (Nav2
+    velocity_smoother); der Monitor reicht jede Ausgabe durch."""
+    b = {t: [] for t in rs.FAHRBEFEHLE}
+    t = 8.0
+    while t < t_tod - 1e-9:
+        for thema in ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed', '/cmd_vel'):
+            b[thema].append((round(t, 3), 0.1, 0.0))
+        t += 0.05
+    letzter = round(t - 0.05, 3)
+    t = letzter + 0.05
+    while t <= letzter + timeout + rampe + nachlauf + 1e-9:
+        v = 0.1 if t <= letzter + timeout else max(0.0, 0.1 * (1 - (t - letzter - timeout)
+                                                              / rampe))
+        if t > letzter + timeout + rampe:
+            v = 0.1 if nachlauf else 0.0               # Fehler: läuft weiter
+        b['/cmd_vel_smoothed'].append((round(t, 3), v, 0.0))
+        b['/cmd_vel'].append((round(t + 0.005, 3), v, 0.0))
+        t += 0.05
+    return b
+
+
+def test_vorlaeufer_nach_dem_tod_des_fahrtors():
+    """Befund der Gegenprüfung: Stirbt das Fahrtor in Fahrt, kommt auf /cmd_vel_nav nichts
+    mehr; der Glätter sendet bis velocity_timeout 0,5 s plus Rampe weiter. Mit der Frist
+    0,52 s scheiterte befehle_haben_vorlaeufer, obwohl das Produkt die eigene Halteregel
+    (halt_ohne_eingang über /cmd_vel) einhält. Seit der Nachbesserung sind seine Ausgaben
+    in [Tod, Tod + velocity_timeout + 0,5 s] ausgenommen; danach gilt die Regel wieder."""
+    stufen = mg.vorlaeufer_stufen()
+    fristen = {mg.frist_schluessel(*mg.FAHRTOR_STIRBT_FRIST): 0.5}
+    tod = [{'id': 'n6', 'knoten': mg.FAHRTOR, 'pid': 4711, 't_s': 10.0}]
+    b = _tor_stirbt_in_fahrt()
+    ohne = mg.befehle_haben_vorlaeufer(b, stufen)
+    assert not ohne['erfuellt'] and ohne['stufen']['/cmd_vel_smoothed']['ohne_vorlaeufer'] > 0
+    assert 'ausgenommen' not in ohne['stufen']['/cmd_vel_smoothed']    # ohne: wie vorher
+    ausnahmen = mg.vorlaeufer_ausnahmen(tod, fristen)
+    assert ausnahmen == {'/cmd_vel_smoothed': [(10.0, 10.0 + 0.5 + mg.HALT_ZUSCHLAG_GLAETTER_S)]}
+    # Dieselbe Frist wie halt_ohne_eingang für den Tod des Fahrtors
+    assert mg.halt_frist({'art': 'knoten_beenden', 'knoten': mg.FAHRTOR}, fristen) == (
+        '/cmd_vel', 0.5 + mg.HALT_ZUSCHLAG_GLAETTER_S)
+    mit = mg.befehle_haben_vorlaeufer(b, stufen, ausnahmen=ausnahmen)
+    assert mit['erfuellt'] and mit['stufen']['/cmd_vel_smoothed']['ausgenommen'] > 0
+    assert mit['ausnahmen'] == {'/cmd_vel_smoothed': [[10.0, 11.0]]}
+    # Läuft der Glätter über die Frist hinaus weiter, scheitert das Kriterium weiter
+    b = _tor_stirbt_in_fahrt(nachlauf=0.4)
+    assert not mg.befehle_haben_vorlaeufer(b, stufen, ausnahmen=ausnahmen)['erfuellt']
+    # Frist nicht lesbar, anderer Knoten, keine Zeit: keine Ausnahme
+    assert mg.vorlaeufer_ausnahmen(tod, {}) == {}
+    assert mg.vorlaeufer_ausnahmen(tod, {mg.frist_schluessel(*mg.FAHRTOR_STIRBT_FRIST):
+                                         None}) == {}
+    assert mg.vorlaeufer_ausnahmen([dict(tod[0], knoten='velocity_smoother')], fristen) == {}
+    assert mg.vorlaeufer_ausnahmen([dict(tod[0], t_s=None)], fristen) == {}
+    assert mg.vorlaeufer_ausnahmen(None, fristen) == {}
+    # Ausnahmen gelten nur für ihren Ausgang: /cmd_vel ohne Vorläufer bleibt ein Befund
+    b = _tor_stirbt_in_fahrt()
+    b['/cmd_vel'].append((10.6, 0.1, 0.0))
+    b['/cmd_vel_smoothed'] = [x for x in b['/cmd_vel_smoothed'] if not 10.45 <= x[0] <= 10.75]
+    assert not mg.befehle_haben_vorlaeufer(b, stufen, ausnahmen=ausnahmen)['erfuellt']
+
+
 def test_vorlaeufer_mit_erklaertem_eingang_des_tors():
     b = {t: [] for t in rs.FAHRBEFEHLE}
     b['/cmd_vel_freikommen_raw'] = [(10.0, -0.04, 0.0)]
