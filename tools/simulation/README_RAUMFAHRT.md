@@ -261,8 +261,32 @@ Am Roboter: K-6e 1165° auf 2,24 m, K-6f 1253° auf 2,19 m in 114,9 s, K-6i
     Manifest): `gleicher_raum` 257° / 114°, 37 / 30 s; `wohnzimmer` zweimal
     `success` nach 103 / 104 s mit 258° / 275°. Der zweite, größere Hebel;
     eine Vorhersage (angepasst ist das Modell nur bei 400 ms), und eine
-    Änderung der Motorsteuerung (Amadeus hielte auch härter an), die eine
-    eigene Entscheidung und einen eigenen Test braucht.
+    Änderung der Motorsteuerung (Amadeus hält auch härter an). Seit K-6j
+    so gebaut (Entscheidung 11.12.2026, KONZEPT 10.12).
+- **Gibt es bessere Werte für den Regler? (11.12.2026, Frage des
+  Projektinhabers.)** Drei Kandidaten, jeweils auf dem Stand von K-6j
+  (Drehgrenze 20,0, Bremszeit 100 ms, Anteil 0,12), je zwei Läufe
+  `gleicher_raum` und zwei `wohnzimmer`, in einer Kopie des Arbeitsstands;
+  alle zwölf Läufe `success`:
+
+  | Stand | `gleicher_raum` Drehung, Dauer | `wohnzimmer` Drehung, Dauer |
+  |---|---|---|
+  | K-6j (Vergleich) | 257° / 114°, 37 / 30 s | 258° / 275°, 103 / 104 s |
+  | langsamer drehen (`rotate_to_heading_angular_vel` 0,12 statt 0,20) | 148° / 156°, 33 / 33 s | 301° / 250°, 106 / 104 s |
+  | später auf der Stelle drehen (`rotate_to_heading_min_angle` 0,6 statt 0,35) | 130° / 135°, 30 / 30 s | 258° / 287°, 103 / 107 s |
+  | weiter vorausschauen (`lookahead_dist` und `min_lookahead_dist` 0,6 statt 0,4) | 280° / 253°, 40 / 38 s | 448° / 266°, 117 / 104 s |
+
+  Lesart: Weiter vorausschauen ist schlechter. Die beiden anderen liegen
+  auf der langen Strecke gleichauf mit K-6j und im Labor im Bereich der
+  Streuung von K-6j (114° bis 257° bei zwei Läufen); zwei Läufe je Fall
+  tragen keinen Unterschied von 20 bis 100°. Kein Kandidat ist belegt
+  besser. Dazu kommt: Das Modell ist nur bei 400 ms Bremszeit an eine
+  Messung angepasst; für 100 ms ist es eine Hochrechnung und taugt nicht
+  zum Feinabstimmen. Abgestimmt wird an der Aufzeichnung von K-6j (wie
+  schnell folgt der Antrieb mit 100 ms wirklich; dreht Amadeus noch über
+  die Wegrichtung hinaus). Dreht er dann noch zu weit, ist „langsamer
+  drehen“ der erste Kandidat (weniger Schwung am Ende der Drehung), dann
+  „später auf der Stelle drehen“; jeweils eine Änderung je Fahrt.
 - **Die Simulation liest `nav2_raumfahrt.yaml` aus dem Arbeitsstand**
   (`src/`, über `raumfahrt_kern.launch.py`), nicht aus der Installation.
   Welche Datei galt, steht je Lauf in `ergebnis.json` unter

@@ -27,6 +27,16 @@ abweichend von MASTERPLAN §9.1 und nur für diesen Test:
   nicht (das Modell trifft das Bild am Roboter nicht, und 100 ms sind
   hochgerechnet). Simulation mit beiden Änderungen: Labor 114–257°, durch
   die Labortür zweimal von zweimal angekommen (258° und 275°).
+- **Bessere Werte für den Regler? (geprüft, Simulation):** Drei Kandidaten
+  auf dem Stand von K-6j, je vier Läufe: langsamer auf der Stelle drehen
+  (0,12 statt 0,20 rad/s), später auf der Stelle drehen (ab 0,6 statt
+  0,35 rad), weiter vorausschauen (0,6 statt 0,4 m). Weiter vorausschauen
+  ist schlechter; die beiden anderen liegen im Rahmen der Streuung von
+  K-6j, keiner ist belegt besser. Das Modell ist für 100 ms Bremszeit nur
+  hochgerechnet und taugt nicht zum Feinabstimmen; abgestimmt wird an der
+  Aufzeichnung von K-6j. Erster Kandidat, falls Amadeus dann noch zu weit
+  dreht: langsamer drehen. Zahlen: `tools/simulation/README_RAUMFAHRT.md`,
+  Abschnitt Antriebsmodell.
 - Noch nicht am Roboter. Freigabe: Christophers „Fahrt freigegeben“ auf
   Nachricht A.
 - **Zur Frage „warum nie vorher“:** Bis zum 08.11. kroch der Antrieb
