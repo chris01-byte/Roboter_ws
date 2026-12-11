@@ -746,6 +746,17 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   ist NICHT FREI). Grenze: Gerät ein Hindernis in den Haltebereich vorn
   (StopVorne), hält der Kollisionsmonitor jede Bewegung an, auch das
   Drehen; Amadeus bleibt ohne Berührung stehen (Freikommen: Schritt b).
+- **Drehgrenze des Reglers (seit K-6i, 11.12.2026):** `nav2_raumfahrt.yaml`
+  setzt `FollowPath.max_angular_accel: 20.0` (Realprofil 2,0). Mit 2,0
+  begrenzte RPP beim Drehen auf der Stelle seinen Befehl auf die gemessene
+  Drehrate ± 0,1 rad/s; der Antrieb folgt feinen Schritten langsam, beim
+  Richtungswechsel lief der Befehl der alten Drehung hinterher, und Amadeus
+  drehte ganze Runden (Archiv K-6i). `--zustand` liest den Wert am
+  `controller_server` (`REGLER_DREHGRENZE`) und zeigt „Drehgrenze des
+  Reglers: 20,0 rad/s² (bremst sich nicht an der gemessenen Drehrate aus,
+  K-6i) – wie vorgesehen“; ein anderer Wert oder keine Antwort ist NICHT
+  BEREIT (ein Release vor K-6j). Die Auswertung 3 erkennt die Bremse an
+  ± 0,1 rad/s neben `/odom`; mit 20,0 zeigt „… gegen /odom begrenzt“ 0 %.
 - **Ohne Antrieb** sperrt das Fahrtor jede Ausgabe
   (`readonly_preflight_no_motion`); Nav2 rechnet, bricht aber nach etwa 10 s
   ab (seit Umfahren a; vorher 30 s), weil sich Amadeus nicht bewegt. Das ist

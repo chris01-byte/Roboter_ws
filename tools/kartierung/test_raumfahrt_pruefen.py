@@ -380,6 +380,8 @@ def gute_beobachtung(antrieb=False):
         'global_ebenen': {'plugins': ['static_layer', 'lidar_layer', 'inflation_layer']},
         'global_laser': {'lidar_layer.observation_sources': 'lidar',
                          'lidar_layer.lidar.topic': '/scan_normiert'},
+        # K-6i: der Regler bremst sich nicht an der gemessenen Drehrate aus
+        'regler_parameter': {'FollowPath.max_angular_accel': 20.0},
     }
 
 
@@ -1669,6 +1671,12 @@ class ZustandTest(unittest.TestCase):
             (lambda b: b['global_laser'].update({'lidar_layer.lidar.topic': '/scan'}),
              'Laser der globalen Kostenkarte anders eingestellt (Quelle lidar, Thema /scan '
              'statt lidar, /scan_normiert)'),
+            # K-6i: Release vor der Drehgrenze 20,0 sperrt
+            (setze(regler_parameter=None), 'Drehgrenze des Reglers nicht lesbar (controller_server)'),
+            (lambda b: b['regler_parameter'].update({'FollowPath.max_angular_accel': 2.0}),
+             'Drehgrenze des Reglers 2,0 statt 20,0 (Stand vor K-6i? neu bauen)'),
+            (lambda b: b['regler_parameter'].update({'FollowPath.max_angular_accel': None}),
+             'Drehgrenze des Reglers unbekannt statt 20,0'),
             (lambda b: b['tor_parameter'].update(room_motion_without_near_field=False),
              'room_motion_without_near_field false statt true'),
             (lambda b: b['tor_parameter'].update(allow_explore_mission=True),
@@ -4960,6 +4968,14 @@ class StartskriptTest(unittest.TestCase):
         tag, monat, jahr = (int(x) for x in treffer.groups())
         self.assertEqual(rp.auftrag_gruende(titel, date(jahr, monat, tag)), [], titel)
 
+    def test_drehgrenze_wie_im_profil_der_raumfahrt(self):
+        """K-6i: Die geprüfte Drehgrenze ist die aus nav2_raumfahrt.yaml."""
+        import yaml
+        profil = yaml.safe_load((REPO / 'src' / 'robot_bringup' / 'config' / 'nav2_raumfahrt.yaml')
+                                .read_text(encoding='utf-8'))
+        self.assertEqual(profil['controller_server']['ros__parameters']['FollowPath'][
+            'max_angular_accel'], rp.REGLER_DREHGRENZE)
+
     def test_kopf_nennt_die_datierte_freigabe(self):
         """K-6c (F3): Der Kopf des Skripts nennt das Muster mit Datum, nicht das alte."""
         text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
@@ -5146,7 +5162,8 @@ if 'lidar_layer' in d.get('global_ebenen', ['lidar_layer']):
 alle.append(global_kosten)
 navigator.create_subscription(PoseStamped, '/goal_pose', nichts, 10)
 kunden.append(ActionClient(navigator, NavigateToPose, '/navigate_to_pose'))
-regler = neu('controller_server')
+regler = neu('controller_server', **{
+    'FollowPath.max_angular_accel': d.get('regler_drehgrenze', 20.0)})
 lebenszyklus(regler)
 regler.create_publisher(Twist, '/cmd_vel_nav_raw', 10)
 verhalten = neu('behavior_server')
@@ -5372,7 +5389,8 @@ class MitRosTest(unittest.TestCase):
         if alter_stand:
             # Release vor Umfahren Schritt a: Baum ohne Recovery, Planer nur auf der Karte
             daten.update(baum='navigate_to_pose_no_recovery.xml',
-                         global_ebenen=['static_layer', 'inflation_layer'])
+                         global_ebenen=['static_layer', 'inflation_layer'],
+                         regler_drehgrenze=2.0)
         datei = self.tmp / f'daten_{time.monotonic_ns()}.json'
         datei.write_text(json.dumps(daten), encoding='utf-8')
         # Für /proc wie der echte Start: „…/ros2 launch …/raumfahrt.launch.py“, die
@@ -5428,6 +5446,8 @@ class MitRosTest(unittest.TestCase):
                       'läuft nicht)', zeilen)
         self.assertIn('Umfahren: Planer sieht den Laser, Baum mit Neuplanen und Warten '
                       '(navigate_to_pose_raumfahrt.xml) – wie vorgesehen', zeilen)
+        self.assertIn('Drehgrenze des Reglers: 20,0 rad/s² (bremst sich nicht an der '
+                      'gemessenen Drehrate aus, K-6i) – wie vorgesehen', zeilen)
         self.assertNotIn('Bindung angestoßen', lauf.stdout)        # schon gebunden
         self.assertEqual(self.befehle(), [])
         # Raten nur im Sammelfenster (amcl antwortet erst nach 1 s; /odom mit 30 je s)
@@ -5664,9 +5684,13 @@ class MitRosTest(unittest.TestCase):
                       'navigate_to_pose_no_recovery.xml statt navigate_to_pose_raumfahrt.xml; '
                       'globale Kostenkarte ohne Laser (Ebenen: static_layer, inflation_layer)')
         self.assertIn('Umfahren: NICHT wie vorgesehen – ' + abweichend, zeilen)
-        self.assertEqual(zeilen[-1], 'NICHT BEREIT: Umfahren nicht wie vorgesehen (Stand vor '
-                         'Umfahren Schritt a? neu bauen): ' + abweichend,
-                         lauf.stdout + lauf.stderr)
+        # K-6i: auch die Drehgrenze des Reglers ist auf altem Stand 2,0
+        self.assertIn('Drehgrenze des Reglers: NICHT wie vorgesehen – '
+                      'FollowPath.max_angular_accel 2,0 statt 20,0', zeilen)
+        self.assertTrue(zeilen[-1].startswith(
+            'NICHT BEREIT: Umfahren nicht wie vorgesehen (Stand vor Umfahren Schritt a? neu '
+            'bauen): ' + abweichend + '; Drehgrenze des Reglers 2,0 statt 20,0 (Stand vor '
+            'K-6i? neu bauen)'), lauf.stdout + lauf.stderr)
         self.stoppe_gespielt()
 
     def test_wiederfinden_abgelehnt_und_simulationszeit_live(self):

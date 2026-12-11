@@ -624,6 +624,17 @@ GLOBALE_KOSTENKARTE = 'global_costmap/global_costmap'
 GLOBAL_EBENEN = ('plugins',)
 GLOBAL_LASER = ('lidar_layer.observation_sources', 'lidar_layer.lidar.topic')
 
+# Drehgrenze des Reglers (K-6i, 11.12.2026): RPP begrenzt beim Drehen auf der
+# Stelle seinen Befehl auf die gemessene Drehrate +/- max_angular_accel x
+# 0,05 s. Mit 2,0 aus dem Realprofil lief der Befehl beim Richtungswechsel der
+# alten Drehung hinterher, weil der Antrieb feinen Schritten langsam folgt;
+# Amadeus drehte ganze Runden. Das Profil der Raumfahrt setzt 20,0
+# (nav2_raumfahrt.yaml). Ein Release davor hat 2,0. Gelesen mit
+# get_parameters am controller_server.
+REGLER = 'controller_server'
+REGLER_PARAMETER = ('FollowPath.max_angular_accel',)
+REGLER_DREHGRENZE = 20.0
+
 # Simulationszeit: Am Roboter sendet niemand /clock. Mit use_sim_time true
 # stünde die Uhr eines Knotens (ROS-Zeit 0), Fristen gegen diese Uhr liefen nie
 # ab: velocity_smoother (velocity_timeout), collision_monitor (Alter der
@@ -2966,6 +2977,31 @@ def _umfahren(b: dict, zeilen: list, gruende: list) -> None:
                       f'({UMFAHREN_BAUM}) – wie vorgesehen')
 
 
+def _regler(b: dict, zeilen: list, gruende: list) -> None:
+    """Drehgrenze des Reglers (Kopf REGLER_DREHGRENZE, K-6i).
+
+    ``b['regler_parameter']``: {Name: Wert} oder None (nicht lesbar).
+    """
+    werte = b.get('regler_parameter')
+    if not isinstance(werte, dict):
+        zeilen.append(f'Drehgrenze des Reglers: nicht lesbar ({REGLER})')
+        gruende.append(f'Drehgrenze des Reglers nicht lesbar ({REGLER})')
+        return
+    wert = werte.get(REGLER_PARAMETER[0])
+    if (isinstance(wert, bool) or not isinstance(wert, (int, float))
+            or abs(float(wert) - REGLER_DREHGRENZE) > 1e-6):
+        text = zahl(float(wert), 1) if isinstance(wert, (int, float)) and not isinstance(
+            wert, bool) else 'unbekannt'
+        zeilen.append(f'Drehgrenze des Reglers: NICHT wie vorgesehen – {REGLER_PARAMETER[0]} '
+                      f'{text} statt {zahl(REGLER_DREHGRENZE, 1)}')
+        gruende.append(f'Drehgrenze des Reglers {text} statt {zahl(REGLER_DREHGRENZE, 1)} '
+                       '(Stand vor K-6i? neu bauen): mit 2,0 bremst sich der Regler beim '
+                       'Richtungswechsel an der gemessenen Drehrate aus')
+    else:
+        zeilen.append(f'Drehgrenze des Reglers: {zahl(REGLER_DREHGRENZE, 1)} rad/s² (bremst '
+                      'sich nicht an der gemessenen Drehrate aus, K-6i) – wie vorgesehen')
+
+
 def _simzeit(b: dict, zeilen: list, gruende: list) -> None:
     """use_sim_time je Knoten in SIMZEIT_KNOTEN (Kopf SIMZEIT).
 
@@ -3080,6 +3116,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     Antriebs; glaetter_protokoll),
     tor_parameter, simzeit ({Knoten: use_sim_time}; simzeit_auswerten), app_parameter,
     navigator_parameter, auftrag_parameter, global_ebenen, global_laser (_umfahren),
+    regler_parameter (_regler),
     app_soll und app_soll_lesen (Themen, Fehler), fussabdruck (Polygon,
     Fehler), scan/scan_alter_s, laser_tf/laser_tf_fehler,
     mission/mission_alter_s.
@@ -3123,6 +3160,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None) -> tuple[bool, lis
     _simzeit(b, zeilen, gruende)
     _nav2(b, zeilen, gruende)
     _umfahren(b, zeilen, gruende)
+    _regler(b, zeilen, gruende)
     _mission(b, gebunden, zeilen, gruende)
     zeilen.extend(hinweise)
     if gruende:
@@ -3504,6 +3542,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
             anfragen[('parameter', 'global_laser')] = (
                 GetParameters, f'/{GLOBALE_KOSTENKARTE}/get_parameters',
                 parameter_anfrage(GLOBAL_LASER))
+            anfragen[('parameter', REGLER)] = (
+                GetParameters, f'/{REGLER}/get_parameters', parameter_anfrage(REGLER_PARAMETER))
             for name in SIMZEIT_KNOTEN:
                 anfragen[('simzeit', name)] = (GetParameters, f'/{name}/get_parameters',
                                                parameter_anfrage([SIMZEIT]))
@@ -3573,6 +3613,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True) -> dict:
                     GLOBAL_EBENEN, antworten.get(('parameter', 'global_ebenen'))),
                 'global_laser': _parameter(
                     GLOBAL_LASER, antworten.get(('parameter', 'global_laser'))),
+                'regler_parameter': _parameter(
+                    REGLER_PARAMETER, antworten.get(('parameter', REGLER))),
                 'app_soll': app_sendeliste(),
                 'app_soll_lesen': app_leseliste(),
                 'fussabdruck': fussabdruck_aus_profil(nav2_profil()),
