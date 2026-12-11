@@ -621,6 +621,16 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Argumente an; Argumente der eingebundenen Dateien (etwa die Montage des
   Lasers) lehnt sie ab. Der Kern bricht ab, wenn Fahrtor oder
   `mission_manager` älter sind als K-6b.
+- **Wiederfinden** (`start_raumfahrt.sh --wiederfinden STUFE`, Paket
+  Wiederfinden, KONZEPT 10.15): geht als `wiederfinden:=STUFE` an
+  `raumfahrt.launch.py`; ohne die Option kein Argument, Vorgabe `aus` (wie
+  vor dem Paket). Startbar sind bisher nur `aus` und `beobachten`:
+  `beobachten` schaltet im `global_scan_localizer` die laufende Lageprüfung
+  ein (Urteile auf `/localization/pose_check_json`), niemand handelt danach;
+  Wächter, Fahrtor und `mission_manager` bleiben wie mit `aus`. `pruefen`,
+  `suchen` und `umsehen` brechen ab („noch nicht gebaut“, Rückgabe 3). Ab
+  `beobachten` bricht der Kern ab, wenn Lokalisierer oder Lageprüfung älter
+  sind als das Paket (`STAND_WIEDERFINDEN`).
 - **Anfahrzeit 100 ms (seit K-6c, 10.12.2026):** `start_raumfahrt.sh` gibt
   immer `hwt601_accel_ms:=100` weiter (die Startdatei hat als Vorgabe noch
   2000 ms; ohne Antrieb bleibt der Wert ungenutzt). Der ESS23-RS verteilt

@@ -51,9 +51,16 @@
 #  Kollisionsmonitor laufen trotzdem, so wird die ganze Kette ohne Bewegung
 #  geprueft.
 #
+#  wiederfinden (Vorgabe aus): Schalter des Pakets Wiederfinden, an den Kern
+#  durchgereicht (Stufen und Wirkung: Kopf von raumfahrt_kern.launch.py). In
+#  diesem Stand startbar: aus (wie vor dem Paket) und beobachten (laufende
+#  Lagepruefung nur als Status, niemand handelt danach); pruefen, suchen und
+#  umsehen brechen ab, bevor etwas startet (noch nicht gebaut).
+#
 #  Gestartet wird ueber
 #      bash tools/kartierung/start_raumfahrt.sh --steht-still [--antrieb]
 #                                               [--fassung ID]
+#                                               [--wiederfinden STUFE]
 #  Das Skript prueft vorher (tools/kartierung/raumfahrt_pruefen.py
 #  --vor-start), waehlt die Fassung wie start_karte_ansehen.sh und startet
 #  diese Datei ueber ihren Pfad, ohne Neubau. Der Kreisel misst nach dem
@@ -68,7 +75,8 @@
 #  Vorpruefung (bevor irgendetwas startet, auch der Laser): dieselben
 #  Pruefungen, die Kern und Basis beim Einbinden selbst ausfuehren, und dazu:
 #    - Nur die eigenen Argumente (ARGUMENTE: karte, antrieb,
-#      stillstand_bestaetigt, hwt601_accel_ms, app_dienste, rosbridge).
+#      stillstand_bestaetigt, hwt601_accel_ms, app_dienste, rosbridge,
+#      wiederfinden).
 #      ros2 launch setzt jedes NAME:=WERT der Kommandozeile als
 #      Launch-Konfiguration, bevor diese Datei laeuft (auch --launch-prefix
 #      als launch-prefix), und Launch-Konfigurationen gelten global: in
@@ -122,7 +130,7 @@ APP_PORT = '9090'
 # von der Kommandozeile bricht ab: Es gaelte still in allen eingebundenen
 # Startdateien (Laser, Kreisel, Kern, App-Dienste).
 ARGUMENTE = ('karte', 'antrieb', 'stillstand_bestaetigt', 'hwt601_accel_ms', 'app_dienste',
-             'rosbridge')
+             'rosbridge', 'wiederfinden')
 
 
 def _modul_aus(pfad, name):
@@ -185,8 +193,9 @@ def _pruefen(context):
             'Montagepose oder Anschluss des Lasers, App-Verbindung auf '
             f'{APP_ADRESSE}:{APP_PORT}, encoder_start_verzoegerung_s fest {ENCODER_START_S} s); '
             'nichts gestartet.')
-    # Kern: karte, antrieb, app_dienste, rosbridge, zusatz_parameter,
-    # themen_begrenzen, Dateien, Stand von mission_manager und Fahrtor.
+    # Kern: karte, antrieb, app_dienste, rosbridge, wiederfinden,
+    # zusatz_parameter, themen_begrenzen, Dateien, Stand von mission_manager
+    # und Fahrtor (ab wiederfinden:=beobachten auch des Lokalisierers).
     # Basis: antrieb, stillstand_bestaetigt, hwt601_accel_ms,
     # encoder_start_verzoegerung_s, Dateien.
     _pruefung_aus(KERN, 'raumfahrt_kern_pruefung')(context)
@@ -236,7 +245,12 @@ def generate_launch_description():
             'rosbridge', default_value='true',
             description='Verbindung zur App (begrenzt, app_modus raumfahrt, 0.0.0.0:9090); '
                         'mit Antrieb Pflicht.'),
-        # Genau diese sechs Argumente (ARGUMENTE); jedes andere von der
+        DeclareLaunchArgument(
+            'wiederfinden', default_value='aus',
+            description='Paket Wiederfinden: aus (Vorgabe, wie vor dem Paket) oder beobachten '
+                        '(laufende Lageprüfung nur als Status, niemand handelt danach); '
+                        'pruefen, suchen, umsehen sind noch nicht gebaut.'),
+        # Genau diese sieben Argumente (ARGUMENTE); jedes andere von der
         # Kommandozeile, auch zusatz_parameter und
         # encoder_start_verzoegerung_s, bricht die Vorpruefung ab (Kopf).
         OpaqueFunction(function=_pruefen),
@@ -265,6 +279,8 @@ def generate_launch_description():
                 'antrieb': antrieb,
                 'app_dienste': LaunchConfiguration('app_dienste'),
                 'rosbridge': LaunchConfiguration('rosbridge'),
+                # Paket Wiederfinden; der Kern prueft Stufe und Stand selbst
+                'wiederfinden': LaunchConfiguration('wiederfinden'),
                 # Fest leer: Parameterdateien nur in der Simulation des Kerns
                 'zusatz_parameter': '',
             }.items()),

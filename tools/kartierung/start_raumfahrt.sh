@@ -45,6 +45,16 @@
 #                 start_karte_ansehen.sh); der Auftrag nennt sie. Keine
 #                 stille Wahl der neuesten Fassung.
 #  --log DATEI:   Ausgabe von ros2 launch in diese Datei (sonst hierher).
+#  --wiederfinden STUFE: Schalter des Pakets Wiederfinden (KONZEPT 10.15),
+#                 als wiederfinden:=STUFE an raumfahrt.launch.py; ohne die
+#                 Option wird das Argument nicht übergeben (Vorgabe der
+#                 Startdatei: aus, wie vor dem Paket). In diesem Stand
+#                 startbar: aus und beobachten (laufende Lageprüfung nur als
+#                 Status, niemand handelt danach). pruefen, suchen und
+#                 umsehen sind noch nicht gebaut: Abbruch mit Rückgabe 3,
+#                 nichts gestartet. Die Stufen stehen in
+#                 raumfahrt_kern.launch.py (WIEDERFINDEN_STUFEN,
+#                 WIEDERFINDEN_GEBAUT); der Kern prüft sie noch einmal.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -131,7 +141,7 @@ PRUEFEN="$HIER/raumfahrt_pruefen.py"
 KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
 
-AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI]   (-h: Hilfe)"
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE]   (-h: Hilfe)"
 
 hilfe() {
     cat <<'TEXT'
@@ -147,6 +157,11 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       Pfad oder Anfang des Fingerabdrucks); der Auftrag nennt
                       sie. Alle zeigt: start_karte_ansehen.sh --liste
   --log DATEI         Ausgabe von ros2 launch in diese Datei.
+  --wiederfinden STUFE
+                      Paket Wiederfinden: aus (wie ohne die Option) oder
+                      beobachten (laufende Lageprüfung nur als Status,
+                      niemand handelt danach). pruefen, suchen, umsehen:
+                      noch nicht gebaut, nichts gestartet.
   -h, --hilfe         Diese Hilfe.
 
 Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
@@ -170,6 +185,7 @@ STEHT_STILL=false
 ANTRIEB=false
 AUSWAHL=""
 LOG=""
+WIEDERFINDEN=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--hilfe|--help)
@@ -193,6 +209,13 @@ while [ $# -gt 0 ]; do
             fi
             LOG=$2
             shift ;;
+        --wiederfinden)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ] || [ -n "$WIEDERFINDEN" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            WIEDERFINDEN=$2
+            shift ;;
         *)
             echo "ABBRUCH: unbekanntes Argument „$1“; nichts gestartet." >&2
             echo "$AUFRUF" >&2
@@ -212,6 +235,23 @@ if [ -z "$AUSWAHL" ]; then
     echo "stille Wahl der neuesten Fassung. Alle zeigt: start_karte_ansehen.sh --liste" >&2
     echo "$AUFRUF" >&2
     exit 3
+fi
+# Paket Wiederfinden: Stufen wie raumfahrt_kern.launch.py (WIEDERFINDEN_STUFEN,
+# WIEDERFINDEN_GEBAUT); startbar nur die gebauten.
+case "$WIEDERFINDEN" in
+    ""|aus|beobachten) ;;
+    pruefen|suchen|umsehen)
+        echo "ABBRUCH: --wiederfinden $WIEDERFINDEN ist noch nicht gebaut (startbar: aus," >&2
+        echo "beobachten); nichts gestartet." >&2
+        exit 3 ;;
+    *)
+        echo "ABBRUCH: --wiederfinden „$WIEDERFINDEN“ gibt es nicht (Stufen: aus, beobachten," >&2
+        echo "pruefen, suchen, umsehen); nichts gestartet." >&2
+        exit 3 ;;
+esac
+WIEDERFINDEN_ARG=()
+if [ -n "$WIEDERFINDEN" ]; then
+    WIEDERFINDEN_ARG=("wiederfinden:=$WIEDERFINDEN")
 fi
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
@@ -326,14 +366,19 @@ fi
 if [ -n "$LOG" ]; then
     echo "Protokoll: $LOG"
 fi
+if [ -n "$WIEDERFINDEN" ]; then
+    echo "Wiederfinden: Stufe $WIEDERFINDEN (wiederfinden:=$WIEDERFINDEN)"
+fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
 # Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
 echo "PID $$ (ros2 launch)."
 # Anfahrzeit 100 ms immer (Kopf: „Anfahrzeit des Antriebs“, AT-1b/AT-2).
+# wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket).
 if [ -n "$LOG" ]; then
     exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
-        stillstand_bestaetigt:=true hwt601_accel_ms:=100 > "$LOG" 2>&1
+        stillstand_bestaetigt:=true hwt601_accel_ms:=100 \
+        ${WIEDERFINDEN_ARG[@]+"${WIEDERFINDEN_ARG[@]}"} > "$LOG" 2>&1
 fi
 exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true \
-    hwt601_accel_ms:=100
+    hwt601_accel_ms:=100 ${WIEDERFINDEN_ARG[@]+"${WIEDERFINDEN_ARG[@]}"}

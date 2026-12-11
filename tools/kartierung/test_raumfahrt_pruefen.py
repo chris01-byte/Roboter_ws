@@ -4958,6 +4958,95 @@ class StartskriptTest(unittest.TestCase):
             self.assertIn(teil, lauf.stdout)
         self.assertEqual(self.gestartet(), [])
 
+    @staticmethod
+    def kern_stufen():
+        """WIEDERFINDEN_STUFEN und WIEDERFINDEN_GEBAUT aus raumfahrt_kern.launch.py (ohne launch)."""
+        import ast
+        datei = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
+        werte = {}
+        for knoten in ast.parse(datei.read_text(encoding='utf-8')).body:
+            if (isinstance(knoten, ast.Assign) and len(knoten.targets) == 1
+                    and isinstance(knoten.targets[0], ast.Name)
+                    and knoten.targets[0].id in ('WIEDERFINDEN_STUFEN', 'WIEDERFINDEN_GEBAUT')):
+                werte[knoten.targets[0].id] = ast.literal_eval(knoten.value)
+        return werte['WIEDERFINDEN_STUFEN'], werte['WIEDERFINDEN_GEBAUT']
+
+    def test_wiederfinden_geht_nur_mit_der_option_an_den_start(self):
+        """Paket Wiederfinden: --wiederfinden STUFE wird wiederfinden:=STUFE (mit und ohne
+        --log, mit und ohne Antrieb); startbar genau die gebauten Stufen des Kerns."""
+        stufen, gebaut = self.kern_stufen()
+        self.assertEqual(gebaut, ('aus', 'beobachten'))
+        log = self.tmp / 'raumfahrt.log'
+        for stufe in gebaut:
+            for mit_log in (False, True):
+                for antrieb in ((), ('--antrieb',)):
+                    with self.subTest(stufe=stufe, mit_log=mit_log, antrieb=antrieb):
+                        for name in ('gestartet', 'python_aufrufe'):
+                            (self.tmp / name).unlink(missing_ok=True)
+                        lauf = self.starte('--steht-still', '--wiederfinden', stufe, '--fassung',
+                                           'wohnung/v1', *antrieb,
+                                           *(('--log', str(log)) if mit_log else ()))
+                        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+                        self.assertEqual(self.gestartet(), [
+                            f'launch {self.start} karte:={self.tmp / "karte.yaml"} '
+                            f'antrieb:={"true" if antrieb else "false"} '
+                            f'stillstand_bestaetigt:=true hwt601_accel_ms:=100 '
+                            f'wiederfinden:={stufe}'])
+                        self.assertIn(f'Wiederfinden: Stufe {stufe} (wiederfinden:={stufe})',
+                                      lauf.stdout.splitlines())
+                        zeilen = lauf.stdout.splitlines()
+                        pid = next(z for z in zeilen if z.startswith('PID '))
+                        # die Zeile steht vor der PID-Zeile (danach ist es ros2 launch)
+                        self.assertLess(zeilen.index(f'Wiederfinden: Stufe {stufe} '
+                                                     f'(wiederfinden:={stufe})'),
+                                        zeilen.index(pid))
+                        self.assertEqual(len(self.python_aufrufe()), 2)
+        # ohne die Option kein Argument und keine Zeile (wie vor dem Paket)
+        (self.tmp / 'gestartet').unlink(missing_ok=True)
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1')
+        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+        self.assertNotIn('wiederfinden', self.gestartet()[0])
+        self.assertNotIn('Wiederfinden: Stufe', lauf.stdout)
+
+    def test_nicht_gebaute_oder_falsche_stufe_startet_nichts(self):
+        stufen, gebaut = self.kern_stufen()
+        self.assertEqual(stufen, ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'))
+        for stufe in [s for s in stufen if s not in gebaut]:
+            for antrieb in ((), ('--antrieb',)):
+                with self.subTest(stufe=stufe, antrieb=antrieb):
+                    lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *antrieb,
+                                       '--wiederfinden', stufe)
+                    self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                    self.assertIn(f'ABBRUCH: --wiederfinden {stufe} ist noch nicht gebaut '
+                                  '(startbar: aus,\nbeobachten); nichts gestartet.', lauf.stderr)
+        for stufe in ('Beobachten', 'AUS', 'an', 'true', 'aus ', 'beobachten,pruefen', '1'):
+            with self.subTest(stufe=stufe):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
+                                   stufe)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn(f'ABBRUCH: --wiederfinden „{stufe}“ gibt es nicht', lauf.stderr)
+        for argumente in (('--wiederfinden',), ('--wiederfinden', '--antrieb'),
+                          ('--wiederfinden', ''), ('--wiederfinden', '-x'),
+                          ('--wiederfinden', 'aus', '--wiederfinden', 'beobachten'),
+                          ('wiederfinden:=beobachten',)):
+            with self.subTest(argumente=argumente):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *argumente)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn('[--wiederfinden STUFE]', lauf.stderr)
+        self.assertEqual(self.gestartet(), [])
+        self.assertEqual(self.python_aufrufe(), [])                # weder Karte noch Vorprüfung
+
+    def test_hilfe_und_kopf_nennen_wiederfinden(self):
+        lauf = self.starte('-h')
+        self.assertEqual(lauf.returncode, 0)
+        for teil in ('--wiederfinden STUFE', 'beobachten', 'noch nicht gebaut'):
+            self.assertIn(teil, lauf.stdout)
+        text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
+        kopf = text.split('\nset -euo pipefail', 1)[0]
+        for teil in ('--wiederfinden STUFE', 'wiederfinden:=STUFE', 'noch nicht gebaut',
+                     'WIEDERFINDEN_STUFEN', 'WIEDERFINDEN_GEBAUT'):
+            self.assertIn(teil, kopf)
+
     def test_skript_syntax(self):
         self.assertEqual(subprocess.run(['bash', '-n', str(HIER / 'start_raumfahrt.sh')]
                                         ).returncode, 0)
