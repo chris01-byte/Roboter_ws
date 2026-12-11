@@ -624,7 +624,10 @@ def test_manifest_antrieb_wie_am_roboter(manifest):
                            .read_text(encoding='utf-8'))['base_hardware']['ros__parameters']
     assert a['modell'] == rs.ANTRIEB_MODELL and not {'tau_auf_s', 'tau_ab_s'} & set(a)
     assert a['anfahr_ms'] == rp.ANFAHREN_MS == 100
-    assert a['brems_ms'] == rp.BREMSEN_HOECHSTENS_MS == am.BREMSEN_MS == basis['decel_ms']
+    # K-6j: die Raumfahrt bremst mit 100 ms (raumfahrt_basis.launch.py); das Produkt und
+    # das Rechenmodell (antriebsmodell.py) behalten 400 ms
+    assert a['brems_ms'] == rp.BREMSEN_HOECHSTENS_MS == 100
+    assert am.BREMSEN_MS == basis['decel_ms'] == 400
     assert a['schreibtakt_s'] == am.SCHREIBTAKT_S == basis['modbus_write_period_s']
     assert a['laufzeit_s'] == am.LAUFZEIT_S
     # K-6i (11.12.2026): Bremsrate beim Richtungswechsel gemessen; die Annahme aus
@@ -639,7 +642,7 @@ def test_manifest_antrieb_wie_am_roboter(manifest):
             assert 'antrieb' not in s and antrieb['anfahr_ms'] == 100, s['id']
         welt = rs.welt_bauen(manifest, s['start'], s)
         assert welt.motoren.anfahr_ms == antrieb['anfahr_ms'] in rs.ANFAHRZEITEN_GEMESSEN_MS
-        assert welt.motoren.brems_ms == 400 and welt.motoren.laufzeit_s == am.LAUFZEIT_S
+        assert welt.motoren.brems_ms == 100 and welt.motoren.laufzeit_s == am.LAUFZEIT_S
         assert welt.motoren.bremsen_ist_anteil == 0.12
 
 
@@ -1675,7 +1678,8 @@ def test_bremsen_ist_anteil_regler_bremse_haelt_die_alte_drehrichtung():
     assert stillstand_nach(_umkehr_mit_regler_bremse(1.0)) == pytest.approx(2.35, abs=0.3)
     gemessen = _umkehr_mit_regler_bremse(0.12)
     assert stillstand_nach(gemessen) == pytest.approx(6.35, abs=0.5)
-    # Verzögerung zwischen 0,19 und 0,11 rad/s wie in den Phasen von K-6i (0,023–0,035)
+    # Verzögerung zwischen 0,19 und 0,11 rad/s: aus den Phasen von K-6i abgeschätzt
+    # 0,015–0,04 rad/s²; 0,12 liegt mit 0,029 am oberen Rand
     t1 = next(i for i, w in enumerate(gemessen) if i >= 100 and w <= 0.19)
     t2 = next(i for i, w in enumerate(gemessen) if i >= 100 and w <= 0.11)
     assert 0.023 <= 0.08 / ((t2 - t1) * 0.05) <= 0.035

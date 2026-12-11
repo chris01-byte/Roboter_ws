@@ -3115,16 +3115,19 @@ Odometrie.
 **Nachtrag 11.12.2026 – K-6i ausgewertet: die Stelle des Drehens.**
 Christopher: „es muss an der Software liegen, der roboter dreht sich nur
 noch ohne sein ziel zu erreichen, finde Die Stelle/Problem welches das
-verursacht“. Er hatte recht. Die Aufzeichnung der Fahrbefehle zeigt: Alle
-Glieder hinter dem Regler geben den Drehbefehl treu weiter. Falsch dreht
-zuerst der Regler von Nav2 selbst. RPP begrenzt beim Drehen auf der Stelle
+verursacht“. Eine der beiden Ursachen liegt in der Software (eine
+Einstellung des Reglers), die andere im träge folgenden Antrieb und seiner
+Ansteuerung. Die Aufzeichnung der Fahrbefehle zeigt: Alle Glieder hinter
+dem Regler geben den Drehbefehl treu weiter. Während des Falschdrehens
+wirkt die Grenze des Reglers. RPP begrenzt beim Drehen auf der Stelle
 seinen Befehl auf die gemessene Drehrate ± `max_angular_accel` × 0,05 s
 (`nav2_params_real.yaml`, 2,0, also ± 0,1 rad/s). Der ESS23-Antrieb folgt
 feinen Sollwertschritten aber nur langsam (AT-1b, K-6h; in K-6i 1,6 s
 Verzug). Beim Richtungswechsel läuft der Befehl deshalb der alten Drehung
 hinterher: 35 % der Zeit befahl der Regler vom Zielpunkt weg, immer durch
-diese Grenze; der Befehl lag 0,10 rad/s neben `/odom`, und Amadeus bremste
-mit etwa 0,03 rad/s² statt der angenommenen 2,0. Der Zielpunkt wandert dabei
+diese Grenze; der Befehl lag etwa 0,10 rad/s neben `/odom`, und Amadeus
+bremste nur langsam (aus den Phasenmedianen abgeschätzt 0,015 bis
+0,04 rad/s², nicht direkt gemessen) statt mit den angenommenen 2,0. Der Zielpunkt wandert dabei
 hinter Amadeus, und er dreht ganze Runden (1939° auf 3,30 m). Abhilfe
 gebaut: `FollowPath.max_angular_accel: 20.0` nur im Profil der Raumfahrt;
 die Rampe bleibt der Glätter. Noch nicht am Roboter. Einzelheiten:
@@ -3137,20 +3140,19 @@ K-6c nicht traf, wurde sie durch eine Annahme ersetzt; die Simulation
 zeigte danach 121°, und dieser Wert galt als Vergleich, während Amadeus
 kreiselte. Eine Annahme, die einen gesehenen Fehler aus dem Modell nimmt,
 braucht eine Messung, bevor ihre Läufe etwas gelten; „als Annahme
-gekennzeichnet“ reicht nicht. K-6i hat die Bremsrate gemessen (0,023 bis
-0,035 rad/s² beim Richtungswechsel mit der Grenze; die Annahme rechnete
-0,18, die reine Regel 0,009). Das Modell hat jetzt einen Schalter dafür
+gekennzeichnet“ reicht nicht. Aus K-6i lässt sich die Bremsrate abschätzen
+(0,015 bis 0,04 rad/s² beim Richtungswechsel mit der Grenze; die Annahme
+rechnete 0,18, die reine Regel 0,009). Das Modell hat jetzt einen Schalter dafür
 (`bremsen_ist_anteil`, 0,12 passt zu K-6i und K-6h). (2) Der Kommentar an
 `max_angular_accel` warnte seit August vor „einer zweiten geschlossenen
 Rampe gegen die gemessene Odometrie“; der Wert wurde von 0,3 auf 2,0 gehoben
 und ohne Motoren geprüft. Eine Begrenzung gegen eine gemessene Größe muss
 mit dem echten Antrieb im Kreis geprüft werden. (3) Warum es erst jetzt
-auffiel: Bis K-6d (10.12.) fuhr dieser Regler Amadeus nie mit echtem Tempo
-(2000 ms: Rampen zu 11–22 % umgesetzt, Drehungen viermal langsamer). In der
-Simulation bleibt die Fahrt auch mit der Grenze ruhig, wenn Amadeus beim
-Start in Fahrtrichtung steht (49°); muss er sich erst ausrichten, kreiselt
-er (747–879°). Das erklärt, warum eine Fahrt in K-6d gut lief; ob Amadeus
-dort so stand, ist nicht aufgezeichnet. (4) Die Abhilfe halbiert das Drehen
+auffiel: siehe den nächsten Nachtrag (seit dem 15.11. mit 100 ms, damals
+falsch gedeutet). In der Simulation bleibt ein gerader Weg auch mit der
+Grenze ruhig, wenn Amadeus beim Start in Fahrtrichtung steht (ein Lauf,
+49°); muss er sich erst ausrichten, dreht er viel (747–879°). Das könnte
+erklären, warum K-6d Lauf 3 gut lief; belegt ist es nicht. (4) Die Abhilfe halbiert das Drehen
 in der Simulation, heilt es aber nicht: Der Antrieb folgt weiter langsam
 (nach dem Drehen läuft ein Rad noch rückwärts, wenn Amadeus schon fahren
 soll). Das bleibt der nächste Schritt nach dem Realtest. (5) Ablauf: Die
@@ -3177,3 +3179,27 @@ werden; „der Antrieb folgt jetzt“ war bestanden, „die Kette regelt jetzt
 richtig“ nicht. Für W-1 und SH-9 ist das sehr wahrscheinlich, aber ohne
 aufgezeichnete Fahrbefehle nicht gemessen. Auftrag K-6j (Fahrt mit 20,0,
 neuer Build) beauftragt: „ja baue es so“.
+
+**Nachtrag 11.12.2026 – K-6j mit zwei Änderungen; Gegenprüfung der
+Diagnose.** Christopher war mit „eine Änderung, danach pendelt er wohl
+noch“ nicht einverstanden („Wir waren doch so weit schon … und jetzt kann
+er nicht mal richtig navigieren“) und entschied, Regler und Bremszeit des
+Antriebs in einer Fahrt zu ändern (KONZEPT 10.12), abweichend von MASTERPLAN
+§9.1. Vertretbar, weil die Aufzeichnung beide Wirkungen trennt
+(Befehlsrichtung des Reglers, Umkehrzeit der Räder). Die Bremszeit 100 ms
+gilt nur für die Raumfahrt (`raumfahrt_basis.launch.py`); sie ändert die
+Motorsteuerung und macht jeden Halt härter. Lehren aus der Gegenprüfung
+(vier Prüfer): (1) „Gemessen“ stand an Zahlen, die nur aus Phasenmedianen
+abgeschätzt waren (Bremsrate 0,03 rad/s²; eher 0,015 bis 0,04). Was eine
+Auswertung nicht ausgibt, ist nicht gemessen. (2) „Erstes falsches Glied:
+der Regler“ folgte zum Teil aus dem Aufbau der Auswertung; belegt war, dass
+die Grenze während des Falschdrehens wirkte, nicht, dass sie es auslöst.
+Zwei Ursachen, nicht eine „Stelle“. (3) Die Auswertung hätte mit der neuen
+Drehgrenze weiter „begrenzt“ gemeldet (fester Wert 0,1 rad/s): Ein
+Messwerkzeug, das eine Einstellung voraussetzt, muss sie lesen, wenn genau
+diese Einstellung geändert wird. (4) Die Simulation trifft die Größenordnung
+des Drehens, nicht das Bild (kein Kreisen, Zielpunkt selten hinten); ihre
+Zahlen sind keine Erwartung für den Roboter. (5) Die Fahrt K-6i lag
+außerhalb der Freigabe (Flur ohne „Flur auch“) und lief ungelesen; das
+stand zuerst nicht bei den Abweichungen.
+

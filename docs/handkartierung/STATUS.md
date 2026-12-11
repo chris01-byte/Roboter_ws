@@ -1,19 +1,32 @@
 # Handkartierung in der App – aktueller Status
 
-**11.12.2026 (später): Auftrag K-6j – Raumfahrt mit abgestimmtem Regler**
-([AUFTRAG.md](AUFTRAG.md)): Christopher: „ja baue es so“. Neuer Build am
-Jetson (Release `k6j-<STAMP>`) mit genau einer Änderung im Fahrverhalten,
-der Drehgrenze des Reglers 20,0 statt 2,0 (`83f47d8`); eine Laborfahrt mit
-Aufzeichnung wie in K-6i, auf Wunsch („Flur auch“) Flur und zurück.
-- **Neu in den Werkzeugen:** `raumfahrt_pruefen.py --zustand` liest die
-  Drehgrenze am `controller_server`; nur mit 20,0 BEREIT. So fährt kein
-  Release ohne die Änderung.
+**11.12.2026 (nachmittags): Auftrag K-6j – Raumfahrt mit abgestimmtem
+Regler und Antrieb** ([AUFTRAG.md](AUFTRAG.md)): Christopher: „ja baue es
+so“, dann zur Bremszeit: „ja baue es neu und gib mir den Promt, prüfe ob es
+noch optimalere einstellungen für den Regler gibt welcher auf mein Antrieb
+abgestimmt ist“ (KONZEPT 10.12). Neuer Build am Jetson (Release
+`k6j-<STAMP>`), eine Laborfahrt mit Aufzeichnung wie in K-6i, auf Wunsch
+(„Flur auch“) Flur und zurück. **Zwei Änderungen in einer Fahrt**,
+abweichend von MASTERPLAN §9.1 und nur für diesen Test:
+- **Regler:** Drehgrenze 20,0 statt 2,0, nur im Profil der Raumfahrt
+  (`83f47d8`).
+- **Antrieb:** Bremszeit 100 statt 400 ms, nur in der Basis der Raumfahrt
+  (`raumfahrt_basis.launch.py`, `BREMSEN_MS`); das Produkt behält 400 ms.
+  Amadeus hält damit auch härter an (aus 0,10 m/s in 0,1 s statt 0,4 s).
+- **Prüfung vor der Fahrt:** `raumfahrt_pruefen.py --zustand` ist nur mit
+  Drehgrenze 20,0 und Bremszeit 100 ms BEREIT; ein Release davor fährt
+  nicht.
+- **Auswertung:** rechnet mit der Drehgrenze des Profils (sonst hätte sie
+  mit 20,0 weiter „begrenzt“ gemeldet); die Aufzeichnung trennt beide
+  Änderungen (Befehlsrichtung des Reglers, Umkehrzeit der Räder).
 - **Vorher am Jetson:** Die lokale Änderung von `AUFTRAG.md` aus K-6i wird in
   Schritt 0 geprüft und zurückgesetzt.
-- **Geprüft (Cloud):** Tests 805/13 (Satz des Auftrags), Prüfwerkzeug mit
-  ROS 8/8 (darunter: ein alter Stand mit 2,0 ist NICHT BEREIT), Simulation
-  94. Erwartung aus der Simulation: im Labor etwa halb so viel Drehen wie
-  bisher, nicht null.
+- **Geprüft (Cloud):** Tests 806/13 (Satz des Auftrags), dazu Simulation,
+  Antriebsprobe, base_hardware und Realprofil 282/6.
+- **Erwartung:** weniger Drehen, kürzere Fahrten; eine Zahl dafür gibt es
+  nicht (das Modell trifft das Bild am Roboter nicht, und 100 ms sind
+  hochgerechnet). Simulation mit beiden Änderungen: Labor 114–257°, durch
+  die Labortür zweimal von zweimal angekommen (258° und 275°).
 - Noch nicht am Roboter. Freigabe: Christophers „Fahrt freigegeben“ auf
   Nachricht A.
 - **Zur Frage „warum nie vorher“:** Bis zum 08.11. kroch der Antrieb
@@ -33,39 +46,54 @@ gefunden; Abhilfe gebaut, noch nicht am Roboter** (Archiv
 - **Fahrt:** eine Fahrt, in der App zum Flur ausgelöst (erbeten war das
   Labor). Fehlgeschlagen nach 188,9 s („Failed to make progress“), 3,30 m,
   **1939° Drehung**, 66 % der Zeit auf der Stelle, am Ende 2,62 m vom Ziel.
-  Aufzeichnung 16 von 16 Themen, Auswertung vollständig.
-- **Nicht die Ursache:** Neuplanung (3-mal), Lokalisierung (ruhig), Fahrtor,
-  Glätter, Kollisionsmonitor und Basis (99–100 % gleiches Vorzeichen).
+  Aufzeichnung 16 von 16 Themen, Auswertung vollständig. Geendet hat sie
+  wahrscheinlich an einem Halt des Kollisionsmonitors (StopVorne zweimal,
+  über 10 s ohne Befehl), nicht am Kreiseln selbst; was im Haltebereich
+  stand, ist nicht gemessen.
+- **Nicht die Ursache des Drehens:** Neuplanung (3-mal), Lokalisierung
+  (ruhig); Fahrtor, Glätter, Kollisionsmonitor und Basis geben die
+  Drehrichtung treu weiter (99–100 % gleiches Vorzeichen).
 - **Gemessen:**
   - Die Räder folgen dem Sollwert mit 1,6 s Verzug; ein Richtungswechsel
     dauert am Rad im Median 1,8 bis 2,4 s (wie K-6h).
   - Bei seitlichem Zielpunkt befiehlt der Regler 35 % der Zeit vom
     Zielpunkt weg, jedes Mal durch seine Beschleunigungsgrenze gegen
     `/odom`.
-  - Von 27,9 s Drehen in die falsche Richtung ist diese Grenze 27,1 s lang
-    das erste falsche Glied. Der Befehl lag dabei 0,10 rad/s neben der
-    gemessenen Drehrate; Amadeus bremste nur mit etwa 0,03 rad/s².
-- **Die Stelle:** `nav2_params_real.yaml`, Regler `FollowPath`,
-  `max_angular_accel: 2.0`. Der Regler von Nav2 darf beim Drehen auf der
-  Stelle je Takt nur 0,1 rad/s von der gemessenen Drehrate abweichen. Der
-  Antrieb folgt feinen Schritten aber langsam. Auslöser ist der träge
-  Antrieb (Amadeus dreht über die Wegrichtung hinaus); die Grenze macht aus
-  jeder Umkehr eine lange Drehung in die falsche Richtung (gerechnet 6,4 s
-  und 37° statt 2,0 s und 12°). Der Zielpunkt wandert hinter Amadeus, und er
-  dreht ganze Runden.
-- **Warum erst jetzt:** Erst seit K-6d (100 ms) fährt dieser Regler Amadeus
-  mit echtem Tempo. Steht Amadeus beim Start in Fahrtrichtung, bleibt alles
-  ruhig (Simulation: 49°); muss er sich erst ausrichten, kreiselt er.
-  **Die Simulation hatte den Fehler am 10.12. gezeigt**; ihr Modell wurde
-  damals durch eine Annahme ersetzt, die K-6i jetzt widerlegt.
-- **Simulation mit der gemessenen Bremsrate** (neuer Schalter
-  `bremsen_ist_anteil`, je Fall mehrere Läufe):
+  - Von 27,9 s Drehen in die falsche Richtung nennt die Auswertung 27,1 s
+    lang diese Grenze als erstes falsches Glied. Das folgt zum Teil aus
+    ihrem Aufbau; belegt ist, dass die Grenze **während** des Falschdrehens
+    wirkte: Der Befehl lag dabei etwa 0,10 rad/s neben der gemessenen
+    Drehrate, und Amadeus bremste nur langsam (abgeschätzt 0,015 bis
+    0,04 rad/s², nicht direkt gemessen).
+- **Zwei Ursachen, die zusammenwirken:**
+  1. **Der Antrieb folgt träge** (Auslöser). `base_hardware` gibt feine
+     Schritte weiter, der Antrieb bremst mit 400 ms je Schritt; nach dem
+     Drehen läuft ein Rad noch rückwärts, wenn Amadeus schon fahren soll,
+     und er dreht über die Wegrichtung hinaus.
+  2. **Der Regler hält ihn dann in der falschen Richtung fest.**
+     `nav2_params_real.yaml`, `FollowPath`, `max_angular_accel: 2.0`: Er
+     darf je Takt nur 0,1 rad/s von der gemessenen Drehrate abweichen. Jede
+     Umkehr dauert dadurch viel länger (gerechnet 6,4 s und 37° statt 2,0 s
+     und 12°), der Zielpunkt wandert hinter Amadeus, und er dreht ganze
+     Runden.
+  Ob der Wegfall der Grenze das Kreiseln beendet, zeigt erst die Fahrt
+  K-6j.
+- **Warum erst jetzt:** siehe den Eintrag oben („warum nie vorher“): seit
+  dem 15.11. (100 ms), damals falsch gedeutet. Die gute Fahrt K-6d Lauf 3
+  ist nicht erklärt (Vermutung: Start in Fahrtrichtung; ein Lauf der
+  Simulation, 49°). **Die Simulation hatte den Fehler am 10.12. gezeigt**;
+  ihr Modell wurde damals durch eine Annahme ersetzt, die zu K-6i nicht
+  passt.
+- **Simulation mit angepasster Bremsrate** (neuer Schalter
+  `bremsen_ist_anteil`, je Fall mehrere Läufe; sie trifft die
+  Größenordnung des Drehens, nicht das Bild am Roboter, ihre Zahlen sind
+  keine Erwartung für den Roboter):
   - Labor: mit der Grenze 747–879° und 116–132 s, ohne sie 375–499° und
     49–56 s.
   - Durch die Labortür: mit der Grenze zweimal fehlgeschlagen (rund 1000°);
     ohne sie einmal angekommen, zweimal an der Tür stehen geblieben.
-  - Die Abhilfe halbiert das Drehen, heilt es aber nicht ganz: Die Räder
-    folgen weiter langsam.
+  - Ohne die Grenze dreht die Simulation etwa halb so viel; ganz weg ist
+    es nicht, weil die Räder weiter langsam folgen.
 - **Abhilfe gebaut:** `nav2_raumfahrt.yaml`, `FollowPath.max_angular_accel:
   20.0` (nur Raumfahrt). Die Rampe bleibt der Glätter; Tempo, Halten und
   Kollisionsmonitor ändern sich nicht. Tests: Vertrag 203, Simulation 94.
@@ -77,6 +105,13 @@ gefunden; Abhilfe gebaut, noch nicht am Roboter** (Archiv
     `AUFTRAG.md` seitdem lokal geändert.
   - Vier Simulationsläufe waren zuerst falsch beschriftet (die Simulation
     liest die Reglerdatei aus dem Arbeitsstand); sauber wiederholt.
+  - **Die Fahrt lag außerhalb der festgehaltenen Freigabe:** Sie ging zum
+    Flur, ohne „Flur auch“, und der Agent las sie erst nach ihrem Ende
+    (zweites Mal nach K-6d).
+- **Gegenprüfung der Diagnose (vier Prüfer):** Regleränderung richtig und
+  wirksam; berichtigt wurden die Belegführung (abgeschätzt statt gemessen,
+  zwei Ursachen statt einer „Stelle“), die Aussagen zur Simulation und ein
+  Fehler der Auswertung (sie hätte mit 20,0 weiter „begrenzt“ gemeldet).
 
 **11.12.2026 (später): Auftrag K-6i – Messfahrt mit Fahrbefehlen**
 ([AUFTRAG.md](AUFTRAG.md)): Christopher: „ja bereite die messfahrt vor“.
@@ -983,12 +1018,11 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6j ausführen: Build mit der Drehgrenze 20,0, eine Laborfahrt mit
-Aufzeichnung ([AUFTRAG.md](AUFTRAG.md), Freigabe „Fahrt freigegeben“).
-Danach zeigt die Auswertung, ob der Regler noch in die falsche Richtung
-befiehlt und wie viel Drehen bleibt. Parallel in der Simulation die nächste
-Stellschraube vorbereiten: die Bremszeit des Antriebs (400 ms; in der
-Simulation mit 100 ms deutlich weniger Drehen und zweimal durch die
-Labortür), als eigener Schritt mit eigener Entscheidung, weil sie die
-Motorsteuerung ändert. Danach weiter mit Befreien (Schritt b), Küchentür,
-Umsehen.
+Auftrag K-6j ausführen: Build mit Drehgrenze 20,0 und Bremszeit 100 ms,
+eine Laborfahrt mit Aufzeichnung ([AUFTRAG.md](AUFTRAG.md), Freigabe „Fahrt
+freigegeben“). Danach zeigt die Auswertung, ob der Regler noch in die
+falsche Richtung befiehlt, wie schnell die Räder folgen und wie viel Drehen
+bleibt. Weitere Reglereinstellungen (Drehrate beim Ausrichten, Winkel für
+das Drehen auf der Stelle, Vorausschau) sind in der Simulation verglichen;
+an den Roboter kommen sie erst nach dieser Messung. Danach weiter mit
+Befreien (Schritt b), Küchentür, Umsehen.

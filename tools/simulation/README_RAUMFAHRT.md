@@ -190,13 +190,14 @@ Annahme stünde er 0,4 s später auf 0,099 m/s. Bis dahin ist jede Zahl der
 Simulation, die am Bremsen oder an nachgeführten Kurven hängt, eine
 Vorhersage mit dieser Annahme.
 
-**K-6i (11.12.2026): Die Annahme ist widerlegt; `bremsen_ist_anteil` 0,12.**
+**K-6i (11.12.2026): Die Annahme passt nicht; `bremsen_ist_anteil` 0,12, seit K-6j `brems_ms` 100.**
 Die Messfahrt K-6i zeichnete Soll und Ist je Rad und die Fahrbefehle auf
 (`docs/handkartierung/archiv/20261211-k6i-befehlskette/`). Beim
 Richtungswechsel auf der Stelle lag der Befehl des Reglers 0,10 rad/s neben
 der gemessenen Drehrate (seine Grenze `max_angular_accel` 2,0), und die
-Drehrate sank zwischen 0,19 und 0,11 rad/s nur mit 0,023 bis 0,035 rad/s².
-Dieselbe Rechnung (RPP-Grenze, Glätter 0,30/0,60 rad/s², Modell) ergibt mit
+Drehrate sank nur langsam. **Abgeschätzt aus den Phasenmedianen** (die
+Auswertung gibt keine Verzögerung aus): 0,015 bis 0,04 rad/s² zwischen 0,19
+und 0,11 rad/s, je nach den Lücken zwischen den Phasen. Dieselbe Rechnung (RPP-Grenze, Glätter 0,30/0,60 rad/s², Modell) ergibt mit
 der Annahme 0,18 rad/s² und mit der reinen AT-1b-Regel 0,009. Die Wahrheit
 liegt dazwischen, viel näher an der reinen Regel. Genau diesen Mechanismus
 hatte der Lauf mit der reinen Regel am 10.12. gezeigt (oben: 100 ms, etwa
@@ -229,14 +230,25 @@ Läufe mit 0,12 (11.12.2026, Jazzy, je ein frischer Stapel mit Aufzeichnung;
 Am Roboter: K-6e 1165° auf 2,24 m, K-6f 1253° auf 2,19 m in 114,9 s, K-6i
 1939° auf 3,30 m (`failed` nach 188,9 s).
 
-- Mit 0,12 bildet die Simulation das Kreiseln nach. Die Zahlen aller
-  Szenarien aus den Endläufen (Annahme) gelten damit nicht mehr als
-  Vorhersage für den Roboter; ein Endlauf aller Szenarien mit 0,12 steht
-  aus. `tempo_mittel_m_s` von `gleicher_raum` (0,04 bis 0,12) verfehlen
+- Mit 0,12 dreht die Simulation in der Größenordnung des Roboters, aber
+  mit anderem Bild: Sie pendelt um die Wegrichtung (Zielpunkt hinter
+  Amadeus 6 %), der Roboter dreht ganze Runden (47 %). 0,12 liegt am oberen
+  Rand der Abschätzung (0,06 gäbe 0,015 rad/s²). Die Zahlen aller Szenarien
+  aus den Endläufen (Annahme) gelten nicht mehr als Vorhersage für den
+  Roboter; ein Endlauf aller Szenarien mit dem jetzigen Manifest steht aus.
+  **Das gilt auch für das Halten** (`notaus`, `notaus_nur_tor`,
+  `laserausfall`): Nachlauf und Stillstandszeit aus den Endläufen stammen
+  aus der Annahme und sind nicht neu gefahren.
+- **Seit K-6j steht im Manifest `brems_ms` 100** wie in der Raumfahrt
+  (`raumfahrt_basis.launch.py`, `BREMSEN_MS`). Angepasst ist der Anteil nur
+  bei 400 ms; für 100 ms ist das Modell eine Vorhersage. Die Tabelle oben
+  lief noch mit 400 ms. `tempo_mittel_m_s` von `gleicher_raum` (0,04 bis 0,12) verfehlen
   beide Spalten (0,02 und 0,032 bis 0,037 m/s).
-- `gleicher_raum_2000ms` scheitert jetzt an der Frist ohne Fortschritt
-  (10 s seit K-6e; K-6c fuhr mit 30 s) und ist so kein Vergleich mit K-6c
-  mehr.
+- `gleicher_raum_2000ms` trifft K-6c mit 0,12 nicht: Amadeus fährt im
+  Modell Schleifen wie mit der reinen Regel (am Roboter kam er fast gerade
+  an) und scheitert dann an der Frist ohne Fortschritt (10 s seit K-6e;
+  K-6c fuhr mit 30 s). Kein Modell hier trifft K-6c und K-6i zugleich; der
+  Zusatz ist bis dahin kein gültiger Vergleich.
 - Im Modell befiehlt der Regler seltener „vom Zielpunkt weg“ als am Roboter
   (0–2 % statt 35 %); dort zeigt sich die Grenze eher als „kein
   Drehbefehl“. Einzelne Läufe streuen; je Fall mehrere fahren.

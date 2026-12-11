@@ -111,13 +111,14 @@ ANTRIEB_MODELL = 'ess23_at1b_bremsen_k6c'
 ANFAHRZEITEN_GEMESSEN_MS = (100, 2000)
 ANTRIEB_SCHLUESSEL = ('modell', 'anfahr_ms', 'brems_ms', 'schreibtakt_s', 'laufzeit_s',
                       'richtungswechsel', 'bremsen_ist_anteil')
-# Nur zur Analyse (K-6i, 11.12.2026): Wie stark zählt beim Bremsen der Abstand
-# zum tatsächlichen Tempo? 1,0 (Vorgabe) ist die Annahme aus K-6c; 0,0 die
-# reine AT-1b-Regel (nur der letzte Schritt). K-6i maß beim Richtungswechsel
-# mit der Grenze von RPP gegen /odom zwischen 0,19 und 0,11 rad/s eine
-# Verzögerung von 0,023 bis 0,035 rad/s²: weit langsamer als die Annahme aus
-# K-6c (gerechnet 0,18), schneller als die reine Regel (0,009). 0,12 gibt
-# 0,029 (test_bremsen_ist_anteil_regler_bremse_haelt_die_alte_drehrichtung).
+# Seit K-6i (11.12.2026): Wie stark zählt beim Bremsen der Abstand zum
+# tatsächlichen Tempo? 1,0 (Vorgabe der Klasse) ist die Annahme aus K-6c; 0,0
+# die reine AT-1b-Regel (nur der letzte Schritt). Aus K-6i abgeschätzt (aus
+# Phasenmedianen, nicht direkt gemessen): beim Richtungswechsel mit der
+# Grenze von RPP gegen /odom zwischen 0,19 und 0,11 rad/s eine Verzögerung
+# von 0,015 bis 0,04 rad/s². Die Annahme rechnet 0,18, die reine Regel
+# 0,009. Das Manifest setzt 0,12 (gibt 0,029, oberer Rand der Abschätzung;
+# test_bremsen_ist_anteil_regler_bremse_haelt_die_alte_drehrichtung).
 # Nur zur Analyse (K-6g, 11.12.2026): Wie nimmt der Servo einen Vorzeichenwechsel
 # des Sollwerts an, solange er läuft? base_hardware gibt einen Startimpuls nur
 # aus dem Stillstand (beide Sollwerte 0) und schreibt danach nur den Sollwert.

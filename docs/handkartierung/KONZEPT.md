@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); kein Auftrag.**
+**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); den aktuellen Auftrag nennt nur AUFTRAG.md.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -483,21 +483,24 @@ einer Raumfahrt messen (Regler, Glätter, `/cmd_vel`, Soll und Ist je Rad).
 Einzelheiten im [Archiv](archiv/20261211-k6i-befehlskette/). Die Fahrt (zum
 Flur, 188,9 s, 1939°, fehlgeschlagen) zeichnete erstmals die Fahrbefehle
 jedes Glieds und Soll und Ist der Räder auf. Fahrtor, Glätter,
-Kollisionsmonitor und Basis geben den Drehbefehl treu weiter. Falsch dreht
-zuerst der Regler von Nav2 selbst: Beim Drehen auf der Stelle begrenzt er
-seinen Befehl auf die gemessene Drehrate ± 0,1 rad/s je Takt
-(`max_angular_accel` 2,0). Der Antrieb folgt feinen Schritten nur langsam
-(Verzug 1,6 s, Richtungswechsel am Rad 1,8 bis 2,4 s). Beim Richtungswechsel
-läuft der Befehl deshalb der alten Drehung hinterher (35 % der Zeit vom
-Zielpunkt weg, immer durch diese Grenze), Amadeus bremst nur mit etwa
-0,03 rad/s², der Zielpunkt wandert hinter ihn, und er dreht ganze Runden.
-Die Simulation hatte das am 10.12.2026 mit der reinen AT-1b-Regel gezeigt;
-die Bremsannahme, die sie ersetzte, ist durch K-6i widerlegt. Mit der
-gemessenen Bremsrate bildet die Simulation das Kreiseln nach (Labor
-747–879°) und zeigt ohne die Grenze die Hälfte (375–499°). Die Abhilfe
-(`FollowPath.max_angular_accel: 20.0` in `nav2_raumfahrt.yaml`) ist gebaut,
-aber nicht am Roboter. Sie heilt das Drehen nicht ganz: Der Antrieb folgt
-weiter langsam; das ist der nächste Schritt danach.
+Kollisionsmonitor und Basis geben den Drehbefehl treu weiter. Zwei Ursachen
+wirken zusammen. (1) Der Antrieb folgt feinen Schritten nur langsam (Verzug
+1,6 s, Richtungswechsel am Rad 1,8 bis 2,4 s; Bremszeit 400 ms je Schritt);
+Amadeus dreht dadurch über die Wegrichtung hinaus. (2) Der Regler von Nav2
+begrenzt beim Drehen auf der Stelle seinen Befehl auf die gemessene
+Drehrate ± 0,1 rad/s je Takt (`max_angular_accel` 2,0). Beim
+Richtungswechsel läuft der Befehl deshalb der alten Drehung hinterher (35 %
+der Zeit vom Zielpunkt weg, immer an dieser Grenze), Amadeus bremst nur
+langsam (abgeschätzt 0,015 bis 0,04 rad/s²), der Zielpunkt wandert hinter
+ihn, und er dreht ganze Runden. Das Kreiseln gab es seit dem 15.11.2026
+(100 ms Anfahrzeit; W-1, SH-9), es wurde damals anders gedeutet. Die
+Simulation hatte es am 10.12.2026 mit der reinen AT-1b-Regel gezeigt; die
+Bremsannahme, die sie ersetzte, passt nicht zu K-6i. Mit angepasster
+Bremsrate trifft die Simulation die Größenordnung des Drehens (Labor
+747–879°), nicht das Bild am Roboter. **Abhilfe in K-6j, beide Ursachen in
+einer Fahrt (Entscheidung 10.12):** Drehgrenze des Reglers 20,0
+(`nav2_raumfahrt.yaml`) und Bremszeit des Antriebs 100 ms nur für die
+Raumfahrt (`raumfahrt_basis.launch.py`).
 
 ## 3. Was fehlt
 
@@ -1040,6 +1043,24 @@ zugeschnitten ist.
    Amadeus nicht; er kann es weder umfahren noch davor halten. Die Wohnung
    bleibt dafür präpariert (10.6). Danach die Küchentür (10.9), dann
    Umsehen (10.10).
+12. **Regler und Bremszeit des Antriebs zusammen in einer Fahrt:
+   entschieden (11.12.2026, nach K-6i).** Zur Wahl stand, die zwei
+   Einstellungen nacheinander zu prüfen (MASTERPLAN §9.1: eine
+   Verhaltensänderung je Realtest) oder zusammen. Auf die Frage „Soll ich
+   die Bremszeit (100 statt 400 ms) mit in den Auftrag K-6j aufnehmen,
+   sodass die nächste Fahrt beide Änderungen enthält?“ antwortete
+   Christopher wörtlich: „ja baue es neu und gib mir den Promt, prüfe ob es
+   noch optimalere einstellungen für den Regler gibt welcher auf mein
+   Antrieb abgestimmt ist“. Davor: „ja baue es so“ (Fahrt mit der
+   Drehgrenze) und „Das stimmt mich aber nicht Glücklich! Wir waren doch so
+   weit schon das der Roboter Räume selbstständig befahren kann, und jetzt
+   kann er nicht mal richtig navigieren.“ Folge: K-6j ändert zwei Dinge,
+   abweichend von §9.1 und nur für diesen Test: die Drehgrenze des Reglers
+   (20,0) und die Bremszeit des Antriebs für die Raumfahrt (100 ms; Amadeus
+   hält damit auch härter an, bei jedem Stopp). Die Aufzeichnung trennt
+   beide Wirkungen (Befehlsrichtung des Reglers, Umkehrzeit der Räder).
+   Weitere Reglereinstellungen werden in der Simulation verglichen und
+   kommen erst nach der Messung von K-6j an den Roboter.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

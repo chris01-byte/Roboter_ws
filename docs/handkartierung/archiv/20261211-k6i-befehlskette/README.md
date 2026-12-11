@@ -24,15 +24,24 @@ erreichen, finde Die Stelle/Problem welches das verursacht“.
 - **Zweiter Start:** BEREIT (mit Antrieb), Aufzeichnung 16 von 16 Themen,
   214,5 MB, 73 851 Nachrichten; Last nach dem Start 9,85 (1 min).
 - **Fahrt 1 ging zum Fahrziel ‚Flur‘**, erbeten war ‚Labor‘ (in der App
-  getippt). Der Agent las die Fahrt erst nach Christophers „fertig“ und
-  sendete dann nach der Regel „Ungebetene Fahrt“ X2; die Mission war da
-  schon beendet, Amadeus stand. Ein SIGINT, „Nichts läuft.“, SIGTERM 0,
+  ausgelöst; von wem, wurde nicht erfragt). Ohne „Flur auch“ lag diese
+  Fahrt **außerhalb der festgehaltenen Freigabe**, und sie lief 188,9 s,
+  ohne dass der Agent mitlas: Er las sie erst nach Christophers „fertig“
+  und sendete dann nach der Regel „Ungebetene Fahrt“ X2; die Mission war da
+  schon beendet, Amadeus stand. Dasselbe geschah schon in K-6d. Ein SIGINT, „Nichts läuft.“, SIGTERM 0,
   SIGKILL 0, Traceback 0. Nicht erfragt: Berührung, Abstand, Bewegung.
 - **Die Fahrt:** fehlgeschlagen nach 188,9 s („Failed to make progress“),
   3,30 m Weg laut Odometrie (Beobachtung 3,55 m), **1939° Drehung**, 125 s
   (66 %) auf der Stelle (rechts 534°, links 856°), höchstens 0,08 m/s,
   StopVorne 2, kein „Weg versperrt“; am Ende 2,62 m vom Ziel, Blick 173°
   neben der Zielrichtung.
+- **Woran die Fahrt endete:** wahrscheinlich an einem Halt des
+  Kollisionsmonitors, nicht am Kreiseln selbst. Der Kollisionsmonitor gab
+  14,0 s lang keinen Befehl aus, der Glätter nur 5,6 s; die letzte Meldung
+  „Noch … m“ kam 13 s vor dem Ende; StopVorne hielt zweimal. Steht Amadeus
+  länger als 10 s, bricht der Regler ab („Failed to make progress“). Was
+  im Haltebereich stand, ist nicht gemessen. Auch ohne Kreiseln kann eine
+  Fahrt so enden.
 
 ## Was die Aufzeichnung zeigt
 
@@ -57,9 +66,11 @@ erreichen, finde Die Stelle/Problem welches das verursacht“.
 - **Die Grenze ist in den Phasen direkt zu sehen** (Median je Phase, rad/s;
   Regler gegen `/odom`): +0,09 gegen +0,19, +0,02 gegen +0,12, −0,13 gegen
   −0,23, −0,11 gegen −0,20, −0,04 gegen −0,14, −0,03 gegen −0,13, −0,01
-  gegen −0,11. Der Befehl liegt jedes Mal 0,10 rad/s neben der gemessenen
-  Drehrate. In diesen Phasen sank die Drehrate nur mit etwa 0,023 bis
-  0,035 rad/s².
+  gegen −0,11. Der Befehl liegt jedes Mal etwa 0,10 rad/s (0,09 bis 0,10)
+  neben der gemessenen Drehrate. In diesen Phasen sank die Drehrate nur
+  langsam: **aus den Phasenmedianen abgeschätzt** etwa 0,015 bis 0,04 rad/s²
+  (die Auswertung gibt keine Verzögerung aus; je nachdem, wie groß die
+  Lücken zwischen den Phasen waren).
 - **Der Zielpunkt wandert hinter Amadeus:** 47 % der Zeit lag er hinter
   ihm; 50 % der Zeit blickte Amadeus mehr als 90° gegen den Weg.
 
@@ -86,10 +97,11 @@ dreht über die Wegrichtung hinaus (in Phase 2 drehte er noch mit
 daraus Runden:** Soll Amadeus die Drehrichtung wechseln, darf
 der Befehl nur 0,1 rad/s unter der gemessenen Drehrate liegen. Die Schritte
 an den Antrieb sind darum winzig, der Antrieb bremst noch langsamer, und
-der Befehl bleibt auf der falschen Seite. Gemessen: etwa 0,03 rad/s² statt
-der angenommenen 2,0. Gerechnet (Modell mit der gemessenen Bremsrate) dauert
-eine Umkehr damit 6,4 s mit 37° in die falsche Richtung, ohne die Grenze
-2,0 s mit 12°.
+der Befehl bleibt auf der falschen Seite. Abgeschätzt: etwa 0,015 bis
+0,04 rad/s² statt der angenommenen 2,0. Gerechnet (Modell mit 0,03 rad/s²)
+steht die Drehung damit erst nach 6,4 s und 37° in die falsche Richtung,
+ohne die Grenze nach 2,0 s und 12°; bremst Amadeus noch langsamer, wird der
+Unterschied größer.
 
 **Wie sicher die Zuordnung ist:** Dass die Auswertung den Regler als erstes
 falsches Glied nennt (27,1 von 27,9 s), folgt zum Teil aus ihrem Aufbau:
@@ -115,17 +127,23 @@ greift.
 
 ## Warum erst jetzt
 
-- Bis zum 10.12.2026 fuhr der Regler von Nav2 Amadeus nie mit echtem Tempo:
-  Mit 2000 ms Anfahrzeit setzte der Antrieb feine Rampen nur zu 11–22 % um
-  (AT-1b), Drehungen liefen etwa viermal langsamer als befohlen (K-6c: 248°
-  auf 1,79 m). Die Fahrten der KI-Linie nutzten diesen Regler nicht, die
-  Handkartierung fuhr mit der Fernbedienung.
-- Seit 100 ms (K-6d) setzt der Antrieb das Drehen wirklich um. Schon Lauf 1
-  in K-6d zeigte 222° auf 0,72 m; Lauf 3 (4,40 m, 186°) lief gut.
-- Die Simulation erklärt den Unterschied (siehe unten): Steht Amadeus beim
-  Start schon in Fahrtrichtung, muss er nie auf der Stelle drehen, und alles
-  bleibt ruhig. Muss er sich erst ausrichten, beginnt das Kreiseln. Ob er in
-  K-6d so stand, ist nicht aufgezeichnet.
+- **Es trat vorher auf, wurde aber falsch gedeutet.** Bis zum 08.11.2026
+  kroch der Antrieb (2000 ms Anfahrzeit: feine Rampen nur zu 11–22 %
+  umgesetzt, AT-1b); Amadeus drehte real mit etwa 0,03 bis 0,05 rad/s, und
+  die Grenze des Reglers (± 0,1 rad/s) erlaubt dann jederzeit die
+  Gegenrichtung. Am 15.11.2026 wurde 100 ms Standard, der Regler nicht
+  nachgezogen. Schon W-1 (15.11., etwa 20 Umdrehungen auf 13 m) und SH-9
+  (19.11., etwa 15 auf 8,7 m, „Rückschritt gegenüber dem 08.11.“) kreiselten;
+  die Ursache wurde in der Ziel- und Suchwahl gesucht. Für diese Fahrten ist
+  das sehr wahrscheinlich, ohne Fahrbefehle aber nicht gemessen.
+- Die Fahrten der KI-Linie nutzten diesen Regler nicht, die Handkartierung
+  fuhr mit der Fernbedienung; in der Raumfahrt fiel es ab K-6d wieder auf
+  (Lauf 1: 222° auf 0,72 m).
+- **Nicht erklärt:** K-6d Lauf 3 (4,40 m durch die Labortür, 186°) lief gut.
+  Vermutung: Amadeus stand beim Start schon in Fahrtrichtung. In der
+  Simulation bleibt ein gerader Weg dann ruhig (ein Lauf, 49°); ob er in
+  K-6d so stand, ist nicht aufgezeichnet, und für den Weg durch die Tür ist
+  es nicht simuliert.
 - **Die Simulation hatte den Fehler am 10.12.2026 gezeigt.** Mit der reinen
   AT-1b-Regel auch beim Bremsen drehte sie in `gleicher_raum` etwa 500° und
   nannte genau diesen Mechanismus (`README_RAUMFAHRT.md`, „Woher die
@@ -133,15 +151,15 @@ greift.
   weil sie den Weg von K-6c nicht traf. Mit der Annahme zeigte die
   Simulation 121°, während Amadeus kreiselte. K-6i widerlegt die Annahme:
   Beim Richtungswechsel mit der Grenze des Reglers rechnet sie zwischen 0,19
-  und 0,11 rad/s mit 0,18 rad/s², die reine AT-1b-Regel mit 0,009; gemessen
-  sind 0,023 bis 0,035.
+  und 0,11 rad/s mit 0,18 rad/s², die reine AT-1b-Regel mit 0,009;
+  abgeschätzt aus K-6i sind 0,015 bis 0,04.
 
-## Simulation mit der gemessenen Bremsrate (Cloud, Jazzy)
+## Simulation mit angepasster Bremsrate (Cloud, Jazzy)
 
-Neuer Schalter im Antriebsmodell (`bremsen_ist_anteil`, nur Analyse): 1,0
-ist die Annahme aus K-6c, 0,0 die reine AT-1b-Regel. 0,12 gibt die in K-6i
-gemessene Verzögerung wieder (0,029 rad/s²) und ohne Regler-Grenze den Wert
-aus K-6h (Rad läuft etwa 2 s in der alten Richtung). Alle Läufe mit 0,12,
+Neuer Schalter im Antriebsmodell (`bremsen_ist_anteil`): 1,0 ist die Annahme
+aus K-6c, 0,0 die reine AT-1b-Regel. 0,12 gibt 0,029 rad/s² (im Bereich der
+Abschätzung aus K-6i, eher an ihrem oberen Rand; 0,06 gäbe 0,015) und ohne
+Regler-Grenze den Wert aus K-6h (Rad läuft etwa 2 s in der alten Richtung). Alle Läufe mit 0,12,
 je ein frischer Stapel mit Aufzeichnung:
 
 | Fall | mit Grenze 2,0 (Stand K-6e) | ohne Grenze (20,0) |
@@ -154,18 +172,23 @@ je ein frischer Stapel mit Aufzeichnung:
 Am Roboter zum Vergleich: K-6e 1165° auf 2,24 m, K-6f 1253° auf 2,19 m in
 114,9 s (Labor); K-6i 1939° auf 3,30 m, fehlgeschlagen nach 188,9 s (Flur).
 
-- Die Simulation bildet das Kreiseln jetzt nach (Labor 750–880° statt 121°).
-- Ohne die Grenze halbiert sich das Drehen, die Laborfahrt dauert gut halb
-  so lang. Sie ist damit nicht geheilt: 375–500° bleiben viel, und an der
+- Die Simulation dreht jetzt in derselben Größenordnung wie der Roboter
+  (Labor 750–880° statt 121°), aber mit anderem Bild (siehe Grenzen).
+- Ohne die Grenze halbiert sich in diesen Läufen das Drehen, die
+  Laborfahrt dauert weniger als halb so lang. Sie ist damit nicht geheilt: 375–500° bleiben viel, und an der
   Labortür bleibt er zweimal von dreimal stehen.
-- **Grenzen des Modells:** Der Anteil 0,12 ist an einer Größe aus K-6i
-  angepasst. Der Fall mit 2000 ms scheitert an der Frist ohne Fortschritt
-  (seit K-6e 10 s, K-6c fuhr mit 30 s) und taugt so nicht mehr als Vergleich
-  mit K-6c (angekommen, 248°). Im Modell befiehlt der Regler seltener „davon
-  weg“ als am Roboter (0–2 % statt 35 %); dort zeigt sich die Grenze eher
-  als „kein Drehbefehl“. Einzelne Läufe streuen (Labortür: einmal durch,
-  zweimal nicht). Die Simulation stützt den Mechanismus und die Richtung
-  der Abhilfe, sie ist kein Beleg für Zahlen am Roboter.
+- **Grenzen des Modells:** Der Anteil 0,12 ist an einer abgeschätzten
+  Größe aus K-6i angepasst. Die Simulation trifft die **Größenordnung** der
+  Drehung, nicht das **Bild**: Am Roboter dreht Amadeus ganze Runden, der
+  Zielpunkt liegt 47 % der Zeit hinter ihm, und der Regler befiehlt 35 %
+  „davon weg“; in der Simulation pendelt er um die Wegrichtung (Zielpunkt
+  hinten 6 %, „davon weg“ 0–2 %). Den Fall mit 2000 ms trifft das Modell
+  nicht: Es fährt dort Schleifen wie mit der reinen Regel, während Amadeus
+  in K-6c fast gerade ankam (dazu kommt die Frist ohne Fortschritt, 10 s
+  statt 30 s). Auch mit der Grenze enden beide Läufe von `wohnzimmer` kurz
+  vor der Labortür; die Tür ist ein eigenes Problem. Einzelne Läufe
+  streuen. Die Simulation stützt den Mechanismus und die Richtung der
+  Abhilfe; **keine ihrer Zahlen ist eine Erwartung für den Roboter**.
 
 ## Abhilfe, gebaut und noch nicht am Roboter
 

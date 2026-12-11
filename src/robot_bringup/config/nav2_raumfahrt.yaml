@@ -83,7 +83,7 @@
 #  Grad. Gemessen in K-6i (Fahrt 188,9 s, 1939 Grad): Bei seitlichem
 #  Zielpunkt befahl der Regler 35 % der Zeit vom Zielpunkt weg, immer an
 #  dieser Grenze; der Befehl lag dabei 0,10 rad/s neben /odom, und Amadeus
-#  bremste nur mit etwa 0,03 rad/s^2. Mit 20,0 (+/- 1,0 rad/s je Takt)
+#  bremste nur langsam (abgeschaetzt 0,015 bis 0,04 rad/s^2). Mit 20,0 (+/- 1,0 rad/s je Takt)
 #  greift die Grenze bei 0,2 rad/s Drehrate nie. Die Rampe bleibt der
 #  Glaetter (0,30 rad/s^2 auf, 0,60 ab, hoechstens 0,25 rad/s):
 #  Hoechsttempo, Halten, NOT-AUS und Kollisionsmonitor aendern sich nicht.
@@ -95,7 +95,8 @@
 #  0,25 s und 0,7 cm). Erwartet ist Pendeln um die Wegrichtung statt
 #  Kreiseln: RPP dreht beim Ausrichten mit voller Rate bis 0,35 rad
 #  (rotate_to_heading_min_angle), der Antrieb laeuft rund 2 s nach.
-#  Simulation mit der in K-6i gemessenen Bremsrate
+#  Simulation mit einer an K-6i angepassten Bremsrate (trifft die
+#  Groessenordnung, nicht das Bild am Roboter)
 #  (tools/simulation/README_RAUMFAHRT.md): gleicher_raum mit 2,0 747 bis
 #  879 Grad und 116 bis 132 s, mit 20,0 375 bis 499 Grad und 49 bis 56 s.
 #  Rueckfall: die zwei Zeilen FollowPath am Ende dieser Datei entfernen

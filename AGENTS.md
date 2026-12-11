@@ -60,7 +60,9 @@ Der Regler von Nav2 begrenzt seinen Drehbefehl gegen die gemessene Drehrate
 beim Richtungswechsel dreht der Befehl in die falsche Richtung. Die Abhilfe
 (20,0 nur im Profil der Raumfahrt, `nav2_raumfahrt.yaml`) ist gebaut und in
 der Simulation geprüft; die Fahrt damit (Auftrag K-6j, neuer Build) hat
-Christopher am 11.12.2026 beauftragt, ihre Freigabe steht aus.
+Christopher am 11.12.2026 beauftragt, zusammen mit einer kürzeren Bremszeit
+des Antriebs (100 statt 400 ms, nur Raumfahrt; KONZEPT 10.12); ihre
+Freigabe (Antwort auf Nachricht A) steht aus.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

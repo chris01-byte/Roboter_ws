@@ -528,13 +528,14 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 
 Nachtrag 11.12.2026, Handkartierung **K-6i** (11:30 bis 12:00,
 Arbeitskopie auf `09f2ca6`, **ohne Build, mit Antrieb**, Release
-`k6e-20261210_2326` mit `k6e.env`): zwei Starts von `raumfahrt.launch.py`
-mit Antrieb. Der erste endete vor dem Start („NICHT FREI“, die Überschrift
-des Auftrags trug kein Freigabedatum); der zweite lief, ein SIGINT, am Ende
-„Nichts läuft.“. Daneben der Aufzeichner `raumfahrt_messung.py aufzeichnen`
+`k6e-20261210_2326` mit `k6e.env`): ein Start von `raumfahrt.launch.py`
+mit Antrieb, ein SIGINT, am Ende „Nichts läuft.“; ein Startversuch davor
+endete schon in der Vorprüfung („NICHT FREI“, die Überschrift des Auftrags
+trug kein Freigabedatum; es lief nichts). Daneben der Aufzeichner `raumfahrt_messung.py aufzeichnen`
 (16 Themen, endete selbst mit dem Start) und die Beobachtungsschleife. Eine
-Raumfahrt, von Christopher in der App zum Flur ausgelöst (erbeten war das
-Labor), fehlgeschlagen nach 188,9 s und 3,30 m; StopVorne zweimal; ob
+Raumfahrt, in der App zum Flur ausgelöst (erbeten war das Labor, „Flur
+auch“ stand nicht in der Freigabe; von wem, wurde nicht erfragt; der Agent
+las sie erst nach ihrem Ende), fehlgeschlagen nach 188,9 s und 3,30 m; StopVorne zweimal; ob
 Amadeus etwas berührte, wurde nicht erfragt. Tatsächliche Wirkung:
 `$SH_PR/k6i/` mit der Aufzeichnung `aufz/` (214,5 MB, Karte und Scans,
 bleibt lokal), `messung.txt`/`messung.json`, Prüfdateien, `start1/` und der
