@@ -74,10 +74,10 @@ GLAETTER_PRODUKT = {'max_velocity': [0.12, 0.0, 0.25], 'min_velocity': [0.0, 0.0
 NUR_LESEN = {'sendet': [], 'aktionen': [], 'dienste': []}
 
 
-def anfahr_zeile(beschleunigen=100, bremsen=400):
+def anfahr_zeile(beschleunigen=100, bremsen=100):
     """So meldet base_hardware (base_hardware_node.py, _write_ramps) das Anfahrverhalten in
     der Ausgabe von ros2 launch; Vorgabe wie mit start_raumfahrt.sh (hwt601_accel_ms:=100) und
-    base_hardware_params.yaml (decel_ms 400, start_speed_rpm 5)."""
+    raumfahrt_basis.launch.py (BREMSEN_MS 100; start_speed_rpm 5)."""
     return ('[base_hardware-5] [INFO] [1796791520.5] [base_hardware]: Anfahrverhalten '
             f'bestaetigt: Beschleunigen {beschleunigen} ms, Bremsen {bremsen} ms, Startdrehzahl '
             '5 rpm.')
@@ -87,7 +87,7 @@ ANFAHR_ZEILE = anfahr_zeile()
 ANFAHR_FEHLER_ZEILE = ('[base_hardware-5] [ERROR] [1796791520.4] [base_hardware]: '
                        'Anfahrparameter Motor 2, Reg 0x001E nicht bestaetigt')
 # start_ausgabe nach ANFAHR_ZEILE: Anfahrverhalten wie für Raumfahrten vorgesehen
-ANFAHREN_OK = {'letztes': {'art': 'bestaetigt', 'beschleunigen_ms': 100, 'bremsen_ms': 400},
+ANFAHREN_OK = {'letztes': {'art': 'bestaetigt', 'beschleunigen_ms': 100, 'bremsen_ms': 100},
                'nicht_bestaetigt': 0}
 # Ausgabe des laufenden Starts ohne abgelehnte Änderung am Glätter (glaetter_protokoll); mit
 # Antrieb hat base_hardware darin das Anfahrverhalten bestätigt (ohne Antrieb wird es nicht
@@ -976,8 +976,8 @@ class VorgabenTest(unittest.TestCase):
 
     def test_anfahrverhalten_aus_dem_quelltext_des_antriebs(self):
         """K-6c: Die Meldungen zum Anfahrverhalten stehen so in base_hardware (_write_ramps);
-        die Bremszeit des Produkts ist BREMSEN_HOECHSTENS_MS, die Basis ändert sie nicht und
-        nimmt die Anfahrzeit 100 ms an."""
+        die Bremszeit des Produkts ist 400 ms, die Basis der Raumfahrt setzt
+        BREMSEN_HOECHSTENS_MS (100 ms, K-6j) und nimmt die Anfahrzeit 100 ms an."""
         import ast
         import yaml
         knoten = REPO / 'src' / 'base_hardware' / 'base_hardware' / 'base_hardware_node.py'
@@ -985,12 +985,12 @@ class VorgabenTest(unittest.TestCase):
         rampen = next(k for k in ast.walk(baum)
                       if isinstance(k, ast.FunctionDef) and k.name == '_write_ramps')
         # jede Meldung aus _write_ramps so ausgefüllt, wie base_hardware sie ausgibt
-        werte = {'self': SimpleNamespace(accel_ms=100, decel_ms=400, start_speed_rpm=5),
+        werte = {'self': SimpleNamespace(accel_ms=100, decel_ms=100, start_speed_rpm=5),
                  'motor_id': 2, 'register': 0x001E}
         texte = [eval(compile(ast.Expression(body=m), str(knoten), 'eval'), {}, dict(werte))
                  for m in ast.walk(rampen) if isinstance(m, ast.JoinedStr)]
         ereignisse = [rp.anfahr_ereignis(t) for t in texte]
-        self.assertIn({'art': 'bestaetigt', 'beschleunigen_ms': 100, 'bremsen_ms': 400},
+        self.assertIn({'art': 'bestaetigt', 'beschleunigen_ms': 100, 'bremsen_ms': 100},
                       ereignisse, texte)
         self.assertIn({'art': 'nicht_bestaetigt', 'motor': '2', 'register': '0x001E'},
                       ereignisse, texte)
@@ -1000,13 +1000,16 @@ class VorgabenTest(unittest.TestCase):
         parameter = yaml.safe_load((REPO / 'src' / 'base_hardware' / 'config'
                                     / 'base_hardware_params.yaml').read_text(encoding='utf-8'))
         parameter = parameter['base_hardware']['ros__parameters']
-        self.assertEqual(parameter['decel_ms'], rp.BREMSEN_HOECHSTENS_MS)
+        # Produkt 400 ms; die Raumfahrt setzt in ihrer Basis 100 ms (K-6j)
+        self.assertEqual(parameter['decel_ms'], 400)
+        self.assertEqual(rp.BREMSEN_HOECHSTENS_MS, 100)
         self.assertEqual(parameter['start_speed_rpm'], 5)
         self.assertEqual((parameter['accel_register'], parameter['decel_register']),
                          (0x001E, 0x001F))
         basis = (REPO / 'src' / 'robot_bringup' / 'launch'
                  / 'raumfahrt_basis.launch.py').read_text(encoding='utf-8')
-        self.assertNotIn('decel_ms', basis)
+        self.assertIn(f'BREMSEN_MS = {rp.BREMSEN_HOECHSTENS_MS}\n', basis)
+        self.assertEqual(basis.count("'decel_ms': BREMSEN_MS,"), 1)
         self.assertIn("'accel_ms': ParameterValue(LaunchConfiguration('hwt601_accel_ms'),", basis)
         self.assertIn(f'RAMPE_MS = ({rp.ANFAHREN_MS}, 2000)', basis)
 
@@ -2775,7 +2778,7 @@ class ZustandTest(unittest.TestCase):
 #  Vor dem Start: Prozesse, Geräte, Auftrag, Terminal, Netz
 # ---------------------------------------------------------------------------
 
-def bestaetigt(beschleunigen=100, bremsen=400):
+def bestaetigt(beschleunigen=100, bremsen=100):
     """Letzte Meldung des Antriebs „Anfahrverhalten bestaetigt“ (anfahr_ereignis)."""
     return {'art': 'bestaetigt', 'beschleunigen_ms': beschleunigen, 'bremsen_ms': bremsen}
 
@@ -2789,18 +2792,18 @@ class AnfahrverhaltenTest(unittest.TestCase):
     Die erste Raumfahrt mit Antrieb kroch (1,79 m in 169 s), weil der Start ohne
     hwt601_accel_ms:=100 lief und base_hardware „Beschleunigen 2000 ms“ meldete. Mit
     Antrieb verlangt --zustand darum als letzte Meldung seit dem Start „Anfahrverhalten
-    bestaetigt: Beschleunigen 100 ms, Bremsen höchstens 400 ms“; ohne Antrieb nur eine Zeile.
+    bestaetigt: Beschleunigen 100 ms, Bremsen höchstens 100 ms“; ohne Antrieb nur eine Zeile.
     """
 
     GRUND_2000 = ('Anfahrzeit des Antriebs 2000 ms statt 100 ms – der Antrieb folgt Nav2 dann '
                   'nur zu 11–22 % (AT-1b); Start mit einem SIGINT beenden und mit '
                   'start_raumfahrt.sh neu starten')
-    ZEILE_2000 = ('Anfahrverhalten des Antriebs: Beschleunigen 2000 ms, Bremsen 400 ms – NICHT wie '
-                  'für Raumfahrten vorgesehen (Beschleunigen 100 ms, Bremsen höchstens 400 ms)')
+    ZEILE_2000 = ('Anfahrverhalten des Antriebs: Beschleunigen 2000 ms, Bremsen 100 ms – NICHT wie '
+                  'für Raumfahrten vorgesehen (Beschleunigen 100 ms, Bremsen höchstens 100 ms)')
     GRUND_FEHLT = ('Anfahrverhalten des Antriebs nicht bestätigt (seit dem Start keine Zeile '
                    '„Anfahrverhalten bestaetigt: Beschleunigen … ms, Bremsen … ms“ von '
                    'base_hardware in der Ausgabe des Starts; verlangt Beschleunigen 100 ms, '
-                   'Bremsen höchstens 400 ms) – base_hardware startet 24 s nach dem Start: kurz '
+                   'Bremsen höchstens 100 ms) – base_hardware startet 24 s nach dem Start: kurz '
                    'warten und noch einmal prüfen, sonst Start mit einem SIGINT beenden und mit '
                    'start_raumfahrt.sh neu starten')
     GRUND_FEHLER = ('Anfahrverhalten des Antriebs nicht bestätigt (zuletzt „Anfahrparameter Motor '
@@ -2822,8 +2825,8 @@ class AnfahrverhaltenTest(unittest.TestCase):
         return bereit, zeilen
 
     def test_zeilen_des_antriebs_lesen(self):
-        self.assertEqual(rp.anfahr_ereignis(ANFAHR_ZEILE), bestaetigt(100, 400))
-        self.assertEqual(rp.anfahr_ereignis(anfahr_zeile(2000)), bestaetigt(2000, 400))
+        self.assertEqual(rp.anfahr_ereignis(ANFAHR_ZEILE), bestaetigt(100, 100))
+        self.assertEqual(rp.anfahr_ereignis(anfahr_zeile(2000)), bestaetigt(2000, 100))
         self.assertEqual(rp.anfahr_ereignis(ANFAHR_FEHLER_ZEILE), NICHT_BESTAETIGT)
         for zeile in ('[base_hardware-5] [INFO] [1.0] [base_hardware]: Anfahrverhalten '
                       'bestaetigt: Beschleunigen schnell, Bremsen 400 ms',
@@ -2836,8 +2839,13 @@ class AnfahrverhaltenTest(unittest.TestCase):
             with self.subTest(zeile=zeile):
                 self.assertIsNone(rp.anfahr_ereignis(zeile))
 
-    def test_100_ms_und_bremsen_bis_400_ms_ist_bereit(self):
-        for bremsen in (400, 250):
+    def test_100_ms_und_bremsen_bis_100_ms_ist_bereit(self):
+        """Seit K-6j bremst die Raumfahrt mit 100 ms; 400 ms (Release davor) sperrt."""
+        bereit, zeilen = self.bewerte(self.mit(bestaetigt(100, 400)), True)
+        self.assertFalse(bereit)
+        self.assertIn('Bremszeit des Antriebs 400 ms statt höchstens 100 ms', zeilen[-1])
+        self.assertIn('Stand vor K-6j? neu bauen', zeilen[-1])
+        for bremsen in (100, 60):
             with self.subTest(bremsen=bremsen):
                 b = self.mit(bestaetigt(100, bremsen))
                 for erwartet in (True, None):             # verlangt oder laut Netz
@@ -2848,7 +2856,7 @@ class AnfahrverhaltenTest(unittest.TestCase):
                                   f'{bremsen} ms – wie für Raumfahrten vorgesehen', zeilen)
 
     def test_2000_ms_wie_am_10_12_ist_nicht_bereit(self):
-        b = self.mit(bestaetigt(2000, 400))
+        b = self.mit(bestaetigt(2000, 100))
         for erwartet in (True, None):
             with self.subTest(erwartet=erwartet):
                 bereit, zeilen = self.bewerte(b, erwartet)
@@ -2859,28 +2867,28 @@ class AnfahrverhaltenTest(unittest.TestCase):
     def test_andere_werte_sind_nicht_bereit(self):
         neu = 'Start mit einem SIGINT beenden und mit start_raumfahrt.sh neu starten'
         for meldung, gruende in (
-                (bestaetigt(500, 400),
+                (bestaetigt(500, 100),
                  ['Anfahrzeit des Antriebs 500 ms statt 100 ms – der Antrieb folgt Nav2 dann nur '
                   f'zum Teil (mit 2000 ms nur zu 11–22 %, AT-1b); {neu}']),
-                (bestaetigt(101, 400),
+                (bestaetigt(101, 100),
                  ['Anfahrzeit des Antriebs 101 ms statt 100 ms – der Antrieb folgt Nav2 dann nur '
                   f'zum Teil (mit 2000 ms nur zu 11–22 %, AT-1b); {neu}']),
-                (bestaetigt(50, 400),
+                (bestaetigt(50, 100),
                  ['Anfahrzeit des Antriebs 50 ms statt 100 ms – nicht die für Raumfahrten '
                   f'vorgesehene Anfahrzeit (Entscheidung 15.11.2026); {neu}']),
-                (bestaetigt(100, 401),
-                 ['Bremszeit des Antriebs 401 ms statt höchstens 400 ms – Amadeus liefe nach '
-                  'einem Halt länger nach; decel_ms in base_hardware_params.yaml des geladenen '
-                  f'Stands prüfen, dann {neu}']),
+                (bestaetigt(100, 101),
+                 ['Bremszeit des Antriebs 101 ms statt höchstens 100 ms – die Räder folgen dann '
+                  'träge, und Amadeus dreht über die Wegrichtung hinaus (K-6i); Stand vor K-6j? '
+                  f'neu bauen (raumfahrt_basis.launch.py, BREMSEN_MS), dann {neu}']),
                 (bestaetigt(2000, 800),
                  [self.GRUND_2000,
-                  'Bremszeit des Antriebs 800 ms statt höchstens 400 ms – Amadeus liefe nach '
-                  'einem Halt länger nach; decel_ms in base_hardware_params.yaml des geladenen '
-                  f'Stands prüfen, dann {neu}']),
+                  'Bremszeit des Antriebs 800 ms statt höchstens 100 ms – die Räder folgen dann '
+                  'träge, und Amadeus dreht über die Wegrichtung hinaus (K-6i); Stand vor K-6j? '
+                  f'neu bauen (raumfahrt_basis.launch.py, BREMSEN_MS), dann {neu}']),
                 ({'art': 'unlesbar'},
                  ['Anfahrverhalten des Antriebs nicht lesbar (Zeile „Anfahrverhalten bestaetigt“ '
                   'ohne Beschleunigen und Bremsen in ms; verlangt Beschleunigen 100 ms, Bremsen '
-                  'höchstens 400 ms) – Stand von base_hardware und von raumfahrt_pruefen.py '
+                  'höchstens 100 ms) – Stand von base_hardware und von raumfahrt_pruefen.py '
                   'prüfen'])):
             with self.subTest(meldung=meldung):
                 bereit, zeilen = self.bewerte(self.mit(meldung), True)
@@ -2909,7 +2917,7 @@ class AnfahrverhaltenTest(unittest.TestCase):
         # danach beim Neuaufbau der Verbindung bestätigt: die letzte Meldung gilt
         bereit, zeilen = self.bewerte(self.mit(bestaetigt(), nicht_bestaetigt=2), True)
         self.assertTrue(bereit, zeilen[-1])
-        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 400 ms – wie '
+        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 100 ms – wie '
                       'für Raumfahrten vorgesehen (seit dem Start 2-mal „Anfahrparameter … nicht '
                       'bestaetigt“, danach bestätigt)', zeilen)
 
@@ -2960,14 +2968,14 @@ class AnfahrverhaltenTest(unittest.TestCase):
     def test_base_hardware_im_netz_wird_immer_geprueft(self):
         """Auch wenn der Modus unklar ist (Antrieb und Leser laufen beide) oder ohne Antrieb
         verlangt war: läuft base_hardware, gilt die Anfahrzeit."""
-        b = self.mit(bestaetigt(2000, 400), antrieb=False)
+        b = self.mit(bestaetigt(2000, 100), antrieb=False)
         b['knoten'].append(rp.ANTRIEB_KNOTEN)
         bereit, zeilen = self.bewerte(b, None)
         self.assertFalse(bereit)
         self.assertIn('Antrieb und Leser der Radsensoren laufen beide', zeilen[-1])
         self.assertIn(self.GRUND_2000, zeilen[-1])
         self.assertIn(self.ZEILE_2000, zeilen)
-        bereit, zeilen = self.bewerte(self.mit(bestaetigt(2000, 400)), False)
+        bereit, zeilen = self.bewerte(self.mit(bestaetigt(2000, 100)), False)
         self.assertFalse(bereit)
         self.assertIn('verlangt ohne Antrieb, es läuft mit Antrieb', zeilen[-1])
         self.assertIn(self.GRUND_2000, zeilen[-1])
@@ -2976,15 +2984,15 @@ class AnfahrverhaltenTest(unittest.TestCase):
         b = self.mit(bestaetigt())
         b['glaetter_protokoll']['starts'].append(
             dict(copy.deepcopy(SAUBERE_AUSGABE['starts'][0]), pid='4322',
-                 anfahren={'letztes': bestaetigt(2000, 400), 'nicht_bestaetigt': 0}))
+                 anfahren={'letztes': bestaetigt(2000, 100), 'nicht_bestaetigt': 0}))
         bereit, zeilen = self.bewerte(b, True)
         self.assertFalse(bereit)
         self.assertIn(self.GRUND_2000, zeilen[-1])
         self.assertIn('Anfahrverhalten des Antriebs: Start PID 4321: Beschleunigen 100 ms, '
-                      'Bremsen 400 ms – wie für Raumfahrten vorgesehen', zeilen)
+                      'Bremsen 100 ms – wie für Raumfahrten vorgesehen', zeilen)
         self.assertIn('Anfahrverhalten des Antriebs: Start PID 4322: Beschleunigen 2000 ms, '
-                      'Bremsen 400 ms – NICHT wie für Raumfahrten vorgesehen (Beschleunigen 100 '
-                      'ms, Bremsen höchstens 400 ms)', zeilen)
+                      'Bremsen 100 ms – NICHT wie für Raumfahrten vorgesehen (Beschleunigen 100 '
+                      'ms, Bremsen höchstens 100 ms)', zeilen)
 
 
 class VorStartGrundlage(unittest.TestCase):
@@ -3253,7 +3261,7 @@ class AusgabeDesStartsTest(VorStartGrundlage):
         self.assertTrue(bereit, zeilen[-1])
         self.assertIn(f'Ausgabe des Starts ({self.tmp / "raumfahrt_800.log"}): seit dem Start '
                       'keine abgelehnte Änderung am Glätter', zeilen)
-        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 400 ms – wie '
+        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 100 ms – wie '
                       'für Raumfahrten vorgesehen', zeilen)
 
     ABGELEHNT_GROESSE = ('[velocity_smoother-12] [WARN] [1765200002.3] [velocity_smoother]: '
@@ -3525,7 +3533,7 @@ class AusgabeDesStartsTest(VorStartGrundlage):
         """K-6c: Vom gespielten /proc bis zur Entscheidung. Es gilt die letzte Meldung des
         Antriebs seit der Startzeile (ein Neuaufbau der RS485-Verbindung schreibt und meldet
         wieder); was davor steht (ein früherer Lauf), zählt nicht."""
-        zweitausend = bestaetigt(2000, 400)
+        zweitausend = bestaetigt(2000, 100)
         for nach, letztes, nicht_bestaetigt, bereit_soll in (
                 ((ANFAHR_ZEILE,), bestaetigt(), 0, True),
                 ((anfahr_zeile(2000), ANFAHR_ZEILE), bestaetigt(), 0, True),
@@ -4954,19 +4962,19 @@ class StartskriptTest(unittest.TestCase):
 
     def test_aktueller_auftrag_mit_antrieb_traegt_die_datierte_freigabe(self):
         """K-6i (11.12.2026): Der Auftrag hieß „… (mit Antrieb)“ ohne Datum; der
-        erste Start am Jetson war darum NICHT FREI. Nennt die Überschrift des
-        aktuellen Auftrags den Antrieb, muss sie am Tag ihrer Freigabe frei
-        sein (ein archivierter oder antriebsloser Auftrag ist nicht gemeint)."""
+        erste Start am Jetson war darum NICHT FREI. Startet der aktuelle Auftrag
+        die Raumfahrt mit Antrieb (start_raumfahrt.sh … --antrieb im Text), muss
+        seine Überschrift am Tag „Festgehalten am TT.MM.JJJJ“ frei sein. Aufträge
+        ohne diesen Start (keiner, ohne Antrieb, aufgebockt) sind nicht gemeint."""
+        text = rp.AUFTRAG.read_text(encoding='utf-8')
+        if not re.search(r'start_raumfahrt\.sh[^\n]*--antrieb', text):
+            return
         titel = rp.auftrag_titel(rp.AUFTRAG)
         self.assertIsNotNone(titel)
-        normal = rp.auftrag_normal(titel)
-        if 'mit antrieb' not in normal or 'archiviert' in normal:
-            return
-        treffer = rp.AUFTRAG_FREIGABE.search(normal)
-        self.assertIsNotNone(treffer, 'Überschrift nennt „mit Antrieb“ ohne '
-                             f'„{rp.AUFTRAG_FREIGABE_TEXT}“: {titel}')
-        tag, monat, jahr = (int(x) for x in treffer.groups())
-        self.assertEqual(rp.auftrag_gruende(titel, date(jahr, monat, tag)), [], titel)
+        tag = re.search(r'Festgehalten am ([0-9]{2})\.([0-9]{2})\.([0-9]{4})', text)
+        self.assertIsNotNone(tag, 'Auftrag mit Antrieb ohne „Festgehalten am TT.MM.JJJJ“')
+        festgehalten = date(int(tag.group(3)), int(tag.group(2)), int(tag.group(1)))
+        self.assertEqual(rp.auftrag_gruende(titel, festgehalten), [], titel)
 
     def test_drehgrenze_wie_im_profil_der_raumfahrt(self):
         """K-6i: Die geprüfte Drehgrenze ist die aus nav2_raumfahrt.yaml."""
@@ -5059,7 +5067,7 @@ if antrieb:
     # wie base_hardware (_write_ramps) nach dem Aufbau der RS485-Verbindung; die Anfahrzeit
     # aus d['anfahren_ms'] (start_raumfahrt.sh: 100, Vorgabe der Startdatei: 2000)
     basis.get_logger().info(f'Anfahrverhalten bestaetigt: Beschleunigen {d["anfahren_ms"]} ms, '
-                            'Bremsen 400 ms, Startdrehzahl 5 rpm.')
+                            f'Bremsen {d.get("bremsen_ms", 100)} ms, Startdrehzahl 5 rpm.')
 else:
     neu('hwt601_encoder_shadow_reader')
 periodisch(neu('hwt601_mapping_ekf'), Odometry, '/odom', Odometry, 30)
@@ -5542,7 +5550,7 @@ class MitRosTest(unittest.TestCase):
                          lauf.stdout + lauf.stderr)
         self.assertIn(f'Ausgabe des Starts ({self.protokoll}): seit dem Start keine abgelehnte '
                       'Änderung am Glätter', lauf.stdout)
-        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 400 ms – wie '
+        self.assertIn('Anfahrverhalten des Antriebs: Beschleunigen 100 ms, Bremsen 100 ms – wie '
                       'für Raumfahrten vorgesehen', lauf.stdout.splitlines())
         lesen = self.starte_kind('param_get')
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')

@@ -484,11 +484,14 @@ START_ZEILE = 'PID {pid} (ros2 launch).'
 # Standard für autonome Fahrten. start_raumfahrt.sh gibt darum immer
 # hwt601_accel_ms:=100 weiter (raumfahrt.launch.py hat als Vorgabe noch 2000).
 ANFAHREN_MS = 100
-# Bremszeit höchstens wie im Produkt (base_hardware_params.yaml, decel_ms:
-# 800 und 1200 ms liefen sichtbar nach, 400 ms passt). Fest hier, weil das
-# Werkzeug die Parameter des Antriebs nicht liest; ein Test hält fest, dass
-# der Wert dort so steht.
-BREMSEN_HOECHSTENS_MS = 400
+# Bremszeit höchstens wie für die Raumfahrt (raumfahrt_basis.launch.py,
+# BREMSEN_MS 100, seit K-6j am 11.12.2026; base_hardware_params.yaml hat für
+# die anderen Starts 400). Mit 400 ms folgten die Räder beim Langsamerwerden
+# nur träge (K-6i: 1,6 s Verzug), Amadeus drehte über die Wegrichtung hinaus.
+# Ein Release vor K-6j meldet 400 und ist darum NICHT BEREIT. Fest hier, weil
+# das Werkzeug die Parameter des Antriebs nicht liest; ein Test hält fest,
+# dass der Wert in der Startdatei so steht.
+BREMSEN_HOECHSTENS_MS = 100
 ANFAHREN_MARKE = 'Anfahrverhalten bestaetigt'
 ANFAHREN_BESTAETIGT = re.compile(re.escape(ANFAHREN_MARKE)
                                  + r': Beschleunigen ([0-9]+) ms, Bremsen ([0-9]+) ms')
@@ -2747,9 +2750,9 @@ def _anfahren_gruende(meldung: Optional[dict]) -> tuple[str, list[str]]:
                        f'{folge}; {NEU_STARTEN}')
     if bremsen > BREMSEN_HOECHSTENS_MS:
         gruende.append(f'Bremszeit des Antriebs {bremsen} ms statt höchstens '
-                       f'{BREMSEN_HOECHSTENS_MS} ms – Amadeus liefe nach einem Halt länger '
-                       'nach; decel_ms in base_hardware_params.yaml des geladenen Stands prüfen, '
-                       f'dann {NEU_STARTEN}')
+                       f'{BREMSEN_HOECHSTENS_MS} ms – die Räder folgen dann träge, und Amadeus '
+                       'dreht über die Wegrichtung hinaus (K-6i); Stand vor K-6j? neu bauen '
+                       f'(raumfahrt_basis.launch.py, BREMSEN_MS), dann {NEU_STARTEN}')
     zeile = (f'Beschleunigen {beschleunigen} ms, Bremsen {bremsen} ms – '
              + (f'NICHT wie für Raumfahrten vorgesehen ({soll})' if gruende
                 else 'wie für Raumfahrten vorgesehen'))
