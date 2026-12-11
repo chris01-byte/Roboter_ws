@@ -1003,7 +1003,11 @@ def _exhausted_search_status(
     payload, error = _load_json_object(data, "Vollscan-Status")
     if error:
         return None
-    if payload.get("ok") is not False or payload.get("state") == "accepted":
+    # Waehrend ein Versuch rechnet ('searching'), ist der Auftrag nie
+    # erschoepft: Auch der letzte Versuch kann noch angenommen werden.
+    if (
+            payload.get("ok") is not False
+            or payload.get("state") in ("accepted", "searching")):
         return None
     if _order_binding_error(
             payload, "Vollscan-Status",

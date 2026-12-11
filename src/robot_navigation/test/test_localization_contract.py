@@ -905,6 +905,9 @@ def test_erschoepfter_suchauftrag_nicht_eindeutig_oder_passt_nirgends():
     search_status(exhausted=False), search_status(exhausted='true'),
     search_status(exhausted=1), search_status(exhausted=None),
     search_status(state='accepted'), search_status(ok=True),
+    # Befund 2 der Gegenpruefung: der letzte Versuch rechnet noch und kann
+    # angenommen werden; ein Stand, der dabei exhausted meldet, zaehlt nicht.
+    search_status(state='searching', reason='Bewerte Vollscan, Versuch 5'),
     search_status(ok=None), search_status(map_fingerprint='b' * 64),
     search_status(global_initialization_generation=4),
     search_status(global_initialization_id='2' * 32),
