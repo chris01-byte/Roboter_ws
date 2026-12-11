@@ -1926,6 +1926,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                'fehler': []}
     verlauf = []           # (t, x, y, gier, v, w, weg, koerper)
     zufall = np.random.default_rng(int(sensor.get('rauschen_saat', 1)))
+    # Nur zur Analyse (K-6f, Messwerkzeug raumfahrt_messung.py): Scans so viel
+    # später stempeln, als sie gemessen sind (wie ein Treiber, der erst beim
+    # Empfang stempelt). Vorgabe 0; das Manifest des Auftrags setzt es nicht.
+    laser_versatz_ns = int(round(float(sensor.get('laser_zeitversatz_s', 0.0)) * 1e9))
 
     def jetzt_s():
         return time.monotonic() - start
@@ -2005,7 +2009,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 winkel, entfernung = welt.scan(int(sensor['strahlen']), bool(sensor['mastmaske']),
                                                float(sensor.get('laser_rauschen_m', 0.0)), zufall)
                 m = LaserScan()
-                m.header.stamp = self.get_clock().now().to_msg()
+                stempel = self.get_clock().now()
+                if laser_versatz_ns:
+                    stempel = Time(nanoseconds=stempel.nanoseconds + laser_versatz_ns,
+                                   clock_type=stempel.clock_type)
+                m.header.stamp = stempel.to_msg()
                 m.header.frame_id = 'laser_frame'
                 m.angle_min, m.angle_max = 0.0, float(winkel[-1])
                 m.angle_increment = float(winkel[1] - winkel[0])

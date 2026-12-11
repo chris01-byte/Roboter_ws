@@ -750,6 +750,29 @@ der Grenze des Antriebsmodells), `tuer_gerade` (66-cm-Tür gerade, 30-mal
 kommt mit 2000 ms nicht an, wie vorher). Meldungen „Weg versperrt“ nur in
 weg_versperrt und sperre_geht_weg; sonst die neutrale Endmeldung.
 
+## Messwerkzeug K-6f prüfen (11.12.2026)
+
+Für `tools/kartierung/raumfahrt_messung.py` lief der Aufzeichner neben
+einzelnen Szenarien (eigener Prozess außerhalb des PID-Namensraums,
+`FASTDDS_BUILTIN_TRANSPORTS=UDPv4`, dieselbe Domäne). Nur zur Analyse kennt
+die Simulation den Sensorschlüssel `laser_zeitversatz_s` (Vorgabe 0; das
+Manifest setzt ihn nicht): Scans werden so viel später gestempelt, als sie
+gemessen sind. Ergebnisse (Jazzy, nur Simulation):
+- `gleicher_raum` ohne Versatz: eine Fahrt, keine Neuplanung, 130°,
+  Zeitversatz 0,00 s (kein deutlicher Versatz).
+- `gleicher_raum` mit 0,15 s: gefunden −0,15 bzw. −0,16 s (Laser gegen
+  Odometrie, in beiden Läufen deutlich, Drehskala der Odometrie etwa 0);
+  gegen die Karte einmal deutlich (−0,16 s), einmal nur −0,10 s, weil AMCL
+  den Versatz teilweise ausgleicht. **Amadeus kreiselte damit
+  nicht** (119° bzw. 149°, keine Neuplanung): Ein Zeitversatz allein
+  erklärt das Drehen aus K-6e in der Simulation nicht.
+- `sperre_geht_weg`: vier Neuplanungen; drei davon am leeren Weg nach
+  „kein Weg“ („Weg leer“), eine „neu, nah, flüchtig“ (vor der Gegenprüfung
+  wurden die drei fälschlich am alten Weg eingeordnet).
+- `raumfahrt_pruefen.py --zustand` während der Aufzeichnung: der Knoten
+  `raumfahrt_messung_aufzeichnung` weder unbekannt noch Empfänger von
+  `/cmd_vel` noch Kunde der Action (vorher mit `ros2 bag record`: alle drei).
+
 ## Ergebnisse – Endlauf mit festem Stand (Lauf endlauf3, 08.12.2026)
 
 Simulation in der Cloud, keine Abnahme und keine Fahrfreigabe. Lauf

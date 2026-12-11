@@ -903,6 +903,84 @@ rtabmap-info ~/.local/share/amadeus/rtabmap.db | sed -n '/^Info:/,$p'
 ```
 
 
+### Messung der Raumfahrt: warum Amadeus neu plant und sich dreht (K-6f, 11.12.2026)
+
+`raumfahrt_messung.py` misst, statt zu raten (Anlass: K-6e, Amadeus drehte
+sich mit dem Laser in der Planung etwa 80 % der Zeit auf der Stelle; die
+Simulation zeigte das nicht).
+
+```bash
+# während der Raumfahrt (nach BEREIT): endet selbst, wenn der Start endet
+python3 tools/kartierung/raumfahrt_messung.py aufzeichnen --ausgabe DIR/aufz \
+    --hoechstens 3000 --solange-pid PID_DES_STARTS
+# nach dem Ende der Aufzeichnung: nur Zahlen
+python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/messung.json
+```
+
+- **Aufzeichnen** ist ein eigener rclpy-Knoten `raumfahrt_messung_aufzeichnung`
+  mit rosbag2_py als Schreiber (SQLite, Profil „resilient“). Er abonniert nur
+  `/tf`, `/tf_static`, `/map`, `/global_costmap/costmap`, `/plan`,
+  `/behavior_tree_log`, `/scan_normiert`, `/odom`, `/amcl_pose`,
+  `/lookahead_point`, `/rosout`, sendet nichts (kein `/rosout`, keine
+  Parameterdienste) und endet selbst (Höchstdauer, Ende des Starts, SIGINT).
+  **Kein `ros2 bag record`:** Dessen Knoten wäre für `raumfahrt_pruefen.py`
+  unbekannt, und mit den Action-Themen (`…/_action/status`) ein fremder
+  Kunde von `/navigate_to_pose` – mit Antrieb beides NICHT BEREIT (in der
+  Simulation am 11.12.2026 so gesehen). Darum auch keine `/cmd_vel*`.
+  `raumfahrt_pruefen.py` führt `raumfahrt_messung_` bei den mitlesenden
+  Werkzeugen (`BEOBACHTER`); als Sender oder Kunde einer Aktion zählt er
+  weiter als fremd. Die Aufzeichnung enthält Karte, Scans und Lage: **nur
+  lokal**, nie ins Repository.
+- **Auswerten** liest die fertige Aufzeichnung zweimal (erst TF, Odometrie,
+  Baumlog, Wege; dann Scans und Kostenkarten nur, wo nötig). Je Fahrt
+  (aus dem Baumlog, Wurzel „Raumfahrt“; das Ende der letzten Fahrt schreibt
+  bt_navigator erst bei der nächsten, dann gilt die letzte Spur + 1 s):
+  Weg und Drehung aus der Odometrie, Neuplanungen und ihre Ursache, wohin
+  der Regler zielt (`lookahead_point`), Sprünge von map->odom, Passung des
+  Lasers zur Karte (stehen/drehen/fahren) und Warnungen ohne Zahlen.
+  - **Ursache eines ungültigen Wegs** wie Nav2 Humble (`isPathValid`): ab
+    der nächsten Wegstelle die erste Zelle mit 253/254 (im Bild 99/100) im
+    Kostenkartenbild vor (sonst nach) dem Ereignis, höchstens 1,5 s
+    entfernt (die globale Kostenkarte erscheint nur mit 1 Hz). Die
+    nächste tödliche Zelle bestimmt die Klasse: „Amadeus steht in der
+    Polsterung“, „Wand der gespeicherten Karte“, „Laser an bekannter Wand“
+    (bis 6 cm von der Karte), „neu, am Roboter“ (bis 0,45 m), „neu, nah“
+    (bis 1 m) bzw. „neu, fern“, jeweils „dauerhaft“ oder „flüchtig“ (in den
+    2 s davor mindestens die Hälfte der Scans mit einem Punkt bis 5 cm);
+    „im Bild frei“ heißt: zwischen zwei Bildern gesperrt.
+  - **Zeitversatz gegen die Karte** mit der ganzen Kette wie die
+    Kostenkarte (map->odom von AMCL): nur Scans bei deutlichem Drehen (ab
+    0,1 rad/s), Versatz −0,30 bis +0,30 s; „deutlich“ ab 3 mm und 15 %
+    besserer Passung. AMCL gleicht einen Versatz teilweise aus.
+  - **Laser gegen Odometrie** (ohne AMCL): je Drehscan die Gierkorrektur
+    um base_link, die ihn auf den letzten Scan im Stand legt (KD-Baum,
+    scipy), dann `phi = a·w + b·dtheta` (kleinste Quadrate, ohne festen
+    Anteil): `a` ist der Zeitversatz, `−b` der Anteil, um den die
+    Odometrie beim Drehen zu viel zählt. Getrennt, weil ein Skalenfehler
+    gegen einen alten Stand-Scan sonst wie ein Zeitversatz aussieht
+    (Gegenprüfung 11.12.2026). „Deutlich“ ab 0,03 s bzw. 1 % und dem
+    Dreifachen des Standardfehlers. Gebaute Aufzeichnung: Versatz 0,10 s →
+    0,11 s; Skala 2 % → 1,9 % ohne Versatz. Simulation mit
+    `laser_zeitversatz_s` 0,15 s (Manifest, nur Analyse): −0,15/−0,16 s;
+    ohne Versatz −0,01 s.
+  - Nach „kein Weg“ oder einer abgebrochenen Planung ist der Weg in Nav2
+    Humble leer; ein Scheitern von IsPathValid daran zählt als „Weg leer
+    (vorher kein Weg gefunden)“, ohne Kostenkartenbild. Sprünge der
+    Lokalisierung zählen ab ihrem Zeitstempel (ab dann nutzt tf2 sie; AMCL
+    stempelt 1 s in die Zukunft). Der Zielpunkt des Reglers wie RPP:
+    erster Wegpunkt mindestens 0,4 m entfernt, auf 0,4 m gelegt.
+- **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
+  zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
+  heißen gleich; welches scheiterte, zeigt der nächste Knoten
+  (ComputePathToPose oder WegVersperrtWarten). Die Passung ist ein
+  Mittelwert bis 15 cm Abstand und hängt vom Rauschen des Lasers ab;
+  vergleichbar sind nur Werte derselben Aufzeichnung.
+- Tests: `test_raumfahrt_messung.py` (Rechnung, eine gebaute Aufzeichnung
+  mit Zeitversatz, Ende ohne letzte Baumzeile); mit
+  `RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=…` zusätzlich der echte
+  Aufzeichner in eigener Domäne (liest nur, keine Dienste, kein Abonnent
+  von `/cmd_vel`, die dauerhaft gesendete Karte kommt an).
+
 ### Laufenden SQLite-Bag nicht direkt auswerten (29.09.2026)
 
 Auch eine `mode=ro`-Verbindung kann bei einer langen Abfrage den SQLite-Writer
