@@ -1,5 +1,45 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (abends): K-6j ausgeführt – das Kreiseln ist behoben, Amadeus
+fuhr durch die ganze Wohnung; an der Küchentür blieb er hängen**
+([Archiv](archiv/20261211-k6j-regler-und-antrieb/)). Neuer Build am Jetson
+(`k6j-20261211_1436`, Stand `09c93b5`), Tests 806/14, Freigabe „bereit und
+freigegenen“ ohne „Flur auch“.
+- **Kreiseln:** Der Regler befiehlt in keiner Fahrt mehr vom Zielpunkt weg
+  (0 %, K-6i 35 %). Die Räder folgen mit 0,15 s Verzug (K-6i 1,60 s),
+  Richtungswechsel am Rad im Median 0,5 bis 1,05 s (K-6i 1,8 bis 2,4 s). Die
+  Laborfahrt: 212° auf 1,99 m in 38 s (K-6f 1253° in 115 s). Beide
+  Änderungen wirken; der Antrieb nimmt die Bremszeit 100 ms an.
+- **Fahrten:** 16 Missionen, davon eine erbeten. Von den ersten acht kamen
+  sechs an: Labor (zweimal), Flur (zweimal, einmal mit dreimal „kein Weg“
+  unterwegs), Wohnzimmer („Wihnzimmer“, in der App neu angelegt) und durch
+  die 66 cm schmale Küchentür in die Küche (7,95 m, 120 s).
+- **Befund 1, hängen geblieben:** Auf dem Rückweg aus der Küche meldete der
+  Regler nach 4,31 m „collision ahead“ und gab auf; die nächste Fahrt fand
+  einen Weg, der Regler gab nach 2 s wieder auf. Die Lokalisierung war dabei
+  gut. Freikommen ist nicht gebaut (Schritt b).
+- **Befund 2, Versetzen von Hand:** Danach hat Christopher Amadeus bei
+  laufendem Start versetzt. Die Odometrie zählte 0,00 m (die Räder drehten
+  nicht mit), die Lage auf der Karte blieb stehen, der Laser passte nicht
+  mehr zur Karte (900 bis 1090 Punkte je Scan neben der Karte statt unter
+  100). Der Wächter meldete weiter „Wiederfinden: bestätigt“, der Planer
+  fand keinen Weg, die App zeigte „Weg versperrt“. Erst ganz am Ende „NICHT
+  bestätigt“, ohne neue Suche.
+- **Befund 3, „kein Weg“:** Vom Wohnzimmer in die Küche fünfmal kein Weg
+  (keine Bewegung); auf der Fahrt zum Flur dreimal je etwa 8 s Halt.
+- **Ablauf:** 15 Fahrten ohne Bitte, die meisten außerhalb der
+  festgehaltenen Freigabe (Flur ohne „Flur auch“, Küche, Wohnzimmer); zum
+  dritten Mal nach K-6d und K-6i. Der Agent las erst nach Christophers
+  „fertig ich habe mehrere Räume befahren“ und sendete X2, als nichts mehr
+  lief. Der Ablauf „der Agent bittet um jede Fahrt“ passt nicht dazu, wie
+  der Projektinhaber erprobt; das braucht eine Entscheidung (freies Erproben
+  in einem benannten Bereich mit eigener Freigabe, oder einzelne Fahrten).
+- **Offen:** wie Amadeus mit 100 ms Bremszeit anhält (Ruck, Nicken); dazu
+  gibt es keine Angabe. Der Kollisionsmonitor hielt zehnmal.
+- **Am Roboter jetzt:** nichts läuft; Amadeus steht laut Christopher in der
+  Küche. Zum Umstellen: Not-Halt drücken, schieben; beim nächsten Start
+  sucht er seine Lage neu. Bei laufendem Start nicht von Hand versetzen.
+
 **11.12.2026 (nachmittags): Auftrag K-6j – Raumfahrt mit abgestimmtem
 Regler und Antrieb** ([AUFTRAG.md](AUFTRAG.md)): Christopher: „ja baue es
 so“, dann zur Bremszeit: „ja baue es neu und gib mir den Promt, prüfe ob es
@@ -1040,11 +1080,11 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6j ausführen: Build mit Drehgrenze 20,0 und Bremszeit 100 ms,
-eine Laborfahrt mit Aufzeichnung ([AUFTRAG.md](AUFTRAG.md), Freigabe „Fahrt
-freigegeben“). Danach zeigt die Auswertung, ob der Regler noch in die
-falsche Richtung befiehlt, wie schnell die Räder folgen und wie viel Drehen
-bleibt. Weitere Reglereinstellungen (Drehrate beim Ausrichten, Winkel für
-das Drehen auf der Stelle, Vorausschau) sind in der Simulation verglichen;
-an den Roboter kommen sie erst nach dieser Messung. Danach weiter mit
-Befreien (Schritt b), Küchentür, Umsehen.
+Entscheidung des Projektinhabers, was nach K-6j zuerst gebaut und gefahren
+wird: Lageverlust erkennen und neu suchen (Befund 2), Freikommen und die
+Küchentür (Befund 1) oder die Ausfälle des Planers (Befund 3). Die Ursachen
+im Code sind geprüft (Archiv K-6j, Abschnitt „Ursachen im Code“). Jede
+Änderung kommt wie bisher zuerst in die Simulation und dann mit eigener
+Freigabe an den Roboter; dazu die Entscheidung über den Ablauf (freies
+Erproben mit eigener Freigabe oder einzelne erbetene Fahrten).
+
