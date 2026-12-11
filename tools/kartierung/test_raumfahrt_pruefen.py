@@ -4444,6 +4444,320 @@ class VorStartTest(VorStartGrundlage):
 
 
 # ---------------------------------------------------------------------------
+#  Paket Wiederfinden: verlangte Stufe (--wiederfinden)
+# ---------------------------------------------------------------------------
+
+SCHALTER_LOK = ('global_scan_localizer', 'continuous_pose_check')
+STANDARD = object()
+
+
+def probe(**mehr):
+    """Eine Probe der laufenden Lageprüfung wie global_scan_localizer (_pose_check_payload);
+    Lage und beste Lage sind die erfundenen Koordinaten (sie dürfen nie in einer Ausgabe stehen)."""
+    daten = {'schema_version': 1, 'ok': True, 'sequence': 7, 'map_fingerprint': FP,
+             'global_initialization_generation': 1, 'global_initialization_id': 'auftrag-1',
+             'verdict': 'confirmed', 'path': 'direct', 'reason': '',
+             'pose': {'x_m': LAGE[0], 'y_m': LAGE[1], 'yaw_rad': 0.5},
+             'best': {'x_m': LAGE[0], 'y_m': LAGE[1], 'yaw_rad': 0.5},
+             'offset_m': 0.0, 'offset_yaw_deg': 0.0, 'compute_ms': 41.7, 'time': 1.0}
+    daten.update(mehr)
+    return daten
+
+
+def wiederfinden_beobachtung(stufe, antrieb=False, schalter=STANDARD, sender=STANDARD,
+                             lagepruefung=STANDARD):
+    """gute_beobachtung mit der Einstellung, die zur Stufe passt (Abweichungen einzeln)."""
+    b = gute_beobachtung(antrieb)
+    an = stufe != 'aus'
+    b['wiederfinden_schalter'] = {SCHALTER_LOK: an if schalter is STANDARD else schalter}
+    sender = (['global_scan_localizer'] if an else []) if sender is STANDARD else sender
+    if sender:
+        b['endpunkte'][rp.LAGEPRUEFUNG] = (list(sender), [])
+    b['lagepruefung'] = (probe() if an else None) if lagepruefung is STANDARD else lagepruefung
+    b['lagepruefung_alter_s'] = 0.3 if b['lagepruefung'] is not None else None
+    return b
+
+
+class WiederfindenStufeTest(unittest.TestCase):
+    """Die verlangte Stufe (Argument) gegen die laufende Einstellung; aus wie vor dem Paket."""
+
+    ZEILE_BEOBACHTEN = ('Wiederfinden-Stufe: beobachten wie verlangt (global_scan_localizer '
+                        'continuous_pose_check true; laufende Lageprüfung nur als Status, niemand '
+                        'handelt danach)')
+    LAGEPRUEFUNG = 'Lageprüfung (Stufe beobachten, niemand handelt danach): '
+
+    def bewerte(self, b, *argumente):
+        bereit, zeilen = rp.bewerte_zustand(b, *argumente)
+        ohne_koordinaten(self, '\n'.join(zeilen))
+        return bereit, zeilen
+
+    def test_stufen_schalter_und_thema_wie_im_stand(self):
+        self.assertEqual((rp.WIEDERFINDEN_STUFEN, rp.WIEDERFINDEN_GEBAUT),
+                         StartskriptTest.kern_stufen())
+        self.assertEqual(set(rp.WIEDERFINDEN_WIRKUNG), set(rp.WIEDERFINDEN_GEBAUT) - {'aus'})
+        self.assertEqual(rp.WIEDERFINDEN_SCHALTER,
+                         (('global_scan_localizer', 'continuous_pose_check', 'beobachten'),))
+        lokalisierer = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+                        / 'global_scan_localizer.py').read_text(encoding='utf-8')
+        self.assertIn("self.declare_parameter('continuous_pose_check', False)", lokalisierer)
+        self.assertIn(f"'pose_check_status_topic', '{rp.LAGEPRUEFUNG}')", lokalisierer)
+        self.assertEqual(rp.WIEDERFINDEN_QUELLEN,
+                         {'/localization/pose_check_json': ('global_scan_localizer', 'beobachten')})
+        kern = (REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py').read_text(
+            encoding='utf-8')
+        self.assertIn("parameters=parameter({'continuous_pose_check': True})", kern)
+        for _name, _paket, muster, eigen, ab in rp.WIEDERFINDEN_VERGLEICHE:
+            self.assertTrue((REPO / eigen).is_file(), eigen)
+            self.assertTrue(muster.startswith('*/robot_navigation/'), muster)
+            self.assertIn(ab, rp.WIEDERFINDEN_GEBAUT)
+        # nicht zugleich in VERGLEICHE und nie Pflicht (mit beobachten handelt niemand danach)
+        namen = {name for name, *_ in rp.WIEDERFINDEN_VERGLEICHE}
+        self.assertFalse(namen & {name for name, *_ in rp.VERGLEICHE})
+        self.assertFalse(namen & set(rp.VERGLEICH_PFLICHT))
+
+    def test_aus_wie_vor_dem_paket(self):
+        """Heutige Testdaten (ohne die neuen Schlüssel) und jede passende Einstellung mit aus:
+        dieselben Zeilen wie ohne Argument, BEREIT."""
+        for antrieb, erwartet in ((False, None), (True, True)):
+            vorher = rp.bewerte_zustand(gute_beobachtung(antrieb), erwartet)
+            self.assertTrue(vorher[0], vorher[1][-1])
+            for wert in (False, rp.NICHT_DEKLARIERT):
+                b = wiederfinden_beobachtung('aus', antrieb, schalter=wert)
+                with self.subTest(antrieb=antrieb, wert=wert):
+                    self.assertEqual(self.bewerte(b, erwartet), vorher)
+                    self.assertEqual(self.bewerte(b, erwartet, 'aus'), vorher)
+            self.assertEqual(self.bewerte(gute_beobachtung(antrieb), erwartet, 'aus'), vorher)
+        _, zeilen = self.bewerte(wiederfinden_beobachtung('aus'))
+        self.assertFalse([z for z in zeilen if 'Wiederfinden-Stufe' in z or 'Lageprüfung' in z])
+
+    def test_aus_aber_hoehere_stufe_laeuft(self):
+        bereit, zeilen = self.bewerte(wiederfinden_beobachtung('beobachten'), None, 'aus')
+        self.assertFalse(bereit)
+        self.assertIn('verlangt Wiederfinden-Stufe aus, es läuft Stufe beobachten: '
+                      'global_scan_localizer continuous_pose_check true statt nicht deklariert '
+                      'oder false', zeilen[-1])
+        self.assertIn('/localization/pose_check_json sollte niemand (Stufe aus) senden, senden: '
+                      'global_scan_localizer', zeilen[-1])
+        self.assertIn('Wiederfinden-Stufe: NICHT wie verlangt – global_scan_localizer '
+                      'continuous_pose_check true statt nicht deklariert oder false', zeilen)
+        # schon ein Sender allein (etwa ein Werkzeug) ist ein Grund
+        b = wiederfinden_beobachtung('aus', sender=['_ros2cli_4711'])
+        bereit, zeilen = self.bewerte(b, None, 'aus')
+        self.assertFalse(bereit)
+        self.assertEqual(zeilen[-1], 'NICHT BEREIT: /localization/pose_check_json sollte niemand '
+                                     '(Stufe aus) senden, senden: _ros2cli_4711')
+
+    def test_nicht_lesbar_ist_ein_grund_auch_mit_aus(self):
+        for stufe in ('aus', 'beobachten'):
+            for schalter, text in (({}, 'nicht lesbar'), ({SCHALTER_LOK: None}, 'nicht lesbar'),
+                                   ({SCHALTER_LOK: 'true'}, "nicht lesbar ('true')"),
+                                   ({SCHALTER_LOK: 1}, 'nicht lesbar (1)')):
+                with self.subTest(stufe=stufe, schalter=schalter):
+                    b = wiederfinden_beobachtung(stufe)
+                    b['wiederfinden_schalter'] = schalter
+                    bereit, zeilen = self.bewerte(b, None, stufe)
+                    self.assertFalse(bereit)
+                    self.assertIn(f'verlangt Wiederfinden-Stufe {stufe}, es läuft eine gemischte '
+                                  'oder nicht lesbare Einstellung: global_scan_localizer '
+                                  f'continuous_pose_check {text} statt', zeilen[-1])
+
+    def test_beobachten_wie_verlangt(self):
+        for antrieb, erwartet, letzte in ((False, False, 'BEREIT (ohne Antrieb)'),
+                                          (True, True, 'BEREIT (mit Antrieb)')):
+            with self.subTest(antrieb=antrieb):
+                vorher = rp.bewerte_zustand(gute_beobachtung(antrieb), erwartet)[1]
+                bereit, zeilen = self.bewerte(wiederfinden_beobachtung('beobachten', antrieb),
+                                              erwartet, 'beobachten')
+                self.assertTrue(bereit, zeilen[-1])
+                self.assertEqual(zeilen[-1], letzte)
+                self.assertIn(self.ZEILE_BEOBACHTEN, zeilen)
+                self.assertIn(self.LAGEPRUEFUNG + 'zuletzt confirmed (direct), Rechenzeit 42 ms, '
+                              'vor 0,30 s', zeilen)
+                # genau diese zwei Zeilen mehr, direkt nach dem Wiederfinden
+                neu = [z for z in zeilen if z not in vorher]
+                self.assertEqual(len(neu), 2, neu)
+                stelle = next(i for i, z in enumerate(zeilen)
+                              if z.startswith('Wiederfinden (/localization/ready)'))
+                self.assertEqual(zeilen[stelle + 1:stelle + 3], neu)
+
+    def test_lagepruefung_nur_als_zeile(self):
+        """Mit beobachten handelt niemand nach der Probe: Urteil, Alter und Rechenzeit sind
+        Zeilen, nie ein Grund; die Lage steht nie in der Ausgabe."""
+        faelle = (
+            (None, 'noch keine Probe (der global_scan_localizer prüft erst nach seinem '
+                   'Vollscan-Treffer)'),
+            (probe(verdict='refuted', path='none', reason='Wandtrefferquote 0.412 < 0.850',
+                   offset_m=0.61, compute_ms=187.2),
+             'zuletzt refuted, Wandtrefferquote 0.412 < 0.850, Rechenzeit 187 ms, vor 0,30 s'),
+            (probe(verdict='skipped', ok=False, path=None, reason='AMCL-Pose fehlt',
+                   compute_ms=float('nan')), 'zuletzt skipped, AMCL-Pose fehlt, vor 0,30 s'),
+            (probe(verdict='supported', path='supported', reason='x' * 200),
+             'zuletzt supported (supported), ' + 'x' * 79 + '…, Rechenzeit 42 ms, vor 0,30 s'),
+        )
+        for lagepruefung, teil in faelle:
+            with self.subTest(teil=teil):
+                b = wiederfinden_beobachtung('beobachten', lagepruefung=lagepruefung)
+                bereit, zeilen = self.bewerte(b, None, 'beobachten')
+                self.assertTrue(bereit, zeilen[-1])
+                self.assertIn(self.LAGEPRUEFUNG + teil, zeilen)
+        # sehr alt: auch nur eine Zeile
+        b = wiederfinden_beobachtung('beobachten')
+        b['lagepruefung_alter_s'] = 600.0
+        bereit, zeilen = self.bewerte(b, None, 'beobachten')
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn(self.LAGEPRUEFUNG + 'zuletzt confirmed (direct), Rechenzeit 42 ms, '
+                      'vor 600,00 s', zeilen)
+
+    def test_beobachten_aber_es_laeuft_weniger(self):
+        faelle = (
+            (False, 'verlangt Wiederfinden-Stufe beobachten, es läuft Stufe aus: '
+                    'global_scan_localizer continuous_pose_check false statt true'),
+            (rp.NICHT_DEKLARIERT, 'verlangt Wiederfinden-Stufe beobachten, es läuft Stufe aus: '
+                                  'global_scan_localizer continuous_pose_check nicht deklariert '
+                                  'statt true (Stand vor dem Paket? neu bauen)'),
+        )
+        for wert, grund in faelle:
+            with self.subTest(wert=wert):
+                b = wiederfinden_beobachtung('beobachten', schalter=wert, sender=[],
+                                             lagepruefung=None)
+                bereit, zeilen = self.bewerte(b, None, 'beobachten')
+                self.assertFalse(bereit)
+                self.assertIn(grund, zeilen[-1])
+                self.assertIn('/localization/pose_check_json sollte genau global_scan_localizer '
+                              'senden, senden: keiner', zeilen[-1])
+                self.assertNotIn(self.ZEILE_BEOBACHTEN, zeilen)
+        # heutige Testdaten ohne die Abfrage: mit beobachten nicht prüfbar
+        bereit, zeilen = self.bewerte(gute_beobachtung(), None, 'beobachten')
+        self.assertFalse(bereit)
+        self.assertIn('verlangt Wiederfinden-Stufe beobachten, es läuft eine gemischte oder nicht '
+                      'lesbare Einstellung: Schalter nicht abgefragt', zeilen[-1])
+
+    def test_beobachten_mit_falschem_sender(self):
+        for sender in (['global_scan_localizer', 'global_scan_localizer'],
+                       ['_ros2cli_4711', 'global_scan_localizer'], ['raumfahrt_messung_1']):
+            with self.subTest(sender=sender):
+                b = wiederfinden_beobachtung('beobachten', sender=sender)
+                bereit, zeilen = self.bewerte(b, None, 'beobachten')
+                self.assertFalse(bereit)
+                self.assertIn('/localization/pose_check_json sollte genau global_scan_localizer '
+                              f'senden, senden: {", ".join(sorted(sender))}', zeilen[-1])
+                self.assertIn(self.ZEILE_BEOBACHTEN, zeilen)          # der Schalter stimmt
+                # eine Probe mit fremdem Sender wird nicht gezeigt
+                self.assertFalse([z for z in zeilen if z.startswith(self.LAGEPRUEFUNG)])
+
+    def test_laufende_stufe(self):
+        self.assertEqual(rp.laufende_wiederfinden_stufe({SCHALTER_LOK: False}), 'aus')
+        self.assertEqual(rp.laufende_wiederfinden_stufe({SCHALTER_LOK: rp.NICHT_DEKLARIERT}),
+                         'aus')
+        self.assertEqual(rp.laufende_wiederfinden_stufe({SCHALTER_LOK: True}), 'beobachten')
+        for wert in (None, 'true', 1, 0):
+            self.assertIsNone(rp.laufende_wiederfinden_stufe({SCHALTER_LOK: wert}), wert)
+        self.assertIsNone(rp.laufende_wiederfinden_stufe({}))
+
+    def test_einzelparameter_wie_rclpy_und_rclcpp(self):
+        def antwort(*werte):
+            return SimpleNamespace(values=list(werte))
+
+        def wert(art, **felder):
+            return SimpleNamespace(type=art, **felder)
+        name = 'continuous_pose_check'
+        self.assertIs(rp.einzelparameter_auswerten(name, antwort(wert(1, bool_value=True)),
+                                                   {name}), True)
+        self.assertIs(rp.einzelparameter_auswerten(name, antwort(wert(1, bool_value=False)),
+                                                   {name}), False)
+        # leer (rclcpp, rclpy in Jazzy) oder ohne Typ (rclpy in Humble): nur mit list_parameters
+        for leer in (antwort(), antwort(wert(0))):
+            self.assertIs(rp.einzelparameter_auswerten(name, leer, set()), rp.NICHT_DEKLARIERT)
+            self.assertIs(rp.einzelparameter_auswerten(name, leer, {'anderer'}),
+                          rp.NICHT_DEKLARIERT)
+            self.assertIsNone(rp.einzelparameter_auswerten(name, leer, {name}))
+            self.assertIsNone(rp.einzelparameter_auswerten(name, leer, None))
+        self.assertIsNone(rp.einzelparameter_auswerten(name, None, set()))
+        self.assertIsNone(rp.einzelparameter_auswerten(
+            name, antwort(wert(1, bool_value=True), wert(1, bool_value=True)), {name}))
+        self.assertEqual(rp.einzelparameter_auswerten(name, antwort(wert(4, string_value='true')),
+                                                      {name}), 'true')
+
+    def test_argument_nur_gebaute_stufen(self):
+        for stufe in ('pruefen', 'suchen', 'umsehen'):
+            with self.subTest(stufe=stufe), mock.patch('sys.stderr') as fehler:
+                with self.assertRaises(SystemExit) as ende:
+                    rp.main(['--zustand', '--wiederfinden', stufe])
+                self.assertEqual(ende.exception.code, 2)
+                text = ''.join(str(a[0][0]) for a in fehler.write.call_args_list)
+                self.assertIn(f'Stufe {stufe} ist noch nicht gebaut (prüfbar: aus, beobachten)',
+                              text)
+        for stufe in ('Beobachten', 'an', ''):
+            with self.subTest(stufe=stufe), mock.patch('sys.stderr') as fehler:
+                with self.assertRaises(SystemExit):
+                    rp.main(['--vor-start', '--wiederfinden', stufe])
+                text = ''.join(str(a[0][0]) for a in fehler.write.call_args_list)
+                self.assertIn('Stufe aus, beobachten, pruefen, suchen oder umsehen', text)
+
+    def test_argument_geht_an_vorpruefung_und_zustand(self):
+        with mock.patch.object(rp, 'vor_start', return_value=(rp.FREI, ['VOR DEM START: frei'])) \
+                as vor, mock.patch('builtins.print'):
+            self.assertEqual(rp.main(['--vor-start', '--wiederfinden', 'beobachten']), rp.FREI)
+            self.assertEqual(vor.call_args.kwargs['wiederfinden'], 'beobachten')
+            rp.main(['--vor-start'])
+            self.assertEqual(vor.call_args.kwargs['wiederfinden'], 'aus')
+        b = wiederfinden_beobachtung('beobachten')
+        with mock.patch.object(rp, 'beobachte', return_value=b) as sammeln, \
+                mock.patch.object(rp, 'glaetter_protokoll', return_value=SAUBERE_AUSGABE), \
+                mock.patch('builtins.print') as ausgabe:
+            self.assertEqual(rp.main(['--zustand', '--ohne-antrieb', '--wiederfinden',
+                                      'beobachten']), rp.BEREIT)
+            self.assertEqual(sammeln.call_args.kwargs['wiederfinden'], 'beobachten')
+            self.assertIn(self.ZEILE_BEOBACHTEN, ausgabe.call_args.args[0])
+            # dieselbe Einstellung, aber aus verlangt (Vorgabe)
+            self.assertEqual(rp.main(['--zustand', '--ohne-antrieb']), rp.NICHT_BEREIT)
+            self.assertEqual(sammeln.call_args.kwargs['wiederfinden'], 'aus')
+            self.assertIn('verlangt Wiederfinden-Stufe aus, es läuft Stufe beobachten',
+                          ausgabe.call_args.args[0])
+
+    def test_vorpruefung_mit_aus_wie_vor_dem_paket(self):
+        befund = {'pakete_fehlen': [], 'geraete': [{'name': 'Laser', 'pfad': '/dev/x',
+                                                    'echt': '/dev/y', 'nutzer': []}],
+                  'prozesse': [], 'graph': {'endpunkte': {}, 'knoten': [],
+                                            'aktionskunden': keine_aktionskunden()}}
+        vorher = rp.bewerte_vor_start(dict(befund), False)
+        self.assertEqual(rp.bewerte_vor_start(dict(befund, wiederfinden='aus'), False), vorher)
+        frei, zeilen = rp.bewerte_vor_start(dict(befund, wiederfinden='beobachten'), False)
+        self.assertEqual(frei, vorher[0])
+        self.assertEqual(zeilen[1], 'Wiederfinden: verlangt Stufe beobachten (laufende '
+                                    'Lageprüfung nur als Status, niemand handelt danach; den '
+                                    'Stand der Knoten prüft der Start)')
+        self.assertEqual(zeilen[:1] + zeilen[2:], vorher[1])
+
+    def test_vergleiche_ab_beobachten_nur_als_hinweis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            praefix = Path(tmp) / 'install'
+            for _name, paket, muster, eigen, *_ in rp.VERGLEICHE + rp.WIEDERFINDEN_VERGLEICHE:
+                ziel = praefix / paket / (muster if not muster.startswith('*/')
+                                          else 'lib/python3.10/site-packages/' + muster[2:])
+                ziel.parent.mkdir(parents=True, exist_ok=True)
+                ziel.write_bytes((REPO / eigen).read_bytes())
+
+            def finder(paket):
+                return str(praefix / paket)
+            aus = rp.installierte_vergleiche(finder)
+            self.assertEqual(rp.installierte_vergleiche(finder, 'aus'), aus)
+            self.assertNotIn('Lokalisierer', aus[0][0])
+            zeilen, gruende = rp.installierte_vergleiche(finder, 'beobachten')
+            self.assertEqual(gruende, [])
+            self.assertTrue(zeilen[0].endswith(', Lokalisierer, Lageprüfung'), zeilen[0])
+            site = praefix / 'robot_navigation' / 'lib/python3.10/site-packages/robot_navigation'
+            (site / 'pose_check.py').write_text('# alter Stand\n')
+            (site / 'global_scan_localizer.py').unlink()
+            zeilen, gruende = rp.installierte_vergleiche(finder, 'beobachten')
+            self.assertEqual(gruende, [])                              # nur Hinweise
+            self.assertIn('  ANDERS als in diesem Stand: Lageprüfung', zeilen)
+            self.assertIn('  nicht gefunden: Lokalisierer', zeilen)
+            # mit aus wird beides nicht verglichen
+            self.assertEqual(rp.installierte_vergleiche(finder, 'aus'), aus)
+
+
+# ---------------------------------------------------------------------------
 #  Startskript mit gespielten ros2 und python3
 # ---------------------------------------------------------------------------
 
@@ -5000,13 +5314,35 @@ class StartskriptTest(unittest.TestCase):
                         self.assertLess(zeilen.index(f'Wiederfinden: Stufe {stufe} '
                                                      f'(wiederfinden:={stufe})'),
                                         zeilen.index(pid))
-                        self.assertEqual(len(self.python_aufrufe()), 2)
+                        # dieselbe Stufe an die Vorprüfung und in die Zeile zum Zustand
+                        aufrufe = self.python_aufrufe()
+                        self.assertEqual(len(aufrufe), 2)
+                        self.assertRegex(aufrufe[1], r'raumfahrt_pruefen\.py --vor-start '
+                                         r'--start-pid \d+' + (' --antrieb' if antrieb else '')
+                                         + f' --wiederfinden {stufe}$')
+                        modus = '--antrieb' if antrieb else '--ohne-antrieb'
+                        self.assertIn("'python3 tools/kartierung/raumfahrt_pruefen.py --zustand "
+                                      f"{modus} --wiederfinden {stufe}'", lauf.stdout)
         # ohne die Option kein Argument und keine Zeile (wie vor dem Paket)
-        (self.tmp / 'gestartet').unlink(missing_ok=True)
+        for name in ('gestartet', 'python_aufrufe'):
+            (self.tmp / name).unlink(missing_ok=True)
         lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1')
         self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
         self.assertNotIn('wiederfinden', self.gestartet()[0])
         self.assertNotIn('Wiederfinden: Stufe', lauf.stdout)
+        self.assertNotIn('wiederfinden', ' '.join(self.python_aufrufe()))
+        self.assertIn("'python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb'",
+                      lauf.stdout)
+
+    def test_vorpruefung_kennt_die_stufen_des_skripts(self):
+        """Das echte Werkzeug nimmt jede Stufe an, die das Skript startet, und lehnt die nicht
+        gebauten ab wie das Skript (argparse)."""
+        _stufen, gebaut = self.kern_stufen()
+        for stufe in gebaut:
+            self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
+        for stufe in ('pruefen', 'suchen', 'umsehen'):
+            with self.assertRaisesRegex(Exception, 'noch nicht gebaut'):
+                rp._wiederfinden_stufe_argument(stufe)
 
     def test_nicht_gebaute_oder_falsche_stufe_startet_nichts(self):
         stufen, gebaut = self.kern_stufen()
@@ -5236,7 +5572,15 @@ mission.create_subscription(Bool, '/safety/estop', nichts, fest)
 # Kunden der Aktion wie Nav2 Humble (bt_navigator: self_client_) und mission_manager;
 # bt_navigator abonniert /goal_pose, AMCL /initialpose, global_scan_localizer sendet sie.
 kunden = [ActionClient(mission, NavigateToPose, '/navigate_to_pose')]
-neu('global_scan_localizer').create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+# Paket Wiederfinden: mit d['lagepruefung'] wie global_scan_localizer mit
+# continuous_pose_check true (Schalter deklariert, Probe auf /localization/pose_check_json);
+# ohne wie ein Stand vor dem Paket (Schalter nicht deklariert, kein Thema)
+lokalisierer = neu('global_scan_localizer',
+                   **({'continuous_pose_check': True} if 'lagepruefung' in d else {}))
+lokalisierer.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+if 'lagepruefung' in d:
+    periodisch(lokalisierer, String, '/localization/pose_check_json',
+               lambda: String(data=json.dumps(d['lagepruefung'])), 2, fest)
 neu('rosbridge_websocket', **d['app_parameter'])
 # Ohne die Schalter in d['monitor_schalter'] (älteres Nav2) sind sie nicht deklariert:
 # get_parameters antwortet dann leer, wie rclcpp.
@@ -5465,7 +5809,7 @@ class MitRosTest(unittest.TestCase):
     def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False,
                         schalter=None, glaetter=None, wiederfinden=True, nav2=None,
                         ausgabe=(), simzeit=(), anfahren_ms=100, alter_stand=False,
-                        bremsen_ms=100):
+                        bremsen_ms=100, lagepruefung=None):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
@@ -5495,6 +5839,9 @@ class MitRosTest(unittest.TestCase):
             daten.update(baum='navigate_to_pose_no_recovery.xml',
                          global_ebenen=['static_layer', 'inflation_layer'],
                          regler_drehgrenze=2.0)
+        if lagepruefung is not None:
+            # Paket Wiederfinden, Stufe beobachten: Lokalisierer mit Schalter und Probe
+            daten['lagepruefung'] = lagepruefung
         datei = self.tmp / f'daten_{time.monotonic_ns()}.json'
         datei.write_text(json.dumps(daten), encoding='utf-8')
         # Für /proc wie der echte Start: „…/ros2 launch …/raumfahrt.launch.py“, die
@@ -5837,6 +6184,48 @@ class MitRosTest(unittest.TestCase):
         self.assertIn('Simulationszeit (use_sim_time): aus bei velocity_smoother, '
                       'collision_monitor, cmd_vel_mission_gate; AN bei controller_server', zeilen)
         self.assertIn(K6B2_ZEILE, zeilen)
+        self.stoppe_gespielt()
+
+    def test_wiederfinden_stufe_live(self):
+        """Paket Wiederfinden live: Schalter des Lokalisierers (get_parameters, gegengeprüft mit
+        list_parameters) und Sender der Lageprüfung gegen die verlangte Stufe; die Probe steht
+        ohne Lage in der Ausgabe (werkzeug prüft: keine Koordinaten)."""
+        self.starte_gespielt(lagepruefung=probe())
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb', '--wiederfinden',
+                             'beobachten')
+        zeilen = lauf.stdout.splitlines()
+        self.assertEqual(zeilen[-1], 'BEREIT (ohne Antrieb)', lauf.stdout + lauf.stderr)
+        self.assertIn(WiederfindenStufeTest.ZEILE_BEOBACHTEN, zeilen)
+        self.assertTrue(any(z.startswith(WiederfindenStufeTest.LAGEPRUEFUNG + 'zuletzt confirmed '
+                                         '(direct), Rechenzeit 42 ms, vor ') for z in zeilen),
+                        lauf.stdout)
+        # dieselbe Einstellung, aber aus verlangt (Vorgabe): eine höhere Stufe läuft
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb')
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        letzte = lauf.stdout.splitlines()[-1]
+        for teil in ('verlangt Wiederfinden-Stufe aus, es läuft Stufe beobachten: '
+                     'global_scan_localizer continuous_pose_check true statt nicht deklariert '
+                     'oder false',
+                     '/localization/pose_check_json sollte niemand (Stufe aus) senden, senden: '
+                     'global_scan_localizer'):
+            self.assertIn(teil, letzte)
+        self.stoppe_gespielt()
+        # Stand vor dem Paket (Schalter nicht deklariert, keine Lageprüfung): mit aus bereit
+        # (die übrigen Tests), mit beobachten nicht
+        self.starte_gespielt()
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb', '--wiederfinden',
+                             'beobachten')
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        letzte = lauf.stdout.splitlines()[-1]
+        for teil in ('verlangt Wiederfinden-Stufe beobachten, es läuft Stufe aus: '
+                     'global_scan_localizer continuous_pose_check nicht deklariert statt true '
+                     '(Stand vor dem Paket? neu bauen)',
+                     '/localization/pose_check_json sollte genau global_scan_localizer senden, '
+                     'senden: keiner'):
+            self.assertIn(teil, letzte)
+        lauf = self.werkzeug('--zustand', '--timeout', '1', '--wiederfinden', 'pruefen')
+        self.assertEqual(lauf.returncode, 2)
+        self.assertIn('Stufe pruefen ist noch nicht gebaut', lauf.stderr)
         self.stoppe_gespielt()
 
 

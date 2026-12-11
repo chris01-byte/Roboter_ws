@@ -630,7 +630,16 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Wächter, Fahrtor und `mission_manager` bleiben wie mit `aus`. `pruefen`,
   `suchen` und `umsehen` brechen ab („noch nicht gebaut“, Rückgabe 3). Ab
   `beobachten` bricht der Kern ab, wenn Lokalisierer oder Lageprüfung älter
-  sind als das Paket (`STAND_WIEDERFINDEN`).
+  sind als das Paket (`STAND_WIEDERFINDEN`). Das Skript gibt dieselbe Stufe
+  an `raumfahrt_pruefen.py --vor-start` weiter und nennt sie in der Zeile zum
+  Zustand: `raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden
+  beobachten`. Das Werkzeug prüft, dass genau die verlangte Stufe läuft
+  (Schalter `continuous_pose_check` des Lokalisierers und Sender von
+  `/localization/pose_check_json`); mit `aus` (Vorgabe) gelten „nicht
+  deklariert oder false“ und kein Sender, die Ausgabe bleibt wie vor dem
+  Paket. Mit `beobachten` zeigt eine Zeile die letzte Probe (Urteil,
+  Rechenzeit, Alter, nie eine Lage); sie ist nie ein Grund, denn niemand
+  handelt danach.
 - **Anfahrzeit 100 ms (seit K-6c, 10.12.2026):** `start_raumfahrt.sh` gibt
   immer `hwt601_accel_ms:=100` weiter (die Startdatei hat als Vorgabe noch
   2000 ms; ohne Antrieb bleibt der Wert ungenutzt). Der ESS23-RS verteilt

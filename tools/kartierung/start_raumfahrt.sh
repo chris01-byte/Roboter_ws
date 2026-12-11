@@ -55,6 +55,9 @@
 #                 nichts gestartet. Die Stufen stehen in
 #                 raumfahrt_kern.launch.py (WIEDERFINDEN_STUFEN,
 #                 WIEDERFINDEN_GEBAUT); der Kern prüft sie noch einmal.
+#                 Dieselbe Stufe geht an die Vorprüfung
+#                 (raumfahrt_pruefen.py --vor-start --wiederfinden STUFE),
+#                 und die Zeile zum Zustand nennt sie für --zustand.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -339,6 +342,10 @@ VOR_START=(--vor-start --start-pid "$$")
 if [ "$ANTRIEB" = "true" ]; then
     VOR_START+=(--antrieb)
 fi
+# Paket Wiederfinden: dieselbe Stufe an die Vorprüfung (nur mit der Option)
+if [ -n "$WIEDERFINDEN" ]; then
+    VOR_START+=(--wiederfinden "$WIEDERFINDEN")
+fi
 set +e
 VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
 RC=$?
@@ -368,6 +375,7 @@ if [ -n "$LOG" ]; then
 fi
 if [ -n "$WIEDERFINDEN" ]; then
     echo "Wiederfinden: Stufe $WIEDERFINDEN (wiederfinden:=$WIEDERFINDEN)"
+    ZUSTAND="$ZUSTAND --wiederfinden $WIEDERFINDEN"
 fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
