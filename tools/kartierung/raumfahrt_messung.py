@@ -29,7 +29,12 @@ Amadeus nicht bewegen:
     den Zeitversatz zwischen Laser und Lage, die Drehskala der Odometrie,
     die Befehlskette (Auswertung 3, K-6i: was der Regler befiehlt, was davon
     an den Rädern ankommt und welches Glied zuerst in die falsche Richtung
-    dreht), Warnungen. Keine Koordinaten,
+    dreht), Warnungen. Seit Auswertung 4 (nach K-6j) außerdem: Abstand der
+    Laserpunkte zur gepolsterten Kontur (wie Amadeus an einer Engstelle
+    stand), die Wandtrefferquote über die Zeit (ab wann der Laser nicht mehr
+    zur Karte passt), Bewegung ohne Befehl zwischen den Fahrten, die Zeilen
+    des Wächters und zu jedem „kein Weg“ des Planers, ob die Kostenkarte
+    wirklich zu war. Keine Koordinaten,
     keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
@@ -1611,6 +1616,441 @@ def passung_zeile(p) -> str:
 
 # --- Bericht ----------------------------------------------------------------
 
+# --- Auswertung 4: Stand an Hindernissen, Passung über die Zeit, „kein Weg“ ----
+#
+# Fragen nach K-6j (11.12.2026): Wie stand Amadeus, als der Regler an der
+# Küchentür „collision ahead“ meldete? Ab wann passte der Laser nicht mehr zur
+# Karte (Versetzen von Hand), und wie gut passt er in guten Fahrten? War die
+# Kostenkarte bei „kein Weg“ wirklich zu, und lag es an der Karte oder an
+# Lasermarken? Alles nur aus der Aufzeichnung; Abstände im Rahmen von Amadeus,
+# keine Lagen auf der Karte.
+
+# Gepolsterte Kontur der lokalen Kostenkarte (nav2_params_real.yaml: footprint
+# x -0,11..0,31, y ±0,23, footprint_padding 0,02): hinten, vorn, halbe Breite [m]
+KONTUR_RECHTECK = (-0.13, 0.33, 0.25)
+SAUM_M = 0.05              # eine Zelle der lokalen Kostenkarte (resolution 0,05)
+# StopVorne (kollisionsmonitor_raumfahrt.yaml): x von, bis, halbe Breite [m]; hält ab 4 Punkten
+HALTEBEREICH = (0.31, 0.43, 0.25)
+HALT_AB_PUNKTEN = 4
+DURCHGANG_BIS_M = 0.30     # seitlicher Abstand je Seite, bis zu dem es als Durchgang zählt
+STAND_ENDE_S = 1.0         # „am Ende“: Zählwerte über die letzte Sekunde der Fahrt
+TREFFER_FENSTER_S = 2.0    # gleitendes Mittel der Wandtrefferquote
+PAUSE_AB_S = 2.0           # Pausen zwischen Fahrten erst ab dieser Dauer berichten
+PAUSE_RAND_S = (0.5, 0.2)  # so viel am Anfang und am Ende einer Pause zählt nicht mit
+PLAN_TOLERANZ_M = 0.3      # GridBased tolerance (nav2_params_real.yaml)
+PLANER_RADIUS_M = 0.28     # global_costmap robot_radius
+SPERRE_MARKEN_UM_M = 0.30  # Marken bis so weit vom Rand der Sperre zählen als Ursache
+ORTE = ('Seite', 'Vorderecke', 'vorn', 'Heckecke', 'hinten')
+# „kein Weg“ des Planers: Humble „… failed to generate a valid path to (x, y)“,
+# Jazzy „… failed to plan from (x, y) to (x, y): …“; das Ziel ist das letzte Zahlenpaar
+KEIN_WEG_TEXTE = ('failed to generate a valid path to', 'failed to plan from')
+LOG_MUSTER = (('kollision', 'detected collision ahead'),
+              ('geduld', 'Controller patience exceeded'),
+              ('kein_weg', KEIN_WEG_TEXTE),
+              ('navfn', 'legal potential was found'),
+              ('halt', 'Robot to stop due to'))
+LOG_INFO = ('Robot to stop due to',)          # INFO-Zeilen, die mitgelesen werden
+WAECHTER = 'localization_guard'
+ZIEL_IM_TEXT = re.compile(r'\((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)')
+
+
+def _ort(x: float, y: float, rechteck=KONTUR_RECHTECK) -> int:
+    xh, xv, hb = rechteck
+    if x > xv:
+        return 2 if abs(y) <= hb else 1
+    if x < xh:
+        return 4 if abs(y) <= hb else 3
+    return 0
+
+
+def kontur_abstand(punkte, rechteck=KONTUR_RECHTECK, halt=HALTEBEREICH) -> tuple:
+    """Laserpunkte im Rahmen von Amadeus gegen die gepolsterte Kontur.
+
+    Liefert (links, ort, x, rechts, ort, x, seite_links, seite_rechts, vorn,
+    in_kontur, im_saum, im_haltebereich): je Seite (y >= 0 links) den kleinsten
+    Abstand eines Punkts außerhalb der Kontur, wo er liegt (ORTE) und wie weit
+    vor der Achse; ``seite_*`` nur Punkte neben dem Aufbau (Breite eines
+    Durchgangs); ``vorn`` gerade voraus; dazu Zählwerte. Fehlendes ist nan.
+    """
+    nan = math.nan
+    p = np.asarray(punkte, dtype=float).reshape(-1, 2)
+    if len(p) == 0:
+        return (nan, -1, nan, nan, -1, nan, nan, nan, nan, 0, 0, 0)
+    xh, xv, hb = rechteck
+    x, y = p[:, 0], p[:, 1]
+    dx = np.maximum(np.maximum(xh - x, x - xv), 0.0)
+    dy = np.maximum(np.abs(y) - hb, 0.0)
+    d = np.hypot(dx, dy)
+    innen = d <= 0.0
+    aus = []
+    for seite in (y >= 0, y < 0):
+        wahl = np.flatnonzero(seite & ~innen)
+        if len(wahl):
+            i = int(wahl[np.argmin(d[wahl])])
+            aus += [float(d[i]), _ort(x[i], y[i], rechteck), float(x[i])]
+        else:
+            aus += [nan, -1, nan]
+    for seite in (y >= 0, y < 0):
+        neben = seite & (x >= xh) & (x <= xv) & (np.abs(y) > hb)
+        aus.append(float(np.min(np.abs(y[neben]) - hb)) if neben.any() else nan)
+    davor = (x > xv) & (np.abs(y) <= hb)
+    aus.append(float(np.min(x[davor] - xv)) if davor.any() else nan)
+    aus += [int(innen.sum()), int(((d > 0.0) & (d <= SAUM_M)).sum()),
+            int(((x >= halt[0]) & (x <= halt[1]) & (np.abs(y) <= halt[2])).sum())]
+    return tuple(aus)
+
+
+STAND_SPALTEN = ('t', 'links', 'ort_l', 'x_l', 'rechts', 'ort_r', 'x_r', 'seite_l', 'seite_r',
+                 'vorn', 'kontur', 'saum', 'halt')
+
+
+def stand_feld(zeilen) -> dict:
+    """Liste von (t,) + kontur_abstand(...) als Spalten."""
+    a = np.asarray(zeilen, dtype=float).reshape(-1, len(STAND_SPALTEN))
+    ordnung = np.argsort(a[:, 0], kind='stable')
+    return {name: a[ordnung, i] for i, name in enumerate(STAND_SPALTEN)}
+
+
+def _seite(st, i, seite):
+    k = 'l' if seite == 'links' else 'r'
+    d = st[seite][i]
+    if not math.isfinite(d):
+        return None
+    return {'abstand_m': float(d), 'ort': ORTE[int(st['ort_' + k][i])],
+            'vor_achse_m': float(st['x_' + k][i])}
+
+
+def stand_auswerten(st, start, ende) -> dict | None:
+    """Stand an Hindernissen in einer Fahrt: am Ende, an der engsten Stelle,
+    kleinster Abstand, und wie lange Punkte in Kontur, Saum und Haltebereich lagen."""
+    if st is None or len(st['t']) == 0:
+        return None
+    t = st['t']
+    wahl = np.flatnonzero((t >= start) & (t <= ende))
+    if len(wahl) < 2:
+        return None
+    takt = float(np.median(np.diff(t[wahl])))
+    letzter = int(wahl[-1])
+    zuletzt = wahl[t[wahl] >= t[letzter] - STAND_ENDE_S]
+    aus = {'ende': {'links': _seite(st, letzter, 'links'), 'rechts': _seite(st, letzter, 'rechts'),
+                    'vorn_m': float(st['vorn'][letzter]) if math.isfinite(st['vorn'][letzter]) else None,
+                    'in_kontur': int(np.max(st['kontur'][zuletzt])),
+                    'im_saum': int(np.max(st['saum'][zuletzt])),
+                    'halt': int(np.max(st['halt'][zuletzt]))},
+           'saum_s': float(np.sum(st['saum'][wahl] > 0) * takt),
+           'kontur_s': float(np.sum(st['kontur'][wahl] > 0) * takt),
+           'halt_s': float(np.sum(st['halt'][wahl] >= HALT_AB_PUNKTEN) * takt),
+           'engste': None, 'kleinster': None}
+    beide = wahl[np.isfinite(st['seite_l'][wahl]) & np.isfinite(st['seite_r'][wahl])]
+    beide = beide[(st['seite_l'][beide] <= DURCHGANG_BIS_M) & (st['seite_r'][beide] <= DURCHGANG_BIS_M)]
+    if len(beide):
+        i = int(beide[np.argmin(st['seite_l'][beide] + st['seite_r'][beide])])
+        aus['engste'] = {'links_m': float(st['seite_l'][i]), 'rechts_m': float(st['seite_r'][i]),
+                         'breite_m': float(st['seite_l'][i] + st['seite_r'][i]
+                                           + 2 * KONTUR_RECHTECK[2]),
+                         'nach_s': float(t[i] - start), 'scans': int(len(beide))}
+    nah = np.fmin(st['links'][wahl], st['rechts'][wahl])
+    if np.isfinite(nah).any():
+        i = int(wahl[np.nanargmin(nah)])
+        seite = 'links' if not st['rechts'][i] < st['links'][i] else 'rechts'
+        aus['kleinster'] = dict(_seite(st, i, seite), seite=seite, nach_s=float(t[i] - start))
+    return aus
+
+
+def treffer_auswerten(tr_t, tr_q, start, ende, fenster=TREFFER_FENSTER_S) -> dict | None:
+    """Wandtrefferquote (Anteil der Laserpunkte höchstens 15 cm von einer
+    belegten Kartenzelle, wie beim Vollscan-Abgleich) in einem Zeitraum:
+    Median, 5-%-Wert und das schlechteste gleitende Mittel über ``fenster``."""
+    wahl = (tr_t >= start) & (tr_t <= ende)
+    q = tr_q[wahl]
+    if len(q) < 5:
+        return None
+    takt = float(np.median(np.diff(tr_t[wahl])))
+    n = max(1, int(round(fenster / takt))) if takt > 0 else 1
+    gleitend = (np.convolve(q, np.ones(n) / n, mode='valid') if len(q) >= n else np.array([q.mean()]))
+    return {'scans': int(len(q)), 'median': float(np.median(q)),
+            'p05': float(np.percentile(q, 5)), 'schlechteste': float(gleitend.min())}
+
+
+def _marken_um(marken, bild: Gitter, xy, radius_m: float, frei) -> set:
+    """Nummern der freien Bereiche, die im Umkreis einer Stelle liegen."""
+    mx, my, drin = bild.zellen([xy])
+    if not drin[0]:
+        return set()
+    r = int(math.ceil(radius_m / bild.aufloesung))
+    y0, y1 = max(0, my[0] - r), min(bild.hoehe, my[0] + r + 1)
+    x0, x1 = max(0, mx[0] - r), min(bild.breite, mx[0] + r + 1)
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    kreis = np.hypot(yy - my[0], xx - mx[0]) * bild.aufloesung <= radius_m + 1e-9
+    return set(np.unique(marken[y0:y1, x0:x1][kreis & frei[y0:y1, x0:x1]]).tolist()) - {0}
+
+
+def _verbindung(frei, bild: Gitter, lage, ziel):
+    """(Klasse, Nummernfeld, Nummern am Start) für ein Feld freier Zellen:
+    NavFn (GridBased) setzt die Startzelle frei und breitet sich über die vier
+    Nachbarn aus; das Ziel gilt bis PLAN_TOLERANZ_M als erreicht."""
+    from scipy.ndimage import label
+    marken, _ = label(frei)                    # 4er-Nachbarschaft
+    start = _marken_um(marken, bild, lage[:2], bild.aufloesung * 1.01, frei)
+    am_ziel = _marken_um(marken, bild, ziel, PLAN_TOLERANZ_M, frei)
+    if not am_ziel:
+        klasse = 'Ziel gesperrt'
+    elif not start:
+        klasse = 'Start gesperrt'
+    elif start & am_ziel:
+        klasse = 'verbunden'
+    else:
+        klasse = 'getrennt'
+    return klasse, marken, start
+
+
+def kein_weg_befund(bild: Gitter, abstand: KartenAbstand, lage, ziel) -> dict:
+    """Ein „kein Weg“ des Planers gegen das Kostenkartenbild dieses Augenblicks.
+
+    ``bild``: verbunden (die Kostenkarte war offen, der Planer scheiterte
+    trotzdem), getrennt, Start gesperrt, Ziel gesperrt. ``karte``: dasselbe für
+    die gespeicherte Karte allein, gepolstert mit dem Radius des Planers
+    (unbekannt gilt als gesperrt). War die Karte allein offen, sperrten Marken
+    des Lasers: Abstand des Rands der Sperre zu Amadeus und Abstand der
+    Marken dort zur Karte.
+    """
+    try:
+        from scipy.ndimage import binary_dilation, distance_transform_edt
+    except ImportError:
+        return {'bild': 'nicht berechnet (scipy fehlt)'}
+    frei = (bild.feld >= 0) & (bild.feld < KOSTEN_SPERRE[0])
+    klasse, marken, start = _verbindung(frei, bild, lage, ziel)
+    aus = {'bild': klasse}
+    karte = abstand.karte
+    gleich = (karte.feld.shape == bild.feld.shape and abs(karte.aufloesung - bild.aufloesung) < 1e-6
+              and abs(karte.ox - bild.ox) < 1e-6 and abs(karte.oy - bild.oy) < 1e-6)
+    if klasse == 'verbunden' or not gleich:
+        if not gleich:
+            aus['karte'] = 'nicht vergleichbar (anderes Raster)'
+        return aus
+    frei_k = (karte.feld >= 0) & (karte.feld < KARTE_BELEGT) & (abstand.feld > PLANER_RADIUS_M)
+    aus['karte'] = _verbindung(frei_k, bild, lage, ziel)[0]
+    if aus['karte'] != 'verbunden':
+        return aus
+    # Rand der Sperre: Zellen neben dem Bereich von Amadeus, die laut Karte frei wären
+    bereich = np.isin(marken, list(start)) if start else np.zeros(frei.shape, dtype=bool)
+    if not bereich.any():                      # Amadeus selbst steht in der Sperre
+        mx, my, drin = bild.zellen([lage[:2]])
+        if drin[0]:
+            bereich[my[0], mx[0]] = True
+    rand = binary_dilation(bereich, iterations=2) & frei_k & ~frei
+    if not rand.any():
+        return aus
+    ry, rx = np.nonzero(rand)
+    mitte = bild.mitte(rx, ry)
+    aus['sperre_m'] = float(np.min(np.hypot(mitte[:, 0] - lage[0], mitte[:, 1] - lage[1])))
+    marke = (bild.feld >= KOSTEN_TOEDLICH) & (karte.feld < KARTE_BELEGT)
+    nah = marke & (distance_transform_edt(~rand) * bild.aufloesung <= SPERRE_MARKEN_UM_M)
+    if nah.any():
+        aus['marken'] = int(nah.sum())
+        aus['marken_karte_m'] = float(np.median(abstand.feld[nah]))
+    return aus
+
+
+# Grenzen des Wächters für einen Vollscan-Treffer (localization_guard.py)
+VOLLSCAN_GRENZEN = {'minimum_score': 0.85, 'minimum_endpoint_ratio': 0.85,
+                    'minimum_score_ratio': 1.15}
+VOLLSCAN_SUCHFENSTER_S = 1.0   # Scan höchstens so weit vom gewünschten Zeitpunkt
+
+
+def vollscan_suche(karte: Gitter, punkte_laser, laser_in_basis, lage, speicher=None) -> dict:
+    """Dieselbe globale Suche wie beim Start (global_scan_matcher) auf einem
+    aufgezeichneten Scan: Hätte Amadeus sich hier eindeutig wiedergefunden,
+    und wie weit liegt der Treffer neben der Lage, die er auf der Karte
+    hatte? Die gefundene Lage selbst bleibt intern."""
+    try:
+        from robot_navigation.global_scan_matcher import (
+            MapScorer, result_is_accepted, search_global_pose)
+    except ImportError:
+        return {'fehlt': 'robot_navigation nicht geladen'}
+    speicher = speicher if speicher is not None else {}
+    try:
+        if 'scorer' not in speicher:
+            speicher['scorer'] = MapScorer(karte.feld, karte.aufloesung, karte.ox, karte.oy)
+        ergebnis = search_global_pose(
+            speicher['scorer'], np.asarray(punkte_laser, dtype=np.float64),
+            laser_translation_x=float(laser_in_basis[0]),
+            laser_translation_y=float(laser_in_basis[1]), laser_yaw_rad=float(laser_in_basis[2]))
+        eindeutig, gruende = result_is_accepted(ergebnis, **VOLLSCAN_GRENZEN)
+        bester = ergebnis.best
+    except (ValueError, RuntimeError) as fehler:
+        return {'fehlt': ohne_zahlen(str(fehler))}
+    return {'eindeutig': bool(eindeutig), 'wertung': float(bester.score),
+            'treffer': float(bester.endpoint_within_0_15_m_ratio),
+            'bestenabstand': float(ergebnis.score_ratio),
+            'abstand_m': float(math.hypot(bester.x_m - lage[0], bester.y_m - lage[1])),
+            'winkel_grad': float(abs(math.degrees(winkel_norm(bester.yaw_rad - lage[2]))))}
+
+
+def vollscan_text(v) -> str:
+    if not v:
+        return 'kein Scan im Stand'
+    if v.get('fehlt'):
+        return f"nicht berechnet ({v['fehlt']})"
+    return (f"{'eindeutig' if v['eindeutig'] else 'NICHT eindeutig'} (Wertung "
+            f"{komma(v['wertung'])}, Wandtrefferquote {prozent(v['treffer'], 1)}, Bestenabstand "
+            f"{komma(v['bestenabstand'])}; verlangt 0,85 / 85 % / 1,15), Treffer "
+            f"{komma(v['abstand_m'] * 100, 0)} cm und {komma(v['winkel_grad'], 0)}° neben der Lage "
+            f"auf der Karte")
+
+
+def kein_weg_zusammen(befunde) -> dict:
+    """Befunde am Bild vor und am Bild nach einem „kein Weg“ (die Kostenkarte
+    wird nur einmal je Sekunde veröffentlicht): „verbunden“ gilt nur, wenn
+    beide Bilder offen waren; sonst zählt das Bild mit der Sperre, und
+    ``wechselt`` hält fest, dass das andere offen war."""
+    zu = [b for b in befunde if b.get('bild') != 'verbunden']
+    if not zu:
+        return dict(befunde[0], bilder=len(befunde))
+    return dict(zu[0], bilder=len(befunde), wechselt=len(zu) < len(befunde))
+
+
+def log_zaehlen(zeilen, start, ende) -> dict:
+    """Zeilen (t, Text) eines Zeitraums nach LOG_MUSTER gezählt."""
+    aus = {name: 0 for name, _ in LOG_MUSTER}
+    for t, text in zeilen:
+        if start <= t <= ende:
+            for name, muster in LOG_MUSTER:
+                if any(m in text for m in ((muster,) if isinstance(muster, str) else muster)):
+                    aus[name] += 1
+    return aus
+
+
+def waechter_text(text: str) -> str:
+    """Zeile des Wächters mit ihren Zahlen (Grenzen, Streuungen), ohne
+    Zahlenpaare in Klammern (könnten Lagen sein) und ohne Heimatpfad."""
+    text = text.replace(os.path.expanduser('~'), '~')
+    text = ZIEL_IM_TEXT.sub('(#, #)', text)
+    return re.sub(r'\s+', ' ', text).strip()[:300]
+
+
+def _cm(wert) -> str:
+    return '–' if wert is None or not math.isfinite(wert) else f"{komma(wert * 100, 0)} cm"
+
+
+def _seite_text(s) -> str:
+    if not s:
+        return '–'
+    x = s['vor_achse_m'] * 100
+    return (f"{_cm(s['abstand_m'])} ({s['ort']}, {komma(abs(x), 0)} cm "
+            f"{'vor' if x >= 0 else 'hinter'} der Achse)")
+
+
+def treffer_text(tr) -> str:
+    if not tr:
+        return '–'
+    return (f"Median {prozent(tr['median'], 1)}, 5 % der Scans unter {prozent(tr['p05'], 1)}, "
+            f"schlechteste {komma(TREFFER_FENSTER_S, 0)} s {prozent(tr['schlechteste'], 1)}")
+
+
+def kein_weg_zeile(liste) -> str | None:
+    if not liste:
+        return None
+    def zaehlen(schluessel):
+        z = {}
+        for b in liste:
+            if b.get(schluessel):
+                z[b[schluessel]] = z.get(b[schluessel], 0) + 1
+        return ', '.join(f"{k} {n}" for k, n in sorted(z.items(), key=lambda kv: -kv[1])) or '–'
+    text = (f"  Kein Weg ({len(liste)}-mal) gegen das Kostenkartenbild des Augenblicks: "
+            f"{zaehlen('bild')}")
+    if any(b.get('karte') for b in liste):
+        text += f"; die gespeicherte Karte allein (gepolstert {komma(PLANER_RADIUS_M)} m): {zaehlen('karte')}"
+    sperre = [b['sperre_m'] for b in liste if 'sperre_m' in b]
+    if sperre:
+        text += (f"; Rand der Sperre durch Lasermarken ab {komma(min(sperre))} m von Amadeus "
+                 f"(Median {komma(float(np.median(sperre)))} m)")
+    marken = [b['marken_karte_m'] for b in liste if 'marken_karte_m' in b]
+    if marken:
+        text += f", Marken dort im Median {komma(float(np.median(marken)))} m neben der Karte"
+    wechsel = sum(1 for b in liste if b.get('wechselt'))
+    einzeln = sum(1 for b in liste if b.get('bilder') == 1)
+    if wechsel:
+        text += f"; {wechsel}-mal war nur eines der beiden Bilder (davor, danach) zu"
+    if einzeln:
+        text += f"; {einzeln}-mal gab es nur ein Bild"
+    return text
+
+
+def stand_zeilen(f) -> list:
+    """Zeilen der Auswertung 4 zu einer Fahrt."""
+    z = []
+    st = f.get('stand')
+    if st:
+        e = st['ende']
+        z.append(f"  Laserpunkte zur gepolsterten Kontur (Auswertung 4; Kontur "
+                 f"{komma(KONTUR_RECHTECK[1] - KONTUR_RECHTECK[0])} × {komma(2 * KONTUR_RECHTECK[2])} m, "
+                 f"Abstände im Rahmen von Amadeus): am Ende links {_seite_text(e['links'])}, rechts "
+                 f"{_seite_text(e['rechts'])}, gerade voraus {_cm(e['vorn_m'])}; in der Kontur "
+                 f"{e['in_kontur']} Punkte, im Saum bis {komma(SAUM_M * 100, 0)} cm {e['im_saum']}, "
+                 f"im Haltebereich StopVorne {e['halt']} (hält ab {HALT_AB_PUNKTEN})")
+        teile = []
+        if st['engste']:
+            g = st['engste']
+            teile.append(f"engster Durchgang seitlich links {_cm(g['links_m'])}, rechts "
+                         f"{_cm(g['rechts_m'])} (lichte Breite quer zu Amadeus etwa "
+                         f"{_cm(g['breite_m'])}; schräg erscheint sie schmaler) nach "
+                         f"{komma(g['nach_s'], 0)} s")
+        else:
+            teile.append(f"kein enger Durchgang (nie beidseitig näher als "
+                         f"{komma(DURCHGANG_BIS_M * 100, 0)} cm)")
+        if st['kleinster']:
+            k = st['kleinster']
+            teile.append(f"kleinster Abstand {k['seite']} {_seite_text(k)} nach {komma(k['nach_s'], 0)} s")
+        teile.append(f"Punkte im Saum {komma(st['saum_s'], 1)} s, in der Kontur "
+                     f"{komma(st['kontur_s'], 1)} s, StopVorne belegt {komma(st['halt_s'], 1)} s")
+        z.append('  Während der Fahrt: ' + '; '.join(teile))
+    if f.get('treffer'):
+        z.append('  Wandtrefferquote (Laserpunkte bis 15 cm an einer Kartenwand, alle Reichweiten): '
+                 + treffer_text(f['treffer']))
+    lg = f.get('log')
+    if lg:
+        z.append(f"  Log der Fahrt: collision ahead {lg['kollision']}, Controller patience exceeded "
+                 f"{lg['geduld']}, kein Weg {lg['kein_weg']}, NavFn „legal potential“ {lg['navfn']}, "
+                 f"Halte des Kollisionsmonitors {lg['halt']}")
+    zeile = kein_weg_zeile(f.get('kein_weg'))
+    if zeile:
+        z.append(zeile)
+    return z
+
+
+def pausen_zeilen(e) -> list:
+    """Abschnitt „zwischen den Fahrten“ und die Zeilen des Wächters."""
+    z = []
+    pausen = e.get('pausen') or []
+    if pausen:
+        z.append('Zwischen den Fahrten (Auswertung 4; ohne Mission):')
+        for p in pausen:
+            b = p.get('bewegung')
+            text = f"  {p['name']} ({komma(p['dauer_s'], 0)} s): "
+            if b:
+                text += (f"Odometrie Weg {komma(b['weg_m'])} m, Drehung {komma(b['drehung_grad'], 0)}°, "
+                         f"Fahrbefehle ≠0 auf /cmd_vel {p['befehle']}")
+                if p['befehle'] == 0 and (b['weg_m'] > 0.02 or b['drehung_grad'] > 5.0):
+                    text += ' – BEWEGT OHNE BEFEHL'
+            text += '; Wandtrefferquote ' + treffer_text(p.get('treffer'))
+            lg = p.get('log') or {}
+            if any(lg.values()):
+                text += (f"; Log: collision ahead {lg['kollision']}, kein Weg {lg['kein_weg']}, "
+                         f"Halte {lg['halt']}")
+            z.append(text)
+            z.append('    Vollscan-Suche wie beim Start, am Ende der Pause: '
+                     + vollscan_text(p.get('vollscan')))
+    if e.get('treffer_gesamt'):
+        z.append('Wandtrefferquote, ganze Aufzeichnung: ' + treffer_text(e['treffer_gesamt']))
+    w = e.get('waechter')
+    if w is not None:
+        z.append(f"Wächter ({WAECHTER}) im Log: {len(w)} Zeile(n)")
+        for zeile in w:
+            z.append(f"  nach {komma(zeile['nach_s'], 0)} s ({zeile['wo']}): {zeile['text']}")
+    return z
+
+
 def bericht_text(e: dict) -> str:
     z = []
     a = e['aufzeichnung']
@@ -1707,9 +2147,14 @@ def bericht_text(e: dict) -> str:
                  f"{komma(L['max_grad'], 1)}°")
         z.append('  Laser zur Karte (mittlerer Abstand der Punkte an bekannten Wänden): '
                  + passung_zeile(f['passung']))
+        z.extend(stand_zeilen(f))
     v = e.get('versatz')
     vo = e.get('drehfehler_odom')
     z.append('')
+    nachlese = pausen_zeilen(e)
+    if nachlese:
+        z.extend(nachlese)
+        z.append('')
     if e.get('passung_gesamt'):
         p = e['passung_gesamt']
         z.append('Laser zur Karte, ganze Aufzeichnung (Scans stehen/drehen/fahren '
@@ -1780,9 +2225,11 @@ def _leser(pfad: Path, themen):
         yield thema, deserialize_message(daten, klassen[thema]), t_ns * 1e-9
 
 
-def auswerten(pfad: Path, drehgrenze=None) -> dict:
+def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True) -> dict:
     """``drehgrenze``: FollowPath.max_angular_accel der aufgezeichneten Fahrt
-    (rad/s²); None liest sie aus dem Profil der Raumfahrt dieses Stands."""
+    (rad/s²); None liest sie aus dem Profil der Raumfahrt dieses Stands.
+    ``vollscan``: am Ende jeder Pause die globale Suche des Starts nachrechnen
+    (einige Sekunden je Pause)."""
     grenze_quelle = 'Angabe'
     if drehgrenze is None:
         drehgrenze, grenze_quelle = drehgrenze_aus_profil(), 'nav2_raumfahrt.yaml dieses Stands'
@@ -1790,6 +2237,7 @@ def auswerten(pfad: Path, drehgrenze=None) -> dict:
     tf = TfBaum()
     zaehler = {}
     baum, plaene, rosout, amcl, voraus, plan_gier = [], [], [], [], [], []
+    rosout_info = []          # ausgewählte INFO-Zeilen (LOG_INFO) für Auswertung 4
     odom_t, odom_v, odom_w, odom_e = [], [], [], []
     karte = None
     versatz_baum, versatz_lage = [], []
@@ -1839,6 +2287,8 @@ def auswerten(pfad: Path, drehgrenze=None) -> dict:
         elif thema == '/rosout':
             if m.level >= 30:
                 rosout.append((t, m.level, m.name, m.msg))
+            elif any(muster in m.msg for muster in LOG_INFO):
+                rosout_info.append((t, m.msg))
         elif thema == '/amcl_pose':
             c = m.pose.covariance
             amcl.append((t, math.sqrt(max(c[0], 0) + max(c[7], 0)), math.sqrt(max(c[35], 0))))
@@ -1882,6 +2332,18 @@ def auswerten(pfad: Path, drehgrenze=None) -> dict:
     baum = [(t + vb - vl, k, a, b) for t, k, a, b in baum]
     plaene = [(t - vl, xy) for t, xy in plaene]
     rosout_s = [(t - vl, s, n, x) for t, s, n, x in rosout]
+    # Auswertung 4: Logzeilen mit Zeit, „kein Weg“ des Planers mit seinem Ziel
+    # (steht nur im Text der Warnung; bleibt intern), Zeilen des Wächters
+    log_s = sorted([(t, x) for t, _, _, x in rosout_s] + [(t - vl, x) for t, x in rosout_info])
+    kein_weg_roh = []
+    for t, _, knoten, text in rosout_s:
+        paare = ZIEL_IM_TEXT.findall(text) if any(m in text for m in KEIN_WEG_TEXTE) else []
+        if paare:
+            kein_weg_roh.append((t, (float(paare[-1][0]), float(paare[-1][1]))))
+    kein_weg_roh.sort()
+    kw_t = np.array([t for t, _ in kein_weg_roh])
+    kw_bild = {}              # (Index, 'vor' | 'nach') -> (Abstand in s, Kostenkartenbild)
+    stand_roh, treffer_roh, laser_in_basis = [], [], {}
     kette_s = {thema: ([t - vl for t in tt], vv, ww) for thema, (tt, vv, ww) in kette_roh.items()}
     basis_s = dict(basis_roh, t=[t - vl for t in basis_roh['t']])
     order = np.argsort(odom_t)
@@ -1917,6 +2379,19 @@ def auswerten(pfad: Path, drehgrenze=None) -> dict:
         f['neuplanen_leer'] = len(leer_t)
     ereignisse.sort()
 
+    # Auswertung 4: Pausen zwischen den Fahrten; am Ende jeder Pause ein Scan
+    # im Stand für die Vollscan-Suche
+    anfang = t_erst - vl
+    grenzen = ([(anfang, fahrten[0]['start'], 'vor Fahrt 1')] if fahrten else [])
+    for a, b in zip(fahrten, fahrten[1:]):
+        grenzen.append((a['ende_s'], b['start'], f"nach Fahrt {a['nr']}"))
+    if fahrten:
+        grenzen.append((fahrten[-1]['ende_s'], ende_aufz,
+                        f"nach Fahrt {fahrten[-1]['nr']} bis zum Ende"))
+    grenzen = [g for g in grenzen if g[1] - g[0] >= PAUSE_AB_S]
+    such_t = np.array([b - PAUSE_RAND_S[1] - 0.3 for _, b, _ in grenzen])
+    such_scan = {}            # Index der Pause -> (Abstand in s, Zeit, Rahmen, Punkte im Laser)
+
     # zweiter Durchgang: Scans und Kostenkarten (nur, was gebraucht wird)
     ereignis_t = np.array([t for t, _ in ereignisse]) if ereignisse else np.zeros(0)
     bilder_vorher, bilder_nachher = {}, {}
@@ -1936,6 +2411,12 @@ def auswerten(pfad: Path, drehgrenze=None) -> dict:
         t_s = t - vl
         if thema == '/global_costmap/costmap':
             bild = None
+            for k in np.flatnonzero(np.abs(kw_t - t_s) <= BILD_HOECHSTENS_S):
+                # letztes Bild vor dem „kein Weg“ und erstes danach (das Bild kommt mit 1 Hz)
+                schluessel = (int(k), 'vor' if t_s <= kw_t[k] else 'nach')
+                if schluessel not in kw_bild or abs(kw_t[k] - t_s) < kw_bild[schluessel][0]:
+                    bild = bild or Gitter.aus_nachricht(m)
+                    kw_bild[schluessel] = (abs(float(kw_t[k]) - t_s), bild)
             for pi, tp in enumerate(plan_zeiten):
                 if pi not in plan_bilder and tp <= t_s <= tp + 2.0:
                     bild = bild or Gitter.aus_nachricht(m)
@@ -1963,13 +2444,29 @@ def auswerten(pfad: Path, drehgrenze=None) -> dict:
         if scan_info is None:
             scan_info = {'strahlen': len(m.ranges), 'scan_time_s': m.scan_time,
                          'time_increment_s': m.time_increment, 'rahmen': m.header.frame_id}
+        lokal = scan_lokal(m.angle_min, m.angle_increment, m.ranges, m.range_min, m.range_max)
+        rahmen_scan = m.header.frame_id.lstrip('/')
+        if rahmen_scan not in laser_in_basis:
+            lb = tf.lage(BASIS, rahmen_scan, [ts])[0]
+            if np.isfinite(lb).all():
+                laser_in_basis[rahmen_scan] = lb
+        if rahmen_scan in laser_in_basis:        # Auswertung 4: Stand an Hindernissen
+            stand_roh.append((ts,) + kontur_abstand(in_karte(lokal, laser_in_basis[rahmen_scan])))
         if abstand is None:
             continue
-        lokal = scan_lokal(m.angle_min, m.angle_increment, m.ranges, m.range_min, m.range_max)
-        lage = tf.lage(KARTE, m.header.frame_id.lstrip('/'), [ts])[0]
+        lage = tf.lage(KARTE, rahmen_scan, [ts])[0]
         if not np.isfinite(lage).all() or len(lokal) == 0:
             continue
         pkt = in_karte(lokal, lage)
+        voll = scan_lokal(m.angle_min, m.angle_increment, m.ranges, m.range_min, m.range_max,
+                          bis_m=math.inf)
+        for k in np.flatnonzero(np.abs(such_t - ts) <= VOLLSCAN_SUCHFENSTER_S):
+            if k not in such_scan or abs(such_t[k] - ts) < such_scan[k][0]:
+                such_scan[int(k)] = (abs(float(such_t[k]) - ts), ts, rahmen_scan, voll)
+        d_voll = abstand.abstand(in_karte(voll, lage))
+        d_voll = d_voll[np.isfinite(d_voll)]
+        if len(d_voll) >= 20:                    # Auswertung 4: Wandtrefferquote
+            treffer_roh.append((ts, float(np.mean(d_voll <= WAND_TREFFER_BIS_M))))
         if n_scan % 2 == 0:
             pass_werte.append((ts,) + passung(pkt, abstand)[:2])
         for k in range(int(np.searchsorted(ereignis_t, ts)), len(ereignis_t)):
@@ -1993,9 +2490,26 @@ def auswerten(pfad: Path, drehgrenze=None) -> dict:
 
     # Auswertung je Fahrt
     zustaende = zustand_zu(odom_t, odom_v, odom_w, [p[0] for p in pass_werte])
+    stand = stand_feld(stand_roh) if stand_roh else None
+    treffer_roh.sort()
+    tr_t = np.array([t for t, _ in treffer_roh])
+    tr_q = np.array([q for _, q in treffer_roh])
+    kein_weg = []             # (Zeit, Befund) je „kein Weg“ mit Kostenkartenbild
+    for k, (t, ziel) in enumerate(kein_weg_roh):
+        lage = tf.lage(KARTE, BASIS, [t])[0]
+        bilder = [kw_bild[(k, wann)][1] for wann in ('vor', 'nach') if (k, wann) in kw_bild]
+        if not bilder or abstand is None or not np.isfinite(lage).all():
+            kein_weg.append((t, {'bild': 'kein Kostenkartenbild'}))
+            continue
+        kein_weg.append((t, kein_weg_zusammen(
+            [kein_weg_befund(b, abstand, lage, ziel) for b in bilder])))
     for i, f in enumerate(fahrten):
         s, e = f['start'], f['ende_s']
         f['bewegung'] = bewegung(odom_t, odom_v, odom_w, s, e)
+        f['stand'] = stand_auswerten(stand, s, e)
+        f['treffer'] = treffer_auswerten(tr_t, tr_q, s, e) if len(tr_t) else None
+        f['log'] = log_zaehlen(log_s, s, e + 0.5)
+        f['kein_weg'] = [b for t, b in kein_weg if s <= t <= e + 0.5]
         nps = f['neuplanen']
         f['neuplanen_abstaende'] = [b - a for a, b in zip(nps, nps[1:])]
         # Wege
@@ -2124,11 +2638,46 @@ def auswerten(pfad: Path, drehgrenze=None) -> dict:
         dt_scan = np.diff(np.sort(scan_t)) if len(scan_t) > 1 else np.array([math.nan])
         scan = {**scan_info, 'takt_hz': float(1.0 / np.median(dt_scan)) if len(scan_t) > 1 else None,
                 'alter_median_s': float(np.median(scan_alter))}
+    # Auswertung 4: zwischen den Fahrten (Bewegung ohne Befehl, Passung) und der Wächter
+    cmd_t = np.asarray(kette_s['/cmd_vel'][0], dtype=float)
+    cmd_an = ((np.abs(np.asarray(kette_s['/cmd_vel'][1], dtype=float)) > 1e-4)
+              | (np.abs(np.asarray(kette_s['/cmd_vel'][2], dtype=float)) > 1e-4))
+    pausen = []
+    such_speicher = {}
+    for nr, (a, b, name) in enumerate(grenzen):
+        # Ränder aussparen: Auslauf nach dem Ende der Fahrt, erste Befehle der nächsten
+        a_in, b_in = a + PAUSE_RAND_S[0], b - PAUSE_RAND_S[1]
+        suche = None
+        if vollscan and karte is not None and nr in such_scan:
+            _, ts, rahmen, punkte = such_scan[nr]
+            lage = tf.lage(KARTE, BASIS, [ts])[0]
+            if np.isfinite(lage).all() and rahmen in laser_in_basis:
+                suche = vollscan_suche(karte, punkte, laser_in_basis[rahmen], lage, such_speicher)
+        elif not vollscan:
+            suche = {'fehlt': 'abgeschaltet'}
+        pausen.append({'name': name, 'dauer_s': b - a, 'vollscan': suche,
+                       'bewegung': bewegung(odom_t, odom_v, odom_w, a_in, b_in),
+                       'befehle': int(np.sum(cmd_an & (cmd_t >= a_in) & (cmd_t <= b_in))),
+                       'treffer': treffer_auswerten(tr_t, tr_q, a_in, b_in) if len(tr_t) else None,
+                       'log': log_zaehlen(log_s, a_in, b_in)})
+
+    def wo(t):
+        for f in fahrten:
+            if f['start'] <= t <= f['ende_s']:
+                return f"in Fahrt {f['nr']}"
+        vorher = [f['nr'] for f in fahrten if f['ende_s'] < t]
+        return f"nach Fahrt {vorher[-1]}" if vorher else 'vor Fahrt 1'
+    waechter = [{'nach_s': t - anfang, 'wo': wo(t), 'text': waechter_text(text)}
+                for t, _, knoten, text in rosout_s
+                if knoten == WAECHTER and text.startswith('Lokalisierung')]
     for f in fahrten:
         for k in ('start', 'ende', 'ende_s'):
             f.pop(k, None)
     return {
-        'werkzeug': 'raumfahrt_messung 3',
+        'werkzeug': 'raumfahrt_messung 4',
+        'pausen': pausen, 'waechter': waechter,
+        'treffer_gesamt': (treffer_auswerten(tr_t, tr_q, -math.inf, math.inf)
+                           if len(tr_t) else None),
         'drehgrenze': {'max_angular_accel': drehgrenze, 'klemme_rad': klemme,
                        'quelle': grenze_quelle},
         'aufzeichnung': {'name': pfad.name, 'dauer_s': max(0.0, t_letzt - t_erst),
@@ -2332,6 +2881,8 @@ def main(argv=None) -> int:
     b.add_argument('--drehgrenze', type=float, default=None,
                    help='FollowPath.max_angular_accel der Fahrt (rad/s²); ohne Angabe aus '
                         'nav2_raumfahrt.yaml dieses Stands (K-6e bis K-6i: 2.0)')
+    b.add_argument('--ohne-vollscan', action='store_true',
+                   help='die globale Suche am Ende jeder Pause nicht nachrechnen')
     args = p.parse_args(argv)
     if args.befehl == 'aufzeichnen':
         info = aufzeichnen(args.ausgabe, args.hoechstens, args.solange_pid)
@@ -2350,7 +2901,7 @@ def main(argv=None) -> int:
     elif not (pfad / 'metadata.yaml').exists():
         print('Die Aufzeichnung ist nicht fertig (metadata.yaml fehlt).')
         return 2
-    e = auswerten(pfad, args.drehgrenze)
+    e = auswerten(pfad, args.drehgrenze, vollscan=not args.ohne_vollscan)
     print(bericht_text(e), end='')
     if args.json:
         args.json.write_text(json.dumps(e, ensure_ascii=False, indent=1, default=float),
