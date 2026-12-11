@@ -789,6 +789,29 @@ ab dem Start aus dem Stillstand bis zum nächsten Stillstand (beide Sollwerte
 - „null“: Amadeus bleibt nach 0,14 m stehen (kein Fortschritt).
 - „frei“: wie bisher (eine Drehung zu Beginn, angekommen).
 
+**Gemessen am 11.12.2026 (K-6h, aufgebockt): „frei“.** Der Servo wechselt
+die Richtung auch im Lauf; „betrag“ und „null“ bleiben reine
+Gegenproben. Gemessene Zeiten bis zur neuen Richtung: Sprung 0,45–0,55 s,
+Rampe des Glätters 1,25–3,05 s (das Modell rechnet 2,35 s für den Wechsel
+links→rechts und 1,70 s für links→vorwärts).
+
+## Zustand wie base_hardware (K-6i, 11.12.2026)
+
+Die Anlage veröffentlicht mit 50 Hz `/base_hardware/state_json` mit den
+Feldern, die `raumfahrt_messung.py` für die Befehlskette liest:
+- `cmd_v_mps`, `cmd_w_radps`, `timed_out` (Befehl älter als 0,25 s);
+- `motor_rpm_*` (Sollwert des Modells) und `meas_motor_rpm_*` (Tempo des
+  Modells), im Bezug des Registers, rechts gespiegelt;
+- `encoder_position_*_u32` (aus dem Tempo integriert) mit
+  `encoder_counts_per_motor_revolution` 1000;
+- `encoder_feedback_ok` immer wahr.
+
+`gleicher_raum` mit Aufzeichnung (16 Themen):
+- „frei“: angekommen. Der Regler befiehlt beim Drehen auf der Stelle zu
+  100 % zum Zielpunkt hin, kein Drehen vom Zielpunkt weg.
+- „betrag“: 1770° auf 0,42 m. Erstes falsches Glied: das Ist der Räder
+  (73 von 83 s).
+
 ## Ergebnisse – Endlauf mit festem Stand (Lauf endlauf3, 08.12.2026)
 
 Simulation in der Cloud, keine Abnahme und keine Fahrfreigabe. Lauf

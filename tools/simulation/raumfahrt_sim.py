@@ -1986,6 +1986,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.zaehler = 0
             self.scan_pub = self.create_publisher(LaserScan, '/scan', qos_profile_sensor_data)
             self.odom_pub = self.create_publisher(Odometry, '/odom', 20)
+            # Zustand wie base_hardware (nur die Felder, die raumfahrt_messung.py
+            # für die Befehlskette liest; K-6i): Soll und Ist je Rad im Bezug
+            # des Registers (rechts gespiegelt), Encoder mit 1000 je Umdrehung
+            self.zustand_pub = self.create_publisher(String, '/base_hardware/state_json', 20)
+            self.encoder = [0.0, 0.0]
             self.tf = TransformBroadcaster(self)
             self.static = StaticTransformBroadcaster(self)
             t = TransformStamped()
@@ -2014,8 +2019,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 welt.zeit_s = round(jetzt - start, 3)
                 welt.integrate(cmd, dt)
                 self.zaehler += 1
+                motoren = getattr(welt, 'motoren', None)
+                if motoren is not None:
+                    self.encoder[0] += motoren.tempo[0] * dt / 60.0 * 1000.0
+                    self.encoder[1] -= motoren.tempo[1] * dt / 60.0 * 1000.0
                 if self.zaehler % 2 == 0:
                     self.odometrie()
+                    if motoren is not None:
+                        self.basis_zustand(motoren, cmd, jetzt)
                     verlauf.append((round(jetzt - start, 3),
                                     *[round(float(v), 4) for v in welt.pose],
                                     round(float(welt.velocity[0]), 4),
@@ -2025,6 +2036,19 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
                 if len(zustand['fehler']) < 20:
                     zustand['fehler'].append(f'Anlage: {type(fehler).__name__}: {fehler}')
+
+        def basis_zustand(self, motoren, cmd, jetzt):
+            soll = motoren.sollwert_rpm(cmd)
+            daten = {'cmd_v_mps': cmd[0], 'cmd_w_radps': cmd[1],
+                     'motor_rpm_left': float(soll[0]), 'motor_rpm_right': float(-soll[1]),
+                     'meas_motor_rpm_left': float(motoren.tempo[0]),
+                     'meas_motor_rpm_right': float(-motoren.tempo[1]),
+                     'encoder_position_left_u32': int(round(self.encoder[0])) & 0xFFFFFFFF,
+                     'encoder_position_right_u32': int(round(self.encoder[1])) & 0xFFFFFFFF,
+                     'encoder_counts_per_motor_revolution': 1000.0,
+                     'timed_out': jetzt - zustand['cmd_zeit'] > BEFEHLSWAECHTER_S,
+                     'encoder_feedback_ok': True}
+            self.zustand_pub.publish(String(data=json.dumps(daten)))
 
         def odometrie(self):
             with welt.lock:

@@ -1,5 +1,38 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (später): Auftrag K-6i – Messfahrt mit Fahrbefehlen**
+([AUFTRAG.md](AUFTRAG.md)): Christopher: „ja bereite die messfahrt vor“.
+Dieselbe Raumfahrt wie in K-6f, Software und Parameter unverändert. Neu ist
+nur, was mitgeschrieben und ausgewertet wird:
+- **Aufzeichner:** 16 statt 11 Themen. Neu sind die Fahrbefehle des Reglers,
+  des Fahrtors, des Glätters und des Kollisionsmonitors sowie der Zustand
+  von `base_hardware` (Befehl, Sollwert und Encoder je Rad). Er liest alles
+  nur mit („best effort“). `raumauftrag.py` zählt ihn jetzt wie
+  `raumfahrt_pruefen.py` zu den mitlesenden Knoten.
+- **Auswertung 3 „Befehlskette“:**
+  - ob der Regler zum Zielpunkt hin befiehlt und wie oft ihn seine
+    Beschleunigungsgrenze gegen `/odom` bremst;
+  - je Glied Vorzeichen und Verzug;
+  - je Rad Soll gegen Ist;
+  - die Dauer jedes Richtungswechsels vom Regler bis zur Lage;
+  - beim Drehen vom Zielpunkt weg, welches Glied zuerst falsch dreht.
+
+  Dreht RPP am Ende auf die Zielrichtung (Zielpunkt näher als 0,25 m), zählt
+  das nicht als falsch; in der Simulation fiel genau das als scheinbares
+  „Weg-Drehen“ auf.
+- **Geprüft (Cloud):** Tests 794/13 und der Aufzeichner über ROS 1/1. Die
+  Simulation `gleicher_raum` lief mit Aufzeichnung.
+  - Mit normalem Antrieb befiehlt der Regler zu 100 % zum Zielpunkt hin, und
+    es gibt kein falsches Drehen.
+  - Gegenprobe mit einem Antrieb, der die Richtung erst nach Stillstand
+    wechselt: Amadeus kreiselt (1770° auf 0,42 m). Die Auswertung nennt
+    richtig das Ist der Räder als erstes falsches Glied (73 von 83 s).
+
+  `raumfahrt_pruefen.py` führt den Aufzeichner weder als unbekannten Knoten
+  noch als Empfänger.
+- Noch nicht am Roboter. Freigabe: Christophers „Fahrt freigegeben“ auf
+  Nachricht A.
+
 **11.12.2026 (früh): K-6h ausgeführt – der Servo wechselt die Richtung auch
 im Lauf; Verdacht aus K-6g widerlegt** (Archiv
 [20261211-k6h-antriebsprobe](archiv/20261211-k6h-antriebsprobe/); Jetson auf
@@ -865,10 +898,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Die Befehlskette während einer Raumfahrt messen: eine Messfahrt wie K-6f im
-Labor. Diesmal werden zusätzlich die Fahrbefehle aufgezeichnet: der Befehl
-des Reglers, nach dem Glätter und an `/cmd_vel`, dazu Soll und Ist je Rad
-aus `base_hardware`. Dafür müssen Aufzeichner und Prüfung erweitert werden.
-Die Fahrt braucht Christophers Entscheidung und eigene Freigabe. Erst wenn
-die Ursache des Drehens gemessen ist, folgt eine Änderung. Danach weiter mit
-Befreien (Schritt b), Küchentür, Umsehen.
+Auftrag K-6i ausführen: Messfahrt im Labor mit aufgezeichneter Befehlskette
+([AUFTRAG.md](AUFTRAG.md), Freigabe „Fahrt freigegeben“). Danach zeigt die
+Auswertung, an welchem Glied das Drehen entsteht. Erst dann folgt eine
+Änderung, getrennt und mit eigenem Test. Danach weiter mit Befreien
+(Schritt b), Küchentür, Umsehen.

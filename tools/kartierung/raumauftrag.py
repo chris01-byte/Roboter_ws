@@ -135,7 +135,9 @@ ANTRIEB_KNOTEN = 'base_hardware'
 LESER_KNOTEN = 'hwt601_encoder_shadow_reader'
 EIGENER_PRAEFIX = 'raumauftrag_'
 # Nur mitlesende Knoten (wie in raumfahrt_pruefen.py und kartiersitzung.py)
-BEOBACHTER = (EIGENER_PRAEFIX, 'raumfahrt_pruefen_', 'kartiersitzung_', '_ros2cli_')
+# raumfahrt_messung_: Aufzeichner der Messfahrten (K-6i: liest /cmd_vel* mit)
+BEOBACHTER = (EIGENER_PRAEFIX, 'raumfahrt_pruefen_', 'kartiersitzung_', '_ros2cli_',
+              'raumfahrt_messung_')
 GO_TO_ROOM_ECHT = 'nav2_explicit_opt_in'      # mission_manager.execution_policy
 
 # Zeiten [s]

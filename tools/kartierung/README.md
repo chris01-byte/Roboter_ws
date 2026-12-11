@@ -981,6 +981,36 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   (Vorzeichen, Verhältnis, Verzug; RPP begrenzt seine Beschleunigung mit
   `/odom`) und den Takt des Reglers (Abstand der `lookahead_point` beim
   Empfang). Alles relativ zu Amadeus oder zum Weg, keine Koordinaten.
+- **Auswertung 3 – Befehlskette (11.12.2026, nach K-6h: der Servo wechselt
+  die Richtung auch im Lauf; was Nav2 befahl, war nie gemessen):** Der
+  Aufzeichner liest dafür zusätzlich `/cmd_vel_nav_raw` (Regler),
+  `/cmd_vel_nav` (Fahrtor), `/cmd_vel_smoothed` (Glätter), `/cmd_vel`
+  (Kollisionsmonitor) und `/base_hardware/state_json` mit, alle „best
+  effort“ (16 Themen). Als Empfänger von `/cmd_vel*` zählt er in
+  `raumfahrt_pruefen.py` und `raumauftrag.py` als mitlesend (`BEOBACHTER`).
+  Je Fahrt, alle 0,05 s, Drehrate + links:
+  - Regler gegen Zielpunkt: Anteil zum Zielpunkt hin, davon weg, ohne
+    Drehbefehl, mit voller Drehrate 0,2 rad/s, und wie oft ihn seine
+    Beschleunigungsgrenze bremst (Befehl = `/odom` ± 0,1 rad/s; RPP
+    `max_angular_accel` 2,0 × 0,05 s). Liegt der Zielpunkt näher als
+    0,25 m (`goal_dist_tol`), dreht RPP auf die Zielrichtung; das zählt
+    nicht als „weg“.
+  - Glieder Regler → Fahrtor → Glätter → Kollisionsmonitor → Basis
+    (`cmd_w_radps`) → Sollwert der Räder (`motor_rpm_*`) → Ist der Räder
+    (Encoder über 0,2 s) → Lage: Vorzeichen gleich/null/gegen und Verzug
+    (beste Korrelation bis 1,5 s).
+  - Je Rad Soll gegen Ist; je Wechsel der Drehrichtung im Regler die Zeit bis
+    `/cmd_vel`, Soll, Ist und Lage.
+  - Beim Drehen auf der Stelle vom Zielpunkt weg (Zielpunkt über 20°
+    seitlich): welches Glied zuerst nicht zum Zielpunkt dreht.
+  - Drehphasen mit den Medianen aller Glieder.
+
+  Die Radgeometrie (0,0624 m, 0,3845 m, Getriebe 10, rechts gespiegelt) ist
+  aus `base_hardware_params.yaml` übernommen. Tests: `BefehlsketteTest`
+  (Räder in alter Richtung, Regler gebremst, Monitor hält, Wechsel mit
+  Verzug, Zielrichtung am Ende); die gebaute Aufzeichnung enthält die Kette
+  und den Zustand der Basis. In der Simulation veröffentlicht die Anlage
+  dafür einen Zustand wie `base_hardware`.
 - **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
   zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
   heißen gleich; welches scheiterte, zeigt der nächste Knoten

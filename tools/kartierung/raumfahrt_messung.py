@@ -12,7 +12,8 @@ Amadeus nicht bewegen:
 ``aufzeichnen``
     ist ein eigener, nur lesender ROS-Knoten ``raumfahrt_messung_aufzeichnung``
     (rclpy, rosbag2_py als Schreiber, SQLite, Profil „resilient“; kein
-    ``ros2 bag``). Er abonniert nur THEMEN (keine Fahrbefehle, keine
+    ``ros2 bag``). Er abonniert nur THEMEN (seit K-6i auch die Fahrbefehle
+    der Kette und den Zustand von base_hardware, „best effort“; keine
     Action-Themen), sendet nichts und endet selbst, wenn die Höchstdauer um
     ist oder der beobachtete Start (``--solange-pid``) nicht mehr läuft.
     Danach eine Zusammenfassung ``<ausgabe>-aufzeichnung.json``.
@@ -26,7 +27,9 @@ Amadeus nicht bewegen:
     neue Wege und warum der alte ungültig wurde, Sprünge der Lokalisierung,
     wie gut der Laser zur Karte passt (im Stand, beim Drehen, beim Fahren),
     den Zeitversatz zwischen Laser und Lage, die Drehskala der Odometrie,
-    Warnungen. Keine Koordinaten,
+    die Befehlskette (Auswertung 3, K-6i: was der Regler befiehlt, was davon
+    an den Rädern ankommt und welches Glied zuerst in die falsche Richtung
+    dreht), Warnungen. Keine Koordinaten,
     keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
@@ -57,23 +60,37 @@ import numpy as np
 
 # --- feste Größen (aus den Profilen der Raumfahrt) -------------------------
 
-# Bewusst ohne /cmd_vel* und ohne Action-Themen (…/_action/status): Ein
-# Abonnent dort wäre für raumfahrt_pruefen.py ein Empfänger der Fahrbefehle
-# bzw. ein fremder Kunde von /navigate_to_pose (mit Antrieb NICHT BEREIT).
+# Ohne Action-Themen (…/_action/status): Ein Abonnent dort wäre für
+# raumfahrt_pruefen.py ein fremder Kunde von /navigate_to_pose (mit Antrieb
+# NICHT BEREIT). Seit K-6i mit der Fahrbefehlskette und dem Zustand von
+# base_hardware: Als Empfänger von /cmd_vel* zählt dieser Knoten in
+# raumfahrt_pruefen.py und raumauftrag.py als mitlesend (BEOBACHTER), nicht
+# als zweiter Empfänger. Alle neuen Abos „best effort“: Sie können einen
+# Sender nie bremsen.
+KETTE = ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed', '/cmd_vel')
+KETTE_NAMEN = {'/cmd_vel_nav_raw': 'Regler', '/cmd_vel_nav': 'Fahrtor',
+               '/cmd_vel_smoothed': 'Glätter', '/cmd_vel': 'Kollisionsmonitor'}
+BASIS_ZUSTAND = '/base_hardware/state_json'
 TYPEN = {
     '/tf': 'tf2_msgs/msg/TFMessage', '/tf_static': 'tf2_msgs/msg/TFMessage',
     '/map': 'nav_msgs/msg/OccupancyGrid', '/global_costmap/costmap': 'nav_msgs/msg/OccupancyGrid',
     '/plan': 'nav_msgs/msg/Path', '/behavior_tree_log': 'nav2_msgs/msg/BehaviorTreeLog',
     '/scan_normiert': 'sensor_msgs/msg/LaserScan', '/odom': 'nav_msgs/msg/Odometry',
     '/amcl_pose': 'geometry_msgs/msg/PoseWithCovarianceStamped',
-    '/lookahead_point': 'geometry_msgs/msg/PointStamped', '/rosout': 'rcl_interfaces/msg/Log'}
+    '/lookahead_point': 'geometry_msgs/msg/PointStamped', '/rosout': 'rcl_interfaces/msg/Log',
+    **{thema: 'geometry_msgs/msg/Twist' for thema in KETTE},
+    BASIS_ZUSTAND: 'std_msgs/msg/String'}
 THEMEN = tuple(TYPEN)
+# Ohne Fahrt sendet niemand auf diesen Themen (Zwischenstand „Nach 10 s“).
+ERST_BEI_FAHRT = ('/plan', '/behavior_tree_log', '/lookahead_point', '/cmd_vel_nav_raw',
+                  '/cmd_vel')
 # (verlässlich, dauerhaft, Tiefe); dauerhaft für Themen, die selten kommen
 QOS = {'/tf': (True, False, 200), '/tf_static': (True, True, 100), '/map': (True, True, 1),
        '/global_costmap/costmap': (True, True, 2), '/plan': (True, False, 10),
        '/behavior_tree_log': (True, False, 100), '/scan_normiert': (False, False, 20),
        '/odom': (False, False, 50), '/amcl_pose': (True, True, 10),
-       '/lookahead_point': (False, False, 20), '/rosout': (True, False, 1000)}
+       '/lookahead_point': (False, False, 20), '/rosout': (True, False, 1000),
+       **{thema: (False, False, 50) for thema in KETTE}, BASIS_ZUSTAND: (False, False, 200)}
 KNOTEN_NAME = 'raumfahrt_messung_aufzeichnung'   # raumfahrt_pruefen.BEOBACHTER
 KARTE = 'map'
 BASIS = 'base_link'
@@ -902,6 +919,367 @@ def bahn_diagnose(tf, plaene, odom_t, odom_w, voraus, start, ende):
     }
 
 
+# --- Auswertung 3: Befehlskette (K-6i) ---------------------------------------
+# K-6h hat gezeigt: Der Servo wechselt die Richtung auch im Lauf. Was Nav2 in
+# K-6f befahl, war nie gemessen. Hier: je 0,05 s der Drehbefehl jedes Glieds
+# der Kette, Soll und Ist je Rad (Encoder) aus base_hardware, die Drehrate der
+# Odometrie (/odom, gegen die RPP seine Beschleunigung begrenzt) und der Lage.
+
+KETTE_TAKT_S = 0.05
+BEFEHL_ALTER_S = 0.3        # älter: „kein Befehl“
+BASIS_ALTER_S = 0.15        # state_json kommt mit 50 Hz
+W_KLEIN = 0.02              # |w| darunter: kein Drehbefehl
+WECHSEL_W = 0.05            # Drehrichtungswechsel erst ab diesem Betrag
+WECHSEL_BIS_S = 5.0
+KLEMME_RAD = 0.1            # RPP max_angular_accel 2,0 rad/s² × 0,05 s (20 Hz)
+KLEMME_TOL = 0.012
+RPP_DREH_RAD = 0.2          # rotate_to_heading_angular_vel
+# RPP dreht am Ende auf die Zielrichtung statt zum Zielpunkt, sobald der
+# Zielpunkt näher als goal_dist_tol liegt (Vorgabe 0,25 m, in
+# nav2_params_real.yaml nicht gesetzt): diese Proben zählen nicht als „weg“.
+RPP_ZIEL_NAH_M = 0.25
+SOLL_MIN_RPM = 3.0
+IST_SPANNE_S = 0.2          # Encoder-Drehzahl über 0,2 s
+# Radgeometrie wie base_hardware_params.yaml (12.08.2026 kalibriert): nur, um
+# aus Soll und Ist je Rad die Drehrate von Amadeus zu rechnen.
+RAD_RADIUS_M, RAD_ABSTAND_M, GETRIEBE = 0.0624, 0.3845, 10.0
+
+
+def halten(t_q, werte, zeiten, alter):
+    """Letzter Wert vor jeder Zeit (höchstens ``alter`` s alt), sonst NaN."""
+    zeiten = np.asarray(zeiten, dtype=float)
+    aus = np.full(len(zeiten), np.nan)
+    if len(t_q) == 0:
+        return aus
+    t_q = np.asarray(t_q, dtype=float)
+    werte = np.asarray(werte, dtype=float)
+    ordnung = np.argsort(t_q, kind='stable')
+    t_q, werte = t_q[ordnung], werte[ordnung]
+    i = np.searchsorted(t_q, zeiten, side='right') - 1
+    ok = i >= 0
+    ok[ok] = (zeiten[ok] - t_q[i[ok]]) <= alter
+    aus[ok] = werte[i[ok]]
+    return aus
+
+
+def verzug(a, b, takt=KETTE_TAKT_S, bis_s=1.5):
+    """Um wie viele Sekunden ``b`` hinter ``a`` herläuft (beste Korrelation, 0 bis bis_s)."""
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    bester = None
+    for k in range(int(round(bis_s / takt)) + 1):
+        x = a[:len(a) - k] if k else a
+        y = b[k:]
+        m = np.isfinite(x) & np.isfinite(y)
+        if m.sum() < 20 or np.std(x[m]) < 1e-6 or np.std(y[m]) < 1e-6:
+            continue
+        c = float(np.corrcoef(x[m], y[m])[0, 1])
+        if bester is None or c > bester[1]:
+            bester = (round(k * takt, 2), c)
+    return None if bester is None else {'s': bester[0], 'korrelation': bester[1]}
+
+
+def glied_vergleich(oben, unten):
+    """Vorzeichen eines Glieds gegen das nächste, wo das obere dreht."""
+    m = np.isfinite(oben) & np.isfinite(unten) & (np.abs(oben) >= W_KLEIN)
+    n = int(m.sum())
+    if not n:
+        return {'proben': 0}
+    gleich = (np.sign(unten[m]) == np.sign(oben[m])) & (np.abs(unten[m]) >= W_KLEIN)
+    null = np.abs(unten[m]) < W_KLEIN
+    v = verzug(oben, unten)
+    return {'proben': n, 'gleich': float(gleich.mean()), 'null': float(null.mean()),
+            'gegen': max(0.0, float(1.0 - gleich.mean() - null.mean())),
+            'verzug_s': v['s'] if v else None}
+
+
+def rad_drehrate(links_reg, rechts_reg):
+    """Drehrate von Amadeus (rad/s, + links) aus Motordrehzahlen im Bezug des
+    Registers (rechts gespiegelt, invert_right)."""
+    umrechnung = 2 * math.pi * RAD_RADIUS_M / 60.0 / GETRIEBE
+    return (-np.asarray(rechts_reg) - np.asarray(links_reg)) * umrechnung / RAD_ABSTAND_M
+
+
+def encoder_drehzahl(t_q, zaehler_u32, zeiten, je_umdrehung, spanne=IST_SPANNE_S):
+    """Motordrehzahl (U/min, Zählrichtung) aus der Encoderstellung, über ``spanne``."""
+    aus = np.full(len(zeiten), np.nan)
+    gut = [(t, z) for t, z in zip(t_q, zaehler_u32) if z is not None]
+    if len(gut) < 3 or not je_umdrehung:
+        return aus
+    gut.sort(key=lambda x: x[0])
+    t_arr = np.array([t for t, _ in gut])
+    summe, vorher, fort = 0, None, []
+    for _, z in gut:
+        if vorher is not None:
+            schritt = (z - vorher) & 0xFFFFFFFF
+            if schritt >= 2 ** 31:
+                schritt -= 2 ** 32
+            summe += schritt
+        vorher = z
+        fort.append(summe)
+    fort = np.array(fort, dtype=float)
+    zeiten = np.asarray(zeiten, dtype=float)
+    innen = (zeiten - spanne >= t_arr[0]) & (zeiten <= t_arr[-1])
+    jetzt = np.interp(zeiten[innen], t_arr, fort)
+    vorhin = np.interp(zeiten[innen] - spanne, t_arr, fort)
+    aus[innen] = (jetzt - vorhin) / spanne * 60.0 / je_umdrehung
+    return aus
+
+
+def _erstes_erreichen(zeiten, w, ab, richtung, schwelle=WECHSEL_W, bis_s=WECHSEL_BIS_S):
+    """Sekunden ab ``ab``, bis ``w`` in ``richtung`` mindestens ``schwelle`` erreicht."""
+    m = (zeiten >= ab) & (zeiten <= ab + bis_s) & np.isfinite(w) & (richtung * w >= schwelle)
+    return float(zeiten[m][0] - ab) if m.any() else None
+
+
+def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende):
+    """Auswertung 3 einer Fahrt. ``kette``: {Thema: (t, v, w)}; ``basis``: dict
+    mit Listen ``t``, ``cmd_w``, ``soll_l``, ``soll_r``, ``enc_l``, ``enc_r``,
+    ``aus``, ``ok`` und ``je_umdrehung``; ``voraus``: (t, x, y) des Zielpunkts
+    im Rahmen von Amadeus. Alle Zeiten im Bezug der Zeitstempel."""
+    zeiten = np.arange(start, ende, KETTE_TAKT_S)
+    if len(zeiten) < 20 or not any(len(kette.get(k, ((),))[0]) for k in KETTE):
+        return None
+    w = {}
+    for thema in KETTE:
+        t_q, v_q, w_q = kette.get(thema, ([], [], []))
+        w[thema] = halten(t_q, w_q, zeiten, BEFEHL_ALTER_S)
+    t_raw, v_raw_q, _ = kette.get(KETTE[0], ([], [], []))
+    v_raw = halten(t_raw, v_raw_q, zeiten, BEFEHL_ALTER_S)
+    w_odom = (np.interp(zeiten, odom_t, odom_w, left=np.nan, right=np.nan)
+              if len(odom_t) > 1 else np.full(len(zeiten), np.nan))
+    lagen = tf.lage(KARTE, BASIS, zeiten)
+    gier = lagen[:, 2].copy()
+    ok_lage = np.isfinite(gier)
+    w_lage = np.full(len(zeiten), np.nan)
+    v_lage = np.full(len(zeiten), np.nan)
+    if ok_lage.sum() > 5:
+        zl = zeiten[ok_lage]
+        w_lage[ok_lage] = np.gradient(np.unwrap(gier[ok_lage]), zl)
+        v_lage[ok_lage] = np.hypot(np.gradient(lagen[ok_lage, 0], zl),
+                                   np.gradient(lagen[ok_lage, 1], zl))
+    peil = np.full(len(zeiten), np.nan)
+    peil_m = np.full(len(zeiten), np.nan)
+    if voraus:
+        vt = np.array([v[0] for v in voraus])
+        va = np.array([math.atan2(v[2], v[1]) for v in voraus])
+        peil = halten(vt, va, zeiten, 0.15)
+        peil_m = halten(vt, [math.hypot(v[1], v[2]) for v in voraus], zeiten, 0.15)
+    # Am Ende dreht RPP auf die Zielrichtung (Zielpunkt näher als goal_dist_tol)
+    am_ziel = np.isfinite(peil_m) & (peil_m < RPP_ZIEL_NAH_M)
+    # Basis: Befehl, Soll und Ist je Rad
+    bt = basis.get('t', [])
+    w_basis = halten(bt, basis.get('cmd_w', []), zeiten, BASIS_ALTER_S)
+    soll_l = halten(bt, basis.get('soll_l', []), zeiten, BASIS_ALTER_S)
+    soll_r = halten(bt, basis.get('soll_r', []), zeiten, BASIS_ALTER_S)
+    je_u = basis.get('je_umdrehung')
+    ist_l = encoder_drehzahl(bt, basis.get('enc_l', []), zeiten, je_u)
+    ist_r = encoder_drehzahl(bt, basis.get('enc_r', []), zeiten, je_u)
+    w_soll = rad_drehrate(soll_l, soll_r)
+    w_ist = rad_drehrate(ist_l, ist_r)
+    aus = halten(bt, [1.0 if a else 0.0 for a in basis.get('aus', [])], zeiten, BASIS_ALTER_S)
+    krank = halten(bt, [0.0 if o in (True, None) else 1.0 for o in basis.get('ok', [])],
+                   zeiten, BASIS_ALTER_S)
+    raw = w[KETTE[0]]
+    # 1) Regler gegen Zielpunkt
+    seitlich = (np.isfinite(peil) & (np.abs(peil) > DREH_SCHWELLE_RAD) & np.isfinite(raw)
+                & ~am_ziel)
+    geklemmt = (np.isfinite(w_odom) & (np.abs(np.abs(raw - w_odom) - KLEMME_RAD) <= KLEMME_TOL)
+                & (np.abs(raw) < RPP_DREH_RAD - 0.005))
+    regler = {'proben': int(seitlich.sum()),
+              'am_ziel_s': float((am_ziel & np.isfinite(raw)).sum() * KETTE_TAKT_S)}
+    if seitlich.any():
+        hin = (np.sign(raw[seitlich]) == np.sign(peil[seitlich])) & (np.abs(raw[seitlich]) >= W_KLEIN)
+        null = np.abs(raw[seitlich]) < W_KLEIN
+        weg = ~hin & ~null
+        regler.update({
+            'hin': float(hin.mean()), 'weg': float(weg.mean()), 'null': float(null.mean()),
+            'geklemmt': float(geklemmt[seitlich].mean()),
+            'weg_geklemmt': (float(geklemmt[seitlich][weg].mean()) if weg.any() else None),
+            'voll': float(np.mean(np.abs(np.abs(raw[seitlich]) - RPP_DREH_RAD) <= 0.005)),
+            'v_median': float(np.nanmedian(np.abs(v_raw[seitlich])))})
+    # 2) Glieder der Kette
+    glieder = []
+    folge = [(KETTE_NAMEN[t], w[t]) for t in KETTE] + [('Basis', w_basis), ('Sollwert der Räder', w_soll)]
+    for (name_o, oben), (name_u, unten) in zip(folge, folge[1:]):
+        glieder.append({'von': name_o, 'nach': name_u, **glied_vergleich(oben, unten)})
+    glieder.append({'von': 'Sollwert der Räder', 'nach': 'Ist der Räder (Encoder)',
+                    **glied_vergleich(w_soll, w_ist)})
+    glieder.append({'von': 'Ist der Räder (Encoder)', 'nach': 'Lage',
+                    **glied_vergleich(w_ist, w_lage)})
+    glieder.append({'von': 'Regler', 'nach': 'Lage', **glied_vergleich(raw, w_lage)})
+    # 3) je Rad Soll gegen Ist
+    raeder = {}
+    for name, soll, ist in (('links', soll_l, ist_l), ('rechts', soll_r, ist_r)):
+        m = np.isfinite(soll) & np.isfinite(ist) & (np.abs(soll) >= SOLL_MIN_RPM)
+        if m.sum() < 5:
+            raeder[name] = {'proben': int(m.sum())}
+            continue
+        q = ist[m] / soll[m]
+        v = verzug(soll, ist)
+        raeder[name] = {'proben': int(m.sum()), 'gleich': float(np.mean(q >= 0.2)),
+                        'gegen': float(np.mean(q <= -0.2)), 'steht': float(np.mean(np.abs(q) < 0.2)),
+                        'verhaeltnis_median': float(np.median(q)),
+                        'verzug_s': v['s'] if v else None}
+    # 4) Wechsel der Drehrichtung im Regler und wie lange jedes Glied braucht
+    wechsel = []
+    letztes = 0
+    for k, x in enumerate(raw):
+        if not np.isfinite(x) or abs(x) < WECHSEL_W:
+            continue
+        s = 1 if x > 0 else -1
+        if letztes and s != letztes:
+            t0 = float(zeiten[k])
+            wechsel.append({'t': t0, 'richtung': s, **{
+                name: _erstes_erreichen(zeiten, reihe, t0, s)
+                for name, reihe in (('cmd_vel', w[KETTE[-1]]), ('soll', w_soll), ('ist', w_ist),
+                                    ('lage', w_lage))}})
+        letztes = s
+    def zusammen(name):
+        werte = [x[name] for x in wechsel if x[name] is not None]
+        return {'median_s': float(np.median(werte)) if werte else None,
+                'max_s': float(max(werte)) if werte else None,
+                'nie': sum(1 for x in wechsel if x[name] is None)}
+    wechsel_zus = {'anzahl': len(wechsel), **{n: zusammen(n) for n in ('cmd_vel', 'soll', 'ist', 'lage')}}
+    # 5) Drehen vom Zielpunkt weg: welches Glied dreht zuerst falsch?
+    stelle = np.isfinite(w_lage) & (np.abs(w_lage) >= DREHEN_W) & (v_lage < DREHEN_V)
+    falsch = stelle & np.isfinite(peil) & (np.abs(peil) > DREH_SCHWELLE_RAD) \
+        & (np.sign(w_lage) != np.sign(peil)) & ~am_ziel
+    klassen = {}
+    pruef = [('Regler', raw), ('Fahrtor', w[KETTE[1]]), ('Glätter', w[KETTE[2]]),
+             ('Kollisionsmonitor', w[KETTE[3]]), ('Basis', w_basis),
+             ('Sollwert der Räder', w_soll), ('Ist der Räder', w_ist)]
+    zuordnung = np.array([''] * len(zeiten), dtype=object)
+    for k in np.flatnonzero(falsch):
+        richtung = np.sign(peil[k])
+        klasse = 'keines (nur die Lage)'
+        for name, reihe in pruef:
+            x = reihe[k]
+            if not np.isfinite(x):
+                klasse = f'{name}: ohne Daten'
+                break
+            if not (np.sign(x) == richtung and abs(x) >= W_KLEIN):
+                klasse = name
+                if name == 'Regler' and geklemmt[k]:
+                    klasse = 'Regler, durch die Beschleunigungsgrenze gegen /odom'
+                break
+        zuordnung[k] = klasse
+        klassen[klasse] = klassen.get(klasse, 0.0) + KETTE_TAKT_S
+    # 6) Drehphasen auf der Stelle mit den Befehlen
+    phasen = []
+    k = 0
+    while k < len(stelle) and len(phasen) < 12:
+        if not stelle[k]:
+            k += 1
+            continue
+        j = k
+        while j < len(stelle) and stelle[j]:
+            j += 1
+        if zeiten[j - 1] - zeiten[k] >= 0.5:
+            sl = slice(k, j)
+            meist = [z for z in zuordnung[sl] if z]
+            phasen.append({
+                'dauer_s': float(zeiten[j - 1] - zeiten[k]),
+                'drehung_grad': float(np.degrees(np.nansum(w_lage[sl]) * KETTE_TAKT_S)),
+                'peil_anfang_grad': (float(np.degrees(peil[k])) if np.isfinite(peil[k]) else None),
+                'regler': _median(raw[sl]), 'cmd_vel': _median(w[KETTE[-1]][sl]),
+                'soll_raeder': _median(w_soll[sl]), 'ist_raeder': _median(w_ist[sl]),
+                'odom': _median(w_odom[sl]),
+                'geklemmt': float(np.mean(geklemmt[sl])),
+                'falsch_zuerst': (max(set(meist), key=meist.count) if meist else None)})
+        k = j
+    dauer = float(len(zeiten) * KETTE_TAKT_S)
+    return {
+        'regler': regler, 'glieder': glieder, 'raeder': raeder, 'wechsel': wechsel_zus,
+        'falsch_s': float(falsch.sum() * KETTE_TAKT_S),
+        'seitlich_stelle_s': float((stelle & np.isfinite(peil) & ~am_ziel
+                                    & (np.abs(peil) > DREH_SCHWELLE_RAD)).sum() * KETTE_TAKT_S),
+        'falsch_klassen': klassen, 'phasen': phasen,
+        'basis': {'proben': len(bt), 'aus_s': float(np.nansum(aus) * KETTE_TAKT_S),
+                  'krank_s': float(np.nansum(krank) * KETTE_TAKT_S), 'dauer_s': dauer,
+                  'je_umdrehung': je_u},
+        'ohne_befehl_s': {KETTE_NAMEN[t]: float(np.isnan(w[t]).sum() * KETTE_TAKT_S) for t in KETTE},
+    }
+
+
+def _median(reihe):
+    reihe = np.asarray(reihe, dtype=float)
+    reihe = reihe[np.isfinite(reihe)]
+    return float(np.median(reihe)) if len(reihe) else None
+
+
+def _rad_s(wert) -> str:
+    return '–' if wert is None else f"{wert:+.2f}".replace('.', ',')
+
+
+def kette_zeilen(k) -> list:
+    if not k:
+        return ['  Befehlskette: keine Fahrbefehle aufgezeichnet']
+    z = ['  Befehlskette (Auswertung 3, je 0,05 s; Drehrate + links):']
+    r = k['regler']
+    if r.get('proben'):
+        z.append(f"    Regler (RPP, /cmd_vel_nav_raw) bei Zielpunkt über 20° seitlich ({r['proben']} "
+                 f"Proben): dreht zum Zielpunkt {prozent(r['hin'], 1)}, davon weg "
+                 f"{prozent(r['weg'], 1)}, kein Drehbefehl {prozent(r['null'], 1)}; volle "
+                 f"Drehrate 0,2 rad/s {prozent(r['voll'], 1)}; durch die Beschleunigungsgrenze "
+                 f"gegen /odom begrenzt {prozent(r['geklemmt'], 1)}"
+                 + (f" (unter „davon weg“: {prozent(r['weg_geklemmt'], 1)})"
+                    if r.get('weg_geklemmt') is not None else '')
+                 + f"; vorwärts dabei Median {komma(r['v_median'], 3)} m/s; nicht gezählt: "
+                 f"Zielpunkt näher als 0,25 m (RPP dreht dann auf die Zielrichtung) "
+                 f"{komma(r['am_ziel_s'], 1)} s")
+    else:
+        z.append('    Regler: kein Zielpunkt über 20° seitlich')
+    teile = []
+    for g in k['glieder']:
+        if not g.get('proben'):
+            teile.append(f"{g['von']} -> {g['nach']}: –")
+            continue
+        teile.append(f"{g['von']} -> {g['nach']}: gleich {prozent(g['gleich'], 1)}, null "
+                     f"{prozent(g['null'], 1)}, gegen {prozent(g['gegen'], 1)}, Verzug "
+                     f"{komma(g['verzug_s'], 2)} s")
+    z.append('    Kette (Vorzeichen des Drehbefehls, wo das obere Glied dreht):')
+    z.extend(f'      {t}' for t in teile)
+    o = k['ohne_befehl_s']
+    z.append('    Ohne Befehl (älter als 0,3 s): ' + ', '.join(f"{n} {komma(s, 1)} s" for n, s in o.items()))
+    for name, rad in k['raeder'].items():
+        if rad.get('proben', 0) < 5:
+            z.append(f"    Rad {name}: zu wenig Proben mit Sollwert")
+            continue
+        z.append(f"    Rad {name} (Soll ab 3 U/min, Ist aus dem Encoder, {rad['proben']} Proben): "
+                 f"gleiche Richtung {prozent(rad['gleich'], 1)}, Gegenrichtung "
+                 f"{prozent(rad['gegen'], 1)}, steht {prozent(rad['steht'], 1)}; Ist/Soll Median "
+                 f"{komma(rad['verhaeltnis_median'])}; Verzug {komma(rad['verzug_s'], 2)} s")
+    w = k['wechsel']
+    if w['anzahl']:
+        def t(x):
+            return (f"Median {komma(x['median_s'], 2)} s, längste {komma(x['max_s'], 2)} s"
+                    + (f", nie (5 s) {x['nie']}" if x['nie'] else ''))
+        z.append(f"    Wechsel der Drehrichtung im Regler: {w['anzahl']}; bis /cmd_vel {t(w['cmd_vel'])}; "
+                 f"bis Sollwert der Räder {t(w['soll'])}; bis Ist der Räder {t(w['ist'])}; bis zur "
+                 f"Lage {t(w['lage'])}")
+    else:
+        z.append('    Wechsel der Drehrichtung im Regler: keiner')
+    z.append(f"    Drehen auf der Stelle vom Zielpunkt weg (Zielpunkt über 20° seitlich, "
+             f"weiter als 0,25 m): "
+             f"{komma(k['falsch_s'], 1)} s von {komma(k['seitlich_stelle_s'], 1)} s")
+    if k['falsch_klassen']:
+        z.append('    erstes Glied, das dabei nicht zum Zielpunkt dreht: ' + ', '.join(
+            f"{n} {komma(s, 1)} s" for n, s in sorted(k['falsch_klassen'].items(),
+                                                     key=lambda kv: -kv[1])))
+    for i, p in enumerate(k['phasen'], 1):
+        z.append(f"    Phase {i}: {komma(p['dauer_s'], 1)} s, {komma(p['drehung_grad'], 0)}°; Zielpunkt "
+                 f"zu Beginn {komma(p['peil_anfang_grad'], 0)}°; Median rad/s: Regler "
+                 f"{_rad_s(p['regler'])}, /cmd_vel {_rad_s(p['cmd_vel'])}, Soll Räder "
+                 f"{_rad_s(p['soll_raeder'])}, Ist Räder {_rad_s(p['ist_raeder'])}, /odom "
+                 f"{_rad_s(p['odom'])}; begrenzt {prozent(p['geklemmt'], 1)}; zuerst falsch: "
+                 f"{p['falsch_zuerst'] or '–'}")
+    b = k['basis']
+    z.append(f"    Basis: {b['proben']} Zustände, Watchdog (timed_out) {komma(b['aus_s'], 1)} s, "
+             f"Radsensoren nicht gesund {komma(b['krank_s'], 1)} s von {komma(b['dauer_s'], 0)} s; "
+             f"Encoder je Umdrehung {komma(b['je_umdrehung'], 0)}")
+    return z
+
+
 def weg_form(xy, kosten=None):
     """Form eines Wegs, nur relativ: Länge, Luftlinie, Knicke (Richtungsänderung
     auf 0,2 m), Umkehren, und – mit einem Kostenkartenbild zur Planzeit – der
@@ -1100,6 +1478,8 @@ def bericht_text(e: dict) -> str:
                      f"Lokalisierung sprang in den 2 s davor: {u['nach_sprung']}")
         z.append(weg_zeile(f.get('weg_form')))
         z.extend(bahn_zeilen(f.get('bahn')))
+        if any(a['nachrichten'].get(t) for t in KETTE):
+            z.extend(kette_zeilen(f.get('kette')))
         L = f['lokalisierung']
         z.append(f"  Lokalisierung (map->odom): Korrekturen {L['korrekturen']}, Sprünge über 2 cm "
                  f"oder 1° {L['spruenge']}, größter {komma(L['max_m'] * 100, 1)} cm / "
@@ -1187,6 +1567,10 @@ def auswerten(pfad: Path) -> dict:
     karte = None
     versatz_baum, versatz_lage = [], []
     lok = {'t': [], 'x': [], 'y': [], 'g': []}
+    kette_roh = {thema: ([], [], []) for thema in KETTE}
+    basis_roh = {k: [] for k in ('t', 'cmd_w', 'soll_l', 'soll_r', 'enc_l', 'enc_r', 'aus', 'ok')}
+    basis_roh['je_umdrehung'] = None
+    basis_fehler = 0
     t_erst, t_letzt = math.inf, -math.inf
     erster_teil = [t for t in THEMEN if t not in ('/scan_normiert', '/global_costmap/costmap')]
     for thema, m, t in _leser(pfad, erster_teil):
@@ -1232,6 +1616,36 @@ def auswerten(pfad: Path) -> dict:
             amcl.append((t, math.sqrt(max(c[0], 0) + max(c[7], 0)), math.sqrt(max(c[35], 0))))
         elif thema == '/lookahead_point':
             voraus.append((t, m.point.x, m.point.y, m.header.frame_id))
+        elif thema in kette_roh:
+            for liste, wert in zip(kette_roh[thema], (t, m.linear.x, m.angular.z)):
+                liste.append(wert)
+        elif thema == BASIS_ZUSTAND:
+            try:
+                d = json.loads(m.data)
+            except ValueError:
+                basis_fehler += 1
+                continue
+
+            def zahl(schluessel):
+                wert = d.get(schluessel)
+                return (float(wert) if isinstance(wert, (int, float)) and not isinstance(wert, bool)
+                        else math.nan)
+
+            def zaehlerstand(schluessel):
+                wert = d.get(schluessel)
+                return (wert & 0xFFFFFFFF if isinstance(wert, int) and not isinstance(wert, bool)
+                        else None)
+            basis_roh['t'].append(t)
+            basis_roh['cmd_w'].append(zahl('cmd_w_radps'))
+            basis_roh['soll_l'].append(zahl('motor_rpm_left'))
+            basis_roh['soll_r'].append(zahl('motor_rpm_right'))
+            basis_roh['enc_l'].append(zaehlerstand('encoder_position_left_u32'))
+            basis_roh['enc_r'].append(zaehlerstand('encoder_position_right_u32'))
+            basis_roh['aus'].append(d.get('timed_out') is True)
+            basis_roh['ok'].append(d.get('encoder_feedback_ok'))
+            je_u = zahl('encoder_counts_per_motor_revolution')
+            if math.isfinite(je_u) and je_u > 0:
+                basis_roh['je_umdrehung'] = je_u
     tf.fertig()
     vb = float(np.median(versatz_baum)) if versatz_baum else 0.0
     vl = float(np.median(versatz_lage)) if versatz_lage else 0.0
@@ -1240,6 +1654,8 @@ def auswerten(pfad: Path) -> dict:
     baum = [(t + vb - vl, k, a, b) for t, k, a, b in baum]
     plaene = [(t - vl, xy) for t, xy in plaene]
     rosout_s = [(t - vl, s, n, x) for t, s, n, x in rosout]
+    kette_s = {thema: ([t - vl for t in tt], vv, ww) for thema, (tt, vv, ww) in kette_roh.items()}
+    basis_s = dict(basis_roh, t=[t - vl for t in basis_roh['t']])
     order = np.argsort(odom_t)
     odom_t = np.asarray(odom_t)[order]
     odom_v = np.asarray(odom_v)[order]
@@ -1441,6 +1857,9 @@ def auswerten(pfad: Path) -> dict:
             tf, [(t, xy, g) for (t, xy), g in zip(plaene, plan_gier) if t <= e],
             odom_t, odom_w,
             [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e)
+        f['kette'] = befehlskette(
+            kette_s, basis_s, odom_t, odom_w, tf,
+            [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e)
 
     passung_gesamt = passung_je_zustand(pass_werte, zustaende)
 
@@ -1479,7 +1898,7 @@ def auswerten(pfad: Path) -> dict:
         for k in ('start', 'ende', 'ende_s'):
             f.pop(k, None)
     return {
-        'werkzeug': 'raumfahrt_messung 2',
+        'werkzeug': 'raumfahrt_messung 3',
         'aufzeichnung': {'name': pfad.name, 'dauer_s': max(0.0, t_letzt - t_erst),
                          'nachrichten': zaehler, 'versatz_baum_s': vb,
                          'versatz_lage_s': vl},
@@ -1491,6 +1910,7 @@ def auswerten(pfad: Path) -> dict:
                   'gier_grad': float(np.degrees(np.median([b for _, b in amcl_f])))}
                  if amcl_f else None),
         'warnungen': warnungen,
+        'basis_json_fehler': basis_fehler,
     }
 
 
@@ -1551,7 +1971,7 @@ def aufzeichnen(ausgabe: Path, hoechstens_s: float, solange_pid=None) -> dict:
     /navigate_to_pose – beides hieße mit Antrieb NICHT BEREIT. Dieser Knoten
     heißt KNOTEN_NAME (in raumfahrt_pruefen.BEOBACHTER), abonniert nur
     THEMEN, sendet nichts (kein /rosout, keine Parameterdienste) und endet
-    selbst. Keine Fahrbefehle (/cmd_vel*) und keine Action-Themen.
+    selbst. Keine Action-Themen; die Fahrbefehle (/cmd_vel*) nur mitlesend.
     """
     if ausgabe.exists():
         raise SystemExit(f'{ausgabe} gibt es schon – nichts überschreiben.')
@@ -1627,7 +2047,9 @@ def aufzeichnen(ausgabe: Path, hoechstens_s: float, solange_pid=None) -> dict:
             gemeldet['ja'] = True
             ohne = [t for t in THEMEN if knoten.count_publishers(t) == 0]
             print(f'Nach 10 s: {len(THEMEN) - len(ohne)} von {len(THEMEN)} Themen mit Sender'
-                  + (f"; ohne Sender: {', '.join(ohne)}" if ohne else ''), flush=True)
+                  + (f"; ohne Sender: {', '.join(ohne)}" if ohne else '')
+                  + (f" (erst bei einer Fahrt: {', '.join(t for t in ohne if t in ERST_BEI_FAHRT)})"
+                     if any(t in ERST_BEI_FAHRT for t in ohne) else ''), flush=True)
 
     try:
         info['grund'] = warten_bis_stopp(

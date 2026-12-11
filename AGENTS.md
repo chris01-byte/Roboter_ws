@@ -54,7 +54,8 @@ rechts herum drehte, auch wenn Nav2 es wollte. Der Verdacht, der Servo
 wechsle die Richtung nicht, solange er läuft, ist mit der Antriebsprobe am
 aufgebockten Amadeus widerlegt (K-6h, 11.12.2026). Ein Wechsel mit der Rampe
 des Glätters braucht am Rad aber 1,25–3 s. Die Ursache des Drehens ist offen;
-als Nächstes wird die Befehlskette während einer Raumfahrt gemessen.
+als Nächstes wird die Befehlskette während einer Raumfahrt gemessen
+(Auftrag K-6i, Aufzeichner und Auswertung 3 in `raumfahrt_messung.py`).
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

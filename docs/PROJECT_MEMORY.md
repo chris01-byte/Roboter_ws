@@ -3091,3 +3091,17 @@ entschied die Frage. Das vorab festgelegte Urteil verhinderte jedes Deuten,
 auch beim dritten Durchgang, den Christopher über den Auftrag hinaus
 wollte.
 
+**Nachtrag 11.12.2026 – K-6i vorbereitet (Befehlskette):** Christopher: „ja
+bereite die messfahrt vor“. Der Aufzeichner liest jetzt auch die
+Fahrbefehle jedes Glieds und den Zustand von `base_hardware` mit, alles
+„best effort“. Die Auswertung vergleicht die Kette Glied für Glied. Lehren
+aus dem Bau: (1) Ein Messwerkzeug darf `/cmd_vel*` mitlesen, wenn es als
+mitlesend erkannt wird. Das war in `raumfahrt_pruefen.py` seit K-6f so,
+fehlte aber in `raumauftrag.py`; zwei Werkzeuge mit eigener Liste
+mitlesender Knoten müssen beide nachgezogen werden. (2) RPP dreht am Ende
+auf die Zielrichtung, sobald der Zielpunkt näher als `goal_dist_tol`
+(0,25 m) liegt. Wer dann misst, ob der Regler zum Zielpunkt hin dreht,
+findet scheinbar „falsches“ Drehen. In der Simulation mit folgendem Antrieb
+fiel das erst durch die Befehlskette auf; die Kennzahl aus Auswertung 2
+(„dreht zum Zielpunkt hin“) enthält diese Proben noch.
+

@@ -3,6 +3,7 @@
 Reine Rechnung ohne ROS; der Durchlauf mit einer gebauten Aufzeichnung läuft
 nur, wenn rosbag2_py und die Nachrichtentypen vorhanden sind.
 """
+import json
 import math
 import os
 from pathlib import Path
@@ -447,14 +448,173 @@ class WartenTest(unittest.TestCase):
             rm.aufzeichnen(tmp / 'd', 1, solange_pid=tot.pid)
         self.assertFalse((tmp / 'd').exists())
 
-    def test_themen_ohne_fahrbefehle_und_aktionen(self):
-        """raumfahrt_pruefen.py: Empfänger von /cmd_vel* und Kunden einer Aktion."""
+    def test_themen_ohne_aktionen_fahrbefehle_nur_mitlesend(self):
+        """raumfahrt_pruefen.py/raumauftrag.py: Kunden einer Aktion sind fremd;
+        Empfänger von /cmd_vel* nur als mitlesender Knoten (seit K-6i)."""
         for t in rm.THEMEN:
-            self.assertFalse(t.startswith('/cmd_vel'), t)
             self.assertNotIn('/_action/', t)
+            if t.startswith('/cmd_vel'):
+                self.assertIn(t, rm.KETTE)
         self.assertEqual(set(rm.THEMEN), set(rm.QOS))
+        # die neuen Abos nie „verlässlich“: Sie dürfen keinen Sender bremsen
+        for t in rm.KETTE + (rm.BASIS_ZUSTAND,):
+            self.assertFalse(rm.QOS[t][0], t)
+        self.assertEqual(rm.KETTE, ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed',
+                                    '/cmd_vel'))
         import raumfahrt_pruefen as rp
+        import raumauftrag as ra
         self.assertTrue(rp.ist_beobachter(rm.KNOTEN_NAME))
+        self.assertTrue(ra.ist_beobachter(rm.KNOTEN_NAME))
+
+
+# --- Befehlskette (Auswertung 3, K-6i) ---------------------------------------
+
+class _LageAusGier:
+    """Ersatz für TfBaum: Amadeus steht, dreht nur mit gier(t)."""
+
+    def __init__(self, gier):
+        self.gier = gier
+
+    def lage(self, eltern, kind, zeiten):
+        return np.array([[0.0, 0.0, self.gier(t)] for t in zeiten])
+
+
+def _kette_bauen(dauer=10.0, takt=0.05, regler=None, ab_glaetter=None, monitor=None,
+                 ist_rad=None, peil=None, odom_w=None):
+    """Bausteine für befehlskette(): Funktionen der Zeit für den Drehbefehl des
+    Reglers, ein Glätter als 0,1 s Verzug, der Kollisionsmonitor (Faktor),
+    die wirkliche Drehrate aus dem Ist der Räder und der Zielpunkt (rad)."""
+    zeiten = np.arange(0.0, dauer, takt)
+    regler = regler or (lambda t: 0.2)
+    ab_glaetter = ab_glaetter or (lambda t: regler(max(0.0, t - 0.1)))
+    monitor = monitor or (lambda t: 1.0)
+    ist_rad = ist_rad or ab_glaetter
+    kette = {}
+    for thema, f in (('/cmd_vel_nav_raw', regler), ('/cmd_vel_nav', regler),
+                     ('/cmd_vel_smoothed', ab_glaetter),
+                     ('/cmd_vel', lambda t: ab_glaetter(t) * monitor(t))):
+        kette[thema] = (list(zeiten), [0.0] * len(zeiten), [f(t) for t in zeiten])
+    umfang, b = 2 * math.pi * 0.0624, 0.3845
+    basis = {k: [] for k in ('t', 'cmd_w', 'soll_l', 'soll_r', 'enc_l', 'enc_r', 'aus', 'ok')}
+    basis['je_umdrehung'] = 1000.0
+    zaehl = [0.0, 0.0]
+    tb = np.arange(0.0, dauer, 0.02)
+    for t in tb:
+        w_cmd = ab_glaetter(t) * monitor(t)
+        w_ist = ist_rad(t)
+        soll = (-w_cmd * b / 2 / umfang * 600, -(w_cmd * b / 2) / umfang * 600)
+        ist = (-w_ist * b / 2 / umfang * 600, -(w_ist * b / 2) / umfang * 600)
+        zaehl[0] += ist[0] * 0.02 / 60 * 1000
+        zaehl[1] += ist[1] * 0.02 / 60 * 1000
+        for k, wert in (('t', t), ('cmd_w', w_cmd), ('soll_l', soll[0]), ('soll_r', soll[1]),
+                        ('enc_l', int(round(zaehl[0])) & 0xFFFFFFFF),
+                        ('enc_r', int(round(zaehl[1])) & 0xFFFFFFFF), ('aus', False), ('ok', True)):
+            basis[k].append(wert)
+    # Lage aus dem Ist der Räder integrieren
+    feine = np.arange(0.0, dauer + 0.01, 0.01)
+    gier_reihe = np.cumsum([ist_rad(t) * 0.01 for t in feine])
+
+    def gier(t):
+        return float(np.interp(t, feine, gier_reihe))
+    odom_w = odom_w or ist_rad
+    odom_t = list(np.arange(0.0, dauer, 0.02))
+    peil = peil or (lambda t: 1.0)
+    voraus = [(t, math.cos(peil(t)), math.sin(peil(t))) for t in zeiten]
+    return dict(kette=kette, basis=basis, odom_t=np.array(odom_t),
+                odom_w=np.array([odom_w(t) for t in odom_t]), tf=_LageAusGier(gier),
+                voraus=voraus, start=0.5, ende=dauer - 0.1)
+
+
+class BefehlsketteTest(unittest.TestCase):
+    def test_alles_folgt(self):
+        k = rm.befehlskette(**_kette_bauen())
+        self.assertEqual(k['regler']['hin'], 1.0)
+        self.assertEqual(k['falsch_s'], 0.0)
+        glieder = {(g['von'], g['nach']): g for g in k['glieder']}
+        self.assertEqual(glieder[('Regler', 'Fahrtor')]['gleich'], 1.0)
+        self.assertEqual(glieder[('Sollwert der Räder', 'Ist der Räder (Encoder)')]['gleich'], 1.0)
+        self.assertAlmostEqual(glieder[('Fahrtor', 'Glätter')]['verzug_s'] or 0.0, 0.0, delta=0.15)
+        for rad in ('links', 'rechts'):
+            self.assertGreater(k['raeder'][rad]['gleich'], 0.95)
+        self.assertIn('Befehlskette (Auswertung 3', '\n'.join(rm.kette_zeilen(k)))
+
+    def test_raeder_laufen_in_alter_richtung(self):
+        """Regler und Kette wollen ab 3 s rechts, die Räder drehen weiter links."""
+        k = rm.befehlskette(**_kette_bauen(
+            regler=lambda t: 0.2 if t < 3 else -0.2, peil=lambda t: 1.0 if t < 3 else -1.0,
+            ist_rad=lambda t: 0.2))
+        self.assertGreater(k['falsch_s'], 5.0)
+        haupt = max(k['falsch_klassen'], key=k['falsch_klassen'].get)
+        self.assertEqual(haupt, 'Ist der Räder')
+        self.assertGreater(k['raeder']['links']['gegen'], 0.5)
+        self.assertEqual(k['wechsel']['anzahl'], 1)
+        self.assertEqual(k['wechsel']['ist']['nie'], 1)
+        self.assertLess(k['wechsel']['cmd_vel']['median_s'], 0.3)
+
+    def test_regler_durch_die_beschleunigungsgrenze_gebremst(self):
+        """Zielpunkt rechts, Amadeus dreht links (0,2); RPP darf nur 0,1 unter /odom."""
+        k = rm.befehlskette(**_kette_bauen(
+            regler=lambda t: 0.1, peil=lambda t: -1.0, ist_rad=lambda t: 0.2,
+            odom_w=lambda t: 0.2))
+        self.assertEqual(k['regler']['weg'], 1.0)
+        self.assertEqual(k['regler']['geklemmt'], 1.0)
+        haupt = max(k['falsch_klassen'], key=k['falsch_klassen'].get)
+        self.assertEqual(haupt, 'Regler, durch die Beschleunigungsgrenze gegen /odom')
+
+    def test_kollisionsmonitor_haelt(self):
+        """Zielpunkt rechts, alles bis zum Glätter rechts, der Monitor gibt 0 aus;
+        Amadeus dreht noch links (Nachlauf)."""
+        k = rm.befehlskette(**_kette_bauen(
+            regler=lambda t: -0.2, peil=lambda t: -1.0, monitor=lambda t: 0.0,
+            ist_rad=lambda t: 0.15))
+        haupt = max(k['falsch_klassen'], key=k['falsch_klassen'].get)
+        self.assertEqual(haupt, 'Kollisionsmonitor')
+        glieder = {(g['von'], g['nach']): g for g in k['glieder']}
+        self.assertEqual(glieder[('Glätter', 'Kollisionsmonitor')]['null'], 1.0)
+
+    def test_wechsel_mit_verzug_am_rad(self):
+        """Wie K-6h R: Das Rad braucht 2 s, bis es wechselt."""
+        def ist(t):
+            return 0.2 if t < 5 else max(-0.2, 0.2 - 0.2 * (t - 5))
+        k = rm.befehlskette(**_kette_bauen(
+            regler=lambda t: 0.2 if t < 3 else -0.2, peil=lambda t: 1.0 if t < 3 else -1.0,
+            ist_rad=ist))
+        w = k['wechsel']
+        self.assertEqual(w['anzahl'], 1)
+        # Rad erreicht −0,05 rad/s bei 6,25 s, der Regler wechselte bei 3,0 s;
+        # die Encoder-Drehzahl über 0,2 s läuft etwa 0,1 s hinterher
+        self.assertAlmostEqual(w['ist']['median_s'], 3.35, delta=0.15)
+        self.assertLess(w['soll']['median_s'], 0.3)
+
+    def test_am_ziel_dreht_rpp_auf_die_zielrichtung(self):
+        """Zielpunkt näher als 0,25 m: RPP dreht auf die Zielrichtung, nicht zum
+        Zielpunkt – das zählt weder als „weg“ noch als falsches Drehen."""
+        bausteine = _kette_bauen(regler=lambda t: -0.2, peil=lambda t: 1.0,
+                                 ist_rad=lambda t: -0.2)
+        bausteine['voraus'] = [(t, 0.1 * math.cos(1.0), 0.1 * math.sin(1.0))
+                               for t, _, _ in bausteine['voraus']]
+        k = rm.befehlskette(**bausteine)
+        self.assertEqual(k['regler']['proben'], 0)
+        self.assertGreater(k['regler']['am_ziel_s'], 5.0)
+        self.assertEqual(k['falsch_s'], 0.0)
+
+    def test_ohne_fahrbefehle_keine_kette(self):
+        bausteine = _kette_bauen()
+        bausteine['kette'] = {t: ([], [], []) for t in rm.KETTE}
+        self.assertIsNone(rm.befehlskette(**bausteine))
+        self.assertEqual(rm.kette_zeilen(None),
+                         ['  Befehlskette: keine Fahrbefehle aufgezeichnet'])
+
+    def test_halten_und_encoder(self):
+        z = np.array([0.0, 0.2, 1.0, 2.0])
+        h = rm.halten([0.0, 0.9], [1.0, 2.0], z, 0.3)
+        self.assertEqual(list(h[:3]), [1.0, 1.0, 2.0])
+        self.assertTrue(math.isnan(h[3]))
+        # 1000 Zählwerte je Umdrehung, 600 Zählwerte je s -> 36 U/min, über den Überlauf hinweg
+        t = [i * 0.02 for i in range(100)]
+        zaehl = [(0xFFFFFF00 + int(600 * x)) & 0xFFFFFFFF for x in t]
+        d = rm.encoder_drehzahl(t, zaehl, np.array([1.0, 1.5]), 1000.0)
+        self.assertTrue(np.allclose(d, 36.0, atol=1.0))
 
 
 # --- Durchlauf mit einer gebauten Aufzeichnung -------------------------------
@@ -470,6 +630,7 @@ try:
     from sensor_msgs.msg import LaserScan
     from tf2_msgs.msg import TFMessage
     from geometry_msgs.msg import PoseWithCovarianceStamped
+    from std_msgs.msg import String
     import rosidl_runtime_py  # noqa: F401
     ROS = True
 except ImportError:          # pragma: no cover - ohne ROS nur die Rechnung
@@ -570,6 +731,9 @@ class DurchlaufTest(unittest.TestCase):
                  '/scan_normiert': 'sensor_msgs/msg/LaserScan', '/odom': 'nav_msgs/msg/Odometry',
                  '/amcl_pose': 'geometry_msgs/msg/PoseWithCovarianceStamped',
                  '/cmd_vel_nav_raw': 'geometry_msgs/msg/Twist', '/cmd_vel': 'geometry_msgs/msg/Twist',
+                 '/cmd_vel_nav': 'geometry_msgs/msg/Twist',
+                 '/cmd_vel_smoothed': 'geometry_msgs/msg/Twist',
+                 '/base_hardware/state_json': 'std_msgs/msg/String',
                  '/lookahead_point': 'geometry_msgs/msg/PointStamped',
                  '/rosout': 'rcl_interfaces/msg/Log'}
 
@@ -606,6 +770,7 @@ class DurchlaufTest(unittest.TestCase):
         dazu('/tf_static', st, T0)
         dazu('/map', gitter_msg(karte, T0), T0)
         # Odometrie und TF odom->base_link mit 50 Hz, map->odom mit 10 Hz (+1 s wie AMCL)
+        zaehl = [0.0, 0.0]
         for k in range(0, 1500):
             t = T0 + k * 0.02
             x, y, g = cls.lage_echt(t - T0)
@@ -625,7 +790,22 @@ class DurchlaufTest(unittest.TestCase):
                 tw.angular.z = w
                 tw.linear.x = v
                 dazu('/cmd_vel_nav_raw', tw, t + 0.01)
+                dazu('/cmd_vel_nav', tw, t + 0.011)
+                dazu('/cmd_vel_smoothed', tw, t + 0.0115)
                 dazu('/cmd_vel', tw, t + 0.012)
+            # base_hardware: Sollwert im Bezug des Registers (rechts gespiegelt),
+            # Encoder folgt (1000 Zählwerte je Motorumdrehung)
+            je_u, umfang = 1000.0, 2 * math.pi * 0.0624
+            links = (v - w * 0.3845 / 2) / umfang * 60 * 10
+            rechts = -(v + w * 0.3845 / 2) / umfang * 60 * 10
+            zaehl[0] += links * 0.02 / 60 * je_u
+            zaehl[1] += rechts * 0.02 / 60 * je_u
+            zustand = {'cmd_v_mps': v, 'cmd_w_radps': w, 'motor_rpm_left': links,
+                       'motor_rpm_right': rechts, 'timed_out': False, 'encoder_feedback_ok': True,
+                       'encoder_position_left_u32': int(round(zaehl[0])) & 0xFFFFFFFF,
+                       'encoder_position_right_u32': int(round(zaehl[1])) & 0xFFFFFFFF,
+                       'encoder_counts_per_motor_revolution': je_u}
+            dazu('/base_hardware/state_json', String(data=json.dumps(zustand)), t + 0.013)
         # Scans: 10 Hz, um VERSATZ zu früh gestempelt (Lage der wahren Zeit)
         for k in range(0, 300):
             t_echt = T0 + k * 0.1 + 0.05
@@ -844,8 +1024,9 @@ class AufzeichnerMitRosTest(unittest.TestCase):
     """Echter Aufzeichner in eigener Domäne (RAUMFAHRT_TEST_DOMAENE, nur lokal).
 
     Er liest nur: kein Sender außer /parameter_events, keine Dienste, genau die
-    Themen von THEMEN, kein Abonnent von /cmd_vel; die Karte (dauerhaft
-    gesendet, schon vor seinem Start) kommt an; er endet selbst.
+    Themen von THEMEN; /cmd_vel liest er seit K-6i mit („best effort“, er sendet
+    dort nie); die Karte (dauerhaft gesendet, schon vor seinem Start) kommt
+    an; er endet selbst.
     """
 
     def test_liest_nur_und_schreibt(self):
@@ -892,7 +1073,8 @@ class AufzeichnerMitRosTest(unittest.TestCase):
                     graph = (knoten.get_publisher_names_and_types_by_node(rm.KNOTEN_NAME, '/'),
                              knoten.get_subscriber_names_and_types_by_node(rm.KNOTEN_NAME, '/'),
                              knoten.get_service_names_and_types_by_node(rm.KNOTEN_NAME, '/'),
-                             knoten.count_subscribers('/cmd_vel'))
+                             knoten.get_subscriptions_info_by_topic('/cmd_vel'),
+                             knoten.get_publishers_info_by_topic('/cmd_vel'))
                 time.sleep(0.1)
             ausgabe, _ = kind.communicate(timeout=60)
             knoten.destroy_node()
@@ -903,18 +1085,22 @@ class AufzeichnerMitRosTest(unittest.TestCase):
             rclpy.shutdown(context=ctx)
         self.assertEqual(kind.returncode, 0, ausgabe)
         self.assertIsNotNone(graph, 'Aufzeichner nicht im Graphen gesehen')
-        sender, abos, dienste, cmd_abos = graph
+        sender, abos, dienste, cmd_abos, cmd_sender = graph
         self.assertEqual({n for n, _ in sender} - {'/parameter_events'}, set())
         self.assertEqual({n for n, _ in abos}, set(rm.THEMEN))
         self.assertEqual(dienste, [])
-        self.assertEqual(cmd_abos, 0)
+        eigene = [i for i in cmd_abos if i.node_name == rm.KNOTEN_NAME]
+        self.assertEqual(len(eigene), 1)
+        from rclpy.qos import ReliabilityPolicy as Zuverlaessigkeit
+        self.assertEqual(eigene[0].qos_profile.reliability, Zuverlaessigkeit.BEST_EFFORT)
+        self.assertEqual([i.node_name for i in cmd_sender], ['test_sender_k6f'])
         self.assertIn('Höchstdauer erreicht; metadata da', ausgabe)
         e = rm.auswerten(aus)
         n = e['aufzeichnung']['nachrichten']
         self.assertGreaterEqual(n.get('/map', 0), 1)
         self.assertGreaterEqual(n.get('/scan_normiert', 0), 20)
         self.assertGreaterEqual(n.get('/tf', 0), 20)
-        self.assertNotIn('/cmd_vel', n)
+        self.assertGreaterEqual(n.get('/cmd_vel', 0), 20)
 
 
 if __name__ == '__main__':
