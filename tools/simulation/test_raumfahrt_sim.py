@@ -1612,3 +1612,43 @@ def test_namensraum_ist_pid_1(monkeypatch):
     assert rs.im_eigenen_pid_namensraum()
     monkeypatch.setattr(rs.os, 'getpid', lambda: 4711)
     assert not rs.im_eigenen_pid_namensraum()
+
+
+def _drehen_mit_wechsel(art):
+    """Links drehen, ohne Halt rechts, dann Halt, dann rechts (Analyse K-6g)."""
+    a = rs.Ess23Antrieb(100, richtungswechsel=art)
+    w = [a.schritt((0.0, 0.2), 0.05)[1] for _ in range(40)]
+    w += [a.schritt((0.0, -0.2), 0.05)[1] for _ in range(40)]
+    w += [a.schritt((0.0, 0.0), 0.05)[1] for _ in range(20)]
+    w += [a.schritt((0.0, -0.2), 0.05)[1] for _ in range(40)]
+    return w
+
+
+def test_richtungswechsel_frei_wie_bisher():
+    w = _drehen_mit_wechsel('frei')
+    assert w[30] == pytest.approx(0.2, abs=0.02) and w[70] == pytest.approx(-0.2, abs=0.02)
+
+
+def test_richtungswechsel_betrag_behaelt_richtung_bis_zum_stillstand():
+    w = _drehen_mit_wechsel('betrag')
+    assert w[70] == pytest.approx(0.2, abs=0.02)      # rechts befohlen, dreht links weiter
+    assert w[95] == pytest.approx(0.0, abs=0.01)
+    assert w[130] == pytest.approx(-0.2, abs=0.02)    # nach dem Stillstand richtig
+
+
+def test_richtungswechsel_null_haelt_das_rad_an():
+    w = _drehen_mit_wechsel('null')
+    assert w[70] == pytest.approx(0.0, abs=0.01)
+    assert w[130] == pytest.approx(-0.2, abs=0.02)
+
+
+def test_richtungswechsel_unbekannt():
+    with pytest.raises(ValueError):
+        rs.Ess23Antrieb(100, richtungswechsel='irgendwie')
+
+
+def test_richtungswechsel_im_manifest_aus():
+    """Das Manifest des Auftrags setzt keinen Richtungswechsel (Vorgabe 'frei')."""
+    m = rs.lade_manifest()
+    assert 'richtungswechsel' not in m['welt']['antrieb']
+    assert rs.antrieb_bauen(rs.antrieb_fuer(m)).richtungswechsel == 'frei'

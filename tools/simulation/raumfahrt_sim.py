@@ -109,7 +109,15 @@ BEFEHLSWAECHTER_S = 0.25        # base_hardware cmd_timeout_s
 # und 100 ms (AT-2; Raumfahrt seit 3a58f16).
 ANTRIEB_MODELL = 'ess23_at1b_bremsen_k6c'
 ANFAHRZEITEN_GEMESSEN_MS = (100, 2000)
-ANTRIEB_SCHLUESSEL = ('modell', 'anfahr_ms', 'brems_ms', 'schreibtakt_s', 'laufzeit_s')
+ANTRIEB_SCHLUESSEL = ('modell', 'anfahr_ms', 'brems_ms', 'schreibtakt_s', 'laufzeit_s',
+                      'richtungswechsel')
+# Nur zur Analyse (K-6g, 11.12.2026): Wie nimmt der Servo einen Vorzeichenwechsel
+# des Sollwerts an, solange er läuft? base_hardware gibt einen Startimpuls nur
+# aus dem Stillstand (beide Sollwerte 0) und schreibt danach nur den Sollwert.
+# 'frei' (Vorgabe, bisheriges Modell): sofort; 'betrag': die Richtung bleibt bis
+# zum nächsten Stillstand, nur der Betrag wirkt; 'null': ein Sollwert mit anderem
+# Vorzeichen wirkt wie 0. Gemessen ist keines davon.
+RICHTUNGSWECHSEL = ('frei', 'betrag', 'null')
 STILL_REST_M = 0.005            # Stillstand: ab dann bis zum Fensterende weniger als 5 mm Weg
 NULL_AB = 1e-6                  # Fahrbefehl gilt als null (wie raumauftrag.py)
 ENDZUSTAENDE = ('success', 'failed', 'canceled')
@@ -306,7 +314,7 @@ class Ess23Antrieb:
     def __init__(self, anfahr_ms: float, brems_ms: float = antriebsmodell.BREMSEN_MS,
                  schreibtakt_s: float = antriebsmodell.SCHREIBTAKT_S,
                  laufzeit_s: float = antriebsmodell.LAUFZEIT_S,
-                 radabstand_m: float = RADABSTAND_M):
+                 radabstand_m: float = RADABSTAND_M, richtungswechsel: str = 'frei'):
         if not (0. < float(anfahr_ms) and 0. < float(brems_ms) and 0. < float(schreibtakt_s)
                 and 0. <= float(laufzeit_s) and 0. < float(radabstand_m)):
             raise ValueError('Ess23Antrieb: Rampenzeiten, Schreibtakt und Radabstand > 0, '
@@ -314,6 +322,12 @@ class Ess23Antrieb:
         self.anfahr_ms, self.brems_ms = float(anfahr_ms), float(brems_ms)
         self.schreibtakt_s, self.laufzeit_s = float(schreibtakt_s), float(laufzeit_s)
         self.radabstand_m = float(radabstand_m)
+        if richtungswechsel not in RICHTUNGSWECHSEL:
+            raise ValueError(f'Ess23Antrieb: richtungswechsel {richtungswechsel!r} nicht in '
+                             f'{RICHTUNGSWECHSEL}')
+        self.richtungswechsel = richtungswechsel
+        self.befohlen = [0, 0]        # zuletzt geschriebener Sollwert wie base_hardware
+        self.richtung = [0, 0]        # beim Start aus dem Stillstand übernommene Richtung
         self.t = 0.0                  # Zeit des Modells (Summe der Schritte)
         self.naechster = 0.0          # nächster Schreibzeitpunkt von base_hardware
         self.tempo = [0.0, 0.0]       # U/min am Motor, links/rechts (vorzeichenbehaftet)
@@ -366,6 +380,7 @@ class Ess23Antrieb:
             # Ältere Befehle braucht kein späterer Schreibtakt mehr
             while len(self.befehle) >= 2 and self.befehle[1][0] <= stand + 1e-12:
                 self.befehle.popleft()
+        neu = self._wirksam(neu)
         for i in range(2):
             if neu[i] != self.ziel[i]:
                 if abs(neu[i]) > abs(self.ziel[i]):
@@ -379,6 +394,34 @@ class Ess23Antrieb:
                 self.ziel[i] = neu[i]
                 self.schreibvorgaenge += 1
         self.naechster += self.schreibtakt_s
+
+    def _wirksam(self, neu) -> tuple:
+        """Was der Servo aus dem geschriebenen Sollwert macht (richtungswechsel)."""
+        neu = tuple(int(x) for x in neu)
+        if self.richtungswechsel == 'frei':
+            self.befohlen = list(neu)
+            return neu
+        lief = any(self.befohlen)                 # base_hardware: was_moving
+        if tuple(self.befohlen) == neu:           # unverändert: kein Schreibvorgang
+            return tuple(self.ziel)
+        self.befohlen = list(neu)
+        if not any(neu):                          # Stillstand: Richtung frei
+            self.richtung = [0, 0]
+            return (0, 0)
+        if not lief:                              # Start aus dem Stillstand: Richtung übernehmen
+            self.richtung = [int(math.copysign(1, x)) if x else 0 for x in neu]
+            return neu
+        wirksam = []
+        for i, x in enumerate(neu):
+            if self.richtung[i] == 0 and x:       # Rad stand beim Start, jetzt erster Wert
+                self.richtung[i] = int(math.copysign(1, x))
+            if x == 0 or self.richtung[i] == int(math.copysign(1, x)):
+                wirksam.append(x)
+            elif self.richtungswechsel == 'betrag':
+                wirksam.append(abs(x) * self.richtung[i])
+            else:
+                wirksam.append(0)
+        return tuple(wirksam)
 
     def schritt(self, befehl, dt: float) -> np.ndarray:
         """Befehl (v, w) für ``dt`` Sekunden anlegen -> mittleres (v, w) über den Schritt."""

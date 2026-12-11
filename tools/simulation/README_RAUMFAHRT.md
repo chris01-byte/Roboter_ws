@@ -773,6 +773,22 @@ gemessen sind. Ergebnisse (Jazzy, nur Simulation):
   `raumfahrt_messung_aufzeichnung` weder unbekannt noch Empfänger von
   `/cmd_vel` noch Kunde der Action (vorher mit `ros2 bag record`: alle drei).
 
+## Richtungswechsel im Antrieb (Analyse K-6g, 11.12.2026)
+
+`welt.antrieb.richtungswechsel` (nur Analyse, Vorgabe „frei“; das Manifest
+des Auftrags setzt ihn nicht): „frei“ – ein Vorzeichenwechsel des Sollwerts
+wirkt sofort (bisheriges Modell); „betrag“ – die Richtung jedes Rads bleibt
+ab dem Start aus dem Stillstand bis zum nächsten Stillstand (beide Sollwerte
+0, wie `base_hardware` den Startimpuls gibt), nur der Betrag wirkt; „null“
+– ein Sollwert mit anderem Vorzeichen wirkt wie 0. Gemessen ist keines.
+`gleicher_raum` mit eigenem Manifest und Aufzeichnung
+(`raumfahrt_messung.py`):
+- „betrag“: Amadeus kreiselt wie in K-6f (76 % der Zeit auf der Stelle,
+  1632° auf 0,33 m, Zielpunkt 48 % hinten, Blick 47 % gegen den Weg, nur
+  34 % zum Zielpunkt hin) und kommt nicht an.
+- „null“: Amadeus bleibt nach 0,14 m stehen (kein Fortschritt).
+- „frei“: wie bisher (eine Drehung zu Beginn, angekommen).
+
 ## Ergebnisse – Endlauf mit festem Stand (Lauf endlauf3, 08.12.2026)
 
 Simulation in der Cloud, keine Abnahme und keine Fahrfreigabe. Lauf
