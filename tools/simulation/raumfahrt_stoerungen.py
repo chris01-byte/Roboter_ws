@@ -8,7 +8,9 @@ Bisher: Odometrie getrennt von der wahren Lage (Abschnitt 3.1, Commit S2);
 mehrere Aufträge je Lauf mit den Auftragswegen „werkzeug“ und „direkt“,
 Ereignisplan mit Bewegungsauslösern und Versetzen von Hand als Matrix
 (Abschnitte 3.3 und 3.9, Commit S3); Versetzziele aus der Lagenschau und
-erklärte Sonderorte (Abschnitt 3.4, Commit S5).
+erklärte Sonderorte (Abschnitt 3.4, Commit S5); das Ereignis ``knoten_beenden``
+(ein SIGKILL an genau eine geprüfte PID im eigenen PID-Namensraum) und ``frist_aus``
+an Ausfällen (Abschnitte 3.9 und 3.11, Commit S6).
 
 Wie die Odometrie am Roboter entsteht (gelesen, Entwurf 3.1):
 ``base_hardware`` zählt die Radgeber und veröffentlicht sie in der Raumfahrt
@@ -28,6 +30,9 @@ zählen nichts), ein EKF, der nach einem Neustart bei null beginnt.
 from __future__ import annotations
 
 import math
+import os
+import signal
+from pathlib import Path
 
 import numpy as np
 
@@ -587,20 +592,36 @@ def auftraege_pruefen(szenario: dict, fahrziele) -> list:
 # ---------------------------------------------------------------------------
 #  Ereignisplan mit Bewegungsauslösern (Entwurf 3.9, Commit S3)
 # ---------------------------------------------------------------------------
-# Je Art die Schlüssel. Ausgeführt werden in S3: versetzen (3.3), notaus (Anfrage wie
-# die App, Lösen nach loesen_nach_s), abbrechen ({"type":"cancel"} wie die App),
-# laserpause, odom_pause, sperre. Bewertet werden NOT-AUS, Abbruch und fehlende
-# Eingänge als Ereignis erst mit den Messgrößen (S6); hier wird festgehalten.
+# Je Art die Schlüssel. Ausgeführt seit S3: versetzen (3.3), notaus (Anfrage wie die
+# App, Lösen nach loesen_nach_s), abbrechen ({"type":"cancel"} wie die App),
+# laserpause, odom_pause, sperre; seit S6 knoten_beenden (ein SIGKILL an genau einen
+# Knoten des Kerns). Bewertet werden NOT-AUS und fehlende Eingänge als Ereignis seit S6
+# (raumfahrt_messgroessen: notaus_auswerten, halt_ohne_eingang). ``frist_aus`` an einem
+# Ausfall: [Knoten, Parameter] des Produkts, dessen Wert (nach „bereit“ zurückgelesen)
+# die Frist des Halts am Ausgang des Fahrtors ist (Entwurf 3.11, kein freier Wert).
 EREIGNIS_SCHLUESSEL = {
     'versetzen': frozenset({'id', 'art', 'nach', 'ort', 'kreisel_sieht_drehung'}),
     'notaus': frozenset({'id', 'art', 'nach', 'loesen_nach_s'}),
     'abbrechen': frozenset({'id', 'art', 'nach'}),
-    'laserpause': frozenset({'id', 'art', 'nach', 'dauer_s'}),
-    'odom_pause': frozenset({'id', 'art', 'nach', 'dauer_s'}),
+    'laserpause': frozenset({'id', 'art', 'nach', 'dauer_s', 'frist_aus'}),
+    'odom_pause': frozenset({'id', 'art', 'nach', 'dauer_s', 'frist_aus'}),
     'sperre': frozenset({'id', 'art', 'nach', 'rechteck', 'entfernen_nach_s'}),
+    'knoten_beenden': frozenset({'id', 'art', 'nach', 'knoten', 'frist_aus'}),
 }
 # Arten des Entwurfs, die spätere Commits bauen (bis dahin ein Fehler vor dem Start)
-EREIGNIS_SPAETER = {'gaenger': 'S9', 'kiste_hinter': 'S9', 'knoten_beenden': 'S6'}
+EREIGNIS_SPAETER = {'gaenger': 'S9', 'kiste_hinter': 'S9'}
+# knoten_beenden (Entwurf 3.9): nur Knoten des Kerns (raumfahrt_kern.launch.py, je ein
+# eigener Prozess mit name=…; ein Test liest sie aus dem Kern) und der Schaltertabellen
+# (raumfahrt_sim reicht sie dazu); nie der Start selbst, nie Anlage oder Beobachter (die
+# laufen im Prozess der Simulation). Gesucht wird im eigenen PID-Namensraum genau ein
+# Prozess mit dem Argument __node:=<Knoten> (so startet launch_ros einen Knoten mit
+# Namen: launch_ros/actions/node.py), dessen Elternkette beim Start endet.
+KNOTEN_BEENDEN_ERLAUBT = ('amcl', 'localization_guard', 'global_scan_localizer',
+                          'planner_server', 'controller_server', 'behavior_server',
+                          'bt_navigator', 'velocity_smoother', 'collision_monitor',
+                          'cmd_vel_mission_gate', 'safety_monitor', 'mission_manager')
+KNOTEN_ARGUMENT = '__node:={}'
+ELTERNKETTE_MAX = 64
 # Auslöser „nach“: genau eine dieser Formen, dazu wahlweise steht (true: nur bei
 # wahrem Stillstand)
 NACH_FORMEN = (
@@ -651,8 +672,16 @@ def _nach_pruefen(nach, wo: str, anzahl_auftraege: int, anzahl_tueren: int,
     return dict(nach)
 
 
+def _frist_aus(wert, wo: str) -> list:
+    if (not isinstance(wert, (list, tuple)) or len(wert) != 2
+            or not all(isinstance(x, str) and x for x in wert)):
+        raise ValueError(f'{wo}: [Knoten, Parameter] als zwei Texte erwartet')
+    return [str(wert[0]), str(wert[1])]
+
+
 def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int = 0,
-                       zusatz: bool = False, mit_odometrie: bool = False) -> list:
+                       zusatz: bool = False, mit_odometrie: bool = False,
+                       knoten_erlaubt=None) -> list:
     """``ereignisse`` eines Szenarios streng prüfen -> Liste der Ereignisse (ValueError).
 
     Jedes Ereignis: ``id`` (eindeutig), ``art`` (EREIGNIS_SCHLUESSEL), ``nach``
@@ -660,7 +689,11 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
     (``stoerungen.odometrie``: ohne sie wäre /odom die wahre Lage und spränge mit),
     ``nach.steht`` true (nur im Stand) und einen ``ort`` (versatz_konfig);
     ``kreisel_sieht_drehung`` false nur im Zusatz (unphysikalisch).
+    ``knoten_beenden`` braucht ``knoten`` aus ``knoten_erlaubt`` (Vorgabe
+    KNOTEN_BEENDEN_ERLAUBT); ``frist_aus`` (laserpause, odom_pause, knoten_beenden)
+    ist [Knoten, Parameter].
     """
+    erlaubt = KNOTEN_BEENDEN_ERLAUBT if knoten_erlaubt is None else tuple(knoten_erlaubt)
     if ereignisse is None:
         return []
     if not isinstance(ereignisse, list):
@@ -678,8 +711,12 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
                              + ', '.join(sorted(EREIGNIS_SCHLUESSEL)) + ')')
         _unbekannt(e, EREIGNIS_SCHLUESSEL[art], f'{wo} ({art})')
         kennung = e.get('id')
-        if not isinstance(kennung, str) or not kennung or kennung in ids:
-            raise ValueError(f'{wo}: id fehlt, ist kein Text oder doppelt ({kennung!r})')
+        if (not isinstance(kennung, str) or not kennung or kennung in ids
+                or kennung.startswith('#')):
+            # „#“ vorn bleibt Rechenfehlern der Auswertung vorbehalten
+            # (raumfahrt_sim.S6_FEHLER)
+            raise ValueError(f'{wo}: id fehlt, ist kein Text, beginnt mit # oder doppelt '
+                             f'({kennung!r})')
         if 'nach' not in e:
             raise ValueError(f'{wo}: nach fehlt')
         eintrag = {'id': kennung, 'art': art,
@@ -710,6 +747,14 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
                                                  groesser=True)
         elif art in ('laserpause', 'odom_pause'):
             eintrag['dauer_s'] = _zahl(e.get('dauer_s'), f'{wo}.dauer_s', groesser=True)
+        elif art == 'knoten_beenden':
+            if e.get('knoten') not in erlaubt:
+                raise ValueError(f'{wo}.knoten: {e.get("knoten")!r} nicht erlaubt (nur Knoten '
+                                 'des Kerns und der Schaltertabellen: '
+                                 + ', '.join(erlaubt) + ')')
+            eintrag['knoten'] = e['knoten']
+        if 'frist_aus' in e:
+            eintrag['frist_aus'] = _frist_aus(e['frist_aus'], f'{wo}.frist_aus')
         elif art == 'sperre':
             rechteck = e.get('rechteck')
             if (not isinstance(rechteck, (list, tuple)) or len(rechteck) != 4
@@ -876,3 +921,98 @@ class Ereignisplan:
     def bericht(self) -> list:
         return [dict(self.stand[e['id']], ausgefuehrt=self.stand[e['id']]['status']
                      == 'ausgefuehrt', nach=dict(e['nach'])) for e in self.ereignisse]
+
+
+# ---------------------------------------------------------------------------
+#  Knoten beenden (Entwurf 3.9, Commit S6)
+# ---------------------------------------------------------------------------
+
+def proc_lesen(pid: int, proc: Path = Path('/proc')):
+    """(Argumente, Elternprozess) eines Prozesses aus /proc, sonst None (beendet, unlesbar)."""
+    try:
+        roh = (Path(proc) / str(pid) / 'cmdline').read_bytes()
+        stat = (Path(proc) / str(pid) / 'stat').read_text()
+    except OSError:
+        return None
+    argumente = [a.decode(errors='replace') for a in roh.split(b'\0') if a]
+    try:
+        eltern = int(stat.rsplit(')', 1)[1].split()[1])
+    except (IndexError, ValueError):
+        return None
+    return argumente, eltern
+
+
+def _stammt_von(pid: int, start_pid: int, proc: Path) -> bool:
+    """Endet die Elternkette von ``pid`` beim Start (ohne den Start selbst)?"""
+    aktuell, schritte = pid, 0
+    while schritte < ELTERNKETTE_MAX:
+        gelesen = proc_lesen(aktuell, proc)
+        if gelesen is None:
+            return False
+        eltern = gelesen[1]
+        if eltern == start_pid:
+            return True
+        if eltern <= 1:
+            return False
+        aktuell, schritte = eltern, schritte + 1
+    return False
+
+
+def knoten_prozess_finden(knoten: str, start_pid: int, proc: Path = Path('/proc'),
+                          eigene_pid: int = None) -> tuple:
+    """Genau ein Prozess des Knotens im eigenen PID-Namensraum -> (PID | None, Grund, Treffer).
+
+    Treffer: ein Argument ist genau ``__node:=<knoten>`` und die Elternkette endet beim
+    Start. Nie der Start selbst, nie dieser Prozess. Null oder mehr als ein Treffer:
+    keine PID (es wird nichts gesendet).
+    """
+    eigene_pid = os.getpid() if eigene_pid is None else eigene_pid
+    argument = KNOTEN_ARGUMENT.format(knoten)
+    treffer = []
+    for eintrag in sorted(Path(proc).iterdir(), key=lambda p: p.name):
+        if not eintrag.name.isdigit():
+            continue
+        pid = int(eintrag.name)
+        if pid in (start_pid, eigene_pid):
+            continue
+        gelesen = proc_lesen(pid, proc)
+        if gelesen is None or argument not in gelesen[0]:
+            continue
+        if _stammt_von(pid, start_pid, proc):
+            treffer.append(pid)
+    if not treffer:
+        return None, f'kein Prozess mit {argument} unter dem Start (PID {start_pid})', treffer
+    if len(treffer) > 1:
+        return None, (f'{len(treffer)} Prozesse mit {argument} ('
+                      + ', '.join(str(t) for t in treffer) + '); nichts gesendet'), treffer
+    return treffer[0], None, treffer
+
+
+def knoten_beenden(knoten: str, start_pid: int, erlaubt=KNOTEN_BEENDEN_ERLAUBT,
+                   im_namensraum: bool = False, proc: Path = Path('/proc'), senden=os.kill,
+                   eigene_pid: int = None) -> dict:
+    """Genau ein SIGKILL an genau eine geprüfte PID (Entwurf 3.9), nie an eine Gruppe.
+
+    Nur im eigenen PID-Namensraum der Simulation (``im_namensraum``: raumfahrt_sim läuft
+    dort als PID 1), nur für erlaubte Knoten, nur bei genau einem Treffer; vor dem Signal
+    wird die Kommandozeile der PID noch einmal gelesen. -> {'gesendet', 'knoten', 'pid',
+    'signal', 'grund'}
+    """
+    aus = {'gesendet': False, 'knoten': knoten, 'pid': None, 'signal': 'SIGKILL', 'grund': None}
+    if knoten not in erlaubt:
+        aus['grund'] = f'Knoten {knoten!r} nicht erlaubt'
+        return aus
+    if not im_namensraum:
+        aus['grund'] = 'nicht im eigenen PID-Namensraum der Simulation; kein Signal'
+        return aus
+    pid, grund, _ = knoten_prozess_finden(knoten, start_pid, proc, eigene_pid)
+    if pid is None:
+        aus['grund'] = grund
+        return aus
+    gelesen = proc_lesen(pid, proc)
+    if gelesen is None or KNOTEN_ARGUMENT.format(knoten) not in gelesen[0]:
+        aus['grund'] = f'PID {pid} gehört nicht mehr zum Knoten; kein Signal'
+        return aus
+    senden(pid, signal.SIGKILL)                     # genau ein Signal an genau diese PID
+    aus.update(gesendet=True, pid=pid)
+    return aus

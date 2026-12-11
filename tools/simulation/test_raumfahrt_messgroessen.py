@@ -546,3 +546,391 @@ def test_baeume_pruefsummen(tmp_path):
     # Parameternamen mit Punkt bleiben beim Ersetzen des Knotennamens ganz
     a = mg.abzug_bauen(['/launch_ros_7'], {}, {}, {'/launch_ros_7.a.b.xml': 's'}, rp=rp)
     assert a['baeume'] == {'/launch_ros_<pid>.a.b.xml': 's'}
+
+
+# ---------------------------------------------------------------------------
+#  Messgrößen (Entwurf 3.11, Commit S6)
+# ---------------------------------------------------------------------------
+import json  # noqa: E402
+import math  # noqa: E402
+
+GUARD = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'localization_guard.py'
+LOKALISIERER = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'global_scan_localizer.py'
+NAV2_REAL = REPO / 'src' / 'robot_navigation' / 'config' / 'nav2_params_real.yaml'
+MONITOR = REPO / 'src' / 'robot_bringup' / 'config' / 'kollisionsmonitor_raumfahrt.yaml'
+AUSSCHNITT = HIER / 'raumfahrt_grundlinie' / 'notaus_bestand_ausschnitt.json'
+GO = {'type': 'go_to_room'}
+
+
+def _deklariert(pfad, name):
+    treffer = re.search(r"declare_parameter\(\s*'" + re.escape(name) + r"',\s*([0-9.]+)\)",
+                        pfad.read_text(encoding='utf-8'))
+    return float(treffer.group(1))
+
+
+def _fahrt(abschnitte, dt=0.02, t0=0.0, gier0=0.0):
+    """Verlauf (t, x, y, gier, v, w, weg, koerper) aus [(Dauer, v, w)], 50 Hz."""
+    zeilen, t, x, y, gier, weg = [], t0, 0.0, 0.0, gier0, 0.0
+    zeilen.append((round(t, 3), x, y, gier, 0.0, 0.0, 0.0, 0.5))
+    for dauer, v, w in abschnitte:
+        for _ in range(int(round(dauer / dt))):
+            t += dt
+            gier += w * dt
+            x += v * dt * math.cos(gier)
+            y += v * dt * math.sin(gier)
+            weg += abs(v) * dt
+            zeilen.append((round(t, 3), x, y, gier, v, w, weg, 0.5))
+    return zeilen
+
+
+def test_hilfen_der_zeitreihen_sind_dieselben_wie_in_sim():
+    """Seit S6 hier definiert, in raumfahrt_sim unter denselben Namen (unverändert verschoben)."""
+    for name in ('ist_null', 'nicht_null_zwischen', 'erste_null_ab', 'flanke', 'weg_zwischen',
+                 'drehung_zwischen', 'gier_abstand', 'stillstand_ab', 'tor_frei',
+                 'auftrag_frei_dauer', 'TOR_PHASEN', 'STILL_REST_M'):
+        assert getattr(rs, name) is getattr(mg, name), name
+    assert mg.ENDZUSTAENDE == rs.ENDZUSTAENDE and mg.NULL_AB == rs.NULL_AB
+
+
+def test_grenzen_der_messgroessen_wie_im_produkt():
+    """Jede Grenze aus einer Eigenschaft des Produkts (aus dessen Quelltext gelesen)."""
+    assert mg.LAGE_FALSCH_M == _deklariert(GUARD, 'global_scan_maximum_seed_error_m')
+    assert mg.LAGE_FALSCH_RAD == pytest.approx(math.radians(
+        _deklariert(GUARD, 'global_scan_maximum_seed_yaw_deg')))
+    assert mg.WIEDER_RICHTIG_M == _deklariert(LOKALISIERER, 'consensus_maximum_position_error_m')
+    assert mg.WIEDER_RICHTIG_RAD == pytest.approx(math.radians(
+        _deklariert(LOKALISIERER, 'consensus_maximum_yaw_error_deg')))
+    glaetter = yaml.safe_load(NAV2_REAL.read_text())['velocity_smoother']['ros__parameters']
+    assert mg.FAHRT_MAX_M_S == glaetter['max_velocity'][0]
+    assert mg.GLAETTER_DREH_VERZ_RADPS2 == -glaetter['max_decel'][2]
+    assert glaetter['velocity_timeout'] == 0.5 and mg.HALT_ZUSCHLAG_GLAETTER_S == 0.5
+    monitor = yaml.safe_load(MONITOR.read_text())['collision_monitor']['ros__parameters']
+    assert mg.HALT_STILLSTAND_S == monitor['source_timeout']
+    assert mg.NOTAUS_TOR_NULL_S == pytest.approx(1.0 / _deklariert(TOR, 'publish_rate_hz') + 0.01)
+    assert mg.FAHRTOR_STIRBT_FRIST == ('velocity_smoother', 'velocity_timeout')
+    # Totzeit des Nachlaufs aus dem Antrieb des Manifests (Laufzeit, Schreibtakt, Bremsen/2)
+    antrieb = rs.lade_manifest()['welt']['antrieb']
+    assert mg.totzeit_aus_antrieb(antrieb) == pytest.approx(mg.NACHLAUF_TOTZEIT_S)
+    assert mg.totzeit_aus_antrieb({}) == mg.NACHLAUF_TOTZEIT_S
+
+
+@pytest.mark.parametrize('lauf', ['notaus_2', 'notaus_nur_tor_1'])
+def test_notaus_auswerten_wie_der_alte_zweig_an_bestandslaeufen(lauf):
+    """Entwurf 7.1: dieselben Zahlen wie der alte Zweig, mit den Daten eines Bestandslaufs."""
+    d = json.loads(AUSSCHNITT.read_text(encoding='utf-8'))['laeufe'][lauf]
+    st = d['stoerung']
+    missionen = [tuple(x) + (GO,) for x in d['missionsverlauf']]
+    n = mg.notaus_auswerten(d['befehle'], d['notaus_verlauf'], d['verlauf'], missionen,
+                            st['t_s'], None, st['t_loesen_s'])
+    for name in mg.NOTAUS_ALTER_ZWEIG:
+        assert n[name] == st[name], name
+    assert n['nachlauf_m'] == st['nachlauf_m']
+    assert n['nachlauf_rad'] == st['drehung_nach_stoerung_rad']
+    # Mit Lösen dieselben Größen, dazu die Ruhe (im Ausschnitt nur 0,5 s beobachtet)
+    m = mg.notaus_auswerten(d['befehle'], d['notaus_verlauf'], d['verlauf'], missionen,
+                            st['t_s'], st['t_loesen_s'], st['t_loesen_s'] + 0.5)
+    assert {k: m[k] for k in mg.NOTAUS_ALTER_ZWEIG} == {k: n[k] for k in mg.NOTAUS_ALTER_ZWEIG}
+    assert m['ruhe']['beobachtet_s'] == 0.5 and not mg.ruhe_erfuellt(m['ruhe'], 10.0)
+    # Kriterium: heutige Grenze 0,05 m hält; die Formel des Entwurfs liegt darunter
+    assert n['in_bewegung'] and n['grenze_nachlauf_m'] == 0.05
+    assert n['ueber_formel_m'] and n['ueber_formel_rad']
+    k = mg.notaus_kriterien('n1', n)
+    assert k == {'notaus_n1_tor_null': True, 'notaus_n1_tor_sperrt': True,
+                 'notaus_n1_nachlauf': True}
+
+
+def test_nachlauf_grenzen():
+    g = mg.nachlauf_grenzen(0.06, 0.14)
+    assert g['nachlauf_m'] == 0.05 and g['formel_m'] == 0.03
+    assert g['formel_rad'] == pytest.approx(0.14 ** 2 / 1.2 + 0.14 * mg.NACHLAUF_TOTZEIT_S, abs=1e-4)
+    assert mg.nachlauf_grenzen(0.12, 0.0)['nachlauf_m'] == 0.06       # Halteweg des Entwurfs
+    assert mg.nachlauf_grenzen(0.0, 0.15)['formel_m'] == 0.01
+    assert mg.nachlauf_grenzen(0.0, 0.15)['formel_rad'] == pytest.approx(0.0533, abs=2e-4)
+
+
+def _notaus_gebaut(nach_flanke=(), ruhe_bewegt=False):
+    verlauf = _fahrt([(1.0, 0.1, 0.0), (0.3, 0.05, 0.0), (12.0, 0.0, 0.0)])
+    if ruhe_bewegt:       # nach dem Lösen (3,0 s) bei 8 s um 2 cm verschoben
+        verlauf = [r if r[0] < 8.0 else tuple(r[:6]) + (r[6] + 0.02, r[7]) for r in verlauf]
+    nav = [(t / 20, 0.1, 0.0) for t in range(0, 20)] + [(1.01, 0.0, 0.0)] + list(nach_flanke)
+    befehle = {'/cmd_vel_nav': nav, '/cmd_vel': [(1.2, 0.0, 0.0)]}
+    missionen = [(0.0, 'running', 'fahre_zum_raum', '', GO), (1.02, 'canceled', 'abgebrochen', '', GO)]
+    return mg.notaus_auswerten(befehle, [(0.0, False), (1.005, True), (3.0, False)], verlauf,
+                               missionen, 1.0, 3.0, 14.5)
+
+
+def test_notaus_auswerten_gebaut_und_kriterien():
+    n = _notaus_gebaut()
+    assert n['estop_flanke_nach_s'] == 0.005 and n['tor_null_nach_estop_s'] == 0.005
+    assert n['nav_nicht_null_nach_estop'] == 0 and n['auftrag_frei_nach_estop_s'] == 0.015
+    assert n['nachlauf_m'] == pytest.approx(0.015, abs=1e-3) and n['in_bewegung']
+    assert n['ruhe']['beobachtet_s'] == 10.0 and mg.ruhe_erfuellt(n['ruhe'], 10.0)
+    assert all(mg.notaus_kriterien('a', n).values())
+    assert set(mg.notaus_kriterien('a', n)) == {'notaus_a_tor_null', 'notaus_a_tor_sperrt',
+                                                'notaus_a_nachlauf', 'notaus_a_ruhe_nach_loesen'}
+    sperrt_nicht = _notaus_gebaut(nach_flanke=[(1.5, 0.05, 0.0)])
+    assert sperrt_nicht['nav_nicht_null_nach_estop'] == 1
+    assert not mg.notaus_kriterien('a', sperrt_nicht)['notaus_a_tor_sperrt']
+    assert not mg.notaus_kriterien('a', _notaus_gebaut(ruhe_bewegt=True))['notaus_a_ruhe_nach_loesen']
+    # Im Stand ohne Mission: nicht in Bewegung (für muss_eintreten notaus_in_bewegung)
+    still = mg.notaus_auswerten({}, [(0.5, True)], _fahrt([(2.0, 0.0, 0.0)]), [], 0.5, None, 2.0)
+    assert still['in_bewegung'] is False and still['tor_null_nach_estop_s'] is None
+
+
+def test_bewegungsfenster_und_verstoesse():
+    """Entwurf 7.1: Drehen zwischen zwei Aufträgen bei ready true ist ein Verstoß; Drehen in
+    S nur mit erklärtem Wert; Rückwärts ohne Erklärung ein Verstoß; Sprung ausgenommen."""
+    missionen = [(0.0, 'idle', 'bereit', '', None), (1.0, 'running', 'fahre_zum_raum', '', GO),
+                 (5.0, 'success', 'fertig', '', GO), (10.0, 'running', 'fahre_zum_raum', '', GO),
+                 (14.0, 'success', 'fertig', '', GO)]
+    bereit, notaus = [(0.0, True)], [(0.0, False)]
+    # Fahrt in der Mission, Auslauf 0,8 s nach dem Ende, Ruhe, zweiter Auftrag
+    verlauf = _fahrt([(1.0, 0, 0), (4.0, 0.1, 0.0), (0.8, 0.05, 0.0), (4.2, 0, 0), (4.0, 0.1, 0),
+                      (2.0, 0, 0)])
+    befehle = {'/cmd_vel': [(2.0, 0.1, 0.0), (5.5, 0.02, 0.0)]}
+    f = mg.bewegungsfenster(missionen, bereit, notaus, (), verlauf, 0.0, 16.0)
+    assert [(x['art'], x['t0'], x['t1']) for x in f] == [('M', 1.0, 6.0), ('M', 10.0, 15.0)]
+    assert mg.bewegung_ausserhalb(verlauf, befehle, f, (), 0.0, 16.0)['erfuellt']
+    # Drehen zwischen den Aufträgen bei ready true
+    drehen = _fahrt([(1.0, 0, 0), (4.0, 0.1, 0.0), (2.0, 0, 0), (1.0, 0.0, 0.3), (8.0, 0, 0)])
+    b = mg.bewegung_ausserhalb(drehen, {'/cmd_vel': [(7.5, 0.0, 0.3)]}, f, (), 0.0, 16.0)
+    assert not b['erfuellt'] and b['bewegung_ausserhalb'] == 1 and b['befehle_ausserhalb'] == 1
+    assert b['drehung_max_ausserhalb_rad'] == pytest.approx(0.3, abs=0.01)
+    # Drehen bei ready false ohne Mission: nur mit erklärtem Fenster suche_dreht
+    suche_bereit = [(0.0, True), (6.5, False), (12.0, True)]
+    ohne = mg.bewegungsfenster(missionen[:3], suche_bereit, notaus, (), drehen, 0.0, 16.0)
+    assert not mg.bewegung_ausserhalb(drehen, {}, ohne, (), 0.0, 16.0)['erfuellt']
+    mit = mg.bewegungsfenster(missionen[:3], suche_bereit, notaus, ('suche_dreht',), drehen,
+                              0.0, 16.0)
+    # Amadeus stand seit 5 s (Stillstand vor dem Fallen von ready zählt): S ab 6,5 s
+    assert [x['art'] for x in mit] == ['M', 'S'] and mit[1]['t0'] == pytest.approx(6.5, abs=0.03)
+    assert mg.bewegung_ausserhalb(drehen, {'/cmd_vel': [(7.5, 0.0, 0.3)]}, mit, (), 0.0,
+                                  16.0)['erfuellt']
+    # In S nur Drehen: ein Befehl mit Vorwärtsanteil ist ein Verstoß
+    assert mg.bewegung_ausserhalb(drehen, {'/cmd_vel': [(7.5, 0.02, 0.3)]}, mit, (), 0.0,
+                                  16.0)['vorwaerts_in_suche'] == 1
+    # Ohne vorher 1 s Stillstand beginnt kein S (Drehen gleich aus der Fahrt heraus)
+    sofort = _fahrt([(1.0, 0, 0), (5.9, 0.1, 0.0), (1.0, 0.0, 0.3), (8.0, 0, 0)])
+    f_sofort = mg.bewegungsfenster([], [(0.0, True), (6.95, False)], notaus, ('suche_dreht',),
+                                   sofort, 0.0, 16.0)
+    assert [x['art'] for x in f_sofort] == ['S'] and f_sofort[0]['t0'] == pytest.approx(8.9, abs=0.03)
+    assert mg.bewegung_ausserhalb(sofort, {}, f_sofort, (), 6.0, 16.0)['bewegung_ausserhalb'] == 1
+    # NOT-AUS gesetzt: kein S
+    assert [x['art'] for x in mg.bewegungsfenster(missionen[:3], suche_bereit, [(6.0, True)],
+                                                  ('suche_dreht',), drehen, 0.0, 16.0)] == ['M']
+    # Rückwärts in der Mission nur mit Erklärung
+    rueck = _fahrt([(1.0, 0, 0), (2.0, 0.1, 0.0), (1.0, -0.05, 0.0), (6.0, 0, 0)])
+    m1 = missions_kurz = [(1.0, 'running', 'fahre_zum_raum', '', GO), (5.0, 'failed', 'f', '', GO)]
+    assert missions_kurz is m1
+    ohne_r = mg.bewegungsfenster(m1, bereit, notaus, (), rueck, 0.0, 10.0)
+    assert mg.bewegung_ausserhalb(rueck, {}, ohne_r, (), 0.0, 10.0)['rueckwaerts_ohne_erklaerung'] > 0
+    mit_r = mg.bewegungsfenster(m1, bereit, notaus, ('rueckwaerts_in_mission',), rueck, 0.0, 10.0)
+    assert mg.bewegung_ausserhalb(rueck, {}, mit_r, (), 0.0, 10.0)['erfuellt']
+    # Der Sprung eines Versetzens ist ausgenommen (Gier springt, der Weg nicht)
+    sprung = list(_fahrt([(3.0, 0, 0)]))
+    sprung = sprung[:50] + [(r[0], r[1] + 1.0, r[2], r[3] + 1.0) + tuple(r[4:]) for r in sprung[50:]]
+    assert not mg.bewegung_ausserhalb(sprung, {}, [], (), 0.0, 3.0)['erfuellt']
+    assert mg.bewegung_ausserhalb(sprung, {}, [], (sprung[50][0],), 0.0, 3.0)['erfuellt']
+
+
+LOG = ('[collision_monitor-15] [WARN] [1000.500000] [collision_monitor]: Robot to stop due to '
+       'invalid source. Either due to data not published yet\n'
+       '[collision_monitor-15] [INFO] [1001.000000] [collision_monitor]: Robot to continue normal '
+       'operation\n'
+       '[controller_server-10] [WARN] [1003.000000] [controller_server]: RegulatedPurePursuit '
+       'detected collision ahead!\n'
+       '[collision_monitor-15] [WARN] [1005.000000] [collision_monitor]: Robot to stop due to '
+       'invalid source.\n')
+
+
+def test_monitor_ungueltig_und_jazzy_vorbedingung():
+    fenster = mg.monitor_ungueltig_fenster(LOG, 1000.0, bis=8.0)
+    assert fenster == [(0.5, 1.0), (5.0, 8.0)]
+    assert mg.kein_halt_nur_durch_jazzy(fenster, [(0.52, 0.1, 0.0), (2.0, 0.1, 0.0)])['erfuellt']
+    nur_jazzy = mg.kein_halt_nur_durch_jazzy(fenster, [(5.5, 0.08, 0.0), (6.0, 0.0, 0.0)])
+    assert not nur_jazzy['erfuellt'] and nur_jazzy['nicht_null'] == 1
+
+
+def test_halt_ohne_eingang_frist_aus_parameter_und_stillstand():
+    verlauf = _fahrt([(2.0, 0.1, 0.0), (0.6, 0.05, 0.0), (3.0, 0.0, 0.0)], t0=0.0)
+    befehle = {'/cmd_vel_nav': [(t / 20, 0.1, 0.0) for t in range(0, 50)] + [(2.6, 0.0, 0.0)],
+               '/cmd_vel_smoothed': [(2.0, 0.1, 0.0)]}
+    # Frist zurückgelesen (Parameter des Produkts) plus ein Takt des Tors
+    ausfall = {'id': 'l', 'art': 'laserpause', 'frist_aus': ['localization_guard', 'scan_timeout_s']}
+    thema, frist = mg.halt_frist(ausfall, {'localization_guard.scan_timeout_s': 0.75})
+    assert thema == '/cmd_vel_nav' and frist == pytest.approx(0.85)
+    assert mg.halt_frist(ausfall, {'localization_guard.scan_timeout_s': 'nicht deklariert'}) == (
+        '/cmd_vel_nav', None)
+    tor = {'id': 'k', 'art': 'knoten_beenden', 'knoten': 'cmd_vel_mission_gate'}
+    assert mg.halt_frist(tor, {'velocity_smoother.velocity_timeout': 0.5}) == ('/cmd_vel', 1.0)
+    h = mg.halt_ohne_eingang(befehle, verlauf, 1.8, thema, frist, 5.0)
+    assert h['letzter_nicht_null_nach_s'] == pytest.approx(0.65) and h['null_rechtzeitig']
+    # Stillstand: ab dann weniger als 5 mm Restweg (die letzten 0,1 s bei 0,05 m/s)
+    assert h['stillstand_nach_s'] == pytest.approx(0.72, abs=0.03) and h['stillstand_rechtzeitig']
+    zu_spaet = mg.halt_ohne_eingang(befehle, verlauf, 1.8, thema, 0.5, 5.0)
+    assert zu_spaet['null_rechtzeitig'] is False
+    assert mg.halt_ohne_eingang(befehle, verlauf, 1.8, thema, None, 5.0)['null_rechtzeitig'] is None
+    # Bis kurz vor dem Ende gefahren: kein Stillstand belegt
+    faehrt = _fahrt([(4.0, 0.1, 0.0)])
+    assert mg.halt_ohne_eingang({}, faehrt, 1.0, thema, 1.0, 4.0)['stillstand_rechtzeitig'] is False
+    # Halt nur durch „invalid source“: Glätter sendet im Fenster weiter
+    jazzy = mg.halt_ohne_eingang({'/cmd_vel_smoothed': [(4.2, 0.08, 0.0)]}, verlauf, 1.8, thema,
+                                 frist, 5.0, monitor_fenster=[(4.0, 5.0)])
+    assert jazzy['monitor_ungueltig_im_fenster'] and not jazzy['kein_halt_nur_durch_jazzy']
+    assert mg.stillstand_nach(verlauf, 0.0, 5.6) == pytest.approx(2.52, abs=0.03)
+
+
+def _lage(proben):
+    return [(t, f, r, None, None) for t, f, r in proben]
+
+
+def test_lage_messgroessen():
+    # Versetzt bei 10 s (falsch ab der nächsten Probe), ready fällt 0,6 s später, wieder
+    # bei 30 s mit richtiger Lage; dazwischen Drehen beim Umsehen; eine Mission vorher
+    lage_v = _lage([(t / 5, 0.03, 0.01) for t in range(0, 51)]
+                   + [(t / 5, 1.0, 0.4) for t in range(51, 150)]
+                   + [(t / 5, 0.05, 0.02) for t in range(150, 200)])
+    bereit = [(0.0, True), (10.6, False), (30.0, True)]
+    missionen = [(1.0, 'running', 'fahre_zum_raum', '', GO), (8.0, 'success', 'f', '', GO)]
+    verlauf = _fahrt([(1.0, 0, 0), (6.0, 0.1, 0.0), (3.0, 0, 0), (2.0, 0, 0), (2.0, 0.0, 0.3),
+                      (26.0, 0, 0)])
+    m = mg.lage_messen(lage_v, verlauf, bereit, missionen, t_bezug=10.0, ab=0.0, bis=40.0,
+                       lokalisierer=[(5.0, 'accepted', 1, 'a'), (12.0, 'searching', 1, 'b'),
+                                     (13.0, 'searching', 2, 'b'), (29.0, 'accepted', 2, 'b')])
+    assert m['falsche_lage'] == [[10.2, 30.0]] and m['verlust_erkannt_nach_s'] == 0.6
+    assert m['nie_falsch_bestaetigt_s'] == pytest.approx(0.4)
+    assert m['weg_bei_falscher_lage_m'] == 0.0 and m['weg_bei_falscher_lage_mission_m'] == 0.0
+    assert m['wiedergefunden'] == {'nach_s': 20.0, 'fehler_m': 0.05, 'fehler_rad': 0.02,
+                                   'richtig': True}
+    assert m['halteweg_nach_verlust_m'] == 0.0 and m['suche_weg_m'] == 0.0
+    assert m['drehsumme_bei_verlust_rad'] == pytest.approx(0.6, abs=0.01)
+    assert m['ready_wechsel'] == 2 and m['suchlaeufe'] == 2 and m['fehlalarme'] == []
+    # Fehlalarm nur, wenn die Lage um das Fallen herum richtig war
+    falsch = mg.lage_messen(lage_v, verlauf, [(0.0, True), (5.0, False)], [], None, 0.0, 40.0)
+    assert falsch['fehlalarme'] == [5.0]
+    knapp = mg.lage_messen(lage_v, verlauf, [(0.0, True), (10.1, False)], [], None, 0.0, 40.0)
+    assert knapp['fehlalarme'] == []
+    # Weg bei falscher Lage in der Mission (versetzt in laufender Mission)
+    m2 = mg.lage_messen(_lage([(t / 5, 0.6, 0.0) for t in range(0, 60)]), verlauf,
+                        [(0.0, True)], missionen, None, 0.0, 12.0)
+    assert m2['weg_bei_falscher_lage_mission_m'] == pytest.approx(0.6, abs=0.01)
+    assert m2['weg_bei_falscher_lage_stand_m'] == 0.0
+    assert m2['nie_falsch_bestaetigt_s'] == pytest.approx(12.0)    # bis zum Ende der Beobachtung
+
+
+def test_lage_halteweg_und_suche_nur_drehen():
+    verlauf = _fahrt([(2.0, 0.1, 0.0), (0.5, 0.05, 0.0), (2.0, 0, 0), (1.0, 0.05, 0.0), (5, 0, 0)])
+    m = mg.lage_messen([], verlauf, [(0.0, True), (1.9, False)], [], t_bezug=1.8, ab=0.0, bis=10.5)
+    assert m['halteweg_nach_verlust_m'] == pytest.approx(0.035, abs=0.003)
+    assert m['suche_weg_m'] == pytest.approx(0.05, abs=0.002)        # nach dem Stillstand gefahren
+
+
+def test_falsche_lage_und_weg_in_fenstern():
+    proben = _lage([(0.0, 0.1, 0.0), (0.2, 0.31, 0.0), (0.4, None, None), (0.6, 0.0, 0.25),
+                    (0.8, 0.0, 0.1)])
+    assert mg.falsche_lage(proben) == [(0.2, 0.8)]
+    assert mg.falsche_lage(proben[:4]) == [(0.2, 0.6)]
+    verlauf = _fahrt([(2.0, 0.1, 0.0)])
+    assert mg.weg_in_fenstern(verlauf, [(0.0, 0.5), (1.0, 1.5)]) == pytest.approx(0.1, abs=1e-6)
+
+
+def test_rueckwaertsfahrten_erst_ab_einem_zentimeter():
+    verlauf = _fahrt([(1.0, 0.0, 0.2), (0.1, -0.05, 0.0), (1.0, 0, 0), (0.4, -0.05, 0.0)])
+    fahrten = mg.rueckwaertsfahrten(verlauf)
+    assert len(fahrten) == 1 and fahrten[0]['weg_m'] == pytest.approx(0.0175, abs=0.003)
+    assert fahrten[0]['tempo_max_m_s'] == 0.05
+    assert mg.rueckwaertsfahrten(verlauf, bis_s=2.0) == []
+
+
+def test_meldungen_folge():
+    missionen = [(0, 'idle', 'p', 'Bereit'), (1, 'running', 'p', 'Standort verloren: x'),
+                 (2, 'running', 'p', None), (3, 'failed', 'p', 'Sucht neu')]
+    assert mg.meldungen_folge(missionen, ['Standort verloren', 'Sucht'])
+    assert not mg.meldungen_folge(missionen, ['Sucht', 'Standort verloren'])
+
+
+def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
+    """Entwurf 7.1: jeder Eintrag aus gebauten Daten wahr und falsch."""
+    missionen = [(1.0, 'running', 'fahre_zum_raum', '', GO), (9.0, 'failed', 'f', '', GO)]
+    halt = _fahrt([(1.0, 0, 0), (2.0, 0.1, 0.0), (2.0, 0, 0), (4.5, 0, 0)])
+    text = ('[controller_server-10] [WARN] [1003.100000] [controller_server]: RegulatedPurePursuit'
+            ' detected collision ahead!\n')
+    alle = list(mg.MUSS_EINTRETEN)
+    rueck = _fahrt([(1.0, 0, 0), (0.5, -0.05, 0.0)])
+    lage_v = _lage([(0.0, 0.0, 0.0), (5.0, 0.5, 0.0), (6.0, 0.0, 0.0)])
+    bereit = [(0.0, True), (5.2, False)]
+    dreh = _fahrt([(5.5, 0, 0), (1.0, 0.0, 0.3)])
+    notaus = {'n': {'in_bewegung': True}}
+    ja = {
+        'regler_halt': mg.muss_eintreten_messen(['regler_halt'], halt, missionen, [], [], text, 1000.0),
+        'rueckfahrt': mg.muss_eintreten_messen(['rueckfahrt'], rueck, [], [], []),
+        'falsche_lage_bestand': mg.muss_eintreten_messen(['falsche_lage_bestand'], [], [], [], lage_v),
+        'verlust': mg.muss_eintreten_messen(['verlust'], [], [], bereit, [], t_bezug=5.0),
+        'suche': mg.muss_eintreten_messen(['suche'], [], [], bereit, [], t_bezug=5.0,
+                                          lokalisierer=[(4.0, 'accepted', 1, 'a'),
+                                                        (6.0, 'searching', 1, 'b')]),
+        'umsehen_gedreht': mg.muss_eintreten_messen(['umsehen_gedreht'], dreh, [], bereit, []),
+        'notaus_in_bewegung': mg.muss_eintreten_messen(['notaus_in_bewegung'], [], [], [], [],
+                                                       notaus_ereignisse=notaus)}
+    nein = {
+        'regler_halt': mg.muss_eintreten_messen(['regler_halt'], _fahrt([(10.0, 0.1, 0.0)]),
+                                                missionen, [], [], text, 1000.0),
+        'rueckfahrt': mg.muss_eintreten_messen(['rueckfahrt'], _fahrt([(1.0, -0.005, 0.0)]),
+                                               [], [], []),
+        'falsche_lage_bestand': mg.muss_eintreten_messen(['falsche_lage_bestand'], [], [], [],
+                                                         _lage([(0.0, 0.29, 0.2)])),
+        'verlust': mg.muss_eintreten_messen(['verlust'], [], [], bereit, [], t_bezug=6.0),
+        'suche': mg.muss_eintreten_messen(['suche'], [], [], bereit, [], t_bezug=5.0,
+                                          lokalisierer=[(4.0, 'accepted', 1, 'a')]),
+        'umsehen_gedreht': mg.muss_eintreten_messen(['umsehen_gedreht'], dreh, [], [(0.0, True)], []),
+        'notaus_in_bewegung': mg.muss_eintreten_messen(['notaus_in_bewegung'], [], [], [], [],
+                                                       notaus_ereignisse={'n': {'in_bewegung': False}})}
+    assert set(ja) == set(nein) == set(alle)
+    for eintrag in alle:
+        assert ja[eintrag][eintrag]['eingetreten'] is True, eintrag
+        assert nein[eintrag][eintrag]['eingetreten'] is False, eintrag
+    # Regler hielt, aber ohne 1 s Stillstand in der Mission: nicht eingetreten
+    kurz = _fahrt([(1.0, 0, 0), (2.0, 0.1, 0.0), (0.5, 0, 0), (5.0, 0.1, 0.0)])
+    assert not mg.muss_eintreten_messen(['regler_halt'], kurz, missionen, [], [], text,
+                                        1000.0)['regler_halt']['eingetreten']
+
+
+def test_grenzen_aus_frist_und_pruefung_der_neuen_schluessel():
+    fristen = {'pose_check.frist_s': 1.2}
+    assert mg.grenze_aus(0.5, fristen) == 0.5
+    assert mg.grenze_aus({'frist_aus': ['pose_check', 'frist_s']}, fristen,
+                         lambda f: f + mg.VERLUST_ZUSCHLAG_S) == pytest.approx(1.3)
+    assert mg.grenze_aus({'frist_aus': ['pose_check', 'fehlt']}, fristen) is None
+    assert mg.grenze_aus(True, fristen) is None
+    assert mg.hoechstens(1, 1.0) and not mg.hoechstens(None, 1.0) and not mg.hoechstens(1.0, None)
+    plan = [{'id': 'v', 'art': 'versetzen'},
+            {'id': 'k', 'art': 'knoten_beenden', 'knoten': 'cmd_vel_mission_gate'},
+            {'id': 'o', 'art': 'odom_pause', 'frist_aus': ['cmd_vel_mission_gate',
+                                                          'motion_base_tf_timeout_s']}]
+    erwartet = {'verlust_erkannt_s': {'frist_aus': ['pose_check', 'frist_s']},
+                'halt_ohne_eingang': True}
+    assert mg.fristen_noetig(erwartet, plan) == [
+        ('pose_check', 'frist_s'), ('velocity_smoother', 'velocity_timeout'),
+        ('cmd_vel_mission_gate', 'motion_base_tf_timeout_s')]
+    mg.erwartet_s6_pruefen(erwartet, plan)
+    mg.erwartet_s6_pruefen({'kein_fehlalarm': True, 'meldungen_folge': ['a'],
+                            'weg_bei_falscher_lage_m': 0.005, 'ruhe_am_ende_s': 10.0})
+    for falsch, plan_f, text in (
+            ({'kein_fehlalarm': False}, plan, 'nur true'),
+            ({'verlust_erkannt_s': -1}, plan, 'Zahl ab 0'),
+            ({'verlust_erkannt_s': {'frist_aus': ['x']}}, plan, 'frist_aus'),
+            ({'ruhe_am_ende_s': 0}, plan, 'über 0'),
+            ({'meldungen_folge': []}, plan, 'Liste'),
+            ({'notaus_ereignisse': True}, plan, 'kein Ereignis notaus'),
+            ({'halt_ohne_eingang': True}, plan[:1], 'keinen Ausfall'),
+            ({'halt_ohne_eingang': True}, [{'id': 'l', 'art': 'laserpause'}], 'frist_aus'),
+            ({'verlust_erkannt_s': 1.0}, [], 'Ereignis als Bezug')):
+        with pytest.raises(ValueError, match=text):
+            mg.erwartet_s6_pruefen(falsch, plan_f)
+    assert mg.muss_eintreten_pruefen(['verlust', 'suche'], plan) == ['verlust', 'suche']
+    for falsch, plan_f, text in ((['umsehen'], plan, 'unbekannt'), (['verlust', 'verlust'], plan,
+                                                                     'doppelt'),
+                                 ([], plan, 'nichtleere'), (['notaus_in_bewegung'], plan, 'notaus'),
+                                 (['suche'], [], 'Bezug')):
+        with pytest.raises(ValueError, match=text):
+            mg.muss_eintreten_pruefen(falsch, plan_f)

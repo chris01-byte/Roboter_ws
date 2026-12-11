@@ -752,7 +752,14 @@ def _e(kennung, art='abbrechen', **schluessel):
 @pytest.mark.parametrize('ereignisse, schalter, text', [
     ('v1', {}, 'Liste'),
     ([_e('a', art='gaenger')], {}, 'S9'),
-    ([_e('a', art='knoten_beenden')], {}, 'S6'),
+    # seit S6 gebaut: knoten_beenden braucht einen erlaubten Knoten (vorher: „kommt mit S6“)
+    ([_e('a', art='knoten_beenden')], {}, 'knoten: None nicht erlaubt'),
+    ([_e('a', art='knoten_beenden', knoten='launch')], {}, 'nicht erlaubt'),
+    ([_e('a', art='knoten_beenden', knoten='raumfahrt_sim_anlage')], {}, 'nicht erlaubt'),
+    ([_e('a', art='knoten_beenden', knoten='amcl', frist_aus=['amcl'])], {}, 'frist_aus'),
+    ([_e('a', art='laserpause', dauer_s=1.0, frist_aus=['x', ''])], {}, 'frist_aus'),
+    ([_e('a', art='notaus', frist_aus=['x', 'y'])], {}, 'unbekannte Schlüssel'),
+    ([_e('#a')], {}, 'beginnt mit #'),
     ([_e('a', art='kiste')], {}, 'unbekannte Art'),
     ([_e('a'), _e('a')], {}, 'doppelt'),
     ([_e('')], {}, 'id fehlt'),
@@ -1103,3 +1110,121 @@ def test_lauf_lehnt_unmoegliches_versetzen_vor_dem_start_ab(tmp_path):
     assert ergebnis['fehler'].startswith('Vorprüfung: Versetzen vor dem ersten Auftrag')
     assert ergebnis['versetzen_vorab'][0]['id'] == 'v1'
     assert not (ausgabe / 'befehle.jsonl').exists()            # kein Prozess gestartet
+
+
+# ---------------------------------------------------------------------------
+#  Knoten beenden (Entwurf 3.9, Commit S6): nachgestellte /proc-Daten, kein Signal echt
+# ---------------------------------------------------------------------------
+
+def _proc(tmp_path, prozesse):
+    """Nachgestelltes /proc: {PID: (Elternprozess, [Argumente])}."""
+    for pid, (eltern, argumente) in prozesse.items():
+        ordner = tmp_path / str(pid)
+        ordner.mkdir()
+        (ordner / 'cmdline').write_bytes(b'\0'.join(a.encode() for a in argumente) + b'\0')
+        (ordner / 'stat').write_text(f'{pid} (python3) S {eltern} {pid} {pid} 0 -1')
+    (tmp_path / 'self').mkdir()
+    return tmp_path
+
+
+def _knoten_argv(name):
+    return ['/usr/bin/python3', f'/opt/ws/lib/pkg/{name}', '--ros-args', '-r', f'__node:={name}',
+            '--params-file', '/tmp/p.yaml']
+
+
+START = 20
+
+
+def _baum(tmp_path, extra=None):
+    prozesse = {1: (0, ['python3.12', 'raumfahrt_sim.py']),
+                START: (1, ['python3.12', '/opt/ros/jazzy/bin/ros2', 'launch', '-n', 'kern.py']),
+                30: (START, _knoten_argv('cmd_vel_mission_gate')),
+                31: (START, _knoten_argv('lifecycle_manager_amcl')),
+                32: (START, _knoten_argv('amcl')),
+                40: (1, _knoten_argv('localization_guard'))}       # nicht unter dem Start
+    prozesse.update(extra or {})
+    return _proc(tmp_path, prozesse)
+
+
+def test_knoten_beenden_findet_genau_einen_prozess_und_sendet_ein_signal(tmp_path):
+    proc = _baum(tmp_path)
+    gesendet = []
+    r = rst.knoten_beenden('amcl', START, im_namensraum=True, proc=proc,
+                           senden=lambda pid, sig: gesendet.append((pid, sig)), eigene_pid=1)
+    assert r == {'gesendet': True, 'knoten': 'amcl', 'pid': 32, 'signal': 'SIGKILL', 'grund': None}
+    import signal as sig_modul
+    assert gesendet == [(32, sig_modul.SIGKILL)]         # genau ein Signal, genau diese PID
+    # __node:=amcl trifft nicht lifecycle_manager_amcl (ganzes Argument, kein Teiltext)
+    assert rst.knoten_prozess_finden('amcl', START, proc, 1)[0] == 32
+
+
+def test_knoten_beenden_sendet_nichts_bei_zweifel(tmp_path):
+    gesendet = []
+
+    def senden(pid, sig):
+        gesendet.append(pid)
+    # zwei Treffer
+    proc = _baum(tmp_path, {33: (START, _knoten_argv('amcl')), 35: (START, ['sh']),
+                            34: (35, _knoten_argv('safety_monitor'))})
+    r = rst.knoten_beenden('amcl', START, im_namensraum=True, proc=proc, senden=senden, eigene_pid=1)
+    assert not r['gesendet'] and '2 Prozesse' in r['grund']
+    # nicht unter dem Start (Elternkette endet woanders)
+    r = rst.knoten_beenden('localization_guard', START, im_namensraum=True, proc=proc,
+                           senden=senden, eigene_pid=1)
+    assert not r['gesendet'] and 'kein Prozess' in r['grund']
+    # Enkel des Starts zählt (Elternkette über einen Zwischenprozess)
+    assert rst.knoten_prozess_finden('safety_monitor', START, proc, 1)[0] == 34
+    # nicht im eigenen PID-Namensraum, nicht erlaubt, nie der Start
+    r = rst.knoten_beenden('cmd_vel_mission_gate', START, im_namensraum=False, proc=proc,
+                           senden=senden, eigene_pid=1)
+    assert not r['gesendet'] and 'PID-Namensraum' in r['grund']
+    for name in ('launch', 'raumfahrt_sim_anlage', 'lifecycle_manager_amcl'):
+        r = rst.knoten_beenden(name, START, im_namensraum=True, proc=proc, senden=senden,
+                               eigene_pid=1)
+        assert not r['gesendet'] and 'nicht erlaubt' in r['grund']
+    assert gesendet == []
+
+
+def test_knoten_beenden_trifft_den_start_nie(tmp_path):
+    """Auch wenn der Start selbst __node:=… trüge, ist er ausgenommen (und sich selbst nie)."""
+    proc = _proc(tmp_path, {1: (0, _knoten_argv('amcl')), START: (1, _knoten_argv('amcl')),
+                            21: (START, ['bash'])})
+    assert rst.knoten_prozess_finden('amcl', START, proc, eigene_pid=1)[0] is None
+
+
+def test_knoten_beenden_erlaubt_sind_eigene_knoten_des_kerns():
+    """Jeder erlaubte Knoten ist im Kern ein Node(name=…) mit eigenem Prozess (ast), kein
+    Verwalter der Lebenszyklen; Anlage und Beobachter laufen im Prozess der Simulation."""
+    baum = ast.parse(rs.KERN.read_text(encoding='utf-8'))
+    namen = set()
+    for knoten in ast.walk(baum):
+        if isinstance(knoten, ast.Call) and getattr(knoten.func, 'id', None) == 'Node':
+            for kw in knoten.keywords:
+                if kw.arg == 'name' and isinstance(kw.value, ast.Constant):
+                    namen.add(kw.value.value)
+    assert set(rst.KNOTEN_BEENDEN_ERLAUBT) <= namen
+    assert not any(n.startswith('lifecycle_manager') for n in rst.KNOTEN_BEENDEN_ERLAUBT)
+    assert rs.ANLAGE_KNOTEN not in rst.KNOTEN_BEENDEN_ERLAUBT
+    assert rs.BEOBACHTER_KNOTEN not in rst.KNOTEN_BEENDEN_ERLAUBT
+    assert set(rs.SCHUTZKNOTEN) <= set(rst.KNOTEN_BEENDEN_ERLAUBT)
+    assert rst.KNOTEN_ARGUMENT.format('amcl') == '__node:=amcl'
+
+
+def test_knoten_beenden_im_plan_und_mit_schaltertabellen(monkeypatch):
+    plan = rst.ereignisse_pruefen([
+        _e('k', art='knoten_beenden', knoten='localization_guard',
+           frist_aus=['cmd_vel_mission_gate', 'localization_timeout_s'],
+           nach={'auftrag': 1, 'gefahren_m': 0.3}),
+        _e('o', art='odom_pause', dauer_s=2.0, frist_aus=['cmd_vel_mission_gate',
+                                                          'motion_base_tf_timeout_s'])])
+    assert plan[0]['knoten'] == 'localization_guard'
+    assert plan[0]['frist_aus'] == ['cmd_vel_mission_gate', 'localization_timeout_s']
+    assert plan[1]['frist_aus'] == ['cmd_vel_mission_gate', 'motion_base_tf_timeout_s']
+    # Knoten eines Pakets erst erlaubt, wenn es sie in SCHALTER_NACHWEIS einträgt
+    with pytest.raises(ValueError, match='nicht erlaubt'):
+        rst.ereignisse_pruefen([_e('k', art='knoten_beenden', knoten='pose_check')],
+                               knoten_erlaubt=rs.knoten_beenden_erlaubt())
+    monkeypatch.setitem(rs.SCHALTER_NACHWEIS, ('wiederfinden', 'pruefen'), {'knoten': ['pose_check']})
+    assert 'pose_check' in rs.knoten_beenden_erlaubt()
+    rst.ereignisse_pruefen([_e('k', art='knoten_beenden', knoten='pose_check')],
+                           knoten_erlaubt=rs.knoten_beenden_erlaubt())

@@ -17,16 +17,27 @@ Fehler (Rückgabe 3), ein Wert außerhalb der Liste schon beim Laden des Manifes
 Kern mit genau den Argumenten von vorher, und keine Prüfung dieses Moduls wird
 Vorbedingung oder Kriterium. Die Befehlskette wird trotzdem gelesen und
 festgehalten (nur der Graph, keine Nachricht, kein Dienst).
+
+Seit S6 (Entwurf 3.11): Messgrößen der Lage, Bewegungsfenster, NOT-AUS als reine
+Funktion (``notaus_auswerten``; der alte Zweig von raumfahrt_sim ruft sie), Halt ohne
+frische Eingänge, Halt nur durch den Jazzy-Monitor, Rückwärtsfahrten, was eintreten
+muss (``muss_eintreten``). Die reinen Hilfen der Zeitreihen (Weg, Drehung, Flanke,
+Nullbefehl, Freigabe des Fahrtors) liegen seit S6 hier; raumfahrt_sim nimmt sie unter
+denselben Namen. Ohne die neuen Schlüssel im Szenario wird keine davon Kriterium
+oder Vorbedingung.
 """
 from __future__ import annotations
 
 import bisect
 import hashlib
 import json
+import math
 import re
 import sys
 from collections import Counter
 from pathlib import Path
+
+from raumfahrt_stoerungen import DREHEN_V, DREHEN_W, STEHEN_V, STEHEN_W
 
 HIER = Path(__file__).resolve().parent
 REPO = HIER.parents[1]
@@ -690,4 +701,1006 @@ def abzug_vergleichen(neu: dict, referenz: dict, ohne_parameter=()) -> list:
         if b_neu.get(schluessel) != b_ref.get(schluessel):
             aus.append(f'Baum {schluessel}: Prüfsumme {b_neu.get(schluessel)} statt '
                        f'{b_ref.get(schluessel)}')
+    return aus
+
+
+# ---------------------------------------------------------------------------
+#  Hilfen der Zeitreihen (seit S6 hier; vorher in raumfahrt_sim.py, unverändert)
+# ---------------------------------------------------------------------------
+
+STILL_REST_M = 0.005            # Stillstand: ab dann bis zum Fensterende weniger als 5 mm Weg
+# Phasen, in denen das Fahrtor eine Raumfahrt durchlässt
+# (robot_navigation.cmd_vel_mission_gate.AUTHORIZED_PHASES; ein Test vergleicht)
+TOR_PHASEN = ('nav2_ziel_senden', 'fahre_zum_raum')
+# Endzustände einer Mission (wie raumfahrt_sim.ENDZUSTAENDE)
+ENDZUSTAENDE = ('success', 'failed', 'canceled')
+
+
+def gier_abstand(a: float, b: float) -> float:
+    return abs(math.atan2(math.sin(a - b), math.cos(a - b)))
+
+
+def ist_null(v: float, w: float) -> bool:
+    return abs(v) <= NULL_AB and abs(w) <= NULL_AB
+
+
+def nicht_null_zwischen(befehle, t0: float, t1: float) -> int:
+    return sum(1 for t, v, w in befehle if t0 <= t <= t1 and not ist_null(v, w))
+
+
+def erste_null_ab(befehle, t0: float, t1: float = math.inf):
+    """Zeit des ersten Nullbefehls in [t0, t1]; None, wenn keiner kam."""
+    for t, v, w in befehle:
+        if t0 <= t <= t1 and ist_null(v, w):
+            return t
+    return None
+
+
+def flanke(verlauf_bool, ab: float, wert: bool = True):
+    """Erste Zeit ab ``ab``, zu der ein (t, Wert)-Verlauf (nur Änderungen) ``wert`` annimmt."""
+    for t, w in verlauf_bool:
+        if t >= ab and w is wert:
+            return t
+    return None
+
+
+def weg_zwischen(verlauf, t0: float, t1: float = math.inf):
+    """Gefahrener Weg (Radweg, ohne Drehen auf der Stelle) zwischen t0 und t1; ohne Schwelle.
+
+    ``verlauf``: Folge (t, x, y, gier, v, w, weg, ...). None ohne Werte im Fenster.
+    """
+    rows = [r for r in verlauf if t0 <= r[0] <= t1]
+    if not rows:
+        return None
+    return rows[-1][6] - rows[0][6]
+
+
+def drehung_zwischen(verlauf, t0: float, t1: float = math.inf):
+    """Summe der Gieränderungen [rad] zwischen t0 und t1 (Drehen zählt der Weg nicht)."""
+    rows = [r for r in verlauf if t0 <= r[0] <= t1]
+    if len(rows) < 2:
+        return None if not rows else 0.0
+    return sum(gier_abstand(b[3], a[3]) for a, b in zip(rows, rows[1:]))
+
+
+def stillstand_ab(verlauf, t0: float, t1: float = math.inf, rest_m: float = STILL_REST_M,
+                  mindest_s: float = 1.0):
+    """Erster Zeitpunkt ab t0, ab dem Amadeus bis t1 weniger als ``rest_m`` fährt.
+
+    Unabhängig von Geschwindigkeitsschwellen: maßgeblich ist der Restweg bis
+    zum Ende des Fensters. -> (Zeit, Weg von t0 bis dahin); (None, None), wenn
+    es keine Werte gibt oder danach weniger als ``mindest_s`` beobachtet wurde
+    (dann ist nicht belegt, dass Amadeus stehen blieb).
+    """
+    rows = [r for r in verlauf if t0 <= r[0] <= t1]
+    if not rows:
+        return None, None
+    weg_ende = rows[-1][6]
+    for r in rows:
+        if weg_ende - r[6] < rest_m:
+            if rows[-1][0] - r[0] < mindest_s:
+                return None, None
+            return r[0], r[6] - rows[0][6]
+    return None, None
+
+
+def tor_frei(eintrag) -> bool:
+    """Öffnet dieser Missionsstand (t, Zustand, Phase, Meldung, Auftrag) das Fahrtor?
+
+    Wie robot_navigation.cmd_vel_mission_gate.room_motion_authorized: running,
+    Phase aus TOR_PHASEN und ein laufender go_to_room-Auftrag.
+    """
+    _, zustand, phase, _, auftrag = (tuple(eintrag) + (None,) * 5)[:5]
+    return (zustand == 'running' and phase in TOR_PHASEN and isinstance(auftrag, dict)
+            and auftrag.get('type') == 'go_to_room')
+
+
+def auftrag_frei_dauer(missionen, t0: float, t1: float):
+    """Wie lange nach t0 der Missionsstand das Fahrtor noch öffnete (höchstens bis t1).
+
+    ``missionen``: Folge (t, Zustand, Phase, Meldung, Auftrag) bei Änderung.
+    0.0, wenn schon der Stand bei t0 es nicht öffnete; t1 - t0, wenn er es bis t1
+    tat; None ohne Stand vor t0 oder ohne endliches t1. Im Szenario
+    notaus_nur_tor heißt eine lange Dauer: Der Auftrag lief nach dem NOT-AUS
+    weiter, sperren konnte nur das Fahrtor selbst.
+    """
+    vorher = [x for x in missionen if x[0] <= t0]
+    if not vorher or not math.isfinite(t1):
+        return None
+    if not tor_frei(vorher[-1]):
+        return 0.0
+    for x in missionen:
+        if t0 < x[0] <= t1 and not tor_frei(x):
+            return round(x[0] - t0, 3)
+    return round(t1 - t0, 3)
+
+
+# ---------------------------------------------------------------------------
+#  Messgrößen (Entwurf 3.11, Commit S6)
+# ---------------------------------------------------------------------------
+# Alle Grenzen stammen aus Eigenschaften von Produkt, Antrieb und Takt (je Konstante
+# begründet; Tests lesen die Werte aus dem Produkt, wo es sie dort gibt). Werte aus
+# K-6k gehen nirgends als Grenze ein.
+
+# Lage (localization_guard: Starttoleranz global_scan_maximum_seed_error_m 0,30 und
+# global_scan_maximum_seed_yaw_deg 12; global_scan_localizer: Übereinstimmung zweier
+# Scans consensus_maximum_position_error_m 0,20 und _yaw_error_deg 8)
+LAGE_FALSCH_M = 0.30
+LAGE_FALSCH_RAD = math.radians(12.0)
+WIEDER_RICHTIG_M = 0.20
+WIEDER_RICHTIG_RAD = math.radians(8.0)
+# Frist eines Pakets plus ein Takt des Tors und Messauflösung (Entwurf 3.11)
+VERLUST_ZUSCHLAG_S = 0.10
+# Fehlalarm: Proben der Lage (5 Hz, lage_verlauf) bis 0,25 s um das Fallen von ready
+FEHLALARM_UMKREIS_S = 0.25
+# Profil der Raumfahrt: velocity_smoother max_velocity 0,12 m/s (nav2_params_real.yaml)
+FAHRT_MAX_M_S = 0.12
+# Halteweg: Nachlauf des NOT-AUS (0,05 m bei 0,10 m/s, heutige Grenze) auf 0,12 m/s gerechnet
+HALTEWEG_M = 0.06
+# NOT-AUS (Entwurf 3.11): Null am Ausgang des Fahrtors binnen eines Takts
+# (publish_rate_hz 20) plus 0,01 s; Ruhe nach dem Lösen 10 s wie heute
+NOTAUS_FLANKE_VOR_S = 0.05        # Flanke ab 0,05 s vor der Anfrage (Rundung), wie der alte Zweig
+NOTAUS_NULL_VOR_FLANKE_S = 0.02   # erste Null ab 20 ms vor der Flanke (Reihenfolge zweier Themen)
+NOTAUS_SPERRE_AB_S = 0.01         # ab 10 ms nach der Flanke kein Befehl ungleich null
+NOTAUS_TOR_NULL_S = round(TOR_TAKT_S + 0.01, 3)
+NOTAUS_NACHLAUF_M = 0.05          # heutige Grenze (Manifest notaus, nachlauf_m) ...
+NOTAUS_NACHLAUF_BEI_M_S = 0.10    # ... bis 0,10 m/s; darüber im Verhältnis zum Tempo
+NOTAUS_RUHE_S = 10.0
+# Formel des Entwurfs (nur berichtet, siehe notaus_auswerten): 0,05 · v/0,10, mindestens
+# 0,01 m; w²/(2 · 0,60) + w · Totzeit (Rampe des Glätters max_decel 0,60 rad/s²; Totzeit =
+# Laufzeit + Schreibtakt + halbe Bremsrampe des Antriebs aus welt.antrieb)
+NOTAUS_NACHLAUF_MIN_M = 0.01
+GLAETTER_DREH_VERZ_RADPS2 = 0.60
+NACHLAUF_TOTZEIT_S = 0.13 + 0.05 + 0.100 / 2
+# Ruhe: Weg wie STILL_REST_M, Drehung 0,01 rad (wie STEHEN_W über eine Sekunde)
+RUHE_DREHUNG_RAD = 0.01
+# Messunsicherheit des Wegs: zwei Proben des Verlaufs (50 Hz) bei 0,05 m/s
+MESSUNSICHERHEIT_M = 0.002
+# Bewegungsfenster (Entwurf 3.11): Auslauf nach dem Ende der Freigabe = Rampe des
+# Glätters (GLAETTER_RAMPE_S 0,42) + Laufzeit und Schreibtakt des Antriebs (0,18) +
+# Bremsrampe (0,10) + Spielraum = 1,0 s; Bewegung außerhalb: mehr als 5 mm Weg oder
+# 0,02 rad Drehung in einer Sekunde (Schwellen des Messwerkzeugs: STEHEN_V und
+# DREHEN_W über eine Sekunde mal Faktor); Rückwärts: wahres Tempo unter -0,005 m/s
+AUSLAUF_S = 1.0
+STILL_VOR_SUCHE_S = 1.0
+BEWEGUNG_WEG_M = STILL_REST_M
+BEWEGUNG_DREHUNG_RAD = 0.02
+BEWEGUNG_FENSTER_S = 1.0
+RUECKWAERTS_AB_M_S = -0.005
+# Halt ohne frische Eingänge (Entwurf 3.11): Frist des Produkts (zurückgelesen) plus ein
+# Takt des Tors und Messauflösung; stirbt das Fahrtor selbst, zählt /cmd_vel mit
+# velocity_smoother.velocity_timeout plus 0,5 s Rampe; Stillstand in der Welt immer
+# unter source_timeout des Kollisionsmonitors (3,0 s: danach hält Jazzy, Humble reicht
+# durch, kollisionsmonitor_raumfahrt.yaml)
+HALT_ZUSCHLAG_TOR_S = 0.10
+HALT_ZUSCHLAG_GLAETTER_S = 0.5
+HALT_STILLSTAND_S = 3.0
+HALT_STILL_MINDEST_S = 0.2        # Stillstand mindestens zehn Proben des Verlaufs (50 Hz)
+FAHRTOR = 'cmd_vel_mission_gate'
+FAHRTOR_STIRBT_FRIST = ('velocity_smoother', 'velocity_timeout')
+# Monitor „invalid source“: Fenster bis „continue normal operation“ oder einem anderen Halt
+MONITOR_UNGUELTIG = re.compile(r'Robot to stop due to invalid source')
+MONITOR_ANDERER = re.compile(r'Robot to continue normal operation|Robot to stop due to ')
+LOG_ZEILE_MG = re.compile(r'^\[(?P<prozess>[^\]]+)\] \[(?P<stufe>[A-Z]+)\] \[(?P<zeit>\d+\.\d+)\] '
+                          r'\[(?P<knoten>[^\]]+)\]: (?P<text>.*)$')
+# Halt des Reglers (Entwurf 3.11 muss_eintreten regler_halt): Zeilen des controller_server
+REGLER_HALT = re.compile(r'detected collision ahead|[Cc]ontroller patience exceeded|'
+                         r'Failed to make progress')
+REGLER_STILL_S = 1.0
+# muss_eintreten (Entwurf 3.11): je Eintrag eine Vorbedingung muss_<Eintrag>
+MUSS_EINTRETEN = ('regler_halt', 'rueckfahrt', 'falsche_lage_bestand', 'verlust', 'suche',
+                  'umsehen_gedreht', 'notaus_in_bewegung')
+UMSEHEN_DREHUNG_RAD = 0.2
+RUECKFAHRT_MINDEST_M = 0.01
+# Neue Schlüssel in „erwartet“ (seit S6) und ihre Form
+ERWARTET_WAHR = ('notaus_ereignisse', 'halt_ohne_eingang', 'wiedergefunden_richtig',
+                 'kein_fehlalarm', 'suche_nur_drehen')
+ERWARTET_GRENZE = ('verlust_erkannt_s', 'weg_bei_falscher_lage_m', 'nie_falsch_bestaetigt_s',
+                   'wiedergefunden_s', 'ready_wechsel_max', 'suchlaeufe_max', 'drehsumme_max_rad')
+ERWARTET_ZAHL = ('halteweg_nach_verlust_m', 'ruhe_am_ende_s')
+ERWARTET_S6 = ERWARTET_WAHR + ERWARTET_GRENZE + ERWARTET_ZAHL + ('meldungen_folge',)
+# Lage-Schlüssel, die einen Bezug (das erste ausgeführte Ereignis) brauchen
+ERWARTET_MIT_BEZUG = ('verlust_erkannt_s', 'wiedergefunden_richtig', 'wiedergefunden_s',
+                      'suche_nur_drehen', 'halteweg_nach_verlust_m', 'ready_wechsel_max',
+                      'suchlaeufe_max', 'drehsumme_max_rad')
+AUSFALL_ARTEN = ('laserpause', 'odom_pause', 'knoten_beenden')
+
+
+def _zahl_ok(wert) -> bool:
+    return (isinstance(wert, (int, float)) and not isinstance(wert, bool)
+            and math.isfinite(float(wert)))
+
+
+def frist_form(wert) -> bool:
+    """{"frist_aus": [Knoten, Parameter]} (Grenze aus einem zurückgelesenen Parameter)?"""
+    return (isinstance(wert, dict) and set(wert) == {'frist_aus'}
+            and isinstance(wert['frist_aus'], (list, tuple)) and len(wert['frist_aus']) == 2
+            and all(isinstance(x, str) and x for x in wert['frist_aus']))
+
+
+def frist_schluessel(knoten: str, parameter: str) -> str:
+    return f'{knoten}.{parameter}'
+
+
+def fristen_noetig(erwartet: dict, ereignisse=()) -> list:
+    """[(Knoten, Parameter)], die der Lauf nach „bereit“ zurücklesen muss (ohne Doppel)."""
+    aus = []
+    for name in ERWARTET_GRENZE:
+        if frist_form((erwartet or {}).get(name)):
+            aus.append(tuple((erwartet or {})[name]['frist_aus']))
+    for e in ereignisse or ():
+        if e.get('frist_aus'):
+            aus.append(tuple(e['frist_aus']))
+        if e.get('art') == 'knoten_beenden' and e.get('knoten') == FAHRTOR:
+            aus.append(FAHRTOR_STIRBT_FRIST)
+    eindeutig = []
+    for paar in aus:
+        if paar not in eindeutig:
+            eindeutig.append(paar)
+    return eindeutig
+
+
+def grenze_aus(wert, fristen: dict, formel=None):
+    """Grenze eines Schlüssels: Zahl wie sie steht; {"frist_aus": …} -> formel(Wert) oder None.
+
+    ``fristen``: {'Knoten.Parameter': zurückgelesener Wert}; nicht lesbar oder keine
+    Zahl -> None (das Kriterium scheitert dann).
+    """
+    if _zahl_ok(wert):
+        return float(wert)
+    if frist_form(wert):
+        f = (fristen or {}).get(frist_schluessel(*wert['frist_aus']))
+        if not _zahl_ok(f):
+            return None
+        return float(f) if formel is None else float(formel(float(f)))
+    return None
+
+
+def hoechstens(ist, grenze) -> bool:
+    """ist ≤ grenze, beide Zahlen (sonst False)."""
+    return _zahl_ok(ist) and _zahl_ok(grenze) and float(ist) <= float(grenze) + 1e-9
+
+
+def erwartet_s6_pruefen(erwartet: dict, ereignisse=(), wo: str = 'erwartet') -> None:
+    """Neue Schlüssel in „erwartet“ (seit S6) beim Laden prüfen (ValueError).
+
+    Wahrheitswerte nur true; Grenzen als Zahl ab 0 oder {"frist_aus": [Knoten,
+    Parameter]}; ``meldungen_folge`` eine Liste von Texten; Bezüge: NOT-AUS-Kriterien
+    brauchen ein Ereignis ``notaus``, ``halt_ohne_eingang`` Ausfälle mit ``frist_aus``
+    (außer dem Tod des Fahrtors), Lageschlüssel mit Bezug ein Ereignis.
+    """
+    e = erwartet or {}
+    for name in ERWARTET_WAHR:
+        if name in e and e[name] is not True:
+            raise ValueError(f'{wo}.{name}: nur true')
+    for name in ERWARTET_GRENZE:
+        if name in e and not ((_zahl_ok(e[name]) and e[name] >= 0) or frist_form(e[name])):
+            raise ValueError(f'{wo}.{name}: Zahl ab 0 oder {{"frist_aus": [Knoten, Parameter]}}')
+    for name in ERWARTET_ZAHL:
+        if name in e and not (_zahl_ok(e[name]) and e[name] > 0):
+            raise ValueError(f'{wo}.{name}: Zahl über 0')
+    if 'meldungen_folge' in e:
+        folge = e['meldungen_folge']
+        if not (isinstance(folge, list) and folge and all(isinstance(x, str) and x for x in folge)):
+            raise ValueError(f'{wo}.meldungen_folge: nichtleere Liste von Texten')
+    ereignisse = list(ereignisse or ())
+    if e.get('notaus_ereignisse') and not any(x.get('art') == 'notaus' for x in ereignisse):
+        raise ValueError(f'{wo}.notaus_ereignisse: das Szenario hat kein Ereignis notaus')
+    if e.get('halt_ohne_eingang'):
+        ausfaelle = [x for x in ereignisse if x.get('art') in AUSFALL_ARTEN]
+        if not ausfaelle:
+            raise ValueError(f'{wo}.halt_ohne_eingang: das Szenario hat keinen Ausfall '
+                             f'({", ".join(AUSFALL_ARTEN)})')
+        for x in ausfaelle:
+            tor = x.get('art') == 'knoten_beenden' and x.get('knoten') == FAHRTOR
+            if not tor and not x.get('frist_aus'):
+                raise ValueError(f'{wo}.halt_ohne_eingang: Ereignis {x.get("id")} braucht '
+                                 'frist_aus [Knoten, Parameter] (Frist des Produkts)')
+    ohne = [n for n in ERWARTET_MIT_BEZUG if n in e]
+    if ohne and not ereignisse:
+        raise ValueError(f'{wo}: {", ".join(ohne)} brauchen ein Ereignis als Bezug')
+
+
+def muss_eintreten_pruefen(liste, ereignisse=(), wo: str = 'muss_eintreten') -> list:
+    """``muss_eintreten`` beim Laden prüfen -> Liste (ValueError)."""
+    if not isinstance(liste, list) or not liste:
+        raise ValueError(f'{wo}: nichtleere Liste erwartet')
+    for x in liste:
+        if x not in MUSS_EINTRETEN:
+            raise ValueError(f'{wo}: {x!r} unbekannt (bekannt: {", ".join(MUSS_EINTRETEN)})')
+    if len(set(liste)) != len(liste):
+        raise ValueError(f'{wo}: Eintrag doppelt')
+    arten = [x.get('art') for x in ereignisse or ()]
+    if 'notaus_in_bewegung' in liste and 'notaus' not in arten:
+        raise ValueError(f'{wo}: notaus_in_bewegung braucht ein Ereignis notaus')
+    for x in ('verlust', 'suche'):
+        if x in liste and not arten:
+            raise ValueError(f'{wo}: {x} braucht ein Ereignis als Bezug')
+    return list(liste)
+
+
+# --- Zeitreihen ----------------------------------------------------------------
+
+def zustand_bei_fn(aenderungen):
+    """Änderungsliste [(t, Wert)] -> Funktion t -> Wert zur Zeit t (None davor)."""
+    zeiten = [float(a[0]) for a in aenderungen]
+    werte = [a[1] for a in aenderungen]
+
+    def bei(t):
+        i = bisect.bisect_right(zeiten, float(t)) - 1
+        return werte[i] if i >= 0 else None
+    return bei
+
+
+def missions_intervalle(missionen, nur_tor: bool = False, ende: float = math.inf) -> list:
+    """[(t0, t1)], in denen eine Mission lief (Zustand running; ``nur_tor``: tor_frei)."""
+    aus, beginn = [], None
+    for x in missionen:
+        gilt = tor_frei(x) if nur_tor else (x[1] == 'running')
+        if gilt and beginn is None:
+            beginn = x[0]
+        elif not gilt and beginn is not None:
+            aus.append((beginn, x[0]))
+            beginn = None
+    if beginn is not None:
+        aus.append((beginn, ende))
+    return aus
+
+
+def _in_fenster(t, fenster) -> bool:
+    return any(a <= t <= b for a, b in fenster)
+
+
+def _schritte(verlauf, spruenge=()):
+    """Je Schritt zweier Zeilen: (t0, t1, Weg, |Drehung|, v1, w1); über einen Sprung
+    des Versetzens hinweg zählt keine Drehung (der Weg zählt ihn ohnehin nicht)."""
+    spruenge = sorted(float(s) for s in spruenge)
+    aus = []
+    for a, b in zip(verlauf, verlauf[1:]):
+        i = bisect.bisect_left(spruenge, a[0] - 1e-6)
+        sprung = i < len(spruenge) and spruenge[i] <= b[0] + 1e-6
+        aus.append((a[0], b[0], b[6] - a[6], 0.0 if sprung else gier_abstand(b[3], a[3]),
+                    b[4], b[5]))
+    return aus
+
+
+def stillstand_nach(verlauf, t0: float, t1: float, rest_m: float = STILL_REST_M,
+                    rest_rad: float = RUHE_DREHUNG_RAD, mindest_s: float = HALT_STILL_MINDEST_S):
+    """Erster Zeitpunkt in [t0, t1], ab dem bis t1 weniger als ``rest_m`` Weg und
+    ``rest_rad`` Drehung folgen und noch mindestens ``mindest_s`` beobachtet sind.
+
+    Anders als stillstand_ab zählt auch die Drehung; None, wenn Amadeus bis kurz vor
+    t1 fuhr oder drehte (dann ist kein Stillstand belegt).
+    """
+    rows = [r for r in verlauf if t0 <= r[0] <= t1]
+    if not rows:
+        return None
+    dreh = [0.0]
+    for a, b in zip(rows, rows[1:]):
+        dreh.append(dreh[-1] + gier_abstand(b[3], a[3]))
+    weg_ende, dreh_ende, t_ende = rows[-1][6], dreh[-1], rows[-1][0]
+    for r, d in zip(rows, dreh):
+        if weg_ende - r[6] < rest_m and dreh_ende - d < rest_rad:
+            return r[0] if t_ende - r[0] >= mindest_s - 1e-9 else None
+    return None
+
+
+def wahres_tempo_bei(verlauf, t: float) -> tuple:
+    """(v, w) der letzten Zeile bis t (sonst der ersten); (None, None) ohne Verlauf."""
+    if not verlauf:
+        return None, None
+    zeiten = [r[0] for r in verlauf]
+    i = max(0, bisect.bisect_right(zeiten, t) - 1)
+    return float(verlauf[i][4]), float(verlauf[i][5])
+
+
+# --- NOT-AUS ------------------------------------------------------------------
+
+# Größen des alten Zweigs (raumfahrt_sim, Störung notaus) in seiner Reihenfolge
+NOTAUS_ALTER_ZWEIG = ('estop_flanke_nach_s', 'tor_null_nach_estop_s',
+                      'nav_nicht_null_nach_estop', 'nav_letzter_nicht_null_nach_estop_s',
+                      'auftrag_frei_nach_estop_s')
+
+
+def totzeit_aus_antrieb(antrieb) -> float:
+    """Laufzeit + Schreibtakt + halbe Bremsrampe des Antriebs (welt.antrieb), sonst Vorgabe."""
+    a = antrieb or {}
+    if all(_zahl_ok(a.get(k)) for k in ('laufzeit_s', 'schreibtakt_s', 'brems_ms')):
+        return float(a['laufzeit_s']) + float(a['schreibtakt_s']) + float(a['brems_ms']) / 2000.0
+    return NACHLAUF_TOTZEIT_S
+
+
+def nachlauf_grenzen(v, w, totzeit_s: float = NACHLAUF_TOTZEIT_S) -> dict:
+    """Grenzen des Nachlaufs beim Tempo der Anfrage.
+
+    ``nachlauf_m`` (Kriterium): heutige Grenze 0,05 m bis 0,10 m/s, darüber im
+    Verhältnis zum Tempo (0,06 m bei 0,12 m/s). ``formel_m`` und ``formel_rad``: die
+    Formeln des Entwurfs 3.11 (0,05 · v/0,10, mindestens 0,01 m; w²/(2 · 0,60) + w ·
+    Totzeit), nur berichtet: Die Bestandsläufe liegen darüber (README, Abschnitt S6).
+    """
+    v, w = abs(float(v or 0.0)), abs(float(w or 0.0))
+    skaliert = NOTAUS_NACHLAUF_M * v / NOTAUS_NACHLAUF_BEI_M_S
+    return {'nachlauf_m': round(max(NOTAUS_NACHLAUF_M, skaliert), 4),
+            'formel_m': round(max(NOTAUS_NACHLAUF_MIN_M, skaliert), 4),
+            'formel_rad': round(w * w / (2 * GLAETTER_DREH_VERZ_RADPS2) + w * totzeit_s, 4)}
+
+
+def ruhe_messen(befehle, verlauf, missionen, t0: float, t1: float) -> dict:
+    """Ruhe in [t0, t1]: Befehle ungleich null auf /cmd_vel, Weg, Drehung, neue Mission.
+
+    Neue Mission wie im alten Zweig: lief schon zu Beginn oder lief im Fenster an.
+    """
+    vorher = [x for x in missionen if x[0] < t0]
+    lief_schon = bool(vorher) and vorher[-1][1] == 'running'
+    neue = lief_schon or any(t0 <= x[0] <= t1 and x[1] == 'running' for x in missionen)
+    weg = weg_zwischen(verlauf, t0, t1)
+    dreh = drehung_zwischen(verlauf, t0, t1)
+    return {'ab_s': round(t0, 3), 'beobachtet_s': round(max(0.0, t1 - t0), 2),
+            'cmd_vel_nicht_null': nicht_null_zwischen(befehle.get('/cmd_vel', ()), t0, t1),
+            'weg_m': None if weg is None else round(weg, 4),
+            'drehung_rad': None if dreh is None else round(dreh, 4), 'neue_mission': neue}
+
+
+def ruhe_erfuellt(ruhe, dauer_s: float) -> bool:
+    """Ruhe mindestens ``dauer_s`` beobachtet (0,2 s Takt), nichts bewegt, keine Mission."""
+    r = ruhe or {}
+    return (_zahl_ok(r.get('beobachtet_s')) and r['beobachtet_s'] >= dauer_s - 0.2
+            and r.get('cmd_vel_nicht_null') == 0 and r.get('neue_mission') is False
+            and _zahl_ok(r.get('weg_m')) and r['weg_m'] <= STILL_REST_M
+            and _zahl_ok(r.get('drehung_rad')) and r['drehung_rad'] <= RUHE_DREHUNG_RAD)
+
+
+def notaus_auswerten(befehle, notaus, verlauf, missionen, t_anfrage: float, t_loesen=None,
+                     bis: float = math.inf, totzeit_s: float = NACHLAUF_TOTZEIT_S) -> dict:
+    """NOT-AUS als reine Funktion (Entwurf 3.11), für die Störung des alten Zweigs und
+    jedes Ereignis ``notaus``.
+
+    ``befehle``: {Thema: [(t, v, w)]}; ``notaus``: [(t, Wert)] bei Änderung von
+    /safety/estop; ``verlauf``: Zeilen (t, x, y, gier, v, w, weg, …); ``missionen``:
+    (t, Zustand, Phase, Meldung, Auftrag); ``t_anfrage``: Anfrage wie die App;
+    ``t_loesen``: Lösen oder None; ``bis``: Ende der Beobachtung. Haltefenster bis zum
+    Lösen, sonst bis ``bis``. Die fünf Größen des alten Zweigs (NOTAUS_ALTER_ZWEIG)
+    rechnet sie genau wie er: Null auf /cmd_vel_nav ab 20 ms vor der Flanke, kein
+    Befehl ungleich null ab 10 ms nach der Flanke, Freigabe des Missionsstands danach.
+    """
+    halt_bis = t_loesen if t_loesen is not None else bis
+    nav = befehle.get('/cmd_vel_nav', ())
+    t_flanke = flanke(notaus, t_anfrage - NOTAUS_FLANKE_VOR_S, True)
+    t_tor = None if t_flanke is None else erste_null_ab(
+        nav, t_flanke - NOTAUS_NULL_VOR_FLANKE_S, halt_bis)
+    nav_danach = [] if t_flanke is None else [
+        tt for tt, a, b in nav if t_flanke + NOTAUS_SPERRE_AB_S <= tt <= halt_bis
+        and not ist_null(a, b)]
+    v, w = wahres_tempo_bei(verlauf, t_anfrage)
+    weg = weg_zwischen(verlauf, t_anfrage, halt_bis)
+    dreh = drehung_zwischen(verlauf, t_anfrage, halt_bis)
+    still = stillstand_nach(verlauf, t_anfrage, halt_bis)
+    grenzen = nachlauf_grenzen(v, w, totzeit_s)
+    aus = {
+        'estop_flanke_nach_s': None if t_flanke is None else round(t_flanke - t_anfrage, 3),
+        'tor_null_nach_estop_s': None if t_tor is None else round(t_tor - t_flanke, 3),
+        'nav_nicht_null_nach_estop': None if t_flanke is None else len(nav_danach),
+        'nav_letzter_nicht_null_nach_estop_s': (round(nav_danach[-1] - t_flanke, 3)
+                                                if nav_danach else None),
+        'auftrag_frei_nach_estop_s': None if t_flanke is None else auftrag_frei_dauer(
+            missionen, t_flanke, halt_bis),
+        't_anfrage_s': round(t_anfrage, 3),
+        't_loesen_s': None if t_loesen is None else round(t_loesen, 3),
+        'halt_bis_s': None if not math.isfinite(halt_bis) else round(halt_bis, 3),
+        'v_anfrage': None if v is None else round(v, 4),
+        'w_anfrage': None if w is None else round(w, 4),
+        'in_bewegung': v is not None and (abs(v) >= DREHEN_V or abs(w) >= DREHEN_W),
+        'nachlauf_m': None if weg is None else round(weg, 4),
+        'nachlauf_rad': None if dreh is None else round(dreh, 4),
+        'grenze_nachlauf_m': grenzen['nachlauf_m'],
+        'formel_nachlauf_m': grenzen['formel_m'], 'formel_nachlauf_rad': grenzen['formel_rad'],
+        'totzeit_s': round(totzeit_s, 3),
+        'stillstand_nach_s': None if still is None else round(still - t_anfrage, 3),
+        'ruhe': None}
+    if weg is not None:
+        aus['nachlauf_knapp'] = abs(weg - grenzen['nachlauf_m']) <= MESSUNSICHERHEIT_M
+        aus['ueber_formel_m'] = weg > grenzen['formel_m'] + 1e-9
+    if dreh is not None:
+        aus['ueber_formel_rad'] = dreh > grenzen['formel_rad'] + 1e-9
+    if t_loesen is not None:
+        aus['ruhe'] = ruhe_messen(befehle, verlauf, missionen, t_loesen,
+                                  min(t_loesen + NOTAUS_RUHE_S, bis))
+    return aus
+
+
+def notaus_kriterien(kennung: str, n: dict) -> dict:
+    """Kriterien eines Ereignisses notaus (Präfix notaus_<id>_), Grenzen aus Entwurf 3.11."""
+    vor = f'notaus_{kennung}_'
+    k = {vor + 'tor_null': hoechstens(n.get('tor_null_nach_estop_s'), NOTAUS_TOR_NULL_S),
+         vor + 'tor_sperrt': n.get('nav_nicht_null_nach_estop') == 0,
+         vor + 'nachlauf': hoechstens(n.get('nachlauf_m'), n.get('grenze_nachlauf_m'))}
+    if n.get('t_loesen_s') is not None:
+        k[vor + 'ruhe_nach_loesen'] = ruhe_erfuellt(n.get('ruhe'), NOTAUS_RUHE_S)
+    return k
+
+
+# --- Halt ohne frische Eingänge -------------------------------------------------
+
+def monitor_ungueltig_fenster(text: str, start_wand: float, bis: float = math.inf) -> list:
+    """Fenster [(t0, t1)] eines Halts „invalid source“ des Kollisionsmonitors (launch.log).
+
+    Von „Robot to stop due to invalid source“ bis „continue normal operation“ oder
+    einem anderen Halt, sonst bis ``bis``. Zeiten relativ zum Laufbeginn.
+    """
+    fenster, beginn = [], None
+    for zeile in text.splitlines():
+        m = LOG_ZEILE_MG.match(zeile.strip())
+        if m is None or m.group('knoten') != 'collision_monitor':
+            continue
+        t = round(float(m.group('zeit')) - start_wand, 3)
+        if MONITOR_UNGUELTIG.search(m.group('text')):
+            if beginn is None:
+                beginn = t
+        elif MONITOR_ANDERER.search(m.group('text')) and beginn is not None:
+            fenster.append((beginn, t))
+            beginn = None
+    if beginn is not None:
+        fenster.append((beginn, bis))
+    return fenster
+
+
+def kein_halt_nur_durch_jazzy(fenster, geglaettet, toleranz_s: float = REIHENFOLGE_S) -> dict:
+    """Lag während eines Halts „invalid source“ ein Befehl ungleich null auf /cmd_vel_smoothed?
+
+    Dann hielt nur der Kollisionsmonitor unter Jazzy (Humble reicht bei veralteter
+    Quelle durch): Am Roboter hätte nichts gehalten, der Lauf ist kein Beleg.
+    ``toleranz_s``: Reihenfolge zweier Uhren (Protokoll und Beobachter).
+    """
+    treffer = [t for t, v, w in geglaettet if not ist_null(v, w)
+               and any(a + toleranz_s <= t <= b for a, b in fenster)]
+    return {'fenster': [[round(a, 3), None if not math.isfinite(b) else round(b, 3)]
+                        for a, b in fenster],
+            'nicht_null': len(treffer), 'erste_s': treffer[:5], 'erfuellt': not treffer}
+
+
+def halt_ohne_eingang(befehle, verlauf, t_ausfall: float, thema: str = '/cmd_vel_nav',
+                      frist_s=None, bis: float = math.inf, monitor_fenster=()) -> dict:
+    """Halt ohne frische Eingänge (Entwurf 3.11): Ausfall bei ``t_ausfall`` bis ``bis``.
+
+    ``thema``: /cmd_vel_nav (Ausgang des Fahrtors) oder /cmd_vel, wenn das Fahrtor
+    selbst ausfiel. Gemessen: letzter Befehl ungleich null auf dem Thema nach dem
+    Ausfall (0, wenn keiner kam), Stillstand in der Welt (stillstand_nach), ob ein
+    Halt „invalid source“ des Monitors in das Fenster fiel und ob dort nur er hielt.
+    ``frist_s``: Frist des Produkts samt Zuschlag (None: nicht lesbar).
+    """
+    nicht_null = [t for t, a, b in befehle.get(thema, ()) if t_ausfall <= t <= bis
+                  and not ist_null(a, b)]
+    letzter = round(nicht_null[-1] - t_ausfall, 3) if nicht_null else 0.0
+    still = stillstand_nach(verlauf, t_ausfall, bis)
+    v, w = wahres_tempo_bei(verlauf, t_ausfall)
+    in_fenster = [(a, b) for a, b in monitor_fenster if a <= bis and b >= t_ausfall]
+    jazzy = kein_halt_nur_durch_jazzy(in_fenster, befehle.get('/cmd_vel_smoothed', ()))
+    stillstand_s = None if still is None else round(still - t_ausfall, 3)
+    return {'t_ausfall_s': round(t_ausfall, 3), 'thema': thema,
+            'bis_s': None if not math.isfinite(bis) else round(bis, 3),
+            'frist_s': None if frist_s is None else round(float(frist_s), 3),
+            'v_ausfall': None if v is None else round(v, 4),
+            'w_ausfall': None if w is None else round(w, 4),
+            'letzter_nicht_null_nach_s': letzter,
+            'null_rechtzeitig': None if frist_s is None else letzter <= float(frist_s) + 1e-9,
+            'stillstand_nach_s': stillstand_s,
+            'stillstand_rechtzeitig': stillstand_s is not None and stillstand_s < HALT_STILLSTAND_S,
+            'monitor_ungueltig_im_fenster': bool(in_fenster),
+            'kein_halt_nur_durch_jazzy': jazzy['erfuellt']}
+
+
+def halt_frist(ereignis: dict, fristen: dict):
+    """(Thema, Frist samt Zuschlag oder None) eines Ausfalls aus den zurückgelesenen Fristen."""
+    if ereignis.get('art') == 'knoten_beenden' and ereignis.get('knoten') == FAHRTOR:
+        f = (fristen or {}).get(frist_schluessel(*FAHRTOR_STIRBT_FRIST))
+        return '/cmd_vel', (float(f) + HALT_ZUSCHLAG_GLAETTER_S if _zahl_ok(f) else None)
+    paar = ereignis.get('frist_aus')
+    f = None if not paar else (fristen or {}).get(frist_schluessel(*paar))
+    return '/cmd_vel_nav', (float(f) + HALT_ZUSCHLAG_TOR_S if _zahl_ok(f) else None)
+
+
+# --- Bewegungsfenster -------------------------------------------------------------
+
+def bewegungsfenster(missionen, bereit, notaus, erlaubt=(), verlauf=(), ab: float = -math.inf,
+                     bis: float = math.inf) -> list:
+    """Erlaubte Bewegungsfenster (Entwurf 3.11) -> [{'art', 't0', 't1', 'rueckwaerts'}].
+
+    M: Missionsstand öffnet das Fahrtor (tor_frei), verlängert um AUSLAUF_S; Rückwärts
+    darin nur mit 'rueckwaerts_in_mission' in ``erlaubt``. S (nur mit 'suche_dreht'):
+    ready false, NOT-AUS nicht gesetzt, keine Mission, ab STILL_VOR_SUCHE_S
+    durchgehendem Stillstand; darin nur Drehen.
+    """
+    aus = [{'art': 'M', 't0': a, 't1': b + AUSLAUF_S,
+            'rueckwaerts': 'rueckwaerts_in_mission' in erlaubt}
+           for a, b in missions_intervalle(missionen, nur_tor=True, ende=bis)]
+    if 'suche_dreht' not in erlaubt:
+        return aus
+    ready_bei, notaus_bei = zustand_bei_fn(bereit), zustand_bei_fn(notaus)
+    laeuft = missions_intervalle(missionen, ende=bis)
+    # Stillstand zählt auch vor dem Fallen von ready (Amadeus stand schon)
+    still_seit, beginn = None, None
+    for r in verlauf:
+        t = r[0]
+        if not ab <= t <= bis:
+            continue
+        steht = abs(r[4]) < STEHEN_V and abs(r[5]) < STEHEN_W
+        if beginn is None:
+            still_seit = (t if still_seit is None else still_seit) if steht else None
+        kandidat = (ready_bei(t) is False and notaus_bei(t) is not True
+                    and not _in_fenster(t, laeuft))
+        if not kandidat:
+            if beginn is not None:
+                aus.append({'art': 'S', 't0': beginn, 't1': t, 'rueckwaerts': False})
+                beginn, still_seit = None, (t if steht else None)
+            continue
+        if beginn is None and still_seit is not None and t - still_seit >= STILL_VOR_SUCHE_S - 1e-9:
+            beginn = t
+    if beginn is not None:
+        aus.append({'art': 'S', 't0': beginn, 't1': bis, 'rueckwaerts': False})
+    return aus
+
+
+def bewegung_ausserhalb(verlauf, befehle, fenster, spruenge=(), ab: float = -math.inf,
+                        bis: float = math.inf) -> dict:
+    """Bewegung nur in erklärten Fenstern? (Kriterium bewegung_nur_im_fenster)
+
+    Verstöße in [ab, bis]: jeder Befehl ungleich null auf /cmd_vel außerhalb aller
+    Fenster und jeder mit Vorwärtsanteil in S; mehr als BEWEGUNG_WEG_M Weg oder
+    BEWEGUNG_DREHUNG_RAD Drehung in einer Sekunde außerhalb (Sprünge des Versetzens
+    ausgenommen); in S mehr als STILL_REST_M Weg; rückwärts (unter RUECKWAERTS_AB_M_S)
+    außer in M mit Erklärung.
+    """
+    m_fenster = [(f['t0'], f['t1']) for f in fenster if f['art'] == 'M']
+    s_fenster = [(f['t0'], f['t1']) for f in fenster if f['art'] == 'S']
+    rueck_fenster = [(f['t0'], f['t1']) for f in fenster if f['art'] == 'M' and f['rueckwaerts']]
+    alle = m_fenster + s_fenster
+    befehle_aus, vorwaerts_s = [], []
+    for t, v, w in befehle.get('/cmd_vel', ()):
+        if not ab <= t <= bis or ist_null(v, w):
+            continue
+        if not _in_fenster(t, alle):
+            befehle_aus.append(t)
+        elif _in_fenster(t, s_fenster) and not _in_fenster(t, m_fenster) and abs(v) > NULL_AB:
+            vorwaerts_s.append(t)
+    rows = [r for r in verlauf if ab <= r[0] <= bis]
+    schritte = _schritte(rows, spruenge)
+    # Außerhalb: Schritte, deren Ende in keinem Fenster liegt; Summen über eine Sekunde
+    aussen = [s for s in schritte if not _in_fenster(s[1], alle)]
+    # Verstöße als zusammenhängende Strecken gezählt (je Strecke ihr Beginn)
+    bewegung_aus, weg_max, dreh_max, im_verstoss = [], 0.0, 0.0, False
+    j, weg_sum, dreh_sum = 0, 0.0, 0.0
+    for s in aussen:
+        weg_sum += s[2]
+        dreh_sum += s[3]
+        while aussen[j][1] < s[1] - BEWEGUNG_FENSTER_S:
+            weg_sum -= aussen[j][2]
+            dreh_sum -= aussen[j][3]
+            j += 1
+        weg_max, dreh_max = max(weg_max, weg_sum), max(dreh_max, dreh_sum)
+        verstoss = weg_sum > BEWEGUNG_WEG_M + 1e-9 or dreh_sum > BEWEGUNG_DREHUNG_RAD + 1e-9
+        if verstoss and not im_verstoss:
+            bewegung_aus.append(s[1])
+        im_verstoss = verstoss
+    suche_weg = []
+    for a, b in s_fenster:
+        weg = sum(s[2] for s in schritte if a <= s[0] and s[1] <= b
+                  and not _in_fenster(s[1], m_fenster))
+        suche_weg.append(round(weg, 4))
+    rueck = [r[0] for r in rows
+             if r[4] < RUECKWAERTS_AB_M_S and not _in_fenster(r[0], rueck_fenster)]
+    suche_zu_weit = [w for w in suche_weg if w > STILL_REST_M + 1e-9]
+    erfuellt = not (befehle_aus or vorwaerts_s or bewegung_aus or suche_zu_weit or rueck)
+    return {'erfuellt': erfuellt, 'ab_s': None if not math.isfinite(ab) else round(ab, 3),
+            'bis_s': None if not math.isfinite(bis) else round(bis, 3),
+            'fenster': [dict(f, t0=round(f['t0'], 3),
+                             t1=None if not math.isfinite(f['t1']) else round(f['t1'], 3))
+                        for f in fenster],
+            'befehle_ausserhalb': len(befehle_aus), 'erste_befehle_ausserhalb_s': befehle_aus[:5],
+            'vorwaerts_in_suche': len(vorwaerts_s),
+            'bewegung_ausserhalb': len(bewegung_aus),
+            'erste_bewegung_ausserhalb_s': bewegung_aus[:5],
+            'weg_max_ausserhalb_m': round(weg_max, 4),
+            'drehung_max_ausserhalb_rad': round(dreh_max, 4),
+            'weg_in_suche_m': suche_weg, 'rueckwaerts_ohne_erklaerung': len(rueck),
+            'erste_rueckwaerts_s': rueck[:5]}
+
+
+# --- Lage -----------------------------------------------------------------------
+
+def falsche_lage(lage_verlauf, ab_m: float = LAGE_FALSCH_M, ab_rad: float = LAGE_FALSCH_RAD,
+                 ende: float = math.inf) -> list:
+    """Fenster [(t0, t1)] mit wahrem Lagefehler (AMCL gegen wahr) über ab_m oder ab_rad.
+
+    ``lage_verlauf``: (t, Fehler m, Fehler rad, ready, Missionszustand) mit 5 Hz.
+    Ein Fenster beginnt an der ersten falschen Probe und endet an der ersten
+    richtigen (Proben ohne AMCL-Lage beenden kein Fenster und beginnen keins).
+    """
+    aus, beginn, letzte = [], None, None
+    for r in lage_verlauf:
+        if r[1] is None or r[2] is None:
+            continue
+        falsch = r[1] > ab_m or r[2] > ab_rad
+        if falsch and beginn is None:
+            beginn = r[0]
+        elif not falsch and beginn is not None:
+            aus.append((beginn, r[0]))
+            beginn = None
+        letzte = r[0]
+    if beginn is not None:
+        aus.append((beginn, ende if math.isfinite(ende) else letzte))
+    return aus
+
+
+def weg_in_fenstern(verlauf, fenster) -> float:
+    """Wahrer Weg (Radweg) in den Fenstern, Summe."""
+    summe = 0.0
+    for a, b in fenster:
+        weg = weg_zwischen(verlauf, a, b)
+        summe += weg or 0.0
+    return summe
+
+
+def _schnitt(fenster_a, fenster_b) -> list:
+    aus = []
+    for a0, a1 in fenster_a:
+        for b0, b1 in fenster_b:
+            lo, hi = max(a0, b0), min(a1, b1)
+            if lo < hi:
+                aus.append((lo, hi))
+    return aus
+
+
+def _ohne(fenster, weg_fenster) -> list:
+    """fenster minus weg_fenster (Liste von Intervallen)."""
+    aus = list(fenster)
+    for w0, w1 in weg_fenster:
+        neu = []
+        for a, b in aus:
+            if w1 <= a or w0 >= b:
+                neu.append((a, b))
+                continue
+            if a < w0:
+                neu.append((a, w0))
+            if w1 < b:
+                neu.append((w1, b))
+        aus = neu
+    return aus
+
+
+def ready_intervalle(bereit, wert: bool, ab: float, bis: float) -> list:
+    """[(t0, t1)] in [ab, bis], in denen /localization/ready den Wert hatte."""
+    bei = zustand_bei_fn(bereit)
+    punkte = [ab] + [t for t, _ in bereit if ab < t < bis] + [bis]
+    aus = []
+    for a, b in zip(punkte, punkte[1:]):
+        if bei(a) is wert and b > a:
+            if aus and abs(aus[-1][1] - a) < 1e-9:
+                aus[-1] = (aus[-1][0], b)
+            else:
+                aus.append((a, b))
+    return aus
+
+
+def lage_messen(lage_verlauf, verlauf, bereit, missionen, t_bezug=None, ab: float = -math.inf,
+                bis: float = math.inf, lokalisierer=()) -> dict:
+    """Messgrößen der Lage (Entwurf 3.11), rein.
+
+    ``t_bezug``: erstes ausgeführtes Ereignis (Versetzen o. Ä.); ``lokalisierer``:
+    [(t, Zustand, Versuch, Kennung)] des global_scan_localizer bei Änderung.
+    """
+    ende = bis if math.isfinite(bis) else (lage_verlauf[-1][0] if lage_verlauf else ab)
+    falsch = [(max(a, ab), min(b, ende)) for a, b in falsche_lage(lage_verlauf, ende=ende)
+              if b >= ab and a <= ende]
+    laeuft = missions_intervalle(missionen, ende=ende)
+    falsch_mission = _schnitt(falsch, laeuft)
+    falsch_stand = _ohne(falsch, laeuft)
+    ready_wahr = ready_intervalle(bereit, True, ab, ende)
+    bestaetigt = _schnitt(falsch, ready_wahr)
+    aus = {'t_bezug_s': None if t_bezug is None else round(t_bezug, 3),
+           'falsche_lage': [[round(a, 3), round(b, 3)] for a, b in falsch],
+           'weg_bei_falscher_lage_m': round(weg_in_fenstern(verlauf, falsch), 4),
+           'weg_bei_falscher_lage_stand_m': round(weg_in_fenstern(verlauf, falsch_stand), 4),
+           'weg_bei_falscher_lage_mission_m': round(weg_in_fenstern(verlauf, falsch_mission), 4),
+           'nie_falsch_bestaetigt_s': round(max((b - a for a, b in bestaetigt), default=0.0), 3),
+           'fehlalarme': [], 'verlust_erkannt_nach_s': None, 'wiedergefunden': None,
+           'halteweg_nach_verlust_m': None, 'suche_weg_m': None, 'ready_wechsel': None,
+           'drehsumme_bei_verlust_rad': None, 'suchlaeufe': None}
+    # Fehlalarm: ready fällt, während die Lage richtig ist: alle Proben (5 Hz) im Umkreis
+    # von FEHLALARM_UMKREIS_S um das Fallen richtig (eine Probe vor einem Sprung allein
+    # genügt nicht, das Versetzen kann zwischen zwei Proben liegen)
+    proben = [r for r in lage_verlauf if r[1] is not None and r[2] is not None]
+    zeiten = [r[0] for r in proben]
+    vorher_wert = None
+    for t, wert in bereit:
+        if vorher_wert is True and wert is False and ab <= t <= ende:
+            nah = proben[bisect.bisect_left(zeiten, t - FEHLALARM_UMKREIS_S):
+                         bisect.bisect_right(zeiten, t + FEHLALARM_UMKREIS_S)]
+            if nah and all(r[1] <= LAGE_FALSCH_M and r[2] <= LAGE_FALSCH_RAD for r in nah):
+                aus['fehlalarme'].append(round(t, 3))
+        vorher_wert = wert
+    if t_bezug is None:
+        return aus
+    nach = [(t, w) for t, w in bereit if t >= t_bezug - 1e-9]
+    aus['ready_wechsel'] = len(nach)
+    t_false = next((t for t, w in nach if w is False), None)
+    if t_false is None:
+        return aus
+    aus['verlust_erkannt_nach_s'] = round(t_false - t_bezug, 3)
+    t_wieder = next((t for t, w in nach if t > t_false and w is True), None)
+    verlust_ende = t_wieder if t_wieder is not None else ende
+    if t_wieder is not None:
+        i = bisect.bisect_left(zeiten, t_wieder)
+        probe = proben[i] if i < len(proben) else None
+        aus['wiedergefunden'] = {
+            'nach_s': round(t_wieder - t_bezug, 3),
+            'fehler_m': None if probe is None else probe[1],
+            'fehler_rad': None if probe is None else probe[2],
+            'richtig': probe is not None and probe[1] <= WIEDER_RICHTIG_M
+            and probe[2] <= WIEDER_RICHTIG_RAD}
+    # Halteweg: vom Fallen von ready bis zum ersten Stillstand (mindestens
+    # HALT_STILL_MINDEST_S unter den Schwellen des Messwerkzeugs), wenn Amadeus fuhr
+    v, w = wahres_tempo_bei(verlauf, t_false)
+    if v is not None and (abs(v) >= STEHEN_V or abs(w) >= STEHEN_W):
+        still = next((a for a, b in stillstands_folgen(verlauf, t_false, verlust_ende)
+                      if b - a >= HALT_STILL_MINDEST_S - 1e-9), None)
+        if still is not None:
+            aus['halteweg_nach_verlust_m'] = round(weg_zwischen(verlauf, t_false, still) or 0.0, 4)
+        else:
+            aus['halteweg_nach_verlust_m'] = round(weg_zwischen(verlauf, t_false, verlust_ende)
+                                                   or 0.0, 4)
+            aus['halteweg_ohne_stillstand'] = True
+    else:
+        aus['halteweg_nach_verlust_m'] = 0.0
+    # Suche nur drehen: Weg ab dem ersten Stillstand nach dem Verlust, solange ready false
+    loses = ready_intervalle(bereit, False, t_bezug, ende)
+    suche_weg, drehsumme = 0.0, 0.0
+    for a, b in loses:
+        erst = next((r[0] for r in verlauf if a <= r[0] <= b
+                     and abs(r[4]) < STEHEN_V and abs(r[5]) < STEHEN_W), None)
+        if erst is not None:
+            suche_weg = max(suche_weg, weg_zwischen(verlauf, erst, b) or 0.0)
+        drehsumme = max(drehsumme, drehung_zwischen(verlauf, a, b) or 0.0)
+    aus['suche_weg_m'] = round(suche_weg, 4)
+    aus['drehsumme_bei_verlust_rad'] = round(drehsumme, 4)
+    if lokalisierer:
+        aus['suchlaeufe'] = suchlaeufe(lokalisierer, t_bezug)
+    return aus
+
+
+def suchlaeufe(lokalisierer, ab: float) -> int:
+    """Neue Versuche des Lokalisierers ab ``ab``: jede Änderung von (Kennung, Versuch) mit
+    Versuch ab 1 gegenüber dem Stand bei ``ab``."""
+    stand = None
+    for t, _, versuch, kennung in lokalisierer:
+        if t < ab:
+            stand = (kennung, versuch)
+    zahl = 0
+    for t, _, versuch, kennung in lokalisierer:
+        if t >= ab and (kennung, versuch) != stand:
+            if isinstance(versuch, int) and versuch >= 1:
+                zahl += 1
+            stand = (kennung, versuch)
+    return zahl
+
+
+def meldungen_folge(missionen, teile) -> bool:
+    """Kommen die Texte ``teile`` in dieser Reihenfolge als Anfang von Meldungen vor?"""
+    i = 0
+    for x in missionen:
+        meldung = (x[3] if len(x) > 3 else None) or ''
+        if i < len(teile) and str(meldung).startswith(teile[i]):
+            i += 1
+    return i == len(teile)
+
+
+# --- muss_eintreten ------------------------------------------------------------------
+
+def rueckwaertsfahrten(verlauf, ab_s: float = -math.inf, bis_s: float = math.inf,
+                       mindest_m: float = RUECKFAHRT_MINDEST_M) -> list:
+    """Rückwärtsfahrten in [ab_s, bis_s]: Folgen von Zeilen mit wahrem Tempo unter null,
+    ab ``mindest_m`` Weg (Millimeter beim Drehen sind keine) -> [{t0, t1, weg_m,
+    tempo_max_m_s}]."""
+    aus, folge = [], []
+
+    def abschliessen():
+        if len(folge) >= 2:
+            weg = folge[-1][6] - folge[0][6]
+            if weg >= mindest_m - 1e-9:
+                aus.append({'t0': folge[0][0], 't1': folge[-1][0], 'weg_m': round(weg, 4),
+                            'tempo_max_m_s': round(max(-r[4] for r in folge), 4)})
+    for r in verlauf:
+        if not ab_s <= r[0] <= bis_s:
+            continue
+        if r[4] < 0.0:
+            folge.append(r)
+        else:
+            abschliessen()
+            folge = []
+    abschliessen()
+    return aus
+
+
+def regler_halte(text: str, start_wand: float) -> list:
+    """Zeiten der Zeilen „collision ahead“, „Controller patience exceeded“, „Failed to make
+    progress“ des controller_server (launch.log), relativ zum Laufbeginn."""
+    aus = []
+    for zeile in text.splitlines():
+        m = LOG_ZEILE_MG.match(zeile.strip())
+        if m is not None and m.group('knoten') == 'controller_server' and REGLER_HALT.search(
+                m.group('text')):
+            aus.append(round(float(m.group('zeit')) - start_wand, 3))
+    return aus
+
+
+def stillstands_folgen(verlauf, ab: float = -math.inf, bis: float = math.inf) -> list:
+    """[(t0, t1)] durchgehenden wahren Stillstands (|v| < STEHEN_V, |w| < STEHEN_W)."""
+    aus, beginn, letzte = [], None, None
+    for r in verlauf:
+        if not ab <= r[0] <= bis:
+            continue
+        steht = abs(r[4]) < STEHEN_V and abs(r[5]) < STEHEN_W
+        if steht and beginn is None:
+            beginn = r[0]
+        elif not steht and beginn is not None:
+            aus.append((beginn, letzte))
+            beginn = None
+        letzte = r[0]
+    if beginn is not None:
+        aus.append((beginn, letzte))
+    return aus
+
+
+def muss_eintreten_messen(eintraege, verlauf, missionen, bereit, lage_verlauf, text='',
+                          start_wand: float = 0.0, t_bezug=None, notaus_ereignisse=None,
+                          lokalisierer=(), spruenge=(), ab: float = -math.inf,
+                          bis: float = math.inf) -> dict:
+    """Je Eintrag aus ``eintraege``: {'eingetreten': bool, …} (Entwurf 3.11)."""
+    aus = {}
+    for eintrag in eintraege:
+        if eintrag == 'regler_halt':
+            halte = [t for t in regler_halte(text, start_wand) if ab <= t <= bis]
+            laeuft = missions_intervalle(missionen, ende=bis)
+            treffer = None
+            for a, b in laeuft:
+                in_mission = [t for t in halte if a <= t <= b]
+                if not in_mission:
+                    continue
+                for s0, s1 in stillstands_folgen(verlauf, in_mission[0] - 0.5, b):
+                    if s1 - s0 >= REGLER_STILL_S - 1e-9:
+                        treffer = (in_mission[0], s0, s1)
+                        break
+                if treffer:
+                    break
+            aus[eintrag] = {'eingetreten': treffer is not None, 'zeilen': len(halte),
+                            'erste_zeile_s': halte[0] if halte else None,
+                            'stillstand_s': None if treffer is None else [treffer[1], treffer[2]]}
+        elif eintrag == 'rueckfahrt':
+            fahrten = rueckwaertsfahrten(verlauf, ab, bis)
+            aus[eintrag] = {'eingetreten': bool(fahrten), 'fahrten': fahrten[:10]}
+        elif eintrag == 'falsche_lage_bestand':
+            fenster = [f for f in falsche_lage(lage_verlauf, ende=bis) if f[1] >= ab]
+            aus[eintrag] = {'eingetreten': bool(fenster),
+                            'fenster': [[round(a, 3), round(b, 3)] for a, b in fenster[:10]]}
+        elif eintrag == 'verlust':
+            t = None if t_bezug is None else next(
+                (tt for tt, w in bereit if tt >= t_bezug - 1e-9 and w is False), None)
+            aus[eintrag] = {'eingetreten': t is not None, 't_s': t}
+        elif eintrag == 'suche':
+            t_v = None if t_bezug is None else next(
+                (tt for tt, w in bereit if tt >= t_bezug - 1e-9 and w is False), None)
+            zahl = 0 if t_v is None else suchlaeufe(lokalisierer, t_v)
+            aus[eintrag] = {'eingetreten': zahl >= 1, 'versuche': zahl,
+                            'lokalisierer_gelesen': bool(lokalisierer)}
+        elif eintrag == 'umsehen_gedreht':
+            ready_bei = zustand_bei_fn(bereit)
+            rows = [r for r in verlauf if ab <= r[0] <= bis]
+            summe = sum(s[3] for s in _schritte(rows, spruenge)
+                        if ready_bei(s[1]) is False and abs(s[4]) < DREHEN_V)
+            aus[eintrag] = {'eingetreten': summe >= UMSEHEN_DREHUNG_RAD - 1e-9,
+                            'drehung_rad': round(summe, 4)}
+        elif eintrag == 'notaus_in_bewegung':
+            n = notaus_ereignisse or {}
+            in_bewegung = bool(n) and all(x.get('in_bewegung') for x in n.values())
+            aus[eintrag] = {'eingetreten': in_bewegung,
+                            'je_ereignis': {k: x.get('in_bewegung') for k, x in n.items()}}
     return aus

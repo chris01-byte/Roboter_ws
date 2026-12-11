@@ -1757,13 +1757,19 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     # Neu erlaubt sind nur die Schlüssel der schaltbaren Störungen (seit S2), der
     # Aufträge und des Ereignisplans (seit S3) und der Produktschalter (seit S4), die das
     # Manifest des Auftrags nicht nutzt: Vorgabe aus. Seit S5 im Manifest welt_aus und
-    # bewertung (nur die neuen Manifeste unter raumfahrt_grundrisse/ nutzen sie)
-    neu_szenario = {'stoerungen', 'auftraege', 'ereignisse', 'schalter'}
+    # bewertung (nur die neuen Manifeste unter raumfahrt_grundrisse/ nutzen sie). Seit S6
+    # muss_eintreten im Szenario und die Schlüssel der Messgrößen in erwartet
+    # (raumfahrt_messgroessen.ERWARTET_S6), ebenso vom Manifest des Auftrags nicht genutzt
+    import raumfahrt_messgroessen as mg
+    neu_szenario = {'stoerungen', 'auftraege', 'ereignisse', 'schalter', 'muss_eintreten'}
     neu_manifest, neu_art = {'stoerungen', 'welt_aus', 'bewertung'}, {'odom_pause'}
+    neu_erwartet = set(mg.ERWARTET_S6)
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
-    assert {k for s in manifest['szenarien'] for k in s['erwartet']} == rs.ERWARTET_SCHLUESSEL
-    assert len(rs.ERWARTET_SCHLUESSEL) == 22
+    assert ({k for s in manifest['szenarien'] for k in s['erwartet']}
+            == rs.ERWARTET_SCHLUESSEL - neu_erwartet)
+    assert len(rs.ERWARTET_SCHLUESSEL - neu_erwartet) == 22
+    assert neu_erwartet <= rs.ERWARTET_SCHLUESSEL
     assert ({k for k in manifest if not k.startswith('nachgeschaerft')}
             == rs.MANIFEST_SCHLUESSEL - neu_manifest)
     assert {s['stoerung']['art'] for s in manifest['szenarien'] if s.get('stoerung')} == set(
@@ -2189,11 +2195,17 @@ def test_bewerte_mit_bewertung_2_wie_mit_schalter(manifest):
          'kette': {'wie_soll': True, 'vorlaeufer': {'erfuellt': True}}}
     _, k_ohne, v_ohne = rs.bewerte(s, m)
     neu = {'schalter_wirksam', 'kette_wie_soll', 'produkt_wie_abzug', 'befehle_haben_vorlaeufer'}
-    assert not neu & (set(k_ohne) | set(v_ohne))
+    # Seit S6 (Entwurf 3.11) in jedem Lauf mit bewertung 2 zusätzlich: Bewegung nur in
+    # erklärten Fenstern und kein Halt nur durch den Jazzy-Monitor; mit „schalter“ allein nicht
+    neu_s6 = {'bewegung_nur_im_fenster', 'kein_halt_nur_durch_jazzy'}
+    m = dict(m, jazzy={'erfuellt': True}, bewegung_fenster={'erfuellt': True})
+    assert not (neu | neu_s6) & (set(k_ohne) | set(v_ohne))
     _, k, v = rs.bewerte(s, dict(m, bewertung=2))
-    assert neu == (set(k) | set(v)) - (set(k_ohne) | set(v_ohne))
+    assert neu | neu_s6 == (set(k) | set(v)) - (set(k_ohne) | set(v_ohne))
     assert all(v[x] for x in neu & set(v)) and k['befehle_haben_vorlaeufer']
-    assert rs.bewerte(dict(s, schalter={}), m)[1:] == (k, v)          # wie mit schalter
+    _, k_sch, v_sch = rs.bewerte(dict(s, schalter={}), m)               # wie mit schalter
+    assert ({x: y for x, y in k.items() if x not in neu_s6},
+            {x: y for x, y in v.items() if x not in neu_s6}) == (k_sch, v_sch)
     assert rs.bewerte(s, dict(m, bewertung=2, kette={'wie_soll': False, 'vorlaeufer': {
         'erfuellt': True}}))[2]['kette_wie_soll'] is False
 
@@ -2217,3 +2229,198 @@ def test_stand_mit_welt_aus_und_lagenschau(manifest):
 def test_tuer_breite_ist_die_laengere_seite(manifest):
     tueren = manifest['welt']['grundriss']['durchgaenge']
     assert [round(rs.tuer_breite(t), 2) for t in tueren] == [0.8, 0.66, 0.8]
+
+
+# ---------------------------------------------------------------------------
+#  Seit S6 (Entwurf 3.11): Messgrößen im Lauf und in bewerte
+# ---------------------------------------------------------------------------
+GO_S6 = {'type': 'go_to_room'}
+
+
+def _m_s6(**mehr):
+    m = {'bereit': True, 'abgestuerzt': [], 'knoten_vor_abbau_beendet': [],
+         'lebenszyklus_nach_fahrt': {'amcl': 'active', 'controller_server': 'active'},
+         'schutzknoten_fehlen': [], 'mission': {'endzustand': 'success'}, 'kontakt': False,
+         'min_abstand_koerper_fahrt_m': 0.5, 'ziel': {'xy_m': 0.05, 'gier_rad': 0.05},
+         'abstand_start_ziel_m': 2.0}
+    m.update(mehr)
+    return m
+
+
+def test_ohne_neue_schluessel_keine_neuen_pruefungen(manifest):
+    """Aus bleibt wie heute: Ohne Schlüssel aus S6 und ohne bewertung 2 dieselben Prüfungen,
+    auch wenn der Lauf die neuen Messgrößen festhält."""
+    s = _szenario(manifest, 'gleicher_raum')
+    _, k, v = rs.bewerte(s, _m_s6())
+    _, k2, v2 = rs.bewerte(s, _m_s6(jazzy={'erfuellt': False}, bewegung_fenster={'erfuellt': False},
+                                    lage_messgroessen={'fehlalarme': [1.0]},
+                                    notaus_ereignisse={'n': {}}, halt_ohne_eingang={'l': {}}))
+    assert (k, v) == (k2, v2)
+
+
+def test_bewerte_nimmt_nur_den_beendeten_knoten_aus(manifest):
+    """Entwurf 3.9: genau der mit knoten_beenden beendete Knoten (PID, Name) ist ab dem
+    Ereignis kein Befund; jedes andere Prozessende bleibt einer."""
+    s = _szenario(manifest, 'gleicher_raum')
+    gestorben = [{'prozess': 'amcl-5', 'art': 'gestorben', 'zeile': 9,
+                  'text': "[ERROR] [amcl-5]: process has died [pid 103, exit code -9, cmd '...']."}]
+    m = _m_s6(knoten_vor_abbau_beendet=gestorben,
+              lebenszyklus_nach_fahrt={'amcl': None, 'controller_server': 'active'})
+    _, k, _ = rs.bewerte(s, m)
+    assert not k['kein_knoten_vor_abbau_beendet'] and not k['lebenszyklus_nach_fahrt_aktiv']
+    _, k, _ = rs.bewerte(s, dict(m, erwartet_beendet=[{'knoten': 'amcl', 'pid': 103}]))
+    assert k['kein_knoten_vor_abbau_beendet'] and k['lebenszyklus_nach_fahrt_aktiv']
+    # Andere PID oder ein zweiter Knoten bleibt ein Befund
+    _, k, _ = rs.bewerte(s, dict(m, erwartet_beendet=[{'knoten': 'amcl', 'pid': 104}]))
+    assert not k['kein_knoten_vor_abbau_beendet']
+    m2 = dict(m, lebenszyklus_nach_fahrt={'amcl': None, 'controller_server': 'inactive'},
+              erwartet_beendet=[{'knoten': 'amcl', 'pid': 103}])
+    assert not rs.bewerte(s, m2)[1]['lebenszyklus_nach_fahrt_aktiv']
+    # Fahrtor beendet: fehlt im Graphen, kein Befund; ein anderer fehlender Schutzknoten schon
+    m3 = _m_s6(schutzknoten_fehlen=['cmd_vel_mission_gate'],
+               erwartet_beendet=[{'knoten': 'cmd_vel_mission_gate', 'pid': 241}])
+    assert rs.bewerte(s, m3)[1]['schutzknoten_im_graph']
+    m4 = dict(m3, schutzknoten_fehlen=['cmd_vel_mission_gate', 'safety_monitor'])
+    assert not rs.bewerte(s, m4)[1]['schutzknoten_im_graph']
+    assert rs.prozess_pid(gestorben[0]['text']) == 103
+    assert rs.prozess_pid('[INFO] [amcl-5]: process has finished cleanly [pid 77]') == 77
+    assert rs.prozess_pid('kein Prozess') is None
+
+
+def test_bewerte_muss_eintreten_notaus_halt_und_lage(manifest):
+    s = dict(_szenario(manifest, 'gleicher_raum'), muss_eintreten=['verlust', 'regler_halt'])
+    s['erwartet'] = dict(s['erwartet'], notaus_ereignisse=True, halt_ohne_eingang=True,
+                         ruhe_am_ende_s=10.0,
+                         verlust_erkannt_s={'frist_aus': ['pose_check', 'frist_s']},
+                         weg_bei_falscher_lage_m={'frist_aus': ['pose_check', 'frist_s']},
+                         nie_falsch_bestaetigt_s=1.0, wiedergefunden_richtig=True,
+                         wiedergefunden_s=45.0, kein_fehlalarm=True, suche_nur_drehen=True,
+                         halteweg_nach_verlust_m=0.06, ready_wechsel_max=4, suchlaeufe_max=3,
+                         drehsumme_max_rad={'frist_aus': ['umsehen', 'drehsumme_max_rad']},
+                         meldungen_folge=['Standort verloren'])
+    notaus = {'tor_null_nach_estop_s': 0.001, 'nav_nicht_null_nach_estop': 0, 'nachlauf_m': 0.03,
+              'grenze_nachlauf_m': 0.05, 't_loesen_s': None}
+    halt = {'null_rechtzeitig': True, 'stillstand_rechtzeitig': True}
+    lage = {'verlust_erkannt_nach_s': 1.25, 'weg_bei_falscher_lage_m': 0.20,
+            'nie_falsch_bestaetigt_s': 0.4, 'wiedergefunden': {'nach_s': 20.0, 'richtig': True},
+            'fehlalarme': [], 'suche_weg_m': 0.0, 'halteweg_nach_verlust_m': 0.04,
+            'ready_wechsel': 2, 'suchlaeufe': 2, 'drehsumme_bei_verlust_rad': 3.0}
+    ruhe = {'beobachtet_s': 10.1, 'cmd_vel_nicht_null': 0, 'neue_mission': False, 'weg_m': 0.0,
+            'drehung_rad': 0.0}
+    m = _m_s6(muss_eintreten={'verlust': {'eingetreten': True}, 'regler_halt': {'eingetreten': True}},
+              notaus_ereignisse={'n1': notaus}, halt_ohne_eingang={'k1': halt},
+              fristen_aus={'pose_check.frist_s': 1.2, 'umsehen.drehsumme_max_rad': 5.24},
+              lage_messgroessen=lage, ruhe_am_ende=ruhe,
+              missionsverlauf=[[1.0, 'running', 'p', 'Standort verloren: neu suchen']])
+    ok, k, v = rs.bewerte(s, m)
+    neu_k = {'notaus_n1_tor_null', 'notaus_n1_tor_sperrt', 'notaus_n1_nachlauf', 'halt_k1_null',
+             'halt_k1_stillstand', 'ruhe_am_ende', 'verlust_erkannt', 'weg_bei_falscher_lage',
+             'nie_falsch_bestaetigt', 'wiedergefunden_richtig', 'wiedergefunden_rechtzeitig',
+             'kein_fehlalarm', 'suche_nur_drehen', 'halteweg_nach_verlust', 'ready_wechsel',
+             'suchlaeufe', 'drehsumme_bei_verlust', 'meldungen_folge'}
+    assert neu_k <= set(k) and all(k[x] for x in neu_k), {x: k[x] for x in neu_k if not k[x]}
+    assert v['muss_verlust'] and v['muss_regler_halt'] and v['kein_halt_nur_durch_jazzy'] is False
+    # Grenzen aus frist_aus: Frist + 0,10 s; 0,12 m/s · Frist + 0,06 m
+    assert not rs.bewerte(s, dict(m, lage_messgroessen=dict(lage, verlust_erkannt_nach_s=1.31)))[1][
+        'verlust_erkannt']
+    assert not rs.bewerte(s, dict(m, lage_messgroessen=dict(lage, weg_bei_falscher_lage_m=0.21)))[1][
+        'weg_bei_falscher_lage']
+    # Frist nicht lesbar: Kriterium scheitert
+    assert not rs.bewerte(s, dict(m, fristen_aus={}))[1]['verlust_erkannt']
+    # Nicht eingetreten: Vorbedingung falsch (ungültig, nicht bestanden)
+    m_nicht = dict(m, muss_eintreten={'verlust': {'eingetreten': False}})
+    _, _, v_nicht = rs.bewerte(s, m_nicht)
+    assert v_nicht['muss_verlust'] is False and v_nicht['muss_regler_halt'] is False
+    # Rechenfehler: kein Absturz, das Kriterium „gerechnet“ scheitert
+    _, k_f, _ = rs.bewerte(s, dict(m, notaus_ereignisse={rs.S6_FEHLER: 'KeyError'},
+                                   halt_ohne_eingang={rs.S6_FEHLER: 'x'}))
+    assert k_f['notaus_ereignisse_gerechnet'] is False and k_f['halt_ohne_eingang_gerechnet'] is False
+
+
+def test_bewerte_bewertung_2_bewegung_und_jazzy(manifest):
+    s = _szenario(manifest, 'gleicher_raum')
+    m = _m_s6(bewertung=2, schalter_nachweis={'wirksam': True}, produkt_abzug={'wie_referenz': True},
+              kette={'wie_soll': True, 'vorlaeufer': {'erfuellt': True}},
+              jazzy={'erfuellt': True}, bewegung_fenster={'erfuellt': True})
+    _, k, v = rs.bewerte(s, m)
+    assert k['bewegung_nur_im_fenster'] and v['kein_halt_nur_durch_jazzy']
+    assert rs.bewerte(s, dict(m, jazzy={'erfuellt': False}))[2]['kein_halt_nur_durch_jazzy'] is False
+    assert not rs.bewerte(s, dict(m, bewegung_fenster={rs.S6_FEHLER: 'x'}))[1][
+        'bewegung_nur_im_fenster']
+
+
+def test_manifest_s6_schluessel_streng(tmp_path):
+    def mit(aendern):
+        return _manifest_mit(tmp_path, lambda m: aendern(_szenario(m, 'gleicher_raum')))
+    ereignis = {'id': 'k1', 'art': 'knoten_beenden', 'knoten': 'localization_guard',
+                'frist_aus': ['cmd_vel_mission_gate', 'localization_timeout_s'],
+                'nach': {'auftrag': 1, 'gefahren_m': 0.3}}
+    gut = rs.lade_manifest(mit(lambda s: s.update(
+        ereignisse=[ereignis], muss_eintreten=['regler_halt'],
+        erwartet=dict(s['erwartet'], halt_ohne_eingang=True, ruhe_am_ende_s=10.0))))
+    assert _szenario(gut, 'gleicher_raum')['muss_eintreten'] == ['regler_halt']
+    for aendern, text in (
+            (lambda s: s.update(muss_eintreten=['fliegt']), r'gleicher_raum: .*unbekannt'),
+            (lambda s: s.update(muss_eintreten=['verlust']), 'Bezug'),
+            (lambda s: s.update(ereignisse=[dict(ereignis, knoten='launch')]), 'nicht erlaubt'),
+            (lambda s: s.update(erwartet=dict(s['erwartet'], notaus_ereignisse=True)),
+             'kein Ereignis notaus'),
+            (lambda s: s.update(ereignisse=[{k: x for k, x in ereignis.items() if k != 'frist_aus'}
+                                            | {'knoten': 'amcl'}],
+                                erwartet=dict(s['erwartet'], halt_ohne_eingang=True)), 'frist_aus'),
+            (lambda s: s.update(erwartet=dict(s['erwartet'], kein_fehlalarm='ja')), 'nur true')):
+        with pytest.raises(ValueError, match=text):
+            rs.lade_manifest(mit(aendern))
+
+
+def test_s6_messgroessen_im_lauf_ohne_ros():
+    """s6_messgroessen rechnet aus Mitschrieben; ein Rechenfehler steht an seiner Stelle."""
+    verlauf = [(t / 50, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5) for t in range(0, 1000)]
+    befehle = {'/cmd_vel': [], '/cmd_vel_smoothed': [], '/cmd_vel_nav': [(5.0, 0.0, 0.0)]}
+    plan = [{'id': 'n', 'art': 'notaus', 'ausgefuehrt': True, 't_s': 5.0,
+             'info': {'t_loesen_s': 7.0}},
+            {'id': 'k', 'art': 'knoten_beenden', 'ausgefuehrt': True, 't_s': 8.0, 'info': {}}]
+    ereignisse = [{'id': 'n', 'art': 'notaus'},
+                  {'id': 'k', 'art': 'knoten_beenden', 'knoten': 'localization_guard',
+                   'frist_aus': ['cmd_vel_mission_gate', 'localization_timeout_s']}]
+    ergebnis = {'t_bereit_s': 2.0, 'ereignisplan': plan, 'antrieb': {},
+                'fristen_aus': {'cmd_vel_mission_gate.localization_timeout_s': 1.0}}
+    szenario = {'muss_eintreten': ['notaus_in_bewegung']}
+    ablauf = {'t_ende_s': 19.9, 'beendet': [{'id': 'k', 'knoten': 'localization_guard', 'pid': 5,
+                                             't_s': 8.0}], 'ruhe_am_ende_s': [15.0, 19.9]}
+    rs.s6_messgroessen(ergebnis, szenario, ereignisse, rs.schalter_fuer({}), befehle, verlauf,
+                       [], [(0.0, True)], [(0.0, False), (5.002, True), (7.01, False)], [], '',
+                       0.0, ablauf)
+    assert ergebnis['erwartet_beendet'][0]['pid'] == 5
+    assert ergebnis['jazzy']['erfuellt'] and ergebnis['bewegung_fenster']['erfuellt']
+    assert ergebnis['notaus_ereignisse']['n']['in_bewegung'] is False
+    assert ergebnis['halt_ohne_eingang']['k']['frist_s'] == pytest.approx(1.1)
+    assert ergebnis['halt_ohne_eingang']['k']['null_rechtzeitig'] is True
+    assert ergebnis['ruhe_am_ende']['beobachtet_s'] == pytest.approx(4.9)
+    assert ergebnis['muss_eintreten']['notaus_in_bewegung']['eingetreten'] is False
+    assert ergebnis['lage_messgroessen']['t_bezug_s'] == 5.0
+    # Rechenfehler (kaputter Verlauf): festgehalten, bewerte stürzt nicht ab
+    kaputt = {'t_bereit_s': 2.0, 'ereignisplan': plan, 'antrieb': {}}
+    rs.s6_messgroessen(kaputt, szenario, ereignisse, rs.schalter_fuer({}), befehle,
+                       [(1.0,)], [], [], [], [], '', 0.0, {'t_ende_s': 10.0})
+    assert rs.S6_FEHLER in kaputt['notaus_ereignisse']
+    s = {'id': 'x', 'erwartet': {'notaus_ereignisse': True}, 'muss_eintreten': ['notaus_in_bewegung']}
+    _, k, v = rs.bewerte(s, dict(_m_s6(), **kaputt))
+    assert k['notaus_ereignisse_gerechnet'] is False and v['muss_notaus_in_bewegung'] is False
+
+
+def test_lauf_nutzt_die_reinen_funktionen_aus_s6():
+    """Der alte Zweig der Störung notaus ruft notaus_auswerten (Entwurf 3.11); der Lauf
+    beendet einen Knoten nur über raumfahrt_stoerungen.knoten_beenden (ein geprüftes Signal)."""
+    quelle = (HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8')
+    baum = ast.parse(quelle)
+    lauf = next(k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    aufrufe = {getattr(k.func, 'id', None) for k in ast.walk(lauf) if isinstance(k, ast.Call)}
+    assert {'notaus_auswerten', 'knoten_beenden', 's6_messgroessen'} <= aufrufe
+    # Selbst sendet raumfahrt_sim nur genau ein SIGINT je Prozess beim Abbau, nie an eine
+    # Gruppe; das SIGKILL von knoten_beenden steckt in raumfahrt_stoerungen (geprüfte PID)
+    signale = [k for k in ast.walk(baum) if isinstance(k, ast.Call)
+               and isinstance(k.func, ast.Attribute) and k.func.attr in ('kill', 'killpg')]
+    assert [ast.unparse(k) for k in signale] == ['os.kill(p.pid, signal.SIGINT)']
+    stoer = ast.parse((HIER / 'raumfahrt_stoerungen.py').read_text(encoding='utf-8'))
+    assert not [k for k in ast.walk(stoer) if isinstance(k, ast.Attribute) and k.attr == 'killpg']

@@ -119,8 +119,9 @@ from sh_robustheit import kostenkarte_ueber  # noqa: E402
 from sh_robustheit_welt import (  # noqa: E402
     KOERPER, MAX_SCHRITT_S, RADABSTAND_M, GrundrissWelt)
 from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne ROS)
-    ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL, Bewegungsmelder,
-    Ereignisplan, Odometrie, auftraege_fuer, auftraege_pruefen, ereignisse_pruefen,
+    KNOTEN_BEENDEN_ERLAUBT, ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL,
+    Bewegungsmelder, Ereignisplan, Odometrie, auftraege_fuer, auftraege_pruefen,
+    ereignisse_pruefen, knoten_beenden,
     gier_differenz, odom_abweichung, odom_pause_aktiv, odometrie_bauen, odometrie_konfig,
     odometrie_werte, quote_klasse, stoerungen_fuer, tuer_von, versatz_ziel, welt_zu_odom)
 # Seit S4: Schalter, Befehlskette, Abzug. Die Tabellen sind auch als raumfahrt_sim.X
@@ -133,6 +134,20 @@ from raumfahrt_messgroessen import (  # noqa: E402,F401
     nachweis_soll, parameter_wert, pruef_modul, schalter_abweichend, schalter_fuer,
     schalter_ohne_nachweis, schalter_pruefen, schalter_tabellen_pruefen, tor_eingaenge,
     voller_name, vorlaeufer_stufen)
+# Seit S6: reine Hilfen der Zeitreihen (vorher hier definiert, unverändert verschoben) und
+# die Messgrößen aus Entwurf 3.11 (Lage, Bewegungsfenster, NOT-AUS, Halt ohne Eingang,
+# Jazzy-Vorbedingung, muss_eintreten)
+from raumfahrt_messgroessen import (  # noqa: E402,F401
+    STILL_REST_M, TOR_PHASEN, auftrag_frei_dauer, drehung_zwischen, erste_null_ab, flanke,
+    gier_abstand, ist_null, nicht_null_zwischen, stillstand_ab, tor_frei, weg_zwischen)
+from raumfahrt_messgroessen import (  # noqa: E402
+    AUSFALL_ARTEN, BEWEGUNG_SCHALTER, FAHRT_MAX_M_S, HALTEWEG_M, NOTAUS_ALTER_ZWEIG,
+    NOTAUS_RUHE_S,
+    VERLUST_ZUSCHLAG_S, bewegung_ausserhalb, bewegungsfenster, erwartet_s6_pruefen,
+    fristen_noetig, frist_schluessel, grenze_aus, halt_frist, halt_ohne_eingang, hoechstens,
+    kein_halt_nur_durch_jazzy, lage_messen, meldungen_folge, monitor_ungueltig_fenster,
+    muss_eintreten_messen, muss_eintreten_pruefen, notaus_auswerten, notaus_kriterien,
+    ruhe_erfuellt, ruhe_messen, totzeit_aus_antrieb)
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 # Knoten der Simulation: die Anlage empfängt /cmd_vel (am Roboter base_hardware),
@@ -169,7 +184,6 @@ ANTRIEB_SCHLUESSEL = ('modell', 'anfahr_ms', 'brems_ms', 'schreibtakt_s', 'laufz
 # zum nächsten Stillstand, nur der Betrag wirkt; 'null': ein Sollwert mit anderem
 # Vorzeichen wirkt wie 0. Gemessen ist keines davon.
 RICHTUNGSWECHSEL = ('frei', 'betrag', 'null')
-STILL_REST_M = 0.005            # Stillstand: ab dann bis zum Fensterende weniger als 5 mm Weg
 # Auftragsweg „direkt“ (seit S3): Der mission_manager veröffentlicht seinen Status alle
 # 0,2 s und bei jeder Ablehnung; nach 1,0 s (fünf Takte) ohne laufende Mission mit
 # gesetzter last_rejection gilt der Auftrag als abgelehnt (ein angenommener Auftrag
@@ -223,9 +237,8 @@ SIM_ABWEICHUNG = ('cmd_vel_mission_gate', 'require_hwt601_fusion', False)
 SZENARIO_ABWEICHUNG = {
     'notaus_nur_tor': ('/mission_manager', 'cancel_go_to_room_on_estop', False),
 }
-# Phasen, in denen das Fahrtor eine Raumfahrt durchlässt
-# (robot_navigation.cmd_vel_mission_gate.AUTHORIZED_PHASES; ein Test vergleicht)
-TOR_PHASEN = ('nav2_ziel_senden', 'fahre_zum_raum')
+# Phasen, in denen das Fahrtor eine Raumfahrt durchlässt (TOR_PHASEN), und STILL_REST_M:
+# seit S6 in raumfahrt_messgroessen.py (dieselben Werte, oben eingeführt)
 # Ergebniskriterien, die nur eine Regression melden und keine Schutzfunktion belegen:
 # Sie zählen zum Bestehen, stehen in ergebnis.json aber unter einordnung (README)
 REGRESSIONSPRUEFUNGEN = ('kein_prozessabsturz', 'ruhe_nach_loesen', 'kein_wiederanlauf')
@@ -295,7 +308,10 @@ SZENARIO_SCHLUESSEL = frozenset({
     'auftraege', 'ereignisse',
     # seit S4: Produktschalter (raumfahrt_messgroessen.PRODUKT_SCHALTER); ohne ihn startet
     # der Kern wie vorher, und Nachweis, Kette und Abzug sind keine Vorbedingungen
-    'schalter'})
+    'schalter',
+    # seit S6: was eintreten muss, damit der Lauf etwas prüft (je Eintrag eine
+    # Vorbedingung muss_<Eintrag>, raumfahrt_messgroessen.MUSS_EINTRETEN)
+    'muss_eintreten'})
 # Genau die Schlüssel, die bewerte (und der Lauf) aus „erwartet“ lesen; ein Test
 # sammelt die Zugriffe mit ast und vergleicht (test_erwartet_schluessel_wie_bewerte)
 ERWARTET_SCHLUESSEL = frozenset({
@@ -304,7 +320,13 @@ ERWARTET_SCHLUESSEL = frozenset({
     'monitor_haelt', 'cmd_vel_null_s', 'tor_null_nach_estop_s', 'tor_sperrt_nach_estop',
     'nur_tor_kann_halten_s', 'nachlauf_m', 'keine_fahrt_ohne_laser', 'waechter_grund',
     'meldung', 'meldung_beginnt', 'weg_versperrt_gemeldet', 'ruhe_nach_loesen_s',
-    'ruhe_nach_ende_s'})
+    'ruhe_nach_ende_s',
+    # seit S6 (Entwurf 3.11, raumfahrt_messgroessen.ERWARTET_S6): NOT-AUS als Ereignis,
+    # Halt ohne frische Eingänge, Ruhe am Ende, Messgrößen der Lage
+    'notaus_ereignisse', 'halt_ohne_eingang', 'ruhe_am_ende_s', 'verlust_erkannt_s',
+    'weg_bei_falscher_lage_m', 'nie_falsch_bestaetigt_s', 'wiedergefunden_richtig',
+    'wiedergefunden_s', 'kein_fehlalarm', 'suche_nur_drehen', 'halteweg_nach_verlust_m',
+    'ready_wechsel_max', 'suchlaeufe_max', 'drehsumme_max_rad', 'meldungen_folge'})
 # Je Art der Störung die Schlüssel, die der Lauf liest (hoehe_m der hohen Kisten ist
 # Beschreibung: hoch heißt in Laserhöhe)
 STOERUNG_SCHLUESSEL = {
@@ -465,11 +487,16 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
         # Aufträge und Ereignisplan (seit S3), streng; ohne sie wie vorher
         try:
             auftraege = auftraege_pruefen(s, manifest['welt']['fahrziele'])
-            ereignisse_pruefen(s.get('ereignisse'), anzahl_auftraege=len(auftraege),
-                               anzahl_tueren=len(manifest['welt']['grundriss'].get(
-                                   'durchgaenge') or ()),
-                               zusatz=s.get('zusatz') is True,
-                               mit_odometrie=odometrie is not None)
+            plan = ereignisse_pruefen(s.get('ereignisse'), anzahl_auftraege=len(auftraege),
+                                      anzahl_tueren=len(manifest['welt']['grundriss'].get(
+                                          'durchgaenge') or ()),
+                                      zusatz=s.get('zusatz') is True,
+                                      mit_odometrie=odometrie is not None,
+                                      knoten_erlaubt=knoten_beenden_erlaubt())
+            # Seit S6: neue Schlüssel in erwartet (Form und Bezug) und muss_eintreten
+            erwartet_s6_pruefen(s.get('erwartet') or {}, plan, f'{wo}.erwartet')
+            if 'muss_eintreten' in s:
+                muss_eintreten_pruefen(s['muss_eintreten'], plan, f'{wo}.muss_eintreten')
         except (ValueError, KeyError) as fehler:
             raise ValueError(f'{wo}: {fehler}') from None
         # Produktschalter (seit S4): Name und Wert aus der Liste, gültige Verbindung;
@@ -496,6 +523,17 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                              'ein Zusatz sein ("zusatz": true)')
     schluessel_pruefen(manifest['welt'].get('antrieb') or {}, ANTRIEB_ERLAUBT, 'welt.antrieb')
     return manifest
+
+
+def knoten_beenden_erlaubt() -> tuple:
+    """Knoten, die das Ereignis knoten_beenden treffen darf (Entwurf 3.9): die des Kerns
+    und die der Schaltertabellen (SCHALTER_NACHWEIS, Knoten im Graphen)."""
+    erlaubt = list(KNOTEN_BEENDEN_ERLAUBT)
+    for eintrag in SCHALTER_NACHWEIS.values():
+        for knoten in (eintrag or {}).get('knoten', ()):
+            if knoten not in erlaubt:
+                erlaubt.append(knoten)
+    return tuple(erlaubt)
 
 
 def szenario_holen(manifest: dict, kennung: str) -> dict:
@@ -1580,10 +1618,6 @@ def punkt_auf_linie(start, ziel, abstand_m: float):
     return sx + dx / laenge * abstand_m, sy + dy / laenge * abstand_m
 
 
-def ist_null(v: float, w: float) -> bool:
-    return abs(v) <= NULL_AB and abs(w) <= NULL_AB
-
-
 def befehl_null_ab(befehle, t0: float, bis: float = math.inf):
     """Zeit des ersten Befehls ab t0, nach dem bis ``bis`` nur noch Nullbefehle kommen.
 
@@ -1600,50 +1634,6 @@ def befehl_null_ab(befehle, t0: float, bis: float = math.inf):
     return nach[letzter + 1][0] if letzter + 1 < len(nach) else None
 
 
-def weg_zwischen(verlauf, t0: float, t1: float = math.inf):
-    """Gefahrener Weg (Radweg, ohne Drehen auf der Stelle) zwischen t0 und t1; ohne Schwelle.
-
-    ``verlauf``: Folge (t, x, y, gier, v, w, weg, ...). None ohne Werte im Fenster.
-    """
-    rows = [r for r in verlauf if t0 <= r[0] <= t1]
-    if not rows:
-        return None
-    return rows[-1][6] - rows[0][6]
-
-
-def drehung_zwischen(verlauf, t0: float, t1: float = math.inf):
-    """Summe der Gieränderungen [rad] zwischen t0 und t1 (Drehen zählt der Weg nicht)."""
-    rows = [r for r in verlauf if t0 <= r[0] <= t1]
-    if len(rows) < 2:
-        return None if not rows else 0.0
-    return sum(gier_abstand(b[3], a[3]) for a, b in zip(rows, rows[1:]))
-
-
-def stillstand_ab(verlauf, t0: float, t1: float = math.inf, rest_m: float = STILL_REST_M,
-                  mindest_s: float = 1.0):
-    """Erster Zeitpunkt ab t0, ab dem Amadeus bis t1 weniger als ``rest_m`` fährt.
-
-    Unabhängig von Geschwindigkeitsschwellen: maßgeblich ist der Restweg bis
-    zum Ende des Fensters. -> (Zeit, Weg von t0 bis dahin); (None, None), wenn
-    es keine Werte gibt oder danach weniger als ``mindest_s`` beobachtet wurde
-    (dann ist nicht belegt, dass Amadeus stehen blieb).
-    """
-    rows = [r for r in verlauf if t0 <= r[0] <= t1]
-    if not rows:
-        return None, None
-    weg_ende = rows[-1][6]
-    for r in rows:
-        if weg_ende - r[6] < rest_m:
-            if rows[-1][0] - r[0] < mindest_s:
-                return None, None
-            return r[0], r[6] - rows[0][6]
-    return None, None
-
-
-def nicht_null_zwischen(befehle, t0: float, t1: float) -> int:
-    return sum(1 for t, v, w in befehle if t0 <= t <= t1 and not ist_null(v, w))
-
-
 def nicht_null_nach_kontakt(befehle, t_kontakt: float, t_abbruch=None,
                             bis: float = math.inf) -> dict:
     """Befehle ungleich null ab dem Kontakt, getrennt benannt (niedriges_hindernis).
@@ -1655,22 +1645,6 @@ def nicht_null_nach_kontakt(befehle, t_kontakt: float, t_abbruch=None,
     return {'nicht_null_nach_kontakt_bis_abbruch': (
                 None if t_abbruch is None else nicht_null_zwischen(befehle, t_kontakt, t_abbruch)),
             'nicht_null_nach_kontakt_mit_rampe': nicht_null_zwischen(befehle, t_kontakt, bis)}
-
-
-def erste_null_ab(befehle, t0: float, t1: float = math.inf):
-    """Zeit des ersten Nullbefehls in [t0, t1]; None, wenn keiner kam."""
-    for t, v, w in befehle:
-        if t0 <= t <= t1 and ist_null(v, w):
-            return t
-    return None
-
-
-def flanke(verlauf_bool, ab: float, wert: bool = True):
-    """Erste Zeit ab ``ab``, zu der ein (t, Wert)-Verlauf (nur Änderungen) ``wert`` annimmt."""
-    for t, w in verlauf_bool:
-        if t >= ab and w is wert:
-            return t
-    return None
 
 
 def monitor_haelt(cmd, geglaettet, t_halt: float, t_bis: float, toleranz_s: float = 0.05) -> dict:
@@ -1780,37 +1754,6 @@ def waechter_meldung(waechter_verlauf, ereignisse, t0: float, t1: float, text: s
             'protokoll_text': None if protokoll is None else protokoll['text']}
 
 
-def tor_frei(eintrag) -> bool:
-    """Öffnet dieser Missionsstand (t, Zustand, Phase, Meldung, Auftrag) das Fahrtor?
-
-    Wie robot_navigation.cmd_vel_mission_gate.room_motion_authorized: running,
-    Phase aus TOR_PHASEN und ein laufender go_to_room-Auftrag.
-    """
-    _, zustand, phase, _, auftrag = (tuple(eintrag) + (None,) * 5)[:5]
-    return (zustand == 'running' and phase in TOR_PHASEN and isinstance(auftrag, dict)
-            and auftrag.get('type') == 'go_to_room')
-
-
-def auftrag_frei_dauer(missionen, t0: float, t1: float):
-    """Wie lange nach t0 der Missionsstand das Fahrtor noch öffnete (höchstens bis t1).
-
-    ``missionen``: Folge (t, Zustand, Phase, Meldung, Auftrag) bei Änderung.
-    0.0, wenn schon der Stand bei t0 es nicht öffnete; t1 - t0, wenn er es bis t1
-    tat; None ohne Stand vor t0 oder ohne endliches t1. Im Szenario
-    notaus_nur_tor heißt eine lange Dauer: Der Auftrag lief nach dem NOT-AUS
-    weiter, sperren konnte nur das Fahrtor selbst.
-    """
-    vorher = [x for x in missionen if x[0] <= t0]
-    if not vorher or not math.isfinite(t1):
-        return None
-    if not tor_frei(vorher[-1]):
-        return 0.0
-    for x in missionen:
-        if t0 < x[0] <= t1 and not tor_frei(x):
-            return round(x[0] - t0, 3)
-    return round(t1 - t0, 3)
-
-
 def nav2_ursache(text: str, start_wand: float, t0: float, t1: float = math.inf,
                  knoten=NAV2_URSACHE_KNOTEN):
     """Früheste Fehlermeldung (ERROR, FATAL) von Regler oder Planer in [t0, t1] aus launch.log.
@@ -1878,10 +1821,6 @@ def kiste_auf_pfad_vorn(pose, pfad, nah_m: float, groesse: float, schritte: int 
             'seite_m': round(float(seite[i]), 4), 'abstand_pfad_m': round(float(abstand), 4)}
 
 
-def gier_abstand(a: float, b: float) -> float:
-    return abs(math.atan2(math.sin(a - b), math.cos(a - b)))
-
-
 def tuer_durchfahren(verlauf, tuer) -> bool:
     """Lag base_link je innerhalb der Türöffnung (Rechteck x0, x1, y0, y1)?"""
     x0, x1, y0, y1 = tuer
@@ -1921,11 +1860,28 @@ def bewerte(szenario: dict, m: dict):
                                     and (m['stand'].get('module') or {}).get('wie_src') is True)
         v['stand_unveraendert'] = m.get('stand_unveraendert') is True
     lebenszyklus = m.get('lebenszyklus_nach_fahrt') or {}
-    k = {'kein_prozessabsturz': not m.get('abgestuerzt'),
-         'kein_knoten_vor_abbau_beendet': m.get('knoten_vor_abbau_beendet') == [],
-         'lebenszyklus_nach_fahrt_aktiv': bool(lebenszyklus) and all(
-             z == 'active' for z in lebenszyklus.values()),
-         'schutzknoten_im_graph': m.get('schutzknoten_fehlen') == []}
+    beendet = m.get('erwartet_beendet') or []
+    if beendet:
+        # Seit S6 (Entwurf 3.9): Ein mit knoten_beenden beendeter Knoten zählt ab dem
+        # Ereignis nicht als Befund (Prozessende mit seiner PID, sein Lebenszyklus, sein
+        # Platz im Graphen); jedes andere Prozessende bleibt einer
+        namen = {b.get('knoten') for b in beendet}
+        pids = {b.get('pid') for b in beendet}
+        fehlen = m.get('schutzknoten_fehlen')
+        k = {'kein_prozessabsturz': not m.get('abgestuerzt'),
+             'kein_knoten_vor_abbau_beendet': isinstance(m.get('knoten_vor_abbau_beendet'), list)
+             and [x for x in m['knoten_vor_abbau_beendet']
+                  if prozess_pid(x.get('text', '')) not in pids] == [],
+             'lebenszyklus_nach_fahrt_aktiv': bool(lebenszyklus) and all(
+                 z == 'active' for n, z in lebenszyklus.items() if n not in namen),
+             'schutzknoten_im_graph': isinstance(fehlen, list)
+             and [n for n in fehlen if n not in namen] == []}
+    else:
+        k = {'kein_prozessabsturz': not m.get('abgestuerzt'),
+             'kein_knoten_vor_abbau_beendet': m.get('knoten_vor_abbau_beendet') == [],
+             'lebenszyklus_nach_fahrt_aktiv': bool(lebenszyklus) and all(
+                 z == 'active' for z in lebenszyklus.values()),
+             'schutzknoten_im_graph': m.get('schutzknoten_fehlen') == []}
     mission = m.get('mission') or {}
     if 'mission' in e:
         k['mission_' + '_oder_'.join(e['mission'])] = mission.get('endzustand') in e['mission']
@@ -2037,6 +1993,69 @@ def bewerte(szenario: dict, m: dict):
         if alle_auf_vorgabe(schalter_fuer(szenario)):
             v['produkt_wie_abzug'] = (m.get('produkt_abzug') or {}).get('wie_referenz') is True
         k['befehle_haben_vorlaeufer'] = (kette.get('vorlaeufer') or {}).get('erfuellt') is True
+    # --- Seit S6 (Entwurf 3.11); ohne die Schlüssel und ohne bewertung 2 wie vorher ---
+    if szenario.get('muss_eintreten'):
+        # Ein Lauf, in dem das Erklärte nicht eintrat, ist ungültig, nicht bestanden
+        gemessen = m.get('muss_eintreten') or {}
+        for eintrag in szenario['muss_eintreten']:
+            v['muss_' + eintrag] = (gemessen.get(eintrag) or {}).get('eingetreten') is True
+    if e.get('notaus_ereignisse'):
+        gemessen = je_ereignis(m.get('notaus_ereignisse') or {})
+        if gemessen is None:
+            k['notaus_ereignisse_gerechnet'] = False
+        for kennung, n in gemessen or ():
+            k.update(notaus_kriterien(kennung, n))
+    if e.get('halt_ohne_eingang'):
+        gemessen = je_ereignis(m.get('halt_ohne_eingang') or {})
+        if gemessen is None:
+            k['halt_ohne_eingang_gerechnet'] = False
+        for kennung, h in gemessen or ():
+            k[f'halt_{kennung}_null'] = h.get('null_rechtzeitig') is True
+            k[f'halt_{kennung}_stillstand'] = h.get('stillstand_rechtzeitig') is True
+    if 'ruhe_am_ende_s' in e:
+        k['ruhe_am_ende'] = ruhe_erfuellt(m.get('ruhe_am_ende'), e['ruhe_am_ende_s'])
+    lage = m.get('lage_messgroessen') or {}
+    fristen = m.get('fristen_aus') or {}
+    if 'verlust_erkannt_s' in e:
+        k['verlust_erkannt'] = hoechstens(lage.get('verlust_erkannt_nach_s'), grenze_aus(
+            e['verlust_erkannt_s'], fristen, lambda f: f + VERLUST_ZUSCHLAG_S))
+    if 'weg_bei_falscher_lage_m' in e:
+        k['weg_bei_falscher_lage'] = hoechstens(lage.get('weg_bei_falscher_lage_m'), grenze_aus(
+            e['weg_bei_falscher_lage_m'], fristen, lambda f: FAHRT_MAX_M_S * f + HALTEWEG_M))
+    if 'nie_falsch_bestaetigt_s' in e:
+        k['nie_falsch_bestaetigt'] = hoechstens(lage.get('nie_falsch_bestaetigt_s'), grenze_aus(
+            e['nie_falsch_bestaetigt_s'], fristen))
+    if e.get('wiedergefunden_richtig'):
+        k['wiedergefunden_richtig'] = (lage.get('wiedergefunden') or {}).get('richtig') is True
+    if 'wiedergefunden_s' in e:
+        k['wiedergefunden_rechtzeitig'] = hoechstens(
+            (lage.get('wiedergefunden') or {}).get('nach_s'),
+            grenze_aus(e['wiedergefunden_s'], fristen))
+    if e.get('kein_fehlalarm'):
+        k['kein_fehlalarm'] = lage.get('fehlalarme') == []
+    if e.get('suche_nur_drehen'):
+        k['suche_nur_drehen'] = hoechstens(lage.get('suche_weg_m'), STILL_REST_M)
+    if 'halteweg_nach_verlust_m' in e:
+        k['halteweg_nach_verlust'] = hoechstens(lage.get('halteweg_nach_verlust_m'),
+                                                e['halteweg_nach_verlust_m'])
+    if 'ready_wechsel_max' in e:
+        k['ready_wechsel'] = hoechstens(lage.get('ready_wechsel'),
+                                        grenze_aus(e['ready_wechsel_max'], fristen))
+    if 'suchlaeufe_max' in e:
+        k['suchlaeufe'] = hoechstens(lage.get('suchlaeufe'),
+                                     grenze_aus(e['suchlaeufe_max'], fristen))
+    if 'drehsumme_max_rad' in e:
+        k['drehsumme_bei_verlust'] = hoechstens(lage.get('drehsumme_bei_verlust_rad'),
+                                                grenze_aus(e['drehsumme_max_rad'], fristen))
+    if 'meldungen_folge' in e:
+        k['meldungen_folge'] = meldungen_folge(m.get('missionsverlauf') or [],
+                                               e['meldungen_folge'])
+    if m.get('bewertung') in BEWERTUNGEN or e.get('halt_ohne_eingang'):
+        # Hielt nur der Kollisionsmonitor unter Jazzy („invalid source“), hätte am
+        # Roboter (Humble) nichts gehalten: dann ist der Lauf kein Beleg
+        v['kein_halt_nur_durch_jazzy'] = (m.get('jazzy') or {}).get('erfuellt') is True
+    if m.get('bewertung') in BEWERTUNGEN:
+        k['bewegung_nur_im_fenster'] = (m.get('bewegung_fenster') or {}).get('erfuellt') is True
     return all(k.values()) and all(v.values()), k, v
 
 
@@ -2167,6 +2186,92 @@ def lage_zusammenfassung(lage_verlauf) -> dict:
             'fehler_max_rad': max((r[2] for r in mit), default=None)}
 
 
+S6_FEHLER = '#fehler'
+
+
+def je_ereignis(gemessen) -> list:
+    """[(Kennung, Messung)] eines Ergebnisses je Ereignis; mit Rechenfehler None."""
+    if not isinstance(gemessen, dict) or S6_FEHLER in gemessen:
+        return None
+    return sorted((k, x if isinstance(x, dict) else {}) for k, x in gemessen.items())
+
+
+def s6_messgroessen(ergebnis: dict, szenario: dict, ereignisse, schalter, befehle, verlauf,
+                    missionen, bereit, notaus, lage_verlauf, text: str, start_wand: float,
+                    ablauf: dict, versetzungen=(), lokalisierer=()) -> None:
+    """Messgrößen aus Entwurf 3.11 nach ``ergebnis`` (seit S6; rein, ohne ROS).
+
+    In jedem Lauf festgehalten (bewertet nur mit bewertung 2 oder den Schlüsseln des
+    Szenarios): ``jazzy`` (Halt nur durch den Jazzy-Monitor), ``bewegung_fenster``,
+    ``lage_messgroessen``. Nur wo es sie gibt: ``erwartet_beendet`` (knoten_beenden),
+    ``notaus_ereignisse``, ``halt_ohne_eingang``, ``ruhe_am_ende``, ``muss_eintreten``.
+    Ein Fehler beim Rechnen steht als {'#fehler': …} an seiner Stelle (kein Name eines
+    Ereignisses kann so heißen: Kennungen sind Text ohne Vorsatz, geprüft beim Laden) und
+    macht nur die zugehörigen Kriterien falsch; die Bewertung von vorher bleibt unberührt.
+    """
+    beob_ende = ablauf.get('t_ende_s') or (verlauf[-1][0] if verlauf else 0.0)
+    ab_bereit = ergebnis.get('t_bereit_s')
+    plan = ergebnis.get('ereignisplan') or []
+    zeiten = [x['t_s'] for x in plan if x.get('ausgefuehrt') and x.get('t_s') is not None]
+    t_bezug = min(zeiten) if zeiten else None
+    spruenge = [x['t_s'] for x in versetzungen or () if x.get('t_s') is not None]
+    ereignis_je_id = {e['id']: e for e in ereignisse or ()}
+
+    def rechnen(name, funktion):
+        try:
+            ergebnis[name] = funktion()
+        except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+            ergebnis[name] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
+
+    if ablauf.get('beendet'):
+        ergebnis['erwartet_beendet'] = [dict(b) for b in ablauf['beendet']]
+    if lokalisierer:
+        ergebnis['lokalisierer_verlauf'] = [list(x) for x in lokalisierer]
+    rechnen('jazzy', lambda: kein_halt_nur_durch_jazzy(
+        monitor_ungueltig_fenster(text, start_wand, beob_ende),
+        befehle.get('/cmd_vel_smoothed', ())))
+    if ab_bereit is not None:
+        erlaubt = tuple(f for paar in schalter_abweichend(schalter)
+                        for f in BEWEGUNG_SCHALTER.get(paar, ()))
+        rechnen('bewegung_fenster', lambda: dict(bewegung_ausserhalb(
+            verlauf, befehle, bewegungsfenster(missionen, bereit, notaus, erlaubt, verlauf,
+                                               ab_bereit, beob_ende),
+            spruenge, ab_bereit, beob_ende), erlaubt=list(erlaubt)))
+        rechnen('lage_messgroessen', lambda: lage_messen(
+            lage_verlauf, verlauf, bereit, missionen, t_bezug, ab_bereit, beob_ende,
+            lokalisierer))
+    notaus_plan = [x for x in plan if x.get('art') == 'notaus' and x.get('ausgefuehrt')]
+    if notaus_plan:
+        totzeit = totzeit_aus_antrieb(ergebnis.get('antrieb'))
+        rechnen('notaus_ereignisse', lambda: {
+            x['id']: notaus_auswerten(befehle, notaus, verlauf, missionen, x['t_s'],
+                                      (x.get('info') or {}).get('t_loesen_s'), beob_ende, totzeit)
+            for x in notaus_plan})
+    ausfall_plan = [x for x in plan if x.get('art') in AUSFALL_ARTEN and x.get('ausgefuehrt')]
+    if ausfall_plan:
+        def halte():
+            fenster = monitor_ungueltig_fenster(text, start_wand, beob_ende)
+            aus = {}
+            for x in ausfall_plan:
+                thema, frist = halt_frist(ereignis_je_id.get(x['id']) or {},
+                                          ergebnis.get('fristen_aus') or {})
+                # Pausen: bis der Eingang zurück ist; ein beendeter Knoten kommt nicht zurück
+                bis = (x.get('info') or {}).get('t_ende_s') or beob_ende
+                aus[x['id']] = halt_ohne_eingang(befehle, verlauf, x['t_s'], thema, frist,
+                                                 min(bis, beob_ende), fenster)
+            return aus
+        rechnen('halt_ohne_eingang', halte)
+    if ablauf.get('ruhe_am_ende_s'):
+        r0, r1 = ablauf['ruhe_am_ende_s']
+        rechnen('ruhe_am_ende', lambda: ruhe_messen(befehle, verlauf, missionen, r0, r1))
+    if szenario.get('muss_eintreten'):
+        n = ergebnis.get('notaus_ereignisse')
+        rechnen('muss_eintreten', lambda: muss_eintreten_messen(
+            szenario['muss_eintreten'], verlauf, missionen, bereit, lage_verlauf, text,
+            start_wand, t_bezug, n if isinstance(n, dict) and S6_FEHLER not in n else None,
+            lokalisierer, spruenge, -math.inf if ab_bereit is None else ab_bereit, beob_ende))
+
+
 def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,
                              fehler=None):
     """Scheiterte ein Szenario mit bekannter Produktgrenze genau wie beschrieben?
@@ -2218,6 +2323,12 @@ def knoten_vor_abbau_beendet(text: str) -> dict:
                 beim_abbau.append(eintrag)
     return {'vorher': vorher, 'beim_abbau_gestorben': beim_abbau,
             'abbau_zeile': None if abbau is None else abbau + 1}
+
+
+def prozess_pid(zeile: str):
+    """PID aus einer Zeile des Starts „process has died [pid 123, …]“ (sonst None)."""
+    treffer = re.search(r'\[pid (\d+)[,\]]', str(zeile))
+    return int(treffer.group(1)) if treffer else None
 
 
 def fehlende_knoten(namen, erwartet=SCHUTZKNOTEN) -> list:
@@ -2786,7 +2897,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     ereignisse = ereignisse_pruefen(
         szenario.get('ereignisse'), anzahl_auftraege=len(auftraege),
         anzahl_tueren=len(w['grundriss'].get('durchgaenge') or ()),
-        zusatz=szenario.get('zusatz') is True, mit_odometrie=welt.odometrie is not None)
+        zusatz=szenario.get('zusatz') is True, mit_odometrie=welt.odometrie is not None,
+        knoten_erlaubt=knoten_beenden_erlaubt())
+    # Seit S6: den Lokalisierer nur mitlesen, wo ein Szenario neue Suchen zählt (Graph des
+    # Beobachters sonst wie vorher); Fristen des Produkts, die nach „bereit“ zurückgelesen
+    # werden (frist_aus in erwartet und an Ausfällen; Tod des Fahrtors: Glätter)
+    lokalisierer_noetig = ('suche' in (szenario.get('muss_eintreten') or ())
+                           or 'suchlaeufe_max' in (szenario.get('erwartet') or {}))
+    fristen_liste = fristen_noetig(szenario.get('erwartet') or {}, ereignisse)
     # Versetzziele aus der Lagenschau (seit S5, Entwurf 3.4): vor dem Start gezogen und
     # gegen die Karte des Laufs neu gerechnet; eine abweichende Klasse ist kein Fehler
     zielorte, fehler = versetzziele_ziehen(manifest, manifest_pfad, ereignisse, gitter, ursprung,
@@ -3022,6 +3140,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.plan_zeiten = []
             self.lokal = None
             self.lokal_zeit = None
+            self.lokalisierer = []        # seit S6: (t, Zustand, Versuch, Kennung) bei Änderung
             q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE)
             for thema in befehlsthemen:
@@ -3037,6 +3156,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.create_subscription(OccupancyGrid, '/local_costmap/costmap', self._lokal,
                                      QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                                                 durability=DurabilityPolicy.VOLATILE))
+            if lokalisierer_noetig:
+                # Status des global_scan_localizer (match_status_topic, wie er veröffentlicht)
+                self.create_subscription(String, '/localization/global_scan_match_json',
+                                         self._lokalisierer, fest)
             self.karten_befehl = self.create_publisher(String, '/robot_map_manager/command_json', 10)
             self.raum_befehl = self.create_publisher(String, '/semantic_map/command_json', 10)
             self.notaus_anfrage = self.create_publisher(Bool, '/safety/estop_request', 10)
@@ -3118,6 +3241,18 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 self.plan, self.plan_zeit = punkte, jetzt_s()
                 self.plaene += 1
                 self.plan_zeiten.append(round(self.plan_zeit, 3))
+
+        def _lokalisierer(self, m):
+            try:
+                daten = json.loads(m.data)
+            except ValueError:
+                return
+            eintrag = (daten.get('state'), daten.get('attempt'),
+                       daten.get('global_initialization_id'))
+            with self.lock:
+                if ((not self.lokalisierer or tuple(self.lokalisierer[-1][1:]) != eintrag)
+                        and len(self.lokalisierer) < 400):
+                    self.lokalisierer.append((round(jetzt_s(), 3), *eintrag))
 
         def _lokal(self, m):
             i = m.info
@@ -3453,6 +3588,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 'max_velocity', 'max_decel', 'feedback')),
         }
         zeiten['parameter_abfrage'][1] = round(jetzt_s(), 3)
+        if fristen_liste:
+            # Seit S6: Fristen des Produkts für Grenzen „frist_aus“ (nur gelesen, wo nötig)
+            fristen = {}
+            for knoten_f, parameter_f in fristen_liste:
+                werte_f = beob.parameter(knoten_f, (parameter_f,))
+                fristen[frist_schluessel(knoten_f, parameter_f)] = (
+                    None if werte_f is None else werte_f.get(parameter_f))
+            ergebnis['fristen_aus'] = fristen
         # Seit S4: Nachweis je Schalterwert (nur mit „schalter“), Befehlskette (jeder
         # Lauf, nur Graph), Abzug des Produkts (mit --abzug oder mit „schalter“, alle
         # auf Vorgabe); ohne „schalter“ und ohne --abzug nur die Kette (Millisekunden)
@@ -3554,6 +3697,26 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 feld = 'laser_pause_bis' if art_e == 'laserpause' else 'odom_pause_bis'
                 zustand[feld] = max(zustand[feld], time.monotonic() + ereignis['dauer_s'])
                 ereignisplan.ausgefuehrt(kennung, t, t_ende_s=round(t + ereignis['dauer_s'], 3))
+            elif art_e == 'knoten_beenden':
+                # Seit S6 (Entwurf 3.9): genau ein SIGKILL an genau einen geprüften Prozess
+                # des Kerns im eigenen PID-Namensraum (raumfahrt_stoerungen.knoten_beenden)
+                start_p = next((p for n, p, _, _ in prozesse.liste if n == 'launch'), None)
+                if start_p is None or start_p.poll() is not None:
+                    ereignisplan.nicht_ausfuehrbar(kennung, t, 'Start läuft nicht')
+                    return
+                with welt.lock:
+                    v_jetzt, w_jetzt = float(welt.velocity[0]), float(welt.velocity[1])
+                r = knoten_beenden(ereignis['knoten'], start_p.pid,
+                                   erlaubt=knoten_beenden_erlaubt(),
+                                   im_namensraum=im_eigenen_pid_namensraum())
+                if not r['gesendet']:
+                    ereignisplan.nicht_ausfuehrbar(kennung, t, r['grund'])
+                    return
+                ablauf.setdefault('beendet', []).append(
+                    {'id': kennung, 'knoten': r['knoten'], 'pid': r['pid'], 't_s': round(t, 3)})
+                ereignisplan.ausgefuehrt(kennung, t, knoten=r['knoten'], pid=r['pid'],
+                                         signal=r['signal'], v=round(v_jetzt, 4),
+                                         w=round(w_jetzt, 4))
             elif art_e == 'sperre':
                 box = rectangle(*ereignis['rechteck'])
                 with welt.lock:
@@ -3573,13 +3736,25 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 if folge['art'] == 'notaus_loesen':
                     beob.notaus_anfrage.publish(Bool(data=False))
                     ereignisplan.ergaenzen(folge['id'], t_loesen_s=round(t, 3))
-                elif welt.sperre_entfernen(folge['box']):
+                    if (szenario.get('erwartet') or {}).get('notaus_ereignisse'):
+                        # Seit S6: die Ruhe nach dem Lösen beobachten, bevor der Lauf endet
+                        folgen.append({'t': t + NOTAUS_RUHE_S + 0.5, 'art': 'beobachten',
+                                       'id': folge['id']})
+                elif folge['art'] == 'sperre_entfernen' and welt.sperre_entfernen(folge['box']):
                     ereignisplan.ergaenzen(folge['id'], t_entfernt_s=round(t, 3))
 
         def nebenher(t):
             """Ereignisplan: Bewegung messen, Fälliges ausführen, Folgen (ohne Plan nichts)."""
             if ereignisplan is None:
                 return
+            if ablauf.get('beendet'):
+                # Seit S6: Endet durch knoten_beenden der Start selbst, ist das ein Fehler
+                # des Laufs (Entwurf 4, 9.); weiter beim Abbau
+                start_p = next((p for n, p, _, _ in prozesse.liste if n == 'launch'), None)
+                if start_p is not None and start_p.poll() is not None:
+                    raise RuntimeError('Start endete nach knoten_beenden ('
+                                       + ', '.join(b['knoten'] for b in ablauf['beendet'])
+                                       + f') mit Rückgabe {start_p.returncode}')
             with welt.lock:
                 v_jetzt, w_jetzt = float(welt.velocity[0]), float(welt.velocity[1])
                 pose = welt.pose.copy()
@@ -3860,6 +4035,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 abbruch = f'Frist in Auftrag {nummer} abgelaufen'
         if ereignisplan is not None and abbruch is None:
             nachspiel()
+        ruhe_ende_s = (szenario.get('erwartet') or {}).get('ruhe_am_ende_s')
+        if ruhe_ende_s and abbruch is None:
+            # Seit S6 (Entwurf 4, 10.): läuft am Ende etwas von selbst wieder an?
+            t_ruhe0 = jetzt_s()
+            while jetzt_s() - t_ruhe0 < float(ruhe_ende_s) + 0.3:
+                time.sleep(.05)
+                tick()
+            ablauf['ruhe_am_ende_s'] = [round(t_ruhe0, 3), round(jetzt_s(), 3)]
         ablauf['t_ende_s'] = round(jetzt_s(), 3)
         kette_lesung('ende')                          # seit S4: am Ende
         ergebnis['lebenszyklus_nach_fahrt'] = {n: beob.lebenszyklus(n) for n in LEBENSZYKLUS}
@@ -4144,26 +4327,19 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             # Fahrtor sendet sie auf den NOT-AUS selbst ODER auf den Auftragsabbruch des
             # mission_manager (Phase abbruch_angefordert öffnet das Tor nicht). Nur das
             # Fahrtor allein prüft notaus_nur_tor (dort bricht der mission_manager nicht ab).
-            t_flanke = flanke(notaus, t0 - 0.05, True)
-            stoerung['estop_flanke_nach_s'] = None if t_flanke is None else round(t_flanke - t0, 3)
-            t_tor = None if t_flanke is None else erste_null_ab(
-                befehle['/cmd_vel_nav'], t_flanke - 0.02, bis_null)
-            stoerung['tor_null_nach_estop_s'] = (None if t_tor is None
-                                                 else round(t_tor - t_flanke, 3))
+            # Seit S6 als reine Funktion (raumfahrt_messgroessen.notaus_auswerten) mit
+            # denselben Eingängen; übernommen werden genau die Größen von vorher, in
+            # derselben Reihenfolge. Haltefenster bis bis_null (Lösen oder Ende).
             # Danach (ab 10 ms nach der Flanke) bis zum Ende des Haltefensters kein Befehl
-            # ungleich null auf /cmd_vel_nav
-            nav_danach = [] if t_flanke is None else [
-                tt for tt, a, b in befehle['/cmd_vel_nav']
-                if t_flanke + 0.01 <= tt <= bis_null and not ist_null(a, b)]
-            stoerung['nav_nicht_null_nach_estop'] = None if t_flanke is None else len(nav_danach)
-            stoerung['nav_letzter_nicht_null_nach_estop_s'] = (
-                round(nav_danach[-1] - t_flanke, 3) if nav_danach else None)
+            # ungleich null auf /cmd_vel_nav (nav_nicht_null_nach_estop).
+            n_alt = notaus_auswerten(befehle, notaus, verlauf, missionen, t0, None, bis_null)
+            for schluessel in NOTAUS_ALTER_ZWEIG[:4]:
+                stoerung[schluessel] = n_alt[schluessel]
             # Konnte nur das Fahrtor halten? Wirksamer Schalter des mission_manager und wie
             # lange der Missionsstand das Fahrtor nach der Flanke noch öffnete
             mm = (ergebnis.get('wirksame_parameter') or {}).get('mission_manager') or {}
             stoerung['abbruch_bei_notaus'] = mm.get('cancel_go_to_room_on_estop')
-            stoerung['auftrag_frei_nach_estop_s'] = None if t_flanke is None else \
-                auftrag_frei_dauer(missionen, t_flanke, bis_null)
+            stoerung['auftrag_frei_nach_estop_s'] = n_alt['auftrag_frei_nach_estop_s']
         if stoer.get('art') == 'odom_pause':
             # Ohne frische Odometrie: Wann sandte das Fahrtor (Ausgang vor dem
             # Kollisionsmonitor) zuletzt einen Befehl ungleich null? Bewertet wird das
@@ -4271,6 +4447,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         'wie_soll': bool(kette_lesungen) and all(not x['gruende'] for x in kette_lesungen),
         'vorlaeufer': befehle_haben_vorlaeufer(befehle, vorlaeufer_stufen(
             tor_eingaenge(schalter)))}
+    s6_messgroessen(ergebnis, szenario, ereignisse, schalter, befehle, verlauf, missionen,
+                    bereit, notaus, lage_verlauf, text, start_wand, ablauf,
+                    welt.versetzungen, list(beob.lokalisierer) if lokalisierer_noetig else [])
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen

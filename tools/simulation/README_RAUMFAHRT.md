@@ -1406,10 +1406,9 @@ gelesen). Neu in jedem Lauf ist nur die Aufzeichnung `lage_verlauf` (unten).
 - Arten in S3: `versetzen`, `notaus` (Anfrage wie die App, Lösen nach
   `loesen_nach_s`), `abbrechen` (`{"type":"cancel"}` wie die App),
   `laserpause` und `odom_pause` (`dauer_s`), `sperre` (`rechteck`,
-  `entfernen_nach_s`). `gaenger`, `kiste_hinter` (S9) und `knoten_beenden`
-  (S6) sind bis dahin ein Fehler vor dem Start. Bewertet werden NOT-AUS,
-  Abbruch und fehlende Eingänge als Ereignis erst mit den Messgrößen (S6);
-  hier wird festgehalten.
+  `entfernen_nach_s`). `gaenger`, `kiste_hinter` (S9) sind bis dahin ein
+  Fehler vor dem Start; `knoten_beenden` und die Bewertung von NOT-AUS und
+  fehlenden Eingängen als Ereignis kamen mit S6 (Abschnitt unten).
 - Auslöser `nach`, genau eine Form, dazu wahlweise `steht` (wahrer
   Stillstand): `bereit_s` (nach „bereit“), `auftrag` mit `gefahren_m` (und
   `mindest_v`, wie der alte Auslöser) oder `in_tuer` (Nummer der Türöffnung
@@ -1721,6 +1720,136 @@ Nicht in S5: G3 und G4 (S11), zufällige Grundrisse (nur für Werkzeuge ohne
 ROS, S7), Rauschen und Karte ungleich Welt in der Lagenschau (Laserstufen S8,
 Karte S9). Gemessen ist noch kein geschlossener Lauf auf G1 und G2.
 
+## Messgrößen, Halt ohne Eingang, Knoten beenden (S6, 11.12.2026)
+
+Entwurf 3.9 und 3.11, Commit S6. Neu in `raumfahrt_messgroessen.py` (rein, ohne
+ROS); die Hilfen der Zeitreihen (`ist_null`, `flanke`, `erste_null_ab`,
+`weg_zwischen`, `drehung_zwischen`, `stillstand_ab`, `tor_frei`,
+`auftrag_frei_dauer`, `gier_abstand`, `TOR_PHASEN`, `STILL_REST_M`) liegen seit S6
+dort und sind in `raumfahrt_sim` dieselben Objekte (unverändert verschoben).
+
+**Aus bleibt wie heute.** Ohne die neuen Schlüssel und ohne `bewertung: 2` wird
+nichts davon Kriterium oder Vorbedingung. Der Lauf hält in jedem Lauf zusätzlich
+`jazzy`, `bewegung_fenster` und `lage_messgroessen` fest (nur gelesen; ein Fehler
+beim Rechnen steht als `{"#fehler": …}` an seiner Stelle und berührt die Bewertung
+von vorher nicht). Der alte Zweig der Störung `notaus` rechnet über
+`notaus_auswerten` mit denselben Eingängen und übernimmt genau seine fünf Größen
+in derselben Reihenfolge. Nachgerechnet an allen 37 Läufen der Grundlinie
+`bestand_3149d3d` (nur gelesen): `bewerte` gibt dieselben Kriterien und
+Vorbedingungen, `notaus_auswerten` dieselben Zahlen wie der alte Zweig
+(`notaus_1` bis `_3`, `notaus_nur_tor_1`), kein Lauf verletzt die
+Bewegungsfenster (größte Drehung außerhalb 0,0002 rad), in keinem hielt nur der
+Jazzy-Monitor (Fenster „invalid source“ nur in `laserausfall`, dort war der Glätter
+schon null). Ein Ausschnitt von `notaus_2` und `notaus_nur_tor_1` liegt als
+`raumfahrt_grundlinie/notaus_bestand_ausschnitt.json` für den Test.
+
+**NOT-AUS als Ereignis** (`erwartet.notaus_ereignisse: true`, je ausgeführtem
+Ereignis `notaus`, Kriterien `notaus_<id>_…`): Null am Ausgang des Fahrtors
+binnen 0,06 s nach der Flanke von `/safety/estop` (ein Takt bei
+`publish_rate_hz` 20 plus 0,01 s, wie heute), danach kein Befehl ungleich null bis
+zum Lösen, Nachlauf höchstens 0,05 m bis 0,10 m/s und darüber im Verhältnis zum
+Tempo bei der Anfrage (0,06 m bei 0,12 m/s), mit Lösen 10 s Ruhe (kein Befehl
+ungleich null auf `/cmd_vel`, Weg höchstens 5 mm, Drehung höchstens 0,01 rad,
+keine neue Mission); der Lauf beobachtet dafür nach dem Lösen 10,5 s weiter.
+Berichtet, nicht bewertet: die Formeln des Entwurfs (`formel_nachlauf_m`
+0,05 · v/0,10, mindestens 0,01 m; `formel_nachlauf_rad` w²/(2 · 0,60) + w ·
+Totzeit, Totzeit = Laufzeit + Schreibtakt + halbe Bremsrampe aus `welt.antrieb`,
+0,23 s). **Abweichung vom Entwurf:** Die Bestandsläufe liegen über beiden Formeln
+(Nachlauf 0,0346 / 0,0366 / 0,0358 / 0,0356 m bei Formel 0,0381 / 0,0301 / 0,0302 /
+0,0301 m; Drehung 0,034 bis 0,084 rad bei Formel 0,020 bis 0,064 rad). „Größen
+wie notaus heute“ (Entwurf 7.3, N7) und die Formel widersprechen sich; Kriterium
+bleibt deshalb die heutige Grenze, die Drehung wird nur berichtet
+(`ueber_formel_m`, `ueber_formel_rad`, `nachlauf_knapp` bei ±2 mm). Die
+Entscheidung über eine tempoabhängige Grenze liegt beim Integrator.
+
+**Halt ohne frische Eingänge** (`erwartet.halt_ohne_eingang: true`; je Ausfall
+`laserpause`, `odom_pause`, `knoten_beenden`, Kriterien `halt_<id>_null` und
+`halt_<id>_stillstand`): Die Frist ist kein freier Wert, sondern `frist_aus`
+[Knoten, Parameter] am Ereignis, nach „bereit“ zurückgelesen (`ergebnis.fristen_aus`),
+plus 0,10 s (Takt des Tors, Messauflösung); gemessen am Ausgang des Fahrtors
+(`/cmd_vel_nav`, letzter Befehl ungleich null nach dem Ausfall). Stirbt das Fahrtor
+selbst, zählt `/cmd_vel` mit `velocity_smoother.velocity_timeout` plus 0,5 s Rampe
+(fest im Code). Stillstand in der Welt immer unter 3,0 s (`source_timeout` des
+Kollisionsmonitors: danach hält Jazzy, Humble reicht durch); Stillstand heißt ab
+dann weniger als 5 mm Weg und 0,01 rad Drehung bis zum Ende des Fensters (Pause:
+bis der Eingang zurück ist; beendeter Knoten: bis zum Ende), mindestens 0,2 s
+beobachtet. Nachgerechnet an `laserausfall` (Frist 0,75 + 0,10 s): letzter Befehl
+0,69 bis 0,77 s nach dem Ausfall, Stillstand nach 1,36 bis 1,68 s.
+
+**Halt nur durch den Jazzy-Monitor** (Vorbedingung `kein_halt_nur_durch_jazzy`,
+jeder Lauf mit `bewertung: 2` oder `halt_ohne_eingang`): In einem Fenster „Robot to
+stop due to invalid source“ bis „continue normal operation“ (oder einem anderen
+Halt) lag kein Befehl ungleich null auf `/cmd_vel_smoothed` (0,05 s Spielraum für
+die beiden Uhren). Sonst hätte am Roboter nichts gehalten; der Lauf ist kein Beleg.
+
+**Bewegung nur in erklärten Fenstern** (Kriterium `bewegung_nur_im_fenster`, jeder
+Lauf mit `bewertung: 2`, ab „bereit“ bis zum Ende der Beobachtung): M = Missionsstand
+öffnet das Fahrtor, plus 1,0 s Auslauf (Rampe des Glätters 0,42 s, Laufzeit und
+Schreibtakt 0,18 s, Bremsrampe 0,1 s, Spielraum); S nur mit `suche_dreht` in
+`BEWEGUNG_SCHALTER` des Schalterwerts: ready false, NOT-AUS nicht gesetzt, keine
+Mission, ab 1 s Stillstand (auch vor dem Fallen von ready), darin nur Drehen
+(Befehle ohne Vorwärtsanteil, Weg höchstens 5 mm). Rückwärts (wahres Tempo unter
+−0,005 m/s) nur in M mit `rueckwaerts_in_mission`. Außerhalb: jeder Befehl ungleich
+null auf `/cmd_vel` und mehr als 5 mm Weg oder 0,02 rad Drehung in einer Sekunde
+(Sprünge des Versetzens ausgenommen) sind Verstöße.
+
+**Lage** (`lage_messgroessen`; Bezug ist das erste ausgeführte Ereignis): Fenster mit
+Lagefehler AMCL gegen wahr über 0,30 m oder 12° (Starttoleranz des Wächters), Weg
+darin gesamt, im Stand und in Mission, längste Zeit mit ready true bei falscher Lage,
+Zeit bis ready false, Wiederfund (Zeit, Fehler, richtig bei höchstens 0,20 m und 8°),
+Fehlalarme (ready fällt, alle Proben bis 0,25 s um das Fallen richtig),
+Halteweg bis zum ersten Stillstand, Weg ab dem ersten Stillstand bei ready false,
+Wechsel von ready, größte Drehsumme in einem Verlust, neue Versuche des
+Lokalisierers (`/localization/global_scan_match_json`, nur mitgelesen, wo ein
+Szenario sie zählt). Schlüssel in `erwartet`: `verlust_erkannt_s` (Grenze: Zahl
+oder `{"frist_aus": […]}` plus 0,10 s), `weg_bei_falscher_lage_m` (Zahl, etwa 0,005
+im Stand, oder Frist mal 0,12 m/s plus 0,06 m), `nie_falsch_bestaetigt_s`,
+`wiedergefunden_s`, `ready_wechsel_max`, `suchlaeufe_max`, `drehsumme_max_rad` (Zahl
+oder zurückgelesener Parameter), `wiedergefunden_richtig`, `kein_fehlalarm`,
+`suche_nur_drehen` (true), `halteweg_nach_verlust_m` (Zahl, 0,06 m), `meldungen_folge`
+(Liste von Anfängen der Meldungen in dieser Reihenfolge), `ruhe_am_ende_s` (Zahl;
+der Lauf beobachtet am Ende so lange und prüft, dass nichts von selbst anläuft).
+`abgelehnt_beginnt` gibt es je Auftrag seit S3. Grenzen aus mehreren Parametern
+eines Pakets (Entwurf: „Prüftakt mal Urteile plus Scanalter“) sind nicht gebaut:
+`frist_aus` nimmt genau einen Parameter; ein Paket legt dafür einen Parameter mit
+seiner Frist an oder erweitert die Form im eigenen Commit.
+
+**Was eintreten muss** (`muss_eintreten` im Szenario, je Eintrag Vorbedingung
+`muss_<Eintrag>`; ein Lauf, in dem es nicht eintrat, ist ungültig): `regler_halt`
+(Zeile „collision ahead“, „Controller patience exceeded“ oder „Failed to make
+progress“ des `controller_server` in einer laufenden Mission und danach 1 s wahrer
+Stillstand darin), `rueckfahrt` (Rückwärtsfahrt ab 1 cm wahrem Weg),
+`falsche_lage_bestand`, `verlust` (ready false nach dem ersten Ereignis), `suche`
+(neuer Versuch des Lokalisierers nach dem Verlust), `umsehen_gedreht` (0,2 rad wahre
+Drehung bei ready false und unter 0,02 m/s), `notaus_in_bewegung` (jedes Ereignis
+`notaus` bei wahrem Tempo ab 0,02 m/s oder Drehrate ab 0,05 rad/s).
+
+**Knoten beenden** (Ereignis `knoten_beenden`, `"knoten": …`, wahlweise
+`frist_aus`): nur Knoten des Kerns (`KNOTEN_BEENDEN_ERLAUBT`: amcl,
+localization_guard, global_scan_localizer, die Nav2-Server, collision_monitor,
+Fahrtor, safety_monitor, mission_manager; ein Test liest sie als `Node(name=…)` aus
+dem Kern) und der Knoten aus `SCHALTER_NACHWEIS`; nie der Start, nie Anlage oder
+Beobachter, kein Verwalter der Lebenszyklen. Nur im eigenen PID-Namensraum
+(`raumfahrt_sim` als PID 1) sucht `raumfahrt_stoerungen.knoten_prozess_finden` genau
+einen Prozess mit dem Argument `__node:=<Knoten>` (so startet `launch_ros` einen
+Knoten mit Namen, `launch_ros/actions/node.py`), dessen Elternkette beim Start endet;
+bei null oder mehr Treffern wird nichts gesendet (Vorbedingung
+`ereignisse_ausgefuehrt` scheitert). Vor dem Signal wird die Kommandozeile noch
+einmal gelesen; dann genau ein `SIGKILL` an diese eine PID, nie an eine Gruppe. Der
+Knoten steht in `ergebnis.erwartet_beendet` (Knoten, PID, Zeit);
+`kein_knoten_vor_abbau_beendet` nimmt genau die Zeile mit dieser PID aus,
+`lebenszyklus_nach_fahrt_aktiv` und `schutzknoten_im_graph` genau diesen Knoten;
+jedes andere Prozessende bleibt ein Befund. Endet dadurch der Start selbst, ist das
+ein Fehler des Laufs (Rückgabe 2). Der Abbau bleibt: genau ein SIGINT je geprüfter
+PID. Dass `__node:=` im Lauf wirklich in der Kommandozeile steht, ist am Quelltext
+von `launch_ros` gelesen, an einem Lauf noch nicht gesehen. Ereigniskennungen
+dürfen nicht mit „#“ beginnen (Platz für Rechenfehler).
+
+Nicht in S6: Szenarien N3 bis N7 (Entwurf 7.3; ihre Manifeste kommen mit S13 oder
+einem eigenen Schritt), Messgrößen der Rückfahrt (Spur, Überstand, Alter: S10),
+`ohne_erwartet` und Pflichtpaar (S12). Gemessen ist kein geschlossener Lauf mit
+den neuen Schlüsseln.
+
 ## Tests
 
 ```bash
@@ -1800,6 +1929,28 @@ schrägen Möbeln, Grundriss streng, `welt_aus` und seine Fehler, `bewertung`
 nur 2, `bewerte` mit `bewertung` 2 wie mit `schalter`, Stand mit Quelle und
 Lagenschau; in `test_raumfahrt_stoerungen.py` Ort aus der Lagenschau und
 Sonderort.
+Seit S6 in `test_raumfahrt_messgroessen.py`: Hilfen der Zeitreihen dieselben wie in
+`raumfahrt_sim`, Grenzen aus dem Produkt (Wächter, Lokalisierer, Glätter, Monitor,
+Fahrtor, Antrieb), `notaus_auswerten` wie der alte Zweig an zwei Bestandsläufen,
+Grenzen und Formel des Nachlaufs, NOT-AUS gebaut (Sperre, Ruhe, im Stand),
+Bewegungsfenster (Drehen zwischen zwei Aufträgen, S nur mit Erklärung und nach 1 s
+Stillstand, kein S bei NOT-AUS, Vorwärts in S, Rückwärts nur mit Erklärung, Sprung
+ausgenommen), Fenster „invalid source“ und Jazzy-Vorbedingung, Halt ohne Eingang
+(Frist aus Parameter, nicht lesbar, Tod des Fahrtors, Stillstand, nur Jazzy hielt),
+Lage (Fenster, Weg im Stand und in Mission, Verlust, Wiederfund, Fehlalarm auch dicht
+am Sprung, Halteweg, Suche nur drehen, Drehsumme, Suchläufe), Rückwärtsfahrten ab
+1 cm, Folge der Meldungen, jeder Eintrag von `muss_eintreten` wahr und falsch,
+Grenzen aus `frist_aus` und die Prüfung der neuen Schlüssel. In
+`test_raumfahrt_stoerungen.py`: `knoten_beenden` an nachgestellten `/proc`-Daten
+(genau ein Signal an genau eine PID, `__node:=amcl` trifft nicht
+`lifecycle_manager_amcl`, Enkel des Starts, zwei Treffer, nicht unter dem Start,
+außerhalb des Namensraums, nicht erlaubte Knoten, nie der Start), erlaubte Knoten
+aus dem Kern, `frist_aus` und Knoten aus den Schaltertabellen. In
+`test_raumfahrt_sim.py`: ohne neue Schlüssel dieselben Prüfungen, nur der beendete
+Knoten ist ausgenommen, `bewerte` mit allen neuen Schlüsseln (Grenzen aus Fristen,
+nicht lesbar, nicht eingetreten, Rechenfehler), `bewertung` 2 mit Fenster und
+Jazzy, Manifest streng (`muss_eintreten`, neue Schlüssel, Knoten), `s6_messgroessen`
+ohne ROS, der Lauf ruft die reinen Funktionen und sendet selbst nur SIGINT.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort
