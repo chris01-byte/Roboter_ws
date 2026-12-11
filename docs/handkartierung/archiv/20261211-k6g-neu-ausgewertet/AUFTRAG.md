@@ -1,4 +1,4 @@
-# Aktueller Auftrag der Handkartierung: K-6g – Aufzeichnung von K-6f neu auswerten (ohne Antrieb)
+# Aktueller Auftrag der Handkartierung: K-6g – Aufzeichnung von K-6f neu auswerten (ohne Antrieb) – ausgeführt am 11.12.2026, archiviert
 
 **Festgehalten am 11.12.2026.** Er wird aktiv, sobald der Projektinhaber
 ihn übergibt. Er läuft auf dem **Jetson**, **ohne Antrieb und ohne Start**:

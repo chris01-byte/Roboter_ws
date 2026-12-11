@@ -526,6 +526,13 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 11.12.2026, Handkartierung **K-6g** (ab 02:25, Arbeitskopie auf
+`29d7df7`, **ohne Start, ohne Antrieb**): nur Tests und
+`raumfahrt_messung.py auswerten` auf `$SH_PR/k6f/aufz/`. Tatsächliche
+Wirkung: `$SH_PR/k6f/messung2.txt`, `messung2.json`, `messung2_roh.txt`,
+`messung2.pid`, `messung2_tests.txt` und der Bericht
+`~/handkartierung_bericht_k6g.md`. Rückfall: diese Dateien löschen.
+
 Nachtrag 11.12.2026, Handkartierung **K-6f** (01:41 bis 02:15,
 Arbeitskopie auf `2787c2b`, **ohne Build, mit Antrieb**, Release
 `k6e-20261210_2326` mit `k6e.env`): ein Start von `raumfahrt.launch.py`

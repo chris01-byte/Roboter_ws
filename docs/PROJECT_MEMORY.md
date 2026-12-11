@@ -2991,6 +2991,23 @@ mit festem Namen auf der Beobachterliste lief neben einer Raumfahrt mit
 Antrieb, ohne die Prüfung zu stören. (3) Messdaten am Jetson behalten: Die
 Aufzeichnung lässt sich mit einem verbesserten Werkzeug ohne neue Fahrt
 neu auswerten (K-6g).
+
+**Nachtrag 11.12.2026 – K-6g, Verdacht auf den Antrieb:** Die neu
+ausgewertete Aufzeichnung von K-6f zeigt: fast gerader, freier Weg, aber
+Amadeus drehte auf der Stelle nur links herum, auch wenn Nav2 rechts herum
+wollte; Odometrie, Lage und Regler stimmen. Verdacht: Der ESS23-RS
+übernimmt einen Vorzeichenwechsel des Sollwerts nicht, solange er läuft;
+`base_hardware` gibt den Startimpuls nur aus dem Stillstand. In der
+Simulation mit diesem Verhalten kreiselt Amadeus wie im Labor. Lehren: (1)
+Ein Fehler, der nur in einer bestimmten Lage auftritt (Rad muss mitten in
+der Fahrt die Richtung wechseln), sieht wie eine Folge der letzten
+Softwareänderung aus, wenn er zufällig danach zuerst auftritt; die gute
+Fahrt K-6d brauchte keinen Richtungswechsel. (2) Antriebsproben müssen
+auch Übergänge ohne Halt prüfen (Richtungswechsel, Drehen nach Fahren),
+nicht nur Rampen in einer Richtung. (3) Die Aufzeichnung ohne Fahrbefehle
+reichte nur, weil RPPs Zielpunkt die Absicht verrät; für den Antrieb
+gehören Soll- und Ist-Drehzahl je Rad (`/base_hardware/state_json`) in
+die nächste Messung.
  (3) bt_navigator schreibt die
 letzten Zeilen einer Fahrt in `/behavior_tree_log` erst bei der nächsten
 Fahrt. (4) Ein Laser-Zeitversatz von 0,15 s allein ließ Amadeus in der

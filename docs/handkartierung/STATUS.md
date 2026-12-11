@@ -1,5 +1,25 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (nachts): K-6g ausgewertet – Verdacht auf den Antrieb: ein Rad
+wechselt seine Richtung nicht, solange es läuft** (Archiv
+[20261211-k6g-neu-ausgewertet](archiv/20261211-k6g-neu-ausgewertet/); ohne
+Antrieb, Tests 51/1):
+- Der Weg in K-6f war fast gerade (1,70 m bei 1,68 m Luftlinie, Hindernisse
+  ab 0,51 m), aber Amadeus lag im Median 21 cm daneben und blickte 48 % der
+  Zeit gegen den Weg.
+- **Rechts herum auf der Stelle drehte er nie**, auch wenn Nav2 nach rechts
+  wollte (Drehphasen 6 bis 9: Zielpunkt −47° bis −155°, Drehung links).
+  Odometrie, Lage und Takt des Reglers sind in Ordnung.
+- **Simulation:** Mit dem Antriebsmodell „Richtung erst nach Stillstand“
+  (`richtungswechsel: betrag`, nur Analyse) kreiselt Amadeus wie in K-6f
+  (76 % auf der Stelle, Zielpunkt 48 % hinten, Blick 47 % gegen den Weg);
+  mit dem bisherigen Modell nie. `base_hardware` gibt den Startimpuls nur aus
+  dem Stillstand; einen Richtungswechsel während der Fahrt hat noch keine
+  Antriebsprobe gemessen.
+- Erklärt auch, warum K-6c und K-6d gut liefen: In Kurven laufen beide Räder
+  vorwärts.
+- Antwort auf Christophers Frage („Warum … jetzt erst …?“) im Archiv.
+
 **11.12.2026: K-6f ausgeführt – kein Neuplanen, trotzdem Drehen; Auftrag
 K-6g (Aufzeichnung neu auswerten, ohne Antrieb)** (Archiv
 [20261211-k6f-messfahrt](archiv/20261211-k6f-messfahrt/); Jetson auf
@@ -794,9 +814,10 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6g übergeben und ausführen lassen ([AUFTRAG.md](AUFTRAG.md)): die
-Aufzeichnung aus K-6f mit der erweiterten Auswertung neu rechnen, ohne
-Start und ohne Antrieb; danach aus den Drehphasen ableiten, warum der
-Zielpunkt hinter Amadeus gerät, und erst dann am Folgen des Wegs etwas
-ändern (eine Änderung je Realtest). Danach weiter in der Reihenfolge
-Befreien (Schritt b), Küchentür, Umsehen.
+Den Richtungswechsel am Antrieb messen, bevor etwas geändert wird: eine
+kurze Antriebsprobe (Drehen links, ohne Halt rechts; vorwärts, ohne Halt auf
+der Stelle drehen), gemessen mit Odometrie und der Ist-Drehzahl der Servos
+aus `base_hardware`; Form (aufgebockt oder auf dem Boden) und Freigabe
+entscheidet Christopher. Bestätigt sie den Verdacht: eine getrennte
+Korrektur in `base_hardware` (Motorsteuerung, eigener Test), dann K-6f
+wiederholen. Danach weiter mit Befreien (Schritt b), Küchentür, Umsehen.

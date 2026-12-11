@@ -49,8 +49,9 @@ Simulation geprüft; am Roboter (K-6e, 10./11.12.2026) drehte sich Amadeus
 damit fast nur auf der Stelle und kam im Flur nicht an. Die Ursache wird
 zuerst gemessen: Werkzeug `tools/kartierung/raumfahrt_messung.py` gebaut;
 die Messfahrt K-6f (11.12.2026, angekommen) zeigte Drehen ohne jede
-Neuplanung – die Ursache liegt beim Folgen des Wegs; K-6g wertet die
-Aufzeichnung ohne Antrieb neu aus.
+Neuplanung; die Neuauswertung K-6g zeigt, dass Amadeus auf der Stelle nie
+rechts herum drehte, auch wenn Nav2 es wollte. Verdacht: Der Servo wechselt
+die Richtung nicht, solange er läuft (Antriebsprobe steht aus).
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in
