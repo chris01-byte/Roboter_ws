@@ -32,7 +32,7 @@ getrennt (Motorsteuerung, eigener Test).
   der **Encoderstellung** (sie maß auch in K-6g die wirkliche Bewegung).
   Register 0x000C läuft nur zur Kontrolle mit, weil es in AP-06 lange den
   Sollwert zeigte, während die Räder kaum liefen. Ohne
-  `--freigabe K-6h --aufgebockt` sendet es nichts. Programm, etwa 75 s je
+  `--freigabe K-6h --aufgebockt` sendet es nichts. Programm, etwa 80 s je
   Durchgang; dazwischen jeweils 3 s Halt:
   - H, Kontrolle mit Halt: links drehen, Halt, rechts drehen.
   - W: links drehen, dann ohne Halt in einem Schritt rechts drehen.
@@ -81,7 +81,7 @@ Roboter** nehmen dem Antrieb den Strom; dann bricht das Werkzeug von selbst
 ab. SIGINT (Strg-C, `timeout`) oder das Ende des Werkzeugs senden
 Nullbefehle. Kommt 0,25 s lang kein Befehl, hält `base_hardware` von selbst
 an. Der NOT-AUS der App wirkt hier nicht: Es läuft kein App-Betrieb.
-**Während eines Durchgangs (etwa 75 s) kann der Agent nicht eingreifen**;
+**Während eines Durchgangs (etwa 80 s) kann der Agent nicht eingreifen**;
 dann hält nur Christopher mit dem Funk-Not-Halt.
 
 **Fragen dieses Auftrags** (beantwortet das Werkzeug, nicht der Agent durch
@@ -205,7 +205,7 @@ Bitte:
 4. Amadeus ab jetzt nicht mehr berühren. Ich starte zuerst nur die Basis
    (etwa 1 Minute, die Räder drehen dabei nicht) und frage dich dann vor
    jedem Durchgang.
-5. Je Durchgang drehen die Räder etwa 75 Sekunden: langsam (höchstens etwa
+5. Je Durchgang drehen die Räder etwa 80 Sekunden: langsam (höchstens etwa
    8 Umdrehungen je Minute), in beide Richtungen, manchmal mit einem Ruck
    beim Wechsel. Geplant sind zwei Durchgänge.
 6. Bitte nur diesen einen Agenten am Jetson laufen lassen.
@@ -213,7 +213,7 @@ Bitte:
 **Bei jedem Problem an den Rädern – Amadeus wackelt oder rutscht, ein Rad
 berührt den Boden, ein Kabel oder Stoff kommt an ein Rad, ein komisches
 Geräusch: sofort Funk-Not-Halt bzw. Not-Halt am Roboter, erst dann mir
-‚Stopp‘ schreiben.** Während eines Durchgangs (etwa 75 Sekunden) lese ich
+‚Stopp‘ schreiben.** Während eines Durchgangs (etwa 80 Sekunden) lese ich
 deine Nachrichten erst danach. Der NOT-AUS der App wirkt heute nicht (kein
 App-Betrieb).
 Wenn du die Probe so freigibst, schreib bitte **‚Probe freigegeben‘** und
@@ -270,8 +270,10 @@ Stand“ mit `encoder_rpm` nahe 0; Rückgabe 0.
 ## Schritt 5 – Erster Durchgang (Nachricht B1)
 
 **B1:** „Die Basis läuft, die Prüfung ist frei. Gleich drehen die Räder
-etwa 75 Sekunden lang. Bitte Abstand halten, Funk-Not-Halt in der Hand.
-Schreib **‚los‘**, wenn ich anfangen soll.“
+etwa 80 Sekunden lang. Bitte Abstand halten, Funk-Not-Halt in der Hand.
+Während dieser Zeit lese ich keine Nachrichten: Bei jedem Problem zuerst
+den Funk-Not-Halt drücken, dann schreiben. Schreib **‚los‘**, wenn ich
+anfangen soll.“
 
 Nach „los“ (oder eindeutig gleichbedeutend):
 
@@ -279,19 +281,15 @@ Nach „los“ (oder eindeutig gleichbedeutend):
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
 timeout -s INT 180 python3 tools/kartierung/antriebsprobe_richtung.py --freigabe K-6h --aufgebockt \
   --json "$D/lauf1.json" 2>&1 | tee "$D/lauf1.txt"; echo "rc=${PIPESTATUS[0]}"
+sleep 2
+python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung 2>&1 | tee "$D/nach1.txt"; echo "rc=${PIPESTATUS[0]}"
 ```
 
 Erwartet: „Vorprüfung frei; Probe beginnt.“, die Phasen H, W, U, F, R, A
 mit ihren Zeilen, „URTEIL Richtungswechsel im Lauf: …“ und „WIE NAV2 …“,
-Rückgabe 0. **Gleich danach** (erst lesen, ob X fällig ist, dann dieser
-Block):
-
-```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
-python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung 2>&1 | tee "$D/nach1.txt"; echo "rc=${PIPESTATUS[0]}"
-```
-
-Erwartet: „Vorprüfung: frei“ (die Räder stehen wieder).
+Rückgabe 0; danach `nach1.txt` mit „Vorprüfung: frei“ (die Räder stehen
+wieder). Die Nachprüfung läuft im selben Block, damit sie gleich nach dem
+Durchgang zeigt, ob die Räder stehen.
 
 - **Ein Wort aus der Regel zu X** in `lauf1.txt` oder `nach1.txt` (etwa
   „Kreisel misst Drehung“, „dreht schon“, „fremder Sender“): **X**,
@@ -307,7 +305,9 @@ Nur, wenn der erste Durchgang ohne „ABBRUCH“ endete und `nach1.txt` frei
 ist.
 
 **B2:** „Der erste Durchgang ist durch. Zum Vergleich gleich derselbe noch
-einmal, wieder etwa 75 Sekunden. Schreib **‚los‘**, wenn ich anfangen soll.“
+einmal, wieder etwa 80 Sekunden, wieder ohne dass ich Nachrichten lese –
+bei einem Problem zuerst den Funk-Not-Halt. Schreib **‚los‘**, wenn ich
+anfangen soll.“
 
 Nach „los“:
 
@@ -315,12 +315,7 @@ Nach „los“:
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
 timeout -s INT 180 python3 tools/kartierung/antriebsprobe_richtung.py --freigabe K-6h --aufgebockt \
   --json "$D/lauf2.json" 2>&1 | tee "$D/lauf2.txt"; echo "rc=${PIPESTATUS[0]}"
-```
-
-Gleich danach die Nachprüfung wie in Schritt 5, mit `nach2.txt`:
-
-```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
+sleep 2
 python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung 2>&1 | tee "$D/nach2.txt"; echo "rc=${PIPESTATUS[0]}"
 ```
 
