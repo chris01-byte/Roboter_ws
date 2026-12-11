@@ -248,9 +248,14 @@ def missionszeile(status: dict) -> str:
 
 
 def empfaenger_text(namen: Sequence[str]) -> str:
+    """Empfänger der Fahrbefehle; nur mitlesende Werkzeuge (BEOBACHTER, etwa
+    der Aufzeichner der Messfahrt) stehen getrennt dahinter und zählen nicht."""
     namen = list(namen)
-    return f'Empfänger {CMD_VEL}: {len(namen)}' + (
-        f' ({", ".join(sorted(set(namen)))})' if namen else '')
+    fahrend = [n for n in namen if not ist_beobachter(n)]
+    mit = sorted({n for n in namen if ist_beobachter(n)})
+    return (f'Empfänger {CMD_VEL}: {len(fahrend)}'
+            + (f' ({", ".join(sorted(set(fahrend)))})' if fahrend else '')
+            + (f'; mitlesend: {", ".join(mit)}' if mit else ''))
 
 
 # ---------------------------------------------------------------------------

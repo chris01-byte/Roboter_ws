@@ -3095,13 +3095,19 @@ wollte.
 bereite die messfahrt vor“. Der Aufzeichner liest jetzt auch die
 Fahrbefehle jedes Glieds und den Zustand von `base_hardware` mit, alles
 „best effort“. Die Auswertung vergleicht die Kette Glied für Glied. Lehren
-aus dem Bau: (1) Ein Messwerkzeug darf `/cmd_vel*` mitlesen, wenn es als
-mitlesend erkannt wird. Das war in `raumfahrt_pruefen.py` seit K-6f so,
-fehlte aber in `raumauftrag.py`; zwei Werkzeuge mit eigener Liste
-mitlesender Knoten müssen beide nachgezogen werden. (2) RPP dreht am Ende
-auf die Zielrichtung, sobald der Zielpunkt näher als `goal_dist_tol`
-(0,25 m) liegt. Wer dann misst, ob der Regler zum Zielpunkt hin dreht,
-findet scheinbar „falsches“ Drehen. In der Simulation mit folgendem Antrieb
-fiel das erst durch die Befehlskette auf; die Kennzahl aus Auswertung 2
-(„dreht zum Zielpunkt hin“) enthält diese Proben noch.
-
+aus Bau und Gegenprüfung: (1) Ein Messwerkzeug darf `/cmd_vel*` mitlesen,
+wenn es als mitlesend erkannt wird. Eine Liste mitlesender Knoten wirkt aber
+nur dort, wo sie angewendet wird: In `raumauftrag.py` stand der Aufzeichner
+in `BEOBACHTER`, die Sekundenzeile der Beobachtung zählte ihn trotzdem als
+zweiten Empfänger. Ein Agent am Jetson hätte vor der ersten Fahrt einen
+„unerwarteten“ Empfänger gesehen. Jede Stelle prüfen, die Empfänger zeigt,
+nicht nur die Liste. (2) RPP dreht am Ende auf die Zielrichtung, sobald der
+Zielpunkt näher als `goal_dist_tol` liegt. Der Wert im Quelltext (0,25 m)
+ist nur die Vorgabe vor dem ersten Takt; RPP übernimmt in jedem Takt die
+xy-Toleranz des Goal-Checkers (0,15 m). Der wirksame Wert steht im Ablauf,
+nicht in der Vorgabe. (3) Ein Verzug aus der besten Korrelation bis 1,5 s
+meldete 1,50 s, wo er 1,7–2 s war: Ein Maximum am Rand des Suchbereichs ist
+kein Messwert und muss als solcher gekennzeichnet werden. (4) Die Bremse von
+RPP rechnet mit der letzten empfangenen `/odom`-Nachricht; wer sie
+nachprüft, vergleicht nach Empfangszeit, nicht mit interpolierter
+Odometrie.

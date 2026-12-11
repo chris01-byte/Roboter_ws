@@ -934,12 +934,28 @@ WECHSEL_BIS_S = 5.0
 KLEMME_RAD = 0.1            # RPP max_angular_accel 2,0 rad/s² × 0,05 s (20 Hz)
 KLEMME_TOL = 0.012
 RPP_DREH_RAD = 0.2          # rotate_to_heading_angular_vel
+DREHMODUS_V = 0.005         # RPP dreht auf der Stelle: Vorwärtsbefehl genau 0
 # RPP dreht am Ende auf die Zielrichtung statt zum Zielpunkt, sobald der
-# Zielpunkt näher als goal_dist_tol liegt (Vorgabe 0,25 m, in
-# nav2_params_real.yaml nicht gesetzt): diese Proben zählen nicht als „weg“.
-RPP_ZIEL_NAH_M = 0.25
+# Zielpunkt näher als goal_dist_tol liegt: diese Proben zählen nicht als „weg“.
+# RPP übernimmt goal_dist_tol in jedem Takt aus dem Goal-Checker
+# (general_goal_checker.xy_goal_tolerance in nav2_params_real.yaml, 0,15 m);
+# ändert sich diese Toleranz, muss dieser Wert mit.
+RPP_ZIEL_NAH_M = 0.15
 SOLL_MIN_RPM = 3.0
-IST_SPANNE_S = 0.2          # Encoder-Drehzahl über 0,2 s
+IST_SPANNE_S = 0.2          # Encoder-Drehzahl über 0,2 s, mittig um die Zeit
+MAX_MOTOR_RPM = 700.0       # base_hardware_params.yaml; Encoderschritte über das Doppelte: Ausreißer
+# Verzug je Glied: Korrelation für jeden Versatz bis 4 s (K-6h: das Rad
+# braucht unter der Rampe des Glätters bis 3 s). Gewählt wird die erste
+# Spitze, deren Korrelation höchstens 0,01 unter der besten liegt; darunter
+# 0,3 gilt der Verzug als unklar.
+VERZUG_BIS_S = 4.0
+VERZUG_BREITE_R = 0.01
+VERZUG_MIN_R = 0.3
+# Richtungswechsel: die alte Richtung höchstens so lange vorher befohlen
+# (RPP gibt beim Wechsel unter der Beschleunigungsgrenze kleine Werte aus)
+WECHSEL_ALT_S = 2.0
+RAD_HALB = 0.5              # wie K-6h: Ist mit mindestens dem halben Sollwert
+RAD_KURZ_S = 1.0            # Sollwert kürzer in der neuen Richtung: „zu kurz“
 # Radgeometrie wie base_hardware_params.yaml (12.08.2026 kalibriert): nur, um
 # aus Soll und Ist je Rad die Drehrate von Amadeus zu rechnen.
 RAD_RADIUS_M, RAD_ABSTAND_M, GETRIEBE = 0.0624, 0.3845, 10.0
@@ -962,20 +978,53 @@ def halten(t_q, werte, zeiten, alter):
     return aus
 
 
-def verzug(a, b, takt=KETTE_TAKT_S, bis_s=1.5):
-    """Um wie viele Sekunden ``b`` hinter ``a`` herläuft (beste Korrelation, 0 bis bis_s)."""
+def verzug(a, b, takt=KETTE_TAKT_S, bis_s=VERZUG_BIS_S, schwelle=W_KLEIN):
+    """Um wie viele Sekunden ``b`` hinter ``a`` herläuft.
+
+    Korrelation für jeden Versatz von 0 bis ``bis_s``, nur über Proben, in
+    denen eines der beiden Glieder mindestens ``schwelle`` hat (lange Strecken
+    ohne Drehen machen das Maximum sonst flach). Gewählt wird die erste
+    Spitze mit höchstens 0,01 unter der besten Korrelation (eine Nebenspitze
+    eine Periode später gewinnt so nicht); ``bereich`` ist das zusammen-
+    hängende Stück um sie mit dieser Korrelation, ``am_rand``: es reicht bis
+    zur Suchgrenze, der Verzug kann größer sein. Beste Korrelation unter 0,3:
+    ``s`` None (unklar)."""
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
-    bester = None
-    for k in range(int(round(bis_s / takt)) + 1):
+    r = {}
+    grenze = int(round(bis_s / takt))
+    for k in range(grenze + 1):
         x = a[:len(a) - k] if k else a
         y = b[k:]
-        m = np.isfinite(x) & np.isfinite(y)
+        m = np.isfinite(x) & np.isfinite(y) & ((np.abs(x) >= schwelle) | (np.abs(y) >= schwelle))
         if m.sum() < 20 or np.std(x[m]) < 1e-6 or np.std(y[m]) < 1e-6:
             continue
-        c = float(np.corrcoef(x[m], y[m])[0, 1])
-        if bester is None or c > bester[1]:
-            bester = (round(k * takt, 2), c)
-    return None if bester is None else {'s': bester[0], 'korrelation': bester[1]}
+        r[k] = float(np.corrcoef(x[m], y[m])[0, 1])
+    if not r:
+        return None
+    beste = max(r.values())
+    if beste < VERZUG_MIN_R:
+        return {'s': None, 'korrelation': beste, 'bereich': None, 'am_rand': False}
+    nah = beste - VERZUG_BREITE_R
+    k0 = min(k for k, c in r.items() if c >= nah)
+    k1 = k0
+    while k1 + 1 in r and r[k1 + 1] >= nah:
+        k1 += 1
+    spitze = max(range(k0, k1 + 1), key=lambda k: r[k])
+    return {'s': round(spitze * takt, 2), 'korrelation': r[spitze],
+            'bereich': (round(k0 * takt, 2), round(k1 * takt, 2)), 'am_rand': k1 >= grenze}
+
+
+def verzug_text(v) -> str:
+    if v is None:
+        return 'Verzug –'
+    if v['s'] is None:
+        return f"Verzug unklar (Korrelation höchstens {komma(v['korrelation'], 2)})"
+    von, bis = v['bereich']
+    if v['am_rand']:
+        return (f"Verzug ≥ {komma(von, 2)} s (bis zur Suchgrenze {komma(VERZUG_BIS_S, 1)} s, "
+                f"r {komma(v['korrelation'], 2)})")
+    spanne = '' if von == bis else f", {komma(von, 2)}–{komma(bis, 2)} s"
+    return f"Verzug {komma(v['s'], 2)} s (r {komma(v['korrelation'], 2)}{spanne})"
 
 
 def glied_vergleich(oben, unten):
@@ -989,7 +1038,7 @@ def glied_vergleich(oben, unten):
     v = verzug(oben, unten)
     return {'proben': n, 'gleich': float(gleich.mean()), 'null': float(null.mean()),
             'gegen': max(0.0, float(1.0 - gleich.mean() - null.mean())),
-            'verzug_s': v['s'] if v else None}
+            'verzug': v, 'verzug_s': v['s'] if v else None}
 
 
 def rad_drehrate(links_reg, rechts_reg):
@@ -1000,7 +1049,9 @@ def rad_drehrate(links_reg, rechts_reg):
 
 
 def encoder_drehzahl(t_q, zaehler_u32, zeiten, je_umdrehung, spanne=IST_SPANNE_S):
-    """Motordrehzahl (U/min, Zählrichtung) aus der Encoderstellung, über ``spanne``."""
+    """Motordrehzahl (U/min, Zählrichtung) aus der Encoderstellung, über
+    ``spanne`` mittig um jede Zeit (ohne Nachlauf). Schritte über das Doppelte
+    von MAX_MOTOR_RPM gelten als Ausreißer und zählen nicht."""
     aus = np.full(len(zeiten), np.nan)
     gut = [(t, z) for t, z in zip(t_q, zaehler_u32) if z is not None]
     if len(gut) < 3 or not je_umdrehung:
@@ -1008,20 +1059,23 @@ def encoder_drehzahl(t_q, zaehler_u32, zeiten, je_umdrehung, spanne=IST_SPANNE_S
     gut.sort(key=lambda x: x[0])
     t_arr = np.array([t for t, _ in gut])
     summe, vorher, fort = 0, None, []
-    for _, z in gut:
+    for t, z in gut:
         if vorher is not None:
-            schritt = (z - vorher) & 0xFFFFFFFF
+            schritt = (z - vorher[1]) & 0xFFFFFFFF
             if schritt >= 2 ** 31:
                 schritt -= 2 ** 32
-            summe += schritt
-        vorher = z
+            hoechstens = 2 * MAX_MOTOR_RPM / 60.0 * je_umdrehung * max(t - vorher[0], 0.02)
+            if abs(schritt) <= hoechstens:
+                summe += schritt
+        vorher = (t, z)
         fort.append(summe)
     fort = np.array(fort, dtype=float)
     zeiten = np.asarray(zeiten, dtype=float)
-    innen = (zeiten - spanne >= t_arr[0]) & (zeiten <= t_arr[-1])
-    jetzt = np.interp(zeiten[innen], t_arr, fort)
-    vorhin = np.interp(zeiten[innen] - spanne, t_arr, fort)
-    aus[innen] = (jetzt - vorhin) / spanne * 60.0 / je_umdrehung
+    halb = spanne / 2
+    innen = (zeiten - halb >= t_arr[0]) & (zeiten + halb <= t_arr[-1])
+    vorn = np.interp(zeiten[innen] + halb, t_arr, fort)
+    hinten = np.interp(zeiten[innen] - halb, t_arr, fort)
+    aus[innen] = (vorn - hinten) / spanne * 60.0 / je_umdrehung
     return aus
 
 
@@ -1031,11 +1085,92 @@ def _erstes_erreichen(zeiten, w, ab, richtung, schwelle=WECHSEL_W, bis_s=WECHSEL
     return float(zeiten[m][0] - ab) if m.any() else None
 
 
-def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende):
+def geklemmt_je_befehl(t_raw, v_raw, w_raw, odom_e, odom_w, peil_t=(), peil_w=()):
+    """Je Befehl des Reglers: hat RPP die Drehrate gegen /odom begrenzt?
+
+    RPP (Humble) dreht auf der Stelle mit ±0,2 rad/s (Vorwärtsbefehl 0) und
+    begrenzt das auf die Drehrate der letzten empfangenen /odom-Nachricht
+    ±0,1 rad/s. Verglichen wird darum jeder Befehl mit den /odom-Nachrichten,
+    die bis zu seinem Empfang ankamen (die letzte, die beiden davor, soweit
+    höchstens 0,15 s älter), nach Empfangszeit. Begrenzt heißt: der Befehl
+    liegt genau 0,1 rad/s neben einer davon und ist nicht die gewollte
+    Drehrate (Vorzeichen des Zielpunkts × 0,2; ohne Zielpunkt: Betrag nicht 0,2)."""
+    t_raw = np.asarray(t_raw, dtype=float)
+    aus = np.zeros(len(t_raw), dtype=bool)
+    if not len(t_raw) or len(odom_e) == 0:
+        return aus
+    odom_e = np.asarray(odom_e, dtype=float)
+    odom_w = np.asarray(odom_w, dtype=float)
+    ordnung = np.argsort(odom_e, kind='stable')
+    odom_e, odom_w = odom_e[ordnung], odom_w[ordnung]
+    peil = halten(peil_t, peil_w, t_raw, 0.15) if len(peil_t) else np.full(len(t_raw), np.nan)
+    for i, (t, v, w) in enumerate(zip(t_raw, v_raw, w_raw)):
+        if not (math.isfinite(v) and math.isfinite(w)) or abs(v) >= DREHMODUS_V:
+            continue
+        j = int(np.searchsorted(odom_e, t, side='right')) - 1
+        nahe = [odom_w[k] for k in range(max(0, j - 2), j + 1) if t - odom_e[k] <= 0.15 or k == j]
+        if not any(abs(abs(w - x) - KLEMME_RAD) <= KLEMME_TOL for x in nahe):
+            continue
+        if math.isfinite(peil[i]):
+            aus[i] = abs(w - math.copysign(RPP_DREH_RAD, peil[i])) > 0.005
+        else:
+            aus[i] = abs(abs(w) - RPP_DREH_RAD) > 0.005
+    return aus
+
+
+def rad_wechsel(zeiten, soll, ist):
+    """Richtungswechsel des Sollwerts eines Rads (je ab 3 U/min, die alte
+    Richtung höchstens 2 s vorher) und wie lange das Ist (Encoder) braucht,
+    bis es mit mindestens dem halben Sollwert in der neuen Richtung läuft
+    (Kriterium wie K-6h, hier ab dem Vorzeichenwechsel des Sollwerts).
+    Gesucht wird bis 5 s oder bis zum nächsten Wechsel; lag der Sollwert
+    kürzer als 1 s in der neuen Richtung, zählt der Wechsel als „zu kurz“.
+    Lief das Rad beim Wechsel schon in der neuen Richtung (der Sollwert kehrt
+    zur Richtung zurück, in der das Rad noch läuft), musste es nicht umkehren:
+    „schon“, ohne Zeit."""
+    stellen = []
+    letzte_s, letzte_t = 0, None
+    for k, x in enumerate(soll):
+        if not np.isfinite(x) or abs(x) < SOLL_MIN_RPM:
+            continue
+        s = 1 if x > 0 else -1
+        if letzte_s and s != letzte_s and zeiten[k] - letzte_t <= WECHSEL_ALT_S:
+            stellen.append((k, s))
+        letzte_s, letzte_t = s, zeiten[k]
+    zeiten_s, nie, kurz, schon = [], 0, 0, 0
+    schritte = int(round(WECHSEL_BIS_S / KETTE_TAKT_S))
+    for i, (k, s) in enumerate(stellen):
+        if np.isfinite(ist[k]) and s * ist[k] >= RAD_HALB * abs(soll[k]):
+            schon += 1
+            continue
+        ende = min(stellen[i + 1][0] if i + 1 < len(stellen) else len(zeiten), k + schritte + 1)
+        neu = 0
+        erreicht = None
+        for j in range(k, ende):
+            if not (np.isfinite(soll[j]) and s * soll[j] >= SOLL_MIN_RPM):
+                continue
+            neu += 1
+            if np.isfinite(ist[j]) and s * ist[j] >= RAD_HALB * abs(soll[j]):
+                erreicht = float(zeiten[j] - zeiten[k])
+                break
+        if erreicht is not None:
+            zeiten_s.append(erreicht)
+        elif neu * KETTE_TAKT_S < RAD_KURZ_S:
+            kurz += 1
+        else:
+            nie += 1
+    return {'anzahl': len(stellen),
+            'median_s': float(np.median(zeiten_s)) if zeiten_s else None,
+            'max_s': float(max(zeiten_s)) if zeiten_s else None,
+            'nie': nie, 'kurz': kurz, 'schon': schon}
+
+
+def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende, odom_empfang=None):
     """Auswertung 3 einer Fahrt. ``kette``: {Thema: (t, v, w)}; ``basis``: dict
     mit Listen ``t``, ``cmd_w``, ``soll_l``, ``soll_r``, ``enc_l``, ``enc_r``,
     ``aus``, ``ok`` und ``je_umdrehung``; ``voraus``: (t, x, y) des Zielpunkts
-    im Rahmen von Amadeus. Alle Zeiten im Bezug der Zeitstempel."""
+    im Rahmen von Amadeus; ``odom_empfang``: Empfangszeit jeder /odom-Nachricht
+    (sonst ihr Zeitstempel). Alle Zeiten im Bezug der Zeitstempel."""
     zeiten = np.arange(start, ende, KETTE_TAKT_S)
     if len(zeiten) < 20 or not any(len(kette.get(k, ((),))[0]) for k in KETTE):
         return None
@@ -1080,11 +1215,15 @@ def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende):
     krank = halten(bt, [0.0 if o in (True, None) else 1.0 for o in basis.get('ok', [])],
                    zeiten, BASIS_ALTER_S)
     raw = w[KETTE[0]]
-    # 1) Regler gegen Zielpunkt
+    # 1) Regler gegen Zielpunkt; begrenzt gegen /odom je Befehl (Empfangszeiten)
     seitlich = (np.isfinite(peil) & (np.abs(peil) > DREH_SCHWELLE_RAD) & np.isfinite(raw)
                 & ~am_ziel)
-    geklemmt = (np.isfinite(w_odom) & (np.abs(np.abs(raw - w_odom) - KLEMME_RAD) <= KLEMME_TOL)
-                & (np.abs(raw) < RPP_DREH_RAD - 0.005))
+    _, _, w_raw_q = kette.get(KETTE[0], ([], [], []))
+    klemme_q = geklemmt_je_befehl(
+        t_raw, v_raw_q, w_raw_q, odom_t if odom_empfang is None else odom_empfang, odom_w,
+        [v[0] for v in voraus] if voraus else (),
+        [math.atan2(v[2], v[1]) for v in voraus] if voraus else ())
+    geklemmt = halten(t_raw, klemme_q.astype(float), zeiten, BEFEHL_ALTER_S) >= 0.5
     regler = {'proben': int(seitlich.sum()),
               'am_ziel_s': float((am_ziel & np.isfinite(raw)).sum() * KETTE_TAKT_S)}
     if seitlich.any():
@@ -1115,44 +1254,68 @@ def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende):
             raeder[name] = {'proben': int(m.sum())}
             continue
         q = ist[m] / soll[m]
-        v = verzug(soll, ist)
+        v = verzug(soll, ist, schwelle=SOLL_MIN_RPM)
         raeder[name] = {'proben': int(m.sum()), 'gleich': float(np.mean(q >= 0.2)),
                         'gegen': float(np.mean(q <= -0.2)), 'steht': float(np.mean(np.abs(q) < 0.2)),
                         'verhaeltnis_median': float(np.median(q)),
-                        'verzug_s': v['s'] if v else None}
-    # 4) Wechsel der Drehrichtung im Regler und wie lange jedes Glied braucht
+                        'verzug': v, 'verzug_s': v['s'] if v else None}
+    # 4) Wechsel der Drehrichtung im Regler beim Drehen auf der Stelle (RPP:
+    #    Vorwärtsbefehl 0; Kurven mit Vorwärtsfahrt kehren kein Rad um): die
+    #    alte Richtung höchstens 2 s vorher, die neue hält mindestens zwei
+    #    Befehle. Wie lange braucht jedes Glied?
     wechsel = []
-    letztes = 0
+    letztes, letzte_t = 0, None
+    drehmodus = np.isfinite(v_raw) & (np.abs(v_raw) < 2 * DREHMODUS_V)
     for k, x in enumerate(raw):
+        if not drehmodus[k]:
+            letztes = 0
+            continue
         if not np.isfinite(x) or abs(x) < WECHSEL_W:
             continue
         s = 1 if x > 0 else -1
-        if letztes and s != letztes:
+        haelt = (k + 1 < len(raw) and drehmodus[k + 1] and np.isfinite(raw[k + 1])
+                 and s * raw[k + 1] >= WECHSEL_W)
+        if letztes and s != letztes and zeiten[k] - letzte_t <= WECHSEL_ALT_S and haelt:
             t0 = float(zeiten[k])
             wechsel.append({'t': t0, 'richtung': s, **{
                 name: _erstes_erreichen(zeiten, reihe, t0, s)
                 for name, reihe in (('cmd_vel', w[KETTE[-1]]), ('soll', w_soll), ('ist', w_ist),
                                     ('lage', w_lage))}})
-        letztes = s
+        if letztes == 0 or s != letztes and haelt or s == letztes:
+            letztes, letzte_t = s, zeiten[k]
     def zusammen(name):
         werte = [x[name] for x in wechsel if x[name] is not None]
         return {'median_s': float(np.median(werte)) if werte else None,
                 'max_s': float(max(werte)) if werte else None,
                 'nie': sum(1 for x in wechsel if x[name] is None)}
     wechsel_zus = {'anzahl': len(wechsel), **{n: zusammen(n) for n in ('cmd_vel', 'soll', 'ist', 'lage')}}
+    for name, soll, ist in (('links', soll_l, ist_l), ('rechts', soll_r, ist_r)):
+        raeder.setdefault(name, {})['wechsel'] = rad_wechsel(zeiten, soll, ist)
     # 5) Drehen vom Zielpunkt weg: welches Glied dreht zuerst falsch?
     stelle = np.isfinite(w_lage) & (np.abs(w_lage) >= DREHEN_W) & (v_lage < DREHEN_V)
     falsch = stelle & np.isfinite(peil) & (np.abs(peil) > DREH_SCHWELLE_RAD) \
         & (np.sign(w_lage) != np.sign(peil)) & ~am_ziel
     klassen = {}
+    # Die Basis sendet Stopp bei Watchdog (cmd_w bleibt auf dem letzten Befehl)
+    # und bei kranken Radsensoren (HOLD; motor_rpm bleibt auf der Anforderung):
+    # das zählt vor Soll und Ist der Räder.
+    halt_watchdog = np.where(np.isfinite(aus), aus, 0.0) >= 0.5
+    halt_hold = np.where(np.isfinite(krank), krank, 0.0) >= 0.5
     pruef = [('Regler', raw), ('Fahrtor', w[KETTE[1]]), ('Glätter', w[KETTE[2]]),
              ('Kollisionsmonitor', w[KETTE[3]]), ('Basis', w_basis),
+             ('Basis: Watchdog (Stopp)', halt_watchdog),
+             ('Basis: Radsensoren/HOLD (Stopp gesendet)', halt_hold),
              ('Sollwert der Räder', w_soll), ('Ist der Räder', w_ist)]
     zuordnung = np.array([''] * len(zeiten), dtype=object)
     for k in np.flatnonzero(falsch):
         richtung = np.sign(peil[k])
         klasse = 'keines (nur die Lage)'
         for name, reihe in pruef:
+            if reihe.dtype == bool:
+                if reihe[k]:
+                    klasse = name
+                    break
+                continue
             x = reihe[k]
             if not np.isfinite(x):
                 klasse = f'{name}: ohne Daten'
@@ -1225,7 +1388,8 @@ def kette_zeilen(k) -> list:
                  + (f" (unter „davon weg“: {prozent(r['weg_geklemmt'], 1)})"
                     if r.get('weg_geklemmt') is not None else '')
                  + f"; vorwärts dabei Median {komma(r['v_median'], 3)} m/s; nicht gezählt: "
-                 f"Zielpunkt näher als 0,25 m (RPP dreht dann auf die Zielrichtung) "
+                 f"Zielpunkt näher als {komma(RPP_ZIEL_NAH_M, 2)} m (RPP dreht dann auf die "
+                 f"Zielrichtung) "
                  f"{komma(r['am_ziel_s'], 1)} s")
     else:
         z.append('    Regler: kein Zielpunkt über 20° seitlich')
@@ -1235,8 +1399,8 @@ def kette_zeilen(k) -> list:
             teile.append(f"{g['von']} -> {g['nach']}: –")
             continue
         teile.append(f"{g['von']} -> {g['nach']}: gleich {prozent(g['gleich'], 1)}, null "
-                     f"{prozent(g['null'], 1)}, gegen {prozent(g['gegen'], 1)}, Verzug "
-                     f"{komma(g['verzug_s'], 2)} s")
+                     f"{prozent(g['null'], 1)}, gegen {prozent(g['gegen'], 1)}, "
+                     f"{verzug_text(g.get('verzug'))}")
     z.append('    Kette (Vorzeichen des Drehbefehls, wo das obere Glied dreht):')
     z.extend(f'      {t}' for t in teile)
     o = k['ohne_befehl_s']
@@ -1244,28 +1408,38 @@ def kette_zeilen(k) -> list:
     for name, rad in k['raeder'].items():
         if rad.get('proben', 0) < 5:
             z.append(f"    Rad {name}: zu wenig Proben mit Sollwert")
-            continue
-        z.append(f"    Rad {name} (Soll ab 3 U/min, Ist aus dem Encoder, {rad['proben']} Proben): "
-                 f"gleiche Richtung {prozent(rad['gleich'], 1)}, Gegenrichtung "
-                 f"{prozent(rad['gegen'], 1)}, steht {prozent(rad['steht'], 1)}; Ist/Soll Median "
-                 f"{komma(rad['verhaeltnis_median'])}; Verzug {komma(rad['verzug_s'], 2)} s")
+        else:
+            z.append(f"    Rad {name} (Soll ab 3 U/min, Ist aus dem Encoder, {rad['proben']} Proben): "
+                     f"gleiche Richtung {prozent(rad['gleich'], 1)}, Gegenrichtung "
+                     f"{prozent(rad['gegen'], 1)}, steht {prozent(rad['steht'], 1)}; Ist/Soll Median "
+                     f"{komma(rad['verhaeltnis_median'])}; {verzug_text(rad.get('verzug'))}")
+        rw = rad.get('wechsel')
+        if rw is not None:
+            z.append(f"    Rad {name}, Richtungswechsel des Sollwerts: {rw['anzahl']}"
+                     + (f"; bis das Ist mit mindestens dem halben Sollwert in der neuen Richtung "
+                        f"läuft: Median {komma(rw['median_s'], 2)} s, längste {komma(rw['max_s'], 2)} s, "
+                        f"nie (5 s) {rw['nie']}, Sollwert zu kurz in der neuen Richtung {rw['kurz']}, "
+                        f"Rad lief schon in der neuen Richtung {rw['schon']}"
+                        if rw['anzahl'] else ''))
     w = k['wechsel']
     if w['anzahl']:
         def t(x):
             return (f"Median {komma(x['median_s'], 2)} s, längste {komma(x['max_s'], 2)} s"
                     + (f", nie (5 s) {x['nie']}" if x['nie'] else ''))
-        z.append(f"    Wechsel der Drehrichtung im Regler: {w['anzahl']}; bis /cmd_vel {t(w['cmd_vel'])}; "
+        z.append(f"    Wechsel der Drehrichtung im Regler (auf der Stelle): {w['anzahl']}; bis /cmd_vel {t(w['cmd_vel'])}; "
                  f"bis Sollwert der Räder {t(w['soll'])}; bis Ist der Räder {t(w['ist'])}; bis zur "
                  f"Lage {t(w['lage'])}")
     else:
-        z.append('    Wechsel der Drehrichtung im Regler: keiner')
+        z.append('    Wechsel der Drehrichtung im Regler (auf der Stelle): keiner')
     z.append(f"    Drehen auf der Stelle vom Zielpunkt weg (Zielpunkt über 20° seitlich, "
-             f"weiter als 0,25 m): "
+             f"weiter als {komma(RPP_ZIEL_NAH_M, 2)} m): "
              f"{komma(k['falsch_s'], 1)} s von {komma(k['seitlich_stelle_s'], 1)} s")
-    if k['falsch_klassen']:
-        z.append('    erstes Glied, das dabei nicht zum Zielpunkt dreht: ' + ', '.join(
-            f"{n} {komma(s, 1)} s" for n, s in sorted(k['falsch_klassen'].items(),
-                                                     key=lambda kv: -kv[1])))
+    z.append('    erstes Glied, das dabei nicht zum Zielpunkt dreht: ' + (', '.join(
+        f"{n} {komma(s, 1)} s" for n, s in sorted(k['falsch_klassen'].items(),
+                                                 key=lambda kv: -kv[1]))
+        if k['falsch_klassen'] else 'keines (0,0 s)'))
+    if not k['phasen']:
+        z.append('    Drehphasen auf der Stelle ab 0,5 s: keine')
     for i, p in enumerate(k['phasen'], 1):
         z.append(f"    Phase {i}: {komma(p['dauer_s'], 1)} s, {komma(p['drehung_grad'], 0)}°; Zielpunkt "
                  f"zu Beginn {komma(p['peil_anfang_grad'], 0)}°; Median rad/s: Regler "
@@ -1563,7 +1737,7 @@ def auswerten(pfad: Path) -> dict:
     tf = TfBaum()
     zaehler = {}
     baum, plaene, rosout, amcl, voraus, plan_gier = [], [], [], [], [], []
-    odom_t, odom_v, odom_w = [], [], []
+    odom_t, odom_v, odom_w, odom_e = [], [], [], []
     karte = None
     versatz_baum, versatz_lage = [], []
     lok = {'t': [], 'x': [], 'y': [], 'g': []}
@@ -1598,6 +1772,7 @@ def auswerten(pfad: Path) -> dict:
             odom_t.append(zeit_s(m.header.stamp))
             odom_v.append(m.twist.twist.linear.x)
             odom_w.append(m.twist.twist.angular.z)
+            odom_e.append(t)
             versatz_lage.append(t - odom_t[-1])
         elif thema == '/behavior_tree_log':
             for ev in m.event_log:
@@ -1660,6 +1835,7 @@ def auswerten(pfad: Path) -> dict:
     odom_t = np.asarray(odom_t)[order]
     odom_v = np.asarray(odom_v)[order]
     odom_w = np.asarray(odom_w)[order]
+    odom_e = np.asarray(odom_e, dtype=float)[order] - vl     # Empfangszeit im Bezug der Stempel
     abstand = KartenAbstand(karte) if karte is not None else None
 
     # Fahrten aus dem Baumlog (Wurzel „Raumfahrt“); dessen letzte Zeilen einer
@@ -1859,7 +2035,8 @@ def auswerten(pfad: Path) -> dict:
             [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e)
         f['kette'] = befehlskette(
             kette_s, basis_s, odom_t, odom_w, tf,
-            [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e)
+            [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e,
+            odom_empfang=odom_e)
 
     passung_gesamt = passung_je_zustand(pass_werte, zustaende)
 

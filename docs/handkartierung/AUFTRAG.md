@@ -47,22 +47,27 @@ Auswertung sie Glied für Glied vergleicht.
   Sekunde) wird sie größer als in K-6f (grob 0,5 GB je Stunde mehr).
 - `raumfahrt_pruefen.py` zählte diesen Knoten schon in K-6f zu den
   mitlesenden Werkzeugen; als Empfänger von `/cmd_vel*` zählt er dort nicht
-  mit. Neu zählt ihn auch `raumauftrag.py` (Beobachtung) zu den
-  mitlesenden Knoten; die Zeile „Empfänger /cmd_vel: 1 (base_hardware)“
-  bleibt also gleich.
+  mit. Neu zeigt ihn auch `raumauftrag.py` (Beobachtung) getrennt als
+  mitlesend; die Sekundenzeile heißt darum jetzt „Empfänger /cmd_vel: 1
+  (base_hardware); mitlesend: raumfahrt_messung_aufzeichnung“. Das ist
+  erwartet und nichts Unerwartetes zum Antrieb.
 - `raumfahrt_messung.py auswerten` gibt je Fahrt zusätzlich die
   **Befehlskette** aus (Auswertung 3, nur Zahlen):
   - ob der Regler beim Drehen auf der Stelle zum Zielpunkt hin befiehlt und
     wie oft ihn seine Beschleunigungsgrenze gegen `/odom` bremst;
   - je Glied (Regler → Fahrtor → Glätter → Kollisionsmonitor → Basis →
     Sollwert der Räder → Ist der Räder → Lage), wie oft das Vorzeichen des
-    Drehbefehls gleich bleibt, null wird oder kippt, und mit welchem Verzug;
-  - je Rad Soll gegen Ist (Encoder);
-  - nach jedem Wechsel der Drehrichtung im Regler, wie lange es bis
-    `/cmd_vel`, bis zum Sollwert und zum Ist der Räder und bis zur Lage
-    dauert;
+    Drehbefehls gleich bleibt, null wird oder kippt, und mit welchem Verzug
+    (gesucht bis 4 s, mit Korrelation r; „bis zur Suchgrenze“ heißt:
+    mindestens so groß; „unklar“: kein Zusammenhang);
+  - je Rad Soll gegen Ist (Encoder) und nach jedem Richtungswechsel des
+    Sollwerts die Zeit, bis das Rad mit mindestens dem halben Sollwert in
+    der neuen Richtung läuft (Kriterium wie K-6h);
+  - nach jedem Wechsel der Drehrichtung im Regler beim Drehen auf der
+    Stelle, wie lange es bis `/cmd_vel`, bis zum Sollwert und zum Ist der
+    Räder und bis zur Lage dauert;
   - beim Drehen vom Zielpunkt weg: welches Glied **zuerst** nicht zum
-    Zielpunkt dreht;
+    Zielpunkt dreht (auch „Basis: Watchdog“ oder „Basis: Radsensoren/HOLD“);
   - die Drehphasen mit den Befehlen aller Glieder.
 
 **Simulation (nur Cloud, Jazzy):** `gleicher_raum` mit Aufzeichnung (die
@@ -70,13 +75,15 @@ gespielte Anlage veröffentlicht dafür einen Zustand wie `base_hardware`).
 Mit folgendem Antrieb kommt Amadeus an. Die Befehlskette zeigt: Der Regler
 befiehlt beim Drehen auf der Stelle zu 100 % zum Zielpunkt hin, jedes
 Glied bis zum Sollwert der Räder folgt mit gleichem Vorzeichen, und es
-gibt kein Drehen vom Zielpunkt weg. Die Räder laufen etwa 1–1,5 s hinter
-dem Sollwert her (Antriebsmodell). Zur Gegenprobe lief derselbe Fall mit
+gibt kein Drehen vom Zielpunkt weg. Die Räder laufen etwa 1,7 s
+(1,1–2,05 s) hinter dem Sollwert her (Antriebsmodell). Zur Gegenprobe lief derselbe Fall mit
 einem Antrieb, der die Richtung erst nach einem Stillstand wechselt
 (`richtungswechsel: betrag`, nur Analyse). Dort kreiselt Amadeus (1770° auf
 0,42 m, nie angekommen). Die Auswertung nennt dann richtig das Ist der Räder
 als erstes Glied, das falsch dreht (73 von 83 s Drehen vom Zielpunkt weg),
-während der Regler zu 92 % zum Zielpunkt hin befiehlt. `raumfahrt_pruefen.py
+während der Regler zu 92 % zum Zielpunkt hin befiehlt; nach einem
+Wechsel im Regler läuft das Ist der Räder im Median erst nach 2,45 s in der
+neuen Richtung, dreimal nie. `raumfahrt_pruefen.py
 --zustand` führt den Aufzeichner weder als unbekannten Knoten noch als
 Empfänger von `/cmd_vel*`.
 
@@ -96,11 +103,14 @@ durch Deuten):
    oft bremst ihn seine Beschleunigungsgrenze gegen `/odom`?
 2. An welchem Glied der Kette (Regler, Fahrtor, Glätter, Kollisionsmonitor,
    Basis, Sollwert der Räder, Ist der Räder) kippt oder verschwindet der
-   Drehbefehl, und wie groß ist der Verzug je Glied?
+   Drehbefehl, und wie groß ist der Verzug je Glied (mit r; an der
+   Suchgrenze „mindestens“)?
 3. Wenn Amadeus auf der Stelle vom Zielpunkt weg dreht: welches Glied dreht
    dabei zuerst nicht zum Zielpunkt?
 4. Wie lange dauert ein Wechsel der Drehrichtung vom Regler bis zu
-   `/cmd_vel`, bis zum Sollwert und zum Ist der Räder und bis zur Lage?
+   `/cmd_vel`, bis zum Sollwert und zum Ist der Räder und bis zur Lage, und
+   je Rad vom Richtungswechsel des Sollwerts, bis das Rad mit dem halben
+   Sollwert in der neuen Richtung läuft?
 5. Dreht sich Amadeus wieder so viel wie in K-6f (Labor: 1253° auf 2,19 m
    in 114,9 s, keine Neuplanung)?
 
@@ -240,8 +250,9 @@ Auftrags mit „K-6i – Messfahrt mit Fahrbefehlen (mit Antrieb)“, „src sei
 K-6e: 0 Zeilen“ und unter `tools/kartierung/` genau `README.md`,
 `antriebsprobe_richtung.py`, `raumauftrag.py`, `raumfahrt_messung.py`,
 `raumfahrt_pruefen.py`, `test_antriebsprobe_richtung.py`,
-`test_raumfahrt_messung.py`, `test_raumfahrt_pruefen.py`. Sonst: nichts
-starten, berichten, Ende.
+`test_raumauftrag.py`, `test_raumfahrt_messung.py`,
+`test_raumfahrt_pruefen.py` (9 Dateien). Sonst:
+nichts starten, berichten, Ende.
 
 ## Schritt 2 – Tests unter Humble
 
@@ -262,7 +273,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 RAUMFAHRT_ROS_TEST=
   2>&1 | tail -5 | tee "$SH_PR/k6i/tests_aufzeichner.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 794 bestanden, 13
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 802 bestanden, 13
 übersprungen; der zweite Aufruf: 1 bestanden). Der zweite Aufruf startet den
 Aufzeichner kurz in einer eigenen Domäne (229, nur lokal) und prüft, dass er
 nur liest: kein Sender, keine Dienste, `/cmd_vel` nur mitlesend („best
@@ -450,9 +461,12 @@ grep -v "Fahrbefehle je s" "$D/beob1.txt"; grep "Fahrbefehle je s" "$D/beob1.txt
 
 Erwartet: „Beobachten (nur lesen) …“, keine Zeile „Mission: läuft“ (sonst
 Regel „Ungebetene Fahrt“), dann eine Sekundenzeile mit `…/0` auf allen vier
-Themen, „Empfänger /cmd_vel: 1 (base_hardware)“ und „Odometrie: Weg 0,00 m
-…“. Fehlt sie: nach 10 s die beiden letzten Befehle noch einmal, kein
-zweiter Start der Schleife.
+Themen, „Empfänger /cmd_vel: 1 (base_hardware); mitlesend:
+raumfahrt_messung_aufzeichnung“ und „Odometrie: Weg 0,00 m …“. Fehlt sie:
+nach 10 s die beiden letzten Befehle noch einmal, kein zweiter Start der
+Schleife. Der mitlesende Aufzeichner ist erwartet und kein Grund für X2;
+steht hinter „Empfänger /cmd_vel:“ eine andere Zahl als 1 oder ein anderer
+Name als `base_hardware`: keine Fahrt, berichten, Christopher fragen.
 
 **Lesen einer Fahrt** (für jede Fahrt gleich). `R` ist der Zielraum, wie er
 in „Fahrt zu '…'“ steht; `NACH` ist die Nummer der Beobachtungsdatei der
@@ -687,9 +701,11 @@ steht beim Ausgang oft „Ende nicht aufgezeichnet“, weil Nav2 das Ende erst
 bei der nächsten Fahrt meldet – das ist kein Fehler), danach die Zeilen
 „Laser zur Karte, ganze Aufzeichnung …“, „Zeitversatz Laser zu Lage …“ und
 „Laser gegen Odometrie …“; in jedem Fahrtblock zusätzlich „Befehlskette
-(Auswertung 3 …)“ mit den Zeilen zu Regler, Kette, Rädern, Wechseln, dem
-ersten falschen Glied und den Drehphasen; fehlt sie („keine Fahrbefehle
-aufgezeichnet“), in den Bericht. Zeigt `aufz.txt` „metadata FEHLT“ oder endet die
+(Auswertung 3 …)“ mit den Zeilen zu Regler, Kette, Rädern (je Rad auch
+„Richtungswechsel des Sollwerts“), Wechseln im Regler, dem ersten falschen
+Glied (ohne falsches Drehen „keines (0,0 s)“) und den Drehphasen (ohne
+Phase „keine“); fehlt sie („keine Fahrbefehle aufgezeichnet“), in den
+Bericht. Zeigt `aufz.txt` „metadata FEHLT“ oder endet die
 Auswertung mit einem Fehler (Traceback): Ausgabe ganz in den Bericht, die
 Aufzeichnung **nicht** reparieren, **nicht** löschen. Läuft sie nach vier
 Abfragen noch: berichten (kein Signal an sie).

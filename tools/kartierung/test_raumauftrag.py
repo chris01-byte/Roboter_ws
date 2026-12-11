@@ -425,6 +425,13 @@ class FahrbefehleTest(unittest.TestCase):
         self.assertEqual(ra.empfaenger_text([]), 'Empfänger /cmd_vel: 0')
         self.assertEqual(ra.empfaenger_text(['base_hardware']),
                          'Empfänger /cmd_vel: 1 (base_hardware)')
+        # K-6i: der Aufzeichner der Messfahrt hört /cmd_vel mit, zählt aber nicht
+        self.assertEqual(ra.empfaenger_text(['base_hardware', 'raumfahrt_messung_aufzeichnung']),
+                         'Empfänger /cmd_vel: 1 (base_hardware); '
+                         'mitlesend: raumfahrt_messung_aufzeichnung')
+        self.assertEqual(ra.empfaenger_text(['raumfahrt_messung_aufzeichnung', 'fremder']),
+                         'Empfänger /cmd_vel: 1 (fremder); '
+                         'mitlesend: raumfahrt_messung_aufzeichnung')
 
 
 class OdometrieTest(unittest.TestCase):
@@ -1037,6 +1044,20 @@ class AblaufAndereTest(unittest.TestCase):
         self.assertEqual(spiel.gesendet, [])
         self.assertLess(spiel.dauer(), 5.0)
         self.assertIn('Mission: läuft (running), Phase fahre_zum_raum', spiel.zeilen[1])
+
+    def test_beobachten_mit_aufzeichner(self):
+        """K-6i: Sekundenzeile mit dem Aufzeichner der Messfahrt als Mithörer."""
+        spiel = Spiel(status=mission('running', phase='fahre_zum_raum',
+                                     active_command=json.loads(KUECHE)),
+                      cmd_vel=('base_hardware', 'raumfahrt_messung_aufzeichnung'))
+        spiel.plane(2.5, lambda: spiel.setze(state='success', phase='angekommen',
+                                             message='Raumziel erreicht.'))
+        self.assertEqual(spiel.ablauf.beobachten(30.0), ra.ERFOLG)
+        zaehlzeilen = [z for z in spiel.zeilen if 'Fahrbefehle je s' in z]
+        self.assertTrue(zaehlzeilen)
+        for z in zaehlzeilen:
+            self.assertIn('Empfänger /cmd_vel: 1 (base_hardware); '
+                          'mitlesend: raumfahrt_messung_aufzeichnung', z)
 
     def test_beobachten_ohne_status_oder_ruhig(self):
         spiel = Spiel(mit_status=False)

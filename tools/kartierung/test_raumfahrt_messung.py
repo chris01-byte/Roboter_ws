@@ -536,7 +536,17 @@ class BefehlsketteTest(unittest.TestCase):
         self.assertAlmostEqual(glieder[('Fahrtor', 'Glätter')]['verzug_s'] or 0.0, 0.0, delta=0.15)
         for rad in ('links', 'rechts'):
             self.assertGreater(k['raeder'][rad]['gleich'], 0.95)
-        self.assertIn('Befehlskette (Auswertung 3', '\n'.join(rm.kette_zeilen(k)))
+        text = '\n'.join(rm.kette_zeilen(k))
+        self.assertIn('Befehlskette (Auswertung 3', text)
+        # die Zeile zum ersten falschen Glied steht immer da
+        self.assertIn('erstes Glied, das dabei nicht zum Zielpunkt dreht: keines (0,0 s)', text)
+
+    def test_ohne_drehen_alle_zeilen(self):
+        k = rm.befehlskette(**_kette_bauen(regler=lambda t: 0.0, ist_rad=lambda t: 0.0))
+        text = '\n'.join(rm.kette_zeilen(k))
+        self.assertIn('erstes Glied, das dabei nicht zum Zielpunkt dreht: keines (0,0 s)', text)
+        self.assertIn('Drehphasen auf der Stelle ab 0,5 s: keine', text)
+        self.assertIn('Wechsel der Drehrichtung im Regler (auf der Stelle): keiner', text)
 
     def test_raeder_laufen_in_alter_richtung(self):
         """Regler und Kette wollen ab 3 s rechts, die Räder drehen weiter links."""
@@ -581,10 +591,96 @@ class BefehlsketteTest(unittest.TestCase):
             ist_rad=ist))
         w = k['wechsel']
         self.assertEqual(w['anzahl'], 1)
-        # Rad erreicht −0,05 rad/s bei 6,25 s, der Regler wechselte bei 3,0 s;
-        # die Encoder-Drehzahl über 0,2 s läuft etwa 0,1 s hinterher
-        self.assertAlmostEqual(w['ist']['median_s'], 3.35, delta=0.15)
+        # Rad erreicht −0,05 rad/s bei 6,25 s, der Regler wechselte bei 3,0 s
+        # (Encoder-Drehzahl mittig über 0,2 s: ohne Nachlauf)
+        self.assertAlmostEqual(w['ist']['median_s'], 3.25, delta=0.1)
         self.assertLess(w['soll']['median_s'], 0.3)
+        # je Rad: Sollwert wechselt bei 3,1 s (Glätter 0,1 s), das Ist erreicht
+        # den halben Sollwert (−0,1 rad/s) bei 6,5 s
+        for rad in ('links', 'rechts'):
+            rw = k['raeder'][rad]['wechsel']
+            self.assertEqual((rw['anzahl'], rw['nie'], rw['kurz'], rw['schon']), (1, 0, 0, 0))
+            self.assertAlmostEqual(rw['median_s'], 3.4, delta=0.1)
+        text = '\n'.join(rm.kette_zeilen(k))
+        self.assertIn('Rad links, Richtungswechsel des Sollwerts: 1; bis das Ist', text)
+
+    def test_rad_wechsel_zurueck_und_nie(self):
+        """Sollwert links → rechts → links, das Rad läuft immer links: der erste
+        Wechsel erreicht nie, der zweite musste nicht umkehren."""
+        z = np.arange(0.0, 20.0, 0.05)
+        soll = np.where(z < 5, 50.0, np.where(z < 12, -50.0, 50.0))
+        ist = np.full(len(z), 50.0)
+        rw = rm.rad_wechsel(z, soll, ist)
+        self.assertEqual((rw['anzahl'], rw['nie'], rw['schon'], rw['kurz']), (2, 1, 1, 0))
+        self.assertIsNone(rw['median_s'])
+
+    def test_verzug_ueber_1_5_s_und_am_rand(self):
+        """Verzug wird bis 4 s gesucht; am Rand steht „Suchgrenze“, ohne
+        Zusammenhang „unklar“."""
+        t = np.arange(0.0, 40.0, 0.05)
+        a = np.where((t // 4) % 2 == 0, 0.2, -0.2)
+        for wahr in (1.0, 2.5):
+            b = np.interp(t - wahr, t, a, left=0.2)
+            v = rm.verzug(a, b)
+            self.assertFalse(v['am_rand'])
+            self.assertAlmostEqual(v['s'], wahr, delta=0.06)
+        rand = rm.verzug(a, np.interp(t - 3.0, t, a, left=0.2), bis_s=2.0)
+        # 3 s Verzug, gesucht nur bis 2 s: die Korrelation ist am Rand am größten
+        self.assertTrue(rand['am_rand'])
+        self.assertIn('Suchgrenze', rm.verzug_text(rand))
+        rauschen = np.random.default_rng(1).normal(0, 0.1, len(t))
+        unklar = rm.verzug(a, rauschen)
+        self.assertIsNone(unklar['s'])
+        self.assertIn('unklar', rm.verzug_text(unklar))
+
+    def test_regler_ueber_0_2_begrenzt(self):
+        """Amadeus dreht mit 0,42 rad/s links, der Zielpunkt liegt rechts: RPP will
+        −0,2, darf aber nur 0,1 unter /odom – der Befehl ist +0,32 (über 0,2)."""
+        k = rm.befehlskette(**_kette_bauen(
+            regler=lambda t: 0.32, peil=lambda t: -1.0, ist_rad=lambda t: 0.42,
+            odom_w=lambda t: 0.42))
+        self.assertEqual(k['regler']['weg'], 1.0)
+        self.assertEqual(k['regler']['geklemmt'], 1.0)
+        haupt = max(k['falsch_klassen'], key=k['falsch_klassen'].get)
+        self.assertEqual(haupt, 'Regler, durch die Beschleunigungsgrenze gegen /odom')
+
+    def test_klemme_nach_empfangszeit(self):
+        """Verglichen wird mit /odom, wie es bis zum Befehl ankam."""
+        f = rm.geklemmt_je_befehl
+        self.assertTrue(f([1.0], [0.0], [0.32], [0.97], [0.42], [1.0], [-1.0])[0])
+        # /odom kam erst nach dem Befehl an: nicht vergleichbar
+        self.assertFalse(f([1.0], [0.0], [0.32], [1.02], [0.42], [1.0], [-1.0])[0])
+        # ungebremst (gewollte −0,2) und mit Vorwärtsanteil (kein Drehen auf der Stelle)
+        self.assertFalse(f([1.0], [0.0], [-0.2], [0.97], [-0.1], [1.0], [-1.0])[0])
+        self.assertFalse(f([1.0], [0.05], [0.32], [0.97], [0.42], [1.0], [-1.0])[0])
+        # RPP will −0,2, /odom 0,3: begrenzt auf +0,2 – Betrag 0,2, aber falsches Vorzeichen
+        self.assertTrue(f([1.0], [0.0], [0.2], [0.97], [0.3], [1.0], [-1.0])[0])
+        # ohne Zielpunkt: Betrag 0,2 gilt als ungebremst
+        self.assertFalse(f([1.0], [0.0], [0.2], [0.97], [0.3])[0])
+
+    def test_watchdog_vor_den_raedern(self):
+        """Kette dreht rechts zum Zielpunkt, Basis im Watchdog: Amadeus läuft
+        links nach – zuerst falsch ist die Basis (Stopp), nicht das Rad."""
+        bausteine = _kette_bauen(regler=lambda t: -0.2, peil=lambda t: -1.0,
+                                 ist_rad=lambda t: 0.15)
+        bausteine['basis']['aus'] = [True] * len(bausteine['basis']['aus'])
+        k = rm.befehlskette(**bausteine)
+        haupt = max(k['falsch_klassen'], key=k['falsch_klassen'].get)
+        self.assertEqual(haupt, 'Basis: Watchdog (Stopp)')
+        bausteine['basis']['aus'] = [False] * len(bausteine['basis']['aus'])
+        bausteine['basis']['ok'] = [False] * len(bausteine['basis']['ok'])
+        k = rm.befehlskette(**bausteine)
+        haupt = max(k['falsch_klassen'], key=k['falsch_klassen'].get)
+        self.assertEqual(haupt, 'Basis: Radsensoren/HOLD (Stopp gesendet)')
+
+    def test_kurvenwechsel_ist_kein_richtungswechsel(self):
+        """Kurve links, dann rechts mit 0,1 m/s vorwärts: kein Rad kehrt um, also
+        kein Wechsel auf der Stelle."""
+        bausteine = _kette_bauen(regler=lambda t: 0.06 if t < 5 else -0.06)
+        for thema, (tt, vv, ww) in bausteine['kette'].items():
+            bausteine['kette'][thema] = (tt, [0.1] * len(tt), ww)
+        k = rm.befehlskette(**bausteine)
+        self.assertEqual(k['wechsel']['anzahl'], 0)
 
     def test_am_ziel_dreht_rpp_auf_die_zielrichtung(self):
         """Zielpunkt näher als 0,25 m: RPP dreht auf die Zielrichtung, nicht zum
@@ -597,6 +693,13 @@ class BefehlsketteTest(unittest.TestCase):
         self.assertEqual(k['regler']['proben'], 0)
         self.assertGreater(k['regler']['am_ziel_s'], 5.0)
         self.assertEqual(k['falsch_s'], 0.0)
+        # 0,2 m liegt über goal_dist_tol (0,15 m, Goal-Checker): zählt als „weg“
+        bausteine['voraus'] = [(t, 0.2 * math.cos(1.0), 0.2 * math.sin(1.0))
+                               for t, _, _ in bausteine['voraus']]
+        k = rm.befehlskette(**bausteine)
+        self.assertGreater(k['regler']['proben'], 100)
+        self.assertEqual(k['regler']['weg'], 1.0)
+        self.assertGreater(k['falsch_s'], 5.0)
 
     def test_ohne_fahrbefehle_keine_kette(self):
         bausteine = _kette_bauen()

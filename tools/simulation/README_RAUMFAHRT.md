@@ -808,9 +808,18 @@ Feldern, die `raumfahrt_messung.py` für die Befehlskette liest:
 
 `gleicher_raum` mit Aufzeichnung (16 Themen):
 - „frei“: angekommen. Der Regler befiehlt beim Drehen auf der Stelle zu
-  100 % zum Zielpunkt hin, kein Drehen vom Zielpunkt weg.
+  100 % zum Zielpunkt hin, kein Drehen vom Zielpunkt weg. Sollwert → Ist
+  der Räder: Verzug 1,70 s (1,10–2,05 s); ein Rad brauchte nach einem
+  Richtungswechsel des Sollwerts 3,2 s bis zum halben Sollwert, das andere
+  kam in 5 s nicht hin (das Modell aus AT-1b ist langsamer als das Rad in
+  K-6h).
 - „betrag“: 1770° auf 0,42 m. Erstes falsches Glied: das Ist der Räder
-  (73 von 83 s).
+  (73 von 83 s). Zwölf Wechsel auf der Stelle im Regler; das Ist der Räder
+  folgte im Median nach 2,45 s, dreimal nie.
+
+Neu ausgewertet nach der Gegenprüfung (Verzug bis 4 s, Bremse nach
+Empfangszeit, Wechsel nur auf der Stelle, je Rad, 0,15 m); das Bild beider
+Läufe bleibt gleich.
 
 ## Ergebnisse – Endlauf mit festem Stand (Lauf endlauf3, 08.12.2026)
 

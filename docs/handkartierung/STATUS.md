@@ -7,21 +7,28 @@ nur, was mitgeschrieben und ausgewertet wird:
 - **Aufzeichner:** 16 statt 11 Themen. Neu sind die Fahrbefehle des Reglers,
   des Fahrtors, des Glätters und des Kollisionsmonitors sowie der Zustand
   von `base_hardware` (Befehl, Sollwert und Encoder je Rad). Er liest alles
-  nur mit („best effort“). `raumauftrag.py` zählt ihn jetzt wie
-  `raumfahrt_pruefen.py` zu den mitlesenden Knoten.
+  nur mit („best effort“). Die Beobachtung (`raumauftrag.py`) zeigt ihn
+  getrennt: „Empfänger /cmd_vel: 1 (base_hardware); mitlesend:
+  raumfahrt_messung_aufzeichnung“.
 - **Auswertung 3 „Befehlskette“:**
   - ob der Regler zum Zielpunkt hin befiehlt und wie oft ihn seine
-    Beschleunigungsgrenze gegen `/odom` bremst;
-  - je Glied Vorzeichen und Verzug;
-  - je Rad Soll gegen Ist;
-  - die Dauer jedes Richtungswechsels vom Regler bis zur Lage;
-  - beim Drehen vom Zielpunkt weg, welches Glied zuerst falsch dreht.
+    Beschleunigungsgrenze gegen `/odom` bremst (nach Empfangszeit);
+  - je Glied Vorzeichen und Verzug (bis 4 s, mit Korrelation);
+  - je Rad Soll gegen Ist und die Zeit je Richtungswechsel, bis das Rad mit
+    dem halben Sollwert in der neuen Richtung läuft (wie K-6h);
+  - die Dauer jedes Richtungswechsels auf der Stelle vom Regler bis zur
+    Lage;
+  - beim Drehen vom Zielpunkt weg, welches Glied zuerst falsch dreht
+    (Watchdog und HOLD der Basis eigens).
 
-  Dreht RPP am Ende auf die Zielrichtung (Zielpunkt näher als 0,25 m), zählt
-  das nicht als falsch; in der Simulation fiel genau das als scheinbares
-  „Weg-Drehen“ auf.
-- **Geprüft (Cloud):** Tests 794/13 und der Aufzeichner über ROS 1/1. Die
-  Simulation `gleicher_raum` lief mit Aufzeichnung.
+  Dreht RPP am Ende auf die Zielrichtung (Zielpunkt näher als 0,15 m, die
+  Toleranz des Goal-Checkers), zählt das nicht als falsch; in der Simulation
+  fiel genau das als scheinbares „Weg-Drehen“ auf.
+- **Gegenprüfung:** sieben Befunde bestätigt und eingearbeitet, darunter
+  der zweite Empfänger in der Sekundenzeile der Beobachtung, 0,25 statt
+  0,15 m und ein Verzug, der an der Suchgrenze 1,5 s hängen blieb.
+- **Geprüft (Cloud):** Tests 802/13 und die ROS-Tests (Aufzeichner 1/1,
+  Beobachtung 4/4). Die Simulation `gleicher_raum` lief mit Aufzeichnung.
   - Mit normalem Antrieb befiehlt der Regler zu 100 % zum Zielpunkt hin, und
     es gibt kein falsches Drehen.
   - Gegenprobe mit einem Antrieb, der die Richtung erst nach Stillstand

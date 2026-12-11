@@ -986,31 +986,62 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Aufzeichner liest dafür zusätzlich `/cmd_vel_nav_raw` (Regler),
   `/cmd_vel_nav` (Fahrtor), `/cmd_vel_smoothed` (Glätter), `/cmd_vel`
   (Kollisionsmonitor) und `/base_hardware/state_json` mit, alle „best
-  effort“ (16 Themen). Als Empfänger von `/cmd_vel*` zählt er in
-  `raumfahrt_pruefen.py` und `raumauftrag.py` als mitlesend (`BEOBACHTER`).
+  effort“ (16 Themen). Als Empfänger von `/cmd_vel*` zählt er nicht:
+  `raumfahrt_pruefen.py` und `raumauftrag.py` führen ihn als mitlesend
+  (`BEOBACHTER`); die Sekundenzeile der Beobachtung heißt dann
+  „Empfänger /cmd_vel: 1 (base_hardware); mitlesend:
+  raumfahrt_messung_aufzeichnung“.
   Je Fahrt, alle 0,05 s, Drehrate + links:
   - Regler gegen Zielpunkt: Anteil zum Zielpunkt hin, davon weg, ohne
     Drehbefehl, mit voller Drehrate 0,2 rad/s, und wie oft ihn seine
-    Beschleunigungsgrenze bremst (Befehl = `/odom` ± 0,1 rad/s; RPP
-    `max_angular_accel` 2,0 × 0,05 s). Liegt der Zielpunkt näher als
-    0,25 m (`goal_dist_tol`), dreht RPP auf die Zielrichtung; das zählt
-    nicht als „weg“.
+    Beschleunigungsgrenze bremst. RPP (Humble) dreht auf der Stelle
+    (Vorwärtsbefehl 0) mit ±0,2 rad/s und begrenzt das auf die Drehrate der
+    letzten empfangenen `/odom` ± 0,1 rad/s (`max_angular_accel` 2,0 ×
+    0,05 s). Verglichen wird darum jeder Befehl mit den `/odom`-Nachrichten,
+    die bis zu seinem Empfang ankamen (nach Empfangszeit, nicht
+    interpoliert); „gebremst“ auch, wenn der Befehl über 0,2 liegt (Amadeus
+    dreht schneller als 0,3 rad/s gegen den Zielpunkt). Liegt der Zielpunkt
+    näher als 0,15 m, dreht RPP auf die Zielrichtung; das zählt nicht als
+    „weg“. Die 0,15 m sind `goal_dist_tol`, das RPP in jedem Takt aus dem
+    Goal-Checker übernimmt (`general_goal_checker.xy_goal_tolerance`);
+    ändert sich die Toleranz, muss `RPP_ZIEL_NAH_M` mit.
   - Glieder Regler → Fahrtor → Glätter → Kollisionsmonitor → Basis
     (`cmd_w_radps`) → Sollwert der Räder (`motor_rpm_*`) → Ist der Räder
-    (Encoder über 0,2 s) → Lage: Vorzeichen gleich/null/gegen und Verzug
-    (beste Korrelation bis 1,5 s).
-  - Je Rad Soll gegen Ist; je Wechsel der Drehrichtung im Regler die Zeit bis
-    `/cmd_vel`, Soll, Ist und Lage.
+    (Encoder, mittig über 0,2 s, Sprünge über 2 × 700 U/min verworfen) →
+    Lage: Vorzeichen gleich/null/gegen und Verzug. Der Verzug ist die erste
+    Spitze der Korrelation bis 4 s (nur Proben, in denen eines der Glieder
+    dreht) mit Korrelation r und dem Bereich, in dem r höchstens 0,01
+    darunter liegt; reicht der Bereich bis 4 s, steht „≥ … (bis zur
+    Suchgrenze)“, unter r 0,3 „unklar“. Über eine ganze Fahrt ist das
+    Maximum oft flach; genauer sind die Zeiten der Wechsel.
+  - Je Rad Soll gegen Ist, dazu je Richtungswechsel des Sollwerts (ab
+    3 U/min, die alte Richtung höchstens 2 s vorher) die Zeit, bis das Ist
+    mit mindestens dem halben Sollwert in der neuen Richtung läuft
+    (Kriterium wie K-6h, aber ab dem Vorzeichenwechsel des Sollwerts, nicht
+    ab Beginn der Rampe); „nie (5 s)“, „zu kurz“ (Sollwert unter 1 s in der
+    neuen Richtung) und „lief schon in der neuen Richtung“ getrennt.
+  - Je Wechsel der Drehrichtung im Regler beim Drehen auf der Stelle
+    (Vorwärtsbefehl 0, die alte Richtung höchstens 2 s vorher, die neue hält
+    zwei Befehle) die Zeit bis `/cmd_vel`, Soll, Ist und Lage. Kurven mit
+    Vorwärtsfahrt zählen nicht (dort kehrt kein Rad um).
   - Beim Drehen auf der Stelle vom Zielpunkt weg (Zielpunkt über 20°
-    seitlich): welches Glied zuerst nicht zum Zielpunkt dreht.
-  - Drehphasen mit den Medianen aller Glieder.
+    seitlich): welches Glied zuerst nicht zum Zielpunkt dreht; vor Soll und
+    Ist der Räder stehen „Basis: Watchdog (Stopp)“ und „Basis:
+    Radsensoren/HOLD (Stopp gesendet)“. Die Zeile steht immer da, ohne
+    falsches Drehen mit „keines (0,0 s)“.
+  - Drehphasen mit den Medianen aller Glieder (ohne Phase ab 0,5 s:
+    „keine“).
 
   Die Radgeometrie (0,0624 m, 0,3845 m, Getriebe 10, rechts gespiegelt) ist
-  aus `base_hardware_params.yaml` übernommen. Tests: `BefehlsketteTest`
-  (Räder in alter Richtung, Regler gebremst, Monitor hält, Wechsel mit
-  Verzug, Zielrichtung am Ende); die gebaute Aufzeichnung enthält die Kette
-  und den Zustand der Basis. In der Simulation veröffentlicht die Anlage
-  dafür einen Zustand wie `base_hardware`.
+  aus `base_hardware_params.yaml` übernommen; die Encoder sind dort wie die
+  Register gespiegelt (`EncoderOdometry`, `invert_right`), Soll und Ist
+  haben also dasselbe Vorzeichen. Tests: `BefehlsketteTest` (Räder in alter
+  Richtung, Regler gebremst auch über 0,2 rad/s, Bremsen nach Empfangszeit,
+  Monitor hält, Watchdog und HOLD, Wechsel mit Verzug je Glied und je Rad,
+  Kurvenwechsel, Verzug bis 4 s und am Rand, Zielrichtung am Ende und
+  0,2 m), die gebaute Aufzeichnung enthält die Kette und den Zustand der
+  Basis. In der Simulation veröffentlicht die Anlage dafür einen Zustand wie
+  `base_hardware`.
 - **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
   zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
   heißen gleich; welches scheiterte, zeigt der nächste Knoten
@@ -1020,8 +1051,8 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
 - Tests: `test_raumfahrt_messung.py` (Rechnung, eine gebaute Aufzeichnung
   mit Zeitversatz, Ende ohne letzte Baumzeile); mit
   `RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=…` zusätzlich der echte
-  Aufzeichner in eigener Domäne (liest nur, keine Dienste, kein Abonnent
-  von `/cmd_vel`, die dauerhaft gesendete Karte kommt an).
+  Aufzeichner in eigener Domäne (liest nur, keine Dienste, `/cmd_vel` nur
+  mitlesend „best effort“, die dauerhaft gesendete Karte kommt an).
 
 ### Antriebsprobe Richtungswechsel, aufgebockt (K-6h, 11.12.2026)
 
