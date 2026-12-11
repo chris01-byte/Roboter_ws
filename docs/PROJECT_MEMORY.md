@@ -2979,7 +2979,19 @@ Scan über die Odometrie zeigt ihn klar – aber nur, wenn zugleich die
 Drehskala der Odometrie geschätzt wird, sonst sieht ein Skalenfehler von
 1–2 % wie ein Zeitversatz aus (Gegenprüfung). (5) Nach „kein Weg“ ist der
 Weg in Nav2 Humble leer; eine Auswertung, die jedes Scheitern von
-IsPathValid am letzten Weg erklärt, nennt dann eine falsche Ursache. (3) bt_navigator schreibt die
+IsPathValid am letzten Weg erklärt, nennt dann eine falsche Ursache.
+
+**Nachtrag 11.12.2026 – K-6f, Messfahrt:** Eine Laborfahrt, angekommen,
+1253° Drehung (66 % auf der Stelle) bei **null Neuplanungen**. Lehren: (1)
+Eine Zahl aus einer Statusmeldung („Noch … m stieg 24-mal“) ist kein
+Beleg für einen Mechanismus (Neuplanung); erst die Aufzeichnung mit dem
+Baumlog zeigte, dass es keine gab. Hypothesen über Ursachen gehören erst
+nach der Messung in STATUS und Bericht. (2) Ein nur lesender Aufzeichner
+mit festem Namen auf der Beobachterliste lief neben einer Raumfahrt mit
+Antrieb, ohne die Prüfung zu stören. (3) Messdaten am Jetson behalten: Die
+Aufzeichnung lässt sich mit einem verbesserten Werkzeug ohne neue Fahrt
+neu auswerten (K-6g).
+ (3) bt_navigator schreibt die
 letzten Zeilen einer Fahrt in `/behavior_tree_log` erst bei der nächsten
 Fahrt. (4) Ein Laser-Zeitversatz von 0,15 s allein ließ Amadeus in der
 Simulation nicht kreiseln.

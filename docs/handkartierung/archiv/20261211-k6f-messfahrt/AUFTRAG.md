@@ -1,4 +1,4 @@
-# Aktueller Auftrag der Handkartierung: K-6f – Messfahrt zum Drehen (mit Antrieb, freigegeben am 11.12.2026)
+# Aktueller Auftrag der Handkartierung: K-6f – Messfahrt zum Drehen (mit Antrieb, freigegeben am 11.12.2026) – ausgeführt am 11.12.2026, archiviert
 
 **Festgehalten am 11.12.2026.** Christopher wählte nach der Auswertung von
 K-6e die Messfahrt mit Antrieb, wörtlich „B“ auf die Frage „Welche Variante

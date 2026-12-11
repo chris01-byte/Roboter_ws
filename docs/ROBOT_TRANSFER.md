@@ -526,6 +526,21 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 11.12.2026, Handkartierung **K-6f** (01:41 bis 02:15,
+Arbeitskopie auf `2787c2b`, **ohne Build, mit Antrieb**, Release
+`k6e-20261210_2326` mit `k6e.env`): ein Start von `raumfahrt.launch.py`
+mit Antrieb, ein SIGINT, am Ende „Nichts läuft.“; daneben der Aufzeichner
+`raumfahrt_messung.py aufzeichnen` (Knoten `raumfahrt_messung_aufzeichnung`,
+endete selbst mit dem Start) und die Beobachtungsschleife; eine Raumfahrt
+ins Labor, ausgelöst von Christopher, angekommen, ohne Berührung. Beim
+Beenden ein Traceback im Kreiselknoten (`hwt601_imu`, nach dem SIGINT).
+Tatsächliche Wirkung: `$SH_PR/k6f/` mit der Aufzeichnung `aufz/` (131 MB,
+Karte und Scans, bleibt lokal), `messung.txt`/`messung.json`, Prüfdateien,
+der Bericht `~/handkartierung_bericht_k6f.md` und
+`~/handkartierung_k6f_make.py`; Release, `k6e.env`, Räume und Fahrziele
+unverändert. Rückfall: diese Dateien löschen (die Aufzeichnung erst nach
+K-6g).
+
 Nachtrag 11.12.2026, Handkartierung **K-6e** (10.12.2026 23:26 bis
 11.12.2026 00:13, Arbeitskopie auf `f303a4b`, **neuer Build, mit Antrieb**):
 neues Release `~/.local/share/amadeus/releases/k6e-20261210_2326` (14

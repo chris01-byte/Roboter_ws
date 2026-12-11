@@ -1,5 +1,24 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026: K-6f ausgeführt – kein Neuplanen, trotzdem Drehen; Auftrag
+K-6g (Aufzeichnung neu auswerten, ohne Antrieb)** (Archiv
+[20261211-k6f-messfahrt](archiv/20261211-k6f-messfahrt/); Jetson auf
+`2787c2b`, ohne Build, Release `k6e-20261210_2326`, Tests 780/13 und
+Aufzeichner 1/1, Freigabe „fahrt freigegeben“ ohne „Flur auch“):
+- **Fahrt 1 (Labor) angekommen** nach 114,9 s, ohne Berührung; Aufzeichnung
+  vollständig (11 Themen, 136,5 MB), die Prüfung blieb mit ihr BEREIT.
+- **1253° Drehung auf 2,19 m, 66 % auf der Stelle, nur links herum** – bei
+  **null Neuplanungen** (ein Weg). Zielpunkt des Reglers 40 % der Zeit
+  hinter Amadeus. Muster: viermal 0,2–0,6 m fahren, dann 10–20 s drehen.
+- Lokalisierung ruhig (kein Sprung über 2 cm/1°), Laser passt zur Karte
+  auch beim Drehen, Odometrie zählt die Drehung richtig; Laser gegen
+  Odometrie −0,11 s (AMCL gleicht es aus).
+- **Korrektur zu K-6e:** „Restabstand stieg 24-mal“ war kein Neuplanen.
+- App zeigte nach der Ankunft nicht „schon am Fahrziel“ (offen).
+- **Gebaut:** Auswertung 2 (Bahn, Drehphasen, Form des Wegs, Drehrate
+  `/odom` gegen Lage, Takt des Reglers), Tests 51/1; Auftrag K-6g rechnet
+  die K-6f-Aufzeichnung damit neu, ohne Start.
+
 **11.12.2026 (später): Messwerkzeug gebaut, Auftrag K-6f (Messfahrt)
 festgehalten** ([AUFTRAG.md](AUFTRAG.md); Christopher wählte nach K-6e
 „B“ = Messfahrt mit Antrieb und Aufzeichnung):
@@ -775,10 +794,9 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6f übergeben und ausführen lassen ([AUFTRAG.md](AUFTRAG.md)):
-Messfahrt mit Antrieb und Aufzeichnung im Labor (gleiche Software wie
-K-6e; Flur nur mit „Flur auch“), danach
-den Bericht mit der Auswertung lesen und erst dann entscheiden, was am
-Umfahren geändert wird (Christopher, 11.12.2026: „die vielen Umdrehungen
-müssen geklährt werden“). Danach weiter in der Reihenfolge Befreien
-(Schritt b), Küchentür, Umsehen.
+Auftrag K-6g übergeben und ausführen lassen ([AUFTRAG.md](AUFTRAG.md)): die
+Aufzeichnung aus K-6f mit der erweiterten Auswertung neu rechnen, ohne
+Start und ohne Antrieb; danach aus den Drehphasen ableiten, warum der
+Zielpunkt hinter Amadeus gerät, und erst dann am Folgen des Wegs etwas
+ändern (eine Änderung je Realtest). Danach weiter in der Reihenfolge
+Befreien (Schritt b), Küchentür, Umsehen.
