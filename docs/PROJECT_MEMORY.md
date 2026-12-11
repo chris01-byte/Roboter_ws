@@ -2977,7 +2977,10 @@ beim Schreiben. (2) Ein Zeitversatz des Lasers ist gegen die Karte nur
 halb sichtbar, weil AMCL ihn teilweise in map->odom ausgleicht; Scan gegen
 Scan über die Odometrie zeigt ihn klar – aber nur, wenn zugleich die
 Drehskala der Odometrie geschätzt wird, sonst sieht ein Skalenfehler von
-1–2 % wie ein Zeitversatz aus (Gegenprüfung). (5) Nach „kein Weg“ ist der
+1–2 % wie ein Zeitversatz aus (Gegenprüfung). (3) bt_navigator schreibt
+die letzten Zeilen einer Fahrt in `/behavior_tree_log` erst bei der
+nächsten Fahrt. (4) Ein Laser-Zeitversatz von 0,15 s allein ließ Amadeus
+in der Simulation nicht kreiseln. (5) Nach „kein Weg“ ist der
 Weg in Nav2 Humble leer; eine Auswertung, die jedes Scheitern von
 IsPathValid am letzten Weg erklärt, nennt dann eine falsche Ursache.
 
@@ -3008,7 +3011,38 @@ nicht nur Rampen in einer Richtung. (3) Die Aufzeichnung ohne Fahrbefehle
 reichte nur, weil RPPs Zielpunkt die Absicht verrät; für den Antrieb
 gehören Soll- und Ist-Drehzahl je Rad (`/base_hardware/state_json`) in
 die nächste Messung.
- (3) bt_navigator schreibt die
-letzten Zeilen einer Fahrt in `/behavior_tree_log` erst bei der nächsten
-Fahrt. (4) Ein Laser-Zeitversatz von 0,15 s allein ließ Amadeus in der
-Simulation nicht kreiseln.
+
+**Nachtrag 11.12.2026 – K-6g, warum der Verdacht erst jetzt auffällt:**
+Frage des Projektinhabers: Monatelang Fahrtests ohne dieses Drehen, also
+ein Fehler in der Software? Befund aus Repository und Berichten: (1)
+Dokumentiert ist seit 24.07.2026 (Commit 7b90efc, Diagnose mit der
+Herstellersoftware), dass die Richtung im Vorzeichen von 0x001D steckt
+und der rechte Motor gespiegelt ist (`invert_right: true`). Das ist
+unverändert so umgesetzt und stimmt (K-6f: Drehrate der Odometrie und
+Lage zu 100 % gleiches Vorzeichen). Wie der Servo auf einen
+Vorzeichenwechsel reagiert, solange er läuft, steht nirgends im
+Repository; der Diagnosebericht von damals liegt nur beim Projektinhaber.
+(2) Die einzige passende Softwareänderung ist vom 16.08.2026 (8b917ed):
+Startimpuls nur noch aus dem Stillstand statt alle 50 ms, weil der
+wiederholte Impuls die Anfahrrampe ständig neu startete. Seitdem bekommt
+ein Rad, das mitten in der Fahrt die Richtung wechselt, keinen neuen
+Startimpuls. (3) Die bisherigen Fahrarten wechselten die Richtung, soweit
+die Unterlagen es beschreiben, über einen Halt: Erkunder (eigenes Drehkommando, Stillstand bestätigt, erst dann
+Nav2), KI-Etappen (jeder Abschnitt endet im Stillstand), Antriebsproben
+AT-1/AT-2 (3 s Stillstand zwischen den Phasen). Beim Vorwärtsfahren lässt
+Nav2 kein Rad rückwärts laufen (Zielpunkt höchstens 20° seitlich, sonst
+Drehen auf der Stelle; der engste Bogen bleibt weit über dem halben
+Radabstand von 0,19 m). Ein Rad wechselt nur beim Übergang zwischen
+Drehen auf der Stelle und Fahren oder beim Wechsel der Drehrichtung. (4)
+Die Raumfahrt ist die erste Fahrart, in der Nav2 selbst ohne Halt vom
+Drehen ins Fahren übergeht. In K-6f drehte Amadeus aus dem Stand richtig
+links (Phasen 1–5), drehte beim Übergang ins Fahren bis 47° über die
+Wegrichtung hinaus und danach weiter links, obwohl der Zielpunkt rechts
+lag. Umfahren a hat Regler, Glätter, Fahrtor, Kollisionsmonitor und
+Antrieb nicht geändert; schon vorher gab es Fahrten mit viel Drehung
+(K-6c 248° auf 1,79 m, K-6d erste Fahrt 222° auf 0,72 m), die nie
+genauer gemessen wurden. Weiter ein Verdacht, nicht am Antrieb gemessen.
+Lehre: Eine Änderung an der Motorsteuerung gilt nur für die Fahrarten,
+mit denen sie geprüft wurde; kommt eine neue Fahrart dazu (hier: Nav2
+dreht und fährt ohne Halt), gehört vorher eine Antriebsprobe mit genau
+diesen Übergängen dazu.
