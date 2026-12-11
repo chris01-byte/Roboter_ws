@@ -50,10 +50,11 @@ damit fast nur auf der Stelle und kam im Flur nicht an. Die Ursache wird
 zuerst gemessen: Werkzeug `tools/kartierung/raumfahrt_messung.py` gebaut;
 die Messfahrt K-6f (11.12.2026, angekommen) zeigte Drehen ohne jede
 Neuplanung; die Neuauswertung K-6g zeigt, dass Amadeus auf der Stelle nie
-rechts herum drehte, auch wenn Nav2 es wollte. Verdacht: Der Servo wechselt
-die Richtung nicht, solange er läuft. Gemessen wird das mit einer
-Antriebsprobe am aufgebockten Amadeus (Auftrag K-6h, Werkzeug
-`tools/kartierung/antriebsprobe_richtung.py`, Entscheidung 11.12.2026).
+rechts herum drehte, auch wenn Nav2 es wollte. Der Verdacht, der Servo
+wechsle die Richtung nicht, solange er läuft, ist mit der Antriebsprobe am
+aufgebockten Amadeus widerlegt (K-6h, 11.12.2026). Ein Wechsel mit der Rampe
+des Glätters braucht am Rad aber 1,25–3 s. Die Ursache des Drehens ist offen;
+als Nächstes wird die Befehlskette während einer Raumfahrt gemessen.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

@@ -1,5 +1,22 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (früh): K-6h ausgeführt – der Servo wechselt die Richtung auch
+im Lauf; Verdacht aus K-6g widerlegt** (Archiv
+[20261211-k6h-antriebsprobe](archiv/20261211-k6h-antriebsprobe/); Jetson auf
+`560e8dc`, ohne Build, aufgebockt, Tests 31/6 und 6/6):
+- In drei Durchgängen gleich: „Richtungswechsel im Lauf: widerlegt“, „wie
+  Nav2: folgt“, Kontrolle bestanden, kein Abbruch. Der dritte Durchgang lief
+  über den Auftrag hinaus, auf Christophers ausdrücklichen Wunsch.
+- **Sprung im Lauf:** Das Rad läuft nach 0,45–0,55 s in der neuen Richtung.
+- **Wechsel mit der Rampe des Glätters (wie Nav2):** erst nach 1,25–3,05 s.
+  Das Rad läuft noch etwa 2 s in der alten Richtung weiter und wechselt
+  gleichmäßig mit etwa 30 U/min je Sekunde. Das Antriebsmodell der
+  Simulation trifft das grob (R: 2,35 s gerechnet, 2,6–3,05 s gemessen).
+- Register 0x000C und Encoder stimmten überein.
+- **Folgerung:** Das Drehen in K-6e/K-6f hat eine andere Ursache. Welche
+  Befehle Nav2 dabei wirklich sendete, ist nicht gemessen: K-6f zeichnete
+  keine Fahrbefehle auf, K-6g schloss nur aus dem Zielpunkt des Reglers.
+
 **11.12.2026 (später): Auftrag K-6h – Antriebsprobe Richtungswechsel,
 aufgebockt** ([AUFTRAG.md](AUFTRAG.md)): Christopher wählte „aufgebockt“.
 Der Diagnosebericht vom 24.07.2026 ist nicht mehr auffindbar; dokumentiert
@@ -848,9 +865,10 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6h ausführen: Antriebsprobe zum Richtungswechsel, aufgebockt
-([AUFTRAG.md](AUFTRAG.md), Freigabe „Probe freigegeben“). Bestätigt sie den
-Verdacht: eine getrennte Korrektur in `base_hardware` (Motorsteuerung,
-eigener Test), dann K-6f wiederholen. Widerlegt sie ihn: die Befehlskette
-vor dem Antrieb messen (Soll an `/cmd_vel` und Ist je Rad während einer
-Raumfahrt). Danach weiter mit Befreien (Schritt b), Küchentür, Umsehen.
+Die Befehlskette während einer Raumfahrt messen: eine Messfahrt wie K-6f im
+Labor. Diesmal werden zusätzlich die Fahrbefehle aufgezeichnet: der Befehl
+des Reglers, nach dem Glätter und an `/cmd_vel`, dazu Soll und Ist je Rad
+aus `base_hardware`. Dafür müssen Aufzeichner und Prüfung erweitert werden.
+Die Fahrt braucht Christophers Entscheidung und eigene Freigabe. Erst wenn
+die Ursache des Drehens gemessen ist, folgt eine Änderung. Danach weiter mit
+Befreien (Schritt b), Küchentür, Umsehen.

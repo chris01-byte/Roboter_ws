@@ -467,6 +467,17 @@ ein Rad nach einer Glätter-Rampe auch bei richtigem Wechsel erst nach
 folgt eine getrennte Korrektur in `base_hardware`: Startimpuls bei
 Vorzeichenwechsel oder kurzer Halt, Motorsteuerung mit eigenem Test.
 
+### 2.20 Ergebnis K-6h (Jetson, 11.12.2026, aufgebockt)
+
+Einzelheiten im [Archiv](archiv/20261211-k6h-antriebsprobe/). In drei
+Durchgängen wechselte jedes Rad die Richtung auch im Lauf, ohne
+Startimpuls: Der Verdacht aus K-6g ist widerlegt, `base_hardware` braucht
+dafür keine Korrektur. Ein Sprung im Lauf wirkt nach 0,5 s. Ein Wechsel mit
+der Rampe des Glätters, wie Nav2 ihn sendet, braucht am Rad 1,25–3 s; so
+lange läuft das Rad in der alten Richtung weiter. Die Ursache des Drehens
+in K-6e/K-6f ist damit offen. Nächster Schritt: die Befehlskette während
+einer Raumfahrt messen (Regler, Glätter, `/cmd_vel`, Soll und Ist je Rad).
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -786,7 +797,7 @@ wird.
 | **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
 | **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
 | **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
-| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15; Umfahren Schritt a gebaut 10.12.2026, 10.11; K-6e damit am Roboter fast nur Drehen, 2.16; K-6f Messfahrt: Drehen ohne Neuplanen, 2.17; K-6g: Verdacht Richtungswechsel im Antrieb, 2.18; Antriebsprobe aufgebockt beauftragt, K-6h, 2.19) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
+| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15; Umfahren Schritt a gebaut 10.12.2026, 10.11; K-6e damit am Roboter fast nur Drehen, 2.16; K-6f Messfahrt: Drehen ohne Neuplanen, 2.17; K-6g: Verdacht Richtungswechsel im Antrieb, 2.18; Antriebsprobe aufgebockt, K-6h, 2.19: Servo wechselt im Lauf, Verdacht widerlegt, 2.20) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
 
 **K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
 16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und

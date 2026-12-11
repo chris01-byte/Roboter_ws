@@ -526,6 +526,19 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 11.12.2026, Handkartierung **K-6h** (04:18 bis 04:42,
+Arbeitskopie auf `560e8dc`, **ohne Build, mit Antrieb, aufgebockt**, Release
+`k6e-20261210_2326` mit `k6e.env`): zwei Starts von
+`raumfahrt_basis.launch.py antrieb:=true stillstand_bestaetigt:=true
+hwt601_accel_ms:=100` (der zweite für einen dritten Durchgang über den
+Auftrag hinaus, auf Christophers Wunsch), je ein SIGINT, am Ende „Nichts
+läuft.“; drei Durchgänge von `antriebsprobe_richtung.py` (Räder in der Luft,
+höchstens 77 U/min am Motor), dazu Vorprüfungen ohne Befehl. Kein Fehler,
+kein Traceback. Tatsächliche Wirkung: `$SH_PR/k6h/` (Tests, Protokolle,
+`lauf1.json` bis `lauf3.json` mit Drehzahlen und Zählerständen, `start1/`)
+und der Bericht `~/handkartierung_bericht_k6h.md`; Release, `k6e.env`,
+Räume und Fahrziele unverändert. Rückfall: diese Dateien löschen.
+
 Nachtrag 11.12.2026, Handkartierung **K-6g** (ab 02:25, Arbeitskopie auf
 `29d7df7`, **ohne Start, ohne Antrieb**): nur Tests und
 `raumfahrt_messung.py auswerten` auf `$SH_PR/k6f/aufz/`. Tatsächliche

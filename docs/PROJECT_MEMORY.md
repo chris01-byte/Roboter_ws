@@ -3072,3 +3072,22 @@ bekannten Fallen dieser Größe im Projekt suchen; hier misst der Encoder.
 (5) rclpy beendet bei SIGINT den Kontext, bevor `finally` Nullbefehle
 senden kann; ein Werkzeug, das sendet, braucht `SignalHandlerOptions.NO`
 und eine eigene Marke (wie `raumfahrt_messung.py`).
+
+**Nachtrag 11.12.2026 – K-6h, Verdacht widerlegt:** Am aufgebockten Amadeus
+wechselte jedes Rad in drei Durchgängen die Richtung auch im Lauf, ohne
+Startimpuls. Ein Sprung wirkt nach 0,5 s, ein Wechsel mit der Rampe des
+Glätters nach 1,25–3 s. Die Erklärung im Nachtrag „warum der Verdacht erst
+jetzt auffällt“ (Startimpuls seit 16.08.2026) ist damit hinfällig. Der
+Projektinhaber hatte mit „da ist doch irgendwas in der Software
+schiefgelaufen“ eher recht: Die Ursache liegt nicht im Servo. Lehren: (1)
+K-6g schloss aus dem Zielpunkt des Reglers auf den Befehl („Nav2 will
+rechts“). Gemessen war der Befehl nie. Ein Schluss über zwei Glieder der
+Kette (Regler → Glätter → Antrieb) ist eine Hypothese, kein Befund; in
+eine Messfahrt gehören die Fahrbefehle selbst. (2) Eine Simulation, die
+ein Verhalten nachbildet, ist kein Beleg dafür, dass dieses Verhalten am
+Roboter die Ursache ist. Das Modell „betrag“ kreiselte wie Amadeus, war
+aber falsch. (3) Die Probe kostete etwa 25 Minuten am Roboter und
+entschied die Frage. Das vorab festgelegte Urteil verhinderte jedes Deuten,
+auch beim dritten Durchgang, den Christopher über den Auftrag hinaus
+wollte.
+
