@@ -8,6 +8,7 @@ import time
 import uuid
 
 from geometry_msgs.msg import PoseWithCovarianceStamped
+from nav_msgs.msg import Odometry
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException
@@ -24,10 +25,14 @@ from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from robot_navigation.localization_contract import (
+    Continuity,
+    PoseCheckHold,
+    continuity_epoch_text,
     covariance_hysteresis_limits,
     covariance_quality,
     decode_global_scan_match,
     decode_map_manager_binding,
+    decode_pose_check,
     decode_semantic_binding,
     initialization_matches_bindings,
     matching_bindings,
@@ -36,6 +41,17 @@ from robot_navigation.localization_contract import (
     transform_window_motion,
     transform_window_stable,
 )
+from robot_navigation.relocalization_policy import STANDSTILL_LINEAR_MPS
+
+
+# Paket Wiederfinden, Stufe pruefen (continuous_pose_check): Logzeilen
+# woertlich, damit Auftraege sie mit grep finden.
+POSE_CHECK_ACTIVE_LOG = (
+    'Laufende Lagepruefung ist Freigabebedingung: Freigabe nur, solange '
+    'die Lage frisch bestaetigt ist')
+POSE_CHECK_LOST_LOG = (
+    'Laufende Lagepruefung: Standort verloren; Freigabe bleibt gesperrt '
+    'bis zu einem neuen Suchauftrag (Neustart oder Kartenwechsel)')
 
 
 class LocalizationGuard(Node):
@@ -75,6 +91,11 @@ class LocalizationGuard(Node):
             'stability_release_maximum_translation_m', 0.20)
         self.declare_parameter('stability_release_maximum_yaw_deg', 12.0)
         self.declare_parameter('publish_rate_hz', 5.0)
+        # Paket Wiederfinden, Stufe pruefen: laufende Lagepruefung als
+        # zusaetzliche Freigabebedingung. Mit false (Vorgabe) abonniert,
+        # sendet und entscheidet der Waechter wie vor dem Paket; neu ist dann
+        # nur dieser Parameter.
+        self.declare_parameter('continuous_pose_check', False)
 
         self._pose_topic = self._string_parameter('amcl_pose_topic')
         scan_topic = self._string_parameter('scan_topic')
@@ -89,6 +110,10 @@ class LocalizationGuard(Node):
             self.get_parameter('auto_global_localization').value)
         self._require_global_scan_match = bool(
             self.get_parameter('require_global_scan_match').value)
+        self._continuous_pose_check = self.get_parameter(
+            'continuous_pose_check').value
+        if not isinstance(self._continuous_pose_check, bool):
+            raise ValueError('continuous_pose_check muss true oder false sein')
 
         self._status_timeout = self._positive_parameter('status_timeout_s')
         self._global_scan_timeout = self._positive_parameter(
@@ -214,6 +239,88 @@ class LocalizationGuard(Node):
         self.get_logger().warn(
             'Lokalisierungswaechter aktiv: Fahrt bleibt bis zur globalen '
             'AMCL-Konvergenz gesperrt.')
+        if self._continuous_pose_check:
+            self._setup_pose_check(transient_qos)
+
+    def _setup_pose_check(self, transient_qos):
+        """Stufe pruefen: laufende Lagepruefung als zusaetzliche Bedingung.
+
+        Entwurf Wiederfinden 2.4 (W3). Die Bedingung kann die Freigabe nur
+        entziehen oder verweigern; jeder heutige Grund bleibt und geht vor.
+        Zwei widerlegte Proben in Folge sind ein Verlust: Die Freigabe bleibt
+        weg, bis ein neuer Suchauftrag beginnt (Neustart, Kartenwechsel;
+        Entscheidung 3.2). Eine nicht pruefbare Lage (Sicht verdeckt) entzieht
+        sie nur nach der Frist und ist nie ein Verlust (Entscheidung 3.12 a).
+        """
+        self.declare_parameter(
+            'pose_check_status_topic', '/localization/pose_check_json')
+        # Ohne Bestaetigung hoechstens so weit fahren, wie der Start als
+        # Abweichung zulaesst: gewaehlt die Frist des Vollscan-Status
+        # (global_scan_match_timeout_s), 2,0 s x 0,12 m/s = 0,24 m < 0,30 m.
+        self.declare_parameter('pose_check_timeout_s', 2.0)
+        # Zwei uebereinstimmende Scans wie beim Start (LOC
+        # required_consistent_matches), fuer Verlust und Erwerb.
+        self.declare_parameter('pose_check_refuted_count', 2)
+        self.declare_parameter('pose_check_confirm_count', 2)
+        # "Gestuetzt" ueberbrueckt hoechstens die Toleranz des Starts
+        # (global_scan_maximum_seed_error_m); nie mehr.
+        self.declare_parameter('pose_check_bridge_distance_m', 0.30)
+        # Weg fuer die Bruecke; Frist wie die Odometriefrist der Suche im
+        # Fahrtor (localization_search_odom_timeout_s).
+        self.declare_parameter('odom_topic', '/odom')
+        self.declare_parameter('odom_timeout_s', 0.5)
+        # Kennung der Stetigkeit (Entwurf 2.13) fuer das Paket Freikommen.
+        self.declare_parameter(
+            'continuity_topic', '/localization/continuity_epoch')
+        pose_check_topic = self._string_parameter('pose_check_status_topic')
+        odom_topic = self._string_parameter('odom_topic')
+        continuity_topic = self._string_parameter('continuity_topic')
+        self._pose_check_timeout = self._positive_parameter(
+            'pose_check_timeout_s')
+        self._pose_check_refuted_count = self._count_parameter(
+            'pose_check_refuted_count')
+        self._pose_check_confirm_count = self._count_parameter(
+            'pose_check_confirm_count')
+        self._pose_check_bridge = self._positive_parameter(
+            'pose_check_bridge_distance_m')
+        if self._pose_check_bridge > self._global_scan_maximum_seed_error:
+            raise ValueError(
+                'pose_check_bridge_distance_m darf hoechstens '
+                'global_scan_maximum_seed_error_m sein (Toleranz des Starts)')
+        self._odom_timeout = self._positive_parameter('odom_timeout_s')
+
+        self._pose_check_hold = PoseCheckHold(
+            refuted_count=self._pose_check_refuted_count)
+        self._continuity = Continuity()
+        self._pose_stamp_ns = None
+        self._pose_check_minimum_stamp_ns = None
+        self._pose_check_received = None
+        self._pose_check_rejected = None
+        self._pose_check_result = None
+        self._pose_check_other_reasons = False
+        self._odom_xy = None
+        self._odom_received = None
+        self._odom_path_m = 0.0
+        self._published_epoch = None
+
+        # Kennung: fluechtig (volatile), damit ein spaeter Empfaenger keine
+        # alte Kennung als frisch empfaengt; gesendet im Takt und bei jeder
+        # Aenderung.
+        self._continuity_publisher = self.create_publisher(
+            String, continuity_topic, 1)
+        self.create_subscription(
+            String, pose_check_topic, self._on_pose_check, transient_qos)
+        self.create_subscription(Odometry, odom_topic, self._on_odom, 20)
+        self.get_logger().warn(
+            f'{POSE_CHECK_ACTIVE_LOG} (Frist {self._pose_check_timeout:.1f} s, '
+            f'{self._pose_check_refuted_count} Widerlegungen in Folge = '
+            f'Verlust, Quelle {pose_check_topic}).')
+
+    def _count_parameter(self, name):
+        value = self.get_parameter(name).value
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f'{name} muss eine ganze Zahl >= 1 sein')
+        return value
 
     def _string_parameter(self, name):
         value = self.get_parameter(name).value
@@ -269,7 +376,16 @@ class LocalizationGuard(Node):
             self._pose_quality = None
             self._pose_xy_yaw = None
             self._pose_error = 'AMCL-Pose ist ungueltig oder nicht im map-Frame'
+            if self._continuous_pose_check:
+                self._pose_stamp_ns = None
             return
+        if self._continuous_pose_check:
+            # Stempel der Pose, mit der der Suchtreffer bestaetigt wird: ab
+            # ihm zaehlen Proben der Lagepruefung. Ohne Stempel keine Probe.
+            stamp_ns = (
+                int(message.header.stamp.sec) * 1_000_000_000
+                + int(message.header.stamp.nanosec))
+            self._pose_stamp_ns = stamp_ns if stamp_ns > 0 else None
         maintaining = self._last_ready is True
         position_limit, yaw_limit = covariance_hysteresis_limits(
             maintaining,
@@ -301,6 +417,193 @@ class LocalizationGuard(Node):
             received is not None
             and 0.0 <= now - received <= timeout
         )
+
+    # ------------------------------------------------------------------
+    # Paket Wiederfinden, Stufe pruefen (nur mit continuous_pose_check)
+    # ------------------------------------------------------------------
+    def _on_odom(self, message):
+        """Weg der Odometrie fuer die Bruecke "gestuetzt" (nur aufsummiert)."""
+        now = time.monotonic()
+        x = message.pose.pose.position.x
+        y = message.pose.pose.position.y
+        twist = message.twist.twist
+        if not all(
+                math.isfinite(value)
+                for value in (x, y, twist.linear.x, twist.linear.y)):
+            # Nicht messbar: Odometrie gilt sofort als nicht frisch; der
+            # letzte gueltige Ort bleibt Bezug, damit Weg in der Luecke zaehlt.
+            self._odom_received = None
+            return
+        gap = not self._fresh(self._odom_received, self._odom_timeout, now)
+        speed = math.hypot(twist.linear.x, twist.linear.y)
+        if self._odom_xy is not None and (gap or speed >= STANDSTILL_LINEAR_MPS):
+            # Ueber dem Totband der Odometrie (raumfahrt_messung STEHEN_V);
+            # im Stand summiert sich kein Rauschen auf. Nach einer Luecke
+            # zaehlt der ganze Sprung.
+            self._odom_path_m += math.hypot(
+                x - self._odom_xy[0], y - self._odom_xy[1])
+        self._odom_xy = (x, y)
+        self._odom_received = now
+
+    def _odom_path(self, now):
+        """Aufsummierter Weg, nur wenn die Odometrie frisch ist; sonst None."""
+        if not self._fresh(self._odom_received, self._odom_timeout, now):
+            return None
+        return self._odom_path_m
+
+    def _reset_pose_check(self, now, reason):
+        """Neuer Suchauftrag oder Kartenwechsel: einziger Weg aus dem Verlust."""
+        self._pose_check_hold.reset()
+        self._pose_stamp_ns = None
+        self._pose_check_minimum_stamp_ns = None
+        self._pose_check_result = None
+        self._continuity.step(
+            now=now, ready=False, odom_fresh=False, interrupted=reason,
+            timeout_s=self._pose_check_timeout)
+        self._publish_continuity(only_on_change=True)
+
+    def _release_pose_check(self, now):
+        """(frei, Grund, Art) der Halteregel; fail-closed bei Rechenfehler."""
+        odom_path = self._odom_path(now)
+        try:
+            return self._pose_check_hold.release(
+                now=now, odom_path_m=odom_path,
+                previously_ready=self._last_ready is True,
+                timeout_s=self._pose_check_timeout,
+                bridge_distance_m=self._pose_check_bridge,
+                refuted_count=self._pose_check_refuted_count,
+                confirm_count=self._pose_check_confirm_count)
+        except ValueError as error:
+            return False, f'Lagepruefung nicht auswertbar: {error}', 'unchecked'
+
+    def _on_pose_check(self, message):
+        """Eine Probe der laufenden Lagepruefung (Lokalisierer, 2 Hz)."""
+        now = time.monotonic()
+        self._pose_check_received = now
+        sample, error = decode_pose_check(
+            message.data,
+            expected_fingerprint=self._global_fingerprint,
+            expected_generation=self._global_generation,
+            expected_initialization_id=self._global_initialization_id,
+            minimum_amcl_pose_stamp_ns=self._pose_check_minimum_stamp_ns)
+        if sample is None:
+            # Gehoert nicht zum Auftrag, zu alte AMCL-Pose oder Formfehler:
+            # keine Probe; nach der Frist sperrt die Halteregel.
+            self._pose_check_rejected = error
+            return
+        self._pose_check_rejected = None
+        odom_path = self._odom_path(now)
+        was_lost = self._pose_check_hold.lost
+        try:
+            self._pose_check_hold.update(sample, now=now, odom_path_m=odom_path)
+        except ValueError as error:
+            self._pose_check_rejected = f'Probe nicht auswertbar: {error}'
+            return
+        # Direkt nach jeder Probe werten, nicht erst im naechsten Takt.
+        self._pose_check_result = self._release_pose_check(now)
+        free = self._pose_check_result[0]
+        self._continuity.sample(
+            sample.verdict, now=now,
+            ready=self._last_ready is True and free,
+            odom_fresh=odom_path is not None,
+            timeout_s=self._pose_check_timeout)
+        if self._pose_check_hold.lost and not was_lost:
+            self._on_pose_check_lost(now)
+        self._publish_continuity(only_on_change=True)
+
+    def _on_pose_check_lost(self, now):
+        """Verlust: Freigabe sofort weg (wie beim Kartenwechsel), bleibend."""
+        reason = self._pose_check_hold.lost_reason
+        self.get_logger().warn(f'{POSE_CHECK_LOST_LOG}: {reason}')
+        if self._last_ready is True:
+            self._ready_publisher.publish(Bool(data=False))
+            self._last_ready = False
+            self.get_logger().warn('Lokalisierung GESPERRT: ' + reason)
+        self._continuity.step(
+            now=now, ready=False, odom_fresh=False,
+            interrupted='Standort verloren',
+            timeout_s=self._pose_check_timeout)
+
+    def _evaluate_pose_check(self, now):
+        """Grund aus der Halteregel oder None; nur im Zustand completed."""
+        was_lost = self._pose_check_hold.lost
+        free, reason, kind = self._release_pose_check(now)
+        if kind == 'stale' and self._pose_check_rejected:
+            reason = f'{reason} (zuletzt verworfen: {self._pose_check_rejected})'
+        self._pose_check_result = (free, reason, kind)
+        if self._pose_check_hold.lost and not was_lost:
+            self.get_logger().warn(f'{POSE_CHECK_LOST_LOG}: {reason}')
+        return None if free else reason
+
+    def _publish_continuity(self, *, only_on_change=False):
+        text = continuity_epoch_text(self._continuity.epoch)
+        if only_on_change and text == self._published_epoch:
+            return
+        self._continuity_publisher.publish(String(data=text))
+        self._published_epoch = text
+
+    def _pose_check_status(self, now, ready, reasons):
+        """Neue Statusbloecke der Stufe pruefen (nur mit Schalter)."""
+        hold = self._pose_check_hold
+        result = self._pose_check_result
+        kind = None if result is None else result[2]
+        if ready:
+            phase, loss_kind, loss_reason = 'localized', 'none', None
+        elif hold.lost:
+            phase, loss_kind, loss_reason = 'lost', hold.lost_kind, hold.lost_reason
+        elif self._global_state != 'completed':
+            phase, loss_kind = 'start', 'other'
+            loss_reason = reasons[0] if reasons else None
+        elif self._pose_check_other_reasons or result is None or result[0]:
+            # Ein heutiger Grund sperrt (er geht vor): Lage nicht widerlegt.
+            phase, loss_kind = 'unchecked', 'other'
+            loss_reason = reasons[0] if reasons else None
+        else:
+            phase = 'occluded' if kind == 'occluded' else 'unchecked'
+            loss_kind, loss_reason = kind, result[1]
+        latest = hold.latest
+        odom_path = self._odom_path(now)
+        distance = hold.distance_since_confirmed(odom_path)
+
+        def age(stamp):
+            return None if stamp is None else max(0.0, now - stamp)
+
+        return {
+            'phase': phase,
+            'loss': {'kind': loss_kind, 'reason': loss_reason},
+            'pose_check': {
+                'kind': kind,
+                'reason': None if result is None else result[1],
+                'lost': hold.lost,
+                'lost_kind': hold.lost_kind,
+                'verdict': None if latest is None else latest.verdict,
+                'sequence': None if latest is None else latest.sequence,
+                'age_seconds': age(hold.latest_at),
+                'endpoint_within_0_15_m_ratio': (
+                    None if latest is None else latest.endpoint_ratio),
+                'supported_ratio': (
+                    None if latest is None else latest.supported_ratio),
+                'informative_points': (
+                    None if latest is None else latest.informative_points),
+                'confirmed_run': hold.confirmed_run,
+                'refuted_run': hold.refuted_run,
+                'last_confirmed_age_seconds': age(hold.last_confirmed_at),
+                'distance_since_confirmed_m': distance,
+                'last_skipped_reason': hold.last_skipped_reason,
+                'rejected': self._pose_check_rejected,
+                'message_age_seconds': age(self._pose_check_received),
+                'bound_to_amcl_pose': self._pose_check_minimum_stamp_ns is not None,
+                'odom_fresh': odom_path is not None,
+                'odom_path_m': self._odom_path_m,
+                'timeout_s': self._pose_check_timeout,
+                'bridge_distance_m': self._pose_check_bridge,
+            },
+            'continuity': {
+                'epoch': self._continuity.epoch,
+                'started': self._continuity.started,
+                'ended_reason': self._continuity.ended_reason,
+            },
+        }
 
     def _reset_global_initialization_for_binding_change(self):
         if self._global_fingerprint is None:
@@ -334,6 +637,8 @@ class LocalizationGuard(Node):
         self.get_logger().warn(
             'Kartenfingerabdruck geaendert: globale AMCL-Initialisierung '
             'wird fail-closed wiederholt.')
+        if self._continuous_pose_check:
+            self._reset_pose_check(time.monotonic(), 'Kartenwechsel')
 
     def _maybe_start_global_localization(self, now):
         if not self._auto_global or self._global_state != 'waiting':
@@ -368,6 +673,8 @@ class LocalizationGuard(Node):
         self.get_logger().warn(
             'Kartenfeste Vollscan-Initialisierung gestartet; AMCL erhaelt '
             'erst nach eindeutigem Treffer eine Startpose.')
+        if self._continuous_pose_check:
+            self._reset_pose_check(now, 'Neuer Suchauftrag')
 
     def _sample_map_to_odom(self, now):
         if (
@@ -457,6 +764,10 @@ class LocalizationGuard(Node):
         self._global_scan_verified_id = self._global_initialization_id
         self._global_state = 'completed'
         self._global_scan_error = ''
+        if self._continuous_pose_check:
+            # Proben zaehlen erst ab der AMCL-Pose, die den Treffer eben
+            # bestaetigt hat; eine aeltere Pose wertet noch die alte Lage.
+            self._pose_check_minimum_stamp_ns = self._pose_stamp_ns
         self.get_logger().warn(
             'AMCL hat den eindeutigen globalen Vollscan-Treffer bestaetigt.')
         return None
@@ -523,6 +834,15 @@ class LocalizationGuard(Node):
             maximum_yaw_rad=self._stability_yaw_limit)
         if not stable:
             reasons.append(self._tf_error or stability_reason)
+        if self._continuous_pose_check:
+            # Zusaetzliche Bedingung (Stufe pruefen): kann die Freigabe nur
+            # entziehen; jeder heutige Grund steht davor und geht vor.
+            self._pose_check_other_reasons = bool(reasons)
+            self._pose_check_result = None
+            if self._global_state == 'completed':
+                pose_check_reason = self._evaluate_pose_check(now)
+                if pose_check_reason:
+                    reasons.append(pose_check_reason)
         return not reasons, reasons, pose_publishers
 
     def _tick(self):
@@ -597,6 +917,13 @@ class LocalizationGuard(Node):
             },
             'time': time.time(),
         }
+        if self._continuous_pose_check:
+            self._continuity.step(
+                now=now, ready=ready,
+                odom_fresh=self._odom_path(now) is not None,
+                interrupted=None, timeout_s=self._pose_check_timeout)
+            self._publish_continuity()
+            payload.update(self._pose_check_status(now, ready, reasons))
         self._status_publisher.publish(
             String(data=json.dumps(payload, ensure_ascii=False)))
         if ready != self._last_ready:

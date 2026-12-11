@@ -199,3 +199,36 @@ steht auf `/localization/pose_check_json`. Der Knoten sendet dabei keine
 Fahrbefehle, und noch handelt niemand nach dem Urteil. Mit der Vorgabe
 `false` abonniert, sendet und rechnet er wie bisher; neu ist dann nur der
 Parameter selbst.
+
+### Wächter: Lageprüfung als Freigabebedingung (Stufe `pruefen`)
+
+`localization_guard` mit `continuous_pose_check:=true` nimmt diese Urteile als
+zusätzliche Bedingung (`localization_contract.PoseCheckHold`). Die Bedingung
+kann die Freigabe nur entziehen oder verweigern; jeder heutige Grund bleibt
+und steht in `reasons` davor. Gezählt werden nur Proben, die an Karte,
+Generation und ID des Suchauftrags gebunden sind und deren AMCL-Pose nicht
+älter ist als die, mit der der Wächter den Vollscan-Treffer bestätigt hat.
+
+- Erwerb: zwei Proben `confirmed` in Folge, zusätzlich zu Kovarianz und
+  ruhigem `map -> odom`.
+- Halten: eine Probe `confirmed` höchstens `pose_check_timeout_s` (2,0 s) alt;
+  `supported` überbrückt nur bei bestehender Freigabe und frischer `/odom`,
+  bis seit der letzten Bestätigung `pose_check_bridge_distance_m` (0,30 m,
+  höchstens die Toleranz des Starts) gefahren sind; erwirbt nie.
+- Verlust: zwei Proben `refuted` in Folge (oder die Brücke überschritten).
+  `ready false` geht sofort im Callback hinaus; die Freigabe bleibt weg, bis
+  ein neuer Suchauftrag beginnt (Neustart, Kartenwechsel). Logzeile
+  `Laufende Lagepruefung: Standort verloren; …` und beim Fallen der Freigabe
+  `Lokalisierung GESPERRT: Laser passt nicht mehr zur Karte: Standort verloren`.
+- `occluded` (Sicht verdeckt), fehlende oder nur ausgesetzte Proben sperren
+  nach der Frist, ohne Verlust; zwei Proben `confirmed` geben wieder frei.
+
+Neue Statusblöcke auf `/localization/status_json` nur mit Schalter: `phase`
+(`start`, `localized`, `unchecked`, `occluded`, `lost`), `loss`
+(`kind`: `none`, `refuted`, `unconfirmed`, `stale`, `occluded`, `unchecked`,
+`other`; `reason`), `pose_check` (Art der Freigabe in `kind`: `confirmed` oder
+`supported`, jüngste Probe, Alter, Weg seit der letzten Bestätigung) und
+`continuity`. Die Kennung der Stetigkeit (Entwurf 2.13) steht im Takt und bei
+jeder Änderung auf `/localization/continuity_epoch` (Kennung oder leer).
+Mit der Vorgabe `false` abonniert, sendet und entscheidet der Wächter wie
+bisher; neu ist dann nur der Parameter selbst.

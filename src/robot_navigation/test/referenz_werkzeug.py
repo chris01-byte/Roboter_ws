@@ -301,7 +301,8 @@ def knoten_schnittstellen():
 # ihn hier ausdruecklich ein; sonst bleibt die Parameterliste wie heute.
 NEUE_SCHALTER_AUS = {
     'cmd_vel_mission_gate': {},
-    'localization_guard': {},
+    # Paket Wiederfinden, Commit 10: Lagepruefung als Freigabebedingung.
+    'localization_guard': {'continuous_pose_check': False},
     # Paket Wiederfinden, Commit 3: laufende Lagepruefung.
     'global_scan_localizer': {'continuous_pose_check': False},
 }
