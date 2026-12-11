@@ -1013,8 +1013,13 @@ python3 tools/kartierung/antriebsprobe_richtung.py --neu-auswerten DIR/lauf1.jso
 ```
 
 - Sendet direkt auf `/cmd_vel` (Eingang von `base_hardware`) mit 20 Hz und
-  liest je Rad Soll (`motor_rpm_*`), Ist (Register 0x000C,
-  `meas_motor_rpm_*`) und Encoderstellung aus `/base_hardware/state_json`.
+  liest je Rad aus `/base_hardware/state_json`: Soll (`motor_rpm_*`), Ist aus
+  der **Encoderstellung** (`encoder_position_*_u32`, umgerechnet mit
+  `encoder_counts_per_motor_revolution`). Register 0x000C
+  (`meas_motor_rpm_*`) läuft nur zur Kontrolle mit: Es zeigte in AP-06 R17
+  lange den Sollwert, während die Räder kaum liefen
+  (`JETSON_VORLAUF_AP06_20261010.md`), und trägt kein Urteil (Gegenprüfung
+  11.12.2026).
   Programm (etwa 75 s): **H** Kontrolle mit Halt (links, Halt, rechts) –
   eicht das Vorzeichen Ist zu Soll je Rad; **W, U, F** Wechsel ohne Halt als
   Sprung (links→rechts, links→vorwärts, vorwärts→links); **R, A** dieselben
@@ -1029,29 +1034,42 @@ python3 tools/kartierung/antriebsprobe_richtung.py --neu-auswerten DIR/lauf1.jso
   Rad in der befohlenen Richtung läuft.
 - **Urteil vorab festgelegt** (Kopf der Datei): je Rad über die letzten
   1,5 s eines Abschnitts `folgt` (Ist/Soll 0,8–1,2), `alte_richtung`
-  (≤ −0,5), `steht` (|…| < 0,2), sonst `unklar`; Encoder gegen Register
-  sonst `widerspruch`. `richtungswechsel_im_lauf` aus W, U, F:
-  `bestaetigt` (Form `alte_richtung`/`steht`/`gemischt`), `widerlegt`,
-  `teilweise`, `kontrolle_fehlgeschlagen`, `widerspruechlich`, `gestoert`
-  (Befehl an der Basis ≠ gesendet), `nicht_auswertbar`; dazu `WIE NAV2`
-  aus R, A. Ein Übergang mit beiden Sollwerten null (Stopp und neuer
-  Startimpuls) zählt nicht.
+  (≤ −0,5), `steht` (|…| < 0,2), sonst `unklar`; weicht 0x000C ab, steht
+  das nur daneben. `richtungswechsel_im_lauf` aus W, U, F: `bestaetigt`
+  (Form `alte_richtung`/`steht`/`gemischt`), `widerlegt`, `teilweise`,
+  `kontrolle_fehlgeschlagen`, `gestoert` (Befehl an der Basis ≠ gesendet),
+  `nicht_auswertbar`; dazu `WIE NAV2` aus R, A, mit der Zeit bis zur
+  befohlenen Richtung (Encoder über 0,3 s). Eine Phase zählt nicht, wenn
+  zwischen Wechsel und Fensterende die Basis anhielt (beide Sollwerte null,
+  `timed_out` oder Radsensoren krank – danach käme ein neuer Startimpuls),
+  das Werkzeug länger als 0,2 s nicht sendete, das Fenster nicht von
+  Proben abgedeckt ist oder sie abgebrochen wurde; ein Rad zählt nur, wenn
+  es vor dem Wechsel folgte.
 - **Schutz:** Ohne `--freigabe K-6h --aufgebockt` sendet es nichts. Vor dem
   ersten Befehl: Antrieb an (dry_run aus, RS485 bereit, Radsensoren
-  gesund), Anfahrzeit 100 ms (Parameter von `base_hardware`), Räder stehen,
-  Kreisel frisch und ruhig, auf `/cmd_vel` hört nur `base_hardware` und
-  sendet niemand (2 s gelauscht). Abbruch mit Nullbefehlen, wenn der
+  gesund, nicht „gesperrt bis Neustart“), Anfahrzeit 100 ms (Parameter von
+  `base_hardware`, je Name einzeln gefragt), Räder stehen (Encoder über
+  2 s), Kreisel frisch und ruhig, auf `/cmd_vel` hört nur `base_hardware`
+  und sendet niemand (2 s gelauscht). Ist die Vorprüfung nicht frei, sendet
+  es gar nichts (auch keine Nullbefehle). Abbruch mit Nullbefehlen, wenn der
   **Kreisel eine Drehung misst** (dann steht Amadeus nicht frei), bei
   veraltetem Zustand oder Kreisel, kranken Radsensoren, fremdem Sender,
-  gemeldetem NOT-AUS oder Strg-C; der Watchdog der Basis hält nach 0,25 s.
+  gemeldetem NOT-AUS und bei SIGINT/SIGTERM: eigene Signalbehandlung
+  (`SignalHandlerOptions.NO`), sonst beendet rclpy den Kontext und die
+  Nullbefehle scheitern; die Proben werden auch dann gespeichert. Der
+  Watchdog der Basis hält nach 0,25 s.
 - Tests: `test_antriebsprobe_richtung.py` (Programm ohne Halt mit den echten
-  Radparametern, Auswertung mit gebauten Proben, Eichung bei umgekehrtem
-  Register, Modell frei/betrag/null wenn die Simulation importierbar ist);
-  mit `ANTRIEBSPROBE_ROS_TEST=1 ANTRIEBSPROBE_TEST_DOMAENE=…` zusätzlich über
-  ROS gegen eine nachgebildete Basis (eigenes kleines Antriebsmodell, ohne
-  scipy): alte Richtung erkannt, ganzes Programm mit folgendem Antrieb
-  „widerlegt“, am Boden Abbruch in H, mit 2000 ms und mit
-  `--nur-vorpruefung` kein Befehl.
+  Radparametern; Auswertung mit gebauten Proben: Eichung bei umgekehrter
+  Zählrichtung, Register zeigt den Sollwert, Halt/Watchdog nach dem
+  Wechsel, Sendelücke, Abbruch, Fenster ohne Proben, blockiertes Rad;
+  Modell frei/betrag/null mit beiden Registerformen, wenn die Simulation
+  importierbar ist); mit `ANTRIEBSPROBE_ROS_TEST=1
+  ANTRIEBSPROBE_TEST_DOMAENE=…` zusätzlich über ROS gegen eine nachgebildete
+  Basis (eigenes kleines Antriebsmodell, ohne scipy): alte Richtung
+  erkannt, ganzes Programm mit folgendem Antrieb „widerlegt“, am Boden
+  Abbruch in H, mit 2000 ms und mit `--nur-vorpruefung` keine einzige
+  Nachricht, SIGINT mitten in H endet mit Nullbefehl und gespeicherten
+  Proben.
 
 ### Laufenden SQLite-Bag nicht direkt auswerten (29.09.2026)
 

@@ -3063,4 +3063,12 @@ die Probe gegen das Modell rechnen, dann die Befehlsformen festlegen. (2)
 `GetParameters` mit einem unbekannten Namen liefert in rclpy eine leere
 Antwort für alle Namen; je Name einzeln fragen. (3) Die ROS-Tests des
 Werkzeugs laufen gegen eine nachgebildete Basis mit eigenem kleinem Modell,
-damit sie auch am Jetson ohne scipy laufen.
+damit sie auch am Jetson ohne scipy laufen. (4) Gegenprüfung: Die erste
+Fassung nahm die Ist-Drehzahl aus Register 0x000C, obwohl im Projekt
+belegt ist, dass es in AP-06 lange den Sollwert zeigte. Im Modell hätte
+das bei „alte Richtung“ ein widersprüchliches Urteil und bei folgendem
+Antrieb dreimal zu kurze Zeiten gegeben. Vor der Wahl einer Messgröße die
+bekannten Fallen dieser Größe im Projekt suchen; hier misst der Encoder.
+(5) rclpy beendet bei SIGINT den Kontext, bevor `finally` Nullbefehle
+senden kann; ein Werkzeug, das sendet, braucht `SignalHandlerOptions.NO`
+und eine eigene Marke (wie `raumfahrt_messung.py`).

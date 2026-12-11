@@ -456,7 +456,7 @@ Räder frei in der Luft drehen, oder machen wir die Probe am Boden?“ wörtlich
 belegt ist nur die Vorzeichenregel für 0x001D. Die Probe läuft mit der Basis
 der Raumfahrt allein (`raumfahrt_basis.launch.py`, Antrieb, 100 ms), ohne
 Nav2 und Kollisionsmonitor. Das Werkzeug sendet auf `/cmd_vel` und liest je
-Rad Soll, Ist und Encoder:
+Rad Soll und Ist aus der Encoderstellung; Register 0x000C nur zur Kontrolle:
 - H: Kontrolle mit Halt;
 - W, U, F: Wechsel ohne Halt als Sprung, der den Mechanismus klärt;
 - R, A: derselbe Wechsel mit der Rampe des Glätters, wie unter Nav2.

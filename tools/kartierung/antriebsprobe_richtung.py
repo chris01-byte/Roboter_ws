@@ -20,9 +20,14 @@ mit genau den Einstellungen der Raumfahrt. Kein Nav2, kein Kollisionsmonitor,
 kein Fahrtor. Das Werkzeug sendet direkt auf ``/cmd_vel`` (20 Hz), jede
 Änderung begrenzt wie der Glätter der Raumfahrt (+0,12/−0,30 m/s²,
 +0,30/−0,60 rad/s², je Achse wie nav2 velocity_smoother), und liest je Rad
-Soll- und Ist-Drehzahl aus ``/base_hardware/state_json`` (Soll
-``motor_rpm_*``, Ist ``meas_motor_rpm_*`` aus Register 0x000C, dazu die
-Encoderstellung als zweite, unabhängige Messung).
+aus ``/base_hardware/state_json``:
+  Soll   ``motor_rpm_*`` (im Bezug des Registers, also mit invert_right);
+  Ist    aus der ENCODERSTELLUNG (``encoder_position_*_u32``, umgerechnet mit
+         ``encoder_counts_per_motor_revolution``) – sie maß auch in K-6g die
+         wirkliche Bewegung;
+  Register 0x000C (``meas_motor_rpm_*``) nur zur Kontrolle: Es zeigte in
+         AP-06 R17 lange den Sollwert, während die Räder kaum liefen
+         (JETSON_VORLAUF_AP06_20261010.md), und trägt kein Urteil.
 
 Programm (zwischen den Phasen 3 s Nullbefehl = Stopp des Antriebs; jeder
 erste Abschnitt fährt aus dem Stand mit der Rampe des Glätters an):
@@ -45,40 +50,42 @@ auf; darum sind R und A länger und melden zusätzlich, wann das Rad wieder in
 die befohlene Richtung läuft.
 
 Vorab festgelegte Auswertung je Rad über die letzten 1,5 s eines Abschnitts,
-Ist/Soll im selben Bezug (Vorzeichen je Rad in Phase H geeicht):
+Ist (Encoder) zu Soll, das Vorzeichen je Rad in Phase H geeicht:
   folgt          0,8 bis 1,2
   alte_richtung  höchstens −0,5 (das Rad läuft in der alten Richtung weiter)
   steht          Betrag unter 0,2
   unklar         sonst
-Zeigt die Encoderstellung etwas anderes als Register 0x000C: ``widerspruch``.
+Ein Fenster zählt nur, wenn Proben es abdecken. Ein wechselndes Rad zählt nur,
+wenn es vor dem Wechsel ``folgt`` war. Eine Phase zählt nicht, wenn zwischen
+Wechsel und Fensterende die Basis anhielt (beide Sollwerte null, Watchdog
+``timed_out`` oder Radsensoren nicht gesund – danach käme ein neuer
+Startimpuls), wenn das Werkzeug länger als 0,2 s nicht sendete oder wenn sie
+abgebrochen wurde.
 Urteil ``richtungswechsel_im_lauf`` (aus W, U, F):
-  nicht_auswertbar          Daten fehlen
-  gestoert                  an der Basis kam nicht der gesendete Befehl an
+  nicht_auswertbar          Kontrolle oder Daten fehlen
   kontrolle_fehlgeschlagen  in H folgen nicht beide Räder in beiden
-                            Drehabschnitten
-  widerspruechlich          Encoder und 0x000C widersprechen sich
-  bestaetigt                jedes Rad, das in W, U, F im Lauf wechseln soll:
-                            alte_richtung oder steht (``form``: alte_richtung,
-                            steht oder gemischt)
-  widerlegt                 jedes dieser Räder: folgt
+                            Drehabschnitten (Encoder), oder kein Halt dazwischen
+  gestoert                  an der Basis kam nicht der gesendete Befehl an
+  bestaetigt                jedes gezählte wechselnde Rad: alte_richtung oder
+                            steht (``form``: alte_richtung, steht, gemischt)
+  widerlegt                 jedes gezählte wechselnde Rad: folgt
   teilweise                 sonst (Liste)
-``wie_nav2`` (aus R, A, je wechselndes Rad am Ende des Abschnitts): folgt,
-alte_richtung, steht, gemischt; dazu ``zeit_bis_richtung_s``: ab dem Wechsel,
-bis das Rad mit mindestens der Hälfte des Sollwerts in die befohlene Richtung
-läuft (None: nie).
-Liegt im Übergang ein Schritt, in dem beide Sollwerte null sind (dann sendet
-base_hardware einen Stopp und danach einen neuen Startimpuls), zählt die
-Phase nicht (``halt_im_uebergang``).
+``wie_nav2`` (aus R, A, ebenso gezählt): folgt, alte_richtung, steht,
+gemischt, gestoert oder nicht_auswertbar; dazu ``zeit_bis_richtung_s``: ab dem
+Wechsel, bis das Rad (Encoder, gemittelt über 0,3 s) mit mindestens der
+Hälfte des Sollwerts in die befohlene Richtung läuft (None: nie).
 
 Schutz: Vor dem ersten Befehl prüft das Werkzeug: base_hardware mit Antrieb
-(dry_run aus, RS485 bereit, Radsensoren gesund, Anfahrzeit 100 ms), beide
-Räder stehen, Kreisel frisch und ruhig, auf ``/cmd_vel`` hört nur
-base_hardware und sendet niemand (2 s gelauscht), kein NOT-AUS gemeldet. Es
-bricht mit Nullbefehlen ab bei: Kreisel misst Drehung (nicht aufgebockt),
-Kreisel oder Zustand veraltet, Radsensoren nicht gesund, fremder Sender,
-NOT-AUS, Strg-C. Fällt das Werkzeug aus, stoppt die Basis nach 0,25 s von
-selbst (Watchdog). Physisch halten der Funk-Not-Halt und der Not-Halt am
-Roboter (Strom des Antriebs).
+(dry_run aus, RS485 bereit, Radsensoren gesund, keine Sperre bis Neustart,
+Anfahrzeit 100 ms), beide Räder stehen (Encoder über 2 s), Kreisel frisch und
+ruhig, auf ``/cmd_vel`` hört nur base_hardware und sendet niemand (2 s
+gelauscht), kein NOT-AUS gemeldet. Ist die Vorprüfung nicht frei, sendet es
+gar nichts. Es bricht mit Nullbefehlen ab bei: Kreisel misst Drehung (nicht
+aufgebockt), Kreisel oder Zustand veraltet, Radsensoren nicht gesund, fremder
+Sender, NOT-AUS, SIGINT/SIGTERM (eigene Behandlung: erst Nullbefehle, dann
+Ende, die Proben werden gespeichert). Fällt das Werkzeug ganz aus, stoppt die
+Basis nach 0,25 s von selbst (Watchdog). Physisch halten der Funk-Not-Halt
+und der Not-Halt am Roboter (Strom des Antriebs).
 
 Ohne Roboter: ``--modell frei|betrag|null`` fährt dasselbe Programm gegen das
 Antriebsmodell der Simulation (tools/simulation/raumfahrt_sim.py, Schalter
@@ -90,6 +97,7 @@ import argparse
 import json
 import math
 import os
+import signal
 import sys
 import time
 from collections import deque
@@ -102,7 +110,8 @@ ZUSTAND_TOPIC = '/base_hardware/state_json'
 KREISEL_TOPIC = '/shadow/hwt601/imu/yaw_rate'
 BEFEHL_TOPIC = '/cmd_vel'
 NOTAUS_TOPIC = '/safety/estop'
-SCHEMA = 1
+SCHEMA = 2
+WERKZEUG = 'antriebsprobe_richtung 2'
 
 RATE_HZ = 20.0
 W_DREH = 0.20                 # RPP rotate_to_heading_angular_vel (nav2_params_real.yaml)
@@ -111,7 +120,6 @@ ACCEL = (0.12, 0.30)          # velocity_smoother max_accel (v, w)
 DECEL = (0.30, 0.60)          # velocity_smoother max_decel, Betrag (v, w)
 PAUSE_S = 3.0
 FENSTER_S = 1.5               # gemittelt wird über die letzten 1,5 s eines Abschnitts
-UEBERGANG_S = 1.0             # so lange nach einem Wechsel darf kein Halt liegen
 ANFAHR_MS = 100               # wie jede Raumfahrt (start_raumfahrt.sh)
 
 FOLGT = (0.8, 1.2)
@@ -119,9 +127,14 @@ ALTE_RICHTUNG_BIS = -0.5
 STEHT_UNTER = 0.2
 MIN_SOLL_RPM = 3.0            # darunter gilt ein Rad als ohne Sollwert
 NULL_RPM = 0.5                # base_hardware rundet: |rpm| < 0,5 ist 0 (Stopp)
-STEHEN_RPM = 2.0              # vor dem Start: Räder gelten als stehend
+STEHEN_RPM = 2.0              # vor dem Start: Räder gelten als stehend (Encoder)
 MIN_PROBEN = 5
+DECKUNG = 0.6                 # Anteil der bei 20 Hz erwarteten Proben im Fenster
+RAND_S = 0.2                  # erste/letzte Probe höchstens so weit vom Fensterrand
 BASIS_TOLERANZ = 0.15
+RICHTUNG_AB = 0.5             # „in der befohlenen Richtung“: mindestens die Hälfte des Sollwerts
+GLEITEND_S = 0.3              # Encoder-Drehzahl für zeit_bis_richtung über 0,3 s
+MAX_LUECKE_S = 0.2            # längste Sendelücke, nach der eine Phase noch zählt
 
 KREISEL_GRENZE = 0.05         # rad/s im Mittel: darüber dreht sich Amadeus wirklich
 KREISEL_FENSTER_S = 0.5
@@ -155,7 +168,6 @@ PHASEN = {
 PROGRAMM = ('H', 'W', 'U', 'F', 'R', 'A')
 OHNE_HALT = ('W', 'U', 'F')
 WIE_NAV2 = ('R', 'A')
-RICHTUNG_AB = 0.5             # „in der befohlenen Richtung“: mindestens die Hälfte des Sollwerts
 
 
 # --------------------------------------------------------------------------
@@ -219,15 +231,27 @@ def _ganz(wert):
     return wert & 0xFFFFFFFF
 
 
+def _wahr(wert):
+    return wert if isinstance(wert, bool) else None
+
+
 def probe_aus_zustand(daten, t):
     """Eine Probe aus /base_hardware/state_json (Zeit t seit Phasenbeginn)."""
     return {'t': round(float(t), 4),
             'soll': (_zahl(daten.get('motor_rpm_left')), _zahl(daten.get('motor_rpm_right'))),
-            'ist': (_zahl(daten.get('meas_motor_rpm_left')),
+            'reg': (_zahl(daten.get('meas_motor_rpm_left')),
                     _zahl(daten.get('meas_motor_rpm_right'))),
             'enc': (_ganz(daten.get('encoder_position_left_u32')),
                     _ganz(daten.get('encoder_position_right_u32'))),
-            'cmd': (_zahl(daten.get('cmd_v_mps')), _zahl(daten.get('cmd_w_radps')))}
+            'cmd': (_zahl(daten.get('cmd_v_mps')), _zahl(daten.get('cmd_w_radps'))),
+            'aus': _wahr(daten.get('timed_out')),
+            'ok': _wahr(daten.get('encoder_feedback_ok'))}
+
+
+def zaehler_aus_zustand(daten):
+    """Encoder-Zählwerte je Motorumdrehung aus state_json oder None."""
+    wert = _zahl((daten or {}).get('encoder_counts_per_motor_revolution'))
+    return wert if wert and wert > 0 else None
 
 
 def _mittel(werte):
@@ -258,11 +282,11 @@ def entfalten(werte):
     return aus
 
 
-def encoder_steigung(proben, von, bis, index):
+def encoder_steigung(proben, von, bis, index, mindestens_s=0.5):
     """Zählwerte je Sekunde (kleinste Quadrate) im Fenster oder None."""
     paare = [(p['t'], p['enc'][index]) for p in _im_fenster(proben, von, bis)
              if p['enc'][index] is not None]
-    if len(paare) < MIN_PROBEN or paare[-1][0] - paare[0][0] < 0.5:
+    if len(paare) < 3 or paare[-1][0] - paare[0][0] < mindestens_s:
         return None
     zeiten = [t for t, _ in paare]
     zaehler = entfalten([z for _, z in paare])
@@ -271,6 +295,21 @@ def encoder_steigung(proben, von, bis, index):
     if nenner <= 0.0:
         return None
     return sum((t - tm) * (z - zm) for t, z in zip(zeiten, zaehler)) / nenner
+
+
+def encoder_rpm(proben, von, bis, index, zaehler, mindestens_s=0.5):
+    """Motordrehzahl (U/min, Vorzeichen der Zählrichtung) aus der Encoderstellung."""
+    if not zaehler:
+        return None
+    steigung = encoder_steigung(proben, von, bis, index, mindestens_s)
+    return None if steigung is None else steigung * 60.0 / zaehler
+
+
+def abgedeckt(proben, von, bis):
+    """True, wenn Proben das Fenster abdecken (Anzahl und beide Ränder)."""
+    teil = _im_fenster(proben, von, bis)
+    return (len(teil) >= max(MIN_PROBEN, DECKUNG * (bis - von) * RATE_HZ)
+            and teil[0]['t'] <= von + RAND_S and teil[-1]['t'] >= bis - RAND_S)
 
 
 def einordnen(soll, ist, eichung=1.0):
@@ -295,114 +334,152 @@ def _vorzeichen(wert):
     return 0 if not wert else (1 if wert > 0 else -1)
 
 
-def fenster_werte(proben, von, bis, ziel):
+def fenster_werte(proben, von, bis, ziel, zaehler):
     """Kennwerte je Rad und Befehl an der Basis im Fenster [von, bis]."""
     werte = {'von_s': round(von, 2), 'bis_s': round(bis, 2),
-             'proben': len(_im_fenster(proben, von, bis)), 'raeder': {}}
+             'proben': len(_im_fenster(proben, von, bis)),
+             'abgedeckt': abgedeckt(proben, von, bis), 'raeder': {}}
     for i, rad in enumerate(RAD):
         werte['raeder'][rad] = {
             'soll_rpm': fenster_mittel(proben, von, bis, 'soll', i),
-            'ist_rpm': fenster_mittel(proben, von, bis, 'ist', i),
-            'encoder_je_s': encoder_steigung(proben, von, bis, i)}
+            'ist_rpm': encoder_rpm(proben, von, bis, i, zaehler),
+            'register_rpm': fenster_mittel(proben, von, bis, 'reg', i)}
     cmd_v = fenster_mittel(proben, von, bis, 'cmd', 0)
     cmd_w = fenster_mittel(proben, von, bis, 'cmd', 1)
     werte['befehl_an_der_basis'] = (cmd_v, cmd_w)
     groesse = max(abs(ziel[0]), abs(ziel[1]))
-    werte['gestoert'] = (cmd_v is None or cmd_w is None or groesse == 0.0
-                         or abs(cmd_v - ziel[0]) > BASIS_TOLERANZ * groesse
-                         or abs(cmd_w - ziel[1]) > BASIS_TOLERANZ * groesse)
+    werte['gestoert'] = bool(werte['abgedeckt'] and (
+        cmd_v is None or cmd_w is None or groesse == 0.0
+        or abs(cmd_v - ziel[0]) > BASIS_TOLERANZ * groesse
+        or abs(cmd_w - ziel[1]) > BASIS_TOLERANZ * groesse))
     return werte
 
 
 def eichen(kontrolle):
-    """Vorzeichen (Ist zu Soll) und Encoder-Zählwerte je U/min aus Phase H.
+    """Vorzeichen (Ist zu Soll) je Rad aus Phase H, für Encoder und Register.
 
-    Liefert {'eichung': {rad: ±1 oder None}, 'encoder_je_rpm': {rad: Zahl oder
-    None}, 'bestanden': bool, 'gruende': [...]}. Die Kontrolle ist bestanden,
-    wenn in beiden Drehabschnitten (vor und nach dem Halt) jedes Rad mit
-    demselben Vorzeichen und 0,8 bis 1,2 seines Sollwerts läuft und dazwischen
-    wirklich ein Halt lag (beide Sollwerte null)."""
-    gruende, eichung, je_rpm = [], {}, {}
+    Bestanden, wenn in beiden Drehabschnitten (vor und nach dem Halt) jedes Rad
+    laut Encoder mit demselben Vorzeichen und 0,8 bis 1,2 seines Sollwerts
+    läuft, beide Fenster abgedeckt sind und dazwischen wirklich ein Halt lag."""
+    gruende, eichung, register = [], {}, {}
+    if kontrolle.get('nicht_auswertbar'):
+        return {'eichung': {r: None for r in RAD}, 'register_eichung': {r: None for r in RAD},
+                'bestanden': False, 'gruende': [f"H {kontrolle['nicht_auswertbar']}"]}
     vor, nach = kontrolle['abschnitte'][0], kontrolle['abschnitte'][2]
+    if not (vor['abgedeckt'] and nach['abgedeckt']):
+        gruende.append('ein Drehabschnitt ist nicht von Proben abgedeckt')
     for rad in RAD:
         a, b = vor['raeder'][rad], nach['raeder'][rad]
+        zeichen = None
         if None in (a['soll_rpm'], a['ist_rpm'], b['soll_rpm'], b['ist_rpm']) \
                 or abs(a['soll_rpm']) < MIN_SOLL_RPM or abs(b['soll_rpm']) < MIN_SOLL_RPM:
-            eichung[rad], je_rpm[rad] = None, None
-            gruende.append(f'{rad}: keine Daten in einem Drehabschnitt')
-            continue
-        quote_a = a['ist_rpm'] / a['soll_rpm']
-        zeichen = _vorzeichen(quote_a)
-        quote_b = zeichen * b['ist_rpm'] / b['soll_rpm']
-        if not FOLGT[0] <= abs(quote_a) <= FOLGT[1]:
-            gruende.append(f'{rad}: vor dem Halt Ist/Soll {quote_a:+.2f}')
-            zeichen = None
-        elif not FOLGT[0] <= quote_b <= FOLGT[1]:
-            gruende.append(f'{rad}: nach dem Halt Ist/Soll {quote_b:+.2f} (geeicht)')
-            zeichen = None
+            gruende.append(f'{rad}: keine Encoderdaten in einem Drehabschnitt')
+        else:
+            quote_a = a['ist_rpm'] / a['soll_rpm']
+            quote_b = _vorzeichen(quote_a) * b['ist_rpm'] / b['soll_rpm']
+            if not FOLGT[0] <= abs(quote_a) <= FOLGT[1]:
+                gruende.append(f'{rad}: vor dem Halt Ist/Soll {quote_a:+.2f} (Encoder)')
+            elif not FOLGT[0] <= quote_b <= FOLGT[1]:
+                gruende.append(f'{rad}: nach dem Halt Ist/Soll {quote_b:+.2f} (Encoder, geeicht)')
+            else:
+                zeichen = _vorzeichen(quote_a)
         eichung[rad] = zeichen
-        steigung = a['encoder_je_s']
-        je_rpm[rad] = (steigung / a['ist_rpm']
-                       if steigung is not None and a['ist_rpm'] and abs(a['ist_rpm']) >= MIN_SOLL_RPM
-                       else None)
+        register[rad] = (_vorzeichen(a['register_rpm'] / a['soll_rpm'])
+                         if a['register_rpm'] and a['soll_rpm'] else None)
     if not kontrolle.get('halt_gesehen'):
         gruende.append('zwischen den Drehabschnitten lag kein Halt (beide Sollwerte null)')
-    return {'eichung': eichung, 'encoder_je_rpm': je_rpm, 'bestanden': not gruende,
+    return {'eichung': eichung, 'register_eichung': register, 'bestanden': not gruende,
             'gruende': gruende}
 
 
-def klassen_im_fenster(fenster, eichung, je_rpm):
-    """Klasse je Rad aus Register 0x000C und, wenn geeicht, aus dem Encoder."""
+def klassen_im_fenster(fenster, eichen_aus):
+    """Klasse je Rad aus dem Encoder; Register 0x000C nur zum Vergleich."""
     for rad in RAD:
         werte = fenster['raeder'][rad]
-        zeichen = eichung.get(rad) or 1
-        klasse, quote = einordnen(werte['soll_rpm'], werte['ist_rpm'], zeichen)
-        werte['klasse_register'], werte['ist_zu_soll'] = klasse, quote
-        faktor = je_rpm.get(rad)
-        if faktor and werte['encoder_je_s'] is not None:
-            ist_enc = werte['encoder_je_s'] / faktor
-            klasse_enc, quote_enc = einordnen(werte['soll_rpm'], ist_enc, zeichen)
-            werte['ist_rpm_encoder'] = round(ist_enc, 2)
-            werte['klasse_encoder'], werte['ist_zu_soll_encoder'] = klasse_enc, quote_enc
-            werte['klasse'] = klasse if klasse_enc == klasse else 'widerspruch'
-        else:
-            werte['klasse'] = klasse
+        if not fenster['abgedeckt']:
+            werte['klasse'], werte['ist_zu_soll'] = 'unvollstaendig', None
+            continue
+        zeichen = eichen_aus['eichung'].get(rad) or 1
+        werte['klasse'], werte['ist_zu_soll'] = einordnen(
+            werte['soll_rpm'], werte['ist_rpm'], zeichen)
+        klasse_reg, quote_reg = einordnen(werte['soll_rpm'], werte['register_rpm'],
+                                          eichen_aus['register_eichung'].get(rad) or 1)
+        werte['klasse_register'], werte['register_zu_soll'] = klasse_reg, quote_reg
+        werte['register_weicht_ab'] = klasse_reg != werte['klasse']
 
 
 def halt_zeiten(proben):
-    """Zeiten der Proben, in denen beide Sollwerte null sind (Stopp an der Basis)."""
+    """Zeiten der Proben, in denen die Basis anhielt oder anhalten musste: beide
+    Sollwerte null (Stopp), Watchdog (timed_out) oder Radsensoren nicht gesund."""
     return [p['t'] for p in proben
-            if None not in p['soll'] and all(abs(s) < NULL_RPM for s in p['soll'])]
+            if (None not in p['soll'] and all(abs(s) < NULL_RPM for s in p['soll']))
+            or p.get('aus') is True or p.get('ok') is False]
 
 
-def zeit_bis_richtung(proben, beginn, index, soll_ende, zeichen):
-    """Sekunden ab ``beginn``, bis das Rad mit mindestens RICHTUNG_AB des
-    Sollwerts am Ende in dessen Richtung läuft; None: nie."""
+def encoder_reihe(proben, index, zaehler, spanne=GLEITEND_S, schritt=0.05, von=None, bis=None):
+    """[(t, U/min)]: Encoder-Drehzahl über die letzten ``spanne`` Sekunden je ``schritt``."""
+    if not proben or not zaehler:
+        return []
+    von = proben[0]['t'] + spanne if von is None else von
+    bis = proben[-1]['t'] if bis is None else bis
+    reihe, t = [], von
+    while t <= bis + 1e-9:
+        reihe.append((round(t, 3), encoder_rpm(proben, t - spanne, t, index, zaehler,
+                                               mindestens_s=spanne * 0.6)))
+        t += schritt
+    return reihe
+
+
+def zeit_bis_richtung(proben, beginn, index, soll_ende, zeichen, zaehler):
+    """Sekunden ab ``beginn``, bis das Rad (Encoder über 0,3 s) mit mindestens
+    RICHTUNG_AB des Sollwerts am Ende in dessen Richtung läuft; None: nie."""
     if soll_ende is None or abs(soll_ende) < MIN_SOLL_RPM:
         return None
-    for p in proben:
-        ist = p['ist'][index]
-        if p['t'] >= beginn - 1e-9 and ist is not None \
-                and zeichen * ist * _vorzeichen(soll_ende) >= RICHTUNG_AB * abs(soll_ende):
-            return round(p['t'] - beginn, 2)
+    for t, rpm in encoder_reihe(proben, index, zaehler, von=beginn):
+        if rpm is not None and zeichen * rpm * _vorzeichen(soll_ende) >= RICHTUNG_AB * abs(soll_ende):
+            return round(t - beginn, 2)
     return None
 
 
-def auswerten_phase(kennung, proben, eichen_aus=None):
+VERLAUF_SCHRITT_S = 0.25
+VERLAUF_VOR_S, VERLAUF_NACH_S = 0.5, 3.0
+
+
+def verlauf(proben, beginn, index, zaehler, zeichen, nach_s=VERLAUF_NACH_S):
+    """Encoder-Drehzahl eines Rads (im Bezug des Sollwerts) je 0,25 s, von 0,5 s
+    vor bis ``nach_s`` nach dem Wechsel (None: zu wenige Proben im Schritt)."""
+    reihe = []
+    t = beginn - VERLAUF_VOR_S
+    while t < beginn + nach_s - 1e-9:
+        rpm = encoder_rpm(proben, t, t + VERLAUF_SCHRITT_S, index, zaehler,
+                          mindestens_s=VERLAUF_SCHRITT_S * 0.6)
+        reihe.append(None if rpm is None else round(zeichen * rpm))
+        t += VERLAUF_SCHRITT_S
+    return reihe
+
+
+def auswerten_phase(kennung, proben, zaehler, eichen_aus=None, abgebrochen=False,
+                    luecke_s=None):
     """Kennwerte einer Phase aus ihren Proben. ``eichen_aus``: Ergebnis von
     :func:`eichen` (für alle Phasen außer H); für H selbst None."""
     teile = abschnitte(kennung)
     phase = {'phase': kennung, 'beschreibung': PHASEN[kennung][0], 'proben': len(proben),
-             'abschnitte': [], 'gestoert': False}
+             'abschnitte': [], 'gestoert': False, 'groesste_sendeluecke_s': luecke_s}
+    if abgebrochen:
+        phase['nicht_auswertbar'] = 'abgebrochen'
+        return phase
     if len(proben) < MIN_PROBEN:
         phase['nicht_auswertbar'] = 'zu wenige Proben'
+        return phase
+    if not zaehler:
+        phase['nicht_auswertbar'] = 'Encoder-Zählwerte je Umdrehung unbekannt'
         return phase
     halte = halt_zeiten(proben)
     for von, bis, ziel, name, _ in teile:
         if ziel == HALT:
             phase['abschnitte'].append({'name': name, 'halt': True})
             continue
-        fenster = fenster_werte(proben, max(von, bis - FENSTER_S), bis, ziel)
+        fenster = fenster_werte(proben, max(von, bis - FENSTER_S), bis, ziel, zaehler)
         fenster['name'] = name
         phase['gestoert'] = phase['gestoert'] or fenster['gestoert']
         phase['abschnitte'].append(fenster)
@@ -410,14 +487,21 @@ def auswerten_phase(kennung, proben, eichen_aus=None):
         mitte = teile[1]
         phase['halt_gesehen'] = sum(1 for t in halte if mitte[0] <= t <= mitte[1]) >= MIN_PROBEN
         return phase
-    eichung = (eichen_aus or {}).get('eichung', {})
-    je_rpm = (eichen_aus or {}).get('encoder_je_rpm', {})
+    eichen_aus = eichen_aus or {'eichung': {}, 'register_eichung': {}}
     for fenster in phase['abschnitte']:
         if not fenster.get('halt'):
-            klassen_im_fenster(fenster, eichung, je_rpm)
+            klassen_im_fenster(fenster, eichen_aus)
     vorher, nachher = phase['abschnitte'][0], phase['abschnitte'][1]
-    beginn = teile[1][0]
-    phase['halt_im_uebergang'] = any(beginn <= t <= beginn + UEBERGANG_S for t in halte)
+    beginn, ende = teile[1][0], teile[1][1]
+    phase['halt_nach_dem_wechsel'] = any(beginn <= t <= ende for t in halte)
+    gruende = []
+    if phase['halt_nach_dem_wechsel']:
+        gruende.append('Halt nach dem Wechsel')
+    if luecke_s is not None and luecke_s > MAX_LUECKE_S:
+        gruende.append(f'Sendelücke {luecke_s:.2f} s')
+    if not nachher['abgedeckt']:
+        gruende.append('Fenster nach dem Wechsel nicht abgedeckt')
+    phase['zaehlt_nicht'] = gruende
     wechsel, fest = [], []
     for rad in RAD:
         a, b = vorher['raeder'][rad]['soll_rpm'], nachher['raeder'][rad]['soll_rpm']
@@ -425,100 +509,119 @@ def auswerten_phase(kennung, proben, eichen_aus=None):
             continue
         (wechsel if _vorzeichen(a) != _vorzeichen(b) else fest).append(rad)
     phase['wechselnde_raeder'] = {rad: nachher['raeder'][rad]['klasse'] for rad in wechsel}
-    phase['zeit_bis_richtung_s'] = {
-        rad: zeit_bis_richtung(proben, beginn, RAD.index(rad),
-                               nachher['raeder'][rad]['soll_rpm'], eichung.get(rad) or 1)
-        for rad in wechsel}
     phase['feste_raeder'] = {rad: nachher['raeder'][rad]['klasse'] for rad in fest}
     phase['vor_dem_wechsel'] = {rad: vorher['raeder'][rad]['klasse'] for rad in RAD}
-    nach_s = min(teile[1][1] - beginn, 2 * VERLAUF_NACH_S if kennung in WIE_NAV2 else VERLAUF_NACH_S)
-    phase['verlauf_ist_rpm'] = {rad: verlauf(proben, beginn, RAD.index(rad), nach_s)
-                                for rad in wechsel}
+    phase['zeit_bis_richtung_s'] = {
+        rad: zeit_bis_richtung(proben, beginn, RAD.index(rad),
+                               nachher['raeder'][rad]['soll_rpm'],
+                               eichen_aus['eichung'].get(rad) or 1, zaehler)
+        for rad in wechsel}
+    nach_s = min(ende - beginn, 2 * VERLAUF_NACH_S if kennung in WIE_NAV2 else VERLAUF_NACH_S)
+    phase['verlauf_ist_rpm'] = {
+        rad: verlauf(proben, beginn, RAD.index(rad), zaehler,
+                     eichen_aus['eichung'].get(rad) or 1, nach_s)
+        for rad in wechsel}
     return phase
+
+
+def _teilurteil(phasen, kennungen):
+    """Zählt die wechselnden Räder der Phasen ``kennungen`` aus."""
+    gezaehlt, nicht_gezaehlt, gestoert = [], [], []
+    for kennung in [k for k in kennungen if k in phasen]:
+        phase = phasen[kennung]
+        if phase.get('nicht_auswertbar') or 'wechselnde_raeder' not in phase:
+            nicht_gezaehlt.append(f"{kennung}: nicht auswertbar "
+                                  f"({phase.get('nicht_auswertbar', 'keine Daten')})")
+            continue
+        if phase.get('gestoert'):
+            gestoert.append(kennung)
+            continue
+        if phase['zaehlt_nicht']:
+            nicht_gezaehlt.append(f"{kennung}: {', '.join(phase['zaehlt_nicht'])}")
+            continue
+        for rad, klasse in phase['wechselnde_raeder'].items():
+            vorher = phase['vor_dem_wechsel'].get(rad)
+            if vorher != 'folgt':
+                nicht_gezaehlt.append(f'{kennung}/{rad}: vor dem Wechsel nicht gefolgt ({vorher})')
+                continue
+            gezaehlt.append((kennung, rad, klasse, phase['zeit_bis_richtung_s'].get(rad)))
+    return gezaehlt, nicht_gezaehlt, gestoert
+
+
+def _klassen_zu_urteil(klassen):
+    if klassen == {'folgt'}:
+        return 'widerlegt', None
+    if klassen <= {'alte_richtung', 'steht'}:
+        return 'bestaetigt', (next(iter(klassen)) if len(klassen) == 1 else 'gemischt')
+    return 'teilweise', None
 
 
 def urteil(phasen, eichen_aus):
     """Vorab festgelegtes Urteil (siehe Kopf)."""
-    ergebnis = {'richtungswechsel_im_lauf': 'nicht_auswertbar'}
-    if 'H' not in phasen or eichen_aus is None:
-        ergebnis['grund'] = 'Kontrolle H fehlt'
+    ergebnis = {'richtungswechsel_im_lauf': 'nicht_auswertbar', 'wie_nav2': 'nicht_auswertbar'}
+    h = phasen.get('H')
+    if h is None or eichen_aus is None or h.get('nicht_auswertbar'):
+        ergebnis['grund'] = ('Kontrolle H fehlt' if h is None else
+                             f"Kontrolle H nicht auswertbar ({h.get('nicht_auswertbar')})")
         return ergebnis
-    gestoert = [k for k, p in phasen.items() if p.get('gestoert')]
-    if gestoert:
-        ergebnis.update(richtungswechsel_im_lauf='gestoert', phasen=gestoert)
+    if h.get('gestoert'):
+        ergebnis.update(richtungswechsel_im_lauf='gestoert', wie_nav2='gestoert',
+                        grund='Kontrolle H: Befehl an der Basis weicht ab')
         return ergebnis
     if not eichen_aus['bestanden']:
         ergebnis.update(richtungswechsel_im_lauf='kontrolle_fehlgeschlagen',
-                        gruende=eichen_aus['gruende'])
+                        wie_nav2='kontrolle_fehlgeschlagen', gruende=eichen_aus['gruende'])
         return ergebnis
-    ohne_halt = [k for k in OHNE_HALT if k in phasen]
-    wechsel, nicht_gezaehlt, vorher_falsch = [], [], []
-    for kennung in ohne_halt:
-        phase = phasen[kennung]
-        if phase.get('nicht_auswertbar') or 'wechselnde_raeder' not in phase:
-            nicht_gezaehlt.append(f'{kennung}: nicht auswertbar')
-            continue
-        if phase['halt_im_uebergang']:
-            nicht_gezaehlt.append(f'{kennung}: Halt im Übergang')
-            continue
-        if any(k != 'folgt' for k in phase['vor_dem_wechsel'].values()):
-            vorher_falsch.append(kennung)
-        wechsel += [(kennung, rad, klasse) for rad, klasse in phase['wechselnde_raeder'].items()]
-    nav2 = []
-    for kennung in [k for k in WIE_NAV2 if k in phasen]:
-        phase = phasen[kennung]
-        if phase.get('nicht_auswertbar') or 'wechselnde_raeder' not in phase:
-            nicht_gezaehlt.append(f'{kennung}: nicht auswertbar')
-            continue
-        if phase['halt_im_uebergang']:
-            nicht_gezaehlt.append(f'{kennung}: Halt im Übergang')
-            continue
-        if any(k != 'folgt' for k in phase['vor_dem_wechsel'].values()):
-            vorher_falsch.append(kennung)
-        nav2 += [(kennung, rad, klasse, phase['zeit_bis_richtung_s'].get(rad))
-                 for rad, klasse in phase['wechselnde_raeder'].items()]
-    if nav2:
-        klassen_nav2 = {c for _, _, c, _ in nav2}
-        ergebnis['wie_nav2'] = (klassen_nav2.pop() if len(klassen_nav2) == 1 else 'gemischt')
-        ergebnis['wie_nav2_raeder'] = [
-            f'{k}/{r}: {c}, in Richtung nach ' + ('nie' if z is None else f'{z:.2f} s')
-            for k, r, c, z in nav2]
-    else:
-        ergebnis['wie_nav2'] = 'nicht_auswertbar'
-    ergebnis['nicht_gezaehlt'] = nicht_gezaehlt
-    ergebnis['vor_dem_wechsel_nicht_gefolgt'] = vorher_falsch
-    ergebnis['wechselnde_raeder'] = [f'{k}/{r}: {c}' for k, r, c in wechsel]
-    feste = [f'{k}/{r}: {c}' for k in ohne_halt if 'feste_raeder' in phasen[k]
-             for r, c in phasen[k]['feste_raeder'].items()]
+    wechsel, nicht_w, gestoert_w = _teilurteil(phasen, OHNE_HALT)
+    nav2, nicht_n, gestoert_n = _teilurteil(phasen, WIE_NAV2)
+    ergebnis['nicht_gezaehlt'] = nicht_w + nicht_n
+    ergebnis['gestoerte_phasen'] = gestoert_w + gestoert_n
+    ergebnis['wechselnde_raeder'] = [f'{k}/{r}: {c}' for k, r, c, _ in wechsel]
+    ergebnis['wie_nav2_raeder'] = [
+        f'{k}/{r}: {c}, in Richtung nach ' + ('nie' if z is None else f'{z:.2f} s')
+        for k, r, c, z in nav2]
+    feste = [f'{k}/{r}: {c}' for k in OHNE_HALT + WIE_NAV2
+             if k in phasen and k not in ergebnis['gestoerte_phasen']
+             and not phasen[k].get('nicht_auswertbar') and not phasen[k].get('zaehlt_nicht')
+             for r, c in phasen[k].get('feste_raeder', {}).items()]
     ergebnis['feste_raeder'] = feste
     ergebnis['feste_raeder_folgen'] = all(f.endswith(': folgt') for f in feste)
-    if not wechsel:
-        ergebnis['grund'] = 'keine auswertbare Phase ohne Halt'
-        return ergebnis
-    klassen = {c for _, _, c in wechsel}
-    if 'widerspruch' in klassen:
-        ergebnis['richtungswechsel_im_lauf'] = 'widerspruechlich'
-    elif klassen == {'folgt'}:
-        ergebnis['richtungswechsel_im_lauf'] = 'widerlegt'
-    elif klassen <= {'alte_richtung', 'steht'}:
-        ergebnis['richtungswechsel_im_lauf'] = 'bestaetigt'
-        ergebnis['form'] = klassen.pop() if len(klassen) == 1 else 'gemischt'
-    else:
-        ergebnis['richtungswechsel_im_lauf'] = 'teilweise'
+    ergebnis['register_weicht_ab'] = [
+        f"{k}/{fenster['name']}/{rad}: Register {werte.get('klasse_register')}, "
+        f"Encoder {werte['klasse']}"
+        for k, p in phasen.items() if k != 'H' and not p.get('nicht_auswertbar')
+        for fenster in p['abschnitte'] if not fenster.get('halt')
+        for rad, werte in fenster['raeder'].items() if werte.get('register_weicht_ab')]
+    if gestoert_w:
+        ergebnis['richtungswechsel_im_lauf'] = 'gestoert'
+    elif wechsel:
+        status, form = _klassen_zu_urteil({c for _, _, c, _ in wechsel})
+        ergebnis['richtungswechsel_im_lauf'] = status
+        if form:
+            ergebnis['form'] = form
+    if gestoert_n:
+        ergebnis['wie_nav2'] = 'gestoert'
+    elif nav2:
+        klassen = {c for _, _, c, _ in nav2}
+        ergebnis['wie_nav2'] = next(iter(klassen)) if len(klassen) == 1 else 'gemischt'
     return ergebnis
 
 
-def auswerten(proben_je_phase):
-    """Alle Phasen auswerten: H zuerst (Eichung), dann W, U, F."""
+def auswerten(proben_je_phase, zaehler, abgebrochen_in=None, luecken=None):
+    """Alle Phasen auswerten: H zuerst (Eichung), dann die übrigen."""
+    luecken = luecken or {}
     phasen, eichen_aus = {}, None
     if 'H' in proben_je_phase:
-        phasen['H'] = auswerten_phase('H', proben_je_phase['H'])
-        if not phasen['H'].get('nicht_auswertbar'):
-            eichen_aus = eichen(phasen['H'])
-            phasen['H']['eichung'] = eichen_aus
+        phasen['H'] = auswerten_phase('H', proben_je_phase['H'], zaehler,
+                                      abgebrochen=abgebrochen_in == 'H',
+                                      luecke_s=luecken.get('H'))
+        eichen_aus = eichen(phasen['H'])
+        phasen['H']['eichung'] = eichen_aus
     for kennung, proben in proben_je_phase.items():
         if kennung != 'H':
-            phasen[kennung] = auswerten_phase(kennung, proben, eichen_aus)
+            phasen[kennung] = auswerten_phase(kennung, proben, zaehler, eichen_aus,
+                                              abgebrochen=abgebrochen_in == kennung,
+                                              luecke_s=luecken.get(kennung))
     return phasen, urteil(phasen, eichen_aus)
 
 
@@ -526,32 +629,18 @@ def _rpm(wert):
     return '–' if wert is None else f'{wert:+.0f}'
 
 
-VERLAUF_SCHRITT_S = 0.25
-VERLAUF_VOR_S, VERLAUF_NACH_S = 0.5, 3.0
-
-
-def verlauf(proben, beginn, index, nach_s=VERLAUF_NACH_S):
-    """Ist-Drehzahl eines Rads als Mittel je 0,25 s, von 0,5 s vor bis
-    ``nach_s`` nach dem Wechsel (None: keine Probe im Schritt)."""
-    reihe = []
-    t = beginn - VERLAUF_VOR_S
-    while t < beginn + nach_s - 1e-9:
-        werte = [p['ist'][index] for p in proben
-                 if t - 1e-9 <= p['t'] < t + VERLAUF_SCHRITT_S - 1e-9
-                 and p['ist'][index] is not None]
-        reihe.append(None if not werte else round(_mittel(werte)))
-        t += VERLAUF_SCHRITT_S
-    return reihe
-
-
 def zeilen(phasen, gesamt):
     """Ausgabe für den Bericht: nur Zahlen und Klassen."""
     aus = []
     for kennung, phase in phasen.items():
-        aus.append(f"Phase {kennung} ({phase['beschreibung']}): {phase['proben']} Proben"
-                   + (', GESTÖRT (Befehl an der Basis weicht ab)' if phase.get('gestoert') else '')
-                   + (f", nicht auswertbar: {phase['nicht_auswertbar']}"
-                      if phase.get('nicht_auswertbar') else ''))
+        kopf = f"Phase {kennung} ({phase['beschreibung']}): {phase['proben']} Proben"
+        if phase.get('groesste_sendeluecke_s') is not None:
+            kopf += f", größte Sendelücke {phase['groesste_sendeluecke_s']:.2f} s"
+        if phase.get('gestoert'):
+            kopf += ', GESTÖRT (Befehl an der Basis weicht ab)'
+        if phase.get('nicht_auswertbar'):
+            kopf += f", nicht auswertbar: {phase['nicht_auswertbar']}"
+        aus.append(kopf)
         for fenster in phase['abschnitte']:
             if fenster.get('halt'):
                 if kennung == 'H':
@@ -561,41 +650,43 @@ def zeilen(phasen, gesamt):
             teile = []
             for rad in RAD:
                 w = fenster['raeder'][rad]
-                text = f"{rad} Soll {_rpm(w['soll_rpm'])} Ist {_rpm(w['ist_rpm'])} U/min"
+                text = (f"{rad} Soll {_rpm(w['soll_rpm'])} Ist {_rpm(w['ist_rpm'])} "
+                        f"(Register {_rpm(w['register_rpm'])}) U/min")
                 if 'klasse' in w:
                     text += f" -> {w['klasse']}"
                     if w.get('ist_zu_soll') is not None:
                         text += f" ({w['ist_zu_soll']:+.2f})"
-                    if 'klasse_encoder' in w:
-                        text += f", Encoder {w['klasse_encoder']}"
+                    if w.get('register_weicht_ab'):
+                        text += f", Register: {w['klasse_register']}"
                 teile.append(text)
-            aus.append(f"  {fenster['name']} ({fenster['von_s']:.1f}-{fenster['bis_s']:.1f} s): "
-                       + '; '.join(teile))
-        if 'halt_im_uebergang' in phase:
+            abdeckung = '' if fenster['abgedeckt'] else ' NICHT ABGEDECKT'
+            aus.append(f"  {fenster['name']} ({fenster['von_s']:.1f}-{fenster['bis_s']:.1f} s"
+                       f"{abdeckung}): " + '; '.join(teile))
+        if 'halt_nach_dem_wechsel' in phase:
             zeiten_text = ', '.join(
                 f"{rad} {'nie' if z is None else f'{z:.2f} s'}"
                 for rad, z in phase['zeit_bis_richtung_s'].items()) or '–'
-            aus.append(f"  Halt im Übergang: {'JA (Phase zählt nicht)' if phase['halt_im_uebergang'] else 'nein'};"
+            aus.append(f"  zählt nicht: {', '.join(phase['zaehlt_nicht']) or 'nein, zählt'};"
                        f" wechselnde Räder: {phase['wechselnde_raeder'] or 'keine'};"
                        f" feste Räder: {phase['feste_raeder'] or 'keine'};"
                        f" in befohlener Richtung nach: {zeiten_text}")
             for rad, reihe in phase.get('verlauf_ist_rpm', {}).items():
-                aus.append(f"  Verlauf {rad} (Ist U/min je {VERLAUF_SCHRITT_S:.2f} s, ab "
-                           f"{VERLAUF_VOR_S:.1f} s vor dem Wechsel): "
+                aus.append(f"  Verlauf {rad} (Ist Encoder U/min je {VERLAUF_SCHRITT_S:.2f} s, "
+                           f"ab {VERLAUF_VOR_S:.1f} s vor dem Wechsel): "
                            + ' '.join('–' if x is None else f'{x:+d}' for x in reihe))
         if kennung == 'H' and 'eichung' in phase:
             e = phase['eichung']
             aus.append(f"  Kontrolle {'bestanden' if e['bestanden'] else 'NICHT bestanden'}"
                        + (f": {'; '.join(e['gruende'])}" if e['gruende'] else '')
-                       + f"; Vorzeichen Ist zu Soll: {e['eichung']}")
+                       + f"; Vorzeichen Ist zu Soll (Encoder): {e['eichung']}"
+                       + f"; Register: {e['register_eichung']}")
     text = f"URTEIL Richtungswechsel im Lauf: {gesamt['richtungswechsel_im_lauf']}"
     if gesamt.get('form'):
         text += f" (Form: {gesamt['form']})"
     aus.append(text)
-    if 'wie_nav2' in gesamt:
-        aus.append(f"WIE NAV2 (Rampe des Glätters): {gesamt['wie_nav2']}")
+    aus.append(f"WIE NAV2 (Rampe des Glätters): {gesamt['wie_nav2']}")
     for schluessel in ('wechselnde_raeder', 'feste_raeder', 'wie_nav2_raeder', 'nicht_gezaehlt',
-                       'vor_dem_wechsel_nicht_gefolgt', 'gruende', 'grund', 'phasen'):
+                       'gestoerte_phasen', 'register_weicht_ab', 'gruende', 'grund'):
         if gesamt.get(schluessel):
             aus.append(f"  {schluessel}: {gesamt[schluessel]}")
     return aus
@@ -605,7 +696,7 @@ def zeilen(phasen, gesamt):
 # Ohne Roboter: dasselbe Programm gegen das Antriebsmodell der Simulation
 # --------------------------------------------------------------------------
 
-ZAEHLER_JE_U = 4000           # nur Modell: Encoder-Zählwerte je Motorumdrehung
+ZAEHLER_MODELL = 4000.0       # nur Modell: Encoder-Zählwerte je Motorumdrehung
 
 
 def _sim_modul():
@@ -616,12 +707,15 @@ def _sim_modul():
     return raumfahrt_sim
 
 
-def modell_proben(form, programm=PROGRAMM, register_rechts=-1, messung=(1, 1)):
+def modell_proben(form, programm=PROGRAMM, register_rechts=-1, encoder=(1, 1),
+                  register='tempo'):
     """Proben wie aus state_json, gerechnet mit ``Ess23Antrieb``.
 
-    ``register_rechts=-1`` bildet ``invert_right`` nach (Soll, Ist und Encoder
-    des rechten Rads im Bezug des Registers); ``messung`` dreht das Vorzeichen
-    der Ist-Drehzahl je Rad (nur Tests: die Eichung in H muss das auffangen)."""
+    ``register_rechts=-1`` bildet ``invert_right`` nach (Soll, Register und
+    Encoder des rechten Rads im Bezug des Registers); ``encoder`` dreht die
+    Zählrichtung je Rad (nur Tests: die Eichung in H muss das auffangen).
+    ``register``: was 0x000C zeigt – ``tempo`` (das wirkliche Tempo) oder
+    ``sollwert`` (der geschriebene Sollwert, wie in AP-06 R17 gesehen)."""
     sim = _sim_modul()
     antrieb = sim.Ess23Antrieb(anfahr_ms=ANFAHR_MS, richtungswechsel=form)
     dt, je_phase = 0.01, {}
@@ -629,24 +723,26 @@ def modell_proben(form, programm=PROGRAMM, register_rechts=-1, messung=(1, 1)):
     bezug = (1, register_rechts)
 
     def laufen(befehl, dauer, proben=None, t0=0.0):
-        ist = [antrieb.tempo[0], antrieb.tempo[1]]
+        reg = [antrieb.tempo[0], antrieb.tempo[1]]
         schritte = int(round(dauer / dt))
         for s in range(schritte):
             t = t0 + s * dt
             antrieb.schritt(befehl, dt)
             for i in range(2):
-                zaehler[i] += antrieb.tempo[i] * dt / 60.0 * ZAEHLER_JE_U
-            if s % 5 == 0:                       # Register 0x000C mit 20 Hz
-                ist = [antrieb.tempo[0], antrieb.tempo[1]]
+                zaehler[i] += antrieb.tempo[i] * dt / 60.0 * ZAEHLER_MODELL
+            if s % 5 == 0:                       # Radsensoren mit 20 Hz
+                reg = ([antrieb.tempo[0], antrieb.tempo[1]] if register == 'tempo'
+                       else list(antrieb.sollwert_rpm(befehl)))
+                enc = tuple(int(round(encoder[i] * bezug[i] * zaehler[i])) & 0xFFFFFFFF
+                            for i in range(2))
             if proben is not None and s % 2 == 0:   # state_json mit 50 Hz
                 soll = antrieb.sollwert_rpm(befehl)
                 proben.append({
                     't': round(t, 4),
                     'soll': tuple(float(bezug[i] * soll[i]) for i in range(2)),
-                    'ist': tuple(float(bezug[i] * messung[i] * ist[i]) for i in range(2)),
-                    'enc': tuple(int(round(bezug[i] * zaehler[i])) & 0xFFFFFFFF
-                                 for i in range(2)),
-                    'cmd': (float(befehl[0]), float(befehl[1]))})
+                    'reg': tuple(float(bezug[i] * reg[i]) for i in range(2)),
+                    'enc': enc, 'cmd': (float(befehl[0]), float(befehl[1])),
+                    'aus': False, 'ok': True})
 
     laufen((0.0, 0.0), PAUSE_S)
     for kennung in programm:
@@ -671,6 +767,9 @@ def zustand_gruende(daten):
         gruende.append('base_hardware ohne Antrieb (dry_run)')
     if daten.get('allow_rs485') is not True:
         gruende.append('base_hardware ohne RS485-Ausgabe (allow_rs485 aus)')
+    erholung = daten.get('encoder_timing_recovery')
+    if isinstance(erholung, dict) and erholung.get('fault_latched'):
+        gruende.append(f"Basis gesperrt bis Neustart ({erholung.get('fault_reason')})")
     if daten.get('rs485_ready') is not True:
         gruende.append('RS485 nicht bereit')
     if daten.get('encoder_feedback_ok') is not True:
@@ -679,12 +778,11 @@ def zustand_gruende(daten):
         gruende.append('Radsensoren: Konfigurationsfehler gesperrt')
     if daten.get('feedback_output_fault_latched'):
         gruende.append('Ausgabe der Radsensoren gesperrt')
-    for schluessel in ('meas_motor_rpm_left', 'meas_motor_rpm_right'):
-        if _zahl(daten.get(schluessel)) is None:
-            gruende.append(f'{schluessel} fehlt')
     for schluessel in ('encoder_position_left_u32', 'encoder_position_right_u32'):
         if _ganz(daten.get(schluessel)) is None:
             gruende.append(f'{schluessel} fehlt')
+    if zaehler_aus_zustand(daten) is None:
+        gruende.append('encoder_counts_per_motor_revolution fehlt')
     return gruende
 
 
@@ -706,6 +804,15 @@ def _parameterwert(wert):
 
 
 def ros_lauf(args, programm, nur_vorpruefung=False):
+    """Vorprüfung und (ohne ``nur_vorpruefung``) das Programm am Roboter.
+
+    Liefert immer ein Ergebnis (auch nach Signal oder Fehler); Nullbefehle nur,
+    wenn das Programm begonnen hat."""
+    stopp = {'grund': None}
+
+    def anfrage(signum, _frame):
+        stopp['grund'] = stopp['grund'] or f'Signal {signum}'
+
     import rclpy
     from geometry_msgs.msg import Twist
     from rcl_interfaces.srv import GetParameters
@@ -713,11 +820,19 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
     from sensor_msgs.msg import Imu
     from std_msgs.msg import Bool, String
 
-    rclpy.init()
+    # Eigene Signalbehandlung: rclpy darf den Kontext bei SIGINT nicht beenden,
+    # sonst schlägt das Senden der Nullbefehle fehl (Gegenprüfung K-6h).
+    try:
+        from rclpy.signals import SignalHandlerOptions
+        rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    except (ImportError, TypeError):
+        rclpy.init()
+    signal.signal(signal.SIGINT, anfrage)
+    signal.signal(signal.SIGTERM, anfrage)
     node = rclpy.create_node(KNOTEN, start_parameter_services=False)
     z = {'daten': None, 'zeit': None, 'proben': None, 'beginn': None, 'kreisel': deque(),
          'kreisel_zeit': None, 'notaus': None, 'empfangen': 0, 'gesendet': 0,
-         'json_fehler': 0}
+         'json_fehler': 0, 'gestartet': False, 'stand': None}
 
     def on_zustand(msg):
         jetzt = time.monotonic()
@@ -729,6 +844,8 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
         z['daten'], z['zeit'] = daten, jetzt
         if z['proben'] is not None:
             z['proben'].append(probe_aus_zustand(daten, jetzt - z['beginn']))
+        if z['stand'] is not None:
+            z['stand'].append(probe_aus_zustand(daten, jetzt))
 
     def on_kreisel(msg):
         jetzt = time.monotonic()
@@ -770,6 +887,8 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
 
     def stoerung():
         jetzt = time.monotonic()
+        if stopp['grund']:
+            return stopp['grund']
         if z['notaus'] is True:
             return 'NOT-AUS gemeldet'
         if z['zeit'] is None or jetzt - z['zeit'] > ZUSTAND_MAX_ALTER_S:
@@ -796,36 +915,40 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
         # Je Name eine Anfrage: Ein unbekannter Name leert sonst die ganze Antwort.
         for name in ('accel_ms', 'decel_ms', 'invert_left', 'invert_right', 'gear_ratio',
                      'wheel_separation_m', 'wheel_radius_m', 'modbus_write_period_s'):
-            anfrage = GetParameters.Request()
-            anfrage.names = [name]
-            zukunft = client.call_async(anfrage)
+            anfrage_p = GetParameters.Request()
+            anfrage_p.names = [name]
+            zukunft = client.call_async(anfrage_p)
             rclpy.spin_until_future_complete(node, zukunft, timeout_sec=3.0)
             antwort = zukunft.result() if zukunft.done() else None
             werte[name] = (_parameterwert(antwort.values[0])
                            if antwort is not None and len(antwort.values) == 1 else None)
         return werte
 
-    ergebnis = {'schema': SCHEMA, 'werkzeug': 'antriebsprobe_richtung 1', 'freigabe': FREIGABE,
-                'aufgebockt_bestaetigt': bool(args.aufgebockt), 'zeit': time.strftime('%Y-%m-%dT%H:%M:%S'),
-                'programm': list(programm), 'vorpruefung': [], 'abbruch': None,
-                'proben': {}}
+    ergebnis = {'schema': SCHEMA, 'werkzeug': WERKZEUG, 'freigabe': FREIGABE,
+                'aufgebockt_bestaetigt': bool(args.aufgebockt),
+                'zeit': time.strftime('%Y-%m-%dT%H:%M:%S'), 'programm': list(programm),
+                'vorpruefung': [], 'abbruch': None, 'abgebrochen_in': None,
+                'proben': {}, 'sendeluecken_s': {}, 'zaehler_je_umdrehung': None}
     try:
         frist = time.monotonic() + WARTEN_S
-        while time.monotonic() < frist and (z['daten'] is None or z['kreisel_zeit'] is None):
+        while (time.monotonic() < frist and not stopp['grund']
+               and (z['daten'] is None or z['kreisel_zeit'] is None)):
             rclpy.spin_once(node, timeout_sec=0.1)
         gruende = []
-        werte = parameter()
+        werte = parameter() if not stopp['grund'] else None
         ergebnis['parameter_basis'] = werte
         if werte is None:
             gruende.append(f'Parameter von {BASIS} nicht lesbar (läuft base_hardware?)')
         elif werte.get('accel_ms') != ANFAHR_MS:
             gruende.append(f"Anfahrzeit {werte.get('accel_ms')} ms statt {ANFAHR_MS} ms "
                            '(hwt601_accel_ms:=100 fehlt)')
-        # Lauschen: auf /cmd_vel darf niemand außer dem Werkzeug senden.
-        z['empfangen'] = 0
+        # Lauschen: auf /cmd_vel darf niemand außer dem Werkzeug senden; dabei
+        # stehen die Räder laut Encoder still.
+        z['empfangen'], z['stand'] = 0, []
         frist = time.monotonic() + LAUSCHEN_S
-        while time.monotonic() < frist:
+        while time.monotonic() < frist and not stopp['grund']:
             rclpy.spin_once(node, timeout_sec=0.05)
+        stand, z['stand'] = z['stand'], None
         ergebnis['vor_dem_start_fremde_nachrichten'] = z['empfangen']
         if z['empfangen']:
             gruende.append(f"auf {BEFEHL_TOPIC} sendet schon jemand ({z['empfangen']} "
@@ -842,14 +965,25 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
             gruende.append(f'fremde Sender auf {BEFEHL_TOPIC}: '
                            f'{fremde_teilnehmer(sender, {KNOTEN})}')
         jetzt = time.monotonic()
+        zaehler = zaehler_aus_zustand(z['daten'])
+        ergebnis['zaehler_je_umdrehung'] = zaehler
         if z['zeit'] is None or jetzt - z['zeit'] > ZUSTAND_MAX_ALTER_S:
             gruende.append('Zustand von base_hardware fehlt oder ist veraltet')
         else:
             gruende += zustand_gruende(z['daten'])
-            for rad, schluessel in zip(RAD, ('meas_motor_rpm_left', 'meas_motor_rpm_right')):
-                wert = _zahl(z['daten'].get(schluessel))
-                if wert is not None and abs(wert) > STEHEN_RPM:
-                    gruende.append(f'Rad {rad} dreht schon ({wert:+.1f} U/min)')
+            raeder = {}
+            for i, rad in enumerate(RAD):
+                rpm = encoder_rpm(stand, stand[0]['t'], stand[-1]['t'], i, zaehler) \
+                    if stand else None
+                register = _zahl(z['daten'].get(('meas_motor_rpm_left',
+                                                 'meas_motor_rpm_right')[i]))
+                raeder[rad] = {'encoder_rpm': None if rpm is None else round(rpm, 2),
+                               'register_rpm': register}
+                if rpm is None:
+                    gruende.append(f'Rad {rad}: Stillstand nicht messbar (Encoder)')
+                elif abs(rpm) > STEHEN_RPM:
+                    gruende.append(f'Rad {rad} dreht schon ({rpm:+.1f} U/min, Encoder)')
+            ergebnis['raeder_im_stand'] = raeder
         if z['kreisel_zeit'] is None or jetzt - z['kreisel_zeit'] > KREISEL_MAX_ALTER_S:
             gruende.append(f'Kreisel fehlt oder ist veraltet ({KREISEL_TOPIC})')
         else:
@@ -858,6 +992,8 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
                 gruende.append(f'Kreisel meldet Drehung im Stand ({mittel:+.3f} rad/s)')
         if z['notaus'] is True:
             gruende.append('NOT-AUS gemeldet')
+        if stopp['grund']:
+            gruende.append(f"{stopp['grund']} vor dem Start")
         ergebnis['vorpruefung'] = gruende
         if gruende:
             ergebnis['abbruch'] = 'vor dem Start: ' + '; '.join(gruende)
@@ -865,13 +1001,15 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
             print('Vorprüfung frei (nur Vorprüfung: kein Befehl gesendet).', flush=True)
         else:
             print('Vorprüfung frei; Probe beginnt.', flush=True)
+            z['gestartet'] = True
             halt(1.0)
             for kennung in programm:
                 print(f'Phase {kennung}: {PHASEN[kennung][0]}', flush=True)
                 befehle = sollfolge(kennung)
                 dauer = len(befehle) / RATE_HZ
                 z['proben'], z['beginn'] = [], time.monotonic()
-                grund = None
+                ergebnis['proben'][kennung] = z['proben']
+                grund, letzte, luecke = None, None, 0.0
                 while True:
                     t = time.monotonic() - z['beginn']
                     if t >= dauer:
@@ -881,18 +1019,30 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
                         break
                     k = min(int(t * RATE_HZ), len(befehle) - 1)
                     sende(befehle[k][1], befehle[k][2])
+                    jetzt = time.monotonic()
+                    if letzte is not None:
+                        luecke = max(luecke, jetzt - letzte)
+                    letzte = jetzt
                     takt()
-                ergebnis['proben'][kennung] = z['proben']
                 z['proben'] = None
-                halt(1.0 if grund else PAUSE_S)
+                ergebnis['sendeluecken_s'][kennung] = round(luecke, 3)
                 if grund:
                     ergebnis['abbruch'] = f'Phase {kennung}: {grund}'
+                    ergebnis['abgebrochen_in'] = kennung
+                    halt(1.0)
                     break
-    except KeyboardInterrupt:
-        ergebnis['abbruch'] = 'Strg-C'
+                halt(PAUSE_S)
+                if stopp['grund']:
+                    ergebnis['abbruch'] = f"nach Phase {kennung}: {stopp['grund']}"
+                    break
+    except Exception as fehler:  # noqa: BLE001 - erst Nullbefehle, dann melden
+        ergebnis['abbruch'] = f'Fehler: {type(fehler).__name__}: {fehler}'
+        if z['proben'] is not None:
+            ergebnis['abgebrochen_in'] = next(
+                (k for k, v in ergebnis['proben'].items() if v is z['proben']), None)
     finally:
         try:
-            if not nur_vorpruefung:
+            if z['gestartet']:
                 halt(1.0)
         finally:
             ergebnis['fremde_nachrichten'] = max(0, z['empfangen'] - z['gesendet'])
@@ -919,10 +1069,11 @@ def _schreiben(pfad, ergebnis):
 
 
 def _auswerten_und_zeigen(ergebnis):
-    proben = {k: [dict(p, soll=tuple(p['soll']), ist=tuple(p['ist']), enc=tuple(p['enc']),
+    proben = {k: [dict(p, soll=tuple(p['soll']), reg=tuple(p['reg']), enc=tuple(p['enc']),
                        cmd=tuple(p['cmd'])) for p in v]
               for k, v in (ergebnis.get('proben') or {}).items()}
-    phasen, gesamt = auswerten(proben)
+    phasen, gesamt = auswerten(proben, ergebnis.get('zaehler_je_umdrehung'),
+                               ergebnis.get('abgebrochen_in'), ergebnis.get('sendeluecken_s'))
     ergebnis['phasen'], ergebnis['urteil'] = phasen, gesamt
     if ergebnis.get('abbruch'):
         print(f"ABBRUCH: {ergebnis['abbruch']}")
@@ -938,7 +1089,7 @@ def main(argv=None):
                         help='Amadeus steht aufgebockt, beide Räder hängen frei')
     parser.add_argument('--json', help='Ergebnis mit Proben (lokal, nicht ins Repo)')
     parser.add_argument('--phasen', default=','.join(PROGRAMM),
-                        help='Auswahl und Reihenfolge, beginnt immer mit H (Vorgabe: H,W,U,F)')
+                        help='Auswahl und Reihenfolge, beginnt immer mit H (Vorgabe: H,W,U,F,R,A)')
     parser.add_argument('--modell', choices=('frei', 'betrag', 'null'),
                         help='ohne Roboter: gegen das Antriebsmodell der Simulation')
     parser.add_argument('--neu-auswerten', metavar='DATEI',
@@ -957,8 +1108,9 @@ def main(argv=None):
         _auswerten_und_zeigen(ergebnis)
         return 0
     if args.modell:
-        ergebnis = {'schema': SCHEMA, 'werkzeug': 'antriebsprobe_richtung 1',
-                    'modell': args.modell, 'programm': list(programm), 'abbruch': None,
+        ergebnis = {'schema': SCHEMA, 'werkzeug': WERKZEUG, 'modell': args.modell,
+                    'programm': list(programm), 'abbruch': None, 'abgebrochen_in': None,
+                    'zaehler_je_umdrehung': ZAEHLER_MODELL,
                     'proben': modell_proben(args.modell, programm)}
         print(f'Modell (ohne Roboter): richtungswechsel={args.modell}')
         _auswerten_und_zeigen(ergebnis)
@@ -971,6 +1123,7 @@ def main(argv=None):
         print(f"Parameter der Basis: {ergebnis.get('parameter_basis')}")
         print(f"Auf {BEFEHL_TOPIC}: Empfänger {ergebnis.get('befehl_hoerer')}, "
               f"Sender {ergebnis.get('befehl_sender')}")
+        print(f"Räder im Stand: {ergebnis.get('raeder_im_stand')}")
         return 0 if not ergebnis['vorpruefung'] else 1
     if args.freigabe != FREIGABE or not args.aufgebockt:
         print(f'Keine Bewegung: --freigabe {FREIGABE} und --aufgebockt sind beide nötig.',
@@ -981,9 +1134,13 @@ def main(argv=None):
               file=sys.stderr)
         return 2
     ergebnis = ros_lauf(args, programm)
-    gesamt = _auswerten_und_zeigen(ergebnis)
-    _schreiben(args.json, ergebnis)
-    return 0 if ergebnis['abbruch'] is None and gesamt else 1
+    try:
+        _auswerten_und_zeigen(ergebnis)
+    except Exception as fehler:  # noqa: BLE001 - die Proben werden trotzdem gespeichert
+        print(f'Auswertung fehlgeschlagen: {type(fehler).__name__}: {fehler}')
+    finally:
+        _schreiben(args.json, ergebnis)
+    return 0 if ergebnis['abbruch'] is None else 1
 
 
 if __name__ == '__main__':

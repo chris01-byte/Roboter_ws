@@ -12,12 +12,21 @@ Nachtrag 11.12.2026.
   - W, U, F: Wechsel ohne Halt als Sprung;
   - R, A: derselbe Wechsel mit der Rampe wie unter Nav2.
 
-  Je Rad liest es Soll, Ist (0x000C) und Encoder; das Urteil ist vorab
-  festgelegt. Bricht ab, wenn der Kreisel Drehung misst (nicht aufgebockt).
-- **Geprüft (Cloud):** Tests 24/5 ohne ROS, 5/5 über ROS gegen eine
+  Je Rad liest es Soll und Ist aus der Encoderstellung; Register 0x000C
+  läuft nur zur Kontrolle mit (es zeigte in AP-06 den Sollwert statt der
+  Bewegung). Das Urteil ist vorab festgelegt. Bricht ab, wenn der Kreisel
+  Drehung misst (nicht aufgebockt).
+- **Gegengeprüft** (drei Durchgänge mit je einer Nachprüfung, 13 Befunde,
+  alle eingearbeitet): Ist aus dem Encoder statt aus 0x000C; eigene
+  Signalbehandlung (sonst keine Nullbefehle bei Strg-C); abgebrochene
+  Phasen, Halte und Sendelücken nach dem Wechsel zählen nicht; ohne freie
+  Vorprüfung kein einziger Befehl; im Auftrag Sperre vor dem Start,
+  Neustartweg bei gedrücktem Not-Halt, mehr Gründe für X.
+- **Geprüft (Cloud):** Tests 31/6 ohne ROS, 6/6 über ROS gegen eine
   nachgebildete Basis. Gegen das Antriebsmodell der Simulation erkennt das
   Werkzeug alle drei Fälle: Richtung folgt („widerlegt“), alte Richtung
-  läuft weiter, Rad bleibt stehen (beide „bestaetigt“).
+  läuft weiter, Rad bleibt stehen (beide „bestaetigt“). Das gilt auch, wenn
+  0x000C den Sollwert zeigt.
 - **Erkenntnis aus dem Modell:** Mit der Rampe des Glätters läuft ein Rad
   auch bei richtigem Wechsel erst nach 1,7–2,4 s wieder mit mindestens dem
   halben Sollwert in die befohlene Richtung. Deshalb klären Sprünge den

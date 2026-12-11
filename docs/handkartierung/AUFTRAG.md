@@ -29,7 +29,9 @@ getrennt (Motorsteuerung, eigener Test).
   Befehle mit 20 Hz (das ist der Eingang von `base_hardware`; es läuft kein
   Kollisionsmonitor, kein Fahrtor, kein Nav2). Es liest je Rad Soll- und
   Ist-Drehzahl aus `/base_hardware/state_json`: Soll aus dem Befehl, Ist aus
-  Register 0x000C und zur Kontrolle aus der Encoderstellung. Ohne
+  der **Encoderstellung** (sie maß auch in K-6g die wirkliche Bewegung).
+  Register 0x000C läuft nur zur Kontrolle mit, weil es in AP-06 lange den
+  Sollwert zeigte, während die Räder kaum liefen. Ohne
   `--freigabe K-6h --aufgebockt` sendet es nichts. Programm, etwa 75 s je
   Durchgang; dazwischen jeweils 3 s Halt:
   - H, Kontrolle mit Halt: links drehen, Halt, rechts drehen.
@@ -43,15 +45,18 @@ getrennt (Motorsteuerung, eigener Test).
 - Vor dem ersten Befehl prüft das Werkzeug:
   - `base_hardware` läuft mit Antrieb, RS485 bereit, Radsensoren gesund,
     Anfahrzeit 100 ms;
-  - beide Räder stehen;
+  - beide Räder stehen (Encoder über 2 s);
+  - die Basis ist nicht „gesperrt bis Neustart“;
   - der Kreisel ist frisch und ruhig;
   - auf `/cmd_vel` hört nur `base_hardware`, und niemand sendet dort
     (2 s gelauscht).
 
-  Es bricht mit Nullbefehlen ab, wenn der Kreisel eine Drehung von Amadeus
-  misst (dann steht er nicht frei), wenn Zustand oder Kreisel veralten, die
-  Radsensoren ausfallen, ein fremder Sender auftaucht oder bei Strg-C.
-  `--nur-vorpruefung` macht nur diese Prüfungen und sendet nichts.
+  Ist die Vorprüfung nicht frei, sendet es gar nichts. Es bricht mit
+  Nullbefehlen ab, wenn der Kreisel eine Drehung von Amadeus misst (dann
+  steht er nicht frei), wenn Zustand oder Kreisel veralten, die Radsensoren
+  ausfallen, ein fremder Sender auftaucht, und bei SIGINT oder SIGTERM
+  (Strg-C, `timeout`). Auch dann speichert es die Proben.
+  `--nur-vorpruefung` macht nur die Prüfungen und sendet nichts.
 - Das Urteil ist vorab festgelegt (Kopf des Werkzeugs):
   - `richtungswechsel_im_lauf` (aus W, U, F): `bestaetigt` (Form
     `alte_richtung`: das Rad läuft in der alten Richtung weiter; Form
@@ -59,18 +64,25 @@ getrennt (Motorsteuerung, eigener Test).
     `kontrolle_fehlgeschlagen`, `widerspruechlich`, `gestoert` oder
     `nicht_auswertbar`;
   - dazu `WIE NAV2` aus R und A, und je Rad, nach wie vielen Sekunden es
-    wieder in die befohlene Richtung läuft.
+    wieder in die befohlene Richtung läuft;
+  - eine Phase zählt nicht, wenn die Basis nach dem Wechsel anhielt, das
+    Werkzeug länger als 0,2 s nicht sendete oder sie abgebrochen wurde; ein
+    Rad zählt nur, wenn es vor dem Wechsel folgte.
 - In der Cloud gegen das Antriebsmodell der Simulation und über ROS gegen
   eine nachgebildete Basis geprüft: Die drei Formen (Richtung folgt / alte
-  Richtung / bleibt stehen) werden richtig erkannt. Steht Amadeus am Boden,
-  bricht das Werkzeug in Phase H nach etwa 1 s ab. Mit 2000 ms Anfahrzeit
-  sendet es nichts.
+  Richtung / bleibt stehen) werden richtig erkannt, auch wenn 0x000C den
+  Sollwert statt der Bewegung zeigt. Steht Amadeus am Boden, bricht das
+  Werkzeug in Phase H nach etwa 1 s ab. Mit 2000 ms Anfahrzeit sendet es
+  nichts. Ein SIGINT mitten in einer Phase endet mit Nullbefehlen und
+  gespeicherten Proben.
 
 **Wie Amadeus anhält:** Der **Funk-Not-Halt** und der **Not-Halt am
 Roboter** nehmen dem Antrieb den Strom; dann bricht das Werkzeug von selbst
-ab. Strg-C oder das Ende des Werkzeugs senden Nullbefehle. Kommt 0,25 s lang
-kein Befehl, hält `base_hardware` von selbst an. Der NOT-AUS der App wirkt
-hier nicht: Es läuft kein App-Betrieb.
+ab. SIGINT (Strg-C, `timeout`) oder das Ende des Werkzeugs senden
+Nullbefehle. Kommt 0,25 s lang kein Befehl, hält `base_hardware` von selbst
+an. Der NOT-AUS der App wirkt hier nicht: Es läuft kein App-Betrieb.
+**Während eines Durchgangs (etwa 75 s) kann der Agent nicht eingreifen**;
+dann hält nur Christopher mit dem Funk-Not-Halt.
 
 **Fragen dieses Auftrags** (beantwortet das Werkzeug, nicht der Agent durch
 Deuten):
@@ -107,15 +119,16 @@ Deuten):
   anderer Agent oder eine fremde Datei im eigenen Prüfordner auf: nichts
   beenden, nichts starten, Christopher fragen, die Antwort in den Bericht.
 - **Nachrichten an Christopher** nur diese, im Wortlaut: A, B1, B2, D, E,
-  F (unten) und die Abbruch-Nachricht X, und Rückfragen in den Fällen
+  F, N (unten) und die Abbruch-Nachricht X, und Rückfragen in den Fällen
   dieser Regeln. **Nach A, B1, B2 und D auf seine Antwort warten**; nach E,
-  F und X nicht. Seine Antworten wörtlich in den Bericht.
+  F, N und X nicht. Seine Antworten wörtlich in den Bericht.
 - **Abbruch-Nachricht X** (danach sofort, ohne auf Antwort zu warten,
   Schritt 7): „Bitte sofort den Funk-Not-Halt oder den Not-Halt am Roboter
-  drücken.“ – wenn das Werkzeug „Kreisel misst Drehung“ meldet, wenn eine
-  Prüfung nach einem Durchgang zeigt, dass ein Rad noch dreht, oder wenn
-  Christopher meldet, dass Amadeus wackelt, rutscht oder ein Rad den Boden
-  berührt.
+  drücken.“ – wenn eine Ausgabe des Werkzeugs (auch „vor dem Start“ oder
+  eine Nachprüfung) eines dieser Wörter enthält: „Kreisel“, „dreht schon“,
+  „fremder Sender“, „fremde Sender“, „fremde Empfänger“, „sendet schon
+  jemand“; oder wenn Christopher meldet, dass Amadeus wackelt, rutscht, ein
+  Rad den Boden berührt oder etwas an ein Rad kommt.
 - **Schreibt Christopher „Stopp“** (er hat einen Halt gedrückt): keine
   Nachricht, kein weiterer Durchgang, sofort Schritt 7.
 - Ein Durchgang, der mit „ABBRUCH“ endet, wird **nicht wiederholt**; dann
@@ -127,11 +140,13 @@ Deuten):
 date -Iseconds
 cd ~/roboter_worktrees/selbstheilung-v2
 python3 tools/kartierung/roboterknoten.py; echo "exit=$?"
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft; echo "laeuft=$?"
 ls -d ~/.local/share/amadeus/releases/k6e-20261210_2326 ~/roboter_worktrees/k6e.env
 source ~/roboter_worktrees/k6e.env; ls -d "$SH_PR/k6h" 2>/dev/null && echo "K6H GIBT ES SCHON"
 ```
 
-Läuft ein Robotik-Stack: nichts beenden, berichten, Ende. Fehlt das Release
+Meldet eine der beiden Prüfungen etwas (Rückgabe nicht 0): nichts beenden,
+berichten, Ende. Fehlt das Release
 oder `k6e.env`, oder gibt es `$SH_PR/k6h` schon: berichten, Christopher
 fragen, ohne seine Antwort nichts starten.
 
@@ -162,11 +177,12 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=228 ROS_LOCALHOST_ONLY=1 ANTRIEBSPROBE_ROS_T
   2>&1 | tail -5 | tee "$SH_PR/k6h/tests_ros.txt"
 ```
 
-Erwartet: keine Fehlschläge. Der erste Aufruf: in der Cloud 24 bestanden und
-5 übersprungen; fehlt am Jetson `scipy`, werden zusätzlich die vier Tests
-mit dem Antriebsmodell übersprungen – das ist in Ordnung. Der zweite Aufruf:
-5 bestanden. Er startet das Werkzeug gegen eine nachgebildete Basis in einer
-eigenen Domäne (228, nur lokal, kein Gerät) und dauert etwa 3 Minuten.
+Erwartet: keine Fehlschläge. Der erste Aufruf: in der Cloud 31 bestanden und
+6 übersprungen (die ROS-Tests); fehlt am Jetson `scipy`, werden zusätzlich
+die sieben Tests mit dem Antriebsmodell übersprungen (24 bestanden, 13
+übersprungen) – das ist in Ordnung. Der zweite Aufruf: 6 bestanden. Er
+startet das Werkzeug gegen eine nachgebildete Basis in einer eigenen Domäne
+(228, nur lokal, kein Gerät) und dauert etwa 3 Minuten.
 Schlägt etwas fehl: Ausgabe ganz in den Bericht, nichts starten, Ende.
 
 ## Schritt 3 – Vorbereitung und Freigabe (Nachricht A)
@@ -194,9 +210,12 @@ Bitte:
    beim Wechsel. Geplant sind zwei Durchgänge.
 6. Bitte nur diesen einen Agenten am Jetson laufen lassen.
 
-**Wackelt Amadeus auf dem Bock, rutscht er oder berührt ein Rad den
-Boden: sofort Funk-Not-Halt bzw. Not-Halt am Roboter, dann mir ‚Stopp‘
-schreiben.** Der NOT-AUS der App wirkt heute nicht (kein App-Betrieb).
+**Bei jedem Problem an den Rädern – Amadeus wackelt oder rutscht, ein Rad
+berührt den Boden, ein Kabel oder Stoff kommt an ein Rad, ein komisches
+Geräusch: sofort Funk-Not-Halt bzw. Not-Halt am Roboter, erst dann mir
+‚Stopp‘ schreiben.** Während eines Durchgangs (etwa 75 Sekunden) lese ich
+deine Nachrichten erst danach. Der NOT-AUS der App wirkt heute nicht (kein
+App-Betrieb).
 Wenn du die Probe so freigibst, schreib bitte **‚Probe freigegeben‘** und
 **‚bereit‘**, sobald Amadeus aufgebockt ist und du an deinem Platz stehst.“
 
@@ -209,33 +228,44 @@ erst, wenn Christopher „Probe freigegeben“ **und** „bereit“ geschrieben 
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
-python3 tools/kartierung/roboterknoten.py; echo "exit=$?"
-nohup env --default-signal=INT ros2 launch robot_bringup raumfahrt_basis.launch.py \
-  antrieb:=true stillstand_bestaetigt:=true hwt601_accel_ms:=100 > "$D/basis.log" 2>&1 < /dev/null &
-echo $! > "$D/basis.pid"; echo "PID $(cat "$D/basis.pid")"; sleep 50
-grep -E "Anfahrverhalten bestaetigt|Raumfahrt-Basis MIT Antrieb" "$D/basis.log" | sed -E "s|$HOME|~|g" | cut -c1-200
-grep -E "\[ERROR\]|Traceback" "$D/basis.log" | sed -E "s|$HOME|~|g; s/-?[0-9]+\.[0-9]+/#/g" | cut -c1-200 | head -n 10
-python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung 2>&1 | tee "$D/vorpruefung1.txt"; echo "rc=${PIPESTATUS[0]}"
+if python3 tools/kartierung/roboterknoten.py --still && python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft > /dev/null; then
+  nohup env --default-signal=INT ros2 launch robot_bringup raumfahrt_basis.launch.py \
+    antrieb:=true stillstand_bestaetigt:=true hwt601_accel_ms:=100 > "$D/basis.log" 2>&1 < /dev/null &
+  echo $! > "$D/basis.pid"; echo "PID $(cat "$D/basis.pid")"; sleep 50
+  grep -E "Anfahrverhalten bestaetigt|Raumfahrt-Basis MIT Antrieb" "$D/basis.log" | sed -E "s|$HOME|~|g" | cut -c1-200
+  grep -E "\[ERROR\]|Traceback" "$D/basis.log" | sed -E "s|$HOME|~|g; s/-?[0-9]+\.[0-9]+/#/g" | cut -c1-200 | head -n 10
+  python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung 2>&1 | tee "$D/vorpruefung1.txt"; echo "rc=${PIPESTATUS[0]}"
+else
+  echo "LÄUFT SCHON – nichts gestartet"
+fi
 ```
 
-Erwartet: Vor dem Start meldet `roboterknoten.py` nichts (Rückgabe 0). Im
-Protokoll steht „Raumfahrt-Basis MIT Antrieb …“ und „Anfahrverhalten
-bestaetigt: Beschleunigen 100 ms, Bremsen 400 ms, …“, und es gibt keine
-Fehlerzeile. `vorpruefung1.txt` zeigt „Vorprüfung: frei“, dazu
+Erwartet: kein „LÄUFT SCHON“ (sonst: nichts starten, nichts beenden,
+berichten, Ende). Im Protokoll steht „Raumfahrt-Basis MIT Antrieb …“ und
+„Anfahrverhalten bestaetigt: Beschleunigen 100 ms, Bremsen 400 ms, …“, und es
+gibt keine Fehlerzeile. `vorpruefung1.txt` zeigt „Vorprüfung: frei“, dazu
 `'accel_ms': 100`, auf `/cmd_vel` als Empfänger nur `antriebsprobe_richtung`
-und `base_hardware` und als Sender nur `antriebsprobe_richtung`; Rückgabe 0.
+und `base_hardware` und als Sender nur `antriebsprobe_richtung`, „Räder im
+Stand“ mit `encoder_rpm` nahe 0; Rückgabe 0.
 
-- **Nicht frei, Grund „Kreisel fehlt …“, „Zustand … fehlt …“ oder
-  „Radsensoren nicht gesund“:** alle 20 s wiederholen (dieselbe Zeile mit
-  `vorpruefung1b.txt`, `vorpruefung1c.txt` …), höchstens 2 Minuten. Beim
-  ersten Mal mit „Radsensoren“ oder „RS485“ zuerst fragen: „Ist der
-  Not-Halt am Roboter gelöst?“ (auf Antwort warten).
-- **„Kreisel meldet Drehung im Stand“ oder „Rad … dreht schon“:** **X**,
-  Schritt 7.
-- **Jeder andere Grund, oder nach 2 Minuten nicht frei:** Gründe in den
-  Bericht, Schritt 7, dann **F:** „Die Probe findet heute nicht statt: Die
-  Prüfung vor dem Start war nicht frei (Gründe im Bericht). Bitte den
-  Not-Halt am Roboter drücken.“, Ende.
+- **Nicht frei, und alle Gründe sind „Kreisel fehlt …“ oder „Zustand …
+  fehlt …“:** alle 20 s wiederholen (dieselbe Zeile mit
+  `vorpruefung1b.txt`, `vorpruefung1c.txt` …), höchstens 2 Minuten.
+- **Nicht frei mit „Basis gesperrt bis Neustart“, „RS485 nicht bereit“,
+  „Radsensoren nicht gesund“, „… fehlt“ oder „Stillstand nicht messbar“**
+  (und sonst nur Gründe aus dem Punkt davor): Das heilt nicht durch Warten.
+  Einmal fragen: „Ist der Not-Halt am Roboter gelöst?“ (auf Antwort warten).
+  Dann Schritt 7 ohne Nachricht E, dann **N:** „Ich starte die Basis neu,
+  Amadeus bitte nicht berühren.“, die Dateien beiseitelegen
+  (`mkdir "$D/start1" && mv "$D"/basis.log "$D"/basis.pid "$D"/vorpruefung1*.txt "$D"/ende.txt "$D/start1/"`)
+  und Schritt 4 **einmal** wiederholen. Danach nicht frei: wie der nächste
+  Punkt.
+- **Ein Grund mit „Kreisel meldet Drehung“, „dreht schon“, „fremde“ oder
+  „sendet schon jemand“:** **X**, Schritt 7.
+- **Jeder andere Grund, oder nach 2 Minuten bzw. nach dem Neustart nicht
+  frei:** Gründe in den Bericht, Schritt 7, dann **F:** „Die Probe findet
+  heute nicht statt: Die Prüfung vor dem Start war nicht frei (Gründe im
+  Bericht). Bitte den Not-Halt am Roboter drücken.“, Ende.
 
 ## Schritt 5 – Erster Durchgang (Nachricht B1)
 
@@ -249,18 +279,25 @@ Nach „los“ (oder eindeutig gleichbedeutend):
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
 timeout -s INT 180 python3 tools/kartierung/antriebsprobe_richtung.py --freigabe K-6h --aufgebockt \
   --json "$D/lauf1.json" 2>&1 | tee "$D/lauf1.txt"; echo "rc=${PIPESTATUS[0]}"
-sleep 2
-python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung 2>&1 | tee "$D/nach1.txt"; echo "rc=${PIPESTATUS[0]}"
 ```
 
 Erwartet: „Vorprüfung frei; Probe beginnt.“, die Phasen H, W, U, F, R, A
 mit ihren Zeilen, „URTEIL Richtungswechsel im Lauf: …“ und „WIE NAV2 …“,
-Rückgabe 0; danach `nach1.txt` mit „Vorprüfung: frei“ (die Räder stehen
-wieder).
+Rückgabe 0. **Gleich danach** (erst lesen, ob X fällig ist, dann dieser
+Block):
 
-- **„ABBRUCH: Phase …: Kreisel misst Drehung …“:** **X**, Schritt 7.
-- **`nach1.txt` meldet „Rad … dreht schon“:** **X**, Schritt 7.
-- **Jeder andere „ABBRUCH“** (auch „vor dem Start“) oder eine andere
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
+python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung 2>&1 | tee "$D/nach1.txt"; echo "rc=${PIPESTATUS[0]}"
+```
+
+Erwartet: „Vorprüfung: frei“ (die Räder stehen wieder).
+
+- **Ein Wort aus der Regel zu X** in `lauf1.txt` oder `nach1.txt` (etwa
+  „Kreisel misst Drehung“, „dreht schon“, „fremder Sender“): **X**,
+  Schritt 7.
+- **Jeder andere „ABBRUCH“** (auch „vor dem Start“, „Signal“ oder
+  „base_hardware: …“, etwa nach einem Funk-Not-Halt) oder eine andere
   Rückgabe als 0: kein zweiter Durchgang, Schritt 6 (nur die Frage D),
   dann Schritt 7.
 
@@ -278,7 +315,12 @@ Nach „los“:
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
 timeout -s INT 180 python3 tools/kartierung/antriebsprobe_richtung.py --freigabe K-6h --aufgebockt \
   --json "$D/lauf2.json" 2>&1 | tee "$D/lauf2.txt"; echo "rc=${PIPESTATUS[0]}"
-sleep 2
+```
+
+Gleich danach die Nachprüfung wie in Schritt 5, mit `nach2.txt`:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6h"
 python3 tools/kartierung/antriebsprobe_richtung.py --nur-vorpruefung 2>&1 | tee "$D/nach2.txt"; echo "rc=${PIPESTATUS[0]}"
 ```
 
@@ -305,19 +347,21 @@ else
 fi
 sleep 20
 python3 tools/kartierung/roboterknoten.py | tee "$D/ende.txt"; echo "exit=${PIPESTATUS[0]}"
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft | tee -a "$D/ende.txt"; echo "laeuft=${PIPESTATUS[0]}"
 for s in SIGTERM SIGKILL; do echo "$s: $(grep -c "escalating to '$s'" "$D/basis.log")"; done | tee -a "$D/ende.txt"
 echo "Traceback: $(grep -c Traceback "$D/basis.log")  ERROR: $(grep -c '\[ERROR\]' "$D/basis.log")" | tee -a "$D/ende.txt"
 ```
 
-Erwartet: „SIGINT an …“, danach meldet `roboterknoten.py` nichts mehr
-(Rückgabe 0). Läuft noch etwas: kein weiteres Signal; `roboterknoten.py` alle
-15 s wiederholen, bis 90 s nach dem SIGINT; bleibt etwas übrig: berichten.
+Erwartet: „SIGINT an …“, danach melden `roboterknoten.py` und
+`karte_ansehen_pruefen.py --laeuft` nichts mehr (beide Rückgabe 0, „Nichts
+läuft.“). Läuft noch etwas: kein weiteres Signal; beide alle 15 s
+wiederholen, bis 90 s nach dem SIGINT; bleibt etwas übrig: berichten.
 Nach dem Ende gleich:
 
 **E:** „Fertig, danke. Der Antrieb ist aus. Bitte jetzt den Not-Halt am
 Roboter drücken; danach kann Amadeus vom Bock.“
 
-(In den Fällen mit F aus Schritt 4 entfällt E.)
+(Beim Neustart aus Schritt 4 und in den Fällen mit F entfällt E.)
 
 ## Schritt 8 – Bericht
 
@@ -327,7 +371,7 @@ Roboter drücken; danach kann Amadeus vom Bock.“
 - Ausgaben der Schritte 0–2 (Tests: die letzten Zeilen).
 - Christophers Antworten auf A, B1, B2 und D wörtlich, mit Uhrzeit.
 - Aus Schritt 4 die beiden Protokollzeilen, die Fehlerzeilen (mit `#`) und
-  die Vorprüfungen ganz.
+  die Vorprüfungen ganz (auch die eines Neustarts in `start1/`).
 - **`lauf1.txt` und `lauf2.txt` ganz** (nur Zahlen und Klassen), dazu
   `nach1.txt`, `nach2.txt` und `ende.txt`.
 - Was nicht wie erwartet lief, ohne Deutung.
