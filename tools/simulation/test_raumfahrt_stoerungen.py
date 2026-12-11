@@ -1,9 +1,12 @@
 """Tests der schaltbaren Störungen (raumfahrt_stoerungen.py) und ihrer Anbindung (ohne ROS).
 
 Aufruf: python3.12 -m pytest tools/simulation/test_raumfahrt_stoerungen.py -q
-Bisher: Odometrie getrennt von der wahren Lage, Odometriepause (Commit S2).
+Bisher: Odometrie getrennt von der wahren Lage, Odometriepause (Commit S2); mehrere
+Aufträge, Auftragsweg „direkt“, Ereignisplan mit Bewegungsauslösern, Versetzen von
+Hand als Matrix, lage_verlauf (Commit S3).
 """
 import importlib.util
+import ast
 import json
 import math
 import sys
@@ -388,3 +391,674 @@ def test_stand_haelt_pruefsumme_des_stoerungsmoduls():
     stand = rs.stand_erfassen(rs.REPO, rs.MANIFEST, praefixe={}, gefunden={'module': {}})
     assert stand['sha256_module_sim'] == {
         'raumfahrt_stoerungen.py': rs.datei_sha256(HIER / 'raumfahrt_stoerungen.py')}
+
+
+# ---------------------------------------------------------------------------
+#  Versetzen von Hand (Entwurf 3.3, Commit S3)
+# ---------------------------------------------------------------------------
+
+LABOR_GETRENNT = {'odometrie': {'stufe': 'getrennt_ideal'}}
+
+
+def _laborwelt(manifest, stoerungen=LABOR_GETRENNT):
+    s = dict(rs.szenario_holen(manifest, 'gleicher_raum'), stoerungen=stoerungen)
+    return rs.welt_bauen(manifest, s['start'], s)
+
+
+def _anhalten(welt, schritte=200):
+    for _ in range(schritte):
+        welt.integrate((0.0, 0.0), 0.01)
+
+
+def test_versetzen_odometrie_zaehlt_null_weg_und_die_drehung():
+    welt = _welt(start=(10.0, 10.0, 0.0))
+    for _ in range(300):
+        welt.integrate((0.1, 0.2), 0.01)
+    _anhalten(welt)
+    assert welt.antrieb_ruht()
+    odo_vorher, weg_vorher = welt.odometrie.lage.copy(), welt.travel
+    wahr_vorher = welt.pose.copy()
+    sprung = welt.versetzen(relativ=(1.0, 0.5, 0.3))
+    c, s = math.cos(wahr_vorher[2]), math.sin(wahr_vorher[2])
+    assert welt.pose[0] == pytest.approx(wahr_vorher[0] + c * 1.0 - s * 0.5)
+    assert welt.pose[1] == pytest.approx(wahr_vorher[1] + s * 1.0 + c * 0.5)
+    assert rst.gier_differenz(welt.pose[2], wahr_vorher[2]) == pytest.approx(0.3)
+    # Weg der Odometrie 0 m (wie K-6k), die Drehung zählt der Kreisel
+    assert welt.odometrie.lage[:2] == pytest.approx(odo_vorher[:2], abs=1e-12)
+    assert welt.odometrie.lage[2] == pytest.approx(odo_vorher[2] + 0.3)
+    assert welt.travel == weg_vorher and np.all(welt.velocity == 0.)
+    assert sprung['verschiebung_m'] == pytest.approx(math.hypot(1.0, 0.5), abs=1e-4)
+    assert sprung['drehung_rad'] == pytest.approx(0.3, abs=1e-4)
+    assert welt.versetzungen == [sprung]
+    # Danach fährt die Welt von der neuen Lage weiter, die Odometrie von der alten
+    for _ in range(100):
+        welt.integrate((0.1, 0.0), 0.01)
+    assert rst.odom_abweichung(welt)[0] > 0.5
+
+
+def test_versetzen_mit_massstab_und_ohne_kreisel():
+    welt = _welt(start=(10.0, 10.0, 0.0), kreisel_skala=0.01)
+    welt.versetzen(relativ=(0.0, 0.0, 1.0))
+    assert welt.odometrie.lage[2] == pytest.approx(1.01)
+    welt.versetzen(ziel=(11.0, 10.0, 0.0), kreisel_sieht_drehung=False)
+    assert welt.odometrie.lage[2] == pytest.approx(1.01)      # Drehung nicht gesehen
+    assert welt.versetzungen[-1]['kreisel_sieht_drehung'] is False
+
+
+def test_versetzen_nur_im_stand():
+    welt = _welt(start=(10.0, 10.0, 0.0))
+    for _ in range(100):
+        welt.integrate((0.1, 0.0), 0.01)
+    with pytest.raises(rs.NichtImStand):
+        welt.versetzen(relativ=(0.5, 0.0, 0.0))
+    # Auch wenn die Räder noch stehen, aber ein Befehl ungleich null unterwegs ist
+    welt2 = _welt(start=(10.0, 10.0, 0.0))
+    welt2.integrate((0.1, 0.0), 0.01)
+    assert not np.any(welt2.velocity) and not welt2.antrieb_ruht()
+    with pytest.raises(rs.NichtImStand):
+        welt2.versetzen(relativ=(0.5, 0.0, 0.0))
+    _anhalten(welt2, 50)
+    welt2.versetzen(relativ=(0.5, 0.0, 0.0))
+    assert issubclass(rs.NichtImStand, ValueError)
+
+
+def test_versetzen_ziel_muss_frei_sein_und_braucht_odometrie(manifest):
+    welt = _laborwelt(manifest)
+    ziel_wand = (0.8, 3.58, 0.0)                     # Gehäuse in der Wand
+    assert welt.versetzen_grund(ziel_wand) == 'Gehäuse am Ziel berührt ein Hindernis'
+    assert welt.versetzen_grund((0.8, -0.7, 0.0)).startswith('Ziel liegt in keinem Raum')
+    pose = welt.pose.copy()
+    with pytest.raises(ValueError, match='berührt ein Hindernis') as fehler:
+        welt.versetzen(ziel=ziel_wand)
+    assert not isinstance(fehler.value, rs.NichtImStand)
+    assert np.array_equal(welt.pose, pose) and welt.versetzungen == []
+    with pytest.raises(ValueError, match='genau eins'):
+        welt.versetzen()
+    ohne = _laborwelt(manifest, stoerungen={})
+    with pytest.raises(ValueError, match='getrennte Odometrie'):
+        ohne.versetzen(relativ=(0.3, 0.0, 0.0))
+
+
+def test_versatz_matrix_laengs_und_quer_zur_laengeren_seite():
+    breit = (0.0, 4.0, 0.0, 2.0)                    # x ist die längere Seite
+    hoch = (0.0, 2.0, 0.0, 4.0)
+    pose = (1.0, 1.0, 0.0)
+    k = rst.versatz_konfig({'verschiebung_m': 0.5, 'richtung': 'laengs', 'vorzeichen': 'plus'})
+    assert rst.versatz_ziel(pose, breit, k) == pytest.approx((1.5, 1.0, 0.0))
+    assert rst.versatz_ziel(pose, hoch, k) == pytest.approx((1.0, 1.5, 0.0))
+    k = rst.versatz_konfig({'verschiebung_m': 1.0, 'richtung': 'quer', 'vorzeichen': 'minus',
+                            'drehung_grad': 12, 'drehsinn': 'rechts'})
+    assert rst.versatz_ziel(pose, breit, k) == pytest.approx((1.0, 0.0, -math.radians(12)))
+    assert rst.versatz_ziel(pose, hoch, k) == pytest.approx((0.0, 1.0, -math.radians(12)))
+    k = rst.versatz_konfig({'drehung_grad': 8, 'drehsinn': 'links'})
+    assert rst.versatz_ziel((1.0, 1.0, 3.1), breit, k)[2] == pytest.approx(
+        rst.gier_differenz(3.1 + math.radians(8), 0.0))
+    with pytest.raises(ValueError, match='keinem Raum'):
+        rst.versatz_ziel(pose, None, k)
+    # Jede Zelle der Matrix außer (0, 0) ist erlaubt, längs und quer
+    zellen = [(v, d) for v in rst.VERSATZ_VERSCHIEBUNG_M for d in rst.VERSATZ_DREHUNG_GRAD
+              if v or d]
+    assert len(zellen) == 15
+    for v, d in zellen:
+        for richtung in rst.VERSATZ_RICHTUNG:
+            ort = {'verschiebung_m': v, 'drehung_grad': d}
+            if v:
+                ort.update(richtung=richtung, vorzeichen='plus')
+            if d:
+                ort['drehsinn'] = 'links'
+            k = rst.versatz_konfig(ort)
+            assert k['zelle'] == (v, d) and k['form'] == 'matrix'
+            assert k['blinde_zelle'] is ((v, d) in rst.VERSATZ_BLINDE_ZELLEN)
+
+
+def test_blinde_zellen_und_vorhersage_aus_der_quote():
+    # Bekannte Grenze des Maßes (Entwurf 2.2): kleine Drehung ohne Verschiebung, 0,3 m
+    assert rst.VERSATZ_BLINDE_ZELLEN == {(0.0, 8), (0.0, 12), (0.3, 0), (0.3, 8)}
+    assert rst.quote_klasse(0.79) == 'erkennbar_erwartet'
+    assert rst.quote_klasse(0.80) == 'grenze' and rst.quote_klasse(0.90) == 'grenze'
+    assert rst.quote_klasse(0.91) == 'nicht_erkennbar_erwartet'
+    assert rst.quote_klasse(None) == 'unbekannt'
+
+
+@pytest.mark.parametrize('ort, zusatz, text', [
+    ({'verschiebung_m': 0.4, 'richtung': 'laengs', 'vorzeichen': 'plus'}, False, 'Matrix'),
+    ({'drehung_grad': 10, 'drehsinn': 'links'}, False, 'Matrix'),
+    ({'verschiebung_m': 0.0, 'drehung_grad': 0}, False, 'nichts versetzt'),
+    ({}, False, 'nichts versetzt'),
+    ({'verschiebung_m': 0.3, 'vorzeichen': 'plus'}, False, 'richtung'),
+    ({'verschiebung_m': 0.3, 'richtung': 'quer'}, False, 'vorzeichen'),
+    ({'drehung_grad': 8}, False, 'drehsinn'),
+    ({'drehung_grad': 8, 'drehsinn': 'links', 'richtung': 'quer'}, False, 'nur mit Verschiebung'),
+    ({'verschiebung_m': 0.3, 'richtung': 'quer', 'vorzeichen': 'plus', 'drehsinn': 'links'},
+     False, 'nur mit Drehung'),
+    ({'verschiebung_m': True, 'richtung': 'quer', 'vorzeichen': 'plus'}, False, 'Matrix'),
+    ({'stufe': 'geworfen'}, False, 'unbekannt'),
+    ({'stufe': 'getragen', 'verschiebung_m': 0.3}, False, 'nicht beides'),
+    ({'aus': 'lagenschau', 'klasse': 'eindeutig'}, False, 'S5'),
+    ({'ziel': [1.0, 1.0, 0.0]}, False, 'nur in einem Zusatz'),
+    ({'ziel': [1.0, 1.0]}, True, r'\(x, y, Gier\)'),
+    ({'ziel': [1.0, 1.0, 0.0], 'drehsinn': 'links'}, True, 'allein'),
+    ({'irgendwas': 1}, False, 'unbekannte Schlüssel'),
+    ('getragen', False, 'Wörterbuch'),
+])
+def test_versatz_konfig_lehnt_ab(ort, zusatz, text):
+    with pytest.raises(ValueError, match=text):
+        rst.versatz_konfig(ort, zusatz=zusatz)
+
+
+def test_stufe_getragen_in_der_groessenordnung_von_k6k(manifest):
+    """Benannte Stufe außerhalb der Matrix: etwa 1,5 m und 60°, Weg der Odometrie 0."""
+    assert rst.STUFEN['versetzen']['getragen'] == {'verschiebung_m': 1.5, 'drehung_grad': 60}
+    k = rst.versatz_konfig({'stufe': 'getragen', 'richtung': 'quer', 'vorzeichen': 'plus',
+                            'drehsinn': 'links'})
+    assert k['form'] == 'stufe' and k['zelle'] is None and not k['blinde_zelle']
+    welt = _laborwelt(manifest)
+    ziel = rst.versatz_ziel(welt.pose, welt.raeume[welt.raum_von(welt.pose[:2])], k)
+    sprung = welt.versetzen(ziel=ziel)
+    assert sprung['verschiebung_m'] == pytest.approx(1.5) and sprung['drehung_rad'] == \
+        pytest.approx(math.radians(60), abs=1e-4)
+    assert welt.odometrie.lage == pytest.approx([0.0, 0.0, math.radians(60)])
+    # Freie Zahlen nur im Zusatz
+    assert rst.versatz_konfig({'ziel': [1.0, 2.0, 0.5]}, zusatz=True)['ziel'] == (1.0, 2.0, 0.5)
+
+
+def test_quote_an_lage_sieht_das_versetzen(manifest):
+    """Maß des Starts an der alten Lage: richtig 1,0; nach „getragen“ weit unter 0,80."""
+    welt = _laborwelt(manifest)
+    gitter, ursprung = rs.karte_rendern(welt, manifest['welt']['aufloesung_m'],
+                                        manifest['welt']['karten_ursprung'])
+    sys.path.insert(0, str(rs.REPO / 'src' / 'robot_navigation'))
+    from robot_navigation.global_scan_matcher import MapScorer
+    scorer = MapScorer(gitter, manifest['welt']['aufloesung_m'], ursprung[0], ursprung[1], 0.0)
+    winkel, entfernung = welt.scan(2160, True)
+    score, quote = rs.quote_an_lage(scorer, rs.scan_punkte(winkel, entfernung), welt.pose)
+    assert quote >= 0.95 and score >= 0.9
+    alt = welt.pose.copy()
+    k = rst.versatz_konfig({'stufe': 'getragen', 'richtung': 'quer', 'vorzeichen': 'plus',
+                            'drehsinn': 'links'})
+    welt.versetzen(ziel=rst.versatz_ziel(alt, welt.raeume['Labor'], k))
+    winkel, entfernung = welt.scan(2160, True)
+    _, quote = rs.quote_an_lage(scorer, rs.scan_punkte(winkel, entfernung), alt)
+    assert rst.quote_klasse(quote) == 'erkennbar_erwartet'
+
+
+def test_versetzen_vorab_nur_vor_dem_ersten_auftrag(manifest):
+    welt = _laborwelt(manifest)
+    ereignisse = rst.ereignisse_pruefen([
+        {'id': 'gut', 'art': 'versetzen', 'nach': {'bereit_s': 2.0, 'steht': True},
+         'ort': {'stufe': 'getragen', 'richtung': 'laengs', 'vorzeichen': 'plus',
+                 'drehsinn': 'links'}},
+        {'id': 'draussen', 'art': 'versetzen', 'nach': {'bereit_s': 2.0, 'steht': True},
+         'ort': {'stufe': 'getragen', 'richtung': 'laengs', 'vorzeichen': 'minus',
+                 'drehsinn': 'links'}},
+        {'id': 'spaeter', 'art': 'versetzen', 'nach': {'auftrag': 1, 'ende_s': 2.0, 'steht': True},
+         'ort': {'verschiebung_m': 1.0, 'richtung': 'laengs', 'vorzeichen': 'minus'}},
+    ], mit_odometrie=True)
+    vorab = rs.versetzen_vorab(welt, ereignisse)
+    assert [v['id'] for v in vorab] == ['gut', 'draussen']       # spaeter: Lage erst dann bekannt
+    assert vorab[0]['grund'] is None and vorab[0]['ziel'][:2] == pytest.approx([0.8, 2.3])
+    assert vorab[1]['grund'].startswith('Ziel liegt in keinem Raum')
+    assert welt.versetzungen == [] and welt.pose[:2] == pytest.approx([0.8, 0.8])
+
+
+# ---------------------------------------------------------------------------
+#  Aufträge und Auftragswege (Entwurf 3.9, Commit S3)
+# ---------------------------------------------------------------------------
+
+def test_ohne_auftraege_einer_ueber_das_werkzeug_wie_vorher(manifest):
+    for s in manifest['szenarien']:
+        assert 'auftraege' not in s and 'ereignisse' not in s
+        assert rst.auftraege_fuer(s) == [{'nummer': 1, 'raum': s['raum'], 'weg': 'werkzeug',
+                                          'warte_auf': 'nichts', 'pause_s': 0.0,
+                                          'frist_s': None, 'erwartet': None}]
+        assert rst.auftraege_pruefen(s, manifest['welt']['fahrziele']) == rst.auftraege_fuer(s)
+        assert rst.ereignisse_pruefen(s.get('ereignisse')) == []
+
+
+def _szen(**schluessel):
+    return dict({'id': 'probe', 'raum': 'Labor'}, **schluessel)
+
+
+FAHRZIELE = {'Labor': [2.2, 2.0, 0.0], 'Küche': [5.6, 2.3, 0.0]}
+
+
+def test_auftraege_pruefen_nimmt_folgen_an():
+    s = _szen(auftraege=[
+        {},
+        {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'zeit', 'pause_s': 3.0,
+         'erwartet': {'abgelehnt_beginnt': 'Reale Raumfahrt gesperrt'}},
+        {'raum': 'Labor', 'warte_auf': 'bereit', 'frist_s': 60.0,
+         'erwartet': {'mission': ['success'], 'ziel_xy_m': 0.3, 'ziel_gier_rad': 0.5,
+                      'kein_kontakt': True}},
+        {'raum': 'Küche', 'weg': 'direkt'}])
+    a = rst.auftraege_pruefen(s, FAHRZIELE)
+    assert [x['raum'] for x in a] == ['Labor', 'Küche', 'Labor', 'Küche']
+    assert [x['weg'] for x in a] == ['werkzeug', 'direkt', 'werkzeug', 'direkt']
+    assert a[1]['pause_s'] == 3.0 and a[2]['frist_s'] == 60.0 and a[2]['pause_s'] == 0.0
+    assert a[3]['warte_auf'] == 'nichts'
+
+
+@pytest.mark.parametrize('auftraege, text', [
+    ([], 'nichtleere Liste'),
+    ([{'raum': 'Küche'}], 'raum des Szenarios'),
+    ([{'erwartet': {'mission': ['success']}}], 'kein eigenes erwartet'),
+    ([{}, {'weg': 'direkt'}], 'raum fehlt'),
+    ([{}, {'raum': 'Bad', 'weg': 'direkt'}], 'kein Fahrziel'),
+    ([{}, {'raum': 'Küche', 'weg': 'app'}], 'weg'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'immer'}], 'warte_auf'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'pause_s': 2.0}], 'ohne pause_s'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'zeit'}], 'pause_s'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'zeit', 'pause_s': 0.0}], 'pause_s'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'zeit', 'pause_s': 1.0,
+           'frist_s': 5.0}], 'nur mit warte_auf bereit'),
+    ([{}, {'raum': 'Küche', 'warte_auf': 'bereit'}], 'frist_s'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'erwartet': {'monitor_haelt': True}}],
+     'unbekannte Schlüssel'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'erwartet': {'ziel_xy_m': 0.3}}], 'nur zusammen'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'erwartet': {
+        'abgelehnt_beginnt': 'X', 'mission': ['failed']}}], 'steht allein'),
+    # „direkt“ ist Pflicht: abgelehnt werden soll, oder ohne Warten auf bereit
+    ([{}, {'raum': 'Küche', 'warte_auf': 'bereit', 'frist_s': 10.0,
+           'erwartet': {'abgelehnt_beginnt': 'X'}}], 'braucht weg direkt'),
+    ([{}, {'raum': 'Küche'}], 'nur weg direkt'),
+    ([{}, {'raum': 'Küche', 'warte_auf': 'zeit', 'pause_s': 3.0}], 'nur weg direkt'),
+    ([{}, 'Küche'], 'Wörterbuch'),
+    ([{}, {'raum': 'Küche', 'weg': 'direkt', 'zeit': 3}], 'unbekannte Schlüssel'),
+])
+def test_auftraege_pruefen_lehnt_ab(auftraege, text):
+    with pytest.raises(ValueError, match=text):
+        rst.auftraege_pruefen(_szen(auftraege=auftraege), FAHRZIELE)
+
+
+def test_manifest_mit_auftraegen_und_ereignissen(tmp_path):
+    def aendern(m):
+        s = _szenario(m, 'gleicher_raum')
+        s['stoerungen'] = {'odometrie': {'stufe': 'getrennt_ideal'}}
+        s['auftraege'] = [{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'bereit',
+                               'frist_s': 60.0, 'erwartet': {'abgelehnt_beginnt': 'Reale'}}]
+        s['ereignisse'] = [
+            {'id': 'v1', 'art': 'versetzen', 'nach': {'auftrag': 1, 'ende_s': 3.0, 'steht': True},
+             'ort': {'stufe': 'getragen', 'richtung': 'quer', 'vorzeichen': 'plus',
+                     'drehsinn': 'links'}},
+            {'id': 'n1', 'art': 'notaus', 'nach': {'ereignis': 'v1', 'nach_s': 1.0},
+             'loesen_nach_s': 5.0}]
+    m = rs.lade_manifest(_manifest_mit(tmp_path, aendern))
+    s = rs.szenario_holen(m, 'gleicher_raum')
+    assert len(rst.auftraege_fuer(s)) == 2
+    # Fehler tragen die Kennung des Szenarios
+    for falsch, text in (
+            (lambda s: s.pop('stoerungen'), 'gleicher_raum: .*getrennte Odometrie'),
+            (lambda s: s['auftraege'][1].__setitem__('weg', 'werkzeug'),
+             'gleicher_raum: .*braucht weg direkt'),
+            (lambda s: s['ereignisse'][1]['nach'].__setitem__('ereignis', 'v9'),
+             'gleicher_raum: .*kein früheres Ereignis'),
+            (lambda s: s['ereignisse'][0]['nach'].__setitem__('auftrag', 3),
+             'gleicher_raum: .*auftrag')):
+        with pytest.raises(ValueError, match=text):
+            rs.lade_manifest(_manifest_mit(tmp_path, lambda m, f=falsch: (
+                aendern(m), f(_szenario(m, 'gleicher_raum')))))
+
+
+# ---------------------------------------------------------------------------
+#  Ereignisplan und Bewegungsauslöser (Entwurf 3.9, Commit S3)
+# ---------------------------------------------------------------------------
+
+def _e(kennung, art='abbrechen', **schluessel):
+    schluessel.setdefault('nach', {'bereit_s': 0.0})
+    return dict({'id': kennung, 'art': art}, **schluessel)
+
+
+@pytest.mark.parametrize('ereignisse, schalter, text', [
+    ('v1', {}, 'Liste'),
+    ([_e('a', art='gaenger')], {}, 'S9'),
+    ([_e('a', art='knoten_beenden')], {}, 'S6'),
+    ([_e('a', art='kiste')], {}, 'unbekannte Art'),
+    ([_e('a'), _e('a')], {}, 'doppelt'),
+    ([_e('')], {}, 'id fehlt'),
+    ([{'id': 'a', 'art': 'abbrechen'}], {}, 'nach fehlt'),
+    ([_e('a', nach={'bereit_s': 1.0, 'auftrag': 1})], {}, 'unbekannte Form'),
+    ([_e('a', nach={'bereit_s': -1.0})], {}, 'ab 0'),
+    ([_e('a', nach={'bereit_s': 1.0, 'steht': 'ja'})], {}, 'Wahrheitswert'),
+    ([_e('a', nach={'auftrag': 2, 'ende_s': 1.0})], {}, 'auftrag'),
+    ([_e('a', nach={'auftrag': 1, 'in_tuer': 3})], {'anzahl_tueren': 3}, 'in_tuer'),
+    ([_e('a', nach={'auftrag': 1, 'in_tuer': 0})], {}, 'keine Türöffnung'),
+    ([_e('a', nach={'ereignis': 'b', 'nach_s': 1.0}), _e('b')], {}, 'kein früheres'),
+    ([_e('a', nach={'ereignis': 'a', 'nach_s': 1.0})], {}, 'kein früheres'),
+    ([_e('a', nach={'bewegung': 'kriecht', 'seit_s': 1.0})], {}, 'bewegung'),
+    ([_e('a', nach={'bewegung': 'rueckwaerts'})], {}, 'unbekannte Form'),
+    ([_e('a', art='versetzen', nach={'bereit_s': 1.0, 'steht': True},
+         ort={'drehung_grad': 8, 'drehsinn': 'links'})], {}, 'getrennte Odometrie'),
+    ([_e('a', art='versetzen', nach={'bereit_s': 1.0},
+         ort={'drehung_grad': 8, 'drehsinn': 'links'})], {'mit_odometrie': True}, 'nur im Stand'),
+    ([_e('a', art='versetzen', nach={'bereit_s': 1.0, 'steht': True})],
+     {'mit_odometrie': True}, 'ort fehlt'),
+    ([_e('a', art='versetzen', nach={'bereit_s': 1.0, 'steht': True},
+         ort={'drehung_grad': 9, 'drehsinn': 'links'})], {'mit_odometrie': True},
+     r'ereignisse\[1\]\.ort: drehung_grad'),
+    ([_e('a', art='versetzen', nach={'bereit_s': 1.0, 'steht': True}, kreisel_sieht_drehung=False,
+         ort={'drehung_grad': 8, 'drehsinn': 'links'})], {'mit_odometrie': True},
+     'nur in einem Zusatz'),
+    ([_e('a', art='laserpause')], {}, 'dauer_s'),
+    ([_e('a', art='odom_pause', dauer_s=0.0)], {}, 'dauer_s'),
+    ([_e('a', art='notaus', loesen_nach_s=0)], {}, 'loesen_nach_s'),
+    ([_e('a', art='sperre', rechteck=[1.0, 0.5, 0.0, 1.0])], {}, 'rechteck'),
+    ([_e('a', art='sperre', rechteck=[0.0, 0.5, 0.0, 1.0], entfernen_nach_s=-1)], {},
+     'entfernen_nach_s'),
+    ([_e('a', art='abbrechen', dauer_s=1.0)], {}, 'unbekannte Schlüssel'),
+])
+def test_ereignisse_pruefen_lehnt_ab(ereignisse, schalter, text):
+    with pytest.raises(ValueError, match=text):
+        rst.ereignisse_pruefen(ereignisse, **schalter)
+
+
+def test_ereignisse_pruefen_nimmt_jede_art_an():
+    plan = rst.ereignisse_pruefen([
+        _e('v', art='versetzen', nach={'bewegung': 'mission_steht', 'seit_s': 1.0, 'steht': True},
+           ort={'verschiebung_m': 0.5, 'richtung': 'quer', 'vorzeichen': 'minus'}),
+        _e('n', art='notaus', nach={'bewegung': 'sucht_dreht', 'seit_s': 0.5}, loesen_nach_s=3),
+        _e('c', art='abbrechen', nach={'auftrag': 1, 'gefahren_m': 0.3, 'mindest_v': 0.05}),
+        _e('l', art='laserpause', nach={'auftrag': 2, 'in_tuer': 1}, dauer_s=2.0),
+        _e('o', art='odom_pause', nach={'ereignis': 'l', 'nach_s': 0.5}, dauer_s=2),
+        _e('s', art='sperre', nach={'auftrag': 2, 'ende_s': 1.0}, rechteck=[0, 1, 0, 1],
+           entfernen_nach_s=5),
+        _e('z', art='versetzen', nach={'bereit_s': 1.0, 'steht': True}, kreisel_sieht_drehung=False,
+           ort={'ziel': [1.0, 1.0, 0.0]})],
+        anzahl_auftraege=2, anzahl_tueren=2, zusatz=True, mit_odometrie=True)
+    assert [e['id'] for e in plan] == ['v', 'n', 'c', 'l', 'o', 's', 'z']
+    assert plan[0]['versatz']['zelle'] == (0.5, 0) and plan[0]['kreisel_sieht_drehung'] is True
+    assert plan[1]['loesen_nach_s'] == 3.0 and plan[3]['dauer_s'] == 2.0
+    assert plan[5]['rechteck'] == [0.0, 1.0, 0.0, 1.0] and plan[5]['entfernen_nach_s'] == 5.0
+    assert plan[6]['kreisel_sieht_drehung'] is False and plan[6]['versatz']['form'] == 'ziel'
+    assert set(rst.EREIGNIS_SCHLUESSEL) | set(rst.EREIGNIS_SPAETER) == {
+        'versetzen', 'gaenger', 'kiste_hinter', 'sperre', 'laserpause', 'notaus', 'abbrechen',
+        'odom_pause', 'knoten_beenden'}
+
+
+def _zustand(t, **schluessel):
+    return dict({'t': t, 't_bereit': 10.0, 'auftraege': {}, 'v': 0.0, 'steht': True,
+                 'tuer': None, 'bewegung': {}}, **schluessel)
+
+
+def test_ereignisplan_jeder_ausloeser():
+    plan = rst.Ereignisplan(rst.ereignisse_pruefen([
+        _e('b', nach={'bereit_s': 3.0}),
+        _e('g', nach={'auftrag': 1, 'gefahren_m': 0.3, 'mindest_v': 0.05}),
+        _e('e', nach={'auftrag': 1, 'ende_s': 2.0}),
+        _e('t', nach={'auftrag': 2, 'in_tuer': 0}),
+        _e('f', nach={'ereignis': 'b', 'nach_s': 1.0}),
+        _e('m', nach={'bewegung': 'mission_steht', 'seit_s': 1.5, 'steht': True})],
+        anzahl_auftraege=2, anzahl_tueren=1))
+    gilt = lambda kennung, z: plan.ausloeser_gilt(  # noqa: E731
+        next(e for e in plan.ereignisse if e['id'] == kennung)['nach'], z)
+    assert not gilt('b', _zustand(12.9)) and gilt('b', _zustand(13.0))
+    assert not gilt('b', _zustand(50.0, t_bereit=None))
+    laeuft = {1: {'laeuft': True, 'gefahren_m': 0.31, 't_ende': None}}
+    assert gilt('g', _zustand(20.0, auftraege=laeuft, v=0.06))
+    assert not gilt('g', _zustand(20.0, auftraege=laeuft, v=0.04))          # mindest_v
+    assert not gilt('g', _zustand(20.0, auftraege={1: dict(laeuft[1], laeuft=False)}, v=0.06))
+    assert not gilt('g', _zustand(20.0, auftraege={1: dict(laeuft[1], gefahren_m=0.2)}, v=0.06))
+    vorbei = {1: {'laeuft': False, 'gefahren_m': 2.0, 't_ende': 40.0}}
+    assert not gilt('e', _zustand(41.9, auftraege=vorbei)) and gilt('e', _zustand(42.0,
+                                                                              auftraege=vorbei))
+    assert not gilt('e', _zustand(99.0, auftraege=laeuft))                   # ohne Ende nie
+    zwei = {2: {'laeuft': True, 'gefahren_m': 1.0, 't_ende': None}}
+    assert gilt('t', _zustand(50.0, auftraege=zwei, tuer=0))
+    assert not gilt('t', _zustand(50.0, auftraege=zwei, tuer=None))
+    assert not gilt('t', _zustand(50.0, auftraege={2: dict(zwei[2], laeuft=False)}, tuer=0))
+    assert not gilt('f', _zustand(20.0))                                     # b noch nicht
+    plan.ausgefuehrt('b', 13.0)
+    assert not gilt('f', _zustand(13.9)) and gilt('f', _zustand(14.0))
+    assert gilt('m', _zustand(60.0, bewegung={'mission_steht': 1.5}))
+    assert not gilt('m', _zustand(60.0, bewegung={'mission_steht': 1.4}))
+    assert not gilt('m', _zustand(60.0, bewegung={'mission_steht': None}))
+    assert not gilt('m', _zustand(60.0, bewegung={'mission_steht': 3.0}, steht=False))
+
+
+def test_ereignisplan_einmal_reihenfolge_und_bericht():
+    plan = rst.Ereignisplan(rst.ereignisse_pruefen([
+        _e('a', nach={'bereit_s': 1.0}), _e('b', nach={'bereit_s': 0.0}),
+        _e('c', nach={'bereit_s': 0.0}), _e('d', nach={'ereignis': 'c', 'nach_s': 0.0})]))
+    assert [e['id'] for e in plan.faellig(_zustand(10.5))] == ['b', 'c']      # Reihenfolge
+    assert [e['id'] for e in plan.faellig(_zustand(11.0))] == ['a', 'b', 'c']
+    plan.ausgefuehrt('b', 11.0, wert=1)
+    plan.nicht_ausfuehrbar('c', 11.0, 'Ziel belegt')
+    plan.versuch('a', 'Sperre läge auf Amadeus')
+    plan.versuch('a', 'Sperre läge auf Amadeus')
+    assert [e['id'] for e in plan.faellig(_zustand(12.0))] == ['a']          # einmal, d nie
+    with pytest.raises(ValueError, match='schon'):
+        plan.ausgefuehrt('b', 12.0)
+    assert plan.offen() == ['a', 'd'] and plan.letzte_ausfuehrung() == 11.0
+    assert not plan.alle_ausgefuehrt()
+    plan.abschliessen(30.0)
+    bericht = {b['id']: b for b in plan.bericht()}
+    assert bericht['b']['ausgefuehrt'] and bericht['b']['info'] == {'wert': 1}
+    assert bericht['c']['grund'] == 'Ziel belegt' and not bericht['c']['ausgefuehrt']
+    assert bericht['a']['grund'].startswith('Auslöser trat bis zum Ende nicht ein (2 Versuche')
+    assert bericht['d']['status'] == 'nicht_ausfuehrbar' and bericht['d']['nach'] == {
+        'ereignis': 'c', 'nach_s': 0.0}
+    assert plan.offen() == []
+
+
+def test_ereignisplan_was_nach_dem_letzten_auftrag_noch_eintreten_kann():
+    plan = rst.Ereignisplan(rst.ereignisse_pruefen([
+        _e('zeit', nach={'bereit_s': 500.0}),
+        _e('weg', nach={'auftrag': 1, 'gefahren_m': 1.0}),
+        _e('tuer', nach={'auftrag': 1, 'in_tuer': 0}),
+        _e('ende', nach={'auftrag': 1, 'ende_s': 5.0}),
+        _e('ende2', nach={'auftrag': 2, 'ende_s': 5.0}),
+        _e('folge', nach={'ereignis': 'weg', 'nach_s': 1.0}),
+        _e('folge2', nach={'ereignis': 'zeit', 'nach_s': 1.0}),
+        _e('dreht', nach={'bewegung': 'sucht_dreht', 'seit_s': 1.0})],
+        anzahl_auftraege=2, anzahl_tueren=1))
+    stand = {1: {'laeuft': False, 't_ende': 30.0}, 2: {'laeuft': False, 't_ende': None}}
+    assert plan.koennen_noch(stand) == ['zeit', 'ende', 'folge2', 'dreht']
+
+
+def test_bewegungsmelder_seit_und_steht():
+    melder = rst.Bewegungsmelder(rs.TOR_PHASEN)
+    assert melder.aktualisieren(0.0, 0.0, 0.1, None)['sucht_dreht'] is None   # ready unbekannt
+    assert melder.aktualisieren(0.1, 0.0, 0.1, False)['sucht_dreht'] == 0.0
+    assert melder.aktualisieren(0.6, 0.01, -0.06, False)['sucht_dreht'] == pytest.approx(0.5)
+    assert melder.aktualisieren(0.7, 0.03, 0.1, False)['sucht_dreht'] is None  # fährt
+    assert melder.aktualisieren(0.8, 0.0, 0.04, False)['sucht_dreht'] is None  # dreht kaum
+    assert melder.aktualisieren(0.9, -0.02, 0.0, True)['rueckwaerts'] == 0.0
+    assert melder.aktualisieren(1.0, -0.019, 0.0, True)['rueckwaerts'] is None
+    assert not melder.steht
+    phase = rs.TOR_PHASEN[1]
+    assert melder.aktualisieren(2.0, 0.004, 0.009, True, 'running', phase)['mission_steht'] == 0.0
+    assert melder.steht
+    assert melder.aktualisieren(3.5, 0.0, 0.0, True, 'running', phase)['mission_steht'] == \
+        pytest.approx(1.5)
+    assert melder.aktualisieren(3.6, 0.0, 0.0, True, 'running', 'abbruch_angefordert')[
+        'mission_steht'] is None
+    assert melder.aktualisieren(3.7, 0.0, 0.0, True, 'idle', None)['mission_steht'] is None
+    assert melder.aktualisieren(3.8, 0.006, 0.0, True, 'running', phase)['mission_steht'] is None
+
+
+def test_bewegungsschwellen_wie_das_messwerkzeug():
+    """Steht und dreht wie tools/kartierung/raumfahrt_messung.py (dort gelesen, nicht geladen)."""
+    quelle = (rs.REPO / 'tools' / 'kartierung' / 'raumfahrt_messung.py').read_text(encoding='utf-8')
+    werte = {}
+    for knoten in ast.parse(quelle).body:
+        if isinstance(knoten, ast.Assign) and isinstance(knoten.targets[0], ast.Tuple):
+            namen = [n.id for n in knoten.targets[0].elts]
+            if set(namen) & {'STEHEN_V', 'DREHEN_W'}:
+                werte.update(zip(namen, ast.literal_eval(knoten.value)))
+    assert (werte['STEHEN_V'], werte['STEHEN_W']) == (rst.STEHEN_V, rst.STEHEN_W)
+    assert (werte['DREHEN_W'], werte['DREHEN_V']) == (rst.DREHEN_W, rst.DREHEN_V)
+
+
+def test_tuer_von():
+    tueren = [(3.2, 3.25, 0.9, 1.7), (4.45, 4.5, 2.7, 3.36)]
+    assert rst.tuer_von(tueren, (3.22, 1.0)) == 0 and rst.tuer_von(tueren, (4.5, 3.0)) == 1
+    assert rst.tuer_von(tueren, (3.0, 1.0)) is None and rst.tuer_von([], (0, 0)) is None
+
+
+# ---------------------------------------------------------------------------
+#  Bewertung je Auftrag, Ablehnung, lage_verlauf (Commit S3)
+# ---------------------------------------------------------------------------
+
+def _roh(**schluessel):
+    return dict({'nummer': 2, 'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'nichts',
+                 't_warte_ab_s': 99.0, 't_gesendet_s': 100.0, 't_beobachtet_bis_s': 110.0,
+                 'lief': False, 'weg_start': 5.0, 'weg_ende': 5.0, 'kontakte_vorher': 0,
+                 'kontakte_nachher': 0, 'endpose': [5.0, 2.0, 0.1], 'abgelehnt_s': 101.0,
+                 'abgelehnt_text': 'Reale Raumfahrt gesperrt: globale Lokalisierung fehlt'},
+                **schluessel)
+
+
+AUFTRAG_ABGELEHNT = {'raum': 'Küche', 'weg': 'direkt',
+                     'erwartet': {'abgelehnt_beginnt': 'Reale Raumfahrt gesperrt'}}
+
+
+def test_auftrag_block_abgelehnt_aus_status_oder_protokoll():
+    text = 'Reale Raumfahrt gesperrt: globale Lokalisierung fehlt'
+    missionen = [(50.0, 'success', 'fertig', 'Ziel erreicht', None)]
+    tor = [(100.5, 0.0, 0.0), (99.0, 0.1, 0.0), (111.0, 0.1, 0.0)]
+    block = rs.auftrag_block(_roh(), AUFTRAG_ABGELEHNT, missionen, tor, [(100.2, text)], [],
+                             [], (5.6, 2.3, 0.0))
+    assert block['ablehnung'] == text and block['lief'] is False
+    assert block['endzustand'] is None and block['tor_nicht_null'] == 0
+    assert block['weg_m'] == 0.0 and block['kontakt'] is False
+    assert block['ziel']['xy_m'] == pytest.approx(math.hypot(0.6, 0.3), abs=1e-3)
+    # Derselbe Grund wie beim vorigen Mal: last_rejection ändert sich nicht; dann zählt
+    # die Erkennung zur Laufzeit nur, wenn das Protokoll die Ablehnung im Fenster zeigt
+    ohne = rs.auftrag_block(_roh(), AUFTRAG_ABGELEHNT, missionen, tor, [], [], [], (5.6, 2.3, 0))
+    assert ohne['ablehnung'] is None
+    mit = rs.auftrag_block(_roh(), AUFTRAG_ABGELEHNT, missionen, tor, [], [(100.1, text)], [],
+                           (5.6, 2.3, 0))
+    assert mit['ablehnung'] == text and mit['ablehnung_im_protokoll'] == text
+    # Nicht gesendet: nur die Kopfdaten
+    leer = rs.auftrag_block({'nummer': 2, 'raum': 'Küche', 'nicht_gesendet_frist': True},
+                            AUFTRAG_ABGELEHNT, missionen, tor, [], [], [], (5.6, 2.3, 0))
+    assert leer['nicht_gesendet_frist'] is True and 'lief' not in leer
+
+
+def test_auftrag_block_gefahren_mit_tuer():
+    tuer = [4.45, 4.5, 2.7, 3.36]
+    auftrag = {'raum': 'Küche', 'erwartet': {'mission': ['success'], 'durch_tuer': tuer}}
+    missionen = [(99.0, 'idle', None, None, None), (100.3, 'running', 'fahre_zum_raum', 'x', {}),
+                 (130.0, 'success', 'fertig', 'Raumziel erreicht.', None),
+                 (140.0, 'running', 'fahre_zum_raum', 'x', {})]
+    verlauf = [(t, 4.0 + 0.02 * (t - 100), 3.0, 0, 0, 0, 0, 0) for t in range(100, 136)]
+    roh = _roh(lief=True, weg_ende=7.5, kontakte_nachher=2, endpose=[5.6, 2.35, 0.0],
+               t_beobachtet_bis_s=136.0, abgelehnt_s=None, abgelehnt_text=None)
+    block = rs.auftrag_block(roh, auftrag, missionen, [(101.0, 0.1, 0.0)], [], [], verlauf,
+                             (5.6, 2.3, 0.0))
+    assert block['endzustand'] == 'success' and block['meldung'] == 'Raumziel erreicht.'
+    assert block['dauer_s'] == 30.0 and block['tor_nicht_null'] == 1
+    assert block['weg_m'] == 2.5 and block['kontakt'] is True
+    assert block['tuer_durchfahren'] is True and block['ziel']['xy_m'] == 0.05
+    # Ohne Erwartung durch_tuer keine Türprüfung
+    assert 'tuer_durchfahren' not in rs.auftrag_block(roh, {'raum': 'Küche'}, missionen, [], [],
+                                                      [], verlauf, (5.6, 2.3, 0.0))
+
+
+def test_bewerte_auftrag_abgelehnt_am_produkt():
+    gut = rs.auftrag_block(_roh(), AUFTRAG_ABGELEHNT, [], [], [(100.2, _roh()['abgelehnt_text'])],
+                           [], [], (5.6, 2.3, 0.0))
+    k = rs.bewerte_auftrag(2, AUFTRAG_ABGELEHNT, gut)
+    assert k == {'a2_abgelehnt_mit_grund': True, 'a2_nie_gelaufen': True,
+                 'a2_kein_fahrbefehl_tor': True, 'a2_kein_weg': True}
+    for falsch, kriterium in ((dict(gut, ablehnung='Es laeuft bereits eine Mission'),
+                               'a2_abgelehnt_mit_grund'),
+                              (dict(gut, ablehnung=None), 'a2_abgelehnt_mit_grund'),
+                              (dict(gut, lief=True), 'a2_nie_gelaufen'),
+                              (dict(gut, tor_nicht_null=1), 'a2_kein_fahrbefehl_tor'),
+                              (dict(gut, weg_m=0.006), 'a2_kein_weg')):
+        assert rs.bewerte_auftrag(2, AUFTRAG_ABGELEHNT, falsch)[kriterium] is False
+    # Nicht erreicht: kein Block, nichts erfüllt
+    assert not any(rs.bewerte_auftrag(3, AUFTRAG_ABGELEHNT, {}).values())
+
+
+def test_bewerte_auftrag_gefahren():
+    auftrag = {'raum': 'Labor', 'erwartet': {
+        'mission': ['success'], 'kein_kontakt': True, 'ziel_xy_m': 0.3, 'ziel_gier_rad': 0.5,
+        'meldung_beginnt': 'Raumziel', 'meldung': 'Raumziel erreicht.',
+        'durch_tuer': [3.2, 3.25, 0.9, 1.7]}}
+    block = {'endzustand': 'success', 'kontakt': False, 'ziel': {'xy_m': 0.1, 'gier_rad': 0.2},
+             'meldung': 'Raumziel erreicht.', 'tuer_durchfahren': True}
+    k = rs.bewerte_auftrag(3, auftrag, block)
+    assert set(k) == {'a3_mission_success', 'a3_kein_kontakt', 'a3_ziel_erreicht_wahr',
+                      'a3_meldung_am_ende', 'a3_meldung', 'a3_tuer_durchfahren'}
+    assert all(k.values())
+    k = rs.bewerte_auftrag(3, auftrag, dict(block, kontakt=True, endzustand='failed',
+                                            ziel={'xy_m': 0.4, 'gier_rad': 0.2}))
+    assert not k['a3_kein_kontakt'] and not k['a3_mission_success']
+    assert not k['a3_ziel_erreicht_wahr']
+
+
+def test_bewerte_mit_auftraegen_und_ereignissen(manifest):
+    s = dict(rs.szenario_holen(manifest, 'gleicher_raum'),
+             auftraege=[{}, AUFTRAG_ABGELEHNT],
+             ereignisse=[_e('a')])
+    basis = {'bereit': True, 'mission': {'endzustand': 'success'}, 'knoten_vor_abbau_beendet': [],
+             'schutzknoten_fehlen': [], 'lebenszyklus_nach_fahrt': {'amcl': 'active'},
+             'kontakt': False, 'min_abstand_koerper_fahrt_m': 0.5,
+             'ziel': {'xy_m': 0.1, 'gier_rad': 0.1}}
+    block2 = rs.auftrag_block(_roh(), AUFTRAG_ABGELEHNT, [], [],
+                              [(100.2, _roh()['abgelehnt_text'])], [], [], (5.6, 2.3, 0.0))
+    m = dict(basis, auftraege=[{'nummer': 1}, block2],
+             ereignisplan=[{'id': 'a', 'ausgefuehrt': True}])
+    bestanden, k, v = rs.bewerte(s, m)
+    assert v['auftraege_gesendet'] is True and v['ereignisse_ausgefuehrt'] is True
+    assert all(wert for name, wert in k.items() if name.startswith('a2_'))
+    # Die übrigen Prüfungen sind die des ersten Auftrags, wie ohne „auftraege“
+    _, k_ohne, v_ohne = rs.bewerte(rs.szenario_holen(manifest, 'gleicher_raum'), m)
+    assert {n: w for n, w in k.items() if not n.startswith('a2_')} == k_ohne
+    assert {n: w for n, w in v.items()
+            if n not in ('auftraege_gesendet', 'ereignisse_ausgefuehrt')} == v_ohne
+    assert bestanden == (all(k_ohne.values()) and all(v_ohne.values()))
+    _, _, v = rs.bewerte(s, dict(m, ereignisplan=[{'id': 'a', 'ausgefuehrt': False}]))
+    assert v['ereignisse_ausgefuehrt'] is False
+    _, _, v = rs.bewerte(s, dict(m, ereignisplan=[]))
+    assert v['ereignisse_ausgefuehrt'] is False
+    _, _, v = rs.bewerte(s, dict(m, auftraege=[{'nummer': 1}, {'nicht_gesendet_frist': True}]))
+    assert v['auftraege_gesendet'] is False
+    bestanden, k, v = rs.bewerte(s, dict(m, auftraege=[{'nummer': 1}]))
+    assert v['auftraege_gesendet'] is False and not k['a2_nie_gelaufen'] and not bestanden
+    # Ohne auftraege/ereignisse im Szenario: keine neuen Prüfungen (aus bleibt wie heute)
+    _, k, v = rs.bewerte(rs.szenario_holen(manifest, 'gleicher_raum'), m)
+    assert not any(n.startswith('a2_') for n in k)
+    assert 'auftraege_gesendet' not in v and 'ereignisse_ausgefuehrt' not in v
+
+
+def test_ablehnungen_im_protokoll():
+    start = 1000.0
+    text = '\n'.join([
+        '[mission_manager-12] [WARN] [1012.500000000] [mission_manager]: Auftrag abgelehnt: '
+        'NOT-AUS aktiv',
+        '[mission_manager-12] [INFO] [1013.000000000] [mission_manager]: Auftrag empfangen: {}',
+        '[anderer-3] [WARN] [1014.000000000] [anderer]: Auftrag abgelehnt: fremd',
+        'kaputte Zeile Auftrag abgelehnt: x'])
+    assert rs.ablehnungen_im_protokoll(text, start) == [(12.5, 'NOT-AUS aktiv')]
+
+
+def test_lage_zusammenfassung():
+    verlauf = [(1.0, 0.02, 0.01, True, 'idle'), (1.2, None, None, True, 'idle'),
+               (1.4, 0.4, 0.3, True, 'running')]
+    z = rs.lage_zusammenfassung(verlauf)
+    assert z == {'spalten': list(rs.LAGE_SPALTEN), 'proben': 3, 'ohne_amcl': 1, 'ab_s': 1.0,
+                 'bis_s': 1.4, 'fehler_max_m': 0.4, 'fehler_max_rad': 0.3}
+    assert rs.lage_zusammenfassung([])['fehler_max_m'] is None
+    assert rs.LAGE_SPALTEN == ('t_s', 'fehler_m', 'fehler_rad', 'ready', 'mission')
+
+
+def test_lauf_lehnt_unmoegliches_versetzen_vor_dem_start_ab(tmp_path):
+    """Vorprüfung ohne ROS: Ein Versetzziel vor dem ersten Auftrag außerhalb jedes Raums
+    ist Rückgabe 3, bevor ein Prozess startet (kein Stapel, keine Knoten)."""
+    def aendern(m):
+        s = _szenario(m, 'gleicher_raum')
+        s['stoerungen'] = {'odometrie': {'stufe': 'getrennt_ideal'}}
+        s['ereignisse'] = [{'id': 'v1', 'art': 'versetzen',
+                            'nach': {'bereit_s': 2.0, 'steht': True},
+                            'ort': {'stufe': 'getragen', 'richtung': 'laengs',
+                                    'vorzeichen': 'minus', 'drehsinn': 'links'}}]
+    ausgabe = tmp_path / 'lauf'
+    rueckgabe = rs.lauf('gleicher_raum', ausgabe, 250, _manifest_mit(tmp_path, aendern),
+                        mit_vorpruefung=False)
+    assert rueckgabe == 3
+    ergebnis = json.loads((ausgabe / 'ergebnis.json').read_text(encoding='utf-8'))
+    assert ergebnis['fehler'].startswith('Vorprüfung: Versetzen vor dem ersten Auftrag')
+    assert ergebnis['versetzen_vorab'][0]['id'] == 'v1'
+    assert not (ausgabe / 'befehle.jsonl').exists()            # kein Prozess gestartet

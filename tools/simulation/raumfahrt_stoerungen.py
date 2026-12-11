@@ -4,7 +4,10 @@ Entwurf „Simulation der Raumfahrt anpassen“, Abschnitt 3. Jede Störung hat
 die Vorgabe aus: Ohne Eintrag im Manifest entsteht kein Objekt, und die
 Simulation rechnet genau wie vorher (test_aus_unveraendert_befehlsprofil).
 
-Bisher (Commit S2): Odometrie getrennt von der wahren Lage (Abschnitt 3.1).
+Bisher: Odometrie getrennt von der wahren Lage (Abschnitt 3.1, Commit S2);
+mehrere Aufträge je Lauf mit den Auftragswegen „werkzeug“ und „direkt“,
+Ereignisplan mit Bewegungsauslösern und Versetzen von Hand als Matrix
+(Abschnitte 3.3 und 3.9, Commit S3).
 
 Wie die Odometrie am Roboter entsteht (gelesen, Entwurf 3.1):
 ``base_hardware`` zählt die Radgeber und veröffentlicht sie in der Raumfahrt
@@ -262,3 +265,575 @@ def welt_zu_odom(welt, punkte) -> np.ndarray:
 def odom_pause_aktiv(jetzt: float, pause_bis: float) -> bool:
     """Veröffentlicht die Anlage gerade keine Odometrie (Ereignis odom_pause)?"""
     return jetzt < pause_bis
+
+
+def _zahl(wert, wo: str, minimum: float = 0.0, groesser: bool = False) -> float:
+    """Endliche Zahl (kein Wahrheitswert) ab ``minimum`` (oder darüber) -> float, sonst ValueError."""
+    if isinstance(wert, bool) or not isinstance(wert, (int, float)) or not math.isfinite(wert):
+        raise ValueError(f'{wo}: Zahl erwartet, nicht {wert!r}')
+    if wert < minimum or (groesser and wert <= minimum):
+        raise ValueError(f'{wo}: Zahl {"über" if groesser else "ab"} {minimum:g} erwartet, '
+                         f'nicht {wert!r}')
+    return float(wert)
+
+
+def _ganz(wert, wo: str, bis: int, ab: int = 0) -> int:
+    """Ganze Zahl in [ab, bis] -> int, sonst ValueError."""
+    if isinstance(wert, bool) or not isinstance(wert, int) or not ab <= wert <= bis:
+        raise ValueError(f'{wo}: ganze Zahl von {ab} bis {bis} erwartet, nicht {wert!r}')
+    return wert
+
+
+def _unbekannt(eintrag: dict, erlaubt, wo: str) -> None:
+    unbekannt = sorted(k for k in eintrag if k not in erlaubt)
+    if unbekannt:
+        raise ValueError(f'{wo}: unbekannte Schlüssel {unbekannt} (erlaubt: '
+                         + ', '.join(sorted(erlaubt)) + ')')
+
+
+# ---------------------------------------------------------------------------
+#  Versetzen von Hand (Entwurf 3.3, Commit S3)
+# ---------------------------------------------------------------------------
+# Größe als Matrix, nicht als gekoppelte Stufen: Verschiebung längs oder quer zur
+# längeren Seite des Raums, in dem base_link steht, und Drehung getrennt. 0,30 m und
+# 12° sind die Starttoleranz des Wächters (localization_guard
+# global_scan_maximum_seed_error_m, ..._yaw_deg), 8° die Übereinstimmung zweier Scans
+# (global_scan_localizer consensus_maximum_yaw_error_deg); 0,5 m, 1,0 m und 20° liegen
+# darüber.
+VERSATZ_VERSCHIEBUNG_M = (0.0, 0.3, 0.5, 1.0)
+VERSATZ_DREHUNG_GRAD = (0, 8, 12, 20)
+VERSATZ_RICHTUNG = ('laengs', 'quer')
+# 'plus'/'minus': entlang der Achse des Raums in Richtung wachsender/fallender Koordinate
+VERSATZ_DREHSINN = ('links', 'rechts')     # links: Gier nimmt zu (gegen den Uhrzeigersinn)
+# Zellen, in denen das Maß des Starts nach der Rechnung des Entwurfs (2.2) mehr als 5 %
+# der Fälle nicht erkennt: bekannte Grenze des Maßes; sie werden gefahren und gemessen,
+# „erkannt“ ist dort kein Kriterium (Entwurf 3.3)
+VERSATZ_BLINDE_ZELLEN = frozenset({(0.0, 8), (0.0, 12), (0.3, 0), (0.3, 8)})
+# Vorhersage aus der Wandtrefferquote des Starts an der alten (geglaubten) Lage nach dem
+# Sprung, um die Grenze des Starts (0,85) herum (Entwurf 3.3); die Klasse beschreibt den
+# Lauf, sie ist kein Grenzwert eines Pakets
+QUOTE_ERKENNBAR_UNTER = 0.80
+QUOTE_NICHT_ERKENNBAR_UEBER = 0.90
+# Benannte Stufen außerhalb der Matrix. 'getragen': Größenordnung des Versetzens in
+# K-6k (Entscheidungen des Integrators, Abschnitt 0: erstes Versetzen rund 1,2 m,
+# aufgelaufen 1,7 und 2,0 m; der Kreisel zählte die Drehung, z. B. 60°, die Odometrie
+# 0,00 m Weg). Eine Störung, keine Grenze: Sie prüft, ob ein Paket ein Versetzen dieser
+# Größe erkennt; die Odometrie zählt wie dort nur die Drehung über den Kreisel.
+STUFEN['versetzen'] = {
+    'getragen': {'verschiebung_m': 1.5, 'drehung_grad': 60},
+}
+VERSATZ_SCHLUESSEL = frozenset({'verschiebung_m', 'drehung_grad', 'richtung', 'vorzeichen',
+                                'drehsinn', 'stufe'})
+# Freier Zielort (x, y, Gier im Weltrahmen) nur in einem Zusatz zur Analyse
+VERSATZ_ZUSATZ_SCHLUESSEL = frozenset({'ziel'})
+# Orte aus der Lagenschau ({"aus": "lagenschau", ...}) kommen mit dem Commit S5
+VERSATZ_SPAETER = {'aus': 'Orte aus der Lagenschau kommen mit S5'}
+
+
+def versatz_konfig(ort, zusatz: bool = False) -> dict:
+    """Ort eines Versetzens (Ereignis ``versetzen``, Schlüssel ``ort``) prüfen.
+
+    Drei Formen: Zelle der Matrix (``verschiebung_m`` aus VERSATZ_VERSCHIEBUNG_M,
+    ``drehung_grad`` aus VERSATZ_DREHUNG_GRAD, nicht beide null), benannte Stufe
+    (``stufe`` aus STUFEN['versetzen']) oder, nur im Zusatz, ``ziel`` (x, y, Gier).
+    Mit Verschiebung Pflicht: ``richtung`` (laengs/quer zur längeren Raumseite) und
+    ``vorzeichen`` (plus/minus); mit Drehung Pflicht: ``drehsinn`` (links/rechts).
+    """
+    if not isinstance(ort, dict):
+        raise ValueError('ort: Wörterbuch erwartet')
+    for schluessel, grund in VERSATZ_SPAETER.items():
+        if schluessel in ort:
+            raise ValueError(f'ort: {grund}')
+    _unbekannt(ort, VERSATZ_SCHLUESSEL | VERSATZ_ZUSATZ_SCHLUESSEL, 'ort')
+    if 'ziel' in ort:
+        if not zusatz:
+            raise ValueError('ort: freier Zielort (ziel) nur in einem Zusatz ("zusatz": true); '
+                             'sonst Matrix oder benannte Stufe')
+        if set(ort) != {'ziel'}:
+            raise ValueError('ort: ziel steht allein')
+        ziel = ort['ziel']
+        if not isinstance(ziel, (list, tuple)) or len(ziel) != 3:
+            raise ValueError('ort.ziel: (x, y, Gier) erwartet')
+        ziel = tuple(_zahl(v, 'ort.ziel', minimum=-math.inf) for v in ziel)
+        return {'form': 'ziel', 'ziel': ziel, 'stufe': None, 'zelle': None,
+                'blinde_zelle': False}
+    if 'stufe' in ort:
+        if ort['stufe'] not in STUFEN['versetzen']:
+            raise ValueError(f'ort: stufe {ort["stufe"]!r} unbekannt (bekannt: '
+                             + ', '.join(STUFEN['versetzen']) + ')')
+        if 'verschiebung_m' in ort or 'drehung_grad' in ort:
+            raise ValueError('ort: stufe oder Matrix (verschiebung_m, drehung_grad), nicht beides')
+        werte = STUFEN['versetzen'][ort['stufe']]
+        verschiebung, drehung, form = werte['verschiebung_m'], werte['drehung_grad'], 'stufe'
+    else:
+        verschiebung = ort.get('verschiebung_m', 0.0)
+        drehung = ort.get('drehung_grad', 0)
+        if verschiebung not in VERSATZ_VERSCHIEBUNG_M or isinstance(verschiebung, bool):
+            raise ValueError(f'ort: verschiebung_m {verschiebung!r} nicht in der Matrix '
+                             f'{VERSATZ_VERSCHIEBUNG_M}')
+        if drehung not in VERSATZ_DREHUNG_GRAD or isinstance(drehung, bool):
+            raise ValueError(f'ort: drehung_grad {drehung!r} nicht in der Matrix '
+                             f'{VERSATZ_DREHUNG_GRAD}')
+        if not verschiebung and not drehung:
+            raise ValueError('ort: Verschiebung und Drehung null (nichts versetzt)')
+        form = 'matrix'
+    if verschiebung:
+        if ort.get('richtung') not in VERSATZ_RICHTUNG:
+            raise ValueError(f'ort: richtung {ort.get("richtung")!r} nicht in {VERSATZ_RICHTUNG}')
+        if ort.get('vorzeichen') not in VORZEICHEN:
+            raise ValueError(f'ort: vorzeichen {ort.get("vorzeichen")!r} nicht in {VORZEICHEN}')
+    elif 'richtung' in ort or 'vorzeichen' in ort:
+        raise ValueError('ort: richtung und vorzeichen nur mit Verschiebung')
+    if drehung:
+        if ort.get('drehsinn') not in VERSATZ_DREHSINN:
+            raise ValueError(f'ort: drehsinn {ort.get("drehsinn")!r} nicht in {VERSATZ_DREHSINN}')
+    elif 'drehsinn' in ort:
+        raise ValueError('ort: drehsinn nur mit Drehung')
+    zelle = (float(verschiebung), int(drehung)) if form == 'matrix' else None
+    return {'form': form, 'stufe': ort.get('stufe'), 'verschiebung_m': float(verschiebung),
+            'drehung_grad': float(drehung), 'richtung': ort.get('richtung'),
+            'vorzeichen': ort.get('vorzeichen'), 'drehsinn': ort.get('drehsinn'),
+            'zelle': zelle, 'blinde_zelle': zelle in VERSATZ_BLINDE_ZELLEN}
+
+
+def versatz_ziel(pose, raum, konfig: dict) -> tuple:
+    """Zielort (x, y, Gier) eines Versetzens ab der wahren Lage ``pose``.
+
+    ``raum``: Rechteck (x0, x1, y0, y1) des Raums, in dem base_link steht (None:
+    ValueError, außer beim freien Zielort). „längs“ ist die Achse der längeren Seite
+    (bei gleich langen Seiten x), „quer“ die andere; die Verschiebung geht im
+    Weltrahmen entlang dieser Achse, die Drehung um base_link.
+    """
+    if konfig['form'] == 'ziel':
+        return tuple(konfig['ziel'])
+    if raum is None:
+        raise ValueError('base_link steht in keinem Raum (Richtung längs/quer unbestimmt)')
+    x0, x1, y0, y1 = (float(v) for v in raum)
+    x, y, gier = (float(v) for v in pose)
+    if konfig['verschiebung_m']:
+        laengs_x = (x1 - x0) >= (y1 - y0)
+        entlang_x = laengs_x if konfig['richtung'] == 'laengs' else not laengs_x
+        d = konfig['verschiebung_m'] * (1.0 if konfig['vorzeichen'] == 'plus' else -1.0)
+        x, y = (x + d, y) if entlang_x else (x, y + d)
+    if konfig['drehung_grad']:
+        gier += math.radians(konfig['drehung_grad']) * (
+            1.0 if konfig['drehsinn'] == 'links' else -1.0)
+    return x, y, math.atan2(math.sin(gier), math.cos(gier))
+
+
+def quote_klasse(quote) -> str:
+    """Vorhersage aus der Wandtrefferquote des Starts an der alten Lage (Entwurf 3.3)."""
+    if quote is None:
+        return 'unbekannt'
+    if quote < QUOTE_ERKENNBAR_UNTER:
+        return 'erkennbar_erwartet'
+    if quote > QUOTE_NICHT_ERKENNBAR_UEBER:
+        return 'nicht_erkennbar_erwartet'
+    return 'grenze'
+
+
+def tuer_von(durchgaenge, xy):
+    """Nummer (ab 0) der Türöffnung, in der der Punkt liegt, sonst None."""
+    x, y = float(xy[0]), float(xy[1])
+    for nummer, (x0, x1, y0, y1) in enumerate(durchgaenge):
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            return nummer
+    return None
+
+
+# ---------------------------------------------------------------------------
+#  Aufträge und Auftragswege (Entwurf 3.9, Commit S3)
+# ---------------------------------------------------------------------------
+# Ohne ``auftraege`` gilt genau ein Auftrag an ``raum`` über das Werkzeug (wie vor S3).
+AUFTRAG_SCHLUESSEL = frozenset({'raum', 'weg', 'pause_s', 'warte_auf', 'frist_s', 'erwartet'})
+# werkzeug: tools/kartierung/raumauftrag.py --raum (liest erst, sendet nur bei bestätigtem
+# Standort; lehnt es ab, ist das ein Fehler des Laufs). direkt: genau eine Nachricht
+# {"type":"go_to_room","room","room_id"} auf /mission_manager/command_json wie die App,
+# ohne Vorprüfung (das Produkt darf sich auf keinen Sender verlassen).
+AUFTRAGSWEGE = ('werkzeug', 'direkt')
+# zeit: pause_s warten; bereit: pause_s, dann bis /localization/ready true ist,
+# höchstens frist_s; nichts: sofort nach dem Ende des vorigen Auftrags
+WARTE_AUF = ('zeit', 'bereit', 'nichts')
+# Was ein Auftrag ab dem zweiten erwarten kann (Kriterien mit Vorsatz a<n>_; der erste
+# Auftrag erwartet wie bisher, was unter szenario.erwartet steht)
+AUFTRAG_ERWARTET_SCHLUESSEL = frozenset({
+    'mission', 'kein_kontakt', 'ziel_xy_m', 'ziel_gier_rad', 'durch_tuer', 'meldung',
+    'meldung_beginnt', 'abgelehnt_beginnt'})
+
+
+def auftraege_fuer(szenario: dict) -> list:
+    """Aufträge eines Szenarios mit Vorgaben (ohne ``auftraege``: einer wie vor S3)."""
+    eintraege = szenario.get('auftraege') or [{}]
+    aus = []
+    for nummer, a in enumerate(eintraege, 1):
+        aus.append({'nummer': nummer, 'raum': a.get('raum', szenario['raum'] if nummer == 1
+                                                     else None),
+                    'weg': a.get('weg', 'werkzeug'), 'warte_auf': a.get('warte_auf', 'nichts'),
+                    'pause_s': float(a.get('pause_s', 0.0)),
+                    'frist_s': None if a.get('frist_s') is None else float(a['frist_s']),
+                    'erwartet': a.get('erwartet')})
+    return aus
+
+
+def auftraege_pruefen(szenario: dict, fahrziele) -> list:
+    """``auftraege`` eines Szenarios streng prüfen -> auftraege_fuer(szenario) (ValueError).
+
+    - Der erste Auftrag fährt in ``raum`` (fehlt ``raum``, gilt der des Szenarios;
+      sonst muss er gleich sein) und hat kein eigenes ``erwartet`` (das ist
+      ``szenario.erwartet``).
+    - Jeder Raum hat ein Fahrziel; ``weg`` aus AUFTRAGSWEGE; ``warte_auf`` aus
+      WARTE_AUF mit ``pause_s`` (zeit: über 0; bereit: ab 0) und ``frist_s`` (nur
+      bei bereit, über 0); bei ``nichts`` weder Pause noch Frist.
+    - ``direkt`` ist Pflicht für jeden Auftrag, der abgelehnt werden soll
+      (``erwartet.abgelehnt_beginnt``, dann ohne weitere Erwartung), und für jeden
+      ab dem zweiten, der nicht mit ``warte_auf: bereit`` wartet (das Werkzeug
+      lehnt ohne bestätigten Standort ab, das wäre ein Fehler des Laufs).
+    """
+    if 'auftraege' not in szenario:
+        return auftraege_fuer(szenario)
+    eintraege = szenario['auftraege']
+    if not isinstance(eintraege, list) or not eintraege:
+        raise ValueError('auftraege: nichtleere Liste erwartet')
+    for nummer, a in enumerate(eintraege, 1):
+        wo = f'auftraege[{nummer}]'
+        if not isinstance(a, dict):
+            raise ValueError(f'{wo}: Wörterbuch erwartet')
+        _unbekannt(a, AUFTRAG_SCHLUESSEL, wo)
+        if nummer == 1:
+            if a.get('raum', szenario['raum']) != szenario['raum']:
+                raise ValueError(f'{wo}: der erste Auftrag fährt in raum des Szenarios '
+                                 f'({szenario["raum"]}), nicht {a.get("raum")!r}')
+            if 'erwartet' in a:
+                raise ValueError(f'{wo}: der erste Auftrag erwartet, was unter erwartet des '
+                                 'Szenarios steht (kein eigenes erwartet)')
+        elif 'raum' not in a:
+            raise ValueError(f'{wo}: raum fehlt')
+        raum = a.get('raum', szenario['raum'])
+        if raum not in fahrziele:
+            raise ValueError(f'{wo}: Raum {raum!r} hat kein Fahrziel')
+        weg = a.get('weg', 'werkzeug')
+        if weg not in AUFTRAGSWEGE:
+            raise ValueError(f'{wo}: weg {weg!r} nicht in {AUFTRAGSWEGE}')
+        warte = a.get('warte_auf', 'nichts')
+        if warte not in WARTE_AUF:
+            raise ValueError(f'{wo}: warte_auf {warte!r} nicht in {WARTE_AUF}')
+        if warte == 'nichts' and ('pause_s' in a or 'frist_s' in a):
+            raise ValueError(f'{wo}: warte_auf nichts ohne pause_s und frist_s')
+        if warte == 'zeit':
+            if 'frist_s' in a:
+                raise ValueError(f'{wo}: frist_s nur mit warte_auf bereit')
+            _zahl(a.get('pause_s'), f'{wo}.pause_s', groesser=True)
+        if warte == 'bereit':
+            _zahl(a.get('pause_s', 0.0), f'{wo}.pause_s')
+            _zahl(a.get('frist_s'), f'{wo}.frist_s', groesser=True)
+        erwartet = a.get('erwartet') or {}
+        if not isinstance(erwartet, dict):
+            raise ValueError(f'{wo}.erwartet: Wörterbuch erwartet')
+        _unbekannt(erwartet, AUFTRAG_ERWARTET_SCHLUESSEL, f'{wo}.erwartet')
+        if ('ziel_xy_m' in erwartet) != ('ziel_gier_rad' in erwartet):
+            raise ValueError(f'{wo}.erwartet: ziel_xy_m und ziel_gier_rad nur zusammen')
+        if 'abgelehnt_beginnt' in erwartet:
+            if set(erwartet) != {'abgelehnt_beginnt'}:
+                raise ValueError(f'{wo}.erwartet: abgelehnt_beginnt steht allein (ein '
+                                 'abgelehnter Auftrag fährt nicht)')
+            if weg != 'direkt':
+                raise ValueError(f'{wo}: ein Auftrag, der abgelehnt werden soll, braucht weg '
+                                 'direkt (das Werkzeug sendet ihn nicht)')
+        if nummer >= 2 and warte != 'bereit' and weg != 'direkt':
+            raise ValueError(f'{wo}: ab dem zweiten Auftrag ohne warte_auf bereit nur weg direkt '
+                             '(das Werkzeug lehnt ohne bestätigten Standort ab)')
+    return auftraege_fuer(szenario)
+
+
+# ---------------------------------------------------------------------------
+#  Ereignisplan mit Bewegungsauslösern (Entwurf 3.9, Commit S3)
+# ---------------------------------------------------------------------------
+# Je Art die Schlüssel. Ausgeführt werden in S3: versetzen (3.3), notaus (Anfrage wie
+# die App, Lösen nach loesen_nach_s), abbrechen ({"type":"cancel"} wie die App),
+# laserpause, odom_pause, sperre. Bewertet werden NOT-AUS, Abbruch und fehlende
+# Eingänge als Ereignis erst mit den Messgrößen (S6); hier wird festgehalten.
+EREIGNIS_SCHLUESSEL = {
+    'versetzen': frozenset({'id', 'art', 'nach', 'ort', 'kreisel_sieht_drehung'}),
+    'notaus': frozenset({'id', 'art', 'nach', 'loesen_nach_s'}),
+    'abbrechen': frozenset({'id', 'art', 'nach'}),
+    'laserpause': frozenset({'id', 'art', 'nach', 'dauer_s'}),
+    'odom_pause': frozenset({'id', 'art', 'nach', 'dauer_s'}),
+    'sperre': frozenset({'id', 'art', 'nach', 'rechteck', 'entfernen_nach_s'}),
+}
+# Arten des Entwurfs, die spätere Commits bauen (bis dahin ein Fehler vor dem Start)
+EREIGNIS_SPAETER = {'gaenger': 'S9', 'kiste_hinter': 'S9', 'knoten_beenden': 'S6'}
+# Auslöser „nach“: genau eine dieser Formen, dazu wahlweise steht (true: nur bei
+# wahrem Stillstand)
+NACH_FORMEN = (
+    frozenset({'bereit_s'}),
+    frozenset({'auftrag', 'gefahren_m'}),
+    frozenset({'auftrag', 'gefahren_m', 'mindest_v'}),
+    frozenset({'auftrag', 'ende_s'}),
+    frozenset({'auftrag', 'in_tuer'}),
+    frozenset({'ereignis', 'nach_s'}),
+    frozenset({'bewegung', 'seit_s'}),
+)
+# Bewegungsarten, gemessen in der Welt (nicht an Themen der Pakete), je durchgehend
+# für seit_s. Schwellen wie das Messwerkzeug für „steht“ und „dreht“
+# (tools/kartierung/raumfahrt_messung.py STEHEN_V, STEHEN_W, DREHEN_W, DREHEN_V; ein Test
+# vergleicht): sucht_dreht = /localization/ready false, |w| ab 0,05 rad/s, |v| unter
+# 0,02 m/s; rueckwaerts = v höchstens −0,02 m/s; mission_steht = Mission läuft in
+# einer Phase des Fahrtors, |v| unter 0,005 m/s und |w| unter 0,01 rad/s.
+BEWEGUNGEN = ('sucht_dreht', 'rueckwaerts', 'mission_steht')
+STEHEN_V, STEHEN_W = 0.005, 0.01
+DREHEN_W, DREHEN_V = 0.05, 0.02
+
+
+def _nach_pruefen(nach, wo: str, anzahl_auftraege: int, anzahl_tueren: int,
+                  fruehere: list) -> dict:
+    if not isinstance(nach, dict):
+        raise ValueError(f'{wo}: Wörterbuch erwartet')
+    form = frozenset(k for k in nach if k != 'steht')
+    if form not in NACH_FORMEN:
+        raise ValueError(f'{wo}: unbekannte Form {sorted(form)} (bekannt: '
+                         + '; '.join(', '.join(sorted(f)) for f in NACH_FORMEN)
+                         + '; dazu wahlweise steht)')
+    if 'steht' in nach and not isinstance(nach['steht'], bool):
+        raise ValueError(f'{wo}.steht: Wahrheitswert erwartet')
+    for schluessel in ('bereit_s', 'gefahren_m', 'mindest_v', 'ende_s', 'nach_s', 'seit_s'):
+        if schluessel in nach:
+            _zahl(nach[schluessel], f'{wo}.{schluessel}')
+    if 'auftrag' in nach:
+        _ganz(nach['auftrag'], f'{wo}.auftrag', anzahl_auftraege, ab=1)
+    if 'in_tuer' in nach:
+        if anzahl_tueren < 1:
+            raise ValueError(f'{wo}.in_tuer: der Grundriss hat keine Türöffnung')
+        _ganz(nach['in_tuer'], f'{wo}.in_tuer', anzahl_tueren - 1)
+    if 'ereignis' in nach and nach['ereignis'] not in fruehere:
+        raise ValueError(f'{wo}.ereignis: {nach["ereignis"]!r} ist kein früheres Ereignis '
+                         f'(früher: {fruehere})')
+    if 'bewegung' in nach and nach['bewegung'] not in BEWEGUNGEN:
+        raise ValueError(f'{wo}.bewegung: {nach["bewegung"]!r} nicht in {BEWEGUNGEN}')
+    return dict(nach)
+
+
+def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int = 0,
+                       zusatz: bool = False, mit_odometrie: bool = False) -> list:
+    """``ereignisse`` eines Szenarios streng prüfen -> Liste der Ereignisse (ValueError).
+
+    Jedes Ereignis: ``id`` (eindeutig), ``art`` (EREIGNIS_SCHLUESSEL), ``nach``
+    (NACH_FORMEN). ``versetzen`` braucht die getrennte Odometrie
+    (``stoerungen.odometrie``: ohne sie wäre /odom die wahre Lage und spränge mit),
+    ``nach.steht`` true (nur im Stand) und einen ``ort`` (versatz_konfig);
+    ``kreisel_sieht_drehung`` false nur im Zusatz (unphysikalisch).
+    """
+    if ereignisse is None:
+        return []
+    if not isinstance(ereignisse, list):
+        raise ValueError('ereignisse: Liste erwartet')
+    aus, ids = [], []
+    for nummer, e in enumerate(ereignisse, 1):
+        wo = f'ereignisse[{nummer}]'
+        if not isinstance(e, dict):
+            raise ValueError(f'{wo}: Wörterbuch erwartet')
+        art = e.get('art')
+        if art in EREIGNIS_SPAETER:
+            raise ValueError(f'{wo}: Art {art!r} kommt mit dem Commit {EREIGNIS_SPAETER[art]}')
+        if art not in EREIGNIS_SCHLUESSEL:
+            raise ValueError(f'{wo}: unbekannte Art {art!r} (bekannt: '
+                             + ', '.join(sorted(EREIGNIS_SCHLUESSEL)) + ')')
+        _unbekannt(e, EREIGNIS_SCHLUESSEL[art], f'{wo} ({art})')
+        kennung = e.get('id')
+        if not isinstance(kennung, str) or not kennung or kennung in ids:
+            raise ValueError(f'{wo}: id fehlt, ist kein Text oder doppelt ({kennung!r})')
+        if 'nach' not in e:
+            raise ValueError(f'{wo}: nach fehlt')
+        eintrag = {'id': kennung, 'art': art,
+                   'nach': _nach_pruefen(e['nach'], f'{wo}.nach', anzahl_auftraege,
+                                         anzahl_tueren, list(ids))}
+        if art == 'versetzen':
+            if not mit_odometrie:
+                raise ValueError(f'{wo}: versetzen braucht die getrennte Odometrie '
+                                 '(stoerungen.odometrie); sonst spränge /odom mit der Lage')
+            if eintrag['nach'].get('steht') is not True:
+                raise ValueError(f'{wo}: versetzen nur im Stand (nach.steht true)')
+            if 'ort' not in e:
+                raise ValueError(f'{wo}: ort fehlt')
+            try:
+                eintrag['versatz'] = versatz_konfig(e['ort'], zusatz=zusatz)
+            except ValueError as fehler:
+                raise ValueError(f'{wo}.{fehler}') from None
+            sieht = e.get('kreisel_sieht_drehung', True)
+            if not isinstance(sieht, bool):
+                raise ValueError(f'{wo}.kreisel_sieht_drehung: Wahrheitswert erwartet')
+            if not sieht and not zusatz:
+                raise ValueError(f'{wo}: kreisel_sieht_drehung false nur in einem Zusatz '
+                                 '(der Kreisel sähe jede Drehung)')
+            eintrag['kreisel_sieht_drehung'] = sieht
+        elif art == 'notaus':
+            if 'loesen_nach_s' in e:
+                eintrag['loesen_nach_s'] = _zahl(e['loesen_nach_s'], f'{wo}.loesen_nach_s',
+                                                 groesser=True)
+        elif art in ('laserpause', 'odom_pause'):
+            eintrag['dauer_s'] = _zahl(e.get('dauer_s'), f'{wo}.dauer_s', groesser=True)
+        elif art == 'sperre':
+            rechteck = e.get('rechteck')
+            if (not isinstance(rechteck, (list, tuple)) or len(rechteck) != 4
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                               for v in rechteck)
+                    or not (rechteck[0] < rechteck[1] and rechteck[2] < rechteck[3])):
+                raise ValueError(f'{wo}.rechteck: (x0, x1, y0, y1) mit x0 < x1, y0 < y1 erwartet')
+            eintrag['rechteck'] = [float(v) for v in rechteck]
+            if 'entfernen_nach_s' in e:
+                eintrag['entfernen_nach_s'] = _zahl(e['entfernen_nach_s'],
+                                                    f'{wo}.entfernen_nach_s', groesser=True)
+        ids.append(kennung)
+        aus.append(eintrag)
+    return aus
+
+
+class Bewegungsmelder:
+    """Wie lange gilt jede Bewegungsart schon durchgehend (BEWEGUNGEN)? Rein, je Probe.
+
+    ``aktualisieren`` mit wahrem (v, w), /localization/ready (None: noch keine
+    Nachricht, zählt nicht als false), Zustand und Phase der Mission -> {Art: Sekunden
+    seit Beginn der laufenden Strecke oder None}. ``steht``: letzte Probe unter den
+    Schwellen für Stillstand.
+    """
+
+    def __init__(self, tor_phasen=()):
+        self.tor_phasen = tuple(tor_phasen)
+        self.seit = {art: None for art in BEWEGUNGEN}
+        self.steht = False
+
+    def bedingungen(self, v, w, ready, zustand, phase) -> dict:
+        steht = abs(v) < STEHEN_V and abs(w) < STEHEN_W
+        return {'sucht_dreht': ready is False and abs(w) >= DREHEN_W and abs(v) < DREHEN_V,
+                'rueckwaerts': v <= -DREHEN_V,
+                'mission_steht': zustand == 'running' and phase in self.tor_phasen and steht}
+
+    def aktualisieren(self, t, v, w, ready, zustand=None, phase=None) -> dict:
+        v, w = float(v), float(w)
+        for art, gilt in self.bedingungen(v, w, ready, zustand, phase).items():
+            if not gilt:
+                self.seit[art] = None
+            elif self.seit[art] is None:
+                self.seit[art] = float(t)
+        self.steht = abs(v) < STEHEN_V and abs(w) < STEHEN_W
+        return {art: (None if s is None else float(t) - s) for art, s in self.seit.items()}
+
+
+class Ereignisplan:
+    """Ereignisse eines Laufs: wann fällig, was geschah (rein, ohne ROS; Entwurf 3.9).
+
+    ``faellig(zustand)`` gibt die offenen Ereignisse in der Reihenfolge des Manifests,
+    deren Auslöser jetzt gilt. ``zustand``: ``t`` (s seit Laufbeginn), ``t_bereit``,
+    ``auftraege`` ({Nummer: {laeuft, gefahren_m, t_ende}}), wahres ``v``, ``steht``,
+    ``tuer`` (Nummer der Türöffnung unter base_link oder None) und ``bewegung``
+    (Bewegungsmelder). Jedes Ereignis wird höchstens einmal ausgeführt; der Lauf
+    meldet ``ausgefuehrt``, ``nicht_ausfuehrbar`` (endgültig, mit Grund) oder
+    ``versuch`` (bleibt offen). ``abschliessen`` am Ende: Was dann noch offen ist,
+    trat nie ein.
+    """
+
+    def __init__(self, ereignisse):
+        self.ereignisse = list(ereignisse)
+        self.stand = {e['id']: {'id': e['id'], 'art': e['art'], 'status': 'offen', 't_s': None,
+                                'grund': None, 'versuche': 0, 'info': {}}
+                      for e in self.ereignisse}
+
+    def hat_art(self, art: str) -> bool:
+        return any(e['art'] == art for e in self.ereignisse)
+
+    def _zeit(self, kennung):
+        s = self.stand.get(kennung) or {}
+        return s.get('t_s') if s.get('status') == 'ausgefuehrt' else None
+
+    def ausloeser_gilt(self, nach: dict, zustand: dict) -> bool:
+        t = float(zustand['t'])
+        auftrag = (zustand.get('auftraege') or {}).get(nach.get('auftrag')) or {}
+        if 'bereit_s' in nach:
+            t_bereit = zustand.get('t_bereit')
+            gilt = t_bereit is not None and t >= t_bereit + nach['bereit_s']
+        elif 'gefahren_m' in nach:
+            gilt = (bool(auftrag.get('laeuft'))
+                    and (auftrag.get('gefahren_m') or 0.0) >= nach['gefahren_m']
+                    and float(zustand.get('v', 0.0)) >= nach.get('mindest_v', 0.0))
+        elif 'ende_s' in nach:
+            gilt = auftrag.get('t_ende') is not None and t >= auftrag['t_ende'] + nach['ende_s']
+        elif 'in_tuer' in nach:
+            gilt = bool(auftrag.get('laeuft')) and zustand.get('tuer') == nach['in_tuer']
+        elif 'ereignis' in nach:
+            t_vorher = self._zeit(nach['ereignis'])
+            gilt = t_vorher is not None and t >= t_vorher + nach['nach_s']
+        else:
+            seit = (zustand.get('bewegung') or {}).get(nach['bewegung'])
+            gilt = seit is not None and seit >= nach['seit_s']
+        return gilt and (not nach.get('steht') or bool(zustand.get('steht')))
+
+    def faellig(self, zustand: dict) -> list:
+        return [e for e in self.ereignisse if self.stand[e['id']]['status'] == 'offen'
+                and self.ausloeser_gilt(e['nach'], zustand)]
+
+    def ausgefuehrt(self, kennung: str, t_s: float, **info) -> None:
+        s = self.stand[kennung]
+        if s['status'] != 'offen':
+            raise ValueError(f'Ereignis {kennung}: schon {s["status"]}')
+        s.update(status='ausgefuehrt', t_s=round(float(t_s), 3))
+        s['info'].update(info)
+
+    def nicht_ausfuehrbar(self, kennung: str, t_s: float, grund: str) -> None:
+        s = self.stand[kennung]
+        if s['status'] != 'offen':
+            raise ValueError(f'Ereignis {kennung}: schon {s["status"]}')
+        s.update(status='nicht_ausfuehrbar', t_s=round(float(t_s), 3), grund=str(grund))
+
+    def versuch(self, kennung: str, grund: str) -> None:
+        """Jetzt nicht ausführbar, bleibt offen (etwa: Sperre läge auf Amadeus)."""
+        s = self.stand[kennung]
+        s['versuche'] += 1
+        s['grund'] = str(grund)
+
+    def ergaenzen(self, kennung: str, **info) -> None:
+        self.stand[kennung]['info'].update(info)
+
+    def offen(self) -> list:
+        return [k for k, s in self.stand.items() if s['status'] == 'offen']
+
+    def koennen_noch(self, auftraege: dict) -> list:
+        """Offene Ereignisse, die nach dem letzten Auftrag noch eintreten können.
+
+        ``auftraege``: {Nummer: {t_ende, ...}} wie in ``faellig``; es läuft keiner
+        mehr. Zeit (bereit_s) und Bewegung können noch eintreten; Weg und Tür eines
+        Auftrags nicht mehr; ende_s nur, wenn der Auftrag ein Ende hatte; ein
+        Folgeereignis nur, wenn sein Vorgänger ausgeführt ist oder noch eintreten kann.
+        """
+        moeglich = []
+        for e in self.ereignisse:
+            if self.stand[e['id']]['status'] != 'offen':
+                continue
+            nach = e['nach']
+            if 'gefahren_m' in nach or 'in_tuer' in nach:
+                continue
+            if 'ende_s' in nach and ((auftraege or {}).get(nach['auftrag']) or {}).get(
+                    't_ende') is None:
+                continue
+            if 'ereignis' in nach and not (self._zeit(nach['ereignis']) is not None
+                                           or nach['ereignis'] in moeglich):
+                continue
+            moeglich.append(e['id'])
+        return moeglich
+
+    def letzte_ausfuehrung(self):
+        zeiten = [s['t_s'] for s in self.stand.values() if s['status'] == 'ausgefuehrt']
+        return max(zeiten) if zeiten else None
+
+    def abschliessen(self, t_s: float) -> None:
+        for s in self.stand.values():
+            if s['status'] == 'offen':
+                grund = 'Auslöser trat bis zum Ende nicht ein'
+                if s['versuche']:
+                    grund += f' ({s["versuche"]} Versuche: {s["grund"]})'
+                s.update(status='nicht_ausfuehrbar', t_s=round(float(t_s), 3), grund=grund)
+
+    def alle_ausgefuehrt(self) -> bool:
+        return all(s['status'] == 'ausgefuehrt' for s in self.stand.values())
+
+    def bericht(self) -> list:
+        return [dict(self.stand[e['id']], ausgefuehrt=self.stand[e['id']]['status']
+                     == 'ausgefuehrt', nach=dict(e['nach'])) for e in self.ereignisse]

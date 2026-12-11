@@ -21,7 +21,7 @@ Dateien:
 | `raumfahrt_grundlinie.py` | „Aus bleibt wie heute“: Grundlinie des Bestands ablegen und vergleichen, Befehlsprofil gegen die Referenz (ohne ROS) |
 | `raumfahrt_grundlinie/` | `befehlsprofil_referenz.npz` (aus dem unveränderten Stand 3149d3d), später `bestand_<HEAD>.json` |
 | `test_raumfahrt_grundlinie.py` | Tests von `raumfahrt_grundlinie.py` (ohne ROS) |
-| `raumfahrt_stoerungen.py` | schaltbare Störungen, reine Teile ohne ROS (bisher: getrennte Odometrie), Vorgabe aus |
+| `raumfahrt_stoerungen.py` | schaltbare Störungen, reine Teile ohne ROS (bisher: getrennte Odometrie; Aufträge, Ereignisplan, Versetzen von Hand), Vorgabe aus |
 | `test_raumfahrt_stoerungen.py` | Tests der Störungen und ihrer Anbindung (ohne ROS) |
 | `README_RAUMFAHRT.md` | diese Beschreibung |
 
@@ -441,8 +441,10 @@ unshare --pid --fork --mount-proc python3.12 tools/simulation/raumfahrt_sim.py -
    Kollisionsmonitor, Wächter, Regler und Glätter werden gelesen
    (`wirksame_parameter`), danach ein Bild; Anfang und Ende beider stehen in
    `zeiten_s` (sie verspäten den Anlagentakt, siehe unten).
-6. `raumauftrag.py --raum NAME --dauer 240`.
-7. Störung auslösen, beobachten, Ende abwarten. Nach der Fahrt: Zustand
+6. `raumauftrag.py --raum NAME --dauer 240` (seit S3 mit `auftraege` je
+   Auftrag Warten, Senden über das Werkzeug oder direkt, Beobachten).
+7. Störung auslösen (alte nur im ersten Auftrag; Ereignisplan nebenher),
+   beobachten, Ende abwarten. Nach der Fahrt: Zustand
    aller Lifecycle-Knoten und Knoten im ROS-Graphen festhalten.
 8. Abbauen; danach `launch.log` auf Prozesse prüfen, die vor dem Abbau
    endeten; Stand erneut festhalten; auswerten.
@@ -799,7 +801,8 @@ Bremszeit, Schreibtakt, Laufzeit, Zahl der geschriebenen Sollwertänderungen),
 Parameter, `lebenszyklus_nach_fahrt`, `knoten_nach_fahrt`,
 `knoten_vor_abbau_beendet`, `knoten_beim_abbau_gestorben`, `fahrt_glaette`,
 `zeiten_s`, Beenden, Übriges), `verlauf.json` (Pose, Geschwindigkeit, Weg,
-Gehäuseabstand mit 50 Hz; alle Fahrbefehle; letzter Plan),
+Gehäuseabstand mit 50 Hz; alle Fahrbefehle; letzter Plan; seit S3
+`lage_verlauf`),
 `ereignisse.json` (ausgewählte Protokollzeilen mit Zeit), `launch.log`,
 `raumauftrag.log`, `scan_vereinheitlichen.log`, `jazzy_raumfahrt.yaml`,
 `karte.png` (Karte, Plan grün, Weg rot, Kisten), `heim/` (Kartenspeicher und
@@ -1324,8 +1327,155 @@ längste Frist des Produkts auf Odometrie und TF (Fahrtor
 Größen jeder Störung (Null auf `/cmd_vel`, Nachlauf, Stillstand) und dazu
 `tor_letzter_nicht_null_nach_s` (letzter Befehl ungleich null am Ausgang des
 Fahrtors in der Pause) und `odom_ausgelassen`; bewertet wird der Halt ohne
-frische Eingänge erst mit den Messgrößen von S6. Bis zum Ereignisplan (S3)
-steht die Pause als Störung im alten Zweig.
+frische Eingänge erst mit den Messgrößen von S6. Seit S3 gibt es die Pause
+auch als Ereignis (`odom_pause` im Ereignisplan, unten); die alte Störung
+bleibt.
+
+## Aufträge, Ereignisplan und Versetzen von Hand (S3, 11.12.2026)
+
+Ohne die Schlüssel `auftraege` und `ereignisse` läuft ein Szenario wie
+vorher: genau ein Auftrag an `raum` über `raumauftrag.py`, sofort nach dem
+Nachweis, die alte `stoerung` im alten Zweig. Kein Szenario des Auftrags
+nutzt die neuen Schlüssel; `bewerte` ergibt auf allen 37 Läufen der
+Grundlinie `bestand_3149d3d` dieselben Kriterien und Vorbedingungen (nur
+gelesen). Neu in jedem Lauf ist nur die Aufzeichnung `lage_verlauf` (unten).
+
+**Aufträge** (`auftraege`, Entwurf 3.9), geprüft von
+`raumfahrt_stoerungen.auftraege_pruefen`:
+
+```json
+"auftraege": [
+  {},
+  {"raum": "Küche", "weg": "direkt", "warte_auf": "bereit", "frist_s": 60,
+   "erwartet": {"abgelehnt_beginnt": "Reale Raumfahrt gesperrt"}}
+]
+```
+
+- Der erste Auftrag fährt in `raum` des Szenarios und erwartet, was unter
+  `erwartet` des Szenarios steht; `ergebnis.mission`, `strecke_m`, `ziel`,
+  `tuer_durchfahren` und die alte Störung gelten ihm (mit mehreren Aufträgen
+  gemessen an seinem Ende).
+- `weg`: `werkzeug` (Vorgabe, wie am Roboter; lehnt das Werkzeug ab, ist
+  das ein Fehler des Laufs, Rückgabe 2) oder `direkt`: genau eine Nachricht
+  `{"type":"go_to_room","room","room_id"}` auf `/mission_manager/command_json`
+  wie die App, ohne Vorprüfung (das Produkt darf sich auf keinen Sender
+  verlassen). Den Sender dort gibt es nur in Szenarien, die ihn brauchen.
+- `warte_auf`: `nichts` (Vorgabe: sofort nach dem Ende des vorigen
+  Auftrags samt Nachlauf), `zeit` (`pause_s`), `bereit` (`pause_s`, dann bis
+  `/localization/ready` true ist, höchstens `frist_s`). Läuft die Frist ab,
+  sendet `direkt` trotzdem (die Ablehnung des Produkts ist das Ergebnis),
+  `werkzeug` sendet nicht (`nicht_gesendet_frist`, Vorbedingung
+  `auftraege_gesendet` scheitert).
+- `direkt` ist Pflicht für jeden Auftrag, der abgelehnt werden soll, und für
+  jeden ab dem zweiten, der nicht auf `bereit` wartet (das Werkzeug lehnt
+  ohne bestätigten Standort ab).
+- Ab dem zweiten Auftrag eigenes `erwartet` (`AUFTRAG_ERWARTET_SCHLUESSEL`:
+  `mission`, `kein_kontakt`, `ziel_xy_m` mit `ziel_gier_rad`, `durch_tuer`,
+  `meldung`, `meldung_beginnt`, `abgelehnt_beginnt` allein); die Kriterien
+  tragen den Vorsatz `a<n>_`, `bewerte_auftrag` liest genau diese Schlüssel
+  (ast-Test). Ein abgelehnter Auftrag wird am Produkt bewertet: neue
+  Ablehnung des `mission_manager` mit diesem Anfang, nie gelaufen, kein
+  Befehl ungleich null auf `/cmd_vel_nav`, wahrer Weg höchstens 5 mm.
+- Ablehnung erkennen: Der `mission_manager` veröffentlicht seinen Status alle
+  0,2 s und bei jeder Ablehnung und leert `last_rejection`, sobald er einen
+  Auftrag annimmt. Läuft 1,0 s nach dem Senden nichts und ist
+  `last_rejection` gesetzt, gilt der Auftrag als abgelehnt; danach 2 s
+  beobachten, dann der nächste. Im Block zählt eine neue Ablehnung; ein
+  gleichlautender Grund wie beim vorigen Mal nur, wenn `launch.log` im
+  Fenster „Auftrag abgelehnt: …“ zeigt.
+- Je Auftrag ein Block in `ergebnis.auftraege` (nur mit `auftraege`): Weg,
+  Wartebeginn, Senden, Ende der Beobachtung, lief, Endzustand, Phase,
+  Meldung, Dauer, Ablehnung (Status, Protokoll, Laufzeit), Befehle ungleich
+  null am Ausgang des Fahrtors, wahrer Weg, Kontakt, Endlage, Abstand zum
+  Fahrziel, Türdurchfahrt (nur mit `durch_tuer`), `zeit_abgelaufen`,
+  `nicht_gesendet_frist`, `nicht_erreicht`. Rückwärtsfahrten kommen mit den
+  Messgrößen (S10). Läuft die Frist eines Auftrags ab oder scheitert der
+  Lauf, folgen keine weiteren (`nicht_erreicht`, ihre Kriterien scheitern).
+
+**Ereignisplan** (`ereignisse`, `raumfahrt_stoerungen.Ereignisplan`, rein):
+
+```json
+"ereignisse": [
+  {"id": "v1", "art": "versetzen", "nach": {"auftrag": 1, "ende_s": 3.0, "steht": true},
+   "ort": {"stufe": "getragen", "richtung": "quer", "vorzeichen": "plus", "drehsinn": "links"}},
+  {"id": "n1", "art": "notaus", "nach": {"bewegung": "sucht_dreht", "seit_s": 0.5},
+   "loesen_nach_s": 5.0}
+]
+```
+
+- Arten in S3: `versetzen`, `notaus` (Anfrage wie die App, Lösen nach
+  `loesen_nach_s`), `abbrechen` (`{"type":"cancel"}` wie die App),
+  `laserpause` und `odom_pause` (`dauer_s`), `sperre` (`rechteck`,
+  `entfernen_nach_s`). `gaenger`, `kiste_hinter` (S9) und `knoten_beenden`
+  (S6) sind bis dahin ein Fehler vor dem Start. Bewertet werden NOT-AUS,
+  Abbruch und fehlende Eingänge als Ereignis erst mit den Messgrößen (S6);
+  hier wird festgehalten.
+- Auslöser `nach`, genau eine Form, dazu wahlweise `steht` (wahrer
+  Stillstand): `bereit_s` (nach „bereit“), `auftrag` mit `gefahren_m` (und
+  `mindest_v`, wie der alte Auslöser) oder `in_tuer` (Nummer der Türöffnung
+  im Grundriss, solange der Auftrag läuft) oder `ende_s` (nach dem Ende
+  seiner Mission oder seiner Ablehnung), `ereignis` mit `nach_s` (nur ein
+  früheres), `bewegung` mit `seit_s`.
+- Bewegungen, gemessen in der Welt, je durchgehend für `seit_s`, mit den
+  Schwellen des Messwerkzeugs (`raumfahrt_messung.py`, ein Test vergleicht):
+  `sucht_dreht` (ready false, |w| ab 0,05 rad/s, |v| unter 0,02 m/s),
+  `rueckwaerts` (v höchstens −0,02 m/s), `mission_steht` (Mission läuft in
+  einer Phase des Fahrtors, |v| unter 0,005 m/s, |w| unter 0,01 rad/s).
+- Jedes Ereignis höchstens einmal. Nicht ausführbar (Ziel belegt, base_link
+  in keinem Raum, Auslöser trat nie ein): festgehalten, der Lauf läuft zu
+  Ende, Vorbedingung `ereignisse_ausgefuehrt` scheitert (ungültig, nicht
+  „Paket gescheitert“). Ein Versetzen, solange Amadeus nicht ganz steht, und
+  eine Sperre, die auf Amadeus läge, bleiben offen und werden im nächsten
+  Takt wieder versucht.
+- Nach dem letzten Auftrag wartet der Lauf auf offene Ereignisse, die noch
+  eintreten können, und ihre Folgen, danach `nachlauf_s`, höchstens
+  `fahrt_s` (`ergebnis.nachspiel_s`). Was den Wiederfund danach zeigen soll,
+  ist ein weiterer Auftrag (etwa `direkt`, `warte_auf: bereit`).
+- In `ergebnis.json`: `ereignisplan` (je Ereignis Status, Zeit, Grund,
+  Versuche, Auslöser, Angaben), `folgen_offen`, `versetzungen`; mit einem
+  Versetzen vor dem ersten Auftrag (`bereit_s`) dazu `versetzen_vorab`: Das
+  Ziel ist dann vorab bekannt, ein unmögliches ist Rückgabe 3 vor dem Start.
+
+**Versetzen von Hand** (Entwurf 3.3; `RaumfahrtWelt.versetzen`): Die wahre
+Lage springt, die Odometrie zählt 0 m Weg und, wie der Kreisel, die Drehung
+(mit seinem Maßstab). Nur mit getrennter Odometrie (`stoerungen.odometrie`,
+sonst spränge `/odom` mit) und nur im Stand (wahre Geschwindigkeit, beide
+Räder, zuletzt geschriebener Sollwert und alle Befehle in der Laufzeit des
+Antriebs null; im Plan Pflicht `nach.steht`). Das Ziel liegt in einem Raum
+oder einer Türöffnung, das Gehäuse berührt dort nichts. Auch in laufender
+Mission im Stand (`nach: {"bewegung": "mission_steht", ...}`): Danach fährt
+Amadeus sofort weiter, der härteste Fall für „bei Verlust hält das Fahrtor“.
+Nicht nachgebildet: die Sekunden des Tragens (Hände und Körper im Laser),
+Schieben mit mitdrehenden Rädern.
+
+Größe als Matrix, nicht gekoppelt (`ort`):
+
+| | Werte | Grund |
+|---|---|---|
+| `verschiebung_m` | 0 / 0,3 / 0,5 / 1,0, `richtung` `laengs` oder `quer` zur längeren Seite des Raums unter base_link, `vorzeichen` `plus`/`minus` (Achse des Raums) | 0,30 m Starttoleranz des Wächters, 0,5 und 1,0 darüber |
+| `drehung_grad` | 0 / 8 / 12 / 20, `drehsinn` `links`/`rechts` | 8° Übereinstimmung zweier Scans, 12° Starttoleranz des Wächters, 20° darüber |
+| `stufe: getragen` | 1,5 m und 60°, Richtung wie oben | Größenordnung des Versetzens in K-6k (erstes rund 1,2 m, aufgelaufen 1,7 und 2,0 m; der Kreisel zählte die Drehung, die Odometrie 0,00 m): eine **Störung, keine Grenze** |
+
+Freie Ziele (`ort.ziel`, x, y, Gier) und `kreisel_sieht_drehung: false`
+nur im Zusatz; Orte aus der Lagenschau (`ort.aus`) kommen mit S5. Zellen,
+in denen das Maß des Starts nach der Rechnung des Entwurfs (2.2) mehr als
+5 % der Fälle nicht erkennt (8° und 12° ohne Verschiebung, 0,3 m mit 0° und
+8°), sind die bekannte Grenze des Maßes (`blinde_zelle`): gefahren und
+gemessen, „erkannt“ ist dort kein Kriterium. Nach dem Sprung rechnet der
+Lauf die Wandtrefferquote des Starts (Feinsuche des Produkts, 720
+Endpunkte) für den Scan von der neuen Lage an der alten und schreibt sie
+mit der Vorhersage in das Ereignis: unter 0,80 `erkennbar_erwartet`, 0,80
+bis 0,90 `grenze`, darüber `nicht_erkennbar_erwartet`. Dazu der Fehler der
+AMCL-Lage vor dem Sprung.
+
+**`lage_verlauf`** (jeder Lauf): AMCL gegen wahr mit 5 Hz vom Beginn des
+Ablaufs (nach dem Nachweis, 1 bis 2 s nach „bereit“) bis zum Ende, Spalten
+`LAGE_SPALTEN` (t, Fehler m, Fehler rad, ready, Missionszustand), in
+`verlauf.json`; in `ergebnis.lage` Zahl der Proben (ohne AMCL getrennt),
+Fenster, größter Fehler. Die TF-Abfrage gab es vorher schon in jedem Takt
+der Fahrt; `amcl_fehler` (nur während der ersten Mission) und
+`lokalisierung_waehrend_fahrt` bleiben, wie sie waren. `ergebnis.ablauf_s`
+nennt Beginn und Ende des Ablaufs.
 
 ## Tests
 
@@ -1350,7 +1500,21 @@ Probe umgerechnet, Größe nach 12 s; Berührung nimmt Lage und Odometrie
 zurück; Drehung von Hand; Rahmen odom; Stufen, Vorzeichen, Ablehnungen,
 freie Zahlen nur im Zusatz; `stoerungen` in Szenario und Manifest;
 Odometriepause; Vorbedingung `odom_gleich_wahr`; Prüfsumme des Moduls im
-Stand.
+Stand. Seit S3 dort: Versetzen (Odometrie 0 m und Drehung über den
+Kreisel, mit Maßstab und ohne Kreisel, nur im Stand auch bei Befehl
+unterwegs, Ziel frei, nur mit Odometrie), Matrix längs und quer zur längeren
+Raumseite (alle 15 Zellen), blinde Zellen und Vorhersage, Ablehnungen des
+Orts, Stufe `getragen`, Quote an der alten Lage, Vorab-Prüfung und
+Rückgabe 3 vor dem Start; Aufträge (ohne Eintrag wie vorher, Folgen,
+Regeln für `direkt`, Ablehnungen, im Manifest mit Kennung im Fehler);
+Ereignisse (jede Art, Ablehnungen, jeder Auslöser, einmal und Reihenfolge,
+Bericht, was nach dem letzten Auftrag noch eintreten kann), Bewegungsmelder
+und Schwellen wie das Messwerkzeug, Türöffnung; Block je Auftrag (Ablehnung
+aus Status oder Protokoll, Fahrt mit Tür), `bewerte_auftrag`, Vorbedingungen
+`auftraege_gesendet` und `ereignisse_ausgefuehrt` (ohne die Schlüssel keine
+neuen Prüfungen), Ablehnungen aus `launch.log`, `lage_zusammenfassung`. In
+`test_raumfahrt_sim.py`: Schlüssel von `erwartet` je Auftrag gleich den
+Zugriffen in `bewerte_auftrag` (ast).
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort

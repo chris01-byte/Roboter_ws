@@ -18,7 +18,9 @@ Echt (Produkt, unverändert gestartet):
   Räume mit Fahrziel entstehen über /semantic_map/command_json (upsert_room
   wie die App), die Bindung stößt genau ein „list“ an den Kartenspeicher an
   (wie die App beim Öffnen);
-- der Raumauftrag geht über tools/kartierung/raumauftrag.py --raum NAME.
+- der Raumauftrag geht über tools/kartierung/raumauftrag.py --raum NAME
+  (seit S3 in Szenarien mit ``auftraege`` mehrere nacheinander, wahlweise
+  direkt wie die App auf /mission_manager/command_json).
 
 Gespielt (diese Datei):
 - die Wohnung (sh_robustheit_welt.GrundrissWelt) und daraus eine 3-cm-Karte:
@@ -39,7 +41,9 @@ Gespielt (diese Datei):
   statt (Kontakt wird gezählt, Amadeus bleibt an der Berührstelle);
 - Störungen je Szenario (hohe Kiste voraus, hohe Kiste im Haltebereich,
   niedrige Kiste, NOT-AUS, Laserpause, Odometriepause); schaltbare Störungen
-  unter ``stoerungen`` (raumfahrt_stoerungen.py), Vorgabe aus.
+  unter ``stoerungen`` (raumfahrt_stoerungen.py), Vorgabe aus; seit S3 ein
+  Ereignisplan (``ereignisse``: Versetzen von Hand, NOT-AUS, Abbruch,
+  Laser- und Odometriepause, Sperre, mit Bewegungsauslösern), Vorgabe aus.
 
 Auswertung: Vorbedingungen (Aufbau, Manifest, Stand des Laufs, Prüfungen,
 die in diesem Lauf nicht scheitern konnten) stehen getrennt von den
@@ -98,9 +102,10 @@ from sh_robustheit import kostenkarte_ueber  # noqa: E402
 from sh_robustheit_welt import (  # noqa: E402
     KOERPER, MAX_SCHRITT_S, RADABSTAND_M, GrundrissWelt)
 from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne ROS)
-    ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL, Odometrie,
+    ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL, Bewegungsmelder,
+    Ereignisplan, Odometrie, auftraege_fuer, auftraege_pruefen, ereignisse_pruefen,
     gier_differenz, odom_abweichung, odom_pause_aktiv, odometrie_bauen, odometrie_konfig,
-    odometrie_werte, stoerungen_fuer, welt_zu_odom)
+    odometrie_werte, quote_klasse, stoerungen_fuer, tuer_von, versatz_ziel, welt_zu_odom)
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 RAUMAUFTRAG = REPO / 'tools' / 'kartierung' / 'raumauftrag.py'
@@ -134,6 +139,12 @@ ANTRIEB_SCHLUESSEL = ('modell', 'anfahr_ms', 'brems_ms', 'schreibtakt_s', 'laufz
 # Vorzeichen wirkt wie 0. Gemessen ist keines davon.
 RICHTUNGSWECHSEL = ('frei', 'betrag', 'null')
 STILL_REST_M = 0.005            # Stillstand: ab dann bis zum Fensterende weniger als 5 mm Weg
+# Auftragsweg „direkt“ (seit S3): Der mission_manager veröffentlicht seinen Status alle
+# 0,2 s und bei jeder Ablehnung; nach 1,0 s (fünf Takte) ohne laufende Mission mit
+# gesetzter last_rejection gilt der Auftrag als abgelehnt (ein angenommener Auftrag
+# leert sie). Danach 2 s beobachten (Entwurf 3.9), dann weiter mit dem nächsten.
+ABLEHNUNG_WARTEN_S = 1.0
+ABGELEHNT_BEOBACHTEN_S = 2.0
 NULL_AB = 1e-6                  # Fahrbefehl gilt als null (wie raumauftrag.py)
 ENDZUSTAENDE = ('success', 'failed', 'canceled')
 LEBENSZYKLUS = ('karte_ansehen_map_server', 'amcl', 'controller_server', 'planner_server',
@@ -226,7 +237,10 @@ SZENARIO_SCHLUESSEL = frozenset({
     'beleg_einzeltest', 'bekannte_grenze', 'bekannte_grenze_grund',
     'bekannte_grenze_kriterien', 'zusatz', 'antrieb', 'budgets', 'startplatz_regel',
     # schaltbare Störungen (raumfahrt_stoerungen.STOERUNGEN_SCHLUESSEL), Vorgabe aus
-    'stoerungen'})
+    'stoerungen',
+    # seit S3: mehrere Aufträge und Ereignisplan (raumfahrt_stoerungen.auftraege_pruefen,
+    # ereignisse_pruefen); ohne sie ein Auftrag über das Werkzeug wie vorher
+    'auftraege', 'ereignisse'})
 # Genau die Schlüssel, die bewerte (und der Lauf) aus „erwartet“ lesen; ein Test
 # sammelt die Zugriffe mit ast und vergleicht (test_erwartet_schluessel_wie_bewerte)
 ERWARTET_SCHLUESSEL = frozenset({
@@ -331,6 +345,16 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                 odometrie_konfig(odometrie, zusatz=s.get('zusatz') is True)
             except ValueError as fehler:
                 raise ValueError(f'{wo}: {fehler}') from None
+        # Aufträge und Ereignisplan (seit S3), streng; ohne sie wie vorher
+        try:
+            auftraege = auftraege_pruefen(s, manifest['welt']['fahrziele'])
+            ereignisse_pruefen(s.get('ereignisse'), anzahl_auftraege=len(auftraege),
+                               anzahl_tueren=len(manifest['welt']['grundriss'].get(
+                                   'durchgaenge') or ()),
+                               zusatz=s.get('zusatz') is True,
+                               mit_odometrie=odometrie is not None)
+        except (ValueError, KeyError) as fehler:
+            raise ValueError(f'{wo}: {fehler}') from None
     ids = [s['id'] for s in manifest['szenarien']]
     if len(ids) != len(set(ids)):
         raise ValueError('Szenario-IDs doppelt')
@@ -619,6 +643,10 @@ def antrieb_bauen(antrieb: dict) -> Ess23Antrieb:
     return Ess23Antrieb(**werte)
 
 
+class NichtImStand(ValueError):
+    """Versetzen abgelehnt, weil Amadeus gerade nicht steht (ein späterer Versuch kann gehen)."""
+
+
 class RaumfahrtWelt(GrundrissWelt):
     """Gespielte Wohnung mit starrer Berührung und Kisten während der Fahrt.
 
@@ -644,6 +672,10 @@ class RaumfahrtWelt(GrundrissWelt):
       die Odometrie zählt in jedem Teilschritt, auch im Stand, und wird bei
       einer Berührung mit der Lage zurückgenommen. Ohne Odometrie rechnet
       ``integrate`` genau wie vorher.
+    - ``versetzen`` (seit S3, Entwurf 3.3): von Hand versetzen; die wahre Lage
+      springt, die Odometrie zählt 0 m Weg und (wie der Kreisel) die Drehung.
+      Nur mit getrennter Odometrie und nur im Stand; ``versetzungen`` hält
+      jeden Sprung fest.
     """
 
     def __init__(self, start, grundriss: dict, antrieb: Ess23Antrieb = None, starr: bool = True,
@@ -671,6 +703,7 @@ class RaumfahrtWelt(GrundrissWelt):
         self.letzter_koerper = kontur_freiraum(self.pose, self.obstacles)
         self.minimum_koerper = self.letzter_koerper
         self.koerper_engste = None
+        self.versetzungen = []      # je Versetzen von Hand: Zeit, von, nach, Drehung
 
     # --- Eingriffe -----------------------------------------------------------
     def hohe_kiste(self, mitte, groesse: float) -> np.ndarray:
@@ -711,6 +744,80 @@ class RaumfahrtWelt(GrundrissWelt):
 
     def alle_hindernisse(self) -> list:
         return list(self.obstacles) + [b for b, _ in self.niedrig]
+
+    def antrieb_ruht(self) -> bool:
+        """Steht Amadeus und ist kein Fahrbefehl unterwegs?
+
+        Wahre Geschwindigkeit null, beide Räder null, zuletzt geschriebener
+        Sollwert null und kein Befehl ungleich null in der Laufzeit des Antriebs.
+        """
+        with self.lock:
+            if np.any(self.velocity):
+                return False
+            m = self.motoren
+            if m is None:
+                return True
+            return (not any(m.tempo) and not any(m.ziel)
+                    and not any(any(wert) for _, wert in m.befehle))
+
+    def versetzen_grund(self, ziel):
+        """Warum ein Versetzen an ``ziel`` (x, y, Gier) nicht geht, sonst None.
+
+        Das Ziel muss in einem Raum oder einer Türöffnung liegen und das Gehäuse
+        darf dort nichts berühren (kontur_freiraum > 0, mit Kisten und Sperren).
+        """
+        x, y = float(ziel[0]), float(ziel[1])
+        flaechen = list(self.raeume.values()) + list(self.durchgaenge)
+        if not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, x1, y0, y1 in flaechen):
+            return 'Ziel liegt in keinem Raum und keiner Türöffnung'
+        with self.lock:
+            frei = kontur_freiraum(ziel, self.alle_hindernisse())
+        if frei <= 0.:
+            return 'Gehäuse am Ziel berührt ein Hindernis'
+        return None
+
+    def versetzen(self, ziel=None, relativ=None, kreisel_sieht_drehung: bool = True) -> dict:
+        """Von Hand versetzen (Entwurf 3.3): wahre Lage springt, die Odometrie zählt 0 m.
+
+        ``ziel`` (x, y, Gier im Weltrahmen) oder ``relativ`` (dx, dy, dGier im
+        Körperrahmen). Mit ``kreisel_sieht_drehung`` geht die Drehung über
+        ``Odometrie.gier_sprung`` in die Gier (wie am Roboter: K-6k zählte die
+        Drehung, aber 0,00 m Weg); false lässt sie stehen (unphysikalisch, nur
+        Zusatz). NichtImStand, wenn Amadeus nicht steht (antrieb_ruht);
+        ValueError ohne getrennte Odometrie oder bei unmöglichem Ziel.
+        """
+        if (ziel is None) == (relativ is None):
+            raise ValueError('versetzen: genau eins von ziel und relativ')
+        with self.lock:
+            if self.odometrie is None:
+                raise ValueError('versetzen braucht die getrennte Odometrie (stoerungen.odometrie)')
+            if not self.antrieb_ruht():
+                raise NichtImStand('versetzen nur im Stand (Räder, Sollwert und Befehle null)')
+            x, y, gier = (float(v) for v in self.pose)
+            if relativ is not None:
+                dx, dy, dgier = (float(v) for v in relativ)
+                c, s = math.cos(gier), math.sin(gier)
+                ziel = (x + c * dx - s * dy, y + s * dx + c * dy, gier + dgier)
+            else:
+                ziel = tuple(float(v) for v in ziel)
+                dgier = gier_differenz(ziel[2], gier)
+            grund = self.versetzen_grund(ziel)
+            if grund is not None:
+                raise ValueError(f'versetzen: {grund}')
+            self.pose[:] = ziel[0], ziel[1], math.atan2(math.sin(ziel[2]), math.cos(ziel[2]))
+            self.velocity[:] = 0.
+            self.checked_pose = None
+            if kreisel_sieht_drehung:
+                self.odometrie.gier_sprung(dgier)
+            self.letzter_koerper = kontur_freiraum(self.pose, self.alle_hindernisse())
+            eintrag = {'t_s': self.zeit_s, 'von': [round(v, 4) for v in (x, y, gier)],
+                       'nach': [round(float(v), 4) for v in self.pose],
+                       'verschiebung_m': round(math.hypot(ziel[0] - x, ziel[1] - y), 4),
+                       'drehung_rad': round(dgier, 4),
+                       'kreisel_sieht_drehung': bool(kreisel_sieht_drehung),
+                       'koerper_frei_m': round(float(self.letzter_koerper), 4)}
+            self.versetzungen.append(eintrag)
+            return dict(eintrag)
 
     # --- Physik --------------------------------------------------------------
     def integrate(self, command, dt, tau=.05):
@@ -955,6 +1062,50 @@ def vorpruefen(manifest: dict, szenario: dict, gitter, ursprung, mit_abgleich: b
             'fehler_gier_rad': round(abs(math.atan2(math.sin(best.yaw_rad - sgier),
                                                     math.cos(best.yaw_rad - sgier))), 3)}
     return ergebnis
+
+
+def quote_an_lage(scorer, punkte, lage) -> tuple:
+    """Maß des Starts (Score, Wandtrefferquote) eines Scans an einer gegebenen Lage.
+
+    Dieselbe Rechnung wie die Feinsuche des Produkts
+    (robot_navigation.global_scan_matcher: 720 Endpunkte, 120 Strahlen für den
+    Freiraum) an genau einer Lage. Beim Versetzen (Entwurf 3.3): Scan von der
+    neuen wahren Lage, gerechnet an der alten (geglaubten) Lage.
+    """
+    if str(REPO / 'src' / 'robot_navigation') not in sys.path:
+        sys.path.insert(0, str(REPO / 'src' / 'robot_navigation'))
+    from robot_navigation.global_scan_matcher import (
+        REFINE_RAYS, build_ray_samples, select_evenly, transform_points)
+    p = np.asarray(punkte, dtype=float)
+    endpunkte = transform_points(select_evenly(p, REFINE_RAYS), LASER_TF[0], LASER_TF[1],
+                                 LASER_TF[3])
+    strahlen = build_ray_samples(p, LASER_TF[0], LASER_TF[1], LASER_TF[3], 120)
+    score, quote = scorer.score(np.array([float(lage[0])]), np.array([float(lage[1])]),
+                                np.array([float(lage[2])]), endpunkte, strahlen)
+    return float(score[0]), float(quote[0])
+
+
+def versetzen_vorab(welt: RaumfahrtWelt, ereignisse) -> list:
+    """Vorprüfung ohne ROS: Versetzziele der Ereignisse, die vor dem ersten Auftrag fallen.
+
+    Nur Auslöser ``bereit_s``: Dann steht Amadeus noch am Startplatz und das Ziel
+    ist vorab bekannt. -> [{id, ziel, grund}] (grund None: möglich). Eine
+    unmögliche Geometrie ist ein Fehler des Aufrufs (Rückgabe 3), kein Paketbefund.
+    """
+    aus = []
+    for e in ereignisse:
+        if e['art'] != 'versetzen' or 'bereit_s' not in e['nach']:
+            continue
+        raum = welt.raum_von(welt.pose[:2])
+        try:
+            ziel = versatz_ziel(welt.pose, None if raum is None else welt.raeume[raum],
+                                e['versatz'])
+            grund = welt.versetzen_grund(ziel)
+        except ValueError as fehler:
+            ziel, grund = None, str(fehler)
+        aus.append({'id': e['id'], 'ziel': None if ziel is None else [round(v, 4) for v in ziel],
+                    'grund': grund})
+    return aus
 
 
 def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None) -> dict:
@@ -1554,7 +1705,151 @@ def bewerte(szenario: dict, m: dict):
                                   and st['ruhe_beobachtet_s'] >= e['ruhe_nach_ende_s'] - 0.2
                                   and st.get('nicht_null_nach_ende') == 0
                                   and not st.get('neue_mission_nach_ende'))
+    auftraege = szenario.get('auftraege')
+    if auftraege:
+        # Seit S3: Aufträge ab dem zweiten mit eigenen Kriterien (Vorsatz a<n>_); der
+        # erste ist der Auftrag oben (erwartet des Szenarios). Ein Auftrag, den das
+        # Werkzeug nach Ablauf der Frist nicht senden durfte, macht den Lauf ungültig.
+        bloecke = m.get('auftraege') or []
+        v['auftraege_gesendet'] = (len(bloecke) == len(auftraege) and not any(
+            b.get('nicht_gesendet_frist') for b in bloecke))
+        for nummer, auftrag in enumerate(auftraege[1:], 2):
+            k.update(bewerte_auftrag(nummer, auftrag,
+                                     bloecke[nummer - 1] if len(bloecke) >= nummer else {}))
+    if szenario.get('ereignisse'):
+        # Seit S3: Ein Ereignis, das nicht ausgeführt wurde (Ziel belegt, Auslöser trat
+        # nie ein), macht den Lauf ungültig, nicht „Paket gescheitert“
+        plan = m.get('ereignisplan') or []
+        v['ereignisse_ausgefuehrt'] = (len(plan) == len(szenario['ereignisse'])
+                                       and all(x.get('ausgefuehrt') for x in plan))
     return all(k.values()) and all(v.values()), k, v
+
+
+def bewerte_auftrag(nummer: int, auftrag: dict, block: dict) -> dict:
+    """Kriterien eines Auftrags ab dem zweiten (Entwurf 3.9), Vorsatz ``a<nummer>_``.
+
+    Liest aus ``auftrag['erwartet']`` genau AUFTRAG_ERWARTET_SCHLUESSEL (ein Test
+    sammelt die Zugriffe mit ast). Ein Auftrag, der abgelehnt werden soll
+    (``abgelehnt_beginnt``, nur über den Weg „direkt“), wird am Produkt bewertet:
+    neue Ablehnung des mission_manager mit diesem Anfang, nie gelaufen, kein
+    Befehl ungleich null am Ausgang des Fahrtors (/cmd_vel_nav), wahrer Weg
+    höchstens STILL_REST_M. Ein Auftrag ohne Block (nicht erreicht) erfüllt nichts.
+    """
+    e = auftrag.get('erwartet') or {}
+    vor = f'a{nummer}_'
+    k = {}
+    if 'abgelehnt_beginnt' in e:
+        k[vor + 'abgelehnt_mit_grund'] = str(block.get('ablehnung') or '').startswith(
+            e['abgelehnt_beginnt'])
+        k[vor + 'nie_gelaufen'] = block.get('lief') is False
+        k[vor + 'kein_fahrbefehl_tor'] = block.get('tor_nicht_null') == 0
+        k[vor + 'kein_weg'] = block.get('weg_m') is not None and block['weg_m'] <= STILL_REST_M
+    if 'mission' in e:
+        k[vor + 'mission_' + '_oder_'.join(e['mission'])] = block.get('endzustand') in e['mission']
+    if e.get('kein_kontakt'):
+        k[vor + 'kein_kontakt'] = block.get('kontakt') is False
+    if 'ziel_xy_m' in e:
+        z = block.get('ziel') or {}
+        k[vor + 'ziel_erreicht_wahr'] = (z.get('xy_m') is not None and z['xy_m'] <= e['ziel_xy_m']
+                                         and z.get('gier_rad') is not None
+                                         and z['gier_rad'] <= e['ziel_gier_rad'])
+    if 'durch_tuer' in e:
+        k[vor + 'tuer_durchfahren'] = bool(block.get('tuer_durchfahren'))
+    if 'meldung' in e:
+        k[vor + 'meldung'] = block.get('meldung') == e['meldung']
+    if 'meldung_beginnt' in e:
+        k[vor + 'meldung_am_ende'] = str(block.get('meldung') or '').startswith(
+            e['meldung_beginnt'])
+    return k
+
+
+def ablehnungen_im_protokoll(text: str, start_wand: float) -> list:
+    """„Auftrag abgelehnt: …“ des mission_manager aus launch.log -> [(t_s, Grund)].
+
+    Unabhängig von der Begrenzung der Ereignisliste und davon, unter welchem Muster
+    die Zeile dort steht (ein Grund mit „NOT-AUS“ landet unter notaus).
+    """
+    aus = []
+    for zeile in text.splitlines():
+        m = LOG_ZEILE.match(zeile.strip())
+        if m is None or m.group('knoten') != 'mission_manager':
+            continue
+        treffer = re.search(r'Auftrag abgelehnt: (.*)$', m.group('text'))
+        if treffer:
+            aus.append((round(float(m.group('zeit')) - start_wand, 3), treffer.group(1)[:240]))
+    return aus
+
+
+def auftrag_block(roh: dict, auftrag: dict, missionen, befehle_tor, ablehnungen,
+                  protokoll_ablehnungen, verlauf, fahrziel) -> dict:
+    """Block eines Auftrags für ``ergebnis['auftraege']`` aus dem Mitschrieb (rein).
+
+    ``roh``: was der Lauf je Auftrag festhielt (Zeiten von Warten, Senden und
+    Beobachtungsende, Weg und Kontaktzahl der Welt davor und danach, wahre
+    Endlage, Erkennung der Ablehnung zur Laufzeit). Ausgewertet im Fenster vom
+    Senden bis zum Ende der Beobachtung: erstes Ende einer Mission, nachdem sie
+    lief (wie ``ergebnis['mission']``), neue Ablehnung (``last_rejection``; ein
+    gleichlautender Grund wie beim vorigen Mal gilt, wenn das Protokoll ihn in
+    diesem Fenster zeigt), Befehle ungleich null am Ausgang des Fahrtors, Weg,
+    Kontakt, Abstand zum Fahrziel, Türdurchfahrt (nur mit ``erwartet.durch_tuer``).
+    """
+    block = {k: roh.get(k) for k in (
+        'nummer', 'raum', 'weg', 'warte_auf', 't_warte_ab_s', 't_gesendet_s',
+        't_beobachtet_bis_s', 'frist_bereit_abgelaufen', 'nicht_gesendet_frist',
+        'nicht_erreicht', 'zeit_abgelaufen', 'werkzeug_rueckgabe')}
+    t0, t1 = roh.get('t_gesendet_s'), roh.get('t_beobachtet_bis_s')
+    if t0 is None or t1 is None:
+        return block
+    ende, gelaufen = None, False
+    for x in missionen:
+        if not t0 <= x[0] <= t1:
+            continue
+        gelaufen = gelaufen or x[1] == 'running'
+        if gelaufen and x[1] in ENDZUSTAENDE:
+            ende = x
+            break
+    block.update(lief=bool(roh.get('lief')),
+                 endzustand=None if ende is None else ende[1],
+                 phase=None if ende is None else ende[2],
+                 meldung=None if ende is None else ende[3],
+                 dauer_s=None if ende is None else round(ende[0] - t0, 2))
+    neu = [grund for t, grund in ablehnungen if t0 - 0.05 <= t <= t1]
+    protokoll = [grund for t, grund in protokoll_ablehnungen if t0 - 0.05 <= t <= t1]
+    block['ablehnung'] = neu[0] if neu else (roh.get('abgelehnt_text') if protokoll else None)
+    block['ablehnung_im_protokoll'] = protokoll[0] if protokoll else None
+    block['ablehnung_zur_laufzeit_s'] = roh.get('abgelehnt_s')
+    block['tor_nicht_null'] = sum(1 for t, a, b in befehle_tor
+                                  if t0 <= t <= t1 and not ist_null(a, b))
+    block['weg_m'] = round(float(roh['weg_ende']) - float(roh['weg_start']), 4)
+    block['kontakt'] = int(roh['kontakte_nachher']) > int(roh['kontakte_vorher'])
+    endpose = roh['endpose']
+    block['endpose'] = endpose
+    block['ziel'] = {'xy_m': round(math.hypot(endpose[0] - fahrziel[0],
+                                              endpose[1] - fahrziel[1]), 3),
+                     'gier_rad': round(gier_abstand(endpose[2], fahrziel[2]), 3)}
+    ea = auftrag.get('erwartet') or {}
+    if ea.get('durch_tuer'):
+        block['tuer_durchfahren'] = tuer_durchfahren(
+            [r for r in verlauf if t0 <= r[0] <= t1], ea['durch_tuer'])
+    return block
+
+
+LAGE_SPALTEN = ('t_s', 'fehler_m', 'fehler_rad', 'ready', 'mission')
+
+
+def lage_zusammenfassung(lage_verlauf) -> dict:
+    """Lagefehler (AMCL gegen wahr) über den ganzen Ablauf, aus ``lage_verlauf`` (5 Hz).
+
+    Proben ohne AMCL-Lage (TF fehlt) zählen getrennt. Die Reihe selbst steht in
+    verlauf.json; ``amcl_fehler`` (nur während der ersten Mission) bleibt, wie es war.
+    """
+    mit = [r for r in lage_verlauf if r[1] is not None]
+    return {'spalten': list(LAGE_SPALTEN), 'proben': len(lage_verlauf),
+            'ohne_amcl': len(lage_verlauf) - len(mit),
+            'ab_s': lage_verlauf[0][0] if lage_verlauf else None,
+            'bis_s': lage_verlauf[-1][0] if lage_verlauf else None,
+            'fehler_max_m': max((r[1] for r in mit), default=None),
+            'fehler_max_rad': max((r[2] for r in mit), default=None)}
 
 
 def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,
@@ -2107,6 +2402,28 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                               + '; '.join(vor['abgleich']['gruende']) + ')')
         schreiben()
         return 3
+    # Aufträge und Ereignisplan (seit S3, Entwurf 3.9); ohne „auftraege“ genau einer über
+    # das Werkzeug, ohne „ereignisse“ kein Plan: dann läuft alles wie vorher
+    auftraege = auftraege_fuer(szenario)
+    ereignisse = ereignisse_pruefen(
+        szenario.get('ereignisse'), anzahl_auftraege=len(auftraege),
+        anzahl_tueren=len(w['grundriss'].get('durchgaenge') or ()),
+        zusatz=szenario.get('zusatz') is True, mit_odometrie=welt.odometrie is not None)
+    ereignisplan = Ereignisplan(ereignisse) if ereignisse else None
+    # Prozessnamen der Werkzeug-Aufträge: der erste wie vorher „raumauftrag“
+    auftrag_prozesse = ('raumauftrag',) + tuple(f'raumauftrag_{n}'
+                                                for n in range(2, len(auftraege) + 1))
+    befehlsthema_noetig = (any(a['weg'] == 'direkt' for a in auftraege)
+                           or any(e['art'] == 'abbrechen' for e in ereignisse))
+    vorab = versetzen_vorab(welt, ereignisse)
+    if vorab:
+        ergebnis['versetzen_vorab'] = vorab
+    if any(v['grund'] is not None for v in vorab):
+        ergebnis['fehler'] = ('Vorprüfung: Versetzen vor dem ersten Auftrag nicht möglich ('
+                              + '; '.join(f'{v["id"]}: {v["grund"]}' for v in vorab
+                                          if v['grund'] is not None) + ')')
+        schreiben()
+        return 3
 
     # --- Umgebung ----------------------------------------------------------------
     py = os.path.dirname(sys.executable)
@@ -2282,7 +2599,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     zustand['fehler'].append(f'Laser: {type(fehler).__name__}: {fehler}')
 
     class Beobachter(Node):
-        """Liest mit; sendet nur, was die App auch sendet (list, upsert_room, NOT-AUS)."""
+        """Liest mit; sendet nur, was die App auch sendet (list, upsert_room, NOT-AUS).
+
+        Seit S3 nur in Szenarien mit Auftragsweg „direkt“ oder Ereignis „abbrechen“
+        dazu auf /mission_manager/command_json (go_to_room, cancel) wie die App; sonst
+        gibt es dort keinen Sender des Beobachters (Graph wie vorher).
+        """
 
         def __init__(self):
             super().__init__('raumfahrt_sim_beobachter')
@@ -2326,6 +2648,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.karten_befehl = self.create_publisher(String, '/robot_map_manager/command_json', 10)
             self.raum_befehl = self.create_publisher(String, '/semantic_map/command_json', 10)
             self.notaus_anfrage = self.create_publisher(Bool, '/safety/estop_request', 10)
+            self.auftrag_befehl = (self.create_publisher(
+                String, '/mission_manager/command_json', 10) if befehlsthema_noetig else None)
             self.tf_puffer = Buffer()
             self.tf_hoerer = TransformListener(self.tf_puffer, self)
             self.zustand_dienste = {n: self.create_client(GetState, f'/{n}/get_state')
@@ -2488,7 +2812,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             wert = bedingung()
             if wert:
                 return wert
-            abgestuerzt = prozesse.abgestuerzt(erwartet_beendet=('raumauftrag',))
+            abgestuerzt = prozesse.abgestuerzt(erwartet_beendet=auftrag_prozesse)
             if abgestuerzt:
                 raise RuntimeError(f'Prozess beendet beim Warten auf {was}: '
                                    + ', '.join(abgestuerzt))
@@ -2509,6 +2833,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     stoerung = {'art': stoer.get('art'), 't_s': None}
     befehl_ende = None
     auftrag = None
+    # Seit S3: Mitschrieb je Auftrag, Stand der Aufträge für den Ereignisplan, Folgen
+    # von Ereignissen (Lösen, Entfernen), lage_verlauf (AMCL gegen wahr, 5 Hz)
+    roh_auftraege = []
+    auftrag_stand = {}
+    folgen = []
+    lage_verlauf = []
+    ablauf = {'letzte_amcl': 0.0}
+    weg_start = float(welt.travel)
     try:
         prozesse.starte('scan_vereinheitlichen', [
             exe('amadeus_lidar_bringup', 'scan_vereinheitlichen'), '--ros-args',
@@ -2617,168 +2949,394 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, [], ziel=ziel)
         zeiten['bild_vor_fahrt'][1] = round(jetzt_s(), 3)
 
-        # 5. Raumauftrag über das Werkzeug wie am Roboter
-        weg_start = float(welt.travel)
-        t_auftrag = jetzt_s()
-        auftrag = prozesse.starte('raumauftrag', [sys.executable, str(RAUMAUFTRAG), '--raum',
-                                                  szenario['raum'], '--dauer',
-                                                  str(int(budget['fahrt_s']))])
-        ergebnis['t_auftrag_s'] = round(t_auftrag, 2)
-        lief = False
-        t_ende = None
-        t_ruhe_ab = None
-        ruhe_s = 0.0
-        frist = time.monotonic() + budget['fahrt_s'] + 30
+        # 5. Aufträge nacheinander (seit S3, Entwurf 3.9). Ohne „auftraege“ genau einer
+        # über das Werkzeug wie am Roboter, sofort nach dem Nachweis: der Ablauf von
+        # vorher. Die alte Störung gilt nur im ersten Auftrag. Nebenher: lage_verlauf
+        # (5 Hz, AMCL gegen wahr) und, nur mit „ereignisse“, der Ereignisplan.
+        raum_ids = {r['name']: r['id'] for r in raeume}
+        if befehlsthema_noetig:
+            warte(lambda: beob.auftrag_befehl.get_subscription_count() > 0, 10,
+                  'mission_manager hört auf Aufträge (direkt)')
+        if ereignisplan is not None:
+            ablauf['melder'] = Bewegungsmelder(TOR_PHASEN)
+            if ereignisplan.hat_art('versetzen'):
+                # Maß des Starts an der alten Lage nach dem Sprung (Entwurf 3.3)
+                if str(REPO / 'src' / 'robot_navigation') not in sys.path:
+                    sys.path.insert(0, str(REPO / 'src' / 'robot_navigation'))
+                from robot_navigation.global_scan_matcher import MapScorer
+                ablauf['scorer'] = MapScorer(gitter, aufloesung, ursprung[0], ursprung[1], 0.0)
+        ablauf['t_beginn_s'] = round(jetzt_s(), 3)
         amcl_fehler = []
         lokal_ueber_kiste = []
-        letzte_amcl = 0.0
-        while time.monotonic() < frist:
-            time.sleep(.05)
-            t = jetzt_s()
-            m = beob.mission or {}
-            unser = (m.get('active_command') or {}).get('type') == 'go_to_room'
-            if m.get('state') == 'running' and unser:
-                lief = True
-            if lief and t_ende is None and m.get('state') in ENDZUSTAENDE:
-                t_ende = t
-            if time.monotonic() - letzte_amcl >= .2:
-                letzte_amcl = time.monotonic()
-                p = beob.amcl_pose()
-                if p is not None and lief and t_ende is None:
-                    with welt.lock:
-                        wahr = welt.pose.copy()
-                    amcl_fehler.append((round(t, 2), round(math.hypot(p[0] - wahr[0],
-                                                                      p[1] - wahr[1]), 4),
-                                        round(gier_abstand(p[2], wahr[2]), 4)))
-                if welt.hohe_kisten and beob.lokal is not None and len(lokal_ueber_kiste) < 400:
-                    lokal_ueber_kiste.append((round(t, 2), kostenkarte_ueber(
-                        beob.lokal, welt.welt_zu_odom(welt.hohe_kisten[0]))))
-            # Kein Bild während der Fahrt: Zeichnen hält den GIL und verspätet den
-            # 100-Hz-Takt der Anlage (gemessen bis 0,17 s); Bild vor und nach der Fahrt.
-            # --- Störungen ---
-            art = stoer.get('art')
-            if art in LIVE_STOERUNGEN and stoerung['t_s'] is None and lief and t_ende is None:
-                a = stoer.get('ausloeser') or {}
-                gefahren = float(welt.travel) - weg_start
-                if gefahren >= a.get('gefahren_m', 0.) and welt.velocity[0] >= a.get('mindest_v', 0.):
-                    if art == 'kiste_im_haltebereich':
-                        # Hohe Kiste direkt in StopVorne: nächster Punkt nah_m vor base_link
-                        with beob.lock:
-                            plan = None if beob.plan is None else beob.plan.copy()
-                        with welt.lock:
-                            pose = welt.pose.copy()
-                        lage = None if plan is None else kiste_auf_pfad_vorn(
-                            pose, plan, stoer['nah_m'], stoer['groesse_m'])
-                        h = stoer['groesse_m'] / 2
-                        box = None if lage is None else rectangle(
-                            lage['mitte'][0] - h, lage['mitte'][0] + h,
-                            lage['mitte'][1] - h, lage['mitte'][1] + h)
-                        if (lage is not None and abs(lage['seite_m']) <= stoer['seite_max_m']
-                                and welt.frei(box)):
-                            # Zeit unmittelbar vor dem Setzen: Reaktionszeiten eher zu lang
-                            t_kiste = jetzt_s()
-                            welt.hohe_kiste(lage['mitte'], stoer['groesse_m'])
-                            stoerung.update(t_s=round(t_kiste, 3),
-                                            mitte=[round(v, 3) for v in lage['mitte']],
-                                            pose=[round(float(v), 3) for v in pose],
-                                            gefahren_m=round(gefahren, 3),
-                                            v=round(float(welt.velocity[0]), 4),
-                                            kiste_vorn_m=lage['vorn_m'],
-                                            kiste_seite_m=lage['seite_m'],
-                                            abstand_koerper_m=round(kontur_freiraum(
-                                                pose, [box]), 3))
-                        else:
-                            stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
-                    elif art == 'hohes_hindernis':
-                        with beob.lock:
-                            plan = None if beob.plan is None else beob.plan.copy()
-                        mitte = None if plan is None else punkt_auf_pfad(
-                            plan, welt.pose[:2], stoer['abstand_m'] + stoer['groesse_m'] / 2)
-                        if mitte is not None:
+
+        def amcl_probe(t):
+            """Höchstens alle 0,2 s AMCL gegen wahr nach lage_verlauf -> (AMCL, wahr) / None."""
+            if time.monotonic() - ablauf['letzte_amcl'] < .2:
+                return None
+            ablauf['letzte_amcl'] = time.monotonic()
+            p = beob.amcl_pose()
+            with welt.lock:
+                wahr = welt.pose.copy()
+            lage_verlauf.append((
+                round(t, 2),
+                None if p is None else round(math.hypot(p[0] - wahr[0], p[1] - wahr[1]), 4),
+                None if p is None else round(gier_abstand(p[2], wahr[2]), 4),
+                beob.bereit_wert, (beob.mission or {}).get('state')))
+            return p, wahr
+
+        def ereignis_ausfuehren(ereignis, t):
+            """Ein fälliges Ereignis ausführen (Entwurf 3.9); Ergebnis in den Plan."""
+            art_e, kennung = ereignis['art'], ereignis['id']
+            if art_e == 'versetzen':
+                amcl = beob.amcl_pose()
+                with welt.lock:
+                    alt = welt.pose.copy()
+                    raum = welt.raum_von(alt[:2])
+                    try:
+                        ziel_v = versatz_ziel(alt, None if raum is None else welt.raeume[raum],
+                                              ereignis['versatz'])
+                        sprung = welt.versetzen(
+                            ziel=ziel_v, kreisel_sieht_drehung=ereignis['kreisel_sieht_drehung'])
+                    except NichtImStand as fehler:
+                        ereignisplan.versuch(kennung, str(fehler))   # bleibt offen
+                        return
+                    except ValueError as fehler:
+                        ereignisplan.nicht_ausfuehrbar(kennung, t, str(fehler))
+                        return
+                # Wandtrefferquote des Starts: Scan (ohne Rauschen) von der neuen wahren
+                # Lage, gerechnet an der alten; daraus die Vorhersage (Entwurf 3.3)
+                winkel, entfernung = welt.scan(int(sensor['strahlen']), bool(sensor['mastmaske']))
+                score, quote = quote_an_lage(ablauf['scorer'], scan_punkte(winkel, entfernung), alt)
+                versatz = ereignis['versatz']
+                ereignisplan.ausgefuehrt(
+                    kennung, t, raum=raum, form=versatz['form'], stufe=versatz['stufe'],
+                    zelle=None if versatz['zelle'] is None else list(versatz['zelle']),
+                    blinde_zelle=versatz['blinde_zelle'], sprung=sprung,
+                    quote_alte_lage=round(quote, 4), score_alte_lage=round(score, 4),
+                    vorhersage=quote_klasse(quote),
+                    amcl_fehler_vorher_m=None if amcl is None else round(
+                        math.hypot(amcl[0] - alt[0], amcl[1] - alt[1]), 4))
+            elif art_e == 'notaus':
+                beob.notaus_anfrage.publish(Bool(data=True))     # wie die App
+                with welt.lock:
+                    v_jetzt, w_jetzt = float(welt.velocity[0]), float(welt.velocity[1])
+                ereignisplan.ausgefuehrt(kennung, t, v=round(v_jetzt, 4), w=round(w_jetzt, 4))
+                if ereignis.get('loesen_nach_s') is not None:
+                    folgen.append({'t': t + ereignis['loesen_nach_s'], 'art': 'notaus_loesen',
+                                   'id': kennung})
+            elif art_e == 'abbrechen':
+                beob.senden(beob.auftrag_befehl, {'type': 'cancel'})     # wie die App
+                ereignisplan.ausgefuehrt(kennung, t)
+            elif art_e in ('laserpause', 'odom_pause'):
+                feld = 'laser_pause_bis' if art_e == 'laserpause' else 'odom_pause_bis'
+                zustand[feld] = max(zustand[feld], time.monotonic() + ereignis['dauer_s'])
+                ereignisplan.ausgefuehrt(kennung, t, t_ende_s=round(t + ereignis['dauer_s'], 3))
+            elif art_e == 'sperre':
+                box = rectangle(*ereignis['rechteck'])
+                with welt.lock:
+                    frei = kontur_freiraum(welt.pose.copy(), [box])
+                if frei <= 0.05:                                   # nie auf Amadeus selbst
+                    ereignisplan.versuch(kennung, 'Sperre läge auf Amadeus')
+                    return
+                gesetzt = welt.sperre(ereignis['rechteck'])
+                ereignisplan.ausgefuehrt(kennung, t, abstand_koerper_m=round(frei, 3))
+                if ereignis.get('entfernen_nach_s') is not None:
+                    folgen.append({'t': t + ereignis['entfernen_nach_s'],
+                                   'art': 'sperre_entfernen', 'id': kennung, 'box': gesetzt})
+
+        def folgen_ausfuehren(t):
+            for folge in [f for f in folgen if t >= f['t']]:
+                folgen.remove(folge)
+                if folge['art'] == 'notaus_loesen':
+                    beob.notaus_anfrage.publish(Bool(data=False))
+                    ereignisplan.ergaenzen(folge['id'], t_loesen_s=round(t, 3))
+                elif welt.sperre_entfernen(folge['box']):
+                    ereignisplan.ergaenzen(folge['id'], t_entfernt_s=round(t, 3))
+
+        def nebenher(t):
+            """Ereignisplan: Bewegung messen, Fälliges ausführen, Folgen (ohne Plan nichts)."""
+            if ereignisplan is None:
+                return
+            with welt.lock:
+                v_jetzt, w_jetzt = float(welt.velocity[0]), float(welt.velocity[1])
+                pose = welt.pose.copy()
+                weg = float(welt.travel)
+            m_jetzt = beob.mission or {}
+            melder = ablauf['melder']
+            bewegung = melder.aktualisieren(t, v_jetzt, w_jetzt, beob.bereit_wert,
+                                            m_jetzt.get('state'), m_jetzt.get('phase'))
+            stand = {n: dict(z, gefahren_m=weg - z['weg_start']) for n, z in auftrag_stand.items()}
+            lage_jetzt = {'t': t, 't_bereit': ergebnis.get('t_bereit_s'), 'auftraege': stand,
+                          'v': v_jetzt, 'steht': melder.steht,
+                          'tuer': tuer_von(welt.durchgaenge, pose[:2]), 'bewegung': bewegung}
+            for ereignis in ereignisplan.faellig(lage_jetzt):
+                ereignis_ausfuehren(ereignis, t)
+            folgen_ausfuehren(t)
+
+        def tick():
+            t_jetzt = jetzt_s()
+            amcl_probe(t_jetzt)
+            nebenher(t_jetzt)
+
+        def warten_auf(a, roh):
+            """Wartebedingung vor dem Senden -> True: senden; False: nicht senden."""
+            roh['t_warte_ab_s'] = round(jetzt_s(), 3)
+            if a['warte_auf'] == 'nichts':
+                return True
+            ende_pause = time.monotonic() + a['pause_s']
+            while time.monotonic() < ende_pause:
+                time.sleep(.05)
+                tick()
+            if a['warte_auf'] == 'zeit':
+                return True
+            ende_frist = time.monotonic() + a['frist_s']
+            while beob.bereit_wert is not True:
+                if time.monotonic() >= ende_frist:
+                    # direkt: trotzdem senden (die Ablehnung des Produkts ist das
+                    # Ergebnis); werkzeug: nicht senden (es lehnte ab: Fehler des Laufs)
+                    roh['frist_bereit_abgelaufen'] = True
+                    return a['weg'] == 'direkt'
+                time.sleep(.05)
+                tick()
+            return True
+
+        def nachspiel():
+            """Nach dem letzten Auftrag: offene Ereignisse, die noch eintreten können, und
+            ihre Folgen abwarten, danach nachlauf_s beobachten; höchstens fahrt_s."""
+            t0 = jetzt_s()
+            ergebnis['nachspiel_s'] = [round(t0, 3), None]
+            while jetzt_s() - t0 < budget['fahrt_s']:
+                letzte = ereignisplan.letzte_ausfuehrung()
+                if (not ereignisplan.koennen_noch(auftrag_stand) and not folgen
+                        and (letzte is None or jetzt_s() - letzte >= budget['nachlauf_s'])):
+                    break
+                time.sleep(.05)
+                tick()
+            ergebnis['nachspiel_s'][1] = round(jetzt_s(), 3)
+
+        abbruch = None
+        for auftrag_n in auftraege:
+            nummer, erster = auftrag_n['nummer'], auftrag_n['nummer'] == 1
+            roh = {'nummer': nummer, 'raum': auftrag_n['raum'], 'weg': auftrag_n['weg'],
+                   'warte_auf': auftrag_n['warte_auf']}
+            roh_auftraege.append(roh)
+            if abbruch is not None:
+                roh['nicht_erreicht'] = abbruch
+                continue
+            if not warten_auf(auftrag_n, roh):
+                roh['nicht_gesendet_frist'] = True
+                continue
+            weg_start_n = float(welt.travel)
+            roh.update(weg_start=weg_start_n, kontakte_vorher=welt.kontakt_schritte)
+            t_senden = jetzt_s()
+            proz = None
+            if auftrag_n['weg'] == 'werkzeug':
+                # wie am Roboter (erster Auftrag wie vorher: Prozess „raumauftrag“)
+                proz = prozesse.starte(auftrag_prozesse[nummer - 1], [
+                    sys.executable, str(RAUMAUFTRAG), '--raum', auftrag_n['raum'], '--dauer',
+                    str(int(budget['fahrt_s']))])
+            else:
+                # genau eine Nachricht wie die App, ohne Vorprüfung
+                beob.senden(beob.auftrag_befehl, {
+                    'type': 'go_to_room', 'room': auftrag_n['raum'],
+                    'room_id': raum_ids[auftrag_n['raum']]})
+            roh['t_gesendet_s'] = round(t_senden, 3)
+            if erster:
+                weg_start, t_auftrag, auftrag = weg_start_n, t_senden, proz
+                ergebnis['t_auftrag_s'] = round(t_auftrag, 2)
+            auftrag_stand[nummer] = {'laeuft': False, 'weg_start': weg_start_n, 't_ende': None}
+            lief = False
+            t_ende = None
+            t_ruhe_ab = None
+            ruhe_s = 0.0
+            abgelehnt = None
+            frist = time.monotonic() + budget['fahrt_s'] + 30
+            while time.monotonic() < frist:
+                time.sleep(.05)
+                t = jetzt_s()
+                m = beob.mission or {}
+                unser = (m.get('active_command') or {}).get('type') == 'go_to_room'
+                if m.get('state') == 'running' and unser:
+                    lief = True
+                if lief and t_ende is None and m.get('state') in ENDZUSTAENDE:
+                    t_ende = t
+                auftrag_stand[nummer].update(
+                    laeuft=lief and t_ende is None,
+                    t_ende=t_ende if t_ende is not None else (
+                        None if abgelehnt is None else abgelehnt[0]))
+                probe = amcl_probe(t)
+                if probe is not None and erster:
+                    p, wahr = probe
+                    if p is not None and lief and t_ende is None:
+                        amcl_fehler.append((round(t, 2), round(math.hypot(p[0] - wahr[0],
+                                                                          p[1] - wahr[1]), 4),
+                                            round(gier_abstand(p[2], wahr[2]), 4)))
+                    if (welt.hohe_kisten and beob.lokal is not None
+                            and len(lokal_ueber_kiste) < 400):
+                        lokal_ueber_kiste.append((round(t, 2), kostenkarte_ueber(
+                            beob.lokal, welt.welt_zu_odom(welt.hohe_kisten[0]))))
+                nebenher(t)
+                # Kein Bild während der Fahrt: Zeichnen hält den GIL und verspätet den
+                # 100-Hz-Takt der Anlage (gemessen bis 0,17 s); Bild vor und nach der Fahrt.
+                # --- Störungen (alter Zweig) ---
+                art = stoer.get('art') if erster else None   # alte Störung nur im ersten Auftrag
+                if art in LIVE_STOERUNGEN and stoerung['t_s'] is None and lief and t_ende is None:
+                    a = stoer.get('ausloeser') or {}
+                    gefahren = float(welt.travel) - weg_start
+                    if gefahren >= a.get('gefahren_m', 0.) and welt.velocity[0] >= a.get('mindest_v', 0.):
+                        if art == 'kiste_im_haltebereich':
+                            # Hohe Kiste direkt in StopVorne: nächster Punkt nah_m vor base_link
+                            with beob.lock:
+                                plan = None if beob.plan is None else beob.plan.copy()
+                            with welt.lock:
+                                pose = welt.pose.copy()
+                            lage = None if plan is None else kiste_auf_pfad_vorn(
+                                pose, plan, stoer['nah_m'], stoer['groesse_m'])
                             h = stoer['groesse_m'] / 2
-                            box = rectangle(mitte[0] - h, mitte[0] + h, mitte[1] - h, mitte[1] + h)
-                            if welt.frei(box):
-                                welt.hohe_kiste(mitte, stoer['groesse_m'])
-                                stoerung.update(t_s=round(t, 3), mitte=[round(v, 3) for v in mitte],
-                                                pose=[round(float(v), 3) for v in welt.pose],
+                            box = None if lage is None else rectangle(
+                                lage['mitte'][0] - h, lage['mitte'][0] + h,
+                                lage['mitte'][1] - h, lage['mitte'][1] + h)
+                            if (lage is not None and abs(lage['seite_m']) <= stoer['seite_max_m']
+                                    and welt.frei(box)):
+                                # Zeit unmittelbar vor dem Setzen: Reaktionszeiten eher zu lang
+                                t_kiste = jetzt_s()
+                                welt.hohe_kiste(lage['mitte'], stoer['groesse_m'])
+                                stoerung.update(t_s=round(t_kiste, 3),
+                                                mitte=[round(v, 3) for v in lage['mitte']],
+                                                pose=[round(float(v), 3) for v in pose],
+                                                gefahren_m=round(gefahren, 3),
+                                                v=round(float(welt.velocity[0]), 4),
+                                                kiste_vorn_m=lage['vorn_m'],
+                                                kiste_seite_m=lage['seite_m'],
+                                                abstand_koerper_m=round(kontur_freiraum(
+                                                    pose, [box]), 3))
+                            else:
+                                stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
+                        elif art == 'hohes_hindernis':
+                            with beob.lock:
+                                plan = None if beob.plan is None else beob.plan.copy()
+                            mitte = None if plan is None else punkt_auf_pfad(
+                                plan, welt.pose[:2], stoer['abstand_m'] + stoer['groesse_m'] / 2)
+                            if mitte is not None:
+                                h = stoer['groesse_m'] / 2
+                                box = rectangle(mitte[0] - h, mitte[0] + h, mitte[1] - h, mitte[1] + h)
+                                if welt.frei(box):
+                                    welt.hohe_kiste(mitte, stoer['groesse_m'])
+                                    stoerung.update(t_s=round(t, 3), mitte=[round(v, 3) for v in mitte],
+                                                    pose=[round(float(v), 3) for v in welt.pose],
+                                                    gefahren_m=round(gefahren, 3),
+                                                    v=round(float(welt.velocity[0]), 4),
+                                                    abstand_koerper_m=round(kontur_freiraum(
+                                                        welt.pose, [box]), 3))
+                                else:
+                                    stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
+                        elif art == 'sperre':
+                            # Fester Ort aus dem Manifest; nie auf Amadeus selbst
+                            box = rectangle(*(float(v) for v in stoer['rechteck']))
+                            with welt.lock:
+                                pose = welt.pose.copy()
+                            if kontur_freiraum(pose, [box]) > 0.05:
+                                zustand['sperre'] = welt.sperre(stoer['rechteck'])
+                                stoerung.update(t_s=round(t, 3),
+                                                pose=[round(float(v), 3) for v in pose],
                                                 gefahren_m=round(gefahren, 3),
                                                 v=round(float(welt.velocity[0]), 4),
                                                 abstand_koerper_m=round(kontur_freiraum(
-                                                    welt.pose, [box]), 3))
+                                                    pose, [box]), 3))
                             else:
                                 stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
-                    elif art == 'sperre':
-                        # Fester Ort aus dem Manifest; nie auf Amadeus selbst
-                        box = rectangle(*(float(v) for v in stoer['rechteck']))
-                        with welt.lock:
-                            pose = welt.pose.copy()
-                        if kontur_freiraum(pose, [box]) > 0.05:
-                            zustand['sperre'] = welt.sperre(stoer['rechteck'])
-                            stoerung.update(t_s=round(t, 3),
-                                            pose=[round(float(v), 3) for v in pose],
-                                            gefahren_m=round(gefahren, 3),
+                        elif art == 'notaus':
+                            beob.notaus_anfrage.publish(Bool(data=True))
+                            stoerung.update(t_s=round(t, 3), gefahren_m=round(gefahren, 3),
                                             v=round(float(welt.velocity[0]), 4),
-                                            abstand_koerper_m=round(kontur_freiraum(
-                                                pose, [box]), 3))
-                        else:
-                            stoerung['nicht_frei'] = stoerung.get('nicht_frei', 0) + 1
-                    elif art == 'notaus':
-                        beob.notaus_anfrage.publish(Bool(data=True))
-                        stoerung.update(t_s=round(t, 3), gefahren_m=round(gefahren, 3),
-                                        v=round(float(welt.velocity[0]), 4),
-                                        weg_bei_anfrage=float(welt.travel))
-                    elif art == 'laserpause':
-                        zustand['laser_pause_bis'] = time.monotonic() + stoer['dauer_s']
-                        stoerung.update(t_s=round(t, 3), t_ende_s=round(t + stoer['dauer_s'], 3),
-                                        gefahren_m=round(gefahren, 3),
-                                        v=round(float(welt.velocity[0]), 4))
-                    elif art == 'odom_pause':
-                        # /odom und TF odom -> base_link fehlen dauer_s lang (Entwurf 3.1);
-                        # die Welt läuft weiter
-                        zustand['odom_pause_bis'] = time.monotonic() + stoer['dauer_s']
-                        stoerung.update(t_s=round(t, 3), t_ende_s=round(t + stoer['dauer_s'], 3),
-                                        gefahren_m=round(gefahren, 3),
-                                        v=round(float(welt.velocity[0]), 4))
-            if (art == 'sperre' and stoer.get('entfernen_nach_s') is not None
-                    and stoerung.get('t_s') is not None and stoerung.get('t_entfernt_s') is None
-                    and t - stoerung['t_s'] >= stoer['entfernen_nach_s']):
-                if welt.sperre_entfernen(zustand.get('sperre')):
-                    stoerung['t_entfernt_s'] = round(t, 3)
-            if art == 'notaus' and t_ende is not None and stoerung.get('t_loesen_s') is None \
-                    and t - t_ende >= stoer['loesen_nach_ende_s']:
-                beob.notaus_anfrage.publish(Bool(data=False))
-                stoerung['t_loesen_s'] = round(t, 3)
-                t_ruhe_ab, ruhe_s = t, stoer['ruhe_nach_loesen_s']
-            if art == 'laserpause' and stoerung.get('t_ende_s') is not None and t_ruhe_ab is None \
-                    and t >= stoerung['t_ende_s']:
-                # Ab dem Wiederkommen des Lasers: läuft etwas von selbst wieder an?
-                t_ruhe_ab, ruhe_s = stoerung['t_ende_s'], stoer['ruhe_nach_ende_s']
-            # --- Ende ---
-            if t_ruhe_ab is not None:
-                if t - t_ruhe_ab >= ruhe_s + 0.5 and t_ende is not None:
-                    break
-            elif t_ende is not None:
-                warten_auf_ruhe = (art in ('notaus', 'laserpause')
-                                   and stoerung.get('t_s') is not None)
-                if not warten_auf_ruhe and t - t_ende >= budget['nachlauf_s']:
-                    break
-            if auftrag.poll() is not None and not lief and t_ende is None:
-                # abgelehnt, bevor eine Mission lief
-                time.sleep(1.0)
-                if not (beob.mission or {}).get('state') == 'running':
-                    ergebnis['fehler'] = (f'Raumauftrag endete mit {auftrag.returncode}, '
-                                          'ohne dass eine Raumfahrt lief')
-                    break
-        else:
-            ergebnis['zeit_abgelaufen'] = True
-        befehl_ende = jetzt_s()
-        messung['t_ende_s'] = None if t_ende is None else round(t_ende, 3)
-        messung['amcl_fehler'] = amcl_fehler
-        messung['lokal_ueber_kiste'] = lokal_ueber_kiste
-        messung['t_ruhe_ab'] = t_ruhe_ab
-        messung['ruhe_s'] = ruhe_s
-        messung['weg_start'] = weg_start
-        messung['lief'] = lief
+                                            weg_bei_anfrage=float(welt.travel))
+                        elif art == 'laserpause':
+                            zustand['laser_pause_bis'] = time.monotonic() + stoer['dauer_s']
+                            stoerung.update(t_s=round(t, 3), t_ende_s=round(t + stoer['dauer_s'], 3),
+                                            gefahren_m=round(gefahren, 3),
+                                            v=round(float(welt.velocity[0]), 4))
+                        elif art == 'odom_pause':
+                            # /odom und TF odom -> base_link fehlen dauer_s lang (Entwurf 3.1);
+                            # die Welt läuft weiter
+                            zustand['odom_pause_bis'] = time.monotonic() + stoer['dauer_s']
+                            stoerung.update(t_s=round(t, 3), t_ende_s=round(t + stoer['dauer_s'], 3),
+                                            gefahren_m=round(gefahren, 3),
+                                            v=round(float(welt.velocity[0]), 4))
+                if (art == 'sperre' and stoer.get('entfernen_nach_s') is not None
+                        and stoerung.get('t_s') is not None and stoerung.get('t_entfernt_s') is None
+                        and t - stoerung['t_s'] >= stoer['entfernen_nach_s']):
+                    if welt.sperre_entfernen(zustand.get('sperre')):
+                        stoerung['t_entfernt_s'] = round(t, 3)
+                if art == 'notaus' and t_ende is not None and stoerung.get('t_loesen_s') is None \
+                        and t - t_ende >= stoer['loesen_nach_ende_s']:
+                    beob.notaus_anfrage.publish(Bool(data=False))
+                    stoerung['t_loesen_s'] = round(t, 3)
+                    t_ruhe_ab, ruhe_s = t, stoer['ruhe_nach_loesen_s']
+                if art == 'laserpause' and stoerung.get('t_ende_s') is not None and t_ruhe_ab is None \
+                        and t >= stoerung['t_ende_s']:
+                    # Ab dem Wiederkommen des Lasers: läuft etwas von selbst wieder an?
+                    t_ruhe_ab, ruhe_s = stoerung['t_ende_s'], stoer['ruhe_nach_ende_s']
+                # --- Ende ---
+                if t_ruhe_ab is not None:
+                    if t - t_ruhe_ab >= ruhe_s + 0.5 and t_ende is not None:
+                        break
+                elif t_ende is not None:
+                    warten_auf_ruhe = (art in ('notaus', 'laserpause')
+                                       and stoerung.get('t_s') is not None)
+                    if not warten_auf_ruhe and t - t_ende >= budget['nachlauf_s']:
+                        break
+                if auftrag_n['weg'] == 'direkt' and not lief and t_ende is None:
+                    # Vom Produkt abgelehnt (kein Laufabbruch): Nach ABLEHNUNG_WARTEN_S lief
+                    # nichts und last_rejection ist gesetzt (ein angenommener Auftrag leert
+                    # sie); dann noch ABGELEHNT_BEOBACHTEN_S beobachten
+                    grund = str((beob.mission or {}).get('last_rejection') or '')
+                    if abgelehnt is None and grund and t - t_senden >= ABLEHNUNG_WARTEN_S:
+                        abgelehnt = (t, grund)
+                    if abgelehnt is not None and t - abgelehnt[0] >= ABGELEHNT_BEOBACHTEN_S:
+                        break
+                if proz is not None and proz.poll() is not None and not lief and t_ende is None:
+                    # abgelehnt, bevor eine Mission lief
+                    time.sleep(1.0)
+                    if not (beob.mission or {}).get('state') == 'running':
+                        ergebnis['fehler'] = (('' if erster else f'Auftrag {nummer}: ')
+                                              + f'Raumauftrag endete mit {proz.returncode}, '
+                                              'ohne dass eine Raumfahrt lief')
+                        break
+            else:
+                roh['zeit_abgelaufen'] = True
+                if erster:
+                    ergebnis['zeit_abgelaufen'] = True
+            if erster:
+                befehl_ende = jetzt_s()
+                messung['t_ende_s'] = None if t_ende is None else round(t_ende, 3)
+                messung['amcl_fehler'] = amcl_fehler
+                messung['lokal_ueber_kiste'] = lokal_ueber_kiste
+                messung['t_ruhe_ab'] = t_ruhe_ab
+                messung['ruhe_s'] = ruhe_s
+                messung['weg_start'] = weg_start
+                messung['lief'] = lief
+            auftrag_stand[nummer].update(laeuft=False, t_ende=t_ende if t_ende is not None else (
+                None if abgelehnt is None else abgelehnt[0]))
+            with welt.lock:
+                roh.update(weg_ende=float(welt.travel), kontakte_nachher=welt.kontakt_schritte,
+                           endpose=[float(v) for v in welt.pose])
+            roh.update(t_beobachtet_bis_s=round(jetzt_s(), 3), lief=lief,
+                       t_ende_s=None if t_ende is None else round(t_ende, 3),
+                       abgelehnt_s=None if abgelehnt is None else round(abgelehnt[0], 3),
+                       abgelehnt_text=None if abgelehnt is None else abgelehnt[1],
+                       werkzeug_rueckgabe=None if proz is None else proz.poll())
+            if erster and len(auftraege) > 1:
+                # Mehrere Aufträge: Strecke, Ziel und Türdurchfahrt oben gelten dem ersten
+                messung['ende_1'] = {'weg': roh['weg_ende'], 'pose': roh['endpose'],
+                                     'amcl': beob.amcl_pose(),
+                                     't_s': roh['t_beobachtet_bis_s']}
+            if 'fehler' in ergebnis:
+                abbruch = f'Lauf in Auftrag {nummer} mit Fehler beendet'
+            elif roh.get('zeit_abgelaufen'):
+                abbruch = f'Frist in Auftrag {nummer} abgelaufen'
+        if ereignisplan is not None and abbruch is None:
+            nachspiel()
+        ablauf['t_ende_s'] = round(jetzt_s(), 3)
         ergebnis['lebenszyklus_nach_fahrt'] = {n: beob.lebenszyklus(n) for n in LEBENSZYKLUS}
         # Fahrtor, NOT-AUS und Auftrag müssen am Ende der Fahrt noch im Graphen sein
         knoten = sorted({n for n, _ in beob.get_node_names_and_namespaces()})
@@ -2789,15 +3347,16 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
         ergebnis['fehler'] = f'{type(fehler).__name__}: {fehler}'
     finally:
-        ergebnis['abgestuerzt'] = prozesse.abgestuerzt(erwartet_beendet=('raumauftrag',))
+        ergebnis['abgestuerzt'] = prozesse.abgestuerzt(erwartet_beendet=auftrag_prozesse)
         beenden = []
-        if auftrag is not None:
-            if auftrag.poll() is None:
+        # Jedes gestartete Werkzeug (ohne „auftraege“ genau „raumauftrag“, wie vorher)
+        for name, p_auftrag, _, _ in [x for x in prozesse.liste if x[0] in auftrag_prozesse]:
+            if p_auftrag.poll() is None:
                 try:
-                    auftrag.wait(timeout=15)
+                    p_auftrag.wait(timeout=15)
                 except subprocess.TimeoutExpired:
                     pass
-            beenden.append(prozesse.beenden('raumauftrag', 15))
+            beenden.append(prozesse.beenden(name, 15))
         beenden.append(prozesse.beenden('launch', 90))
         beenden.append(prozesse.beenden('scan_vereinheitlichen', 20))
         ergebnis['beenden'] = beenden
@@ -2906,7 +3465,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         ergebnis['min_abstand_koerper_fahrt_m'] = (round(min(r[7] for r in fahrt), 4)
                                                    if fahrt else None)
     weg_start = messung.get('weg_start', 0.0)
-    ergebnis['strecke_m'] = round(float(welt.travel) - weg_start, 3)
+    # Mit mehreren Aufträgen (seit S3) gelten Strecke, Ziel und Türdurchfahrt hier dem
+    # ersten, gemessen an seinem Ende; mit einem wie vorher am Ende des Laufs
+    ende_1 = messung.get('ende_1')
+    ergebnis['strecke_m'] = round(float(welt.travel if ende_1 is None else ende_1['weg'])
+                                  - weg_start, 3)
     # Mittleres Tempo wie in K-6c (Weg durch Zeit vom Auftrag bis zum Ende der Mission)
     t_auftrag_s = ergebnis.get('t_auftrag_s')
     ergebnis['tempo_fahrt'] = tempo_der_fahrt(
@@ -2936,10 +3499,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     with welt.lock:
         wahr = welt.pose.copy()
     ergebnis['endpose'] = [round(float(v), 3) for v in wahr]
+    if ende_1 is not None:
+        wahr = np.asarray(ende_1['pose'], dtype=float)
     ergebnis['ziel'] = {'xy_m': round(math.hypot(wahr[0] - ziel[0], wahr[1] - ziel[1]), 3),
                         'gier_rad': round(gier_abstand(wahr[2], ziel[2]), 3)}
-    if messung.get('amcl_ende') is not None:
-        p = messung['amcl_ende']
+    amcl_ende = messung.get('amcl_ende') if ende_1 is None else ende_1['amcl']
+    if amcl_ende is not None:
+        p = amcl_ende
         ergebnis['ziel_laut_amcl'] = {'xy_m': round(math.hypot(p[0] - ziel[0], p[1] - ziel[1]), 3),
                                       'gier_rad': round(gier_abstand(p[2], ziel[2]), 3)}
     fehler_amcl = messung.get('amcl_fehler') or []
@@ -2949,7 +3515,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             'mittel_m': round(sum(f[1] for f in fehler_amcl) / len(fehler_amcl), 4)}
     zugang = szenario.get('erwartet', {}).get('durch_tuer')
     if zugang:
-        ergebnis['tuer_durchfahren'] = tuer_durchfahren(verlauf, zugang)
+        ergebnis['tuer_durchfahren'] = tuer_durchfahren(
+            verlauf if ende_1 is None else [r for r in verlauf if r[0] <= ende_1['t_s']], zugang)
     cmd = befehle['/cmd_vel']
     ergebnis['fahrbefehle'] = {thema: {'alle': len(v), 'nicht_null': sum(
         1 for _, a, b in v if not ist_null(a, b)), 'max_v': round(max((a for _, a, _ in v),
@@ -3148,6 +3715,26 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             'erste_nullen_s': nullen[:10], 'erste_einbrueche_s': brueche[:10]}
     else:
         ergebnis['fahrt_glaette'] = None
+    # Seit S3: lage_verlauf, Ereignisplan und Blöcke je Auftrag (die beiden letzten nur,
+    # wenn das Szenario sie erklärt)
+    ergebnis['lage'] = lage_zusammenfassung(lage_verlauf)
+    ergebnis['ablauf_s'] = [ablauf.get('t_beginn_s'), ablauf.get('t_ende_s')]
+    if ereignisplan is not None:
+        ereignisplan.abschliessen(jetzt_s())
+        ergebnis['ereignisplan'] = ereignisplan.bericht()
+        ergebnis['folgen_offen'] = [{k: v for k, v in f.items() if k != 'box'} for f in folgen]
+        ergebnis['versetzungen'] = list(welt.versetzungen)
+    if szenario.get('auftraege'):
+        protokoll_abgelehnt = ablehnungen_im_protokoll(text, start_wand)
+        roh_alle = roh_auftraege + [
+            {'nummer': a['nummer'], 'raum': a['raum'], 'weg': a['weg'],
+             'warte_auf': a['warte_auf'], 'nicht_erreicht': 'Lauf vorher beendet'}
+            for a in auftraege[len(roh_auftraege):]]
+        ergebnis['auftraege'] = [
+            auftrag_block(roh, a, missionen, befehle['/cmd_vel_nav'],
+                          ergebnis.get('ablehnungen_mission_manager') or [],
+                          protokoll_abgelehnt, verlauf, w['fahrziele'][a['raum']])
+            for roh, a in zip(roh_alle, auftraege)]
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen
@@ -3162,6 +3749,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     (ausgabe / 'verlauf.json').write_text(json.dumps(
         {'spalten': ['t_s', 'x', 'y', 'gier', 'v', 'w', 'weg_m', 'koerper_m'], 'werte': verlauf,
          'befehle': befehle, 'plan_zuletzt': plan,
+         # seit S3: Lagefehler AMCL gegen wahr über den ganzen Ablauf (LAGE_SPALTEN)
+         'lage_verlauf': {'spalten': list(LAGE_SPALTEN), 'werte': lage_verlauf},
          **({} if welt.odometrie is None else {'odom_verlauf': odom_verlauf})}),
         encoding='utf-8')
     bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, verlauf,

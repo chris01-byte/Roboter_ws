@@ -1754,9 +1754,11 @@ def test_manifest_unbekannter_schluessel_je_ebene(tmp_path, ebene, aendern):
 
 def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_path):
     # Das heutige Manifest lädt unverändert (16 Schlüssel je Szenario, 22 in erwartet).
-    # Neu erlaubt sind nur die Schlüssel der schaltbaren Störungen (seit S2), die das
-    # Manifest des Auftrags nicht nutzt: Vorgabe aus
-    neu_szenario, neu_manifest, neu_art = {'stoerungen'}, {'stoerungen'}, {'odom_pause'}
+    # Neu erlaubt sind nur die Schlüssel der schaltbaren Störungen (seit S2) und der
+    # Aufträge und des Ereignisplans (seit S3), die das Manifest des Auftrags nicht
+    # nutzt: Vorgabe aus
+    neu_szenario = {'stoerungen', 'auftraege', 'ereignisse'}
+    neu_manifest, neu_art = {'stoerungen'}, {'odom_pause'}
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert {k for s in manifest['szenarien'] for k in s['erwartet']} == rs.ERWARTET_SCHLUESSEL
@@ -1854,6 +1856,19 @@ def test_erwartet_schluessel_wie_bewerte():
     probe = ast.parse('def f(e):\n    k = "x"\n    return e[k], e.get("y"), "z" in e, len(e)\n')
     gelesen, ungeklaert = _erwartet_zugriffe_in(probe.body[0])
     assert gelesen == {'y', 'z'} and len(ungeklaert) == 2
+
+
+def test_auftrag_erwartet_schluessel_wie_bewerte_auftrag():
+    """Seit S3: Aufträge ab dem zweiten erwarten genau, was bewerte_auftrag liest (ast)."""
+    import raumfahrt_stoerungen as rst
+    baum = ast.parse((HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8'))
+    funktion = next(k for k in baum.body
+                    if isinstance(k, ast.FunctionDef) and k.name == 'bewerte_auftrag')
+    gelesen, ungeklaert = _erwartet_zugriffe_in(funktion)
+    assert ungeklaert == []
+    assert gelesen == rst.AUFTRAG_ERWARTET_SCHLUESSEL
+    # Was ein Auftrag erwarten kann, ist eine Teilmenge des Szenarios plus die Ablehnung
+    assert rst.AUFTRAG_ERWARTET_SCHLUESSEL - rs.ERWARTET_SCHLUESSEL == {'abgelehnt_beginnt'}
 
 
 def test_aus_unveraendert_befehlsprofil():
