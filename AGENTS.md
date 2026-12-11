@@ -61,8 +61,14 @@ beim Richtungswechsel dreht der Befehl in die falsche Richtung. Die Abhilfe
 (20,0 nur im Profil der Raumfahrt, `nav2_raumfahrt.yaml`) ist gebaut und in
 der Simulation geprüft; die Fahrt damit (Auftrag K-6j, neuer Build) hat
 Christopher am 11.12.2026 beauftragt, zusammen mit einer kürzeren Bremszeit
-des Antriebs (100 statt 400 ms, nur Raumfahrt; KONZEPT 10.12); ihre
-Freigabe (Antwort auf Nachricht A) steht aus.
+des Antriebs (100 statt 400 ms, nur Raumfahrt; KONZEPT 10.12). K-6j ist am
+11.12.2026 gefahren: Das Kreiseln ist behoben, Amadeus fuhr erstmals selbst
+durch die ganze Wohnung und durch die 66 cm schmale Küchentür. Offen sind
+drei Befunde (KONZEPT 2.22): An der Küchentür blieb er auf dem Rückweg
+stehen und kam nicht frei; wird er bei laufendem Start von Hand versetzt,
+bemerkt die Software das nicht (der Wächter prüft den Laser nach dem Start
+nie mehr gegen die Karte) und gibt weiter frei; der Planer fand mehrfach
+keinen Weg. **Amadeus bei laufendem Start nicht von Hand versetzen.**
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in

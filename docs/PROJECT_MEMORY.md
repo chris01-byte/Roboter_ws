@@ -3203,3 +3203,28 @@ Zahlen sind keine Erwartung für den Roboter. (5) Die Fahrt K-6i lag
 außerhalb der Freigabe (Flur ohne „Flur auch“) und lief ungelesen; das
 stand zuerst nicht bei den Abweichungen.
 
+**Nachtrag 11.12.2026 (abends) – K-6j: Kreiseln behoben; drei neue Befunde
+und eine Lücke im Wächter.** Mit Drehgrenze 20,0 und Bremszeit 100 ms (nur
+Raumfahrt) befiehlt der Regler nie mehr vom Zielpunkt weg, die Räder folgen
+mit 0,15 s Verzug; Amadeus fuhr selbst durch die ganze Wohnung und durch
+die 66-cm-Küchentür (Archiv `docs/handkartierung/archiv/
+20261211-k6j-regler-und-antrieb/`). Damit ist die Diagnose aus K-6i (zwei
+Ursachen) am Roboter bestätigt. Lehren: (1) **Der Wächter prüft die Lage
+nach der ersten Freigabe nicht mehr gegen den Laser.** Nach Versetzen von
+Hand (Räder stehen, Odometrie 0,00 m) gab er minutenlang mit falscher Lage
+frei. Dass AMCLs Unsicherheit eine falsche Lage nicht anzeigt, war seit dem
+16.08.2026 gemessen; der Vollscan wurde damals nur als Tor vor der ersten
+Freigabe gebaut. Eine Prüfung, die nur beim Start gilt, ist keine laufende
+Sperre. (2) **„Weg versperrt“ hat drei verschiedene Ursachen** (echtes
+Hindernis, falsche Lage, Engstelle für den Regler) und nennt für zwei davon
+die falsche Abhilfe. (3) **Die Küchentür ist eine Grenze der Bauart, keine
+der Einstellung:** Planer (Kreis 0,28 m) und Regler (Rechteck 0,50 m breit
+im 5-cm-Raster) rechnen mit verschiedenen Robotern; in 66 cm bleibt weniger
+Luft, als die Lokalisierung streut. (4) **Zum dritten Mal liefen Fahrten
+außerhalb der festgehaltenen Freigabe und ungelesen** (K-6d, K-6i, K-6j).
+Ein Auftrag, der jede Fahrt einzeln erbittet, bildet nicht ab, wie der
+Projektinhaber erprobt; das braucht eine Entscheidung über den Ablauf,
+keine schärfere Formulierung. (5) Die Simulation hatte die Hinfahrt durch
+die 66-cm-Tür in jedem Lauf scheitern lassen; am Roboter gelang sie. Sie
+zeigt den Mechanismus, nicht den Ausgang.
+

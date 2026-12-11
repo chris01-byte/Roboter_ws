@@ -179,6 +179,139 @@ when a legal potential was found“.
   vorgesehen); darum fehlen `zustand2.txt` und Christophers Angaben zu
   Berührung, Abstand und Verbindung.
 
+## Ursachen im Code (geprüft am 11.12.2026, ohne Fahrt)
+
+Drei Untersucher haben Code und Konfiguration zu den drei Befunden gelesen,
+je ein Gegenprüfer hat jede Stelle nachgelesen und nachgerechnet. Unten
+steht nur, was die Gegenprüfung bestätigt hat; was offen blieb, ist als
+offen genannt. Aussagen über das Innere von Nav2 (AMCL, RPP, NavFn, Baum)
+stammen aus Kenntnis von Nav2 Humble und sind am Jetson nicht gegen die
+installierte Fassung geprüft.
+
+### Zu Befund 2: Lage nach dem Versetzen
+
+- **Die Lage ging nicht beim Hängenbleiben verloren.** In Fahrt 9, direkt
+  danach, passte der Laser mit 3,7 cm zur Karte. Verloren ging sie durch
+  das Versetzen.
+- **Amadeus kann Versetzen nicht messen.** Die Odometrie nimmt den Weg nur
+  von den Rädern und vom Kreisel nur die Drehung
+  (`ekf_hwt601_mapping.yaml`). Die Räder sind im Stand bestromt und
+  hielten; gezählt wurden 0,00 m.
+- **AMCL rechnet nur neu, wenn die Odometrie Bewegung meldet** (ab 2 cm
+  oder 0,05 rad, `nav2_params_real.yaml`), und hat keine Zufallspartikel
+  (`recovery_alpha` 0/0). Wie groß der Versatz war, ist nicht gemessen;
+  darum ist offen, ob AMCL ihn an sich hätte ausgleichen können.
+- **Der Wächter prüft nach der ersten Freigabe nie mehr den Laser gegen die
+  Karte** (`localization_guard.py`). Er hält die Freigabe, solange AMCLs
+  eigene Unsicherheit klein ist (bis 0,30 m und 15°) und die Korrektur
+  map→odom ruhig bleibt (bis 0,20 m und 12° in 3 s). Beides war erfüllt,
+  weil AMCL im Stand nichts neu rechnete. Der Vollscan-Abgleich zählt
+  genau einmal, beim Start. Dass AMCLs Unsicherheit eine falsche Lage nicht
+  anzeigt, ist seit dem 16.08.2026 gemessen (`docs/ROBOT_TRANSFER.md`).
+- **Das ist eine Sicherheitslücke, nicht nur eine falsche Meldung.** Der
+  Wächter ist die einzige Sperre „nur mit bestätigter Lage fahren“. Er gab
+  minutenlang frei, obwohl die Lage falsch war; Aufträge wurden angenommen,
+  in Fahrt 13 drehte Amadeus 53°. Dass er nicht losfuhr, lag daran, dass
+  der Planer aus der Küche keinen Weg fand. In einem weiten Raum wäre er
+  einem Weg gefolgt, der in der Wirklichkeit versetzt liegt; gehalten
+  hätten nur die Laser-Kostenkarte und der Kollisionsmonitor (vorn, in
+  75 cm Höhe).
+- **Nach „NICHT bestätigt“ sucht nichts neu.** Der Wächter kommt nur beim
+  Start und bei Kartenwechsel in den Suchzustand; es gibt weder Dienst noch
+  Knopf. Das Fahrtor sperrt, und ohne Fahrt bewertet der Wächter keine neue
+  Lage. Es bleibt bis zum Neustart so. Die App zeigt dabei „Warten, bis
+  Amadeus sich wiedergefunden hat“, was hier nicht zutrifft.
+- **„Weg versperrt“ war für diesen Fall die falsche Meldung.** Mit falscher
+  Lage trägt die globale Kostenkarte den Laser an falscher Stelle ein; die
+  echten Wände stehen als neue Hindernisse neben den Kartenwänden, jede Tür
+  ist zu.
+- **Auch eine neue Suche hätte an einer engen Stelle womöglich nichts
+  gefunden:** Der Vollscan lässt nur Lagen mit 0,40 m Freiraum zu; K-6a:
+  eindeutig an 8 von 12 Stellen, im Flur an 1 von 4.
+- **Offen:** warum der Wächter am Ende doch kippte (die Zeile
+  „Lokalisierung GESPERRT: …“ steht im Log am Jetson, nicht im Bericht),
+  wie weit Amadeus versetzt wurde, und ob eine neue Suche ihn dort gefunden
+  hätte. Alle drei lassen sich aus der vorhandenen Aufzeichnung bestimmen.
+- **Zusätzlich gefunden:** Eine veraltete map→odom entzieht die Freigabe
+  des Wächters nicht, sobald sein Fenster einmal gefüllt ist (das Fahrtor
+  sperrt die Fahrt dann über seine eigene Frist, aber App und
+  mission_manager zeigen weiter „bestätigt“). Das README des Pakets
+  behauptet das Gegenteil.
+
+### Zu Befund 1: an der Küchentür
+
+- **Die Grenze ist bekannt** (seit 08.12.2026 in `tools/simulation/
+  README_RAUMFAHRT.md` und KONZEPT 10.9): Der Regler prüft die gepolsterte
+  Kontur (0,50 m breit, 0,46 m lang) gegen Laserpunkte im 5-cm-Raster. In
+  einer 66 cm breiten Öffnung bleiben gerade und mittig 8 cm je Seite,
+  wegen des Rasters sicher nur 3 cm; schräg sind mittig je nach Raster nur
+  5 bis 16° möglich. Auf der Stelle drehen kann Amadeus in der Tür nicht
+  (Ecken 0,41 m um die Achse, halbe Tür 0,33 m).
+- **Planer und Regler rechnen mit verschiedenen Robotern:** Der Planer
+  nimmt einen Kreis von 0,28 m und legt Wege auch schräg durch die Tür; der
+  Regler verlangt das Rechteck und richtet sich erst ab 20° Abweichung auf
+  der Stelle aus.
+- **Die Streuung der Lokalisierung ist so groß wie die Luft:** Sprünge bis
+  6,8 cm, Laser zur Karte 3 bis 4,6 cm. Der Weg wird auf der Karte geplant;
+  ein Sprung versetzt ihn gegen die echte Tür.
+- **Nach 1,5 s ohne gültigen Befehl gibt der Regler auf**
+  (`failure_tolerance`), und der Baum beendet die Fahrt sofort, wenn der
+  Weg in der globalen Kostenkarte frei ist. Das ist so gebaut („kein
+  wiederholtes Anschieben“, Gegenprüfung vom 10.12.). Ein zweiter Versuch
+  aus derselben Lage endet gleich (Fahrt 9): Liegt die Kontur an, lehnt der
+  Regler jeden Befehl ab, auch das Drehen.
+- **Freikommen und die gerade Anfahrt sind entschieden, aber nicht gebaut**
+  (KONZEPT 10.11 Schritt b, 10.9). Rückwärts ist in der Raumfahrt dreifach
+  gesperrt, und nach hinten sieht kein Sensor.
+- **Nicht gemessen:** wie schräg und wie weit neben der Mitte Amadeus
+  stand, ob die Kontur schon im Stand anlag, ob er die Tür berührt hat, ob
+  ein Mensch neben der Tür stand (in Laserhöhe ein Hindernis). Die lokale
+  Kostenkarte ist nicht aufgezeichnet. **Vermutet:** Auf dem Rückweg folgt
+  hinter der Küchentür gleich die Kurve in den Flur; der Regler lenkt ein,
+  während der Aufbau noch in der Öffnung steht. Das würde erklären, warum
+  es hin ging und zurück nicht.
+- **Die Simulation taugt hier nur als Hinweis:** Sie ließ die Hinfahrt
+  durch die 66-cm-Tür in jedem Lauf scheitern, am Roboter gelang sie.
+
+### Zu Befund 3: „kein Weg“
+
+- **24 der 32 gezählten „kein Weg“ fallen in die Zeit nach dem Versetzen**
+  und sind Folge der falschen Lage, kein Fehler des Planers.
+- **Der Kanal ist schmal:** Die globale Kostenkarte rechnet auf dem
+  3-cm-Raster der Karte mit 0,28 m Radius; in der 66-cm-Tür bleiben rund
+  11 cm (3 bis 4 Zellen). Eine einzelne neue Lasermarke sperrt eine Scheibe
+  von 57 cm Durchmesser, also jede Tür der Wohnung, und sie entsteht aus
+  einem einzigen Scan bis 2,5 m voraus.
+- **Fahrt 6** (dreimal Halt): flüchtige Marken 1,9 m voraus und 0,39 m
+  neben der Karte. Was sie waren, ist nicht gemessen; ein Mensch in
+  Laserhöhe ist die einfachste Erklärung (der Projektinhaber stand bei den
+  Fahrten dabei, die Raumfahrt ist für „niemand geht mit“ ausgelegt).
+- **Fahrt 5** (Wohnzimmer → Küche, fünfmal in 12 s) ist nicht erklärt.
+  Startplatz, alte Marken und die Toleranz scheiden aus. Die fünf Zeilen
+  „Failed to create a plan from potential when a legal potential was
+  found“ wären ein echter Fehler des Planers (bekannt seit 16.08.2026 auf
+  3-cm-Karten); ob sie zu dieser Fahrt gehören, zeigen erst die
+  Zeitstempel im Log.
+- **Ein Weg heißt nicht fahrbar:** Der Planer fand in Fahrt 8 und 9 einen
+  Weg, den der Regler nicht fahren konnte (siehe Befund 1).
+- „Laserebene vor jedem Neuplanen leeren“, höhere Toleranz und mehr
+  Versuche hätten an keinem gemessenen Fall etwas geändert.
+
+### Was daraus folgt
+
+1. **Zuerst messen, ohne Fahrt:** Die Aufzeichnung von K-6j am Jetson
+   beantwortet die offenen Fragen (Stand an der Tür, Passung Laser–Karte
+   über die Zeit, Grund des Wächters, Zuordnung der Planerfehler, Bild der
+   Kostenkarte bei „kein Weg“). Dafür braucht die Auswertung neue Teile.
+2. **Lage laufend prüfen** (Passung Laser–Karte als Kriterium im Wächter,
+   Grenzwerte aus 1.) und eine neue Suche ohne Neustart, zuerst auf Knopf.
+   Der Wächter gibt das Fahrtor frei: eigene Änderung, eigener Test.
+3. **Küchentür:** gerade, mittige Anfahrt (10.9) und Freikommen (10.11 b);
+   beides größer, beides mit eigener Entscheidung, weil Schutzgrenzen
+   berührt sind (Rückfahrt ohne Sicht nach hinten).
+4. Ehrliche Meldungen in der App („Standort unsicher“ statt „Weg
+   versperrt“; bei „nicht bestätigt“ sagen, was zu tun ist).
+
 ## Am Jetson
 
 Neu: Release `~/.local/share/amadeus/releases/k6j-20261211_1436`,

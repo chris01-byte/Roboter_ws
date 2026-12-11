@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); den aktuellen Auftrag nennt nur AUFTRAG.md.**
+**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); K-6j gefahren: Kreiseln behoben, Fahrt durch die ganze Wohnung, drei Befunde (Abschnitt 2.22: Küchentür, Versetzen von Hand, „kein Weg“); den aktuellen Auftrag nennt nur AUFTRAG.md.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -501,6 +501,41 @@ Bremsrate trifft die Simulation die Größenordnung des Drehens (Labor
 einer Fahrt (Entscheidung 10.12):** Drehgrenze des Reglers 20,0
 (`nav2_raumfahrt.yaml`) und Bremszeit des Antriebs 100 ms nur für die
 Raumfahrt (`raumfahrt_basis.launch.py`).
+
+### 2.22 Ergebnis K-6j (Jetson, 11.12.2026, mit Antrieb, neuer Build)
+
+[Archiv](archiv/20261211-k6j-regler-und-antrieb/). **Das Kreiseln ist
+behoben:** Der Regler befiehlt in keiner Fahrt mehr vom Zielpunkt weg (0 %,
+K-6i 35 %), die Räder folgen mit 0,15 s Verzug (K-6i 1,60 s), die
+Laborfahrt dauerte 38 s mit 212° (K-6f 115 s und 1253°). Der Antrieb nimmt
+die Bremszeit 100 ms an. Amadeus fuhr erstmals selbst durch die ganze
+Wohnung (Labor, Flur, Wohnzimmer, Küche durch die 66-cm-Tür); von den
+ersten acht Fahrten kamen sechs an. 15 der 16 Fahrten löste der
+Projektinhaber ohne Bitte aus, überwiegend außerhalb der festgehaltenen
+Freigabe. Wie Amadeus mit 100 ms anhält, ist nicht beobachtet.
+
+Drei Befunde, im Code geprüft (ohne Fahrt, mit Gegenprüfung):
+1. **An der Küchentür hängen geblieben (Rückweg).** Bekannte Grenze (10.9):
+   Der Regler prüft die gepolsterte Kontur (0,50 m breit) im 5-cm-Raster;
+   in 66 cm Öffnung bleiben 3 bis 8 cm je Seite und 5 bis 16° Schräglage.
+   Der Planer rechnet mit einem Kreis und plant auch schräg hindurch. Nach
+   1,5 s „collision ahead“ gibt der Regler auf, der Baum beendet die Fahrt;
+   liegt die Kontur an, ist auch Drehen gesperrt. Freikommen (10.11 b) und
+   die gerade Anfahrt (10.9) sind nicht gebaut.
+2. **Versetzen von Hand bleibt unbemerkt.** Die Odometrie sieht es nicht
+   (Räder stehen), AMCL rechnet ohne Odometriebewegung nicht neu, und der
+   Wächter prüft nach der ersten Freigabe nur AMCLs Unsicherheit und die
+   Ruhe der Korrektur, nie den Laser gegen die Karte. Er gab mit falscher
+   Lage weiter frei: eine Sicherheitslücke (einzige Sperre „nur mit
+   bestätigter Lage fahren“). Eine neue Suche gibt es nur beim Start.
+3. **„Kein Weg“.** Drei Viertel der Fälle sind Folge von 2. Sonst: Eine
+   einzelne Lasermarke sperrt für den Planer eine Scheibe von 57 cm, also
+   jede Tür; Fahrt 5 (Wohnzimmer → Küche) ist nicht erklärt.
+
+Folgerung: zuerst die Aufzeichnung von K-6j neu auswerten (ohne Fahrt),
+dann die Lage laufend prüfen und eine neue Suche ohne Neustart; die
+Küchentür (gerade Anfahrt, Freikommen) danach. **Regel bis dahin:** Amadeus
+bei laufendem Start nicht von Hand versetzen.
 
 ## 3. Was fehlt
 

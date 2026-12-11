@@ -526,6 +526,31 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 11.12.2026, Handkartierung **K-6j** (14:32 bis 15:30, Arbeitskopie
+auf `09c93b5`, **mit Build**): neues Release
+`~/.local/share/amadeus/releases/k6j-20261211_1436` mit
+`~/roboter_worktrees/k6j.env` (Build rc=0, 176 s, 14 Pakete); das Release
+aus K-6e und `k6e.env` unverändert. Die lokale Änderung von
+`docs/handkartierung/AUFTRAG.md` aus K-6i ist zurückgesetzt, die
+Arbeitskopie ohne lokale Änderung. **Mit Antrieb, mit zwei geänderten
+Einstellungen nur für die Raumfahrt:** Drehgrenze des Reglers 20,0 und
+Bremszeit des Antriebs 100 ms (base_hardware bestätigte „Beschleunigen
+100 ms, Bremsen 100 ms“; die anderen Starts behalten 400 ms). Freigabe
+„bereit und freigegenen“ ohne „Flur auch“. 16 Missionen, eine erbeten; die
+übrigen löste der Projektinhaber selbst aus, mit Zielen im Flur, im
+Wohnzimmer und in der Küche außerhalb der festgehaltenen Freigabe. Zehn
+Halte des Kollisionsmonitors, zweimal NOT-AUS der App, keine Meldung einer
+Berührung (danach wurde nicht gefragt). Ein SIGINT an den Start, nichts
+läuft. Neu am Jetson: das Release, `k6j.env`, `$SH_PR/k6j/` mit der
+Aufzeichnung (rund 0,9 GB, bleibt dort) und der Bericht
+`~/handkartierung_bericht_k6j.md`. **Im Raumspeicher gibt es einen neuen
+Raum „Wihnzimmer“ mit Fahrziel** (in der App angelegt). Amadeus steht laut
+Projektinhaber in der Küche; er wurde bei laufendem Start von Hand
+versetzt, seine Lage stimmte danach nicht mehr (beim nächsten Start sucht
+er neu). Rückfall: Release, `k6j.env`, Prüfordner und Bericht löschen; das
+Fahrverhalten von K-6e gibt es nur mit einem Commit aus der Cloud zurück
+(Archiv K-6j).
+
 Nachtrag 11.12.2026, Handkartierung **K-6i** (11:30 bis 12:00,
 Arbeitskopie auf `09f2ca6`, **ohne Build, mit Antrieb**, Release
 `k6e-20261210_2326` mit `k6e.env`): ein Start von `raumfahrt.launch.py`

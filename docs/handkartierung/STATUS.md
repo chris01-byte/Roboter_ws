@@ -36,6 +36,16 @@ freigegenen“ ohne „Flur auch“.
   in einem benannten Bereich mit eigener Freigabe, oder einzelne Fahrten).
 - **Offen:** wie Amadeus mit 100 ms Bremszeit anhält (Ruck, Nicken); dazu
   gibt es keine Angabe. Der Kollisionsmonitor hielt zehnmal.
+- **Ursachen im Code geprüft** (ohne Fahrt, drei Untersucher mit
+  Gegenprüfung; Archiv, Abschnitt „Ursachen im Code“): Die Lage ging durch
+  das Versetzen verloren, nicht an der Tür. Der Wächter prüft nach der
+  ersten Freigabe nie mehr den Laser gegen die Karte und gab mit falscher
+  Lage weiter frei (Sicherheitslücke); eine neue Suche gibt es nur beim
+  Start. Das Hängenbleiben ist die bekannte Grenze der 66-cm-Tür (3 bis
+  8 cm Luft je Seite, 5 bis 16° Schräglage; kein Freikommen). 24 der 32
+  „kein Weg“ sind Folge der falschen Lage; Fahrt 5 ist nicht erklärt.
+  Nicht gemessen: wie Amadeus an der Tür stand, ob er sie berührte, ob ein
+  Mensch im Laserbild stand.
 - **Am Roboter jetzt:** nichts läuft; Amadeus steht laut Christopher in der
   Küche. Zum Umstellen: Not-Halt drücken, schieben; beim nächsten Start
   sucht er seine Lage neu. Bei laufendem Start nicht von Hand versetzen.
@@ -1080,11 +1090,15 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Entscheidung des Projektinhabers, was nach K-6j zuerst gebaut und gefahren
-wird: Lageverlust erkennen und neu suchen (Befund 2), Freikommen und die
-Küchentür (Befund 1) oder die Ausfälle des Planers (Befund 3). Die Ursachen
-im Code sind geprüft (Archiv K-6j, Abschnitt „Ursachen im Code“). Jede
-Änderung kommt wie bisher zuerst in die Simulation und dann mit eigener
-Freigabe an den Roboter; dazu die Entscheidung über den Ablauf (freies
-Erproben mit eigener Freigabe oder einzelne erbetene Fahrten).
+Die Aufzeichnung von K-6j am Jetson neu auswerten, ohne Fahrt und ohne
+Start: wie Amadeus an der Küchentür stand (Abstände der Laserpunkte zur
+Kontur, Schräglage), wie gut der Laser über die Zeit zur Karte passte (gute
+Fahrten gegen die Zeit nach dem Versetzen; daraus die Grenzwerte für eine
+laufende Prüfung der Lage), warum der Wächter am Ende kippte, und zu
+welchen Fahrten die Fehler des Planers gehören. Dafür bekommt
+`raumfahrt_messung.py` neue Auswertungen. Danach, mit Entscheidung des
+Projektinhabers: Lage laufend prüfen und neu suchen ohne Neustart; dann die
+Küchentür (gerade Anfahrt, Freikommen). Offen ist auch die Entscheidung
+über den Ablauf (freies Erproben mit eigener Freigabe oder einzelne
+erbetene Fahrten).
 
