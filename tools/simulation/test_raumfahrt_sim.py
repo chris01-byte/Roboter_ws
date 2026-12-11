@@ -1929,9 +1929,12 @@ def test_start_argumente_ohne_schalter_genau_wie_vorher(manifest):
 def test_kern_deklariert_nur_echte_argumente(tmp_path):
     for name in ('karte', 'antrieb', 'app_dienste', 'rosbridge', 'zusatz_parameter'):
         assert rs.kern_deklariert(name), name
-    # Die Schalter der Pakete deklariert der Kern noch nicht (bringen die Pakete mit)
+    # Die Schalter der Pakete bringen die Pakete mit: wiederfinden deklariert der Kern
+    # seit dem Paket Wiederfinden (Startargument mit Stufe beobachten), die übrigen noch nicht
+    assert rs.kern_deklariert('wiederfinden')
     for name in rs.PRODUKT_SCHALTER:
-        assert not rs.kern_deklariert(name), name
+        if name != 'wiederfinden':
+            assert not rs.kern_deklariert(name), name
     datei = tmp_path / 'kern.launch.py'
     datei.write_text(
         "from launch.actions import DeclareLaunchArgument\n"
@@ -1951,13 +1954,20 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
 def test_schalter_vorab_ohne_nachweis_und_ohne_deklaration(monkeypatch, tmp_path):
     assert rs.schalter_vorab(rs.schalter_fuer({})) == []
     gesetzt = rs.schalter_fuer({'schalter': {'wiederfinden': 'suchen'}})
-    fehler = rs.schalter_vorab(gesetzt)
+    # Ein Kern ohne die Deklaration (der echte deklariert wiederfinden seit dem Paket)
+    ohne = tmp_path / 'kern_ohne.launch.py'
+    ohne.write_text("DeclareLaunchArgument('karte')\n", encoding='utf-8')
+    fehler = rs.schalter_vorab(gesetzt, ohne)
     assert any('wiederfinden=suchen: kein Nachweis' in f for f in fehler)
     assert any('deklariert das Startargument nicht' in f for f in fehler)
+    # Der echte Kern: nur der fehlende Nachweis
+    assert [f for f in rs.schalter_vorab(gesetzt)
+            if 'deklariert das Startargument nicht' in f] == []
     # Mit Nachweis bleibt nur die fehlende Deklaration; mit Deklaration nichts
     monkeypatch.setitem(rs.SCHALTER_NACHWEIS, ('wiederfinden', 'suchen'), {})
-    assert rs.schalter_vorab(gesetzt) == [
+    assert rs.schalter_vorab(gesetzt, ohne) == [
         'wiederfinden: der Kern deklariert das Startargument nicht (DeclareLaunchArgument)']
+    assert rs.schalter_vorab(gesetzt) == []
     kern = tmp_path / 'kern.launch.py'
     kern.write_text("DeclareLaunchArgument('wiederfinden', default_value='aus')\n",
                     encoding='utf-8')
