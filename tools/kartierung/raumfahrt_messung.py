@@ -751,6 +751,250 @@ def versatz_kurve(scans, guete, mit_bezug=False):
                              and null - fehler[best] >= 0.15 * null)}
 
 
+BAHN_TAKT_S = 0.1
+ZIEL_BEREICHE = ((1.0, math.inf, 'über 1 m'), (0.4, 1.0, '0,4 bis 1 m'), (0.0, 0.4, 'unter 0,4 m'))
+ZIEL_TOLERANZ_M = 0.15     # SimpleGoalChecker xy_goal_tolerance (nav2_params_real.yaml)
+
+
+def bahn_diagnose(tf, plaene, odom_t, odom_w, voraus, start, ende):
+    """Wie Amadeus dem Weg folgt (K-6f: ein Weg, trotzdem viel Drehen).
+
+    ``plaene``: (Zeit, Wegpunkte, Gier am Ende) bis zum Ende der Fahrt;
+    ``voraus``: (Zeit, x, y) des Zielpunkts von RPP im Rahmen von Amadeus.
+    Je 0,1 s aus der Lage (TF): Abstand zum gültigen Weg und zu seinem Ende
+    (dem Ziel), Drehen auf der Stelle nach Abstand zum Ziel, ob Amadeus beim
+    Drehen zum Zielpunkt hin dreht, und ob die Drehrate der Odometrie
+    (/odom, die RPP für seine Beschleunigungsgrenzen nutzt) zur Lage passt.
+    Nur Abstände und Winkel relativ zu Amadeus, keine Koordinaten.
+    """
+    zeiten = np.arange(start, ende, BAHN_TAKT_S)
+    if len(zeiten) < 10 or not plaene:
+        return None
+    lagen = tf.lage(KARTE, BASIS, zeiten)
+    ok = np.isfinite(lagen).all(axis=1)
+    zeiten, lagen = zeiten[ok], lagen[ok]
+    plan_t = np.array([p[0] for p in plaene])
+    idx = np.searchsorted(plan_t, zeiten, side='right') - 1
+    gilt = idx >= 0
+    zeiten, lagen, idx = zeiten[gilt], lagen[gilt], idx[gilt]
+    if len(zeiten) < 10:
+        return None
+    gier = np.unwrap(lagen[:, 2])
+    w_lage = np.gradient(gier, zeiten)
+    v_lage = np.hypot(np.gradient(lagen[:, 0], zeiten), np.gradient(lagen[:, 1], zeiten))
+    dt = np.minimum(np.gradient(zeiten), 0.5)
+    d_ziel = np.empty(len(zeiten))
+    d_weg = np.empty(len(zeiten))
+    gier_ziel = np.empty(len(zeiten))
+    weg_richtung = np.full(len(zeiten), np.nan)   # Richtung des Wegs an der nächsten Stelle, zum Blick
+    for k, i in enumerate(idx):
+        xy = plaene[i][1]
+        if len(xy) == 0:
+            d_ziel[k] = d_weg[k] = gier_ziel[k] = math.nan
+            continue
+        d_ziel[k] = math.hypot(xy[-1, 0] - lagen[k, 0], xy[-1, 1] - lagen[k, 1])
+        abst = np.hypot(xy[:, 0] - lagen[k, 0], xy[:, 1] - lagen[k, 1])
+        n = int(np.argmin(abst))
+        d_weg[k] = float(abst[n])
+        a, b = (n, min(n + 3, len(xy) - 1)) if n < len(xy) - 1 else (max(n - 3, 0), n)
+        if b > a:
+            weg_richtung[k] = float(winkel_norm(math.atan2(xy[b, 1] - xy[a, 1], xy[b, 0] - xy[a, 0])
+                                                - lagen[k, 2]))
+        gier_ziel[k] = plaene[i][2]
+    stelle = (np.abs(w_lage) >= DREHEN_W) & (v_lage < DREHEN_V)
+    # Zielpunkt des Reglers je Probe (nächste Meldung höchstens 0,15 s entfernt)
+    peil = np.full(len(zeiten), np.nan)
+    if voraus:
+        vt = np.array([v[0] for v in voraus])
+        ordnung = np.argsort(vt)
+        vt = vt[ordnung]
+        va = np.array([math.atan2(v[2], v[1]) for v in voraus])[ordnung]
+        j = np.clip(np.searchsorted(vt, zeiten), 1, len(vt) - 1)
+        nah = np.where(np.abs(vt[j - 1] - zeiten) < np.abs(vt[j] - zeiten), j - 1, j)
+        treffer = np.abs(vt[nah] - zeiten) <= 0.15
+        peil[treffer] = va[nah][treffer]
+    hinten = np.abs(peil) > math.pi / 2
+    bereiche = []
+    for unten, oben, name in ZIEL_BEREICHE:
+        im = (d_ziel >= unten) & (d_ziel < oben)
+        mit_peil = im & np.isfinite(peil)
+        bereiche.append({
+            'name': name, 'zeit_s': float(dt[im].sum()),
+            'drehen_grad': float(np.degrees(np.sum(np.abs(w_lage[im & stelle]) * dt[im & stelle]))),
+            'drehen_s': float(dt[im & stelle].sum()),
+            'hinten_anteil': (float(np.mean(hinten[mit_peil])) if mit_peil.any() else None)})
+    seitlich = stelle & np.isfinite(peil) & (np.abs(peil) > DREH_SCHWELLE_RAD)
+    hin = np.sign(w_lage[seitlich]) == np.sign(peil[seitlich])
+    innen_04 = d_ziel < 0.4
+    innen_tol = d_ziel < ZIEL_TOLERANZ_M
+    eintritte = (lambda m: int(np.sum(m[1:] & ~m[:-1]) + (1 if len(m) and m[0] else 0)))
+    gueltig_peil = peil[np.isfinite(peil)]
+    spruenge = int(np.sum(np.abs(winkel_norm(np.diff(gueltig_peil))) > math.pi / 2)) \
+        if len(gueltig_peil) > 1 else 0
+    # Drehrate der Odometrie (/odom) gegen die Drehrate der Lage
+    zwilling = None
+    if len(odom_t) > 10:
+        dreht = np.abs(w_lage) >= DREHEN_W
+        if dreht.sum() >= 10:
+            w_odom = np.interp(zeiten, odom_t, odom_w)
+            gleich = float(np.mean(np.sign(w_odom[dreht]) == np.sign(w_lage[dreht])))
+            verh = float(np.median(np.abs(w_odom[dreht]) / np.abs(w_lage[dreht])))
+            bester, beste_k = 0.0, -math.inf
+            for tau in np.arange(-0.5, 0.501, 0.05):
+                a = np.interp(zeiten + tau, odom_t, odom_w)
+                if np.std(a) > 1e-9 and np.std(w_lage) > 1e-9:
+                    k = float(np.corrcoef(a, w_lage)[0, 1])
+                    if k > beste_k:
+                        bester, beste_k = float(tau), k
+            zwilling = {'vorzeichen_gleich': gleich, 'verhaeltnis': verh,
+                        'verzug_s': round(bester, 2), 'korrelation': beste_k}
+    # Drehphasen: zusammenhängendes Drehen auf der Stelle, mindestens 0,5 s
+    phasen = []
+    k = 0
+    while k < len(stelle):
+        if not stelle[k]:
+            k += 1
+            continue
+        j = k
+        while j < len(stelle) and stelle[j]:
+            j += 1
+        if zeiten[j - 1] - zeiten[k] >= 0.5:
+            p0 = peil[k:j][np.isfinite(peil[k:j])]
+            vorher = (zeiten >= zeiten[k] - 1.0) & (zeiten < zeiten[k]) & np.isfinite(peil)
+            phasen.append((float(np.degrees(np.sum(np.abs(w_lage[k:j]) * dt[k:j]))),
+                           float(np.degrees(abs(p0[0]))) if len(p0) else math.nan,
+                           float(d_ziel[k]),
+                           {'dauer_s': float(zeiten[j - 1] - zeiten[k]),
+                            'drehung_grad': float(np.degrees(np.sum(w_lage[k:j] * dt[k:j]))),
+                            'peil_vorher_grad': (float(np.degrees(np.median(peil[vorher])))
+                                                 if vorher.any() else None),
+                            'peil_anfang_grad': (float(np.degrees(p0[0])) if len(p0) else None),
+                            'weg_abstand_cm': float(d_weg[k]) * 100,
+                            'weg_richtung_grad': (float(np.degrees(weg_richtung[k]))
+                                                  if math.isfinite(weg_richtung[k]) else None),
+                            'ziel_m': float(d_ziel[k])}))
+        k = j
+    p_anfang = [p[1] for p in phasen if math.isfinite(p[1])]
+    gier_fehler = (float(abs(winkel_norm(lagen[-1, 2] - gier_ziel[-1])))
+                   if math.isfinite(gier_ziel[-1]) else None)
+    return {
+        'weg_median_cm': float(np.nanmedian(d_weg)) * 100,
+        'weg_95_cm': float(np.nanpercentile(d_weg, 95)) * 100,
+        'weg_max_cm': float(np.nanmax(d_weg)) * 100,
+        'ziel_naechst_cm': float(np.nanmin(d_ziel)) * 100,
+        'ziel_04_eintritte': eintritte(innen_04), 'ziel_tol_eintritte': eintritte(innen_tol),
+        'ziel_04_s': float(dt[innen_04].sum()),
+        'ende_ziel_cm': float(d_ziel[-1]) * 100,
+        'ende_gier_grad': (math.degrees(gier_fehler) if gier_fehler is not None else None),
+        'bereiche': bereiche,
+        'seitlich_proben': int(seitlich.sum()),
+        'zum_zielpunkt_hin': (float(np.mean(hin)) if len(hin) else None),
+        'zielpunkt_spruenge': spruenge,
+        'phasen': len(phasen),
+        'phasen_einzeln': [p[3] for p in phasen[:12]],
+        'gegen_weg_anteil': (float(np.mean(np.abs(weg_richtung[np.isfinite(weg_richtung)]) > math.pi / 2))
+                             if np.isfinite(weg_richtung).any() else None),
+        'phase_median_grad': (float(np.median([p[0] for p in phasen])) if phasen else None),
+        'phase_max_grad': (float(max(p[0] for p in phasen)) if phasen else None),
+        'phase_anfang_peil_median_grad': (float(np.median(p_anfang)) if p_anfang else None),
+        'phasen_anfang_hinten': int(sum(1 for a in p_anfang if a > 90.0)),
+        'odometrie': zwilling,
+    }
+
+
+def weg_form(xy, kosten=None):
+    """Form eines Wegs, nur relativ: Länge, Luftlinie, Knicke (Richtungsänderung
+    auf 0,2 m), Umkehren, und – mit einem Kostenkartenbild zur Planzeit – der
+    Abstand der Wegpunkte zur nächsten tödlichen Zelle."""
+    if xy is None or len(xy) < 3:
+        return None
+    seg = np.hypot(np.diff(xy[:, 0]), np.diff(xy[:, 1]))
+    bogen = np.concatenate([[0.0], np.cumsum(seg)])
+    knicke = []
+    for i in range(len(xy)):
+        j = int(np.searchsorted(bogen, bogen[i] + 0.1))
+        k = int(np.searchsorted(bogen, bogen[i] + 0.2))
+        if k >= len(xy):
+            break
+        h1 = math.atan2(xy[j, 1] - xy[i, 1], xy[j, 0] - xy[i, 0])
+        h2 = math.atan2(xy[k, 1] - xy[j, 1], xy[k, 0] - xy[j, 0])
+        knicke.append(abs(float(winkel_norm(h2 - h1))))
+    knicke = np.array(knicke) if knicke else np.zeros(1)
+    ueber45 = knicke > math.radians(45)
+    form = {'laenge_m': float(bogen[-1]),
+            'luftlinie_m': float(math.hypot(xy[-1, 0] - xy[0, 0], xy[-1, 1] - xy[0, 1])),
+            'knick_max_grad': float(np.degrees(knicke.max())),
+            'knicke_45': int(np.sum(ueber45[1:] & ~ueber45[:-1]) + (1 if ueber45[0] else 0)),
+            'umkehren': int(np.sum(knicke > math.radians(120)) > 0)}
+    if kosten is not None:
+        try:
+            from scipy.ndimage import distance_transform_edt
+            feld = distance_transform_edt(kosten.feld != KOSTEN_TOEDLICH) * kosten.aufloesung
+            mx, my, drin = kosten.zellen(xy)
+            werte = feld[my[drin], mx[drin]]
+            if len(werte):
+                form['hindernis_median_m'] = float(np.median(werte))
+                form['hindernis_min_m'] = float(np.min(werte))
+                form['in_polsterung_anteil'] = float(np.mean(kosten.feld[my[drin], mx[drin]] >= 50))
+        except ImportError:
+            pass
+    return form
+
+
+def weg_zeile(w) -> str:
+    if not w:
+        return '  Form des Wegs: –'
+    z = (f"  Form des Wegs: {komma(w['laenge_m'])} m lang (Luftlinie {komma(w['luftlinie_m'])} m), "
+         f"stärkster Knick {komma(w['knick_max_grad'], 0)}° auf 0,2 m, Knicke über 45°: "
+         f"{w['knicke_45']}, Umkehr über 120°: {'ja' if w['umkehren'] else 'nein'}")
+    if 'hindernis_median_m' in w:
+        z += (f"; Abstand zur nächsten tödlichen Zelle (Kostenkarte zur Planzeit): Median "
+              f"{komma(w['hindernis_median_m'])} m, kleinster {komma(w['hindernis_min_m'])} m, "
+              f"Wegpunkte in der Polsterung (Kosten ab 50) {prozent(w['in_polsterung_anteil'], 1)}")
+    return z
+
+
+def bahn_zeilen(b) -> list:
+    if not b:
+        return ['  Bahn: zu wenig Daten']
+    z = [f"  Bahn: Abstand zum Weg Median {komma(b['weg_median_cm'], 1)} cm, 95 % "
+         f"{komma(b['weg_95_cm'], 1)} cm, höchstens {komma(b['weg_max_cm'], 1)} cm; dem Ziel am "
+         f"nächsten {komma(b['ziel_naechst_cm'], 0)} cm; näher als 0,4 m {b['ziel_04_eintritte']}-mal "
+         f"gekommen ({komma(b['ziel_04_s'], 0)} s), näher als 0,15 m {b['ziel_tol_eintritte']}-mal; "
+         f"am Ende {komma(b['ende_ziel_cm'], 0)} cm vom Ziel, Blick "
+         f"{komma(b['ende_gier_grad'], 0)}° neben der Zielrichtung"]
+    teile = []
+    for x in b['bereiche']:
+        teile.append(f"{x['name']}: {komma(x['drehen_grad'], 0)}° in {komma(x['drehen_s'], 0)} s "
+                     f"von {komma(x['zeit_s'], 0)} s, Zielpunkt hinten "
+                     f"{prozent(x['hinten_anteil'] or 0, 1) if x['hinten_anteil'] is not None else '–'}")
+    z.append('  Drehen auf der Stelle nach Abstand zum Ziel (aus der Lage): ' + '; '.join(teile))
+    if b.get('gegen_weg_anteil') is not None:
+        z.append(f"  Blick mehr als 90° gegen die Richtung des Wegs (an der nächsten Stelle): "
+                 f"{prozent(b['gegen_weg_anteil'], 1)} der Zeit")
+    if b.get('phasen'):
+        z.append(f"  Drehphasen auf der Stelle (ab 0,5 s): {b['phasen']}, je Phase Median "
+                 f"{komma(b['phase_median_grad'], 0)}°, längste {komma(b['phase_max_grad'], 0)}°; "
+                 f"Zielpunkt zu Beginn Median {komma(b['phase_anfang_peil_median_grad'], 0)}° neben "
+                 f"dem Blick, {b['phasen_anfang_hinten']}-mal hinter Amadeus")
+        for i, p in enumerate(b.get('phasen_einzeln') or [], 1):
+            z.append(f"    Phase {i}: {komma(p['dauer_s'], 1)} s, {komma(p['drehung_grad'], 0)}° "
+                     f"(+ links); Zielpunkt 1 s vorher {komma(p['peil_vorher_grad'], 0)}°, zu Beginn "
+                     f"{komma(p['peil_anfang_grad'], 0)}°; Weg {komma(p['weg_abstand_cm'], 0)} cm "
+                     f"daneben, Richtung des Wegs {komma(p['weg_richtung_grad'], 0)}° zum Blick; "
+                     f"Ziel {komma(p['ziel_m'])} m entfernt")
+    z.append(f"  Beim Drehen auf der Stelle mit Zielpunkt über 20° seitlich ({b['seitlich_proben']} "
+             f"Proben) dreht Amadeus zum Zielpunkt hin: "
+             f"{prozent(b['zum_zielpunkt_hin'] or 0, 1) if b['zum_zielpunkt_hin'] is not None else '–'}"
+             f"; Zielpunkt sprang über 90°: {b['zielpunkt_spruenge']}-mal")
+    o = b.get('odometrie')
+    if o:
+        z.append(f"  Drehrate der Odometrie (/odom) gegen die Lage: Vorzeichen gleich "
+                 f"{prozent(o['vorzeichen_gleich'], 1)}, Verhältnis {komma(o['verhaeltnis'])}, "
+                 f"Verzug {komma(o['verzug_s'])} s (Übereinstimmung {komma(o['korrelation'])})")
+    return z
+
+
 def passung_je_zustand(pass_werte, zustaende, start=-math.inf, ende=math.inf):
     """Mediane der Passung und der neuen Punkte je Bewegungszustand."""
     werte = {'stehen': [], 'drehen': [], 'fahren': []}
@@ -827,6 +1071,11 @@ def bericht_text(e: dict) -> str:
                      f"{prozent(r['voraus_rechts'], n)}, über 20° links "
                      f"{prozent(r['voraus_links'], n)}, hinter Amadeus "
                      f"{prozent(r['voraus_hinten'], n)}")
+        rt = f.get('regler_takt')
+        if rt:
+            z.append(f"  Takt des Reglers (Abstand der Zielpunkte beim Empfang): Median "
+                     f"{komma(rt['median_s'], 3)} s, 95 % {komma(rt['p95_s'], 3)} s, längste Lücke "
+                     f"{komma(rt['max_s'], 2)} s, Lücken über 0,1 s {prozent(rt['ueber_01_anteil'], 1)}")
         u = f['ursachen']
         if u:
             z.append('  Warum der Weg ungültig war (je Neuplanung eine Klasse):')
@@ -849,6 +1098,8 @@ def bericht_text(e: dict) -> str:
             z.append(f"    Kostenkartenbild: vor dem Ereignis {u['bild_vorher']}, danach "
                      f"{u['bild_nachher']}, keines {u['bild_keines']}; "
                      f"Lokalisierung sprang in den 2 s davor: {u['nach_sprung']}")
+        z.append(weg_zeile(f.get('weg_form')))
+        z.extend(bahn_zeilen(f.get('bahn')))
         L = f['lokalisierung']
         z.append(f"  Lokalisierung (map->odom): Korrekturen {L['korrekturen']}, Sprünge über 2 cm "
                  f"oder 1° {L['spruenge']}, größter {komma(L['max_m'] * 100, 1)} cm / "
@@ -931,7 +1182,7 @@ def _leser(pfad: Path, themen):
 def auswerten(pfad: Path) -> dict:
     tf = TfBaum()
     zaehler = {}
-    baum, plaene, rosout, amcl, voraus = [], [], [], [], []
+    baum, plaene, rosout, amcl, voraus, plan_gier = [], [], [], [], [], []
     odom_t, odom_v, odom_w = [], [], []
     karte = None
     versatz_baum, versatz_lage = [], []
@@ -972,6 +1223,7 @@ def auswerten(pfad: Path) -> dict:
         elif thema == '/plan':
             xy = np.array([[p.pose.position.x, p.pose.position.y] for p in m.poses]).reshape(-1, 2)
             plaene.append((t, xy))
+            plan_gier.append(gier_aus(m.poses[-1].pose.orientation) if m.poses else math.nan)
         elif thema == '/rosout':
             if m.level >= 30:
                 rosout.append((t, m.level, m.name, m.msg))
@@ -1023,6 +1275,8 @@ def auswerten(pfad: Path) -> dict:
     # zweiter Durchgang: Scans und Kostenkarten (nur, was gebraucht wird)
     ereignis_t = np.array([t for t, _ in ereignisse]) if ereignisse else np.zeros(0)
     bilder_vorher, bilder_nachher = {}, {}
+    plan_bilder = {}          # erstes Kostenkartenbild bis 2 s nach jedem Weg
+    plan_zeiten = [t for t, _ in plaene]
     scans_um = {i: [] for i in range(len(ereignisse))}
     pass_werte = []           # (t, zustand-Zeit, median, neu)
     versatz_scans = []        # (Zeit, Rahmen, Punkte lokal, Bezug) beim Drehen
@@ -1036,9 +1290,13 @@ def auswerten(pfad: Path) -> dict:
         zaehler[thema] = zaehler.get(thema, 0) + 1
         t_s = t - vl
         if thema == '/global_costmap/costmap':
+            bild = None
+            for pi, tp in enumerate(plan_zeiten):
+                if pi not in plan_bilder and tp <= t_s <= tp + 2.0:
+                    bild = bild or Gitter.aus_nachricht(m)
+                    plan_bilder[pi] = bild
             if len(ereignis_t) == 0:
                 continue
-            bild = None
             # letztes Bild vor jedem Ereignis, erstes danach
             j = int(np.searchsorted(ereignis_t, t_s))
             for k in range(j, len(ereignis_t)):
@@ -1124,6 +1382,11 @@ def auswerten(pfad: Path) -> dict:
         # Regler: Zielpunkt (RPP lookahead_point, im Rahmen von Amadeus)
         vor = [math.atan2(y, x) for t, x, y, rahmen in voraus
                if s <= t - vl <= e and rahmen.lstrip('/') == BASIS]
+        takt = np.diff(sorted(t - vl for t, x, y, rahmen in voraus
+                              if s <= t - vl <= e and rahmen.lstrip('/') == BASIS))
+        f['regler_takt'] = ({'median_s': float(np.median(takt)), 'p95_s': float(np.percentile(takt, 95)),
+                             'max_s': float(np.max(takt)), 'ueber_01_anteil': float(np.mean(takt > 0.1))}
+                            if len(takt) >= 10 else None)
         f['regler'] = {'voraus_anzahl': len(vor),
                        'voraus_rechts': int(sum(1 for a in vor if a < -DREH_SCHWELLE_RAD)),
                        'voraus_links': int(sum(1 for a in vor if a > DREH_SCHWELLE_RAD)),
@@ -1171,6 +1434,13 @@ def auswerten(pfad: Path) -> dict:
             u['klassen']['Weg leer (vorher kein Weg gefunden)'] = f['neuplanen_leer']
         f['ursachen'] = u if nps else None
         f['passung'] = passung_je_zustand(pass_werte, zustaende, s, e)
+        eigene_i = [i for i, (t, _) in enumerate(plaene) if s <= t <= e]
+        f['weg_form'] = (weg_form(plaene[eigene_i[0]][1], plan_bilder.get(eigene_i[0]))
+                         if eigene_i else None)
+        f['bahn'] = bahn_diagnose(
+            tf, [(t, xy, g) for (t, xy), g in zip(plaene, plan_gier) if t <= e],
+            odom_t, odom_w,
+            [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e)
 
     passung_gesamt = passung_je_zustand(pass_werte, zustaende)
 
@@ -1209,7 +1479,7 @@ def auswerten(pfad: Path) -> dict:
         for k in ('start', 'ende', 'ende_s'):
             f.pop(k, None)
     return {
-        'werkzeug': 'raumfahrt_messung 1',
+        'werkzeug': 'raumfahrt_messung 2',
         'aufzeichnung': {'name': pfad.name, 'dauer_s': max(0.0, t_letzt - t_erst),
                          'nachrichten': zaehler, 'versatz_baum_s': vb,
                          'versatz_lage_s': vl},

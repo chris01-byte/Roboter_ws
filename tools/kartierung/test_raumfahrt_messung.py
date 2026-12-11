@@ -299,6 +299,83 @@ class BewegungTest(unittest.TestCase):
         self.assertEqual(L['zeiten'], [5.0])
 
 
+class BahnTest(unittest.TestCase):
+    """bahn_diagnose: Kreisen nahe am Ziel, Drehrichtung, Odometrie verkehrt."""
+
+    def kreisen(self, w_odom_faktor=1.0, zum_ziel=True):
+        tf = rm.TfBaum()
+        t = np.arange(0.0, 31.4, 0.05)
+        gier = 0.2 * t                                # 360° links auf der Stelle
+        for ti, g in zip(t, gier):
+            tf.dynamisch_dazu('map', 'base_link', ti, 0.0, 0.0, g)
+        tf.fertig()
+        weg = np.stack([np.linspace(-1.0, 0.3, 60), np.zeros(60)], 1)   # Ziel 0,3 m vor dem Start
+        voraus = []
+        for ti, g in zip(t, gier):
+            # Zielpunkt = Ziel (0,3; 0) im Rahmen von Amadeus
+            c, s_ = math.cos(-g), math.sin(-g)
+            x, y = c * 0.3, s_ * 0.3
+            voraus.append((ti, x, y if zum_ziel else -y))
+        return rm.bahn_diagnose(tf, [(-1.0, weg, 0.0)], t, np.full(len(t), 0.2 * w_odom_faktor),
+                                voraus, 0.0, 31.0)
+
+    def test_kreisen_nahe_am_ziel(self):
+        b = self.kreisen()
+        nah = [x for x in b['bereiche'] if x['name'] == 'unter 0,4 m'][0]
+        self.assertAlmostEqual(nah['drehen_grad'], 355, delta=8)
+        self.assertAlmostEqual(nah['hinten_anteil'], 0.5, delta=0.05)
+        self.assertAlmostEqual(sum(x['drehen_grad'] for x in b['bereiche']), nah['drehen_grad'])
+        self.assertAlmostEqual(b['ende_ziel_cm'], 30, delta=1)
+        self.assertLess(b['weg_median_cm'], 1)
+        self.assertEqual(b['ziel_tol_eintritte'], 0)
+        self.assertEqual(b['ziel_04_eintritte'], 1)
+        o = b['odometrie']
+        self.assertAlmostEqual(o['vorzeichen_gleich'], 1.0)
+        self.assertAlmostEqual(o['verhaeltnis'], 1.0, delta=0.02)
+        # Zielpunkt links (bis 180°): hin; rechts (über 180°): weg -> etwa die Hälfte
+        self.assertAlmostEqual(b['zum_zielpunkt_hin'], 0.5, delta=0.1)
+        self.assertEqual(b['phasen'], 1)
+        self.assertAlmostEqual(b['phase_max_grad'], 355, delta=8)
+        self.assertAlmostEqual(b['phase_anfang_peil_median_grad'], 0, delta=3)
+        text = '\n'.join(rm.bahn_zeilen(b))
+        self.assertIn('unter 0,4 m: 35', text)
+        self.assertNotRegex(text, r'\d+[.,]\d+ ?, ?\d+[.,]\d+')   # keine Koordinatenpaare
+
+    def test_odometrie_verkehrt(self):
+        o = self.kreisen(w_odom_faktor=-1.0)['odometrie']
+        self.assertAlmostEqual(o['vorzeichen_gleich'], 0.0)
+
+    def test_weg_form(self):
+        gerade = np.stack([np.linspace(1.0, 3.0, 67), np.full(67, 3.0)], 1)
+        w = rm.weg_form(gerade)
+        self.assertAlmostEqual(w['laenge_m'], 2.0, places=3)
+        self.assertLess(w['knick_max_grad'], 1)
+        self.assertEqual((w['knicke_45'], w['umkehren']), (0, 0))
+        ecke = np.concatenate([gerade[:34], np.stack([np.full(30, 2.0), np.linspace(3.03, 3.9, 30)], 1)])
+        w = rm.weg_form(ecke)
+        self.assertGreater(w['knick_max_grad'], 60)
+        self.assertEqual(w['knicke_45'], 1)
+        hin_zurueck = np.concatenate([gerade, gerade[::-1][1:] + [0.0, 0.03]])
+        self.assertEqual(rm.weg_form(hin_zurueck)['umkehren'], 1)
+        k = gitter()
+        setzen(k, 2.0, 3.3, 100)
+        w = rm.weg_form(gerade, k)
+        self.assertAlmostEqual(w['hindernis_min_m'], 0.3, delta=0.035)
+        self.assertIn('kleinster 0,3', rm.weg_zeile(w))
+        self.assertIsNone(rm.weg_form(gerade[:2]))
+
+    def test_phasen_einzeln(self):
+        b = self.kreisen()
+        p = b['phasen_einzeln'][0]
+        self.assertAlmostEqual(p['drehung_grad'], 355, delta=8)
+        self.assertAlmostEqual(p['ziel_m'], 0.3, delta=0.01)
+        self.assertIn('    Phase 1:', '\n'.join(rm.bahn_zeilen(b)))
+
+    def test_ohne_daten(self):
+        self.assertIsNone(rm.bahn_diagnose(rm.TfBaum().fertig(), [], [], [], [], 0.0, 1.0))
+        self.assertEqual(rm.bahn_zeilen(None), ['  Bahn: zu wenig Daten'])
+
+
 class TextTest(unittest.TestCase):
     def test_ohne_zahlen(self):
         t = rm.ohne_zahlen('Planner loop missed its desired rate of 5.0000 Hz. '
@@ -645,6 +722,13 @@ class DurchlaufTest(unittest.TestCase):
         self.assertAlmostEqual(b['drehung_grad'], math.degrees(2.0), delta=3)
         self.assertAlmostEqual(b['rechts_grad'], b['drehung_grad'], delta=1)
         self.assertAlmostEqual(b['weg_m'], 0.9, delta=0.05)
+
+    def test_bahn_im_durchlauf(self):
+        b = self.e['fahrten'][0]['bahn']
+        self.assertIsNotNone(b)
+        o = b['odometrie']
+        self.assertAlmostEqual(o['vorzeichen_gleich'], 1.0, delta=0.03)   # Ränder der Drehung
+        self.assertIn('  Bahn: Abstand zum Weg', self.text)
 
     def test_neuplanungen_und_ursachen(self):
         f = self.e['fahrten'][0]

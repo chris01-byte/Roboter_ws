@@ -969,6 +969,18 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     Lokalisierung zählen ab ihrem Zeitstempel (ab dann nutzt tf2 sie; AMCL
     stempelt 1 s in die Zukunft). Der Zielpunkt des Reglers wie RPP:
     erster Wegpunkt mindestens 0,4 m entfernt, auf 0,4 m gelegt.
+- **Auswertung 2 (11.12.2026, nach K-6f: ein Weg, keine Neuplanung, trotzdem
+  1253° Drehen):** je Fahrt zusätzlich die Form des ersten Wegs (Länge,
+  Luftlinie, Knicke auf 0,2 m, Umkehr; Abstand zur nächsten tödlichen Zelle
+  im Kostenkartenbild bis 2 s nach dem Weg), die Bahn aus der Lage alle
+  0,1 s (Abstand zum gültigen Weg, zum Ziel, Eintritte unter 0,4 und
+  0,15 m, Ende: Abstand und Blick zur Zielrichtung), Drehen auf der Stelle
+  nach Abstand zum Ziel, Blick gegen die Wegrichtung, Drehphasen (ab 0,5 s)
+  mit Zielpunkt 1 s vorher und zu Beginn, Abstand und Richtung des Wegs,
+  ob Amadeus zum Zielpunkt hin dreht, Drehrate von `/odom` gegen die Lage
+  (Vorzeichen, Verhältnis, Verzug; RPP begrenzt seine Beschleunigung mit
+  `/odom`) und den Takt des Reglers (Abstand der `lookahead_point` beim
+  Empfang). Alles relativ zu Amadeus oder zum Weg, keine Koordinaten.
 - **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
   zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
   heißen gleich; welches scheiterte, zeigt der nächste Knoten
