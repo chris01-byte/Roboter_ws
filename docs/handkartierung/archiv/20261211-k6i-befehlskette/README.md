@@ -80,12 +80,25 @@ eine feste Rampenzeit, gerechnet ab dem vorigen Sollwert (AT-1b,
 Bremsen stehen 400 ms im Register. Aus feinen Schritten wird so eine sehr
 langsame Änderung (K-6h: 1,25–3 s für einen Richtungswechsel).
 
-Zusammen sperren sich beide: Soll Amadeus die Drehrichtung wechseln, darf
+Zusammen sperren sich beide. **Auslöser** ist der träge Antrieb: Amadeus
+dreht über die Wegrichtung hinaus (in Phase 2 drehte er noch mit
++0,19 rad/s, als der Zielpunkt schon bei −111° lag). **Die Grenze macht
+daraus Runden:** Soll Amadeus die Drehrichtung wechseln, darf
 der Befehl nur 0,1 rad/s unter der gemessenen Drehrate liegen. Die Schritte
 an den Antrieb sind darum winzig, der Antrieb bremst noch langsamer, und
 der Befehl bleibt auf der falschen Seite. Gemessen: etwa 0,03 rad/s² statt
-der angenommenen 2,0, also rund 7 s für das Abbremsen einer Drehung von
-0,2 rad/s und fast 40° in die falsche Richtung. Dabei wandert der Zielpunkt
+der angenommenen 2,0. Gerechnet (Modell mit der gemessenen Bremsrate) dauert
+eine Umkehr damit 6,4 s mit 37° in die falsche Richtung, ohne die Grenze
+2,0 s mit 12°.
+
+**Wie sicher die Zuordnung ist:** Dass die Auswertung den Regler als erstes
+falsches Glied nennt (27,1 von 27,9 s), folgt zum Teil aus ihrem Aufbau:
+Dreht Amadeus schneller als 0,08 rad/s falsch herum, liegt der begrenzte
+Befehl zwangsläufig auch auf der falschen Seite. Belegt ist deshalb vor
+allem, dass die Grenze **während** des Falschdrehens wirkte und die
+Bremsrate auf 0,03 rad/s² drückte; dass sie das Drehen **auslöst**, ist
+nicht belegt (das tut der träge Antrieb). Die Simulation zeigt dieselbe
+Richtung (mit der Grenze doppelt so viel Drehen). Dabei wandert der Zielpunkt
 hinter Amadeus; ab 180° ist die alte Drehrichtung wieder die kürzere, und
 er dreht eine ganze Runde.
 
@@ -164,6 +177,11 @@ Kollisionsmonitor ändern sich nicht. Vertragstest
 `test_ueberlage_auf_dem_realprofil`. Rückfall: die zwei Zeilen entfernen.
 Die Änderung braucht einen Build am Jetson und eine eigene freigegebene
 Fahrt.
+
+**Neu auswerten:** Seit K-6j rechnet `raumfahrt_messung.py auswerten` mit
+der Drehgrenze aus `nav2_raumfahrt.yaml` (20,0). Die Aufzeichnungen von K-6e
+bis K-6i fuhren mit 2,0: für sie `--drehgrenze 2.0` angeben, sonst zeigt
+die Auswertung die Grenze als „kann nicht greifen“.
 
 ## Lehren
 

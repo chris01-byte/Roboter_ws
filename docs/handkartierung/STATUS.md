@@ -10,7 +10,7 @@ Aufzeichnung wie in K-6i, auf Wunsch („Flur auch“) Flur und zurück.
   Release ohne die Änderung.
 - **Vorher am Jetson:** Die lokale Änderung von `AUFTRAG.md` aus K-6i wird in
   Schritt 0 geprüft und zurückgesetzt.
-- **Geprüft (Cloud):** Tests 804/13 (Satz des Auftrags), Prüfwerkzeug mit
+- **Geprüft (Cloud):** Tests 805/13 (Satz des Auftrags), Prüfwerkzeug mit
   ROS 8/8 (darunter: ein alter Stand mit 2,0 ist NICHT BEREIT), Simulation
   94. Erwartung aus der Simulation: im Labor etwa halb so viel Drehen wie
   bisher, nicht null.
@@ -48,9 +48,11 @@ gefunden; Abhilfe gebaut, noch nicht am Roboter** (Archiv
 - **Die Stelle:** `nav2_params_real.yaml`, Regler `FollowPath`,
   `max_angular_accel: 2.0`. Der Regler von Nav2 darf beim Drehen auf der
   Stelle je Takt nur 0,1 rad/s von der gemessenen Drehrate abweichen. Der
-  Antrieb folgt feinen Schritten aber langsam. Beim Richtungswechsel läuft
-  der Befehl darum der alten Drehung hinterher; der Zielpunkt wandert hinter
-  Amadeus, und er dreht ganze Runden.
+  Antrieb folgt feinen Schritten aber langsam. Auslöser ist der träge
+  Antrieb (Amadeus dreht über die Wegrichtung hinaus); die Grenze macht aus
+  jeder Umkehr eine lange Drehung in die falsche Richtung (gerechnet 6,4 s
+  und 37° statt 2,0 s und 12°). Der Zielpunkt wandert hinter Amadeus, und er
+  dreht ganze Runden.
 - **Warum erst jetzt:** Erst seit K-6d (100 ms) fährt dieser Regler Amadeus
   mit echtem Tempo. Steht Amadeus beim Start in Fahrtrichtung, bleibt alles
   ruhig (Simulation: 49°); muss er sich erst ausrichten, kreiselt er.

@@ -30,22 +30,37 @@ Schritten aber nur langsam. Beim Richtungswechsel lief der Befehl deshalb
 der alten Drehung hinterher (35 % der Zeit vom Zielpunkt weg, immer durch
 diese Grenze), und Amadeus drehte ganze Runden (1939° auf 3,30 m).
 
+Genauer: **Auslöser** ist der träge Antrieb (Amadeus dreht über die
+Wegrichtung hinaus); **die Grenze macht aus jeder Umkehr eine lange Drehung
+in die falsche Richtung** (gerechnet 6,4 s und 37° statt 2,0 s und 12°).
+
 **Genau eine Änderung** (MASTERPLAN §9.1): `nav2_raumfahrt.yaml` setzt für
 die Raumfahrt `FollowPath.max_angular_accel: 20.0` (Commit `83f47d8`). Damit
 greift die Grenze bei 0,2 rad/s nie. Die Rampe bleibt der Glätter (0,30
-rad/s² auf, 0,60 ab, höchstens 0,25 rad/s); Tempo, Halten, NOT-AUS,
-Kollisionsmonitor und Antrieb sind unverändert. Neu in den Werkzeugen (kein
-Fahrverhalten): `raumfahrt_pruefen.py --zustand` liest die Drehgrenze am
-`controller_server` und ist nur mit 20,0 BEREIT (Zeile „Drehgrenze des
-Reglers: 20,0 rad/s² … – wie vorgesehen“); ein Release vor K-6j ist darum
-NICHT BEREIT.
+rad/s² auf, 0,60 ab, höchstens 0,25 rad/s); Höchsttempo, Halten, NOT-AUS,
+Kollisionsmonitor und Antrieb sind unverändert. In `nav2_params_real.yaml`
+steht nur ein neuer Kommentar (der Wert bleibt 2,0 für die anderen Starts).
+Neu in den Werkzeugen (kein Fahrverhalten): `raumfahrt_pruefen.py
+--zustand` liest die Drehgrenze am `controller_server` und ist nur mit 20,0
+BEREIT; `raumfahrt_messung.py auswerten` rechnet mit der Drehgrenze des
+Profils (Zeile „Drehgrenze des Reglers für Auswertung 3: … 20,0 … – kann
+nicht greifen“).
 
 **Was erwartet wird** (Simulation in der Cloud mit der in K-6i gemessenen
-Bremsrate; am Roboter kann es anders sein): Im Labor halbiert sich das
-Drehen (ohne Änderung 747–879°, mit 375–499°), die Fahrt dauert gut halb so
-lang. **Ganz weg ist das Drehen nicht:** Die Räder folgen weiter langsam
-(K-6i: 1,6 s Verzug). Die Bremszeit des Antriebs wäre der nächste, eigene
-Schritt; sie ist hier nicht geändert.
+Bremsrate; am Roboter kann es anders sein):
+- Im Labor etwa halb so viel Drehen (ohne Änderung 747–879°, mit 375–499°),
+  die Fahrt gut halb so lang. **Ganz weg ist das Drehen nicht:** statt
+  ganzer Runden eher **Pendeln** um die Wegrichtung (je 10–17° hin und
+  her), weil RPP beim Ausrichten mit voller Rate dreht und die Räder etwa
+  2 s nachlaufen.
+- **Die Labortür bleibt unsicher:** In der Simulation kam er mit der
+  Änderung einmal von dreimal hindurch; zweimal blieb er dort nach
+  „collision ahead“ stehen. Der Regler prüft beim Drehen jetzt öfter eine
+  vorausgedrehte Lage auf Kollision.
+- Beim Wechsel von Kurvenfahrt auf Drehen rollt er etwa 2 cm weiter als
+  bisher (der Glätter koppelt Vorwärts- und Drehbefehl).
+- Die Bremszeit des Antriebs wäre der nächste, eigene Schritt (in der
+  Simulation der größere Hebel); sie ist hier nicht geändert.
 
 **Wie Amadeus anhält** (wie in K-6e): Der NOT-AUS der App wirkt über das
 Fahrtor (Glätter bremst mit 0,3 m/s², Antrieb in 0,4 s) und beendet die
@@ -59,23 +74,24 @@ schneller als 0,25 rad/s dreht er nicht.
 
 **Fragen dieses Auftrags** (beantwortet die Auswertung, nicht der Agent
 durch Deuten):
-1. Bremst sich der Regler noch an der gemessenen Drehrate aus? (Zeile
-   „Regler … durch die Beschleunigungsgrenze gegen /odom begrenzt …“;
-   erwartet 0 %, K-6i 55 %; „davon weg“ K-6i 35 %.)
-2. Wie viel dreht Amadeus und wie lange dauert die Laborfahrt? (Zeile
-   „Bewegung (Odometrie)“; K-6f: 1253° auf 2,19 m in 114,9 s, 66 % auf der
-   Stelle.)
-3. Wenn er auf der Stelle vom Zielpunkt weg dreht: welches Glied dreht
-   dabei zuerst nicht zum Zielpunkt? (K-6i: 27,1 von 27,9 s der Regler.)
-4. Wie lange braucht ein Rad vom Richtungswechsel des Sollwerts, bis es mit
-   dem halben Sollwert in der neuen Richtung läuft? (K-6i: Median 1,8 bis
-   2,4 s.)
-5. Kommt er an?
+1. Befiehlt der Regler noch vom Zielpunkt weg? (Zeile „Regler …“: „davon
+   weg“, K-6i 35 %; die Grenze selbst „kann nicht greifen“.)
+2. Wie viel dreht Amadeus je Meter und wie lange dauert die Laborfahrt?
+   (Zeile „Bewegung (Odometrie)“; K-6f: 1253° auf 2,19 m in 114,9 s, 66 %
+   auf der Stelle; K-6i: 1939° auf 3,30 m.)
+3. Wie oft liegt der Zielpunkt hinter Amadeus, und wie lang sind die
+   Drehphasen? (Zeilen „Zielpunkt des Reglers … hinter Amadeus …“, K-6i
+   47 %, und „Drehphasen auf der Stelle …“.)
+4. Wenn er auf der Stelle vom Zielpunkt weg dreht: welches Glied dreht
+   dabei zuerst nicht zum Zielpunkt, und wie lange braucht ein Rad vom
+   Richtungswechsel des Sollwerts bis zum halben Sollwert in der neuen
+   Richtung? (K-6i: Median 1,8 bis 2,4 s.)
+5. Kommt er an? (Für sich kein Maßstab: Ankommen hängt auch vom Start ab.)
 
 | | |
 |---|---|
 | Plan | [KONZEPT.md](KONZEPT.md) Stufe K-6 (Abschnitte 2.15–2.21, 10.6, 10.7, 10.11), MASTERPLAN §9.1 (genau eine Verhaltensänderung in diesem Realtest) und §11 mit Nachtrag 07.12.2026 |
-| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` gegenüber `f303a4b` (Stand von K-6e) genau `nav2_raumfahrt.yaml` und `test_raumfahrt_launch_contract.py`; neues Release `~/.local/share/amadeus/releases/k6j-<STAMP>` mit `~/roboter_worktrees/k6j.env`; Karte `wohnung/20261207T140133130753Z-2a35c5c2672e`; Fahrziele „Labor“ und „Flur“ |
+| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` gegenüber `f303a4b` (Stand von K-6e) genau `nav2_raumfahrt.yaml`, `nav2_params_real.yaml` (nur Kommentar) und `test_raumfahrt_launch_contract.py`; neues Release `~/.local/share/amadeus/releases/k6j-<STAMP>` mit `~/roboter_worktrees/k6j.env`; Karte `wohnung/20261207T140133130753Z-2a35c5c2672e`; Fahrziele „Labor“ und „Flur“ |
 | Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6j.md` mit der ganzen Ausgabe der Auswertung, auch der Befehlskette |
 | Nicht-Ziele | keine Änderung an Code oder Parametern außer dem Build dieses Stands; `k6e.env` und das Release aus K-6e bleiben unverändert; keine Küche, kein Bad, kein Schlafzimmer, kein Wohnzimmer; Räume und Fahrziele nicht ändern; kein NOT-AUS-Test; kein Kollisionstest; kein `ros2 topic pub`, kein `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`; die Aufzeichnung nicht kopieren, nicht hochladen, nicht ansehen (nur `auswerten`) |
 | Rückfall | Neu am Jetson nur das Release `k6j-<STAMP>`, `k6j.env`, `$SH_PR/k6j/` (darin die Aufzeichnung) und der Bericht; löschen genügt, das Release aus K-6e mit `k6e.env` gilt dann wieder. Halt jederzeit: Funk-Not-Halt, Not-Halt am Roboter, NOT-AUS der App |
@@ -220,14 +236,15 @@ bauen, berichten, Christopher fragen.
 STAMP=$(date +%Y%m%d_%H%M); echo "STAMP=$STAMP"
 cd ~/roboter_worktrees/selbstheilung-v2 && git status --short && git pull --ff-only && git rev-parse HEAD
 head -n 1 docs/handkartierung/AUFTRAG.md
-git diff --stat f303a4b HEAD -- src/ | tail -n 3
+git diff --stat f303a4b HEAD -- src/ | tail -n 4
 ```
 
 Erwartet: `git status` leer, `pull` ohne Fehler, die Überschrift dieses
 Auftrags mit „K-6j – Raumfahrt mit abgestimmtem Regler (mit Antrieb,
 freigegeben am 11.12.2026)“, und `git diff` nennt unter `src/` genau
-`src/robot_bringup/config/nav2_raumfahrt.yaml` und
-`…/test/test_raumfahrt_launch_contract.py` („2 files changed“). Sonst:
+`…/robot_bringup/config/nav2_raumfahrt.yaml`,
+`…/robot_navigation/config/nav2_params_real.yaml` und
+`…/test/test_raumfahrt_launch_contract.py` („3 files changed“). Sonst:
 nichts bauen, berichten, Ende. Sonst (`STAMP` von oben einsetzen):
 
 ```bash
@@ -301,7 +318,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 RAUMFAHRT_ROS_TEST=
   2>&1 | tail -5 | tee "$SH_PR/k6j/tests_aufzeichner.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 804 bestanden, 13
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 805 bestanden, 13
 übersprungen; der zweite Aufruf: 1 bestanden). Der zweite Aufruf startet den
 Aufzeichner kurz in einer eigenen Domäne (229, nur lokal) und prüft, dass er
 nur liest. Schlägt etwas fehl: Ausgabe ganz in den Bericht, nichts starten,
@@ -733,7 +750,10 @@ Erwartet: ein Block je Fahrt („Fahrt 1: …“ usw.; bei der letzten Fahrt
 steht beim Ausgang oft „Ende nicht aufgezeichnet“, weil Nav2 das Ende erst
 bei der nächsten Fahrt meldet – das ist kein Fehler), danach die Zeilen
 „Laser zur Karte, ganze Aufzeichnung …“, „Zeitversatz Laser zu Lage …“ und
-„Laser gegen Odometrie …“; in jedem Fahrtblock zusätzlich „Befehlskette
+„Laser gegen Odometrie …“; oben die Zeile „Drehgrenze des Reglers für
+Auswertung 3: max_angular_accel 20,0 rad/s² (nav2_raumfahrt.yaml dieses
+Stands), also ±1,00 rad/s je Takt – kann nicht greifen“; in jedem
+Fahrtblock zusätzlich „Befehlskette
 (Auswertung 3 …)“ mit den Zeilen zu Regler, Kette, Rädern (je Rad auch
 „Richtungswechsel des Sollwerts“), Wechseln im Regler, dem ersten falschen
 Glied (ohne falsches Drehen „keines (0,0 s)“) und den Drehphasen (ohne

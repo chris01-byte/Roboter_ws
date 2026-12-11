@@ -931,7 +931,15 @@ BASIS_ALTER_S = 0.15        # state_json kommt mit 50 Hz
 W_KLEIN = 0.02              # |w| darunter: kein Drehbefehl
 WECHSEL_W = 0.05            # Drehrichtungswechsel erst ab diesem Betrag
 WECHSEL_BIS_S = 5.0
-KLEMME_RAD = 0.1            # RPP max_angular_accel 2,0 rad/s² × 0,05 s (20 Hz)
+KLEMME_RAD = 0.1            # RPP max_angular_accel 2,0 rad/s² × 0,05 s (20 Hz), Stand bis K-6i
+REGLER_TAKT_HZ = 20.0       # controller_frequency (nav2_params_real.yaml)
+# Die Grenze kann nicht greifen, wenn sie größer ist als jeder mögliche
+# Abstand zwischen Befehl (höchstens 0,2) und /odom (höchstens 0,25 rad/s).
+KLEMME_WIRKT_BIS = 0.45
+NAV2_RAUMFAHRT = Path(__file__).resolve().parents[2] / 'src' / 'robot_bringup' / 'config' / \
+    'nav2_raumfahrt.yaml'
+NAV2_REAL = Path(__file__).resolve().parents[2] / 'src' / 'robot_navigation' / 'config' / \
+    'nav2_params_real.yaml'
 KLEMME_TOL = 0.012
 RPP_DREH_RAD = 0.2          # rotate_to_heading_angular_vel
 DREHMODUS_V = 0.005         # RPP dreht auf der Stelle: Vorwärtsbefehl genau 0
@@ -1085,19 +1093,42 @@ def _erstes_erreichen(zeiten, w, ab, richtung, schwelle=WECHSEL_W, bis_s=WECHSEL
     return float(zeiten[m][0] - ab) if m.any() else None
 
 
-def geklemmt_je_befehl(t_raw, v_raw, w_raw, odom_e, odom_w, peil_t=(), peil_w=()):
+def drehgrenze_aus_profil(raumfahrt: Path = NAV2_RAUMFAHRT, real: Path = NAV2_REAL):
+    """FollowPath.max_angular_accel wie der Regler der Raumfahrt ihn lädt (das
+    Profil der Raumfahrt über dem Realprofil); None, wenn nicht lesbar.
+    Seit K-6j 20,0; K-6e bis K-6i fuhren mit 2,0 (für sie --drehgrenze 2.0)."""
+    try:
+        import yaml
+    except ImportError:          # pragma: no cover
+        return None
+    wert = None
+    for datei in (real, raumfahrt):
+        try:
+            daten = yaml.safe_load(Path(datei).read_text(encoding='utf-8')) or {}
+            x = daten['controller_server']['ros__parameters']['FollowPath']['max_angular_accel']
+            wert = float(x)
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+    return wert
+
+
+def geklemmt_je_befehl(t_raw, v_raw, w_raw, odom_e, odom_w, peil_t=(), peil_w=(),
+                       klemme=KLEMME_RAD):
     """Je Befehl des Reglers: hat RPP die Drehrate gegen /odom begrenzt?
 
     RPP (Humble) dreht auf der Stelle mit ±0,2 rad/s (Vorwärtsbefehl 0) und
     begrenzt das auf die Drehrate der letzten empfangenen /odom-Nachricht
-    ±0,1 rad/s. Verglichen wird darum jeder Befehl mit den /odom-Nachrichten,
+    ± ``klemme`` (max_angular_accel / 20 Hz; mit 2,0 also ±0,1 rad/s). Ein
+    Befehl genau null (der Halt des controller_server, etwa bei „collision
+    ahead“) zählt nie; ist die Grenze größer als KLEMME_WIRKT_BIS, kann sie
+    nicht greifen, und kein Befehl zählt. Verglichen wird darum jeder Befehl mit den /odom-Nachrichten,
     die bis zu seinem Empfang ankamen (die letzte, die beiden davor, soweit
     höchstens 0,15 s älter), nach Empfangszeit. Begrenzt heißt: der Befehl
     liegt genau 0,1 rad/s neben einer davon und ist nicht die gewollte
     Drehrate (Vorzeichen des Zielpunkts × 0,2; ohne Zielpunkt: Betrag nicht 0,2)."""
     t_raw = np.asarray(t_raw, dtype=float)
     aus = np.zeros(len(t_raw), dtype=bool)
-    if not len(t_raw) or len(odom_e) == 0:
+    if not len(t_raw) or len(odom_e) == 0 or klemme is None or klemme > KLEMME_WIRKT_BIS:
         return aus
     odom_e = np.asarray(odom_e, dtype=float)
     odom_w = np.asarray(odom_w, dtype=float)
@@ -1105,11 +1136,12 @@ def geklemmt_je_befehl(t_raw, v_raw, w_raw, odom_e, odom_w, peil_t=(), peil_w=()
     odom_e, odom_w = odom_e[ordnung], odom_w[ordnung]
     peil = halten(peil_t, peil_w, t_raw, 0.15) if len(peil_t) else np.full(len(t_raw), np.nan)
     for i, (t, v, w) in enumerate(zip(t_raw, v_raw, w_raw)):
-        if not (math.isfinite(v) and math.isfinite(w)) or abs(v) >= DREHMODUS_V:
+        if (not (math.isfinite(v) and math.isfinite(w)) or abs(v) >= DREHMODUS_V
+                or (w == 0.0 and v == 0.0)):
             continue
         j = int(np.searchsorted(odom_e, t, side='right')) - 1
         nahe = [odom_w[k] for k in range(max(0, j - 2), j + 1) if t - odom_e[k] <= 0.15 or k == j]
-        if not any(abs(abs(w - x) - KLEMME_RAD) <= KLEMME_TOL for x in nahe):
+        if not any(abs(abs(w - x) - klemme) <= KLEMME_TOL for x in nahe):
             continue
         if math.isfinite(peil[i]):
             aus[i] = abs(w - math.copysign(RPP_DREH_RAD, peil[i])) > 0.005
@@ -1165,7 +1197,8 @@ def rad_wechsel(zeiten, soll, ist):
             'nie': nie, 'kurz': kurz, 'schon': schon}
 
 
-def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende, odom_empfang=None):
+def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende, odom_empfang=None,
+                 klemme=KLEMME_RAD):
     """Auswertung 3 einer Fahrt. ``kette``: {Thema: (t, v, w)}; ``basis``: dict
     mit Listen ``t``, ``cmd_w``, ``soll_l``, ``soll_r``, ``enc_l``, ``enc_r``,
     ``aus``, ``ok`` und ``je_umdrehung``; ``voraus``: (t, x, y) des Zielpunkts
@@ -1222,9 +1255,9 @@ def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende, odom_emp
     klemme_q = geklemmt_je_befehl(
         t_raw, v_raw_q, w_raw_q, odom_t if odom_empfang is None else odom_empfang, odom_w,
         [v[0] for v in voraus] if voraus else (),
-        [math.atan2(v[2], v[1]) for v in voraus] if voraus else ())
+        [math.atan2(v[2], v[1]) for v in voraus] if voraus else (), klemme=klemme)
     geklemmt = halten(t_raw, klemme_q.astype(float), zeiten, BEFEHL_ALTER_S) >= 0.5
-    regler = {'proben': int(seitlich.sum()),
+    regler = {'proben': int(seitlich.sum()), 'klemme_rad': klemme,
               'am_ziel_s': float((am_ziel & np.isfinite(raw)).sum() * KETTE_TAKT_S)}
     if seitlich.any():
         hin = (np.sign(raw[seitlich]) == np.sign(peil[seitlich])) & (np.abs(raw[seitlich]) >= W_KLEIN)
@@ -1364,6 +1397,10 @@ def befehlskette(kette, basis, odom_t, odom_w, tf, voraus, start, ende, odom_emp
     }
 
 
+def _klemme_wirkt(klemme) -> bool:
+    return klemme is not None and klemme <= KLEMME_WIRKT_BIS
+
+
 def _median(reihe):
     reihe = np.asarray(reihe, dtype=float)
     reihe = reihe[np.isfinite(reihe)]
@@ -1383,10 +1420,14 @@ def kette_zeilen(k) -> list:
         z.append(f"    Regler (RPP, /cmd_vel_nav_raw) bei Zielpunkt über 20° seitlich ({r['proben']} "
                  f"Proben): dreht zum Zielpunkt {prozent(r['hin'], 1)}, davon weg "
                  f"{prozent(r['weg'], 1)}, kein Drehbefehl {prozent(r['null'], 1)}; volle "
-                 f"Drehrate 0,2 rad/s {prozent(r['voll'], 1)}; durch die Beschleunigungsgrenze "
-                 f"gegen /odom begrenzt {prozent(r['geklemmt'], 1)}"
-                 + (f" (unter „davon weg“: {prozent(r['weg_geklemmt'], 1)})"
-                    if r.get('weg_geklemmt') is not None else '')
+                 f"Drehrate 0,2 rad/s {prozent(r['voll'], 1)}; "
+                 + (f"durch die Beschleunigungsgrenze gegen /odom begrenzt "
+                    f"{prozent(r['geklemmt'], 1)}"
+                    + (f" (unter „davon weg“: {prozent(r['weg_geklemmt'], 1)})"
+                       if r.get('weg_geklemmt') is not None else '')
+                    if _klemme_wirkt(r.get('klemme_rad', KLEMME_RAD))
+                    else f"Beschleunigungsgrenze ±{komma(r.get('klemme_rad'), 2)} rad/s je Takt "
+                         f"(kann nicht greifen)")
                  + f"; vorwärts dabei Median {komma(r['v_median'], 3)} m/s; nicht gezählt: "
                  f"Zielpunkt näher als {komma(RPP_ZIEL_NAH_M, 2)} m (RPP dreht dann auf die "
                  f"Zielrichtung) "
@@ -1579,6 +1620,12 @@ def bericht_text(e: dict) -> str:
     fehlt = [t for t in THEMEN if not a['nachrichten'].get(t)]
     if fehlt:
         z.append('FEHLT in der Aufzeichnung: ' + ', '.join(fehlt))
+    d = e.get('drehgrenze')
+    if d:
+        z.append(f"Drehgrenze des Reglers für Auswertung 3: max_angular_accel "
+                 f"{komma(d['max_angular_accel'], 1)} rad/s² ({d['quelle']}), also "
+                 f"±{komma(d['klemme_rad'], 2)} rad/s je Takt"
+                 + ('' if _klemme_wirkt(d['klemme_rad']) else ' – kann nicht greifen'))
     z.append(f"Zeitbezug (Empfang minus Zeitstempel, Median): Baumlog "
              f"{komma(a['versatz_baum_s'], 3)} s, Odometrie {komma(a['versatz_lage_s'], 3)} s")
     z.append(f"Fahrten erkannt aus: {e.get('fahrten_quelle', '–')}")
@@ -1733,7 +1780,13 @@ def _leser(pfad: Path, themen):
         yield thema, deserialize_message(daten, klassen[thema]), t_ns * 1e-9
 
 
-def auswerten(pfad: Path) -> dict:
+def auswerten(pfad: Path, drehgrenze=None) -> dict:
+    """``drehgrenze``: FollowPath.max_angular_accel der aufgezeichneten Fahrt
+    (rad/s²); None liest sie aus dem Profil der Raumfahrt dieses Stands."""
+    grenze_quelle = 'Angabe'
+    if drehgrenze is None:
+        drehgrenze, grenze_quelle = drehgrenze_aus_profil(), 'nav2_raumfahrt.yaml dieses Stands'
+    klemme = None if drehgrenze is None else float(drehgrenze) / REGLER_TAKT_HZ
     tf = TfBaum()
     zaehler = {}
     baum, plaene, rosout, amcl, voraus, plan_gier = [], [], [], [], [], []
@@ -2036,7 +2089,7 @@ def auswerten(pfad: Path) -> dict:
         f['kette'] = befehlskette(
             kette_s, basis_s, odom_t, odom_w, tf,
             [(t - vl, x, y) for t, x, y, rahmen in voraus if rahmen.lstrip('/') == BASIS], s, e,
-            odom_empfang=odom_e)
+            odom_empfang=odom_e, klemme=klemme)
 
     passung_gesamt = passung_je_zustand(pass_werte, zustaende)
 
@@ -2076,6 +2129,8 @@ def auswerten(pfad: Path) -> dict:
             f.pop(k, None)
     return {
         'werkzeug': 'raumfahrt_messung 3',
+        'drehgrenze': {'max_angular_accel': drehgrenze, 'klemme_rad': klemme,
+                       'quelle': grenze_quelle},
         'aufzeichnung': {'name': pfad.name, 'dauer_s': max(0.0, t_letzt - t_erst),
                          'nachrichten': zaehler, 'versatz_baum_s': vb,
                          'versatz_lage_s': vl},
@@ -2274,6 +2329,9 @@ def main(argv=None) -> int:
     b = unter.add_parser('auswerten', help='fertige Aufzeichnung auswerten (nur Zahlen)')
     b.add_argument('aufzeichnung', type=Path)
     b.add_argument('--json', type=Path, default=None)
+    b.add_argument('--drehgrenze', type=float, default=None,
+                   help='FollowPath.max_angular_accel der Fahrt (rad/s²); ohne Angabe aus '
+                        'nav2_raumfahrt.yaml dieses Stands (K-6e bis K-6i: 2.0)')
     args = p.parse_args(argv)
     if args.befehl == 'aufzeichnen':
         info = aufzeichnen(args.ausgabe, args.hoechstens, args.solange_pid)
@@ -2292,7 +2350,7 @@ def main(argv=None) -> int:
     elif not (pfad / 'metadata.yaml').exists():
         print('Die Aufzeichnung ist nicht fertig (metadata.yaml fehlt).')
         return 2
-    e = auswerten(pfad)
+    e = auswerten(pfad, args.drehgrenze)
     print(bericht_text(e), end='')
     if args.json:
         args.json.write_text(json.dumps(e, ensure_ascii=False, indent=1, default=float),

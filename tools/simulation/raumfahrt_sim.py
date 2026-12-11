@@ -2426,6 +2426,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             'controller_server': beob.parameter('controller_server', (
                 'FollowPath.desired_linear_vel', 'FollowPath.lookahead_dist',
                 'FollowPath.use_collision_detection', 'FollowPath.allow_reversing',
+                # K-6i: die Drehgrenze entscheidet über das Kreiseln; je Lauf festhalten
+                'FollowPath.max_angular_accel', 'FollowPath.rotate_to_heading_angular_vel',
+                'FollowPath.rotate_to_heading_min_angle',
                 'general_goal_checker.xy_goal_tolerance', 'general_goal_checker.yaw_goal_tolerance',
                 'progress_checker.plugin', 'failure_tolerance')),
             'velocity_smoother': beob.parameter('velocity_smoother', (

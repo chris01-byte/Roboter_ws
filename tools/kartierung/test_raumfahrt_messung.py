@@ -644,6 +644,27 @@ class BefehlsketteTest(unittest.TestCase):
         haupt = max(k['falsch_klassen'], key=k['falsch_klassen'].get)
         self.assertEqual(haupt, 'Regler, durch die Beschleunigungsgrenze gegen /odom')
 
+    def test_klemme_folgt_der_drehgrenze(self):
+        """K-6j: Mit 20,0 (±1,0 rad/s je Takt) kann die Grenze nicht greifen; ein
+        Befehl ohne Drehung (Halt bei „collision ahead“) zählt nie als begrenzt."""
+        f = rm.geklemmt_je_befehl
+        self.assertTrue(f([1.0], [0.0], [0.32], [0.97], [0.42], [1.0], [-1.0], klemme=0.1)[0])
+        self.assertFalse(f([1.0], [0.0], [0.32], [0.97], [0.42], [1.0], [-1.0], klemme=1.0)[0])
+        # Halt des controller_server (genau null), /odom zufällig 0,1 neben null
+        self.assertFalse(f([1.0], [0.0], [0.0], [0.97], [0.1], [1.0], [-1.0])[0])
+        # begrenzt auf fast null (/odom 0,103): zählt
+        self.assertTrue(f([1.0], [0.0], [0.003], [0.97], [0.103], [1.0], [-1.0])[0])
+        self.assertAlmostEqual(rm.drehgrenze_aus_profil(), 20.0)
+        k = rm.befehlskette(**_kette_bauen(
+            regler=lambda t: 0.1, peil=lambda t: -1.0, ist_rad=lambda t: 0.2,
+            odom_w=lambda t: 0.2), klemme=1.0)
+        self.assertEqual(k['regler']['geklemmt'], 0.0)
+        text = '\n'.join(rm.kette_zeilen(k))
+        self.assertIn('Beschleunigungsgrenze ±1,00 rad/s je Takt (kann nicht greifen)', text)
+        self.assertNotIn('gegen /odom begrenzt', text)
+        haupt = max(k['falsch_klassen'], key=k['falsch_klassen'].get)
+        self.assertEqual(haupt, 'Regler')
+
     def test_klemme_nach_empfangszeit(self):
         """Verglichen wird mit /odom, wie es bis zum Befehl ankam."""
         f = rm.geklemmt_je_befehl
