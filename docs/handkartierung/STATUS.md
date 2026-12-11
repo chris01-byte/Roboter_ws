@@ -56,8 +56,12 @@ Zahlen):
 - **Geprüft (Cloud):** 99 Tests des Messwerkzeugs bestanden, 1 übersprungen; an Aufzeichnungen der
   Simulation gelaufen (Halt an der Labortür: rechte Vorderecke 4 cm vor der
   Kontur, 13 Punkte im Haltebereich; versperrter Weg: fünfmal getrennt, die
-  Karte allein offen); die Gegenprüfung durch zwei Prüfer mit je einem
-  Gegenprüfer läuft noch, der Auftrag wird erst danach übergeben.
+  Karte allein offen). **Gegenprüfung abgeschlossen** (zwei Prüfer, je ein
+  Gegenprüfer): zwölf Befunde bestätigt und behoben, darunter ein
+  Absturzweg, die Rasterung wie im Planer (NavFn rundet, die Kostenkarte
+  schneidet ab) und die Sperre, die wirklich trennt; einer widerlegt (und
+  trotzdem verschärft: Zeilen des Wächters lassen Zahlen nur mit Einheit
+  stehen).
 - Am Roboter läuft dafür nichts; Christopher muss nicht dabei sein.
 
 **11.12.2026 (abends): K-6j ausgeführt – das Kreiseln ist behoben, Amadeus
