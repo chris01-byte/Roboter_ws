@@ -181,3 +181,19 @@ Der erste Befehl ist motorlos (`active_drive:=false`). Eine scharfe
 Lokalisierungsdrehung ist ein eigener beaufsichtigter Hardwaretest; der Helfer
 verlangt dafür zusätzlich `AMADEUS_FAHRFREIGABE=JA` und einen expliziten
 Launch-Wert `active_drive:=true`.
+
+## Laufende Lageprüfung (Paket Wiederfinden, Schalter, Vorgabe aus)
+
+`global_scan_localizer` mit `continuous_pose_check:=true` prüft nach seiner
+eigenen Annahme alle `pose_check_period_s` (0,5 s) die Lage, mit der Nav2
+fährt (jüngste `map -> odom`, nie interpoliert, mit der Odometrie zum
+Scanstempel; nur wenn `map -> odom` zur jüngsten `/amcl_pose` gehört), gegen
+den Laser, mit Maß und Grenzen des Starts (`pose_check.py`): Score und
+Wandtrefferquote 0,85, 400 Punkte, Toleranz 0,30 m / 12 Grad. Strahlen, die im
+kartierten Freiraum an etwas Neuem enden, zählen nicht gegen die Lage; eine
+Lage in einer belegten Kartenzelle gilt als widerlegt. Das Urteil
+(`confirmed`, `supported`, `occluded`, `refuted` oder `skipped` mit Grund)
+steht auf `/localization/pose_check_json`. Der Knoten sendet dabei keine
+Fahrbefehle, und noch handelt niemand nach dem Urteil. Mit der Vorgabe
+`false` abonniert, sendet und rechnet er wie bisher; neu ist dann nur der
+Parameter selbst.
