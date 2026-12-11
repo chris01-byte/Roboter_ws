@@ -232,3 +232,18 @@ Neue Statusblöcke auf `/localization/status_json` nur mit Schalter: `phase`
 jeder Änderung auf `/localization/continuity_epoch` (Kennung oder leer).
 Mit der Vorgabe `false` abonniert, sendet und entscheidet der Wächter wie
 bisher; neu ist dann nur der Parameter selbst.
+
+### Wächter: Bewegung ohne Befehl als Schatten (Stufe `pruefen`)
+
+Mit zusätzlich `unbidden_motion_watch:=true` (nur zusammen mit
+`continuous_pose_check:=true`; sonst startet der Wächter nicht) liest der
+Wächter den Ausgang des Fahrtors (`/cmd_vel_nav`, nur lesend) und rechnet mit
+`relocalization_policy.UnbiddenMotion` aus `/odom` nach, ob sich Amadeus ohne
+Befehl bewegt hat: 0,02 m oder 0,05 rad über dem Totband der Odometrie, mehr
+als 2,0 s nach dem letzten Befehl ungleich null oder ohne frischen Ausgang des
+Fahrtors. Eine Auslösung steht im Statusblock `unbidden_motion` (Zähler,
+Bewegungen, letzte Auslösung) und in der Logzeile
+`Bewegung ohne Befehl erkannt (nur Schatten, Freigabe unveraendert)` und
+beendet die Epoche der Stetigkeit. **Die Freigabe berührt das nicht**
+(Entscheidung 3.5); scharf geschaltet wird sie erst mit einem eigenen
+Zusatzschalter nach der Nachrechnung an Aufzeichnungen.

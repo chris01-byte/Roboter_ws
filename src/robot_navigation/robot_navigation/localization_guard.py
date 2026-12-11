@@ -7,7 +7,7 @@ import math
 import time
 import uuid
 
-from geometry_msgs.msg import PoseWithCovarianceStamped
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
@@ -41,7 +41,10 @@ from robot_navigation.localization_contract import (
     transform_window_motion,
     transform_window_stable,
 )
-from robot_navigation.relocalization_policy import STANDSTILL_LINEAR_MPS
+from robot_navigation.relocalization_policy import (
+    STANDSTILL_LINEAR_MPS,
+    UnbiddenMotion,
+)
 
 
 # Paket Wiederfinden, Stufe pruefen (continuous_pose_check): Logzeilen
@@ -52,6 +55,16 @@ POSE_CHECK_ACTIVE_LOG = (
 POSE_CHECK_LOST_LOG = (
     'Laufende Lagepruefung: Standort verloren; Freigabe bleibt gesperrt '
     'bis zu einem neuen Suchauftrag (Neustart oder Kartenwechsel)')
+# Bewegung ohne Befehl (unbidden_motion_watch): nur Schatten.
+UNBIDDEN_SHADOW_ACTIVE_LOG = (
+    'Bewegung ohne Befehl wird nur beobachtet (Schatten): Die Freigabe '
+    'beruehrt das nicht')
+UNBIDDEN_SHADOW_LOG = (
+    'Bewegung ohne Befehl erkannt (nur Schatten, Freigabe unveraendert)')
+UNBIDDEN_INTERRUPTION = 'Bewegung ohne Befehl'
+# Ein Befehl liegt an, sobald ein Anteil des Fahrtor-Ausgangs darueber liegt
+# (wie die Nachrechnung in raumfahrt_messung, ohne_befehl_regel).
+GATE_OUTPUT_NONZERO = 1e-4
 
 
 class LocalizationGuard(Node):
@@ -96,6 +109,9 @@ class LocalizationGuard(Node):
         # sendet und entscheidet der Waechter wie vor dem Paket; neu ist dann
         # nur dieser Parameter.
         self.declare_parameter('continuous_pose_check', False)
+        # Paket Wiederfinden, Stufe pruefen: "Bewegung ohne Befehl" nur als
+        # Schatten (Status, Ende der Stetigkeit); entzieht nie die Freigabe.
+        self.declare_parameter('unbidden_motion_watch', False)
 
         self._pose_topic = self._string_parameter('amcl_pose_topic')
         scan_topic = self._string_parameter('scan_topic')
@@ -114,6 +130,15 @@ class LocalizationGuard(Node):
             'continuous_pose_check').value
         if not isinstance(self._continuous_pose_check, bool):
             raise ValueError('continuous_pose_check muss true oder false sein')
+        self._unbidden_motion_watch = self.get_parameter(
+            'unbidden_motion_watch').value
+        if not isinstance(self._unbidden_motion_watch, bool):
+            raise ValueError('unbidden_motion_watch muss true oder false sein')
+        if self._unbidden_motion_watch and not self._continuous_pose_check:
+            # Der Schatten beendet nur die Epoche der Stetigkeit und nutzt
+            # deren Odometrie; ohne Lagepruefung gibt es beides nicht.
+            raise ValueError(
+                'unbidden_motion_watch verlangt continuous_pose_check true')
 
         self._status_timeout = self._positive_parameter('status_timeout_s')
         self._global_scan_timeout = self._positive_parameter(
@@ -241,6 +266,55 @@ class LocalizationGuard(Node):
             'AMCL-Konvergenz gesperrt.')
         if self._continuous_pose_check:
             self._setup_pose_check(transient_qos)
+        if self._unbidden_motion_watch:
+            self._setup_unbidden_motion_watch()
+
+    def _setup_unbidden_motion_watch(self):
+        """Schatten "Bewegung ohne Befehl" (Entwurf 2.4, 2.5; Entscheidung 3.5).
+
+        Liest nur den Ausgang des Fahrtors und /odom. Eine Ausloesung steht im
+        Status und beendet die Epoche der Stetigkeit; die Freigabe beruehrt
+        sie nicht. Dieselbe Klasse rechnet raumfahrt_messung nach.
+        """
+        # Ausgang des Fahrtors (20 Hz, auch Nullen): liegt ein Befehl an?
+        self.declare_parameter('gate_output_topic', '/cmd_vel_nav')
+        # Ohne frischen Ausgang gilt jede Bewegung als ohne Befehl; Frist wie
+        # odom_timeout_s.
+        self.declare_parameter('gate_output_timeout_s', 0.5)
+        # Ab dieser Bewegung rechnet AMCL selbst neu (update_min_d,
+        # update_min_a in nav2_params_real.yaml).
+        self.declare_parameter('unbidden_motion_m', 0.02)
+        self.declare_parameter('unbidden_motion_rad', 0.05)
+        # Totband der Odometrie (raumfahrt_messung STEHEN_V, STEHEN_W).
+        self.declare_parameter('standstill_linear_mps', 0.005)
+        self.declare_parameter('standstill_angular_radps', 0.01)
+        # Nach dem letzten Befehl ungleich null gilt Bewegung so lange als
+        # befohlen: Glaetter bis 0,42 s, Verzug der Raeder (K-6j meist 0,15 s,
+        # einmal 1,25 s), Bremszeit 0,1 s; zusammen bis 1,8 s. Der Halt mit
+        # 100 ms Bremszeit ist am Roboter nicht gemessen.
+        self.declare_parameter('unbidden_quiet_s', 2.0)
+        gate_output_topic = self._string_parameter('gate_output_topic')
+        self._gate_output_timeout = self._positive_parameter(
+            'gate_output_timeout_s')
+        self._unbidden = UnbiddenMotion(
+            motion_m=self._positive_parameter('unbidden_motion_m'),
+            motion_rad=self._positive_parameter('unbidden_motion_rad'),
+            quiet_s=self._positive_parameter('unbidden_quiet_s'),
+            standstill_linear_mps=self._positive_parameter(
+                'standstill_linear_mps'),
+            standstill_angular_radps=self._positive_parameter(
+                'standstill_angular_radps'),
+            gate_output_timeout_s=self._gate_output_timeout)
+        self._gate_output_received = None
+        self._unbidden_last = None
+        self._unbidden_movements = 0
+        # Nur lesend; der Waechter sendet nie Fahrbefehle.
+        self.create_subscription(
+            Twist, gate_output_topic, self._on_gate_output, 10)
+        self.get_logger().warn(
+            f'{UNBIDDEN_SHADOW_ACTIVE_LOG} (Ausgang des Fahrtors '
+            f'{gate_output_topic}, Schwellen {self._unbidden.motion_m:.2f} m '
+            f'und {self._unbidden.motion_rad:.2f} rad).')
 
     def _setup_pose_check(self, transient_qos):
         """Stufe pruefen: laufende Lagepruefung als zusaetzliche Bedingung.
@@ -424,6 +498,8 @@ class LocalizationGuard(Node):
     def _on_odom(self, message):
         """Weg der Odometrie fuer die Bruecke "gestuetzt" (nur aufsummiert)."""
         now = time.monotonic()
+        if self._unbidden_motion_watch:
+            self._watch_unbidden_motion(now, message)
         x = message.pose.pose.position.x
         y = message.pose.pose.position.y
         twist = message.twist.twist
@@ -444,6 +520,71 @@ class LocalizationGuard(Node):
                 x - self._odom_xy[0], y - self._odom_xy[1])
         self._odom_xy = (x, y)
         self._odom_received = now
+
+    def _on_gate_output(self, message):
+        """Ausgang des Fahrtors (nur lesend): liegt ein Befehl an?"""
+        values = (message.linear.x, message.linear.y, message.linear.z,
+                  message.angular.x, message.angular.y, message.angular.z)
+        if not all(math.isfinite(value) for value in values):
+            # Kein gueltiger Ausgang: zaehlt nicht als frisch; nach der Frist
+            # gilt jede Bewegung als ohne Befehl.
+            return
+        now = time.monotonic()
+        self._gate_output_received = now
+        self._unbidden.command(
+            now=now,
+            nonzero=any(abs(value) > GATE_OUTPUT_NONZERO for value in values))
+
+    def _watch_unbidden_motion(self, now, message):
+        """Schatten: Ausloesung in den Status, Ende der Epoche, sonst nichts."""
+        pose = message.pose.pose
+        twist = message.twist.twist
+        q = pose.orientation
+        yaw = math.atan2(
+            2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        moved = self._unbidden.odom(
+            now=now, x=pose.position.x, y=pose.position.y, yaw=yaw,
+            v=math.hypot(twist.linear.x, twist.linear.y), w=twist.angular.z)
+        if moved is None:
+            return
+        distance, rotation = moved
+        new_movement = (
+            self._unbidden_last is None
+            or now - self._unbidden_last[0] > self._unbidden.quiet_s)
+        if new_movement:
+            # Ausloesungen hoechstens die Ruhezeit auseinander sind eine
+            # Bewegung (wie die Nachrechnung in raumfahrt_messung).
+            self._unbidden_movements += 1
+            self.get_logger().warn(
+                f'{UNBIDDEN_SHADOW_LOG}: {distance:.3f} m, '
+                f'{math.degrees(rotation):.1f} Grad.')
+        self._unbidden_last = (now, distance, rotation)
+        self._continuity.step(
+            now=now, ready=self._last_ready is True,
+            odom_fresh=self._odom_path(now) is not None,
+            interrupted=UNBIDDEN_INTERRUPTION,
+            timeout_s=self._pose_check_timeout)
+        self._publish_continuity(only_on_change=True)
+
+    def _unbidden_motion_status(self, now):
+        distance, rotation = self._unbidden.accumulated
+        last = self._unbidden_last
+        return {
+            'affects_release': False,
+            'triggers': self._unbidden.triggers,
+            'movements': self._unbidden_movements,
+            'last': None if last is None else {
+                'age_seconds': max(0.0, now - last[0]),
+                'distance_m': last[1],
+                'rotation_deg': math.degrees(last[2]),
+            },
+            'accumulated': {
+                'distance_m': distance, 'rotation_deg': math.degrees(rotation)},
+            'commanded': self._unbidden.commanded(now),
+            'gate_output_age_seconds': (
+                None if self._gate_output_received is None
+                else max(0.0, now - self._gate_output_received)),
+        }
 
     def _odom_path(self, now):
         """Aufsummierter Weg, nur wenn die Odometrie frisch ist; sonst None."""
@@ -924,6 +1065,8 @@ class LocalizationGuard(Node):
                 interrupted=None, timeout_s=self._pose_check_timeout)
             self._publish_continuity()
             payload.update(self._pose_check_status(now, ready, reasons))
+        if self._unbidden_motion_watch:
+            payload['unbidden_motion'] = self._unbidden_motion_status(now)
         self._status_publisher.publish(
             String(data=json.dumps(payload, ensure_ascii=False)))
         if ready != self._last_ready:

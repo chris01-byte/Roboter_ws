@@ -9,6 +9,10 @@ Die Bedingung kann eine Freigabe nur entziehen oder verweigern, nie
 erteilen; jeder heutige Grund geht vor. Ohne Schalter bleibt alles wie heute
 (Referenzen aus Commit 1).
 
+Commit 11: Mit unbidden_motion_watch:=true laeuft "Bewegung ohne Befehl"
+nur als Schatten (Entscheidung 3.5): Status und Ende der Epoche der
+Stetigkeit, die Freigabe beruehrt das nie.
+
 Echte Knoten nur lokal und in einer eigenen Testdomaene; sie werden nicht
 gedreht (kein spin). Zeit und ROS-Uhr sind gespielt, TF liegt im Puffer des
 Knotens. Alle Daten sind erfunden.
@@ -29,6 +33,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import referenz_werkzeug as R  # noqa: E402
 from robot_navigation import localization_guard as module  # noqa: E402
+from robot_navigation import relocalization_policy as policy  # noqa: E402
 from robot_navigation.localization_contract import (  # noqa: E402
     CONTINUITY_EPOCH_TOPIC,
     POSE_CHECK_BRIDGE_DISTANCE_M,
@@ -40,9 +45,10 @@ from robot_navigation.localization_contract import (  # noqa: E402
 PAKET = Path(__file__).resolve().parents[1]
 QUELLE = PAKET / 'robot_navigation' / 'localization_guard.py'
 SCHALTER = ('continuous_pose_check:=true',)
+SCHATTEN = SCHALTER + ('unbidden_motion_watch:=true',)
 # Stufe beobachten: Der Waechter laeuft wie mit aus (nur der Lokalisierer
-# bekommt seinen Schalter); hier mit ausdruecklich gesetztem false.
-BEOBACHTEN = ('continuous_pose_check:=false',)
+# bekommt seinen Schalter); hier mit ausdruecklich gesetzten false.
+BEOBACHTEN = ('continuous_pose_check:=false', 'unbidden_motion_watch:=false')
 NEUE_PARAMETER = {
     'continuous_pose_check': {'typ': 'BOOL', 'wert': True, 'read_only': False},
     'pose_check_status_topic': {
@@ -60,11 +66,27 @@ NEUE_PARAMETER = {
     'continuity_topic': {
         'typ': 'STRING', 'wert': '/localization/continuity_epoch',
         'read_only': False},
+    'unbidden_motion_watch': {'typ': 'BOOL', 'wert': False, 'read_only': False},
+}
+SCHATTEN_PARAMETER = {
+    'unbidden_motion_watch': {'typ': 'BOOL', 'wert': True, 'read_only': False},
+    'gate_output_topic': {
+        'typ': 'STRING', 'wert': '/cmd_vel_nav', 'read_only': False},
+    'gate_output_timeout_s': {'typ': 'DOUBLE', 'wert': 0.5, 'read_only': False},
+    'unbidden_motion_m': {'typ': 'DOUBLE', 'wert': 0.02, 'read_only': False},
+    'unbidden_motion_rad': {'typ': 'DOUBLE', 'wert': 0.05, 'read_only': False},
+    'standstill_linear_mps': {
+        'typ': 'DOUBLE', 'wert': 0.005, 'read_only': False},
+    'standstill_angular_radps': {
+        'typ': 'DOUBLE', 'wert': 0.01, 'read_only': False},
+    'unbidden_quiet_s': {'typ': 'DOUBLE', 'wert': 2.0, 'read_only': False},
 }
 STATUS_QOS = {'depth': 1, 'durability': 'TRANSIENT_LOCAL', 'history': 'KEEP_LAST',
               'reliability': 'RELIABLE'}
 ODOM_QOS = {'depth': 20, 'durability': 'VOLATILE', 'history': 'KEEP_LAST',
             'reliability': 'RELIABLE'}
+TOR_QOS = {'depth': 10, 'durability': 'VOLATILE', 'history': 'KEEP_LAST',
+           'reliability': 'RELIABLE'}
 KENNUNG_QOS = {'depth': 1, 'durability': 'VOLATILE', 'history': 'KEEP_LAST',
                'reliability': 'RELIABLE'}
 PFAD = {'confirmed': 'direct', 'supported': 'supported', 'occluded': 'none',
@@ -104,6 +126,9 @@ class Lauf:
         self.amcl_stempel = None  # Stempel der zuletzt gesendeten AMCL-Pose
         self.odom_xy = (0.0, 0.0)
         self.odom_v = 0.0
+        self.odom_yaw = 0.0
+        self.odom_w = 0.0
+        self.tor_befehl = (0.0, 0.0)   # Ausgang des Fahrtors; None: keiner
         self.map_odom = (0.0, 0.0, 0.0)
         self.amcl_sender = 1
         guard._ready_publisher = SimpleNamespace(
@@ -124,6 +149,8 @@ class Lauf:
     def eingaben(self, *, karte=R.KARTE_A, scan=True, vollscan=True,
                  pose=(1.1, 2.05, 0.32), stddev=0.05, map_odom=True, odom=True):
         guard, String = self.guard, self.String
+        if self.tor_befehl is not None:
+            self.tor(*self.tor_befehl)
         guard._on_map_status(String(data=R.karten_status(karte)))
         guard._on_semantic_status(String(data=R.semantik_status(karte)))
         if scan:
@@ -146,20 +173,32 @@ class Lauf:
         if odom:
             self.odometrie()
 
-    def odometrie(self, *, x=None, y=None, v=None):
+    def tor(self, linear_x=0.0, angular_z=0.0):
+        """Eine Nachricht vom Ausgang des Fahrtors (nur mit Schatten)."""
+        if getattr(self.guard, '_unbidden_motion_watch', False):
+            self.guard._on_gate_output(R._twist(linear_x, angular_z))
+
+    def odometrie(self, *, x=None, y=None, v=None, yaw=None, w=None):
+        import math
         from nav_msgs.msg import Odometry
         if x is not None:
             self.odom_xy = (x, self.odom_xy[1] if y is None else y)
         if v is not None:
             self.odom_v = v
+        if yaw is not None:
+            self.odom_yaw = yaw
+        if w is not None:
+            self.odom_w = w
         if not self.mit_schalter:
             return
         message = Odometry()
         message.header.frame_id = 'odom'
         message.pose.pose.position.x = float(self.odom_xy[0])
         message.pose.pose.position.y = float(self.odom_xy[1])
-        message.pose.pose.orientation.w = 1.0
+        message.pose.pose.orientation.z = math.sin(self.odom_yaw / 2.0)
+        message.pose.pose.orientation.w = math.cos(self.odom_yaw / 2.0)
         message.twist.twist.linear.x = float(self.odom_v)
+        message.twist.twist.angular.z = float(self.odom_w)
         self.guard._on_odom(message)
 
     def probe(self, verdict='confirmed', *, amcl_stempel=None, payload=None,
@@ -246,10 +285,12 @@ def test_ohne_schalter_wie_heute_nur_der_schalter_neu():
         ist = R.knoten_schnittstelle(node)
         assert node._continuous_pose_check is False
         assert not hasattr(node, '_pose_check_hold')
+    assert R.NEUE_SCHALTER_AUS['localization_guard'] == {
+        'continuous_pose_check': False, 'unbidden_motion_watch': False}
     assert R.schnittstelle_vergleichen(
-        ist, referenz_waechter(), {'continuous_pose_check': False}) == []
+        ist, referenz_waechter(), R.NEUE_SCHALTER_AUS['localization_guard']) == []
     themen = {entry['thema'] for entry in ist['empfaenger'] + ist['sender']}
-    for thema in ('/localization/pose_check_json', '/odom',
+    for thema in ('/localization/pose_check_json', '/odom', '/cmd_vel_nav',
                   CONTINUITY_EPOCH_TOPIC):
         assert thema not in themen
 
@@ -276,17 +317,21 @@ def test_mit_schalter_genau_die_neuen_themen_und_parameter():
     assert ist['kunden'] == soll['kunden'] == []
 
 
-def test_waechter_sendet_nie_fahrbefehle_und_ruft_keinen_dienst():
+@pytest.mark.parametrize('parameter', [SCHALTER, SCHATTEN],
+                         ids=['pruefen', 'mit_schatten'])
+def test_waechter_sendet_nie_fahrbefehle_und_ruft_keinen_dienst(parameter):
     quelle = QUELLE.read_text(encoding='utf-8')
-    assert 'Twist' not in quelle.split('class LocalizationGuard')[0].split(
-        'from geometry_msgs.msg import')[1].split('\n')[0]
+    # Twist nur zum Lesen des Fahrtor-Ausgangs (Schatten), nie als Sender.
+    assert re.findall(r'create_publisher\(\s*(\w+)', quelle) == [
+        'Bool', 'String', 'String']
     assert '/reinitialize_global_localization' not in quelle
     assert 'create_client' not in quelle
-    with R.EchterKnoten('localization_guard', SCHALTER) as node:
+    with R.EchterKnoten('localization_guard', parameter) as node:
         ist = R.knoten_schnittstelle(node)
     assert not any('cmd_vel' in entry['thema'] for entry in ist['sender'])
     assert {entry['typ'] for entry in ist['sender']} == {
         'std_msgs/Bool', 'std_msgs/String'}
+    assert ist['dienste'] == [] and ist['kunden'] == []
 
 
 def test_vorgaben_folgen_aus_den_grenzen_des_starts():
@@ -727,3 +772,208 @@ def test_kennung_endet_mit_luecke_ausgesetzter_probe_und_kartenwechsel():
         assert lauf.kennungen[-1] == ''
         assert lauf.guard._continuity.ended_reason in (
             'Kartenwechsel', 'Freigabe fehlt')
+
+
+# ---------------------------------------------------------------------------
+# Commit 11: Bewegung ohne Befehl nur als Schatten (Entscheidung 3.5)
+# ---------------------------------------------------------------------------
+def test_schatten_genau_die_neuen_themen_und_parameter():
+    with R.EchterKnoten('localization_guard', SCHALTER) as node:
+        pruefen = R.knoten_schnittstelle(node)
+        assert not hasattr(node, '_unbidden')
+    with R.EchterKnoten('localization_guard', SCHATTEN) as node:
+        ist = R.knoten_schnittstelle(node)
+    soll = referenz_waechter()
+    assert ist['parameter'] == {
+        **soll['parameter'], **NEUE_PARAMETER, **SCHATTEN_PARAMETER}
+    assert ist['sender'] == pruefen['sender']
+    neu_empfaenger = [e for e in ist['empfaenger'] if e not in pruefen['empfaenger']]
+    assert neu_empfaenger == [
+        {'thema': '/cmd_vel_nav', 'typ': 'geometry_msgs/Twist', 'qos': TOR_QOS}]
+    assert ist['timer_s'] == soll['timer_s']
+
+
+def test_schatten_ohne_lagepruefung_startet_nicht():
+    with pytest.raises(ValueError, match='verlangt continuous_pose_check'):
+        with R.EchterKnoten('localization_guard', ('unbidden_motion_watch:=true',)):
+            pass
+
+
+@pytest.mark.parametrize('parameter', [
+    'unbidden_motion_m:=0.0', 'unbidden_motion_rad:=-0.1',
+    'unbidden_quiet_s:=0.0', 'gate_output_timeout_s:=0.0',
+    'standstill_linear_mps:=0.0', 'standstill_angular_radps:=-1.0',
+])
+def test_schatten_ungueltige_werte_starten_den_waechter_nicht(parameter):
+    with pytest.raises(ValueError):
+        with R.EchterKnoten('localization_guard', SCHATTEN + (parameter,)):
+            pass
+
+
+def test_vorgaben_des_schattens_folgen_aus_amcl_odometrie_und_antrieb():
+    neu = {name: eintrag['wert'] for name, eintrag in SCHATTEN_PARAMETER.items()}
+    amcl = yaml.safe_load(
+        (PAKET / 'config' / 'nav2_params_real.yaml').read_text(encoding='utf-8')
+    )['amcl']['ros__parameters']
+    assert neu['unbidden_motion_m'] == amcl['update_min_d'] == policy.UNBIDDEN_MOTION_M
+    assert neu['unbidden_motion_rad'] == amcl['update_min_a'] == (
+        policy.UNBIDDEN_MOTION_RAD)
+    assert neu['standstill_linear_mps'] == policy.STANDSTILL_LINEAR_MPS
+    assert neu['standstill_angular_radps'] == policy.STANDSTILL_ANGULAR_RADPS
+    assert neu['unbidden_quiet_s'] == policy.UNBIDDEN_QUIET_S >= 1.8
+    assert neu['gate_output_timeout_s'] == policy.GATE_OUTPUT_TIMEOUT_S == (
+        NEUE_PARAMETER['odom_timeout_s']['wert'])
+    # Ausgang des Fahrtors (dessen Vorgabe).
+    tor = R.referenz_lesen('knoten_schnittstellen.json')[
+        'cmd_vel_mission_gate/vorgabe']['parameter']
+    assert neu['gate_output_topic'] == tor['output_topic']['wert']
+
+
+def _drehen_von_hand(lauf, schritte, *, dyaw=0.02, dt=0.05):
+    """Gier aendert sich mit stehenden Raedern (Kreisel), ohne Fahrbefehl."""
+    for _ in range(schritte):
+        lauf.zeit.now += dt
+        lauf.odometrie(yaw=lauf.odom_yaw + dyaw, w=dyaw / dt, v=0.0)
+
+
+def test_bewegung_ohne_befehl_nur_im_status_und_ende_der_kennung():
+    with waechter(SCHATTEN) as lauf:
+        lauf.bis_bereit()
+        lauf.probe('confirmed')
+        kennung = lauf.kennungen[-1]
+        assert KENNUNG_RE.fullmatch(kennung)
+        status = lauf.schritt(probe='confirmed')
+        assert status['unbidden_motion']['triggers'] == 0
+        assert status['unbidden_motion']['affects_release'] is False
+        lauf.ready.clear()
+        lauf.tor()                              # Ausgang frisch, null
+        _drehen_von_hand(lauf, 3)               # 0,06 rad > 0,05 rad
+        assert lauf.kennungen[-1] == ''         # sofort beendet
+        assert lauf.ready == []                 # Freigabe unberuehrt
+        assert lauf.guard._last_ready is True
+        zeilen = [z for z in lauf.logzeilen()
+                  if z.startswith(module.UNBIDDEN_SHADOW_LOG)]
+        assert len(zeilen) == 1
+        status = lauf.schritt(probe='confirmed')
+        assert status['ready'] is True
+        assert status['phase'] == 'localized'
+        schatten = status['unbidden_motion']
+        assert schatten['triggers'] == 1 and schatten['movements'] == 1
+        assert schatten['last']['rotation_deg'] == pytest.approx(3.4377, abs=1e-3)
+        assert schatten['last']['distance_m'] == 0.0
+        assert status['continuity']['ended_reason'] == module.UNBIDDEN_INTERRUPTION
+        # Die naechste Bestaetigung beginnt eine neue Epoche.
+        neue = status['continuity']['epoch']
+        assert KENNUNG_RE.fullmatch(neue) and neue != kennung
+
+
+def test_mehrere_ausloesungen_einer_bewegung_eine_logzeile():
+    with waechter(SCHATTEN) as lauf:
+        lauf.bis_bereit()
+        lauf.tor()
+        _drehen_von_hand(lauf, 12)              # 0,24 rad: vier Ausloesungen
+        status = lauf.takt()
+        assert status['unbidden_motion']['triggers'] == 4
+        assert status['unbidden_motion']['movements'] == 1
+        assert sum(1 for z in lauf.logzeilen()
+                   if z.startswith(module.UNBIDDEN_SHADOW_LOG)) == 1
+        lauf.zeit.now += 2.5                    # Ruhe, dann neue Bewegung
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)
+        assert lauf.takt()['unbidden_motion']['movements'] == 2
+
+
+def test_bewegung_mit_befehl_und_nachlauf_ist_keine():
+    with waechter(SCHATTEN) as lauf:
+        lauf.bis_bereit()
+        guard = lauf.guard
+        lauf.ready.clear()
+        # Fahrt mit Befehl: Weg und Drehung zaehlen nicht.
+        for index in range(20):
+            lauf.zeit.now += 0.05
+            lauf.tor(0.1, 0.2)
+            lauf.odometrie(x=0.005 * (index + 1), v=0.1,
+                           yaw=0.01 * (index + 1), w=0.2)
+        assert guard._unbidden.triggers == 0
+        # Nachlauf nach dem letzten Befehl ungleich null, unter 2,0 s.
+        for index in range(30):
+            lauf.zeit.now += 0.05
+            lauf.tor()
+            lauf.odometrie(x=lauf.odom_xy[0] + 0.002, v=0.04)
+        assert guard._unbidden.triggers == 0
+        # Danach zaehlt Bewegung wieder als ohne Befehl.
+        lauf.zeit.now += 1.0
+        for _ in range(15):
+            lauf.zeit.now += 0.05
+            lauf.tor()
+            lauf.odometrie(x=lauf.odom_xy[0] + 0.002, v=0.04)
+        assert guard._unbidden.triggers == 1
+        assert lauf.ready == []                 # kein ready aus dem Schatten
+
+
+def test_ohne_frischen_tor_ausgang_zaehlt_jede_bewegung():
+    with waechter(SCHATTEN) as lauf:
+        lauf.bis_bereit()
+        lauf.tor(0.1, 0.0)                      # Befehl, dann schweigt das Tor
+        lauf.tor_befehl = None
+        lauf.zeit.now += 0.6                    # Ausgang aelter als 0,5 s
+        status = lauf.takt()
+        assert status['unbidden_motion']['commanded'] is False
+        assert status['unbidden_motion']['gate_output_age_seconds'] == (
+            pytest.approx(0.6))
+        _drehen_von_hand(lauf, 3)
+        assert lauf.guard._unbidden.triggers == 1
+
+
+def test_ungueltiger_tor_ausgang_haelt_den_befehl_nicht_frisch():
+    with waechter(SCHATTEN) as lauf:
+        lauf.bis_bereit()
+        lauf.tor_befehl = None
+        lauf.tor(0.1, 0.0)                      # letzter gueltiger Befehl
+        gueltig = lauf.guard._gate_output_received
+        for _ in range(20):                     # 1,0 s nur NaN vom Tor
+            lauf.zeit.now += 0.05
+            lauf.guard._on_gate_output(R._twist(0.1, float('nan')))
+        assert lauf.guard._gate_output_received == gueltig
+        assert lauf.takt()['unbidden_motion']['commanded'] is False
+        _drehen_von_hand(lauf, 3)               # unter der Ruhezeit von 2,0 s
+        assert lauf.guard._unbidden.triggers == 1
+
+
+def test_schatten_aendert_die_freigabe_nie():
+    """Gleiche Eingaenge mit und ohne Schatten: dieselbe Freigabe."""
+
+    def szenario(lauf, seed):
+        zufall = random.Random(seed)
+        lauf.bis_abgeschlossen()
+        ergebnis = []
+        for index in range(120):
+            if index % 15 == 7:                 # von Hand gedreht
+                _drehen_von_hand(lauf, 4)
+            if index % 20 == 11:                # ohne Befehl verschoben
+                lauf.odometrie(x=lauf.odom_xy[0] + 0.05, v=0.1)
+            lauf.tor_befehl = (0.1, 0.0) if 30 <= index < 40 else (0.0, 0.0)
+            urteil = zufall.choices(
+                ['confirmed', 'supported', 'occluded', 'refuted', None],
+                weights=[70, 10, 5, 2, 13])[0]
+            ergebnis.append(lauf.schritt(probe=urteil)['ready'])
+        return ergebnis, list(lauf.ready), lauf.guard
+
+    for seed in range(4):
+        with waechter(SCHALTER) as ohne_lauf:
+            ohne, ohne_gesendet, _ = szenario(ohne_lauf, seed)
+        with waechter(SCHATTEN) as mit_lauf:
+            mit, mit_gesendet, guard = szenario(mit_lauf, seed)
+            ausgeloest = guard._unbidden.triggers
+        assert mit == ohne and mit_gesendet == ohne_gesendet, seed
+        assert ausgeloest > 0 and any(mit)
+
+
+def test_status_des_schattens_nur_mit_schalter():
+    with waechter(SCHALTER) as lauf:
+        assert 'unbidden_motion' not in lauf.bis_bereit()
+    with waechter(SCHATTEN) as lauf:
+        status = lauf.bis_bereit()
+        assert set(status['unbidden_motion']) == {
+            'affects_release', 'triggers', 'movements', 'last', 'accumulated',
+            'commanded', 'gate_output_age_seconds'}
