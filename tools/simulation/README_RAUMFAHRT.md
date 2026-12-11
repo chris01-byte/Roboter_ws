@@ -21,6 +21,8 @@ Dateien:
 | `raumfahrt_grundlinie.py` | „Aus bleibt wie heute“: Grundlinie des Bestands ablegen und vergleichen, Befehlsprofil gegen die Referenz (ohne ROS) |
 | `raumfahrt_grundlinie/` | `befehlsprofil_referenz.npz` (aus dem unveränderten Stand 3149d3d), später `bestand_<HEAD>.json` |
 | `test_raumfahrt_grundlinie.py` | Tests von `raumfahrt_grundlinie.py` (ohne ROS) |
+| `raumfahrt_stoerungen.py` | schaltbare Störungen, reine Teile ohne ROS (bisher: getrennte Odometrie), Vorgabe aus |
+| `test_raumfahrt_stoerungen.py` | Tests der Störungen und ihrer Anbindung (ohne ROS) |
 | `README_RAUMFAHRT.md` | diese Beschreibung |
 
 ## Was echt ist und was gespielt ist
@@ -758,7 +760,9 @@ bestehen sie plötzlich (`nicht_mehr_beobachtet`), ist das ein Befund.
 Jedes `ergebnis.json` hält unter `stand` fest, was lief, erfasst vor dem
 Start und nach dem Abbau:
 
-- `sha256_raumfahrt_sim`, `sha256_szenarien` (das benutzte Manifest,
+- `sha256_raumfahrt_sim`, `sha256_module_sim` (seit S2: die Module der
+  Simulation, die der Lauf rechnet, bisher `raumfahrt_stoerungen.py`),
+  `sha256_szenarien` (das benutzte Manifest,
   `manifest_pfad`), `sha256_benutzt` (`raumauftrag.py`,
   `raumfahrt_pruefen.py`, Kern, `nav2_raumfahrt.yaml`,
   `kollisionsmonitor_raumfahrt.yaml`);
@@ -1227,11 +1231,108 @@ python3.12 tools/simulation/raumfahrt_grundlinie.py vergleichen \
 python3.12 tools/simulation/raumfahrt_grundlinie.py befehlsprofil
 ```
 
+## Odometrie getrennt von der wahren Lage (S2, 11.12.2026)
+
+Bis hier ist die Odometrie der Anlage ideal: `/odom` und `odom→base_link`
+zeigen die wahre Lage im Rahmen des Starts. So bleibt es ohne Eintrag
+`stoerungen.odometrie` (Szenario, oder Manifest für alle Szenarien; ein
+Szenario ersetzt den Eintrag des Manifests). Mit Eintrag bekommt die Welt
+eine eigene Odometrielage (`raumfahrt_stoerungen.Odometrie`) wie am Roboter:
+Dort ist der EKF `hwt601_mapping_ekf` einziger Besitzer von `/odom`; er nimmt
+aus den Rädern nur die Vorwärtsgeschwindigkeit und vom Kreisel nur die
+Drehrate um z (`ekf_hwt601_mapping.yaml`); der Kreisel wird beim Start 10 s im
+Stand kalibriert, dann ist sein Bias eingefroren (`hwt601_shadow.yaml`).
+
+**Modell:**
+
+- Räder `v_l = v − w·b/2`, `v_r = v + w·b/2` aus dem Antriebsmodell; am Boden
+  `v_l·(1 − s_l)`, `v_r·(1 − s_r)`. Die Welt fährt mit dem Tempo am Boden,
+  die Radgeber zählen die Raddrehung `v_rad = (v_l + v_r)/2`.
+- Kreisel `ω = dgier_wahr/h · (1 + k) + Bias + Rauschen`, `dgier_wahr` die
+  ganze wahre Drehung des Schritts. Das Rauschen ist je 100-Hz-Probe
+  angegeben und wird auf die Schrittweite umgerechnet (σ·√(0,01 s/h)); ein
+  unregelmäßiger Takt ändert die Drift nicht. Eigener Zufallsgenerator
+  (`saat`, Vorgabe 1): Die Folge des Laserrauschens bleibt dieselbe.
+- Lage im Rahmen odom (Start 0, 0, 0): Gier `+= ω·h`, Weg `v_rad·h` in
+  Richtung der Gier in der Mitte des Schritts, als Sehne des Bogens (dieselbe
+  Rechnung wie die Welt). Ohne Fehler ist die Odometrie dann auf Rundung
+  gleich der wahren Lage; mit Weg `v_rad·h` statt der Sehne fehlten in 120 s
+  Kurvenfahrt etwa 4·10⁻⁶ m, mehr als die Grenze von `odom_gleich_wahr`.
+- Odometrie und Kreisel laufen in jedem Teilschritt, auch im Stand. Bei einer
+  Berührung nimmt die starre Welt Lage und Odometrie zurück; die Räder sind
+  blockiert (kein Weg), der Kreisel zählt weiter (Bias, Rauschen).
+- Seitliche Bewegung sieht die Odometrie nicht (am Roboter ebenso).
+- `odometrie_werte(welt)` liefert, was die Anlage veröffentlicht; ohne
+  Odometrie genau die Rechnung von vorher (belegt durch das Befehlsprofil).
+  Die Abfrage der Kostenkarte über einer Kiste rechnet mit
+  `welt.welt_zu_odom` (ohne Odometrie `welt.local` wie vorher).
+
+**Stufen** (`raumfahrt_stoerungen.STUFEN['odometrie']`), Pflicht `stufe`,
+außer in `getrennt_ideal` auch `vorzeichen`:
+
+| Stufe | Schlupf links/rechts | Kreisel Maßstab | Bias | Rauschen je 100-Hz-Probe |
+|---|---|---|---|---|
+| `getrennt_ideal` | 0 / 0 | 0 | 0 | 0 |
+| `ueblich` | ±0,005 / ±0,010 | ±0,001 | ±5·10⁻⁵ rad/s | 7,1·10⁻⁴ rad/s |
+| `hart` | ±0,01 / ±0,03 | ±0,005 | ±3·10⁻⁴ rad/s | 7,1·10⁻⁴ rad/s |
+
+`vorzeichen` `plus`: Die Räder drehen weiter, als der Boden hergibt, und der
+Kreisel zählt mehr Drehung als wahr (Maßstab und Bias positiv); `minus`
+kehrt alle drei um; das Rauschen hat kein Vorzeichen. Beide kommen im Satz
+der Szenarien vor. Freie Zahlen (`schlupf`, `kreisel_skala`,
+`kreisel_bias_radps`, `kreisel_rauschen_radps`) nur in einem Zusatz.
+
+Herleitung (Entwurf 3.1):
+
+- Unterschied der Räder 0,5 %: Auf der Geraden vom 11.09.2026 lag die Gier der
+  Radgeber 1,3° neben Kreisel und Laser (`docs/PROJECT_MEMORY.md`), gerechnet
+  0,29 bis 0,87 % bei 3 bis 1 m Strecke; beim Rundblick −4,06° je Umdrehung,
+  1,13 %.
+- Wegfehler im Mittel 0,75 % bzw. 2 %: Die Odometrie driftete je Fahrt 0,2 bis
+  0,4 m gegen die SLAM-Karte (`nav2_params_self_healing.yaml`); 2 % von 10 bis
+  20 m. Nach Ursachen zerlegt ist das nicht, das Vorzeichen ist unbekannt.
+- Kreisel-Maßstab 0,1 %: in K-6f gemessen (eine Fahrt). 0,5 % in `hart` ist das
+  Fünffache, **Annahme**.
+- Rauschen: Varianz 5·10⁻⁷ aus der 600-s-Standaufnahme (`hwt601_shadow.yaml`,
+  `angular_velocity_variance`), σ = 7,1·10⁻⁴ rad/s; in 120 s nur 0,04°.
+- Bias: nach 10 s Kalibrierung rechnerisch 2,2·10⁻⁵ rad/s Rest. 5·10⁻⁵ (10°/h)
+  und 3·10⁻⁴ (62°/h, 2° in 120 s) sind Annahmen für den Temperaturgang,
+  **nicht gemessen**. Mit 3·10⁻⁴ meldet die Odometrie im Stand nach 167 s die
+  0,05 rad, ab denen AMCL neu rechnet.
+
+Nicht nachgebildet: Dynamik und Rauschen des EKF, 30 statt 50 Hz,
+Kovarianzen (bleiben null wie heute), Durchdrehen der Räder an einer
+Berührung, ein EKF, der nach einem Neustart bei null beginnt. Die Frische
+der Kreiselfusion prüft das Fahrtor in der Simulation weiter nicht
+(`require_hwt601_fusion` false).
+
+**Vorbedingung `odom_gleich_wahr`** (nur in der Stufe `getrennt_ideal` ohne
+freie Zahlen): Die größte Abweichung der veröffentlichten Odometrie von der
+wahren Lage im ganzen Lauf ist höchstens 1·10⁻⁶ m und 1·10⁻⁶ rad. In jedem
+Lauf mit Odometrie steht in `ergebnis.json` unter `odometrie`: Stufe,
+Vorzeichen, Saat, Werte, `ideal`, Zahl der Veröffentlichungen,
+`abweichung_max_m`, `abweichung_max_rad`, Endlage; in `verlauf.json` die
+Reihe `odom_verlauf` (t, x, y, Gier wie veröffentlicht, 50 Hz). Ohne
+Odometrie fehlen beide, wie vorher.
+
+**Odometriepause** (Störung `odom_pause`, `dauer_s`, `ausloeser` wie bei
+`laserpause`): Die Anlage veröffentlicht `/odom` und `odom→base_link`
+`dauer_s` lang nicht, die Welt läuft weiter. Stufe 2,0 s: länger als die
+längste Frist des Produkts auf Odometrie und TF (Fahrtor
+`motion_base_tf_timeout_s` 0,2 s, `localization_search_odom_timeout_s`
+0,5 s; Wächter `tf_timeout_s` 1,5 s). Festgehalten werden die allgemeinen
+Größen jeder Störung (Null auf `/cmd_vel`, Nachlauf, Stillstand) und dazu
+`tor_letzter_nicht_null_nach_s` (letzter Befehl ungleich null am Ausgang des
+Fahrtors in der Pause) und `odom_ausgelassen`; bewertet wird der Halt ohne
+frische Eingänge erst mit den Messgrößen von S6. Bis zum Ereignisplan (S3)
+steht die Pause als Störung im alten Zweig.
+
 ## Tests
 
 ```bash
 python3.12 -m pytest tools/simulation/test_raumfahrt_sim.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_grundlinie.py -q
+python3.12 -m pytest tools/simulation/test_raumfahrt_stoerungen.py -q
 ```
 
 Seit dem Umbau S1 zusätzlich: unbekannter Schlüssel je Ebene des Manifests,
@@ -1239,7 +1340,17 @@ Vorsatz und freie Ebenen, Menge `ERWARTET_SCHLUESSEL` gleich den Zugriffen
 in `bewerte` (ast), Befehlsprofil gegen die Referenz; in
 `test_raumfahrt_grundlinie.py` Grundlinie (Spanne, Zustände, nur ein Stand),
 Vergleich (Spanne plus 20 %, Kriterien, neue und fehlende Werte), Ablegen
-ohne Überschreiben, Aufruf, Fingerabdruck und seine Toleranz.
+ohne Überschreiben, Aufruf, Fingerabdruck und seine Toleranz. Seit S2 in
+`test_raumfahrt_stoerungen.py`: ohne Odometrie wie die heutige Formel und
+keine Odometrie in den Szenarien des Auftrags; `getrennt_ideal` gleich der
+wahren Lage auf 1·10⁻⁶ nach 60 s Kurvenfahrt mit unregelmäßigem Takt (und
+derselbe Weg wie ohne Odometrie); Schlupf je Rad mit beiden Vorzeichen und
+ungleich; Maßstab beim Drehen, Bias im Stand; Rauschen wiederholbar, je
+Probe umgerechnet, Größe nach 12 s; Berührung nimmt Lage und Odometrie
+zurück; Drehung von Hand; Rahmen odom; Stufen, Vorzeichen, Ablehnungen,
+freie Zahlen nur im Zusatz; `stoerungen` in Szenario und Manifest;
+Odometriepause; Vorbedingung `odom_gleich_wahr`; Prüfsumme des Moduls im
+Stand.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort

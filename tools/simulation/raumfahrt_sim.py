@@ -30,13 +30,16 @@ Gespielt (diese Datei):
   Auftrag 100 ms wie start_raumfahrt.sh) aus
   /cmd_vel (Ausgang des Kollisionsmonitors) mit 0,25-s-Befehlswächter wie
   base_hardware; ideale
-  /odom und TF odom -> base_link; statischer TF base_link -> laser_frame
+  /odom und TF odom -> base_link (getrennte Odometrie mit Schlupf und
+  Kreiselfehlern nur mit stoerungen.odometrie, raumfahrt_stoerungen.py);
+  statischer TF base_link -> laser_frame
   (0,245 / 0 / 0,660 m, Gier +90°); /scan (laser_frame, 2160 Strahlen, 10 Hz,
   Mastmaske, 1 cm Rauschen) aus ap06_world.World.laser; starre Welt: ein
   Schritt, nach dem das Gehäuse ein Hindernis überlappen würde, findet nicht
   statt (Kontakt wird gezählt, Amadeus bleibt an der Berührstelle);
 - Störungen je Szenario (hohe Kiste voraus, hohe Kiste im Haltebereich,
-  niedrige Kiste, NOT-AUS, Laserpause).
+  niedrige Kiste, NOT-AUS, Laserpause, Odometriepause); schaltbare Störungen
+  unter ``stoerungen`` (raumfahrt_stoerungen.py), Vorgabe aus.
 
 Auswertung: Vorbedingungen (Aufbau, Manifest, Stand des Laufs, Prüfungen,
 die in diesem Lauf nicht scheitern konnten) stehen getrennt von den
@@ -94,6 +97,10 @@ from ap06_world import World, chassis_clearance, rectangle  # noqa: E402
 from sh_robustheit import kostenkarte_ueber  # noqa: E402
 from sh_robustheit_welt import (  # noqa: E402
     KOERPER, MAX_SCHRITT_S, RADABSTAND_M, GrundrissWelt)
+from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne ROS)
+    ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL, Odometrie,
+    gier_differenz, odom_abweichung, odom_pause_aktiv, odometrie_bauen, odometrie_konfig,
+    odometrie_werte, stoerungen_fuer, welt_zu_odom)
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 RAUMAUFTRAG = REPO / 'tools' / 'kartierung' / 'raumauftrag.py'
@@ -135,7 +142,8 @@ LEBENSZYKLUS = ('karte_ansehen_map_server', 'amcl', 'controller_server', 'planne
 SCHUTZKNOTEN = ('cmd_vel_mission_gate', 'safety_monitor', 'mission_manager')
 FAHRBEFEHLE = ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed', '/cmd_vel')
 # Störungen, die während der Fahrt ausgelöst werden (Fahrt bis dahin freigegeben)
-LIVE_STOERUNGEN = ('hohes_hindernis', 'kiste_im_haltebereich', 'notaus', 'laserpause', 'sperre')
+LIVE_STOERUNGEN = ('hohes_hindernis', 'kiste_im_haltebereich', 'notaus', 'laserpause', 'sperre',
+                   'odom_pause')
 # Meldung des mission_manager, wenn der Baum der Raumfahrt wartet (Umfahren Schritt a)
 WEG_VERSPERRT = 'Weg versperrt'
 KISTEN_STOERUNGEN = ('hohes_hindernis', 'kiste_im_haltebereich')
@@ -200,7 +208,7 @@ ZUSATZ_SCHLUESSEL = {
 # Schlüssel täte sonst still nichts (etwa ein Kriterium, das nie bewertet wird).
 # Schlüssel des Manifests, die mit einem Vorsatz beginnen, sind Text der Nachschärfungen.
 MANIFEST_SCHLUESSEL = frozenset({'schema', 'zweck', 'qualifikation', 'festgelegt', 'welt',
-                                 'sensor', 'budgets', 'szenarien'})
+                                 'sensor', 'budgets', 'szenarien', 'stoerungen'})
 MANIFEST_VORSATZ = ('nachgeschaerft',)
 WELT_SCHLUESSEL = frozenset({'quelle', 'aufloesung_m', 'karten_ursprung', 'antrieb', 'starr',
                              'grundriss', 'fahrziele', 'raeume_ohne_fahrziel'})
@@ -216,7 +224,9 @@ BUDGET_SCHLUESSEL = frozenset({'start_s', 'bindung_s', 'lokalisierung_s', 'fahrt
 SZENARIO_SCHLUESSEL = frozenset({
     'id', 'beschreibung', 'raum', 'start', 'erwartet', 'stoerung', 'schwellen', 'kein_beleg',
     'beleg_einzeltest', 'bekannte_grenze', 'bekannte_grenze_grund',
-    'bekannte_grenze_kriterien', 'zusatz', 'antrieb', 'budgets', 'startplatz_regel'})
+    'bekannte_grenze_kriterien', 'zusatz', 'antrieb', 'budgets', 'startplatz_regel',
+    # schaltbare Störungen (raumfahrt_stoerungen.STOERUNGEN_SCHLUESSEL), Vorgabe aus
+    'stoerungen'})
 # Genau die Schlüssel, die bewerte (und der Lauf) aus „erwartet“ lesen; ein Test
 # sammelt die Zugriffe mit ast und vergleicht (test_erwartet_schluessel_wie_bewerte)
 ERWARTET_SCHLUESSEL = frozenset({
@@ -236,6 +246,9 @@ STOERUNG_SCHLUESSEL = {
     'notaus': frozenset({'art', 'ausloeser', 'loesen_nach_ende_s', 'ruhe_nach_loesen_s'}),
     'laserpause': frozenset({'art', 'dauer_s', 'ausloeser', 'ruhe_nach_ende_s'}),
     'sperre': frozenset({'art', 'rechteck', 'ausloeser', 'entfernen_nach_s'}),
+    # Odometriepause (Entwurf 3.1): /odom und odom -> base_link fehlen dauer_s lang,
+    # die Welt läuft weiter. Bis zum Ereignisplan als Störung im alten Zweig.
+    'odom_pause': frozenset({'art', 'dauer_s', 'ausloeser'}),
 }
 AUSLOESER_SCHLUESSEL = frozenset({'gefahren_m', 'mindest_v'})
 RESTABSTAND = re.compile(r'Noch \d+(?:\.\d+)? m bis zum Raumziel\.')
@@ -288,6 +301,9 @@ def stoerung_pruefen(stoerung, wo: str) -> None:
         raise ValueError(f'{wo}: unbekannte Art {art!r} (bekannt: '
                          + ', '.join(sorted(STOERUNG_SCHLUESSEL)) + ')')
     schluessel_pruefen(stoerung, STOERUNG_SCHLUESSEL[art], f'{wo} ({art})')
+    if art == 'odom_pause' and not (isinstance(stoerung.get('dauer_s'), (int, float))
+                                    and stoerung['dauer_s'] > 0):
+        raise ValueError(f'{wo} (odom_pause): dauer_s > 0 erwartet')
     if 'ausloeser' in stoerung:
         schluessel_pruefen(stoerung['ausloeser'], AUSLOESER_SCHLUESSEL, f'{wo}.ausloeser')
 
@@ -300,12 +316,21 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
     schluessel_pruefen(manifest['welt']['grundriss'], GRUNDRISS_SCHLUESSEL, 'welt.grundriss')
     schluessel_pruefen(manifest['sensor'], SENSOR_SCHLUESSEL, 'sensor')
     schluessel_pruefen(manifest['budgets'], BUDGET_SCHLUESSEL, 'budgets')
+    schluessel_pruefen(manifest.get('stoerungen') or {}, STOERUNGEN_SCHLUESSEL, 'stoerungen')
     for s in manifest['szenarien']:
         wo = str(s.get('id', '?'))
         schluessel_pruefen(s, SZENARIO_SCHLUESSEL, wo)
         schluessel_pruefen(s.get('erwartet') or {}, ERWARTET_SCHLUESSEL, f'{wo}.erwartet')
         schluessel_pruefen(s.get('budgets') or {}, BUDGET_SCHLUESSEL, f'{wo}.budgets')
         stoerung_pruefen(s.get('stoerung'), f'{wo}.stoerung')
+        schluessel_pruefen(s.get('stoerungen') or {}, STOERUNGEN_SCHLUESSEL, f'{wo}.stoerungen')
+        # Schaltbare Störungen: nur benannte Stufen, freie Zahlen nur im Zusatz
+        odometrie = stoerungen_fuer(manifest, s).get('odometrie')
+        if odometrie is not None:
+            try:
+                odometrie_konfig(odometrie, zusatz=s.get('zusatz') is True)
+            except ValueError as fehler:
+                raise ValueError(f'{wo}: {fehler}') from None
     ids = [s['id'] for s in manifest['szenarien']]
     if len(ids) != len(set(ids)):
         raise ValueError('Szenario-IDs doppelt')
@@ -613,15 +638,29 @@ class RaumfahrtWelt(GrundrissWelt):
       Kartons oder hängende Jacken) lassen sich setzen und wieder entfernen
       (Umfahren Schritt a: Weg versperrt, Hindernis geht weg).
     - ``minimum_koerper``: kleinster Abstand des Gehäuses über den ganzen Lauf.
+    - ``odometrie`` (Vorgabe None, wie vorher): eigene Odometrielage wie am
+      Roboter (raumfahrt_stoerungen.Odometrie: Weg aus den Rädern mit Schlupf,
+      Gier aus dem Kreisel). Die Welt fährt dann mit dem wahren Tempo am Boden;
+      die Odometrie zählt in jedem Teilschritt, auch im Stand, und wird bei
+      einer Berührung mit der Lage zurückgenommen. Ohne Odometrie rechnet
+      ``integrate`` genau wie vorher.
     """
 
-    def __init__(self, start, grundriss: dict, antrieb: Ess23Antrieb = None, starr: bool = True):
+    def __init__(self, start, grundriss: dict, antrieb: Ess23Antrieb = None, starr: bool = True,
+                 odometrie: Odometrie = None):
         if antrieb is not None and not isinstance(antrieb, Ess23Antrieb):
             raise ValueError('RaumfahrtWelt: antrieb muss ein Ess23Antrieb sein '
                              '(aus dem Manifest: antrieb_bauen)')
+        if odometrie is not None and not isinstance(odometrie, Odometrie):
+            raise ValueError('RaumfahrtWelt: odometrie muss eine raumfahrt_stoerungen.Odometrie '
+                             'sein')
+        if odometrie is not None and antrieb is None:
+            raise ValueError('RaumfahrtWelt: getrennte Odometrie braucht das Antriebsmodell '
+                             '(Räder)')
         super().__init__(start, grundriss['raeume'], durchgaenge=grundriss.get('durchgaenge', ()),
                          moebel=grundriss.get('moebel', ()), niedrig=(), antrieb=None)
         self.motoren = antrieb
+        self.odometrie = odometrie
         self.starr = bool(starr)
         self.lock = threading.RLock()
         self.feste_hindernisse = len(self.obstacles)   # Wände und Möbel (in der Karte)
@@ -685,16 +724,27 @@ class RaumfahrtWelt(GrundrissWelt):
             niedrig = [b for b, _ in self.niedrig]
             schritte = max(1, math.ceil(dt / MAX_SCHRITT_S))
             h = dt / schritte
+            odometrie = self.odometrie
             for _ in range(schritte):
                 vorher = (self.pose.copy(), self.velocity.copy(), self.travel,
                           self.motor_positions.copy(), self.minimum_clearance, self.collision,
                           self.rear_cleared, self.checked_pose)
+                odometrie_vorher = None if odometrie is None else odometrie.zustand()
                 if self.motoren is None:
                     World.integrate(self, command, h, tau)
-                else:
+                elif odometrie is None:
                     # Mittleres Tempo der Räder über den Schritt; die Basisklasse
                     # übernimmt es sofort (tau 1e-9) und integriert damit die Pose.
                     World.integrate(self, self.motoren.schritt(command, h), h, 1e-9)
+                else:
+                    # Getrennte Odometrie: die Welt fährt mit dem wahren Tempo am
+                    # Boden (Schlupf je Rad), die Radgeber zählen die Raddrehung,
+                    # der Kreisel sieht die ganze wahre Drehung des Schritts
+                    rad = self.motoren.schritt(command, h)
+                    gier_vorher = float(self.pose[2])
+                    World.integrate(self, odometrie.boden(rad[0], rad[1]), h, 1e-9)
+                    odometrie.schritt(float(rad[0]), gier_differenz(float(self.pose[2]),
+                                                                    gier_vorher), h)
                 koerper = kontur_freiraum(self.pose, alle)
                 if self.starr and koerper <= 0.:
                     (pose, geschw, weg, motoren, minimum, kollision, hinten, geprueft) = vorher
@@ -705,6 +755,10 @@ class RaumfahrtWelt(GrundrissWelt):
                     self.velocity[:] = 0.
                     if self.motoren is not None:
                         self.motoren.blockiert()
+                    if odometrie is not None:
+                        # Räder blockiert: kein Weg; der Kreisel zählt weiter (Bias, Rauschen)
+                        odometrie.zuruecksetzen(odometrie_vorher)
+                        odometrie.schritt(0.0, 0.0, h)
                     self._kontakt(command, geschw)
                     koerper = kontur_freiraum(self.pose, alle)
                 elif niedrig:
@@ -717,6 +771,11 @@ class RaumfahrtWelt(GrundrissWelt):
                     self.koerper_engste = dict(
                         t_s=self.zeit_s, abstand_m=round(float(koerper), 4),
                         pose=[round(float(v), 3) for v in self.pose])
+
+    def welt_zu_odom(self, punkte) -> np.ndarray:
+        """Punkte der Welt im Rahmen odom des Produkts (ohne Odometrie: ``local`` wie vorher)."""
+        with self.lock:
+            return welt_zu_odom(self, punkte)
 
     def art_naechstes(self, pose=None) -> str:
         """Was liegt dem Gehäuse am nächsten: Wand/Möbel, hohe oder niedrige Kiste?"""
@@ -754,11 +813,17 @@ class RaumfahrtWelt(GrundrissWelt):
 
 
 def welt_bauen(manifest: dict, start, szenario: dict = None) -> RaumfahrtWelt:
-    """Welt mit dem Antrieb des Szenarios (welt.antrieb, in Zusätzen überschreibbar)."""
+    """Welt mit dem Antrieb des Szenarios (welt.antrieb, in Zusätzen überschreibbar).
+
+    Mit ``stoerungen.odometrie`` (Szenario oder Manifest) bekommt die Welt eine
+    eigene Odometrie (raumfahrt_stoerungen); ohne bleibt alles wie vorher.
+    """
     w = manifest['welt']
+    odometrie = odometrie_bauen(stoerungen_fuer(manifest, szenario).get('odometrie'),
+                                zusatz=(szenario or {}).get('zusatz') is True)
     return RaumfahrtWelt(start, w['grundriss'],
                          antrieb=antrieb_bauen(antrieb_fuer(manifest, szenario)),
-                         starr=w.get('starr', True))
+                         starr=w.get('starr', True), odometrie=odometrie)
 
 
 def karte_rendern(welt: GrundrissWelt, aufloesung: float, ursprung, rand_m: float = 0.3):
@@ -1423,6 +1488,14 @@ def bewerte(szenario: dict, m: dict):
                                    and z['gier_rad'] <= e['ziel_gier_rad'])
     if 'mindest_strecke_m' in e:
         v['ziel_weit_genug'] = (m.get('abstand_start_ziel_m') or 0.) >= e['mindest_strecke_m']
+    odo = m.get('odometrie') or {}
+    if odo.get('ideal'):
+        # Stufe getrennt_ideal: Die getrennte Odometrie muss im ganzen Lauf die wahre
+        # Lage zeigen (Entwurf 3.1); sonst prüft der Lauf nicht, was er vorgibt
+        v['odom_gleich_wahr'] = (odo.get('abweichung_max_m') is not None
+                                 and odo.get('abweichung_max_rad') is not None
+                                 and odo['abweichung_max_m'] <= ODOM_GLEICH_WAHR_M
+                                 and odo['abweichung_max_rad'] <= ODOM_GLEICH_WAHR_RAD)
     if 'durch_tuer' in e:
         k['tuer_durchfahren'] = bool(m.get('tuer_durchfahren'))
     if 'tempo_mittel_m_s' in e:
@@ -1763,6 +1836,9 @@ def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None, gefunden=None
     if gefunden is None:
         gefunden = module_aufloesen(KNOTEN_MODULE + INSTALL_PAKETE)
     return {'sha256_raumfahrt_sim': datei_sha256(Path(__file__).resolve()),
+            # Module der Simulation, die der Lauf rechnet (schaltbare Störungen)
+            'sha256_module_sim': {name: datei_sha256(HIER / name)
+                                  for name in ('raumfahrt_stoerungen.py',)},
             'sha256_szenarien': datei_sha256(manifest_pfad),
             'manifest_pfad': str(manifest_pfad),
             'sha256_benutzt': werkzeuge,
@@ -2064,8 +2140,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                       durability=DurabilityPolicy.TRANSIENT_LOCAL)
     zustand = {'cmd': (0.0, 0.0), 'cmd_zeit': -math.inf, 'laser_pause_bis': -math.inf,
-               'fehler': []}
+               'fehler': [],
+               # Odometriepause (Störung odom_pause): bis dahin keine /odom und kein TF
+               # odom -> base_link; Zahl der ausgelassenen Veröffentlichungen
+               'odom_pause_bis': -math.inf, 'odom_ausgelassen': 0,
+               # nur mit getrennter Odometrie: größte Abweichung von der wahren Lage
+               'odom_abweichung_max': [0.0, 0.0]}
     verlauf = []           # (t, x, y, gier, v, w, weg, koerper)
+    odom_verlauf = []      # nur mit getrennter Odometrie: (t, x, y, gier) wie veröffentlicht
     zufall = np.random.default_rng(int(sensor.get('rauschen_saat', 1)))
     # Nur zur Analyse (K-6f, Messwerkzeug raumfahrt_messung.py): Scans so viel
     # später stempeln, als sie gemessen sind (wie ein Treiber, der erst beim
@@ -2149,19 +2231,28 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.zustand_pub.publish(String(data=json.dumps(daten)))
 
         def odometrie(self):
+            if odom_pause_aktiv(time.monotonic(), zustand['odom_pause_bis']):
+                zustand['odom_ausgelassen'] += 1
+                return
             with welt.lock:
-                lokal = welt.local([welt.pose[:2]])[0]
-                gier = float(welt.pose[2] - welt.start[2])
-                v, w_ = float(welt.velocity[0]), float(welt.velocity[1])
+                # Ohne stoerungen.odometrie genau die Rechnung von vorher
+                x, y, gier, v, w_ = odometrie_werte(welt)
+                abweichung = None if welt.odometrie is None else odom_abweichung(welt)
+            if abweichung is not None:
+                groesste = zustand['odom_abweichung_max']
+                groesste[0], groesste[1] = (max(groesste[0], abweichung[0]),
+                                            max(groesste[1], abweichung[1]))
+                odom_verlauf.append((round(jetzt_s(), 3), round(x, 4), round(y, 4),
+                                     round(gier, 4)))
             stempel = self.get_clock().now().to_msg()
             t = TransformStamped()
             t.header.stamp, t.header.frame_id, t.child_frame_id = stempel, 'odom', 'base_link'
-            t.transform.translation.x, t.transform.translation.y = float(lokal[0]), float(lokal[1])
+            t.transform.translation.x, t.transform.translation.y = x, y
             t.transform.rotation.z, t.transform.rotation.w = math.sin(gier / 2), math.cos(gier / 2)
             self.tf.sendTransform(t)
             o = Odometry()
             o.header.stamp, o.header.frame_id, o.child_frame_id = stempel, 'odom', 'base_link'
-            o.pose.pose.position.x, o.pose.pose.position.y = float(lokal[0]), float(lokal[1])
+            o.pose.pose.position.x, o.pose.pose.position.y = x, y
             o.pose.pose.orientation.z, o.pose.pose.orientation.w = (math.sin(gier / 2),
                                                                     math.cos(gier / 2))
             o.twist.twist.linear.x, o.twist.twist.angular.z = v, w_
@@ -2561,7 +2652,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                         round(gier_abstand(p[2], wahr[2]), 4)))
                 if welt.hohe_kisten and beob.lokal is not None and len(lokal_ueber_kiste) < 400:
                     lokal_ueber_kiste.append((round(t, 2), kostenkarte_ueber(
-                        beob.lokal, welt.local(welt.hohe_kisten[0]))))
+                        beob.lokal, welt.welt_zu_odom(welt.hohe_kisten[0]))))
             # Kein Bild während der Fahrt: Zeichnen hält den GIL und verspätet den
             # 100-Hz-Takt der Anlage (gemessen bis 0,17 s); Bild vor und nach der Fahrt.
             # --- Störungen ---
@@ -2638,6 +2729,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                         weg_bei_anfrage=float(welt.travel))
                     elif art == 'laserpause':
                         zustand['laser_pause_bis'] = time.monotonic() + stoer['dauer_s']
+                        stoerung.update(t_s=round(t, 3), t_ende_s=round(t + stoer['dauer_s'], 3),
+                                        gefahren_m=round(gefahren, 3),
+                                        v=round(float(welt.velocity[0]), 4))
+                    elif art == 'odom_pause':
+                        # /odom und TF odom -> base_link fehlen dauer_s lang (Entwurf 3.1);
+                        # die Welt läuft weiter
+                        zustand['odom_pause_bis'] = time.monotonic() + stoer['dauer_s']
                         stoerung.update(t_s=round(t, 3), t_ende_s=round(t + stoer['dauer_s'], 3),
                                         gefahren_m=round(gefahren, 3),
                                         v=round(float(welt.velocity[0]), 4))
@@ -2817,6 +2915,24 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         None if befehl_ende is None or t_auftrag_s is None else befehl_ende - t_auftrag_s)
     if welt.motoren is not None:
         ergebnis['antrieb']['schreibvorgaenge'] = welt.motoren.schreibvorgaenge
+    if welt.odometrie is not None:
+        # Getrennte Odometrie (stoerungen.odometrie): Stufe und größte Abweichung der
+        # veröffentlichten Odometrie von der wahren Lage im ganzen Lauf
+        konfig = odometrie_konfig(stoerungen_fuer(manifest, szenario)['odometrie'],
+                                  zusatz=szenario.get('zusatz') is True)
+        ergebnis['odometrie'] = {
+            'stufe': konfig['stufe'], 'vorzeichen': konfig['vorzeichen'], 'saat': konfig['saat'],
+            'frei': konfig['frei'], 'schlupf': list(konfig['schlupf']),
+            'kreisel_skala': konfig['kreisel_skala'],
+            'kreisel_bias_radps': konfig['kreisel_bias_radps'],
+            'kreisel_rauschen_radps': konfig['kreisel_rauschen_radps'],
+            'ideal': (not any(konfig['schlupf']) and not konfig['kreisel_skala']
+                      and not konfig['kreisel_bias_radps']
+                      and not konfig['kreisel_rauschen_radps']),
+            'veroeffentlicht': len(odom_verlauf),
+            'abweichung_max_m': float(zustand['odom_abweichung_max'][0]),
+            'abweichung_max_rad': float(zustand['odom_abweichung_max'][1]),
+            'endlage_odom': [round(float(v), 4) for v in welt.odometrie.lage]}
     with welt.lock:
         wahr = welt.pose.copy()
     ergebnis['endpose'] = [round(float(v), 3) for v in wahr]
@@ -2952,6 +3068,15 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             stoerung['abbruch_bei_notaus'] = mm.get('cancel_go_to_room_on_estop')
             stoerung['auftrag_frei_nach_estop_s'] = None if t_flanke is None else \
                 auftrag_frei_dauer(missionen, t_flanke, bis_null)
+        if stoer.get('art') == 'odom_pause':
+            # Ohne frische Odometrie: Wann sandte das Fahrtor (Ausgang vor dem
+            # Kollisionsmonitor) zuletzt einen Befehl ungleich null? Bewertet wird das
+            # erst mit halt_ohne_eingang (Entwurf 3.11); hier nur festgehalten.
+            tor_letzte = [tt for tt, a, b in befehle['/cmd_vel_nav']
+                          if t0 <= tt <= bis_null and not ist_null(a, b)]
+            stoerung['tor_letzter_nicht_null_nach_s'] = (round(tor_letzte[-1] - t0, 3)
+                                                         if tor_letzte else None)
+            stoerung['odom_ausgelassen'] = zustand['odom_ausgelassen']
         if stoer.get('art') == 'laserpause':
             text_grund = (szenario.get('erwartet') or {}).get('waechter_grund', 'LiDAR-Scan fehlt')
             stoerung['waechter'] = waechter_meldung(waechter_verlauf, ereig, t0,
@@ -3033,9 +3158,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     ergebnis['bestanden'] = bestanden and 'fehler' not in ergebnis
     ergebnis['bekannte_grenze'] = bekannte_grenze_bewerten(szenario, kriterien, vorbedingungen,
                                                            ergebnis.get('fehler'))
+    # Die Reihe odom_verlauf (t, x, y, gier) gibt es nur mit getrennter Odometrie
     (ausgabe / 'verlauf.json').write_text(json.dumps(
         {'spalten': ['t_s', 'x', 'y', 'gier', 'v', 'w', 'weg_m', 'koerper_m'], 'werte': verlauf,
-         'befehle': befehle, 'plan_zuletzt': plan}), encoding='utf-8')
+         'befehle': befehle, 'plan_zuletzt': plan,
+         **({} if welt.odometrie is None else {'odom_verlauf': odom_verlauf})}),
+        encoding='utf-8')
     bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, verlauf,
                    plan=None if plan is None else np.asarray(plan), ziel=ziel)
     schreiben()

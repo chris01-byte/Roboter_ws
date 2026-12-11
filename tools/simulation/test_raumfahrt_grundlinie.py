@@ -77,6 +77,10 @@ def test_grundlinie_nur_aus_einem_stand(tmp_path):
     b = _lauf(tmp_path / 'b', stand=_stand(sha256_raumfahrt_sim='anders'))
     with pytest.raises(ValueError, match='verschiedenem Stand'):
         rg.grundlinie_bauen([rg.lauf_lesen(a, rs), rg.lauf_lesen(b, rs)])
+    # Auch die Module der Simulation gehören zum Stand (seit S2)
+    d = _lauf(tmp_path / 'd', stand=_stand(sha256_module_sim={'raumfahrt_stoerungen.py': 'x'}))
+    with pytest.raises(ValueError, match='verschiedenem Stand'):
+        rg.grundlinie_bauen([rg.lauf_lesen(a, rs), rg.lauf_lesen(d, rs)])
     # Die Uhrzeit der Erfassung zählt nicht
     c = _lauf(tmp_path / 'c', stand=_stand(zeit='später'))
     rg.grundlinie_bauen([rg.lauf_lesen(a, rs), rg.lauf_lesen(c, rs)])

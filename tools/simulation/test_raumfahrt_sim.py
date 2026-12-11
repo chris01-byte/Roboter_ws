@@ -1753,14 +1753,18 @@ def test_manifest_unbekannter_schluessel_je_ebene(tmp_path, ebene, aendern):
 
 
 def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_path):
-    # Das heutige Manifest lädt unverändert (16 Schlüssel je Szenario, 22 in erwartet)
-    assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL
-    assert len(rs.SZENARIO_SCHLUESSEL) == 16
+    # Das heutige Manifest lädt unverändert (16 Schlüssel je Szenario, 22 in erwartet).
+    # Neu erlaubt sind nur die Schlüssel der schaltbaren Störungen (seit S2), die das
+    # Manifest des Auftrags nicht nutzt: Vorgabe aus
+    neu_szenario, neu_manifest, neu_art = {'stoerungen'}, {'stoerungen'}, {'odom_pause'}
+    assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
+    assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert {k for s in manifest['szenarien'] for k in s['erwartet']} == rs.ERWARTET_SCHLUESSEL
     assert len(rs.ERWARTET_SCHLUESSEL) == 22
-    assert {k for k in manifest if not k.startswith('nachgeschaerft')} == rs.MANIFEST_SCHLUESSEL
+    assert ({k for k in manifest if not k.startswith('nachgeschaerft')}
+            == rs.MANIFEST_SCHLUESSEL - neu_manifest)
     assert {s['stoerung']['art'] for s in manifest['szenarien'] if s.get('stoerung')} == set(
-        rs.STOERUNG_SCHLUESSEL)
+        rs.STOERUNG_SCHLUESSEL) - neu_art
     # Text der Nachschärfungen über den Vorsatz
     rs.lade_manifest(_manifest_mit(tmp_path, lambda m: m.__setitem__(
         'nachgeschaerft_spaeter', 'Text')))

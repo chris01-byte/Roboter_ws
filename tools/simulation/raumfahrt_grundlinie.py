@@ -160,11 +160,14 @@ def fingerabdruck_toleranz(fingerabdruecke, volle_toleranz: float = TOLERANZ) ->
 def befehlsprofil_rechnen(rs=None, odometrie=None) -> dict:
     """Befehle von Nav2 aus gleicher_raum offen durch Welt, Odometrie und Laser.
 
-    ``odometrie``: Funktion welt -> (x, y, gier, v, w); Vorgabe die Rechnung
-    des unveränderten Stands. -> {'bahn', 'scans', 'volle_scans', 'winkel', 'meta'}
+    ``odometrie``: Funktion welt -> (x, y, gier, v, w); Vorgabe die der Anlage
+    (``raumfahrt_stoerungen.odometrie_werte``, seit S2). Die Referenz ist mit
+    ``_odometrie_heute`` gerechnet, der Rechnung des unveränderten Stands; der
+    Vergleich belegt so, dass ``odometrie_werte`` ohne Störung genau sie liefert.
+    -> {'bahn', 'scans', 'volle_scans', 'winkel', 'meta'}
     """
     rs = rs or _sim()
-    odometrie = odometrie or _odometrie_heute
+    odometrie = odometrie or rs.odometrie_werte
     manifest = rs.lade_manifest()
     szenario = rs.szenario_holen(manifest, PROFIL_SZENARIO)
     sensor = manifest['sensor']
@@ -291,6 +294,8 @@ def stand_kurz(stand) -> dict:
             'git_sauber': git.get('status_porcelain') == [],
             'aenderungen_sha256': git.get('aenderungen_sha256'),
             'sha256_raumfahrt_sim': stand.get('sha256_raumfahrt_sim'),
+            # seit S2: Module der Simulation (raumfahrt_stoerungen.py); fehlt vorher
+            'sha256_module_sim': stand.get('sha256_module_sim'),
             'sha256_szenarien': stand.get('sha256_szenarien'),
             'installiert_wie_src': (stand.get('install') or {}).get('wie_src'),
             'module_wie_src': (stand.get('module') or {}).get('wie_src')}
