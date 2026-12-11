@@ -121,7 +121,7 @@ from sh_robustheit_welt import (  # noqa: E402
 from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne ROS)
     KNOTEN_BEENDEN_ERLAUBT, ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL,
     Bewegungsmelder, Ereignisplan, Odometrie, auftraege_fuer, auftraege_pruefen,
-    ereignisse_pruefen, knoten_beenden,
+    bereit_vor_erstem_auftrag, ereignisse_pruefen, knoten_beenden,
     gier_differenz, odom_abweichung, odom_pause_aktiv, odom_rahmen_start, odometrie_bauen,
     odometrie_konfig, odometrie_werte, quote_klasse, rahmen_nach_versetzen, stoerungen_fuer,
     tuer_von, versatz_ziel, welt_zu_odom)
@@ -494,6 +494,8 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                                       zusatz=s.get('zusatz') is True,
                                       mit_odometrie=odometrie is not None,
                                       knoten_erlaubt=knoten_beenden_erlaubt())
+            # Seit der Nachbesserung: Auslöser bereit_s nur mit Pause vor dem ersten Auftrag
+            bereit_vor_erstem_auftrag(plan, auftraege)
             # Seit S6: neue Schlüssel in erwartet (Form und Bezug) und muss_eintreten
             erwartet_s6_pruefen(s.get('erwartet') or {}, plan, f'{wo}.erwartet')
             if 'muss_eintreten' in s:
@@ -1353,23 +1355,34 @@ def versetzziele_ziehen(manifest: dict, manifest_pfad: Path, ereignisse, gitter=
 def versetzen_vorab(welt: RaumfahrtWelt, ereignisse) -> list:
     """Vorprüfung ohne ROS: Versetzziele der Ereignisse, die vor dem ersten Auftrag fallen.
 
-    Nur Auslöser ``bereit_s``: Dann steht Amadeus noch am Startplatz und das Ziel
-    ist vorab bekannt. -> [{id, ziel, grund}] (grund None: möglich). Eine
-    unmögliche Geometrie ist ein Fehler des Aufrufs (Rückgabe 3), kein Paketbefund.
+    Nur Auslöser ``bereit_s``: lade_manifest verlangt dafür, dass der erste Auftrag
+    mindestens so lange wartet (bereit_vor_erstem_auftrag); diese Ereignisse fallen
+    also in die Pause vor dem ersten Senden. Amadeus steht dann noch am Startplatz oder
+    dort, wohin ihn ein früheres davon versetzt hat: gerechnet wird in der Reihenfolge
+    des Plans (bereit_s, bei Gleichstand die des Manifests), jedes von der Lage nach dem
+    vorigen möglichen (seit der Nachbesserung nach Gegenprüfung; vorher jedes vom
+    Startplatz). Die Welt selbst bleibt unverändert. -> [{id, ziel, grund}] (grund
+    None: möglich). Eine unmögliche Geometrie ist ein Fehler des Aufrufs (Rückgabe 3),
+    kein Paketbefund.
     """
+    vorab = sorted(((i, e) for i, e in enumerate(ereignisse)
+                    if e['art'] == 'versetzen' and 'bereit_s' in e['nach']),
+                   key=lambda paar: (paar[1]['nach']['bereit_s'], paar[0]))
+    lage = tuple(float(v) for v in welt.pose)
     aus = []
-    for e in ereignisse:
-        if e['art'] != 'versetzen' or 'bereit_s' not in e['nach']:
-            continue
-        raum = welt.raum_von(welt.pose[:2])
+    for _, e in vorab:
+        raum = welt.raum_von(lage[:2])
         try:
-            ziel = versatz_ziel(welt.pose, None if raum is None else welt.raeume[raum],
+            ziel = versatz_ziel(np.array(lage), None if raum is None else welt.raeume[raum],
                                 e['versatz'])
             grund = welt.versetzen_grund(ziel)
         except ValueError as fehler:
             ziel, grund = None, str(fehler)
         aus.append({'id': e['id'], 'ziel': None if ziel is None else [round(v, 4) for v in ziel],
                     'grund': grund})
+        if grund is None:
+            lage = (float(ziel[0]), float(ziel[1]),
+                    math.atan2(math.sin(float(ziel[2])), math.cos(float(ziel[2]))))
     return aus
 
 
@@ -3800,6 +3813,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             while time.monotonic() < ende_pause:
                 time.sleep(.05)
                 tick()
+            # Seit der Nachbesserung: ein Takt nach dem Ende der Pause, damit ein Ereignis,
+            # das genau zum Ende fällig wird (bereit_s gleich pause_s), vor dem Senden fällt
+            tick()
             if a['warte_auf'] == 'zeit':
                 return True
             ende_frist = time.monotonic() + a['frist_s']

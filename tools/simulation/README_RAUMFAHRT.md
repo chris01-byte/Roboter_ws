@@ -1420,6 +1420,13 @@ gelesen). Neu in jedem Lauf ist nur die Aufzeichnung `lage_verlauf` (unten).
   im Grundriss, solange der Auftrag läuft) oder `ende_s` (nach dem Ende
   seiner Mission oder seiner Ablehnung), `ereignis` mit `nach_s` (nur ein
   früheres), `bewegung` mit `seit_s`.
+- `bereit_s` heißt „vor dem ersten Auftrag“: Der Plan wird nur geprüft, während
+  der Lauf wartet oder ein Auftrag läuft, und zwischen „bereit“ und dem ersten
+  Senden liegen verschieden lange Abfragen. Deshalb verlangt `lade_manifest`
+  dann für den ersten Auftrag `warte_auf` `zeit` oder `bereit` mit `pause_s` ab
+  dem größten `bereit_s` (`bereit_vor_erstem_auftrag`); nach der Pause folgt
+  noch ein Takt, dann erst das Senden. Ereignisse in der Fahrt nehmen einen
+  Auslöser des Auftrags (Nachbesserung nach Gegenprüfung).
 - Bewegungen, gemessen in der Welt, je durchgehend für `seit_s`, mit den
   Schwellen des Messwerkzeugs (`raumfahrt_messung.py`, ein Test vergleicht):
   `sucht_dreht` (ready false, |w| ab 0,05 rad/s, |v| unter 0,02 m/s),
@@ -1439,6 +1446,8 @@ gelesen). Neu in jedem Lauf ist nur die Aufzeichnung `lage_verlauf` (unten).
   Versuche, Auslöser, Angaben), `folgen_offen`, `versetzungen`; mit einem
   Versetzen vor dem ersten Auftrag (`bereit_s`) dazu `versetzen_vorab`: Das
   Ziel ist dann vorab bekannt, ein unmögliches ist Rückgabe 3 vor dem Start.
+  Mehrere solche Versetzen rechnet `versetzen_vorab` in der Reihenfolge des
+  Plans, jedes von der Lage nach dem vorigen.
 
 **Versetzen von Hand** (Entwurf 3.3; `RaumfahrtWelt.versetzen`): Die wahre
 Lage springt, die Odometrie zählt 0 m Weg und, wie der Kreisel, die Drehung

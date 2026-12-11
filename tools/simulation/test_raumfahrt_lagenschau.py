@@ -401,6 +401,8 @@ def _lauf_manifest(tmp_path, ort):
     s['stoerungen'] = {'odometrie': {'stufe': 'getrennt_ideal'}}
     s['ereignisse'] = [{'id': 'v1', 'art': 'versetzen', 'nach': {'bereit_s': 2.0, 'steht': True},
                         'ort': ort}]
+    # Seit der Nachbesserung Pflicht: der erste Auftrag wartet mindestens bereit_s
+    s['auftraege'] = [{'warte_auf': 'zeit', 'pause_s': 2.0}]
     pfad = tmp_path / 'v1_test.json'
     pfad.write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8')
     return pfad, rs.lade_manifest(pfad)

@@ -696,23 +696,86 @@ def test_quote_an_lage_sieht_das_versetzen(manifest):
     assert rst.quote_klasse(quote) == 'erkennbar_erwartet'
 
 
+def _getragen(vorzeichen):
+    return {'stufe': 'getragen', 'richtung': 'laengs', 'vorzeichen': vorzeichen,
+            'drehsinn': 'links'}
+
+
 def test_versetzen_vorab_nur_vor_dem_ersten_auftrag(manifest):
+    """Seit der Nachbesserung nach Gegenprüfung in Folge: Alle Ereignisse mit bereit_s
+    fallen in die Pause vor dem ersten Auftrag (bereit_vor_erstem_auftrag); jedes
+    rechnet von der Lage nach dem vorigen. Vorher rechnete jedes vom Startplatz, und
+    „zurueck“ (vom Start aus 1,5 m längs minus: außerhalb) galt als unmöglich, obwohl
+    der Lauf es nach „gut“ ausgeführt hätte."""
     welt = _laborwelt(manifest)
     ereignisse = rst.ereignisse_pruefen([
         {'id': 'gut', 'art': 'versetzen', 'nach': {'bereit_s': 2.0, 'steht': True},
-         'ort': {'stufe': 'getragen', 'richtung': 'laengs', 'vorzeichen': 'plus',
-                 'drehsinn': 'links'}},
+         'ort': _getragen('plus')},
+        {'id': 'zurueck', 'art': 'versetzen', 'nach': {'bereit_s': 2.0, 'steht': True},
+         'ort': _getragen('minus')},
         {'id': 'draussen', 'art': 'versetzen', 'nach': {'bereit_s': 2.0, 'steht': True},
-         'ort': {'stufe': 'getragen', 'richtung': 'laengs', 'vorzeichen': 'minus',
-                 'drehsinn': 'links'}},
+         'ort': _getragen('minus')},
         {'id': 'spaeter', 'art': 'versetzen', 'nach': {'auftrag': 1, 'ende_s': 2.0, 'steht': True},
          'ort': {'verschiebung_m': 1.0, 'richtung': 'laengs', 'vorzeichen': 'minus'}},
     ], mit_odometrie=True)
     vorab = rs.versetzen_vorab(welt, ereignisse)
-    assert [v['id'] for v in vorab] == ['gut', 'draussen']       # spaeter: Lage erst dann bekannt
+    # spaeter: Lage erst dann bekannt
+    assert [v['id'] for v in vorab] == ['gut', 'zurueck', 'draussen']
     assert vorab[0]['grund'] is None and vorab[0]['ziel'][:2] == pytest.approx([0.8, 2.3])
-    assert vorab[1]['grund'].startswith('Ziel liegt in keinem Raum')
+    assert vorab[1]['grund'] is None and vorab[1]['ziel'][:2] == pytest.approx([0.8, 0.8])
+    assert vorab[1]['ziel'][2] == pytest.approx(math.radians(120), abs=1e-4)   # zweimal 60°
+    assert vorab[2]['grund'].startswith('Ziel liegt in keinem Raum')
     assert welt.versetzungen == [] and welt.pose[:2] == pytest.approx([0.8, 0.8])
+    # Ein unmögliches bewegt die Lage nicht; die Reihenfolge ist die des Plans (bereit_s)
+    ereignisse = rst.ereignisse_pruefen([
+        {'id': 'spaet', 'art': 'versetzen', 'nach': {'bereit_s': 3.0, 'steht': True},
+         'ort': _getragen('minus')},
+        {'id': 'frueh', 'art': 'versetzen', 'nach': {'bereit_s': 1.0, 'steht': True},
+         'ort': _getragen('plus')},
+        {'id': 'mitte', 'art': 'versetzen', 'nach': {'bereit_s': 2.0, 'steht': True},
+         'ort': _getragen('plus')},
+    ], mit_odometrie=True)
+    vorab = rs.versetzen_vorab(welt, ereignisse)
+    assert [v['id'] for v in vorab] == ['frueh', 'mitte', 'spaet']
+    assert vorab[0]['grund'] is None and vorab[1]['grund'] is not None   # 3,8 m: draußen
+    assert vorab[2]['grund'] is None and vorab[2]['ziel'][:2] == pytest.approx([0.8, 0.8])
+
+
+def test_bereit_s_nur_mit_pause_vor_dem_ersten_auftrag(tmp_path):
+    """Befund der Gegenprüfung: Ohne Warten des ersten Auftrags prüfte der Lauf ein
+    Ereignis mit bereit_s erst nach dem Senden (in oder nach der Mission). Seit der
+    Nachbesserung lehnt lade_manifest das ab; mit Pause ab bereit_s fällt es davor."""
+    versetzen = {'id': 'v1', 'art': 'versetzen', 'nach': {'bereit_s': 2.0, 'steht': True},
+                 'ort': _getragen('plus')}
+    plan = rst.ereignisse_pruefen([versetzen], mit_odometrie=True)
+    for auftraege, gut in (([{}], False),
+                           ([{'warte_auf': 'zeit', 'pause_s': 1.9}], False),
+                           ([{'warte_auf': 'zeit', 'pause_s': 2.0}], True),
+                           ([{'warte_auf': 'bereit', 'pause_s': 2.5, 'frist_s': 10.0}], True),
+                           ([{'warte_auf': 'bereit', 'frist_s': 10.0}], False)):
+        a = rst.auftraege_pruefen(_szen(auftraege=auftraege), FAHRZIELE)
+        if gut:
+            rst.bereit_vor_erstem_auftrag(plan, a)
+        else:
+            with pytest.raises(ValueError, match='bereit_s'):
+                rst.bereit_vor_erstem_auftrag(plan, a)
+    # Ohne Auslöser bereit_s keine Bedingung (auch für andere Arten gilt sie)
+    rst.bereit_vor_erstem_auftrag([], rst.auftraege_fuer(_szen()))
+    andere = rst.ereignisse_pruefen([{'id': 'n', 'art': 'notaus', 'nach': {'bereit_s': 4.0}}])
+    with pytest.raises(ValueError, match='ab 4 s'):
+        rst.bereit_vor_erstem_auftrag(andere, rst.auftraege_fuer(_szen()))
+
+    def aendern(m, auftraege=None):
+        s = _szenario(m, 'gleicher_raum')
+        s['stoerungen'] = {'odometrie': {'stufe': 'getrennt_ideal'}}
+        s['ereignisse'] = [versetzen]
+        if auftraege is not None:
+            s['auftraege'] = auftraege
+    with pytest.raises(ValueError, match='gleicher_raum: .*bereit_s'):
+        rs.lade_manifest(_manifest_mit(tmp_path, aendern))
+    m = rs.lade_manifest(_manifest_mit(tmp_path, lambda m: aendern(
+        m, [{'warte_auf': 'zeit', 'pause_s': 2.0}])))
+    assert rst.auftraege_fuer(rs.szenario_holen(m, 'gleicher_raum'))[0]['pause_s'] == 2.0
 
 
 # ---------------------------------------------------------------------------
@@ -1175,6 +1238,8 @@ def test_lauf_lehnt_unmoegliches_versetzen_vor_dem_start_ab(tmp_path):
                             'nach': {'bereit_s': 2.0, 'steht': True},
                             'ort': {'stufe': 'getragen', 'richtung': 'laengs',
                                     'vorzeichen': 'minus', 'drehsinn': 'links'}}]
+        # Seit der Nachbesserung Pflicht: der erste Auftrag wartet mindestens bereit_s
+        s['auftraege'] = [{'warte_auf': 'zeit', 'pause_s': 2.0}]
     ausgabe = tmp_path / 'lauf'
     rueckgabe = rs.lauf('gleicher_raum', ausgabe, 250, _manifest_mit(tmp_path, aendern),
                         mit_vorpruefung=False)

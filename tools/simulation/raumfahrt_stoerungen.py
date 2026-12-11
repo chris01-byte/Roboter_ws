@@ -812,6 +812,31 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
     return aus
 
 
+def bereit_vor_erstem_auftrag(ereignisse, auftraege, wo: str = 'ereignisse') -> None:
+    """Ereignisse mit Auslöser ``bereit_s`` fallen sicher vor den ersten Auftrag (ValueError).
+
+    Der Lauf prüft den Ereignisplan nur, während er wartet (warten_auf) oder ein Auftrag
+    läuft. Zwischen „bereit“ und dem ersten Senden liegen Parameterabfrage, Lesung der
+    Kette und Bild, verschieden lang. Ohne Warten fiele ein Ereignis mit ``bereit_s``
+    also erst nach dem Senden, in oder nach der ersten Mission, und versetzen_vorab
+    rechnete von einer falschen Lage (Befund der Gegenprüfung). Deshalb wartet der erste
+    Auftrag dann mit ``warte_auf`` 'zeit' oder 'bereit' und ``pause_s`` mindestens so lang
+    wie das größte ``bereit_s``: Die Pause beginnt erst nach „bereit“, jedes solche
+    Ereignis ist vor ihrem Ende fällig und wird in ihr ausgeführt (ein Versetzen im
+    Stand). Wer ein Ereignis in der Fahrt will, nimmt einen Auslöser des Auftrags
+    (``gefahren_m``, ``in_tuer``, ``bewegung``).
+    """
+    zeiten = [e['nach']['bereit_s'] for e in ereignisse or () if 'bereit_s' in e['nach']]
+    if not zeiten:
+        return
+    erster = auftraege[0]
+    if erster['warte_auf'] == 'nichts' or erster['pause_s'] < max(zeiten) - 1e-9:
+        raise ValueError(f'{wo}: Auslöser bereit_s (bis {max(zeiten):g} s) nur, wenn der erste '
+                         'Auftrag mit warte_auf zeit oder bereit und pause_s ab '
+                         f'{max(zeiten):g} s wartet (sonst fiele das Ereignis erst nach dem '
+                         'Senden; für die Fahrt: Auslöser des Auftrags)')
+
+
 class Bewegungsmelder:
     """Wie lange gilt jede Bewegungsart schon durchgehend (BEWEGUNGEN)? Rein, je Probe.
 
