@@ -108,8 +108,10 @@ in die Küche gefunden (Fahrt 5).
 5. **Kommt er an, wie hält er an?** Sechs der ersten acht Fahrten kamen an.
    **Zum Anhalten (Ruck, Nicken, Schwanken) gibt es keine Angabe:**
    Christopher hat nichts dazu geschrieben, der Agent nach X2 nicht mehr
-   gefragt. Der Kollisionsmonitor hielt zehnmal (StopVorne). Die Frage ist
-   offen.
+   gefragt. Der Kollisionsmonitor hielt zehnmal (StopVorne). Christopher
+   danach im Chat (11.12.2026, wörtlich): „Und die kurze Bremszeit ist kein
+   Problem. Er ruckt und nickt nicht, das können wir auch so belassen.“
+   Die Bremszeit 100 ms bleibt (KONZEPT 10.12).
 
 Lokalisierung während der guten Fahrten: Laser zur Karte 3,0 bis 4,6 cm,
 Sprünge der Korrektur bis 6,8 cm und 0,9°, AMCL-Unsicherheit im Median
@@ -174,12 +176,12 @@ when a legal potential was found“.
   jeder Bitte; die weiteren Fahrten folgten ohne Bitte und blieben
   ungelesen. X2 kam, als nichts mehr lief.
 - **Der Ablauf „der Agent bittet um jede Fahrt“ passt nicht zu dem, wie der
-  Projektinhaber erprobt.** Für die nächste Fahrt braucht es entweder eine
-  Freigabe, die das freie Erproben in einem benannten Bereich deckt (mit
-  durchgehend mitlesendem Agenten), oder es bleibt bei einzelnen erbetenen
-  Fahrten. Das entscheidet der Projektinhaber.
-- **Die Frage nach dem Anhalten ist unbeantwortet** (härterer Halt mit
-  100 ms Bremszeit, KONZEPT 10.12).
+  Projektinhaber erprobt.** Entschieden am 11.12.2026: freies Erproben
+  (KONZEPT 10.13; Christopher: „Du formulierst die Aufträge immer zu
+  konkret. … das entscheide ich dann selber im Ablauf.“). Der Agent bittet
+  nicht mehr um jede Fahrt; er liest und zeichnet durchgehend mit.
+- **Die Frage nach dem Anhalten** hat Christopher nach der Fahrt
+  beantwortet (kein Ruck, kein Nicken; oben).
 - **Ein Raum mit Fahrziel wurde während des Laufs angelegt** („Wihnzimmer“);
   die Prüfung der Fahrziele (`raumfahrt_pruefen.py`) lief nur beim Start.
 - Der Agent hat nach X2 Zustandsblock und Schritt 9 ausgelassen (so

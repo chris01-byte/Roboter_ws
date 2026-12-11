@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); K-6j gefahren: Kreiseln behoben, Fahrt durch die ganze Wohnung, drei Befunde (Abschnitt 2.22: Küchentür, Versetzen von Hand, „kein Weg“); den aktuellen Auftrag nennt nur AUFTRAG.md.**
+**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); K-6j gefahren: Kreiseln behoben, Fahrt durch die ganze Wohnung, drei Befunde (Abschnitt 2.22: Küchentür, Versetzen von Hand, „kein Weg“); entschieden: freies Erproben (10.13), allgemein bleiben statt an diese Wohnung anpassen (10.14), Bremszeit 100 ms bleibt (10.12); den aktuellen Auftrag nennt nur AUFTRAG.md.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -1112,6 +1112,64 @@ zugeschnitten ist.
    des Kollisionsmonitors (Sprung auf null) mit 100 ms kann ebenso hart
    oder härter sein. Nachricht A des Auftrags nennt ihm das vor der
    Freigabe; seine Antwort „Fahrt freigegeben“ gilt in Kenntnis davon.
+   **Ergebnis nach K-6j (Christopher, 11.12.2026, wörtlich):** „Und die
+   kurze Bremszeit ist kein Problem. Er ruckt und nickt nicht, das können
+   wir auch so belassen.“ Die Bremszeit 100 ms bleibt für die Raumfahrt;
+   Punkt (b) ist damit durch Beobachtung beantwortet (zehn Halte des
+   Kollisionsmonitors in K-6j), eine Messung des Halts gibt es weiter
+   nicht.
+13. **Freies Erproben statt einzeln erbetener Fahrten: entschieden
+   (11.12.2026, nach K-6j).** In K-6d, K-6i und K-6j liefen Fahrten, um
+   die der Agent nicht gebeten hatte; in K-6j 15 von 16. Auf die Frage
+   nach dem Ablauf antwortete Christopher wörtlich:
+   „Zu deinen offenen Fragen. Du formulierst die Aufträge immer zu konkret. Ich will halt mal 'n bisschen mehr erfahren und mal 'n bisschen frei entscheiden und nicht genau, was der Agent sagt. Und auch nicht immer nur genau 2 oder 3 Phasen, sondern das entscheide ich dann selber im Ablauf. Und die kurze Bremszeit ist kein Problem. Er ruckt und nickt nicht, das können wir auch so belassen. Wir müssen aber jetzt bei der Software aufpassen, dass wir nicht overfitten. Das heißt, so wie es auch im globalen Auftrag steht, nicht zu sehr die Software an die Wohnung anpassen, sondern global bleiben und allgemein bleiben, sodass wir ja auch für andere Wohnungen den Roboter fahren lassen können und nicht nur auf unsere Wohnung jetzt alles fein optimieren. Das soll halt nicht so sein.“
+   Folge für Fahraufträge ab jetzt:
+   - **Christopher entscheidet im Ablauf**, wohin Amadeus fährt, wie oft
+     und in welcher Reihenfolge; der Agent bittet nicht mehr um jede
+     einzelne Fahrt und gibt keine feste Zahl von Fahrten oder Phasen vor.
+   - **Was bleibt** (Sicherheit, nicht Ablauf): eine festgehaltene Freigabe
+     je Sitzung („Fahrt freigegeben“) mit Bereich und Bedingungen. Der
+     Bereich sind die Räume der gebundenen Karte mit Fahrziel (die
+     präparierte Wohnung, 10.6); die Bedingungen wie bisher (niemand sonst
+     in den Räumen, NOT-AUS der App und Not-Halt griffbereit, nichts
+     Niedriges im Weg). Der Agent baut, prüft, startet und meldet „BEREIT“
+     wie bisher.
+   - **Der Agent liest während der ganzen Sitzung mit** (Beobachtung und
+     Aufzeichnung laufen durchgehend) und meldet sich nur noch, wenn etwas
+     gefährlich ist oder die Messung nicht mehr läuft: Bewegung ohne
+     Mission, Antrieb oder Zustand nicht mehr in Ordnung, Aufzeichnung
+     beendet. Die Sitzung endet mit Christophers Wort („fertig“).
+   - **Nicht gedeckt:** Handfahrt mit der Fernbedienung, Räume ohne
+     Fahrziel, Änderungen an Schutz oder Tempo, und **Versetzen von Hand
+     bei laufendem Start** (2.22; dafür Start beenden und neu starten, bis
+     die Lage laufend geprüft wird).
+   - Die Auswertung danach bleibt bei Zahlen aus der Aufzeichnung.
+   Die Einzelheiten dieses Rahmens stammen aus der Cloud-Sitzung und
+   gelten, bis Christopher sie ändert; jeder Fahrauftrag druckt sie ab.
+14. **Allgemein bleiben, nicht an diese Wohnung anpassen: festgehalten
+   (11.12.2026).** Aus derselben Antwort (10.13): nicht „overfitten“, „so
+   wie es auch im globalen Auftrag steht“ (MASTERPLAN §1: eine vorher
+   unbekannte Wohnung; eine bestandene Wohnung ist noch keine allgemeine
+   Zuverlässigkeit). Folge für alles, was nach K-6j gebaut wird:
+   - **Keine Werte dieser Wohnung in Code oder Profilen:** keine Lagen,
+     keine Sonderbehandlung einzelner Türen oder Räume, keine Fahrziele
+     oder Wegpunkte als Abhilfe für eine Engstelle. Raumnamen und Fahrziele
+     bleiben Daten des Nutzers, nicht Teil der Software.
+   - **Grenzen und Einstellungen aus Gründen, die überall gelten:** Maße
+     und Kontur von Amadeus, Eigenschaften von Laser und Antrieb,
+     Kartenraster, Takt. Messungen aus dieser Wohnung dienen dazu, Fehler
+     zu finden und eine allgemeine Lösung zu prüfen, nicht dazu, Zahlen
+     einzupassen, bis genau diese Fahrt gelingt.
+   - **Prüfen an mehr als einem Grundriss:** Was in der Simulation
+     gebaut wird, muss auf verschiedenen Grundrissen und Türbreiten
+     bestehen (schmale und breite Türen, andere Raumfolgen), nicht nur auf
+     der gespielten Wohnung.
+   - **Für die drei Befunde aus K-6j heißt das:** die Lage laufend prüfen
+     mit demselben Maß und derselben Grenze wie beim Start (kein
+     wohnungseigener Schwellwert); enge Durchgänge allgemein erkennen und
+     gerade durchfahren (aus Karte und Laser, nicht für die Küchentür
+     eingerichtet); kein Verschieben von Fahrzielen auf Türachsen als
+     Abhilfe.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

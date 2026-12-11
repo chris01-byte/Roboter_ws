@@ -21,8 +21,9 @@ liest sie aus der vorhandenen Aufzeichnung, nur mit Zahlen:
    Laserpunkte zur gepolsterten Kontur (links, rechts, voraus, mit Ort),
    Punkte in Kontur, Saum und Haltebereich, der engste Durchgang.
 2. **Wie gut passt der Laser zur Karte, und ab wann nicht mehr?** Die
-   Wandtrefferquote je Fahrt und je Pause; daraus kommen die Grenzwerte für
-   eine laufende Prüfung der Lage.
+   Wandtrefferquote je Fahrt und je Pause. Sie zeigt, ob eine laufende
+   Prüfung der Lage mit der Grenze des Starts in guten Fahrten ruhig bliebe
+   und das Versetzen bemerkt hätte.
 3. **Wie weit wurde Amadeus versetzt, und hätte er sich dort
    wiedergefunden?** Am Ende jeder Pause dieselbe globale Suche wie beim
    Start; dazu Bewegung ohne Fahrbefehl und die Zeilen des Wächters.

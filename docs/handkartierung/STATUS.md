@@ -1,5 +1,25 @@
 # Handkartierung in der App – aktueller Status
 
+**11.12.2026 (spät): drei Entscheidungen des Projektinhabers nach K-6j**
+(KONZEPT 10.12 bis 10.14, MASTERPLAN §11, wörtlich dort):
+- **Freies Erproben:** Christopher entscheidet im Ablauf, wohin und wie oft
+  Amadeus fährt; der Agent bittet nicht mehr um jede Fahrt und gibt keine
+  feste Zahl von Fahrten oder Phasen vor. Es bleibt bei einer
+  festgehaltenen Freigabe je Sitzung mit Bereich (Räume der gebundenen
+  Karte mit Fahrziel) und Bedingungen; der Agent liest und zeichnet
+  durchgehend mit und meldet sich nur bei Gefahr oder wenn die Messung
+  ausfällt. So wird der nächste Fahrauftrag gebaut.
+- **Bremszeit 100 ms bleibt:** „Er ruckt und nickt nicht, das können wir
+  auch so belassen.“ Die Frage aus K-6j zum Anhalten ist damit beantwortet.
+- **Allgemein bleiben:** nicht an diese Wohnung anpassen („nicht
+  overfitten“). Keine Werte dieser Wohnung in Code oder Profilen, Grenzen
+  aus Gründen, die überall gelten, Prüfung an mehr als einem Grundriss. Für
+  die Befunde aus K-6j: Lage laufend prüfen mit dem Maß und der Grenze des
+  Starts; enge Durchgänge allgemein erkennen und gerade durchfahren; kein
+  Verschieben von Fahrzielen als Abhilfe.
+- Keine Berührung an der Küchentür (Christopher: „nein er hat die Zarge
+  nicht berührt“).
+
 **11.12.2026 (spät): Auftrag K-6k – Aufzeichnung von K-6j neu auswerten,
 ohne Antrieb und ohne Start** ([AUFTRAG.md](AUFTRAG.md)). Christopher nach
 der Fahrt: „… an der Küchentür hängen geblieben und hat dann irgendwie
@@ -12,8 +32,10 @@ Zahlen):
   Fahrt (links, rechts, voraus, mit Ort), Punkte in Kontur, Saum und
   Haltebereich, engster Durchgang.
 - **Passung über die Zeit:** Wandtrefferquote je Fahrt und je Pause (gleiches
-  Maß wie der Vollscan-Abgleich); daraus die Grenzwerte für eine laufende
-  Prüfung der Lage.
+  Maß wie der Vollscan-Abgleich). Sie zeigt, ob eine laufende Prüfung der
+  Lage mit der Grenze des Starts in guten Fahrten ruhig bliebe und das
+  Versetzen bemerkt hätte (eine Grenze eigens für diese Wohnung wird daraus
+  nicht abgeleitet, KONZEPT 10.14).
 - **Versetzen:** Bewegung ohne Fahrbefehl zwischen den Fahrten, die Zeilen
   des Wächters, und am Ende jeder Pause dieselbe globale Suche wie beim
   Start (eindeutig oder nicht, Abstand des Treffers zur Lage auf der Karte).
@@ -61,8 +83,9 @@ freigegenen“ ohne „Flur auch“.
   lief. Der Ablauf „der Agent bittet um jede Fahrt“ passt nicht dazu, wie
   der Projektinhaber erprobt; das braucht eine Entscheidung (freies Erproben
   in einem benannten Bereich mit eigener Freigabe, oder einzelne Fahrten).
-- **Offen:** wie Amadeus mit 100 ms Bremszeit anhält (Ruck, Nicken); dazu
-  gibt es keine Angabe. Der Kollisionsmonitor hielt zehnmal.
+- **Anhalten mit 100 ms Bremszeit:** Im Bericht stand dazu nichts; der
+  Kollisionsmonitor hielt zehnmal. Christopher danach: „Er ruckt und nickt
+  nicht“; die Bremszeit bleibt (Eintrag oben).
 - **Ursachen im Code geprüft** (ohne Fahrt, drei Untersucher mit
   Gegenprüfung; Archiv, Abschnitt „Ursachen im Code“): Die Lage ging durch
   das Versetzen verloren, nicht an der Tür. Der Wächter prüft nach der
@@ -1122,9 +1145,8 @@ Auftrag K-6k ausführen ([AUFTRAG.md](AUFTRAG.md)): die Aufzeichnung von
 K-6j am Jetson mit der Auswertung 4 neu rechnen, ohne Start und ohne Fahrt.
 Der Bericht zeigt, wie Amadeus an der Küchentür stand, ab wann der Laser
 nicht mehr zur Karte passte und wie weit er versetzt wurde, und ob die
-Kostenkarte bei „kein Weg“ zu war. Danach, mit Entscheidung des
-Projektinhabers: die Lage laufend prüfen und ohne Neustart neu suchen
-(Grenzwerte aus dem Bericht); dann die Küchentür (gerade Anfahrt,
-Freikommen). Offen ist auch die Entscheidung über den Ablauf (freies
-Erproben mit eigener Freigabe oder einzelne erbetene Fahrten).
+Kostenkarte bei „kein Weg“ zu war. Danach wird gebaut, zuerst in der
+Simulation und allgemein (KONZEPT 10.14): die Lage laufend prüfen und ohne
+Neustart neu suchen, dann enge Durchgänge und Freikommen. Der nächste
+Fahrauftrag folgt dem freien Erproben (KONZEPT 10.13).
 

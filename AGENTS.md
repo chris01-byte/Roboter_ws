@@ -69,10 +69,16 @@ stehen und kam nicht frei; wird er bei laufendem Start von Hand versetzt,
 bemerkt die Software das nicht (der Wächter prüft den Laser nach dem Start
 nie mehr gegen die Karte) und gibt weiter frei; der Planer fand mehrfach
 keinen Weg. **Amadeus bei laufendem Start nicht von Hand versetzen.**
+Entschieden am 11.12.2026 (KONZEPT 10.13, 10.14, MASTERPLAN §11): In
+Fahraufträgen entscheidet der Projektinhaber im Ablauf, wohin und wie oft
+Amadeus fährt (**freies Erproben**; der Agent bittet nicht um jede Fahrt,
+liest und zeichnet durchgehend mit), und die Software bleibt **allgemein**:
+keine Werte dieser Wohnung in Code oder Profilen, Grenzen aus Gründen, die
+in jeder Wohnung gelten, Prüfung an mehr als einem Grundriss.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
-Jede weitere Fahrt braucht eine eigene festgehaltene Freigabe. Details in
-Abschnitt 7.
+Jede weitere Sitzung mit Antrieb braucht eine eigene festgehaltene Freigabe
+mit Bereich und Bedingungen. Details in Abschnitt 7.
 
 **Laborbetrieb: [LAB-1 v1.0](docs/LABORMODUS.md) ist Pflichtlektüre.**
 Die am 28.09.2026 ausdrücklich hinterlegte Laborfreigabe gilt auch für neue

@@ -3228,3 +3228,20 @@ keine schärfere Formulierung. (5) Die Simulation hatte die Hinfahrt durch
 die 66-cm-Tür in jedem Lauf scheitern lassen; am Roboter gelang sie. Sie
 zeigt den Mechanismus, nicht den Ausgang.
 
+**Nachtrag 11.12.2026 (spät) – drei Entscheidungen des Projektinhabers nach
+K-6j** (KONZEPT 10.12 bis 10.14, MASTERPLAN §11, dort wörtlich). (1)
+**Freies Erproben:** „Du formulierst die Aufträge immer zu konkret. … das
+entscheide ich dann selber im Ablauf.“ Fahraufträge geben keine einzelnen
+Fahrten und keine feste Zahl von Phasen mehr vor; es bleibt bei einer
+festgehaltenen Freigabe je Sitzung mit Bereich und Bedingungen, und der
+Agent liest durchgehend mit. Grund: Dreimal liefen Fahrten außerhalb der
+Freigabe; ein Rahmen, der nicht eingehalten wird, schützt nicht. (2)
+**Bremszeit 100 ms bleibt:** „Er ruckt und nickt nicht.“ (3) **Allgemein
+bleiben:** „nicht overfitten … nicht nur auf unsere Wohnung jetzt alles fein
+optimieren.“ Für die Arbeit heißt das: keine Werte dieser Wohnung in Code
+oder Profilen; Grenzen aus Maßen des Roboters, Eigenschaften der Sensoren
+und dem Kartenraster; Messungen aus dieser Wohnung finden Fehler und prüfen
+allgemeine Lösungen, sie stellen keine Zahlen ein; Prüfung an mehr als einem
+Grundriss. Verworfen sind damit Abhilfen wie „Fahrziele auf die Türachse
+legen“ oder eine Markierreichweite, die auf diesen Flur passt.
+

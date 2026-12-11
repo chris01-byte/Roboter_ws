@@ -251,6 +251,9 @@ KI-5 Gegenstände finden).
 02.12.2026, Nachtrag (Nutzerentscheidung nach Standortbestimmung): automatisches
 Erkennen von Türen und automatisches Kartieren auf Eis; die KI-Erkundung (§10)
 ist geparkt wie die Hauptlinie; §11 Handkartierung in der App als Entwurf.
+11.12.2026, Nachtrag (Nutzerentscheidungen nach der Fahrt K-6j): §11 freies
+Erproben statt einzeln erbetener Fahrten; die Software bleibt allgemein und
+wird nicht an diese Wohnung angepasst (§1).
 
 ## 9. Fahrplan der Selbstheilungslinie (Nutzerentscheidung 09.11.2026)
 
@@ -628,3 +631,19 @@ Nahbereichssensoren“) für K-6 nicht mehr.
   Raumfahrt wirken (eigene Netzwerkänderung, eigener Test).
 - **Rückfall:** K-6 wieder nur mit Nahbereichssensoren; der Schalter bleibt
   auf seiner Vorgabe; diesen Nachtrag entfernen.
+
+**Nachtrag 11.12.2026 (Nutzerentscheidungen nach der Fahrt K-6j).** Wörtlich:
+„Zu deinen offenen Fragen. Du formulierst die Aufträge immer zu konkret. Ich will halt mal 'n bisschen mehr erfahren und mal 'n bisschen frei entscheiden und nicht genau, was der Agent sagt. Und auch nicht immer nur genau 2 oder 3 Phasen, sondern das entscheide ich dann selber im Ablauf. Und die kurze Bremszeit ist kein Problem. Er ruckt und nickt nicht, das können wir auch so belassen. Wir müssen aber jetzt bei der Software aufpassen, dass wir nicht overfitten. Das heißt, so wie es auch im globalen Auftrag steht, nicht zu sehr die Software an die Wohnung anpassen, sondern global bleiben und allgemein bleiben, sodass wir ja auch für andere Wohnungen den Roboter fahren lassen können und nicht nur auf unsere Wohnung jetzt alles fein optimieren. Das soll halt nicht so sein.“
+
+- **Freies Erproben:** In Fahraufträgen der Handkartierung entscheidet der
+  Projektinhaber im Ablauf, wohin und wie oft Amadeus fährt; der Agent
+  bittet nicht mehr um jede einzelne Fahrt. Es bleibt bei einer
+  festgehaltenen Freigabe je Sitzung mit Bereich (Räume der gebundenen
+  Karte mit Fahrziel) und Bedingungen; der Agent liest und zeichnet
+  durchgehend mit (KONZEPT 10.13).
+- **Bremszeit:** 100 ms für die Raumfahrt bleibt (KONZEPT 10.12).
+- **Allgemein bleiben:** Die Software wird nicht an diese Wohnung
+  angepasst (§1: eine vorher unbekannte Wohnung). Keine Werte dieser
+  Wohnung in Code oder Profilen, Grenzen aus allgemeinen Gründen, Prüfung an
+  mehr als einem Grundriss (KONZEPT 10.14). Das gilt für jede Linie.
+- **Rückfall:** Fahrten wieder einzeln erbitten; diesen Nachtrag entfernen.
