@@ -3021,7 +3021,8 @@ und der rechte Motor gespiegelt ist (`invert_right: true`). Das ist
 unverändert so umgesetzt und stimmt (K-6f: Drehrate der Odometrie und
 Lage zu 100 % gleiches Vorzeichen). Wie der Servo auf einen
 Vorzeichenwechsel reagiert, solange er läuft, steht nirgends im
-Repository; der Diagnosebericht von damals liegt nur beim Projektinhaber.
+Repository; der Diagnosebericht von damals ist auch beim Projektinhaber
+nicht mehr auffindbar (11.12.2026), klären kann es nur eine Messung.
 (2) Die einzige passende Softwareänderung ist vom 16.08.2026 (8b917ed):
 Startimpuls nur noch aus dem Stillstand statt alle 50 ms, weil der
 wiederholte Impuls die Anfahrrampe ständig neu startete. Seitdem bekommt
