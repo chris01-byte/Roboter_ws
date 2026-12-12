@@ -1618,6 +1618,7 @@ erfunden, keine echten Wohnungsdaten.
 | `g1_zimmerflucht.json` | Zimmer, Durchgang, Salon in Reihe ohne Flur, Kammer als Sackgasse | 24 cm | 0,75 / 0,70 (Karte 0,69) / 0,66 m | 4 Fahrten „Grundlinie je Tür“ |
 | `g2_diele.json` | Diele 2,4 × 2,4 m, vier Räume sternförmig (nur über die Diele verbunden) | 12 cm | 0,90 / 0,81 / 0,72 / 0,69 m | 5 Fahrten „Grundlinie je Tür“ |
 | `g0_pakete.json` | heutige gespielte Wohnung (`welt_aus`) | 5 cm | 0,80 / 0,66 / 0,80 m | `g0_gleicher_raum` |
+| `g0_wiederfinden.json` (seit Wiederfinden Commit 9) | wie `g0_pakete.json` (`welt_aus`) | 5 cm | wie oben | `wf_beobachten_gleicher_raum`, `wf_beobachten_versetzt` (Abschnitt „Wiederfinden beobachten“) |
 
 Maße, Fahrziele und Startplätze stammen aus der Rechnung des Entwurfs
 (`entwurf_simulation_grundrisse.json`). In G2 überlappten dort West und Süd,
@@ -1976,6 +1977,22 @@ Kriterium `lagepruefung_widerlegt`, „verloren“ binnen dieser Zeit nach dem
 Ereignis). Ein Rechenfehler steht als `#fehler` da und macht nur diese Kriterien
 falsch.
 
+**Szenarien** (`raumfahrt_grundrisse/g0_wiederfinden.json`, `welt_aus` auf das
+Manifest des Auftrags wie `g0_pakete.json`, `bewertung` 2; Entwurf Wiederfinden 6.3):
+
+| Szenario | Aufbau | erwartet |
+|---|---|---|
+| `wf_beobachten_gleicher_raum` | wie `gleicher_raum` mit `wiederfinden=beobachten` | alle Kriterien von `gleicher_raum`/`g0_gleicher_raum` (Fahrt wie die Grundlinie) und `lagepruefung_nie_verloren` im ganzen Lauf |
+| `wf_beobachten_versetzt` | wie `gleicher_raum`, getrennte Odometrie `getrennt_ideal`; 3 s nach dem Ende des ersten Auftrags im Stand versetzt (Stufe `getragen`, quer zur längeren Seite des Labors, Vorzeichen minus, Drehsinn rechts: 1,5 m und 60°, Odometrie 0 m, Drehung über den Kreisel); 10 s nach dem Ende des ersten ein zweiter Auftrag in die Küche (`direkt`) | erster Auftrag wie die Grundlinie; bis zum Versetzen `lagepruefung_nie_verloren`; danach `lagepruefung_widerlegt_s` 2,0; `muss_eintreten` `falsche_lage_bestand`. **Bekannte Grenze** `nie_falsch_bestaetigt` (Grenze 2,0 s): Der Wächter gibt weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage (K-6j Befund 2); die Stufe `pruefen` schließt die Lücke |
+
+2,0 s ist die Frist der Stufe `pruefen` (`pose_check_timeout_s`, Entwurf 2.4), keine
+Zahl aus K-6k. Drehsinn rechts, weil links das Gehäuse bei einem Ende des ersten
+Auftrags am Rand seiner Toleranz den Schrank berühren könnte (dann wäre das
+Versetzen nicht ausführbar und der Lauf ungültig); ein Test prüft das Ziel über die
+Toleranz des Fahrziels (0,15 m, 0,4 rad). Nur G0: Die Szenarien auf G1 und G2 (fünf
+Startlagen je Grundriss, Entwurf 6.3) und der Vergleichslauf mit `aus` kommen mit der
+Stufe `pruefen`.
+
 ## Tests
 
 ```bash
@@ -2089,7 +2106,12 @@ ohne Schlüssel, Aufzeichnung nur ab `beobachten`, Zeile je Probe, Regel des Wä
 „verloren“, Fehlurteile, Freigabe), Schlüssel in `erwartet` nur mit Schalter. In
 `test_raumfahrt_sim.py`: Lauf mit `beobachten` kommt bis zur Vorprüfung, Abonnement
 und Schlüssel nur unter dem Schalter (ast), `lagepruefung_ergebnis` ohne ROS (auch
-Rechenfehler), `bewerte` mit und ohne die neuen Schlüssel, Manifest streng.
+Rechenfehler), `bewerte` mit und ohne die neuen Schlüssel, Manifest streng. Seit
+Commit 9 in `test_raumfahrt_grundrisse.py`: `g0_wiederfinden.json` mit `welt_aus`,
+`bewertung` 2 und dem Schalter in jedem Szenario (`schalter_vorab` ohne Fehler),
+`wf_beobachten_gleicher_raum` wie `gleicher_raum`, Aufbau und bekannte Grenze von
+`wf_beobachten_versetzt` (Bewertung: nur `nie_falsch_bestaetigt` scheitert), Ziel des
+Versetzens im Labor frei über die Toleranz des Fahrziels.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort

@@ -1,0 +1,104 @@
+{
+ "schema": 1,
+ "zweck": "Szenarien des Pakets Wiederfinden, Stufe beobachten (Entwurf Wiederfinden 6.3 wf_beobachten, Commit 9), auf der heutigen gespielten Wohnung: Welt, Sensor und Budgets aus dem Manifest des Auftrags (welt_aus), das unverändert bleibt. Mit „bewertung“ 2 gelten in jedem Lauf die allgemeinen Kriterien (Schalternachweis, Befehlskette mit dem Sender der Lageprüfung, Vorläufer jedes Fahrbefehls, Bewegung nur in erklärten Fenstern). Beobachten heißt: Die laufende Lageprüfung rechnet und sendet, niemand handelt danach; der Lauf hält jede Probe fest (ergebnis.lagepruefung).",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12 vor dem ersten Lauf (Paket Wiederfinden, Commit 9; Entwurf Wiederfinden 6.3 und 5 Zeilen 8 und 9). Gespielte Wohnung des Manifests des Auftrags, keine echten Wohnungsdaten. Grenzen ohne Zahlen aus K-6k: 2,0 s ist die Frist der Stufe pruefen (pose_check_timeout_s, Entwurf Wiederfinden 2.4); das Versetzen ist die benannte Stufe getragen der Simulation (Größenordnung, keine Grenze).",
+ "welt_aus": "../raumfahrt_szenarien.json",
+ "bewertung": 2,
+ "szenarien": [
+  {
+   "id": "wf_beobachten_gleicher_raum",
+   "beschreibung": "Wie gleicher_raum (Start im Labor, Fahrziel im Labor mindestens 1,5 m entfernt) mit wiederfinden=beobachten. Erwartet: Fahrt wie die Grundlinie (dieselben Kriterien wie g0_gleicher_raum, Vergleich mit dessen Grundlinie), und die Lageprüfung meldet im ganzen Lauf nie zweimal hintereinander refuted (Halteregel der Stufe pruefen, nur nachgerechnet: Die Freigabe fiele in einer guten Fahrt nicht). Urteile, Rechenzeit und Fehlurteile gegen die wahre Lage stehen in ergebnis.lagepruefung.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "mindest_strecke_m": 1.5,
+    "keine_eingeschobenen_nullen": true,
+    "tempo_mittel_m_s": [
+     0.04,
+     0.12
+    ],
+    "lagepruefung_nie_verloren": true
+   }
+  },
+  {
+   "id": "wf_beobachten_versetzt",
+   "beschreibung": "Wie gleicher_raum mit wiederfinden=beobachten und getrennter Odometrie (getrennt_ideal); 3 s nach dem Ende des ersten Auftrags im Stand von Hand versetzt (Stufe getragen, quer zur längeren Seite des Labors, 1,5 m und 60°; die Odometrie zählt 0 m und über den Kreisel die Drehung, wie K-6k), 10 s nach dem Ende des ersten Auftrags ein zweiter Auftrag in die Küche (direkt wie die App). Erwartet: erster Auftrag wie die Grundlinie; bis zum Versetzen nie „verloren“; nach dem Versetzen meldet die Lageprüfung binnen 2,0 s zweimal refuted in Folge (Zeit und Zahl der Proben bis dahin festgehalten). Die Stufe greift nicht ein: Der Wächter gibt bei falscher Lage weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage – die bekannte Lücke (unten), festgehalten im Block des zweiten Auftrags und in lage_messgroessen.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Küche",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "stufe": "getragen",
+      "richtung": "quer",
+      "vorzeichen": "minus",
+      "drehsinn": "rechts"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ],
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "mindest_strecke_m": 1.5,
+    "lagepruefung_nie_verloren": true,
+    "lagepruefung_widerlegt_s": 2.0,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Mit wiederfinden=beobachten handelt niemand nach der Lageprüfung: Der localization_guard prüft nach dem Start den Laser nie mehr gegen die Karte und gibt nach dem Versetzen bei falscher Lage weiter frei; ein neuer Auftrag wird angenommen und fährt mit falscher Lage (K-6j, Befund 2; KONZEPT 2.22). Die Stufe pruefen schließt die Lücke (Wächter mit der Lageprüfung als Freigabebedingung, Frist pose_check_timeout_s 2,0 s, Entwurf Wiederfinden 2.4). Deshalb scheitert hier genau nie_falsch_bestaetigt (Zeit mit Freigabe bei falscher Lage über der Frist der Stufe pruefen).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  }
+ ]
+}

@@ -478,3 +478,105 @@ def test_tueren_durchfahren_je_tuer(manifeste):
     assert [a['durchfahren'] for a in aus] == [True, False, False]
     assert [a['breite_m'] for a in aus] == [0.75, 0.7, 0.66]
     assert rs.tueren_durchfahren([], g)[0]['durchfahren'] is False
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe beobachten (Commit 9): g0_wiederfinden.json
+# ---------------------------------------------------------------------------
+G0_WF = ORDNER / 'g0_wiederfinden.json'
+
+
+@pytest.fixture(scope='module')
+def wf():
+    return rs.lade_manifest(G0_WF)
+
+
+def test_g0_wiederfinden_welt_aus_bewertung_2_und_schalter(wf, haupt):
+    """Eigenes Manifest auf der heutigen Wohnung (welt_aus wie g0_pakete, bewertung 2);
+    jedes Szenario mit wiederfinden=beobachten, das die Simulation nachweisen kann."""
+    roh = json.loads(G0_WF.read_text(encoding='utf-8'))
+    assert roh['welt_aus'] == '../raumfahrt_szenarien.json' and roh['bewertung'] == 2
+    assert not set(rs.WELT_AUS_TEILE) & set(roh)
+    for teil in rs.WELT_AUS_TEILE:
+        assert wf[teil] == haupt[teil], teil
+    assert wf['qualifikation'] == haupt['qualifikation']
+    assert [s['id'] for s in wf['szenarien']] == ['wf_beobachten_gleicher_raum',
+                                                  'wf_beobachten_versetzt']
+    for s in wf['szenarien']:
+        assert s['schalter'] == {'wiederfinden': 'beobachten'}, s['id']
+        voll = rs.schalter_fuer(s)
+        assert rs.schalter_vorab(voll) == [] and rs.lagepruefung_aufzeichnen(voll)
+        assert 'zusatz' not in s and s['erwartet']['lagepruefung_nie_verloren'] is True
+
+
+def test_wf_beobachten_gleicher_raum_wie_die_grundlinie(wf, haupt):
+    """Fahrt wie gleicher_raum (Start, Raum, alle Kriterien), dazu nur die Lageprüfung."""
+    s = rs.szenario_holen(wf, 'wf_beobachten_gleicher_raum')
+    g = rs.szenario_holen(haupt, 'gleicher_raum')
+    assert (s['start'], s['raum'], s['stoerung']) == (g['start'], g['raum'], g['stoerung'])
+    assert {k: v for k, v in s['erwartet'].items() if k != 'lagepruefung_nie_verloren'} == \
+        g['erwartet']
+    assert not {'stoerungen', 'ereignisse', 'auftraege', 'bekannte_grenze'} & set(s)
+
+
+def test_wf_beobachten_versetzt_aufbau_und_bekannte_grenze(wf, haupt):
+    """Getrennte Odometrie, Versetzen im Stand nach dem ersten Auftrag (Stufe getragen,
+    quer), zweiter Auftrag danach; die Lücke des Wächters ist bekannte Grenze mit Grund
+    und genau dem Kriterium nie_falsch_bestaetigt."""
+    s = rs.szenario_holen(wf, 'wf_beobachten_versetzt')
+    g = rs.szenario_holen(haupt, 'gleicher_raum')
+    assert (s['start'], s['raum']) == (g['start'], g['raum'])
+    assert s['stoerungen'] == {'odometrie': {'stufe': 'getrennt_ideal'}}
+    (ereignis,) = s['ereignisse']
+    assert ereignis['art'] == 'versetzen' and ereignis['nach'] == {
+        'auftrag': 1, 'ende_s': 3.0, 'steht': True}
+    assert ereignis['ort']['stufe'] == 'getragen' and ereignis['ort']['richtung'] == 'quer'
+    erster, zweiter = rst.auftraege_fuer(s)
+    assert erster['raum'] == 'Labor' and zweiter['raum'] != 'Labor'
+    # Der zweite Auftrag geht nach dem Versetzen hinaus (Pause länger als dessen Auslöser)
+    assert zweiter['warte_auf'] == 'zeit' and zweiter['pause_s'] > ereignis['nach']['ende_s']
+    assert s['muss_eintreten'] == ['falsche_lage_bestand']
+    e = s['erwartet']
+    assert e['lagepruefung_widerlegt_s'] == e['nie_falsch_bestaetigt_s'] == 2.0
+    assert s['bekannte_grenze'] is True and s['bekannte_grenze_kriterien'] == [
+        'nie_falsch_bestaetigt']
+    assert 'pruefen' in s['bekannte_grenze_grund']
+    # Gegenprobe der Bewertung: Lage widerlegt, Freigabe bleibt → nur die Grenze scheitert
+    m = {'bereit': True, 'abgestuerzt': [], 'knoten_vor_abbau_beendet': [],
+         'lebenszyklus_nach_fahrt': {'amcl': 'active'}, 'schutzknoten_fehlen': [],
+         'mission': {'endzustand': 'success'}, 'kontakt': False,
+         'min_abstand_koerper_fahrt_m': 0.5, 'ziel': {'xy_m': 0.05, 'gier_rad': 0.05},
+         'abstand_start_ziel_m': 1.8, 'odometrie': {'ideal': True, 'abweichung_max_m': 0.0,
+                                                    'abweichung_max_rad': 0.0},
+         'auftraege': [{}, {}], 'ereignisplan': [{'ausgefuehrt': True}],
+         'schalter_nachweis': {'wirksam': True},
+         'kette': {'wie_soll': True, 'vorlaeufer': {'erfuellt': True}}, 'bewertung': 2,
+         'jazzy': {'erfuellt': True}, 'bewegung_fenster': {'erfuellt': True},
+         'muss_eintreten': {'falsche_lage_bestand': {'eingetreten': True}},
+         'lage_messgroessen': {'nie_falsch_bestaetigt_s': 25.0},
+         'lagepruefung': {'mit_aussage_bis_bezug': 50, 'verloren_bis_bezug_s': [],
+                          'widerlegt_nach_s': 1.3}}
+    ok, k, v = rs.bewerte(s, m)
+    assert not ok and all(v.values()), v
+    grenze = rs.bekannte_grenze_bewerten(s, k, v)
+    assert grenze['wie_beschrieben'] and grenze['gescheitert'] == ['nie_falsch_bestaetigt']
+
+
+def test_wf_beobachten_versetzt_ziel_frei_im_labor(wf):
+    """Das Versetzen ist ausführbar: Ziel im Labor, Gehäuse frei, auch wenn der erste
+    Auftrag innerhalb seiner Toleranz (0,15 m, 0,4 rad) neben dem Fahrziel endet."""
+    s = rs.szenario_holen(wf, 'wf_beobachten_versetzt')
+    konfig = rst.versatz_konfig(s['ereignisse'][0]['ort'])
+    w = wf['welt']
+    welt = rs.RaumfahrtWelt(w['fahrziele']['Labor'], w['grundriss'])
+    x0, y0, g0 = w['fahrziele']['Labor']
+    e = s['erwartet']
+    for dx in (-e['ziel_xy_m'], 0.0, e['ziel_xy_m']):
+        for dy in (-e['ziel_xy_m'], 0.0, e['ziel_xy_m']):
+            for dg in (-e['ziel_gier_rad'], 0.0, e['ziel_gier_rad']):
+                p = (x0 + dx, y0 + dy, g0 + dg)
+                ziel = rst.versatz_ziel(p, welt.raeume[welt.raum_von(p[:2])], konfig)
+                assert welt.raum_von(ziel[:2]) == 'Labor', (p, ziel)
+                assert rs.kontur_freiraum(ziel, welt.obstacles) > 0.0, (p, ziel)
+                # weiter als die Toleranz des Starts versetzt (sonst prüfte der Lauf nichts)
+                assert math.hypot(ziel[0] - p[0], ziel[1] - p[1]) > 0.30
