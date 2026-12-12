@@ -425,6 +425,52 @@ def test_tor_lehnt_mit_spurgrund_ab(grund, spur_grund, tor_grund):
     assert w.befehle_der_anfrage()[-1][1] == 0.0
 
 
+def _gemeldete_zustaende(w, max_s=20.0):
+    """Eine Anfrage; je Schritt (Zustand im Stand, Zaehler des Tors)."""
+    anfrage = w.a.anfrage_beginnen(w.t, 0.40, 0.05)
+    assert anfrage is not None
+    folge = []
+    ende = w.t + max_s
+    while w.a.ergebnis(anfrage) is None and w.t < ende:
+        w.schritt()
+        folge.append((w.a.stand()['zustand'], w.tor['rueckfahrten'], w.a.zustand))
+    return w.a.ergebnis(anfrage), folge
+
+
+@pytest.mark.parametrize('grund', [fs.GRUND_SPUR_ZU_KURZ, fs.GRUND_KEINE_SPUR,
+                                   'stetigkeit'])
+def test_stand_nie_faehrt_zurueck_wenn_das_tor_ablehnt(grund):
+    """Befund der Gegenpruefung (Lauf fk_g1_kammer_gedreht): Der Knoten bot
+    dem Tor den Rueckwaertsbefehl an und meldete dabei schon faehrt_zurueck;
+    der mission_manager zeigte „setzt kurz zurueck (1. Mal)“, obwohl das Tor
+    ablehnte. Jetzt bleibt der Stand bis zur Freigabe auf prueft."""
+    w = Welt()
+    w.tor_erlaubt = None
+    w.tor_sperrgrund, w.tor_spur_grund = grund, ''
+    w.bereit()
+    ergebnis, folge = _gemeldete_zustaende(w)
+    assert ergebnis[0] == 'aborted'
+    assert any(intern == 'faehrt_zurueck' for _z, _n, intern in folge), \
+        'der Knoten hat das Tor gar nicht gefragt'
+    assert all(zustand != 'faehrt_zurueck' for zustand, _n, _i in folge)
+    assert {zustand for zustand, _n, _i in folge} <= {'prueft', 'fertig'}
+
+
+def test_stand_faehrt_zurueck_erst_nach_freigabe_des_tors():
+    w = Welt()
+    w.bereit()
+    ergebnis, folge = _gemeldete_zustaende(w)
+    assert ergebnis == ('succeeded', 'zurueckgesetzt')
+    gemeldet = [i for i, (zustand, _n, _i) in enumerate(folge)
+                if zustand == 'faehrt_zurueck']
+    assert gemeldet, 'die Rueckfahrt wurde nie gemeldet'
+    # vorher hat der Knoten das Tor schon gefragt (intern faehrt_zurueck)
+    assert folge[gemeldet[0] - 1][2] == 'faehrt_zurueck'
+    assert folge[gemeldet[0] - 1][0] == 'prueft'
+    # gemeldet erst, wenn der Zaehler des Tors gestiegen ist
+    assert all(n >= 1 for _z, n, _i in folge[gemeldet[0]:])
+
+
 def test_tor_gesperrt_mit_sperrgrund():
     w = Welt()
     w.tor_erlaubt = None
@@ -439,6 +485,10 @@ def test_tor_gesperrt_mit_sperrgrund():
     ('haltebereich_belegt', 'haltebereich_belegt', ''),
     ('lage', 'tor_gesperrt', 'lage'),
     ('not_aus', 'tor_gesperrt', 'not_aus'),
+    # seit der Gegenpruefung beendet das Tor selbst nach Frist und ohne
+    # Fortschritt; der Knoten meldet das als eigenes Kennwort
+    ('zeit', 'zeit', ''),
+    ('ohne_fortschritt', 'ohne_fortschritt', ''),
 ])
 def test_tor_beendet_die_rueckfahrt(grund, kennwort, tor_grund):
     w = Welt()

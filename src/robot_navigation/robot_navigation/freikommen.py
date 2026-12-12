@@ -33,11 +33,14 @@ Ablauf je Anfrage (``FreikommenAblauf``, ROS-frei, unten; Entwurf 4):
 2. ``faehrt_zurueck``: 20 Hz v = -0,049. Meldet das Fahrtor binnen 0,5 s
    keine Freigabe (``aktiv``), endet die Anfrage mit seinem Grund
    (``keine_spur``, ``spur_zu_alt``, ``spur_zu_kurz``, sonst
-   ``tor_gesperrt``). Ende der Fahrt: Ziel (zulaessig laut Tor, Vorschau,
-   Ziel der Aktion; minus zwei Anhaltewege) oder ``weg`` des Fahrtors
+   ``tor_gesperrt``). Bis zur Freigabe meldet der Stand weiter ``prueft``
+   (seit der Gegenpruefung; ``gemeldeter_zustand``). Ende der Fahrt: Ziel
+   (zulaessig laut Tor, Vorschau, Ziel der Aktion; minus zwei Anhaltewege)
+   oder ``weg`` des Fahrtors
    erreicht, oder nach mindestens 0,15 m der Drehring in drei Scans frei.
    Abbruch: Fahrtor beendet (``abweichung``, ``haltebereich_belegt``,
-   sonst ``tor_gesperrt``), kein Fortschritt unter 0,15 m
+   ``zeit``, ``ohne_fortschritt``, sonst ``tor_gesperrt``), kein
+   Fortschritt unter 0,15 m
    (``ohne_fortschritt``), Frist (``zeit``), alte Eingaenge
    (``eingang_alt``), Raumfahrt vorbei (``mission_beendet``),
    Abbruchwunsch (``abgebrochen``, CANCELED).
@@ -141,6 +144,11 @@ KENNWOERTER = (
 TOR_SPURGRUENDE = (freikommen_spur.GRUND_KEINE_SPUR,
                    freikommen_spur.GRUND_SPUR_ZU_ALT,
                    freikommen_spur.GRUND_SPUR_ZU_KURZ)
+# Gruende, mit denen das Fahrtor eine laufende Rueckfahrt beendet und die
+# der Knoten als eigenes Kennwort meldet (zeit und ohne_fortschritt setzt das
+# Tor seit der Gegenpruefung selbst durch; sonst tor_gesperrt)
+TOR_EIGENE_KENNWOERTER = ('abweichung', 'haltebereich_belegt', 'zeit',
+                          'ohne_fortschritt')
 
 # Vorgaben der Parameter (Entwurf 3.3, je hergeleitet)
 # Befohlenes Tempo rueckwaerts: base_hardware rundet auf ganze Motor-U/min,
@@ -555,7 +563,7 @@ class FreikommenAblauf:
             grund = tor['sperrgrund']
             if grund in ('weg', ''):
                 return self._anhalten_beginnen(now)
-            if grund in ('abweichung', 'haltebereich_belegt'):
+            if grund in TOR_EIGENE_KENNWOERTER:
                 return self._ende(now, grund, nullen=True)
             return self._ende(now, 'tor_gesperrt', nullen=True, tor_grund=grund)
         if gefahren >= self._ziel_m - 1e-9:
@@ -641,13 +649,27 @@ class FreikommenAblauf:
         return None
 
     # -- Stand ----------------------------------------------------------
+    def gemeldeter_zustand(self):
+        """Zustand im Stand: ``prueft``, bis das Fahrtor die Rueckfahrt
+        freigegeben hat (Zaehler des Tors gestiegen).
+
+        Intern sendet der Knoten schon ab ``faehrt_zurueck`` den
+        Rueckwaertsbefehl, denn nur so fragt er das Tor (bis 0,5 s). Gemeldet
+        wird „faehrt zurueck“ erst, wenn Amadeus wirklich darf; sonst zeigte
+        der mission_manager „setzt kurz zurueck“, obwohl das Tor ablehnt
+        (Gegenpruefung, Lauf fk_g1_kammer_gedreht).
+        """
+        if self.zustand == 'faehrt_zurueck' and not self._aktiv:
+            return 'prueft'
+        return self.zustand
+
     def stand(self):
         return {
             'schema': STAND_SCHEMA,
             'start': self.start,
             'fahrt': self.fahrt,
             'anfrage': self.anfrage,
-            'zustand': self.zustand,
+            'zustand': self.gemeldeter_zustand(),
             'kennwort': self.kennwort,
             'untergrund': self.untergrund,
             'rueckfahrten_fahrt': min(self.stellen.je_fahrt, FREIKOMMEN_MAX_JE_FAHRT),
