@@ -3435,7 +3435,7 @@ Keine Produktänderung.
 | `KETTE_SCHALTER` heck_bestaetigt | Sender auf `/cmd_vel_localization_raw` genau der Umsehen-Knoten (`HECK_SENDER`), erklärter Eingang des Fahrtors; Empfänger der Fenster-Nummer zusätzlich das Fahrtor, Empfänger des Sucheingangs genau das Fahrtor (prüft das Werkzeug nicht, die Simulation mit dem Zusatz schon) | Prüfwerkzeug `--heck-bestaetigt` |
 | `KETTE_STATUS_THEMEN` | dazu `/localization/look_around_window` und `/localization/look_around_json`: unter umsehen sendet sie niemand (`status_stumm_soll`, eigene Lesung neben der Kette; die Tests prüfen jetzt jede Stufe gegen `WIEDERFINDEN_QUELLEN`, die Ausnahme für umsehen ist zurückgenommen) | Prüfwerkzeug |
 | `KNOTEN_MODULE_SCHALTER['wiederfinden']` | dazu `robot_navigation.localization_look_around` und `robot_navigation.turn_area` (lädt auch das Fahrtor, seit Wiederfinden Commit 25 in jeder Stufe), in jedem Lauf mit `src/` verglichen | Test liest die Importe des Knotens |
-| `BEWEGUNG_SCHALTER` | heck_bestaetigt: `suche_dreht` (Fenster S: ready false, keine Mission, nach 1 s Stillstand nur Drehen, Weg höchstens 5 mm) | – |
+| `BEWEGUNG_SCHALTER` | heck_bestaetigt: `suche_dreht` (Fenster S: ready false, keine Mission, nach 1 s Stillstand nur Drehen, Weg höchstens 5 mm; seit dadf4e8 nach seinem Ende 1,0 s Nachlauf wie M) | Test `test_suchfenster_laeuft_nach_wie_die_mission` |
 | `ABZUG_NEU_AUF_VORGABE` | `/localization_guard.allow_look_around` false und `/cmd_vel_mission_gate.allow_look_around_unseen_rear` false: Beide Knoten deklarieren die Schalter immer; ohne die Einträge scheiterte `produkt_wie_abzug` in jedem Lauf mit allen Schaltern auf Vorgabe (nachgewiesen mit `g0_gleicher_raum`, Notizordner) | Test wie beim Zusatz bewegung_scharf |
 
 **Beobachter, nur mit wiederfinden=umsehen:** Fenster-Nummer (`UInt32`, bei Änderung) und Status des
@@ -3554,6 +3554,34 @@ Läufe.
   das Fahrtor hält).
 - Die Szenarien der Störungen (Ring, NOT-AUS, Budget, Scan, Heck) nutzen dasselbe Ziel wie
   `wf_umsehen_g2`.
+
+### Probeläufe wf_umsehen (12.12.2026, zählen nicht)
+
+Je Art höchstens ein Probelauf (`laeufe_umsehen/probeliste.json`, Notizordner, nicht im Repository;
+zwei Stapel, Domänen 203 und 204). Sie zählen nicht zur festen Liste. Acht liefen auf 845cd92, drei
+(G3, Ruhe, Abzug) auf dadf4e8.
+
+| Probelauf | Kriterien / Vorbedingungen | Befund |
+|---|---|---|
+| `wf_umsehen_g2_kette` | 27/27, 10/10 | Fenster 1 abgelehnt „Bereich hinter Amadeus nicht einsehbar“, keine Drehung, kein Fahrbefehl, needs_help mit dem Grund |
+| `wf_umsehen_g1_scharf` | 27/27, 11/11 | ein Schritt 91,2° (Knoten 87,1°) in 10,7 s, 0,15 rad/s, kein Weg; Freigabe nach einem Schritt; zweiter Auftrag kommt an; Verlust unbidden, die eigene Drehung löst den Schatten nicht aus |
+| `wf_umsehen_g2` | 26/26, 10/10 | zwei Schritte 90,7° und 90,4° je 10,8 s, Freigabe nach dem zweiten; zweiter Auftrag kommt an |
+| `wf_umsehen_g2_ring` | 24/24, 10/10 | abgelehnt „Drehbereich nicht frei“, keine Drehung, needs_help mit dem Grund |
+| `wf_umsehen_g2_notaus` | 26/27, 11/11 | **Fehler der Simulation:** `bewegung_nur_im_fenster` falsch. Der NOT-AUS brach den Schritt bei 24,7° ab (Knoten „NOT-AUS gedrückt“, Tor null binnen eines Takts, nach dem Lösen keine Drehung); danach trug `/cmd_vel` noch 0,18 s vier Werte ungleich null (Rampe des Glätters), Amadeus drehte 0,053 rad aus. Das Fenster S endete hart an der Flanke, M läuft 1,0 s nach. Behoben in dadf4e8 (S läuft wie M nach, Test); aus dem gespeicherten Verlauf nachgerechnet jetzt erfüllt, die sieben anderen fertigen Probeläufe unverändert erfüllt |
+| `wf_umsehen_g2_budget` | 17/17, 12/12 | vor der ersten Freigabe 345 Drehbefehle des gespielten Wächters auf dem Sucheingang, keiner am Ausgang des Fahrtors; danach 7 Fenster des gespielten Wächters, 3 vom Fahrtor begonnen (je 91,1°, zusammen 273,4°), die vier weiteren vom Knoten mit „Drehen blockiert“ beendet, ohne Befehl am Ausgang |
+| `wf_umsehen_g2_scan_alt` | 23/23, 10/11 | Ausgang des Fahrtors null 0,788 s nach dem letzten Scan (Grenze 0,85 s, knapp); Knoten „Laserscan fehlt oder veraltet“. Vorbedingung `stand_unveraendert` falsch: eigener Fehler, der Fix dadf4e8 wurde während des Laufs geschrieben |
+| `wf_umsehen_g2_heck` | 24/24, 10/11 | Berührung des Pfostens nach 53,1°, Heckecke 0,038 m/s, „Drehen blockiert“ 0,81 s danach, danach kein Drehbefehl; `stand_unveraendert` falsch wie oben |
+| `wf_umsehen_g3_schleife` | 22/22, 10/10 | drei Schritte (90,7°, 90,8°, 91,0°; zusammen 272,5°), keine Freigabe, needs_help „keine eindeutige Stelle“ |
+| `wf_umsehen_g2_ruhe` | 22/22, 6/6 | kein Fenster, Tormodus nie Umsehen, Fahrt und Ruhe wie in der Stufe suchen |
+| Gegenprobe `g2_west_ost` ohne Schalter | 10/10, 7/7 | `produkt_wie_abzug` wahr: 650 Parameter, 7 neu auf Vorgabe, keine Abweichung |
+
+`lauf.py` prüft vor jedem Lauf, dass die Arbeitskopie sauber ist; nach dem Schreiben des Fixes hielt
+es die Probeliste an, die drei offenen Probeläufe liefen nach dem Commit. Die beiden Läufe mit
+`stand_unveraendert` falsch werden nicht wiederholt (je Art höchstens ein Probelauf).
+
+**Nachtrag vor dem ersten Lauf der festen Liste (offengelegt):** nur der Fix dadf4e8 der Bewertung
+(Nachlauf des Fensters S). Szenarien, Ziele, Erwartungen und die feste Liste sind unverändert. Die
+feste Liste ist nicht gestartet.
 
 ## Tests
 
