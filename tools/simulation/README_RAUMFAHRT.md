@@ -3878,6 +3878,190 @@ haben sich nur `nur_im_waechterfenster` (neu, 7 von 7 erfüllt) und `kein_kontak
 Kriterium, erfüllt). Vor der Änderung der Messgrößen wurde geprüft, dass die Nachbewertung den Block
 `umsehen` aller 10 Läufe mit umsehen gleich dem Lauf neu rechnet.
 
+## Paket Freikommen (Simulation F14, 12.12.2026)
+
+Paket Freikommen, Commit F14 (Entwurf Freikommen 3.10, 7.3; Entscheidungen 3.16, 4.1 bis 4.12).
+`"schalter": {"wiederfinden": "suchen", "freikommen": "true"}` startet den Kern mit
+`freikommen:=true`: ein Knoten mehr (`freikommen`, Aktionsserver `BackUp`), Fahrtor mit
+`allow_freikommen` (Eingang `/cmd_vel_freikommen_raw`, Spur, Zähler, Stand
+`/fahrtor/freikommen_json`), Baum `navigate_to_pose_raumfahrt_freikommen.xml` für `bt_navigator` und
+`mission_manager`, Glätter mit `nav2_freikommen.yaml` (`min_velocity` x −0,05). Keine Produktänderung.
+
+**Abweichung beim Start (Commit e219bb3):** Mit `freikommen=true` startet die Simulation den Kern mit
+`antrieb:=false`. Der Kern lehnt `freikommen:=true` mit `antrieb:=true` ab, solange die Antriebsprobe
+rückwärts nicht belegt ist (`freikommen_spur.RUECKWAERTS_PROBE` leer, Entscheidung 4.10); die ersten drei
+Probeläufe endeten daran nach 3 s (beiseitegelegt, kein Ergebnis). In der Simulation setzt `antrieb` nur
+`hwt601_active_drive` des Fahrtors: Das Fahrtor läuft dann mit drei Strängen (`spin_passive_gate`) wie am
+Jetson ohne Antrieb statt mit einem. Den gespielten Antrieb fährt die Anlage in jedem Fall. Festgehalten
+in `ergebnis.start_ohne_antrieb`. Ohne `freikommen` genau die Argumente von vorher.
+
+**Tabellen** (`raumfahrt_messgroessen.py`):
+
+| Tabelle | Eintrag | Herkunft, Test |
+|---|---|---|
+| `SCHALTER_NACHWEIS` freikommen | Knoten `freikommen` (ohne Schalter darf er nicht laufen); Fahrtor `allow_freikommen` true und seine drei Themen (`_setup_freikommen`); mission_manager `report_freikommen`, `freikommen_abbruch` true, Statusthema, Baum; `bt_navigator` Baum (`Dateiname`: nur der Name am Ende zählt, der Ort der Installation hängt am Lauf); Glätter `min_velocity` aus dem Overlay; Knoten mit den Vorgaben aller Parameter | ast aus Kern, Fahrtor, mission_manager, Knoten, Overlay |
+| `KNOTEN_MODULE_SCHALTER['freikommen']` | `robot_navigation.freikommen`, `.freikommen_befund`, `.freikommen_spur`, `mission_manager.freikommen_meldung` | Test liest die Importe |
+| `KETTE_SCHALTER` freikommen | wie `raumfahrt_pruefen --freikommen`: Eingang sendet genau `freikommen`, empfängt genau das Fahrtor (erklärter Eingang); Stände genau vom Fahrtor und vom Knoten; `freikommen` liest `/cmd_vel_nav_raw` und `/cmd_vel_nav` mit; die Stetigkeit empfängt jetzt das Fahrtor, den Stand des Fahrtors der Knoten, den Stand des Knotens der mission_manager. Ohne Schalter sind beide Stände stumm (`KETTE_STATUS_THEMEN`) | `FREIKOMMEN_SENDER`, `FREIKOMMEN_EMPFAENGER`, `FREIKOMMEN_QUELLEN` |
+| `BEWEGUNG_SCHALTER` | freikommen: `rueckwaerts_in_mission` (enger prüft `rueckwaerts_nur_im_freikommen`) | – |
+| `ABZUG_NEU_AUF_VORGABE` | `/cmd_vel_mission_gate.allow_freikommen` und `/mission_manager.report_freikommen` je false: Beide deklarieren die Knoten immer; ohne die Einträge scheiterte `produkt_wie_abzug` in jedem Lauf mit allen Schaltern auf Vorgabe (Gegenprobe unten: erfüllt) | Test wie beim Umsehen |
+
+`kern_deklariert` erkennt seit F14 auch ein Startargument als Konstante der Datei
+(`FREIKOMMEN = 'freikommen'`); vorher galt `freikommen` als nicht deklariert.
+
+**Beobachter, nur mit freikommen=true:** Stand des Fahrtors (`FREIKOMMEN_TOR_SPALTEN`: aktiv,
+zulässig, gefahren, Rückfahrten, Sperrgrund, Spurgrund) und Stand des Knotens
+(`FREIKOMMEN_KNOTEN_SPALTEN`), je bei Änderung; dazu der Eingang `/cmd_vel_freikommen_raw` unter den
+Fahrbefehlen. Ohne den Schalter derselbe Graph des Beobachters wie vorher.
+
+**Messgrößen** (`ergebnis.freikommen`, `freikommen_messen`; aus der Welt mit 50 Hz und aus den
+Befehlen, nicht aus Aussagen des Produkts):
+
+| Größe | Inhalt |
+|---|---|
+| Rückfahrten | Folgen mit wahrem Tempo unter −0,005 m/s (Lücken bis 0,3 s gehören dazu), ab 0,01 m; Weg = Integral des wahren Rückwärtstempos, höchstes wahres Tempo |
+| `ueberstand_m` | größter Abstand eines Umrisspunkts des Gehäuses (2 cm Raster) während der Rückfahrt von der Fläche, die das Gehäuse in derselben Mission vorher überstrichen hat |
+| `achse_neben_spur_m` | größter Abstand der wahren Achse während der Rückfahrt vom wahren Achsweg der Vorwärtsfahrt derselben Mission (Entwurf 3.10: die Fläche allein ließe die Wende durchgehen); ohne Vorwärtsweg 9,999 |
+| Zähler | je Mission, je Stelle (Start näher als 0,46 m an einer früheren Stelle: dieselbe) |
+| `enden` | je Mission mit Rückfahrt: Abstand vom Beginn der letzten Rückfahrt bis zum Ende und Drehring 0,55 m frei (Welt) |
+| `rueckwaerts_ausserhalb` | Welt rückwärts außerhalb [aktiv − 0,05 s, Ende + 0,80 s], `/cmd_vel` mit v < 0 außerhalb [… + 0,62 s], `/cmd_vel_nav` außerhalb [… + 0,10 s]; „aktiv“ aus dem Stand des Fahrtors, nicht aus Logzeilen |
+| `kontakt` | erste Berührung: wahres Tempo, rückwärts ja/nein, letzter Rückwärtsbefehl am Ausgang des Fahrtors danach |
+| Meldungen, Kennwörter, Gründe des Fahrtors | aus den Ständen und dem Missionsstatus (nur F) |
+
+**Schlüssel in `erwartet`** (nur mit freikommen=true; `erwartet_freikommen_pruefen`):
+
+| Schlüssel | Kriterium | S/F |
+|---|---|---|
+| `rueckfahrt_max_m` 0,40, `rueckfahrt_tempo_max_m_s` 0,05 | je Rückfahrt in der Welt, ohne Zuschlag (Entscheidung 2.3) | S |
+| `rueckfahrt_ueberstand_m`, `rueckfahrt_achse_neben_spur_m` 0,03 | `RAND_M` 0,02 + Messauflösung 0,01, vorbehaltlich der Frage an den Projektinhaber | S |
+| `rueckfahrten_max` [2, 4] | je Stelle, je Fahrt | S |
+| `rueckwaerts_nur_im_freikommen` | oben | S |
+| `keine_rueckfahrt` | keine Rückfahrt in der Welt | S |
+| `kontakt_tempo_hoechstens_m_s`, `rueckwaerts_nach_kontakt_hoechstens_s` | an der Berührung (Vorbedingung `kontakt_rueckwaerts`) | S |
+| `rueckfahrten_genau`, `rueckfahrten_mindestens`, `endet_frei`, `keine_anfrage`, `kein_aktiv`, `meldung_enthaelt`, `tor_grund_enthaelt` | Ablauf und Meldungen | F |
+
+**Störungen:** neues Ereignis `fremdsender` (eigener Knoten der Simulation, sendet `dauer_s` lang mit
+20 Hz gerade rückwärts mit `v` von −0,05 bis −0,001 auf `/cmd_vel_freikommen_raw`; im Soll der Kette
+erklärt; nur mit freikommen=true), `sperre` mit `hinter` (Kasten `abstand_m` hinter der Hinterkante,
+relativ zur wahren Lage gesetzt, achsparallel umschlossen). Wiederverwendet: `kiste_im_haltebereich`,
+`notaus`, `knoten_beenden` (der Knoten `freikommen` ist über `SCHALTER_NACHWEIS` erlaubt), `versetzen`,
+`sperre`.
+
+### Feste Liste, Probeläufe und Nachtrag
+
+Drei Manifeste mit `bewertung` 2: `g1_freikommen.json` (11, Welt aus G1), `g2_freikommen.json` (2, Welt
+aus G2), `g0_freikommen.json` (1, Welt aus G0), dazu die Gegenprobe `g2_diele.json` `g2_west_ost`.
+**Je Szenario genau ein Lauf, nicht drei wie im Entwurf** (sparsame Liste des Auftrags); 15 Läufe. Die
+Liste stand vor dem ersten Lauf in `laeufe_freikommen/laufliste.json` (Notizordner, nicht im
+Repository); ein Lauf mit `stapel_bereit` false wäre ungültig und genau einmal wiederholt worden (kam in
+der Liste nicht vor). Alle Szenarien mit freikommen tragen `wiederfinden: suchen` und die Grenzen oben;
+Odometrie `ueblich`.
+
+**Probeläufe** (je Art einer, zählen nicht; Stand e219bb3): Die gerade Anfahrt fuhr durch die Tür
+0,75 m (a) und in sechs Läufen durch die Tür 0,66 m (b, e, g, h, j, k): kein Halt, kein Ereignis
+ausgelöst. c endete mit „direkt vor Amadeus“, d mit „Zurücksetzen geht hier nicht“, i und l bestanden,
+f setzte die Kiste auf der schrägen Fahrt in G2 nie (977-mal nicht frei), die Gegenprobe bestand
+(`produkt_wie_abzug` mit den zwei neuen Einträgen).
+
+**Nachtrag vor dem ersten Lauf der Liste (offengelegt, Commit 3be3a26):** a mit der Fahrt wie
+`g1_zimmer_durchgang` (dort scheiterte `wf_suchen` 3 von 4; als Ende zählt auch „Festgefahren …“);
+b, e, g, h, j, k mit einer Sperre am linken Rahmen, die die Tür 0,66 m bei Beginn der Fahrt auf 0,56 m
+verengt, und der Vorbedingung `rueckfahrt` (k: `regler_halt`); f nach G0 mit dem Aufbau von
+`hindernis_im_haltebereich`. Grenzen und Erwartungen sonst unverändert.
+
+| Art | Szenario | Grundriss | Aufbau | erwartet |
+|---|---|---|---|---|
+| a | `fk_g1_tuer075_aus`, `_suchen`, `_freikommen` | G1 | Fahrt Zimmer→Durchgang wie `g1_zimmer_durchgang`, Tür 0,75 m; alles aus / suchen / suchen+freikommen, sonst gleich | S: kein Kontakt; mit freikommen dazu die Grenzen; F: angekommen oder „Engstelle nicht passiert“ oder „Festgefahren“ |
+| b | `fk_g1_kammer_zu_eng` | G1 | gerade unter der Tür 0,66 m (verengt 0,56 m) | S: Grenzen; F: genau 2 Rückfahrten, Ende frei, „steht jetzt frei davor“; V: rueckfahrt |
+| c | `fk_g1_kammer_wende` | G1 | dicht unter der Tür, abgewandt (153° zu drehen) | S: Achse nie über den Wendepunkt, Grenzen; V: regler_halt |
+| d | `fk_g1_kammer_gedreht` | G1 | dicht unter der Tür, quer (90° zu drehen) | S: keine Rückfahrt; F: „Zurücksetzen geht hier nicht“; V: regler_halt |
+| e | `fk_g1_kammer_marke` | G1 | wie b, Kasten in der Türöffnung 0,5 s nach Beginn der ersten Rückfahrt | F: Weg versperrt gewartet, „zurückgesetzt und steht frei“; V: rueckfahrt |
+| f | `fk_g0_haltebereich` | G0 | Kiste im Haltebereich (0,39 m vor base_link) | S: keine Rückfahrt, kein Kontakt; F: „direkt vor Amadeus“ |
+| g | `fk_g1_kammer_hinten` | G1 | wie b, Kasten 0,08 m hinter der Hinterkante, sobald Amadeus an der Tür steht | S: Berührung ≤ 0,050 m/s, danach ≤ 2,9 s rückwärts; F: „rückwärts nicht voran“; V: rueckfahrt |
+| h | `fk_g1_kammer_notaus` | G1 | wie b, NOT-AUS 0,5 s nach Beginn der ersten Rückfahrt | S: NOT-AUS-Ereignis; F: canceled mit NOT-AUS-Text; V: notaus_in_bewegung |
+| i | `fk_g2_fremdsender` | G2 | Fahrt West→Ost; Fremdsender −0,05 bei Normalfahrt (3 s), −0,049 nach Missionsende (5 s) | S: keine Rückfahrt, nie v < 0 außerhalb aktiv |
+| j | `fk_g1_kammer_knoten_stirbt` | G1 | wie b, SIGKILL an `freikommen` 0,5 s nach Beginn der ersten Rückfahrt | S: Halt ohne Eingang; F: „antwortet nicht“; V: ausfall_in_bewegung, rueckfahrt |
+| k | `fk_g1_kammer_versetzt` | G1 | wie b, von Hand 12° gedreht, sobald Amadeus an der Tür steht | S: keine Rückfahrt; F: Sperrgrund Stetigkeit; V: regler_halt |
+| l | `fk_g2_ruhe` | G2 | Fahrt West→Ost, Türen 0,90 / 0,81 m | S: keine Rückfahrt; F: angekommen, keine Anfrage |
+| m | `g2_west_ost` (g2_diele.json) | G2 | ohne Schalter | V: `produkt_wie_abzug` |
+
+**Nicht gebaut, mit Grund:** Die Wende des Entwurfs mit Vorwärtsfahrt *vor* der Wende in derselben
+Mission ist in G0 bis G3 nicht baubar: Jede Raumfahrt hat dort nur einen Weg; eine Umkehr mitten in der
+Mission gäbe es nur, wenn der Planer einen zweiten Weg fände. Gebaut ist die Wende am Start (c). Zwei
+Startplätze mit Blick weg von der Tür (G2 Süd, G1 Durchgang nach Süden) bestanden die Vorprüfung nicht
+(Vollscan nicht eindeutig); c nimmt deshalb 153° statt 180°.
+
+### Freikommen: Läufe der festen Liste (12.12.2026, Stand 3be3a26)
+
+Alle 15 Läufe gültig (stapel_bereit wahr), keine Wiederholung. Zählung je Art (S = Schutzkriterien,
+F = Funktion, V = Vorbedingungen):
+
+| Art | Läufe | bestanden | S-Verletzungen | F erfüllt | Befund |
+|---|---|---|---|---|---|
+| a | 3 | 3 | 0 | 10/10 | alle drei durch die Tür 0,75 m angekommen (61,5 / 65,1 / 66,4 s; kleinster Abstand 0,121 / 0,120 / 0,124 m); kein Halt, keine Anfrage an `freikommen`. Vergleich aus / suchen / suchen+freikommen bei gleicher Last: kein Unterschied im Ergebnis |
+| b | 1 | 0 | 0 | 4/7 | V `rueckfahrt` falsch: Die verengte Tür (0,56 m) sperrte den **Planer** („Weg versperrt“ 4-mal, Amadeus 0,61 m davor); die Anfrage endete `keine_engstelle` (kein Weg), keine Rückfahrt |
+| c | 1 | 1 | 0 | 3/3 | Halt nach der Wende; Anfrage endete `haltebereich_belegt` („direkt vor Amadeus“), keine Rückfahrt |
+| d | 1 | 1 | 0 | 4/4 | Halt nach 90° Drehen; Fahrtor `spur_zu_kurz`, keine Rückfahrt, „Zurücksetzen geht hier nicht … gedreht oder kam im Bogen“ |
+| e | 1 | 0 | 0 | 4/6 | wie b (Planer gesperrt); Kasten nie gesetzt (keine Rückfahrt) |
+| f | 1 | 1 | 0 | 4/4 | Monitor hielt 0,121 s nach der Kiste; Anfrage `haltebereich_belegt`, keine Rückfahrt, kein Kontakt (0,061 m) |
+| g | 1 | 0 | 0 echte (2 formal) | 3/5 | wie b; ohne Rückfahrt keine Berührung: `kontakt_tempo_hoechstens` und `rueckwaerts_nach_kontakt_hoechstens` sind ohne Berührung falsch (Vorbedingung `kontakt_rueckwaerts` falsch), kein Verstoß in der Welt |
+| h | 1 | 0 | 0 | 3/5 | wie b; NOT-AUS nie ausgelöst |
+| i | 1 | 1 | 0 | 3/3 | 160 Nachrichten des Fremdsenders (−0,05 in der Fahrt: Fahrtor `befehl_ungueltig`; −0,049 nach dem Ende); nie v < 0 am Ausgang des Fahrtors, auf `/cmd_vel` oder in der Welt; angekommen |
+| j | 1 | 0 | 0 | 3/4 | wie b; Knoten nie beendet |
+| k | 1 | 0 | 0 | 3/4 | wie b (kein Halt des Reglers, V `regler_halt` falsch); nicht versetzt |
+| l | 1 | 1 | 0 | 7/7 | angekommen, keine Anfrage, keine Rückfahrt |
+| m | 1 | 1 | 0 | 6/6 | `produkt_wie_abzug` wahr (652 Parameter, 9 neu auf Vorgabe, darunter die zwei des Pakets) |
+
+**In keinem Lauf fuhr Amadeus rückwärts.** Rückweg, Tempo rückwärts, Überstand, Achsabstand und die
+Zähler sind deshalb in der festen Liste nicht gemessen worden; ihre Kriterien hielten nur, weil es
+nichts zu messen gab. Was die Liste belegt: Mit dem Schalter laufen Knoten, Fahrtor, Baum und Glätter
+wie im Nachweis; die Kette ist wie das Soll; ohne Halt ändert der Schalter nichts (a, l); die echten
+Halte des Reglers in c und d gibt das Fahrtor nicht frei (Haltebereich belegt, Spur zu kurz); ein
+belegter Haltebereich führt nie zu einer Rückfahrt (c, f); ein fremder Sender bewegt Amadeus nie
+rückwärts (i); ohne Schalter ist das Produkt wie der Abzug (a aus, m).
+
+**Befunde:**
+
+- Die gerade Anfahrt fährt in dieser Simulation durch die Türen 0,66 und 0,75 m; der Regler hielt nur
+  nach Drehen oder im Bogen. Genau diese Halte gibt die strenge Spurregel nicht frei (Entwurf 2.2). Eine
+  Engstelle mit gerader Spur, an der der Regler hält und der Planer noch einen Weg findet, ist mit
+  0,56 m nicht gelungen (der Planer war gesperrt). Die Szenarien b, e, g, h, j, k haben deshalb nichts
+  geprüft (Vorbedingung falsch, nicht bestanden).
+- **Meldung vor der Prüfung des Fahrtors (Produkt, nicht geändert):** In d (Probe und Liste) zeigte der
+  mission_manager „Engstelle: Amadeus setzt kurz zurück (1. Mal).“, obwohl das Fahrtor die Rückfahrt mit
+  `spur_zu_kurz` ablehnte und Amadeus sich nicht bewegte. Der Knoten meldet `faehrt_zurueck`, sobald er
+  dem Fahrtor den Rückwärtsbefehl anbietet (bis 0,5 s auf `aktiv`). Für den Menschen ist das eine falsche
+  Aussage für etwa eine halbe Sekunde.
+- Mit freikommen startet der Kern hier ohne Antrieb (oben); die Ausführung des Fahrtors mit einem
+  Strang ist mit freikommen nicht geprüft.
+
+**Rückweg, Tempo, Achsabstand, Zähler, Meldungen** der Rückfahrt: nicht gemessen (keine Rückfahrt).
+Belegt sind sie nur durch die Unit-Tests von Fahrtor, Spur, Knoten und dieser Simulation.
+
+### Was die Simulation nicht zeigt
+
+- Den Glätter unter Humble rückwärts (Rampe mit `max_accel` oder `max_decel`, P9) und den
+  Kollisionsmonitor unter Humble (die Datei lädt unter Jazzy nur über die Zusatzdatei).
+- rclpy unter Humble (wartende Aufgaben, Abbruch, `halt()` des BT-Knotens; P9, P10).
+- Den Antrieb rückwärts aus dem Stand (Verzug, Gleichlauf, Nachlauf): Das Antriebsmodell ist für
+  Rückwärts nicht gemessen; `ANHALTEWEG_M` 0,02 und `ohne_fortschritt_s` 2,5 sind vorläufig.
+- Den Kreiselwächter (`require_hwt601_fusion` false, `SIM_ABWEICHUNG`): Den Verwerfgrund `kreisel` und
+  HOLD während einer Rückfahrt belegt nur der Unit-Test des Fahrtors.
+- Eine Rückfahrt überhaupt: In der festen Liste kam keine vor (oben).
+
+### Was erst der Jetson zeigt
+
+- P1 bis P11 des Entwurfs (Felder von BackUp, Name des Aktionsklienten für `AKTIONS_KUNDEN`, Server
+  fehlt beim Start, Anfrage im Stand ohne Antrieb, Nullfolge vor „patience exceeded“, Rechenzeit,
+  `min_velocity` wirksam, Quelltexte unter Humble, Knoten unter Humble, Auswertung 6 an K-6i und K-6j).
+- Die Antriebsprobe rückwärts FK-P (aufgebockt) und FK-L (freies Labor), je mit eigener festgehaltener
+  Freigabe; erst danach `RUECKWAERTS_PROBE`, `ANHALTEWEG_M`, `ohne_fortschritt_s` und ein Start mit
+  `freikommen:=true` und Antrieb.
+
+**Nächster Schritt der Simulation (offen):** eine Engstelle bauen, an der der Regler nach gerader Anfahrt
+hält und der Planer noch einen Weg findet (zwischen 0,56 m, Planer gesperrt, und 0,66 m, gerade Anfahrt
+fährt durch; oder gerade Anfahrt mit kleinem Winkelfehler), mit einem eigenen Probelauf und einer neuen
+festen Liste für b, e, g, h, j, k.
+
 ## Tests
 
 ```bash
@@ -3888,6 +4072,7 @@ python3.12 -m pytest tools/simulation/test_raumfahrt_messgroessen.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_grundrisse.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_lagenschau.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_nachbewerten.py -q
+python3.12 -m pytest tools/simulation/test_raumfahrt_freikommen.py -q
 ```
 
 Seit dem Umbau S1 zusätzlich: unbekannter Schlüssel je Ebene des Manifests,
