@@ -1889,7 +1889,10 @@ def bewegungsfenster(missionen, bereit, notaus, erlaubt=(), verlauf=(), ab: floa
     M: Missionsstand öffnet das Fahrtor (tor_frei), verlängert um AUSLAUF_S; Rückwärts
     darin nur mit 'rueckwaerts_in_mission' in ``erlaubt``. S (nur mit 'suche_dreht'):
     ready false, NOT-AUS nicht gesetzt, keine Mission, ab STILL_VOR_SUCHE_S
-    durchgehendem Stillstand; darin nur Drehen.
+    durchgehendem Stillstand; darin nur Drehen. Endet S (NOT-AUS, ready true oder
+    Mission), läuft es wie M um AUSLAUF_S nach: Ein Drehschritt, den der NOT-AUS
+    abbricht, dreht über Rampe und Bremszeit noch aus (Probelauf
+    wf_umsehen_g2_notaus, 12.12.2026: 0,053 rad nach der Flanke).
     """
     aus = [{'art': 'M', 't0': a, 't1': b + AUSLAUF_S,
             'rueckwaerts': 'rueckwaerts_in_mission' in erlaubt}
@@ -1911,7 +1914,7 @@ def bewegungsfenster(missionen, bereit, notaus, erlaubt=(), verlauf=(), ab: floa
                     and not _in_fenster(t, laeuft))
         if not kandidat:
             if beginn is not None:
-                aus.append({'art': 'S', 't0': beginn, 't1': t, 'rueckwaerts': False})
+                aus.append({'art': 'S', 't0': beginn, 't1': t + AUSLAUF_S, 'rueckwaerts': False})
                 beginn, still_seit = None, (t if steht else None)
             continue
         if beginn is None and still_seit is not None and t - still_seit >= STILL_VOR_SUCHE_S - 1e-9:

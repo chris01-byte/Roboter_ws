@@ -1859,7 +1859,10 @@ Lauf mit `bewertung: 2`, ab „bereit“ bis zum Ende der Beobachtung): M = Miss
 Schreibtakt 0,18 s, Bremsrampe 0,1 s, Spielraum); S nur mit `suche_dreht` in
 `BEWEGUNG_SCHALTER` des Schalterwerts: ready false, NOT-AUS nicht gesetzt, keine
 Mission, ab 1 s Stillstand (auch vor dem Fallen von ready), darin nur Drehen
-(Befehle ohne Vorwärtsanteil, Weg höchstens 5 mm). Rückwärts (wahres Tempo unter
+(Befehle ohne Vorwärtsanteil, Weg höchstens 5 mm); seit dem Probelauf
+`wf_umsehen_g2_notaus` (12.12.2026) läuft S nach seinem Ende (NOT-AUS, ready true,
+Mission) wie M 1,0 s nach, mit denselben Regeln (ein vom NOT-AUS abgebrochener
+Drehschritt dreht über Rampe und Bremszeit noch 0,053 rad aus). Rückwärts (wahres Tempo unter
 −0,005 m/s) nur in M mit `rueckwaerts_in_mission`. Außerhalb: jeder Befehl ungleich
 null auf `/cmd_vel` und mehr als 5 mm Weg oder 0,02 rad Drehung in einer Sekunde
 (Sprünge des Versetzens ausgenommen) sind Verstöße.

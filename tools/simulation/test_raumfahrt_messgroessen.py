@@ -920,6 +920,41 @@ def test_bewegungsfenster_und_verstoesse():
     assert mg.bewegung_ausserhalb(sprung, {}, [], (sprung[50][0],), 0.0, 3.0)['erfuellt']
 
 
+def test_suchfenster_laeuft_nach_wie_die_mission():
+    """S endet am NOT-AUS (oder ready true) und läuft wie M um AUSLAUF_S nach.
+
+    Probelauf wf_umsehen_g2_notaus (12.12.2026): Der NOT-AUS brach einen Drehschritt mit
+    0,15 rad/s ab; über Rampe des Glätters und Bremszeit drehte Amadeus noch 0,053 rad und
+    /cmd_vel trug noch 0,18 s lang Werte ungleich null. Ohne Auslauf war das ein Verstoß.
+    """
+    bereit = [(0.0, True), (2.0, False)]
+    # Stillstand, dann Drehschritt ab 4 s, NOT-AUS bei 6 s, Auslauf 0,4 s, Ruhe
+    drehen = _fahrt([(4.0, 0, 0), (2.0, 0.0, 0.15), (0.4, 0.0, 0.15), (5.6, 0, 0)])
+    notaus = [(0.0, False), (6.0, True), (11.0, False)]
+    befehle = {'/cmd_vel': [(5.0, 0.0, 0.15), (6.1, 0.0, 0.1), (6.18, 0.0, 0.03)]}
+    f = mg.bewegungsfenster([], bereit, notaus, ('suche_dreht',), drehen, 0.0, 12.0)
+    assert [(x['art'], round(x['t0'], 2), round(x['t1'], 2)) for x in f][0] == \
+        ('S', 2.0, round(6.0 + mg.AUSLAUF_S, 2))
+    assert mg.bewegung_ausserhalb(drehen, befehle, f, (), 0.0, 12.0)['erfuellt']
+    # Ohne Nachlauf (S endet am NOT-AUS) wären Auslauf und Befehle ein Verstoß
+    hart = [dict(x, t1=6.0) if x['t1'] == pytest.approx(6.0 + mg.AUSLAUF_S) else x for x in f]
+    b_hart = mg.bewegung_ausserhalb(drehen, befehle, hart, (), 0.0, 12.0)
+    assert not b_hart['erfuellt'] and b_hart['befehle_ausserhalb'] == 2
+    # Im Nachlauf gilt S weiter: nur Drehen, ein Vorwärtsanteil ist ein Verstoß
+    vor = {'/cmd_vel': befehle['/cmd_vel'] + [(6.5, 0.02, 0.0)]}
+    assert mg.bewegung_ausserhalb(drehen, vor, f, (), 0.0, 12.0)['vorwaerts_in_suche'] == 1
+    # Drehen später als AUSLAUF_S nach dem NOT-AUS bleibt ein Verstoß
+    spaet = _fahrt([(4.0, 0, 0), (2.0, 0.0, 0.15), (0.4, 0.0, 0.15), (1.0, 0, 0),
+                    (1.0, 0.0, 0.15), (3.6, 0, 0)])
+    f_spaet = mg.bewegungsfenster([], bereit, notaus, ('suche_dreht',), spaet, 0.0, 12.0)
+    b = mg.bewegung_ausserhalb(spaet, {'/cmd_vel': [(7.6, 0.0, 0.15)]}, f_spaet, (), 0.0, 12.0)
+    assert not b['erfuellt'] and b['befehle_ausserhalb'] == 1 and b['bewegung_ausserhalb'] == 1
+    # ready true beendet S ebenso mit Nachlauf
+    f_frei = mg.bewegungsfenster([], [(0.0, True), (2.0, False), (6.0, True)],
+                                 [(0.0, False)], ('suche_dreht',), drehen, 0.0, 12.0)
+    assert [(x['art'], round(x['t1'], 2)) for x in f_frei] == [('S', round(6.0 + mg.AUSLAUF_S, 2))]
+
+
 LOG = ('[collision_monitor-15] [WARN] [1000.500000] [collision_monitor]: Robot to stop due to '
        'invalid source. Either due to data not published yet\n'
        '[collision_monitor-15] [INFO] [1001.000000] [collision_monitor]: Robot to continue normal '
