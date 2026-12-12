@@ -656,7 +656,11 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   `suchen` sucht er nach 1,0 s Stillstand neu, mit `pruefen` bleibt das
   Fahrtor bis zum Neustart zu. Gerades Schieben ohne Drehung bemerkt er
   nicht (beim Anheben und Schieben über die Stützräder zeigt die Odometrie
-  0 m Weg, K-6k); das bleibt Aufgabe der Lageprüfung. Das Skript gibt
+  0 m Weg, K-6k); das bleibt Aufgabe der Lageprüfung. Der Zusatz entzieht
+  nur nach einer Freigabe aus dem letzten Suchauftrag: Vor der ersten
+  Freigabe nach dem Start (Erststart) wertet weder er noch der Ablauf der
+  Stufe `suchen` eine Bewegung von Hand, dort bleibt nur die Lageprüfung.
+  Deshalb gilt weiter: bei laufendem Start nicht versetzen. Das Skript gibt
   `--bewegung-scharf` an `raumfahrt_pruefen.py --vor-start` weiter und nennt
   es in der Zeile zum Zustand; das Werkzeug prüft dann
   `unbidden_motion_loss` des Wächters (true) und `affects_release` in seinem

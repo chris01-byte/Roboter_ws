@@ -802,6 +802,13 @@ def test_koepfe_erklaeren_den_schalter():
                  'unbidden_motion_loss', 'WIEDERFINDEN_ZUSAETZE_GEBAUT', 'STAND_ZUSAETZE',
                  'Gerades Schieben ohne Drehung', 'pruefen oder suchen'):
         assert ' '.join(satz.split()) in ' '.join(kern.split()), satz
+    # Gegenprüfung bau/scharf (Befund 5): beim Erststart wertet nichts eine Bewegung von
+    # Hand. Sätze über mehrere Kommentarzeilen: ohne die Zeichen # verglichen
+    fliesstext = ' '.join(w for w in kern.split() if w != '#')
+    for satz in ('Vor der ersten Freigabe nach dem Start (Erststart) wertet weder er noch der '
+                 'Ablauf der Stufe suchen eine Bewegung von Hand',
+                 'bei laufendem Start nicht versetzen'):
+        assert satz in fliesstext, satz
     raumfahrt = RAUMFAHRT.read_text(encoding='utf-8').split('import importlib.util')[0]
     for satz in ('wiederfinden (Vorgabe aus)', '[--wiederfinden STUFE]', 'noch nicht gebaut',
                  'rosbridge,\n#      wiederfinden, wiederfinden_bewegung_scharf).',

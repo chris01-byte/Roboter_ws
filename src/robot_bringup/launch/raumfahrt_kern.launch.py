@@ -124,7 +124,11 @@
 #  bleibt das Fahrtor bis zum Neustart zu. Gerades Schieben ohne Drehung
 #  bemerkt der Zusatz nicht (die Odometrie zeigt beim Anheben und Schieben
 #  ueber die Stuetzraeder 0 m Weg, K-6k); das bleibt Aufgabe der
-#  Lagepruefung. Mit false (Vorgabe) oder ohne das Argument: dieselben
+#  Lagepruefung. Der Zusatz entzieht nur nach einer Freigabe aus dem
+#  letzten Suchauftrag. Vor der ersten Freigabe nach dem Start (Erststart)
+#  wertet weder er noch der Ablauf der Stufe suchen eine Bewegung von Hand;
+#  dort bleibt nur die Lagepruefung: bei laufendem Start nicht versetzen.
+#  Mit false (Vorgabe) oder ohne das Argument: dieselben
 #  Knoten und Parameter wie ohne den Zusatz. Der Start prueft dann auch den
 #  Stand von Waechter, Lokalisierungsvertrag und Missionsregeln
 #  (STAND_ZUSAETZE).
