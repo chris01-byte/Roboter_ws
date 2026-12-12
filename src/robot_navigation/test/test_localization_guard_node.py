@@ -34,6 +34,17 @@ Nachlauf unter unbidden_quiet_s loesen nie aus; ohne frischen Ausgang des
 Fahrtors zaehlt jede Bewegung. Ohne den Zusatz bleiben Status und Verhalten
 wie vorher. Gerades Schieben ohne Drehung sieht die Odometrie nicht (K-6k).
 
+Commit 27 (W4c): Mit allow_look_around:=true (verlangt auto_relocalization)
+oeffnet der Waechter zwischen zwei Suchauftraegen Umsehen-Fenster: Nummer auf
+/localization/look_around_window (UInt32, je Takt, 0 = keins), nur in Phase
+looking_around, nie vor der ersten Freigabe, nur bei frischem Status des
+Umsehen-Knotens (/localization/look_around_json). declined oder aborted
+sperren weiteres Umsehen in diesem Verlust; hoechstens 3 Schritte und 4
+gescheiterte Auftraege je Verlust. Die eigene Drehung (Ausgang des Fahrtors
+ungleich null) loest weder den Schatten noch bewegung_scharf aus. Der
+Waechter sendet nie Fahrbefehle; ohne Schalter Status, Parameter und Themen
+wie vorher.
+
 Echte Knoten nur lokal und in einer eigenen Testdomaene; sie werden nicht
 gedreht (kein spin). Zeit und ROS-Uhr sind gespielt, TF liegt im Puffer des
 Knotens. Alle Daten sind erfunden.
@@ -90,6 +101,7 @@ NEUE_PARAMETER = {
     'unbidden_motion_watch': {'typ': 'BOOL', 'wert': False, 'read_only': False},
     'auto_relocalization': {'typ': 'BOOL', 'wert': False, 'read_only': False},
     'unbidden_motion_loss': {'typ': 'BOOL', 'wert': False, 'read_only': False},
+    'allow_look_around': {'typ': 'BOOL', 'wert': False, 'read_only': False},
 }
 SCHATTEN_PARAMETER = {
     'unbidden_motion_watch': {'typ': 'BOOL', 'wert': True, 'read_only': False},
@@ -393,7 +405,8 @@ def test_ohne_schalter_wie_heute_nur_der_schalter_neu():
         assert not hasattr(node, '_pose_check_hold')
     assert R.NEUE_SCHALTER_AUS['localization_guard'] == {
         'continuous_pose_check': False, 'unbidden_motion_watch': False,
-        'auto_relocalization': False, 'unbidden_motion_loss': False}
+        'auto_relocalization': False, 'unbidden_motion_loss': False,
+        'allow_look_around': False}
     assert R.schnittstelle_vergleichen(
         ist, referenz_waechter(), R.NEUE_SCHALTER_AUS['localization_guard']) == []
     themen = {entry['thema'] for entry in ist['empfaenger'] + ist['sender']}
@@ -429,8 +442,10 @@ def test_mit_schalter_genau_die_neuen_themen_und_parameter():
 def test_waechter_sendet_nie_fahrbefehle_und_ruft_keinen_dienst(parameter):
     quelle = QUELLE.read_text(encoding='utf-8')
     # Twist nur zum Lesen des Fahrtor-Ausgangs (Schatten), nie als Sender.
+    # UInt32: Nummer des Umsehen-Fensters (nur mit allow_look_around,
+    # Commit 27), kein Fahrbefehl.
     assert re.findall(r'create_publisher\(\s*(\w+)', quelle) == [
-        'Bool', 'String', 'String']
+        'Bool', 'String', 'UInt32', 'String']
     assert '/reinitialize_global_localization' not in quelle
     # Einziger Dienstnutzer: die lokale Kostenkarte leeren, nur mit Stufe
     # suchen (Commit 17); in Stufe pruefen kein Dienst.
@@ -2487,3 +2502,432 @@ def test_scharf_schieben_zwischen_zwei_takten_wartet_die_stillstandszeit_ab():
         _bis_auftrag(lauf, probe='confirmed')
         assert guard._global_generation == generation + 1
         assert lauf.zeit.now - bewegt >= policy.STANDSTILL_TIME_S
+
+
+# ---------------------------------------------------------------------------
+# Commit 27 (W4c): Umsehen-Fenster (allow_look_around)
+# ---------------------------------------------------------------------------
+UMSEHEN = SUCHEN + ('allow_look_around:=true',)
+UMSEHEN_SCHARF = SCHARF + ('allow_look_around:=true',)
+UMSEHEN_PARAMETER = {
+    'allow_look_around': {'typ': 'BOOL', 'wert': True, 'read_only': False},
+    'look_around_steps_per_loss': {
+        'typ': 'INTEGER', 'wert': 3, 'read_only': False},
+    'look_around_timeout_s': {'typ': 'DOUBLE', 'wert': 30.0, 'read_only': False},
+    'look_around_status_timeout_s': {
+        'typ': 'DOUBLE', 'wert': 2.0, 'read_only': False},
+    'look_around_window_topic': {
+        'typ': 'STRING', 'wert': '/localization/look_around_window',
+        'read_only': False},
+    'look_around_status_topic': {
+        'typ': 'STRING', 'wert': '/localization/look_around_json',
+        'read_only': False},
+}
+FENSTER_QOS = {'depth': 10, 'durability': 'VOLATILE', 'history': 'KEEP_LAST',
+               'reliability': 'RELIABLE'}
+
+
+def _knoten(lauf, **status):
+    """Status des Umsehen-Knotens, den die naechsten Schritte senden."""
+    lauf.knoten = {
+        'schema_version': 1, 'ok': True, 'available': True, 'state': 'idle',
+        'window': 0, 'turned_deg': 0.0, 'ring_points': 0, 'result': None,
+        'reason': '', 'estop_latched': False, 'time': 0.0, **status}
+
+
+def _umsehen(lauf):
+    """Fenster-Nummern mitschreiben; jeder Schritt sendet den Knotenstatus."""
+    fenster = []
+    lauf.guard._look_around_window_publisher = SimpleNamespace(
+        publish=lambda message: fenster.append(int(message.data)))
+    original = lauf.eingaben
+
+    def eingaben(**kwargs):
+        original(**kwargs)
+        if lauf.knoten is not None:
+            lauf.guard._on_look_around_status(
+                lauf.String(data=json.dumps(lauf.knoten)))
+
+    lauf.eingaben = eingaben
+    _knoten(lauf)
+    return fenster
+
+
+def _bis_fenster(lauf):
+    """Verlust, erster Auftrag erschoepft, Pause: das erste Fenster oeffnet."""
+    _bereit_gehalten(lauf)
+    _verlieren(lauf)
+    status = lauf.takt()
+    assert status['phase'] == 'searching'
+    lauf.schritt(vollscan=False)
+    lauf.erschoepft()
+    status = lauf.schritt(vollscan=False)
+    assert status['phase'] == 'pausing'
+    assert status['relocalization']['orders_max'] == 4
+    return lauf.bis(lambda s: s['phase'] == 'looking_around', vollscan=False)
+
+
+def _naechster_auftrag_erschoepft(lauf):
+    """Nach dem Umsehen: Suchauftrag nach Stillstand, ohne Treffer."""
+    _bis_auftrag(lauf, vollscan=False)
+    lauf.schritt(vollscan=False)
+    lauf.erschoepft()
+    return lauf.schritt(vollscan=False)
+
+
+def test_umsehen_genau_die_neuen_parameter_ein_sender_ein_empfaenger():
+    with R.EchterKnoten('localization_guard', SUCHEN) as node:
+        suchen = R.knoten_schnittstelle(node)
+        assert node._allow_look_around is False
+        assert not hasattr(node, '_look_around_window_publisher')
+    with R.EchterKnoten('localization_guard',
+                        SUCHEN + ('allow_look_around:=false',)) as node:
+        assert R.knoten_schnittstelle(node) == suchen
+    with R.EchterKnoten('localization_guard', UMSEHEN) as node:
+        ist = R.knoten_schnittstelle(node)
+        assert node._relocalization.look_around_steps == 3
+        assert node._relocalization.look_around_timeout_s == 30.0
+    soll = referenz_waechter()
+    assert ist['parameter'] == {
+        **soll['parameter'], **NEUE_PARAMETER, **SCHATTEN_PARAMETER,
+        **SUCHEN_PARAMETER, **UMSEHEN_PARAMETER}
+    neu_sender = [e for e in ist['sender'] if e not in suchen['sender']]
+    neu_empfaenger = [e for e in ist['empfaenger'] if e not in suchen['empfaenger']]
+    assert neu_sender == [{'thema': '/localization/look_around_window',
+                           'typ': 'std_msgs/UInt32', 'qos': FENSTER_QOS}]
+    assert neu_empfaenger == [{'thema': '/localization/look_around_json',
+                               'typ': 'std_msgs/String', 'qos': FENSTER_QOS}]
+    assert all(e in ist['sender'] for e in suchen['sender'])
+    assert all(e in ist['empfaenger'] for e in suchen['empfaenger'])
+    # Nie ein Fahrbefehl, kein weiterer Dienst.
+    assert not any('cmd_vel' in e['thema'] for e in ist['sender'])
+    assert {e['typ'] for e in ist['sender']} == {
+        'std_msgs/Bool', 'std_msgs/String', 'std_msgs/UInt32'}
+    assert ist['dienste'] == [] and ist['kunden'] == [KOSTENKARTE_KUNDE]
+    assert ist['timer_s'] == suchen['timer_s']
+
+
+@pytest.mark.parametrize('parameter', [
+    SCHATTEN + ('allow_look_around:=true',),        # ohne Stufe suchen
+    ('allow_look_around:=true',),
+    SUCHEN + ("allow_look_around:='true'",),
+    UMSEHEN + ('look_around_steps_per_loss:=0',),
+    UMSEHEN + ('look_around_timeout_s:=0.0',),
+    UMSEHEN + ('look_around_status_timeout_s:=-1.0',),
+    UMSEHEN + ("look_around_window_topic:=' '",),
+    UMSEHEN + ("look_around_status_topic:=' '",),
+])
+def test_umsehen_ungueltig_startet_den_waechter_nicht(parameter):
+    with pytest.raises(Exception):
+        with R.EchterKnoten('localization_guard', parameter):
+            pass
+
+
+@pytest.mark.parametrize('parameter', [
+    SCHATTEN + ('allow_look_around:=true',),
+    SCHALTER + ('allow_look_around:=true',),
+    ('allow_look_around:=true',),
+])
+def test_umsehen_verlangt_stufe_suchen_mit_klarem_grund(parameter):
+    with pytest.raises(ValueError, match=(
+            'allow_look_around verlangt auto_relocalization true')):
+        with R.EchterKnoten('localization_guard', parameter):
+            pass
+
+
+def test_vorgaben_des_umsehens_wie_das_budget_des_fahrtors():
+    tor = (PAKET / 'robot_navigation' / 'cmd_vel_mission_gate.py').read_text(
+        encoding='utf-8')
+    fenster = re.search(r"'look_around_max_windows', (\d+)\)", tor)
+    dauer = re.search(r"'look_around_max_duration_s', ([0-9.]+)\)", tor)
+    thema = re.search(r"'look_around_window_topic', '([^']+)'\)", tor)
+    assert fenster and dauer and thema
+    werte = {name: e['wert'] for name, e in UMSEHEN_PARAMETER.items()}
+    # je Verlust so viele Schritte wie das Tor Fenster zulaesst
+    assert werte['look_around_steps_per_loss'] == int(fenster.group(1)) == (
+        policy.LOOK_AROUND_STEPS)
+    # Frist des Waechters laenger als das Budget des Fensters im Tor
+    assert werte['look_around_timeout_s'] == policy.LOOK_AROUND_TIMEOUT_S
+    assert werte['look_around_timeout_s'] > float(dauer.group(1))
+    assert werte['look_around_window_topic'] == thema.group(1)
+    # wie die uebrigen Statusfristen des Pakets
+    assert werte['look_around_status_timeout_s'] == POSE_CHECK_TIMEOUT_S
+
+
+def test_status_des_umsehen_knotens_lesen_fail_closed():
+    gut = {'schema_version': 1, 'available': True, 'state': 'turning',
+           'window': 3, 'result': None, 'reason': None,
+           'estop_latched': False}
+    status, fehler = module.decode_look_around_status(json.dumps(gut))
+    assert fehler is None
+    assert status == {'available': True, 'window': 3, 'result': None,
+                      'reason': '', 'state': 'turning', 'estop_latched': False}
+    for ergebnis in policy.LOOK_AROUND_RESULTS:
+        status, _ = module.decode_look_around_status(json.dumps(
+            dict(gut, result=ergebnis, reason=' Drehen blockiert ')))
+        assert status['result'] == ergebnis
+        assert status['reason'] == 'Drehen blockiert'
+    for kaputt in (
+            dict(gut, schema_version=2), dict(gut, schema_version=True),
+            {k: v for k, v in gut.items() if k != 'available'},
+            dict(gut, available='true'), dict(gut, window=-1),
+            dict(gut, window=True), dict(gut, window=1.0),
+            dict(gut, result='done'), dict(gut, reason=5),
+            dict(gut, state=1), dict(gut, estop_latched=None)):
+        assert module.decode_look_around_status(json.dumps(kaputt))[0] is None
+    for kaputt in ('', '[]', 'kein json', None, b'{}',
+                   json.dumps(dict(gut, reason='x' * 20000))):
+        assert module.decode_look_around_status(kaputt)[0] is None
+
+
+def test_ohne_umsehen_status_wie_stufe_suchen():
+    with waechter(SUCHEN) as lauf:
+        status = _bereit_gehalten(lauf)
+        assert 'look_around' not in status
+        assert status['relocalization']['look_around_steps'] is None
+
+
+def test_umsehen_ablauf_fenster_ergebnis_neue_suche_nie_fahrbefehle():
+    texte = _mission_texte()
+    with waechter(UMSEHEN) as lauf:
+        guard = lauf.guard
+        fenster = _umsehen(lauf)
+        status = _bis_fenster(lauf)
+        # vor dem Fenster nie eine Nummer
+        assert set(fenster[:-1]) == {0} and fenster[-1] == 1
+        assert status['ready'] is False and status['phase'] == 'looking_around'
+        assert status['look_around']['window'] == 1
+        assert status['look_around']['steps_used'] == 1
+        assert status['look_around']['steps_max'] == 3
+        assert status['look_around']['node']['fresh'] is True
+        rel = status['relocalization']
+        assert (rel['look_around_step'], rel['look_around_steps']) == (1, 3)
+        assert any(z.startswith(f'{module.LOOK_AROUND_WINDOW_LOG} 1 offen')
+                   for z in lauf.logzeilen())
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.localization_user_text(bericht, fresh=True) == (
+            'Amadeus sieht sich um: dreht auf der Stelle (Schritt 1 von 3).')
+        generation = guard._global_generation
+        # Der Knoten dreht (Ausgang des Fahrtors ungleich null): jeder Takt
+        # nennt dieselbe Nummer, kein Auftrag, keine Freigabe.
+        _knoten(lauf, state='turning', window=1)
+        lauf.tor_befehl = (0.0, 0.15)
+        for index in range(25):
+            lauf.odometrie(yaw=0.03 * (index + 1), w=0.15)
+            status = lauf.schritt(vollscan=False, probe='confirmed')
+            assert status['phase'] == 'looking_around' and not status['ready']
+        assert fenster[-25:] == [1] * 25
+        assert guard._global_generation == generation
+        assert guard._unbidden.triggers == 0
+        # Ergebnis: gedreht. Fenster zu, Stillstand, neuer Suchauftrag.
+        lauf.tor_befehl = (0.0, 0.0)
+        lauf.odometrie(w=0.0)
+        _knoten(lauf, window=1, result='turned', turned_deg=89.0)
+        status = lauf.schritt(vollscan=False)
+        assert status['phase'] == 'lost' and fenster[-1] == 0
+        assert any(z.startswith(f'{module.LOOK_AROUND_WINDOW_LOG} 1 geschlossen')
+                   for z in lauf.logzeilen())
+        status = _bis_auftrag(lauf, vollscan=False)
+        assert status['phase'] == 'searching'
+        assert set(fenster[fenster.index(0, len(fenster) - 10):]) == {0}
+        # Diesmal ein Treffer: Freigabe, kein Fenster mehr.
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert status['look_around']['window'] == 0 and fenster[-1] == 0
+        assert status['relocalization']['look_around_step'] == 0
+        assert guard._unbidden.triggers == 0
+        assert lauf.ready[-1] is True
+
+
+def test_umsehen_hoechstens_drei_fenster_und_vier_auftraege_je_verlust():
+    with waechter(UMSEHEN) as lauf:
+        guard = lauf.guard
+        fenster = _umsehen(lauf)
+        _bis_fenster(lauf)
+        nummern = []
+        for schritt in (1, 2, 3):
+            status = lauf.status[-1]
+            assert status['phase'] == 'looking_around'
+            nummer = status['look_around']['window']
+            nummern.append(nummer)
+            _knoten(lauf, window=nummer, result='turned')
+            lauf.schritt(vollscan=False)
+            status = _naechster_auftrag_erschoepft(lauf)
+            if schritt < 3:
+                assert status['phase'] == 'pausing'
+                lauf.bis(lambda s: s['phase'] == 'looking_around', vollscan=False)
+        assert nummern == [1, 2, 3]
+        assert status['phase'] == 'needs_help'
+        rel = status['relocalization']
+        assert (rel['failed_orders'], rel['orders_max'], rel['look_around_step']) == (
+            4, 4, 3)
+        # danach kein Fenster mehr, auch nicht nach langer Zeit
+        for _ in range(200):
+            status = lauf.schritt(vollscan=False)
+        assert status['phase'] == 'needs_help'
+        assert fenster[-200:] == [0] * 200
+        assert sorted(set(fenster)) == [0, 1, 2, 3]
+        assert guard._look_around_windows_opened == 3
+
+
+@pytest.mark.parametrize('ergebnis,grund', [
+    ('declined', 'Drehbereich nicht frei'),
+    ('declined', 'Bereich hinter Amadeus nicht einsehbar'),
+    ('aborted', 'Drehen blockiert'),
+])
+def test_umsehen_abgelehnt_oder_abgebrochen_sperrt_weiteres_umsehen(ergebnis, grund):
+    texte = _mission_texte()
+    with waechter(UMSEHEN) as lauf:
+        fenster = _umsehen(lauf)
+        _bis_fenster(lauf)
+        _knoten(lauf, window=1, result=ergebnis, reason=grund)
+        generation = lauf.guard._global_generation
+        status = lauf.schritt(vollscan=False)
+        assert fenster[-1] == 0
+        geschlossen = len(fenster) - 1
+        # Amadeus stand still: die eine Wiederholung ohne Drehen beginnt
+        # sofort, danach braucht er Hilfe mit dem Grund des Knotens.
+        assert status['phase'] == 'searching'
+        assert lauf.guard._global_generation == generation + 1
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        status = lauf.schritt(vollscan=False)
+        assert status['phase'] == 'needs_help'
+        rel = status['relocalization']
+        assert rel['help_reason'] == f'look_around_{ergebnis}'
+        assert rel['help_text'] == grund
+        assert rel['failed_orders'] == 2
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.localization_user_text(bericht, fresh=True) == (
+            f'{texte.LOCALIZATION_TEXT_NEEDS_HELP} Grund: {grund}.')
+        for _ in range(60):
+            lauf.schritt(vollscan=False)
+        assert set(fenster[geschlossen:]) == {0}
+        assert sorted(set(fenster)) == [0, 1]
+
+
+def test_ohne_frischen_knotenstatus_kein_fenster():
+    with waechter(UMSEHEN) as lauf:
+        fenster = _umsehen(lauf)
+        lauf.knoten = None                      # Umsehen-Knoten schweigt
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        lauf.takt()
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        lauf.schritt(vollscan=False)
+        status = lauf.bis(lambda s: s['phase'] != 'pausing', vollscan=False)
+        assert status['look_around']['node']['fresh'] is False
+        # ohne Knoten: Ablauf wie Stufe suchen, Grund "nicht verfuegbar"
+        status = _naechster_auftrag_erschoepft(lauf)
+        assert status['phase'] == 'needs_help'
+        assert status['relocalization']['help_reason'] == 'look_around_unavailable'
+        assert set(fenster) == {0}
+    # "nicht verfuegbar" laut Knoten: ebenso kein Fenster
+    with waechter(UMSEHEN) as lauf:
+        fenster = _umsehen(lauf)
+        _knoten(lauf, available=False)
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        lauf.takt()
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        lauf.schritt(vollscan=False)
+        lauf.bis(lambda s: s['phase'] != 'pausing', vollscan=False)
+        assert set(fenster) == {0}
+
+
+def test_knotenstatus_veraltet_im_fenster_nummer_sofort_null_dann_frist():
+    with waechter(UMSEHEN) as lauf:
+        fenster = _umsehen(lauf)
+        status = _bis_fenster(lauf)
+        assert fenster[-1] == 1
+        offen = lauf.zeit.now
+        lauf.knoten = None                       # Knoten faellt aus
+        # nach der Statusfrist (2,0 s) sofort Nummer 0; der Ablauf wartet
+        # bis zur Frist von 30 s und sperrt dann das Umsehen.
+        while lauf.zeit.now - offen <= 2.0:
+            status = lauf.schritt(vollscan=False)
+        lauf.schritt(vollscan=False)
+        assert fenster[-1] == 0 and status['phase'] == 'looking_around'
+        status = lauf.bis(lambda s: s['phase'] != 'looking_around',
+                          vollscan=False)
+        assert lauf.zeit.now - offen > policy.LOOK_AROUND_TIMEOUT_S
+        assert max(fenster[-int(25 / 0.2):]) == 0
+        status = _naechster_auftrag_erschoepft(lauf)
+        assert status['phase'] == 'needs_help'
+        assert status['relocalization']['help_reason'] == 'look_around_timeout'
+
+
+def test_umsehen_nie_vor_der_ersten_freigabe():
+    with waechter(UMSEHEN) as lauf:
+        fenster = _umsehen(lauf)
+        guard = lauf.guard
+        for _ in range(2):                       # erster Start: zwei erschoepft
+            lauf.schritt(vollscan=False)
+            assert guard._global_state == 'scan_matching'
+            lauf.erschoepft()
+            status = lauf.schritt(vollscan=False)
+            if status['phase'] == 'pausing':
+                _bis_auftrag(lauf, vollscan=False)
+        assert status['phase'] == 'needs_help'
+        assert status['relocalization']['initial_start'] is True
+        for _ in range(100):
+            lauf.schritt(vollscan=False)
+        assert set(fenster) == {0}
+
+
+def test_umsehen_mit_bewegung_scharf_eigene_drehung_ist_befohlen():
+    assert 'looking_around' in module._RELOCALIZATION_OWN_PHASES
+    with waechter(UMSEHEN_SCHARF) as lauf:
+        guard = lauf.guard
+        fenster = _umsehen(lauf)
+        _bis_fenster(lauf)
+        lauf.ready.clear()
+        # Drehen mit Ausgang des Fahrtors ungleich null (20 Hz), 90 Grad
+        _knoten(lauf, state='turning', window=1)
+        yaw = lauf.odom_yaw
+        for index in range(210):
+            lauf.zeit.now += 0.05
+            lauf.tor(0.0, 0.15)
+            yaw += 0.15 * 0.05
+            lauf.odometrie(yaw=yaw, w=0.15)
+            if index % 4 == 3:
+                status = lauf.schritt(dt=0.0, vollscan=False)
+                assert status['phase'] == 'looking_around'
+        # Ende: Nullen am Ausgang, Nachlauf 0,6 s unter der Ruhezeit
+        for index in range(12):
+            lauf.zeit.now += 0.05
+            lauf.tor()
+            yaw += 0.05 * 0.05
+            lauf.odometrie(yaw=yaw, w=0.05)
+        lauf.odometrie(w=0.0)
+        assert guard._unbidden.triggers == 0
+        assert guard._unbidden_losses == 0
+        assert not any(_scharf_verlust(s) for s in lauf.status)
+        assert True not in lauf.ready
+        _knoten(lauf, window=1, result='turned', turned_deg=90.0)
+        status = lauf.schritt(vollscan=False)
+        assert status['phase'] == 'lost' and fenster[-1] == 0
+        assert status['loss']['kind'] != module.UNBIDDEN_LOSS_KIND
+        status = _bis_auftrag(lauf, vollscan=False)
+        assert status['phase'] == 'searching'
+        assert guard._unbidden.triggers == 0
+
+
+def test_umsehen_drehen_von_hand_im_fenster_wertet_der_ablauf():
+    """Gegenprobe: Drehung ohne Ausgang des Fahrtors im Fenster ist Bewegung
+    ohne Befehl. Der Ablauf beginnt einen neuen Fall und schliesst das
+    Fenster; der Zusatz entzieht nichts (looking_around gehoert dem Ablauf)."""
+    with waechter(UMSEHEN_SCHARF) as lauf:
+        guard = lauf.guard
+        fenster = _umsehen(lauf)
+        status = _bis_fenster(lauf)
+        episode = status['relocalization']['episode']
+        lauf.tor_befehl = (0.0, 0.0)
+        lauf.zeit.now += 2.5                     # Ruhezeit nach jedem Befehl um
+        _drehen_von_hand(lauf, 4)
+        assert guard._unbidden.triggers >= 1
+        assert guard._unbidden_losses == 0
+        status = lauf.takt()
+        assert status['phase'] == 'lost' and fenster[-1] == 0
+        assert status['relocalization']['episode'] == episode + 1

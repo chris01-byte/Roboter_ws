@@ -21,7 +21,7 @@ from rclpy.qos import (
 )
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, String, UInt32
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from robot_navigation.localization_contract import (
@@ -45,6 +45,9 @@ from robot_navigation.localization_contract import (
 from robot_navigation.relocalization_policy import (
     EPISODE_RESET_DISTANCE_M,
     HOLD_PHASES,
+    LOOK_AROUND_RESULTS,
+    LOOK_AROUND_STEPS,
+    LOOK_AROUND_TIMEOUT_S,
     ORDER_TIMEOUT_S,
     ORDERS_WITHOUT_TURN,
     PAUSE_S,
@@ -128,8 +131,65 @@ COSTMAP_CLEAR_FAILED_LOG = 'Lokale Kostenkarte nicht geleert'
 _RELOCALIZATION_LOSS_KINDS = ('refuted', 'unconfirmed', UNBIDDEN_LOSS_KIND)
 # Phasen des Ablaufs, in denen er Bewegung ohne Befehl selbst wertet
 # (laufender Auftrag verworfen, neuer Fall, neue Suche nach Stillstand) oder
-# die erste Suche wie heute laeuft: dort entzieht der Zusatz nichts.
+# die erste Suche wie heute laeuft: dort entzieht der Zusatz nichts. Darin
+# auch looking_around (HOLD_PHASES): Die eigene Drehung beim Umsehen ist
+# befohlen (Ausgang des Fahrtors ungleich null) und loest nichts aus; eine
+# Bewegung von Hand im Fenster wertet der Ablauf (neuer Fall, Fenster zu).
 _RELOCALIZATION_OWN_PHASES = ('start', 'searching', *HOLD_PHASES)
+# Paket Wiederfinden, Stufe umsehen (allow_look_around, W4c): Der Waechter
+# oeffnet Umsehen-Fenster (Nummer auf look_around_window_topic, 0 = keins)
+# und liest den Status des Umsehen-Knotens. Er sendet nie Fahrbefehle.
+LOOK_AROUND_ACTIVE_LOG = (
+    'Wiederfinden mit Umsehen: zwischen zwei Suchauftraegen darf der '
+    'Umsehen-Knoten im Fenster des Waechters auf der Stelle drehen; der '
+    'Waechter sendet nie Fahrbefehle')
+LOOK_AROUND_WINDOW_LOG = 'Umsehen-Fenster'
+LOOK_AROUND_STATUS_SCHEMA = 1
+LOOK_AROUND_STATUS_MAX_BYTES = 16 * 1024
+
+
+def decode_look_around_status(data):
+    """Status des Umsehen-Knotens (/localization/look_around_json) lesen.
+
+    Verlangt: ``schema_version`` 1, ``available`` als Wahrheitswert,
+    ``window`` als ganze Zahl >= 0, ``result`` None oder eines aus
+    LOOK_AROUND_RESULTS, ``reason`` None oder Text. ``state`` (Text) und
+    ``estop_latched`` (Wahrheitswert) werden mitgelesen, wenn vorhanden.
+    -> (dict, None) oder (None, Fehler); jeder Formfehler: kein Status
+    (fail-closed: Umsehen nicht verfuegbar).
+    """
+    if not isinstance(data, str) or len(
+            data.encode('utf-8', 'replace')) > LOOK_AROUND_STATUS_MAX_BYTES:
+        return None, 'Status des Umsehen-Knotens ist kein Text oder zu gross'
+    try:
+        payload = json.loads(data)
+    except (ValueError, TypeError, RecursionError):
+        return None, 'Status des Umsehen-Knotens ist kein JSON'
+    if not isinstance(payload, dict):
+        return None, 'Status des Umsehen-Knotens ist kein Objekt'
+    version = payload.get('schema_version')
+    if isinstance(version, bool) or version != LOOK_AROUND_STATUS_SCHEMA:
+        return None, 'Status des Umsehen-Knotens: falsche schema_version'
+    available = payload.get('available')
+    window = payload.get('window')
+    result = payload.get('result')
+    reason = payload.get('reason')
+    state = payload.get('state')
+    latched = payload.get('estop_latched', False)
+    if (
+            not isinstance(available, bool)
+            or isinstance(window, bool) or not isinstance(window, int)
+            or window < 0
+            or (result is not None and result not in LOOK_AROUND_RESULTS)
+            or (reason is not None and not isinstance(reason, str))
+            or (state is not None and not isinstance(state, str))
+            or not isinstance(latched, bool)):
+        return None, 'Status des Umsehen-Knotens: Formfehler'
+    return {
+        'available': available, 'window': window, 'result': result,
+        'reason': (reason or '').strip(), 'state': state,
+        'estop_latched': latched,
+    }, None
 
 
 class LocalizationGuard(Node):
@@ -184,6 +244,10 @@ class LocalizationGuard(Node):
         # entzieht die Freigabe (Verlust, mit Stufe suchen neue Suche nach
         # Stillstand). Mit false (Vorgabe) bleibt sie ein Schatten.
         self.declare_parameter('unbidden_motion_loss', False)
+        # Paket Wiederfinden, Stufe umsehen (W4c): zwischen zwei
+        # Suchauftraegen Umsehen-Fenster oeffnen (der Umsehen-Knoten dreht,
+        # das Fahrtor begrenzt). Mit false (Vorgabe) wie vorher.
+        self.declare_parameter('allow_look_around', False)
 
         self._pose_topic = self._string_parameter('amcl_pose_topic')
         scan_topic = self._string_parameter('scan_topic')
@@ -232,6 +296,14 @@ class LocalizationGuard(Node):
             raise ValueError(
                 'unbidden_motion_loss verlangt continuous_pose_check und '
                 'unbidden_motion_watch true')
+        self._allow_look_around = self.get_parameter('allow_look_around').value
+        if not isinstance(self._allow_look_around, bool):
+            raise ValueError('allow_look_around muss true oder false sein')
+        if self._allow_look_around and not self._auto_relocalization:
+            # Umsehen gibt es nur zwischen zwei Suchauftraegen (Stufe umsehen
+            # schliesst suchen ein).
+            raise ValueError(
+                'allow_look_around verlangt auto_relocalization true')
 
         self._status_timeout = self._positive_parameter('status_timeout_s')
         self._global_scan_timeout = self._positive_parameter(
@@ -366,6 +438,135 @@ class LocalizationGuard(Node):
             self._setup_unbidden_motion_watch()
         if self._auto_relocalization:
             self._setup_relocalization()
+        if self._allow_look_around:
+            self._setup_look_around()
+
+    def _look_around_policy_parameters(self):
+        """Grenzen des Umsehens fuer den Ablauf (nur mit allow_look_around)."""
+        # Je Verlust wie das Budget des Fahrtors (3 Fenster); zurueck nur mit
+        # einer Freigabe.
+        self.declare_parameter('look_around_steps_per_loss', LOOK_AROUND_STEPS)
+        # Budget des Fahrtors je Fenster (20 s) plus Beruhigen; danach gilt
+        # der Schritt als gescheitert.
+        self.declare_parameter('look_around_timeout_s', LOOK_AROUND_TIMEOUT_S)
+        return {
+            'look_around_steps': self._count_parameter(
+                'look_around_steps_per_loss'),
+            'look_around_timeout_s': self._positive_parameter(
+                'look_around_timeout_s'),
+        }
+
+    def _setup_look_around(self):
+        """Stufe umsehen (Entwurf 2.8, 3.3; W4c), nur mit Schalter.
+
+        Der Waechter veroeffentlicht nur die Fenster-Nummer (UInt32, 5 Hz,
+        0 = kein Fenster) und liest den Status des Umsehen-Knotens. Ein
+        Fenster gibt es nur aus dem Ablauf (nach einem erschoepften Auftrag,
+        nie vor der ersten Freigabe, hoechstens look_around_steps_per_loss je
+        Verlust) und nur, solange der Status des Knotens frisch ist. Er
+        sendet nie Fahrbefehle.
+        """
+        # Wie die uebrigen Statusfristen des Pakets.
+        self.declare_parameter('look_around_status_timeout_s', 2.0)
+        self.declare_parameter(
+            'look_around_window_topic', '/localization/look_around_window')
+        self.declare_parameter(
+            'look_around_status_topic', '/localization/look_around_json')
+        self._look_around_status_timeout = self._positive_parameter(
+            'look_around_status_timeout_s')
+        window_topic = self._string_parameter('look_around_window_topic')
+        status_topic = self._string_parameter('look_around_status_topic')
+        self._look_around_status = None
+        self._look_around_status_received = None
+        self._look_around_status_error = 'Noch kein Status des Umsehen-Knotens'
+        self._look_around_published = 0
+        self._look_around_windows_opened = 0
+        self._look_around_window_publisher = self.create_publisher(
+            UInt32, window_topic, 10)
+        self.create_subscription(
+            String, status_topic, self._on_look_around_status, 10)
+        self.get_logger().warn(
+            f'{LOOK_AROUND_ACTIVE_LOG} (Fenster auf {window_topic}, '
+            f'hoechstens {self._relocalization.look_around_steps} je Verlust, '
+            f'Status des Knotens auf {status_topic}).')
+
+    def _on_look_around_status(self, message):
+        status, error = decode_look_around_status(message.data)
+        self._look_around_status = status
+        self._look_around_status_error = error
+        self._look_around_status_received = (
+            time.monotonic() if status is not None else None)
+
+    def _look_around_status_fresh(self, now):
+        return self._look_around_status is not None and self._fresh(
+            self._look_around_status_received,
+            self._look_around_status_timeout, now)
+
+    def _look_around_inputs(self, now):
+        """Felder des Umsehens fuer PolicyInputs (nur mit Schalter)."""
+        if not self._allow_look_around:
+            return {}
+        fields = {'look_around_enabled': True, 'look_around_available': False}
+        if not self._look_around_status_fresh(now):
+            return fields
+        status = self._look_around_status
+        fields['look_around_available'] = status['available']
+        if status['result'] is not None:
+            fields.update(
+                look_around_result=status['result'],
+                look_around_result_window=status['window'],
+                look_around_reason=status['reason'])
+        return fields
+
+    def _publish_look_around_window(self, now):
+        """Fenster-Nummer je Takt: nur in looking_around und nur bei frischem
+        Status des Umsehen-Knotens; sonst 0."""
+        output = self._relocalization_output
+        window = 0
+        if (
+                output is not None and self._relocalization_error is None
+                and output.phase == 'looking_around' and output.window_id > 0
+                and self._look_around_status_fresh(now)):
+            window = output.window_id
+        if window != self._look_around_published:
+            if window:
+                self._look_around_windows_opened += 1
+                self.get_logger().warn(
+                    f'{LOOK_AROUND_WINDOW_LOG} {window} offen (Schritt '
+                    f'{output.look_around_step} von '
+                    f'{self._relocalization.look_around_steps}).')
+            else:
+                self.get_logger().warn(
+                    f'{LOOK_AROUND_WINDOW_LOG} {self._look_around_published} '
+                    'geschlossen.')
+        self._look_around_published = window
+        self._look_around_window_publisher.publish(UInt32(data=window))
+
+    def _look_around_status_block(self, now):
+        status = self._look_around_status
+        output = self._relocalization_output
+        return {
+            'window': self._look_around_published,
+            'windows_opened': self._look_around_windows_opened,
+            'steps_used': None if output is None else output.look_around_step,
+            'steps_max': self._relocalization.look_around_steps,
+            'node': {
+                'fresh': self._look_around_status_fresh(now),
+                'age_seconds': (
+                    None if self._look_around_status_received is None
+                    else max(0.0, now - self._look_around_status_received)),
+                'available': None if status is None else status['available'],
+                'state': None if status is None else status['state'],
+                'window': None if status is None else status['window'],
+                'result': None if status is None else status['result'],
+                'reason': None if status is None else (status['reason'] or None),
+                'estop_latched': (
+                    None if status is None else status['estop_latched']),
+                'error': self._look_around_status_error,
+            },
+            'status_timeout_s': self._look_around_status_timeout,
+            'timeout_s': self._relocalization.look_around_timeout_s,
+        }
 
     def _setup_relocalization(self):
         """Stufe suchen: im Stand neu suchen (Entwurf 2.5, 3.2; W4b).
@@ -399,8 +600,13 @@ class LocalizationGuard(Node):
             'local_costmap_clear_service', LOCAL_COSTMAP_CLEAR_SERVICE)
         self._costmap_service = self._string_parameter(
             'local_costmap_clear_service')
+        # Stufe umsehen (allow_look_around): Schritte und Frist des Umsehens.
+        look_around = (
+            self._look_around_policy_parameters()
+            if self._allow_look_around else {})
         # Rueckfallzeit = Frist der Lagepruefung (Entwurf 2.5).
         self._relocalization = RelocalizationPolicy(
+            **look_around,
             orders_without_turn=self._count_parameter(
                 'relocalization_orders_without_turn'),
             pause_s=self._positive_parameter('relocalization_pause_s'),
@@ -1129,7 +1335,8 @@ class LocalizationGuard(Node):
             standing=standing,
             odom_path_m=self._odom_path_m,
             commanded_motion=self._commanded_since_release,
-            unbidden=self._unbidden_pending)
+            unbidden=self._unbidden_pending,
+            **self._look_around_inputs(now))
 
     def _step_relocalization(self, now, reasons):
         """Ablauf je Takt; Grund, der die Freigabe zusaetzlich haelt, oder None.
@@ -1293,7 +1500,9 @@ class LocalizationGuard(Node):
             'orders_max': None if output is None else output.orders_max,
             'look_around_step': (
                 None if output is None else output.look_around_step),
-            'look_around_steps': None,
+            'look_around_steps': (
+                self._relocalization.look_around_steps
+                if self._allow_look_around else None),
             'help_reason': None if output is None else (output.help_reason or None),
             'help_text': help_text,
             'hold': None if output is None else output.hold,
@@ -1634,6 +1843,8 @@ class LocalizationGuard(Node):
         self._ready_publisher.publish(Bool(data=ready))
         if self._auto_relocalization:
             self._after_ready_published(now, ready)
+        if self._allow_look_around:
+            self._publish_look_around_window(now)
         if self._unbidden_motion_loss and ready:
             self._released_since_check_reset = True
         self._last_status_inputs = (ready, tuple(reasons), pose_publishers)
@@ -1736,6 +1947,8 @@ class LocalizationGuard(Node):
             payload['relocalization'] = self._relocalization_status(now)
         if self._unbidden_motion_watch:
             payload['unbidden_motion'] = self._unbidden_motion_status(now)
+        if self._allow_look_around:
+            payload['look_around'] = self._look_around_status_block(now)
         self._status_publisher.publish(
             String(data=json.dumps(payload, ensure_ascii=False)))
 
