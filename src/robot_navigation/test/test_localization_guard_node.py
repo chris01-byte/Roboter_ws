@@ -1586,9 +1586,39 @@ def test_sicht_verdeckt_meldet_nicht_verloren(ergebnis_versuch, hilfe, einordnun
         assert (rel['help_reason'], rel['order_result']) == (hilfe, einordnung)
         assert rel['displacement_suspected'] is False
         for eintrag in verlauf:
+            assert eintrag['phase'] != 'lost'    # Gegenpruefung W2
             for text in _texte(eintrag):
                 assert 'verloren' not in text, text
         assert not any('verloren' in zeile for zeile in lauf.logzeilen())
+
+
+def test_neues_im_blick_ab_dem_verlust_view_blocked_nie_lost():
+    """Gegenpruefung W2: Fahrt mit Befehl, Proben nur gestuetzt (Person voraus),
+    nach 0,30 m Verlust "unconfirmed". Vom ersten Takt an view_blocked, auch
+    solange Amadeus noch ausrollt; nie phase lost."""
+    with waechter(SUCHEN) as lauf:
+        _bereit_gehalten(lauf)
+        lauf.tor_befehl = (0.1, 0.0)
+        lauf.tor(0.1, 0.0)
+        x = lauf.odom_xy[0]
+        phasen = []
+        while not lauf.guard._pose_check_hold.lost:
+            x += 0.04
+            lauf.odometrie(x=x, v=0.2)
+            phasen.append(lauf.schritt(probe='supported')['phase'])
+        for _ in range(3):                      # rollt noch aus
+            x += 0.01
+            lauf.odometrie(x=x, v=0.05)
+            phasen.append(lauf.schritt(probe='supported')['phase'])
+        lauf.odometrie(v=0.0)
+        lauf.tor_befehl = (0.0, 0.0)
+        for _ in range(10):
+            status = lauf.schritt(probe='supported')
+            phasen.append(status['phase'])
+        assert 'lost' not in phasen, phasen
+        assert phasen[-1] == 'view_blocked'
+        assert status['loss'] == {'kind': 'unconfirmed', 'reason': GESTUETZT_VERLOREN}
+        assert status['relocalization']['cause'] == 'unconfirmed'
 
 
 def test_widerlegt_und_passt_nirgends_heisst_nicht_sicht_verdeckt():

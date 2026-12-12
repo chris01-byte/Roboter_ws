@@ -96,7 +96,8 @@ class Ablauf:
         # Suche wartet dann auf Stillstand.
         eingaenge.setdefault('standing', False)
         out = self.takt(loss=loss, **eingaenge)
-        assert out.loss_detected and out.phase in ('lost', 'pausing', 'needs_help')
+        assert out.loss_detected and out.phase in (
+            'lost', 'view_blocked', 'pausing', 'needs_help')
         assert not out.start_order
         return out
 
@@ -752,9 +753,13 @@ def test_neues_dicht_vor_dem_laser_wartet_auf_freie_sicht_ohne_verloren(urteil):
                            check_verdict=urteil)
     assert not out.displacement_suspected and out.cause == 'unconfirmed'
     # Neues im Blick nach kurzer Fahrt widerlegt die Annahme nicht: kein
-    # Rueckfall, nichts gezaehlt.
-    assert (out.phase, out.failed_orders) == ('lost', 0)
-    out = ablauf.bis(lambda out: out.phase != 'lost', check_verdict=urteil)
+    # Rueckfall, nichts gezaehlt. Gegenpruefung W2: vom Verlust an
+    # view_blocked, auch solange Amadeus noch ausrollt, nie "lost".
+    assert (out.phase, out.failed_orders) == ('view_blocked', 0)
+    for _ in range(int(STANDSTILL_TIME_S / TAKT_S) + 2):
+        out = ablauf.takt(check_verdict=urteil, standing=False)
+        assert (out.phase, out.hold, out.start_order) == ('view_blocked', True, False)
+    out = ablauf.takt(check_verdict=urteil, odom_fresh=False)
     assert out.phase == 'view_blocked'
     for _ in range(int(120 / TAKT_S)):
         out = ablauf.takt(check_verdict=urteil)
@@ -765,13 +770,38 @@ def test_neues_dicht_vor_dem_laser_wartet_auf_freie_sicht_ohne_verloren(urteil):
     assert out.start_order and not out.displacement_suspected
 
 
+def test_neues_im_blick_ohne_verdeckte_sicht_wartet_als_lost():
+    """Ist die Sicht beim Verlust "Neues im Blick" schon wieder frei (Urteil
+    bestaetigt oder keines), wartet der Ablauf wie bisher als lost auf
+    Stillstand und sucht dann."""
+    for urteil in ('confirmed', None):
+        ablauf = Ablauf()
+        ablauf.erster_start_frei()
+        ablauf.fahren(0.5)
+        out = ablauf.verlieren('unconfirmed', commanded_motion=True,
+                               check_verdict=urteil)
+        assert out.phase == 'lost'
+        assert ablauf.bis_auftrag(check_verdict=urteil).failed_orders == 0
+
+
+def test_neues_im_blick_nach_bewegung_ohne_befehl_wartet_nicht_auf_sicht():
+    ablauf = Ablauf()
+    ablauf.erster_start_frei()
+    ablauf.takt(dt=3.0, ready=True, loss='none')
+    ablauf.takt(ready=True, loss='none', unbidden=True, standing=False)
+    out = ablauf.verlieren('unconfirmed', check_verdict='supported')
+    assert out.phase == 'lost' and out.displacement_suspected
+    assert ablauf.bis_auftrag(check_verdict='supported').phase == 'searching'
+
+
 def test_widerlegte_probe_beim_warten_spricht_fuer_versetzen():
     ablauf = Ablauf()
     ablauf.erster_start_frei()
     ablauf.takt(dt=3.0, ready=True, loss='none')
     ablauf.verlieren('unconfirmed', check_verdict='supported')
-    out = ablauf.bis(lambda out: out.phase != 'lost', check_verdict='supported')
-    assert out.phase == 'view_blocked'
+    for _ in range(int(STANDSTILL_TIME_S / TAKT_S) + 1):   # steht, Sicht verdeckt
+        out = ablauf.takt(check_verdict='supported')
+        assert out.phase == 'view_blocked'
     out = ablauf.takt(check_verdict='refuted')
     assert out.start_order and out.displacement_suspected
 

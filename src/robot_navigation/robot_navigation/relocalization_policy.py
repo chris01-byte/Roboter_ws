@@ -699,12 +699,21 @@ class RelocalizationPolicy:
     def _before_order(self, i: PolicyInputs) -> None:
         if i.check_verdict == 'refuted':
             self._contradicted = True  # die Pruefung widerlegt die Lage
+        # Etwas Neues verdeckt die Sicht, nichts spricht fuer ein Versetzen:
+        # erst suchen, wenn die Sicht frei ist (3.12 a). Gilt vom Verlust an,
+        # auch waehrend Amadeus noch ausrollt, damit Status und Meldung nie
+        # "verloren" zeigen (Gegenpruefung W2).
+        view_blocked = (
+            not self._moved and self._cause == 'unconfirmed'
+            and not self._contradicted and self._orders_in_loss == 0
+            and i.check_verdict in VIEW_BLOCKED_VERDICTS)
+        waiting = 'view_blocked' if view_blocked else 'lost'
         if not i.odom_fresh:
-            self._phase = 'lost'
+            self._phase = waiting
             self._wait_text = 'Odometrie fehlt; keine Suche'
             return
         if not self._stood_still(i):
-            self._phase = 'lost'
+            self._phase = waiting
             self._wait_text = 'wartet auf Stillstand'
             return
         if not self._moved and self._cause in ('refuted', 'unconfirmed'):
@@ -715,12 +724,7 @@ class RelocalizationPolicy:
                 self._enter_needs_help(
                     'cannot_search_here', HELP_TEXTS['cannot_search_here'])
                 return
-            if (
-                    self._cause == 'unconfirmed' and not self._contradicted
-                    and self._orders_in_loss == 0
-                    and i.check_verdict in VIEW_BLOCKED_VERDICTS):
-                # Etwas Neues verdeckt die Sicht, nichts spricht fuer ein
-                # Versetzen: erst suchen, wenn die Sicht frei ist (3.12 a).
+            if view_blocked:
                 self._phase = 'view_blocked'
                 return
         self._phase = 'searching'
