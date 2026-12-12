@@ -223,9 +223,12 @@
 #  bekommt genau einen Schluessel mehr, allow_freikommen (echter
 #  Wahrheitswert; FREIKOMMEN_TOR): Eingang /cmd_vel_freikommen_raw, Spur,
 #  Zaehler und Stand /fahrtor/freikommen_json, nur gerade rueckwaerts bis
-#  0,049 m/s auf der eigenen Spur. In diesem Stand ist der Glaetter noch
-#  nicht verdrahtet: Er klemmt Rueckwaerts ab (min_velocity 0,0), ein
-#  Rueckwaertsbefehl des Tors erreicht den Kollisionsmonitor nicht.
+#  0,049 m/s auf der eigenen Spur. Der velocity_smoother laedt als dritte
+#  Datei nav2_freikommen.yaml (genau min_velocity x -0,05): Er laesst einen
+#  Rueckwaertsbefehl des Tors bis 0,05 m/s durch; die anderen Nav2-Knoten
+#  behalten ihre zwei Dateien. Der Kollisionsmonitor bleibt unveraendert
+#  letzte Instanz jedes Fahrbefehls (er haelt auch rueckwaerts an, wenn
+#  StopVorne belegt ist). Ab hier ist Rueckwaerts in der Kette moeglich.
 # =====================================================================
 import importlib.util
 import os
@@ -870,8 +873,11 @@ def _knoten(context):
             Node(package='nav2_bt_navigator', executable='bt_navigator',
                  name='bt_navigator', output='screen',
                  parameters=parameter(*nav2, {'default_nav_to_pose_bt_xml': baum})),
+            # Mit freikommen:=true als dritte Datei das Overlay (Schutzbereich:
+            # hebt „rueckwaerts nie“ auf, nur bis 0,05 m/s); ohne Schalter zwei.
             Node(package='nav2_velocity_smoother', executable='velocity_smoother',
-                 name='velocity_smoother', output='screen', parameters=parameter(*nav2),
+                 name='velocity_smoother', output='screen',
+                 parameters=parameter(*nav2, *([NAV2_FREIKOMMEN] if freikommen else [])),
                  remappings=[('cmd_vel', 'cmd_vel_nav'),
                              ('cmd_vel_smoothed', 'cmd_vel_smoothed')]),
             Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',

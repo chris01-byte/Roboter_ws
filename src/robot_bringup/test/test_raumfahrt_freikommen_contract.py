@@ -109,6 +109,8 @@ MELDUNG_FK = ('Freikommen: an einer Engstelle setzt Amadeus selbst kurz zurück 
               'Engstelle steht.')
 PROBE_BELEGT = "RUECKWAERTS_PROBE = 'docs/handkartierung/archiv/probe_gespielt'\n"
 TOR = 'cmd_vel_mission_gate'
+GLAETTER = 'velocity_smoother'
+NAV2_ANDERE = ('controller_server', 'planner_server', 'behavior_server', 'bt_navigator')
 
 
 @pytest.fixture(scope='module')
@@ -271,12 +273,12 @@ def test_genau_ein_knoten_mehr_und_der_baum(karte, tmp_path, monkeypatch, stufe)
     assert type(auftrag_mit.werte['report_freikommen']) is bool
     assert type(auftrag_mit.werte['freikommen_abbruch']) is bool
     assert auftrag_mit.werte['report_localization_state'] is True
-    # alle anderen Knoten gleich (Fahrtor eigener Test, F9; Glaetter in diesem
-    # Stand unveraendert)
+    # alle anderen Knoten gleich (Fahrtor eigener Test, F9; Glaetter eigener
+    # Test, F10)
     andere_ohne = {k.name: k for k in ohne.knoten
-                   if k.name not in ('bt_navigator', 'mission_manager', TOR)}
+                   if k.name not in ('bt_navigator', 'mission_manager', TOR, GLAETTER)}
     andere_mit = {k.name: k for k in _ohne_fk(mit)
-                  if k.name not in ('bt_navigator', 'mission_manager', TOR)}
+                  if k.name not in ('bt_navigator', 'mission_manager', TOR, GLAETTER)}
     assert andere_mit == andere_ohne
     assert mit.meldungen == ohne.meldungen + [MELDUNG_FK]
 
@@ -383,3 +385,72 @@ def test_nur_das_fahrtor_bekommt_den_schalter(karte, tmp_path, monkeypatch):
     for knoten in lauf.knoten:
         if knoten.name != TOR:
             assert 'allow_freikommen' not in knoten.werte, knoten.name
+
+
+# =============================================================================
+# F10: Kern – Glaetter mit dem Overlay nur mit Schalter (Schutzbereich)
+# =============================================================================
+def _wirksam(dateien):
+    """Parameter des Glaetters, wie Nav2 die Dateien der Reihe nach laedt."""
+    ergebnis = {}
+    for datei in dateien:
+        _mischen(ergebnis, _yaml(datei))
+    return ergebnis['velocity_smoother']['ros__parameters']
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+@pytest.mark.parametrize('stufe', STUFEN_MIT)
+def test_glaetter_drei_dateien_die_anderen_nav2_knoten_zwei(karte, tmp_path, monkeypatch,
+                                                            antrieb, stufe):
+    _probe_belegt(tmp_path, monkeypatch)
+    ohne = _kern(karte, antrieb=antrieb, wiederfinden=stufe)
+    mit = _kern(karte, antrieb=antrieb, wiederfinden=stufe, freikommen='true')
+    real = _share('robot_navigation', 'config', 'nav2_params_real.yaml')
+    assert ohne.eins(GLAETTER).parameter == [real, str(UEBERLAGE)]
+    assert mit.eins(GLAETTER).parameter == [real, str(UEBERLAGE), str(FREIKOMMEN_OVERLAY)]
+    assert (mit.eins(GLAETTER).umbenennungen, mit.eins(GLAETTER).zeit) == (
+        ohne.eins(GLAETTER).umbenennungen, ohne.eins(GLAETTER).zeit)
+    for name in NAV2_ANDERE:
+        dateien = [t for t in mit.eins(name).parameter if isinstance(t, str)]
+        assert dateien == [real, str(UEBERLAGE)], name
+        assert str(FREIKOMMEN_OVERLAY) not in mit.eins(name).parameter, name
+    # behavior_server sendet weiter ins Leere; Kollisionsmonitor unveraendert
+    assert mit.eins('behavior_server').umbenennungen == ohne.eins('behavior_server').umbenennungen
+    assert ('cmd_vel', 'cmd_vel_recovery_blocked') in mit.eins('behavior_server').umbenennungen
+    assert mit.eins('collision_monitor') == ohne.eins('collision_monitor')
+    assert mit.eins('lifecycle_manager_collision') == ohne.eins('lifecycle_manager_collision')
+    for verboten in ('rueckfahr_kontur', 'monitor_kontur', 'explore'):
+        assert verboten not in mit.namen()
+
+
+@braucht_pakete
+def test_glaetter_wirksam_rueckwaerts_bis_0_05(karte, tmp_path, monkeypatch):
+    _stand_fk(tmp_path, monkeypatch)
+    mit = _kern(karte, wiederfinden='suchen', freikommen='true').eins(GLAETTER)
+    ohne = _kern(karte, wiederfinden='suchen').eins(GLAETTER)
+    wirksam_mit, wirksam_ohne = _wirksam(mit.parameter), _wirksam(ohne.parameter)
+    assert wirksam_ohne['min_velocity'] == [0.0, 0.0, -0.25]
+    assert wirksam_mit['min_velocity'] == [-0.05, 0.0, -0.25]
+    assert dict(wirksam_mit, min_velocity=None) == dict(wirksam_ohne, min_velocity=None)
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe', ['aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'])
+def test_glaetter_ohne_schalter_wie_heute(karte, tmp_path, monkeypatch, stufe):
+    _stand_fk(tmp_path, monkeypatch)
+    for argumente in ({}, {'freikommen': 'false'}):
+        lauf = _kern(karte, wiederfinden=stufe, **argumente)
+        for knoten in lauf.knoten:
+            assert str(FREIKOMMEN_OVERLAY) not in knoten.parameter, knoten.name
+        assert _wirksam(lauf.eins(GLAETTER).parameter)['min_velocity'][0] == 0.0
+
+
+@braucht_pakete
+def test_glaetter_zusatzparameter_bleibt_zuletzt(karte, tmp_path, monkeypatch):
+    _stand_fk(tmp_path, monkeypatch)
+    zusatz = tmp_path / 'simulation.yaml'
+    zusatz.write_text('{}\n')
+    glaetter = _kern(karte, wiederfinden='suchen', freikommen='true',
+                     zusatz_parameter=str(zusatz)).eins(GLAETTER)
+    assert glaetter.parameter[-2:] == [str(FREIKOMMEN_OVERLAY), str(zusatz)]
