@@ -4826,11 +4826,17 @@ class WiederfindenStufeTest(unittest.TestCase):
         namen = {name for name, *_ in rp.WIEDERFINDEN_VERGLEICHE}
         self.assertFalse(namen & {name for name, *_ in rp.VERGLEICHE})
         self.assertFalse(namen & set(rp.VERGLEICH_PFLICHT))
-        # Pflicht ab pruefen: der Wächter (Schutzbereich) und seine Halteregel; ab suchen auch
-        # der Wiederfinden-Ablauf (er hält die Freigabe zusätzlich)
+        # Pflicht ab pruefen: der Wächter (Schutzbereich), seine Halteregel, die Urteile der
+        # Lageprüfung, der Lokalisierer, der sie bildet, und die Annahmeregel des
+        # Missionsdienstes (Gegenprüfung D1); ab suchen auch der Wiederfinden-Ablauf (er hält
+        # die Freigabe zusätzlich)
         self.assertEqual(rp.WIEDERFINDEN_PFLICHT,
                          {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen',
-                          'Wiederfinden-Ablauf': 'suchen'})
+                          'Lageprüfung': 'pruefen', 'Lokalisierer': 'pruefen',
+                          'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen'})
+        # jede Datei des Pakets ist ab pruefen Pflicht, nur der Ablauf erst ab suchen
+        self.assertEqual({name for name, *_ in rp.WIEDERFINDEN_VERGLEICHE},
+                         set(rp.WIEDERFINDEN_PFLICHT) - {'Wächter'})
         alle = namen | {name for name, *_ in rp.VERGLEICHE}
         self.assertLessEqual(set(rp.WIEDERFINDEN_PFLICHT), alle)
         self.assertNotIn('Wächter', rp.VERGLEICH_PFLICHT)          # mit aus nur ein Hinweis
@@ -5406,9 +5412,10 @@ class WiederfindenStufeTest(unittest.TestCase):
                           ausgabe.call_args.args[0])
 
     def test_vergleiche_ab_pruefen_waechter_pflicht(self):
-        """Ab pruefen entscheiden Wächter und Halteregel über die Freigabe: ANDERS ist dann ein
-        Grund; die übrigen Dateien des Pakets bleiben Hinweise; mit aus und beobachten ist ein
-        anderer Wächter wie vor dem Paket nur ein Hinweis."""
+        """Ab pruefen entscheiden Wächter, Halteregel, Lageprüfung, Lokalisierer und die
+        Annahmeregel des Missionsdienstes über Freigabe und Annahme: ANDERS ist dann ein Grund
+        (Gegenprüfung D1); der Wiederfinden-Ablauf erst ab suchen; mit aus und beobachten ist
+        jede dieser Dateien wie vor dem Paket nur ein Hinweis."""
         with tempfile.TemporaryDirectory() as tmp:
             praefix = Path(tmp) / 'install'
             for _name, paket, muster, eigen, *_ in rp.VERGLEICHE + rp.WIEDERFINDEN_VERGLEICHE:
@@ -5430,8 +5437,9 @@ class WiederfindenStufeTest(unittest.TestCase):
                     (site / 'localization_guard.py', 'Wächter', True),
                     (site / 'localization_contract.py', 'Lokalisierungsvertrag', True),
                     (site / 'relocalization_policy.py', 'Wiederfinden-Ablauf', False),
-                    (mission / 'execution_policy.py', 'Missionsregeln', False),
-                    (site / 'pose_check.py', 'Lageprüfung', False)):
+                    (mission / 'execution_policy.py', 'Missionsregeln', True),
+                    (site / 'pose_check.py', 'Lageprüfung', True),
+                    (site / 'global_scan_localizer.py', 'Lokalisierer', True)):
                 with self.subTest(name=name):
                     echt = datei.read_bytes()
                     datei.write_text('# alter Stand\n')
@@ -5671,6 +5679,44 @@ class WiederfindenStufeTest(unittest.TestCase):
             self.assertIn('verlangt Wiederfinden-Stufe pruefen, es läuft Stufe suchen',
                           ausgabe.call_args.args[0])
 
+    def test_gegenprobe_annahmeregel_und_lagepruefung_anders(self):
+        """Gegenprüfung D1 wie gespielt: die Installation gleich dem Stand, nur nimmt
+        execution_policy.order_allowed auch 'supported' an und pose_check.py ist verändert.
+        Mit pruefen und suchen NICHT FREI (beide genannt), mit aus und beobachten ein Hinweis."""
+        with tempfile.TemporaryDirectory() as tmp:
+            praefix = Path(tmp) / 'install'
+            for _name, paket, muster, eigen, *_ in rp.VERGLEICHE + rp.WIEDERFINDEN_VERGLEICHE:
+                ziel = praefix / paket / (muster if not muster.startswith('*/')
+                                          else 'lib/python3.10/site-packages/' + muster[2:])
+                ziel.parent.mkdir(parents=True, exist_ok=True)
+                ziel.write_bytes((REPO / eigen).read_bytes())
+            site = praefix / 'robot_navigation' / 'lib/python3.10/site-packages/robot_navigation'
+            mission = praefix / 'mission_manager' / 'lib/python3.10/site-packages/mission_manager'
+            regel = mission / 'execution_policy.py'
+            alt = "and report['release_kind'] == 'confirmed'):"
+            self.assertIn(alt, regel.read_text(encoding='utf-8'))
+            regel.write_text(regel.read_text(encoding='utf-8').replace(
+                alt, "and report['release_kind'] in ('confirmed', 'supported')):"),
+                encoding='utf-8')
+            (site / 'pose_check.py').write_text(
+                (site / 'pose_check.py').read_text(encoding='utf-8') + '\n# geaendert\n',
+                encoding='utf-8')
+
+            def finder(paket):
+                return str(praefix / paket)
+            for stufe in ('pruefen', 'suchen'):
+                with self.subTest(stufe=stufe):
+                    zeilen, gruende = rp.installierte_vergleiche(finder, stufe)
+                    self.assertIn('  ANDERS als in diesem Stand: Lageprüfung, Missionsregeln',
+                                  zeilen)
+                    self.assertEqual(len(gruende), 1)
+                    self.assertTrue(gruende[0].startswith(
+                        'die geladene Umgebung passt nicht zu diesem Stand: Lageprüfung, '
+                        'Missionsregeln ist anders gebaut'), gruende[0])
+            for stufe in ('aus', 'beobachten'):
+                with self.subTest(stufe=stufe):
+                    self.assertEqual(rp.installierte_vergleiche(finder, stufe)[1], [])
+
     def test_vergleiche_ab_suchen_ablauf_pflicht(self):
         """Ab suchen hält der Wiederfinden-Ablauf die Freigabe zusätzlich: ANDERS ist dann ein
         Grund; mit pruefen bleibt er ein Hinweis (test_vergleiche_ab_pruefen_waechter_pflicht)."""
@@ -5692,7 +5738,8 @@ class WiederfindenStufeTest(unittest.TestCase):
                     (site / 'relocalization_policy.py', 'Wiederfinden-Ablauf', True),
                     (site / 'localization_guard.py', 'Wächter', True),
                     (site / 'localization_contract.py', 'Lokalisierungsvertrag', True),
-                    (mission / 'execution_policy.py', 'Missionsregeln', False)):
+                    (mission / 'execution_policy.py', 'Missionsregeln', True),
+                    (site / 'pose_check.py', 'Lageprüfung', True)):
                 with self.subTest(name=name):
                     echt = datei.read_bytes()
                     datei.write_text('# alter Stand\n')

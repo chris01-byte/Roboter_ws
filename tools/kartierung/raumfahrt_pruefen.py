@@ -168,9 +168,10 @@ Betriebsarten:
     geht auch mit Antrieb. ``--vor-start``: ab beobachten zusätzlich die
     Dateien des Pakets in der geladenen Umgebung gegen diesen Stand
     (WIEDERFINDEN_VERGLEICHE; ANDERS ist ein Hinweis); ab pruefen sind
-    Wächter und Lokalisierungsvertrag Pflicht, ab suchen auch der
-    Wiederfinden-Ablauf (WIEDERFINDEN_PFLICHT: ANDERS ist ein Grund), denn
-    dann entscheiden sie über die Freigabe. pruefen mit --antrieb: NICHT
+    Wächter, Lokalisierungsvertrag, Lageprüfung, Lokalisierer und
+    Missionsregeln Pflicht, ab suchen auch der Wiederfinden-Ablauf
+    (WIEDERFINDEN_PFLICHT: ANDERS ist ein Grund), denn dann entscheiden sie
+    über Freigabe und Annahme. pruefen mit --antrieb: NICHT
     FREI (wie oben). Mit aus und passender Einstellung sind alle Ausgaben
     wie vor dem Paket.
 """
@@ -883,11 +884,17 @@ WIEDERFINDEN_VERGLEICHE = (
 )
 # Ab der Stufe ist ANDERS ein Grund (wie VERGLEICH_PFLICHT): Mit pruefen
 # entscheidet der Wächter mit der Halteregel des Lokalisierungsvertrags
-# (PoseCheckHold) über die Freigabe, mit suchen hält er sie zusätzlich nach
-# dem Wiederfinden-Ablauf (RelocalizationPolicy, hold) und startet danach
-# Suchaufträge.
+# (PoseCheckHold) über die Freigabe, nach den Urteilen der Lageprüfung
+# (pose_check.py), die der Lokalisierer (global_scan_localizer.py) bildet
+# und sendet; der Missionsdienst nimmt nach seiner Annahmeregel
+# (execution_policy.order_allowed, Entscheidung 1.1 wie ein Schutzbereich)
+# nur bei streng bestätigter Lage an. Mit suchen hält der Wächter die
+# Freigabe zusätzlich nach dem Wiederfinden-Ablauf (RelocalizationPolicy,
+# hold) und startet danach Suchaufträge. Mit aus und beobachten bleibt
+# ANDERS bei diesen Dateien ein Hinweis (niemand handelt danach).
 WIEDERFINDEN_PFLICHT = {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen',
-                        'Wiederfinden-Ablauf': 'suchen'}
+                        'Lageprüfung': 'pruefen', 'Lokalisierer': 'pruefen',
+                        'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen'}
 
 
 # ---------------------------------------------------------------------------
@@ -1291,9 +1298,9 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
     Kern selbst (raumfahrt_kern.launch.py, STAND_K6B). Ab der verlangten
     Stufe des Pakets Wiederfinden kommen dessen Dateien dazu
     (WIEDERFINDEN_VERGLEICHE, Hinweise), und ab ihrer Stufe werden die in
-    WIEDERFINDEN_PFLICHT Pflicht (ab pruefen Wächter und
-    Lokalisierungsvertrag: sie entscheiden dann über die Freigabe); mit aus
-    wie vorher.
+    WIEDERFINDEN_PFLICHT Pflicht (ab pruefen Wächter, Lokalisierungsvertrag,
+    Lageprüfung, Lokalisierer und Missionsregeln: sie entscheiden dann über
+    Freigabe und Annahme); mit aus wie vorher.
     """
     if finder is None:
         finder = _paketpraefix_finder()

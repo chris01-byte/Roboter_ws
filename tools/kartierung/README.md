@@ -677,9 +677,13 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Standortzustand des Wächters im Status, mit Antrieb (verlangt oder im
   Netz; Entscheidung 3.8) oder mit einer niedrigeren, höheren oder
   gemischten Einstellung: NICHT BEREIT. Vor dem Start sind ab `pruefen`
-  Wächter und Lokalisierungsvertrag (`localization_contract.py`, Halteregel
-  der Freigabe) Pflicht: anders gebaut als dieser Stand heißt NICHT FREI;
-  `relocalization_policy.py` und `execution_policy.py` sind Hinweise.
+  Wächter, Lokalisierungsvertrag (`localization_contract.py`, Halteregel
+  der Freigabe), Lageprüfung (`pose_check.py`, Urteile der Proben),
+  Lokalisierer (`global_scan_localizer.py`, bildet und sendet die Proben)
+  und Missionsregeln (`execution_policy.py`, Annahmeregel des
+  Missionsdienstes) Pflicht: anders gebaut als dieser Stand heißt NICHT
+  FREI; ab `suchen` auch `relocalization_policy.py`. Mit `aus` und
+  `beobachten` bleiben sie Hinweise.
   `--vor-start --antrieb --wiederfinden pruefen` ist NICHT FREI (der Grund
   nennt `--wiederfinden suchen` als Weg). Mit `suchen` verlangt das
   Werkzeug dazu `auto_relocalization` des Wächters und im Status des
