@@ -642,7 +642,7 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   (`STAND_WIEDERFINDEN`). Das Skript gibt dieselbe Stufe
   an `raumfahrt_pruefen.py --vor-start` weiter und nennt sie in der Zeile zum
   Zustand: `raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden
-  beobachten`. Das Werkzeug prüft, dass genau die verlangte Stufe läuft
+  beobachten` (bzw. `pruefen`). Das Werkzeug prüft, dass genau die verlangte Stufe läuft
   (Schalter `continuous_pose_check` des Lokalisierers und Sender von
   `/localization/pose_check_json`); mit `aus` (Vorgabe) gelten „nicht
   deklariert oder false“ und kein Sender, die Ausgabe bleibt wie vor dem
@@ -650,9 +650,27 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   während einer Vollscan-Suche), ist das nur ein HINWEIS, kein Grund; eine
   höhere Stufe zeigt dann der Sender der Lageprüfung. Mit `beobachten` zeigt eine Zeile die letzte Probe (Urteil,
   Rechenzeit, Alter, nie eine Lage); sie ist nie ein Grund, denn niemand
-  handelt danach. Die Stufe `pruefen` prüft das Werkzeug noch nicht (es lehnt
-  `--wiederfinden pruefen` ab); bis dahin scheitert die Vorprüfung, und das
-  Skript startet nichts („Vorprüfung fehlgeschlagen“, Rückgabe 3).
+  handelt danach. Mit `pruefen` verlangt das Werkzeug dazu die Schalter von
+  Wächter (`continuous_pose_check`, `unbidden_motion_watch`) und
+  `mission_manager` (`report_localization_state`), genau
+  `localization_guard` als Sender von `/localization/continuity_epoch`, den
+  Wächter als mitlesenden Empfänger von `/cmd_vel_nav` (die
+  Fahrbefehlskette erwartet ihn dann zusätzlich, darunter ist er ein Grund)
+  und den `mission_manager` als Empfänger von `/localization/status_json`;
+  eine Zeile nennt Phase, Art der Freigabe und Grund des Wächters (nach
+  einem Verlust: nur ein Neustart gibt wieder frei) und die Zahl der
+  Bewegungen ohne Befehl im Schatten (nie ein Grund). Ohne den
+  Standortzustand des Wächters im Status, mit Antrieb (verlangt oder im
+  Netz; Entscheidung 3.8) oder mit einer niedrigeren, höheren oder
+  gemischten Einstellung: NICHT BEREIT. Vor dem Start sind ab `pruefen`
+  Wächter und Lokalisierungsvertrag (`localization_contract.py`, Halteregel
+  der Freigabe) Pflicht: anders gebaut als dieser Stand heißt NICHT FREI;
+  `relocalization_policy.py` und `execution_policy.py` sind Hinweise.
+  `--vor-start --antrieb --wiederfinden pruefen` ist NICHT FREI. Mit `aus`
+  fragt das Werkzeug auch Wächter und `mission_manager` nach ihren
+  Schaltern; „nicht lesbar“ ist dort ebenfalls nur ein HINWEIS (Beleg einer
+  höheren Stufe: Sender der Kennung, Empfänger `/cmd_vel_nav` bzw.
+  `/localization/status_json`).
 - **Anfahrzeit 100 ms (seit K-6c, 10.12.2026):** `start_raumfahrt.sh` gibt
   immer `hwt601_accel_ms:=100` weiter (die Startdatei hat als Vorgabe noch
   2000 ms; ohne Antrieb bleibt der Wert ungenutzt). Der ESS23-RS verteilt

@@ -133,20 +133,36 @@ Betriebsarten:
     raumfahrt_kern.launch.py; start_raumfahrt.sh reicht sie weiter). Das
     Werkzeug leitet sie nie aus dem ab, was läuft: Es prüft, dass die
     laufenden Knoten genau zu ihr passen; jede höhere, niedrigere oder
-    gemischte Einstellung ist ein Grund. Prüfbar sind in diesem Stand aus und
-    beobachten (pruefen, suchen, umsehen: noch nicht gebaut, argparse lehnt
-    ab). ``--zustand``: der Schalter continuous_pose_check des
-    global_scan_localizer (einzeln abgefragt, mit list_parameters
-    gegengeprüft; mit aus „nicht deklariert oder false“, mit beobachten true;
-    mit aus ist „nicht lesbar“, etwa ohne Antwort während einer Vollscan-Suche,
-    nur ein Hinweis, true dagegen ein Grund)
-    und die Sender von /localization/pose_check_json (mit aus keiner, mit
-    beobachten genau global_scan_localizer); mit beobachten dazu eine Zeile
-    zur letzten Probe der Lageprüfung (Urteil, Rechenzeit, Alter; nie eine
-    Lage), die nie ein Grund ist: Mit beobachten handelt niemand danach.
-    ``--vor-start``: mit beobachten zusätzlich Lokalisierer und Lageprüfung
-    der geladenen Umgebung gegen diesen Stand (ANDERS ist ein Hinweis). Mit
-    aus und passender Einstellung sind alle Ausgaben wie vor dem Paket.
+    gemischte Einstellung ist ein Grund. Prüfbar sind in diesem Stand aus,
+    beobachten und pruefen (suchen, umsehen: noch nicht gebaut, argparse
+    lehnt ab). ``--zustand``: die Schalter WIEDERFINDEN_SCHALTER
+    (continuous_pose_check des global_scan_localizer ab beobachten;
+    continuous_pose_check und unbidden_motion_watch des localization_guard
+    und report_localization_state des mission_manager ab pruefen), je
+    einzeln abgefragt und mit list_parameters gegengeprüft: unterhalb ihrer
+    Stufe „nicht deklariert oder false“, ab ihr true. Mit aus ist „nicht
+    lesbar“, etwa ohne Antwort während einer Vollscan-Suche, nur ein
+    Hinweis, true dagegen ein Grund; eine höhere Stufe zeigen dann Sender und
+    Empfänger (WIEDERFINDEN_BELEG). Sender der Statusthemen
+    (WIEDERFINDEN_QUELLEN): /localization/pose_check_json ab beobachten genau
+    global_scan_localizer, /localization/continuity_epoch ab pruefen genau
+    localization_guard, darunter niemand. Empfänger: ab pruefen liest
+    localization_guard /cmd_vel_nav mit (die Fahrbefehlskette erwartet ihn
+    dann zusätzlich, darunter ist er ein Grund) und mission_manager
+    /localization/status_json (darunter nicht). Mit beobachten und pruefen
+    eine Zeile zur letzten Probe der Lageprüfung (Urteil, Rechenzeit, Alter;
+    nie eine Lage), die nie ein Grund ist; mit pruefen dazu eine Zeile zum
+    Wächter (Phase, Art der Freigabe, Grund, Schatten „Bewegung ohne
+    Befehl“). Mit pruefen und Antrieb (verlangt oder im Netz) NICHT BEREIT:
+    Entscheidung des Integrators 3.8, pruefen geht nur zusammen mit suchen
+    mit Antrieb an den Roboter (WIEDERFINDEN_NUR_OHNE_ANTRIEB).
+    ``--vor-start``: ab beobachten zusätzlich die Dateien des Pakets in der
+    geladenen Umgebung gegen diesen Stand (WIEDERFINDEN_VERGLEICHE; ANDERS
+    ist ein Hinweis); ab pruefen sind Wächter und Lokalisierungsvertrag
+    Pflicht (WIEDERFINDEN_PFLICHT: ANDERS ist ein Grund), denn dann
+    entscheiden sie über die Freigabe. pruefen mit --antrieb: NICHT FREI
+    (wie oben). Mit aus und passender Einstellung sind alle Ausgaben wie vor
+    dem Paket.
 """
 from __future__ import annotations
 
@@ -760,28 +776,72 @@ VERGLEICH_PFLICHT = ('Fahrtor', 'Missionsdienst', 'Raumfahrt-Profil', 'Raumfahrt
 # Test hält beide gleich). Die verlangte Stufe kommt als Argument, nie aus dem,
 # was läuft.
 WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-WIEDERFINDEN_GEBAUT = ('aus', 'beobachten')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen')
+# Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nur zusammen
+# mit suchen mit Antrieb an den Roboter; solange suchen nicht gebaut ist, nur
+# ohne Antrieb (wie WIEDERFINDEN_NUR_OHNE_ANTRIEB in raumfahrt_kern.launch.py;
+# ein Test hält beide gleich). Grund wörtlich, damit Aufträge ihn mit grep
+# finden.
+WIEDERFINDEN_NUR_OHNE_ANTRIEB = ('pruefen',)
+WIEDERFINDEN_OHNE_ANTRIEB_GRUND = (
+    'Wiederfinden-Stufe pruefen nur ohne Antrieb: pruefen geht nur zusammen mit suchen mit '
+    'Antrieb an den Roboter (Entscheidung des Integrators 3.8), und suchen ist noch nicht gebaut')
 # Was die gebauten Stufen außer aus bewirken (für die Zeilen)
-WIEDERFINDEN_WIRKUNG = {'beobachten': 'laufende Lageprüfung nur als Status, niemand handelt '
-                                      'danach'}
+WIEDERFINDEN_WIRKUNG = {
+    'beobachten': 'laufende Lageprüfung nur als Status, niemand handelt danach',
+    'pruefen': ('laufende Lageprüfung ist Freigabebedingung des Wächters, Bewegung ohne Befehl '
+                'nur als Schatten, mission_manager meldet den Standort; nur ohne Antrieb'),
+}
 # Schalter (Knoten, Parameter, ab Stufe): unterhalb der Stufe „nicht
 # deklariert oder false“ (ein Stand vor dem Paket kennt ihn nicht), ab der
 # Stufe true. Je Name eine eigene Abfrage: Ein nicht deklarierter Name leert
 # sonst die ganze Antwort (wie bei GLOBAL_EBENEN); list_parameters bestätigt,
-# dass er wirklich fehlt (wie bei SIMZEIT).
-WIEDERFINDEN_SCHALTER = (('global_scan_localizer', 'continuous_pose_check', 'beobachten'),)
+# dass er wirklich fehlt (wie bei SIMZEIT). Wie WIEDERFINDEN_SCHALTER in
+# raumfahrt_kern.launch.py (ein Test hält beide gleich).
+WIEDERFINDEN_SCHALTER = (
+    ('global_scan_localizer', 'continuous_pose_check', 'beobachten'),
+    ('localization_guard', 'continuous_pose_check', 'pruefen'),
+    ('localization_guard', 'unbidden_motion_watch', 'pruefen'),
+    ('mission_manager', 'report_localization_state', 'pruefen'),
+)
 # Statusthemen des Pakets: Thema -> (einziger Sender, ab Stufe); darunter
 # sendet sie niemand (ein Sender hieße: eine höhere Stufe läuft).
 LAGEPRUEFUNG = '/localization/pose_check_json'
-WIEDERFINDEN_QUELLEN = {LAGEPRUEFUNG: ('global_scan_localizer', 'beobachten')}
+STETIGKEIT = '/localization/continuity_epoch'
+WAECHTERSTATUS = '/localization/status_json'
+WIEDERFINDEN_QUELLEN = {LAGEPRUEFUNG: ('global_scan_localizer', 'beobachten'),
+                        STETIGKEIT: ('localization_guard', 'pruefen')}
+# Empfänger, die das Paket ab einer Stufe anlegt: Thema -> (Knoten, ab Stufe).
+# Ab der Stufe muss der Knoten empfangen, darunter nicht. /cmd_vel_nav liest
+# der Wächter nur mit (Schatten „Bewegung ohne Befehl“); die Fahrbefehlskette
+# erwartet ihn dort ab pruefen zusätzlich zu ERWARTETE_EMPFAENGER (die selbst
+# unverändert bleibt).
+WIEDERFINDEN_EMPFAENGER = {'/cmd_vel_nav': ('localization_guard', 'pruefen'),
+                           WAECHTERSTATUS: ('mission_manager', 'pruefen')}
+# Was mit aus eine höhere Stufe zeigt, wenn ein Schalter nicht lesbar ist
+WIEDERFINDEN_BELEG = {
+    'global_scan_localizer': f'Sender von {LAGEPRUEFUNG}',
+    'localization_guard': f'Sender von {STETIGKEIT}, Empfänger von /cmd_vel_nav',
+    'mission_manager': f'Empfänger von {WAECHTERSTATUS}',
+}
 # Geladene Umgebung gegen diesen Stand, ab der Stufe (wie VERGLEICHE: ANDERS
-# ist ein Hinweis; mit beobachten handelt niemand nach der Lageprüfung).
+# ist ein Hinweis, außer bei WIEDERFINDEN_PFLICHT).
 WIEDERFINDEN_VERGLEICHE = (
     ('Lokalisierer', 'robot_navigation', '*/robot_navigation/global_scan_localizer.py',
      'src/robot_navigation/robot_navigation/global_scan_localizer.py', 'beobachten'),
     ('Lageprüfung', 'robot_navigation', '*/robot_navigation/pose_check.py',
      'src/robot_navigation/robot_navigation/pose_check.py', 'beobachten'),
+    ('Lokalisierungsvertrag', 'robot_navigation', '*/robot_navigation/localization_contract.py',
+     'src/robot_navigation/robot_navigation/localization_contract.py', 'pruefen'),
+    ('Wiederfinden-Ablauf', 'robot_navigation', '*/robot_navigation/relocalization_policy.py',
+     'src/robot_navigation/robot_navigation/relocalization_policy.py', 'pruefen'),
+    ('Missionsregeln', 'mission_manager', '*/mission_manager/execution_policy.py',
+     'src/mission_manager/mission_manager/execution_policy.py', 'pruefen'),
 )
+# Ab der Stufe ist ANDERS ein Grund (wie VERGLEICH_PFLICHT): Mit pruefen
+# entscheidet der Wächter mit der Halteregel des Lokalisierungsvertrags
+# (PoseCheckHold) über die Freigabe.
+WIEDERFINDEN_PFLICHT = {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen'}
 
 
 # ---------------------------------------------------------------------------
@@ -1184,7 +1244,10 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
     (z. B. anders installiert); den Stand der geladenen Module prüft der
     Kern selbst (raumfahrt_kern.launch.py, STAND_K6B). Ab der verlangten
     Stufe des Pakets Wiederfinden kommen dessen Dateien dazu
-    (WIEDERFINDEN_VERGLEICHE, ebenfalls nur Hinweise); mit aus wie vorher.
+    (WIEDERFINDEN_VERGLEICHE, Hinweise), und ab ihrer Stufe werden die in
+    WIEDERFINDEN_PFLICHT Pflicht (ab pruefen Wächter und
+    Lokalisierungsvertrag: sie entscheiden dann über die Freigabe); mit aus
+    wie vorher.
     """
     if finder is None:
         finder = _paketpraefix_finder()
@@ -1193,6 +1256,8 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
     rang = wiederfinden_rang(wiederfinden)
     vergleiche = list(VERGLEICHE) + [zeile[:4] for zeile in WIEDERFINDEN_VERGLEICHE
                                      if rang >= wiederfinden_rang(zeile[4])]
+    pflichten = set(VERGLEICH_PFLICHT) | {name for name, ab in WIEDERFINDEN_PFLICHT.items()
+                                          if rang >= wiederfinden_rang(ab)}
     gleich, anders, fehlt = [], [], []
     for name, paket, muster, eigen in vergleiche:
         praefix = finder(paket)
@@ -1208,7 +1273,7 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
         zeilen.append('  ANDERS als in diesem Stand: ' + ', '.join(anders))
     if fehlt:
         zeilen.append('  nicht gefunden: ' + ', '.join(fehlt))
-    pflicht = [name for name in anders if name in VERGLEICH_PFLICHT]
+    pflicht = [name for name in anders if name in pflichten]
     gruende = []
     if pflicht:
         gruende.append(
@@ -1240,6 +1305,9 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
         zeilen.append(f'Wiederfinden: verlangt Stufe {stufe} ({WIEDERFINDEN_WIRKUNG[stufe]}; '
                       'den Stand der Knoten prüft der Start)')
     gruende: list[str] = []
+    # Wie raumfahrt.launch.py und start_raumfahrt.sh (Entscheidung des Integrators 3.8)
+    if antrieb and stufe in WIEDERFINDEN_NUR_OHNE_ANTRIEB:
+        gruende.append(WIEDERFINDEN_OHNE_ANTRIEB_GRUND)
 
     fehlen = list(befund.get('pakete_fehlen') or [])
     if befund.get('pakete_fehler'):
@@ -2322,9 +2390,20 @@ def laufende_wiederfinden_stufe(schalter: dict) -> Optional[str]:
     return None
 
 
-def _lagepruefung_zeile(b: dict) -> str:
+LAGEPRUEFUNG_KOPF = {
+    'beobachten': 'Lageprüfung (Stufe beobachten, niemand handelt danach): ',
+    'pruefen': 'Lageprüfung (Stufe pruefen, Freigabebedingung des Wächters): ',
+}
+WAECHTER_KOPF = 'Wächter (Stufe pruefen): '
+# Nach einem Verlust gibt mit pruefen nur ein neuer Suchauftrag frei, also ein
+# Neustart (oder Kartenwechsel); die neue Suche im Stand kommt erst mit suchen.
+WAECHTER_VERLOREN_RAT = ('nur ein Neustart gibt wieder frei (Stufe suchen noch nicht gebaut): '
+                         + WIEDERFINDEN_RAT)
+
+
+def _lagepruefung_zeile(b: dict, stufe: str = 'beobachten') -> str:
     """Letzte Probe der laufenden Lageprüfung, ohne Lage (nur Urteil, Weg, Grund, Zeiten)."""
-    kopf = 'Lageprüfung (Stufe beobachten, niemand handelt danach): '
+    kopf = LAGEPRUEFUNG_KOPF[stufe]
     probe, alter = b.get('lagepruefung'), b.get('lagepruefung_alter_s')
     if not isinstance(probe, dict) or alter is None:
         return kopf + ('noch keine Probe (der global_scan_localizer prüft erst nach seinem '
@@ -2342,24 +2421,67 @@ def _lagepruefung_zeile(b: dict) -> str:
     return kopf + ', '.join(teile) + f', {vor(alter)}'
 
 
+def _waechter_zeile(b: dict, gruende: list) -> str:
+    """Stufe pruefen: Zustand des Wächters aus /localization/status_json (ohne Lage).
+
+    Phase, Art der Freigabe, Grund einer Sperre und der Schatten „Bewegung
+    ohne Befehl“. Nie ein Grund (ob frei, entscheidet /localization/ready,
+    _wiederfinden), außer der Status fehlt oder kommt ohne den Block der
+    Stufe pruefen: Dann läuft nicht, was verlangt ist, und der
+    mission_manager nähme ohne diesen Status keine Raumfahrt an.
+    """
+    status = b.get('lok_status')
+    if not isinstance(status, dict):
+        gruende.append(f'der Wächter meldet keinen Standortzustand der Stufe pruefen '
+                       f'(kein {WAECHTERSTATUS})')
+        return WAECHTER_KOPF + 'kein Status'
+    phase = status.get('phase')
+    if not isinstance(phase, str) or not phase:
+        gruende.append(f'der Wächter meldet keinen Standortzustand der Stufe pruefen '
+                       f'({WAECHTERSTATUS} ohne phase)')
+        return WAECHTER_KOPF + 'Status ohne Standortzustand der Stufe pruefen'
+    teile = [f'Phase {kurz(phase, 20)}']
+    probe = status.get('pose_check')
+    art = probe.get('kind') if isinstance(probe, dict) else None
+    if isinstance(art, str) and art:
+        teile.append(f'Art der Freigabe {kurz(art, 20)}')
+    verlust = status.get('loss')
+    grund = verlust.get('reason') if isinstance(verlust, dict) else None
+    if phase != 'localized' and isinstance(grund, str) and grund:
+        teile.append(kurz(grund, 100))
+    if phase == 'lost':
+        teile.append(WAECHTER_VERLOREN_RAT)
+    schatten = status.get('unbidden_motion')
+    if isinstance(schatten, dict):
+        anzahl = schatten.get('movements')
+        if isinstance(anzahl, int) and not isinstance(anzahl, bool):
+            teile.append(f'Bewegung ohne Befehl (nur Schatten): {anzahl} erkannt')
+    return WAECHTER_KOPF + ', '.join(teile)
+
+
 def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
-                        hinweise: Optional[list] = None) -> None:
+                        hinweise: Optional[list] = None, mit_antrieb: bool = False) -> None:
     """Laufende Einstellung des Pakets Wiederfinden gegen die verlangte Stufe.
 
     ``b``: wiederfinden_schalter ({(Knoten, Name): Wert, NICHT_DEKLARIERT
     oder None}; fehlt ein Paar, kam keine Antwort; fehlt der Schlüssel, wurde
-    nicht gefragt), endpunkte (Sender der WIEDERFINDEN_QUELLEN),
-    lagepruefung und lagepruefung_alter_s (letzte Probe, nur mit
-    beobachten). Höher, niedriger, gemischt oder nicht lesbar ist je ein
-    Grund. Mit aus und passender Einstellung keine Zeile (wie vor dem
-    Paket); fehlt der Schlüssel ganz, ist das nur mit aus unauffällig. Mit
-    aus ist ein nicht lesbarer Schalter (keine Antwort binnen der Frist, etwa
-    solange der einsträngige Lokalisierer sucht, oder kein Wahrheitswert)
-    nur ein Hinweis in ``hinweise`` (ohne: in ``zeilen``): Vor dem Paket
-    fragte das Werkzeug den Lokalisierer nie, eine höhere Stufe zeigt der
-    Sender der Lageprüfung; nur true bleibt dort ein Grund.
+    nicht gefragt), endpunkte (Sender der WIEDERFINDEN_QUELLEN, Empfänger der
+    WIEDERFINDEN_EMPFAENGER außer /cmd_vel*, die prüft _fahrbefehle),
+    lagepruefung und lagepruefung_alter_s (letzte Probe, ab beobachten),
+    lok_status (Wächter, mit pruefen). Höher, niedriger, gemischt oder nicht
+    lesbar ist je ein Grund. Mit aus und passender Einstellung keine Zeile
+    (wie vor dem Paket); fehlt der Schlüssel ganz, ist das nur mit aus
+    unauffällig. Mit aus ist ein nicht lesbarer Schalter (keine Antwort
+    binnen der Frist, etwa solange der einsträngige Lokalisierer sucht, oder
+    kein Wahrheitswert) nur ein Hinweis in ``hinweise`` (ohne: in
+    ``zeilen``): Vor dem Paket fragte das Werkzeug diese Knoten nie danach,
+    eine höhere Stufe zeigen Sender und Empfänger (WIEDERFINDEN_BELEG); nur
+    true bleibt dort ein Grund. ``mit_antrieb``: Antrieb verlangt oder im
+    Netz; mit einer Stufe aus WIEDERFINDEN_NUR_OHNE_ANTRIEB ein Grund.
     """
     rang = wiederfinden_rang(stufe)
+    if mit_antrieb and stufe in WIEDERFINDEN_NUR_OHNE_ANTRIEB:
+        gruende.append(WIEDERFINDEN_OHNE_ANTRIEB_GRUND)
     schalter = b.get('wiederfinden_schalter')
     abweichend = []
     if not isinstance(schalter, dict):
@@ -2373,7 +2495,7 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
             if stufe == 'aus' and wert is not True and not _schalter_passt(wert, an):
                 (zeilen if hinweise is None else hinweise).append(
                     f'HINWEIS: Wiederfinden-Schalter {knoten} {name} {_schalter_text(wert)} '
-                    f'– mit Stufe aus kein Grund (geprüft: Sender von {LAGEPRUEFUNG})')
+                    f'– mit Stufe aus kein Grund (geprüft: {WIEDERFINDEN_BELEG[knoten]})')
                 continue
             if not _schalter_passt(wert, an):
                 soll = 'true' if an else 'nicht deklariert oder false'
@@ -2388,15 +2510,23 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
                           'eine gemischte oder nicht lesbare Einstellung')
                        + ': ' + '; '.join(abweichend))
     endpunkte = b.get('endpunkte') or {}
-    quellen_gut = True
+    falsche_quellen = set()
     for thema, (sender_soll, ab) in WIEDERFINDEN_QUELLEN.items():
         soll = [sender_soll] if rang >= wiederfinden_rang(ab) else []
         sender = sorted(endpunkte.get(thema, ([], []))[0])
         if sender != soll:
-            quellen_gut = False
+            falsche_quellen.add(thema)
             gruende.append(f'{thema} sollte ' + (f'genau {sender_soll}' if soll else
                                                  f'niemand (Stufe {stufe})')
                            + f' senden, senden: {liste(sender)}')
+    for thema, (empfaenger_soll, ab) in WIEDERFINDEN_EMPFAENGER.items():
+        if thema.startswith(FAHRBEFEHL_PRAEFIX):
+            continue                         # Fahrbefehlskette: _fahrbefehle
+        an = rang >= wiederfinden_rang(ab)
+        if (empfaenger_soll in endpunkte.get(thema, ([], []))[1]) != an:
+            gruende.append(f'{empfaenger_soll} sollte {thema} '
+                           + ('empfangen' if an else f'nicht empfangen (Stufe {stufe})')
+                           + (', empfängt es nicht' if an else ', empfängt es'))
     if stufe == 'aus':
         return
     if not abweichend:
@@ -2404,8 +2534,10 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
                       + ', '.join(f'{k} {n} true' for k, n, ab in WIEDERFINDEN_SCHALTER
                                   if rang >= wiederfinden_rang(ab))
                       + f'; {WIEDERFINDEN_WIRKUNG[stufe]})')
-    if quellen_gut:
-        zeilen.append(_lagepruefung_zeile(b))
+    if LAGEPRUEFUNG not in falsche_quellen:
+        zeilen.append(_lagepruefung_zeile(b, stufe))
+    if stufe == 'pruefen':
+        zeilen.append(_waechter_zeile(b, gruende))
 
 
 def _position(b: dict, zeilen: list, gruende: list) -> None:
@@ -3050,7 +3182,24 @@ def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
                        'selbst')
 
 
-def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
+def erwartete_empfaenger(thema: str, wiederfinden: str = 'aus') -> Optional[tuple]:
+    """Erwartete Empfänger eines Fahrbefehlsthemas; None: keine Erwartung.
+
+    ERWARTETE_EMPFAENGER (unverändert, wie vor dem Paket), ab der Stufe dazu
+    die Leser aus WIEDERFINDEN_EMPFAENGER (ab pruefen der Wächter auf
+    /cmd_vel_nav, nur lesend). Darunter ist jeder weitere Empfänger ein Grund.
+    """
+    if thema not in ERWARTETE_EMPFAENGER:
+        return None
+    soll = tuple(ERWARTETE_EMPFAENGER[thema])
+    zusatz = WIEDERFINDEN_EMPFAENGER.get(thema)
+    if zusatz is not None and wiederfinden_rang(wiederfinden) >= wiederfinden_rang(zusatz[1]):
+        soll += (zusatz[0],)
+    return soll
+
+
+def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
+                 wiederfinden: str = 'aus') -> None:
     endpunkte = b.get('endpunkte') or {}
     sender, empfaenger = endpunkte.get('/cmd_vel', ([], []))
     echt = sorted(e for e in empfaenger if not ist_beobachter(e))
@@ -3079,20 +3228,26 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) 
             if fremd:
                 kette_gut = False
                 gruende.append(f'fremder Sender auf {thema}: ' + ', '.join(fremd))
-        if thema in ERWARTETE_EMPFAENGER:
+        soll = erwartete_empfaenger(thema, wiederfinden)
+        if soll is not None:
             hoert = sorted(x for x in e if not ist_beobachter(x))
-            if hoert != sorted(ERWARTETE_EMPFAENGER[thema]):
+            if hoert != sorted(soll):
                 kette_gut = False
-                gruende.append(f'{thema} sollte genau {ERWARTETE_EMPFAENGER[thema][0]} '
-                               f'empfangen, empfangen: {liste(hoert)}')
+                gruende.append(f'{thema} sollte genau {soll[0]} '
+                               + ''.join(f'und {x} (liest nur mit, Wiederfinden-Stufe '
+                                         f'{wiederfinden}) ' for x in soll[1:])
+                               + f'empfangen, empfangen: {liste(hoert)}')
         if thema in KEIN_EMPFAENGER:
             hoert = sorted(x for x in e if not ist_beobachter(x))
             if hoert:
                 kette_gut = False
                 gruende.append(f'{thema} sollte niemand empfangen, empfangen: ' + ', '.join(hoert))
     if kette_gut and antrieb is not None:
+        leser = [x for x in erwartete_empfaenger('/cmd_vel_nav', wiederfinden) or ()
+                 if x not in ERWARTETE_EMPFAENGER['/cmd_vel_nav']]
         zeilen.append('Fahrbefehlskette: controller_server -> Fahrtor -> velocity_smoother -> '
-                      'collision_monitor -> ' + ('base_hardware' if antrieb else 'niemand'))
+                      'collision_monitor -> ' + ('base_hardware' if antrieb else 'niemand')
+                      + ''.join(f' ({x} liest /cmd_vel_nav nur mit)' for x in leser))
 
 
 def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
@@ -3324,7 +3479,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende)
-    _wiederfinden_stufe(b, wiederfinden, zeilen, gruende, hinweise)
+    _wiederfinden_stufe(b, wiederfinden, zeilen, gruende, hinweise,
+                        mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []))
     _position(b, zeilen, gruende)
     gebunden = _bindung(b, zeilen, gruende)
     raum_zeilen, raum_gruende, _ = raeume_pruefen(b.get('raumstatus'), b.get('karte'))
@@ -3343,7 +3499,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _anfahrverhalten(b, mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []), zeilen,
                      gruende)
     _laser(b, polygon, grenze, zeilen, gruende)
-    _fahrbefehle(b, antrieb, zeilen, gruende)
+    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden)
     _tor(b, antrieb, zeilen, gruende)
     _simzeit(b, zeilen, gruende)
     _nav2(b, zeilen, gruende)
@@ -3598,10 +3754,11 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     Bindung des Raumspeichers (bindung_anstossen_noetig) und ist ``anstossen``
     gesetzt, geht GENAU EINMAL „list“ an den Kartenspeicher (einzige
     schreibende Handlung); danach wird noch einmal gesammelt. Zeilen dazu
-    stehen unter ``vorab``. Die Schalter des Pakets Wiederfinden und die
-    Sender seiner Statusthemen liest es immer (auch mit aus: eine höhere
-    Stufe wäre ein Grund); die Lageprüfung abonniert es nur ab beobachten
-    (ihre Lage wird nie ausgegeben).
+    stehen unter ``vorab``. Die Schalter des Pakets Wiederfinden (an
+    Lokalisierer, Wächter und mission_manager) und die Sender und Empfänger
+    seiner Themen liest es immer (auch mit aus: eine höhere Stufe wäre ein
+    Grund); die Lageprüfung abonniert es nur ab beobachten (ihre Lage wird
+    nie ausgegeben).
     """
     import rclpy
     from geometry_msgs.msg import PoseStamped
@@ -3703,6 +3860,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                          for t in sorted({t for t in themen if t.startswith(FAHRBEFEHL_PRAEFIX)}
                                          | set(ERWARTETE_SENDER) | set(STATUS_QUELLEN)
                                          | set(WIEDERFINDEN_QUELLEN)
+                                         | set(WIEDERFINDEN_EMPFAENGER)
                                          | {NOTAUS, NOTAUS_ANFORDERUNG, ZIELTHEMA, STARTLAGE})}
             alle_knoten = [n for n in knoten.get_node_names() if n != eigen]
             knoten_angaben, aktionskunden = graph_angaben(knoten, eigen)
@@ -3949,8 +4107,8 @@ def main(argv=None) -> int:
     p.add_argument('--wiederfinden', type=_wiederfinden_stufe_argument, default='aus',
                    metavar='STUFE',
                    help='verlangte Stufe des Pakets Wiederfinden (wie start_raumfahrt.sh '
-                        '--wiederfinden): aus (Vorgabe) oder beobachten; vor dem Start und '
-                        'im Zustand muss genau sie laufen')
+                        '--wiederfinden): aus (Vorgabe), beobachten oder pruefen (nur ohne '
+                        'Antrieb); vor dem Start und im Zustand muss genau sie laufen')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
