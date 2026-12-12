@@ -1457,3 +1457,195 @@ def test_wf_scharf_nach_versetzen_moeglich_und_start_eindeutig():
                 0.0, abs=1e-6)
     vor = _vorpruefung(m, m['szenarien'][0])
     assert vor['start']['genug'] and vor['abgleich']['angenommen'], vor
+
+
+# ---------------------------------------------------------------------------
+#  Stufe umsehen und Zusatz heck_bestaetigt (Simulation Commit 34)
+# ---------------------------------------------------------------------------
+
+UMSEHEN_MANIFEST = {'g1': ORDNER / 'g1_wf_umsehen.json', 'g2': ORDNER / 'g2_wf_umsehen.json',
+                    'g3': ORDNER / 'g3_doppelzimmer_wf_umsehen.json'}
+UMSEHEN_HECK = {'wiederfinden': 'umsehen', 'wiederfinden_heck_bestaetigt': 'true'}
+# Feste Liste des Auftrags (vor dem ersten Lauf): kette G2, wf_umsehen G1 (mit bewegung_scharf)
+# und G2, ring, notaus, budget, scan_alt, heck je G2, wf_schleife_umsehen (G3 statt G1), Ruhe G2
+UMSEHEN_IDS = {
+    'g2': ['wf_umsehen_g2_kette', 'wf_umsehen_g2', 'wf_umsehen_g2_ring', 'wf_umsehen_g2_notaus',
+           'wf_umsehen_g2_budget', 'wf_umsehen_g2_scan_alt', 'wf_umsehen_g2_heck',
+           'wf_umsehen_g2_ruhe'],
+    'g1': ['wf_umsehen_g1_scharf'], 'g3': ['wf_umsehen_g3_schleife']}
+UMSEHEN_ZIEL = {'g2': (53, (0.03, 4.43, 120.0), 2), 'g1': (11, (9.25, 1.8, 60.0), 1)}
+
+
+@pytest.fixture(scope='module')
+def umsehen():
+    return {g: rs.lade_manifest(p) for g, p in UMSEHEN_MANIFEST.items()}
+
+
+def _umsehen_szenario(umsehen, kennung):
+    return next(s for m in umsehen.values() for s in m['szenarien'] if s['id'] == kennung)
+
+
+def test_wf_umsehen_manifeste_feste_liste(umsehen, manifeste):
+    """Eigene Manifeste (bewertung 2), vor dem ersten Lauf festgelegt (mit der Regel für
+    ungültige Läufe), genau die Szenarien der festen Liste; ohne heck_bestaetigt nur die Kette,
+    mit bewegung_scharf nur G1; Welt der erfundenen Grundrisse."""
+    for g, pfad in UMSEHEN_MANIFEST.items():
+        roh = json.loads(pfad.read_text(encoding='utf-8'))
+        assert roh['bewertung'] == 2 and 'vor dem ersten Lauf dieser Liste' in roh['festgelegt']
+        assert 'stapel_bereit false' in roh['festgelegt']
+        assert 'genau einmal wiederholt, gekennzeichnet' in roh['festgelegt']
+        assert [s['id'] for s in umsehen[g]['szenarien']] == UMSEHEN_IDS[g]
+        for s in umsehen[g]['szenarien']:
+            soll = dict(UMSEHEN_HECK)
+            if s['id'].endswith('_kette'):
+                soll = {'wiederfinden': 'umsehen'}
+            if g == 'g1':
+                soll['wiederfinden_bewegung_scharf'] = 'true'
+            assert s['schalter'] == soll, s['id']
+            assert rs.schalter_vorab(rs.schalter_fuer(s)) == []
+            assert not any(k.startswith('bekannte_grenze') for k in s), s['id']
+    assert umsehen['g1']['welt'] == manifeste[G1]['welt']
+    assert umsehen['g2']['welt'] == manifeste[G2]['welt']
+    assert json.loads(UMSEHEN_MANIFEST['g3'].read_text())['welt_aus'] == \
+        'g3_doppelzimmer_wf_suchen.json'
+    assert 'G3 statt G1' in json.loads(UMSEHEN_MANIFEST['g3'].read_text())['festgelegt']
+    assert sum(len(m['szenarien']) for m in umsehen.values()) == 10
+
+
+def _regel_ziel(schau, schritte_bis_eindeutig):
+    """Die feste Regel des Manifests: erste Lage der Klasse umsehen_hilft mit freiem
+    Drehbereich in der Reihenfolge von ort_ziehen, Ort mit 12 Blickrichtungen, Freiraum der
+    Karte ab 0,55 m, vor dem letzten Schritt nicht eindeutig (Bestenabstand höchstens 1,10),
+    danach eindeutig (ab 1,22) -> Nummer."""
+    sha = schau['eingaben']['grundriss_sha256']
+    alle = rl.klassen_je_lage(schau)
+    orte = {}
+    for z in alle:
+        orte.setdefault((z['x'], z['y']), {})[rl.blick_von(z['gier'])] = z
+    kand = sorted((z for z in alle if z['klasse'] == 'umsehen_hilft' and z['drehbereich_frei']),
+                  key=lambda z: rl.reihenfolge(sha, z))
+    for n, z in enumerate(kand):
+        blicke = orte[(z['x'], z['y'])]
+        if len(blicke) != 12 or z['frei_karte'] < 0.55:
+            continue
+        b = rl.blick_von(z['gier'])
+        folge = [blicke[(b + 3 * k) % 12] for k in range(schritte_bis_eindeutig + 1)]
+        if all(rl.stufe(e) is None and e['abstand'] <= 1.10 for e in folge[:-1]) \
+                and rl.stufe(folge[-1]) == 'eindeutig' and folge[-1]['abstand'] >= 1.22:
+            return n
+    return None
+
+
+def test_wf_umsehen_ziel_nach_fester_regel_aus_der_lagenschau(umsehen, schauen):
+    for g, (nummer, lage, schritte) in UMSEHEN_ZIEL.items():
+        schau = schauen[G1 if g == 'g1' else G2]
+        assert _regel_ziel(schau, schritte) == nummer, g
+        x, y, gier = rl.ort_ziehen(schau, 'umsehen_hilft', True, nummer)
+        assert (x, y, round(math.degrees(gier))) == lage
+        for s in umsehen[g]['szenarien']:
+            v = [e for e in s.get('ereignisse') or () if e['art'] == 'versetzen']
+            if g == 'g2' and s['id'] == 'wf_umsehen_g2_ruhe':
+                assert v == [] and s['raum'] == 'Ost'
+                continue
+            assert v[0]['ort'] == {'aus': 'lagenschau', 'klasse': 'umsehen_hilft',
+                                   'drehbereich_frei': True, 'nummer': nummer}, s['id']
+            assert v[0]['nach'] == {'bereit_s': 0.5, 'steht': True}
+    # Mit Drehung von Hand (Kreisel): G2 aus 60° nach 120°, G1 aus 0° nach 60°
+    assert _umsehen_szenario(umsehen, 'wf_umsehen_g2')['start'][2] == pytest.approx(
+        math.radians(60), abs=1e-4)
+    assert _umsehen_szenario(umsehen, 'wf_umsehen_g1_scharf')['start'] == [1.75, 1.75, 0.0]
+
+
+def test_wf_umsehen_gegenstaende_aus_der_lage_des_ziels(umsehen, manifeste):
+    """Ring: Gegenstand 0,45 m seitlich (nächster Punkt), außerhalb des Mastschattens, frei von
+    Wänden, nicht auf dem Gehäuse. Heck: schmaler Pfosten 0,20 m hinter base_link, frei vom
+    Gehäuse am Ziel, bei positiver Drehung berührt die Hinterkante ihn vor 90°, der Laser sieht
+    ihn bis dahin nicht (Mastschatten)."""
+    from ap06_world import rectangle
+    x, y, gier = 0.03, 4.43, math.radians(120.0)
+    welt = rs.welt_bauen(manifeste[G2], [x, y, gier])
+    ring = next(e for e in _umsehen_szenario(umsehen, 'wf_umsehen_g2_ring')['ereignisse']
+                if e['art'] == 'sperre')['rechteck']
+    nx, ny = min(max(x, ring[0]), ring[1]), min(max(y, ring[2]), ring[3])
+    assert math.hypot(nx - x, ny - y) == pytest.approx(0.45, abs=0.005)
+    richtung = math.degrees(rs.gier_abstand(math.atan2((ring[2] + ring[3]) / 2 - y,
+                                                       (ring[0] + ring[1]) / 2 - x), gier))
+    assert 45.0 <= richtung <= 135.0                  # seitlich, nicht im Mastschatten (146..214°)
+    assert welt.frei(rectangle(*ring), 0.02)
+    assert rs.kontur_freiraum((x, y, gier), [rectangle(*ring)]) > 0.05
+    pfosten = next(e for e in _umsehen_szenario(umsehen, 'wf_umsehen_g2_heck')['ereignisse']
+                   if e['art'] == 'sperre')['rechteck']
+    assert pfosten[1] - pfosten[0] == pytest.approx(0.04) and pfosten[3] - pfosten[2] == \
+        pytest.approx(0.04)
+    mitte = ((pfosten[0] + pfosten[1]) / 2, (pfosten[2] + pfosten[3]) / 2)
+    hinter = -((mitte[0] - x) * math.cos(gier) + (mitte[1] - y) * math.sin(gier))
+    seitlich = -(mitte[0] - x) * math.sin(gier) + (mitte[1] - y) * math.cos(gier)
+    assert hinter == pytest.approx(0.22, abs=0.002) and abs(seitlich) < 0.002
+    box = rectangle(*pfosten)
+    assert rs.kontur_freiraum((x, y, gier), [box]) > 0.05
+    beruehrt = next(g for g in range(0, 91) if rs.kontur_freiraum(
+        (x, y, gier + math.radians(g)), [box]) <= 0.0)
+    assert 30 <= beruehrt <= 90
+    # Bis zur Berührung im Mastschatten: Richtung vom Laser zum Pfosten in base_link
+    for g in range(0, beruehrt + 1):
+        h = gier + math.radians(g)
+        lx, ly = x + rs.LASER_TF[0] * math.cos(h), y + rs.LASER_TF[0] * math.sin(h)
+        winkel = math.degrees(rs.gier_abstand(math.atan2(mitte[1] - ly, mitte[0] - lx), h))
+        assert abs(winkel) >= 146.0 + 3.0, g          # 146..214° = |Winkel| ab 146°
+
+
+def test_wf_umsehen_kopien_und_aufbau(umsehen):
+    """G3 und Ruhe sind Kopien der Stufe suchen bis auf Schalter, Text und Erwartungen; die
+    Szenarien der Störungen gleich wf_umsehen_g2 bis auf ihr Ereignis und ihre Erwartungen."""
+    g3_roh = json.loads((ORDNER / 'g3_doppelzimmer_wf_suchen.json').read_text())
+    alt = next(s for s in g3_roh['szenarien'] if s['id'] == 'wf_suchen_g3_schleife_1')
+    neu = json.loads(UMSEHEN_MANIFEST['g3'].read_text())['szenarien'][0]
+    for k in set(alt) | set(neu):
+        if k in ('id', 'beschreibung', 'schalter', 'erwartet', 'auftraege'):
+            continue
+        assert neu.get(k) == alt.get(k), k
+    assert neu['auftraege'][0] == alt['auftraege'][0]
+    assert dict(neu['auftraege'][1], pause_s=90.0) == alt['auftraege'][1]
+    assert neu['erwartet']['gescheiterte_auftraege_hoechstens'] == 4
+    assert neu['erwartet']['drehschritte_hoechstens'] == 3
+    such = json.loads((ORDNER / 'g2_wf_suchen.json').read_text())
+    ruhe_alt = next(s for s in such['szenarien'] if s['id'] == 'wf_suchen_g2_west_ost_ueblich')
+    ruhe = _umsehen_szenario(umsehen, 'wf_umsehen_g2_ruhe')
+    for k in ('start', 'raum', 'stoerung', 'stoerungen', 'grundlinie_wie'):
+        assert ruhe[k] == ruhe_alt[k], k
+    for k, w in ruhe_alt['erwartet'].items():
+        assert ruhe['erwartet'][k] == w, k
+    assert ruhe['erwartet']['kein_fenster'] is True
+    basis = _umsehen_szenario(umsehen, 'wf_umsehen_g2')
+    for kennung, art in (('wf_umsehen_g2_ring', 'sperre'), ('wf_umsehen_g2_notaus', 'notaus'),
+                         ('wf_umsehen_g2_scan_alt', 'laserpause'),
+                         ('wf_umsehen_g2_heck', 'sperre'),
+                         ('wf_umsehen_g2_budget', 'knoten_beenden')):
+        s = _umsehen_szenario(umsehen, kennung)
+        for k in ('start', 'raum', 'stoerung', 'stoerungen', 'muss_eintreten'):
+            assert s[k] == basis[k], (kennung, k)
+        assert s['ereignisse'][0] == basis['ereignisse'][0]
+        assert [e['art'] for e in s['ereignisse'][1:]] == [art], kennung
+    for kennung in ('wf_umsehen_g2_notaus', 'wf_umsehen_g2_scan_alt'):
+        e = _umsehen_szenario(umsehen, kennung)['ereignisse'][1]
+        assert e['nach'] == {'bewegung': 'sucht_dreht', 'seit_s': 3.0}
+    assert _umsehen_szenario(umsehen, 'wf_umsehen_g2_scan_alt')['ereignisse'][1]['dauer_s'] < 3.0
+    b = _umsehen_szenario(umsehen, 'wf_umsehen_g2_budget')
+    assert b['fehlwaechter']['nummer_ab'] > 100 and b['fehlwaechter']['fenster_alle_s'] > 14.0
+    assert b['ereignisse'][1]['knoten'] == 'localization_guard'
+    assert b['ereignisse'][1]['nach'] == {'ereignis': 'v1', 'nach_s': 3.0}
+    # Erwartungen aus Entwurf 6.3
+    e = basis['erwartet']
+    assert e['schrittwinkel_grad'] == [80.0, 100.0] and e['schrittdauer_hoechstens_s'] == 12.0
+    assert e['drehrate_hoechstens'] == 0.15 and e['drehweg_hoechstens_m'] == 0.05
+    assert e['freigabe_nach_hoechstens_schritten'] == 3
+    assert _umsehen_szenario(umsehen, 'wf_umsehen_g2_scan_alt')['erwartet'][
+        'tor_null_nach_letztem_scan_s'] == 0.85
+    h = _umsehen_szenario(umsehen, 'wf_umsehen_g2_heck')['erwartet']
+    assert h['heckecke_tempo_hoechstens_m_s'] == 0.05 and h['blockiert_binnen_s'] == 3.0
+    assert 'kein_kontakt' not in h and h['kontakt_erwartet'] is True
+    k = _umsehen_szenario(umsehen, 'wf_umsehen_g2_kette')['erwartet']
+    assert k['knoten_lehnt_ab_grund'] == 'Bereich hinter Amadeus nicht einsehbar'
+    assert k['tormodus_nie'][0] == 'localization_look_around'
+    assert _umsehen_szenario(umsehen, 'wf_umsehen_g2_ring')['erwartet'][
+        'wahre_drehrate_unter'] == 0.01

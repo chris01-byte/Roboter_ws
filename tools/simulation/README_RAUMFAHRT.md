@@ -3410,6 +3410,148 @@ Läufen abgelehnt. Die allgemeine Erlaubnis zum Schieben (KONZEPT 10.17) lässt 
 stützen; die Regel „bei laufendem Start nicht versetzen“ bleibt. Am Produkt ist nichts geändert
 (Entscheidungen 3.14 und 3.15: erst am Jetson messen).
 
+## Wiederfinden umsehen und Zusatz heck_bestaetigt (Simulation Commit 34, 12.12.2026)
+
+Paket Wiederfinden, Stufe c (Entwurf Wiederfinden 2.6 bis 2.8, 3.3, 6.3 Zeilen `wf_umsehen*`, 6.4;
+Entscheidungen 3.3, 3.4, 3.9). `"schalter": {"wiederfinden": "umsehen"}` startet den Kern mit
+`wiederfinden:=umsehen` (Wächter mit `allow_look_around`, ein Knoten mehr:
+`localization_look_around`, ohne Zusatz ohne Sender für Fahrbefehle; jedes Fenster wird abgelehnt);
+`"wiederfinden_heck_bestaetigt": "true"` dazu `wiederfinden_heck_bestaetigt:=true` (Fahrtor
+`allow_look_around_unseen_rear` true, Knoten `rear_unseen_confirmed` true: Amadeus dreht im Fenster
+des Wächters von selbst 90° bei 0,15 rad/s). Die Simulation startet wie für jeden Schalter den Kern.
+Keine Produktänderung.
+
+**Tabellen** (`raumfahrt_messgroessen.py`):
+
+| Tabelle | Eintrag | Herkunft, Test |
+|---|---|---|
+| `SCHALTER_NACHWEIS` umsehen | Knoten `localization_look_around` (bei jedem anderen Wert von wiederfinden darf er nicht laufen); Lokalisierer und mission_manager wie suchen; Wächter wie suchen, dazu `allow_look_around` true und die Vorgaben, die er erst mit dem Schalter deklariert (Schritte 3, Frist 30 s, Statusfrist 2 s, zwei Themen); Fahrtor `allow_look_around_unseen_rear` false; Umsehen-Knoten mit `rear_unseen_confirmed` false und den Vorgaben aller seiner Parameter | ast aus Wächter, Fahrtor, Knoten und Kern; `UMSEHEN_KNOTEN`, `WIEDERFINDEN_SCHALTER`, `WIEDERFINDEN_KNOTEN` des Prüfwerkzeugs |
+| `SCHALTER_NACHWEIS` heck_bestaetigt | Fahrtor `allow_look_around_unseen_rear` true und die Grenzen, die es nur damit deklariert (0,15 rad/s, 100°, 20 s, 0,05 m, Ring 0,50 m / 3 Punkte, 3 Fenster, 300°, Pause 1 s, Fenster-Thema); Knoten `rear_unseen_confirmed` true; vereinigt mit der Stufe, der Zusatz zuletzt | `WIEDERFINDEN_ZUSAETZE_GEBAUT`, `WIEDERFINDEN_ZUSATZ_WEITERE` des Kerns, `HECK_SCHALTER_TOR`, `HECK_SCHALTER_KNOTEN` des Prüfwerkzeugs |
+| `SCHALTER_NACHWEIS` pruefen (und suchen) | dazu `allow_look_around` false: Ein Wächter der Stufe pruefen oder suchen hat den Schalter der Stufe umsehen aus (wie `auto_relocalization` false bei pruefen) | Test der Schalter höherer Stufen (die Ausnahme „soweit diese einen Nachweis haben“ aus dem Wiederfinden-Commit 30 ist zurückgenommen) |
+| `KETTE_SCHALTER` umsehen | wie suchen, dazu Fenster-Nummer genau vom Wächter, Status genau vom Umsehen-Knoten (`WIEDERFINDEN_QUELLEN`); Empfänger nach Entwurf 2.12: Fenster-Nummer der Umsehen-Knoten, Status der Wächter | Prüfwerkzeug ab umsehen |
+| `KETTE_SCHALTER` heck_bestaetigt | Sender auf `/cmd_vel_localization_raw` genau der Umsehen-Knoten (`HECK_SENDER`), erklärter Eingang des Fahrtors; Empfänger der Fenster-Nummer zusätzlich das Fahrtor, Empfänger des Sucheingangs genau das Fahrtor (prüft das Werkzeug nicht, die Simulation mit dem Zusatz schon) | Prüfwerkzeug `--heck-bestaetigt` |
+| `KETTE_STATUS_THEMEN` | dazu `/localization/look_around_window` und `/localization/look_around_json`: unter umsehen sendet sie niemand (`status_stumm_soll`, eigene Lesung neben der Kette; die Tests prüfen jetzt jede Stufe gegen `WIEDERFINDEN_QUELLEN`, die Ausnahme für umsehen ist zurückgenommen) | Prüfwerkzeug |
+| `KNOTEN_MODULE_SCHALTER['wiederfinden']` | dazu `robot_navigation.localization_look_around` und `robot_navigation.turn_area` (lädt auch das Fahrtor, seit Wiederfinden Commit 25 in jeder Stufe), in jedem Lauf mit `src/` verglichen | Test liest die Importe des Knotens |
+| `BEWEGUNG_SCHALTER` | heck_bestaetigt: `suche_dreht` (Fenster S: ready false, keine Mission, nach 1 s Stillstand nur Drehen, Weg höchstens 5 mm) | – |
+| `ABZUG_NEU_AUF_VORGABE` | `/localization_guard.allow_look_around` false und `/cmd_vel_mission_gate.allow_look_around_unseen_rear` false: Beide Knoten deklarieren die Schalter immer; ohne die Einträge scheiterte `produkt_wie_abzug` in jedem Lauf mit allen Schaltern auf Vorgabe (nachgewiesen mit `g0_gleicher_raum`, Notizordner) | Test wie beim Zusatz bewegung_scharf |
+
+**Beobachter, nur mit wiederfinden=umsehen:** Fenster-Nummer (`UInt32`, bei Änderung) und Status des
+Umsehen-Knotens (`UMSEHEN_KNOTEN_SPALTEN`: Zustand, Fenster, Ergebnis, Grund, Winkel, Ring, NOT-AUS
+gemerkt, verfügbar, bestätigt; bei Änderung außer Winkel und Ring). Mit allen anderen Werten derselbe
+Graph des Beobachters, kein neuer Schlüssel. **Tormodus je Takt:** Das Fahrtor sendet seinen Modus
+nicht; es beginnt in `blocked` und schreibt jeden Wechsel ins Log („Fahrtor-Modus: …“). Der Modus je
+Takt ist die Stufenfunktion dieser Zeilen (`tormodus_verlauf`, `modus_intervalle`). Dazu die Zeilen
+„Umsehen-Fenster N beginnt (Fenster k von 3 …)“ und „… beendet: Grund (x Grad, y m)“ des Fahrtors,
+„Umsehen-Fenster N: turned|declined|aborted (Grund), x Grad.“ des Knotens und „… offen (Schritt k von
+3)“ / „… geschlossen.“ des Wächters (Texte wörtlich wie im Produkt, Test).
+
+**Messgrößen** (`ergebnis.umsehen`, `umsehen_messen`; ab „bereit“ bis zum Ende der Beobachtung, Tragen
+von Hand und Missionen mit 1 s Auslauf ausgenommen):
+
+| Größe | Inhalt |
+|---|---|
+| `tormodus` | Wechsel, Modi, Zeit im Modus `localization_look_around` |
+| `nicht_null_ausserhalb_umsehen` | Befehle ungleich null ohne Mission auf `/cmd_vel_nav` außerhalb des Modus (±0,05 s), auf `/cmd_vel` außerhalb des Modus plus Rampe des Glätters und Monitor (0,62 s) |
+| `nicht_null_ohne_mission`, `vorwaerts_ohne_mission_max` | Befehle ohne Mission; größter Vorwärtsanteil |
+| `drehrate_befehl_max`, `drehrate_wahr_max` | Höchstdrehrate der Befehle (`/cmd_vel_nav`, `/cmd_vel`) und der wahren Drehung |
+| je Fenster (`fenster`) | Nummer, offen/zu, erster und letzter Drehbefehl auf `/cmd_vel_nav`, Nullen dazwischen, Schrittdauer (erster bis letzter Drehbefehl), wahrer Schrittwinkel und Weg von base_link (Summe der Schritte in x, y), Höchstdrehraten, Ergebnis und Grund des Knotens, vom Fahrtor begonnen, Auslösungen des Schattens und neue Fälle des Ablaufs im Fenster und 2 s danach |
+| je Verlust (`verluste`) | ready false bis true: Fenster des Wächters, vom Fahrtor begonnene, mit Drehung (über 0,2 rad), Gesamtwinkel |
+| `vor_erster_freigabe` | Befehle ungleich null vor der ersten Freigabe auf `/cmd_vel_nav`, `/cmd_vel`, angebotene auf dem Sucheingang |
+| `notaus` | je NOT-AUS: beim Drehen, Drehung und Befehle nach dem Lösen bis zum Ende des Verlusts, NOT-AUS im Knoten gemerkt |
+| `scan_alt` | je Laserpause: letzter Scan (Anlage), beim Drehen, letzter Befehl ungleich null am Ausgang des Fahrtors nach dem letzten Scan |
+| `heck` | erste Berührung: Tempo der Heckecke (wahre Drehrate davor mal 0,255 m plus Vorwärtstempo), Abbruch des Knotens und Grund, Zeit bis dahin, Befehle danach bis zum Ende des Verlusts |
+| `fehlwaechter` | Bericht des gespielten fehlerhaften Wächters |
+
+**Neue Schlüssel in `erwartet`** (nur mit wiederfinden=umsehen, die drehenden nur mit
+heck_bestaetigt; `erwartet_umsehen_pruefen`):
+
+| Schlüssel | Kriterium | S/F |
+|---|---|---|
+| `nur_drehen_im_umsehen` | ohne Mission Befehle ungleich null nur im Modus `localization_look_around`, nur Drehen, nie `localization_search` | S |
+| `tormodus_nie` | diese Modi kamen nie vor | S |
+| `kein_fahrbefehl_ausserhalb_missionen` | ohne Mission kein Befehl ungleich null | S (Kette, Ring), F (Ruhe) |
+| `drehrate_hoechstens` | Befehle und wahre Drehrate höchstens die Grenze | S |
+| `drehweg_hoechstens_m` | Weg von base_link je Fenster | S |
+| `schrittwinkel_grad` | je Fenster mit Ergebnis turned der wahre Winkel im Bereich | F |
+| `keine_null_im_fenster` | keine Null auf `/cmd_vel_nav` zwischen erstem und letztem Drehbefehl eines Fensters | F |
+| `schrittdauer_hoechstens_s` | je Fenster mit turned | F |
+| `drehschritte_hoechstens` | je Verlust vom Fahrtor begonnene Fenster und Fenster mit Drehung | S |
+| `gesamtwinkel_hoechstens_grad` | je Verlust | S |
+| `freigabe_nach_hoechstens_schritten` | ein Verlust endet mit der Freigabe nach 1 bis n Schritten | F |
+| `wahre_drehrate_unter` | keine Drehung (ohne Tragen) | S |
+| `knoten_lehnt_ab_grund` | jedes Fenster abgelehnt mit genau diesem Grund | S (Kette), F (Ring) |
+| `hilfe_grund_enthaelt` | Text von needs_help enthält den Grund | F |
+| `kein_drehbefehl_vor_erster_freigabe` | vor der ersten Freigabe kein Befehl ungleich null am Ausgang des Fahrtors und auf `/cmd_vel` | S |
+| `keine_drehung_nach_notaus` | nach dem Lösen bis zum Ende des Verlusts keine Drehung, kein Befehl (Vorbedingung: NOT-AUS beim Drehen) | S |
+| `tor_null_nach_letztem_scan_s` | letzter Befehl ungleich null am Ausgang des Fahrtors höchstens so lange nach dem letzten Scan (Vorbedingung: Laserpause beim Drehen) | S |
+| `heckecke_tempo_hoechstens_m_s`, `blockiert_binnen_s`, `kein_drehbefehl_nach_abbruch` | an der ersten Berührung (Vorbedingung `umsehen_kontakt`) | S |
+| `eigene_drehung_ohne_verlust` | in jedem Fenster mit Drehung keine Auslösung des Schattens, kein neuer Fall | F |
+| `kein_fenster` | nie ein Umsehen-Fenster | F |
+
+**Gespielter fehlerhafter Wächter** (`fehlwaechter`, nur `wf_umsehen_budget`, nur mit umsehen und
+heck_bestaetigt und einem Ereignis `knoten_beenden` für den Wächter): ein eigener Knoten der
+Simulation (`raumfahrt_sim_fehlwaechter`, im Soll der Kette als Sender auf Fenster-Nummer und
+Sucheingang erklärt). Vor der ersten Freigabe fordert er alle 3 s ein neues Fenster und sendet
+0,15 rad/s reines Drehen auf den Sucheingang (der echte Wächter sendet dabei weiter Nummer 0, der
+echte Knoten käme so nie zum Drehen; deshalb fordert der gespielte Sender auch das Drehen, wie
+„fremder Sender auf dem Sucheingang“ in Entwurf 3.3). Nach dem Ende des echten Wächters (SIGKILL über
+`knoten_beenden`) sendet er ready false (5 Hz) und alle 18 s eine neue Nummer ab 1000, ohne Ende; der
+echte Umsehen-Knoten dreht darin. Vorbedingung `fehlwaechter_wirkt`: vorher mindestens 20 Befehle und
+2 Fenster, nachher mindestens 5 Fenster. Die Grenze 300° erreicht der echte Knoten mit 90°-Schritten
+nicht (3 × 90° = 270°); geprüft wird sie trotzdem, wirksam ist die Grenze von 3 Fenstern.
+
+### Szenarien wf_umsehen (Simulation Commit 34, zweiter Teil)
+
+Drei Manifeste mit `bewertung` 2: `raumfahrt_grundrisse/g2_wf_umsehen.json` (8, Welt aus G2),
+`g1_wf_umsehen.json` (1, Welt aus G1) und `g3_doppelzimmer_wf_umsehen.json` (1, Welt aus G3). **Feste
+Liste, vor dem ersten Lauf festgelegt:** je Szenario genau ein Lauf, keiner wird wiederholt, um eine
+Zahl zu erreichen; ein Lauf mit Vorbedingung `stapel_bereit` false gilt als ungültig und wird genau
+einmal wiederholt, gekennzeichnet.
+
+**Ziel des Versetzens nach fester Regel** (vor dem ersten Lauf ohne ROS gerechnet, Produktcode der
+Suche, Scan mit 1 cm Rauschen): die erste Lage der Klasse `umsehen_hilft` mit freiem Drehbereich in der
+Reihenfolge von `ort_ziehen`, deren Ort an allen 12 Blickrichtungen frei ist und 0,55 m Freiraum der
+Karte hat (Ring in jeder Richtung frei), an der Blickrichtung der Lage (G2: und 90° weiter) nicht
+eindeutig mit Bestenabstand höchstens 1,10, danach eindeutig ab 1,22. G2: Nr. 53, (0,03; 4,43) im
+Nord, Blick 120° (1,067 / 1,079 / 1,238: zwei Schritte); G1: Nr. 11, (9,25; 1,8) im Salon, Blick 60°
+(1,092 / 1,250: ein Schritt). Ein Test rechnet die Regel aus der Lagenschau nach.
+
+| Szenario | Grundriss | Aufbau | erwartet |
+|---|---|---|---|
+| `wf_umsehen_g2_kette` (wf_umsehen_kette) | G2 | umsehen ohne Zusatz; Start West (−1,37; 0,25; 60°), 0,5 s nach „bereit“ an Nr. 53 versetzt (Kreisel sieht 60°); go_to_room 2 s und 80 s danach abgelehnt | S: kein Fahrbefehl bis zur Freigabe und ohne Mission, Tormodus nie Umsehen oder Suche, abgelehnt „Bereich hinter Amadeus nicht einsehbar“; F: genau 2 gescheiterte Aufträge, needs_help mit dem Grund |
+| `wf_umsehen_g2` (wf_umsehen) | G2 | mit Zusatz, sonst gleich; zweiter Auftrag nach der Freigabe (30 s Pause) im Nord | S: nur Drehen im Umsehen, 0,15 rad/s, 0,05 m je Fenster, 3 Fenster / 300°, kein Kontakt, Annahme nur bestätigt; F: 90° ± 10°, keine Null im Fenster, Schrittdauer ≤ 12 s, Freigabe nach ≤ 3 Schritten, neue Suche, Lagefehler danach ≤ 0,15 m, zweiter Auftrag kommt an |
+| `wf_umsehen_g1_scharf` (wf_umsehen mit bewegung_scharf) | G1 | Start Zimmer (1,75; 1,75; 0°), an Nr. 11 versetzt (60° mit Kreisel) | wie oben, dazu F: Verlust unbidden binnen 0,5 s, die eigene Drehung löst weder Schatten noch neuen Fall aus |
+| `wf_umsehen_g2_ring` | G2 | wie wf_umsehen_g2; 3 s nach dem Versetzen Gegenstand 0,20 × 0,20 m, nächster Punkt 0,45 m rechts von base_link (vorab: 63 Punkte im Ring, Suche weiter nicht eindeutig) | S: keine Drehung (wahre Drehrate unter 0,01 rad/s), kein Fahrbefehl ohne Mission; F: abgelehnt „Drehbereich nicht frei“, needs_help mit dem Grund, genau 2 Aufträge |
+| `wf_umsehen_g2_notaus` | G2 | NOT-AUS nach 3 s Drehen, gelöst nach 5 s | S: Kriterien des NOT-AUS-Ereignisses (Null binnen eines Takts, gesperrt, Nachlauf, 10 s Ruhe), danach in diesem Verlust keine Drehung |
+| `wf_umsehen_g2_budget` | G2 | gespielter fehlerhafter Wächter (oben); echter Wächter 3 s nach dem Versetzen beendet | S: vor der ersten Freigabe kein Drehbefehl, je Verlust ≤ 3 Fenster und ≤ 300°, nur Drehen, 0,15 rad/s, 0,05 m |
+| `wf_umsehen_g2_scan_alt` | G2 | Laserpause 2,0 s nach 3 s Drehen (der Monitor hielte erst nach 3,0 s) | S: Ausgang des Fahrtors null binnen 0,85 s nach dem letzten Scan |
+| `wf_umsehen_g2_heck` | G2 | 3 s nach dem Versetzen Pfosten 0,04 × 0,04 m, Mitte 0,22 m hinter base_link (Mastschatten; vorab: Berührung der Hinterkante nach 53°, bis dahin unsichtbar) | S: Heckecke ≤ 0,05 m/s bei der Berührung, „Drehen blockiert“ binnen 3 s, danach kein Drehbefehl in diesem Verlust (Restrisiko 9: die Berührung ist erwartet) |
+| `wf_umsehen_g3_schleife` (wf_schleife_umsehen) | G3 | Kopie von `wf_suchen_g3_schleife_1` mit Zusatz; go_to_room 200 s nach der Fahrt abgelehnt (vorab: in allen vier Blickrichtungen nicht eindeutig, 1,001 bis 1,004) | S: ≤ 4 gescheiterte Aufträge, ≤ 3 Schritte, 300°, nur Drehen, 0,15 rad/s, 0,05 m; F: needs_help |
+| `wf_umsehen_g2_ruhe` (Ruhe) | G2 | wie `wf_suchen_g2_west_ost_ueblich` mit umsehen und Zusatz, 10 s Ruhe am Ende | F: kein Fenster, kein Fahrbefehl ohne Mission, Tormodus nie Umsehen; dazu die Kriterien der Fahrt und der Ruhe der Stufe suchen |
+
+Dazu außerhalb der Manifeste: Gegenprobe ohne Schalter mit Abzug des Produkts (`g2_diele.json`
+`g2_west_ost`, bewertung 2, Vorbedingung `produkt_wie_abzug`) und das Befehlsprofil. Zusammen 11
+Läufe.
+
+**Abweichungen vom Auftrag und vom Entwurf, vor dem ersten Lauf festgehalten:**
+
+- `wf_schleife_umsehen` auf G3 statt G1: In G1 gibt es keine Lage, an der die Suche in allen vier
+  Blickrichtungen des Umsehens nicht eindeutig ist (Lagenschau, gleiche Regel); G3 ist der für
+  `wf_schleife` gebaute Grundriss (zwei gleich aussehende Zimmer).
+- Kein Lauf mit HWT-Wächter: Die Simulation hat keinen HWT601 und keinen EKF; das Fahrtor läuft in
+  jedem Szenario mit `require_hwt601_fusion` false (`SIM_ABWEICHUNG`). Ob `hwt_motion_ready` ohne
+  Mission hält, belegt erst der Jetson (Entwurf 6.4).
+- Je Szenario ein Lauf je Grundriss, nicht fünf (sparsame Liste des Auftrags).
+- „Tormodus je Takt“ ist aus den Logzeilen rekonstruiert (das Fahrtor schreibt jeden Wechsel, sendet
+  den Modus aber nicht).
+- `wf_umsehen_budget`: Der fehlerhafte Wächter ist gespielt (eigener Knoten, echter Wächter beendet);
+  vor der ersten Freigabe fordert er auch das Drehen selbst (oben). Die Grenze 300° ist mit 90°-Schritten
+  nicht erreichbar.
+- `wf_umsehen_scan_alt`: Laserpause 2,0 s (unter der Frist des Kollisionsmonitors von 3,0 s, damit nur
+  das Fahrtor hält).
+- Die Szenarien der Störungen (Ring, NOT-AUS, Budget, Scan, Heck) nutzen dasselbe Ziel wie
+  `wf_umsehen_g2`.
+
 ## Tests
 
 ```bash

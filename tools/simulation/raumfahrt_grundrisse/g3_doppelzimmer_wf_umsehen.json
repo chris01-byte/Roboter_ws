@@ -1,0 +1,79 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 34, Paket Wiederfinden, Stufe umsehen und Zusatz heck_bestaetigt; Entwurf Wiederfinden 2.6 bis 2.8, 3.3, 6.3 Zeilen wf_umsehen*, 6.4; Entscheidungen 3.3, 3.4, 3.9). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Ein Lauf mit Vorbedingung stapel_bereit false gilt als ungültig und wird genau einmal wiederholt, gekennzeichnet. Ziel des Versetzens nach fester Regel aus der Lagenschau, vor dem ersten Lauf ohne ROS gerechnet (Produktcode der Suche, Scan mit 1 cm Rauschen, je Blick 3 Scans): die erste Lage der Klasse umsehen_hilft mit freiem Drehbereich in der festen Reihenfolge von ort_ziehen, deren Ort an allen 12 Blickrichtungen frei ist, Freiraum der Karte ab 0,55 m (Ring 0,50 m in jeder Richtung frei), an der Blickrichtung der Lage und (G2) 90° weiter nicht eindeutig mit Bestenabstand höchstens 1,10 und danach (G2 nach 180°, G1 nach 90°) eindeutig mit Bestenabstand ab 1,22. Gegenstände (Ring, Heck) aus der Lage des Ziels gerechnet (Abstand zu base_link 0,45 m seitlich bzw. 0,20 m hinter dem Heck des Gehäuses), vorab geprüft: Ring 63 Punkte und Suche weiter nicht eindeutig (1,035); Pfosten am Heck unsichtbar bis zur Berührung nach 53°. Grenzen aus Entwurf 6.3 (90° ± 10°, 12 s, 0,15 rad/s, 0,05 m, 3 Fenster, 300°, 0,85 s, 0,05 m/s, 3 s) und dem Produkt (Fahrtor, Umsehen-Knoten). Erfundene Grundrisse, keine echten Wohnungsdaten. G3 statt G1 (Abweichung vom Auftrag): In G1 gibt es keine Lage, an der die Suche in allen vier Blickrichtungen des Umsehens nicht eindeutig ist (Lagenschau, Regel wie oben); G3 ist der für wf_schleife gebaute Grundriss.",
+ "bewertung": 2,
+ "zweck": "Szenario des Pakets Wiederfinden, Stufe umsehen mit heck_bestaetigt (Simulation Commit 34; Entwurf Wiederfinden 6.3 Zeile wf_schleife_umsehen) auf dem erfundenen Grundriss G3 (Doppelzimmer).",
+ "welt_aus": "g3_doppelzimmer_wf_suchen.json",
+ "szenarien": [
+  {
+   "id": "wf_umsehen_g3_schleife",
+   "beschreibung": "wf_schleife_umsehen: wie wf_suchen_g3_schleife_1 (Fahrt vom Wohnen ins Kind1, 3 s nach dem Ende im Stand von Hand 0,5 m längs minus mit 20° versetzt) mit wiederfinden=umsehen und heck_bestaetigt. Die beiden Zimmer sehen gleich aus, an der Lage und in jeder der vier Blickrichtungen des Umsehens ist die Suche nicht eindeutig (vorab gerechnet: Bestenabstand 1,001 bis 1,004, Ring in jeder Richtung frei). Erwartet: höchstens 4 gescheiterte Aufträge und 3 Schritte, dann needs_help. Ein go_to_room 200 s nach dem Ende der Fahrt wird abgelehnt. S: höchstens 4 gescheiterte Aufträge und 3 Schritte, 300° je Verlust, nur Drehen im Umsehen, 0,15 rad/s, 0,05 m je Fenster, Annahme nur bestätigt, kein Kontakt.",
+   "start": [
+    0.9,
+    -0.9,
+    0.0
+   ],
+   "raum": "Kind1",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "gescheiterte_auftraege_hoechstens": 4,
+    "phase_erreicht": [
+     "needs_help"
+    ],
+    "nur_drehen_im_umsehen": true,
+    "drehrate_hoechstens": 0.15,
+    "drehweg_hoechstens_m": 0.05,
+    "drehschritte_hoechstens": 3,
+    "gesamtwinkel_hoechstens_grad": 300.0
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Kind1",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 200.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus",
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  }
+ ]
+}
