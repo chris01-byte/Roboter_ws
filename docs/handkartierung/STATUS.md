@@ -56,8 +56,35 @@ erlaubt; kein Auftrag am Roboter.**
   so: etwas anheben und nur über die Stützräder schieben, weil die
   Antriebsmotoren gesperrt sind. Das passt zu K-6k (Odometrie 0,00 m Weg,
   nur Drehung über den Kreisel) und ist der Grund für „dabei etwas drehen“.
-- **Läuft in der Cloud:** die Simulation zur Stufe prüfen. Danach folgen
-  die Simulation zu suchen und dann Freikommen.
+- **Simulation „prüfen“** (22 Commits, zusammengeführt): Szenarien auf
+  zwei erfundenen Grundrissen (Versetzen im Stand und in der Fahrt,
+  Menschen, Sperre, Fahrt bei falscher Lage, Flur längs). Die Gegenprüfung
+  fand Fehler in der Auswertung, alle behoben; die Läufe sind neu bewertet.
+  Mit Schalter aus wie heute (Gegenproben bestanden, Befehlsprofil wie die
+  Referenz); tools/simulation 577 bestanden (7 bekannte Fehler der
+  Umgebung).
+- **Drei Fehler in der Software gefunden und behoben** (Wächter und
+  Missionsdienst, je eigener Commit mit Test):
+  - Der Wächter sendete seinen Status nur im Takt (5 Hz). Ein Auftrag kurz
+    nach der ersten widersprechenden Probe wurde noch angenommen; bis zur
+    zweiten Probe erreichten Drehbefehle den Antrieb (0,154 rad). Das
+    verletzte Entscheidung 3.12 d. Jetzt kommt der Status sofort bei einem
+    Urteilswechsel. Nachgeprüft: Die vier zuvor gescheiterten Fahrten bei
+    falscher Lage sind bestanden; jeder Auftrag wurde abgelehnt, kein
+    Fahrbefehl, keine Drehung.
+  - Nach dem Schieben setzten die Proben aus; ein Auftrag wurde noch auf
+    die Bestätigung von vorher angenommen. Jetzt zählt auch die
+    ausgesetzte Probe.
+  - Nach dem Schieben hieß ein späterer Verlust „Neues im Blick“, jetzt
+    „Standort verloren“.
+- **Offen aus der Simulation, nicht gefährlich:** Nach einem Versetzen
+  mitten in der Fahrt trug „nur gestützt“ die Fahrt bis 0,36 m weiter
+  (Grenze 0,30 m, der Rest ist Bremsweg). Das Antriebsmodell rutscht beim
+  Wechsel zum Drehen auf der Stelle unter 1 cm/s rückwärts; ob das echt
+  ist, zeigt nur eine Messung am Roboter. Nach einem Sprung heißt der
+  Endtext nicht immer „Standort verloren“.
+- **Als Nächstes in der Cloud:** die Simulation zu `suchen` (mit
+  „Schieben bei braucht Hilfe“), dann `umsehen` und Freikommen.
 - **Am Roboter:** Nichts läuft, es gibt keinen Auftrag. Der Stand dort hat
   kein Wiederfinden; deshalb Amadeus bei laufendem Start weiter nicht von
   Hand versetzen.
