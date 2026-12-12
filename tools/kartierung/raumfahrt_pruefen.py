@@ -174,6 +174,26 @@ Betriebsarten:
     über Freigabe und Annahme. pruefen mit --antrieb: NICHT
     FREI (wie oben). Mit aus und passender Einstellung sind alle Ausgaben
     wie vor dem Paket.
+
+``--bewegung-scharf`` (mit ``--vor-start`` und ``--zustand``, nur mit
+``--wiederfinden pruefen`` oder ``suchen``)
+    Der verlangte Zusatz des Pakets Wiederfinden (Startargument
+    wiederfinden_bewegung_scharf; start_raumfahrt.sh reicht ihn weiter):
+    Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters.
+    ``--zustand``: ab pruefen fragt das Werkzeug unbidden_motion_loss des
+    localization_guard einzeln ab (BEWEGUNG_SCHARF_SCHALTER); mit dem Zusatz
+    muss er true sein, ohne ihn nicht deklariert oder false (true ohne den
+    Zusatz ist ein Grund, nicht lesbar ohne ihn ein Hinweis). Die Zeile zum
+    Wächter nennt, ob Bewegung ohne Befehl die Freigabe entzieht
+    (affects_release im Status); passt das nicht zum Verlangten, ist das ein
+    Grund. ``--vor-start``: eine Zeile mehr; mit einer anderen Stufe ein
+    Grund. Gerades Schieben ohne Drehung bemerkt der Zusatz nicht (die
+    Odometrie zeigt beim Anheben und Schieben über die Stützräder 0 m Weg,
+    K-6k); das bleibt Aufgabe der Lageprüfung. Ohne die Option und ohne den
+    Zusatz im Netz sind alle Ausgaben wie vorher.
+
+``--heck-bestaetigt``
+    Zusatz des Pakets Wiederfinden, noch nicht gebaut: argparse lehnt ab.
 """
 from __future__ import annotations
 
@@ -900,6 +920,18 @@ WIEDERFINDEN_VERGLEICHE = (
 WIEDERFINDEN_PFLICHT = {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen',
                         'Lageprüfung': 'pruefen', 'Lokalisierer': 'pruefen',
                         'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen'}
+# Zusatz bewegung_scharf (Startargument wiederfinden_bewegung_scharf in
+# raumfahrt_kern.launch.py, WIEDERFINDEN_ZUSAETZE_GEBAUT; ein Test hält beide
+# gleich): Schalter des Wächters und die Stufen, mit denen er gilt. Gefragt
+# wird er nur mit diesen Stufen (darunter kann der Wächter ihn nicht haben:
+# ohne unbidden_motion_watch startet er mit ihm nicht).
+BEWEGUNG_SCHARF_SCHALTER = ('localization_guard', 'unbidden_motion_loss')
+BEWEGUNG_SCHARF_STUFEN = ('pruefen', 'suchen')
+BEWEGUNG_SCHARF_WIRKUNG = ('Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters; '
+                           'gerades Schieben ohne Drehung bemerkt er nicht')
+BEWEGUNG_SCHARF_GRUND = ('Zusatz --bewegung-scharf nur mit --wiederfinden pruefen oder suchen '
+                         '(wiederfinden_bewegung_scharf)')
+HECK_NICHT_GEBAUT = '--heck-bestaetigt ist noch nicht gebaut (Zusatz des Pakets Wiederfinden)'
 
 
 # ---------------------------------------------------------------------------
@@ -1363,6 +1395,12 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
         zeilen.append(f'Wiederfinden: verlangt Stufe {stufe} ({WIEDERFINDEN_WIRKUNG[stufe]}; '
                       'den Stand der Knoten prüft der Start)')
     gruende: list[str] = []
+    # Zusatz bewegung_scharf (nur mit der Option; sonst wie vorher)
+    if befund.get('bewegung_scharf') is True:
+        zeilen.append(f'Wiederfinden: verlangt Zusatz bewegung_scharf ({BEWEGUNG_SCHARF_WIRKUNG}; '
+                      'den Stand der Knoten prüft der Start)')
+        if stufe not in BEWEGUNG_SCHARF_STUFEN:
+            gruende.append(BEWEGUNG_SCHARF_GRUND)
     # Wie raumfahrt.launch.py und start_raumfahrt.sh (Entscheidung des Integrators 3.8)
     if antrieb and stufe in WIEDERFINDEN_NUR_OHNE_ANTRIEB:
         gruende.append(WIEDERFINDEN_OHNE_ANTRIEB_GRUND)
@@ -1493,13 +1531,17 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
               geraete=GERAETE, finder=None, graph: Optional[Callable[[float], dict]] = None,
               auftrag: Path = AUFTRAG, start_pid: Optional[int] = None,
               sekunden: float = 4.0, heute: Optional[date] = None,
-              wiederfinden: str = 'aus') -> tuple[int, list[str]]:
+              wiederfinden: str = 'aus', bewegung_scharf: bool = False
+              ) -> tuple[int, list[str]]:
     """Alles sammeln und bewerten -> (Rückgabe, Zeilen). Prüfbar mit gespielten Quellen.
 
     ``heute``: Datum für die Freigabe im Auftrag; None = lokales Datum dieses Rechners.
     ``wiederfinden``: verlangte Stufe des Pakets Wiederfinden (Vorgabe aus).
+    ``bewegung_scharf``: Zusatz bewegung_scharf verlangt (Vorgabe nein).
     """
     befund: dict = {'pakete_anzahl': len(PAKETE), 'heute': heute, 'wiederfinden': wiederfinden}
+    if bewegung_scharf:
+        befund['bewegung_scharf'] = True
     befund['pakete_fehlen'], befund['pakete_fehler'] = fehlende_pakete(PAKETE, finder)
     befund['geraete'] = geraete_befund(geraete, proc)
     befund['prozesse'] = fremde_starts(proc, pid)
@@ -2565,7 +2607,8 @@ def _ganzzahl(wert) -> bool:
     return isinstance(wert, int) and not isinstance(wert, bool)
 
 
-def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen') -> str:
+def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
+                    bewegung_scharf: bool = False) -> str:
     """Ab Stufe pruefen: Zustand des Wächters aus /localization/status_json (ohne Lage).
 
     Phase, Art der Freigabe, Grund einer Sperre und der Schatten „Bewegung
@@ -2575,7 +2618,9 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen') -> str:
     ohne diesen Status keine Raumfahrt an. Mit suchen dazu aus dem Block
     relocalization Fall und gescheiterte Suchaufträge, als Grund der Text
     des Ablaufs und der Rat je Phase (WAECHTER_SUCHEN_RAT); ohne den Block
-    läuft der Ablauf der Stufe suchen nicht (ein Grund).
+    läuft der Ablauf der Stufe suchen nicht (ein Grund). Ob Bewegung ohne
+    Befehl die Freigabe entzieht (affects_release, Zusatz bewegung_scharf),
+    muss zu ``bewegung_scharf`` passen, sonst ein Grund.
     """
     kopf = WAECHTER_KOPF_SUCHEN if stufe == 'suchen' else WAECHTER_KOPF
     status = b.get('lok_status')
@@ -2622,11 +2667,28 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen') -> str:
         teile.append(WAECHTER_VERLOREN_RAT)
     schatten = status.get('unbidden_motion')
     if isinstance(schatten, dict):
+        scharf = schatten.get('affects_release') is True
         anzahl = schatten.get('movements')
         if _ganzzahl(anzahl):
-            teile.append(('Bewegung ohne Befehl (entzieht nie die Freigabe, beginnt einen neuen '
-                          'Fall)' if stufe == 'suchen' else 'Bewegung ohne Befehl (nur Schatten)')
-                         + f': {anzahl} erkannt')
+            if scharf:
+                text = ('Bewegung ohne Befehl (entzieht die Freigabe, Zusatz bewegung_scharf; '
+                        + ('dann neue Suche nach Stillstand' if stufe == 'suchen'
+                           else 'dann gesperrt bis zum Neustart') + ')')
+            elif stufe == 'suchen':
+                text = 'Bewegung ohne Befehl (entzieht nie die Freigabe, beginnt einen neuen Fall)'
+            else:
+                text = 'Bewegung ohne Befehl (nur Schatten)'
+            teile.append(text + f': {anzahl} erkannt')
+        if scharf != bewegung_scharf:
+            gruende.append(
+                'der Wächter meldet Bewegung ohne Befehl '
+                + ('mit Entzug der Freigabe (affects_release true), verlangt ist der Zusatz '
+                   'bewegung_scharf nicht' if scharf else
+                   'nur als Schatten (affects_release nicht true), verlangt ist der Zusatz '
+                   'bewegung_scharf'))
+    elif bewegung_scharf:
+        gruende.append('der Wächter meldet keinen Block unbidden_motion, verlangt ist der Zusatz '
+                       'bewegung_scharf')
     return kopf + ', '.join(teile)
 
 
@@ -2657,7 +2719,8 @@ def _waechter_zaehler(b: dict, zeilen: list, hinweise: Optional[list]) -> None:
 
 
 def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
-                        hinweise: Optional[list] = None, mit_antrieb: bool = False) -> None:
+                        hinweise: Optional[list] = None, mit_antrieb: bool = False,
+                        bewegung_scharf: bool = False) -> None:
     """Laufende Einstellung des Pakets Wiederfinden gegen die verlangte Stufe.
 
     ``b``: wiederfinden_schalter ({(Knoten, Name): Wert, NICHT_DEKLARIERT
@@ -2677,6 +2740,7 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
     eine höhere Stufe zeigen Sender und Empfänger (WIEDERFINDEN_BELEG); nur
     true bleibt dort ein Grund. ``mit_antrieb``: Antrieb verlangt oder im
     Netz; mit einer Stufe aus WIEDERFINDEN_NUR_OHNE_ANTRIEB ein Grund.
+    ``bewegung_scharf``: Zusatz verlangt (_zusatz_bewegung_scharf).
     """
     rang = wiederfinden_rang(stufe)
     if mit_antrieb and stufe in WIEDERFINDEN_NUR_OHNE_ANTRIEB:
@@ -2727,18 +2791,61 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
                            + ('empfangen' if an else f'nicht empfangen (Stufe {stufe})')
                            + (', empfängt es nicht' if an else ', empfängt es'))
     if stufe == 'aus':
+        if bewegung_scharf:
+            gruende.append(BEWEGUNG_SCHARF_GRUND)
         return
     if not abweichend:
         zeilen.append(f'Wiederfinden-Stufe: {stufe} wie verlangt ('
                       + ', '.join(f'{k} {n} true' for k, n, ab in WIEDERFINDEN_SCHALTER
                                   if rang >= wiederfinden_rang(ab))
                       + f'; {WIEDERFINDEN_WIRKUNG[stufe]})')
+    _zusatz_bewegung_scharf(schalter, stufe, bewegung_scharf, zeilen, gruende, hinweise)
     if LAGEPRUEFUNG not in falsche_quellen:
         zeilen.append(_lagepruefung_zeile(b, stufe))
     if rang >= wiederfinden_rang('pruefen'):
-        zeilen.append(_waechter_zeile(b, gruende, stufe))
+        zeilen.append(_waechter_zeile(b, gruende, stufe, bewegung_scharf))
     if rang >= wiederfinden_rang('suchen'):
         _waechter_zaehler(b, zeilen, hinweise)
+
+
+def _zusatz_bewegung_scharf(schalter: Optional[dict], stufe: str, verlangt: bool, zeilen: list,
+                            gruende: list, hinweise: Optional[list]) -> None:
+    """Zusatz bewegung_scharf: unbidden_motion_loss des Wächters gegen das Verlangte.
+
+    Nur mit den Stufen aus BEWEGUNG_SCHARF_STUFEN gefragt. Verlangt: genau true,
+    sonst ein Grund (auch nicht lesbar oder nicht abgefragt). Nicht verlangt:
+    nicht deklariert oder false; true ist ein Grund (es läuft mehr als verlangt),
+    nicht lesbar nur ein Hinweis (der Zusatz entzöge die Freigabe nur
+    zusätzlich); nicht abgefragt (kein Eintrag) keine Zeile, wie vorher.
+    """
+    if stufe not in BEWEGUNG_SCHARF_STUFEN:
+        if verlangt:
+            gruende.append(BEWEGUNG_SCHARF_GRUND)
+        return
+    knoten, name = BEWEGUNG_SCHARF_SCHALTER
+    if not isinstance(schalter, dict) or BEWEGUNG_SCHARF_SCHALTER not in schalter:
+        if verlangt:
+            zeilen.append('Wiederfinden-Zusatz bewegung_scharf: NICHT wie verlangt – Schalter '
+                          'nicht abgefragt')
+            gruende.append(f'verlangt Zusatz bewegung_scharf: {knoten} {name} nicht abgefragt')
+        return
+    wert = schalter[BEWEGUNG_SCHARF_SCHALTER]
+    if _schalter_passt(wert, verlangt):
+        if verlangt:
+            zeilen.append(f'Wiederfinden-Zusatz bewegung_scharf wie verlangt ({knoten} {name} '
+                          f'true; {BEWEGUNG_SCHARF_WIRKUNG})')
+        return
+    if not verlangt and wert is not True:
+        (zeilen if hinweise is None else hinweise).append(
+            f'HINWEIS: Wiederfinden-Zusatz {knoten} {name} {_schalter_text(wert)} – ohne '
+            '--bewegung-scharf kein Grund (er entzöge die Freigabe nur zusätzlich)')
+        return
+    soll = 'true' if verlangt else 'nicht deklariert oder false'
+    abweichung = f'{knoten} {name} {_schalter_text(wert)} statt {soll}' + (
+        ' (Stand vor dem Paket? neu bauen)' if verlangt and wert is NICHT_DEKLARIERT else '')
+    zeilen.append('Wiederfinden-Zusatz bewegung_scharf: NICHT wie verlangt – ' + abweichung)
+    gruende.append(('verlangt Zusatz bewegung_scharf, es läuft ohne ihn: ' if verlangt else
+                    'Zusatz bewegung_scharf läuft, verlangt ist er nicht: ') + abweichung)
 
 
 def _position(b: dict, zeilen: list, gruende: list) -> None:
@@ -3640,7 +3747,8 @@ def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list) -> N
 
 
 def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
-                    wiederfinden: str = 'aus') -> tuple[bool, list[str]]:
+                    wiederfinden: str = 'aus',
+                    bewegung_scharf: bool = False) -> tuple[bool, list[str]]:
     """Beobachtung -> (bereit, Zeilen ohne Koordinaten); letzte Zeile BEREIT/NICHT BEREIT.
 
     ``b`` (aus beobachte): sekunden, knoten, knoten_angaben und
@@ -3664,6 +3772,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     lagepruefung_alter_s (_wiederfinden_stufe).
     ``erwartet``: True/False verlangt den Modus, None nimmt den aus dem Netz.
     ``wiederfinden``: verlangte Stufe des Pakets Wiederfinden (Vorgabe aus).
+    ``bewegung_scharf``: Zusatz bewegung_scharf verlangt (Vorgabe nein).
     Hinweise (ohne Antrieb: unbekannte Knoten, nicht lesbare Ausgabe des
     Starts) stehen vor der letzten Zeile. Ist das Wiederfinden nicht
     bestätigt, steht sein Grund (mit der Ursache aus der Ausgabe des
@@ -3681,7 +3790,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende, wiederfinden)
     _wiederfinden_stufe(b, wiederfinden, zeilen, gruende, hinweise,
-                        mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []))
+                        mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []),
+                        bewegung_scharf)
     _position(b, zeilen, gruende)
     gebunden = _bindung(b, zeilen, gruende)
     raum_zeilen, raum_gruende, _ = raeume_pruefen(b.get('raumstatus'), b.get('karte'))
@@ -3959,8 +4069,13 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     Lokalisierer, Wächter und mission_manager) und die Sender und Empfänger
     seiner Themen liest es immer (auch mit aus: eine höhere Stufe wäre ein
     Grund); die Lageprüfung abonniert es nur ab beobachten (ihre Lage wird
-    nie ausgegeben).
+    nie ausgegeben). Den Schalter des Zusatzes bewegung_scharf
+    (BEWEGUNG_SCHARF_SCHALTER) fragt es nur mit pruefen und suchen.
     """
+    # Schalter, die einzeln gefragt werden: die der Stufen immer, der Zusatz
+    # bewegung_scharf nur mit den Stufen, mit denen er gilt.
+    wf_paare = [(k, n) for k, n, _ab in WIEDERFINDEN_SCHALTER] + (
+        [BEWEGUNG_SCHARF_SCHALTER] if wiederfinden in BEWEGUNG_SCHARF_STUFEN else [])
     import rclpy
     from geometry_msgs.msg import PoseStamped
     from lifecycle_msgs.srv import GetState
@@ -4125,7 +4240,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                 anfragen[('simzeit_namen', name)] = (ListParameters, f'/{name}/list_parameters',
                                                      simzeit_namen)
             # Paket Wiederfinden: je Schalter einzeln, mit list_parameters gegengeprüft
-            for name_knoten, name, _ab in WIEDERFINDEN_SCHALTER:
+            for name_knoten, name in wf_paare:
                 anfragen[('wf_schalter', name_knoten, name)] = (
                     GetParameters, f'/{name_knoten}/get_parameters', parameter_anfrage([name]))
                 wf_namen = ListParameters.Request()
@@ -4207,7 +4322,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                         n, antworten[('wf_schalter', k, n)],
                         None if ('wf_namen', k, n) not in antworten
                         else set(antworten[('wf_namen', k, n)].result.names))
-                    for k, n, _ab in WIEDERFINDEN_SCHALTER if ('wf_schalter', k, n) in antworten},
+                    for k, n in wf_paare if ('wf_schalter', k, n) in antworten},
                 'lagepruefung': wert('lagepruefung'),
                 'lagepruefung_alter_s': alter('lagepruefung'),
             }
@@ -4311,9 +4426,21 @@ def main(argv=None) -> int:
                         '--wiederfinden): aus (Vorgabe), beobachten, pruefen (nur ohne '
                         'Antrieb) oder suchen (auch mit Antrieb); vor dem Start und im '
                         'Zustand muss genau sie laufen')
+    p.add_argument('--bewegung-scharf', action='store_true',
+                   help='verlangter Zusatz des Pakets Wiederfinden (wie start_raumfahrt.sh '
+                        '--bewegung-scharf), nur mit --wiederfinden pruefen oder suchen: '
+                        'Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters '
+                        '(unbidden_motion_loss true); gerades Schieben ohne Drehung bemerkt er '
+                        'nicht')
+    p.add_argument('--heck-bestaetigt', action='store_true',
+                   help='Zusatz des Pakets Wiederfinden: noch nicht gebaut')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
+    if a.heck_bestaetigt:
+        p.error(HECK_NICHT_GEBAUT)
+    if a.bewegung_scharf and a.wiederfinden not in BEWEGUNG_SCHARF_STUFEN:
+        p.error(BEWEGUNG_SCHARF_GRUND)
 
     if a.neueste_fassung:
         wurzel = a.kartenspeicher.expanduser()
@@ -4325,7 +4452,8 @@ def main(argv=None) -> int:
         return FREI
     if a.vor_start:
         code, zeilen = vor_start(a.antrieb, proc=a.proc, start_pid=a.start_pid,
-                                 sekunden=a.sekunden, wiederfinden=a.wiederfinden)
+                                 sekunden=a.sekunden, wiederfinden=a.wiederfinden,
+                                 bewegung_scharf=a.bewegung_scharf)
         print('\n'.join(zeilen))
         return code
     erwartet = True if a.antrieb else (False if a.ohne_antrieb else None)
@@ -4338,7 +4466,8 @@ def main(argv=None) -> int:
     beobachtung['glaetter_protokoll'] = glaetter_protokoll(a.proc)
     for zeile in beobachtung.get('vorab') or []:
         print(zeile)
-    bereit, zeilen = bewerte_zustand(beobachtung, erwartet, a.wiederfinden)
+    bereit, zeilen = bewerte_zustand(beobachtung, erwartet, a.wiederfinden,
+                                     a.bewegung_scharf)
     print('\n'.join(zeilen))
     return BEREIT if bereit else NICHT_BEREIT
 

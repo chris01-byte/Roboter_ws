@@ -643,10 +643,25 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   geht nur zusammen mit `suchen` mit Antrieb an den Roboter; mit `--antrieb`
   also `--wiederfinden suchen` (schließt `pruefen` ein). Skript und
   `raumfahrt.launch.py` brechen `pruefen` mit Antrieb ab (Rückgabe 3).
-  `umsehen` und die Zusätze `--bewegung-scharf`, `--heck-bestaetigt`
-  (`wiederfinden_bewegung_scharf:=`, `wiederfinden_heck_bestaetigt:=`) brechen
-  ab („noch nicht gebaut“, Rückgabe 3; der Kern ebenso, das Prüfwerkzeug
-  lehnt `--wiederfinden umsehen` ab und kennt die Zusätze nicht). Ab
+  `umsehen` und der Zusatz `--heck-bestaetigt`
+  (`wiederfinden_heck_bestaetigt:=`) brechen ab („noch nicht gebaut“,
+  Rückgabe 3; der Kern ebenso, das Prüfwerkzeug lehnt `--wiederfinden
+  umsehen` und `--heck-bestaetigt` ab). **Zusatz `--bewegung-scharf`**
+  (Wiederfinden Commits 21–23, `wiederfinden_bewegung_scharf:=true`, Vorgabe
+  false): nur mit `--wiederfinden pruefen` oder `suchen` (sonst Rückgabe 3;
+  „`pruefen` nur ohne `--antrieb`“ gilt weiter). Dann entzieht Bewegung ohne
+  Fahrbefehl (Drehung laut Kreisel oder Weg laut Radsensoren, während das
+  Fahrtor null ausgibt; Nachlauf unter 2,0 s zählt nicht) die
+  Standortfreigabe des Wächters sofort (`unbidden_motion_loss`); mit
+  `suchen` sucht er nach 1,0 s Stillstand neu, mit `pruefen` bleibt das
+  Fahrtor bis zum Neustart zu. Gerades Schieben ohne Drehung bemerkt er
+  nicht (beim Anheben und Schieben über die Stützräder zeigt die Odometrie
+  0 m Weg, K-6k); das bleibt Aufgabe der Lageprüfung. Das Skript gibt
+  `--bewegung-scharf` an `raumfahrt_pruefen.py --vor-start` weiter und nennt
+  es in der Zeile zum Zustand; das Werkzeug prüft dann
+  `unbidden_motion_loss` des Wächters (true) und `affects_release` in seinem
+  Status. Ohne die Option ist `unbidden_motion_loss true` ein Grund. Am
+  Roboter erst nach der Nachrechnung in Missionen (Entscheidung 3.14). Ab
   `beobachten`
   bricht der Kern ab, wenn Lokalisierer oder Lageprüfung älter sind als das
   Paket, ab `pruefen` auch bei altem Wächter oder `mission_manager`, ab

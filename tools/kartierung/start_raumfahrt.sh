@@ -67,9 +67,21 @@
 #                 Dieselbe Stufe geht an die Vorprüfung
 #                 (raumfahrt_pruefen.py --vor-start --wiederfinden STUFE),
 #                 und die Zeile zum Zustand nennt sie für --zustand.
-#  --bewegung-scharf, --heck-bestaetigt: Zusätze des Pakets Wiederfinden,
-#                 noch nicht gebaut: Abbruch mit Rückgabe 3, nichts gestartet
-#                 (Kern: WIEDERFINDEN_ZUSAETZE).
+#  --bewegung-scharf: Zusatz des Pakets Wiederfinden (Kern:
+#                 WIEDERFINDEN_ZUSAETZE, gebaut: WIEDERFINDEN_ZUSAETZE_GEBAUT),
+#                 als wiederfinden_bewegung_scharf:=true an raumfahrt.launch.py;
+#                 ohne die Option wird das Argument nicht übergeben (Vorgabe
+#                 false). Nur mit --wiederfinden pruefen oder suchen (sonst
+#                 Abbruch mit Rückgabe 3, nichts gestartet); die Regel
+#                 „pruefen nur ohne --antrieb“ gilt weiter. Wirkung: Bewegung
+#                 ohne Fahrbefehl entzieht die Standortfreigabe des Wächters
+#                 (mit suchen sucht er nach Stillstand neu, mit pruefen bleibt
+#                 das Fahrtor bis zum Neustart zu). Gerades Schieben ohne
+#                 Drehung bemerkt er nicht (die Odometrie zeigt beim Anheben
+#                 und Schieben über die Stützräder 0 m Weg). Die Option geht
+#                 auch an die Vorprüfung und in die Zeile zum Zustand.
+#  --heck-bestaetigt: Zusatz des Pakets Wiederfinden, noch nicht gebaut:
+#                 Abbruch mit Rückgabe 3, nichts gestartet.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -156,7 +168,7 @@ PRUEFEN="$HIER/raumfahrt_pruefen.py"
 KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
 
-AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE]   (-h: Hilfe)"
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf]   (-h: Hilfe)"
 
 hilfe() {
     cat <<'TEXT'
@@ -180,8 +192,11 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       oder suchen (dazu neue Suche im Stand nach einem
                       Verlust; mit --antrieb statt pruefen). umsehen: noch
                       nicht gebaut, nichts gestartet.
-  --bewegung-scharf, --heck-bestaetigt
-                      Zusätze des Pakets Wiederfinden: noch nicht gebaut,
+  --bewegung-scharf   Zusatz des Pakets Wiederfinden, nur mit --wiederfinden
+                      pruefen oder suchen: Bewegung ohne Fahrbefehl entzieht
+                      die Standortfreigabe des Wächters (gerades Schieben
+                      ohne Drehung bemerkt er nicht).
+  --heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch nicht gebaut,
                       nichts gestartet.
   -h, --hilfe         Diese Hilfe.
 
@@ -207,6 +222,7 @@ ANTRIEB=false
 AUSWAHL=""
 LOG=""
 WIEDERFINDEN=""
+BEWEGUNG_SCHARF=false
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--hilfe|--help)
@@ -237,8 +253,16 @@ while [ $# -gt 0 ]; do
             fi
             WIEDERFINDEN=$2
             shift ;;
-        --bewegung-scharf|--heck-bestaetigt)
-            # Zusätze des Pakets Wiederfinden (raumfahrt_kern.launch.py,
+        --bewegung-scharf)
+            # Zusatz des Pakets Wiederfinden (raumfahrt_kern.launch.py,
+            # WIEDERFINDEN_ZUSAETZE_GEBAUT); zweimal ist ein Aufruffehler
+            if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            BEWEGUNG_SCHARF=true ;;
+        --heck-bestaetigt)
+            # Zusatz des Pakets Wiederfinden (raumfahrt_kern.launch.py,
             # WIEDERFINDEN_ZUSAETZE): noch nicht gebaut
             echo "ABBRUCH: $1 ist noch nicht gebaut (Zusatz des Pakets Wiederfinden); nichts" >&2
             echo "gestartet." >&2
@@ -288,6 +312,19 @@ esac
 WIEDERFINDEN_ARG=()
 if [ -n "$WIEDERFINDEN" ]; then
     WIEDERFINDEN_ARG=("wiederfinden:=$WIEDERFINDEN")
+fi
+# Zusatz bewegung_scharf: nur mit pruefen oder suchen (Kern:
+# WIEDERFINDEN_ZUSAETZE_GEBAUT); ohne die Option kein Argument (Vorgabe false).
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    case "$WIEDERFINDEN" in
+        pruefen|suchen) ;;
+        *)
+            echo "ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen oder suchen (Zusatz" >&2
+            echo "des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die Standortfreigabe" >&2
+            echo "der laufenden Lageprüfung); nichts gestartet." >&2
+            exit 3 ;;
+    esac
+    WIEDERFINDEN_ARG+=("wiederfinden_bewegung_scharf:=true")
 fi
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
@@ -379,6 +416,9 @@ fi
 if [ -n "$WIEDERFINDEN" ]; then
     VOR_START+=(--wiederfinden "$WIEDERFINDEN")
 fi
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    VOR_START+=(--bewegung-scharf)
+fi
 set +e
 VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
 RC=$?
@@ -410,12 +450,19 @@ if [ -n "$WIEDERFINDEN" ]; then
     echo "Wiederfinden: Stufe $WIEDERFINDEN (wiederfinden:=$WIEDERFINDEN)"
     ZUSTAND="$ZUSTAND --wiederfinden $WIEDERFINDEN"
 fi
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    echo "Wiederfinden: Zusatz bewegung_scharf (wiederfinden_bewegung_scharf:=true) – Bewegung"
+    echo "ohne Fahrbefehl entzieht die Standortfreigabe; gerades Schieben ohne Drehung bemerkt"
+    echo "der Wächter nicht."
+    ZUSTAND="$ZUSTAND --bewegung-scharf"
+fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
 # Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
 echo "PID $$ (ros2 launch)."
 # Anfahrzeit 100 ms immer (Kopf: „Anfahrzeit des Antriebs“, AT-1b/AT-2).
-# wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket).
+# wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket),
+# wiederfinden_bewegung_scharf:=true nur mit --bewegung-scharf.
 if [ -n "$LOG" ]; then
     exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
         stillstand_bestaetigt:=true hwt601_accel_ms:=100 \

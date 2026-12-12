@@ -20,8 +20,10 @@ Kein Gerät, kein Antrieb, keine Fahrbefehle. Hier so gelaufen:
 --pid --fork --mount-proc python3 -m pytest tools/kartierung/test_raumfahrt_pruefen.py``.
 """
 from array import array
+import contextlib
 import copy
 from datetime import date, timedelta
+import io
 import json
 import math
 import os
@@ -5795,6 +5797,198 @@ class WiederfindenStufeTest(unittest.TestCase):
 #  Startskript mit gespielten ros2 und python3
 # ---------------------------------------------------------------------------
 
+SCHALTER_SCHARF = ('localization_guard', 'unbidden_motion_loss')
+
+
+def scharf_beobachtung(stufe, antrieb=False, wert=True, entzieht=True):
+    """wiederfinden_beobachtung der Stufe mit dem Zusatz bewegung_scharf: Schalter des
+    Wächters (``wert``; FEHLT: nicht abgefragt) und affects_release im Status
+    (``entzieht``)."""
+    b = wiederfinden_beobachtung(stufe, antrieb)
+    if wert is not FEHLT:
+        b['wiederfinden_schalter'][SCHALTER_SCHARF] = wert
+    b['lok_status']['unbidden_motion']['affects_release'] = entzieht
+    return b
+
+
+class BewegungScharfTest(unittest.TestCase):
+    """Zusatz bewegung_scharf (--bewegung-scharf): unbidden_motion_loss des Wächters gegen
+    das Verlangte; ohne Option und ohne Zusatz im Netz wie vorher."""
+
+    ZEILE = ('Wiederfinden-Zusatz bewegung_scharf wie verlangt (localization_guard '
+             'unbidden_motion_loss true; Bewegung ohne Fahrbefehl entzieht die '
+             'Standortfreigabe des Wächters; gerades Schieben ohne Drehung bemerkt er nicht)')
+
+    def bewerte(self, b, *argumente):
+        bereit, zeilen = rp.bewerte_zustand(b, *argumente)
+        ohne_koordinaten(self, '\n'.join(zeilen))
+        return bereit, zeilen
+
+    def test_konstanten_wie_der_kern(self):
+        (gebaut,) = kern_konstanten('WIEDERFINDEN_ZUSAETZE_GEBAUT')
+        stufen, knoten, parameter = gebaut['wiederfinden_bewegung_scharf']
+        self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER, (knoten, parameter))
+        self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER, SCHALTER_SCHARF)
+        self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, stufen)
+        self.assertNotIn(SCHALTER_SCHARF, [(k, n) for k, n, _ in rp.WIEDERFINDEN_SCHALTER])
+        waechter = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+                    / 'localization_guard.py').read_text(encoding='utf-8')
+        self.assertIn("self.declare_parameter('unbidden_motion_loss', False)", waechter)
+
+    def test_zusatz_wie_verlangt(self):
+        for stufe, antriebe, wirkung in (
+                ('pruefen', (False,), 'dann gesperrt bis zum Neustart'),
+                ('suchen', (False, True), 'dann neue Suche nach Stillstand')):
+            for antrieb in antriebe:
+                with self.subTest(stufe=stufe, antrieb=antrieb):
+                    ohne = self.bewerte(wiederfinden_beobachtung(stufe, antrieb), antrieb,
+                                        stufe)[1]
+                    bereit, zeilen = self.bewerte(scharf_beobachtung(stufe, antrieb), antrieb,
+                                                  stufe, True)
+                    self.assertTrue(bereit, zeilen[-1])
+                    self.assertIn(self.ZEILE, zeilen)
+                    waechter = next(z for z in zeilen if z.startswith('Wächter (Stufe'))
+                    self.assertIn('Bewegung ohne Befehl (entzieht die Freigabe, Zusatz '
+                                  f'bewegung_scharf; {wirkung}): 0 erkannt', waechter)
+                    # sonst dieselben Zeilen (die Wächterzeile nennt nur die andere Wirkung)
+                    neu = [z for z in zeilen if z not in ohne]
+                    self.assertEqual(neu, [self.ZEILE, waechter])
+
+    def test_zusatz_verlangt_aber_nicht_wirksam(self):
+        for wert, text in ((False, 'false statt true'),
+                           (rp.NICHT_DEKLARIERT,
+                            'nicht deklariert statt true (Stand vor dem Paket? neu bauen)'),
+                           (None, 'nicht lesbar statt true')):
+            with self.subTest(wert=wert):
+                bereit, zeilen = self.bewerte(scharf_beobachtung('suchen', wert=wert,
+                                                                 entzieht=False),
+                                              False, 'suchen', True)
+                self.assertFalse(bereit)
+                self.assertIn('verlangt Zusatz bewegung_scharf, es läuft ohne ihn: '
+                              f'localization_guard unbidden_motion_loss {text}', zeilen[-1])
+                self.assertIn('der Wächter meldet Bewegung ohne Befehl nur als Schatten '
+                              '(affects_release nicht true), verlangt ist der Zusatz '
+                              'bewegung_scharf', zeilen[-1])
+                self.assertNotIn(self.ZEILE, zeilen)
+        bereit, zeilen = self.bewerte(scharf_beobachtung('suchen', wert=FEHLT, entzieht=False),
+                                      False, 'suchen', True)
+        self.assertFalse(bereit)
+        self.assertIn('verlangt Zusatz bewegung_scharf: localization_guard '
+                      'unbidden_motion_loss nicht abgefragt', zeilen[-1])
+        # Schalter true, aber der Status sagt Schatten: ein Grund (anderer Stand des Wächters)
+        bereit, zeilen = self.bewerte(scharf_beobachtung('pruefen', entzieht=False),
+                                      False, 'pruefen', True)
+        self.assertFalse(bereit)
+        self.assertIn('affects_release nicht true', zeilen[-1])
+
+    def test_zusatz_laeuft_ohne_verlangt(self):
+        """Mehr als verlangt ist ein Grund (wie bei den Stufen)."""
+        bereit, zeilen = self.bewerte(scharf_beobachtung('suchen'), False, 'suchen')
+        self.assertFalse(bereit)
+        self.assertIn('Zusatz bewegung_scharf läuft, verlangt ist er nicht: localization_guard '
+                      'unbidden_motion_loss true statt nicht deklariert oder false', zeilen[-1])
+        self.assertIn('der Wächter meldet Bewegung ohne Befehl mit Entzug der Freigabe '
+                      '(affects_release true), verlangt ist der Zusatz bewegung_scharf nicht',
+                      zeilen[-1])
+
+    def test_ohne_option_und_ohne_zusatz_wie_vorher(self):
+        """Nicht abgefragt (alter Befund), false und nicht deklariert: dieselben Zeilen wie
+        vorher. Nicht lesbar ohne Option: nur ein Hinweis, weiter BEREIT."""
+        for stufe in ('pruefen', 'suchen'):
+            vorher = self.bewerte(wiederfinden_beobachtung(stufe), False, stufe)
+            self.assertTrue(vorher[0], vorher[1][-1])
+            for wert in (False, rp.NICHT_DEKLARIERT):
+                with self.subTest(stufe=stufe, wert=wert):
+                    self.assertEqual(self.bewerte(scharf_beobachtung(stufe, wert=wert,
+                                                                     entzieht=False),
+                                                  False, stufe), vorher)
+            bereit, zeilen = self.bewerte(scharf_beobachtung(stufe, wert=None, entzieht=False),
+                                          False, stufe)
+            self.assertTrue(bereit, zeilen[-1])
+            self.assertIn('HINWEIS: Wiederfinden-Zusatz localization_guard unbidden_motion_loss '
+                          'nicht lesbar – ohne --bewegung-scharf kein Grund (er entzöge die '
+                          'Freigabe nur zusätzlich)', zeilen)
+        # aus und beobachten fragen den Zusatz nicht (dort kann der Wächter ihn nicht haben)
+        for stufe in ('aus', 'beobachten'):
+            b = wiederfinden_beobachtung(stufe)
+            vorher = self.bewerte(b, False, stufe)
+            b['wiederfinden_schalter'][SCHALTER_SCHARF] = None
+            self.assertEqual(self.bewerte(b, False, stufe), vorher)
+
+    def test_zusatz_nur_mit_pruefen_oder_suchen(self):
+        for stufe in ('aus', 'beobachten'):
+            with self.subTest(stufe=stufe):
+                bereit, zeilen = self.bewerte(wiederfinden_beobachtung(stufe), False, stufe,
+                                              True)
+                self.assertFalse(bereit)
+                self.assertIn(rp.BEWEGUNG_SCHARF_GRUND, zeilen[-1])
+
+    def test_vorpruefung_mit_zusatz(self):
+        befund = {'pakete_fehlen': [], 'geraete': [{'name': 'Laser', 'pfad': '/dev/x',
+                                                    'echt': '/dev/y', 'nutzer': []}],
+                  'prozesse': [], 'graph': {'endpunkte': {}, 'knoten': [],
+                                            'aktionskunden': keine_aktionskunden()}}
+        zeile = ('Wiederfinden: verlangt Zusatz bewegung_scharf (Bewegung ohne Fahrbefehl '
+                 'entzieht die Standortfreigabe des Wächters; gerades Schieben ohne Drehung '
+                 'bemerkt er nicht; den Stand der Knoten prüft der Start)')
+        for stufe in ('pruefen', 'suchen'):
+            vorher = rp.bewerte_vor_start(dict(befund, wiederfinden=stufe), False)
+            self.assertEqual(rp.bewerte_vor_start(dict(befund, wiederfinden=stufe,
+                                                       bewegung_scharf=False), False), vorher)
+            frei, zeilen = rp.bewerte_vor_start(dict(befund, wiederfinden=stufe,
+                                                     bewegung_scharf=True), False)
+            self.assertEqual(frei, vorher[0])
+            self.assertEqual([z for z in zeilen if z != zeile], vorher[1])
+            self.assertEqual(zeilen[2], zeile)
+        frei, zeilen = rp.bewerte_vor_start(dict(befund, wiederfinden='aus',
+                                                 bewegung_scharf=True), False)
+        self.assertFalse(frei)
+        self.assertIn(rp.BEWEGUNG_SCHARF_GRUND, zeilen[-1])
+
+    def test_aufruf(self):
+        """argparse: --bewegung-scharf nur mit --wiederfinden pruefen oder suchen,
+        --heck-bestaetigt noch nicht gebaut (Rückgabe 2 von argparse, nichts geprüft)."""
+        for argumente, text in (
+                (['--zustand', '--bewegung-scharf'], rp.BEWEGUNG_SCHARF_GRUND),
+                (['--vor-start', '--wiederfinden', 'beobachten', '--bewegung-scharf'],
+                 rp.BEWEGUNG_SCHARF_GRUND),
+                (['--zustand', '--wiederfinden', 'suchen', '--heck-bestaetigt'],
+                 rp.HECK_NICHT_GEBAUT)):
+            with self.subTest(argumente=argumente):
+                fehler = io.StringIO()
+                with contextlib.redirect_stderr(fehler), \
+                        mock.patch.object(rp, 'beobachte') as sammeln, \
+                        mock.patch.object(rp, 'vor_start') as vorher:
+                    with self.assertRaises(SystemExit) as ende:
+                        rp.main(argumente)
+                self.assertEqual(ende.exception.code, 2)
+                self.assertIn(text, fehler.getvalue())
+                sammeln.assert_not_called()
+                vorher.assert_not_called()
+        # Mit passender Stufe geht der Zusatz an beide Prüfungen
+        with mock.patch.object(rp, 'vor_start', return_value=(rp.FREI, ['frei'])) as vorher, \
+                mock.patch('builtins.print'):
+            self.assertEqual(rp.main(['--vor-start', '--wiederfinden', 'pruefen',
+                                      '--bewegung-scharf']), rp.FREI)
+        self.assertIs(vorher.call_args.kwargs['bewegung_scharf'], True)
+        with mock.patch.object(rp, 'beobachte', return_value=scharf_beobachtung('suchen')), \
+                mock.patch.object(rp, 'glaetter_protokoll',
+                                  return_value=scharf_beobachtung('suchen')['glaetter_protokoll']), \
+                mock.patch('builtins.print') as ausgabe:
+            self.assertEqual(rp.main(['--zustand', '--ohne-antrieb', '--wiederfinden', 'suchen',
+                                      '--bewegung-scharf']), rp.BEREIT)
+            self.assertIn(self.ZEILE, ausgabe.call_args.args[0])
+            self.assertEqual(rp.main(['--zustand', '--ohne-antrieb', '--wiederfinden',
+                                      'suchen']), rp.NICHT_BEREIT)
+
+    def test_beobachte_fragt_den_zusatz_nur_mit_pruefen_und_suchen(self):
+        quelle = (HIER / 'raumfahrt_pruefen.py').read_text(encoding='utf-8')
+        self.assertIn("[BEWEGUNG_SCHARF_SCHALTER] if wiederfinden in BEWEGUNG_SCHARF_STUFEN "
+                      "else []", quelle)
+        self.assertIn("for name_knoten, name in wf_paare:", quelle)
+        self.assertIn("for k, n in wf_paare if ('wf_schalter', k, n) in antworten}", quelle)
+
+
 class StartskriptTest(unittest.TestCase):
     """Das echte start_raumfahrt.sh in einem nachgebauten Stand.
 
@@ -6446,24 +6640,32 @@ class StartskriptTest(unittest.TestCase):
         self.assertEqual(lauf.returncode, 0)
         for teil in ('--wiederfinden STUFE', 'beobachten', 'noch nicht gebaut', 'pruefen',
                      'nur ohne --antrieb', 'suchen', 'mit --antrieb statt pruefen',
-                     '--bewegung-scharf, --heck-bestaetigt'):
+                     '--bewegung-scharf   Zusatz des Pakets Wiederfinden, nur mit '
+                     '--wiederfinden\n                      pruefen oder suchen',
+                     'ohne Drehung bemerkt er nicht',
+                     '--heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch nicht gebaut'):
             self.assertIn(teil, lauf.stdout)
         text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
         kopf = text.split('\nset -euo pipefail', 1)[0]
         for teil in ('--wiederfinden STUFE', 'wiederfinden:=STUFE', 'noch nicht gebaut',
                      'WIEDERFINDEN_STUFEN', 'WIEDERFINDEN_GEBAUT', 'NUR OHNE --antrieb',
                      'Entscheidung des Integrators 3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB',
-                     '--bewegung-scharf, --heck-bestaetigt', 'WIEDERFINDEN_ZUSAETZE'):
+                     '--bewegung-scharf: Zusatz des Pakets Wiederfinden',
+                     'WIEDERFINDEN_ZUSAETZE_GEBAUT', 'wiederfinden_bewegung_scharf:=true',
+                     '--heck-bestaetigt: Zusatz des Pakets Wiederfinden, noch nicht gebaut',
+                     'WIEDERFINDEN_ZUSAETZE'):
             self.assertIn(teil, kopf)
+        self.assertIn('Drehung bemerkt er nicht', ' '.join(
+            zeile.lstrip('# ') for zeile in kopf.splitlines()))
         self.assertNotIn('suchen ist noch nicht gebaut', kopf)
         self.assertNotIn('suchen ist noch nicht gebaut', lauf.stdout)
 
     def test_zusaetze_noch_nicht_gebaut(self):
-        """Die Zusätze des Pakets Wiederfinden (raumfahrt_kern.launch.py, WIEDERFINDEN_ZUSAETZE)
-        sind noch nicht gebaut: --bewegung-scharf und --heck-bestaetigt brechen ab (Rückgabe
-        3), bevor Kartenprüfung oder Vorprüfung laufen, mit jeder Stufe und mit und ohne
-        Antrieb."""
-        for zusatz in ('--bewegung-scharf', '--heck-bestaetigt'):
+        """Der Zusatz --heck-bestaetigt des Pakets Wiederfinden (raumfahrt_kern.launch.py,
+        WIEDERFINDEN_ZUSAETZE) ist noch nicht gebaut: er bricht ab (Rückgabe 3), bevor
+        Kartenprüfung oder Vorprüfung laufen, mit jeder Stufe und mit und ohne Antrieb, auch
+        zusammen mit --bewegung-scharf."""
+        for zusatz in ('--heck-bestaetigt',):
             for mehr in ((), ('--antrieb',), ('--wiederfinden', 'suchen'),
                          ('--wiederfinden', 'suchen', '--antrieb')):
                 with self.subTest(zusatz=zusatz, mehr=mehr):
@@ -6477,6 +6679,94 @@ class StartskriptTest(unittest.TestCase):
             encoding='utf-8')
         self.assertIn("WIEDERFINDEN_ZUSAETZE = ('wiederfinden_bewegung_scharf', "
                       "'wiederfinden_heck_bestaetigt')", kern)
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
+                           'suchen', '--bewegung-scharf', '--heck-bestaetigt')
+        self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+        self.assertIn('ABBRUCH: --heck-bestaetigt ist noch nicht gebaut', lauf.stderr)
+        self.assertEqual(self.gestartet(), [])
+
+    def test_bewegung_scharf_geht_nur_mit_pruefen_oder_suchen_an_den_start(self):
+        """Zusatz bewegung_scharf: --bewegung-scharf wird wiederfinden_bewegung_scharf:=true
+        (mit und ohne --log, in jeder Reihenfolge der Optionen), dieselbe Option geht an die
+        Vorprüfung und in die Zeile zum Zustand; pruefen nur ohne Antrieb, suchen auch mit."""
+        (gebaut,) = kern_konstanten('WIEDERFINDEN_ZUSAETZE_GEBAUT')
+        self.assertEqual(set(gebaut), {'wiederfinden_bewegung_scharf'})
+        self.assertEqual(gebaut['wiederfinden_bewegung_scharf'][0], ('pruefen', 'suchen'))
+        log = self.tmp / 'raumfahrt.log'
+        for stufe, antrieb in (('pruefen', ()), ('suchen', ()), ('suchen', ('--antrieb',))):
+            for mit_log in (False, True):
+                for zuerst in (False, True):
+                    with self.subTest(stufe=stufe, antrieb=antrieb, mit_log=mit_log,
+                                      zuerst=zuerst):
+                        for name in ('gestartet', 'python_aufrufe'):
+                            (self.tmp / name).unlink(missing_ok=True)
+                        optionen = ['--wiederfinden', stufe]
+                        optionen = (['--bewegung-scharf'] + optionen if zuerst
+                                    else optionen + ['--bewegung-scharf'])
+                        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                                           *optionen, *antrieb,
+                                           *(('--log', str(log)) if mit_log else ()))
+                        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+                        self.assertEqual(self.gestartet(), [
+                            f'launch {self.start} karte:={self.tmp / "karte.yaml"} '
+                            f'antrieb:={"true" if antrieb else "false"} '
+                            f'stillstand_bestaetigt:=true hwt601_accel_ms:=100 '
+                            f'wiederfinden:={stufe} wiederfinden_bewegung_scharf:=true'])
+                        aufrufe = self.python_aufrufe()
+                        self.assertEqual(len(aufrufe), 2)
+                        self.assertRegex(aufrufe[1], r'raumfahrt_pruefen\.py --vor-start '
+                                         r'--start-pid \d+' + (' --antrieb' if antrieb else '')
+                                         + f' --wiederfinden {stufe} --bewegung-scharf$')
+                        modus = '--antrieb' if antrieb else '--ohne-antrieb'
+                        self.assertIn("'python3 tools/kartierung/raumfahrt_pruefen.py --zustand "
+                                      f"{modus} --wiederfinden {stufe} --bewegung-scharf'",
+                                      lauf.stdout)
+                        zeilen = lauf.stdout.splitlines()
+                        zusatz = ('Wiederfinden: Zusatz bewegung_scharf '
+                                  '(wiederfinden_bewegung_scharf:=true) – Bewegung')
+                        pid = next(z for z in zeilen if z.startswith('PID '))
+                        self.assertLess(zeilen.index(zusatz), zeilen.index(pid))
+        # ohne die Option kein Argument, keine Zeile, keine Option an die Prüfung
+        for name in ('gestartet', 'python_aufrufe'):
+            (self.tmp / name).unlink(missing_ok=True)
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
+                           'suchen')
+        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+        self.assertNotIn('bewegung', self.gestartet()[0])
+        self.assertNotIn('bewegung', '\n'.join(self.python_aufrufe()))
+        self.assertNotIn('bewegung_scharf', lauf.stdout)
+
+    def test_bewegung_scharf_ohne_passende_stufe_startet_nichts(self):
+        """--bewegung-scharf ohne --wiederfinden oder mit aus, beobachten bricht ab
+        (Rückgabe 3), bevor Kartenprüfung oder Vorprüfung laufen; mit umsehen gilt der Grund
+        der Stufe (noch nicht gebaut), mit pruefen und --antrieb die Regel „pruefen nur ohne
+        --antrieb“. Zweimal die Option ist ein Aufruffehler."""
+        grund = ('ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen oder suchen (Zusatz\n'
+                 'des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die Standortfreigabe\n'
+                 'der laufenden Lageprüfung); nichts gestartet.')
+        for mehr in ((), ('--wiederfinden', 'aus'), ('--wiederfinden', 'beobachten'),
+                     ('--antrieb',), ('--wiederfinden', 'aus', '--antrieb')):
+            with self.subTest(mehr=mehr):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *mehr,
+                                   '--bewegung-scharf')
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn(grund, lauf.stderr)
+                self.assertNotIn('WARNUNG', lauf.stdout)
+        for mehr, text in (
+                (('--wiederfinden', 'umsehen'), 'ABBRUCH: --wiederfinden umsehen ist noch '
+                                                'nicht gebaut'),
+                (('--wiederfinden', 'pruefen', '--antrieb'),
+                 'ABBRUCH: --wiederfinden pruefen nur ohne --antrieb'),
+                (('--wiederfinden', 'suchen', '--bewegung-scharf'),
+                 '[--wiederfinden STUFE] [--bewegung-scharf]')):
+            with self.subTest(mehr=mehr):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *mehr,
+                                   '--bewegung-scharf')
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn(text, lauf.stderr)
+                self.assertNotIn(grund, lauf.stderr)
+        self.assertEqual(self.gestartet(), [])
+        self.assertEqual(self.python_aufrufe(), [])                # weder Karte noch Vorprüfung
 
     def test_skript_syntax(self):
         self.assertEqual(subprocess.run(['bash', '-n', str(HIER / 'start_raumfahrt.sh')]
