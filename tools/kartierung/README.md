@@ -652,9 +652,23 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   geht nur zusammen mit `suchen` mit Antrieb an den Roboter; mit `--antrieb`
   also `--wiederfinden suchen` (schließt `pruefen` ein). Skript und
   `raumfahrt.launch.py` brechen `pruefen` mit Antrieb ab (Rückgabe 3).
-  Der Zusatz `--heck-bestaetigt` (`wiederfinden_heck_bestaetigt:=`) bricht
-  ab („noch nicht gebaut“, Rückgabe 3; der Kern ebenso, das Prüfwerkzeug
-  lehnt `--heck-bestaetigt` ab). **Zusatz `--bewegung-scharf`**
+  **Zusatz `--heck-bestaetigt`** (Wiederfinden Commits 31–33,
+  `wiederfinden_heck_bestaetigt:=true`, Vorgabe false): nur mit
+  `--wiederfinden umsehen` (sonst Rückgabe 3). Dann bekommt das Fahrtor
+  `allow_look_around_unseen_rear` und der Umsehen-Knoten
+  `rear_unseen_confirmed` (je `true`): **Beim Umsehen dreht Amadeus von
+  selbst auf der Stelle; nach dem Absetzen nicht direkt hinter ihm stehen
+  bleiben (KONZEPT 10.18).** Den Bereich direkt hinter ihm sieht der Laser
+  nie; eine Berührung der Heckecke (etwa 4 cm/s) ist möglich, der Abbruch
+  kommt erst danach. Der Projektinhaber hat dem zugestimmt; gesetzt wird
+  der Zusatz nur in einem Auftrag. Das Skript gibt `--heck-bestaetigt` an
+  `raumfahrt_pruefen.py --vor-start` weiter und nennt es in der Zeile zum
+  Zustand. Das Werkzeug fragt `allow_look_around_unseen_rear` des Fahrtors
+  immer einzeln ab (`TOR_SOLL` bleibt ohne den Zusatz wie vor dem Paket):
+  mit dem Zusatz muss er `true` sein, ohne ihn „nicht deklariert oder
+  false“ (`true` ohne den Zusatz ist ein Grund, auch ohne Antrieb); mit
+  `umsehen` ebenso `rear_unseen_confirmed` des Umsehen-Knotens.
+  **Zusatz `--bewegung-scharf`**
   (Wiederfinden Commits 21–23, `wiederfinden_bewegung_scharf:=true`, Vorgabe
   false): nur mit `--wiederfinden pruefen`, `suchen` oder `umsehen` (sonst Rückgabe 3;
   „`pruefen` nur ohne `--antrieb`“ gilt weiter). Dann entzieht Bewegung ohne

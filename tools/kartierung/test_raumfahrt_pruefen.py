@@ -5992,14 +5992,14 @@ class BewegungScharfTest(unittest.TestCase):
         self.assertIn(rp.BEWEGUNG_SCHARF_GRUND, zeilen[-1])
 
     def test_aufruf(self):
-        """argparse: --bewegung-scharf nur mit --wiederfinden pruefen oder suchen,
-        --heck-bestaetigt noch nicht gebaut (Rückgabe 2 von argparse, nichts geprüft)."""
+        """argparse: --bewegung-scharf nur mit --wiederfinden pruefen, suchen oder umsehen,
+        --heck-bestaetigt nur mit umsehen (Rückgabe 2 von argparse, nichts geprüft)."""
         for argumente, text in (
                 (['--zustand', '--bewegung-scharf'], rp.BEWEGUNG_SCHARF_GRUND),
                 (['--vor-start', '--wiederfinden', 'beobachten', '--bewegung-scharf'],
                  rp.BEWEGUNG_SCHARF_GRUND),
                 (['--zustand', '--wiederfinden', 'suchen', '--heck-bestaetigt'],
-                 rp.HECK_NICHT_GEBAUT)):
+                 rp.HECK_GRUND)):
             with self.subTest(argumente=argumente):
                 fehler = io.StringIO()
                 with contextlib.redirect_stderr(fehler), \
@@ -6310,6 +6310,192 @@ class UmsehenStufeTest(unittest.TestCase):
                                       '--bewegung-scharf']), 0)
         self.assertEqual(vs.call_args.kwargs['wiederfinden'], 'umsehen')
         self.assertIs(vs.call_args.kwargs['bewegung_scharf'], True)
+
+
+def heck_beobachtung(antrieb=False, tor=True, knoten=True):
+    """umsehen_beobachtung mit dem Zusatz heck_bestaetigt: Schalter des Fahrtors und des
+    Umsehen-Knotens (einzeln gefragt; FEHLT: nicht abgefragt)."""
+    b = umsehen_beobachtung(antrieb)
+    for paar, wert in ((rp.HECK_SCHALTER_TOR, tor), (rp.HECK_SCHALTER_KNOTEN, knoten)):
+        if wert is not FEHLT:
+            b['wiederfinden_schalter'][paar] = wert
+    return b
+
+
+class HeckBestaetigtTest(unittest.TestCase):
+    """Zusatz heck_bestaetigt (Wiederfinden Commit 32): Schalter des Fahrtors und des
+    Umsehen-Knotens gegen das Verlangte; TOR_SOLL bleibt ohne den Zusatz wie vorher."""
+
+    ZEILE = ('Wiederfinden-Zusatz heck_bestaetigt wie verlangt (cmd_vel_mission_gate '
+             'allow_look_around_unseen_rear true, localization_look_around rear_unseen_confirmed '
+             'true; im Fenster des Wächters dreht der Umsehen-Knoten 90 Grad bei 0,15 rad/s, '
+             'höchstens drei Schritte je Verlust; den Bereich direkt hinter Amadeus sieht der '
+             'Laser nicht. Beim Umsehen dreht Amadeus von selbst auf der Stelle; nach dem '
+             'Absetzen nicht direkt hinter ihm stehen bleiben (KONZEPT 10.18))')
+
+    def bewerte(self, b, *argumente):
+        bereit, zeilen = rp.bewerte_zustand(b, *argumente)
+        ohne_koordinaten(self, '\n'.join(zeilen))
+        return bereit, zeilen
+
+    def test_konstanten_wie_der_kern(self):
+        gebaut, weitere = kern_konstanten('WIEDERFINDEN_ZUSAETZE_GEBAUT',
+                                          'WIEDERFINDEN_ZUSATZ_WEITERE')
+        stufen, knoten, parameter = gebaut['wiederfinden_heck_bestaetigt']
+        self.assertEqual(tuple(stufen), rp.HECK_STUFEN)
+        self.assertEqual((knoten, parameter), rp.HECK_SCHALTER_TOR)
+        self.assertEqual(tuple(weitere['wiederfinden_heck_bestaetigt']),
+                         (rp.HECK_SCHALTER_KNOTEN,))
+        self.assertEqual(rp.TOR_HECK_SOLL, {'allow_look_around_unseen_rear': True})
+        # TOR_SOLL bleibt ohne den Zusatz wie vor dem Paket (gemeinsame Abfrage unverändert)
+        self.assertNotIn('allow_look_around_unseen_rear', rp.TOR_SOLL)
+        self.assertNotIn('allow_look_around_unseen_rear', rp.TOR_PARAMETER)
+        self.assertIn(rp.HECK_HINWEIS, rp.HECK_WIRKUNG)
+        self.assertEqual(rp.HECK_HINWEIS, 'Beim Umsehen dreht Amadeus von selbst auf der Stelle; '
+                         'nach dem Absetzen nicht direkt hinter ihm stehen bleiben (KONZEPT 10.18)')
+
+    def test_wie_verlangt(self):
+        for antrieb, erwartet in ((False, False), (True, True)):
+            with self.subTest(antrieb=antrieb):
+                bereit, zeilen = self.bewerte(heck_beobachtung(antrieb), erwartet, 'umsehen',
+                                              False, True)
+                self.assertTrue(bereit, zeilen[-1])
+                self.assertIn(self.ZEILE, zeilen)
+                umsehen = [z for z in zeilen if z.startswith('Umsehen (Stufe umsehen)')]
+                self.assertEqual(len(umsehen), 1)
+                self.assertTrue(umsehen[0].endswith(rp.UMSEHEN_MIT_HECK), umsehen[0])
+                self.assertNotIn(rp.UMSEHEN_OHNE_HECK, umsehen[0])
+
+    def test_verlangt_aber_tor_oder_knoten_ohne(self):
+        for feld, paar in (('tor', rp.HECK_SCHALTER_TOR), ('knoten', rp.HECK_SCHALTER_KNOTEN)):
+            for wert, text in ((False, 'false statt true'),
+                               (rp.NICHT_DEKLARIERT, 'nicht deklariert statt true (Stand vor '
+                                                     'dem Paket? neu bauen)'),
+                               (None, 'nicht lesbar statt true'), (FEHLT, 'nicht abgefragt')):
+                with self.subTest(feld=feld, wert=wert):
+                    b = heck_beobachtung(**{feld: wert})
+                    bereit, zeilen = self.bewerte(b, False, 'umsehen', False, True)
+                    self.assertFalse(bereit)
+                    self.assertIn('verlangt Zusatz heck_bestaetigt, es läuft ohne ihn: '
+                                  f'{paar[0]} {paar[1]} {text}', zeilen[-1])
+
+    def test_nicht_verlangt_aber_tor_mit_schalter(self):
+        """Ein Fahrtor mit allow_look_around_unseen_rear true ohne den Zusatz ist ein Grund, in
+        jeder Stufe und auch ohne Antrieb (Amadeus dürfte trotz nie gesehenem Heck drehen)."""
+        grund = ('Zusatz heck_bestaetigt läuft, verlangt ist er nicht: cmd_vel_mission_gate '
+                 'allow_look_around_unseen_rear true statt nicht deklariert oder false')
+        for stufe in ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'):
+            for antrieb in (False, True):
+                if stufe == 'pruefen' and antrieb:
+                    continue
+                with self.subTest(stufe=stufe, antrieb=antrieb):
+                    b = (umsehen_beobachtung(antrieb) if stufe == 'umsehen'
+                         else wiederfinden_beobachtung(stufe, antrieb))
+                    b['wiederfinden_schalter'][rp.HECK_SCHALTER_TOR] = True
+                    bereit, zeilen = self.bewerte(b, antrieb, stufe)
+                    self.assertFalse(bereit)
+                    self.assertIn(grund, zeilen[-1])
+        # der Knoten mit Bestätigung ohne den Zusatz ebenso
+        b = heck_beobachtung(tor=False, knoten=True)
+        bereit, zeilen = self.bewerte(b, False, 'umsehen')
+        self.assertFalse(bereit)
+        self.assertIn('localization_look_around rear_unseen_confirmed true statt nicht '
+                      'deklariert oder false', zeilen[-1])
+
+    def test_ohne_zusatz_wie_vorher(self):
+        """Ohne den Zusatz: Schalter false oder nicht deklariert ergibt dieselben Zeilen wie
+        ohne Abfrage (aus wie vor dem Paket); nicht lesbar ist nur ein Hinweis."""
+        for antrieb, erwartet in ((False, None), (True, True)):
+            vorher = rp.bewerte_zustand(gute_beobachtung(antrieb), erwartet)[1]
+            for wert in (False, rp.NICHT_DEKLARIERT):
+                with self.subTest(antrieb=antrieb, wert=wert):
+                    b = wiederfinden_beobachtung('aus', antrieb)
+                    b['wiederfinden_schalter'][rp.HECK_SCHALTER_TOR] = wert
+                    bereit, zeilen = self.bewerte(b, erwartet, 'aus')
+                    self.assertTrue(bereit, zeilen[-1])
+                    self.assertEqual(zeilen, vorher)
+            b = wiederfinden_beobachtung('aus', antrieb)
+            b['wiederfinden_schalter'][rp.HECK_SCHALTER_TOR] = None
+            bereit, zeilen = self.bewerte(b, erwartet, 'aus')
+            self.assertTrue(bereit, zeilen[-1])
+            hinweis = ('HINWEIS: Wiederfinden-Zusatz cmd_vel_mission_gate '
+                       'allow_look_around_unseen_rear nicht lesbar – ohne --heck-bestaetigt kein '
+                       'Grund (nur true ließe das Drehen trotz nie gesehenem Heck zu)')
+            self.assertEqual(zeilen.count(hinweis), 1)
+            self.assertEqual([z for z in zeilen if z != hinweis], vorher)
+
+    def test_nur_mit_umsehen(self):
+        for stufe in ('aus', 'beobachten', 'pruefen', 'suchen'):
+            with self.subTest(stufe=stufe):
+                b = wiederfinden_beobachtung(stufe)
+                b['wiederfinden_schalter'][rp.HECK_SCHALTER_TOR] = True
+                bereit, zeilen = self.bewerte(b, False, stufe, False, True)
+                self.assertFalse(bereit)
+                self.assertIn(rp.HECK_GRUND, zeilen[-1])
+
+    def test_schalter_paare_fragt_das_fahrtor_immer(self):
+        stufen = [k for k, n, _ab in rp.WIEDERFINDEN_SCHALTER]
+        for stufe in rp.WIEDERFINDEN_STUFEN:
+            with self.subTest(stufe=stufe):
+                paare = rp.schalter_paare(stufe)
+                self.assertEqual(paare[:len(stufen)],
+                                 [(k, n) for k, n, _ab in rp.WIEDERFINDEN_SCHALTER])
+                self.assertIn(rp.HECK_SCHALTER_TOR, paare)
+                self.assertEqual(rp.HECK_SCHALTER_KNOTEN in paare, stufe == 'umsehen')
+                self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER in paare,
+                                 stufe in rp.BEWEGUNG_SCHARF_STUFEN)
+        self.assertIn('wf_paare = schalter_paare(wiederfinden)',
+                      (HIER / 'raumfahrt_pruefen.py').read_text(encoding='utf-8'))
+
+    def test_waechter_rat_mit_heck(self):
+        b = heck_beobachtung()
+        b['lok_status'] = waechter_status_suchen('looking_around', ablauf='Umsehen laeuft')
+        b['lok_status']['look_around'] = umsehen_block(fenster=1, schritte=1)
+        zeile = rp._waechter_zeile(b, [], 'umsehen', False, True)
+        self.assertIn(rp.WAECHTER_UMSEHEN_HECK_RAT, zeile)
+        self.assertIn('nach dem Absetzen nicht direkt hinter ihm stehen bleiben', zeile)
+        self.assertNotIn(rp.UMSEHEN_OHNE_HECK, zeile)
+
+    def test_vor_start(self):
+        for antrieb in (False, True):
+            befund = {'wiederfinden': 'umsehen', 'heck_bestaetigt': True, 'pakete_fehlen': [],
+                      'pakete_anzahl': 3}
+            zeilen = rp.bewerte_vor_start(befund, antrieb)[1]
+            self.assertIn('Wiederfinden: verlangt Zusatz heck_bestaetigt (' + rp.HECK_WIRKUNG
+                          + '; den Stand der Knoten prüft der Start)', zeilen)
+            self.assertFalse([z for z in zeilen if rp.HECK_GRUND in z])
+        befund = {'wiederfinden': 'suchen', 'heck_bestaetigt': True, 'pakete_fehlen': [],
+                  'pakete_anzahl': 3}
+        frei, zeilen = rp.bewerte_vor_start(befund, False)
+        self.assertFalse(frei)
+        self.assertIn(rp.HECK_GRUND, zeilen[-1])
+
+    def test_aufruf(self):
+        with mock.patch.object(rp, 'vor_start', return_value=(rp.FREI, ['frei'])) as vorher, \
+                mock.patch('builtins.print'):
+            self.assertEqual(rp.main(['--vor-start', '--wiederfinden', 'umsehen',
+                                      '--heck-bestaetigt']), rp.FREI)
+        self.assertIs(vorher.call_args.kwargs['heck'], True)
+        with mock.patch.object(rp, 'beobachte', return_value=heck_beobachtung()), \
+                mock.patch.object(rp, 'glaetter_protokoll',
+                                  return_value=heck_beobachtung()['glaetter_protokoll']), \
+                mock.patch('builtins.print') as ausgabe:
+            self.assertEqual(rp.main(['--zustand', '--ohne-antrieb', '--wiederfinden', 'umsehen',
+                                      '--heck-bestaetigt']), rp.BEREIT)
+        self.assertIn(self.ZEILE, '\n'.join(str(a[0][0]) for a in ausgabe.call_args_list))
+        for argumente in (['--zustand', '--heck-bestaetigt'],
+                          ['--vor-start', '--wiederfinden', 'suchen', '--heck-bestaetigt']):
+            with self.subTest(argumente=argumente):
+                fehler = io.StringIO()
+                with contextlib.redirect_stderr(fehler), \
+                        mock.patch.object(rp, 'beobachte') as sammeln, \
+                        mock.patch.object(rp, 'vor_start') as vor:
+                    with self.assertRaises(SystemExit) as ende:
+                        rp.main(argumente)
+                self.assertEqual(ende.exception.code, 2)
+                self.assertIn(rp.HECK_GRUND, fehler.getvalue())
+                sammeln.assert_not_called()
+                vor.assert_not_called()
 
 
 class StartskriptTest(unittest.TestCase):
@@ -6959,63 +7145,132 @@ class StartskriptTest(unittest.TestCase):
     def test_hilfe_und_kopf_nennen_wiederfinden(self):
         lauf = self.starte('-h')
         self.assertEqual(lauf.returncode, 0)
-        for teil in ('--wiederfinden STUFE', 'beobachten', 'noch nicht gebaut', 'pruefen',
+        self.assertNotIn('noch nicht gebaut', lauf.stdout)        # alle Stufen und Zusätze
+        for teil in ('--wiederfinden STUFE', 'beobachten', 'pruefen',
                      'nur ohne --antrieb', 'suchen', 'mit --antrieb statt pruefen',
                      '--bewegung-scharf   Zusatz des Pakets Wiederfinden, nur mit '
                      '--wiederfinden\n                      pruefen, suchen oder umsehen',
                      'ohne Drehung bemerkt er nicht',
                      'umsehen (dazu\n                      Umsehen-Fenster des Wächters',
                      'lehnt der Umsehen-Knoten jedes Fenster ab',
-                     '--heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch nicht gebaut'):
+                     '--heck-bestaetigt   Zusatz des Pakets Wiederfinden, nur mit --wiederfinden\n'
+                     '                      umsehen: Beim Umsehen dreht Amadeus von selbst auf der\n'
+                     '                      Stelle; nach dem Absetzen nicht direkt hinter ihm\n'
+                     '                      stehen bleiben (KONZEPT 10.18).'):
             self.assertIn(teil, lauf.stdout)
         self.assertNotIn('umsehen: noch', lauf.stdout)
+        self.assertNotIn('heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch', lauf.stdout)
         text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
         kopf = text.split('\nset -euo pipefail', 1)[0]
-        for teil in ('--wiederfinden STUFE', 'wiederfinden:=STUFE', 'noch nicht gebaut',
+        self.assertNotIn('noch nicht gebaut', kopf)
+        for teil in ('--wiederfinden STUFE', 'wiederfinden:=STUFE',
                      'WIEDERFINDEN_STUFEN', 'WIEDERFINDEN_GEBAUT', 'NUR OHNE --antrieb',
                      'Entscheidung des Integrators 3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB',
                      '--bewegung-scharf: Zusatz des Pakets Wiederfinden',
                      'WIEDERFINDEN_ZUSAETZE_GEBAUT', 'wiederfinden_bewegung_scharf:=true',
-                     '--heck-bestaetigt: Zusatz des Pakets Wiederfinden, noch nicht gebaut',
-                     'WIEDERFINDEN_ZUSAETZE'):
+                     '--heck-bestaetigt: Zusatz des Pakets Wiederfinden',
+                     'wiederfinden_heck_bestaetigt:=true', 'WIEDERFINDEN_ZUSATZ_WEITERE',
+                     'KONZEPT 10.18', 'WIEDERFINDEN_ZUSAETZE'):
             self.assertIn(teil, kopf)
+        self.assertIn('Nach dem Absetzen nicht direkt hinter ihm stehen bleiben', ' '.join(
+            zeile.lstrip('# ') for zeile in kopf.splitlines()))
+        self.assertNotIn('heck-bestaetigt: Zusatz des Pakets Wiederfinden, noch nicht', kopf)
         self.assertIn('Drehung bemerkt er nicht', ' '.join(
             zeile.lstrip('# ') for zeile in kopf.splitlines()))
         self.assertNotIn('suchen ist noch nicht gebaut', kopf)
         self.assertNotIn('suchen ist noch nicht gebaut', lauf.stdout)
 
-    def test_zusaetze_noch_nicht_gebaut(self):
-        """Der Zusatz --heck-bestaetigt des Pakets Wiederfinden (raumfahrt_kern.launch.py,
-        WIEDERFINDEN_ZUSAETZE) ist noch nicht gebaut: er bricht ab (Rückgabe 3), bevor
-        Kartenprüfung oder Vorprüfung laufen, mit jeder Stufe und mit und ohne Antrieb, auch
-        zusammen mit --bewegung-scharf."""
-        for zusatz in ('--heck-bestaetigt',):
-            for mehr in ((), ('--antrieb',), ('--wiederfinden', 'suchen'),
-                         ('--wiederfinden', 'suchen', '--antrieb')):
-                with self.subTest(zusatz=zusatz, mehr=mehr):
-                    lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *mehr, zusatz)
-                    self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
-                    self.assertIn(f'ABBRUCH: {zusatz} ist noch nicht gebaut (Zusatz des Pakets '
-                                  'Wiederfinden); nichts\ngestartet.', lauf.stderr)
+    def test_heck_bestaetigt_geht_nur_mit_umsehen_an_den_start(self):
+        """Zusatz heck_bestaetigt: --heck-bestaetigt wird wiederfinden_heck_bestaetigt:=true
+        (mit und ohne --antrieb und --log, in jeder Reihenfolge), dieselbe Option geht an die
+        Vorprüfung und in die Zeile zum Zustand; vor der PID-Zeile steht der Hinweis
+        (KONZEPT 10.18)."""
+        (gebaut,) = kern_konstanten('WIEDERFINDEN_ZUSAETZE_GEBAUT')
+        self.assertEqual(gebaut['wiederfinden_heck_bestaetigt'][0], ('umsehen',))
+        log = self.tmp / 'raumfahrt.log'
+        for antrieb in ((), ('--antrieb',)):
+            for mit_log in (False, True):
+                for zuerst in (False, True):
+                    with self.subTest(antrieb=antrieb, mit_log=mit_log, zuerst=zuerst):
+                        for name in ('gestartet', 'python_aufrufe'):
+                            (self.tmp / name).unlink(missing_ok=True)
+                        optionen = ['--wiederfinden', 'umsehen']
+                        optionen = (['--heck-bestaetigt'] + optionen if zuerst
+                                    else optionen + ['--heck-bestaetigt'])
+                        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1',
+                                           *optionen, *antrieb,
+                                           *(('--log', str(log)) if mit_log else ()))
+                        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+                        self.assertEqual(self.gestartet(), [
+                            f'launch {self.start} karte:={self.tmp / "karte.yaml"} '
+                            f'antrieb:={"true" if antrieb else "false"} '
+                            f'stillstand_bestaetigt:=true hwt601_accel_ms:=100 '
+                            f'wiederfinden:=umsehen wiederfinden_heck_bestaetigt:=true'])
+                        aufrufe = self.python_aufrufe()
+                        self.assertRegex(aufrufe[1], r'raumfahrt_pruefen\.py --vor-start '
+                                         r'--start-pid \d+' + (' --antrieb' if antrieb else '')
+                                         + ' --wiederfinden umsehen --heck-bestaetigt$')
+                        modus = '--antrieb' if antrieb else '--ohne-antrieb'
+                        self.assertIn("'python3 tools/kartierung/raumfahrt_pruefen.py --zustand "
+                                      f"{modus} --wiederfinden umsehen --heck-bestaetigt'",
+                                      lauf.stdout)
+                        zeilen = lauf.stdout.splitlines()
+                        hinweis = ('Wiederfinden: Zusatz heck_bestaetigt '
+                                   '(wiederfinden_heck_bestaetigt:=true) – Beim')
+                        pid = next(z for z in zeilen if z.startswith('PID '))
+                        self.assertLess(zeilen.index(hinweis), zeilen.index(pid))
+                        self.assertIn('Umsehen dreht Amadeus von selbst auf der Stelle; nach '
+                                      'dem Absetzen nicht direkt\nhinter ihm stehen bleiben '
+                                      '(KONZEPT 10.18).', lauf.stdout)
+        # mit bewegung_scharf zusammen: beide Argumente
+        for name in ('gestartet', 'python_aufrufe'):
+            (self.tmp / name).unlink(missing_ok=True)
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
+                           'umsehen', '--bewegung-scharf', '--heck-bestaetigt')
+        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+        self.assertTrue(self.gestartet()[0].endswith(
+            'wiederfinden:=umsehen wiederfinden_bewegung_scharf:=true '
+            'wiederfinden_heck_bestaetigt:=true'), self.gestartet())
+        # ohne die Option: kein Argument, kein Hinweis (wie vorher)
+        for name in ('gestartet', 'python_aufrufe'):
+            (self.tmp / name).unlink(missing_ok=True)
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
+                           'umsehen')
+        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+        self.assertNotIn('heck', self.gestartet()[0])
+        self.assertNotIn('heck', '\n'.join(self.python_aufrufe()))
+        self.assertNotIn('heck_bestaetigt', lauf.stdout)
+
+    def test_heck_bestaetigt_ohne_umsehen_startet_nichts(self):
+        """--heck-bestaetigt ohne --wiederfinden umsehen bricht ab (Rückgabe 3), bevor
+        Kartenprüfung oder Vorprüfung laufen, mit jeder anderen Stufe und mit und ohne Antrieb;
+        zweimal die Option ist ein Aufruffehler."""
+        grund = ('ABBRUCH: --heck-bestaetigt nur mit --wiederfinden umsehen (Zusatz des Pakets\n'
+                 'Wiederfinden: Amadeus dreht beim Umsehen von selbst auf der Stelle); nichts\n'
+                 'gestartet.')
+        for mehr in ((), ('--antrieb',), ('--wiederfinden', 'aus'),
+                     ('--wiederfinden', 'beobachten'), ('--wiederfinden', 'pruefen'),
+                     ('--wiederfinden', 'suchen'), ('--wiederfinden', 'suchen', '--antrieb'),
+                     ('--wiederfinden', 'suchen', '--bewegung-scharf')):
+            with self.subTest(mehr=mehr):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *mehr,
+                                   '--heck-bestaetigt')
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn(grund, lauf.stderr)
+                self.assertNotIn('WARNUNG', lauf.stdout)
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
+                           'umsehen', '--heck-bestaetigt', '--heck-bestaetigt')
+        self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+        self.assertIn('[--heck-bestaetigt]', lauf.stderr)
         self.assertEqual(self.gestartet(), [])
         self.assertEqual(self.python_aufrufe(), [])                # weder Karte noch Vorprüfung
-        kern = (REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py').read_text(
-            encoding='utf-8')
-        self.assertIn("WIEDERFINDEN_ZUSAETZE = ('wiederfinden_bewegung_scharf', "
-                      "'wiederfinden_heck_bestaetigt')", kern)
-        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
-                           'suchen', '--bewegung-scharf', '--heck-bestaetigt')
-        self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
-        self.assertIn('ABBRUCH: --heck-bestaetigt ist noch nicht gebaut', lauf.stderr)
-        self.assertEqual(self.gestartet(), [])
 
     def test_bewegung_scharf_geht_nur_mit_pruefen_oder_suchen_an_den_start(self):
         """Zusatz bewegung_scharf: --bewegung-scharf wird wiederfinden_bewegung_scharf:=true
         (mit und ohne --log, in jeder Reihenfolge der Optionen), dieselbe Option geht an die
         Vorprüfung und in die Zeile zum Zustand; pruefen nur ohne Antrieb, suchen auch mit."""
         (gebaut,) = kern_konstanten('WIEDERFINDEN_ZUSAETZE_GEBAUT')
-        # Übergang: heck_bestaetigt startet der Kern schon (Wiederfinden Commit 31), Skript
-        # und Vorprüfung kennen ihn erst mit dem Commit des Werkzeugs (bis dahin Abbruch)
+        # beide Zusätze gebaut (heck_bestaetigt: test_heck_bestaetigt_geht_nur_mit_umsehen…)
         self.assertEqual(set(gebaut), {'wiederfinden_bewegung_scharf',
                                        'wiederfinden_heck_bestaetigt'})
         self.assertEqual(gebaut['wiederfinden_bewegung_scharf'][0],
@@ -7958,9 +8213,15 @@ class MitRosTest(unittest.TestCase):
                      '/localization/pose_check_json sollte genau global_scan_localizer senden, '
                      'senden: keiner'):
             self.assertIn(teil, letzte)
-        lauf = self.werkzeug('--zustand', '--timeout', '1', '--wiederfinden', 'umsehen')
-        self.assertEqual(lauf.returncode, 2)
-        self.assertIn('Stufe umsehen ist noch nicht gebaut', lauf.stderr)
+        # umsehen ist prüfbar (seit Wiederfinden Commit 30): auf einem Stand vor dem Paket
+        # fehlen Schalter und Umsehen-Knoten
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--ohne-antrieb', '--wiederfinden',
+                             'umsehen')
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        letzte = lauf.stdout.splitlines()[-1]
+        for teil in ('localization_look_around läuft nicht, verlangt ist Stufe umsehen',
+                     'localization_guard allow_look_around nicht deklariert statt true'):
+            self.assertIn(teil, letzte)
         self.stoppe_gespielt()
 
     def test_wiederfinden_stufe_pruefen_live(self):

@@ -204,8 +204,21 @@ Betriebsarten:
     K-6k); das bleibt Aufgabe der Lageprüfung. Ohne die Option und ohne den
     Zusatz im Netz sind alle Ausgaben wie vorher.
 
-``--heck-bestaetigt``
-    Zusatz des Pakets Wiederfinden, noch nicht gebaut: argparse lehnt ab.
+``--heck-bestaetigt`` (mit ``--vor-start`` und ``--zustand``, nur mit
+``--wiederfinden umsehen``)
+    Der verlangte Zusatz des Pakets Wiederfinden (Startargument
+    wiederfinden_heck_bestaetigt; start_raumfahrt.sh reicht ihn weiter):
+    Beim Umsehen dreht Amadeus von selbst auf der Stelle; den Bereich direkt
+    hinter ihm sieht der Laser nicht (KONZEPT 10.18). Nach dem Absetzen nicht
+    direkt hinter ihm stehen bleiben. ``--zustand``: Das Werkzeug fragt
+    allow_look_around_unseen_rear des Fahrtors immer einzeln ab
+    (HECK_SCHALTER_TOR; mit dem Zusatz true, ohne ihn nicht deklariert oder
+    false: true ohne den Zusatz ist ein Grund, nicht lesbar ohne ihn ein
+    Hinweis) und mit umsehen rear_unseen_confirmed des Umsehen-Knotens
+    (HECK_SCHALTER_KNOTEN, ebenso). TOR_SOLL bleibt ohne den Zusatz wie vor
+    dem Paket. ``--vor-start``: eine Zeile mehr; mit einer anderen Stufe ein
+    Grund. Ohne die Option und ohne den Zusatz im Netz sind alle Ausgaben
+    wie vorher.
 """
 from __future__ import annotations
 
@@ -974,7 +987,26 @@ BEWEGUNG_SCHARF_WIRKUNG = ('Bewegung ohne Fahrbefehl entzieht die Standortfreiga
 BEWEGUNG_SCHARF_GRUND = ('Zusatz --bewegung-scharf nur mit --wiederfinden pruefen, suchen oder '
                          'umsehen '
                          '(wiederfinden_bewegung_scharf)')
-HECK_NICHT_GEBAUT = '--heck-bestaetigt ist noch nicht gebaut (Zusatz des Pakets Wiederfinden)'
+# Zusatz heck_bestaetigt (Startargument wiederfinden_heck_bestaetigt in
+# raumfahrt_kern.launch.py: WIEDERFINDEN_ZUSAETZE_GEBAUT für das Fahrtor,
+# WIEDERFINDEN_ZUSATZ_WEITERE für den Umsehen-Knoten; ein Test hält beide
+# gleich). TOR_SOLL bleibt ohne den Zusatz wie vor dem Paket: Den Schalter
+# des Fahrtors fragt das Werkzeug einzeln ab (ein Fahrtor vor dem Paket
+# deklariert ihn nicht; in der gemeinsamen Abfrage leerte das die ganze
+# Antwort). Mit dem Zusatz gehört allow_look_around_unseen_rear true zum
+# Soll des Fahrtors (TOR_HECK_SOLL), ohne ihn „nicht deklariert oder false“.
+HECK_SCHALTER_TOR = ('cmd_vel_mission_gate', 'allow_look_around_unseen_rear')
+HECK_SCHALTER_KNOTEN = (UMSEHEN_KNOTEN, 'rear_unseen_confirmed')
+TOR_HECK_SOLL = {HECK_SCHALTER_TOR[1]: True}
+HECK_STUFEN = ('umsehen',)
+HECK_GRUND = ('Zusatz --heck-bestaetigt nur mit --wiederfinden umsehen '
+              '(wiederfinden_heck_bestaetigt)')
+# Wortlaut nach KONZEPT 10.18 (Prüfwerkzeug und Hilfe von start_raumfahrt.sh)
+HECK_HINWEIS = ('Beim Umsehen dreht Amadeus von selbst auf der Stelle; nach dem Absetzen nicht '
+                'direkt hinter ihm stehen bleiben (KONZEPT 10.18)')
+HECK_WIRKUNG = ('im Fenster des Wächters dreht der Umsehen-Knoten 90 Grad bei 0,15 rad/s, '
+                'höchstens drei Schritte je Verlust; den Bereich direkt hinter Amadeus sieht der '
+                'Laser nicht. ' + HECK_HINWEIS)
 
 
 # ---------------------------------------------------------------------------
@@ -1457,6 +1489,12 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
                       'den Stand der Knoten prüft der Start)')
         if stufe not in BEWEGUNG_SCHARF_STUFEN:
             gruende.append(BEWEGUNG_SCHARF_GRUND)
+    # Zusatz heck_bestaetigt (nur mit der Option; sonst wie vorher)
+    if befund.get('heck_bestaetigt') is True:
+        zeilen.append(f'Wiederfinden: verlangt Zusatz heck_bestaetigt ({HECK_WIRKUNG}; den Stand '
+                      'der Knoten prüft der Start)')
+        if stufe not in HECK_STUFEN:
+            gruende.append(HECK_GRUND)
     # Wie raumfahrt.launch.py und start_raumfahrt.sh (Entscheidung des Integrators 3.8)
     if antrieb and stufe in WIEDERFINDEN_NUR_OHNE_ANTRIEB:
         gruende.append(WIEDERFINDEN_OHNE_ANTRIEB_GRUND)
@@ -1587,17 +1625,20 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
               geraete=GERAETE, finder=None, graph: Optional[Callable[[float], dict]] = None,
               auftrag: Path = AUFTRAG, start_pid: Optional[int] = None,
               sekunden: float = 4.0, heute: Optional[date] = None,
-              wiederfinden: str = 'aus', bewegung_scharf: bool = False
-              ) -> tuple[int, list[str]]:
+              wiederfinden: str = 'aus', bewegung_scharf: bool = False,
+              heck: bool = False) -> tuple[int, list[str]]:
     """Alles sammeln und bewerten -> (Rückgabe, Zeilen). Prüfbar mit gespielten Quellen.
 
     ``heute``: Datum für die Freigabe im Auftrag; None = lokales Datum dieses Rechners.
     ``wiederfinden``: verlangte Stufe des Pakets Wiederfinden (Vorgabe aus).
     ``bewegung_scharf``: Zusatz bewegung_scharf verlangt (Vorgabe nein).
+    ``heck``: Zusatz heck_bestaetigt verlangt (Vorgabe nein).
     """
     befund: dict = {'pakete_anzahl': len(PAKETE), 'heute': heute, 'wiederfinden': wiederfinden}
     if bewegung_scharf:
         befund['bewegung_scharf'] = True
+    if heck:
+        befund['heck_bestaetigt'] = True
     befund['pakete_fehlen'], befund['pakete_fehler'] = fehlende_pakete(PAKETE, finder)
     befund['geraete'] = geraete_befund(geraete, proc)
     befund['prozesse'] = fremde_starts(proc, pid)
@@ -2641,6 +2682,9 @@ UMSEHEN_KOPF = 'Umsehen (Stufe umsehen): '
 UMSEHEN_ABGELEHNT = 'Bereich hinter Amadeus nicht einsehbar'
 UMSEHEN_OHNE_HECK = ('ohne --heck-bestaetigt lehnt der Umsehen-Knoten jedes Fenster ab ('
                      + UMSEHEN_ABGELEHNT + '): Amadeus dreht nicht')
+UMSEHEN_MIT_HECK = ('mit --heck-bestaetigt dreht der Umsehen-Knoten im Fenster: '
+                    'Beim Umsehen dreht Amadeus von selbst auf der Stelle; nach dem Absetzen '
+                    'nicht direkt hinter ihm stehen bleiben (KONZEPT 10.18)')
 # Nach einem Verlust gibt mit pruefen nur ein neuer Suchauftrag frei, also ein
 # Neustart (oder Kartenwechsel); die neue Suche im Stand macht erst suchen.
 WAECHTER_VERLOREN_RAT = ('nur ein Neustart gibt wieder frei (ohne Stufe suchen): '
@@ -2652,9 +2696,11 @@ WAECHTER_SUCHEN_RAT = {
     'searching': WARTEN_RAT,
     'pausing': WIEDERFINDEN_NAECHSTER_AUFTRAG,
     'needs_help': WIEDERFINDEN_HILFE_RAT,
-    # Stufe umsehen: ein Umsehen-Fenster ist offen
+    # Stufe umsehen: ein Umsehen-Fenster ist offen (mit --heck-bestaetigt:
+    # WAECHTER_UMSEHEN_HECK_RAT)
     'looking_around': 'Umsehen-Fenster offen (' + UMSEHEN_OHNE_HECK + '); ' + WARTEN_RAT,
 }
+WAECHTER_UMSEHEN_HECK_RAT = 'Umsehen-Fenster offen (' + UMSEHEN_MIT_HECK + ')'
 
 
 def _lagepruefung_zeile(b: dict, stufe: str = 'beobachten') -> str:
@@ -2682,7 +2728,7 @@ def _ganzzahl(wert) -> bool:
 
 
 def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
-                    bewegung_scharf: bool = False) -> str:
+                    bewegung_scharf: bool = False, heck: bool = False) -> str:
     """Ab Stufe pruefen: Zustand des Wächters aus /localization/status_json (ohne Lage).
 
     Phase, Art der Freigabe, Grund einer Sperre und der Schatten „Bewegung
@@ -2738,8 +2784,10 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
         fehler = ablauf.get('error')
         if isinstance(fehler, str) and fehler:
             teile.append(f'Ablauf nicht auswertbar: {kurz(fehler, 80)}')
-        if phase in WAECHTER_SUCHEN_RAT and (phase != 'looking_around'
-                                             or stufe == 'umsehen'):
+        if phase == 'looking_around' and stufe == 'umsehen' and heck:
+            teile.append(WAECHTER_UMSEHEN_HECK_RAT)
+        elif phase in WAECHTER_SUCHEN_RAT and (phase != 'looking_around'
+                                               or stufe == 'umsehen'):
             teile.append(WAECHTER_SUCHEN_RAT[phase])
     elif phase == 'lost':
         teile.append(WAECHTER_VERLOREN_RAT)
@@ -2798,7 +2846,7 @@ def _waechter_zaehler(b: dict, zeilen: list, hinweise: Optional[list]) -> None:
 
 def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
                         hinweise: Optional[list] = None, mit_antrieb: bool = False,
-                        bewegung_scharf: bool = False) -> None:
+                        bewegung_scharf: bool = False, heck: bool = False) -> None:
     """Laufende Einstellung des Pakets Wiederfinden gegen die verlangte Stufe.
 
     ``b``: wiederfinden_schalter ({(Knoten, Name): Wert, NICHT_DEKLARIERT
@@ -2882,6 +2930,8 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
     if stufe == 'aus':
         if bewegung_scharf:
             gruende.append(BEWEGUNG_SCHARF_GRUND)
+        if heck:
+            gruende.append(HECK_GRUND)
         return
     if not abweichend:
         zeilen.append(f'Wiederfinden-Stufe: {stufe} wie verlangt ('
@@ -2889,17 +2939,19 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
                                   if rang >= wiederfinden_rang(ab))
                       + f'; {WIEDERFINDEN_WIRKUNG[stufe]})')
     _zusatz_bewegung_scharf(schalter, stufe, bewegung_scharf, zeilen, gruende, hinweise)
+    if stufe not in HECK_STUFEN and heck:
+        gruende.append(HECK_GRUND)
     if LAGEPRUEFUNG not in falsche_quellen:
         zeilen.append(_lagepruefung_zeile(b, stufe))
     if rang >= wiederfinden_rang('pruefen'):
-        zeilen.append(_waechter_zeile(b, gruende, stufe, bewegung_scharf))
+        zeilen.append(_waechter_zeile(b, gruende, stufe, bewegung_scharf, heck))
     if rang >= wiederfinden_rang('suchen'):
         _waechter_zaehler(b, zeilen, hinweise)
     if rang >= wiederfinden_rang('umsehen'):
-        zeilen.append(_umsehen_zeile(b, gruende))
+        zeilen.append(_umsehen_zeile(b, gruende, heck))
 
 
-def _umsehen_zeile(b: dict, gruende: list) -> str:
+def _umsehen_zeile(b: dict, gruende: list, heck: bool = False) -> str:
     """Stufe umsehen: Block look_around im Status des Wächters (ohne Lage).
 
     Fenster-Nummer (0 = keins), Schritte in diesem Verlust und der Status des
@@ -2908,7 +2960,7 @@ def _umsehen_zeile(b: dict, gruende: list) -> str:
     (dann läuft der Wächter der Stufe umsehen nicht) oder der Knoten sich
     beim Wächter nicht frisch meldet (dann öffnet er kein Fenster, und mit
     umsehen läuft nicht, was verlangt ist). Ein abgelehntes Fenster ist kein
-    Grund: Ohne --heck-bestaetigt ist das der Normalfall.
+    Grund: Ohne --heck-bestaetigt (``heck``) ist das der Normalfall.
     """
     status = b.get('lok_status')
     block = status.get('look_around') if isinstance(status, dict) else None
@@ -2944,8 +2996,55 @@ def _umsehen_zeile(b: dict, gruende: list) -> str:
             teile.append(text + ')')
         if knoten.get('estop_latched') is True:
             teile.append('NOT-AUS in diesem Verlust gemerkt (kein Umsehen bis zur Freigabe)')
-    teile.append(UMSEHEN_OHNE_HECK)
+    teile.append(UMSEHEN_MIT_HECK if heck else UMSEHEN_OHNE_HECK)
     return UMSEHEN_KOPF + ', '.join(teile)
+
+
+def _zusatz_heck(schalter: Optional[dict], stufe: str, verlangt: bool, zeilen: list,
+                 gruende: list, hinweise: Optional[list]) -> None:
+    """Zusatz heck_bestaetigt: Schalter des Fahrtors und (mit umsehen) des Umsehen-Knotens.
+
+    ``schalter``: wiederfinden_schalter (einzeln gefragt: HECK_SCHALTER_TOR
+    immer, HECK_SCHALTER_KNOTEN mit umsehen). Verlangt: genau true (Soll des
+    Fahrtors mit TOR_HECK_SOLL), sonst ein Grund (auch nicht lesbar oder
+    nicht abgefragt). Nicht verlangt: nicht deklariert oder false; true ist
+    ein Grund (es läuft mehr als verlangt: Amadeus dürfte trotz nie
+    gesehenem Heck drehen), nicht lesbar nur ein Hinweis; nicht abgefragt
+    keine Zeile, wie vorher.
+    """
+    paare = [HECK_SCHALTER_TOR] + ([HECK_SCHALTER_KNOTEN] if stufe in HECK_STUFEN else [])
+    schalter = schalter if isinstance(schalter, dict) else {}
+    abweichend = []
+    for paar in paare:
+        knoten, name = paar
+        if paar not in schalter:
+            if verlangt:
+                abweichend.append(f'{knoten} {name} nicht abgefragt')
+            continue
+        wert = schalter[paar]
+        an = TOR_HECK_SOLL.get(name, True) if verlangt else False
+        if _schalter_passt(wert, an):
+            continue
+        if not verlangt and wert is not True:
+            (zeilen if hinweise is None else hinweise).append(
+                f'HINWEIS: Wiederfinden-Zusatz {knoten} {name} {_schalter_text(wert)} – ohne '
+                '--heck-bestaetigt kein Grund (nur true ließe das Drehen trotz nie gesehenem '
+                'Heck zu)')
+            continue
+        soll = 'true' if verlangt else 'nicht deklariert oder false'
+        abweichend.append(f'{knoten} {name} {_schalter_text(wert)} statt {soll}' + (
+            ' (Stand vor dem Paket? neu bauen)' if verlangt and wert is NICHT_DEKLARIERT
+            else ''))
+    if abweichend:
+        zeilen.append('Wiederfinden-Zusatz heck_bestaetigt: NICHT wie verlangt – '
+                      + '; '.join(abweichend))
+        gruende.append(('verlangt Zusatz heck_bestaetigt, es läuft ohne ihn: ' if verlangt else
+                        'Zusatz heck_bestaetigt läuft, verlangt ist er nicht: ')
+                       + '; '.join(abweichend))
+    elif verlangt:
+        zeilen.append('Wiederfinden-Zusatz heck_bestaetigt wie verlangt ('
+                      + ', '.join(f'{k} {n} true' for k, n in paare)
+                      + f'; {HECK_WIRKUNG})')
 
 
 def _zusatz_bewegung_scharf(schalter: Optional[dict], stufe: str, verlangt: bool, zeilen: list,
@@ -3895,7 +3994,8 @@ def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list) -> N
 
 def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
                     wiederfinden: str = 'aus',
-                    bewegung_scharf: bool = False) -> tuple[bool, list[str]]:
+                    bewegung_scharf: bool = False,
+                    heck: bool = False) -> tuple[bool, list[str]]:
     """Beobachtung -> (bereit, Zeilen ohne Koordinaten); letzte Zeile BEREIT/NICHT BEREIT.
 
     ``b`` (aus beobachte): sekunden, knoten, knoten_angaben und
@@ -3920,6 +4020,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     ``erwartet``: True/False verlangt den Modus, None nimmt den aus dem Netz.
     ``wiederfinden``: verlangte Stufe des Pakets Wiederfinden (Vorgabe aus).
     ``bewegung_scharf``: Zusatz bewegung_scharf verlangt (Vorgabe nein).
+    ``heck``: Zusatz heck_bestaetigt verlangt (Vorgabe nein; _zusatz_heck).
     Hinweise (ohne Antrieb: unbekannte Knoten, nicht lesbare Ausgabe des
     Starts) stehen vor der letzten Zeile. Ist das Wiederfinden nicht
     bestätigt, steht sein Grund (mit der Ursache aus der Ausgabe des
@@ -3938,7 +4039,11 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _wiederfinden(b, zeilen, gruende, wiederfinden)
     _wiederfinden_stufe(b, wiederfinden, zeilen, gruende, hinweise,
                         mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []),
-                        bewegung_scharf)
+                        bewegung_scharf, heck)
+    # Zusatz heck_bestaetigt: Schalter des Fahrtors immer (ein Tor mit dem
+    # Schalter ohne den Zusatz ist ein Grund), des Umsehen-Knotens mit umsehen
+    _zusatz_heck(b.get('wiederfinden_schalter'), wiederfinden, heck, zeilen, gruende,
+                 hinweise)
     _position(b, zeilen, gruende)
     gebunden = _bindung(b, zeilen, gruende)
     raum_zeilen, raum_gruende, _ = raeume_pruefen(b.get('raumstatus'), b.get('karte'))
@@ -4203,6 +4308,21 @@ def graph_kennenlernen(sekunden: float) -> dict:
         rclpy.shutdown()
 
 
+def schalter_paare(wiederfinden: str = 'aus') -> list:
+    """Schalter des Pakets Wiederfinden, die beobachte einzeln abfragt: (Knoten, Name).
+
+    Die der Stufen immer (auch mit aus: eine höhere Stufe wäre ein Grund), den
+    des Zusatzes bewegung_scharf nur mit den Stufen, mit denen er gilt, den
+    des Zusatzes heck_bestaetigt am Fahrtor immer (ein Tor mit dem Schalter
+    ohne den Zusatz ist ein Grund) und am Umsehen-Knoten mit umsehen (nur
+    dann läuft er).
+    """
+    return ([(k, n) for k, n, _ab in WIEDERFINDEN_SCHALTER]
+            + ([BEWEGUNG_SCHARF_SCHALTER] if wiederfinden in BEWEGUNG_SCHARF_STUFEN else [])
+            + [HECK_SCHALTER_TOR]
+            + ([HECK_SCHALTER_KNOTEN] if wiederfinden in HECK_STUFEN else []))
+
+
 def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus') -> dict:
     """Ein ROS-Knoten sammelt alles für bewerte_zustand.
 
@@ -4217,12 +4337,13 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     seiner Themen liest es immer (auch mit aus: eine höhere Stufe wäre ein
     Grund); die Lageprüfung abonniert es nur ab beobachten (ihre Lage wird
     nie ausgegeben). Den Schalter des Zusatzes bewegung_scharf
-    (BEWEGUNG_SCHARF_SCHALTER) fragt es nur mit pruefen, suchen und umsehen.
+    (BEWEGUNG_SCHARF_SCHALTER) fragt es nur mit pruefen, suchen und umsehen,
+    den des Zusatzes heck_bestaetigt am Fahrtor (HECK_SCHALTER_TOR) immer und
+    am Umsehen-Knoten (HECK_SCHALTER_KNOTEN) mit umsehen.
     """
     # Schalter, die einzeln gefragt werden: die der Stufen immer, der Zusatz
     # bewegung_scharf nur mit den Stufen, mit denen er gilt.
-    wf_paare = [(k, n) for k, n, _ab in WIEDERFINDEN_SCHALTER] + (
-        [BEWEGUNG_SCHARF_SCHALTER] if wiederfinden in BEWEGUNG_SCHARF_STUFEN else [])
+    wf_paare = schalter_paare(wiederfinden)
     import rclpy
     from geometry_msgs.msg import PoseStamped
     from lifecycle_msgs.srv import GetState
@@ -4581,12 +4702,15 @@ def main(argv=None) -> int:
                         '(unbidden_motion_loss true); gerades Schieben ohne Drehung bemerkt er '
                         'nicht')
     p.add_argument('--heck-bestaetigt', action='store_true',
-                   help='Zusatz des Pakets Wiederfinden: noch nicht gebaut')
+                   help='verlangter Zusatz des Pakets Wiederfinden (wie start_raumfahrt.sh '
+                        '--heck-bestaetigt), nur mit --wiederfinden umsehen: '
+                        + HECK_HINWEIS + '; Fahrtor allow_look_around_unseen_rear und '
+                        'Umsehen-Knoten rear_unseen_confirmed true')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
-    if a.heck_bestaetigt:
-        p.error(HECK_NICHT_GEBAUT)
+    if a.heck_bestaetigt and a.wiederfinden not in HECK_STUFEN:
+        p.error(HECK_GRUND)
     if a.bewegung_scharf and a.wiederfinden not in BEWEGUNG_SCHARF_STUFEN:
         p.error(BEWEGUNG_SCHARF_GRUND)
 
@@ -4601,7 +4725,7 @@ def main(argv=None) -> int:
     if a.vor_start:
         code, zeilen = vor_start(a.antrieb, proc=a.proc, start_pid=a.start_pid,
                                  sekunden=a.sekunden, wiederfinden=a.wiederfinden,
-                                 bewegung_scharf=a.bewegung_scharf)
+                                 bewegung_scharf=a.bewegung_scharf, heck=a.heck_bestaetigt)
         print('\n'.join(zeilen))
         return code
     erwartet = True if a.antrieb else (False if a.ohne_antrieb else None)
@@ -4615,7 +4739,7 @@ def main(argv=None) -> int:
     for zeile in beobachtung.get('vorab') or []:
         print(zeile)
     bereit, zeilen = bewerte_zustand(beobachtung, erwartet, a.wiederfinden,
-                                     a.bewegung_scharf)
+                                     a.bewegung_scharf, a.heck_bestaetigt)
     print('\n'.join(zeilen))
     return BEREIT if bereit else NICHT_BEREIT
 

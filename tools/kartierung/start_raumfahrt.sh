@@ -85,8 +85,19 @@
 #                 Drehung bemerkt er nicht (die Odometrie zeigt beim Anheben
 #                 und Schieben über die Stützräder 0 m Weg). Die Option geht
 #                 auch an die Vorprüfung und in die Zeile zum Zustand.
-#  --heck-bestaetigt: Zusatz des Pakets Wiederfinden, noch nicht gebaut:
-#                 Abbruch mit Rückgabe 3, nichts gestartet.
+#  --heck-bestaetigt: Zusatz des Pakets Wiederfinden (Kern:
+#                 WIEDERFINDEN_ZUSAETZE_GEBAUT, WIEDERFINDEN_ZUSATZ_WEITERE),
+#                 als wiederfinden_heck_bestaetigt:=true an raumfahrt.launch.py;
+#                 ohne die Option wird das Argument nicht übergeben (Vorgabe
+#                 false). Nur mit --wiederfinden umsehen (sonst Abbruch mit
+#                 Rückgabe 3, nichts gestartet). Wirkung: Beim Umsehen dreht
+#                 Amadeus von selbst auf der Stelle (Fahrtor
+#                 allow_look_around_unseen_rear, Umsehen-Knoten
+#                 rear_unseen_confirmed), obwohl der Laser den Bereich direkt
+#                 hinter ihm nie sieht; der Projektinhaber hat dem zugestimmt
+#                 (KONZEPT 10.18). Nach dem Absetzen nicht direkt hinter ihm
+#                 stehen bleiben. Die Option geht auch an die Vorprüfung und
+#                 in die Zeile zum Zustand.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -173,7 +184,7 @@ PRUEFEN="$HIER/raumfahrt_pruefen.py"
 KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
 
-AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf]   (-h: Hilfe)"
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf] [--heck-bestaetigt]   (-h: Hilfe)"
 
 hilfe() {
     cat <<'TEXT'
@@ -203,8 +214,11 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       pruefen, suchen oder umsehen: Bewegung ohne Fahrbefehl
                       entzieht die Standortfreigabe des Wächters (gerades
                       Schieben ohne Drehung bemerkt er nicht).
-  --heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch nicht gebaut,
-                      nichts gestartet.
+  --heck-bestaetigt   Zusatz des Pakets Wiederfinden, nur mit --wiederfinden
+                      umsehen: Beim Umsehen dreht Amadeus von selbst auf der
+                      Stelle; nach dem Absetzen nicht direkt hinter ihm
+                      stehen bleiben (KONZEPT 10.18). Den Bereich direkt
+                      hinter ihm sieht der Laser nicht.
   -h, --hilfe         Diese Hilfe.
 
 Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
@@ -230,6 +244,7 @@ AUSWAHL=""
 LOG=""
 WIEDERFINDEN=""
 BEWEGUNG_SCHARF=false
+HECK_BESTAETIGT=false
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--hilfe|--help)
@@ -270,10 +285,12 @@ while [ $# -gt 0 ]; do
             BEWEGUNG_SCHARF=true ;;
         --heck-bestaetigt)
             # Zusatz des Pakets Wiederfinden (raumfahrt_kern.launch.py,
-            # WIEDERFINDEN_ZUSAETZE): noch nicht gebaut
-            echo "ABBRUCH: $1 ist noch nicht gebaut (Zusatz des Pakets Wiederfinden); nichts" >&2
-            echo "gestartet." >&2
-            exit 3 ;;
+            # WIEDERFINDEN_ZUSAETZE_GEBAUT); zweimal ist ein Aufruffehler
+            if [ "$HECK_BESTAETIGT" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            HECK_BESTAETIGT=true ;;
         *)
             echo "ABBRUCH: unbekanntes Argument „$1“; nichts gestartet." >&2
             echo "$AUFRUF" >&2
@@ -328,6 +345,17 @@ if [ "$BEWEGUNG_SCHARF" = "true" ]; then
             exit 3 ;;
     esac
     WIEDERFINDEN_ARG+=("wiederfinden_bewegung_scharf:=true")
+fi
+# Zusatz heck_bestaetigt: nur mit umsehen (Kern: WIEDERFINDEN_ZUSAETZE_GEBAUT);
+# ohne die Option kein Argument (Vorgabe false).
+if [ "$HECK_BESTAETIGT" = "true" ]; then
+    if [ "$WIEDERFINDEN" != "umsehen" ]; then
+        echo "ABBRUCH: --heck-bestaetigt nur mit --wiederfinden umsehen (Zusatz des Pakets" >&2
+        echo "Wiederfinden: Amadeus dreht beim Umsehen von selbst auf der Stelle); nichts" >&2
+        echo "gestartet." >&2
+        exit 3
+    fi
+    WIEDERFINDEN_ARG+=("wiederfinden_heck_bestaetigt:=true")
 fi
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
@@ -422,6 +450,9 @@ fi
 if [ "$BEWEGUNG_SCHARF" = "true" ]; then
     VOR_START+=(--bewegung-scharf)
 fi
+if [ "$HECK_BESTAETIGT" = "true" ]; then
+    VOR_START+=(--heck-bestaetigt)
+fi
 set +e
 VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
 RC=$?
@@ -459,13 +490,21 @@ if [ "$BEWEGUNG_SCHARF" = "true" ]; then
     echo "der Wächter nicht."
     ZUSTAND="$ZUSTAND --bewegung-scharf"
 fi
+if [ "$HECK_BESTAETIGT" = "true" ]; then
+    echo "Wiederfinden: Zusatz heck_bestaetigt (wiederfinden_heck_bestaetigt:=true) – Beim"
+    echo "Umsehen dreht Amadeus von selbst auf der Stelle; nach dem Absetzen nicht direkt"
+    echo "hinter ihm stehen bleiben (KONZEPT 10.18). Den Bereich direkt hinter ihm sieht der"
+    echo "Laser nicht."
+    ZUSTAND="$ZUSTAND --heck-bestaetigt"
+fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
 # Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
 echo "PID $$ (ros2 launch)."
 # Anfahrzeit 100 ms immer (Kopf: „Anfahrzeit des Antriebs“, AT-1b/AT-2).
 # wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket),
-# wiederfinden_bewegung_scharf:=true nur mit --bewegung-scharf.
+# wiederfinden_bewegung_scharf:=true nur mit --bewegung-scharf,
+# wiederfinden_heck_bestaetigt:=true nur mit --heck-bestaetigt.
 if [ -n "$LOG" ]; then
     exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
         stillstand_bestaetigt:=true hwt601_accel_ms:=100 \
