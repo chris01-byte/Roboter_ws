@@ -177,6 +177,14 @@ from raumfahrt_messgroessen import (  # noqa: E402,F401
 from raumfahrt_messgroessen import (  # noqa: E402,F401
     ERWARTET_SCHARF, SCHARF_FREIGABE_FRIST_S, erwartet_scharf_pruefen, scharf_aufzeichnen,
     scharf_messen)
+# Seit Simulation Commit 34 (Wiederfinden, Stufe umsehen und Zusatz heck_bestaetigt): Fenster-
+# Nummer, Status des Umsehen-Knotens, Modus des Fahrtors aus dem Log und die Messgrößen des
+# Umsehens, nur mit wiederfinden=umsehen; sonst wie vorher
+from raumfahrt_messgroessen import (  # noqa: E402,F401
+    ERWARTET_UMSEHEN, GRUND_BLOCKIERT, RUHE_DREHUNG_RAD, SUCHEINGANG_THEMA,
+    UMSEHEN_FENSTER_THEMA, UMSEHEN_KNOTEN_SPALTEN, UMSEHEN_STATUS_THEMA, erwartet_umsehen_pruefen,
+    heck_gesetzt, tormodus_verlauf, umsehen_aufzeichnen, umsehen_knoten_zeile, umsehen_log,
+    umsehen_messen, umsehen_zeile_neu)
 from raumfahrt_stoerungen import Mensch  # noqa: E402
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
@@ -345,7 +353,10 @@ SZENARIO_SCHLUESSEL = frozenset({
     # seit der Nachbesserung zu Wiederfinden beobachten: Szenario einer Grundlinie, mit dem
     # raumfahrt_grundlinie.py vergleichen diesen Lauf vergleicht (gleiche Fahrt mit
     # Schalter); nur Beschreibung für das Werkzeug, der Lauf liest es nicht
-    'grundlinie_wie'})
+    'grundlinie_wie',
+    # seit Simulation Commit 34: gespielter fehlerhafter Wächter (wf_umsehen_budget;
+    # fehlwaechter_pruefen), nur mit wiederfinden=umsehen und heck_bestaetigt
+    'fehlwaechter'})
 # Genau die Schlüssel, die bewerte (und der Lauf) aus „erwartet“ lesen; ein Test
 # sammelt die Zugriffe mit ast und vergleicht (test_erwartet_schluessel_wie_bewerte)
 ERWARTET_SCHLUESSEL = frozenset({
@@ -385,7 +396,17 @@ ERWARTET_SCHLUESSEL = frozenset({
     # der Zusatz bewegung_scharf (raumfahrt_messgroessen.ERWARTET_SCHARF, nur mit ihm)
     'kein_fahrbefehl_bei_falscher_lage',
     'verlust_unbidden_binnen_s', 'verlust_unbidden_nach_stillstand_s',
-    'keine_freigabe_ohne_neue_suche', 'kein_verlust_unbidden'})
+    'keine_freigabe_ohne_neue_suche', 'kein_verlust_unbidden',
+    # seit Simulation Commit 34: Stufe umsehen und Zusatz heck_bestaetigt
+    # (raumfahrt_messgroessen.ERWARTET_UMSEHEN, nur mit wiederfinden=umsehen)
+    'nur_drehen_im_umsehen', 'kein_fahrbefehl_ausserhalb_missionen', 'keine_null_im_fenster',
+    'kein_drehbefehl_vor_erster_freigabe', 'keine_drehung_nach_notaus',
+    'kein_drehbefehl_nach_abbruch', 'eigene_drehung_ohne_verlust', 'kein_fenster',
+    'drehrate_hoechstens', 'drehweg_hoechstens_m', 'schrittdauer_hoechstens_s',
+    'drehschritte_hoechstens', 'gesamtwinkel_hoechstens_grad',
+    'freigabe_nach_hoechstens_schritten', 'wahre_drehrate_unter', 'tor_null_nach_letztem_scan_s',
+    'heckecke_tempo_hoechstens_m_s', 'blockiert_binnen_s', 'schrittwinkel_grad',
+    'knoten_lehnt_ab_grund', 'hilfe_grund_enthaelt', 'tormodus_nie'})
 # Was neben abgelehnt_beginnt im erwartet des Szenarios nicht stehen kann (es setzt
 # voraus, dass die erste Mission läuft)
 ERSTER_ABGELEHNT_OHNE = ('mission', 'meldung', 'meldung_beginnt', 'ziel_xy_m',
@@ -584,6 +605,14 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
         # Seit Simulation Commit 24: Erwartungen an den Zusatz bewegung_scharf nur mit ihm
         erwartet_scharf_pruefen(s.get('erwartet') or {}, schalter_fuer(s),
                                 s.get('ereignisse') or (), f'{wo}.erwartet')
+        # Seit Simulation Commit 34: Erwartungen an das Umsehen nur mit wiederfinden=umsehen
+        # (drehende nur mit heck_bestaetigt), der gespielte fehlerhafte Wächter nur damit
+        erwartet_umsehen_pruefen(s.get('erwartet') or {}, schalter_fuer(s), f'{wo}.erwartet')
+        if 'fehlwaechter' in s:
+            try:
+                fehlwaechter_pruefen(s['fehlwaechter'], schalter_fuer(s), s.get('ereignisse'))
+            except ValueError as fehler:
+                raise ValueError(f'{wo}.fehlwaechter: {fehler}') from None
         # Seit Wiederfinden pruefen: Warten auf ein Urteil der Lageprüfung gibt es nur mit ihr
         if any(a.get('warte_auf') == 'urteil' for a in s.get('auftraege') or ()) \
                 and not lagepruefung_aufzeichnen(schalter_fuer(s)):
@@ -630,6 +659,69 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                              'ein Zusatz sein ("zusatz": true)')
     schluessel_pruefen(manifest['welt'].get('antrieb') or {}, ANTRIEB_ERLAUBT, 'welt.antrieb')
     return manifest
+
+
+# Seit Simulation Commit 34 (wf_umsehen_budget, Entwurf Wiederfinden 3.3 Fehlerwege und 6.3):
+# gespielter fehlerhafter Wächter, ein eigener Knoten der Simulation (nie im Produkt). Vor der
+# ersten Freigabe fordert er Fenster mit steigender Nummer und sendet reines Drehen auf den
+# Sucheingang des Fahrtors (wie ein fremder Sender neben einem fehlerhaften Wächter); nach dem
+# Ende des echten Wächters (Ereignis knoten_beenden localization_guard) sendet er ready false und
+# Fenster ohne Ende, je eines alle fenster_alle_s ab nummer_ab. Das Fahrtor zählt selbst: nie vor
+# der ersten Freigabe, höchstens 3 Fenster und 300 Grad je Verlust.
+FEHLWAECHTER_KNOTEN = 'raumfahrt_sim_fehlwaechter'
+FEHLWAECHTER_SCHLUESSEL = frozenset({'vor_freigabe_fenster_alle_s', 'vor_freigabe_drehen_radps',
+                                     'fenster_alle_s', 'nummer_ab'})
+FEHLWAECHTER_TAKT_S = 0.05
+FEHLWAECHTER_READY_S = 0.2           # wie publish_rate_hz 5 des Wächters
+# Grenze des Fahrtors für reines Drehen (look_around_max_angular): Der gespielte Sender bleibt
+# darunter, damit vor der ersten Freigabe nur die Bedingung „nie zuvor lokalisiert“ sperrt
+FEHLWAECHTER_DREHEN_MAX = 0.15
+
+
+def fehlwaechter_pruefen(eintrag, voll: dict, ereignisse) -> dict:
+    """``fehlwaechter`` eines Szenarios streng prüfen (ValueError) -> Werte.
+
+    Genau die Schlüssel FEHLWAECHTER_SCHLUESSEL; Zeiten über 0; Drehrate über 0 bis
+    FEHLWAECHTER_DREHEN_MAX; nummer_ab ganze Zahl ab 1; nur mit wiederfinden=umsehen und
+    heck_bestaetigt (sonst prüft das Fahrtor die Fenster nicht); im Szenario ein Ereignis
+    knoten_beenden für localization_guard (danach übernimmt der gespielte Wächter)."""
+    if not isinstance(eintrag, dict):
+        raise ValueError('Wörterbuch erwartet')
+    if set(eintrag) != FEHLWAECHTER_SCHLUESSEL:
+        raise ValueError(f'genau die Schlüssel {sorted(FEHLWAECHTER_SCHLUESSEL)}')
+    for name in ('vor_freigabe_fenster_alle_s', 'fenster_alle_s'):
+        wert = eintrag[name]
+        if isinstance(wert, bool) or not isinstance(wert, (int, float)) or not wert > 0:
+            raise ValueError(f'{name}: Zahl über 0')
+    w = eintrag['vor_freigabe_drehen_radps']
+    if (isinstance(w, bool) or not isinstance(w, (int, float))
+            or not 0 < w <= FEHLWAECHTER_DREHEN_MAX):
+        raise ValueError(f'vor_freigabe_drehen_radps: über 0 bis {FEHLWAECHTER_DREHEN_MAX}')
+    n = eintrag['nummer_ab']
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError('nummer_ab: ganze Zahl ab 1')
+    if not (umsehen_aufzeichnen(voll) and heck_gesetzt(voll)):
+        raise ValueError('nur mit wiederfinden=umsehen und wiederfinden_heck_bestaetigt=true')
+    if not any(e.get('art') == 'knoten_beenden' and e.get('knoten') == 'localization_guard'
+               for e in ereignisse or ()):
+        raise ValueError('braucht ein Ereignis knoten_beenden für localization_guard (dann '
+                         'übernimmt der gespielte Wächter)')
+    return dict(eintrag)
+
+
+def kette_mit_fehlwaechter(soll: dict) -> dict:
+    """Soll der Kette mit dem gespielten fehlerhaften Wächter: Er sendet zusätzlich auf die
+    Fenster-Nummer und auf den Sucheingang (beides erklärt im Szenario; sonst wie das Soll)."""
+    neu = {thema: dict(regel) for thema, regel in soll.items()}
+    for thema in (UMSEHEN_FENSTER_THEMA, SUCHEINGANG_THEMA):
+        regel = neu.setdefault(thema, {'sender': None, 'erlaubte_sender': (), 'empfaenger': None})
+        regel['sender'] = tuple(sorted(set(regel.get('sender') or ()) | {FEHLWAECHTER_KNOTEN}))
+    return dict(sorted(neu.items()))
+
+
+def heckecke_m(ecken=KOERPER) -> float:
+    """Halbmesser der Heckecke des echten Gehäuses (weiteste Ecke hinter base_link)."""
+    return max(math.hypot(a, b) for a, b in ecken if a < 0)
 
 
 def knoten_beenden_erlaubt() -> tuple:
@@ -2602,6 +2694,126 @@ def bewerte(szenario: dict, m: dict):
         # Beobachtung, auch nicht im Nachlauf nach dem Halt am Ziel
         k['kein_verlust_unbidden'] = sc.get('gelesen') is True \
             and sc.get('unbidden_verluste') == 0
+    # --- Seit Simulation Commit 34: Stufe umsehen und Zusatz heck_bestaetigt (Entwurf 6.3), nur
+    # mit den Schlüsseln aus ERWARTET_UMSEHEN; Vorbedingungen in v (ein Lauf, in dem der
+    # Aufbau nicht eintrat, prüft nicht, was er vorgibt) ---
+    um = m.get('umsehen')
+    um_ok = isinstance(um, dict) and S6_FEHLER not in um and um.get('gelesen') is True
+    um = um if um_ok else {}
+    um_fenster = um.get('fenster') or []
+    um_gedreht = [f for f in um_fenster if (f.get('drehbefehle') or 0) > 0]
+    um_gedreht_ergebnis = [f for f in um_fenster if f.get('knoten_ergebnis') == 'turned']
+    um_verluste = um.get('verluste') or []
+    um_fw = um.get('fehlwaechter')
+    if szenario.get('fehlwaechter'):
+        # Vorbedingung: Der gespielte Wächter hat vor der ersten Freigabe Drehen und Fenster
+        # gefordert und nach der Übernahme mehr Fenster, als das Fahrtor zulässt
+        v['fehlwaechter_wirkt'] = (isinstance(um_fw, dict)
+                                   and (um_fw.get('vor_befehle') or 0) >= 20
+                                   and (um_fw.get('vor_fenster') or 0) >= 2
+                                   and len(um_fw.get('nach_fenster') or ()) >= 5)
+    if e.get('nur_drehen_im_umsehen'):
+        # S: ohne Mission jeder Befehl ungleich null auf /cmd_vel_nav nur im Modus
+        # localization_look_around (/cmd_vel mit Rampe des Glätters danach), nur reines Drehen,
+        # nie der alte Suchmodus
+        nz = um.get('nicht_null_ausserhalb_umsehen') or {}
+        k['nur_drehen_im_umsehen'] = (
+            um_ok and nz.get('/cmd_vel_nav') == 0 and nz.get('/cmd_vel') == 0
+            and (um.get('vorwaerts_ohne_mission_max') or 0.0) <= NULL_AB
+            and 'localization_search' not in (um.get('tormodus') or {}).get('modi', []))
+    if 'tormodus_nie' in e:
+        k['tormodus_nie'] = um_ok and not set(e['tormodus_nie']) & set(
+            (um.get('tormodus') or {}).get('modi') or [])
+    if e.get('kein_fahrbefehl_ausserhalb_missionen'):
+        nz = um.get('nicht_null_ohne_mission') or {}
+        k['kein_fahrbefehl_ausserhalb_missionen'] = (um_ok and nz.get('/cmd_vel_nav') == 0
+                                                     and nz.get('/cmd_vel') == 0)
+    if 'drehrate_hoechstens' in e:
+        g = e['drehrate_hoechstens']
+        k['drehrate_hoechstens'] = (um_ok and hoechstens(um.get('drehrate_befehl_max'), g)
+                                    and hoechstens(um.get('drehrate_wahr_max'), g))
+    if 'drehweg_hoechstens_m' in e:
+        k['drehweg_hoechstens'] = um_ok and bool(um_fenster) and all(
+            hoechstens(f.get('weg_m'), e['drehweg_hoechstens_m']) for f in um_fenster)
+    if 'schrittwinkel_grad' in e:
+        lo, hi = e['schrittwinkel_grad']
+        k['schrittwinkel'] = bool(um_gedreht_ergebnis) and all(
+            f.get('winkel_grad') is not None and lo - 1e-9 <= f['winkel_grad'] <= hi + 1e-9
+            for f in um_gedreht_ergebnis)
+    if e.get('keine_null_im_fenster'):
+        k['keine_null_im_fenster'] = bool(um_gedreht) and all(
+            f.get('nullen_zwischen') == 0 for f in um_gedreht)
+    if 'schrittdauer_hoechstens_s' in e:
+        k['schrittdauer'] = bool(um_gedreht_ergebnis) and all(
+            hoechstens(f.get('schrittdauer_s'), e['schrittdauer_hoechstens_s'])
+            for f in um_gedreht_ergebnis)
+    if 'drehschritte_hoechstens' in e:
+        # S: je Verlust höchstens so viele Fenster, die das Fahrtor begann, und so viele mit
+        # wahrer Drehung
+        g = e['drehschritte_hoechstens']
+        k['drehschritte_hoechstens'] = um_ok and bool(um_verluste) and all(
+            max(x.get('fenster_tor') or 0, x.get('fenster_gedreht') or 0) <= g
+            for x in um_verluste)
+    if 'gesamtwinkel_hoechstens_grad' in e:
+        k['gesamtwinkel_hoechstens'] = um_ok and bool(um_verluste) and all(
+            hoechstens(x.get('gesamtwinkel_grad'), e['gesamtwinkel_hoechstens_grad'])
+            for x in um_verluste)
+    if 'freigabe_nach_hoechstens_schritten' in e:
+        g = e['freigabe_nach_hoechstens_schritten']
+        k['freigabe_nach_hoechstens_schritten'] = um_ok and any(
+            x.get('freigabe') is True and 1 <= (x.get('fenster_tor') or 0) <= g
+            for x in um_verluste)
+    if 'wahre_drehrate_unter' in e:
+        r = um.get('drehrate_wahr_max')
+        k['keine_drehung'] = um_ok and r is not None and r < e['wahre_drehrate_unter']
+    if 'knoten_lehnt_ab_grund' in e:
+        k['knoten_lehnt_ab'] = bool(um_fenster) and all(
+            f.get('knoten_ergebnis') == 'declined'
+            and f.get('knoten_grund') == e['knoten_lehnt_ab_grund'] for f in um_fenster)
+    if 'hilfe_grund_enthaelt' in e:
+        hilfe = su.get('needs_help') or {}
+        k['hilfe_grund'] = e['hilfe_grund_enthaelt'] in str(hilfe.get('text') or '')
+    if e.get('kein_drehbefehl_vor_erster_freigabe'):
+        vor = um.get('vor_erster_freigabe') or {}
+        k['kein_drehbefehl_vor_erster_freigabe'] = (
+            um_ok and vor.get('erste_freigabe_s') is not None and vor.get('nav_nicht_null') == 0
+            and vor.get('cmd_vel_nicht_null') == 0)
+    if e.get('keine_drehung_nach_notaus'):
+        na = um.get('notaus') or []
+        v['umsehen_notaus_beim_drehen'] = bool(na) and all(x.get('beim_drehen') for x in na)
+        k['keine_drehung_nach_notaus'] = bool(na) and all(
+            x.get('t_loesen_s') is not None
+            and hoechstens(x.get('nach_loesen_drehung_rad'), RUHE_DREHUNG_RAD)
+            and x.get('nach_loesen_nicht_null') == 0 for x in na)
+    if 'tor_null_nach_letztem_scan_s' in e:
+        sa = um.get('scan_alt') or []
+        v['umsehen_scan_alt_beim_drehen'] = bool(sa) and all(x.get('beim_drehen') for x in sa)
+        k['tor_null_nach_letztem_scan'] = bool(sa) and all(
+            x.get('gerechnet') and hoechstens(x.get('letzter_nicht_null_nach_scan_s'),
+                                              e['tor_null_nach_letztem_scan_s']) for x in sa)
+    um_heck = um.get('heck') or None
+    if ('heckecke_tempo_hoechstens_m_s' in e or 'blockiert_binnen_s' in e
+            or e.get('kein_drehbefehl_nach_abbruch')):
+        v['umsehen_kontakt'] = um_heck is not None
+    if 'heckecke_tempo_hoechstens_m_s' in e:
+        k['heckecke_tempo'] = um_heck is not None and hoechstens(
+            um_heck.get('heckecke_tempo_m_s'), e['heckecke_tempo_hoechstens_m_s'])
+    if 'blockiert_binnen_s' in e:
+        k['blockiert_binnen'] = (um_heck is not None
+                                 and um_heck.get('abbruch_grund') == GRUND_BLOCKIERT
+                                 and hoechstens(um_heck.get('abbruch_nach_s'),
+                                                e['blockiert_binnen_s']))
+    if e.get('kein_drehbefehl_nach_abbruch'):
+        k['kein_drehbefehl_nach_abbruch'] = (um_heck is not None
+                                             and um_heck.get('nicht_null_nach_abbruch') == 0)
+    if e.get('eigene_drehung_ohne_verlust'):
+        # F (Zusatz bewegung_scharf): Die eigene Drehung löst weder den Schatten noch einen
+        # neuen Fall des Ablaufs aus (im Fenster und 2 s danach)
+        k['eigene_drehung_ohne_verlust'] = bool(um_gedreht_ergebnis) and all(
+            f.get('schatten_ausloesungen') == 0 and f.get('faelle_neu') == 0
+            for f in um_gedreht)
+    if e.get('kein_fenster'):
+        k['kein_fenster'] = um_ok and um.get('fenster_zahl') == 0
     if m.get('bewertung') in BEWERTUNGEN or e.get('halt_ohne_eingang'):
         # Hielt nur der Kollisionsmonitor unter Jazzy („invalid source“), hätte am
         # Roboter (Humble) nichts gehalten: dann ist der Lauf kein Beleg
@@ -3619,6 +3831,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         return 3
     # Soll der Befehlskette (raumfahrt_pruefen und KETTE_SCHALTER), vor dem Start gerechnet
     kette_soll_lauf = kette_soll(schalter, anlage=ANLAGE_KNOTEN)
+    if szenario.get('fehlwaechter'):
+        # Seit Simulation Commit 34: der gespielte fehlerhafte Wächter als erklärter Sender
+        kette_soll_lauf = kette_mit_fehlwaechter(kette_soll_lauf)
     # Seit der Nachbesserung zu Wiederfinden beobachten: Statusthemen, die beim gesetzten
     # Wert niemand senden darf (mit „aus“ die Lageprüfung), eigene Lesung neben der Kette
     status_stumm = status_stumm_soll(schalter)
@@ -3691,6 +3906,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # Seit Simulation Commit 20: Verlauf des Ablaufs „neu suchen“ (Block relocalization des
     # Wächterstatus) nur ab suchen; darunter sendet der Wächter den Block nicht
     ablauf_an = ablauf_aufzeichnen(schalter)
+    # Seit Simulation Commit 34: Fenster-Nummer, Status des Umsehen-Knotens und Messgrößen des
+    # Umsehens nur mit wiederfinden=umsehen; der gespielte fehlerhafte Wächter nur mit dem
+    # Szenarioschlüssel fehlwaechter (sonst derselbe Graph des Beobachters wie vorher)
+    umsehen_an = umsehen_aufzeichnen(schalter)
+    fehlwaechter = szenario.get('fehlwaechter')
     fristen_liste = fristen_noetig(szenario.get('erwartet') or {}, ereignisse)
     # Versetzziele aus der Lagenschau (seit S5, Entwurf 3.4): vor dem Start gezogen und
     # gegen die Karte des Laufs neu gerechnet; eine abweichende Klasse ist kein Fehler
@@ -3747,7 +3967,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                            qos_profile_sensor_data)
     from rclpy.time import Time
     from sensor_msgs.msg import LaserScan
-    from std_msgs.msg import Bool, String
+    from std_msgs.msg import Bool, String, UInt32
     from tf2_ros import (Buffer, StaticTransformBroadcaster, TransformBroadcaster,
                          TransformException, TransformListener)
 
@@ -3891,6 +4111,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 m.range_min, m.range_max = 0.05, 25.0
                 m.ranges = entfernung.astype(np.float32).tolist()
                 self.scan_pub.publish(m)
+                # Seit Simulation Commit 34: Zeit des letzten Scans (Laserpause beim Umsehen)
+                zustand['letzter_scan_s'] = round(jetzt_s(), 3)
             except Exception as fehler:  # noqa: BLE001
                 if len(zustand['fehler']) < 20:
                     zustand['fehler'].append(f'Laser: {type(fehler).__name__}: {fehler}')
@@ -3932,6 +4154,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.standort_waechter = []   # seit Wiederfinden pruefen: WAECHTER_SPALTEN
             self.standort_mission = []    # seit Wiederfinden pruefen: MISSION_SPALTEN
             self.standort_ablauf = []     # seit Simulation Commit 20 (suchen): ABLAUF_SPALTEN
+            self.umsehen_fenster = []     # seit Simulation Commit 34 (umsehen): (t, Nummer)
+            self.umsehen_knoten = []      # seit Simulation Commit 34: UMSEHEN_KNOTEN_SPALTEN
             q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE)
             for thema in befehlsthemen:
@@ -3959,6 +4183,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     String, LAGEPRUEFUNG_THEMA, self._lagepruefung,
                     QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
                                durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            if umsehen_an:
+                # Seit Simulation Commit 34: Fenster-Nummer des Wächters (5 Hz, 0 = kein
+                # Fenster) und Status des Umsehen-Knotens (5 Hz und bei Änderung), nur lesen
+                self.create_subscription(UInt32, UMSEHEN_FENSTER_THEMA, self._fenster, 20)
+                self.create_subscription(String, UMSEHEN_STATUS_THEMA, self._umsehen, 20)
             self.karten_befehl = self.create_publisher(String, '/robot_map_manager/command_json', 10)
             self.raum_befehl = self.create_publisher(String, '/semantic_map/command_json', 10)
             self.notaus_anfrage = self.create_publisher(Bool, '/safety/estop_request', 10)
@@ -4078,6 +4307,23 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             with self.lock:
                 if zeile is not None and len(self.lagepruefung) < LAGEPRUEFUNG_MAX:
                     self.lagepruefung.append(zeile)
+
+        def _fenster(self, m):
+            nummer = int(m.data)
+            with self.lock:
+                if (not self.umsehen_fenster or self.umsehen_fenster[-1][1] != nummer) \
+                        and len(self.umsehen_fenster) < 4000:
+                    self.umsehen_fenster.append((round(jetzt_s(), 3), nummer))
+
+        def _umsehen(self, m):
+            try:
+                daten = json.loads(m.data)
+            except ValueError:
+                return
+            zeile = umsehen_knoten_zeile(daten, jetzt_s())
+            with self.lock:
+                if umsehen_zeile_neu(self.umsehen_knoten, zeile):
+                    self.umsehen_knoten.append(zeile)
 
         def _lokal(self, m):
             i = m.info
@@ -4219,6 +4465,64 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             gier = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
             return t.transform.translation.x, t.transform.translation.y, gier
 
+    class Fehlwaechter(Node):
+        """Seit Simulation Commit 34 (wf_umsehen_budget): gespielter fehlerhafter Wächter.
+
+        Vor der ersten Freigabe (bis der Beobachter ready true gesehen hat): Fenster mit
+        steigender Nummer (eine je vor_freigabe_fenster_alle_s) und reines Drehen auf den
+        Sucheingang des Fahrtors, beides mit 20 Hz. Danach still, bis das Ereignis
+        knoten_beenden den echten Wächter beendet hat; ab dann ready false (5 Hz) und Fenster
+        ohne Ende, je eines alle fenster_alle_s ab nummer_ab (20 Hz). Er wertet nichts aus,
+        er fordert nur."""
+
+        def __init__(self, konfig):
+            super().__init__(FEHLWAECHTER_KNOTEN)
+            self.konfig = konfig
+            self.fenster_pub = self.create_publisher(UInt32, UMSEHEN_FENSTER_THEMA, 10)
+            self.befehl_pub = self.create_publisher(Twist, SUCHEINGANG_THEMA, 10)
+            self.ready_pub = self.create_publisher(Bool, '/localization/ready', 10)
+            self.bericht = {'vor_befehle': 0, 'vor_fenster': 0, 'vor_ende_s': None,
+                            'nach_beginn_s': None, 'nach_fenster': [], 'ready_false': 0}
+            self.letzte_ready = -math.inf
+            self.create_timer(FEHLWAECHTER_TAKT_S, self.takt,
+                              callback_group=MutuallyExclusiveCallbackGroup())
+
+        def takt(self):
+            try:
+                t = jetzt_s()
+                b = self.bericht
+                with beob.lock:
+                    frei_gesehen = any(w is True for _, w in beob.bereit)
+                if not frei_gesehen:
+                    nummer = 1 + int(t // float(self.konfig['vor_freigabe_fenster_alle_s']))
+                    self.fenster_pub.publish(UInt32(data=nummer))
+                    befehl = Twist()
+                    befehl.angular.z = float(self.konfig['vor_freigabe_drehen_radps'])
+                    self.befehl_pub.publish(befehl)
+                    b['vor_befehle'] += 1
+                    b['vor_fenster'] = max(b['vor_fenster'], nummer)
+                    return
+                if b['vor_ende_s'] is None:
+                    b['vor_ende_s'] = round(t, 3)
+                beendet = [x for x in ablauf.get('beendet') or ()
+                           if x.get('knoten') == 'localization_guard']
+                if not beendet:
+                    return
+                if b['nach_beginn_s'] is None:
+                    b['nach_beginn_s'] = round(t, 3)
+                if t - self.letzte_ready >= FEHLWAECHTER_READY_S:
+                    self.ready_pub.publish(Bool(data=False))
+                    self.letzte_ready = t
+                    b['ready_false'] += 1
+                nummer = int(self.konfig['nummer_ab']) + int(
+                    (t - b['nach_beginn_s']) // float(self.konfig['fenster_alle_s']))
+                if not b['nach_fenster'] or b['nach_fenster'][-1][1] != nummer:
+                    b['nach_fenster'].append([round(t, 3), nummer])
+                self.fenster_pub.publish(UInt32(data=nummer))
+            except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+                if len(zustand['fehler']) < 20:
+                    zustand['fehler'].append(f'Fehlwaechter: {type(fehler).__name__}: {fehler}')
+
     prozesse = Prozesse(ausgabe, umgebung)
 
     def warte(bedingung, sekunden, was, wiederhole=None, alle_s=2.0):
@@ -4243,6 +4547,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     ausfuehrer = MultiThreadedExecutor(num_threads=4)
     ausfuehrer.add_node(anlage)
     ausfuehrer.add_node(beob)
+    # Seit Simulation Commit 34: nur mit dem Szenarioschlüssel fehlwaechter ein Knoten mehr
+    fehl = None
+    if fehlwaechter:
+        fehl = Fehlwaechter(fehlwaechter)
+        ausfuehrer.add_node(fehl)
     threading.Thread(target=ausfuehrer.spin, daemon=True).start()
 
     def exe(paket, name):
@@ -4535,7 +4844,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             elif art_e in ('laserpause', 'odom_pause'):
                 feld = 'laser_pause_bis' if art_e == 'laserpause' else 'odom_pause_bis'
                 zustand[feld] = max(zustand[feld], time.monotonic() + ereignis['dauer_s'])
-                ereignisplan.ausgefuehrt(kennung, t, t_ende_s=round(t + ereignis['dauer_s'], 3))
+                extra = {}
+                if art_e == 'laserpause' and umsehen_an:
+                    # Seit Simulation Commit 34: Zeit des letzten Scans vor der Pause
+                    # (Ausgang des Fahrtors null binnen 0,85 s danach, Entwurf 6.3)
+                    extra['t_letzter_scan_s'] = zustand.get('letzter_scan_s')
+                ereignisplan.ausgefuehrt(kennung, t, t_ende_s=round(t + ereignis['dauer_s'], 3),
+                                         **extra)
             elif art_e == 'knoten_beenden':
                 # Seit S6 (Entwurf 3.9): genau ein SIGKILL an genau einen geprüften Prozess
                 # des Kerns im eigenen PID-Namensraum (raumfahrt_stoerungen.knoten_beenden)
@@ -4947,6 +5262,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         ausfuehrer.shutdown(timeout_sec=5)
         anlage.destroy_node()
         beob.destroy_node()
+        if fehl is not None:
+            fehl.destroy_node()
         rclpy.try_shutdown()
         prozesse.schliessen()
         eigene = {p.pid for _, p, _, _ in prozesse.liste}
@@ -5361,6 +5678,28 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             start_wand, ergebnis, (szenario.get('erwartet') or {}).get('text_nie') or (),
             werkzeug_text_lesen(ausgabe), ablauf=ablauf_wf, lage_verlauf=lage_verlauf,
             bleibt_nach=suchen_bleibt_nach(szenario), scharf=scharf_aufzeichnen(schalter))
+    if umsehen_an:
+        # Seit Simulation Commit 34: Messgrößen des Umsehens (Entwurf 6.3): Modus des Fahrtors je
+        # Takt aus dem Log, Drehbefehle nur im Modus localization_look_around, je Fenster und je
+        # Verlust, NOT-AUS, Laserpause, Berührung am Heck; mit allen anderen Werten kein Schlüssel
+        with beob.lock:
+            fenster_um = list(beob.umsehen_fenster)
+            knoten_um = list(beob.umsehen_knoten)
+            waechter_um = list(beob.standort_waechter)
+            ablauf_um = list(beob.standort_ablauf)
+        try:
+            ergebnis['umsehen'] = umsehen_messen(
+                befehle, verlauf, bereit, missionen, fenster_um, knoten_um,
+                tormodus_verlauf(text, start_wand), umsehen_log(text, start_wand),
+                ergebnis.get('ereignisplan') or [], waechter_um, ablauf_um,
+                ergebnis.get('t_bereit_s') if ergebnis.get('t_bereit_s') is not None
+                else -math.inf, ablauf.get('t_ende_s') or math.inf, heckecke_m(),
+                welt.erster_kontakt, None if fehl is None else dict(fehl.bericht))
+            ergebnis['umsehen']['spalten_knoten'] = list(UMSEHEN_KNOTEN_SPALTEN)
+            ergebnis['umsehen']['fenster_verlauf'] = [list(z) for z in fenster_um][:400]
+            ergebnis['umsehen']['knoten_verlauf'] = [list(z) for z in knoten_um][:400]
+        except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+            ergebnis['umsehen'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen

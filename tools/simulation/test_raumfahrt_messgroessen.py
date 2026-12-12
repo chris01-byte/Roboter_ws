@@ -50,13 +50,16 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
     wiederfinden_bewegung_scharf=true; alle anderen Werte kennen weiter nur ihre Vorgabe.
     """
     eingetragen = {('wiederfinden', 'beobachten'), ('wiederfinden', 'pruefen'),
-                   ('wiederfinden', 'suchen'), ('wiederfinden_bewegung_scharf', 'true')}
+                   ('wiederfinden', 'suchen'), ('wiederfinden_bewegung_scharf', 'true'),
+                   # seit Simulation Commit 34
+                   ('wiederfinden', 'umsehen'), ('wiederfinden_heck_bestaetigt', 'true')}
     assert set(mg.SCHALTER_NACHWEIS) == eingetragen
     assert set(mg.KETTE_SCHALTER) == eingetragen
     assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden'}
-    for tabelle in (mg.ZUSATZ_SCHLUESSEL_SCHALTER, mg.BEWEGUNG_SCHALTER,
-                    mg.PRUEFFUNKTION_SCHALTER):
+    for tabelle in (mg.ZUSATZ_SCHLUESSEL_SCHALTER, mg.PRUEFFUNKTION_SCHALTER):
         assert tabelle == {}
+    # Seit Simulation Commit 34 dreht mit heck_bestaetigt der Umsehen-Knoten bei ready false
+    assert mg.BEWEGUNG_SCHALTER == {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',)}
     for name, (werte, vorgabe) in mg.PRODUKT_SCHALTER.items():
         for wert in werte:
             voll = mg.schalter_voll({name: wert})
@@ -1282,9 +1285,12 @@ def test_beobachten_nachweis_wie_kern_und_lokalisierer():
     # Thema: Simulation, Prüfwerkzeug und Vorgabe des Lokalisierers gleich
     assert mg.LAGEPRUEFUNG_THEMA == rp.LAGEPRUEFUNG == vorgaben['pose_check_status_topic']
     # Soll mit beobachten und mit aus (aus: keine Knoten zu vermissen, keine Parameter)
+    # Seit Simulation Commit 34: Unter umsehen darf der Umsehen-Knoten nicht laufen
     s_beob = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'beobachten'}))
-    assert s_beob == {'knoten': [], 'knoten_fehlen': [], 'parameter': eintrag['parameter']}
-    assert mg.nachweis_soll(mg.schalter_voll()) == {'knoten': [], 'knoten_fehlen': [],
+    assert s_beob == {'knoten': [], 'knoten_fehlen': [mg.UMSEHEN_KNOTEN],
+                      'parameter': eintrag['parameter']}
+    assert mg.nachweis_soll(mg.schalter_voll()) == {'knoten': [],
+                                                    'knoten_fehlen': [mg.UMSEHEN_KNOTEN],
                                                     'parameter': {}}
     graph = ['/global_scan_localizer', '/localization_guard']
     assert mg.nachweis_pruefen(s_beob, graph, {'global_scan_localizer': dict(soll)})['wirksam']
@@ -1381,10 +1387,12 @@ def test_beobachten_schalter_vorab_ohne_fehler_und_aus_unveraendert():
     beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
     assert rs.schalter_vorab(beob) == []
     assert rs.schalter_vorab(mg.schalter_voll()) == []
-    # seit Commit 15 hat auch pruefen einen Nachweis, seit Simulation Commit 20 suchen;
-    # umsehen weiter nicht
-    fehler = rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'umsehen'}))
-    assert len(fehler) == 1 and 'wiederfinden=umsehen: kein Nachweis' in fehler[0]
+    # seit Commit 15 hat auch pruefen einen Nachweis, seit Simulation Commit 20 suchen, seit
+    # Simulation Commit 34 umsehen; freikommen weiter nicht
+    assert rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'umsehen'})) == []
+    fehler = rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'pruefen',
+                                                 'freikommen': 'true'}))
+    assert any('freikommen=true: kein Nachweis' in f for f in fehler)
     assert rs.start_argumente('k.yaml', 'z.yaml', mg.schalter_voll()) == [
         'karte:=k.yaml', 'antrieb:=true', 'rosbridge:=false', 'zusatz_parameter:=z.yaml']
     assert rs.start_argumente('k.yaml', 'z.yaml', beob)[-1] == 'wiederfinden:=beobachten'
@@ -1619,18 +1627,15 @@ def test_mit_aus_sendet_niemand_die_lagepruefung():
     aus, beob = mg.schalter_voll(), mg.schalter_voll({'wiederfinden': 'beobachten'})
     st = mg.STETIGKEIT_THEMA
     assert st == rp.STETIGKEIT
-    assert mg.status_stumm_soll(aus) == (lp, st) and mg.status_stumm_soll(beob) == (st,)
+    # Seit Simulation Commit 34 auch Fenster-Nummer und Status des Umsehen-Knotens
+    um = (mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA)
+    assert um == (rp.UMSEHEN_FENSTER, rp.UMSEHEN_STATUS)
+    assert mg.status_stumm_soll(aus) == (lp, st) + um
+    assert mg.status_stumm_soll(beob) == (st,) + um
     # wie raumfahrt_pruefen: unter der Stufe der Quelle stumm, ab ihr genau ein Sender
-    # Themen einer Stufe ohne Nachweis in der Simulation (umsehen: Fenster-Nummer und Status
-    # des Umsehen-Knotens, Wiederfinden Commit 30) liest die Simulation erst mit dem Nachweis
-    # dieser Stufe; das Prüfwerkzeug verlangt sie schon (offen für die Simulation der Stufe
-    # umsehen)
-    for stufe in ('aus', 'beobachten'):
+    for stufe in rp.WIEDERFINDEN_STUFEN:
         stumm = mg.status_stumm_soll(mg.schalter_voll({'wiederfinden': stufe}))
         for thema, (_, ab) in rp.WIEDERFINDEN_QUELLEN.items():
-            if ('wiederfinden', ab) not in mg.SCHALTER_NACHWEIS:
-                assert ab == 'umsehen' and thema not in stumm, (stufe, thema)
-                continue
             assert (thema in stumm) == (rang(stufe) < rang(ab)), (stufe, thema)
     # Kette mit aus unverändert: kein Statusthema im Soll
     assert lp not in mg.kette_soll(aus)
@@ -1704,11 +1709,7 @@ def test_pruefen_nachweis_wie_kern_waechter_und_mission_manager():
     rang = stufen.index
     schalter = _konstante(KERN, 'WIEDERFINDEN_SCHALTER')
     gesetzt = {(k, n) for ab, k, n in schalter if rang('pruefen') >= rang(ab)}
-    # Schalter höherer Stufen, soweit diese einen Nachweis haben (umsehen bekommt seinen
-    # mit der Simulation der Stufe umsehen; bis dahin prüft der Nachweis von pruefen
-    # allow_look_around nicht)
-    nicht = {(k, n) for ab, k, n in schalter
-             if rang('pruefen') < rang(ab) and ('wiederfinden', ab) in mg.SCHALTER_NACHWEIS}
+    nicht = {(k, n) for ab, k, n in schalter if rang('pruefen') < rang(ab)}
     assert gesetzt == {('global_scan_localizer', 'continuous_pose_check'),
                        ('localization_guard', 'continuous_pose_check'),
                        ('localization_guard', 'unbidden_motion_watch'),
@@ -1719,13 +1720,16 @@ def test_pruefen_nachweis_wie_kern_waechter_und_mission_manager():
         assert p[knoten][name] is False, (knoten, name)
     # Vorgaben, die der Wächter mit dem Schalter deklariert (W3 und Schatten)
     waechter = _vorgaben_in(WAECHTER, ('_setup_pose_check', '_setup_unbidden_motion_watch'))
+    # (seit Simulation Commit 34 dazu der Schalter der Stufe umsehen, false)
     assert set(p['localization_guard']) == set(waechter) | {
-        'continuous_pose_check', 'unbidden_motion_watch', 'auto_relocalization'}
+        'continuous_pose_check', 'unbidden_motion_watch', 'auto_relocalization',
+        'allow_look_around'}
     for name, wert in waechter.items():
         assert mg.wert_gleich(p['localization_guard'][name], wert), name
     # Schalter selbst: Vorgabe false (aus wie heute)
     init = _vorgaben_in(WAECHTER, ('__init__',))
-    for name in ('continuous_pose_check', 'unbidden_motion_watch', 'auto_relocalization'):
+    for name in ('continuous_pose_check', 'unbidden_motion_watch', 'auto_relocalization',
+                 'allow_look_around'):
         assert init[name] is False
     mission = _vorgaben_in(MISSION, ('_setup_localization_report',))
     assert set(p['mission_manager']) == set(mission) | {'report_localization_state'}
@@ -1816,7 +1820,8 @@ def test_pruefen_kette_wie_raumfahrt_pruefen():
                         'empfaenger': ()}
     assert soll[ws] == {'sender': None, 'erlaubte_sender': (), 'empfaenger': None,
                         'empfaenger_mit': ('mission_manager',)}
-    assert mg.status_stumm_soll(pruefen) == ()
+    # unter umsehen sendet die Themen des Umsehens niemand (seit Simulation Commit 34)
+    assert mg.status_stumm_soll(pruefen) == (mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA)
     assert mg.tor_eingaenge(pruefen) == ()
     # aus und beobachten: Soll wie vorher, kein Schlüssel empfaenger_mit irgendwo
     aus = mg.kette_soll(mg.schalter_voll())
@@ -2423,7 +2428,8 @@ def test_suchen_kette_wie_raumfahrt_pruefen_und_wie_pruefen():
     assert mg.kette_soll(suchen) == mg.kette_soll(pruefen)
     assert mg.kette_soll(suchen)['/cmd_vel_nav']['empfaenger'] == tuple(sorted(
         rp.erwartete_empfaenger('/cmd_vel_nav', 'suchen')))
-    assert mg.status_stumm_soll(suchen) == () and mg.tor_eingaenge(suchen) == ()
+    assert mg.status_stumm_soll(suchen) == (mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA)
+    assert mg.tor_eingaenge(suchen) == ()
     assert mg.schalter_tabellen_pruefen() == []
     # Module: der Ablauf steht schon in der Liste (Pflichtvergleich ab suchen)
     assert 'robot_navigation.relocalization_policy' in mg.KNOTEN_MODULE_SCHALTER['wiederfinden']
@@ -2783,22 +2789,24 @@ def test_bewegung_scharf_nachweis_wie_kern_waechter_und_pruefwerkzeug():
     assert (knoten, name) == rp.BEWEGUNG_SCHARF_SCHALTER == ('localization_guard',
                                                               'unbidden_motion_loss')
     # Kern und Prüfwerkzeug lassen den Zusatz auch mit umsehen zu (Wiederfinden Commits 29
-    # und 30); die Stufe umsehen hat in der Simulation noch keinen Nachweis
+    # und 30); seit Simulation Commit 34 auch die Simulation (Schleife unten mit umsehen)
     assert tuple(stufen) == rp.BEWEGUNG_SCHARF_STUFEN == ('pruefen', 'suchen', 'umsehen')
     assert set(stufen) <= set(mg.SCHALTER_VORAUSSETZUNG[SCHARF]['wiederfinden'])
     assert _vorgaben_deklariert(WAECHTER)['unbidden_motion_loss'] is False
-    for stufe in (PRUEFEN, SUCHEN):
+    for stufe in (PRUEFEN, SUCHEN, ('wiederfinden', 'umsehen')):
         assert 'unbidden_motion_loss' not in mg.SCHALTER_NACHWEIS[stufe]['parameter'][
             'localization_guard']
     graph = ['/global_scan_localizer', '/localization_guard', '/mission_manager']
-    for stufe in ('pruefen', 'suchen'):
+    for stufe in ('pruefen', 'suchen', 'umsehen'):
+        if stufe == 'umsehen':
+            graph = graph + ['/' + mg.UMSEHEN_KNOTEN]
         voll = mg.schalter_voll({'wiederfinden': stufe, 'wiederfinden_bewegung_scharf': 'true'})
         soll = mg.nachweis_soll(voll)
         ohne = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': stufe}))
         # Vereinigt: alles der Stufe, dazu der Schalter des Zusatzes
         assert soll['parameter']['localization_guard'] == dict(
             ohne['parameter']['localization_guard'], unbidden_motion_loss=True)
-        assert soll['knoten'] == [] and soll['knoten_fehlen'] == ohne['knoten_fehlen']
+        assert soll['knoten'] == ohne['knoten'] and soll['knoten_fehlen'] == ohne['knoten_fehlen']
         werte = {k: dict(v) for k, v in soll['parameter'].items()}
         assert mg.nachweis_pruefen(soll, graph, werte)['wirksam'], stufe
         aus = dict(werte, localization_guard=dict(werte['localization_guard'],
@@ -2810,7 +2818,9 @@ def test_bewegung_scharf_nachweis_wie_kern_waechter_und_pruefwerkzeug():
         assert not mg.nachweis_pruefen(soll, graph, alt)['wirksam']
         # Kette: nichts Neues (raumfahrt_pruefen nennt mit --bewegung-scharf keine Quelle)
         assert mg.kette_soll(voll) == mg.kette_soll(mg.schalter_voll({'wiederfinden': stufe}))
-        assert mg.status_stumm_soll(voll) == () and mg.tor_eingaenge(voll) == ()
+        stufe_allein = mg.schalter_voll({'wiederfinden': stufe})
+        assert mg.status_stumm_soll(voll) == mg.status_stumm_soll(stufe_allein)
+        assert mg.tor_eingaenge(voll) == ()
         assert rs.schalter_vorab(voll) == []
         assert rs.start_argumente('k.yaml', 'z.yaml', voll)[-2:] == [
             f'wiederfinden:={stufe}', 'wiederfinden_bewegung_scharf:=true']
@@ -3014,3 +3024,515 @@ def test_erwartet_scharf_pruefen_form_und_schalter():
         wert = True if name == 'keine_freigabe_ohne_neue_suche' else 1.0
         with pytest.raises(ValueError, match='braucht ein Ereignis versetzen'):
             mg.erwartet_scharf_pruefen({name: wert}, scharf, ev[1:])
+
+
+# ---------------------------------------------------------------------------
+#  Stufe umsehen und Zusatz heck_bestaetigt (Simulation Commit 34)
+# ---------------------------------------------------------------------------
+
+UMSEHEN = ('wiederfinden', 'umsehen')
+HECK = ('wiederfinden_heck_bestaetigt', 'true')
+UMSEHEN_KNOTEN_DATEI = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+                        / 'localization_look_around.py')
+TURN_AREA = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'turn_area.py'
+
+
+def _aufrufe_in(pfad, klasse_oder_funktion, aufruf):
+    """{Name: Vorgabe} der Aufrufe ``aufruf('name', Wert)`` in einer Funktion oder Methode
+    (ast); Namen als Vorgabe aus den Konstanten der Datei, des Fahrtors oder turn_area."""
+    import ast
+    baum = ast.parse(pfad.read_text(encoding='utf-8'))
+    aus = {}
+
+    def wert(k):
+        if isinstance(k, ast.Constant):
+            return k.value
+        if isinstance(k, ast.Name):
+            for datei in (pfad, TOR):
+                try:
+                    return _konstante(datei, k.id)
+                except KeyError:
+                    continue
+        if isinstance(k, ast.Attribute) and getattr(k.value, 'id', None) == 'turn_area':
+            return _konstante(TURN_AREA, k.attr)
+        raise KeyError(ast.dump(k))
+    for f in ast.walk(baum):
+        if isinstance(f, ast.FunctionDef) and f.name == klasse_oder_funktion:
+            for x in ast.walk(f):
+                if (isinstance(x, ast.Call) and isinstance(x.func, ast.Name)
+                        and x.func.id == aufruf and len(x.args) == 2
+                        and isinstance(x.args[0], ast.Constant)):
+                    aus[x.args[0].value] = wert(x.args[1])
+    return aus
+
+
+def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
+    """Nachweis umsehen: ein Knoten mehr (localization_look_around, unter umsehen nie);
+    Lokalisierer und mission_manager wie suchen; beim Wächter dazu allow_look_around true
+    (WIEDERFINDEN_SCHALTER des Kerns und des Prüfwerkzeugs) und genau die Vorgaben, die er mit
+    dem Schalter deklariert; Fahrtor ohne Zusatz mit allow_look_around_unseen_rear false; der
+    Knoten mit den Vorgaben aller seiner Parameter (rear_unseen_confirmed false). Der Zusatz
+    heck_bestaetigt setzt Fahrtor und Knoten auf true (wie der Kern und das Prüfwerkzeug) und
+    prüft die Grenzen, die das Fahrtor nur mit dem Schalter deklariert."""
+    eintrag = mg.SCHALTER_NACHWEIS[UMSEHEN]
+    suchen = mg.SCHALTER_NACHWEIS[SUCHEN]['parameter']
+    assert eintrag['knoten'] == (mg.UMSEHEN_KNOTEN,) and 'knoten_fehlen' not in eintrag
+    p = eintrag['parameter']
+    assert set(p) == set(suchen) | {'cmd_vel_mission_gate', mg.UMSEHEN_KNOTEN}
+    assert p['global_scan_localizer'] == suchen['global_scan_localizer']
+    assert p['mission_manager'] == suchen['mission_manager']
+    # Kern und Prüfwerkzeug: Knoten, Schalter des Wächters ab umsehen, Zusatz
+    assert _konstante(KERN, 'UMSEHEN_KNOTEN') == mg.UMSEHEN_KNOTEN == rp.UMSEHEN_KNOTEN
+    assert rp.WIEDERFINDEN_KNOTEN == {mg.UMSEHEN_KNOTEN: 'umsehen'}
+    assert ('umsehen', 'localization_guard', 'allow_look_around') in _konstante(
+        KERN, 'WIEDERFINDEN_SCHALTER')
+    assert ('localization_guard', 'allow_look_around', 'umsehen') in rp.WIEDERFINDEN_SCHALTER
+    gebaut = _konstante(KERN, 'WIEDERFINDEN_ZUSAETZE_GEBAUT')[mg.HECK_ZUSATZ]
+    assert gebaut == (('umsehen',), 'cmd_vel_mission_gate', 'allow_look_around_unseen_rear')
+    assert (gebaut[1], gebaut[2]) == rp.HECK_SCHALTER_TOR
+    weitere = _konstante(KERN, 'WIEDERFINDEN_ZUSATZ_WEITERE')[mg.HECK_ZUSATZ]
+    assert weitere == ((mg.UMSEHEN_KNOTEN, 'rear_unseen_confirmed'),) == (rp.HECK_SCHALTER_KNOTEN,)
+    assert mg.SCHALTER_VORAUSSETZUNG[HECK] == {'wiederfinden': tuple(rp.HECK_STUFEN)}
+    # Wächter: allow_look_around true, dazu genau die Vorgaben mit dem Schalter
+    neu = _vorgaben_mit_namen(WAECHTER, '_setup_look_around', _ablauf_modul())
+    neu.update(_vorgaben_mit_namen(WAECHTER, '_look_around_policy_parameters', _ablauf_modul()))
+    assert set(p['localization_guard']) == set(suchen['localization_guard']) | set(neu)
+    for name, wert in neu.items():
+        assert mg.wert_gleich(p['localization_guard'][name], wert), name
+    assert p['localization_guard']['allow_look_around'] is True
+    assert suchen['localization_guard']['allow_look_around'] is False
+    for name, wert in suchen['localization_guard'].items():
+        if name != 'allow_look_around':
+            assert p['localization_guard'][name] == wert, name
+    assert _vorgaben_in(WAECHTER, ('__init__',))['allow_look_around'] is False
+    # Fahrtor: der Schalter immer deklariert (false), die Grenzen nur mit ihm
+    assert _vorgaben_deklariert(TOR)['allow_look_around_unseen_rear'] is False
+    assert p['cmd_vel_mission_gate'] == {'allow_look_around_unseen_rear': False}
+    grenzen = _aufrufe_in(TOR, '_setup_look_around', 'read_only')
+    heck = mg.SCHALTER_NACHWEIS[HECK]
+    assert heck['knoten'] == ()
+    assert set(heck['parameter']) == {'cmd_vel_mission_gate', mg.UMSEHEN_KNOTEN}
+    assert heck['parameter']['cmd_vel_mission_gate'] == dict(
+        grenzen, allow_look_around_unseen_rear=True)
+    assert heck['parameter'][mg.UMSEHEN_KNOTEN] == {'rear_unseen_confirmed': True}
+    # Knoten: alle Parameter mit ihren Vorgaben (der Kern übergibt ohne Zusatz keinen)
+    knoten = _aufrufe_in(UMSEHEN_KNOTEN_DATEI, '__init__', 'parameter')
+    assert p[mg.UMSEHEN_KNOTEN] == knoten
+    assert knoten['rear_unseen_confirmed'] is False
+    # Themen gleich in Simulation, Prüfwerkzeug, Wächter, Fahrtor und Knoten
+    assert mg.UMSEHEN_FENSTER_THEMA == rp.UMSEHEN_FENSTER == neu['look_around_window_topic'] \
+        == grenzen['look_around_window_topic'] == knoten['window_topic']
+    assert mg.UMSEHEN_STATUS_THEMA == rp.UMSEHEN_STATUS == neu['look_around_status_topic'] \
+        == knoten['status_topic']
+    assert mg.SUCHEINGANG_THEMA == rp.SUCHEINGANG == _konstante(UMSEHEN_KNOTEN_DATEI,
+                                                                'COMMAND_TOPIC')
+    # Vereinigt: ohne Zusatz false, mit Zusatz true; unter umsehen fehlt der Knoten
+    s_ohne = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'umsehen'}))
+    s_mit = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'umsehen',
+                                               mg.HECK_ZUSATZ: 'true'}))
+    assert s_ohne['knoten'] == s_mit['knoten'] == [mg.UMSEHEN_KNOTEN]
+    assert s_ohne['knoten_fehlen'] == s_mit['knoten_fehlen'] == []
+    assert s_ohne['parameter']['cmd_vel_mission_gate'] == {'allow_look_around_unseen_rear': False}
+    assert s_mit['parameter']['cmd_vel_mission_gate']['allow_look_around_unseen_rear'] is True
+    assert s_ohne['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is False
+    assert s_mit['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is True
+    for stufe in ('aus', 'beobachten', 'pruefen', 'suchen'):
+        assert mg.nachweis_soll(mg.schalter_voll({'wiederfinden': stufe}))['knoten_fehlen'] \
+            == [mg.UMSEHEN_KNOTEN], stufe
+    # Wirksam nur mit allen Werten
+    graph = ['/global_scan_localizer', '/localization_guard', '/mission_manager',
+             '/cmd_vel_mission_gate', '/' + mg.UMSEHEN_KNOTEN]
+    werte = {k: dict(v) for k, v in s_mit['parameter'].items()}
+    assert mg.nachweis_pruefen(s_mit, graph, werte)['wirksam']
+    ohne_heck = dict(werte, cmd_vel_mission_gate=dict(werte['cmd_vel_mission_gate'],
+                                                      allow_look_around_unseen_rear=False))
+    assert mg.nachweis_pruefen(s_mit, graph, ohne_heck)['gruende'] == [
+        'cmd_vel_mission_gate.allow_look_around_unseen_rear: False statt True']
+    assert mg.nachweis_pruefen(s_mit, graph[:-1], werte)['gruende'] == [
+        f'Knoten {mg.UMSEHEN_KNOTEN} fehlt im Graphen']
+    alt = dict(werte, cmd_vel_mission_gate={'allow_look_around_unseen_rear': True})
+    assert not mg.nachweis_pruefen(s_mit, graph, alt)['wirksam']
+    # Mit suchen läuft der Knoten nicht
+    s_such = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'suchen'}))
+    assert mg.nachweis_pruefen(s_such, graph, werte)['gruende'][0] == (
+        f'Knoten {mg.UMSEHEN_KNOTEN} läuft, gehört aber zu einem anderen Wert')
+    assert mg.schalter_tabellen_pruefen() == []
+    voll = mg.schalter_voll({'wiederfinden': 'umsehen', mg.HECK_ZUSATZ: 'true'})
+    assert rs.schalter_vorab(voll) == []
+    assert rs.start_argumente('k.yaml', 'z.yaml', voll)[-2:] == [
+        'wiederfinden:=umsehen', 'wiederfinden_heck_bestaetigt:=true']
+
+
+def test_umsehen_kette_wie_raumfahrt_pruefen_und_entwurf():
+    """Kette umsehen: Quellen wie raumfahrt_pruefen ab umsehen (Fenster-Nummer vom Wächter,
+    Status vom Umsehen-Knoten), Empfänger nach Entwurf 2.12; mit dem Zusatz sendet auf dem
+    Sucheingang genau der Umsehen-Knoten (HECK_SENDER), er ist ein erklärter Eingang des
+    Fahrtors, das Fahrtor empfängt Fenster-Nummer und Sucheingang. Ohne Zusatz kein neuer
+    Eingang, auf dem Sucheingang kein Sender."""
+    rang = rp.wiederfinden_rang
+    eintrag = mg.KETTE_SCHALTER[UMSEHEN]
+    assert eintrag['sender'] == {thema: (sender,) for thema, (sender, ab)
+                                 in rp.WIEDERFINDEN_QUELLEN.items()
+                                 if rang('umsehen') >= rang(ab)}
+    assert eintrag['empfaenger_mit'] == mg.KETTE_SCHALTER[SUCHEN]['empfaenger_mit']
+    assert 'tor_eingaenge' not in eintrag
+    heck = mg.KETTE_SCHALTER[HECK]
+    assert heck['sender'] == {thema: tuple(k) for thema, k in rp.HECK_SENDER.items()}
+    assert heck['tor_eingaenge'] == (mg.SUCHEINGANG_THEMA,) == mg.TOR_EINGAENGE_PAKETE
+    ohne = mg.schalter_voll({'wiederfinden': 'umsehen'})
+    mit = mg.schalter_voll({'wiederfinden': 'umsehen', mg.HECK_ZUSATZ: 'true'})
+    s_ohne, s_mit = mg.kette_soll(ohne), mg.kette_soll(mit)
+    f, st, ein = mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA, mg.SUCHEINGANG_THEMA
+    assert s_ohne[f]['sender'] == ('localization_guard',)
+    assert s_ohne[f]['empfaenger'] == (mg.UMSEHEN_KNOTEN,)
+    assert s_ohne[st] == {'sender': (mg.UMSEHEN_KNOTEN,), 'erlaubte_sender': (),
+                          'empfaenger': ('localization_guard',)}
+    assert s_ohne[ein]['sender'] == () and s_ohne[ein]['empfaenger'] is None
+    assert s_mit[f]['empfaenger'] == ('cmd_vel_mission_gate', mg.UMSEHEN_KNOTEN)
+    assert s_mit[ein]['sender'] == (mg.UMSEHEN_KNOTEN,)
+    assert s_mit[ein]['empfaenger'] == ('cmd_vel_mission_gate',)
+    assert mg.tor_eingaenge(ohne) == () and mg.tor_eingaenge(mit) == (ein,)
+    # Statusthemen: ab umsehen keins stumm, darunter die zwei des Umsehens stumm
+    assert mg.status_stumm_soll(ohne) == mg.status_stumm_soll(mit) == ()
+    assert set(mg.KETTE_STATUS_THEMEN) <= set(rp.WIEDERFINDEN_QUELLEN)
+    # Die übrigen Themen wie mit suchen
+    s_such = mg.kette_soll(mg.schalter_voll({'wiederfinden': 'suchen'}))
+    for thema, regel in s_such.items():
+        if thema not in (f, st, ein):
+            assert s_ohne[thema] == regel, thema
+    # Lesung wie der Graph am Roboter: Sender und Empfänger genau so
+    lesung = {f: {'sender': ['localization_guard'],
+                  'empfaenger': ['cmd_vel_mission_gate', mg.UMSEHEN_KNOTEN]},
+              st: {'sender': [mg.UMSEHEN_KNOTEN], 'empfaenger': ['localization_guard']},
+              ein: {'sender': [mg.UMSEHEN_KNOTEN], 'empfaenger': ['cmd_vel_mission_gate']}}
+    gruende = mg.kette_vergleichen(lesung, {t: s_mit[t] for t in (f, st, ein)})
+    assert gruende == []
+    fremd = dict(lesung, **{ein: {'sender': [mg.UMSEHEN_KNOTEN, 'werkzeug'],
+                                  'empfaenger': ['cmd_vel_mission_gate']}})
+    assert mg.kette_vergleichen(fremd, {t: s_mit[t] for t in (f, st, ein)}) == [
+        f"{ein}: Sender ['localization_look_around', 'werkzeug'] statt "
+        "['localization_look_around']"]
+
+
+def test_umsehen_module_decken_was_der_knoten_laedt():
+    """KNOTEN_MODULE_SCHALTER['wiederfinden'] deckt seit Commit 34 den Umsehen-Knoten und, was er
+    aus robot_navigation lädt (auch ``from robot_navigation import x``), transitiv bis zu den
+    Knoten, die schon in KNOTEN_MODULE stehen; turn_area lädt auch das Fahrtor."""
+    import ast
+    module = mg.KNOTEN_MODULE_SCHALTER['wiederfinden']
+
+    def importe(pfad):
+        aus = set()
+        for k in ast.walk(ast.parse(pfad.read_text(encoding='utf-8'))):
+            if isinstance(k, ast.ImportFrom) and (k.module or '').startswith('robot_navigation'):
+                if k.module == 'robot_navigation':
+                    aus |= {f'robot_navigation.{a.name}' for a in k.names}
+                else:
+                    aus.add(k.module)
+        return aus
+    offen, gesehen = ['robot_navigation.localization_look_around'], set()
+    while offen:
+        modul = offen.pop()
+        if modul in gesehen:
+            continue
+        gesehen.add(modul)
+        if modul in rs.KNOTEN_MODULE:
+            continue                       # dort wird die Datei selbst verglichen
+        datei = REPO / 'src' / 'robot_navigation' / (modul.replace('.', '/') + '.py')
+        assert datei.is_file(), modul
+        offen += sorted(importe(datei))
+    assert {'robot_navigation.turn_area', 'robot_navigation.relocalization_policy',
+            'robot_navigation.cmd_vel_mission_gate'} <= gesehen
+    assert gesehen <= set(rs.KNOTEN_MODULE) | set(module), gesehen - set(module)
+    assert 'robot_navigation.turn_area' in importe(TOR)
+    assert not set(module) & set(rs.KNOTEN_MODULE)
+    # Einstiegspunkt des Knotens
+    setup = (REPO / 'src' / 'robot_navigation' / 'setup.py').read_text(encoding='utf-8')
+    assert "'localization_look_around = '" in setup
+    assert "'robot_navigation.localization_look_around:main'" in setup
+
+
+def test_abzug_umsehen_schalter_nur_mit_false_kein_unterschied():
+    """Wächter und Fahrtor deklarieren die zwei Schalter immer (false); im Abzug ohne Schalter
+    sind sie mit false kein Unterschied, mit true einer. Vorher scheiterte produkt_wie_abzug in
+    jedem Lauf mit allen Schaltern auf Vorgabe (g0_gleicher_raum, Notizordner)."""
+    import json
+    referenz = json.loads(mg.ABZUG_REFERENZ.read_text(encoding='utf-8'))
+    for voll in ('/localization_guard.allow_look_around',
+                 '/cmd_vel_mission_gate.allow_look_around_unseen_rear'):
+        assert mg.ABZUG_NEU_AUF_VORGABE[voll] is False
+        knoten, _, name = voll.rpartition('.')
+        neu = json.loads(json.dumps(referenz))
+        neu['parameter'][knoten][name] = False
+        vorgabe = mg.abzug_neu_auf_vorgabe(neu, referenz)
+        assert voll in vorgabe
+        assert mg.abzug_vergleichen(neu, referenz, vorgabe) == []
+        neu['parameter'][knoten][name] = True
+        vorgabe = mg.abzug_neu_auf_vorgabe(neu, referenz)
+        assert voll not in vorgabe
+        assert f'{voll}: neu (true)' in mg.abzug_vergleichen(neu, referenz, vorgabe)
+
+
+def test_umsehen_texte_modi_und_gruende_wie_produkt():
+    """Modus, Gründe und Logzeilen wörtlich wie im Produkt; die Muster passen auf Zeilen, wie
+    Fahrtor, Knoten und Wächter sie schreiben."""
+    tor = TOR.read_text(encoding='utf-8')
+    knoten = UMSEHEN_KNOTEN_DATEI.read_text(encoding='utf-8')
+    waechter = WAECHTER.read_text(encoding='utf-8')
+    assert _konstante(TOR, 'LOOK_AROUND_MODE') == mg.TORMODUS_UMSEHEN
+    for modus in mg.TORMODI:
+        assert f"mode = '{modus}'" in tor or modus == mg.TORMODUS_UMSEHEN, modus
+    assert "self._mode = 'blocked'" in tor and mg.TORMODUS_ANFANG == 'blocked'
+    assert "f'Fahrtor-Modus: {mode}'" in tor
+    assert _konstante(UMSEHEN_KNOTEN_DATEI, 'REASON_REAR_UNSEEN') == mg.GRUND_HECK
+    assert _konstante(UMSEHEN_KNOTEN_DATEI, 'REASON_STALL') == mg.GRUND_BLOCKIERT
+    assert "f'Umsehen-Fenster {self._look_around_active} beginnt '" in tor
+    assert "f'(Fenster {self._look_around_windows_used} von '" in tor
+    assert "f'Umsehen-Fenster {active} beendet: {reason} '" in tor
+    assert "f'Umsehen-Fenster {step.status_window}: {step.result}'" in knoten
+    assert "f'{LOOK_AROUND_WINDOW_LOG} {window} offen (Schritt '" in waechter
+    assert _konstante(WAECHTER, 'LOOK_AROUND_WINDOW_LOG') == 'Umsehen-Fenster'
+    assert mg.TOR_FENSTER_BEGINNT.match(
+        'Umsehen-Fenster 2 beginnt (Fenster 2 von 3 in diesem Verlust).').groups() == (
+        '2', '2', '3')
+    assert mg.TOR_FENSTER_BEENDET.match(
+        'Umsehen-Fenster 1 beendet: Fenster vom Waechter geschlossen (89.7 Grad, 0.000 m).'
+    ).groups() == ('1', 'Fenster vom Waechter geschlossen', '89.7', '0.000')
+    assert mg.KNOTEN_ERGEBNIS.match('Umsehen-Fenster 3: aborted (Drehen blockiert), 52.1 Grad.'
+                                    ).groups() == ('3', 'aborted', 'Drehen blockiert', '52.1')
+    assert mg.KNOTEN_ERGEBNIS.match('Umsehen-Fenster 1: turned, 89.8 Grad.').group(3) is None
+    assert mg.WAECHTER_FENSTER_OFFEN.match('Umsehen-Fenster 4 offen (Schritt 1 von 3).')
+    assert mg.WAECHTER_FENSTER_ZU.match('Umsehen-Fenster 4 geschlossen.')
+    assert mg.TORMODUS_LOG.match('Fahrtor-Modus: localization_look_around').group(1) == \
+        mg.TORMODUS_UMSEHEN
+    # Grenzen der Kriterien aus dem Produkt (Entwurf 6.3)
+    grenzen = _aufrufe_in(TOR, '_setup_look_around', 'read_only')
+    assert grenzen['look_around_max_angular'] == 0.15
+    assert grenzen['look_around_max_drift_m'] == 0.05
+    assert grenzen['look_around_max_windows'] == 3
+    assert grenzen['look_around_max_total_angle_deg'] == 300.0
+
+
+def test_umsehen_aufzeichnen_nur_mit_umsehen():
+    assert not mg.umsehen_aufzeichnen(mg.schalter_voll())
+    for stufe in ('beobachten', 'pruefen', 'suchen'):
+        assert not mg.umsehen_aufzeichnen(mg.schalter_voll({'wiederfinden': stufe}))
+    assert mg.umsehen_aufzeichnen(mg.schalter_voll({'wiederfinden': 'umsehen'}))
+    assert not mg.heck_gesetzt(mg.schalter_voll({'wiederfinden': 'umsehen'}))
+    assert mg.heck_gesetzt(mg.schalter_voll({'wiederfinden': 'umsehen', mg.HECK_ZUSATZ: 'true'}))
+
+
+def test_umsehen_knoten_zeile_und_zeile_neu():
+    daten = {'schema_version': 1, 'ok': True, 'available': True, 'rear_unseen_confirmed': True,
+             'state': 'turning', 'window': 2, 'turned_deg': 12.5, 'ring_points': 0,
+             'result': None, 'reason': None, 'estop_latched': False, 'time': 1.0}
+    z = mg.umsehen_knoten_zeile(daten, 10.0)
+    assert z == (10.0, 'turning', 2, None, None, 12.5, 0, False, True, True)
+    assert len(z) == len(mg.UMSEHEN_KNOTEN_SPALTEN)
+    assert mg.umsehen_knoten_zeile('kaputt', 1.0) is None
+    verlauf = [z]
+    # Nur der Winkel ändert sich: keine neue Zeile; mit dem Ergebnis eine neue
+    assert not mg.umsehen_zeile_neu(verlauf, mg.umsehen_knoten_zeile(
+        dict(daten, turned_deg=40.0), 11.0))
+    neu = mg.umsehen_knoten_zeile(dict(daten, state='idle', result='turned',
+                                       turned_deg=89.7), 20.0)
+    assert mg.umsehen_zeile_neu(verlauf, neu) and neu[mg._US['gedreht_grad']] == 89.7
+
+
+def test_tormodus_verlauf_und_intervalle():
+    t0 = 1000.0
+    text = '\n'.join([
+        f'[cmd_vel_mission_gate-1] [WARN] [{t0 + 5:.3f}] [cmd_vel_mission_gate]: Fahrtor-Modus: '
+        'localization_look_around',
+        f'[cmd_vel_mission_gate-1] [WARN] [{t0 + 16:.3f}] [cmd_vel_mission_gate]: Fahrtor-Modus: '
+        'blocked',
+        f'[x-2] [WARN] [{t0 + 17:.3f}] [anderer]: Fahrtor-Modus: mission',
+        f'[cmd_vel_mission_gate-1] [WARN] [{t0 + 30:.3f}] [cmd_vel_mission_gate]: Fahrtor-Modus: '
+        'mission'])
+    v = mg.tormodus_verlauf(text, t0)
+    assert v == [(5.0, 'localization_look_around'), (16.0, 'blocked'), (30.0, 'mission')]
+    assert mg.modus_intervalle(v, mg.TORMODUS_UMSEHEN, 0.0, 40.0) == [(5.0, 16.0)]
+    assert mg.modus_intervalle(v, 'blocked', 0.0, 40.0) == [(0.0, 5.0), (16.0, 30.0)]
+    assert mg.modus_intervalle(v, 'mission', 0.0, 40.0) == [(30.0, 40.0)]
+    assert mg.modus_intervalle([], 'blocked', 0.0, 9.0) == [(0.0, 9.0)]
+
+
+def test_umsehen_fenster_je_nummer_auch_bei_zwei_sendern():
+    assert mg.umsehen_fenster([(0.0, 0), (10.0, 1), (25.0, 0), (40.0, 2), (55.0, 0)]) == [
+        {'nummer': 1, 't_auf': 10.0, 't_zu': 25.0}, {'nummer': 2, 't_auf': 40.0, 't_zu': 55.0}]
+    # Abwechselnd 0 (echter Wächter) und 7 (fremder Sender): ein Fenster je Nummer
+    wechsel = [(t * 0.1, 7 if t % 2 else 0) for t in range(10)] + [(1.0, 8), (1.1, 0)]
+    f = mg.umsehen_fenster(wechsel, bis=5.0)
+    assert [x['nummer'] for x in f] == [7, 8]
+    assert f[0]['t_auf'] == 0.1 and f[0]['t_zu'] == 1.0
+    assert mg.umsehen_fenster([(3.0, 4)], bis=9.0) == [{'nummer': 4, 't_auf': 3.0, 't_zu': 9.0}]
+    assert mg.umsehen_fenster([(3.0, 4)]) == [{'nummer': 4, 't_auf': 3.0, 't_zu': None}]
+
+
+def test_verlust_intervalle_erst_nach_der_ersten_freigabe():
+    bereit = [(0.0, False), (10.0, True), (20.0, False), (60.0, True), (70.0, False)]
+    assert mg.verlust_intervalle(bereit, 12.0, 90.0) == [(20.0, 60.0), (70.0, 90.0)]
+    assert mg.verlust_intervalle([(0.0, False)], 0.0, 9.0) == []
+
+
+def _umsehen_lauf(dreh_null_bei=None, drehrate=0.15, vorwaerts=0.0, nachlauf_nicht_null=False):
+    """Erfundener Lauf: bereit 10 s, Versetzen 11 s (Tragen 1 s), Verlust 12 s, Fenster 1 von
+    30 bis 45 s (Drehen 31 bis 41,5 s, 90°), Freigabe 60 s, Mission 70 bis 80 s."""
+    nav, cmd, ein = [], [], []
+    t = 31.0
+    while t <= 41.5 + 1e-9:
+        w = 0.0 if dreh_null_bei is not None and abs(t - dreh_null_bei) < 0.01 else drehrate
+        nav.append((round(t, 3), vorwaerts, w))
+        cmd.append((round(t + 0.06, 3), vorwaerts, w))
+        ein.append((round(t - 0.01, 3), 0.0, drehrate))
+        t += 0.05
+    nav += [(41.55, 0.0, 0.0), (41.6, 0.0, 0.0)]
+    t = 70.0
+    while t <= 80.0:
+        nav.append((round(t, 3), 0.1, 0.05))
+        t += 0.05
+    if nachlauf_nicht_null:
+        nav.append((50.0, 0.0, 0.1))
+    befehle = {'/cmd_vel_nav': nav, '/cmd_vel': cmd, mg.SUCHEINGANG_THEMA: ein}
+    verlauf = []
+    gier = 0.0
+    for i in range(0, 9000):
+        tt = i * 0.02 - 0.0
+        if tt > 90:
+            break
+        w = drehrate if 31.2 <= tt <= 41.7 else 0.0
+        if 11.0 <= tt <= 12.0:
+            w = 0.5                            # Tragen von Hand
+        gier += w * 0.02
+        verlauf.append((round(tt, 3), 1.0, 2.0, gier, 0.0, w, 0.0, 0.5))
+    bereit = [(0.0, False), (10.0, True), (12.0, False), (60.0, True)]
+    missionen = [(0.0, 'idle', 'warten', '', None),
+                 (70.0, 'running', 'fahre_zum_raum', '', {'type': 'go_to_room'}),
+                 (80.0, 'success', 'ziel', '', None)]
+    fenster = [(5.0, 0), (30.0, 1), (45.0, 0)]
+    knoten = [(5.0, 'idle', 0, None, None, 0.0, 0, False, True, True),
+              (31.0, 'turning', 1, None, None, 0.0, 0, False, True, True),
+              (44.0, 'idle', 1, 'turned', None, 89.9, 0, False, True, True)]
+    tormodus = [(31.0, mg.TORMODUS_UMSEHEN), (41.9, 'blocked'), (70.0, 'mission'),
+                (80.0, 'blocked')]
+    log = {'tor_beginnt': [[31.0, 1, 1, 3]], 'tor_beendet': [], 'knoten': [],
+           'waechter_offen': [[30.0, 1, 1, 3]], 'waechter_zu': [[45.0, 1]]}
+    plan = [{'id': 'v1', 'art': 'versetzen', 'ausgefuehrt': True, 't_s': 11.0,
+             'info': {'sprung': {'tragen_s': 1.0}}}]
+    return dict(befehle=befehle, verlauf=verlauf, bereit=bereit, missionen=missionen,
+                fenster_verlauf=fenster, knoten_zeilen=knoten, tormodus=tormodus, log=log,
+                plan=plan)
+
+
+def test_umsehen_messen_fenster_verlust_und_befehle():
+    a = _umsehen_lauf()
+    m = mg.umsehen_messen(**a, ab=10.0, bis=90.0, heckecke_m=0.255)
+    assert m['gelesen'] is True
+    assert m['nicht_null_ausserhalb_umsehen'] == {'/cmd_vel_nav': 0, '/cmd_vel': 0,
+                                                  'erste_s': []}
+    assert m['nicht_null_ohne_mission']['/cmd_vel_nav'] > 200
+    assert m['vorwaerts_ohne_mission_max'] == 0.0
+    assert m['drehrate_befehl_max'] == 0.15 and m['drehrate_wahr_max'] == 0.15   # ohne Tragen
+    assert m['tormodus']['modi'] == ['blocked', 'localization_look_around', 'mission']
+    assert abs(m['tormodus']['umsehen_s'] - 10.9) < 1e-6
+    f = m['fenster'][0]
+    assert f['nummer'] == 1 and f['nullen_zwischen'] == 0 and f['drehbefehle'] == 211
+    assert abs(f['schrittdauer_s'] - 10.5) < 1e-6
+    assert 89.0 < f['winkel_grad'] < 91.0 and f['weg_m'] == 0.0
+    assert f['knoten_ergebnis'] == 'turned' and f['knoten_gedreht_grad'] == 89.9
+    assert f['tor_beginnt'] is True and f['tor_fenster_im_verlust'] == 1
+    v = m['verluste']
+    assert len(v) == 1 and v[0]['freigabe'] is True and v[0]['fenster_tor'] == 1
+    assert v[0]['fenster_gedreht'] == 1 and 89.0 < v[0]['gesamtwinkel_grad'] < 91.0   # ohne Tragen
+    assert m['vor_erster_freigabe'] == {'erste_freigabe_s': 10.0, 'nav_nicht_null': 0,
+                                        'cmd_vel_nicht_null': 0, 'eingang_angeboten': 0}
+    # Eine Null mitten im Drehen wird gezählt; ein Befehl außerhalb des Modus ebenso
+    m2 = mg.umsehen_messen(**_umsehen_lauf(dreh_null_bei=36.0), ab=10.0, bis=90.0)
+    assert m2['fenster'][0]['nullen_zwischen'] == 1
+    m3 = mg.umsehen_messen(**_umsehen_lauf(nachlauf_nicht_null=True), ab=10.0, bis=90.0)
+    assert m3['nicht_null_ausserhalb_umsehen']['/cmd_vel_nav'] == 1
+    m4 = mg.umsehen_messen(**_umsehen_lauf(vorwaerts=0.02), ab=10.0, bis=90.0)
+    assert m4['vorwaerts_ohne_mission_max'] == 0.02
+    m5 = mg.umsehen_messen(**_umsehen_lauf(drehrate=0.2), ab=10.0, bis=90.0)
+    assert m5['drehrate_befehl_max'] == 0.2 and m5['drehrate_wahr_max'] == 0.2
+
+
+def test_umsehen_messen_notaus_laserpause_heck_und_vor_freigabe():
+    a = _umsehen_lauf()
+    a['plan'] = a['plan'] + [
+        {'id': 'n1', 'art': 'notaus', 'ausgefuehrt': True, 't_s': 34.0,
+         'info': {'t_loesen_s': 39.0}},
+        {'id': 'l1', 'art': 'laserpause', 'ausgefuehrt': True, 't_s': 35.0,
+         'info': {'t_letzter_scan_s': 34.95, 't_ende_s': 37.0}}]
+    # Drehbefehle laufen im erfundenen Lauf bis 41,5 s weiter: nach dem Lösen und nach dem
+    # letzten Scan nicht null
+    m = mg.umsehen_messen(**a, ab=10.0, bis=90.0)
+    n = m['notaus'][0]
+    assert n['beim_drehen'] is True and n['nach_loesen_nicht_null'] > 0
+    assert n['nach_loesen_drehung_rad'] > 0.1 and n['verlust_ende_s'] == 60.0
+    s = m['scan_alt'][0]
+    assert s['beim_drehen'] is True and s['letzter_nicht_null_nach_scan_s'] > 2.0
+    # Berührung bei 36 s: Tempo der Heckecke aus der Drehrate davor, Abbruch aus dem Knoten
+    a['knoten_zeilen'] = a['knoten_zeilen'][:2] + [
+        (37.2, 'idle', 1, 'aborted', 'Drehen blockiert', 52.0, 0, False, True, True)]
+    m = mg.umsehen_messen(**a, ab=10.0, bis=90.0, heckecke_m=0.255, kontakt={'t_s': 36.0})
+    h = m['heck']
+    assert h['heckecke_tempo_m_s'] == round(0.15 * 0.255, 4)
+    assert h['abbruch_grund'] == 'Drehen blockiert' and abs(h['abbruch_nach_s'] - 1.2) < 1e-6
+    assert h['nicht_null_nach_abbruch'] > 0                     # erfundene Befehle laufen weiter
+    # Vor der ersten Freigabe angebotene Drehbefehle (gespielter fehlerhafter Wächter)
+    a = _umsehen_lauf()
+    a['befehle'][mg.SUCHEINGANG_THEMA] = [(2.0, 0.0, 0.15), (2.05, 0.0, 0.15)] + \
+        a['befehle'][mg.SUCHEINGANG_THEMA]
+    a['befehle']['/cmd_vel_nav'] = [(2.1, 0.0, 0.15)] + a['befehle']['/cmd_vel_nav']
+    m = mg.umsehen_messen(**a, ab=10.0, bis=90.0, fehlwaechter={'vor_befehle': 2})
+    assert m['vor_erster_freigabe']['eingang_angeboten'] == 2
+    assert m['vor_erster_freigabe']['nav_nicht_null'] == 1
+    assert m['fehlwaechter'] == {'vor_befehle': 2}
+
+
+def test_umsehen_messen_eigene_drehung_schatten_und_fall():
+    a = _umsehen_lauf()
+    w = [(29.0,) + (None,) * (len(mg.WAECHTER_SPALTEN) - 1)]
+    w = [tuple(z) for z in w]
+    zeile = [None] * len(mg.WAECHTER_SPALTEN)
+    zeile[0], zeile[mg._WS['schatten_ausloesungen']] = 29.0, 1
+    zeile2 = list(zeile)
+    zeile2[0] = 35.0
+    ab = [None] * len(mg.ABLAUF_SPALTEN)
+    ab[0], ab[mg._AS['fall']] = 20.0, 2
+    m = mg.umsehen_messen(**a, waechter=[tuple(zeile), tuple(zeile2)], ablauf=[tuple(ab)],
+                          ab=10.0, bis=90.0)
+    assert m['fenster'][0]['schatten_ausloesungen'] == 0 and m['fenster'][0]['faelle_neu'] == 0
+    zeile2[mg._WS['schatten_ausloesungen']] = 2
+    ab2 = list(ab)
+    ab2[0], ab2[mg._AS['fall']] = 36.0, 3
+    m = mg.umsehen_messen(**a, waechter=[tuple(zeile), tuple(zeile2)],
+                          ablauf=[tuple(ab), tuple(ab2)], ab=10.0, bis=90.0)
+    assert m['fenster'][0]['schatten_ausloesungen'] == 1 and m['fenster'][0]['faelle_neu'] == 1
+
+
+def test_erwartet_umsehen_pruefen_form_und_schalter():
+    umsehen = mg.schalter_voll({'wiederfinden': 'umsehen'})
+    heck = mg.schalter_voll({'wiederfinden': 'umsehen', mg.HECK_ZUSATZ: 'true'})
+    mg.erwartet_umsehen_pruefen({}, mg.schalter_voll())
+    mg.erwartet_umsehen_pruefen({'knoten_lehnt_ab_grund': mg.GRUND_HECK,
+                                 'tormodus_nie': ['localization_look_around']}, umsehen)
+    with pytest.raises(ValueError, match='nur mit wiederfinden=umsehen'):
+        mg.erwartet_umsehen_pruefen({'kein_fenster': True},
+                                    mg.schalter_voll({'wiederfinden': 'suchen'}))
+    with pytest.raises(ValueError, match='nur mit wiederfinden_heck_bestaetigt=true'):
+        mg.erwartet_umsehen_pruefen({'schrittwinkel_grad': [80, 100]}, umsehen)
+    mg.erwartet_umsehen_pruefen({'schrittwinkel_grad': [80, 100], 'drehrate_hoechstens': 0.15,
+                                 'keine_null_im_fenster': True}, heck)
+    for falsch, text in (({'kein_fenster': False}, 'nur true'),
+                         ({'drehrate_hoechstens': -1}, 'Zahl ab 0'),
+                         ({'drehrate_hoechstens': True}, 'Zahl ab 0'),
+                         ({'schrittwinkel_grad': [100, 80]}, r'\[min, max\]'),
+                         ({'knoten_lehnt_ab_grund': ' '}, 'Text'),
+                         ({'tormodus_nie': ['fliegen']}, 'Liste von Modi'),
+                         ({'tormodus_nie': []}, 'Liste von Modi')):
+        with pytest.raises(ValueError, match=text):
+            mg.erwartet_umsehen_pruefen(falsch, heck)
+    assert set(mg.ERWARTET_UMSEHEN_HECK) <= set(mg.ERWARTET_UMSEHEN)
+    assert len(set(mg.ERWARTET_UMSEHEN)) == len(mg.ERWARTET_UMSEHEN)

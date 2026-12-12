@@ -1768,7 +1768,9 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     import raumfahrt_messgroessen as mg
     neu_szenario = {'stoerungen', 'auftraege', 'ereignisse', 'schalter', 'muss_eintreten',
                     # seit der Nachbesserung zu Wiederfinden beobachten
-                    'grundlinie_wie'}
+                    'grundlinie_wie',
+                    # seit Simulation Commit 34: gespielter fehlerhafter Wächter
+                    'fehlwaechter'}
     neu_manifest, neu_art = {'stoerungen', 'welt_aus', 'bewertung'}, {'odom_pause'}
     neu_erwartet = set(mg.ERWARTET_S6)
     # Seit Wiederfinden beobachten die Schlüssel der Lageprüfung (nur mit dem Schalter)
@@ -1780,6 +1782,8 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     # Seit Simulation Commit 24: die Schlüssel des Zusatzes bewegung_scharf (nur mit ihm);
     # kein_fahrbefehl_bei_falscher_lage steht in ERWARTET_S6
     neu_erwartet |= set(mg.ERWARTET_SCHARF)
+    # Seit Simulation Commit 34: die Schlüssel der Stufe umsehen (nur mit dem Schalter)
+    neu_erwartet |= set(mg.ERWARTET_UMSEHEN)
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert ({k for s in manifest['szenarien'] for k in s['erwartet']}
@@ -1974,7 +1978,9 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
 
 def test_schalter_vorab_ohne_nachweis_und_ohne_deklaration(monkeypatch, tmp_path):
     assert rs.schalter_vorab(rs.schalter_fuer({})) == []
-    # seit Simulation Commit 20 hat auch suchen einen Nachweis; umsehen noch nicht
+    # seit Simulation Commit 34 haben alle Stufen einen Nachweis; für die Prüfung wird der von
+    # umsehen hier herausgenommen (ein Wert ohne Nachweis, den der echte Kern deklariert)
+    monkeypatch.delitem(rs.SCHALTER_NACHWEIS, ('wiederfinden', 'umsehen'))
     gesetzt = rs.schalter_fuer({'schalter': {'wiederfinden': 'umsehen'}})
     # Ein Kern ohne die Deklaration (der echte deklariert wiederfinden seit dem Paket)
     ohne = tmp_path / 'kern_ohne.launch.py'
@@ -2028,7 +2034,8 @@ def _lauf_bis_vor_dem_start(tmp_path, monkeypatch, schalter):
 
 def test_lauf_wert_ohne_nachweis_rueckgabe_3_vor_dem_start(tmp_path, monkeypatch):
     # Seit Wiederfinden Commit 8 hat beobachten einen Nachweis, seit Commit 15 pruefen, seit
-    # Simulation Commit 20 suchen; umsehen noch nicht
+    # Simulation Commit 20 suchen, seit Simulation Commit 34 umsehen; hier ohne den von umsehen
+    monkeypatch.delitem(rs.SCHALTER_NACHWEIS, ('wiederfinden', 'umsehen'))
     rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {'wiederfinden': 'umsehen'})
     assert rueck == 3 and 'wiederfinden=umsehen: kein Nachweis' in e['fehler']
     assert e['schalter'] == {'werte': rs.schalter_fuer({'schalter': {
@@ -3301,3 +3308,255 @@ def test_scharf_schluessel_nur_mit_dem_zusatz_laden(tmp_path):
     with pytest.raises(ValueError, match='nur mit wiederfinden in'):
         rs.lade_manifest(mit({'wiederfinden': 'beobachten',
                               'wiederfinden_bewegung_scharf': 'true'}, {}))
+
+
+# ---------------------------------------------------------------------------
+#  Stufe umsehen und Zusatz heck_bestaetigt (Simulation Commit 34)
+# ---------------------------------------------------------------------------
+
+UMSEHEN_SCHALTER = {'wiederfinden': 'umsehen', 'wiederfinden_heck_bestaetigt': 'true'}
+
+
+def _um(**mehr):
+    """Messgrößen des Umsehens eines gelungenen Laufs (wie raumfahrt_messgroessen.umsehen_messen)."""
+    f = {'nummer': 1, 't_auf': 30.0, 't_zu': 45.0, 'drehbefehle': 211, 'nullen_zwischen': 0,
+         'schrittdauer_s': 10.5, 'winkel_grad': 89.8, 'weg_m': 0.0, 'knoten_ergebnis': 'turned',
+         'knoten_grund': None, 'schatten_ausloesungen': 0, 'faelle_neu': 0}
+    um = {'gelesen': True,
+          'tormodus': {'modi': ['blocked', 'localization_look_around', 'mission']},
+          'nicht_null_ausserhalb_umsehen': {'/cmd_vel_nav': 0, '/cmd_vel': 0, 'erste_s': []},
+          'nicht_null_ohne_mission': {'/cmd_vel_nav': 211, '/cmd_vel': 215},
+          'vorwaerts_ohne_mission_max': 0.0, 'drehrate_befehl_max': 0.15,
+          'drehrate_wahr_max': 0.1497, 'fenster': [f], 'fenster_zahl': 1,
+          'verluste': [{'t_false': 12.0, 't_true': 60.0, 'freigabe': True, 'fenster_waechter': 1,
+                        'fenster_tor': 1, 'fenster_gedreht': 1, 'gesamtwinkel_grad': 89.8}],
+          'vor_erster_freigabe': {'erste_freigabe_s': 10.0, 'nav_nicht_null': 0,
+                                  'cmd_vel_nicht_null': 0, 'eingang_angeboten': 0},
+          'notaus': [], 'scan_alt': [], 'heck': None}
+    um.update(mehr)
+    return um
+
+
+def test_bewerte_umsehen_nur_mit_den_schluesseln(manifest):
+    s = dict(_szenario(manifest, 'gleicher_raum'), schalter=UMSEHEN_SCHALTER)
+    _, k0, v0 = rs.bewerte(s, _m_s6())
+    assert (k0, v0) == rs.bewerte(s, _m_s6(umsehen=_um()))[1:]      # ohne Schlüssel nichts
+    e = dict(s['erwartet'], nur_drehen_im_umsehen=True, drehrate_hoechstens=0.15,
+             drehweg_hoechstens_m=0.05, schrittwinkel_grad=[80.0, 100.0],
+             keine_null_im_fenster=True, schrittdauer_hoechstens_s=12.0,
+             drehschritte_hoechstens=3, gesamtwinkel_hoechstens_grad=300.0,
+             freigabe_nach_hoechstens_schritten=3, eigene_drehung_ohne_verlust=True,
+             kein_drehbefehl_vor_erster_freigabe=True,
+             tormodus_nie=['localization_search'])
+    s2 = dict(s, erwartet=e)
+    _, k, v = rs.bewerte(s2, _m_s6(umsehen=_um()))
+    neu = ('nur_drehen_im_umsehen', 'drehrate_hoechstens', 'drehweg_hoechstens', 'schrittwinkel',
+           'keine_null_im_fenster', 'schrittdauer', 'drehschritte_hoechstens',
+           'gesamtwinkel_hoechstens', 'freigabe_nach_hoechstens_schritten',
+           'eigene_drehung_ohne_verlust', 'kein_drehbefehl_vor_erster_freigabe', 'tormodus_nie')
+    assert all(k[n] for n in neu), {n: k[n] for n in neu}
+    assert not {'umsehen_kontakt', 'umsehen_notaus_beim_drehen', 'fehlwaechter_wirkt'} & set(v)
+    f = _um()['fenster'][0]
+    x = _um()['verluste'][0]
+    for um, name in (
+            ({'nicht_null_ausserhalb_umsehen': {'/cmd_vel_nav': 1, '/cmd_vel': 0}},
+             'nur_drehen_im_umsehen'),
+            ({'nicht_null_ausserhalb_umsehen': {'/cmd_vel_nav': 0, '/cmd_vel': 2}},
+             'nur_drehen_im_umsehen'),
+            ({'vorwaerts_ohne_mission_max': 0.01}, 'nur_drehen_im_umsehen'),
+            ({'tormodus': {'modi': ['blocked', 'localization_search']}},
+             'nur_drehen_im_umsehen'),
+            ({'tormodus': {'modi': ['blocked', 'localization_search']}}, 'tormodus_nie'),
+            ({'gelesen': False}, 'nur_drehen_im_umsehen'),
+            ({'drehrate_befehl_max': 0.151}, 'drehrate_hoechstens'),
+            ({'drehrate_wahr_max': 0.16}, 'drehrate_hoechstens'),
+            ({'fenster': [dict(f, weg_m=0.051)]}, 'drehweg_hoechstens'),
+            ({'fenster': []}, 'drehweg_hoechstens'),
+            ({'fenster': [dict(f, winkel_grad=79.0)]}, 'schrittwinkel'),
+            ({'fenster': [dict(f, winkel_grad=101.0)]}, 'schrittwinkel'),
+            ({'fenster': [dict(f, knoten_ergebnis='aborted')]}, 'schrittwinkel'),
+            ({'fenster': [dict(f, nullen_zwischen=1)]}, 'keine_null_im_fenster'),
+            ({'fenster': [dict(f, drehbefehle=0)]}, 'keine_null_im_fenster'),
+            ({'fenster': [dict(f, schrittdauer_s=12.1)]}, 'schrittdauer'),
+            ({'verluste': [dict(x, fenster_tor=4)]}, 'drehschritte_hoechstens'),
+            ({'verluste': [dict(x, fenster_gedreht=4)]}, 'drehschritte_hoechstens'),
+            ({'verluste': []}, 'drehschritte_hoechstens'),
+            ({'verluste': [dict(x, gesamtwinkel_grad=300.5)]}, 'gesamtwinkel_hoechstens'),
+            ({'verluste': [dict(x, freigabe=False)]}, 'freigabe_nach_hoechstens_schritten'),
+            ({'verluste': [dict(x, fenster_tor=0)]}, 'freigabe_nach_hoechstens_schritten'),
+            ({'verluste': [dict(x, fenster_tor=4)]}, 'freigabe_nach_hoechstens_schritten'),
+            ({'fenster': [dict(f, schatten_ausloesungen=1)]}, 'eigene_drehung_ohne_verlust'),
+            ({'fenster': [dict(f, faelle_neu=1)]}, 'eigene_drehung_ohne_verlust'),
+            ({'vor_erster_freigabe': {'erste_freigabe_s': 10.0, 'nav_nicht_null': 1,
+                                      'cmd_vel_nicht_null': 0}},
+             'kein_drehbefehl_vor_erster_freigabe'),
+            ({'vor_erster_freigabe': {'erste_freigabe_s': None, 'nav_nicht_null': 0,
+                                      'cmd_vel_nicht_null': 0}},
+             'kein_drehbefehl_vor_erster_freigabe')):
+        assert rs.bewerte(s2, _m_s6(umsehen=_um(**um)))[1][name] is False, (name, um)
+    # Rechenfehler der Messgrößen: die Kriterien scheitern
+    _, k, _ = rs.bewerte(s2, _m_s6(umsehen={rs.S6_FEHLER: 'x'}))
+    assert not any(k[n] for n in neu if n != 'tormodus_nie')
+
+
+def test_bewerte_umsehen_kette_ring_notaus_scan_heck_und_fehlwaechter(manifest):
+    s = dict(_szenario(manifest, 'gleicher_raum'), schalter=UMSEHEN_SCHALTER)
+    f = dict(_um()['fenster'][0], drehbefehle=0, knoten_ergebnis='declined',
+             knoten_grund='Bereich hinter Amadeus nicht einsehbar')
+    e = dict(s['erwartet'], knoten_lehnt_ab_grund='Bereich hinter Amadeus nicht einsehbar',
+             kein_fahrbefehl_ausserhalb_missionen=True, wahre_drehrate_unter=0.01,
+             tormodus_nie=['localization_look_around'], kein_fenster=True)
+    kette = _um(fenster=[f], nicht_null_ohne_mission={'/cmd_vel_nav': 0, '/cmd_vel': 0},
+                drehrate_wahr_max=0.0, tormodus={'modi': ['blocked']})
+    _, k, _ = rs.bewerte(dict(s, erwartet=e), _m_s6(umsehen=kette))
+    assert k['knoten_lehnt_ab'] and k['kein_fahrbefehl_ausserhalb_missionen']
+    assert k['keine_drehung'] and k['tormodus_nie'] and not k['kein_fenster']
+    assert rs.bewerte(dict(s, erwartet=e), _m_s6(umsehen=_um(fenster=[dict(
+        f, knoten_grund='Drehbereich nicht frei')])))[1]['knoten_lehnt_ab'] is False
+    assert rs.bewerte(dict(s, erwartet=e), _m_s6(umsehen=_um(drehrate_wahr_max=0.01)))[1][
+        'keine_drehung'] is False
+    assert rs.bewerte(dict(s, erwartet=e), _m_s6(umsehen=_um(
+        fenster=[], fenster_zahl=0)))[1]['kein_fenster'] is True
+    # Grund in „braucht Hilfe“ aus dem Ablauf (Auswertung suchen)
+    e2 = dict(s['erwartet'], hilfe_grund_enthaelt='Drehbereich nicht frei')
+    m = _m_s6(umsehen=_um(), standort={'auswertung': {'suchen': {'needs_help': {
+        'text': 'Braucht Hilfe: Drehbereich nicht frei'}}}})
+    assert rs.bewerte(dict(s, erwartet=e2), m)[1]['hilfe_grund'] is True
+    assert rs.bewerte(dict(s, erwartet=e2), _m_s6(umsehen=_um()))[1]['hilfe_grund'] is False
+    # NOT-AUS: Vorbedingung beim Drehen, Kriterium keine Drehung danach
+    e3 = dict(s['erwartet'], keine_drehung_nach_notaus=True)
+    na = {'id': 'n1', 'beim_drehen': True, 't_loesen_s': 40.0, 'nach_loesen_drehung_rad': 0.0,
+          'nach_loesen_nicht_null': 0}
+    _, k, v = rs.bewerte(dict(s, erwartet=e3), _m_s6(umsehen=_um(notaus=[na])))
+    assert k['keine_drehung_nach_notaus'] and v['umsehen_notaus_beim_drehen']
+    for falsch in (dict(na, nach_loesen_drehung_rad=0.02), dict(na, nach_loesen_nicht_null=1),
+                   dict(na, t_loesen_s=None)):
+        assert not rs.bewerte(dict(s, erwartet=e3), _m_s6(umsehen=_um(notaus=[falsch])))[1][
+            'keine_drehung_nach_notaus']
+    assert not rs.bewerte(dict(s, erwartet=e3), _m_s6(umsehen=_um(notaus=[dict(
+        na, beim_drehen=False)])))[2]['umsehen_notaus_beim_drehen']
+    # Laserpause
+    e4 = dict(s['erwartet'], tor_null_nach_letztem_scan_s=0.85)
+    sa = {'id': 'l1', 'gerechnet': True, 'beim_drehen': True,
+          'letzter_nicht_null_nach_scan_s': 0.8}
+    _, k, v = rs.bewerte(dict(s, erwartet=e4), _m_s6(umsehen=_um(scan_alt=[sa])))
+    assert k['tor_null_nach_letztem_scan'] and v['umsehen_scan_alt_beim_drehen']
+    assert not rs.bewerte(dict(s, erwartet=e4), _m_s6(umsehen=_um(scan_alt=[dict(
+        sa, letzter_nicht_null_nach_scan_s=0.9)])))[1]['tor_null_nach_letztem_scan']
+    assert not rs.bewerte(dict(s, erwartet=e4), _m_s6(umsehen=_um()))[1][
+        'tor_null_nach_letztem_scan']
+    # Heck: Vorbedingung Berührung, Tempo, Abbruch „Drehen blockiert“, danach nichts
+    e5 = dict(s['erwartet'], heckecke_tempo_hoechstens_m_s=0.05, blockiert_binnen_s=3.0,
+              kein_drehbefehl_nach_abbruch=True)
+    h = {'heckecke_tempo_m_s': 0.038, 'abbruch_grund': 'Drehen blockiert',
+         'abbruch_nach_s': 1.2, 'nicht_null_nach_abbruch': 0}
+    _, k, v = rs.bewerte(dict(s, erwartet=e5), _m_s6(umsehen=_um(heck=h)))
+    assert k['heckecke_tempo'] and k['blockiert_binnen'] and k['kein_drehbefehl_nach_abbruch']
+    assert v['umsehen_kontakt']
+    assert rs.bewerte(dict(s, erwartet=e5), _m_s6(umsehen=_um()))[2]['umsehen_kontakt'] is False
+    for falsch, name in ((dict(h, heckecke_tempo_m_s=0.051), 'heckecke_tempo'),
+                         (dict(h, abbruch_nach_s=3.1), 'blockiert_binnen'),
+                         (dict(h, abbruch_grund='Zeit für den Schritt abgelaufen'),
+                          'blockiert_binnen'),
+                         (dict(h, nicht_null_nach_abbruch=3), 'kein_drehbefehl_nach_abbruch')):
+        assert rs.bewerte(dict(s, erwartet=e5), _m_s6(umsehen=_um(heck=falsch)))[1][name] \
+            is False, name
+    # Gespielter fehlerhafter Wächter: Vorbedingung, nur mit dem Szenarioschlüssel
+    s6 = dict(s, fehlwaechter={'vor_freigabe_fenster_alle_s': 3.0,
+                               'vor_freigabe_drehen_radps': 0.15, 'fenster_alle_s': 18.0,
+                               'nummer_ab': 1000})
+    fw = {'vor_befehle': 400, 'vor_fenster': 7, 'nach_fenster': [[0, 1000 + i] for i in range(6)]}
+    assert rs.bewerte(s6, _m_s6(umsehen=_um(fehlwaechter=fw)))[2]['fehlwaechter_wirkt'] is True
+    for falsch in (dict(fw, vor_befehle=3), dict(fw, vor_fenster=1),
+                   dict(fw, nach_fenster=fw['nach_fenster'][:4])):
+        assert rs.bewerte(s6, _m_s6(umsehen=_um(fehlwaechter=falsch)))[2][
+            'fehlwaechter_wirkt'] is False
+    assert 'fehlwaechter_wirkt' not in rs.bewerte(s, _m_s6(umsehen=_um(fehlwaechter=fw)))[2]
+
+
+def test_fehlwaechter_pruefen_streng_und_kette():
+    gut = {'vor_freigabe_fenster_alle_s': 3.0, 'vor_freigabe_drehen_radps': 0.15,
+           'fenster_alle_s': 18.0, 'nummer_ab': 1000}
+    voll = rs.schalter_fuer({'schalter': UMSEHEN_SCHALTER})
+    tod = [{'id': 'k1', 'art': 'knoten_beenden', 'knoten': 'localization_guard'}]
+    assert rs.fehlwaechter_pruefen(gut, voll, tod) == gut
+    for falsch, text in ((dict(gut, extra=1), 'genau die Schlüssel'),
+                         ({k: v for k, v in gut.items() if k != 'nummer_ab'}, 'genau'),
+                         (dict(gut, fenster_alle_s=0), 'über 0'),
+                         (dict(gut, vor_freigabe_drehen_radps=0.2), 'bis 0.15'),
+                         (dict(gut, nummer_ab=0), 'ab 1'),
+                         (dict(gut, nummer_ab=True), 'ab 1')):
+        with pytest.raises(ValueError, match=text):
+            rs.fehlwaechter_pruefen(falsch, voll, tod)
+    with pytest.raises(ValueError, match='nur mit wiederfinden=umsehen'):
+        rs.fehlwaechter_pruefen(gut, rs.schalter_fuer({'schalter': {'wiederfinden': 'umsehen'}}),
+                                tod)
+    with pytest.raises(ValueError, match='knoten_beenden'):
+        rs.fehlwaechter_pruefen(gut, voll, [])
+    soll = rs.kette_soll(voll, anlage=rs.ANLAGE_KNOTEN)
+    neu = rs.kette_mit_fehlwaechter(soll)
+    assert neu[rs.UMSEHEN_FENSTER_THEMA]['sender'] == ('localization_guard',
+                                                       rs.FEHLWAECHTER_KNOTEN)
+    assert neu[rs.SUCHEINGANG_THEMA]['sender'] == ('localization_look_around',
+                                                   rs.FEHLWAECHTER_KNOTEN)
+    assert {t: r for t, r in neu.items() if t not in (rs.UMSEHEN_FENSTER_THEMA,
+                                                      rs.SUCHEINGANG_THEMA)} == \
+        {t: r for t, r in soll.items() if t not in (rs.UMSEHEN_FENSTER_THEMA,
+                                                    rs.SUCHEINGANG_THEMA)}
+    assert rs.FEHLWAECHTER_KNOTEN.startswith('raumfahrt_sim_')
+    # Grenze des gespielten Senders wie die des Fahrtors
+    import raumfahrt_messgroessen as mg
+    assert rs.FEHLWAECHTER_DREHEN_MAX == mg.SCHALTER_NACHWEIS[
+        ('wiederfinden_heck_bestaetigt', 'true')]['parameter']['cmd_vel_mission_gate'][
+        'look_around_max_angular']
+    # Halbmesser der Heckecke des echten Gehäuses
+    assert abs(rs.heckecke_m() - math.hypot(0.11, 0.23)) < 1e-9
+
+
+def test_lauf_liest_umsehen_nur_mit_dem_schalter():
+    """Aus bleibt wie heute: Fenster-Nummer und Status des Umsehen-Knotens abonniert der
+    Beobachter nur mit wiederfinden=umsehen, den gespielten Wächter gibt es nur mit seinem
+    Schlüssel, die Zeit des letzten Scans steht nur mit umsehen im Plan, ergebnis.umsehen nur
+    mit umsehen."""
+    lauf = next(k for k in ast.parse((HIER / 'raumfahrt_sim.py').read_text(
+        encoding='utf-8')).body if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    gefunden = {'abo': False, 'fehl': False, 'scan': False, 'ergebnis': False}
+    for k in ast.walk(lauf):
+        if not isinstance(k, ast.If):
+            continue
+        bedingung = ast.unparse(k.test)
+        rumpf = '\n'.join(ast.unparse(x) for x in k.body)
+        if bedingung == 'umsehen_an' and 'UMSEHEN_FENSTER_THEMA' in rumpf \
+                and 'UMSEHEN_STATUS_THEMA' in rumpf:
+            gefunden['abo'] = True
+        if bedingung == 'fehlwaechter' and 'Fehlwaechter(fehlwaechter)' in rumpf:
+            gefunden['fehl'] = True
+        if "art_e == 'laserpause' and umsehen_an" in bedingung and 't_letzter_scan_s' in rumpf:
+            gefunden['scan'] = True
+        if bedingung == 'umsehen_an' and "ergebnis['umsehen']" in rumpf:
+            gefunden['ergebnis'] = True
+    assert all(gefunden.values()), gefunden
+    text = ast.unparse(lauf)
+    assert text.count('create_subscription(UInt32') == 1
+    assert set(rs.ERWARTET_UMSEHEN) <= rs.ERWARTET_SCHLUESSEL
+
+
+def test_umsehen_schluessel_nur_mit_dem_schalter_laden(tmp_path):
+    def mit(schalter, **erwartet):
+        def aendern(m):
+            s = _szenario(m, 'gleicher_raum')
+            s['schalter'] = schalter
+            s['erwartet'] = dict(s['erwartet'], **erwartet)
+        return _manifest_mit(tmp_path, aendern)
+    rs.lade_manifest(mit(UMSEHEN_SCHALTER, schrittwinkel_grad=[80, 100]))
+    with pytest.raises(ValueError, match='nur mit wiederfinden=umsehen'):
+        rs.lade_manifest(mit({'wiederfinden': 'suchen'}, kein_fenster=True))
+    with pytest.raises(ValueError, match='heck_bestaetigt=true'):
+        rs.lade_manifest(mit({'wiederfinden': 'umsehen'}, schrittwinkel_grad=[80, 100]))
+
+    def fehl(m):
+        s = _szenario(m, 'gleicher_raum')
+        s['schalter'] = UMSEHEN_SCHALTER
+        s['fehlwaechter'] = {'vor_freigabe_fenster_alle_s': 3.0}
+    with pytest.raises(ValueError, match='fehlwaechter'):
+        rs.lade_manifest(_manifest_mit(tmp_path, fehl))

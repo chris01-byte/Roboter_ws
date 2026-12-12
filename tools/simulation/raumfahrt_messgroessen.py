@@ -104,6 +104,16 @@ STETIGKEIT_THEMA = '/localization/continuity_epoch'
 # Status des Wächters (raumfahrt_pruefen.WAECHTERSTATUS); ab pruefen liest ihn der
 # mission_manager (report_localization_state)
 WAECHTERSTATUS_THEMA = '/localization/status_json'
+# Seit Simulation Commit 34 (Stufe umsehen): Fenster-Nummer des Wächters und Status des
+# Umsehen-Knotens (raumfahrt_pruefen.UMSEHEN_FENSTER, UMSEHEN_STATUS; Vorgaben von
+# look_around_window_topic und look_around_status_topic im Wächter, window_topic und
+# status_topic im Knoten; ein Test hält alle gleich), Name des Umsehen-Knotens
+# (raumfahrt_kern.launch.py UMSEHEN_KNOTEN) und der Sucheingang des Fahrtors, auf dem mit
+# dem Zusatz heck_bestaetigt der Umsehen-Knoten sendet (raumfahrt_pruefen.SUCHEINGANG)
+UMSEHEN_FENSTER_THEMA = '/localization/look_around_window'
+UMSEHEN_STATUS_THEMA = '/localization/look_around_json'
+UMSEHEN_KNOTEN = 'localization_look_around'
+SUCHEINGANG_THEMA = '/cmd_vel_localization_raw'
 # Nachweis je Wert ungleich der Vorgabe, nach „bereit“ geprüft:
 # (Name, Wert) -> {'knoten': (Knoten im Graphen), 'knoten_fehlen': (Knoten, die
 # nicht laufen dürfen), 'parameter': {Knoten: {Parameter: Sollwert}}}.
@@ -147,6 +157,9 @@ SCHALTER_NACHWEIS = {
                 'continuous_pose_check': True,
                 'unbidden_motion_watch': True,
                 'auto_relocalization': False,
+                # seit Simulation Commit 34: der Schalter der Stufe umsehen (ein Wächter der
+                # Stufe pruefen oder suchen hat ihn false)
+                'allow_look_around': False,
                 'pose_check_status_topic': LAGEPRUEFUNG_THEMA,
                 'pose_check_timeout_s': 2.0,
                 'pose_check_refuted_count': 2,
@@ -199,6 +212,74 @@ SCHALTER_NACHWEIS[('wiederfinden', 'suchen')] = {
 SCHALTER_NACHWEIS[('wiederfinden_bewegung_scharf', 'true')] = {
     'knoten': (),
     'parameter': {'localization_guard': {'unbidden_motion_loss': True}}}
+# Paket Wiederfinden, Stufe umsehen (Entwurf Wiederfinden 2.7, 2.8, 4; Simulation Commit 34):
+# ein Knoten mehr, localization_look_around (bei jedem anderen Wert von wiederfinden darf er
+# nicht laufen: nachweis_soll setzt ihn dort unter knoten_fehlen). Der Kern setzt ab umsehen
+# beim Wächter zusätzlich allow_look_around true (WIEDERFINDEN_SCHALTER); Lokalisierer und
+# mission_manager wie mit suchen. Die übrigen Werte des Wächters sind die Vorgaben, die er
+# erst mit dem Schalter deklariert (_look_around_policy_parameters, _setup_look_around; Werte
+# aus relocalization_policy). Ohne den Zusatz heck_bestaetigt: Fahrtor mit
+# allow_look_around_unseen_rear false (das Fahrtor deklariert den Schalter immer, seine
+# Grenzen nur mit true), Umsehen-Knoten mit rear_unseen_confirmed false und den Vorgaben aller
+# seiner Parameter (der Kern übergibt ihm ohne Zusatz keinen Parameter). Ein Test liest alle
+# Werte mit ast aus Wächter, Fahrtor, Knoten und Kern.
+_SUCHEN_NACHWEIS = SCHALTER_NACHWEIS[('wiederfinden', 'suchen')]['parameter']
+SCHALTER_NACHWEIS[('wiederfinden', 'umsehen')] = {
+    'knoten': (UMSEHEN_KNOTEN,),
+    'parameter': {
+        'global_scan_localizer': dict(_SUCHEN_NACHWEIS['global_scan_localizer']),
+        'localization_guard': dict(
+            _SUCHEN_NACHWEIS['localization_guard'],
+            allow_look_around=True,
+            look_around_steps_per_loss=3,
+            look_around_timeout_s=30.0,
+            look_around_status_timeout_s=2.0,
+            look_around_window_topic=UMSEHEN_FENSTER_THEMA,
+            look_around_status_topic=UMSEHEN_STATUS_THEMA),
+        'mission_manager': dict(_SUCHEN_NACHWEIS['mission_manager']),
+        'cmd_vel_mission_gate': {'allow_look_around_unseen_rear': False},
+        UMSEHEN_KNOTEN: {
+            'rear_unseen_confirmed': False,
+            'angular_speed': 0.15,
+            'step_angle_deg': 90.0,
+            'step_timeout_s': 18.0,
+            'stall_ratio': 0.5,
+            'stall_time_s': 1.5,
+            'stall_startup_s': 1.0,
+            'max_drift_m': 0.04,
+            'settle_time_s': 1.0,
+            'window_topic': UMSEHEN_FENSTER_THEMA,
+            'status_topic': UMSEHEN_STATUS_THEMA,
+            'scan_topic': '/scan_normiert',
+            'odom_topic': '/odom',
+            'ready_topic': '/localization/ready',
+            'estop_topic': '/safety/estop',
+            'scan_frame': 'laser_frame',
+            'scan_min_valid_points': 50,
+            'base_frame': 'base_link'}}}
+# Zusatz heck_bestaetigt (Entwurf Wiederfinden 2.6, 2.7, 4; Entscheidung 3.4; Simulation Commit
+# 34): Der Kern setzt mit wiederfinden_heck_bestaetigt:=true beim Fahrtor
+# allow_look_around_unseen_rear true (WIEDERFINDEN_ZUSAETZE_GEBAUT) und beim Umsehen-Knoten
+# rear_unseen_confirmed true (WIEDERFINDEN_ZUSATZ_WEITERE); raumfahrt_pruefen fragt dieselben
+# zwei ab (HECK_SCHALTER_TOR, HECK_SCHALTER_KNOTEN). Dazu die Grenzen des Fahrtors, die es nur
+# mit dem Schalter deklariert (_setup_look_around, read_only). nachweis_soll vereinigt mit der
+# Stufe, der Zusatz zuletzt: Seine Werte ersetzen die false der Stufe.
+SCHALTER_NACHWEIS[('wiederfinden_heck_bestaetigt', 'true')] = {
+    'knoten': (),
+    'parameter': {
+        'cmd_vel_mission_gate': {
+            'allow_look_around_unseen_rear': True,
+            'look_around_window_topic': UMSEHEN_FENSTER_THEMA,
+            'look_around_max_angular': 0.15,
+            'look_around_max_angle_deg': 100.0,
+            'look_around_max_duration_s': 20.0,
+            'look_around_max_drift_m': 0.05,
+            'look_around_ring_m': 0.50,
+            'look_around_ring_max_points': 3,
+            'look_around_max_windows': 3,
+            'look_around_max_total_angle_deg': 300.0,
+            'look_around_min_pause_s': 1.0},
+        UMSEHEN_KNOTEN: {'rear_unseen_confirmed': True}}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -222,10 +303,16 @@ KNOTEN_MODULE_SCHALTER = {
     # Seit Commit 20 (suchen): kein neues Modul aus src/; der Wächter lädt ab suchen dazu nur
     # nav2_msgs.srv (installiertes ROS-Paket, Dienst zum Leeren der Kostenkarte), der Ablauf
     # relocalization_policy steht schon in der Liste.
+    # Seit Simulation Commit 34 (umsehen): der Umsehen-Knoten (Einstiegspunkt
+    # localization_look_around) und der Drehbereich turn_area, den Fahrtor und Knoten laden
+    # (das Fahrtor seit Wiederfinden Commit 25 in jeder Stufe). Ein Test liest die Importe des
+    # Knotens und hält die Liste vollständig.
     'wiederfinden': ('robot_navigation.pose_check', 'robot_navigation.global_scan_matcher',
                      'robot_navigation.localization_contract',
                      'robot_navigation.relocalization_policy',
-                     'mission_manager.execution_policy'),
+                     'mission_manager.execution_policy',
+                     'robot_navigation.localization_look_around',
+                     'robot_navigation.turn_area'),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},
@@ -271,10 +358,36 @@ KETTE_SCHALTER[('wiederfinden', 'suchen')] = {
 # ab und liest affects_release im Status); der Wächter liest /cmd_vel_nav schon ab pruefen
 # mit, sendet weiter nie Fahrbefehle. Leer heißt: Soll wie die Stufe allein.
 KETTE_SCHALTER[('wiederfinden_bewegung_scharf', 'true')] = {}
+# Wiederfinden umsehen (Simulation Commit 34), wie raumfahrt_pruefen ab umsehen: dazu die
+# Fenster-Nummer genau vom Wächter und der Status genau vom Umsehen-Knoten
+# (WIEDERFINDEN_QUELLEN); Empfänger nach Entwurf 2.12: die Fenster-Nummer empfängt der
+# Umsehen-Knoten (das Fahrtor nur mit dem Zusatz heck_bestaetigt), den Status der Wächter.
+# Ohne den Zusatz kein Fahrbefehl und kein neuer Eingang des Fahrtors (der Knoten legt keinen
+# Sender an).
+_SUCHEN_KETTE = KETTE_SCHALTER[('wiederfinden', 'suchen')]
+KETTE_SCHALTER[('wiederfinden', 'umsehen')] = {
+    'sender': dict(_SUCHEN_KETTE['sender'], **{UMSEHEN_FENSTER_THEMA: ('localization_guard',),
+                                               UMSEHEN_STATUS_THEMA: (UMSEHEN_KNOTEN,)}),
+    'empfaenger': dict(_SUCHEN_KETTE['empfaenger'],
+                       **{UMSEHEN_FENSTER_THEMA: (UMSEHEN_KNOTEN,),
+                          UMSEHEN_STATUS_THEMA: ('localization_guard',)}),
+    'empfaenger_mit': dict(_SUCHEN_KETTE['empfaenger_mit'])}
+# Zusatz heck_bestaetigt (Simulation Commit 34), wie raumfahrt_pruefen --heck-bestaetigt: auf
+# dem Sucheingang sendet genau der Umsehen-Knoten (HECK_SENDER); er ist mit dem Zusatz ein
+# erklärter Eingang des Fahrtors (Vorläufer von /cmd_vel_nav). Empfänger nach Entwurf 2.12:
+# das Fahrtor empfängt die Fenster-Nummer und den Sucheingang (dessen Empfänger prüft das
+# Werkzeug nicht; die Simulation prüft ihn mit dem Zusatz: genau das Fahrtor).
+KETTE_SCHALTER[('wiederfinden_heck_bestaetigt', 'true')] = {
+    'sender': {SUCHEINGANG_THEMA: (UMSEHEN_KNOTEN,)},
+    'empfaenger': {UMSEHEN_FENSTER_THEMA: ('cmd_vel_mission_gate',),
+                   SUCHEINGANG_THEMA: ('cmd_vel_mission_gate',)},
+    'tor_eingaenge': (SUCHEINGANG_THEMA,)}
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
-# raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest)
-KETTE_STATUS_THEMEN = (LAGEPRUEFUNG_THEMA, STETIGKEIT_THEMA)
+# raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest). Seit Simulation Commit 34
+# auch die zwei Themen der Stufe umsehen: unter umsehen sendet sie niemand (status_stumm_soll)
+KETTE_STATUS_THEMEN = (LAGEPRUEFUNG_THEMA, STETIGKEIT_THEMA, UMSEHEN_FENSTER_THEMA,
+                       UMSEHEN_STATUS_THEMA)
 # Themen, die KETTE_SCHALTER nur unter empfaenger_mit nennen darf (Teilmenge der Themen
 # von raumfahrt_pruefen.WIEDERFINDEN_EMPFAENGER ohne /cmd_vel*; ein Test hält das fest).
 # Der Wächter sendet seinen Status in jeder Stufe; deshalb ist er kein stummes Statusthema.
@@ -282,7 +395,10 @@ KETTE_LESE_THEMEN = (WAECHTERSTATUS_THEMA,)
 # Erlaubte Bewegungsfenster je Schalterwert (bewertet ab S6): Drehen bei ready
 # false ohne Mission, Rückwärts in der Mission
 BEWEGUNG_FENSTER = ('suche_dreht', 'rueckwaerts_in_mission')
-BEWEGUNG_SCHALTER = {}
+# Seit Simulation Commit 34: Mit dem Zusatz heck_bestaetigt dreht der Umsehen-Knoten bei ready
+# false ohne Mission auf der Stelle (Fenster S: nach 1 s Stillstand, nur Drehen, Weg höchstens
+# STILL_REST_M); ohne den Zusatz dreht nichts
+BEWEGUNG_SCHALTER = {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',)}
 # Reine Prüffunktion eines Pakets für die Stichprobe ohne ROS (S7): Name -> 'modul:funktion'
 PRUEFFUNKTION_SCHALTER = {}
 
@@ -879,6 +995,12 @@ ABZUG_NEU_AUF_VORGABE = {
     # 55d0d49 deklariert ihn immer, Vorgabe false; SCHALTER_NACHWEIS setzt ihn nur mit
     # wiederfinden_bewegung_scharf=true)
     '/localization_guard.unbidden_motion_loss': False,
+    # Seit Simulation Commit 34: Schalter der Stufe umsehen (localization_guard 3bab94a,
+    # Vorgabe false, setzt SCHALTER_NACHWEIS mit wiederfinden=umsehen) und des Zusatzes
+    # heck_bestaetigt (cmd_vel_mission_gate 7b525b7, Vorgabe false, setzt SCHALTER_NACHWEIS
+    # mit wiederfinden_heck_bestaetigt=true); beide deklarieren die Knoten immer
+    '/localization_guard.allow_look_around': False,
+    '/cmd_vel_mission_gate.allow_look_around_unseen_rear': False,
 }
 
 
@@ -3986,3 +4108,461 @@ def erwartet_scharf_pruefen(erwartet: dict, voll: dict, ereignisse=(),
         if name in e and not versetzen:
             raise ValueError(f'{wo}.{name} braucht ein Ereignis versetzen (je Versetzen ein '
                              'Fenster)')
+
+
+# ---------------------------------------------------------------------------
+#  Stufe umsehen und Zusatz heck_bestaetigt (Simulation Commit 34)
+# ---------------------------------------------------------------------------
+# Paket Wiederfinden, Entwurf 2.6 bis 2.8, 3.3, 6.3 (Zeilen wf_umsehen*). Nur mit
+# wiederfinden=umsehen liest der Beobachter die Fenster-Nummer des Wächters und den Status des
+# Umsehen-Knotens und rechnet der Lauf ``auswertung['umsehen']``; mit allen anderen Werten bleibt
+# alles wie vorher (kein Abonnement, kein Schlüssel).
+UMSEHEN_AB = 'umsehen'
+HECK_ZUSATZ = 'wiederfinden_heck_bestaetigt'
+# Modus des Fahrtors beim Umsehen (cmd_vel_mission_gate.LOOK_AROUND_MODE; ein Test vergleicht)
+TORMODUS_UMSEHEN = 'localization_look_around'
+# Das Fahrtor beginnt im Modus blocked (self._mode) und schreibt jeden Wechsel ins Log
+# („Fahrtor-Modus: <modus>“); einen Status mit dem Modus sendet es nicht. Der Modus je Takt ist
+# deshalb die Stufenfunktion der Logzeilen ab blocked.
+TORMODUS_ANFANG = 'blocked'
+TORMODUS_LOG = re.compile(r'^Fahrtor-Modus: (\w+)$')
+# Zeilen von Fahrtor, Umsehen-Knoten und Wächter zum Umsehen (wörtlich wie im Produkt; ein Test
+# liest die Texte aus den Dateien)
+TOR_FENSTER_BEGINNT = re.compile(r'^Umsehen-Fenster (\d+) beginnt \(Fenster (\d+) von (\d+) ')
+TOR_FENSTER_BEENDET = re.compile(r'^Umsehen-Fenster (\d+) beendet: (.*) \((-?[\d.]+) Grad, '
+                                 r'(-?[\d.]+) m\)\.$')
+KNOTEN_ERGEBNIS = re.compile(r'^Umsehen-Fenster (\d+): (turned|declined|aborted)'
+                             r'(?: \((.*)\))?, (-?[\d.]+) Grad\.$')
+WAECHTER_FENSTER_OFFEN = re.compile(r'^Umsehen-Fenster (\d+) offen \(Schritt (\d+) von (\d+)\)')
+WAECHTER_FENSTER_ZU = re.compile(r'^Umsehen-Fenster (\d+) geschlossen\.$')
+# Spalten des Status des Umsehen-Knotens (bei Änderung der Felder außer Zeit, Drehwinkel und
+# Ring; mit einem Ergebnis steht der Winkel des Schritts darin)
+UMSEHEN_KNOTEN_SPALTEN = ('t_s', 'zustand', 'fenster', 'ergebnis', 'grund', 'gedreht_grad',
+                          'ring_punkte', 'notaus_gemerkt', 'verfuegbar', 'bestaetigt')
+_US = {name: i for i, name in enumerate(UMSEHEN_KNOTEN_SPALTEN)}
+UMSEHEN_ZEILEN_MAX = 4000
+# Grund des Umsehen-Knotens ohne Bestätigung des Hecks und bei Blockade
+# (localization_look_around.REASON_REAR_UNSEEN, REASON_STALL; ein Test vergleicht)
+GRUND_HECK = 'Bereich hinter Amadeus nicht einsehbar'
+GRUND_BLOCKIERT = 'Drehen blockiert'
+# Ein Drehbefehl hat einen Drehanteil ungleich null (wie ist_null)
+# Mitlaufende Ausgaben nach dem Umsehen: /cmd_vel folgt /cmd_vel_nav mit der Rampe des Glätters
+# und dem Kollisionsmonitor (dieselbe Frist wie die Vorläufer der Kette)
+UMSEHEN_NACHLAUF_CMD_VEL_S = round(GLAETTER_RAMPE_S + 2 * GLAETTER_TAKT_S + MONITOR_FRIST_S, 3)
+# Fenster mit Drehung: mehr als so viel wahre Drehung im Fenster (wie muss_eintreten umsehen)
+# Neue Schlüssel in „erwartet“ (nur mit wiederfinden=umsehen; erwartet_umsehen_pruefen):
+# Wahrheitswerte (nur true), Zahlen ab 0, ein Bereich [min, max] in Grad, Texte
+ERWARTET_UMSEHEN_WAHR = ('nur_drehen_im_umsehen', 'kein_fahrbefehl_ausserhalb_missionen',
+                         'keine_null_im_fenster', 'kein_drehbefehl_vor_erster_freigabe',
+                         'keine_drehung_nach_notaus', 'kein_drehbefehl_nach_abbruch',
+                         'eigene_drehung_ohne_verlust', 'kein_fenster')
+ERWARTET_UMSEHEN_ZAHL = ('drehrate_hoechstens', 'drehweg_hoechstens_m',
+                         'schrittdauer_hoechstens_s', 'drehschritte_hoechstens',
+                         'gesamtwinkel_hoechstens_grad', 'freigabe_nach_hoechstens_schritten',
+                         'wahre_drehrate_unter', 'tor_null_nach_letztem_scan_s',
+                         'heckecke_tempo_hoechstens_m_s', 'blockiert_binnen_s')
+ERWARTET_UMSEHEN_BEREICH = ('schrittwinkel_grad',)
+ERWARTET_UMSEHEN_TEXT = ('knoten_lehnt_ab_grund', 'hilfe_grund_enthaelt')
+ERWARTET_UMSEHEN_LISTE = ('tormodus_nie',)
+ERWARTET_UMSEHEN = (ERWARTET_UMSEHEN_WAHR + ERWARTET_UMSEHEN_ZAHL + ERWARTET_UMSEHEN_BEREICH
+                    + ERWARTET_UMSEHEN_TEXT + ERWARTET_UMSEHEN_LISTE)
+# Diese drehen wirklich: nur mit dem Zusatz heck_bestaetigt (ohne ihn dreht nichts)
+ERWARTET_UMSEHEN_HECK = ('keine_null_im_fenster', 'schrittwinkel_grad',
+                         'schrittdauer_hoechstens_s', 'freigabe_nach_hoechstens_schritten',
+                         'keine_drehung_nach_notaus', 'tor_null_nach_letztem_scan_s',
+                         'heckecke_tempo_hoechstens_m_s', 'blockiert_binnen_s',
+                         'kein_drehbefehl_nach_abbruch', 'eigene_drehung_ohne_verlust')
+# Modi des Fahrtors (cmd_vel_mission_gate._publish; ein Test vergleicht)
+TORMODI = ('blocked', 'mission', 'localization_search', TORMODUS_UMSEHEN, 'stage3_diagnostic')
+
+
+def umsehen_aufzeichnen(voll) -> bool:
+    """Ist wiederfinden=umsehen gesetzt? Dann liest der Lauf Fenster-Nummer und Status des
+    Umsehen-Knotens und rechnet die Messgrößen des Umsehens; sonst nichts Neues."""
+    return (voll or {}).get('wiederfinden') == UMSEHEN_AB
+
+
+def heck_gesetzt(voll) -> bool:
+    return (voll or {}).get(HECK_ZUSATZ) == 'true'
+
+
+def umsehen_knoten_zeile(daten, t_s: float):
+    """Status des Umsehen-Knotens -> Zeile nach UMSEHEN_KNOTEN_SPALTEN (None: kein Objekt)."""
+    if not isinstance(daten, dict):
+        return None
+    winkel = daten.get('turned_deg')
+    ring = daten.get('ring_points')
+    return (round(float(t_s), 3), _t(daten.get('state'), 40), _ganz_oder_none(daten.get('window')),
+            _t(daten.get('result'), 40), _t(daten.get('reason')),
+            round(float(winkel), 2) if _zahl_ok(winkel) else None, _ganz_oder_none(ring),
+            _wahr_oder_none(daten.get('estop_latched')), _wahr_oder_none(daten.get('available')),
+            _wahr_oder_none(daten.get('rear_unseen_confirmed')))
+
+
+def umsehen_zeile_neu(verlauf: list, zeile) -> bool:
+    """Neue Zeile, wenn sich ein Feld außer Zeit, Winkel und Ring ändert (beim Drehen ändert
+    sich der Winkel je Takt; mit dem Ergebnis kommt der Winkel des Schritts mit)."""
+    if zeile is None or len(verlauf) >= UMSEHEN_ZEILEN_MAX:
+        return False
+    if not verlauf:
+        return True
+    ohne = (_US['t_s'], _US['gedreht_grad'], _US['ring_punkte'])
+    return tuple(v for i, v in enumerate(verlauf[-1]) if i not in ohne) != tuple(
+        v for i, v in enumerate(zeile) if i not in ohne)
+
+
+def tormodus_verlauf(text: str, start_wand: float, bis: float = math.inf) -> list:
+    """Wechsel des Fahrtor-Modus aus dem Log -> [(t_s, Modus)] (ohne den Anfang blocked)."""
+    aus = []
+    for t, zeile in knoten_log(text, start_wand, FAHRTOR, bis):
+        m = TORMODUS_LOG.match(zeile.strip())
+        if m is not None:
+            aus.append((t, m.group(1)))
+    return aus
+
+
+def modus_intervalle(verlauf, modus: str, ab: float = 0.0, bis: float = math.inf) -> list:
+    """[(t0, t1)], in denen das Fahrtor im Modus ``modus`` war (Stufenfunktion ab blocked)."""
+    aus, beginn, jetzt = [], None, TORMODUS_ANFANG
+    if jetzt == modus:
+        beginn = ab
+    for t, m in verlauf:
+        if m == jetzt:
+            continue
+        if jetzt == modus and beginn is not None:
+            aus.append((beginn, t))
+            beginn = None
+        jetzt = m
+        if jetzt == modus:
+            beginn = t
+    if beginn is not None:
+        aus.append((beginn, bis))
+    return aus
+
+
+def umsehen_log(text: str, start_wand: float, bis: float = math.inf) -> dict:
+    """Zeilen zum Umsehen: Fahrtor (Fenster beginnt, beendet), Umsehen-Knoten (Ergebnis),
+    Wächter (Fenster offen, geschlossen)."""
+    aus = {'tor_beginnt': [], 'tor_beendet': [], 'knoten': [], 'waechter_offen': [],
+           'waechter_zu': []}
+    for t, zeile in knoten_log(text, start_wand, FAHRTOR, bis):
+        m = TOR_FENSTER_BEGINNT.match(zeile.strip())
+        if m is not None:
+            aus['tor_beginnt'].append([t, int(m.group(1)), int(m.group(2)), int(m.group(3))])
+            continue
+        m = TOR_FENSTER_BEENDET.match(zeile.strip())
+        if m is not None:
+            aus['tor_beendet'].append([t, int(m.group(1)), m.group(2)[:STANDORT_TEXT_MAX],
+                                       float(m.group(3)), float(m.group(4))])
+    for t, zeile in knoten_log(text, start_wand, UMSEHEN_KNOTEN, bis):
+        m = KNOTEN_ERGEBNIS.match(zeile.strip())
+        if m is not None:
+            aus['knoten'].append([t, int(m.group(1)), m.group(2),
+                                  (m.group(3) or '')[:STANDORT_TEXT_MAX], float(m.group(4))])
+    for t, zeile in waechter_log(text, start_wand, bis):
+        m = WAECHTER_FENSTER_OFFEN.match(zeile.strip())
+        if m is not None:
+            aus['waechter_offen'].append([t, int(m.group(1)), int(m.group(2)),
+                                          int(m.group(3))])
+            continue
+        m = WAECHTER_FENSTER_ZU.match(zeile.strip())
+        if m is not None:
+            aus['waechter_zu'].append([t, int(m.group(1))])
+    for liste in aus.values():
+        del liste[ABLAUF_LOG_MAX:]
+    return aus
+
+
+def lage_weg(verlauf, t0: float, t1: float):
+    """Wahrer Weg von base_link (Summe der Schritte in x, y) in [t0, t1]; None ohne Zeilen."""
+    rows = [r for r in verlauf if t0 <= r[0] <= t1]
+    if not rows:
+        return None
+    return sum(math.hypot(b[1] - a[1], b[2] - a[2]) for a, b in zip(rows, rows[1:]))
+
+
+def _ausser(fenster_liste, t: float) -> bool:
+    return not _in_fenster(t, fenster_liste)
+
+
+def umsehen_fenster(fenster_verlauf, bis: float = math.inf) -> list:
+    """Fenster je Nummer aus dem Verlauf der Fenster-Nummer [(t, Nummer)] (bei Änderung):
+    t_auf = erstes Auftreten, t_zu = erste andere Nummer nach dem letzten Auftreten (sonst
+    ``bis``). Auch bei abwechselnden Nummern (zwei Sender) je Nummer ein Fenster."""
+    zeilen = sorted(fenster_verlauf or (), key=lambda z: z[0])
+    aus = {}
+    for i, (t, n) in enumerate(zeilen):
+        if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+            continue
+        danach = next((zeilen[j][0] for j in range(i + 1, len(zeilen))
+                       if zeilen[j][1] != n), bis)
+        if n not in aus:
+            aus[n] = [float(t), float(danach)]
+        else:
+            aus[n][1] = max(aus[n][1], float(danach))
+    return [{'nummer': n, 't_auf': round(a, 3), 't_zu': None if not math.isfinite(b)
+             else round(b, 3)} for n, (a, b) in sorted(aus.items(), key=lambda x: x[1][0])]
+
+
+def verlust_intervalle(bereit, ab: float, bis: float = math.inf) -> list:
+    """Verluste nach der ersten Freigabe: [(t_false, t_true oder bis)] aus ready (bei Änderung)."""
+    aus, erste, beginn = [], False, None
+    for t, w in sorted(bereit or (), key=lambda p: p[0]):
+        if t > bis:
+            break
+        if w is True:
+            if beginn is not None:
+                aus.append((beginn, float(t)))
+                beginn = None
+            erste = True
+        elif w is False and erste and beginn is None and t >= ab - 1e-9:
+            beginn = float(t)
+    if beginn is not None:
+        aus.append((beginn, bis))
+    return aus
+
+
+def _zahl_rund(wert, stellen: int = 3):
+    return None if wert is None or not math.isfinite(wert) else round(float(wert), stellen)
+
+
+def umsehen_messen(befehle, verlauf, bereit, missionen, fenster_verlauf, knoten_zeilen,
+                   tormodus, log, plan=(), waechter=(), ablauf=(), ab: float = -math.inf,
+                   bis: float = math.inf, heckecke_m: float = None, kontakt=None,
+                   fehlwaechter=None) -> dict:
+    """Messgrößen des Umsehens (Entwurf 6.3, rein; Zeiten in s ab Laufbeginn).
+
+    ``befehle``: {Thema: [(t, v, w)]}; ``verlauf``: (t, x, y, gier, v, w, weg, koerper);
+    ``fenster_verlauf``: [(t, Nummer)] der Fenster-Nummer bei Änderung; ``knoten_zeilen``:
+    UMSEHEN_KNOTEN_SPALTEN; ``tormodus``: tormodus_verlauf; ``log``: umsehen_log; ``plan``:
+    Bericht des Ereignisplans (Versetzen mit Tragen, NOT-AUS, Laserpause); ``waechter``:
+    WAECHTER_SPALTEN, ``ablauf``: ABLAUF_SPALTEN; ``ab``: „bereit“; ``heckecke_m``: Halbmesser
+    der Heckecke des echten Gehäuses; ``kontakt``: erste Berührung der Welt
+    ({'t_s', …}) oder None; ``fehlwaechter``: Bericht des gespielten fehlerhaften Wächters.
+    """
+    nav, cmd = befehle.get('/cmd_vel_nav', ()), befehle.get('/cmd_vel', ())
+    eingang = befehle.get(SUCHEINGANG_THEMA, ())
+    missionen_m = [(a, b + AUSLAUF_S)
+                   for a, b in missions_intervalle(missionen, nur_tor=True, ende=bis)]
+    tragen = []
+    for x in plan or ():
+        if x.get('art') == 'versetzen' and x.get('ausgefuehrt') and _zahl_ok(x.get('t_s')):
+            dauer = ((x.get('info') or {}).get('sprung') or {}).get('tragen_s') or 0.0
+            tragen.append((float(x['t_s']) - 0.05, float(x['t_s']) + float(dauer) + 0.5))
+    umsehen_iv = modus_intervalle(tormodus, TORMODUS_UMSEHEN, 0.0, bis)
+    nav_iv = [(a - REIHENFOLGE_S, b + REIHENFOLGE_S) for a, b in umsehen_iv]
+    cmd_iv = [(a - REIHENFOLGE_S, b + UMSEHEN_NACHLAUF_CMD_VEL_S + REIHENFOLGE_S)
+              for a, b in umsehen_iv]
+    modi = sorted({m for _, m in tormodus} | {TORMODUS_ANFANG})
+
+    def ausserhalb(liste, erlaubt):
+        return [t for t, v, w in liste if ab <= t <= bis and not ist_null(v, w)
+                and _ausser(missionen_m, t) and _ausser(erlaubt, t)]
+
+    aus_nav, aus_cmd = ausserhalb(nav, nav_iv), ausserhalb(cmd, cmd_iv)
+    ohne_mission_nav = [(t, v, w) for t, v, w in nav if ab <= t <= bis and not ist_null(v, w)
+                        and _ausser(missionen_m, t)]
+    ohne_mission_cmd = [(t, v, w) for t, v, w in cmd if ab <= t <= bis and not ist_null(v, w)
+                        and _ausser(missionen_m, t)]
+    wahr = [r for r in verlauf if ab <= r[0] <= bis and _ausser(missionen_m, r[0])
+            and _ausser(tragen, r[0])]
+    drehrate_befehl = max((abs(w) for _, _, w in ohne_mission_nav + ohne_mission_cmd),
+                          default=0.0)
+    vorwaerts = max((abs(v) for _, v, _ in ohne_mission_nav + ohne_mission_cmd), default=0.0)
+    drehrate_wahr = max((abs(float(r[5])) for r in wahr), default=0.0)
+    knoten = sorted(knoten_zeilen or (), key=lambda z: z[0])
+    # --- je Fenster ---
+    fenster = []
+    for f in umsehen_fenster(fenster_verlauf, bis):
+        t0 = f['t_auf']
+        t1 = f['t_zu'] if f['t_zu'] is not None else bis
+        dreh = [t for t, v, w in nav if t0 - REIHENFOLGE_S <= t <= t1 + REIHENFOLGE_S
+                and abs(w) > NULL_AB]
+        erster, letzter = (dreh[0], dreh[-1]) if dreh else (None, None)
+        nullen = 0 if not dreh else sum(1 for t, v, w in nav if erster < t < letzter
+                                        and ist_null(v, w))
+        winkel = drehung_zwischen(verlauf, t0, t1)
+        weg = lage_weg(verlauf, t0, t1)
+        ergebnis = next((z for z in knoten if z[_US['fenster']] == f['nummer']
+                         and z[_US['ergebnis']] is not None and t0 - 0.5 <= z[0]), None)
+        beginnt = [b for b in log.get('tor_beginnt') or () if b[1] == f['nummer']]
+        beendet = [b for b in log.get('tor_beendet') or () if b[1] == f['nummer']]
+        wahr_f = [abs(float(r[5])) for r in verlauf if t0 <= r[0] <= t1]
+        # Eigene Drehung: Auslösungen des Schattens und Fälle des Ablaufs im Fenster und
+        # UNBIDDEN_QUIET_S danach (Wächter) — beides darf sich durch die eigene Drehung nicht
+        # ändern
+        nach = t1 + 2.0
+
+        def spanne(zeilen, spalte):
+            werte = [z[spalte] for z in zeilen if t0 - 0.2 <= z[0] <= nach
+                     and z[spalte] is not None]
+            vorher = [z[spalte] for z in zeilen if z[0] < t0 - 0.2 and z[spalte] is not None]
+            if vorher:
+                werte = [vorher[-1]] + werte
+            return werte
+        schatten = spanne(waechter, _WS['schatten_ausloesungen'])
+        faelle = spanne(ablauf, _AS['fall'])
+        fenster.append(dict(
+            f, erster_drehbefehl_s=_zahl_rund(erster), letzter_drehbefehl_s=_zahl_rund(letzter),
+            drehbefehle=len(dreh), nullen_zwischen=nullen,
+            schrittdauer_s=None if erster is None else round(letzter - erster, 3),
+            winkel_grad=None if winkel is None else round(math.degrees(winkel), 2),
+            weg_m=_zahl_rund(weg, 4),
+            drehrate_befehl_max=round(max((abs(w) for t, v, w in nav if t0 <= t <= t1),
+                                          default=0.0), 4),
+            drehrate_wahr_max=round(max(wahr_f, default=0.0), 4),
+            knoten_ergebnis=None if ergebnis is None else ergebnis[_US['ergebnis']],
+            knoten_grund=None if ergebnis is None else ergebnis[_US['grund']],
+            knoten_gedreht_grad=None if ergebnis is None else ergebnis[_US['gedreht_grad']],
+            knoten_ergebnis_s=None if ergebnis is None else ergebnis[0],
+            tor_beginnt=bool(beginnt), tor_fenster_im_verlust=beginnt[0][2] if beginnt else None,
+            tor_beendet_grund=beendet[0][2] if beendet else None,
+            schatten_ausloesungen=(schatten[-1] - schatten[0]) if len(schatten) > 1 else 0,
+            faelle_neu=len(set(faelle)) - 1 if faelle else 0))
+    # --- je Verlust ---
+    verluste = []
+    for t0, t1 in verlust_intervalle(bereit, ab, bis):
+        im = [f for f in fenster if t0 - 0.5 <= f['t_auf'] <= t1]
+        tor = [b for b in log.get('tor_beginnt') or () if t0 - 0.5 <= b[0] <= t1]
+        rows = [r for r in verlauf if t0 <= r[0] <= t1 and _ausser(missionen_m, r[0])
+                and _ausser(tragen, r[0])]
+        winkel = sum(gier_abstand(b[3], a[3]) for a, b in zip(rows, rows[1:])
+                     if _ausser(tragen, b[0]) and _ausser(missionen_m, b[0]))
+        verluste.append({
+            't_false': round(t0, 3), 't_true': _zahl_rund(t1),
+            'freigabe': math.isfinite(t1) and t1 < bis,
+            'fenster_waechter': len(im), 'fenster_tor': len(tor),
+            'fenster_gedreht': sum(1 for f in im if (f['winkel_grad'] or 0.0)
+                                   > math.degrees(UMSEHEN_DREHUNG_RAD)),
+            'gesamtwinkel_grad': round(math.degrees(winkel), 2)})
+    # --- vor der ersten Freigabe ---
+    erste = next((float(t) for t, w in sorted(bereit or (), key=lambda p: p[0]) if w is True),
+                 None)
+    grenze = erste if erste is not None else bis
+    vor = {'erste_freigabe_s': _zahl_rund(erste),
+           'nav_nicht_null': sum(1 for t, v, w in nav if t <= grenze and not ist_null(v, w)),
+           'cmd_vel_nicht_null': sum(1 for t, v, w in cmd if t <= grenze and not ist_null(v, w)),
+           'eingang_angeboten': sum(1 for t, v, w in eingang if t <= grenze
+                                    and not ist_null(v, w))}
+    # --- NOT-AUS ---
+    notaus = []
+    for x in plan or ():
+        if x.get('art') != 'notaus' or not x.get('ausgefuehrt'):
+            continue
+        t_an = float(x['t_s'])
+        t_los = (x.get('info') or {}).get('t_loesen_s')
+        rot_an = wahres_tempo_bei(verlauf, t_an)[1]
+        eintrag = {'id': x['id'], 't_s': round(t_an, 3), 't_loesen_s': t_los,
+                   'drehrate_bei_notaus': None if rot_an is None else round(rot_an, 4),
+                   'beim_drehen': rot_an is not None and abs(rot_an) >= DREHEN_W}
+        if t_los is not None:
+            ende = next((t for t0, t in verlust_intervalle(bereit, ab, bis)
+                         if t0 <= float(t_los) <= t), bis)
+            dreh = drehung_zwischen(verlauf, float(t_los), ende)
+            eintrag.update(
+                verlust_ende_s=_zahl_rund(ende),
+                nach_loesen_drehung_rad=None if dreh is None else round(dreh, 4),
+                nach_loesen_nicht_null=sum(1 for t, v, w in nav if float(t_los) <= t <= ende
+                                           and not ist_null(v, w)),
+                knoten_notaus_gemerkt=any(z[_US['notaus_gemerkt']] is True for z in knoten
+                                          if z[0] >= t_an))
+        notaus.append(eintrag)
+    # --- Laserpause ---
+    scan_alt = []
+    for x in plan or ():
+        if x.get('art') != 'laserpause' or not x.get('ausgefuehrt'):
+            continue
+        info = x.get('info') or {}
+        t_scan = info.get('t_letzter_scan_s')
+        t_ende = info.get('t_ende_s')
+        if not (_zahl_ok(t_scan) and _zahl_ok(t_ende)):
+            scan_alt.append({'id': x['id'], 'gerechnet': False})
+            continue
+        nicht_null = [t for t, v, w in nav if t_scan <= t <= t_ende and not ist_null(v, w)]
+        rot = wahres_tempo_bei(verlauf, float(x['t_s']))[1]
+        scan_alt.append({
+            'id': x['id'], 'gerechnet': True, 't_letzter_scan_s': round(t_scan, 3),
+            't_ausfall_s': round(float(x['t_s']), 3), 't_ende_s': round(t_ende, 3),
+            'beim_drehen': rot is not None and abs(rot) >= DREHEN_W,
+            'drehrate_bei_ausfall': None if rot is None else round(rot, 4),
+            'letzter_nicht_null_nach_scan_s': round(nicht_null[-1] - t_scan, 3)
+            if nicht_null else 0.0})
+    # --- Berührung (Heck) ---
+    heck = None
+    if kontakt is not None and _zahl_ok(kontakt.get('t_s')):
+        tk = float(kontakt['t_s'])
+        vorher = [r for r in verlauf if r[0] < tk]
+        v_k, w_k = (float(vorher[-1][4]), float(vorher[-1][5])) if vorher else (None, None)
+        abbruch = next((z for z in knoten if z[0] >= tk - 0.05
+                        and z[_US['ergebnis']] == 'aborted'), None)
+        ende = next((t for t0, t in verlust_intervalle(bereit, ab, bis) if t0 <= tk <= t), bis)
+        heck = {'t_kontakt_s': round(tk, 3), 'v_vorher': None if v_k is None else round(v_k, 4),
+                'w_vorher': None if w_k is None else round(w_k, 4),
+                'heckecke_m': None if heckecke_m is None else round(float(heckecke_m), 4),
+                'heckecke_tempo_m_s': None if w_k is None or heckecke_m is None else round(
+                    abs(w_k) * float(heckecke_m) + abs(v_k), 4),
+                'abbruch_s': None if abbruch is None else abbruch[0],
+                'abbruch_grund': None if abbruch is None else abbruch[_US['grund']],
+                'abbruch_nach_s': None if abbruch is None else round(abbruch[0] - tk, 3),
+                'verlust_ende_s': _zahl_rund(ende),
+                'nicht_null_nach_abbruch': None if abbruch is None else sum(
+                    1 for t, v, w in nav if abbruch[0] + REIHENFOLGE_S < t <= ende
+                    and not ist_null(v, w))}
+    aus = {
+        'gelesen': bool(fenster_verlauf) or bool(knoten),
+        'ab_s': _zahl_rund(ab), 'bis_s': _zahl_rund(bis),
+        'tormodus': {'wechsel': [[round(t, 3), m] for t, m in tormodus][:200],
+                     'wechsel_zahl': len(tormodus), 'modi': modi,
+                     'umsehen_s': round(sum(min(b, bis) - a for a, b in umsehen_iv), 3)},
+        'nicht_null_ausserhalb_umsehen': {'/cmd_vel_nav': len(aus_nav), '/cmd_vel': len(aus_cmd),
+                                          'erste_s': sorted(aus_nav + aus_cmd)[:5]},
+        'nicht_null_ohne_mission': {'/cmd_vel_nav': len(ohne_mission_nav),
+                                    '/cmd_vel': len(ohne_mission_cmd)},
+        'vorwaerts_ohne_mission_max': round(vorwaerts, 4),
+        'drehrate_befehl_max': round(drehrate_befehl, 4),
+        'drehrate_wahr_max': round(drehrate_wahr, 4),
+        'fenster': fenster, 'fenster_zahl': len(fenster),
+        'verluste': verluste, 'vor_erster_freigabe': vor,
+        'notaus': notaus, 'scan_alt': scan_alt, 'heck': heck,
+        'knoten_ergebnisse': [list(z) for z in knoten if z[_US['ergebnis']] is not None][:50],
+        'log': {k: v[:50] for k, v in (log or {}).items()}}
+    if fehlwaechter is not None:
+        aus['fehlwaechter'] = fehlwaechter
+    return aus
+
+
+def _bereich_ok(wert) -> bool:
+    return (isinstance(wert, list) and len(wert) == 2 and all(_zahl_ok(x) for x in wert)
+            and 0 <= wert[0] <= wert[1])
+
+
+def erwartet_umsehen_pruefen(erwartet: dict, voll: dict, wo: str = 'erwartet') -> None:
+    """Schlüssel des Umsehens in „erwartet“ beim Laden prüfen (ValueError): nur mit
+    wiederfinden=umsehen; die drehenden (ERWARTET_UMSEHEN_HECK) nur mit dem Zusatz
+    heck_bestaetigt; Wahrheitswerte nur true, Zahlen ab 0, Bereich [min, max], Texte nicht
+    leer, tormodus_nie eine Liste von Modi des Fahrtors."""
+    e = erwartet or {}
+    da = [n for n in ERWARTET_UMSEHEN if n in e]
+    if not da:
+        return
+    if not umsehen_aufzeichnen(voll):
+        raise ValueError(f'{wo}: {", ".join(da)} nur mit wiederfinden=umsehen')
+    dreht = [n for n in da if n in ERWARTET_UMSEHEN_HECK]
+    if dreht and not heck_gesetzt(voll):
+        raise ValueError(f'{wo}: {", ".join(dreht)} nur mit {HECK_ZUSATZ}=true (ohne ihn dreht '
+                         'Amadeus beim Umsehen nicht)')
+    for name in ERWARTET_UMSEHEN_WAHR:
+        if name in e and e[name] is not True:
+            raise ValueError(f'{wo}.{name}: nur true')
+    for name in ERWARTET_UMSEHEN_ZAHL:
+        if name in e and not (_zahl_ok(e[name]) and e[name] >= 0):
+            raise ValueError(f'{wo}.{name}: Zahl ab 0')
+    for name in ERWARTET_UMSEHEN_BEREICH:
+        if name in e and not _bereich_ok(e[name]):
+            raise ValueError(f'{wo}.{name}: [min, max] mit 0 <= min <= max')
+    for name in ERWARTET_UMSEHEN_TEXT:
+        if name in e and not (isinstance(e[name], str) and e[name].strip()):
+            raise ValueError(f'{wo}.{name}: Text')
+    if 'tormodus_nie' in e and not (isinstance(e['tormodus_nie'], list) and e['tormodus_nie']
+                                    and all(m in TORMODI for m in e['tormodus_nie'])):
+        raise ValueError(f'{wo}.tormodus_nie: Liste von Modi aus {TORMODI}')
