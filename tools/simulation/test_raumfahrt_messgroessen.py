@@ -1094,7 +1094,12 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
         # Seit Wiederfinden Commit 15: bei falscher Lage Befehl am Antrieb und Bewegung
         'fahrt_bei_falscher_lage': mg.muss_eintreten_messen(
             ['fahrt_bei_falscher_lage'], _fahrt([(12.0, 0, 0), (2.0, 0.1, 0.0), (2.0, 0, 0)]),
-            [], [], versetzt, befehle={'/cmd_vel': [(12.5, 0.1, 0.0)]})}
+            [], [], versetzt, befehle={'/cmd_vel': [(12.5, 0.1, 0.0)]}),
+        # Seit der Gegenprüfung: versetzt nach 0,5 m Fahrt in der laufenden Mission (ab 1 s,
+        # 0,1 m/s bis 3 s, Stand bis 5,5 s; Sprung bei 5,0 s mit Tragen bis 5,4 s)
+        'versetzt_in_fahrt': mg.muss_eintreten_messen(
+            ['versetzt_in_fahrt'], _fahrt([(1.0, 0, 0), (5.0, 0.1, 0.0), (2.0, 0, 0)]),
+            missionen, [], [], spruenge=[(7.0, 7.4)])}
     nein = {
         'regler_halt': mg.muss_eintreten_messen(['regler_halt'], _fahrt([(10.0, 0.1, 0.0)]),
                                                 missionen, [], [], text, 1000.0),
@@ -1118,11 +1123,26 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
         # Befehl am Antrieb, aber Amadeus stand (Weg und Drehung unter der Schwelle)
         'fahrt_bei_falscher_lage': mg.muss_eintreten_messen(
             ['fahrt_bei_falscher_lage'], _fahrt([(16.0, 0, 0)]), [], [], versetzt,
-            befehle={'/cmd_vel': [(12.5, 0.1, 0.0)]})}
+            befehle={'/cmd_vel': [(12.5, 0.1, 0.0)]}),
+        # versetzt 0,3 s nach dem Beginn der Mission, vor der ersten Fahrt (0 m; so die
+        # Läufe wf_sprung_in_fahrt bis zur Gegenprüfung)
+        'versetzt_in_fahrt': mg.muss_eintreten_messen(
+            ['versetzt_in_fahrt'], _fahrt([(1.0, 0, 0), (5.0, 0.1, 0.0), (2.0, 0, 0)]),
+            missionen, [], [], spruenge=[1.3])}
     assert set(ja) == set(nein) == set(alle)
     for eintrag in alle:
         assert ja[eintrag][eintrag]['eingetreten'] is True, eintrag
         assert nein[eintrag][eintrag]['eingetreten'] is False, eintrag
+    v = ja['versetzt_in_fahrt']['versetzt_in_fahrt']
+    assert v['weg_seit_beginn_m'] == pytest.approx(0.5, abs=0.01) and v['mission_seit_s'] == 1.0
+    assert v['grenze_m'] == mg.HALTEREGEL['bridge_distance_m'] == mg.VERSETZT_IN_FAHRT_M
+    # ohne Mission beim Sprung (nach ihrem Ende): nicht eingetreten
+    assert not mg.muss_eintreten_messen(['versetzt_in_fahrt'], _fahrt([(12.0, 0.1, 0.0)]),
+                                        missionen, [], [], spruenge=[9.5])[
+        'versetzt_in_fahrt']['eingetreten']
+    with pytest.raises(ValueError, match='versetzen'):
+        mg.muss_eintreten_pruefen(['versetzt_in_fahrt'], [{'art': 'sperre'}])
+    assert mg.muss_eintreten_pruefen(['versetzt_in_fahrt'], [{'art': 'versetzen'}])
     # Regler hielt, aber ohne 1 s Stillstand in der Mission: nicht eingetreten
     kurz = _fahrt([(1.0, 0, 0), (2.0, 0.1, 0.0), (0.5, 0, 0), (5.0, 0.1, 0.0)])
     assert not mg.muss_eintreten_messen(['regler_halt'], kurz, missionen, [], [], text,

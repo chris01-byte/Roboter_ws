@@ -2313,6 +2313,31 @@ zusätzlich. Ein Versetzen im Stand mit Urteil „occluded“ (G1 `versetzt_stan
 erst nach der Frist seit der letzten Bestätigung, also bis zu einem Probentakt (0,5 s)
 später als 2,0 s nach dem Versetzen; das Kriterium misst ab dem Versetzen, wie der Entwurf.
 
+### Neue feste Liste nach der Gegenprüfung (`g1/g2_wf_pruefen_nach.json`)
+
+Eigene Manifeste (Welt wie die Liste davor), nach der Gegenprüfung und vor dem ersten Lauf
+dieser Liste festgelegt; die Liste in `g1/g2_wf_pruefen.json` bleibt unverändert. Je
+Szenario genau ein Lauf.
+
+| Art | G1 | G2 | Aufbau | erwartet |
+|---|---|---|---|---|
+| `wf_sprung_in_fahrt` mitten in der Fahrt (`sprung_halt`) | 5 | 5 | Fahrt wie `g1_zimmer_durchgang` bzw. `g2_west_ost`; nach 0,3 m Fahrt Sperre in der ersten Türöffnung (wie `wf_sperre`), Amadeus hält und wartet; 3,0 s nach dem Erscheinen der Sperre im Stand versetzt (0,5 m längs plus/minus, quer plus/minus, 0,5 m längs minus mit 20° und Kreisel), die Sperre 0,4 s danach weg, beim nächsten Neuplanen fährt er bei falscher Lage weiter | `muss_eintreten` `versetzt_in_fahrt` (neu: mindestens 0,30 m Fahrt in der Mission vor dem Sprung, die Brücke); S Befehle nach dem Fallen, Annahme, Kontakt; F `ready_false_binnen_s`, Ende „Standort verloren“ oder „Neues im Blick“ |
+| `wf_versetzt_stand` mit Gierfehler (`gier`) | 5 × 20°, 12°, 8° | ebenso | 3 s nach dem Ende einer Fahrt im Stand nur gedreht, ohne Kreisel (`kreisel_sieht_drehung` false, Zusatz); 20° links und rechts nach zwei Fahrten und einmal nach einer dritten; zweiter Auftrag 10 s danach | 20°: S wie oben, F `ready_false_binnen_s`, zweiter Auftrag abgelehnt „Raumfahrt gesperrt: Standort …“; 12° (Grenze der falschen Lage und Winkeltoleranz der Prüfung): nur S, gezählt; 8° (wie `wf_schwelle` „gross“): F `freigabe_nie_durch_lagepruefung`, `text_nie` |
+| Vergleich mit aus (`wf_aus_*_gier_2`) | 1 | 1 | wie `gier_2` ohne Schalter | bekannte Grenze `nie_falsch_bestaetigt`, `muss_eintreten` Auftrag bei falscher Lage |
+| `wf_fahrt_bei_falscher_lage` | – | 1 (`fahrt_falsch_5`) | wie `fahrt_falsch_1`, 0,5 m quer plus (aus dem Messlauf `mess_g2b`: „refuted“), Auftrag 0,0 s nach der ersten `refuted` | wie die Liste |
+
+Warum: In der Liste versetzte `wf_sprung_in_fahrt` in 7 von 8 gültigen Läufen 0,31 bis
+0,34 s nach der Annahme bei 0,000 m Weg; Halten aus der Fahrt war nie geprüft. Die 20° der
+Liste sah der Kreisel, ein Gierfehler entstand nie (größter Gierfehler AMCL gegen wahr bis
+0,026 rad); Entwurf 6.3 nennt 20° „ohne Kreiseldrehung“. G2 hatte in der Fahrt bei falscher
+Lage nur 4 Läufe. Gewählt ohne Urteil des Produkts: Zellen nach fester Regel, vorab ohne
+ROS geprüft, dass das Gehäuse an jedem Ziel frei ist (Haltelage der Sperre aus den Läufen
+`wf_pruefen_g1/g2_sperre` ±5 cm, Fahrziele für die Drehung); Ausnahme `fahrt_falsch_5`,
+dessen Zelle aus dem Messlauf `mess_g2b` stammt (genannt). Ob Amadeus nach dem Wegnehmen
+der Sperre vor dem Fallen von ready wieder fährt, hängt am Takt des Neuplanens (alle 3,0 s
+in den Läufen der Liste); gezählt wird es als `geprueft`/`in_bewegung`/`laengs` von
+`kein_fahrbefehl_bei_verlust`, nicht als Vorbedingung.
+
 ### Nachbesserung nach den Probeläufen (Commit 15, dritter Teil)
 
 Je Szenarioart ein Probelauf (Notizordner, nicht im Repository) zeigte drei Fehler der

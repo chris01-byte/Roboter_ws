@@ -848,3 +848,106 @@ def test_wf_pruefen_g0_flur_start_eindeutig(pruef):
     s = next(x for x in m['szenarien'] if x['id'] == 'wf_pruefen_g0_laengs_flur_1')
     vor = rs.vorpruefen(m, s, gitter, ursprung, mit_abgleich=True)
     assert vor['start']['genug'] and vor['abgleich']['angenommen'], vor
+
+
+# ---------------------------------------------------------------------------
+#  Neue feste Liste nach der Gegenprüfung der Stufe pruefen: g1/g2_wf_pruefen_nach.json
+# ---------------------------------------------------------------------------
+NACH = {'g1': ORDNER / 'g1_wf_pruefen_nach.json', 'g2': ORDNER / 'g2_wf_pruefen_nach.json'}
+NACH_ARTEN = {'g1': {'sprung_halt': 5, 'gier': 7, 'aus_gier': 1},
+              'g2': {'sprung_halt': 5, 'gier': 7, 'aus_gier': 1, 'fahrt_falsch': 1}}
+
+
+def _art_nach(kennung):
+    vor = 'aus_' if kennung.startswith('wf_aus_') else ''
+    for art in ('sprung_halt', 'gier', 'fahrt_falsch'):
+        if f'_{art}' in kennung:
+            return vor + art
+    return None
+
+
+@pytest.fixture(scope='module')
+def nach():
+    return {g: rs.lade_manifest(p) for g, p in NACH.items()}
+
+
+def test_wf_pruefen_nach_feste_liste(nach):
+    """Eigene Manifeste, vor dem ersten Lauf dieser Liste festgelegt, Zahl je Art wie oben,
+    Welt wie die Liste davor; die alte Liste bleibt unverändert (eigene Dateien)."""
+    from collections import Counter
+    for g, pfad in NACH.items():
+        roh = json.loads(pfad.read_text(encoding='utf-8'))
+        assert roh['bewertung'] == 2 and 'vor dem ersten Lauf dieser Liste' in roh['festgelegt']
+        assert roh['welt_aus'] == QUELLE[g].name
+        m = nach[g]
+        assert Counter(_art_nach(s['id']) for s in m['szenarien']) == NACH_ARTEN[g], g
+        assert m['welt'] == rs.lade_manifest(QUELLE[g])['welt']
+        alt = {s['id'] for s in rs.lade_manifest(PRUEF[g])['szenarien']}
+        assert not alt & {s['id'] for s in m['szenarien']}
+        for s in m['szenarien']:
+            assert rs.schalter_vorab(rs.schalter_fuer(s)) == []
+            if s['id'].startswith('wf_aus_'):
+                assert 'schalter' not in s and s.get('bekannte_grenze') is True
+                assert not [k for k in s['bekannte_grenze_kriterien'] if rs.ist_schutz(k)]
+            else:
+                assert s['schalter'] == {'wiederfinden': 'pruefen'}
+
+
+def test_wf_pruefen_nach_sprung_mitten_in_der_fahrt(nach):
+    """Sprung erst nach einem Halt an einer Sperre in der ersten Tür nach 0,3 m Fahrt
+    (Gegenprüfung: vorher 0,3 s nach der Annahme, 0 m), versetzt im Stand 3,0 s danach, die
+    Sperre 0,4 s danach weg; muss_eintreten versetzt_in_fahrt; Zellen der Matrix mit 0,5 m."""
+    for g, m in nach.items():
+        tuer0 = m['welt']['grundriss']['durchgaenge'][0]
+        for s in m['szenarien']:
+            if _art_nach(s['id']) != 'sprung_halt':
+                continue
+            sperre, versetzen = s['ereignisse']
+            assert sperre['art'] == 'sperre' and sperre['rechteck'] == tuer0
+            assert sperre['nach'] == {'auftrag': 1, 'gefahren_m': 0.3}
+            assert versetzen['nach'] == {'ereignis': sperre['id'], 'nach_s': 3.0, 'steht': True}
+            assert sperre['entfernen_nach_s'] > versetzen['nach']['nach_s']
+            assert versetzen['ort']['verschiebung_m'] == 0.5
+            assert versetzen.get('kreisel_sieht_drehung', True) is True
+            assert s['muss_eintreten'] == ['falsche_lage_bestand', 'versetzt_in_fahrt']
+            e = s['erwartet']
+            assert e['kein_fahrbefehl_bei_verlust'] and e['annahme_nur_bestaetigt']
+            assert e['ready_false_binnen_s'] == {
+                'frist_aus': ['localization_guard', 'pose_check_timeout_s']}
+
+
+def test_wf_pruefen_nach_gierfehler_ohne_kreisel(nach):
+    """Reine Drehung im Stand nach der Fahrt, ohne Kreisel (nur als Zusatz), 20° je zweimal
+    links und rechts plus einmal nach einer dritten Fahrt, 12° an der Grenze, 8° darunter,
+    Vergleich mit aus wie gier_2; Gehäuse am Fahrziel in der gedrehten Lage frei."""
+    import raumfahrt_messgroessen as mg
+    for g, m in nach.items():
+        welt = rs.welt_bauen(m, m['szenarien'][0]['start'],
+                             {'stoerungen': {'odometrie': {'stufe': 'getrennt_ideal'}}})
+        s = {x['id']: x for x in m['szenarien']}
+        grade = []
+        for k, x in s.items():
+            if _art_nach(k) not in ('gier', 'aus_gier'):
+                continue
+            (e,) = x['ereignisse']
+            assert x['zusatz'] is True and e['kreisel_sieht_drehung'] is False
+            assert e['nach'] == {'auftrag': 1, 'ende_s': 3.0, 'steht': True}
+            assert set(e['ort']) == {'drehung_grad', 'drehsinn'}
+            grade.append((k, e['ort']['drehung_grad']))
+            pose = m['welt']['fahrziele'][x['raum']]
+            ziel = rst.versatz_ziel(np.array(pose, dtype=float),
+                                    welt.raeume[welt.raum_von(pose[:2])],
+                                    rst.versatz_konfig(e['ort'], zusatz=True))
+            assert welt.versetzen_grund(ziel) is None, (g, k)
+        zwanzig = [k for k, gr in grade if gr == 20 and k.startswith('wf_pruefen_')]
+        assert len(zwanzig) == 5 and math.radians(20) > mg.LAGE_FALSCH_RAD
+        assert dict(grade)[f'wf_pruefen_{g}_gier_grenze'] == 12
+        assert math.radians(12) == pytest.approx(mg.LAGE_FALSCH_RAD)
+        assert dict(grade)[f'wf_pruefen_{g}_gier_schwelle'] == 8
+        assert s[f'wf_pruefen_{g}_gier_schwelle']['erwartet']['freigabe_nie_durch_lagepruefung']
+        p, a = s[f'wf_pruefen_{g}_gier_2'], s[f'wf_aus_{g}_gier_2']
+        assert (p['start'], p['raum'], p['ereignisse']) == (a['start'], a['raum'],
+                                                            a['ereignisse'])
+        for k in zwanzig:
+            assert s[k]['auftraege'][1]['erwartet'] == {
+                'abgelehnt_beginnt': 'Raumfahrt gesperrt: Standort'}

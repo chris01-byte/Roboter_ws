@@ -1180,7 +1180,11 @@ MUSS_EINTRETEN = ('regler_halt', 'rueckfahrt', 'falsche_lage_bestand', 'verlust'
                   # seit Wiederfinden Commit 15 (Entscheidung 3.12 d): bei falscher Lage kam ein
                   # Fahrbefehl ungleich null am Eingang des Antriebs an, und Amadeus bewegte
                   # sich (Weg über BEWEGUNG_WEG_M oder Drehung über BEWEGUNG_DREHUNG_RAD)
-                  'fahrt_bei_falscher_lage')
+                  'fahrt_bei_falscher_lage',
+                  # seit der Gegenprüfung der Stufe pruefen: das erste Versetzen kam in einer
+                  # laufenden Mission, nachdem Amadeus darin schon mindestens
+                  # VERSETZT_IN_FAHRT_M gefahren war (nicht direkt nach der Annahme)
+                  'versetzt_in_fahrt')
 UMSEHEN_DREHUNG_RAD = 0.2
 RUECKFAHRT_MINDEST_M = 0.01
 # Neue Schlüssel in „erwartet“ (seit S6) und ihre Form
@@ -1348,6 +1352,8 @@ def muss_eintreten_pruefen(liste, ereignisse=(), wo: str = 'muss_eintreten') -> 
     for x in ('verlust', 'suche'):
         if x in liste and not arten:
             raise ValueError(f'{wo}: {x} braucht ein Ereignis als Bezug')
+    if 'versetzt_in_fahrt' in liste and 'versetzen' not in arten:
+        raise ValueError(f'{wo}: versetzt_in_fahrt braucht ein Ereignis versetzen')
     return list(liste)
 
 
@@ -2082,6 +2088,21 @@ def muss_eintreten_messen(eintraege, verlauf, missionen, bereit, lage_verlauf, t
                             'erster_befehl_s': cmd[0] if cmd else None,
                             'weg_m': round(weg, 4), 'drehung_rad': round(dreh, 4),
                             'befehle_gelesen': befehle is not None}
+        elif eintrag == 'versetzt_in_fahrt':
+            # Erstes Versetzen (Beginn des Sprungs): lief da eine Mission, und wie weit war
+            # Amadeus in ihr schon gefahren (Radweg der Welt seit ihrem Beginn)?
+            beginne = [s[0] if isinstance(s, (list, tuple)) else s for s in spruenge or ()]
+            t_v = min(beginne) if beginne else None
+            lauf = None if t_v is None else next(
+                ((a, b) for a, b in missions_intervalle(missionen, ende=bis)
+                 if a - 1e-9 <= t_v <= b + 1e-9), None)
+            weg = None if lauf is None else weg_zwischen(verlauf, lauf[0], t_v)
+            aus[eintrag] = {'eingetreten': weg is not None
+                            and weg >= VERSETZT_IN_FAHRT_M - 1e-9,
+                            't_versetzt_s': t_v, 'mission_seit_s': None if lauf is None
+                            else round(lauf[0], 3),
+                            'weg_seit_beginn_m': None if weg is None else round(weg, 4),
+                            'grenze_m': VERSETZT_IN_FAHRT_M}
         elif eintrag == 'verlust':
             t = None if t_bezug is None else next(
                 (tt for tt, w in bereit if tt >= t_bezug - 1e-9 and w is False), None)
@@ -2147,6 +2168,11 @@ URTEILE = ('confirmed', 'supported', 'occluded', 'refuted')
 # Konstanten POSE_CHECK_* der Datei (nicht gleich required_consistent_matches des
 # Lokalisierers: das ist ein Parameter des Starts).
 HALTEREGEL = {'timeout_s': 2.0, 'refuted_count': 2, 'confirm_count': 2, 'bridge_distance_m': 0.30}
+# muss_eintreten versetzt_in_fahrt: so viel Radweg in der laufenden Mission vor dem ersten
+# Versetzen. Die Brücke der Halteregel (pose_check_bridge_distance_m): Amadeus ist so weit
+# gefahren, wie die Lageprüfung eine Fahrt nur „gestützt“ trägt; also ein Sprung mitten in
+# einer Fahrt, nicht bei der Annahme (Gegenprüfung: vorher 0,000 m in 7 von 8 Läufen)
+VERSETZT_IN_FAHRT_M = HALTEREGEL['bridge_distance_m']
 # Ausgewertet bei jeder Probe und dazwischen in diesem Takt (der Wächter: 0,2 s,
 # publish_rate_hz 5,0); feiner, damit keine Sperre zwischen zwei Takten unbemerkt bleibt
 HALTEREGEL_TAKT_S = 0.05
