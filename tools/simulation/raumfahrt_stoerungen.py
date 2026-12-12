@@ -1141,11 +1141,23 @@ def bereit_vor_erstem_auftrag(ereignisse, auftraege, wo: str = 'ereignisse') -> 
     Ereignis ist vor ihrem Ende fällig und wird in ihr ausgeführt (ein Versetzen im
     Stand). Wer ein Ereignis in der Fahrt will, nimmt einen Auslöser des Auftrags
     (``gefahren_m``, ``in_tuer``, ``bewegung``).
+
+    Seit Wiederfinden Commit 15 (dritter Teil) auch ``warte_auf`` 'urteil' mit einem Urteil
+    außer 'confirmed' und ``frist_s`` mindestens so lang wie das größte ``bereit_s``: Im
+    Stand ohne Störung kommt ein solches Urteil erst nach dem Ereignis (es ist seine
+    Folge), das Ereignis ist vor dem Ende der Frist fällig und fällt in ihren Takt; gesendet
+    wird erst nach dem Urteil.
     """
     zeiten = [e['nach']['bereit_s'] for e in ereignisse or () if 'bereit_s' in e['nach']]
     if not zeiten:
         return
     erster = auftraege[0]
+    if erster['warte_auf'] == 'urteil':
+        if erster.get('urteil') != 'confirmed' and erster['frist_s'] >= max(zeiten) - 1e-9:
+            return
+        raise ValueError(f'{wo}: Auslöser bereit_s (bis {max(zeiten):g} s) mit warte_auf urteil '
+                         'nur für ein Urteil außer confirmed und mit frist_s ab '
+                         f'{max(zeiten):g} s (sonst fiele das Senden vor das Ereignis)')
     if erster['warte_auf'] == 'nichts' or erster['pause_s'] < max(zeiten) - 1e-9:
         raise ValueError(f'{wo}: Auslöser bereit_s (bis {max(zeiten):g} s) nur, wenn der erste '
                          'Auftrag mit warte_auf zeit oder bereit und pause_s ab '

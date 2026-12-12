@@ -793,6 +793,21 @@ ABZUG_AUSNAHMEN = {
                                 'zweite Sicherheitsabweichung, ihr Parameter wird nicht '
                                 'verglichen',
 }
+# Seit Wiederfinden Commit 15 (Probeläufe wf_aus_*): Parameter, die das Produkt nach dem
+# Abzug der Referenz (Stand bcab73b) neu deklariert, je mit dem Wert, den es ohne Schalter
+# hat. Sie schalten die Stufen pruefen und suchen ein (localization_guard e3db755, 51ef49b,
+# 692e9c9; mission_manager cc83ce2), und SCHALTER_NACHWEIS setzt sie erst ab pruefen. Nur
+# wenn ein solcher Parameter in der Referenz fehlt und genau diesen Wert hat, ist er kein
+# Unterschied (Ergebnis produkt_abzug.neu_auf_vorgabe); jeder andere Wert, jeder andere
+# neue Parameter und jeder andere Unterschied bleibt einer. Ohne diese Liste schlug
+# produkt_wie_abzug in jedem Lauf mit allen Schaltern auf Vorgabe fehl, obwohl „aus“
+# nichts einschaltet.
+ABZUG_NEU_AUF_VORGABE = {
+    '/localization_guard.auto_relocalization': False,
+    '/localization_guard.continuous_pose_check': False,
+    '/localization_guard.unbidden_motion_watch': False,
+    '/mission_manager.report_localization_state': False,
+}
 
 
 def parameter_wert(p):
@@ -901,6 +916,25 @@ def abzug_bauen(knoten, parameter: dict, themen: dict, baeume: dict, ersetzen=()
     return {'format': ABZUG_FORMAT, 'ausnahmen': dict(ABZUG_AUSNAHMEN), 'weggelassen': weg,
             'knoten': namen, 'parameter': parameter_aus, 'themen': themen_aus,
             'baeume': baeume_aus}
+
+
+def abzug_neu_auf_vorgabe(neu: dict, referenz: dict, tabelle=None) -> list:
+    """Neue Parameter auf dem Wert ohne Schalter (ABZUG_NEU_AUF_VORGABE) -> ['Knoten.Parameter'].
+
+    Nur Einträge der Tabelle, die in ``referenz`` fehlen und in ``neu`` genau den Wert der
+    Tabelle haben. Die Liste geht an abzug_vergleichen als ``ohne_parameter``.
+    """
+    tabelle = ABZUG_NEU_AUF_VORGABE if tabelle is None else tabelle
+    p_neu, p_ref = neu.get('parameter') or {}, referenz.get('parameter') or {}
+    aus = []
+    for voll, wert in sorted(tabelle.items()):
+        knoten, _, name = voll.rpartition('.')
+        a, b = p_neu.get(knoten), p_ref.get(knoten)
+        if not (isinstance(a, dict) and isinstance(b, dict)) or name in b or name not in a:
+            continue
+        if _text(a[name]) == _text(wert):
+            aus.append(voll)
+    return aus
 
 
 def abzug_vergleichen(neu: dict, referenz: dict, ohne_parameter=()) -> list:

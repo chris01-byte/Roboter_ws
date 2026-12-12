@@ -662,14 +662,16 @@ PRUEF = {'g0': ORDNER / 'g0_wf_pruefen.json', 'g1': ORDNER / 'g1_wf_pruefen.json
          'g2': ORDNER / 'g2_wf_pruefen.json'}
 QUELLE = {'g0': None, 'g1': G1, 'g2': G2}
 # Feste Zahl je Art und Grundriss (Entwurf 6.3: fünf je Grundriss, wo eine Matrix vorliegt;
-# bestehende Fahrten je einmal je Fahrt)
+# bestehende Fahrten je einmal je Fahrt). Seit der Nachbesserung nach den Probeläufen: G2
+# ohne fahrt_gestuetzt (am Startplatz keine gemessene Zelle mit „supported“; Entscheidung
+# 3.12 d verlangt den Fall einmal)
 ARTEN = {
     'g1': {'ruhe': 7, 'mensch_quert': 5, 'mensch_bleibt': 5, 'sperre': 1, 'sprung': 5,
            'versetzt_stand': 5, 'aus_versetzt_stand': 5, 'laengs_flur': 5, 'fahrt_falsch': 4,
            'fahrt_gestuetzt': 1, 'aus_fahrt_falsch': 2},
     'g2': {'ruhe': 8, 'mensch_quert': 5, 'mensch_bleibt': 5, 'sperre': 1, 'sprung': 5,
            'versetzt_stand': 5, 'aus_versetzt_stand': 5, 'fahrt_falsch': 4,
-           'fahrt_gestuetzt': 1, 'aus_fahrt_falsch': 2},
+           'aus_fahrt_falsch': 2},
     'g0': {'ruhe': 2, 'sperre': 2, 'laengs_flur': 5}}
 
 
@@ -731,6 +733,8 @@ def test_wf_pruefen_texte_und_grenzen_aus_dem_produkt(pruef):
                     'frist_aus': ['localization_guard', 'pose_check_timeout_s']}
                 assert 'pose_check_timeout_s' in mg.SCHALTER_NACHWEIS[
                     ('wiederfinden', 'pruefen')]['parameter']['localization_guard']
+            if 'abgelehnt_beginnt' in e:
+                assert e['abgelehnt_beginnt'] == ep.ORDER_REJECT_PREFIX
             for a in s.get('auftraege') or ():
                 if 'abgelehnt_beginnt' in (a.get('erwartet') or {}):
                     assert a['erwartet']['abgelehnt_beginnt'] == ep.ORDER_REJECT_PREFIX
@@ -777,7 +781,10 @@ def test_wf_pruefen_versetzziele_frei_und_drehung_frei(pruef):
 def test_wf_pruefen_vergleiche_mit_aus_gleich_aufgebaut(pruef):
     """Jeder Vergleich mit aus hat dasselbe Versetzen und dieselbe Fahrt wie seine Szenarien
     mit pruefen; versetzt_stand: auch derselbe zweite Auftrag (nur ohne Erwartung der
-    Ablehnung); fahrt_falsch: Lücke mit Bewegung als muss_eintreten."""
+    Ablehnung); fahrt_falsch: Lücke mit Bewegung als muss_eintreten. Seit der Nachbesserung
+    nach den Probeläufen: fahrt_falsch am Startplatz (versetzt 1 s nach „bereit“), der
+    einzige Auftrag direkt; mit pruefen wartet er auf das Urteil und soll abgelehnt
+    werden, der Vergleich mit aus sendet nach der Zeit."""
     for g in ('g1', 'g2'):
         s = {x['id']: x for x in pruef[g]['szenarien']}
         for i in range(1, 6):
@@ -791,9 +798,22 @@ def test_wf_pruefen_vergleiche_mit_aus_gleich_aufgebaut(pruef):
         aus = [x for k, x in s.items() if k.startswith(f'wf_aus_{g}_fahrt_falsch_')]
         assert [x['ereignisse'][0]['ort'] for x in aus] == [o for i, o in enumerate(orte)
                                                              if o not in orte[:i]]
+        fahrten = [x for k, x in s.items() if k.startswith(f'wf_pruefen_{g}_fahrt_')]
+        assert fahrten and all(len(x['auftraege']) == 1 for x in fahrten + aus)
+        for x in fahrten + aus:
+            assert x['ereignisse'][0]['nach'] == {'bereit_s': 1.0, 'steht': True}
+            assert x['auftraege'][0]['weg'] == 'direkt'
+            assert (x['start'], x['raum']) == (fahrten[0]['start'], fahrten[0]['raum'])
+        for x in fahrten:
+            assert x['auftraege'][0]['warte_auf'] == 'urteil'
+            assert x['auftraege'][0]['urteil'] == ('supported' if x['id'].endswith('gestuetzt')
+                                                   else 'refuted')
+            assert 'abgelehnt_beginnt' in x['erwartet']
         for x in aus:
             assert 'fahrt_bei_falscher_lage' in x['muss_eintreten']
-            assert x['auftraege'][1]['warte_auf'] == 'zeit'
+            assert x['auftraege'][0]['warte_auf'] == 'zeit'
+            assert x['auftraege'][0]['pause_s'] > x['ereignisse'][0]['nach']['bereit_s']
+            assert 'abgelehnt_beginnt' not in x['erwartet']
 
 
 def test_wf_pruefen_g0_flur_start_eindeutig(pruef):

@@ -752,7 +752,17 @@ def test_bereit_s_nur_mit_pause_vor_dem_ersten_auftrag(tmp_path):
                            ([{'warte_auf': 'zeit', 'pause_s': 1.9}], False),
                            ([{'warte_auf': 'zeit', 'pause_s': 2.0}], True),
                            ([{'warte_auf': 'bereit', 'pause_s': 2.5, 'frist_s': 10.0}], True),
-                           ([{'warte_auf': 'bereit', 'frist_s': 10.0}], False)):
+                           ([{'warte_auf': 'bereit', 'frist_s': 10.0}], False),
+                           # Seit Wiederfinden Commit 15, dritter Teil: warten auf ein Urteil,
+                           # das erst die Folge des Ereignisses ist
+                           ([{'weg': 'direkt', 'warte_auf': 'urteil', 'urteil': 'refuted',
+                              'pause_s': 0.0, 'frist_s': 20.0}], True),
+                           ([{'weg': 'direkt', 'warte_auf': 'urteil', 'urteil': 'supported',
+                              'pause_s': 0.2, 'frist_s': 2.0}], True),
+                           ([{'weg': 'direkt', 'warte_auf': 'urteil', 'urteil': 'confirmed',
+                              'pause_s': 0.0, 'frist_s': 20.0}], False),
+                           ([{'weg': 'direkt', 'warte_auf': 'urteil', 'urteil': 'refuted',
+                              'pause_s': 0.0, 'frist_s': 1.5}], False)):
         a = rst.auftraege_pruefen(_szen(auftraege=auftraege), FAHRZIELE)
         if gut:
             rst.bereit_vor_erstem_auftrag(plan, a)

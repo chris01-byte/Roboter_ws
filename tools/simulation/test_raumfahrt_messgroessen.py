@@ -633,6 +633,48 @@ def test_abzug_vergleich_findet_jede_aenderung():
                                                                                    referenz))
 
 
+def test_abzug_neue_parameter_nur_auf_dem_wert_ohne_schalter_kein_unterschied():
+    """Seit Wiederfinden Commit 15: ein in der Referenz fehlender Parameter aus
+    ABZUG_NEU_AUF_VORGABE ist nur mit genau dem Wert ohne Schalter kein Unterschied."""
+    referenz = _abzug()
+    neu = _abzug()
+    tabelle = {'/amcl.neu_schalter': False}
+    neu['parameter']['/amcl']['neu_schalter'] = False
+    vorgabe = mg.abzug_neu_auf_vorgabe(neu, referenz, tabelle)
+    assert vorgabe == ['/amcl.neu_schalter']
+    assert mg.abzug_vergleichen(neu, referenz, vorgabe) == []
+    # Eingeschaltet: Unterschied
+    an = _abzug()
+    an['parameter']['/amcl']['neu_schalter'] = True
+    assert mg.abzug_neu_auf_vorgabe(an, referenz, tabelle) == []
+    assert '/amcl.neu_schalter: neu (true)' in mg.abzug_vergleichen(an, referenz)
+    # Ein anderer neuer Parameter bleibt ein Unterschied
+    fremd = _abzug()
+    fremd['parameter']['/amcl']['fremd'] = False
+    assert mg.abzug_neu_auf_vorgabe(fremd, referenz, tabelle) == []
+    assert '/amcl.fremd: neu (false)' in mg.abzug_vergleichen(fremd, referenz)
+    # Steht er schon in der Referenz, gilt der gewöhnliche Vergleich
+    ref2 = _abzug()
+    ref2['parameter']['/amcl']['neu_schalter'] = True
+    assert mg.abzug_neu_auf_vorgabe(neu, ref2, tabelle) == []
+    assert mg.abzug_vergleichen(neu, ref2) == ['/amcl.neu_schalter: false statt true']
+
+
+def test_abzug_neu_auf_vorgabe_nur_schalterparameter_der_stufe_pruefen():
+    """Die Liste nennt nur Parameter, die ein Schalterwert setzt (SCHALTER_NACHWEIS), je mit
+    dem Wert false, und keiner steht in der Referenz von „aus“."""
+    import json
+    gesetzt = {f'/{k}.{n}' for (paket, _), e in mg.SCHALTER_NACHWEIS.items()
+               if paket == 'wiederfinden' for k, p in e['parameter'].items() for n in p}
+    assert mg.ABZUG_NEU_AUF_VORGABE
+    assert set(mg.ABZUG_NEU_AUF_VORGABE) <= gesetzt
+    assert all(w is False for w in mg.ABZUG_NEU_AUF_VORGABE.values())
+    referenz = json.loads(mg.ABZUG_REFERENZ.read_text(encoding='utf-8'))
+    for voll in mg.ABZUG_NEU_AUF_VORGABE:
+        knoten, _, name = voll.rpartition('.')
+        assert name not in referenz['parameter'][knoten], voll
+
+
 def test_abzug_gleichnamige_knoten_mit_verschiedenen_parametern():
     knoten = ['/launch_ros_1', '/launch_ros_2']
     parameter = {'/launch_ros_1': {'a': 1}, '/launch_ros_2': {'a': 2}}

@@ -132,7 +132,8 @@ from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne R
 from raumfahrt_messgroessen import (  # noqa: E402,F401
     ABZUG_REFERENZ, KEINE_PARAMETERDIENSTE, KETTE_SCHALTER, KNOTEN_MODULE_SCHALTER,
     PRODUKT_SCHALTER, SCHALTER_NACHWEIS, ZUSATZ_SCHLUESSEL_SCHALTER, abzug_bauen,
-    abzug_vergleichen, alle_auf_vorgabe, baeume_pruefsummen, befehle_haben_vorlaeufer,
+    abzug_neu_auf_vorgabe, abzug_vergleichen, alle_auf_vorgabe, baeume_pruefsummen,
+    befehle_haben_vorlaeufer,
     kette_lesen, kette_soll, kette_vergleichen, knoten_module_alle, nachweis_pruefen,
     status_sender_lesen, status_stumm_gruende, status_stumm_soll,
     nachweis_soll, parameter_wert, pruef_modul, schalter_abweichend, schalter_fuer,
@@ -355,7 +356,15 @@ ERWARTET_SCHLUESSEL = frozenset({
     # Mission als eines von mehreren (ERWARTET_ENDE, mit jedem Schalter)
     'freigabe_nie_durch_lagepruefung', 'schatten_nie', 'erster_start_frei',
     'ready_false_binnen_s', 'kein_fahrbefehl_bei_verlust', 'kein_fahrbefehl_ohne_bestaetigung',
-    'annahme_nur_bestaetigt', 'text_nie', 'ende_eins_von'})
+    'annahme_nur_bestaetigt', 'text_nie', 'ende_eins_von',
+    # seit Wiederfinden Commit 15, dritter Teil: der erste Auftrag soll abgelehnt werden
+    # (wie abgelehnt_beginnt ab dem zweiten; ERSTER_ABGELEHNT_OHNE)
+    'abgelehnt_beginnt'})
+# Was neben abgelehnt_beginnt im erwartet des Szenarios nicht stehen kann (es setzt
+# voraus, dass die erste Mission läuft)
+ERSTER_ABGELEHNT_OHNE = ('mission', 'meldung', 'meldung_beginnt', 'ziel_xy_m',
+                         'ziel_gier_rad', 'durch_tuer', 'mindest_strecke_m',
+                         'tempo_mittel_m_s', 'ende_eins_von', 'weg_versperrt_gemeldet')
 # Je Art der Störung die Schlüssel, die der Lauf liest (hoehe_m der hohen Kisten ist
 # Beschreibung: hoch heißt in Laserhöhe)
 STOERUNG_SCHLUESSEL = {
@@ -548,6 +557,21 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                 and not lagepruefung_aufzeichnen(schalter_fuer(s)):
             raise ValueError(f'{wo}.auftraege: warte_auf urteil nur mit wiederfinden ab '
                              'beobachten (ohne Schalter gibt es keine Lageprüfung)')
+        # Seit Wiederfinden Commit 15, dritter Teil: der erste Auftrag soll abgelehnt werden
+        # (Auftrag bei falscher Lage am Startplatz); wie ab dem zweiten nur über weg direkt
+        # (das Werkzeug sendet ohne bestätigten Standort nicht) und ohne Erwartungen an eine
+        # laufende Mission
+        erw = s.get('erwartet') or {}
+        if 'abgelehnt_beginnt' in erw:
+            if not isinstance(erw['abgelehnt_beginnt'], str) or not erw['abgelehnt_beginnt']:
+                raise ValueError(f'{wo}.erwartet.abgelehnt_beginnt: Text erwartet')
+            if auftraege_fuer(s)[0]['weg'] != 'direkt':
+                raise ValueError(f'{wo}.erwartet.abgelehnt_beginnt: der erste Auftrag braucht '
+                                 'weg direkt (das Werkzeug sendet ihn nicht)')
+            zuviel = sorted(set(erw) & set(ERSTER_ABGELEHNT_OHNE))
+            if zuviel:
+                raise ValueError(f'{wo}.erwartet: abgelehnt_beginnt nicht mit {zuviel} (ein '
+                                 'abgelehnter Auftrag fährt nicht)')
     ids = [s['id'] for s in manifest['szenarien']]
     if len(ids) != len(set(ids)):
         raise ValueError('Szenario-IDs doppelt')
@@ -2123,6 +2147,12 @@ def bewerte(szenario: dict, m: dict):
             v['urteil_vor_senden'] = len(bloecke) == len(auftraege) and all(
                 b.get('t_urteil_s') is not None for b, a in zip(bloecke, auftraege)
                 if a.get('warte_auf') == 'urteil')
+        if 'abgelehnt_beginnt' in e:
+            # Seit Wiederfinden Commit 15, dritter Teil: der erste Auftrag soll abgelehnt
+            # werden; dieselben Kriterien wie ab dem zweiten (a1_…)
+            k.update(bewerte_auftrag(1, {'erwartet': {'abgelehnt_beginnt':
+                                                       e['abgelehnt_beginnt']}},
+                                     bloecke[0] if bloecke else {}))
         for nummer, auftrag in enumerate(auftraege[1:], 2):
             k.update(bewerte_auftrag(nummer, auftrag,
                                      bloecke[nummer - 1] if len(bloecke) >= nummer else {}))
@@ -3866,8 +3896,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         if abzug_vergleich:
             ohne = (['{}.{}'.format(*SZENARIO_ABWEICHUNG[szenario_id][:2])]
                     if szenario_id in SZENARIO_ABWEICHUNG else [])
-            abweichungen = abzug_vergleichen(daten, abzug_referenz, ohne)
+            # Seit Wiederfinden Commit 15: neue Parameter auf dem Wert ohne Schalter
+            # (ABZUG_NEU_AUF_VORGABE) sind kein Unterschied; sie stehen im Bericht
+            vorgabe = abzug_neu_auf_vorgabe(daten, abzug_referenz)
+            abweichungen = abzug_vergleichen(daten, abzug_referenz, ohne + vorgabe)
             bericht.update(referenz=str(ABZUG_REFERENZ), ausgenommen=ohne,
+                           neu_auf_vorgabe=vorgabe,
                            referenz_stand=abzug_referenz.get('stand'),
                            abweichungen=abweichungen[:200],
                            abweichungen_zahl=len(abweichungen),

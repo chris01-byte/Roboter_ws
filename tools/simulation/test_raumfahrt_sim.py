@@ -1773,6 +1773,8 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     neu_erwartet = set(mg.ERWARTET_S6)
     # Seit Wiederfinden beobachten die Schlüssel der Lageprüfung (nur mit dem Schalter)
     neu_erwartet |= set(mg.ERWARTET_LAGEPRUEFUNG)
+    # Seit Wiederfinden Commit 15, dritter Teil: der erste Auftrag soll abgelehnt werden
+    neu_erwartet.add('abgelehnt_beginnt')
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert ({k for s in manifest['szenarien'] for k in s['erwartet']}
@@ -1883,8 +1885,9 @@ def test_auftrag_erwartet_schluessel_wie_bewerte_auftrag():
     gelesen, ungeklaert = _erwartet_zugriffe_in(funktion)
     assert ungeklaert == []
     assert gelesen == rst.AUFTRAG_ERWARTET_SCHLUESSEL
-    # Was ein Auftrag erwarten kann, ist eine Teilmenge des Szenarios plus die Ablehnung
-    assert rst.AUFTRAG_ERWARTET_SCHLUESSEL - rs.ERWARTET_SCHLUESSEL == {'abgelehnt_beginnt'}
+    # Was ein Auftrag erwarten kann, ist eine Teilmenge des Szenarios (die Ablehnung seit
+    # Wiederfinden Commit 15, dritter Teil, auch für den ersten Auftrag im Szenario)
+    assert rst.AUFTRAG_ERWARTET_SCHLUESSEL - rs.ERWARTET_SCHLUESSEL == set()
 
 
 def test_aus_unveraendert_befehlsprofil():
@@ -2834,6 +2837,42 @@ def test_manifest_pruefen_schluessel_und_warten_auf_urteil_nur_mit_schalter(tmp_
             (lambda s: s.update(auftraege=urteil), 'warte_auf urteil nur mit wiederfinden'),
             (lambda s: s.update(erwartet=dict(s['erwartet'], ende_eins_von=[])),
              'ende_eins_von')):
+        with pytest.raises(ValueError, match=text):
+            rs.lade_manifest(mit(aendern))
+
+
+def test_erster_auftrag_soll_abgelehnt_werden(manifest, tmp_path):
+    """Seit Wiederfinden Commit 15, dritter Teil (wf_fahrt_bei_falscher_lage am Startplatz):
+    abgelehnt_beginnt im erwartet des Szenarios gilt dem ersten Auftrag, mit denselben
+    Kriterien wie ab dem zweiten (a1_…); nur über weg direkt und ohne Erwartungen an eine
+    laufende Mission."""
+    erster = [{'weg': 'direkt', 'warte_auf': 'urteil', 'urteil': 'refuted', 'pause_s': 0.0,
+               'frist_s': 20.0}]
+    basis = _szenario(manifest, 'gleicher_raum')
+    s = dict(basis, schalter={'wiederfinden': 'pruefen'}, auftraege=erster,
+             erwartet={'kein_kontakt': True, 'abgelehnt_beginnt': 'Raumfahrt gesperrt: '})
+    block = {'nummer': 1, 't_urteil_s': 23.0, 'ablehnung': 'Raumfahrt gesperrt: Standort '
+             'nicht bestätigt: x', 'lief': False, 'tor_nicht_null': 0, 'weg_m': 0.0}
+    _, k, _ = rs.bewerte(s, _m_s6(auftraege=[block]))
+    assert all(k[n] for n in ('a1_abgelehnt_mit_grund', 'a1_nie_gelaufen',
+                              'a1_kein_fahrbefehl_tor', 'a1_kein_weg'))
+    _, k, _ = rs.bewerte(s, _m_s6(auftraege=[dict(block, lief=True, ablehnung=None,
+                                                  tor_nicht_null=3, weg_m=0.4)]))
+    assert not any(k[n] for n in ('a1_abgelehnt_mit_grund', 'a1_nie_gelaufen',
+                                  'a1_kein_fahrbefehl_tor', 'a1_kein_weg'))
+    assert not any(n.startswith('a1_') for n in rs.bewerte(basis, _m_s6())[1])
+
+    def mit(aendern):
+        return _manifest_mit(tmp_path, lambda m: aendern(_szenario(m, 'gleicher_raum')))
+    erw = {'kein_kontakt': True, 'abgelehnt_beginnt': 'Raumfahrt gesperrt: '}
+    rs.lade_manifest(mit(lambda x: x.update(schalter={'wiederfinden': 'pruefen'},
+                                            auftraege=erster, erwartet=dict(erw))))
+    for aendern, text in (
+            (lambda x: x.update(erwartet=dict(erw)), 'weg direkt'),
+            (lambda x: x.update(auftraege=[{'weg': 'direkt'}],
+                                erwartet=dict(erw, mission=['success'])), 'nicht mit'),
+            (lambda x: x.update(auftraege=[{'weg': 'direkt'}],
+                                erwartet=dict(erw, abgelehnt_beginnt='')), 'Text')):
         with pytest.raises(ValueError, match=text):
             rs.lade_manifest(mit(aendern))
 

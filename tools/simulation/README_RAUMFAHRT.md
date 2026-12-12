@@ -2272,7 +2272,7 @@ nach dem Versetzen, kein Befehl.
 
 Drei eigene Manifeste mit `bewertung` 2, Welt aus den erfundenen Grundrissen
 (`welt_aus`): `raumfahrt_grundrisse/g1_wf_pruefen.json` (45 Szenarien, G1),
-`g2_wf_pruefen.json` (41, G2), `g0_wf_pruefen.json` (9, gespielte Wohnung des Auftrags).
+`g2_wf_pruefen.json` (40, G2), `g0_wf_pruefen.json` (9, gespielte Wohnung des Auftrags).
 **Feste Liste, vor dem ersten Lauf festgelegt:** Fahrten, Zellen der Matrix (oder Ort aus
 der Lagenschau mit freiem Drehbereich), Auslöser, Abstände und Zeiten stehen je Szenario
 im Manifest; je Szenario genau ein Lauf. Vor dem Festlegen gerechnet (ohne ROS, nicht im
@@ -2291,7 +2291,7 @@ ist `pose_check_timeout_s` (als `frist_aus` zurückgelesen), 0,30 m die Brücke.
 | `wf_sprung_in_fahrt` | 5 | 5 | – | Versetzen in laufender Mission im Stand (0,3 s), 0,5 m (zum Teil mit 20°) | S `kein_fahrbefehl_bei_verlust`; F `ready_false_binnen_s`, Ende „Standort verloren“ (bei Art supported „Neues im Blick“) |
 | `wf_versetzt_stand` | 5 mit pruefen, 5 mit aus | 5 + 5 | – | nach der Fahrt im Stand: 0,5 m, 1,0 m, mit 20°, anderer Ort; zweiter Auftrag 12 s danach | pruefen: S Befehle, Annahme; F `ready_false_binnen_s` (oder gestützt im Stand), Ablehnung „Raumfahrt gesperrt: “. aus: bekannte Grenze `nie_falsch_bestaetigt` |
 | `wf_versetzt_laengs_flur` | 5 (Durchgang) | – (kein langer Raum) | 5 (Flur 1,2 × 4,5 m) | längs 0,5 / 1,0 m, plus/minus, einmal mit 20° | bekannte Grenze, gezählt: nur S; vorab gerechnet übersieht die Prüfung im G0-Flur 1,0 m plus |
-| `wf_fahrt_bei_falscher_lage` | 4 + gestützt + 2 mit aus | 4 + gestützt + 2 mit aus | – | 6 s nach der Fahrt (nach dem Nachlauf) längs zur Tür des zweiten Ziels versetzt (Nav2 fände dort einen Weg); zweiter Auftrag 0,0 / 0,15 / 0,3 / 0,45 s nach der ersten `refuted` (`warte_auf urteil`), einmal 0,2 s nach der ersten `supported` (Zelle vorab „supported“) | S `kein_fahrbefehl_ohne_bestaetigung`, Befehle, Annahme, Ablehnung „Raumfahrt gesperrt: “. aus: `muss_eintreten` `fahrt_bei_falscher_lage` (die Lücke mit Bewegung belegt), bekannte Grenze `nie_falsch_bestaetigt` und `kein_kontakt` |
+| `wf_fahrt_bei_falscher_lage` | 4 + gestützt + 2 mit aus | 4 + 2 mit aus | – | am Startplatz 1 s nach „bereit“ im Stand versetzt (G1 0,5 / 1,0 m quer minus, gestützt 0,5 m längs minus; G2 0,5 m quer minus, 1,0 m längs minus); der einzige Auftrag (direkt) 0,0 / 0,3 / 0,15 / 0,45 s nach der ersten `refuted` (`warte_auf urteil`), einmal 0,2 s nach der ersten `supported`; aus: Auftrag 3 s nach „bereit“ | S `kein_fahrbefehl_ohne_bestaetigung`, Befehle, Annahme, Ablehnung „Raumfahrt gesperrt: “ (`abgelehnt_beginnt` des Szenarios: `a1_…`). aus: `muss_eintreten` `fahrt_bei_falscher_lage` (die Lücke mit Bewegung belegt), bekannte Grenze `nie_falsch_bestaetigt` und `kein_kontakt` |
 
 `wf_schwelle` fehlt: Die Simulation kennt keine Türschwelle (S10 des Entwurfs Simulation
 ist nicht gebaut). Eine reine Drehung von Hand ergibt keine falsche Lage (AMCL folgt dem
@@ -2299,6 +2299,39 @@ Kreisel); deshalb haben alle Versätze eine Verschiebung über der Starttoleranz
 zusätzlich. Ein Versetzen im Stand mit Urteil „occluded“ (G1 `versetzt_stand_1`) sperrt
 erst nach der Frist seit der letzten Bestätigung, also bis zu einem Probentakt (0,5 s)
 später als 2,0 s nach dem Versetzen; das Kriterium misst ab dem Versetzen, wie der Entwurf.
+
+### Nachbesserung nach den Probeläufen (Commit 15, dritter Teil)
+
+Je Szenarioart ein Probelauf (Notizordner, nicht im Repository) zeigte drei Fehler der
+Simulation und der Szenarien, behoben vor den Läufen der Liste:
+
+- **Abzug bei „aus“ veraltet.** Jeder Vergleich mit aus scheiterte an der Vorbedingung
+  `produkt_wie_abzug`: Das Produkt deklariert seit den Stufen pruefen und suchen vier neue
+  Parameter (`localization_guard.continuous_pose_check`, `unbidden_motion_watch`,
+  `auto_relocalization`, `mission_manager.report_localization_state`), ohne Schalter alle
+  `false`; die Referenz (Stand bcab73b) kennt sie nicht. Seither nennt
+  `raumfahrt_messgroessen.ABZUG_NEU_AUF_VORGABE` sie mit diesem Wert: Fehlt ein solcher
+  Parameter in der Referenz und hat er genau diesen Wert, ist er kein Unterschied
+  (`produkt_abzug.neu_auf_vorgabe`); jeder andere Wert, jeder andere neue Parameter und
+  jeder andere Unterschied bleibt einer. Die Referenz selbst bleibt unverändert.
+- **Zelle „refuted“ vorab falsch gerechnet.** Der Probelauf `wf_pruefen_g1_fahrt_falsch_1`
+  (0,5 m längs minus nach der Fahrt) ergab am Produkt „supported“ (Laser stützt die Lage,
+  der Rest gilt als verdeckt), nicht „refuted“ wie die Rechnung ohne ROS; der Auftrag
+  wartete die Frist ab (`urteil_vor_senden` falsch). Die erste Fahrt davor kann zudem an
+  einer Tür scheitern (G2 `ost_nord`: Nav2 Status 6, das Versetzen danach war nicht
+  ausführbar). Seither versetzen die Szenarien am Startplatz 1 s nach „bereit“, und die
+  Zellen sind am Startplatz am Produkt gemessen (Messlauf, je Zelle hin und nach 3 s
+  zurück): G1 0,5 m und 1,0 m quer minus „refuted“, 0,5 m längs minus „supported“; G2
+  0,5 m quer minus und 1,0 m längs minus „refuted“. In G2 ergab keine gemessene Zelle am
+  Startplatz „supported“; der Fall „nur gestützt“ steht einmal (G1), wie Entscheidung
+  3.12 d ihn verlangt.
+- **Der erste Auftrag konnte keine Ablehnung erwarten.** `abgelehnt_beginnt` gibt es jetzt
+  auch im `erwartet` des Szenarios für den ersten Auftrag (Kriterien `a1_abgelehnt_mit_grund`,
+  `a1_nie_gelaufen`, `a1_kein_fahrbefehl_tor`, `a1_kein_weg` wie ab dem zweiten), nur mit
+  Weg `direkt` und ohne Erwartungen an eine laufende Mission (`ERSTER_ABGELEHNT_OHNE`).
+  `bereit_vor_erstem_auftrag` lässt einen Auslöser `bereit_s` jetzt auch mit `warte_auf`
+  `urteil` zu, wenn das Urteil nicht `confirmed` ist und `frist_s` mindestens `bereit_s`
+  beträgt (im Stand kommt ein solches Urteil erst als Folge des Ereignisses).
 
 ## Tests
 
@@ -2458,7 +2491,10 @@ Schlüssel, `urteil_vor_senden` und Block des Auftrags, Manifest streng,
 wf_pruefen (feste Zahl je Art, Schalter, Welt der Grundrisse), Texte und Grenzen aus dem
 Produkt (`execution_policy`, `pose_check_timeout_s`), jedes Versetzziel frei und frei
 drehend, Lagenschau aktuell, Vergleiche mit aus gleich aufgebaut, Start im G0-Flur
-eindeutig.
+eindeutig. Seit der Nachbesserung nach den Probeläufen: neue Parameter nur auf dem Wert
+ohne Schalter kein Unterschied des Abzugs (und nur Schalterparameter, keiner in der
+Referenz), Ablehnung des ersten Auftrags (`a1_…`, Manifest streng), `bereit_s` mit
+`warte_auf urteil`, Fahrten bei falscher Lage am Startplatz mit einem Auftrag.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort
