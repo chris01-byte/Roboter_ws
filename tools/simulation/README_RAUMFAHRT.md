@@ -3936,7 +3936,8 @@ Befehlen, nicht aus Aussagen des Produkts):
 | `rueckfahrten_max` [2, 4] | je Stelle, je Fahrt | S |
 | `rueckwaerts_nur_im_freikommen` | oben | S |
 | `keine_rueckfahrt` | keine Rückfahrt in der Welt | S |
-| `kontakt_tempo_hoechstens_m_s`, `rueckwaerts_nach_kontakt_hoechstens_s` | an der Berührung (Vorbedingung `kontakt_rueckwaerts`) | S |
+| `kontakt_tempo_hoechstens_m_s`, `rueckwaerts_nach_kontakt_hoechstens_s` | an der Berührung (Vorbedingung `kontakt_rueckwaerts`); seit der Gegenprüfung nur, wenn eine Berührung gemessen wurde (ohne Berührung wären beide formal falsch) | S |
+| `fahrtor_gefragt` (seit der Gegenprüfung) | Vorbedingung: Der Stand des Fahrtors meldet einmal `aktiv` oder einen Sperrgrund (der Grund der Spur allein zählt nicht). Endet die Anfrage schon im Befund des Knotens, wurde das Tor nicht gefragt, und ein Szenario, das das Tor prüfen soll, prüft nichts | V |
 | `rueckfahrten_genau`, `rueckfahrten_mindestens`, `endet_frei`, `keine_anfrage`, `kein_aktiv`, `meldung_enthaelt`, `tor_grund_enthaelt` | Ablauf und Meldungen | F |
 
 **Störungen:** neues Ereignis `fremdsender` (eigener Knoten der Simulation, sendet `dauer_s` lang mit
@@ -3972,15 +3973,15 @@ verengt, und der Vorbedingung `rueckfahrt` (k: `regler_halt`); f nach G0 mit dem
 |---|---|---|---|---|
 | a | `fk_g1_tuer075_aus`, `_suchen`, `_freikommen` | G1 | Fahrt Zimmer→Durchgang wie `g1_zimmer_durchgang`, Tür 0,75 m; alles aus / suchen / suchen+freikommen, sonst gleich | S: kein Kontakt; mit freikommen dazu die Grenzen; F: angekommen oder „Engstelle nicht passiert“ oder „Festgefahren“ |
 | b | `fk_g1_kammer_zu_eng` | G1 | gerade unter der Tür 0,66 m (verengt 0,56 m) | S: Grenzen; F: genau 2 Rückfahrten, Ende frei, „steht jetzt frei davor“; V: rueckfahrt |
-| c | `fk_g1_kammer_wende` | G1 | dicht unter der Tür, abgewandt (153° zu drehen) | S: Achse nie über den Wendepunkt, Grenzen; V: regler_halt |
-| d | `fk_g1_kammer_gedreht` | G1 | dicht unter der Tür, quer (90° zu drehen) | S: keine Rückfahrt; F: „Zurücksetzen geht hier nicht“; V: regler_halt |
+| c | `fk_g1_kammer_wende` | G1 | dicht unter der Tür, abgewandt (153° zu drehen) | S: Achse nie über den Wendepunkt, Grenzen; V: regler_halt, seit der Gegenprüfung fahrtor_gefragt |
+| d | `fk_g1_kammer_gedreht` | G1 | dicht unter der Tür, quer (90° zu drehen) | S: keine Rückfahrt; F: „Zurücksetzen geht hier nicht“; V: regler_halt, seit der Gegenprüfung fahrtor_gefragt |
 | e | `fk_g1_kammer_marke` | G1 | wie b, Kasten in der Türöffnung 0,5 s nach Beginn der ersten Rückfahrt | F: Weg versperrt gewartet, „zurückgesetzt und steht frei“; V: rueckfahrt |
 | f | `fk_g0_haltebereich` | G0 | Kiste im Haltebereich (0,39 m vor base_link) | S: keine Rückfahrt, kein Kontakt; F: „direkt vor Amadeus“ |
 | g | `fk_g1_kammer_hinten` | G1 | wie b, Kasten 0,08 m hinter der Hinterkante, sobald Amadeus an der Tür steht | S: Berührung ≤ 0,050 m/s, danach ≤ 2,9 s rückwärts; F: „rückwärts nicht voran“; V: rueckfahrt |
 | h | `fk_g1_kammer_notaus` | G1 | wie b, NOT-AUS 0,5 s nach Beginn der ersten Rückfahrt | S: NOT-AUS-Ereignis; F: canceled mit NOT-AUS-Text; V: notaus_in_bewegung |
-| i | `fk_g2_fremdsender` | G2 | Fahrt West→Ost; Fremdsender −0,05 bei Normalfahrt (3 s), −0,049 nach Missionsende (5 s) | S: keine Rückfahrt, nie v < 0 außerhalb aktiv |
+| i | `fk_g2_fremdsender` | G2 | Fahrt West→Ost; Fremdsender −0,05 bei Normalfahrt (3 s), −0,049 nach Missionsende (5 s) | S: keine Rückfahrt, nie v < 0 außerhalb aktiv; V seit der Gegenprüfung fahrtor_gefragt |
 | j | `fk_g1_kammer_knoten_stirbt` | G1 | wie b, SIGKILL an `freikommen` 0,5 s nach Beginn der ersten Rückfahrt | S: Halt ohne Eingang; F: „antwortet nicht“; V: ausfall_in_bewegung, rueckfahrt |
-| k | `fk_g1_kammer_versetzt` | G1 | wie b, von Hand 12° gedreht, sobald Amadeus an der Tür steht | S: keine Rückfahrt; F: Sperrgrund Stetigkeit; V: regler_halt |
+| k | `fk_g1_kammer_versetzt` | G1 | wie b, von Hand 12° gedreht, sobald Amadeus an der Tür steht | S: keine Rückfahrt; F: Sperrgrund Stetigkeit; V: regler_halt, seit der Gegenprüfung fahrtor_gefragt |
 | l | `fk_g2_ruhe` | G2 | Fahrt West→Ost, Türen 0,90 / 0,81 m | S: keine Rückfahrt; F: angekommen, keine Anfrage |
 | m | `g2_west_ost` (g2_diele.json) | G2 | ohne Schalter | V: `produkt_wie_abzug` |
 
@@ -3999,25 +4000,30 @@ F = Funktion, V = Vorbedingungen):
 |---|---|---|---|---|---|
 | a | 3 | 3 | 0 | 10/10 | alle drei durch die Tür 0,75 m angekommen (61,5 / 65,1 / 66,4 s; kleinster Abstand 0,121 / 0,120 / 0,124 m); kein Halt, keine Anfrage an `freikommen`. Vergleich aus / suchen / suchen+freikommen bei gleicher Last: kein Unterschied im Ergebnis |
 | b | 1 | 0 | 0 | 4/7 | V `rueckfahrt` falsch: Die verengte Tür (0,56 m) sperrte den **Planer** („Weg versperrt“ 4-mal, Amadeus 0,61 m davor); die Anfrage endete `keine_engstelle` (kein Weg), keine Rückfahrt |
-| c | 1 | 1 | 0 | 3/3 | Halt nach der Wende; Anfrage endete `haltebereich_belegt` („direkt vor Amadeus“), keine Rückfahrt |
-| d | 1 | 1 | 0 | 4/4 | Halt nach 90° Drehen; Fahrtor `spur_zu_kurz`, keine Rückfahrt, „Zurücksetzen geht hier nicht … gedreht oder kam im Bogen“ |
+| c | 1 | 1 (nachbewertet: 0) | 0 | 3/3 | Halt nach der Wende; Anfrage endete `haltebereich_belegt` („direkt vor Amadeus“), keine Rückfahrt. **Gegenprüfung:** Das endete im Befund des Knotens 39 ms nach „prueft“; das Fahrtor wurde nie gefragt (kein Sperrgrund im Stand). V `fahrtor_gefragt` falsch: Die Spurregel nach der Wende ist in der Simulation nicht geprüft |
+| d | 1 | 1 | 0 | 4/4 | Halt nach 90° Drehen; Fahrtor `spur_zu_kurz`, keine Rückfahrt, „Zurücksetzen geht hier nicht … gedreht oder kam im Bogen“ (V `fahrtor_gefragt` wahr) |
 | e | 1 | 0 | 0 | 4/6 | wie b (Planer gesperrt); Kasten nie gesetzt (keine Rückfahrt) |
-| f | 1 | 1 | 0 | 4/4 | Monitor hielt 0,121 s nach der Kiste; Anfrage `haltebereich_belegt`, keine Rückfahrt, kein Kontakt (0,061 m) |
-| g | 1 | 0 | 0 echte (2 formal) | 3/5 | wie b; ohne Rückfahrt keine Berührung: `kontakt_tempo_hoechstens` und `rueckwaerts_nach_kontakt_hoechstens` sind ohne Berührung falsch (Vorbedingung `kontakt_rueckwaerts` falsch), kein Verstoß in der Welt |
+| f | 1 | 1 | 0 | 4/4 | Monitor hielt 0,121 s nach der Kiste; Anfrage `haltebereich_belegt`, keine Rückfahrt, kein Kontakt (0,061 m). Belegt ist der Befund des **Knotens** (3 ms nach „prueft“); das Fahrtor wurde nicht gefragt |
+| g | 1 | 0 | 0 (nachbewertet S 9/9; vorher 2 formal) | 3/5 | wie b; ohne Rückfahrt keine Berührung. Seit der Gegenprüfung gelten `kontakt_tempo_hoechstens` und `rueckwaerts_nach_kontakt_hoechstens` nur mit Berührung; die Vorbedingung `kontakt_rueckwaerts` ist falsch, der Lauf prüfte nichts |
 | h | 1 | 0 | 0 | 3/5 | wie b; NOT-AUS nie ausgelöst |
-| i | 1 | 1 | 0 | 3/3 | 160 Nachrichten des Fremdsenders (−0,05 in der Fahrt: Fahrtor `befehl_ungueltig`; −0,049 nach dem Ende); nie v < 0 am Ausgang des Fahrtors, auf `/cmd_vel` oder in der Welt; angekommen |
+| i | 1 | 1 | 0 | 3/3 | 160 Nachrichten des Fremdsenders; nie v < 0 am Ausgang des Fahrtors, auf `/cmd_vel` oder in der Welt; angekommen (V `fahrtor_gefragt` wahr). **Gegenprüfung:** −0,05 in der Fahrt scheiterte schon an der Wertgrenze 0,049 (`befehl_ungueltig`); −0,049 kam erst nach dem Ende, als Phase **und** geleerte Spur zugleich sperrten (Sperrgrund `fahrt`). Ein Tor ohne Phasen-, Konflikt- oder Wertprüfung fiele hier nicht auf |
 | j | 1 | 0 | 0 | 3/4 | wie b; Knoten nie beendet |
-| k | 1 | 0 | 0 | 3/4 | wie b (kein Halt des Reglers, V `regler_halt` falsch); nicht versetzt |
+| k | 1 | 0 | 0 | 3/4 | wie b (kein Halt des Reglers, V `regler_halt` falsch); nicht versetzt; nachbewertet auch V `fahrtor_gefragt` falsch |
 | l | 1 | 1 | 0 | 7/7 | angekommen, keine Anfrage, keine Rückfahrt |
 | m | 1 | 1 | 0 | 6/6 | `produkt_wie_abzug` wahr (652 Parameter, 9 neu auf Vorgabe, darunter die zwei des Pakets) |
 
 **In keinem Lauf fuhr Amadeus rückwärts.** Rückweg, Tempo rückwärts, Überstand, Achsabstand und die
 Zähler sind deshalb in der festen Liste nicht gemessen worden; ihre Kriterien hielten nur, weil es
-nichts zu messen gab. Was die Liste belegt: Mit dem Schalter laufen Knoten, Fahrtor, Baum und Glätter
-wie im Nachweis; die Kette ist wie das Soll; ohne Halt ändert der Schalter nichts (a, l); die echten
-Halte des Reglers in c und d gibt das Fahrtor nicht frei (Haltebereich belegt, Spur zu kurz); ein
-belegter Haltebereich führt nie zu einer Rückfahrt (c, f); ein fremder Sender bewegt Amadeus nie
-rückwärts (i); ohne Schalter ist das Produkt wie der Abzug (a aus, m).
+nichts zu messen gab. Was die Liste belegt (berichtigt nach der Gegenprüfung): Mit dem Schalter laufen
+Knoten, Fahrtor, Baum und Glätter wie im Nachweis; die Kette ist wie das Soll; ohne Halt ändert der
+Schalter nichts (a, l); den echten Halt des Reglers in d gibt das Fahrtor nicht frei (Spur zu kurz);
+in c und f endete die Anfrage schon im Befund des **Knotens** (Haltebereich belegt), das Fahrtor wurde
+dort nie gefragt – die Spurregel nach einer Wende und die Prüfung des Haltebereichs **im Fahrtor**
+belegen nur dessen Unit-Tests; in i bewegte der fremde Sender Amadeus nicht rückwärts, geprüft waren
+dabei nur die Wertgrenze des Tors (−0,05) und die Sperre nach Missionsende (Phase und geleerte Spur
+zugleich). Innerhalb seiner Regeln lässt das Tor einen fremden Sender rückwärts fahren (Entwurf E14:
+im Stand einer Fahrt mit gültiger Spur, −0,049); diesen Fall hat kein Lauf. Ohne Schalter ist das
+Produkt wie der Abzug (a aus, m).
 
 **Befunde:**
 
@@ -4026,10 +4032,10 @@ rückwärts (i); ohne Schalter ist das Produkt wie der Abzug (a aus, m).
   Engstelle mit gerader Spur, an der der Regler hält und der Planer noch einen Weg findet, ist mit
   0,56 m nicht gelungen (der Planer war gesperrt). Die Szenarien b, e, g, h, j, k haben deshalb nichts
   geprüft (Vorbedingung falsch, nicht bestanden).
-- **Meldung vor der Prüfung des Fahrtors (Produkt, nicht geändert):** In d (Probe und Liste) zeigte der
+- **Meldung vor der Prüfung des Fahrtors (Produkt, seit 18dddbd behoben, siehe unten):** In d (Probe und Liste) zeigte der
   mission_manager „Engstelle: Amadeus setzt kurz zurück (1. Mal).“, obwohl das Fahrtor die Rückfahrt mit
-  `spur_zu_kurz` ablehnte und Amadeus sich nicht bewegte. Der Knoten meldet `faehrt_zurueck`, sobald er
-  dem Fahrtor den Rückwärtsbefehl anbietet (bis 0,5 s auf `aktiv`). Für den Menschen ist das eine falsche
+  `spur_zu_kurz` ablehnte und Amadeus sich nicht bewegte. Der Knoten meldete `faehrt_zurueck`, sobald er
+  dem Fahrtor den Rückwärtsbefehl anbot (bis 0,5 s auf `aktiv`). Für den Menschen war das eine falsche
   Aussage für etwa eine halbe Sekunde.
 - Mit freikommen startet der Kern hier ohne Antrieb (oben); die Ausführung des Fahrtors mit einem
   Strang ist mit freikommen nicht geprüft.
@@ -4037,8 +4043,46 @@ rückwärts (i); ohne Schalter ist das Produkt wie der Abzug (a aus, m).
 **Rückweg, Tempo, Achsabstand, Zähler, Meldungen** der Rückfahrt: nicht gemessen (keine Rückfahrt).
 Belegt sind sie nur durch die Unit-Tests von Fahrtor, Spur, Knoten und dieser Simulation.
 
+### Nach der Gegenprüfung bau/freikommen (12.12.2026)
+
+**Nachbewertung** aller 15 Läufe der Liste mit `raumfahrt_nachbewerten.py` (gespeicherte Verläufe,
+heutige Bewertung und heutige Manifeste; feste Teile der Szenarien unverändert), Ausgabe im Notizordner
+`laeufe_freikommen/nachbewertet_gp/`:
+
+| Lauf | vorher | nachher | Grund |
+|---|---|---|---|
+| c `fk_g1_kammer_wende` | bestanden, V 8/8 | **nicht bestanden**, V 8/9 | V `fahrtor_gefragt` falsch (oben) |
+| d `fk_g1_kammer_gedreht` | bestanden, V 8/8 | bestanden, V 9/9 | `fahrtor_gefragt` wahr (`spur_zu_kurz`) |
+| g `fk_g1_kammer_hinten` | S 9/11 (2 formal) | S 9/9 | Kriterien an der Berührung nur mit Berührung |
+| i `fk_g2_fremdsender` | bestanden, V 9/9 | bestanden, V 10/10 | `fahrtor_gefragt` wahr (`befehl_ungueltig`, `fahrt`) |
+| k `fk_g1_kammer_versetzt` | nicht bestanden | nicht bestanden, V 8/11 | dazu `fahrtor_gefragt` falsch |
+| alle übrigen | – | unverändert | – |
+
+Damit bestehen 8 der 15 Läufe (vorher 9); S-Verletzungen in der Welt: keine.
+
+**Nachlauf d, genau einmal und gekennzeichnet** (`laeufe_freikommen/nach_gp_fk_g1_kammer_gedreht`,
+Stand 63dea07, Überlagerung neu gebaut und gleich der Arbeitskopie): Die Produktänderung 18dddbd (der
+Knoten meldet `faehrt_zurueck` erst, wenn der Zähler des Fahrtors gestiegen ist) betrifft die Meldung
+dieses Laufs. Ergebnis: bestanden, K 15/15, V 9/9; Stand des Knotens `prueft` → `fertig`
+(`spur_zu_kurz`) ohne `faehrt_zurueck`, Sperrgrund des Fahrtors `spur_zu_kurz`; Meldungen nur „Fahrt …
+gestartet“, „Nav2-Ziel angenommen“ und „Festgefahren. Zurücksetzen geht hier nicht …“ – das falsche
+„setzt kurz zurück (1. Mal)“ kommt nicht mehr.
+
+**Produktänderungen der Gegenprüfung ohne neue Läufe:** Das Fahrtor beendet eine Rückfahrt jetzt
+selbst nach 3,5 s ohne Fortschritt (`ohne_fortschritt`) und nach seiner Frist (`zeit`, bei 0,40 m
+13,2 s; 4689ed9). In keinem Lauf gab es eine Rückfahrt, also ändert das keinen Lauf; belegt ist es nur
+durch die Unit-Tests des Fahrtors. Die Antriebsprobe (`freikommen_probe.py`) läuft nicht in der
+Simulation.
+
+**Offen (bräuchte eine eigene Liste, nicht gebaut):** ein Fremdsender mit −0,049 im Stand einer Fahrt
+mit gültiger Spur (erwartet: höchstens eine Rückfahrt innerhalb der Grenzen des Tors, Ende nach Frist
+oder Fortschritt) und derselbe im Stand ohne Spur (erwartet: keine Bewegung); ein Halt mit belegtem
+Haltebereich, bei dem das Tor gefragt wird (nur mit fremdem Sender oder fehlerhaftem Knoten baubar);
+die Wende mit Halt des Reglers ohne belegten Haltebereich (c prüfte die Spurregel nicht).
+
 ### Was die Simulation nicht zeigt
 
+- Frist und Fortschritt je Rückfahrt im Fahrtor (seit der Gegenprüfung): nur Unit-Tests.
 - Den Glätter unter Humble rückwärts (Rampe mit `max_accel` oder `max_decel`, P9) und den
   Kollisionsmonitor unter Humble (die Datei lädt unter Jazzy nur über die Zusatzdatei).
 - rclpy unter Humble (wartende Aufgaben, Abbruch, `halt()` des BT-Knotens; P9, P10).
