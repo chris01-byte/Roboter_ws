@@ -1,5 +1,69 @@
 # Handkartierung in der App – aktueller Status
 
+**12.12.2026 (spät): Stufe `umsehen` (Drehen auf der Stelle zum
+Wiederfinden, KONZEPT 10.18) mit Zusatz `heck_bestaetigt` gebaut, in der
+Simulation geprüft und zusammengeführt; Vorgabe aus; kein Auftrag am
+Roboter.**
+- **Gebaut** (`3833c07..97152ae`, 20 Commits): Findet sich Amadeus im Stand
+  nicht wieder, öffnet der Wächter ein Umsehen-Fenster. Der neue Knoten
+  `localization_look_around` dreht dann in Schritten von etwa 90° mit
+  0,15 rad/s. Das Fahrtor hat dafür einen eigenen Modus
+  `localization_look_around` (Schutzbereich) und lässt nur reines Drehen
+  durch, mit eigenen Grenzen:
+  - höchstens 3 Fenster und 300° je Verlust, je Fenster höchstens 100°,
+    20 s und 0,05 m Weg;
+  - nie vor der ersten Freigabe nach dem Start;
+  - nur nach 1 s Stillstand und nur ohne laufende Mission;
+  - nur mit frischem Laser und freiem Drehbereich: kein Gegenstand im
+    Ring von 0,50 m und keiner im Polster direkt neben der eigenen Kontur;
+  - NOT-AUS und der Kreisel-Wächter gehen vor.
+  
+  Ohne `wiederfinden_heck_bestaetigt:=true` hat der Knoten keinen Sender
+  und lehnt jedes Fenster ab („Bereich hinter Amadeus nicht einsehbar“).
+  Start (`wiederfinden:=umsehen`), Startskript (`--wiederfinden umsehen`,
+  `--heck-bestaetigt`) und Prüfwerkzeug kennen beides. Ohne Schalter ist
+  alles wie vorher (Gegenprobe: 650 Parameter, 0 Abweichungen).
+- **Simulation** (drei erfundene Grundrisse, 11 Läufe der festen Liste,
+  alle bestanden, keine Verletzung einer Schutzbedingung):
+  - Nach dem Versetzen dreht er ein- oder zweimal um etwa 90°, findet sich
+    wieder (Lagefehler unter 3 cm), und der nächste Auftrag kommt an.
+  - Ohne Zusatz, mit Gegenstand im Drehbereich und ohne eindeutige Stelle:
+    keine Drehung bzw. nach drei Schritten „braucht Hilfe“ mit Grund.
+  - NOT-AUS: Das Tor nullt im selben Takt, danach keine Drehung mehr.
+    Laser veraltet: Null nach 0,77 s. Ein fehlerhaft gespielter Wächter
+    mit 7 Fenstern: Das Tor lässt nur 3 zu.
+  - Ruhe: Bei einer normalen Fahrt öffnet sich nie ein Fenster.
+- **Grenzen, die bleiben:**
+  - **Hinter Amadeus sieht der Laser nichts** (eigener Mast). Ein fester
+    Gegenstand dort wird berührt, dann bricht er ab (in der Simulation
+    0,78 s nach der Berührung, Heckecke 3,8 cm/s). Einen **leichten**
+    Gegenstand (Tasche, Stuhlbein, Fuß) würde er weiterschieben, bis der
+    Schritt endet. Wie der Antrieb bei blockiertem Rad reagiert, ist nicht
+    gemessen. Das geht vor dem Einschalten mit Antrieb an den
+    Projektinhaber.
+  - NOT-AUS, alter Laser und Drehbereich sind in der Simulation nur für
+    die ganze Kette gezeigt (Knoten und Tor stoppen beide). Dass das Tor
+    allein stoppt, belegen die Einzeltests (152, mit eingebauten Fehlern
+    geprüft). Ein Lauf mit gespielt fehlerhaftem Knoten fehlt noch; er
+    kommt vor der ersten Fahrt mit `umsehen`.
+  - Die Odometrie der Simulation ist beim Drehen ideal. Am Jetson zuerst
+    messen, ob Rauschen die Grenze von 0,04 m Weg je Schritt auslöst
+    (sonst bricht jeder Schritt ab).
+- **Gegenprüfung** (zwei getrennt): 11 Befunde. Behoben: Ein Gegenstand bis
+  2 cm neben der Kontur sperrte das Drehen nicht (jetzt schon), die
+  Bedingung „keine Mission“ ist eine Erlaubnisliste, zwei Lücken in den
+  Tests, ein Kriterium „Befehle nur im Fenster des Wächters“, Winkel mit
+  Nachlauf, Texte. Offen festgehalten: die drei Grenzen oben.
+- **Tests auf dem zusammengeführten Stand:** robot_navigation 1009,
+  robot_bringup 361, mission_manager 204 (1 bekannter Fehler der Umgebung),
+  tools/kartierung 721 (23 übersprungen), tools/simulation 656 (7 bekannte
+  Fehler der Umgebung). Befehlsprofil wie die Referenz.
+- **Reihenfolge am Roboter**, jede Stufe zuerst ohne Antrieb und mit
+  eigenem Auftrag: `suchen`, dann `bewegung_scharf`, dann `umsehen` ohne
+  Zusatz (Kette ohne Drehung), dann mit `heck_bestaetigt` aufgebockt
+  (Drehrate, Odometrie, blockiertes Rad). Mit Antrieb erst danach und mit
+  eigener festgehaltener Freigabe.
+
 **12.12.2026 (abends): Zusatz „Bewegung ohne Befehl entzieht die
 Freigabe“ (`bewegung_scharf`, Vorgabe aus) gebaut, in der Simulation
 geprüft und zusammengeführt; kein Auftrag am Roboter.**
@@ -1417,11 +1481,11 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-In der Cloud die Stufe `umsehen` bauen (Drehen auf der Stelle zum
-Wiederfinden, KONZEPT 10.18, mit Zusatz `heck_bestaetigt`, Vorgabe aus) und
-in der Simulation prüfen. Am Roboter gibt es bis dahin keinen Auftrag
-(siehe [AUFTRAG.md](AUFTRAG.md)). Danach folgen Freikommen und ein Auftrag
-ohne Antrieb für die Stufe `suchen` am Jetson (dabei zählen: gerades
-Tragen, Fehlalarme des Schattens, Rechenzeit der Lageprüfung). Der nächste
-Fahrauftrag folgt dem freien Erproben (KONZEPT 10.13).
+In der Cloud das Paket Freikommen bauen (kurz rückwärts auf der eigenen
+Spur, KONZEPT 10.16, Vorgabe aus) und in der Simulation prüfen. Am Roboter
+gibt es bis dahin keinen Auftrag (siehe [AUFTRAG.md](AUFTRAG.md)). Danach
+folgt ein Auftrag ohne Antrieb für die Stufe `suchen` am Jetson (dabei
+zählen: gerades Tragen, Fehlalarme des Schattens, Rechenzeit der
+Lageprüfung); `bewegung_scharf` und `umsehen` folgen in der Reihenfolge
+oben. Der nächste Fahrauftrag folgt dem freien Erproben (KONZEPT 10.13).
 

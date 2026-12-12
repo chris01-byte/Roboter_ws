@@ -1391,6 +1391,17 @@ Umsetzung (Agent):
   Laser ihn sieht. Direkt hinter ihm sieht er niemanden. Deshalb nach dem
   Absetzen einen Schritt zur Seite oder nach vorn treten und nicht direkt
   hinter ihm stehen bleiben.
+- **Nachtrag 12.12.2026 (spät, Agent):** `umsehen` ist gebaut und in der
+  Simulation geprüft, mit beiden Schaltern auf aus (Stand und Zahlen im
+  STATUS). Zwei Punkte gehen über die Frage oben hinaus:
+  - Der Abbruch „Drehen blockiert“ greift nur bei einem **festen**
+    Gegenstand hinter Amadeus. Einen leichten (Tasche, Stuhlbein, Fuß)
+    würde er mit etwa 4 cm/s weiterschieben, bis der Schritt von etwa 90°
+    endet, in bis zu drei Schritten. Wie der Antrieb bei blockiertem Rad
+    reagiert, wird aufgebockt gemessen. Das Ergebnis geht vor der ersten
+    Fahrt mit `heck_bestaetigt` an den Projektinhaber.
+  - Strenger als gefragt: Auch ein Gegenstand bis 2 cm neben der eigenen
+    Kontur sperrt das Drehen (wie beim Start, höchstens 3 Laserpunkte).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 
