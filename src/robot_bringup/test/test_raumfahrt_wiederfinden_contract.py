@@ -3,8 +3,8 @@
 Schalter des Pakets Wiederfinden (docs/handkartierung/KONZEPT.md 2.22, 2.23,
 10.15): raumfahrt.launch.py und raumfahrt_kern.launch.py nehmen
 ``wiederfinden`` mit den Stufen aus, beobachten, pruefen, suchen, umsehen an.
-In diesem Stand startbar sind aus, beobachten und pruefen (am Roboter nur
-ohne Antrieb).
+In diesem Stand startbar sind aus, beobachten, pruefen (am Roboter nur ohne
+Antrieb) und suchen (am Roboter auch mit Antrieb).
 
 - ``aus`` (Vorgabe) ist ausdrücklich dasselbe wie ohne Argument: derselbe
   Lauf (Knoten, Parameter, Umbenennungen, Zeitstaffel, Meldungen), auch auf
@@ -20,11 +20,17 @@ ohne Antrieb).
   kommt hinzu. Der Start prüft dazu den Stand von Wächter und
   mission_manager. raumfahrt.launch.py lehnt pruefen mit Antrieb ab
   (Entscheidung des Integrators 3.8: pruefen nur zusammen mit suchen mit
-  Antrieb an den Roboter, suchen ist noch nicht gebaut); der Kern allein
-  (Simulation) startet es auch mit antrieb:=true.
+  Antrieb an den Roboter); der Kern allein (Simulation) startet es auch mit
+  antrieb:=true.
+- ``suchen``: dazu nur der Wächter mit ``auto_relocalization`` (echter
+  Wahrheitswert); Lokalisierer, mission_manager, Fahrtor und alle übrigen
+  Knoten bleiben wie mit pruefen, kein Knoten kommt hinzu. Der Start prüft
+  dazu den Stand von Wächter und Wiederfinden-Ablauf. Mit Antrieb ist von
+  pruefen und suchen nur suchen startbar (suchen schließt pruefen ein).
 - Jede andere Stufe bricht ab, bevor etwas startet (auch der Laser):
-  suchen, umsehen als „noch nicht gebaut“, alles andere als unbekannte
-  Stufe.
+  umsehen als „noch nicht gebaut“, alles andere als unbekannte Stufe. Die
+  Zusätze wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt
+  sind noch nicht gebaut: jede Angabe bricht ab, auch false.
 
 Ausgewertet wie test_raumfahrt_launch_contract.py (dessen Auswertung wird
 benutzt), ohne einen Prozess zu starten.
@@ -46,8 +52,9 @@ from test_raumfahrt_launch_contract import (  # noqa: E402
     _auswerten, _modul, _raumfahrt, _stand_vorgeben, _text, braucht_pakete)
 
 STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-GEBAUT = ('aus', 'beobachten', 'pruefen')
-NICHT_GEBAUT = ('suchen', 'umsehen')
+GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen')
+NICHT_GEBAUT = ('umsehen',)
+ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
 LOKALISIERER = 'global_scan_localizer'
 WAECHTER = 'localization_guard'
 MISSION = 'mission_manager'
@@ -59,12 +66,23 @@ ECHT = object()
 # Stufe pruefen: Wächter wie heute plus die beiden Schalter (Entwurf Abschnitt 4)
 WAECHTER_HEUTE = {'auto_global_localization': True, 'require_global_scan_match': True}
 WAECHTER_PRUEFEN = dict(WAECHTER_HEUTE, continuous_pose_check=True, unbidden_motion_watch=True)
+# Stufe suchen: dazu nur auto_relocalization am Wächter
+WAECHTER_SUCHEN = dict(WAECHTER_PRUEFEN, auto_relocalization=True)
 MELDUNG_PRUEFEN = ('Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung '
                    'des Wächters (bei Verlust hält das Fahrtor bis zum Neustart), Bewegung ohne '
                    'Befehl nur als Schatten, mission_manager meldet den Standort.')
+MELDUNG_SUCHEN = ('Wiederfinden: Stufe suchen – wie pruefen, dazu sucht der Wächter nach einem '
+                  'Verlust im Stand von selbst neu (Vollscan-Auftrag wie beim Start, keine '
+                  'Fahrbefehle) und leert die lokale Kostenkarte; eine beendete Raumfahrt bleibt '
+                  'beendet (neu beauftragen), nach gescheiterten Aufträgen braucht Amadeus Hilfe.')
 OHNE_ANTRIEB_GRUND = ('wiederfinden:=pruefen nur ohne Antrieb (antrieb:=false): pruefen geht nur '
                       'zusammen mit suchen mit Antrieb an den Roboter (Entscheidung des '
-                      'Integrators 3.8), und suchen ist noch nicht gebaut')
+                      'Integrators 3.8); mit Antrieb wiederfinden:=suchen (schließt pruefen ein)')
+# Zeilen, die raumfahrt_pruefen.py (Stufe suchen) in der Ausgabe des Starts zählt: Eine
+# Meldung des Starts darf keine davon enthalten
+ZAEHLZEILEN = ('Wiederfinden: Suchauftrag', 'Wiederfinden: braucht Hilfe',
+               'Wiederfinden: Standort wiedergefunden', 'Wiederfinden: Freigabe entzogen',
+               'Lokale Kostenkarte geleert', 'Lokale Kostenkarte nicht geleert')
 
 
 @pytest.fixture(scope='module')
@@ -90,14 +108,16 @@ def _quelle(name, ordner=NAVIGATION):
 
 
 def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter=ECHT,
-           missionsdienst=ECHT):
+           missionsdienst=ECHT, ablauf=ECHT):
     """Gespielte robot_navigation und mission_manager vor allen anderen auf sys.path.
 
     In robot_navigation das Fahrtor dieses Stands (STAND_K6B) und
-    Lokalisierer, Lageprüfung bzw. Wächter, in mission_manager der Knoten:
-    ECHT = Quelltext dieses Stands, None = Modul fehlt, sonst der Text.
+    Lokalisierer, Lageprüfung, Wächter bzw. Wiederfinden-Ablauf
+    (relocalization_policy), in mission_manager der Knoten: ECHT =
+    Quelltext dieses Stands, None = Modul fehlt, sonst der Text.
     Unabhängig davon, welcher Stand in der geladenen Umgebung installiert
-    ist. -> Pfade (Lokalisierer, Lageprüfung, Wächter, mission_manager).
+    ist. -> Pfade (Lokalisierer, Lageprüfung, Wächter, mission_manager,
+    Wiederfinden-Ablauf).
     """
     tor = _stand_vorgeben(tmp_path, monkeypatch, *ALT_TOR, _quelle('cmd_vel_mission_gate.py'))
     pfade = []
@@ -112,6 +132,11 @@ def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter
         tmp_path, monkeypatch, *ALT_MISSION,
         _quelle('mission_manager_node.py', MISSIONSDIENST) if missionsdienst is ECHT
         else missionsdienst))
+    pfad = tor.parent / 'relocalization_policy.py'
+    if ablauf is not None:
+        pfad.write_text(_quelle('relocalization_policy.py') if ablauf is ECHT else ablauf,
+                        encoding='utf-8')
+    pfade.append(pfad)
     return tuple(pfade)
 
 
@@ -128,24 +153,37 @@ def test_stufen_vorgabe_und_argumente():
     # Entscheidung des Integrators 3.8: pruefen am Roboter nur ohne Antrieb
     assert kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB == ('pruefen',)
     assert set(kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB) <= set(GEBAUT) - {'aus'}
+    # suchen ist mit Antrieb startbar: es schließt pruefen ein (Entscheidung 3.8)
+    assert 'suchen' not in kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB
+    assert GEBAUT.index('suchen') > GEBAUT.index('pruefen')
+    # Zusätze: noch nicht gebaut, nicht deklariert, nicht in den Argumenten der Raumfahrt
+    assert kern.WIEDERFINDEN_ZUSAETZE == ZUSAETZE
     raumfahrt = _modul(RAUMFAHRT)
     assert 'wiederfinden' in raumfahrt.ARGUMENTE
+    assert not set(ZUSAETZE) & set(raumfahrt.ARGUMENTE)
     # je Stufe ohne Antrieb ein eigener, wörtlicher Grund (grep im Auftrag)
     assert set(raumfahrt.NUR_OHNE_ANTRIEB_GRUND) == set(kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB)
     assert raumfahrt.NUR_OHNE_ANTRIEB_GRUND['pruefen'].startswith(OHNE_ANTRIEB_GRUND)
     assert raumfahrt.NUR_OHNE_ANTRIEB_GRUND['pruefen'].endswith('; nichts gestartet.')
+    assert 'noch nicht gebaut' not in raumfahrt.NUR_OHNE_ANTRIEB_GRUND['pruefen']
     assert "'wiederfinden:=pruefen nur ohne Antrieb (antrieb:=false)" in RAUMFAHRT.read_text(
         encoding='utf-8')
-    # je gebauter Stufe außer aus eine Meldung; die von pruefen wörtlich im Quelltext
+    # je gebauter Stufe außer aus eine Meldung; die von pruefen und suchen wörtlich im
+    # Quelltext; keine Meldung enthält eine Zeile, die das Prüfwerkzeug zählt
     assert set(kern.WIEDERFINDEN_MELDUNGEN) == set(GEBAUT) - {'aus'}
     assert kern.WIEDERFINDEN_MELDUNGEN['pruefen'] == MELDUNG_PRUEFEN
-    assert "'Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung " in \
-        KERN.read_text(encoding='utf-8')
+    assert kern.WIEDERFINDEN_MELDUNGEN['suchen'] == MELDUNG_SUCHEN
+    text = KERN.read_text(encoding='utf-8')
+    assert "'Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung " in text
+    assert "'Wiederfinden: Stufe suchen – wie pruefen, dazu sucht der Wächter nach einem '" in text
+    for meldung in kern.WIEDERFINDEN_MELDUNGEN.values():
+        assert not [z for z in ZAEHLZEILEN if z in meldung], meldung
     for modul in (kern, raumfahrt):
         vorgaben = {e.name: _text(LaunchContext(), e.default_value)
                     for e in modul.generate_launch_description().entities
                     if isinstance(e, DeclareLaunchArgument)}
         assert vorgaben['wiederfinden'] == 'aus', modul
+        assert not set(ZUSAETZE) & set(vorgaben), modul           # noch nicht gebaut
     # Die Startdatei reicht ihr Argument an den Kern weiter
     assert "'wiederfinden': LaunchConfiguration('wiederfinden')," in RAUMFAHRT.read_text(
         encoding='utf-8')
@@ -292,6 +330,7 @@ def test_schalter_der_tabelle_sind_die_parameter_der_knoten():
         ('pruefen', WAECHTER, 'continuous_pose_check'),
         ('pruefen', WAECHTER, 'unbidden_motion_watch'),
         ('pruefen', MISSION, 'report_localization_state'),
+        ('suchen', WAECHTER, 'auto_relocalization'),
     )
     quellen = {LOKALISIERER: _quelle('global_scan_localizer.py'),
                WAECHTER: _quelle('localization_guard.py'),
@@ -304,13 +343,16 @@ def test_schalter_der_tabelle_sind_die_parameter_der_knoten():
     assert "'unbidden_motion_watch verlangt continuous_pose_check true'" in quellen[WAECHTER]
     assert WAECHTER_PRUEFEN['continuous_pose_check'] is True
     assert "'require_localization_for_real_go_to_room true'" in quellen[MISSION]
+    # Wächter: die neue Suche verlangt Lageprüfung und Schatten (suchen schließt pruefen ein)
+    assert "'auto_relocalization verlangt continuous_pose_check und '" in quellen[WAECHTER]
+    assert WAECHTER_SUCHEN['unbidden_motion_watch'] is True
 
 
 @braucht_pakete
 def test_pruefen_mit_antrieb_startet_die_raumfahrt_nicht(karte, monkeypatch, tmp_path):
     """Entscheidung des Integrators 3.8: pruefen geht nur zusammen mit suchen mit Antrieb an den
-    Roboter; solange suchen nicht gebaut ist, startet raumfahrt.launch.py pruefen nur ohne
-    Antrieb. Nichts startet, auch der Laser nicht."""
+    Roboter; raumfahrt.launch.py startet pruefen nur ohne Antrieb, mit Antrieb gilt suchen.
+    Nichts startet, auch der Laser nicht."""
     _stand(tmp_path, monkeypatch)
     lauf = Lauf()
     with pytest.raises(RuntimeError, match=re.escape(OHNE_ANTRIEB_GRUND)) as fehler:
@@ -327,9 +369,9 @@ def test_pruefen_mit_antrieb_startet_die_raumfahrt_nicht(karte, monkeypatch, tmp
             eintrag.execute(kontext)
     with pytest.raises(RuntimeError, match=re.escape(OHNE_ANTRIEB_GRUND)):
         modul._pruefen(kontext)
-    # Derselbe Stand: pruefen ohne Antrieb, beobachten und aus mit Antrieb starten
+    # Derselbe Stand: pruefen ohne Antrieb, aus, beobachten und suchen mit Antrieb starten
     assert KERN_NAMEN <= _raumfahrt(karte, antrieb='false', wiederfinden='pruefen').namen()
-    for stufe in ('aus', 'beobachten'):
+    for stufe in ('aus', 'beobachten', 'suchen'):
         assert KERN_NAMEN <= _raumfahrt(karte, antrieb='true', wiederfinden=stufe).namen()
 
 
@@ -390,6 +432,201 @@ def test_alter_stand_bricht_erst_mit_pruefen_ab(karte, monkeypatch, tmp_path, wa
             assert KERN_NAMEN <= _auswerten(start, wiederfinden=stufe, **argumente).namen()
 
 
+# --- suchen: der Wächter sucht im Stand neu ---------------------------------------------
+def _paare_suchen(karte):
+    """(pruefen, suchen) für den Roboterstart ohne Antrieb (pruefen mit Antrieb startet er
+    nicht) und den Kern mit und ohne Antrieb."""
+    paare = [(_raumfahrt(karte, wiederfinden='pruefen'), _raumfahrt(karte, wiederfinden='suchen'))]
+    for antrieb in ('false', 'true'):
+        paare.append((_auswerten(KERN, karte=karte, antrieb=antrieb, wiederfinden='pruefen'),
+                      _auswerten(KERN, karte=karte, antrieb=antrieb, wiederfinden='suchen')))
+    return paare
+
+
+@braucht_pakete
+def test_suchen_schliesst_pruefen_ein(karte, monkeypatch, tmp_path):
+    """Gegenüber pruefen ändern sich nur der Wächter (auto_relocalization true, echter
+    Wahrheitswert) und die Meldung; kein Knoten mehr oder weniger, gleiche Zeitstaffel."""
+    _stand(tmp_path, monkeypatch)
+    for pruefen, suchen in _paare_suchen(karte):
+        assert suchen.satz() == pruefen.satz() and len(suchen.knoten) == len(pruefen.knoten)
+        for k in suchen.knoten:
+            vorher = pruefen.eins(k.name)
+            assert k.zeit == vorher.zeit == ZEITEN.get(k.name, 0.0), k.name
+            assert _ohne_parameter(k) == _ohne_parameter(vorher), k.name
+            if k.name == WAECHTER:
+                assert vorher.parameter == [WAECHTER_PRUEFEN]
+                assert k.parameter == [WAECHTER_SUCHEN]
+                wert = k.werte['auto_relocalization']
+                assert wert is True and type(wert) is bool
+            else:
+                # Lokalisierer, mission_manager, Fahrtor, Kollisionsmonitor, Nav2, AMCL …
+                assert k == vorher, k.name
+        # statt der Meldung von pruefen genau die von suchen, sonst dieselben
+        assert [MELDUNG_PRUEFEN if m == MELDUNG_SUCHEN else m
+                for m in suchen.meldungen] == pruefen.meldungen
+        assert MELDUNG_SUCHEN in suchen.meldungen
+
+
+@braucht_pakete
+def test_suchen_gegen_aus(karte, monkeypatch, tmp_path):
+    """Gegenüber aus: Lokalisierer wie beobachten, Wächter wie pruefen plus
+    auto_relocalization, mission_manager wie pruefen; Fahrtor und alle übrigen gleich."""
+    _stand(tmp_path, monkeypatch)
+    for antrieb in ('false', 'true'):
+        for aus, suchen in ((_raumfahrt(karte, antrieb=antrieb),
+                             _raumfahrt(karte, antrieb=antrieb, wiederfinden='suchen')),
+                            (_auswerten(KERN, karte=karte, antrieb=antrieb),
+                             _auswerten(KERN, karte=karte, antrieb=antrieb,
+                                        wiederfinden='suchen'))):
+            assert suchen.satz() == aus.satz() and len(suchen.knoten) == len(aus.knoten)
+            for k in suchen.knoten:
+                vorher = aus.eins(k.name)
+                assert _ohne_parameter(k) == _ohne_parameter(vorher), k.name
+                if k.name == LOKALISIERER:
+                    assert k.parameter == [{'continuous_pose_check': True}]
+                elif k.name == WAECHTER:
+                    assert vorher.parameter == [WAECHTER_HEUTE]
+                    assert k.parameter == [WAECHTER_SUCHEN]
+                elif k.name == MISSION:
+                    assert k.parameter[1] == dict(vorher.parameter[1],
+                                                  report_localization_state=True)
+                else:
+                    assert k == vorher, k.name
+            # Das Fahrtor bleibt (Schutzbereich, nicht geändert), auch mit Antrieb
+            assert suchen.eins('cmd_vel_mission_gate') == aus.eins('cmd_vel_mission_gate')
+            neu = [m for m in suchen.meldungen if m not in aus.meldungen]
+            assert neu == [MELDUNG_SUCHEN]
+            assert [m for m in suchen.meldungen if m != neu[0]] == aus.meldungen
+
+
+@braucht_pakete
+def test_suchen_mit_antrieb_startet_die_raumfahrt(karte, monkeypatch, tmp_path):
+    """Entscheidung des Integrators 3.8: Mit Antrieb ist von pruefen und suchen nur suchen
+    startbar (suchen schließt pruefen ein); hwt601_active_drive folgt dem Antrieb wie immer."""
+    _stand(tmp_path, monkeypatch)
+    lauf = _raumfahrt(karte, antrieb='true', wiederfinden='suchen')
+    assert KERN_NAMEN <= lauf.namen()
+    assert lauf.eins('cmd_vel_mission_gate').werte['hwt601_active_drive'] is True
+    assert lauf.eins(WAECHTER).werte == WAECHTER_SUCHEN
+    assert 'Raumfahrt MIT Antrieb: Amadeus faehrt auf Raumauftraege, ohne Nahbereichssensoren. ' \
+           'Halt: NOT-AUS der App.' in lauf.meldungen
+    # pruefen allein mit Antrieb: weiterhin nicht, der Grund nennt suchen als Weg
+    with pytest.raises(RuntimeError, match=re.escape(OHNE_ANTRIEB_GRUND)):
+        _raumfahrt(karte, Lauf(), antrieb='true', wiederfinden='pruefen')
+    # die Prüfung ganz oben allein lässt suchen mit Antrieb durch
+    kontext = LaunchContext()
+    kontext.launch_configurations.update({'karte': karte, 'stillstand_bestaetigt': 'true',
+                                          'antrieb': 'true', 'wiederfinden': 'suchen'})
+    modul = _modul(RAUMFAHRT)
+    for eintrag in modul.generate_launch_description().entities:
+        if isinstance(eintrag, DeclareLaunchArgument):
+            eintrag.execute(kontext)
+    assert modul._pruefen(kontext) == []
+
+
+@braucht_pakete
+def test_suchen_zusatzparameter_zuletzt(karte, monkeypatch, tmp_path, zusatz):
+    """Simulation des Kerns: die Parameterdatei auch am Wächter der Stufe suchen zuletzt."""
+    _stand(tmp_path, monkeypatch)
+    for antrieb in ('false', 'true'):
+        lauf = _auswerten(KERN, karte=karte, antrieb=antrieb, wiederfinden='suchen',
+                          zusatz_parameter=zusatz)
+        assert lauf.eins(WAECHTER).parameter == [WAECHTER_SUCHEN, zusatz]
+        for name in KERN_NAMEN:
+            assert lauf.eins(name).parameter[-1] == zusatz, name
+
+
+# Wächter der Stufe pruefen (vor W4b): beide Schalter der Stufe pruefen, keine neue Suche
+WAECHTER_PRUEFEN_STAND = ("self.declare_parameter('continuous_pose_check', False)\n"
+                          "self.declare_parameter('unbidden_motion_watch', False)\n")
+
+
+@braucht_pakete
+@pytest.mark.parametrize('waechter, ablauf, datei, fehlt', [
+    (WAECHTER_PRUEFEN_STAND, ECHT, 'localization_guard.py',
+     'auto_relocalization, clear_entirely_local_costmap'),
+    (WAECHTER_PRUEFEN_STAND + "self.declare_parameter('auto_relocalization', False)\n", ECHT,
+     'localization_guard.py', 'clear_entirely_local_costmap'),
+    (ECHT, 'class RelocalizationPolicy:\n    pass\n', 'relocalization_policy.py',
+     'cannot_search_here'),
+    (ECHT, "HELP_TEXTS = {'cannot_search_here': ''}\n", 'relocalization_policy.py',
+     'RelocalizationPolicy'),
+], ids=['waechter-pruefen', 'waechter-ohne-kostenkarte', 'ablauf-ohne-enge-stelle',
+        'ablauf-ohne-ablauf'])
+def test_alter_stand_bricht_erst_mit_suchen_ab(karte, monkeypatch, tmp_path, waechter, ablauf,
+                                               datei, fehlt):
+    """rclpy übergeht unbekannte Parameter still: Ein Wächter vor der Stufe suchen hielte nach
+    einem Verlust bis zum Neustart, ohne Meldung. Mit aus, beobachten und pruefen startet
+    derselbe Stand (bis pruefen wird weder Wächter-Stand der Stufe suchen noch Ablauf
+    geprüft)."""
+    pfade = dict(zip(('global_scan_localizer.py', 'pose_check.py', 'localization_guard.py',
+                      'mission_manager_node.py', 'relocalization_policy.py'),
+                     _stand(tmp_path, monkeypatch, waechter=waechter, ablauf=ablauf)))
+    meldung = 'robot_navigation ist zu alt für wiederfinden:=suchen: zuerst neu bauen; nichts ' \
+              'gestartet'
+    for start, argumente in ((KERN, {'karte': karte}),
+                             (RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'})):
+        for antrieb in ('false', 'true'):
+            lauf = Lauf()
+            with pytest.raises(RuntimeError, match=re.escape(meldung)) as fehler:
+                _auswerten(start, lauf, antrieb=antrieb, wiederfinden='suchen', **argumente)
+            assert lauf.knoten == [], (start.name, antrieb)          # auch der Laser nicht
+            assert str(pfade[datei]) in str(fehler.value)
+            assert f'kennt {fehlt} nicht' in str(fehler.value)
+        for stufe in ('aus', 'beobachten', 'pruefen'):
+            assert KERN_NAMEN <= _auswerten(start, wiederfinden=stufe, **argumente).namen()
+
+
+@braucht_pakete
+def test_fehlender_ablauf_bricht_erst_mit_suchen_ab(karte, monkeypatch, tmp_path):
+    """Ohne relocalization_policy im gefundenen Paket bricht suchen ab (nicht importierbar);
+    der Stand bis pruefen prüft das Modul nicht (der Wächter selbst importiert es)."""
+    _stand(tmp_path, monkeypatch, ablauf=None)
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match='robot_navigation ist nicht importierbar '
+                                           r'\(robot_navigation.relocalization_policy'):
+        _raumfahrt(karte, lauf, wiederfinden='suchen')
+    assert lauf.knoten == []
+    assert KERN_NAMEN <= _raumfahrt(karte, wiederfinden='pruefen').namen()
+
+
+# --- Zusätze: noch nicht gebaut -----------------------------------------------------------
+@braucht_pakete
+@pytest.mark.parametrize('name', ZUSAETZE)
+def test_zusaetze_noch_nicht_gebaut(karte, monkeypatch, tmp_path, name):
+    """wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt sind nicht gebaut: jede
+    Angabe (auch false oder leer) bricht vor dem Start ab, in jeder Stufe, mit und ohne
+    Antrieb, in raumfahrt.launch.py mit demselben Grund wie im Kern (nicht als fremdes
+    Argument). Nichts startet, auch der Laser nicht."""
+    _stand(tmp_path, monkeypatch)
+    meldung = (f'{name}:= ist noch nicht gebaut (Zusatz des Pakets Wiederfinden; startbar ist '
+               'nur wiederfinden:=STUFE); nichts gestartet.')
+    for wert in ('true', 'false', ''):
+        for stufe in ('aus', 'suchen'):
+            for antrieb in ('false', 'true'):
+                for datei, argumente in (
+                        (RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'}),
+                        (KERN, {'karte': karte})):
+                    lauf = Lauf()
+                    with pytest.raises(RuntimeError, match=re.escape(meldung)):
+                        _auswerten(datei, lauf, antrieb=antrieb, wiederfinden=stufe,
+                                   **{name: wert}, **argumente)
+                    assert lauf.knoten == [], (datei.name, wert, stufe, antrieb)
+                    if datei == RAUMFAHRT:
+                        assert lauf.meldungen == []
+    # Die Prüfung ganz oben allein (vor Basis und Kern) findet es selbst
+    kontext = LaunchContext()
+    kontext.launch_configurations.update({'karte': karte, 'stillstand_bestaetigt': 'true',
+                                          name: 'true'})
+    modul = _modul(RAUMFAHRT)
+    for eintrag in modul.generate_launch_description().entities:
+        if isinstance(eintrag, DeclareLaunchArgument):
+            eintrag.execute(kontext)
+    with pytest.raises(RuntimeError, match=re.escape(meldung)):
+        modul._pruefen(kontext)
+
+
 # --- falsche Stufe: nichts startet ----------------------------------------------------
 FALSCH = [(stufe, 'noch nicht gebaut') for stufe in NICHT_GEBAUT] + [
     (stufe, 'wiederfinden:= muss eine der Stufen aus, beobachten, pruefen, suchen, umsehen sein')
@@ -413,7 +650,7 @@ def test_falsche_stufe_bricht_vor_dem_start_ab(karte, monkeypatch, tmp_path, stu
                 assert lauf.meldungen == []
     if stufe in NICHT_GEBAUT:
         assert (f'wiederfinden:={stufe} ist noch nicht gebaut (startbar: aus, beobachten, '
-                'pruefen)') in str(fehler.value)
+                'pruefen, suchen)') in str(fehler.value)
 
 
 @braucht_pakete
@@ -492,6 +729,10 @@ def test_stand_wiederfinden_nennt_die_namen_der_knoten():
          ('continuous_pose_check', 'unbidden_motion_watch')),
         ('pruefen', 'mission_manager', 'mission_manager.mission_manager_node',
          ('report_localization_state',)),
+        ('suchen', 'robot_navigation', 'robot_navigation.localization_guard',
+         ('auto_relocalization', 'clear_entirely_local_costmap')),
+        ('suchen', 'robot_navigation', 'robot_navigation.relocalization_policy',
+         ('RelocalizationPolicy', 'cannot_search_here')),
     )
     for ab, paket, modul, namen in kern.STAND_WIEDERFINDEN:
         assert ab in GEBAUT and ab != 'aus'
@@ -510,6 +751,13 @@ def test_stand_wiederfinden_nennt_die_namen_der_knoten():
         assert f'def {name}(' in lagepruefung, name
     # Der Kern setzt den Schalter
     assert "{'continuous_pose_check': True}" in KERN.read_text(encoding='utf-8')
+    # Stufe suchen: Schalter mit Vorgabe aus, der Dienst der Kostenkarte als Wert, der
+    # Ablauf als Klasse; der Wächter lädt ihn aus demselben Paket
+    waechter = _quelle('localization_guard.py')
+    assert "self.declare_parameter('auto_relocalization', False)" in waechter
+    assert "'/local_costmap/clear_entirely_local_costmap'" in waechter
+    assert 'from robot_navigation.relocalization_policy import (' in waechter
+    assert 'class RelocalizationPolicy:' in _quelle('relocalization_policy.py')
 
 
 # --- Köpfe ------------------------------------------------------------------------------
@@ -517,13 +765,20 @@ def test_koepfe_erklaeren_den_schalter():
     kern = KERN.read_text(encoding='utf-8').split('import importlib.util')[0]
     for satz in ('wiederfinden', 'aus, beobachten, pruefen, suchen, umsehen', 'Vorgabe aus',
                  'noch nicht gebaut', '/localization/pose_check_json', 'Niemand handelt danach',
-                 'STAND_WIEDERFINDEN', 'erst messen', 'startbar sind aus, beobachten und pruefen',
-                 'report_localization_state', 'unbidden_motion_watch',
+                 'STAND_WIEDERFINDEN', 'erst messen',
+                 'startbar sind aus, beobachten, pruefen und suchen',
+                 'report_localization_state', 'unbidden_motion_watch', 'auto_relocalization',
                  'Entscheidung des Integrators 3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB',
-                 'Simulation'):
+                 'WIEDERFINDEN_ZUSAETZE', 'wiederfinden_bewegung_scharf',
+                 'wiederfinden_heck_bestaetigt', 'nur suchen startbar', 'Simulation'):
         assert satz in kern, satz
     raumfahrt = RAUMFAHRT.read_text(encoding='utf-8').split('import importlib.util')[0]
     for satz in ('wiederfinden (Vorgabe aus)', '[--wiederfinden STUFE]', 'noch nicht gebaut',
                  'rosbridge,\n#      wiederfinden).', 'NUR OHNE Antrieb',
-                 'Entscheidung des Integrators\n#  3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB'):
+                 'Entscheidung des Integrators 3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB',
+                 'WIEDERFINDEN_ZUSAETZE', 'wiederfinden:=suchen'):
         assert satz in raumfahrt, satz
+    # Kein Kopf behauptet noch, suchen sei nicht gebaut
+    for kopf in (kern, raumfahrt):
+        assert 'suchen ist noch nicht gebaut' not in kopf
+        assert 'suchen nicht gebaut ist' not in kopf

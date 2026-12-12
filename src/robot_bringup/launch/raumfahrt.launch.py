@@ -54,13 +54,18 @@
 #  wiederfinden (Vorgabe aus): Schalter des Pakets Wiederfinden, an den Kern
 #  durchgereicht (Stufen und Wirkung: Kopf von raumfahrt_kern.launch.py). In
 #  diesem Stand startbar: aus (wie vor dem Paket), beobachten (laufende
-#  Lagepruefung nur als Status, niemand handelt danach) und pruefen (die
-#  Lagepruefung ist Freigabebedingung des Waechters) NUR OHNE Antrieb;
-#  suchen und umsehen brechen ab, bevor etwas startet (noch nicht gebaut).
-#  pruefen mit antrieb:=true bricht ebenso ab: Entscheidung des Integrators
-#  3.8 (KONZEPT 10.16), pruefen geht nur zusammen mit suchen mit Antrieb an
-#  den Roboter, und suchen ist noch nicht gebaut (Kern:
-#  WIEDERFINDEN_NUR_OHNE_ANTRIEB).
+#  Lagepruefung nur als Status, niemand handelt danach), pruefen (die
+#  Lagepruefung ist Freigabebedingung des Waechters) NUR OHNE Antrieb und
+#  suchen (dazu sucht der Waechter nach einem Verlust im Stand von selbst
+#  neu), auch mit Antrieb. umsehen bricht ab, bevor etwas startet (noch
+#  nicht gebaut), ebenso jede Angabe der Zusaetze
+#  wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt (noch nicht
+#  gebaut; Kern: WIEDERFINDEN_ZUSAETZE). pruefen mit antrieb:=true bricht
+#  ebenso ab: Entscheidung des Integrators 3.8 (KONZEPT 10.16), pruefen geht
+#  nur zusammen mit suchen mit Antrieb an den Roboter; mit Antrieb gilt
+#  dafuer wiederfinden:=suchen, das pruefen einschliesst (Kern:
+#  WIEDERFINDEN_NUR_OHNE_ANTRIEB). Ohne suchen bliebe Amadeus nach einem
+#  Standortverlust bis zum Neustart stehen.
 #
 #  Gestartet wird ueber
 #      bash tools/kartierung/start_raumfahrt.sh --steht-still [--antrieb]
@@ -108,7 +113,10 @@
 #      aenderbar, siehe oben). Sonst erreicht der NOT-AUS der App Amadeus
 #      nicht.
 #    - Mit Antrieb keine Stufe aus WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns
-#      (wiederfinden:=pruefen, solange suchen nicht gebaut ist).
+#      (wiederfinden:=pruefen; mit Antrieb wiederfinden:=suchen).
+#    - Kein Zusatz aus WIEDERFINDEN_ZUSAETZE des Kerns (noch nicht gebaut);
+#      geprueft vor der Erlaubnisliste, damit der Grund „noch nicht gebaut“
+#      heisst.
 # =====================================================================
 import importlib.util
 import os
@@ -139,14 +147,15 @@ APP_PORT = '9090'
 ARGUMENTE = ('karte', 'antrieb', 'stillstand_bestaetigt', 'hwt601_accel_ms', 'app_dienste',
              'rosbridge', 'wiederfinden')
 # Paket Wiederfinden, Entscheidung des Integrators 3.8 (KONZEPT 10.16): Die
-# Stufen in WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns (bisher nur pruefen)
-# startet die Raumfahrt nur ohne Antrieb. Grund je Stufe woertlich, damit
-# Auftraege ihn mit grep finden.
+# Stufen in WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns (nur pruefen) startet die
+# Raumfahrt nur ohne Antrieb; mit Antrieb gilt dafuer suchen. Grund je Stufe
+# woertlich, damit Auftraege ihn mit grep finden.
 NUR_OHNE_ANTRIEB_GRUND = {
     'pruefen': ('wiederfinden:=pruefen nur ohne Antrieb (antrieb:=false): pruefen geht nur '
                 'zusammen mit suchen mit Antrieb an den Roboter (Entscheidung des Integrators '
-                '3.8), und suchen ist noch nicht gebaut; mit pruefen allein bliebe Amadeus nach '
-                'einem Standortverlust bis zum Neustart stehen; nichts gestartet.'),
+                '3.8); mit Antrieb wiederfinden:=suchen (schließt pruefen ein), mit pruefen '
+                'allein bliebe Amadeus nach einem Standortverlust bis zum Neustart stehen; '
+                'nichts gestartet.'),
 }
 
 
@@ -193,14 +202,20 @@ def _pruefen(context):
 
     Kern und Basis pruefen sich beim Einbinden selbst; hier laufen dieselben
     Pruefungen vorher, damit bei einem Fehler auch die Basis nicht startet.
-    Zuerst die Erlaubnisliste: Hier stehen in context.launch_configurations
-    nur die Kommandozeile und die Vorgaben der eigenen Argumente.
+    Zuerst die Erlaubnisliste (davor nur zusatz_parameter und die noch nicht
+    gebauten Zusaetze des Pakets Wiederfinden, je mit eigenem Grund): Hier
+    stehen in context.launch_configurations nur die Kommandozeile und die
+    Vorgaben der eigenen Argumente.
     """
     konfiguration = context.launch_configurations
     # Nur die Simulation startet den Kern allein und gibt ihm eine Datei.
     if 'zusatz_parameter' in konfiguration:
         raise RuntimeError('zusatz_parameter nur für die Simulation des Kerns; '
                            'nichts gestartet.')
+    kern = _modul_aus(KERN, 'raumfahrt_kern_pruefung')
+    # Paket Wiederfinden: Zusaetze noch nicht gebaut (derselbe Grund wie im
+    # Kern, vor der Erlaubnisliste; sie stehen nicht in ARGUMENTE)
+    kern._zusaetze_pruefen(context)
     fremd = sorted(name for name in konfiguration if name not in ARGUMENTE)
     if fremd:
         raise RuntimeError(
@@ -210,13 +225,13 @@ def _pruefen(context):
             'Montagepose oder Anschluss des Lasers, App-Verbindung auf '
             f'{APP_ADRESSE}:{APP_PORT}, encoder_start_verzoegerung_s fest {ENCODER_START_S} s); '
             'nichts gestartet.')
-    # Kern: karte, antrieb, app_dienste, rosbridge, wiederfinden,
-    # zusatz_parameter, themen_begrenzen, Dateien, Stand von mission_manager
-    # und Fahrtor (ab wiederfinden:=beobachten auch des Lokalisierers, ab
-    # pruefen auch von Waechter und mission_manager).
+    # Kern: karte, antrieb, app_dienste, rosbridge, wiederfinden (und
+    # Zusaetze), zusatz_parameter, themen_begrenzen, Dateien, Stand von
+    # mission_manager und Fahrtor (ab wiederfinden:=beobachten auch des
+    # Lokalisierers, ab pruefen auch von Waechter und mission_manager, ab
+    # suchen auch des Wiederfinden-Ablaufs).
     # Basis: antrieb, stillstand_bestaetigt, hwt601_accel_ms,
     # encoder_start_verzoegerung_s, Dateien.
-    kern = _modul_aus(KERN, 'raumfahrt_kern_pruefung')
     kern._pruefen(context)
     _pruefung_aus(BASIS, 'raumfahrt_basis_pruefung')(context)
 
@@ -230,8 +245,8 @@ def _pruefen(context):
             'Mit Antrieb nur mit App-Verbindung (app_dienste:=true, rosbridge:=true): '
             'niemand geht mit, der NOT-AUS der App muss Amadeus erreichen; '
             'nichts gestartet.')
-    # Paket Wiederfinden (Kopf): pruefen nur ohne Antrieb, solange suchen
-    # nicht gebaut ist. Die Stufe hat der Kern schon geprueft.
+    # Paket Wiederfinden (Kopf): pruefen nur ohne Antrieb, mit Antrieb gilt
+    # dafuer suchen. Die Stufe hat der Kern schon geprueft.
     stufe = LaunchConfiguration('wiederfinden').perform(context)
     if antrieb and stufe in kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB:
         raise RuntimeError(NUR_OHNE_ANTRIEB_GRUND[stufe])
@@ -272,10 +287,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'wiederfinden', default_value='aus',
             description='Paket Wiederfinden: aus (Vorgabe, wie vor dem Paket), beobachten '
-                        '(laufende Lageprüfung nur als Status, niemand handelt danach) oder '
-                        'pruefen (Lageprüfung ist Freigabebedingung des Wächters; nur ohne '
-                        'Antrieb, solange suchen nicht gebaut ist); suchen, umsehen sind noch '
-                        'nicht gebaut.'),
+                        '(laufende Lageprüfung nur als Status, niemand handelt danach), pruefen '
+                        '(Lageprüfung ist Freigabebedingung des Wächters; nur ohne Antrieb) oder '
+                        'suchen (dazu neue Suche im Stand nach einem Verlust; mit Antrieb statt '
+                        'pruefen); umsehen ist noch nicht gebaut.'),
         # Genau diese sieben Argumente (ARGUMENTE); jedes andere von der
         # Kommandozeile, auch zusatz_parameter und
         # encoder_start_verzoegerung_s, bricht die Vorpruefung ab (Kopf).

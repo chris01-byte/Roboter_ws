@@ -109,8 +109,11 @@
 #  10.15), Stufen aus, beobachten, pruefen, suchen, umsehen; jede schliesst
 #  die vorige ein. Vorgabe aus: Knotensatz, Parameter, Themen und Verhalten
 #  wie vor dem Paket (der Lokalisierer steht woertlich im alten Zweig). In
-#  diesem Stand startbar sind aus, beobachten und pruefen; suchen und
-#  umsehen sind noch nicht gebaut und brechen vor dem Start ab.
+#  diesem Stand startbar sind aus, beobachten, pruefen und suchen; umsehen
+#  ist noch nicht gebaut und bricht vor dem Start ab. Die Zusaetze
+#  wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt sind noch
+#  nicht gebaut: Jede Angabe (auch false) bricht vor dem Start ab
+#  (WIEDERFINDEN_ZUSAETZE); ros2 launch naehme sie sonst still an.
 #  beobachten: global_scan_localizer mit continuous_pose_check true, also
 #  nach dem eigenen Vollscan-Treffer alle 0,5 s ein Urteil der laufenden
 #  Lagepruefung auf /localization/pose_check_json. Niemand handelt danach:
@@ -130,12 +133,25 @@
 #  Raumfahrt nur bei streng bestaetigter Lage an. Fahrtor, Kollisionsmonitor,
 #  Knotensatz, Zeitstaffel und Umbenennungen bleiben wie mit aus. Ab pruefen
 #  prueft der Start auch den Stand von Waechter und mission_manager.
+#  suchen: dazu localization_guard mit auto_relocalization true. Nach
+#  einem Verlust wartet der Waechter auf Stillstand (/odom) und startet
+#  dann selbst einen neuen Vollscan-Auftrag wie beim Start (gleiche
+#  Grenzen, zwei uebereinstimmende Scans, AMCL bestaetigt, dann zwei Proben
+#  confirmed); er leert die lokale Kostenkarte ueber den vorhandenen Dienst
+#  von Nav2 und sendet nie Fahrbefehle. Nach gescheiterten Auftraegen
+#  meldet er „braucht Hilfe“; Schieben oder Drehen von Hand beginnt einen
+#  neuen Fall. Eine beendete Raumfahrt bleibt beendet (neu beauftragen).
+#  Fahrtor, Kollisionsmonitor, Lokalisierer, mission_manager, Knotensatz,
+#  Zeitstaffel und Umbenennungen bleiben wie mit pruefen. Ab suchen prueft
+#  der Start auch den Stand von Waechter und Wiederfinden-Ablauf
+#  (relocalization_policy).
 #  Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nicht
-#  allein, sondern nur zusammen mit suchen mit Antrieb an den Roboter.
-#  Solange suchen nicht gebaut ist, lehnt raumfahrt.launch.py (der Start am
-#  Roboter) pruefen mit antrieb:=true ab (WIEDERFINDEN_NUR_OHNE_ANTRIEB),
-#  ebenso tools/kartierung/start_raumfahrt.sh. Dieser Kern allein startet
-#  pruefen auch mit antrieb:=true: Ihn startet so nur die Simulation (mit
+#  allein, sondern nur zusammen mit suchen mit Antrieb an den Roboter. Mit
+#  Antrieb ist von pruefen und suchen deshalb nur suchen startbar (suchen
+#  schliesst pruefen ein); raumfahrt.launch.py (der Start am Roboter) lehnt
+#  pruefen mit antrieb:=true ab (WIEDERFINDEN_NUR_OHNE_ANTRIEB), ebenso
+#  tools/kartierung/start_raumfahrt.sh. Dieser Kern allein startet pruefen
+#  auch mit antrieb:=true: Ihn startet so nur die Simulation (mit
 #  gespielten Geraeten, antrieb setzt hier nur hwt601_active_drive des
 #  Fahrtors; den Antrieb startet die Basis).
 # =====================================================================
@@ -186,13 +202,17 @@ STAND_K6B = (
 # Paket Wiederfinden: Stufen des Startarguments wiederfinden (Kopf); jede
 # schliesst die vorige ein. Startbar sind in diesem Stand nur die gebauten.
 WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen')
 WIEDERFINDEN_VORGABE = 'aus'
 # Entscheidung des Integrators 3.8: pruefen geht nur zusammen mit suchen mit
-# Antrieb an den Roboter. Solange suchen nicht gebaut ist, lehnt
-# raumfahrt.launch.py diese Stufen mit antrieb:=true ab (der Kern allein,
-# also die Simulation, nicht; Kopf).
+# Antrieb an den Roboter. raumfahrt.launch.py lehnt diese Stufen mit
+# antrieb:=true ab; mit Antrieb gilt dafuer suchen, das pruefen einschliesst
+# (der Kern allein, also die Simulation, lehnt nichts ab; Kopf).
 WIEDERFINDEN_NUR_OHNE_ANTRIEB = ('pruefen',)
+# Zusaetze des Pakets (Entwurf Abschnitt 4), in diesem Stand noch nicht
+# gebaut: Jede Angabe bricht vor dem Start ab, auch false (ros2 launch nimmt
+# ein nicht deklariertes Argument sonst still an).
+WIEDERFINDEN_ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
 # Schalter je Stufe: (ab Stufe, Knoten, Parameter), immer echte
 # Wahrheitswerte true. Mit aus bekommt kein Knoten einen davon; der
 # Lokalisierer steht in eigenen Zweigen (_knoten), Waechter und
@@ -202,6 +222,7 @@ WIEDERFINDEN_SCHALTER = (
     ('pruefen', 'localization_guard', 'continuous_pose_check'),
     ('pruefen', 'localization_guard', 'unbidden_motion_watch'),
     ('pruefen', 'mission_manager', 'report_localization_state'),
+    ('suchen', 'localization_guard', 'auto_relocalization'),
 )
 # Meldung im Log je Stufe (woertlich, damit Auftraege sie mit grep finden)
 WIEDERFINDEN_MELDUNGEN = {
@@ -210,6 +231,10 @@ WIEDERFINDEN_MELDUNGEN = {
     'pruefen': ('Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung '
                 'des Wächters (bei Verlust hält das Fahrtor bis zum Neustart), Bewegung ohne '
                 'Befehl nur als Schatten, mission_manager meldet den Standort.'),
+    'suchen': ('Wiederfinden: Stufe suchen – wie pruefen, dazu sucht der Wächter nach einem '
+               'Verlust im Stand von selbst neu (Vollscan-Auftrag wie beim Start, keine '
+               'Fahrbefehle) und leert die lokale Kostenkarte; eine beendete Raumfahrt bleibt '
+               'beendet (neu beauftragen), nach gescheiterten Aufträgen braucht Amadeus Hilfe.'),
 }
 # Stand der Knoten ab einer Stufe: (ab Stufe, Paket, Modul, Namen, die der
 # Quelltext enthalten muss). Mit aus wird nichts davon geprueft. Der
@@ -225,6 +250,14 @@ STAND_WIEDERFINDEN = (
       'unbidden_motion_watch')),         # Bewegung ohne Befehl nur als Schatten
     ('pruefen', 'mission_manager', 'mission_manager.mission_manager_node',
      ('report_localization_state',)),    # Standort melden, Annahme nur streng bestaetigt
+    # Ein Waechter vor Stufe suchen uebergaebe auto_relocalization still und
+    # hielte nach einem Verlust bis zum Neustart.
+    ('suchen', 'robot_navigation', 'robot_navigation.localization_guard',
+     ('auto_relocalization',             # im Stand neu suchen (W4b)
+      'clear_entirely_local_costmap')),  # Entscheidung 3.12 b: Kostenkarte nach Verlust leeren
+    ('suchen', 'robot_navigation', 'robot_navigation.relocalization_policy',
+     ('RelocalizationPolicy',            # Ablauf: Auftrag, Pause, braucht Hilfe
+      'cannot_search_here')),            # Entscheidung 3.11: hier kann ich nicht suchen
 )
 
 
@@ -298,6 +331,21 @@ def _stand_wiederfinden_pruefen(stufe):
                 f'--packages-select {paket}).')
 
 
+def _zusaetze_pruefen(context):
+    """Zusaetze des Pakets Wiederfinden: noch nicht gebaut, jede Angabe bricht ab.
+
+    Sie sind nicht deklariert; ros2 launch naehme sie sonst still an (auch
+    false), und ein Lauf schiene mit einem Zusatz zu laufen, den kein Knoten
+    kennt. raumfahrt.launch.py ruft diese Pruefung vor der eigenen
+    Erlaubnisliste auf, damit der Grund dort derselbe ist.
+    """
+    for name in WIEDERFINDEN_ZUSAETZE:
+        if name in context.launch_configurations:
+            raise RuntimeError(
+                f'{name}:= ist noch nicht gebaut (Zusatz des Pakets Wiederfinden; startbar '
+                'ist nur wiederfinden:=STUFE); nichts gestartet.')
+
+
 def _dateien():
     """Einstellungen aus den installierten Paketen (Realprofil, Auftrag, NOT-AUS)."""
     navigation = _paket('robot_navigation')
@@ -339,6 +387,7 @@ def _pruefen(context):
         raise RuntimeError(
             f'wiederfinden:={stufe} ist noch nicht gebaut (startbar: '
             + ', '.join(WIEDERFINDEN_GEBAUT) + '); nichts gestartet.')
+    _zusaetze_pruefen(context)
     # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
     # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
     zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
@@ -384,7 +433,8 @@ def _knoten(context):
                 if wer == knoten and rang >= WIEDERFINDEN_STUFEN.index(ab)}
 
     # Waechter und mission_manager: die heutigen Parameter, ab pruefen dazu die
-    # Schalter (mit aus und beobachten dieselben Woerterbuecher wie vor dem Paket).
+    # Schalter, ab suchen beim Waechter auch auto_relocalization (mit aus und
+    # beobachten dieselben Woerterbuecher wie vor dem Paket).
     waechter = {'auto_global_localization': True, 'require_global_scan_match': True}
     waechter.update(schalter('localization_guard'))
     auftrag = {
@@ -430,7 +480,8 @@ def _knoten(context):
         ]),
         # Standort erst nach eindeutigem Vollscan-Abgleich (K-6a); sonst
         # bleibt /localization/ready false und das Fahrtor zu. Ab pruefen
-        # zusaetzlich nur bei frisch bestaetigter laufender Lagepruefung.
+        # zusaetzlich nur bei frisch bestaetigter laufender Lagepruefung; ab
+        # suchen sucht der Waechter nach einem Verlust im Stand neu.
         TimerAction(period=WAECHTER_S, actions=[
             Node(package='robot_navigation', executable='localization_guard',
                  name='localization_guard', output='screen',
@@ -524,9 +575,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'wiederfinden', default_value=WIEDERFINDEN_VORGABE,
             description='Paket Wiederfinden: aus (Vorgabe, wie vor dem Paket), beobachten '
-                        '(laufende Lageprüfung nur als Status) oder pruefen (Lageprüfung ist '
-                        'Freigabebedingung des Wächters; am Roboter nur ohne Antrieb); suchen, '
-                        'umsehen sind noch nicht gebaut.'),
+                        '(laufende Lageprüfung nur als Status), pruefen (Lageprüfung ist '
+                        'Freigabebedingung des Wächters; am Roboter nur ohne Antrieb) oder '
+                        'suchen (dazu neue Suche im Stand nach einem Verlust; am Roboter mit '
+                        'Antrieb statt pruefen); umsehen ist noch nicht gebaut.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '
