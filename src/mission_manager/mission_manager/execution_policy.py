@@ -220,7 +220,9 @@ def decode_localization_report(data: Any) -> Optional[dict]:
     Rueckgabe: dict mit ``phase``, ``ready``, ``loss`` (Art), ``reason``
     (Grund des Waechters: loss.reason, sonst der erste aus reasons),
     ``release_kind``, ``verdict`` (Urteil der juengsten gewerteten Probe,
-    pose_check.verdict, oder None), ``reasons``, ``relocalization`` (dict
+    pose_check.verdict, oder None), ``newest_verdict`` (Urteil der
+    juengsten Probe ueberhaupt, auch "skipped", pose_check.newest_verdict,
+    oder None), ``reasons``, ``relocalization`` (dict
     oder None). Bei jedem Formfehler None (fail-closed: "Standort
     unbekannt", keine Annahme).
     """
@@ -253,7 +255,10 @@ def decode_localization_report(data: Any) -> Optional[dict]:
     valid_reason, loss_reason = _optional_text(loss.get('reason'))
     valid_release, release_kind = _optional_text(pose_check.get('kind'))
     valid_verdict, verdict = _optional_text(pose_check.get('verdict'))
-    if not (valid_kind and valid_reason and valid_release and valid_verdict):
+    valid_newest, newest_verdict = _optional_text(
+        pose_check.get('newest_verdict'))
+    if not (valid_kind and valid_reason and valid_release and valid_verdict
+            and valid_newest):
         return None
     if (phase == 'localized') != ready:
         return None
@@ -273,6 +278,7 @@ def decode_localization_report(data: Any) -> Optional[dict]:
         'reason': loss_reason or first_reason,
         'release_kind': release_kind,
         'verdict': verdict,
+        'newest_verdict': newest_verdict,
         'reasons': tuple(reasons),
         'relocalization': relocalization,
     }
@@ -412,24 +418,31 @@ def _not_confirmed_now_text(verdict: Optional[str]) -> str:
 
 def order_allowed(report: Optional[dict], *, fresh: bool) -> Tuple[bool, str]:
     """Neuer Auftrag nur bei frischem Status, Phase localized, Art confirmed
-    und juengster gewerteter Probe confirmed.
+    und juengster Probe confirmed (gewertet und ueberhaupt).
 
     Nur gestuetzt ueberbrueckt eine laufende Fahrt; aus dem Stand faehrt
     Amadeus damit nicht los. Die Art confirmed gilt im Waechter bis zur Frist
     nach der letzten bestaetigten Probe, auch wenn die juengste schon
     widerlegt, gestuetzt oder verdeckt ist (Halteregel); fuer einen neuen
     Auftrag muss deshalb auch die juengste Probe bestaetigen (Gegenpruefung
-    W4). Rueckgabe (erlaubt, Text fuer die Ablehnung). Diese Bedingung kommt
-    zu allen anderen hinzu; sie erlaubt nie etwas, das eine andere
-    verweigert.
+    W4). Auch eine ausgesetzte Probe (skipped) zaehlt als juengste: Nach dem
+    Schieben setzen die Proben oft erst aus, die gewertete bleibt dann die
+    Bestaetigung von vorher (Gegenpruefung der Nachbesserungen, Befund A).
+    Fehlt newest_verdict (Waechter ohne das Feld), keine Annahme
+    (fail-closed). Rueckgabe (erlaubt, Text fuer die Ablehnung). Diese
+    Bedingung kommt zu allen anderen hinzu; sie erlaubt nie etwas, das eine
+    andere verweigert.
     """
     if (
             fresh is True and report is not None
             and report['ready'] is True
             and report['phase'] == 'localized'
             and report['release_kind'] == 'confirmed'):
-        if report['verdict'] == 'confirmed':
+        newest = report.get('newest_verdict')
+        if report['verdict'] == 'confirmed' and newest == 'confirmed':
             return True, ''
-        return False, _not_confirmed_now_text(report['verdict'])
+        if newest in (None, 'skipped', 'confirmed'):
+            return False, _not_confirmed_now_text(report['verdict'])
+        return False, _not_confirmed_now_text(newest)
     text = localization_user_text(report, fresh=fresh)
     return False, text or LOCALIZATION_TEXT_UNCHECKED + LOCALIZATION_NO_REASON

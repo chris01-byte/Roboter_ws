@@ -1245,8 +1245,15 @@ def test_nach_dem_schieben_meldet_der_status_die_ausgesetzte_probe():
         assert status['ready'] is True
         assert status['pose_check']['verdict'] == 'confirmed'
         assert status['pose_check']['newest_verdict'] == 'skipped'
+        texte = _mission_texte()
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.order_allowed(bericht, fresh=True) == (
+            False, texte.LOCALIZATION_TEXT_NOT_CONFIRMED_NOW)
+        # Kommt wieder eine bestaetigte Probe, ist die Annahme frei.
         status = lauf.schritt(probe='confirmed')
         assert status['pose_check']['newest_verdict'] == 'confirmed'
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.order_allowed(bericht, fresh=True) == (True, '')
 
 
 def _verlieren(lauf, **extra):

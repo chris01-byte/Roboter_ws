@@ -106,15 +106,19 @@ _URTEIL_WIE_ART = object()
 
 def bericht(phase, *, kind=None, loss_kind=None, loss_reason=None,
             reasons=None, relocalization=None, verdict=_URTEIL_WIE_ART,
-            **extra):
+            newest=_URTEIL_WIE_ART, **extra):
     """Status des Waechters in der Form von localization_guard._tick.
 
     ``verdict``: Urteil der juengsten gewerteten Probe (pose_check.verdict);
-    ohne Angabe wie die Art, soweit sie ein Urteil ist."""
+    ohne Angabe wie die Art, soweit sie ein Urteil ist. ``newest``: Urteil
+    der juengsten Probe ueberhaupt (pose_check.newest_verdict, auch
+    skipped); ohne Angabe wie ``verdict``."""
     ready = phase == 'localized'
     if verdict is _URTEIL_WIE_ART:
         verdict = kind if kind in (
             'confirmed', 'supported', 'occluded', 'refuted') else None
+    if newest is _URTEIL_WIE_ART:
+        newest = verdict
     if loss_kind is None:
         loss_kind = 'none' if ready else 'other'
     if reasons is None:
@@ -129,7 +133,7 @@ def bericht(phase, *, kind=None, loss_kind=None, loss_reason=None,
         'phase': phase,
         'loss': {'kind': loss_kind, 'reason': loss_reason},
         'pose_check': {'kind': kind, 'reason': None, 'lost': phase == 'lost',
-                       'verdict': verdict},
+                       'verdict': verdict, 'newest_verdict': newest},
         'continuity': {'epoch': None, 'started': None, 'ended_reason': None},
         'time': 1.8e9,
     }
@@ -529,6 +533,39 @@ class StandortTexteTests(unittest.TestCase):
             'Lage nicht.')
         self.assertEqual(P.order_allowed(lesen(LOKALISIERT), fresh=True),
                          (True, ''))
+
+    def test_annahme_nicht_wenn_die_juengste_probe_ausgesetzt_ist(self):
+        """Gegenpruefung der Nachbesserungen, Befund A: Nach dem Schieben
+        setzen die Proben oft erst aus; die gewertete bleibt confirmed. Die
+        juengste Probe ueberhaupt (newest_verdict) muss bestaetigen. Fehlt
+        das Feld, keine Annahme (fail-closed)."""
+        for neueste in ('skipped', None):
+            with self.subTest(neueste=neueste):
+                report = lesen(bericht('localized', kind='confirmed',
+                                       verdict='confirmed', newest=neueste))
+                self.assertEqual(report['verdict'], 'confirmed')
+                self.assertEqual(report['newest_verdict'], neueste)
+                self.assertEqual(
+                    P.order_allowed(report, fresh=True),
+                    (False, P.LOCALIZATION_TEXT_NOT_CONFIRMED_NOW))
+        # Gewertet gestuetzt, danach ausgesetzt: der Text der gewerteten.
+        report = lesen(bericht('localized', kind='confirmed',
+                               verdict='supported', newest='skipped'))
+        self.assertEqual(P.order_allowed(report, fresh=True),
+                         (False, T_GESTUETZT))
+        # Wie ein Waechter ohne das Feld: Schluessel fehlt ganz.
+        status = bericht('localized', kind='confirmed', verdict='confirmed')
+        del status['pose_check']['newest_verdict']
+        report = lesen(status)
+        self.assertIsNone(report['newest_verdict'])
+        self.assertFalse(P.order_allowed(report, fresh=True)[0])
+        # Ein falscher Typ ist ein Formfehler (None: Standort unbekannt).
+        status = bericht('localized', kind='confirmed', verdict='confirmed')
+        status['pose_check']['newest_verdict'] = 1
+        self.assertIsNone(lesen(status))
+        report = lesen(bericht('localized', kind='confirmed',
+                               verdict='confirmed', newest='confirmed'))
+        self.assertEqual(P.order_allowed(report, fresh=True), (True, ''))
 
     def test_dekodierer_liest_den_status_des_waechters(self):
         report = lesen(VERLOREN)
