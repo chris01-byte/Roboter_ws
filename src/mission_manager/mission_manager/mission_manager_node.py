@@ -94,6 +94,11 @@ LOCALIZATION_LOSS_STOP_LOG = (
 # Paket Freikommen, Commit F4 (report_freikommen): Logzeile woertlich.
 FREIKOMMEN_REPORT_ACTIVE_LOG = (
     'Stand des Freikommens wird gemeldet: Texte zum kurzen Zuruecksetzen')
+# Paket Freikommen, Commit F5 (freikommen_abbruch): Logzeilen woertlich.
+FREIKOMMEN_ABBRUCH_ACTIVE_LOG = (
+    'Haengendes Zuruecksetzen beendet die Raumfahrt')
+FREIKOMMEN_ABBRUCH_LOG = (
+    'Raumfahrt wird beendet: Zuruecksetzen antwortet nicht')
 
 # Umfahren Schritt a (docs/handkartierung/KONZEPT.md 10.11): Der Baum der
 # Raumfahrt (navigate_to_pose_raumfahrt.xml) wartet im Stand und plant neu,
@@ -440,6 +445,11 @@ class MissionManager(Node):
             self.get_logger().warn(
                 f'{FREIKOMMEN_REPORT_ACTIVE_LOG} (Stand '
                 f"'{self.freikommen_status_topic}').")
+            if self.freikommen_abbruch:
+                self.get_logger().warn(
+                    f'{FREIKOMMEN_ABBRUCH_ACTIVE_LOG} (Schweigen ueber '
+                    f'{freikommen.STAND_ALTER_S:.1f} s oder Anfrage ueber '
+                    f'{freikommen.ANFRAGE_HOECHSTENS_S:.1f} s).')
 
     def _setup_localization_report(self):
         """Stufe pruefen: Status des Waechters lesen (Entwurf 2.9).
@@ -790,6 +800,9 @@ class MissionManager(Node):
         estop_stopped = self._estop_stopped(action_epoch)
         # Nur mit report_localization_state gesetzt; der NOT-AUS geht vor.
         loss_end = None if estop_stopped else self._loss_end_note(action_epoch)
+        # Nur mit report_freikommen gesetzt (Waechter, Commit F5); NOT-AUS
+        # und Lage gehen in den Zweigen unten vor (Reihenfolge der Pruefung).
+        freikommen_end = self._freikommen_abbruch_note(action_epoch)
         recoveries = self._room_recoveries
         self._clear_action_state()
         if outcome == 'success':
@@ -800,16 +813,18 @@ class MissionManager(Node):
             self._finish(
                 'canceled', 'abgebrochen',
                 f'{ESTOP_STOP_REASON}.' if estop_stopped
-                else loss_end or 'Raumfahrt abgebrochen.',
+                else loss_end or freikommen_end or 'Raumfahrt abgebrochen.',
                 self.active_command)
         elif loss_end is not None:
             # Abbruch wegen fehlender Standortfreigabe: kein "Weg versperrt".
             self._finish('failed', 'fehler', loss_end, self.active_command)
         elif self.report_freikommen and not estop_stopped:
             # Paket Freikommen: Endtext aus dem Stand des Knotens, der beim
-            # Ergebnis vorliegt (NOT-AUS und Lage gehen oben vor).
+            # Ergebnis vorliegt (NOT-AUS und Lage gehen oben vor); hat der
+            # Waechter die Fahrt beendet, sein Text.
             self._finish(
-                'failed', 'fehler', self._freikommen_endtext(action_status),
+                'failed', 'fehler',
+                freikommen_end or self._freikommen_endtext(action_status),
                 self.active_command)
         else:
             self._finish(
@@ -1175,6 +1190,9 @@ class MissionManager(Node):
                 and self._fail_active_room_localization(
                     'Lokalisierungsfreigabe fehlt oder ist anhaltend veraltet')):
             return
+        if (self.report_freikommen
+                and self._freikommen_haengt(time.monotonic())):
+            return
         if self.state == 'running' and self.mode == 'sim':
             self._tick_sim_mission()
         else:
@@ -1445,6 +1463,16 @@ class MissionManager(Node):
             self.get_parameter('freikommen_status_topic').value).strip()
         if not self.freikommen_status_topic:
             raise ValueError('freikommen_status_topic darf nicht leer sein')
+        # Commit F5 (Schutzbereich, neuer Abbruchweg einer Fahrt): haengt
+        # das Zuruecksetzen, beendet der Dienst die Raumfahrt. Nur mit
+        # report_freikommen deklariert; Vorgabe false = nur der Text.
+        self.declare_parameter('freikommen_abbruch', False)
+        abbruch = self.get_parameter('freikommen_abbruch').value
+        if not isinstance(abbruch, bool):
+            raise ValueError('freikommen_abbruch muss true oder false sein')
+        self.freikommen_abbruch = abbruch
+        self._freikommen_abbruch_epoch = None
+        self._freikommen_laeuft_seit = {}
         # Der Knoten sendet dauerhaft (Tiefe 1); Tiefe 10, damit kein Stand
         # zwischen zwei Durchlaeufen verloren geht.
         stand_qos = QoSProfile(depth=10)
@@ -1466,6 +1494,8 @@ class MissionManager(Node):
     def _freikommen_fahrt_beginnt(self):
         """Ziel angenommen: der zuletzt gesehene Stand wird Grundstand."""
         self._freikommen_zuordnung.fahrt_beginnt(self._freikommen_stand)
+        self._freikommen_abbruch_epoch = None
+        self._freikommen_laeuft_seit = {}
         self._freikommen_recoveries_roh = 0
         self._freikommen_warten_neu_seit = None
         self._freikommen_ende_schluessel = None
@@ -1487,6 +1517,10 @@ class MissionManager(Node):
         self._freikommen_stand_monotonic = now
         self._freikommen_stand_unlesbar = False
         gehoert = self._freikommen_zuordnung.notieren(stand)
+        if gehoert and stand['zustand'] in freikommen.LAUFENDE_ZUSTAENDE:
+            # seit wann diese Anfrage laeuft (Waechter, Commit F5)
+            self._freikommen_laeuft_seit.setdefault(
+                (stand['start'], stand['anfrage']), now)
         schluessel = freikommen.schluessel(stand)
         if (gehoert and freikommen.beendet(stand)
                 and stand['kennwort'] == freikommen.KENNWORT_ERFOLG
@@ -1582,6 +1616,56 @@ class MissionManager(Node):
             'schluessel': freikommen.schluessel(stand) if gehoert else None,
             'warten': warten, 'action_status': action_status, 'heute': heute}
         return text
+
+    def _freikommen_haengt(self, now) -> bool:
+        """Waechter (Commit F5): haengendes Zuruecksetzen beendet die Fahrt.
+
+        Nur mit freikommen_abbruch und nur in einer laufenden Raumfahrt ohne
+        angeforderten Abbruch und ohne NOT-AUS: Gehoert der juengste Stand zu
+        dieser Fahrt, laeuft seine Anfrage noch und schweigt der Knoten
+        laenger als 2,0 s oder laeuft die Anfrage laenger als 17,0 s, fordert
+        der Dienst den Abbruch ueber den vorhandenen Weg an (einmal je
+        Fahrt). True, wenn er das in diesem Takt getan hat.
+        """
+        epoch = self._active_action_epoch
+        if (not self.freikommen_abbruch
+                or not self._active_room_navigation()
+                or self._cancel_requested
+                or self._goal_handle is None
+                or self._estop_stopped(epoch)
+                or self._freikommen_abbruch_epoch == epoch):
+            return False
+        stand = self._freikommen_stand
+        if not self._freikommen_zuordnung.gehoert(stand):
+            return False
+        seit = self._freikommen_laeuft_seit.get(
+            (stand['start'], stand['anfrage']))
+        grund = freikommen.haengt(
+            stand, self._freikommen_alter(now),
+            None if seit is None else now - seit)
+        if grund is None:
+            return False
+        self._cancel_requested = True
+        self._freikommen_abbruch_epoch = epoch
+        self.phase = 'abbruch_angefordert'
+        self.message = freikommen.T_HAENGT_LAUFEND
+        self.history.append({
+            'event': 'freikommen_haengt', 'grund': grund,
+            'command': self.active_command, 't': time.time()})
+        self.get_logger().warn(
+            f'{FREIKOMMEN_ABBRUCH_LOG} ({grund}, Anfrage {stand["anfrage"]}, '
+            f'Zustand {stand["zustand"]}).')
+        self._request_real_cancel(self._goal_handle, epoch)
+        self._publish_status()
+        return True
+
+    def _freikommen_abbruch_note(self, action_epoch) -> Optional[str]:
+        """Endtext, wenn der Waechter diese Raumfahrt beendet hat."""
+        if (not self.report_freikommen
+                or self._freikommen_abbruch_epoch is None
+                or self._freikommen_abbruch_epoch != action_epoch):
+            return None
+        return freikommen.T_HAENGT_ENDE
 
     def _loss_end_note(self, action_epoch) -> Optional[str]:
         """Endtext, wenn der Takt diese Raumfahrt ohne Freigabe abbrach."""

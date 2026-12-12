@@ -373,8 +373,12 @@ class FreikommenMeldungKnotenTests(unittest.TestCase):
             referenz.FAELLE['raumfahrt'], report_localization_state=True))
         an = referenz.schnittstelle(dict(referenz.FAELLE['raumfahrt'], **SCHALTER))
         neue = {k: v for k, v in an['parameter'].items() if k not in aus['parameter']}
-        self.assertEqual(neue, {'freikommen_status_topic': {
-            'wert': THEMA, 'read_only': False, 'dynamic_typing': False}})
+        self.assertEqual(neue, {
+            'freikommen_status_topic': {
+                'wert': THEMA, 'read_only': False, 'dynamic_typing': False},
+            # Commit F5: Waechter fuer haengendes Zuruecksetzen, Vorgabe false
+            'freikommen_abbruch': {
+                'wert': False, 'read_only': False, 'dynamic_typing': False}})
         neu = [e for e in an['empfaenger'] if e not in aus['empfaenger']]
         self.assertEqual(neu, [{
             'thema': THEMA, 'typ': 'std_msgs/String',

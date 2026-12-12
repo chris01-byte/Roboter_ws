@@ -68,6 +68,18 @@ NACHMELDUNG_S = 1.0
 # bis dahin eine Anfrage des Freikommens dazu, war es keines.
 WARTEN_VERZUG_S = 0.3
 
+# Waechter fuer haengendes Zuruecksetzen (Commit F5, Entwurf 3.7): Der
+# BT-Knoten BackUp wartet ohne eigene Frist auf das Ergebnis einer
+# angenommenen Aktion. Laenger als Zeitrahmen (time_allowance 15 s) plus
+# Dienstfrist (server_timeout 2 s) des Baums darf eine Anfrage nicht laufen;
+# ein Vertragstest prueft beide Werte gegen den Baum, sobald es ihn gibt
+# (Commit F6).
+BACKUP_ZEITRAHMEN_S = 15.0
+BACKUP_DIENSTFRIST_S = 2.0
+ANFRAGE_HOECHSTENS_S = BACKUP_ZEITRAHMEN_S + BACKUP_DIENSTFRIST_S
+T_HAENGT_LAUFEND = 'Zurücksetzen antwortet nicht; Raumfahrt wird beendet.'
+T_HAENGT_ENDE = 'Zurücksetzen antwortet nicht; Raumfahrt beendet. Amadeus steht.'
+
 T_SETZT_ZURUECK = 'Engstelle: Amadeus setzt kurz zurück ({n}. Mal).'
 T_ZURUECKGESETZT = 'Zurückgesetzt. Amadeus plant neu und versucht es noch einmal.'
 T_ANTWORTET_NICHT = 'Zurücksetzen antwortet nicht. Amadeus steht.'
@@ -269,6 +281,23 @@ class Zuordnung:
     def anfragen(self) -> int:
         """Anfragen des Freikommens in dieser Fahrt."""
         return len(self._anfragen)
+
+
+def haengt(stand: Optional[dict], stand_alter_s: Optional[float],
+           laeuft_seit_s: Optional[float]) -> Optional[str]:
+    """Grund, aus dem eine laufende Anfrage als haengend gilt, oder None.
+
+    Nur eine laufende Anfrage (prueft, faehrt_zurueck, haelt_an): Der Knoten
+    schweigt laenger als ``STAND_ALTER_S`` oder dieselbe Anfrage laeuft
+    laenger als ``ANFRAGE_HOECHSTENS_S``.
+    """
+    if stand is None or stand['zustand'] not in LAUFENDE_ZUSTAENDE:
+        return None
+    if stand_alter_s is not None and stand_alter_s > STAND_ALTER_S:
+        return 'schweigt'
+    if laeuft_seit_s is not None and laeuft_seit_s > ANFRAGE_HOECHSTENS_S:
+        return 'zu_lange'
+    return None
 
 
 def warten_gezaehlt(recoveries: int, anfragen: int) -> int:
