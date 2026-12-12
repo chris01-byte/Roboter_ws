@@ -300,7 +300,9 @@ def knoten_schnittstellen():
 # (Name -> False). Jeder spaetere Commit, der einen Schalter anlegt, traegt
 # ihn hier ausdruecklich ein; sonst bleibt die Parameterliste wie heute.
 NEUE_SCHALTER_AUS = {
-    'cmd_vel_mission_gate': {},
+    # Paket Wiederfinden, Commit 26: Umsehen (reines Drehen auf der Stelle);
+    # die Grenzen des Umsehens werden nur mit true deklariert.
+    'cmd_vel_mission_gate': {'allow_look_around_unseen_rear': False},
     # Paket Wiederfinden, Commit 10: Lagepruefung als Freigabebedingung;
     # Commit 11: Bewegung ohne Befehl als Schatten; Commit 17: im Stand neu
     # suchen; Commit 21: Bewegung ohne Befehl entzieht die Freigabe (Zusatz

@@ -16,7 +16,7 @@ from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import (
     ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor)
 from rclpy.node import Node
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, String, UInt32
 from std_srvs.srv import Trigger
 from sensor_msgs.msg import LaserScan, PointCloud2
 from robot_interfaces.msg import NearFieldStatus
@@ -26,6 +26,7 @@ from rclpy.qos import (
 )
 from tf2_ros import Buffer, TransformException, TransformListener
 from robot_navigation.tf_reception import receive_current_tf
+from robot_navigation import turn_area
 
 
 AUTHORIZED_PHASES = {'nav2_ziel_senden', 'fahre_zum_raum'}
@@ -389,6 +390,252 @@ def localization_search_values_valid(
     )
 
 
+# ---------------------------------------------------------------------------
+# Umsehen (Paket Wiederfinden, Stufe umsehen, Entwurf 2.7): ein eigener, enger
+# Modus neben dem alten Suchmodus. Nur reines Drehen auf der Stelle, nur nach
+# einer ersten Freigabe, nur ohne Freigabe der Lage, mit eigenen Budgets, die
+# das Tor selbst zaehlt (unabhaengig vom Waechter, den es begrenzen soll).
+# ---------------------------------------------------------------------------
+LOOK_AROUND_MODE = 'localization_look_around'
+# Bestaetigte Grenze fuer Bewegung in nie gesehenen Raum (Entscheidungen des
+# Integrators 2.3: 0,05 m/s in der Welt ohne Zuschlag). Die Heckecke der
+# gepolsterten Kontur darf beim Drehen nicht schneller laufen.
+LOOK_AROUND_BLIND_SPEED_MPS = 0.05
+# Halbmesser der Heckecke der gepolsterten Kontur (turn_area.BODY, 0,282 m).
+LOOK_AROUND_REAR_CORNER_M = math.hypot(turn_area.BODY[0], turn_area.BODY[2])
+# Stillstand laut /odom fuer die Pause zwischen zwei Fenstern: Totband wie
+# relocalization_policy (STANDSTILL_LINEAR_MPS, STANDSTILL_ANGULAR_RADPS) und
+# raumfahrt_messung; ein Test haelt beides gleich.
+LOOK_AROUND_STANDSTILL_LINEAR_MPS = 0.005
+LOOK_AROUND_STANDSTILL_ANGULAR_RADPS = 0.01
+
+
+def look_around_values_valid(values, max_angular_speed):
+    """Nur reines Drehen: endlich, alle Anteile ausser angular.z hoechstens
+    1e-9, |angular.z| hoechstens die Grenze."""
+    if len(values) != 6 or not all(
+            not isinstance(value, bool) and isinstance(value, (int, float))
+            and math.isfinite(value) for value in values):
+        return False
+    if (isinstance(max_angular_speed, bool)
+            or not isinstance(max_angular_speed, (int, float))
+            or not math.isfinite(max_angular_speed)
+            or max_angular_speed <= 0.0):
+        return False
+    linear_x, linear_y, linear_z, angular_x, angular_y, angular_z = values
+    return (
+        abs(linear_x) <= 1e-9
+        and abs(linear_y) <= 1e-9
+        and abs(linear_z) <= 1e-9
+        and abs(angular_x) <= 1e-9
+        and abs(angular_y) <= 1e-9
+        and abs(angular_z) <= max_angular_speed
+    )
+
+
+def look_around_parameters_checked(
+        value, allow_search, require_localization, require_near_field,
+        room_without_near_field, allow_stage3_diagnostic=False):
+    """Schalter allow_look_around_unseen_rear beim Start pruefen.
+
+    true nur mit require_localization true, allow_localization_search false
+    (der alte Suchmodus und das Umsehen schliessen sich aus) und entweder
+    require_near_field true oder room_motion_without_near_field true (dann
+    ersetzt der Laser die VL53 wie bei der Raumfahrt); dazu nicht mit der
+    Stage-3-Diagnose (zwei Bewegungsquellen im Leerlauf). Sonst startet das
+    Tor nicht. Mit false keine neue Bedingung.
+    """
+    if not isinstance(value, bool):
+        raise ValueError(
+            'allow_look_around_unseen_rear muss true oder false sein')
+    if not value:
+        return False
+    if allow_search is not False:
+        raise ValueError(
+            'allow_look_around_unseen_rear:=true verlangt '
+            'allow_localization_search:=false (alter Suchmodus und Umsehen '
+            'schliessen sich aus)')
+    if require_localization is not True:
+        raise ValueError(
+            'allow_look_around_unseen_rear:=true verlangt '
+            'require_localization:=true')
+    if require_near_field is not True and room_without_near_field is not True:
+        raise ValueError(
+            'allow_look_around_unseen_rear:=true verlangt '
+            'require_near_field:=true oder '
+            'room_motion_without_near_field:=true')
+    if allow_stage3_diagnostic is not False:
+        raise ValueError(
+            'allow_look_around_unseen_rear:=true verlangt '
+            'allow_stage3_motion_diagnostic:=false')
+    return True
+
+
+def look_around_limits_checked(
+        max_angular, max_angle_deg, max_duration_s, max_drift_m, ring_m,
+        ring_max_points, max_windows, max_total_angle_deg, min_pause_s):
+    """Grenzen des Umsehens beim Start pruefen; Rueckgabe in rad.
+
+    Die Heckecke laeuft beim Drehen in nie gesehenen Raum; ihr Tempo bleibt
+    unter der bestaetigten Grenze fuer blinde Bewegung (0,05 m/s).
+    """
+    def positive(name, value):
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value <= 0.0):
+            raise ValueError(f'{name} muss endlich und > 0 sein')
+        return float(value)
+
+    def count(name, value, minimum):
+        if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            raise ValueError(f'{name} muss eine ganze Zahl >= {minimum} sein')
+        return value
+
+    max_angular = positive('look_around_max_angular', max_angular)
+    if max_angular * LOOK_AROUND_REAR_CORNER_M > LOOK_AROUND_BLIND_SPEED_MPS + 1e-12:
+        raise ValueError(
+            'look_around_max_angular zu gross: die Heckecke liefe schneller '
+            f'als {LOOK_AROUND_BLIND_SPEED_MPS:.2f} m/s in nie gesehenen Raum')
+    max_angle_deg = positive('look_around_max_angle_deg', max_angle_deg)
+    if max_angle_deg > 360.0:
+        raise ValueError('look_around_max_angle_deg darf hoechstens 360 sein')
+    max_total_angle_deg = positive(
+        'look_around_max_total_angle_deg', max_total_angle_deg)
+    return {
+        'max_angular': max_angular,
+        'max_angle_rad': math.radians(max_angle_deg),
+        'max_duration_s': positive('look_around_max_duration_s', max_duration_s),
+        'max_drift_m': positive('look_around_max_drift_m', max_drift_m),
+        'ring_m': positive('look_around_ring_m', ring_m),
+        'ring_max_points': count(
+            'look_around_ring_max_points', ring_max_points, 0),
+        'max_windows': count('look_around_max_windows', max_windows, 1),
+        'max_total_angle_rad': math.radians(max_total_angle_deg),
+        'min_pause_s': positive('look_around_min_pause_s', min_pause_s),
+    }
+
+
+def _fresh_at(stamp, now, timeout_s):
+    return (stamp is not None and not isinstance(stamp, bool)
+            and isinstance(stamp, (int, float)) and math.isfinite(stamp)
+            and 0.0 <= now - stamp <= timeout_s)
+
+
+def look_around_authorized(
+        enabled, ready, ever_ready, localization_received_at, window_id,
+        window_received_at, highest_window_id, consumed_window_id,
+        active_window_id, windows_used, total_turned_rad, standing_since,
+        last_window_ended_at, mission_status, mission_status_at,
+        command_received_at, odom_received_at, ring_clear_at, started_at,
+        turned_rad, drift_m, now, *, localization_timeout_s, window_timeout_s,
+        status_timeout_s, command_timeout_s, odom_timeout_s, sensor_timeout_s,
+        max_duration_s, max_angle_rad, max_drift_m, max_windows,
+        max_total_angle_rad, min_pause_s):
+    """Alle neun Bedingungen des Umsehens zugleich (Entwurf 2.7).
+
+    1. Schalter an; /localization/ready frisch und false.
+    2. ever_ready: in diesem Lauf schon einmal freigegeben (vor der ersten
+       Freigabe dreht das Tor nie).
+    3. Budget je Verlust: hoechstens max_windows Fenster und
+       max_total_angle_rad Gesamtdrehung seit der letzten Freigabe.
+    4. Fenster-Nummer frisch, groesser null, groesser als jede verbrauchte und
+       nicht kleiner als die hoechste je gesehene (jede Nummer einmal, nur
+       aufsteigend; ein Waechter-Neustart beginnt bei 1 und bleibt gesperrt).
+       Laeuft ein Fenster, gilt nur dessen Nummer.
+    5. Pause: ein neues Fenster erst nach min_pause_s Stillstand laut /odom
+       seit dem Ende des vorigen.
+    6. Missionsstatus frisch, nicht running, kein cancel_pending.
+    7. Befehl und Odometrie frisch.
+    8. Plausibler Scan frisch und Drehbereich darin frei (ring_clear_at).
+    9. Budget des laufenden Fensters: Dauer, Gierwinkel und Weg.
+    NOT-AUS und HWT-Waechter prueft der Aufrufer wie bei jedem Ausgang.
+    """
+    numbers = (now, localization_timeout_s, window_timeout_s,
+               status_timeout_s, command_timeout_s, odom_timeout_s,
+               sensor_timeout_s, max_duration_s, max_angle_rad, max_drift_m,
+               max_total_angle_rad, min_pause_s, total_turned_rad,
+               turned_rad, drift_m)
+    if not all(not isinstance(value, bool) and isinstance(value, (int, float))
+               and math.isfinite(value) for value in numbers):
+        return False
+    if any(value <= 0.0 for value in numbers[1:12]):
+        return False
+    counts = (window_id, highest_window_id, consumed_window_id, windows_used,
+              max_windows)
+    if not all(not isinstance(value, bool) and isinstance(value, int)
+               and value >= 0 for value in counts):
+        return False
+    # 1. Schalter, Lokalisierung frisch und nicht bereit
+    if enabled is not True or ready is not False:
+        return False
+    if not _fresh_at(localization_received_at, now, localization_timeout_s):
+        return False
+    # 2. nie vor der ersten Freigabe
+    if ever_ready is not True:
+        return False
+    # 4. Fenster-Nummer
+    if (window_id <= 0 or window_id <= consumed_window_id
+            or window_id < highest_window_id
+            or not _fresh_at(window_received_at, now, window_timeout_s)):
+        return False
+    active = active_window_id is not None
+    if active and (active_window_id != window_id or started_at is None):
+        return False
+    if active:
+        # 3. Budget je Verlust (laufendes Fenster zaehlt mit)
+        if windows_used > max_windows or total_turned_rad > max_total_angle_rad:
+            return False
+        # 9. Budget des Fensters
+        if not _fresh_at(started_at, now, max_duration_s):
+            return False
+        if turned_rad > max_angle_rad or drift_m > max_drift_m:
+            return False
+    else:
+        # 3. ein neues Fenster nur mit Rest im Budget des Verlusts
+        if windows_used >= max_windows or total_turned_rad >= max_total_angle_rad:
+            return False
+        # 5. Pause: Stillstand seit dem Ende des vorigen Fensters
+        if standing_since is None or not math.isfinite(standing_since):
+            return False
+        since = standing_since
+        if last_window_ended_at is not None:
+            if not math.isfinite(last_window_ended_at):
+                return False
+            since = max(since, last_window_ended_at)
+        if now - since < min_pause_s:
+            return False
+    # 6. Missionsstatus
+    if (not isinstance(mission_status, dict)
+            or mission_status.get('state') == 'running'
+            or mission_status.get('cancel_pending')
+            or not _fresh_at(mission_status_at, now, status_timeout_s)):
+        return False
+    # 7. Befehl und Odometrie frisch
+    if not (_fresh_at(command_received_at, now, command_timeout_s)
+            and _fresh_at(odom_received_at, now, odom_timeout_s)):
+        return False
+    # 8. plausibler Scan mit freiem Drehbereich
+    if not _fresh_at(ring_clear_at, now, sensor_timeout_s):
+        return False
+    return True
+
+
+def _yaw_of(orientation):
+    return math.atan2(
+        2.0 * (orientation.w * orientation.z + orientation.x * orientation.y),
+        1.0 - 2.0 * (orientation.y * orientation.y
+                     + orientation.z * orientation.z))
+
+
+def _angle_between(left, right):
+    return abs(math.atan2(math.sin(left - right), math.cos(left - right)))
+
+
+def _nonzero(command):
+    return any(value != 0.0 for value in (
+        command.linear.x, command.linear.y, command.linear.z,
+        command.angular.x, command.angular.y, command.angular.z))
+
+
 class CmdVelMissionGate(Node):
     def __init__(self):
         super().__init__('cmd_vel_mission_gate')
@@ -473,6 +720,15 @@ class CmdVelMissionGate(Node):
             descriptor=ParameterDescriptor(read_only=True))
         self.declare_parameter(
             'room_scan_min_valid_points', ROOM_SCAN_MIN_VALID_POINTS,
+            descriptor=ParameterDescriptor(read_only=True))
+        # Paket Wiederfinden, Stufe umsehen (Entwurf 2.6, 2.7): reines Drehen
+        # auf der Stelle ueber /cmd_vel_localization_raw, obwohl der Laser
+        # den Abschnitt direkt hinter Amadeus nie zeigt. Der Name traegt die
+        # bestaetigte Bedingung (KONZEPT 10.18). Vorgabe false: keine neuen
+        # Themen, Parameter oder Zweige. Nur beim Start setzbar; die Grenzen
+        # des Umsehens werden nur mit true deklariert (_setup_look_around).
+        self.declare_parameter(
+            'allow_look_around_unseen_rear', False,
             descriptor=ParameterDescriptor(read_only=True))
         self.declare_parameter('explore_map_timeout_s', 5.0)
         self.declare_parameter('explore_sensor_timeout_s', 0.8)
@@ -574,6 +830,11 @@ class CmdVelMissionGate(Node):
             room_scan_parameters_checked(
                 self.get_parameter('room_scan_frame').value,
                 self.get_parameter('room_scan_min_valid_points').value))
+        self._look_around_enabled = look_around_parameters_checked(
+            self.get_parameter('allow_look_around_unseen_rear').value,
+            self._allow_localization_search, self._require_localization,
+            self._require_near_field, self._room_motion_without_near_field,
+            self._allow_stage3_diagnostic)
         if not self._require_near_field:
             self.get_logger().warn(
                 'TESTBETRIEB OHNE NAHSENSOREN: Dreh- und Direktbefehle des '
@@ -711,6 +972,8 @@ class CmdVelMissionGate(Node):
         self.create_subscription(
             Bool, self.get_parameter('estop_topic').value,
             self._on_estop, latched)
+        if self._look_around_enabled:
+            self._setup_look_around()
         self.create_timer(1.0 / rate_hz, self._publish)
         self.get_logger().warn(
             'Nav2-Fahrtor aktiv: Befehle nur bei explizit freigegebener Mission'
@@ -727,6 +990,312 @@ class CmdVelMissionGate(Node):
                 f'{self._search_max_angular:.2f} rad/s, maximal '
                 f'{self._search_max_distance:.2f} m / '
                 f'{self._search_max_duration:.0f} s und nur vor AMCL-Freigabe.')
+
+    # ------------------------------------------------------------------
+    # Umsehen (nur mit allow_look_around_unseen_rear)
+    # ------------------------------------------------------------------
+    def _setup_look_around(self):
+        """Grenzen, Zustand und Abonnement des Umsehens (Entwurf 2.7).
+
+        Nur mit Schalter: Mit false bleiben Parameter und Themen wie vor dem
+        Paket. Alle Grenzen nur beim Start setzbar (read_only).
+        """
+        def read_only(name, value):
+            self.declare_parameter(
+                name, value, descriptor=ParameterDescriptor(read_only=True))
+            return self.get_parameter(name).value
+
+        # Fenster-Nummer vom Lokalisierungswaechter (UInt32, 0 = kein Fenster).
+        topic = read_only(
+            'look_around_window_topic', '/localization/look_around_window')
+        if not isinstance(topic, str) or not topic.strip():
+            raise ValueError('look_around_window_topic muss ein Thema sein')
+        limits = look_around_limits_checked(
+            # Grenze des alten Suchmodus und des Rundblicks; Heckecke
+            # 0,15 x 0,282 = 4,2 cm/s, unter 0,05 m/s.
+            read_only('look_around_max_angular', 0.15),
+            # ein Schritt 90 Grad plus Nachlauf und Reserve
+            read_only('look_around_max_angle_deg', 100.0),
+            # 90 Grad bei 0,15 rad/s = 10,5 s, Rampe 0,5 s; knapp doppelt
+            read_only('look_around_max_duration_s', 20.0),
+            # reines Drehen verschiebt base_link nicht; eine Zelle der
+            # lokalen Kostenkarte
+            read_only('look_around_max_drift_m', 0.05),
+            # Haltebereich StopVorne beim Drehen (turn_area)
+            read_only('look_around_ring_m', turn_area.RING_M),
+            read_only('look_around_ring_max_points', turn_area.RING_MAX_POINTS),
+            # je Verlust 3 x 90 Grad: danach war jede Richtung einmal vorn
+            read_only('look_around_max_windows', 3),
+            read_only('look_around_max_total_angle_deg', 300.0),
+            # Stillstand zwischen zwei Fenstern, wie standstill_time_s
+            read_only('look_around_min_pause_s', 1.0))
+        self._look_around_max_angular = limits['max_angular']
+        self._look_around_max_angle = limits['max_angle_rad']
+        self._look_around_max_duration = limits['max_duration_s']
+        self._look_around_max_drift = limits['max_drift_m']
+        self._look_around_ring_m = limits['ring_m']
+        self._look_around_ring_max_points = limits['ring_max_points']
+        self._look_around_max_windows = limits['max_windows']
+        self._look_around_max_total = limits['max_total_angle_rad']
+        self._look_around_min_pause = limits['min_pause_s']
+        self._init_look_around_state()
+        self.create_subscription(
+            UInt32, topic.strip(), self._on_look_around_window, 10)
+        self.get_logger().warn(
+            'UMSEHEN freigegeben (allow_look_around_unseen_rear): reines '
+            'Drehen auf der Stelle bis '
+            f'{self._look_around_max_angular:.2f} rad/s ueber '
+            f'{self.get_parameter("localization_search_input_topic").value}, '
+            'nur ohne Freigabe der Lage und nach einer ersten Freigabe, nur '
+            f'mit Fenster vom Waechter ({topic.strip()}), hoechstens '
+            f'{self._look_around_max_windows} Fenster und '
+            f'{math.degrees(self._look_around_max_total):.0f} Grad je '
+            'Verlust, nur bei freiem Drehbereich bis '
+            f'{self._look_around_ring_m:.2f} m. Den Bereich direkt hinter '
+            'Amadeus sieht der Laser nicht.')
+
+    def _init_look_around_state(self):
+        self._look_around_window = 0
+        self._look_around_window_time = None
+        self._look_around_highest_window = 0
+        self._look_around_consumed = 0
+        self._look_around_active = None
+        self._look_around_started_at = None
+        self._look_around_turned = 0.0
+        self._look_around_drift = 0.0
+        self._look_around_reference = None
+        self._look_around_windows_used = 0
+        self._look_around_total_turned = 0.0
+        self._look_around_ended_at = None
+        self._look_around_standing_since = None
+        self._look_around_odom_pose = None
+        self._look_around_odom_time = None
+        self._look_around_command = Twist()
+        self._look_around_command_time = None
+        self._look_around_ring_clear_at = None
+        self._look_around_ring_points = None
+        self._look_around_laser_pose = None
+
+    def _look_around_on(self):
+        return getattr(self, '_look_around_enabled', False) is True
+
+    def _look_around_consume(self, *window_ids):
+        """Fenster verbrauchen: nie wieder diese oder eine kleinere Nummer."""
+        for window_id in window_ids:
+            if isinstance(window_id, int) and window_id > self._look_around_consumed:
+                self._look_around_consumed = window_id
+
+    def _look_around_end(self, now, reason, *, offered=False):
+        """Laufendes Fenster beenden und verbrauchen (mit offered auch das
+        angebotene). Die Pause zaehlt ab jetzt."""
+        active = self._look_around_active
+        ids = [active] if active is not None else []
+        if offered:
+            ids.append(self._look_around_window)
+        self._look_around_consume(*ids)
+        if active is not None:
+            self._look_around_ended_at = now
+            self.get_logger().warn(
+                f'Umsehen-Fenster {active} beendet: {reason} '
+                f'({math.degrees(self._look_around_turned):.1f} Grad, '
+                f'{self._look_around_drift:.3f} m).')
+        self._look_around_active = None
+        self._look_around_started_at = None
+        self._look_around_turned = 0.0
+        self._look_around_drift = 0.0
+        self._look_around_reference = None
+
+    def _look_around_authorized(self, now):
+        """Bedingungen 1 bis 9 (ohne NOT-AUS und HWT) im Zustand des Tors."""
+        if getattr(self, '_look_around_enabled', False) is not True:
+            return False
+        resume_at = getattr(self, '_hwt_resume_at', None)
+        command_time = self._look_around_command_time
+        if (resume_at is not None and command_time is not None
+                and command_time <= resume_at):
+            return False
+        return look_around_authorized(
+            True, self._localization_ready, self._ever_localized,
+            self._localization_time, self._look_around_window,
+            self._look_around_window_time, self._look_around_highest_window,
+            self._look_around_consumed, self._look_around_active,
+            self._look_around_windows_used, self._look_around_total_turned,
+            self._look_around_standing_since, self._look_around_ended_at,
+            self._status, self._status_time, command_time,
+            self._look_around_odom_time, self._look_around_ring_clear_at,
+            self._look_around_started_at, self._look_around_turned,
+            self._look_around_drift, now,
+            localization_timeout_s=self._localization_timeout,
+            window_timeout_s=self._localization_timeout,
+            status_timeout_s=self._status_timeout,
+            command_timeout_s=self._command_timeout,
+            odom_timeout_s=self._search_odom_timeout,
+            sensor_timeout_s=self._explore_sensor_timeout,
+            max_duration_s=self._look_around_max_duration,
+            max_angle_rad=self._look_around_max_angle,
+            max_drift_m=self._look_around_max_drift,
+            max_windows=self._look_around_max_windows,
+            max_total_angle_rad=self._look_around_max_total,
+            min_pause_s=self._look_around_min_pause)
+
+    def _look_around_open(self, now, hwt_ready=None):
+        """Im laufenden Takt gilt das Umsehen (mit NOT-AUS und HWT).
+
+        Mit Schalter aus fest falsch: Die beiden Nullbefehl-Stellen in
+        _on_status und _on_localization wirken dann woertlich wie vorher
+        (auch fuer Testobjekte ohne die Attribute des Umsehens).
+        """
+        if getattr(self, '_look_around_enabled', False) is not True:
+            return False
+        if hwt_ready is None:
+            guard = getattr(self, '_hwt_guard', None)
+            hwt_ready = ((guard is None or guard.failure() is None)
+                         and not getattr(self, '_hwt_resume_pending', False))
+        return (
+            hwt_ready is True
+            and estop_motion_authorized(
+                self._estop_clear, self._estop_time, now, self._estop_timeout)
+            and CmdVelMissionGate._look_around_authorized(self, now))
+
+    def _look_around_expire(self, now):
+        """Laufendes Fenster ueber dem Budget oder ohne frische Nummer:
+        verbrauchen (Nullbefehl folgt im Takt)."""
+        if self._look_around_active is None:
+            return
+        reason = None
+        if not _fresh_at(self._look_around_started_at, now,
+                         self._look_around_max_duration):
+            reason = 'Dauer ueber dem Budget'
+        elif self._look_around_turned > self._look_around_max_angle:
+            reason = 'Winkel ueber dem Budget'
+        elif self._look_around_drift > self._look_around_max_drift:
+            reason = 'Weg ueber dem Budget'
+        elif self._look_around_total_turned > self._look_around_max_total:
+            reason = 'Gesamtwinkel des Verlusts ueber dem Budget'
+        elif not _fresh_at(self._look_around_window_time, now,
+                           self._localization_timeout):
+            reason = 'Fenster-Nummer veraltet'
+        if reason is not None:
+            self._look_around_end(now, reason)
+
+    def _on_look_around_window(self, message):
+        """Fenster-Nummer vom Waechter (UInt32, 0 = kein Fenster)."""
+        if not self._look_around_on():
+            return
+        now = time.monotonic()
+        try:
+            window_id = int(message.data)
+        except (AttributeError, TypeError, ValueError):
+            window_id = 0
+        if window_id < 0:
+            window_id = 0
+        self._look_around_window = window_id
+        self._look_around_window_time = now
+        if window_id > self._look_around_highest_window:
+            self._look_around_highest_window = window_id
+        active = self._look_around_active
+        if active is not None and window_id != active:
+            self._look_around_end(now, 'Fenster vom Waechter geschlossen')
+            self._publisher.publish(Twist())
+
+    def _on_look_around_command(self, message):
+        """Befehl auf dem Sucheingang im Umsehen-Modus: nur reines Drehen."""
+        values = (message.linear.x, message.linear.y, message.linear.z,
+                  message.angular.x, message.angular.y, message.angular.z)
+        if not look_around_values_valid(values, self._look_around_max_angular):
+            now = time.monotonic()
+            self._look_around_command = Twist()
+            self._look_around_command_time = None
+            self._look_around_end(
+                now, 'Befehl ausser reinem Drehen verworfen', offered=True)
+            self._publisher.publish(Twist())
+            self.get_logger().error(
+                'Umsehen-Befehl verworfen: nur Drehen auf der Stelle bis '
+                f'{self._look_around_max_angular:.2f} rad/s ist erlaubt; '
+                'Fenster verbraucht.')
+            return
+        self._look_around_command = message
+        self._look_around_command_time = time.monotonic()
+
+    def _look_around_on_odom(self, now, message):
+        """Gier, Weg und Stillstand fuer das Umsehen (nach der alten Pruefung)."""
+        pose = message.pose.pose
+        twist = message.twist.twist
+        values = (pose.position.x, pose.position.y, pose.orientation.x,
+                  pose.orientation.y, pose.orientation.z, pose.orientation.w,
+                  twist.linear.x, twist.linear.y, twist.angular.z)
+        if not all(math.isfinite(value) for value in values):
+            self._look_around_odom_time = None
+            self._look_around_standing_since = None
+            self._look_around_reference = None
+            if self._look_around_active is not None:
+                self._look_around_end(now, 'Odometrie nicht endlich')
+            return
+        yaw = _yaw_of(pose.orientation)
+        current = (pose.position.x, pose.position.y, yaw)
+        self._look_around_odom_pose = current
+        self._look_around_odom_time = now
+        standing = (
+            math.hypot(twist.linear.x, twist.linear.y)
+            < LOOK_AROUND_STANDSTILL_LINEAR_MPS
+            and abs(twist.angular.z) < LOOK_AROUND_STANDSTILL_ANGULAR_RADPS)
+        if not standing:
+            self._look_around_standing_since = None
+        elif self._look_around_standing_since is None:
+            self._look_around_standing_since = now
+        if self._look_around_active is None:
+            return
+        reference = self._look_around_reference
+        if reference is not None:
+            turned = _angle_between(yaw, reference[2])
+            self._look_around_turned += turned
+            self._look_around_total_turned += turned
+            self._look_around_drift += math.hypot(
+                current[0] - reference[0], current[1] - reference[1])
+        self._look_around_reference = current
+        if (self._look_around_turned > self._look_around_max_angle
+                or self._look_around_drift > self._look_around_max_drift
+                or self._look_around_total_turned > self._look_around_max_total):
+            self._look_around_end(now, 'Budget des Fensters erreicht')
+            self._publisher.publish(Twist())
+
+    def _look_around_on_scan(self, now, message):
+        """Plausibler Scan und freier Drehbereich in genau diesem Scan."""
+        self._look_around_ring_clear_at = None
+        self._look_around_ring_points = None
+        if not room_scan_plausible(
+                message, self._room_scan_frame,
+                self._room_scan_min_valid_points):
+            return
+        laser_pose = self._look_around_laser()
+        if laser_pose is None:
+            return
+        try:
+            points = turn_area.ring_points(
+                message.ranges, message.angle_min, message.angle_increment,
+                message.range_min, message.range_max, laser_pose,
+                ring_m=self._look_around_ring_m)
+        except (AttributeError, TypeError, ValueError):
+            return
+        self._look_around_ring_points = points
+        if turn_area.turn_area_clear(points, self._look_around_ring_max_points):
+            self._look_around_ring_clear_at = now
+
+    def _look_around_laser(self):
+        """Lage des Lasers base_link <- room_scan_frame, einmal aus TF."""
+        if self._look_around_laser_pose is not None:
+            return self._look_around_laser_pose
+        try:
+            transform = self._tf_buffer.lookup_transform(
+                self._base_frame, self._room_scan_frame, Time())
+            t = transform.transform.translation
+            r = transform.transform.rotation
+            pose = turn_area.laser_transform(
+                ((t.x, t.y, t.z), (r.x, r.y, r.z, r.w)))
+        except (TransformException, AttributeError, ValueError):
+            return None
+        self._look_around_laser_pose = pose
+        return pose
 
     def _on_command(self, message):
         values = (message.linear.x, message.linear.y, message.linear.z,
@@ -794,8 +1363,12 @@ class CmdVelMissionGate(Node):
                 guard = getattr(self, '_hwt_guard', None)
                 hwt_ready = ((guard is None or guard.failure() is None)
                              and not getattr(self, '_hwt_resume_pending', False))
-                if not CmdVelMissionGate._diagnostic_input_authorized(
-                        self, time.monotonic(), hwt_ready):
+                # Umsehen: kein Nullbefehl zwischen zwei Drehbefehlen; der
+                # Missionsdienst meldet im Leerlauf fuenfmal je Sekunde.
+                if (not CmdVelMissionGate._diagnostic_input_authorized(
+                        self, time.monotonic(), hwt_ready)
+                        and not CmdVelMissionGate._look_around_open(
+                            self, time.monotonic(), hwt_ready)):
                     self._publisher.publish(Twist())
 
     def _on_explore_status(self, message):
@@ -858,6 +1431,11 @@ class CmdVelMissionGate(Node):
         self._hwt_resume_at = time.monotonic()
 
     def _on_search_command(self, message):
+        if getattr(self, '_look_around_enabled', False) is True:
+            # Umsehen-Modus (allow_localization_search ist dann false): der
+            # alte Suchmodus bleibt unberuehrt.
+            self._on_look_around_command(message)
+            return
         values = (message.linear.x, message.linear.y, message.linear.z,
                   message.angular.x, message.angular.y, message.angular.z)
         if not localization_search_values_valid(
@@ -885,6 +1463,8 @@ class CmdVelMissionGate(Node):
             self._odom_xy = None
             self._odom_time = None
             self._publisher.publish(Twist())
+            if getattr(self, '_look_around_enabled', False) is True:
+                self._look_around_on_odom(now, message)
             return
         self._odom_xy = xy
         self._odom_time = now
@@ -895,6 +1475,8 @@ class CmdVelMissionGate(Node):
             self._search_last_odom_xy = xy
             if self._search_distance > self._search_max_distance:
                 self._publisher.publish(Twist())
+        if getattr(self, '_look_around_enabled', False) is True:
+            self._look_around_on_odom(now, message)
 
     def _on_stage3_diagnostic_command(self, message):
         values = (message.linear.x, message.linear.y, message.linear.z,
@@ -984,6 +1566,10 @@ class CmdVelMissionGate(Node):
                     message, getattr(self, '_room_scan_frame', None),
                     getattr(self, '_room_scan_min_valid_points', None))
                 else None)
+        # Umsehen: eigene Zeit nur fuer einen plausiblen Scan mit freiem
+        # Drehbereich; jeder andere Scan sperrt sofort.
+        if getattr(self, '_look_around_enabled', False) is True:
+            self._look_around_on_scan(now, message)
 
     def _near_cloud(self, side, message):
         now = time.monotonic()
@@ -1154,16 +1740,33 @@ class CmdVelMissionGate(Node):
                 # (K-6b-Simulation: Saegezahn hinter dem velocity_smoother).
                 # Die Suche bleibt danach ohnehin gesperrt (ever_localized).
                 self._publisher.publish(Twist())
+                if getattr(self, '_look_around_enabled', False) is True:
+                    # Freigabe: Umsehen sofort beenden; das Budget des
+                    # Verlusts beginnt von vorn (nur hier, nie durch den
+                    # Waechter).
+                    self._look_around_end(
+                        self._localization_time, 'Freigabe der Lage')
+                    self._look_around_windows_used = 0
+                    self._look_around_total_turned = 0.0
         elif self._require_localization and (
                 was_ready or not self._allow_localization_search):
             # Lokalisierungsverlust ist ein unmittelbarer, harter Gate-Stopp.
-            self._publisher.publish(Twist())
+            # Umsehen: keine Null zwischen zwei Drehbefehlen bei
+            # wiederholtem "nicht bereit" (fuenfmal je Sekunde); die
+            # Verlust-Flanke stoppt immer.
+            if was_ready or not CmdVelMissionGate._look_around_open(
+                    self, self._localization_time):
+                self._publisher.publish(Twist())
 
     def _on_estop(self, message):
         self._estop_clear = message.data is False
         self._estop_time = time.monotonic()
         if not self._estop_clear:
             self._publisher.publish(Twist())
+            if getattr(self, '_look_around_enabled', False) is True:
+                # NOT-AUS verbraucht das Fenster (auch ein angebotenes):
+                # nach dem Loesen dreht dasselbe Fenster nicht weiter.
+                self._look_around_end(self._estop_time, 'NOT-AUS', offered=True)
 
     def _search_authorized(self, now):
         return localization_search_authorized(
@@ -1304,9 +1907,34 @@ class CmdVelMissionGate(Node):
         search_authorized = (estop_clear and self._search_authorized(now)
                              and hwt_motion_ready
                              and self._near_quality_authorized(now))
+        look_around = False
+        if getattr(self, '_look_around_enabled', False) is True:
+            self._look_around_expire(now)
+            look_around = (estop_clear and hwt_motion_ready
+                           and self._look_around_authorized(now))
         if search_authorized:
             command = self._search_command
             mode = 'localization_search'
+        elif look_around:
+            command = self._look_around_command
+            mode = LOOK_AROUND_MODE
+            if _nonzero(command):
+                if self._look_around_active is None:
+                    # Erster freigegebener Drehbefehl: Fenster beginnt; das
+                    # Tor zaehlt Fenster, Winkel, Weg und Dauer selbst.
+                    self._look_around_active = self._look_around_window
+                    self._look_around_started_at = now
+                    self._look_around_turned = 0.0
+                    self._look_around_drift = 0.0
+                    self._look_around_reference = self._look_around_odom_pose
+                    self._look_around_windows_used += 1
+                    self.get_logger().warn(
+                        f'Umsehen-Fenster {self._look_around_active} beginnt '
+                        f'(Fenster {self._look_around_windows_used} von '
+                        f'{self._look_around_max_windows} in diesem Verlust).')
+                # Der Anlaufpfad des HWT-Waechters nimmt an, dass ohne
+                # Mission nichts fuhr (wie bei der Stage-3-Diagnose).
+                self._hwt_mission_seen = True
         elif diagnostic_active:
             command = self._stage3_command
             mode = 'stage3_diagnostic'
