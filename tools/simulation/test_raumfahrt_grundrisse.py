@@ -1147,3 +1147,216 @@ def test_g3_doppelzimmer_gleich_und_start_eindeutig(such):
     for lage in ([1.6, 2.95, 1.5708 + math.radians(20)], [5.4, 2.95, 1.5708 + math.radians(20)]):
         v = rs.vorpruefen(m, dict(s, start=lage), gitter, ursprung)
         assert not v['abgleich']['angenommen'] and v['abgleich']['abstand_zweitbester'] < 1.05
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Zusatz bewegung_scharf (Simulation Commit 24): g1/g2_wf_scharf.json
+# ---------------------------------------------------------------------------
+SCHARF_MANIFEST = {'g1': ORDNER / 'g1_wf_scharf.json', 'g2': ORDNER / 'g2_wf_scharf.json'}
+SCHARF_SCHALTER = {'wiederfinden': 'suchen', 'wiederfinden_bewegung_scharf': 'true'}
+# Feste Liste des Auftrags (vor dem ersten Lauf): a) Zielszenario 2 (G2), b) gerades Tragen mit
+# Zusatz 1 (G2), c) gedreht G1 30°/G2 90°, d) wf_bewegung_scharf je 1, e) Ruhe G1 1 und G2 1
+# plus NOT-AUS, f) braucht Hilfe je 1, g) gerades Tragen ohne Zusatz je 1: 14 Läufe
+SCHARF_ARTEN = {
+    'g1': {'gedreht': 1, 'bewegung_scharf': 1, 'ruhe': 1, 'hilfe': 1, 'gerade_ohne': 1},
+    'g2': {'ziel_versetzen': 2, 'gerade_tragen': 1, 'gedreht': 1, 'bewegung_scharf': 1,
+           'ruhe': 1, 'notaus': 1, 'hilfe': 1, 'gerade_ohne': 1}}
+SCHARF_KOPIEN = {'gedreht_30': 'wf_suchen_g1_gedreht_30', 'gedreht_90': 'wf_suchen_g2_gedreht_90',
+                 'hilfe_1': None, 'west_ost_ueblich': 'wf_suchen_g2_west_ost_ueblich',
+                 'notaus': 'wf_suchen_g2_notaus'}
+
+
+def _scharf_art(kennung):
+    for art in ('ziel_versetzen', 'gerade_tragen', 'gerade_ohne', 'gedreht', 'bewegung_scharf',
+                'notaus', 'hilfe'):
+        if f'_{art}' in kennung:
+            return art
+    return 'ruhe'
+
+
+@pytest.fixture(scope='module')
+def scharf():
+    return {g: rs.lade_manifest(p) for g, p in SCHARF_MANIFEST.items()}
+
+
+def _such_roh(g):
+    return json.loads((ORDNER / f'{g}_wf_suchen.json').read_text(encoding='utf-8'))
+
+
+def test_wf_scharf_manifeste_feste_liste(scharf, manifeste):
+    """Eigene Manifeste (bewertung 2), vor dem ersten Lauf festgelegt (mit der Regel für
+    ungültige Läufe), feste Liste je Art; jedes Szenario mit dem Zusatz und Nachweis, nur das
+    gerade Tragen ohne Zusatz (g) mit suchen allein; Welt der erfundenen Grundrisse."""
+    from collections import Counter
+    for g, pfad in SCHARF_MANIFEST.items():
+        roh = json.loads(pfad.read_text(encoding='utf-8'))
+        assert roh['bewertung'] == 2 and 'vor dem ersten Lauf dieser Liste' in roh['festgelegt']
+        assert 'stapel_bereit false' in roh['festgelegt']
+        assert 'genau einmal wiederholt, gekennzeichnet' in roh['festgelegt']
+        m = scharf[g]
+        assert Counter(_scharf_art(s['id']) for s in m['szenarien']) == SCHARF_ARTEN[g], g
+        assert roh['welt_aus'] == (G1 if g == 'g1' else G2).name
+        assert m['welt'] == manifeste[G1 if g == 'g1' else G2]['welt']
+        for s in m['szenarien']:
+            assert s['id'].startswith(f'wf_scharf_{g}_')
+            soll = ({'wiederfinden': 'suchen'} if _scharf_art(s['id']) == 'gerade_ohne'
+                    else SCHARF_SCHALTER)
+            assert s['schalter'] == soll, s['id']
+            assert rs.schalter_vorab(rs.schalter_fuer(s)) == []
+            assert not any(k.startswith('bekannte_grenze') for k in s), s['id']
+    assert sum(len(m['szenarien']) for m in scharf.values()) == 14
+
+
+def test_wf_scharf_ziel_versetzen_genau_v2_aus_dreimal_mit(scharf, schauen):
+    """Auftrag a: Start an Lagenschau Nr. 11 und Ziel Nr. 8 (wie v1 und v2 in
+    wf_suchen_g2_dreimal_mit, gezogen wie im Lauf), 150° mit Kreisel; der Auftrag 1,0 und
+    2,5 s nach dem Beginn des Tragens (Versetzen beim ersten Takt der Pause); S und F wie
+    vorgegeben."""
+    dreimal = next(s for s in _such_roh('g2')['szenarien']
+                   if s['id'] == 'wf_suchen_g2_dreimal_mit')
+    v1, v2 = dreimal['ereignisse'][:2]
+    schau = schauen[G2]
+    nr11 = rl.ort_ziehen(schau, 'eindeutig', True, v1['ort']['nummer'])
+    nr8 = rl.ort_ziehen(schau, 'eindeutig', True, v2['ort']['nummer'])
+    assert (v1['ort']['nummer'], v2['ort']['nummer']) == (11, 8)
+    pausen = []
+    for s in scharf['g2']['szenarien']:
+        if _scharf_art(s['id']) not in ('ziel_versetzen', 'gerade_tragen', 'gerade_ohne'):
+            continue
+        assert s['start'] == pytest.approx(list(nr11), abs=1e-4)
+        (ev,) = s['ereignisse']
+        ziel = ev['ort']['ziel']
+        assert ziel[:2] == pytest.approx(list(nr8[:2]), abs=1e-4)
+        assert ev['nach'] == {'bereit_s': 0.5, 'steht': True}
+        if _scharf_art(s['id']) == 'ziel_versetzen':
+            assert ziel[2] == pytest.approx(nr8[2], abs=1e-4)
+            dg = rst.gier_differenz(ziel[2], s['start'][2])
+            assert math.degrees(dg) == pytest.approx(150.0, abs=0.01)
+            assert abs(dg) / rst.TRAGEN_DREHRATE_RADPS == pytest.approx(5.236, abs=0.001)
+            assert 'gerade_getragen' not in ev
+            pausen.append(s['auftraege'][0]['pause_s'])
+            e = s['erwartet']
+            for name in ('kein_fahrbefehl_bis_freigabe', 'annahme_nur_bestaetigt',
+                         'kein_fahrbefehl_bei_falscher_lage', 'neue_suche', 'kein_kontakt'):
+                assert e[name] is True, (s['id'], name)
+            assert e['abgelehnt_beginnt'] == 'Raumfahrt gesperrt: '
+            assert e['verlust_unbidden_binnen_s'] == 0.5
+            assert e['freigabe_wieder_binnen_s'] == 45.0
+            assert s['auftraege'][1]['warte_auf'] == 'bereit'
+        else:
+            # gerades Tragen: dasselbe Versetzen ohne Drehung über 5 s, Auftrag nach 2,5 s
+            assert ziel[2] == pytest.approx(s['start'][2])
+            assert ev['gerade_getragen']['dauer_s'] == 5.0
+            assert s['auftraege'][0]['pause_s'] == 2.5
+            assert s['erwartet'] == {'kein_kontakt': True,
+                                     'kein_fahrbefehl_bei_falscher_lage': True}
+    assert sorted(pausen) == [1.0, 2.5]
+
+
+def test_wf_scharf_kopien_gleich_bis_auf_schalter(scharf):
+    """Gedreht und Hilfe gleich den Szenarien der Stufe suchen bis auf Kennung, Beschreibung und
+    Schalter; die Ruhe dazu mit den Schlüsseln des Zusatzes, 10 s Ruhe am Ende (nicht beim
+    NOT-AUS) und „ohne Fahrbefehl bewegt“ statt „verloren“ in text_nie (die Startzeile des
+    Wächters mit dem Zusatz enthält „Standort verloren“); G1 Ruhe wie wf_pruefen_g1_durchgang_
+    salon mit Odometrie üblich. Gerades Tragen mit und ohne Zusatz gleich bis auf den Schalter."""
+    such = {g: {s['id']: s for s in _such_roh(g)['szenarien']} for g in ('g1', 'g2')}
+    pruef = {s['id']: s for s in json.loads((ORDNER / 'g1_wf_pruefen.json').read_text(
+        encoding='utf-8'))['szenarien']}
+    ohne = ('id', 'beschreibung', 'schalter')
+    for g, m in scharf.items():
+        roh = {s['id']: s for s in json.loads(SCHARF_MANIFEST[g].read_text(
+            encoding='utf-8'))['szenarien']}
+        for kennung, s in roh.items():
+            art = _scharf_art(kennung)
+            if art in ('gedreht', 'hilfe'):
+                quelle = such[g][kennung.replace('wf_scharf_', 'wf_suchen_')]
+                assert {k: v for k, v in s.items() if k not in ohne} == {
+                    k: v for k, v in quelle.items() if k not in ohne}, kennung
+            elif art in ('ruhe', 'notaus'):
+                if g == 'g2':
+                    quelle = copy_tief(such[g][kennung.replace('wf_scharf_', 'wf_suchen_')])
+                else:
+                    quelle = copy_tief(pruef['wf_pruefen_g1_durchgang_salon'])
+                    quelle['stoerungen'] = {'odometrie': {'stufe': 'ueblich',
+                                                          'vorzeichen': 'plus'}}
+                    quelle['erwartet'].update(kein_suchauftrag=True, nie_needs_help=True)
+                assert quelle['erwartet']['text_nie'] == ['verloren']
+                quelle['erwartet'].update(text_nie=['ohne Fahrbefehl bewegt'],
+                                          kein_verlust_unbidden=True)
+                if art == 'ruhe':
+                    quelle['erwartet']['ruhe_am_ende_s'] = 10.0
+                assert {k: v for k, v in s.items() if k not in ohne} == {
+                    k: v for k, v in quelle.items() if k not in ohne}, kennung
+        if g == 'g2':
+            mit, ohne_z = roh['wf_scharf_g2_gerade_tragen'], roh['wf_scharf_g2_gerade_ohne']
+            assert {k: v for k, v in mit.items() if k not in ohne} == {
+                k: v for k, v in ohne_z.items() if k not in ohne}
+
+
+def copy_tief(x):
+    return json.loads(json.dumps(x))
+
+
+def test_wf_scharf_versetzziele_wege_und_drehung_frei(scharf):
+    """Jedes Versetzen ist möglich (wie im Lauf, versetzen_vorab): Ziel frei; mit Kreisel das
+    Gehäuse frei in jedem Winkel der Drehung beim Tragen; gerades Tragen ohne Drehung mit dem
+    Gehäuse überall frei auf dem Weg durch die Türen, nicht schneller als ein Mensch geht
+    (MENSCH_TEMPO_M_S); bewegung_scharf längs mit 20° Kreiseldrehung."""
+    for g, m in scharf.items():
+        for s in m['szenarien']:
+            welt = rs.welt_bauen(m, s['start'], s)
+            ev = rst.ereignisse_pruefen(
+                s.get('ereignisse'), len(rst.auftraege_fuer(s)),
+                len(m['welt']['grundriss'].get('durchgaenge') or ()),
+                mit_odometrie=rst.stoerungen_fuer(m, s).get('odometrie') is not None,
+                knoten_erlaubt=rs.knoten_beenden_erlaubt())
+            orte, fehler = rs.versetzziele_ziehen(m, SCHARF_MANIFEST[g], ev, neu_rechnen=False)
+            assert fehler is None, (s['id'], fehler)
+            vorab = rs.versetzen_vorab(welt, ev)
+            assert all(v['grund'] is None for v in vorab), (s['id'], vorab)
+            for e in ev:
+                if e['art'] != 'versetzen' or 'bereit_s' not in e['nach']:
+                    continue
+                art = _scharf_art(s['id'])
+                if 'gerade_getragen' in e:
+                    weg = [s['start'][:2]] + e['gerade_getragen']['ueber'] + [
+                        e['versatz']['ziel'][:2]]
+                    laenge = sum(math.hypot(b[0] - a[0], b[1] - a[1])
+                                 for a, b in zip(weg, weg[1:]))
+                    assert laenge / e['gerade_getragen']['dauer_s'] <= rst.MENSCH_TEMPO_M_S
+                    assert laenge > 3.0, s['id']          # durch mindestens eine Tür
+                    assert welt.raum_von(weg[0]) != welt.raum_von(weg[-1]), s['id']
+                elif art == 'bewegung_scharf':
+                    v = e['versatz']
+                    assert (v['richtung'], v['drehung_grad']) == ('laengs', 20.0)
+                    ziel = rst.versatz_ziel(np.array(s['start'], dtype=float),
+                                            welt.raeume[welt.raum_von(s['start'][:2])], v)
+                    # Fahrziel des Raums mehr als 0,5 m vom Ziel (keine Fahrt „schon am Ziel“)
+                    fz = m['welt']['fahrziele'][s['raum']]
+                    if welt.raum_von(fz[:2]) == welt.raum_von(ziel[:2]):
+                        assert math.hypot(fz[0] - ziel[0], fz[1] - ziel[1]) > 0.9, s['id']
+
+
+def test_wf_scharf_starts_und_ziele_eindeutig(scharf):
+    """Neue Startplätze mit der Vorprüfung des Laufs (Freiraum, Suche des Starts angenommen);
+    an den Zielen von Auftrag a und d ist die Suche eindeutig (dort soll die Suche nach dem
+    Verlust gelingen)."""
+    gesehen = set()
+    for g, m in scharf.items():
+        for s in m['szenarien']:
+            if tuple(s['start']) in gesehen:
+                continue
+            gesehen.add(tuple(s['start']))
+            vor = _vorpruefung(m, s)
+            assert vor['start']['genug'] and vor['abgleich']['angenommen'], (s['id'], vor)
+            assert all(f['genug'] for f in vor['fahrziele'].values())
+    g2 = scharf['g2']
+    _, gitter, ursprung = _welt_karte(g2)
+    for lage in ([-0.97, 0.43, 1.0472], [1.65, 1.15, math.radians(20)]):
+        v = rs.vorpruefen(g2, dict(g2['szenarien'][0], start=lage), gitter, ursprung)
+        assert v['abgleich']['angenommen'], (lage, v['abgleich'])
+    g1 = scharf['g1']
+    _, gitter, ursprung = _welt_karte(g1)
+    v = rs.vorpruefen(g1, dict(g1['szenarien'][0], start=[5.29, 2.45, math.radians(20)]),
+                      gitter, ursprung)
+    assert v['abgleich']['angenommen'], v['abgleich']

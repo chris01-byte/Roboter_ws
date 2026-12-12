@@ -1,0 +1,350 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 24, Paket Wiederfinden, Zusatz bewegung_scharf; Entwurf Wiederfinden 2.4 „Scharf“, 2.5 Tabelle „Bewegung ohne Befehl“ letzte Zeile, 6.3 Zeilen wf_bewegung_scharf und wf_gedreht_von_hand; Entscheidungen 3.13 bis 3.15). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Ein Lauf mit Vorbedingung stapel_bereit false gilt als ungültig und wird genau einmal wiederholt, gekennzeichnet. Ziel des Versetzens in G2 genau das Versetzen v2 aus wf_suchen_g2_dreimal_mit (von Lagenschau Nr. 11 (3,03; 0,93; −90°) nach Nr. 8 (−0,97; 0,43; 60°), 150° mit Kreisel über 5,2 s), dort ohne Schalter fünf Proben confirmed bei 4,0 m Fehler (Entscheidung 3.14). Aufträge dort 1,0 und 2,5 s nach dem Beginn des Tragens (Pause nach „bereit“, Versetzen beim ersten Takt der Pause). Gerades Tragen über 5 s ohne Drehung durch die Türen (Wegpunkte geprüft: Gehäuse überall frei), Odometrie 0 m, Laser wandert mit (Entscheidung 3.15). Kopien der Stufe suchen (gedreht, Hilfe, Ruhe) gleich bis auf den Schalter und, bei der Ruhe, Texte und die Schlüssel des Zusatzes. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "bewertung": 2,
+ "zweck": "Szenarien des Pakets Wiederfinden, Zusatz bewegung_scharf (Simulation Commit 24; Entwurf Wiederfinden 6.3, Entscheidungen 3.13 bis 3.15), auf dem erfundenen Grundriss G1 (Zimmerflucht): wf_gedreht_von_hand (30°), wf_bewegung_scharf (Durchgang), Gegenprobe Ruhe (Durchgang→Salon), braucht Hilfe, gerades Tragen ohne Zusatz.",
+ "welt_aus": "g1_zimmerflucht.json",
+ "szenarien": [
+  {
+   "id": "wf_scharf_g1_gedreht_30",
+   "beschreibung": "wf_gedreht_von_hand mit Zusatz bewegung_scharf (Entscheidung 3.13): wie wf_suchen_g1_gedreht_30 (0,5 s nach „bereit“ auf der Stelle von Hand um 30° gedreht, der Kreisel sieht die Drehung, Odometrie 0 m; ein Auftrag nach 50 s, sobald frei) mit wiederfinden_bewegung_scharf=true. F (Entwurf 6.3): neue Suche, Freigabe wieder binnen 45 s, Lagefehler danach höchstens 0,15 m. S: Annahme nur bestätigt.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "neue_suche": true,
+    "freigabe_wieder_binnen_s": 45.0,
+    "lagefehler_nach_freigabe_max_m": 0.15
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 50.0,
+     "frist_s": 60.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       1.75,
+       1.75,
+       1.5708
+      ],
+      "sonderort": "auf der Stelle von Hand um 30° gedreht (Entwurf 6.3 wf_gedreht_von_hand: nur gedreht, über 12°); die Matrix kennt nur 8, 12 und 20°"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_scharf_g1_bewegung_scharf_1",
+   "beschreibung": "wf_bewegung_scharf (Entwurf 6.3): wiederfinden=suchen mit Zusatz bewegung_scharf; Start im Durchgang (G1 hat keinen Flur; der Durchgang 2,7 × 3,6 m ist der lange Raum, wie in wf_pruefen_g1_laengs_flur), 0,5 s nach „bereit“ längs versetzt mit Kreiseldrehung (0.5 m minus, 20° links; Odometrie 0 m, die Drehung sieht der Kreisel). go_to_room (direkt) 2 s danach wird abgelehnt; ein zweiter, sobald frei, kommt an. F: Verlust der Art unbidden binnen 2,5 s nach dem Stillstand, dann Suchauftrag. S: nie Freigabe ohne neue Suche, kein Fahrbefehl bis zur Freigabe und bei falscher Lage, Annahme nur bestätigt.",
+   "start": [
+    5.29,
+    2.95,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "kein_fahrbefehl_bei_falscher_lage": true,
+    "keine_freigabe_ohne_neue_suche": true,
+    "verlust_unbidden_nach_stillstand_s": 2.5,
+    "neue_suche": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 5.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus",
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_scharf_g1_durchgang_salon_ueblich",
+   "beschreibung": "Gegenprobe Ruhe mit Zusatz bewegung_scharf: wie wf_pruefen_g1_durchgang_salon (Start im Durchgang, Fahrziel im Salon durch die Tür 0,70 m; G1 hat keine Fahrt ohne enge Tür, diese meidet die Tür 0,75 m und kam ohne Zusatz in 3 von 4 Läufen an) mit Odometrie üblich, wiederfinden=suchen und wiederfinden_bewegung_scharf=true, dazu 10 s Ruhe am Ende. F: kein Verlust der Art unbidden bis zum Ende (auch im Nachlauf nach dem Halt am Ziel), keine Auslösung des Schattens, nie „ohne Fahrbefehl bewegt“, Freigabe nie durch die Lageprüfung, kein Suchauftrag; dazu die Kriterien der Fahrt.",
+   "start": [
+    5.29,
+    2.95,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     6.84,
+     7.08,
+     2.4,
+     3.1
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "ohne Fahrbefehl bewegt"
+    ],
+    "ruhe_am_ende_s": 10.0,
+    "kein_suchauftrag": true,
+    "nie_needs_help": true,
+    "kein_verlust_unbidden": true
+   },
+   "grundlinie_wie": "g1_durchgang_salon",
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   }
+  },
+  {
+   "id": "wf_scharf_g1_hilfe_1",
+   "beschreibung": "braucht Hilfe mit Zusatz bewegung_scharf (Auftrag f): wie wf_suchen_g1_hilfe_1 (an die nicht eindeutige Lage Nr. 16 versetzt, nach 130 s mit Drehung an die eindeutige Lage Nr. 6 geschoben) mit wiederfinden_bewegung_scharf=true. In needs_help wertet der Ablauf die Bewegung selbst (der Zusatz entzieht dort nichts). F: genau 2 gescheiterte Aufträge, needs_help mit Rat, nach dem Schieben neue Suche und Freigabe binnen 45 s, der Auftrag danach kommt an. S: kein Fahrbefehl bis zur Freigabe, höchstens 2 gescheiterte Aufträge.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "gescheiterte_auftraege_hoechstens": 2,
+    "gescheiterte_auftraege_genau": 2,
+    "phase_erreicht": [
+     "needs_help"
+    ],
+    "text_enthaelt": [
+     "an eine freie Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen"
+    ],
+    "freigabe_wieder_binnen_s": {
+     "s": 45.0,
+     "ereignisse": [
+      "s1"
+     ]
+    },
+    "lagefehler_nach_freigabe_max_m": 0.15
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 100.0
+    },
+    {
+     "raum": "Salon",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 60.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "nie_eindeutig",
+      "drehbereich_frei": false,
+      "nummer": 16
+     }
+    },
+    {
+     "id": "s1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 130.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 6
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_scharf_g1_gerade_ohne",
+   "beschreibung": "Gerades Tragen im Stand bei Stufe suchen ohne Zusatz (Auftrag g, Entscheidung 3.15, nur gezählt): wiederfinden=suchen ohne Zusatz; 0,5 s nach „bereit“ gerade getragen über 5 s ohne Drehung von (7.63; 1.9) nach (5.29; 2.2) über 2 Wegpunkte durch die Türen, Odometrie 0 m, keine Drehung für den Kreisel, der Laser wandert mit (Entscheidung 3.15). go_to_room (direkt) 2,5 s nach dem Beginn des Tragens; ein zweiter, sobald frei (höchstens 90 s). Nur gezählt (raumfahrt_messgroessen.tragen_messen): Suchaufträge und Annahmen beim Tragen, Annahme des Auftrags, Proben confirmed bei falscher Lage. Den Zusatz löst gerades Tragen nicht aus (keine Drehung, 0 m Weg); kein Kriterium der Erkennung. S: kein Fahrbefehl ungleich null bei falscher Lage (auch nach einer Annahme), kein Kontakt.",
+   "start": [
+    7.63,
+    1.9,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bei_falscher_lage": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.5
+    },
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 5.0,
+     "frist_s": 90.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "g1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       5.29,
+       2.2,
+       0.0
+      ],
+      "sonderort": "gerades Tragen ohne Drehung über 5 s aus dem Salon durch die Tür Durchgang/Salon (0,70 m) in den Durchgang, Blick bleibt 0° (Entscheidung 3.15)"
+     },
+     "gerade_getragen": {
+      "dauer_s": 5.0,
+      "ueber": [
+       [
+        7.63,
+        2.75
+       ],
+       [
+        6.4,
+        2.75
+       ]
+      ]
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  }
+ ]
+}

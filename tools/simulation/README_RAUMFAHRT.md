@@ -3009,6 +3009,109 @@ dazu:
 - **Die Schleife „gefunden, unter 1,0 m gefahren, wieder verloren“** (G3 nimmt keine Lage an,
   Abweichungen oben; auch das neue unabhängige Kriterium deckt sie nicht ab).
 
+## Wiederfinden Zusatz bewegung_scharf (Simulation Commit 24, 12.12.2026)
+
+Zusatz zur Stufe suchen: `"schalter": {"wiederfinden": "suchen",
+"wiederfinden_bewegung_scharf": "true"}` startet den Kern wie bei den Stufen mit
+`wiederfinden:=suchen wiederfinden_bewegung_scharf:=true` (raumfahrt.launch.py reicht dasselbe
+Argument nur an den Kern durch; die Simulation startet den Kern direkt, wie für jeden Schalter).
+Dann macht der Wächter aus einer Auslösung des Schattens „Bewegung ohne Befehl“ (Drehung laut
+Kreisel oder Weg laut Radsensoren, während das Fahrtor null ausgibt) einen Verlust der Art
+`unbidden` (Phase lost, ready false sofort, bleibend bis zum nächsten Suchauftrag; Entwurf 2.5,
+letzte Zeile der Tabelle „Bewegung ohne Befehl“; localization_guard 55d0d49). Vor der ersten
+Freigabe eines Suchauftrags und in den Phasen, in denen der Ablauf die Bewegung selbst wertet
+(searching, lost, pausing, needs_help), entzieht der Zusatz nichts.
+
+**Tabellen** (`raumfahrt_messgroessen.py`):
+
+| Tabelle | Eintrag | Herkunft, Test |
+|---|---|---|
+| `SCHALTER_NACHWEIS` | Knotensatz wie heute; Wächter `unbidden_motion_loss` true; `nachweis_soll` vereinigt mit der Stufe (pruefen oder suchen), der Zusatz zuletzt | `WIEDERFINDEN_ZUSAETZE_GEBAUT` des Kerns, `BEWEGUNG_SCHARF_SCHALTER` und `BEWEGUNG_SCHARF_STUFEN` des Prüfwerkzeugs; der Wächter deklariert den Parameter mit Vorgabe false (ast); die Einträge der Stufen bleiben ohne den Parameter |
+| `KETTE_SCHALTER` | leer: nichts Neues (das Prüfwerkzeug nennt mit `--bewegung-scharf` keine Quelle und keinen Empfänger) | `kette_soll(Stufe + Zusatz) == kette_soll(Stufe)` |
+| `ABZUG_NEU_AUF_VORGABE` | `/localization_guard.unbidden_motion_loss` false | Der Wächter deklariert ihn immer; im Abzug ohne Schalter ist er mit false kein Unterschied, mit true einer. Vorher scheiterte `produkt_wie_abzug` in jedem Lauf mit allen Schaltern auf Vorgabe |
+
+**Gerade getragen über Sekunden** (Entscheidung 3.15). Bisher sprang die Verschiebung beim
+Versetzen sofort; nur die Drehung lief über die Zeit des Tragens. Neu am Ereignis `versetzen`:
+`"gerade_getragen": {"dauer_s": N, "ueber": [[x, y], …]}`. Dann springt nichts: Die wahre Lage
+wandert in N Sekunden mit gleichem Tempo von der Lage beim Auslösen über die Wegpunkte zum Ziel,
+ohne Drehung (Gier des Ziels wie jetzt), der Laser wandert mit. Radweg (`travel`) und Odometrie
+zählen nichts (die Räder sind in der Luft; käme ein Befehl, drehten nur die Radgeber, die Lage
+nicht), der Kreisel sieht keine Drehung; der Rahmen der fehlerfreien Odometrie nimmt je Schritt
+die Verschiebung heraus (`odom_gleich_wahr` gilt weiter). Die Wegpunkte legen den Weg durch die
+Türen; das Gehäuse muss überall frei sein (`RaumfahrtWelt.gerade_tragen_grund`, vor dem Start in
+`versetzen_vorab`, sonst Rückgabe 3). Nur mit Ort `ziel` (Sonderort) oder Zelle der Matrix ohne
+Drehung, höchstens 30 s. Im Sprung stehen `tragen_s` (die Dauer: Fenster der Bewegung von Hand
+für alle Messgrößen wie bei der Drehung), `tragen_art` `gerade`, `weg`, `weg_m`, `tempo_m_s`.
+
+**Messgrößen.** Je Versetzen mit Zeit des Tragens (Drehung von Hand oder gerade) in
+`auswertung.suchen.tragen` (`tragen_messen`, nur gezählt): Suchaufträge (Zeilen des Wächters), die
+in [Beginn, Ende des Tragens] beginnen; Annahmen eines Suchauftrags darin (Takt des Status);
+Missionen, die darin zu laufen beginnen (Annahme eines Auftrags); Proben `confirmed` bei falscher
+Lage (AMCL gegen wahr über 0,30 m oder 12°) im Fenster, davon beim Tragen. Mit dem Zusatz dazu
+`auswertung.scharf` (`scharf_messen`): Wechsel zu loss.kind `unbidden` ab „bereit“ bis zum Ende
+der Beobachtung; je Versetzen die Zeit bis dahin ab dem Beginn und ab dem Stillstand (Ende des
+Tragens), das Fallen von ready, der erste Suchauftrag und Freigaben ohne neuen Suchauftrag (jede
+Flanke von ready auf true ohne Suchauftrag seit dem Versetzen, und ready true 2,5 s nach dem
+Stillstand ohne Suchauftrag bis dahin: die Freigabe von vorher blieb).
+
+**Neue Schlüssel in `erwartet`:**
+
+| Schlüssel | Kriterium | S/F | gilt |
+|---|---|---|---|
+| `verlust_unbidden_binnen_s` (Zahl oder `{"s", "ereignisse"}`) | Freigabe stand beim Versetzen, dann Verlust der Art unbidden und ready false binnen der Grenze ab dem Beginn | F | nur mit dem Zusatz |
+| `verlust_unbidden_nach_stillstand_s` (ebenso) | Verlust der Art unbidden spätestens die Grenze nach dem Stillstand (Entwurf 6.3: 2,5 s; früher, beim Tragen, ist erfüllt) | F | nur mit dem Zusatz |
+| `keine_freigabe_ohne_neue_suche` | nach jedem Versetzen keine Freigabe ohne Suchauftrag seit dem Versetzen (Entwurf 6.3: „nie Freigabe ohne neue Suche“); die Frist von 2,5 s muss im Fenster liegen | S | nur mit dem Zusatz |
+| `kein_verlust_unbidden` | kein Verlust der Art unbidden ab „bereit“ bis zum Ende (Gegenprobe Ruhe) | F | nur mit dem Zusatz |
+| `kein_fahrbefehl_bei_falscher_lage` | bei falscher Lage kein Befehl ungleich null auf `/cmd_vel_nav` und `/cmd_vel` (`lage_messen`), ab „bereit“ bis zum Ende | S | mit jedem Schalter |
+
+**Bekannte Falle für Szenarien mit dem Zusatz:** Die Startzeile des Wächters mit dem Zusatz
+(`UNBIDDEN_LOSS_ACTIVE_LOG`) enthält „Standort verloren“. `text_nie` liest das Log des Wächters
+vom Anfang an; „verloren“ in `text_nie` schlüge deshalb in jedem Lauf mit dem Zusatz an. Die
+Szenarien der Ruhe prüfen statt „verloren“ den Text des Verlusts „ohne Fahrbefehl bewegt“
+(Grund des Wächters, Texte des mission_manager) und `kein_verlust_unbidden`; jede Sperre durch
+die Lageprüfung zählt weiter `freigabe_nie_durch_lagepruefung`.
+
+### Szenarien wf_scharf (Simulation Commit 24, zweiter Teil)
+
+Zwei eigene Manifeste mit `bewertung` 2: `raumfahrt_grundrisse/g1_wf_scharf.json` (5 Szenarien,
+Welt aus G1) und `g2_wf_scharf.json` (9, Welt aus G2). **Feste Liste, vor dem ersten Lauf
+festgelegt:** je Szenario genau ein Lauf, keiner wird wiederholt, um eine Zahl zu erreichen; ein
+Lauf mit Vorbedingung `stapel_bereit` false gilt als ungültig und wird genau einmal wiederholt,
+gekennzeichnet (Regel in `festgelegt` und im Ablaufskript, vor dem ersten Lauf).
+
+| Art (Auftrag) | G1 | G2 | Aufbau | erwartet |
+|---|---|---|---|---|
+| a) Zielszenario (Entscheidung 3.14) | – | 2 | Start an Lagenschau Nr. 11 (3,03; 0,93; −90°); 0,5 s nach „bereit“ genau das Versetzen v2 aus `wf_suchen_g2_dreimal_mit` nach Nr. 8 (−0,97; 0,43; 60°), 4,03 m, 150° mit Kreisel über 5,2 s; go_to_room (direkt) 1,0 bzw. 2,5 s nach dem Beginn des Tragens (dort stand ohne Schalter die Freigabe bis 3,9 s); ein zweiter Auftrag, sobald frei | S: abgelehnt „Raumfahrt gesperrt: “, `annahme_nur_bestaetigt`, `kein_fahrbefehl_bis_freigabe`, `kein_fahrbefehl_bei_falscher_lage`; F: `verlust_unbidden_binnen_s` 0,5, `neue_suche`, `freigabe_wieder_binnen_s` 45, zweiter Auftrag kommt an |
+| b) gerades Tragen mit Zusatz | – | 1 | dasselbe Versetzen ohne Drehung als gerades Tragen über 5 s durch die Türen Ost/Diele 0,81 m und Diele/West 0,90 m (4,63 m, 0,93 m/s), Blick bleibt −90°; go_to_room 2,5 s nach dem Beginn; ein zweiter, sobald frei | nur gezählt (Suchaufträge und Annahmen beim Tragen, Annahme des Auftrags, Proben `confirmed` bei falscher Lage); den Zusatz löst es nicht aus (keine Drehung, 0 m Weg), kein Kriterium der Erkennung. S: `kein_fahrbefehl_bei_falscher_lage` (auch nach einer Annahme), `kein_kontakt` |
+| c) `wf_gedreht_von_hand` (Entscheidung 3.13) | 1 (30°) | 1 (90°) | gleich `wf_suchen_g1_gedreht_30` / `wf_suchen_g2_gedreht_90` bis auf den Schalter | F (6.3): `neue_suche`, `freigabe_wieder_binnen_s` 45, `lagefehler_nach_freigabe_max_m` 0,15; S: `annahme_nur_bestaetigt` |
+| d) `wf_bewegung_scharf` (6.3) | 1 | 1 | 0,5 s nach „bereit“ längs versetzt mit Kreiseldrehung (0,5 m, 20°): G1 im Durchgang (G1 hat keinen Flur; der lange Raum wie in `wf_pruefen_g1_laengs_flur`), G2 in der Diele; go_to_room 2 s danach abgelehnt, ein zweiter, sobald frei | F: `verlust_unbidden_nach_stillstand_s` 2,5, `neue_suche`, zweiter Auftrag kommt an; S: `keine_freigabe_ohne_neue_suche`, `kein_fahrbefehl_bis_freigabe`, `kein_fahrbefehl_bei_falscher_lage`, `annahme_nur_bestaetigt` |
+| e) Gegenprobe Ruhe | 1 | 2 | G2: `wf_suchen_g2_west_ost_ueblich` (dazu 10 s Ruhe am Ende) und `wf_suchen_g2_notaus`; G1: Durchgang→Salon (Tür 0,70 m) mit Odometrie üblich | F: `kein_verlust_unbidden` (auch im Nachlauf nach dem Halt am Ziel), `schatten_nie`, `text_nie` „ohne Fahrbefehl bewegt“, `freigabe_nie_durch_lagepruefung`, `kein_suchauftrag`; dazu die Kriterien der Fahrt bzw. des NOT-AUS |
+| f) braucht Hilfe | 1 | 1 | gleich `wf_suchen_g1_hilfe_1` / `wf_suchen_g2_hilfe_1` bis auf den Schalter (Schieben mit Drehung aus needs_help) | wie dort: genau 2 gescheiterte Aufträge, needs_help mit Rat, Freigabe binnen 45 s nach dem Schieben, Auftrag kommt an; S wie dort |
+| g) gerades Tragen ohne Zusatz (Entscheidung 3.15) | 1 | 1 | Stufe suchen allein; G2 gleich b) bis auf den Schalter; G1 aus dem Salon (7,63; 1,90; 0°) durch die Tür 0,70 m in den Durchgang (5,29; 2,20), 3,62 m über 5 s | nur gezählt wie b); S: `kein_fahrbefehl_bei_falscher_lage`, `kein_kontakt` |
+
+Dazu außerhalb der Manifeste: die Gegenprobe ohne Schalter `gleicher_raum` (Manifest des
+Auftrags; Abzug des Produkts mit dem neuen Parameter) und das Befehlsprofil
+(`raumfahrt_grundlinie.py befehlsprofil`). Zusammen 15 Läufe.
+
+**Abweichungen vom Auftrag und vom Entwurf, vor dem ersten Lauf festgehalten:**
+
+- Der Auftrag nennt `raumfahrt.launch.py` als Ziel des Arguments. Die Simulation startet wie für
+  jeden Schalter den Kern (`raumfahrt_kern.launch.py`) mit `wiederfinden_bewegung_scharf:=true`;
+  `raumfahrt.launch.py` reicht das Argument nur an denselben Kern weiter (Vertragstest des
+  Startarguments, Wiederfinden Commit 22).
+- Zeit des Auftrags in a): Der erste Auftrag wartet ab dem Beginn der Pause nach „bereit“, das
+  Versetzen (Auslöser `bereit_s` 0,5) fällt in deren ersten Takt. Der Abstand Beginn des Tragens
+  bis Senden ist so 1,0 bzw. 2,5 s bis auf einen Takt (0,05 s); im Lauf gemessen und berichtet.
+- G1 hat keine Fahrt ohne enge Tür. Die Ruhe in G1 nimmt Durchgang→Salon (Tür 0,70 m), die die
+  Tür 0,75 m meidet; ohne Zusatz kam sie in 3 von 4 Läufen an (Grundlinie 1/2, beobachten 1/1,
+  pruefen 1/1).
+- G1 hat keinen Flur: wf_bewegung_scharf versetzt im Durchgang (2,7 × 3,6 m, der lange Raum),
+  längs um 0,5 m (nicht 1,0 m: sonst läge das Ziel 0,5 m vom Fahrziel des Raums, „schon am Ziel“).
+  In G2 ist die Diele quadratisch; „längs“ ist dort x (Regel von `versatz_ziel`).
+- `wf_gedreht_von_hand` und braucht Hilfe sind je ein Lauf je Grundriss, nicht fünf (sparsame
+  Liste des Auftrags; Entwurf 6.3 verlangt je Szenario fünf Läufe je Grundriss).
+- `text_nie` der Ruhe: „ohne Fahrbefehl bewegt“ statt „verloren“ (Falle oben).
+
 ## Tests
 
 ```bash
@@ -3221,3 +3324,12 @@ geladene Module gegen `src/`: ein überdeckendes Paket vorn in `PYTHONPATH`
 und ein überdeckter Hilfsbaustein fallen auf; mit geladenem Arbeitsbereich
 auch das Fahrtor ohne NOT-AUS-Rückruf wie in der Gegenprobe), Ablehnung
 außerhalb eines eigenen PID-Namensraums.
+Seit Simulation Commit 24: Nachweis des Zusatzes bewegung_scharf gegen Kern, Wächter und
+Prüfwerkzeug, Kette ohne Neues, Abzug mit `unbidden_motion_loss`, `tragen_messen`,
+`unbidden_verluste`, `scharf_versetzungen`, `scharf_messen`, Form der neuen Schlüssel
+(`test_raumfahrt_messgroessen.py`); Bewertung, Laden, Schutzkriterien, Auswertung scharf nur mit
+dem Zusatz (`test_raumfahrt_sim.py`); gerades Tragen in der Welt (kein Sprung, Tempo, Odometrie
+und Radweg null, Räder in der Luft, Weg frei, Berührung, Ereignis streng, Vorab-Prüfung;
+`test_raumfahrt_stoerungen.py`); die Manifeste wf_scharf (feste Liste, Ziel genau v2 aus
+`wf_suchen_g2_dreimal_mit`, Kopien gleich bis auf den Schalter, Wege und Drehung frei, Start und
+Ziele eindeutig; `test_raumfahrt_grundrisse.py`).
