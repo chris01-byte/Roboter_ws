@@ -1,0 +1,322 @@
+"""ROS-frei: Spur fuer das Paket Freikommen (kurz rueckwaerts auf der eigenen Spur).
+
+Entwurf Freikommen 3.1 und 2.2, Entscheidungen des Integrators 4.1 bis 4.3
+und 4.8. Teil des Schutzbereichs Fahrtor: Das Fahrtor
+(``cmd_vel_mission_gate.py``) nimmt die Spur auf, prueft mit ihr, ob eine
+Rueckfahrt zulaessig ist, und friert dafuer die Kette ein. Werkzeuge und der
+Knoten ``freikommen`` lesen dieselbe Regel aus diesem Modul; die Vorlage
+``TrackRecorder`` (explore/self_healing.py) wird weder geaendert noch
+importiert (die Raumfahrt laedt ``explore`` nicht), nur ihre Kettenregel ist
+uebernommen.
+
+Bedingung des Projektinhabers (KONZEPT 10.15): nur rueckwaerts fahren, wo
+Amadeus eben vorwaerts gefahren ist und deshalb weiss, dass dort frei war.
+Daraus zwei Bedingungen, beide noetig (Entwurf 2.2):
+
+1. **Kette** (Raeder nur dorthin, wo Raeder waren): Von der juengsten
+   Spurlage rueckwaerts zaehlt ein Spurpunkt, solange er im Koerperrahmen der
+   jetzigen Lage hinter Amadeus liegt (laengs hoechstens ``RAND_M``),
+   hoechstens ``RAND_M`` neben der Rueckfahrlinie, mit Gier hoechstens
+   ``GIER_GRENZE_RAD`` von der jetzigen, ohne Umkehr, ohne Luecke ueber
+   ``LUECKE_M`` und juenger als ``SPUR_ALTER_S``. Der erste Punkt, der eine
+   Bedingung verletzt, beendet die Kette. Die Rueckfahrt reicht hoechstens so
+   weit, wie die Kette nach hinten reicht.
+2. **Flaeche** (Heck nur dorthin, wo das Gehaeuse war): Fuer jeden Schritt
+   (``SCHRITT_M``) liegen fuenf Punkte der Heckkante in einem Gehaeuse-
+   rechteck **einer Kettenlage**, um ``RAND_M`` vergroessert.
+
+Nach einer Wende, nach mehr als etwa 3 Grad Drehen auf der Stelle oder aus
+einem Bogen unter etwa 2 m Halbmesser bleibt deshalb keine Rueckfahrt
+(Tabelle 2.2). Das ist gewollt und als Frage an den Projektinhaber
+festgehalten (Rand und Strenge, Entscheidung 4.2): darum ist ``RAND_M`` eine
+einzige benannte Konstante, aus der die Giergrenze hergeleitet ist.
+
+Aufnahmeregel (im Fahrtor durchgesetzt, hier nur angenommen): Spurpunkte
+entstehen nur aus Vorwaertsfahrt in einer freigegebenen Raumfahrt bei
+gueltiger Kennung der Stetigkeit; Drehen auf der Stelle erzeugt keinen.
+Die Spur gilt nur innerhalb derselben Fahrt und derselben Epoche der
+Stetigkeit (Entscheidung 2.7); das Fahrtor leert sie sonst.
+"""
+
+from collections import deque
+import math
+from typing import Optional, Sequence, Tuple
+
+# Fussabdruck in base_link [m]: hinten, vorn, halbe Breite (footprint der
+# lokalen Kostenkarte, nav2_params_real.yaml). Ein Vertragstest haelt das gleich.
+HECK_M, BUG_M, HALBE_BREITE_M = 0.11, 0.31, 0.23
+# Ein Mass fuer Achse und Heck: footprint_padding des Realprofils. Die
+# Vorwaertsfahrt war gegen Laserpunkte mit Gehaeuse plus diesem Rand geprueft;
+# fuer Niedriges gibt es diesen Nachweis nicht (Frage an den Projektinhaber,
+# Entscheidung 4.2). Mit 0 bliebe praktisch nichts: 0,2 Grad Gierrauschen
+# schwenkt die Heckecke bei 0,40 m schon um 1,8 mm aus.
+RAND_M = 0.02
+# Abstand zweier Spurpunkte (gleich dem Rand).
+PUNKT_ABSTAND_M = 0.02
+# Eine Zelle der lokalen Kostenkarte: fehlt mehr, ist die Spur nicht
+# lueckenlos belegt, die Kette endet dort.
+LUECKE_M = 0.05
+# Schrittweite der Flaechenpruefung.
+SCHRITT_M = 0.02
+# Hoechstens so weit zurueck (KONZEPT 10.15, bestaetigt).
+RUECK_MAX_M = 0.40
+# Kuerzer loest die Rueckfahrt den Halt des Reglers nicht: Vorausschau des
+# Reglers (0,10 m/s x 1,0 s) plus eine Zelle der lokalen Kostenkarte.
+RUECK_MIN_M = 0.15
+# Anhalteweg aus 0,05 m/s, vorlaeufig gerechnet (Entwurf 2.2: Latenz 0,65 cm,
+# Bremsrampe des Glaetters im unguenstigen Fall 1,04 cm, halbe Bremszeit des
+# Antriebs 0,25 cm, zusammen 1,9 cm). Endgueltig erst aus der Antriebsprobe
+# rueckwaerts (Entwurf 3.9, Entscheidung 4.10).
+ANHALTEWEG_M = 0.02
+# Das Fahrtor oeffnet nur, wenn das Ziel (zulaessig minus zwei Anhaltewege)
+# mindestens RUECK_MIN_M weit ist; darunter keine statt einer zu kurzen
+# Rueckfahrt.
+ZUL_MIN_M = RUECK_MIN_M + 2.0 * ANHALTEWEG_M
+# Kein neuer freier Wert: Ein gerader Rueckweg der Mindestlaenge folgt einem
+# Bogen nur, wenn der Bogen auf dieser Laenge hoechstens um diesen Winkel
+# dreht (2 x Rand / Mindestlaenge, 0,267 rad). Sperrt Wende und Querlage.
+GIER_GRENZE_RAD = 2.0 * RAND_M / RUECK_MIN_M
+# Gemerkte Spur: 0,40 m Rueckfahrt + 0,42 m Gehaeuse + Reserve.
+SPUR_LAENGE_M = 1.0
+# "Eben befahren" (KONZEPT 10.15) braucht eine Zeit; die Spur altert auch im
+# Stand (Entscheidung 4.8). Aus Profilwerten (ein Vertragstest rechnet nach):
+# 0,40 m mit dem kleinsten geregelten Tempo (regulated_linear_scaling_min_speed
+# 0,04 m/s, nav2_params_real.yaml) = 10 s, Frist des Reglers ohne Fortschritt
+# (movement_time_allowance 10 s, nav2_raumfahrt.yaml), Dienstfrist des Baums
+# (default_server_timeout 2 s, nav2_params_real.yaml) und 3 s fuer Stillstand
+# und Befund.
+SPUR_ALTER_S = 25.0
+# Eine Umkehr der Spur (ein aelterer Punkt liegt weiter vorn als ein
+# juengerer) beendet die Kette; so viel gilt als Rauschen der Odometrie.
+UMKEHR_TOLERANZ_M = 0.001
+# Punkte der Heckkante je Schritt (gegen 47 Punkte geprueft: Unterschied
+# hoechstens ein Schritt).
+HECK_PUNKTE = 5
+# Antriebsprobe rueckwaerts (Entwurf 3.9, Entscheidung 4.10): Pfad des
+# Archivs, aus dem ANHALTEWEG_M und die Fristen stammen. None heisst
+# ausdruecklich "Probe nicht belegt": Die Werte oben sind vorlaeufig, und der
+# Start der Raumfahrt darf Freikommen mit Antrieb nicht starten.
+RUECKWAERTS_PROBE: Optional[str] = None
+
+# Gruende, aus denen keine Rueckfahrt zulaessig ist (Stand des Fahrtors,
+# Meldungen des mission_manager).
+GRUND_KEINE_SPUR = 'keine_spur'
+GRUND_SPUR_ZU_ALT = 'spur_zu_alt'
+GRUND_SPUR_ZU_KURZ = 'spur_zu_kurz'
+GRUND_LAGE_UNGUELTIG = 'lage_ungueltig'
+
+Lage = Tuple[float, float, float]
+
+
+def _endlich(*werte) -> bool:
+    return all(
+        not isinstance(wert, bool) and isinstance(wert, (int, float))
+        and math.isfinite(wert) for wert in werte)
+
+
+def wickeln(winkel: float) -> float:
+    """Winkel nach (-pi, pi]."""
+    return math.atan2(math.sin(winkel), math.cos(winkel))
+
+
+def im_gehaeuse(px: float, py: float, lage: Sequence[float],
+                rand_m: float = RAND_M) -> bool:
+    """Punkt im Gehaeuserechteck der Lage (x, y, Gier), um rand_m vergroessert."""
+    x, y, gier = lage
+    dx, dy = px - x, py - y
+    c, s = math.cos(gier), math.sin(gier)
+    laengs, quer = c * dx + s * dy, -s * dx + c * dy
+    return (-HECK_M - rand_m <= laengs <= BUG_M + rand_m
+            and abs(quer) <= HALBE_BREITE_M + rand_m)
+
+
+def heckpunkte(x: float, y: float, gier: float, zurueck_m: float,
+               anzahl: int = HECK_PUNKTE) -> Tuple[Tuple[float, float], ...]:
+    """Punkte der Heckkante (y von -0,23 bis 0,23), zurueck_m hinter der Lage."""
+    if isinstance(anzahl, bool) or not isinstance(anzahl, int) or anzahl < 2:
+        raise ValueError('anzahl muss eine ganze Zahl >= 2 sein')
+    c, s = math.cos(gier), math.sin(gier)
+    laengs = -HECK_M - zurueck_m
+    punkte = []
+    for i in range(anzahl):
+        quer = -HALBE_BREITE_M + 2.0 * HALBE_BREITE_M * i / (anzahl - 1)
+        punkte.append((x + c * laengs - s * quer, y + s * laengs + c * quer))
+    return tuple(punkte)
+
+
+def _abstand_strecke(px, py, ax, ay, bx, by) -> float:
+    vx, vy = bx - ax, by - ay
+    laenge2 = vx * vx + vy * vy
+    t = 0.0 if laenge2 == 0.0 else max(
+        0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / laenge2))
+    return math.hypot(px - ax - t * vx, py - ay - t * vy)
+
+
+def abstand_kettenlinie(kette: Sequence[Sequence[float]],
+                        start: Sequence[float], x: float, y: float) -> float:
+    """Abstand der Achse (x, y) von der Kettenlinie (Startlage, Kettenpunkte).
+
+    Die Linie endet am aeltesten Kettenpunkt: dahinter waechst der Abstand.
+    Ohne Kette: unendlich.
+    """
+    if not kette:
+        return math.inf
+    punkte = [(start[0], start[1])] + [(p[0], p[1]) for p in kette]
+    return min(
+        _abstand_strecke(x, y, *punkte[i], *punkte[i + 1])
+        for i in range(len(punkte) - 1))
+
+
+def auf_kette(kette: Sequence[Sequence[float]], start: Sequence[float],
+              x: float, y: float, gier: float,
+              rand_m: float = RAND_M) -> bool:
+    """Liegt die jetzige Lage waehrend der Rueckfahrt noch auf der Kette?
+
+    ``kette`` und ``start`` sind bei der Aktivierung eingefroren. Wahr nur,
+    wenn die Achse hoechstens rand_m von der Kettenlinie liegt, die Gier
+    hoechstens ``GIER_GRENZE_RAD`` von der Startlage abweicht und alle fuenf
+    Heckpunkte in einem Kettenrechteck (plus rand_m) liegen. Weicht Amadeus
+    beim Rueckwaertsfahren ab (Schwelle, ungleicher Lauf der Raeder), endet
+    die Aktivierung. Unlesbares: falsch (fail-closed).
+    """
+    try:
+        if not kette or len(start) != 3:
+            return False
+        if not _endlich(x, y, gier, *start):
+            return False
+        if abs(wickeln(gier - start[2])) > GIER_GRENZE_RAD:
+            return False
+        if abstand_kettenlinie(kette, start, x, y) > rand_m:
+            return False
+        return all(
+            any(im_gehaeuse(px, py, glied, rand_m) for glied in kette)
+            for px, py in heckpunkte(x, y, gier, 0.0))
+    except (TypeError, ValueError, IndexError):
+        return False
+
+
+class Spur:
+    """Juengste Vorwaertsfahrt im Odometrierahmen (Punkte x, y, Gier, Zeit).
+
+    Das Fahrtor nimmt nur Lagen aus Vorwaertsfahrt auf (Aufnahmeregel oben)
+    und leert die Spur bei jedem Verwerfgrund mit ``leeren(grund)``.
+    """
+
+    def __init__(self, abstand_m: float = PUNKT_ABSTAND_M,
+                 laenge_m: float = SPUR_LAENGE_M):
+        if not (_endlich(abstand_m, laenge_m) and abstand_m > 0.0
+                and laenge_m >= abstand_m):
+            raise ValueError('abstand_m und laenge_m muessen endlich und > 0 sein')
+        self._abstand = float(abstand_m)
+        self._punkte = deque(maxlen=int(round(laenge_m / abstand_m)) + 1)
+        self._juengste_zeit: Optional[float] = None
+        self._letzter_grund = GRUND_KEINE_SPUR
+        self._geleert_um: Optional[float] = None
+
+    @property
+    def leer(self) -> bool:
+        return not self._punkte
+
+    @property
+    def punkte(self) -> Tuple[Tuple[float, float, float, float], ...]:
+        return tuple(self._punkte)
+
+    @property
+    def juengste_zeit(self) -> Optional[float]:
+        return self._juengste_zeit
+
+    @property
+    def letzter_grund(self) -> str:
+        """Grund des letzten Leerens (vor der ersten Aufnahme keine_spur)."""
+        return self._letzter_grund
+
+    def aufnehmen(self, x: float, y: float, gier: float, zeit: float) -> bool:
+        """Eine Lage aus Vorwaertsfahrt; nur endliche Werte, Zeit nie rueckwaerts.
+
+        Ein Punkt kommt dazu, wenn er mindestens ``abstand_m`` vom juengsten
+        liegt; die Zeit der juengsten Beobachtung zaehlt in jedem Fall.
+        """
+        if not _endlich(x, y, gier, zeit):
+            return False
+        if self._juengste_zeit is not None and zeit < self._juengste_zeit:
+            self.leeren('zeit_rueckwaerts', zeit)
+            return False
+        if (not self._punkte or math.hypot(
+                x - self._punkte[-1][0], y - self._punkte[-1][1])
+                >= self._abstand - 1e-12):
+            self._punkte.append((float(x), float(y), wickeln(gier), float(zeit)))
+        self._juengste_zeit = float(zeit)
+        return True
+
+    def leeren(self, grund: str, zeit: Optional[float] = None) -> None:
+        """Spur verwerfen und den Grund merken."""
+        self._punkte.clear()
+        self._juengste_zeit = None
+        self._letzter_grund = str(grund)
+        self._geleert_um = zeit
+
+    def kette(self, x: float, y: float, gier: float,
+              jetzt: float) -> Tuple[Tuple[Lage, ...], float, str]:
+        """(Kettenlagen neu nach alt, Achsweg nach hinten, Grund).
+
+        Grund leer, wenn eine Kette gebildet wurde (sie kann trotzdem leer
+        sein); sonst keine_spur, spur_zu_alt oder lage_ungueltig.
+        """
+        if not self._punkte:
+            return (), 0.0, GRUND_KEINE_SPUR
+        if not _endlich(x, y, gier, jetzt):
+            return (), 0.0, GRUND_LAGE_UNGUELTIG
+        if not 0.0 <= jetzt - self._juengste_zeit <= SPUR_ALTER_S:
+            return (), 0.0, GRUND_SPUR_ZU_ALT
+        c, s = math.cos(gier), math.sin(gier)
+        glieder = []
+        vorher_laengs = RAND_M
+        vorher_x, vorher_y = x, y
+        achsweg = 0.0
+        for px, py, pg, pt in reversed(self._punkte):
+            # aeltere Punkte beenden nur die Kette
+            if not 0.0 <= jetzt - pt <= SPUR_ALTER_S:
+                break
+            dx, dy = px - x, py - y
+            laengs, quer = c * dx + s * dy, -s * dx + c * dy
+            if laengs > RAND_M or abs(quer) > RAND_M:
+                break
+            if abs(wickeln(pg - gier)) > GIER_GRENZE_RAD:
+                break
+            if laengs > vorher_laengs + UMKEHR_TOLERANZ_M:
+                break
+            if math.hypot(px - vorher_x, py - vorher_y) > LUECKE_M:
+                break
+            glieder.append((px, py, pg))
+            vorher_laengs = min(vorher_laengs, laengs)
+            vorher_x, vorher_y = px, py
+            achsweg = max(achsweg, -laengs)
+        return tuple(glieder), achsweg, ''
+
+    def rueckweg_m(self, x: float, y: float, gier: float, jetzt: float, *,
+                   heck_punkte: int = HECK_PUNKTE
+                   ) -> Tuple[float, str, Tuple[Lage, ...]]:
+        """(zulaessig_m, Grund, Kette) fuer eine gerade Rueckfahrt aus (x, y, Gier).
+
+        Unter ``ZUL_MIN_M`` ist nichts zulaessig (0, Grund spur_zu_kurz);
+        hoechstens ``RUECK_MAX_M``. Grund leer heisst zulaessig.
+        """
+        glieder, achsweg, grund = self.kette(x, y, gier, jetzt)
+        if grund:
+            return 0.0, grund, glieder
+        if not glieder:
+            return 0.0, GRUND_SPUR_ZU_KURZ, glieder
+        grenze = min(RUECK_MAX_M, achsweg)
+        bester = 0.0
+        schritt = 1
+        while schritt * SCHRITT_M <= grenze + 1e-9:
+            zurueck = schritt * SCHRITT_M
+            if not all(
+                    any(im_gehaeuse(px, py, glied, RAND_M) for glied in glieder)
+                    for px, py in heckpunkte(x, y, gier, zurueck, heck_punkte)):
+                break
+            bester = zurueck
+            schritt += 1
+        if bester < ZUL_MIN_M - 1e-9:
+            return 0.0, GRUND_SPUR_ZU_KURZ, glieder
+        return bester, '', glieder
