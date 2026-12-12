@@ -671,6 +671,22 @@ FREIKOMMEN_STETIGKEIT_ALTER_S = CONTINUITY_EPOCH_MAX_AGE_S
 # Nach dem Ende des Rueckwaertsbefehls bleibt der Modus, bis Amadeus steht,
 # hoechstens so lange; der Ausgang ist dann null.
 FREIKOMMEN_AUSLAUF_S = 1.0
+# Grenzen je Rueckfahrt, die das Tor selbst durchsetzt (seit der
+# Gegenpruefung; der Entwurf E4 liess den Fortschritt nur den Knoten pruefen):
+# Hinter Amadeus sieht der Laser nichts, das Ausbleiben von Fortschritt ist
+# die einzige Erkennung eines Hindernisses dahinter. Der Knoten prueft das
+# mit seiner Frist ohne_fortschritt_s (hoechstens 3,0 s, Entwurf 3.3); das Tor
+# haelt dieselbe Obergrenze fuer JEDEN Sender des Eingangs, mit 0,5 s Spiel,
+# damit der Knoten zuerst und mit eigenem Grund endet. Fortschritt: halbes
+# Spurraster laut /odom (wie der Knoten).
+FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S = 3.0
+FREIKOMMEN_OHNE_FORTSCHRITT_S = FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S + 0.5
+FREIKOMMEN_FORTSCHRITT_M = freikommen_spur.PUNKT_ABSTAND_M / 2.0
+# Frist je Aktivierung: zulaessiger Weg mit dem hoechsten Tempo des Eingangs
+# plus die Frist ohne Fortschritt (Anlauf) plus dieselbe Reserve wie der
+# Knoten (ZEIT_RESERVE_S 1,5 s). Bei 0,40 m rund 13,2 s, unter time_allowance
+# 15 s des Baums.
+FREIKOMMEN_FRIST_RESERVE_S = 1.5
 # Haltebereich StopVorne des Kollisionsmonitors (kollisionsmonitor_raumfahrt.
 # yaml, points und max_points; ein Vertragstest liest die Datei): Liegen dort
 # mehr als 3 Laserpunkte, gibt es keine Rueckfahrt (Entscheidung 4.9).
@@ -687,7 +703,7 @@ FREIKOMMEN_SPERRGRUENDE = (
     freikommen_spur.GRUND_KEINE_SPUR, freikommen_spur.GRUND_SPUR_ZU_ALT,
     freikommen_spur.GRUND_SPUR_ZU_KURZ, freikommen_spur.GRUND_LAGE_UNGUELTIG,
     'befehl_ungueltig', 'weg', 'abweichung', 'odom_luecke', 'rueckwaerts',
-    'fehler')
+    'fehler', 'zeit', 'ohne_fortschritt')
 
 
 def freikommen_checked(value, require_localization, allow_explore,
@@ -828,6 +844,28 @@ def freikommen_sperrgrund(*, estop_clear, hwt_ready, tf_ready, status,
 def freikommen_authorized(**kwargs):
     """Alle Bedingungen der Rueckfahrt zugleich (freikommen_sperrgrund leer)."""
     return freikommen_sperrgrund(**kwargs) == ''
+
+
+def freikommen_frist_s(zulaessig_m):
+    """Hoechste Dauer einer Aktivierung (FREIKOMMEN_FRIST_RESERVE_S)."""
+    return (float(zulaessig_m) / FREIKOMMEN_MAX_RUECK_MPS
+            + FREIKOMMEN_OHNE_FORTSCHRITT_S + FREIKOMMEN_FRIST_RESERVE_S)
+
+
+def freikommen_lauf_sperrgrund(now, aktiv_seit, zulaessig_m, fortschritt_at):
+    """Grenzen einer laufenden Rueckfahrt: Frist und Fortschritt; leer: frei.
+
+    Nicht endliche oder fehlende Zeiten sperren (fail-closed).
+    """
+    werte = (now, aktiv_seit, zulaessig_m, fortschritt_at)
+    if any(isinstance(w, bool) or not isinstance(w, (int, float))
+           or not math.isfinite(w) for w in werte):
+        return 'zeit'
+    if now - aktiv_seit > freikommen_frist_s(zulaessig_m):
+        return 'zeit'
+    if now - fortschritt_at > FREIKOMMEN_OHNE_FORTSCHRITT_S:
+        return 'ohne_fortschritt'
+    return ''
 
 
 def freikommen_stelle_belegt(starts, x, y):
@@ -1638,6 +1676,8 @@ class CmdVelMissionGate(Node):
         self._freikommen_active_epoch = None
         self._freikommen_allowed_m = 0.0
         self._freikommen_driven_m = 0.0
+        self._freikommen_active_at = None
+        self._freikommen_progress = None
         self._freikommen_count = 0
         self._freikommen_starts = []
         self._freikommen_block = ''
@@ -1781,6 +1821,9 @@ class CmdVelMissionGate(Node):
             if self._freikommen_active:
                 start = self._freikommen_start
                 self._freikommen_driven_m = math.hypot(x - start[0], y - start[1])
+                px, py, _pt = self._freikommen_progress
+                if math.hypot(x - px, y - py) >= FREIKOMMEN_FORTSCHRITT_M:
+                    self._freikommen_progress = (x, y, now)
                 if self._freikommen_coasting_since is None:
                     # Weggrenze: Ziel = zulaessig minus zwei Anhaltewege
                     if (self._freikommen_driven_m >= self._freikommen_allowed_m
@@ -1956,6 +1999,10 @@ class CmdVelMissionGate(Node):
         if self._freikommen_active:
             if not block and nav_conflict:
                 block = 'konflikt'
+            if not block and self._freikommen_coasting_since is None:
+                block = freikommen_lauf_sperrgrund(
+                    now, self._freikommen_active_at, self._freikommen_allowed_m,
+                    self._freikommen_progress[2])
             if block:
                 self._freikommen_end(now, block)
                 return None, wants
@@ -1998,6 +2045,8 @@ class CmdVelMissionGate(Node):
         self._freikommen_active_epoch = current_epoch
         self._freikommen_allowed_m = allowed
         self._freikommen_driven_m = 0.0
+        self._freikommen_active_at = now
+        self._freikommen_progress = (x, y, now)
         self._freikommen_count += 1
         self._freikommen_starts.append((x, y))
         self._freikommen_block = ''
@@ -2007,7 +2056,9 @@ class CmdVelMissionGate(Node):
         self.get_logger().warn(
             f'Freikommen {self._freikommen_count} von {FREIKOMMEN_MAX_JE_FAHRT} '
             f'in dieser Fahrt: gerade rueckwaerts hoechstens {allowed:.2f} m '
-            f'(Ziel {allowed - 2.0 * freikommen_spur.ANHALTEWEG_M:.2f} m).')
+            f'(Ziel {allowed - 2.0 * freikommen_spur.ANHALTEWEG_M:.2f} m, '
+            f'Frist {freikommen_frist_s(allowed):.1f} s, ohne Fortschritt '
+            f'hoechstens {FREIKOMMEN_OHNE_FORTSCHRITT_S:.1f} s).')
         return command, wants
 
     def _freikommen_stand(self):

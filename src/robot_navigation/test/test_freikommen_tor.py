@@ -50,7 +50,10 @@ from robot_navigation.cmd_vel_mission_gate import (  # noqa: E402
     FREIKOMMEN_MAX_JE_FAHRT,
     FREIKOMMEN_MAX_JE_STELLE,
     FREIKOMMEN_MAX_RUECK_MPS,
+    FREIKOMMEN_FORTSCHRITT_M,
     FREIKOMMEN_MODE,
+    FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S,
+    FREIKOMMEN_OHNE_FORTSCHRITT_S,
     FREIKOMMEN_SPERRGRUENDE,
     FREIKOMMEN_STAND_SCHEMA,
     FREIKOMMEN_STELLE_M,
@@ -59,6 +62,8 @@ from robot_navigation.cmd_vel_mission_gate import (  # noqa: E402
     fahrt_beendet,
     freikommen_authorized,
     freikommen_checked,
+    freikommen_frist_s,
+    freikommen_lauf_sperrgrund,
     freikommen_near_field_waived,
     freikommen_room_status,
     freikommen_sperrgrund,
@@ -287,6 +292,7 @@ class Welt:
         self.look = None
         self.odom_aus = False
         self.stoerung_w = 0.0   # Drehung von aussen (rollt, wird geschoben)
+        self.folgt = 1.0        # Anteil der befohlenen Fahrt (0: blockiert)
         self.gesendet = []      # Ausgang je Takt
         self.modi = []
 
@@ -295,7 +301,8 @@ class Welt:
         for _ in range(n):
             self.uhr.now += dt
             last = self.output[-1] if self.output else Twist()
-            self.v, self.w = last.linear.x, last.angular.z + self.stoerung_w
+            self.v = last.linear.x * self.folgt
+            self.w = last.angular.z + self.stoerung_w
             self.yaw += self.w * dt
             self.x += self.v * dt * math.cos(self.yaw)
             self.y += self.v * dt * math.sin(self.yaw)
@@ -751,6 +758,107 @@ def test_weg_null_am_ziel_auch_wenn_der_knoten_weiter_befiehlt(uhr):
     welt.takt(int(5.0 / TAKT))
     assert all(m.linear.x >= 0.0 for m in welt.gesendet[ende:])
     assert gate._freikommen_block == 'weg' and gate._freikommen_count == 1
+
+
+# ---------------------------------------------------------------------------
+# Frist und Fortschritt je Rueckfahrt (seit der Gegenpruefung): das Tor
+# beendet eine Rueckfahrt selbst, fuer jeden Sender des Eingangs
+# ---------------------------------------------------------------------------
+def test_frist_und_fortschritt_reine_funktion():
+    frist = freikommen_frist_s(0.40)
+    assert frist == pytest.approx(0.40 / FREIKOMMEN_MAX_RUECK_MPS
+                                  + FREIKOMMEN_OHNE_FORTSCHRITT_S + 1.5)
+    assert freikommen_lauf_sperrgrund(JETZT + frist, JETZT, 0.40, JETZT + frist) == ''
+    assert freikommen_lauf_sperrgrund(
+        JETZT + frist + 0.01, JETZT, 0.40, JETZT + frist) == 'zeit'
+    assert freikommen_lauf_sperrgrund(
+        JETZT + 5.0, JETZT, 0.40, JETZT + 5.0 - FREIKOMMEN_OHNE_FORTSCHRITT_S) == ''
+    assert freikommen_lauf_sperrgrund(
+        JETZT + 5.0, JETZT, 0.40,
+        JETZT + 5.0 - FREIKOMMEN_OHNE_FORTSCHRITT_S - 0.01) == 'ohne_fortschritt'
+    for falsch in (None, math.nan, math.inf, True, 'x'):
+        assert freikommen_lauf_sperrgrund(falsch, JETZT, 0.40, JETZT) == 'zeit'
+        assert freikommen_lauf_sperrgrund(JETZT, JETZT, 0.40, falsch) == 'zeit'
+    assert 'zeit' in FREIKOMMEN_SPERRGRUENDE
+    assert 'ohne_fortschritt' in FREIKOMMEN_SPERRGRUENDE
+
+
+def test_frist_und_fortschritt_lassen_dem_knoten_den_vortritt():
+    """Die Grenzen des Tors liegen ueber denen des Knotens (der endet zuerst
+    und mit eigenem Grund) und unter time_allowance des Baums."""
+    from robot_navigation import freikommen as knoten
+    assert FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S == 3.0
+    assert knoten.OHNE_FORTSCHRITT_S <= FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S
+    assert FREIKOMMEN_OHNE_FORTSCHRITT_S > FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S
+    assert FREIKOMMEN_FORTSCHRITT_M == pytest.approx(knoten.FORTSCHRITT_M)
+    for zulaessig in (fs.ZUL_MIN_M, 0.30, fs.RUECK_MAX_M):
+        ziel = zulaessig - 2.0 * fs.ANHALTEWEG_M
+        knoten_frist = (ziel / knoten.BEFEHL_MPS
+                        + FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S
+                        + knoten.ZEIT_RESERVE_S)
+        assert freikommen_frist_s(zulaessig) > knoten_frist
+    baum = (REPO / 'src' / 'mission_manager' / 'behavior_trees'
+            / 'navigate_to_pose_raumfahrt_freikommen.xml').read_text(encoding='utf-8')
+    import re
+    zeit = float(re.search(r'time_allowance="([0-9.]+)"', baum).group(1))
+    assert freikommen_frist_s(fs.RUECK_MAX_M) < zeit
+
+
+def test_blockiert_hinten_tor_endet_ohne_fortschritt(uhr):
+    """Befund der Gegenpruefung: Nach 0,10 m steht Amadeus (etwas dahinter),
+    der Sender befiehlt weiter -0,049. Frueher liess das Tor das beliebig
+    lange durch; jetzt endet die Rueckfahrt nach der Frist ohne Fortschritt."""
+    gate, welt, _, _ = bereit(uhr)
+    welt.nav = None
+    welt.fk = RUECK
+    welt.takt(int(round(0.10 / abs(RUECK) / TAKT)))
+    assert gate._freikommen_active
+    welt.folgt = 0.0
+    ab = len(welt.gesendet)
+    welt.takt(int(round((FREIKOMMEN_OHNE_FORTSCHRITT_S + 1.0) / TAKT)))
+    assert gate._freikommen_active is False
+    assert gate._freikommen_block == 'ohne_fortschritt'
+    rueck = [i for i, m in enumerate(welt.gesendet[ab:]) if m.linear.x < 0.0]
+    assert rueck, 'vor der Frist geht die Rueckfahrt weiter'
+    # letzter Rueckwaertsbefehl spaetestens Frist + ein Takt nach dem Blockieren
+    assert (rueck[-1] + 1) * TAKT <= FREIKOMMEN_OHNE_FORTSCHRITT_S + TAKT + 1e-9
+    # derselbe Befehl laeuft weiter: nie wieder rueckwaerts
+    weiter = len(welt.gesendet)
+    welt.takt(int(round(10.0 / TAKT)))
+    assert all(m.linear.x >= 0.0 for m in welt.gesendet[weiter:])
+    assert gate._freikommen_count == 1
+
+
+def test_frist_je_rueckfahrt_auch_bei_langsamem_fortschritt(uhr):
+    """Amadeus kriecht (Schlupf): alle 2,6 s 1 cm, also Fortschritt, aber der
+    Weg reicht nie bis zur Weggrenze. Die Frist beendet die Rueckfahrt."""
+    gate, welt, _, _ = bereit(uhr)
+    welt.nav = None
+    welt.fk = RUECK
+    welt.folgt = 0.08
+    for _ in range(10):
+        welt.takt()
+        if gate._freikommen_active:
+            break
+    assert gate._freikommen_active
+    t0 = gate._freikommen_active_at
+    frist = freikommen_frist_s(gate._freikommen_allowed_m)
+    letzte_rueck = None
+    for _ in range(int(round((frist + 2.0) / TAKT))):
+        welt.takt()
+        if welt.gesendet[-1].linear.x < 0.0:
+            letzte_rueck = uhr.now
+    assert gate._freikommen_active is False
+    assert gate._freikommen_block == 'zeit'
+    assert letzte_rueck is not None and letzte_rueck - t0 > frist - 1.0
+    assert letzte_rueck - t0 <= frist + 1e-9
+    assert gate._freikommen_driven_m < gate._freikommen_allowed_m - 0.2
+
+
+def test_normale_rueckfahrt_ohne_frist_und_fortschritt_als_grund(uhr):
+    gate, welt, _, _ = bereit(uhr)
+    welt.zurueck()
+    assert gate._freikommen_block == 'weg'
 
 
 def test_abweichung_von_der_kette_null(uhr):
