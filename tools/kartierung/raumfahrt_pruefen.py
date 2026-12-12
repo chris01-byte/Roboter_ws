@@ -134,11 +134,12 @@ Betriebsarten:
     Werkzeug leitet sie nie aus dem ab, was läuft: Es prüft, dass die
     laufenden Knoten genau zu ihr passen; jede höhere, niedrigere oder
     gemischte Einstellung ist ein Grund. Prüfbar sind in diesem Stand aus,
-    beobachten und pruefen (suchen, umsehen: noch nicht gebaut, argparse
+    beobachten, pruefen und suchen (umsehen: noch nicht gebaut, argparse
     lehnt ab). ``--zustand``: die Schalter WIEDERFINDEN_SCHALTER
     (continuous_pose_check des global_scan_localizer ab beobachten;
     continuous_pose_check und unbidden_motion_watch des localization_guard
-    und report_localization_state des mission_manager ab pruefen), je
+    und report_localization_state des mission_manager ab pruefen;
+    auto_relocalization des localization_guard ab suchen), je
     einzeln abgefragt und mit list_parameters gegengeprüft: unterhalb ihrer
     Stufe „nicht deklariert oder false“, ab ihr true. Mit aus ist „nicht
     lesbar“, etwa ohne Antwort während einer Vollscan-Suche, nur ein
@@ -149,20 +150,29 @@ Betriebsarten:
     localization_guard, darunter niemand. Empfänger: ab pruefen liest
     localization_guard /cmd_vel_nav mit (die Fahrbefehlskette erwartet ihn
     dann zusätzlich, darunter ist er ein Grund) und mission_manager
-    /localization/status_json (darunter nicht). Mit beobachten und pruefen
-    eine Zeile zur letzten Probe der Lageprüfung (Urteil, Rechenzeit, Alter;
-    nie eine Lage), die nie ein Grund ist; mit pruefen dazu eine Zeile zum
-    Wächter (Phase, Art der Freigabe, Grund, Schatten „Bewegung ohne
-    Befehl“). Mit pruefen und Antrieb (verlangt oder im Netz) NICHT BEREIT:
-    Entscheidung des Integrators 3.8, pruefen geht nur zusammen mit suchen
-    mit Antrieb an den Roboter (WIEDERFINDEN_NUR_OHNE_ANTRIEB).
-    ``--vor-start``: ab beobachten zusätzlich die Dateien des Pakets in der
-    geladenen Umgebung gegen diesen Stand (WIEDERFINDEN_VERGLEICHE; ANDERS
-    ist ein Hinweis); ab pruefen sind Wächter und Lokalisierungsvertrag
-    Pflicht (WIEDERFINDEN_PFLICHT: ANDERS ist ein Grund), denn dann
-    entscheiden sie über die Freigabe. pruefen mit --antrieb: NICHT FREI
-    (wie oben). Mit aus und passender Einstellung sind alle Ausgaben wie vor
-    dem Paket.
+    /localization/status_json (darunter nicht). Ab beobachten eine Zeile
+    zur letzten Probe der Lageprüfung (Urteil, Rechenzeit, Alter; nie eine
+    Lage), die nie ein Grund ist; ab pruefen dazu eine Zeile zum Wächter
+    (Phase, Art der Freigabe, Grund, Schatten „Bewegung ohne Befehl“; mit
+    suchen dazu Fall, gescheiterte Suchaufträge und der Rat je Phase). Mit
+    suchen zählt das Werkzeug die Zeilen des Wächters in der Ausgabe des
+    Starts (WAECHTER_ZAEHLER: Freigabe entzogen, Suchaufträge,
+    wiedergefunden, braucht Hilfe, lokale Kostenkarte geleert und nicht
+    geleert; nie ein Grund, „nicht geleert“ ein Hinweis), und der Rat zum
+    Neustart nach fünf Versuchen gilt nicht mehr: Der Wächter startet den
+    nächsten Suchauftrag selbst; erst wenn er Hilfe braucht, rät das
+    Werkzeug den Neustart an anderer Stelle (WIEDERFINDEN_RAT). Mit pruefen
+    und Antrieb (verlangt oder im Netz) NICHT BEREIT: Entscheidung des
+    Integrators 3.8, pruefen geht nur zusammen mit suchen mit Antrieb an den
+    Roboter (WIEDERFINDEN_NUR_OHNE_ANTRIEB); suchen schließt pruefen ein und
+    geht auch mit Antrieb. ``--vor-start``: ab beobachten zusätzlich die
+    Dateien des Pakets in der geladenen Umgebung gegen diesen Stand
+    (WIEDERFINDEN_VERGLEICHE; ANDERS ist ein Hinweis); ab pruefen sind
+    Wächter und Lokalisierungsvertrag Pflicht, ab suchen auch der
+    Wiederfinden-Ablauf (WIEDERFINDEN_PFLICHT: ANDERS ist ein Grund), denn
+    dann entscheiden sie über die Freigabe. pruefen mit --antrieb: NICHT
+    FREI (wie oben). Mit aus und passender Einstellung sind alle Ausgaben
+    wie vor dem Paket.
 """
 from __future__ import annotations
 
@@ -603,6 +613,34 @@ COSTMAP_WARTET = 'Timed out waiting for transform from base_link to map'
 NAV2_NACH_KARTE = ('planner_server', 'behavior_server', 'bt_navigator', 'velocity_smoother')
 WIEDERFINDEN_RAT = ('Start mit einem SIGINT beenden, Amadeus an eine Stelle schieben, an der er '
                     'sich schon wiedergefunden hat (etwa die Mitte des Raums), neu starten')
+WARTEN_RAT = 'kurz warten und noch einmal prüfen'
+# Paket Wiederfinden, Stufe suchen: Nach den Versuchen eines Suchauftrags
+# startet der Wächter nach einer Pause selbst den nächsten (höchstens
+# relocalization_orders_without_turn gescheiterte je Fall); erst danach
+# braucht er Hilfe. Den Neustart nach fünf Versuchen rät das Werkzeug dann
+# nicht mehr, sondern erst, wenn der Wächter Hilfe braucht. Schieben bei
+# laufendem Start löste mit suchen zwar einen neuen Fall aus, AGENTS.md
+# verbietet es aber („bei laufendem Start nicht von Hand versetzen“); darum
+# bleibt der Rat dann der Neustart an anderer Stelle (WIEDERFINDEN_RAT).
+WIEDERFINDEN_NAECHSTER_AUFTRAG = ('der Wächter startet den nächsten Suchauftrag selbst (Stufe '
+                                  'suchen, kein Neustart nötig); ' + WARTEN_RAT)
+WIEDERFINDEN_HILFE_RAT = 'der Wächter braucht Hilfe (Stufe suchen): ' + WIEDERFINDEN_RAT
+# Zeilen des Wächters in der Ausgabe des Starts (localization_guard, output
+# screen, nur mit auto_relocalization; Quelltext geprüft: robot_navigation/
+# localization_guard.py, ein Test hält fest, dass diese Texte dort stehen).
+# Gezählt seit dem Start (START_ZEILE), jede Zeile ein Ereignis, je Zeile
+# höchstens ein Zähler (die erste passende Art). Mit Stufe suchen eine Zeile
+# mit den Zählern, nie ein Grund (ob frei, entscheidet /localization/ready);
+# eine nicht geleerte lokale Kostenkarte ist ein Hinweis.
+WAECHTER_ZAEHLER = (
+    ('freigabe_entzogen', 'Wiederfinden: Freigabe entzogen'),
+    ('suchauftraege', 'Wiederfinden: Suchauftrag'),
+    ('wiedergefunden', 'Wiederfinden: Standort wiedergefunden'),
+    ('braucht_hilfe', 'Wiederfinden: braucht Hilfe'),
+    ('kostenkarte_geleert', 'Lokale Kostenkarte geleert'),
+    ('kostenkarte_nicht_geleert', 'Lokale Kostenkarte nicht geleert'),
+)
+WAECHTER_ZAEHLER_KOPF = 'Wiederfinden laut Ausgabe des Starts (Zeilen des Wächters, Stufe suchen): '
 
 # Gemessene Montagepose des Lasers base_link -> laser_frame: die Vorgaben von
 # stl27l.launch.py (tf_x, tf_y, tf_z, tf_roll, tf_pitch, tf_yaw), die
@@ -776,21 +814,25 @@ VERGLEICH_PFLICHT = ('Fahrtor', 'Missionsdienst', 'Raumfahrt-Profil', 'Raumfahrt
 # Test hält beide gleich). Die verlangte Stufe kommt als Argument, nie aus dem,
 # was läuft.
 WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen')
 # Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nur zusammen
-# mit suchen mit Antrieb an den Roboter; solange suchen nicht gebaut ist, nur
-# ohne Antrieb (wie WIEDERFINDEN_NUR_OHNE_ANTRIEB in raumfahrt_kern.launch.py;
-# ein Test hält beide gleich). Grund wörtlich, damit Aufträge ihn mit grep
-# finden.
+# mit suchen mit Antrieb an den Roboter; pruefen allein nur ohne Antrieb, mit
+# Antrieb gilt dafür suchen, das pruefen einschließt (wie
+# WIEDERFINDEN_NUR_OHNE_ANTRIEB in raumfahrt_kern.launch.py; ein Test hält
+# beide gleich). Grund wörtlich, damit Aufträge ihn mit grep finden.
 WIEDERFINDEN_NUR_OHNE_ANTRIEB = ('pruefen',)
 WIEDERFINDEN_OHNE_ANTRIEB_GRUND = (
     'Wiederfinden-Stufe pruefen nur ohne Antrieb: pruefen geht nur zusammen mit suchen mit '
-    'Antrieb an den Roboter (Entscheidung des Integrators 3.8), und suchen ist noch nicht gebaut')
+    'Antrieb an den Roboter (Entscheidung des Integrators 3.8); mit Antrieb --wiederfinden '
+    'suchen (schließt pruefen ein)')
 # Was die gebauten Stufen außer aus bewirken (für die Zeilen)
 WIEDERFINDEN_WIRKUNG = {
     'beobachten': 'laufende Lageprüfung nur als Status, niemand handelt danach',
     'pruefen': ('laufende Lageprüfung ist Freigabebedingung des Wächters, Bewegung ohne Befehl '
                 'nur als Schatten, mission_manager meldet den Standort; nur ohne Antrieb'),
+    'suchen': ('wie pruefen, dazu sucht der Wächter nach einem Verlust im Stand selbst neu '
+               '(keine Fahrbefehle) und leert die lokale Kostenkarte; nach gescheiterten '
+               'Suchaufträgen braucht Amadeus Hilfe; auch mit Antrieb'),
 }
 # Schalter (Knoten, Parameter, ab Stufe): unterhalb der Stufe „nicht
 # deklariert oder false“ (ein Stand vor dem Paket kennt ihn nicht), ab der
@@ -803,6 +845,7 @@ WIEDERFINDEN_SCHALTER = (
     ('localization_guard', 'continuous_pose_check', 'pruefen'),
     ('localization_guard', 'unbidden_motion_watch', 'pruefen'),
     ('mission_manager', 'report_localization_state', 'pruefen'),
+    ('localization_guard', 'auto_relocalization', 'suchen'),
 )
 # Statusthemen des Pakets: Thema -> (einziger Sender, ab Stufe); darunter
 # sendet sie niemand (ein Sender hieße: eine höhere Stufe läuft).
@@ -840,8 +883,11 @@ WIEDERFINDEN_VERGLEICHE = (
 )
 # Ab der Stufe ist ANDERS ein Grund (wie VERGLEICH_PFLICHT): Mit pruefen
 # entscheidet der Wächter mit der Halteregel des Lokalisierungsvertrags
-# (PoseCheckHold) über die Freigabe.
-WIEDERFINDEN_PFLICHT = {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen'}
+# (PoseCheckHold) über die Freigabe, mit suchen hält er sie zusätzlich nach
+# dem Wiederfinden-Ablauf (RelocalizationPolicy, hold) und startet danach
+# Suchaufträge.
+WIEDERFINDEN_PFLICHT = {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen',
+                        'Wiederfinden-Ablauf': 'suchen'}
 
 
 # ---------------------------------------------------------------------------
@@ -1582,6 +1628,18 @@ def _wiederfinden_leer() -> dict:
     return {'ablehnungen': 0, 'versuche': 0, 'letztes': None, 'art': None, 'beleg': None}
 
 
+def _waechter_leer() -> dict:
+    return {name: 0 for name, _text in WAECHTER_ZAEHLER}
+
+
+def waechter_ereignis(zeile: str) -> Optional[str]:
+    """Eine Zeile der Ausgabe des Starts -> Name des Zählers aus WAECHTER_ZAEHLER oder None."""
+    for name, text in WAECHTER_ZAEHLER:
+        if text in zeile:
+            return name
+    return None
+
+
 def start_ausgabe(proc: Path, pid: str) -> dict:
     """Ausgabe eines Starts (Kanal 1) seit dem Start durchsuchen: Glätter, Wiederfinden, Antrieb.
 
@@ -1596,7 +1654,9 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
     'costmap_wartet' (COSTMAP_WARTET gesehen), 'anfahren' ({'letztes': die
     letzte Meldung des Antriebs zum Anfahrverhalten seit dem Start
     (anfahr_ereignis) oder None, 'nicht_bestaetigt': wie oft seitdem
-    ANFAHREN_NICHT_BESTAETIGT}), 'fehler' (Text oder None)}.
+    ANFAHREN_NICHT_BESTAETIGT}), 'waechter' ({Zähler aus WAECHTER_ZAEHLER:
+    Zeilen des Wächters seit dem Start; waechter_ereignis}), 'fehler' (Text
+    oder None)}.
     Liest nur, und nur eine gewöhnliche Datei: aus einem Terminal oder einer
     Pipe zu lesen nähme dem Start Ausgabe weg. Gelesen wird ab der letzten
     Zeile START_ZEILE dieses Starts (ohne --log steht davor die Ausgabe des
@@ -1604,7 +1664,7 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
     """
     befund = {'pid': pid, 'datei': None, 'uebernommen': [], 'abgelehnt': [],
               'wiederfinden': _wiederfinden_leer(), 'costmap_wartet': False,
-              'anfahren': _anfahren_leer(), 'fehler': None}
+              'anfahren': _anfahren_leer(), 'waechter': _waechter_leer(), 'fehler': None}
     kanal = proc / pid / 'fd' / '1'
     try:
         befund['datei'] = os.readlink(kanal)
@@ -1619,12 +1679,13 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
         return befund
     marke = START_ZEILE.format(pid=pid).encode()
     vorfilter = (b'values set of', b'Invalid ', b'Vollscan', COSTMAP_WARTET.encode(),
-                 b'Anfahr')
+                 b'Anfahr', b'Wiederfinden: ', b'Lokale Kostenkarte')
     uebernommen: dict = {}
     abgelehnt: dict = {}
     wiederfinden = _wiederfinden_leer()
     costmap = False
     anfahren = _anfahren_leer()
+    waechter = _waechter_leer()
     try:
         nummer = os.open(kanal, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
         with os.fdopen(nummer, 'rb') as datei:
@@ -1637,6 +1698,7 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
                     wiederfinden = _wiederfinden_leer()
                     costmap = False
                     anfahren = _anfahren_leer()
+                    waechter = _waechter_leer()
                     continue
                 if not any(teil in roh for teil in vorfilter):
                     continue
@@ -1666,6 +1728,9 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
                     anfahren['letztes'] = meldung
                     if meldung['art'] == 'nicht_bestaetigt':
                         anfahren['nicht_bestaetigt'] += 1
+                zaehler = waechter_ereignis(zeile)
+                if zaehler is not None:
+                    waechter[zaehler] += 1
     except OSError as fehler:
         befund['fehler'] = (f'Ausgabe des Starts (PID {pid}, {kurz(befund["datei"], 60)}) nicht '
                             f'lesbar ({type(fehler).__name__})')
@@ -1675,6 +1740,7 @@ def start_ausgabe(proc: Path, pid: str) -> dict:
     befund['wiederfinden'] = wiederfinden
     befund['costmap_wartet'] = costmap
     befund['anfahren'] = anfahren
+    befund['waechter'] = waechter
     return befund
 
 
@@ -2282,7 +2348,25 @@ def _ausgabe_wiederfinden(b: dict) -> Optional[dict]:
     return dict(starts[-1]['wiederfinden'], costmap_wartet=starts[-1].get('costmap_wartet') is True)
 
 
-def _wiederfinden_aus_ausgabe(w: dict, zeilen: list) -> Optional[str]:
+def _ausgabe_waechter(b: dict) -> Optional[dict]:
+    """Zähler der Zeilen des Wächters (WAECHTER_ZAEHLER) aus dem letzten lesbaren Start.
+
+    None, wenn keine Ausgabe gelesen wurde oder ein Zähler keine ganze Zahl ist.
+    """
+    p = b.get('glaetter_protokoll')
+    starts = [s for s in (p.get('starts') or [] if isinstance(p, dict) else [])
+              if isinstance(s, dict) and not s.get('fehler')
+              and isinstance(s.get('waechter'), dict)]
+    if not starts:
+        return None
+    zaehler = starts[-1]['waechter']
+    if not all(_ganzzahl(zaehler.get(name)) for name, _text in WAECHTER_ZAEHLER):
+        return None
+    return dict(zaehler)
+
+
+def _wiederfinden_aus_ausgabe(w: dict, zeilen: list, stufe: str = 'aus',
+                              phase: Optional[str] = None) -> Optional[str]:
     """Ausgabe des Starts (start_ausgabe) -> Grund zum Wiederfinden, None = allgemein.
 
     Den Neustart (WIEDERFINDEN_RAT: Amadeus an eine andere Stelle schieben)
@@ -2292,7 +2376,17 @@ def _wiederfinden_aus_ausgabe(w: dict, zeilen: list) -> Optional[str]:
     einem Widerspruch wartet der neue Treffer wie ein erster auf einen
     zweiten. Scheiterte der Abgleich an TF oder Karte (BELEG_TF,
     BELEG_KARTE), hilft Schieben nicht: Der Grund nennt, was zu prüfen ist.
+    Ab Stufe suchen gilt der Neustart nach den Versuchen eines Auftrags
+    nicht: Der Wächter startet den nächsten selbst
+    (WIEDERFINDEN_NAECHSTER_AUFTRAG); erst wenn er Hilfe braucht (``phase``
+    needs_help aus seinem Status), heißt es WIEDERFINDEN_HILFE_RAT.
     """
+    if wiederfinden_rang(stufe) < wiederfinden_rang('suchen'):
+        rat = WIEDERFINDEN_RAT
+    elif phase == 'needs_help':
+        rat = WIEDERFINDEN_HILFE_RAT
+    else:
+        rat = WIEDERFINDEN_NAECHSTER_AUFTRAG
     n = int(w.get('ablehnungen') or 0)
     v = int(w.get('versuche') or 0)
     anzahl = f'{n} Ablehnung' + ('' if n == 1 else 'en')
@@ -2313,7 +2407,7 @@ def _wiederfinden_aus_ausgabe(w: dict, zeilen: list) -> Optional[str]:
                     + ('dann Start mit einem SIGINT beenden und neu starten' if aufgegeben
                        else 'kurz warten und noch einmal prüfen'))
         if aufgegeben:
-            return f'{kopf}, {versuche} – {WIEDERFINDEN_RAT}'
+            return f'{kopf}, {versuche} – {rat}'
         return f'{kopf}, {versuche} – kurz warten und noch einmal prüfen'
     if letztes == 'treffer':
         zeilen.append('Wiederfinden laut Ausgabe des Starts: ein erster gültiger '
@@ -2321,18 +2415,19 @@ def _wiederfinden_aus_ausgabe(w: dict, zeilen: list) -> Optional[str]:
                       + (f' ({anzahl} davor)' if n else '') + f'; {versuche}')
         kopf = f'Wiederfinden: ein erster gültiger Vollscan-Treffer {wartet}'
         if aufgegeben:
-            return f'{kopf}, {versuche} – {WIEDERFINDEN_RAT}'
+            return f'{kopf}, {versuche} – {rat}'
         return f'{kopf}, {versuche} – kurz warten und noch einmal prüfen'
     return None
 
 
-def _wiederfinden(b: dict, zeilen: list, gruende: list) -> None:
+def _wiederfinden(b: dict, zeilen: list, gruende: list, stufe: str = 'aus') -> None:
     """Wiederfinden; nicht bestätigt: der Grund steht ZUERST, mit der Ursache aus der Ausgabe.
 
     Lehnt global_scan_localizer jeden Vollscan-Treffer ab, bekommt AMCL
     keine Startlage (gewollt, fail closed); daraus folgen die fehlende
     Position und Nav2, das auf map -> base_link wartet (_nav2). Wann ein
-    Neustart lohnt: _wiederfinden_aus_ausgabe.
+    Neustart lohnt: _wiederfinden_aus_ausgabe (``stufe``: verlangte Stufe
+    des Pakets Wiederfinden; ab suchen sucht der Wächter selbst neu).
     """
     bereit, alter = b.get('lok_bereit'), b.get('lok_bereit_alter_s')
     bestaetigt = wiederfinden_bestaetigt(b)
@@ -2349,7 +2444,8 @@ def _wiederfinden(b: dict, zeilen: list, gruende: list) -> None:
     if bestaetigt:
         return
     w = _ausgabe_wiederfinden(b)
-    grund = None if w is None else _wiederfinden_aus_ausgabe(w, zeilen)
+    phase = status.get('phase') if isinstance(status, dict) else None
+    grund = None if w is None else _wiederfinden_aus_ausgabe(w, zeilen, stufe, phase)
     if grund is None:
         zusatz = ''
         if w is not None and w.get('letztes') == 'angenommen':
@@ -2393,12 +2489,22 @@ def laufende_wiederfinden_stufe(schalter: dict) -> Optional[str]:
 LAGEPRUEFUNG_KOPF = {
     'beobachten': 'Lageprüfung (Stufe beobachten, niemand handelt danach): ',
     'pruefen': 'Lageprüfung (Stufe pruefen, Freigabebedingung des Wächters): ',
+    'suchen': 'Lageprüfung (Stufe suchen, Freigabebedingung des Wächters): ',
 }
 WAECHTER_KOPF = 'Wächter (Stufe pruefen): '
+WAECHTER_KOPF_SUCHEN = 'Wächter (Stufe suchen): '
 # Nach einem Verlust gibt mit pruefen nur ein neuer Suchauftrag frei, also ein
-# Neustart (oder Kartenwechsel); die neue Suche im Stand kommt erst mit suchen.
-WAECHTER_VERLOREN_RAT = ('nur ein Neustart gibt wieder frei (Stufe suchen noch nicht gebaut): '
+# Neustart (oder Kartenwechsel); die neue Suche im Stand macht erst suchen.
+WAECHTER_VERLOREN_RAT = ('nur ein Neustart gibt wieder frei (ohne Stufe suchen): '
                          + WIEDERFINDEN_RAT)
+# Stufe suchen: Rat je Phase des Wiederfinden-Ablaufs (relocalization_policy,
+# PHASES); die übrigen Phasen erklärt der Grund des Wächters selbst.
+WAECHTER_SUCHEN_RAT = {
+    'lost': 'der Wächter sucht neu, sobald Amadeus steht (kein Neustart nötig)',
+    'searching': WARTEN_RAT,
+    'pausing': WIEDERFINDEN_NAECHSTER_AUFTRAG,
+    'needs_help': WIEDERFINDEN_HILFE_RAT,
+}
 
 
 def _lagepruefung_zeile(b: dict, stufe: str = 'beobachten') -> str:
@@ -2421,25 +2527,38 @@ def _lagepruefung_zeile(b: dict, stufe: str = 'beobachten') -> str:
     return kopf + ', '.join(teile) + f', {vor(alter)}'
 
 
-def _waechter_zeile(b: dict, gruende: list) -> str:
-    """Stufe pruefen: Zustand des Wächters aus /localization/status_json (ohne Lage).
+def _ganzzahl(wert) -> bool:
+    return isinstance(wert, int) and not isinstance(wert, bool)
+
+
+def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen') -> str:
+    """Ab Stufe pruefen: Zustand des Wächters aus /localization/status_json (ohne Lage).
 
     Phase, Art der Freigabe, Grund einer Sperre und der Schatten „Bewegung
     ohne Befehl“. Nie ein Grund (ob frei, entscheidet /localization/ready,
     _wiederfinden), außer der Status fehlt oder kommt ohne den Block der
-    Stufe pruefen: Dann läuft nicht, was verlangt ist, und der
-    mission_manager nähme ohne diesen Status keine Raumfahrt an.
+    Stufe: Dann läuft nicht, was verlangt ist, und der mission_manager nähme
+    ohne diesen Status keine Raumfahrt an. Mit suchen dazu aus dem Block
+    relocalization Fall und gescheiterte Suchaufträge, als Grund der Text
+    des Ablaufs und der Rat je Phase (WAECHTER_SUCHEN_RAT); ohne den Block
+    läuft der Ablauf der Stufe suchen nicht (ein Grund).
     """
+    kopf = WAECHTER_KOPF_SUCHEN if stufe == 'suchen' else WAECHTER_KOPF
     status = b.get('lok_status')
     if not isinstance(status, dict):
-        gruende.append(f'der Wächter meldet keinen Standortzustand der Stufe pruefen '
+        gruende.append(f'der Wächter meldet keinen Standortzustand der Stufe {stufe} '
                        f'(kein {WAECHTERSTATUS})')
-        return WAECHTER_KOPF + 'kein Status'
+        return kopf + 'kein Status'
     phase = status.get('phase')
     if not isinstance(phase, str) or not phase:
-        gruende.append(f'der Wächter meldet keinen Standortzustand der Stufe pruefen '
+        gruende.append(f'der Wächter meldet keinen Standortzustand der Stufe {stufe} '
                        f'({WAECHTERSTATUS} ohne phase)')
-        return WAECHTER_KOPF + 'Status ohne Standortzustand der Stufe pruefen'
+        return kopf + f'Status ohne Standortzustand der Stufe {stufe}'
+    ablauf = status.get('relocalization')
+    if stufe == 'suchen' and not isinstance(ablauf, dict):
+        gruende.append(f'der Wächter meldet keinen Wiederfinden-Ablauf der Stufe suchen '
+                       f'({WAECHTERSTATUS} ohne relocalization)')
+        return kopf + f'Phase {kurz(phase, 20)}, Status ohne Wiederfinden-Ablauf der Stufe suchen'
     teile = [f'Phase {kurz(phase, 20)}']
     probe = status.get('pose_check')
     art = probe.get('kind') if isinstance(probe, dict) else None
@@ -2447,16 +2566,60 @@ def _waechter_zeile(b: dict, gruende: list) -> str:
         teile.append(f'Art der Freigabe {kurz(art, 20)}')
     verlust = status.get('loss')
     grund = verlust.get('reason') if isinstance(verlust, dict) else None
+    if stufe == 'suchen':
+        text = ablauf.get('reason')
+        if isinstance(text, str) and text:      # der Text des Ablaufs sagt mehr
+            grund = text
     if phase != 'localized' and isinstance(grund, str) and grund:
-        teile.append(kurz(grund, 100))
-    if phase == 'lost':
+        teile.append(kurz(grund, 240 if stufe == 'suchen' else 100))
+    if stufe == 'suchen':
+        fall, gescheitert, hoechstens = (ablauf.get('episode'), ablauf.get('failed_orders'),
+                                         ablauf.get('orders_max'))
+        if _ganzzahl(fall):
+            teile.append(f'Fall {fall}')
+        if _ganzzahl(gescheitert) and _ganzzahl(hoechstens):
+            teile.append(f'gescheiterte Suchaufträge {gescheitert} von {hoechstens}')
+        fehler = ablauf.get('error')
+        if isinstance(fehler, str) and fehler:
+            teile.append(f'Ablauf nicht auswertbar: {kurz(fehler, 80)}')
+        if phase in WAECHTER_SUCHEN_RAT:
+            teile.append(WAECHTER_SUCHEN_RAT[phase])
+    elif phase == 'lost':
         teile.append(WAECHTER_VERLOREN_RAT)
     schatten = status.get('unbidden_motion')
     if isinstance(schatten, dict):
         anzahl = schatten.get('movements')
-        if isinstance(anzahl, int) and not isinstance(anzahl, bool):
-            teile.append(f'Bewegung ohne Befehl (nur Schatten): {anzahl} erkannt')
-    return WAECHTER_KOPF + ', '.join(teile)
+        if _ganzzahl(anzahl):
+            teile.append(('Bewegung ohne Befehl (entzieht nie die Freigabe, beginnt einen neuen '
+                          'Fall)' if stufe == 'suchen' else 'Bewegung ohne Befehl (nur Schatten)')
+                         + f': {anzahl} erkannt')
+    return kopf + ', '.join(teile)
+
+
+def _waechter_zaehler(b: dict, zeilen: list, hinweise: Optional[list]) -> None:
+    """Stufe suchen: Zeilen des Wächters in der Ausgabe des Starts (WAECHTER_ZAEHLER).
+
+    Eine Zeile, nie ein Grund (ob frei, entscheidet /localization/ready). Eine
+    nicht geleerte lokale Kostenkarte ist ein Hinweis: Alte Marken können
+    einen Halt ohne Laserpunkt auslösen (K-6k, Fahrt 13); die Freigabe und
+    jeder Halt bleiben davon unberührt.
+    """
+    zaehler = _ausgabe_waechter(b)
+    if zaehler is None:
+        zeilen.append(WAECHTER_ZAEHLER_KOPF + 'nicht lesbar (keine lesbare Ausgabe des Starts)')
+        return
+    zeilen.append(WAECHTER_ZAEHLER_KOPF
+                  + f'Freigabe entzogen {zaehler["freigabe_entzogen"]}, '
+                  f'Suchaufträge {zaehler["suchauftraege"]}, '
+                  f'wiedergefunden {zaehler["wiedergefunden"]}, '
+                  f'braucht Hilfe {zaehler["braucht_hilfe"]}; lokale Kostenkarte geleert '
+                  f'{zaehler["kostenkarte_geleert"]}, nicht geleert '
+                  f'{zaehler["kostenkarte_nicht_geleert"]}')
+    if zaehler['kostenkarte_nicht_geleert']:
+        (zeilen if hinweise is None else hinweise).append(
+            f'HINWEIS: lokale Kostenkarte {zaehler["kostenkarte_nicht_geleert"]}-mal nicht '
+            'geleert (Wächter, Stufe suchen) – alte Marken der Kostenkarte können einen Halt '
+            'ohne Laserpunkt auslösen; Freigabe und Halt bleiben davon unberührt')
 
 
 def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
@@ -2468,8 +2631,10 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
     nicht gefragt), endpunkte (Sender der WIEDERFINDEN_QUELLEN, Empfänger der
     WIEDERFINDEN_EMPFAENGER außer /cmd_vel*, die prüft _fahrbefehle),
     lagepruefung und lagepruefung_alter_s (letzte Probe, ab beobachten),
-    lok_status (Wächter, mit pruefen). Höher, niedriger, gemischt oder nicht
-    lesbar ist je ein Grund. Mit aus und passender Einstellung keine Zeile
+    lok_status (Wächter, ab pruefen), glaetter_protokoll (Zeilen des Wächters
+    in der Ausgabe des Starts, mit suchen: _waechter_zaehler). Höher,
+    niedriger, gemischt oder nicht lesbar ist je ein Grund. Mit aus und
+    passender Einstellung keine Zeile
     (wie vor dem Paket); fehlt der Schlüssel ganz, ist das nur mit aus
     unauffällig. Mit aus ist ein nicht lesbarer Schalter (keine Antwort
     binnen der Frist, etwa solange der einsträngige Lokalisierer sucht, oder
@@ -2536,8 +2701,10 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
                       + f'; {WIEDERFINDEN_WIRKUNG[stufe]})')
     if LAGEPRUEFUNG not in falsche_quellen:
         zeilen.append(_lagepruefung_zeile(b, stufe))
-    if stufe == 'pruefen':
-        zeilen.append(_waechter_zeile(b, gruende))
+    if rang >= wiederfinden_rang('pruefen'):
+        zeilen.append(_waechter_zeile(b, gruende, stufe))
+    if rang >= wiederfinden_rang('suchen'):
+        _waechter_zaehler(b, zeilen, hinweise)
 
 
 def _position(b: dict, zeilen: list, gruende: list) -> None:
@@ -3478,7 +3645,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise)
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
-    _wiederfinden(b, zeilen, gruende)
+    _wiederfinden(b, zeilen, gruende, wiederfinden)
     _wiederfinden_stufe(b, wiederfinden, zeilen, gruende, hinweise,
                         mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []))
     _position(b, zeilen, gruende)
@@ -4107,8 +4274,9 @@ def main(argv=None) -> int:
     p.add_argument('--wiederfinden', type=_wiederfinden_stufe_argument, default='aus',
                    metavar='STUFE',
                    help='verlangte Stufe des Pakets Wiederfinden (wie start_raumfahrt.sh '
-                        '--wiederfinden): aus (Vorgabe), beobachten oder pruefen (nur ohne '
-                        'Antrieb); vor dem Start und im Zustand muss genau sie laufen')
+                        '--wiederfinden): aus (Vorgabe), beobachten, pruefen (nur ohne '
+                        'Antrieb) oder suchen (auch mit Antrieb); vor dem Start und im '
+                        'Zustand muss genau sie laufen')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)

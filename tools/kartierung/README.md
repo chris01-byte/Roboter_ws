@@ -645,18 +645,18 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   `raumfahrt.launch.py` brechen `pruefen` mit Antrieb ab (Rückgabe 3).
   `umsehen` und die Zusätze `--bewegung-scharf`, `--heck-bestaetigt`
   (`wiederfinden_bewegung_scharf:=`, `wiederfinden_heck_bestaetigt:=`) brechen
-  ab („noch nicht gebaut“, Rückgabe 3). Ab `beobachten`
+  ab („noch nicht gebaut“, Rückgabe 3; der Kern ebenso, das Prüfwerkzeug
+  lehnt `--wiederfinden umsehen` ab und kennt die Zusätze nicht). Ab
+  `beobachten`
   bricht der Kern ab, wenn Lokalisierer oder Lageprüfung älter sind als das
   Paket, ab `pruefen` auch bei altem Wächter oder `mission_manager`, ab
   `suchen` auch bei einem Wächter oder Wiederfinden-Ablauf
   (`relocalization_policy`) vor der Stufe `suchen`
-  (`STAND_WIEDERFINDEN`). Die Vorprüfung (`raumfahrt_pruefen.py`) prüft
-  `suchen` erst mit ihrem eigenen Commit; bis dahin lehnt sie
-  `--wiederfinden suchen` ab, und das Skript startet nichts („Vorprüfung
-  fehlgeschlagen“, Rückgabe 3). Das Skript gibt dieselbe Stufe
+  (`STAND_WIEDERFINDEN`). Das Skript gibt dieselbe Stufe
   an `raumfahrt_pruefen.py --vor-start` weiter und nennt sie in der Zeile zum
   Zustand: `raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden
-  beobachten` (bzw. `pruefen`). Das Werkzeug prüft, dass genau die verlangte Stufe läuft
+  beobachten` (bzw. `pruefen`; mit `suchen` und Antrieb `--zustand --antrieb
+  --wiederfinden suchen`). Das Werkzeug prüft, dass genau die verlangte Stufe läuft
   (Schalter `continuous_pose_check` des Lokalisierers und Sender von
   `/localization/pose_check_json`); mit `aus` (Vorgabe) gelten „nicht
   deklariert oder false“ und kein Sender, die Ausgabe bleibt wie vor dem
@@ -680,7 +680,25 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Wächter und Lokalisierungsvertrag (`localization_contract.py`, Halteregel
   der Freigabe) Pflicht: anders gebaut als dieser Stand heißt NICHT FREI;
   `relocalization_policy.py` und `execution_policy.py` sind Hinweise.
-  `--vor-start --antrieb --wiederfinden pruefen` ist NICHT FREI. Mit `aus`
+  `--vor-start --antrieb --wiederfinden pruefen` ist NICHT FREI (der Grund
+  nennt `--wiederfinden suchen` als Weg). Mit `suchen` verlangt das
+  Werkzeug dazu `auto_relocalization` des Wächters und im Status des
+  Wächters den Block des Wiederfinden-Ablaufs (fehlt er: NICHT BEREIT);
+  die Zeile zum Wächter nennt dann auch Fall, gescheiterte Suchaufträge und
+  den Rat je Phase. Eine weitere Zeile zählt die Zeilen des Wächters in der
+  Ausgabe des Starts (`WAECHTER_ZAEHLER`: „Wiederfinden: Freigabe
+  entzogen“, „Wiederfinden: Suchauftrag“, „Wiederfinden: Standort
+  wiedergefunden“, „Wiederfinden: braucht Hilfe“, „Lokale Kostenkarte
+  geleert“, „Lokale Kostenkarte nicht geleert“); sie ist nie ein Grund, eine
+  nicht geleerte Kostenkarte ist ein HINWEIS. Den Neustart nach fünf
+  Versuchen rät das Werkzeug mit `suchen` nicht mehr: Der Wächter startet
+  den nächsten Suchauftrag selbst („kurz warten und noch einmal prüfen“);
+  erst wenn er Hilfe braucht (Phase `needs_help`), heißt der Rat wieder:
+  Start beenden, Amadeus an eine Stelle schieben, an der er sich schon
+  wiedergefunden hat, neu starten (Amadeus bei laufendem Start nicht von
+  Hand versetzen, AGENTS.md). Vor dem Start ist ab `suchen` auch der
+  Wiederfinden-Ablauf (`relocalization_policy.py`) Pflicht; `suchen` mit
+  `--antrieb` ist frei. Mit `aus`
   fragt das Werkzeug auch Wächter und `mission_manager` nach ihren
   Schaltern; „nicht lesbar“ ist dort ebenfalls nur ein HINWEIS (Beleg einer
   höheren Stufe: Sender der Kennung, Empfänger `/cmd_vel_nav` bzw.
