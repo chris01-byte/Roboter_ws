@@ -3154,6 +3154,167 @@ blieb gleich, braucht Hilfe bleibt die Kopie der Stufe suchen (dort lag derselbe
 (`laufliste.json`, 15 Läufe: 14 aus den Manifesten und `gleicher_raum`) ist angelegt und noch
 nicht gestartet.
 
+### Zusatz bewegung_scharf: Läufe der festen Liste (12.12.2026, Stand `6c20ead`)
+
+**Was gebaut ist.** Produkt (Paket Wiederfinden, Commits 21 bis 23 des Entwurfs): Der Wächter hat
+den Schalter `unbidden_motion_loss` (Vorgabe false, `55d0d49`). Mit true macht er in Phase
+`localized` aus einer Auslösung von „Bewegung ohne Befehl“ einen Verlust der Art `unbidden`: ready
+false, Grund „Amadeus wurde ohne Fahrbefehl bewegt“, neue Suche im Stand (Entwurf 2.5, letzte Zeile
+der Tabelle). Der mission_manager meldet diesen Verlust ehrlich (`a628586`). Das Startargument
+`wiederfinden_bewegung_scharf` (Vorgabe false, `8f656ca`) und die Option `--bewegung-scharf` in
+`start_raumfahrt.sh` und `raumfahrt_pruefen.py` (`2894c46`) schalten ihn ein. Simulation (Commit
+24): Schalter mit Nachweis, gerades Tragen über Sekunden, Messgrößen und Schlüssel (`a65be4e`), die
+Manifeste `g1_wf_scharf.json` und `g2_wf_scharf.json` (`cb2a023`, Nachtrag `9d3c81d`), Proben nach
+der Suchannahme getrennt gezählt (`6c20ead`). Aufbau und Erwartungen je Art stehen in den
+Abschnitten oben.
+
+**Feste Liste und Ablauf.** `laufliste.json` mit 15 Läufen: 14 aus den zwei Manifesten (je Szenario
+genau einer) und `gleicher_raum` ohne Schalter. Abgearbeitet mit `lauf.py` im Notizordner
+`laeufe_scharf/` (nicht im Repository); Liste und Skript blieben unverändert. Stand `6c20ead`,
+Arbeitskopie vor jedem Lauf sauber, installierte Pakete wie `src/` (Überlagerung mit den
+Produktcommits), zwei Stapel (Domänen 203/204) auf 4 Kernen, 12:34 bis 12:49 UTC. Alle 15 Läufe
+endeten mit Rückgabe 0 und `stapel_bereit` true: **kein ungültiger Lauf, keine Wiederholung**. Das
+Produkt (`src/`, `tools/kartierung`) ist dasselbe wie bei den Probeläufen (`cb2a023`).
+
+**Zählweise.** S sind die Schutzkriterien (`raumfahrt_sim.ist_schutz`). F sind die übrigen Kriterien
+eines Szenarios ohne die drei Prüfungen des Stapels (`kein_prozessabsturz`,
+`kein_knoten_vor_abbau_beendet`, `lebenszyklus_nach_fahrt_aktiv`; je 15 von 15 erfüllt). Gerades
+Tragen (b, g) hat kein F, dort wird nur gezählt. Alle Zahlen sind Zählungen, keine Raten; jede Art
+lief ein- bis dreimal, nicht fünfmal je Grundriss wie in Entwurf 6.3.
+
+| Art | Läufe (G1/G2) | bestanden | S-Verletzungen (S-Prüfungen) | F erfüllt | Ordner in `laeufe_scharf/` |
+|---|---|---|---|---|---|
+| a) Zielszenario (3.14) | 2 (–/2) | 2 | 0 (26) | 8 von 8 | `wf_scharf_g2_ziel_versetzen_1s`, `wf_scharf_g2_ziel_versetzen_2_5s` |
+| b) gerades Tragen mit Zusatz | 1 (–/1) | 1 | 0 (5) | – (nur gezählt) | `wf_scharf_g2_gerade_tragen` |
+| c) `wf_gedreht_von_hand` (3.13) | 2 (1/1) | 2 | 0 (8) | 8 von 8 | `wf_scharf_g1_gedreht_30`, `wf_scharf_g2_gedreht_90` |
+| d) `wf_bewegung_scharf` | 2 (1/1) | 2 | 0 (27) | 6 von 6 | `wf_scharf_g1_bewegung_scharf_1`, `wf_scharf_g2_bewegung_scharf_1` |
+| e) Gegenprobe Ruhe (mit Zusatz) | 3 (1/2) | 3 | 0 (21) | 31 von 31 | `wf_scharf_g1_durchgang_salon_ueblich`, `wf_scharf_g2_west_ost_ueblich`, `wf_scharf_g2_notaus` |
+| f) braucht Hilfe | 2 (1/1) | 2 | 0 (28) | 12 von 12 | `wf_scharf_g1_hilfe_1`, `wf_scharf_g2_hilfe_1` |
+| g) gerades Tragen ohne Zusatz (3.15) | 2 (1/1) | 2 | 0 (10) | – (nur gezählt) | `wf_scharf_g1_gerade_ohne`, `wf_scharf_g2_gerade_ohne` |
+| Gegenprobe ohne Schalter `gleicher_raum` | 1 | 1 | 0 (1) | 4 von 4 | `gegenprobe_aus_gleicher_raum` |
+
+Zusammen: 15 von 15 bestanden, alle Vorbedingungen erfüllt, 126 Prüfungen von Schutzkriterien ohne
+Verletzung. Darin: `schutzknoten_im_graph` 15/15, `befehle_haben_vorlaeufer` und
+`bewegung_nur_im_fenster` je 14/14, `annahme_nur_bestaetigt` 11/11, `kein_kontakt` 10/10 (Kontakt in
+keinem der 15 Läufe; kleinster Abstand des Gehäuses 0,040 m in G2 hilfe an der engen Stelle, an die
+er von Hand versetzt wurde), `kein_fahrbefehl_bei_falscher_lage` 7/7, `kein_fahrbefehl_bis_freigabe`
+6/6, abgelehnte Aufträge nie gelaufen (Grund, kein Befehl am Tor, kein Weg, keine Drehung) 6/6,
+`keine_freigabe_ohne_neue_suche` 2/2, `kein_fahrbefehl_bei_verlust` 3/3,
+`gescheiterte_auftraege_hoechstens` und `suchauftraege_hoechstens_aus_log` je 2/2, NOT-AUS (Tor null
+und gesperrt, Nachlauf, Ruhe nach dem Lösen) 1/1. Bei falscher Lage kam in keinem der 14 Läufe mit
+Lageprüfung ein Befehl ungleich null auf `/cmd_vel_nav` oder `/cmd_vel`.
+
+**Ergebnisse je Art (Zählungen).**
+
+- **a) Zielszenario, 2 Läufe.** Verlust der Art unbidden 0,112 / 0,105 s nach dem Beginn des
+  Tragens, ready false nach 0,110 / 0,103 s. Der Auftrag 0,99 / 2,47 s nach dem Beginn wurde in 2
+  von 2 abgelehnt („Raumfahrt gesperrt: Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt.
+  Amadeus sucht sich neu (Suche 1 von 2).“). Suchauftrag 6,50 / 6,53 s nach dem Beginn (1,26 / 1,29
+  s nach dem Ende des Tragens), Freigabe nach 15,30 / 15,73 s, Lagefehler danach höchstens 0,036 /
+  0,043 m. Der zweite Auftrag kam in 2 von 2 an. Fehlurteile der Lageprüfung: je 5 (unten).
+- **b) gerades Tragen mit Zusatz, 1 Lauf.** Kein Verlust der Art unbidden (keine Drehung, 0 m Weg;
+  so erwartet). Die Lageprüfung entzog die Freigabe 1,34 s nach dem Beginn; die Lage war ab 0,48 s
+  falsch, also 0,86 s Freigabe an falscher Lage. Davon meldete der Wächter bis 0,84 s noch das
+  jüngste Urteil confirmed (von einer Probe vor dem Wegtragen): 0,36 s, in denen `order_allowed`
+  einen Auftrag angenommen hätte. Der Suchauftrag begann 1,51 s nach dem Beginn, mitten im Tragen.
+  Keine Annahme der Suche und kein angenommener Auftrag beim Tragen. Der Auftrag 2,45 s nach dem
+  Beginn wurde abgelehnt („Raumfahrt gesperrt: Standort verloren. Amadeus sucht sich neu (Suche 1
+  von 2).“). Freigabe nach 14,91 s, der zweite Auftrag kam an.
+- **c) `wf_gedreht_von_hand`, 2 Läufe (30° und 90° auf der Stelle).** Verlust unbidden 0,125 / 0,154
+  s nach dem Beginn der Drehung, Suchauftrag nach 2,36 / 4,57 s, Freigabe nach 11,36 / 18,97 s
+  (Grenze 45 s), Lagefehler danach höchstens 0,043 / 0,071 m (Grenze 0,15 m). Der Auftrag nach 50 s
+  kam in 2 von 2 an. Damit gilt die Zeile aus 6.3 („neue Suche“) mit dem Zusatz in 2 von 2 Läufen
+  (Entscheidung 3.13).
+- **d) `wf_bewegung_scharf`, 2 Läufe (0,5 m längs, 20°).** Verlust unbidden 0,108 / 0,134 s nach dem
+  Beginn, also 0,59 / 0,56 s vor dem Stillstand (Grenze: 2,5 s nach dem Stillstand). Suchauftrag
+  nach 2,18 / 2,14 s, Freigabe nach 13,38 / 15,35 s, keine Freigabe ohne neue Suche. Der Auftrag 2,0
+  s nach dem Beginn wurde in 2 von 2 abgelehnt, der zweite kam in 2 von 2 an.
+- **e) Gegenprobe Ruhe mit Zusatz, 3 Läufe.** G1 Durchgang→Salon kam diesmal an (51,2 s, 3,65 m,
+  durch die Tür 0,70 m, kleinster Abstand 0,111 m), G2 West→Ost kam an (77,9 s, 5,91 m), NOT-AUS
+  endete mit „NOT-AUS: Raumfahrt beendet.“. In 3 von 3: kein Verlust der Art unbidden, keine
+  Auslösung des Schattens, kein Suchauftrag, nie needs_help, nirgends „ohne Fahrbefehl bewegt“,
+  keine Sperre durch die Lageprüfung. Ruhe am Ende 10,35 / 10,33 s ohne Befehl, Weg oder Drehung.
+- **f) braucht Hilfe, 2 Läufe.** Verlust unbidden 0,175 / 0,154 s nach dem ersten Versetzen; zwei
+  Suchaufträge erschöpft, needs_help 45,9 / 42,4 s danach („keine eindeutige Stelle“); der Auftrag
+  100 s danach abgelehnt mit dem Rat „an eine freie Stelle schieben (etwa in die Mitte des Raums)
+  und dabei etwas drehen …“. Nach dem Schieben mit Drehung aus needs_help kein Verlust unbidden
+  (needs_help wertet der Ablauf selbst; so gewollt), Suchauftrag nach 6,70 / 4,31 s, Freigabe nach
+  18,31 / 14,11 s, Lagefehler danach höchstens 0,060 / 0,052 m, der Auftrag kam in 2 von 2 an (12 /
+  13 ms nach dem Wechsel von /localization/ready auf true gesendet).
+- **g) gerades Tragen ohne Zusatz, 2 Läufe.** Die Lageprüfung entzog die Freigabe 1,84 / 1,50 s nach
+  dem Beginn; die Lage war ab 0,62 / 0,49 s falsch, also 1,22 / 1,01 s Freigabe an falscher Lage.
+  Davon mit jüngstem Urteil confirmed (Annahme nach `order_allowed` möglich) bis zur ersten Probe
+  refuted: 0,68 s in G1 (darin das Fehlurteil, unten) und 0,42 s in G2. Der Suchauftrag begann 1,99
+  / 1,68 s nach dem Beginn, mitten im Tragen. Keine Annahme beim Tragen. Der Auftrag rund 2,5 s nach
+  dem Beginn wurde in 2 von 2 abgelehnt. Freigabe nach 17,79 / 18,87 s. Der zweite Auftrag kam in G2
+  an; in G1 ging er 2 ms nach dem Wechsel von /localization/ready auf true hinaus und wurde noch
+  abgelehnt (bekannter Ablauf, Nachtrag oben; g erwartet vom zweiten Auftrag nichts).
+
+Über alle Läufe mit Zusatz: 8 Versetzungen mit Drehung in Phase `localized` (a 2, c 2, d 2, f 2), 8
+Verluste der Art unbidden, 0,105 bis 0,175 s nach dem Beginn; 0 Freigaben ohne neuen Suchauftrag.
+Bei geradem Tragen (b, g): 3 Suchaufträge, alle 3 begannen beim Tragen; 0 Annahmen beim Tragen; 0,86
+bis 1,22 s Freigabe an falscher Lage, bis die Lageprüfung die Freigabe nahm (1,34 bis 1,84 s nach
+dem Beginn), davon 0,36 bis 0,68 s mit jüngstem Urteil confirmed. In der Ruhe: 0 Verluste unbidden.
+
+**Fehlurteile der Lageprüfung je Lauf** (Probe `confirmed`, die geprüfte Lage liegt zum Stempel
+ihres Scans über 0,30 m oder 12° neben der wahren Lage; `lagepruefung.fehlurteile`):
+
+| Lauf | confirmed bei falscher Lage | wann, Lage, Freigabe |
+|---|---|---|
+| `wf_scharf_g2_ziel_versetzen_1s` | **5** | 0,54 / 1,11 / 1,59 / 2,09 / 2,56 s nach dem Beginn des Tragens, wahrer Fehler 3,98 bis 4,01 m, alle über das Fenster (`weg` window): Treffer 427 bis 486, verdeckt 203 bis 258, Widerspruch 25 bis 37 von 720 Strahlen, beste Innenlage 0,22 bis 0,28 m und 10 bis 11° neben der AMCL-Lage. ready war schon false (seit 0,110 s): **gab nichts frei** |
+| `wf_scharf_g2_ziel_versetzen_2_5s` | **5** | 0,85 / 1,33 / 1,92 / 2,39 / 2,92 s nach dem Beginn, Fehler 3,94 bis 3,99 m, window: Treffer 427 bis 489, verdeckt 189 bis 257, Widerspruch 25 bis 42, Innenlage 0,15 bis 0,22 m und 9 bis 11° daneben. ready schon false (seit 0,103 s): **gab nichts frei** |
+| `wf_scharf_g1_gerade_ohne` | **1** | 0,72 s nach dem Beginn des geraden Tragens (0,66 m/s, ohne Zusatz), Fehler 0,33 m, window: 720 Treffer, 0 verdeckt, 0 Widerspruch, Innenlage 0,30 m und 0° daneben (an der Toleranz). ready war true: **die Freigabe stand an falscher Lage** bis 1,84 s nach dem Beginn; es kam in dieser Zeit kein Auftrag |
+| alle übrigen 11 Läufe mit Lageprüfung | 0 | – |
+| `gegenprobe_aus_gleicher_raum` | nicht gemessen | ohne Schalter läuft keine Lageprüfung |
+
+Zusammen 11 Fehlurteile in 3 von 14 Läufen mit Lageprüfung; 0 Proben `refuted` bei richtiger Lage.
+Das Fehlurteil aus Entscheidung 3.14 (Versetzen v2, 4,0 m, 150°) trat in 2 von 2 Läufen wieder auf;
+mit dem Zusatz war die Freigabe dann schon entzogen. Ohne Zusatz bleibt die Lücke (G2 `dreimal_mit`
+der Stufe suchen: Freigabe bis 3,9 s). Davon getrennt zählt `tragen_messen` die AMCL-Lage des
+Beobachters gegen wahr. Dort stehen zusätzlich Proben `confirmed` ab der Annahme der Suche (je 2 in
+a, b, d, g und f G2, 1 in f G1) und je 1 Probe 0,07 bis 0,18 s vor der Annahme (b, d G2, f G1, g
+G2). Sie bestätigen schon die neue Lage der Suche; nur die Transformation des Beobachters hing nach.
+Die geprüfte Lage war dort richtig, es sind keine Fehlurteile der Lageprüfung.
+
+**Gegenprobe ohne Schalter und Befehlsprofil.** `raumfahrt_grundlinie.py vergleichen` gegen
+`bestand_3149d3d…` (gleicher_raum, 3 Läufe): Rückgabe 1. Kriterien (8/8) und Vorbedingungen (5/5)
+wie die Grundlinie; außerhalb der Spanne nur Kennzahlen: Auftrag bis Ende 36,75 s (Grundlinie 29,83
+bis 32,39 s), Befehle auf `/cmd_vel_nav` 697 (574 bis 663), mittleres Tempo 0,049 m/s (0,055 bis
+0,060), Strecke 1,796 m (1,769 bis 1,784), Gier am Ziel 0,275 rad (0,260 bis 0,269), Lagefehler in
+der Fahrt höchstens 0,031 m (0,041 bis 0,048), Zeit bis bereit 22,3 s (20,2 bis 20,8), Verspätung in
+der Fahrt höchstens 0,039 s (0). Die Fahrt pendelte in der Gier (zweimal von etwa 1,03 auf 0,40 rad
+und zurück; in der Probe kein Pendeln), ohne Halt, ohne eingeschobene Nullen, ohne Halt des
+Kollisionsmonitors, mit einem Plan. Das Produkt ist dasselbe wie in der Probe (`cb2a023`: 29,96 s,
+in der Spanne). Auch frühere Läufe ohne Schalter in dieser Simulation brauchten 36,1 und 35,9 s
+(Notizordner, Stände `cc10a62` und `1e5046a`). Für einen Anteil des Zusatzes spricht nichts: Der
+Wächter deklariert den Parameter mit false, im Lauf steht nirgends „unbidden“. Die Ursache des
+Pendelns ist nicht gemessen. `raumfahrt_grundlinie.py befehlsprofil`: „Befehlsprofil wie die
+Referenz“, Rückgabe 0.
+
+**Was nicht belegt ist.**
+
+- **Gerades Schieben oder Tragen ohne Drehung sieht der Schalter nicht.** Odometrie 0 m und Kreisel
+  unter 0,05 rad: Der Zusatz löst nicht aus (b: 0 Verluste unbidden). Dann hängt alles an der
+  Lageprüfung: In b und g stand die Freigabe 0,86 bis 1,22 s an falscher Lage, in G1 mit einem
+  Fehlurteil darin. In 0,36 bis 0,68 s davon würde ein Auftrag angenommen (jüngstes Urteil
+  confirmed); in den Läufen kam in diesem Fenster keiner. Die Suche begann in 3 von 3 mitten im
+  Tragen (der Wächter sieht über /odom Stillstand). Ob ein Mensch beim Tragen Amadeus so ruhig hält,
+  dass der Kreisel unter 0,05 rad bleibt, ist nicht gemessen (Entscheidung 3.15: am Jetson ohne
+  Antrieb zählen). Die Regel „bei laufendem Start nicht versetzen“ bleibt.
+- **Häufigkeiten.** Je Art 1 bis 3 Läufe, nicht 5 je Grundriss (6.3). Die Zahlen sind Zählungen.
+- **Erkennung des Versetzens durch die Lageprüfung allein** (ohne Zusatz) bleibt mit dem Fehlurteil
+  aus 3.14 unvollständig; die Schwellen sind unverändert, erst am Jetson messen.
+- **Vor der ersten Freigabe eines Suchauftrags** und in den Phasen searching, lost, pausing,
+  needs_help entzieht der Zusatz nichts (so gebaut); in f nach dem Schieben aus needs_help belegt,
+  nicht beim Erststart.
+- **Versetzen in laufender Fahrt mit dem Zusatz** lief nicht (keine Art der Liste).
+- **Jetson.** Fehlalarme des Zusatzes unter Humble mit echter Odometrie und echtem Kreisel sind
+  nicht gemessen, die Nachrechnung in Missionen fehlt (Entwurf 2.5, Entscheidung 3.5). Scharf am
+  Roboter erst danach und mit festgehaltenem Auftrag, zuerst ohne Antrieb.
+- **Zweiter Auftrag im selben Takt wie die Freigabe:** in g G1 nach 2 ms noch abgelehnt (wie in
+  Probe g), in f nach 12 und 13 ms angenommen. Nicht im Produkt
+  geändert.
+
 ## Tests
 
 ```bash
