@@ -700,10 +700,11 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   gelesen, Block des Ablaufs ohne Fehler im Status): Der Wächter startet
   den nächsten Suchauftrag selbst („kurz warten und noch einmal prüfen“);
   läuft keiner (etwa Stufe `pruefen`), bleibt der Rat der Neustart;
-  erst wenn er Hilfe braucht (Phase `needs_help`), heißt der Rat wieder:
-  Start beenden, Amadeus an eine Stelle schieben, an der er sich schon
-  wiedergefunden hat, neu starten (Amadeus bei laufendem Start nicht von
-  Hand versetzen, AGENTS.md). Vor dem Start ist ab `suchen` auch der
+  braucht er Hilfe (Phase `needs_help`), heißt der Rat: Amadeus bei
+  laufendem Start an eine freie Stelle schieben und dabei etwas drehen, der
+  Wächter sucht dann selbst neu; sucht er nicht neu, Start beenden und neu
+  starten (Entscheidung vom 12.12.2026, KONZEPT 10.17; die Odometrie sieht
+  beim Schieben nur die Drehung). Vor dem Start ist ab `suchen` auch der
   Wiederfinden-Ablauf (`relocalization_policy.py`) Pflicht; `suchen` mit
   `--antrieb` ist frei. Mit `aus`
   fragt das Werkzeug auch Wächter und `mission_manager` nach ihren

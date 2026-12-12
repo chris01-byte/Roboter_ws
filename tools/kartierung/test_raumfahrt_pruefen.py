@@ -3649,8 +3649,16 @@ class AusgabeDesStartsTest(VorStartGrundlage):
         self.assertEqual(rp.WIEDERFINDEN_NAECHSTER_AUFTRAG,
                          'der Wächter startet den nächsten Suchauftrag selbst (Stufe suchen, kein '
                          'Neustart nötig); kurz warten und noch einmal prüfen')
+        # Entscheidung 12.12.2026 (KONZEPT 10.17): bei „braucht Hilfe“ schieben und dabei
+        # drehen, der Wächter sucht selbst neu; der Neustart ist nur der Rückfall.
         self.assertEqual(rp.WIEDERFINDEN_HILFE_RAT,
-                         'der Wächter braucht Hilfe (Stufe suchen): ' + rp.WIEDERFINDEN_RAT)
+                         'der Wächter braucht Hilfe (Stufe suchen): Amadeus bei laufendem Start '
+                         'an eine freie Stelle schieben (etwa in die Mitte des Raums) und dabei '
+                         'etwas drehen, der Wächter sucht dann selbst neu; sucht er nicht neu: '
+                         + rp.WIEDERFINDEN_RAT)
+        hilfe = rp.WIEDERFINDEN_HILFE_RAT
+        self.assertLess(hilfe.index('schieben'), hilfe.index('SIGINT'))
+        self.assertNotIn('kein Neustart nötig', hilfe)
         # ohne Stufe (Vorgabe aus) unverändert der Grund von K-6b2
         b = k6b2_beobachtung()
         b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)

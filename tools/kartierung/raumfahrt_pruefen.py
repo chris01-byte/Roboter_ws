@@ -619,13 +619,18 @@ WARTEN_RAT = 'kurz warten und noch einmal prüfen'
 # startet der Wächter nach einer Pause selbst den nächsten (höchstens
 # relocalization_orders_without_turn gescheiterte je Fall); erst danach
 # braucht er Hilfe. Den Neustart nach fünf Versuchen rät das Werkzeug dann
-# nicht mehr, sondern erst, wenn der Wächter Hilfe braucht. Schieben bei
-# laufendem Start löste mit suchen zwar einen neuen Fall aus, AGENTS.md
-# verbietet es aber („bei laufendem Start nicht von Hand versetzen“); darum
-# bleibt der Rat dann der Neustart an anderer Stelle (WIEDERFINDEN_RAT).
+# nicht mehr. Braucht der Wächter Hilfe, darf Amadeus bei laufendem Start
+# geschoben werden (Entscheidung des Projektinhabers vom 12.12.2026,
+# KONZEPT 10.17, AGENTS.md): Die Bewegung ohne Befehl beginnt einen neuen
+# Fall, nach dem Stillstand sucht der Wächter neu. Die Odometrie sieht beim
+# Schieben nur die Drehung (K-6k: 0,00 m Weg), daher „dabei etwas drehen“;
+# bleibt die neue Suche aus, ist der Neustart der Rückfall (WIEDERFINDEN_RAT).
 WIEDERFINDEN_NAECHSTER_AUFTRAG = ('der Wächter startet den nächsten Suchauftrag selbst (Stufe '
                                   'suchen, kein Neustart nötig); ' + WARTEN_RAT)
-WIEDERFINDEN_HILFE_RAT = 'der Wächter braucht Hilfe (Stufe suchen): ' + WIEDERFINDEN_RAT
+WIEDERFINDEN_SCHIEBEN_RAT = ('Amadeus bei laufendem Start an eine freie Stelle schieben (etwa in '
+                             'die Mitte des Raums) und dabei etwas drehen, der Wächter sucht dann '
+                             'selbst neu; sucht er nicht neu: ' + WIEDERFINDEN_RAT)
+WIEDERFINDEN_HILFE_RAT = 'der Wächter braucht Hilfe (Stufe suchen): ' + WIEDERFINDEN_SCHIEBEN_RAT
 # Zeilen des Wächters in der Ausgabe des Starts (localization_guard, output
 # screen, nur mit auto_relocalization; Quelltext geprüft: robot_navigation/
 # localization_guard.py, ein Test hält fest, dass diese Texte dort stehen).
