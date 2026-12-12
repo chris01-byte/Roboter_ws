@@ -2232,14 +2232,16 @@ def bewerte(szenario: dict, m: dict):
             and x.get('ausloesungen') == 0
     if 'ready_false_binnen_s' in e:
         # F: ready false binnen der Grenze nach dem Ereignis, oder mit Art supported nach
-        # höchstens der Brücke Weg (Entwurf 6.3)
+        # höchstens der Brücke Weg, auch ohne Fallen im Stand (Entwurf 6.3: „Art supported,
+        # Freigabe bleibt im Stand“)
         x = teil('ready_false') or {}
         grenze = grenze_aus(e['ready_false_binnen_s'], fristen,
                             lambda f: f + VERLUST_ZUSCHLAG_S)
         nach, weg = x.get('t_false_nach_s'), x.get('weg_seit_bestaetigung_m')
-        k['ready_false_binnen'] = nach is not None and (
-            hoechstens(nach, grenze) or (x.get('gestuetzt') is True and weg is not None
-                                         and weg <= x['bruecke_m'] + MESSUNSICHERHEIT_M))
+        k['ready_false_binnen'] = (
+            (nach is not None and hoechstens(nach, grenze))
+            or (x.get('gestuetzt') is True and weg is not None
+                and weg <= x.get('bruecke_m', 0.0) + MESSUNSICHERHEIT_M))
     if e.get('kein_fahrbefehl_bei_verlust'):
         # S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav und /cmd_vel)
         x = teil('befehle_bei_verlust')

@@ -2622,24 +2622,28 @@ def ready_false_binnen(bereit, waechter, verlauf, proben, t_bezug, bis: float = 
     """Wann fiel ready nach dem Ereignis, und trug „gestützt“ die Fahrt bis dahin?
 
     -> {'t_false_nach_s', 'gestuetzt': der Wächter meldete zwischen Ereignis und Fallen
-    die Freigabe der Art supported, 'weg_seit_bestaetigung_m': Radweg der Welt von der
-    letzten Probe confirmed bis zum Ereignis bis zum Fallen, 'bruecke_m'}. Die Grenze in
-    Sekunden setzt bewerte (ready_false_binnen_s); „bei Art supported nach höchstens
-    0,30 m Weg“ (Entwurf 6.3) mit ``bruecke_m`` (pose_check_bridge_distance_m)."""
+    (ohne Fallen: bis ``bis``) die Freigabe der Art supported, 'weg_seit_bestaetigung_m':
+    Radweg der Welt von der letzten Probe confirmed bis zum Ereignis bis zum Fallen (ohne
+    Fallen: bis ``bis``), 'bruecke_m'}. Die Grenze in Sekunden setzt bewerte
+    (ready_false_binnen_s); „bei Art supported nach höchstens 0,30 m Weg“ und „Art
+    supported, Freigabe bleibt im Stand“ (Entwurf 6.3) mit ``bruecke_m``
+    (pose_check_bridge_distance_m)."""
     aus = {'t_false_nach_s': None, 'gestuetzt': False, 'weg_seit_bestaetigung_m': None,
            'bruecke_m': bruecke_m}
     if t_bezug is None:
         return aus
     t_false = ready_false_nach(bereit, float(t_bezug), bis)
-    if t_false is None:
+    t_bis = t_false if t_false is not None else (float(bis) if math.isfinite(bis) else None)
+    if t_false is not None:
+        aus['t_false_nach_s'] = round(t_false - float(t_bezug), 3)
+    if t_bis is None:
         return aus
-    aus['t_false_nach_s'] = round(t_false - float(t_bezug), 3)
     aus['gestuetzt'] = any(z[_WS['ready']] is True and z[_WS['freigabe_art']] == 'supported'
-                           and float(t_bezug) < z[0] <= t_false for z in waechter or ())
+                           and float(t_bezug) < z[0] <= t_bis for z in waechter or ())
     t_, u_ = _SP['t_s'], _SP['urteil']
     bestaetigt = [p[t_] for p in proben or () if p[u_] == 'confirmed' and p[t_] <= t_bezug]
     von = max(bestaetigt) if bestaetigt else float(t_bezug)
-    weg = weg_zwischen(verlauf, von, t_false)
+    weg = weg_zwischen(verlauf, von, t_bis)
     aus['weg_seit_bestaetigung_m'] = None if weg is None else round(weg, 4)
     return aus
 

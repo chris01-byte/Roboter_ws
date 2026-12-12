@@ -653,3 +653,156 @@ def test_wf_beobachten_versetzt_ziel_frei_im_labor(wf):
                 assert rs.kontur_freiraum(ziel, welt.obstacles) > 0.0, (p, ziel)
                 # weiter als die Toleranz des Starts versetzt (sonst prüfte der Lauf nichts)
                 assert math.hypot(ziel[0] - p[0], ziel[1] - p[1]) > 0.30
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe pruefen (Commit 15): g0/g1/g2_wf_pruefen.json
+# ---------------------------------------------------------------------------
+PRUEF = {'g0': ORDNER / 'g0_wf_pruefen.json', 'g1': ORDNER / 'g1_wf_pruefen.json',
+         'g2': ORDNER / 'g2_wf_pruefen.json'}
+QUELLE = {'g0': None, 'g1': G1, 'g2': G2}
+# Feste Zahl je Art und Grundriss (Entwurf 6.3: fünf je Grundriss, wo eine Matrix vorliegt;
+# bestehende Fahrten je einmal je Fahrt)
+ARTEN = {
+    'g1': {'ruhe': 7, 'mensch_quert': 5, 'mensch_bleibt': 5, 'sperre': 1, 'sprung': 5,
+           'versetzt_stand': 5, 'aus_versetzt_stand': 5, 'laengs_flur': 5, 'fahrt_falsch': 4,
+           'fahrt_gestuetzt': 1, 'aus_fahrt_falsch': 2},
+    'g2': {'ruhe': 8, 'mensch_quert': 5, 'mensch_bleibt': 5, 'sperre': 1, 'sprung': 5,
+           'versetzt_stand': 5, 'aus_versetzt_stand': 5, 'fahrt_falsch': 4,
+           'fahrt_gestuetzt': 1, 'aus_fahrt_falsch': 2},
+    'g0': {'ruhe': 2, 'sperre': 2, 'laengs_flur': 5}}
+
+
+def _art(kennung):
+    vor = 'aus_' if kennung.startswith('wf_aus_') else ''
+    for art in ('mensch_quert', 'mensch_bleibt', 'sprung', 'versetzt_stand', 'laengs_flur',
+                'fahrt_falsch', 'fahrt_gestuetzt'):
+        if f'_{art}' in kennung:
+            return vor + art
+    if kennung in ('wf_pruefen_weg_versperrt', 'wf_pruefen_sperre_geht_weg') \
+            or kennung.endswith('_sperre'):
+        return 'sperre'
+    return 'ruhe'
+
+
+@pytest.fixture(scope='module')
+def pruef():
+    return {g: rs.lade_manifest(p) for g, p in PRUEF.items()}
+
+
+def test_wf_pruefen_manifeste_feste_liste(pruef):
+    """Drei eigene Manifeste (welt_aus, bewertung 2), feste Liste je Art (Zahl wie oben),
+    jedes Szenario mit wiederfinden=pruefen außer den Vergleichen mit aus (ohne Schalter);
+    schalter_vorab ohne Fehler; keine echten Wohnungsdaten (Welt aus den erfundenen
+    Grundrissen)."""
+    from collections import Counter
+    for g, pfad in PRUEF.items():
+        roh = json.loads(pfad.read_text(encoding='utf-8'))
+        assert roh['bewertung'] == 2 and 'vor dem ersten Lauf' in roh['festgelegt']
+        assert roh['welt_aus'] == (QUELLE[g].name if QUELLE[g] else '../raumfahrt_szenarien.json')
+        m = pruef[g]
+        assert Counter(_art(s['id']) for s in m['szenarien']) == ARTEN[g], g
+        for s in m['szenarien']:
+            if s['id'].startswith('wf_aus_'):
+                assert 'schalter' not in s and s.get('bekannte_grenze') is True
+            else:
+                assert s['id'].startswith('wf_pruefen_') and s['schalter'] == {
+                    'wiederfinden': 'pruefen'}
+            assert rs.schalter_vorab(rs.schalter_fuer(s)) == []
+        if QUELLE[g]:
+            assert m['welt'] == rs.lade_manifest(QUELLE[g])['welt']
+
+
+def test_wf_pruefen_texte_und_grenzen_aus_dem_produkt(pruef):
+    """Endtexte und Ablehnung wie execution_policy (keine eigenen Texte); die Grenze von
+    ready_false_binnen_s ist pose_check_timeout_s des Wächters (frist_aus), den der Lauf
+    über den Nachweis ohnehin liest; Menschen und Pausen in den erlaubten Bereichen."""
+    sys.path.insert(0, str(rs.REPO / 'src' / 'mission_manager'))
+    from mission_manager import execution_policy as ep
+    import raumfahrt_messgroessen as mg
+    gesehen = set()
+    for g, m in pruef.items():
+        for s in m['szenarien']:
+            e = s['erwartet']
+            for x in e.get('ende_eins_von') or ():
+                gesehen.add(x.get('meldung_beginnt'))
+            if 'ready_false_binnen_s' in e:
+                assert e['ready_false_binnen_s'] == {
+                    'frist_aus': ['localization_guard', 'pose_check_timeout_s']}
+                assert 'pose_check_timeout_s' in mg.SCHALTER_NACHWEIS[
+                    ('wiederfinden', 'pruefen')]['parameter']['localization_guard']
+            for a in s.get('auftraege') or ():
+                if 'abgelehnt_beginnt' in (a.get('erwartet') or {}):
+                    assert a['erwartet']['abgelehnt_beginnt'] == ep.ORDER_REJECT_PREFIX
+                if a.get('warte_auf') == 'urteil':
+                    assert 0.0 <= a['pause_s'] <= rst.URTEIL_PAUSE_MAX_S
+            if 'text_nie' in e:
+                assert e['text_nie'] == ['verloren']
+    assert gesehen >= {ep.LOSS_END_LOST, ep.LOSS_END_UNCONFIRMED, 'Weg versperrt', None}
+
+
+def test_wf_pruefen_versetzziele_frei_und_drehung_frei(pruef):
+    """Jedes Versetzen (Matrix) ist von seinem Ausgangspunkt möglich: Ziel frei und das
+    Gehäuse frei in jedem Winkel der Drehung beim Tragen (Ausgangspunkt: Fahrziel der
+    ersten Mission nach deren Ende, sonst der Startplatz); Orte aus der Lagenschau mit
+    freiem Drehbereich, die Lagenschau ist für die neuen Manifeste aktuell."""
+    for g, m in pruef.items():
+        welt = rs.welt_bauen(m, m['szenarien'][0]['start'],
+                             {'stoerungen': {'odometrie': {'stufe': 'getrennt_ideal'}}})
+        ereignisse_mit_schau = []
+        for s in m['szenarien']:
+            for e in s.get('ereignisse') or ():
+                if e['art'] != 'versetzen':
+                    continue
+                if e['ort'].get('aus') == 'lagenschau':
+                    assert e['ort']['drehbereich_frei'] is True
+                    ereignisse_mit_schau.append(e)
+                    continue
+                pose = (m['welt']['fahrziele'][s['raum']] if 'ende_s' in e['nach']
+                        else s['start'])
+                k = rst.versatz_konfig(e['ort'])
+                raum = welt.raum_von(pose[:2])
+                ziel = rst.versatz_ziel(np.array(pose, dtype=float), welt.raeume[raum], k)
+                assert welt.versetzen_grund(ziel) is None, (g, s['id'])
+                dg = rst.gier_differenz(ziel[2], pose[2])
+                assert abs(dg) < 1e-9 or welt.tragen_grund(ziel, dg) is None, (g, s['id'])
+        if ereignisse_mit_schau:
+            plan = rst.ereignisse_pruefen(
+                [dict(e, id=f'v{i}', nach={'bereit_s': 0.0, 'steht': True})
+                 for i, e in enumerate(ereignisse_mit_schau)], mit_odometrie=True)
+            orte, fehler = rs.versetzziele_ziehen(m, PRUEF[g], plan, neu_rechnen=False)
+            assert fehler is None and len(orte) == len(plan), g
+
+
+def test_wf_pruefen_vergleiche_mit_aus_gleich_aufgebaut(pruef):
+    """Jeder Vergleich mit aus hat dasselbe Versetzen und dieselbe Fahrt wie seine Szenarien
+    mit pruefen; versetzt_stand: auch derselbe zweite Auftrag (nur ohne Erwartung der
+    Ablehnung); fahrt_falsch: Lücke mit Bewegung als muss_eintreten."""
+    for g in ('g1', 'g2'):
+        s = {x['id']: x for x in pruef[g]['szenarien']}
+        for i in range(1, 6):
+            p, a = s[f'wf_pruefen_{g}_versetzt_stand_{i}'], s[f'wf_aus_{g}_versetzt_stand_{i}']
+            assert (p['start'], p['raum'], p['ereignisse']) == (a['start'], a['raum'],
+                                                                a['ereignisse'])
+            assert p['auftraege'][1]['raum'] == a['auftraege'][1]['raum']
+            assert a['muss_eintreten'] == ['falsche_lage_bestand', 'auftrag_bei_falscher_lage']
+        orte = [x['ereignisse'][0]['ort'] for k, x in s.items()
+                if k.startswith(f'wf_pruefen_{g}_fahrt_falsch_')]
+        aus = [x for k, x in s.items() if k.startswith(f'wf_aus_{g}_fahrt_falsch_')]
+        assert [x['ereignisse'][0]['ort'] for x in aus] == [o for i, o in enumerate(orte)
+                                                             if o not in orte[:i]]
+        for x in aus:
+            assert 'fahrt_bei_falscher_lage' in x['muss_eintreten']
+            assert x['auftraege'][1]['warte_auf'] == 'zeit'
+
+
+def test_wf_pruefen_g0_flur_start_eindeutig(pruef):
+    """Start im Flur: Freiraum nach der Produktregel und Vollscan eindeutig (sonst gäbe der
+    Wächter nie frei und der Lauf endete vor dem Start)."""
+    m = pruef['g0']
+    welt = rs.welt_bauen(m, [1, 1, 0], None)
+    gitter, ursprung = rs.karte_rendern(welt, m['welt']['aufloesung_m'],
+                                        m['welt']['karten_ursprung'])
+    s = next(x for x in m['szenarien'] if x['id'] == 'wf_pruefen_g0_laengs_flur_1')
+    vor = rs.vorpruefen(m, s, gitter, ursprung, mit_abgleich=True)
+    assert vor['start']['genug'] and vor['abgleich']['angenommen'], vor

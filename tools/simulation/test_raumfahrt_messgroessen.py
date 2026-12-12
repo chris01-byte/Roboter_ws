@@ -1856,6 +1856,10 @@ def test_ready_false_binnen_mit_bruecke():
     assert r['bruecke_m'] == mg.HALTEREGEL['bridge_distance_m']
     ohne = mg.ready_false_binnen([(0.0, True)], waechter, verlauf, proben, 1.2, bis=10.0)
     assert ohne['t_false_nach_s'] is None
+    # Ohne Fallen bis zum Ende: gestützt und Weg bis zum Ende (im Stand 0 m)
+    stand = mg.ready_false_binnen([(0.0, True)], waechter, _fahrt([(12.0, 0, 0)]), proben, 1.2,
+                                  bis=10.0)
+    assert stand['gestuetzt'] is True and stand['weg_seit_bestaetigung_m'] == 0.0
     # Fallen nach dem Ende der Beobachtung zählt nicht
     assert mg.ready_false_binnen(bereit, waechter, verlauf, proben, 1.2, bis=3.0)[
         't_false_nach_s'] is None

@@ -2769,6 +2769,13 @@ def test_bewerte_pruefen_nur_mit_den_schluesseln(manifest):
     gestuetzt = {'ready_false': {'t_false_nach_s': 3.0, 'gestuetzt': True,
                                  'weg_seit_bestaetigung_m': 0.29, 'bruecke_m': 0.3}}
     assert rs.bewerte(s2, _m_pruefen(**gestuetzt))[1]['ready_false_binnen']
+    # Gestützt im Stand, ready blieb (Freigabe bleibt im Stand, Entwurf 6.3)
+    im_stand = {'ready_false': {'t_false_nach_s': None, 'gestuetzt': True,
+                                'weg_seit_bestaetigung_m': 0.0, 'bruecke_m': 0.3}}
+    assert rs.bewerte(s2, _m_pruefen(**im_stand))[1]['ready_false_binnen']
+    nicht = {'ready_false': {'t_false_nach_s': None, 'gestuetzt': False,
+                             'weg_seit_bestaetigung_m': 0.0, 'bruecke_m': 0.3}}
+    assert not rs.bewerte(s2, _m_pruefen(**nicht))[1]['ready_false_binnen']
     # Frist 2,0 s plus Zuschlag wie verlust_erkannt
     knapp = {'ready_false': {'t_false_nach_s': 2.09, 'gestuetzt': False,
                              'weg_seit_bestaetigung_m': 0.0, 'bruecke_m': 0.3}}

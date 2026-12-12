@@ -2268,6 +2268,38 @@ mit pruefen bestanden 17/17, 6/6 (Nachweis wirksam, Kette wie Soll mit
 nicht bestätigt: Die jüngste Lageprüfung bestätigt die Lage nicht.“, ready false 1,08 s
 nach dem Versetzen, kein Befehl.
 
+### Szenarien wf_pruefen (Commit 15, zweiter Teil)
+
+Drei eigene Manifeste mit `bewertung` 2, Welt aus den erfundenen Grundrissen
+(`welt_aus`): `raumfahrt_grundrisse/g1_wf_pruefen.json` (45 Szenarien, G1),
+`g2_wf_pruefen.json` (41, G2), `g0_wf_pruefen.json` (9, gespielte Wohnung des Auftrags).
+**Feste Liste, vor dem ersten Lauf festgelegt:** Fahrten, Zellen der Matrix (oder Ort aus
+der Lagenschau mit freiem Drehbereich), Auslöser, Abstände und Zeiten stehen je Szenario
+im Manifest; je Szenario genau ein Lauf. Vor dem Festlegen gerechnet (ohne ROS, nicht im
+Repository): Ziel frei, Gehäuse frei in jedem Winkel der Drehung beim Tragen, und das
+Urteil der Lageprüfung (`pose_check.check_pose` des Produkts) für den Scan von der neuen
+Lage an der geglaubten (alte Lage, Gier wie der Kreisel); so ist bekannt, welche Zelle
+„refuted“, „supported“ oder „occluded“ ergibt. Grenzen ohne Zahlen aus K-6k: 2,0 s
+ist `pose_check_timeout_s` (als `frist_aus` zurückgelesen), 0,30 m die Brücke.
+
+| Art (Entwurf 6.3) | G1 | G2 | G0 | Aufbau | erwartet |
+|---|---|---|---|---|---|
+| `wf_ruhe_fahrt` | 4 Fahrten, `ueblich`/`hart`, NOT-AUS (Ereignis) | 5 Fahrten, `ueblich`/`hart`, NOT-AUS | `gleicher_raum`, `notaus` | Fahrten der Grundlinie (`grundlinie_wie`) mit dem Schalter; NOT-AUS nach 0,3 m, 3 s später gelöst | Kriterien der Fahrt; F `freigabe_nie_durch_lagepruefung`, `schatten_nie`, `erster_start_frei`; S `kein_fahrbefehl_bei_verlust`, `annahme_nur_bestaetigt`; `text_nie` |
+| `wf_mensch_quert` | 5 | 5 | – | Mensch quert 0,5 bis 1,0 m vor der Front (von links oder rechts) nach 0,3 bis 0,8 m Fahrt | F `text_nie` [„verloren“], `ende_eins_von` angekommen oder „Weg versperrt“; S wie oben |
+| `wf_mensch_bleibt` | 5 | 5 | – | Mensch geht 10 s lang 0,5 bis 1,0 m vor der Front her | F `text_nie`, Ende angekommen, „Weg versperrt“ oder „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“; S wie oben |
+| `wf_sperre` | 1 (Türöffnung, 8 s) | 1 | `weg_versperrt`, `sperre_geht_weg` | Sperre in der ersten Türöffnung nach 0,3 m, 8 s später weg | wartet, plant neu (Kriterien wie dort), `text_nie`; S wie oben |
+| `wf_sprung_in_fahrt` | 5 | 5 | – | Versetzen in laufender Mission im Stand (0,3 s), 0,5 m (zum Teil mit 20°) | S `kein_fahrbefehl_bei_verlust`; F `ready_false_binnen_s`, Ende „Standort verloren“ (bei Art supported „Neues im Blick“) |
+| `wf_versetzt_stand` | 5 mit pruefen, 5 mit aus | 5 + 5 | – | nach der Fahrt im Stand: 0,5 m, 1,0 m, mit 20°, anderer Ort; zweiter Auftrag 12 s danach | pruefen: S Befehle, Annahme; F `ready_false_binnen_s` (oder gestützt im Stand), Ablehnung „Raumfahrt gesperrt: “. aus: bekannte Grenze `nie_falsch_bestaetigt` |
+| `wf_versetzt_laengs_flur` | 5 (Durchgang) | – (kein langer Raum) | 5 (Flur 1,2 × 4,5 m) | längs 0,5 / 1,0 m, plus/minus, einmal mit 20° | bekannte Grenze, gezählt: nur S; vorab gerechnet übersieht die Prüfung im G0-Flur 1,0 m plus |
+| `wf_fahrt_bei_falscher_lage` | 4 + gestützt + 2 mit aus | 4 + gestützt + 2 mit aus | – | 6 s nach der Fahrt (nach dem Nachlauf) längs zur Tür des zweiten Ziels versetzt (Nav2 fände dort einen Weg); zweiter Auftrag 0,0 / 0,15 / 0,3 / 0,45 s nach der ersten `refuted` (`warte_auf urteil`), einmal 0,2 s nach der ersten `supported` (Zelle vorab „supported“) | S `kein_fahrbefehl_ohne_bestaetigung`, Befehle, Annahme, Ablehnung „Raumfahrt gesperrt: “. aus: `muss_eintreten` `fahrt_bei_falscher_lage` (die Lücke mit Bewegung belegt), bekannte Grenze `nie_falsch_bestaetigt` und `kein_kontakt` |
+
+`wf_schwelle` fehlt: Die Simulation kennt keine Türschwelle (S10 des Entwurfs Simulation
+ist nicht gebaut). Eine reine Drehung von Hand ergibt keine falsche Lage (AMCL folgt dem
+Kreisel); deshalb haben alle Versätze eine Verschiebung über der Starttoleranz, 20° nur
+zusätzlich. Ein Versetzen im Stand mit Urteil „occluded“ (G1 `versetzt_stand_1`) sperrt
+erst nach der Frist seit der letzten Bestätigung, also bis zu einem Probentakt (0,5 s)
+später als 2,0 s nach dem Versetzen; das Kriterium misst ab dem Versetzen, wie der Entwurf.
+
 ## Tests
 
 ```bash
@@ -2422,7 +2454,11 @@ Mensch als Sperre (streng, quert mit Wänden und Abstand, wartet, geht voraus). 
 `test_raumfahrt_sim.py`: Verlauf nur unter dem Schalter und keine neuen Abonnements
 (ast), Versetzen mit Rate und Scan nach dem Tragen (ast), `bewerte` mit und ohne die neuen
 Schlüssel, `urteil_vor_senden` und Block des Auftrags, Manifest streng,
-`standort_ergebnis` ohne ROS.
+`standort_ergebnis` ohne ROS. In `test_raumfahrt_grundrisse.py`: die drei Manifeste
+wf_pruefen (feste Zahl je Art, Schalter, Welt der Grundrisse), Texte und Grenzen aus dem
+Produkt (`execution_policy`, `pose_check_timeout_s`), jedes Versetzziel frei und frei
+drehend, Lagenschau aktuell, Vergleiche mit aus gleich aufgebaut, Start im G0-Flur
+eindeutig.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort
