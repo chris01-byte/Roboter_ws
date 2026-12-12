@@ -86,9 +86,12 @@ UNBIDDEN_INTERRUPTION = 'Bewegung ohne Befehl'
 # Lagepruefung.
 UNBIDDEN_LOSS_KIND = 'unbidden'
 UNBIDDEN_LOSS_REASON = 'Amadeus wurde ohne Fahrbefehl bewegt: Standort verloren'
+# Startzeile ohne "verloren": "verloren" steht im Log nur bei einem echten
+# Verlust (Entscheidung 3.12 a), damit Auswertungen und Leser des Logs keinen
+# Verlust zaehlen, wo nur der Zusatz eingeschaltet ist.
 UNBIDDEN_LOSS_ACTIVE_LOG = (
     'Bewegung ohne Befehl entzieht die Freigabe (Zusatz bewegung_scharf): '
-    'Standort verloren, Freigabe erst nach einem neuen Suchauftrag; gerades '
+    'danach Freigabe erst nach einem neuen Suchauftrag; gerades '
     'Schieben ohne Drehung sieht die Odometrie nicht')
 UNBIDDEN_DETECTED_LOG = 'Bewegung ohne Befehl erkannt (Zusatz bewegung_scharf)'
 # Ohne Stufe suchen fuehrt nur ein neuer Suchauftrag (Neustart oder

@@ -2115,6 +2115,18 @@ def _scharf_verlust(status):
         and OHNE_BEFEHL in status['loss']['reason'])
 
 
+def test_scharf_startzeile_ohne_verloren():
+    """"verloren" im Log nur bei einem echten Verlust (Entscheidung 3.12 a).
+
+    Die Startzeile mit dem Zusatz meldet nur, dass er aktiv ist; die Zeilen
+    eines Verlusts tragen "Standort verloren" weiter.
+    """
+    assert 'verloren' not in module.UNBIDDEN_LOSS_ACTIVE_LOG.lower()
+    assert 'bewegung_scharf' in module.UNBIDDEN_LOSS_ACTIVE_LOG
+    assert 'Standort verloren' in module.UNBIDDEN_LOSS_LOG
+    assert 'Standort verloren' in module.UNBIDDEN_LOSS_REASON
+
+
 def test_scharf_genau_ein_parameter_mehr_keine_themen_kein_sender():
     for ohne, mit in ((SUCHEN, SCHARF), (SCHATTEN, SCHARF_PRUEFEN)):
         with R.EchterKnoten('localization_guard', ohne) as node:
