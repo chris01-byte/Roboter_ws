@@ -110,10 +110,24 @@
 #  die vorige ein. Vorgabe aus: Knotensatz, Parameter, Themen und Verhalten
 #  wie vor dem Paket (der Lokalisierer steht woertlich im alten Zweig). In
 #  diesem Stand startbar sind aus, beobachten, pruefen und suchen; umsehen
-#  ist noch nicht gebaut und bricht vor dem Start ab. Die Zusaetze
-#  wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt sind noch
-#  nicht gebaut: Jede Angabe (auch false) bricht vor dem Start ab
-#  (WIEDERFINDEN_ZUSAETZE); ros2 launch naehme sie sonst still an.
+#  ist noch nicht gebaut und bricht vor dem Start ab. Von den Zusaetzen
+#  (WIEDERFINDEN_ZUSAETZE) ist wiederfinden_bewegung_scharf gebaut
+#  (WIEDERFINDEN_ZUSAETZE_GEBAUT, unten); wiederfinden_heck_bestaetigt ist
+#  noch nicht gebaut: Jede Angabe davon (auch false) bricht vor dem Start ab;
+#  ros2 launch naehme sie sonst still an.
+#  wiederfinden_bewegung_scharf (true/false, Vorgabe false): nur mit
+#  wiederfinden pruefen oder suchen (sonst Abbruch vor dem Start). Mit true
+#  bekommt nur der localization_guard unbidden_motion_loss true (echter
+#  Wahrheitswert): Bewegung ohne Fahrbefehl (Kreisel und Radsensoren,
+#  waehrend das Fahrtor null ausgibt) entzieht die Freigabe sofort, Phase
+#  lost; mit suchen sucht der Waechter nach Stillstand neu, mit pruefen
+#  bleibt das Fahrtor bis zum Neustart zu. Gerades Schieben ohne Drehung
+#  bemerkt der Zusatz nicht (die Odometrie zeigt beim Anheben und Schieben
+#  ueber die Stuetzraeder 0 m Weg, K-6k); das bleibt Aufgabe der
+#  Lagepruefung. Mit false (Vorgabe) oder ohne das Argument: dieselben
+#  Knoten und Parameter wie ohne den Zusatz. Der Start prueft dann auch den
+#  Stand von Waechter, Lokalisierungsvertrag und Missionsregeln
+#  (STAND_ZUSAETZE).
 #  beobachten: global_scan_localizer mit continuous_pose_check true, also
 #  nach dem eigenen Vollscan-Treffer alle 0,5 s ein Urteil der laufenden
 #  Lagepruefung auf /localization/pose_check_json. Niemand handelt danach:
@@ -213,6 +227,17 @@ WIEDERFINDEN_NUR_OHNE_ANTRIEB = ('pruefen',)
 # gebaut: Jede Angabe bricht vor dem Start ab, auch false (ros2 launch nimmt
 # ein nicht deklariertes Argument sonst still an).
 WIEDERFINDEN_ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
+# Gebaute Zusaetze (Kopf): Name -> (Stufen, mit denen er gilt, Knoten,
+# Parameter). Deklariert mit Vorgabe false; true setzt am Knoten genau diesen
+# Parameter true (echter Wahrheitswert), false und ohne Angabe nichts. Die
+# uebrigen Zusaetze aus WIEDERFINDEN_ZUSAETZE brechen weiter vor dem Start ab.
+WIEDERFINDEN_ZUSAETZE_GEBAUT = {
+    # Bewegung ohne Befehl entzieht die Freigabe (Waechter Commit 21);
+    # umsehen ist noch nicht gebaut.
+    'wiederfinden_bewegung_scharf': (('pruefen', 'suchen'), 'localization_guard',
+                                     'unbidden_motion_loss'),
+}
+WIEDERFINDEN_ZUSATZ_VORGABE = 'false'
 # Schalter je Stufe: (ab Stufe, Knoten, Parameter), immer echte
 # Wahrheitswerte true. Mit aus bekommt kein Knoten einen davon; der
 # Lokalisierer steht in eigenen Zweigen (_knoten), Waechter und
@@ -235,6 +260,14 @@ WIEDERFINDEN_MELDUNGEN = {
                'Verlust im Stand von selbst neu (Vollscan-Auftrag wie beim Start, keine '
                'Fahrbefehle) und leert die lokale Kostenkarte; eine beendete Raumfahrt bleibt '
                'beendet (neu beauftragen), nach gescheiterten Aufträgen braucht Amadeus Hilfe.'),
+}
+# Meldung je gebautem Zusatz mit true (woertlich, damit Auftraege sie finden)
+WIEDERFINDEN_ZUSATZ_MELDUNGEN = {
+    'wiederfinden_bewegung_scharf': (
+        'Wiederfinden: Zusatz bewegung_scharf – Bewegung ohne Fahrbefehl (Drehung laut '
+        'Kreisel oder Weg laut Radsensoren, während das Fahrtor null ausgibt) entzieht die '
+        'Standortfreigabe des Wächters sofort; gerades Schieben ohne Drehung bemerkt er '
+        'nicht.'),
 }
 # Stand der Knoten ab einer Stufe: (ab Stufe, Paket, Modul, Namen, die der
 # Quelltext enthalten muss). Mit aus wird nichts davon geprueft. Der
@@ -259,6 +292,19 @@ STAND_WIEDERFINDEN = (
      ('RelocalizationPolicy',            # Ablauf: Auftrag, Pause, braucht Hilfe
       'cannot_search_here')),            # Entscheidung 3.11: hier kann ich nicht suchen
 )
+# Stand der Knoten je gebautem Zusatz mit true: (Paket, Modul, Namen). Ein
+# Waechter vor Commit 21 uebergaebe unbidden_motion_loss still (Bewegung ohne
+# Befehl bliebe ein Schatten); die Missionsregeln sagten nicht, warum.
+STAND_ZUSAETZE = {
+    'wiederfinden_bewegung_scharf': (
+        ('robot_navigation', 'robot_navigation.localization_guard',
+         ('unbidden_motion_loss',)),             # Schalter des Zusatzes (Commit 21)
+        ('robot_navigation', 'robot_navigation.localization_contract',
+         ('POSE_CHECK_EXTERNAL_LOSS_KINDS',)),   # Verlust von aussen (PoseCheckHold.lose)
+        ('mission_manager', 'mission_manager.execution_policy',
+         ('LOSS_END_UNBIDDEN',)),                # Endtext „ohne Fahrbefehl bewegt“
+    ),
+}
 
 
 def _paket(name):
@@ -332,18 +378,58 @@ def _stand_wiederfinden_pruefen(stufe):
 
 
 def _zusaetze_pruefen(context):
-    """Zusaetze des Pakets Wiederfinden: noch nicht gebaut, jede Angabe bricht ab.
+    """Noch nicht gebaute Zusaetze des Pakets Wiederfinden: jede Angabe bricht ab.
 
     Sie sind nicht deklariert; ros2 launch naehme sie sonst still an (auch
     false), und ein Lauf schiene mit einem Zusatz zu laufen, den kein Knoten
     kennt. raumfahrt.launch.py ruft diese Pruefung vor der eigenen
-    Erlaubnisliste auf, damit der Grund dort derselbe ist.
+    Erlaubnisliste auf, damit der Grund dort derselbe ist. Die gebauten
+    (WIEDERFINDEN_ZUSAETZE_GEBAUT) prueft _zusatz_werte.
     """
     for name in WIEDERFINDEN_ZUSAETZE:
+        if name in WIEDERFINDEN_ZUSAETZE_GEBAUT:
+            continue
         if name in context.launch_configurations:
             raise RuntimeError(
                 f'{name}:= ist noch nicht gebaut (Zusatz des Pakets Wiederfinden; startbar '
                 'ist nur wiederfinden:=STUFE); nichts gestartet.')
+
+
+def _zusatz_werte(context, stufe):
+    """Gebaute Zusaetze -> {Name: True/False}; Abbruch bei ungueltiger Angabe.
+
+    Gelesen mit Vorgabe (wie zusatz_parameter): raumfahrt.launch.py ruft
+    _pruefen auf, bevor der Kern eingebunden ist. Nur true oder false; true
+    nur mit einer Stufe, fuer die der Zusatz gilt.
+    """
+    werte = {}
+    for name, (stufen, _knoten, _parameter) in WIEDERFINDEN_ZUSAETZE_GEBAUT.items():
+        wert = LaunchConfiguration(name, default=WIEDERFINDEN_ZUSATZ_VORGABE).perform(context)
+        if wert not in ('true', 'false'):
+            raise RuntimeError(f'{name}:= muss true oder false sein, nicht „{wert}“; '
+                               'nichts gestartet.')
+        if wert == 'true' and stufe not in stufen:
+            raise RuntimeError(
+                f'{name}:=true gilt nur mit wiederfinden:=' + ' oder '.join(stufen)
+                + f' (es läuft wiederfinden:={stufe}); nichts gestartet.')
+        werte[name] = wert == 'true'
+    return werte
+
+
+def _stand_zusaetze_pruefen(werte):
+    """Mit einem Zusatz true: Die Knoten kennen ihn (STAND_ZUSAETZE)."""
+    for name, an in werte.items():
+        if not an:
+            continue
+        for paket, modul, namen in STAND_ZUSAETZE[name]:
+            datei, text = _quelltext(paket, modul)
+            fehlt = [wort for wort in namen if wort not in text]
+            if fehlt:
+                raise RuntimeError(
+                    f'{paket} ist zu alt für {name}:=true: zuerst neu bauen; nichts '
+                    f'gestartet. {datei} kennt {", ".join(fehlt)} nicht (Paket Wiederfinden; '
+                    'rclpy übergeht unbekannte Parameter still; bauen: colcon build '
+                    f'--packages-select {paket}).')
 
 
 def _dateien():
@@ -388,6 +474,7 @@ def _pruefen(context):
             f'wiederfinden:={stufe} ist noch nicht gebaut (startbar: '
             + ', '.join(WIEDERFINDEN_GEBAUT) + '); nichts gestartet.')
     _zusaetze_pruefen(context)
+    zusaetze = _zusatz_werte(context, stufe)
     # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
     # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
     zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
@@ -407,6 +494,7 @@ def _pruefen(context):
     _stand_pruefen()
     if stufe != 'aus':
         _stand_wiederfinden_pruefen(stufe)
+    _stand_zusaetze_pruefen(zusaetze)
     return []
 
 
@@ -426,14 +514,23 @@ def _knoten(context):
     if stufe not in WIEDERFINDEN_GEBAUT:
         raise RuntimeError(f'wiederfinden:={stufe} ist nicht startbar; nichts gestartet.')
     rang = WIEDERFINDEN_STUFEN.index(stufe)
+    # Gebaute Zusaetze (Kopf); _pruefen hat Wert und Stufe schon geprueft.
+    zusaetze = _zusatz_werte(context, stufe)
 
     def schalter(knoten):
-        """Schalter der Stufe fuer diesen Knoten (true); mit aus und darunter leer."""
-        return {name: True for ab, wer, name in WIEDERFINDEN_SCHALTER
-                if wer == knoten and rang >= WIEDERFINDEN_STUFEN.index(ab)}
+        """Schalter der Stufe und der Zusaetze mit true fuer diesen Knoten (true);
+        mit aus, darunter und ohne Zusatz leer."""
+        werte = {name: True for ab, wer, name in WIEDERFINDEN_SCHALTER
+                 if wer == knoten and rang >= WIEDERFINDEN_STUFEN.index(ab)}
+        for zusatz_name, an in zusaetze.items():
+            _stufen, wer, name = WIEDERFINDEN_ZUSAETZE_GEBAUT[zusatz_name]
+            if an and wer == knoten:
+                werte[name] = True
+        return werte
 
     # Waechter und mission_manager: die heutigen Parameter, ab pruefen dazu die
-    # Schalter, ab suchen beim Waechter auch auto_relocalization (mit aus und
+    # Schalter, ab suchen beim Waechter auch auto_relocalization, mit
+    # wiederfinden_bewegung_scharf:=true auch unbidden_motion_loss (mit aus und
     # beobachten dieselben Woerterbuecher wie vor dem Paket).
     waechter = {'auto_global_localization': True, 'require_global_scan_match': True}
     waechter.update(schalter('localization_guard'))
@@ -468,6 +565,10 @@ def _knoten(context):
         eintraege.append(LogInfo(msg=f'{ZUSATZ_MELDUNG}: {zusatz}'))
     if stufe != 'aus':
         eintraege.append(LogInfo(msg=WIEDERFINDEN_MELDUNGEN[stufe]))
+    # (nicht ``zusatz``: das ist die Parameterdatei der Simulation, s. parameter())
+    for zusatz_name, an in zusaetze.items():
+        if an:
+            eintraege.append(LogInfo(msg=WIEDERFINDEN_ZUSATZ_MELDUNGEN[zusatz_name]))
     eintraege += [
         # Einziger Besitzer von map -> odom. Kein slam_toolbox, kein
         # statisches map -> odom.
@@ -579,6 +680,12 @@ def generate_launch_description():
                         'Freigabebedingung des Wächters; am Roboter nur ohne Antrieb) oder '
                         'suchen (dazu neue Suche im Stand nach einem Verlust; am Roboter mit '
                         'Antrieb statt pruefen); umsehen ist noch nicht gebaut.'),
+        DeclareLaunchArgument(
+            'wiederfinden_bewegung_scharf', default_value=WIEDERFINDEN_ZUSATZ_VORGABE,
+            description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
+                        'wiederfinden pruefen oder suchen: Bewegung ohne Fahrbefehl entzieht '
+                        'die Standortfreigabe des Wächters (unbidden_motion_loss); gerades '
+                        'Schieben ohne Drehung bemerkt er nicht.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '

@@ -58,9 +58,13 @@
 #  Lagepruefung ist Freigabebedingung des Waechters) NUR OHNE Antrieb und
 #  suchen (dazu sucht der Waechter nach einem Verlust im Stand von selbst
 #  neu), auch mit Antrieb. umsehen bricht ab, bevor etwas startet (noch
-#  nicht gebaut), ebenso jede Angabe der Zusaetze
-#  wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt (noch nicht
-#  gebaut; Kern: WIEDERFINDEN_ZUSAETZE). pruefen mit antrieb:=true bricht
+#  nicht gebaut), ebenso jede Angabe des Zusatzes
+#  wiederfinden_heck_bestaetigt (noch nicht gebaut; Kern:
+#  WIEDERFINDEN_ZUSAETZE). Gebaut ist der Zusatz
+#  wiederfinden_bewegung_scharf (true/false, Vorgabe false, an den Kern
+#  durchgereicht): nur mit wiederfinden pruefen oder suchen; mit true
+#  entzieht Bewegung ohne Fahrbefehl die Standortfreigabe (Wirkung: Kopf des
+#  Kerns). pruefen mit antrieb:=true bricht
 #  ebenso ab: Entscheidung des Integrators 3.8 (KONZEPT 10.16), pruefen geht
 #  nur zusammen mit suchen mit Antrieb an den Roboter; mit Antrieb gilt
 #  dafuer wiederfinden:=suchen, das pruefen einschliesst (Kern:
@@ -71,6 +75,7 @@
 #      bash tools/kartierung/start_raumfahrt.sh --steht-still [--antrieb]
 #                                               [--fassung ID]
 #                                               [--wiederfinden STUFE]
+#                                               [--bewegung-scharf]
 #  Das Skript prueft vorher (tools/kartierung/raumfahrt_pruefen.py
 #  --vor-start), waehlt die Fassung wie start_karte_ansehen.sh und startet
 #  diese Datei ueber ihren Pfad, ohne Neubau. Der Kreisel misst nach dem
@@ -86,7 +91,7 @@
 #  Pruefungen, die Kern und Basis beim Einbinden selbst ausfuehren, und dazu:
 #    - Nur die eigenen Argumente (ARGUMENTE: karte, antrieb,
 #      stillstand_bestaetigt, hwt601_accel_ms, app_dienste, rosbridge,
-#      wiederfinden).
+#      wiederfinden, wiederfinden_bewegung_scharf).
 #      ros2 launch setzt jedes NAME:=WERT der Kommandozeile als
 #      Launch-Konfiguration, bevor diese Datei laeuft (auch --launch-prefix
 #      als launch-prefix), und Launch-Konfigurationen gelten global: in
@@ -114,9 +119,10 @@
 #      nicht.
 #    - Mit Antrieb keine Stufe aus WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns
 #      (wiederfinden:=pruefen; mit Antrieb wiederfinden:=suchen).
-#    - Kein Zusatz aus WIEDERFINDEN_ZUSAETZE des Kerns (noch nicht gebaut);
-#      geprueft vor der Erlaubnisliste, damit der Grund „noch nicht gebaut“
-#      heisst.
+#    - Kein noch nicht gebauter Zusatz aus WIEDERFINDEN_ZUSAETZE des Kerns
+#      (wiederfinden_heck_bestaetigt); geprueft vor der Erlaubnisliste, damit
+#      der Grund „noch nicht gebaut“ heisst. wiederfinden_bewegung_scharf
+#      prueft der Kern (true/false, true nur mit pruefen oder suchen).
 # =====================================================================
 import importlib.util
 import os
@@ -145,7 +151,7 @@ APP_PORT = '9090'
 # von der Kommandozeile bricht ab: Es gaelte still in allen eingebundenen
 # Startdateien (Laser, Kreisel, Kern, App-Dienste).
 ARGUMENTE = ('karte', 'antrieb', 'stillstand_bestaetigt', 'hwt601_accel_ms', 'app_dienste',
-             'rosbridge', 'wiederfinden')
+             'rosbridge', 'wiederfinden', 'wiederfinden_bewegung_scharf')
 # Paket Wiederfinden, Entscheidung des Integrators 3.8 (KONZEPT 10.16): Die
 # Stufen in WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns (nur pruefen) startet die
 # Raumfahrt nur ohne Antrieb; mit Antrieb gilt dafuer suchen. Grund je Stufe
@@ -213,7 +219,7 @@ def _pruefen(context):
         raise RuntimeError('zusatz_parameter nur für die Simulation des Kerns; '
                            'nichts gestartet.')
     kern = _modul_aus(KERN, 'raumfahrt_kern_pruefung')
-    # Paket Wiederfinden: Zusaetze noch nicht gebaut (derselbe Grund wie im
+    # Paket Wiederfinden: noch nicht gebaute Zusaetze (derselbe Grund wie im
     # Kern, vor der Erlaubnisliste; sie stehen nicht in ARGUMENTE)
     kern._zusaetze_pruefen(context)
     fremd = sorted(name for name in konfiguration if name not in ARGUMENTE)
@@ -229,7 +235,9 @@ def _pruefen(context):
     # Zusaetze), zusatz_parameter, themen_begrenzen, Dateien, Stand von
     # mission_manager und Fahrtor (ab wiederfinden:=beobachten auch des
     # Lokalisierers, ab pruefen auch von Waechter und mission_manager, ab
-    # suchen auch des Wiederfinden-Ablaufs).
+    # suchen auch des Wiederfinden-Ablaufs, mit
+    # wiederfinden_bewegung_scharf:=true auch von Waechter,
+    # Lokalisierungsvertrag und Missionsregeln).
     # Basis: antrieb, stillstand_bestaetigt, hwt601_accel_ms,
     # encoder_start_verzoegerung_s, Dateien.
     kern._pruefen(context)
@@ -291,7 +299,13 @@ def generate_launch_description():
                         '(Lageprüfung ist Freigabebedingung des Wächters; nur ohne Antrieb) oder '
                         'suchen (dazu neue Suche im Stand nach einem Verlust; mit Antrieb statt '
                         'pruefen); umsehen ist noch nicht gebaut.'),
-        # Genau diese sieben Argumente (ARGUMENTE); jedes andere von der
+        DeclareLaunchArgument(
+            'wiederfinden_bewegung_scharf', default_value='false',
+            description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
+                        'wiederfinden pruefen oder suchen: Bewegung ohne Fahrbefehl entzieht '
+                        'die Standortfreigabe des Wächters; gerades Schieben ohne Drehung '
+                        'bemerkt er nicht.'),
+        # Genau diese acht Argumente (ARGUMENTE); jedes andere von der
         # Kommandozeile, auch zusatz_parameter und
         # encoder_start_verzoegerung_s, bricht die Vorpruefung ab (Kopf).
         OpaqueFunction(function=_pruefen),
@@ -320,8 +334,10 @@ def generate_launch_description():
                 'antrieb': antrieb,
                 'app_dienste': LaunchConfiguration('app_dienste'),
                 'rosbridge': LaunchConfiguration('rosbridge'),
-                # Paket Wiederfinden; der Kern prueft Stufe und Stand selbst
+                # Paket Wiederfinden; der Kern prueft Stufe, Zusatz und Stand selbst
                 'wiederfinden': LaunchConfiguration('wiederfinden'),
+                'wiederfinden_bewegung_scharf': LaunchConfiguration(
+                    'wiederfinden_bewegung_scharf'),
                 # Fest leer: Parameterdateien nur in der Simulation des Kerns
                 'zusatz_parameter': '',
             }.items()),

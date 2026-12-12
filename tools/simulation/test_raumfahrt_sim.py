@@ -1944,10 +1944,13 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
     for name in ('karte', 'antrieb', 'app_dienste', 'rosbridge', 'zusatz_parameter'):
         assert rs.kern_deklariert(name), name
     # Die Schalter der Pakete bringen die Pakete mit: wiederfinden deklariert der Kern
-    # seit dem Paket Wiederfinden (Startargument mit Stufe beobachten), die übrigen noch nicht
-    assert rs.kern_deklariert('wiederfinden')
+    # seit dem Paket Wiederfinden (Startargument mit Stufe beobachten), den Zusatz
+    # wiederfinden_bewegung_scharf seit Wiederfinden Commit 22, die übrigen noch nicht
+    gebaut = ('wiederfinden', 'wiederfinden_bewegung_scharf')
+    for name in gebaut:
+        assert rs.kern_deklariert(name), name
     for name in rs.PRODUKT_SCHALTER:
-        if name != 'wiederfinden':
+        if name not in gebaut:
             assert not rs.kern_deklariert(name), name
     datei = tmp_path / 'kern.launch.py'
     datei.write_text(

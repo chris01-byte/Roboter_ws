@@ -28,9 +28,16 @@ Antrieb) und suchen (am Roboter auch mit Antrieb).
   dazu den Stand von Wächter und Wiederfinden-Ablauf. Mit Antrieb ist von
   pruefen und suchen nur suchen startbar (suchen schließt pruefen ein).
 - Jede andere Stufe bricht ab, bevor etwas startet (auch der Laser):
-  umsehen als „noch nicht gebaut“, alles andere als unbekannte Stufe. Die
-  Zusätze wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt
-  sind noch nicht gebaut: jede Angabe bricht ab, auch false.
+  umsehen als „noch nicht gebaut“, alles andere als unbekannte Stufe. Der
+  Zusatz wiederfinden_heck_bestaetigt ist noch nicht gebaut: jede Angabe
+  bricht ab, auch false.
+- Zusatz ``wiederfinden_bewegung_scharf`` (true/false, Vorgabe false), nur
+  mit pruefen oder suchen: Ohne Argument und mit false derselbe Lauf wie
+  heute; mit true bekommt nur der Wächter genau einen Schlüssel mehr
+  (``unbidden_motion_loss``, echter Wahrheitswert) und der Start eine
+  Meldung mehr. Der Start prüft dann auch den Stand von Wächter,
+  Lokalisierungsvertrag und Missionsregeln (STAND_ZUSAETZE). Mit anderen
+  Stufen oder einem anderen Wert bricht er ab, bevor etwas startet.
 
 Ausgewertet wie test_raumfahrt_launch_contract.py (dessen Auswertung wird
 benutzt), ohne einen Prozess zu starten.
@@ -55,6 +62,8 @@ STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
 GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen')
 NICHT_GEBAUT = ('umsehen',)
 ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
+SCHARF = 'wiederfinden_bewegung_scharf'
+ZUSAETZE_NICHT_GEBAUT = ('wiederfinden_heck_bestaetigt',)
 LOKALISIERER = 'global_scan_localizer'
 WAECHTER = 'localization_guard'
 MISSION = 'mission_manager'
@@ -108,7 +117,7 @@ def _quelle(name, ordner=NAVIGATION):
 
 
 def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter=ECHT,
-           missionsdienst=ECHT, ablauf=ECHT):
+           missionsdienst=ECHT, ablauf=ECHT, vertrag=ECHT, missionsregeln=ECHT):
     """Gespielte robot_navigation und mission_manager vor allen anderen auf sys.path.
 
     In robot_navigation das Fahrtor dieses Stands (STAND_K6B) und
@@ -116,8 +125,10 @@ def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter
     (relocalization_policy), in mission_manager der Knoten: ECHT =
     Quelltext dieses Stands, None = Modul fehlt, sonst der Text.
     Unabhängig davon, welcher Stand in der geladenen Umgebung installiert
-    ist. -> Pfade (Lokalisierer, Lageprüfung, Wächter, mission_manager,
-    Wiederfinden-Ablauf).
+    ist. Dazu Lokalisierungsvertrag und Missionsregeln (execution_policy)
+    für den Zusatz bewegung_scharf. -> Pfade (Lokalisierer, Lageprüfung,
+    Wächter, mission_manager, Wiederfinden-Ablauf, Lokalisierungsvertrag,
+    Missionsregeln).
     """
     tor = _stand_vorgeben(tmp_path, monkeypatch, *ALT_TOR, _quelle('cmd_vel_mission_gate.py'))
     pfade = []
@@ -137,6 +148,14 @@ def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter
         pfad.write_text(_quelle('relocalization_policy.py') if ablauf is ECHT else ablauf,
                         encoding='utf-8')
     pfade.append(pfad)
+    # Zusatz bewegung_scharf (STAND_ZUSAETZE): Lokalisierungsvertrag und Missionsregeln
+    for ordner, name, text, quelle in (
+            (tor.parent, 'localization_contract.py', vertrag, NAVIGATION),
+            (pfade[3].parent, 'execution_policy.py', missionsregeln, MISSIONSDIENST)):
+        pfad = ordner / name
+        if text is not None:
+            pfad.write_text(_quelle(name, quelle) if text is ECHT else text, encoding='utf-8')
+        pfade.append(pfad)
     return tuple(pfade)
 
 
@@ -156,11 +175,15 @@ def test_stufen_vorgabe_und_argumente():
     # suchen ist mit Antrieb startbar: es schließt pruefen ein (Entscheidung 3.8)
     assert 'suchen' not in kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB
     assert GEBAUT.index('suchen') > GEBAUT.index('pruefen')
-    # Zusätze: noch nicht gebaut, nicht deklariert, nicht in den Argumenten der Raumfahrt
+    # Zusätze: bewegung_scharf gebaut (deklariert, in den Argumenten der Raumfahrt),
+    # heck_bestaetigt noch nicht gebaut (nicht deklariert, nicht in den Argumenten)
     assert kern.WIEDERFINDEN_ZUSAETZE == ZUSAETZE
+    assert kern.WIEDERFINDEN_ZUSAETZE_GEBAUT == {
+        SCHARF: (('pruefen', 'suchen'), WAECHTER, 'unbidden_motion_loss')}
+    assert kern.WIEDERFINDEN_ZUSATZ_VORGABE == 'false'
     raumfahrt = _modul(RAUMFAHRT)
     assert 'wiederfinden' in raumfahrt.ARGUMENTE
-    assert not set(ZUSAETZE) & set(raumfahrt.ARGUMENTE)
+    assert set(ZUSAETZE) & set(raumfahrt.ARGUMENTE) == {SCHARF}
     # je Stufe ohne Antrieb ein eigener, wörtlicher Grund (grep im Auftrag)
     assert set(raumfahrt.NUR_OHNE_ANTRIEB_GRUND) == set(kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB)
     assert raumfahrt.NUR_OHNE_ANTRIEB_GRUND['pruefen'].startswith(OHNE_ANTRIEB_GRUND)
@@ -183,10 +206,13 @@ def test_stufen_vorgabe_und_argumente():
                     for e in modul.generate_launch_description().entities
                     if isinstance(e, DeclareLaunchArgument)}
         assert vorgaben['wiederfinden'] == 'aus', modul
-        assert not set(ZUSAETZE) & set(vorgaben), modul           # noch nicht gebaut
-    # Die Startdatei reicht ihr Argument an den Kern weiter
-    assert "'wiederfinden': LaunchConfiguration('wiederfinden')," in RAUMFAHRT.read_text(
-        encoding='utf-8')
+        assert vorgaben[SCHARF] == 'false', modul
+        assert not set(ZUSAETZE_NICHT_GEBAUT) & set(vorgaben), modul   # noch nicht gebaut
+    # Die Startdatei reicht ihre Argumente an den Kern weiter
+    text = RAUMFAHRT.read_text(encoding='utf-8')
+    assert "'wiederfinden': LaunchConfiguration('wiederfinden')," in text
+    assert ("'wiederfinden_bewegung_scharf': LaunchConfiguration(\n"
+            "                    'wiederfinden_bewegung_scharf'),") in text
 
 
 def test_kern_behaelt_den_alten_zweig_des_lokalisierers():
@@ -593,12 +619,12 @@ def test_fehlender_ablauf_bricht_erst_mit_suchen_ab(karte, monkeypatch, tmp_path
 
 # --- Zusätze: noch nicht gebaut -----------------------------------------------------------
 @braucht_pakete
-@pytest.mark.parametrize('name', ZUSAETZE)
+@pytest.mark.parametrize('name', ZUSAETZE_NICHT_GEBAUT)
 def test_zusaetze_noch_nicht_gebaut(karte, monkeypatch, tmp_path, name):
-    """wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt sind nicht gebaut: jede
-    Angabe (auch false oder leer) bricht vor dem Start ab, in jeder Stufe, mit und ohne
-    Antrieb, in raumfahrt.launch.py mit demselben Grund wie im Kern (nicht als fremdes
-    Argument). Nichts startet, auch der Laser nicht."""
+    """wiederfinden_heck_bestaetigt ist nicht gebaut: jede Angabe (auch false oder leer)
+    bricht vor dem Start ab, in jeder Stufe, mit und ohne Antrieb, in raumfahrt.launch.py
+    mit demselben Grund wie im Kern (nicht als fremdes Argument). Nichts startet, auch der
+    Laser nicht."""
     _stand(tmp_path, monkeypatch)
     meldung = (f'{name}:= ist noch nicht gebaut (Zusatz des Pakets Wiederfinden; startbar ist '
                'nur wiederfinden:=STUFE); nichts gestartet.')
@@ -772,13 +798,229 @@ def test_koepfe_erklaeren_den_schalter():
                  'WIEDERFINDEN_ZUSAETZE', 'wiederfinden_bewegung_scharf',
                  'wiederfinden_heck_bestaetigt', 'nur suchen startbar', 'Simulation'):
         assert satz in kern, satz
+    for satz in ('wiederfinden_bewegung_scharf (true/false, Vorgabe false)',
+                 'unbidden_motion_loss', 'WIEDERFINDEN_ZUSAETZE_GEBAUT', 'STAND_ZUSAETZE',
+                 'Gerades Schieben ohne Drehung', 'pruefen oder suchen'):
+        assert ' '.join(satz.split()) in ' '.join(kern.split()), satz
     raumfahrt = RAUMFAHRT.read_text(encoding='utf-8').split('import importlib.util')[0]
     for satz in ('wiederfinden (Vorgabe aus)', '[--wiederfinden STUFE]', 'noch nicht gebaut',
-                 'rosbridge,\n#      wiederfinden).', 'NUR OHNE Antrieb',
+                 'rosbridge,\n#      wiederfinden, wiederfinden_bewegung_scharf).',
+                 'NUR OHNE Antrieb',
                  'Entscheidung des Integrators 3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB',
-                 'WIEDERFINDEN_ZUSAETZE', 'wiederfinden:=suchen'):
+                 'WIEDERFINDEN_ZUSAETZE', 'wiederfinden:=suchen', '[--bewegung-scharf]',
+                 'wiederfinden_bewegung_scharf'):
         assert satz in raumfahrt, satz
     # Kein Kopf behauptet noch, suchen sei nicht gebaut
     for kopf in (kern, raumfahrt):
         assert 'suchen ist noch nicht gebaut' not in kopf
         assert 'suchen nicht gebaut ist' not in kopf
+
+
+# --- Zusatz wiederfinden_bewegung_scharf -----------------------------------------------------
+MELDUNG_SCHARF = ('Wiederfinden: Zusatz bewegung_scharf – Bewegung ohne Fahrbefehl (Drehung laut '
+                  'Kreisel oder Weg laut Radsensoren, während das Fahrtor null ausgibt) entzieht '
+                  'die Standortfreigabe des Wächters sofort; gerades Schieben ohne Drehung '
+                  'bemerkt er nicht.')
+WAECHTER_STUFE = {'pruefen': WAECHTER_PRUEFEN, 'suchen': WAECHTER_SUCHEN}
+
+
+def _starts_scharf(karte, stufe):
+    """(Name, Start, Argumente) je Startweg dieser Stufe: Roboterstart (pruefen nur ohne
+    Antrieb) und der Kern mit und ohne Antrieb."""
+    starts = [('raumfahrt-ohne', RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true',
+                                             'antrieb': 'false', 'wiederfinden': stufe})]
+    if stufe == 'suchen':
+        starts.append(('raumfahrt-mit', RAUMFAHRT, {'karte': karte,
+                                                    'stillstand_bestaetigt': 'true',
+                                                    'antrieb': 'true', 'wiederfinden': stufe}))
+    for antrieb in ('false', 'true'):
+        starts.append((f'kern-{antrieb}', KERN, {'karte': karte, 'antrieb': antrieb,
+                                                 'wiederfinden': stufe}))
+    return starts
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe', ['aus', 'beobachten', 'pruefen', 'suchen'])
+def test_scharf_ohne_argument_und_false_wie_heute(karte, monkeypatch, tmp_path, stufe):
+    """Ohne Argument und mit false: derselbe Lauf (Knoten, Parameter, Umbenennungen,
+    Zeitstaffel, Meldungen); der Wächter behält das Wörterbuch der Stufe."""
+    _stand(tmp_path, monkeypatch)
+    starts = _starts_scharf(karte, 'suchen' if stufe == 'suchen' else 'pruefen')
+    for name, start, argumente in starts:
+        argumente = dict(argumente, wiederfinden=stufe)
+        ohne = _auswerten(start, **argumente)
+        mit = _auswerten(start, **argumente, **{SCHARF: 'false'})
+        assert mit.knoten == ohne.knoten, name
+        assert mit.meldungen == ohne.meldungen, name
+        assert MELDUNG_SCHARF not in ohne.meldungen
+        if stufe in WAECHTER_STUFE:
+            assert ohne.eins(WAECHTER).parameter == [WAECHTER_STUFE[stufe]], name
+        else:
+            assert ohne.eins(WAECHTER).parameter == [WAECHTER_HEUTE], name
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe', ['pruefen', 'suchen'])
+def test_scharf_true_genau_ein_schluessel_mehr_am_waechter(karte, monkeypatch, tmp_path, stufe):
+    """Mit true: nur der Wächter ändert sich, um genau den Schlüssel unbidden_motion_loss
+    (echter Wahrheitswert true); kein Knoten mehr oder weniger, gleiche Zeitstaffel, eine
+    Meldung mehr. Das Fahrtor bleibt gleich (Schutzbereich, nicht geändert)."""
+    _stand(tmp_path, monkeypatch)
+    for name, start, argumente in _starts_scharf(karte, stufe):
+        ohne = _auswerten(start, **argumente)
+        mit = _auswerten(start, **argumente, **{SCHARF: 'true'})
+        assert mit.satz() == ohne.satz() and len(mit.knoten) == len(ohne.knoten), name
+        for k in mit.knoten:
+            vorher = ohne.eins(k.name)
+            assert k.zeit == vorher.zeit, (name, k.name)
+            assert _ohne_parameter(k) == _ohne_parameter(vorher), (name, k.name)
+            if k.name != WAECHTER:
+                assert k == vorher, (name, k.name)
+                continue
+            assert vorher.parameter == [WAECHTER_STUFE[stufe]]
+            assert k.parameter == [dict(WAECHTER_STUFE[stufe], unbidden_motion_loss=True)]
+            assert set(k.werte) - set(vorher.werte) == {'unbidden_motion_loss'}
+            wert = k.werte['unbidden_motion_loss']
+            assert wert is True and type(wert) is bool
+        assert mit.eins('cmd_vel_mission_gate') == ohne.eins('cmd_vel_mission_gate')
+        neu = [m for m in mit.meldungen if m not in ohne.meldungen]
+        assert neu == [MELDUNG_SCHARF], name
+        assert [m for m in mit.meldungen if m != MELDUNG_SCHARF] == ohne.meldungen
+    kern = _modul(KERN)
+    assert kern.WIEDERFINDEN_ZUSATZ_MELDUNGEN == {SCHARF: MELDUNG_SCHARF}
+    assert not [z for z in ZAEHLZEILEN if z in MELDUNG_SCHARF]
+
+
+@braucht_pakete
+def test_scharf_zusatzparameter_zuletzt(karte, monkeypatch, tmp_path, zusatz):
+    """Simulation des Kerns: die Parameterdatei auch am Wächter mit dem Zusatz zuletzt."""
+    _stand(tmp_path, monkeypatch)
+    for stufe in ('pruefen', 'suchen'):
+        lauf = _auswerten(KERN, karte=karte, wiederfinden=stufe, zusatz_parameter=zusatz,
+                          **{SCHARF: 'true'})
+        assert lauf.eins(WAECHTER).parameter == [
+            dict(WAECHTER_STUFE[stufe], unbidden_motion_loss=True), zusatz]
+        for name in KERN_NAMEN:
+            assert lauf.eins(name).parameter[-1] == zusatz, name
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe, meldung', [
+    ('aus', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen oder suchen '
+            '(es läuft wiederfinden:=aus); nichts gestartet.'),
+    ('beobachten', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen oder suchen '
+                   '(es läuft wiederfinden:=beobachten); nichts gestartet.'),
+    ('umsehen', 'wiederfinden:=umsehen ist noch nicht gebaut'),
+])
+def test_scharf_nur_mit_pruefen_oder_suchen(karte, monkeypatch, tmp_path, stufe, meldung):
+    """true mit einer anderen Stufe bricht ab, bevor etwas startet (auch der Laser);
+    mit false startet dieselbe Stufe (außer umsehen, das noch nicht gebaut ist)."""
+    _stand(tmp_path, monkeypatch)
+    for datei, argumente in ((RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'}),
+                             (KERN, {'karte': karte})):
+        for antrieb in ('false', 'true'):
+            lauf = Lauf()
+            with pytest.raises(RuntimeError, match=re.escape(meldung)):
+                _auswerten(datei, lauf, antrieb=antrieb, wiederfinden=stufe,
+                           **{SCHARF: 'true'}, **argumente)
+            assert lauf.knoten == [], (datei.name, antrieb)
+            if datei == RAUMFAHRT:
+                assert lauf.meldungen == []
+            if stufe != 'umsehen':
+                assert KERN_NAMEN <= _auswerten(datei, antrieb=antrieb, wiederfinden=stufe,
+                                                **{SCHARF: 'false'}, **argumente).namen()
+    if stufe == 'aus':
+        # Die Prüfung ganz oben allein (vor Basis und Kern) findet es selbst
+        kontext = LaunchContext()
+        kontext.launch_configurations.update({'karte': karte, 'stillstand_bestaetigt': 'true',
+                                              SCHARF: 'true'})
+        modul = _modul(RAUMFAHRT)
+        for eintrag in modul.generate_launch_description().entities:
+            if isinstance(eintrag, DeclareLaunchArgument):
+                eintrag.execute(kontext)
+        with pytest.raises(RuntimeError, match=re.escape(meldung)):
+            modul._pruefen(kontext)
+
+
+@braucht_pakete
+def test_scharf_pruefen_mit_antrieb_bleibt_verboten(karte, monkeypatch, tmp_path):
+    """Die Regel „pruefen nur ohne Antrieb“ (Entscheidung 3.8) gilt auch mit dem Zusatz;
+    suchen mit Antrieb und dem Zusatz startet."""
+    _stand(tmp_path, monkeypatch)
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match=re.escape(OHNE_ANTRIEB_GRUND)):
+        _raumfahrt(karte, lauf, antrieb='true', wiederfinden='pruefen', **{SCHARF: 'true'})
+    assert lauf.knoten == [] and lauf.meldungen == []
+    mit = _raumfahrt(karte, antrieb='true', wiederfinden='suchen', **{SCHARF: 'true'})
+    assert mit.eins(WAECHTER).werte['unbidden_motion_loss'] is True
+    assert mit.eins('cmd_vel_mission_gate').werte['hwt601_active_drive'] is True
+
+
+@braucht_pakete
+@pytest.mark.parametrize('wert', ['True', 'TRUE', '1', 'ja', '', ' true', 'false '])
+def test_scharf_nur_true_oder_false(karte, monkeypatch, tmp_path, wert):
+    _stand(tmp_path, monkeypatch)
+    meldung = f'{SCHARF}:= muss true oder false sein, nicht „{wert}“; nichts gestartet.'
+    for datei, argumente in ((RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'}),
+                             (KERN, {'karte': karte})):
+        lauf = Lauf()
+        with pytest.raises(RuntimeError, match=re.escape(meldung)):
+            _auswerten(datei, lauf, wiederfinden='suchen', **{SCHARF: wert}, **argumente)
+        assert lauf.knoten == [], datei.name
+
+
+@braucht_pakete
+@pytest.mark.parametrize('teil, text, paket, datei, fehlt', [
+    ('waechter', WAECHTER_PRUEFEN_STAND + "self.declare_parameter('auto_relocalization', False)\n"
+     "'/local_costmap/clear_entirely_local_costmap'\n", 'robot_navigation',
+     'localization_guard.py', 'unbidden_motion_loss'),
+    ('vertrag', '# Lokalisierungsvertrag vor Commit 21\n', 'robot_navigation',
+     'localization_contract.py', 'POSE_CHECK_EXTERNAL_LOSS_KINDS'),
+    ('missionsregeln', '# Missionsregeln vor Commit 21\n', 'mission_manager',
+     'execution_policy.py', 'LOSS_END_UNBIDDEN'),
+], ids=['waechter-vor-21', 'vertrag-vor-21', 'missionsregeln-vor-21'])
+def test_scharf_alter_stand_bricht_nur_mit_true_ab(karte, monkeypatch, tmp_path, teil, text,
+                                                  paket, datei, fehlt):
+    """rclpy übergeht unbekannte Parameter still: Ein Wächter vor Commit 21 liefe mit dem
+    Zusatz, ohne dass Bewegung ohne Befehl die Freigabe entzieht. Mit true bricht der Start
+    ab; ohne den Zusatz startet derselbe Stand."""
+    pfade = dict(zip(('global_scan_localizer.py', 'pose_check.py', 'localization_guard.py',
+                      'mission_manager_node.py', 'relocalization_policy.py',
+                      'localization_contract.py', 'execution_policy.py'),
+                     _stand(tmp_path, monkeypatch, **{teil: text})))
+    meldung = f'{paket} ist zu alt für {SCHARF}:=true: zuerst neu bauen; nichts gestartet'
+    for start, argumente in ((KERN, {'karte': karte}),
+                             (RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'})):
+        lauf = Lauf()
+        with pytest.raises(RuntimeError, match=re.escape(meldung)) as fehler:
+            _auswerten(start, lauf, wiederfinden='suchen', **{SCHARF: 'true'}, **argumente)
+        assert lauf.knoten == [], start.name
+        assert str(pfade[datei]) in str(fehler.value)
+        assert f'kennt {fehlt} nicht' in str(fehler.value)
+        for mehr in ({}, {SCHARF: 'false'}):
+            assert KERN_NAMEN <= _auswerten(start, wiederfinden='suchen', **mehr,
+                                            **argumente).namen()
+
+
+def test_stand_zusaetze_nennt_die_namen_der_knoten():
+    kern = _modul(KERN)
+    assert kern.STAND_ZUSAETZE == {SCHARF: (
+        ('robot_navigation', 'robot_navigation.localization_guard', ('unbidden_motion_loss',)),
+        ('robot_navigation', 'robot_navigation.localization_contract',
+         ('POSE_CHECK_EXTERNAL_LOSS_KINDS',)),
+        ('mission_manager', 'mission_manager.execution_policy', ('LOSS_END_UNBIDDEN',)),
+    )}
+    assert set(kern.STAND_ZUSAETZE) == set(kern.WIEDERFINDEN_ZUSAETZE_GEBAUT)
+    for _name, eintraege in kern.STAND_ZUSAETZE.items():
+        for paket, modul, namen in eintraege:
+            quelle = (SRC / paket / Path(*modul.split('.'))).with_suffix('.py')
+            text = quelle.read_text(encoding='utf-8')
+            for name in namen:
+                assert re.search(rf'\b{name}\b', text), (modul, name)
+    # Der Parameter ist ein Schalter des Wächters mit Vorgabe false und verlangt den Schatten
+    waechter = _quelle('localization_guard.py')
+    for _zusatz, (stufen, knoten, parameter) in kern.WIEDERFINDEN_ZUSAETZE_GEBAUT.items():
+        assert knoten == WAECHTER and set(stufen) <= set(GEBAUT) - {'aus', 'beobachten'}
+        assert f"self.declare_parameter('{parameter}', False)" in waechter
+    assert "'unbidden_motion_loss verlangt continuous_pose_check und '" in waechter
+    assert WAECHTER_PRUEFEN['unbidden_motion_watch'] is True
