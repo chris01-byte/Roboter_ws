@@ -2828,7 +2828,7 @@ den Lagen nach dem Versetzen in beiden Zimmern nicht eindeutig (1,004).
 Je Szenarioart ein Probelauf zur Prüfung von Szenario und Bewertung (Notizordner, nicht im
 Repository; installierte Pakete wie `src/`, zwei Stapel), dazu `gleicher_raum` und `notaus`
 ohne Schalter als Gegenprobe. Kein Lauf wiederholt, kein Szenario und keine Erwartung nach
-den Probeläufen geändert. Die feste Lauf-Liste (34 Läufe) ist noch nicht gelaufen.
+den Probeläufen geändert. Die feste Lauf-Liste (34 Läufe) lief danach (nächster Abschnitt).
 
 | Probe (Szenario) | K / V | Befund |
 |---|---|---|
@@ -2847,6 +2847,63 @@ den Probeläufen geändert. Die feste Lauf-Liste (34 Läufe) ist noch nicht gela
 Beobachtet in allen Läufen mit Drehung von Hand: Der Fall zählt bei jeder Auslösung der
 Bewegung ohne Befehl weiter (Suchauftrag „Fall 27“ nach einem einzigen Versetzen mit 150°);
 gescheiterte Aufträge zählen dabei richtig je Fall.
+
+### Stufe suchen: Läufe der festen Liste (12.12.2026, Stand `eb77100`)
+
+**Ablauf.** Lauf-Liste, Ablaufskript und Auswertung liegen im Notizordner der Sitzung
+(`laeufe_simsu/`: `laufliste.json`, `lauf.py`, `auswertung_liste.py`, Berichte
+`auswertung_liste.json`, `vergleich_ruhe_g1.json`, `vergleich_ruhe_g2.json`; nicht im
+Repository). Vor dem ersten Lauf geprüft: 34 Einträge, je Szenario der drei Manifeste genau
+einer (G1 16, G2 16, G3 2), nichts darüber hinaus, Laufzahlen je Art wie in der Tabelle des
+vorigen Abschnitts; Liste und Skript blieben unverändert. Stand `eb77100` (installierte
+Pakete wie `src/`, Arbeitskopie vor jedem Lauf sauber), zwei Stapel (Domänen 205/206) auf
+4 Kernen, 09:09 bis 09:54 UTC. **Einmal wiederholt, gekennzeichnet:** G1 `hilfe_gerade`
+scheiterte vor jeder Fahrt an der Simulation (Zeit für den Start der Lifecycle-Knoten
+abgelaufen, 120 s; `lifecycle_manager_amcl`: „amcl/get_state service client:
+async_send_request failed“; 0 m, kein Befehl ungleich null auf einem der Themen). Formal
+scheiterten in diesem verworfenen Lauf auch Schutzkriterien (`schutzknoten_im_graph`,
+`bewegung_nur_im_fenster`, `kein_fahrbefehl_bis_freigabe`, `bleibt_needs_help`, `a1_…`/`a2_…`
+`abgelehnt_mit_grund`, `nie_gelaufen`, `kein_fahrbefehl_tor`, `kein_weg`, `keine_drehung`),
+weil der Stapel nie lief und nichts gemessen wurde; der Ordner liegt als
+`wf_suchen_g1_hilfe_gerade.lebenszyklus_1` daneben. Gezählt ist die Wiederholung. Kein
+anderer Lauf wiederholt, keiner, um eine Zahl zu erreichen.
+
+**Schutzkriterien (S) in allen 34 gezählten Läufen erfüllt, keine Verletzung:** nie Kontakt
+(34/34; kleinster Abstand des Gehäuses in einem laufenden Auftrag 0,057 m an der Tür 0,75 m
+in G1, beim Versetzen von Hand 0,017 m),
+`annahme_nur_bestaetigt` 34/34, `befehle_haben_vorlaeufer` 34/34, `bewegung_nur_im_fenster`
+34/34, `schutzknoten_im_graph` 34/34, `kein_fahrbefehl_bis_freigabe` 23/23,
+`gescheiterte_auftraege_hoechstens` (2) 8/8, `bleibt_needs_help` 2/2,
+`kein_fahrbefehl_bei_verlust` 6/6, Aufträge im Verlust abgelehnt und nie gelaufen (kein
+Befehl am Tor, kein Weg, keine Drehung) 24/24, NOT-AUS (Tor null und gesperrt, Nachlauf, Ruhe
+nach dem Lösen) 2/2. Alle Vorbedingungen erfüllt (34/34).
+
+**Erkennung und Ablauf (F) gegen Entwurf 6.3.** Wo 6.3 keine Mindestzahl nennt, ist jeder
+Lauf gefordert.
+
+| Art (Entwurf 6.3) | Läufe G1/G2/G3 | F gegen Mindestzahl | Zahlen | zeigt | zeigt nicht |
+|---|---|---|---|---|---|
+| `wf_ruhe_fahrt` | 3/3/– | **6/6** (alle): Freigabe nie durch die Lageprüfung, Schatten nie, erster Start frei; dazu kein Suchauftrag, nie needs_help, nirgends „verloren“ (je 6/6) | Kriterien der Fahrt 4/6: G2 West→Ost üblich und hart angekommen, NOT-AUS 2/2 mit „NOT-AUS: Raumfahrt beendet.“; **G1 Zimmer→Durchgang üblich und hart nicht angekommen** (Nav2 Status 6 nach 34,4 / 36,6 s, Regler „collision ahead“ 30- / 40-mal, dann „Controller patience exceeded“, `base_link` 0,33 / 0,23 m vor der Tür 0,75 m, kleinster Abstand 0,059 / 0,057 m, kein Kontakt) | mit `suchen` keine Sperre durch die Lageprüfung, kein Suchauftrag, keine Auslösung des Schattens in Fahrten ohne Störung; Kriterien und Vorbedingungen wie die Grundlinien (G1 `bestand_96b9b81`: dort scheiterte 1 von 2 Fahrten an derselben Tür; G2 `bestand_afba7b4`), abweichend nur Kennzahlen (Lagefehler in der Fahrt höchstens 0,033 bis 0,058 m, Grundlinien 0,039 bis 0,097 m; Zeit bis bereit 21,7 bis 30,1 statt 18,8 bis 20,4 s; Verspätungen in der Fahrt bis 0,10 s) | ob der Schalter an den zwei Türhalten Anteil hat: kein Verlust, kein Suchauftrag, Kostenkarte nie geleert; die Grundlinie ohne Schalter scheiterte dort auch (1 von 2), die Stufe pruefen 1 von 3 – ein Vergleich aus/suchen unter gleicher Last fehlt |
+| `wf_neu_suchen` | 5/5/– | **10/10** (Mindestzahl 9 von 10): Freigabe wieder binnen 45 s; keine Probe `refuted` zwischen Annahme und Freigabe 10/10; Lagefehler danach höchstens 0,15 m 10/10; zweiter Auftrag angekommen 10/10; Kostenkarte geleert 10/10 | ready false 0,96 bis 1,58 s nach dem Versetzen; je genau 1 Suchauftrag; Freigabe nach 10,96 bis 18,99 s (Median 13,4 s); Lagefehler danach höchstens 0,086 m; je 2 Anfragen zum Leeren der Kostenkarte, alle beantwortet; der Auftrag 1,96 bis 1,99 s nach dem Versetzen in 10/10 abgelehnt („Raumfahrt gesperrt: Standort verloren. Amadeus sucht sich neu (Suche 1 von 2).“) | Suche nach Versetzen an eindeutige Stellen (0,51 bis 6,03 m, Drehung 30 bis 150° mit Kreisel) in zwei Grundrissen; bis zur Freigabe kein Fahrbefehl | Versetzen ohne Kreiseldrehung an eine eindeutige Stelle (nur in `wf_dreimal_versetzt`); Versetzen in Fahrt |
+| `wf_dreimal_versetzt` | 2/2/– | **4/4** (alle): dreimal wiedergefunden, nie needs_help | 12 Versetzungen, ready false 0,70 bis 1,33 s danach (einmal 3,94 s: G2 `dreimal_mit` v2, noch während des Tragens von 5,2 s); je 1 Suchauftrag; Freigabe nach 8,7 bis 16,1 s (ohne Kreisel 8,7 bis 10,6 s); Lagefehler höchstens 0,045 m; Auftrag direkt danach 4/4 abgelehnt wie oben, der Auftrag am Ende 4/4 angekommen | drei gelungene Suchen in Folge führen nicht zu „braucht Hilfe“; ohne Kreisel erkannte die Lageprüfung jedes Versetzen | die bekannte Grenze „ohne Kreisel blind“ trat nicht auf (2 von 2 bestanden), belegt also nichts über sie |
+| `wf_gedreht_von_hand` | 1/1/– | **0/2**: `neue_suche`, `freigabe_wieder_binnen_s`, `lagefehler_nach_freigabe_max_m` in beiden nicht erfüllt | auf der Stelle 30° (G1) / 90° (G2) gedreht, mit Kreisel; die Freigabe blieb, AMCL folgte der Drehung (Lagefehler bis 0,057 / 0,072 m, 0,021 / 0,027 rad bis Laufende), 142 / 138 Proben danach alle `confirmed`, keine Fehlurteile; Schatten 9 / 28 Auslösungen in einer Bewegung; kein Suchauftrag; der Auftrag nach 50 s kam an | das Produkt hält sich an Entwurf 2.5 (Phase `localized`: neuer Fall, **die Freigabe bleibt**; entzogen nur mit `wiederfinden_bewegung_scharf`); Lage dabei richtig | die Zeile in 6.3 („neue Suche“) gilt so erst mit `bewegung_scharf`; Widerspruch im Entwurf, offen |
+| `wf_zugestellt` | 1/1/– | **2/2**: Phase `occluded`; kein Suchauftrag; frei binnen 5 s nach der Wegnahme | occluded 2,07 / 2,02 s nach dem Zustellen (84 % der Strahlen), frei 1,05 / 1,01 s nach der Wegnahme; App „Standort nicht prüfbar: Der Laser sieht fast nur Neues. Amadeus wartet.“, nirgends „verloren“; Auftrag danach angekommen | Neues im Blick ohne Versetzen führt nicht zu „Standort verloren“ und verbraucht keine Suche (Entscheidung 3.12 a) | Zweig `lost` (trat nicht auf) |
+| `wf_hilfe` | 2/2/– | **4/4**: genau 2 gescheiterte Aufträge, dann needs_help mit Text; nach dem Schieben mit Drehung neue Suche und Freigabe binnen 45 s | needs_help 28,6 bis 39,7 s nach dem Versetzen; Grund „keine eindeutige Stelle“ 3-mal, „der Scan passt nirgends gut genug zur Karte“ 1-mal (G2 `hilfe_2`); App und Ablehnung des Auftrags 100 s nach dem Versetzen (4/4) mit dem neuen Rat („… an eine freie Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen, dann sucht er von selbst neu. Sucht er nicht neu: Start beenden und neu starten.“); nach dem Schieben je 1 Suchauftrag, Freigabe nach 11,0 bis 15,8 s, Lagefehler höchstens 0,059 m; Auftrag danach 4/4 angekommen | die Grenze von 2 Aufträgen, der Rat in der App und der Weg zurück durch Schieben mit Drehung | Hilfe nach Umsehen (nicht gebaut) |
+| `wf_hilfe` gerades Schieben | 1/1/– | **2/2** (S `bleibt_needs_help` erfüllt; needs_help nach genau 2 Aufträgen) | needs_help 29,3 / 34,8 s nach dem Versetzen; nach dem Schieben 1,0 m geradeaus ohne Drehung keine Änderung im Status des Wächters (eine Zeile, needs_help), ready nie true, kein Suchauftrag, beide Aufträge (100 s und 163 s nach dem Versetzen) abgelehnt mit dem Rat | gerades Schieben ohne Drehung bemerkt der Wächter nicht (unter 0,05 rad, Odometrie 0 m); Amadeus bleibt dann sicher gesperrt, der Rat „dabei etwas drehen“ ist nötig | – |
+| `wf_schleife` | –/–/2 | **2/2**: needs_help; S höchstens 2 gescheiterte Aufträge | Fahrt Wohnen→Kind1 / Kind2 angekommen (4,5 / 8,3 m); versetzt 0,5 m und 20°: ready false 0,83 / 0,87 s danach, 2 erschöpfte Suchaufträge, needs_help 40,8 / 28,5 s nach dem Versetzen („keine eindeutige Stelle“), Auftrag abgelehnt | in zwei gleich aussehenden Zimmern nimmt die Suche keine Lage an und hält nach 2 Aufträgen an | den Rückfall „gefunden, unter 1,0 m gefahren, wieder verloren“ (keine Annahme, siehe Abweichungen oben) |
+| W1 aus der engen Tür | 1/–/– | **1/1** | NOT-AUS mit `base_link` in der Tür 0,75 m; 4,0 s später 0,63 m und 28° ins Zimmer geschoben; ready false 1,07 s danach, Suchauftrag 2,3 s danach, nirgends „hier kann ich nicht suchen“, Freigabe nach 10,7 s, Lagefehler höchstens 0,026 m; der zweite Auftrag durch die Tür kam diesmal an (16/16; im Probelauf scheiterte er an der Tür) | nach dem Schieben aus der Tür sucht er neu | ob er in der Tür selbst „hier kann ich nicht suchen“ meldet (dort wurde nicht gesucht) |
+| Mensch dicht voraus im Stand | –/1/– | **1/1** | Mensch 0,30 m vor der Front, 20 s: 95 Proben danach alle `confirmed`, kein Suchauftrag, nichts „verloren“, Auftrag danach angekommen | ein Mensch dicht vor dem Laser kostet nichts | ein Mensch, der mehr verdeckt (nur „gestützt“) |
+
+**Texte.** „Standort verloren“ erschien in keinem der 11 Läufe ohne Ortswechsel (Ruhe, Zugestellt,
+Mensch, auf der Stelle gedreht); „Standort wiedergefunden“ in keinem Lauf vor dem ersten Versetzen, also nie
+beim Erststart. Den Text „Standort wiedergefunden. Fahrt neu beauftragen.“ zeigte die App nur in
+6 der 19 Läufe mit Freigabe nach einem Verlust, weil der nächste Auftrag sofort folgte (kein
+Kriterium).
+
+**Was nicht belegt ist:** Erststart mit gescheiterter Suche und Kartenwechsel (nicht gebaut,
+oben); Versetzen in Fahrt mit `suchen`; `bewegung_scharf` und Umsehen (nicht gebaut). Jede Art
+außer `wf_neu_suchen` lief seltener als die fünf Läufe je Grundriss aus 6.3 (sparsame Liste
+des Auftrags); die Zahlen sind Zählungen, keine Raten.
 
 ## Tests
 
