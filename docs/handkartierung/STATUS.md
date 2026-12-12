@@ -1,5 +1,57 @@
 # Handkartierung in der App – aktueller Status
 
+**12.12.2026: Wiederfinden bis „suchen“ gebaut und auf dem Arbeitszweig
+zusammengeführt; Schieben bei „braucht Hilfe“ erlaubt; kein Auftrag am
+Roboter.**
+- **Wiederfinden, Stufen prüfen und suchen** (`e3db755..c319bea`,
+  24 Commits; Simulation angepasst in `5d1b575`). Bei `pruefen` ist die
+  laufende Lageprüfung Bedingung der Freigabe im Wächter: Ist die Lage
+  zweimal widerlegt, hält Amadeus an. Bei `suchen` sucht er im Stand neu,
+  ohne Neustart. Je Fall höchstens zwei gescheiterte Suchaufträge, dann
+  „braucht Hilfe“. Nach einem Verlust wird die lokale Kostenkarte geleert.
+  Wo die Suche nicht möglich ist (enge Stelle), sagt er das, statt
+  Versuche zu verbrauchen. „Bewegung ohne Befehl“ läuft nur als Schatten
+  mit. Der Missionsdienst meldet Verlust, Suche und Hilfe im Klartext und
+  nimmt einen neuen Auftrag nur mit bestätigter Lage an. Der Start erlaubt
+  `pruefen` nur ohne Antrieb, mit Antrieb `suchen`; Umsehen und die Zusätze
+  lehnt er ab („noch nicht gebaut“). Fahrtor und Kollisionsmonitor sind
+  unverändert.
+- **Gegenprüfung:** 11 Befunde, 13 Nachbesserungen. Von Hand eingebaute
+  Fehler haben die Tests alle gefunden.
+- **Tests auf dem zusammengeführten Stand:**
+
+  | Paket | bestanden | Bemerkung |
+  |---|---|---|
+  | robot_navigation | 690 | |
+  | robot_bringup | 306 | |
+  | mission_manager | 197 | 1 bekannter Fehler der Umgebung |
+  | tools/kartierung | 685 | 23 übersprungen |
+  | tools/simulation | 523 | 7 bekannte Fehler der Umgebung |
+
+  Das Befehlsprofil ist sauber. In der Simulation bestanden drei Proben:
+  ohne Schalter im selben Raum, ohne Schalter mit NOT-AUS, mit
+  `beobachten`.
+- **Simulation „beobachten“** (`cc10a62..ec6527e`): Auf drei erfundenen
+  Grundrissen hat die Lageprüfung nie gesperrt. Ein Versetzen um 1,0 m
+  war nach 0,87 bis 1,06 s widerlegt.
+- **Diele → Süd wiederholt** (`ae9f7c0`): Das Hängen an der 0,69-m-Tür
+  kommt auch ohne Lageprüfung vor. Angekommen ist Amadeus mit `beobachten`
+  in 5 von 8 Läufen, ohne Schalter in 8 von 9. Das gehört zum Paket
+  Freikommen.
+- **Entscheidung des Projektinhabers** (KONZEPT 10.17): „Ja er darf während
+  laufendem Start von Hand verschoben werden“. Das gilt in einem Stand mit
+  Wiederfinden `suchen`, wenn die App „braucht Hilfe“ meldet. Dann an eine
+  freie Stelle schieben und dabei etwas drehen, er sucht selbst neu. Die
+  Odometrie sieht beim Schieben nur die Drehung. Zu anderen Zeiten gilt
+  die Erlaubnis erst, wenn „Bewegung ohne Befehl“ die Freigabe entzieht;
+  das ist noch nicht gebaut. Die Texte in App und Prüfwerkzeug sind
+  angepasst.
+- **Läuft in der Cloud:** die Simulation zur Stufe prüfen. Danach folgen
+  die Simulation zu suchen und dann Freikommen.
+- **Am Roboter:** Nichts läuft, es gibt keinen Auftrag. Der Stand dort hat
+  kein Wiederfinden; deshalb Amadeus bei laufendem Start weiter nicht von
+  Hand versetzen.
+
 **11.12.2026 (spät nachts): Simulation umgebaut, Wiederfinden bis
 „beobachten“ gebaut – beide auf dem Arbeitszweig, alles mit Vorgabe aus;
 kein Auftrag am Roboter.**

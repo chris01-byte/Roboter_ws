@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); K-6j gefahren: Kreiseln behoben, Fahrt durch die ganze Wohnung, drei Befunde (Abschnitt 2.22: Küchentür, Versetzen von Hand, „kein Weg“); entschieden: freies Erproben (10.13), allgemein bleiben statt an diese Wohnung anpassen (10.14), Bremszeit 100 ms bleibt (10.12); den aktuellen Auftrag nennt nur AUFTRAG.md.**
+**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); K-6j gefahren: Kreiseln behoben, Fahrt durch die ganze Wohnung, drei Befunde (Abschnitt 2.22: Küchentür, Versetzen von Hand, „kein Weg“); entschieden: freies Erproben (10.13), allgemein bleiben statt an diese Wohnung anpassen (10.14), Bremszeit 100 ms bleibt (10.12); Nachtrag 12.12.2026: Schieben bei laufendem Start bei „braucht Hilfe“ mit Wiederfinden `suchen` erlaubt (10.17); den aktuellen Auftrag nennt nur AUFTRAG.md.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -535,7 +535,8 @@ Drei Befunde, im Code geprüft (ohne Fahrt, mit Gegenprüfung):
 Folgerung: zuerst die Aufzeichnung von K-6j neu auswerten (ohne Fahrt),
 dann die Lage laufend prüfen und eine neue Suche ohne Neustart; die
 Küchentür (gerade Anfahrt, Freikommen) danach. **Regel bis dahin:** Amadeus
-bei laufendem Start nicht von Hand versetzen.
+bei laufendem Start nicht von Hand versetzen. (Ausnahme seit 12.12.2026: „braucht
+Hilfe“ mit Wiederfinden `suchen`, Abschnitt 10.17.)
 
 ### 2.23 Ergebnis K-6k (Jetson, 11.12.2026, ohne Antrieb)
 
@@ -1305,6 +1306,46 @@ Entscheidung des Projektinhabers braucht:
 - **Fragen an den Projektinhaber** (einzeln, wenn das jeweilige Paket so
   weit ist): Umsehen trotz unsichtbarem Heckbereich; die 2 cm Rand und die
   Strenge der Spurregel.
+
+### 10.17 Schieben bei laufendem Start (12.12.2026)
+
+**Frage des Agenten:** Wenn Amadeus mit Wiederfinden auf Stufe `suchen`
+zweimal vergeblich gesucht hat, meldet die App „braucht Hilfe“. Darf er
+dann bei laufendem Start von Hand an eine freie Stelle geschoben werden,
+damit er selbst weitersucht, oder bleibt es bei „Start beenden, schieben,
+neu starten“?
+
+**Antwort des Projektinhabers** (wörtlich): „Ja er darf während laufendem
+Start von Hand verschoben werden“.
+
+Umsetzung (Agent):
+
+- **Wirksam bei „braucht Hilfe“** in einem Stand mit Wiederfinden ab
+  Stufe `suchen`. Der Wächter erkennt das Schieben als Bewegung ohne Befehl,
+  beginnt einen neuen Fall und sucht nach dem Stillstand neu, mit neuen
+  Versuchen. Das ist mit der Stufe `suchen` gebaut und getestet; neu sind
+  nur die Texte. App: „… braucht Hilfe: an eine freie Stelle schieben (etwa
+  in die Mitte des Raums) und dabei etwas drehen, dann sucht er von selbst
+  neu. Sucht er nicht neu: Start beenden und neu starten.“ Das
+  Prüfwerkzeug rät dasselbe.
+- **Grenze:** Beim Schieben stehen die Räder; die Odometrie sieht nur die
+  Drehung (K-6k: 0,00 m Weg, Drehung über den Kreisel). Gerades Schieben
+  ohne Drehung (unter etwa 3°) bemerkt der Wächter nicht. Dann bleibt er
+  bei „braucht Hilfe“, ohne Freigabe; daher „dabei etwas drehen“ und der
+  Neustart als Rückfall.
+- **Zu anderen Zeiten** gilt die Erlaubnis noch nicht. Gemeint ist: Die
+  Lage gilt als bestätigt (etwa nach einem Halt vor einer Tür), oder die
+  erste Suche nach dem Start läuft. Dann bemerkt der Wächter mit `suchen`
+  ein Schieben nur, wenn die laufende Lageprüfung danach widerspricht.
+  Kleine Verschiebungen und solche längs eines Flurs können unbemerkt
+  bleiben; die Drehung allein läuft dort nur als Schatten mit. Gelten wird
+  die Erlaubnis dort erst, wenn die Bewegung ohne Befehl die Freigabe
+  entzieht: der Zusatz „Bewegung ohne Befehl scharf“, noch nicht gebaut,
+  vorher an Aufzeichnungen nachgerechnet. Bis dahin: Start beenden,
+  schieben, neu starten.
+- **Am Roboter heute:** Sein Stand hat kein Wiederfinden. Dort gilt
+  „Amadeus bei laufendem Start nicht von Hand versetzen“ unverändert, bis
+  ein Auftrag einen Stand mit `suchen` startet.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

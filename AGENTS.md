@@ -69,6 +69,11 @@ stehen und kam nicht frei; wird er bei laufendem Start von Hand versetzt,
 bemerkt die Software das nicht (der Wächter prüft den Laser nach dem Start
 nie mehr gegen die Karte) und gibt weiter frei; der Planer fand mehrfach
 keinen Weg. **Amadeus bei laufendem Start nicht von Hand versetzen.**
+Ausnahme (Entscheidung 12.12.2026, KONZEPT 10.17): In einem Stand mit
+Wiederfinden auf Stufe `suchen` meldet die App „braucht Hilfe“; dann an eine
+freie Stelle schieben und dabei etwas drehen, er sucht selbst neu. Die
+allgemeine Erlaubnis des Projektinhabers gilt erst, wenn die Software jedes
+Schieben bemerkt; der Stand am Roboter hat heute kein Wiederfinden.
 Entschieden am 11.12.2026 (KONZEPT 10.13, 10.14, MASTERPLAN §11): In
 Fahraufträgen entscheidet der Projektinhaber im Ablauf, wohin und wie oft
 Amadeus fährt (**freies Erproben**; der Agent bittet nicht um jede Fahrt,

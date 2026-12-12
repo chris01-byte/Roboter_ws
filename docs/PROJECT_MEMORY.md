@@ -3265,3 +3265,15 @@ unverändert (keine „Weiche“ an ihm vorbei), Antriebsprobe rückwärts vor d
 ersten Start mit Antrieb. Lehre aus dem Auftrag K-6k: Prüfzeilen nur auf
 Text, der wörtlich im Quelltext steht (der Satz der Auswertung wird zur
 Laufzeit zusammengesetzt; der Jetson-Agent musste deshalb nachfragen).
+
+**Nachtrag 12.12.2026 – Schieben bei laufendem Start (Projektinhaber)**
+(KONZEPT 10.17). Gefragt war, ob Amadeus bei laufendem Start von Hand
+geschoben werden darf, wenn er mit Wiederfinden `suchen` „braucht Hilfe“
+meldet. Antwort wörtlich: „Ja er darf während laufendem Start von Hand
+verschoben werden“. Wirksam ist das nur dort, wo die Software das Schieben
+sicher bemerkt. Das ist bei „braucht Hilfe“ der Fall: Der Wächter erkennt
+eine Bewegung ohne Befehl und sucht nach dem Stillstand neu. Die Odometrie
+sieht beim Schieben nur die Drehung (K-6k), daher „dabei etwas drehen“ und
+der Neustart als Rückfall. Ist die Lage bestätigt, gilt die Erlaubnis erst
+mit dem scharfen Zusatz „Bewegung ohne Befehl“. Am Roboter gilt die alte
+Regel, bis ein Stand mit `suchen` startet.
