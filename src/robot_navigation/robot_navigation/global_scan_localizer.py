@@ -65,6 +65,25 @@ def stamp_dict(stamp) -> dict:
     return {'sec': int(stamp.sec), 'nanosec': int(stamp.nanosec)}
 
 
+def search_admits_pose(scorer: MapScorer, x: float, y: float) -> tuple:
+    """(Suche hier moeglich, Freiraum der Karte in m) an einer Lage.
+
+    Die Vollscan-Suche nimmt nur Lagen in freien Zellen mit mindestens
+    ROBOT_CLEARANCE_M Freiraum an (MapScorer.valid_base_poses, dieselbe
+    Grenze wie die Suche). Liegt die Lage nicht in einer freien Zelle
+    (belegt, unbekannt, ausserhalb der Karte), sagt sie nichts ueber den
+    Ort, an dem Amadeus steht: (None, None).
+    """
+    xs = np.asarray([float(x)], dtype=np.float64)
+    ys = np.asarray([float(y)], dtype=np.float64)
+    rows, columns, inside = scorer.world_to_grid_arrays(xs, ys)
+    if not inside[0] or scorer.grid[rows[0], columns[0]] != 0:
+        return None, None
+    return (
+        bool(scorer.valid_base_poses(xs, ys)[0]),
+        float(scorer.clearance[rows[0], columns[0]]))
+
+
 def scan_points(message: LaserScan) -> np.ndarray:
     ranges = np.asarray(message.ranges, dtype=np.float64)
     angles = (
@@ -183,6 +202,10 @@ class GlobalScanLocalizer(Node):
         self._reason = 'Warte auf kartenfesten Vollscan-Auftrag'
         self._accepted_payload = None
         self._latest_result = None
+        # Versuch, aus dem _latest_result stammt (Stufe suchen: Ein letzter
+        # Versuch mit Ausnahme liefert kein Ergebnis; die Werte im Status
+        # stammen dann von einem frueheren Versuch).
+        self._latest_result_attempt = None
         self._consensus_candidate = None
         self._consistent_matches = 0
         self.create_timer(1.0 / publish_rate, self._tick)
@@ -310,6 +333,7 @@ class GlobalScanLocalizer(Node):
         self._last_attempt = None
         self._accepted_payload = None
         self._latest_result = None
+        self._latest_result_attempt = None
         self._consensus_candidate = None
         self._consistent_matches = 0
         self._state = 'waiting'
@@ -401,6 +425,7 @@ class GlobalScanLocalizer(Node):
 
         elapsed = time.monotonic() - started
         self._latest_result = result
+        self._latest_result_attempt = self._attempts
         accepted, reasons = result_is_accepted(
             result,
             minimum_score=self._minimum_score,
@@ -530,6 +555,12 @@ class GlobalScanLocalizer(Node):
                     self._target is not None
                     and self._attempts >= self._maximum_attempts
                     and self._state != 'searching')
+                # Aus welchem Versuch score und Wandtrefferquote stammen
+                # (None: noch kein Ergebnis in diesem Auftrag). Scheitert ein
+                # Versuch mit einer Ausnahme (zu wenige Punkte, TF fehlt),
+                # bleiben die Werte des vorigen stehen; nur mit gleichem
+                # Versuch gehoeren sie zum letzten (Stufe suchen).
+                payload['result_attempt'] = self._latest_result_attempt
         payload['time'] = time.time()
         self._status_publisher.publish(
             String(data=json.dumps(payload, ensure_ascii=False)))
@@ -651,6 +682,15 @@ class GlobalScanLocalizer(Node):
             return skipped(f'Lagepruefung nicht berechenbar: {error}')
         stamp = message.header.stamp
         self._checked_scan_stamp = (int(stamp.sec), int(stamp.nanosec))
+        # Liesse die Vollscan-Suche diese Lage zu (Freiraum der Karte
+        # mindestens ihre Grenze)? Fuer Stufe suchen: An einer engen Stelle
+        # (etwa in einer Tuer) ist keine Suche moeglich (Entscheidung 3.11).
+        search_possible, search_clearance = search_admits_pose(
+            scorer, pose[0], pose[1])
+        payload.update({
+            'search_possible_here': search_possible,
+            'search_clearance_m': search_clearance,
+        })
         payload.update({
             'ok': True,
             'verdict': result.verdict,

@@ -200,6 +200,16 @@ Fahrbefehle, und noch handelt niemand nach dem Urteil. Mit der Vorgabe
 `false` abonniert, sendet und rechnet er wie bisher; neu ist dann nur der
 Parameter selbst.
 
+Für die Stufe `suchen` meldet jede gewertete Probe zusätzlich
+`search_possible_here`: ob die Vollscan-Suche die geprüfte Lage zuließe
+(freie Zelle mit mindestens `ROBOT_CLEARANCE_M` = 0,40 m Freiraum, dieselbe
+Grenze wie die Suche; `false` etwa in einer engen Tür; `null`, wenn die Lage
+nicht in einer freien Zelle liegt und deshalb nichts über den Standort sagt),
+dazu `search_clearance_m`. Der Status der Suche nennt mit Schalter in
+`result_attempt` den Versuch, aus dem `score` und Wandtrefferquote stammen:
+Scheitert ein Versuch mit einer Ausnahme (zu wenige Punkte, TF fehlt),
+bleiben die Werte eines früheren Versuchs stehen.
+
 ### Wächter: Lageprüfung als Freigabebedingung (Stufe `pruefen`)
 
 `localization_guard` mit `continuous_pose_check:=true` nimmt diese Urteile als

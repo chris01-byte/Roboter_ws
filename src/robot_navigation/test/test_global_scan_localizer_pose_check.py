@@ -24,6 +24,7 @@ import referenz_werkzeug as R  # noqa: E402
 from robot_navigation import global_scan_localizer as module  # noqa: E402
 from robot_navigation.pose_check import compose  # noqa: E402
 
+PAKET_QUELLE = Path(__file__).resolve().parents[1] / 'robot_navigation'
 SCHALTER = ('continuous_pose_check:=true',)
 NEUE_PARAMETER = {
     'continuous_pose_check': {'typ': 'BOOL', 'wert': True, 'read_only': False},
@@ -130,6 +131,7 @@ def test_status_der_suche_wie_heute_exhausted_nur_mit_schalter():
         ist = R.lokalisierer_ablauf(node)
     assert [s['schritt'] for s in ist] == [s['schritt'] for s in soll]
     erschoepft = []
+    ergebnis_versuche = []
     for heute, jetzt in zip(soll, ist):
         assert jetzt['startlage'] == heute['startlage'], heute['schritt']
         assert jetzt['log'] == heute['log'], heute['schritt']
@@ -140,7 +142,24 @@ def test_status_der_suche_wie_heute_exhausted_nur_mit_schalter():
                 continue
             neu = dict(neu)
             erschoepft.append((neu['state'], neu['attempt'], neu.pop('exhausted')))
+            versuch = neu.pop('result_attempt')
+            ergebnis_versuche.append((heute['schritt'], neu['attempt'], versuch))
+            # Werte eines Ergebnisses gehoeren zu einem Versuch dieses
+            # Auftrags; ohne Ergebnis keine Werte.
+            assert (versuch is None) == ('score' not in neu), heute['schritt']
+            assert versuch is None or 1 <= versuch <= neu['attempt']
             assert neu == alt, heute['schritt']
+    # Erster Auftrag: Ergebnis des ersten Versuchs. Zweiter Auftrag: Der erste
+    # Versuch bringt ein Ergebnis, alle weiteren scheitern mit zu wenigen
+    # Punkten. Die Werte im erschoepften Status stammen also vom ersten
+    # Versuch, nicht vom letzten (offener Punkt der Nachbesserung).
+    assert ('auftrag_erster_treffer', 1, 1) in ergebnis_versuche
+    assert ('neuer_auftrag_ohne_frischen_scan', 1, 1) in ergebnis_versuche
+    assert ('zu_wenige_punkte_3', 5, 1) in ergebnis_versuche
+    assert ('zu_wenige_punkte_4', 5, 1) in ergebnis_versuche
+    assert not any(
+        'result_attempt' in payload for schritt in soll
+        for payload in schritt['status'])
     assert {wert for _, _, wert in erschoepft} == {True, False}
     # Befund 2 der Gegenpruefung: erst das Ergebnis des letzten Versuchs
     # erschoepft den Auftrag; solange er rechnet ('searching', auch beim
@@ -548,3 +567,125 @@ def test_waechter_liest_die_echten_proben_mit_dem_dekodierer():
     # Eine Probe zu einer AMCL-Pose vor dem bestaetigten Treffer zaehlt nicht.
     sample, error = lesen(bestaetigt, mindeststempel + 1)
     assert sample is None and 'vor dem bestaetigten' in error
+
+
+# ---------------------------------------------------------------------------
+# Angaben fuer Stufe suchen (Entscheidungen 3.11 und 3.12 a)
+# ---------------------------------------------------------------------------
+def _lage_pruefen(spiel, lage, scan_lage=None):
+    """Probe an einer geglaubten Lage; der Scan entsteht an scan_lage."""
+    karte_zu_odom = compose(lage, invers(ODOM_LAGE))
+    spiel.karte_zu_odom(karte_zu_odom)
+    spiel.amcl(karte_zu_odom)
+    spiel.scan(lage=lage if scan_lage is None else scan_lage)
+    return spiel.probe()
+
+
+def test_lagepruefung_meldet_ob_die_suche_die_lage_zuliesse():
+    from robot_navigation.global_scan_matcher import ROBOT_CLEARANCE_M
+    with lauf() as spiel:
+        bereit(spiel)
+        spiel.scan()
+        frei = spiel.probe()
+        # Freie Zelle 0,15 m vor der Wand (unter der Grenze der Suche),
+        # Scan passt: Lage bestaetigt, Suche hier nicht moeglich (wie in
+        # einer engen Tuer, K-6k).
+        spiel.zeit.now += 0.5
+        spiel.odometrie()
+        eng = _lage_pruefen(spiel, (0.5, 1.5, 0.0))
+        # Lage in der Wand und ausserhalb der Karte: widerlegt, und ueber den
+        # Ort, an dem Amadeus steht, sagt sie nichts.
+        spiel.zeit.now += 0.5
+        spiel.odometrie()
+        wand = _lage_pruefen(spiel, (0.3, 1.5, 0.0), scan_lage=R.WAHRE_LAGE)
+        spiel.zeit.now += 0.5
+        spiel.odometrie()
+        aussen = _lage_pruefen(spiel, (-1.0, -1.0, 0.0), scan_lage=R.WAHRE_LAGE)
+    assert (frei['verdict'], frei['search_possible_here']) == ('confirmed', True)
+    assert frei['search_clearance_m'] >= ROBOT_CLEARANCE_M
+    assert (eng['verdict'], eng['search_possible_here']) == ('confirmed', False)
+    assert 0.0 < eng['search_clearance_m'] < ROBOT_CLEARANCE_M
+    assert wand['verdict'] == 'refuted' and 'belegten' in wand['reason']
+    assert aussen['verdict'] == 'refuted' and 'ausserhalb' in aussen['reason']
+    for probe in (wand, aussen):
+        assert probe['search_possible_here'] is None
+        assert probe['search_clearance_m'] is None
+
+
+def test_suche_hier_moeglich_mit_derselben_grenze_wie_die_suche():
+    from robot_navigation.global_scan_matcher import MapScorer
+    import numpy as np
+    grid = R.erfundener_grundriss()
+    scorer = MapScorer(grid, R.RASTER_M, 0.0, 0.0, 0.0)
+    zufall = np.random.default_rng(7)
+    gezaehlt = {True: 0, False: 0, None: 0}
+    for x, y in zufall.uniform(-0.2, 4.7, size=(400, 2)):
+        moeglich, freiraum = module.search_admits_pose(scorer, x, y)
+        gezaehlt[moeglich] += 1
+        erwartet = bool(scorer.valid_base_poses(np.array([x]), np.array([y]))[0])
+        if moeglich is None:
+            assert freiraum is None and not erwartet
+        else:
+            assert moeglich == erwartet
+            assert freiraum > 0.0
+    assert all(anzahl > 20 for anzahl in gezaehlt.values()), gezaehlt
+    # Ohne Schalter kennt der Status der Lagepruefung das Feld nicht (es gibt
+    # ihn dann gar nicht); der Startpfad bleibt unberuehrt.
+    quelle = (PAKET_QUELLE / 'global_scan_matcher.py').read_text(encoding='utf-8')
+    assert 'search_admits_pose' not in quelle
+
+
+def test_letzter_versuch_mit_ausnahme_traegt_nicht_das_ergebnis_eines_frueheren():
+    """Status nennt den Versuch, aus dem score und Quote stammen."""
+    from std_msgs.msg import String
+    schlecht = SimpleNamespace(
+        best=SimpleNamespace(score=0.6, endpoint_within_0_15_m_ratio=0.7,
+                             x_m=1.0, y_m=1.0, yaw_rad=0.0),
+        score_ratio=1.05, valid_scan_points=720)
+
+    def letzter_status(spiel):
+        return json.loads(spiel.status[-1].data)
+
+    with lauf() as spiel:
+        node = spiel.node
+        node._on_map(R.karten_nachricht(spiel.grid))
+        node._on_guard_status(String(data=R.guard_status_auftrag(
+            R.KARTE_A, 1, '1' * 32)))
+        node._tick()
+        assert letzter_status(spiel)['result_attempt'] is None
+        with mock.patch.object(module, 'search_global_pose',
+                               lambda *args, **kwargs: schlecht):
+            for versuch in range(1, 5):
+                spiel.zeit.now += 2.1
+                spiel.scan()
+                node._tick()
+                status = letzter_status(spiel)
+                assert (status['attempt'], status['result_attempt']) == (
+                    versuch, versuch)
+                assert status['score'] == 0.6 and status['exhausted'] is False
+            # Fuenfter (letzter) Versuch: zu wenige Punkte, kein Ergebnis.
+            spiel.zeit.now += 2.1
+            spiel.stempel += 1
+            node._on_scan(R.scan_nachricht(
+                spiel.grid, R.WAHRE_LAGE, stamp_ns=spiel.ns(-0.05) + spiel.stempel,
+                valid=100))
+            node._tick()
+        status = letzter_status(spiel)
+        assert (status['state'], status['attempt'], status['exhausted']) == (
+            'rejected', 5, True)
+        assert 'gueltige Scanpunkte' in status['reason']
+        # Die Werte stehen wie heute weiter im Status, gehoeren aber zum
+        # vierten Versuch.
+        assert status['score'] == 0.6
+        assert status['result_attempt'] == 4
+        spiel.zeit.now += 0.2
+        node._tick()
+        status = letzter_status(spiel)
+        assert status['reason'] == 'Kein eindeutiger Treffer nach 5 Versuchen'
+        assert (status['attempt'], status['result_attempt']) == (5, 4)
+        # Neuer Auftrag: von vorn, ohne Ergebnis.
+        node._on_guard_status(String(data=R.guard_status_auftrag(
+            R.KARTE_A, 2, '2' * 32)))
+        node._tick()
+        status = letzter_status(spiel)
+        assert status['result_attempt'] is None and 'score' not in status
