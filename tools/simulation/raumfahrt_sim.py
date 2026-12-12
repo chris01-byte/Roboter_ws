@@ -2236,6 +2236,39 @@ def endlage_vor_versetzen(pose, versetzungen, t_ende):
     return [float(v) for v in pose], None
 
 
+def amcl_vor_versetzen(plan, t_sprung):
+    """AMCL-Lage unmittelbar vor dem Versetzen mit diesem Sprung (rein; seit der
+    Nachbesserung nach der Gegenprüfung) -> [x, y, Gier] oder None.
+
+    ``plan``: Bericht des Ereignisplans; jedes ausgeführte Versetzen trägt ``sprung``
+    (welt.versetzungen) und ``amcl_vorher`` (beob.amcl_pose() vor dem Sprung). None,
+    wenn kein Versetzen mit diesem Sprung im Plan steht oder AMCL davor nicht lesbar
+    war: dann nie die Lage danach (sie gälte einem anderen Augenblick als die Endlage).
+    """
+    for x in plan or ():
+        info = x.get('info') or {}
+        sprung = info.get('sprung') or {}
+        if (x.get('art') == 'versetzen' and sprung.get('t_s') is not None
+                and abs(float(sprung['t_s']) - float(t_sprung)) < 1e-6):
+            amcl = info.get('amcl_vorher')
+            return None if amcl is None else [float(v) for v in amcl]
+    return None
+
+
+def ziel_lagen(pose, amcl, versetzungen, t_ende, plan=()):
+    """Wahre Lage und AMCL-Lage für Ziel und ziel_laut_amcl eines Auftrags (rein).
+
+    Wie endlage_vor_versetzen: Fiel ein Versetzen von Hand nach dem Ende der Mission
+    (``t_ende``), gelten beide Lagen unmittelbar vor dem ersten solchen Sprung, die
+    AMCL-Lage aus dem Plan (amcl_vor_versetzen); sonst ``pose`` und ``amcl`` wie
+    übergeben. -> (Lage, AMCL-Lage oder None, Zeit des Sprungs oder None)
+    """
+    lage, t_sprung = endlage_vor_versetzen(pose, versetzungen, t_ende)
+    if t_sprung is None:
+        return lage, amcl, None
+    return lage, amcl_vor_versetzen(plan, t_sprung), t_sprung
+
+
 LAGE_SPALTEN = ('t_s', 'fehler_m', 'fehler_rad', 'ready', 'mission')
 
 
@@ -3806,7 +3839,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     quote_alte_lage=round(quote, 4), score_alte_lage=round(score, 4),
                     vorhersage=quote_klasse(quote),
                     amcl_fehler_vorher_m=None if amcl is None else round(
-                        math.hypot(amcl[0] - alt[0], amcl[1] - alt[1]), 4))
+                        math.hypot(amcl[0] - alt[0], amcl[1] - alt[1]), 4),
+                    # seit der Nachbesserung: AMCL-Lage vor dem Sprung (ziel_lagen)
+                    amcl_vorher=None if amcl is None else [round(float(v), 4) for v in amcl])
             elif art_e == 'notaus':
                 beob.notaus_anfrage.publish(Bool(data=True))     # wie die App
                 with welt.lock:
@@ -4137,10 +4172,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                        abgelehnt_text=None if abgelehnt is None else abgelehnt[1],
                        werkzeug_rueckgabe=None if proz is None else proz.poll())
             if erster and len(auftraege) > 1:
-                # Mehrere Aufträge: Strecke, Ziel und Türdurchfahrt oben gelten dem ersten
+                # Mehrere Aufträge: Strecke, Ziel und Türdurchfahrt oben gelten dem ersten.
+                # Seit der Nachbesserung: die AMCL-Lage zur selben Zeit wie die Endlage, also
+                # vor einem Versetzen im Nachlauf (ziel_lagen), nicht nach dem Tragen
+                _, amcl_1, _ = ziel_lagen(pose_jetzt, beob.amcl_pose(), versetzt_bisher, t_ende,
+                                          [] if ereignisplan is None else ereignisplan.bericht())
                 messung['ende_1'] = {'weg': roh['weg_ende'], 'pose': roh['endpose'],
-                                     'amcl': beob.amcl_pose(),
-                                     't_s': roh['t_beobachtet_bis_s']}
+                                     'amcl': amcl_1, 't_s': roh['t_beobachtet_bis_s']}
             kette_lesung(f'auftrag_{nummer}')       # seit S4: nach jedem Auftrag
             if 'fehler' in ergebnis:
                 abbruch = f'Lauf in Auftrag {nummer} mit Fehler beendet'
@@ -4319,12 +4357,22 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             'endlage_odom': [round(float(v), 4) for v in welt.odometrie.lage]}
     with welt.lock:
         wahr = welt.pose.copy()
+        versetzt_alle = list(welt.versetzungen)
     ergebnis['endpose'] = [round(float(v), 3) for v in wahr]
     if ende_1 is not None:
         wahr = np.asarray(ende_1['pose'], dtype=float)
+        amcl_ende = ende_1['amcl']
+    else:
+        # Seit der Nachbesserung nach der Gegenprüfung auch mit einem Auftrag: Fiel ein
+        # Versetzen von Hand nach dem Ende der Mission in den Nachlauf, gelten Ziel und
+        # ziel_laut_amcl der Lage unmittelbar davor (ohne Versetzen wie vorher)
+        wahr, amcl_ende, t_sprung = ziel_lagen(
+            wahr, messung.get('amcl_ende'), versetzt_alle, messung.get('t_ende_s'),
+            [] if ereignisplan is None else ereignisplan.bericht())
+        if t_sprung is not None:
+            ergebnis['endpose_vor_versetzen_s'] = round(t_sprung, 3)
     ergebnis['ziel'] = {'xy_m': round(math.hypot(wahr[0] - ziel[0], wahr[1] - ziel[1]), 3),
                         'gier_rad': round(gier_abstand(wahr[2], ziel[2]), 3)}
-    amcl_ende = messung.get('amcl_ende') if ende_1 is None else ende_1['amcl']
     if amcl_ende is not None:
         p = amcl_ende
         ergebnis['ziel_laut_amcl'] = {'xy_m': round(math.hypot(p[0] - ziel[0], p[1] - ziel[1]), 3),

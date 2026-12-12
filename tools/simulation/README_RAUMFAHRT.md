@@ -2024,8 +2024,13 @@ Zahl aus K-6k. Ein Test prüft das Ziel des Versetzens über die Toleranz des Fa
    die Mission richtig ankam). Seitdem gilt als Endlage eines Auftrags die Lage
    unmittelbar vor dem ersten Versetzen nach dem Ende seiner Mission
    (`endlage_vor_versetzen`, im Block `endpose_vor_versetzen_s`); ohne Versetzen, ohne
-   Ende der Mission und bei einem Versetzen in laufender Mission wie vorher. Szenarien
-   ohne `auftraege` nehmen die Endlage weiter am Ende des Laufs.
+   Ende der Mission und bei einem Versetzen in laufender Mission wie vorher. Seit der
+   Nachbesserung nach der Gegenprüfung gilt dieselbe Regel auch für Szenarien ohne
+   `auftraege` (`ergebnis.ziel`, oben `endpose_vor_versetzen_s`; `ergebnis.endpose`
+   bleibt die Lage am Ende des Laufs), und die AMCL-Lage für `ziel_laut_amcl` ist die
+   unmittelbar vor demselben Sprung (`ziel_lagen`; das Versetzen hält sie im Plan als
+   `amcl_vorher` fest, nicht lesbar: kein `ziel_laut_amcl`). Vorher las der Lauf sie
+   erst am Ende der Beobachtung, also nach dem Tragen.
 2. *Drehung beim Tragen als Sprung.* Der erste Lauf versetzte mit der Stufe `getragen`
    (1,5 m und 60°, Drehsinn rechts). Die Simulation gibt die Drehung, die der Kreisel
    beim Tragen sieht, als Sprung der Odometrie in einem Schritt (die Sekunden des

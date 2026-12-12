@@ -2602,3 +2602,44 @@ def test_endlage_eines_auftrags_vor_einem_versetzen_im_nachlauf():
     ohne = rs.auftrag_block({k: v for k, v in roh.items() if k != 'endpose_vor_versetzen_s'},
                             {}, missionen, [], [], [], [], [2.2, 2.0, 0.0])
     assert 'endpose_vor_versetzen_s' not in ohne
+
+
+def test_ziel_und_amcl_vor_einem_versetzen_auch_mit_einem_auftrag():
+    """Befund der Gegenprüfung: endlage_vor_versetzen galt nur je Auftrag mehrerer Aufträge;
+    ein Szenario mit einem Auftrag und einem Versetzen im Nachlauf trug den alten Fehler
+    weiter (Ziel am Ort nach dem Tragen), und die AMCL-Lage des ersten Auftrags wurde erst
+    nach dem Versetzen gelesen. Seitdem gelten Lage und AMCL-Lage unmittelbar vor dem
+    ersten Versetzen nach dem Ende der Mission (die AMCL-Lage hält der Plan fest)."""
+    jetzt, amcl_jetzt = [0.61, 1.95, -0.77], [2.10, 1.96, 0.27]
+    sprung = {'t_s': 63.17, 'von': [2.11, 1.95, 0.28], 'nach': jetzt}
+    plan = [{'id': 'v1', 'art': 'versetzen', 'ausgefuehrt': True, 't_s': 63.171,
+             'info': {'sprung': dict(sprung), 'amcl_vorher': [2.12, 1.94, 0.29]}}]
+    assert rs.ziel_lagen(jetzt, amcl_jetzt, [sprung], 60.12, plan) == (
+        [2.11, 1.95, 0.28], [2.12, 1.94, 0.29], 63.17)
+    # Ohne Versetzen, ohne Ende der Mission, Versetzen in laufender Mission: wie vorher
+    assert rs.ziel_lagen(jetzt, amcl_jetzt, [], 60.12, plan) == (jetzt, amcl_jetzt, None)
+    assert rs.ziel_lagen(jetzt, amcl_jetzt, [sprung], None, plan) == (jetzt, amcl_jetzt, None)
+    assert rs.ziel_lagen(jetzt, amcl_jetzt, [dict(sprung, t_s=50.0)], 60.12, plan) == (
+        jetzt, amcl_jetzt, None)
+    # AMCL vor dem Sprung nicht lesbar oder nicht im Plan: None, nie die Lage danach
+    ohne_amcl = [dict(plan[0], info={'sprung': dict(sprung), 'amcl_vorher': None})]
+    assert rs.ziel_lagen(jetzt, amcl_jetzt, [sprung], 60.12, ohne_amcl)[1] is None
+    assert rs.ziel_lagen(jetzt, amcl_jetzt, [sprung], 60.12, [])[1] is None
+    assert rs.amcl_vor_versetzen(plan, 63.17) == [2.12, 1.94, 0.29]
+    assert rs.amcl_vor_versetzen(plan, 70.0) is None
+
+
+def test_lauf_nimmt_ziel_und_amcl_vor_dem_versetzen():
+    """Der Lauf rechnet Ziel und ziel_laut_amcl mit ziel_lagen: im Block mehrerer Aufträge
+    (ende_1) und mit einem Auftrag am Ende; das Versetzen hält amcl_vorher im Plan fest."""
+    baum = ast.parse((HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8'))
+    lauf = next(k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    aufrufe = [ast.unparse(k.func) for k in ast.walk(lauf) if isinstance(k, ast.Call)]
+    assert aufrufe.count('ziel_lagen') == 2
+    plan_info = [k for k in ast.walk(lauf) if isinstance(k, ast.Call)
+                 and ast.unparse(k.func) == 'ereignisplan.ausgefuehrt'
+                 and any(w.arg == 'sprung' for w in k.keywords)]
+    assert len(plan_info) == 1 and any(w.arg == 'amcl_vorher' for w in plan_info[0].keywords)
+    ende_1 = [k for k in ast.walk(lauf) if isinstance(k, ast.Assign)
+              and ast.unparse(k.targets[0]) == "messung['ende_1']"]
+    assert len(ende_1) == 1 and 'beob.amcl_pose()' not in ast.unparse(ende_1[0].value)
