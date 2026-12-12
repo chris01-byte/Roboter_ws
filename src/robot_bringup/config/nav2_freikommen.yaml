@@ -1,0 +1,37 @@
+# =====================================================================
+#  nav2_freikommen.yaml  -  dritte Parameterdatei NUR des velocity_smoother
+#                           mit freikommen:=true (Paket Freikommen)
+# ---------------------------------------------------------------------
+#  Paket Freikommen, Commit F7 (docs/handkartierung/KONZEPT.md 10.15,
+#  Entwurf Freikommen 3.5, Entscheidungen des Integrators 4.1 bis 4.10).
+#  Wird nur mit dem Startargument freikommen:=true geladen
+#  (raumfahrt_kern.launch.py), dann nach nav2_params_real.yaml und
+#  nav2_raumfahrt.yaml, und nur fuer den velocity_smoother. Ohne Schalter
+#  laedt niemand diese Datei: Der Glaetter klemmt Rueckwaerts dann wie
+#  heute ab (min_velocity 0,0 im Realprofil).
+#
+#  Genau ein Schluessel (ein Vertragstest haelt das): min_velocity x von
+#  0,0 auf -0,05 m/s (bestaetigte Grenze, KONZEPT 10.15). y und Drehung wie
+#  im Realprofil. Damit laesst der Glaetter einen Rueckwaertsbefehl bis
+#  0,05 m/s durch. Einzige Quelle dafuer ist der Eingang Freikommen des
+#  Fahrtors (cmd_vel_mission_gate, allow_freikommen): nur gerade rueckwaerts
+#  bis 0,049 m/s, nur auf der eben vorwaerts gefahrenen Spur, hoechstens
+#  0,40 m; einen negativen Befehl am Nav2-Eingang verwirft das Tor mit dem
+#  Schalter. Der Kollisionsmonitor bleibt letzte Instanz jedes Fahrbefehls
+#  (unveraendert; er haelt auch rueckwaerts an, wenn StopVorne belegt ist).
+#
+#  Amadeus setzt damit selbst kurz zurueck. Nach hinten sieht er nichts
+#  (Mastschatten): hinter ihm nichts abstellen, solange er an einer
+#  Engstelle steht.
+#
+#  Mit welcher Rampe der Glaetter unter Humble rueckwaerts anfaehrt und
+#  bremst (max_accel 0,12 oder max_decel 0,30 m/s^2), ist nicht belegt; die
+#  Antriebsprobe rueckwaerts (freikommen_probe.py) misst es. Vor dem ersten
+#  Start mit Schalter und Antrieb steht diese Probe (Entscheidung 4.10).
+#
+#  Rueckfall: freikommen:=false (Vorgabe); ganz: Datei und Ladestelle im
+#  Kern entfernen.
+# =====================================================================
+velocity_smoother:
+  ros__parameters:
+    min_velocity: [-0.05, 0.0, -0.25]
