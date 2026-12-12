@@ -17,6 +17,15 @@ Commit 16 (W2): Die Ruecksetzroutine des Kartenwechsels steht als
 _restart_global_initialization fuer sich; der Kartenwechsel setzt vorher
 und nachher dieselben Felder mit denselben Texten (Referenz aus Commit 1).
 
+Commit 17 (W4b): Mit auto_relocalization:=true sucht der Waechter nach
+einem Verlust im Stand neu (relocalization_policy, Vollscan-Auftrag wie
+beim Start), nie mit Fahrbefehlen. Eine Stelle, an der die Suche nicht
+moeglich ist, heisst "hier kann ich nicht suchen" (3.11); eine Suche, die
+an Dingen dicht vor dem Laser scheitert, meldet nicht "verloren", solange
+nichts fuer ein Versetzen spricht (3.12 a); nach dem Verlust wird die
+lokale Kostenkarte ueber den Nav2-Dienst geleert (3.12 b, Dienst als
+Attrappe).
+
 Echte Knoten nur lokal und in einer eigenen Testdomaene; sie werden nicht
 gedreht (kein spin). Zeit und ROS-Uhr sind gespielt, TF liegt im Puffer des
 Knotens. Alle Daten sind erfunden.
@@ -71,6 +80,7 @@ NEUE_PARAMETER = {
         'typ': 'STRING', 'wert': '/localization/continuity_epoch',
         'read_only': False},
     'unbidden_motion_watch': {'typ': 'BOOL', 'wert': False, 'read_only': False},
+    'auto_relocalization': {'typ': 'BOOL', 'wert': False, 'read_only': False},
 }
 SCHATTEN_PARAMETER = {
     'unbidden_motion_watch': {'typ': 'BOOL', 'wert': True, 'read_only': False},
@@ -110,6 +120,57 @@ def _stempel(stamp_ns):
     return {'sec': stamp_ns // 1_000_000_000, 'nanosec': stamp_ns % 1_000_000_000}
 
 
+class Zukunft:
+    """Wie rclpy.task.Future, soweit der Waechter sie nutzt."""
+
+    def __init__(self):
+        self._rueckrufe = []
+        self._ergebnis = None
+        self._fehler = None
+        self._abgebrochen = False
+        self._fertig = False
+
+    def add_done_callback(self, rueckruf):
+        self._rueckrufe.append(rueckruf)
+        if self._fertig:
+            rueckruf(self)
+
+    def cancelled(self):
+        return self._abgebrochen
+
+    def result(self):
+        if self._fehler is not None:
+            raise self._fehler
+        return self._ergebnis
+
+    def fertig(self, *, ergebnis=None, fehler=None, abgebrochen=False):
+        self._ergebnis, self._fehler = ergebnis, fehler
+        self._abgebrochen, self._fertig = abgebrochen, True
+        for rueckruf in self._rueckrufe:
+            rueckruf(self)
+
+
+class KostenkarteAttrappe:
+    """Dienstnutzer fuer ClearEntireCostmap; schreibt jeden Aufruf mit."""
+
+    def __init__(self, ereignisse):
+        self.ereignisse = ereignisse
+        self.bereit = True
+        self.fehler = None
+        self.anfragen = []
+
+    def service_is_ready(self):
+        return self.bereit
+
+    def call_async(self, anfrage):
+        if self.fehler is not None:
+            raise self.fehler
+        zukunft = Zukunft()
+        self.anfragen.append((anfrage, zukunft))
+        self.ereignisse.append(('kostenkarte', len(self.anfragen)))
+        return zukunft
+
+
 # ---------------------------------------------------------------------------
 # Spielstand am echten Waechter (wie die Referenz aus Commit 1)
 # ---------------------------------------------------------------------------
@@ -135,8 +196,17 @@ class Lauf:
         self.tor_befehl = (0.0, 0.0)   # Ausgang des Fahrtors; None: keiner
         self.map_odom = (0.0, 0.0, 0.0)
         self.amcl_sender = 1
-        guard._ready_publisher = SimpleNamespace(
-            publish=lambda message: self.ready.append(bool(message.data)))
+        self.ereignisse = []     # Reihenfolge: ready und Kostenkarte
+        self.kostenkarte = None
+
+        def ready_senden(message):
+            self.ready.append(bool(message.data))
+            self.ereignisse.append(('ready', bool(message.data)))
+
+        guard._ready_publisher = SimpleNamespace(publish=ready_senden)
+        if getattr(guard, '_auto_relocalization', False):
+            self.kostenkarte = KostenkarteAttrappe(self.ereignisse)
+            guard._costmap_client = self.kostenkarte
         guard._status_publisher = SimpleNamespace(
             publish=lambda message: self.status.append(json.loads(message.data)))
         if guard._continuous_pose_check:
@@ -271,6 +341,29 @@ class Lauf:
     def logzeilen(self):
         return [text for _, text in self.log.lines]
 
+    def erschoepft(self, *, score=0.91, quote=0.93, versuch=5,
+                   ergebnis_versuch=5):
+        """Status des Lokalisierers: Auftrag ohne eindeutigen Treffer."""
+        guard = self.guard
+        guard._on_global_scan_status(self.String(data=json.dumps({
+            'schema_version': 1, 'ok': False, 'state': 'rejected',
+            'reason': 'Kein eindeutiger Treffer nach 5 Versuchen',
+            'attempt': versuch, 'consistent_matches': 0,
+            'map_fingerprint': guard._global_fingerprint,
+            'global_initialization_generation': guard._global_generation,
+            'global_initialization_id': guard._global_initialization_id,
+            'score': score, 'endpoint_within_0_15_m_ratio': quote,
+            'score_ratio': 1.05, 'exhausted': True,
+            'result_attempt': ergebnis_versuch})))
+
+    def bis(self, bedingung, *, schritte=200, **eingaben):
+        for _ in range(schritte):
+            status = self.schritt(**eingaben)
+            if bedingung(status):
+                return status
+        raise AssertionError('Bedingung nicht erreicht: ' + repr(
+            {k: self.status[-1].get(k) for k in ('phase', 'reasons')}))
+
 
 @contextmanager
 def waechter(parameter=SCHALTER):
@@ -290,7 +383,8 @@ def test_ohne_schalter_wie_heute_nur_der_schalter_neu():
         assert node._continuous_pose_check is False
         assert not hasattr(node, '_pose_check_hold')
     assert R.NEUE_SCHALTER_AUS['localization_guard'] == {
-        'continuous_pose_check': False, 'unbidden_motion_watch': False}
+        'continuous_pose_check': False, 'unbidden_motion_watch': False,
+        'auto_relocalization': False}
     assert R.schnittstelle_vergleichen(
         ist, referenz_waechter(), R.NEUE_SCHALTER_AUS['localization_guard']) == []
     themen = {entry['thema'] for entry in ist['empfaenger'] + ist['sender']}
@@ -329,7 +423,10 @@ def test_waechter_sendet_nie_fahrbefehle_und_ruft_keinen_dienst(parameter):
     assert re.findall(r'create_publisher\(\s*(\w+)', quelle) == [
         'Bool', 'String', 'String']
     assert '/reinitialize_global_localization' not in quelle
-    assert 'create_client' not in quelle
+    # Einziger Dienstnutzer: die lokale Kostenkarte leeren, nur mit Stufe
+    # suchen (Commit 17); in Stufe pruefen kein Dienst.
+    assert re.findall(r'create_client\(\s*(\w+)', quelle) == [
+        'ClearEntireCostmap']
     with R.EchterKnoten('localization_guard', parameter) as node:
         ist = R.knoten_schnittstelle(node)
     assert not any('cmd_vel' in entry['thema'] for entry in ist['sender'])
@@ -1049,3 +1146,656 @@ def test_status_des_schattens_nur_mit_schalter():
         assert set(status['unbidden_motion']) == {
             'affects_release', 'triggers', 'movements', 'last', 'accumulated',
             'commanded', 'gate_output_age_seconds'}
+
+
+# ---------------------------------------------------------------------------
+# Commit 17 (W4b): im Stand neu suchen
+# ---------------------------------------------------------------------------
+SUCHEN = SCHATTEN + ('auto_relocalization:=true',)
+SUCHEN_PARAMETER = {
+    'auto_relocalization': {'typ': 'BOOL', 'wert': True, 'read_only': False},
+    'relocalization_orders_without_turn': {
+        'typ': 'INTEGER', 'wert': 2, 'read_only': False},
+    'relocalization_pause_s': {'typ': 'DOUBLE', 'wert': 5.0, 'read_only': False},
+    'relocalization_order_timeout_s': {
+        'typ': 'DOUBLE', 'wert': 60.0, 'read_only': False},
+    'standstill_time_s': {'typ': 'DOUBLE', 'wert': 1.0, 'read_only': False},
+    'episode_reset_distance_m': {
+        'typ': 'DOUBLE', 'wert': 1.0, 'read_only': False},
+    'local_costmap_clear_service': {
+        'typ': 'STRING', 'wert': '/local_costmap/clear_entirely_local_costmap',
+        'read_only': False},
+}
+KOSTENKARTE_KUNDE = {
+    'dienst': '/local_costmap/clear_entirely_local_costmap',
+    'typ': 'nav2_msgs/ClearEntireCostmap'}
+REPO = PAKET.parents[1]
+GESTUETZT_VERLOREN = 'Standort seit 0.30 m nicht mehr streng bestaetigt: Neues im Blick'
+
+
+def _mission_texte():
+    """execution_policy des mission_manager aus dem Quellbaum (ROS-frei)."""
+    import importlib.util
+    pfad = REPO / 'src' / 'mission_manager' / 'mission_manager' / 'execution_policy.py'
+    spec = importlib.util.spec_from_file_location('execution_policy_quellbaum', pfad)
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
+
+
+def _bereit_gehalten(lauf):
+    """Freigabe laenger gehalten als die Rueckfallzeit (Entwurf 2.5): ein
+    spaeterer Verlust im Stand ist dann ein neuer Fall, kein Rueckfall."""
+    lauf.bis_bereit()
+    ende = lauf.zeit.now + policy.RELAPSE_TIME_S + 0.5
+    while lauf.zeit.now < ende:
+        status = lauf.schritt(probe='confirmed')
+    assert status['ready'] is True and status['phase'] == 'localized'
+    return status
+
+
+def _verlieren(lauf, **extra):
+    """Zwei widerlegte Proben: Verlust im Callback."""
+    extra.setdefault('search_possible_here', True)
+    lauf.probe('refuted', **extra)
+    lauf.probe('refuted', **extra)
+
+
+def _bis_auftrag(lauf, **eingaben):
+    generation = lauf.guard._global_generation
+    return lauf.bis(lambda _: lauf.guard._global_generation > generation,
+                    **eingaben)
+
+
+def _gestuetzt_verlieren(lauf):
+    """Fahrt mit Befehl, Lage nur gestuetzt: nach mehr als 0,30 m Verlust."""
+    lauf.tor_befehl = (0.1, 0.0)
+    lauf.tor(0.1, 0.0)                          # Befehl vor der Bewegung
+    x = lauf.odom_xy[0]
+    while not lauf.guard._pose_check_hold.lost:
+        x += 0.04
+        lauf.odometrie(x=x, v=0.2)
+        lauf.schritt(probe='supported')
+    lauf.odometrie(v=0.0)
+    lauf.tor_befehl = (0.0, 0.0)
+
+
+def _texte(status):
+    rel = status.get('relocalization') or {}
+    return [*status['reasons'], status['loss']['reason'] or '',
+            rel.get('reason') or '', rel.get('help_text') or '']
+
+
+def test_suchen_genau_die_neuen_parameter_und_ein_dienstnutzer_kein_sender_mehr():
+    with R.EchterKnoten('localization_guard', SCHATTEN) as node:
+        schatten = R.knoten_schnittstelle(node)
+        assert not hasattr(node, '_relocalization')
+    with R.EchterKnoten('localization_guard',
+                        SCHATTEN + ('auto_relocalization:=false',)) as node:
+        assert R.knoten_schnittstelle(node) == schatten
+    with R.EchterKnoten('localization_guard', SUCHEN) as node:
+        ist = R.knoten_schnittstelle(node)
+    soll = referenz_waechter()
+    assert ist['parameter'] == {
+        **soll['parameter'], **NEUE_PARAMETER, **SCHATTEN_PARAMETER,
+        **SUCHEN_PARAMETER}
+    # Kein Sender und kein Empfaenger mehr; einziger Dienstnutzer: lokale
+    # Kostenkarte leeren (Nav2). Nie ein Fahrbefehl.
+    assert ist['sender'] == schatten['sender']
+    assert ist['empfaenger'] == schatten['empfaenger']
+    assert ist['timer_s'] == schatten['timer_s']
+    assert ist['dienste'] == []
+    assert ist['kunden'] == [KOSTENKARTE_KUNDE]
+    assert {entry['typ'] for entry in ist['sender']} == {
+        'std_msgs/Bool', 'std_msgs/String'}
+
+
+@pytest.mark.parametrize('parameter', [
+    ('auto_relocalization:=true',),
+    SCHALTER + ('auto_relocalization:=true',),      # ohne Schatten
+    SCHATTEN + ("auto_relocalization:='true'",),
+    SUCHEN + ('relocalization_orders_without_turn:=0',),
+    SUCHEN + ('relocalization_pause_s:=0.0',),
+    SUCHEN + ('relocalization_order_timeout_s:=-1.0',),
+    SUCHEN + ('standstill_time_s:=0.0',),
+    SUCHEN + ('episode_reset_distance_m:=0.0',),
+    SUCHEN + ("local_costmap_clear_service:=' '",),
+])
+def test_suchen_ungueltig_startet_den_waechter_nicht(parameter):
+    with pytest.raises(Exception):
+        with R.EchterKnoten('localization_guard', parameter):
+            pass
+
+
+def test_vorgaben_der_suche_folgen_aus_start_ablauf_und_statusfrist():
+    waechter_vorgabe = {
+        name: eintrag['wert']
+        for name, eintrag in referenz_waechter()['parameter'].items()}
+    lokalisierer = {
+        name: eintrag['wert'] for name, eintrag in R.referenz_lesen(
+            'knoten_schnittstellen.json')['global_scan_localizer/vorgabe'][
+                'parameter'].items()}
+    neu = {name: eintrag['wert'] for name, eintrag in SUCHEN_PARAMETER.items()}
+    assert neu['relocalization_orders_without_turn'] == policy.ORDERS_WITHOUT_TURN
+    assert neu['relocalization_pause_s'] == policy.PAUSE_S == (
+        waechter_vorgabe['status_timeout_s'])
+    assert neu['relocalization_order_timeout_s'] == policy.ORDER_TIMEOUT_S
+    # Laenger als ein ganzer Auftrag: alle Versuche zu hoechstens 4,6 s
+    # Rechenzeit (K-6a) und die Abstaende dazwischen.
+    versuche = lokalisierer['maximum_attempts_per_reset']
+    ein_auftrag = versuche * 4.6 + (versuche - 1) * lokalisierer['retry_interval_s']
+    assert neu['relocalization_order_timeout_s'] > ein_auftrag
+    assert neu['standstill_time_s'] == policy.STANDSTILL_TIME_S
+    assert neu['episode_reset_distance_m'] == policy.EPISODE_RESET_DISTANCE_M
+    assert neu['episode_reset_distance_m'] > (
+        3 * waechter_vorgabe['global_scan_maximum_seed_error_m'])
+    # Dienst des Bestands: lokale Kostenkarte "local_costmap" (Nav2,
+    # nav2_params_real.yaml), Name clear_entirely_<Kostenkarte> wie in
+    # mock_servers und bt_orchestrator.
+    assert neu['local_costmap_clear_service'] == module.LOCAL_COSTMAP_CLEAR_SERVICE
+    nav2 = yaml.safe_load(
+        (PAKET / 'config' / 'nav2_params_real.yaml').read_text(encoding='utf-8'))
+    assert 'local_costmap' in nav2['local_costmap']
+    for datei in (
+            REPO / 'src' / 'mock_servers' / 'mock_servers' / 'mock_servers_node.py',
+            REPO / 'src' / 'bt_orchestrator' / 'config' / 'bt_params.yaml'):
+        assert module.LOCAL_COSTMAP_CLEAR_SERVICE in datei.read_text(encoding='utf-8')
+    with waechter(SUCHEN) as lauf:
+        ablauf = lauf.guard._relocalization
+        assert ablauf.relapse_time_s == POSE_CHECK_TIMEOUT_S
+        assert ablauf.look_around_steps == policy.LOOK_AROUND_STEPS
+
+
+def test_vor_dem_ersten_verlust_gleiche_freigabe_wie_stufe_pruefen():
+    """Gleiche Eingaenge mit Schatten und mit Stufe suchen, ohne Verlust:
+    dieselbe Folge von ready (auch aus Callbacks); jeder Haltegrund geht vor."""
+
+    def szenario(lauf, seed):
+        zufall = random.Random(seed)
+        ergebnis = []
+        lauf.bis_abgeschlossen()
+        for index in range(160):
+            stoerung = {}
+            if 40 <= index < 46:
+                stoerung['scan'] = False
+            if 60 <= index < 62:
+                stoerung['stddev'] = 0.35
+            if index == 80:
+                lauf.map_odom = (0.5, 0.0, 0.0)
+            lauf.amcl_sender = 2 if 100 <= index < 102 else 1
+            if index == 120:
+                stoerung['karte'] = R.KARTE_B
+            urteil = zufall.choices(
+                ['confirmed', 'supported', 'occluded', 'skipped', None],
+                weights=[60, 8, 8, 6, 15])[0]
+            ergebnis.append(lauf.schritt(probe=urteil, **stoerung)['ready'])
+        return ergebnis, list(lauf.ready)
+
+    for seed in range(4):
+        with waechter(SCHATTEN) as ohne_lauf:
+            ohne, ohne_gesendet = szenario(ohne_lauf, seed)
+        with waechter(SUCHEN) as mit_lauf:
+            mit, mit_gesendet = szenario(mit_lauf, seed)
+            assert mit_lauf.kostenkarte.anfragen == []
+        assert mit == ohne and mit_gesendet == ohne_gesendet, seed
+        assert any(mit) and not all(mit)
+
+
+def test_verlust_stillstand_suchauftrag_wiedergefunden_nie_fahrbefehle():
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        status = _bereit_gehalten(lauf)
+        assert status['relocalization']['failed_orders'] == 0
+        generation = guard._global_generation
+        lauf.ready.clear()
+        lauf.ereignisse.clear()
+        lauf.odometrie(w=0.05)                  # dreht noch: kein Stillstand
+        _verlieren(lauf)
+        # Erst der Halt, dann (asynchron) die lokale Kostenkarte.
+        assert lauf.ereignisse == [('ready', False), ('kostenkarte', 1)]
+        anfrage, zukunft = lauf.kostenkarte.anfragen[0]
+        assert type(anfrage).__name__ == 'ClearEntireCostmap_Request'
+        assert f'{module.RELOCALIZATION_LOSS_LOG}: {VERLOREN}' in lauf.logzeilen()
+        assert not any(zeile.startswith(module.POSE_CHECK_LOST_LOG)
+                       for zeile in lauf.logzeilen())
+        zukunft.fertig()
+        assert f'{module.COSTMAP_CLEARED_LOG} (Standort verloren).' in (
+            lauf.logzeilen())
+        # Solange Amadeus dreht: keine Suche; Bestaetigungen geben nicht frei.
+        for _ in range(10):
+            status = lauf.schritt(probe='confirmed')
+            assert status['ready'] is False and status['phase'] == 'lost'
+        assert guard._global_generation == generation
+        assert status['relocalization']['reason'].endswith('wartet auf Stillstand')
+        assert status['relocalization']['local_costmap_clear']['result'] == 'ok'
+        # 1,0 s Stillstand: Suchauftrag, neue Generation, Halteregel von vorn.
+        lauf.odometrie(w=0.0)
+        beginn = lauf.zeit.now
+        status = _bis_auftrag(lauf, probe='confirmed')
+        assert lauf.zeit.now - beginn >= policy.STANDSTILL_TIME_S
+        assert status['phase'] == 'searching' and status['ready'] is False
+        assert status['global_initialization'] == 'waiting'
+        assert guard._pose_check_hold.lost is False
+        assert guard._pose_check_minimum_stamp_ns is None
+        auftrag = [z for z in lauf.logzeilen()
+                   if z.startswith(module.RELOCALIZATION_ORDER_LOG)]
+        assert len(auftrag) == 1 and auftrag[0].startswith(
+            'Wiederfinden: Suchauftrag 1 von 2 (Fall ')
+        # Ablauf wie beim Start: Auftrag, Treffer, AMCL, zwei Bestaetigungen.
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert lauf.ready.count(True) == 1 and lauf.ready[-1] is True
+        assert status['phase'] == 'localized'
+        assert status['relocalization']['reason'] == 'Standort wiedergefunden'
+        assert status['pose_check']['kind'] == 'confirmed'
+        assert f'{module.RELOCALIZATION_RECOVERED_LOG}.' in lauf.logzeilen()
+        assert ('Kartenfeste Vollscan-Initialisierung gestartet; AMCL erhaelt '
+                'erst nach eindeutigem Treffer eine Startpose.') in lauf.logzeilen()
+        # Zweite Leerung bei bestaetigtem Suchtreffer, vor der Freigabe.
+        gruende = [eintrag for eintrag in lauf.ereignisse
+                   if eintrag[0] == 'kostenkarte']
+        assert len(gruende) == 2
+        assert lauf.ereignisse.index(('kostenkarte', 2)) < (
+            lauf.ereignisse.index(('ready', True)))
+        assert status['relocalization']['local_costmap_clear']['reason'] == (
+            'Suchtreffer bestaetigt')
+        # Ohne neuen Verlust keine weitere Leerung und kein Auftrag.
+        generation = guard._global_generation
+        for _ in range(20):
+            lauf.schritt(probe='confirmed')
+        assert guard._global_generation == generation
+        assert len(lauf.kostenkarte.anfragen) == 2
+
+
+def test_zwei_erschoepfte_auftraege_dann_braucht_hilfe_mit_text_fuer_die_app():
+    texte = _mission_texte()
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        status = lauf.takt()                    # stand schon: sofort Auftrag
+        assert status['phase'] == 'searching'
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.localization_user_text(bericht, fresh=True) == (
+            'Standort verloren. Amadeus sucht sich neu (Suche 1 von 2).')
+        lauf.schritt(vollscan=False)
+        assert guard._global_state == 'scan_matching'
+        lauf.erschoepft()
+        status = lauf.schritt(vollscan=False)
+        rel = status['relocalization']
+        assert status['phase'] == 'pausing'
+        assert (rel['failed_orders'], rel['order'], rel['order_result']) == (
+            1, 'exhausted', 'ambiguous')
+        gescheitert = lauf.zeit.now
+        _bis_auftrag(lauf, vollscan=False)
+        assert lauf.zeit.now - gescheitert >= policy.PAUSE_S
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        status = lauf.schritt(vollscan=False)
+        rel = status['relocalization']
+        assert status['phase'] == 'needs_help'
+        assert (rel['failed_orders'], rel['orders_max'], rel['help_reason']) == (
+            2, 2, 'no_unique_place')
+        assert rel['help_text'] == 'keine eindeutige Stelle'
+        assert ('Wiederfinden: braucht Hilfe: Braucht Hilfe: keine eindeutige '
+                'Stelle') in lauf.logzeilen()
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.localization_user_text(bericht, fresh=True) == (
+            texte.LOCALIZATION_TEXT_NEEDS_HELP + ' Grund: keine eindeutige Stelle.')
+        # Keine weiteren Auftraege, keine Freigabe.
+        generation = guard._global_generation
+        lauf.ready.clear()
+        for _ in range(100):
+            status = lauf.schritt(vollscan=False, probe='confirmed')
+        assert guard._global_generation == generation
+        assert status['phase'] == 'needs_help' and True not in lauf.ready
+        # Schieben (Bewegung ohne Befehl): neuer Fall, Suche nach Stillstand.
+        episode = status['relocalization']['episode']
+        _drehen_von_hand(lauf, 3)
+        status = lauf.takt()
+        assert status['phase'] == 'lost'
+        assert status['relocalization']['failed_orders'] == 0
+        assert status['relocalization']['episode'] == episode + 1
+        lauf.odometrie(w=0.0)
+        status = _bis_auftrag(lauf)
+        assert status['phase'] == 'searching'
+        assert lauf.bis(lambda s: s['ready'], probe='confirmed')['ready'] is True
+
+
+@pytest.mark.parametrize('moeglich,erwartet', [
+    (False, 'needs_help'), (None, 'searching'), (True, 'searching')],
+    ids=['eng', 'lage_in_der_wand', 'frei'])
+def test_hier_kann_ich_nicht_suchen_ohne_versuche_zu_verbrauchen(moeglich, erwartet):
+    texte = _mission_texte()
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        generation = guard._global_generation
+        _verlieren(lauf, search_possible_here=moeglich)
+        status = lauf.takt()
+        assert status['phase'] == erwartet
+        if erwartet == 'searching':
+            assert guard._global_generation > generation
+            return
+        rel = status['relocalization']
+        assert rel['help_reason'] == 'cannot_search_here'
+        assert rel['failed_orders'] == 0 and rel['search_possible_here'] is False
+        assert rel['help_text'].startswith('hier kann ich nicht suchen')
+        assert guard._global_generation == generation       # kein Auftrag
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert 'Grund: hier kann ich nicht suchen' in texte.localization_user_text(
+            bericht, fresh=True)
+        # Der Lokalisierer prueft die geglaubte Lage weiter: solange die Suche
+        # dort nicht moeglich ist, kein Auftrag und keine Freigabe.
+        for _ in range(30):
+            lauf.probe('refuted', search_possible_here=False)
+            status = lauf.schritt()
+        assert status['phase'] == 'needs_help'
+        assert guard._global_generation == generation
+        assert status['relocalization']['failed_orders'] == 0
+        # Liesse die Suche die Lage zu (Amadeus steht frei): Suche.
+        lauf.probe('refuted', search_possible_here=True)
+        status = lauf.takt()
+        assert status['phase'] == 'searching'
+        assert guard._global_generation > generation
+
+
+def test_eng_aber_von_hand_bewegt_sucht_trotzdem():
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        generation = guard._global_generation
+        _drehen_von_hand(lauf, 3)               # Versetzen mit Drehung
+        _verlieren(lauf, search_possible_here=False)
+        lauf.takt()
+        lauf.odometrie(w=0.0)
+        status = _bis_auftrag(lauf)
+        assert status['phase'] == 'searching'
+        assert status['relocalization']['displacement_suspected'] is True
+        assert guard._global_generation > generation
+
+
+@pytest.mark.parametrize('ergebnis_versuch,hilfe,einordnung', [
+    (5, 'view_blocked', 'no_fit'),
+    # Offener Punkt der Nachbesserung: Der letzte Versuch scheiterte mit
+    # einer Ausnahme; die Werte stammen von Versuch 4 und tragen keine
+    # Einordnung (kein "Sicht verdeckt" aus einem alten Ergebnis).
+    (4, 'no_unique_place', 'unknown'),
+], ids=['letzter_versuch', 'letzter_versuch_ohne_ergebnis'])
+def test_sicht_verdeckt_meldet_nicht_verloren(ergebnis_versuch, hilfe, einordnung):
+    """Entscheidung 3.12 a: Neues dicht vor dem Laser, nichts spricht fuer ein
+    Versetzen; weder Wartezeit noch gescheiterte Suche heissen "verloren"."""
+    texte = _mission_texte()
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        _gestuetzt_verlieren(lauf)
+        status = lauf.takt()
+        assert status['loss'] == {'kind': 'unconfirmed', 'reason': GESTUETZT_VERLOREN}
+        generation = guard._global_generation
+        # Etwas Neues verdeckt weiter die Sicht: warten, nicht suchen.
+        verlauf = [status]
+        for _ in range(15):
+            verlauf.append(lauf.schritt(probe='supported'))
+        status = verlauf[-1]
+        assert status['phase'] == 'view_blocked'
+        assert guard._global_generation == generation
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.localization_user_text(bericht, fresh=True) == (
+            texte.LOCALIZATION_TEXT_VIEW_BLOCKED)
+        # Proben bleiben aus: Suche; beide Auftraege passen nirgends gut genug.
+        verlauf.append(_bis_auftrag(lauf, vollscan=False))
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft(score=0.6)
+        verlauf.append(lauf.schritt(vollscan=False))
+        assert verlauf[-1]['phase'] == 'pausing'
+        verlauf.append(_bis_auftrag(lauf, vollscan=False))
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft(score=0.6, ergebnis_versuch=ergebnis_versuch)
+        status = lauf.schritt(vollscan=False)
+        verlauf.append(status)
+        rel = status['relocalization']
+        assert status['phase'] == 'needs_help'
+        assert (rel['help_reason'], rel['order_result']) == (hilfe, einordnung)
+        assert rel['displacement_suspected'] is False
+        for eintrag in verlauf:
+            for text in _texte(eintrag):
+                assert 'verloren' not in text, text
+        assert not any('verloren' in zeile for zeile in lauf.logzeilen())
+
+
+def test_widerlegt_und_passt_nirgends_heisst_nicht_sicht_verdeckt():
+    with waechter(SUCHEN) as lauf:
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        lauf.takt()
+        for _ in range(2):
+            lauf.schritt(vollscan=False)
+            lauf.erschoepft(score=0.6)
+            status = lauf.schritt(vollscan=False)
+            if status['phase'] == 'pausing':
+                _bis_auftrag(lauf, vollscan=False)
+        rel = status['relocalization']
+        assert status['phase'] == 'needs_help'
+        assert rel['help_reason'] == 'no_fit'
+        assert rel['displacement_suspected'] is True
+
+
+@pytest.mark.parametrize('fall', [
+    'nicht_bereit', 'ausnahme', 'fehler', 'abgebrochen', 'keine_antwort'])
+def test_kostenkarte_fehlschlag_wird_gemeldet_und_haelt_nichts_auf(fall):
+    erwartet = {
+        'nicht_bereit': 'Dienst nicht verfuegbar',
+        'ausnahme': 'Aufruf fehlgeschlagen: Kontext ungueltig',
+        'fehler': 'Fehler: Dienst abgestuerzt',
+        'abgebrochen': 'Aufruf abgebrochen',
+        'keine_antwort': 'keine Antwort in 5.0 s',
+    }[fall]
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        if fall == 'nicht_bereit':
+            lauf.kostenkarte.bereit = False
+        if fall == 'ausnahme':
+            lauf.kostenkarte.fehler = RuntimeError('Kontext ungueltig')
+        lauf.ready.clear()
+        generation = guard._global_generation
+        _verlieren(lauf)
+        assert lauf.ready == [False]            # der Halt kam zuerst
+        if fall in ('fehler', 'abgebrochen'):
+            zukunft = lauf.kostenkarte.anfragen[0][1]
+            if fall == 'fehler':
+                zukunft.fertig(fehler=RuntimeError('Dienst abgestuerzt'))
+            else:
+                zukunft.fertig(abgebrochen=True)
+        status = lauf.takt()
+        for _ in range(int(5.0 / 0.2) + 2 if fall == 'keine_antwort' else 0):
+            status = lauf.schritt(vollscan=False)
+        leerung = status['relocalization']['local_costmap_clear']
+        assert (leerung['result'], leerung['failures'], leerung['detail']) == (
+            'failed', 1, erwartet)
+        assert (f'{module.COSTMAP_CLEAR_FAILED_LOG} (Standort verloren): '
+                f'{erwartet}. Der Halt bleibt davon unberuehrt.') in lauf.logzeilen()
+        # Halt bleibt, der Ablauf geht weiter: Suchauftrag wie ohne Fehler.
+        assert True not in lauf.ready
+        assert guard._global_generation > generation
+        assert status['phase'] == 'searching'
+
+
+def test_neue_anfrage_wertet_eine_unbeantwortete_vorige_als_fehlschlag():
+    with waechter(SUCHEN) as lauf:
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        zukunft = lauf.kostenkarte.anfragen[0][1]
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        leerung = status['relocalization']['local_costmap_clear']
+        assert leerung['requests'] == 2 and leerung['failures'] == 1
+        assert any(zeile.startswith(
+            f'{module.COSTMAP_CLEAR_FAILED_LOG} (Standort verloren): keine '
+            'Antwort bis zur naechsten Anfrage') for zeile in lauf.logzeilen())
+        zukunft.fertig()                        # spaete Antwort: zaehlt nicht
+        assert lauf.takt()['relocalization']['local_costmap_clear'][
+            'failures'] == 1
+        assert not any(zeile.startswith(module.COSTMAP_CLEARED_LOG + ' (Standort')
+                       for zeile in lauf.logzeilen())
+
+
+def test_spaete_annahme_eines_verworfenen_auftrags_gibt_nie_frei_und_haelt_nichts_an():
+    with waechter(SUCHEN + ('relocalization_order_timeout_s:=3.0',)) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        lauf.takt()
+        lauf.schritt(vollscan=False)
+        assert guard._global_state == 'scan_matching'
+        verworfen = guard._global_generation
+        lauf.ready.clear()
+        # Lokalisierer schweigt: nach der Frist gescheitert, Pause.
+        status = lauf.bis(lambda s: s['phase'] == 'pausing', vollscan=False)
+        assert status['relocalization']['failed_orders'] == 1
+        # Jetzt nimmt er den verworfenen Auftrag doch noch an, Proben bestaetigen.
+        while lauf.zeit.now < guard._relocalization._pause_until - 0.3:
+            status = lauf.schritt(probe='confirmed')
+            assert status['ready'] is False and status['phase'] == 'pausing'
+        assert guard._global_state == 'completed'
+        assert guard._global_generation == verworfen
+        # Nach der Pause ein neuer Auftrag; erst dessen Annahme gibt frei.
+        _bis_auftrag(lauf, probe='confirmed')
+        assert guard._global_generation > verworfen
+        assert True not in lauf.ready
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert status['relocalization']['failed_orders'] == 1
+
+
+def test_bewegung_ohne_befehl_im_auftrag_verwirft_ihn_und_sucht_neu():
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        lauf.takt()
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        assert lauf.schritt(vollscan=False)['relocalization']['failed_orders'] == 1
+        status = _bis_auftrag(lauf, vollscan=False)
+        episode = status['relocalization']['episode']
+        generation = guard._global_generation
+        _drehen_von_hand(lauf, 3)
+        status = lauf.takt()
+        rel = status['relocalization']
+        assert status['phase'] == 'lost'
+        assert (rel['failed_orders'], rel['episode']) == (0, episode + 1)
+        assert rel['displacement_suspected'] is True
+        lauf.odometrie(w=0.0)
+        _bis_auftrag(lauf, vollscan=False)
+        assert guard._global_generation > generation
+
+
+def test_erster_start_erschoepft_sucht_neu_statt_sackgasse():
+    with waechter(SCHATTEN) as heute:
+        heute.schritt(vollscan=False)
+        heute.erschoepft()
+        generation = heute.guard._global_generation
+        for _ in range(60):
+            heute.schritt(vollscan=False)
+        assert heute.guard._global_generation == generation   # Sackgasse
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        lauf.schritt(vollscan=False)
+        assert guard._global_state == 'scan_matching'
+        lauf.erschoepft()
+        status = lauf.schritt(vollscan=False)
+        assert status['phase'] == 'pausing'
+        assert status['relocalization']['cause'] == 'start'
+        assert status['relocalization']['initial_start'] is True
+        assert 'verloren' not in status['relocalization']['reason']
+        _bis_auftrag(lauf)
+        assert any(zeile.startswith(module.RELOCALIZATION_ORDER_LOG)
+                   for zeile in lauf.logzeilen())
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert status['relocalization']['initial_start'] is False
+        # Nichts verloren: keine Leerung wegen Verlust, nur beim bestaetigten
+        # Treffer des zweiten Auftrags.
+        leerung = status['relocalization']['local_costmap_clear']
+        assert (leerung['requests'], leerung['reason']) == (
+            1, 'Suchtreffer bestaetigt')
+
+
+def test_kartenwechsel_im_ablauf_beginnt_von_vorn():
+    with waechter(SUCHEN) as lauf:
+        _bereit_gehalten(lauf)
+        _verlieren(lauf, search_possible_here=False)
+        assert lauf.takt()['phase'] == 'needs_help'
+        status = lauf.schritt(karte=R.KARTE_B)
+        rel = status['relocalization']
+        assert status['phase'] == 'start'
+        assert (rel['failed_orders'], rel['initial_start'], rel['help_reason']) == (
+            0, True, None)
+        status = lauf.bis(lambda s: s['ready'], karte=R.KARTE_B, probe='confirmed')
+        assert status['global_initialization_fingerprint'] == R.KARTE_B
+        assert status['phase'] == 'localized'
+
+
+def test_status_der_suche_nur_mit_schalter_und_lesbar_fuer_den_missionsdienst():
+    texte = _mission_texte()
+    with waechter(SCHATTEN) as lauf:
+        assert 'relocalization' not in lauf.bis_bereit()
+    with waechter(SUCHEN) as lauf:
+        status = lauf.bis_bereit()
+        assert set(status['relocalization']) == {
+            'phase', 'cause', 'reason', 'episode', 'failed_orders', 'orders_max',
+            'look_around_step', 'look_around_steps', 'help_reason', 'help_text',
+            'hold', 'displacement_suspected', 'order', 'order_result',
+            'check_verdict', 'search_possible_here', 'standing', 'initial_start',
+            'error', 'local_costmap_clear'}
+        assert set(status['relocalization']['local_costmap_clear']) == {
+            'service', 'requests', 'failures', 'result', 'reason', 'detail',
+            'age_seconds'}
+        for _ in range(3):
+            status = lauf.schritt(probe='confirmed')
+            bericht = texte.decode_localization_report(json.dumps(status))
+            assert bericht is not None and bericht['phase'] == 'localized'
+            assert texte.order_allowed(bericht, fresh=True) == (True, '')
+        _verlieren(lauf)
+        status = lauf.takt()
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert bericht is not None and bericht['relocalization'] is not None
+        assert texte.order_allowed(bericht, fresh=True)[0] is False
+
+
+def test_angenommener_auftrag_laeuft_bis_zur_freigabe_nicht_ab():
+    with waechter(SUCHEN + ('relocalization_order_timeout_s:=3.0',)) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        lauf.takt()
+        lauf.bis(lambda _: guard._global_state == 'completed')
+        for _ in range(25):                     # 5 s ohne Probe, Frist 3 s
+            status = lauf.schritt()
+            assert status['phase'] == 'searching' and status['ready'] is False
+        assert status['relocalization']['order'] == 'accepted'
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert status['relocalization']['failed_orders'] == 0
+
+
+def test_gefunden_unter_einem_meter_gefahren_wieder_widerlegt_zaehlt_als_gescheitert():
+    with waechter(SUCHEN) as lauf:
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        lauf.takt()
+        lauf.bis(lambda s: s['ready'], probe='confirmed')
+        ende = lauf.zeit.now + policy.RELAPSE_TIME_S + 1.0
+        while lauf.zeit.now < ende:             # laenger gehalten als 2,0 s
+            lauf.schritt(probe='confirmed')
+        lauf.tor_befehl = (0.1, 0.0)            # Fahrt mit Befehl, 0,48 m
+        lauf.tor(0.1, 0.0)                      # Befehl vor der Bewegung
+        x = lauf.odom_xy[0]
+        for _ in range(12):
+            x += 0.04
+            lauf.odometrie(x=x, v=0.2)
+            assert lauf.schritt(probe='confirmed')['ready'] is True
+        lauf.odometrie(v=0.0)
+        lauf.tor_befehl = (0.0, 0.0)
+        _verlieren(lauf)
+        status = lauf.takt()
+        rel = status['relocalization']
+        assert status['phase'] == 'pausing'
+        assert (rel['failed_orders'], rel['help_reason']) == (1, None)

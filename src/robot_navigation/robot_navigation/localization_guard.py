@@ -34,6 +34,7 @@ from robot_navigation.localization_contract import (
     decode_map_manager_binding,
     decode_pose_check,
     decode_semantic_binding,
+    global_scan_exhaustion,
     initialization_matches_bindings,
     matching_bindings,
     pose_matches_global_scan,
@@ -42,7 +43,14 @@ from robot_navigation.localization_contract import (
     transform_window_stable,
 )
 from robot_navigation.relocalization_policy import (
+    EPISODE_RESET_DISTANCE_M,
+    ORDER_TIMEOUT_S,
+    ORDERS_WITHOUT_TURN,
+    PAUSE_S,
     STANDSTILL_LINEAR_MPS,
+    STANDSTILL_TIME_S,
+    PolicyInputs,
+    RelocalizationPolicy,
     UnbiddenMotion,
 )
 
@@ -65,6 +73,26 @@ UNBIDDEN_INTERRUPTION = 'Bewegung ohne Befehl'
 # Ein Befehl liegt an, sobald ein Anteil des Fahrtor-Ausgangs darueber liegt
 # (wie die Nachrechnung in raumfahrt_messung, ohne_befehl_regel).
 GATE_OUTPUT_NONZERO = 1e-4
+# Paket Wiederfinden, Stufe suchen (auto_relocalization): Logzeilen
+# woertlich, damit Auftraege sie mit grep finden.
+RELOCALIZATION_ACTIVE_LOG = (
+    'Wiederfinden aktiv: nach einem Verlust sucht Amadeus im Stand von selbst '
+    'neu (Stufe suchen); der Waechter sendet nie Fahrbefehle')
+RELOCALIZATION_LOSS_LOG = (
+    'Wiederfinden: Freigabe entzogen; neue Suche im Stand, sobald Amadeus '
+    'steht')
+RELOCALIZATION_ORDER_LOG = 'Wiederfinden: Suchauftrag'
+RELOCALIZATION_PHASE_LOG = 'Wiederfinden: Phase'
+RELOCALIZATION_RECOVERED_LOG = 'Wiederfinden: Standort wiedergefunden'
+RELOCALIZATION_NEEDS_HELP_LOG = 'Wiederfinden: braucht Hilfe'
+# Lokale Kostenkarte nach erkanntem Verlust leeren (Entscheidung 3.12 b,
+# KONZEPT 10.16): vorhandener Dienst von Nav2, kein neuer Mechanismus.
+LOCAL_COSTMAP_CLEAR_SERVICE = '/local_costmap/clear_entirely_local_costmap'
+COSTMAP_CLEAR_LOG = 'Lokale Kostenkarte wird geleert'
+COSTMAP_CLEARED_LOG = 'Lokale Kostenkarte geleert'
+COSTMAP_CLEAR_FAILED_LOG = 'Lokale Kostenkarte nicht geleert'
+# Arten aus der Halteregel, die der Ablauf als Verlust mit neuer Suche kennt.
+_RELOCALIZATION_LOSS_KINDS = ('refuted', 'unconfirmed')
 
 
 class LocalizationGuard(Node):
@@ -112,6 +140,9 @@ class LocalizationGuard(Node):
         # Paket Wiederfinden, Stufe pruefen: "Bewegung ohne Befehl" nur als
         # Schatten (Status, Ende der Stetigkeit); entzieht nie die Freigabe.
         self.declare_parameter('unbidden_motion_watch', False)
+        # Paket Wiederfinden, Stufe suchen: nach einem Verlust im Stand neu
+        # suchen (Vollscan-Auftrag wie beim Start), nie Fahrbefehle.
+        self.declare_parameter('auto_relocalization', False)
 
         self._pose_topic = self._string_parameter('amcl_pose_topic')
         scan_topic = self._string_parameter('scan_topic')
@@ -139,6 +170,17 @@ class LocalizationGuard(Node):
             # deren Odometrie; ohne Lagepruefung gibt es beides nicht.
             raise ValueError(
                 'unbidden_motion_watch verlangt continuous_pose_check true')
+        self._auto_relocalization = self.get_parameter(
+            'auto_relocalization').value
+        if not isinstance(self._auto_relocalization, bool):
+            raise ValueError('auto_relocalization muss true oder false sein')
+        if self._auto_relocalization and not self._unbidden_motion_watch:
+            # Der Ablauf braucht den Verlust aus der Lagepruefung und, um aus
+            # "braucht Hilfe" herauszufinden, die Bewegung ohne Befehl
+            # (Stufe suchen schliesst pruefen ein).
+            raise ValueError(
+                'auto_relocalization verlangt continuous_pose_check und '
+                'unbidden_motion_watch true')
 
         self._status_timeout = self._positive_parameter('status_timeout_s')
         self._global_scan_timeout = self._positive_parameter(
@@ -268,6 +310,73 @@ class LocalizationGuard(Node):
             self._setup_pose_check(transient_qos)
         if self._unbidden_motion_watch:
             self._setup_unbidden_motion_watch()
+        if self._auto_relocalization:
+            self._setup_relocalization()
+
+    def _setup_relocalization(self):
+        """Stufe suchen: im Stand neu suchen (Entwurf 2.5, 3.2; W4b).
+
+        Der ROS-freie Ablauf relocalization_policy entscheidet; der Waechter
+        fuettert ihn je Takt und fuehrt nur zwei Aktionen aus: einen neuen
+        Vollscan-Auftrag (_restart_global_initialization, Versuche wie beim
+        Start) und das Leeren der lokalen Kostenkarte ueber den vorhandenen
+        Dienst von Nav2. Er sendet nie Fahrbefehle. Der Ablauf kann die
+        Freigabe nur zusaetzlich halten, nie erteilen.
+        """
+        # Nur mit Schalter: Ohne Stufe suchen bleibt der Waechter ohne
+        # Abhaengigkeit von nav2_msgs.
+        from nav2_msgs.srv import ClearEntireCostmap
+        # Aus derselben Lage sieht ein zweiter Auftrag dasselbe Bild; eine
+        # Wiederholung nur fuer Fluechtiges (Mensch im Bild).
+        self.declare_parameter(
+            'relocalization_orders_without_turn', ORDERS_WITHOUT_TURN)
+        # Vorhandene Statusfrist des Waechters (status_timeout_s); in der
+        # Pause bewegt sich nichts.
+        self.declare_parameter('relocalization_pause_s', PAUSE_S)
+        # Laenger als ein ganzer Auftrag: fuenf Versuche zu hoechstens 4,6 s
+        # (K-6a) plus vier Abstaende von 2,0 s, also 31 s.
+        self.declare_parameter('relocalization_order_timeout_s', ORDER_TIMEOUT_S)
+        # Halt aus 0,12 m/s: Glaetter 0,4 s, Verzug 0,15 s, Bremsen 0,1 s.
+        self.declare_parameter('standstill_time_s', STANDSTILL_TIME_S)
+        # Mehr als das Dreifache der Starttoleranz, rund zwei Roboterlaengen.
+        self.declare_parameter(
+            'episode_reset_distance_m', EPISODE_RESET_DISTANCE_M)
+        self.declare_parameter(
+            'local_costmap_clear_service', LOCAL_COSTMAP_CLEAR_SERVICE)
+        self._costmap_service = self._string_parameter(
+            'local_costmap_clear_service')
+        # Rueckfallzeit = Frist der Lagepruefung (Entwurf 2.5).
+        self._relocalization = RelocalizationPolicy(
+            orders_without_turn=self._count_parameter(
+                'relocalization_orders_without_turn'),
+            pause_s=self._positive_parameter('relocalization_pause_s'),
+            order_timeout_s=self._positive_parameter(
+                'relocalization_order_timeout_s'),
+            standstill_time_s=self._positive_parameter('standstill_time_s'),
+            relapse_time_s=self._pose_check_timeout,
+            episode_reset_distance_m=self._positive_parameter(
+                'episode_reset_distance_m'))
+        self._relocalization_output = None
+        self._relocalization_inputs = None
+        self._relocalization_order_result = None
+        self._relocalization_error = None
+        self._released_since_binding = False
+        self._commanded_since_release = False
+        self._unbidden_pending = False
+        self._odom_standing = False
+        self._costmap_request_type = ClearEntireCostmap.Request
+        self._costmap_client = self.create_client(
+            ClearEntireCostmap, self._costmap_service)
+        self._costmap_requests = 0
+        self._costmap_failures = 0
+        self._costmap_clear = None
+        self._costmap_clear_due = None
+        self._costmap_cleared_generation = None
+        self.get_logger().warn(
+            f'{RELOCALIZATION_ACTIVE_LOG} (hoechstens '
+            f'{self._relocalization.orders_without_turn} gescheiterte '
+            f'Suchauftraege je Fall, dann "braucht Hilfe"; lokale Kostenkarte '
+            f'nach Verlust ueber {self._costmap_service}).')
 
     def _setup_unbidden_motion_watch(self):
         """Schatten "Bewegung ohne Befehl" (Entwurf 2.4, 2.5; Entscheidung 3.5).
@@ -372,6 +481,10 @@ class LocalizationGuard(Node):
         self._pose_check_rejected = None
         self._pose_check_result = None
         self._pose_check_other_reasons = False
+        # Juengste angenommene Probe (auch ausgesetzt) mit Empfangszeit; liest
+        # nur der Ablauf der Stufe suchen.
+        self._pose_check_last_sample = None
+        self._pose_check_last_at = None
         self._odom_xy = None
         self._odom_received = None
         self._odom_path_m = 0.0
@@ -512,6 +625,14 @@ class LocalizationGuard(Node):
             return
         gap = not self._fresh(self._odom_received, self._odom_timeout, now)
         speed = math.hypot(twist.linear.x, twist.linear.y)
+        if self._auto_relocalization:
+            # Stillstand fuer den Ablauf (Totband wie der Schatten); ohne
+            # messbare Drehrate kein Stillstand.
+            rate = twist.angular.z
+            self._odom_standing = (
+                speed < self._unbidden.standstill_linear_mps
+                and math.isfinite(rate)
+                and abs(rate) < self._unbidden.standstill_angular_radps)
         if self._odom_xy is not None and (gap or speed >= STANDSTILL_LINEAR_MPS):
             # Ueber dem Totband der Odometrie (raumfahrt_messung STEHEN_V);
             # im Stand summiert sich kein Rauschen auf. Nach einer Luecke
@@ -531,9 +652,12 @@ class LocalizationGuard(Node):
             return
         now = time.monotonic()
         self._gate_output_received = now
-        self._unbidden.command(
-            now=now,
-            nonzero=any(abs(value) > GATE_OUTPUT_NONZERO for value in values))
+        nonzero = any(abs(value) > GATE_OUTPUT_NONZERO for value in values)
+        self._unbidden.command(now=now, nonzero=nonzero)
+        if self._auto_relocalization and nonzero:
+            # Seit der letzten Freigabe mit Befehl gefahren (Ablauf: ein
+            # Verlust im Stand nach laengerer Freigabe ist ein neuer Fall).
+            self._commanded_since_release = True
 
     def _watch_unbidden_motion(self, now, message):
         """Schatten: Ausloesung in den Status, Ende der Epoche, sonst nichts."""
@@ -548,6 +672,10 @@ class LocalizationGuard(Node):
         if moved is None:
             return
         distance, rotation = moved
+        if self._auto_relocalization:
+            # Stufe suchen: Jemand hat Amadeus bewegt; der Ablauf wertet das
+            # im naechsten Takt (neuer Fall, laufender Auftrag zaehlt nicht).
+            self._unbidden_pending = True
         new_movement = (
             self._unbidden_last is None
             or now - self._unbidden_last[0] > self._unbidden.quiet_s)
@@ -598,6 +726,8 @@ class LocalizationGuard(Node):
         self._pose_stamp_ns = None
         self._pose_check_minimum_stamp_ns = None
         self._pose_check_result = None
+        self._pose_check_last_sample = None
+        self._pose_check_last_at = None
         self._continuity.step(
             now=now, ready=False, odom_fresh=False, interrupted=reason,
             timeout_s=self._pose_check_timeout)
@@ -640,6 +770,8 @@ class LocalizationGuard(Node):
         except ValueError as error:
             self._pose_check_rejected = f'Probe nicht auswertbar: {error}'
             return
+        self._pose_check_last_sample = sample
+        self._pose_check_last_at = now
         # Direkt nach jeder Probe werten, nicht erst im naechsten Takt.
         self._pose_check_result = self._release_pose_check(now)
         free = self._pose_check_result[0]
@@ -652,10 +784,23 @@ class LocalizationGuard(Node):
             self._on_pose_check_lost(now)
         self._publish_continuity(only_on_change=True)
 
+    def _loss_clear_reason(self):
+        # "verloren" nur, wenn die Lage widerlegt ist (Entscheidung 3.12 a).
+        if self._pose_check_hold.lost_kind == 'refuted':
+            return 'Standort verloren'
+        return 'Standort nicht mehr streng bestaetigt'
+
+    def _log_pose_check_lost(self, reason):
+        # Mit Stufe suchen fuehrt nicht nur der Neustart aus dem Verlust.
+        line = (
+            RELOCALIZATION_LOSS_LOG if self._auto_relocalization
+            else POSE_CHECK_LOST_LOG)
+        self.get_logger().warn(f'{line}: {reason}')
+
     def _on_pose_check_lost(self, now):
         """Verlust: Freigabe sofort weg (wie beim Kartenwechsel), bleibend."""
         reason = self._pose_check_hold.lost_reason
-        self.get_logger().warn(f'{POSE_CHECK_LOST_LOG}: {reason}')
+        self._log_pose_check_lost(reason)
         if self._last_ready is True:
             self._ready_publisher.publish(Bool(data=False))
             self._last_ready = False
@@ -664,6 +809,9 @@ class LocalizationGuard(Node):
             now=now, ready=False, odom_fresh=False,
             interrupted='Standort verloren',
             timeout_s=self._pose_check_timeout)
+        if self._auto_relocalization:
+            # Erst der Halt (oben), dann die Kostenkarte; asynchron.
+            self._clear_local_costmap(now, self._loss_clear_reason())
 
     def _evaluate_pose_check(self, now):
         """Grund aus der Halteregel oder None; nur im Zustand completed."""
@@ -673,7 +821,10 @@ class LocalizationGuard(Node):
             reason = f'{reason} (zuletzt verworfen: {self._pose_check_rejected})'
         self._pose_check_result = (free, reason, kind)
         if self._pose_check_hold.lost and not was_lost:
-            self.get_logger().warn(f'{POSE_CHECK_LOST_LOG}: {reason}')
+            self._log_pose_check_lost(reason)
+            if self._auto_relocalization:
+                # Erst nach dem Senden von ready false in diesem Takt.
+                self._costmap_clear_due = self._loss_clear_reason()
         return None if free else reason
 
     def _publish_continuity(self, *, only_on_change=False):
@@ -746,6 +897,254 @@ class LocalizationGuard(Node):
             },
         }
 
+    # ------------------------------------------------------------------
+    # Paket Wiederfinden, Stufe suchen (nur mit auto_relocalization)
+    # ------------------------------------------------------------------
+    def _order_exhaustion(self):
+        """no_fit, ambiguous, unknown oder None fuer den laufenden Auftrag."""
+        return global_scan_exhaustion(
+            self._global_scan_status_data,
+            expected_fingerprint=self._global_fingerprint,
+            expected_generation=self._global_generation,
+            expected_initialization_id=self._global_initialization_id,
+            minimum_score=self._global_scan_minimum_score,
+            minimum_endpoint_ratio=self._global_scan_minimum_endpoint_ratio)
+
+    def _relocalization_step_inputs(self, now, pre_ready):
+        """Was der Waechter in diesem Takt weiss (PolicyInputs)."""
+        hold = self._pose_check_hold
+        result = self._pose_check_result
+        if pre_ready:
+            loss = 'none'
+        elif hold.lost:
+            loss = (
+                hold.lost_kind if hold.lost_kind in _RELOCALIZATION_LOSS_KINDS
+                else 'other')
+        elif (
+                not self._pose_check_other_reasons and result is not None
+                and result[2] == 'occluded'):
+            loss = 'occluded'
+        else:
+            loss = 'other'
+        exhaustion = None
+        if self._global_state == 'completed':
+            order = 'accepted'
+        elif self._global_state == 'scan_matching':
+            exhaustion = self._order_exhaustion()
+            order = 'running' if exhaustion is None else 'exhausted'
+        else:
+            order = 'none'
+        self._relocalization_order_result = exhaustion
+        # Urteil der juengsten frischen Probe zum aktuellen Auftrag (auch
+        # ausgesetzt); "Suche hier moeglich" nur aus einer gewerteten Probe.
+        latest = self._pose_check_last_sample
+        if latest is None or not self._fresh(
+                self._pose_check_last_at, self._pose_check_timeout, now):
+            latest = None
+        judged = hold.latest
+        if judged is None or not self._fresh(
+                hold.latest_at, self._pose_check_timeout, now):
+            judged = None
+        return PolicyInputs(
+            now=now, ready=pre_ready, loss=loss,
+            initial_start=not self._released_since_binding,
+            order=order, order_no_fit=exhaustion == 'no_fit',
+            check_verdict=None if latest is None else latest.verdict,
+            search_possible_here=(
+                None if judged is None else judged.search_possible_here),
+            odom_fresh=self._odom_path(now) is not None,
+            standing=self._odom_standing is True,
+            odom_path_m=self._odom_path_m,
+            commanded_motion=self._commanded_since_release,
+            unbidden=self._unbidden_pending)
+
+    def _step_relocalization(self, now, reasons):
+        """Ablauf je Takt; Grund, der die Freigabe zusaetzlich haelt, oder None.
+
+        Haelt der Ablauf seit dem vorigen Takt (Phasen lost, view_blocked,
+        pausing, looking_around, needs_help), sieht er keine Freigabe: Eine
+        spaete Annahme eines verworfenen Auftrags gibt nie frei und haelt den
+        Ablauf nie an. Aus diesen Phasen fuehrt nur ein neuer Suchauftrag.
+        """
+        previous = self._relocalization_output
+        held = previous is not None and previous.hold
+        pre_ready = not reasons and not held
+        inputs = self._relocalization_step_inputs(now, pre_ready)
+        self._unbidden_pending = False
+        self._relocalization_inputs = inputs
+        try:
+            output = self._relocalization.step(inputs)
+        except ValueError as error:
+            # fail-closed: der Ablauf ist nicht auswertbar, die Freigabe bleibt
+            # weg; der vorige Stand bleibt im Status.
+            self._relocalization_error = f'Wiederfinden nicht auswertbar: {error}'
+            return self._relocalization_error
+        self._relocalization_error = None
+        self._relocalization_output = output
+        self._log_relocalization_change(previous, output)
+        if output.start_order:
+            self._start_relocalization_order(output)
+            return output.reason
+        if (
+                output.phase == 'searching'
+                and self._global_state == 'completed'
+                and self._costmap_cleared_generation != self._global_generation):
+            # Der neue Suchtreffer ist bestaetigt: Marken, die seit dem
+            # Verlust an der falschen Stelle entstanden (etwa beim Schieben),
+            # vor der Freigabe verwerfen (Entscheidung 3.12 b).
+            self._costmap_cleared_generation = self._global_generation
+            self._costmap_clear_due = 'Suchtreffer bestaetigt'
+        if output.hold:
+            return output.reason
+        return None
+
+    def _start_relocalization_order(self, output):
+        """Neuer Vollscan-Auftrag im Stand (Entwurf 3.2 Schritt 2)."""
+        self._restart_global_initialization(
+            scan_error='Wiederfinden verlangt neuen Vollscan-Abgleich',
+            pose_error='Wiederfinden verlangt eine neue Vollscan-Startpose',
+            tf_error='Wiederfinden verlangt eine neue Vollscan-Startpose',
+            log=(
+                f'{RELOCALIZATION_ORDER_LOG} {output.failed_orders + 1} von '
+                f'{output.orders_max} (Fall {output.episode}): globale '
+                'AMCL-Initialisierung wird im Stand fail-closed wiederholt.'),
+            interruption='Neuer Suchauftrag')
+
+    def _log_relocalization_change(self, previous, output):
+        if previous is not None and previous.phase == output.phase:
+            return
+        logger = self.get_logger()
+        logger.warn(
+            f'{RELOCALIZATION_PHASE_LOG} {output.phase}: '
+            f'{output.reason or "Standort bestaetigt"}')
+        if output.phase == 'needs_help':
+            logger.warn(f'{RELOCALIZATION_NEEDS_HELP_LOG}: {output.reason}')
+        elif output.phase == 'localized' and output.reason:
+            logger.warn(f'{RELOCALIZATION_RECOVERED_LOG}.')
+
+    def _clear_local_costmap(self, now, reason):
+        """Lokale Kostenkarte leeren (Nav2-Dienst), asynchron.
+
+        Ein Fehlschlag wird gemeldet (Log, Status) und blockiert nie den
+        Halt: ready false ist vorher gesendet, hier wird nie gewartet, und
+        keine Ausnahme verlaesst diese Funktion.
+        """
+        previous = self._costmap_clear
+        if previous is not None and previous['result'] == 'pending':
+            self._finish_costmap_clear(
+                previous, now, False, 'keine Antwort bis zur naechsten Anfrage')
+        self._costmap_requests += 1
+        entry = {
+            'request': self._costmap_requests, 'reason': reason,
+            'requested_at': now, 'result': 'pending', 'detail': None,
+            'finished_at': None,
+        }
+        self._costmap_clear = entry
+        self.get_logger().warn(
+            f'{COSTMAP_CLEAR_LOG} ({reason}) ueber {self._costmap_service}.')
+        try:
+            if not self._costmap_client.service_is_ready():
+                self._finish_costmap_clear(
+                    entry, now, False, 'Dienst nicht verfuegbar')
+                return
+            future = self._costmap_client.call_async(
+                self._costmap_request_type())
+            future.add_done_callback(
+                lambda done, entry=entry: self._on_costmap_cleared(entry, done))
+        except Exception as error:  # noqa: BLE001 - nie den Waechter anhalten
+            self._finish_costmap_clear(
+                entry, now, False, f'Aufruf fehlgeschlagen: {error}')
+
+    def _on_costmap_cleared(self, entry, future):
+        if entry is not self._costmap_clear or entry['result'] != 'pending':
+            return  # spaete Antwort einer schon gewerteten Anfrage
+        now = time.monotonic()
+        try:
+            if future.cancelled():
+                self._finish_costmap_clear(entry, now, False, 'Aufruf abgebrochen')
+                return
+            future.result()
+        except Exception as error:  # noqa: BLE001
+            self._finish_costmap_clear(entry, now, False, f'Fehler: {error}')
+            return
+        self._finish_costmap_clear(entry, now, True, None)
+
+    def _finish_costmap_clear(self, entry, now, ok, detail):
+        entry['result'] = 'ok' if ok else 'failed'
+        entry['detail'] = detail
+        entry['finished_at'] = now
+        if ok:
+            self.get_logger().info(f'{COSTMAP_CLEARED_LOG} ({entry["reason"]}).')
+            return
+        self._costmap_failures += 1
+        self.get_logger().warn(
+            f'{COSTMAP_CLEAR_FAILED_LOG} ({entry["reason"]}): {detail}. '
+            'Der Halt bleibt davon unberuehrt.')
+
+    def _after_ready_published(self, now, ready):
+        """Stufe suchen, nach dem Senden von ready in diesem Takt."""
+        if ready and self._last_ready is not True:
+            self._released_since_binding = True
+            self._commanded_since_release = False
+        due, self._costmap_clear_due = self._costmap_clear_due, None
+        if due is not None:
+            self._clear_local_costmap(now, due)
+        entry = self._costmap_clear
+        if (
+                entry is not None and entry['result'] == 'pending'
+                and now - entry['requested_at'] > self._status_timeout):
+            self._finish_costmap_clear(
+                entry, now, False,
+                f'keine Antwort in {self._status_timeout:.1f} s')
+
+    def _relocalization_status(self, now):
+        """Block relocalization (nur mit Schalter); Felder fuer den
+        mission_manager: failed_orders, orders_max, look_around_step,
+        look_around_steps, help_text."""
+        output = self._relocalization_output
+        inputs = self._relocalization_inputs
+        entry = self._costmap_clear
+
+        def age(stamp):
+            return None if stamp is None else max(0.0, now - stamp)
+
+        help_text = None
+        if output is not None and output.phase == 'needs_help':
+            help_text = output.reason.removeprefix('Braucht Hilfe: ')
+        return {
+            'phase': None if output is None else output.phase,
+            'cause': None if output is None else (output.cause or None),
+            'reason': None if output is None else (output.reason or None),
+            'episode': None if output is None else output.episode,
+            'failed_orders': None if output is None else output.failed_orders,
+            'orders_max': None if output is None else output.orders_max,
+            'look_around_step': (
+                None if output is None else output.look_around_step),
+            'look_around_steps': None,
+            'help_reason': None if output is None else (output.help_reason or None),
+            'help_text': help_text,
+            'hold': None if output is None else output.hold,
+            'displacement_suspected': (
+                None if output is None else output.displacement_suspected),
+            'order': None if inputs is None else inputs.order,
+            'order_result': self._relocalization_order_result,
+            'check_verdict': None if inputs is None else inputs.check_verdict,
+            'search_possible_here': (
+                None if inputs is None else inputs.search_possible_here),
+            'standing': None if inputs is None else inputs.standing,
+            'initial_start': not self._released_since_binding,
+            'error': self._relocalization_error,
+            'local_costmap_clear': {
+                'service': self._costmap_service,
+                'requests': self._costmap_requests,
+                'failures': self._costmap_failures,
+                'result': None if entry is None else entry['result'],
+                'reason': None if entry is None else entry['reason'],
+                'detail': None if entry is None else entry['detail'],
+                'age_seconds': None if entry is None else age(entry['requested_at']),
+            },
+        }
+
     def _reset_global_initialization_for_binding_change(self):
         if self._global_fingerprint is None:
             return
@@ -766,6 +1165,13 @@ class LocalizationGuard(Node):
                 'Kartenfingerabdruck geaendert: globale AMCL-Initialisierung '
                 'wird fail-closed wiederholt.'),
             interruption='Kartenwechsel')
+        if self._auto_relocalization:
+            # Neuer Fall, Ablauf wie nach dem Start (Entwurf 3.2).
+            self._relocalization.reset()
+            self._relocalization_output = None
+            self._released_since_binding = False
+            self._commanded_since_release = False
+            self._unbidden_pending = False
 
     def _restart_global_initialization(
             self, *, scan_error, pose_error, tf_error, log, interruption):
@@ -1002,6 +1408,12 @@ class LocalizationGuard(Node):
                 pose_check_reason = self._evaluate_pose_check(now)
                 if pose_check_reason:
                     reasons.append(pose_check_reason)
+        if self._auto_relocalization:
+            # Stufe suchen: Der Ablauf kann die Freigabe nur zusaetzlich
+            # halten; jeder Grund davor geht vor.
+            relocalization_reason = self._step_relocalization(now, reasons)
+            if relocalization_reason:
+                reasons.append(relocalization_reason)
         return not reasons, reasons, pose_publishers
 
     def _tick(self):
@@ -1010,6 +1422,8 @@ class LocalizationGuard(Node):
         self._sample_map_to_odom(now)
         ready, reasons, pose_publishers = self._evaluate(now)
         self._ready_publisher.publish(Bool(data=ready))
+        if self._auto_relocalization:
+            self._after_ready_published(now, ready)
 
         quality = None
         if self._pose_quality is not None:
@@ -1083,6 +1497,15 @@ class LocalizationGuard(Node):
                 interrupted=None, timeout_s=self._pose_check_timeout)
             self._publish_continuity()
             payload.update(self._pose_check_status(now, ready, reasons))
+        if self._auto_relocalization:
+            # Phase des Ablaufs (Entwurf Abschnitt 3); localized genau mit
+            # ready, wie in Stufe pruefen. Ist der Ablauf nicht auswertbar,
+            # bleibt die Phase der Stufe pruefen (ready ist dann false).
+            if (
+                    self._relocalization_output is not None
+                    and self._relocalization_error is None):
+                payload['phase'] = self._relocalization_output.phase
+            payload['relocalization'] = self._relocalization_status(now)
         if self._unbidden_motion_watch:
             payload['unbidden_motion'] = self._unbidden_motion_status(now)
         self._status_publisher.publish(

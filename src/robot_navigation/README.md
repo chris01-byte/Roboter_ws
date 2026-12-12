@@ -257,3 +257,52 @@ Bewegungen, letzte Auslösung) und in der Logzeile
 beendet die Epoche der Stetigkeit. **Die Freigabe berührt das nicht**
 (Entscheidung 3.5); scharf geschaltet wird sie erst mit einem eigenen
 Zusatzschalter nach der Nachrechnung an Aufzeichnungen.
+
+### Wächter: im Stand neu suchen (Stufe `suchen`)
+
+Mit zusätzlich `auto_relocalization:=true` (nur zusammen mit
+`continuous_pose_check` und `unbidden_motion_watch`; sonst startet der
+Wächter nicht) folgt der Wächter dem ROS-freien Ablauf
+`relocalization_policy.RelocalizationPolicy` (Entwurf 2.5, 3.2). Er sendet
+nie Fahrbefehle; er führt nur zwei Aktionen aus:
+
+- **Suchauftrag:** Nach einem Verlust (zwei Proben `refuted` oder Brücke
+  „gestützt“ überschritten) und 1,0 s Stillstand laut `/odom` verwirft er den
+  Auftrag (`_restart_global_initialization`, wie beim Kartenwechsel) und
+  startet einen neuen Vollscan-Auftrag: neue Generation, fünf Versuche wie beim
+  Start, gleiche Grenzen, zwei übereinstimmende Scans, AMCL bestätigt, dann zwei
+  Proben `confirmed`. Logzeilen `Wiederfinden: Suchauftrag n von m (Fall k): …`
+  und wie beim Start `Kartenfeste Vollscan-Initialisierung gestartet; …`.
+  Gezählt werden nur gescheiterte Aufträge (erschöpft, Frist
+  `relocalization_order_timeout_s` 60 s, gleich widerlegt, Rückfall), höchstens
+  `relocalization_orders_without_turn` (2) je Fall, dazwischen
+  `relocalization_pause_s` (5 s); dann Phase `needs_help` („braucht Hilfe“).
+  Bewegung ohne Befehl (Schieben, Drehen von Hand) verwirft einen laufenden
+  Auftrag, beginnt einen neuen Fall und führt aus `needs_help` heraus.
+- **Lokale Kostenkarte leeren** (Entscheidung 3.12 b) über den vorhandenen
+  Nav2-Dienst `local_costmap_clear_service`
+  (`/local_costmap/clear_entirely_local_costmap`, `nav2_msgs/ClearEntireCostmap`):
+  sofort nach dem Verlust, nachdem `ready false` gesendet ist, und noch einmal,
+  wenn der neue Suchtreffer bestätigt ist (vor der Freigabe; Marken, die beim
+  Schieben an der falschen Stelle entstanden). Asynchron; ein Fehlschlag
+  (Dienst fehlt, Fehler, keine Antwort in `status_timeout_s`) steht als
+  `Lokale Kostenkarte nicht geleert (…): … Der Halt bleibt davon unberuehrt.`
+  im Log und im Status und hält nichts auf.
+
+Eigene Gründe statt verbrauchter Versuche: An einer Stelle, die die Suche nicht
+zulässt (Lageprüfung meldet `search_possible_here false`, etwa in einer engen
+Tür), heißt es „hier kann ich nicht suchen“ (`needs_help`, Grund
+`cannot_search_here`), ohne Auftrag (Entscheidung 3.11). Verdeckt etwas Neues
+die Sicht und spricht nichts für ein Versetzen, wartet der Wächter in Phase
+`view_blocked`, und eine daran gescheiterte Suche heißt „Sicht verdeckt“, nie
+„verloren“ (3.12 a). Ein erschöpfter Auftrag wird nur am Ergebnis seines
+letzten Versuchs eingeordnet (`global_scan_exhaustion`).
+
+Der Ablauf kann die Freigabe nur zusätzlich halten (Phasen `lost`,
+`view_blocked`, `pausing`, `looking_around`, `needs_help`), nie erteilen;
+jeder heutige Grund geht vor. In diesen Phasen sieht er keine Freigabe: Die
+späte Annahme eines verworfenen Auftrags gibt nie frei. Status mit Schalter:
+`phase` aus dem Ablauf und der Block `relocalization` (Fall, gescheiterte
+Aufträge, Grund, `help_text`, Leerung der Kostenkarte), den der
+`mission_manager` liest. Mit der Vorgabe `false` keine weiteren Parameter,
+kein Dienstnutzer, kein neuer Statusschlüssel.
