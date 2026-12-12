@@ -983,6 +983,8 @@ def test_lage_messgroessen():
                                    'richtig': True}
     assert m['halteweg_nach_verlust_m'] == 0.0 and m['suche_weg_m'] == 0.0
     assert m['drehsumme_bei_verlust_rad'] == pytest.approx(0.6, abs=0.01)
+    # seit der Gegenprüfung: Drehung durch den Antrieb bei falscher Lage (der Weg zählt sie nicht)
+    assert m['drehung_bei_falscher_lage_rad'] == pytest.approx(0.6, abs=0.01)
     assert m['ready_wechsel'] == 2 and m['suchlaeufe'] == 2 and m['fehlalarme'] == []
     # Fehlalarm nur, wenn die Lage um das Fallen herum richtig war
     falsch = mg.lage_messen(lage_v, verlauf, [(0.0, True), (5.0, False)], [], None, 0.0, 40.0)

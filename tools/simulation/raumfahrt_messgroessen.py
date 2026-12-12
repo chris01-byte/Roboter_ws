@@ -1857,6 +1857,10 @@ def lage_messen(lage_verlauf, verlauf, bereit, missionen, t_bezug=None, ab: floa
            'weg_bei_falscher_lage_m': round(weg_in_fenstern(verlauf, falsch), 4),
            'weg_bei_falscher_lage_stand_m': round(weg_in_fenstern(verlauf, falsch_stand), 4),
            'weg_bei_falscher_lage_mission_m': round(weg_in_fenstern(verlauf, falsch_mission), 4),
+           # seit der Gegenprüfung: Drehung durch den Antrieb bei falscher Lage (der Weg
+           # zählt Drehen auf der Stelle nicht; drehung_antrieb, ohne Drehung von Hand)
+           'drehung_bei_falscher_lage_rad': round(sum(
+               drehung_antrieb(verlauf, a, b) or 0.0 for a, b in falsch), 4),
            'nie_falsch_bestaetigt_s': round(max((b - a for a, b in bestaetigt), default=0.0), 3),
            'fehlalarme': [], 'verlust_erkannt_nach_s': None, 'wiedergefunden': None,
            'halteweg_nach_verlust_m': None, 'suche_weg_m': None, 'ready_wechsel': None,

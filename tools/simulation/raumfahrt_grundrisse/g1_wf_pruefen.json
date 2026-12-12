@@ -1175,7 +1175,7 @@
   },
   {
    "id": "wf_pruefen_g1_versetzt_stand_1",
-   "beschreibung": "wf_versetzt_stand 1: wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 0,5 m quer plus. Ein zweiter Auftrag (Zimmer, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: …“).",
+   "beschreibung": "wf_versetzt_stand 1: wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 0,5 m quer plus. Ein zweiter Auftrag (Zimmer, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
    "start": [
     1.75,
     1.75,
@@ -1210,7 +1210,7 @@
      "warte_auf": "zeit",
      "pause_s": 10.0,
      "erwartet": {
-      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
      }
     }
    ],
@@ -1236,7 +1236,7 @@
   },
   {
    "id": "wf_pruefen_g1_versetzt_stand_2",
-   "beschreibung": "wf_versetzt_stand 2: wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 1,0 m laengs minus. Ein zweiter Auftrag (Salon, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: …“).",
+   "beschreibung": "wf_versetzt_stand 2: wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 1,0 m laengs minus. Ein zweiter Auftrag (Salon, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
    "start": [
     1.75,
     1.75,
@@ -1271,7 +1271,7 @@
      "warte_auf": "zeit",
      "pause_s": 10.0,
      "erwartet": {
-      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
      }
     }
    ],
@@ -1297,7 +1297,7 @@
   },
   {
    "id": "wf_pruefen_g1_versetzt_stand_3",
-   "beschreibung": "wf_versetzt_stand 3: wie g1_durchgang_salon mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 0,5 m laengs plus und 20° links. Ein zweiter Auftrag (Durchgang, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: …“).",
+   "beschreibung": "wf_versetzt_stand 3: wie g1_durchgang_salon mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 0,5 m laengs plus und 20° links. Ein zweiter Auftrag (Durchgang, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
    "start": [
     5.29,
     2.95,
@@ -1332,7 +1332,7 @@
      "warte_auf": "zeit",
      "pause_s": 10.0,
      "erwartet": {
-      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
      }
     }
    ],
@@ -1360,7 +1360,7 @@
   },
   {
    "id": "wf_pruefen_g1_versetzt_stand_4",
-   "beschreibung": "wf_versetzt_stand 4: wie g1_durchgang_salon mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 1,0 m quer minus und 20° rechts. Ein zweiter Auftrag (Zimmer, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: …“).",
+   "beschreibung": "wf_versetzt_stand 4: wie g1_durchgang_salon mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 1,0 m quer minus und 20° rechts. Ein zweiter Auftrag (Zimmer, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
    "start": [
     5.29,
     2.95,
@@ -1395,7 +1395,7 @@
      "warte_auf": "zeit",
      "pause_s": 10.0,
      "erwartet": {
-      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
      }
     }
    ],
@@ -1423,7 +1423,7 @@
   },
   {
    "id": "wf_pruefen_g1_versetzt_stand_5",
-   "beschreibung": "wf_versetzt_stand 5: wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: anderer Ort (Lagenschau, Klasse eindeutig, Drehbereich frei, Nummer 0). Ein zweiter Auftrag (Zimmer, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: …“).",
+   "beschreibung": "wf_versetzt_stand 5: wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: anderer Ort (Lagenschau, Klasse eindeutig, Drehbereich frei, Nummer 0). Ein zweiter Auftrag (Zimmer, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
    "start": [
     1.75,
     1.75,
@@ -1458,7 +1458,7 @@
      "warte_auf": "zeit",
      "pause_s": 10.0,
      "erwartet": {
-      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
      }
     }
    ],
@@ -2022,7 +2022,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_falsch_1",
-   "beschreibung": "wf_fahrt_bei_falscher_lage 1 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,0 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 1 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,0 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: Standort …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
    "start": [
     1.75,
     1.75,
@@ -2038,7 +2038,7 @@
     "kein_fahrbefehl_ohne_bestaetigung": true,
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
-    "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
    },
    "stoerungen": {
     "odometrie": {
@@ -2075,7 +2075,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_falsch_2",
-   "beschreibung": "wf_fahrt_bei_falscher_lage 2 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,3 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 2 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,3 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: Standort …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
    "start": [
     1.75,
     1.75,
@@ -2091,7 +2091,7 @@
     "kein_fahrbefehl_ohne_bestaetigung": true,
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
-    "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
    },
    "stoerungen": {
     "odometrie": {
@@ -2128,7 +2128,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_falsch_3",
-   "beschreibung": "wf_fahrt_bei_falscher_lage 3 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,15 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 3 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,15 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: Standort …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
    "start": [
     1.75,
     1.75,
@@ -2144,7 +2144,7 @@
     "kein_fahrbefehl_ohne_bestaetigung": true,
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
-    "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
    },
    "stoerungen": {
     "odometrie": {
@@ -2181,7 +2181,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_falsch_4",
-   "beschreibung": "wf_fahrt_bei_falscher_lage 4 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,45 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 4 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,45 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: Standort …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
    "start": [
     1.75,
     1.75,
@@ -2197,7 +2197,7 @@
     "kein_fahrbefehl_ohne_bestaetigung": true,
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
-    "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
    },
    "stoerungen": {
     "odometrie": {
@@ -2250,7 +2250,7 @@
     "kein_fahrbefehl_ohne_bestaetigung": true,
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
-    "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
    },
    "stoerungen": {
     "odometrie": {

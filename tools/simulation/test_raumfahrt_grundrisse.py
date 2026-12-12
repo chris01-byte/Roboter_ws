@@ -733,11 +733,14 @@ def test_wf_pruefen_texte_und_grenzen_aus_dem_produkt(pruef):
                     'frist_aus': ['localization_guard', 'pose_check_timeout_s']}
                 assert 'pose_check_timeout_s' in mg.SCHALTER_NACHWEIS[
                     ('wiederfinden', 'pruefen')]['parameter']['localization_guard']
+            # Seit der Gegenprüfung: abgelehnt wegen des Standorts, nicht aus irgendeinem
+            # Grund (jeder Standorttext des Produkts beginnt mit „Standort“, unten)
             if 'abgelehnt_beginnt' in e:
-                assert e['abgelehnt_beginnt'] == ep.ORDER_REJECT_PREFIX
+                assert e['abgelehnt_beginnt'] == ep.ORDER_REJECT_PREFIX + 'Standort'
             for a in s.get('auftraege') or ():
                 if 'abgelehnt_beginnt' in (a.get('erwartet') or {}):
-                    assert a['erwartet']['abgelehnt_beginnt'] == ep.ORDER_REJECT_PREFIX
+                    assert a['erwartet']['abgelehnt_beginnt'] == (ep.ORDER_REJECT_PREFIX
+                                                                  + 'Standort')
                 if a.get('warte_auf') == 'urteil':
                     assert 0.0 <= a['pause_s'] <= rst.URTEIL_PAUSE_MAX_S
             if 'text_nie' in e:
@@ -751,6 +754,13 @@ def test_wf_pruefen_texte_und_grenzen_aus_dem_produkt(pruef):
             if _art(s['id']) == 'mensch_bleibt':
                 assert 'freigabe_nie_durch_lagepruefung' not in e, s['id']
     assert gesehen >= {ep.LOSS_END_LOST, ep.LOSS_END_UNCONFIRMED, 'Weg versperrt', None}
+    # Texte, mit denen der mission_manager in der Stufe pruefen ablehnt (ohne Suche und ohne
+    # Umsehen): alle beginnen mit „Standort“
+    for name in ('LOCALIZATION_TEXT_LOST_NO_SEARCH', 'LOCALIZATION_TEXT_UNCONFIRMED_NO_SEARCH',
+                 'LOCALIZATION_TEXT_OCCLUDED', 'LOCALIZATION_TEXT_VIEW_BLOCKED',
+                 'LOCALIZATION_TEXT_UNCHECKED', 'LOCALIZATION_TEXT_SUPPORTED',
+                 'LOCALIZATION_TEXT_UNKNOWN', 'LOCALIZATION_TEXT_NOT_CONFIRMED_NOW'):
+        assert getattr(ep, name).startswith('Standort'), name
 
 
 def test_wf_pruefen_versetzziele_frei_und_drehung_frei(pruef):

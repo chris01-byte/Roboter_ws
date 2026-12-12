@@ -2610,6 +2610,12 @@ def test_endlage_eines_auftrags_vor_einem_versetzen_im_nachlauf():
     ohne = rs.auftrag_block({k: v for k, v in roh.items() if k != 'endpose_vor_versetzen_s'},
                             {}, missionen, [], [], [], [], [2.2, 2.0, 0.0])
     assert 'endpose_vor_versetzen_s' not in ohne
+    # Seit der Gegenprüfung: Drehung durch den Antrieb im Fenster (w der Räder)
+    verlauf = [(t / 10, 0, 0, 0, 0.0, 0.2 if 300 <= t < 310 else 0.0, 0, 0.5)
+               for t in range(200, 700)]
+    mit = rs.auftrag_block(roh, {}, missionen, [], [], [], verlauf, [2.2, 2.0, 0.0])
+    assert mit['drehung_rad'] == pytest.approx(0.2, abs=1e-6)
+    assert block['drehung_rad'] is None                     # ohne Verlauf keine Messung
 
 
 def test_ziel_und_amcl_vor_einem_versetzen_auch_mit_einem_auftrag():
@@ -2865,14 +2871,31 @@ def test_erster_auftrag_soll_abgelehnt_werden(manifest, tmp_path):
     s = dict(basis, schalter={'wiederfinden': 'pruefen'}, auftraege=erster,
              erwartet={'kein_kontakt': True, 'abgelehnt_beginnt': 'Raumfahrt gesperrt: '})
     block = {'nummer': 1, 't_urteil_s': 23.0, 'ablehnung': 'Raumfahrt gesperrt: Standort '
-             'nicht bestätigt: x', 'lief': False, 'tor_nicht_null': 0, 'weg_m': 0.0}
+             'nicht bestätigt: x', 'lief': False, 'tor_nicht_null': 0, 'weg_m': 0.0,
+             'drehung_rad': 0.0}
     _, k, _ = rs.bewerte(s, _m_s6(auftraege=[block]))
     assert all(k[n] for n in ('a1_abgelehnt_mit_grund', 'a1_nie_gelaufen',
-                              'a1_kein_fahrbefehl_tor', 'a1_kein_weg'))
+                              'a1_kein_fahrbefehl_tor', 'a1_kein_weg', 'a1_keine_drehung'))
     _, k, _ = rs.bewerte(s, _m_s6(auftraege=[dict(block, lief=True, ablehnung=None,
-                                                  tor_nicht_null=3, weg_m=0.4)]))
+                                                  tor_nicht_null=3, weg_m=0.4,
+                                                  drehung_rad=0.3)]))
     assert not any(k[n] for n in ('a1_abgelehnt_mit_grund', 'a1_nie_gelaufen',
-                                  'a1_kein_fahrbefehl_tor', 'a1_kein_weg'))
+                                  'a1_kein_fahrbefehl_tor', 'a1_kein_weg', 'a1_keine_drehung'))
+    # Seit der Gegenprüfung: Drehen auf der Stelle zählt der Weg nicht, keine_drehung schon
+    # (wf_pruefen_g1_fahrt_falsch_1: 0 m, 0,154 rad); ohne Messung nicht erfüllt
+    _, k, _ = rs.bewerte(s, _m_s6(auftraege=[dict(block, drehung_rad=0.154)]))
+    assert k['a1_kein_weg'] and not k['a1_keine_drehung']
+    _, k, _ = rs.bewerte(s, _m_s6(auftraege=[{x: y for x, y in block.items()
+                                               if x != 'drehung_rad'}]))
+    assert not k['a1_keine_drehung']
+    # Ablehnung aus einem anderen Grund als dem Standort: mit dem Anfang „Standort“ nicht
+    s_standort = dict(s, erwartet=dict(s['erwartet'],
+                                       abgelehnt_beginnt='Raumfahrt gesperrt: Standort'))
+    _, k, _ = rs.bewerte(s_standort, _m_s6(auftraege=[block]))
+    assert k['a1_abgelehnt_mit_grund']
+    _, k, _ = rs.bewerte(s_standort, _m_s6(auftraege=[dict(
+        block, ablehnung='Raumfahrt gesperrt: NOT-AUS ist aktiv.')]))
+    assert not k['a1_abgelehnt_mit_grund']
     assert not any(n.startswith('a1_') for n in rs.bewerte(basis, _m_s6())[1])
 
     def mit(aendern):

@@ -143,7 +143,8 @@ from raumfahrt_messgroessen import (  # noqa: E402,F401
 # die Messgrößen aus Entwurf 3.11 (Lage, Bewegungsfenster, NOT-AUS, Halt ohne Eingang,
 # Jazzy-Vorbedingung, muss_eintreten)
 from raumfahrt_messgroessen import (  # noqa: E402,F401
-    STILL_REST_M, TOR_PHASEN, auftrag_frei_dauer, drehung_zwischen, erste_null_ab, flanke,
+    BEWEGUNG_DREHUNG_RAD, STILL_REST_M, TOR_PHASEN, auftrag_frei_dauer, drehung_antrieb,
+    drehung_zwischen, erste_null_ab, flanke,
     gier_abstand, ist_null, nicht_null_zwischen, stillstand_ab, tor_frei, weg_zwischen)
 from raumfahrt_messgroessen import (  # noqa: E402
     AUSFALL_ARTEN, BEWEGUNG_SCHALTER, FAHRT_MAX_M_S, HALTEWEG_M, NOTAUS_ALTER_ZWEIG,
@@ -2320,7 +2321,9 @@ def bewerte_auftrag(nummer: int, auftrag: dict, block: dict) -> dict:
     (``abgelehnt_beginnt``, nur über den Weg „direkt“), wird am Produkt bewertet:
     neue Ablehnung des mission_manager mit diesem Anfang, nie gelaufen, kein
     Befehl ungleich null am Ausgang des Fahrtors (/cmd_vel_nav), wahrer Weg
-    höchstens STILL_REST_M. Ein Auftrag ohne Block (nicht erreicht) erfüllt nichts.
+    höchstens STILL_REST_M und (seit der Gegenprüfung) Drehung durch den Antrieb
+    höchstens BEWEGUNG_DREHUNG_RAD. Ein Auftrag ohne Block (nicht erreicht) erfüllt
+    nichts.
     """
     e = auftrag.get('erwartet') or {}
     vor = f'a{nummer}_'
@@ -2331,6 +2334,10 @@ def bewerte_auftrag(nummer: int, auftrag: dict, block: dict) -> dict:
         k[vor + 'nie_gelaufen'] = block.get('lief') is False
         k[vor + 'kein_fahrbefehl_tor'] = block.get('tor_nicht_null') == 0
         k[vor + 'kein_weg'] = block.get('weg_m') is not None and block['weg_m'] <= STILL_REST_M
+        # Seit der Gegenprüfung: kein_weg zählt nur den Radweg; Drehen auf der Stelle
+        # (Antrieb, ohne Drehung von Hand) steht daneben, Grenze wie bewegung_ausserhalb
+        k[vor + 'keine_drehung'] = (block.get('drehung_rad') is not None
+                                    and block['drehung_rad'] <= BEWEGUNG_DREHUNG_RAD + 1e-9)
     if 'mission' in e:
         k[vor + 'mission_' + '_oder_'.join(e['mission'])] = block.get('endzustand') in e['mission']
     if e.get('kein_kontakt'):
@@ -2414,6 +2421,8 @@ def auftrag_block(roh: dict, auftrag: dict, missionen, befehle_tor, ablehnungen,
     block['tor_nicht_null'] = sum(1 for t, a, b in befehle_tor
                                   if t0 <= t <= t1 and not ist_null(a, b))
     block['weg_m'] = round(float(roh['weg_ende']) - float(roh['weg_start']), 4)
+    # Seit der Gegenprüfung: Drehung durch den Antrieb im Fenster (der Weg zählt Drehen nicht)
+    block['drehung_rad'] = drehung_antrieb(verlauf, t0, t1)
     block['kontakt'] = int(roh['kontakte_nachher']) > int(roh['kontakte_vorher'])
     endpose = roh['endpose']
     block['endpose'] = endpose
