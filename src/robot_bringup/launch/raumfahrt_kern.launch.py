@@ -109,19 +109,19 @@
 #  10.15), Stufen aus, beobachten, pruefen, suchen, umsehen; jede schliesst
 #  die vorige ein. Vorgabe aus: Knotensatz, Parameter, Themen und Verhalten
 #  wie vor dem Paket (der Lokalisierer steht woertlich im alten Zweig). In
-#  diesem Stand startbar sind aus, beobachten, pruefen und suchen; umsehen
-#  ist noch nicht gebaut und bricht vor dem Start ab. Von den Zusaetzen
+#  diesem Stand startbar sind alle fuenf Stufen. Von den Zusaetzen
 #  (WIEDERFINDEN_ZUSAETZE) ist wiederfinden_bewegung_scharf gebaut
 #  (WIEDERFINDEN_ZUSAETZE_GEBAUT, unten); wiederfinden_heck_bestaetigt ist
 #  noch nicht gebaut: Jede Angabe davon (auch false) bricht vor dem Start ab;
 #  ros2 launch naehme sie sonst still an.
 #  wiederfinden_bewegung_scharf (true/false, Vorgabe false): nur mit
-#  wiederfinden pruefen oder suchen (sonst Abbruch vor dem Start). Mit true
-#  bekommt nur der localization_guard unbidden_motion_loss true (echter
-#  Wahrheitswert): Bewegung ohne Fahrbefehl (Kreisel und Radsensoren,
-#  waehrend das Fahrtor null ausgibt) entzieht die Freigabe sofort, Phase
-#  lost; mit suchen sucht der Waechter nach Stillstand neu, mit pruefen
-#  bleibt das Fahrtor bis zum Neustart zu. Gerades Schieben ohne Drehung
+#  wiederfinden pruefen, suchen oder umsehen (sonst Abbruch vor dem
+#  Start). Mit true bekommt nur der localization_guard unbidden_motion_loss
+#  true (echter Wahrheitswert): Bewegung ohne Fahrbefehl (Kreisel und
+#  Radsensoren, waehrend das Fahrtor null ausgibt) entzieht die Freigabe
+#  sofort, Phase lost; mit suchen und umsehen sucht der Waechter nach
+#  Stillstand neu, mit pruefen bleibt das Fahrtor bis zum Neustart zu.
+#  Gerades Schieben ohne Drehung
 #  bemerkt der Zusatz nicht (die Odometrie zeigt beim Anheben und Schieben
 #  ueber die Stuetzraeder 0 m Weg, K-6k); das bleibt Aufgabe der
 #  Lagepruefung. Der Zusatz entzieht nur nach einer Freigabe aus dem
@@ -163,10 +163,23 @@
 #  Zeitstaffel und Umbenennungen bleiben wie mit pruefen. Ab suchen prueft
 #  der Start auch den Stand von Waechter und Wiederfinden-Ablauf
 #  (relocalization_policy).
+#  umsehen: dazu localization_guard mit allow_look_around true und ein
+#  Knoten mehr, localization_look_around (bei 12 s mit der Schutzkette).
+#  Nach einem erschoepften Suchauftrag darf der Waechter ein Umsehen-Fenster
+#  oeffnen, in dem der Umsehen-Knoten auf der Stelle dreht. Ohne den Zusatz
+#  wiederfinden_heck_bestaetigt legt der Knoten keinen Sender fuer
+#  Fahrbefehle an und lehnt jedes Fenster ab („Bereich hinter Amadeus nicht
+#  einsehbar“): Amadeus dreht nicht, der Ablauf ist der von suchen (danach
+#  „braucht Hilfe“ mit diesem Grund). Das Fahrtor bleibt unveraendert (ohne
+#  allow_look_around_unseen_rear laesst es kein Umsehen durch).
+#  Lokalisierer, mission_manager, Fahrtor, Kollisionsmonitor, Zeitstaffel und
+#  Umbenennungen bleiben wie mit suchen. Ab umsehen prueft der Start auch den
+#  Stand von Waechter, Umsehen-Knoten und Drehbereich (turn_area).
 #  Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nicht
 #  allein, sondern nur zusammen mit suchen mit Antrieb an den Roboter. Mit
 #  Antrieb ist von pruefen und suchen deshalb nur suchen startbar (suchen
-#  schliesst pruefen ein); raumfahrt.launch.py (der Start am Roboter) lehnt
+#  schliesst pruefen ein; umsehen schliesst suchen ein und geht wie suchen
+#  auch mit Antrieb); raumfahrt.launch.py (der Start am Roboter) lehnt
 #  pruefen mit antrieb:=true ab (WIEDERFINDEN_NUR_OHNE_ANTRIEB), ebenso
 #  tools/kartierung/start_raumfahrt.sh. Dieser Kern allein startet pruefen
 #  auch mit antrieb:=true: Ihn startet so nur die Simulation (mit
@@ -220,7 +233,7 @@ STAND_K6B = (
 # Paket Wiederfinden: Stufen des Startarguments wiederfinden (Kopf); jede
 # schliesst die vorige ein. Startbar sind in diesem Stand nur die gebauten.
 WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
 WIEDERFINDEN_VORGABE = 'aus'
 # Entscheidung des Integrators 3.8: pruefen geht nur zusammen mit suchen mit
 # Antrieb an den Roboter. raumfahrt.launch.py lehnt diese Stufen mit
@@ -236,9 +249,9 @@ WIEDERFINDEN_ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_best
 # Parameter true (echter Wahrheitswert), false und ohne Angabe nichts. Die
 # uebrigen Zusaetze aus WIEDERFINDEN_ZUSAETZE brechen weiter vor dem Start ab.
 WIEDERFINDEN_ZUSAETZE_GEBAUT = {
-    # Bewegung ohne Befehl entzieht die Freigabe (Waechter Commit 21);
-    # umsehen ist noch nicht gebaut.
-    'wiederfinden_bewegung_scharf': (('pruefen', 'suchen'), 'localization_guard',
+    # Bewegung ohne Befehl entzieht die Freigabe (Waechter Commit 21); auch
+    # mit umsehen (schliesst suchen ein).
+    'wiederfinden_bewegung_scharf': (('pruefen', 'suchen', 'umsehen'), 'localization_guard',
                                      'unbidden_motion_loss'),
 }
 WIEDERFINDEN_ZUSATZ_VORGABE = 'false'
@@ -252,7 +265,13 @@ WIEDERFINDEN_SCHALTER = (
     ('pruefen', 'localization_guard', 'unbidden_motion_watch'),
     ('pruefen', 'mission_manager', 'report_localization_state'),
     ('suchen', 'localization_guard', 'auto_relocalization'),
+    ('umsehen', 'localization_guard', 'allow_look_around'),
 )
+# Stufe umsehen: ein Knoten mehr, mit der Schutzkette (SCHUTZ_S). Ohne den
+# Zusatz wiederfinden_heck_bestaetigt ohne Parameter (rear_unseen_confirmed
+# bleibt bei der Vorgabe false: kein Sender fuer Fahrbefehle).
+UMSEHEN_KNOTEN = 'localization_look_around'
+UMSEHEN_AB = 'umsehen'
 # Meldung im Log je Stufe (woertlich, damit Auftraege sie mit grep finden)
 WIEDERFINDEN_MELDUNGEN = {
     'beobachten': (f'{WIEDERFINDEN_MELDUNG}: Stufe beobachten – laufende Lageprüfung nur als '
@@ -264,6 +283,10 @@ WIEDERFINDEN_MELDUNGEN = {
                'Verlust im Stand von selbst neu (Vollscan-Auftrag wie beim Start, keine '
                'Fahrbefehle) und leert die lokale Kostenkarte; eine beendete Raumfahrt bleibt '
                'beendet (neu beauftragen), nach gescheiterten Aufträgen braucht Amadeus Hilfe.'),
+    'umsehen': ('Wiederfinden: Stufe umsehen – wie suchen, dazu darf der Wächter zwischen zwei '
+                'Suchaufträgen ein Umsehen-Fenster öffnen; ohne Zusatz heck_bestaetigt legt der '
+                'Umsehen-Knoten keinen Sender für Fahrbefehle an und lehnt jedes Fenster ab '
+                '(Bereich hinter Amadeus nicht einsehbar): Amadeus dreht nicht.'),
 }
 # Meldung je gebautem Zusatz mit true (woertlich, damit Auftraege sie finden)
 WIEDERFINDEN_ZUSATZ_MELDUNGEN = {
@@ -295,6 +318,16 @@ STAND_WIEDERFINDEN = (
     ('suchen', 'robot_navigation', 'robot_navigation.relocalization_policy',
      ('RelocalizationPolicy',            # Ablauf: Auftrag, Pause, braucht Hilfe
       'cannot_search_here')),            # Entscheidung 3.11: hier kann ich nicht suchen
+    # Ein Waechter vor W4c uebergaebe allow_look_around still; ein alter Stand
+    # ohne Umsehen-Knoten oder Drehbereich startete den Knoten nicht.
+    ('umsehen', 'robot_navigation', 'robot_navigation.localization_guard',
+     ('allow_look_around',               # Umsehen-Fenster (W4c, Commit 27)
+      'decode_look_around_status')),     # liest den Status des Umsehen-Knotens
+    ('umsehen', 'robot_navigation', 'robot_navigation.localization_look_around',
+     ('LookAroundStep',                  # Ablauf je Fenster (Commit 28)
+      'rear_unseen_confirmed')),         # ohne Bestaetigung kein Sender fuer Fahrbefehle
+    ('umsehen', 'robot_navigation', 'robot_navigation.turn_area',
+     ('ring_points',)),                  # Drehbereich frei (Commit 25)
 )
 # Stand der Knoten je gebautem Zusatz mit true: (Paket, Modul, Namen). Ein
 # Waechter vor Commit 21 uebergaebe unbidden_motion_loss still (Bewegung ohne
@@ -399,6 +432,12 @@ def _zusaetze_pruefen(context):
                 'ist nur wiederfinden:=STUFE); nichts gestartet.')
 
 
+def _oder(stufen):
+    """pruefen oder suchen; pruefen, suchen oder umsehen."""
+    stufen = list(stufen)
+    return (', '.join(stufen[:-1]) + ' oder ' + stufen[-1]) if len(stufen) > 1 else stufen[0]
+
+
 def _zusatz_werte(context, stufe):
     """Gebaute Zusaetze -> {Name: True/False}; Abbruch bei ungueltiger Angabe.
 
@@ -414,7 +453,7 @@ def _zusatz_werte(context, stufe):
                                'nichts gestartet.')
         if wert == 'true' and stufe not in stufen:
             raise RuntimeError(
-                f'{name}:=true gilt nur mit wiederfinden:=' + ' oder '.join(stufen)
+                f'{name}:=true gilt nur mit wiederfinden:=' + _oder(stufen)
                 + f' (es läuft wiederfinden:={stufe}); nichts gestartet.')
         werte[name] = wert == 'true'
     return werte
@@ -563,6 +602,17 @@ def _knoten(context):
                  parameters=parameter({'continuous_pose_check': True})),
         ]
 
+    # Stufe umsehen: der Umsehen-Knoten mit der Schutzkette (12 s), ohne
+    # Umbenennung; ohne Zusatz ohne eigene Parameter (dann sendet er nie
+    # Fahrbefehle). Mit aus bis suchen: kein Knoten mehr.
+    umsehen = []
+    if rang >= WIEDERFINDEN_STUFEN.index(UMSEHEN_AB):
+        werte = schalter(UMSEHEN_KNOTEN)
+        umsehen.append(
+            Node(package='robot_navigation', executable=UMSEHEN_KNOTEN,
+                 name=UMSEHEN_KNOTEN, output='screen',
+                 parameters=parameter(*([werte] if werte else []))))
+
     nav2 = (nav2_real, NAV2_RAUMFAHRT)
     eintraege = []
     if zusatz:
@@ -651,6 +701,7 @@ def _knoten(context):
             Node(package='mission_manager', executable='mission_manager',
                  name='mission_manager', output='screen',
                  parameters=parameter(katalog, auftrag)),
+            *umsehen,
         ]),
     ]
     return eintraege
@@ -681,15 +732,16 @@ def generate_launch_description():
             'wiederfinden', default_value=WIEDERFINDEN_VORGABE,
             description='Paket Wiederfinden: aus (Vorgabe, wie vor dem Paket), beobachten '
                         '(laufende Lageprüfung nur als Status), pruefen (Lageprüfung ist '
-                        'Freigabebedingung des Wächters; am Roboter nur ohne Antrieb) oder '
+                        'Freigabebedingung des Wächters; am Roboter nur ohne Antrieb), '
                         'suchen (dazu neue Suche im Stand nach einem Verlust; am Roboter mit '
-                        'Antrieb statt pruefen); umsehen ist noch nicht gebaut.'),
+                        'Antrieb statt pruefen) oder umsehen (dazu Umsehen-Fenster des Wächters '
+                        'und Umsehen-Knoten; ohne Zusatz heck_bestaetigt dreht Amadeus nicht).'),
         DeclareLaunchArgument(
             'wiederfinden_bewegung_scharf', default_value=WIEDERFINDEN_ZUSATZ_VORGABE,
             description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
-                        'wiederfinden pruefen oder suchen: Bewegung ohne Fahrbefehl entzieht '
-                        'die Standortfreigabe des Wächters (unbidden_motion_loss); gerades '
-                        'Schieben ohne Drehung bemerkt er nicht.'),
+                        'wiederfinden pruefen, suchen oder umsehen: Bewegung ohne Fahrbefehl '
+                        'entzieht die Standortfreigabe des Wächters (unbidden_motion_loss); '
+                        'gerades Schieben ohne Drehung bemerkt er nicht.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '

@@ -3,8 +3,8 @@
 Schalter des Pakets Wiederfinden (docs/handkartierung/KONZEPT.md 2.22, 2.23,
 10.15): raumfahrt.launch.py und raumfahrt_kern.launch.py nehmen
 ``wiederfinden`` mit den Stufen aus, beobachten, pruefen, suchen, umsehen an.
-In diesem Stand startbar sind aus, beobachten, pruefen (am Roboter nur ohne
-Antrieb) und suchen (am Roboter auch mit Antrieb).
+In diesem Stand startbar sind alle fünf: aus, beobachten, pruefen (am Roboter
+nur ohne Antrieb), suchen und umsehen (am Roboter auch mit Antrieb).
 
 - ``aus`` (Vorgabe) ist ausdrücklich dasselbe wie ohne Argument: derselbe
   Lauf (Knoten, Parameter, Umbenennungen, Zeitstaffel, Meldungen), auch auf
@@ -27,12 +27,18 @@ Antrieb) und suchen (am Roboter auch mit Antrieb).
   Knoten bleiben wie mit pruefen, kein Knoten kommt hinzu. Der Start prüft
   dazu den Stand von Wächter und Wiederfinden-Ablauf. Mit Antrieb ist von
   pruefen und suchen nur suchen startbar (suchen schließt pruefen ein).
-- Jede andere Stufe bricht ab, bevor etwas startet (auch der Laser):
-  umsehen als „noch nicht gebaut“, alles andere als unbekannte Stufe. Der
-  Zusatz wiederfinden_heck_bestaetigt ist noch nicht gebaut: jede Angabe
-  bricht ab, auch false.
+- ``umsehen``: dazu nur der Wächter mit ``allow_look_around`` (echter
+  Wahrheitswert) und genau ein Knoten mehr, ``localization_look_around``
+  (robot_navigation, bei 12 s mit der Schutzkette, ohne Umbenennung, ohne
+  eigene Parameter: rear_unseen_confirmed bleibt false, der Knoten legt
+  keinen Sender für Fahrbefehle an). Fahrtor, Lokalisierer, mission_manager
+  und alle übrigen Knoten bleiben wie mit suchen. Der Start prüft dazu den
+  Stand von Wächter, Umsehen-Knoten und Drehbereich. Auch mit Antrieb.
+- Jede andere Stufe bricht ab, bevor etwas startet (auch der Laser), als
+  unbekannte Stufe. Der Zusatz wiederfinden_heck_bestaetigt ist noch nicht
+  gebaut: jede Angabe bricht ab, auch false.
 - Zusatz ``wiederfinden_bewegung_scharf`` (true/false, Vorgabe false), nur
-  mit pruefen oder suchen: Ohne Argument und mit false derselbe Lauf wie
+  mit pruefen, suchen oder umsehen: Ohne Argument und mit false derselbe Lauf wie
   heute; mit true bekommt nur der Wächter genau einen Schlüssel mehr
   (``unbidden_motion_loss``, echter Wahrheitswert) und der Start eine
   Meldung mehr. Der Start prüft dann auch den Stand von Wächter,
@@ -59,14 +65,15 @@ from test_raumfahrt_launch_contract import (  # noqa: E402
     _auswerten, _modul, _raumfahrt, _stand_vorgeben, _text, braucht_pakete)
 
 STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen')
-NICHT_GEBAUT = ('umsehen',)
+GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
+NICHT_GEBAUT = ()
 ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
 SCHARF = 'wiederfinden_bewegung_scharf'
 ZUSAETZE_NICHT_GEBAUT = ('wiederfinden_heck_bestaetigt',)
 LOKALISIERER = 'global_scan_localizer'
 WAECHTER = 'localization_guard'
 MISSION = 'mission_manager'
+UMSEHEN = 'localization_look_around'
 # Quelltexte dieses Stands (Lokalisierer, Lageprüfung, Wächter, Fahrtor und
 # mission_manager für STAND_K6B)
 NAVIGATION = SRC / 'robot_navigation' / 'robot_navigation'
@@ -77,6 +84,8 @@ WAECHTER_HEUTE = {'auto_global_localization': True, 'require_global_scan_match':
 WAECHTER_PRUEFEN = dict(WAECHTER_HEUTE, continuous_pose_check=True, unbidden_motion_watch=True)
 # Stufe suchen: dazu nur auto_relocalization am Wächter
 WAECHTER_SUCHEN = dict(WAECHTER_PRUEFEN, auto_relocalization=True)
+# Stufe umsehen: dazu nur allow_look_around am Wächter (und der Umsehen-Knoten)
+WAECHTER_UMSEHEN = dict(WAECHTER_SUCHEN, allow_look_around=True)
 MELDUNG_PRUEFEN = ('Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung '
                    'des Wächters (bei Verlust hält das Fahrtor bis zum Neustart), Bewegung ohne '
                    'Befehl nur als Schatten, mission_manager meldet den Standort.')
@@ -84,6 +93,10 @@ MELDUNG_SUCHEN = ('Wiederfinden: Stufe suchen – wie pruefen, dazu sucht der W�
                   'Verlust im Stand von selbst neu (Vollscan-Auftrag wie beim Start, keine '
                   'Fahrbefehle) und leert die lokale Kostenkarte; eine beendete Raumfahrt bleibt '
                   'beendet (neu beauftragen), nach gescheiterten Aufträgen braucht Amadeus Hilfe.')
+MELDUNG_UMSEHEN = ('Wiederfinden: Stufe umsehen – wie suchen, dazu darf der Wächter zwischen '
+                   'zwei Suchaufträgen ein Umsehen-Fenster öffnen; ohne Zusatz heck_bestaetigt '
+                   'legt der Umsehen-Knoten keinen Sender für Fahrbefehle an und lehnt jedes '
+                   'Fenster ab (Bereich hinter Amadeus nicht einsehbar): Amadeus dreht nicht.')
 OHNE_ANTRIEB_GRUND = ('wiederfinden:=pruefen nur ohne Antrieb (antrieb:=false): pruefen geht nur '
                       'zusammen mit suchen mit Antrieb an den Roboter (Entscheidung des '
                       'Integrators 3.8); mit Antrieb wiederfinden:=suchen (schließt pruefen ein)')
@@ -117,7 +130,8 @@ def _quelle(name, ordner=NAVIGATION):
 
 
 def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter=ECHT,
-           missionsdienst=ECHT, ablauf=ECHT, vertrag=ECHT, missionsregeln=ECHT):
+           missionsdienst=ECHT, ablauf=ECHT, vertrag=ECHT, missionsregeln=ECHT,
+           umsehen=ECHT, drehbereich=ECHT):
     """Gespielte robot_navigation und mission_manager vor allen anderen auf sys.path.
 
     In robot_navigation das Fahrtor dieses Stands (STAND_K6B) und
@@ -126,9 +140,10 @@ def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter
     Quelltext dieses Stands, None = Modul fehlt, sonst der Text.
     Unabhängig davon, welcher Stand in der geladenen Umgebung installiert
     ist. Dazu Lokalisierungsvertrag und Missionsregeln (execution_policy)
-    für den Zusatz bewegung_scharf. -> Pfade (Lokalisierer, Lageprüfung,
-    Wächter, mission_manager, Wiederfinden-Ablauf, Lokalisierungsvertrag,
-    Missionsregeln).
+    für den Zusatz bewegung_scharf, Umsehen-Knoten (localization_look_around)
+    und Drehbereich (turn_area) für die Stufe umsehen. -> Pfade (Lokalisierer,
+    Lageprüfung, Wächter, mission_manager, Wiederfinden-Ablauf,
+    Lokalisierungsvertrag, Missionsregeln, Umsehen-Knoten, Drehbereich).
     """
     tor = _stand_vorgeben(tmp_path, monkeypatch, *ALT_TOR, _quelle('cmd_vel_mission_gate.py'))
     pfade = []
@@ -156,6 +171,13 @@ def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter
         if text is not None:
             pfad.write_text(_quelle(name, quelle) if text is ECHT else text, encoding='utf-8')
         pfade.append(pfad)
+    # Stufe umsehen (STAND_WIEDERFINDEN): Umsehen-Knoten und Drehbereich
+    for name, text in (('localization_look_around.py', umsehen),
+                       ('turn_area.py', drehbereich)):
+        pfad = tor.parent / name
+        if text is not None:
+            pfad.write_text(_quelle(name) if text is ECHT else text, encoding='utf-8')
+        pfade.append(pfad)
     return tuple(pfade)
 
 
@@ -179,7 +201,11 @@ def test_stufen_vorgabe_und_argumente():
     # heck_bestaetigt noch nicht gebaut (nicht deklariert, nicht in den Argumenten)
     assert kern.WIEDERFINDEN_ZUSAETZE == ZUSAETZE
     assert kern.WIEDERFINDEN_ZUSAETZE_GEBAUT == {
-        SCHARF: (('pruefen', 'suchen'), WAECHTER, 'unbidden_motion_loss')}
+        SCHARF: (('pruefen', 'suchen', 'umsehen'), WAECHTER, 'unbidden_motion_loss')}
+    # umsehen schließt suchen ein und geht wie suchen auch mit Antrieb
+    assert 'umsehen' not in kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB
+    assert GEBAUT.index('umsehen') > GEBAUT.index('suchen')
+    assert (kern.UMSEHEN_KNOTEN, kern.UMSEHEN_AB) == (UMSEHEN, 'umsehen')
     assert kern.WIEDERFINDEN_ZUSATZ_VORGABE == 'false'
     raumfahrt = _modul(RAUMFAHRT)
     assert 'wiederfinden' in raumfahrt.ARGUMENTE
@@ -196,9 +222,11 @@ def test_stufen_vorgabe_und_argumente():
     assert set(kern.WIEDERFINDEN_MELDUNGEN) == set(GEBAUT) - {'aus'}
     assert kern.WIEDERFINDEN_MELDUNGEN['pruefen'] == MELDUNG_PRUEFEN
     assert kern.WIEDERFINDEN_MELDUNGEN['suchen'] == MELDUNG_SUCHEN
+    assert kern.WIEDERFINDEN_MELDUNGEN['umsehen'] == MELDUNG_UMSEHEN
     text = KERN.read_text(encoding='utf-8')
     assert "'Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung " in text
     assert "'Wiederfinden: Stufe suchen – wie pruefen, dazu sucht der Wächter nach einem '" in text
+    assert "'umsehen': ('Wiederfinden: Stufe umsehen – wie suchen, dazu darf der Wächter " in text
     for meldung in kern.WIEDERFINDEN_MELDUNGEN.values():
         assert not [z for z in ZAEHLZEILEN if z in meldung], meldung
     for modul in (kern, raumfahrt):
@@ -357,6 +385,7 @@ def test_schalter_der_tabelle_sind_die_parameter_der_knoten():
         ('pruefen', WAECHTER, 'unbidden_motion_watch'),
         ('pruefen', MISSION, 'report_localization_state'),
         ('suchen', WAECHTER, 'auto_relocalization'),
+        ('umsehen', WAECHTER, 'allow_look_around'),
     )
     quellen = {LOKALISIERER: _quelle('global_scan_localizer.py'),
                WAECHTER: _quelle('localization_guard.py'),
@@ -372,6 +401,9 @@ def test_schalter_der_tabelle_sind_die_parameter_der_knoten():
     # Wächter: die neue Suche verlangt Lageprüfung und Schatten (suchen schließt pruefen ein)
     assert "'auto_relocalization verlangt continuous_pose_check und '" in quellen[WAECHTER]
     assert WAECHTER_SUCHEN['unbidden_motion_watch'] is True
+    # Wächter: das Umsehen verlangt die neue Suche (umsehen schließt suchen ein)
+    assert "'allow_look_around verlangt auto_relocalization true'" in quellen[WAECHTER]
+    assert WAECHTER_UMSEHEN['auto_relocalization'] is True
 
 
 @braucht_pakete
@@ -759,6 +791,11 @@ def test_stand_wiederfinden_nennt_die_namen_der_knoten():
          ('auto_relocalization', 'clear_entirely_local_costmap')),
         ('suchen', 'robot_navigation', 'robot_navigation.relocalization_policy',
          ('RelocalizationPolicy', 'cannot_search_here')),
+        ('umsehen', 'robot_navigation', 'robot_navigation.localization_guard',
+         ('allow_look_around', 'decode_look_around_status')),
+        ('umsehen', 'robot_navigation', 'robot_navigation.localization_look_around',
+         ('LookAroundStep', 'rear_unseen_confirmed')),
+        ('umsehen', 'robot_navigation', 'robot_navigation.turn_area', ('ring_points',)),
     )
     for ab, paket, modul, namen in kern.STAND_WIEDERFINDEN:
         assert ab in GEBAUT and ab != 'aus'
@@ -784,6 +821,15 @@ def test_stand_wiederfinden_nennt_die_namen_der_knoten():
     assert "'/local_costmap/clear_entirely_local_costmap'" in waechter
     assert 'from robot_navigation.relocalization_policy import (' in waechter
     assert 'class RelocalizationPolicy:' in _quelle('relocalization_policy.py')
+    # Stufe umsehen: Schalter des Wächters mit Vorgabe aus; der Umsehen-Knoten mit
+    # Ablauf, Bestätigung (Vorgabe false) und Drehbereich aus turn_area
+    assert "self.declare_parameter('allow_look_around', False)" in waechter
+    assert 'def decode_look_around_status(' in waechter
+    umsehen = _quelle('localization_look_around.py')
+    assert 'class LookAroundStep:' in umsehen
+    assert "confirmed = parameter('rear_unseen_confirmed', False)" in umsehen
+    assert 'from robot_navigation import turn_area' in umsehen
+    assert 'def ring_points(' in _quelle('turn_area.py')
 
 
 # --- Köpfe ------------------------------------------------------------------------------
@@ -792,7 +838,8 @@ def test_koepfe_erklaeren_den_schalter():
     for satz in ('wiederfinden', 'aus, beobachten, pruefen, suchen, umsehen', 'Vorgabe aus',
                  'noch nicht gebaut', '/localization/pose_check_json', 'Niemand handelt danach',
                  'STAND_WIEDERFINDEN', 'erst messen',
-                 'startbar sind aus, beobachten, pruefen und suchen',
+                 'startbar sind alle fuenf Stufen', 'allow_look_around',
+                 'localization_look_around',
                  'report_localization_state', 'unbidden_motion_watch', 'auto_relocalization',
                  'Entscheidung des Integrators 3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB',
                  'WIEDERFINDEN_ZUSAETZE', 'wiederfinden_bewegung_scharf',
@@ -800,14 +847,17 @@ def test_koepfe_erklaeren_den_schalter():
         assert satz in kern, satz
     for satz in ('wiederfinden_bewegung_scharf (true/false, Vorgabe false)',
                  'unbidden_motion_loss', 'WIEDERFINDEN_ZUSAETZE_GEBAUT', 'STAND_ZUSAETZE',
-                 'Gerades Schieben ohne Drehung', 'pruefen oder suchen'):
+                 'Gerades Schieben ohne Drehung', 'pruefen, suchen oder umsehen',
+                 # Stufe umsehen: ohne den Zusatz dreht Amadeus nicht
+                 'Amadeus dreht nicht', 'umsehen schliesst suchen ein'):
         assert ' '.join(satz.split()) in ' '.join(kern.split()), satz
     # Gegenprüfung bau/scharf (Befund 5): beim Erststart wertet nichts eine Bewegung von
     # Hand. Sätze über mehrere Kommentarzeilen: ohne die Zeichen # verglichen
     fliesstext = ' '.join(w for w in kern.split() if w != '#')
     for satz in ('Vor der ersten Freigabe nach dem Start (Erststart) wertet weder er noch der '
                  'Ablauf der Stufe suchen eine Bewegung von Hand',
-                 'bei laufendem Start nicht versetzen'):
+                 'bei laufendem Start nicht versetzen',
+                 'legt der Knoten keinen Sender fuer Fahrbefehle an und lehnt jedes Fenster ab'):
         assert satz in fliesstext, satz
     raumfahrt = RAUMFAHRT.read_text(encoding='utf-8').split('import importlib.util')[0]
     for satz in ('wiederfinden (Vorgabe aus)', '[--wiederfinden STUFE]', 'noch nicht gebaut',
@@ -817,10 +867,19 @@ def test_koepfe_erklaeren_den_schalter():
                  'WIEDERFINDEN_ZUSAETZE', 'wiederfinden:=suchen', '[--bewegung-scharf]',
                  'wiederfinden_bewegung_scharf'):
         assert satz in raumfahrt, satz
+    for satz in ('und umsehen (dazu Umsehen-Fenster des Waechters',
+                 'dreht Amadeus mit umsehen nicht', 'Bereich hinter Amadeus nicht einsehbar',
+                 'nur mit wiederfinden pruefen, suchen oder umsehen'):
+        assert ' '.join(satz.split()) in ' '.join(
+            w for w in raumfahrt.split() if w != '#'), satz
     # Kein Kopf behauptet noch, suchen sei nicht gebaut
     for kopf in (kern, raumfahrt):
         assert 'suchen ist noch nicht gebaut' not in kopf
         assert 'suchen nicht gebaut ist' not in kopf
+        # umsehen ist gebaut: kein Kopf behauptet etwas anderes
+        flach = ' '.join(w for w in kopf.split() if w != '#')
+        assert 'umsehen ist noch nicht gebaut' not in flach
+        assert 'umsehen bricht ab' not in flach
 
 
 # --- Zusatz wiederfinden_bewegung_scharf -----------------------------------------------------
@@ -828,7 +887,8 @@ MELDUNG_SCHARF = ('Wiederfinden: Zusatz bewegung_scharf – Bewegung ohne Fahrbe
                   'Kreisel oder Weg laut Radsensoren, während das Fahrtor null ausgibt) entzieht '
                   'die Standortfreigabe des Wächters sofort; gerades Schieben ohne Drehung '
                   'bemerkt er nicht.')
-WAECHTER_STUFE = {'pruefen': WAECHTER_PRUEFEN, 'suchen': WAECHTER_SUCHEN}
+WAECHTER_STUFE = {'pruefen': WAECHTER_PRUEFEN, 'suchen': WAECHTER_SUCHEN,
+                  'umsehen': WAECHTER_UMSEHEN}
 
 
 def _starts_scharf(karte, stufe):
@@ -836,7 +896,7 @@ def _starts_scharf(karte, stufe):
     Antrieb) und der Kern mit und ohne Antrieb."""
     starts = [('raumfahrt-ohne', RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true',
                                              'antrieb': 'false', 'wiederfinden': stufe})]
-    if stufe == 'suchen':
+    if stufe in ('suchen', 'umsehen'):
         starts.append(('raumfahrt-mit', RAUMFAHRT, {'karte': karte,
                                                     'stillstand_bestaetigt': 'true',
                                                     'antrieb': 'true', 'wiederfinden': stufe}))
@@ -847,12 +907,12 @@ def _starts_scharf(karte, stufe):
 
 
 @braucht_pakete
-@pytest.mark.parametrize('stufe', ['aus', 'beobachten', 'pruefen', 'suchen'])
+@pytest.mark.parametrize('stufe', ['aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'])
 def test_scharf_ohne_argument_und_false_wie_heute(karte, monkeypatch, tmp_path, stufe):
     """Ohne Argument und mit false: derselbe Lauf (Knoten, Parameter, Umbenennungen,
     Zeitstaffel, Meldungen); der Wächter behält das Wörterbuch der Stufe."""
     _stand(tmp_path, monkeypatch)
-    starts = _starts_scharf(karte, 'suchen' if stufe == 'suchen' else 'pruefen')
+    starts = _starts_scharf(karte, stufe if stufe in ('suchen', 'umsehen') else 'pruefen')
     for name, start, argumente in starts:
         argumente = dict(argumente, wiederfinden=stufe)
         ohne = _auswerten(start, **argumente)
@@ -867,7 +927,7 @@ def test_scharf_ohne_argument_und_false_wie_heute(karte, monkeypatch, tmp_path, 
 
 
 @braucht_pakete
-@pytest.mark.parametrize('stufe', ['pruefen', 'suchen'])
+@pytest.mark.parametrize('stufe', ['pruefen', 'suchen', 'umsehen'])
 def test_scharf_true_genau_ein_schluessel_mehr_am_waechter(karte, monkeypatch, tmp_path, stufe):
     """Mit true: nur der Wächter ändert sich, um genau den Schlüssel unbidden_motion_loss
     (echter Wahrheitswert true); kein Knoten mehr oder weniger, gleiche Zeitstaffel, eine
@@ -902,7 +962,7 @@ def test_scharf_true_genau_ein_schluessel_mehr_am_waechter(karte, monkeypatch, t
 def test_scharf_zusatzparameter_zuletzt(karte, monkeypatch, tmp_path, zusatz):
     """Simulation des Kerns: die Parameterdatei auch am Wächter mit dem Zusatz zuletzt."""
     _stand(tmp_path, monkeypatch)
-    for stufe in ('pruefen', 'suchen'):
+    for stufe in ('pruefen', 'suchen', 'umsehen'):
         lauf = _auswerten(KERN, karte=karte, wiederfinden=stufe, zusatz_parameter=zusatz,
                           **{SCHARF: 'true'})
         assert lauf.eins(WAECHTER).parameter == [
@@ -913,15 +973,14 @@ def test_scharf_zusatzparameter_zuletzt(karte, monkeypatch, tmp_path, zusatz):
 
 @braucht_pakete
 @pytest.mark.parametrize('stufe, meldung', [
-    ('aus', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen oder suchen '
+    ('aus', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen, suchen oder umsehen '
             '(es läuft wiederfinden:=aus); nichts gestartet.'),
-    ('beobachten', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen oder suchen '
+    ('beobachten', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen, suchen oder umsehen '
                    '(es läuft wiederfinden:=beobachten); nichts gestartet.'),
-    ('umsehen', 'wiederfinden:=umsehen ist noch nicht gebaut'),
 ])
 def test_scharf_nur_mit_pruefen_oder_suchen(karte, monkeypatch, tmp_path, stufe, meldung):
-    """true mit einer anderen Stufe bricht ab, bevor etwas startet (auch der Laser);
-    mit false startet dieselbe Stufe (außer umsehen, das noch nicht gebaut ist)."""
+    """true mit einer anderen Stufe als pruefen, suchen oder umsehen bricht ab, bevor
+    etwas startet (auch der Laser); mit false startet dieselbe Stufe."""
     _stand(tmp_path, monkeypatch)
     for datei, argumente in ((RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'}),
                              (KERN, {'karte': karte})):
@@ -933,9 +992,8 @@ def test_scharf_nur_mit_pruefen_oder_suchen(karte, monkeypatch, tmp_path, stufe,
             assert lauf.knoten == [], (datei.name, antrieb)
             if datei == RAUMFAHRT:
                 assert lauf.meldungen == []
-            if stufe != 'umsehen':
-                assert KERN_NAMEN <= _auswerten(datei, antrieb=antrieb, wiederfinden=stufe,
-                                                **{SCHARF: 'false'}, **argumente).namen()
+            assert KERN_NAMEN <= _auswerten(datei, antrieb=antrieb, wiederfinden=stufe,
+                                            **{SCHARF: 'false'}, **argumente).namen()
     if stufe == 'aus':
         # Die Prüfung ganz oben allein (vor Basis und Kern) findet es selbst
         kontext = LaunchContext()
@@ -958,9 +1016,10 @@ def test_scharf_pruefen_mit_antrieb_bleibt_verboten(karte, monkeypatch, tmp_path
     with pytest.raises(RuntimeError, match=re.escape(OHNE_ANTRIEB_GRUND)):
         _raumfahrt(karte, lauf, antrieb='true', wiederfinden='pruefen', **{SCHARF: 'true'})
     assert lauf.knoten == [] and lauf.meldungen == []
-    mit = _raumfahrt(karte, antrieb='true', wiederfinden='suchen', **{SCHARF: 'true'})
-    assert mit.eins(WAECHTER).werte['unbidden_motion_loss'] is True
-    assert mit.eins('cmd_vel_mission_gate').werte['hwt601_active_drive'] is True
+    for stufe in ('suchen', 'umsehen'):
+        mit = _raumfahrt(karte, antrieb='true', wiederfinden=stufe, **{SCHARF: 'true'})
+        assert mit.eins(WAECHTER).werte['unbidden_motion_loss'] is True
+        assert mit.eins('cmd_vel_mission_gate').werte['hwt601_active_drive'] is True
 
 
 @braucht_pakete
@@ -1031,3 +1090,228 @@ def test_stand_zusaetze_nennt_die_namen_der_knoten():
         assert f"self.declare_parameter('{parameter}', False)" in waechter
     assert "'unbidden_motion_loss verlangt continuous_pose_check und '" in waechter
     assert WAECHTER_PRUEFEN['unbidden_motion_watch'] is True
+
+
+# --- umsehen: Umsehen-Fenster des Wächters, ein Knoten mehr ------------------------------
+def _paare_umsehen(karte):
+    """(suchen, umsehen) für den Roboterstart mit und ohne Antrieb und den Kern mit und
+    ohne Antrieb."""
+    paare = []
+    for antrieb in ('false', 'true'):
+        paare.append((_raumfahrt(karte, antrieb=antrieb, wiederfinden='suchen'),
+                      _raumfahrt(karte, antrieb=antrieb, wiederfinden='umsehen')))
+        paare.append((_auswerten(KERN, karte=karte, antrieb=antrieb, wiederfinden='suchen'),
+                      _auswerten(KERN, karte=karte, antrieb=antrieb, wiederfinden='umsehen')))
+    return paare
+
+
+def _umsehen_knoten_pruefen(knoten, parameter):
+    """Der Umsehen-Knoten: robot_navigation, eigener Name, 12 s, ohne Umbenennung, ohne
+    Namensraum, Präfix, Neustart oder Umgebung; Parameter genau ``parameter``."""
+    assert (knoten.paket, knoten.programm, knoten.name) == ('robot_navigation', UMSEHEN, UMSEHEN)
+    assert knoten.zeit == 12.0
+    assert knoten.umbenennungen == [] and knoten.argumente == []
+    assert knoten.namensraum == (None, None) and knoten.ros_argumente is None
+    assert knoten.praefix == '' and knoten.neustart is False
+    assert knoten.umgebung is None and knoten.umgebung_ersetzt is None
+    assert knoten.parameter == parameter
+
+
+@braucht_pakete
+def test_knotensatz_je_stufe_nur_umsehen_fuegt_einen_knoten_hinzu(karte, monkeypatch, tmp_path):
+    """Ohne Argument wie heute; aus bis suchen derselbe Knotensatz; nur umsehen genau einen
+    Knoten mehr (localization_look_around bei 12 s)."""
+    _stand(tmp_path, monkeypatch)
+    for antrieb in ('false', 'true'):
+        for start in ('raumfahrt', 'kern'):
+            def lauf(**mehr):
+                if start == 'raumfahrt':
+                    return _raumfahrt(karte, antrieb=antrieb, **mehr)
+                return _auswerten(KERN, karte=karte, antrieb=antrieb, **mehr)
+            ohne = lauf()
+            assert UMSEHEN not in ohne.namen()
+            for stufe in GEBAUT:
+                if start == 'raumfahrt' and antrieb == 'true' and stufe == 'pruefen':
+                    continue                              # Entscheidung 3.8
+                mit = lauf(wiederfinden=stufe)
+                if stufe == 'umsehen':
+                    assert mit.satz() - ohne.satz() == {(UMSEHEN, 'robot_navigation', UMSEHEN)}
+                    assert ohne.satz() <= mit.satz()
+                    assert len(mit.knoten) == len(ohne.knoten) + 1
+                else:
+                    assert mit.satz() == ohne.satz(), (start, antrieb, stufe)
+
+
+@braucht_pakete
+def test_umsehen_schliesst_suchen_ein(karte, monkeypatch, tmp_path):
+    """Gegenüber suchen: der Wächter bekommt allow_look_around (echter Wahrheitswert), ein
+    Knoten kommt hinzu (ohne eigene Parameter, also ohne Sender für Fahrbefehle), statt der
+    Meldung von suchen die von umsehen. Fahrtor, Lokalisierer, mission_manager und alle
+    übrigen Knoten bleiben gleich, auch Zeitstaffel und Umbenennungen."""
+    _stand(tmp_path, monkeypatch)
+    for suchen, umsehen in _paare_umsehen(karte):
+        assert umsehen.satz() - suchen.satz() == {(UMSEHEN, 'robot_navigation', UMSEHEN)}
+        assert len(umsehen.knoten) == len(suchen.knoten) + 1
+        for k in umsehen.knoten:
+            if k.name == UMSEHEN:
+                _umsehen_knoten_pruefen(k, [])
+                continue
+            vorher = suchen.eins(k.name)
+            assert k.zeit == vorher.zeit, k.name
+            assert _ohne_parameter(k) == _ohne_parameter(vorher), k.name
+            if k.name == WAECHTER:
+                assert vorher.parameter == [WAECHTER_SUCHEN]
+                assert k.parameter == [WAECHTER_UMSEHEN]
+                wert = k.werte['allow_look_around']
+                assert wert is True and type(wert) is bool
+            else:
+                # Fahrtor (kein allow_look_around_unseen_rear), Lokalisierer, mission_manager …
+                assert k == vorher, k.name
+        assert 'allow_look_around_unseen_rear' not in umsehen.eins(
+            'cmd_vel_mission_gate').werte
+        assert [MELDUNG_SUCHEN if m == MELDUNG_UMSEHEN else m
+                for m in umsehen.meldungen] == suchen.meldungen
+        assert MELDUNG_UMSEHEN in umsehen.meldungen
+
+
+@braucht_pakete
+def test_umsehen_gegen_aus(karte, monkeypatch, tmp_path):
+    """Gegenüber aus: Lokalisierer wie beobachten, Wächter wie suchen plus allow_look_around,
+    mission_manager wie pruefen, ein Knoten mehr; das Fahrtor bleibt gleich."""
+    _stand(tmp_path, monkeypatch)
+    for antrieb in ('false', 'true'):
+        for aus, umsehen in ((_raumfahrt(karte, antrieb=antrieb),
+                              _raumfahrt(karte, antrieb=antrieb, wiederfinden='umsehen')),
+                             (_auswerten(KERN, karte=karte, antrieb=antrieb),
+                              _auswerten(KERN, karte=karte, antrieb=antrieb,
+                                         wiederfinden='umsehen'))):
+            for k in umsehen.knoten:
+                if k.name == UMSEHEN:
+                    continue
+                vorher = aus.eins(k.name)
+                if k.name == LOKALISIERER:
+                    assert k.parameter == [{'continuous_pose_check': True}]
+                elif k.name == WAECHTER:
+                    assert k.parameter == [WAECHTER_UMSEHEN]
+                elif k.name == MISSION:
+                    assert k.parameter[1] == dict(vorher.parameter[1],
+                                                  report_localization_state=True)
+                else:
+                    assert k == vorher, k.name
+            assert umsehen.eins('cmd_vel_mission_gate') == aus.eins('cmd_vel_mission_gate')
+            neu = [m for m in umsehen.meldungen if m not in aus.meldungen]
+            assert neu == [MELDUNG_UMSEHEN]
+
+
+@braucht_pakete
+def test_umsehen_mit_antrieb_startet_die_raumfahrt(karte, monkeypatch, tmp_path):
+    """umsehen schließt suchen ein und geht wie suchen auch mit Antrieb; ohne den Zusatz
+    heck_bestaetigt dreht Amadeus dabei nicht (Knoten ohne Sender für Fahrbefehle)."""
+    _stand(tmp_path, monkeypatch)
+    lauf = _raumfahrt(karte, antrieb='true', wiederfinden='umsehen')
+    assert KERN_NAMEN | {UMSEHEN} <= lauf.namen()
+    assert lauf.eins('cmd_vel_mission_gate').werte['hwt601_active_drive'] is True
+    assert lauf.eins(WAECHTER).werte == WAECHTER_UMSEHEN
+    _umsehen_knoten_pruefen(lauf.eins(UMSEHEN), [])
+    kontext = LaunchContext()
+    kontext.launch_configurations.update({'karte': karte, 'stillstand_bestaetigt': 'true',
+                                          'antrieb': 'true', 'wiederfinden': 'umsehen'})
+    modul = _modul(RAUMFAHRT)
+    for eintrag in modul.generate_launch_description().entities:
+        if isinstance(eintrag, DeclareLaunchArgument):
+            eintrag.execute(kontext)
+    assert modul._pruefen(kontext) == []
+
+
+@braucht_pakete
+def test_umsehen_zusatzparameter_zuletzt(karte, monkeypatch, tmp_path, zusatz):
+    """Simulation des Kerns: die Parameterdatei auch am Umsehen-Knoten zuletzt (dort als
+    einzige)."""
+    _stand(tmp_path, monkeypatch)
+    for antrieb in ('false', 'true'):
+        lauf = _auswerten(KERN, karte=karte, antrieb=antrieb, wiederfinden='umsehen',
+                          zusatz_parameter=zusatz)
+        assert lauf.eins(WAECHTER).parameter == [WAECHTER_UMSEHEN, zusatz]
+        _umsehen_knoten_pruefen(lauf.eins(UMSEHEN), [zusatz])
+        for name in KERN_NAMEN | {UMSEHEN}:
+            assert lauf.eins(name).parameter[-1] == zusatz, name
+
+
+@braucht_pakete
+def test_umsehen_niemand_auf_cmd_vel(karte, monkeypatch, tmp_path):
+    """Der Umsehen-Knoten hat keine Umbenennung (er sendet fest auf den Sucheingang des
+    Fahrtors); kein Knoten außer dem Kollisionsmonitor schreibt auf /cmd_vel."""
+    _stand(tmp_path, monkeypatch)
+    lauf = _raumfahrt(karte, antrieb='true', wiederfinden='umsehen')
+    for k in lauf.knoten:
+        for _, ziel in k.umbenennungen:
+            assert ziel.lstrip('/') != 'cmd_vel', k
+    quelle = _quelle('localization_look_around.py')
+    assert "COMMAND_TOPIC = '/cmd_vel_localization_raw'" in quelle
+    assert "'/cmd_vel'" not in quelle
+    # Das Fahrtor liest dort (Sucheingang, seit jeher abonniert)
+    assert ("'localization_search_input_topic', '/cmd_vel_localization_raw'"
+            in _quelle('cmd_vel_mission_gate.py'))
+
+
+def test_waechter_und_umsehen_knoten_nutzen_dieselben_themen():
+    """Fenster-Nummer und Status: Vorgaben von Wächter und Umsehen-Knoten gleich, je nur
+    über die Vorgaben (die Startdatei setzt keine Themen)."""
+    waechter = _quelle('localization_guard.py')
+    umsehen = _quelle('localization_look_around.py')
+    for waechter_name, knoten_name, thema in (
+            ('look_around_window_topic', 'window_topic', '/localization/look_around_window'),
+            ('look_around_status_topic', 'status_topic', '/localization/look_around_json')):
+        assert f"'{waechter_name}', '{thema}')" in waechter
+        assert f"parameter('{knoten_name}', '{thema}')" in umsehen
+    tor = _quelle('cmd_vel_mission_gate.py')
+    assert "'look_around_window_topic', '/localization/look_around_window')" in tor
+
+
+@braucht_pakete
+@pytest.mark.parametrize('teil, text, datei, fehlt', [
+    ('waechter', None, 'localization_guard.py', 'allow_look_around'),
+    ('umsehen', '# Umsehen-Knoten vor Commit 28\n', 'localization_look_around.py',
+     'LookAroundStep, rear_unseen_confirmed'),
+    ('drehbereich', '# turn_area ohne Zählung\n', 'turn_area.py', 'ring_points'),
+], ids=['waechter-vor-27', 'umsehen-alt', 'drehbereich-alt'])
+def test_alter_stand_bricht_erst_mit_umsehen_ab(karte, monkeypatch, tmp_path, teil, text,
+                                               datei, fehlt):
+    """rclpy übergeht unbekannte Parameter still: Ein Wächter vor W4c liefe mit umsehen ohne
+    Umsehen-Fenster; ein alter Stand ohne Umsehen-Knoten startete ihn nicht. Mit aus bis
+    suchen startet derselbe Stand."""
+    if teil == 'waechter':
+        # Wächter der Stufe suchen (vor W4c): alles bis suchen, kein Umsehen
+        text = _quelle('localization_guard.py').replace('allow_look_around', 'umsehen_aus')
+    pfade = dict(zip(('global_scan_localizer.py', 'pose_check.py', 'localization_guard.py',
+                      'mission_manager_node.py', 'relocalization_policy.py',
+                      'localization_contract.py', 'execution_policy.py',
+                      'localization_look_around.py', 'turn_area.py'),
+                     _stand(tmp_path, monkeypatch, **{teil: text})))
+    meldung = ('robot_navigation ist zu alt für wiederfinden:=umsehen: zuerst neu bauen; '
+               'nichts gestartet')
+    for start, argumente in ((KERN, {'karte': karte}),
+                             (RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'})):
+        for antrieb in ('false', 'true'):
+            lauf = Lauf()
+            with pytest.raises(RuntimeError, match=re.escape(meldung)) as fehler:
+                _auswerten(start, lauf, antrieb=antrieb, wiederfinden='umsehen', **argumente)
+            assert lauf.knoten == [], (start.name, antrieb)          # auch der Laser nicht
+            assert str(pfade[datei]) in str(fehler.value)
+            assert f'kennt {fehlt} nicht' in str(fehler.value)
+        for stufe in ('aus', 'beobachten', 'pruefen', 'suchen'):
+            assert KERN_NAMEN <= _auswerten(start, wiederfinden=stufe, **argumente).namen()
+
+
+@braucht_pakete
+@pytest.mark.parametrize('teil, modul', [('umsehen', 'localization_look_around'),
+                                         ('drehbereich', 'turn_area')])
+def test_fehlender_umsehen_knoten_bricht_erst_mit_umsehen_ab(karte, monkeypatch, tmp_path,
+                                                             teil, modul):
+    _stand(tmp_path, monkeypatch, **{teil: None})
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match='robot_navigation ist nicht importierbar '
+                                           rf'\(robot_navigation.{modul}'):
+        _raumfahrt(karte, lauf, wiederfinden='umsehen')
+    assert lauf.knoten == []
+    assert KERN_NAMEN <= _raumfahrt(karte, wiederfinden='suchen').namen()

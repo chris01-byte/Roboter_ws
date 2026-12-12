@@ -1697,7 +1697,11 @@ def test_pruefen_nachweis_wie_kern_waechter_und_mission_manager():
     rang = stufen.index
     schalter = _konstante(KERN, 'WIEDERFINDEN_SCHALTER')
     gesetzt = {(k, n) for ab, k, n in schalter if rang('pruefen') >= rang(ab)}
-    nicht = {(k, n) for ab, k, n in schalter if rang('pruefen') < rang(ab)}
+    # Schalter höherer Stufen, soweit diese einen Nachweis haben (umsehen bekommt seinen
+    # mit der Simulation der Stufe umsehen; bis dahin prüft der Nachweis von pruefen
+    # allow_look_around nicht)
+    nicht = {(k, n) for ab, k, n in schalter
+             if rang('pruefen') < rang(ab) and ('wiederfinden', ab) in mg.SCHALTER_NACHWEIS}
     assert gesetzt == {('global_scan_localizer', 'continuous_pose_check'),
                        ('localization_guard', 'continuous_pose_check'),
                        ('localization_guard', 'unbidden_motion_watch'),
@@ -2771,7 +2775,10 @@ def test_bewegung_scharf_nachweis_wie_kern_waechter_und_pruefwerkzeug():
     stufen, knoten, name = gebaut['wiederfinden_bewegung_scharf']
     assert (knoten, name) == rp.BEWEGUNG_SCHARF_SCHALTER == ('localization_guard',
                                                               'unbidden_motion_loss')
-    assert tuple(stufen) == rp.BEWEGUNG_SCHARF_STUFEN == ('pruefen', 'suchen')
+    # Der Kern lässt den Zusatz auch mit umsehen zu (Wiederfinden Commit 29); die Stufe
+    # umsehen hat in der Simulation noch keinen Nachweis
+    assert tuple(stufen) == ('pruefen', 'suchen', 'umsehen')
+    assert tuple(stufen)[:2] == rp.BEWEGUNG_SCHARF_STUFEN[:2] == ('pruefen', 'suchen')
     assert set(stufen) <= set(mg.SCHALTER_VORAUSSETZUNG[SCHARF]['wiederfinden'])
     assert _vorgaben_deklariert(WAECHTER)['unbidden_motion_loss'] is False
     for stufe in (PRUEFEN, SUCHEN):

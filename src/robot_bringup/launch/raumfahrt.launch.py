@@ -57,14 +57,17 @@
 #  Lagepruefung nur als Status, niemand handelt danach), pruefen (die
 #  Lagepruefung ist Freigabebedingung des Waechters) NUR OHNE Antrieb und
 #  suchen (dazu sucht der Waechter nach einem Verlust im Stand von selbst
-#  neu), auch mit Antrieb. umsehen bricht ab, bevor etwas startet (noch
-#  nicht gebaut), ebenso jede Angabe des Zusatzes
-#  wiederfinden_heck_bestaetigt (noch nicht gebaut; Kern:
+#  neu), auch mit Antrieb, und umsehen (dazu Umsehen-Fenster des Waechters
+#  und der Umsehen-Knoten localization_look_around), auch mit Antrieb. Ohne
+#  den Zusatz wiederfinden_heck_bestaetigt dreht Amadeus mit umsehen nicht:
+#  Der Knoten legt keinen Sender fuer Fahrbefehle an und lehnt jedes
+#  Fenster ab (Bereich hinter Amadeus nicht einsehbar). Jede Angabe dieses
+#  Zusatzes bricht ab, bevor etwas startet (noch nicht gebaut; Kern:
 #  WIEDERFINDEN_ZUSAETZE). Gebaut ist der Zusatz
 #  wiederfinden_bewegung_scharf (true/false, Vorgabe false, an den Kern
-#  durchgereicht): nur mit wiederfinden pruefen oder suchen; mit true
-#  entzieht Bewegung ohne Fahrbefehl die Standortfreigabe (Wirkung: Kopf des
-#  Kerns). pruefen mit antrieb:=true bricht
+#  durchgereicht): nur mit wiederfinden pruefen, suchen oder umsehen; mit
+#  true entzieht Bewegung ohne Fahrbefehl die Standortfreigabe (Wirkung:
+#  Kopf des Kerns). pruefen mit antrieb:=true bricht
 #  ebenso ab: Entscheidung des Integrators 3.8 (KONZEPT 10.16), pruefen geht
 #  nur zusammen mit suchen mit Antrieb an den Roboter; mit Antrieb gilt
 #  dafuer wiederfinden:=suchen, das pruefen einschliesst (Kern:
@@ -235,7 +238,8 @@ def _pruefen(context):
     # Zusaetze), zusatz_parameter, themen_begrenzen, Dateien, Stand von
     # mission_manager und Fahrtor (ab wiederfinden:=beobachten auch des
     # Lokalisierers, ab pruefen auch von Waechter und mission_manager, ab
-    # suchen auch des Wiederfinden-Ablaufs, mit
+    # suchen auch des Wiederfinden-Ablaufs, ab umsehen auch von
+    # Umsehen-Knoten und Drehbereich, mit
     # wiederfinden_bewegung_scharf:=true auch von Waechter,
     # Lokalisierungsvertrag und Missionsregeln).
     # Basis: antrieb, stillstand_bestaetigt, hwt601_accel_ms,
@@ -296,15 +300,16 @@ def generate_launch_description():
             'wiederfinden', default_value='aus',
             description='Paket Wiederfinden: aus (Vorgabe, wie vor dem Paket), beobachten '
                         '(laufende Lageprüfung nur als Status, niemand handelt danach), pruefen '
-                        '(Lageprüfung ist Freigabebedingung des Wächters; nur ohne Antrieb) oder '
+                        '(Lageprüfung ist Freigabebedingung des Wächters; nur ohne Antrieb), '
                         'suchen (dazu neue Suche im Stand nach einem Verlust; mit Antrieb statt '
-                        'pruefen); umsehen ist noch nicht gebaut.'),
+                        'pruefen) oder umsehen (dazu Umsehen-Fenster und Umsehen-Knoten; ohne '
+                        'Zusatz heck_bestaetigt dreht Amadeus nicht).'),
         DeclareLaunchArgument(
             'wiederfinden_bewegung_scharf', default_value='false',
             description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
-                        'wiederfinden pruefen oder suchen: Bewegung ohne Fahrbefehl entzieht '
-                        'die Standortfreigabe des Wächters; gerades Schieben ohne Drehung '
-                        'bemerkt er nicht.'),
+                        'wiederfinden pruefen, suchen oder umsehen: Bewegung ohne Fahrbefehl '
+                        'entzieht die Standortfreigabe des Wächters; gerades Schieben ohne '
+                        'Drehung bemerkt er nicht.'),
         # Genau diese acht Argumente (ARGUMENTE); jedes andere von der
         # Kommandozeile, auch zusatz_parameter und
         # encoder_start_verzoegerung_s, bricht die Vorpruefung ab (Kopf).

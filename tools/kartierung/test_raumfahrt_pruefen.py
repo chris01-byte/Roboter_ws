@@ -4824,15 +4824,24 @@ class WiederfindenStufeTest(unittest.TestCase):
         return bereit, zeilen
 
     def test_stufen_schalter_und_thema_wie_im_stand(self):
-        # Stufen, gebaute Stufen, Schalter und „nur ohne Antrieb“ wie im Kern
-        self.assertEqual((rp.WIEDERFINDEN_STUFEN, rp.WIEDERFINDEN_GEBAUT),
-                         StartskriptTest.kern_stufen())
+        # Stufen, gebaute Stufen, Schalter und „nur ohne Antrieb“ wie im Kern; prüfbar sind
+        # die ersten der gebauten (der Kern startet umsehen schon, das Werkzeug prüft es erst
+        # mit seinem eigenen Commit und lehnt es bis dahin ab: Die Vorprüfung scheitert,
+        # nichts startet)
+        stufen, gebaut = StartskriptTest.kern_stufen()
+        self.assertEqual(rp.WIEDERFINDEN_STUFEN, stufen)
+        self.assertEqual(rp.WIEDERFINDEN_GEBAUT, gebaut[:len(rp.WIEDERFINDEN_GEBAUT)])
+        self.assertEqual(set(gebaut) - set(rp.WIEDERFINDEN_GEBAUT), {'umsehen'})
         kern_schalter, nur_ohne = kern_konstanten('WIEDERFINDEN_SCHALTER',
                                                   'WIEDERFINDEN_NUR_OHNE_ANTRIEB')
         self.assertEqual(rp.WIEDERFINDEN_NUR_OHNE_ANTRIEB, nur_ohne)
         self.assertEqual(rp.WIEDERFINDEN_NUR_OHNE_ANTRIEB, ('pruefen',))
         self.assertEqual(rp.WIEDERFINDEN_SCHALTER,
-                         tuple((k, n, ab) for ab, k, n in kern_schalter))
+                         tuple((k, n, ab) for ab, k, n in kern_schalter
+                               if ab in rp.WIEDERFINDEN_GEBAUT))
+        self.assertEqual([(ab, k, n) for ab, k, n in kern_schalter
+                          if ab not in rp.WIEDERFINDEN_GEBAUT],
+                         [('umsehen', 'localization_guard', 'allow_look_around')])
         self.assertEqual(rp.WIEDERFINDEN_SCHALTER, (
             ('global_scan_localizer', 'continuous_pose_check', 'beobachten'),
             ('localization_guard', 'continuous_pose_check', 'pruefen'),
@@ -5852,7 +5861,10 @@ class BewegungScharfTest(unittest.TestCase):
         stufen, knoten, parameter = gebaut['wiederfinden_bewegung_scharf']
         self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER, (knoten, parameter))
         self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER, SCHALTER_SCHARF)
-        self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, stufen)
+        # Übergang: Der Kern lässt den Zusatz auch mit umsehen zu; das Werkzeug prüft
+        # umsehen erst mit seinem eigenen Commit
+        self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, stufen[:len(rp.BEWEGUNG_SCHARF_STUFEN)])
+        self.assertEqual(set(stufen) - set(rp.BEWEGUNG_SCHARF_STUFEN), {'umsehen'})
         self.assertNotIn(SCHALTER_SCHARF, [(k, n) for k, n, _ in rp.WIEDERFINDEN_SCHALTER])
         waechter = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
                     / 'localization_guard.py').read_text(encoding='utf-8')
@@ -6539,11 +6551,13 @@ class StartskriptTest(unittest.TestCase):
     def test_wiederfinden_geht_nur_mit_der_option_an_den_start(self):
         """Paket Wiederfinden: --wiederfinden STUFE wird wiederfinden:=STUFE (mit und ohne
         --log, mit und ohne Antrieb); startbar genau die gebauten Stufen des Kerns, pruefen
-        nur ohne Antrieb (test_pruefen_nur_ohne_antrieb), suchen auch mit Antrieb."""
+        nur ohne Antrieb (test_pruefen_nur_ohne_antrieb), suchen auch mit Antrieb.
+        Übergang: umsehen startet der Kern schon, Skript und Vorprüfung erst mit dem Commit
+        des Werkzeugs."""
         stufen, gebaut = self.kern_stufen()
-        self.assertEqual(gebaut, ('aus', 'beobachten', 'pruefen', 'suchen'))
+        self.assertEqual(gebaut, ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'))
         log = self.tmp / 'raumfahrt.log'
-        for stufe in gebaut:
+        for stufe in [s for s in gebaut if s in rp.WIEDERFINDEN_GEBAUT]:
             for mit_log in (False, True):
                 for antrieb in ((), ('--antrieb',)) if stufe != 'pruefen' else ((),):
                     with self.subTest(stufe=stufe, mit_log=mit_log, antrieb=antrieb):
@@ -6591,7 +6605,12 @@ class StartskriptTest(unittest.TestCase):
         gebauten ab wie das Skript (argparse); „nur ohne Antrieb“ gilt in beiden gleich."""
         _stufen, gebaut = self.kern_stufen()
         for stufe in gebaut:
-            self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
+            if stufe in rp.WIEDERFINDEN_GEBAUT:
+                self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
+            else:
+                # Übergang bis zum Commit des Werkzeugs: lehnt umsehen ab, nichts startet
+                with self.assertRaisesRegex(Exception, 'noch nicht gebaut'):
+                    rp._wiederfinden_stufe_argument(stufe)
         for stufe in ('umsehen',):
             with self.assertRaisesRegex(Exception, 'noch nicht gebaut'):
                 rp._wiederfinden_stufe_argument(stufe)
@@ -6714,7 +6733,8 @@ class StartskriptTest(unittest.TestCase):
         Vorprüfung und in die Zeile zum Zustand; pruefen nur ohne Antrieb, suchen auch mit."""
         (gebaut,) = kern_konstanten('WIEDERFINDEN_ZUSAETZE_GEBAUT')
         self.assertEqual(set(gebaut), {'wiederfinden_bewegung_scharf'})
-        self.assertEqual(gebaut['wiederfinden_bewegung_scharf'][0], ('pruefen', 'suchen'))
+        self.assertEqual(gebaut['wiederfinden_bewegung_scharf'][0],
+                         ('pruefen', 'suchen', 'umsehen'))
         log = self.tmp / 'raumfahrt.log'
         for stufe, antrieb in (('pruefen', ()), ('suchen', ()), ('suchen', ('--antrieb',))):
             for mit_log in (False, True):
