@@ -2350,6 +2350,25 @@ Simulation und der Szenarien, behoben vor den Läufen der Liste:
   `urteil` zu, wenn das Urteil nicht `confirmed` ist und `frist_s` mindestens `bereit_s`
   beträgt (im Stand kommt ein solches Urteil erst als Folge des Ereignisses).
 
+### Gespeicherte Läufe neu bewerten (`raumfahrt_nachbewerten.py`)
+
+Seit der Gegenprüfung der Stufe pruefen: Ändert sich die Bewertung, lassen sich vorhandene
+Läufe ohne neuen Lauf und ohne ROS neu bewerten:
+
+```bash
+python3.12 tools/simulation/raumfahrt_nachbewerten.py --ausgabe ZIEL ORDNER [ORDNER …]
+```
+
+Aus `ergebnis.json`, `verlauf.json`, `launch.log` und `raumauftrag.log` werden neu
+gerechnet: `lage_messgroessen`, `lagepruefung` (Halteregel), `standort` samt Vergleich mit
+dem Wächter, die Drehung je Auftrag, dann Kriterien, Vorbedingungen und bekannte Grenze
+(`bewerte`). Alles andere bleibt wie im Lauf. Das Szenario kommt aus dem heutigen Manifest,
+wenn Start, Raum, Störung, Störungen, Schalter, Aufträge und Ereignisse gleich denen des
+Laufs sind (dann gelten die heutigen Erwartungen); sonst das gespeicherte Szenario des
+Laufs (`szenario_aus` und `feste_teile_anders` in `nachbewertung`). Der Laufordner bleibt
+unverändert; nach `ZIEL/<Lauf>.json` geht nur, was neu gerechnet ist, mit vorher und
+nachher je Kriterium. Tests: `test_raumfahrt_nachbewerten.py`.
+
 ### Stufe pruefen: Läufe der festen Liste (12.12.2026)
 
 **Ablauf.** Lauf-Liste und Auswertung liegen im Notizordner der Sitzung (`laeufe_simpr/`:
@@ -2516,6 +2535,7 @@ python3.12 -m pytest tools/simulation/test_raumfahrt_stoerungen.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_messgroessen.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_grundrisse.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_lagenschau.py -q
+python3.12 -m pytest tools/simulation/test_raumfahrt_nachbewerten.py -q
 ```
 
 Seit dem Umbau S1 zusätzlich: unbekannter Schlüssel je Ebene des Manifests,
