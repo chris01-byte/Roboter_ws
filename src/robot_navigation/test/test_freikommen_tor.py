@@ -1051,6 +1051,13 @@ def _verwerfen(name, gate, welt, uhr):
     elif name == 'stetigkeit':
         welt.epoch = EPOCHE_2
         welt.takt()
+    elif name == 'stetigkeit_alt':
+        # Waechter schweigt 1,5 s (laenger als FREIKOMMEN_STETIGKEIT_ALTER_S)
+        # und kommt mit DERSELBEN Kennung zurueck: Die Spur bleibt trotzdem
+        # leer (nur der Takt des Tors bemerkt das Alter).
+        welt.epoch = None
+        welt.takt(int(1.5 / TAKT))
+        welt.epoch = EPOCHE
     elif name == 'kreisel':
         gate._hwt_resume_pending = True
         welt.takt()
@@ -1070,7 +1077,10 @@ def _verwerfen(name, gate, welt, uhr):
 
 
 VERWERFGRUENDE = ('fahrt', 'status_alt', 'not_aus', 'lage', 'stetigkeit',
-                  'kreisel', 'odom_luecke', 'odom_sprung', 'rueckwaerts')
+                  'stetigkeit_alt', 'kreisel', 'odom_luecke', 'odom_sprung',
+                  'rueckwaerts')
+# Verwerfgrund im Test -> Grund der Spur (sonst derselbe Name)
+SPURGRUND_ZU = {'odom_sprung': 'odom_luecke', 'stetigkeit_alt': 'stetigkeit'}
 
 
 @pytest.mark.parametrize('name', VERWERFGRUENDE)
@@ -1079,7 +1089,7 @@ def test_jeder_verwerfgrund_leert_die_spur(uhr, name):
     assert not gate._freikommen_spur.leer
     _verwerfen(name, gate, welt, uhr)
     assert gate._freikommen_spur.leer, name
-    erwartet = 'odom_luecke' if name == 'odom_sprung' else name
+    erwartet = SPURGRUND_ZU.get(name, name)
     assert gate._freikommen_track_reason == erwartet
     welt.zurueck(2.0)
     assert welt.rueckwaerts_gesendet == []
