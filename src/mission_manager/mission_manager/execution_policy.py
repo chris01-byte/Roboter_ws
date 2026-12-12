@@ -324,6 +324,23 @@ def localization_user_text(
     return LOCALIZATION_TEXT_UNCHECKED + (report['reason'] or LOCALIZATION_NO_REASON)
 
 
+def _loss_kind(report: dict) -> Optional[str]:
+    """Art des Verlusts; in einer Verlustphase der Stufe b die Ursache des Falls.
+
+    Startet der Ablauf im Verlusttakt schon den Suchauftrag (Amadeus stand
+    bereits), setzt der Waechter die Halteregel zurueck; danach meldet
+    ``loss`` nur noch den technischen Grund des laufenden Auftrags (Art
+    other). Die Ursache des Verlusts steht dann nur in
+    ``relocalization.cause`` (Gegenpruefung W3).
+    """
+    relocalization = report['relocalization']
+    cause = None if relocalization is None else relocalization['cause']
+    if report['phase'] in LOCALIZATION_LOSS_PHASES and cause in (
+            *LOCALIZATION_LOST_KINDS, LOCALIZATION_UNCONFIRMED_KIND):
+        return cause
+    return report['loss']
+
+
 def loss_end_message(
         report: Optional[dict], *, fresh: bool,
         default_reason: str = LOCALIZATION_NO_REASON) -> str:
@@ -331,11 +348,12 @@ def loss_end_message(
 
     ``report`` ist der Status des Waechters beim Abbruch. Ohne frischen
     Status heisst der Grund "keine Meldung des Waechters"; meldet der Waechter
-    keinen Grund, gilt ``default_reason``.
+    keinen Grund, gilt ``default_reason``. In einer Verlustphase der Stufe b
+    gilt die Ursache des Falls (_loss_kind).
     """
     if fresh is not True or report is None:
         return f'{LOSS_END_MISSING}{LOCALIZATION_NO_REPORT}).'
-    kind = report['loss']
+    kind = _loss_kind(report)
     if kind in LOCALIZATION_LOST_KINDS:
         return LOSS_END_LOST
     if kind == LOCALIZATION_UNCONFIRMED_KIND:

@@ -352,6 +352,30 @@ class StandortTexteTests(unittest.TestCase):
             P.loss_end_message(ohne, fresh=True, default_reason='Freigabe alt'),
             'Raumfahrt beendet: Standortfreigabe fehlt (Freigabe alt).')
 
+    def test_endtext_nach_der_ursache_des_ablaufs(self):
+        """Gegenpruefung W3: Verlust im Stand, der Ablauf startet im selben Takt
+        den Suchauftrag; der Waechter meldet danach loss.kind other mit dem
+        Grund des laufenden Auftrags. Der Endtext folgt der Ursache des Falls,
+        nicht diesem technischen Grund."""
+        technisch = 'Vollscan-Treffer gehoert nicht zur aktuellen Reset-Generation'
+        def nach_ursache(phase, ursache):
+            return P.loss_end_message(lesen(bericht(
+                phase, loss_kind='other', loss_reason=technisch,
+                relocalization=dict(STUFE_B, cause=ursache))), fresh=True)
+        for phase in ('lost', 'view_blocked', 'searching', 'pausing',
+                      'looking_around', 'needs_help'):
+            with self.subTest(phase=phase):
+                self.assertEqual(nach_ursache(phase, 'refuted'), E_VERLOREN)
+                self.assertEqual(nach_ursache(phase, 'unbidden'), E_VERLOREN)
+                self.assertEqual(nach_ursache(phase, 'unconfirmed'), E_UNBESTAETIGT)
+        # Ohne Verlust (erster Start, Lage nicht widerlegt) bleibt der Grund.
+        for phase, ursache in (('searching', 'start'), ('start', 'start'),
+                               ('unchecked', None), ('occluded', None)):
+            with self.subTest(phase=phase, ursache=ursache):
+                self.assertEqual(
+                    nach_ursache(phase, ursache),
+                    f'Raumfahrt beendet: Standortfreigabe fehlt ({technisch}).')
+
     def test_endtexte_nennen_nie_weg_versperrt_oder_abbruch_ohne_grund(self):
         for name, payload in ALLE_BERICHTE.items():
             for fresh in (True, False):
@@ -1216,6 +1240,24 @@ class WaechterVertragTests(unittest.TestCase):
         self.assertEqual(ende['veraltet'], E_AUSGEFALLEN)
         self.assertEqual(ende['verdeckt'], E_VERDECKT)
         self.assertEqual(ende['verloren'], E_VERLOREN)
+
+    def test_verlust_im_stand_endtext_mit_echtem_waechter(self):
+        """Gegenpruefung W3: echter Waechter (Stufe suchen), Amadeus steht
+        laenger als 1,0 s, zwei widerlegte Proben: Der Suchauftrag startet im
+        Verlusttakt. Jeder Status der naechsten Sekunde (der Missionsdienst
+        bricht nach 0,8 s ab) ergibt "Standort verloren"."""
+        v = self.vorlage
+        with v.waechter(v.SUCHEN) as lauf:
+            v._bereit_gehalten(lauf)
+            v._verlieren(lauf)
+            berichte = [lauf.takt()]
+            for _ in range(5):
+                berichte.append(lauf.schritt(vollscan=False))
+        self.assertEqual(berichte[0]['phase'], 'searching')
+        self.assertEqual(berichte[-1]['loss']['kind'], 'other')
+        for status in berichte:
+            report = P.decode_localization_report(json.dumps(status))
+            self.assertEqual(P.loss_end_message(report, fresh=True), E_VERLOREN)
 
     def test_neues_im_blick_mit_echtem_waechter_nie_verloren(self):
         """Gegenpruefung (Neues im Blick): echter Waechter, Fahrt mit nur

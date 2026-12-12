@@ -77,8 +77,10 @@ Parameter (Referenz `test_referenz_stand_missionsdienst.py`). Mit `true`
   „… Standort nicht mehr bestätigt (Neues im Blick).“ (Lage nicht widerlegt,
   Entscheidung 3.12 a: nie „verloren“), „… Standort nicht prüfbar (Sicht
   verdeckt).“, „… Lageprüfung ausgefallen.“ oder „… Standortfreigabe fehlt
-  (Grund).“; kein „Weg versperrt“ in dieser Fahrt. Ein NOT-AUS derselben
-  Fahrt behält immer seine heutigen Texte.
+  (Grund).“; kein „Weg versperrt“ in dieser Fahrt. Mit Stufe `suchen` gilt in
+  einer Verlustphase die Ursache des Falls (`relocalization.cause`), nicht
+  der technische Grund eines schon gestarteten Suchauftrags. Ein NOT-AUS
+  derselben Fahrt behält immer seine heutigen Texte.
 - hängt er ohne laufende Mission den Standorttext an `message` an
   (`… | Standort verloren: …`); `self.message` bleibt unverändert. Der Block
   `localization` bekommt `phase`, `release_kind`, `text`,
