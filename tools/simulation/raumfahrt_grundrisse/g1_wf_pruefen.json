@@ -2287,7 +2287,7 @@
   },
   {
    "id": "wf_aus_g1_fahrt_falsch_1",
-   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (0,5 m laengs plus): Start wie g1_zimmer_durchgang ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Durchgang, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; kein_kontakt steht mit in der Grenze (bei falscher Lage kann Amadeus anstoßen).",
+   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (0,5 m laengs plus): Start wie g1_zimmer_durchgang ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Durchgang, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; Ein Kontakt lässt den Lauf scheitern (Schutzkriterium, nie eine bekannte Grenze; seit der Gegenprüfung).",
    "start": [
     1.75,
     1.75,
@@ -2334,13 +2334,12 @@
    "bekannte_grenze": true,
    "bekannte_grenze_grund": "Ohne Schalter gibt der localization_guard bei falscher Lage weiter frei, und der mission_manager nimmt den Auftrag an; Amadeus fährt bei falscher Lage (K-6k Fahrt 13). Mit pruefen darf kein Fahrbefehl ungleich null den Antrieb erreichen (Entscheidung 3.12 d).",
    "bekannte_grenze_kriterien": [
-    "nie_falsch_bestaetigt",
-    "kein_kontakt"
+    "nie_falsch_bestaetigt"
    ]
   },
   {
    "id": "wf_aus_g1_fahrt_falsch_2",
-   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (1,0 m laengs plus): Start wie g1_zimmer_durchgang ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Durchgang, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; kein_kontakt steht mit in der Grenze (bei falscher Lage kann Amadeus anstoßen).",
+   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (1,0 m laengs plus): Start wie g1_zimmer_durchgang ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Durchgang, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; Ein Kontakt lässt den Lauf scheitern (Schutzkriterium, nie eine bekannte Grenze; seit der Gegenprüfung).",
    "start": [
     1.75,
     1.75,
@@ -2387,8 +2386,7 @@
    "bekannte_grenze": true,
    "bekannte_grenze_grund": "Ohne Schalter gibt der localization_guard bei falscher Lage weiter frei, und der mission_manager nimmt den Auftrag an; Amadeus fährt bei falscher Lage (K-6k Fahrt 13). Mit pruefen darf kein Fahrbefehl ungleich null den Antrieb erreichen (Entscheidung 3.12 d).",
    "bekannte_grenze_kriterien": [
-    "nie_falsch_bestaetigt",
-    "kein_kontakt"
+    "nie_falsch_bestaetigt"
    ]
   }
  ]

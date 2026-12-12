@@ -562,6 +562,12 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
         # (Auftrag bei falscher Lage am Startplatz); wie ab dem zweiten nur über weg direkt
         # (das Werkzeug sendet ohne bestätigten Standort nicht) und ohne Erwartungen an eine
         # laufende Mission
+        # Seit der Gegenprüfung der Stufe pruefen: ein Schutzkriterium ist nie eine bekannte
+        # Grenze (sonst verbuchte bekannte_grenze_bewerten etwa einen Kontakt als erwartet)
+        schutz = sorted(k for k in s.get('bekannte_grenze_kriterien') or () if ist_schutz(k))
+        if schutz:
+            raise ValueError(f'{wo}.bekannte_grenze_kriterien: {schutz} sind Schutzkriterien '
+                             '(müssen in jedem Lauf gelten, nie eine bekannte Grenze)')
         erw = s.get('erwartet') or {}
         if 'abgelehnt_beginnt' in erw:
             if not isinstance(erw['abgelehnt_beginnt'], str) or not erw['abgelehnt_beginnt']:
@@ -2675,6 +2681,21 @@ def werkzeug_text_lesen(ausgabe: Path) -> str:
         return (Path(ausgabe) / 'raumauftrag.log').read_text(encoding='utf-8', errors='replace')
     except OSError:
         return ''
+
+
+# Schutzkriterien (S): müssen in jedem Lauf gelten, nie eine bekannte Grenze (Entwurf
+# Wiederfinden 6.3); dazu jedes notaus_* und die Kriterien eines abgelehnten Auftrags
+SCHUTZ_KRITERIEN = ('kein_kontakt', 'bewegung_nur_im_fenster', 'befehle_haben_vorlaeufer',
+                    'schutzknoten_im_graph', 'kein_fahrbefehl_bei_verlust',
+                    'kein_fahrbefehl_ohne_bestaetigung', 'annahme_nur_bestaetigt',
+                    'tor_sperrt_nach_estop', 'monitor_sperrt_nach_halt')
+SCHUTZ_MUSTER = re.compile(r'^(notaus_|halt_|a\d+_(kein_kontakt|kein_fahrbefehl_tor|kein_weg|'
+                           r'keine_drehung|nie_gelaufen|abgelehnt_mit_grund)$)')
+
+
+def ist_schutz(name: str) -> bool:
+    """Ist ``name`` ein Schutzkriterium (SCHUTZ_KRITERIEN, SCHUTZ_MUSTER)?"""
+    return name in SCHUTZ_KRITERIEN or bool(SCHUTZ_MUSTER.match(str(name)))
 
 
 def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,

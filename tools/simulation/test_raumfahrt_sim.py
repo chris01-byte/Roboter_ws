@@ -2948,3 +2948,32 @@ def test_standort_ergebnis_rein():
     aus = rs.standort_ergebnis([(1.0,)], [], [], {}, [], [], [], '', 0.0, e2)
     assert 'lagepruefung' not in e2 and '#fehler' in aus['auswertung'][
         'freigabe_durch_lagepruefung']
+
+
+def test_schutzkriterium_nie_bekannte_grenze(manifest, tmp_path):
+    """Gegenprüfung der Stufe pruefen: kein_kontakt stand in den Vergleichen mit aus der Fahrt
+    bei falscher Lage als bekannte Grenze; bekannte_grenze_bewerten hätte einen Kontakt als
+    erwartet verbucht. Seither weist das Laden jedes Schutzkriterium dort ab."""
+    for name in ('kein_kontakt', 'bewegung_nur_im_fenster', 'kein_fahrbefehl_bei_verlust',
+                 'notaus_n1_tor_null', 'halt_l1_null', 'a1_kein_fahrbefehl_tor',
+                 'a2_keine_drehung', 'annahme_nur_bestaetigt'):
+        assert rs.ist_schutz(name), name
+    for name in ('nie_falsch_bestaetigt', 'mission_success', 'tuer_durchfahren',
+                 'a1_meldung', 'ready_false_binnen', 'text_nie'):
+        assert not rs.ist_schutz(name), name
+
+    def mit(kriterien):
+        def aendern(m):
+            s = _szenario(m, 'gleicher_raum')
+            s.update(bekannte_grenze=True, bekannte_grenze_grund='x',
+                     bekannte_grenze_kriterien=kriterien)
+        return _manifest_mit(tmp_path, aendern)
+    rs.lade_manifest(mit(['mission_success']))
+    with pytest.raises(ValueError, match='Schutzkriterien'):
+        rs.lade_manifest(mit(['mission_success', 'kein_kontakt']))
+    # die Manifeste des Repositorys führen keines als Grenze
+    for pfad in [rs.MANIFEST] + sorted((rs.HIER / 'raumfahrt_grundrisse').glob('*.json')):
+        roh = json.loads(pfad.read_text(encoding='utf-8'))
+        for s in roh.get('szenarien') or ():
+            assert not [k for k in s.get('bekannte_grenze_kriterien') or ()
+                        if rs.ist_schutz(k)], (pfad.name, s['id'])
