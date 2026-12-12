@@ -79,9 +79,11 @@ T_VERDECKT = (
 T_WIEDERGEFUNDEN = 'Standort wiedergefunden. Fahrt neu beauftragen.'
 T_GESTUETZT = 'Standort nur gestützt: etwas Neues verdeckt die Sicht.'
 T_UNBEKANNT = 'Standort unbekannt: keine Meldung des Wächters.'
+# Gegenpruefung D2: Rat wie AGENTS.md und raumfahrt_pruefen (Start beenden,
+# dann schieben), nicht "schieben, er sucht dann von selbst neu".
 T_HILFE = (
-    'Amadeus findet seinen Standort nicht und braucht Hilfe: an eine freie '
-    'Stelle schieben oder drehen, er sucht dann von selbst neu.')
+    'Amadeus findet seinen Standort nicht und braucht Hilfe: Start beenden, '
+    'Amadeus an eine freie Stelle schieben und neu starten.')
 E_VERLOREN = 'Raumfahrt beendet: Standort verloren.'
 # Gegenpruefung (Neues im Blick, Entscheidung 3.12 a): nicht "verloren".
 T_UNBESTAETIGT_OHNE_SUCHE = (
@@ -196,6 +198,22 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(P.LOSS_END_UNCONFIRMED, E_UNBESTAETIGT)
         self.assertEqual(P.LOCALIZATION_TEXT_SEARCHING_START, T_SUCHE_START)
 
+    def test_hilfe_raet_wie_agents_und_pruefwerkzeug(self):
+        """Gegenpruefung D2: AGENTS.md verbietet das Versetzen bei laufendem
+        Start; das Pruefwerkzeug raet deshalb zum Neustart. Der Text in der
+        App raet nicht das Gegenteil."""
+        text = P.LOCALIZATION_TEXT_NEEDS_HELP
+        self.assertIn('Start beenden', text)
+        self.assertIn('neu starten', text)
+        self.assertNotIn('von selbst neu', text)
+        self.assertLess(text.index('Start beenden'), text.index('schieben'))
+        agents = (_SRC.parent / 'AGENTS.md').read_text(encoding='utf-8')
+        self.assertIn('Amadeus bei laufendem Start nicht von Hand versetzen', agents)
+        werkzeug = (_SRC.parent / 'tools' / 'kartierung'
+                    / 'raumfahrt_pruefen.py').read_text(encoding='utf-8')
+        self.assertIn("WIEDERFINDEN_RAT = ('Start mit einem SIGINT beenden, Amadeus "
+                      "an eine Stelle schieben", werkzeug)
+
     def test_texte_stehen_woertlich_im_quelltext(self):
         # Lehre aus K-6k: Was ein Auftrag mit grep sucht, steht so im Code.
         quelle = _POLICY_QUELLE.read_text(encoding='utf-8')
@@ -210,8 +228,8 @@ class StandortTexteTests(unittest.TestCase):
                 "'Amadeus sieht sich um: dreht auf der Stelle'",
                 '(Suche {current} von {orders_max})',
                 '(Schritt {step} von {steps})',
-                'Amadeus findet seinen Standort nicht und braucht Hilfe: an '
-                'eine freie ',
+                'Amadeus findet seinen Standort nicht und braucht Hilfe: '
+                'Start beenden, ',
                 "'Standort wiedergefunden. Fahrt neu beauftragen.'",
                 'Standort nur gestützt: etwas Neues verdeckt die Sicht.',
                 "'Standort unbekannt: keine Meldung des Wächters.'",

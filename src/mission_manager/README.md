@@ -98,7 +98,10 @@ heißt es „Standort nicht mehr bestätigt (Neues im Blick) …“, nie „Stan
 verloren“ oder „Der Laser passt nicht mehr zur Karte“. Scheitert beim ersten
 Start der erste Suchauftrag (`cause` `start`), heißt es „Standort beim Start
 noch nicht gefunden. Amadeus sucht (Suche n von m).“, und die spätere
-Freigabe heißt nicht „wiedergefunden“.
+Freigabe heißt nicht „wiedergefunden“. „Braucht Hilfe“ rät wie `AGENTS.md`
+(„Amadeus bei laufendem Start nicht von Hand versetzen“) und das
+Prüfwerkzeug: „… Start beenden, Amadeus an eine freie Stelle schieben und
+neu starten.“
 Tests: `test/test_standort_meldungen.py`.
 
 ## Read-only Vertrag zur semantischen Karte

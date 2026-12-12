@@ -60,9 +60,13 @@ LOCALIZATION_TEXT_VIEW_BLOCKED = (
     'Amadeus wartet auf freie Sicht und sucht dann neu.')
 LOCALIZATION_TEXT_UNCHECKED = 'Standort nicht bestätigt: '
 LOCALIZATION_TEXT_LOOKING_AROUND = 'Amadeus sieht sich um: dreht auf der Stelle'
+# Rat wie AGENTS.md ("Amadeus bei laufendem Start nicht von Hand versetzen")
+# und das Pruefwerkzeug (raumfahrt_pruefen WIEDERFINDEN_RAT): erst den Start
+# beenden. Abweichung vom Wortlaut des Entwurfs 2.9 (Gegenpruefung D2); der
+# Integrator entscheidet, ob AGENTS.md fuer Stufe suchen gelockert wird.
 LOCALIZATION_TEXT_NEEDS_HELP = (
-    'Amadeus findet seinen Standort nicht und braucht Hilfe: an eine freie '
-    'Stelle schieben oder drehen, er sucht dann von selbst neu.')
+    'Amadeus findet seinen Standort nicht und braucht Hilfe: Start beenden, '
+    'Amadeus an eine freie Stelle schieben und neu starten.')
 LOCALIZATION_TEXT_RECOVERED = 'Standort wiedergefunden. Fahrt neu beauftragen.'
 LOCALIZATION_TEXT_SUPPORTED = (
     'Standort nur gestützt: etwas Neues verdeckt die Sicht.')
