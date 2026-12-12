@@ -105,6 +105,24 @@ class FreikommenStartskriptTest(unittest.TestCase):
                     self.assertIn('Nach hinten sieht er\nnichts: hinter ihm nichts abstellen, '
                                   'solange er an einer Engstelle steht.', lauf.stdout)
 
+    def test_option_geht_an_vorpruefung_und_zustand(self):
+        """F12: dieselbe Option an raumfahrt_pruefen.py --vor-start und in die Zeile zum
+        Zustand (das Prüfwerkzeug kennt --freikommen)."""
+        for antrieb, umgebung in (((), {}), (('--antrieb',), {'PROBE_AUSGABE': 'belegt'})):
+            with self.subTest(antrieb=antrieb):
+                self.leeren()
+                lauf = self.starte('--wiederfinden', 'suchen', '--freikommen', *antrieb,
+                                   **umgebung)
+                self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+                vor_start = [a for a in self.python_aufrufe() if '--vor-start' in a]
+                self.assertEqual(len(vor_start), 1)
+                self.assertRegex(vor_start[0], r'raumfahrt_pruefen\.py --vor-start --start-pid '
+                                 r'\d+' + (' --antrieb' if antrieb else '')
+                                 + ' --wiederfinden suchen --freikommen$')
+                modus = '--antrieb' if antrieb else '--ohne-antrieb'
+                self.assertIn("'python3 tools/kartierung/raumfahrt_pruefen.py --zustand "
+                              f"{modus} --wiederfinden suchen --freikommen'", lauf.stdout)
+
     def test_freikommen_mit_den_zusaetzen(self):
         lauf = self.starte('--wiederfinden', 'umsehen', '--bewegung-scharf', '--heck-bestaetigt',
                            '--freikommen')
@@ -123,6 +141,7 @@ class FreikommenStartskriptTest(unittest.TestCase):
                     self.assertNotIn('freikommen', self.gestartet()[0])
                     self.assertNotIn('Freikommen', lauf.stdout)
                     self.assertFalse(any('freikommen' in a for a in self.python_aufrufe()))
+                    self.assertNotIn('--freikommen', lauf.stdout)
 
     def test_freikommen_ohne_passende_stufe_startet_nichts(self):
         grund = ('ABBRUCH: --freikommen nur mit --wiederfinden pruefen, suchen oder umsehen\n'

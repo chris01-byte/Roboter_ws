@@ -221,6 +221,30 @@ Betriebsarten:
     dort ein Grund (ERWARTETE_SENDER bleibt wie vor dem Paket).
     ``--vor-start``: eine Zeile mehr; mit einer anderen Stufe ein Grund. Ohne
     die Option und ohne den Zusatz im Netz sind alle Ausgaben wie vorher.
+
+``--freikommen`` (mit ``--vor-start`` und ``--zustand``, nur mit
+``--wiederfinden pruefen``, ``suchen`` oder ``umsehen``)
+    Der verlangte Schalter des Pakets Freikommen (Startargument freikommen;
+    start_raumfahrt.sh reicht ihn weiter): Amadeus setzt an einer Engstelle
+    selbst kurz zurück (gerade, höchstens 0,40 m, nur auf der eben gefahrenen
+    Spur, nur mit bestätigter Lage). Nach hinten sieht er nichts: hinter ihm
+    nichts abstellen, solange er an einer Engstelle steht. ``--zustand``: Soll
+    je Stellung. Mit dem Schalter laufen der Knoten freikommen
+    (FREIKOMMEN_KNOTEN) und der Server der Aktion /freikommen; auf
+    /cmd_vel_freikommen_raw sendet genau freikommen und empfängt genau das
+    Fahrtor; freikommen liest /cmd_vel_nav_raw und /cmd_vel_nav mit; den
+    Stand des Fahrtors (/fahrtor/freikommen_json) sendet genau das Fahrtor,
+    den des Knotens (/freikommen/status_json) genau freikommen, beide frisch;
+    Kunde der Aktion ist genau der Hilfsknoten des bt_navigator
+    (FREIKOMMEN_KUNDEN, am Jetson zu bestätigen); das Fahrtor hat
+    allow_freikommen true, der Glätter min_velocity x unter null (Produkt mit
+    nav2_freikommen.yaml), bt_navigator und mission_manager den Baum mit
+    Freikommen. Mit Antrieb muss die Antriebsprobe rückwärts belegt sein
+    (RUECKWAERTS_PROBE). Ohne den Schalter: keiner dieser Sender, Empfänger
+    oder Kunden (jeder ist ein Grund), Fahrtor und Baum wie vorher, alle
+    Zeilen wie vorher. ``--vor-start``: eine Zeile mehr; mit Antrieb ohne
+    belegte Antriebsprobe ein Grund; der Knoten freikommen darf vor dem
+    Start nirgends laufen (in jeder Stellung).
 """
 from __future__ import annotations
 
@@ -255,6 +279,9 @@ from robot_navigation.localization_contract import (  # noqa: E402
 # Drehbereich: dieselbe Rechnung wie Fahrtor und Umsehen-Knoten (Paket
 # Wiederfinden, Entwurf 2.6); Werkzeuge importieren aus robot_navigation.
 from robot_navigation import turn_area  # noqa: E402
+# Paket Freikommen: Antriebsprobe rückwärts (RUECKWAERTS_PROBE) aus diesem
+# Stand (die Vorprüfung gleicht ihn mit der geladenen Umgebung ab).
+from robot_navigation import freikommen_spur  # noqa: E402
 
 FREI = BEREIT = 0
 NICHT_FREI = NICHT_BEREIT = 2
@@ -440,7 +467,9 @@ NEBENKNOTEN_MUSTER = re.compile(r'(?:launch_ros_[0-9]+|transform_listener_impl_[
 KONFLIKT_KNOTEN = (frozenset(RAUMFAHRT_KNOTEN) | frozenset(WIEDERFINDEN_KNOTEN)
                    | frozenset(sitzung.SITZUNGSKNOTEN)) | frozenset((
     'map_server', 'slam_toolbox', 'explore', 'explore_node', 'bt_orchestrator', 'rtabmap',
-    'tf_map_odom', 'lifecycle_manager_localization', 'hwt601_lidar_observer', 'kartierdienst'))
+    'tf_map_odom', 'lifecycle_manager_localization', 'hwt601_lidar_observer', 'kartierdienst',
+    # Paket Freikommen: vor dem Start in jeder Stellung nirgends
+    'freikommen'))
 
 # Status- und Sensorthemen, die genau ein Knoten der Raumfahrt sendet (wie
 # /safety/estop); Knotennamen aus den Startdateien: scan_vereinheitlichen
@@ -1017,6 +1046,103 @@ HECK_WIRKUNG = ('im Fenster des Wächters dreht der Umsehen-Knoten 90 Grad bei 0
                 'höchstens drei Schritte je Verlust; den Bereich direkt hinter Amadeus sieht der '
                 'Laser nicht. ' + HECK_HINWEIS)
 
+# Paket Freikommen (Startargument freikommen in raumfahrt_kern.launch.py, F8
+# bis F11; ein Test hält Stufen, Knoten, Baum und Themen gleich). Ohne den
+# Schalter bleiben alle Listen oben wie vorher; die Einträge hier gelten nur
+# mit --freikommen, und ohne ihn ist jeder dieser Sender, Empfänger und
+# Kunden ein Grund.
+FREIKOMMEN_KNOTEN = 'freikommen'
+FREIKOMMEN_STUFEN = ('pruefen', 'suchen', 'umsehen')
+FREIKOMMEN_GRUND = ('Schalter --freikommen nur mit --wiederfinden pruefen, suchen oder umsehen '
+                    '(Rückwärtsfahren nur mit laufender Lageprüfung; freikommen)')
+# Wortlaut für Hilfe, Zeilen und start_raumfahrt.sh
+FREIKOMMEN_HINWEIS = ('Amadeus setzt an einer Engstelle selbst kurz zurück; nach hinten sieht er '
+                      'nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht')
+FREIKOMMEN_WIRKUNG = ('gerade rückwärts höchstens 0,40 m mit 0,049 m/s, nur auf der eben '
+                      'gefahrenen Spur und nur mit bestätigter Lage. ' + FREIKOMMEN_HINWEIS)
+# Eingang Freikommen des Fahrtors: genau freikommen sendet, genau das Tor empfängt
+FREIKOMMEN_EINGANG = '/cmd_vel_freikommen_raw'
+FREIKOMMEN_SENDER = {FREIKOMMEN_EINGANG: (FREIKOMMEN_KNOTEN,)}
+# Empfänger mit dem Schalter, zusätzlich zu ERWARTETE_EMPFAENGER (freikommen
+# liest Regler und Tor nur mit, Befehlsverlauf)
+FREIKOMMEN_EMPFAENGER = {FREIKOMMEN_EINGANG: ('cmd_vel_mission_gate',),
+                         '/cmd_vel_nav_raw': (FREIKOMMEN_KNOTEN,),
+                         '/cmd_vel_nav': (FREIKOMMEN_KNOTEN,)}
+# Stände: ein fremder Sender könnte Tor- oder Knotenstand vortäuschen
+FREIKOMMEN_TOR_STAND = '/fahrtor/freikommen_json'
+FREIKOMMEN_STAND = '/freikommen/status_json'
+FREIKOMMEN_QUELLEN = {FREIKOMMEN_TOR_STAND: 'cmd_vel_mission_gate',
+                      FREIKOMMEN_STAND: FREIKOMMEN_KNOTEN}
+FREIKOMMEN_TOR_SCHEMA = 'fahrtor_freikommen.v1'     # cmd_vel_mission_gate.FREIKOMMEN_STAND_SCHEMA
+FREIKOMMEN_STAND_SCHEMA = 'freikommen.v1'           # robot_navigation.freikommen.STAND_SCHEMA
+FREIKOMMEN_TOR_ALTER_S = 1.0       # Stand des Fahrtors mit 5 Hz
+FREIKOMMEN_STAND_ALTER_S = 2.0     # Stand des Knotens mit 2 Hz (dauerhaft, Tiefe 1)
+FREIKOMMEN_JE_FAHRT = 4            # cmd_vel_mission_gate.FREIKOMMEN_MAX_JE_FAHRT
+# Aktion: Server genau freikommen; Kunde genau der Hilfsknoten des
+# bt_navigator, der die BT-Aktionsknoten traegt (Nav2 Humble, BtActionServer;
+# Name am Jetson abzulesen, Entwurf P2). Ein fremder Kunde könnte im Stand
+# einer Fahrt eine Rückfahrt bestellen.
+FREIKOMMEN_AKTION = '/freikommen'
+FREIKOMMEN_KUNDEN = ('bt_navigator_navigate_to_pose_rclcpp_node',)
+TOR_FREIKOMMEN_SOLL = {'allow_freikommen': True}
+FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen.xml'
+# Dritte Datei nur des Glätters (relativ zu den Startdateien dieses Stands)
+NAV2_FREIKOMMEN = REPO / 'src' / 'robot_bringup' / 'config' / 'nav2_freikommen.yaml'
+FREIKOMMEN_PROBE_GRUND = (
+    'Freikommen mit Antrieb erst nach der Antriebsprobe rückwärts (aufgebockt, dann freies '
+    'Labor; tools/kartierung/freikommen_probe.py): robot_navigation.freikommen_spur.'
+    'RUECKWAERTS_PROBE ist nicht belegt')
+# Geladene Umgebung gegen diesen Stand mit dem Schalter (alle Pflicht: Sie
+# entscheiden über Rückwärtsfahrt, Ablauf und Meldung)
+FREIKOMMEN_VERGLEICHE = (
+    ('Freikommen-Spur', 'robot_navigation', '*/robot_navigation/freikommen_spur.py',
+     'src/robot_navigation/robot_navigation/freikommen_spur.py'),
+    ('Freikommen-Knoten', 'robot_navigation', '*/robot_navigation/freikommen.py',
+     'src/robot_navigation/robot_navigation/freikommen.py'),
+    ('Freikommen-Befund', 'robot_navigation', '*/robot_navigation/freikommen_befund.py',
+     'src/robot_navigation/robot_navigation/freikommen_befund.py'),
+    ('Freikommen-Baum', 'mission_manager',
+     'share/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_freikommen.xml',
+     'src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_freikommen.xml'),
+    ('Freikommen-Glätter', 'robot_bringup', 'share/robot_bringup/config/nav2_freikommen.yaml',
+     'src/robot_bringup/config/nav2_freikommen.yaml'),
+    ('Freikommen-Meldungen', 'mission_manager', '*/mission_manager/freikommen_meldung.py',
+     'src/mission_manager/mission_manager/freikommen_meldung.py'),
+)
+
+
+def rueckwaerts_probe_belegt(probe=None) -> bool:
+    """RUECKWAERTS_PROBE belegt (nicht leerer Text); ohne Angabe die dieses Stands."""
+    if probe is None:
+        probe = getattr(freikommen_spur, 'RUECKWAERTS_PROBE', None)
+    return isinstance(probe, str) and bool(probe.strip())
+
+
+def freikommen_tor_stand(wert) -> Optional[dict]:
+    """Stand des Fahrtors (Schema fahrtor_freikommen.v1) oder None (fail-closed)."""
+    if not isinstance(wert, dict) or wert.get('schema') != FREIKOMMEN_TOR_SCHEMA:
+        return None
+    zahl_ok = all(not isinstance(wert.get(n), bool) and isinstance(wert.get(n), (int, float))
+                  for n in ('zulaessig_m', 'gefahren_m'))
+    if not (isinstance(wert.get('aktiv'), bool) and zahl_ok
+            and isinstance(wert.get('rueckfahrten'), int)
+            and not isinstance(wert.get('rueckfahrten'), bool)
+            and isinstance(wert.get('sperrgrund'), str)
+            and isinstance(wert.get('spur_grund'), str)):
+        return None
+    return wert
+
+
+def freikommen_knoten_stand(wert) -> Optional[dict]:
+    """Stand des Knotens (Schema freikommen.v1) oder None (fail-closed)."""
+    if not isinstance(wert, dict) or wert.get('schema') != FREIKOMMEN_STAND_SCHEMA:
+        return None
+    if not (isinstance(wert.get('zustand'), str) and isinstance(wert.get('kennwort'), str)
+            and isinstance(wert.get('rueckfahrten_fahrt'), int)
+            and not isinstance(wert.get('rueckfahrten_fahrt'), bool)):
+        return None
+    return wert
+
 
 # ---------------------------------------------------------------------------
 #  Kleinigkeiten
@@ -1082,19 +1208,21 @@ def liest_nur(name: str, angaben: Optional[dict] = None) -> bool:
     return ist_beobachter(name)
 
 
-def raumfahrt_knoten(stufe: str = 'aus') -> tuple:
+def raumfahrt_knoten(stufe: str = 'aus', freikommen: bool = False) -> tuple:
     """Knoten der Raumfahrt mit der verlangten Stufe des Pakets Wiederfinden.
 
     RAUMFAHRT_KNOTEN (mit aus wie vor dem Paket), ab ihrer Stufe dazu die
-    Knoten aus WIEDERFINDEN_KNOTEN (mit umsehen localization_look_around).
+    Knoten aus WIEDERFINDEN_KNOTEN (mit umsehen localization_look_around),
+    mit dem Schalter freikommen dazu FREIKOMMEN_KNOTEN.
     """
     rang = wiederfinden_rang(stufe)
     return tuple(RAUMFAHRT_KNOTEN) + tuple(
-        knoten for knoten, ab in WIEDERFINDEN_KNOTEN.items() if rang >= wiederfinden_rang(ab))
+        knoten for knoten, ab in WIEDERFINDEN_KNOTEN.items()
+        if rang >= wiederfinden_rang(ab)) + ((FREIKOMMEN_KNOTEN,) if freikommen else ())
 
 
 def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None,
-                         stufe: str = 'aus') -> bool:
+                         stufe: str = 'aus', freikommen: bool = False) -> bool:
     """Erlaubnisliste für den laufenden Start.
 
     Knoten der Raumfahrt (Basis, Kern, App-Dienste; mit der Stufe des Pakets
@@ -1102,7 +1230,7 @@ def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None,
     Werkzeuge (ein ros2-Kommando nur mit ``angaben``, die zeigen, dass es
     nur liest; liest_nur).
     """
-    return (name in raumfahrt_knoten(stufe) or name in NEBENKNOTEN
+    return (name in raumfahrt_knoten(stufe, freikommen) or name in NEBENKNOTEN
             or liest_nur(name, angaben) or NEBENKNOTEN_MUSTER.fullmatch(name) is not None)
 
 
@@ -1421,7 +1549,8 @@ def wiederfinden_rang(stufe: str) -> int:
 
 
 def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = None,
-                            wiederfinden: str = 'aus') -> tuple[list[str], list[str]]:
+                            wiederfinden: str = 'aus',
+                            freikommen: bool = False) -> tuple[list[str], list[str]]:
     """Gleichen die geladenen Pakete diesem Stand? -> (Zeilen, Gründe).
 
     ANDERS ist nur ein Hinweis, außer bei Fahrtor, Missionsdienst, Profil
@@ -1445,6 +1574,10 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
                                      if rang >= wiederfinden_rang(zeile[4])]
     pflichten = set(VERGLEICH_PFLICHT) | {name for name, ab in WIEDERFINDEN_PFLICHT.items()
                                           if rang >= wiederfinden_rang(ab)}
+    if freikommen:
+        # Paket Freikommen: alle Dateien Pflicht (Rückwärtsfahrt, Ablauf, Meldung)
+        vergleiche += list(FREIKOMMEN_VERGLEICHE)
+        pflichten |= {name for name, *_ in FREIKOMMEN_VERGLEICHE}
     gleich, anders, fehlt = [], [], []
     for name, paket, muster, eigen in vergleiche:
         praefix = finder(paket)
@@ -1507,6 +1640,14 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
     # Wie raumfahrt.launch.py und start_raumfahrt.sh (Entscheidung des Integrators 3.8)
     if antrieb and stufe in WIEDERFINDEN_NUR_OHNE_ANTRIEB:
         gruende.append(WIEDERFINDEN_OHNE_ANTRIEB_GRUND)
+    # Paket Freikommen (nur mit der Option; sonst wie vorher)
+    if befund.get('freikommen') is True:
+        zeilen.append(f'Freikommen: verlangt ({FREIKOMMEN_WIRKUNG}; den Stand der Knoten prüft '
+                      'der Start)')
+        if stufe not in FREIKOMMEN_STUFEN:
+            gruende.append(FREIKOMMEN_GRUND)
+        if antrieb and not rueckwaerts_probe_belegt(befund.get('rueckwaerts_probe')):
+            gruende.append(FREIKOMMEN_PROBE_GRUND)
 
     fehlen = list(befund.get('pakete_fehlen') or [])
     if befund.get('pakete_fehler'):
@@ -1605,6 +1746,16 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
                 zeilen.append(f'{aktion}: Kunden {", ".join(namen)}')
                 gruende.append(f'die Aktion {aktion} hat schon Kunden: ' + ', '.join(namen)
                                + ' (ein Ziel ginge an Nav2, sobald es läuft)')
+        # Paket Freikommen: Kunden von /freikommen (in jeder Stellung keine
+        # vor dem Start; fehlt die Angabe, war es ein Befund vor dem Paket)
+        paar = kunden.get(FREIKOMMEN_AKTION) if isinstance(kunden, dict) else None
+        if isinstance(paar, (tuple, list)) and len(paar) == 2:
+            namen = sorted(set(paar[0]) | set(paar[1]))
+            if namen:
+                besetzt.append(FREIKOMMEN_AKTION)
+                zeilen.append(f'{FREIKOMMEN_AKTION}: Kunden {", ".join(namen)}')
+                gruende.append(f'die Aktion {FREIKOMMEN_AKTION} hat schon Kunden: '
+                               + ', '.join(namen))
         if not besetzt:
             zeilen.append('Netz: niemand sendet /map, /cmd_vel*, Raumaufträge, NOT-AUS, '
                           f'Wiederfinden, {ZIELTHEMA} oder {STARTLAGE}; niemand empfängt '
@@ -1635,7 +1786,7 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
               auftrag: Path = AUFTRAG, start_pid: Optional[int] = None,
               sekunden: float = 4.0, heute: Optional[date] = None,
               wiederfinden: str = 'aus', bewegung_scharf: bool = False,
-              heck: bool = False) -> tuple[int, list[str]]:
+              heck: bool = False, freikommen: bool = False) -> tuple[int, list[str]]:
     """Alles sammeln und bewerten -> (Rückgabe, Zeilen). Prüfbar mit gespielten Quellen.
 
     ``heute``: Datum für die Freigabe im Auftrag; None = lokales Datum dieses Rechners.
@@ -1648,6 +1799,9 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
         befund['bewegung_scharf'] = True
     if heck:
         befund['heck_bestaetigt'] = True
+    if freikommen:
+        befund['freikommen'] = True
+        befund['rueckwaerts_probe'] = getattr(freikommen_spur, 'RUECKWAERTS_PROBE', None)
     befund['pakete_fehlen'], befund['pakete_fehler'] = fehlende_pakete(PAKETE, finder)
     befund['geraete'] = geraete_befund(geraete, proc)
     befund['prozesse'] = fremde_starts(proc, pid)
@@ -1661,8 +1815,8 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
             befund['terminal_geprueft'] = True
             befund['vordergrund'] = vordergrund_gefahr(proc, start_pid)
             befund['sighup'] = sighup_gefahr(proc, start_pid)
-    befund['vergleiche'], befund['vergleich_gruende'] = installierte_vergleiche(finder,
-                                                                                wiederfinden)
+    befund['vergleiche'], befund['vergleich_gruende'] = installierte_vergleiche(
+        finder, wiederfinden, freikommen)
     try:
         befund['graph'] = (graph or graph_kennenlernen)(sekunden)
     except Exception as fehler:  # noqa: BLE001 - jeder Fehler heißt: Netz nicht prüfbar
@@ -2349,7 +2503,7 @@ def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Op
 
 
 def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
-                   hinweise: list, stufe: str = 'aus') -> None:
+                   hinweise: list, stufe: str = 'aus', freikommen: bool = False) -> None:
     """Knoten anderer Starts und rosapi (immer ein Grund), dazu die Erlaubnisliste.
 
     Erlaubt sind nur die Knoten der Raumfahrt (Basis, Kern, App-Dienste),
@@ -2363,7 +2517,7 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
     """
     knoten = list(b.get('knoten') or [])
     angaben = b.get('knoten_angaben')
-    erlaubt = raumfahrt_knoten(stufe)
+    erlaubt = raumfahrt_knoten(stufe, freikommen)
     fremd = sorted({k for k in knoten if k in KONFLIKT_KNOTEN and k not in erlaubt
                     and k not in WIEDERFINDEN_KNOTEN})
     rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
@@ -2372,7 +2526,8 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
         gruende.append('Knoten eines anderen Starts laufen im Netz: ' + ', '.join(fremd))
     if rosapi:
         gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
-    unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k, angaben, stufe)
+    unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k, angaben, stufe,
+                                                                      freikommen)
                         and k not in fremd and k not in rosapi
                         and k not in WIEDERFINDEN_KNOTEN})
     # Bei ros2-Kommandos steht dabei, warum sie nicht nur lesen.
@@ -2393,7 +2548,7 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
                         'fremden Start beenden.')
 
 
-def _ziele(b: dict, zeilen: list, gruende: list) -> None:
+def _ziele(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> None:
     """Wer Nav2 ein Ziel oder eine Lage geben kann: /goal_pose, /initialpose, Aktionskunden.
 
     Niemand sendet /goal_pose; /initialpose nur global_scan_localizer; Kunden
@@ -2427,6 +2582,29 @@ def _ziele(b: dict, zeilen: list, gruende: list) -> None:
             gruende.append(f'Kunden der Aktion {aktion} sollten '
                            + (f'genau {", ".join(soll)} sein' if soll else 'keine sein')
                            + f', da: {liste(da)} – ein fremder Kunde gäbe Nav2 ein anderes Ziel')
+    # Paket Freikommen: mit dem Schalter genau der Hilfsknoten des bt_navigator;
+    # ohne ihn kein Kunde (eine fehlende Angabe ohne Schalter: Beobachtung vor
+    # dem Paket, keine Zeile wie vorher)
+    paar = kunden.get(FREIKOMMEN_AKTION) if isinstance(kunden, dict) else None
+    lesbar = isinstance(paar, (tuple, list)) and len(paar) == 2
+    if freikommen:
+        if not lesbar:
+            teile.append(f'Kunden von {FREIKOMMEN_AKTION} nicht lesbar')
+            gruende.append(f'Kunden der Aktion {FREIKOMMEN_AKTION} nicht lesbar')
+        else:
+            rueck, status = sorted(paar[0]), sorted(paar[1])
+            da = sorted(set(rueck) | set(status))
+            teile.append(f'Kunden von {FREIKOMMEN_AKTION} {liste(da)}')
+            if rueck != sorted(FREIKOMMEN_KUNDEN) or status != sorted(FREIKOMMEN_KUNDEN):
+                gruende.append(f'Kunden der Aktion {FREIKOMMEN_AKTION} sollten genau '
+                               f'{", ".join(FREIKOMMEN_KUNDEN)} sein, da: {liste(da)} – ein '
+                               'fremder Kunde könnte im Stand einer Fahrt eine Rückfahrt '
+                               'bestellen')
+    elif lesbar and (paar[0] or paar[1]):
+        da = sorted(set(paar[0]) | set(paar[1]))
+        teile.append(f'Kunden von {FREIKOMMEN_AKTION} {liste(da)}')
+        gruende.append(f'Kunden der Aktion {FREIKOMMEN_AKTION} da, Freikommen ist nicht '
+                       f'verlangt: {liste(da)}')
     zeilen.append('Ziele an Nav2: ' + '; '.join(teile))
 
 
@@ -3227,18 +3405,31 @@ def _notaus(b: dict, zeilen: list, gruende: list) -> None:
         gruende.append('safety_monitor empfängt die NOT-AUS-Anforderung der App nicht')
 
 
-def _quellen(b: dict, zeilen: list, gruende: list) -> None:
-    """Genau ein Absender je Status- und Sensorthema (wie beim NOT-AUS); auch Werkzeuge zählen."""
+def _quellen(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> None:
+    """Genau ein Absender je Status- und Sensorthema (wie beim NOT-AUS); auch Werkzeuge zählen.
+
+    Paket Freikommen: mit dem Schalter dazu FREIKOMMEN_QUELLEN (Stand des
+    Fahrtors und des Knotens); ohne ihn darf dort niemand senden.
+    """
     endpunkte = b.get('endpunkte') or {}
     falsch = []
-    for thema, soll in STATUS_QUELLEN.items():
+    quellen = dict(STATUS_QUELLEN, **(FREIKOMMEN_QUELLEN if freikommen else {}))
+    for thema, soll in quellen.items():
         sender = sorted(endpunkte.get(thema, ([], []))[0])
         if sender != [soll]:
             falsch.append(thema)
             gruende.append(f'{thema} sollte genau {soll} senden, senden: {liste(sender)}')
-    zeilen.append(f'Absender der {len(STATUS_QUELLEN)} Status- und Sensorthemen (/map, '
+    if not freikommen:
+        for thema in FREIKOMMEN_QUELLEN:
+            sender = sorted(endpunkte.get(thema, ([], []))[0])
+            if sender:
+                falsch.append(thema)
+                gruende.append(f'{thema} sendet, Freikommen ist nicht verlangt: '
+                               f'{liste(sender)}')
+    zeilen.append(f'Absender der {len(quellen)} Status- und Sensorthemen (/map, '
                   '/scan_normiert, /odom, Wiederfinden, Position, Karten- und Raumspeicher, '
-                  'HWT-Prüfung, Missionsstatus): '
+                  'HWT-Prüfung, Missionsstatus' + (', Stand von Fahrtor und Knoten des '
+                                                   'Freikommens' if freikommen else '') + '): '
                   + ('je genau der vorgesehene' if not falsch else 'FALSCH bei '
                      + ', '.join(falsch)))
 
@@ -3441,7 +3632,7 @@ def _glaetter_gegen_produkt(live: dict, soll: dict) -> list[str]:
     return gruende
 
 
-def _tempo(b: dict, zeilen: list, gruende: list) -> None:
+def _tempo(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> None:
     """Einstellung des velocity_smoother (zur Laufzeit änderbar) gegen Haltebereich und Produkt.
 
     Eine Zeile ohne Koordinaten. Gründe: ein Wert nicht lesbar (live oder
@@ -3485,11 +3676,19 @@ def _tempo(b: dict, zeilen: list, gruende: list) -> None:
                               'des Fahrtors (NOT-AUS) würde zu Fahrt')
     if soll is not None:
         abweichung.extend(_glaetter_gegen_produkt(live, soll))
+    # Paket Freikommen: mit dem Schalter muss der Glätter rückwärts durchlassen
+    # (sonst wirkt das Overlay nicht); ohne ihn prüft _glaetter_gegen_produkt.
+    if freikommen and 'min_velocity' in live and live['min_velocity'][0] >= 0.0:
+        abweichung.append(f'{GLAETTER} klemmt rückwärts ab (min_velocity x '
+                          f'{zahl(live["min_velocity"][0])}): nav2_freikommen.yaml nicht '
+                          'geladen, Freikommen wirkt nicht')
     teile = []
     if 'max_velocity' in live and 'min_velocity' in live:
         rueck = live['min_velocity'][0]
         teile.append(f'vorwärts höchstens {zahl(live["max_velocity"][0])} m/s, '
-                     + ('rückwärts nie' if rueck >= 0.0 else f'rückwärts bis {zahl(-rueck)} m/s')
+                     + ('rückwärts nie' if rueck >= 0.0 else f'rückwärts bis {zahl(-rueck)} m/s'
+                        + (', nur über den Eingang Freikommen des Fahrtors' if freikommen
+                           else ''))
                      + ', drehen höchstens '
                      + zahl(max(live['max_velocity'][2], -live['min_velocity'][2])) + ' rad/s')
     if 'max_decel' in live:
@@ -3745,7 +3944,8 @@ def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
                        'selbst')
 
 
-def erwartete_sender(thema: str, heck: bool = False) -> Optional[tuple]:
+def erwartete_sender(thema: str, heck: bool = False,
+                     freikommen: bool = False) -> Optional[tuple]:
     """Erwartete Sender eines Fahrbefehlsthemas; None: keine Erwartung.
 
     ERWARTETE_SENDER (unverändert, wie vor dem Paket), mit dem Zusatz
@@ -3757,27 +3957,35 @@ def erwartete_sender(thema: str, heck: bool = False) -> Optional[tuple]:
         return tuple(ERWARTETE_SENDER[thema])
     if heck and thema in HECK_SENDER:
         return tuple(HECK_SENDER[thema])
+    if freikommen and thema in FREIKOMMEN_SENDER:
+        return tuple(FREIKOMMEN_SENDER[thema])
     return None
 
 
-def erwartete_empfaenger(thema: str, wiederfinden: str = 'aus') -> Optional[tuple]:
+def erwartete_empfaenger(thema: str, wiederfinden: str = 'aus',
+                         freikommen: bool = False) -> Optional[tuple]:
     """Erwartete Empfänger eines Fahrbefehlsthemas; None: keine Erwartung.
 
     ERWARTETE_EMPFAENGER (unverändert, wie vor dem Paket), ab der Stufe dazu
     die Leser aus WIEDERFINDEN_EMPFAENGER (ab pruefen der Wächter auf
     /cmd_vel_nav, nur lesend). Darunter ist jeder weitere Empfänger ein Grund.
     """
+    if freikommen and thema == FREIKOMMEN_EINGANG:
+        return tuple(FREIKOMMEN_EMPFAENGER[thema])
     if thema not in ERWARTETE_EMPFAENGER:
         return None
     soll = tuple(ERWARTETE_EMPFAENGER[thema])
     zusatz = WIEDERFINDEN_EMPFAENGER.get(thema)
     if zusatz is not None and wiederfinden_rang(wiederfinden) >= wiederfinden_rang(zusatz[1]):
         soll += (zusatz[0],)
+    if freikommen and thema in FREIKOMMEN_EMPFAENGER:
+        soll += tuple(FREIKOMMEN_EMPFAENGER[thema])
     return soll
 
 
 def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
-                 wiederfinden: str = 'aus', heck: bool = False) -> None:
+                 wiederfinden: str = 'aus', heck: bool = False,
+                 freikommen: bool = False) -> None:
     endpunkte = b.get('endpunkte') or {}
     sender, empfaenger = endpunkte.get('/cmd_vel', ([], []))
     echt = sorted(e for e in empfaenger if not ist_beobachter(e))
@@ -3792,31 +4000,42 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
         kette_gut = False
         gruende.append('/cmd_vel empfangen: ' + liste(echt))
     for thema in sorted(set(endpunkte) | set(ERWARTETE_SENDER)
-                        | (set(HECK_SENDER) if heck else set())):
+                        | (set(HECK_SENDER) if heck else set())
+                        | (set(FREIKOMMEN_SENDER) if freikommen else set())):
         if not thema.startswith(FAHRBEFEHL_PRAEFIX):
             continue
         s, e = endpunkte.get(thema, ([], []))
         s = sorted(s)
-        soll_sender = erwartete_sender(thema, heck)
+        soll_sender = erwartete_sender(thema, heck, freikommen)
         if soll_sender is not None:
             if s != sorted(soll_sender):
                 kette_gut = False
                 gruende.append(f'{thema} sollte genau {soll_sender[0]} senden'
                                + (' (Zusatz heck_bestaetigt)' if thema in HECK_SENDER else '')
+                               + (' (Freikommen)' if thema in FREIKOMMEN_SENDER else '')
                                + f', senden: {liste(s)}')
         else:
             fremd = [x for x in s if x not in ERLAUBTE_SENDER.get(thema, ())]
             if fremd:
                 kette_gut = False
                 gruende.append(f'fremder Sender auf {thema}: ' + ', '.join(fremd))
-        soll = erwartete_empfaenger(thema, wiederfinden)
+        soll = erwartete_empfaenger(thema, wiederfinden, freikommen)
+        if not freikommen and thema == FREIKOMMEN_EINGANG:
+            # ohne den Schalter hat das Fahrtor diesen Eingang nicht
+            hoert = sorted(x for x in e if not ist_beobachter(x))
+            if hoert:
+                kette_gut = False
+                gruende.append(f'{thema} empfangen, Freikommen ist nicht verlangt: '
+                               + ', '.join(hoert))
         if soll is not None:
             hoert = sorted(x for x in e if not ist_beobachter(x))
             if hoert != sorted(soll):
                 kette_gut = False
                 gruende.append(f'{thema} sollte genau {soll[0]} '
-                               + ''.join(f'und {x} (liest nur mit, Wiederfinden-Stufe '
-                                         f'{wiederfinden}) ' for x in soll[1:])
+                               + ''.join(f'und {x} (liest nur mit, '
+                                         + ('Freikommen' if x == FREIKOMMEN_KNOTEN
+                                            else f'Wiederfinden-Stufe {wiederfinden}')
+                                         + ') ' for x in soll[1:])
                                + f'empfangen, empfangen: {liste(hoert)}')
         if thema in KEIN_EMPFAENGER:
             hoert = sorted(x for x in e if not ist_beobachter(x))
@@ -3824,16 +4043,20 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
                 kette_gut = False
                 gruende.append(f'{thema} sollte niemand empfangen, empfangen: ' + ', '.join(hoert))
     if kette_gut and antrieb is not None:
-        leser = [x for x in erwartete_empfaenger('/cmd_vel_nav', wiederfinden) or ()
-                 if x not in ERWARTETE_EMPFAENGER['/cmd_vel_nav']]
+        leser = [x for x in erwartete_empfaenger('/cmd_vel_nav', wiederfinden, freikommen)
+                 or () if x not in ERWARTETE_EMPFAENGER['/cmd_vel_nav']]
         zeilen.append('Fahrbefehlskette: controller_server -> Fahrtor -> velocity_smoother -> '
                       'collision_monitor -> ' + ('base_hardware' if antrieb else 'niemand')
                       + ''.join(f' ({x} liest /cmd_vel_nav nur mit)' for x in leser)
                       + (f'; {UMSEHEN_KNOTEN} -> Fahrtor über {SUCHEINGANG} (nur reines Drehen '
-                         'im Umsehen-Fenster, Zusatz heck_bestaetigt)' if heck else ''))
+                         'im Umsehen-Fenster, Zusatz heck_bestaetigt)' if heck else '')
+                      + (f'; {FREIKOMMEN_KNOTEN} -> Fahrtor über {FREIKOMMEN_EINGANG} (nur '
+                         'gerade rückwärts auf der eigenen Spur, Freikommen)' if freikommen
+                         else ''))
 
 
-def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
+def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
+         freikommen: bool = False) -> None:
     p = b.get('tor_parameter')
     if not isinstance(p, dict):
         zeilen.append('Fahrtor: Einstellung nicht lesbar')
@@ -3842,6 +4065,9 @@ def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
     soll = dict(TOR_SOLL)
     if antrieb is not None:
         soll['hwt601_active_drive'] = antrieb
+    if freikommen:
+        # Paket Freikommen: Eingang Freikommen, Spur und Zähler im Fahrtor
+        soll.update(TOR_FREIKOMMEN_SOLL)
 
     def text(wert):
         return str(wert).lower() if isinstance(wert, bool) else str(wert)
@@ -3852,13 +4078,15 @@ def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
                   + ', Wiederfinden Pflicht '
                   + ('ja' if p.get('require_localization') is True else 'NEIN')
                   + ', Antrieb laut Fahrtor '
-                  + ('ja' if p.get('hwt601_active_drive') is True else 'nein'))
+                  + ('ja' if p.get('hwt601_active_drive') is True else 'nein')
+                  + ((', Freikommen ' + ('an' if p.get('allow_freikommen') is True else 'AUS'))
+                     if freikommen else ''))
     if abweichend:
         gruende.append('Fahrtor anders eingestellt als für die Raumfahrt: '
                        + ', '.join(abweichend))
 
 
-def _umfahren(b: dict, zeilen: list, gruende: list) -> None:
+def _umfahren(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> None:
     """Umfahren Schritt a: Baum der Raumfahrt und Laser in der globalen Kostenkarte.
 
     ``b``: navigator_parameter, auftrag_parameter, global_ebenen und
@@ -3874,11 +4102,13 @@ def _umfahren(b: dict, zeilen: list, gruende: list) -> None:
         gruende.append('Einstellung für das Umfahren nicht lesbar (' + ', '.join(fehlt) + ')')
         return
     abweichend = []
+    # Paket Freikommen: mit dem Schalter der Baum mit dem äußeren RecoveryNode
+    baum_soll = FREIKOMMEN_BAUM if freikommen else UMFAHREN_BAUM
     for wer, pfad in ((NAVIGATOR, nav.get('default_nav_to_pose_bt_xml')),
                       (AUFTRAGSDIENST, auftrag.get('go_to_room_behavior_tree'))):
         name = os.path.basename(str(pfad or '')) or 'keinen'
-        if name != UMFAHREN_BAUM:
-            abweichend.append(f'{wer} nutzt den Baum {name} statt {UMFAHREN_BAUM}')
+        if name != baum_soll:
+            abweichend.append(f'{wer} nutzt den Baum {name} statt {baum_soll}')
     ebenen = ebenen_p.get('plugins')
     if not isinstance(ebenen, list) or 'lidar_layer' not in ebenen:
         text = ', '.join(ebenen) if isinstance(ebenen, list) else 'unbekannt'
@@ -3896,7 +4126,8 @@ def _umfahren(b: dict, zeilen: list, gruende: list) -> None:
                        'neu bauen): ' + '; '.join(abweichend))
     else:
         zeilen.append('Umfahren: Planer sieht den Laser, Baum mit Neuplanen und Warten '
-                      f'({UMFAHREN_BAUM}) – wie vorgesehen')
+                      f'({baum_soll}' + (', dazu Freikommen' if freikommen else '')
+                      + ') – wie vorgesehen')
 
 
 def _regler(b: dict, zeilen: list, gruende: list) -> None:
@@ -3924,7 +4155,7 @@ def _regler(b: dict, zeilen: list, gruende: list) -> None:
                       'sich nicht an der gemessenen Drehrate aus, K-6i) – wie vorgesehen')
 
 
-def _simzeit(b: dict, zeilen: list, gruende: list) -> None:
+def _simzeit(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> None:
     """use_sim_time je Knoten in SIMZEIT_KNOTEN (Kopf SIMZEIT).
 
     ``b['simzeit']``: {Knoten: False, True, NICHT_DEKLARIERT, anderer Wert
@@ -3932,7 +4163,7 @@ def _simzeit(b: dict, zeilen: list, gruende: list) -> None:
     """
     werte = b.get('simzeit') if isinstance(b.get('simzeit'), dict) else {}
     aus, frei, an, unlesbar = [], [], [], []
-    for knoten in SIMZEIT_KNOTEN:
+    for knoten in SIMZEIT_KNOTEN + ((FREIKOMMEN_KNOTEN,) if freikommen else ()):
         wert = werte.get(knoten)
         if wert is False:
             aus.append(knoten)
@@ -4021,10 +4252,57 @@ def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list) -> N
         zeilen.append('Hinweis: Gerade läuft eine Mission.')
 
 
+def _freikommen(b: dict, mit_antrieb: bool, zeilen: list, gruende: list) -> None:
+    """Paket Freikommen (nur mit --freikommen): Knoten, Stände, Antriebsprobe.
+
+    ``b``: knoten, freikommen_tor_stand (gelesenes JSON) mit
+    freikommen_tor_stand_alter_s, freikommen_stand mit freikommen_stand_alter_s,
+    rueckwaerts_probe. Gründe: Knoten freikommen läuft nicht, ein Stand fehlt,
+    ist unlesbar oder alt, mit Antrieb Antriebsprobe nicht belegt. Eine Zeile
+    ohne Koordinaten.
+    """
+    knoten = list(b.get('knoten') or [])
+    teile = []
+    if FREIKOMMEN_KNOTEN not in knoten:
+        gruende.append(f'Freikommen verlangt, der Knoten {FREIKOMMEN_KNOTEN} läuft nicht')
+    tor = freikommen_tor_stand(b.get('freikommen_tor_stand'))
+    tor_alter = b.get('freikommen_tor_stand_alter_s')
+    if tor is None:
+        teile.append('Stand des Fahrtors fehlt oder unlesbar')
+        gruende.append(f'Freikommen: Stand des Fahrtors ({FREIKOMMEN_TOR_STAND}) fehlt oder ist '
+                       'unlesbar (Fahrtor ohne allow_freikommen?)')
+    else:
+        alt = not isinstance(tor_alter, (int, float)) or tor_alter > FREIKOMMEN_TOR_ALTER_S
+        teile.append(f'Rückfahrten {tor["rueckfahrten"]} von {FREIKOMMEN_JE_FAHRT} in dieser '
+                     f'Fahrt, Stand des Fahrtors {vor(tor_alter)}'
+                     + (', aktiv' if tor['aktiv'] else '')
+                     + (f', Sperrgrund {kurz(tor["sperrgrund"], 30)}' if tor['sperrgrund'] else ''))
+        if alt:
+            gruende.append(f'Freikommen: Stand des Fahrtors {vor(tor_alter)} (höchstens '
+                           f'{zahl(FREIKOMMEN_TOR_ALTER_S, 1)} s)')
+    stand = freikommen_knoten_stand(b.get('freikommen_stand'))
+    stand_alter = b.get('freikommen_stand_alter_s')
+    if stand is None:
+        teile.append('Stand des Knotens fehlt oder unlesbar')
+        gruende.append(f'Freikommen: Stand des Knotens ({FREIKOMMEN_STAND}) fehlt oder ist '
+                       'unlesbar')
+    else:
+        teile.append(f'Stand des Knotens {vor(stand_alter)} ({kurz(stand["zustand"], 20)}'
+                     + (f', zuletzt {kurz(stand["kennwort"], 30)}' if stand['kennwort'] else '')
+                     + ')')
+        if not isinstance(stand_alter, (int, float)) or stand_alter > FREIKOMMEN_STAND_ALTER_S:
+            gruende.append(f'Freikommen: Stand des Knotens {vor(stand_alter)} (höchstens '
+                           f'{zahl(FREIKOMMEN_STAND_ALTER_S, 1)} s)')
+    if mit_antrieb and not rueckwaerts_probe_belegt(b.get('rueckwaerts_probe')):
+        gruende.append(FREIKOMMEN_PROBE_GRUND)
+    zeilen.append('Freikommen: ' + '; '.join(teile) + f' – {FREIKOMMEN_HINWEIS}')
+
+
 def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
                     wiederfinden: str = 'aus',
                     bewegung_scharf: bool = False,
-                    heck: bool = False) -> tuple[bool, list[str]]:
+                    heck: bool = False,
+                    freikommen: bool = False) -> tuple[bool, list[str]]:
     """Beobachtung -> (bereit, Zeilen ohne Koordinaten); letzte Zeile BEREIT/NICHT BEREIT.
 
     ``b`` (aus beobachte): sekunden, knoten, knoten_angaben und
@@ -4050,6 +4328,9 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     ``wiederfinden``: verlangte Stufe des Pakets Wiederfinden (Vorgabe aus).
     ``bewegung_scharf``: Zusatz bewegung_scharf verlangt (Vorgabe nein).
     ``heck``: Zusatz heck_bestaetigt verlangt (Vorgabe nein; _zusatz_heck).
+    ``freikommen``: Schalter des Pakets Freikommen verlangt (Vorgabe nein:
+    alle Zeilen wie vorher, Sender, Empfänger und Kunden des Pakets sind ein
+    Grund; _freikommen).
     Hinweise (ohne Antrieb: unbekannte Knoten, nicht lesbare Ausgabe des
     Starts) stehen vor der letzten Zeile. Ist das Wiederfinden nicht
     bestätigt, steht sein Grund (mit der Ursache aus der Ausgabe des
@@ -4062,7 +4343,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     # Mit Antrieb (verlangt oder laut Netz) sperrt jeder unbekannte Knoten und
     # eine nicht lesbare Ausgabe des Starts.
     mit_antrieb = erwartet is True or antrieb is True
-    _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise, wiederfinden)
+    _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise, wiederfinden, freikommen)
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende, wiederfinden)
@@ -4080,24 +4361,26 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     gruende.extend(raum_gruende)
     _startplatz(b, zeilen, gruende)
     _notaus(b, zeilen, gruende)
-    _quellen(b, zeilen, gruende)
-    _ziele(b, zeilen, gruende)
+    _quellen(b, zeilen, gruende, freikommen)
+    _ziele(b, zeilen, gruende, freikommen)
     _app(b, zeilen, gruende)
     polygon, grenze = _monitor(b, zeilen, gruende)
-    _tempo(b, zeilen, gruende)
+    _tempo(b, zeilen, gruende, freikommen)
     _glaetter_ausgabe(b, mit_antrieb, zeilen, gruende, hinweise)
     # Anfahrzeit des Antriebs: mit Antrieb, und immer, wenn base_hardware im Netz ist
     # (auch wenn der Modus wegen eines zweiten Lesers unklar ist)
     _anfahrverhalten(b, mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []), zeilen,
                      gruende)
     _laser(b, polygon, grenze, zeilen, gruende)
-    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden, heck)
-    _tor(b, antrieb, zeilen, gruende)
-    _simzeit(b, zeilen, gruende)
+    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden, heck, freikommen)
+    _tor(b, antrieb, zeilen, gruende, freikommen)
+    _simzeit(b, zeilen, gruende, freikommen)
     _nav2(b, zeilen, gruende)
-    _umfahren(b, zeilen, gruende)
+    _umfahren(b, zeilen, gruende, freikommen)
     _regler(b, zeilen, gruende)
     _mission(b, gebunden, zeilen, gruende)
+    if freikommen:
+        _freikommen(b, mit_antrieb, zeilen, gruende)
     zeilen.extend(hinweise)
     if gruende:
         zeilen.append('NICHT BEREIT: ' + '; '.join(gruende))
@@ -4304,7 +4587,7 @@ def graph_angaben(knoten, eigen: str) -> tuple[dict, dict]:
                 if i.node_name != eigen]
     kunden = {aktion: (namen(aktion + AKTION_TEIL + 'feedback'),
                        namen(aktion + AKTION_TEIL + 'status'))
-              for aktion in AKTIONS_KUNDEN}
+              for aktion in tuple(AKTIONS_KUNDEN) + (FREIKOMMEN_AKTION,)}
     return angaben, kunden
 
 
@@ -4352,7 +4635,8 @@ def schalter_paare(wiederfinden: str = 'aus') -> list:
             + ([HECK_SCHALTER_KNOTEN] if wiederfinden in HECK_STUFEN else []))
 
 
-def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus') -> dict:
+def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus',
+              freikommen: bool = False) -> dict:
     """Ein ROS-Knoten sammelt alles für bewerte_zustand.
 
     Die Lage von Amadeus (/robot_map_manager/robot_pose) wird nur im Speicher
@@ -4368,7 +4652,11 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     nie ausgegeben). Den Schalter des Zusatzes bewegung_scharf
     (BEWEGUNG_SCHARF_SCHALTER) fragt es nur mit pruefen, suchen und umsehen,
     den des Zusatzes heck_bestaetigt am Fahrtor (HECK_SCHALTER_TOR) immer und
-    am Umsehen-Knoten (HECK_SCHALTER_KNOTEN) mit umsehen.
+    am Umsehen-Knoten (HECK_SCHALTER_KNOTEN) mit umsehen. Paket Freikommen:
+    Sender und Empfänger seiner Themen und die Kunden von /freikommen liest es
+    immer; mit dem Schalter dazu allow_freikommen des Fahrtors, die Stände von
+    Fahrtor und Knoten, use_sim_time des Knotens und das Produkt des Glätters
+    mit nav2_freikommen.yaml.
     """
     # Schalter, die einzeln gefragt werden: die der Stufen immer, der Zusatz
     # bewegung_scharf nur mit den Stufen, mit denen er gilt.
@@ -4441,6 +4729,14 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                                    qos_profile_sensor_data)
         knoten.create_subscription(String, MISSIONSSTATUS,
                                    lambda m: merke('mission', als_json(m.data)), fest)
+        if freikommen:
+            # Stände des Pakets Freikommen (Fahrtor 5 Hz, Knoten dauerhaft 2 Hz)
+            knoten.create_subscription(
+                String, FREIKOMMEN_TOR_STAND,
+                lambda m: merke('freikommen_tor_stand', als_json(m.data)), normal)
+            knoten.create_subscription(
+                String, FREIKOMMEN_STAND,
+                lambda m: merke('freikommen_stand', als_json(m.data)), fest)
         if wiederfinden != 'aus':
             # Letzte Probe der laufenden Lageprüfung (QoS wie der Lokalisierer sendet)
             knoten.create_subscription(String, LAGEPRUEFUNG,
@@ -4472,6 +4768,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                              namen(knoten.get_subscriptions_info_by_topic(t)))
                          for t in sorted({t for t in themen if t.startswith(FAHRBEFEHL_PRAEFIX)}
                                          | set(ERWARTETE_SENDER) | set(HECK_SENDER)
+                                         | set(FREIKOMMEN_SENDER) | set(FREIKOMMEN_QUELLEN)
                                          | set(STATUS_QUELLEN)
                                          | set(WIEDERFINDEN_QUELLEN)
                                          | set(WIEDERFINDEN_EMPFAENGER)
@@ -4510,9 +4807,10 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                                             namen_anfrage)
             anfragen[('parameter', GLAETTER)] = (GetParameters, f'/{GLAETTER}/get_parameters',
                                                  parameter_anfrage(GLAETTER_PARAMETER))
+            tor_namen = TOR_PARAMETER + (tuple(TOR_FREIKOMMEN_SOLL) if freikommen else ())
             anfragen[('parameter', 'tor')] = (GetParameters,
                                               '/cmd_vel_mission_gate/get_parameters',
-                                              parameter_anfrage(TOR_PARAMETER))
+                                              parameter_anfrage(tor_namen))
             anfragen[('parameter', 'app')] = (GetParameters, f'/{APP_KNOTEN}/get_parameters',
                                               parameter_anfrage(APP_PARAMETER))
             anfragen[('parameter', NAVIGATOR)] = (
@@ -4529,7 +4827,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                 parameter_anfrage(GLOBAL_LASER))
             anfragen[('parameter', REGLER)] = (
                 GetParameters, f'/{REGLER}/get_parameters', parameter_anfrage(REGLER_PARAMETER))
-            for name in SIMZEIT_KNOTEN:
+            simzeit_knoten = SIMZEIT_KNOTEN + ((FREIKOMMEN_KNOTEN,) if freikommen else ())
+            for name in simzeit_knoten:
                 anfragen[('simzeit', name)] = (GetParameters, f'/{name}/get_parameters',
                                                parameter_anfrage([SIMZEIT]))
                 simzeit_namen = ListParameters.Request()
@@ -4591,13 +4890,15 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                     else set(antworten[('namen', MONITOR)].result.names)),
                 'glaetter_parameter': _parameter(GLAETTER_PARAMETER,
                                                  antworten.get(('parameter', GLAETTER))),
-                'glaetter_soll': glaetter_aus_profil((nav2_profil(), NAV2_UEBERLAGE)),
-                'tor_parameter': _parameter(TOR_PARAMETER, antworten.get(('parameter', 'tor'))),
+                'glaetter_soll': glaetter_aus_profil(
+                    (nav2_profil(), NAV2_UEBERLAGE)
+                    + ((NAV2_FREIKOMMEN,) if freikommen else ())),
+                'tor_parameter': _parameter(tor_namen, antworten.get(('parameter', 'tor'))),
                 'simzeit': {name: simzeit_auswerten(
                     antworten.get(('simzeit', name)),
                     None if ('simzeit_namen', name) not in antworten
                     else set(antworten[('simzeit_namen', name)].result.names))
-                    for name in SIMZEIT_KNOTEN if ('simzeit', name) in antworten},
+                    for name in simzeit_knoten if ('simzeit', name) in antworten},
                 'app_parameter': _parameter(APP_PARAMETER, antworten.get(('parameter', 'app'))),
                 'navigator_parameter': _parameter(
                     NAVIGATOR_PARAMETER, antworten.get(('parameter', NAVIGATOR))),
@@ -4623,6 +4924,11 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                     for k, n in wf_paare if ('wf_schalter', k, n) in antworten},
                 'lagepruefung': wert('lagepruefung'),
                 'lagepruefung_alter_s': alter('lagepruefung'),
+                'freikommen_tor_stand': wert('freikommen_tor_stand'),
+                'freikommen_tor_stand_alter_s': alter('freikommen_tor_stand'),
+                'freikommen_stand': wert('freikommen_stand'),
+                'freikommen_stand_alter_s': alter('freikommen_stand'),
+                'rueckwaerts_probe': getattr(freikommen_spur, 'RUECKWAERTS_PROBE', None),
             }
 
         def liste_senden() -> tuple[bool, list[str]]:
@@ -4736,6 +5042,11 @@ def main(argv=None) -> int:
                         '--heck-bestaetigt), nur mit --wiederfinden umsehen: '
                         + HECK_HINWEIS + '; Fahrtor allow_look_around_unseen_rear und '
                         'Umsehen-Knoten rear_unseen_confirmed true')
+    p.add_argument('--freikommen', action='store_true',
+                   help='verlangter Schalter des Pakets Freikommen (wie start_raumfahrt.sh '
+                        '--freikommen), nur mit --wiederfinden pruefen, suchen oder umsehen: '
+                        + FREIKOMMEN_HINWEIS + '; Knoten freikommen, Fahrtor allow_freikommen, '
+                        'Glätter rückwärts bis 0,05 m/s, Baum mit Freikommen')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
@@ -4743,6 +5054,8 @@ def main(argv=None) -> int:
         p.error(HECK_GRUND)
     if a.bewegung_scharf and a.wiederfinden not in BEWEGUNG_SCHARF_STUFEN:
         p.error(BEWEGUNG_SCHARF_GRUND)
+    if a.freikommen and a.wiederfinden not in FREIKOMMEN_STUFEN:
+        p.error(FREIKOMMEN_GRUND)
 
     if a.neueste_fassung:
         wurzel = a.kartenspeicher.expanduser()
@@ -4755,12 +5068,14 @@ def main(argv=None) -> int:
     if a.vor_start:
         code, zeilen = vor_start(a.antrieb, proc=a.proc, start_pid=a.start_pid,
                                  sekunden=a.sekunden, wiederfinden=a.wiederfinden,
-                                 bewegung_scharf=a.bewegung_scharf, heck=a.heck_bestaetigt)
+                                 bewegung_scharf=a.bewegung_scharf, heck=a.heck_bestaetigt,
+                                 freikommen=a.freikommen)
         print('\n'.join(zeilen))
         return code
     erwartet = True if a.antrieb else (False if a.ohne_antrieb else None)
     try:
-        beobachtung = beobachte(a.timeout, wiederfinden=a.wiederfinden)
+        beobachtung = beobachte(a.timeout, wiederfinden=a.wiederfinden,
+                                freikommen=a.freikommen)
     except ImportError as fehler:
         print(f'NICHT BEREIT: ROS-Umgebung nicht geladen ({kurz(fehler, 100)})')
         return NICHT_BEREIT
@@ -4769,7 +5084,7 @@ def main(argv=None) -> int:
     for zeile in beobachtung.get('vorab') or []:
         print(zeile)
     bereit, zeilen = bewerte_zustand(beobachtung, erwartet, a.wiederfinden,
-                                     a.bewegung_scharf, a.heck_bestaetigt)
+                                     a.bewegung_scharf, a.heck_bestaetigt, a.freikommen)
     print('\n'.join(zeilen))
     return BEREIT if bereit else NICHT_BEREIT
 

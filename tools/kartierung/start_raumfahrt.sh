@@ -111,7 +111,9 @@
 #                 die Antriebsprobe rückwärts nicht belegt ist
 #                 (robot_navigation.freikommen_spur.RUECKWAERTS_PROBE in der
 #                 geladenen Umgebung; Entscheidung des Integrators 4.10); der
-#                 Kern prüft das noch einmal.
+#                 Kern prüft das noch einmal. Die Option geht auch an die
+#                 Vorprüfung (raumfahrt_pruefen.py --vor-start --freikommen)
+#                 und in die Zeile zum Zustand.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -519,6 +521,9 @@ fi
 if [ "$HECK_BESTAETIGT" = "true" ]; then
     VOR_START+=(--heck-bestaetigt)
 fi
+if [ "$FREIKOMMEN" = "true" ]; then
+    VOR_START+=(--freikommen)
+fi
 set +e
 VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
 RC=$?
@@ -567,6 +572,7 @@ if [ "$FREIKOMMEN" = "true" ]; then
     echo "Freikommen (freikommen:=true) – an einer Engstelle setzt Amadeus selbst kurz zurück"
     echo "(gerade, höchstens 0,40 m, nur auf der eben gefahrenen Spur). Nach hinten sieht er"
     echo "nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht."
+    ZUSTAND="$ZUSTAND --freikommen"
 fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
