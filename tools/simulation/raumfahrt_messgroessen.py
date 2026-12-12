@@ -857,6 +857,9 @@ ABZUG_AUSNAHMEN = {
     'Abweichung des Szenarios': 'SZENARIO_ABWEICHUNG (nur notaus_nur_tor): dokumentierte '
                                 'zweite Sicherheitsabweichung, ihr Parameter wird nicht '
                                 'verglichen',
+    '<install>': 'Installationsort der Pakete vor /install/<Paket>/share/ (Basis oder '
+                 'Überlagerung); nur im Vergleich ersetzt (INSTALL_PFAD_MUSTER), Paket, Datei '
+                 'und Prüfsumme der Bäume zählen',
 }
 # Seit Wiederfinden Commit 15 (Probeläufe wf_aus_*): Parameter, die das Produkt nach dem
 # Abzug der Referenz (Stand bcab73b) neu deklariert, je mit dem Wert, den es ohne Schalter
@@ -919,6 +922,33 @@ def _ersetzen(wert, ersetzen):
 
 def _text(wert) -> str:
     return json.dumps(wert, ensure_ascii=False, sort_keys=True)
+
+
+# Seit der Gegenprüfung von bewegung_scharf (12.12.2026): Installationsort der Pakete. Eine
+# Überlagerung (colcon --allow-overriding) installiert dieselben Pakete an einem anderen Ort;
+# Pfade in ihren share-Ordner unterscheiden sich dann nur im Teil vor /install/<Paket>/share/.
+# Der Vergleich setzt dafür einen Platzhalter. Paket und Datei zählen weiter, der Inhalt der
+# Bäume über ihre Prüfsumme (baeume). Ohne das scheiterte produkt_wie_abzug in jedem Lauf aus
+# einer Überlagerung an den zwei Pfaden der Bäume, obwohl deren Inhalt gleich war.
+INSTALL_PFAD_MUSTER = re.compile(r'/[^\s"\']*?/install/([A-Za-z0-9_.\-]+)/share/')
+INSTALL_PLATZHALTER = r'<install>/\1/share/'
+
+
+def abzug_installpfad(wert):
+    """Teil vor /install/<Paket>/share/ in jedem Text (auch in Listen und Wörterbüchern)
+    durch <install> ersetzt; alles andere bleibt."""
+    if isinstance(wert, str):
+        return INSTALL_PFAD_MUSTER.sub(INSTALL_PLATZHALTER, wert)
+    if isinstance(wert, list):
+        return [abzug_installpfad(x) for x in wert]
+    if isinstance(wert, dict):
+        return {k: abzug_installpfad(v) for k, v in wert.items()}
+    return wert
+
+
+def _wert_text(wert) -> str:
+    """Text eines Parameterwerts für den Vergleich (Installationsort als Platzhalter)."""
+    return _text(abzug_installpfad(wert))
 
 
 def baeume_pruefsummen(parameter: dict) -> dict:
@@ -1010,7 +1040,9 @@ def abzug_vergleichen(neu: dict, referenz: dict, ohne_parameter=()) -> list:
     """Unterschiede zweier Abzüge (Kopf und ``ohne_parameter`` ausgenommen).
 
     ``ohne_parameter``: ['Knoten.Parameter'] (volle Knotennamen), etwa die
-    Abweichung des Szenarios. -> Texte (leer: wie die Referenz)
+    Abweichung des Szenarios. Werte der Parameter werden mit dem Installationsort als
+    Platzhalter verglichen (abzug_installpfad); die Texte der Unterschiede zeigen sie
+    unverändert. -> Texte (leer: wie die Referenz)
     """
     aus = []
     if neu.get('format') != referenz.get('format'):
@@ -1026,7 +1058,7 @@ def abzug_vergleichen(neu: dict, referenz: dict, ohne_parameter=()) -> list:
         je_parameter = (isinstance(a, dict) and isinstance(b, dict)
                         and '#verschieden' not in a and '#verschieden' not in b)
         if not je_parameter:
-            if _text(a) != _text(b):
+            if _wert_text(a) != _wert_text(b):
                 aus.append(f'{knoten}: Parameter {_text(a)[:120]} statt {_text(b)[:120]}')
             continue
         for name in sorted(set(a) | set(b)):
@@ -1036,7 +1068,7 @@ def abzug_vergleichen(neu: dict, referenz: dict, ohne_parameter=()) -> list:
                 aus.append(f'{knoten}.{name}: neu ({_text(a[name])[:120]})')
             elif name not in a:
                 aus.append(f'{knoten}.{name}: fehlt')
-            elif _text(a[name]) != _text(b[name]):
+            elif _wert_text(a[name]) != _wert_text(b[name]):
                 aus.append(f'{knoten}.{name}: {_text(a[name])[:120]} statt {_text(b[name])[:120]}')
     t_neu, t_ref = neu.get('themen') or {}, referenz.get('themen') or {}
     for thema in sorted(set(t_neu) | set(t_ref)):

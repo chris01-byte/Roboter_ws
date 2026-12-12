@@ -10,6 +10,9 @@ gespeicherten Verläufen rechnen lassen, neu gerechnet und das Szenario neu bewe
 - ``standort`` (Wächter und mission_manager, nur ab pruefen) samt Vergleich der
   Halteregel mit dem Wächter,
 - je Auftrag die Drehung durch den Antrieb im Fenster (``drehung_rad``),
+- der Vergleich des Produktabzugs mit der Referenz (``produkt_abzug``), nur wenn der Lauf ihn
+  verglich (alle Schalter auf Vorgabe) und ``produkt_abzug.json`` im Ordner die Prüfsumme des
+  Laufs hat (seit der Gegenprüfung von bewegung_scharf: Installationsort als Platzhalter),
 - Kriterien, Vorbedingungen, Einordnung, bekannte Grenze, bestanden (raumfahrt_sim.bewerte).
 
 Alles andere (Stand, Kette, Antrieb, Kontakte, NOT-AUS, Vorprüfung, Bewegungsfenster, …)
@@ -47,7 +50,8 @@ FESTE_TEILE = ('start', 'raum', 'stoerung', 'stoerungen', 'schalter', 'auftraege
                'ereignisse')
 # Was die Nachbewertung neu schreibt (alles andere bleibt wie im Lauf)
 NEU_GERECHNET = ('lage_messgroessen', 'lagepruefung', 'standort', 'auftraege', 'kriterien',
-                 'vorbedingungen', 'einordnung', 'zaehlung', 'bestanden', 'bekannte_grenze')
+                 'vorbedingungen', 'einordnung', 'zaehlung', 'bestanden', 'bekannte_grenze',
+                 'produkt_abzug')
 
 
 def szenario_fuer(ergebnis: dict, manifest_pfad=None):
@@ -82,6 +86,31 @@ def _fest(szenario: dict, teil: str):
 
 def _zeilen(werte):
     return [tuple(x) for x in werte or ()]
+
+
+def abzug_nachrechnen(ordner, alt: dict, referenz_pfad=None):
+    """Vergleich des gespeicherten Produktabzugs mit der Referenz neu rechnen.
+
+    -> (neuer Bericht produkt_abzug oder None, Vermerk oder None). Nur wenn der Lauf den
+    Abzug verglich (Bericht mit ``referenz``: alle Schalter auf Vorgabe) und
+    ``produkt_abzug.json`` im Ordner genau die Prüfsumme des Laufs hat; sonst bleibt der
+    Bericht des Laufs (None) und der Vermerk sagt, warum.
+    """
+    bericht = alt.get('produkt_abzug')
+    if not isinstance(bericht, dict) or 'referenz' not in bericht:
+        return None, None
+    datei = Path(ordner) / (bericht.get('datei') or 'produkt_abzug.json')
+    summe = rs.datei_sha256(datei)
+    if summe is None:
+        return None, f'{datei.name} fehlt: Vergleich des Laufs bleibt'
+    if summe != bericht.get('sha256'):
+        return None, f'{datei.name} hat eine andere Prüfsumme als im Lauf: Vergleich bleibt'
+    daten = json.loads(datei.read_text(encoding='utf-8'))
+    referenz = json.loads(Path(referenz_pfad or rs.ABZUG_REFERENZ).read_text(encoding='utf-8'))
+    neu = dict(bericht)
+    neu.update(rs.abzug_mit_referenz(daten, referenz,
+                                     (alt.get('szenario') or {}).get('id')))
+    return neu, 'nachgerechnet'
 
 
 def nachbewerten(ordner, manifest_pfad=None) -> dict:
@@ -140,6 +169,10 @@ def nachbewerten(ordner, manifest_pfad=None) -> dict:
         t0, t1 = block.get('t_gesendet_s'), block.get('t_beobachtet_bis_s')
         if t0 is not None and t1 is not None:
             block['drehung_rad'] = drehung_antrieb(verlauf, t0, t1)
+    # Seit der Gegenprüfung von bewegung_scharf: Abzug mit dem heutigen Vergleich
+    abzug, abzug_vermerk = abzug_nachrechnen(ordner, alt)
+    if abzug is not None:
+        neu['produkt_abzug'] = abzug
     bestanden, kriterien, vorbedingungen = rs.bewerte(szenario, neu)
     neu['kriterien'], neu['vorbedingungen'] = kriterien, vorbedingungen
     neu['einordnung'] = rs.einordnung(szenario, kriterien)
@@ -161,6 +194,14 @@ def nachbewerten(ordner, manifest_pfad=None) -> dict:
         'kriterien_entfallen': sorted(set(vorher_k) - set(kriterien)),
         'vorbedingungen_geaendert': {n: [vorher_v.get(n), w] for n, w in vorbedingungen.items()
                                      if vorher_v.get(n) != w}}
+    if abzug_vermerk is not None:
+        vorher_a = alt.get('produkt_abzug') or {}
+        neu['nachbewertung']['abzug'] = {
+            'vermerk': abzug_vermerk,
+            'vorher': {'wie_referenz': vorher_a.get('wie_referenz'),
+                       'abweichungen_zahl': vorher_a.get('abweichungen_zahl')},
+            'nachher': {'wie_referenz': neu['produkt_abzug'].get('wie_referenz'),
+                        'abweichungen_zahl': neu['produkt_abzug'].get('abweichungen_zahl')}}
     return neu
 
 

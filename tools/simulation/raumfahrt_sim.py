@@ -3029,6 +3029,23 @@ def ist_schutz(name: str) -> bool:
     return name in SCHUTZ_KRITERIEN or bool(SCHUTZ_MUSTER.match(str(name)))
 
 
+def abzug_mit_referenz(daten: dict, referenz: dict, szenario_id: str) -> dict:
+    """Vergleich eines Abzugs mit der Referenz, wie der Lauf ihn in produkt_abzug schreibt.
+
+    Ausgenommen sind der Parameter der Abweichung des Szenarios (SZENARIO_ABWEICHUNG) und,
+    seit Wiederfinden Commit 15, neue Parameter auf dem Wert ohne Schalter
+    (ABZUG_NEU_AUF_VORGABE; sie stehen im Bericht). Seit der Gegenprüfung von bewegung_scharf
+    auch aus raumfahrt_nachbewerten aufgerufen (gespeichertes produkt_abzug.json).
+    """
+    ohne = (['{}.{}'.format(*SZENARIO_ABWEICHUNG[szenario_id][:2])]
+            if szenario_id in SZENARIO_ABWEICHUNG else [])
+    vorgabe = abzug_neu_auf_vorgabe(daten, referenz)
+    abweichungen = abzug_vergleichen(daten, referenz, ohne + vorgabe)
+    return {'referenz': str(ABZUG_REFERENZ), 'ausgenommen': ohne, 'neu_auf_vorgabe': vorgabe,
+            'referenz_stand': referenz.get('stand'), 'abweichungen': abweichungen[:200],
+            'abweichungen_zahl': len(abweichungen), 'wie_referenz': not abweichungen}
+
+
 def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,
                              fehler=None):
     """Scheiterte ein Szenario mit bekannter Produktgrenze genau wie beschrieben?
@@ -4293,18 +4310,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                    'ohne_parameterdienste': sorted(k for k, p in daten['parameter'].items()
                                                    if not isinstance(p, dict))}
         if abzug_vergleich:
-            ohne = (['{}.{}'.format(*SZENARIO_ABWEICHUNG[szenario_id][:2])]
-                    if szenario_id in SZENARIO_ABWEICHUNG else [])
-            # Seit Wiederfinden Commit 15: neue Parameter auf dem Wert ohne Schalter
-            # (ABZUG_NEU_AUF_VORGABE) sind kein Unterschied; sie stehen im Bericht
-            vorgabe = abzug_neu_auf_vorgabe(daten, abzug_referenz)
-            abweichungen = abzug_vergleichen(daten, abzug_referenz, ohne + vorgabe)
-            bericht.update(referenz=str(ABZUG_REFERENZ), ausgenommen=ohne,
-                           neu_auf_vorgabe=vorgabe,
-                           referenz_stand=abzug_referenz.get('stand'),
-                           abweichungen=abweichungen[:200],
-                           abweichungen_zahl=len(abweichungen),
-                           wie_referenz=not abweichungen)
+            bericht.update(abzug_mit_referenz(daten, abzug_referenz, szenario_id))
         return bericht
     try:
         prozesse.starte('scan_vereinheitlichen', [

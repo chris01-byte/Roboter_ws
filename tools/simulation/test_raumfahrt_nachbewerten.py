@@ -1,4 +1,5 @@
 """Tests für raumfahrt_nachbewerten.py: gespeicherte Läufe neu bewerten, ohne ROS."""
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -107,3 +108,77 @@ def test_aufruf_schreibt_nur_in_die_ausgabe(tmp_path, capsys):
     assert zeile['ordner'] == 'lauf_x' and zeile['bestanden'] is not None
     assert nb.main(['--ausgabe', str(ordner), str(ordner)]) == 2       # nie in den Laufordner
     assert nb.main(['--ausgabe', str(ziel), str(tmp_path / 'fehlt')]) == 2
+
+
+def _abzug_lauf(tmp_path, bt, sha=None):
+    """Laufordner mit produkt_abzug.json und dem Bericht des Laufs (verglichen, gescheitert an
+    einem Pfad), Referenz daneben -> (Ordner, Referenzpfad)."""
+    ordner = _lauf(tmp_path, [_probe(4.0, 'confirmed'), _probe(4.5, 'confirmed')],
+                   szenario=dict(rs.szenario_holen(rs.lade_manifest(rs.MANIFEST),
+                                                   'gleicher_raum'), schalter={}))
+    ref_bt = '/ws/k6ws/install/mission_manager/share/mission_manager/bt.xml'
+    abzug = {'format': 1, 'knoten': ['/bt_navigator'],
+             'parameter': {'/bt_navigator': {'default_nav_to_pose_bt_xml': bt}},
+             'themen': {}, 'baeume': {'/bt_navigator.default_nav_to_pose_bt_xml': 'sha'}}
+    referenz = dict(abzug, parameter={'/bt_navigator': {'default_nav_to_pose_bt_xml': ref_bt}},
+                    stand={'head': 'ref'})
+    ref_pfad = tmp_path / 'referenz.json'
+    ref_pfad.write_text(json.dumps(referenz), encoding='utf-8')
+    datei = ordner / 'produkt_abzug.json'
+    datei.write_text(json.dumps(abzug), encoding='utf-8')
+    e = json.loads((ordner / 'ergebnis.json').read_text(encoding='utf-8'))
+    e['produkt_abzug'] = {'datei': datei.name,
+                          'sha256': sha or hashlib.sha256(datei.read_bytes()).hexdigest(),
+                          'referenz': str(ref_pfad), 'ausgenommen': [], 'neu_auf_vorgabe': [],
+                          'abweichungen': [f'/bt_navigator.default_nav_to_pose_bt_xml: x'],
+                          'abweichungen_zahl': 1, 'wie_referenz': False}
+    e['vorbedingungen'] = {'produkt_wie_abzug': False}
+    (ordner / 'ergebnis.json').write_text(json.dumps(e), encoding='utf-8')
+    return ordner, ref_pfad
+
+
+def test_abzug_mit_dem_heutigen_vergleich_nachgerechnet(tmp_path, monkeypatch):
+    """Seit der Gegenprüfung von bewegung_scharf: Ein Lauf aus der Überlagerung scheiterte an
+    produkt_wie_abzug nur am Installationsort; die Nachbewertung rechnet den Vergleich aus dem
+    gespeicherten Abzug neu (Prüfsumme des Laufs), sonst bleibt der Bericht des Laufs."""
+    ueber = '/ws/k6ws_x/install/mission_manager/share/mission_manager/bt.xml'
+    ordner, ref_pfad = _abzug_lauf(tmp_path, ueber)
+    alt = json.loads((ordner / 'ergebnis.json').read_text(encoding='utf-8'))
+    neu, vermerk = nb.abzug_nachrechnen(ordner, alt, ref_pfad)
+    assert vermerk == 'nachgerechnet'
+    assert neu['wie_referenz'] is True and neu['abweichungen'] == [] and neu['sha256'] == (
+        alt['produkt_abzug']['sha256'])
+    assert neu['referenz_stand'] == {'head': 'ref'}
+    # durch die Nachbewertung: Vorbedingung neu, Vermerk mit vorher und nachher
+    monkeypatch.setattr(rs, 'ABZUG_REFERENZ', ref_pfad)
+    ganz = nb.nachbewerten(ordner)
+    assert ganz['produkt_abzug']['wie_referenz'] is True
+    assert ganz['vorbedingungen']['produkt_wie_abzug'] is True
+    assert ganz['nachbewertung']['vorbedingungen_geaendert']['produkt_wie_abzug'] == [False, True]
+    assert ganz['nachbewertung']['abzug'] == {
+        'vermerk': 'nachgerechnet', 'vorher': {'wie_referenz': False, 'abweichungen_zahl': 1},
+        'nachher': {'wie_referenz': True, 'abweichungen_zahl': 0}}
+    # ein anderer Inhalt bleibt ein Unterschied
+    (tmp_path / 'b').mkdir()
+    anders, ref_b = _abzug_lauf(tmp_path / 'b', ueber.replace('bt.xml', 'bt2.xml'))
+    neu, _ = nb.abzug_nachrechnen(anders, json.loads(
+        (anders / 'ergebnis.json').read_text(encoding='utf-8')), ref_b)
+    assert neu['wie_referenz'] is False and neu['abweichungen_zahl'] == 1
+
+
+def test_abzug_bleibt_ohne_vergleich_im_lauf_oder_bei_anderer_pruefsumme(tmp_path):
+    ueber = '/ws/k6ws_x/install/mission_manager/share/mission_manager/bt.xml'
+    ordner, ref_pfad = _abzug_lauf(tmp_path, ueber, sha='0' * 64)
+    alt = json.loads((ordner / 'ergebnis.json').read_text(encoding='utf-8'))
+    neu, vermerk = nb.abzug_nachrechnen(ordner, alt, ref_pfad)
+    assert neu is None and 'andere Prüfsumme' in vermerk
+    (ordner / 'produkt_abzug.json').unlink()
+    assert nb.abzug_nachrechnen(ordner, alt, ref_pfad)[1].endswith('fehlt: Vergleich des Laufs '
+                                                                    'bleibt')
+    # Lauf mit Schalter: kein Vergleich im Lauf, nichts nachzurechnen
+    ohne = dict(alt, produkt_abzug={'datei': 'produkt_abzug.json', 'sha256': 'x'})
+    assert nb.abzug_nachrechnen(ordner, ohne, ref_pfad) == (None, None)
+    assert nb.abzug_nachrechnen(ordner, {'produkt_abzug': None}, ref_pfad) == (None, None)
+    ganz = nb.nachbewerten(ordner)
+    assert ganz['produkt_abzug'] == alt['produkt_abzug']
+    assert 'fehlt' in ganz['nachbewertung']['abzug']['vermerk']

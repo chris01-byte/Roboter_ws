@@ -635,6 +635,33 @@ def test_abzug_vergleich_findet_jede_aenderung():
                                                                                    referenz))
 
 
+def test_abzug_installationsort_kein_unterschied_paket_datei_und_inhalt_schon():
+    """Seit der Gegenprüfung von bewegung_scharf: Ein Baum aus einer Überlagerung (anderer
+    Teil vor /install/<Paket>/share/) ist kein Unterschied; ein anderes Paket, eine andere
+    Datei, ein Pfad ohne Installationsort und ein anderer Inhalt (Prüfsumme) bleiben einer.
+    Der Abzug und der Text eines Unterschieds behalten den Pfad."""
+    basis = '/ws/k6ws/install/mission_manager/share/mission_manager/behavior_trees/nav.xml'
+    ueber = '/ws/k6ws_x/install/mission_manager/share/mission_manager/behavior_trees/nav.xml'
+    assert mg.abzug_installpfad(ueber) == mg.abzug_installpfad(basis) == (
+        '<install>/mission_manager/share/mission_manager/behavior_trees/nav.xml')
+    assert mg.abzug_installpfad(['/opt/ros/jazzy/share/x.xml', 1, {'a': ueber}]) == [
+        '/opt/ros/jazzy/share/x.xml', 1, {'a': mg.abzug_installpfad(basis)}]
+    referenz = _abzug(bt=basis)
+    aus_ueberlagerung = _abzug(bt=ueber)
+    assert aus_ueberlagerung['parameter']['/bt_navigator']['default_nav_to_pose_bt_xml'] == ueber
+    assert mg.abzug_vergleichen(aus_ueberlagerung, referenz) == []
+    for anders in (ueber.replace('/install/mission_manager/', '/install/robot_navigation/'),
+                   ueber.replace('nav.xml', 'nav2.xml'), '/ws/k6ws_x/mission_manager/nav.xml'):
+        unterschiede = mg.abzug_vergleichen(_abzug(bt=anders), referenz)
+        assert len(unterschiede) == 1 and unterschiede[0].startswith(
+            '/bt_navigator.default_nav_to_pose_bt_xml: ') and 'k6ws_x' in unterschiede[0], anders
+    inhalt = _abzug(bt=ueber)
+    inhalt['baeume']['/bt_navigator.default_nav_to_pose_bt_xml'] = 'anders'
+    assert mg.abzug_vergleichen(inhalt, referenz) == [
+        'Baum /bt_navigator.default_nav_to_pose_bt_xml: Prüfsumme anders statt sha']
+    assert '<install>' in mg.ABZUG_AUSNAHMEN
+
+
 def test_abzug_neue_parameter_nur_auf_dem_wert_ohne_schalter_kein_unterschied():
     """Seit Wiederfinden Commit 15: ein in der Referenz fehlender Parameter aus
     ABZUG_NEU_AUF_VORGABE ist nur mit genau dem Wert ohne Schalter kein Unterschied."""
