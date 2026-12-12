@@ -23,8 +23,9 @@ Ablauf je Fenster (LookAroundStep, ROS-frei, unten):
 1. Vorpruefung: Bestaetigung, kein NOT-AUS in diesem Verlust, NOT-AUS frei
    und frisch, /localization/ready frisch und false, Fenster frisch, Scan
    plausibel und frisch, Odometrie frisch, Drehbereich frei
-   (turn_area.ring_points hoechstens 3). Sonst ``declined`` mit Grund, ohne
-   jeden Fahrbefehl.
+   (turn_area.turn_area_free: Ring und gepolsterte Kontur je hoechstens 3
+   Punkte; ein Gegenstand im Polster neben der Kontur sperrt auch). Sonst
+   ``declined`` mit Grund, ohne jeden Fahrbefehl.
 2. Warten auf Stillstand (settle_time_s laut /odom, Totband wie im Fahrtor),
    damit die Pause des Fahrtors erfuellt ist.
 3. Drehen mit angular_speed in positiver Richtung, 20 Hz, ohne Null
@@ -197,7 +198,8 @@ class LookAroundStep:
                  stall_ratio=STALL_RATIO, stall_time_s=STALL_TIME_S,
                  stall_startup_s=STALL_STARTUP_S, max_drift_m=MAX_DRIFT_M,
                  settle_time_s=SETTLE_TIME_S,
-                 ring_max_points=turn_area.RING_MAX_POINTS):
+                 ring_max_points=turn_area.RING_MAX_POINTS,
+                 own_max_points=turn_area.OWN_MAX_POINTS):
         if not isinstance(confirmed, bool):
             raise ValueError('rear_unseen_confirmed muss true oder false sein')
         self.confirmed = confirmed
@@ -229,6 +231,10 @@ class LookAroundStep:
                 or not isinstance(ring_max_points, int) or ring_max_points < 0):
             raise ValueError('ring_max_points muss eine ganze Zahl >= 0 sein')
         self.ring_max_points = ring_max_points
+        if (isinstance(own_max_points, bool)
+                or not isinstance(own_max_points, int) or own_max_points < 0):
+            raise ValueError('own_max_points muss eine ganze Zahl >= 0 sein')
+        self.own_max_points = own_max_points
 
         self.state = 'idle'
         self.revision = 0              # steigt mit jedem neuen Ergebnis
@@ -248,6 +254,7 @@ class LookAroundStep:
         self._estop_time = None
         self._scan_time = None         # letzter plausibler, zaehlbarer Scan
         self.ring_points = None
+        self.own_points = None         # Punkte in der gepolsterten Kontur
         self._scan_problem = 'noch kein Laserscan'
         self._odom_time = None
         self._pose = None              # (x, y, yaw)
@@ -349,19 +356,26 @@ class LookAroundStep:
             return self._abort(now, REASON_ESTOP)
         return False
 
-    def scan(self, now, ring_points, problem=None):
+    def scan(self, now, ring_points, problem=None, own_points=0):
         """Punkte im Drehbereich aus einem plausiblen Scan, sonst None mit Grund.
 
+        ``own_points``: Punkte in der gepolsterten Kontur (erste Zahl von
+        turn_area.near_points; die ROS-Huelle gibt sie immer mit). Mehr als
+        own_max_points heisst: etwas steht im Polster neben der Kontur, die
+        echte Kontur dreht hinein; dann ist der Drehbereich nicht frei.
         Ein nicht zaehlbarer Scan erneuert die Frische nicht; nach
         SCAN_TIMEOUT_S ohne zaehlbaren Scan bricht der Schritt ab.
         """
         if (ring_points is None or isinstance(ring_points, bool)
-                or not isinstance(ring_points, int) or ring_points < 0):
+                or not isinstance(ring_points, int) or ring_points < 0
+                or isinstance(own_points, bool)
+                or not isinstance(own_points, int) or own_points < 0):
             self._scan_problem = problem or RING_UNCOUNTABLE
             return False
         self._scan_time = now
         self._scan_problem = None
         self.ring_points = ring_points
+        self.own_points = own_points
         if self.state == 'turning' and not self._ring_clear():
             return self._abort(now, REASON_RING)
         return False
@@ -407,7 +421,9 @@ class LookAroundStep:
 
     # -- Pruefungen -----------------------------------------------------
     def _ring_clear(self):
-        return turn_area.turn_area_clear(self.ring_points, self.ring_max_points)
+        return turn_area.turn_area_free(
+            self.own_points, self.ring_points, max_own=self.own_max_points,
+            max_ring=self.ring_max_points)
 
     def _common_problem(self, now):
         """Gruende fuer Vorpruefung und Drehen, in dieser Rangfolge."""
@@ -725,13 +741,15 @@ class LocalizationLookAround(Node):
             self._after_input(self.step.scan(now, None, LASER_POSE_UNKNOWN))
             return
         try:
-            points = turn_area.ring_points(
+            # Ring und gepolsterte Kontur getrennt (wie das Fahrtor): ein
+            # Gegenstand im Polster zaehlt nicht im Ring, sperrt aber.
+            own, points = turn_area.near_points(
                 message.ranges, message.angle_min, message.angle_increment,
                 message.range_min, message.range_max, laser_pose)
         except (AttributeError, TypeError, ValueError):
             self._after_input(self.step.scan(now, None, RING_UNCOUNTABLE))
             return
-        self._after_input(self.step.scan(now, points))
+        self._after_input(self.step.scan(now, points, own_points=own))
 
     def _laser(self):
         """Lage des Lasers base_link <- scan_frame, einmal aus TF."""

@@ -74,6 +74,7 @@ class Welt:
         self.ready = False
         self.estop = False
         self.ring = 0
+        self.eigen = 0                 # Punkte in der gepolsterten Kontur
         self.scan_problem = None
         self.senden = {'window': True, 'ready': True, 'estop': True,
                        'scan': True, 'odom': True}
@@ -111,7 +112,8 @@ class Welt:
             self._eingabe(step.estop(self.now, self.estop))
         if self.senden['scan']:
             if self.scan_problem is None:
-                self._eingabe(step.scan(self.now, self.ring))
+                self._eingabe(step.scan(self.now, self.ring,
+                                        own_points=self.eigen))
             else:
                 self._eingabe(step.scan(self.now, None, self.scan_problem))
         if self.senden['odom']:
@@ -470,6 +472,48 @@ def test_ring_waehrend_der_wartezeit_abgelehnt():
     assert welt.step.result == 'declined'
     assert welt.step.reason == modul.REASON_RING
     assert welt.ausgang == []
+
+
+def test_gegenstand_im_polster_abgelehnt_und_im_drehen_abgebrochen():
+    """Gegenpruefung bau/umsehen, Befund 1: mehr als 3 Punkte in der
+    gepolsterten Kontur (etwas 0..2 cm neben der echten Kontur) sind nicht
+    frei, wie beim Start im Pruefwerkzeug; bis 3 (Halter, Kabel) frei."""
+    welt = Welt()
+    welt.eigen = 4
+    welt.vorlauf()
+    welt.oeffne(1)
+    welt.laufe(1.5)
+    assert welt.step.result == 'declined'
+    assert welt.step.reason == modul.REASON_RING
+    assert welt.ausgang == []
+    welt = Welt()
+    welt.eigen = 3
+    welt.vorlauf()
+    welt.oeffne(1)
+    welt.laufe(1.5)
+    assert welt.drehbefehle()
+    welt.eigen = 4
+    welt.schritt()
+    assert welt.step.result == 'aborted'
+    assert welt.step.reason == modul.REASON_RING
+    assert welt.sofort == [welt.now] and welt.ausgang[-1] == (welt.now, 0.0)
+
+
+@pytest.mark.parametrize('eigen', [-1, True, 1.0, None, '0'])
+def test_kontur_nicht_zaehlbar_erneuert_den_scan_nicht(eigen):
+    step = LookAroundStep(confirmed=True)
+    assert step.scan(JETZT, 0, own_points=0) is False
+    assert step._scan_time == JETZT and step.own_points == 0
+    assert step.scan(JETZT + 0.1, 0, own_points=eigen) is False
+    assert step._scan_time == JETZT
+    assert step._scan_problem == modul.RING_UNCOUNTABLE
+
+
+def test_grenze_der_kontur_wie_beim_start():
+    assert LookAroundStep(confirmed=True).own_max_points == turn_area.OWN_MAX_POINTS
+    for falsch in (-1, True, 1.5, None):
+        with pytest.raises(ValueError, match='own_max_points'):
+            LookAroundStep(confirmed=True, own_max_points=falsch)
 
 
 def _abbruch_sofort(feld, wert):
@@ -1014,6 +1058,60 @@ def test_huelle_scan_falscher_rahmen_und_ring(echter_knoten, monkeypatch):
     node._on_scan(_scan())
     assert node.step._scan_problem == modul.LASER_POSE_UNKNOWN
     assert befehle.nachrichten == []
+
+
+def _scan_mit_gegenstand(y, x0=0.05, x1=0.15):
+    """Wie test_umsehen_tor.scan_mit_gegenstand: Gegenstand auf der Linie y
+    (base_link) von x0 bis x1; y 0,245 liegt im Polster neben der Flanke."""
+    lx, ly = LASER_TF[0][0], LASER_TF[0][1]
+    ranges = [math.nan if index in MAST else 3.0 for index in range(STRAHLEN)]
+    treffer = 0
+    for index in range(STRAHLEN):
+        if index in MAST:
+            continue
+        richtung = index * 2.0 * math.pi / STRAHLEN + math.pi / 2.0
+        sinus = math.sin(richtung)
+        if abs(sinus) < 1e-6:
+            continue
+        r = (y - ly) / sinus
+        if r > 0.02 and x0 <= lx + r * math.cos(richtung) <= x1:
+            ranges[index] = r
+            treffer += 1
+    return ranges, treffer
+
+
+def test_huelle_gegenstand_im_polster_lehnt_ab(echter_knoten, monkeypatch):
+    """Gegenpruefung bau/umsehen, Befund 1: 1,5 cm neben der echten linken
+    Flanke liegt ein Gegenstand in der gepolsterten Kontur, nicht im Ring;
+    der Knoten lehnt das Fenster mit „Drehbereich nicht frei“ ab."""
+    node = echter_knoten('rear_unseen_confirmed:=true')
+    zeit, befehle, stati = _huelle(node, monkeypatch)
+    nah, treffer = _scan_mit_gegenstand(0.245)
+    assert treffer > turn_area.OWN_MAX_POINTS
+    node._on_scan(_scan(nah))
+    assert node.step.own_points == treffer and node.step.ring_points == 0
+    for _ in range(30):
+        zeit.now += TAKT
+        _eingaben(node, zeit, ranges=nah)
+        node._on_tick()
+    zeit.now += TAKT
+    _eingaben(node, zeit, window=1, ranges=nah)
+    node._on_tick()
+    assert befehle.nachrichten == []
+    gelesen, fehler = decode_look_around_status(stati.nachrichten[-1].data)
+    assert fehler is None
+    assert gelesen['window'] == 1 and gelesen['result'] == 'declined'
+    assert gelesen['reason'] == modul.REASON_RING
+    # Gegenprobe: Gegenstand weg, das naechste Fenster dreht
+    for _ in range(30):
+        zeit.now += TAKT
+        _eingaben(node, zeit)
+        node._on_tick()
+    zeit.now += TAKT
+    _eingaben(node, zeit, window=2)
+    node._on_tick()
+    assert node.step.own_points == 0
+    assert [m.angular.z for m in befehle.nachrichten] == [0.15]
 
 
 # ---------------------------------------------------------------------------
