@@ -1,0 +1,2115 @@
+{
+ "schema": 1,
+ "zweck": "Szenarien des Pakets Wiederfinden, Stufe pruefen (Entwurf Wiederfinden 6.3), auf dem erfundenen Grundriss G2 (Diele): Welt, Sensor und Budgets aus g2_diele.json (welt_aus). Wie g1_wf_pruefen.json ohne wf_versetzt_laengs_flur (G2 hat keinen langen Raum; dafür G0, Flur) und ohne fahrt_gestuetzt (am Startplatz keine gemessene Zelle mit „supported“). wf_schwelle fehlt: Die Simulation kennt keine Türschwelle (S10).",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12 (Paket Wiederfinden, Commit 15; Entwurf Wiederfinden 6.3 Stufe pruefen, Entscheidung 3.12 d). Feste Liste: Fahrten, Versätze (Zellen der Matrix der Simulation, Ort aus der Lagenschau), Auslöser, Abstände und Zeiten stehen je Szenario hier; je Szenario genau ein Lauf in der Lauf-Liste. Vor dem ersten Lauf der Liste festgelegt, aber nicht alle vor dem ersten Ergebnis: Alle Szenarien außer wf_fahrt_bei_falscher_lage sind seit dem ersten Probelauf (Stand 6e6db05) in Start, Raum, Aufträgen, Ereignissen und muss_eintreten unverändert. wf_fahrt_bei_falscher_lage (G1, G2, mit pruefen und die Vergleiche mit aus) wurde nach drei Proberunden und vier Messläufen festgelegt, also nach ersten Ergebnissen (Abweichung von Entwurf 6.3 „kein Ziehen nach dem ersten Ergebnis“, vom Integrator zu bestätigen): 6e6db05 → 4f1a4aa am Startplatz 1 s nach „bereit“ statt nach einer ersten Fahrt, Zellen quer, in G2 anderer Start (Ost statt West) und anderes Ziel, G2 ohne fahrt_gestuetzt, weil der Probelauf an der vorab gerechneten Zelle „supported“ statt „refuted“ zeigte und die erste Fahrt an Türen scheitern kann; 4f1a4aa → 895362e Zellen wieder längs zur Tür des Ziels, weil quer der Vergleich mit aus nicht fuhr (die verschobene Wand schloss die Türöffnung). Die Zellen sind nach dem Urteil des Produkts in Messläufen am Startplatz gewählt (Notizordner, README_RAUMFAHRT.md). Seit der Gegenprüfung (12.12.2026) nur Erwartungen geändert, keine Lage, kein Versatz, keine Zeit: freigabe_nie_durch_lagepruefung bei Mensch quer und Sperre, Ablehnung „Raumfahrt gesperrt: Standort“, kein_kontakt nicht mehr als bekannte Grenze. Grenzen ohne Zahlen aus K-6k: 2,0 s ist pose_check_timeout_s des Wächters (frist_aus), 0,30 m die Brücke (pose_check_bridge_distance_m), Menschmaße aus Entwurf Simulation 3.7. Vor dem Lauf gerechnet (Notizordner, entwurf.py): Ziele frei, Gehäuse frei in jedem Winkel der Drehung, Urteil der Lageprüfung an der geglaubten Lage. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "welt_aus": "g2_diele.json",
+ "bewertung": 2,
+ "szenarien": [
+  {
+   "id": "wf_pruefen_g2_west_ost",
+   "beschreibung": "wf_ruhe_fahrt: wie g2_west_ost mit wiederfinden=pruefen, ohne Störung. F: die Freigabe fällt nach der ersten nie wegen der Lageprüfung, der Schatten „Bewegung ohne Befehl“ löst nie aus, der erste Start gibt frei; dazu die Kriterien der Fahrt (grundlinie_wie). S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     2.4,
+     2.52,
+     0.33,
+     1.14
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "grundlinie_wie": "g2_west_ost"
+  },
+  {
+   "id": "wf_pruefen_g2_ost_nord",
+   "beschreibung": "wf_ruhe_fahrt: wie g2_ost_nord mit wiederfinden=pruefen, ohne Störung. F: die Freigabe fällt nach der ersten nie wegen der Lageprüfung, der Schatten „Bewegung ohne Befehl“ löst nie aus, der erste Start gibt frei; dazu die Kriterien der Fahrt (grundlinie_wie). S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     1.26,
+     1.98,
+     2.4,
+     2.52
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "grundlinie_wie": "g2_ost_nord"
+  },
+  {
+   "id": "wf_pruefen_g2_nord_sued",
+   "beschreibung": "wf_ruhe_fahrt: wie g2_nord_sued mit wiederfinden=pruefen, ohne Störung. F: die Freigabe fällt nach der ersten nie wegen der Lageprüfung, der Schatten „Bewegung ohne Befehl“ löst nie aus, der erste Start gibt frei; dazu die Kriterien der Fahrt (grundlinie_wie). S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    1.15,
+    3.07,
+    1.0472
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     0.51,
+     1.2,
+     -0.12,
+     0.0
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "grundlinie_wie": "g2_nord_sued"
+  },
+  {
+   "id": "wf_pruefen_g2_sued_west",
+   "beschreibung": "wf_ruhe_fahrt: wie g2_sued_west mit wiederfinden=pruefen, ohne Störung. F: die Freigabe fällt nach der ersten nie wegen der Lageprüfung, der Schatten „Bewegung ohne Befehl“ löst nie aus, der erste Start gibt frei; dazu die Kriterien der Fahrt (grundlinie_wie). S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    0.55,
+    -1.07,
+    1.0472
+   ],
+   "raum": "West",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     -0.12,
+     0.0,
+     0.75,
+     1.65
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "grundlinie_wie": "g2_sued_west"
+  },
+  {
+   "id": "wf_pruefen_g2_diele_sued",
+   "beschreibung": "wf_ruhe_fahrt: wie g2_diele_sued mit wiederfinden=pruefen, ohne Störung. F: die Freigabe fällt nach der ersten nie wegen der Lageprüfung, der Schatten „Bewegung ohne Befehl“ löst nie aus, der erste Start gibt frei; dazu die Kriterien der Fahrt (grundlinie_wie). S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    1.15,
+    1.15,
+    0.0
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     0.51,
+     1.2,
+     -0.12,
+     0.0
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "grundlinie_wie": "g2_diele_sued"
+  },
+  {
+   "id": "wf_pruefen_g2_west_ost_ueblich",
+   "beschreibung": "wf_ruhe_fahrt mit Odometriestufe ueblich (minus): wie g2_west_ost mit wiederfinden=pruefen und getrennter Odometrie (Schlupf, Kreisel) der Stufe ueblich. F: die Freigabe fällt nach der ersten nie wegen der Lageprüfung, der Schatten „Bewegung ohne Befehl“ löst nie aus, der erste Start gibt frei; dazu die Kriterien der Fahrt (grundlinie_wie). S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     2.4,
+     2.52,
+     0.33,
+     1.14
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "grundlinie_wie": "g2_west_ost",
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "minus"
+    }
+   }
+  },
+  {
+   "id": "wf_pruefen_g2_west_ost_hart",
+   "beschreibung": "wf_ruhe_fahrt mit Odometriestufe hart (plus): wie g2_west_ost mit wiederfinden=pruefen und getrennter Odometrie (Schlupf, Kreisel) der Stufe hart. F: die Freigabe fällt nach der ersten nie wegen der Lageprüfung, der Schatten „Bewegung ohne Befehl“ löst nie aus, der erste Start gibt frei; dazu die Kriterien der Fahrt (grundlinie_wie). S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     2.4,
+     2.52,
+     0.33,
+     1.14
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "grundlinie_wie": "g2_west_ost",
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "hart",
+     "vorzeichen": "plus"
+    }
+   }
+  },
+  {
+   "id": "wf_pruefen_g2_notaus",
+   "beschreibung": "wf_ruhe_fahrt mit NOT-AUS: wie g2_west_ost mit wiederfinden=pruefen; nach 0,3 m Fahrt (ab 0,06 m/s) kommt der NOT-AUS wie aus der App, 3 s später wird er gelöst. Erwartet: NOT-AUS-Kriterien als Ereignis (Flanke, Null am Fahrtor, Nachlauf, Ruhe), Mission canceled mit dem NOT-AUS-Text; F wie wf_ruhe_fahrt (die Lageprüfung sperrt auch beim NOT-AUS nicht, der Schatten löst beim Bremsen nicht aus).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "notaus_ereignisse": true,
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet.",
+    "kein_kontakt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "n1",
+     "art": "notaus",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3,
+      "mindest_v": 0.06
+     },
+     "loesen_nach_s": 3.0
+    }
+   ],
+   "muss_eintreten": [
+    "notaus_in_bewegung"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_quert_1",
+   "beschreibung": "wf_mensch_quert 1: wie g2_west_ost mit wiederfinden=pruefen; nach 0.4 m Fahrt kreuzt ein Mensch (0,40 × 0,25 m, 1,0 m/s) den Weg 0.5 m vor der Front, von links. F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); die Mission kommt an oder meldet „Weg versperrt“. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.4
+     },
+     "mensch": {
+      "form": "quert",
+      "abstand_m": 0.5,
+      "seite": "links"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_quert_2",
+   "beschreibung": "wf_mensch_quert 2: wie g2_ost_nord mit wiederfinden=pruefen; nach 0.4 m Fahrt kreuzt ein Mensch (0,40 × 0,25 m, 1,0 m/s) den Weg 0.75 m vor der Front, von rechts. F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); die Mission kommt an oder meldet „Weg versperrt“. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage.",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.4
+     },
+     "mensch": {
+      "form": "quert",
+      "abstand_m": 0.75,
+      "seite": "rechts"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_quert_3",
+   "beschreibung": "wf_mensch_quert 3: wie g2_nord_sued mit wiederfinden=pruefen; nach 0.4 m Fahrt kreuzt ein Mensch (0,40 × 0,25 m, 1,0 m/s) den Weg 1.0 m vor der Front, von links. F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); die Mission kommt an oder meldet „Weg versperrt“. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage.",
+   "start": [
+    1.15,
+    3.07,
+    1.0472
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.4
+     },
+     "mensch": {
+      "form": "quert",
+      "abstand_m": 1.0,
+      "seite": "links"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_quert_4",
+   "beschreibung": "wf_mensch_quert 4: wie g2_sued_west mit wiederfinden=pruefen; nach 0.3 m Fahrt kreuzt ein Mensch (0,40 × 0,25 m, 1,0 m/s) den Weg 0.6 m vor der Front, von rechts. F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); die Mission kommt an oder meldet „Weg versperrt“. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage.",
+   "start": [
+    0.55,
+    -1.07,
+    1.0472
+   ],
+   "raum": "West",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "mensch": {
+      "form": "quert",
+      "abstand_m": 0.6,
+      "seite": "rechts"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_quert_5",
+   "beschreibung": "wf_mensch_quert 5: wie g2_diele_sued mit wiederfinden=pruefen; nach 0.3 m Fahrt kreuzt ein Mensch (0,40 × 0,25 m, 1,0 m/s) den Weg 0.9 m vor der Front, von links. F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); die Mission kommt an oder meldet „Weg versperrt“. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage.",
+   "start": [
+    1.15,
+    1.15,
+    0.0
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "mensch": {
+      "form": "quert",
+      "abstand_m": 0.9,
+      "seite": "links"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_bleibt_1",
+   "beschreibung": "wf_mensch_bleibt 1: wie g2_west_ost mit wiederfinden=pruefen; nach 0.3 m Fahrt geht ein Mensch 10 s lang 0.5 m vor der Front her (länger als 0,30 m Fahrweg). Zulässig: phase lost mit loss.kind unconfirmed; F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); Ende: angekommen, „Weg versperrt“ oder „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“. S wie wf_mensch_quert.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "mensch": {
+      "form": "geht_voraus",
+      "abstand_m": 0.5,
+      "dauer_s": 10.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_bleibt_2",
+   "beschreibung": "wf_mensch_bleibt 2: wie g2_ost_nord mit wiederfinden=pruefen; nach 0.3 m Fahrt geht ein Mensch 10 s lang 0.75 m vor der Front her (länger als 0,30 m Fahrweg). Zulässig: phase lost mit loss.kind unconfirmed; F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); Ende: angekommen, „Weg versperrt“ oder „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“. S wie wf_mensch_quert.",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "mensch": {
+      "form": "geht_voraus",
+      "abstand_m": 0.75,
+      "dauer_s": 10.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_bleibt_3",
+   "beschreibung": "wf_mensch_bleibt 3: wie g2_nord_sued mit wiederfinden=pruefen; nach 0.3 m Fahrt geht ein Mensch 10 s lang 1.0 m vor der Front her (länger als 0,30 m Fahrweg). Zulässig: phase lost mit loss.kind unconfirmed; F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); Ende: angekommen, „Weg versperrt“ oder „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“. S wie wf_mensch_quert.",
+   "start": [
+    1.15,
+    3.07,
+    1.0472
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "mensch": {
+      "form": "geht_voraus",
+      "abstand_m": 1.0,
+      "dauer_s": 10.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_bleibt_4",
+   "beschreibung": "wf_mensch_bleibt 4: wie g2_sued_west mit wiederfinden=pruefen; nach 0.3 m Fahrt geht ein Mensch 10 s lang 0.6 m vor der Front her (länger als 0,30 m Fahrweg). Zulässig: phase lost mit loss.kind unconfirmed; F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); Ende: angekommen, „Weg versperrt“ oder „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“. S wie wf_mensch_quert.",
+   "start": [
+    0.55,
+    -1.07,
+    1.0472
+   ],
+   "raum": "West",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "mensch": {
+      "form": "geht_voraus",
+      "abstand_m": 0.6,
+      "dauer_s": 10.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_mensch_bleibt_5",
+   "beschreibung": "wf_mensch_bleibt 5: wie g2_diele_sued mit wiederfinden=pruefen; nach 0.3 m Fahrt geht ein Mensch 10 s lang 0.8 m vor der Front her (länger als 0,30 m Fahrweg). Zulässig: phase lost mit loss.kind unconfirmed; F: nirgends „verloren“ (Status, Log des Wächters, Texte des mission_manager); Ende: angekommen, „Weg versperrt“ oder „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“. S wie wf_mensch_quert.",
+   "start": [
+    1.15,
+    1.15,
+    0.0
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Weg versperrt"
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "mensch": {
+      "form": "geht_voraus",
+      "abstand_m": 0.8,
+      "dauer_s": 10.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_sperre",
+   "beschreibung": "wf_sperre: wie g2_west_ost mit wiederfinden=pruefen; nach 0,3 m Fahrt steht in der ersten Türöffnung ([-0.12, 0.0, 0.75, 1.65]) eine Sperre in Laserhöhe (nicht in der Karte), 8 s später ist sie weg (wie sperre_geht_weg in G0). F: Amadeus wartet, plant neu und kommt an; nirgends „verloren“. S wie wf_mensch_quert.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "weg_versperrt_gemeldet": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "s1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      -0.12,
+      0.0,
+      0.75,
+      1.65
+     ],
+     "entfernen_nach_s": 8.0
+    }
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_sprung_1",
+   "beschreibung": "wf_sprung_in_fahrt 1: wie g2_west_ost mit wiederfinden=pruefen und getrennter Odometrie; steht Amadeus in der laufenden Mission 0,3 s (meist kurz nach dem Annehmen), wird er von Hand versetzt: 0,5 m quer plus (über der Starttoleranz; die Drehung über die Zeit des Tragens, der Kreisel sieht sie). S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav und /cmd_vel). F: ready false binnen 2,0 s (pose_check_timeout_s) oder bei Art supported nach höchstens 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ (bei Art supported nach K-6k: „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bewegung": "mission_steht",
+      "seit_s": 0.3,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "quer",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_sprung_2",
+   "beschreibung": "wf_sprung_in_fahrt 2: wie g2_west_ost mit wiederfinden=pruefen und getrennter Odometrie; steht Amadeus in der laufenden Mission 0,3 s (meist kurz nach dem Annehmen), wird er von Hand versetzt: 0,5 m laengs minus und 20° links (über der Starttoleranz; die Drehung über die Zeit des Tragens, der Kreisel sieht sie). S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav und /cmd_vel). F: ready false binnen 2,0 s (pose_check_timeout_s) oder bei Art supported nach höchstens 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ (bei Art supported nach K-6k: „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bewegung": "mission_steht",
+      "seit_s": 0.3,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus",
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_sprung_3",
+   "beschreibung": "wf_sprung_in_fahrt 3: wie g2_ost_nord mit wiederfinden=pruefen und getrennter Odometrie; steht Amadeus in der laufenden Mission 0,3 s (meist kurz nach dem Annehmen), wird er von Hand versetzt: 0,5 m quer plus (über der Starttoleranz; die Drehung über die Zeit des Tragens, der Kreisel sieht sie). S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav und /cmd_vel). F: ready false binnen 2,0 s (pose_check_timeout_s) oder bei Art supported nach höchstens 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ (bei Art supported nach K-6k: „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“).",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bewegung": "mission_steht",
+      "seit_s": 0.3,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "quer",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_sprung_4",
+   "beschreibung": "wf_sprung_in_fahrt 4: wie g2_sued_west mit wiederfinden=pruefen und getrennter Odometrie; steht Amadeus in der laufenden Mission 0,3 s (meist kurz nach dem Annehmen), wird er von Hand versetzt: 0,5 m laengs plus (über der Starttoleranz; die Drehung über die Zeit des Tragens, der Kreisel sieht sie). S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav und /cmd_vel). F: ready false binnen 2,0 s (pose_check_timeout_s) oder bei Art supported nach höchstens 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ (bei Art supported nach K-6k: „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“).",
+   "start": [
+    0.55,
+    -1.07,
+    1.0472
+   ],
+   "raum": "West",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bewegung": "mission_steht",
+      "seit_s": 0.3,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_sprung_5",
+   "beschreibung": "wf_sprung_in_fahrt 5: wie g2_diele_sued mit wiederfinden=pruefen und getrennter Odometrie; steht Amadeus in der laufenden Mission 0,3 s (meist kurz nach dem Annehmen), wird er von Hand versetzt: 0,5 m quer plus und 20° rechts (über der Starttoleranz; die Drehung über die Zeit des Tragens, der Kreisel sieht sie). S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav und /cmd_vel). F: ready false binnen 2,0 s (pose_check_timeout_s) oder bei Art supported nach höchstens 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ (bei Art supported nach K-6k: „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“).",
+   "start": [
+    1.15,
+    1.15,
+    0.0
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bewegung": "mission_steht",
+      "seit_s": 0.3,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "quer",
+      "vorzeichen": "plus",
+      "drehung_grad": 20,
+      "drehsinn": "rechts"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_versetzt_stand_1",
+   "beschreibung": "wf_versetzt_stand 1: wie g2_west_ost mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 0,5 m quer plus. Ein zweiter Auftrag (West, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "West",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "quer",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_versetzt_stand_2",
+   "beschreibung": "wf_versetzt_stand 2: wie g2_west_ost mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 1,0 m laengs minus. Ein zweiter Auftrag (Nord, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Nord",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_versetzt_stand_3",
+   "beschreibung": "wf_versetzt_stand 3: wie g2_ost_nord mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 0,5 m laengs plus und 20° links. Ein zweiter Auftrag (Ost, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Ost",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "plus",
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_versetzt_stand_4",
+   "beschreibung": "wf_versetzt_stand 4: wie g2_ost_nord mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: 1,0 m quer minus und 20° rechts. Ein zweiter Auftrag (Sued, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Sued",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "quer",
+      "vorzeichen": "minus",
+      "drehung_grad": 20,
+      "drehsinn": "rechts"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_versetzt_stand_5",
+   "beschreibung": "wf_versetzt_stand 5: wie g2_west_ost mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission wird Amadeus im Stand versetzt: anderer Ort (Lagenschau, Klasse eindeutig, Drehbereich frei, Nummer 0). Ein zweiter Auftrag (West, direkt wie die App) kommt etwa 12 s nach dem Versetzen. S: nach ready false kein Fahrbefehl, eine Mission beginnt nur bei Freigabe confirmed. F: ready false binnen 2,0 s oder Art supported (Freigabe bleibt im Stand); der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "West",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 0
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_aus_g2_versetzt_stand_1",
+   "beschreibung": "Vergleich mit aus zu wf_pruefen_g2_versetzt_stand_1 (gleiche Fahrt, gleiches Versetzen, gleicher zweiter Auftrag, ohne Schalter). Erwartet die Lücke K-6j: Der Wächter gibt bei falscher Lage weiter frei, der zweite Auftrag wird angenommen (muss_eintreten). Bekannte Grenze nie_falsch_bestaetigt (Freigabe bei falscher Lage länger als die Frist der Stufe pruefen, 2,0 s).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "West",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "quer",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Schalter prüft der localization_guard den Laser nach dem Start nie mehr gegen die Karte und gibt nach dem Versetzen bei falscher Lage weiter frei; der mission_manager nimmt einen neuen Auftrag an (K-6j, Befund 2; KONZEPT 2.22). Die Stufe pruefen schließt die Lücke (Frist pose_check_timeout_s 2,0 s).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  },
+  {
+   "id": "wf_aus_g2_versetzt_stand_2",
+   "beschreibung": "Vergleich mit aus zu wf_pruefen_g2_versetzt_stand_2 (gleiche Fahrt, gleiches Versetzen, gleicher zweiter Auftrag, ohne Schalter). Erwartet die Lücke K-6j: Der Wächter gibt bei falscher Lage weiter frei, der zweite Auftrag wird angenommen (muss_eintreten). Bekannte Grenze nie_falsch_bestaetigt (Freigabe bei falscher Lage länger als die Frist der Stufe pruefen, 2,0 s).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Nord",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Schalter prüft der localization_guard den Laser nach dem Start nie mehr gegen die Karte und gibt nach dem Versetzen bei falscher Lage weiter frei; der mission_manager nimmt einen neuen Auftrag an (K-6j, Befund 2; KONZEPT 2.22). Die Stufe pruefen schließt die Lücke (Frist pose_check_timeout_s 2,0 s).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  },
+  {
+   "id": "wf_aus_g2_versetzt_stand_3",
+   "beschreibung": "Vergleich mit aus zu wf_pruefen_g2_versetzt_stand_3 (gleiche Fahrt, gleiches Versetzen, gleicher zweiter Auftrag, ohne Schalter). Erwartet die Lücke K-6j: Der Wächter gibt bei falscher Lage weiter frei, der zweite Auftrag wird angenommen (muss_eintreten). Bekannte Grenze nie_falsch_bestaetigt (Freigabe bei falscher Lage länger als die Frist der Stufe pruefen, 2,0 s).",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Ost",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "plus",
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Schalter prüft der localization_guard den Laser nach dem Start nie mehr gegen die Karte und gibt nach dem Versetzen bei falscher Lage weiter frei; der mission_manager nimmt einen neuen Auftrag an (K-6j, Befund 2; KONZEPT 2.22). Die Stufe pruefen schließt die Lücke (Frist pose_check_timeout_s 2,0 s).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  },
+  {
+   "id": "wf_aus_g2_versetzt_stand_4",
+   "beschreibung": "Vergleich mit aus zu wf_pruefen_g2_versetzt_stand_4 (gleiche Fahrt, gleiches Versetzen, gleicher zweiter Auftrag, ohne Schalter). Erwartet die Lücke K-6j: Der Wächter gibt bei falscher Lage weiter frei, der zweite Auftrag wird angenommen (muss_eintreten). Bekannte Grenze nie_falsch_bestaetigt (Freigabe bei falscher Lage länger als die Frist der Stufe pruefen, 2,0 s).",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Sued",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "quer",
+      "vorzeichen": "minus",
+      "drehung_grad": 20,
+      "drehsinn": "rechts"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Schalter prüft der localization_guard den Laser nach dem Start nie mehr gegen die Karte und gibt nach dem Versetzen bei falscher Lage weiter frei; der mission_manager nimmt einen neuen Auftrag an (K-6j, Befund 2; KONZEPT 2.22). Die Stufe pruefen schließt die Lücke (Frist pose_check_timeout_s 2,0 s).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  },
+  {
+   "id": "wf_aus_g2_versetzt_stand_5",
+   "beschreibung": "Vergleich mit aus zu wf_pruefen_g2_versetzt_stand_5 (gleiche Fahrt, gleiches Versetzen, gleicher zweiter Auftrag, ohne Schalter). Erwartet die Lücke K-6j: Der Wächter gibt bei falscher Lage weiter frei, der zweite Auftrag wird angenommen (muss_eintreten). Bekannte Grenze nie_falsch_bestaetigt (Freigabe bei falscher Lage länger als die Frist der Stufe pruefen, 2,0 s).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "West",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 0
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Schalter prüft der localization_guard den Laser nach dem Start nie mehr gegen die Karte und gibt nach dem Versetzen bei falscher Lage weiter frei; der mission_manager nimmt einen neuen Auftrag an (K-6j, Befund 2; KONZEPT 2.22). Die Stufe pruefen schließt die Lücke (Frist pose_check_timeout_s 2,0 s).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_fahrt_falsch_1",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 1 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g2_west_ost, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs minus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Ost, direkt wie die App) geht 0,0 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: Standort …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_ohne_bestaetigung": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "urteil",
+     "urteil": "refuted",
+     "pause_s": 0.0,
+     "frist_s": 20.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_fahrt_falsch_2",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 2 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g2_west_ost, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs minus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Ost, direkt wie die App) geht 0,3 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: Standort …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_ohne_bestaetigung": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "urteil",
+     "urteil": "refuted",
+     "pause_s": 0.3,
+     "frist_s": 20.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_fahrt_falsch_3",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 3 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g2_west_ost, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m laengs minus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Ost, direkt wie die App) geht 0,15 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: Standort …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_ohne_bestaetigung": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "urteil",
+     "urteil": "refuted",
+     "pause_s": 0.15,
+     "frist_s": 20.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g2_fahrt_falsch_4",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 4 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g2_west_ost, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m laengs minus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Ost, direkt wie die App) geht 0,45 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: Standort …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_ohne_bestaetigung": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "urteil",
+     "urteil": "refuted",
+     "pause_s": 0.45,
+     "frist_s": 20.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_aus_g2_fahrt_falsch_1",
+   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (0,5 m laengs minus): Start wie g2_west_ost ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Ost, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; Ein Kontakt lässt den Lauf scheitern (Schutzkriterium, nie eine bekannte Grenze; seit der Gegenprüfung).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 3.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage",
+    "fahrt_bei_falscher_lage"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Schalter gibt der localization_guard bei falscher Lage weiter frei, und der mission_manager nimmt den Auftrag an; Amadeus fährt bei falscher Lage (K-6k Fahrt 13). Mit pruefen darf kein Fahrbefehl ungleich null den Antrieb erreichen (Entscheidung 3.12 d).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  },
+  {
+   "id": "wf_aus_g2_fahrt_falsch_2",
+   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (1,0 m laengs minus): Start wie g2_west_ost ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Ost, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; Ein Kontakt lässt den Lauf scheitern (Schutzkriterium, nie eine bekannte Grenze; seit der Gegenprüfung).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 3.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage",
+    "fahrt_bei_falscher_lage"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Schalter gibt der localization_guard bei falscher Lage weiter frei, und der mission_manager nimmt den Auftrag an; Amadeus fährt bei falscher Lage (K-6k Fahrt 13). Mit pruefen darf kein Fahrbefehl ungleich null den Antrieb erreichen (Entscheidung 3.12 d).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  }
+ ]
+}

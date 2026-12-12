@@ -1,0 +1,130 @@
+{
+ "schema": 1,
+ "zweck": "Szenarien des Pakets Wiederfinden, Stufe beobachten (Entwurf Wiederfinden 6.3 wf_beobachten: bestehende Fahrten mit dem Schalter) auf dem erfundenen Grundriss G1 (Zimmerflucht): Welt, Sensor und Budgets aus g1_zimmerflucht.json (welt_aus), das unverändert bleibt; je Fahrt der Grundlinie je Tür genau ein Szenario mit wiederfinden=beobachten. Mit „bewertung“ 2 gelten die allgemeinen Kriterien wie in g1_zimmerflucht.json. Beobachten heißt: Die laufende Lageprüfung rechnet und sendet, niemand handelt danach; der Lauf hält jede Probe fest (ergebnis.lagepruefung).",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12 vor dem ersten Lauf (Nachbesserung nach der Gegenprüfung zu wf_beobachten: Entwurf Wiederfinden 6.3 verlangt jedes Szenario auf mindestens zwei Grundrissen, AGENTS.md die Prüfung an mehr als einem Grundriss). Feste Liste: alle 4 Fahrten der Grundlinie je Tür aus g1_zimmerflucht.json, je ein Lauf, nichts gezogen und nichts nach einem Ergebnis geändert; Start, Raum und Kriterien wörtlich von dort, dazu nur der Schalter und lagepruefung_nie_gesperrt. Erfundener Grundriss, keine echten Wohnungsdaten.",
+ "welt_aus": "g1_zimmerflucht.json",
+ "bewertung": 2,
+ "szenarien": [
+  {
+   "id": "wf_beobachten_g1_zimmer_durchgang",
+   "beschreibung": "Wie g1_zimmer_durchgang (Grundlinie je Tür: Start im Zimmer, Fahrziel im Durchgang durch die 0,75-m-Tür (24-cm-Laibung). Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g1_zimmer_durchgang (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g1_zimmer_durchgang",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     3.9,
+     4.14,
+     0.51,
+     1.26
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_g1_durchgang_salon",
+   "beschreibung": "Wie g1_durchgang_salon (Grundlinie je Tür: Start im Durchgang, Fahrziel im Salon durch die 0,70-m-Tür (in der Karte 0,69 m). Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g1_durchgang_salon (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    5.29,
+    2.95,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g1_durchgang_salon",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     6.84,
+     7.08,
+     2.4,
+     3.1
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_g1_durchgang_kammer",
+   "beschreibung": "Wie g1_durchgang_kammer (Grundlinie je Tür: Start im Durchgang, Fahrziel in der Kammer durch die 0,66-m-Tür (Sackgasse). Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g1_durchgang_kammer (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    5.29,
+    2.95,
+    0.0
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g1_durchgang_kammer",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     5.1,
+     5.76,
+     3.6,
+     3.84
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_g1_salon_zimmer",
+   "beschreibung": "Wie g1_salon_zimmer (Grundlinie je Tür: Start im Salon, Fahrziel im Zimmer durch die 0,70-m-Tür, die S-Kurve im Durchgang und die 0,75-m-Tür; durch_tuer ist die letzte Tür (nur über die erste erreichbar), beide stehen in tueren_durchfahren. Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g1_salon_zimmer (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    7.63,
+    1.9,
+    0.0
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g1_salon_zimmer",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     3.9,
+     4.14,
+     0.51,
+     1.26
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  }
+ ]
+}

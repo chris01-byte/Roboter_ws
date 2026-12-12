@@ -181,3 +181,143 @@ Der erste Befehl ist motorlos (`active_drive:=false`). Eine scharfe
 Lokalisierungsdrehung ist ein eigener beaufsichtigter Hardwaretest; der Helfer
 verlangt dafür zusätzlich `AMADEUS_FAHRFREIGABE=JA` und einen expliziten
 Launch-Wert `active_drive:=true`.
+
+## Laufende Lageprüfung (Paket Wiederfinden, Schalter, Vorgabe aus)
+
+`global_scan_localizer` mit `continuous_pose_check:=true` prüft nach seiner
+eigenen Annahme alle `pose_check_period_s` (0,5 s) die Lage, mit der Nav2
+fährt (jüngste `map -> odom`, nie interpoliert, mit der Odometrie zum
+Scanstempel; nur wenn `map -> odom` zur jüngsten `/amcl_pose` gehört), gegen
+den Laser, mit Maß und Grenzen des Starts (`pose_check.py`): Score und
+Wandtrefferquote 0,85, 400 Punkte, Toleranz 0,30 m / 12 Grad. Strahlen, die im
+kartierten Freiraum an etwas Neuem enden, zählen nicht gegen die Lage;
+verdeckt etwas Neues mehr, als die sichtbaren Wände stützen, und gelten an
+ihnen die Grenzen (etwa Menschen dicht um Amadeus), heißt das `occluded`,
+nie `refuted`. Eine Lage in einer belegten Kartenzelle gilt als widerlegt. Das Urteil
+(`confirmed`, `supported`, `occluded`, `refuted` oder `skipped` mit Grund)
+steht auf `/localization/pose_check_json`. Der Knoten sendet dabei keine
+Fahrbefehle, und noch handelt niemand nach dem Urteil. Mit der Vorgabe
+`false` abonniert, sendet und rechnet er wie bisher; neu ist dann nur der
+Parameter selbst.
+
+Für die Stufe `suchen` meldet jede gewertete Probe zusätzlich
+`search_possible_here`: ob die Vollscan-Suche die geprüfte Lage zuließe
+(freie Zelle mit mindestens `ROBOT_CLEARANCE_M` = 0,40 m Freiraum, dieselbe
+Grenze wie die Suche; `false` etwa in einer engen Tür; `null`, wenn die Lage
+nicht in einer freien Zelle liegt und deshalb nichts über den Standort sagt),
+dazu `search_clearance_m`. Der Status der Suche nennt mit Schalter in
+`result_attempt` den Versuch, aus dem `score` und Wandtrefferquote stammen:
+Scheitert ein Versuch mit einer Ausnahme (zu wenige Punkte, TF fehlt),
+bleiben die Werte eines früheren Versuchs stehen.
+
+### Wächter: Lageprüfung als Freigabebedingung (Stufe `pruefen`)
+
+`localization_guard` mit `continuous_pose_check:=true` nimmt diese Urteile als
+zusätzliche Bedingung (`localization_contract.PoseCheckHold`). Die Bedingung
+kann die Freigabe nur entziehen oder verweigern; jeder heutige Grund bleibt
+und steht in `reasons` davor. Gezählt werden nur Proben, die an Karte,
+Generation und ID des Suchauftrags gebunden sind und deren AMCL-Pose nicht
+älter ist als die, mit der der Wächter den Vollscan-Treffer bestätigt hat.
+
+- Erwerb: zwei Proben `confirmed` in Folge, zusätzlich zu Kovarianz und
+  ruhigem `map -> odom`.
+- Halten: eine Probe `confirmed` höchstens `pose_check_timeout_s` (2,0 s) alt;
+  `supported` überbrückt nur bei bestehender Freigabe und frischer `/odom`,
+  bis seit der letzten Bestätigung `pose_check_bridge_distance_m` (0,30 m,
+  höchstens die Toleranz des Starts) gefahren sind; erwirbt nie.
+- Verlust: zwei Proben `refuted` in Folge (oder die Brücke überschritten).
+  `ready false` geht sofort im Callback hinaus; die Freigabe bleibt weg, bis
+  ein neuer Suchauftrag beginnt (Neustart, Kartenwechsel). Logzeile
+  `Laufende Lagepruefung: Standort verloren; …` und beim Fallen der Freigabe
+  `Lokalisierung GESPERRT: Laser passt nicht mehr zur Karte: Standort verloren`.
+  Ist nur die Brücke überschritten (Neues im Blick, Lage nicht widerlegt),
+  heißt die Logzeile `Laufende Lagepruefung: Standort nicht mehr streng
+  bestaetigt; …`, nie „verloren“ (Entscheidung 3.12 a); die Sperre ist
+  dieselbe.
+- `occluded` (Sicht verdeckt), fehlende oder nur ausgesetzte Proben sperren
+  nach der Frist, ohne Verlust; zwei Proben `confirmed` geben wieder frei.
+
+Neue Statusblöcke auf `/localization/status_json` nur mit Schalter: `phase`
+(`start`, `localized`, `unchecked`, `occluded`, `lost`), `loss`
+(`kind`: `none`, `refuted`, `unconfirmed`, `stale`, `occluded`, `unchecked`,
+`other`; `reason`), `pose_check` (Art der Freigabe in `kind`: `confirmed` oder
+`supported`, jüngste Probe, Alter, Weg seit der letzten Bestätigung) und
+`continuity`. Die Kennung der Stetigkeit (Entwurf 2.13) steht im Takt und bei
+jeder Änderung auf `/localization/continuity_epoch` (Kennung oder leer).
+Mit der Vorgabe `false` abonniert, sendet und entscheidet der Wächter wie
+bisher; neu ist dann nur der Parameter selbst.
+
+### Wächter: Bewegung ohne Befehl als Schatten (Stufe `pruefen`)
+
+Mit zusätzlich `unbidden_motion_watch:=true` (nur zusammen mit
+`continuous_pose_check:=true`; sonst startet der Wächter nicht) liest der
+Wächter den Ausgang des Fahrtors (`/cmd_vel_nav`, nur lesend) und rechnet mit
+`relocalization_policy.UnbiddenMotion` aus `/odom` nach, ob sich Amadeus ohne
+Befehl bewegt hat: 0,02 m oder 0,05 rad über dem Totband der Odometrie, mehr
+als 2,0 s nach dem letzten Befehl ungleich null oder ohne frischen Ausgang des
+Fahrtors. Eine Auslösung steht im Statusblock `unbidden_motion` (Zähler,
+Bewegungen, letzte Auslösung) und in der Logzeile
+`Bewegung ohne Befehl erkannt (nur Schatten, Freigabe unveraendert)` und
+beendet die Epoche der Stetigkeit. **Die Freigabe berührt das nicht**
+(Entscheidung 3.5); scharf geschaltet wird sie erst mit einem eigenen
+Zusatzschalter nach der Nachrechnung an Aufzeichnungen.
+
+### Wächter: im Stand neu suchen (Stufe `suchen`)
+
+Mit zusätzlich `auto_relocalization:=true` (nur zusammen mit
+`continuous_pose_check` und `unbidden_motion_watch`; sonst startet der
+Wächter nicht) folgt der Wächter dem ROS-freien Ablauf
+`relocalization_policy.RelocalizationPolicy` (Entwurf 2.5, 3.2). Er sendet
+nie Fahrbefehle; er führt nur zwei Aktionen aus:
+
+- **Suchauftrag:** Nach einem Verlust (zwei Proben `refuted` oder Brücke
+  „gestützt“ überschritten) und 1,0 s Stillstand laut `/odom` verwirft er den
+  Auftrag (`_restart_global_initialization`, wie beim Kartenwechsel) und
+  startet einen neuen Vollscan-Auftrag: neue Generation, fünf Versuche wie beim
+  Start, gleiche Grenzen, zwei übereinstimmende Scans, AMCL bestätigt, dann zwei
+  Proben `confirmed`. Logzeilen `Wiederfinden: Suchauftrag n von m (Fall k): …`
+  und wie beim Start `Kartenfeste Vollscan-Initialisierung gestartet; …`.
+  Gezählt werden nur gescheiterte Aufträge (erschöpft, Frist
+  `relocalization_order_timeout_s` 60 s, gleich widerlegt, Rückfall), höchstens
+  `relocalization_orders_without_turn` (2) je Fall, dazwischen
+  `relocalization_pause_s` (5 s); dann Phase `needs_help` („braucht Hilfe“).
+  Bewegung ohne Befehl (Schieben, Drehen von Hand) verwirft einen laufenden
+  Auftrag, beginnt einen neuen Fall und führt aus `needs_help` heraus. Bei
+  Freigabe (oder in `unchecked`, `occluded`) merkt der Ablauf sie bis zum
+  nächsten Verlust: Die Proben setzen nach dem Schieben oft erst aus, der
+  Verlust kommt Takte später, und dann gilt Amadeus als bewegt (keine Regel
+  „hier kann ich nicht suchen“ an der geglaubten Lage). Aufgehoben wird das
+  nur durch eine Probe `confirmed` bei Freigabe mehr als die Frist der
+  Lageprüfung nach der Bewegung. Der erste Fund beim Start heißt nie
+  „wiedergefunden“, auch nach einem gescheiterten ersten Auftrag.
+  Wechselt die Karte, während ein Suchauftrag auf seinen Start wartet
+  (Zustand `waiting`), beginnt ein neuer Fall wie nach dem Start (Logzeile
+  `Wiederfinden: Kartenwechsel, waehrend ein Suchauftrag auf seinen Start
+  wartet: …`).
+- **Lokale Kostenkarte leeren** (Entscheidung 3.12 b) über den vorhandenen
+  Nav2-Dienst `local_costmap_clear_service`
+  (`/local_costmap/clear_entirely_local_costmap`, `nav2_msgs/ClearEntireCostmap`):
+  sofort nach dem Verlust, nachdem `ready false` gesendet ist, und noch einmal,
+  wenn der neue Suchtreffer bestätigt ist (vor der Freigabe; Marken, die beim
+  Schieben an der falschen Stelle entstanden). Asynchron; ein Fehlschlag
+  (Dienst fehlt, Fehler, keine Antwort in `status_timeout_s`) steht als
+  `Lokale Kostenkarte nicht geleert (…): … Der Halt bleibt davon unberuehrt.`
+  im Log und im Status und hält nichts auf.
+
+Eigene Gründe statt verbrauchter Versuche: An einer Stelle, die die Suche nicht
+zulässt (Lageprüfung meldet `search_possible_here false`, etwa in einer engen
+Tür), heißt es „hier kann ich nicht suchen“ (`needs_help`, Grund
+`cannot_search_here`), ohne Auftrag (Entscheidung 3.11). Verdeckt etwas Neues
+die Sicht und spricht nichts für ein Versetzen, wartet der Wächter vom Verlust
+an (auch noch ausrollend) in Phase `view_blocked`, nie `lost`, und eine daran
+gescheiterte Suche heißt „Sicht verdeckt“, nie „verloren“ (3.12 a). Ein erschöpfter Auftrag wird nur am Ergebnis seines
+letzten Versuchs eingeordnet (`global_scan_exhaustion`).
+
+Der Ablauf kann die Freigabe nur zusätzlich halten (Phasen `lost`,
+`view_blocked`, `pausing`, `looking_around`, `needs_help`), nie erteilen;
+jeder heutige Grund geht vor. In diesen Phasen sieht er keine Freigabe: Die
+späte Annahme eines verworfenen Auftrags gibt nie frei. Status mit Schalter:
+`phase` aus dem Ablauf und der Block `relocalization` (Fall, gescheiterte
+Aufträge, Grund, `help_text`, Leerung der Kostenkarte), den der
+`mission_manager` liest. Mit der Vorgabe `false` keine weiteren Parameter,
+kein Dienstnutzer, kein neuer Statusschlüssel.

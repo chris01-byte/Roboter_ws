@@ -1,0 +1,1316 @@
+{
+ "cmd_vel_mission_gate/raumfahrt": {
+  "dienste": [],
+  "empfaenger": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/safety/estop",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/shadow/hwt601/imu/data_raw",
+    "typ": "sensor_msgs/Imu"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/shadow/hwt601/imu/yaw_rate",
+    "typ": "sensor_msgs/Imu"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/fusion/hwt601/wheel_odom_raw",
+    "typ": "nav_msgs/Odometry"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/map",
+    "typ": "nav_msgs/OccupancyGrid"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_explore_direct_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_explore_scan_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_localization_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_nav_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_stage3_diagnostic_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/explore/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/localization/ready",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/mission_manager/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/near_field/status",
+    "typ": "robot_interfaces/NearFieldStatus"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/shadow/hwt601/raw_status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/shadow/hwt601/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/shadow/hwt601/wheel_status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/stage3_motion_test/active",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 20,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/odom",
+    "typ": "nav_msgs/Odometry"
+   },
+   {
+    "qos": {
+     "depth": 5,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/near_field/left/points",
+    "typ": "sensor_msgs/PointCloud2"
+   },
+   {
+    "qos": {
+     "depth": 5,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/near_field/right/points",
+    "typ": "sensor_msgs/PointCloud2"
+   },
+   {
+    "qos": {
+     "depth": 5,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/scan_normiert",
+    "typ": "sensor_msgs/LaserScan"
+   },
+   {
+    "thema": "/tf",
+    "typ": "tf2_msgs/TFMessage"
+   },
+   {
+    "thema": "/tf_static",
+    "typ": "tf2_msgs/TFMessage"
+   }
+  ],
+  "kunden": [],
+  "parameter": {
+   "allow_explore_mission": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "allow_localization_search": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "allow_stage3_motion_diagnostic": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "base_frame": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "base_link"
+   },
+   "command_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.25
+   },
+   "estop_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.0
+   },
+   "estop_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/safety/estop"
+   },
+   "explore_direct_command_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_explore_direct_raw"
+   },
+   "explore_direct_max_angular": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.1
+   },
+   "explore_direct_max_linear": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.08
+   },
+   "explore_map_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 5.0
+   },
+   "explore_map_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/map"
+   },
+   "explore_odom_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.8
+   },
+   "explore_scan_command_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_explore_scan_raw"
+   },
+   "explore_scan_max_angular": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.15
+   },
+   "explore_scan_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/scan_normiert"
+   },
+   "explore_sensor_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.8
+   },
+   "explore_vl53_left_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/near_field/left/points"
+   },
+   "explore_vl53_right_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/near_field/right/points"
+   },
+   "global_frame": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "map"
+   },
+   "hwt601_active_drive": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "hwt_development_contract": {
+    "read_only": true,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "input_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_nav_raw"
+   },
+   "localization_ready_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/localization/ready"
+   },
+   "localization_search_input_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_localization_raw"
+   },
+   "localization_search_max_angular": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.15
+   },
+   "localization_search_max_distance_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.35
+   },
+   "localization_search_max_duration_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 110.0
+   },
+   "localization_search_max_linear": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.04
+   },
+   "localization_search_odom_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.5
+   },
+   "localization_search_odom_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/odom"
+   },
+   "localization_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.0
+   },
+   "mission_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/mission_manager/status_json"
+   },
+   "motion_base_tf_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.2
+   },
+   "motion_map_tf_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.8
+   },
+   "near_field_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/near_field/status"
+   },
+   "odom_frame": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "odom"
+   },
+   "output_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_nav"
+   },
+   "publish_rate_hz": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 20.0
+   },
+   "require_hwt601_fusion": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": true
+   },
+   "require_localization": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": true
+   },
+   "require_near_field": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "room_motion_without_near_field": {
+    "read_only": true,
+    "typ": "BOOL",
+    "wert": true
+   },
+   "room_scan_frame": {
+    "read_only": true,
+    "typ": "STRING",
+    "wert": "laser_frame"
+   },
+   "room_scan_min_valid_points": {
+    "read_only": true,
+    "typ": "INTEGER",
+    "wert": 50
+   },
+   "stage3_diagnostic_active_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/stage3_motion_test/active"
+   },
+   "stage3_diagnostic_command_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_stage3_diagnostic_raw"
+   },
+   "status_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.0
+   }
+  },
+  "sender": [
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_nav",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/fusion/hwt601/status_json",
+    "typ": "std_msgs/String"
+   }
+  ],
+  "timer_s": [
+   0.05
+  ]
+ },
+ "cmd_vel_mission_gate/vorgabe": {
+  "dienste": [],
+  "empfaenger": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/safety/estop",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/map",
+    "typ": "nav_msgs/OccupancyGrid"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_explore_direct_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_explore_scan_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_localization_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_nav_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_stage3_diagnostic_raw",
+    "typ": "geometry_msgs/Twist"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/localization/ready",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/mission_manager/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/near_field/status",
+    "typ": "robot_interfaces/NearFieldStatus"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/stage3_motion_test/active",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 20,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/odom",
+    "typ": "nav_msgs/Odometry"
+   },
+   {
+    "qos": {
+     "depth": 5,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/near_field/left/points",
+    "typ": "sensor_msgs/PointCloud2"
+   },
+   {
+    "qos": {
+     "depth": 5,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/near_field/right/points",
+    "typ": "sensor_msgs/PointCloud2"
+   },
+   {
+    "qos": {
+     "depth": 5,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/scan_normiert",
+    "typ": "sensor_msgs/LaserScan"
+   },
+   {
+    "thema": "/tf",
+    "typ": "tf2_msgs/TFMessage"
+   },
+   {
+    "thema": "/tf_static",
+    "typ": "tf2_msgs/TFMessage"
+   }
+  ],
+  "kunden": [],
+  "parameter": {
+   "allow_explore_mission": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "allow_localization_search": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "allow_stage3_motion_diagnostic": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "base_frame": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "base_link"
+   },
+   "command_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.25
+   },
+   "estop_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.0
+   },
+   "estop_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/safety/estop"
+   },
+   "explore_direct_command_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_explore_direct_raw"
+   },
+   "explore_direct_max_angular": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.1
+   },
+   "explore_direct_max_linear": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.08
+   },
+   "explore_map_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 5.0
+   },
+   "explore_map_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/map"
+   },
+   "explore_odom_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.8
+   },
+   "explore_scan_command_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_explore_scan_raw"
+   },
+   "explore_scan_max_angular": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.15
+   },
+   "explore_scan_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/scan_normiert"
+   },
+   "explore_sensor_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.8
+   },
+   "explore_vl53_left_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/near_field/left/points"
+   },
+   "explore_vl53_right_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/near_field/right/points"
+   },
+   "global_frame": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "map"
+   },
+   "hwt601_active_drive": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "input_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_nav_raw"
+   },
+   "localization_ready_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/localization/ready"
+   },
+   "localization_search_input_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_localization_raw"
+   },
+   "localization_search_max_angular": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.15
+   },
+   "localization_search_max_distance_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.35
+   },
+   "localization_search_max_duration_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 110.0
+   },
+   "localization_search_max_linear": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.04
+   },
+   "localization_search_odom_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.5
+   },
+   "localization_search_odom_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/odom"
+   },
+   "localization_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.0
+   },
+   "mission_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/mission_manager/status_json"
+   },
+   "motion_base_tf_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.2
+   },
+   "motion_map_tf_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.8
+   },
+   "near_field_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/near_field/status"
+   },
+   "odom_frame": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "odom"
+   },
+   "output_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_nav"
+   },
+   "publish_rate_hz": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 20.0
+   },
+   "require_hwt601_fusion": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "require_localization": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": true
+   },
+   "require_near_field": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": true
+   },
+   "room_motion_without_near_field": {
+    "read_only": true,
+    "typ": "BOOL",
+    "wert": false
+   },
+   "room_scan_frame": {
+    "read_only": true,
+    "typ": "STRING",
+    "wert": "laser_frame"
+   },
+   "room_scan_min_valid_points": {
+    "read_only": true,
+    "typ": "INTEGER",
+    "wert": 50
+   },
+   "stage3_diagnostic_active_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/stage3_motion_test/active"
+   },
+   "stage3_diagnostic_command_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/cmd_vel_stage3_diagnostic_raw"
+   },
+   "status_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.0
+   }
+  },
+  "sender": [
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/cmd_vel_nav",
+    "typ": "geometry_msgs/Twist"
+   }
+  ],
+  "timer_s": [
+   0.05
+  ]
+ },
+ "global_scan_localizer/vorgabe": {
+  "dienste": [],
+  "empfaenger": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/localization/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/map",
+    "typ": "nav_msgs/OccupancyGrid"
+   },
+   {
+    "qos": {
+     "depth": 5,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/scan_normiert",
+    "typ": "sensor_msgs/LaserScan"
+   },
+   {
+    "thema": "/tf",
+    "typ": "tf2_msgs/TFMessage"
+   },
+   {
+    "thema": "/tf_static",
+    "typ": "tf2_msgs/TFMessage"
+   }
+  ],
+  "kunden": [],
+  "parameter": {
+   "consensus_maximum_position_error_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.2
+   },
+   "consensus_maximum_yaw_error_deg": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 8.0
+   },
+   "guard_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/localization/status_json"
+   },
+   "initial_position_stddev_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.15
+   },
+   "initial_yaw_stddev_deg": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 5.0
+   },
+   "initialpose_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/initialpose"
+   },
+   "map_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/map"
+   },
+   "match_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/localization/global_scan_match_json"
+   },
+   "maximum_attempts_per_reset": {
+    "read_only": false,
+    "typ": "INTEGER",
+    "wert": 5
+   },
+   "minimum_endpoint_ratio": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.85
+   },
+   "minimum_scan_points": {
+    "read_only": false,
+    "typ": "INTEGER",
+    "wert": 400
+   },
+   "minimum_score": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.85
+   },
+   "minimum_score_ratio": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.15
+   },
+   "publish_rate_hz": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 5.0
+   },
+   "required_consistent_matches": {
+    "read_only": false,
+    "typ": "INTEGER",
+    "wert": 2
+   },
+   "retry_interval_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 2.0
+   },
+   "scan_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.75
+   },
+   "scan_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/scan_normiert"
+   }
+  },
+  "sender": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/localization/global_scan_match_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/initialpose",
+    "typ": "geometry_msgs/PoseWithCovarianceStamped"
+   }
+  ],
+  "timer_s": [
+   0.2
+  ]
+ },
+ "localization_guard/vorgabe": {
+  "dienste": [],
+  "empfaenger": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/localization/global_scan_match_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/robot_map_manager/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/semantic_map/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/amcl_pose",
+    "typ": "geometry_msgs/PoseWithCovarianceStamped"
+   },
+   {
+    "qos": {
+     "depth": 5,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "BEST_EFFORT"
+    },
+    "thema": "/scan_normiert",
+    "typ": "sensor_msgs/LaserScan"
+   },
+   {
+    "thema": "/tf",
+    "typ": "tf2_msgs/TFMessage"
+   },
+   {
+    "thema": "/tf_static",
+    "typ": "tf2_msgs/TFMessage"
+   }
+  ],
+  "kunden": [],
+  "parameter": {
+   "amcl_pose_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/amcl_pose"
+   },
+   "auto_global_localization": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": true
+   },
+   "global_scan_match_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/localization/global_scan_match_json"
+   },
+   "global_scan_match_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 2.0
+   },
+   "global_scan_maximum_seed_error_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.3
+   },
+   "global_scan_maximum_seed_yaw_deg": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 12.0
+   },
+   "global_scan_minimum_endpoint_ratio": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.85
+   },
+   "global_scan_minimum_score": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.85
+   },
+   "global_scan_minimum_score_ratio": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.15
+   },
+   "map_manager_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/robot_map_manager/status_json"
+   },
+   "maximum_position_stddev_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.2
+   },
+   "maximum_yaw_stddev_deg": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 10.0
+   },
+   "publish_rate_hz": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 5.0
+   },
+   "ready_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/localization/ready"
+   },
+   "release_position_stddev_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.3
+   },
+   "release_yaw_stddev_deg": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 15.0
+   },
+   "require_global_scan_match": {
+    "read_only": false,
+    "typ": "BOOL",
+    "wert": true
+   },
+   "scan_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.75
+   },
+   "scan_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/scan_normiert"
+   },
+   "semantic_map_status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/semantic_map/status_json"
+   },
+   "stability_maximum_translation_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.08
+   },
+   "stability_maximum_yaw_deg": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 5.0
+   },
+   "stability_minimum_samples": {
+    "read_only": false,
+    "typ": "INTEGER",
+    "wert": 10
+   },
+   "stability_release_maximum_translation_m": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 0.2
+   },
+   "stability_release_maximum_yaw_deg": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 12.0
+   },
+   "stability_window_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 3.0
+   },
+   "status_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 5.0
+   },
+   "status_topic": {
+    "read_only": false,
+    "typ": "STRING",
+    "wert": "/localization/status_json"
+   },
+   "tf_timeout_s": {
+    "read_only": false,
+    "typ": "DOUBLE",
+    "wert": 1.5
+   }
+  },
+  "sender": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/localization/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "VOLATILE",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/localization/ready",
+    "typ": "std_msgs/Bool"
+   }
+  ],
+  "timer_s": [
+   0.2
+  ]
+ }
+}

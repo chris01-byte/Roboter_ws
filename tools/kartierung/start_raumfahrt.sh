@@ -1,0 +1,472 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  start_raumfahrt.sh  -  Raumfahrt auf der Handkarte starten (Stufe K-6b)
+# ---------------------------------------------------------------------
+#  Teil des Werkzeugs „Wohnung kartografieren“ (docs/handkartierung/
+#  KONZEPT.md, Abschnitte 9 und 10.6). Startet raumfahrt.launch.py mit
+#  einer gespeicherten Fassung: Laser, Kreisel, Radsensoren, EKF,
+#  Kartenserver, Wiederfinden (AMCL mit Wächter und Vollscan), Nav2 mit
+#  dem Laser für neue Hindernisse, Kollisionsmonitor NUR mit dem Laser,
+#  Fahrtor, NOT-AUS-Wächter, mission_manager (go_to_room), Kartenspeicher,
+#  Raumspeicher und die Verbindung zur App (Modus raumfahrt).
+#  KEINE Nahbereichssensoren, KEINE Kamera, kein SLAM, kein Erkunder.
+#
+#  Vorgabe OHNE Antrieb: Nur der Leser der Radsensoren läuft (liest das
+#  RS485, schreibt nichts); Nav2 und Kollisionsmonitor rechnen, aber
+#  niemand nimmt /cmd_vel ab.
+#  --antrieb:     der Antrieb wird bestromt; ein Raumauftrag fährt Amadeus
+#                 selbst, ohne Nahbereichssensoren (der Laser sieht nur
+#                 etwa 75 cm über dem Boden), niemand geht mit. NUR mit der
+#                 festgehaltenen Freigabe des aktuellen Auftrags
+#                 (docs/handkartierung/AUFTRAG.md) und nachdem die Prüfung
+#                 ohne Antrieb bestanden ist; der NOT-AUS der App muss
+#                 wirken. Die Vorprüfung startet nur, wenn die erste
+#                 Überschrift von AUFTRAG.md genau so heißt:
+#                   # Aktueller Auftrag der Handkartierung: K-6… – TITEL
+#                     (mit Antrieb, freigegeben am TT.MM.JJJJ)
+#                 (eine Zeile; genau eine Stufe K-6… am Anfang, die
+#                 datierte Freigabe genau einmal und ganz am Ende). Das
+#                 Datum gilt höchstens 14 Tage und darf nicht in der Zukunft
+#                 liegen, gemessen am lokalen Datum dieses Rechners, ohne
+#                 Toleranz für eine falsch gehende Uhr (dann die Uhr
+#                 richten). Nie „ohne Antrieb“, „motorlos“, „nur lesen“ oder
+#                 eine starke Sperre (etwa „nicht freigegeben“, „widerrufen“);
+#                 die ganze Regel steht in tools/kartierung/README.md
+#                 („Raumfahrt auf der Handkarte“). Außerdem läuft der
+#                 Start nicht im Vordergrund eines Terminals (Strg+C träfe
+#                 alle Knoten zugleich), und ein Abbruch des Terminals
+#                 (SIGHUP) kann den Antrieb nicht ohne Stoppbefehl beenden.
+#  --steht-still: Pflicht. Der Kreisel misst nach dem Start seinen
+#                 Nullpunkt (etwa 25-30 s); Amadeus darf so lange nicht
+#                 bewegt werden, erst wenn
+#                 `raumfahrt_pruefen.py --zustand` BEREIT meldet.
+#  --fassung AUSWAHL: Pflicht. Fassung aus dem Kartenspeicher (NAME/VERSION,
+#                 Pfad oder Anfang des Fingerabdrucks, wie bei
+#                 start_karte_ansehen.sh); der Auftrag nennt sie. Keine
+#                 stille Wahl der neuesten Fassung.
+#  --log DATEI:   Ausgabe von ros2 launch in diese Datei (sonst hierher).
+#  --wiederfinden STUFE: Schalter des Pakets Wiederfinden (KONZEPT 10.15),
+#                 als wiederfinden:=STUFE an raumfahrt.launch.py; ohne die
+#                 Option wird das Argument nicht übergeben (Vorgabe der
+#                 Startdatei: aus, wie vor dem Paket). In diesem Stand
+#                 startbar: aus, beobachten (laufende Lageprüfung nur als
+#                 Status, niemand handelt danach), pruefen (die
+#                 Lageprüfung ist Freigabebedingung des Wächters; nach einem
+#                 Standortverlust hält das Fahrtor bis zum Neustart) und
+#                 suchen (dazu sucht der Wächter nach einem Verlust im Stand
+#                 von selbst neu, ohne Neustart) – pruefen
+#                 NUR OHNE --antrieb: Entscheidung des Integrators 3.8
+#                 (KONZEPT 10.16), pruefen geht nur zusammen mit suchen mit
+#                 Antrieb an den Roboter; mit --antrieb also --wiederfinden
+#                 suchen, das pruefen einschließt
+#                 (WIEDERFINDEN_NUR_OHNE_ANTRIEB). umsehen ist noch nicht
+#                 gebaut. Beides: Abbruch mit Rückgabe 3, nichts gestartet.
+#                 Die Stufen stehen in raumfahrt_kern.launch.py
+#                 (WIEDERFINDEN_STUFEN, WIEDERFINDEN_GEBAUT); Kern und
+#                 raumfahrt.launch.py prüfen sie noch einmal.
+#                 Dieselbe Stufe geht an die Vorprüfung
+#                 (raumfahrt_pruefen.py --vor-start --wiederfinden STUFE),
+#                 und die Zeile zum Zustand nennt sie für --zustand.
+#  --bewegung-scharf: Zusatz des Pakets Wiederfinden (Kern:
+#                 WIEDERFINDEN_ZUSAETZE, gebaut: WIEDERFINDEN_ZUSAETZE_GEBAUT),
+#                 als wiederfinden_bewegung_scharf:=true an raumfahrt.launch.py;
+#                 ohne die Option wird das Argument nicht übergeben (Vorgabe
+#                 false). Nur mit --wiederfinden pruefen oder suchen (sonst
+#                 Abbruch mit Rückgabe 3, nichts gestartet); die Regel
+#                 „pruefen nur ohne --antrieb“ gilt weiter. Wirkung: Bewegung
+#                 ohne Fahrbefehl entzieht die Standortfreigabe des Wächters
+#                 (mit suchen sucht er nach Stillstand neu, mit pruefen bleibt
+#                 das Fahrtor bis zum Neustart zu). Gerades Schieben ohne
+#                 Drehung bemerkt er nicht (die Odometrie zeigt beim Anheben
+#                 und Schieben über die Stützräder 0 m Weg). Die Option geht
+#                 auch an die Vorprüfung und in die Zeile zum Zustand.
+#  --heck-bestaetigt: Zusatz des Pakets Wiederfinden, noch nicht gebaut:
+#                 Abbruch mit Rückgabe 3, nichts gestartet.
+#  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
+#  nie weiter.
+#
+#  Anfahrzeit des Antriebs: Das Skript gibt immer hwt601_accel_ms:=100
+#  weiter (raumfahrt.launch.py hat als Vorgabe noch 2000; ohne Antrieb
+#  bleibt der Wert ungenutzt, die Basis prüft ihn trotzdem auf 100..2000).
+#  Warum (docs/PROJECT_MEMORY.md, Nachträge 15.11.2026 zu AT-1b und AT-2):
+#  Der ESS23-RS verteilt jede Sollwertänderung auf seine Anfahrzeit. Mit
+#  2000 ms folgt er den 20-Hz-Rampen von Nav2 nur zu 11–22 %, mit 100 ms zu
+#  96–103 %. K-6c (10.12.2026) lief ohne dieses Argument mit 2000 ms und
+#  kroch (1,79 m in 169 s, Drehungen etwa viermal langsamer als befohlen).
+#  Entscheidung des Projektinhabers vom 15.11.2026: eine Rampe statt zwei –
+#  Nav2 (Glätter) fährt sanft an und bremst, der Antrieb folgt dem Befehl
+#  möglichst direkt; 100 ms ist der Standard für autonome Fahrten. Seit
+#  K-6j (11.12.2026) bremst der Antrieb in der Raumfahrt ebenfalls mit
+#  100 ms (raumfahrt_basis.launch.py, BREMSEN_MS; die anderen Starts
+#  behalten 400 ms aus base_hardware_params.yaml). Mit Antrieb verlangt
+#  `raumfahrt_pruefen.py --zustand` die Zeile „Anfahrverhalten bestaetigt:
+#  Beschleunigen 100 ms, Bremsen 100 ms, …“ von base_hardware in der
+#  Ausgabe des Starts.
+#
+#  Vorher die ROS-Umgebung laden, auf dem Jetson die des K-6b-Stands:
+#      source ~/roboter_worktrees/k6b.env
+#  (Mit einem älteren Stand wie kif8 bricht der Kern ab: Fahrtor und
+#  mission_manager müssen den Stand von K-6b haben.)
+#
+#  Aufruf (im Hintergrund, ohne Terminal; so überlebt der Start einen
+#  Abbruch der SSH-Verbindung, und ros2 launch reicht das SIGINT selbst an
+#  die Knoten weiter):
+#      nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh \
+#          --steht-still --fassung wohnung/VERSION --log "$D/raumfahrt.log" \
+#          > "$D/start.txt" 2>&1 < /dev/null &
+#      echo $! > "$D/raumfahrt.pid"
+#      python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb   # BEREIT?
+#  (--antrieb nur mit Freigabe, dann --zustand --antrieb. Mit --antrieb lehnt
+#  die Vorprüfung einen Start im Vordergrund eines Terminals ab.)
+#  env --default-signal=INT ist Pflicht: Ein „nohup … &“ aus einem Skript
+#  oder Werkzeugaufruf (Shell ohne Jobsteuerung) vererbt SIGINT als
+#  ignoriert. Dann setzte bash die Falle unten nicht, ros2 launch übergänge
+#  SIGINT, und das eine SIGINT zum Beenden wirkte nicht. Ein solcher Start
+#  bricht ganz oben ab (Rückgabe 2), die Vorprüfung prüft es noch einmal.
+#
+#  Das Skript ersetzt sich am Ende durch `ros2 launch` (exec): Seine PID
+#  ist die des Starts. Beenden mit GENAU EINEM SIGINT an diese PID, nie an
+#  die Prozessgruppe (tools/kartierung/README.md). Danach mit
+#      python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft
+#  prüfen, dass nichts übrig ist.
+#
+#  Rückgabe vor dem Start: 1 Karte ungeeignet (die Kartenprüfung meldet
+#  „ABBRUCH: …“), 2 nicht frei (anderer Start, Netz, Gerät, Paket, Auftrag,
+#  Terminal, ignoriertes SIGINT; die Vorprüfung meldet das in ihrer letzten
+#  Zeile „VOR DEM START: NICHT FREI – …“, die Kartenprüfung mit „ABBRUCH: Es
+#  läuft schon ein anderer Start …“), 3 Aufruf, Fassung oder Umgebung
+#  falsch oder Kartenprüfung bzw. Vorprüfung selbst gescheitert („ABBRUCH:
+#  Kartenprüfung fehlgeschlagen“ bzw. „ABBRUCH: Vorprüfung fehlgeschlagen“,
+#  auch bei Rückgabe 1 oder 2 ohne die Zeile des Werkzeugs, etwa wenn
+#  python3 das Werkzeug nicht findet oder es mit einem Fehler abbricht),
+#  130 SIGINT vor dem Start.
+# =====================================================================
+set -euo pipefail
+# Vor allem anderen: Ignoriert dieser Start SIGINT (SigIgn Bit 1, geerbt),
+# kann bash die Falle unten nicht setzen, und das eine SIGINT zum Beenden
+# wirkte auch auf ros2 launch nicht. Dann nicht starten.
+SIGIGN="$(sed -n 's/^SigIgn:[[:space:]]*//p' "/proc/$$/status" 2>/dev/null || true)"
+if ! [[ "$SIGIGN" =~ ^[0-9a-fA-F]+$ ]]; then
+    echo "ABBRUCH: Signale dieses Starts nicht prüfbar (/proc/$$/status); nichts gestartet." >&2
+    exit 2
+fi
+if (( 16#${SIGIGN: -1} & 2 )); then
+    echo "ABBRUCH: Dieser Start ignoriert SIGINT (geerbt, etwa von „nohup … &“ aus einem" >&2
+    echo "Skript). Dann wirkte das eine SIGINT zum Beenden nicht, ros2 launch liefe weiter." >&2
+    echo "So starten: nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh … < /dev/null &" >&2
+    echo "Nichts gestartet (nicht frei)." >&2
+    exit 2
+fi
+# Ein SIGINT vor dem exec (Prüfungen laufen noch) bricht ab: bash führt die
+# Falle nach dem laufenden Prüfschritt aus und startet dann NICHT mehr. Das
+# exec setzt die Falle zurück; danach gilt das SIGINT ros2 launch.
+trap 'echo "ABBRUCH: SIGINT vor dem Start – nichts gestartet." >&2; exit 130' INT
+
+HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HIER/../.." && pwd)"
+PRUEFEN="$HIER/raumfahrt_pruefen.py"
+KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
+START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
+
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf]   (-h: Hilfe)"
+
+hilfe() {
+    cat <<'TEXT'
+start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
+
+  --steht-still       Pflicht: Amadeus steht still und wird während des
+                      Starts nicht bewegt (der Kreisel misst seinen Nullpunkt).
+  --antrieb           Antrieb bestromen; Raumaufträge fahren Amadeus selbst.
+                      NUR mit der festgehaltenen Freigabe des aktuellen
+                      Auftrags in docs/handkartierung/AUFTRAG.md. Vorgabe:
+                      ohne Antrieb (nur der Leser der Radsensoren läuft).
+  --fassung AUSWAHL   Pflicht: Fassung aus dem Kartenspeicher (NAME/VERSION,
+                      Pfad oder Anfang des Fingerabdrucks); der Auftrag nennt
+                      sie. Alle zeigt: start_karte_ansehen.sh --liste
+  --log DATEI         Ausgabe von ros2 launch in diese Datei.
+  --wiederfinden STUFE
+                      Paket Wiederfinden: aus (wie ohne die Option),
+                      beobachten (laufende Lageprüfung nur als Status,
+                      niemand handelt danach), pruefen (Lageprüfung ist
+                      Freigabebedingung des Wächters; nur ohne --antrieb)
+                      oder suchen (dazu neue Suche im Stand nach einem
+                      Verlust; mit --antrieb statt pruefen). umsehen: noch
+                      nicht gebaut, nichts gestartet.
+  --bewegung-scharf   Zusatz des Pakets Wiederfinden, nur mit --wiederfinden
+                      pruefen oder suchen: Bewegung ohne Fahrbefehl entzieht
+                      die Standortfreigabe des Wächters (gerades Schieben
+                      ohne Drehung bemerkt er nicht).
+  --heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch nicht gebaut,
+                      nichts gestartet.
+  -h, --hilfe         Diese Hilfe.
+
+Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
+raumfahrt_pruefen.py --vor-start (anderer Start, Netz, Geräte, Pakete; mit
+--antrieb auch Auftrag und Terminal: nur im Hintergrund, nohup … < /dev/null &).
+Danach ersetzt sich das Skript durch ros2 launch (Zeile „PID … (ros2
+launch).“). Beenden mit genau einem SIGINT an diese PID. Zustand:
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb
+(mit Antrieb: --zustand --antrieb).
+
+Immer mit env --default-signal=INT starten: Ein Start, der SIGINT ignoriert
+(geerbt von „nohup … &“ aus einem Skript), bricht ab.
+
+Rückgabe vor dem Start: 1 Karte ungeeignet, 2 nicht frei (auch: SIGINT
+ignoriert), 3 Aufruf, Umgebung, Kartenprüfung oder Vorprüfung gescheitert,
+130 SIGINT vor dem Start.
+TEXT
+}
+
+STEHT_STILL=false
+ANTRIEB=false
+AUSWAHL=""
+LOG=""
+WIEDERFINDEN=""
+BEWEGUNG_SCHARF=false
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--hilfe|--help)
+            hilfe
+            exit 0 ;;
+        --steht-still)
+            STEHT_STILL=true ;;
+        --antrieb)
+            ANTRIEB=true ;;
+        --fassung)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ] || [ -n "$AUSWAHL" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            AUSWAHL=$2
+            shift ;;
+        --log)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ] || [ -n "$LOG" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            LOG=$2
+            shift ;;
+        --wiederfinden)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ] || [ -n "$WIEDERFINDEN" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            WIEDERFINDEN=$2
+            shift ;;
+        --bewegung-scharf)
+            # Zusatz des Pakets Wiederfinden (raumfahrt_kern.launch.py,
+            # WIEDERFINDEN_ZUSAETZE_GEBAUT); zweimal ist ein Aufruffehler
+            if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            BEWEGUNG_SCHARF=true ;;
+        --heck-bestaetigt)
+            # Zusatz des Pakets Wiederfinden (raumfahrt_kern.launch.py,
+            # WIEDERFINDEN_ZUSAETZE): noch nicht gebaut
+            echo "ABBRUCH: $1 ist noch nicht gebaut (Zusatz des Pakets Wiederfinden); nichts" >&2
+            echo "gestartet." >&2
+            exit 3 ;;
+        *)
+            echo "ABBRUCH: unbekanntes Argument „$1“; nichts gestartet." >&2
+            echo "$AUFRUF" >&2
+            exit 3 ;;
+    esac
+    shift
+done
+
+if [ "$STEHT_STILL" != "true" ]; then
+    echo "ABBRUCH: Der Kreisel misst beim Start seinen Nullpunkt. Erst prüfen, dass" >&2
+    echo "Amadeus stillsteht und während des Starts nicht bewegt wird, dann" >&2
+    echo "--steht-still angeben." >&2
+    exit 3
+fi
+if [ -z "$AUSWAHL" ]; then
+    echo "ABBRUCH: --fassung AUSWAHL fehlt (NAME/VERSION, wie im Auftrag genannt); keine" >&2
+    echo "stille Wahl der neuesten Fassung. Alle zeigt: start_karte_ansehen.sh --liste" >&2
+    echo "$AUFRUF" >&2
+    exit 3
+fi
+# Paket Wiederfinden: Stufen wie raumfahrt_kern.launch.py (WIEDERFINDEN_STUFEN,
+# WIEDERFINDEN_GEBAUT); startbar nur die gebauten, pruefen nur ohne Antrieb
+# (WIEDERFINDEN_NUR_OHNE_ANTRIEB, Entscheidung des Integrators 3.8; mit
+# Antrieb gilt dafür suchen, das pruefen einschließt).
+case "$WIEDERFINDEN" in
+    ""|aus|beobachten|suchen) ;;
+    pruefen)
+        if [ "$ANTRIEB" = "true" ]; then
+            echo "ABBRUCH: --wiederfinden pruefen nur ohne --antrieb: pruefen geht nur zusammen" >&2
+            echo "mit suchen mit Antrieb an den Roboter (Entscheidung des Integrators 3.8); mit" >&2
+            echo "--antrieb also --wiederfinden suchen (schließt pruefen ein); nichts gestartet." >&2
+            exit 3
+        fi ;;
+    umsehen)
+        echo "ABBRUCH: --wiederfinden $WIEDERFINDEN ist noch nicht gebaut (startbar: aus," >&2
+        echo "beobachten, pruefen ohne Antrieb, suchen); nichts gestartet." >&2
+        exit 3 ;;
+    *)
+        echo "ABBRUCH: --wiederfinden „$WIEDERFINDEN“ gibt es nicht (Stufen: aus, beobachten," >&2
+        echo "pruefen, suchen, umsehen); nichts gestartet." >&2
+        exit 3 ;;
+esac
+WIEDERFINDEN_ARG=()
+if [ -n "$WIEDERFINDEN" ]; then
+    WIEDERFINDEN_ARG=("wiederfinden:=$WIEDERFINDEN")
+fi
+# Zusatz bewegung_scharf: nur mit pruefen oder suchen (Kern:
+# WIEDERFINDEN_ZUSAETZE_GEBAUT); ohne die Option kein Argument (Vorgabe false).
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    case "$WIEDERFINDEN" in
+        pruefen|suchen) ;;
+        *)
+            echo "ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen oder suchen (Zusatz" >&2
+            echo "des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die Standortfreigabe" >&2
+            echo "der laufenden Lageprüfung); nichts gestartet." >&2
+            exit 3 ;;
+    esac
+    WIEDERFINDEN_ARG+=("wiederfinden_bewegung_scharf:=true")
+fi
+if ! command -v ros2 >/dev/null 2>&1; then
+    echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
+    exit 3
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "ABBRUCH: python3 nicht gefunden." >&2
+    exit 3
+fi
+if [ ! -f "$START" ]; then
+    echo "ABBRUCH: Startdatei fehlt: $START" >&2
+    exit 3
+fi
+if [ -n "$LOG" ]; then
+    if [ -d "$LOG" ] || [ ! -d "$(dirname -- "$LOG")" ]; then
+        echo "ABBRUCH: Protokolldatei $LOG: Ordner fehlt, oder der Name ist ein Ordner." >&2
+        exit 3
+    fi
+fi
+
+if [ "$ANTRIEB" = "true" ]; then
+    echo "WARNUNG: --antrieb bestromt den Antrieb. Ein Raumauftrag fährt Amadeus dann selbst,"
+    echo "ohne Nahbereichssensoren (der Laser sieht nur etwa 75 cm über dem Boden), und"
+    echo "niemand geht mit. Eine Fahrt braucht die festgehaltene Freigabe des aktuellen"
+    echo "Auftrags in docs/handkartierung/AUFTRAG.md (Bereich und Bedingungen). Ohne sie:"
+    echo "nicht starten. Vorher muss die Prüfung ohne Antrieb bestanden sein."
+fi
+
+# Fassung: ausdrücklich gewählt (der Auftrag nennt sie); geprüft wie bei
+# „Karte ansehen“ (aus dem Kartenspeicher, gleicher Fingerabdruck nach dem
+# Laden, kein anderer Start). Die Rückgabe gilt nur zusammen mit der
+# Ausgabe des Werkzeugs (karte_ansehen_pruefen.py, main): 0 nur mit der
+# letzten Zeile „KARTE <pfad>“; sonst beginnt seine Ausgabe mit
+# „ABBRUCH: “ (1 Karte ungeeignet, 3 Auswahl falsch), bei 2 (ein anderer
+# Start läuft) genau mit „ABBRUCH: Es läuft schon ein anderer Start; nichts
+# gestartet:“. python3 selbst endet ohne diese Zeile auch mit 2 („can't open
+# file“) oder 1 (ein unbehandelter Fehler, etwa ein fehlendes Modul): Dann
+# „ABBRUCH: Kartenprüfung fehlgeschlagen“, nichts gestartet, Rückgabe 3.
+set +e
+AUSGABE="$(python3 "$KARTE_PRUEFEN" "$AUSWAHL")"
+RC=$?
+set -e
+if [ -n "$AUSGABE" ]; then
+    printf '%s\n' "$AUSGABE"
+fi
+ERSTE="${AUSGABE%%$'\n'*}"
+LETZTE="${AUSGABE##*$'\n'}"
+KARTE_GESCHEITERT="ABBRUCH: Kartenprüfung fehlgeschlagen (Rückgabe $RC); nichts gestartet."
+case "$RC" in
+    0)
+        if [ "${LETZTE#KARTE }" = "$LETZTE" ]; then
+            echo "$KARTE_GESCHEITERT" >&2
+            exit 3
+        fi ;;
+    1|3)
+        if [ "${ERSTE#ABBRUCH: }" = "$ERSTE" ]; then
+            echo "$KARTE_GESCHEITERT" >&2
+            exit 3
+        fi
+        exit "$RC" ;;
+    2)
+        if [ "$ERSTE" != "ABBRUCH: Es läuft schon ein anderer Start; nichts gestartet:" ]; then
+            echo "$KARTE_GESCHEITERT" >&2
+            exit 3
+        fi
+        exit 2 ;;
+    *)
+        echo "$KARTE_GESCHEITERT" >&2
+        exit 3 ;;
+esac
+KARTE="${LETZTE#KARTE }"
+if [ -z "$KARTE" ] || [ ! -f "$KARTE" ]; then
+    echo "ABBRUCH: keine Kartendatei ermittelt." >&2
+    exit 1
+fi
+
+# Unmittelbar vor dem Start: kein anderer Start, im ganzen Netz Ruhe,
+# Geräte und Pakete da, SIGINT nicht ignoriert; mit Antrieb auch Auftrag
+# und Terminal. Rückgabe 2 heißt nur dann „nicht frei“ (2), wenn die
+# letzte Zeile der Vorprüfung mit „VOR DEM START: NICHT FREI“ beginnt;
+# python3 („can't open file“) und argparse enden auch mit 2. Ebenso gilt 0
+# nur mit der letzten Zeile „VOR DEM START: frei“. Alles andere startet
+# nichts und endet mit 3.
+VOR_START=(--vor-start --start-pid "$$")
+if [ "$ANTRIEB" = "true" ]; then
+    VOR_START+=(--antrieb)
+fi
+# Paket Wiederfinden: dieselbe Stufe an die Vorprüfung (nur mit der Option)
+if [ -n "$WIEDERFINDEN" ]; then
+    VOR_START+=(--wiederfinden "$WIEDERFINDEN")
+fi
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    VOR_START+=(--bewegung-scharf)
+fi
+set +e
+VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
+RC=$?
+set -e
+if [ -n "$VOR_START_AUSGABE" ]; then
+    printf '%s\n' "$VOR_START_AUSGABE"
+fi
+LETZTE="$(printf '%s\n' "$VOR_START_AUSGABE" | tail -n 1)"
+if [ "$RC" -eq 2 ] && [ "${LETZTE#VOR DEM START: NICHT FREI}" != "$LETZTE" ]; then
+    exit 2
+fi
+if [ "$RC" -ne 0 ] || [ "$LETZTE" != "VOR DEM START: frei" ]; then
+    echo "ABBRUCH: Vorprüfung fehlgeschlagen (Rückgabe $RC); nichts gestartet." >&2
+    exit 3
+fi
+
+if [ "$ANTRIEB" = "true" ]; then
+    echo "Start Raumfahrt MIT Antrieb (Raumaufträge fahren Amadeus; ohne Nahbereichssensoren,"
+    echo "Kollisionsmonitor nur mit dem Laser, NOT-AUS über die App); Karte: $KARTE"
+    ZUSTAND="--zustand --antrieb"
+else
+    echo "Start Raumfahrt OHNE Antrieb (niemand nimmt /cmd_vel ab); Karte: $KARTE"
+    ZUSTAND="--zustand --ohne-antrieb"
+fi
+if [ -n "$LOG" ]; then
+    echo "Protokoll: $LOG"
+fi
+if [ -n "$WIEDERFINDEN" ]; then
+    echo "Wiederfinden: Stufe $WIEDERFINDEN (wiederfinden:=$WIEDERFINDEN)"
+    ZUSTAND="$ZUSTAND --wiederfinden $WIEDERFINDEN"
+fi
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    echo "Wiederfinden: Zusatz bewegung_scharf (wiederfinden_bewegung_scharf:=true) – Bewegung"
+    echo "ohne Fahrbefehl entzieht die Standortfreigabe; gerades Schieben ohne Drehung bemerkt"
+    echo "der Wächter nicht."
+    ZUSTAND="$ZUSTAND --bewegung-scharf"
+fi
+echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
+echo "BEREIT meldet."
+# Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
+echo "PID $$ (ros2 launch)."
+# Anfahrzeit 100 ms immer (Kopf: „Anfahrzeit des Antriebs“, AT-1b/AT-2).
+# wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket),
+# wiederfinden_bewegung_scharf:=true nur mit --bewegung-scharf.
+if [ -n "$LOG" ]; then
+    exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
+        stillstand_bestaetigt:=true hwt601_accel_ms:=100 \
+        ${WIEDERFINDEN_ARG[@]+"${WIEDERFINDEN_ARG[@]}"} > "$LOG" 2>&1
+fi
+exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true \
+    hwt601_accel_ms:=100 ${WIEDERFINDEN_ARG[@]+"${WIEDERFINDEN_ARG[@]}"}

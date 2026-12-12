@@ -1,0 +1,710 @@
+#!/usr/bin/env python3
+# =====================================================================
+#  raumfahrt_kern.launch.py  -  Karte, Wiederfinden, Nav2 und Schutzkette
+#                               fuer die Raumfahrt (go_to_room)
+# ---------------------------------------------------------------------
+#  Teil des Werkzeugs „Wohnung kartografieren“, Stufe K-6b
+#  (docs/handkartierung/KONZEPT.md, Abschnitte 6, 9 und 10.6; MASTERPLAN
+#  Abschnitt 11, Nachtrag 07.12.2026). Wird von raumfahrt.launch.py
+#  eingebunden; allein nur fuer Tests und die Simulation. Laser, Kreisel,
+#  Radsensoren, EKF und Antrieb kommen aus raumfahrt_basis.launch.py.
+#
+#  Startet, gestaffelt wie nav_localized.launch.py (auf dem Jetson liefen
+#  Lifecycle-Dienste sonst in Fast-DDS-Zeitueberschreitungen):
+#     0 s  karte_ansehen.launch.py (unveraendert): Kartenserver mit der
+#          geprueften Fassung, Kartenspeicher, Raumspeicher, App-Verbindung
+#          fest im app_modus raumfahrt (NOT-AUS, Raumauftrag, Status);
+#     4 s  AMCL (nav2_params_real.yaml) und lifecycle_manager_amcl;
+#     7 s  localization_guard (Vollscan-Abgleich Pflicht) und
+#          global_scan_localizer - Wiederfinden wie in K-6a gemessen;
+#    10 s  Nav2: planner_server, controller_server, behavior_server,
+#          bt_navigator, velocity_smoother, lifecycle_manager_navigation;
+#          Einstellung nav2_params_real.yaml und danach nav2_raumfahrt.yaml
+#          (neue Hindernisse sieht nur der Laser, lidar_layer);
+#    12 s  collision_monitor nur mit kollisionsmonitor_raumfahrt.yaml
+#          (einzige Quelle der Laser), lifecycle_manager_collision,
+#          cmd_vel_mission_gate (Fahrtor), safety_monitor (NOT-AUS) und
+#          mission_manager (go_to_room echt, NOT-AUS beendet die Fahrt).
+#
+#  Fahrbefehle: controller_server -> cmd_vel_nav_raw -> Fahrtor ->
+#  cmd_vel_nav -> velocity_smoother -> cmd_vel_smoothed ->
+#  collision_monitor -> /cmd_vel -> base_hardware (nur mit antrieb:=true in
+#  der Basis). Der behavior_server sendet auf cmd_vel_recovery_blocked
+#  (niemand hoert zu). Der Baum der Raumfahrt
+#  (navigate_to_pose_raumfahrt.xml aus mission_manager, seit 10.12.2026)
+#  plant jede Sekunde neu, wenn der Weg nicht mehr frei ist, und wartet
+#  sonst im Stand (Wait, kein Fahrbefehl), hoechstens fuenf Versuche; keine
+#  Dreh-, Rueckwaerts- oder Costmap-Recovery (Umfahren Schritt a, KONZEPT
+#  10.11). Rueckfall: wieder navigate_to_pose_no_recovery.xml (Stand K-6d).
+#
+#  Das Fahrtor laesst Raumfahrten ohne Nahbereichssensoren nur mit beiden
+#  Schluesseln durch (require_near_field false, room_motion_without_near_field
+#  true), nur mit bestaetigtem Standort (require_localization true) und nur
+#  bei frischem Laser. Erkundung, Lokalisierungssuche und Stage-3-Diagnose
+#  bleiben gesperrt.
+#
+#  Stand der Knoten: rclpy uebergeht unbekannte Parameter still. Ein vor
+#  K-6b gebauter mission_manager liefe ohne cancel_go_to_room_on_estop (der
+#  NOT-AUS beendete die Raumfahrt nicht), ein altes Fahrtor ohne
+#  room_motion_without_near_field und room_scan_min_valid_points. Auch die
+#  spaeteren Sicherheitskorrekturen zaehlen, nicht nur der erste Parameter:
+#  mission_manager mit ESTOP_CANCEL_FAILED_REASON und estop_cancel_retry
+#  (3216291: Auftragstyp getrimmt, ein misslungener Abbruch heisst nicht
+#  „beendet“, ein erneuter NOT-AUS fordert ihn erneut an) und
+#  ESTOP_STOPPING_REASON (8032442: „wird beendet“, bis Nav2 bestaetigt),
+#  Fahrtor mit room_scan_plausible (5a150bf: Laserscan inhaltlich
+#  geprueft). Deshalb sucht die Pruefung vor dem Start die Module, die ein
+#  hier gestarteter Knoten tatsaechlich importiert
+#  (importlib.util.find_spec in derselben Umgebung), liest deren Quelltext
+#  und bricht ab, wenn einer dieser Namen fehlt:
+#  „… ist zu alt (vor K-6b gebaut): zuerst neu bauen“.
+#
+#  Nach einem HOLD des Kreisels (HWT601-Waechter im Fahrtor, z. B. Quelle
+#  kurz ausgefallen) bleiben Raumfahrten GESPERRT, bis der ganze Start neu
+#  laeuft: Das Fahrtor gibt nach einem HOLD nur ueber /explore/status_json
+#  wieder frei (HOLD/RESUME des Erkunders), und das sendet hier niemand -
+#  kein Erkunder, und die App darf es nicht senden. Neustart: genau ein
+#  SIGINT an den Start, Amadeus steht still, dann erneut
+#  tools/kartierung/start_raumfahrt.sh --steht-still.
+#
+#  Wiederfinden braucht die Bindung von Kartenspeicher und Raumspeicher an
+#  die veroeffentlichte Fassung (localization_guard: derselbe Fingerabdruck
+#  in /robot_map_manager/status_json und /semantic_map/status_json, Raum-
+#  speicher editierbar). Der Raumspeicher bindet erst, nachdem jemand dem
+#  Kartenspeicher „list“ geschickt hat: Die App tut das beim Oeffnen,
+#  tools/kartierung/raumfahrt_pruefen.py --zustand schickt es einmal, wenn
+#  die Bindung fehlt. Bis dahin bleibt /localization/ready false und das
+#  Fahrtor zu.
+#
+#  Die lokale Kostenkarte (nav2_raumfahrt.yaml) loescht nichts unter der
+#  eigenen Kontur (footprint_clearing_enabled False, aus dem Erkundungsprofil
+#  nav2_params_self_healing.yaml). Voraussetzung dort wie hier: Kein Sensor
+#  sieht Amadeus selbst; ein Eigenecho bliebe als Hindernis stehen, und
+#  Amadeus kaeme nicht los. Dafuer zaehlt raumfahrt_pruefen.py --zustand
+#  die Laserpunkte innerhalb der gepolsterten Kontur (footprint plus
+#  footprint_padding).
+#
+#  BEWUSST NICHT DABEI: slam_toolbox, Nahbereichssensoren (VL53), Kamera
+#  (OAK), Erkunder, bt_orchestrator, Fernbedienung, Antrieb.
+#
+#  Entscheidung des Projektinhabers vom 07.12.2026: Raumfahrten ohne
+#  Nahbereichssensoren, ganze Wohnung, niemand geht mit. GRENZE: Der Laser
+#  misst nur in einer Ebene etwa 75 cm ueber dem Boden. Was niedriger ist,
+#  sieht Amadeus weder in der Karte noch live; davor haelt nichts an.
+#  Jede Fahrt braucht die eigene, festgehaltene Freigabe aus dem Auftrag
+#  (docs/handkartierung/AUFTRAG.md).
+#
+#  antrieb: nur fuer das Fahrtor (hwt601_active_drive); den Antrieb selbst
+#  startet die Basis.
+#
+#  zusatz_parameter: NUR fuer die Simulation (z. B. Jazzy-Namen der Nav2-
+#  Plugins), die diesen Kern allein mit gespielten Geraeten startet. Eine
+#  Parameterdatei, die an JEDEN hier gestarteten Knoten zuletzt angehaengt
+#  wird (AMCL, Waechter, Vollscan, Nav2, Kollisionsmonitor, Fahrtor,
+#  safety_monitor, mission_manager und deren Lifecycle-Manager). Nicht an
+#  Kartenserver und App-Dienste. raumfahrt.launch.py lehnt ihn ab, und
+#  tools/kartierung/start_raumfahrt.sh gibt ihn nie an.
+#
+#  wiederfinden: Schalter des Pakets Wiederfinden (KONZEPT 2.22, 2.23,
+#  10.15), Stufen aus, beobachten, pruefen, suchen, umsehen; jede schliesst
+#  die vorige ein. Vorgabe aus: Knotensatz, Parameter, Themen und Verhalten
+#  wie vor dem Paket (der Lokalisierer steht woertlich im alten Zweig). In
+#  diesem Stand startbar sind aus, beobachten, pruefen und suchen; umsehen
+#  ist noch nicht gebaut und bricht vor dem Start ab. Von den Zusaetzen
+#  (WIEDERFINDEN_ZUSAETZE) ist wiederfinden_bewegung_scharf gebaut
+#  (WIEDERFINDEN_ZUSAETZE_GEBAUT, unten); wiederfinden_heck_bestaetigt ist
+#  noch nicht gebaut: Jede Angabe davon (auch false) bricht vor dem Start ab;
+#  ros2 launch naehme sie sonst still an.
+#  wiederfinden_bewegung_scharf (true/false, Vorgabe false): nur mit
+#  wiederfinden pruefen oder suchen (sonst Abbruch vor dem Start). Mit true
+#  bekommt nur der localization_guard unbidden_motion_loss true (echter
+#  Wahrheitswert): Bewegung ohne Fahrbefehl (Kreisel und Radsensoren,
+#  waehrend das Fahrtor null ausgibt) entzieht die Freigabe sofort, Phase
+#  lost; mit suchen sucht der Waechter nach Stillstand neu, mit pruefen
+#  bleibt das Fahrtor bis zum Neustart zu. Gerades Schieben ohne Drehung
+#  bemerkt der Zusatz nicht (die Odometrie zeigt beim Anheben und Schieben
+#  ueber die Stuetzraeder 0 m Weg, K-6k); das bleibt Aufgabe der
+#  Lagepruefung. Der Zusatz entzieht nur nach einer Freigabe aus dem
+#  letzten Suchauftrag. Vor der ersten Freigabe nach dem Start (Erststart)
+#  wertet weder er noch der Ablauf der Stufe suchen eine Bewegung von Hand;
+#  dort bleibt nur die Lagepruefung: bei laufendem Start nicht versetzen.
+#  Mit false (Vorgabe) oder ohne das Argument: dieselben
+#  Knoten und Parameter wie ohne den Zusatz. Der Start prueft dann auch den
+#  Stand von Waechter, Lokalisierungsvertrag und Missionsregeln
+#  (STAND_ZUSAETZE).
+#  beobachten: global_scan_localizer mit continuous_pose_check true, also
+#  nach dem eigenen Vollscan-Treffer alle 0,5 s ein Urteil der laufenden
+#  Lagepruefung auf /localization/pose_check_json. Niemand handelt danach:
+#  Waechter, Fahrtor und mission_manager bleiben wie mit aus. So wird die
+#  Regel am Jetson erst gemessen, bevor sie die Freigabe beruehrt (AGENTS.md
+#  Abschnitt 3: erst messen). Ab beobachten prueft der Start auch den Stand
+#  der Knoten (STAND_WIEDERFINDEN): Ein alter Lokalisierer uebergaebe den
+#  Schalter still und rechnete nichts.
+#  pruefen: dazu localization_guard mit continuous_pose_check und
+#  unbidden_motion_watch true und mission_manager mit
+#  report_localization_state true (WIEDERFINDEN_SCHALTER). Der Waechter
+#  gibt nur frei, solange die laufende Lagepruefung die Lage frisch
+#  bestaetigt; nach zwei widerlegten Proben haelt das Fahrtor bis zum
+#  Neustart (ohne Stufe suchen gibt es keine neue Suche). Bewegung ohne
+#  Befehl ist nur ein Schatten im Status (entzieht nie die Freigabe). Der
+#  mission_manager meldet den Standort im Klartext und nimmt eine neue
+#  Raumfahrt nur bei streng bestaetigter Lage an. Fahrtor, Kollisionsmonitor,
+#  Knotensatz, Zeitstaffel und Umbenennungen bleiben wie mit aus. Ab pruefen
+#  prueft der Start auch den Stand von Waechter und mission_manager.
+#  suchen: dazu localization_guard mit auto_relocalization true. Nach
+#  einem Verlust wartet der Waechter auf Stillstand (/odom) und startet
+#  dann selbst einen neuen Vollscan-Auftrag wie beim Start (gleiche
+#  Grenzen, zwei uebereinstimmende Scans, AMCL bestaetigt, dann zwei Proben
+#  confirmed); er leert die lokale Kostenkarte ueber den vorhandenen Dienst
+#  von Nav2 und sendet nie Fahrbefehle. Nach gescheiterten Auftraegen
+#  meldet er „braucht Hilfe“; Schieben oder Drehen von Hand beginnt einen
+#  neuen Fall. Eine beendete Raumfahrt bleibt beendet (neu beauftragen).
+#  Fahrtor, Kollisionsmonitor, Lokalisierer, mission_manager, Knotensatz,
+#  Zeitstaffel und Umbenennungen bleiben wie mit pruefen. Ab suchen prueft
+#  der Start auch den Stand von Waechter und Wiederfinden-Ablauf
+#  (relocalization_policy).
+#  Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nicht
+#  allein, sondern nur zusammen mit suchen mit Antrieb an den Roboter. Mit
+#  Antrieb ist von pruefen und suchen deshalb nur suchen startbar (suchen
+#  schliesst pruefen ein); raumfahrt.launch.py (der Start am Roboter) lehnt
+#  pruefen mit antrieb:=true ab (WIEDERFINDEN_NUR_OHNE_ANTRIEB), ebenso
+#  tools/kartierung/start_raumfahrt.sh. Dieser Kern allein startet pruefen
+#  auch mit antrieb:=true: Ihn startet so nur die Simulation (mit
+#  gespielten Geraeten, antrieb setzt hier nur hwt601_active_drive des
+#  Fahrtors; den Antrieb startet die Basis).
+# =====================================================================
+import importlib.util
+import os
+
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
+                            LogInfo, OpaqueFunction, TimerAction)
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+HIER = os.path.dirname(os.path.realpath(__file__))
+CONFIG = os.path.join(os.path.dirname(HIER), 'config')
+KARTE_ANSEHEN = os.path.join(HIER, 'karte_ansehen.launch.py')
+NAV2_RAUMFAHRT = os.path.join(CONFIG, 'nav2_raumfahrt.yaml')
+KOLLISIONSMONITOR = os.path.join(CONFIG, 'kollisionsmonitor_raumfahrt.yaml')
+APP_MODUS = 'raumfahrt'
+
+# Zeitstaffel [s] wie nav_localized.launch.py (AMCL 4 s, Waechter 7 s),
+# danach Nav2 und zuletzt Kollisionsmonitor, Fahrtor, NOT-AUS und Auftrag.
+AMCL_S = 4.0
+WAECHTER_S = 7.0
+NAV2_S = 10.0
+SCHUTZ_S = 12.0
+
+# Reihenfolge des Lifecycle-Managers wie nav_real.launch.py
+NAV2_KNOTEN = ('controller_server', 'planner_server', 'behavior_server',
+               'bt_navigator', 'velocity_smoother')
+ZUSATZ_MELDUNG = 'ZUSATZPARAMETER aktiv – nur für die Simulation'
+WIEDERFINDEN_MELDUNG = 'Wiederfinden'
+# Stand K-6b der Knoten mit neuen Parametern: (Paket, Modul, Namen, die der
+# Quelltext enthalten muss). rclpy uebergeht unbekannte Parameter still.
+# Je Paket auch Namen aus der neuesten sicherheitsrelevanten Korrektur
+# (Kopf); sie gibt es erst ab diesem Commit.
+STAND_K6B = (
+    ('mission_manager', 'mission_manager.mission_manager_node',
+     ('cancel_go_to_room_on_estop',      # 23d34c2: NOT-AUS beendet die Raumfahrt
+      'ESTOP_CANCEL_FAILED_REASON',      # 3216291: misslungener Abbruch heisst nicht beendet
+      'estop_cancel_retry',              # 3216291: erneuter NOT-AUS fordert erneut an
+      'ESTOP_STOPPING_REASON')),         # 8032442: „wird beendet“, bis Nav2 bestaetigt
+    ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+     ('room_motion_without_near_field', 'room_scan_min_valid_points',
+      'room_scan_plausible')),           # 5a150bf: Laserscan inhaltlich geprueft
+)
+# Paket Wiederfinden: Stufen des Startarguments wiederfinden (Kopf); jede
+# schliesst die vorige ein. Startbar sind in diesem Stand nur die gebauten.
+WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen')
+WIEDERFINDEN_VORGABE = 'aus'
+# Entscheidung des Integrators 3.8: pruefen geht nur zusammen mit suchen mit
+# Antrieb an den Roboter. raumfahrt.launch.py lehnt diese Stufen mit
+# antrieb:=true ab; mit Antrieb gilt dafuer suchen, das pruefen einschliesst
+# (der Kern allein, also die Simulation, lehnt nichts ab; Kopf).
+WIEDERFINDEN_NUR_OHNE_ANTRIEB = ('pruefen',)
+# Zusaetze des Pakets (Entwurf Abschnitt 4), in diesem Stand noch nicht
+# gebaut: Jede Angabe bricht vor dem Start ab, auch false (ros2 launch nimmt
+# ein nicht deklariertes Argument sonst still an).
+WIEDERFINDEN_ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
+# Gebaute Zusaetze (Kopf): Name -> (Stufen, mit denen er gilt, Knoten,
+# Parameter). Deklariert mit Vorgabe false; true setzt am Knoten genau diesen
+# Parameter true (echter Wahrheitswert), false und ohne Angabe nichts. Die
+# uebrigen Zusaetze aus WIEDERFINDEN_ZUSAETZE brechen weiter vor dem Start ab.
+WIEDERFINDEN_ZUSAETZE_GEBAUT = {
+    # Bewegung ohne Befehl entzieht die Freigabe (Waechter Commit 21);
+    # umsehen ist noch nicht gebaut.
+    'wiederfinden_bewegung_scharf': (('pruefen', 'suchen'), 'localization_guard',
+                                     'unbidden_motion_loss'),
+}
+WIEDERFINDEN_ZUSATZ_VORGABE = 'false'
+# Schalter je Stufe: (ab Stufe, Knoten, Parameter), immer echte
+# Wahrheitswerte true. Mit aus bekommt kein Knoten einen davon; der
+# Lokalisierer steht in eigenen Zweigen (_knoten), Waechter und
+# mission_manager bekommen ihre Schalter zu den heutigen Parametern dazu.
+WIEDERFINDEN_SCHALTER = (
+    ('beobachten', 'global_scan_localizer', 'continuous_pose_check'),
+    ('pruefen', 'localization_guard', 'continuous_pose_check'),
+    ('pruefen', 'localization_guard', 'unbidden_motion_watch'),
+    ('pruefen', 'mission_manager', 'report_localization_state'),
+    ('suchen', 'localization_guard', 'auto_relocalization'),
+)
+# Meldung im Log je Stufe (woertlich, damit Auftraege sie mit grep finden)
+WIEDERFINDEN_MELDUNGEN = {
+    'beobachten': (f'{WIEDERFINDEN_MELDUNG}: Stufe beobachten – laufende Lageprüfung nur als '
+                   'Status (/localization/pose_check_json), niemand handelt danach.'),
+    'pruefen': ('Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung '
+                'des Wächters (bei Verlust hält das Fahrtor bis zum Neustart), Bewegung ohne '
+                'Befehl nur als Schatten, mission_manager meldet den Standort.'),
+    'suchen': ('Wiederfinden: Stufe suchen – wie pruefen, dazu sucht der Wächter nach einem '
+               'Verlust im Stand von selbst neu (Vollscan-Auftrag wie beim Start, keine '
+               'Fahrbefehle) und leert die lokale Kostenkarte; eine beendete Raumfahrt bleibt '
+               'beendet (neu beauftragen), nach gescheiterten Aufträgen braucht Amadeus Hilfe.'),
+}
+# Meldung je gebautem Zusatz mit true (woertlich, damit Auftraege sie finden)
+WIEDERFINDEN_ZUSATZ_MELDUNGEN = {
+    'wiederfinden_bewegung_scharf': (
+        'Wiederfinden: Zusatz bewegung_scharf – Bewegung ohne Fahrbefehl (Drehung laut '
+        'Kreisel oder Weg laut Radsensoren, während das Fahrtor null ausgibt) entzieht die '
+        'Standortfreigabe des Wächters sofort; gerades Schieben ohne Drehung bemerkt er '
+        'nicht.'),
+}
+# Stand der Knoten ab einer Stufe: (ab Stufe, Paket, Modul, Namen, die der
+# Quelltext enthalten muss). Mit aus wird nichts davon geprueft. Der
+# Lokalisierer zuerst: Ein Stand vor dem Paket kennt den Schalter nicht.
+STAND_WIEDERFINDEN = (
+    ('beobachten', 'robot_navigation', 'robot_navigation.global_scan_localizer',
+     ('continuous_pose_check',           # Schalter der laufenden Lagepruefung
+      'pose_basis_agrees')),             # Lagegrundlage: map->odom passt zur AMCL-Pose
+    ('beobachten', 'robot_navigation', 'robot_navigation.pose_check',
+     ('window_offsets',)),               # Regel der Lagepruefung (Fenster des Starts)
+    ('pruefen', 'robot_navigation', 'robot_navigation.localization_guard',
+     ('continuous_pose_check',           # Lagepruefung als Freigabebedingung (W3)
+      'unbidden_motion_watch')),         # Bewegung ohne Befehl nur als Schatten
+    ('pruefen', 'mission_manager', 'mission_manager.mission_manager_node',
+     ('report_localization_state',)),    # Standort melden, Annahme nur streng bestaetigt
+    # Ein Waechter vor Stufe suchen uebergaebe auto_relocalization still und
+    # hielte nach einem Verlust bis zum Neustart.
+    ('suchen', 'robot_navigation', 'robot_navigation.localization_guard',
+     ('auto_relocalization',             # im Stand neu suchen (W4b)
+      'clear_entirely_local_costmap')),  # Entscheidung 3.12 b: Kostenkarte nach Verlust leeren
+    ('suchen', 'robot_navigation', 'robot_navigation.relocalization_policy',
+     ('RelocalizationPolicy',            # Ablauf: Auftrag, Pause, braucht Hilfe
+      'cannot_search_here')),            # Entscheidung 3.11: hier kann ich nicht suchen
+)
+# Stand der Knoten je gebautem Zusatz mit true: (Paket, Modul, Namen). Ein
+# Waechter vor Commit 21 uebergaebe unbidden_motion_loss still (Bewegung ohne
+# Befehl bliebe ein Schatten); die Missionsregeln sagten nicht, warum.
+STAND_ZUSAETZE = {
+    'wiederfinden_bewegung_scharf': (
+        ('robot_navigation', 'robot_navigation.localization_guard',
+         ('unbidden_motion_loss',)),             # Schalter des Zusatzes (Commit 21)
+        ('robot_navigation', 'robot_navigation.localization_contract',
+         ('POSE_CHECK_EXTERNAL_LOSS_KINDS',)),   # Verlust von aussen (PoseCheckHold.lose)
+        ('mission_manager', 'mission_manager.execution_policy',
+         ('LOSS_END_UNBIDDEN',)),                # Endtext „ohne Fahrbefehl bewegt“
+    ),
+}
+
+
+def _paket(name):
+    try:
+        return get_package_share_directory(name)
+    except PackageNotFoundError as fehler:
+        raise RuntimeError(f'Paket {name} fehlt in der geladenen Umgebung; '
+                           'nichts gestartet.') from fehler
+
+
+def _quelltext(paket, modul):
+    """Datei und Quelltext des Moduls, das ein hier gestarteter Knoten importiert.
+
+    Die Knoten laufen in derselben Umgebung (PYTHONPATH) wie dieser Start;
+    find_spec findet also dieselbe Datei wie ihr Import.
+    """
+    try:
+        spec = importlib.util.find_spec(modul)
+    except Exception:  # noqa: BLE001 - jeder Fehler beim Suchen: nicht starten
+        spec = None
+    datei = getattr(spec, 'origin', None)
+    if not (isinstance(datei, str) and datei.endswith('.py') and os.path.isfile(datei)):
+        raise RuntimeError(
+            f'{paket} ist nicht importierbar ({modul} als Quelldatei nicht gefunden, '
+            f'gefunden: {datei!r}): Umgebung laden oder {paket} neu bauen; '
+            'nichts gestartet.')
+    try:
+        with open(datei, encoding='utf-8', errors='replace') as quelle:
+            return datei, quelle.read()
+    except OSError as fehler:
+        raise RuntimeError(f'{paket}: {datei} nicht lesbar ({fehler}); '
+                           'nichts gestartet.') from fehler
+
+
+def _stand_pruefen():
+    """mission_manager und Fahrtor muessen den Stand von K-6b haben.
+
+    Das heisst: die Parameter von K-6b und die neuesten Sicherheitskorrekturen
+    (STAND_K6B, Kopf).
+    """
+    for paket, modul, namen in STAND_K6B:
+        datei, text = _quelltext(paket, modul)
+        fehlt = [name for name in namen if name not in text]
+        if fehlt:
+            raise RuntimeError(
+                f'{paket} ist zu alt (vor K-6b gebaut): zuerst neu bauen; nichts gestartet. '
+                f'{datei} kennt {", ".join(fehlt)} nicht (Parameter oder Sicherheitskorrektur '
+                'von K-6b; rclpy übergeht unbekannte Parameter still; bauen: colcon build '
+                f'--packages-select {paket}).')
+
+
+def _stand_wiederfinden_pruefen(stufe):
+    """Ab beobachten: Die Knoten kennen die Schalter der verlangten Stufe.
+
+    rclpy uebergeht unbekannte Parameter still: Ein alter Lokalisierer liefe
+    mit wiederfinden:=beobachten ohne Lagepruefung, ohne jede Meldung. Mit
+    aus wird nichts geprueft; ein Stand vor dem Paket startet dann wie bisher.
+    """
+    rang = WIEDERFINDEN_STUFEN.index(stufe)
+    for ab, paket, modul, namen in STAND_WIEDERFINDEN:
+        if rang < WIEDERFINDEN_STUFEN.index(ab):
+            continue
+        datei, text = _quelltext(paket, modul)
+        fehlt = [name for name in namen if name not in text]
+        if fehlt:
+            raise RuntimeError(
+                f'{paket} ist zu alt für wiederfinden:={stufe}: zuerst neu bauen; nichts '
+                f'gestartet. {datei} kennt {", ".join(fehlt)} nicht (Paket Wiederfinden; '
+                'rclpy übergeht unbekannte Parameter still; bauen: colcon build '
+                f'--packages-select {paket}).')
+
+
+def _zusaetze_pruefen(context):
+    """Noch nicht gebaute Zusaetze des Pakets Wiederfinden: jede Angabe bricht ab.
+
+    Sie sind nicht deklariert; ros2 launch naehme sie sonst still an (auch
+    false), und ein Lauf schiene mit einem Zusatz zu laufen, den kein Knoten
+    kennt. raumfahrt.launch.py ruft diese Pruefung vor der eigenen
+    Erlaubnisliste auf, damit der Grund dort derselbe ist. Die gebauten
+    (WIEDERFINDEN_ZUSAETZE_GEBAUT) prueft _zusatz_werte.
+    """
+    for name in WIEDERFINDEN_ZUSAETZE:
+        if name in WIEDERFINDEN_ZUSAETZE_GEBAUT:
+            continue
+        if name in context.launch_configurations:
+            raise RuntimeError(
+                f'{name}:= ist noch nicht gebaut (Zusatz des Pakets Wiederfinden; startbar '
+                'ist nur wiederfinden:=STUFE); nichts gestartet.')
+
+
+def _zusatz_werte(context, stufe):
+    """Gebaute Zusaetze -> {Name: True/False}; Abbruch bei ungueltiger Angabe.
+
+    Gelesen mit Vorgabe (wie zusatz_parameter): raumfahrt.launch.py ruft
+    _pruefen auf, bevor der Kern eingebunden ist. Nur true oder false; true
+    nur mit einer Stufe, fuer die der Zusatz gilt.
+    """
+    werte = {}
+    for name, (stufen, _knoten, _parameter) in WIEDERFINDEN_ZUSAETZE_GEBAUT.items():
+        wert = LaunchConfiguration(name, default=WIEDERFINDEN_ZUSATZ_VORGABE).perform(context)
+        if wert not in ('true', 'false'):
+            raise RuntimeError(f'{name}:= muss true oder false sein, nicht „{wert}“; '
+                               'nichts gestartet.')
+        if wert == 'true' and stufe not in stufen:
+            raise RuntimeError(
+                f'{name}:=true gilt nur mit wiederfinden:=' + ' oder '.join(stufen)
+                + f' (es läuft wiederfinden:={stufe}); nichts gestartet.')
+        werte[name] = wert == 'true'
+    return werte
+
+
+def _stand_zusaetze_pruefen(werte):
+    """Mit einem Zusatz true: Die Knoten kennen ihn (STAND_ZUSAETZE)."""
+    for name, an in werte.items():
+        if not an:
+            continue
+        for paket, modul, namen in STAND_ZUSAETZE[name]:
+            datei, text = _quelltext(paket, modul)
+            fehlt = [wort for wort in namen if wort not in text]
+            if fehlt:
+                raise RuntimeError(
+                    f'{paket} ist zu alt für {name}:=true: zuerst neu bauen; nichts '
+                    f'gestartet. {datei} kennt {", ".join(fehlt)} nicht (Paket Wiederfinden; '
+                    'rclpy übergeht unbekannte Parameter still; bauen: colcon build '
+                    f'--packages-select {paket}).')
+
+
+def _dateien():
+    """Einstellungen aus den installierten Paketen (Realprofil, Auftrag, NOT-AUS)."""
+    navigation = _paket('robot_navigation')
+    mission = _paket('mission_manager')
+    return {
+        'nav2_real': os.path.join(navigation, 'config', 'nav2_params_real.yaml'),
+        'katalog': os.path.join(mission, 'config', 'mission_catalog.yaml'),
+        # Baum mit Neuplanung und Warten im Stand (keine Dreh-, Rueckwaerts-
+        # oder Costmap-Recovery); Umfahren Schritt a, KONZEPT 10.11
+        'baum': os.path.join(mission, 'behavior_trees', 'navigate_to_pose_raumfahrt.xml'),
+        'not_aus': os.path.join(_paket('safety_monitor'), 'config',
+                                'safety_monitor_params.yaml'),
+    }
+
+
+def _pruefen(context):
+    """Alle Argumente pruefen, bevor irgendetwas startet."""
+    karte = LaunchConfiguration('karte').perform(context)
+    if not karte or not os.path.isabs(karte) or not os.path.isfile(karte):
+        raise RuntimeError(
+            'karte:= braucht den absoluten Pfad zur map.yaml einer gespeicherten Fassung '
+            f'(Start über tools/kartierung/start_raumfahrt.sh), nicht „{karte}“; '
+            'nichts gestartet.')
+    # Auch app_dienste und rosbridge: karte_ansehen.launch.py startet den
+    # Kartenserver, bevor es deren Bedingung auswertet.
+    for name in ('antrieb', 'app_dienste', 'rosbridge'):
+        wert = LaunchConfiguration(name).perform(context)
+        if wert not in ('true', 'false'):
+            raise RuntimeError(f'{name}:= muss true oder false sein, nicht „{wert}“; '
+                               'nichts gestartet.')
+    # Mit Vorgabe, wie zusatz_parameter: Wer diese Pruefung ohne das Argument
+    # aufruft, bekommt den Stand vor dem Paket (aus).
+    stufe = LaunchConfiguration('wiederfinden', default=WIEDERFINDEN_VORGABE).perform(context)
+    if stufe not in WIEDERFINDEN_STUFEN:
+        raise RuntimeError(
+            'wiederfinden:= muss eine der Stufen ' + ', '.join(WIEDERFINDEN_STUFEN)
+            + f' sein, nicht „{stufe}“; nichts gestartet.')
+    if stufe not in WIEDERFINDEN_GEBAUT:
+        raise RuntimeError(
+            f'wiederfinden:={stufe} ist noch nicht gebaut (startbar: '
+            + ', '.join(WIEDERFINDEN_GEBAUT) + '); nichts gestartet.')
+    _zusaetze_pruefen(context)
+    zusaetze = _zusatz_werte(context, stufe)
+    # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
+    # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
+    zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
+    if zusatz and not (os.path.isabs(zusatz) and os.path.isfile(zusatz)):
+        # Eine fehlende Datei uebergeht launch nur mit einer Warnung.
+        raise RuntimeError('zusatz_parameter:= braucht den absoluten Pfad einer '
+                           f'vorhandenen Datei, nicht „{zusatz}“; nichts gestartet.')
+    # Ohne Angabe auf der Kommandozeile gilt in app_dienste.launch.py true.
+    begrenzt = LaunchConfiguration('themen_begrenzen', default='true').perform(context)
+    if begrenzt.strip().lower() in ('false', '0'):
+        raise RuntimeError('Raumfahrt nur mit begrenzter App-Verbindung '
+                           '(themen_begrenzen:=true); nichts gestartet.')
+    for datei in (KARTE_ANSEHEN, NAV2_RAUMFAHRT, KOLLISIONSMONITOR, *_dateien().values()):
+        if not os.path.isfile(datei):
+            raise RuntimeError(f'Datei fehlt: {datei}; nichts gestartet.')
+    # Zuletzt: findet die Module, die mission_manager und Fahrtor laden
+    _stand_pruefen()
+    if stufe != 'aus':
+        _stand_wiederfinden_pruefen(stufe)
+    _stand_zusaetze_pruefen(zusaetze)
+    return []
+
+
+def _knoten(context):
+    """Wiederfinden, Nav2 und Schutzkette; zusatz_parameter zuletzt angehaengt."""
+    antrieb = LaunchConfiguration('antrieb').perform(context) == 'true'
+    zusatz = LaunchConfiguration('zusatz_parameter').perform(context)
+    dateien = _dateien()
+    nav2_real, katalog = dateien['nav2_real'], dateien['katalog']
+    baum, not_aus = dateien['baum'], dateien['not_aus']
+
+    def parameter(*teile):
+        return list(teile) + ([zusatz] if zusatz else [])
+
+    # Paket Wiederfinden (Kopf): _pruefen hat die Stufe schon geprueft.
+    stufe = LaunchConfiguration('wiederfinden').perform(context)
+    if stufe not in WIEDERFINDEN_GEBAUT:
+        raise RuntimeError(f'wiederfinden:={stufe} ist nicht startbar; nichts gestartet.')
+    rang = WIEDERFINDEN_STUFEN.index(stufe)
+    # Gebaute Zusaetze (Kopf); _pruefen hat Wert und Stufe schon geprueft.
+    zusaetze = _zusatz_werte(context, stufe)
+
+    def schalter(knoten):
+        """Schalter der Stufe und der Zusaetze mit true fuer diesen Knoten (true);
+        mit aus, darunter und ohne Zusatz leer."""
+        werte = {name: True for ab, wer, name in WIEDERFINDEN_SCHALTER
+                 if wer == knoten and rang >= WIEDERFINDEN_STUFEN.index(ab)}
+        for zusatz_name, an in zusaetze.items():
+            _stufen, wer, name = WIEDERFINDEN_ZUSAETZE_GEBAUT[zusatz_name]
+            if an and wer == knoten:
+                werte[name] = True
+        return werte
+
+    # Waechter und mission_manager: die heutigen Parameter, ab pruefen dazu die
+    # Schalter, ab suchen beim Waechter auch auto_relocalization, mit
+    # wiederfinden_bewegung_scharf:=true auch unbidden_motion_loss (mit aus und
+    # beobachten dieselben Woerterbuecher wie vor dem Paket).
+    waechter = {'auto_global_localization': True, 'require_global_scan_match': True}
+    waechter.update(schalter('localization_guard'))
+    auftrag = {
+        'enable_real_explore': False,
+        'enable_real_go_to_room': True,
+        'navigate_to_pose_action': '/navigate_to_pose',
+        'go_to_room_behavior_tree': baum,
+        'require_localization_for_real_go_to_room': True,
+        'cancel_go_to_room_on_estop': True,
+    }
+    auftrag.update(schalter('mission_manager'))
+    # Lokalisierer: mit aus woertlich der Zweig von vor dem Paket (gleich wie
+    # nav_localized.launch.py); ab beobachten mit laufender Lagepruefung, die
+    # nur ihren Status sendet (niemand handelt danach).
+    if stufe == 'aus':
+        lokalisierer = [
+            Node(package='robot_navigation', executable='global_scan_localizer',
+                 name='global_scan_localizer', output='screen',
+                 parameters=parameter()),
+        ]
+    else:
+        lokalisierer = [
+            Node(package='robot_navigation', executable='global_scan_localizer',
+                 name='global_scan_localizer', output='screen',
+                 parameters=parameter({'continuous_pose_check': True})),
+        ]
+
+    nav2 = (nav2_real, NAV2_RAUMFAHRT)
+    eintraege = []
+    if zusatz:
+        eintraege.append(LogInfo(msg=f'{ZUSATZ_MELDUNG}: {zusatz}'))
+    if stufe != 'aus':
+        eintraege.append(LogInfo(msg=WIEDERFINDEN_MELDUNGEN[stufe]))
+    # (nicht ``zusatz``: das ist die Parameterdatei der Simulation, s. parameter())
+    for zusatz_name, an in zusaetze.items():
+        if an:
+            eintraege.append(LogInfo(msg=WIEDERFINDEN_ZUSATZ_MELDUNGEN[zusatz_name]))
+    eintraege += [
+        # Einziger Besitzer von map -> odom. Kein slam_toolbox, kein
+        # statisches map -> odom.
+        TimerAction(period=AMCL_S, actions=[
+            Node(package='nav2_amcl', executable='amcl', name='amcl', output='screen',
+                 parameters=parameter(nav2_real)),
+            Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                 name='lifecycle_manager_amcl', output='screen',
+                 parameters=parameter({'autostart': True, 'node_names': ['amcl']})),
+        ]),
+        # Standort erst nach eindeutigem Vollscan-Abgleich (K-6a); sonst
+        # bleibt /localization/ready false und das Fahrtor zu. Ab pruefen
+        # zusaetzlich nur bei frisch bestaetigter laufender Lagepruefung; ab
+        # suchen sucht der Waechter nach einem Verlust im Stand neu.
+        TimerAction(period=WAECHTER_S, actions=[
+            Node(package='robot_navigation', executable='localization_guard',
+                 name='localization_guard', output='screen',
+                 parameters=parameter(waechter)),
+            *lokalisierer,
+        ]),
+        TimerAction(period=NAV2_S, actions=[
+            Node(package='nav2_planner', executable='planner_server',
+                 name='planner_server', output='screen', parameters=parameter(*nav2)),
+            # Die lokale Kostenkarte laeuft in diesem Prozess (lidar_layer).
+            Node(package='nav2_controller', executable='controller_server',
+                 name='controller_server', output='screen', parameters=parameter(*nav2),
+                 remappings=[('cmd_vel', 'cmd_vel_nav_raw')]),
+            # Humble laedt beim Aktivieren des bt_navigator auch dessen
+            # zweiten Standardbaum und erwartet dafuer die Recovery-Aktionen.
+            # Ihre Fahrbefehle bleiben von der Fahrkette getrennt.
+            Node(package='nav2_behaviors', executable='behavior_server',
+                 name='behavior_server', output='screen', parameters=parameter(*nav2),
+                 remappings=[('cmd_vel', 'cmd_vel_recovery_blocked')]),
+            Node(package='nav2_bt_navigator', executable='bt_navigator',
+                 name='bt_navigator', output='screen',
+                 parameters=parameter(*nav2, {'default_nav_to_pose_bt_xml': baum})),
+            Node(package='nav2_velocity_smoother', executable='velocity_smoother',
+                 name='velocity_smoother', output='screen', parameters=parameter(*nav2),
+                 remappings=[('cmd_vel', 'cmd_vel_nav'),
+                             ('cmd_vel_smoothed', 'cmd_vel_smoothed')]),
+            Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                 name='lifecycle_manager_navigation', output='screen',
+                 parameters=parameter({'autostart': True,
+                                       'node_names': list(NAV2_KNOTEN)})),
+        ]),
+        TimerAction(period=SCHUTZ_S, actions=[
+            # Letzte Instanz vor /cmd_vel; einzige Quelle der Laser.
+            Node(package='nav2_collision_monitor', executable='collision_monitor',
+                 name='collision_monitor', output='screen',
+                 parameters=parameter(KOLLISIONSMONITOR)),
+            Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                 name='lifecycle_manager_collision', output='screen',
+                 parameters=parameter({'autostart': True,
+                                       'node_names': ['collision_monitor']})),
+            # Alle Schalter als echte Wahrheitswerte; das Tor prueft sie
+            # beim Start und startet sonst nicht.
+            Node(package='robot_navigation', executable='cmd_vel_mission_gate',
+                 name='cmd_vel_mission_gate', output='screen',
+                 parameters=parameter({
+                     'require_localization': True,
+                     'allow_localization_search': False,
+                     'require_near_field': False,
+                     'room_motion_without_near_field': True,
+                     'require_hwt601_fusion': True,
+                     'hwt601_active_drive': antrieb,
+                     'hwt_development_contract': False,
+                     'allow_explore_mission': False,
+                     'allow_stage3_motion_diagnostic': False,
+                 })),
+            # NOT-AUS: /safety/estop_request (App) -> /safety/estop.
+            Node(package='safety_monitor', executable='safety_monitor',
+                 name='safety_monitor', output='screen', parameters=parameter(not_aus)),
+            # Wie mission_manager.launch.py mit enable_real_go_to_room:=true
+            # und cancel_go_to_room_on_estop:=true; Erkundung bleibt Simulation.
+            # Ab pruefen dazu report_localization_state (Standort im Klartext).
+            Node(package='mission_manager', executable='mission_manager',
+                 name='mission_manager', output='screen',
+                 parameters=parameter(katalog, auftrag)),
+        ]),
+    ]
+    return eintraege
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            'karte', default_value='',
+            description='Absoluter Pfad zur map.yaml einer Fassung aus dem Kartenspeicher '
+                        '(~/.local/share/amadeus/maps/NAME/VERSION/). Pflicht.'),
+        DeclareLaunchArgument(
+            'antrieb', default_value='false',
+            description='Wie die Basis gestartet ist (true/false); setzt nur '
+                        'hwt601_active_drive des Fahrtors.'),
+        DeclareLaunchArgument(
+            'app_dienste', default_value='true',
+            description='An karte_ansehen.launch.py durchgereicht (Kartenspeicher, '
+                        'Raumspeicher, App-Verbindung).'),
+        DeclareLaunchArgument(
+            'rosbridge', default_value='true',
+            description='An karte_ansehen.launch.py durchgereicht.'),
+        DeclareLaunchArgument(
+            'zusatz_parameter', default_value='',
+            description='NUR Simulation: Parameterdatei, zuletzt an jeden Knoten dieses '
+                        'Kerns angehaengt. Leer (Vorgabe): keine.'),
+        DeclareLaunchArgument(
+            'wiederfinden', default_value=WIEDERFINDEN_VORGABE,
+            description='Paket Wiederfinden: aus (Vorgabe, wie vor dem Paket), beobachten '
+                        '(laufende Lageprüfung nur als Status), pruefen (Lageprüfung ist '
+                        'Freigabebedingung des Wächters; am Roboter nur ohne Antrieb) oder '
+                        'suchen (dazu neue Suche im Stand nach einem Verlust; am Roboter mit '
+                        'Antrieb statt pruefen); umsehen ist noch nicht gebaut.'),
+        DeclareLaunchArgument(
+            'wiederfinden_bewegung_scharf', default_value=WIEDERFINDEN_ZUSATZ_VORGABE,
+            description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
+                        'wiederfinden pruefen oder suchen: Bewegung ohne Fahrbefehl entzieht '
+                        'die Standortfreigabe des Wächters (unbidden_motion_loss); gerades '
+                        'Schieben ohne Drehung bemerkt er nicht.'),
+        OpaqueFunction(function=_pruefen),
+
+        LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '
+                    'Neue Hindernisse sieht nur der Laser, etwa 75 cm über dem Boden; '
+                    'Niedrigeres sieht Amadeus nicht.'),
+
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(KARTE_ANSEHEN),
+            launch_arguments={
+                'karte': LaunchConfiguration('karte'),
+                'app_dienste': LaunchConfiguration('app_dienste'),
+                'rosbridge': LaunchConfiguration('rosbridge'),
+                # Fest: NOT-AUS, Raumauftrag und Status in der App, nur begrenzt
+                'app_modus': APP_MODUS,
+            }.items()),
+
+        OpaqueFunction(function=_knoten),
+    ])
