@@ -8,10 +8,15 @@ Die nachgebildete Welt: base_hardware meldet einen gesunden Zustand mit
 Antrieb (stehende Encoder), der Kreisel ruht, der Glätter hat min_velocity
 -0,05, außer dem Werkzeug sendet niemand. Amadeus folgt dem letzten Befehl
 ideal. /odom kommt je nach Fall immer, nie, bricht ab, friert bei frischen
-Zeitstempeln ein, springt oder läuft seitlich weg. Gezählt wird, was das
+Zeitstempeln ein, springt oder läuft seitlich weg. Der Laser (/scan_normiert,
+2160 Strahlen, Mastschatten wie am Roboter, Rauschen 1 cm) sieht einen Raum
+mit vier Wänden; aufgebockt bleibt er stehen, während die Räder drehen (die
+Odometrie zählt trotzdem Weg), am Boden fährt er mit. Gezählt wird, was das
 Werkzeug auf /cmd_vel_nav sendet.
 """
 import json
+import math
+import random
 import sys
 import types
 from types import SimpleNamespace as N
@@ -21,6 +26,41 @@ import pytest
 import freikommen_probe as fp
 
 TAKT = 0.05             # Zustand, Kreisel, NOT-AUS, /odom: je 20 Hz
+SCAN_TAKT = 0.1         # Laser: 10 Hz
+STRAHLEN = 2160
+MAST = range(876, 1284)  # Strahlen im Mastschatten (ungültig)
+RAUM = (-3.0, 2.0, -1.4, 1.7)   # Wände x_min, x_max, y_min, y_max um den Start
+FLUR = (-50.0, 50.0, -0.6, 0.6)  # nur zwei Wände in Reichweite (Ende jenseits 12 m)
+WINKEL = (-math.pi, 2.0 * math.pi / STRAHLEN)   # angle_min, angle_increment
+GRENZEN = (0.05, 12.0) + WINKEL
+
+
+def scan_im_raum(x, y=0.0, rauschen=None, raum=RAUM):
+    """Abstände je Strahl (Laser in (x, y), Blick +x) zu vier Wänden."""
+    x_min, x_max, y_min, y_max = raum
+    werte = []
+    for i in range(STRAHLEN):
+        if i in MAST:
+            werte.append(math.inf)
+            continue
+        winkel = -math.pi + 2.0 * math.pi * i / STRAHLEN
+        c, s = math.cos(winkel), math.sin(winkel)
+        kandidaten = []
+        if c > 1e-9:
+            kandidaten.append((x_max - x) / c)
+        if c < -1e-9:
+            kandidaten.append((x_min - x) / c)
+        if s > 1e-9:
+            kandidaten.append((y_max - y) / s)
+        if s < -1e-9:
+            kandidaten.append((y_min - y) / s)
+        r = min(kandidaten)
+        if r > GRENZEN[1]:
+            r = math.inf
+        if rauschen is not None and math.isfinite(r):
+            r += rauschen.gauss(0.0, 0.01)
+        werte.append(r)
+    return werte
 
 
 class Uhr:
@@ -41,8 +81,15 @@ class Welt:
     """Amadeus, base_hardware, Kreisel und /odom; alles über rclpy-Attrappen."""
 
     def __init__(self, uhr, odom='immer', odom_aus_nach_rueck_s=None,
-                 sprung_nach_rueck_s=None, sprung_m=0.0, quer=0.0):
+                 sprung_nach_rueck_s=None, sprung_m=0.0, quer=0.0, laser=True,
+                 aufgebockt=True, raum=RAUM, laser_aus_nach_rueck_s=None):
         self.uhr = uhr
+        self.raum = raum
+        self.laser_aus_nach_rueck_s = laser_aus_nach_rueck_s
+        self.laser = laser
+        self.aufgebockt = aufgebockt      # Laser bleibt stehen, Räder drehen
+        self.rauschen = random.Random(7)
+        self.naechster_scan = uhr.t
         self.odom = odom                  # 'immer', 'nie', 'einfrieren'
         self.odom_aus_nach_rueck_s = odom_aus_nach_rueck_s
         self.sprung_nach_rueck_s = sprung_nach_rueck_s
@@ -76,6 +123,17 @@ class Welt:
         while self.uhr.t >= self.naechste:
             self.naechste += TAKT
             self._eingaenge()
+        while self.uhr.t >= self.naechster_scan:
+            self.naechster_scan += SCAN_TAKT
+            if (self.laser_aus_nach_rueck_s is not None and self.erster_rueck is not None
+                    and self.uhr.t - self.erster_rueck > self.laser_aus_nach_rueck_s):
+                continue
+            if self.laser and fp.SCAN_TOPIC in self.subs:
+                x_laser = 0.0 if self.aufgebockt else self.x
+                ranges = scan_im_raum(x_laser, rauschen=self.rauschen, raum=self.raum)
+                self.subs[fp.SCAN_TOPIC](N(ranges=ranges,
+                                           range_min=GRENZEN[0], range_max=GRENZEN[1],
+                                           angle_min=WINKEL[0], angle_increment=WINKEL[1]))
 
     def _zustand(self):
         return {'dry_run': False, 'allow_rs485': True, 'rs485_ready': True,
@@ -224,6 +282,85 @@ def lauf(monkeypatch):
 def _nur_gerade(welt):
     assert all(w == 0.0 and rest for _t, _v, w, rest in welt.gesendet)
     assert all(v >= fp.V_RUECK - 1e-12 for _t, v, _w, _r in welt.gesendet)
+
+
+# ---------------------------------------------------------------------------
+# FK-P: „nicht aufgebockt“ erkennt der Laser (Befund der Gegenprüfung: der
+# Kreisel misst bei gerader Fahrt nichts; am Boden befahl FK-P 2,7 m rückwärts)
+# ---------------------------------------------------------------------------
+def test_scan_versatz_reine_funktion():
+    ruhe = scan_im_raum(0.0)
+    assert fp.scan_versatz_m(ruhe, ruhe, *GRENZEN) == pytest.approx(0.0, abs=1e-9)
+    rng = random.Random(3)
+    rauschen = fp.scan_versatz_m(scan_im_raum(0.0, rauschen=rng),
+                                 scan_im_raum(0.0, rauschen=rng), *GRENZEN)
+    assert rauschen < fp.SCAN_BEWEGT_M / 3
+    # gerade längs (wie FK-P) und quer: der Versatz ist der gefahrene Weg
+    for x, y in ((-0.05, 0.0), (0.05, 0.0), (-0.10, 0.0), (0.0, 0.05), (-0.03, 0.04)):
+        versatz = fp.scan_versatz_m(ruhe, scan_im_raum(x, y), *GRENZEN)
+        assert versatz == pytest.approx(math.hypot(x, y), abs=0.005), (x, y)
+    mit_rauschen = fp.scan_versatz_m(ruhe, scan_im_raum(-0.04, rauschen=rng), *GRENZEN)
+    assert mit_rauschen > fp.SCAN_BEWEGT_M
+    # ein Mensch verdeckt ein Viertel der Strahlen (vorn): kein Fehlalarm
+    mensch = list(ruhe)
+    for i in range(3 * STRAHLEN // 8, 5 * STRAHLEN // 8):
+        mensch[i] = 0.5 + 0.1 * math.sin(i)
+    assert fp.scan_versatz_m(ruhe, mensch, *GRENZEN) < fp.SCAN_BEWEGT_M / 3
+    # Flur ohne Ende in Reichweite: Bewegung längs nicht erkennbar -> None
+    flur = scan_im_raum(0.0, raum=FLUR)
+    assert fp.scan_versatz_m(flur, scan_im_raum(-0.10, raum=FLUR), *GRENZEN) is None
+    # nicht beurteilbar
+    leer = [math.inf] * STRAHLEN
+    assert fp.scan_versatz_m(ruhe, leer, *GRENZEN) is None
+    assert fp.scan_versatz_m(ruhe, ruhe[:-1], *GRENZEN) is None
+    assert fp.scan_versatz_m(None, ruhe, *GRENZEN) is None
+    assert fp.scan_versatz_m(ruhe, ruhe, 0.05, 12.0, math.nan, WINKEL[1]) is None
+
+
+def test_fk_p_auf_dem_bock_laeuft_durch(lauf):
+    ergebnis, welt = lauf('FK-P')
+    assert ergebnis['vorpruefung'] == [] and ergebnis['abbruch'] is None
+    assert [lauf_['phase'] for lauf_ in ergebnis['laeufe']] == list(fp.PROGRAMME['FK-P'])
+    # die Räder drehten: Odometrie zählte Weg, der Laser stand
+    assert welt.befohlen_m > 0.3
+    assert welt.gesendet[-1][1] == 0.0
+    _nur_gerade(welt)
+
+
+def test_fk_p_am_boden_bricht_ab(lauf):
+    """Befund: am Boden lief FK-P mit --aufgebockt ohne Abbruch durch (1100
+    Rückwärtsbefehle, 2,7 m). Jetzt bricht es nach wenigen cm ab."""
+    ergebnis, welt = lauf('FK-P', aufgebockt=False)
+    assert 'nicht aufgebockt' in (ergebnis['abbruch'] or '')
+    assert 'Laser' in ergebnis['abbruch']
+    assert ergebnis['abbruch'].startswith('Phase S')
+    assert -welt.x < 0.10
+    assert welt.gesendet[-1][1] == 0.0
+
+
+def test_fk_p_ohne_laser_sendet_nichts(lauf):
+    ergebnis, welt = lauf('FK-P', laser=False)
+    assert any('Laser' in g for g in ergebnis['vorpruefung'])
+    assert welt.gesendet == []
+
+
+def test_fk_p_laser_faellt_aus_abbruch(lauf):
+    ergebnis, welt = lauf('FK-P', laser_aus_nach_rueck_s=1.0)
+    assert 'Laser' in (ergebnis['abbruch'] or '') and 'veraltet' in ergebnis['abbruch']
+    spaet = [g for g in welt.rueckwaerts if g[0] > welt.erster_rueck + 1.0]
+    assert len(spaet) <= (fp.SCAN_MAX_ALTER_S + SCAN_TAKT) * fp.RATE_HZ + 1
+    assert welt.gesendet[-1][1] == 0.0
+
+
+def test_fk_p_im_flur_ohne_tragende_flaechen_startet_nicht(lauf):
+    ergebnis, welt = lauf('FK-P', raum=FLUR)
+    assert any('nicht beurteilbar' in g for g in ergebnis['vorpruefung'])
+    assert welt.gesendet == []
+
+
+def test_fk_l_braucht_keinen_laser(lauf):
+    ergebnis, welt = lauf('FK-L', laser=False, aufgebockt=False)
+    assert ergebnis['abbruch'] is None and welt.rueckwaerts
 
 
 def test_fk_l_mit_odometrie_wie_gewollt(lauf):

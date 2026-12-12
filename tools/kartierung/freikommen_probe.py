@@ -7,7 +7,9 @@ ACHTUNG: Dieses Werkzeug bestromt den Antrieb, wenn der Start der Probe
     gleichnamigen, festgehaltenen Auftrags (docs/handkartierung/AUFTRAG.md;
     LAB-1 deckt die Probe nicht; Entscheidung des Integrators 4.10) und
   * ``--aufgebockt`` (FK-P: beide Räder hängen frei; das Werkzeug bricht ab,
-    sobald der Kreisel Drehung misst) bzw. ``--freies-labor`` (FK-L: hinter
+    sobald der Laser Bewegung sieht: FK-P fährt nur gerade, und gerade
+    Fahrt auf dem Boden misst der Kreisel nicht, seit der Gegenprüfung)
+    bzw. ``--freies-labor`` (FK-L: hinter
     Amadeus mindestens 1 m frei, niemand dahinter; nach hinten sieht er
     nichts).
 
@@ -59,12 +61,16 @@ Räder stehen, Kreisel frisch und ruhig, auf ``/cmd_vel_nav`` hört nur der
 Glätter und sendet niemand (2 s gelauscht; ein Fahrtor wäre ein Sender), der
 Glätter hat min_velocity x unter null (Overlay geladen), kein NOT-AUS. Ist
 die Vorprüfung nicht frei, sendet es nichts. Abbruch mit Nullbefehlen bei
-Kreiseldrehung (FK-P), Zustand oder Kreisel alt, Radsensoren nicht gesund,
+Kreiseldrehung (FK-P), FK-P: der Laser (/scan_normiert) fehlt, ist alt
+oder sieht Bewegung (Versatz gegen den ersten Scan der Phase über 3 cm in
+zwei Scans hintereinander, ``scan_versatz_m``: Amadeus steht nicht auf dem
+Bock), Zustand oder Kreisel alt, Radsensoren nicht gesund,
 fremdem Sender, NOT-AUS, SIGINT/SIGTERM, Odometrie (/odom) fehlt oder ist
 älter als 0,3 s oder die Startlage einer Phase fehlt (jede Phase; ohne
 frische Odometrie sendet FK-L keinen Rückwärtsbefehl, seit der
 Gegenprüfung), FK-L: Strecke über 0,42 m oder seitlich mehr als 5 cm. Die
-Vorprüfung verlangt frische Odometrie. Fällt das Werkzeug aus, hält der Glätter nach 0,5 s
+Vorprüfung verlangt frische Odometrie, bei FK-P auch einen frischen,
+beurteilbaren Laser. Fällt das Werkzeug aus, hält der Glätter nach 0,5 s
 und die Basis nach 0,25 s. Physisch halten der Funk-Not-Halt und der
 Not-Halt am Roboter.
 
@@ -102,6 +108,9 @@ BEFEHL_TOPIC = '/cmd_vel_nav'
 GLAETTER_TOPIC = '/cmd_vel_smoothed'
 MONITOR_TOPIC = '/cmd_vel'
 ODOM_TOPIC = '/odom'
+# Laser der Basis der Raumfahrt (scan_vereinheitlichen: feste Strahlenzahl,
+# Strahl i hat in jedem Scan dieselbe Richtung)
+SCAN_TOPIC = '/scan_normiert'
 GLAETTER = 'velocity_smoother'
 BASIS = basis.BASIS
 STUFEN = {'FK-P': 'aufgebockt', 'FK-L': 'freies Labor'}
@@ -121,6 +130,30 @@ L_ZEIT_S = math.floor(L_ABBRUCH_M / abs(V_RUECK) * RATE_HZ) / RATE_HZ
 # /odom (EKF mit 30 Hz): älter als das heißt Lage unbekannt; dieselbe Frist
 # wie für den Zustand von base_hardware (ZUSTAND_MAX_ALTER_S).
 ODOM_MAX_ALTER_S = 0.3
+# FK-P, Schutz „nicht aufgebockt“ (seit der Gegenprüfung): FK-P fährt nur
+# gerade; das sieht auf dem Boden nur der Laser (der Kreisel misst keine
+# Drehung). scan_versatz_m schätzt die Verschiebung des Lasers gegen den
+# ersten Scan der Phase (in Ruhe aufgenommen), Punkt zu Fläche über alle
+# Strahlen, deren Fläche die Richtung trägt (Flächen längs der Fahrt tragen
+# nichts), ohne TF und unabhängig von der Einbaurichtung des Lasers. Ruhend
+# auf dem Bock bleibt sie beim Rauschen des Lasers (wenige mm), ein Mensch im
+# Blick fällt als Ausreißer heraus. Grenze 3 cm in zwei Scans hintereinander:
+# Abbruch nach wenigen cm, lange vor dem Programmweg (Phase S allein 0,2 m).
+# Sieht der Laser nicht in beiden Richtungen genug Flächen (etwa nur zwei
+# Flurwände), ist die Bewegung nicht erkennbar: FK-P startet dann nicht.
+SCAN_MAX_ALTER_S = 0.3        # drei Scanperioden (10 Hz)
+SCAN_BEWEGT_M = 0.03
+SCAN_BEWEGT_SCANS = 2
+SCAN_NACHBAR_SPRUNG_M = 0.05  # Nachbarstrahlen auf derselben Fläche
+# Normale der Fläche: Gerade durch die Punkte eines Fensters von etwa 0,20 m
+# quer zum Strahl (so viele Strahlen, wie dafür nötig sind, höchstens ±60):
+# Nachbarn allein lägen im Rauschen des Lasers. Näher als etwa 0,6 m reicht
+# das Fenster nicht; solche Strahlen zählen nicht.
+SCAN_FENSTER_M = 0.20
+SCAN_FENSTER_MAX = 60
+SCAN_STREIFEND = 0.3          # |cos| zwischen Strahl und Flächennormale mindestens
+SCAN_AUSREISSER_M = (0.20, 0.05)   # zwei Durchgänge: Reste darüber fallen heraus
+SCAN_MIN_GEWICHT = 20.0       # kleinster Eigenwert von Σ n nᵀ (≈ 20 voll tragende Strahlen)
 STEHEN_RPM = basis.STEHEN_RPM
 RICHTUNG_AB = basis.RICHTUNG_AB
 GLEITEND_S = basis.GLEITEND_S
@@ -149,6 +182,93 @@ PROGRAMME = {'FK-P': ('S', 'V', 'K', 'A'), 'FK-L': ('L',)}
 # Phasen, in denen nach dem Rückwärtsabschnitt nichts gesendet wird
 OHNE_BEFEHL = tuple(k for k, (_text, teile) in PHASEN.items()
                     if any(v is None for _d, v, _n in teile))
+
+
+def _versatz_loesen(zeilen):
+    """Kleinste Quadrate n·d = -c·dr in 2D -> (dx, dy) oder None (nicht in
+    beiden Richtungen getragen: kleinster Eigenwert unter SCAN_MIN_GEWICHT)."""
+    a = sum(nx * nx for nx, _ny, _c, _dr in zeilen)
+    b = sum(nx * ny for nx, ny, _c, _dr in zeilen)
+    d = sum(ny * ny for _nx, ny, _c, _dr in zeilen)
+    mitte, halb = 0.5 * (a + d), math.hypot(0.5 * (a - d), b)
+    if mitte - halb < SCAN_MIN_GEWICHT:
+        return None
+    bx = -sum(nx * c * dr for nx, _ny, c, dr in zeilen)
+    by = -sum(ny * c * dr for _nx, ny, c, dr in zeilen)
+    det = a * d - b * b
+    return (d * bx - b * by) / det, (a * by - b * bx) / det
+
+
+def scan_versatz_m(referenz, aktuell, range_min, range_max, angle_min, angle_increment):
+    """Verschiebung des Lasers (m) zwischen zwei Scans gleicher Strahlenzahl.
+
+    Punkt zu Fläche: Für jeden Strahl, der in beiden Scans gültig ist und
+    dessen Fenster (etwa SCAN_FENSTER_M quer) im ersten Scan eine
+    zusammenhängende Fläche zeigt, gibt die Normale n dieser Fläche (Gerade
+    durch die Punkte des Fensters) und die Abstandsänderung dr die Gleichung
+    n·d = -(n·u)·dr (u Strahlrichtung; genau für ebene Flächen, ohne
+    Drehung). Gelöst in 2D mit kleinsten Quadraten, Ausreißer (Menschen,
+    bewegte Dinge, Ecken) in zwei Durchgängen entfernt. None: nicht
+    beurteilbar (Strahlenzahl, Werte, zu wenig tragende Flächen in einer
+    Richtung).
+    """
+    if referenz is None or aktuell is None or len(referenz) != len(aktuell):
+        return None
+    try:
+        r_min, r_max = float(range_min), float(range_max)
+        start, schritt = float(angle_min), float(angle_increment)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(start) and math.isfinite(schritt) and schritt != 0.0):
+        return None
+    anzahl = len(referenz)
+
+    def gueltig(r):
+        return math.isfinite(r) and r_min <= r <= r_max
+
+    # Punkte des ersten Scans und Summen für die Fenster (Präfixsummen)
+    cosinus = [math.cos(start + i * schritt) for i in range(anzahl)]
+    sinus = [math.sin(start + i * schritt) for i in range(anzahl)]
+    summen = [(0, 0.0, 0.0, 0.0, 0.0, 0.0)]
+    for i in range(anzahl):
+        r = referenz[i]
+        bruch = (not gueltig(r) or (i > 0 and not (
+            gueltig(referenz[i - 1])
+            and abs(r - referenz[i - 1]) <= SCAN_NACHBAR_SPRUNG_M)))
+        x, y = (r * cosinus[i], r * sinus[i]) if gueltig(r) else (0.0, 0.0)
+        b, sx, sy, sxx, sxy, syy = summen[-1]
+        summen.append((b + bruch, sx + x, sy + y, sxx + x * x, sxy + x * y, syy + y * y))
+    zeilen = []
+    for i in range(anzahl):
+        r0, r1 = referenz[i], aktuell[i]
+        if not (gueltig(r0) and gueltig(r1)) or r0 <= 0.0:
+            continue
+        k = max(3, math.ceil(0.5 * SCAN_FENSTER_M / (r0 * abs(schritt))))
+        if k > SCAN_FENSTER_MAX or i - k < 0 or i + k >= anzahl:
+            continue
+        n_fenster = 2 * k + 1
+        oben, unten = summen[i + k + 1], summen[i - k]
+        # Brüche im Fenster: der erste Strahl darf zum Vorgänger springen
+        if oben[0] - summen[i - k + 1][0] > 0 or not gueltig(referenz[i - k]):
+            continue
+        mx, my = (oben[1] - unten[1]) / n_fenster, (oben[2] - unten[2]) / n_fenster
+        cxx = (oben[3] - unten[3]) / n_fenster - mx * mx
+        cxy = (oben[4] - unten[4]) / n_fenster - mx * my
+        cyy = (oben[5] - unten[5]) / n_fenster - my * my
+        richtung = 0.5 * math.atan2(2.0 * cxy, cxx - cyy)   # Richtung der Geraden
+        nx, ny = -math.sin(richtung), math.cos(richtung)
+        c = nx * cosinus[i] + ny * sinus[i]
+        if abs(c) < SCAN_STREIFEND:
+            continue
+        zeilen.append((nx, ny, c, r1 - r0))
+    versatz = _versatz_loesen(zeilen)
+    for grenze in SCAN_AUSREISSER_M:
+        if versatz is None:
+            return None
+        dx, dy = versatz
+        zeilen = [z for z in zeilen if abs(z[0] * dx + z[1] * dy + z[2] * z[3]) <= grenze]
+        versatz = _versatz_loesen(zeilen)
+    return None if versatz is None else math.hypot(*versatz)
 
 
 def befehl(kennung, t):
@@ -520,7 +640,7 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
     from nav_msgs.msg import Odometry
     from rcl_interfaces.srv import GetParameters
     from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-    from sensor_msgs.msg import Imu
+    from sensor_msgs.msg import Imu, LaserScan
     from std_msgs.msg import Bool, String
 
     try:
@@ -533,7 +653,9 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
     node = rclpy.create_node(KNOTEN, start_parameter_services=False)
     z = {'daten': None, 'zeit': None, 'kreisel': deque(), 'kreisel_zeit': None,
          'notaus': None, 'empfangen': 0, 'gesendet': 0, 'lauf': None, 'beginn': None,
-         'gestartet': False, 'stand': None, 'odom': None, 'odom_zeit': None}
+         'gestartet': False, 'stand': None, 'odom': None, 'odom_zeit': None,
+         'scan': None, 'scan_zeit': None, 'scan_grenzen': None, 'scan_ref': None,
+         'scan_versatz': None, 'scan_ueber': 0}
 
     def jetzt_rel():
         return time.monotonic() - z['beginn']
@@ -573,6 +695,26 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
         if z['lauf'] is not None:
             z['lauf']['odom'].append((round(jetzt_rel(), 4), p.position.x, p.position.y, gier))
 
+    def on_scan(msg):
+        try:
+            ranges = tuple(float(r) for r in msg.ranges)
+            grenzen = (float(msg.range_min), float(msg.range_max),
+                       float(msg.angle_min), float(msg.angle_increment))
+        except (TypeError, ValueError):
+            return
+        z['scan'], z['scan_zeit'], z['scan_grenzen'] = ranges, time.monotonic(), grenzen
+        if z['lauf'] is None:
+            return
+        if z['scan_ref'] is None:
+            z['scan_ref'] = ranges        # erster Scan der Phase, Amadeus in Ruhe
+            return
+        versatz = scan_versatz_m(z['scan_ref'], ranges, *grenzen)
+        z['scan_versatz'] = versatz
+        if versatz is None or versatz > SCAN_BEWEGT_M:
+            z['scan_ueber'] += 1
+        else:
+            z['scan_ueber'] = 0
+
     def on_befehl(_):
         z['empfangen'] += 1
 
@@ -586,6 +728,8 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
     node.create_subscription(Twist, GLAETTER_TOPIC, on_twist('glaetter'), 50)
     node.create_subscription(Twist, MONITOR_TOPIC, on_twist('monitor'), 50)
     node.create_subscription(Odometry, ODOM_TOPIC, on_odom, 50)
+    if args.stufe == 'FK-P':
+        node.create_subscription(LaserScan, SCAN_TOPIC, on_scan, qos_profile_sensor_data)
     pub = node.create_publisher(Twist, BEFEHL_TOPIC, 10)
 
     def sende(v):
@@ -633,6 +777,10 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
         return (z['odom'] is not None and z['odom_zeit'] is not None
                 and 0.0 <= jetzt - z['odom_zeit'] <= ODOM_MAX_ALTER_S)
 
+    def laser_frisch(jetzt):
+        return (z['scan'] is not None and z['scan_zeit'] is not None
+                and 0.0 <= jetzt - z['scan_zeit'] <= SCAN_MAX_ALTER_S)
+
     def stoerung(kennung, start_lage):
         jetzt = time.monotonic()
         if stopp['grund']:
@@ -650,6 +798,15 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
         if mittel is not None and abs(mittel) > basis.KREISEL_GRENZE:
             return (f'Kreisel misst Drehung ({mittel:+.3f} rad/s)'
                     + (': Amadeus ist nicht aufgebockt' if args.stufe == 'FK-P' else ''))
+        if args.stufe == 'FK-P':
+            if not laser_frisch(jetzt):
+                return f'Laser ({SCAN_TOPIC}) fehlt oder ist veraltet'
+            if z['scan_ueber'] >= SCAN_BEWEGT_SCANS:
+                versatz = z['scan_versatz']
+                return ('Laser sieht Bewegung ('
+                        + ('nicht beurteilbar' if versatz is None
+                           else f'Versatz {versatz:.3f} m')
+                        + '): Amadeus ist nicht aufgebockt')
         fremd = max(0, z['empfangen'] - z['gesendet'])
         if fremd > basis.FREMD_MAX:
             return f'fremder Sender auf {BEFEHL_TOPIC} ({fremd} Nachrichten über den eigenen)'
@@ -729,6 +886,13 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
             gruende.append('Kreisel fehlt oder ist veraltet')
         if not odom_frisch(jetzt):
             gruende.append(f'Odometrie ({ODOM_TOPIC}) fehlt oder ist veraltet')
+        if args.stufe == 'FK-P':
+            if not laser_frisch(jetzt):
+                gruende.append(f'Laser ({SCAN_TOPIC}) fehlt oder ist veraltet '
+                               '(FK-P erkennt „nicht aufgebockt“ nur am Laser)')
+            elif scan_versatz_m(z['scan'], z['scan'], *z['scan_grenzen']) is None:
+                gruende.append(f'Laser ({SCAN_TOPIC}) nicht beurteilbar (zu wenig '
+                               'Flächen in einer Richtung: Bewegung nicht erkennbar)')
         if z['notaus'] is True:
             gruende.append('NOT-AUS gemeldet')
         if stopp['grund']:
@@ -750,6 +914,7 @@ def ros_lauf(args, programm, nur_vorpruefung=False):
                             'monitor': [], 'odom': [], 'gesendet': []}
                     ergebnis['laeufe'].append(lauf)
                     z['beginn'] = time.monotonic()
+                    z['scan_ref'], z['scan_versatz'], z['scan_ueber'] = None, None, 0
                     z['lauf'] = lauf
                     start_lage = z['odom'] if odom_frisch(time.monotonic()) else None
                     grund = None
