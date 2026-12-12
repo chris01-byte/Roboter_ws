@@ -2206,7 +2206,13 @@ bestätigte jüngste Probe, Annahmen, Texte. Kein neues Abonnement (ast-Test).
 nachgerechnete Halteregel (Abschnitt beobachten) und die Art der Freigabe des Wächters
 im Takt 0,05 s ab der ersten Freigabe; Abweichungen ab 0,25 s (Takt des Wächters plus
 Takt der Nachrechnung) in `ergebnis.lagepruefung.vergleich_waechter`, dazu erste Freigabe
-und erster Verlust beider. Im Entwicklungslauf mit Versetzen: keine Abweichung, Verlust
+und erster Verlust beider. `abweichungen` vergleicht nur frei gegen gesperrt; seit der
+Gegenprüfung vergleicht `abweichungen_art` auch die Art (`confirmed` gegen `supported`
+usw., Nachrechnung aus `halteregel.arten`; Entwurf 6.3 braucht die Art für „übersehen“),
+und `verzoegerung` hält je Wechsel des Urteils die Zeit von der Probe zum Status des
+Wächters fest (Verteilung). Die Toleranz 0,25 s liegt über dieser Verzögerung: Was
+innerhalb eines Statustakts geschieht (etwa eine Annahme zwischen Probe und Status),
+sieht der Vergleich nicht. Im Entwicklungslauf mit Versetzen: keine Abweichung, Verlust
 nachgerechnet 102,386 s, beim Wächter 102,42 s.
 
 **Neue Schlüssel in `erwartet`** (nur ab pruefen, sonst Fehler beim Laden;

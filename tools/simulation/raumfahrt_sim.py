@@ -2654,7 +2654,7 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
     if isinstance(lp, dict) and isinstance(lp.get('halteregel'), dict):
         try:
             lp['vergleich_waechter'] = halteregel_vergleich(
-                lp['halteregel'], waechter, math.inf if bis is None else bis)
+                lp['halteregel'], waechter, math.inf if bis is None else bis, proben=proben)
         except Exception as fehler:  # noqa: BLE001
             lp['vergleich_waechter'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     return aus

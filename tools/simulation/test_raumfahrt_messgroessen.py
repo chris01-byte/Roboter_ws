@@ -2142,6 +2142,35 @@ def test_halteregel_gegen_den_waechter():
         'abweichungen'] == []
 
 
+def test_halteregel_vergleich_mit_art_und_verzoegerung():
+    """Seit der Gegenprüfung: die Art (confirmed gegen supported) wird mitverglichen, und die
+    Verzögerung von der Probe zum Status je Wechsel des Urteils steht daneben."""
+    halte = {'erste_freigabe_s': 3.0, 'gesperrt': [], 'verloren': [],
+             'arten': [[3.0, 'confirmed'], [6.0, 'supported']]}
+    # frei/gesperrt gleich (beide frei), aber der Wächter hält confirmed bis 8,0 s
+    waechter = [_w(3.0, True), _w(8.0, True, freigabe='supported', urteil='supported')]
+    v = mg.halteregel_vergleich(halte, waechter, bis=10.0)
+    assert v['abweichungen'] == [] and v['art_verglichen'] is True
+    assert v['abweichungen_art'] == [[6.0, 8.0, 'confirmed', 'supported']]
+    assert v['abweichung_art_s'] == pytest.approx(2.0)
+    # ohne Arten der Nachrechnung (alte Läufe): kein Vergleich der Art
+    alt = mg.halteregel_vergleich({k: v for k, v in halte.items() if k != 'arten'}, waechter,
+                                  bis=10.0)
+    assert alt['art_verglichen'] is False and alt['abweichungen_art'] == []
+    # Verzögerung: Probe 4,0 refuted, Status mit refuted 4,15; Probe 5,0 confirmed, Status 5,1
+    proben = [_probe(3.5, 'confirmed'), _probe(4.0, 'refuted'), _probe(4.5, 'skipped'),
+              _probe(5.0, 'confirmed'), _probe(6.0, 'supported')]
+    w2 = [_w(3.0, True), _w(4.15, True, urteil='refuted'), _w(5.1, True)]
+    d = mg.status_verzoegerung(proben, w2)
+    assert d['werte_s'] == [0.15, 0.1] and d['ohne_status'] == 1   # supported fehlt
+    assert d['max_s'] == 0.15 and d['wechsel'] == 3
+    assert mg.halteregel_vergleich(halte, w2, bis=10.0, proben=proben)['verzoegerung'] == d
+    # die Nachrechnung schreibt die Arten ab der ersten Freigabe
+    proben3 = [_probe(t, 'confirmed') for t in (0.5, 1.0, 1.5)] + [_probe(2.0, 'supported')]
+    h = mg.halteregel_nachrechnen(proben3, _fahrt([(3.0, 0.0, 0.0)]), t_ende=2.6)
+    assert h['arten'][0][1] == 'confirmed' and h['arten'][0][0] == h['erste_freigabe_s']
+
+
 def test_standort_messen_und_erwartet_pruefen():
     waechter = [_w(1.0, True)]
     r = mg.standort_messen(waechter, [], [(0.0, True)], {}, _fahrt([(2.0, 0, 0)]), [], [],

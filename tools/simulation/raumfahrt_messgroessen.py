@@ -2311,8 +2311,9 @@ def halteregel_nachrechnen(proben, verlauf=(), bereit=None, t_ende=None, odom_pa
     Lokalisierers), beginnt die Regel neu wie beim Wächter (reset).
 
     -> {'regel', 'takt_s', 'erste_freigabe_s', 'gesperrt': [[t0, t1, Art, Grund], …] ab der
-    ersten Freigabe (Arten aus POSE_CHECK_KINDS), 'verloren': [[t, Art], …],
-    'neu_begonnen_s': [...]}
+    ersten Freigabe (Arten aus POSE_CHECK_KINDS), 'arten': [[t, Art], …] ab der ersten
+    Freigabe bei jeder Änderung, auch frei (confirmed, supported; seit der Gegenprüfung für
+    den Vergleich der Art mit dem Wächter), 'verloren': [[t, Art], …], 'neu_begonnen_s': [...]}
     """
     lc = lc or vertrag_modul()
     regel = dict(HALTEREGEL, **(regel or {}))
@@ -2322,7 +2323,7 @@ def halteregel_nachrechnen(proben, verlauf=(), bereit=None, t_ende=None, odom_pa
     if t_ende is not None:
         proben = [p for p in proben if p[t_] <= float(t_ende) + 1e-9]
     aus = {'regel': regel, 'takt_s': takt_s, 'erste_freigabe_s': None, 'gesperrt': [],
-           'verloren': [], 'neu_begonnen_s': []}
+           'arten': [], 'verloren': [], 'neu_begonnen_s': []}
     if not proben:
         return aus
     t0 = float(proben[0][t_])
@@ -2364,6 +2365,8 @@ def halteregel_nachrechnen(proben, verlauf=(), bereit=None, t_ende=None, odom_pa
         if gesamt and aus['erste_freigabe_s'] is None:
             aus['erste_freigabe_s'] = round(t, 3)
         if aus['erste_freigabe_s'] is not None:
+            if not aus['arten'] or aus['arten'][-1][1] != art:
+                aus['arten'].append([round(t, 3), art])
             if not frei and (offen is None or offen[1] != art):
                 if offen is not None:
                     schliessen(t)
@@ -2434,7 +2437,8 @@ def lagepruefung_auswerten(proben, verlauf=(), t_bezug=None, bereit=None,
         'rechenzeit_ms': None if not rechenzeiten else {
             'median': round(rechenzeiten[len(rechenzeiten) // 2], 2),
             'max': round(rechenzeiten[-1], 2)},
-        'halteregel': dict(halte, gesperrt=halte['gesperrt'][:50]),
+        'halteregel': dict(halte, gesperrt=halte['gesperrt'][:50],
+                           arten=halte['arten'][:400]),
         'bis_bezug_s': None if bis is None else round(float(bis), 3),
         'freigabe_erworben_bis_bezug': erst is not None and bis is not None and erst <= bis,
         'gesperrt_bis_bezug': [g for g in halte['gesperrt'] if bis is None or g[0] <= bis][:50],
@@ -2962,16 +2966,74 @@ def texte_nie(woerter, waechter, mission, text: str = '', start_wand: float = 0.
             'treffer_zahl': len(treffer)}
 
 
+def _abweichungen(t0: float, t1: float, takt_s: float, gleich, toleranz_s: float) -> list:
+    """Fenster [t0, t1] im Takt: wo gleich(t) falsch ist, als [[a, b, Info], …] ab
+    ``toleranz_s`` Länge (Info: Rückgabe von gleich, wenn sie kein Wahrheitswert ist)."""
+    abweichungen, offen = [], None
+    for i in range(int(max(0.0, t1 - t0) / takt_s) + 1):
+        t = t0 + i * takt_s
+        ok, info = gleich(t)
+        if not ok:
+            if offen is None:
+                offen = [round(t, 3), None, *info]
+        elif offen is not None:
+            offen[1] = round(t, 3)
+            abweichungen.append(offen)
+            offen = None
+    if offen is not None:
+        offen[1] = round(t1, 3)
+        abweichungen.append(offen)
+    return [x for x in abweichungen if x[1] - x[0] >= toleranz_s - 1e-9]
+
+
+def status_verzoegerung(proben, waechter, bis: float = math.inf) -> dict:
+    """Verzögerung von der Probe zum Status des Wächters je Wechsel des Urteils.
+
+    Für jede gewertete Probe (URTEILE), deren Urteil anders ist als das der vorigen und als
+    das, das der Wächter bei ihrem Empfang meldete: Zeit bis zur ersten Zeile des Wächters
+    mit diesem Urteil (Empfang beim Beobachter, beide). Die erste Probe zählt nicht (kein
+    Wechsel). -> {'wechsel', 'ohne_status', 'min_s', 'median_s', 'max_s', 'werte_s': [...]}"""
+    t_, u_ = _SP['t_s'], _SP['urteil']
+    gewertet = sorted((p for p in proben or () if p[u_] in URTEILE and p[t_] <= bis),
+                      key=lambda p: p[t_])
+    zeilen = sorted(waechter or (), key=lambda z: z[0])
+    werte, ohne, vorher = [], 0, None
+    for p in gewertet:
+        wechsel = vorher is not None and p[u_] != vorher
+        vorher = p[u_]
+        if not wechsel:
+            continue
+        jetzt = _zeile_bei(zeilen, p[t_])
+        if jetzt is not None and jetzt[_WS['urteil']] == p[u_]:
+            continue
+        z = next((z for z in zeilen if z[0] >= p[t_] - 1e-9 and z[_WS['urteil']] == p[u_]),
+                 None)
+        if z is None:
+            ohne += 1
+        else:
+            werte.append(round(z[0] - p[t_], 3))
+    sortiert = sorted(werte)
+    return {'wechsel': len(werte) + ohne, 'ohne_status': ohne,
+            'min_s': sortiert[0] if sortiert else None,
+            'median_s': sortiert[len(sortiert) // 2] if sortiert else None,
+            'max_s': sortiert[-1] if sortiert else None, 'werte_s': werte[:60]}
+
+
 def halteregel_vergleich(halte: dict, waechter, bis: float = math.inf,
                          toleranz_s: float = VERGLEICH_TOLERANZ_S,
-                         takt_s: float = HALTEREGEL_TAKT_S) -> dict:
+                         takt_s: float = HALTEREGEL_TAKT_S, proben=None) -> dict:
     """Nachgerechnete Halteregel (halteregel_nachrechnen) gegen den echten Wächter (rein).
 
     Verglichen im Takt ``takt_s`` ab der ersten Freigabe (der frühere Zeitpunkt von
     Nachrechnung und Wächter; davor ist die Nachrechnung an /localization/ready gebunden
     und sagt nichts über die Lageprüfung allein) bis ``bis``: frei nach der Nachrechnung
     (in keinem Fenster „gesperrt“) gegen frei nach dem Wächter (pose_check.kind confirmed
-    oder supported). Abweichungen kürzer als ``toleranz_s`` zählen nicht. Dazu erste
+    oder supported) in ``abweichungen``; seit der Gegenprüfung auch die Art selbst
+    (confirmed, supported, unchecked, …; Nachrechnung aus ``halte['arten']``) in
+    ``abweichungen_art`` (die Art braucht Entwurf 6.3 für „übersehen“). Abweichungen kürzer
+    als ``toleranz_s`` zählen nicht; die Toleranz liegt über der Verzögerung von der Probe
+    zum Status des Wächters (``verzoegerung``, je Wechsel des Urteils, mit ``proben``), der
+    Vergleich sieht also nicht, was innerhalb eines Statustakts geschieht. Dazu erste
     Freigabe und erster Verlust beider. Nur festgehalten, kein Kriterium.
     """
     halte = halte or {}
@@ -2984,7 +3046,10 @@ def halteregel_vergleich(halte: dict, waechter, bis: float = math.inf,
            'verloren_nachgerechnet_s': next((v[0] for v in halte.get('verloren') or ()), None),
            'verloren_waechter_s': next((z[0] for z in zeilen if z[_WS['verloren']] is True),
                                        None),
-           'abweichungen': [], 'abweichung_s': 0.0}
+           'abweichungen': [], 'abweichung_s': 0.0, 'abweichungen_art': [],
+           'abweichung_art_s': 0.0, 'art_verglichen': False}
+    if proben is not None:
+        aus['verzoegerung'] = status_verzoegerung(proben, waechter, bis)
     if not mit_art:
         return aus
     erste = halte.get('erste_freigabe_s')
@@ -2994,30 +3059,34 @@ def halteregel_vergleich(halte: dict, waechter, bis: float = math.inf,
         return aus
     t0 = float(min(beginn))
     t1 = float(bis) if math.isfinite(bis) else float(zeilen[-1][0])
-    abweichungen, offen = [], None
-    for i in range(int(max(0.0, t1 - t0) / takt_s) + 1):
-        t = t0 + i * takt_s
+
+    def frei_gleich(t):
         z = _zeile_bei(zeilen, t)
         w_art = None if z is None else z[_WS['freigabe_art']]
         w_frei = w_art in FREIGABE_ARTEN
-        n_art = next((a for a, b, art in gesperrt if a <= t < b), None) if erste is not None \
-            else 'vor_erster_freigabe'
-        n_frei = erste is not None and t >= erste and n_art is None
-        if erste is not None and t < erste:
+        if erste is None or t < erste:
             n_art = 'vor_erster_freigabe'
-        if w_frei != n_frei:
-            if offen is None:
-                offen = [round(t, 3), None, w_art, n_art or 'frei']
-        elif offen is not None:
-            offen[1] = round(t, 3)
-            abweichungen.append(offen)
-            offen = None
-    if offen is not None:
-        offen[1] = round(t1, 3)
-        abweichungen.append(offen)
-    lang = [a for a in abweichungen if a[1] - a[0] >= toleranz_s - 1e-9]
+        else:
+            n_art = next((art for a, b, art in gesperrt if a <= t < b), None)
+        n_frei = erste is not None and t >= erste and n_art is None
+        return w_frei == n_frei, (w_art, n_art or 'frei')
+    lang = _abweichungen(t0, t1, takt_s, frei_gleich, toleranz_s)
     aus['abweichungen'] = lang[:30]
     aus['abweichung_s'] = round(sum(a[1] - a[0] for a in lang), 3)
+    arten = [(float(t), art) for t, art in halte.get('arten') or ()]
+    if arten and erste is not None:
+        zeiten = [t for t, _ in arten]
+
+        def art_gleich(t):
+            z = _zeile_bei(zeilen, t)
+            w_art = None if z is None else z[_WS['freigabe_art']]
+            i = bisect.bisect_right(zeiten, t) - 1
+            n_art = 'vor_erster_freigabe' if i < 0 else arten[i][1]
+            return w_art == n_art, (w_art, n_art)
+        lang_art = _abweichungen(max(t0, erste), t1, takt_s, art_gleich, toleranz_s)
+        aus['abweichungen_art'] = lang_art[:30]
+        aus['abweichung_art_s'] = round(sum(a[1] - a[0] for a in lang_art), 3)
+        aus['art_verglichen'] = True
     return aus
 
 
