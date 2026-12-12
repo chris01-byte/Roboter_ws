@@ -133,13 +133,14 @@ Betriebsarten:
     raumfahrt_kern.launch.py; start_raumfahrt.sh reicht sie weiter). Das
     Werkzeug leitet sie nie aus dem ab, was läuft: Es prüft, dass die
     laufenden Knoten genau zu ihr passen; jede höhere, niedrigere oder
-    gemischte Einstellung ist ein Grund. Prüfbar sind in diesem Stand aus,
-    beobachten, pruefen und suchen (umsehen: noch nicht gebaut, argparse
-    lehnt ab). ``--zustand``: die Schalter WIEDERFINDEN_SCHALTER
+    gemischte Einstellung ist ein Grund. Prüfbar sind in diesem Stand alle
+    fünf: aus, beobachten, pruefen, suchen und umsehen. ``--zustand``: die
+    Schalter WIEDERFINDEN_SCHALTER
     (continuous_pose_check des global_scan_localizer ab beobachten;
     continuous_pose_check und unbidden_motion_watch des localization_guard
     und report_localization_state des mission_manager ab pruefen;
-    auto_relocalization des localization_guard ab suchen), je
+    auto_relocalization des localization_guard ab suchen; allow_look_around
+    des localization_guard ab umsehen), je
     einzeln abgefragt und mit list_parameters gegengeprüft: unterhalb ihrer
     Stufe „nicht deklariert oder false“, ab ihr true. Mit aus ist „nicht
     lesbar“, etwa ohne Antwort während einer Vollscan-Suche, nur ein
@@ -147,7 +148,11 @@ Betriebsarten:
     Empfänger (WIEDERFINDEN_BELEG). Sender der Statusthemen
     (WIEDERFINDEN_QUELLEN): /localization/pose_check_json ab beobachten genau
     global_scan_localizer, /localization/continuity_epoch ab pruefen genau
-    localization_guard, darunter niemand. Empfänger: ab pruefen liest
+    localization_guard, mit umsehen /localization/look_around_window genau
+    localization_guard und /localization/look_around_json genau
+    localization_look_around, darunter niemand. Knoten (WIEDERFINDEN_KNOTEN):
+    localization_look_around läuft genau mit umsehen (sonst ein Grund, auch
+    ohne Antrieb; fehlt er mit umsehen, ebenso). Empfänger: ab pruefen liest
     localization_guard /cmd_vel_nav mit (die Fahrbefehlskette erwartet ihn
     dann zusätzlich, darunter ist er ein Grund) und mission_manager
     /localization/status_json (darunter nicht). Ab beobachten eine Zeile
@@ -172,16 +177,23 @@ Betriebsarten:
     Missionsregeln Pflicht, ab suchen auch der Wiederfinden-Ablauf
     (WIEDERFINDEN_PFLICHT: ANDERS ist ein Grund), denn dann entscheiden sie
     über Freigabe und Annahme. pruefen mit --antrieb: NICHT
-    FREI (wie oben). Mit aus und passender Einstellung sind alle Ausgaben
-    wie vor dem Paket.
+    FREI (wie oben). Mit umsehen verlangt das Werkzeug dazu im Status des
+    Wächters den Block look_around (Fenster, Schritte, Status des
+    Umsehen-Knotens; fehlt er oder meldet sich der Knoten beim Wächter
+    nicht frisch: ein Grund) und vor dem Start Drehbereich (turn_area.py)
+    und Umsehen-Knoten (localization_look_around.py) als Pflichtvergleich.
+    Ohne --heck-bestaetigt lehnt der Umsehen-Knoten jedes Fenster ab
+    (Bereich hinter Amadeus nicht einsehbar): Amadeus dreht nicht. umsehen
+    geht wie suchen auch mit Antrieb. Mit aus und passender Einstellung sind
+    alle Ausgaben wie vor dem Paket.
 
 ``--bewegung-scharf`` (mit ``--vor-start`` und ``--zustand``, nur mit
-``--wiederfinden pruefen`` oder ``suchen``)
+``--wiederfinden pruefen``, ``suchen`` oder ``umsehen``)
     Der verlangte Zusatz des Pakets Wiederfinden (Startargument
     wiederfinden_bewegung_scharf; start_raumfahrt.sh reicht ihn weiter):
     Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters.
-    ``--zustand``: ab pruefen fragt das Werkzeug unbidden_motion_loss des
-    localization_guard einzeln ab (BEWEGUNG_SCHARF_SCHALTER); mit dem Zusatz
+    ``--zustand``: ab pruefen (mit pruefen, suchen und umsehen) fragt das
+    Werkzeug unbidden_motion_loss des localization_guard einzeln ab (BEWEGUNG_SCHARF_SCHALTER); mit dem Zusatz
     muss er true sein, ohne ihn nicht deklariert oder false (true ohne den
     Zusatz ist ein Grund, nicht lesbar ohne ihn ein Hinweis). Die Zeile zum
     Wächter nennt, ob Bewegung ohne Befehl die Freigabe entzieht
@@ -388,6 +400,12 @@ RAUMFAHRT_KNOTEN = (
     'behavior_server', 'bt_navigator', 'velocity_smoother', 'lifecycle_manager_navigation',
     'collision_monitor', 'lifecycle_manager_collision', 'cmd_vel_mission_gate',
     'safety_monitor', 'mission_manager')
+# Paket Wiederfinden: Knoten, die eine Stufe dazu anlegt (Knoten -> ab Stufe;
+# raumfahrt_kern.launch.py UMSEHEN_KNOTEN, ein Test hält beide gleich). Genau
+# ab ihrer Stufe muss er laufen, darunter nicht: ein Grund, auch ohne Antrieb
+# (_wiederfinden_stufe), wie jede höhere oder niedrigere Einstellung.
+UMSEHEN_KNOTEN = 'localization_look_around'
+WIEDERFINDEN_KNOTEN = {UMSEHEN_KNOTEN: 'umsehen'}
 # Nebenknoten, die Prozesse der Raumfahrt selbst anlegen: die DDS-Ausgabe
 # des Lesers der Radsensoren bzw. des Antriebs (encoder_publication.py,
 # base_hardware isolate_feedback_output) und des Kreisels (nur mit
@@ -404,7 +422,8 @@ NEBENKNOTEN_MUSTER = re.compile(r'(?:launch_ros_[0-9]+|transform_listener_impl_[
 # Diese Knoten dürfen vor dem Start nirgends im Netz laufen: die der
 # Raumfahrt, die einer Kartiersitzung und die übrigen Fahr- und Kartenstarts.
 # Während der Raumfahrt dürfen nur die der Raumfahrt laufen.
-KONFLIKT_KNOTEN = frozenset(RAUMFAHRT_KNOTEN) | frozenset(sitzung.SITZUNGSKNOTEN) | frozenset((
+KONFLIKT_KNOTEN = (frozenset(RAUMFAHRT_KNOTEN) | frozenset(WIEDERFINDEN_KNOTEN)
+                   | frozenset(sitzung.SITZUNGSKNOTEN)) | frozenset((
     'map_server', 'slam_toolbox', 'explore', 'explore_node', 'bt_orchestrator', 'rtabmap',
     'tf_map_odom', 'lifecycle_manager_localization', 'hwt601_lidar_observer', 'kartierdienst'))
 
@@ -845,7 +864,7 @@ VERGLEICH_PFLICHT = ('Fahrtor', 'Missionsdienst', 'Raumfahrt-Profil', 'Raumfahrt
 # Test hält beide gleich). Die verlangte Stufe kommt als Argument, nie aus dem,
 # was läuft.
 WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
 # Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nur zusammen
 # mit suchen mit Antrieb an den Roboter; pruefen allein nur ohne Antrieb, mit
 # Antrieb gilt dafür suchen, das pruefen einschließt (wie
@@ -864,6 +883,10 @@ WIEDERFINDEN_WIRKUNG = {
     'suchen': ('wie pruefen, dazu sucht der Wächter nach einem Verlust im Stand selbst neu '
                '(keine Fahrbefehle) und leert die lokale Kostenkarte; nach gescheiterten '
                'Suchaufträgen braucht Amadeus Hilfe; auch mit Antrieb'),
+    'umsehen': ('wie suchen, dazu darf der Wächter nach einem erschöpften Suchauftrag ein '
+                'Umsehen-Fenster öffnen; ohne --heck-bestaetigt lehnt der Umsehen-Knoten jedes '
+                'Fenster ab (Bereich hinter Amadeus nicht einsehbar): Amadeus dreht nicht; '
+                'auch mit Antrieb'),
 }
 # Schalter (Knoten, Parameter, ab Stufe): unterhalb der Stufe „nicht
 # deklariert oder false“ (ein Stand vor dem Paket kennt ihn nicht), ab der
@@ -877,14 +900,20 @@ WIEDERFINDEN_SCHALTER = (
     ('localization_guard', 'unbidden_motion_watch', 'pruefen'),
     ('mission_manager', 'report_localization_state', 'pruefen'),
     ('localization_guard', 'auto_relocalization', 'suchen'),
+    ('localization_guard', 'allow_look_around', 'umsehen'),
 )
 # Statusthemen des Pakets: Thema -> (einziger Sender, ab Stufe); darunter
 # sendet sie niemand (ein Sender hieße: eine höhere Stufe läuft).
 LAGEPRUEFUNG = '/localization/pose_check_json'
 STETIGKEIT = '/localization/continuity_epoch'
 WAECHTERSTATUS = '/localization/status_json'
+# Stufe umsehen: Fenster-Nummer des Wächters und Status des Umsehen-Knotens
+UMSEHEN_FENSTER = '/localization/look_around_window'
+UMSEHEN_STATUS = '/localization/look_around_json'
 WIEDERFINDEN_QUELLEN = {LAGEPRUEFUNG: ('global_scan_localizer', 'beobachten'),
-                        STETIGKEIT: ('localization_guard', 'pruefen')}
+                        STETIGKEIT: ('localization_guard', 'pruefen'),
+                        UMSEHEN_FENSTER: ('localization_guard', 'umsehen'),
+                        UMSEHEN_STATUS: (UMSEHEN_KNOTEN, 'umsehen')}
 # Empfänger, die das Paket ab einer Stufe anlegt: Thema -> (Knoten, ab Stufe).
 # Ab der Stufe muss der Knoten empfangen, darunter nicht. /cmd_vel_nav liest
 # der Wächter nur mit (Schatten „Bewegung ohne Befehl“); die Fahrbefehlskette
@@ -911,6 +940,10 @@ WIEDERFINDEN_VERGLEICHE = (
      'src/robot_navigation/robot_navigation/relocalization_policy.py', 'pruefen'),
     ('Missionsregeln', 'mission_manager', '*/mission_manager/execution_policy.py',
      'src/mission_manager/mission_manager/execution_policy.py', 'pruefen'),
+    ('Drehbereich', 'robot_navigation', '*/robot_navigation/turn_area.py',
+     'src/robot_navigation/robot_navigation/turn_area.py', 'umsehen'),
+    ('Umsehen-Knoten', 'robot_navigation', '*/robot_navigation/localization_look_around.py',
+     'src/robot_navigation/robot_navigation/localization_look_around.py', 'umsehen'),
 )
 # Ab der Stufe ist ANDERS ein Grund (wie VERGLEICH_PFLICHT): Mit pruefen
 # entscheidet der Wächter mit der Halteregel des Lokalisierungsvertrags
@@ -920,21 +953,26 @@ WIEDERFINDEN_VERGLEICHE = (
 # (execution_policy.order_allowed, Entscheidung 1.1 wie ein Schutzbereich)
 # nur bei streng bestätigter Lage an. Mit suchen hält der Wächter die
 # Freigabe zusätzlich nach dem Wiederfinden-Ablauf (RelocalizationPolicy,
-# hold) und startet danach Suchaufträge. Mit aus und beobachten bleibt
-# ANDERS bei diesen Dateien ein Hinweis (niemand handelt danach).
+# hold) und startet danach Suchaufträge. Mit umsehen entscheidet der
+# Umsehen-Knoten (localization_look_around.py) mit dem Drehbereich
+# (turn_area.py), ob er ein Fenster ablehnt oder dreht. Mit aus und
+# beobachten bleibt ANDERS bei diesen Dateien ein Hinweis (niemand handelt
+# danach).
 WIEDERFINDEN_PFLICHT = {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen',
                         'Lageprüfung': 'pruefen', 'Lokalisierer': 'pruefen',
-                        'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen'}
+                        'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen',
+                        'Drehbereich': 'umsehen', 'Umsehen-Knoten': 'umsehen'}
 # Zusatz bewegung_scharf (Startargument wiederfinden_bewegung_scharf in
 # raumfahrt_kern.launch.py, WIEDERFINDEN_ZUSAETZE_GEBAUT; ein Test hält beide
 # gleich): Schalter des Wächters und die Stufen, mit denen er gilt. Gefragt
 # wird er nur mit diesen Stufen (darunter kann der Wächter ihn nicht haben:
 # ohne unbidden_motion_watch startet er mit ihm nicht).
 BEWEGUNG_SCHARF_SCHALTER = ('localization_guard', 'unbidden_motion_loss')
-BEWEGUNG_SCHARF_STUFEN = ('pruefen', 'suchen')
+BEWEGUNG_SCHARF_STUFEN = ('pruefen', 'suchen', 'umsehen')
 BEWEGUNG_SCHARF_WIRKUNG = ('Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters; '
                            'gerades Schieben ohne Drehung bemerkt er nicht')
-BEWEGUNG_SCHARF_GRUND = ('Zusatz --bewegung-scharf nur mit --wiederfinden pruefen oder suchen '
+BEWEGUNG_SCHARF_GRUND = ('Zusatz --bewegung-scharf nur mit --wiederfinden pruefen, suchen oder '
+                         'umsehen '
                          '(wiederfinden_bewegung_scharf)')
 HECK_NICHT_GEBAUT = '--heck-bestaetigt ist noch nicht gebaut (Zusatz des Pakets Wiederfinden)'
 
@@ -1003,15 +1041,28 @@ def liest_nur(name: str, angaben: Optional[dict] = None) -> bool:
     return ist_beobachter(name)
 
 
-def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None) -> bool:
+def raumfahrt_knoten(stufe: str = 'aus') -> tuple:
+    """Knoten der Raumfahrt mit der verlangten Stufe des Pakets Wiederfinden.
+
+    RAUMFAHRT_KNOTEN (mit aus wie vor dem Paket), ab ihrer Stufe dazu die
+    Knoten aus WIEDERFINDEN_KNOTEN (mit umsehen localization_look_around).
+    """
+    rang = wiederfinden_rang(stufe)
+    return tuple(RAUMFAHRT_KNOTEN) + tuple(
+        knoten for knoten, ab in WIEDERFINDEN_KNOTEN.items() if rang >= wiederfinden_rang(ab))
+
+
+def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None,
+                         stufe: str = 'aus') -> bool:
     """Erlaubnisliste für den laufenden Start.
 
-    Knoten der Raumfahrt (Basis, Kern, App-Dienste), ihre Nebenknoten und
-    mitlesende Werkzeuge (ein ros2-Kommando nur mit ``angaben``, die zeigen,
-    dass es nur liest; liest_nur).
+    Knoten der Raumfahrt (Basis, Kern, App-Dienste; mit der Stufe des Pakets
+    Wiederfinden: raumfahrt_knoten), ihre Nebenknoten und mitlesende
+    Werkzeuge (ein ros2-Kommando nur mit ``angaben``, die zeigen, dass es
+    nur liest; liest_nur).
     """
-    return (name in RAUMFAHRT_KNOTEN or name in NEBENKNOTEN or liest_nur(name, angaben)
-            or NEBENKNOTEN_MUSTER.fullmatch(name) is not None)
+    return (name in raumfahrt_knoten(stufe) or name in NEBENKNOTEN
+            or liest_nur(name, angaben) or NEBENKNOTEN_MUSTER.fullmatch(name) is not None)
 
 
 def liste(namen) -> str:
@@ -2223,7 +2274,8 @@ def platzhalter(eintraege: Sequence[str]) -> list[str]:
 
 def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Optional[bool]:
     knoten = list(b.get('knoten') or [])
-    doppelt = sorted({k for k in knoten if k in RAUMFAHRT_KNOTEN and knoten.count(k) > 1})
+    doppelt = sorted({k for k in knoten if k in raumfahrt_knoten(WIEDERFINDEN_STUFEN[-1])
+                      and knoten.count(k) > 1})
     if doppelt:
         gruende.append('doppelt im Netz: ' + ', '.join(doppelt))
     basis, leser = ANTRIEB_KNOTEN in knoten, LESER_KNOTEN in knoten
@@ -2247,7 +2299,7 @@ def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Op
 
 
 def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
-                   hinweise: list) -> None:
+                   hinweise: list, stufe: str = 'aus') -> None:
     """Knoten anderer Starts und rosapi (immer ein Grund), dazu die Erlaubnisliste.
 
     Erlaubt sind nur die Knoten der Raumfahrt (Basis, Kern, App-Dienste),
@@ -2255,19 +2307,24 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
     ros2-Kommando nur, wenn es nachweislich nur liest). Jeder andere Knoten
     könnte Ziele oder Fahrbefehle senden: mit Antrieb ein Grund, ohne Antrieb
     ein deutlicher Hinweis. So zeigt die Prüfung ohne Antrieb die echte
-    Knotenliste, ohne zu sperren.
+    Knotenliste, ohne zu sperren. Die Knoten des Pakets Wiederfinden
+    (WIEDERFINDEN_KNOTEN) prüft _wiederfinden_stufe gegen die verlangte
+    Stufe ``stufe`` (läuft einer ohne seine Stufe, ist das immer ein Grund).
     """
     knoten = list(b.get('knoten') or [])
     angaben = b.get('knoten_angaben')
-    fremd = sorted({k for k in knoten if k in KONFLIKT_KNOTEN and k not in RAUMFAHRT_KNOTEN})
+    erlaubt = raumfahrt_knoten(stufe)
+    fremd = sorted({k for k in knoten if k in KONFLIKT_KNOTEN and k not in erlaubt
+                    and k not in WIEDERFINDEN_KNOTEN})
     rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
     zeilen.append('Fremde Starts im Netz: ' + (', '.join(fremd + rosapi) or 'keine'))
     if fremd:
         gruende.append('Knoten eines anderen Starts laufen im Netz: ' + ', '.join(fremd))
     if rosapi:
         gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
-    unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k, angaben)
-                        and k not in fremd and k not in rosapi})
+    unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k, angaben, stufe)
+                        and k not in fremd and k not in rosapi
+                        and k not in WIEDERFINDEN_KNOTEN})
     # Bei ros2-Kommandos steht dabei, warum sie nicht nur lesen.
     benannt = [k + (f' (ros2-Kommando: {ros2cli_grund(k, angaben)})' if k.startswith(ROS2CLI)
                     else '') for k in unbekannt]
@@ -2572,9 +2629,18 @@ LAGEPRUEFUNG_KOPF = {
     'beobachten': 'Lageprüfung (Stufe beobachten, niemand handelt danach): ',
     'pruefen': 'Lageprüfung (Stufe pruefen, Freigabebedingung des Wächters): ',
     'suchen': 'Lageprüfung (Stufe suchen, Freigabebedingung des Wächters): ',
+    'umsehen': 'Lageprüfung (Stufe umsehen, Freigabebedingung des Wächters): ',
 }
 WAECHTER_KOPF = 'Wächter (Stufe pruefen): '
 WAECHTER_KOPF_SUCHEN = 'Wächter (Stufe suchen): '
+WAECHTER_KOPF_UMSEHEN = 'Wächter (Stufe umsehen): '
+UMSEHEN_KOPF = 'Umsehen (Stufe umsehen): '
+# Ohne --heck-bestaetigt legt der Umsehen-Knoten keinen Sender für
+# Fahrbefehle an und lehnt jedes Fenster mit diesem Grund ab (Wortlaut wie
+# localization_look_around.REASON_REAR_UNSEEN; ein Test hält beide gleich).
+UMSEHEN_ABGELEHNT = 'Bereich hinter Amadeus nicht einsehbar'
+UMSEHEN_OHNE_HECK = ('ohne --heck-bestaetigt lehnt der Umsehen-Knoten jedes Fenster ab ('
+                     + UMSEHEN_ABGELEHNT + '): Amadeus dreht nicht')
 # Nach einem Verlust gibt mit pruefen nur ein neuer Suchauftrag frei, also ein
 # Neustart (oder Kartenwechsel); die neue Suche im Stand macht erst suchen.
 WAECHTER_VERLOREN_RAT = ('nur ein Neustart gibt wieder frei (ohne Stufe suchen): '
@@ -2586,6 +2652,8 @@ WAECHTER_SUCHEN_RAT = {
     'searching': WARTEN_RAT,
     'pausing': WIEDERFINDEN_NAECHSTER_AUFTRAG,
     'needs_help': WIEDERFINDEN_HILFE_RAT,
+    # Stufe umsehen: ein Umsehen-Fenster ist offen
+    'looking_around': 'Umsehen-Fenster offen (' + UMSEHEN_OHNE_HECK + '); ' + WARTEN_RAT,
 }
 
 
@@ -2628,7 +2696,9 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
     Befehl die Freigabe entzieht (affects_release, Zusatz bewegung_scharf),
     muss zu ``bewegung_scharf`` passen, sonst ein Grund.
     """
-    kopf = WAECHTER_KOPF_SUCHEN if stufe == 'suchen' else WAECHTER_KOPF
+    suchen = wiederfinden_rang(stufe) >= wiederfinden_rang('suchen')
+    kopf = {'suchen': WAECHTER_KOPF_SUCHEN, 'umsehen': WAECHTER_KOPF_UMSEHEN}.get(
+        stufe, WAECHTER_KOPF)
     status = b.get('lok_status')
     if not isinstance(status, dict):
         gruende.append(f'der Wächter meldet keinen Standortzustand der Stufe {stufe} '
@@ -2640,10 +2710,11 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
                        f'({WAECHTERSTATUS} ohne phase)')
         return kopf + f'Status ohne Standortzustand der Stufe {stufe}'
     ablauf = status.get('relocalization')
-    if stufe == 'suchen' and not isinstance(ablauf, dict):
-        gruende.append(f'der Wächter meldet keinen Wiederfinden-Ablauf der Stufe suchen '
+    if suchen and not isinstance(ablauf, dict):
+        gruende.append(f'der Wächter meldet keinen Wiederfinden-Ablauf der Stufe {stufe} '
                        f'({WAECHTERSTATUS} ohne relocalization)')
-        return kopf + f'Phase {kurz(phase, 20)}, Status ohne Wiederfinden-Ablauf der Stufe suchen'
+        return kopf + (f'Phase {kurz(phase, 20)}, Status ohne Wiederfinden-Ablauf der Stufe '
+                       f'{stufe}')
     teile = [f'Phase {kurz(phase, 20)}']
     probe = status.get('pose_check')
     art = probe.get('kind') if isinstance(probe, dict) else None
@@ -2651,13 +2722,13 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
         teile.append(f'Art der Freigabe {kurz(art, 20)}')
     verlust = status.get('loss')
     grund = verlust.get('reason') if isinstance(verlust, dict) else None
-    if stufe == 'suchen':
+    if suchen:
         text = ablauf.get('reason')
         if isinstance(text, str) and text:      # der Text des Ablaufs sagt mehr
             grund = text
     if phase != 'localized' and isinstance(grund, str) and grund:
-        teile.append(kurz(grund, 240 if stufe == 'suchen' else 100))
-    if stufe == 'suchen':
+        teile.append(kurz(grund, 240 if suchen else 100))
+    if suchen:
         fall, gescheitert, hoechstens = (ablauf.get('episode'), ablauf.get('failed_orders'),
                                          ablauf.get('orders_max'))
         if _ganzzahl(fall):
@@ -2667,7 +2738,8 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
         fehler = ablauf.get('error')
         if isinstance(fehler, str) and fehler:
             teile.append(f'Ablauf nicht auswertbar: {kurz(fehler, 80)}')
-        if phase in WAECHTER_SUCHEN_RAT:
+        if phase in WAECHTER_SUCHEN_RAT and (phase != 'looking_around'
+                                             or stufe == 'umsehen'):
             teile.append(WAECHTER_SUCHEN_RAT[phase])
     elif phase == 'lost':
         teile.append(WAECHTER_VERLOREN_RAT)
@@ -2678,9 +2750,9 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
         if _ganzzahl(anzahl):
             if scharf:
                 text = ('Bewegung ohne Befehl (entzieht die Freigabe, Zusatz bewegung_scharf; '
-                        + ('dann neue Suche nach Stillstand' if stufe == 'suchen'
+                        + ('dann neue Suche nach Stillstand' if suchen
                            else 'dann gesperrt bis zum Neustart') + ')')
-            elif stufe == 'suchen':
+            elif suchen:
                 text = 'Bewegung ohne Befehl (entzieht nie die Freigabe, beginnt einen neuen Fall)'
             else:
                 text = 'Bewegung ohne Befehl (nur Schatten)'
@@ -2788,6 +2860,17 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
             gruende.append(f'{thema} sollte ' + (f'genau {sender_soll}' if soll else
                                                  f'niemand (Stufe {stufe})')
                            + f' senden, senden: {liste(sender)}')
+    # Knoten des Pakets: genau ab ihrer Stufe (auch ohne Antrieb ein Grund)
+    if 'knoten' in b:
+        laufend = list(b.get('knoten') or [])
+        for knoten, ab in WIEDERFINDEN_KNOTEN.items():
+            an = rang >= wiederfinden_rang(ab)
+            if (knoten in laufend) != an:
+                gruende.append(
+                    f'{knoten} läuft nicht, verlangt ist Stufe {stufe} (der Knoten gehört '
+                    f'dazu)' if an else
+                    f'{knoten} läuft, verlangt ist Stufe {stufe} (der Knoten gehört zu Stufe '
+                    f'{ab})')
     for thema, (empfaenger_soll, ab) in WIEDERFINDEN_EMPFAENGER.items():
         if thema.startswith(FAHRBEFEHL_PRAEFIX):
             continue                         # Fahrbefehlskette: _fahrbefehle
@@ -2812,6 +2895,57 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
         zeilen.append(_waechter_zeile(b, gruende, stufe, bewegung_scharf))
     if rang >= wiederfinden_rang('suchen'):
         _waechter_zaehler(b, zeilen, hinweise)
+    if rang >= wiederfinden_rang('umsehen'):
+        zeilen.append(_umsehen_zeile(b, gruende))
+
+
+def _umsehen_zeile(b: dict, gruende: list) -> str:
+    """Stufe umsehen: Block look_around im Status des Wächters (ohne Lage).
+
+    Fenster-Nummer (0 = keins), Schritte in diesem Verlust und der Status des
+    Umsehen-Knotens, wie ihn der Wächter liest (frisch, Zustand, letztes
+    Ergebnis mit Grund, NOT-AUS gemerkt). Ein Grund nur, wenn der Block fehlt
+    (dann läuft der Wächter der Stufe umsehen nicht) oder der Knoten sich
+    beim Wächter nicht frisch meldet (dann öffnet er kein Fenster, und mit
+    umsehen läuft nicht, was verlangt ist). Ein abgelehntes Fenster ist kein
+    Grund: Ohne --heck-bestaetigt ist das der Normalfall.
+    """
+    status = b.get('lok_status')
+    block = status.get('look_around') if isinstance(status, dict) else None
+    if not isinstance(block, dict):
+        gruende.append(f'der Wächter meldet keinen Block look_around der Stufe umsehen '
+                       f'({WAECHTERSTATUS} ohne look_around)')
+        return UMSEHEN_KOPF + 'Status ohne Umsehen-Block'
+    teile = []
+    fenster = block.get('window')
+    teile.append(f'Fenster {fenster}' if _ganzzahl(fenster) and fenster > 0 else 'kein Fenster')
+    schritte, hoechstens = block.get('steps_used'), block.get('steps_max')
+    if _ganzzahl(schritte) and _ganzzahl(hoechstens):
+        teile.append(f'Schritte {schritte} von {hoechstens} in diesem Verlust')
+    knoten = block.get('node')
+    knoten = knoten if isinstance(knoten, dict) else {}
+    if knoten.get('fresh') is not True:
+        fehler = knoten.get('error')
+        gruende.append(f'der Umsehen-Knoten ({UMSEHEN_KNOTEN}) meldet sich beim Wächter nicht '
+                       'frisch' + (f' ({kurz(fehler, 80)})' if isinstance(fehler, str) and fehler
+                                   else '') + ': mit Stufe umsehen öffnet der Wächter dann kein '
+                       'Fenster')
+        teile.append('Umsehen-Knoten meldet sich nicht')
+    else:
+        zustand = knoten.get('state')
+        teile.append('Umsehen-Knoten ' + (kurz(zustand, 20) if isinstance(zustand, str)
+                                          and zustand else 'bereit'))
+        ergebnis = knoten.get('result')
+        if isinstance(ergebnis, str) and ergebnis:
+            text = f'zuletzt {kurz(ergebnis, 20)} (Fenster {knoten.get("window")}'
+            grund = knoten.get('reason')
+            if isinstance(grund, str) and grund:
+                text += f': {kurz(grund, 80)}'
+            teile.append(text + ')')
+        if knoten.get('estop_latched') is True:
+            teile.append('NOT-AUS in diesem Verlust gemerkt (kein Umsehen bis zur Freigabe)')
+    teile.append(UMSEHEN_OHNE_HECK)
+    return UMSEHEN_KOPF + ', '.join(teile)
 
 
 def _zusatz_bewegung_scharf(schalter: Optional[dict], stufe: str, verlangt: bool, zeilen: list,
@@ -3798,7 +3932,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     # Mit Antrieb (verlangt oder laut Netz) sperrt jeder unbekannte Knoten und
     # eine nicht lesbare Ausgabe des Starts.
     mit_antrieb = erwartet is True or antrieb is True
-    _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise)
+    _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise, wiederfinden)
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende, wiederfinden)
@@ -4083,7 +4217,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     seiner Themen liest es immer (auch mit aus: eine höhere Stufe wäre ein
     Grund); die Lageprüfung abonniert es nur ab beobachten (ihre Lage wird
     nie ausgegeben). Den Schalter des Zusatzes bewegung_scharf
-    (BEWEGUNG_SCHARF_SCHALTER) fragt es nur mit pruefen und suchen.
+    (BEWEGUNG_SCHARF_SCHALTER) fragt es nur mit pruefen, suchen und umsehen.
     """
     # Schalter, die einzeln gefragt werden: die der Stufen immer, der Zusatz
     # bewegung_scharf nur mit den Stufen, mit denen er gilt.
@@ -4437,11 +4571,12 @@ def main(argv=None) -> int:
                    metavar='STUFE',
                    help='verlangte Stufe des Pakets Wiederfinden (wie start_raumfahrt.sh '
                         '--wiederfinden): aus (Vorgabe), beobachten, pruefen (nur ohne '
-                        'Antrieb) oder suchen (auch mit Antrieb); vor dem Start und im '
-                        'Zustand muss genau sie laufen')
+                        'Antrieb), suchen oder umsehen (beide auch mit Antrieb); vor dem '
+                        'Start und im Zustand muss genau sie laufen')
     p.add_argument('--bewegung-scharf', action='store_true',
                    help='verlangter Zusatz des Pakets Wiederfinden (wie start_raumfahrt.sh '
-                        '--bewegung-scharf), nur mit --wiederfinden pruefen oder suchen: '
+                        '--bewegung-scharf), nur mit --wiederfinden pruefen, suchen oder '
+                        'umsehen: '
                         'Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters '
                         '(unbidden_motion_loss true); gerades Schieben ohne Drehung bemerkt er '
                         'nicht')

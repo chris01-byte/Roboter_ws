@@ -4824,30 +4824,25 @@ class WiederfindenStufeTest(unittest.TestCase):
         return bereit, zeilen
 
     def test_stufen_schalter_und_thema_wie_im_stand(self):
-        # Stufen, gebaute Stufen, Schalter und „nur ohne Antrieb“ wie im Kern; prüfbar sind
-        # die ersten der gebauten (der Kern startet umsehen schon, das Werkzeug prüft es erst
-        # mit seinem eigenen Commit und lehnt es bis dahin ab: Die Vorprüfung scheitert,
-        # nichts startet)
-        stufen, gebaut = StartskriptTest.kern_stufen()
-        self.assertEqual(rp.WIEDERFINDEN_STUFEN, stufen)
-        self.assertEqual(rp.WIEDERFINDEN_GEBAUT, gebaut[:len(rp.WIEDERFINDEN_GEBAUT)])
-        self.assertEqual(set(gebaut) - set(rp.WIEDERFINDEN_GEBAUT), {'umsehen'})
-        kern_schalter, nur_ohne = kern_konstanten('WIEDERFINDEN_SCHALTER',
-                                                  'WIEDERFINDEN_NUR_OHNE_ANTRIEB')
+        # Stufen, gebaute Stufen, Schalter und „nur ohne Antrieb“ wie im Kern
+        self.assertEqual((rp.WIEDERFINDEN_STUFEN, rp.WIEDERFINDEN_GEBAUT),
+                         StartskriptTest.kern_stufen())
+        kern_schalter, nur_ohne, kern_knoten = kern_konstanten(
+            'WIEDERFINDEN_SCHALTER', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB', 'UMSEHEN_KNOTEN')
         self.assertEqual(rp.WIEDERFINDEN_NUR_OHNE_ANTRIEB, nur_ohne)
         self.assertEqual(rp.WIEDERFINDEN_NUR_OHNE_ANTRIEB, ('pruefen',))
         self.assertEqual(rp.WIEDERFINDEN_SCHALTER,
-                         tuple((k, n, ab) for ab, k, n in kern_schalter
-                               if ab in rp.WIEDERFINDEN_GEBAUT))
-        self.assertEqual([(ab, k, n) for ab, k, n in kern_schalter
-                          if ab not in rp.WIEDERFINDEN_GEBAUT],
-                         [('umsehen', 'localization_guard', 'allow_look_around')])
+                         tuple((k, n, ab) for ab, k, n in kern_schalter))
         self.assertEqual(rp.WIEDERFINDEN_SCHALTER, (
             ('global_scan_localizer', 'continuous_pose_check', 'beobachten'),
             ('localization_guard', 'continuous_pose_check', 'pruefen'),
             ('localization_guard', 'unbidden_motion_watch', 'pruefen'),
             ('mission_manager', 'report_localization_state', 'pruefen'),
-            ('localization_guard', 'auto_relocalization', 'suchen')))
+            ('localization_guard', 'auto_relocalization', 'suchen'),
+            ('localization_guard', 'allow_look_around', 'umsehen')))
+        # Knoten, die das Paket anlegt: wie der Kern (UMSEHEN_KNOTEN ab umsehen)
+        self.assertEqual(rp.WIEDERFINDEN_KNOTEN, {kern_knoten: 'umsehen'})
+        self.assertEqual(rp.UMSEHEN_KNOTEN, 'localization_look_around')
         self.assertEqual(set(rp.WIEDERFINDEN_WIRKUNG), set(rp.WIEDERFINDEN_GEBAUT) - {'aus'})
         self.assertEqual(set(rp.WIEDERFINDEN_BELEG), {k for k, _n, _ab in rp.WIEDERFINDEN_SCHALTER})
         self.assertEqual(set(rp.LAGEPRUEFUNG_KOPF), set(rp.WIEDERFINDEN_GEBAUT) - {'aus'})
@@ -4869,7 +4864,19 @@ class WiederfindenStufeTest(unittest.TestCase):
                       texte['mission_manager'])
         self.assertEqual(rp.WIEDERFINDEN_QUELLEN, {
             '/localization/pose_check_json': ('global_scan_localizer', 'beobachten'),
-            '/localization/continuity_epoch': ('localization_guard', 'pruefen')})
+            '/localization/continuity_epoch': ('localization_guard', 'pruefen'),
+            '/localization/look_around_window': ('localization_guard', 'umsehen'),
+            '/localization/look_around_json': ('localization_look_around', 'umsehen')})
+        # Themen des Umsehens: so in Wächter und Umsehen-Knoten dieses Stands
+        umsehen = (navigation / 'localization_look_around.py').read_text(encoding='utf-8')
+        self.assertIn(f"'look_around_window_topic', '{rp.UMSEHEN_FENSTER}')",
+                      texte['localization_guard'])
+        self.assertIn(f"'look_around_status_topic', '{rp.UMSEHEN_STATUS}')",
+                      texte['localization_guard'])
+        self.assertIn(f"parameter('window_topic', '{rp.UMSEHEN_FENSTER}')", umsehen)
+        self.assertIn(f"parameter('status_topic', '{rp.UMSEHEN_STATUS}')", umsehen)
+        self.assertIn(f"NODE_NAME = '{rp.UMSEHEN_KNOTEN}'", umsehen)
+        self.assertIn(f"REASON_REAR_UNSEEN = '{rp.UMSEHEN_ABGELEHNT}'", umsehen)
         self.assertEqual(rp.WIEDERFINDEN_EMPFAENGER, {
             '/cmd_vel_nav': ('localization_guard', 'pruefen'),
             '/localization/status_json': ('mission_manager', 'pruefen')})
@@ -4899,7 +4906,8 @@ class WiederfindenStufeTest(unittest.TestCase):
         self.assertEqual(rp.WIEDERFINDEN_PFLICHT,
                          {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen',
                           'Lageprüfung': 'pruefen', 'Lokalisierer': 'pruefen',
-                          'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen'})
+                          'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen',
+                          'Drehbereich': 'umsehen', 'Umsehen-Knoten': 'umsehen'})
         # jede Datei des Pakets ist ab pruefen Pflicht, nur der Ablauf erst ab suchen
         self.assertEqual({name for name, *_ in rp.WIEDERFINDEN_VERGLEICHE},
                          set(rp.WIEDERFINDEN_PFLICHT) - {'Wächter'})
@@ -4996,6 +5004,9 @@ class WiederfindenStufeTest(unittest.TestCase):
                 'nicht lesbar – mit Stufe aus kein Grund (geprüft: Empfänger von '
                 '/localization/status_json)',
                 'HINWEIS: Wiederfinden-Schalter localization_guard auto_relocalization '
+                'nicht lesbar – mit Stufe aus kein Grund (geprüft: Sender von '
+                '/localization/continuity_epoch, Empfänger von /cmd_vel_nav)',
+                'HINWEIS: Wiederfinden-Schalter localization_guard allow_look_around '
                 'nicht lesbar – mit Stufe aus kein Grund (geprüft: Sender von '
                 '/localization/continuity_epoch, Empfänger von /cmd_vel_nav)'])
             self.assertEqual([z for z in zeilen if z not in hinweise], vorher[1])
@@ -5147,7 +5158,9 @@ class WiederfindenStufeTest(unittest.TestCase):
     def test_argument_nur_gebaute_stufen(self):
         for stufe in rp.WIEDERFINDEN_GEBAUT:
             self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
-        for stufe in ('umsehen',):
+        # alle fünf Stufen sind gebaut (seit Wiederfinden Commit 30 auch umsehen)
+        self.assertEqual(rp.WIEDERFINDEN_GEBAUT, rp.WIEDERFINDEN_STUFEN)
+        for stufe in ():
             with self.subTest(stufe=stufe), mock.patch('sys.stderr') as fehler:
                 with self.assertRaises(SystemExit) as ende:
                     rp.main(['--zustand', '--wiederfinden', stufe])
@@ -5861,10 +5874,8 @@ class BewegungScharfTest(unittest.TestCase):
         stufen, knoten, parameter = gebaut['wiederfinden_bewegung_scharf']
         self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER, (knoten, parameter))
         self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER, SCHALTER_SCHARF)
-        # Übergang: Der Kern lässt den Zusatz auch mit umsehen zu; das Werkzeug prüft
-        # umsehen erst mit seinem eigenen Commit
-        self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, stufen[:len(rp.BEWEGUNG_SCHARF_STUFEN)])
-        self.assertEqual(set(stufen) - set(rp.BEWEGUNG_SCHARF_STUFEN), {'umsehen'})
+        self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, stufen)
+        self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, ('pruefen', 'suchen', 'umsehen'))
         self.assertNotIn(SCHALTER_SCHARF, [(k, n) for k, n, _ in rp.WIEDERFINDEN_SCHALTER])
         waechter = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
                     / 'localization_guard.py').read_text(encoding='utf-8')
@@ -6022,6 +6033,283 @@ class BewegungScharfTest(unittest.TestCase):
                       "else []", quelle)
         self.assertIn("for name_knoten, name in wf_paare:", quelle)
         self.assertIn("for k, n in wf_paare if ('wf_schalter', k, n) in antworten}", quelle)
+
+
+def umsehen_block(fenster=0, schritte=0, frisch=True, ergebnis=None, grund=None,
+                  gemerkt=False, zustand='idle'):
+    """Block look_around im Status des Wächters (localization_guard,
+    _look_around_status_block; Stufe umsehen)."""
+    return {'window': fenster, 'windows_opened': fenster, 'steps_used': schritte,
+            'steps_max': 3,
+            'node': {'fresh': frisch, 'age_seconds': 0.1 if frisch else 9.0,
+                     'available': True if frisch else None,
+                     'state': zustand if frisch else None,
+                     'window': fenster if ergebnis else 0, 'result': ergebnis,
+                     'reason': grund, 'estop_latched': gemerkt,
+                     'error': None if frisch else 'Noch kein Status des Umsehen-Knotens'},
+            'status_timeout_s': 2.0, 'timeout_s': 30.0}
+
+
+def umsehen_beobachtung(antrieb=False, knoten=True, fenster_sender=STANDARD,
+                        status_sender=STANDARD, block=STANDARD):
+    """wiederfinden_beobachtung('umsehen') mit allem, was die Stufe dazu anlegt: Knoten
+    localization_look_around, Sender der Fenster-Nummer (Wächter) und des Status (Knoten),
+    Block look_around im Status des Wächters (Abweichungen einzeln)."""
+    b = wiederfinden_beobachtung('umsehen', antrieb)
+    if knoten:
+        b['knoten'] = list(b['knoten']) + [rp.UMSEHEN_KNOTEN]
+    for thema, sender, soll in ((rp.UMSEHEN_FENSTER, fenster_sender, ['localization_guard']),
+                                (rp.UMSEHEN_STATUS, status_sender, [rp.UMSEHEN_KNOTEN])):
+        sender = soll if sender is STANDARD else sender
+        if sender:
+            b['endpunkte'][thema] = (list(sender), [])
+    b['lok_status']['relocalization']['look_around_steps'] = 3
+    b['lok_status']['look_around'] = umsehen_block() if block is STANDARD else block
+    if block is None:
+        del b['lok_status']['look_around']
+    return b
+
+
+class UmsehenStufeTest(unittest.TestCase):
+    """Stufe umsehen (Wiederfinden Commit 30): Knoten, Schalter, Quellen, Block look_around."""
+
+    ZEILE = ('Wiederfinden-Stufe: umsehen wie verlangt (global_scan_localizer '
+             'continuous_pose_check true, localization_guard continuous_pose_check true, '
+             'localization_guard unbidden_motion_watch true, mission_manager '
+             'report_localization_state true, localization_guard auto_relocalization true, '
+             'localization_guard allow_look_around true; wie suchen, dazu darf der Wächter nach '
+             'einem erschöpften Suchauftrag ein Umsehen-Fenster öffnen; ohne --heck-bestaetigt '
+             'lehnt der Umsehen-Knoten jedes Fenster ab (Bereich hinter Amadeus nicht '
+             'einsehbar): Amadeus dreht nicht; auch mit Antrieb)')
+    UMSEHEN = ('Umsehen (Stufe umsehen): kein Fenster, Schritte 0 von 3 in diesem Verlust, '
+               'Umsehen-Knoten idle, ohne --heck-bestaetigt lehnt der Umsehen-Knoten jedes '
+               'Fenster ab (Bereich hinter Amadeus nicht einsehbar): Amadeus dreht nicht')
+
+    def bewerte(self, b, *argumente):
+        bereit, zeilen = rp.bewerte_zustand(b, *argumente)
+        ohne_koordinaten(self, '\n'.join(zeilen))
+        return bereit, zeilen
+
+    def test_umsehen_wie_verlangt(self):
+        """Ohne und mit Antrieb BEREIT (umsehen geht wie suchen auch mit Antrieb); Zeilen zu
+        Stufe, Wächter und Umsehen; der Knoten steht auf der Erlaubnisliste."""
+        for antrieb, erwartet in ((False, False), (True, True)):
+            with self.subTest(antrieb=antrieb):
+                bereit, zeilen = self.bewerte(umsehen_beobachtung(antrieb), erwartet, 'umsehen')
+                self.assertTrue(bereit, zeilen[-1])
+                self.assertEqual(zeilen[-1], 'BEREIT (mit Antrieb)' if antrieb
+                                 else 'BEREIT (ohne Antrieb)')
+                self.assertIn(self.ZEILE, zeilen)
+                self.assertIn(self.UMSEHEN, zeilen)
+                self.assertIn('Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): keine',
+                              zeilen)
+                self.assertIn('Fremde Starts im Netz: keine', zeilen)
+                self.assertTrue(any(z.startswith('Wächter (Stufe umsehen): Phase localized')
+                                    for z in zeilen), zeilen)
+                self.assertIn('Lageprüfung (Stufe umsehen, Freigabebedingung des Wächters): '
+                              'zuletzt confirmed (direct), Rechenzeit 42 ms, vor 0,30 s', zeilen)
+
+    def test_raumfahrt_knoten_je_stufe(self):
+        self.assertEqual(rp.raumfahrt_knoten(), tuple(rp.RAUMFAHRT_KNOTEN))
+        for stufe in ('aus', 'beobachten', 'pruefen', 'suchen'):
+            self.assertEqual(rp.raumfahrt_knoten(stufe), tuple(rp.RAUMFAHRT_KNOTEN), stufe)
+            self.assertFalse(rp.ist_bekannter_knoten(rp.UMSEHEN_KNOTEN, None, stufe), stufe)
+        self.assertEqual(rp.raumfahrt_knoten('umsehen'),
+                         tuple(rp.RAUMFAHRT_KNOTEN) + (rp.UMSEHEN_KNOTEN,))
+        self.assertTrue(rp.ist_bekannter_knoten(rp.UMSEHEN_KNOTEN, None, 'umsehen'))
+        self.assertNotIn(rp.UMSEHEN_KNOTEN, rp.RAUMFAHRT_KNOTEN)    # aus wie vor dem Paket
+        # vor dem Start darf er nirgends laufen
+        self.assertIn(rp.UMSEHEN_KNOTEN, rp.KONFLIKT_KNOTEN)
+
+    def test_knoten_nur_mit_umsehen(self):
+        """Läuft localization_look_around mit einer niedrigeren Stufe, ist das ein Grund, auch
+        ohne Antrieb (es läuft mehr als verlangt); fehlt er mit umsehen, ebenso. Er steht dann
+        weder bei den fremden noch bei den unbekannten Knoten."""
+        for stufe in ('aus', 'beobachten', 'pruefen', 'suchen'):
+            for antrieb in (False, True):
+                if stufe == 'pruefen' and antrieb:
+                    continue
+                with self.subTest(stufe=stufe, antrieb=antrieb):
+                    b = wiederfinden_beobachtung(stufe, antrieb)
+                    b['knoten'] = list(b['knoten']) + [rp.UMSEHEN_KNOTEN]
+                    bereit, zeilen = self.bewerte(b, antrieb, stufe)
+                    self.assertFalse(bereit)
+                    self.assertIn(f'localization_look_around läuft, verlangt ist Stufe {stufe} '
+                                  '(der Knoten gehört zu Stufe umsehen)', zeilen[-1])
+                    self.assertIn('Fremde Starts im Netz: keine', zeilen)
+                    self.assertIn('Unbekannte Knoten im Netz (nicht auf der Erlaubnisliste): '
+                                  'keine', zeilen)
+        for antrieb in (False, True):
+            bereit, zeilen = self.bewerte(umsehen_beobachtung(antrieb, knoten=False), antrieb,
+                                          'umsehen')
+            self.assertFalse(bereit)
+            self.assertIn('localization_look_around läuft nicht, verlangt ist Stufe umsehen '
+                          '(der Knoten gehört dazu)', zeilen[-1])
+        # doppelt im Netz: ein Grund
+        b = umsehen_beobachtung()
+        b['knoten'].append(rp.UMSEHEN_KNOTEN)
+        bereit, zeilen = self.bewerte(b, False, 'umsehen')
+        self.assertFalse(bereit)
+        self.assertIn('doppelt im Netz: localization_look_around', zeilen[-1])
+
+    def test_schalter_hoeher_niedriger_gemischt(self):
+        # suchen verlangt, umsehen läuft (Schalter und alles andere der Stufe umsehen)
+        b = umsehen_beobachtung()
+        bereit, zeilen = self.bewerte(b, False, 'suchen')
+        self.assertFalse(bereit)
+        self.assertIn('verlangt Wiederfinden-Stufe suchen, es läuft Stufe umsehen: '
+                      'localization_guard allow_look_around true statt nicht deklariert oder '
+                      'false', zeilen[-1])
+        # umsehen verlangt, der Wächter ohne Umsehen
+        for wert in (False, rp.NICHT_DEKLARIERT, None, FEHLT):
+            with self.subTest(wert=wert):
+                b = umsehen_beobachtung()
+                b['wiederfinden_schalter'] = mit_schalter(
+                    'umsehen', ('localization_guard', 'allow_look_around'), wert)
+                bereit, zeilen = self.bewerte(b, False, 'umsehen')
+                self.assertFalse(bereit)
+                self.assertIn('verlangt Wiederfinden-Stufe umsehen, es läuft ', zeilen[-1])
+                self.assertIn('localization_guard allow_look_around ', zeilen[-1])
+        # gemischt: allow_look_around true ohne auto_relocalization
+        b = umsehen_beobachtung()
+        b['wiederfinden_schalter'] = mit_schalter(
+            'umsehen', ('localization_guard', 'auto_relocalization'), False)
+        bereit, zeilen = self.bewerte(b, False, 'umsehen')
+        self.assertFalse(bereit)
+        self.assertIn('es läuft eine gemischte oder nicht lesbare Einstellung', zeilen[-1])
+        self.assertEqual(rp.laufende_wiederfinden_stufe(schalter_fuer('umsehen')), 'umsehen')
+
+    def test_quellen_der_umsehen_themen(self):
+        for thema, feld, soll in ((rp.UMSEHEN_FENSTER, 'fenster_sender', 'localization_guard'),
+                                  (rp.UMSEHEN_STATUS, 'status_sender', rp.UMSEHEN_KNOTEN)):
+            for sender in ([], ['raumfahrt_werkzeug'], [soll, 'raumfahrt_werkzeug']):
+                with self.subTest(thema=thema, sender=sender):
+                    b = umsehen_beobachtung(**{feld: sender})
+                    bereit, zeilen = self.bewerte(b, False, 'umsehen')
+                    self.assertFalse(bereit)
+                    self.assertIn(f'{thema} sollte genau {soll} senden, senden: '
+                                  + (', '.join(sorted(sender)) or 'keiner'), zeilen[-1])
+            # unterhalb von umsehen sendet dort niemand
+            b = wiederfinden_beobachtung('suchen')
+            b['endpunkte'][thema] = ([soll], [])
+            bereit, zeilen = self.bewerte(b, False, 'suchen')
+            self.assertFalse(bereit)
+            self.assertIn(f'{thema} sollte niemand (Stufe suchen) senden, senden: {soll}',
+                          zeilen[-1])
+
+    def test_block_look_around_und_knoten_frisch(self):
+        bereit, zeilen = self.bewerte(umsehen_beobachtung(block=None), False, 'umsehen')
+        self.assertFalse(bereit)
+        self.assertIn('der Wächter meldet keinen Block look_around der Stufe umsehen '
+                      '(/localization/status_json ohne look_around)', zeilen[-1])
+        self.assertIn('Umsehen (Stufe umsehen): Status ohne Umsehen-Block', zeilen)
+        bereit, zeilen = self.bewerte(umsehen_beobachtung(block=umsehen_block(frisch=False)),
+                                      False, 'umsehen')
+        self.assertFalse(bereit)
+        self.assertIn('der Umsehen-Knoten (localization_look_around) meldet sich beim Wächter '
+                      'nicht frisch (Noch kein Status des Umsehen-Knotens): mit Stufe umsehen '
+                      'öffnet der Wächter dann kein Fenster', zeilen[-1])
+        # mit suchen fragt das Werkzeug den Block nicht
+        bereit, zeilen = self.bewerte(wiederfinden_beobachtung('suchen'), False, 'suchen')
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertFalse([z for z in zeilen if z.startswith('Umsehen (')])
+
+    def test_abgelehntes_fenster_ist_kein_grund(self):
+        """Ohne --heck-bestaetigt lehnt der Knoten jedes Fenster ab: die Zeile zeigt es, BEREIT
+        bleibt; ein gemerkter NOT-AUS steht dabei."""
+        block = umsehen_block(fenster=0, schritte=1, ergebnis='declined',
+                              grund='Bereich hinter Amadeus nicht einsehbar', gemerkt=True)
+        block['node']['window'] = 4
+        bereit, zeilen = self.bewerte(umsehen_beobachtung(block=block), False, 'umsehen')
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn('Umsehen (Stufe umsehen): kein Fenster, Schritte 1 von 3 in diesem '
+                      'Verlust, Umsehen-Knoten idle, zuletzt declined (Fenster 4: Bereich hinter '
+                      'Amadeus nicht einsehbar), NOT-AUS in diesem Verlust gemerkt (kein Umsehen '
+                      'bis zur Freigabe), ' + rp.UMSEHEN_OHNE_HECK, zeilen)
+
+    def test_waechter_zeile_umsehen_phase_looking_around(self):
+        b = umsehen_beobachtung()
+        b['lok_bereit'] = False
+        b['lok_status'] = waechter_status_suchen('looking_around', ablauf='Umsehen laeuft',
+                                                 gescheitert=1)
+        b['lok_status']['look_around'] = umsehen_block(fenster=1, schritte=1,
+                                                       zustand='idle')
+        gruende = []
+        zeile = rp._waechter_zeile(b, gruende, 'umsehen')
+        self.assertEqual(gruende, [])
+        self.assertTrue(zeile.startswith('Wächter (Stufe umsehen): Phase looking_around'), zeile)
+        self.assertIn('Umsehen-Fenster offen (' + rp.UMSEHEN_OHNE_HECK + '); kurz warten und '
+                      'noch einmal prüfen', zeile)
+        # die Phase kennt suchen nicht: kein Rat zum Umsehen
+        self.assertNotIn('Umsehen-Fenster offen', rp._waechter_zeile(b, [], 'suchen'))
+        self.assertIn('Umsehen (Stufe umsehen): Fenster 1, Schritte 1 von 3',
+                      rp._umsehen_zeile(b, []))
+
+    def test_mit_bewegung_scharf(self):
+        b = umsehen_beobachtung()
+        b['wiederfinden_schalter'][SCHALTER_SCHARF] = True
+        b['lok_status']['unbidden_motion']['affects_release'] = True
+        bereit, zeilen = self.bewerte(b, False, 'umsehen', True)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn(BewegungScharfTest.ZEILE, zeilen)
+        self.assertTrue(any('Bewegung ohne Befehl (entzieht die Freigabe, Zusatz '
+                            'bewegung_scharf; dann neue Suche nach Stillstand)' in z
+                            for z in zeilen))
+
+    def test_vor_start_umsehen_auch_mit_antrieb(self):
+        for antrieb in (False, True):
+            befund = {'wiederfinden': 'umsehen', 'pakete_fehlen': [], 'pakete_anzahl': 3}
+            zeilen = rp.bewerte_vor_start(befund, antrieb)[1]
+            self.assertIn('Wiederfinden: verlangt Stufe umsehen (' + rp.WIEDERFINDEN_WIRKUNG[
+                'umsehen'] + '; den Stand der Knoten prüft der Start)', zeilen)
+            self.assertFalse([z for z in zeilen if rp.WIEDERFINDEN_OHNE_ANTRIEB_GRUND in z])
+        befund = {'wiederfinden': 'umsehen', 'bewegung_scharf': True, 'pakete_fehlen': [],
+                  'pakete_anzahl': 3}
+        zeilen = rp.bewerte_vor_start(befund, False)[1]
+        self.assertFalse([z for z in zeilen if rp.BEWEGUNG_SCHARF_GRUND in z])
+
+    def test_vergleiche_ab_umsehen_pflicht(self):
+        """Ab umsehen sind Umsehen-Knoten und Drehbereich Pflicht (ANDERS ist ein Grund); mit
+        suchen werden sie nicht verglichen."""
+        with tempfile.TemporaryDirectory() as tmp:
+            praefix = Path(tmp) / 'install'
+            for _name, paket, muster, eigen, *_ in rp.VERGLEICHE + rp.WIEDERFINDEN_VERGLEICHE:
+                ziel = praefix / paket / (muster if not muster.startswith('*/')
+                                          else 'lib/python3.10/site-packages/' + muster[2:])
+                ziel.parent.mkdir(parents=True, exist_ok=True)
+                ziel.write_bytes((REPO / eigen).read_bytes())
+
+            def finder(paket):
+                return str(praefix / paket)
+            zeilen, gruende = rp.installierte_vergleiche(finder, 'umsehen')
+            self.assertEqual(gruende, [])
+            self.assertTrue(zeilen[0].endswith(', Drehbereich, Umsehen-Knoten'), zeilen[0])
+            self.assertNotIn('Drehbereich', rp.installierte_vergleiche(finder, 'suchen')[0][0])
+            site = praefix / 'robot_navigation' / 'lib/python3.10/site-packages/robot_navigation'
+            for datei, name in ((site / 'localization_look_around.py', 'Umsehen-Knoten'),
+                                (site / 'turn_area.py', 'Drehbereich')):
+                with self.subTest(name=name):
+                    echt = datei.read_bytes()
+                    datei.write_text('# alter Stand\n')
+                    try:
+                        zeilen, gruende = rp.installierte_vergleiche(finder, 'umsehen')
+                        self.assertIn(f'  ANDERS als in diesem Stand: {name}', zeilen)
+                        self.assertEqual(len(gruende), 1)
+                        self.assertTrue(gruende[0].startswith(
+                            'die geladene Umgebung passt nicht zu diesem Stand: '
+                            f'{name} ist anders gebaut'), gruende[0])
+                        self.assertEqual(rp.installierte_vergleiche(finder, 'suchen')[1], [])
+                    finally:
+                        datei.write_bytes(echt)
+
+    def test_argumente_umsehen(self):
+        self.assertEqual(rp._wiederfinden_stufe_argument('umsehen'), 'umsehen')
+        with mock.patch.object(rp, 'vor_start', return_value=(0, ['VOR DEM START: frei'])) as vs, \
+                mock.patch('sys.stdout', new=io.StringIO()):
+            self.assertEqual(rp.main(['--vor-start', '--wiederfinden', 'umsehen',
+                                      '--bewegung-scharf']), 0)
+        self.assertEqual(vs.call_args.kwargs['wiederfinden'], 'umsehen')
+        self.assertIs(vs.call_args.kwargs['bewegung_scharf'], True)
 
 
 class StartskriptTest(unittest.TestCase):
@@ -6551,13 +6839,12 @@ class StartskriptTest(unittest.TestCase):
     def test_wiederfinden_geht_nur_mit_der_option_an_den_start(self):
         """Paket Wiederfinden: --wiederfinden STUFE wird wiederfinden:=STUFE (mit und ohne
         --log, mit und ohne Antrieb); startbar genau die gebauten Stufen des Kerns, pruefen
-        nur ohne Antrieb (test_pruefen_nur_ohne_antrieb), suchen auch mit Antrieb.
-        Übergang: umsehen startet der Kern schon, Skript und Vorprüfung erst mit dem Commit
-        des Werkzeugs."""
+        nur ohne Antrieb (test_pruefen_nur_ohne_antrieb), suchen und umsehen auch mit
+        Antrieb."""
         stufen, gebaut = self.kern_stufen()
         self.assertEqual(gebaut, ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'))
         log = self.tmp / 'raumfahrt.log'
-        for stufe in [s for s in gebaut if s in rp.WIEDERFINDEN_GEBAUT]:
+        for stufe in gebaut:
             for mit_log in (False, True):
                 for antrieb in ((), ('--antrieb',)) if stufe != 'pruefen' else ((),):
                     with self.subTest(stufe=stufe, mit_log=mit_log, antrieb=antrieb):
@@ -6605,15 +6892,7 @@ class StartskriptTest(unittest.TestCase):
         gebauten ab wie das Skript (argparse); „nur ohne Antrieb“ gilt in beiden gleich."""
         _stufen, gebaut = self.kern_stufen()
         for stufe in gebaut:
-            if stufe in rp.WIEDERFINDEN_GEBAUT:
-                self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
-            else:
-                # Übergang bis zum Commit des Werkzeugs: lehnt umsehen ab, nichts startet
-                with self.assertRaisesRegex(Exception, 'noch nicht gebaut'):
-                    rp._wiederfinden_stufe_argument(stufe)
-        for stufe in ('umsehen',):
-            with self.assertRaisesRegex(Exception, 'noch nicht gebaut'):
-                rp._wiederfinden_stufe_argument(stufe)
+            self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
         text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
         for stufe in rp.WIEDERFINDEN_NUR_OHNE_ANTRIEB:
             self.assertIn(f'ABBRUCH: --wiederfinden {stufe} nur ohne --antrieb', text)
@@ -6683,10 +6962,13 @@ class StartskriptTest(unittest.TestCase):
         for teil in ('--wiederfinden STUFE', 'beobachten', 'noch nicht gebaut', 'pruefen',
                      'nur ohne --antrieb', 'suchen', 'mit --antrieb statt pruefen',
                      '--bewegung-scharf   Zusatz des Pakets Wiederfinden, nur mit '
-                     '--wiederfinden\n                      pruefen oder suchen',
+                     '--wiederfinden\n                      pruefen, suchen oder umsehen',
                      'ohne Drehung bemerkt er nicht',
+                     'umsehen (dazu\n                      Umsehen-Fenster des Wächters',
+                     'lehnt der Umsehen-Knoten jedes Fenster ab',
                      '--heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch nicht gebaut'):
             self.assertIn(teil, lauf.stdout)
+        self.assertNotIn('umsehen: noch', lauf.stdout)
         text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
         kopf = text.split('\nset -euo pipefail', 1)[0]
         for teil in ('--wiederfinden STUFE', 'wiederfinden:=STUFE', 'noch nicht gebaut',
@@ -6736,7 +7018,8 @@ class StartskriptTest(unittest.TestCase):
         self.assertEqual(gebaut['wiederfinden_bewegung_scharf'][0],
                          ('pruefen', 'suchen', 'umsehen'))
         log = self.tmp / 'raumfahrt.log'
-        for stufe, antrieb in (('pruefen', ()), ('suchen', ()), ('suchen', ('--antrieb',))):
+        for stufe, antrieb in (('pruefen', ()), ('suchen', ()), ('suchen', ('--antrieb',)),
+                               ('umsehen', ()), ('umsehen', ('--antrieb',))):
             for mit_log in (False, True):
                 for zuerst in (False, True):
                     with self.subTest(stufe=stufe, antrieb=antrieb, mit_log=mit_log,
@@ -6781,12 +7064,12 @@ class StartskriptTest(unittest.TestCase):
 
     def test_bewegung_scharf_ohne_passende_stufe_startet_nichts(self):
         """--bewegung-scharf ohne --wiederfinden oder mit aus, beobachten bricht ab
-        (Rückgabe 3), bevor Kartenprüfung oder Vorprüfung laufen; mit umsehen gilt der Grund
-        der Stufe (noch nicht gebaut), mit pruefen und --antrieb die Regel „pruefen nur ohne
-        --antrieb“. Zweimal die Option ist ein Aufruffehler."""
-        grund = ('ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen oder suchen (Zusatz\n'
-                 'des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die Standortfreigabe\n'
-                 'der laufenden Lageprüfung); nichts gestartet.')
+        (Rückgabe 3), bevor Kartenprüfung oder Vorprüfung laufen; mit pruefen und --antrieb
+        gilt die Regel „pruefen nur ohne --antrieb“. Zweimal die Option ist ein
+        Aufruffehler. Mit umsehen startet der Zusatz (test_bewegung_scharf_geht_nur_mit…)."""
+        grund = ('ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen, suchen oder umsehen\n'
+                 '(Zusatz des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die\n'
+                 'Standortfreigabe der laufenden Lageprüfung); nichts gestartet.')
         for mehr in ((), ('--wiederfinden', 'aus'), ('--wiederfinden', 'beobachten'),
                      ('--antrieb',), ('--wiederfinden', 'aus', '--antrieb')):
             with self.subTest(mehr=mehr):
@@ -6796,8 +7079,6 @@ class StartskriptTest(unittest.TestCase):
                 self.assertIn(grund, lauf.stderr)
                 self.assertNotIn('WARNUNG', lauf.stdout)
         for mehr, text in (
-                (('--wiederfinden', 'umsehen'), 'ABBRUCH: --wiederfinden umsehen ist noch '
-                                                'nicht gebaut'),
                 (('--wiederfinden', 'pruefen', '--antrieb'),
                  'ABBRUCH: --wiederfinden pruefen nur ohne --antrieb'),
                 (('--wiederfinden', 'suchen', '--bewegung-scharf'),

@@ -54,13 +54,17 @@
 #                 Lageprüfung ist Freigabebedingung des Wächters; nach einem
 #                 Standortverlust hält das Fahrtor bis zum Neustart) und
 #                 suchen (dazu sucht der Wächter nach einem Verlust im Stand
-#                 von selbst neu, ohne Neustart) – pruefen
+#                 von selbst neu, ohne Neustart) und umsehen (dazu darf der
+#                 Wächter nach einem erschöpften Suchauftrag ein
+#                 Umsehen-Fenster öffnen; ohne --heck-bestaetigt lehnt der
+#                 Umsehen-Knoten jedes Fenster ab, Amadeus dreht nicht;
+#                 auch mit --antrieb) – pruefen
 #                 NUR OHNE --antrieb: Entscheidung des Integrators 3.8
 #                 (KONZEPT 10.16), pruefen geht nur zusammen mit suchen mit
 #                 Antrieb an den Roboter; mit --antrieb also --wiederfinden
 #                 suchen, das pruefen einschließt
-#                 (WIEDERFINDEN_NUR_OHNE_ANTRIEB). umsehen ist noch nicht
-#                 gebaut. Beides: Abbruch mit Rückgabe 3, nichts gestartet.
+#                 (WIEDERFINDEN_NUR_OHNE_ANTRIEB): Abbruch mit Rückgabe 3,
+#                 nichts gestartet.
 #                 Die Stufen stehen in raumfahrt_kern.launch.py
 #                 (WIEDERFINDEN_STUFEN, WIEDERFINDEN_GEBAUT); Kern und
 #                 raumfahrt.launch.py prüfen sie noch einmal.
@@ -71,11 +75,12 @@
 #                 WIEDERFINDEN_ZUSAETZE, gebaut: WIEDERFINDEN_ZUSAETZE_GEBAUT),
 #                 als wiederfinden_bewegung_scharf:=true an raumfahrt.launch.py;
 #                 ohne die Option wird das Argument nicht übergeben (Vorgabe
-#                 false). Nur mit --wiederfinden pruefen oder suchen (sonst
-#                 Abbruch mit Rückgabe 3, nichts gestartet); die Regel
+#                 false). Nur mit --wiederfinden pruefen, suchen oder umsehen
+#                 (sonst Abbruch mit Rückgabe 3, nichts gestartet); die Regel
 #                 „pruefen nur ohne --antrieb“ gilt weiter. Wirkung: Bewegung
 #                 ohne Fahrbefehl entzieht die Standortfreigabe des Wächters
-#                 (mit suchen sucht er nach Stillstand neu, mit pruefen bleibt
+#                 (mit suchen und umsehen sucht er nach Stillstand neu, mit
+#                 pruefen bleibt
 #                 das Fahrtor bis zum Neustart zu). Gerades Schieben ohne
 #                 Drehung bemerkt er nicht (die Odometrie zeigt beim Anheben
 #                 und Schieben über die Stützräder 0 m Weg). Die Option geht
@@ -189,13 +194,15 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       beobachten (laufende Lageprüfung nur als Status,
                       niemand handelt danach), pruefen (Lageprüfung ist
                       Freigabebedingung des Wächters; nur ohne --antrieb)
-                      oder suchen (dazu neue Suche im Stand nach einem
-                      Verlust; mit --antrieb statt pruefen). umsehen: noch
-                      nicht gebaut, nichts gestartet.
+                      suchen (dazu neue Suche im Stand nach einem Verlust;
+                      mit --antrieb statt pruefen) oder umsehen (dazu
+                      Umsehen-Fenster des Wächters; ohne --heck-bestaetigt
+                      lehnt der Umsehen-Knoten jedes Fenster ab, Amadeus
+                      dreht nicht; auch mit --antrieb).
   --bewegung-scharf   Zusatz des Pakets Wiederfinden, nur mit --wiederfinden
-                      pruefen oder suchen: Bewegung ohne Fahrbefehl entzieht
-                      die Standortfreigabe des Wächters (gerades Schieben
-                      ohne Drehung bemerkt er nicht).
+                      pruefen, suchen oder umsehen: Bewegung ohne Fahrbefehl
+                      entzieht die Standortfreigabe des Wächters (gerades
+                      Schieben ohne Drehung bemerkt er nicht).
   --heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch nicht gebaut,
                       nichts gestartet.
   -h, --hilfe         Diese Hilfe.
@@ -292,7 +299,7 @@ fi
 # (WIEDERFINDEN_NUR_OHNE_ANTRIEB, Entscheidung des Integrators 3.8; mit
 # Antrieb gilt dafür suchen, das pruefen einschließt).
 case "$WIEDERFINDEN" in
-    ""|aus|beobachten|suchen) ;;
+    ""|aus|beobachten|suchen|umsehen) ;;
     pruefen)
         if [ "$ANTRIEB" = "true" ]; then
             echo "ABBRUCH: --wiederfinden pruefen nur ohne --antrieb: pruefen geht nur zusammen" >&2
@@ -300,10 +307,6 @@ case "$WIEDERFINDEN" in
             echo "--antrieb also --wiederfinden suchen (schließt pruefen ein); nichts gestartet." >&2
             exit 3
         fi ;;
-    umsehen)
-        echo "ABBRUCH: --wiederfinden $WIEDERFINDEN ist noch nicht gebaut (startbar: aus," >&2
-        echo "beobachten, pruefen ohne Antrieb, suchen); nichts gestartet." >&2
-        exit 3 ;;
     *)
         echo "ABBRUCH: --wiederfinden „$WIEDERFINDEN“ gibt es nicht (Stufen: aus, beobachten," >&2
         echo "pruefen, suchen, umsehen); nichts gestartet." >&2
@@ -313,15 +316,15 @@ WIEDERFINDEN_ARG=()
 if [ -n "$WIEDERFINDEN" ]; then
     WIEDERFINDEN_ARG=("wiederfinden:=$WIEDERFINDEN")
 fi
-# Zusatz bewegung_scharf: nur mit pruefen oder suchen (Kern:
+# Zusatz bewegung_scharf: nur mit pruefen, suchen oder umsehen (Kern:
 # WIEDERFINDEN_ZUSAETZE_GEBAUT); ohne die Option kein Argument (Vorgabe false).
 if [ "$BEWEGUNG_SCHARF" = "true" ]; then
     case "$WIEDERFINDEN" in
-        pruefen|suchen) ;;
+        pruefen|suchen|umsehen) ;;
         *)
-            echo "ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen oder suchen (Zusatz" >&2
-            echo "des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die Standortfreigabe" >&2
-            echo "der laufenden Lageprüfung); nichts gestartet." >&2
+            echo "ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen, suchen oder umsehen" >&2
+            echo "(Zusatz des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die" >&2
+            echo "Standortfreigabe der laufenden Lageprüfung); nichts gestartet." >&2
             exit 3 ;;
     esac
     WIEDERFINDEN_ARG+=("wiederfinden_bewegung_scharf:=true")

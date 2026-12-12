@@ -1621,9 +1621,16 @@ def test_mit_aus_sendet_niemand_die_lagepruefung():
     assert st == rp.STETIGKEIT
     assert mg.status_stumm_soll(aus) == (lp, st) and mg.status_stumm_soll(beob) == (st,)
     # wie raumfahrt_pruefen: unter der Stufe der Quelle stumm, ab ihr genau ein Sender
+    # Themen einer Stufe ohne Nachweis in der Simulation (umsehen: Fenster-Nummer und Status
+    # des Umsehen-Knotens, Wiederfinden Commit 30) liest die Simulation erst mit dem Nachweis
+    # dieser Stufe; das Prüfwerkzeug verlangt sie schon (offen für die Simulation der Stufe
+    # umsehen)
     for stufe in ('aus', 'beobachten'):
         stumm = mg.status_stumm_soll(mg.schalter_voll({'wiederfinden': stufe}))
         for thema, (_, ab) in rp.WIEDERFINDEN_QUELLEN.items():
+            if ('wiederfinden', ab) not in mg.SCHALTER_NACHWEIS:
+                assert ab == 'umsehen' and thema not in stumm, (stufe, thema)
+                continue
             assert (thema in stumm) == (rang(stufe) < rang(ab)), (stufe, thema)
     # Kette mit aus unverändert: kein Statusthema im Soll
     assert lp not in mg.kette_soll(aus)
@@ -2775,10 +2782,9 @@ def test_bewegung_scharf_nachweis_wie_kern_waechter_und_pruefwerkzeug():
     stufen, knoten, name = gebaut['wiederfinden_bewegung_scharf']
     assert (knoten, name) == rp.BEWEGUNG_SCHARF_SCHALTER == ('localization_guard',
                                                               'unbidden_motion_loss')
-    # Der Kern lässt den Zusatz auch mit umsehen zu (Wiederfinden Commit 29); die Stufe
-    # umsehen hat in der Simulation noch keinen Nachweis
-    assert tuple(stufen) == ('pruefen', 'suchen', 'umsehen')
-    assert tuple(stufen)[:2] == rp.BEWEGUNG_SCHARF_STUFEN[:2] == ('pruefen', 'suchen')
+    # Kern und Prüfwerkzeug lassen den Zusatz auch mit umsehen zu (Wiederfinden Commits 29
+    # und 30); die Stufe umsehen hat in der Simulation noch keinen Nachweis
+    assert tuple(stufen) == rp.BEWEGUNG_SCHARF_STUFEN == ('pruefen', 'suchen', 'umsehen')
     assert set(stufen) <= set(mg.SCHALTER_VORAUSSETZUNG[SCHARF]['wiederfinden'])
     assert _vorgaben_deklariert(WAECHTER)['unbidden_motion_loss'] is False
     for stufe in (PRUEFEN, SUCHEN):

@@ -624,8 +624,8 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
 - **Wiederfinden** (`start_raumfahrt.sh --wiederfinden STUFE`, Paket
   Wiederfinden, KONZEPT 10.15): geht als `wiederfinden:=STUFE` an
   `raumfahrt.launch.py`; ohne die Option kein Argument, Vorgabe `aus` (wie
-  vor dem Paket). Startbar sind bisher `aus`, `beobachten`, `pruefen` und
-  `suchen`:
+  vor dem Paket). Startbar sind `aus`, `beobachten`, `pruefen`, `suchen` und
+  `umsehen`:
   `beobachten` schaltet im `global_scan_localizer` die laufende Lageprüfung
   ein (Urteile auf `/localization/pose_check_json`), niemand handelt danach;
   Wächter, Fahrtor und `mission_manager` bleiben wie mit `aus`. `pruefen`
@@ -638,22 +638,30 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Stillstand und startet selbst einen Vollscan-Auftrag wie beim Start, leert
   die lokale Kostenkarte und sendet nie Fahrbefehle; nach gescheiterten
   Aufträgen „braucht Hilfe“, Schieben oder Drehen von Hand beginnt neu. Eine
-  beendete Raumfahrt bleibt beendet (neu beauftragen). **`pruefen` nur ohne
+  beendete Raumfahrt bleibt beendet (neu beauftragen). `umsehen` (Wiederfinden
+  Commits 28–30) schaltet dazu im Wächter das Umsehen-Fenster ein
+  (`allow_look_around`) und startet den Umsehen-Knoten
+  `localization_look_around` (bei 12 s mit der Schutzkette): Nach einem
+  erschöpften Suchauftrag darf der Wächter ein Fenster öffnen, in dem der
+  Knoten auf der Stelle drehen dürfte. Ohne den Zusatz `--heck-bestaetigt`
+  legt der Knoten keinen Sender für Fahrbefehle an und lehnt jedes Fenster
+  ab („Bereich hinter Amadeus nicht einsehbar“): **Amadeus dreht nicht**,
+  danach „braucht Hilfe“ mit diesem Grund. `umsehen` geht wie `suchen` auch
+  mit `--antrieb`. **`pruefen` nur ohne
   `--antrieb`:** Entscheidung des Integrators 3.8 (KONZEPT 10.16), `pruefen`
   geht nur zusammen mit `suchen` mit Antrieb an den Roboter; mit `--antrieb`
   also `--wiederfinden suchen` (schließt `pruefen` ein). Skript und
   `raumfahrt.launch.py` brechen `pruefen` mit Antrieb ab (Rückgabe 3).
-  `umsehen` und der Zusatz `--heck-bestaetigt`
-  (`wiederfinden_heck_bestaetigt:=`) brechen ab („noch nicht gebaut“,
-  Rückgabe 3; der Kern ebenso, das Prüfwerkzeug lehnt `--wiederfinden
-  umsehen` und `--heck-bestaetigt` ab). **Zusatz `--bewegung-scharf`**
+  Der Zusatz `--heck-bestaetigt` (`wiederfinden_heck_bestaetigt:=`) bricht
+  ab („noch nicht gebaut“, Rückgabe 3; der Kern ebenso, das Prüfwerkzeug
+  lehnt `--heck-bestaetigt` ab). **Zusatz `--bewegung-scharf`**
   (Wiederfinden Commits 21–23, `wiederfinden_bewegung_scharf:=true`, Vorgabe
-  false): nur mit `--wiederfinden pruefen` oder `suchen` (sonst Rückgabe 3;
+  false): nur mit `--wiederfinden pruefen`, `suchen` oder `umsehen` (sonst Rückgabe 3;
   „`pruefen` nur ohne `--antrieb`“ gilt weiter). Dann entzieht Bewegung ohne
   Fahrbefehl (Drehung laut Kreisel oder Weg laut Radsensoren, während das
   Fahrtor null ausgibt; Nachlauf unter 2,0 s zählt nicht) die
   Standortfreigabe des Wächters sofort (`unbidden_motion_loss`); mit
-  `suchen` sucht er nach 1,0 s Stillstand neu, mit `pruefen` bleibt das
+  `suchen` und `umsehen` sucht er nach 1,0 s Stillstand neu, mit `pruefen` bleibt das
   Fahrtor bis zum Neustart zu. Gerades Schieben ohne Drehung bemerkt er
   nicht (beim Anheben und Schieben über die Stützräder zeigt die Odometrie
   0 m Weg, K-6k); das bleibt Aufgabe der Lageprüfung. Der Zusatz entzieht
@@ -725,7 +733,19 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   starten (Entscheidung vom 12.12.2026, KONZEPT 10.17; die Odometrie sieht
   beim Schieben nur die Drehung). Vor dem Start ist ab `suchen` auch der
   Wiederfinden-Ablauf (`relocalization_policy.py`) Pflicht; `suchen` mit
-  `--antrieb` ist frei. Mit `aus`
+  `--antrieb` ist frei. Mit `umsehen` verlangt das Werkzeug dazu
+  `allow_look_around` des Wächters, den Knoten `localization_look_around`
+  genau mit dieser Stufe (läuft er mit einer niedrigeren Stufe oder fehlt er
+  mit `umsehen`: NICHT BEREIT, auch ohne Antrieb), genau den Wächter als
+  Sender von `/localization/look_around_window` und genau den Knoten als
+  Sender von `/localization/look_around_json` (darunter niemand) und im
+  Status des Wächters den Block `look_around`; eine Zeile „Umsehen (Stufe
+  umsehen)“ nennt Fenster, Schritte und das letzte Ergebnis des Knotens mit
+  Grund (ein abgelehntes Fenster ist ohne `--heck-bestaetigt` der
+  Normalfall, kein Grund). Fehlt der Block oder meldet sich der Knoten
+  beim Wächter nicht frisch: NICHT BEREIT. Vor dem Start sind ab `umsehen`
+  auch Umsehen-Knoten (`localization_look_around.py`) und Drehbereich
+  (`turn_area.py`) Pflicht. Mit `aus`
   fragt das Werkzeug auch Wächter und `mission_manager` nach ihren
   Schaltern; „nicht lesbar“ ist dort ebenfalls nur ein HINWEIS (Beleg einer
   höheren Stufe: Sender der Kennung, Empfänger `/cmd_vel_nav` bzw.
