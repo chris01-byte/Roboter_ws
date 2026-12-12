@@ -97,10 +97,20 @@ E_VERDECKT = 'Raumfahrt beendet: Standort nicht prüfbar (Sicht verdeckt).'
 E_AUSGEFALLEN = 'Raumfahrt beendet: Lageprüfung ausgefallen.'
 
 
+_URTEIL_WIE_ART = object()
+
+
 def bericht(phase, *, kind=None, loss_kind=None, loss_reason=None,
-            reasons=None, relocalization=None, **extra):
-    """Status des Waechters in der Form von localization_guard._tick."""
+            reasons=None, relocalization=None, verdict=_URTEIL_WIE_ART,
+            **extra):
+    """Status des Waechters in der Form von localization_guard._tick.
+
+    ``verdict``: Urteil der juengsten gewerteten Probe (pose_check.verdict);
+    ohne Angabe wie die Art, soweit sie ein Urteil ist."""
     ready = phase == 'localized'
+    if verdict is _URTEIL_WIE_ART:
+        verdict = kind if kind in (
+            'confirmed', 'supported', 'occluded', 'refuted') else None
     if loss_kind is None:
         loss_kind = 'none' if ready else 'other'
     if reasons is None:
@@ -114,7 +124,8 @@ def bericht(phase, *, kind=None, loss_kind=None, loss_reason=None,
         'global_initialization': 'completed',
         'phase': phase,
         'loss': {'kind': loss_kind, 'reason': loss_reason},
-        'pose_check': {'kind': kind, 'reason': None, 'lost': phase == 'lost'},
+        'pose_check': {'kind': kind, 'reason': None, 'lost': phase == 'lost',
+                       'verdict': verdict},
         'continuity': {'epoch': None, 'started': None, 'ended_reason': None},
         'time': 1.8e9,
     }
@@ -468,6 +479,26 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(
             P.order_allowed(lesen(GESTUETZT), fresh=True), (False, T_GESTUETZT))
 
+    def test_annahme_nur_wenn_auch_die_juengste_probe_bestaetigt(self):
+        """Gegenpruefung W4: Art confirmed gilt bis zur Frist nach der letzten
+        bestaetigten Probe; ist die juengste widerlegt, gestuetzt, verdeckt
+        oder fehlt ihr Urteil, nimmt der Dienst keinen neuen Auftrag an."""
+        for urteil, text in (('refuted', P.LOCALIZATION_TEXT_NOT_CONFIRMED_NOW),
+                             ('supported', T_GESTUETZT),
+                             ('occluded', T_VERDECKT),
+                             (None, P.LOCALIZATION_TEXT_NOT_CONFIRMED_NOW)):
+            with self.subTest(urteil=urteil):
+                report = lesen(bericht('localized', kind='confirmed',
+                                       verdict=urteil))
+                self.assertEqual(P.order_allowed(report, fresh=True),
+                                 (False, text))
+        self.assertEqual(
+            P.LOCALIZATION_TEXT_NOT_CONFIRMED_NOW,
+            'Standort nicht bestätigt: Die jüngste Lageprüfung bestätigt die '
+            'Lage nicht.')
+        self.assertEqual(P.order_allowed(lesen(LOKALISIERT), fresh=True),
+                         (True, ''))
+
     def test_dekodierer_liest_den_status_des_waechters(self):
         report = lesen(VERLOREN)
         self.assertEqual(report['phase'], 'lost')
@@ -475,6 +506,7 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(report['loss'], 'refuted')
         self.assertEqual(report['reason'], G_VERLOREN)
         self.assertEqual(report['release_kind'], 'refuted')
+        self.assertEqual(report['verdict'], 'refuted')
         self.assertIsNone(report['relocalization'])
         # Ohne loss.reason gilt der erste Grund aus reasons.
         report = lesen(bericht('unchecked', loss_reason=None,
@@ -521,6 +553,7 @@ class StandortTexteTests(unittest.TestCase):
             'ready_ohne_art': kaputt(pose_check={'kind': None}),
             'ready_art_verdeckt': kaputt(pose_check={'kind': 'occluded'}),
             'ready_ohne_pose_check': kaputt(pose_check=...),
+            'urteil_zahl': kaputt(pose_check={'kind': 'confirmed', 'verdict': 1}),
         }
         for block in (
                 [], {'orders_max': 4},
@@ -824,6 +857,16 @@ class StandortKnotenTests(unittest.TestCase):
                 manager = self.manager()
                 self.melden(manager, ALLE_BERICHTE[name])
                 self.assert_abgelehnt(manager, f'Raumfahrt gesperrt: {text}')
+
+    def test_ablehnung_wenn_die_juengste_probe_nicht_bestaetigt(self):
+        """Gegenpruefung W4 am Knoten: Phase localized, Art confirmed, aber
+        die juengste Probe widerlegt: kein neuer Auftrag."""
+        manager = self.manager()
+        self.melden(manager, bericht('localized', kind='confirmed',
+                                     verdict='refuted'))
+        self.assert_abgelehnt(
+            manager, 'Raumfahrt gesperrt: Standort nicht bestätigt: Die jüngste '
+            'Lageprüfung bestätigt die Lage nicht.')
 
     def test_ohne_oder_mit_altem_oder_kaputtem_status_abgelehnt(self):
         gesperrt = f'Raumfahrt gesperrt: {T_UNBEKANNT}'
@@ -1315,10 +1358,33 @@ class WaechterVertragTests(unittest.TestCase):
                    for name, r in z.items()}
         self.assertEqual(
             [name for name, ja in erlaubt.items() if ja], ['bereit'])
+        self.assertEqual(z['bereit']['verdict'], 'confirmed')
         ende = {name: P.loss_end_message(r, fresh=True) for name, r in z.items()}
         self.assertEqual(ende['veraltet'], E_AUSGEFALLEN)
         self.assertEqual(ende['verdeckt'], E_VERDECKT)
         self.assertEqual(ende['verloren'], E_VERLOREN)
+
+    def test_juengste_probe_mit_echtem_waechter(self):
+        """Gegenpruefung W4 mit dem echten Waechter: nach einer bestaetigten
+        Probe eine widerlegte, gestuetzte oder verdeckte; die Art bleibt
+        confirmed (Halteregel), ein neuer Auftrag wird nicht angenommen."""
+        v = self.vorlage
+        for urteil in ('refuted', 'supported', 'occluded'):
+            with self.subTest(urteil=urteil):
+                with v.waechter() as lauf:
+                    lauf.bis_bereit()
+                    lauf.schritt(probe='confirmed')
+                    status = lauf.schritt(probe=urteil)
+                    report = P.decode_localization_report(json.dumps(status))
+                    self.assertEqual(
+                        (status['ready'], status['pose_check']['kind'],
+                         report['verdict']), (True, 'confirmed', urteil))
+                    self.assertFalse(P.order_allowed(report, fresh=True)[0])
+                    # Zwei bestaetigte Proben danach: wieder erlaubt.
+                    lauf.schritt(probe='confirmed')
+                    status = lauf.schritt(probe='confirmed')
+                    report = P.decode_localization_report(json.dumps(status))
+                    self.assertTrue(P.order_allowed(report, fresh=True)[0])
 
     def test_verlust_im_stand_endtext_mit_echtem_waechter(self):
         """Gegenpruefung W3: echter Waechter (Stufe suchen), Amadeus steht

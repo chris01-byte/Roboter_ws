@@ -67,6 +67,11 @@ LOCALIZATION_TEXT_RECOVERED = 'Standort wiedergefunden. Fahrt neu beauftragen.'
 LOCALIZATION_TEXT_SUPPORTED = (
     'Standort nur gestützt: etwas Neues verdeckt die Sicht.')
 LOCALIZATION_TEXT_UNKNOWN = 'Standort unbekannt: keine Meldung des Wächters.'
+# Freigabe der Art confirmed, aber die juengste Probe bestaetigt nicht
+# (widerlegt oder ohne Urteil): kein neuer Auftrag (Gegenpruefung W4).
+LOCALIZATION_TEXT_NOT_CONFIRMED_NOW = (
+    'Standort nicht bestätigt: Die jüngste Lageprüfung bestätigt die Lage '
+    'nicht.')
 LOCALIZATION_NO_REASON = 'kein Grund gemeldet'
 LOCALIZATION_NO_REPORT = 'keine Meldung des Wächters'
 
@@ -205,8 +210,10 @@ def decode_localization_report(data: Any) -> Optional[dict]:
 
     Rueckgabe: dict mit ``phase``, ``ready``, ``loss`` (Art), ``reason``
     (Grund des Waechters: loss.reason, sonst der erste aus reasons),
-    ``release_kind``, ``reasons``, ``relocalization`` (dict oder None). Bei
-    jedem Formfehler None (fail-closed: "Standort unbekannt", keine Annahme).
+    ``release_kind``, ``verdict`` (Urteil der juengsten gewerteten Probe,
+    pose_check.verdict, oder None), ``reasons``, ``relocalization`` (dict
+    oder None). Bei jedem Formfehler None (fail-closed: "Standort
+    unbekannt", keine Annahme).
     """
     if not isinstance(data, str) or len(data.encode('utf-8', 'replace')) > (
             LOCALIZATION_REPORT_MAX_BYTES):
@@ -236,7 +243,8 @@ def decode_localization_report(data: Any) -> Optional[dict]:
     valid_kind, loss_kind = _optional_text(loss.get('kind'))
     valid_reason, loss_reason = _optional_text(loss.get('reason'))
     valid_release, release_kind = _optional_text(pose_check.get('kind'))
-    if not (valid_kind and valid_reason and valid_release):
+    valid_verdict, verdict = _optional_text(pose_check.get('verdict'))
+    if not (valid_kind and valid_reason and valid_release and valid_verdict):
         return None
     if (phase == 'localized') != ready:
         return None
@@ -255,6 +263,7 @@ def decode_localization_report(data: Any) -> Optional[dict]:
         'loss': loss_kind,
         'reason': loss_reason or first_reason,
         'release_kind': release_kind,
+        'verdict': verdict,
         'reasons': tuple(reasons),
         'relocalization': relocalization,
     }
@@ -384,19 +393,34 @@ def loss_end_message(
     return f'{LOSS_END_MISSING}{reason}).'
 
 
+def _not_confirmed_now_text(verdict: Optional[str]) -> str:
+    if verdict == 'supported':
+        return LOCALIZATION_TEXT_SUPPORTED
+    if verdict == 'occluded':
+        return LOCALIZATION_TEXT_OCCLUDED
+    return LOCALIZATION_TEXT_NOT_CONFIRMED_NOW
+
+
 def order_allowed(report: Optional[dict], *, fresh: bool) -> Tuple[bool, str]:
-    """Neuer Auftrag nur bei frischem Status, Phase localized, Art confirmed.
+    """Neuer Auftrag nur bei frischem Status, Phase localized, Art confirmed
+    und juengster gewerteter Probe confirmed.
 
     Nur gestuetzt ueberbrueckt eine laufende Fahrt; aus dem Stand faehrt
-    Amadeus damit nicht los. Rueckgabe (erlaubt, Text fuer die Ablehnung).
-    Diese Bedingung kommt zu allen anderen hinzu; sie erlaubt nie etwas, das
-    eine andere verweigert.
+    Amadeus damit nicht los. Die Art confirmed gilt im Waechter bis zur Frist
+    nach der letzten bestaetigten Probe, auch wenn die juengste schon
+    widerlegt, gestuetzt oder verdeckt ist (Halteregel); fuer einen neuen
+    Auftrag muss deshalb auch die juengste Probe bestaetigen (Gegenpruefung
+    W4). Rueckgabe (erlaubt, Text fuer die Ablehnung). Diese Bedingung kommt
+    zu allen anderen hinzu; sie erlaubt nie etwas, das eine andere
+    verweigert.
     """
     if (
             fresh is True and report is not None
             and report['ready'] is True
             and report['phase'] == 'localized'
             and report['release_kind'] == 'confirmed'):
-        return True, ''
+        if report['verdict'] == 'confirmed':
+            return True, ''
+        return False, _not_confirmed_now_text(report['verdict'])
     text = localization_user_text(report, fresh=fresh)
     return False, text or LOCALIZATION_TEXT_UNCHECKED + LOCALIZATION_NO_REASON

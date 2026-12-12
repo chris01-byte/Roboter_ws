@@ -66,7 +66,9 @@ Parameter (Referenz `test_referenz_stand_missionsdienst.py`). Mit `true`
   nur ein Status mit den Blöcken der Stufe `pruefen` (`phase`, `loss`,
   `pose_check`); jeder andere Status heißt „Standort unbekannt“.
 - nimmt er eine neue echte Raumfahrt nur an, wenn der Status frisch ist, die
-  Phase `localized` und die Art der Freigabe `confirmed`; sonst Ablehnung
+  Phase `localized`, die Art der Freigabe `confirmed` und auch die jüngste
+  gewertete Probe `confirmed` (`pose_check.verdict`; die Art bleibt im
+  Wächter bis zur Frist nach der letzten Bestätigung `confirmed`); sonst Ablehnung
   „Raumfahrt gesperrt: “ mit dem Standorttext. Das kommt zu allen heutigen
   Prüfungen hinzu (NOT-AUS zuerst, `/localization/ready` weiter Pflicht) und
   erlaubt nie, was eine von ihnen verweigert. Nur gestützt überbrückt eine
