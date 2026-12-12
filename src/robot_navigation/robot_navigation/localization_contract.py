@@ -471,8 +471,14 @@ POSE_CHECK_BRIDGE_DISTANCE_M = 0.30
 POSE_CHECK_VERDICTS = ('confirmed', 'supported', 'occluded', 'refuted')
 POSE_CHECK_KINDS = (
     'confirmed', 'supported', 'refuted', 'unconfirmed', 'stale', 'occluded',
-    'unchecked')
+    'unchecked', 'unbidden')
 _REFUTED_LOSS_REASON = "Laser passt nicht mehr zur Karte: Standort verloren"
+# Verlust von aussen (PoseCheckHold.lose), nur mit dem Zusatz "Bewegung
+# scharf" des Waechters (unbidden_motion_loss): Amadeus wurde ohne Fahrbefehl
+# bewegt. Gerades Schieben ohne Drehung sieht die Odometrie nicht (K-6k:
+# 0,00 m Weg beim Anheben und Schieben ueber die Stuetzraeder); das bleibt
+# Aufgabe der Lagepruefung.
+POSE_CHECK_EXTERNAL_LOSS_KINDS = ('unbidden',)
 # Weg je Urteil, wie pose_check.check_pose ihn setzt.
 _POSE_CHECK_PATHS = {
     'confirmed': ('direct', 'window'),
@@ -841,6 +847,22 @@ class PoseCheckHold:
         self.lost_kind = kind
         self.lost_reason = reason
         return False, reason, kind
+
+    def lose(self, kind: str, reason: str) -> None:
+        """Verlust von aussen (Art aus POSE_CHECK_EXTERNAL_LOSS_KINDS).
+
+        Wirkt wie zwei Widerlegungen: ``lost`` bleibt bis ``reset()``, Proben
+        ``confirmed`` aendern daran nichts. Ein schon bestehender Verlust
+        bleibt, wie er ist (erste Ursache gilt). Nur der Waechter mit dem
+        Zusatz "Bewegung scharf" ruft das (Bewegung ohne Fahrbefehl).
+        """
+        if kind not in POSE_CHECK_EXTERNAL_LOSS_KINDS:
+            raise ValueError("Art eines Verlusts von aussen ist ungueltig")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("Grund eines Verlusts von aussen fehlt")
+        if self.lost:
+            return
+        self._set_lost(kind, reason.strip())
 
     def release(self, *, now: float, odom_path_m: Optional[float],
                 previously_ready: bool, timeout_s: float,

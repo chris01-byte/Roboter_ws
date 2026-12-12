@@ -303,10 +303,11 @@ NEUE_SCHALTER_AUS = {
     'cmd_vel_mission_gate': {},
     # Paket Wiederfinden, Commit 10: Lagepruefung als Freigabebedingung;
     # Commit 11: Bewegung ohne Befehl als Schatten; Commit 17: im Stand neu
-    # suchen.
+    # suchen; Commit 21: Bewegung ohne Befehl entzieht die Freigabe (Zusatz
+    # bewegung_scharf).
     'localization_guard': {
         'continuous_pose_check': False, 'unbidden_motion_watch': False,
-        'auto_relocalization': False},
+        'auto_relocalization': False, 'unbidden_motion_loss': False},
     # Paket Wiederfinden, Commit 3: laufende Lagepruefung.
     'global_scan_localizer': {'continuous_pose_check': False},
 }

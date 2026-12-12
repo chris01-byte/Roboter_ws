@@ -44,6 +44,7 @@ from robot_navigation.localization_contract import (
 )
 from robot_navigation.relocalization_policy import (
     EPISODE_RESET_DISTANCE_M,
+    HOLD_PHASES,
     ORDER_TIMEOUT_S,
     ORDERS_WITHOUT_TURN,
     PAUSE_S,
@@ -76,6 +77,25 @@ UNBIDDEN_SHADOW_ACTIVE_LOG = (
 UNBIDDEN_SHADOW_LOG = (
     'Bewegung ohne Befehl erkannt (nur Schatten, Freigabe unveraendert)')
 UNBIDDEN_INTERRUPTION = 'Bewegung ohne Befehl'
+# Zusatz "Bewegung scharf" (unbidden_motion_loss, Entwurf 2.5 letzte Zeile der
+# Tabelle "Bewegung ohne Befehl"): Bewegung ohne Befehl entzieht die Freigabe
+# (Verlust der Art unbidden, Phase lost); mit Stufe suchen folgt die neue
+# Suche nach Stillstand. Gerades Schieben ohne Drehung bemerkt das nicht: Beim
+# Anheben und Schieben ueber die Stuetzraeder zeigt die Odometrie 0 m Weg
+# (K-6k), nur die Drehung ueber den Kreisel; das bleibt Aufgabe der
+# Lagepruefung.
+UNBIDDEN_LOSS_KIND = 'unbidden'
+UNBIDDEN_LOSS_REASON = 'Amadeus wurde ohne Fahrbefehl bewegt: Standort verloren'
+UNBIDDEN_LOSS_ACTIVE_LOG = (
+    'Bewegung ohne Befehl entzieht die Freigabe (Zusatz bewegung_scharf): '
+    'Standort verloren, Freigabe erst nach einem neuen Suchauftrag; gerades '
+    'Schieben ohne Drehung sieht die Odometrie nicht')
+UNBIDDEN_DETECTED_LOG = 'Bewegung ohne Befehl erkannt (Zusatz bewegung_scharf)'
+# Ohne Stufe suchen fuehrt nur ein neuer Suchauftrag (Neustart oder
+# Kartenwechsel) aus diesem Verlust.
+UNBIDDEN_LOSS_LOG = (
+    'Bewegung ohne Befehl: Standort verloren; Freigabe bleibt gesperrt bis zu '
+    'einem neuen Suchauftrag (Neustart oder Kartenwechsel)')
 # Ein Befehl liegt an, sobald ein Anteil des Fahrtor-Ausgangs darueber liegt
 # (wie die Nachrechnung in raumfahrt_messung, ohne_befehl_regel).
 GATE_OUTPUT_NONZERO = 1e-4
@@ -100,8 +120,13 @@ LOCAL_COSTMAP_CLEAR_SERVICE = '/local_costmap/clear_entirely_local_costmap'
 COSTMAP_CLEAR_LOG = 'Lokale Kostenkarte wird geleert'
 COSTMAP_CLEARED_LOG = 'Lokale Kostenkarte geleert'
 COSTMAP_CLEAR_FAILED_LOG = 'Lokale Kostenkarte nicht geleert'
-# Arten aus der Halteregel, die der Ablauf als Verlust mit neuer Suche kennt.
-_RELOCALIZATION_LOSS_KINDS = ('refuted', 'unconfirmed')
+# Arten aus der Halteregel, die der Ablauf als Verlust mit neuer Suche kennt
+# (unbidden nur mit dem Zusatz "Bewegung scharf").
+_RELOCALIZATION_LOSS_KINDS = ('refuted', 'unconfirmed', UNBIDDEN_LOSS_KIND)
+# Phasen des Ablaufs, in denen er Bewegung ohne Befehl selbst wertet
+# (laufender Auftrag verworfen, neuer Fall, neue Suche nach Stillstand) oder
+# die erste Suche wie heute laeuft: dort entzieht der Zusatz nichts.
+_RELOCALIZATION_OWN_PHASES = ('start', 'searching', *HOLD_PHASES)
 
 
 class LocalizationGuard(Node):
@@ -152,6 +177,10 @@ class LocalizationGuard(Node):
         # Paket Wiederfinden, Stufe suchen: nach einem Verlust im Stand neu
         # suchen (Vollscan-Auftrag wie beim Start), nie Fahrbefehle.
         self.declare_parameter('auto_relocalization', False)
+        # Paket Wiederfinden, Zusatz bewegung_scharf: Bewegung ohne Befehl
+        # entzieht die Freigabe (Verlust, mit Stufe suchen neue Suche nach
+        # Stillstand). Mit false (Vorgabe) bleibt sie ein Schatten.
+        self.declare_parameter('unbidden_motion_loss', False)
 
         self._pose_topic = self._string_parameter('amcl_pose_topic')
         scan_topic = self._string_parameter('scan_topic')
@@ -189,6 +218,16 @@ class LocalizationGuard(Node):
             # (Stufe suchen schliesst pruefen ein).
             raise ValueError(
                 'auto_relocalization verlangt continuous_pose_check und '
+                'unbidden_motion_watch true')
+        self._unbidden_motion_loss = self.get_parameter(
+            'unbidden_motion_loss').value
+        if not isinstance(self._unbidden_motion_loss, bool):
+            raise ValueError('unbidden_motion_loss muss true oder false sein')
+        if self._unbidden_motion_loss and not self._unbidden_motion_watch:
+            # Die Regel ist die des Schattens (Ausgang des Fahrtors, /odom),
+            # der Verlust der der Lagepruefung (Halteregel, Phase lost).
+            raise ValueError(
+                'unbidden_motion_loss verlangt continuous_pose_check und '
                 'unbidden_motion_watch true')
 
         self._status_timeout = self._positive_parameter('status_timeout_s')
@@ -430,11 +469,19 @@ class LocalizationGuard(Node):
         self._gate_output_received = None
         self._unbidden_last = None
         self._unbidden_movements = 0
+        if self._unbidden_motion_loss:
+            # Zusatz bewegung_scharf: freigegeben seit dem letzten Suchauftrag
+            # (vorher laeuft die Suche wie heute) und Zahl der Verluste.
+            self._released_since_check_reset = False
+            self._unbidden_losses = 0
         # Nur lesend; der Waechter sendet nie Fahrbefehle.
         self.create_subscription(
             Twist, gate_output_topic, self._on_gate_output, 10)
+        active_log = (
+            UNBIDDEN_LOSS_ACTIVE_LOG if self._unbidden_motion_loss
+            else UNBIDDEN_SHADOW_ACTIVE_LOG)
         self.get_logger().warn(
-            f'{UNBIDDEN_SHADOW_ACTIVE_LOG} (Ausgang des Fahrtors '
+            f'{active_log} (Ausgang des Fahrtors '
             f'{gate_output_topic}, Schwellen {self._unbidden.motion_m:.2f} m '
             f'und {self._unbidden.motion_rad:.2f} rad).')
 
@@ -673,7 +720,11 @@ class LocalizationGuard(Node):
             self._commanded_since_release = True
 
     def _watch_unbidden_motion(self, now, message):
-        """Schatten: Ausloesung in den Status, Ende der Epoche, sonst nichts."""
+        """Schatten: Ausloesung in den Status, Ende der Epoche, sonst nichts.
+
+        Mit dem Zusatz bewegung_scharf (unbidden_motion_loss) entzieht eine
+        Ausloesung danach die Freigabe (_lose_by_unbidden_motion).
+        """
         pose = message.pose.pose
         twist = message.twist.twist
         q = pose.orientation
@@ -696,8 +747,11 @@ class LocalizationGuard(Node):
             # Ausloesungen hoechstens die Ruhezeit auseinander sind eine
             # Bewegung (wie die Nachrechnung in raumfahrt_messung).
             self._unbidden_movements += 1
+            line = (
+                UNBIDDEN_DETECTED_LOG if self._unbidden_motion_loss
+                else UNBIDDEN_SHADOW_LOG)
             self.get_logger().warn(
-                f'{UNBIDDEN_SHADOW_LOG}: {distance:.3f} m, '
+                f'{line}: {distance:.3f} m, '
                 f'{math.degrees(rotation):.1f} Grad.')
         self._unbidden_last = (now, distance, rotation)
         self._continuity.step(
@@ -706,12 +760,59 @@ class LocalizationGuard(Node):
             interrupted=UNBIDDEN_INTERRUPTION,
             timeout_s=self._pose_check_timeout)
         self._publish_continuity(only_on_change=True)
+        if self._unbidden_motion_loss and self._unbidden_loss_applies():
+            self._lose_by_unbidden_motion(now)
+
+    def _unbidden_loss_applies(self):
+        """Zusatz bewegung_scharf: entzieht diese Ausloesung die Freigabe?
+
+        Ja, solange die Lage aus dem letzten Suchauftrag gilt: Treffer
+        bestaetigt, seither einmal freigegeben, kein Verlust. Das ist die
+        Phase localized und, nach einer Freigabe, auch unchecked und
+        occluded (dort ist die Freigabe schon weg; der Verlust verhindert,
+        dass zwei Proben confirmed an der falschen Stelle wieder freigeben).
+        Nicht vor der ersten Freigabe eines Auftrags (die Suche laeuft wie
+        heute) und nicht in den Phasen, in denen der Ablauf der Stufe suchen
+        Bewegung ohne Befehl selbst wertet.
+        """
+        if (
+                self._pose_check_hold.lost
+                or self._global_state != 'completed'
+                or not self._released_since_check_reset):
+            return False
+        if self._auto_relocalization:
+            output = self._relocalization_output
+            if output is None or output.phase in _RELOCALIZATION_OWN_PHASES:
+                return False
+        return True
+
+    def _lose_by_unbidden_motion(self, now):
+        """Verlust der Art unbidden: wie zwei Widerlegungen, sofort im Callback.
+
+        ready false sofort (wie beim Verlust der Lagepruefung), bleibend bis
+        zum naechsten Suchauftrag; mit Stufe suchen sucht der Ablauf nach
+        Stillstand neu und leert die lokale Kostenkarte. Der Status geht
+        sofort hinaus (Phase lost), damit der Missionsdienst keinen Auftrag
+        auf die alte Lage annimmt. Der Waechter sendet nie Fahrbefehle.
+        """
+        self._pose_check_hold.lose(UNBIDDEN_LOSS_KIND, UNBIDDEN_LOSS_REASON)
+        self._pose_check_result = (False, UNBIDDEN_LOSS_REASON, UNBIDDEN_LOSS_KIND)
+        self._unbidden_losses += 1
+        self._on_pose_check_lost(now)
+        self._publish_continuity(only_on_change=True)
+        if self._last_status_inputs is None:
+            return
+        _, reasons, pose_publishers = self._last_status_inputs
+        self._publish_status(
+            now, False, [*reasons, UNBIDDEN_LOSS_REASON], pose_publishers,
+            loss_now=True)
 
     def _unbidden_motion_status(self, now):
         distance, rotation = self._unbidden.accumulated
         last = self._unbidden_last
         return {
-            'affects_release': False,
+            # Nur mit dem Zusatz bewegung_scharf true (entzieht die Freigabe).
+            'affects_release': self._unbidden_motion_loss,
             'triggers': self._unbidden.triggers,
             'movements': self._unbidden_movements,
             'last': None if last is None else {
@@ -741,6 +842,9 @@ class LocalizationGuard(Node):
         self._pose_check_result = None
         self._pose_check_last_sample = None
         self._pose_check_last_at = None
+        if self._unbidden_motion_loss:
+            # Neue Lage: Bewegung ohne Befehl entzieht erst nach deren Freigabe.
+            self._released_since_check_reset = False
         self._continuity.step(
             now=now, ready=False, odom_fresh=False, interrupted=reason,
             timeout_s=self._pose_check_timeout)
@@ -831,9 +935,12 @@ class LocalizationGuard(Node):
         self._publish_status(now, ready, list(reasons), pose_publishers)
 
     def _loss_clear_reason(self):
-        # "verloren" nur, wenn die Lage widerlegt ist (Entscheidung 3.12 a).
+        # "verloren" nur, wenn die Lage widerlegt ist (Entscheidung 3.12 a)
+        # oder Amadeus ohne Fahrbefehl bewegt wurde (Zusatz bewegung_scharf).
         if self._pose_check_hold.lost_kind == 'refuted':
             return 'Standort verloren'
+        if self._pose_check_hold.lost_kind == UNBIDDEN_LOSS_KIND:
+            return 'Standort verloren, ohne Fahrbefehl bewegt'
         return 'Standort nicht mehr streng bestaetigt'
 
     def _log_pose_check_lost(self, reason):
@@ -843,6 +950,8 @@ class LocalizationGuard(Node):
             line = RELOCALIZATION_LOSS_LOG
         elif self._pose_check_hold.lost_kind == 'refuted':
             line = POSE_CHECK_LOST_LOG
+        elif self._pose_check_hold.lost_kind == UNBIDDEN_LOSS_KIND:
+            line = UNBIDDEN_LOSS_LOG
         else:
             line = POSE_CHECK_UNCONFIRMED_LOG
         self.get_logger().warn(f'{line}: {reason}')
@@ -999,6 +1108,13 @@ class LocalizationGuard(Node):
         if judged is None or not self._fresh(
                 hold.latest_at, self._pose_check_timeout, now):
             judged = None
+        standing = self._odom_standing is True
+        if self._unbidden_motion_loss and self._unbidden_pending:
+            # Zusatz bewegung_scharf: Ein Takt mit eben erkannter Bewegung ohne
+            # Befehl ist nie Stillstand, auch wenn das Schieben zwischen zwei
+            # Takten begann und endete; die neue Suche wartet so die volle
+            # Stillstandszeit nach der Bewegung ab.
+            standing = False
         return PolicyInputs(
             now=now, ready=pre_ready, loss=loss,
             initial_start=not self._released_since_binding,
@@ -1007,7 +1123,7 @@ class LocalizationGuard(Node):
             search_possible_here=(
                 None if judged is None else judged.search_possible_here),
             odom_fresh=self._odom_path(now) is not None,
-            standing=self._odom_standing is True,
+            standing=standing,
             odom_path_m=self._odom_path_m,
             commanded_motion=self._commanded_since_release,
             unbidden=self._unbidden_pending)
@@ -1515,6 +1631,8 @@ class LocalizationGuard(Node):
         self._ready_publisher.publish(Bool(data=ready))
         if self._auto_relocalization:
             self._after_ready_published(now, ready)
+        if self._unbidden_motion_loss and ready:
+            self._released_since_check_reset = True
         self._last_status_inputs = (ready, tuple(reasons), pose_publishers)
         if self._continuous_pose_check:
             self._continuity.step(
@@ -1531,7 +1649,11 @@ class LocalizationGuard(Node):
                     + '; '.join(reasons)))
             self._last_ready = ready
 
-    def _publish_status(self, now, ready, reasons, pose_publishers):
+    def _publish_status(self, now, ready, reasons, pose_publishers, *,
+                        loss_now=False):
+        """Status senden; ``loss_now``: Verlust eben im Callback (Zusatz
+        bewegung_scharf), der Ablauf hat ihn noch nicht gewertet: Phase der
+        Stufe pruefen (lost), nicht die des letzten Takts."""
         quality = None
         if self._pose_quality is not None:
             quality = {
@@ -1604,7 +1726,8 @@ class LocalizationGuard(Node):
             # ready, wie in Stufe pruefen. Ist der Ablauf nicht auswertbar,
             # bleibt die Phase der Stufe pruefen (ready ist dann false).
             if (
-                    self._relocalization_output is not None
+                    not loss_now
+                    and self._relocalization_output is not None
                     and self._relocalization_error is None):
                 payload['phase'] = self._relocalization_output.phase
             payload['relocalization'] = self._relocalization_status(now)

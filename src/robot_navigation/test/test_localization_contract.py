@@ -799,6 +799,42 @@ def test_dieselbe_probe_zaehlt_nicht_doppelt():
     assert hold.refuted_run == 1
 
 
+def test_verlust_von_aussen_wirkt_wie_zwei_widerlegungen():
+    """Zusatz bewegung_scharf (Waechter Commit 21): Bewegung ohne Fahrbefehl
+    setzt den Verlust der Art unbidden; nur reset() fuehrt heraus."""
+    assert contract.POSE_CHECK_EXTERNAL_LOSS_KINDS == ('unbidden',)
+    assert 'unbidden' in contract.POSE_CHECK_KINDS
+    grund = 'Amadeus wurde ohne Fahrbefehl bewegt: Standort verloren'
+    halten = Halten()
+    halten.erwerben()
+    halten.hold.lose('unbidden', grund)
+    assert (halten.hold.lost, halten.hold.lost_kind, halten.hold.lost_reason) == (
+        True, 'unbidden', grund)
+    assert halten.release() == (False, grund, 'unbidden')
+    for _ in range(6):
+        assert halten.probe('confirmed') == (False, grund, 'unbidden')
+    halten.hold.reset()
+    assert not halten.hold.lost and halten.hold.lost_kind is None
+    halten.erwerben()
+    # Ein bestehender Verlust bleibt, wie er ist (erste Ursache gilt)
+    halten.probe('refuted')
+    halten.probe('refuted')
+    halten.hold.lose('unbidden', grund)
+    assert halten.hold.lost_kind == 'refuted'
+    assert halten.release()[2] == 'refuted'
+
+
+@pytest.mark.parametrize('art, grund', [
+    ('refuted', 'x'), ('unconfirmed', 'x'), ('', 'x'), (None, 'x'),
+    ('unbidden', ''), ('unbidden', '  '), ('unbidden', None)])
+def test_verlust_von_aussen_nur_mit_art_und_grund(art, grund):
+    halten = Halten()
+    halten.erwerben()
+    with pytest.raises(ValueError):
+        halten.hold.lose(art, grund)
+    assert not halten.hold.lost
+
+
 def test_halteregel_wirft_bei_ungueltigen_eingaben():
     hold = PoseCheckHold()
     gueltig = dict(

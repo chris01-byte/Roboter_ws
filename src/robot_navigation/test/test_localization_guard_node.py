@@ -26,6 +26,14 @@ nichts fuer ein Versetzen spricht (3.12 a); nach dem Verlust wird die
 lokale Kostenkarte ueber den Nav2-Dienst geleert (3.12 b, Dienst als
 Attrappe).
 
+Commit 21 (Zusatz bewegung_scharf): Mit unbidden_motion_loss:=true entzieht
+Bewegung ohne Befehl die Freigabe sofort im Callback (Verlust der Art
+unbidden, Phase lost, Grund "Amadeus wurde ohne Fahrbefehl bewegt"); mit
+Stufe suchen folgt die neue Suche nach Stillstand. Befohlene Bewegung und der
+Nachlauf unter unbidden_quiet_s loesen nie aus; ohne frischen Ausgang des
+Fahrtors zaehlt jede Bewegung. Ohne den Zusatz bleiben Status und Verhalten
+wie vorher. Gerades Schieben ohne Drehung sieht die Odometrie nicht (K-6k).
+
 Echte Knoten nur lokal und in einer eigenen Testdomaene; sie werden nicht
 gedreht (kein spin). Zeit und ROS-Uhr sind gespielt, TF liegt im Puffer des
 Knotens. Alle Daten sind erfunden.
@@ -81,6 +89,7 @@ NEUE_PARAMETER = {
         'read_only': False},
     'unbidden_motion_watch': {'typ': 'BOOL', 'wert': False, 'read_only': False},
     'auto_relocalization': {'typ': 'BOOL', 'wert': False, 'read_only': False},
+    'unbidden_motion_loss': {'typ': 'BOOL', 'wert': False, 'read_only': False},
 }
 SCHATTEN_PARAMETER = {
     'unbidden_motion_watch': {'typ': 'BOOL', 'wert': True, 'read_only': False},
@@ -384,7 +393,7 @@ def test_ohne_schalter_wie_heute_nur_der_schalter_neu():
         assert not hasattr(node, '_pose_check_hold')
     assert R.NEUE_SCHALTER_AUS['localization_guard'] == {
         'continuous_pose_check': False, 'unbidden_motion_watch': False,
-        'auto_relocalization': False}
+        'auto_relocalization': False, 'unbidden_motion_loss': False}
     assert R.schnittstelle_vergleichen(
         ist, referenz_waechter(), R.NEUE_SCHALTER_AUS['localization_guard']) == []
     themen = {entry['thema'] for entry in ist['empfaenger'] + ist['sender']}
@@ -2087,3 +2096,382 @@ def test_gefunden_unter_einem_meter_gefahren_wieder_widerlegt_zaehlt_als_geschei
         rel = status['relocalization']
         assert status['phase'] == 'pausing'
         assert (rel['failed_orders'], rel['help_reason']) == (1, None)
+
+
+# ---------------------------------------------------------------------------
+# Commit 21: Bewegung ohne Befehl entzieht die Freigabe (Zusatz bewegung_scharf)
+# ---------------------------------------------------------------------------
+SCHARF = SUCHEN + ('unbidden_motion_loss:=true',)
+# Stufe pruefen mit dem Zusatz: ohne neue Suche (Verlust bis zum Neustart)
+SCHARF_PRUEFEN = SCHATTEN + ('unbidden_motion_loss:=true',)
+OHNE_BEFEHL = 'Amadeus wurde ohne Fahrbefehl bewegt'
+
+
+def _scharf_verlust(status):
+    """Phase lost mit Art und Grund des Zusatzes (Status des Waechters)."""
+    return (
+        status['ready'] is False and status['phase'] == 'lost'
+        and status['loss']['kind'] == module.UNBIDDEN_LOSS_KIND
+        and OHNE_BEFEHL in status['loss']['reason'])
+
+
+def test_scharf_genau_ein_parameter_mehr_keine_themen_kein_sender():
+    for ohne, mit in ((SUCHEN, SCHARF), (SCHATTEN, SCHARF_PRUEFEN)):
+        with R.EchterKnoten('localization_guard', ohne) as node:
+            vorher = R.knoten_schnittstelle(node)
+            assert node._unbidden_motion_loss is False
+        with R.EchterKnoten('localization_guard',
+                            ohne + ('unbidden_motion_loss:=false',)) as node:
+            assert R.knoten_schnittstelle(node) == vorher
+        with R.EchterKnoten('localization_guard', mit) as node:
+            ist = R.knoten_schnittstelle(node)
+            assert node._unbidden_motion_loss is True
+        assert ist['parameter'] == dict(vorher['parameter'], unbidden_motion_loss={
+            'typ': 'BOOL', 'wert': True, 'read_only': False})
+        for feld in ('sender', 'empfaenger', 'dienste', 'kunden', 'timer_s'):
+            assert ist[feld] == vorher[feld], feld
+        assert not any('cmd_vel' in e['thema'] for e in ist['sender'])
+
+
+@pytest.mark.parametrize('parameter', [
+    ('unbidden_motion_loss:=true',),
+    SCHALTER + ('unbidden_motion_loss:=true',),          # ohne Schatten
+    SUCHEN + ("unbidden_motion_loss:='true'",),            # Text statt Wahrheitswert
+    SUCHEN + ('unbidden_motion_loss:=1',),
+])
+def test_scharf_ohne_schatten_oder_ungueltig_startet_nicht(parameter):
+    # ValueError des Waechters oder Typfehler von rclpy beim Deklarieren
+    with pytest.raises(Exception, match='unbidden_motion_loss'):
+        with R.EchterKnoten('localization_guard', parameter):
+            pass
+
+
+def test_scharf_ohne_zusatz_status_und_verhalten_wie_vorher():
+    """Gleiche Eingaenge mit Stufe suchen ohne Zusatz und mit
+    unbidden_motion_loss:=false: dieselben Status (Wort fuer Wort), dieselben
+    ready und Logzeilen, auch bei Bewegung ohne Befehl."""
+
+    def szenario(lauf):
+        _bereit_gehalten(lauf)
+        lauf.tor()
+        _drehen_von_hand(lauf, 4)
+        lauf.odometrie(w=0.0)
+        for _ in range(10):
+            lauf.schritt(probe='confirmed')
+        _verlieren(lauf)
+        lauf.bis(lambda s: s['ready'], probe='confirmed')
+        _drehen_von_hand(lauf, 4)
+        for _ in range(5):
+            lauf.schritt(probe='confirmed')
+        # Kennungen der Stetigkeit sind zufaellig (uuid4 im Vertrag): nur
+        # Wechsel und Gleichheit vergleichen, nicht den Text.
+        kennungen = {}
+        for status in lauf.status:
+            epoche = status['continuity']['epoch']
+            if epoche is not None:
+                status['continuity']['epoch'] = kennungen.setdefault(
+                    epoche, len(kennungen))
+        return lauf.status, lauf.ready, lauf.logzeilen()
+
+    with waechter(SUCHEN) as heute:
+        soll = szenario(heute)
+        assert heute.guard._unbidden.triggers > 0
+    with waechter(SUCHEN + ('unbidden_motion_loss:=false',)) as lauf:
+        ist = szenario(lauf)
+    assert ist == soll
+    for status in soll[0]:
+        if 'unbidden_motion' in status:
+            assert status['unbidden_motion']['affects_release'] is False
+    assert not any(z.startswith(module.UNBIDDEN_DETECTED_LOG) for z in soll[2])
+
+
+def test_scharf_nur_mit_zusatz_verlust_sofort_im_callback():
+    for parameter, verlust in ((SUCHEN, False), (SCHARF, True)):
+        with waechter(parameter) as lauf:
+            _bereit_gehalten(lauf)
+            lauf.probe('confirmed')
+            lauf.ready.clear()
+            vorher = len(lauf.status)
+            lauf.tor()                              # Ausgang frisch, null
+            _drehen_von_hand(lauf, 3)               # 0,06 rad > 0,05 rad
+            if not verlust:
+                assert lauf.ready == [] and len(lauf.status) == vorher
+                status = lauf.schritt(probe='confirmed')
+                assert status['ready'] is True and status['phase'] == 'localized'
+                assert status['unbidden_motion']['affects_release'] is False
+                continue
+            # ready false noch im Callback, genau einmal; Status sofort mit Phase lost
+            assert lauf.ready == [False]
+            assert lauf.guard._last_ready is False
+            assert len(lauf.status) == vorher + 1
+            sofort = lauf.status[-1]
+            assert _scharf_verlust(sofort)
+            assert sofort['pose_check']['kind'] == module.UNBIDDEN_LOSS_KIND
+            assert sofort['pose_check']['lost'] is True
+            assert sofort['reasons'][-1] == module.UNBIDDEN_LOSS_REASON
+            assert sofort['unbidden_motion']['affects_release'] is True
+            assert 'Lokalisierung GESPERRT: ' + module.UNBIDDEN_LOSS_REASON in (
+                lauf.logzeilen())
+            assert (f'{module.RELOCALIZATION_LOSS_LOG}: {module.UNBIDDEN_LOSS_REASON}'
+                    in lauf.logzeilen())
+            assert any(z.startswith(module.UNBIDDEN_DETECTED_LOG)
+                       for z in lauf.logzeilen())
+            assert not any(z.startswith(module.UNBIDDEN_SHADOW_LOG)
+                           for z in lauf.logzeilen())
+            # Weitere Ausloesungen derselben Bewegung: kein zweiter Verlust
+            _drehen_von_hand(lauf, 6)
+            assert lauf.ready == [False] and lauf.guard._unbidden_losses == 1
+            # Der Takt danach: Ablauf in lost mit Ursache unbidden, neuer Fall
+            status = lauf.takt()
+            assert _scharf_verlust(status)
+            rel = status['relocalization']
+            assert (rel['phase'], rel['cause'], rel['failed_orders']) == (
+                'lost', 'unbidden', 0)
+            assert rel['displacement_suspected'] is True
+            assert rel['reason'].startswith(
+                'Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt')
+
+
+def test_scharf_auftrag_direkt_nach_der_ausloesung_wird_abgelehnt():
+    """Integration mit execution_policy des mission_manager (Quellbaum): Der
+    Status direkt nach der Ausloesung (noch vor dem Takt) laesst keinen Auftrag
+    zu; davor war die Annahme frei."""
+    texte = _mission_texte()
+    with waechter(SCHARF) as lauf:
+        _bereit_gehalten(lauf)
+        status = lauf.schritt(probe='confirmed')
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.order_allowed(bericht, fresh=True) == (True, '')
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)
+        bericht = texte.decode_localization_report(json.dumps(lauf.status[-1]))
+        assert bericht is not None and bericht['loss'] == module.UNBIDDEN_LOSS_KIND
+        erlaubt, text = texte.order_allowed(bericht, fresh=True)
+        assert erlaubt is False and 'Standort verloren' in text
+        assert text == texte.localization_user_text(bericht, fresh=True)
+        # Auch jeder Takt danach, bis wieder freigegeben ist
+        for _ in range(5):
+            bericht = texte.decode_localization_report(json.dumps(
+                lauf.schritt(probe='confirmed')))
+            assert texte.order_allowed(bericht, fresh=True)[0] is False
+
+
+def test_scharf_bewegung_mit_ausgabe_des_tors_und_nachlauf_kein_verlust():
+    with waechter(SCHARF) as lauf:
+        _bereit_gehalten(lauf)
+        guard = lauf.guard
+        lauf.ready.clear()
+        # Fahrt mit Befehl (Takt alle 0,2 s): Weg und Drehung zaehlen nicht.
+        for index in range(20):
+            lauf.zeit.now += 0.05
+            lauf.tor(0.1, 0.2)
+            lauf.odometrie(x=0.005 * (index + 1), v=0.1,
+                           yaw=0.01 * (index + 1), w=0.2)
+            if index % 4 == 3:
+                assert lauf.schritt(dt=0.0, probe='confirmed')['ready'] is True
+        # Nachlauf nach dem letzten Befehl ungleich null, 1,9 s < 2,0 s, mit
+        # Weg und Drehung ueber den Schwellen.
+        for index in range(38):
+            lauf.zeit.now += 0.05
+            lauf.tor()
+            lauf.odometrie(x=lauf.odom_xy[0] + 0.002, v=0.04,
+                           yaw=lauf.odom_yaw + 0.01, w=0.2)
+            if index % 4 == 3:
+                assert lauf.schritt(dt=0.0, probe='confirmed')['ready'] is True
+        assert guard._unbidden.triggers == 0
+        assert False not in lauf.ready and not guard._pose_check_hold.lost
+        # Danach zaehlt Bewegung als ohne Befehl: Verlust
+        lauf.ready.clear()
+        for _ in range(15):
+            lauf.zeit.now += 0.05
+            lauf.tor()
+            lauf.odometrie(x=lauf.odom_xy[0] + 0.002, v=0.04, w=0.0)
+        assert guard._unbidden.triggers == 1
+        assert lauf.ready == [False]
+        assert _scharf_verlust(lauf.status[-1])
+
+
+def test_scharf_ohne_frischen_tor_ausgang_zaehlt_jede_bewegung():
+    with waechter(SCHARF) as lauf:
+        _bereit_gehalten(lauf)
+        lauf.tor(0.1, 0.0)                      # Befehl, dann schweigt das Tor
+        lauf.tor_befehl = None
+        lauf.zeit.now += 0.6                    # Ausgang aelter als 0,5 s
+        lauf.probe('confirmed')
+        status = lauf.takt()
+        assert status['ready'] is True
+        assert status['unbidden_motion']['commanded'] is False
+        lauf.ready.clear()
+        _drehen_von_hand(lauf, 3)               # 0,75 s nach dem Befehl
+        assert lauf.ready == [False]
+        assert _scharf_verlust(lauf.status[-1])
+
+
+def test_scharf_verlust_dann_suchauftrag_nach_stillstand_freigabe_erst_nach_annahme():
+    with waechter(SCHARF) as lauf:
+        guard = lauf.guard
+        status = _bereit_gehalten(lauf)
+        episode = status['relocalization']['episode']
+        generation = guard._global_generation
+        lauf.tor()
+        lauf.ready.clear()
+        lauf.ereignisse.clear()
+        _drehen_von_hand(lauf, 3)
+        lauf.odometrie(w=0.05)                  # dreht noch: kein Stillstand
+        # Erst der Halt, dann (asynchron) die lokale Kostenkarte
+        assert lauf.ereignisse == [('ready', False), ('kostenkarte', 1)]
+        lauf.kostenkarte.anfragen[0][1].fertig()
+        assert (f'{module.COSTMAP_CLEARED_LOG} (Standort verloren, ohne Fahrbefehl '
+                'bewegt).') in lauf.logzeilen()
+        # Solange Amadeus dreht: keine Suche; Bestaetigungen geben nicht frei
+        for _ in range(10):
+            status = lauf.schritt(probe='confirmed')
+            assert _scharf_verlust(status)
+        assert guard._global_generation == generation
+        rel = status['relocalization']
+        assert rel['episode'] == episode + 1 and rel['failed_orders'] == 0
+        assert rel['reason'].endswith('wartet auf Stillstand')
+        # 1,0 s Stillstand: Suchauftrag wie beim Start
+        lauf.odometrie(w=0.0)
+        beginn = lauf.zeit.now
+        status = _bis_auftrag(lauf, probe='confirmed')
+        assert lauf.zeit.now - beginn >= policy.STANDSTILL_TIME_S
+        assert status['phase'] == 'searching' and status['ready'] is False
+        assert guard._pose_check_hold.lost is False
+        assert guard._released_since_check_reset is False
+        auftrag = [z for z in lauf.logzeilen()
+                   if z.startswith(module.RELOCALIZATION_ORDER_LOG)]
+        assert len(auftrag) == 1
+        assert True not in lauf.ready
+        # Treffer angenommen: Freigabe erst nach Bestaetigung und zwei Proben
+        lauf.schritt(vollscan=False)
+        assert guard._global_state == 'scan_matching'
+        status = lauf.schritt(probe='confirmed')
+        assert guard._global_state == 'completed' and status['ready'] is False
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert lauf.ready.count(True) == 1
+        assert status['phase'] == 'localized'
+        assert status['relocalization']['reason'] == 'Standort wiedergefunden'
+        assert status['relocalization']['failed_orders'] == 0
+        # Danach wirkt der Zusatz wieder (neue Lage, freigegeben)
+        assert guard._released_since_check_reset is True
+        lauf.ready.clear()
+        _drehen_von_hand(lauf, 3)
+        assert lauf.ready == [False] and guard._unbidden_losses == 2
+
+
+def test_scharf_vor_der_ersten_freigabe_und_waehrend_der_suche_wertet_der_ablauf():
+    """Die erste Suche nach dem Start laeuft wie heute; waehrend eines
+    Suchauftrags verwirft der Ablauf ihn (wie ohne den Zusatz). Der Zusatz
+    selbst entzieht dort nichts."""
+    with waechter(SCHARF) as lauf:
+        guard = lauf.guard
+        lauf.bis_abgeschlossen()                # Treffer bestaetigt, nie frei
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)
+        assert guard._unbidden.triggers == 1
+        assert not guard._pose_check_hold.lost and guard._unbidden_losses == 0
+        lauf.odometrie(w=0.0)
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert status['relocalization']['cause'] is None
+        # Verlust durch die Lagepruefung, dann Bewegung waehrend des Auftrags
+        lauf.ready.clear()
+        _verlieren(lauf)
+        status = _bis_auftrag(lauf, vollscan=False)
+        generation = guard._global_generation
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)
+        assert guard._unbidden_losses == 0
+        status = lauf.takt()
+        assert status['phase'] == 'lost'
+        assert status['relocalization']['cause'] == 'refuted'
+        lauf.odometrie(w=0.0)
+        _bis_auftrag(lauf, vollscan=False)
+        assert guard._global_generation > generation
+
+
+def test_scharf_auch_nach_einer_freigabe_mit_verdeckter_sicht():
+    """Phase occluded (Freigabe nach der Frist entzogen, Lage nicht widerlegt):
+    Bewegung ohne Befehl macht daraus einen Verlust, damit zwei Proben
+    confirmed an der neuen Stelle nicht wieder freigeben."""
+    with waechter(SCHARF) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        status = lauf.bis(lambda s: s['phase'] == 'occluded', probe='occluded')
+        assert status['ready'] is False
+        generation = guard._global_generation
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)
+        assert guard._unbidden_losses == 1
+        assert _scharf_verlust(lauf.status[-1])
+        lauf.odometrie(w=0.0)
+        status = _bis_auftrag(lauf, probe='confirmed')
+        assert status['phase'] == 'searching' and status['ready'] is False
+        assert status['relocalization']['cause'] == 'unbidden'
+        assert guard._global_generation == generation + 1
+        assert True not in lauf.ready[-5:]
+    with waechter(SUCHEN) as heute:             # ohne Zusatz: wieder frei
+        _bereit_gehalten(heute)
+        heute.bis(lambda s: s['phase'] == 'occluded', probe='occluded')
+        heute.tor()
+        _drehen_von_hand(heute, 3)
+        heute.odometrie(w=0.0)
+        status = heute.bis(lambda s: s['ready'], probe='confirmed', schritte=20)
+        assert status['phase'] == 'localized'
+
+
+def test_scharf_mit_stufe_pruefen_verlust_bis_zum_neuen_suchauftrag():
+    """Ohne Stufe suchen fuehrt nur ein neuer Suchauftrag (Neustart oder
+    Kartenwechsel) aus dem Verlust; Proben confirmed geben nicht frei."""
+    with waechter(SCHARF_PRUEFEN) as lauf:
+        guard = lauf.guard
+        lauf.bis_bereit()
+        lauf.probe('confirmed')
+        lauf.ready.clear()
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)
+        assert lauf.ready == [False]
+        assert _scharf_verlust(lauf.status[-1])
+        assert (f'{module.UNBIDDEN_LOSS_LOG}: {module.UNBIDDEN_LOSS_REASON}'
+                in lauf.logzeilen())
+        assert 'relocalization' not in lauf.status[-1]
+        lauf.odometrie(w=0.0)
+        generation = guard._global_generation
+        for _ in range(30):
+            status = lauf.schritt(probe='confirmed')
+            assert _scharf_verlust(status)
+        assert guard._global_generation == generation
+        # Kartenwechsel: neue Suche, Freigabe nur fuer die neue Lage
+        status = lauf.bis(lambda s: s['ready'], karte=R.KARTE_B, probe='confirmed')
+        assert status['phase'] == 'localized'
+        assert status['loss']['kind'] == 'none'
+
+
+def test_scharf_kostenkarte_und_texte_ohne_stufe_suchen_ohne_dienst():
+    with waechter(SCHARF_PRUEFEN) as lauf:
+        assert not hasattr(lauf.guard, '_costmap_client')
+        lauf.bis_bereit()
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)
+        assert lauf.guard._unbidden_losses == 1
+        assert lauf.kostenkarte is None
+        assert not any(z.startswith(module.COSTMAP_CLEAR_LOG) for z in lauf.logzeilen())
+
+
+def test_scharf_schieben_zwischen_zwei_takten_wartet_die_stillstandszeit_ab():
+    """Beginnt und endet das Schieben zwischen zwei Takten, sieht kein Takt
+    die Bewegung. Der Takt mit der erkannten Bewegung zaehlt trotzdem nicht
+    als Stillstand: Der Suchauftrag kommt fruehestens nach der vollen
+    Stillstandszeit."""
+    with waechter(SCHARF) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        generation = guard._global_generation
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)               # 0,15 s, kein Takt dazwischen
+        lauf.odometrie(w=0.0)
+        bewegt = lauf.zeit.now
+        assert guard._unbidden_losses == 1
+        _bis_auftrag(lauf, probe='confirmed')
+        assert guard._global_generation == generation + 1
+        assert lauf.zeit.now - bewegt >= policy.STANDSTILL_TIME_S
