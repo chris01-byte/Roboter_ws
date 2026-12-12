@@ -27,6 +27,9 @@ from rclpy.qos import (
 from tf2_ros import Buffer, TransformException, TransformListener
 from robot_navigation.tf_reception import receive_current_tf
 from robot_navigation import turn_area
+from robot_navigation import freikommen_spur
+from robot_navigation.localization_contract import (
+    CONTINUITY_EPOCH_MAX_AGE_S, decode_continuity_epoch)
 
 
 AUTHORIZED_PHASES = {'nav2_ziel_senden', 'fahre_zum_raum'}
@@ -626,6 +629,257 @@ def look_around_authorized(
     return True
 
 
+# ---------------------------------------------------------------------------
+# Freikommen (Paket Freikommen, Commit F2, Entwurf Freikommen 3.2,
+# Entscheidungen 4.1 bis 4.9): kurz gerade rueckwaerts auf der eigenen Spur.
+# Eigener Eingang, eigene Spur (freikommen_spur), eigene Zaehler, die das Tor
+# selbst fuehrt. Nur mit allow_freikommen (Vorgabe false); ohne den Schalter
+# legt das Tor weder Parameter noch Themen noch Zustand an. Das Tor erzeugt
+# nie einen Befehl: sein Ausgang ist der Eingang oder null.
+# ---------------------------------------------------------------------------
+FREIKOMMEN_MODE = 'freikommen'
+# Bestaetigte Grenze 0,05 m/s (KONZEPT 10.15) in der Welt ohne Zuschlag
+# (Entscheidung 2.3): base_hardware rundet auf ganze Motor-U/min, 0,049 m/s
+# ergibt 75 U/min = 0,0490 m/s, 0,05 ergaebe 0,0503 (Entwurf A9). Geprueft
+# wird der Befehl.
+FREIKOMMEN_MAX_RUECK_MPS = 0.049
+# Zaehler (Entscheidung 4.3): zwei Rueckfahrten je Stelle, vier je Fahrt.
+# Keine physikalische Herleitung, eine Entscheidung; vier begrenzen die blinde
+# Rueckwaertsstrecke je Fahrt auf 1,6 m.
+FREIKOMMEN_MAX_JE_FAHRT = 4
+FREIKOMMEN_MAX_JE_STELLE = 2
+# Eine Stelle: Startlagen zweier Rueckfahrten naeher als die gepolsterte
+# Konturlaenge (0,42 m + 2 x 0,02 m). Erst eine Gehaeuselaenge weiter ist es
+# eine andere Stelle; eine Rueckfahrt (hoechstens 0,40 m) verlaesst sie nie.
+FREIKOMMEN_STELLE_M = (freikommen_spur.HECK_M + freikommen_spur.BUG_M
+                       + 2.0 * freikommen_spur.RAND_M)
+# Enger als AUTHORIZED_PHASES: erst nach angenommenem Ziel.
+FREIKOMMEN_PHASE = 'fahre_zum_raum'
+# Ruhe laut /odom vor einer Aktivierung (sechs Takte des Tors).
+FREIKOMMEN_RUHE_MPS = 0.01
+FREIKOMMEN_RUHE_RADPS = 0.03
+FREIKOMMEN_RUHE_S = 0.3
+# Odometrie: Luecke ueber sensor_timeout des EKF (ekf_hwt601_mapping.yaml)
+# oder ein Sprung ueber 0,12 m/s x dt + 0,02 m leert die Spur; aelter als die
+# Odometriefrist der Suche sperrt.
+FREIKOMMEN_ODOM_LUECKE_S = 0.35
+FREIKOMMEN_ODOM_ALTER_S = 0.5
+FREIKOMMEN_SPRUNG_MPS = 0.12
+FREIKOMMEN_SPRUNG_M = 0.02
+# Kennung der Stetigkeit hoechstens fuenf Perioden alt (localization_contract).
+FREIKOMMEN_STETIGKEIT_ALTER_S = CONTINUITY_EPOCH_MAX_AGE_S
+# Nach dem Ende des Rueckwaertsbefehls bleibt der Modus, bis Amadeus steht,
+# hoechstens so lange; der Ausgang ist dann null.
+FREIKOMMEN_AUSLAUF_S = 1.0
+# Haltebereich StopVorne des Kollisionsmonitors (kollisionsmonitor_raumfahrt.
+# yaml, points und max_points; ein Vertragstest liest die Datei): Liegen dort
+# mehr als 3 Laserpunkte, gibt es keine Rueckfahrt (Entscheidung 4.9).
+FREIKOMMEN_HALTEBEREICH = ((0.43, 0.25), (0.43, -0.25), (0.31, -0.25),
+                           (0.31, 0.25))
+FREIKOMMEN_HALT_MEHR_ALS = 3
+FREIKOMMEN_STAND_SCHEMA = 'fahrtor_freikommen.v1'
+FREIKOMMEN_STAND_PERIODE_S = 0.2
+# Sperrgruende im Stand (Feld sperrgrund), in der Rangfolge der Pruefung.
+FREIKOMMEN_SPERRGRUENDE = (
+    'not_aus', 'kreisel', 'tf', 'status_alt', 'fahrt', 'lage', 'stetigkeit',
+    'laser', 'haltebereich_belegt', 'nahbereich', 'odom_alt', 'konflikt',
+    'kein_stillstand', 'versuche_fahrt', 'versuche_stelle',
+    freikommen_spur.GRUND_KEINE_SPUR, freikommen_spur.GRUND_SPUR_ZU_ALT,
+    freikommen_spur.GRUND_SPUR_ZU_KURZ, freikommen_spur.GRUND_LAGE_UNGUELTIG,
+    'befehl_ungueltig', 'weg', 'abweichung', 'odom_luecke', 'rueckwaerts',
+    'fehler')
+
+
+def freikommen_checked(value, require_localization, allow_explore,
+                       allow_search, allow_stage3, require_near_field,
+                       room_without_near_field):
+    """Schalter allow_freikommen beim Start pruefen (sonst startet das Tor nicht).
+
+    true nur mit require_localization true (Freikommen nur mit bestaetigter
+    Lage, Entscheidung 4.6), nicht mit Erkundung, altem Suchmodus oder
+    Stage-3-Diagnose (andere Bewegungsquellen ohne Fahrt) und nur, wenn
+    Raumfahrten ueberhaupt fahren koennen (VL53 Pflicht oder Raumfahrt ohne
+    Nahbereich). Mit false keine neue Bedingung.
+    """
+    if not isinstance(value, bool):
+        raise ValueError('allow_freikommen muss true oder false sein')
+    if not value:
+        return False
+    if require_localization is not True:
+        raise ValueError(
+            'allow_freikommen:=true verlangt require_localization:=true')
+    if allow_explore is not False:
+        raise ValueError(
+            'allow_freikommen:=true verlangt allow_explore_mission:=false')
+    if allow_search is not False:
+        raise ValueError(
+            'allow_freikommen:=true verlangt allow_localization_search:=false')
+    if allow_stage3 is not False:
+        raise ValueError(
+            'allow_freikommen:=true verlangt '
+            'allow_stage3_motion_diagnostic:=false')
+    if require_near_field is not True and room_without_near_field is not True:
+        raise ValueError(
+            'allow_freikommen:=true verlangt require_near_field:=true oder '
+            'room_motion_without_near_field:=true')
+    return True
+
+
+def _values_finite(values):
+    return len(values) == 6 and all(
+        not isinstance(value, bool) and isinstance(value, (int, float))
+        and math.isfinite(value) for value in values)
+
+
+def freikommen_values_valid(values):
+    """Nur gerade rueckwaerts: -0,049 <= v <= 0, alle anderen Anteile 0."""
+    if not _values_finite(values):
+        return False
+    linear_x = values[0]
+    return (-FREIKOMMEN_MAX_RUECK_MPS - 1e-9 <= linear_x <= 1e-9
+            and all(abs(value) <= 1e-9 for value in values[1:]))
+
+
+def nav_values_forward_only(values):
+    """Nav2-Befehl ohne Rueckwaertsanteil (nur mit allow_freikommen angewandt)."""
+    return _values_finite(values) and values[0] >= -1e-9
+
+
+def freikommen_near_field_waived(room_switch, require_near_field, scan_at,
+                                 now, timeout_s):
+    """Rueckfahrt ohne VL53: dieselben zwei Schluessel und derselbe frische,
+    plausible Laser wie bei der Raumfahrt (room_near_field_waiver_authorized)."""
+    return (
+        room_switch is True
+        and require_near_field is False
+        and _fresh_at(scan_at, now, timeout_s)
+        and math.isfinite(timeout_s) and timeout_s > 0.0)
+
+
+def stetigkeit_gueltig(kennung, empfangen_at, spur_kennung, now,
+                       alter_s=FREIKOMMEN_STETIGKEIT_ALTER_S):
+    """Kennung frisch, nicht leer und gleich der Kennung der Spur."""
+    current = decode_continuity_epoch(kennung)
+    return (
+        current is not None
+        and _fresh_at(empfangen_at, now, alter_s)
+        and decode_continuity_epoch(spur_kennung) == current)
+
+
+def freikommen_room_status(status):
+    """Laufende Raumfahrt in fahre_zum_raum, kein Abbruch angefordert."""
+    if not isinstance(status, dict):
+        return False
+    command = status.get('active_command')
+    return (
+        status.get('state') == 'running'
+        and status.get('phase') == FREIKOMMEN_PHASE
+        and isinstance(command, dict)
+        and command.get('type') == 'go_to_room'
+        and status.get('cancel_pending') is False)
+
+
+def fahrt_beendet(status):
+    """Empfangener Status ohne laufende Raumfahrt: Ende der Fahrt (Zaehler 0)."""
+    if not isinstance(status, dict):
+        return False
+    command = status.get('active_command')
+    return not (
+        status.get('state') == 'running'
+        and isinstance(command, dict)
+        and command.get('type') == 'go_to_room')
+
+
+def freikommen_sperrgrund(*, estop_clear, hwt_ready, tf_ready, status,
+                          status_fresh, localization_ok, stetigkeit_ok,
+                          near_field_ok, scan_ok, halt_punkte, odom_ok):
+    """Erster Grund, aus dem keine Rueckfahrt durchgeht; leer: alles frei.
+
+    Rangfolge (Entscheidung 3.9): jeder Haltegrund (NOT-AUS, HWT-Waechter,
+    TF, veraltete Eingaenge) zuerst, dann Fahrt, Lage, Stetigkeit, Laser und
+    Haltebereich, Nahbereich, Odometrie.
+    """
+    if estop_clear is not True:
+        return 'not_aus'
+    if hwt_ready is not True:
+        return 'kreisel'
+    if tf_ready is not True:
+        return 'tf'
+    if status_fresh is not True:
+        return 'status_alt'
+    if not freikommen_room_status(status):
+        return 'fahrt'
+    if localization_ok is not True:
+        return 'lage'
+    if stetigkeit_ok is not True:
+        return 'stetigkeit'
+    if scan_ok is not True or isinstance(halt_punkte, bool) or not isinstance(
+            halt_punkte, int) or halt_punkte < 0:
+        return 'laser'
+    if halt_punkte > FREIKOMMEN_HALT_MEHR_ALS:
+        return 'haltebereich_belegt'
+    if near_field_ok is not True:
+        return 'nahbereich'
+    if odom_ok is not True:
+        return 'odom_alt'
+    return ''
+
+
+def freikommen_authorized(**kwargs):
+    """Alle Bedingungen der Rueckfahrt zugleich (freikommen_sperrgrund leer)."""
+    return freikommen_sperrgrund(**kwargs) == ''
+
+
+def freikommen_stelle_belegt(starts, x, y):
+    """So viele Rueckfahrten dieser Fahrt begannen an dieser Stelle."""
+    return sum(1 for sx, sy in starts
+               if math.hypot(x - sx, y - sy) < FREIKOMMEN_STELLE_M)
+
+
+def freikommen_aktivierung_sperrgrund(standing_since, now, nav_conflict,
+                                      rueckfahrten, starts, x, y):
+    """Zusaetzlich zur Aktivierung: Stillstand, kein Reglerbefehl, Zaehler."""
+    if nav_conflict:
+        return 'konflikt'
+    if (standing_since is None or not _fresh_at(standing_since, now, math.inf)
+            or now - standing_since < FREIKOMMEN_RUHE_S):
+        return 'kein_stillstand'
+    if (isinstance(rueckfahrten, bool) or not isinstance(rueckfahrten, int)
+            or rueckfahrten >= FREIKOMMEN_MAX_JE_FAHRT):
+        return 'versuche_fahrt'
+    if freikommen_stelle_belegt(starts, x, y) >= FREIKOMMEN_MAX_JE_STELLE:
+        return 'versuche_stelle'
+    return ''
+
+
+def haltebereich_punkte(ranges, angle_min, angle_increment, range_min,
+                        range_max, laser_pose,
+                        polygon=FREIKOMMEN_HALTEBEREICH):
+    """Laserpunkte, die der Kollisionsmonitor im Haltebereich zaehlen wuerde.
+
+    Wie die Scan-Quelle des Monitors: jeder endliche Strahl in
+    [range_min, range_max], per Lage des Lasers nach base_link, Punkt im
+    Polygon wie Polygon::isPointInside (turn_area.inside_polygon). Nur
+    Strahlen, die das Polygon erreichen koennen, werden umgerechnet.
+    """
+    (lx, ly, _lz), q = turn_area.laser_transform(laser_pose)
+    reach = max(math.hypot(px - lx, py - ly) for px, py in polygon)
+    scale = turn_area._smallest_horizontal_scale(q)
+    limit = reach / scale + 1e-6 if scale > 1e-6 else math.inf
+    r_min, r_max = float(range_min), float(range_max)
+    start, step = float(angle_min), float(angle_increment)
+    count = 0
+    for index, value in enumerate(ranges):
+        r = float(value)
+        if not (math.isfinite(r) and r_min <= r <= r_max) or r > limit:
+            continue
+        angle = start + index * step
+        ux, uy, _ = turn_area.rotate(q, (math.cos(angle), math.sin(angle), 0.0))
+        if turn_area.inside_polygon(lx + r * ux, ly + r * uy, polygon):
+            count += 1
+    return count
+
+
 def _yaw_of(orientation):
     return math.atan2(
         2.0 * (orientation.w * orientation.z + orientation.x * orientation.y),
@@ -737,6 +991,14 @@ class CmdVelMissionGate(Node):
         self.declare_parameter(
             'allow_look_around_unseen_rear', False,
             descriptor=ParameterDescriptor(read_only=True))
+        # Paket Freikommen (Entwurf 3.2): kurz gerade rueckwaerts auf der
+        # eigenen Spur ueber /cmd_vel_freikommen_raw, nur in einer laufenden
+        # Raumfahrt mit bestaetigter Lage und gueltiger Kennung der
+        # Stetigkeit. Vorgabe false: kein weiterer Parameter, kein Thema,
+        # kein Zweig (_setup_freikommen nur mit true). Nur beim Start setzbar.
+        self.declare_parameter(
+            'allow_freikommen', False,
+            descriptor=ParameterDescriptor(read_only=True))
         self.declare_parameter('explore_map_timeout_s', 5.0)
         self.declare_parameter('explore_sensor_timeout_s', 0.8)
         self.declare_parameter('explore_odom_timeout_s', 0.8)
@@ -842,6 +1104,11 @@ class CmdVelMissionGate(Node):
             self._allow_localization_search, self._require_localization,
             self._require_near_field, self._room_motion_without_near_field,
             self._allow_stage3_diagnostic)
+        self._allow_freikommen = freikommen_checked(
+            self.get_parameter('allow_freikommen').value,
+            self._require_localization, self._allow_explore,
+            self._allow_localization_search, self._allow_stage3_diagnostic,
+            self._require_near_field, self._room_motion_without_near_field)
         if not self._require_near_field:
             self.get_logger().warn(
                 'TESTBETRIEB OHNE NAHSENSOREN: Dreh- und Direktbefehle des '
@@ -981,6 +1248,8 @@ class CmdVelMissionGate(Node):
             self._on_estop, latched)
         if self._look_around_enabled:
             self._setup_look_around()
+        if self._allow_freikommen:
+            self._setup_freikommen()
         self.create_timer(1.0 / rate_hz, self._publish)
         self.get_logger().warn(
             'Nav2-Fahrtor aktiv: Befehle nur bei explizit freigegebener Mission'
@@ -1311,6 +1580,461 @@ class CmdVelMissionGate(Node):
         self._look_around_laser_pose = pose
         return pose
 
+    # ------------------------------------------------------------------
+    # Freikommen (nur mit allow_freikommen)
+    # ------------------------------------------------------------------
+    def _setup_freikommen(self):
+        """Themen, Stand und Zustand des Freikommens (Entwurf 3.2).
+
+        Nur mit Schalter: Mit false bleiben Parameter und Themen wie vor dem
+        Paket. Grenzen sind Konstanten des Moduls, keine Parameter.
+        """
+        def topic(name, value):
+            self.declare_parameter(
+                name, value, descriptor=ParameterDescriptor(read_only=True))
+            value = self.get_parameter(name).value
+            if (not isinstance(value, str) or not value.strip()
+                    or any(character.isspace() for character in value.strip())):
+                raise ValueError(f'{name} muss ein Thema sein')
+            return value.strip()
+
+        command_topic = topic(
+            'freikommen_command_topic', '/cmd_vel_freikommen_raw')
+        status_topic = topic(
+            'freikommen_status_topic', '/fahrtor/freikommen_json')
+        continuity_topic = topic(
+            'continuity_topic', '/localization/continuity_epoch')
+        self._init_freikommen_state()
+        self._freikommen_stand_pub = self.create_publisher(
+            String, status_topic, 10)
+        self.create_subscription(
+            Twist, command_topic, self._on_freikommen_command, 10)
+        self.create_subscription(
+            String, continuity_topic, self._on_continuity, 10)
+        self.get_logger().warn(
+            'FREIKOMMEN freigegeben (allow_freikommen): nur gerade rueckwaerts '
+            f'bis {FREIKOMMEN_MAX_RUECK_MPS:.3f} m/s ueber {command_topic}, '
+            f'nur in einer laufenden Raumfahrt ({FREIKOMMEN_PHASE}) mit '
+            'bestaetigter Lage und gueltiger Kennung der Stetigkeit '
+            f'({continuity_topic}), nur aus dem Stillstand, nur auf der eben '
+            'vorwaerts gefahrenen Spur, hoechstens '
+            f'{freikommen_spur.RUECK_MAX_M:.2f} m, '
+            f'{FREIKOMMEN_MAX_JE_STELLE} je Stelle und '
+            f'{FREIKOMMEN_MAX_JE_FAHRT} je Fahrt, nie bei belegtem '
+            'Haltebereich. Hinter Amadeus sieht der Laser nichts.')
+
+    def _init_freikommen_state(self):
+        self._freikommen_spur = freikommen_spur.Spur()
+        self._freikommen_spur_epoch = None
+        self._freikommen_epoch_data = None
+        self._freikommen_epoch_time = None
+        self._freikommen_command = Twist()
+        self._freikommen_command_time = None
+        self._freikommen_attempted = False
+        self._freikommen_active = False
+        self._freikommen_coasting_since = None
+        self._freikommen_chain = ()
+        self._freikommen_start = None
+        self._freikommen_active_epoch = None
+        self._freikommen_allowed_m = 0.0
+        self._freikommen_driven_m = 0.0
+        self._freikommen_count = 0
+        self._freikommen_starts = []
+        self._freikommen_block = ''
+        self._freikommen_track_reason = self._freikommen_spur.letzter_grund
+        self._freikommen_pose = None
+        self._freikommen_odom_time = None
+        self._freikommen_standing_since = None
+        self._freikommen_scan_at = None
+        self._freikommen_halt_points = None
+        self._freikommen_laser_pose = None
+        self._freikommen_stand_last = None
+        self._freikommen_stand_at = None
+
+    def _freikommen_on(self):
+        return getattr(self, '_allow_freikommen', False) is True
+
+    def _freikommen_current_epoch(self, now):
+        """Jetzt gueltige Kennung der Stetigkeit oder None."""
+        if not _fresh_at(self._freikommen_epoch_time, now,
+                         FREIKOMMEN_STETIGKEIT_ALTER_S):
+            return None
+        return decode_continuity_epoch(self._freikommen_epoch_data)
+
+    def _freikommen_clear(self, now, reason):
+        """Spur verwerfen (nur eine volle Spur: der erste Grund bleibt stehen)."""
+        if not self._freikommen_spur.leer:
+            self._freikommen_spur.leeren(reason, now)
+            self._freikommen_track_reason = reason
+        self._freikommen_spur_epoch = None
+
+    def _freikommen_end(self, now, reason):
+        """Aktivierung beenden; Ausgang sofort null. reason leer: regulaer."""
+        if not self._freikommen_active:
+            return
+        self._freikommen_active = False
+        self._freikommen_coasting_since = None
+        self._freikommen_chain = ()
+        self._freikommen_start = None
+        self._freikommen_active_epoch = None
+        self._freikommen_block = reason
+        self._publisher.publish(Twist())
+        self.get_logger().warn(
+            'Freikommen beendet'
+            + (f': {reason}' if reason else ' (Befehl beendet, Amadeus steht)')
+            + f' ({self._freikommen_driven_m:.3f} m von '
+            f'{self._freikommen_allowed_m:.3f} m).')
+
+    def _freikommen_error(self, now, error):
+        """Fehler im neuen Zweig: Spur leer, Aktivierung zu, heutiger Weg weiter."""
+        try:
+            self._freikommen_spur.leeren('fehler', now)
+            self._freikommen_track_reason = 'fehler'
+            self._freikommen_spur_epoch = None
+            self._freikommen_end(now, 'fehler')
+            self._freikommen_block = 'fehler'
+        finally:
+            self._publisher.publish(Twist())
+            self.get_logger().error(
+                f'Freikommen: Fehler im Fahrtor ({type(error).__name__}: '
+                f'{error}); Spur verworfen, keine Rueckfahrt.')
+
+    def _on_freikommen_command(self, message):
+        """Eingang des Knotens freikommen: nur gerade rueckwaerts bis 0,049 m/s."""
+        if not self._freikommen_on():
+            return
+        now = time.monotonic()
+        try:
+            values = (message.linear.x, message.linear.y, message.linear.z,
+                      message.angular.x, message.angular.y, message.angular.z)
+            if not freikommen_values_valid(values):
+                self._freikommen_command = Twist()
+                self._freikommen_command_time = None
+                if self._freikommen_active:
+                    self._freikommen_end(now, 'befehl_ungueltig')
+                self._freikommen_block = 'befehl_ungueltig'
+                self._publisher.publish(Twist())
+                self.get_logger().error(
+                    'Freikommen-Befehl verworfen: nur gerade rueckwaerts bis '
+                    f'{FREIKOMMEN_MAX_RUECK_MPS:.3f} m/s ohne Drehung ist '
+                    'erlaubt.')
+                return
+            self._freikommen_command = message
+            self._freikommen_command_time = now
+        except Exception as error:  # noqa: BLE001 - neuer Zweig, fail-closed
+            self._freikommen_error(now, error)
+
+    def _on_continuity(self, message):
+        """Kennung der Stetigkeit vom Lokalisierungswaechter (String, leer: keine)."""
+        if not self._freikommen_on():
+            return
+        now = time.monotonic()
+        try:
+            data = getattr(message, 'data', None)
+            self._freikommen_epoch_data = data
+            self._freikommen_epoch_time = now
+            current = decode_continuity_epoch(data)
+            if (not self._freikommen_spur.leer
+                    and current != self._freikommen_spur_epoch):
+                self._freikommen_clear(now, 'stetigkeit')
+            if (self._freikommen_active
+                    and current != self._freikommen_active_epoch):
+                self._freikommen_end(now, 'stetigkeit')
+        except Exception as error:  # noqa: BLE001
+            self._freikommen_error(now, error)
+
+    def _freikommen_on_odom(self, now, message):
+        """Lage, Ruhe, Luecken, Weg der Rueckfahrt und Aufnahme der Spur."""
+        try:
+            pose = message.pose.pose
+            twist = message.twist.twist
+            values = (pose.position.x, pose.position.y, pose.orientation.x,
+                      pose.orientation.y, pose.orientation.z,
+                      pose.orientation.w, twist.linear.x, twist.linear.y,
+                      twist.angular.z)
+            if not all(math.isfinite(value) for value in values):
+                self._freikommen_pose = None
+                self._freikommen_odom_time = None
+                self._freikommen_standing_since = None
+                self._freikommen_clear(now, 'odom_luecke')
+                self._freikommen_end(now, 'odom_luecke')
+                return
+            x, y = pose.position.x, pose.position.y
+            yaw = _yaw_of(pose.orientation)
+            v, w = twist.linear.x, twist.angular.z
+            previous, previous_at = self._freikommen_pose, self._freikommen_odom_time
+            if previous is not None and previous_at is not None:
+                dt = now - previous_at
+                if (not 0.0 <= dt <= FREIKOMMEN_ODOM_LUECKE_S
+                        or math.hypot(x - previous[0], y - previous[1])
+                        > FREIKOMMEN_SPRUNG_MPS * dt + FREIKOMMEN_SPRUNG_M):
+                    self._freikommen_clear(now, 'odom_luecke')
+                    self._freikommen_end(now, 'odom_luecke')
+            self._freikommen_pose = (x, y, yaw)
+            self._freikommen_odom_time = now
+            standing = (math.hypot(v, twist.linear.y) < FREIKOMMEN_RUHE_MPS
+                        and abs(w) < FREIKOMMEN_RUHE_RADPS)
+            if not standing:
+                self._freikommen_standing_since = None
+            elif self._freikommen_standing_since is None:
+                self._freikommen_standing_since = now
+            if self._freikommen_active:
+                start = self._freikommen_start
+                self._freikommen_driven_m = math.hypot(x - start[0], y - start[1])
+                if self._freikommen_coasting_since is None:
+                    # Weggrenze: Ziel = zulaessig minus zwei Anhaltewege
+                    if (self._freikommen_driven_m >= self._freikommen_allowed_m
+                            - 2.0 * freikommen_spur.ANHALTEWEG_M):
+                        self._freikommen_end(now, 'weg')
+                    elif not freikommen_spur.auf_kette(
+                            self._freikommen_chain, start, x, y, yaw):
+                        self._freikommen_end(now, 'abweichung')
+                return
+            if v < -FREIKOMMEN_RUHE_MPS:
+                # gemessen rueckwaerts ausserhalb einer Rueckfahrt
+                self._freikommen_clear(now, 'rueckwaerts')
+                return
+            # Aufnahme: nur Vorwaertsfahrt im Modus mission (letzter Takt) bei
+            # frischer, gleicher Kennung der Stetigkeit
+            if self._mode != 'mission' or v <= FREIKOMMEN_RUHE_MPS:
+                return
+            current = self._freikommen_current_epoch(now)
+            if current is None:
+                return
+            if (not self._freikommen_spur.leer
+                    and current != self._freikommen_spur_epoch):
+                self._freikommen_clear(now, 'stetigkeit')
+            if self._freikommen_spur.leer:
+                self._freikommen_spur_epoch = current
+            if self._freikommen_spur.aufnehmen(x, y, yaw, now):
+                self._freikommen_track_reason = ''
+        except Exception as error:  # noqa: BLE001
+            self._freikommen_error(now, error)
+
+    def _freikommen_on_scan(self, now, message):
+        """Plausibler Scan und Punkte im Haltebereich StopVorne."""
+        try:
+            self._freikommen_scan_at = None
+            self._freikommen_halt_points = None
+            if not room_scan_plausible(
+                    message, self._room_scan_frame,
+                    self._room_scan_min_valid_points):
+                self._freikommen_end(now, 'laser')
+                return
+            laser = self._freikommen_laser()
+            if laser is None:
+                self._freikommen_end(now, 'laser')
+                return
+            points = haltebereich_punkte(
+                message.ranges, message.angle_min, message.angle_increment,
+                message.range_min, message.range_max, laser)
+            self._freikommen_halt_points = points
+            self._freikommen_scan_at = now
+            if points > FREIKOMMEN_HALT_MEHR_ALS:
+                self._freikommen_end(now, 'haltebereich_belegt')
+        except Exception as error:  # noqa: BLE001
+            self._freikommen_error(now, error)
+
+    def _freikommen_laser(self):
+        """Lage des Lasers base_link <- room_scan_frame, einmal aus TF."""
+        if self._freikommen_laser_pose is not None:
+            return self._freikommen_laser_pose
+        try:
+            transform = self._tf_buffer.lookup_transform(
+                self._base_frame, self._room_scan_frame, Time())
+            t = transform.transform.translation
+            r = transform.transform.rotation
+            pose = turn_area.laser_transform(
+                ((t.x, t.y, t.z), (r.x, r.y, r.z, r.w)))
+        except (TransformException, AttributeError, ValueError):
+            return None
+        self._freikommen_laser_pose = pose
+        return pose
+
+    def _freikommen_status(self, now, status):
+        """Empfangener Missionsstatus: Fahrtende setzt die Zaehler zurueck."""
+        try:
+            if not isinstance(status, dict):
+                # unlesbar: Spur leer und Sperre, Zaehler bleiben
+                self._freikommen_clear(now, 'status_alt')
+                self._freikommen_end(now, 'status_alt')
+                return
+            if fahrt_beendet(status):
+                self._freikommen_clear(now, 'fahrt')
+                self._freikommen_end(now, 'fahrt')
+                self._freikommen_count = 0
+                self._freikommen_starts = []
+                self._freikommen_allowed_m = 0.0
+                self._freikommen_driven_m = 0.0
+            elif not freikommen_room_status(status):
+                self._freikommen_end(now, 'fahrt')
+        except Exception as error:  # noqa: BLE001
+            self._freikommen_error(now, error)
+
+    def _freikommen_localization(self, now, ready):
+        try:
+            if ready is not True:
+                self._freikommen_clear(now, 'lage')
+                self._freikommen_end(now, 'lage')
+        except Exception as error:  # noqa: BLE001
+            self._freikommen_error(now, error)
+
+    def _freikommen_estop(self, now, clear):
+        try:
+            if clear is not True:
+                self._freikommen_clear(now, 'not_aus')
+                self._freikommen_end(now, 'not_aus')
+        except Exception as error:  # noqa: BLE001
+            self._freikommen_error(now, error)
+
+    def _freikommen_tick(self, now, estop_clear, hwt_ready, nav_fresh):
+        """Ein Takt: (Befehl im Modus freikommen oder None, Anfrage liegt an).
+
+        Verwerfen nach Zustand, Ende einer Aktivierung, sonst hoechstens eine
+        Aktivierung je Anfrage. Nur mit allow_freikommen aufgerufen.
+        """
+        spur = self._freikommen_spur
+        status_fresh = _fresh_at(self._status_time, now, self._status_timeout)
+        localization_ok = localization_motion_authorized(
+            True, self._localization_ready, self._localization_time, now,
+            self._localization_timeout)
+        current_epoch = self._freikommen_current_epoch(now)
+        if estop_clear is not True:
+            self._freikommen_clear(now, 'not_aus')
+        if hwt_ready is not True:
+            self._freikommen_clear(now, 'kreisel')
+        if not status_fresh:
+            self._freikommen_clear(now, 'status_alt')
+        if not localization_ok:
+            self._freikommen_clear(now, 'lage')
+        if current_epoch is None or current_epoch != self._freikommen_spur_epoch:
+            self._freikommen_clear(now, 'stetigkeit')
+
+        command = self._freikommen_command
+        command_time = self._freikommen_command_time
+        resume_at = getattr(self, '_hwt_resume_at', None)
+        values = (command.linear.x, command.linear.y, command.linear.z,
+                  command.angular.x, command.angular.y, command.angular.z)
+        wants = (
+            _fresh_at(command_time, now, self._command_timeout)
+            and (resume_at is None or command_time > resume_at)
+            and freikommen_values_valid(values)
+            and command.linear.x < -1e-9)
+        if not wants:
+            self._freikommen_attempted = False
+        if not (self._freikommen_active or wants):
+            return None, False
+        if not self._freikommen_active and self._freikommen_attempted:
+            # Diese Anfrage ist verbraucht (gerechnet oder gefahren); erst
+            # ein neuer Befehl nach null oder Pause fragt neu. Der Grund des
+            # Endes oder der Ablehnung bleibt stehen.
+            return None, wants
+        nav_conflict = bool(nav_fresh) and _nonzero(self._command)
+        if self._freikommen_active:
+            stetigkeit_ok = (current_epoch is not None
+                             and current_epoch == self._freikommen_active_epoch)
+        else:
+            stetigkeit_ok = current_epoch is not None
+        pose = self._freikommen_pose
+        block = freikommen_sperrgrund(
+            estop_clear=estop_clear, hwt_ready=hwt_ready,
+            tf_ready=self._motion_tf_authorized(),
+            status=self._status, status_fresh=status_fresh,
+            localization_ok=localization_ok, stetigkeit_ok=stetigkeit_ok,
+            near_field_ok=(
+                self._near_quality_authorized(now)
+                or freikommen_near_field_waived(
+                    getattr(self, '_room_motion_without_near_field', False),
+                    getattr(self, '_require_near_field', True),
+                    self._freikommen_scan_at, now,
+                    self._explore_sensor_timeout)),
+            scan_ok=_fresh_at(self._freikommen_scan_at, now,
+                              self._explore_sensor_timeout),
+            halt_punkte=self._freikommen_halt_points,
+            odom_ok=(pose is not None and _fresh_at(
+                self._freikommen_odom_time, now, FREIKOMMEN_ODOM_ALTER_S)))
+        if self._freikommen_active:
+            if not block and nav_conflict:
+                block = 'konflikt'
+            if block:
+                self._freikommen_end(now, block)
+                return None, wants
+            if self._freikommen_coasting_since is None and not wants:
+                # Befehl null oder alt: auslaufen lassen, Ausgang null
+                self._freikommen_coasting_since = now
+            if self._freikommen_coasting_since is not None:
+                if (self._freikommen_standing_since is not None
+                        or now - self._freikommen_coasting_since
+                        >= FREIKOMMEN_AUSLAUF_S):
+                    self._freikommen_end(now, '')
+                    return None, wants
+                return Twist(), wants
+            return command, wants
+        if not block:
+            block = freikommen_aktivierung_sperrgrund(
+                self._freikommen_standing_since, now, nav_conflict,
+                self._freikommen_count, self._freikommen_starts,
+                pose[0], pose[1])
+        if block:
+            self._freikommen_block = block
+            return None, wants
+        # hoechstens eine Rechnung je Anfrage
+        self._freikommen_attempted = True
+        x, y, yaw = pose
+        allowed, reason, chain = spur.rueckweg_m(x, y, yaw, now)
+        if reason or allowed < freikommen_spur.ZUL_MIN_M:
+            reason = reason or freikommen_spur.GRUND_SPUR_ZU_KURZ
+            self._freikommen_block = reason
+            if not spur.leer:
+                self._freikommen_track_reason = reason
+            self.get_logger().warn(
+                f'Freikommen nicht freigegeben: {reason} (Spur: '
+                f'{self._freikommen_track_reason or "vorhanden"}).')
+            return None, wants
+        self._freikommen_active = True
+        self._freikommen_coasting_since = None
+        self._freikommen_chain = chain
+        self._freikommen_start = (x, y, yaw)
+        self._freikommen_active_epoch = current_epoch
+        self._freikommen_allowed_m = allowed
+        self._freikommen_driven_m = 0.0
+        self._freikommen_count += 1
+        self._freikommen_starts.append((x, y))
+        self._freikommen_block = ''
+        # Die Spur ist verbraucht: eine zweite Rueckfahrt braucht neue
+        # Vorwaertsfahrt und ist hoechstens so lang wie diese.
+        self._freikommen_clear(now, 'rueckfahrt')
+        self.get_logger().warn(
+            f'Freikommen {self._freikommen_count} von {FREIKOMMEN_MAX_JE_FAHRT} '
+            f'in dieser Fahrt: gerade rueckwaerts hoechstens {allowed:.2f} m '
+            f'(Ziel {allowed - 2.0 * freikommen_spur.ANHALTEWEG_M:.2f} m).')
+        return command, wants
+
+    def _freikommen_stand(self):
+        return {
+            'schema': FREIKOMMEN_STAND_SCHEMA,
+            'aktiv': bool(self._freikommen_active),
+            'zulaessig_m': round(float(self._freikommen_allowed_m), 3),
+            'gefahren_m': round(float(self._freikommen_driven_m), 3),
+            'rueckfahrten': int(self._freikommen_count),
+            'sperrgrund': str(self._freikommen_block),
+            'spur_grund': str(self._freikommen_track_reason),
+        }
+
+    def _freikommen_publish_stand(self, now):
+        """Stand mit 5 Hz und bei jeder Aenderung (eigenes Thema)."""
+        stand = self._freikommen_stand()
+        # 10 ms Spiel: bei 20 Hz kommt der Stand jeden vierten Takt
+        if (stand == self._freikommen_stand_last
+                and self._freikommen_stand_at is not None
+                and 0.0 <= now - self._freikommen_stand_at
+                < FREIKOMMEN_STAND_PERIODE_S - 0.01):
+            return
+        self._freikommen_stand_pub.publish(
+            String(data=json.dumps(stand, sort_keys=True)))
+        self._freikommen_stand_last = stand
+        self._freikommen_stand_at = now
+
     def _on_command(self, message):
         values = (message.linear.x, message.linear.y, message.linear.z,
                   message.angular.x, message.angular.y, message.angular.z)
@@ -1318,6 +2042,18 @@ class CmdVelMissionGate(Node):
             self._command = Twist()
             self._command_time = 0.0
             self.get_logger().error('Nicht-endlicher Nav2-Befehl verworfen.')
+            return
+        if (getattr(self, '_allow_freikommen', False) is True
+                and not nav_values_forward_only(values)):
+            # Mit Freikommen laesst das Overlay des Glaetters rueckwaerts zu;
+            # die einzige Quelle fuer Rueckwaerts ist dann der Modus
+            # freikommen, nie der Nav2-Eingang.
+            self._command = Twist()
+            self._command_time = 0.0
+            self._publisher.publish(Twist())
+            self.get_logger().error(
+                'Nav2-Befehl rueckwaerts verworfen: rueckwaerts nur ueber den '
+                'Eingang Freikommen.')
             return
         self._command = message
         self._command_time = time.monotonic()
@@ -1364,11 +2100,15 @@ class CmdVelMissionGate(Node):
         except (json.JSONDecodeError, TypeError):
             self._status = None
             self._status_time = 0.0
+            if getattr(self, '_allow_freikommen', False) is True:
+                self._freikommen_status(time.monotonic(), None)
             if not self._search_authorized(time.monotonic()):
                 self._publisher.publish(Twist())
             return
         self._status = status
         self._status_time = time.monotonic()
+        if getattr(self, '_allow_freikommen', False) is True:
+            self._freikommen_status(self._status_time, status)
         if isinstance(status, dict) and not idle_without_active_command(status):
             self._hwt_mission_seen = True
         if not self._mission_authorized(status, time.monotonic()):
@@ -1479,6 +2219,8 @@ class CmdVelMissionGate(Node):
             self._publisher.publish(Twist())
             if getattr(self, '_look_around_enabled', False) is True:
                 self._look_around_on_odom(now, message)
+            if getattr(self, '_allow_freikommen', False) is True:
+                self._freikommen_on_odom(now, message)
             return
         self._odom_xy = xy
         self._odom_time = now
@@ -1491,6 +2233,8 @@ class CmdVelMissionGate(Node):
                 self._publisher.publish(Twist())
         if getattr(self, '_look_around_enabled', False) is True:
             self._look_around_on_odom(now, message)
+        if getattr(self, '_allow_freikommen', False) is True:
+            self._freikommen_on_odom(now, message)
 
     def _on_stage3_diagnostic_command(self, message):
         values = (message.linear.x, message.linear.y, message.linear.z,
@@ -1584,6 +2328,9 @@ class CmdVelMissionGate(Node):
         # Drehbereich; jeder andere Scan sperrt sofort.
         if getattr(self, '_look_around_enabled', False) is True:
             self._look_around_on_scan(now, message)
+        # Freikommen: plausibler Scan und Punkte im Haltebereich StopVorne
+        if getattr(self, '_allow_freikommen', False) is True:
+            self._freikommen_on_scan(now, message)
 
     def _near_cloud(self, side, message):
         now = time.monotonic()
@@ -1771,6 +2518,10 @@ class CmdVelMissionGate(Node):
             if was_ready or not CmdVelMissionGate._look_around_open(
                     self, self._localization_time):
                 self._publisher.publish(Twist())
+        if getattr(self, '_allow_freikommen', False) is True:
+            # Freigabe der Lage weg: Spur leer, Rueckfahrt sofort null
+            self._freikommen_localization(
+                self._localization_time, self._localization_ready)
 
     def _on_estop(self, message):
         self._estop_clear = message.data is False
@@ -1781,6 +2532,8 @@ class CmdVelMissionGate(Node):
                 # NOT-AUS verbraucht das Fenster (auch ein angebotenes):
                 # nach dem Loesen dreht dasselbe Fenster nicht weiter.
                 self._look_around_end(self._estop_time, 'NOT-AUS', offered=True)
+        if getattr(self, '_allow_freikommen', False) is True:
+            self._freikommen_estop(self._estop_time, self._estop_clear)
 
     def _search_authorized(self, now):
         return localization_search_authorized(
@@ -1926,6 +2679,15 @@ class CmdVelMissionGate(Node):
             self._look_around_expire(now)
             look_around = (estop_clear and hwt_motion_ready
                            and self._look_around_authorized(now))
+        freikommen_command, freikommen_wants = None, False
+        freikommen_on = getattr(self, '_allow_freikommen', False) is True
+        if freikommen_on:
+            try:
+                freikommen_command, freikommen_wants = self._freikommen_tick(
+                    now, estop_clear, hwt_motion_ready, command_fresh)
+            except Exception as error:  # noqa: BLE001 - neuer Zweig
+                self._freikommen_error(now, error)
+                freikommen_command, freikommen_wants = None, False
         if search_authorized:
             command = self._search_command
             mode = 'localization_search'
@@ -1952,16 +2714,31 @@ class CmdVelMissionGate(Node):
         elif diagnostic_active:
             command = self._stage3_command
             mode = 'stage3_diagnostic'
-        elif mission_authorized and command_fresh:
+        elif freikommen_command is not None:
+            command = freikommen_command
+            mode = FREIKOMMEN_MODE
+        elif (mission_authorized and command_fresh
+              and not (freikommen_wants and _nonzero(self._command))):
+            # Mit Freikommen: frischer Rueckwaertsbefehl und frischer
+            # Nav2-Befehl ungleich null zugleich ergeben null (Konflikt).
             command = self._command
             mode = 'mission'
         else:
             command = Twist()
             mode = 'blocked'
+        if (freikommen_on and mode != FREIKOMMEN_MODE
+                and getattr(self, '_freikommen_active', False)):
+            # ein Modus mit hoeherem Rang: die Rueckfahrt endet
+            self._freikommen_end(now, 'konflikt')
         self._publisher.publish(command)
         if mode != self._mode:
             self.get_logger().warn(f'Fahrtor-Modus: {mode}')
             self._mode = mode
+        if freikommen_on:
+            try:
+                self._freikommen_publish_stand(now)
+            except Exception as error:  # noqa: BLE001
+                self._freikommen_error(now, error)
 
 
 def spin_passive_gate(executor, stop_requested=lambda: False):
