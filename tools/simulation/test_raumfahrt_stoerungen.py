@@ -1252,18 +1252,24 @@ def test_auftrag_block_gefahren_mit_tuer():
                                                       [], verlauf, (5.6, 2.3, 0.0))
 
 
+# Stand im Fenster des Auftrags (seit der Gegenprüfung misst der Block die Drehung daraus)
+STAND = [(t / 10, 4.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.5) for t in range(990, 1150)]
+
+
 def test_bewerte_auftrag_abgelehnt_am_produkt():
     gut = rs.auftrag_block(_roh(), AUFTRAG_ABGELEHNT, [], [], [(100.2, _roh()['abgelehnt_text'])],
-                           [], [], (5.6, 2.3, 0.0))
+                           [], STAND, (5.6, 2.3, 0.0))
     k = rs.bewerte_auftrag(2, AUFTRAG_ABGELEHNT, gut)
     assert k == {'a2_abgelehnt_mit_grund': True, 'a2_nie_gelaufen': True,
-                 'a2_kein_fahrbefehl_tor': True, 'a2_kein_weg': True}
+                 'a2_kein_fahrbefehl_tor': True, 'a2_kein_weg': True, 'a2_keine_drehung': True}
     for falsch, kriterium in ((dict(gut, ablehnung='Es laeuft bereits eine Mission'),
                                'a2_abgelehnt_mit_grund'),
                               (dict(gut, ablehnung=None), 'a2_abgelehnt_mit_grund'),
                               (dict(gut, lief=True), 'a2_nie_gelaufen'),
                               (dict(gut, tor_nicht_null=1), 'a2_kein_fahrbefehl_tor'),
-                              (dict(gut, weg_m=0.006), 'a2_kein_weg')):
+                              (dict(gut, weg_m=0.006), 'a2_kein_weg'),
+                              (dict(gut, drehung_rad=0.05), 'a2_keine_drehung'),
+                              (dict(gut, drehung_rad=None), 'a2_keine_drehung')):
         assert rs.bewerte_auftrag(2, AUFTRAG_ABGELEHNT, falsch)[kriterium] is False
     # Nicht erreicht: kein Block, nichts erfüllt
     assert not any(rs.bewerte_auftrag(3, AUFTRAG_ABGELEHNT, {}).values())
@@ -1295,7 +1301,7 @@ def test_bewerte_mit_auftraegen_und_ereignissen(manifest):
              'kontakt': False, 'min_abstand_koerper_fahrt_m': 0.5,
              'ziel': {'xy_m': 0.1, 'gier_rad': 0.1}}
     block2 = rs.auftrag_block(_roh(), AUFTRAG_ABGELEHNT, [], [],
-                              [(100.2, _roh()['abgelehnt_text'])], [], [], (5.6, 2.3, 0.0))
+                              [(100.2, _roh()['abgelehnt_text'])], [], STAND, (5.6, 2.3, 0.0))
     m = dict(basis, auftraege=[{'nummer': 1}, block2],
              ereignisplan=[{'id': 'a', 'ausgefuehrt': True}])
     bestanden, k, v = rs.bewerte(s, m)
