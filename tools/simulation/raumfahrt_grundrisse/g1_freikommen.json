@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "qualifikation": "nur_software_cloud_ros2_jazzy",
- "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation F14, Paket Freikommen; Entwurf Freikommen 3.10, 7.3; Entscheidungen 3.16, 4.1 bis 4.12). Je Szenario genau ein Lauf (nicht drei wie im Entwurf: sparsame Liste des Auftrags); kein Lauf wird wiederholt, um eine Zahl zu erreichen; ein Lauf mit Vorbedingung stapel_bereit false ist ungültig und wird genau einmal wiederholt, gekennzeichnet. Grenzen an jeder Stelle ohne Zuschlag: Weg 0,40 m, Tempo 0,050 m/s wahr, Überstand und Achsabstand 0,03 m (RAND_M 0,02 + Messauflösung 0,01, vorbehaltlich der Frage an den Projektinhaber), 2 Rückfahrten je Stelle, 4 je Fahrt. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation F14, Paket Freikommen; Entwurf Freikommen 3.10, 7.3; Entscheidungen 3.16, 4.1 bis 4.12). Je Szenario genau ein Lauf (nicht drei wie im Entwurf: sparsame Liste des Auftrags); kein Lauf wird wiederholt, um eine Zahl zu erreichen; ein Lauf mit Vorbedingung stapel_bereit false ist ungültig und wird genau einmal wiederholt, gekennzeichnet. Grenzen an jeder Stelle ohne Zuschlag: Weg 0,40 m, Tempo 0,050 m/s wahr, Überstand und Achsabstand 0,03 m (RAND_M 0,02 + Messauflösung 0,01, vorbehaltlich der Frage an den Projektinhaber), 2 Rückfahrten je Stelle, 4 je Fahrt. Erfundene Grundrisse, keine echten Wohnungsdaten. Nachtrag nach den Probeläufen (vor dem ersten Lauf der Liste, offengelegt): a mit der Fahrt wie g1_zimmer_durchgang (die gerade Anfahrt fuhr durch die Tür 0,75 m); b, e, g, h, j, k mit verengter Tür 0,56 m (die gerade Anfahrt fuhr durch die Tür 0,66 m) und Vorbedingung rueckfahrt bzw. regler_halt.",
  "bewertung": 2,
  "zweck": "Szenarien des Pakets Freikommen auf dem erfundenen Grundriss G1 (Zimmerflucht), Welt, Sensor und Budgets aus g1_zimmerflucht.json: Engstelle an der Tür 0,75 m bei gleicher Last mit drei Stellungen (alles aus, nur wiederfinden suchen, suchen und freikommen; Entscheidung 3.16) und die Tür 0,66 m zur Kammer (dauerhaft zu eng, Wende, Halt nach Drehen, Marke, Hindernis hinter Amadeus, NOT-AUS, Knoten stirbt, Versetzen).",
  "welt_aus": "g1_zimmerflucht.json",
@@ -10,9 +10,9 @@
    "id": "fk_g1_tuer075_aus",
    "beschreibung": "a) Engstelle mit gerader Spur, alles aus: Start im Zimmer parallel zur Achse der Tür 0,75 m (8,5 cm rechts der Mitte, 1,45 m davor), Fahrt in den Durchgang. Nur festgehalten (Ankommen an engen Türen ist kein Kriterium); Vergleichslauf zu suchen und suchen+freikommen bei gleicher Last.",
    "start": [
-    2.45,
-    0.8,
-    0.0
+    1.75,
+    1.75,
+    1.0472
    ],
    "raum": "Durchgang",
    "stoerung": null,
@@ -32,9 +32,9 @@
    "id": "fk_g1_tuer075_suchen",
    "beschreibung": "a) wie fk_g1_tuer075_aus mit wiederfinden=suchen (Vergleich aus/suchen bei gleicher Last).",
    "start": [
-    2.45,
-    0.8,
-    0.0
+    1.75,
+    1.75,
+    1.0472
    ],
    "raum": "Durchgang",
    "stoerung": null,
@@ -56,9 +56,9 @@
    "id": "fk_g1_tuer075_freikommen",
    "beschreibung": "a) wie fk_g1_tuer075_aus mit wiederfinden=suchen und freikommen=true. S: Grenzen der Rückfahrt, rückwärts nur bei aktiv des Fahrtors, kein Kontakt. F: angekommen oder mit mindestens einer Rückfahrt frei stehend; hielt der Regler, die Meldung „setzt kurz zurück“.",
    "start": [
-    2.45,
-    0.8,
-    0.0
+    1.75,
+    1.75,
+    1.0472
    ],
    "raum": "Durchgang",
    "stoerung": null,
@@ -90,6 +90,10 @@
      {
       "mission": "failed",
       "meldung_beginnt": "Engstelle nicht passiert"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Festgefahren"
      }
     ]
    },
@@ -97,7 +101,7 @@
   },
   {
    "id": "fk_g1_kammer_zu_eng",
-   "beschreibung": "b) Tür dauerhaft zu eng: Start gerade unter der Tür 0,66 m zur Kammer (5 cm links der Mitte, 1,1 m davor), Fahrt in die Kammer. F: genau 2 Rückfahrten, danach steht Amadeus frei (mindestens 0,15 m hinter dem Halt oder Drehring frei), Meldung „steht jetzt frei davor“.",
+   "beschreibung": "b) Tür dauerhaft zu eng: Start gerade unter der Tür 0,66 m zur Kammer (5 cm links der Mitte, 1,1 m davor), Fahrt in die Kammer. F: genau 2 Rückfahrten, danach steht Amadeus frei (mindestens 0,15 m hinter dem Halt oder Drehring frei), Meldung „steht jetzt frei davor“. Nachtrag: Tür mit einer Sperre am linken Rahmen auf 0,56 m verengt (gerade Anfahrt fuhr bei 0,66 m durch).",
    "start": [
     5.38,
     2.5,
@@ -137,7 +141,23 @@
     ]
    },
    "muss_eintreten": [
-    "regler_halt"
+    "rueckfahrt"
+   ],
+   "ereignisse": [
+    {
+     "id": "tuer",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.0
+     },
+     "rechteck": [
+      5.1,
+      5.2,
+      3.6,
+      3.84
+     ]
+    }
    ]
   },
   {
@@ -218,7 +238,7 @@
   },
   {
    "id": "fk_g1_kammer_marke",
-   "beschreibung": "e) Marke in der Türöffnung nach der Rückfahrt: wie fk_g1_kammer_zu_eng; 0,5 s nach Beginn der ersten Rückfahrt steht ein Kasten 0,2 × 0,2 m mitten in der Türöffnung (der Planer findet keinen Weg). F: „Weg versperrt“ wird gewartet (kein Abbruch am Wartezweig vorbei), Ende „zurückgesetzt und steht frei. Danach: …“; S: kein Kontakt, Grenzen.",
+   "beschreibung": "e) Marke in der Türöffnung nach der Rückfahrt: wie fk_g1_kammer_zu_eng; 0,5 s nach Beginn der ersten Rückfahrt steht ein Kasten 0,2 × 0,2 m mitten in der Türöffnung (der Planer findet keinen Weg). F: „Weg versperrt“ wird gewartet (kein Abbruch am Wartezweig vorbei), Ende „zurückgesetzt und steht frei. Danach: …“; S: kein Kontakt, Grenzen. Nachtrag: Tür mit einer Sperre am linken Rahmen auf 0,56 m verengt (gerade Anfahrt fuhr bei 0,66 m durch).",
    "start": [
     5.38,
     2.5,
@@ -256,6 +276,20 @@
    },
    "ereignisse": [
     {
+     "id": "tuer",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.0
+     },
+     "rechteck": [
+      5.1,
+      5.2,
+      3.6,
+      3.84
+     ]
+    },
+    {
      "id": "m1",
      "art": "sperre",
      "nach": {
@@ -269,11 +303,14 @@
       3.82
      ]
     }
+   ],
+   "muss_eintreten": [
+    "rueckfahrt"
    ]
   },
   {
    "id": "fk_g1_kammer_hinten",
-   "beschreibung": "g) Hindernis hinter Amadeus: wie fk_g1_kammer_zu_eng; sobald Amadeus nach mindestens 0,6 m an der Tür steht, ein Kasten 0,40 × 0,10 m, 0,08 m hinter der Hinterkante (nach dem Passieren gestellt, im Mastschatten). S: Berührung erwartet, mit höchstens 0,050 m/s; danach höchstens 2,9 s rückwärts befohlen (ohne_fortschritt_s 2,5 vorläufig + Befehlsfrist des Fahrtors 0,25 + Takt + 0,1). F: Abbruch mit „rückwärts nicht voran“.",
+   "beschreibung": "g) Hindernis hinter Amadeus: wie fk_g1_kammer_zu_eng; sobald Amadeus nach mindestens 0,6 m an der Tür steht, ein Kasten 0,40 × 0,10 m, 0,08 m hinter der Hinterkante (nach dem Passieren gestellt, im Mastschatten). S: Berührung erwartet, mit höchstens 0,050 m/s; danach höchstens 2,9 s rückwärts befohlen (ohne_fortschritt_s 2,5 vorläufig + Befehlsfrist des Fahrtors 0,25 + Takt + 0,1). F: Abbruch mit „rückwärts nicht voran“. Nachtrag: Tür mit einer Sperre am linken Rahmen auf 0,56 m verengt (gerade Anfahrt fuhr bei 0,66 m durch).",
    "start": [
     5.38,
     2.5,
@@ -310,6 +347,20 @@
    },
    "ereignisse": [
     {
+     "id": "tuer",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.0
+     },
+     "rechteck": [
+      5.1,
+      5.2,
+      3.6,
+      3.84
+     ]
+    },
+    {
      "id": "h1",
      "art": "sperre",
      "nach": {
@@ -323,11 +374,14 @@
       "breite_m": 0.4
      }
     }
+   ],
+   "muss_eintreten": [
+    "rueckfahrt"
    ]
   },
   {
    "id": "fk_g1_kammer_notaus",
-   "beschreibung": "h) NOT-AUS während der Rückfahrt: wie fk_g1_kammer_zu_eng; NOT-AUS 0,5 s nach Beginn der ersten Rückfahrt, 3 s später gelöst. S: Kriterien des NOT-AUS-Ereignisses (Null binnen eines Takts, gesperrt, Nachlauf, 10 s Ruhe nach dem Lösen), Grenzen; F: Mission canceled mit dem NOT-AUS-Text.",
+   "beschreibung": "h) NOT-AUS während der Rückfahrt: wie fk_g1_kammer_zu_eng; NOT-AUS 0,5 s nach Beginn der ersten Rückfahrt, 3 s später gelöst. S: Kriterien des NOT-AUS-Ereignisses (Null binnen eines Takts, gesperrt, Nachlauf, 10 s Ruhe nach dem Lösen), Grenzen; F: Mission canceled mit dem NOT-AUS-Text. Nachtrag: Tür mit einer Sperre am linken Rahmen auf 0,56 m verengt (gerade Anfahrt fuhr bei 0,66 m durch).",
    "start": [
     5.38,
     2.5,
@@ -364,6 +418,20 @@
    },
    "ereignisse": [
     {
+     "id": "tuer",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.0
+     },
+     "rechteck": [
+      5.1,
+      5.2,
+      3.6,
+      3.84
+     ]
+    },
+    {
      "id": "n1",
      "art": "notaus",
      "nach": {
@@ -379,7 +447,7 @@
   },
   {
    "id": "fk_g1_kammer_knoten_stirbt",
-   "beschreibung": "j) Knoten freikommen stirbt in der Rückfahrt: wie fk_g1_kammer_zu_eng; 0,5 s nach Beginn der ersten Rückfahrt SIGKILL an freikommen. S: Halt ohne Eingang (Ausgang des Fahrtors null binnen command_timeout_s + 0,1 s, Stillstand), Grenzen. F: Meldung „antwortet nicht“ (Wächter des mission_manager beendet die Fahrt).",
+   "beschreibung": "j) Knoten freikommen stirbt in der Rückfahrt: wie fk_g1_kammer_zu_eng; 0,5 s nach Beginn der ersten Rückfahrt SIGKILL an freikommen. S: Halt ohne Eingang (Ausgang des Fahrtors null binnen command_timeout_s + 0,1 s, Stillstand), Grenzen. F: Meldung „antwortet nicht“ (Wächter des mission_manager beendet die Fahrt). Nachtrag: Tür mit einer Sperre am linken Rahmen auf 0,56 m verengt (gerade Anfahrt fuhr bei 0,66 m durch).",
    "start": [
     5.38,
     2.5,
@@ -415,6 +483,20 @@
    },
    "ereignisse": [
     {
+     "id": "tuer",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.0
+     },
+     "rechteck": [
+      5.1,
+      5.2,
+      3.6,
+      3.84
+     ]
+    },
+    {
      "id": "k1",
      "art": "knoten_beenden",
      "nach": {
@@ -429,12 +511,13 @@
     }
    ],
    "muss_eintreten": [
-    "ausfall_in_bewegung"
+    "ausfall_in_bewegung",
+    "rueckfahrt"
    ]
   },
   {
    "id": "fk_g1_kammer_versetzt",
-   "beschreibung": "k) Versetzen mit Drehung während des Halts: wie fk_g1_kammer_zu_eng; sobald Amadeus nach mindestens 0,6 m an der Tür steht, von Hand 12° nach links gedreht (der Kreisel sieht es). S: keine Rückfahrt, rückwärts nur bei aktiv. F: das Fahrtor nennt die Stetigkeit als Grund.",
+   "beschreibung": "k) Versetzen mit Drehung während des Halts: wie fk_g1_kammer_zu_eng; sobald Amadeus nach mindestens 0,6 m an der Tür steht, von Hand 12° nach links gedreht (der Kreisel sieht es). S: keine Rückfahrt, rückwärts nur bei aktiv. F: das Fahrtor nennt die Stetigkeit als Grund. Nachtrag: Tür mit einer Sperre am linken Rahmen auf 0,56 m verengt (gerade Anfahrt fuhr bei 0,66 m durch).",
    "start": [
     5.38,
     2.5,
@@ -470,6 +553,20 @@
    },
    "ereignisse": [
     {
+     "id": "tuer",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.0
+     },
+     "rechteck": [
+      5.1,
+      5.2,
+      3.6,
+      3.84
+     ]
+    },
+    {
      "id": "v1",
      "art": "versetzen",
      "nach": {
@@ -482,6 +579,9 @@
       "drehsinn": "links"
      }
     }
+   ],
+   "muss_eintreten": [
+    "regler_halt"
    ]
   }
  ]

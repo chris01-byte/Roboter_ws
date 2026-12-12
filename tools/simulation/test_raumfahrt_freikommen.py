@@ -39,6 +39,7 @@ OVERLAY = REPO / 'src' / 'robot_bringup' / 'config' / 'nav2_freikommen.yaml'
 FK = ('freikommen', 'true')
 G1 = HIER / 'raumfahrt_grundrisse' / 'g1_freikommen.json'
 G2 = HIER / 'raumfahrt_grundrisse' / 'g2_freikommen.json'
+G0 = HIER / 'raumfahrt_grundrisse' / 'g0_freikommen.json'
 
 
 def _konstante(pfad, name):
@@ -623,7 +624,7 @@ def test_ereignisse_fremdsender_und_kasten_hinter_amadeus():
 def test_manifeste_freikommen_feste_grenzen_und_zwei_grundrisse():
     grundrisse = set()
     zahl = 0
-    for pfad in (G1, G2):
+    for pfad in (G1, G2, G0):
         m = rs.lade_manifest(pfad)
         assert m['bewertung'] == 2
         grundrisse.add(json.loads(pfad.read_text(encoding='utf-8'))['welt_aus'])
@@ -639,7 +640,7 @@ def test_manifeste_freikommen_feste_grenzen_und_zwei_grundrisse():
                     assert e[name] == wert, (s['id'], name)
                 assert e.get('kein_kontakt') or e.get('kontakt_erwartet'), s['id']
                 assert s['stoerungen']['odometrie']['stufe'] == 'ueblich'
-    assert grundrisse == {'g1_zimmerflucht.json', 'g2_diele.json'}
+    assert grundrisse == {'g1_zimmerflucht.json', 'g2_diele.json', '../raumfahrt_szenarien.json'}
     # 14 Szenarien hier, dazu die Gegenprobe g2_west_ost aus g2_diele.json: 15 Läufe
     assert zahl == 14
     # Gleiche Last bei a): drei Stellungen, sonst gleich
@@ -648,3 +649,14 @@ def test_manifeste_freikommen_feste_grenzen_und_zwei_grundrisse():
         'fk_g1_tuer075_aus': [], 'fk_g1_tuer075_suchen': [('wiederfinden', 'suchen')],
         'fk_g1_tuer075_freikommen': [('wiederfinden', 'suchen'), ('freikommen', 'true')]}
     assert len({json.dumps([s['start'], s['raum'], s['stoerungen']]) for s in a.values()}) == 1
+    # Nachtrag nach den Probeläufen: a mit der Fahrt wie g1_zimmer_durchgang, die Tür 0,66 m in b, e,
+    # g, h, j, k mit derselben Sperre verengt (0,56 m) und einer Vorbedingung
+    g1 = {s['id']: s for s in rs.lade_manifest(G1)['szenarien']}
+    assert a['fk_g1_tuer075_aus']['start'] == next(
+        s for s in rs.lade_manifest(HIER / 'raumfahrt_grundrisse' / 'g1_zimmerflucht.json')[
+            'szenarien'] if s['id'] == 'g1_zimmer_durchgang')['start']
+    for kennung in ('fk_g1_kammer_zu_eng', 'fk_g1_kammer_marke', 'fk_g1_kammer_hinten',
+                    'fk_g1_kammer_notaus', 'fk_g1_kammer_knoten_stirbt', 'fk_g1_kammer_versetzt'):
+        e0 = g1[kennung]['ereignisse'][0]
+        assert e0['art'] == 'sperre' and e0['rechteck'] == [5.10, 5.20, 3.60, 3.84], kennung
+        assert g1[kennung]['muss_eintreten'], kennung
