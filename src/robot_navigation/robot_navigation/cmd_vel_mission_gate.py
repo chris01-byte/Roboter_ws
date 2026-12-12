@@ -408,6 +408,10 @@ LOOK_AROUND_REAR_CORNER_M = math.hypot(turn_area.BODY[0], turn_area.BODY[2])
 # raumfahrt_messung; ein Test haelt beides gleich.
 LOOK_AROUND_STANDSTILL_LINEAR_MPS = 0.005
 LOOK_AROUND_STANDSTILL_ANGULAR_RADPS = 0.01
+# Missionszustaende, in denen keine Mission faehrt (mission_manager kennt
+# idle, running, success, failed, canceled). Eine Erlaubnisliste: ein
+# fehlender, unbekannter oder kuenftiger Zustand sperrt das Umsehen.
+LOOK_AROUND_MISSION_STATES = frozenset({'idle', 'success', 'failed', 'canceled'})
 
 
 def look_around_values_valid(values, max_angular_speed):
@@ -543,7 +547,8 @@ def look_around_authorized(
        Laeuft ein Fenster, gilt nur dessen Nummer.
     5. Pause: ein neues Fenster erst nach min_pause_s Stillstand laut /odom
        seit dem Ende des vorigen.
-    6. Missionsstatus frisch, nicht running, kein cancel_pending.
+    6. Missionsstatus frisch, Zustand einer aus LOOK_AROUND_MISSION_STATES
+       (nie running, nie fehlend oder unbekannt), cancel_pending genau False.
     7. Befehl und Odometrie frisch.
     8. Plausibler Scan frisch und Drehbereich darin frei (ring_clear_at:
        Ring und gepolsterte Kontur, turn_area.turn_area_free).
@@ -604,10 +609,11 @@ def look_around_authorized(
             since = max(since, last_window_ended_at)
         if now - since < min_pause_s:
             return False
-    # 6. Missionsstatus
+    # 6. Missionsstatus: Erlaubnisliste, kein Abbruch anhaengig
     if (not isinstance(mission_status, dict)
-            or mission_status.get('state') == 'running'
-            or mission_status.get('cancel_pending')
+            or not isinstance(mission_status.get('state'), str)
+            or mission_status.get('state') not in LOOK_AROUND_MISSION_STATES
+            or mission_status.get('cancel_pending') is not False
             or not _fresh_at(mission_status_at, now, status_timeout_s)):
         return False
     # 7. Befehl und Odometrie frisch

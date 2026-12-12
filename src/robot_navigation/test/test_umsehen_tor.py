@@ -11,7 +11,8 @@ wenn alle neun Bedingungen zugleich gelten:
 4. Fenster-Nummer frisch, > 0, groesser als jede verbrauchte, nie kleiner als
    die hoechste gesehene;
 5. Pause: 1,0 s Stillstand laut /odom vor einem neuen Fenster;
-6. Missionsstatus frisch, nicht running, kein cancel_pending;
+6. Missionsstatus frisch, Zustand idle, success, failed oder canceled
+   (Erlaubnisliste), cancel_pending genau False;
 7. Befehl (0,25 s) und Odometrie (0,5 s) frisch;
 8. plausibler Scan hoechstens 0,8 s alt und Drehbereich darin frei;
 9. Budget des Fensters: 20 s, 100 Grad, 0,05 m.
@@ -41,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from robot_navigation import cmd_vel_mission_gate as tor_modul  # noqa: E402
 from robot_navigation import turn_area  # noqa: E402
 from robot_navigation.cmd_vel_mission_gate import (  # noqa: E402
+    LOOK_AROUND_MISSION_STATES,
     LOOK_AROUND_MODE,
     LOOK_AROUND_REAR_CORNER_M,
     LOOK_AROUND_STANDSTILL_ANGULAR_RADPS,
@@ -483,6 +485,62 @@ def test_jede_bedingung_einzeln_sperrt(name):
 @pytest.mark.parametrize('name', sorted(LAUFEND))
 def test_jede_bedingung_im_laufenden_fenster_sperrt(name):
     assert not look_around_authorized(**_laufend(**LAUFEND[name])), name
+
+
+# Bedingung 6 als Erlaubnisliste (Gegenpruefung bau/umsehen, Befund 2): ein
+# fehlender, unbekannter oder kuenftiger Zustand sperrt, ebenso ein
+# cancel_pending, das nicht genau False ist.
+STATUS_GESPERRT = {
+    'ohne state': {'cancel_pending': False},
+    'state None': {'state': None, 'cancel_pending': False},
+    'state gross geschrieben': {'state': 'RUNNING', 'cancel_pending': False},
+    'state unbekannt': {'state': 'starting', 'cancel_pending': False,
+                        'active_command': {'type': 'go_to_room'}},
+    'state kein Text': {'state': 1, 'cancel_pending': False},
+    'state als Liste': {'state': ['idle'], 'cancel_pending': False},
+    'ohne cancel_pending': {'state': 'idle'},
+    'cancel_pending None': {'state': 'idle', 'cancel_pending': None},
+    'cancel_pending als Text': {'state': 'idle', 'cancel_pending': 'false'},
+    'cancel_pending 0': {'state': 'idle', 'cancel_pending': 0},
+    'leer': {},
+}
+
+
+def test_missionszustaende_wie_der_missionsdienst():
+    """Erlaubt sind genau die Zustaende des mission_manager ausser running."""
+    import re
+    quelle = (PACKAGE_ROOT.parents[1] / 'src' / 'mission_manager'
+              / 'mission_manager' / 'mission_manager_node.py').read_text(
+                  encoding='utf-8')
+    zustaende = set(re.findall(r"self\.state = '(\w+)'", quelle))
+    zustaende |= set(re.findall(r"self\._finish\(\s*'(\w+)'", quelle))
+    assert zustaende == {'idle', 'running', 'success', 'failed', 'canceled'}
+    assert LOOK_AROUND_MISSION_STATES == zustaende - {'running'}
+
+
+@pytest.mark.parametrize('zustand', sorted(LOOK_AROUND_MISSION_STATES))
+def test_missionsstatus_ohne_fahrt_frei(zustand):
+    status = {'state': zustand, 'cancel_pending': False}
+    assert look_around_authorized(**_kwargs(mission_status=status))
+    assert look_around_authorized(**_laufend(mission_status=status))
+
+
+@pytest.mark.parametrize('name', sorted(STATUS_GESPERRT))
+def test_missionsstatus_nur_aus_der_erlaubnisliste(name):
+    status = STATUS_GESPERRT[name]
+    assert not look_around_authorized(**_kwargs(mission_status=status)), name
+    assert not look_around_authorized(**_laufend(mission_status=status)), name
+
+
+@pytest.mark.parametrize('name', sorted(STATUS_GESPERRT))
+def test_missionsstatus_ausserhalb_der_liste_sperrt_das_tor(uhr, name):
+    gate, output, _ = make_gate(uhr)
+    uhr.now += 0.05
+    gate._on_status(String(data=json.dumps(STATUS_GESPERRT[name])))
+    gate._on_search_command(twist(angular_z=DREHEN))
+    gate._publish()
+    assert gesperrt(gate, output), name
+    assert gate._look_around_active is None
 
 
 def test_unbrauchbare_grenzen_sperren():
