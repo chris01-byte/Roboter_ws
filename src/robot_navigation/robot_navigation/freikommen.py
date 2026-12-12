@@ -1,0 +1,929 @@
+#!/usr/bin/env python3
+"""Knoten freikommen: kurz gerade rueckwaerts an einer Engstelle (Commit F3).
+
+Paket Freikommen (Entwurf Freikommen 3.3 und 4, Entscheidungen des
+Integrators 4.1 bis 4.9). Der Baum der Raumfahrt mit Freikommen
+(``navigate_to_pose_raumfahrt_freikommen.xml``) ruft diesen Knoten als
+Aktionsserver ``freikommen`` (``nav2_msgs/action/BackUp``), wenn der heutige
+Teilbaum scheitert. Der Knoten entscheidet, ob eine Rueckfahrt **sinnvoll**
+ist (Halt des Reglers an einer Engstelle, die der Laser zeigt); ob sie
+**zulaessig** ist, entscheidet allein das Fahrtor (eigene Spur, Lage,
+Stetigkeit, Zaehler, Haltebereich, NOT-AUS). Er sendet nur auf
+``/cmd_vel_freikommen_raw`` (Eingang Freikommen des Fahrtors, nie hinter das
+Tor) und nur gerade rueckwaerts: v zwischen -0,049 m/s und 0, w = 0.
+
+Amadeus setzt dabei selbst kurz zurueck. Nach hinten sieht er nichts
+(Mastschatten): Hinter ihm nichts abstellen, solange er an einer Engstelle
+steht. Dass dort frei ist, nimmt nur die Spurregel des Fahrtors an (eben
+selbst vorwaerts befahren).
+
+Ablauf je Anfrage (``FreikommenAblauf``, ROS-frei, unten; Entwurf 4):
+
+1. ``prueft`` (kein Fahrbefehl): Eingaenge frisch (Stand des Fahrtors,
+   Odometrie, zwei Scans plausibel, Missionsstatus), sonst ``eingang_alt``;
+   Raumfahrt laeuft in fahre_zum_raum, sonst ``mission_beendet``; 0,3 s
+   Stillstand binnen 2 s, sonst ``kein_stillstand``; Haltebereich StopVorne
+   belegt (in einem der zwei Scans), sonst weiter: ``haltebereich_belegt``;
+   Anlass ``regler`` (freikommen_befund.anlass), sonst ``keine_engstelle``
+   mit Untergrund oder ``kein_laserhindernis``; Laserpunkte im Rand um die
+   Kontur in beiden Scans, sonst ``keine_engstelle``/``nichts_im_rand``;
+   Zaehler (2 je Stelle, 4 je Fahrt), sonst ``versuche``; Vorschau des
+   Haltebereichs mindestens ZUL_MIN_M, sonst
+   ``haltebereich_belegt``/``wuerde_belegt``.
+2. ``faehrt_zurueck``: 20 Hz v = -0,049. Meldet das Fahrtor binnen 0,5 s
+   keine Freigabe (``aktiv``), endet die Anfrage mit seinem Grund
+   (``keine_spur``, ``spur_zu_alt``, ``spur_zu_kurz``, sonst
+   ``tor_gesperrt``). Ende der Fahrt: Ziel (zulaessig laut Tor, Vorschau,
+   Ziel der Aktion; minus zwei Anhaltewege) oder ``weg`` des Fahrtors
+   erreicht, oder nach mindestens 0,15 m der Drehring in drei Scans frei.
+   Abbruch: Fahrtor beendet (``abweichung``, ``haltebereich_belegt``,
+   sonst ``tor_gesperrt``), kein Fortschritt unter 0,15 m
+   (``ohne_fortschritt``), Frist (``zeit``), alte Eingaenge
+   (``eingang_alt``), Raumfahrt vorbei (``mission_beendet``),
+   Abbruchwunsch (``abgebrochen``, CANCELED).
+3. ``haelt_an``: fuenf Nullen, hoechstens 1 s auf Stillstand warten, dann
+   SUCCEEDED ``zurueckgesetzt`` (eine weitere Rueckfahrt waere erlaubt)
+   oder ABORTED ``letzte_rueckfahrt`` (die Fahrt endet, Amadeus steht frei).
+
+Der Endstand wird **vor** dem Ergebnis veroeffentlicht. Der Knoten wartet
+auf niemanden: Bei Abbruchwunsch, Ende der Raumfahrt und jedem Fehler
+sendet er Nullen und veroeffentlicht seinen Endstand, gleich ob der Baum
+noch zuhoert. Ein zweites Ziel waehrend einer Anfrage endet sofort ABORTED
+(``belegt``) ohne Wirkung auf die laufende.
+
+Ausfuehrung wie das Fahrtor am Jetson ohne Antrieb (Entwurf 3.3, P10):
+``MultiThreadedExecutor`` mit zwei Straengen und ``spin_passive_gate``.
+Abos und Zeitgeber laufen in der Vorgabegruppe nacheinander; der
+Aktionsserver hat eine eigene, wiedereintretende Gruppe. Sein
+``execute_callback`` ist eine gewoehnliche Funktion (keine wartende
+Koroutine): Er gibt den Auftrag ueber ein Schloss an den Ablauf, wartet in
+Scheiben von 50 ms auf dessen Ende und setzt das Ergebnis; er sendet nie
+selbst.
+"""
+
+from collections import deque
+import json
+import math
+import secrets
+import threading
+import time
+from typing import Optional
+
+import rclpy
+from geometry_msgs.msg import Twist
+from nav2_msgs.action import BackUp
+from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import ParameterDescriptor
+from rclpy._rclpy_pybind11 import RCLError
+from rclpy.action import ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import (
+    QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy,
+    qos_profile_sensor_data,
+)
+from rclpy.time import Time
+from sensor_msgs.msg import LaserScan
+from std_msgs.msg import String
+from tf2_ros import Buffer, TransformException, TransformListener
+
+from robot_navigation import freikommen_befund as befund
+from robot_navigation import freikommen_spur
+from robot_navigation import turn_area
+from robot_navigation.cmd_vel_mission_gate import (
+    FREIKOMMEN_HALT_MEHR_ALS,
+    FREIKOMMEN_HALTEBEREICH,
+    FREIKOMMEN_MAX_JE_FAHRT,
+    FREIKOMMEN_MAX_JE_STELLE,
+    FREIKOMMEN_MAX_RUECK_MPS,
+    FREIKOMMEN_ODOM_ALTER_S,
+    FREIKOMMEN_RUHE_MPS,
+    FREIKOMMEN_RUHE_RADPS,
+    FREIKOMMEN_STAND_SCHEMA,
+    FREIKOMMEN_STELLE_M,
+    ROOM_SCAN_MIN_VALID_POINTS,
+    fahrt_beendet,
+    freikommen_room_status,
+    room_scan_plausible,
+    spin_passive_gate,
+)
+
+NODE_NAME = 'freikommen'
+ACTION_NAME = 'freikommen'
+# Fest, kein Parameter: einziger Sender auf den Eingang Freikommen des
+# Fahrtors (nie hinter das Tor). Eine Umbenennung setzt keine Startdatei.
+COMMAND_TOPIC = '/cmd_vel_freikommen_raw'
+COMMAND_RATE_HZ = 20.0                 # wie publish_rate_hz des Fahrtors
+STATUS_RATE_HZ = 2.0                   # Stand: bei Aenderung und mit 2 Hz
+
+# Schema des Stands (mission_manager.freikommen_meldung; ein Vertragstest
+# vergleicht Felder, Zustaende und Kennwoerter).
+STAND_SCHEMA = 'freikommen.v1'
+STAND_FELDER = (
+    'schema', 'start', 'fahrt', 'anfrage', 'zustand', 'kennwort',
+    'untergrund', 'rueckfahrten_fahrt', 'rueckfahrten_stelle', 'strecke_m',
+    'tor_grund')
+ZUSTAENDE = ('bereit', 'prueft', 'faehrt_zurueck', 'haelt_an', 'fertig')
+LAUFEND = ('prueft', 'faehrt_zurueck', 'haelt_an')
+KENNWORT_ERFOLG = 'zurueckgesetzt'
+KENNWORT_ABGEBROCHEN = 'abgebrochen'
+# ``belegt`` traegt nur das Ergebnis eines zweiten, gleichzeitigen Ziels; der
+# Stand der laufenden Anfrage bleibt davon unberuehrt.
+KENNWORT_BELEGT = 'belegt'
+KENNWOERTER = (
+    KENNWORT_ERFOLG, 'letzte_rueckfahrt', 'keine_spur', 'spur_zu_kurz',
+    'spur_zu_alt', 'haltebereich_belegt', 'kein_laserhindernis',
+    'ohne_fortschritt', 'versuche', 'abweichung', 'zeit', 'eingang_alt',
+    'tor_gesperrt', 'kein_stillstand', 'keine_engstelle', 'mission_beendet',
+    KENNWORT_BELEGT, KENNWORT_ABGEBROCHEN)
+# Gruende des Fahrtors, die als eigenes Kennwort enden (sonst tor_gesperrt)
+TOR_SPURGRUENDE = (freikommen_spur.GRUND_KEINE_SPUR,
+                   freikommen_spur.GRUND_SPUR_ZU_ALT,
+                   freikommen_spur.GRUND_SPUR_ZU_KURZ)
+
+# Vorgaben der Parameter (Entwurf 3.3, je hergeleitet)
+# Befohlenes Tempo rueckwaerts: base_hardware rundet auf ganze Motor-U/min,
+# 0,049 m/s ergibt 75 U/min = 0,0490 m/s, unter der bestaetigten Grenze
+# 0,05 (Vertragstest mit wheel_radius_m und gear_ratio).
+BEFEHL_MPS = 0.049
+# Drei Scanperioden; zwei Scans hintereinander muessen den Befund tragen.
+SCAN_ALTER_S = 0.3
+# Stand des Fahrtors kommt mit 5 Hz: zweieinhalb Perioden.
+STAND_ALTER_S = 0.5
+# Wie die Aktivierung im Fahrtor (FREIKOMMEN_RUHE_S).
+STILLSTAND_S = 0.3
+# Einzige Erkennung eines Hindernisses hinter Amadeus ist das Ausbleiben von
+# Fortschritt. VORLAEUFIG: laengste in K-6j gemessene Reaktion eines Rades
+# (Richtungswechsel 1,80 s) + Rampe 0,42 s + Reserve. Endgueltig aus der
+# Antriebsprobe rueckwaerts (freikommen_probe.py, Entwurf 3.9): groesster
+# Verzug rueckwaerts aus dem Stand + 0,5 s; ueber 3,0 s wird nicht gefahren.
+OHNE_FORTSCHRITT_S = 2.5
+# Halbes Spurraster.
+FORTSCHRITT_M = 0.01
+
+# Feste Groessen des Ablaufs
+STILLSTAND_FRIST_S = 2.0       # so lange wird auf 0,3 s Stillstand gewartet
+TOR_ANTWORT_S = 0.5            # so lange wartet der Knoten auf ``aktiv``
+NULLEN = 5                     # Nullbefehle nach jedem Senden
+HALT_RUHE_S = 1.0              # nach den Nullen hoechstens so lange auf Ruhe
+DREHRING_SCANS = 3             # so viele Scans hintereinander frei
+ZEIT_RESERVE_S = 1.5           # Frist = Ziel / Tempo + ohne_fortschritt_s + Reserve
+STATUS_ALTER_S = 1.0           # Missionsstatus (status_timeout_s des Fahrtors)
+BEWEGT_ABSTAND_S = 0.1         # Odometrie fuer „bewegt“ hoechstens so dicht merken
+
+START_LOG = (
+    'FREIKOMMEN: Amadeus setzt an einer Engstelle selbst kurz zurueck (gerade, '
+    'hoechstens {strecke:.2f} m, {tempo:.3f} m/s, nur ueber den Eingang '
+    'Freikommen des Fahrtors {thema}). Nach hinten sieht er nichts: hinter ihm '
+    'nichts abstellen, solange er an einer Engstelle steht.')
+
+
+def _number(value, label):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f'{label} muss eine Zahl sein')
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError(f'{label} muss endlich sein')
+    return value
+
+
+def _positive(value, label):
+    value = _number(value, label)
+    if value <= 0.0:
+        raise ValueError(f'{label} muss > 0 sein')
+    return value
+
+
+def _fresh(stamp, now, timeout_s):
+    return stamp is not None and 0.0 <= now - stamp <= timeout_s
+
+
+def _wrap(angle):
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
+def tor_stand_lesen(text) -> Optional[dict]:
+    """Stand des Fahrtors (fahrtor_freikommen.v1) oder None (fail-closed)."""
+    if not isinstance(text, str) or len(text) > 4096:
+        return None
+    try:
+        stand = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(stand, dict) or stand.get('schema') != FREIKOMMEN_STAND_SCHEMA:
+        return None
+    aktiv = stand.get('aktiv')
+    rueckfahrten = stand.get('rueckfahrten')
+    werte = [stand.get('zulaessig_m'), stand.get('gefahren_m')]
+    if not isinstance(aktiv, bool):
+        return None
+    if (isinstance(rueckfahrten, bool) or not isinstance(rueckfahrten, int)
+            or rueckfahrten < 0):
+        return None
+    if not all(not isinstance(w, bool) and isinstance(w, (int, float))
+               and math.isfinite(w) and w >= 0.0 for w in werte):
+        return None
+    sperrgrund, spur_grund = stand.get('sperrgrund'), stand.get('spur_grund')
+    if not (isinstance(sperrgrund, str) and isinstance(spur_grund, str)
+            and len(sperrgrund) <= 64 and len(spur_grund) <= 64):
+        return None
+    return {'aktiv': aktiv, 'zulaessig_m': float(werte[0]),
+            'gefahren_m': float(werte[1]), 'rueckfahrten': rueckfahrten,
+            'sperrgrund': sperrgrund, 'spur_grund': spur_grund}
+
+
+class _Scan:
+    __slots__ = ('zeit', 'gueltig', 'punkte', 'halt', 'rand', 'ring')
+
+    def __init__(self, zeit, punkte, rand_m, drehring_m):
+        self.zeit = zeit
+        self.gueltig = punkte is not None
+        self.punkte = punkte or []
+        if self.gueltig:
+            self.halt = befund.punkte_im_haltebereich(
+                self.punkte, FREIKOMMEN_HALTEBEREICH)
+            self.rand = befund.punkte_im_rand(self.punkte, rand_m=rand_m)
+            self.ring = befund.punkte_im_drehring(self.punkte, ring_m=drehring_m)
+        else:
+            self.halt = self.rand = self.ring = None
+
+
+class FreikommenAblauf:
+    """ROS-freier Ablauf einer Anfrage (Entwurf 4); Zeit monoton in s.
+
+    Eingaben mit Zeit: ``tor_stand`` (gelesener Stand des Fahrtors oder
+    None), ``odom``, ``scan`` (Punkte aus ``freikommen_befund.laserpunkte``
+    oder None, wenn der Scan nicht plausibel ist), ``status`` (Missionsstatus
+    als dict oder None), ``regler`` und ``tor_befehl`` (nur gelesen).
+    ``anfrage_beginnen`` nimmt ein Ziel an (None: belegt), ``abbrechen``
+    beendet es. ``tick`` liefert je Takt den Befehl v [m/s] (negativ oder
+    0.0) oder None (nichts senden). ``ergebnis`` liefert nach dem Ende
+    (Status, Kennwort); ``stand`` den Stand fuer den mission_manager.
+    """
+
+    def __init__(self, *, start=None, befehl_mps=BEFEHL_MPS,
+                 rand_m=befund.RAND_M, punkte_mehr_als=befund.PUNKTE_MEHR_ALS,
+                 regler_halt_s=befund.REGLER_HALT_S,
+                 anfrage_frist_s=befund.ANFRAGE_FRIST_S,
+                 gesperrt_ab_s=befund.GESPERRT_AB_S,
+                 gesperrt_fenster_s=befund.GESPERRT_FENSTER_S,
+                 bewegt_m=befund.BEWEGT_M, bewegt_rad=befund.BEWEGT_RAD,
+                 scan_alter_s=SCAN_ALTER_S, stand_alter_s=STAND_ALTER_S,
+                 stillstand_s=STILLSTAND_S,
+                 ohne_fortschritt_s=OHNE_FORTSCHRITT_S,
+                 fortschritt_m=FORTSCHRITT_M, drehring_m=befund.DREHRING_M):
+        self.befehl_mps = _positive(befehl_mps, 'befehl_mps')
+        if self.befehl_mps > FREIKOMMEN_MAX_RUECK_MPS + 1e-12:
+            raise ValueError(
+                f'befehl_mps hoechstens {FREIKOMMEN_MAX_RUECK_MPS} m/s (Grenze des '
+                'Fahrtors)')
+        self.rand_m = _positive(rand_m, 'rand_m')
+        if (isinstance(punkte_mehr_als, bool) or not isinstance(punkte_mehr_als, int)
+                or punkte_mehr_als < 0):
+            raise ValueError('punkte_mehr_als muss eine ganze Zahl >= 0 sein')
+        self.punkte_mehr_als = punkte_mehr_als
+        self.regler_halt_s = _positive(regler_halt_s, 'regler_halt_s')
+        self.anfrage_frist_s = _positive(anfrage_frist_s, 'anfrage_frist_s')
+        self.gesperrt_ab_s = _positive(gesperrt_ab_s, 'gesperrt_ab_s')
+        self.gesperrt_fenster_s = _positive(gesperrt_fenster_s, 'gesperrt_fenster_s')
+        self.bewegt_m = _positive(bewegt_m, 'bewegt_m')
+        self.bewegt_rad = _positive(bewegt_rad, 'bewegt_rad')
+        self.scan_alter_s = _positive(scan_alter_s, 'scan_alter_s')
+        self.stand_alter_s = _positive(stand_alter_s, 'stand_alter_s')
+        self.stillstand_s = _positive(stillstand_s, 'stillstand_s')
+        self.ohne_fortschritt_s = _positive(ohne_fortschritt_s, 'ohne_fortschritt_s')
+        if self.ohne_fortschritt_s > 3.0:
+            raise ValueError('ohne_fortschritt_s hoechstens 3,0 s (Entwurf 3.3)')
+        self.fortschritt_m = _positive(fortschritt_m, 'fortschritt_m')
+        self.drehring_m = _positive(drehring_m, 'drehring_m')
+        self.start = start if isinstance(start, str) and start else secrets.token_hex(8)
+
+        self.fahrt = 0
+        self.anfrage = 0
+        self.zustand = 'bereit'
+        self.kennwort = ''
+        self.untergrund = ''
+        self.tor_grund = ''
+        self.strecke_m = 0.0
+        self.verlauf = befund.Befehlsverlauf(tor_frist_s=self.gesperrt_ab_s)
+        self.stellen = befund.Stellen(
+            FREIKOMMEN_MAX_JE_STELLE, FREIKOMMEN_MAX_JE_FAHRT, FREIKOMMEN_STELLE_M)
+        # Eingaenge
+        self._tor = None
+        self._tor_zeit = None
+        self._pose = None
+        self._odom_zeit = None
+        self._steht_seit = None
+        self._bahn = deque()
+        self._scans = deque(maxlen=2)
+        self._status = None
+        self._status_zeit = None
+        self._in_fahrt = False
+        self._fahrt_kommando = None
+        # Anfrage
+        self._ergebnisse = {}
+        self._nullen = 0
+        self._seit = None
+        self._ziel_obergrenze = freikommen_spur.RUECK_MAX_M
+        self._tempo = self.befehl_mps
+        self._vorschau_m = 0.0
+        self._tor_vorher = 0
+        self._aktiv = False
+        self._start_pose = None
+        self._fortschritt = None
+        self._ziel_m = 0.0
+        self._zeit_grenze = None
+        self._ring_frei = 0
+        self.log = []
+
+    # -- Eingaben -------------------------------------------------------
+    def tor_stand(self, now, stand):
+        self._tor = stand
+        self._tor_zeit = now if stand is not None else None
+
+    def odom(self, now, x, y, yaw, v, w):
+        if not all(math.isfinite(value) for value in (x, y, yaw, v, w)):
+            self._pose = None
+            self._odom_zeit = None
+            self._steht_seit = None
+            return
+        self._pose = (x, y, yaw)
+        self._odom_zeit = now
+        if abs(v) <= FREIKOMMEN_RUHE_MPS and abs(w) <= FREIKOMMEN_RUHE_RADPS:
+            if self._steht_seit is None:
+                self._steht_seit = now
+        else:
+            self._steht_seit = None
+        if not self._bahn or now - self._bahn[-1][0] >= BEWEGT_ABSTAND_S:
+            self._bahn.append((now, x, y, yaw))
+        while self._bahn and now - self._bahn[0][0] > self.gesperrt_fenster_s + 1.0:
+            self._bahn.popleft()
+        if self._in_fahrt:
+            self.stellen.fortschritt(x, y)
+
+    def scan(self, now, punkte):
+        """Punkte eines plausiblen Scans (base_link) oder None (nicht plausibel)."""
+        eintrag = _Scan(now, punkte, self.rand_m, self.drehring_m)
+        self._scans.append(eintrag)
+        if self.zustand == 'faehrt_zurueck' and self._aktiv:
+            self._ring_frei = self._ring_frei + 1 if eintrag.ring == 0 else 0
+
+    def status(self, now, status):
+        """Missionsstatus; ein beobachteter Fahrtbeginn loescht Verlauf und Zaehler."""
+        self._status = status
+        self._status_zeit = now if isinstance(status, dict) else None
+        if not isinstance(status, dict):
+            return
+        laeuft = not fahrt_beendet(status)
+        kommando = status.get('active_command') if laeuft else None
+        if laeuft and (not self._in_fahrt or kommando != self._fahrt_kommando):
+            self.fahrt += 1
+            self.verlauf.neue_fahrt()
+            self.stellen.neue_fahrt()
+            self._bahn.clear()
+        self._in_fahrt = laeuft
+        self._fahrt_kommando = kommando
+
+    def regler(self, now, v, w):
+        self.verlauf.regler(v, w, now)
+
+    def tor_befehl(self, now, v, w):
+        self.verlauf.tor(v, w, now)
+
+    # -- Anfrage --------------------------------------------------------
+    @property
+    def laeuft(self):
+        return self.zustand in LAUFEND
+
+    def anfrage_beginnen(self, now, ziel_x=None, tempo=None):
+        """Neues Ziel; None, wenn eine Anfrage laeuft (``belegt``).
+
+        ``ziel_x`` und ``tempo`` des Ziels wirken nur als zusaetzliche
+        Obergrenzen (Betrag, nur wenn endlich und > 0).
+        """
+        if self.laeuft:
+            return None
+        self.anfrage += 1
+        self.zustand = 'prueft'
+        self.kennwort = self.untergrund = self.tor_grund = ''
+        self.strecke_m = 0.0
+        self._seit = now
+        self._ziel_obergrenze = freikommen_spur.RUECK_MAX_M
+        if _gueltig_positiv(ziel_x):
+            self._ziel_obergrenze = min(self._ziel_obergrenze, abs(float(ziel_x)))
+        self._tempo = self.befehl_mps
+        if _gueltig_positiv(tempo):
+            self._tempo = min(self._tempo, abs(float(tempo)))
+        self._aktiv = False
+        self._start_pose = None
+        self._ring_frei = 0
+        return self.anfrage
+
+    def abbrechen(self, now, anfrage):
+        if anfrage == self.anfrage and self.laeuft:
+            self._ende(now, KENNWORT_ABGEBROCHEN)
+
+    def ergebnis(self, anfrage):
+        return self._ergebnisse.get(anfrage)
+
+    # -- Pruefungen -----------------------------------------------------
+    def _scans_frisch(self, now, anzahl):
+        scans = list(self._scans)[-anzahl:]
+        return (len(scans) == anzahl
+                and all(s.gueltig and _fresh(s.zeit, now, self.scan_alter_s)
+                        for s in scans))
+
+    def _eingaenge_frisch(self, now, scans):
+        return (self._tor is not None
+                and _fresh(self._tor_zeit, now, self.stand_alter_s)
+                and self._pose is not None
+                and _fresh(self._odom_zeit, now, FREIKOMMEN_ODOM_ALTER_S)
+                and self._scans_frisch(now, scans)
+                and _fresh(self._status_zeit, now, STATUS_ALTER_S))
+
+    def _fahrt_laeuft(self):
+        return freikommen_room_status(self._status)
+
+    def _steht(self, now):
+        return (self._steht_seit is not None
+                and now - self._steht_seit >= self.stillstand_s)
+
+    def _bewegt(self):
+        if self._pose is None:
+            return True
+        x, y, yaw = self._pose
+        return any(math.hypot(px - x, py - y) >= self.bewegt_m
+                   or abs(_wrap(pyaw - yaw)) >= self.bewegt_rad
+                   for _t, px, py, pyaw in self._bahn)
+
+    def _tor_rueckfahrten(self):
+        return self._tor['rueckfahrten'] if self._tor is not None else 0
+
+    # -- Takt -----------------------------------------------------------
+    def tick(self, now):
+        """Befehl dieses Takts: v (negativ), 0.0 (Null) oder None (nichts)."""
+        try:
+            if self.zustand == 'prueft':
+                self._pruefen(now)
+            elif self.zustand == 'faehrt_zurueck':
+                self._zurueck(now)
+            elif self.zustand == 'haelt_an':
+                self._anhalten(now)
+        except Exception as fehler:  # noqa: BLE001 - jeder Fehler: Nullen, Ende
+            self.log.append(('error', f'Freikommen: Fehler im Ablauf '
+                                      f'({type(fehler).__name__}: {fehler}).'))
+            if self.laeuft:
+                self._ende(now, 'eingang_alt', nullen=True)
+        if self.zustand == 'faehrt_zurueck':
+            return -self._tempo
+        if self._nullen > 0:
+            self._nullen -= 1
+            return 0.0
+        return None
+
+    def _pruefen(self, now):
+        if not self._eingaenge_frisch(now, 2):
+            return self._ende(now, 'eingang_alt')
+        if not self._fahrt_laeuft():
+            return self._ende(now, 'mission_beendet')
+        if not self._steht(now):
+            if now - self._seit > STILLSTAND_FRIST_S:
+                return self._ende(now, 'kein_stillstand')
+            return None
+        scans = list(self._scans)
+        # Haltebereich belegt in einem der zwei Scans: keine Rueckfahrt
+        if any(s.halt > FREIKOMMEN_HALT_MEHR_ALS for s in scans):
+            return self._ende(now, 'haltebereich_belegt')
+        art, untergrund = befund.anlass(
+            self.verlauf.null_s(now), self.verlauf.alter_s(now),
+            self.verlauf.gesperrt_s(now, self.gesperrt_fenster_s),
+            self._bewegt(), self.verlauf.zuletzt_fahrt,
+            regler_halt_s=self.regler_halt_s,
+            anfrage_frist_s=self.anfrage_frist_s,
+            gesperrt_ab_s=self.gesperrt_ab_s)
+        if art != befund.ANLASS_REGLER:
+            return self._ende(now, art, untergrund=untergrund)
+        # Engstelle in Laserhoehe: in beiden Scans
+        if not all(s.rand > self.punkte_mehr_als for s in scans):
+            return self._ende(now, befund.ANLASS_KEINE_ENGSTELLE,
+                              untergrund=befund.UNTERGRUND_NICHTS_IM_RAND)
+        x, y, _yaw = self._pose
+        self.stellen.halt(x, y)
+        if not self.stellen.rueckfahrt_erlaubt(self._tor_rueckfahrten()):
+            return self._ende(now, 'versuche')
+        vorschau = min(
+            befund.haltebereich_vorschau_m(
+                s.punkte, FREIKOMMEN_HALTEBEREICH, FREIKOMMEN_HALT_MEHR_ALS,
+                freikommen_spur.RUECK_MAX_M)
+            for s in scans)
+        if vorschau < freikommen_spur.ZUL_MIN_M - 1e-9:
+            return self._ende(now, 'haltebereich_belegt',
+                              untergrund=befund.UNTERGRUND_WUERDE_BELEGT)
+        self._vorschau_m = vorschau
+        self._tor_vorher = self._tor_rueckfahrten()
+        self.zustand = 'faehrt_zurueck'
+        self._seit = now
+        self._aktiv = False
+        self._ring_frei = 0
+        return None
+
+    def _zurueck(self, now):
+        if not self._fahrt_laeuft() and _fresh(self._status_zeit, now, STATUS_ALTER_S):
+            return self._ende(now, 'mission_beendet', nullen=True)
+        if not self._eingaenge_frisch(now, 1):
+            return self._ende(now, 'eingang_alt', nullen=True)
+        tor = self._tor
+        if not self._aktiv:
+            if tor['rueckfahrten'] > self._tor_vorher:
+                self._freigegeben(now, tor)
+            elif now - self._seit >= TOR_ANTWORT_S:
+                grund = tor['sperrgrund']
+                if grund in TOR_SPURGRUENDE:
+                    return self._ende(
+                        now, grund, nullen=True,
+                        tor_grund=(tor['spur_grund']
+                                   if grund == freikommen_spur.GRUND_KEINE_SPUR
+                                   else ''))
+                return self._ende(now, 'tor_gesperrt', nullen=True, tor_grund=grund)
+            else:
+                return None
+        x, y, _yaw = self._pose
+        gefahren = math.hypot(x - self._start_pose[0], y - self._start_pose[1])
+        self.strecke_m = gefahren
+        if not tor['aktiv']:
+            grund = tor['sperrgrund']
+            if grund in ('weg', ''):
+                return self._anhalten_beginnen(now)
+            if grund in ('abweichung', 'haltebereich_belegt'):
+                return self._ende(now, grund, nullen=True)
+            return self._ende(now, 'tor_gesperrt', nullen=True, tor_grund=grund)
+        if gefahren >= self._ziel_m - 1e-9:
+            return self._anhalten_beginnen(now)
+        if (gefahren >= freikommen_spur.RUECK_MIN_M - 1e-9
+                and self._ring_frei >= DREHRING_SCANS):
+            return self._anhalten_beginnen(now)
+        fx, fy, ft = self._fortschritt
+        if math.hypot(x - fx, y - fy) >= self.fortschritt_m:
+            self._fortschritt = (x, y, now)
+        elif now - ft > self.ohne_fortschritt_s:
+            if gefahren >= freikommen_spur.RUECK_MIN_M - 1e-9:
+                return self._anhalten_beginnen(now)
+            letzter = self._scans[-1]
+            if letzter.halt is not None and letzter.halt > FREIKOMMEN_HALT_MEHR_ALS:
+                return self._ende(now, 'haltebereich_belegt', nullen=True)
+            return self._ende(now, 'ohne_fortschritt', nullen=True)
+        if now > self._zeit_grenze:
+            return self._ende(now, 'zeit', nullen=True)
+        return None
+
+    def _freigegeben(self, now, tor):
+        """Das Fahrtor hat diese Rueckfahrt freigegeben (Zaehler gestiegen)."""
+        self._aktiv = True
+        self._start_pose = self._pose
+        self._fortschritt = (self._pose[0], self._pose[1], now)
+        self._ring_frei = 0
+        self.stellen.rueckfahrt()
+        self._ziel_m = (min(tor['zulaessig_m'], self._vorschau_m, self._ziel_obergrenze)
+                        - 2.0 * freikommen_spur.ANHALTEWEG_M)
+        self._zeit_grenze = (now + max(self._ziel_m, 0.0) / self._tempo
+                             + self.ohne_fortschritt_s + ZEIT_RESERVE_S)
+        self.log.append(('warn', (
+            f'Freikommen: Rueckfahrt {self.stellen.je_fahrt} in dieser Fahrt, '
+            f'Ziel {self._ziel_m:.2f} m (zulaessig laut Fahrtor '
+            f'{tor["zulaessig_m"]:.2f} m, Vorschau {self._vorschau_m:.2f} m).')))
+
+    def _anhalten_beginnen(self, now):
+        self.zustand = 'haelt_an'
+        self._seit = now
+        self._nullen = NULLEN
+
+    def _anhalten(self, now):
+        if not self._fahrt_laeuft() and _fresh(self._status_zeit, now, STATUS_ALTER_S):
+            return self._ende(now, 'mission_beendet', nullen=True)
+        if self._pose is not None and self._start_pose is not None:
+            self.strecke_m = math.hypot(self._pose[0] - self._start_pose[0],
+                                        self._pose[1] - self._start_pose[1])
+        if self._nullen > 0:
+            return None
+        if (self._steht_seit is not None
+                and _fresh(self._odom_zeit, now, FREIKOMMEN_ODOM_ALTER_S)):
+            if self.stellen.ist_letzte(self._tor_rueckfahrten()):
+                return self._ende(now, 'letzte_rueckfahrt')
+            return self._ende(now, KENNWORT_ERFOLG)
+        if now - self._seit > NULLEN / COMMAND_RATE_HZ + HALT_RUHE_S:
+            return self._ende(now, 'kein_stillstand')
+        return None
+
+    def _ende(self, now, kennwort, *, untergrund='', tor_grund='', nullen=False):
+        # Nach dem Senden fuenf Nullen; aus haelt_an sind sie schon gesendet
+        # oder laufen noch.
+        if nullen and self.zustand != 'haelt_an' or self.zustand == 'faehrt_zurueck':
+            self._nullen = NULLEN
+        self.zustand = 'fertig'
+        self.kennwort = kennwort
+        self.untergrund = untergrund
+        self.tor_grund = tor_grund
+        if kennwort == KENNWORT_ERFOLG:
+            status = 'succeeded'
+        elif kennwort == KENNWORT_ABGEBROCHEN:
+            status = 'canceled'
+        else:
+            status = 'aborted'
+        self._ergebnisse[self.anfrage] = (status, kennwort)
+        while len(self._ergebnisse) > 32:
+            self._ergebnisse.pop(min(self._ergebnisse))
+        self.log.append(('info' if status == 'succeeded' else 'warn', (
+            f'Freikommen Anfrage {self.anfrage}: {kennwort}'
+            + (f' ({untergrund})' if untergrund else '')
+            + (f' (Fahrtor: {tor_grund})' if tor_grund else '')
+            + f', {self.strecke_m:.2f} m zurueck.')))
+        return None
+
+    # -- Stand ----------------------------------------------------------
+    def stand(self):
+        return {
+            'schema': STAND_SCHEMA,
+            'start': self.start,
+            'fahrt': self.fahrt,
+            'anfrage': self.anfrage,
+            'zustand': self.zustand,
+            'kennwort': self.kennwort,
+            'untergrund': self.untergrund,
+            'rueckfahrten_fahrt': min(self.stellen.je_fahrt, FREIKOMMEN_MAX_JE_FAHRT),
+            'rueckfahrten_stelle': min(self.stellen.je_stelle, FREIKOMMEN_MAX_JE_STELLE),
+            'strecke_m': round(float(self.strecke_m), 2),
+            'tor_grund': self.tor_grund,
+        }
+
+
+def _gueltig_positiv(wert):
+    return (not isinstance(wert, bool) and isinstance(wert, (int, float))
+            and math.isfinite(wert) and abs(wert) > 0.0)
+
+
+class Freikommen(Node):
+    """ROS-Huelle um FreikommenAblauf (Entwurf 3.3)."""
+
+    def __init__(self):
+        super().__init__(NODE_NAME)
+        read_only = ParameterDescriptor(read_only=True)
+
+        def parameter(name, value):
+            return self.declare_parameter(name, value, descriptor=read_only).value
+
+        werte = {
+            'befehl_mps': parameter('befehl_mps', BEFEHL_MPS),
+            'rand_m': parameter('rand_m', befund.RAND_M),
+            'punkte_mehr_als': parameter('punkte_mehr_als', befund.PUNKTE_MEHR_ALS),
+            'regler_halt_s': parameter('regler_halt_s', befund.REGLER_HALT_S),
+            'anfrage_frist_s': parameter('anfrage_frist_s', befund.ANFRAGE_FRIST_S),
+            'gesperrt_ab_s': parameter('gesperrt_ab_s', befund.GESPERRT_AB_S),
+            'gesperrt_fenster_s': parameter(
+                'gesperrt_fenster_s', befund.GESPERRT_FENSTER_S),
+            'bewegt_m': parameter('bewegt_m', befund.BEWEGT_M),
+            'bewegt_rad': parameter('bewegt_rad', befund.BEWEGT_RAD),
+            'scan_alter_s': parameter('scan_alter_s', SCAN_ALTER_S),
+            'stand_alter_s': parameter('stand_alter_s', STAND_ALTER_S),
+            'stillstand_s': parameter('stillstand_s', STILLSTAND_S),
+            'ohne_fortschritt_s': parameter('ohne_fortschritt_s', OHNE_FORTSCHRITT_S),
+            'fortschritt_m': parameter('fortschritt_m', FORTSCHRITT_M),
+            'drehring_m': parameter('drehring_m', befund.DREHRING_M),
+        }
+        themen = {
+            'tor_status_topic': parameter('tor_status_topic', '/fahrtor/freikommen_json'),
+            'status_topic': parameter('status_topic', '/freikommen/status_json'),
+            'odom_topic': parameter('odom_topic', '/odom'),
+            'scan_topic': parameter('scan_topic', '/scan_normiert'),
+            'mission_status_topic': parameter(
+                'mission_status_topic', '/mission_manager/status_json'),
+            'regler_topic': parameter('regler_topic', '/cmd_vel_nav_raw'),
+            'tor_topic': parameter('tor_topic', '/cmd_vel_nav'),
+        }
+        self._scan_frame = parameter('scan_frame', 'laser_frame')
+        self._base_frame = parameter('base_frame', 'base_link')
+        self._min_valid_points = parameter(
+            'scan_min_valid_points', ROOM_SCAN_MIN_VALID_POINTS)
+        for name, value in (*themen.items(), ('scan_frame', self._scan_frame),
+                            ('base_frame', self._base_frame)):
+            if (not isinstance(value, str) or not value.strip()
+                    or any(zeichen.isspace() for zeichen in value.strip())):
+                raise ValueError(f'{name} muss ein Name sein')
+        if (isinstance(self._min_valid_points, bool)
+                or not isinstance(self._min_valid_points, int)
+                or self._min_valid_points < 1):
+            raise ValueError('scan_min_valid_points muss eine ganze Zahl >= 1 sein')
+        self.ablauf = FreikommenAblauf(**werte)
+        self._lock = threading.Lock()
+        self._laser_pose = None
+        self._letzter_stand = None
+
+        self._command_publisher = self.create_publisher(Twist, COMMAND_TOPIC, 10)
+        dauerhaft = QoSProfile(depth=1)
+        dauerhaft.reliability = QoSReliabilityPolicy.RELIABLE
+        dauerhaft.durability = QoSDurabilityPolicy.TRANSIENT_LOCAL
+        self._status_publisher = self.create_publisher(
+            String, themen['status_topic'], dauerhaft)
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
+        self.create_subscription(
+            String, themen['tor_status_topic'], self._on_tor_stand, 10)
+        self.create_subscription(Odometry, themen['odom_topic'], self._on_odom, 20)
+        self.create_subscription(
+            LaserScan, themen['scan_topic'], self._on_scan, qos_profile_sensor_data)
+        self.create_subscription(
+            String, themen['mission_status_topic'], self._on_status, 10)
+        self.create_subscription(
+            Twist, themen['regler_topic'], self._on_regler, 10)
+        self.create_subscription(Twist, themen['tor_topic'], self._on_tor_befehl, 10)
+        self.create_timer(1.0 / COMMAND_RATE_HZ, self._on_tick)
+        self.create_timer(1.0 / STATUS_RATE_HZ, self._on_status_timer)
+        self._action_server = ActionServer(
+            self, BackUp, ACTION_NAME,
+            execute_callback=self._execute,
+            goal_callback=lambda _goal: GoalResponse.ACCEPT,
+            cancel_callback=lambda _handle: CancelResponse.ACCEPT,
+            callback_group=ReentrantCallbackGroup())
+        self.get_logger().warn(START_LOG.format(
+            strecke=freikommen_spur.RUECK_MAX_M, tempo=self.ablauf.befehl_mps,
+            thema=COMMAND_TOPIC))
+        with self._lock:
+            self._veroeffentlichen(immer=True)
+
+    # -- Ausgaben -------------------------------------------------------
+    def _senden(self, v):
+        message = Twist()
+        message.linear.x = float(v)
+        self._command_publisher.publish(message)
+
+    def _veroeffentlichen(self, immer=False):
+        """Stand bei Aenderung (und mit ``immer``); Log des Ablaufs ausgeben."""
+        for stufe, zeile in self.ablauf.log:
+            getattr(self.get_logger(), stufe)(zeile)
+        self.ablauf.log.clear()
+        stand = self.ablauf.stand()
+        if immer or stand != self._letzter_stand:
+            self._status_publisher.publish(
+                String(data=json.dumps(stand, ensure_ascii=False, sort_keys=True)))
+            self._letzter_stand = stand
+
+    # -- Eingaben -------------------------------------------------------
+    def _on_tick(self):
+        with self._lock:
+            befehl = self.ablauf.tick(time.monotonic())
+            if befehl is not None:
+                self._senden(befehl)
+            self._veroeffentlichen()
+
+    def _on_status_timer(self):
+        with self._lock:
+            self._veroeffentlichen(immer=True)
+
+    def _on_tor_stand(self, message):
+        with self._lock:
+            self.ablauf.tor_stand(time.monotonic(), tor_stand_lesen(message.data))
+
+    def _on_status(self, message):
+        try:
+            status = json.loads(message.data)
+        except (ValueError, TypeError):
+            status = None
+        with self._lock:
+            self.ablauf.status(time.monotonic(),
+                               status if isinstance(status, dict) else None)
+            self._veroeffentlichen()
+
+    def _on_regler(self, message):
+        with self._lock:
+            self.ablauf.regler(time.monotonic(), message.linear.x, message.angular.z)
+
+    def _on_tor_befehl(self, message):
+        with self._lock:
+            self.ablauf.tor_befehl(time.monotonic(), message.linear.x,
+                                   message.angular.z)
+
+    def _on_odom(self, message):
+        pose = message.pose.pose
+        twist = message.twist.twist
+        q = pose.orientation
+        try:
+            yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                             1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+            speed = math.hypot(twist.linear.x, twist.linear.y)
+        except (TypeError, ValueError):
+            yaw = speed = math.nan
+        with self._lock:
+            self.ablauf.odom(time.monotonic(), pose.position.x, pose.position.y,
+                             yaw, speed, twist.angular.z)
+
+    def _on_scan(self, message):
+        now = time.monotonic()
+        punkte = None
+        if room_scan_plausible(message, self._scan_frame, self._min_valid_points):
+            laser = self._laser()
+            if laser is not None:
+                try:
+                    punkte = befund.laserpunkte(
+                        message.ranges, message.angle_min, message.angle_increment,
+                        message.range_min, message.range_max, laser)
+                except (AttributeError, TypeError, ValueError):
+                    punkte = None
+        with self._lock:
+            self.ablauf.scan(now, punkte)
+
+    def _laser(self):
+        """Lage des Lasers base_link <- scan_frame, einmal aus TF."""
+        if self._laser_pose is not None:
+            return self._laser_pose
+        try:
+            transform = self._tf_buffer.lookup_transform(
+                self._base_frame, self._scan_frame, Time())
+            t = transform.transform.translation
+            r = transform.transform.rotation
+            pose = turn_area.laser_transform(((t.x, t.y, t.z), (r.x, r.y, r.z, r.w)))
+        except (TransformException, AttributeError, ValueError):
+            return None
+        self._laser_pose = pose
+        return pose
+
+    # -- Aktion ---------------------------------------------------------
+    def _execute(self, goal_handle):
+        """Gewoehnliche Funktion: Auftrag an den Ablauf, warten, Ergebnis setzen."""
+        beginn = time.monotonic()
+        ziel = goal_handle.request
+        with self._lock:
+            anfrage = self.ablauf.anfrage_beginnen(
+                beginn, getattr(ziel.target, 'x', None), getattr(ziel, 'speed', None))
+            self._veroeffentlichen()
+        if anfrage is None:
+            self.get_logger().warn(
+                'Freikommen: zweites Ziel waehrend einer Anfrage abgelehnt (belegt).')
+            goal_handle.abort()
+            return self._ergebnis(beginn, KENNWORT_BELEGT)
+        while True:
+            with self._lock:
+                ergebnis = self.ablauf.ergebnis(anfrage)
+                if ergebnis is None and goal_handle.is_cancel_requested:
+                    self.ablauf.abbrechen(time.monotonic(), anfrage)
+                    self._veroeffentlichen()
+                    ergebnis = self.ablauf.ergebnis(anfrage)
+            if ergebnis is not None:
+                break
+            if not rclpy.ok():
+                goal_handle.abort()
+                return self._ergebnis(beginn, 'eingang_alt')
+            time.sleep(0.05)
+        status, kennwort = ergebnis
+        if status == 'succeeded':
+            goal_handle.succeed()
+        elif status == 'canceled' and goal_handle.is_cancel_requested:
+            goal_handle.canceled()
+        else:
+            goal_handle.abort()
+        return self._ergebnis(beginn, kennwort)
+
+    @staticmethod
+    def _ergebnis(beginn, kennwort):
+        """Ergebnis; Felder nur setzen, wenn es sie gibt (Humble: nur die Zeit)."""
+        result = BackUp.Result()
+        dauer = max(0.0, time.monotonic() - beginn)
+        if hasattr(result, 'total_elapsed_time'):
+            result.total_elapsed_time.sec = int(dauer)
+            result.total_elapsed_time.nanosec = int((dauer - int(dauer)) * 1e9)
+        if hasattr(result, 'error_code') and kennwort != KENNWORT_ERFOLG:
+            # UNKNOWN; welcher Grund, steht im Kennwort (error_msg, Stand)
+            result.error_code = 710
+        if hasattr(result, 'error_msg'):
+            result.error_msg = kennwort
+        return result
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = Freikommen()
+    executor = MultiThreadedExecutor(num_threads=2)
+    executor.add_node(node)
+    try:
+        spin_passive_gate(executor)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    except RuntimeError:
+        # Humble kann beim globalen SIGINT waehrend take_message() einen
+        # RuntimeError statt ExternalShutdownException werfen.
+        if rclpy.ok():
+            raise
+    finally:
+        executor.shutdown()
+        # Nur wenn er gerade Fahrbefehle sendete: zum Schluss eine Null.
+        if rclpy.ok() and node.ablauf.zustand in ('faehrt_zurueck', 'haelt_an'):
+            try:
+                node._senden(0.0)
+            except RCLError:
+                pass
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

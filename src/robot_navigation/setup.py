@@ -38,6 +38,8 @@ setup(
             'robot_navigation.monitor_kontur:main',
             'localization_look_around = '
             'robot_navigation.localization_look_around:main',
+            'freikommen = '
+            'robot_navigation.freikommen:main',
         ],
     },
 )
