@@ -489,7 +489,11 @@ class RelocalizationPolicy:
                 self._released_from_order = True
                 self._released_at = i.now
                 self._path_at_release = i.odom_path_m
-                self._recovered = self._phase == 'searching'
+                # "wiedergefunden" nur nach einem Verlust: Der erste Start
+                # (auch nach gescheitertem erstem Auftrag) findet zum ersten
+                # Mal (Gegenpruefung, Erststart).
+                self._recovered = (
+                    self._phase == 'searching' and self._cause != 'start')
             # Budget des Umsehens gilt je Verlust: zurueck erst mit Freigabe.
             self._order_active = False
             self._order_accepted = False

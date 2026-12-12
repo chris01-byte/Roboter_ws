@@ -1770,6 +1770,11 @@ def test_erster_start_erschoepft_sucht_neu_statt_sackgasse():
                    for zeile in lauf.logzeilen())
         status = lauf.bis(lambda s: s['ready'], probe='confirmed')
         assert status['relocalization']['initial_start'] is False
+        # Zum ersten Mal gefunden, nicht "wieder" (Gegenpruefung, Erststart):
+        # weder Grund noch Logzeile "wiedergefunden".
+        assert status['relocalization']['reason'] is None
+        assert not any(zeile.startswith(module.RELOCALIZATION_RECOVERED_LOG)
+                       for zeile in lauf.logzeilen())
         # Nichts verloren: keine Leerung wegen Verlust, nur beim bestaetigten
         # Treffer des zweiten Auftrags.
         leerung = status['relocalization']['local_costmap_clear']

@@ -605,6 +605,26 @@ def test_erster_start_zaehlt_wie_ein_auftrag_schieben_sucht_neu():
     assert out.phase == 'lost'
     ablauf.bis_auftrag()
     out = ablauf.finden()
+    # Gegenpruefung (Erststart): zum ersten Mal gefunden, nicht "wieder".
+    assert (out.reason, out.cause) == ('', '')
+
+
+def test_erster_start_nach_gescheitertem_auftrag_ist_nicht_wiedergefunden():
+    """Gegenpruefung (Erststart): Der erste Suchauftrag des Starts scheitert,
+    der zweite findet. Das ist kein Wiederfinden (kein Verlust davor); erst
+    nach einem Verlust heisst eine Freigabe "Standort wiedergefunden"."""
+    ablauf = Ablauf()
+    ablauf.takt(order='running')
+    out = ablauf.takt(order='exhausted')
+    assert (out.phase, out.cause) == ('pausing', 'start')
+    out = ablauf.bis_auftrag()
+    assert out.cause == 'start'
+    out = ablauf.finden()
+    assert (out.phase, out.reason) == ('localized', '')
+    ablauf.takt(dt=3.0, ready=True, loss='none')
+    ablauf.verlieren('refuted')
+    ablauf.bis_auftrag()
+    out = ablauf.finden()
     assert out.reason == 'Standort wiedergefunden'
 
 
