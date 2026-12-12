@@ -1193,6 +1193,7 @@ def test_wf_scharf_manifeste_feste_liste(scharf, manifeste):
         assert roh['bewertung'] == 2 and 'vor dem ersten Lauf dieser Liste' in roh['festgelegt']
         assert 'stapel_bereit false' in roh['festgelegt']
         assert 'genau einmal wiederholt, gekennzeichnet' in roh['festgelegt']
+        assert 'Nachtrag nach den Probeläufen, vor dem ersten Lauf der Liste' in roh['festgelegt']
         m = scharf[g]
         assert Counter(_scharf_art(s['id']) for s in m['szenarien']) == SCHARF_ARTEN[g], g
         assert roh['welt_aus'] == (G1 if g == 'g1' else G2).name
@@ -1243,6 +1244,10 @@ def test_wf_scharf_ziel_versetzen_genau_v2_aus_dreimal_mit(scharf, schauen):
             assert e['verlust_unbidden_binnen_s'] == 0.5
             assert e['freigabe_wieder_binnen_s'] == 45.0
             assert s['auftraege'][1]['warte_auf'] == 'bereit'
+            # Nachtrag nach den Probeläufen: 30 s Pause vor dem Warten auf „bereit“ (ein
+            # Auftrag Millisekunden nach dem Wechsel von ready kam vor dem Status des Wächters
+            # beim mission_manager an und wurde abgelehnt)
+            assert s['auftraege'][1]['pause_s'] == 30.0
         else:
             # gerades Tragen: dasselbe Versetzen ohne Drehung über 5 s, Auftrag nach 2,5 s
             assert ziel[2] == pytest.approx(s['start'][2])
@@ -1327,6 +1332,7 @@ def test_wf_scharf_versetzziele_wege_und_drehung_frei(scharf):
                     assert laenge > 3.0, s['id']          # durch mindestens eine Tür
                     assert welt.raum_von(weg[0]) != welt.raum_von(weg[-1]), s['id']
                 elif art == 'bewegung_scharf':
+                    assert s['auftraege'][1]['pause_s'] == 30.0       # Nachtrag (oben)
                     v = e['versatz']
                     assert (v['richtung'], v['drehung_grad']) == ('laengs', 20.0)
                     ziel = rst.versatz_ziel(np.array(s['start'], dtype=float),

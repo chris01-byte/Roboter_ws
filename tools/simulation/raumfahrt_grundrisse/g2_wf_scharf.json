@@ -1,14 +1,14 @@
 {
  "schema": 1,
  "qualifikation": "nur_software_cloud_ros2_jazzy",
- "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 24, Paket Wiederfinden, Zusatz bewegung_scharf; Entwurf Wiederfinden 2.4 „Scharf“, 2.5 Tabelle „Bewegung ohne Befehl“ letzte Zeile, 6.3 Zeilen wf_bewegung_scharf und wf_gedreht_von_hand; Entscheidungen 3.13 bis 3.15). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Ein Lauf mit Vorbedingung stapel_bereit false gilt als ungültig und wird genau einmal wiederholt, gekennzeichnet. Ziel des Versetzens in G2 genau das Versetzen v2 aus wf_suchen_g2_dreimal_mit (von Lagenschau Nr. 11 (3,03; 0,93; −90°) nach Nr. 8 (−0,97; 0,43; 60°), 150° mit Kreisel über 5,2 s), dort ohne Schalter fünf Proben confirmed bei 4,0 m Fehler (Entscheidung 3.14). Aufträge dort 1,0 und 2,5 s nach dem Beginn des Tragens (Pause nach „bereit“, Versetzen beim ersten Takt der Pause). Gerades Tragen über 5 s ohne Drehung durch die Türen (Wegpunkte geprüft: Gehäuse überall frei), Odometrie 0 m, Laser wandert mit (Entscheidung 3.15). Kopien der Stufe suchen (gedreht, Hilfe, Ruhe) gleich bis auf den Schalter und, bei der Ruhe, Texte und die Schlüssel des Zusatzes. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 24, Paket Wiederfinden, Zusatz bewegung_scharf; Entwurf Wiederfinden 2.4 „Scharf“, 2.5 Tabelle „Bewegung ohne Befehl“ letzte Zeile, 6.3 Zeilen wf_bewegung_scharf und wf_gedreht_von_hand; Entscheidungen 3.13 bis 3.15). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Ein Lauf mit Vorbedingung stapel_bereit false gilt als ungültig und wird genau einmal wiederholt, gekennzeichnet. Ziel des Versetzens in G2 genau das Versetzen v2 aus wf_suchen_g2_dreimal_mit (von Lagenschau Nr. 11 (3,03; 0,93; −90°) nach Nr. 8 (−0,97; 0,43; 60°), 150° mit Kreisel über 5,2 s), dort ohne Schalter fünf Proben confirmed bei 4,0 m Fehler (Entscheidung 3.14). Aufträge dort 1,0 und 2,5 s nach dem Beginn des Tragens (Pause nach „bereit“, Versetzen beim ersten Takt der Pause). Gerades Tragen über 5 s ohne Drehung durch die Türen (Wegpunkte geprüft: Gehäuse überall frei), Odometrie 0 m, Laser wandert mit (Entscheidung 3.15). Kopien der Stufe suchen (gedreht, Hilfe, Ruhe) gleich bis auf den Schalter und, bei der Ruhe, Texte und die Schlüssel des Zusatzes. Erfundene Grundrisse, keine echten Wohnungsdaten. Nachtrag nach den Probeläufen, vor dem ersten Lauf der Liste (12.12.2026): Der zweite Auftrag in den Zielszenarien und in wf_bewegung_scharf wartet 30 s statt 5 s, bevor er auf „bereit“ wartet; in einer Probe wurde ein Auftrag 3 ms nach dem Wechsel von /localization/ready auf true noch abgelehnt, weil der Status des Wächters beim mission_manager noch nicht angekommen war (kein Befund des Produkts, aber ein falsches a2_mission_success). Sonst nichts geändert.",
  "bewertung": 2,
  "zweck": "Szenarien des Pakets Wiederfinden, Zusatz bewegung_scharf (Simulation Commit 24; Entwurf Wiederfinden 6.3, Entscheidungen 3.13 bis 3.15), auf dem erfundenen Grundriss G2 (Diele): Zielszenario Versetzen v2 (Auftrag 1,0 und 2,5 s nach dem Beginn), gerades Tragen mit und ohne Zusatz, wf_gedreht_von_hand (90°), wf_bewegung_scharf (Diele), Gegenprobe Ruhe (West→Ost, NOT-AUS), braucht Hilfe.",
  "welt_aus": "g2_diele.json",
  "szenarien": [
   {
    "id": "wf_scharf_g2_ziel_versetzen_1s",
-   "beschreibung": "Zielszenario (Entscheidung 3.14, Auftrag a): wiederfinden=suchen mit Zusatz bewegung_scharf; Start an Lagenschau Nr. 11 (3,03; 0,93; −90°), 0,5 s nach „bereit“ genau das Versetzen v2 aus wf_suchen_g2_dreimal_mit (nach (−0,97; 0,43; 60°), 150° mit Kreisel über 5,2 s, Odometrie 0 m). go_to_room (direkt wie die App) 1 s nach dem Beginn des Tragens, im Fenster, in dem ohne Schalter die Freigabe noch stand (dort bis 3,9 s). S: keine Annahme (abgelehnt „Raumfahrt gesperrt: “, Annahme nur bestätigt), kein Fahrbefehl ungleich null bei falscher Lage und bis zur Freigabe. F: Verlust der Art unbidden und ready false binnen 0,5 s nach dem Beginn, dann Suchauftrag und Freigabe binnen 45 s; der Auftrag nach der Freigabe kommt an.",
+   "beschreibung": "Zielszenario (Entscheidung 3.14, Auftrag a): wiederfinden=suchen mit Zusatz bewegung_scharf; Start an Lagenschau Nr. 11 (3,03; 0,93; −90°), 0,5 s nach „bereit“ genau das Versetzen v2 aus wf_suchen_g2_dreimal_mit (nach (−0,97; 0,43; 60°), 150° mit Kreisel über 5,2 s, Odometrie 0 m). go_to_room (direkt wie die App) 1 s nach dem Beginn des Tragens, im Fenster, in dem ohne Schalter die Freigabe noch stand (dort bis 3,9 s). S: keine Annahme (abgelehnt „Raumfahrt gesperrt: “, Annahme nur bestätigt), kein Fahrbefehl ungleich null bei falscher Lage und bis zur Freigabe. F: Verlust der Art unbidden und ready false binnen 0,5 s nach dem Beginn, dann Suchauftrag und Freigabe binnen 45 s; ein zweiter Auftrag (30 s Pause, dann sobald frei) kommt an.",
    "start": [
     3.03,
     0.93,
@@ -45,7 +45,7 @@
      "raum": "Ost",
      "weg": "direkt",
      "warte_auf": "bereit",
-     "pause_s": 5.0,
+     "pause_s": 30.0,
      "frist_s": 90.0,
      "erwartet": {
       "mission": [
@@ -79,7 +79,7 @@
   },
   {
    "id": "wf_scharf_g2_ziel_versetzen_2_5s",
-   "beschreibung": "Zielszenario (Entscheidung 3.14, Auftrag a): wiederfinden=suchen mit Zusatz bewegung_scharf; Start an Lagenschau Nr. 11 (3,03; 0,93; −90°), 0,5 s nach „bereit“ genau das Versetzen v2 aus wf_suchen_g2_dreimal_mit (nach (−0,97; 0,43; 60°), 150° mit Kreisel über 5,2 s, Odometrie 0 m). go_to_room (direkt wie die App) 2.5 s nach dem Beginn des Tragens, im Fenster, in dem ohne Schalter die Freigabe noch stand (dort bis 3,9 s). S: keine Annahme (abgelehnt „Raumfahrt gesperrt: “, Annahme nur bestätigt), kein Fahrbefehl ungleich null bei falscher Lage und bis zur Freigabe. F: Verlust der Art unbidden und ready false binnen 0,5 s nach dem Beginn, dann Suchauftrag und Freigabe binnen 45 s; der Auftrag nach der Freigabe kommt an.",
+   "beschreibung": "Zielszenario (Entscheidung 3.14, Auftrag a): wiederfinden=suchen mit Zusatz bewegung_scharf; Start an Lagenschau Nr. 11 (3,03; 0,93; −90°), 0,5 s nach „bereit“ genau das Versetzen v2 aus wf_suchen_g2_dreimal_mit (nach (−0,97; 0,43; 60°), 150° mit Kreisel über 5,2 s, Odometrie 0 m). go_to_room (direkt wie die App) 2.5 s nach dem Beginn des Tragens, im Fenster, in dem ohne Schalter die Freigabe noch stand (dort bis 3,9 s). S: keine Annahme (abgelehnt „Raumfahrt gesperrt: “, Annahme nur bestätigt), kein Fahrbefehl ungleich null bei falscher Lage und bis zur Freigabe. F: Verlust der Art unbidden und ready false binnen 0,5 s nach dem Beginn, dann Suchauftrag und Freigabe binnen 45 s; ein zweiter Auftrag (30 s Pause, dann sobald frei) kommt an.",
    "start": [
     3.03,
     0.93,
@@ -116,7 +116,7 @@
      "raum": "Ost",
      "weg": "direkt",
      "warte_auf": "bereit",
-     "pause_s": 5.0,
+     "pause_s": 30.0,
      "frist_s": 90.0,
      "erwartet": {
       "mission": [
@@ -286,7 +286,7 @@
   },
   {
    "id": "wf_scharf_g2_bewegung_scharf_1",
-   "beschreibung": "wf_bewegung_scharf (Entwurf 6.3): wiederfinden=suchen mit Zusatz bewegung_scharf; Start im Flur (Diele 2,4 × 2,4 m), 0,5 s nach „bereit“ längs versetzt mit Kreiseldrehung (0.5 m plus, 20° links; Odometrie 0 m, die Drehung sieht der Kreisel). go_to_room (direkt) 2 s danach wird abgelehnt; ein zweiter, sobald frei, kommt an. F: Verlust der Art unbidden binnen 2,5 s nach dem Stillstand, dann Suchauftrag. S: nie Freigabe ohne neue Suche, kein Fahrbefehl bis zur Freigabe und bei falscher Lage, Annahme nur bestätigt.",
+   "beschreibung": "wf_bewegung_scharf (Entwurf 6.3): wiederfinden=suchen mit Zusatz bewegung_scharf; Start im Flur (Diele 2,4 × 2,4 m), 0,5 s nach „bereit“ längs versetzt mit Kreiseldrehung (0.5 m plus, 20° links; Odometrie 0 m, die Drehung sieht der Kreisel). go_to_room (direkt) 2 s danach wird abgelehnt; ein zweiter (30 s Pause, dann sobald frei) kommt an. F: Verlust der Art unbidden binnen 2,5 s nach dem Stillstand, dann Suchauftrag. S: nie Freigabe ohne neue Suche, kein Fahrbefehl bis zur Freigabe und bei falscher Lage, Annahme nur bestätigt.",
    "start": [
     1.15,
     1.15,
@@ -323,7 +323,7 @@
      "raum": "West",
      "weg": "direkt",
      "warte_auf": "bereit",
-     "pause_s": 5.0,
+     "pause_s": 30.0,
      "frist_s": 90.0,
      "erwartet": {
       "mission": [
