@@ -1395,6 +1395,15 @@ Umsetzung (Agent):
   fertige Karte als Maßstab, an dem sich jede spätere Automatik ohne Fahrt
   messen lässt. Die Türdurchfahrt der KI-Linie für enge Türen in K-6 wäre
   eine Planänderung: MASTERPLAN §11 sieht dort die vorhandene Raumfahrt vor.
+- **Wunsch des Projektinhabers für nach diesem Projekt (12.12.2026):** ein
+  Steuerkreuz in der App, um Amadeus ohne Controller selbst zu bewegen
+  („was für mich viel komfortabler wäre … vielleicht eine Aufgabe nach
+  diesem Projekt hier“). Heute ist das ein Nicht-Ziel (Abschnitt 12, kein
+  Fahrbefehl über WLAN). Es braucht einen eigenen Entwurf, eine eigene
+  Entscheidung und Freigabe. Mindestens nötig: Bewegung nur, solange der
+  Finger auf der Taste liegt; selbsttätiger Halt, wenn die Verbindung
+  abreißt; langsam; durch dieselbe Schutzkette (Fahrtor,
+  Kollisionsmonitor mit Laser), nie daran vorbei.
 
 ## 12. Nicht-Ziele
 
