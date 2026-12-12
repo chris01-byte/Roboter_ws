@@ -86,6 +86,14 @@ def test_szenario_aus_dem_manifest_nur_bei_gleichen_festen_teilen(tmp_path):
     s, quelle, _ = nb.szenario_fuer(ergebnis)
     assert quelle == 'manifest' and s['erwartet'] == heute['erwartet']
     assert nb.szenario_fuer({'szenario': heute, 'stand': {}})[1] == 'gespeichert'
+    # Erwartungen eines Auftrags gehören zur Bewertung: gleiche Aufträge sonst -> Manifest
+    auftraege = [{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'zeit', 'pause_s': 5.0,
+                      'erwartet': {'abgelehnt_beginnt': 'Raumfahrt gesperrt: '}}]
+    assert nb._fest({'auftraege': auftraege}, 'auftraege')[1] == {
+        'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'zeit', 'pause_s': 5.0}
+    assert nb._fest({'auftraege': auftraege}, 'auftraege') == nb._fest(
+        {'auftraege': [{}, dict(auftraege[1], erwartet={'abgelehnt_beginnt': 'x'})]},
+        'auftraege')
 
 
 def test_aufruf_schreibt_nur_in_die_ausgabe(tmp_path, capsys):

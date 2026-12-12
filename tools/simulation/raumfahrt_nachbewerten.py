@@ -15,7 +15,8 @@ gespeicherten Verläufen rechnen lassen, neu gerechnet und das Szenario neu bewe
 Alles andere (Stand, Kette, Antrieb, Kontakte, NOT-AUS, Vorprüfung, Bewegungsfenster, …)
 bleibt, wie der Lauf es schrieb. Das Szenario kommt aus dem heutigen Manifest (Pfad aus
 ``stand.manifest_pfad`` des Laufs oder ``--manifest``), wenn seine festen Teile (Start,
-Raum, Störung, Störungen, Schalter, Aufträge, Ereignisse) gleich denen des Laufs sind;
+Raum, Störung, Störungen, Schalter, Aufträge ohne ihre Erwartungen, Ereignisse) gleich
+denen des Laufs sind;
 sonst das gespeicherte Szenario des Laufs (dann mit seinen damaligen Erwartungen). Der
 Ordner des Laufs wird nicht verändert; das Ergebnis geht nach ``--ausgabe``.
 
@@ -63,10 +64,20 @@ def szenario_fuer(ergebnis: dict, manifest_pfad=None):
         heute = rs.szenario_holen(manifest, gespeichert.get('id'))
     except (ValueError, KeyError, StopIteration) as fehler:
         return gespeichert, 'gespeichert', [f'manifest: {fehler}'[:200]]
-    anders = [k for k in FESTE_TEILE if heute.get(k) != gespeichert.get(k)]
+    anders = [k for k in FESTE_TEILE if _fest(heute, k) != _fest(gespeichert, k)]
     if anders:
         return gespeichert, 'gespeichert', anders
     return heute, 'manifest', []
+
+
+def _fest(szenario: dict, teil: str):
+    """Fester Teil eines Szenarios; bei den Aufträgen ohne ihre Erwartungen (die gehören zur
+    Bewertung, nicht zum Ablauf des Laufs)."""
+    wert = szenario.get(teil)
+    if teil == 'auftraege' and isinstance(wert, list):
+        return [{k: v for k, v in a.items() if k != 'erwartet'} if isinstance(a, dict) else a
+                for a in wert]
+    return wert
 
 
 def _zeilen(werte):
