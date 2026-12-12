@@ -230,6 +230,10 @@ Generation und ID des Suchauftrags gebunden sind und deren AMCL-Pose nicht
   ein neuer Suchauftrag beginnt (Neustart, Kartenwechsel). Logzeile
   `Laufende Lagepruefung: Standort verloren; …` und beim Fallen der Freigabe
   `Lokalisierung GESPERRT: Laser passt nicht mehr zur Karte: Standort verloren`.
+  Ist nur die Brücke überschritten (Neues im Blick, Lage nicht widerlegt),
+  heißt die Logzeile `Laufende Lagepruefung: Standort nicht mehr streng
+  bestaetigt; …`, nie „verloren“ (Entscheidung 3.12 a); die Sperre ist
+  dieselbe.
 - `occluded` (Sicht verdeckt), fehlende oder nur ausgesetzte Proben sperren
   nach der Frist, ohne Verlust; zwei Proben `confirmed` geben wieder frei.
 
@@ -278,7 +282,18 @@ nie Fahrbefehle; er führt nur zwei Aktionen aus:
   `relocalization_orders_without_turn` (2) je Fall, dazwischen
   `relocalization_pause_s` (5 s); dann Phase `needs_help` („braucht Hilfe“).
   Bewegung ohne Befehl (Schieben, Drehen von Hand) verwirft einen laufenden
-  Auftrag, beginnt einen neuen Fall und führt aus `needs_help` heraus.
+  Auftrag, beginnt einen neuen Fall und führt aus `needs_help` heraus. Bei
+  Freigabe (oder in `unchecked`, `occluded`) merkt der Ablauf sie bis zum
+  nächsten Verlust: Die Proben setzen nach dem Schieben oft erst aus, der
+  Verlust kommt Takte später, und dann gilt Amadeus als bewegt (keine Regel
+  „hier kann ich nicht suchen“ an der geglaubten Lage). Aufgehoben wird das
+  nur durch eine Probe `confirmed` bei Freigabe mehr als die Frist der
+  Lageprüfung nach der Bewegung. Der erste Fund beim Start heißt nie
+  „wiedergefunden“, auch nach einem gescheiterten ersten Auftrag.
+  Wechselt die Karte, während ein Suchauftrag auf seinen Start wartet
+  (Zustand `waiting`), beginnt ein neuer Fall wie nach dem Start (Logzeile
+  `Wiederfinden: Kartenwechsel, waehrend ein Suchauftrag auf seinen Start
+  wartet: …`).
 - **Lokale Kostenkarte leeren** (Entscheidung 3.12 b) über den vorhandenen
   Nav2-Dienst `local_costmap_clear_service`
   (`/local_costmap/clear_entirely_local_costmap`, `nav2_msgs/ClearEntireCostmap`):
@@ -293,9 +308,9 @@ Eigene Gründe statt verbrauchter Versuche: An einer Stelle, die die Suche nicht
 zulässt (Lageprüfung meldet `search_possible_here false`, etwa in einer engen
 Tür), heißt es „hier kann ich nicht suchen“ (`needs_help`, Grund
 `cannot_search_here`), ohne Auftrag (Entscheidung 3.11). Verdeckt etwas Neues
-die Sicht und spricht nichts für ein Versetzen, wartet der Wächter in Phase
-`view_blocked`, und eine daran gescheiterte Suche heißt „Sicht verdeckt“, nie
-„verloren“ (3.12 a). Ein erschöpfter Auftrag wird nur am Ergebnis seines
+die Sicht und spricht nichts für ein Versetzen, wartet der Wächter vom Verlust
+an (auch noch ausrollend) in Phase `view_blocked`, nie `lost`, und eine daran
+gescheiterte Suche heißt „Sicht verdeckt“, nie „verloren“ (3.12 a). Ein erschöpfter Auftrag wird nur am Ergebnis seines
 letzten Versuchs eingeordnet (`global_scan_exhaustion`).
 
 Der Ablauf kann die Freigabe nur zusätzlich halten (Phasen `lost`,
