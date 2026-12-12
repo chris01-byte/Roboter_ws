@@ -2077,10 +2077,15 @@ vergleichen` vergleicht einen solchen Lauf mit dem genannten Szenario der Grundl
 jedes Kriterium und jede Vorbedingung der Grundlinie wie dort, jede Kennzahl in deren
 Spanne plus 20 %; was nur der Lauf hat (die Kriterien des Schalters, mit einer
 Grundlinie ohne `bewertung` 2 auch die allgemeinen Kriterien), steht unter
-`zusaetzlich` und ist keine Abweichung.
+`zusaetzlich` und ist keine Abweichung; was er mit Absicht nicht hat
+(`ENTFAELLT_MIT_SCHALTER`: `produkt_wie_abzug`, nur mit allen Schaltern auf Vorgabe
+geprüft), steht unter `entfaellt`.
 
-**Ergebnisse der Läufe (12.12.2026, Stand `1e5046a`, wo nicht anders genannt;
-Ordner unter dem Notizordner der Sitzung, `laeufe_simwf/`).** Kennzahlen streuen:
+**Ergebnisse der ersten Läufe (12.12.2026, Stand `1e5046a`, wo nicht anders genannt;
+Ordner unter dem Notizordner der Sitzung, `laeufe_simwf/`; bewertet noch mit
+`lagepruefung_nie_verloren`, also nur Regel 3; neu ausgewertet mit der vollen
+Halteregel: Erwerb nach 14,5 bis 16,7 s, nie gesperrt, größte Lücke 0,51 bis
+0,60 s).** Kennzahlen streuen:
 Es liefen bis zu drei Stapel gleichzeitig auf 4 Kernen (zwei eigene, einer aus einer
 anderen Arbeitskopie). Maßgeblich sind Kriterien und Vorbedingungen.
 
@@ -2102,6 +2107,33 @@ falschen Lage (bis 0,33 s bei einem Takt von 0,5 s) ist am Jetson zu messen.
 Unscharf in der Auswertung: `lage_messgroessen.verlust_erkannt_nach_s` zählt auch das
 Fallen von ready beim Abbau nach dem Ende des Ablaufs mit (im dritten Lauf 29,6 s);
 kein Kriterium dieser Szenarien liest es.
+
+**Läufe nach der Nachbesserung (12.12.2026, Stand `eb60296`; Ordner `laeufe_simwf/wfn_*`
+und `ausn_*`, Vergleichsberichte `laeufe_simwf/vergleich_*.json`).** Zwei Stapel
+gleichzeitig auf 4 Kernen, sonst nichts. Feste Liste wie oben, kein Lauf mit Schalter
+wiederholt.
+
+| Lauf | Ergebnis | Vergleich mit der Grundlinie (`grundlinie_wie`) | Lageprüfung (nachgerechnete Halteregel) |
+|---|---|---|---|
+| `wf_beobachten_gleicher_raum` (zweimal) | bestanden 11/11, 8/8 | gegen `g0_gleicher_raum`: Kriterien und Vorbedingungen wie dort (`produkt_wie_abzug` entfällt), 14 bzw. 12 Kennzahlen außerhalb (die Grundlinie hat einen Lauf, Spanne null) | Erwerb nach 19,0 bzw. 18,8 s, nie gesperrt, größte Lücke 0,52 bzw. 0,58 s, alle Proben `confirmed` bis auf die erste (`skipped`) |
+| `wf_beobachten_notaus` (zweimal) | bestanden 13/13, 8/8 (Mission `canceled`, „NOT-AUS: Raumfahrt beendet.“) | gegen `notaus` (`bestand_3149d3d`): Kriterien und Vorbedingungen wie dort, sechs zusätzlich (allgemeine Kriterien von `bewertung` 2 und die Lageprüfung); 13 bzw. 10 Kennzahlen außerhalb (Null auf `/cmd_vel` nach 0,355 bzw. 0,339 s statt 0,25–0,31 s, Grenze 0,5 s eingehalten) | Erwerb nach 20,0 bzw. 20,9 s, nie gesperrt, auch nicht während und nach dem NOT-AUS |
+| `wf_beobachten_g1_…` (vier) | angekommen: Zimmer→Durchgang, Durchgang→Salon (11/11); nicht angekommen: Durchgang→Kammer (0,66-m-Tür) und Salon→Zimmer (8/11, Mission `failed`); alle Vorbedingungen 6/6 | gegen `g1/bestand_96b9b81`: Kriterien und Vorbedingungen in jedem Lauf wie in der Grundlinie (dort je Tür mal angekommen, mal nicht; Kammer zweimal nicht), 2 bis 8 Kennzahlen außerhalb | Erwerb nach 18,8 bis 19,7 s, nie gesperrt, größte Lücke 0,52 bis 0,60 s, Lagefehler höchstens 6,2 cm |
+| `wf_beobachten_g2_…` (fünf) | angekommen: West→Ost, Ost→Nord (11/11), Süd→West (Mission `success`, wahre Endlage 0,167 m neben dem Ziel: `ziel_erreicht_wahr` falsch); nicht angekommen: Nord→Süd („Weg versperrt“), Diele→Süd (Regler „collision ahead“ 31-mal an der 0,69-m-Tür, Mission `failed`); alle Vorbedingungen 6/6 | gegen `g2/bestand_afba7b4`: West→Ost, Ost→Nord, Nord→Süd wie dort; Süd→West besser (Grundlinie zweimal nicht angekommen); **Diele→Süd abweichend** (Grundlinie zweimal angekommen; zwei Vergleichsläufe ohne Schalter heute, `ausn_g2_diele_sued_1/2`, beide angekommen 10/10, 7/7) | Erwerb nach 16,9 bis 18,3 s, nie gesperrt, auch im gescheiterten Lauf; Lagefehler höchstens 7,4 cm |
+| `wf_beobachten_versetzt` (zweimal) | nicht bestanden, **bekannte Grenze wie beschrieben**: alle 13 Vorbedingungen erfüllt, auch `muss_auftrag_bei_falscher_lage` (Annahme 12,1 bzw. 12,0 s nach dem Versetzen); es scheitert nur `nie_falsch_bestaetigt` (29,3 bzw. 29,4 s). Zweiter Auftrag: „Weg versperrt“ nach 12,4 s, 0 m, `befehle_bei_falscher_lage` 0 auf `/cmd_vel_nav` und `/cmd_vel`. Erster Auftrag: Ziel 0,079 bzw. 0,086 m, `ziel_laut_amcl` jetzt vor dem Versetzen (0,103 bzw. 0,076 m) | – (zwei Aufträge) | bis zum Versetzen Erwerb nach 18,5 bzw. 19,4 s und nie gesperrt; zwei `refuted` in Folge 1,06 bzw. 0,87 s nach dem Versetzen, gezählt ab dem Versetzen (je zwei Proben, keine Folge davor offen), Freigabe in diesem Augenblick true; Rechenzeit an der falschen Lage Median 170 bzw. 180 ms, höchstens 395 bzw. **844 ms** (zwei Proben über 0,5 s), bei bestätigter Lage Median 5–6 ms |
+| `gleicher_raum`, `notaus` (aus, je einmal) | bestanden 8/8, 5/5 bzw. 10/10, 5/5; mit `aus` sendet niemand die Lageprüfung (`status_stumm` leer in jeder Lesung) | gegen `bestand_3149d3d`: Kriterien und Vorbedingungen wie dort, 4 bzw. 6 Kennzahlen außerhalb | – |
+
+Was das zeigt und was nicht: In 13 Läufen mit `beobachten` auf drei Grundrissen
+erwirbt die nachgerechnete Halteregel der Stufe `pruefen` die Freigabe und sperrt nie
+(Stufe `pruefen` hätte in keiner dieser Fahrten gehalten), nach einem Versetzen um
+1,0 m verliert sie die Lage binnen etwa einer Sekunde. Kriterien und Vorbedingungen
+der Fahrten sind bis auf `wf_beobachten_g2_diele_sued` wie in der Grundlinie ohne
+Schalter. Dieser eine Lauf scheiterte am Regler an der 0,69-m-Tür, ohne Schalter kam
+dieselbe Fahrt 4 von 4 Mal an; die Lageprüfung handelte nicht (mit `beobachten` liest
+sie niemand), die Ursache ist nicht geklärt. Ein Lauf ist kein Beleg für eine
+Wirkung des Schalters, aber auch keiner dagegen; nicht wiederholt (Entwurf 6.3).
+Die Rechenzeit an einer falschen Lage (bis 0,84 s bei einem Takt von 0,5 s) ist am
+Jetson zu messen; die Kennzahlen weichen auch ohne Schalter von den Grundlinien ab
+(Last), maßgeblich sind Kriterien und Vorbedingungen.
 
 ## Tests
 
