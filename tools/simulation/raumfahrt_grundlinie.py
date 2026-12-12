@@ -14,7 +14,11 @@ verglichen wird:
    git HEADs nur, wenn sich src/, tools/kartierung und tools/simulation darin
    nicht unterscheiden. ``vergleichen`` prüft spätere Läufe: jedes Kriterium wie in
    der Grundlinie, jede Kennzahl in deren Spanne plus 20 % der Spanne;
-   sonst wird berichtet (Rückgabe 1), nicht nachgestellt.
+   sonst wird berichtet (Rückgabe 1), nicht nachgestellt. Ein Lauf eines Szenarios
+   mit ``grundlinie_wie`` (seit der Nachbesserung zu Wiederfinden beobachten: dieselbe
+   Fahrt mit einem Schalter) wird mit dem genannten Szenario der Grundlinie
+   verglichen; Kriterien, Vorbedingungen und Kennzahlen, die nur der Lauf hat (die
+   des Schalters), stehen dann unter ``zusaetzlich`` und sind keine Abweichung.
 
 2. Befehlsprofil (deterministisch, ohne Läufe). Die 585 Befehle, die Nav2 in
    ``gleicher_raum`` an die Anlage sandte
@@ -313,12 +317,12 @@ def stand_kurz(stand) -> dict:
 
 
 def lauf_lesen(ordner: Path, rs=None) -> dict:
-    """Ein Lauf -> {'szenario', 'ordner', 'werte': {Pfad: Wert}, 'stand'}."""
+    """Ein Lauf -> {'szenario', 'grundlinie_wie', 'ordner', 'werte': {Pfad: Wert}, 'stand'}."""
     rs = rs or _sim()
     ordner = Path(ordner)
     e = json.loads((ordner / 'ergebnis.json').read_text(encoding='utf-8'))
-    szenario = (e.get('szenario') or {}).get('id') if isinstance(e.get('szenario'), dict) \
-        else e.get('szenario')
+    beschrieben = e.get('szenario') if isinstance(e.get('szenario'), dict) else {}
+    szenario = beschrieben.get('id') if beschrieben else e.get('szenario')
     werte = {'rueckgabe': 2 if e.get('fehler') else (0 if e.get('bestanden') else 1),
              'bestanden': bool(e.get('bestanden')), 'lauf_gescheitert': bool(e.get('fehler')),
              'bekannte_grenze_wie_beschrieben': (e.get('bekannte_grenze') or {}).get(
@@ -326,8 +330,9 @@ def lauf_lesen(ordner: Path, rs=None) -> dict:
     for gruppe in ('kriterien', 'vorbedingungen'):
         werte.update(flach(e.get(gruppe) or {}, gruppe))
     werte.update(flach(rs.kennzahlen(e), 'kennzahlen'))
-    return {'szenario': szenario or ordner.name, 'ordner': str(ordner), 'werte': werte,
-            'stand': stand_kurz(e.get('stand'))}
+    return {'szenario': szenario or ordner.name,
+            'grundlinie_wie': beschrieben.get('grundlinie_wie'), 'ordner': str(ordner),
+            'werte': werte, 'stand': stand_kurz(e.get('stand'))}
 
 
 def _zahl(wert) -> bool:
@@ -430,22 +435,33 @@ def wert_vergleichen(pfad: str, neu, basis: dict, anteil: float = SPIELRAUM_ANTE
 
 
 def grundlinie_vergleichen(grundlinie: dict, laeufe: list) -> dict:
-    """Läufe gegen die Grundlinie -> {'laeufe': [...], 'gesamt': {...}}."""
+    """Läufe gegen die Grundlinie -> {'laeufe': [...], 'gesamt': {...}}.
+
+    Mit ``grundlinie_wie`` im Lauf wird gegen dieses Szenario der Grundlinie verglichen;
+    Pfade, die nur der Lauf hat, stehen dann unter ``zusaetzlich`` (keine Abweichung),
+    fehlende Pfade der Grundlinie bleiben Abweichungen.
+    """
     anteil = float(grundlinie.get('spielraum_anteil', SPIELRAUM_ANTEIL))
     ausgenommen = set(grundlinie.get('nicht_verglichen') or NICHT_VERGLICHEN)
     ergebnisse = []
     for lauf in laeufe:
-        basis = grundlinie['szenarien'].get(lauf['szenario'])
+        wie = lauf.get('grundlinie_wie')
+        bezug = wie or lauf['szenario']
+        basis = grundlinie['szenarien'].get(bezug)
         if basis is None:
-            ergebnisse.append({'szenario': lauf['szenario'], 'ordner': lauf['ordner'],
-                               'wie_grundlinie': False,
-                               'abweichungen': ['Szenario nicht in der Grundlinie']})
+            ergebnisse.append({'szenario': lauf['szenario'], 'grundlinie_wie': wie,
+                               'ordner': lauf['ordner'], 'wie_grundlinie': False,
+                               'abweichungen': [f'Szenario {bezug} nicht in der Grundlinie'
+                                                if wie else 'Szenario nicht in der Grundlinie']})
             continue
-        abweichungen = []
+        abweichungen, zusaetzlich = [], []
         for pfad in sorted(set(basis['werte']) | set(lauf['werte'])):
             if pfad in ausgenommen:
                 continue
             if pfad not in basis['werte']:
+                if wie:
+                    zusaetzlich.append(f'{pfad}: {_text(lauf["werte"][pfad])}')
+                    continue
                 abweichungen.append(f'{pfad}: neu ({_text(lauf["werte"][pfad])}), nicht in '
                                     'der Grundlinie')
                 continue
@@ -453,10 +469,13 @@ def grundlinie_vergleichen(grundlinie: dict, laeufe: list) -> dict:
                                       basis['werte'][pfad], anteil)
             if befund:
                 abweichungen.append(befund)
-        ergebnisse.append({'szenario': lauf['szenario'], 'ordner': lauf['ordner'],
-                           'wie_grundlinie': not abweichungen, 'abweichungen': abweichungen,
-                           'stand': lauf['stand']})
-    gelaufen = {l['szenario'] for l in laeufe}
+        eintrag = {'szenario': lauf['szenario'], 'ordner': lauf['ordner'],
+                   'wie_grundlinie': not abweichungen, 'abweichungen': abweichungen,
+                   'stand': lauf['stand']}
+        if wie:
+            eintrag.update(grundlinie_wie=wie, zusaetzlich=zusaetzlich)
+        ergebnisse.append(eintrag)
+    gelaufen = {l.get('grundlinie_wie') or l['szenario'] for l in laeufe}
     return {'grundlinie_stand': grundlinie.get('stand'), 'laeufe': ergebnisse,
             'gesamt': {'wie_grundlinie': bool(ergebnisse)
                        and all(e['wie_grundlinie'] for e in ergebnisse),
@@ -564,9 +583,12 @@ def main(argv=None) -> int:
                                      encoding='utf-8')
             for e in bericht['laeufe']:
                 urteil = 'wie Grundlinie' if e['wie_grundlinie'] else 'ABWEICHUNG'
-                print(f"{e['szenario']:26s} {urteil} ({e['ordner']})")
+                wie = f" (wie {e['grundlinie_wie']})" if e.get('grundlinie_wie') else ''
+                print(f"{e['szenario']:26s}{wie} {urteil} ({e['ordner']})")
                 for zeile in e['abweichungen']:
                     print(f'    {zeile}')
+                for zeile in e.get('zusaetzlich') or ():
+                    print(f'    zusätzlich: {zeile}')
             if bericht['gesamt']['ohne_lauf']:
                 print('ohne Lauf: ' + ', '.join(bericht['gesamt']['ohne_lauf']))
             return 0 if bericht['gesamt']['wie_grundlinie'] else 1

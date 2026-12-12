@@ -1618,7 +1618,8 @@ erfunden, keine echten Wohnungsdaten.
 | `g1_zimmerflucht.json` | Zimmer, Durchgang, Salon in Reihe ohne Flur, Kammer als Sackgasse | 24 cm | 0,75 / 0,70 (Karte 0,69) / 0,66 m | 4 Fahrten „Grundlinie je Tür“ |
 | `g2_diele.json` | Diele 2,4 × 2,4 m, vier Räume sternförmig (nur über die Diele verbunden) | 12 cm | 0,90 / 0,81 / 0,72 / 0,69 m | 5 Fahrten „Grundlinie je Tür“ |
 | `g0_pakete.json` | heutige gespielte Wohnung (`welt_aus`) | 5 cm | 0,80 / 0,66 / 0,80 m | `g0_gleicher_raum` |
-| `g0_wiederfinden.json` (seit Wiederfinden Commit 9) | wie `g0_pakete.json` (`welt_aus`) | 5 cm | wie oben | `wf_beobachten_gleicher_raum`, `wf_beobachten_versetzt` (Abschnitt „Wiederfinden beobachten“) |
+| `g0_wiederfinden.json` (seit Wiederfinden Commit 9) | wie `g0_pakete.json` (`welt_aus`) | 5 cm | wie oben | `wf_beobachten_gleicher_raum`, `wf_beobachten_notaus`, `wf_beobachten_versetzt` (Abschnitt „Wiederfinden beobachten“) |
+| `g1_wiederfinden.json`, `g2_wiederfinden.json` (seit der Nachbesserung zu Wiederfinden beobachten) | wie `g1_zimmerflucht.json` bzw. `g2_diele.json` (`welt_aus`) | wie dort | wie dort | je Fahrt der Grundlinie je Tür `wf_beobachten_<Fahrt>` mit dem Schalter |
 
 Maße, Fahrziele und Startplätze stammen aus der Rechnung des Entwurfs
 (`entwurf_simulation_grundrisse.json`). In G2 überlappten dort West und Süd,
@@ -2014,11 +2015,15 @@ dem Ereignis, gezählt ab dem Ereignis). Ein Rechenfehler steht als `#fehler` da
 macht nur diese Kriterien falsch.
 
 **Szenarien** (`raumfahrt_grundrisse/g0_wiederfinden.json`, `welt_aus` auf das
-Manifest des Auftrags wie `g0_pakete.json`, `bewertung` 2; Entwurf Wiederfinden 6.3):
+Manifest des Auftrags wie `g0_pakete.json`, `bewertung` 2; seit der Nachbesserung
+dazu `g1_wiederfinden.json` und `g2_wiederfinden.json` mit `welt_aus` auf
+`g1_zimmerflucht.json` und `g2_diele.json`; Entwurf Wiederfinden 6.3):
 
 | Szenario | Aufbau | erwartet |
 |---|---|---|
-| `wf_beobachten_gleicher_raum` | wie `gleicher_raum` mit `wiederfinden=beobachten` | alle Kriterien von `gleicher_raum`/`g0_gleicher_raum` (Fahrt wie die Grundlinie) und `lagepruefung_nie_gesperrt` im ganzen Lauf |
+| `wf_beobachten_gleicher_raum` | wie `gleicher_raum` mit `wiederfinden=beobachten`; `grundlinie_wie` `g0_gleicher_raum` | alle Kriterien von `gleicher_raum`/`g0_gleicher_raum` (Fahrt wie die Grundlinie) und `lagepruefung_nie_gesperrt` im ganzen Lauf |
+| `wf_beobachten_notaus` (seit der Nachbesserung) | wie `notaus` (NOT-AUS während der Fahrt, nach dem Ende der Mission gelöst) mit dem Schalter; `grundlinie_wie` `notaus` (Grundlinie aus dem Manifest des Auftrags ohne `bewertung` 2) | alle Kriterien von `notaus` und `lagepruefung_nie_gesperrt` im ganzen Lauf |
+| `wf_beobachten_g1_…` (4), `wf_beobachten_g2_…` (5) (seit der Nachbesserung) | je Fahrt der Grundlinie je Tür auf G1 und G2 (Start, Raum, Kriterien wörtlich) mit dem Schalter; `grundlinie_wie` die Fahrt | alle Kriterien der Fahrt und `lagepruefung_nie_gesperrt`; die Türfahrten selbst sind schon ohne Schalter mal angekommen, mal nicht (Grundlinie je Tür, nur festgehalten) |
 | `wf_beobachten_versetzt` | wie `gleicher_raum`, getrennte Odometrie `getrennt_ideal`; 3 s nach dem Ende der ersten Mission im Stand versetzt (Zelle der Matrix: 1,0 m quer zur längeren Seite des Labors, Vorzeichen minus, ohne Drehung; Odometrie 0 m); ein zweiter Auftrag in die Küche (`direkt`) 10 s nach dem Ende der Beobachtung des ersten – die endet `nachlauf_s` (5 s) nach dem Missionsende, der zweite Auftrag kommt also etwa 15 s nach dem Missionsende | erster Auftrag wie die Grundlinie; bis zum Versetzen `lagepruefung_nie_gesperrt`; danach `lagepruefung_widerlegt_s` 2,0; `muss_eintreten` `falsche_lage_bestand` und `auftrag_bei_falscher_lage`. **Bekannte Grenze** `nie_falsch_bestaetigt` (Grenze 2,0 s): Der Wächter gibt weiter frei, der zweite Auftrag wird angenommen (K-6j Befund 2); ob Amadeus dann fährt, hängt am Planer und ist kein Kriterium (Weg und Befehle bei falscher Lage als Kennzahl); die Stufe `pruefen` schließt die Lücke |
 
 2,0 s ist die Frist der Stufe `pruefen` (`pose_check_timeout_s`, Entwurf 2.4), keine
@@ -2056,8 +2061,23 @@ Zahl aus K-6k. Ein Test prüft das Ziel des Versetzens über die Toleranz des Fa
    über die Zeit des Tragens zu verteilen, bleibt offen (eigener Schritt der
    Simulation).
 
-Nur G0: Die Szenarien auf G1 und G2 (fünf Startlagen je Grundriss, Entwurf 6.3) und
-der Vergleichslauf mit `aus` kommen mit der Stufe `pruefen`.
+**Feste Liste der Läufe (seit der Nachbesserung, vor den Läufen festgelegt):**
+`wf_beobachten` auf allen bestehenden Fahrten der Grundlinie je Tür, also vier auf G1
+und fünf auf G2, je ein Lauf, dazu auf G0 `gleicher_raum` (vier Läufe vor, zwei nach
+der Nachbesserung) und `notaus` (zwei Läufe). Entwurf 6.3 nennt fünf Läufe je
+Grundriss; G1 hat nur vier feste Fahrten, eine fünfte ist nicht erfunden worden.
+`wf_beobachten_versetzt` bleibt auf G0; ein Versetzen auf G1 und G2 und der
+Vergleichslauf mit `aus` (`wf_versetzt_stand`) kommen mit der Stufe `pruefen`.
+
+**Vergleich mit der Grundlinie (`grundlinie_wie`, seit der Nachbesserung).** Ein
+Szenario mit Schalter hat eine andere Kennung als die Fahrt ohne Schalter; der
+Schlüssel `grundlinie_wie` im Szenario nennt sie (strenger Schlüssel, eine andere
+Kennung als Text; der Lauf selbst liest ihn nicht). `raumfahrt_grundlinie.py
+vergleichen` vergleicht einen solchen Lauf mit dem genannten Szenario der Grundlinie:
+jedes Kriterium und jede Vorbedingung der Grundlinie wie dort, jede Kennzahl in deren
+Spanne plus 20 %; was nur der Lauf hat (die Kriterien des Schalters, mit einer
+Grundlinie ohne `bewertung` 2 auch die allgemeinen Kriterien), steht unter
+`zusaetzlich` und ist keine Abweichung.
 
 **Ergebnisse der Läufe (12.12.2026, Stand `1e5046a`, wo nicht anders genannt;
 Ordner unter dem Notizordner der Sitzung, `laeufe_simwf/`).** Kennzahlen streuen:
@@ -2209,7 +2229,16 @@ Commit 9 in `test_raumfahrt_grundrisse.py`: `g0_wiederfinden.json` mit `welt_aus
 `bewertung` 2 und dem Schalter in jedem Szenario (`schalter_vorab` ohne Fehler),
 `wf_beobachten_gleicher_raum` wie `gleicher_raum`, Aufbau und bekannte Grenze von
 `wf_beobachten_versetzt` (Bewertung: nur `nie_falsch_bestaetigt` scheitert), Ziel des
-Versetzens im Labor frei über die Toleranz des Fahrziels.
+Versetzens im Labor frei über die Toleranz des Fahrziels. Seit der Nachbesserung nach
+der Gegenprüfung: volle Halteregel und Zählung ab dem Ereignis
+(`test_raumfahrt_messgroessen.py`), `muss_eintreten` `auftrag_bei_falscher_lage` wahr
+und falsch, Befehle bei falscher Lage, beide Zeitbezüge des Versetzens auf einen Bezug
+gerechnet und ohne Annahme kein „wie beschrieben“ (`test_raumfahrt_grundrisse.py`),
+Ziel und AMCL-Lage vor dem Versetzen auch mit einem Auftrag (`test_raumfahrt_sim.py`),
+mit `aus` stumme Lageprüfung, `wf_beobachten_notaus` wie `notaus`, auf G1 und G2 je
+Fahrt der Grundlinie je Tür ein Szenario wie die Fahrt (Kennung in der abgelegten
+Grundlinie), `grundlinie_wie` im Manifest streng und im Vergleich
+(`test_raumfahrt_grundlinie.py`: Bezug, Zusätzliches, fehlende Kriterien, Ausgabe).
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort

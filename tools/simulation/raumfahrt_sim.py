@@ -319,7 +319,11 @@ SZENARIO_SCHLUESSEL = frozenset({
     'schalter',
     # seit S6: was eintreten muss, damit der Lauf etwas prüft (je Eintrag eine
     # Vorbedingung muss_<Eintrag>, raumfahrt_messgroessen.MUSS_EINTRETEN)
-    'muss_eintreten'})
+    'muss_eintreten',
+    # seit der Nachbesserung zu Wiederfinden beobachten: Szenario einer Grundlinie, mit dem
+    # raumfahrt_grundlinie.py vergleichen diesen Lauf vergleicht (gleiche Fahrt mit
+    # Schalter); nur Beschreibung für das Werkzeug, der Lauf liest es nicht
+    'grundlinie_wie'})
 # Genau die Schlüssel, die bewerte (und der Lauf) aus „erwartet“ lesen; ein Test
 # sammelt die Zugriffe mit ast und vergleicht (test_erwartet_schluessel_wie_bewerte)
 ERWARTET_SCHLUESSEL = frozenset({
@@ -517,6 +521,10 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
         # den Nachweis prüft der Lauf vor dem Start (Rückgabe 3, nur dieses Szenario)
         if 'schalter' in s:
             schalter_pruefen(s['schalter'], f'{wo}.schalter')
+        if 'grundlinie_wie' in s and not (isinstance(s['grundlinie_wie'], str)
+                                          and s['grundlinie_wie'].strip()
+                                          and s['grundlinie_wie'] != s['id']):
+            raise ValueError(f'{wo}.grundlinie_wie: Kennung eines anderen Szenarios als Text')
         # Seit Wiederfinden beobachten: Erwartungen an die Lageprüfung nur mit dem Schalter
         erwartet_lagepruefung_pruefen(s.get('erwartet') or {}, schalter_fuer(s),
                                       s.get('ereignisse') or (), f'{wo}.erwartet')

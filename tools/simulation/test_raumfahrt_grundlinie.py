@@ -29,9 +29,10 @@ def _stand(head='a' * 40, **anders):
 
 
 def _lauf(ordner: Path, szenario='gleicher_raum', strecke=1.8, dauer=30.0, kontakt=False,
-          bestanden=True, kriterien=None, stand=None, fehler=None):
+          bestanden=True, kriterien=None, stand=None, fehler=None, wie=None):
     ordner.mkdir(parents=True)
-    e = {'szenario': {'id': szenario}, 'bestanden': bestanden,
+    e = {'szenario': {'id': szenario, **({'grundlinie_wie': wie} if wie else {})},
+         'bestanden': bestanden,
          'kriterien': kriterien if kriterien is not None else {'mission_success': bestanden,
                                                                  'kein_kontakt': not kontakt},
          'vorbedingungen': {'stapel_bereit': True},
@@ -309,3 +310,44 @@ def test_main_abzug_ablegen(tmp_path, capsys):
     assert str(ziel) in capsys.readouterr().out
     assert rg.main(['abzug-ablegen', '--lauf', str(lauf), '--ziel', str(ziel)]) == 3
     assert 'nie überschrieben' in capsys.readouterr().out
+
+
+def test_vergleich_mit_grundlinie_wie(tmp_path, capsys, monkeypatch):
+    """Befund der Gegenprüfung: Ein Lauf eines Szenarios mit Schalter (andere Kennung)
+    ließ sich nicht mit der Grundlinie der gleichen Fahrt ohne Schalter vergleichen.
+    Mit grundlinie_wie wird gegen das genannte Szenario verglichen; nur der Lauf hat
+    die Kriterien des Schalters (zusätzlich, keine Abweichung), fehlende Kriterien der
+    Grundlinie und Kennzahlen außerhalb der Spanne bleiben Abweichungen."""
+    g = _grundlinie(tmp_path)
+    mit = {'mission_success': True, 'kein_kontakt': True, 'lagepruefung_nie_gesperrt': True}
+    gut = _lauf(tmp_path / 'wf' / 'gut', szenario='wf_beobachten_gleicher_raum', strecke=1.82,
+                kriterien=mit, wie='gleicher_raum')
+    weit = _lauf(tmp_path / 'wf' / 'weit', szenario='wf_beobachten_gleicher_raum',
+                 strecke=2.5, kriterien=mit, wie='gleicher_raum')
+    fehlt = _lauf(tmp_path / 'wf' / 'fehlt', szenario='wf_beobachten_gleicher_raum',
+                  kriterien={'mission_success': True, 'lagepruefung_nie_gesperrt': True},
+                  wie='gleicher_raum')
+    ohne_bezug = _lauf(tmp_path / 'wf' / 'ohne', szenario='wf_x', wie='wohnzimmer')
+    ohne_wie = _lauf(tmp_path / 'wf' / 'ohne_wie', szenario='wf_beobachten_gleicher_raum')
+    laeufe = [rg.lauf_lesen(o, rs) for o in (gut, weit, fehlt, ohne_bezug, ohne_wie)]
+    assert laeufe[0]['grundlinie_wie'] == 'gleicher_raum' and laeufe[4]['grundlinie_wie'] is None
+    bericht = rg.grundlinie_vergleichen(g, laeufe)
+    e = {Path(x['ordner']).name: x for x in bericht['laeufe']}
+    assert e['gut']['wie_grundlinie'] and e['gut']['grundlinie_wie'] == 'gleicher_raum'
+    assert e['gut']['zusaetzlich'] == ['kriterien.lagepruefung_nie_gesperrt: true']
+    assert any('kennzahlen.strecke_m: 2.5 außerhalb' in z for z in e['weit']['abweichungen'])
+    assert any(z.startswith(f'kriterien.kein_kontakt: {rg.FEHLT}')
+               for z in e['fehlt']['abweichungen'])
+    assert e['ohne']['abweichungen'] == ['Szenario wohnzimmer nicht in der Grundlinie']
+    assert e['ohne_wie']['abweichungen'] == ['Szenario nicht in der Grundlinie']
+    assert 'zusaetzlich' not in e['ohne_wie']
+    # Der Bezug zählt als gelaufen (ohne_lauf nennt nur durch_tuer)
+    assert bericht['gesamt']['ohne_lauf'] == ['durch_tuer']
+    # Ausgabe nennt den Bezug und das Zusätzliche
+    monkeypatch.setitem(sys.modules, 'raumfahrt_sim', rs)
+    datei = tmp_path / 'bestand.json'
+    datei.write_text(json.dumps(g), encoding='utf-8')
+    assert rg.main(['vergleichen', '--grundlinie', str(datei), '--laeufe', str(gut)]) == 0
+    aus = capsys.readouterr().out
+    assert '(wie gleicher_raum) wie Grundlinie' in aus
+    assert 'zusätzlich: kriterien.lagepruefung_nie_gesperrt: true' in aus

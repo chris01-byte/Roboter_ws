@@ -501,6 +501,7 @@ def test_g0_wiederfinden_welt_aus_bewertung_2_und_schalter(wf, haupt):
         assert wf[teil] == haupt[teil], teil
     assert wf['qualifikation'] == haupt['qualifikation']
     assert [s['id'] for s in wf['szenarien']] == ['wf_beobachten_gleicher_raum',
+                                                  'wf_beobachten_notaus',
                                                   'wf_beobachten_versetzt']
     for s in wf['szenarien']:
         assert s['schalter'] == {'wiederfinden': 'beobachten'}, s['id']
@@ -510,13 +511,64 @@ def test_g0_wiederfinden_welt_aus_bewertung_2_und_schalter(wf, haupt):
 
 
 def test_wf_beobachten_gleicher_raum_wie_die_grundlinie(wf, haupt):
-    """Fahrt wie gleicher_raum (Start, Raum, alle Kriterien), dazu nur die Lageprüfung."""
+    """Fahrt wie gleicher_raum (Start, Raum, alle Kriterien), dazu nur die Lageprüfung;
+    verglichen wird mit der Grundlinie von g0_gleicher_raum (grundlinie_wie)."""
     s = rs.szenario_holen(wf, 'wf_beobachten_gleicher_raum')
     g = rs.szenario_holen(haupt, 'gleicher_raum')
     assert (s['start'], s['raum'], s['stoerung']) == (g['start'], g['raum'], g['stoerung'])
     assert {k: v for k, v in s['erwartet'].items() if k != 'lagepruefung_nie_gesperrt'} == \
         g['erwartet']
     assert not {'stoerungen', 'ereignisse', 'auftraege', 'bekannte_grenze'} & set(s)
+    assert s['grundlinie_wie'] == 'g0_gleicher_raum'
+    assert 'g0_gleicher_raum' in _grundlinie_szenarien('g0')
+
+
+def _grundlinie_szenarien(ordner=None):
+    """Szenarien der abgelegten Grundlinien eines Grundrisses (Ordner) oder des Auftrags."""
+    basis = HIER / 'raumfahrt_grundlinie'
+    dateien = sorted((basis / ordner).glob('bestand_*.json')) if ordner else sorted(
+        basis.glob('bestand_*.json'))
+    assert dateien, ordner
+    return {sid for d in dateien
+            for sid in json.loads(d.read_text(encoding='utf-8'))['szenarien']}
+
+
+def test_wf_beobachten_notaus_wie_notaus(wf, haupt):
+    """Bestehende Fahrt mit NOT-AUS (Entwurf 6.3: wf_beobachten auf den bestehenden Fahrten)
+    mit dem Schalter: Start, Raum, Störung und Kriterien wie notaus, dazu die Lageprüfung."""
+    s = rs.szenario_holen(wf, 'wf_beobachten_notaus')
+    g = rs.szenario_holen(haupt, 'notaus')
+    assert (s['start'], s['raum'], s['stoerung']) == (g['start'], g['raum'], g['stoerung'])
+    assert {k: v for k, v in s['erwartet'].items() if k != 'lagepruefung_nie_gesperrt'} == \
+        g['erwartet']
+    assert s['grundlinie_wie'] == 'notaus' and 'notaus' in _grundlinie_szenarien()
+    assert not {'stoerungen', 'ereignisse', 'auftraege', 'bekannte_grenze'} & set(s)
+
+
+@pytest.mark.parametrize('kuerzel, quelle', [('g1', G1), ('g2', G2)])
+def test_wf_beobachten_auf_g1_und_g2_wie_die_grundlinie_je_tuer(kuerzel, quelle, manifeste):
+    """Befund der Gegenprüfung: wf_beobachten lief nur auf G0. Seitdem auf G1 und G2 je
+    Fahrt der Grundlinie je Tür genau ein Szenario mit dem Schalter (feste Liste, vor dem
+    Lauf): Welt aus dem Grundriss, Start, Raum, Störung und Kriterien wörtlich, dazu nur
+    lagepruefung_nie_gesperrt; grundlinie_wie nennt die Fahrt der abgelegten Grundlinie."""
+    pfad = ORDNER / f'{kuerzel}_wiederfinden.json'
+    roh = json.loads(pfad.read_text(encoding='utf-8'))
+    assert roh['welt_aus'] == quelle.name and roh['bewertung'] == 2
+    m = rs.lade_manifest(pfad)
+    q = manifeste[quelle]
+    for teil in rs.WELT_AUS_TEILE:
+        assert m[teil] == q[teil], teil
+    assert m['qualifikation'] == q['qualifikation']
+    assert [s['grundlinie_wie'] for s in m['szenarien']] == [s['id'] for s in q['szenarien']]
+    grundlinie = _grundlinie_szenarien(kuerzel)
+    for s, g in zip(m['szenarien'], q['szenarien']):
+        assert s['id'] == f'wf_beobachten_{g["id"]}' and g['id'] in grundlinie
+        assert (s['start'], s['raum'], s['stoerung']) == (g['start'], g['raum'], g['stoerung'])
+        assert s['erwartet'] == dict(g['erwartet'], lagepruefung_nie_gesperrt=True)
+        assert s['schalter'] == {'wiederfinden': 'beobachten'}
+        voll = rs.schalter_fuer(s)
+        assert rs.schalter_vorab(voll) == [] and rs.lagepruefung_aufzeichnen(voll)
+        assert not {'stoerungen', 'ereignisse', 'auftraege', 'bekannte_grenze', 'zusatz'} & set(s)
 
 
 def test_wf_beobachten_versetzt_aufbau_und_bekannte_grenze(wf, haupt):

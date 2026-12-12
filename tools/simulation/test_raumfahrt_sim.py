@@ -1764,7 +1764,9 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     # muss_eintreten im Szenario und die Schlüssel der Messgrößen in erwartet
     # (raumfahrt_messgroessen.ERWARTET_S6), ebenso vom Manifest des Auftrags nicht genutzt
     import raumfahrt_messgroessen as mg
-    neu_szenario = {'stoerungen', 'auftraege', 'ereignisse', 'schalter', 'muss_eintreten'}
+    neu_szenario = {'stoerungen', 'auftraege', 'ereignisse', 'schalter', 'muss_eintreten',
+                    # seit der Nachbesserung zu Wiederfinden beobachten
+                    'grundlinie_wie'}
     neu_manifest, neu_art = {'stoerungen', 'welt_aus', 'bewertung'}, {'odom_pause'}
     neu_erwartet = set(mg.ERWARTET_S6)
     # Seit Wiederfinden beobachten die Schlüssel der Lageprüfung (nur mit dem Schalter)
@@ -2643,3 +2645,14 @@ def test_lauf_nimmt_ziel_und_amcl_vor_dem_versetzen():
     ende_1 = [k for k in ast.walk(lauf) if isinstance(k, ast.Assign)
               and ast.unparse(k.targets[0]) == "messung['ende_1']"]
     assert len(ende_1) == 1 and 'beob.amcl_pose()' not in ast.unparse(ende_1[0].value)
+
+
+def test_manifest_grundlinie_wie_nur_als_andere_kennung(tmp_path):
+    def mit(wert):
+        return _manifest_mit(tmp_path, lambda m: _szenario(m, 'gleicher_raum').__setitem__(
+            'grundlinie_wie', wert))
+    assert _szenario(rs.lade_manifest(mit('g0_gleicher_raum')),
+                     'gleicher_raum')['grundlinie_wie'] == 'g0_gleicher_raum'
+    for falsch in ('', '  ', 3, None, 'gleicher_raum'):
+        with pytest.raises(ValueError, match='grundlinie_wie'):
+            rs.lade_manifest(mit(falsch))
