@@ -2851,11 +2851,20 @@ def test_tragen_messen_was_beim_tragen_beginnt():
     assert g['proben_confirmed_bei_falscher_lage'] == 2
     assert g['proben_confirmed_bei_falscher_lage_s'] == [11.0, 12.0]
     assert g['proben_confirmed_bei_falscher_lage_beim_tragen'] == 2
+    # seit den Probeläufen: ab der ersten Annahme eines Suchauftrags (13 s) bestätigt die Probe
+    # die neue Lage der Suche; die Probe bei 12 s liegt davor
+    assert g['erste_suchannahme_s'] == 13.0
+    assert g['proben_confirmed_bei_falscher_lage_nach_suchannahme'] == 0
+    spaet = mg.tragen_messen(plan, log, ablauf, proben + [_probe(14.0, 'confirmed')], lage,
+                             missionen, 70.0)[0]
+    assert spaet['proben_confirmed_bei_falscher_lage'] == 3
+    assert spaet['proben_confirmed_bei_falscher_lage_nach_suchannahme'] == 1
     # Drehung von Hand (ohne Art im Sprung): Fenster bis zum nächsten Versetzen
     assert (d['id'], d['art'], d['tragen_bis_s']) == ('d', 'drehung', 41.0)
     assert d['suchauftraege_beim_tragen'] == 1 and d['suchannahmen_beim_tragen'] == 0
     assert d['auftraege_angenommen_beim_tragen'] == 0
     assert d['proben_confirmed_bei_falscher_lage'] == 0
+    assert d['erste_suchannahme_s'] is None      # gleich bleibendes accepted: keine neue Annahme
     # ohne Tragen nichts; ohne Missionen null Annahmen
     assert mg.tragen_messen(_plan_tragen(('o', 5.0, None, None)), log, ablauf, proben, lage,
                             missionen, 70.0) == []

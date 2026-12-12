@@ -1245,8 +1245,8 @@ def test_wf_scharf_ziel_versetzen_genau_v2_aus_dreimal_mit(scharf, schauen):
             assert e['freigabe_wieder_binnen_s'] == 45.0
             assert s['auftraege'][1]['warte_auf'] == 'bereit'
             # Nachtrag nach den Probeläufen: 30 s Pause vor dem Warten auf „bereit“ (ein
-            # Auftrag Millisekunden nach dem Wechsel von ready kam vor dem Status des Wächters
-            # beim mission_manager an und wurde abgelehnt)
+            # Auftrag im selben Millisekundentakt wie der Wechsel von ready kam vor dem Status
+            # des Wächters beim mission_manager an und wurde abgelehnt)
             assert s['auftraege'][1]['pause_s'] == 30.0
         else:
             # gerades Tragen: dasselbe Versetzen ohne Drehung über 5 s, Auftrag nach 2,5 s

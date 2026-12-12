@@ -3112,6 +3112,48 @@ Auftrags; Abzug des Produkts mit dem neuen Parameter) und das Befehlsprofil
   Liste des Auftrags; Entwurf 6.3 verlangt je Szenario fünf Läufe je Grundriss).
 - `text_nie` der Ruhe: „ohne Fahrbefehl bewegt“ statt „verloren“ (Falle oben).
 
+### Zusatz bewegung_scharf: Probeläufe (12.12.2026, Stand `cb2a023`)
+
+Je Art ein Probelauf zur Prüfung der Kette (Notizordner `laeufe_scharf/`, nicht im
+Repository: `probeliste.json`, `lauf.py`, Ausgaben; installierte Pakete wie `src/`, zwei Stapel,
+Domänen 203/204). Die Proben zählen nicht; sie liefen mit denselben Szenarien wie die Liste,
+für diese Szenarien ist die Probe also der erste Lauf (gezählt wird der Lauf der Liste). Alle
+acht Proben bestanden mit allen Kriterien und Vorbedingungen.
+
+| Probe (Szenario) | K / V | Befund |
+|---|---|---|
+| a `wf_scharf_g2_ziel_versetzen_1s` | 20/20, 10/10 | Verlust der Art unbidden 0,112 s nach dem Beginn des Tragens, ready false nach 0,109 s; go_to_room 0,978 s nach dem Beginn abgelehnt („Raumfahrt gesperrt: Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt. Amadeus sucht sich neu (Suche 1 von 2).“); Suchauftrag 6,6 s nach dem Beginn (1,4 s nach dem Ende des Tragens), Annahme nach 12,8 s ohne Probe refuted, Freigabe nach 15,4 s, Lagefehler danach höchstens 0,039 m; der zweite Auftrag kam an. Fünf Proben `confirmed` an der falschen Lage beim Tragen (0,69 bis 2,66 s nach dem Beginn; das Fehlurteil aus 3.14 trat also wieder auf), sie gaben nichts frei: Die Freigabe war schon entzogen und bleibt es bis zum Suchauftrag. Kein Fahrbefehl ungleich null bei falscher Lage |
+| b `wf_scharf_g2_gerade_tragen` | 8/8, 10/10 | kein Verlust der Art unbidden (wie erwartet: keine Drehung, 0 m Weg); die Lageprüfung nahm die Freigabe 1,53 s nach dem Beginn des Tragens (bis dahin 1,10 s Freigabe bei falscher Lage); **der Suchauftrag begann 1,58 s nach dem Beginn, mitten im Tragen** (der Wächter sah über /odom Stillstand); keine Annahme beim Tragen, eine Probe `confirmed` an der falschen Lage beim Tragen (0,48 s nach dem Beginn); go_to_room 2,48 s nach dem Beginn abgelehnt; Annahme der Suche nach 13,6 s, Freigabe nach 16,4 s |
+| c `wf_scharf_g1_gedreht_30` | 11/11, 10/10 | Verlust unbidden 0,128 s nach dem Beginn der Drehung, Suchauftrag nach 2,4 s, Freigabe nach 13,0 s, Lagefehler danach höchstens 0,053 m; Auftrag nach 50 s angekommen (die zwei Läufe der Stufe suchen scheiterten an dieser Zeile, Entscheidung 3.13) |
+| d `wf_scharf_g1_bewegung_scharf_1` | 19/19, 11/11 | Verlust unbidden 0,117 s nach dem Beginn, also 0,58 s vor dem Stillstand; Suchauftrag nach 2,0 s, Freigabe nach 11,0 s; keine Freigabe ohne neue Suche; go_to_room 1,96 s danach abgelehnt, der zweite kam an |
+| e `wf_scharf_g2_west_ost_ueblich` | 20/20, 6/6 | angekommen; kein Verlust der Art unbidden und keine Auslösung des Schattens bis 15,4 s nach dem Halt am Ziel (Nachlauf 5 s, Ruhe 10,3 s ohne Befehl, Weg und Drehung); nirgends „ohne Fahrbefehl bewegt“ |
+| f `wf_scharf_g2_hilfe_1` | 23/23, 10/10 | Verlust unbidden 0,117 s nach dem ersten Versetzen; zwei Suchaufträge erschöpft, needs_help 34,3 s danach („keine eindeutige Stelle“); go_to_room 100 s danach abgelehnt mit dem Rat der App; nach dem Schieben mit Drehung kein Verlust unbidden (needs_help wertet der Ablauf selbst), Suchauftrag nach 4,3 s, Freigabe nach 16,3 s, Auftrag angekommen |
+| g `wf_scharf_g1_gerade_ohne` | 8/8, 10/10 | ohne Zusatz: Freigabe 1,40 s nach dem Beginn des Tragens entzogen (0,77 s Freigabe bei falscher Lage), **Suchauftrag 1,48 s nach dem Beginn, mitten im Tragen**; keine Annahme beim Tragen; go_to_room 2,47 s nach dem Beginn abgelehnt. Der zweite Auftrag ging im selben Millisekundentakt wie der Wechsel von /localization/ready auf true hinaus und wurde noch abgelehnt (Status des Wächters beim mission_manager noch nicht da; in a, d und f lag derselbe Abstand bei 13, 49 und 22 ms, der Auftrag kam an): Anlass für den Nachtrag der Liste (unten) |
+| Gegenprobe `gleicher_raum` (aus) | 8/8, 5/5 | Kriterien und Vorbedingungen wie die Grundlinie `bestand_3149d3d…`; außerhalb der Spanne nur Zeiten und Abstände und ein Ende des global_scan_localizer beim Abbau (rclpy beim SIGINT, „Unable to convert call argument“; nach der Beobachtung, kommt in den Läufen der Stufe suchen auch vor) |
+
+Gezählt nach dem Tragen (`tragen_messen`), seit den Probeläufen getrennt: Proben `confirmed` bei
+falscher Lage **vor** der Annahme der Suche (a 5, b 1, d 0, g 0) und **ab** der Annahme (je 2 in
+a, b, d, g und f): Ab der Annahme bestätigt die Probe schon die neue Lage der Suche; nur die
+Lage des Beobachters (Transformation, 5 Hz) hing AMCL noch nach. Neu
+`proben_confirmed_bei_falscher_lage_nach_suchannahme` und `erste_suchannahme_s`.
+
+**Probe des Abzugs** (bewertung 2 ohne Schalter, `g2_diele.json` `g2_west_ost`, Stand `9d3c81d`):
+`/localization_guard.unbidden_motion_loss` steht jetzt unter `neu_auf_vorgabe` (kein Unterschied
+mehr). `produkt_wie_abzug` scheiterte trotzdem, an zwei Pfaden: `bt_navigator.default_nav_to_pose_
+bt_xml` und `mission_manager.go_to_room_behavior_tree` zeigen in diesem Aufbau in die Überlagerung
+(`k6ws_scharf/install/mission_manager/…`) statt in die Basis der Referenz; der Inhalt beider Bäume
+ist laut Prüfsumme gleich der Referenz. Das ist eine Eigenheit der Überlagerung, kein Unterschied
+des Produkts; kein Lauf der Liste vergleicht den Abzug (alle mit Schalter außer `gleicher_raum`,
+und dessen Manifest hat keine bewertung 2).
+
+**Nachtrag nach den Probeläufen, vor dem ersten Lauf der Liste (`9d3c81d`):** In a) und d) wartet
+der zweite Auftrag 30 s statt 5 s, bevor er auf „bereit“ wartet (Probe g; sonst wäre
+`a2_mission_success` zufällig). Gerades Tragen (b, g) erwartet vom zweiten Auftrag nichts und
+blieb gleich, braucht Hilfe bleibt die Kopie der Stufe suchen (dort lag derselbe Abstand bei
+22 ms, der Auftrag kam an). Sonst nichts an Szenarien und Erwartungen geändert. Die feste Liste
+(`laufliste.json`, 15 Läufe: 14 aus den Manifesten und `gleicher_raum`) ist angelegt und noch
+nicht gestartet.
+
 ## Tests
 
 ```bash

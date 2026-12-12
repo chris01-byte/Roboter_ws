@@ -3777,12 +3777,16 @@ def tragen_messen(plan, log, ablauf, proben, lage_verlauf, missionen=(),
     (annahmen_messen, Takt des Status); Missionen, die darin zu laufen beginnen (Annahme eines
     Auftrags); Proben confirmed der Lageprüfung bei falscher Lage (lage_verlauf, AMCL gegen
     wahr über LAGE_FALSCH_M oder LAGE_FALSCH_RAD) vom Beginn bis zum Ende des Fensters, davon
-    die während des Tragens. Rein; ohne Tragen [].
+    die während des Tragens und, seit den Probeläufen, die ab der ersten Annahme eines
+    Suchauftrags im Fenster: Dann bestätigt die Probe schon die neue Lage der Suche, und nur
+    die Lage des Beobachters (Transformation map→base_link, 5 Hz) hängt der neuen AMCL-Lage
+    noch nach; das ist keine Bestätigung an falscher Lage. Rein; ohne Tragen [].
     -> [{'id', 't_s', 'art', 'tragen_s', 'tragen_bis_s', 'bis_s', 'suchauftraege_beim_tragen',
     'suchauftraege_beim_tragen_s', 'suchannahmen_beim_tragen', 'suchannahmen_beim_tragen_s',
     'auftraege_angenommen_beim_tragen', 'auftraege_angenommen_beim_tragen_s',
     'proben_confirmed_bei_falscher_lage', 'proben_confirmed_bei_falscher_lage_s',
-    'proben_confirmed_bei_falscher_lage_beim_tragen'}]"""
+    'proben_confirmed_bei_falscher_lage_beim_tragen',
+    'proben_confirmed_bei_falscher_lage_nach_suchannahme', 'erste_suchannahme_s'}]"""
     fenster = _tragen_fenster(plan, bis)
     if not fenster:
         return []
@@ -3801,6 +3805,7 @@ def tragen_messen(plan, log, ablauf, proben, lage_verlauf, missionen=(),
         confirmed = [float(p[t_]) for p in proben or ()
                      if p[u_] == 'confirmed' and t0 - 1e-9 <= p[t_] <= t1 + 1e-9
                      and _in_fenster(p[t_], falsch)]
+        erste_annahme = next((t for t in annahmen if t0 - 1e-9 <= t <= t1 + 1e-9), None)
         aus.append({
             'id': kennung, 't_s': round(t0, 3), 'art': art, 'tragen_s': round(te - t0, 3),
             'tragen_bis_s': round(te, 3), 'bis_s': None if not math.isfinite(t1) else round(t1, 3),
@@ -3811,7 +3816,10 @@ def tragen_messen(plan, log, ablauf, proben, lage_verlauf, missionen=(),
             'proben_confirmed_bei_falscher_lage': len(confirmed),
             'proben_confirmed_bei_falscher_lage_s': confirmed[:20],
             'proben_confirmed_bei_falscher_lage_beim_tragen': sum(1 for t in confirmed
-                                                                  if drin(t))})
+                                                                  if drin(t)),
+            'proben_confirmed_bei_falscher_lage_nach_suchannahme': sum(
+                1 for t in confirmed if erste_annahme is not None and t >= erste_annahme - 1e-9),
+            'erste_suchannahme_s': None if erste_annahme is None else round(erste_annahme, 3)})
     return aus
 
 
