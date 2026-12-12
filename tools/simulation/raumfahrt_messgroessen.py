@@ -2814,7 +2814,10 @@ def befehle_bei_verlust(befehle, bereit, ab: float, bis: float) -> dict:
     ungleich null; am Eingang des Antriebs (/cmd_vel) bis zur ersten Null nur Bremsen (kein
     Betrag über dem letzten Befehl vor dem Fallen und, seit der Gegenprüfung, kein
     Vorzeichenwechsel gegen ihn: ein Wechsel ohne exakte Null galt sonst als Bremsen), diese
-    Null binnen VERLUST_NULL_FRIST_S, danach nichts ungleich null.
+    Null binnen VERLUST_NULL_FRIST_S, danach nichts ungleich null. Was bis
+    NOTAUS_SPERRE_AB_S nach dem Fallen am Antrieb ankommt, war unterwegs (vom Tor vor dem
+    Fallen gesandt) und zählt zur Basis des Bremsens wie am Ausgang des Tors; ein
+    Vorzeichenwechsel darin bleibt Anfahren.
 
     Seit der Gegenprüfung auch, ob das Fenster etwas prüfte: ``geprueft`` heißt, der Regler
     (/cmd_vel_nav_raw) sendete nach dem Fallen weiter Werte ungleich null, das Tor hatte also
@@ -2831,15 +2834,26 @@ def befehle_bei_verlust(befehle, bereit, ab: float, bis: float) -> dict:
         regler = [t for t, v, w in befehle.get('/cmd_vel_nav_raw') or ()
                   if t0 <= t <= t1 and not _null(v, w, NULL_AB)]
         cmd = befehle.get('/cmd_vel') or []
+        # Basis des Bremsens: der letzte Befehl vor dem Fallen und, wie am Ausgang des
+        # Fahrtors, was bis NOTAUS_SPERRE_AB_S danach ankam (seit der Nachbesserung nach der
+        # Gegenprüfung: ein Befehl, den das Tor vor dem Fallen sandte, erreichte /cmd_vel
+        # 2 ms danach mit 0,0016 rad/s mehr und galt als Anfahren, wf_pruefen_g1_sprung_halt_1)
+        frist = t0 + NOTAUS_SPERRE_AB_S
         vorher = [(v, w) for t, v, w in cmd if t < t0]
-        v0, w0 = vorher[-1] if vorher else (0.0, 0.0)
+        v_vor, w_vor = vorher[-1] if vorher else (0.0, 0.0)
+        unterwegs = [(v, w) for t, v, w in cmd if t0 <= t < frist]
+        v0, w0 = unterwegs[-1] if unterwegs else (v_vor, w_vor)
+        grenze_v = max([abs(v_vor)] + [abs(v) for v, _ in unterwegs])
+        grenze_w = max([abs(w_vor)] + [abs(w) for _, w in unterwegs])
         null = erste_null_ab([(t, v, w) for t, v, w in cmd if t >= t0], t0, t1)
         if null is None and not any(t0 <= t <= t1 for t, _, _ in cmd):
             null = t0                                    # nichts kam: steht schon
         bis_null = t1 if null is None else null
-        anfahren = [t for t, v, w in cmd if t0 <= t <= bis_null
-                    and (abs(v) > abs(v0) + 1e-6 or abs(w) > abs(w0) + 1e-6
+        anfahren = [t for t, v, w in cmd if frist <= t <= bis_null
+                    and (abs(v) > grenze_v + 1e-6 or abs(w) > grenze_w + 1e-6
                          or _gegen(v, v0) or _gegen(w, w0))]
+        anfahren += [t for t, v, w in cmd if t0 <= t < frist
+                     and (_gegen(v, v_vor) or _gegen(w, w_vor))]
         danach = [] if null is None else [t for t, v, w in cmd if null < t <= t1
                                            and not _null(v, w, NULL_AB)]
         rechtzeitig = null is not None and null - t0 <= VERLUST_NULL_FRIST_S + 1e-9
@@ -2847,6 +2861,8 @@ def befehle_bei_verlust(befehle, bereit, ab: float, bis: float) -> dict:
                         'nav_nicht_null': len(nav), 'erste_nav_s': nav[:3],
                         'regler_nicht_null': len(regler), 'geprueft': bool(regler),
                         'cmd_vel_bei_fall': [round(v0, 4), round(w0, 4)],
+                        'cmd_vel_vor_fall': [round(v_vor, 4), round(w_vor, 4)],
+                        'unterwegs': len(unterwegs),
                         'in_bewegung': not _null(v0, w0, NULL_AB),
                         'cmd_vel_null_nach_s': None if null is None else round(null - t0, 3),
                         'cmd_vel_anfahren': len(anfahren), 'cmd_vel_nach_null': len(danach),

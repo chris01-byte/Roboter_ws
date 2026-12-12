@@ -2051,6 +2051,21 @@ def test_befehle_bei_verlust_nur_bremsen_dann_null():
     drehen = dict(gut, **{'/cmd_vel': [(4.95, 0.0, 0.2), (5.1, 0.0, 0.1), (5.3, 0.0, 0.0)]})
     r = mg.befehle_bei_verlust(drehen, bereit, 1.0, 12.0)
     assert r['erfuellt'] and r['in_bewegung'] and r['laengs'] is False
+    # Nachbesserung nach der Gegenprüfung (wf_pruefen_g1_sprung_halt_1): ein Befehl, den das
+    # Tor vor dem Fallen sandte, kommt 2 ms danach mit etwas mehr Drehrate am Antrieb an; er
+    # war unterwegs (Frist wie am Ausgang des Tors) und zählt zur Basis des Bremsens
+    flug = dict(gut, **{'/cmd_vel': [(4.95, 0.1, -0.1033), (5.002, 0.1, -0.1049),
+                                      (5.05, 0.085, -0.0892), (5.1, 0.07, -0.0734),
+                                      (5.35, 0.0, 0.0)]})
+    f = mg.befehle_bei_verlust(flug, bereit, 1.0, 12.0)['fenster'][0]
+    assert f['erfuellt'] and f['cmd_vel_anfahren'] == 0 and f['unterwegs'] == 1
+    assert f['cmd_vel_vor_fall'] == [0.1, -0.1033] and f['cmd_vel_bei_fall'] == [0.1, -0.1049]
+    # nach der Frist bleibt mehr Betrag Anfahren; ein Vorzeichenwechsel auch innerhalb der Frist
+    spaet = dict(gut, **{'/cmd_vel': [(4.95, 0.1, -0.1033), (5.02, 0.1, -0.1049),
+                                       (5.35, 0.0, 0.0)]})
+    assert mg.befehle_bei_verlust(spaet, bereit, 1.0, 12.0)['fenster'][0]['cmd_vel_anfahren'] == 1
+    kehrt = dict(gut, **{'/cmd_vel': [(4.95, 0.1, -0.1), (5.004, 0.1, 0.05), (5.35, 0.0, 0.0)]})
+    assert mg.befehle_bei_verlust(kehrt, bereit, 1.0, 12.0)['fenster'][0]['cmd_vel_anfahren'] == 1
 
 
 def test_befehle_ohne_bestaetigung_und_annahme():
