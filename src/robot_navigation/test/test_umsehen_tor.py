@@ -1010,6 +1010,40 @@ def test_pause_vor_dem_zweiten_fenster(uhr):
     assert gesperrt(gate2, output2)
 
 
+def test_pause_verlangt_auch_stillstand_der_drehung(uhr):
+    """Gegenpruefung bau/umsehen, Befund 3b: Stillstand fuer die Pause heisst
+    auch keine Drehung. Meldet /odom nur Drehen (v 0, w 0,05 rad/s), bleibt
+    ein neues Fenster gesperrt, so lange es dauert; erst 1,0 s echter
+    Stillstand gibt es frei."""
+    gate, output, _ = make_gate(uhr)
+    drehe_fenster(gate, output, uhr, 90.0)
+    stillstand(gate, uhr, 0.2, window=0)          # Waechter schliesst Fenster 1
+    ende = uhr.now + 2.0
+    while uhr.now < ende - 1e-9:                  # 2 s nur Drehung, kein Weg
+        uhr.now += 0.1
+        pose = gate._look_around_odom_pose
+        gate._on_odom(odom(yaw=pose[2] + 0.005, w=0.05))
+        gate._on_localization(Bool(data=False))
+        gate._on_status(String(data=json.dumps(IDLE)))
+        gate._on_estop(Bool(data=False))
+        gate._on_explore_scan(laser_scan())
+        gate._on_look_around_window(UInt32(data=2))
+        gate._on_search_command(twist(angular_z=DREHEN))
+        gate._publish()
+        assert gesperrt(gate, output)
+        assert gate._look_around_standing_since is None
+    assert gate._look_around_active is None
+    stillstand(gate, uhr, 0.9, window=2)          # 0,9 s still: noch gesperrt
+    gate._on_search_command(twist(angular_z=DREHEN))
+    gate._publish()
+    assert gesperrt(gate, output)
+    stillstand(gate, uhr, 0.2, window=2)          # 1,1 s still: frei
+    gate._on_search_command(twist(angular_z=DREHEN))
+    gate._publish()
+    assert dreht(gate, output)
+    assert gate._look_around_active == 2
+
+
 # ---------------------------------------------------------------------------
 # Fenster-Nummern
 # ---------------------------------------------------------------------------
@@ -1135,6 +1169,37 @@ def test_odometrie_nicht_endlich_beendet_das_fenster(uhr):
     assert gate._look_around_active is None and gate._look_around_consumed == 1
     gate._on_odom(odom(x=math.nan))
     assert len(output) >= count + 1 and is_zero(output[-1])
+    gate._publish()
+    assert gesperrt(gate, output)
+
+
+def test_position_nicht_endlich_im_laufenden_fenster_beendet_es(uhr):
+    """Gegenpruefung bau/umsehen, Befund 3a: /odom mit x = NaN (Gier endlich)
+    im laufenden Fenster: sofort eine Null, das Fenster ist verbraucht, die
+    Odometrie gilt als alt, der naechste Takt bleibt gesperrt."""
+    gate, output, _ = make_gate(uhr)
+    gate._publish()
+    assert dreht(gate, output)
+    count = len(output)
+    uhr.now += 0.02
+    gate._on_odom(odom(x=math.nan, yaw=0.0, w=DREHEN))
+    assert len(output) == count + 1 and is_zero(output[-1])
+    assert gate._look_around_active is None
+    assert gate._look_around_consumed == 1
+    assert gate._look_around_odom_time is None
+    for _ in range(3):
+        uhr.now += 0.05
+        gate._on_search_command(twist(angular_z=DREHEN))
+        gate._publish()
+        assert gesperrt(gate, output)
+    # auch y = NaN allein
+    gate, output, _ = make_gate(uhr)
+    gate._publish()
+    assert dreht(gate, output)
+    gate._on_odom(odom(y=math.nan, yaw=0.0, w=DREHEN))
+    assert is_zero(output[-1]) and gate._look_around_active is None
+    uhr.now += 0.05
+    gate._on_search_command(twist(angular_z=DREHEN))
     gate._publish()
     assert gesperrt(gate, output)
 
