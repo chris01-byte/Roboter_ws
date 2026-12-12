@@ -199,6 +199,30 @@
 #  auch mit antrieb:=true: Ihn startet so nur die Simulation (mit
 #  gespielten Geraeten, antrieb setzt hier nur hwt601_active_drive des
 #  Fahrtors; den Antrieb startet die Basis).
+#
+#  freikommen: Schalter des Pakets Freikommen (KONZEPT 10.15, true/false,
+#  Vorgabe false). Amadeus setzt an einer Engstelle selbst kurz zurueck:
+#  gerade, hoechstens 0,40 m, 0,049 m/s, nur auf der eben vorwaerts
+#  gefahrenen Spur und nur mit bestaetigter Lage. Nach hinten sieht er
+#  nichts (Mastschatten): hinter ihm nichts abstellen, solange er an einer
+#  Engstelle steht. Mit false (Vorgabe) oder ohne das Argument: dieselben
+#  Knoten, Parameter, Baeume und Zeiten wie vor dem Paket. Mit true, vor dem
+#  Start geprueft (FREIKOMMEN_STUFEN, FREIKOMMEN_PROBE_GRUND): nur mit
+#  wiederfinden pruefen, suchen oder umsehen (die Stetigkeitskennung des
+#  Waechters ist Spurbedingung des Fahrtors, Entscheidung 4.4); mit
+#  antrieb:=true nur, wenn die Antriebsprobe rueckwaerts belegt ist
+#  (robot_navigation.freikommen_spur.RUECKWAERTS_PROBE, Entscheidung 4.10);
+#  der Stand der Knoten (STAND_FREIKOMMEN) und die Dateien. Wirkung mit
+#  true: ein Knoten mehr, freikommen (robot_navigation, bei 7 s mit dem
+#  Waechter, vor Nav2: der BT-Knoten BackUp braucht den Server beim Laden
+#  des Baums); bt_navigator und mission_manager bekommen den Baum
+#  navigate_to_pose_raumfahrt_freikommen.xml (aeusserer RecoveryNode um den
+#  heutigen Teilbaum, Zweig BackUp am Server freikommen); der
+#  mission_manager meldet den Stand des Knotens (report_freikommen) und
+#  beendet eine haengende Anfrage (freikommen_abbruch). In diesem Stand
+#  sind Fahrtor und Glaetter noch nicht verdrahtet: Das Fahrtor hat keinen
+#  Eingang Freikommen, der Glaetter klemmt Rueckwaerts ab; jede Anfrage
+#  endet ohne Fahrbefehl (eingang_alt, kein Stand des Fahrtors).
 # =====================================================================
 import importlib.util
 import os
@@ -387,6 +411,52 @@ STAND_ZUSAETZE = {
 }
 
 
+# Paket Freikommen (Kopf). Vorgabe false: dieselben Knoten, Parameter und
+# Baeume wie vor dem Paket.
+FREIKOMMEN = 'freikommen'
+FREIKOMMEN_VORGABE = 'false'
+FREIKOMMEN_KNOTEN = 'freikommen'
+# Nur mit laufender Lagepruefung (Entscheidung 4.4): die Stetigkeitskennung
+# des Waechters gibt es ab pruefen.
+FREIKOMMEN_STUFEN = ('pruefen', 'suchen', 'umsehen')
+NAV2_FREIKOMMEN = os.path.join(CONFIG, 'nav2_freikommen.yaml')
+FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen.xml'
+# Schalter des mission_manager mit freikommen:=true (echte Wahrheitswerte)
+FREIKOMMEN_MISSION = {'report_freikommen': True, 'freikommen_abbruch': True}
+# Woertlich, damit Auftraege die Gruende mit grep finden
+FREIKOMMEN_STUFE_GRUND = (
+    'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen (Rückwärtsfahren '
+    'nur mit laufender Lageprüfung, Entscheidung des Integrators 4.4; es läuft '
+    'wiederfinden:={stufe}); nichts gestartet.')
+FREIKOMMEN_PROBE_GRUND = (
+    'freikommen:=true mit antrieb:=true erst nach der Antriebsprobe rückwärts '
+    '(aufgebockt, dann freies Labor; tools/kartierung/freikommen_probe.py, Entscheidung '
+    'des Integrators 4.10): robot_navigation.freikommen_spur.RUECKWAERTS_PROBE ist nicht '
+    'belegt, Anhalteweg und Fristen sind vorläufig; nichts gestartet.')
+FREIKOMMEN_MELDUNG = (
+    'Freikommen: an einer Engstelle setzt Amadeus selbst kurz zurück (gerade, höchstens '
+    '0,40 m, nur auf der eben gefahrenen Spur, nur mit bestätigter Lage). Nach hinten sieht '
+    'er nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht.')
+# Stand der Knoten mit freikommen:=true: (Paket, Modul, Namen). rclpy
+# uebergeht unbekannte Parameter still; ein mission_manager vor F4/F5
+# meldete nichts und beendete keine haengende Anfrage, ein Fahrtor vor F2
+# haette keinen Eingang Freikommen.
+STAND_FREIKOMMEN = (
+    ('robot_navigation', 'robot_navigation.freikommen',
+     ('FreikommenAblauf', 'COMMAND_TOPIC')),          # Knoten (F3)
+    ('robot_navigation', 'robot_navigation.freikommen_befund',
+     ('haltebereich_vorschau_m',)),                    # Befund (F3)
+    ('robot_navigation', 'robot_navigation.freikommen_spur',
+     ('RUECKWAERTS_PROBE', 'auf_kette')),              # Spurregel (F1)
+    ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+     ('allow_freikommen', 'stetigkeit_gueltig')),      # Eingang des Fahrtors (F2)
+    ('mission_manager', 'mission_manager.mission_manager_node',
+     ('report_freikommen', 'freikommen_abbruch')),     # Meldung, Waechter (F4, F5)
+    ('mission_manager', 'mission_manager.freikommen_meldung',
+     ('ANFRAGE_HOECHSTENS_S',)),                       # Frist des Waechters (F5)
+)
+
+
 def _paket(name):
     try:
         return get_package_share_directory(name)
@@ -518,6 +588,55 @@ def _stand_zusaetze_pruefen(werte):
                     f'--packages-select {paket}).')
 
 
+def _freikommen_wert(context):
+    """freikommen -> True/False; Abbruch bei ungueltiger Angabe.
+
+    Mit Vorgabe gelesen (wie wiederfinden): raumfahrt.launch.py ruft _pruefen
+    auf, bevor der Kern eingebunden ist.
+    """
+    wert = LaunchConfiguration(FREIKOMMEN, default=FREIKOMMEN_VORGABE).perform(context)
+    if wert not in ('true', 'false'):
+        raise RuntimeError(f'{FREIKOMMEN}:= muss true oder false sein, nicht „{wert}“; '
+                           'nichts gestartet.')
+    return wert == 'true'
+
+
+def _rueckwaerts_probe():
+    """RUECKWAERTS_PROBE aus dem Modul, das Fahrtor und Knoten laden."""
+    datei, _text = _quelltext('robot_navigation', 'robot_navigation.freikommen_spur')
+    try:
+        spec = importlib.util.spec_from_file_location('freikommen_spur_stand', datei)
+        modul = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modul)
+    except Exception as fehler:  # noqa: BLE001 - jeder Fehler: nicht starten
+        raise RuntimeError(f'robot_navigation: {datei} nicht ladbar ({fehler}); '
+                           'nichts gestartet.') from fehler
+    return getattr(modul, 'RUECKWAERTS_PROBE', None)
+
+
+def _freikommen_pruefen(context, stufe, antrieb):
+    """Mit freikommen:=true: Stufe, Antriebsprobe, Dateien und Stand (Kopf)."""
+    if stufe not in FREIKOMMEN_STUFEN:
+        raise RuntimeError(FREIKOMMEN_STUFE_GRUND.format(stufe=stufe))
+    for datei in (NAV2_FREIKOMMEN,
+                  os.path.join(_paket('mission_manager'), 'behavior_trees', FREIKOMMEN_BAUM)):
+        if not os.path.isfile(datei):
+            raise RuntimeError(f'Datei fehlt: {datei}; nichts gestartet.')
+    for paket, modul, namen in STAND_FREIKOMMEN:
+        datei, text = _quelltext(paket, modul)
+        fehlt = [name for name in namen if name not in text]
+        if fehlt:
+            raise RuntimeError(
+                f'{paket} ist zu alt für freikommen:=true: zuerst neu bauen; nichts '
+                f'gestartet. {datei} kennt {", ".join(fehlt)} nicht (Paket Freikommen; '
+                'rclpy übergeht unbekannte Parameter still; bauen: colcon build '
+                f'--packages-select {paket}).')
+    if antrieb:
+        probe = _rueckwaerts_probe()
+        if not (isinstance(probe, str) and probe.strip()):
+            raise RuntimeError(FREIKOMMEN_PROBE_GRUND)
+
+
 def _dateien():
     """Einstellungen aus den installierten Paketen (Realprofil, Auftrag, NOT-AUS)."""
     navigation = _paket('robot_navigation')
@@ -561,6 +680,8 @@ def _pruefen(context):
             + ', '.join(WIEDERFINDEN_GEBAUT) + '); nichts gestartet.')
     _zusaetze_pruefen(context)
     zusaetze = _zusatz_werte(context, stufe)
+    # Paket Freikommen: Wert hier, Stufe, Probe und Stand nach den Dateien
+    freikommen = _freikommen_wert(context)
     # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
     # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
     zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
@@ -581,6 +702,9 @@ def _pruefen(context):
     if stufe != 'aus':
         _stand_wiederfinden_pruefen(stufe)
     _stand_zusaetze_pruefen(zusaetze)
+    if freikommen:
+        _freikommen_pruefen(context, stufe,
+                            LaunchConfiguration('antrieb').perform(context) == 'true')
     return []
 
 
@@ -602,6 +726,12 @@ def _knoten(context):
     rang = WIEDERFINDEN_STUFEN.index(stufe)
     # Gebaute Zusaetze (Kopf); _pruefen hat Wert und Stufe schon geprueft.
     zusaetze = _zusatz_werte(context, stufe)
+    # Paket Freikommen (Kopf); _pruefen hat Stufe, Probe und Stand geprueft.
+    freikommen = _freikommen_wert(context)
+    if freikommen:
+        if stufe not in FREIKOMMEN_STUFEN:
+            raise RuntimeError(FREIKOMMEN_STUFE_GRUND.format(stufe=stufe))
+        baum = os.path.join(_paket('mission_manager'), 'behavior_trees', FREIKOMMEN_BAUM)
 
     def schalter(knoten):
         """Schalter der Stufe und der Zusaetze mit true fuer diesen Knoten (true);
@@ -631,6 +761,8 @@ def _knoten(context):
         'cancel_go_to_room_on_estop': True,
     }
     auftrag.update(schalter('mission_manager'))
+    if freikommen:
+        auftrag.update(FREIKOMMEN_MISSION)
     tor = {
         'require_localization': True,
         'allow_localization_search': False,
@@ -670,6 +802,15 @@ def _knoten(context):
                  name=UMSEHEN_KNOTEN, output='screen',
                  parameters=parameter(*([werte] if werte else []))))
 
+    # Paket Freikommen: der Knoten bei 7 s mit dem Waechter, vor Nav2 (der
+    # BT-Knoten BackUp baut seinen Klienten beim Laden des Baums). Ohne
+    # eigene Parameter (Grenzen sind Konstanten). Mit false: kein Knoten mehr.
+    freikommen_knoten = []
+    if freikommen:
+        freikommen_knoten.append(
+            Node(package='robot_navigation', executable=FREIKOMMEN_KNOTEN,
+                 name=FREIKOMMEN_KNOTEN, output='screen', parameters=parameter()))
+
     nav2 = (nav2_real, NAV2_RAUMFAHRT)
     eintraege = []
     if zusatz:
@@ -680,6 +821,8 @@ def _knoten(context):
     for zusatz_name, an in zusaetze.items():
         if an:
             eintraege.append(LogInfo(msg=WIEDERFINDEN_ZUSATZ_MELDUNGEN[zusatz_name]))
+    if freikommen:
+        eintraege.append(LogInfo(msg=FREIKOMMEN_MELDUNG))
     eintraege += [
         # Einziger Besitzer von map -> odom. Kein slam_toolbox, kein
         # statisches map -> odom.
@@ -699,6 +842,7 @@ def _knoten(context):
                  name='localization_guard', output='screen',
                  parameters=parameter(waechter)),
             *lokalisierer,
+            *freikommen_knoten,
         ]),
         TimerAction(period=NAV2_S, actions=[
             Node(package='nav2_planner', executable='planner_server',
@@ -798,6 +942,14 @@ def generate_launch_description():
                         'Stelle, obwohl der Laser den Bereich direkt hinter ihm nicht sieht '
                         '(Fahrtor allow_look_around_unseen_rear, Umsehen-Knoten '
                         'rear_unseen_confirmed; KONZEPT 10.18).'),
+        DeclareLaunchArgument(
+            FREIKOMMEN, default_value=FREIKOMMEN_VORGABE,
+            description='Paket Freikommen (true/false, Vorgabe false): an einer Engstelle '
+                        'setzt Amadeus selbst kurz zurück (gerade, höchstens 0,40 m, nur auf '
+                        'der eben gefahrenen Spur). Nur mit wiederfinden pruefen, suchen oder '
+                        'umsehen; mit Antrieb erst nach der Antriebsprobe rückwärts. Nach '
+                        'hinten sieht er nichts: hinter ihm nichts abstellen, solange er an '
+                        'einer Engstelle steht.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '

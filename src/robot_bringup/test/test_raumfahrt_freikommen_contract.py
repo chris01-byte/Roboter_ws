@@ -9,6 +9,7 @@ velocity_smoother, nur mit freikommen:=true) hat genau einen Schluessel:
 Drehung wie im Realprofil.
 """
 import copy
+import re
 from pathlib import Path
 import sys
 
@@ -79,3 +80,235 @@ def test_overlay_aendert_auf_der_ueberlage_nur_diesen_wert():
     # Tempo vorwaerts, Rampen und Fristen unveraendert
     for name in ('max_velocity', 'max_accel', 'max_decel', 'velocity_timeout'):
         assert glaetter_mit[name] == glaetter_ohne[name], name
+
+
+# =============================================================================
+# F8: Kern – Argument freikommen, Startpruefung, Knoten, Baum, mission_manager
+# =============================================================================
+import shutil  # noqa: E402
+
+import pytest  # noqa: E402
+
+pytest.importorskip('launch')
+pytest.importorskip('launch_ros')
+
+from launch.actions import DeclareLaunchArgument  # noqa: E402
+
+from test_raumfahrt_launch_contract import (  # noqa: E402
+    KERN, KERN_NAMEN, Lauf, RAUMFAHRT, _auswerten, _modul, _share, braucht_pakete)
+
+NAVIGATION = SRC / 'robot_navigation' / 'robot_navigation'
+MISSIONSDIENST = SRC / 'mission_manager' / 'mission_manager'
+FK = 'freikommen'
+FK_KNOTEN = ('freikommen', 'robot_navigation', 'freikommen')
+STUFEN_MIT = ('pruefen', 'suchen', 'umsehen')
+STUFEN_OHNE = ('aus', 'beobachten')
+MELDUNG_FK = ('Freikommen: an einer Engstelle setzt Amadeus selbst kurz zurück (gerade, '
+              'höchstens 0,40 m, nur auf der eben gefahrenen Spur, nur mit bestätigter Lage). '
+              'Nach hinten sieht er nichts: hinter ihm nichts abstellen, solange er an einer '
+              'Engstelle steht.')
+PROBE_BELEGT = "RUECKWAERTS_PROBE = 'docs/handkartierung/archiv/probe_gespielt'\n"
+
+
+@pytest.fixture(scope='module')
+def karte(tmp_path_factory):
+    """Gespielte Kartendatei; die Startdateien pruefen nur, dass sie da ist."""
+    ordner = tmp_path_factory.mktemp('fassung_freikommen')
+    (ordner / 'map.pgm').write_bytes(b'P5\n1 1\n255\n\xfe')
+    datei = ordner / 'map.yaml'
+    datei.write_text('image: map.pgm\nresolution: 0.03\norigin: [0.0, 0.0, 0.0]\n'
+                     'negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n')
+    return str(datei)
+
+
+def _stand_fk(tmp_path, monkeypatch, ersetzen=None):
+    """robot_navigation und mission_manager dieses Stands vor allen anderen auf sys.path.
+
+    Unabhaengig davon, was installiert ist: Der Start findet die Module wie ein
+    frisch gestarteter Knoten (find_spec). ``ersetzen``: {(Paket, Datei): Text
+    oder None (Datei fehlt)}.
+    """
+    for paket, quelle in (('robot_navigation', NAVIGATION),
+                          ('mission_manager', MISSIONSDIENST)):
+        ordner = tmp_path / f'stand_fk_{paket}'
+        shutil.copytree(quelle, ordner / paket,
+                        ignore=shutil.ignore_patterns('__pycache__'))
+        for name in [paket] + [n for n in list(sys.modules) if n.startswith(paket + '.')]:
+            monkeypatch.delitem(sys.modules, name, raising=False)
+        monkeypatch.syspath_prepend(str(ordner))
+    for (paket, datei), text in (ersetzen or {}).items():
+        pfad = tmp_path / f'stand_fk_{paket}' / paket / datei
+        if text is None:
+            pfad.unlink()
+        else:
+            pfad.write_text(text, encoding='utf-8')
+
+
+def _kern(karte, lauf=None, **argumente):
+    return _auswerten(KERN, lauf, karte=karte, **argumente)
+
+
+def _baum_fk():
+    return _share('mission_manager', 'behavior_trees',
+                  'navigate_to_pose_raumfahrt_freikommen.xml')
+
+
+def test_freikommen_konstanten_des_kerns():
+    kern = _modul(KERN)
+    assert kern.FREIKOMMEN == FK
+    assert kern.FREIKOMMEN_VORGABE == 'false'
+    assert kern.FREIKOMMEN_KNOTEN == 'freikommen'
+    assert kern.FREIKOMMEN_STUFEN == STUFEN_MIT
+    assert set(kern.FREIKOMMEN_STUFEN) <= set(kern.WIEDERFINDEN_GEBAUT)
+    assert kern.FREIKOMMEN_MISSION == {'report_freikommen': True, 'freikommen_abbruch': True}
+    assert all(type(w) is bool for w in kern.FREIKOMMEN_MISSION.values())
+    assert kern.FREIKOMMEN_MELDUNG == MELDUNG_FK
+    assert kern.NAV2_FREIKOMMEN == str(FREIKOMMEN_OVERLAY)
+    assert kern.FREIKOMMEN_BAUM == 'navigate_to_pose_raumfahrt_freikommen.xml'
+    deklariert = {e.name: e for e in kern.generate_launch_description().entities
+                  if isinstance(e, DeclareLaunchArgument)}
+    assert FK in deklariert
+    assert deklariert[FK].default_value[0].text == 'false'
+    # woertliche Gruende (grep im Auftrag)
+    text = KERN.read_text(encoding='utf-8')
+    assert "'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen " in text
+    assert "'freikommen:=true mit antrieb:=true erst nach der Antriebsprobe rückwärts '" in text
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+@pytest.mark.parametrize('stufe', ['aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'])
+def test_ohne_argument_gleich_false_gleich_heute(karte, tmp_path, monkeypatch, antrieb, stufe):
+    """Ohne Argument und mit false: derselbe Lauf (Knoten, Parameter, Zeiten, Meldungen)."""
+    _stand_fk(tmp_path, monkeypatch)
+    ohne = _kern(karte, antrieb=antrieb, wiederfinden=stufe)
+    mit = _kern(karte, antrieb=antrieb, wiederfinden=stufe, freikommen='false')
+    assert mit.knoten == ohne.knoten
+    assert mit.meldungen == ohne.meldungen
+    assert 'freikommen' not in ohne.namen()
+    assert MELDUNG_FK not in ohne.meldungen
+    baum = _share('mission_manager', 'behavior_trees', 'navigate_to_pose_raumfahrt.xml')
+    assert ohne.eins('mission_manager').werte['go_to_room_behavior_tree'] == baum
+    assert {'report_freikommen', 'freikommen_abbruch'}.isdisjoint(
+        ohne.eins('mission_manager').werte)
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe', STUFEN_OHNE)
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+def test_freikommen_nur_mit_laufender_lagepruefung(karte, tmp_path, monkeypatch, stufe,
+                                                     antrieb):
+    _stand_fk(tmp_path, monkeypatch, {('robot_navigation', 'freikommen_spur.py'): (
+        (NAVIGATION / 'freikommen_spur.py').read_text(encoding='utf-8') + PROBE_BELEGT)})
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match=re.escape(
+            'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen')):
+        _kern(karte, lauf, antrieb=antrieb, wiederfinden=stufe, freikommen='true')
+    assert lauf.knoten == [] and lauf.meldungen == []
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe', STUFEN_MIT)
+def test_mit_antrieb_ohne_antriebsprobe_abbruch(karte, tmp_path, monkeypatch, stufe):
+    _stand_fk(tmp_path, monkeypatch)
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match=re.escape(
+            'freikommen:=true mit antrieb:=true erst nach der Antriebsprobe rückwärts')):
+        _kern(karte, lauf, antrieb='true', wiederfinden=stufe, freikommen='true')
+    assert lauf.knoten == [] and lauf.meldungen == []
+
+
+@braucht_pakete
+def test_mit_belegter_antriebsprobe_startet_auch_mit_antrieb(karte, tmp_path, monkeypatch):
+    _stand_fk(tmp_path, monkeypatch, {('robot_navigation', 'freikommen_spur.py'): (
+        (NAVIGATION / 'freikommen_spur.py').read_text(encoding='utf-8') + PROBE_BELEGT)})
+    lauf = _kern(karte, antrieb='true', wiederfinden='suchen', freikommen='true')
+    assert FK_KNOTEN in lauf.satz()
+    # leerer Text gilt nicht als belegt
+    _stand_fk(tmp_path / 'leer', monkeypatch, {('robot_navigation', 'freikommen_spur.py'): (
+        (NAVIGATION / 'freikommen_spur.py').read_text(encoding='utf-8')
+        + "RUECKWAERTS_PROBE = '  '\n")})
+    with pytest.raises(RuntimeError, match='Antriebsprobe'):
+        _kern(karte, antrieb='true', wiederfinden='suchen', freikommen='true')
+
+
+@braucht_pakete
+@pytest.mark.parametrize('wert', ['ja', 'True', '1', ''])
+def test_freikommen_nur_true_oder_false(karte, tmp_path, monkeypatch, wert):
+    _stand_fk(tmp_path, monkeypatch)
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match='freikommen:= muss true oder false sein'):
+        _kern(karte, lauf, wiederfinden='suchen', freikommen=wert)
+    assert lauf.knoten == [] and lauf.meldungen == []
+
+
+def _ohne_fk(lauf):
+    return [k for k in lauf.knoten if k.name != 'freikommen']
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe', STUFEN_MIT)
+def test_genau_ein_knoten_mehr_und_der_baum(karte, tmp_path, monkeypatch, stufe):
+    _stand_fk(tmp_path, monkeypatch)
+    ohne = _kern(karte, wiederfinden=stufe)
+    mit = _kern(karte, wiederfinden=stufe, freikommen='true')
+    assert mit.satz() == ohne.satz() | {FK_KNOTEN}
+    assert KERN_NAMEN <= mit.namen()
+    knoten = mit.eins('freikommen')
+    assert knoten.zeit == 7.0                       # vor Nav2 (10 s)
+    assert knoten.parameter == [] and knoten.umbenennungen == []
+    assert knoten.zeit < mit.eins('bt_navigator').zeit
+    baum = _baum_fk()
+    assert Path(baum).is_file()
+    # bt_navigator und mission_manager mit dem Baum mit Freikommen
+    navigator_ohne, navigator_mit = ohne.eins('bt_navigator'), mit.eins('bt_navigator')
+    assert navigator_mit.parameter[:-1] == navigator_ohne.parameter[:-1]
+    assert navigator_mit.parameter[-1] == {'default_nav_to_pose_bt_xml': baum}
+    auftrag_ohne, auftrag_mit = ohne.eins('mission_manager'), mit.eins('mission_manager')
+    assert auftrag_mit.werte == dict(auftrag_ohne.werte, go_to_room_behavior_tree=baum,
+                                     report_freikommen=True, freikommen_abbruch=True)
+    assert type(auftrag_mit.werte['report_freikommen']) is bool
+    assert type(auftrag_mit.werte['freikommen_abbruch']) is bool
+    assert auftrag_mit.werte['report_localization_state'] is True
+    # alle anderen Knoten gleich (Tor und Glaetter in diesem Stand unveraendert)
+    andere_ohne = {k.name: k for k in ohne.knoten
+                   if k.name not in ('bt_navigator', 'mission_manager')}
+    andere_mit = {k.name: k for k in _ohne_fk(mit)
+                  if k.name not in ('bt_navigator', 'mission_manager')}
+    assert andere_mit == andere_ohne
+    assert mit.meldungen == ohne.meldungen + [MELDUNG_FK]
+
+
+@braucht_pakete
+@pytest.mark.parametrize('paket,datei,namen', [
+    ('robot_navigation', 'freikommen.py', ('FreikommenAblauf', 'COMMAND_TOPIC')),
+    ('robot_navigation', 'freikommen_befund.py', ('haltebereich_vorschau_m',)),
+    ('robot_navigation', 'freikommen_spur.py', ('RUECKWAERTS_PROBE', 'auf_kette')),
+    ('robot_navigation', 'cmd_vel_mission_gate.py', ('allow_freikommen', 'stetigkeit_gueltig')),
+    ('mission_manager', 'mission_manager_node.py', ('report_freikommen', 'freikommen_abbruch')),
+    ('mission_manager', 'freikommen_meldung.py', ('ANFRAGE_HOECHSTENS_S',)),
+])
+def test_alter_stand_bricht_ab(karte, tmp_path, monkeypatch, paket, datei, namen):
+    kern = _modul(KERN)
+    modul = f'{paket}.{datei[:-3]}'
+    assert (paket, modul, namen) in kern.STAND_FREIKOMMEN
+    quelle = ((NAVIGATION if paket == 'robot_navigation' else MISSIONSDIENST) / datei).read_text(
+        encoding='utf-8')
+    alt = quelle
+    for name in namen:
+        alt = alt.replace(name, 'X' * len(name))
+    _stand_fk(tmp_path, monkeypatch, {(paket, datei): alt})
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match=f'{paket} ist zu alt für freikommen:=true'):
+        _kern(karte, lauf, wiederfinden='suchen', freikommen='true')
+    assert lauf.knoten == [] and lauf.meldungen == []
+    # ohne Schalter startet derselbe Stand (falls die anderen Pruefungen ihn tragen)
+    if datei not in ('cmd_vel_mission_gate.py', 'mission_manager_node.py'):
+        assert 'freikommen' not in _kern(karte, wiederfinden='suchen').namen()
+
+
+@braucht_pakete
+def test_modul_fehlt_bricht_ab(karte, tmp_path, monkeypatch):
+    _stand_fk(tmp_path, monkeypatch, {('robot_navigation', 'freikommen.py'): None})
+    with pytest.raises(RuntimeError, match='robot_navigation ist nicht importierbar'):
+        _kern(karte, wiederfinden='suchen', freikommen='true')
