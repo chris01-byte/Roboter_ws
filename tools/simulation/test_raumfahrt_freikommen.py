@@ -152,6 +152,14 @@ def test_nachweis_wie_kern_fahrtor_mission_manager_knoten_und_overlay():
     voll = mg.schalter_voll({'wiederfinden': 'suchen', 'freikommen': 'true'})
     assert rs.schalter_vorab(voll) == []
     assert rs.start_argumente('k', 'z', voll)[-2:] == ['wiederfinden:=suchen', 'freikommen:=true']
+    # Mit freikommen startet die Simulation den Kern ohne Antrieb: Der Kern lehnt freikommen mit
+    # antrieb:=true ab, solange RUECKWAERTS_PROBE leer ist (Entscheidung 4.10)
+    assert 'antrieb:=false' in rs.start_argumente('k', 'z', voll)
+    assert 'RUECKWAERTS_PROBE: Optional[str] = None' in SPUR.read_text(encoding='utf-8')
+    assert "LaunchConfiguration('antrieb').perform(context) == 'true'" in KERN.read_text(
+        encoding='utf-8')
+    assert 'antrieb:=true' in rs.start_argumente('k', 'z', mg.schalter_voll(
+        {'wiederfinden': 'suchen'}))
 
 
 def test_nachweis_wirksam_nur_mit_allen_werten_und_ohne_schalter_kein_knoten():

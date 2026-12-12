@@ -1949,8 +1949,14 @@ def test_start_argumente_ohne_schalter_genau_wie_vorher(manifest):
     assert rs.start_argumente('/k', '/z', alle_aus) == _start_argumente_vorher('/k', '/z')
     # Nur Werte ungleich der Vorgabe, in der Reihenfolge der Tabelle
     gesetzt = rs.schalter_fuer({'schalter': {'freikommen': 'true', 'wiederfinden': 'pruefen'}})
-    assert rs.start_argumente('/k', '/z', gesetzt) == _start_argumente_vorher('/k', '/z') + [
+    # Seit Simulation F14: mit freikommen antrieb:=false (der Kern lehnt freikommen mit Antrieb
+    # ohne belegte Antriebsprobe rückwärts ab; OHNE_ANTRIEB_GRUND)
+    vorher = _start_argumente_vorher('/k', '/z')
+    assert rs.start_argumente('/k', '/z', gesetzt) == [
+        a if a != 'antrieb:=true' else 'antrieb:=false' for a in vorher] + [
         'wiederfinden:=pruefen', 'freikommen:=true']
+    such = rs.schalter_fuer({'schalter': {'wiederfinden': 'suchen'}})
+    assert rs.start_argumente('/k', '/z', such) == vorher + ['wiederfinden:=suchen']
 
 
 def test_kern_deklariert_nur_echte_argumente(tmp_path):

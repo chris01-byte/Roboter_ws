@@ -2038,12 +2038,30 @@ def kern_deklariert(name: str, kern: Path = KERN) -> bool:
     return False
 
 
+# Seit Simulation F14: Mit freikommen=true startet die Simulation den Kern mit antrieb:=false. Der
+# Kern lehnt freikommen:=true mit antrieb:=true ab, solange die Antriebsprobe rückwärts nicht belegt
+# ist (freikommen_spur.RUECKWAERTS_PROBE, Entscheidung 4.10). In der Simulation setzt antrieb nur
+# hwt601_active_drive des Fahrtors (die HWT-Fusion ist ohnehin aus, SIM_ABWEICHUNG): Das Fahrtor
+# läuft dann mit drei Strängen (spin_passive_gate) wie am Jetson ohne Antrieb statt mit einem. Den
+# gespielten Antrieb fährt die Anlage in jedem Fall.
+OHNE_ANTRIEB_GRUND = ('freikommen:=true startet der Kern mit antrieb:=true erst nach der '
+                      'Antriebsprobe rückwärts (RUECKWAERTS_PROBE leer, Entscheidung 4.10); antrieb '
+                      'setzt hier nur hwt601_active_drive des Fahrtors (drei Stränge statt einem)')
+
+
+def start_ohne_antrieb(schalter: dict = None) -> bool:
+    """Startet die Simulation den Kern ohne Antrieb (nur mit freikommen=true)?"""
+    return (schalter or {}).get('freikommen') == 'true'
+
+
 def start_argumente(karte_yaml, zusatz_datei, schalter: dict = None) -> list:
     """Argumente des Kerns: die heutigen vier, dazu ``name:=wert`` je Schalter, dessen
     Wert von der Vorgabe abweicht (Reihenfolge von PRODUKT_SCHALTER). Alle auf
     Vorgabe: genau die Liste von vorher. Aus dem Manifest kommen nur Name und Wert,
-    nie ein Parameter."""
-    return ([f'karte:={karte_yaml}', 'antrieb:=true', 'rosbridge:=false',
+    nie ein Parameter. Seit Simulation F14 mit freikommen=true antrieb:=false
+    (OHNE_ANTRIEB_GRUND)."""
+    antrieb = 'false' if start_ohne_antrieb(schalter) else 'true'
+    return ([f'karte:={karte_yaml}', f'antrieb:={antrieb}', 'rosbridge:=false',
              f'zusatz_parameter:={zusatz_datei}']
             + [f'{name}:={wert}' for name, wert in schalter_abweichend(schalter or {})])
 
@@ -4005,6 +4023,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     zusatz = jazzy_zusatz(REPO, szenario_id)
     fehler = zusatz_pruefen(zusatz, REPO, szenario_id, schalter)
     ergebnis['sim_abweichungen'] = sim_abweichungen(szenario_id)
+    if start_ohne_antrieb(schalter):
+        # Seit Simulation F14: Kern mit antrieb:=false (OHNE_ANTRIEB_GRUND), festgehalten
+        ergebnis['start_ohne_antrieb'] = OHNE_ANTRIEB_GRUND
     if fehler:
         ergebnis['fehler'] = 'Zusatzdatei: ' + '; '.join(fehler)
         schreiben()
