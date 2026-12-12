@@ -853,7 +853,9 @@ def test_zweite_abweichung_braucht_den_vollen_knotennamen():
     assert 'mission_manager' in katalog and '/mission_manager' not in katalog
     kern = (REPO / 'src' / 'robot_bringup' / 'launch'
             / 'raumfahrt_kern.launch.py').read_text(encoding='utf-8')
-    assert "parameters=parameter(katalog, {" in kern
+    # seit Wiederfinden Commit 12 baut der Kern das Wörterbuch vorher als „auftrag“
+    # (ab pruefen um report_localization_state ergänzt); die Reihenfolge bleibt
+    assert "parameters=parameter(katalog, auftrag)" in kern
     assert "'cancel_go_to_room_on_estop': True," in kern
     knoten, name, wert = rs.SZENARIO_ABWEICHUNG['notaus_nur_tor']
     assert (knoten, name, wert) == ('/mission_manager', 'cancel_go_to_room_on_estop', False)

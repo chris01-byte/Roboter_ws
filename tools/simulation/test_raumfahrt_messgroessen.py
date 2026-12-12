@@ -1492,7 +1492,9 @@ def test_mit_aus_sendet_niemand_die_lagepruefung():
     lp = mg.LAGEPRUEFUNG_THEMA
     rang = rp.wiederfinden_rang
     aus, beob = mg.schalter_voll(), mg.schalter_voll({'wiederfinden': 'beobachten'})
-    assert mg.status_stumm_soll(aus) == (lp,) and mg.status_stumm_soll(beob) == ()
+    st = mg.STETIGKEIT_THEMA
+    assert st == rp.STETIGKEIT
+    assert mg.status_stumm_soll(aus) == (lp, st) and mg.status_stumm_soll(beob) == (st,)
     # wie raumfahrt_pruefen: unter der Stufe der Quelle stumm, ab ihr genau ein Sender
     for stufe in ('aus', 'beobachten'):
         stumm = mg.status_stumm_soll(mg.schalter_voll({'wiederfinden': stufe}))

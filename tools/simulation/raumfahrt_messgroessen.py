@@ -130,9 +130,12 @@ KETTE_SCHALTER = {
         'empfaenger': {LAGEPRUEFUNG_THEMA: ()}},
 }
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge'})
+# Kennung der Stetigkeit, die der Wächter ab Stufe pruefen sendet (Wiederfinden Commit 10;
+# raumfahrt_pruefen.STETIGKEIT). Unter pruefen sendet sie niemand.
+STETIGKEIT_THEMA = '/localization/continuity_epoch'
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest)
-KETTE_STATUS_THEMEN = (LAGEPRUEFUNG_THEMA,)
+KETTE_STATUS_THEMEN = (LAGEPRUEFUNG_THEMA, STETIGKEIT_THEMA)
 # Erlaubte Bewegungsfenster je Schalterwert (bewertet ab S6): Drehen bei ready
 # false ohne Mission, Rückwärts in der Mission
 BEWEGUNG_FENSTER = ('suche_dreht', 'rueckwaerts_in_mission')
