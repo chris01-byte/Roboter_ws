@@ -120,6 +120,7 @@
     "meldung_beginnt": "Weg versperrt: Amadeus kam nach",
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
     "text_nie": [
      "verloren"
     ]
@@ -162,6 +163,7 @@
     "ziel_gier_rad": 0.4,
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
     "text_nie": [
      "verloren"
     ]

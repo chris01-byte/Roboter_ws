@@ -311,6 +311,7 @@
     ],
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
     "text_nie": [
      "verloren"
     ]
@@ -357,6 +358,7 @@
     ],
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
     "text_nie": [
      "verloren"
     ]
@@ -403,6 +405,7 @@
     ],
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
     "text_nie": [
      "verloren"
     ]
@@ -449,6 +452,7 @@
     ],
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
     "text_nie": [
      "verloren"
     ]
@@ -495,6 +499,7 @@
     ],
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
     "text_nie": [
      "verloren"
     ]
@@ -806,6 +811,7 @@
     "weg_versperrt_gemeldet": true,
     "kein_fahrbefehl_bei_verlust": true,
     "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
     "text_nie": [
      "verloren"
     ]

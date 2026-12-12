@@ -2532,6 +2532,8 @@ VERLUST_NULL_FRIST_S = round(TOR_TAKT_S + GLAETTER_RAMPE_S + 2 * GLAETTER_TAKT_S
                              + MONITOR_FRIST_S, 3)
 # Knoten, deren Zeilen in launch.log zum „Log des Wächters“ gehören
 WAECHTER_KNOTEN = 'localization_guard'
+# … und zum Log des mission_manager (texte_nie)
+MISSION_KNOTEN = 'mission_manager'
 # Vergleich der nachgerechneten Halteregel mit dem echten Wächter: Unterschiede kürzer als
 # ein Takt des Wächters (publish_rate_hz 5,0) plus ein Takt der Nachrechnung zählen nicht
 VERGLEICH_TOLERANZ_S = round(0.2 + HALTEREGEL_TAKT_S, 3)
@@ -2886,12 +2888,12 @@ def annahme_nur_bestaetigt(missionen, proben, ab: float, bis: float, spruenge=()
             'bei_falscher_lage_s': falsch[:20]}
 
 
-def waechter_log(text: str, start_wand: float, bis: float = math.inf) -> list:
-    """Zeilen des Wächters aus launch.log bis ``bis`` -> [(t_s, Text)]."""
+def knoten_log(text: str, start_wand: float, knoten: str, bis: float = math.inf) -> list:
+    """Zeilen eines Knotens aus launch.log bis ``bis`` -> [(t_s, Text)]."""
     aus = []
     for zeile in (text or '').splitlines():
         m = LOG_ZEILE_MG.match(zeile.strip())
-        if m is None or m.group('knoten') != WAECHTER_KNOTEN:
+        if m is None or m.group('knoten') != knoten:
             continue
         t = round(float(m.group('zeit')) - start_wand, 3)
         if t <= bis:
@@ -2899,14 +2901,36 @@ def waechter_log(text: str, start_wand: float, bis: float = math.inf) -> list:
     return aus
 
 
+def waechter_log(text: str, start_wand: float, bis: float = math.inf) -> list:
+    """Zeilen des Wächters aus launch.log bis ``bis`` -> [(t_s, Text)]."""
+    return knoten_log(text, start_wand, WAECHTER_KNOTEN, bis)
+
+
+# Zustände ohne eigenen Text, die „verloren“ bedeuten (seit der Gegenprüfung in texte_nie):
+# Phase lost des Wächters und pose_check.lost, jeweils nur mit einer Art, für die das Produkt
+# „verloren“ schreibt (execution_policy: refuted, unbidden; unconfirmed heißt dort „nicht
+# mehr bestätigt (Neues im Blick)“, Entscheidung 3.12 a); gelesen als dieser Text
+ZUSTAND_VERLOREN_TEXT = 'Standort verloren'
+ARTEN_VERLOREN = ('refuted', 'unbidden')
+# Name einer Phase des mission_manager in der Ausgabe des Werkzeugs („Phase
+# lokalisierung_verloren: …“): ein Zustandsname für jeden Verlust, auch „Neues im Blick“,
+# kein Text für die App; wie die Phase im Status nicht gelesen
+PHASE_IM_WERKZEUG = re.compile(r'Phase [a-z_]+')
+
+
 def texte_nie(woerter, waechter, mission, text: str = '', start_wand: float = 0.0,
-              bis: float = math.inf) -> dict:
+              bis: float = math.inf, werkzeug_text: str = '') -> dict:
     """Wo kommt eines der ``woerter`` vor (ohne Groß- und Kleinschreibung)?
 
     Gelesen bis ``bis``: Status des Wächters (Gründe, Grund des Verlusts und der
-    Lageprüfung, Grund für das Ende der Stetigkeit), sein Log (launch.log) und die Texte
-    des mission_manager (message, last_rejection, Standorttext). Nicht gelesen: die Phase
-    des mission_manager (ein Zustandsname wie lokalisierung_verloren, kein Text für die App).
+    Lageprüfung, Grund für das Ende der Stetigkeit; seit der Gegenprüfung auch Phase lost
+    und pose_check.lost mit einer Art aus ARTEN_VERLOREN, gelesen als
+    ZUSTAND_VERLOREN_TEXT), die Logs von Wächter und, seit der Gegenprüfung,
+    mission_manager (launch.log), die Texte des mission_manager (message, last_rejection,
+    Standorttext) und, seit der Gegenprüfung, die Ausgabe des Werkzeugs (``werkzeug_text``,
+    raumauftrag.log; ohne Laufzeit, ganz gelesen, ohne Phasennamen). Nicht gelesen: die
+    Phase des mission_manager (ein Zustandsname wie lokalisierung_verloren für jeden
+    Verlust, auch „Neues im Blick“, kein Text für die App).
     -> {'erfuellt', 'treffer': [[Quelle, t, Text], …]}"""
     suche = [str(w).lower() for w in woerter or ()]
     treffer = []
@@ -2919,13 +2943,21 @@ def texte_nie(woerter, waechter, mission, text: str = '', start_wand: float = 0.
             continue
         for name in ('verlust_grund', 'lage_grund', 'gruende', 'epoche_ende'):
             pruefen(f'waechter.{name}', z[0], z[_WS[name]])
+        if z[_WS['phase']] == 'lost' and z[_WS['verlust_art']] in ARTEN_VERLOREN:
+            pruefen('waechter.phase_lost', z[0], ZUSTAND_VERLOREN_TEXT)
+        if z[_WS['verloren']] is True and z[_WS['freigabe_art']] in ARTEN_VERLOREN:
+            pruefen('waechter.pose_check_lost', z[0], ZUSTAND_VERLOREN_TEXT)
     for t, zeile in waechter_log(text, start_wand, bis):
         pruefen('waechter.log', t, zeile)
+    for t, zeile in knoten_log(text, start_wand, MISSION_KNOTEN, bis):
+        pruefen('mission_manager.log', t, zeile)
     for z in mission or ():
         if z[0] > bis:
             continue
         for name in ('meldung', 'ablehnung', 'standort_text'):
             pruefen(f'mission_manager.{name}', z[0], z[_MS[name]])
+    for zeile in (werkzeug_text or '').splitlines():
+        pruefen('raumauftrag.log', None, PHASE_IM_WERKZEUG.sub('Phase …', zeile.strip()))
     return {'erfuellt': not treffer, 'woerter': list(woerter or ()), 'treffer': treffer[:30],
             'treffer_zahl': len(treffer)}
 
@@ -2992,7 +3024,7 @@ def halteregel_vergleich(halte: dict, waechter, bis: float = math.inf,
 def standort_messen(waechter, mission, bereit, befehle, verlauf, proben, missionen,
                     text: str = '', start_wand: float = 0.0, t_bezug=None,
                     ab: float = -math.inf, bis: float = math.inf, woerter=(), spruenge=(),
-                    falsche_lage=()) -> dict:
+                    falsche_lage=(), werkzeug_text: str = '') -> dict:
     """Alle Messgrößen der Stufe pruefen aus den Verläufen (rein; ab ``ab``: Beginn der
     Beobachtung nach „bereit“, bis ``bis``: ihr Ende; ``t_bezug``: erstes ausgeführtes
     Ereignis; ``spruenge``: [(Beginn, Ende des Tragens)] der Versetzungen; ``falsche_lage``:
@@ -3015,7 +3047,8 @@ def standort_messen(waechter, mission, bereit, befehle, verlauf, proben, mission
     rechnen('annahme', lambda: annahme_nur_bestaetigt(
         missionen, proben, ab, bis, spruenge, waechter, falsche_lage))
     if woerter:
-        rechnen('texte', lambda: texte_nie(woerter, waechter, mission, text, start_wand, bis))
+        rechnen('texte', lambda: texte_nie(woerter, waechter, mission, text, start_wand, bis,
+                                           werkzeug_text))
     return aus
 
 

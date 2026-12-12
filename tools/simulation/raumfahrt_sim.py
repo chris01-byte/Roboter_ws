@@ -2619,7 +2619,8 @@ def lagepruefung_ergebnis(proben, verlauf, ereignisplan=None, bereit=None,
 
 
 def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missionen,
-                      text: str, start_wand: float, ergebnis: dict, woerter=()) -> dict:
+                      text: str, start_wand: float, ergebnis: dict, woerter=(),
+                      werkzeug_text: str = '') -> dict:
     """``ergebnis['standort']`` (seit Wiederfinden pruefen; rein, ohne ROS).
 
     Spalten und Verlauf von Wächter (WAECHTER_SPALTEN) und mission_manager
@@ -2646,7 +2647,7 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
         aus['auswertung'] = standort_messen(
             waechter, mission, bereit, befehle, verlauf, proben, missionen, text, start_wand,
             min(zeiten) if zeiten else None, -math.inf if ab is None else ab,
-            math.inf if bis is None else bis, woerter, spruenge, falsch)
+            math.inf if bis is None else bis, woerter, spruenge, falsch, werkzeug_text)
     except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
         aus['auswertung'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     lp = ergebnis.get('lagepruefung')
@@ -2657,6 +2658,14 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
         except Exception as fehler:  # noqa: BLE001
             lp['vergleich_waechter'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     return aus
+
+
+def werkzeug_text_lesen(ausgabe: Path) -> str:
+    """Ausgabe des Werkzeugs (raumauftrag.log) eines Laufs für texte_nie; leer ohne Datei."""
+    try:
+        return (Path(ausgabe) / 'raumauftrag.log').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return ''
 
 
 def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,
@@ -4967,7 +4976,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             mission_wf = list(beob.standort_mission)
         ergebnis['standort'] = standort_ergebnis(
             waechter_wf, mission_wf, bereit, befehle, verlauf, proben, missionen, text,
-            start_wand, ergebnis, (szenario.get('erwartet') or {}).get('text_nie') or ())
+            start_wand, ergebnis, (szenario.get('erwartet') or {}).get('text_nie') or (),
+            werkzeug_text_lesen(ausgabe))
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen

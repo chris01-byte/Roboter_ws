@@ -2093,9 +2093,27 @@ def test_texte_nie_in_status_log_und_mission_manager():
                   'Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).')]
     r = mg.texte_nie(['verloren'], waechter, mission, text, 1000.0)
     quellen = sorted(x[0] for x in r['treffer'])
-    assert quellen == ['waechter.epoche_ende', 'waechter.log'] and not r['erfuellt']
-    # Phase des mission_manager und sein Log zählen nicht; bis zum Ende der Beobachtung
+    # seit der Gegenprüfung auch das Log des mission_manager
+    assert quellen == ['mission_manager.log', 'waechter.epoche_ende', 'waechter.log']
+    assert not r['erfuellt']
+    # Phase des mission_manager (Zustandsname für jeden Verlust) zählt nicht; Phase lost mit
+    # unconfirmed (Neues im Blick, Entscheidung 3.12 a) ist nicht „verloren“; bis zum Ende
+    # der Beobachtung
     assert mg.texte_nie(['verloren'], waechter[:1], mission, '', 1000.0)['erfuellt']
+    neues = [_w(2.0, False, 'lost', 'unconfirmed', 'Neues im Blick', freigabe='unconfirmed',
+                verloren=True)]
+    assert mg.texte_nie(['verloren'], neues, mission)['erfuellt']
+    # Phase lost und pose_check.lost mit refuted gelten als „Standort verloren“, auch ohne Text
+    stumm = [_w(2.0, False, 'lost', 'refuted', None, freigabe='refuted', verloren=True)]
+    r = mg.texte_nie(['verloren'], stumm, [])
+    assert sorted(x[0] for x in r['treffer']) == ['waechter.phase_lost',
+                                                  'waechter.pose_check_lost']
+    # Ausgabe des Werkzeugs: Texte zählen, Phasennamen nicht
+    werkzeug = ('[   5,2 s] Mission: läuft (running), Phase lokalisierung_verloren: '
+                'Lokalisierungsfreigabe fehlt\n')
+    assert mg.texte_nie(['verloren'], [], [], werkzeug_text=werkzeug)['erfuellt']
+    r = mg.texte_nie(['verloren'], [], [], werkzeug_text=werkzeug + 'Ende: Standort verloren\n')
+    assert r['treffer'] == [['raumauftrag.log', None, 'Ende: Standort verloren']]
     assert mg.texte_nie(['verloren'], waechter, [], text, 1000.0, bis=1.5)['erfuellt']
     assert mg.texte_nie(['VERLOREN'], [], [_m(1.0, ablehnung='Standort verloren')])[
         'treffer'][0][0] == 'mission_manager.ablehnung'

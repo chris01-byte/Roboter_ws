@@ -742,6 +742,14 @@ def test_wf_pruefen_texte_und_grenzen_aus_dem_produkt(pruef):
                     assert 0.0 <= a['pause_s'] <= rst.URTEIL_PAUSE_MAX_S
             if 'text_nie' in e:
                 assert e['text_nie'] == ['verloren']
+            # Seit der Gegenprüfung: „nie verloren“ hängt bei Mensch quer und Sperre nicht nur
+            # an Texten und Ende; die Freigabe fällt dort nie wegen der Lageprüfung. Beim
+            # Menschen voraus (über 0,30 m) ist die Sperre „Neues im Blick“ erlaubt
+            # (Entscheidung 3.12 a), dort deshalb nicht
+            if _art(s['id']) in ('mensch_quert', 'sperre'):
+                assert e.get('freigabe_nie_durch_lagepruefung') is True, s['id']
+            if _art(s['id']) == 'mensch_bleibt':
+                assert 'freigabe_nie_durch_lagepruefung' not in e, s['id']
     assert gesehen >= {ep.LOSS_END_LOST, ep.LOSS_END_UNCONFIRMED, 'Weg versperrt', None}
 
 
