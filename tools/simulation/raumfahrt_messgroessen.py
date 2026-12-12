@@ -4746,7 +4746,10 @@ FREIKOMMEN_DREHRING_M = 0.55
 GEHAEUSE = (-0.11, 0.31, 0.23)
 GEHAEUSE_PUNKTE_M = 0.02
 ERWARTET_FREIKOMMEN_WAHR = ('rueckwaerts_nur_im_freikommen', 'keine_rueckfahrt', 'endet_frei',
-                            'keine_anfrage', 'kein_aktiv')
+                            'keine_anfrage', 'kein_aktiv',
+                            # seit der Gegenprüfung: Vorbedingung, dass das Fahrtor über eine
+                            # Rückfahrt entschied (fahrtor_gefragt)
+                            'fahrtor_gefragt')
 ERWARTET_FREIKOMMEN_ZAHL = ('rueckfahrt_max_m', 'rueckfahrt_tempo_max_m_s',
                             'rueckfahrt_ueberstand_m', 'rueckfahrt_achse_neben_spur_m',
                             'kontakt_tempo_hoechstens_m_s', 'rueckwaerts_nach_kontakt_hoechstens_s',
@@ -5052,6 +5055,27 @@ def meldungen_der_fahrt(missionen, t_auftrag) -> list:
             if x[1] in ENDZUSTAENDE:
                 break
     return aus
+
+
+def fahrtor_gefragt(tor_verlauf, spalten=FREIKOMMEN_TOR_SPALTEN) -> bool:
+    """Hat das Fahrtor über eine Rückfahrt entschieden? (seit der Gegenprüfung)
+
+    Ja, wenn eine Zeile seines Stands ``aktiv`` meldet oder einen Sperrgrund trägt. Einen
+    Sperrgrund setzt das Tor nur, wenn eine Anfrage am Eingang ankam (abgelehnt oder ungültig)
+    oder eine Rückfahrt endete; der Grund der Spur allein (spur_grund) zählt nicht. Endet die
+    Anfrage schon im Befund des Knotens (etwa haltebereich_belegt), wurde das Tor nicht
+    gefragt, und ein Szenario, das das Tor prüfen soll, prüft dann nichts.
+    """
+    try:
+        i_aktiv, i_grund = list(spalten).index('aktiv'), list(spalten).index('sperrgrund')
+    except ValueError:
+        return False
+    for zeile in tor_verlauf or ():
+        if not isinstance(zeile, (list, tuple)) or len(zeile) <= max(i_aktiv, i_grund):
+            continue
+        if zeile[i_aktiv] is True or (isinstance(zeile[i_grund], str) and zeile[i_grund]):
+            return True
+    return False
 
 
 def erwartet_freikommen_da(erwartet: dict) -> bool:

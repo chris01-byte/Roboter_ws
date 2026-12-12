@@ -194,6 +194,7 @@ from raumfahrt_messgroessen import (  # noqa: E402,F401
     FREIKOMMEN_TOR_SPALTEN, FREIKOMMEN_TOR_STAND_THEMA, RUECKFAHRT_SPUR_GRENZE_M,
     erwartet_freikommen_da, erwartet_freikommen_pruefen, freikommen_aufzeichnen, freikommen_knoten_zeile,
     freikommen_messen, freikommen_tor_zeile, freikommen_zeile_neu, meldungen_der_fahrt)
+from raumfahrt_messgroessen import fahrtor_gefragt as mg_fahrtor_gefragt  # noqa: E402
 from raumfahrt_stoerungen import (  # noqa: E402
     FREMDSENDER_TAKT_S, FREMDSENDER_THEMA, hinter_rechteck)
 
@@ -423,7 +424,9 @@ ERWARTET_SCHLUESSEL = frozenset({
     'kein_aktiv', 'rueckfahrt_max_m', 'rueckfahrt_tempo_max_m_s', 'rueckfahrt_ueberstand_m',
     'rueckfahrt_achse_neben_spur_m', 'kontakt_tempo_hoechstens_m_s',
     'rueckwaerts_nach_kontakt_hoechstens_s', 'rueckfahrten_genau', 'rueckfahrten_mindestens',
-    'rueckfahrten_max', 'meldung_enthaelt', 'tor_grund_enthaelt'})
+    'rueckfahrten_max', 'meldung_enthaelt', 'tor_grund_enthaelt',
+    # seit der Gegenprüfung bau/freikommen: Vorbedingung, dass das Fahrtor entschied
+    'fahrtor_gefragt'})
 # Was neben abgelehnt_beginnt im erwartet des Szenarios nicht stehen kann (es setzt
 # voraus, dass die erste Mission läuft)
 ERSTER_ABGELEHNT_OHNE = ('mission', 'meldung', 'meldung_beginnt', 'ziel_xy_m',
@@ -2955,13 +2958,22 @@ def bewerte(szenario: dict, m: dict):
         kontakt_fk = fk.get('kontakt') or {}
         # Vorbedingung: die Berührung kam rückwärts (sonst prüft der Lauf nicht, was er vorgibt)
         v['kontakt_rueckwaerts'] = bool(kontakt_fk.get('rueckwaerts'))
-        if 'kontakt_tempo_hoechstens_m_s' in e:
-            k['kontakt_tempo_hoechstens'] = hoechstens(kontakt_fk.get('tempo_m_s'),
-                                                       e['kontakt_tempo_hoechstens_m_s'])
-        if 'rueckwaerts_nach_kontakt_hoechstens_s' in e:
-            k['rueckwaerts_nach_kontakt_hoechstens'] = hoechstens(
-                kontakt_fk.get('rueckwaerts_befehl_nach_s'),
-                e['rueckwaerts_nach_kontakt_hoechstens_s'])
+        # Seit der Gegenprüfung: Die Kriterien an der Berührung gelten nur, wenn es eine
+        # Berührung gab; ohne sie wären sie formal falsch (hoechstens(None, …)) und zählten als
+        # Schutzverletzung, die es in der Welt nicht gab. Den Fall deckt die Vorbedingung ab.
+        if kontakt_fk:
+            if 'kontakt_tempo_hoechstens_m_s' in e:
+                k['kontakt_tempo_hoechstens'] = hoechstens(kontakt_fk.get('tempo_m_s'),
+                                                           e['kontakt_tempo_hoechstens_m_s'])
+            if 'rueckwaerts_nach_kontakt_hoechstens_s' in e:
+                k['rueckwaerts_nach_kontakt_hoechstens'] = hoechstens(
+                    kontakt_fk.get('rueckwaerts_befehl_nach_s'),
+                    e['rueckwaerts_nach_kontakt_hoechstens_s'])
+    if e.get('fahrtor_gefragt'):
+        # Seit der Gegenprüfung: Ein Szenario, das das Fahrtor prüfen soll, prüft nur etwas,
+        # wenn das Tor über eine Rückfahrt entschied (aktiv oder ein Sperrgrund im Stand)
+        v['fahrtor_gefragt'] = fk_ok and mg_fahrtor_gefragt(
+            fk.get('tor_verlauf'), fk.get('spalten_tor') or FREIKOMMEN_TOR_SPALTEN)
     if any(x.get('art') == 'fremdsender' for x in szenario.get('ereignisse') or ()):
         # Vorbedingung: der fremde Sender hat gesendet
         v['fremdsender_wirkt'] = fk_ok and (fk.get('fremdsender_gesendet') or 0) > 0

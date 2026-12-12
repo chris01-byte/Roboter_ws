@@ -190,6 +190,7 @@
      4
     ],
     "rueckwaerts_nur_im_freikommen": true,
+    "fahrtor_gefragt": true,
     "kein_kontakt": true
    },
    "muss_eintreten": [
@@ -226,6 +227,7 @@
      4
     ],
     "rueckwaerts_nur_im_freikommen": true,
+    "fahrtor_gefragt": true,
     "kein_kontakt": true,
     "keine_rueckfahrt": true,
     "meldung_enthaelt": [
@@ -545,6 +547,7 @@
      4
     ],
     "rueckwaerts_nur_im_freikommen": true,
+    "fahrtor_gefragt": true,
     "kein_kontakt": true,
     "keine_rueckfahrt": true,
     "tor_grund_enthaelt": [

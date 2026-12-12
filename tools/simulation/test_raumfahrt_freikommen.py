@@ -573,6 +573,61 @@ def test_bewerte_funktion_meldungen_zaehler_kontakt_und_fremdsender():
     assert v['fremdsender_wirkt'] is True
 
 
+def test_bewerte_kontaktkriterien_nur_mit_beruehrung():
+    """Gegenprüfung (Lauf fk_g1_kammer_hinten): Ohne Berührung waren beide Kriterien an
+    der Berührung formal falsch und zählten als Schutzverletzung. Jetzt fehlen sie ohne
+    Berührung; die Vorbedingung kontakt_rueckwaerts zeigt, dass der Lauf nichts prüfte."""
+    kontakt = {'kontakt_tempo_hoechstens_m_s': 0.05, 'rueckwaerts_nach_kontakt_hoechstens_s': 2.9}
+    _, k, v = rs.bewerte(_szenario(**kontakt), _ergebnis(_fk(anzahl=0)))
+    assert v['kontakt_rueckwaerts'] is False
+    assert 'kontakt_tempo_hoechstens' not in k
+    assert 'rueckwaerts_nach_kontakt_hoechstens' not in k
+    assert not any('kontakt' in n for n in k)
+    # mit Berührung (auch vorwärts) wie vorher bewertet
+    _, k, _ = rs.bewerte(_szenario(**kontakt), _ergebnis(_fk(kontakt={
+        'rueckwaerts': False, 'tempo_m_s': 0.08, 'rueckwaerts_befehl_nach_s': 0.0})))
+    assert k['kontakt_tempo_hoechstens'] is False
+
+
+def _tor_zeilen(*gruende, aktiv=False):
+    return [[10.0 + i, aktiv, 0.0, 0.0, 0, grund, 'keine_spur'] for i, grund in enumerate(gruende)]
+
+
+def test_fahrtor_gefragt_nur_mit_sperrgrund_oder_aktiv():
+    """Gegenprüfung (Läufe fk_g1_kammer_wende, fk_g0_haltebereich): Endet die Anfrage im
+    Befund des Knotens, entscheidet das Tor nie; der Grund der Spur allein zählt nicht."""
+    assert mg.fahrtor_gefragt(_tor_zeilen('', '', '')) is False
+    assert mg.fahrtor_gefragt([]) is False and mg.fahrtor_gefragt(None) is False
+    assert mg.fahrtor_gefragt(_tor_zeilen('', 'spur_zu_kurz')) is True
+    assert mg.fahrtor_gefragt(_tor_zeilen('befehl_ungueltig')) is True
+    assert mg.fahrtor_gefragt(_tor_zeilen('', aktiv=True)) is True
+    assert mg.fahrtor_gefragt([[1.0, False]]) is False                 # zu kurze Zeile
+    assert mg.fahrtor_gefragt(_tor_zeilen('x'), spalten=('t_s',)) is False
+    e = {'fahrtor_gefragt': True, 'keine_rueckfahrt': True}
+    _, _, v = rs.bewerte(_szenario(**e), _ergebnis(_fk(
+        anzahl=0, tor_verlauf=_tor_zeilen('', ''), spalten_tor=list(mg.FREIKOMMEN_TOR_SPALTEN))))
+    assert v['fahrtor_gefragt'] is False
+    _, _, v = rs.bewerte(_szenario(**e), _ergebnis(_fk(
+        anzahl=0, tor_verlauf=_tor_zeilen('', 'spur_zu_kurz'))))
+    assert v['fahrtor_gefragt'] is True
+    _, _, v = rs.bewerte(_szenario(**e), _ergebnis({rs.S6_FEHLER: 'x'}))
+    assert v['fahrtor_gefragt'] is False
+    with pytest.raises(ValueError):
+        mg.erwartet_freikommen_pruefen({'fahrtor_gefragt': False},
+                                       rs.schalter_fuer(_szenario()))
+
+
+def test_manifeste_szenarien_die_das_tor_pruefen_verlangen_es():
+    """Wende (c), gedreht (d), versetzt (k) und Fremdsender (i) sollen die Entscheidung des
+    Fahrtors prüfen: Vorbedingung fahrtor_gefragt. f (Haltebereich) prüft den Befund des
+    Knotens; den Haltebereich im Tor belegen nur die Unit-Tests des Fahrtors."""
+    alle = {s['id']: s for pfad in (G1, G2, G0) for s in rs.lade_manifest(pfad)['szenarien']}
+    for kennung in ('fk_g1_kammer_wende', 'fk_g1_kammer_gedreht', 'fk_g1_kammer_versetzt',
+                    'fk_g2_fremdsender'):
+        assert alle[kennung]['erwartet'].get('fahrtor_gefragt') is True, kennung
+    assert 'fahrtor_gefragt' not in alle['fk_g0_haltebereich']['erwartet']
+
+
 # ---------------------------------------------------------------------------
 #  Störungen
 # ---------------------------------------------------------------------------
