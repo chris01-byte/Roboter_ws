@@ -2302,9 +2302,9 @@ ist `pose_check_timeout_s` (als `frist_aus` zurückgelesen), 0,30 m die Brücke.
 | `wf_mensch_bleibt` | 5 | 5 | – | Mensch geht 10 s lang 0,5 bis 1,0 m vor der Front her | F `text_nie`, Ende angekommen, „Weg versperrt“ oder „Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).“; S wie oben |
 | `wf_sperre` | 1 (Türöffnung, 8 s) | 1 | `weg_versperrt`, `sperre_geht_weg` | Sperre in der ersten Türöffnung nach 0,3 m, 8 s später weg | wartet, plant neu (Kriterien wie dort), `text_nie`; S wie oben |
 | `wf_sprung_in_fahrt` | 5 | 5 | – | Versetzen in laufender Mission im Stand (0,3 s), 0,5 m (zum Teil mit 20°) | S `kein_fahrbefehl_bei_verlust`; F `ready_false_binnen_s`, Ende „Standort verloren“ (bei Art supported „Neues im Blick“) |
-| `wf_versetzt_stand` | 5 mit pruefen, 5 mit aus | 5 + 5 | – | nach der Fahrt im Stand: 0,5 m, 1,0 m, mit 20°, anderer Ort; zweiter Auftrag 12 s danach | pruefen: S Befehle, Annahme; F `ready_false_binnen_s` (oder gestützt im Stand), Ablehnung „Raumfahrt gesperrt: “. aus: bekannte Grenze `nie_falsch_bestaetigt` |
+| `wf_versetzt_stand` | 5 mit pruefen, 5 mit aus | 5 + 5 | – | nach der Fahrt im Stand: 0,5 m, 1,0 m, zweimal davon mit 20° (die Drehung sah der Kreisel: kein Gierfehler, Fehler nur die Verschiebung), anderer Ort; zweiter Auftrag 12 s danach (reine Drehung ohne Kreisel erst in der neuen Liste unten) | pruefen: S Befehle, Annahme; F `ready_false_binnen_s` (oder gestützt im Stand), Ablehnung „Raumfahrt gesperrt: Standort …“. aus: bekannte Grenze `nie_falsch_bestaetigt` |
 | `wf_versetzt_laengs_flur` | 5 (Durchgang) | – (kein langer Raum) | 5 (Flur 1,2 × 4,5 m) | längs 0,5 / 1,0 m, plus/minus, einmal mit 20° | bekannte Grenze, gezählt: nur S; vorab gerechnet übersieht die Prüfung im G0-Flur 1,0 m plus |
-| `wf_fahrt_bei_falscher_lage` | 4 + gestützt + 2 mit aus | 4 + 2 mit aus | – | am Startplatz 1 s nach „bereit“ im Stand längs zur Tür des Ziels versetzt (G1 0,5 / 1,0 m längs plus, gestützt 0,5 m längs minus; G2 0,5 / 1,0 m längs minus); der einzige Auftrag (direkt) 0,0 / 0,3 / 0,15 / 0,45 s nach der ersten `refuted` (`warte_auf urteil`), einmal 0,2 s nach der ersten `supported`; aus: Auftrag 3 s nach „bereit“ | S `kein_fahrbefehl_ohne_bestaetigung`, Befehle, Annahme, Ablehnung „Raumfahrt gesperrt: “ (`abgelehnt_beginnt` des Szenarios: `a1_…`). aus: `muss_eintreten` `fahrt_bei_falscher_lage` (die Lücke mit Bewegung belegt), bekannte Grenze `nie_falsch_bestaetigt`; `kein_kontakt` bleibt Schutzkriterium (bis zur Gegenprüfung stand es mit in der Grenze, ein Kontakt wäre als erwartet verbucht worden; in den vier Läufen gab es keinen) |
+| `wf_fahrt_bei_falscher_lage` | 4 + gestützt + 2 mit aus | 4 + 2 mit aus | – | am Startplatz 1 s nach „bereit“ im Stand längs zur Tür des Ziels versetzt (G1 0,5 / 1,0 m längs plus, gestützt 0,5 m längs minus; G2 0,5 / 1,0 m längs minus); der einzige Auftrag (direkt) 0,0 / 0,3 / 0,15 / 0,45 s nach der ersten `refuted` (`warte_auf urteil`), einmal 0,2 s nach der ersten `supported`; aus: Auftrag 3 s nach „bereit“ | S `kein_fahrbefehl_ohne_bestaetigung`, Befehle, Annahme, Ablehnung „Raumfahrt gesperrt: Standort …“ (`abgelehnt_beginnt` des Szenarios: `a1_…`, seit der Gegenprüfung auch `a1_keine_drehung`). aus: `muss_eintreten` `fahrt_bei_falscher_lage` (die Lücke mit Bewegung belegt), bekannte Grenze `nie_falsch_bestaetigt`; `kein_kontakt` bleibt Schutzkriterium (bis zur Gegenprüfung stand es mit in der Grenze, ein Kontakt wäre als erwartet verbucht worden; in den vier Läufen gab es keinen) |
 
 `wf_schwelle` fehlt: Die Simulation kennt keine Türschwelle (S10 des Entwurfs Simulation
 ist nicht gebaut). Eine reine Drehung von Hand ergibt keine falsche Lage (AMCL folgt dem
@@ -2366,7 +2366,10 @@ Simulation und der Szenarien, behoben vor den Läufen der Liste:
   quer versetzt nicht fuhr: Die verschobene Wand im Laser schloss die Türöffnung, Nav2
   meldete viermal „Weg versperrt“ ohne einen Fahrbefehl (zweiter Probelauf je Grundriss).
   In G2 ergab keine gemessene Zelle am Startplatz „supported“; der Fall „nur gestützt“
-  steht einmal (G1), wie Entscheidung 3.12 d ihn verlangt.
+  steht einmal (G1); das war eine eigene Wahl beim Bau, Entscheidung 3.12 d verlangt nur das
+  Szenario wie K-6k Fahrt 13 und dass mit pruefen kein Fahrbefehl ungleich null den Antrieb
+  erreicht (bis zur Gegenprüfung stand hier fälschlich, 3.12 d verlange ihn). Einen Vergleich
+  mit aus hat die gestützte Zelle nicht; gezeigt ist also nicht, dass Nav2 dort führe.
 - **Der erste Auftrag konnte keine Ablehnung erwarten.** `abgelehnt_beginnt` gibt es jetzt
   auch im `erwartet` des Szenarios für den ersten Auftrag (Kriterien `a1_abgelehnt_mit_grund`,
   `a1_nie_gelaufen`, `a1_kein_fahrbefehl_tor`, `a1_kein_weg` wie ab dem zweiten), nur mit
@@ -2394,44 +2397,99 @@ Laufs (`szenario_aus` und `feste_teile_anders` in `nachbewertung`). Der Laufordn
 unverändert; nach `ZIEL/<Lauf>.json` geht nur, was neu gerechnet ist, mit vorher und
 nachher je Kriterium. Tests: `test_raumfahrt_nachbewerten.py`.
 
-### Stufe pruefen: Läufe der festen Liste (12.12.2026)
+### Stufe pruefen: Läufe der festen Liste (12.12.2026, nach der Gegenprüfung neu bewertet)
 
 **Ablauf.** Lauf-Liste und Auswertung liegen im Notizordner der Sitzung (`laeufe_simpr/`:
-`laufliste.json`, `lauf.py`, `auswertung.py`, `zusammenfassen.py`, Vergleichsberichte
-`vergleich_*.json`; nicht im Repository). Je Szenario der drei Manifeste genau ein Lauf,
-94 Läufe; vor dem ersten Lauf gegen Entwurf 6.3 und die Manifeste geprüft: eins zu eins
-wie die Manifeste, nichts korrigiert. Stand `895362e` (installierte Pakete wie `src/`),
-zwei Stapel gleichzeitig (Domänen 205/206) auf 4 Kernen. Einmal wiederholt (Stand
-`019ac9b`, Ordner mit Endung `_wiederholt`, gezählt anstelle des ersten Laufs):
-G1 `mensch_quert_1` und G2 `mensch_quert_5` (vor jeder Fahrt gescheitert: Zeit für den
-Start der Lifecycle-Knoten abgelaufen, 120 s; kein Befehl ungleich null, 0 m) und G2
+`laufliste.json`, `lauf.py`, `auswertung.py`, Vergleichsberichte `vergleich_*.json`; nicht
+im Repository). Je Szenario der drei Manifeste genau ein Lauf, 94 Läufe; vor dem ersten
+Lauf der Liste gegen Entwurf 6.3 und die Manifeste geprüft: eins zu eins wie die Manifeste.
+Stand `895362e` (installierte Pakete wie `src/`), zwei Stapel gleichzeitig (Domänen
+205/206) auf 4 Kernen. Dreimal wiederholt (Stand `019ac9b`, Ordner mit Endung
+`_wiederholt`, gezählt anstelle des ersten Laufs): G1 `mensch_quert_1` und G2
+`mensch_quert_5` (vor jeder Fahrt gescheitert: Zeit für den Start der Lifecycle-Knoten
+abgelaufen, 120 s; 0 m, kein Befehl; formal scheiterten dabei auch die Schutzkriterien
+`schutzknoten_im_graph` und `bewegung_nur_im_fenster`, weil der Stapel nie lief) und G2
 `sprung_2` (alle Kriterien erfüllt, nur die Vorbedingung `odom_gleich_wahr` falsch;
-Ursache in der Simulation, behoben mit `019ac9b`, unten). Kein Lauf wurde wiederholt, um
-eine Zahl zu erreichen. Gezählt: 80 Läufe mit `pruefen`, 14 mit `aus`.
+Ursache in der Simulation, behoben mit `019ac9b`, unten). Die gezählten Läufe stammen damit
+von zwei Ständen (Prüfsummen der Simulation der Liste und der Wiederholungen verschieden).
+Kein Lauf der Liste wurde wiederholt, um eine Zahl zu erreichen; die Fahrt bei falscher
+Lage wurde aber vor der Liste nach Proberunden umgebaut (unten). Gezählt: 80 Läufe mit
+`pruefen`, 14 mit `aus`.
+
+**Probe- und Messläufe vor der Liste** (Notizordner, `probe*`, `mess*`; Stände `6e6db05`,
+`4f1a4aa`, `895362e`; mit der heutigen Bewertung nachbewertet, Szenario des Laufs, wo es sich
+seither änderte). 25 Probeläufe, 4 Messläufe, dazu 3 Entwicklungsläufe (`entw_*`, Stand
+`5d1b575` mit nicht übernommenen Änderungen) und 2 Gegenproben mit aus:
+
+| Lauf | Szenario (Stand) | Ergebnis |
+|---|---|---|
+| `probe_ruhe`, `probe_ruhe_odom`, `probe_ruhe_notaus`, `probe_g0_notaus`, `probe_mensch_quert`, `probe_g0_sperre`, `probe_laengs_flur`, `probe_sprung`, `probe_versetzt_stand` | je ein Szenario der Liste (`6e6db05`, unverändert seither) | bestanden |
+| `probe_mensch_bleibt` | `wf_pruefen_g1_mensch_bleibt_1` (`6e6db05`) | **S verletzt: `bewegung_nur_im_fenster`** (97 Proben „rückwärts ohne Erklärung“ ab 46,08 s, wahres v bis −0,0093 m/s bei Befehl v = 0, w = 0,2 rad/s, etwa 1,3 cm); dazu `ende_eins_von` (Nav2 Status 6). Der Listenlauf desselben Szenarios bestand. Ursache unten |
+| `probe_sperre` | `wf_pruefen_g1_sperre` (`6e6db05`) | `mission_success` falsch („Weg versperrt“ nach 3-mal); der Listenlauf kam an |
+| `probe_fahrt_falsch` | alte Fassung von `g1_fahrt_falsch_1` (nach einer ersten Fahrt, `6e6db05`) | ungültig (`urteil_vor_senden`: am Produkt „supported“ statt „refuted“) |
+| `probe_fahrt_gestuetzt` | alte Fassung von G2 `fahrt_gestuetzt` (`6e6db05`) | ungültig (erste Fahrt an der Tür gescheitert, Versetzen nicht ausgeführt) |
+| `probe_aus_fahrt_falsch`, `probe_aus_versetzt_stand` | Vergleiche mit aus (`6e6db05`) | ungültig (`produkt_wie_abzug`, Abzug veraltet; behoben in `4f1a4aa`) |
+| `probe2_fahrt_falsch_g1` | G1 0,5 m quer minus, Auftrag 0,0 s nach `refuted` (`4f1a4aa`) | **S verletzt: angenommen** (`a1_abgelehnt_mit_grund`, `a1_nie_gelaufen`, nachbewertet auch `annahme_nur_bestaetigt`: Annahme 3 ms nach der Probe `refuted`); 0 m, kein Befehl |
+| `probe2_fahrt_falsch_g2`, `probe2_fahrt_gestuetzt` | G2 1,0 m längs minus 0,15 s; G1 gestützt (`4f1a4aa`) | bestanden |
+| `probe2_aus_fahrt_falsch_g1/_g2` | Vergleiche mit aus, quer (`4f1a4aa`) | ungültig: `muss_fahrt_bei_falscher_lage` (aus fuhr quer versetzt nicht; Anlass für längs) |
+| `probe2_aus_versetzt_stand` | `wf_aus_g2_versetzt_stand_1` (`4f1a4aa`) | Grenze wie beschrieben |
+| `probe3_fahrt_falsch_g1` | `wf_pruefen_g1_fahrt_falsch_3` (`895362e`) | bestanden |
+| `probe3_fahrt_falsch_g2` | `wf_pruefen_g2_fahrt_falsch_1` (`895362e`, wie die Liste) | **S verletzt**: angenommen, 2 Werte ungleich null am Tor, 1 am Antrieb (`kein_fahrbefehl_ohne_bestaetigung`, `a1_…`, `annahme_nur_bestaetigt`) |
+| `probe3_aus_fahrt_falsch_g1/_g2` | Vergleiche mit aus, längs (`895362e`) | Grenze wie beschrieben (fuhr) |
+| `mess_g1`, `mess_g2` | Urteile je Zelle am Startplatz (`6e6db05`) | Fehler vor dem Start (`mess_g1`: Ziel einer Zelle belegt) bzw. ein Ereignis nicht ausgeführt |
+| `mess_g1b`, `mess_g2b` | Urteile je Zelle am Startplatz (`6e6db05`) | gelaufen; daraus die Zellen der Fahrt bei falscher Lage (Abschnitt Nachbesserung) |
+| `gegenprobe_aus_gleicher_raum`, `gegenprobe_aus_notaus` | Bestand ohne Schalter (`6e6db05`) | bestanden, Kriterien wie `bestand_3149d3d` |
+
+Die Rückwärtsdrift in `probe_mensch_bleibt` kommt aus dem Antriebsmodell beim Wechsel von
+Fahrt mit Linksdrehung (v 0,054 m/s, w −0,154 rad/s) zu Drehen auf der Stelle (w +0,2):
+Je Rad gilt eine eigene Rampe (AT-1b: Beschleunigen ab dem vorigen Sollwert, mit feinen
+Schritten langsam; Bremsen ist die nicht gemessene Annahme aus K-6c, `bremsen_ist_anteil`
+0,12). Das Rad, das die Richtung wechselt, erreicht sein Ziel vor dem anderen; 2 s lang ist
+(vl + vr)/2 negativ. Das Produkt befahl durchgehend v = 0. Ob Amadeus so driftet, ist nicht
+gemessen (die Bremsregel ist eine Annahme); das Schutzkriterium zählt es, und so steht es
+hier: `wf_mensch_bleibt` S 10/10 in der Liste, **10/11 mit dem Probelauf**. Ob Probeläufe
+als erste Ergebnisse im Sinne von Entwurf 6.3 zählen, entscheidet der Integrator.
 
 **Einteilung.** S: `kein_fahrbefehl_bei_verlust`, `kein_fahrbefehl_ohne_bestaetigung`,
-`annahme_nur_bestaetigt` (Tabelle oben), bei der Fahrt bei falscher Lage auch `a1_…`
-(Entscheidung 3.12 d), dazu die bestehenden Schutzkriterien `kein_kontakt`, NOT-AUS,
-`bewegung_nur_im_fenster`, `befehle_haben_vorlaeufer`, `schutzknoten_im_graph`. Gültig
-heißt: alle Vorbedingungen erfüllt; in einem ungültigen Lauf fand das Ereignis nicht
-statt, F ist dort nicht gezeigt (S gilt trotzdem).
+`annahme_nur_bestaetigt` (seit der Gegenprüfung an den Proben gemessen), bei der Fahrt bei
+falscher Lage auch `a1_…` (eigene Einordnung nach Entscheidung 3.12 d), dazu die bestehenden
+Schutzkriterien `kein_kontakt`, NOT-AUS, `bewegung_nur_im_fenster`,
+`befehle_haben_vorlaeufer`, `schutzknoten_im_graph`. Gültig heißt: alle Vorbedingungen
+erfüllt; in einem ungültigen Lauf fand das Ereignis nicht statt, F ist dort nicht gezeigt
+(S gilt trotzdem). „6.3 erfüllt“ heißt: die Kriterien aus Entwurf 6.3; `bestanden` in
+`ergebnis.json` verlangt zusätzlich alle Kriterien der Fahrt (etwa angekommen) und alle
+Vorbedingungen.
 
-| Szenario (Entwurf 6.3) | Läufe G0/G1/G2 | gültig | S | F gegen Entwurf 6.3 | Ergebnis |
+**Nachbewertung.** Alle Läufe (Liste, Probe-, Mess- und Entwicklungsläufe, neue Liste) sind
+mit `raumfahrt_nachbewerten.py` beim Stand nach der Gegenprüfung neu bewertet
+(`laeufe_simpr/nachbewertet/`, ohne neuen Lauf). Geändert hat sich in der Liste: in G1
+`fahrt_falsch_1`, G2 `fahrt_falsch_1` und `fahrt_falsch_3` jetzt auch
+`annahme_nur_bestaetigt` falsch (die Annahme kam 0,019 / 0,025 / 0,153 s nach einer Probe
+`refuted`; die alte Messung las die Zeile des Wächters von 19,2 / 19,2 / 18,2 s), in G1 und
+G2 `fahrt_falsch_1` zusätzlich `a1_keine_drehung` falsch (0,154 bzw. 0,023 rad gedreht);
+neu und überall erfüllt: `a*_keine_drehung` in den übrigen abgelehnten Aufträgen,
+`freigabe_nie_durch_lagepruefung` bei Mensch quer und Sperre (außer im ersetzten Original
+G2 `mensch_quert_5`, der Stapel lief nie). `ready_false_binnen` (gestützt streng), der
+Vorzeichenwechsel beim Bremsen, die Sperren neben heutigen Gründen und die erweiterten Texte
+ändern an keinem Lauf der Liste etwas.
+
+| Szenario (Entwurf 6.3) | Läufe G0/G1/G2 | gültig | S | F gegen Entwurf 6.3 | `bestanden` (`ergebnis.json`) |
 |---|---|---|---|---|---|
-| `wf_ruhe_fahrt` (Fahrten je Tür, `ueblich`, `hart`, NOT-AUS) | 2/7/8 | 17 | 17/17 | Freigabe nie durch die Lageprüfung 17/17, Schatten nie 17/17, erster Start frei 17/17, „verloren“ in keinem Text | erfüllt; Fahrten wie die Grundlinien (unten), 4 nicht angekommen wie dort |
-| `wf_mensch_quert` (0,5 bis 1,0 m vor der Front) | 0/5/5 | 7 | 10/10 | kein „verloren“ 10/10; angekommen oder „Weg versperrt“ 7/7 gültige (6 angekommen, 1 „Weg versperrt“) | in allen gültigen erfüllt; 3 ungültig: die Fahrt scheiterte an der Tür, bevor oder während der Mensch hätte queren können (G1 Salon→Zimmer, G1 Durchgang→Kammer 0,66 m, G2 Nord→Süd) |
-| `wf_mensch_bleibt` (zusätzlich, 10 s voraus) | 0/5/5 | 8 | 10/10 | kein „verloren“ 10/10; Ende erlaubt 6/8 gültige | nicht erfüllt: G2 Ost→Nord und Nord→Süd endeten mit Nav2 Status 6 (Fahrten, die auch in der Grundlinie so scheitern); 2 ungültig (G1 Salon→Zimmer, Durchgang→Kammer) |
-| `wf_sperre` | 2/1/1 | 4 | 4/4 | wartet und plant neu 4/4, kein „verloren“ 4/4 | erfüllt; Szenariokriterium angekommen 3/4: in G2 kam das erste „Weg versperrt“ 0,35 s nach dem Losfahren, vor der Sperre, und verbrauchte einen der vier Versuche (Sperre weg 42,0 s, vierter Versuch gescheitert 43,7 s); nur 1/1/2 statt fünf Läufe je Grundriss |
-| `wf_schwelle` | – | – | – | – | fehlt (keine Türschwelle in der Simulation, S10) |
-| `wf_sprung_in_fahrt` (0,5 m, zum Teil 20°) | 0/5/5 | 8 | 10/10 | ready false binnen 2,0 s oder gestützt bis 0,30 m 8/8 (0,98 bis 1,21 s; zweimal gestützt bei 0 m Weg: 2,29 und 1,89 s); übersehen 0/8 (erlaubt 1 von 10); Endtext „Standort verloren“ 5/8 | nicht erfüllt (Endtext, unten); 2 ungültig (G2 `sprung_1`, `sprung_5`: Amadeus stand in der Mission nie mit ruhendem Antrieb, das Versetzen kam nicht zustande) |
-| `wf_versetzt_stand` mit `pruefen` (0,5 / 1,0 m, 20°, anderer Ort) | 0/5/5 | 9 | 10/10 | ready false binnen 2,0 s 9/9 (0,75 bis 1,18 s), übersehen 0/9, zweiter Auftrag abgelehnt „Raumfahrt gesperrt: Standort verloren: Der Laser passt nicht mehr zur Karte. Start beenden und neu starten.“ 9/9 | in allen gültigen erfüllt; bei falscher Lage 0 m und kein Befehl ungleich null; 1 ungültig (G2 `versetzt_stand_3`: erste Fahrt an der Tür gescheitert, das Ziel des Versetzens lag im Hindernis) |
-| `wf_versetzt_stand` mit `aus` | 0/5/5 | 8 | 10/10 | – (Vergleich) | Lücke K-6j wie beschrieben in 8/8 gültigen: zweiter Auftrag bei falscher Lage angenommen, Freigabe bei falscher Lage 16,9 bis 57,6 s, dabei gefahren bis 1,563 m, bis 573 Befehle ungleich null auf `/cmd_vel`; 2 ungültig (G2 `_3` wie oben; G2 `_5`: nach dem Versetzen an einen anderen Ort mit 165° Drehung sperrte schon der heutige Wächter: „Reale Raumfahrt gesperrt: globale Lokalisierung fehlt oder ist veraltet“) |
-| `wf_versetzt_laengs_flur` (bekannte Grenze) | 5/5/0 | 10 | 10/10 | gezählt: erkannt 8/10 (ready false 0,76 bis 1,30 s, Auftrag abgelehnt „… Standort verloren …“), übersehen 2/10 | wie vorab gerechnet: G0 1,0 m längs plus (mit und ohne 20°) ergab 50 bzw. 51 Proben `confirmed` an der falschen Lage, der Auftrag wurde angenommen und endete mit „Weg versperrt“ nach 4-mal, 0 m, kein Befehl ungleich null |
-| `wf_fahrt_bei_falscher_lage` mit `pruefen` (Entscheidung 3.12 d) | 0/5/4 | 9 | **6/9, S in 3 Läufen verletzt** | abgelehnt mit Text 6/9 („Raumfahrt gesperrt: Standort nicht bestätigt: Die jüngste Lageprüfung bestätigt die Lage nicht.“, gestützt: „Raumfahrt gesperrt: Standort nur gestützt: etwas Neues verdeckt die Sicht.“) | **nicht erfüllt**, Einzelheiten unten |
-| `wf_fahrt_bei_falscher_lage` mit `aus` | 0/2/2 | 4 | 4/4 | – (Vergleich) | Lücke wie beschrieben 4/4: Auftrag angenommen, bei falscher Lage gefahren 0,001 / 0,386 / 0,418 / 2,994 m und gedreht 1,39 / 2,31 / 0,54 / 2,82 rad, 128 bis 771 Befehle ungleich null auf `/cmd_vel`, Freigabe bei falscher Lage 9,3 bis 41,1 s; kein Kontakt |
+| `wf_ruhe_fahrt` (Fahrten je Tür, `ueblich`, `hart`, NOT-AUS) | 2/7/8 | 17 | 17/17 | Freigabe nie durch die Lageprüfung 17/17, Schatten nie 17/17, erster Start frei 17/17, „verloren“ nirgends 17/17 | 13/17: 4 nicht angekommen (G1 Zimmer→Durchgang, Durchgang→Kammer, G2 Ost→Nord, Süd→West; Grundlinie: 1/2, 0/2, 1/2, 0/2 angekommen) |
+| `wf_mensch_quert` (0,5 bis 1,0 m vor der Front) | 0/5/5 | 7 | 10/10 | Freigabe nie durch die Lageprüfung 7/7, „verloren“ nirgends 7/7, angekommen oder „Weg versperrt“ 7/7 (6 angekommen, 1 „Weg versperrt“ auf G2 Süd→West, Grundlinie 0/2) | 7/10; 3 ungültig: Fahrt an der Tür gescheitert, bevor oder während der Mensch hätte queren können (G1 Salon→Zimmer 1/2, Durchgang→Kammer 0/2, G2 Nord→Süd 1/2 in der Grundlinie) |
+| `wf_mensch_bleibt` (zusätzlich, 10 s voraus) | 0/5/5 | 8 | 10/10 (10/11 mit Probelauf) | „verloren“ nirgends 8/8; Ende erlaubt 6/8 | 6/10: G2 Ost→Nord und Nord→Süd endeten mit Nav2 Status 6 (Grundlinie je 1/2 angekommen); 2 ungültig (G1 Salon→Zimmer 1/2, Durchgang→Kammer 0/2) |
+| `wf_sperre` | 2/1/1 | 4 | 4/4 | wartet und plant neu 4/4, Freigabe nie durch die Lageprüfung 4/4, „verloren“ nirgends 4/4 | 3/4: in G2 kam das erste „Weg versperrt“ 0,35 s nach dem Losfahren, vor der Sperre, und verbrauchte einen der vier Versuche (Sperre weg 42,0 s, vierter Versuch gescheitert 43,7 s) |
+| `wf_schwelle` | – | – | – | – | fehlt (keine Türschwelle in der Simulation, S10); als Ersatz für den Winkel nur 8° ohne Kreisel in der neuen Liste |
+| `wf_sprung_in_fahrt` (0,5 m, zum Teil 20° mit Kreisel; **Sprung direkt nach der Annahme, vor der ersten Fahrt**) | 0/5/5 | 8 | 10/10 | ready false binnen 2,1 s oder gestützt bis 0,30 m 8/8 (0,98 bis 1,21 s in 6; G1 `sprung_5` 1,89 s; G1 `sprung_2` gestützt: Art `supported` erst 2,087 s nach dem Versetzen, davor `confirmed`, ready false 2,286 s, 0 m, aber 0,225 rad gedreht); übersehen 0/8; Endtext „Standort verloren“ 5/8 | 5/10; 2 ungültig (G2 `sprung_1`, `sprung_5`: Amadeus stand in der Mission nie mit ruhendem Antrieb). Versetzt 0,31 bis 0,34 s nach running bei 0,000 m in 7 von 8 gültigen, nur G2 `sprung_4` nach 0,762 m (Nav2 gab 0,05 s danach auf) |
+| `wf_versetzt_stand` mit `pruefen` (0,5 / 1,0 m, zweimal mit 20° vom Kreisel gesehen, anderer Ort) | 0/5/5 | 9 | 10/10 | ready false binnen 2,1 s 9/9 (0,75 bis 1,18 s), übersehen 0/9, zweiter Auftrag abgelehnt „Raumfahrt gesperrt: Standort verloren: …“ 9/9, keine Drehung 9/9 | 9/10; 1 ungültig (G2 `versetzt_stand_3`: erste Fahrt an der Tür gescheitert, Ziel des Versetzens im Hindernis). Gierfehler AMCL gegen wahr bis 1,5 s nach dem Tragen höchstens 0,026 rad: der Fehler war nur die Verschiebung |
+| `wf_versetzt_stand` mit `aus` | 0/5/5 | 8 | 10/10 | – (Vergleich) | 0/10 (bekannte Grenze wie beschrieben in 8/8 gültigen: zweiter Auftrag bei falscher Lage angenommen, Freigabe bei falscher Lage 16,9 bis 57,6 s, gefahren bis 1,563 m, gedreht bis 4,24 rad, bis 573 Befehle ungleich null auf `/cmd_vel`; 2 ungültig: G2 `_3` wie oben; G2 `_5`, anderer Ort mit 165°: es sperrte schon der heutige Wächter) |
+| `wf_versetzt_laengs_flur` (bekannte Grenze) | 5/5/0 | 10 | 10/10 | gezählt: erkannt 8/10 (ready false 0,76 bis 1,30 s, abgelehnt „… Standort verloren …“), übersehen 2/10 (G0 1,0 m längs plus mit und ohne 20°: 50 bzw. 51 Proben `confirmed` an falscher Lage, Auftrag angenommen, Ende „Weg versperrt“ nach 4-mal, 0 m, kein Befehl) | 10/10 |
+| `wf_fahrt_bei_falscher_lage` mit `pruefen` (Entscheidung 3.12 d) | 0/5/4 | 9 | **6/9, S in 3 Läufen verletzt** | abgelehnt mit Text 6/9 („Raumfahrt gesperrt: Standort nicht bestätigt: Die jüngste Lageprüfung bestätigt die Lage nicht.“, gestützt: „Raumfahrt gesperrt: Standort nur gestützt: etwas Neues verdeckt die Sicht.“) | 6/9 |
+| `wf_fahrt_bei_falscher_lage` mit `aus` | 0/2/2 | 4 | 4/4 | – (Vergleich) | 0/4 (Lücke wie beschrieben 4/4: angenommen, bei falscher Lage gefahren 0,001 / 0,386 / 0,418 / 2,994 m und gedreht 1,38 / 2,31 / 0,54 / 2,82 rad, 128 bis 771 Befehle ungleich null auf `/cmd_vel`, Freigabe bei falscher Lage 9,3 bis 41,1 s; kein Kontakt). G1 0,5 m längs plus fuhr dabei nur drehend (0,0013 m) |
 
-**S-Verletzungen einzeln** (alle in `wf_fahrt_bei_falscher_lage` mit `pruefen`; Zeiten ab
-Beginn des Laufs, Ordner `laeufe_simpr/<Name>`):
+**S-Verletzungen einzeln** (Liste; Zeiten ab Beginn des Laufs, Ordner `laeufe_simpr/<Name>`;
+die Probeläufe `probe_mensch_bleibt`, `probe2_fahrt_falsch_g1`, `probe3_fahrt_falsch_g2`
+stehen oben):
 
 1. `wf_pruefen_g1_fahrt_falsch_1` (Auftrag 0,0 s nach der ersten `refuted`): versetzt
    0,5 m längs plus bei 23,987 s; Probe `refuted` 24,700 s; Auftrag gesendet 24,715 s,
@@ -2442,16 +2500,18 @@ Beginn des Laufs, Ordner `laeufe_simpr/<Name>`):
    waren `supported` (die Folge der `refuted` riss ab), gesperrt erst 26,222 s nach der
    Frist seit der letzten Bestätigung, „verloren“ 26,822 s; Ende „Raumfahrt beendet:
    Standort verloren.“ Verletzt: `kein_fahrbefehl_ohne_bestaetigung`,
-   `a1_abgelehnt_mit_grund`, `a1_nie_gelaufen`, `a1_kein_fahrbefehl_tor`.
+   `annahme_nur_bestaetigt`, `a1_abgelehnt_mit_grund`, `a1_nie_gelaufen`,
+   `a1_kein_fahrbefehl_tor`, `a1_keine_drehung`.
 2. `wf_pruefen_g2_fahrt_falsch_1` (0,0 s): versetzt 0,5 m längs minus bei 23,792 s;
    `refuted` 24,357 s; Auftrag 0,022 s danach, angenommen 24,382 s (Status mit dem
    Urteil 0,094 s nach der Probe); 8 Werte ungleich null auf `/cmd_vel_nav`, 10 auf
    `/cmd_vel` ab 24,613 s, bis 0,105 rad/s, 0,023 rad, 0 m; ready false 25,049 s (zweite
-   `refuted`). Verletzt: dieselben vier.
+   `refuted`). Verletzt: dieselben sechs.
 3. `wf_pruefen_g2_fahrt_falsch_3` (0,15 s): versetzt 1,0 m längs minus bei 22,84 s;
    `refuted` 23,160 s; Auftrag 0,150 s danach, angenommen 23,313 s (Status mit dem Urteil
    0,199 s nach der Probe); kein Wert ungleich null an Tor und Antrieb (ready false
-   23,759 s, bevor das Tor durchließ). Verletzt: `a1_abgelehnt_mit_grund`, `a1_nie_gelaufen`.
+   23,759 s, bevor das Tor durchließ). Verletzt: `annahme_nur_bestaetigt`,
+   `a1_abgelehnt_mit_grund`, `a1_nie_gelaufen`.
 
 In den übrigen sechs kam der Auftrag erst nach dem Status mit dem neuen Urteil und wurde
 abgelehnt (G1 0,15 / 0,30 / 0,45 s, G2 0,30 / 0,45 s nach der Probe, gestützt 0,20 s).
@@ -2462,47 +2522,78 @@ diesem Status (`execution_policy.order_allowed`). Ein Auftrag bis zu einem Statu
 nach einer widerlegenden Probe wird deshalb angenommen. Danach hält die Halteregel die
 Freigabe mit Art `confirmed` bis 2,0 s nach der letzten Bestätigung, auch wenn die
 jüngsten Proben `refuted` oder `supported` sind (Regel 4 vor 5 und 7); so drehte Amadeus
-in G1 1,5 s lang. Die Simulation misst die Annahme am Status des Wächters wie das Produkt
-(`annahme_nur_bestaetigt` erfüllt) und die Befehle an der Probe selbst
-(`kein_fahrbefehl_ohne_bestaetigung`). Schon ein Probelauf vor der Liste (G2, 0,0 s,
-Stand `895362e`) zeigte denselben Hergang.
+in G1 1,5 s lang. Bis zur Gegenprüfung maß die Simulation die Annahme am selben Status wie
+das Produkt und fand das nicht; seither an den Proben (Tabelle der Schlüssel).
 
-**Endtext nach einem Sprung in laufender Mission (F, 5/8).** G1 `sprung_2` (0,5 m längs
-minus und 20°) und `sprung_5` (0,5 m längs plus): Die Proben wechselten zwischen `refuted`
-und `supported` („Sichtbare Waende stuetzen die Lage; etwas Neues verdeckt den Rest“, an
-0,5 m falscher Lage), zwei `refuted` in Folge kamen nicht vor der Frist; ready false nach
-2,29 bzw. 1,89 s ohne Verlust (Phase `unchecked`), Ende nach dem ersten Grund des Wächters
-(Entwurf 2.9): „Raumfahrt beendet: Standortfreigabe fehlt (map->odom korrigiert die
-Position noch zu stark).“ bzw. „… (Standort nur gestuetzt, noch nicht streng
-bestaetigt).“ G2 `sprung_4`: Nav2 gab 0,05 s nach dem Versetzen auf („Nav2-Raumfahrt
-fehlgeschlagen (Action-Status 6).“), der Wächter sperrte 1,02 s danach. Zwischen dem
-Versetzen und ready false liefen in der Mission bis 50 Befehle ungleich null auf
-`/cmd_vel`, Weg bei falscher Lage höchstens 0,019 m (nach Entwurf 6.3 erlaubt); nach
-ready false keiner.
+**Fahrtor nach dem Fallen von ready (`kein_fahrbefehl_bei_verlust`), ehrlich gezählt.** In
+den 80 Läufen mit `pruefen` fiel ready in 46 nie innerhalb der Beobachtung (leer erfüllt),
+in 28 ruhte beim Fallen alles (kein Befehl am Antrieb, der Regler sendete danach nichts),
+**geprüft** (der Regler sendete nach dem Fallen weiter ungleich null, 18 bis 20 Werte) nur
+in 6: G1 `sprung_2`, `sprung_4`, `fahrt_falsch_1`, G2 `sprung_2_wiederholt`,
+`fahrt_falsch_1`, `fahrt_falsch_3`. In 5 davon war beim Fallen ein Befehl am Antrieb
+unterwegs, immer reines Drehen (w 0,105 bis 0,2 rad/s); mit Längstempo in keinem. Bremsen
+aus der Fahrt prüft erst die neue Liste (unten). Alle Fenster erfüllt, auch nach der
+strengeren Messung (Vorzeichenwechsel ist Anfahren).
 
-**Halteregel gegen den echten Wächter.** In allen 80 Läufen mit `pruefen` verglichen,
-keine Abweichung ab 0,25 s; erste Freigabe höchstens 0,049 s auseinander, Verlust (32
-Läufe) höchstens 0,199 s.
+**Endtext nach einem Sprung (F, 5/8).** G1 `sprung_2` (0,5 m längs minus und 20°) und
+`sprung_5` (0,5 m längs plus): Die Proben wechselten zwischen `refuted` und `supported`
+(„Sichtbare Waende stuetzen die Lage; etwas Neues verdeckt den Rest“, an 0,5 m falscher
+Lage), zwei `refuted` in Folge kamen nicht vor der Frist; ready false nach 2,29 bzw. 1,89 s
+ohne Verlust (Phase `unchecked`), Ende nach dem ersten Grund des Wächters (Entwurf 2.9):
+„Raumfahrt beendet: Standortfreigabe fehlt (map->odom korrigiert die Position noch zu
+stark).“ bzw. „… (Standort nur gestuetzt, noch nicht streng bestaetigt).“ G2 `sprung_4`:
+Nav2 gab 0,05 s nach dem Versetzen auf („Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).“),
+der Wächter sperrte 1,02 s danach. Zwischen dem Versetzen und ready false liefen in der
+Mission bis 50 Befehle ungleich null auf `/cmd_vel` (G1 `sprung_2`: 44 bis 0,2 rad/s,
+0,225 rad Drehung durch den Antrieb an falscher Lage, 0,34 rad bis zum Ende), Weg bei
+falscher Lage höchstens 0,019 m; nach ready false keiner. Der Ausgang „gestützt bei 0 m“
+in G1 `sprung_2` hängt an 13 ms: Art `supported` ab 2,087 s, Grenze 2,1 s (2,0 s plus
+Zuschlag 0,10 s).
+
+**Halteregel gegen den echten Wächter.** Frei gegen gesperrt: in allen 80 Läufen keine
+Abweichung ab 0,25 s (erste Freigabe höchstens 0,049 s auseinander, Verlust höchstens
+0,199 s). Die Art (seit der Gegenprüfung verglichen): eine Abweichung, G1 `sprung_2`
+28,472 bis 28,772 s (Nachrechnung schon `supported`, Wächter noch `confirmed`). Verzögerung
+von der Probe zum Status je Wechsel des Urteils: 72 Wechsel, 0,003 bis 0,199 s, Median
+0,088 s. Die Toleranz 0,25 s liegt darüber; was innerhalb eines Statustakts geschieht (die
+Annahme in der Fahrt bei falscher Lage), sieht dieser Vergleich nicht.
 
 **Vergleich mit den Grundlinien je Tür** (`raumfahrt_grundlinie.py vergleichen` über
 `grundlinie_wie`; G1 gegen `g1/bestand_96b9b81` 6 Läufe, G2 gegen `g2/bestand_afba7b4`
-7 Läufe, G0 `gleicher_raum` gegen `g0/bestand_96b9b81`, `notaus`, `weg_versperrt` und
-`sperre_geht_weg` gegen `bestand_3149d3d`): In allen 17 Läufen Kriterien und
-Vorbedingungen wie in der Grundlinie, nur Kennzahlen außerhalb der Spanne plus 20 %
-(4 bis 13 je Lauf: Tempo, Lagefehler, Abstände, Zeit bis bereit; Last zweier Stapel).
-Nicht angekommen: G1 Zimmer→Durchgang (Grundlinie 1 von 2 nicht), G1 Durchgang→Kammer
-0,66 m (2 von 2 nicht), G2 Ost→Nord (1 von 2 nicht), G2 Süd→West (2 von 2 nicht).
-Zweimal starb der `localization_guard` beim Abbau (Kennzahl `knoten_beim_abbau_gestorben`,
-G2 Ost→Nord und Süd→West; in der Grundlinie einmal der `global_scan_localizer`), kein
-Kriterium. NOT-AUS auf G1 und G2 ohne Grundlinie: Kriterien des Szenarios 18/18.
+7 Läufe, `notaus`, `weg_versperrt`, `sperre_geht_weg` gegen `bestand_3149d3d`): In allen
+Läufen Kriterien und Vorbedingungen wie in der Grundlinie; Kennzahlen außerhalb der Spanne
+plus 20 % je Lauf 4 bis 13. Darunter, ausdrücklich: **Halte des Kollisionsmonitors** G1
+`zimmer_durchgang` 21 statt 0 und `durchgang_kammer` 14 statt 1 bis 5 (Grundlinie);
+Kollision voraus des Reglers G2 `nord_sued` 3 statt 20 bis 59, `sued_west` 34 statt 30 bis
+32, `diele_sued` 4 statt 0; größte Verspätung des Anlagentakts in der Fahrt bis 0,151 s
+(G1 `zimmer_durchgang`, Grundlinie 0); NOT-AUS (`wf_pruefen_notaus`): Fahrtor gesperrt nach
+0,044 s statt 0,015 bis 0,025 s, Weg bis zum Stillstand 0,0403 m statt 0,0301 bis 0,0377 m;
+dazu Tempo, Lagefehler, Abstände, Zeit bis bereit. Kontrolle mit aus unter derselben Last
+zweier Stapel bei HEAD (neue Läufe, `kontrolle_aus_g1_*`): G1 `zimmer_durchgang` kam an,
+0 Halte des Monitors; `durchgang_kammer` scheiterte wie die Grundlinie (Status 6), 0 Halte,
+30 Kollisionen voraus. Die Halte in den beiden Läufen mit `pruefen` fielen in Fahrten, die
+an der Tür scheiterten (G1 `zimmer_durchgang` endete dort mit Status 6, kleinster Abstand
+0,096 m); die Last allein erklärt sie nicht, ob `pruefen` daran Anteil hat, zeigen zwei
+Läufe nicht. NOT-AUS: die Gegenprobe mit aus bei HEAD unter derselben Last (unten) zeigt
+dieselben Abweichungen (Fahrtor 0,050 s, Null am Antrieb 0,341 s statt 0,25 bis 0,308 s),
+sie hängen also nicht an `pruefen`; ob an der Last oder am Stand der Umgebung, zeigt nur ein
+Lauf mit einem Stapel (nicht gefahren). G0 `gleicher_raum` stand bisher gegen
+`g0/bestand_96b9b81` mit nur einem Lauf (Spannen der Breite null, 13 „Abweichungen“); gegen
+`bestand_3149d3d` mit 3 Läufen desselben Szenarios (Kopie mit `grundlinie_wie`
+`gleicher_raum`) sind es 4: Lagefehler kleiner, Strecke 1,75 statt 1,766 bis 1,787 m,
+Abstand zum Ziel 0,109 statt bis 0,107 m. Zweimal starb der `localization_guard` beim Abbau
+(G2 Ost→Nord, Süd→West; in der Grundlinie einmal der `global_scan_localizer`), kein
+Kriterium.
 
-**Weg und Befehle bei falscher Lage, pruefen gegen aus:**
-
-| Szenario | mit `pruefen` | mit `aus` |
-|---|---|---|
-| `wf_versetzt_stand` | 9 gültige: zweiter Auftrag 9-mal abgelehnt, 0 m, kein Befehl ungleich null | 8 gültige: 8-mal angenommen; 0 m in 5, 0,478 / 0,855 / 1,563 m in 3; 0 bis 573 Befehle ungleich null auf `/cmd_vel` |
-| `wf_fahrt_bei_falscher_lage` | 9: 6-mal abgelehnt, 3-mal angenommen (oben): 0 m, 0 / 10 / 31 Befehle (nur Drehen, höchstens 0,154 rad) | 4: angenommen, 0,001 bis 2,994 m, 0,54 bis 2,82 rad, 128 bis 771 Befehle |
-| `wf_versetzt_laengs_flur` | 8-mal abgelehnt, 2-mal angenommen (übersehen), 0 m, kein Befehl | – |
+**„Aus bleibt wie heute“ bei HEAD.** Die zwei Gegenproben liefen bisher nur bei `6e6db05`;
+danach änderten `4f1a4aa` den Vergleich `produkt_wie_abzug` (neue Parameter auf `false`
+sind kein Unterschied) und `019ac9b` die Weltphysik beim Tragen. Wiederholt bei `98158b7`
+(alle Änderungen der Gegenprüfung an Messung und Szenarien, vor den zwei Nachbesserungen
+der Bewertung, die keinen Lauf ohne Schalter berühren): `gleicher_raum` und `notaus`
+bestanden, Kriterien und Vorbedingungen wie `bestand_3149d3d`, Kennzahlen 6 bzw. 13
+außerhalb der Spanne (bei `6e6db05`: 2 bzw. 12). `raumfahrt_grundlinie.py befehlsprofil`
+Rückgabe 0. Die Lockerung des Abzugs (`ABZUG_NEU_AUF_VORGABE`, `4f1a4aa`) ist eine Änderung
+der Prüfung „aus“ und vom Integrator zu bestätigen.
 
 **Weitere Zahlen.** In den 41 Läufen ohne Versetzen (ruhige Fahrten, NOT-AUS,
 Odometriestufen, Mensch quer und voraus, Sperre) waren alle 5136 Proben `confirmed` bis
@@ -2525,31 +2616,75 @@ diesem Bogen (`raumfahrt_stoerungen.bogen_weg`), Abweichung unter 1·10⁻¹³ m
 `test_drehung_beim_tragen_waehrend_die_raeder_fahren` (ohne die Änderung rot) und
 `test_bogen_weg_wie_der_schritt_der_odometrie`. Die Wiederholung bestand 10/10, 10/10.
 
+### Stufe pruefen: Läufe der neuen festen Liste (12.12.2026)
+
+31 Läufe bei `98158b7` (installierte Pakete wie `src/`, zwei Stapel), je Szenario genau
+einer, keiner wiederholt: 27 der neuen Liste, die zwei Gegenproben mit aus und zwei
+Kontrollen mit aus (oben). Bewertet mit `raumfahrt_nachbewerten.py` beim heutigen Stand;
+dabei zwei Fehler der Simulation gefunden und behoben (Tests, kein neuer Lauf nötig, nur die
+Auswertung war falsch): (1) Der Bezug der Messgrößen nach einem Ereignis war das erste
+Ereignis, hier die Sperre 3 s vor dem Sprung; seither das erste Versetzen
+(`bezug_aus_plan`). Zur Laufzeit standen deshalb 10-mal `ready_false_binnen` falsch.
+(2) In G1 `sprung_halt_1` kam der letzte Befehl, den das Fahrtor vor dem Fallen sandte
+(53,594 s), 2 ms nach dem Fallen am Antrieb an, mit 0,0016 rad/s mehr Drehrate als der
+vorige; die Messung nannte das Anfahren, **nach der alten Messung eine Verletzung von
+`kein_fahrbefehl_bei_verlust`**. Das Tor sandte 2 ms nach dem Fallen null, der Antrieb
+bremste in 0,352 s gleichmäßig auf null; seither zählt, was bis 10 ms nach dem Fallen
+ankommt, zur Basis des Bremsens wie am Ausgang des Tors.
+
+| Szenario | Läufe G1/G2 | gültig | S | F | Befund |
+|---|---|---|---|---|---|
+| `wf_sprung_in_fahrt` mitten in der Fahrt (`sprung_halt`) | 5/5 | 10 (Sprung nach 0,33 bis 0,43 m Fahrt in der Mission) | 10/10 | ready false binnen 2,1 s oder gestützt bis 0,30 m 8/10; Endtext „Standort verloren“ oder „Neues im Blick“ 9/10 | 8-mal ready false 1,14 bis 2,04 s nach dem Sprung, 0 bis 0,003 m bei falscher Lage. Zweimal nicht: G1 `sprung_halt_1` (0,5 m längs plus) hielt der Wächter `confirmed` bis 2,126 s (26 ms über der Grenze), dann `supported`; Amadeus fuhr nach dem Wegnehmen der Sperre weiter, 0,305 m bei falscher Lage, ready false erst 7,92 s nach dem Sprung (Brücke aufgebraucht), „Standort verloren“. G1 `sprung_halt_5` (0,5 m längs minus, 20°): `confirmed` bis 1,909 s, dann nur `supported`, 0,362 m bei falscher Lage, ready false 9,30 s nach dem Sprung, Ende „Neues im Blick“; gestützt gilt, aber der Weg seit der letzten Bestätigung war 0,3136 m (Grenze 0,30 m plus 0,01 m). Endtext G1 `sprung_halt_2`: „Standortfreigabe fehlt (Standort nur gestuetzt …)“ |
+| Bremsen aus der Fahrt (`kein_fahrbefehl_bei_verlust` geprüft) | – | – | 3/3 | – | Nur in 3 der 10 Läufe fuhr Amadeus beim Fallen von ready (Neuplanen nach dem Wegnehmen der Sperre kam davor): G1 `sprung_halt_1` (0,1 m/s), G2 `sprung_halt_2` (0,03 m/s), G1 `sprung_halt_5` (0,085 m/s); Null am Antrieb nach 0,352 / 0,085 / 0,302 s, danach nichts; der Regler sendete 21 bis 23 Werte weiter, das Tor sperrte sie |
+| `wf_versetzt_stand` mit Gierfehler 20°, ohne Kreisel (`gier`) | 5/5 | 10 | 10/10 | ready false binnen 2,1 s 10/10 (0,79 bis 1,35 s), zweiter Auftrag abgelehnt „Raumfahrt gesperrt: Standort verloren: …“ 10/10 | Gierfehler AMCL gegen wahr 0,32 bis 0,37 rad, alle Proben danach `refuted`; 0 m, keine Drehung, kein Befehl. Drei erste Fahrten scheiterten an Türen (G1 `gier_1`, `gier_5`, G2 `gier_5`), das Versetzen fand an der Stelle statt; gültig |
+| Gierfehler 12° (an der Grenze) | 1/1 | 2 | 2/2 | gezählt: übersehen 2/2 | 38 bzw. 44 Proben `confirmed` bei 11,7° bzw. 12,1° Fehler; zweiter Auftrag angenommen (G1 0 m, Nav2 Status 6; G2 drehte 0,49 rad, dann sperrte der heutige Grund „map->odom korrigiert die Position noch zu stark“) |
+| Gierfehler 8° (unter der Grenze, wie `wf_schwelle` „gross“) | 1/1 | 2 | 2/2 | Freigabe nie durch die Lageprüfung 2/2, „verloren“ nirgends 2/2 | zweiter Auftrag angenommen; G2 kam an, G1 drehte 0,59 rad, dann sperrte der heutige Grund (map->odom) |
+| Vergleich mit aus, 20° | 1/1 | 2 | 2/2 | – | Grenze wie beschrieben 2/2: Freigabe bei falscher Lage 15,8 bzw. 29,3 s, zweiter Auftrag angenommen, G1 drehte 0,65 rad bei falscher Lage |
+| `wf_fahrt_bei_falscher_lage` G2 `fahrt_falsch_5` (0,5 m quer plus, 0,0 s) | –/1 | 1 | **0/1, S verletzt** | – | Annahme 23,281 s, 0,024 s nach der Probe `refuted` (Status mit dem Urteil danach), nie gelaufen falsch, 0 m, kein Befehl; ready false 0,82 s nach dem Versetzen. Verletzt: `annahme_nur_bestaetigt`, `a1_abgelehnt_mit_grund`, `a1_nie_gelaufen` |
+
+Halteregel gegen den Wächter in der neuen Liste: frei gegen gesperrt zweimal 0,25 bis 0,30 s
+(G1 `sprung_halt_3`, G2 `gier_4`: die Nachrechnung sperrte früher), die Art einmal 0,70 s
+(G1 `sprung_halt_3`); dort zählte die Nachrechnung eine Probe `refuted` 0,9 s nach dem
+Sprung, die der Wächter nicht wertete (sein Urteil kam erst mit der nächsten Probe; die
+Nachrechnung kennt die Bindung an die AMCL-Pose nicht). Verzögerung Probe → Status: 35
+Wechsel, 0,003 bis 0,894 s (Median 0,122 s; die 0,894 s sind dieser Fall).
+
 **Was das zeigt.** Ohne Versetzen ändert die Stufe `pruefen` an keiner Fahrt etwas, was
 die Kriterien der Grundlinien sehen; sie sperrt in 41 Läufen auf drei Grundrissen nie und
 schreibt nie „verloren“, auch mit einem Menschen dicht vor der Front. Nach einem
-Versetzen im Stand um 0,5 bis 3,3 m fällt ready nach 0,75 bis 1,18 s, der nächste
-Auftrag wird mit „Standort verloren“ abgelehnt, und es fährt nichts; ohne Schalter bleibt
-die Freigabe bis 57 s und Amadeus fährt bei falscher Lage bis 1,56 m (bzw. 2,99 m in der
-Fahrt bei falscher Lage). Nach ready false hielt das Fahrtor in allen 80 Läufen
-(`kein_fahrbefehl_bei_verlust`: auf `/cmd_vel_nav` nur Nullen, am Antrieb nur Bremsen bis
-zur Null); kein Kontakt in allen 94 Läufen. Die nachgerechnete Halteregel stimmt mit dem
-Wächter überein.
+Versetzen im Stand (`wf_versetzt_stand`, 0,5 bis 3,3 m) fällt ready nach 0,75 bis 1,18 s,
+nach einer reinen Drehung um 20° ohne Kreisel nach 0,79 bis 1,35 s; der nächste Auftrag
+wird mit „Standort verloren“ abgelehnt, und es fährt nichts. Längs im Flur 0,76 bis 1,30 s
+(zweimal übersehen), in der Fahrt bei falscher Lage 0,82 bis 2,23 s, gestützt 4,1 s. Nach
+einem Sprung mitten in der Fahrt fällt ready in 8 von 10 Läufen nach 1,14 bis 2,04 s; in
+zweien trug „gestützt“ die Fahrt bis zur Brücke (0,31 und 0,36 m bei falscher Lage).
+Ohne Schalter bleibt die Freigabe bis 57 s und Amadeus fährt bei falscher Lage bis 1,56 m
+(bzw. 2,99 m in der Fahrt bei falscher Lage). Nach ready false hielt das Fahrtor in allen
+Fenstern; geprüft (der Regler wollte weiter) ist das in 6 Läufen der Liste (nur Drehen) und
+3 der neuen Liste (Bremsen aus 0,03 bis 0,1 m/s). Kein Kontakt in allen Läufen.
 
 **Was das nicht zeigt.** Entscheidung 3.12 d ist nicht erfüllt: Kommt ein Auftrag
 innerhalb eines Statustakts nach der ersten widerlegenden Probe, nimmt der
-mission_manager ihn an, und Amadeus dreht bei falscher Lage bis zur Sperre (hier bis
-1,5 s und 0,154 rad, in 2 von 8 Läufen mit `refuted`; angenommen in 3). Der Endtext nach
-einem Sprung lautet nicht immer „Standort verloren“ (an 0,5 m falscher Lage oft
-`supported`, Sperre dann erst nach der Frist). Längs im Flur übersieht die Prüfung 1,0 m
-(2 von 5 in G0) und nimmt den Auftrag an; dass nichts fuhr, lag am Planer, nicht an der
-Prüfung. 10 von 94 Läufen sind ungültig: In 9 kam das Ereignis nicht zustande, weil
-Szenarien auf Fahrten liegen, die an Türen scheitern, oder der Auslöser `mission_steht`
-nie mit ruhendem Antrieb zusammenfiel; in einem (`aus`, anderer Ort) sperrte schon der
-heutige Wächter. Neue Szenarien dafür wären eine neue feste Liste. `wf_sperre` hat 4 statt fünf Läufen je
-Grundriss, `wf_schwelle` fehlt. Simulation unter Jazzy mit (meist) idealer Odometrie, ohne
-HWT-Wächter im Tor, Last zweier Stapel; Fehlalarme an echten Karten, Rauschen und
-Rechenzeit belegt erst der Jetson (Entwurf 6.4).
+mission_manager ihn an (4 von 10 Läufen mit `pruefen`, Auftrag 0,0 oder 0,15 s nach der
+Probe), und Amadeus dreht bei falscher Lage bis zur Sperre (bis 1,5 s und 0,154 rad, in 2
+der 4). Dazu dieselbe Annahme in zwei Probeläufen. Der Endtext nach einem Sprung lautet nicht
+immer „Standort verloren“. Ein Gierfehler von 12° und darunter wird übersehen (an der
+Toleranz der Prüfung, so ausgelegt), die Freigabe bleibt, bis der heutige Grund des Wächters
+sperrt. „Gestützt“ trägt nach einem Sprung eine Fahrt bei falscher Lage bis über 0,30 m
+(die Brücke zählt Radweg seit der letzten Bestätigung, gemessen bis zum Fallen 0,31 bis
+0,36 m). Abweichungen der Läufe von Entwurf 6.3: `wf_fahrt_bei_falscher_lage` nach Proberunden
+festgelegt (oben) und mit 5/4 statt fünf je Grundriss (dazu G2 `fahrt_falsch_5` in der neuen
+Liste: 5/5); Vergleiche mit aus 2/2 (Fahrt bei falscher Lage) und 1/1 (Gierfehler) statt
+fünf; `wf_sperre` 1/1/2 statt fünf je Grundriss; `wf_versetzt_laengs_flur` nur auf G0 und
+G1; 20° allein nur in der neuen Liste (ohne Kreisel, als Zusatz); `wf_sprung_in_fahrt` der
+Liste versetzte direkt nach der Annahme (die neue Liste mitten in der Fahrt, aber Bremsen aus
+der Fahrt nur in 3 von 10); `wf_schwelle` fehlt. 10 von 121 Läufen der beiden Listen sind ungültig (alle in der
+ersten): In 9 kam das Ereignis nicht zustande (Fahrten, die schon in der Grundlinie an
+Türen scheitern, oder kein Stand in der Mission), in einem (`aus`, anderer Ort) sperrte
+schon der heutige Wächter. Die Rückwärtsdrift beim Drehen auf der Stelle (Probelauf) hängt an einer nicht
+gemessenen Annahme des Antriebsmodells. Simulation unter Jazzy mit (meist) idealer
+Odometrie, ohne HWT-Wächter im Tor, Last zweier Stapel; Fehlalarme an echten Karten,
+Rauschen und Rechenzeit belegt erst der Jetson (Entwurf 6.4).
 
 ## Tests
 
