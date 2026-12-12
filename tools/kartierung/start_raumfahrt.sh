@@ -49,12 +49,19 @@
 #                 als wiederfinden:=STUFE an raumfahrt.launch.py; ohne die
 #                 Option wird das Argument nicht übergeben (Vorgabe der
 #                 Startdatei: aus, wie vor dem Paket). In diesem Stand
-#                 startbar: aus und beobachten (laufende Lageprüfung nur als
-#                 Status, niemand handelt danach). pruefen, suchen und
-#                 umsehen sind noch nicht gebaut: Abbruch mit Rückgabe 3,
-#                 nichts gestartet. Die Stufen stehen in
+#                 startbar: aus, beobachten (laufende Lageprüfung nur als
+#                 Status, niemand handelt danach) und pruefen (die
+#                 Lageprüfung ist Freigabebedingung des Wächters; nach einem
+#                 Standortverlust hält das Fahrtor bis zum Neustart) – pruefen
+#                 NUR OHNE --antrieb: Entscheidung des Integrators 3.8
+#                 (KONZEPT 10.16), pruefen geht nur zusammen mit suchen mit
+#                 Antrieb an den Roboter, und suchen ist noch nicht gebaut
+#                 (WIEDERFINDEN_NUR_OHNE_ANTRIEB). suchen und umsehen sind
+#                 noch nicht gebaut. Beides: Abbruch mit Rückgabe 3, nichts
+#                 gestartet. Die Stufen stehen in
 #                 raumfahrt_kern.launch.py (WIEDERFINDEN_STUFEN,
-#                 WIEDERFINDEN_GEBAUT); der Kern prüft sie noch einmal.
+#                 WIEDERFINDEN_GEBAUT); Kern und raumfahrt.launch.py prüfen
+#                 sie noch einmal.
 #                 Dieselbe Stufe geht an die Vorprüfung
 #                 (raumfahrt_pruefen.py --vor-start --wiederfinden STUFE),
 #                 und die Zeile zum Zustand nennt sie für --zustand.
@@ -161,9 +168,11 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       sie. Alle zeigt: start_karte_ansehen.sh --liste
   --log DATEI         Ausgabe von ros2 launch in diese Datei.
   --wiederfinden STUFE
-                      Paket Wiederfinden: aus (wie ohne die Option) oder
+                      Paket Wiederfinden: aus (wie ohne die Option),
                       beobachten (laufende Lageprüfung nur als Status,
-                      niemand handelt danach). pruefen, suchen, umsehen:
+                      niemand handelt danach) oder pruefen (Lageprüfung ist
+                      Freigabebedingung des Wächters; nur ohne --antrieb,
+                      solange suchen nicht gebaut ist). suchen, umsehen:
                       noch nicht gebaut, nichts gestartet.
   -h, --hilfe         Diese Hilfe.
 
@@ -240,12 +249,20 @@ if [ -z "$AUSWAHL" ]; then
     exit 3
 fi
 # Paket Wiederfinden: Stufen wie raumfahrt_kern.launch.py (WIEDERFINDEN_STUFEN,
-# WIEDERFINDEN_GEBAUT); startbar nur die gebauten.
+# WIEDERFINDEN_GEBAUT); startbar nur die gebauten, pruefen nur ohne Antrieb
+# (WIEDERFINDEN_NUR_OHNE_ANTRIEB, Entscheidung des Integrators 3.8).
 case "$WIEDERFINDEN" in
     ""|aus|beobachten) ;;
-    pruefen|suchen|umsehen)
+    pruefen)
+        if [ "$ANTRIEB" = "true" ]; then
+            echo "ABBRUCH: --wiederfinden pruefen nur ohne --antrieb: pruefen geht nur zusammen" >&2
+            echo "mit suchen mit Antrieb an den Roboter (Entscheidung des Integrators 3.8), und" >&2
+            echo "suchen ist noch nicht gebaut; nichts gestartet." >&2
+            exit 3
+        fi ;;
+    suchen|umsehen)
         echo "ABBRUCH: --wiederfinden $WIEDERFINDEN ist noch nicht gebaut (startbar: aus," >&2
-        echo "beobachten); nichts gestartet." >&2
+        echo "beobachten, pruefen ohne Antrieb); nichts gestartet." >&2
         exit 3 ;;
     *)
         echo "ABBRUCH: --wiederfinden „$WIEDERFINDEN“ gibt es nicht (Stufen: aus, beobachten," >&2

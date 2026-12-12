@@ -109,7 +109,7 @@
 #  10.15), Stufen aus, beobachten, pruefen, suchen, umsehen; jede schliesst
 #  die vorige ein. Vorgabe aus: Knotensatz, Parameter, Themen und Verhalten
 #  wie vor dem Paket (der Lokalisierer steht woertlich im alten Zweig). In
-#  diesem Stand startbar sind nur aus und beobachten; pruefen, suchen und
+#  diesem Stand startbar sind aus, beobachten und pruefen; suchen und
 #  umsehen sind noch nicht gebaut und brechen vor dem Start ab.
 #  beobachten: global_scan_localizer mit continuous_pose_check true, also
 #  nach dem eigenen Vollscan-Treffer alle 0,5 s ein Urteil der laufenden
@@ -119,6 +119,25 @@
 #  Abschnitt 3: erst messen). Ab beobachten prueft der Start auch den Stand
 #  der Knoten (STAND_WIEDERFINDEN): Ein alter Lokalisierer uebergaebe den
 #  Schalter still und rechnete nichts.
+#  pruefen: dazu localization_guard mit continuous_pose_check und
+#  unbidden_motion_watch true und mission_manager mit
+#  report_localization_state true (WIEDERFINDEN_SCHALTER). Der Waechter
+#  gibt nur frei, solange die laufende Lagepruefung die Lage frisch
+#  bestaetigt; nach zwei widerlegten Proben haelt das Fahrtor bis zum
+#  Neustart (ohne Stufe suchen gibt es keine neue Suche). Bewegung ohne
+#  Befehl ist nur ein Schatten im Status (entzieht nie die Freigabe). Der
+#  mission_manager meldet den Standort im Klartext und nimmt eine neue
+#  Raumfahrt nur bei streng bestaetigter Lage an. Fahrtor, Kollisionsmonitor,
+#  Knotensatz, Zeitstaffel und Umbenennungen bleiben wie mit aus. Ab pruefen
+#  prueft der Start auch den Stand von Waechter und mission_manager.
+#  Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nicht
+#  allein, sondern nur zusammen mit suchen mit Antrieb an den Roboter.
+#  Solange suchen nicht gebaut ist, lehnt raumfahrt.launch.py (der Start am
+#  Roboter) pruefen mit antrieb:=true ab (WIEDERFINDEN_NUR_OHNE_ANTRIEB),
+#  ebenso tools/kartierung/start_raumfahrt.sh. Dieser Kern allein startet
+#  pruefen auch mit antrieb:=true: Ihn startet so nur die Simulation (mit
+#  gespielten Geraeten, antrieb setzt hier nur hwt601_active_drive des
+#  Fahrtors; den Antrieb startet die Basis).
 # =====================================================================
 import importlib.util
 import os
@@ -167,8 +186,31 @@ STAND_K6B = (
 # Paket Wiederfinden: Stufen des Startarguments wiederfinden (Kopf); jede
 # schliesst die vorige ein. Startbar sind in diesem Stand nur die gebauten.
 WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-WIEDERFINDEN_GEBAUT = ('aus', 'beobachten')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen')
 WIEDERFINDEN_VORGABE = 'aus'
+# Entscheidung des Integrators 3.8: pruefen geht nur zusammen mit suchen mit
+# Antrieb an den Roboter. Solange suchen nicht gebaut ist, lehnt
+# raumfahrt.launch.py diese Stufen mit antrieb:=true ab (der Kern allein,
+# also die Simulation, nicht; Kopf).
+WIEDERFINDEN_NUR_OHNE_ANTRIEB = ('pruefen',)
+# Schalter je Stufe: (ab Stufe, Knoten, Parameter), immer echte
+# Wahrheitswerte true. Mit aus bekommt kein Knoten einen davon; der
+# Lokalisierer steht in eigenen Zweigen (_knoten), Waechter und
+# mission_manager bekommen ihre Schalter zu den heutigen Parametern dazu.
+WIEDERFINDEN_SCHALTER = (
+    ('beobachten', 'global_scan_localizer', 'continuous_pose_check'),
+    ('pruefen', 'localization_guard', 'continuous_pose_check'),
+    ('pruefen', 'localization_guard', 'unbidden_motion_watch'),
+    ('pruefen', 'mission_manager', 'report_localization_state'),
+)
+# Meldung im Log je Stufe (woertlich, damit Auftraege sie mit grep finden)
+WIEDERFINDEN_MELDUNGEN = {
+    'beobachten': (f'{WIEDERFINDEN_MELDUNG}: Stufe beobachten – laufende Lageprüfung nur als '
+                   'Status (/localization/pose_check_json), niemand handelt danach.'),
+    'pruefen': ('Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung '
+                'des Wächters (bei Verlust hält das Fahrtor bis zum Neustart), Bewegung ohne '
+                'Befehl nur als Schatten, mission_manager meldet den Standort.'),
+}
 # Stand der Knoten ab einer Stufe: (ab Stufe, Paket, Modul, Namen, die der
 # Quelltext enthalten muss). Mit aus wird nichts davon geprueft. Der
 # Lokalisierer zuerst: Ein Stand vor dem Paket kennt den Schalter nicht.
@@ -178,6 +220,11 @@ STAND_WIEDERFINDEN = (
       'pose_basis_agrees')),             # Lagegrundlage: map->odom passt zur AMCL-Pose
     ('beobachten', 'robot_navigation', 'robot_navigation.pose_check',
      ('window_offsets',)),               # Regel der Lagepruefung (Fenster des Starts)
+    ('pruefen', 'robot_navigation', 'robot_navigation.localization_guard',
+     ('continuous_pose_check',           # Lagepruefung als Freigabebedingung (W3)
+      'unbidden_motion_watch')),         # Bewegung ohne Befehl nur als Schatten
+    ('pruefen', 'mission_manager', 'mission_manager.mission_manager_node',
+     ('report_localization_state',)),    # Standort melden, Annahme nur streng bestaetigt
 )
 
 
@@ -329,6 +376,26 @@ def _knoten(context):
     stufe = LaunchConfiguration('wiederfinden').perform(context)
     if stufe not in WIEDERFINDEN_GEBAUT:
         raise RuntimeError(f'wiederfinden:={stufe} ist nicht startbar; nichts gestartet.')
+    rang = WIEDERFINDEN_STUFEN.index(stufe)
+
+    def schalter(knoten):
+        """Schalter der Stufe fuer diesen Knoten (true); mit aus und darunter leer."""
+        return {name: True for ab, wer, name in WIEDERFINDEN_SCHALTER
+                if wer == knoten and rang >= WIEDERFINDEN_STUFEN.index(ab)}
+
+    # Waechter und mission_manager: die heutigen Parameter, ab pruefen dazu die
+    # Schalter (mit aus und beobachten dieselben Woerterbuecher wie vor dem Paket).
+    waechter = {'auto_global_localization': True, 'require_global_scan_match': True}
+    waechter.update(schalter('localization_guard'))
+    auftrag = {
+        'enable_real_explore': False,
+        'enable_real_go_to_room': True,
+        'navigate_to_pose_action': '/navigate_to_pose',
+        'go_to_room_behavior_tree': baum,
+        'require_localization_for_real_go_to_room': True,
+        'cancel_go_to_room_on_estop': True,
+    }
+    auftrag.update(schalter('mission_manager'))
     # Lokalisierer: mit aus woertlich der Zweig von vor dem Paket (gleich wie
     # nav_localized.launch.py); ab beobachten mit laufender Lagepruefung, die
     # nur ihren Status sendet (niemand handelt danach).
@@ -350,9 +417,7 @@ def _knoten(context):
     if zusatz:
         eintraege.append(LogInfo(msg=f'{ZUSATZ_MELDUNG}: {zusatz}'))
     if stufe != 'aus':
-        eintraege.append(LogInfo(msg=f'{WIEDERFINDEN_MELDUNG}: Stufe {stufe} – laufende '
-                                     'Lageprüfung nur als Status (/localization/pose_check_json), '
-                                     'niemand handelt danach.'))
+        eintraege.append(LogInfo(msg=WIEDERFINDEN_MELDUNGEN[stufe]))
     eintraege += [
         # Einziger Besitzer von map -> odom. Kein slam_toolbox, kein
         # statisches map -> odom.
@@ -364,12 +429,12 @@ def _knoten(context):
                  parameters=parameter({'autostart': True, 'node_names': ['amcl']})),
         ]),
         # Standort erst nach eindeutigem Vollscan-Abgleich (K-6a); sonst
-        # bleibt /localization/ready false und das Fahrtor zu.
+        # bleibt /localization/ready false und das Fahrtor zu. Ab pruefen
+        # zusaetzlich nur bei frisch bestaetigter laufender Lagepruefung.
         TimerAction(period=WAECHTER_S, actions=[
             Node(package='robot_navigation', executable='localization_guard',
                  name='localization_guard', output='screen',
-                 parameters=parameter({'auto_global_localization': True,
-                                       'require_global_scan_match': True})),
+                 parameters=parameter(waechter)),
             *lokalisierer,
         ]),
         TimerAction(period=NAV2_S, actions=[
@@ -426,16 +491,10 @@ def _knoten(context):
                  name='safety_monitor', output='screen', parameters=parameter(not_aus)),
             # Wie mission_manager.launch.py mit enable_real_go_to_room:=true
             # und cancel_go_to_room_on_estop:=true; Erkundung bleibt Simulation.
+            # Ab pruefen dazu report_localization_state (Standort im Klartext).
             Node(package='mission_manager', executable='mission_manager',
                  name='mission_manager', output='screen',
-                 parameters=parameter(katalog, {
-                     'enable_real_explore': False,
-                     'enable_real_go_to_room': True,
-                     'navigate_to_pose_action': '/navigate_to_pose',
-                     'go_to_room_behavior_tree': baum,
-                     'require_localization_for_real_go_to_room': True,
-                     'cancel_go_to_room_on_estop': True,
-                 })),
+                 parameters=parameter(katalog, auftrag)),
         ]),
     ]
     return eintraege
@@ -464,9 +523,10 @@ def generate_launch_description():
                         'Kerns angehaengt. Leer (Vorgabe): keine.'),
         DeclareLaunchArgument(
             'wiederfinden', default_value=WIEDERFINDEN_VORGABE,
-            description='Paket Wiederfinden: aus (Vorgabe, wie vor dem Paket) oder beobachten '
-                        '(laufende Lageprüfung nur als Status); pruefen, suchen, umsehen sind '
-                        'noch nicht gebaut.'),
+            description='Paket Wiederfinden: aus (Vorgabe, wie vor dem Paket), beobachten '
+                        '(laufende Lageprüfung nur als Status) oder pruefen (Lageprüfung ist '
+                        'Freigabebedingung des Wächters; am Roboter nur ohne Antrieb); suchen, '
+                        'umsehen sind noch nicht gebaut.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '

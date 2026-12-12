@@ -624,13 +624,22 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
 - **Wiederfinden** (`start_raumfahrt.sh --wiederfinden STUFE`, Paket
   Wiederfinden, KONZEPT 10.15): geht als `wiederfinden:=STUFE` an
   `raumfahrt.launch.py`; ohne die Option kein Argument, Vorgabe `aus` (wie
-  vor dem Paket). Startbar sind bisher nur `aus` und `beobachten`:
+  vor dem Paket). Startbar sind bisher `aus`, `beobachten` und `pruefen`:
   `beobachten` schaltet im `global_scan_localizer` die laufende Lageprüfung
   ein (Urteile auf `/localization/pose_check_json`), niemand handelt danach;
-  Wächter, Fahrtor und `mission_manager` bleiben wie mit `aus`. `pruefen`,
-  `suchen` und `umsehen` brechen ab („noch nicht gebaut“, Rückgabe 3). Ab
-  `beobachten` bricht der Kern ab, wenn Lokalisierer oder Lageprüfung älter
-  sind als das Paket (`STAND_WIEDERFINDEN`). Das Skript gibt dieselbe Stufe
+  Wächter, Fahrtor und `mission_manager` bleiben wie mit `aus`. `pruefen`
+  schaltet dazu im Wächter die Lageprüfung als Freigabebedingung und den
+  Schatten „Bewegung ohne Befehl“ ein (`continuous_pose_check`,
+  `unbidden_motion_watch`) und im `mission_manager` die Standortmeldung
+  (`report_localization_state`); nach einem Standortverlust hält das Fahrtor
+  bis zum Neustart. **`pruefen` nur ohne `--antrieb`:** Entscheidung des
+  Integrators 3.8 (KONZEPT 10.16), `pruefen` geht nur zusammen mit `suchen`
+  mit Antrieb an den Roboter, und `suchen` ist noch nicht gebaut; Skript und
+  `raumfahrt.launch.py` brechen mit Antrieb ab (Rückgabe 3). `suchen` und
+  `umsehen` brechen ab („noch nicht gebaut“, Rückgabe 3). Ab `beobachten`
+  bricht der Kern ab, wenn Lokalisierer oder Lageprüfung älter sind als das
+  Paket, ab `pruefen` auch bei altem Wächter oder `mission_manager`
+  (`STAND_WIEDERFINDEN`). Das Skript gibt dieselbe Stufe
   an `raumfahrt_pruefen.py --vor-start` weiter und nennt sie in der Zeile zum
   Zustand: `raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden
   beobachten`. Das Werkzeug prüft, dass genau die verlangte Stufe läuft
@@ -641,7 +650,9 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   während einer Vollscan-Suche), ist das nur ein HINWEIS, kein Grund; eine
   höhere Stufe zeigt dann der Sender der Lageprüfung. Mit `beobachten` zeigt eine Zeile die letzte Probe (Urteil,
   Rechenzeit, Alter, nie eine Lage); sie ist nie ein Grund, denn niemand
-  handelt danach.
+  handelt danach. Die Stufe `pruefen` prüft das Werkzeug noch nicht (es lehnt
+  `--wiederfinden pruefen` ab); bis dahin scheitert die Vorprüfung, und das
+  Skript startet nichts („Vorprüfung fehlgeschlagen“, Rückgabe 3).
 - **Anfahrzeit 100 ms (seit K-6c, 10.12.2026):** `start_raumfahrt.sh` gibt
   immer `hwt601_accel_ms:=100` weiter (die Startdatei hat als Vorgabe noch
   2000 ms; ohne Antrieb bleibt der Wert ungenutzt). Der ESS23-RS verteilt

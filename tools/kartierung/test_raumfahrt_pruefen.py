@@ -4492,8 +4492,13 @@ class WiederfindenStufeTest(unittest.TestCase):
         return bereit, zeilen
 
     def test_stufen_schalter_und_thema_wie_im_stand(self):
-        self.assertEqual((rp.WIEDERFINDEN_STUFEN, rp.WIEDERFINDEN_GEBAUT),
-                         StartskriptTest.kern_stufen())
+        # Stufen wie im Kern; prüfbar sind die ersten der gebauten (der Kern startet pruefen
+        # schon, das Werkzeug prüft es erst mit seinem eigenen Commit und lehnt es bis dahin
+        # ab: Die Vorprüfung scheitert, nichts startet)
+        stufen, gebaut = StartskriptTest.kern_stufen()
+        self.assertEqual(rp.WIEDERFINDEN_STUFEN, stufen)
+        self.assertEqual(rp.WIEDERFINDEN_GEBAUT, gebaut[:len(rp.WIEDERFINDEN_GEBAUT)])
+        self.assertEqual(set(gebaut) - set(rp.WIEDERFINDEN_GEBAUT), {'pruefen'})
         self.assertEqual(set(rp.WIEDERFINDEN_WIRKUNG), set(rp.WIEDERFINDEN_GEBAUT) - {'aus'})
         self.assertEqual(rp.WIEDERFINDEN_SCHALTER,
                          (('global_scan_localizer', 'continuous_pose_check', 'beobachten'),))
@@ -5315,13 +5320,14 @@ class StartskriptTest(unittest.TestCase):
 
     def test_wiederfinden_geht_nur_mit_der_option_an_den_start(self):
         """Paket Wiederfinden: --wiederfinden STUFE wird wiederfinden:=STUFE (mit und ohne
-        --log, mit und ohne Antrieb); startbar genau die gebauten Stufen des Kerns."""
+        --log, mit und ohne Antrieb); startbar genau die gebauten Stufen des Kerns, pruefen
+        nur ohne Antrieb (test_pruefen_nur_ohne_antrieb)."""
         stufen, gebaut = self.kern_stufen()
-        self.assertEqual(gebaut, ('aus', 'beobachten'))
+        self.assertEqual(gebaut, ('aus', 'beobachten', 'pruefen'))
         log = self.tmp / 'raumfahrt.log'
         for stufe in gebaut:
             for mit_log in (False, True):
-                for antrieb in ((), ('--antrieb',)):
+                for antrieb in ((), ('--antrieb',)) if stufe != 'pruefen' else ((),):
                     with self.subTest(stufe=stufe, mit_log=mit_log, antrieb=antrieb):
                         for name in ('gestartet', 'python_aufrufe'):
                             (self.tmp / name).unlink(missing_ok=True)
@@ -5363,14 +5369,49 @@ class StartskriptTest(unittest.TestCase):
                       lauf.stdout)
 
     def test_vorpruefung_kennt_die_stufen_des_skripts(self):
-        """Das echte Werkzeug nimmt jede Stufe an, die das Skript startet, und lehnt die nicht
-        gebauten ab wie das Skript (argparse)."""
+        """Das echte Werkzeug nimmt jede Stufe an, die es schon prüfen kann, und lehnt die nicht
+        gebauten ab wie das Skript (argparse). Startet das Skript eine Stufe, die das Werkzeug
+        noch nicht prüft (pruefen bis zum Commit des Werkzeugs), lehnt argparse sie in der
+        Vorprüfung ab (Rückgabe 2 ohne deren letzte Zeile): „Vorprüfung fehlgeschlagen“,
+        nichts startet (test_rueckgabe_2_ohne_nicht_frei_zeile_ist_ein_abbruch)."""
         _stufen, gebaut = self.kern_stufen()
         for stufe in gebaut:
-            self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
-        for stufe in ('pruefen', 'suchen', 'umsehen'):
+            if stufe in rp.WIEDERFINDEN_GEBAUT:
+                self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
+            else:
+                with self.assertRaisesRegex(Exception, 'noch nicht gebaut'):
+                    rp._wiederfinden_stufe_argument(stufe)
+        for stufe in ('suchen', 'umsehen'):
             with self.assertRaisesRegex(Exception, 'noch nicht gebaut'):
                 rp._wiederfinden_stufe_argument(stufe)
+
+    def test_pruefen_nur_ohne_antrieb(self):
+        """Entscheidung des Integrators 3.8: pruefen geht nur zusammen mit suchen mit Antrieb an
+        den Roboter; solange suchen nicht gebaut ist, bricht --wiederfinden pruefen --antrieb ab
+        (Rückgabe 3), bevor Kartenprüfung oder Vorprüfung laufen. Ohne Antrieb startet es."""
+        for argumente in (('--antrieb', '--wiederfinden', 'pruefen'),
+                          ('--wiederfinden', 'pruefen', '--antrieb')):
+            with self.subTest(argumente=argumente):
+                lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', *argumente)
+                self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
+                self.assertIn('ABBRUCH: --wiederfinden pruefen nur ohne --antrieb: pruefen geht '
+                              'nur zusammen\nmit suchen mit Antrieb an den Roboter (Entscheidung '
+                              'des Integrators 3.8), und\nsuchen ist noch nicht gebaut; nichts '
+                              'gestartet.', lauf.stderr)
+                self.assertNotIn('WARNUNG', lauf.stdout)
+        self.assertEqual(self.gestartet(), [])
+        self.assertEqual(self.python_aufrufe(), [])                # weder Karte noch Vorprüfung
+        # ohne Antrieb: gestartet, mit derselben Stufe an Vorprüfung und Zustand
+        lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
+                           'pruefen')
+        self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
+        self.assertEqual(self.gestartet(), [
+            f'launch {self.start} karte:={self.tmp / "karte.yaml"} antrieb:=false '
+            'stillstand_bestaetigt:=true hwt601_accel_ms:=100 wiederfinden:=pruefen'])
+        self.assertRegex(self.python_aufrufe()[1], r'raumfahrt_pruefen\.py --vor-start '
+                         r'--start-pid \d+ --wiederfinden pruefen$')
+        self.assertIn("'python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb "
+                      "--wiederfinden pruefen'", lauf.stdout)
 
     def test_nicht_gebaute_oder_falsche_stufe_startet_nichts(self):
         stufen, gebaut = self.kern_stufen()
@@ -5382,7 +5423,8 @@ class StartskriptTest(unittest.TestCase):
                                        '--wiederfinden', stufe)
                     self.assertEqual(lauf.returncode, 3, lauf.stdout + lauf.stderr)
                     self.assertIn(f'ABBRUCH: --wiederfinden {stufe} ist noch nicht gebaut '
-                                  '(startbar: aus,\nbeobachten); nichts gestartet.', lauf.stderr)
+                                  '(startbar: aus,\nbeobachten, pruefen ohne Antrieb); nichts '
+                                  'gestartet.', lauf.stderr)
         for stufe in ('Beobachten', 'AUS', 'an', 'true', 'aus ', 'beobachten,pruefen', '1'):
             with self.subTest(stufe=stufe):
                 lauf = self.starte('--steht-still', '--fassung', 'wohnung/v1', '--wiederfinden',
@@ -5403,12 +5445,14 @@ class StartskriptTest(unittest.TestCase):
     def test_hilfe_und_kopf_nennen_wiederfinden(self):
         lauf = self.starte('-h')
         self.assertEqual(lauf.returncode, 0)
-        for teil in ('--wiederfinden STUFE', 'beobachten', 'noch nicht gebaut'):
+        for teil in ('--wiederfinden STUFE', 'beobachten', 'noch nicht gebaut', 'pruefen',
+                     'nur ohne --antrieb'):
             self.assertIn(teil, lauf.stdout)
         text = (HIER / 'start_raumfahrt.sh').read_text(encoding='utf-8')
         kopf = text.split('\nset -euo pipefail', 1)[0]
         for teil in ('--wiederfinden STUFE', 'wiederfinden:=STUFE', 'noch nicht gebaut',
-                     'WIEDERFINDEN_STUFEN', 'WIEDERFINDEN_GEBAUT'):
+                     'WIEDERFINDEN_STUFEN', 'WIEDERFINDEN_GEBAUT', 'NUR OHNE --antrieb',
+                     'Entscheidung des Integrators 3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB'):
             self.assertIn(teil, kopf)
 
     def test_skript_syntax(self):
