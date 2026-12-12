@@ -1097,6 +1097,29 @@ class HaltebereichTest(unittest.TestCase):
                                         LASER_TF, KONTUR), (5, 2))
         self.assertEqual(rp.laser_naehe(scan(), LASER_TF, KONTUR), (0, 0))
 
+    def test_drehbereich_aus_turn_area_und_fail_closed(self):
+        # Paket Wiederfinden, Commit 25: laser_naehe rechnet mit
+        # robot_navigation.turn_area (eine Quelle mit dem Fahrtor).
+        from robot_navigation import turn_area
+        s = scan(eigen_punkte=5, seite_punkte=2, mast_punkte=7)
+        self.assertEqual(rp.laser_naehe(s, LASER_TF, KONTUR), turn_area.near_points(
+            s['ranges'], s['angle_min'], s['angle_increment'], s['range_min'],
+            s['range_max'], LASER_TF, polygon=KONTUR))
+        self.assertEqual(rp.DREHRING_M, turn_area.RING_M)
+        self.assertEqual(rp.MAST_SEKTOR_GRAD, turn_area.MAST_SECTOR_DEG)
+        # unlesbare Lage des Lasers: nicht prüfbar, kein stilles (0, 0)
+        for falsch in (((math.nan, 0.0, 0.66), LASER_TF[1]),
+                       ((0.245, 0.0, 0.66), (0.0, 0.0, 0.0, 2.0))):
+            with self.assertRaises(ValueError):
+                rp.laser_naehe(s, falsch, KONTUR)
+            zeilen, gruende = [], []
+            rp._laser({'scan': s, 'scan_alter_s': 0.05, 'laser_tf': falsch,
+                       'fussabdruck': (KONTUR, None)},
+                      list(rp.HALTEBEREICH), rp.HALT_AB_MEHR_ALS, zeilen, gruende)
+            self.assertIn('eigene Kontur und Drehbereich nicht prüfbar: Lage des Lasers '
+                          'unlesbar', gruende)
+            self.assertIn('Eigene Kontur und Drehbereich: nicht prüfbar', zeilen[-1])
+
     def test_parameter_humble_und_jazzy(self):
         humble = rp.polygon_aus_parameter([0.43, 0.25, 0.43, -0.25, 0.31, -0.25, 0.31, 0.25])
         jazzy = rp.polygon_aus_parameter('[[0.43, 0.25], [0.43, -0.25], [0.31, -0.25], '

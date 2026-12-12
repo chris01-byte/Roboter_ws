@@ -225,6 +225,9 @@ import karte_ansehen_pruefen as pruefen  # noqa: E402
 import kartiersitzung as sitzung  # noqa: E402
 from robot_navigation.localization_contract import (  # noqa: E402
     decode_map_manager_binding, decode_semantic_binding)
+# Drehbereich: dieselbe Rechnung wie Fahrtor und Umsehen-Knoten (Paket
+# Wiederfinden, Entwurf 2.6); Werkzeuge importieren aus robot_navigation.
+from robot_navigation import turn_area  # noqa: E402
 
 FREI = BEREIT = 0
 NICHT_FREI = NICHT_BEREIT = 2
@@ -680,13 +683,15 @@ MONTAGE_TOLERANZ_GRAD = 1.0
 # Beim Drehen auf der Stelle überstreicht StopVorne einen Ring bis 0,50 m um
 # base_link (Ecke x 0,43 / y 0,25); ein Halt sperrt auch das Drehen. Ein
 # gültiger Laserpunkt darin (außer in der eigenen Kontur und im Mastsektor)
-# hielte Amadeus beim Drehen an (kollisionsmonitor_raumfahrt.yaml).
-DREHRING_M = 0.50
+# hielte Amadeus beim Drehen an (kollisionsmonitor_raumfahrt.yaml). Wert
+# aus robot_navigation.turn_area (eine Quelle mit dem Fahrtor).
+DREHRING_M = turn_area.RING_M
 # Vom Mast verdeckter Sektor (Strahlrichtung vom Laser aus, in der
 # Ausrichtung von base_link, Grad): stl27l.yaml angle_crop 236..304 nativ,
 # gespiegelt (laser_scan_dir) und um +90° gedreht -> 146..214. Dort sind die
-# Strahlen NaN; ein einzelner Ausreißer zählt nicht als Hindernis.
-MAST_SEKTOR_GRAD = (146.0, 214.0)
+# Strahlen NaN; ein einzelner Ausreißer zählt nicht als Hindernis. Wert aus
+# robot_navigation.turn_area.
+MAST_SEKTOR_GRAD = turn_area.MAST_SECTOR_DEG
 
 # Eigene Kontur: footprint der lokalen Kostenkarte mit footprint_padding aus
 # dem Realprofil. Die lokale Kostenkarte der Raumfahrt löscht darunter nichts
@@ -1916,15 +1921,16 @@ def laser_naehe(scan: dict, laser_tf, kontur: Sequence[tuple[float, float]],
 
     Drehbereich: höchstens ``ring_m`` um base_link, außerhalb der eigenen
     Kontur und außerhalb des Mastsektors. Punkte der eigenen Kontur drehen mit
-    Amadeus mit; die zählt die erste Zahl.
+    Amadeus mit; die zählt die erste Zahl. Gerechnet von
+    robot_navigation.turn_area.near_points (dieselbe Rechnung wie Fahrtor und
+    Umsehen-Knoten, mit der vollen Montagepose ``laser_tf``). Ohne Kontur
+    zählt alles im Ring (fail closed).
     """
-    eigen = dreh = 0
-    for x, y, richtung in laserpunkte(scan, laser_tf):
-        if kontur and im_haltebereich(x, y, kontur):
-            eigen += 1
-        elif math.hypot(x, y) <= ring_m and not im_mastsektor(richtung):
-            dreh += 1
-    return eigen, dreh
+    return turn_area.near_points(
+        scan['ranges'], scan['angle_min'], scan['angle_increment'],
+        scan['range_min'], scan['range_max'], laser_tf,
+        polygon=list(kontur or []), ring_m=ring_m,
+        mast_sector_deg=MAST_SEKTOR_GRAD)
 
 
 def freiraum_m(karte: Optional[dict], x: float, y: float) -> Optional[float]:
@@ -3472,7 +3478,14 @@ def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
         gruende.append(f'eigene Kontur (footprint aus nav2_params_real.yaml) nicht lesbar '
                        f'({kurz(fehler, 80)})')
     ring = drehring_m(polygon)
-    eigen, dreh = laser_naehe(scan, laser_tf, kontur or [], ring)
+    try:
+        eigen, dreh = laser_naehe(scan, laser_tf, kontur or [], ring)
+    except ValueError as fehler:
+        # turn_area rechnet nur mit lesbarer Lage des Lasers (endlich,
+        # Einheitsquaternion); sonst nicht prüfbar (fail closed).
+        zeilen.append(f'Eigene Kontur und Drehbereich: nicht prüfbar ({kurz(str(fehler), 80)})')
+        gruende.append('eigene Kontur und Drehbereich nicht prüfbar: Lage des Lasers unlesbar')
+        return
     if kontur is not None:
         zeilen.append(f'Laserpunkte in der eigenen Kontur (footprint mit Polsterung): {eigen} '
                       f'(höchstens {EIGEN_HOECHSTENS})')
