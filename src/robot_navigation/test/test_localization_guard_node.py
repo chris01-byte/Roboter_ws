@@ -1256,6 +1256,42 @@ def test_nach_dem_schieben_meldet_der_status_die_ausgesetzte_probe():
         assert texte.order_allowed(bericht, fresh=True) == (True, '')
 
 
+@pytest.mark.parametrize('parameter', [SCHALTER, SUCHEN], ids=['pruefen', 'suchen'])
+def test_status_kommt_sofort_nach_dem_urteilswechsel(parameter):
+    """Simulation wf_pruefen, Entscheidung 3.12 d: Der Waechter sendet seinen
+    Status nur im Takt; der Missionsdienst nahm deshalb bis zu einem Takt
+    nach einer Probe refuted noch einen Auftrag an. Jetzt kommt der Status
+    direkt im Callback, wenn das Urteil wechselt, mit der Freigabe des
+    letzten Takts (eine Widerlegung sperrt noch nicht), ohne den Ablauf
+    weiterzuschalten und ohne ready zu senden."""
+    texte = _mission_texte()
+    with waechter(parameter) as lauf:
+        _bereit_gehalten(lauf)
+        lauf.probe('confirmed')
+        lauf.ready.clear()
+        vorher = len(lauf.status)
+        lauf.probe('confirmed')                 # gleiches Urteil: kein Extra
+        assert len(lauf.status) == vorher
+        lauf.probe('refuted')                   # Wechsel: sofort, vor dem Takt
+        assert len(lauf.status) == vorher + 1
+        status = lauf.status[-1]
+        assert status['ready'] is True and status['phase'] == 'localized'
+        assert status['pose_check']['verdict'] == 'refuted'
+        assert status['pose_check']['newest_verdict'] == 'refuted'
+        assert lauf.ready == []                 # ready nur im Takt
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.order_allowed(bericht, fresh=True) == (
+            False, texte.LOCALIZATION_TEXT_NOT_CONFIRMED_NOW)
+        # Zweite Widerlegung: der Callback sendet ready false; der Status
+        # mit der Phase des Ablaufs folgt im Takt (keine Freigabe im Extra).
+        lauf.probe('refuted')
+        assert lauf.ready == [False]
+        assert len(lauf.status) == vorher + 1
+        assert all(s['ready'] is False for s in lauf.status[vorher + 1:])
+        status = lauf.takt()
+        assert status['ready'] is False
+
+
 def _verlieren(lauf, **extra):
     """Zwei widerlegte Proben: Verlust im Callback."""
     extra.setdefault('search_possible_here', True)

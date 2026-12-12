@@ -310,6 +310,9 @@ class LocalizationGuard(Node):
         self._tf_window_translation = 0.0
         self._tf_window_yaw = 0.0
         self._last_ready = False
+        # Freigabe, Gruende und AMCL-Sender des letzten Takts (fuer den
+        # Status direkt nach einer Probe, _publish_status_after_sample).
+        self._last_status_inputs = None
 
         self.create_timer(1.0 / publish_rate, self._tick)
         self.get_logger().warn(
@@ -775,6 +778,7 @@ class LocalizationGuard(Node):
         self._pose_check_rejected = None
         odom_path = self._odom_path(now)
         was_lost = self._pose_check_hold.lost
+        previous_verdict = self._pose_check_hold.newest_verdict
         try:
             self._pose_check_hold.update(sample, now=now, odom_path_m=odom_path)
         except ValueError as error:
@@ -793,6 +797,29 @@ class LocalizationGuard(Node):
         if self._pose_check_hold.lost and not was_lost:
             self._on_pose_check_lost(now)
         self._publish_continuity(only_on_change=True)
+        if self._pose_check_hold.newest_verdict != previous_verdict:
+            self._publish_status_after_sample(now)
+
+    def _publish_status_after_sample(self, now):
+        """Status sofort nach einem Urteilswechsel senden (Entscheidung 3.12 d).
+
+        Sonst sendet der Waechter nur im Takt (publish_rate_hz), und der
+        Missionsdienst nahm bis zu einem Takt nach einer Probe refuted noch
+        einen Auftrag an; Fahrbefehle erreichten den Antrieb bis zur zweiten
+        Probe (Simulation wf_pruefen). Gesendet wird mit Freigabe und Gruenden
+        des letzten Takts und den frischen Feldern der Lagepruefung; der
+        Ablauf wird hier nicht weitergeschaltet (das bleibt dem Takt). Nur,
+        solange die Halteregel weiter freigibt: Sperrt sie, hat der Callback
+        schon ready false gesendet, und der naechste Takt meldet den Verlust
+        mit der Phase des Ablaufs. Diese Meldung erteilt nie eine Freigabe.
+        """
+        if self._last_status_inputs is None:
+            return
+        result = self._pose_check_result
+        if result is None or not result[0]:
+            return
+        ready, reasons, pose_publishers = self._last_status_inputs
+        self._publish_status(now, ready, list(reasons), pose_publishers)
 
     def _loss_clear_reason(self):
         # "verloren" nur, wenn die Lage widerlegt ist (Entscheidung 3.12 a).
@@ -1479,7 +1506,23 @@ class LocalizationGuard(Node):
         self._ready_publisher.publish(Bool(data=ready))
         if self._auto_relocalization:
             self._after_ready_published(now, ready)
+        self._last_status_inputs = (ready, tuple(reasons), pose_publishers)
+        if self._continuous_pose_check:
+            self._continuity.step(
+                now=now, ready=ready,
+                odom_fresh=self._odom_path(now) is not None,
+                interrupted=None, timeout_s=self._pose_check_timeout)
+            self._publish_continuity()
+        self._publish_status(now, ready, reasons, pose_publishers)
+        if ready != self._last_ready:
+            self.get_logger().warn(
+                'Lokalisierung FREIGEGEBEN'
+                if ready else (
+                    'Lokalisierung GESPERRT: '
+                    + '; '.join(reasons)))
+            self._last_ready = ready
 
+    def _publish_status(self, now, ready, reasons, pose_publishers):
         quality = None
         if self._pose_quality is not None:
             quality = {
@@ -1546,11 +1589,6 @@ class LocalizationGuard(Node):
             'time': time.time(),
         }
         if self._continuous_pose_check:
-            self._continuity.step(
-                now=now, ready=ready,
-                odom_fresh=self._odom_path(now) is not None,
-                interrupted=None, timeout_s=self._pose_check_timeout)
-            self._publish_continuity()
             payload.update(self._pose_check_status(now, ready, reasons))
         if self._auto_relocalization:
             # Phase des Ablaufs (Entwurf Abschnitt 3); localized genau mit
@@ -1565,13 +1603,6 @@ class LocalizationGuard(Node):
             payload['unbidden_motion'] = self._unbidden_motion_status(now)
         self._status_publisher.publish(
             String(data=json.dumps(payload, ensure_ascii=False)))
-        if ready != self._last_ready:
-            self.get_logger().warn(
-                'Lokalisierung FREIGEGEBEN'
-                if ready else (
-                    'Lokalisierung GESPERRT: '
-                    + '; '.join(reasons)))
-            self._last_ready = ready
 
 
 def main(args=None):
