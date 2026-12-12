@@ -41,8 +41,16 @@ Amadeus nicht bewegen:
     Befehl“ des Pakets aus ``/odom`` und ``/cmd_vel_nav`` (auch während der
     Fahrten) und die Zeit von einer solchen Bewegung bis „widerlegt“; dazu
     die aufgezeichnete Lageprüfung des Lokalisierers, wenn sie lief
-    (``wiederfinden`` ab ``beobachten``). Keine Koordinaten,
-    keine Bilder; Richtungen nur relativ zu Amadeus.
+    (``wiederfinden`` ab ``beobachten``). Seit Auswertung 6 (Paket
+    Freikommen, Teil A „was wäre gewesen“): je Halt in einer Fahrt (Stillstand
+    ab 1 s) der Rückweg nach der Spurregel des Fahrtors
+    (``freikommen_spur``) mit Grund, der Anlass wie der Knoten
+    ``freikommen`` ihn aus Regler und Fahrtor liest, die Laserpunkte im
+    Haltebereich und im Rand um die Kontur und die Vorschau des
+    Haltebereichs (``freikommen_befund``); dazu, ob eine Rückfahrt
+    zugelassen worden wäre und wie lang. Gerechnet ohne Stetigkeitskennung
+    und ohne Lage (die Aufzeichnung kennt sie nicht): eine obere Schranke.
+    Keine Koordinaten, keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
 
@@ -2473,6 +2481,10 @@ def bericht_text(e: dict) -> str:
     if fuenf:
         z.extend(fuenf)
         z.append('')
+    sechs = freikommen_zeilen(e.get('freikommen'))
+    if sechs:
+        z.extend(sechs)
+        z.append('')
     if e.get('passung_gesamt'):
         p = e['passung_gesamt']
         z.append('Laser zur Karte, ganze Aufzeichnung (Scans stehen/drehen/fahren '
@@ -3148,6 +3160,256 @@ def _widerlegt_text(r, wer) -> str:
     return text
 
 
+# --- Auswertung 6: Freikommen, was wäre gewesen (Teil A) ---------------------
+#
+# Paket Freikommen (Entwurf Freikommen 3.8, Teil A; Entscheidung 4.2: offline an
+# der Aufzeichnung nachrechnen, ob die strenge Spurregel echte Halte befreit).
+# Je Stillstand in einer Fahrt: Spur aus /odom (nur Vorwärtsfahrt, während das
+# Fahrtor einen Befehl ungleich null durchließ; geleert bei jeder Fahrt und
+# bei Rückwärtsbewegung), Rückweg mit derselben Regel wie das Fahrtor, Anlass
+# wie der Knoten freikommen (Befehlsverlauf aus /cmd_vel_nav_raw und
+# /cmd_vel_nav), Laserpunkte im Haltebereich und im Rand, Vorschau des
+# Haltebereichs, Zähler je Stelle und Fahrt. Ohne Stetigkeit und Lage (nicht
+# aufgezeichnet): Was hier „zugelassen“ heißt, hätte das Fahrtor höchstens
+# zugelassen. Nur Zahlen: keine Lagen, keine Koordinaten.
+
+FK_HALT_AB_S = 1.0          # Stillstand in einer Fahrt ab so lange
+FK_STEHEN_V = 0.01          # Ruhe wie das Fahrtor (FREIKOMMEN_RUHE_MPS)
+FK_STEHEN_W = 0.03          # (FREIKOMMEN_RUHE_RADPS)
+FK_TOR_FRIST_S = 0.25       # Befehl des Tors so frisch: Fahrt war freigegeben
+# Anfrage des Baums: FollowPath gibt nach failure_tolerance (1,5 s) auf, die
+# Anfrage kommt danach. Ausgewertet wird so lange nach Beginn des Halts
+# (kürzere Halte an ihrem Ende).
+FK_ANFRAGE_NACH_S = 2.0
+FK_SCAN_UM_S = 0.5          # Scans so nah an der Anfrage zählen (die zwei nächsten)
+FK_SCANS = 2
+# StopVorne als Polygon (Reihenfolge wie im Kollisionsmonitor)
+FK_HALTEBEREICH = ((HALTEBEREICH[1], HALTEBEREICH[2]), (HALTEBEREICH[1], -HALTEBEREICH[2]),
+                   (HALTEBEREICH[0], -HALTEBEREICH[2]), (HALTEBEREICH[0], HALTEBEREICH[2]))
+FK_HALT_MEHR_ALS = HALT_AB_PUNKTEN - 1
+# Zähler wie das Fahrtor (FREIKOMMEN_MAX_JE_STELLE, FREIKOMMEN_MAX_JE_FAHRT,
+# FREIKOMMEN_STELLE_M; ein Test hält sie gleich)
+FK_JE_STELLE, FK_JE_FAHRT, FK_STELLE_M = 2, 4, 0.46
+
+
+def freikommen_bausteine():
+    """Spurregel und Befund dieses Stands; ImportError, wenn sie fehlen."""
+    from robot_navigation import freikommen_befund, freikommen_spur
+    return SimpleNamespace(spur=freikommen_spur, befund=freikommen_befund)
+
+
+def freikommen_halte(odom_t, odom_v, odom_w, fahrten) -> list:
+    """Stillstände ab FK_HALT_AB_S in Fahrten -> [{'fahrt', 'beginn', 'dauer_s', 't'}].
+
+    ``fahrten``: [{'nr', 'start', 'ende_s'}] (Zeit der Zeitstempel). ``t``: Zeit
+    der gespielten Anfrage (FK_ANFRAGE_NACH_S nach Beginn, höchstens das Ende).
+    """
+    halte = []
+    t = np.asarray(odom_t, dtype=float)
+    v = np.abs(np.asarray(odom_v, dtype=float))
+    w = np.abs(np.asarray(odom_w, dtype=float))
+    for f in fahrten:
+        drin = (t >= f['start']) & (t <= f['ende_s'])
+        idx = np.flatnonzero(drin)
+        beginn = None
+        for k in list(idx) + [None]:
+            steht = k is not None and v[k] <= FK_STEHEN_V and w[k] <= FK_STEHEN_W
+            if steht and beginn is None:
+                beginn = float(t[k])
+            elif not steht and beginn is not None:
+                ende = float(t[k]) if k is not None else float(t[idx[-1]])
+                if ende - beginn >= FK_HALT_AB_S:
+                    halte.append({'fahrt': f['nr'], 'beginn': beginn, 'dauer_s': ende - beginn,
+                                  't': min(ende, beginn + FK_ANFRAGE_NACH_S)})
+                beginn = None
+    return halte
+
+
+def _befehle_vorher(zeiten, werte, t):
+    k = int(np.searchsorted(zeiten, t, side='right')) - 1
+    return (zeiten[k], werte[k]) if k >= 0 else (None, None)
+
+
+def freikommen_teil_a(bs, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w, regler, tor,
+                      fahrten, halte) -> list:
+    """Spur, Rückweg und Anlass je Halt (ohne Laser; freikommen_scan ergänzt).
+
+    ``regler`` und ``tor``: (t, v, w) von /cmd_vel_nav_raw und /cmd_vel_nav.
+    Alles in der Zeit der Zeitstempel. Ändert ``halte`` und gibt sie zurück.
+    """
+    sp, bf = bs.spur, bs.befund
+    tor_t = np.asarray(tor[0], dtype=float)
+    tor_v = np.asarray(tor[1], dtype=float)
+    ereignisse = []
+    for f in fahrten:
+        ereignisse.append((f['start'], 0, 'fahrt', f))
+    for k, t in enumerate(odom_t):
+        ereignisse.append((float(t), 1, 'odom', k))
+    for t, v, w in zip(*regler):
+        ereignisse.append((float(t), 1, 'regler', (v, w)))
+    for t, v, w in zip(*tor):
+        ereignisse.append((float(t), 1, 'tor', (v, w)))
+    for h in halte:
+        ereignisse.append((h['t'], 2, 'halt', h))
+    ereignisse.sort(key=lambda e: (e[0], e[1]))
+    spur = sp.Spur()
+    verlauf = bf.Befehlsverlauf()
+    bahn = []
+    for t, _rang, art, wert in ereignisse:
+        if art == 'fahrt':
+            spur.leeren('fahrt', t)
+            verlauf.neue_fahrt()
+            bahn = []
+        elif art == 'regler':
+            verlauf.regler(wert[0], wert[1], t)
+        elif art == 'tor':
+            verlauf.tor(wert[0], wert[1], t)
+        elif art == 'odom':
+            k = wert
+            x, y, g, v = float(odom_x[k]), float(odom_y[k]), float(odom_g[k]), float(odom_v[k])
+            bahn.append((t, x, y, g))
+            if v < -FK_STEHEN_V:
+                spur.leeren('rueckwaerts', t)
+                continue
+            tt, tv = _befehle_vorher(tor_t, tor_v, t)
+            if (v > FK_STEHEN_V and tt is not None and 0.0 <= t - tt <= FK_TOR_FRIST_S
+                    and tv > 0.0):
+                spur.aufnehmen(x, y, g, t)
+        else:
+            h = wert
+            if not bahn:
+                h.update(rueckweg_m=0.0, spur_grund='keine Odometrie', anlass='keine_engstelle',
+                         untergrund='kein_weg')
+                continue
+            _tb, x, y, g = bahn[-1]
+            zul, grund, _kette = spur.rueckweg_m(x, y, g, t)
+            fenster = [(px, py, pg) for pt, px, py, pg in bahn if t - pt <= bf.GESPERRT_FENSTER_S]
+            bewegt = any(math.hypot(px - x, py - y) >= bf.BEWEGT_M
+                         or abs(winkel_norm(pg - g)) >= bf.BEWEGT_RAD for px, py, pg in fenster)
+            art_a, untergrund = bf.anlass(verlauf.null_s(t), verlauf.alter_s(t),
+                                          verlauf.gesperrt_s(t), bewegt, verlauf.zuletzt_fahrt)
+            h.update(rueckweg_m=float(zul), spur_grund=grund or '', anlass=art_a,
+                     untergrund=untergrund, lage=(x, y), scans=[])
+    return halte
+
+
+def freikommen_scan(bs, h, ts, punkte_basis, laser_lage):
+    """Einen Scan (Punkte in base_link, Nx2) zu einem Halt merken (die zwei nächsten)."""
+    if abs(ts - h['t']) > FK_SCAN_UM_S or 'scans' not in h:
+        return
+    lx, ly = float(laser_lage[0]), float(laser_lage[1])
+    punkte = [(float(x), float(y), math.degrees(math.atan2(y - ly, x - lx)) % 360.0)
+              for x, y in punkte_basis]
+    bf = bs.befund
+    eintrag = (abs(ts - h['t']), {
+        'halt': bf.punkte_im_haltebereich(punkte, FK_HALTEBEREICH),
+        'rand': bf.punkte_im_rand(punkte),
+        'vorschau': bf.haltebereich_vorschau_m(punkte, FK_HALTEBEREICH, FK_HALT_MEHR_ALS,
+                                               bs.spur.RUECK_MAX_M)})
+    h['scans'] = sorted(h['scans'] + [eintrag], key=lambda e: e[0])[:FK_SCANS]
+
+
+def freikommen_entscheiden(bs, halte) -> list:
+    """Je Halt das Ergebnis wie Knoten und Fahrtor (ohne Stetigkeit und Lage)."""
+    sp, bf = bs.spur, bs.befund
+    stellen = {}
+    for h in halte:
+        if 'scans' not in h:
+            h['ergebnis'] = h.get('spur_grund') or 'nicht berechnet'
+            continue
+        zaehler = stellen.setdefault(h['fahrt'], bf.Stellen(FK_JE_STELLE, FK_JE_FAHRT,
+                                                             FK_STELLE_M))
+        scans = [s for _, s in h.pop('scans')]
+        h['scans'] = len(scans)
+        h['haltebereich'] = max((s['halt'] for s in scans), default=None)
+        h['rand'] = min((s['rand'] for s in scans), default=None)
+        h['vorschau_m'] = min((s['vorschau'] for s in scans), default=None)
+        lage = h.pop('lage', None)
+        h['ziel_m'] = None
+        if not scans:
+            h['ergebnis'] = 'kein_scan'
+        elif h['haltebereich'] > FK_HALT_MEHR_ALS:
+            h['ergebnis'] = 'haltebereich_belegt'
+        elif h['anlass'] != bf.ANLASS_REGLER:
+            h['ergebnis'] = h['anlass']
+        elif h['rand'] <= bf.PUNKTE_MEHR_ALS:
+            h['ergebnis'] = 'nichts_im_rand'
+        else:
+            if lage is not None:
+                zaehler.halt(*lage)
+            if not zaehler.rueckfahrt_erlaubt():
+                h['ergebnis'] = 'versuche'
+            elif h['vorschau_m'] < sp.ZUL_MIN_M - 1e-9:
+                h['ergebnis'] = 'wuerde_belegt'
+            elif h['rueckweg_m'] < sp.ZUL_MIN_M - 1e-9:
+                h['ergebnis'] = h['spur_grund'] or sp.GRUND_SPUR_ZU_KURZ
+            else:
+                h['ergebnis'] = 'zugelassen'
+                h['ziel_m'] = (min(h['rueckweg_m'], h['vorschau_m'], sp.RUECK_MAX_M)
+                               - 2.0 * sp.ANHALTEWEG_M)
+                zaehler.rueckfahrt()
+    return halte
+
+
+def freikommen_zusammenfassen(halte, fehlt=None) -> dict:
+    """Auswertung 6 über die ganze Aufzeichnung (nur Zahlen)."""
+    if fehlt:
+        return {'fehlt': fehlt}
+    ergebnisse = {}
+    for h in halte:
+        ergebnisse[h['ergebnis']] = ergebnisse.get(h['ergebnis'], 0) + 1
+    ziele = [h['ziel_m'] for h in halte if h.get('ziel_m') is not None]
+    regler = [h for h in halte if h.get('anlass') == 'regler']
+    return {
+        'halte': [{k: h.get(k) for k in ('fahrt', 'dauer_s', 'anlass', 'untergrund',
+                                         'rueckweg_m', 'spur_grund', 'haltebereich', 'rand',
+                                         'vorschau_m', 'ergebnis', 'ziel_m', 'scans')}
+                  for h in halte],
+        'anzahl': len(halte), 'anlass_regler': len(regler), 'ergebnisse': ergebnisse,
+        'zugelassen': len(ziele), 'ziel_median_m': _median(ziele) if ziele else None,
+        'ziel_max_m': max(ziele) if ziele else None,
+        'haltebereich_belegt_bei_regler': sum(
+            1 for h in regler if (h.get('haltebereich') or 0) > FK_HALT_MEHR_ALS),
+        'spur_bei_regler': {g: sum(1 for h in regler if (h.get('spur_grund') or 'zulässig') == g)
+                            for g in sorted({h.get('spur_grund') or 'zulässig' for h in regler})},
+    }
+
+
+def freikommen_zeilen(z) -> list:
+    """Zeilen der Auswertung 6 (keine Koordinaten)."""
+    if not z:
+        return []
+    kopf = ('Freikommen, was wäre gewesen (Auswertung 6, Teil A; Spurregel und Befund dieses '
+            'Stands, ohne Stetigkeit und Lage gerechnet – obere Schranke)')
+    if z.get('fehlt'):
+        return [f'{kopf}: nicht berechnet ({z["fehlt"]})']
+    zeilen = [f"{kopf}: {z['anzahl']} Halt(e) ab {komma(FK_HALT_AB_S, 0)} s in Fahrten, davon "
+              f"Anlass Regler {z['anlass_regler']}; Rückfahrt zugelassen {z['zugelassen']}"
+              + (f" (Ziel Median {komma(z['ziel_median_m'])} m, höchstens "
+                 f"{komma(z['ziel_max_m'])} m)" if z['zugelassen'] else '')
+              + '; Ergebnisse: ' + (', '.join(f'{k} {v}' for k, v in sorted(
+                  z['ergebnisse'].items())) or 'keine')]
+    if z['anlass_regler']:
+        zeilen.append('  Bei Anlass Regler: Haltebereich belegt '
+                      f"{z['haltebereich_belegt_bei_regler']}; Spurregel: "
+                      + ', '.join(f'{k} {v}' for k, v in z['spur_bei_regler'].items()))
+    for nr, h in enumerate(z['halte'], 1):
+        teile = [f"Anlass {h['anlass']}" + (f" ({h['untergrund']})" if h.get('untergrund')
+                                            else ''),
+                 f"Rückweg nach der Spurregel {komma(h['rueckweg_m'] or 0.0)} m"
+                 + (f" ({h['spur_grund']})" if h.get('spur_grund') else '')]
+        if h.get('scans'):
+            teile.append(f"Haltebereich {h['haltebereich']} und Rand {h['rand']} Punkte, "
+                         f"Vorschau {komma(h['vorschau_m'])} m")
+        else:
+            teile.append('kein Scan')
+        ergebnis = h['ergebnis'] + (f", Ziel {komma(h['ziel_m'])} m" if h.get('ziel_m')
+                                    is not None else '')
+        zeilen.append(f"  Halt {nr} (Fahrt {h['fahrt']}, {komma(h['dauer_s'], 1)} s): "
+                      + '; '.join(teile) + f' → {ergebnis}')
+    return zeilen
+
+
 # --- Aufzeichnung lesen -----------------------------------------------------
 
 def _leser(pfad: Path, themen):
@@ -3376,6 +3638,20 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         f['neuplanen_leer'] = len(leer_t)
     ereignisse.sort()
 
+    # Auswertung 6: Halte, Spur und Anlass (Laser kommt im zweiten Durchgang)
+    try:
+        fk_bs, fk_fehlt = freikommen_bausteine(), None
+    except ImportError as fehler:
+        fk_bs, fk_fehlt = None, f'robot_navigation nicht geladen: {ohne_zahlen(str(fehler))}'
+    fk_halte = []
+    if fk_bs is not None:
+        fk_halte = _sicher(lambda: freikommen_teil_a(
+            fk_bs, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w,
+            kette_s['/cmd_vel_nav_raw'], kette_s['/cmd_vel_nav'], fahrten,
+            freikommen_halte(odom_t, odom_v, odom_w, fahrten)))
+        if fk_halte is None:
+            fk_halte, fk_fehlt = [], 'Fehler in der Auswertung'
+
     # Auswertung 4: Pausen zwischen den Fahrten; am Ende jeder Pause ein Scan
     # im Stand für die Vollscan-Suche
     anfang = t_erst - vl
@@ -3465,6 +3741,11 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
                 laser_in_basis[rahmen_scan] = lb
         if rahmen_scan in laser_in_basis:        # Auswertung 4: Stand an Hindernissen
             stand_roh.append((ts,) + kontur_abstand(in_karte(lokal, laser_in_basis[rahmen_scan])))
+            for h in fk_halte:                   # Auswertung 6: Laser je Halt
+                if abs(ts - h['t']) <= FK_SCAN_UM_S:
+                    _sicher(freikommen_scan, fk_bs, h, ts,
+                            in_karte(lokal, laser_in_basis[rahmen_scan]),
+                            laser_in_basis[rahmen_scan])
         # Auswertungen 4 und 5, alle Reichweiten (vor der Abfrage auf nahe Punkte);
         # wie global_scan_localizer.scan_points
         voll = scan_lokal(m.angle_min, m.angle_increment, m.ranges, m.range_min, m.range_max,
@@ -3803,6 +4084,10 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         p['ohne_befehl_regel'] = bewegungen_in(a, b)
         p['ohne_anlass'] = None if anlass is None else not any(x < b for x in anlass)
 
+    # Auswertung 6: Ergebnis je Halt und Zusammenfassung
+    freikommen = (freikommen_zusammenfassen([], fk_fehlt) if fk_fehlt else
+                  _sicher(lambda: freikommen_zusammenfassen(
+                      freikommen_entscheiden(fk_bs, fk_halte))))
     # Auswertung 5: Zusammenfassung
     wiederfinden = _sicher(wiederfinden_zusammenfassen, bs, lp_proben, lp_fehlt, lp_aufz,
                            bewegungen, bew_fehlt, fahrten, pausen, ort, fahrt_um, anfang)
@@ -3824,6 +4109,7 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         'fehler_auswertung_4': [list(x) for x in FEHLER_AUSWERTUNG_4],
         'pausen': pausen, 'waechter': waechter, 'notaus': notaus,
         'wiederfinden': wiederfinden,
+        'freikommen': freikommen,
         'treffer_gesamt': (treffer_auswerten(tr_t, tr_q, -math.inf, math.inf)
                            if len(tr_t) else None),
         'drehgrenze': {'max_angular_accel': drehgrenze, 'klemme_rad': klemme,
