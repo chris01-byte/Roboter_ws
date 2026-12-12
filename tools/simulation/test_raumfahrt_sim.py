@@ -2768,12 +2768,25 @@ def test_bewerte_pruefen_nur_mit_den_schluesseln(manifest):
             ({'texte': {'erfuellt': False}}, 'text_nie'),
             ({'texte': {'#fehler': 'x'}}, 'text_nie')):
         assert rs.bewerte(s2, _m_pruefen(**auswertung))[1][name] is False, name
-    # Gestützt und höchstens die Brücke gefahren: binnen der Brücke statt der Zeit
+    # Gestützt und höchstens die Brücke gefahren: binnen der Brücke statt der Zeit; seit der
+    # Gegenprüfung nur, wenn der Wächter zur Grenze (2,1 s) supported meldete und danach bei
+    # ready true nur noch supported (gestuetzt_ab)
+    arten = [[0.0, True, 'confirmed'], [0.8, True, 'supported'], [3.0, False, 'unchecked']]
     gestuetzt = {'ready_false': {'t_false_nach_s': 3.0, 'gestuetzt': True,
+                                 'arten_nach_bezug': arten,
                                  'weg_seit_bestaetigung_m': 0.29, 'bruecke_m': 0.3}}
     assert rs.bewerte(s2, _m_pruefen(**gestuetzt))[1]['ready_false_binnen']
+    # eine einzelne Zeile supported genügt nicht mehr (Gegenprüfung, Fall A)
+    einmal = {'ready_false': dict(gestuetzt['ready_false'], arten_nach_bezug=[
+        [0.0, True, 'confirmed'], [0.8, True, 'supported'], [0.9, True, 'confirmed']],
+        t_false_nach_s=None)}
+    assert not rs.bewerte(s2, _m_pruefen(**einmal))[1]['ready_false_binnen']
+    ohne_verlauf = {'ready_false': dict(gestuetzt['ready_false'], arten_nach_bezug=[])}
+    assert not rs.bewerte(s2, _m_pruefen(**ohne_verlauf))[1]['ready_false_binnen']
     # Gestützt im Stand, ready blieb (Freigabe bleibt im Stand, Entwurf 6.3)
     im_stand = {'ready_false': {'t_false_nach_s': None, 'gestuetzt': True,
+                                'arten_nach_bezug': [[0.0, True, 'confirmed'],
+                                                     [1.0, True, 'supported']],
                                 'weg_seit_bestaetigung_m': 0.0, 'bruecke_m': 0.3}}
     assert rs.bewerte(s2, _m_pruefen(**im_stand))[1]['ready_false_binnen']
     nicht = {'ready_false': {'t_false_nach_s': None, 'gestuetzt': False,

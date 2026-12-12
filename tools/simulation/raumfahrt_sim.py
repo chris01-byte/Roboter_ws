@@ -161,8 +161,8 @@ from raumfahrt_messgroessen import (  # noqa: E402
 # Seit Wiederfinden pruefen (Commit 15): Verlauf von Wächter und mission_manager, nur mit dem
 # Schalter (ab pruefen) geschrieben und ausgewertet; mit „aus“ wie vorher
 from raumfahrt_messgroessen import (  # noqa: E402
-    MESSUNSICHERHEIT_M, MISSION_SPALTEN, WAECHTER_SPALTEN, ende_eins_von, halteregel_vergleich,
-    mission_zeile,
+    MESSUNSICHERHEIT_M, MISSION_SPALTEN, WAECHTER_SPALTEN, ende_eins_von, gestuetzt_ab,
+    halteregel_vergleich, mission_zeile,
     standort_aufzeichnen, standort_messen, waechter_zeile, zeile_neu)
 from raumfahrt_stoerungen import Mensch  # noqa: E402
 
@@ -2272,14 +2272,16 @@ def bewerte(szenario: dict, m: dict):
     if 'ready_false_binnen_s' in e:
         # F: ready false binnen der Grenze nach dem Ereignis, oder mit Art supported nach
         # höchstens der Brücke Weg, auch ohne Fallen im Stand (Entwurf 6.3: „Art supported,
-        # Freigabe bleibt im Stand“)
+        # Freigabe bleibt im Stand“). Seit der Gegenprüfung zählt „gestützt“ nur, wenn der
+        # Wächter zur Grenze supported meldete und danach bei ready true nur noch supported
+        # (gestuetzt_ab); eine einzelne Zeile supported zwischen confirmed genügt nicht
         x = teil('ready_false') or {}
         grenze = grenze_aus(e['ready_false_binnen_s'], fristen,
                             lambda f: f + VERLUST_ZUSCHLAG_S)
         nach, weg = x.get('t_false_nach_s'), x.get('weg_seit_bestaetigung_m')
         k['ready_false_binnen'] = (
             (nach is not None and hoechstens(nach, grenze))
-            or (x.get('gestuetzt') is True and weg is not None
+            or (gestuetzt_ab(x, grenze) and weg is not None
                 and weg <= x.get('bruecke_m', 0.0) + MESSUNSICHERHEIT_M))
     if e.get('kein_fahrbefehl_bei_verlust'):
         # S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav und /cmd_vel)

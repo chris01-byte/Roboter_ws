@@ -2653,33 +2653,96 @@ def ready_false_nach(bereit, ab: float, bis: float = math.inf):
 
 def ready_false_binnen(bereit, waechter, verlauf, proben, t_bezug, bis: float = math.inf,
                        bruecke_m: float = HALTEREGEL['bridge_distance_m']) -> dict:
-    """Wann fiel ready nach dem Ereignis, und trug „gestützt“ die Fahrt bis dahin?
+    """Wann fiel ready nach dem Ereignis, und welche Art der Freigabe meldete der Wächter?
 
     -> {'t_false_nach_s', 'gestuetzt': der Wächter meldete zwischen Ereignis und Fallen
-    (ohne Fallen: bis ``bis``) die Freigabe der Art supported, 'weg_seit_bestaetigung_m':
-    Radweg der Welt von der letzten Probe confirmed bis zum Ereignis bis zum Fallen (ohne
-    Fallen: bis ``bis``), 'bruecke_m'}. Die Grenze in Sekunden setzt bewerte
-    (ready_false_binnen_s); „bei Art supported nach höchstens 0,30 m Weg“ und „Art
-    supported, Freigabe bleibt im Stand“ (Entwurf 6.3) mit ``bruecke_m``
-    (pose_check_bridge_distance_m)."""
-    aus = {'t_false_nach_s': None, 'gestuetzt': False, 'weg_seit_bestaetigung_m': None,
-           'bruecke_m': bruecke_m}
+    (ohne Fallen: bis ``bis``) irgendwann die Freigabe der Art supported (nur festgehalten),
+    'arten_nach_bezug': [[s nach dem Ereignis, ready, Art], …] bei Änderung, beginnend mit
+    der Zeile, die beim Ereignis galt, 'confirmed_bis_nach_s': bis wann (s nach dem
+    Ereignis) der Wächter zuletzt ready true mit Art confirmed meldete,
+    'weg_seit_bestaetigung_m': Radweg der Welt von der letzten Probe confirmed bis zum
+    Ereignis bis zum Fallen (ohne Fallen: bis ``bis``), 'drehung_seit_bestaetigung_rad':
+    ebenso die Drehung durch den Antrieb (drehung_antrieb; die Brücke zählt nur Weg, Drehen
+    an falscher Lage steht daneben), 'bruecke_m'}.
+
+    Die Grenze in Sekunden setzt bewerte (ready_false_binnen_s). Den Zweig „bei Art
+    supported nach höchstens 0,30 m Weg“ und „Art supported, Freigabe bleibt im Stand“
+    (Entwurf 6.3, ``bruecke_m`` = pose_check_bridge_distance_m) entscheidet seit der
+    Gegenprüfung gestuetzt_ab: Eine einzelne Zeile supported genügte vorher, auch wenn der
+    Wächter davor und danach die Art confirmed hielt (übersehen)."""
+    aus = {'t_false_nach_s': None, 'gestuetzt': False, 'arten_nach_bezug': [],
+           'confirmed_bis_nach_s': None, 'weg_seit_bestaetigung_m': None,
+           'drehung_seit_bestaetigung_rad': None, 'bruecke_m': bruecke_m}
     if t_bezug is None:
         return aus
-    t_false = ready_false_nach(bereit, float(t_bezug), bis)
+    t_bezug = float(t_bezug)
+    t_false = ready_false_nach(bereit, t_bezug, bis)
     t_bis = t_false if t_false is not None else (float(bis) if math.isfinite(bis) else None)
     if t_false is not None:
-        aus['t_false_nach_s'] = round(t_false - float(t_bezug), 3)
+        aus['t_false_nach_s'] = round(t_false - t_bezug, 3)
+    zeilen = sorted(waechter or (), key=lambda z: z[0])
+    arten = []
+    z0 = _zeile_bei(zeilen, t_bezug)
+    if z0 is not None:
+        arten.append([0.0, z0[_WS['ready']], z0[_WS['freigabe_art']]])
+    for z in zeilen:
+        if z[0] <= t_bezug:
+            continue
+        if t_bis is not None and z[0] > t_bis + 1e-9:
+            break
+        eintrag = [round(z[0] - t_bezug, 3), z[_WS['ready']], z[_WS['freigabe_art']]]
+        if not arten or arten[-1][1:] != eintrag[1:]:
+            arten.append(eintrag)
+    aus['arten_nach_bezug'] = arten[:60]
+    # Bis wann hielt der Wächter nach dem Ereignis die Art confirmed (ready true)? Bis zur
+    # nächsten Änderung nach dem letzten solchen Eintrag, sonst bis zum Ende
+    i = max((j for j, (_, r, art) in enumerate(arten) if r is True and art == 'confirmed'),
+            default=None)
+    if i is not None:
+        aus['confirmed_bis_nach_s'] = (
+            arten[i + 1][0] if i + 1 < len(arten)
+            else (None if t_bis is None else round(t_bis - t_bezug, 3)))
     if t_bis is None:
         return aus
     aus['gestuetzt'] = any(z[_WS['ready']] is True and z[_WS['freigabe_art']] == 'supported'
-                           and float(t_bezug) < z[0] <= t_bis for z in waechter or ())
+                           and t_bezug < z[0] <= t_bis for z in zeilen)
     t_, u_ = _SP['t_s'], _SP['urteil']
     bestaetigt = [p[t_] for p in proben or () if p[u_] == 'confirmed' and p[t_] <= t_bezug]
-    von = max(bestaetigt) if bestaetigt else float(t_bezug)
+    von = max(bestaetigt) if bestaetigt else t_bezug
     weg = weg_zwischen(verlauf, von, t_bis)
     aus['weg_seit_bestaetigung_m'] = None if weg is None else round(weg, 4)
+    aus['drehung_seit_bestaetigung_rad'] = drehung_antrieb(verlauf, von, t_bis)
     return aus
+
+
+def gestuetzt_ab(ready_false: dict, grenze_s) -> bool:
+    """Zweig „gestützt“ von ready_false_binnen_s (Entwurf 6.3), seit der Gegenprüfung streng:
+    Zur Grenze nach dem Ereignis (``grenze_s``, mit Zuschlag) meldete der Wächter ready true
+    mit der Art supported, und danach bis zum Fallen (ohne Fallen: bis zum Ende) bei ready
+    true nur noch supported. Hielt er zur Grenze noch confirmed oder kehrte er danach zu
+    confirmed zurück, ist der Lauf übersehen oder zu spät, nicht gestützt."""
+    if grenze_s is None or not isinstance(ready_false, dict):
+        return False
+    arten = ready_false.get('arten_nach_bezug') or []
+    bei = None
+    for d, ready, art in arten:
+        if d <= float(grenze_s) + 1e-9:
+            bei = (ready, art)
+    if bei != (True, 'supported'):
+        return False
+    return all(art == 'supported' for d, ready, art in arten
+               if d > float(grenze_s) + 1e-9 and ready is True)
+
+
+def drehung_antrieb(verlauf, t0: float, t1: float = math.inf):
+    """Drehung durch den Antrieb in [t0, t1]: Integral von |w| der Räder (Spalte 5 des
+    Verlaufs, ohne die Drehung von Hand beim Tragen; drehung_zwischen zählt dagegen jede
+    Gieränderung mit Vorzeichen) -> rad (4 Stellen); None ohne Zeile im Fenster."""
+    zeilen = [r for r in verlauf or () if t0 - 1e-9 <= r[0] <= t1 + 1e-9]
+    if not zeilen:
+        return None
+    return round(sum(abs(float(a[5])) * (float(b[0]) - float(a[0]))
+                     for a, b in zip(zeilen, zeilen[1:])), 4)
 
 
 def _gegen(wert: float, vorher: float) -> bool:

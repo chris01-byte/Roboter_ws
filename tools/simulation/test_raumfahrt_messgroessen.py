@@ -1908,6 +1908,58 @@ def test_ready_false_binnen_mit_bruecke():
     assert mg.ready_false_binnen(bereit, waechter, verlauf, proben, None)['t_false_nach_s'] \
         is None
     assert mg.ready_false_nach([(0.0, False)], 2.0) == 2.0
+    # Verlauf der Art ab dem Ereignis; gestützt streng (gestuetzt_ab): zur Grenze supported
+    assert r['arten_nach_bezug'] == [[0.0, True, 'confirmed'], [0.4, True, 'supported'],
+                                     [2.3, False, 'confirmed']]
+    assert r['confirmed_bis_nach_s'] == 0.4
+    assert mg.gestuetzt_ab(r, 2.1) and not mg.gestuetzt_ab(r, 0.3)
+    assert not mg.gestuetzt_ab(r, None) and not mg.gestuetzt_ab({}, 2.1)
+
+
+def test_gestuetzt_nur_bei_durchgehender_art_supported():
+    """Gegenprüfung, Fall A: Der Wächter hält nach dem Ereignis 4 s confirmed (übersehen),
+    meldet 0,1 s supported und dann wieder confirmed; ready fällt nie. Vorher galt das als
+    gestützt (eine Zeile supported genügte), jetzt nicht."""
+    waechter = [_w(5.0, True), _w(14.0, True, freigabe='supported', urteil='supported'),
+                _w(14.1, True)]
+    stand = _fahrt([(30.0, 0.0, 0.0)])
+    r = mg.ready_false_binnen([(5.0, True)], waechter, stand, [], 10.0, bis=30.0)
+    assert r['gestuetzt'] is True                  # nur festgehalten: irgendwann supported
+    assert not mg.gestuetzt_ab(r, 2.1)
+    assert r['confirmed_bis_nach_s'] == 20.0       # bis zum Ende wieder confirmed
+    # Wechsel zu supported vor der Grenze, danach nur supported, dann Fallen: gestützt
+    # (Form von wf_pruefen_g1_sprung_2: supported ab 2,087 s, ready false 2,286 s)
+    knapp = [_w(5.0, True), _w(12.087, True, freigabe='supported', urteil='supported'),
+             _w(12.286, False, 'unchecked', 'unchecked', freigabe='unchecked')]
+    r2 = mg.ready_false_binnen([(5.0, True), (12.286, False)], knapp, stand, [], 10.0,
+                               bis=30.0)
+    assert r2['t_false_nach_s'] == pytest.approx(2.286)
+    assert mg.gestuetzt_ab(r2, 2.1) and not mg.gestuetzt_ab(r2, 2.0)
+    assert r2['confirmed_bis_nach_s'] == pytest.approx(2.087)
+    # Rückkehr zu confirmed nach der Grenze: übersehen, nicht gestützt
+    zurueck = knapp[:2] + [_w(13.0, True)]
+    r3 = mg.ready_false_binnen([(5.0, True)], zurueck, stand, [], 10.0, bis=30.0)
+    assert not mg.gestuetzt_ab(r3, 2.1)
+    # Freigabe bleibt im Stand mit supported (Entwurf 6.3): gestützt
+    bleibt = [_w(5.0, True), _w(11.0, True, freigabe='supported', urteil='supported')]
+    assert mg.gestuetzt_ab(mg.ready_false_binnen([(5.0, True)], bleibt, stand, [], 10.0,
+                                                 bis=30.0), 2.1)
+
+
+def test_drehung_durch_den_antrieb_ohne_drehung_von_hand():
+    # 1 s Drehen mit 0,2 rad/s, dann 1 s Stand; Spalte 5 ist w der Räder
+    verlauf = _fahrt([(1.0, 0.0, 0.2), (1.0, 0.0, 0.0)])
+    assert mg.drehung_antrieb(verlauf, 0.0, 2.0) == pytest.approx(0.2, abs=0.005)
+    rueck = _fahrt([(1.0, 0.0, -0.2)])
+    assert mg.drehung_antrieb(rueck, 0.0, 1.0) == pytest.approx(0.2, abs=0.005)
+    # eine Gieränderung ohne w (Tragen von Hand) zählt nicht
+    hand = [(0.0, 0, 0, 0.0, 0, 0.0, 0, 0.5), (0.5, 0, 0, 0.35, 0, 0.0, 0, 0.5)]
+    assert mg.drehung_antrieb(hand, 0.0, 1.0) == 0.0
+    assert mg.drehung_antrieb([], 0.0, 1.0) is None
+    r = mg.ready_false_binnen([(0.0, True), (1.5, False)], [_w(0.0, True)], verlauf,
+                              [_probe(0.0, 'confirmed')], 0.1, bis=3.0)
+    assert r['drehung_seit_bestaetigung_rad'] == pytest.approx(0.2, abs=0.005)
+    assert r['weg_seit_bestaetigung_m'] == 0.0
 
 
 def test_befehle_bei_verlust_nur_bremsen_dann_null():
