@@ -98,6 +98,20 @@
 #                 (KONZEPT 10.18). Nach dem Absetzen nicht direkt hinter ihm
 #                 stehen bleiben. Die Option geht auch an die Vorprüfung und
 #                 in die Zeile zum Zustand.
+#  --freikommen:  Schalter des Pakets Freikommen (KONZEPT 10.15), als
+#                 freikommen:=true an raumfahrt.launch.py; ohne die Option
+#                 wird das Argument nicht übergeben (Vorgabe false). Amadeus
+#                 setzt an einer Engstelle selbst kurz zurück: gerade,
+#                 höchstens 0,40 m, nur auf der eben vorwärts gefahrenen
+#                 Spur, nur mit bestätigter Lage. Nach hinten sieht er
+#                 nichts: hinter ihm nichts abstellen, solange er an einer
+#                 Engstelle steht. Nur mit --wiederfinden pruefen, suchen
+#                 oder umsehen (sonst Abbruch mit Rückgabe 3, nichts
+#                 gestartet). Mit --antrieb abgelehnt (Rückgabe 3), solange
+#                 die Antriebsprobe rückwärts nicht belegt ist
+#                 (robot_navigation.freikommen_spur.RUECKWAERTS_PROBE in der
+#                 geladenen Umgebung; Entscheidung des Integrators 4.10); der
+#                 Kern prüft das noch einmal.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -184,7 +198,7 @@ PRUEFEN="$HIER/raumfahrt_pruefen.py"
 KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
 
-AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf] [--heck-bestaetigt]   (-h: Hilfe)"
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf] [--heck-bestaetigt] [--freikommen]   (-h: Hilfe)"
 
 hilfe() {
     cat <<'TEXT'
@@ -219,6 +233,13 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       Stelle; nach dem Absetzen nicht direkt hinter ihm
                       stehen bleiben (KONZEPT 10.18). Den Bereich direkt
                       hinter ihm sieht der Laser nicht.
+  --freikommen        Paket Freikommen, nur mit --wiederfinden pruefen, suchen
+                      oder umsehen: Amadeus setzt an einer Engstelle selbst
+                      kurz zurück (gerade, höchstens 0,40 m, nur auf der eben
+                      gefahrenen Spur). Nach hinten sieht er nichts: hinter
+                      ihm nichts abstellen, solange er an einer Engstelle
+                      steht. Mit --antrieb erst nach der Antriebsprobe
+                      rückwärts (sonst Abbruch).
   -h, --hilfe         Diese Hilfe.
 
 Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
@@ -245,6 +266,7 @@ LOG=""
 WIEDERFINDEN=""
 BEWEGUNG_SCHARF=false
 HECK_BESTAETIGT=false
+FREIKOMMEN=false
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--hilfe|--help)
@@ -291,6 +313,14 @@ while [ $# -gt 0 ]; do
                 exit 3
             fi
             HECK_BESTAETIGT=true ;;
+        --freikommen)
+            # Paket Freikommen (raumfahrt_kern.launch.py, FREIKOMMEN_STUFEN);
+            # zweimal ist ein Aufruffehler
+            if [ "$FREIKOMMEN" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            FREIKOMMEN=true ;;
         *)
             echo "ABBRUCH: unbekanntes Argument „$1“; nichts gestartet." >&2
             echo "$AUFRUF" >&2
@@ -357,6 +387,19 @@ if [ "$HECK_BESTAETIGT" = "true" ]; then
     fi
     WIEDERFINDEN_ARG+=("wiederfinden_heck_bestaetigt:=true")
 fi
+# Paket Freikommen: nur mit pruefen, suchen oder umsehen (Kern:
+# FREIKOMMEN_STUFEN); ohne die Option kein Argument (Vorgabe false).
+if [ "$FREIKOMMEN" = "true" ]; then
+    case "$WIEDERFINDEN" in
+        pruefen|suchen|umsehen) ;;
+        *)
+            echo "ABBRUCH: --freikommen nur mit --wiederfinden pruefen, suchen oder umsehen" >&2
+            echo "(Paket Freikommen: Rückwärtsfahren nur mit laufender Lageprüfung, Entscheidung" >&2
+            echo "des Integrators 4.4); nichts gestartet." >&2
+            exit 3 ;;
+    esac
+    WIEDERFINDEN_ARG+=("freikommen:=true")
+fi
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
     exit 3
@@ -368,6 +411,29 @@ fi
 if [ ! -f "$START" ]; then
     echo "ABBRUCH: Startdatei fehlt: $START" >&2
     exit 3
+fi
+# Paket Freikommen mit Antrieb erst nach der Antriebsprobe rückwärts
+# (Entscheidung des Integrators 4.10): RUECKWAERTS_PROBE des Moduls, das
+# Fahrtor und Knoten in der geladenen Umgebung laden. Nur „belegt“ als
+# letzte Zeile zählt; jede andere Ausgabe oder Rückgabe heißt nicht belegt.
+if [ "$FREIKOMMEN" = "true" ] && [ "$ANTRIEB" = "true" ]; then
+    set +e
+    PROBE="$(python3 -c '
+import importlib.util
+spec = importlib.util.find_spec("robot_navigation.freikommen_spur")
+modul = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(modul)
+probe = getattr(modul, "RUECKWAERTS_PROBE", None)
+print("belegt" if isinstance(probe, str) and probe.strip() else "nicht belegt")
+' 2>/dev/null)"
+    set -e
+    if [ "${PROBE##*$'\n'}" != "belegt" ]; then
+        echo "ABBRUCH: --freikommen mit --antrieb erst nach der Antriebsprobe rückwärts" >&2
+        echo "(aufgebockt, dann freies Labor; tools/kartierung/freikommen_probe.py," >&2
+        echo "Entscheidung des Integrators 4.10): RUECKWAERTS_PROBE ist nicht belegt;" >&2
+        echo "nichts gestartet." >&2
+        exit 3
+    fi
 fi
 if [ -n "$LOG" ]; then
     if [ -d "$LOG" ] || [ ! -d "$(dirname -- "$LOG")" ]; then
@@ -497,6 +563,11 @@ if [ "$HECK_BESTAETIGT" = "true" ]; then
     echo "Laser nicht."
     ZUSTAND="$ZUSTAND --heck-bestaetigt"
 fi
+if [ "$FREIKOMMEN" = "true" ]; then
+    echo "Freikommen (freikommen:=true) – an einer Engstelle setzt Amadeus selbst kurz zurück"
+    echo "(gerade, höchstens 0,40 m, nur auf der eben gefahrenen Spur). Nach hinten sieht er"
+    echo "nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht."
+fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
 # Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
@@ -504,7 +575,8 @@ echo "PID $$ (ros2 launch)."
 # Anfahrzeit 100 ms immer (Kopf: „Anfahrzeit des Antriebs“, AT-1b/AT-2).
 # wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket),
 # wiederfinden_bewegung_scharf:=true nur mit --bewegung-scharf,
-# wiederfinden_heck_bestaetigt:=true nur mit --heck-bestaetigt.
+# wiederfinden_heck_bestaetigt:=true nur mit --heck-bestaetigt,
+# freikommen:=true nur mit --freikommen.
 if [ -n "$LOG" ]; then
     exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
         stillstand_bestaetigt:=true hwt601_accel_ms:=100 \

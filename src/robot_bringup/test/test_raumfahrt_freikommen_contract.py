@@ -454,3 +454,89 @@ def test_glaetter_zusatzparameter_bleibt_zuletzt(karte, tmp_path, monkeypatch):
     glaetter = _kern(karte, wiederfinden='suchen', freikommen='true',
                      zusatz_parameter=str(zusatz)).eins(GLAETTER)
     assert glaetter.parameter[-2:] == [str(FREIKOMMEN_OVERLAY), str(zusatz)]
+
+
+# =============================================================================
+# F11: raumfahrt.launch.py – ARGUMENTE, Weitergabe an den Kern, Kopfsaetze
+# =============================================================================
+from test_raumfahrt_launch_contract import _raumfahrt  # noqa: E402
+
+
+def test_raumfahrt_nimmt_freikommen_an():
+    raumfahrt = _modul(RAUMFAHRT)
+    assert raumfahrt.ARGUMENTE[-1] == FK
+    assert raumfahrt.ARGUMENTE.count(FK) == 1
+    deklariert = {e.name: e for e in raumfahrt.generate_launch_description().entities
+                  if isinstance(e, DeclareLaunchArgument)}
+    assert set(deklariert) == set(raumfahrt.ARGUMENTE)
+    assert deklariert[FK].default_value[0].text == 'false'
+    text = RAUMFAHRT.read_text(encoding='utf-8')
+    assert "'freikommen': LaunchConfiguration('freikommen')," in text
+
+
+def test_kopfsaetze_nennen_die_argumente():
+    raumfahrt = _modul(RAUMFAHRT)
+    text = RAUMFAHRT.read_text(encoding='utf-8')
+    kopf = text.split('import importlib.util')[0]
+    fliesstext = ' '.join(w for w in kopf.split() if w != '#')
+    satz = fliesstext.split('Nur die eigenen Argumente (ARGUMENTE:', 1)[1].split(
+        'ros2 launch setzt', 1)[0]
+    for name in raumfahrt.ARGUMENTE:
+        assert re.search(rf'\b{name}\b', satz), name
+    zahl = {9: 'neun', 10: 'zehn', 11: 'elf'}[len(raumfahrt.ARGUMENTE)]
+    assert f'{zahl} Argumente' in satz
+    assert f'# Genau diese {zahl} Argumente (ARGUMENTE)' in text
+    assert '[--freikommen]' in kopf
+    for teil in ('freikommen: Schalter des Pakets Freikommen',
+                 'Nach hinten sieht er nichts (Mastschatten): hinter ihm nichts abstellen, '
+                 'solange er an einer Engstelle steht.',
+                 'freikommen prueft der Kern'):
+        assert teil in fliesstext, teil
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+@pytest.mark.parametrize('stufe', ['aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'])
+def test_raumfahrt_ohne_argument_gleich_false(karte, tmp_path, monkeypatch, antrieb, stufe):
+    if antrieb == 'true' and stufe == 'pruefen':
+        pytest.skip('pruefen nur ohne Antrieb (Entscheidung 3.8)')
+    _stand_fk(tmp_path, monkeypatch)
+    ohne = _raumfahrt(karte, antrieb=antrieb, wiederfinden=stufe)
+    mit = _raumfahrt(karte, antrieb=antrieb, wiederfinden=stufe, freikommen='false')
+    assert mit.knoten == ohne.knoten and mit.meldungen == ohne.meldungen
+    assert 'freikommen' not in ohne.namen()
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe', STUFEN_MIT)
+def test_raumfahrt_mit_freikommen_wie_der_kern(karte, tmp_path, monkeypatch, stufe):
+    _stand_fk(tmp_path, monkeypatch)
+    lauf = _raumfahrt(karte, wiederfinden=stufe, freikommen='true')
+    kern = _kern(karte, wiederfinden=stufe, freikommen='true')
+    assert FK_KNOTEN in lauf.satz()
+    for name in ('freikommen', TOR, GLAETTER, 'bt_navigator', 'mission_manager'):
+        assert lauf.eins(name) == kern.eins(name), name
+    assert MELDUNG_FK in lauf.meldungen
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe', STUFEN_OHNE)
+def test_raumfahrt_freikommen_ohne_lagepruefung_startet_nichts(karte, tmp_path, monkeypatch,
+                                                                 stufe):
+    _stand_fk(tmp_path, monkeypatch)
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match=re.escape(
+            'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen')):
+        _raumfahrt(karte, lauf, wiederfinden=stufe, freikommen='true')
+    assert lauf.knoten == [] and lauf.meldungen == []           # auch der Laser nicht
+
+
+@braucht_pakete
+def test_raumfahrt_freikommen_mit_antrieb_ohne_probe_startet_nichts(karte, tmp_path,
+                                                                    monkeypatch):
+    _stand_fk(tmp_path, monkeypatch)
+    for stufe in ('suchen', 'umsehen'):
+        lauf = Lauf()
+        with pytest.raises(RuntimeError, match='erst nach der Antriebsprobe rückwärts'):
+            _raumfahrt(karte, lauf, antrieb='true', wiederfinden=stufe, freikommen='true')
+        assert lauf.knoten == [] and lauf.meldungen == []
