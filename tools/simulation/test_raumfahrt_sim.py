@@ -2943,6 +2943,13 @@ def test_standort_ergebnis_rein():
     a = aus['auswertung']['annahme']
     assert a['erfuellt'] is False and a['annahmen'][0]['sprung_ende_s'] == 4.8
     assert a['bei_falscher_lage'] == 1
+    # Nachbesserung nach der Gegenprüfung: steht eine Sperre vor dem Versetzen, ist der Bezug
+    # das Versetzen (ready false 1,0 s danach, nicht 4,0 s nach der Sperre)
+    e4 = dict(ergebnis, ereignisplan=[{'art': 'sperre', 'ausgefuehrt': True, 't_s': 3.0},
+                                      {'art': 'versetzen', 'ausgefuehrt': True, 't_s': 6.0}])
+    aus = rs.standort_ergebnis(waechter, mission, [(0.0, False), (3.0, True), (7.0, False)],
+                               {}, [], [], [], '', 0.0, e4)
+    assert aus['auswertung']['ready_false']['t_false_nach_s'] == pytest.approx(1.0)
     # ohne Lageprüfung kein Vergleich; ein Rechenfehler bleibt bei seinem Schlüssel
     e2 = {'t_bereit_s': 3.5, 'ablauf_s': [4.0, 9.0]}
     aus = rs.standort_ergebnis([(1.0,)], [], [], {}, [], [], [], '', 0.0, e2)

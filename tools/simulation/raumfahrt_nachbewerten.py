@@ -107,8 +107,7 @@ def nachbewerten(ordner, manifest_pfad=None) -> dict:
     missionen = _zeilen(alt.get('missionsverlauf'))
     start_wand = float(alt.get('beginn_wand') or 0.0)
     plan = alt.get('ereignisplan') or []
-    zeiten = [x['t_s'] for x in plan if x.get('ausgefuehrt') and x.get('t_s') is not None]
-    t_bezug = min(zeiten) if zeiten else None
+    t_bezug = rs.bezug_aus_plan(plan)
     ab_bereit = alt.get('t_bereit_s')
     beob_ende = (alt.get('ablauf_s') or [None, None])[1]
     if beob_ende is None:

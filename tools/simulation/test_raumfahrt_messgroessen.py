@@ -2245,3 +2245,17 @@ def test_ende_eins_von():
     mg.erwartet_s6_pruefen({'ende_eins_von': liste})
     with pytest.raises(ValueError, match='ende_eins_von'):
         mg.erwartet_s6_pruefen({'ende_eins_von': [{'mission': 'gut'}]})
+
+
+def test_bezug_ist_das_erste_versetzen():
+    """Nachbesserung nach der Gegenprüfung: Steht vor dem Versetzen ein anderes Ereignis (Halt
+    an einer Sperre in wf_sprung_in_fahrt mitten in der Fahrt), ist der Bezug das Versetzen;
+    ohne Versetzen das erste ausgeführte Ereignis wie vorher; nicht ausgeführte zählen nicht."""
+    plan = [{'id': 's1', 'art': 'sperre', 'ausgefuehrt': True, 't_s': 42.647},
+            {'id': 'v1', 'art': 'versetzen', 'ausgefuehrt': True, 't_s': 45.674}]
+    assert mg.bezug_aus_plan(plan) == 45.674
+    assert mg.bezug_aus_plan(plan[:1]) == 42.647
+    assert mg.bezug_aus_plan([dict(plan[1], ausgefuehrt=False), plan[0]]) == 42.647
+    assert mg.bezug_aus_plan([]) is None and mg.bezug_aus_plan(None) is None
+    zwei = plan + [{'id': 'v2', 'art': 'versetzen', 'ausgefuehrt': True, 't_s': 50.0}]
+    assert mg.bezug_aus_plan(zwei) == 45.674

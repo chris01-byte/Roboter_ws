@@ -162,7 +162,8 @@ from raumfahrt_messgroessen import (  # noqa: E402
 # Seit Wiederfinden pruefen (Commit 15): Verlauf von Wächter und mission_manager, nur mit dem
 # Schalter (ab pruefen) geschrieben und ausgewertet; mit „aus“ wie vorher
 from raumfahrt_messgroessen import (  # noqa: E402
-    MESSUNSICHERHEIT_M, MISSION_SPALTEN, WAECHTER_SPALTEN, ende_eins_von, gestuetzt_ab,
+    MESSUNSICHERHEIT_M, MISSION_SPALTEN, WAECHTER_SPALTEN, bezug_aus_plan, ende_eins_von,
+    gestuetzt_ab,
     halteregel_vergleich, mission_zeile,
     standort_aufzeichnen, standort_messen, waechter_zeile, zeile_neu)
 from raumfahrt_stoerungen import Mensch  # noqa: E402
@@ -2540,8 +2541,8 @@ def s6_messgroessen(ergebnis: dict, szenario: dict, ereignisse, schalter, befehl
     beob_ende = ablauf.get('t_ende_s') or (verlauf[-1][0] if verlauf else 0.0)
     ab_bereit = ergebnis.get('t_bereit_s')
     plan = ergebnis.get('ereignisplan') or []
-    zeiten = [x['t_s'] for x in plan if x.get('ausgefuehrt') and x.get('t_s') is not None]
-    t_bezug = min(zeiten) if zeiten else None
+    # Bezug: das erste ausgeführte Versetzen, ohne Versetzen das erste Ereignis (bezug_aus_plan)
+    t_bezug = bezug_aus_plan(plan)
     # Sprünge des Versetzens; seit Wiederfinden Commit 15 mit der Drehung von Hand danach
     # (tragen_s) als Fenster: auch sie ist keine Bewegung des Produkts
     spruenge = [x['t_s'] if not x.get('tragen_s') else (x['t_s'], x['t_s'] + x['tragen_s'])
@@ -2617,13 +2618,12 @@ def lagepruefung_ergebnis(proben, verlauf, ereignisplan=None, bereit=None,
     """
     ausgefuehrt = [x for x in ereignisplan or ()
                    if x.get('ausgefuehrt') and x.get('t_s') is not None]
-    zeiten = [x['t_s'] for x in ausgefuehrt]
     pausen = [(x['t_s'], (x.get('info') or {}).get('t_ende_s')) for x in ausgefuehrt
               if x.get('art') == 'odom_pause']
     roh = [list(p) for p in proben or ()]
     try:
         return {'thema': LAGEPRUEFUNG_THEMA, 'spalten': list(LAGEPRUEFUNG_SPALTEN),
-                **lagepruefung_auswerten(proben, verlauf, min(zeiten) if zeiten else None,
+                **lagepruefung_auswerten(proben, verlauf, bezug_aus_plan(ereignisplan),
                                          bereit, t_ende=t_ende, odom_pausen=[
                                              (a, b if b is not None else math.inf)
                                              for a, b in pausen]),
@@ -2646,7 +2646,7 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
     Rechenfehler steht als {'#fehler': …} da; dann scheitern nur die Kriterien der Stufe.
     """
     plan = ergebnis.get('ereignisplan') or []
-    zeiten = [x['t_s'] for x in plan if x.get('ausgefuehrt') and x.get('t_s') is not None]
+    t_bezug = bezug_aus_plan(plan)
     ab = ergebnis.get('t_bereit_s')
     bis = (ergebnis.get('ablauf_s') or [None, None])[1]
     aus = {'waechter': {'spalten': list(WAECHTER_SPALTEN), 'verlauf': [list(z) for z in waechter]},
@@ -2661,7 +2661,7 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
     try:
         aus['auswertung'] = standort_messen(
             waechter, mission, bereit, befehle, verlauf, proben, missionen, text, start_wand,
-            min(zeiten) if zeiten else None, -math.inf if ab is None else ab,
+            t_bezug, -math.inf if ab is None else ab,
             math.inf if bis is None else bis, woerter, spruenge, falsch, werkzeug_text)
     except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
         aus['auswertung'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}

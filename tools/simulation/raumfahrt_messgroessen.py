@@ -2573,6 +2573,22 @@ MISSION_KNOTEN = 'mission_manager'
 VERGLEICH_TOLERANZ_S = round(0.2 + HALTEREGEL_TAKT_S, 3)
 
 
+def bezug_aus_plan(plan):
+    """Bezug der Messgrößen der Lage aus dem Bericht des Ereignisplans -> Zeit oder None.
+
+    Das erste ausgeführte Versetzen; ohne Versetzen das erste ausgeführte Ereignis (wie
+    vorher). Seit der Nachbesserung nach der Gegenprüfung: In wf_sprung_in_fahrt mitten in der
+    Fahrt kommt erst eine Sperre (Halt), 3 s später das Versetzen; gemessen ab der Sperre
+    lagen ready_false_binnen_s, der Weg seit der Bestätigung und die Befehle ohne Bestätigung
+    um diese 3 s neben dem Sprung. Ein Szenario mit einem anderen Ereignis vor dem Versetzen
+    gab es bis dahin nicht; sonst ändert sich nichts."""
+    ausgefuehrt = [x for x in plan or () if x.get('ausgefuehrt') and x.get('t_s') is not None]
+    versetzt = [x['t_s'] for x in ausgefuehrt if x.get('art') == 'versetzen']
+    if versetzt:
+        return min(versetzt)
+    return min((x['t_s'] for x in ausgefuehrt), default=None)
+
+
 def standort_aufzeichnen(voll) -> bool:
     """Schaltet der gesetzte Wert von ``wiederfinden`` Wächter und mission_manager nach der
     Lageprüfung handeln (ab pruefen)? Dann schreibt der Lauf deren Verlauf."""
