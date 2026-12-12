@@ -797,7 +797,8 @@ class LocalizationGuard(Node):
         if self._pose_check_hold.lost and not was_lost:
             self._on_pose_check_lost(now)
         self._publish_continuity(only_on_change=True)
-        if self._pose_check_hold.newest_verdict != previous_verdict:
+        newest = self._pose_check_hold.newest_verdict
+        if newest != previous_verdict and newest != 'confirmed':
             self._publish_status_after_sample(now)
 
     def _publish_status_after_sample(self, now):
@@ -812,6 +813,14 @@ class LocalizationGuard(Node):
         solange die Halteregel weiter freigibt: Sperrt sie, hat der Callback
         schon ready false gesendet, und der naechste Takt meldet den Verlust
         mit der Phase des Ablaufs. Diese Meldung erteilt nie eine Freigabe.
+
+        Nur fuer Wechsel, die die Annahme einschraenken (refuted, skipped,
+        supported, occluded), nie fuer einen Wechsel zu confirmed: Freigabe
+        und Gruende stammen aus dem letzten Takt, und Streuung, map->odom und
+        Kartenstatus prueft nur der Takt. Ein frisches confirmed mit alter
+        Freigabe liesse sonst einen Auftrag zu, den der Takt davor und der
+        Takt danach ablehnen (Gegenpruefung 1af7d62). Der Wechsel zu
+        confirmed wartet hoechstens einen Takt.
         """
         if self._last_status_inputs is None:
             return

@@ -1292,6 +1292,72 @@ def test_status_kommt_sofort_nach_dem_urteilswechsel(parameter):
         assert status['ready'] is False
 
 
+def _nach_dem_schieben_ausgesetzt(lauf, texte):
+    _bereit_gehalten(lauf)
+    lauf.probe('confirmed')
+    lauf.zeit.now += 0.1
+    lauf.probe('skipped')                       # AMCL rechnet nach dem Schieben
+    status = lauf.schritt(dt=0.1)
+    assert status['ready'] is True
+    assert status['pose_check']['newest_verdict'] == 'skipped'
+    bericht = texte.decode_localization_report(json.dumps(status))
+    assert texte.order_allowed(bericht, fresh=True)[0] is False
+
+
+def _amcl_pose(lauf, x, y, yaw, stddev_m):
+    msg = R.amcl_pose(x, y, yaw, stddev_m=stddev_m)
+    stamp = lauf.uhr.nanoseconds()
+    msg.header.stamp.sec = stamp // 1_000_000_000
+    msg.header.stamp.nanosec = stamp % 1_000_000_000
+    lauf.guard._on_pose(msg)
+    lauf.amcl_stempel = stamp
+
+
+def _streuung_zu_gross(lauf):
+    _amcl_pose(lauf, 1.1, 2.05, 0.32, stddev_m=0.35)
+    assert lauf.guard._pose_error
+
+
+def _map_odom_springt(lauf):
+    lauf.map_odom = (0.5, 0.0, 0.0)
+    lauf.guard._tf_buffer.set_transform(R.tf_nachricht(
+        'map', 'odom', *lauf.map_odom, lauf.uhr.nanoseconds(1.0)), 'test')
+    _amcl_pose(lauf, 1.6, 2.05, 0.32, stddev_m=0.05)
+
+
+def _kartenstatus_kaputt(lauf):
+    lauf.guard._on_map_status(lauf.String(data='{"kaputt": true}'))
+    assert lauf.guard._map_binding is None
+
+
+@pytest.mark.parametrize('parameter', [SCHALTER, SUCHEN],
+                         ids=['pruefen', 'suchen'])
+@pytest.mark.parametrize('stoerung', [
+    _streuung_zu_gross, _map_odom_springt, _kartenstatus_kaputt],
+    ids=['streuung', 'map_odom', 'karte'])
+def test_wechsel_zu_confirmed_kommt_erst_im_takt(parameter, stoerung):
+    """Gegenpruefung 1af7d62: Nach dem Schieben setzt die Probe aus, dann
+    sperrt ein anderer Grund (Streuung, Sprung map->odom, Kartenstatus), den
+    nur der Takt prueft. Die naechste Probe bestaetigt. Eine Sofortmeldung
+    mit Freigabe und Gruenden des letzten Takts liesse einen Auftrag zu;
+    deshalb meldet der Waechter den Wechsel zu confirmed erst im Takt, und
+    der sperrt."""
+    texte = _mission_texte()
+    with waechter(parameter) as lauf:
+        _nach_dem_schieben_ausgesetzt(lauf, texte)
+        vorher = len(lauf.status)
+        lauf.zeit.now += 0.05
+        stoerung(lauf)
+        lauf.zeit.now += 0.02
+        lauf.probe('confirmed')                 # skipped -> confirmed
+        assert len(lauf.status) == vorher, 'keine Sofortmeldung zu confirmed'
+        lauf.zeit.now += 0.1
+        status = lauf.takt()
+        assert status['ready'] is False
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert texte.order_allowed(bericht, fresh=True)[0] is False
+
+
 def _verlieren(lauf, **extra):
     """Zwei widerlegte Proben: Verlust im Callback."""
     extra.setdefault('search_possible_here', True)
