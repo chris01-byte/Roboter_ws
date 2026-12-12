@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "qualifikation": "nur_software_cloud_ros2_jazzy",
- "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 20, Paket Wiederfinden Stufe suchen; Entwurf Wiederfinden 6.3, Zeilen wf_ruhe_fahrt, wf_neu_suchen, wf_dreimal_versetzt, wf_gedreht_von_hand, wf_zugestellt, wf_hilfe, wf_schleife; Zusätze aus den Gegenprüfungen W1 und „Mensch bleibt dicht voraus“). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Versetzziele nach fester Regel ohne Urteil des Produkts (Notizordner, kandidaten.py): Lagen der Lagenschau in der festen Reihenfolge von ort_ziehen, Ziel in einem Raum, mindestens 0,5 m vom Ort davor, Drehung von Hand mindestens 10° (mit Kreisel) bzw. genau 0° (ohne), Gehäuse frei am Ziel und in jedem Winkel der Drehung, Fahrziel des Raums mindestens 1,0 m entfernt; die ersten, die passen. Schieben aus needs_help: erste eindeutige Lage im selben Raum nach derselben Regel. Grenzen aus Entwurf 6.3 (45 s, 0,15 m, 5 s, genau/höchstens 2 Aufträge) und dem Produkt (relocalization_orders_without_turn 2); 130 s bis zum Schieben = 2 Aufträge mit Frist 60 s, Pause 5 s, Stillstand 1 s, Frist der Lageprüfung 2 s (128 s) aufgerundet. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 20, Paket Wiederfinden Stufe suchen; Entwurf Wiederfinden 6.3, Zeilen wf_ruhe_fahrt, wf_neu_suchen, wf_dreimal_versetzt, wf_gedreht_von_hand, wf_zugestellt, wf_hilfe, wf_schleife; Zusätze aus den Gegenprüfungen W1 und „Mensch bleibt dicht voraus“). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Versetzziele nach fester Regel ohne Urteil des Produkts (Notizordner, kandidaten.py): Lagen der Lagenschau in der festen Reihenfolge von ort_ziehen, Ziel in einem Raum, mindestens 0,5 m vom Ort davor, Drehung von Hand mindestens 10° (mit Kreisel) bzw. genau 0° (ohne), Gehäuse frei am Ziel und in jedem Winkel der Drehung, Fahrziel des Raums mindestens 1,0 m entfernt; die ersten, die passen. Schieben aus needs_help: erste eindeutige Lage im selben Raum nach derselben Regel. Grenzen aus Entwurf 6.3 (45 s, 0,15 m, 5 s, genau/höchstens 2 Aufträge) und dem Produkt (relocalization_orders_without_turn 2); 130 s bis zum Schieben = 2 Aufträge mit Frist 60 s, Pause 5 s, Stillstand 1 s, Frist der Lageprüfung 2 s (128 s) aufgerundet. Erfundene Grundrisse, keine echten Wohnungsdaten. Nachtrag nach der Gegenprüfung der Läufe (12.12.2026), nur Bewertung, nichts am Ablauf: Bei dreimal_ohne ist die bekannte Grenze gestrichen; sie berief sich zu Unrecht auf Entwurf 6.3, der für wf_dreimal_versetzt mit und ohne Kreiseldrehung in allen Läufen dreimal wiedergefunden verlangt (strenger; beide Läufe bestanden schon so).",
  "bewertung": 2,
  "zweck": "Szenarien des Pakets Wiederfinden, Stufe suchen (Entwurf Wiederfinden 6.3), auf dem erfundenen Grundriss G1 (Zimmerflucht): Welt, Sensor und Budgets aus g1_zimmerflucht.json (welt_aus). wf_ruhe_fahrt (Fahrt durch die Tür 0,75 m mit Odometrie üblich und hart, NOT-AUS), wf_neu_suchen (5), wf_dreimal_versetzt (mit und ohne Kreiseldrehung), wf_gedreht_von_hand (30°), wf_zugestellt, wf_hilfe (2 und gerades Schieben), Gegenprüfung W1 (aus der engen Tür geschoben).",
  "welt_aus": "g1_zimmerflucht.json",
@@ -673,11 +673,6 @@
    ],
    "muss_eintreten": [
     "falsche_lage_bestand"
-   ],
-   "bekannte_grenze": true,
-   "bekannte_grenze_grund": "Ohne Kreiseldrehung sieht der Wächter das Versetzen nur über die laufende Lageprüfung (Entwurf 6.3: dort blind = bekannte Grenze); bleibt sie bestätigt, gibt es keinen Verlust und kein Wiederfinden.",
-   "bekannte_grenze_kriterien": [
-    "wiedergefunden_anzahl"
    ]
   },
   {

@@ -1017,6 +1017,23 @@ def test_wf_suchen_manifeste_feste_liste(such, manifeste):
                 assert rs.tuer_breite(s['erwartet']['durch_tuer']) >= 0.75 - 1e-9
 
 
+def test_wf_suchen_keine_bekannte_grenze(such):
+    """Entwurf 6.3 nennt eine bekannte Grenze nur bei wf_versetzt_laengs_flur (pruefen) und
+    wf_versetzt_stand (aus); für die Zeilen der Stufe suchen keine. Bis zur Gegenprüfung der
+    Läufe stand bei dreimal_ohne eine, die sich zu Unrecht auf 6.3 berief (wf_dreimal_versetzt
+    verlangt mit und ohne Kreiseldrehung in allen Läufen dreimal wiedergefunden); gestrichen,
+    im Manifest als Nachtrag vermerkt."""
+    for g, m in such.items():
+        for s in m['szenarien']:
+            assert not any(k.startswith('bekannte_grenze') for k in s), s['id']
+            if _such_art(s['id']) == 'dreimal':
+                assert s['erwartet']['wiedergefunden_anzahl'] == 3
+        roh = json.loads(SUCH[g].read_text(encoding='utf-8'))
+        if g in ('g1', 'g2'):
+            assert 'Nachtrag nach der Gegenprüfung' in roh['festgelegt']
+            assert 'bekannte Grenze gestrichen' in roh['festgelegt']
+
+
 def test_wf_suchen_texte_und_grenzen_aus_produkt_und_entwurf(such):
     """Ablehnung mit dem Anfang des mission_manager, Rat der App wörtlich aus
     execution_policy, „hier kann ich nicht suchen“ aus relocalization_policy; Grenzen aus
