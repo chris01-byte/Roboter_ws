@@ -2372,8 +2372,26 @@ def _ausgabe_waechter(b: dict) -> Optional[dict]:
     return dict(zaehler)
 
 
+def suchablauf_laeuft(b: dict) -> bool:
+    """Läuft ein Wächter, der nach den Versuchen eines Auftrags selbst neu sucht?
+
+    Nur wenn auto_relocalization des localization_guard als true gelesen
+    wurde und sein Status den Block relocalization ohne Fehler trägt. Sonst
+    (Stufe pruefen läuft, Schalter nicht lesbar, kein Status, Ablauf nicht
+    auswertbar) startet niemand den nächsten Suchauftrag.
+    """
+    schalter = b.get('wiederfinden_schalter')
+    if not isinstance(schalter, dict) or schalter.get(
+            ('localization_guard', 'auto_relocalization')) is not True:
+        return False
+    status = b.get('lok_status')
+    ablauf = status.get('relocalization') if isinstance(status, dict) else None
+    return isinstance(ablauf, dict) and not ablauf.get('error')
+
+
 def _wiederfinden_aus_ausgabe(w: dict, zeilen: list, stufe: str = 'aus',
-                              phase: Optional[str] = None) -> Optional[str]:
+                              phase: Optional[str] = None,
+                              ablauf_laeuft: bool = False) -> Optional[str]:
     """Ausgabe des Starts (start_ausgabe) -> Grund zum Wiederfinden, None = allgemein.
 
     Den Neustart (WIEDERFINDEN_RAT: Amadeus an eine andere Stelle schieben)
@@ -2384,11 +2402,14 @@ def _wiederfinden_aus_ausgabe(w: dict, zeilen: list, stufe: str = 'aus',
     zweiten. Scheiterte der Abgleich an TF oder Karte (BELEG_TF,
     BELEG_KARTE), hilft Schieben nicht: Der Grund nennt, was zu prüfen ist.
     Ab Stufe suchen gilt der Neustart nach den Versuchen eines Auftrags
-    nicht: Der Wächter startet den nächsten selbst
+    nicht, wenn der Ablauf wirklich läuft (``ablauf_laeuft``,
+    suchablauf_laeuft): Der Wächter startet den nächsten selbst
     (WIEDERFINDEN_NAECHSTER_AUFTRAG); erst wenn er Hilfe braucht (``phase``
-    needs_help aus seinem Status), heißt es WIEDERFINDEN_HILFE_RAT.
+    needs_help aus seinem Status), heißt es WIEDERFINDEN_HILFE_RAT. Ist
+    suchen verlangt, läuft aber kein solcher Wächter, bleibt es beim
+    Neustart (Gegenprüfung D5).
     """
-    if wiederfinden_rang(stufe) < wiederfinden_rang('suchen'):
+    if wiederfinden_rang(stufe) < wiederfinden_rang('suchen') or not ablauf_laeuft:
         rat = WIEDERFINDEN_RAT
     elif phase == 'needs_help':
         rat = WIEDERFINDEN_HILFE_RAT
@@ -2452,7 +2473,8 @@ def _wiederfinden(b: dict, zeilen: list, gruende: list, stufe: str = 'aus') -> N
         return
     w = _ausgabe_wiederfinden(b)
     phase = status.get('phase') if isinstance(status, dict) else None
-    grund = None if w is None else _wiederfinden_aus_ausgabe(w, zeilen, stufe, phase)
+    grund = None if w is None else _wiederfinden_aus_ausgabe(
+        w, zeilen, stufe, phase, suchablauf_laeuft(b))
     if grund is None:
         zusatz = ''
         if w is not None and w.get('letztes') == 'angenommen':

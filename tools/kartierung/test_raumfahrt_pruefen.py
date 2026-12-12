@@ -3622,6 +3622,30 @@ class AusgabeDesStartsTest(VorStartGrundlage):
                                 or zeilen[-1] == f'NICHT BEREIT: {kopf} – {rat}', zeilen[-1])
                 if stufe == 'suchen' and phase != 'needs_help':
                     self.assertNotIn('neu starten', zeilen[-1])
+        # Gegenprüfung D5: suchen verlangt, aber kein Wächter der Stufe suchen läuft (pruefen
+        # läuft, Schalter nicht lesbar, kein Status, Ablauf nicht auswertbar): Neustart wie
+        # vorher, nie „kein Neustart nötig“.
+        faelle = {
+            'pruefen_laeuft': (schalter_fuer('pruefen'),
+                               waechter_status('start', 'stale', 'Initialisierung')),
+            'schalter_nicht_lesbar': (mit_schalter('suchen', ('localization_guard',
+                                                                'auto_relocalization'), FEHLT),
+                                      waechter_status_suchen('pausing', 'Suche')),
+            'ohne_status': (schalter_fuer('suchen'), None),
+            'ablauf_fehler': (schalter_fuer('suchen'),
+                              waechter_status_suchen('pausing', 'Suche',
+                                                     fehler='Wiederfinden nicht auswertbar')),
+        }
+        for name, (schalter, status) in faelle.items():
+            with self.subTest(fall=name):
+                b = wiederfinden_beobachtung('suchen', schalter=schalter)
+                b.update(lok_bereit=False, lok_status=status)
+                b['glaetter_protokoll'] = rp.glaetter_protokoll(self.proc)
+                bereit, zeilen = rp.bewerte_zustand(b, False, 'suchen')
+                self.assertFalse(bereit)
+                self.assertTrue(zeilen[-1].startswith(f'NICHT BEREIT: {kopf} – '
+                                                      f'{rp.WIEDERFINDEN_RAT}'), zeilen[-1])
+                self.assertNotIn('kein Neustart nötig', zeilen[-1])
         self.assertEqual(rp.WIEDERFINDEN_NAECHSTER_AUFTRAG,
                          'der Wächter startet den nächsten Suchauftrag selbst (Stufe suchen, kein '
                          'Neustart nötig); kurz warten und noch einmal prüfen')

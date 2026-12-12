@@ -695,8 +695,11 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   wiedergefunden“, „Wiederfinden: braucht Hilfe“, „Lokale Kostenkarte
   geleert“, „Lokale Kostenkarte nicht geleert“); sie ist nie ein Grund, eine
   nicht geleerte Kostenkarte ist ein HINWEIS. Den Neustart nach fünf
-  Versuchen rät das Werkzeug mit `suchen` nicht mehr: Der Wächter startet
+  Versuchen rät das Werkzeug mit `suchen` nicht mehr, wenn wirklich ein
+  Wächter der Stufe `suchen` läuft (`auto_relocalization` als `true`
+  gelesen, Block des Ablaufs ohne Fehler im Status): Der Wächter startet
   den nächsten Suchauftrag selbst („kurz warten und noch einmal prüfen“);
+  läuft keiner (etwa Stufe `pruefen`), bleibt der Rat der Neustart;
   erst wenn er Hilfe braucht (Phase `needs_help`), heißt der Rat wieder:
   Start beenden, Amadeus an eine Stelle schieben, an der er sich schon
   wiedergefunden hat, neu starten (Amadeus bei laufendem Start nicht von
