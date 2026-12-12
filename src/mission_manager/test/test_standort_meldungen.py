@@ -355,6 +355,40 @@ class StandortTexteTests(unittest.TestCase):
             self.assertNotIn('verloren', text)
             self.assertNotIn('passt nicht mehr zur Karte', text)
 
+    def test_neues_im_blick_nach_schieben_heisst_verloren(self):
+        """Gegenpruefung der Nachbesserungen, Befund B: Spricht etwas fuer ein
+        Versetzen (displacement_suspected: Bewegung ohne Befehl gemerkt oder
+        Lage im Fall widerlegt), heisst ein Verlust "unconfirmed" in App und
+        Endtext "verloren", nicht "Neues im Blick". Ohne Verdacht (false
+        oder fehlend) bleibt "Neues im Blick"; ein falscher Typ ist ein
+        Formfehler."""
+        def mit_verdacht(phase, verdacht):
+            block = dict(STUFE_B, failed_orders=0, orders_max=2,
+                         cause='unconfirmed')
+            if verdacht is not None:
+                block['displacement_suspected'] = verdacht
+            return lesen(bericht(phase, loss_kind='unconfirmed',
+                                 loss_reason='Grund', relocalization=block))
+        for phase in ('lost', 'searching', 'pausing'):
+            with self.subTest(phase=phase):
+                report = mit_verdacht(phase, True)
+                self.assertEqual(
+                    P.localization_user_text(report, fresh=True),
+                    'Standort verloren. Amadeus sucht sich neu (Suche 1 von 2).')
+                self.assertEqual(P.loss_end_message(report, fresh=True),
+                                 E_VERLOREN)
+                for verdacht in (False, None):
+                    report = mit_verdacht(phase, verdacht)
+                    self.assertEqual(
+                        P.localization_user_text(report, fresh=True),
+                        f'{T_SUCHE_UNBESTAETIGT} (Suche 1 von 2).')
+                    self.assertEqual(P.loss_end_message(report, fresh=True),
+                                     E_UNBESTAETIGT)
+        block = dict(STUFE_B, failed_orders=0, orders_max=2,
+                     cause='unconfirmed', displacement_suspected='ja')
+        self.assertIsNone(lesen(bericht('lost', loss_kind='unconfirmed',
+                                        relocalization=block)))
+
     def test_erster_start_ist_kein_verlust(self):
         """Gegenpruefung (Erststart): Mit Stufe b scheitert der erste
         Suchauftrag des Starts. Kein "Standort verloren", und die spaetere
@@ -584,7 +618,7 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(report['relocalization'], {
             'failed_orders': 1, 'orders_max': 4, 'look_around_step': 1,
             'look_around_steps': 3, 'help_text': 'keine eindeutige Stelle',
-            'cause': None})
+            'cause': None, 'displaced': False})
 
     def test_dekodierer_fail_closed(self):
         def kaputt(**aenderung):

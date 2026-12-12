@@ -193,6 +193,9 @@ def _decode_relocalization(block: Any) -> Optional[dict]:
     valid_cause, cause = _optional_text(block.get('cause'))
     if None in (failed, orders_max, step) or not (valid_help and valid_cause):
         return None
+    displaced = block.get('displacement_suspected')
+    if displaced is not None and not isinstance(displaced, bool):
+        return None
     return {
         'failed_orders': failed,
         'orders_max': orders_max,
@@ -200,7 +203,22 @@ def _decode_relocalization(block: Any) -> Optional[dict]:
         'look_around_steps': steps,
         'help_text': help_text,
         'cause': cause,
+        'displaced': displaced is True,
     }
+
+
+def _unconfirmed_only(relocalization: Optional[dict]) -> bool:
+    """Ursache "Neues im Blick" und nichts spricht fuer ein Versetzen.
+
+    Merkt sich der Ablauf eine Bewegung ohne Befehl (Schieben) oder hat die
+    Lagepruefung die Lage im Fall widerlegt (``displacement_suspected``),
+    heisst der Verlust "verloren", nicht "Neues im Blick" (Entscheidung
+    3.12 a gilt nur, solange nichts fuer ein Versetzen spricht;
+    Gegenpruefung der Nachbesserungen, Befund B)."""
+    return (
+        relocalization is not None
+        and relocalization['cause'] == LOCALIZATION_UNCONFIRMED_KIND
+        and not relocalization['displaced'])
 
 
 def decode_localization_report(data: Any) -> Optional[dict]:
@@ -288,7 +306,7 @@ def _searching_text(relocalization: Optional[dict]) -> str:
     if relocalization is None:
         return f'{LOCALIZATION_TEXT_SEARCHING}.'
     text = LOCALIZATION_TEXT_SEARCHING
-    if relocalization['cause'] == LOCALIZATION_UNCONFIRMED_KIND:
+    if _unconfirmed_only(relocalization):
         text = LOCALIZATION_TEXT_SEARCHING_UNCONFIRMED
     elif relocalization['cause'] == LOCALIZATION_START_CAUSE:
         text = LOCALIZATION_TEXT_SEARCHING_START
@@ -399,6 +417,12 @@ def loss_end_message(
     if kind in LOCALIZATION_LOST_KINDS:
         return LOSS_END_LOST
     if kind == LOCALIZATION_UNCONFIRMED_KIND:
+        relocalization = report['relocalization']
+        if (
+                relocalization is not None
+                and relocalization['cause'] == LOCALIZATION_UNCONFIRMED_KIND
+                and relocalization['displaced']):
+            return LOSS_END_LOST  # bewegt oder widerlegt (Befund B)
         return LOSS_END_UNCONFIRMED
     if kind == 'occluded':
         return LOSS_END_OCCLUDED
