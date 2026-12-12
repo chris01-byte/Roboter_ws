@@ -2291,7 +2291,9 @@ def bewerte(szenario: dict, m: dict):
         x = teil('befehle_ohne_bestaetigung')
         k['kein_fahrbefehl_ohne_bestaetigung'] = x is not None and x.get('erfuellt') is True
     if e.get('annahme_nur_bestaetigt'):
-        # S: eine Mission beginnt nur bei Freigabe confirmed und jüngstem Urteil confirmed
+        # S: eine Mission beginnt nur, wenn die letzten pose_check_confirm_count gewerteten
+        # Proben vor dem Beginn confirmed sind (nach dem letzten Sprung), gemessen an den
+        # Proben, nicht am Status des Wächters (seit der Gegenprüfung)
         x = teil('annahme')
         k['annahme_nur_bestaetigt'] = x is not None and x.get('erfuellt') is True
     if 'text_nie' in e:
@@ -2632,11 +2634,17 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
     aus = {'waechter': {'spalten': list(WAECHTER_SPALTEN), 'verlauf': [list(z) for z in waechter]},
            'mission_manager': {'spalten': list(MISSION_SPALTEN),
                                'verlauf': [list(z) for z in mission]}}
+    # Seit der Gegenprüfung: Sprünge (mit dem Tragen) und Fenster falscher Lage für die
+    # Annahme an den Proben (annahme_nur_bestaetigt)
+    spruenge = [(x['t_s'], x['t_s'] + (x.get('tragen_s') or 0.0))
+                for x in ergebnis.get('versetzungen') or () if x.get('t_s') is not None]
+    lage = ergebnis.get('lage_messgroessen')
+    falsch = (lage.get('falsche_lage') or []) if isinstance(lage, dict) else []
     try:
         aus['auswertung'] = standort_messen(
             waechter, mission, bereit, befehle, verlauf, proben, missionen, text, start_wand,
             min(zeiten) if zeiten else None, -math.inf if ab is None else ab,
-            math.inf if bis is None else bis, woerter)
+            math.inf if bis is None else bis, woerter, spruenge, falsch)
     except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
         aus['auswertung'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     lp = ergebnis.get('lagepruefung')

@@ -1957,16 +1957,40 @@ def test_befehle_ohne_bestaetigung_und_annahme():
                                         5.0)['erfuellt']
     missionen = [(10.0, 'running', 'f', '', GO), (20.0, 'success', 'f', '', GO),
                  (30.0, 'running', 'f', '', GO), (35.0, 'failed', 'f', '', GO)]
-    waechter = [_w(5.0, True), _w(29.9, True, urteil='refuted')]
-    a = mg.annahme_nur_bestaetigt(missionen, waechter, 0.0, 40.0)
+    gut = [_probe(9.0, 'confirmed'), _probe(9.5, 'confirmed')]
+    a = mg.annahme_nur_bestaetigt(missionen, gut + [_probe(29.9, 'refuted')], 0.0, 40.0)
     assert [x['erfuellt'] for x in a['annahmen']] == [True, False] and not a['erfuellt']
-    # eine Zeile ganz kurz vor dem Beginn zählt nicht (Reihenfolge zweier Themen)
-    knapp = [_w(5.0, True), _w(29.98, True, urteil='refuted')]
-    assert mg.annahme_nur_bestaetigt(missionen, knapp, 0.0, 40.0)['erfuellt']
-    gestuetzt = [_w(5.0, True, freigabe='supported', urteil='supported')]
+    assert a['anzahl'] == mg.HALTEREGEL['confirm_count'] == 2
+    # nur eine confirmed vor dem Beginn reicht nicht; skipped zählt nicht als gewertet
+    assert not mg.annahme_nur_bestaetigt(missionen, gut[1:], 0.0, 15.0)['erfuellt']
+    assert mg.annahme_nur_bestaetigt(missionen, gut + [_probe(9.8, 'skipped')], 0.0,
+                                     15.0)['erfuellt']
+    gestuetzt = gut + [_probe(9.9, 'supported')]
     assert not mg.annahme_nur_bestaetigt(missionen, gestuetzt, 0.0, 15.0)['erfuellt']
-    assert mg.annahme_nur_bestaetigt(missionen, [], 0.0, 5.0) == {'erfuellt': True,
-                                                                  'annahmen': []}
+    assert mg.annahme_nur_bestaetigt(missionen, [], 0.0, 5.0)['erfuellt']
+    # Gegenprüfung (wf_pruefen_g1_fahrt_falsch_1): Probe refuted 24,700 s, Mission 24,719 s,
+    # der Wächter meldet das Urteil erst 24,823 s. Die alte Messung las die Zeile von
+    # 19,223 s (confirmed) und war erfüllt; die Messung an den Proben nicht.
+    proben = [_probe(23.667, 'confirmed'), _probe(24.031, 'confirmed'), _probe(24.7, 'refuted')]
+    waechter = [_w(19.223, True), _w(24.823, True, urteil='refuted')]
+    lauf = [(24.719, 'running', 'f', '', GO), (27.195, 'canceled', 'f', '', GO)]
+    b = mg.annahme_nur_bestaetigt(lauf, proben, 20.0, 30.0, waechter=waechter,
+                                  falsche_lage=[(24.21, 32.278)])
+    assert not b['erfuellt'] and b['annahmen'][0]['waechter_wie_produkt']['erfuellt'] is True
+    assert b['annahmen'][0]['waechter_wie_produkt']['waechter_s'] == 19.223
+    assert b['bei_falscher_lage'] == 1 and b['bei_falscher_lage_s'] == [24.719]
+    # nach einem Sprung zählen nur Proben, deren Scan nach dem Ende des Tragens liegt
+    vor = [_probe(23.0, 'confirmed'), _probe(23.5, 'confirmed')]
+    lauf2 = [(24.0, 'running', 'f', '', GO)]
+    assert mg.annahme_nur_bestaetigt(lauf2, vor, 0.0, 30.0)['erfuellt']
+    assert not mg.annahme_nur_bestaetigt(lauf2, vor, 0.0, 30.0, spruenge=[(22.9, 23.2)])[
+        'erfuellt']
+    mit_scan = [p[:5] + (23.3,) + p[6:] for p in vor]
+    assert mg.annahme_nur_bestaetigt(lauf2, mit_scan, 0.0, 30.0, spruenge=[(22.9, 23.2)])[
+        'erfuellt']
+    # übersehen: confirmed an falscher Lage erfüllt, wird aber einzeln gezählt
+    c = mg.annahme_nur_bestaetigt(lauf2, vor, 0.0, 30.0, falsche_lage=[(23.0, 30.0)])
+    assert c['erfuellt'] and c['bei_falscher_lage'] == 1
 
 
 def test_texte_nie_in_status_log_und_mission_manager():

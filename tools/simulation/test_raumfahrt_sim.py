@@ -2896,6 +2896,17 @@ def test_standort_ergebnis_rein():
     assert aus['auswertung']['freigabe_durch_lagepruefung']['erste_freigabe_s'] == 3.0
     assert 'texte' in aus['auswertung']
     assert ergebnis['lagepruefung']['vergleich_waechter']['abweichungen'] == []
+    # Seit der Gegenprüfung: Sprung (mit Tragen) und Fenster falscher Lage gehen in die
+    # Annahme an den Proben ein
+    probe = lambda t, u, scan: (t, None, u, None, None, scan) + (None,) * 13  # noqa: E731
+    proben = [probe(4.5, 'confirmed', 4.4), probe(5.0, 'confirmed', 4.9)]
+    e3 = dict(ergebnis, versetzungen=[{'t_s': 4.6, 'tragen_s': 0.2}],
+              lage_messgroessen={'falsche_lage': [[4.7, 9.0]]})
+    aus = rs.standort_ergebnis(waechter, mission, [(0.0, False), (3.0, True)], {}, [], proben,
+                               [(5.5, 'running', 'f', '')], '', 0.0, e3)
+    a = aus['auswertung']['annahme']
+    assert a['erfuellt'] is False and a['annahmen'][0]['sprung_ende_s'] == 4.8
+    assert a['bei_falscher_lage'] == 1
     # ohne Lageprüfung kein Vergleich; ein Rechenfehler bleibt bei seinem Schlüssel
     e2 = {'t_bereit_s': 3.5, 'ablauf_s': [4.0, 9.0]}
     aus = rs.standort_ergebnis([(1.0,)], [], [], {}, [], [], [], '', 0.0, e2)

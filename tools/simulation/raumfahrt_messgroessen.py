@@ -2738,23 +2738,62 @@ def befehle_ohne_bestaetigung(befehle, proben, ab: float, bis: float,
     return aus
 
 
-def annahme_nur_bestaetigt(missionen, waechter, ab: float, bis: float,
+def annahme_nur_bestaetigt(missionen, proben, ab: float, bis: float, spruenge=(),
+                           waechter=(), falsche_lage=(),
+                           anzahl: int = HALTEREGEL['confirm_count'],
                            vorlauf_s: float = REIHENFOLGE_S) -> dict:
-    """Jede Mission, die in [ab, bis] zu laufen beginnt: Der Wächter meldete davor (letzte
-    Zeile bis ``vorlauf_s`` vor dem Beginn) ready true, Freigabe confirmed und als jüngstes
-    Urteil confirmed (execution_policy.order_allowed). -> {'erfuellt', 'annahmen': [...]}"""
+    """Jede Mission, die in [ab, bis] zu laufen beginnt, gemessen an den Proben selbst.
+
+    Seit der Gegenprüfung der Stufe pruefen (12.12.2026) nicht mehr am Status des Wächters:
+    Der sendet nur im Takt (publish_rate_hz) und meldete bis zu einem Takt nach einer Probe
+    refuted noch confirmed; genau so nahm der mission_manager in der Fahrt bei falscher Lage
+    an, und die alte Messung las dieselbe veraltete Zeile. Erfüllt, wenn vor dem Übergang zu
+    running (Empfang beim Beobachter, Zeit höchstens der Beginn) die letzten ``anzahl``
+    gewerteten Proben (Urteil aus URTEILE, ohne skipped: die gewertet der Wächter;
+    pose_check_confirm_count) alle confirmed sind, also auch die jüngste, und, wenn davor
+    ein Sprung war (``spruenge``: [(Beginn, Ende des Tragens)] oder Zeiten), ihr Scan nach
+    dessen Ende liegt (ohne Stempel: der Empfang). Dazu je Annahme die Zeile des Wächters
+    bis ``vorlauf_s`` vor dem Beginn wie das Produkt (``waechter_wie_produkt``, nur
+    festgehalten) und, ob sie in einem Fenster falscher Lage lag (``falsche_lage``:
+    [(t0, t1)] aus lage_messen; „übersehen“, einzeln gezählt, kein Teil von erfuellt).
+    -> {'erfuellt', 'anzahl', 'annahmen': [...], 'bei_falscher_lage', 'bei_falscher_lage_s'}
+    """
+    t_, u_, s_ = _SP['t_s'], _SP['urteil'], _SP['t_scan_s']
+    gewertet = sorted((p for p in proben or () if p[u_] in URTEILE), key=lambda p: p[t_])
+    enden = sorted(float(s[1]) if isinstance(s, (list, tuple)) else float(s)
+                   for s in spruenge or ())
+    fenster = [(float(a), float(b)) for a, b in falsche_lage or ()]
+    zeilen = sorted(waechter or (), key=lambda z: z[0])
     annahmen = []
     for a, _ in missions_intervalle(missionen, ende=bis):
         if not ab <= a <= bis:
             continue
-        z = _zeile_bei(list(waechter or ()), a - vorlauf_s)
-        gut = (z is not None and z[_WS['ready']] is True
-               and z[_WS['freigabe_art']] == 'confirmed' and z[_WS['urteil']] == 'confirmed')
-        annahmen.append({'t_s': round(a, 3), 'waechter_s': None if z is None else z[0],
-                         'ready': None if z is None else z[_WS['ready']],
-                         'freigabe_art': None if z is None else z[_WS['freigabe_art']],
-                         'urteil': None if z is None else z[_WS['urteil']], 'erfuellt': gut})
-    return {'erfuellt': all(x['erfuellt'] for x in annahmen), 'annahmen': annahmen[:20]}
+        letzte = [p for p in gewertet if p[t_] <= a + 1e-9][-anzahl:]
+        sprung = next((e for e in reversed(enden) if e <= a + 1e-9), None)
+
+        def nach_sprung(p):
+            t_scan = p[s_] if p[s_] is not None else p[t_]
+            return sprung is None or t_scan > sprung + 1e-9
+        gut = (len(letzte) == anzahl and all(p[u_] == 'confirmed' for p in letzte)
+               and all(nach_sprung(p) for p in letzte))
+        z = _zeile_bei(zeilen, a - vorlauf_s)
+        wie_produkt = (z is not None and z[_WS['ready']] is True
+                       and z[_WS['freigabe_art']] == 'confirmed'
+                       and z[_WS['urteil']] == 'confirmed')
+        annahmen.append({
+            't_s': round(a, 3), 'erfuellt': gut,
+            'proben': [[p[t_], p[u_], p[s_]] for p in letzte],
+            'sprung_ende_s': None if sprung is None else round(sprung, 3),
+            'bei_falscher_lage': any(f0 - 1e-9 <= a <= f1 + 1e-9 for f0, f1 in fenster),
+            'waechter_wie_produkt': {
+                'waechter_s': None if z is None else z[0],
+                'ready': None if z is None else z[_WS['ready']],
+                'freigabe_art': None if z is None else z[_WS['freigabe_art']],
+                'urteil': None if z is None else z[_WS['urteil']], 'erfuellt': wie_produkt}})
+    falsch = [x['t_s'] for x in annahmen if x['bei_falscher_lage']]
+    return {'erfuellt': all(x['erfuellt'] for x in annahmen), 'anzahl': anzahl,
+            'annahmen': annahmen[:20], 'bei_falscher_lage': len(falsch),
+            'bei_falscher_lage_s': falsch[:20]}
 
 
 def waechter_log(text: str, start_wand: float, bis: float = math.inf) -> list:
@@ -2862,10 +2901,13 @@ def halteregel_vergleich(halte: dict, waechter, bis: float = math.inf,
 
 def standort_messen(waechter, mission, bereit, befehle, verlauf, proben, missionen,
                     text: str = '', start_wand: float = 0.0, t_bezug=None,
-                    ab: float = -math.inf, bis: float = math.inf, woerter=()) -> dict:
+                    ab: float = -math.inf, bis: float = math.inf, woerter=(), spruenge=(),
+                    falsche_lage=()) -> dict:
     """Alle Messgrößen der Stufe pruefen aus den Verläufen (rein; ab ``ab``: Beginn der
     Beobachtung nach „bereit“, bis ``bis``: ihr Ende; ``t_bezug``: erstes ausgeführtes
-    Ereignis). Ein Rechenfehler in einer Größe steht als {'#fehler': …} an ihrer Stelle."""
+    Ereignis; ``spruenge``: [(Beginn, Ende des Tragens)] der Versetzungen; ``falsche_lage``:
+    Fenster falscher Lage aus lage_messen). Ein Rechenfehler in einer Größe steht als
+    {'#fehler': …} an ihrer Stelle."""
     aus = {}
 
     def rechnen(name, funktion):
@@ -2880,7 +2922,8 @@ def standort_messen(waechter, mission, bereit, befehle, verlauf, proben, mission
     rechnen('befehle_bei_verlust', lambda: befehle_bei_verlust(befehle, bereit, ab, bis))
     rechnen('befehle_ohne_bestaetigung', lambda: befehle_ohne_bestaetigung(
         befehle, proben, ab if t_bezug is None else t_bezug, bis))
-    rechnen('annahme', lambda: annahme_nur_bestaetigt(missionen, waechter, ab, bis))
+    rechnen('annahme', lambda: annahme_nur_bestaetigt(
+        missionen, proben, ab, bis, spruenge, waechter, falsche_lage))
     if woerter:
         rechnen('texte', lambda: texte_nie(woerter, waechter, mission, text, start_wand, bis))
     return aus
