@@ -36,6 +36,8 @@ setup(
             'robot_navigation.rueckfahr_kontur:main',
             'monitor_kontur = '
             'robot_navigation.monitor_kontur:main',
+            'localization_look_around = '
+            'robot_navigation.localization_look_around:main',
         ],
     },
 )
