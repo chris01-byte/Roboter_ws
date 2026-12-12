@@ -37,8 +37,10 @@ Programm FK-P (je Phase ``--wiederholungen``, Vorgabe 5; zwischen den Phasen
   A  -0,049 m/s 1,5 s, dann sendet das Werkzeug 3 s NICHTS (Halt über die
      Fristen: Glätter 0,5 s, Basis 0,25 s)
 Programm FK-L (einmal, Vorgabe): L  -0,049 m/s, bis laut Odometrie 0,40 m
-gefahren oder 12 s um, dann Null 3 s; gemessen werden Strecke, Gier und
-seitlicher Versatz (die Spur gerade rückwärts).
+gefahren oder L_ZEIT_S (8,55 s) um, dann Null 3 s; gemessen werden Strecke,
+Gier und seitlicher Versatz (die Spur gerade rückwärts). L_ZEIT_S ist so
+gewählt, dass der BEFOHLENE Weg nie über L_ABBRUCH_M (0,42 m) liegt, auch wenn
+die Odometrie falsch zählt (seit der Gegenprüfung; vorher 12 s = 0,59 m).
 
 Gemessen je Phase (Auswertung ohne ROS, ``auswerten``): Verzug je Rad bis zur
 Bewegung in der befohlenen Richtung (Encoderstellung, mindestens die Hälfte
@@ -58,8 +60,11 @@ Glätter und sendet niemand (2 s gelauscht; ein Fahrtor wäre ein Sender), der
 Glätter hat min_velocity x unter null (Overlay geladen), kein NOT-AUS. Ist
 die Vorprüfung nicht frei, sendet es nichts. Abbruch mit Nullbefehlen bei
 Kreiseldrehung (FK-P), Zustand oder Kreisel alt, Radsensoren nicht gesund,
-fremdem Sender, NOT-AUS, SIGINT/SIGTERM, FK-L: Strecke über 0,42 m oder
-seitlich mehr als 5 cm. Fällt das Werkzeug aus, hält der Glätter nach 0,5 s
+fremdem Sender, NOT-AUS, SIGINT/SIGTERM, Odometrie (/odom) fehlt oder ist
+älter als 0,3 s oder die Startlage einer Phase fehlt (jede Phase; ohne
+frische Odometrie sendet FK-L keinen Rückwärtsbefehl, seit der
+Gegenprüfung), FK-L: Strecke über 0,42 m oder seitlich mehr als 5 cm. Die
+Vorprüfung verlangt frische Odometrie. Fällt das Werkzeug aus, hält der Glätter nach 0,5 s
 und die Basis nach 0,25 s. Physisch halten der Funk-Not-Halt und der
 Not-Halt am Roboter.
 
@@ -109,7 +114,13 @@ WIEDERHOLUNGEN = 5
 L_STRECKE_M = freikommen_spur.RUECK_MAX_M      # FK-L: 0,40 m
 L_ABBRUCH_M = 0.42           # FK-L: darüber Abbruch (Nachlauf eingeschlossen)
 L_SEITE_M = 0.05             # FK-L: seitlich darüber Abbruch
-L_ZEIT_S = 12.0
+# FK-L: Dauer des Rückwärtsabschnitts, auf ganze Takte abgerundet, so dass
+# der befohlene Weg (Befehle x Tempo x Takt) nie über L_ABBRUCH_M liegt, auch
+# wenn die Odometrie falsch zählt (Gegenprüfung): 171 Takte = 8,55 s, 0,419 m.
+L_ZEIT_S = math.floor(L_ABBRUCH_M / abs(V_RUECK) * RATE_HZ) / RATE_HZ
+# /odom (EKF mit 30 Hz): älter als das heißt Lage unbekannt; dieselbe Frist
+# wie für den Zustand von base_hardware (ZUSTAND_MAX_ALTER_S).
+ODOM_MAX_ALTER_S = 0.3
 STEHEN_RPM = basis.STEHEN_RPM
 RICHTUNG_AB = basis.RICHTUNG_AB
 GLEITEND_S = basis.GLEITEND_S
@@ -494,8 +505,11 @@ def modell_ergebnis(stufe='FK-P', wiederholungen=1, **modell):
 # ROS (nur mit Freigabewort)
 # --------------------------------------------------------------------------
 
-def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur am Roboter
-    """Vorprüfung und (ohne ``nur_vorpruefung``) das Programm am Roboter."""
+def ros_lauf(args, programm, nur_vorpruefung=False):
+    """Vorprüfung und (ohne ``nur_vorpruefung``) das Programm am Roboter.
+
+    Getestet ohne ROS und ohne Antrieb gegen ein nachgebildetes rclpy
+    (test_freikommen_probe_ros.py, seit der Gegenprüfung)."""
     stopp = {'grund': None}
 
     def anfrage(signum, _frame):
@@ -519,7 +533,7 @@ def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur a
     node = rclpy.create_node(KNOTEN, start_parameter_services=False)
     z = {'daten': None, 'zeit': None, 'kreisel': deque(), 'kreisel_zeit': None,
          'notaus': None, 'empfangen': 0, 'gesendet': 0, 'lauf': None, 'beginn': None,
-         'gestartet': False, 'stand': None, 'odom': None}
+         'gestartet': False, 'stand': None, 'odom': None, 'odom_zeit': None}
 
     def jetzt_rel():
         return time.monotonic() - z['beginn']
@@ -552,7 +566,10 @@ def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur a
         p = msg.pose.pose
         q = p.orientation
         gier = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
-        z['odom'] = (p.position.x, p.position.y, gier)
+        if not all(math.isfinite(w) for w in (p.position.x, p.position.y, gier)):
+            z['odom'], z['odom_zeit'] = None, None
+            return
+        z['odom'], z['odom_zeit'] = (p.position.x, p.position.y, gier), time.monotonic()
         if z['lauf'] is not None:
             z['lauf']['odom'].append((round(jetzt_rel(), 4), p.position.x, p.position.y, gier))
 
@@ -612,6 +629,10 @@ def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur a
                 werte[name] = None
         return werte
 
+    def odom_frisch(jetzt):
+        return (z['odom'] is not None and z['odom_zeit'] is not None
+                and 0.0 <= jetzt - z['odom_zeit'] <= ODOM_MAX_ALTER_S)
+
     def stoerung(kennung, start_lage):
         jetzt = time.monotonic()
         if stopp['grund']:
@@ -632,7 +653,11 @@ def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur a
         fremd = max(0, z['empfangen'] - z['gesendet'])
         if fremd > basis.FREMD_MAX:
             return f'fremder Sender auf {BEFEHL_TOPIC} ({fremd} Nachrichten über den eigenen)'
-        if kennung == 'L' and start_lage is not None and z['odom'] is not None:
+        if not odom_frisch(jetzt):
+            return f'Odometrie ({ODOM_TOPIC}) fehlt oder ist älter als {ODOM_MAX_ALTER_S:.1f} s'
+        if start_lage is None:
+            return 'Startlage der Phase fehlt (keine Odometrie zu Beginn)'
+        if kennung == 'L':
             x0, y0, g0 = start_lage
             x1, y1, _ = z['odom']
             c, s = math.cos(g0), math.sin(g0)
@@ -651,7 +676,7 @@ def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur a
     try:
         frist = time.monotonic() + basis.WARTEN_S
         while (time.monotonic() < frist and not stopp['grund']
-               and (z['daten'] is None or z['kreisel_zeit'] is None)):
+               and (z['daten'] is None or z['kreisel_zeit'] is None or z['odom'] is None)):
             rclpy.spin_once(node, timeout_sec=0.1)
         gruende = []
         werte = parameter(BASIS, ('accel_ms', 'decel_ms', 'gear_ratio', 'wheel_radius_m'))
@@ -702,6 +727,8 @@ def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur a
                     gruende.append(f'Rad {rad} dreht schon ({rpm:+.1f} U/min)')
         if z['kreisel_zeit'] is None or jetzt - z['kreisel_zeit'] > basis.KREISEL_MAX_ALTER_S:
             gruende.append('Kreisel fehlt oder ist veraltet')
+        if not odom_frisch(jetzt):
+            gruende.append(f'Odometrie ({ODOM_TOPIC}) fehlt oder ist veraltet')
         if z['notaus'] is True:
             gruende.append('NOT-AUS gemeldet')
         if stopp['grund']:
@@ -724,7 +751,7 @@ def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur a
                     ergebnis['laeufe'].append(lauf)
                     z['beginn'] = time.monotonic()
                     z['lauf'] = lauf
-                    start_lage = z['odom']
+                    start_lage = z['odom'] if odom_frisch(time.monotonic()) else None
                     grund = None
                     while True:
                         t = jetzt_rel()
@@ -734,13 +761,16 @@ def ros_lauf(args, programm, nur_vorpruefung=False):  # pragma: no cover - nur a
                         if grund:
                             break
                         v, _name = befehl(kennung, t)
-                        if kennung == 'L' and v is not None and v < 0.0 and start_lage \
-                                and z['odom']:
-                            x0, y0, g0 = start_lage
-                            laengs = (math.cos(g0) * (z['odom'][0] - x0)
-                                      + math.sin(g0) * (z['odom'][1] - y0))
-                            if -laengs >= L_STRECKE_M - freikommen_spur.ANHALTEWEG_M:
+                        if kennung == 'L' and v is not None and v < 0.0:
+                            # ohne Startlage oder Lage nie rückwärts (fail-closed)
+                            if start_lage is None or z['odom'] is None:
                                 v = 0.0
+                            else:
+                                x0, y0, g0 = start_lage
+                                laengs = (math.cos(g0) * (z['odom'][0] - x0)
+                                          + math.sin(g0) * (z['odom'][1] - y0))
+                                if -laengs >= L_STRECKE_M - freikommen_spur.ANHALTEWEG_M:
+                                    v = 0.0
                         sende(v)
                         lauf['gesendet'].append((round(t, 4), v))
                         takt()

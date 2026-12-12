@@ -195,7 +195,8 @@ def test_abbruch_bei_kreisel_notaus_fremdem_sender_und_strecke():
     stoerung = QUELLE[start:QUELLE.index("    ergebnis = {'schema'", start)]
     for teil in ('NOT-AUS gemeldet', 'Kreisel misst Drehung', 'fremder Sender',
                  'basis.zustand_gruende', 'L_ABBRUCH_M', 'L_SEITE_M',
-                 'Zustand von base_hardware fehlt'):
+                 'Zustand von base_hardware fehlt', 'odom_frisch(jetzt)',
+                 'Startlage der Phase fehlt'):
         assert teil in stoerung, teil
     # nach dem Abbruch und am Ende Nullbefehle
     assert "halt(1.0)\n                        break" in QUELLE
