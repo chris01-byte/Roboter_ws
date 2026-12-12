@@ -545,7 +545,8 @@ def look_around_authorized(
        seit dem Ende des vorigen.
     6. Missionsstatus frisch, nicht running, kein cancel_pending.
     7. Befehl und Odometrie frisch.
-    8. Plausibler Scan frisch und Drehbereich darin frei (ring_clear_at).
+    8. Plausibler Scan frisch und Drehbereich darin frei (ring_clear_at:
+       Ring und gepolsterte Kontur, turn_area.turn_area_free).
     9. Budget des laufenden Fensters: Dauer, Gierwinkel und Weg.
     NOT-AUS und HWT-Waechter prueft der Aufrufer wie bei jedem Ausgang.
     """
@@ -1074,6 +1075,7 @@ class CmdVelMissionGate(Node):
         self._look_around_command_time = None
         self._look_around_ring_clear_at = None
         self._look_around_ring_points = None
+        self._look_around_own_points = None
         self._look_around_laser_pose = None
 
     def _look_around_on(self):
@@ -1263,6 +1265,7 @@ class CmdVelMissionGate(Node):
         """Plausibler Scan und freier Drehbereich in genau diesem Scan."""
         self._look_around_ring_clear_at = None
         self._look_around_ring_points = None
+        self._look_around_own_points = None
         if not room_scan_plausible(
                 message, self._room_scan_frame,
                 self._room_scan_min_valid_points):
@@ -1271,14 +1274,19 @@ class CmdVelMissionGate(Node):
         if laser_pose is None:
             return
         try:
-            points = turn_area.ring_points(
+            # Ring und gepolsterte Kontur getrennt: ein Gegenstand im Polster
+            # (0..2 cm neben der echten Kontur) zaehlt nicht im Ring, die
+            # echte Kontur dreht aber in ihn hinein (turn_area_free).
+            own, points = turn_area.near_points(
                 message.ranges, message.angle_min, message.angle_increment,
                 message.range_min, message.range_max, laser_pose,
                 ring_m=self._look_around_ring_m)
         except (AttributeError, TypeError, ValueError):
             return
         self._look_around_ring_points = points
-        if turn_area.turn_area_clear(points, self._look_around_ring_max_points):
+        self._look_around_own_points = own
+        if turn_area.turn_area_free(
+                own, points, max_ring=self._look_around_ring_max_points):
             self._look_around_ring_clear_at = now
 
     def _look_around_laser(self):

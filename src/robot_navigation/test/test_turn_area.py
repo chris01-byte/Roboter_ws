@@ -229,6 +229,47 @@ def test_vorfilter_aendert_nichts():
 # ---------------------------------------------------------------------------
 # Vertrag mit Profil, Kollisionsmonitor und Laser
 # ---------------------------------------------------------------------------
+def test_frei_nur_mit_ring_und_kontur():
+    """turn_area_free: Ring wie StopVorne, Kontur wie beim Start (je bis 3)."""
+    assert turn_area.turn_area_free(0, 0)
+    assert turn_area.turn_area_free(3, 3)
+    assert not turn_area.turn_area_free(4, 0)        # etwas im Polster
+    assert not turn_area.turn_area_free(0, 4)        # etwas im Ring
+    assert not turn_area.turn_area_free(104, 0)
+    assert turn_area.turn_area_free(5, 0, max_own=5)
+    assert not turn_area.turn_area_free(0, 2, max_ring=1)
+    for falsch in (None, -1, 1.0, True, '0'):
+        assert not turn_area.turn_area_free(falsch, 0), falsch
+        assert not turn_area.turn_area_free(0, falsch), falsch
+
+
+def test_gegenstand_im_polster_zaehlt_in_der_kontur_nicht_im_ring():
+    """Gegenpruefung bau/umsehen, Befund 1: 1,5 cm neben der echten linken
+    Flanke (y 0,245 m, x 0,05..0,15 m) liegt ein Gegenstand in der
+    gepolsterten Kontur; ring_points sieht ihn nicht, near_points zaehlt ihn
+    in der ersten Zahl, und turn_area_free sperrt."""
+    lx = LASER_POSE[0]
+    ranges = [math.nan] * 720
+    for index in range(720):
+        richtung = index * 2.0 * math.pi / 720 + math.pi / 2.0
+        if abs(math.sin(richtung)) < 1e-6:
+            continue
+        r = 0.245 / math.sin(richtung)
+        if r > 0.02 and 0.05 <= lx + r * math.cos(richtung) <= 0.15:
+            ranges[index] = r
+    eigen, ring = near_points(ranges, 0.0, 2.0 * math.pi / 720, 0.02, 25.0,
+                              LASER_POSE)
+    assert ring == 0 and eigen > turn_area.OWN_MAX_POINTS
+    assert ring_points(ranges, 0.0, 2.0 * math.pi / 720, 0.02, 25.0,
+                       LASER_POSE) == 0
+    assert not turn_area.turn_area_free(eigen, ring)
+
+
+def test_kontur_grenze_wie_beim_start_im_werkzeug():
+    rp, _ = _werkzeug()
+    assert turn_area.OWN_MAX_POINTS == rp.EIGEN_HOECHSTENS == 3
+
+
 def test_body_gleich_footprint_plus_polster():
     profil = yaml.safe_load((PACKAGE_ROOT / 'config' / 'nav2_params_real.yaml')
                             .read_text(encoding='utf-8'))

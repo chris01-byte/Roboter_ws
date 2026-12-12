@@ -12,10 +12,18 @@ ein Halt sperrt auch das Drehen. Gezaehlt werden gueltige Laserpunkte
 (endlich, range_min <= r <= range_max, Regel der Scan-Quelle des Monitors)
 hoechstens ``RING_M`` um base_link, ausserhalb der eigenen gepolsterten
 Kontur (``BODY``: footprint plus footprint_padding aus
-``nav2_params_real.yaml``; die Punkte darin drehen mit) und ausserhalb des
-vom Mast verdeckten Sektors (dort ist ein einzelner endlicher Wert ein
-Ausreisser, kein Hindernis). Wie StopVorne gilt der Ring bis
-``RING_MAX_POINTS`` Punkte als frei, ab einem mehr nicht.
+``nav2_params_real.yaml``) und ausserhalb des vom Mast verdeckten Sektors
+(dort ist ein einzelner endlicher Wert ein Ausreisser, kein Hindernis). Wie
+StopVorne gilt der Ring bis ``RING_MAX_POINTS`` Punkte als frei, ab einem
+mehr nicht.
+
+Die Punkte in der gepolsterten Kontur zaehlen getrennt. Nur Teile von
+Amadeus selbst (Halter, Kabel) drehen mit; ein Gegenstand im Polster (bis
+2 cm neben der echten Kontur) dreht nicht mit, die echte Kontur dreht in ihn
+hinein (an der Flanke nach wenigen Grad), und der Kollisionsmonitor sieht
+ihn dort nicht. Frei ist der Drehbereich deshalb nur, wenn auch die Kontur
+hoechstens ``OWN_MAX_POINTS`` Punkte zeigt (``turn_area_free``), dieselbe
+Grenze wie beim Start im Pruefwerkzeug (``EIGEN_HOECHSTENS``).
 
 Was der Laser nie zeigt: den Abschnitt direkt hinter der Hinterkante (Mast-
 schatten, Entwurf 2.6). Diese Rechnung wertet ihn nicht als frei; sie zaehlt
@@ -39,6 +47,11 @@ BODY = (-0.13, 0.33, 0.25)
 RING_M = 0.50
 # Wie StopVorne (max_points 3): Halt ab 4 Punkten.
 RING_MAX_POINTS = 3
+# Hoechstens so viele Punkte in der gepolsterten Kontur gelten als Amadeus
+# selbst; wie EIGEN_HOECHSTENS im Pruefwerkzeug (mit mehr startet die
+# Raumfahrt nicht). Mehr heisst beim Drehen: etwas steht im Polster. Ein
+# Vertragstest haelt beide gleich.
+OWN_MAX_POINTS = 3
 # Vom Mast verdeckter Sektor: Strahlrichtung vom Laser aus in der
 # Ausrichtung von base_link [Grad] (stl27l.yaml angle_crop 236..304 nativ,
 # gespiegelt und um +90 Grad gedreht; wie MAST_SEKTOR_GRAD im
@@ -196,7 +209,9 @@ def ring_points(ranges: Sequence[float], angle_min: float,
                 ring_m: float = RING_M) -> int:
     """Gueltige Laserpunkte im Drehbereich (bis ``ring_m`` um base_link).
 
-    Ohne eigene Kontur und ohne Mastsektor (Entwurf 2.6).
+    Ohne eigene Kontur und ohne Mastsektor (Entwurf 2.6). Allein entscheidet
+    diese Zahl nicht ueber das Drehen: Fahrtor und Umsehen-Knoten zaehlen mit
+    ``near_points`` auch die Kontur und fragen ``turn_area_free``.
     """
     return near_points(
         ranges, angle_min, angle_increment, range_min, range_max, laser_pose,
@@ -212,3 +227,18 @@ def turn_area_clear(points: int, max_points: int = RING_MAX_POINTS) -> bool:
             and not isinstance(max_points, bool)
             and isinstance(max_points, int)
             and 0 <= points <= max_points)
+
+
+def turn_area_free(own_points: int, ring_points_: int, *,
+                   max_own: int = OWN_MAX_POINTS,
+                   max_ring: int = RING_MAX_POINTS) -> bool:
+    """Drehen auf der Stelle frei: Ring wie StopVorne und Kontur wie beim Start.
+
+    ``own_points``, ``ring_points_``: die beiden Zahlen von ``near_points``
+    (gepolsterte Kontur, Ring). Frei nur, wenn der Ring hoechstens
+    ``max_ring`` und die Kontur hoechstens ``max_own`` Punkte zeigt; ein
+    Gegenstand im Polster (0..2 cm neben der echten Kontur) sperrt also
+    auch. Nur echte ganze Zahlen; alles andere ist nicht frei (fail-closed).
+    """
+    return (turn_area_clear(own_points, max_own)
+            and turn_area_clear(ring_points_, max_ring))

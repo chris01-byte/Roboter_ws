@@ -152,6 +152,30 @@ def scan_mit_punkten(anzahl, abstand=0.20):
     return laser_scan(ranges)
 
 
+def scan_mit_gegenstand(y, x0=0.05, x1=0.15, anzahl=None):
+    """Gesunder Scan, dazu ein Gegenstand auf der Linie y (base_link) von x0
+    bis x1: jeder Strahl, der sie dort trifft, endet dort (hoechstens anzahl
+    Strahlen). y 0,245: 1,5 cm neben der echten linken Flanke (0,23 m), in
+    der gepolsterten Kontur (0,25 m), nicht im Ring."""
+    lx, ly = LASER_TF[0][0], LASER_TF[0][1]
+    ranges = [math.nan if index in MAST else 3.0 for index in range(STRAHLEN)]
+    treffer = 0
+    for index in range(STRAHLEN):
+        if index in MAST or (anzahl is not None and treffer >= anzahl):
+            continue
+        richtung = index * 2.0 * math.pi / STRAHLEN + math.pi / 2.0
+        sinus = math.sin(richtung)
+        if abs(sinus) < 1e-6:
+            continue
+        r = (y - ly) / sinus
+        if r <= 0.02:
+            continue
+        if x0 <= lx + r * math.cos(richtung) <= x1:
+            ranges[index] = r
+            treffer += 1
+    return laser_scan(ranges), treffer
+
+
 def is_zero(message):
     return all(value == 0.0 for value in (
         message.linear.x, message.linear.y, message.linear.z,
@@ -650,6 +674,54 @@ def test_ring_mit_drei_punkten_frei_mit_vier_nicht(uhr):
         assert (gate._look_around_ring_clear_at is not None) is frei
         gate._publish()
         assert bool(dreht(gate, output)) is frei, punkte
+
+
+def test_gegenstand_im_polster_neben_der_flanke_sperrt(uhr):
+    """Gegenpruefung bau/umsehen, Befund 1: Ein Gegenstand 1,5 cm neben der
+    echten Flanke liegt in der gepolsterten Kontur, nicht im Ring. Die echte
+    Kontur dreht nach 7,5 Grad in ihn hinein; der Kollisionsmonitor (StopVorne
+    ab x 0,31) sieht ihn nie. Er sperrt wie beim Start im Pruefwerkzeug: mehr
+    als 3 Punkte in der Kontur sind nicht frei."""
+    scan, treffer = scan_mit_gegenstand(0.245)
+    assert treffer > turn_area.OWN_MAX_POINTS
+    gate, output, _ = make_gate(uhr)
+    gate._on_explore_scan(scan)
+    assert gate._look_around_ring_points == 0
+    assert gate._look_around_own_points == treffer
+    assert gate._look_around_ring_clear_at is None
+    gate._on_search_command(twist(angular_z=DREHEN))
+    gate._publish()
+    assert gesperrt(gate, output)
+    assert gate._look_around_active is None
+    # Gegenprobe: derselbe Gegenstand 4 cm neben der Flanke liegt im Ring
+    scan, treffer = scan_mit_gegenstand(0.27)
+    gate, output, _ = make_gate(uhr)
+    gate._on_explore_scan(scan)
+    assert gate._look_around_ring_points == treffer
+    assert gate._look_around_own_points == 0
+    gate._publish()
+    assert gesperrt(gate, output)
+    # Wie beim Start: bis 3 Punkte in der Kontur (Halter, Kabel) frei, 4 nicht
+    for punkte, frei in ((0, True), (3, True), (4, False)):
+        scan, treffer = scan_mit_gegenstand(0.245, anzahl=punkte)
+        assert treffer == punkte
+        gate, output, _ = make_gate(uhr)
+        gate._on_explore_scan(scan)
+        assert gate._look_around_own_points == punkte
+        assert (gate._look_around_ring_clear_at is not None) is frei, punkte
+        gate._publish()
+        assert bool(dreht(gate, output)) is frei, punkte
+
+
+def test_gegenstand_im_polster_waehrend_des_drehens_null_im_naechsten_takt(uhr):
+    gate, output, _ = make_gate(uhr)
+    gate._publish()
+    assert dreht(gate, output)
+    uhr.now += 0.05
+    gate._on_explore_scan(scan_mit_gegenstand(0.245)[0])
+    gate._on_search_command(twist(angular_z=DREHEN))
+    gate._publish()
+    assert gesperrt(gate, output)
 
 
 def test_laserlage_kommt_einmal_aus_tf(uhr):
