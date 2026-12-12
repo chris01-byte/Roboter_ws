@@ -63,6 +63,12 @@ POSE_CHECK_ACTIVE_LOG = (
 POSE_CHECK_LOST_LOG = (
     'Laufende Lagepruefung: Standort verloren; Freigabe bleibt gesperrt '
     'bis zu einem neuen Suchauftrag (Neustart oder Kartenwechsel)')
+# Verlust "unconfirmed" (Neues im Blick, Lage nicht widerlegt): nicht
+# "verloren" (Entscheidung 3.12 a).
+POSE_CHECK_UNCONFIRMED_LOG = (
+    'Laufende Lagepruefung: Standort nicht mehr streng bestaetigt; Freigabe '
+    'bleibt gesperrt bis zu einem neuen Suchauftrag (Neustart oder '
+    'Kartenwechsel)')
 # Bewegung ohne Befehl (unbidden_motion_watch): nur Schatten.
 UNBIDDEN_SHADOW_ACTIVE_LOG = (
     'Bewegung ohne Befehl wird nur beobachtet (Schatten): Die Freigabe '
@@ -792,9 +798,13 @@ class LocalizationGuard(Node):
 
     def _log_pose_check_lost(self, reason):
         # Mit Stufe suchen fuehrt nicht nur der Neustart aus dem Verlust.
-        line = (
-            RELOCALIZATION_LOSS_LOG if self._auto_relocalization
-            else POSE_CHECK_LOST_LOG)
+        # "verloren" nur, wenn die Lage widerlegt ist (Entscheidung 3.12 a).
+        if self._auto_relocalization:
+            line = RELOCALIZATION_LOSS_LOG
+        elif self._pose_check_hold.lost_kind == 'refuted':
+            line = POSE_CHECK_LOST_LOG
+        else:
+            line = POSE_CHECK_UNCONFIRMED_LOG
         self.get_logger().warn(f'{line}: {reason}')
 
     def _on_pose_check_lost(self, now):

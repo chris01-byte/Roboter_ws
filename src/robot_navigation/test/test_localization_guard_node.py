@@ -767,6 +767,38 @@ def test_gestuetzt_ueberbrueckt_hoechstens_die_toleranz_des_starts():
         assert lauf.schritt(probe='confirmed')['ready'] is False
 
 
+def test_gestuetzt_verloren_sagt_nicht_verloren_widerlegt_schon():
+    """Gegenpruefung W2 (Stufe pruefen): Der Verlust "unconfirmed" (Neues im
+    Blick, Lage nicht widerlegt) sperrt bleibend wie ein widerlegter, aber
+    weder Logzeile noch Ende der Stetigkeit sagen "verloren"
+    (Entscheidung 3.12 a). Die Phase bleibt lost (Entwurf Abschnitt 3: zu
+    lange nicht streng bestaetigt; nur ein Neustart gibt frei)."""
+    with waechter() as lauf:
+        lauf.bis_bereit()
+        lauf.probe('confirmed')
+        x = 0.0
+        while not lauf.guard._pose_check_hold.lost:
+            x += 0.04
+            lauf.odometrie(x=x, v=0.2)
+            lauf.schritt(probe='supported')
+        status = lauf.takt()
+        assert (status['ready'], status['phase']) == (False, 'lost')
+        assert status['loss']['kind'] == 'unconfirmed'
+        assert (
+            f'{module.POSE_CHECK_UNCONFIRMED_LOG}: {GESTUETZT_VERLOREN}'
+            in lauf.logzeilen())
+        assert not any('verloren' in zeile for zeile in lauf.logzeilen())
+        for _ in range(10):                     # bleibend wie heute
+            assert lauf.schritt(probe='confirmed')['ready'] is False
+    with waechter() as lauf:                    # widerlegt: wie bisher
+        lauf.bis_bereit()
+        lauf.probe('refuted')
+        lauf.probe('refuted')
+        assert f'{module.POSE_CHECK_LOST_LOG}: {VERLOREN}' in lauf.logzeilen()
+        assert not any(zeile.startswith(module.POSE_CHECK_UNCONFIRMED_LOG)
+                       for zeile in lauf.logzeilen())
+
+
 def test_gestuetzt_haelt_ohne_frische_odometrie_nicht_und_erwirbt_nie():
     with waechter() as lauf:
         lauf.bis_bereit()
