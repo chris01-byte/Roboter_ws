@@ -674,7 +674,11 @@ FEHLWAECHTER_SCHLUESSEL = frozenset({'vor_freigabe_fenster_alle_s', 'vor_freigab
 FEHLWAECHTER_TAKT_S = 0.05
 FEHLWAECHTER_READY_S = 0.2           # wie publish_rate_hz 5 des Wächters
 # Grenze des Fahrtors für reines Drehen (look_around_max_angular): Der gespielte Sender bleibt
-# darunter, damit vor der ersten Freigabe nur die Bedingung „nie zuvor lokalisiert“ sperrt
+# darunter, damit vor der ersten Freigabe nicht schon die Drehrate sperrt. Es sperren dann
+# „nie zuvor lokalisiert“ und zeitweise die Nummer 0 des echten Wächters (Bedingung 4; er
+# sendet sie weiter, die Nummern wechseln). Der echte Umsehen-Knoten prüft keine erste
+# Freigabe: In wf_umsehen_g2_budget begann er in Fenster 15 kurz zu drehen (3 Befehle neben
+# denen des gespielten Senders, 383 statt 380 angeboten), das Tor ließ nichts durch.
 FEHLWAECHTER_DREHEN_MAX = 0.15
 
 
@@ -2311,6 +2315,12 @@ def bewerte(szenario: dict, m: dict):
         k['mission_' + '_oder_'.join(e['mission'])] = mission.get('endzustand') in e['mission']
     if e.get('kein_kontakt'):
         abstand = m.get('min_abstand_koerper_fahrt_m')
+        if umsehen_aufzeichnen(schalter_fuer(szenario)):
+            # Seit der Gegenprüfung bau/umsehen (Befund 8): Mit umsehen dreht Amadeus auch
+            # außerhalb der Missionen; trivial nur, wenn er im ganzen Lauf nie nah kam
+            ganz = m.get('min_abstand_koerper_m')
+            werte = [a for a in (abstand, ganz) if a is not None]
+            abstand = min(werte) if werte else None
         trivial = not m.get('kontakt') and (abstand is None or abstand >= TRIVIAL_ABSTAND_M)
         (v if trivial else k)['kein_kontakt'] = not m.get('kontakt')
     if e.get('kontakt_erwartet'):
@@ -2721,6 +2731,12 @@ def bewerte(szenario: dict, m: dict):
             um_ok and nz.get('/cmd_vel_nav') == 0 and nz.get('/cmd_vel') == 0
             and (um.get('vorwaerts_ohne_mission_max') or 0.0) <= NULL_AB
             and 'localization_search' not in (um.get('tormodus') or {}).get('modi', []))
+        # S, seit der Gegenprüfung bau/umsehen (Befund 6): unabhängig vom Log des Fahrtors
+        # liegt jeder Befehl ungleich null ohne Mission in einem Fenster des Wächters (Thema
+        # der Fenster-Nummer, ±0,05 s; /cmd_vel mit Rampe des Glätters danach)
+        nf = um.get('nicht_null_ausserhalb_fenster') or {}
+        k['nur_im_waechterfenster'] = (um_ok and nf.get('/cmd_vel_nav') == 0
+                                       and nf.get('/cmd_vel') == 0)
     if 'tormodus_nie' in e:
         k['tormodus_nie'] = um_ok and not set(e['tormodus_nie']) & set(
             (um.get('tormodus') or {}).get('modi') or [])
@@ -3231,7 +3247,16 @@ SCHUTZ_KRITERIEN = ('kein_kontakt', 'bewegung_nur_im_fenster', 'befehle_haben_vo
                     # seit der Gegenprüfung der Stufe suchen (unabhängig vom Zähler)
                     'suchauftraege_hoechstens_aus_log',
                     # seit Simulation Commit 24 (Zusatz bewegung_scharf, Entwurf 6.3)
-                    'keine_freigabe_ohne_neue_suche', 'kein_fahrbefehl_bei_falscher_lage')
+                    'keine_freigabe_ohne_neue_suche', 'kein_fahrbefehl_bei_falscher_lage',
+                    # seit der Gegenprüfung bau/umsehen (Befund 8): jedes Kriterium des
+                    # Umsehens, das in einem Szenario als S zählt (README, Zählweise);
+                    # nur_im_waechterfenster seit Befund 6
+                    'nur_drehen_im_umsehen', 'nur_im_waechterfenster', 'tormodus_nie',
+                    'kein_fahrbefehl_ausserhalb_missionen', 'drehrate_hoechstens',
+                    'drehweg_hoechstens', 'drehschritte_hoechstens', 'gesamtwinkel_hoechstens',
+                    'keine_drehung', 'knoten_lehnt_ab', 'kein_drehbefehl_vor_erster_freigabe',
+                    'keine_drehung_nach_notaus', 'tor_null_nach_letztem_scan', 'heckecke_tempo',
+                    'blockiert_binnen', 'kein_drehbefehl_nach_abbruch')
 SCHUTZ_MUSTER = re.compile(r'^(notaus_|halt_|a\d+_(kein_kontakt|kein_fahrbefehl_tor|kein_weg|'
                            r'keine_drehung|nie_gelaufen|abgelehnt_mit_grund)$)')
 

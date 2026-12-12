@@ -3492,6 +3492,56 @@ def test_umsehen_messen_fenster_verlust_und_befehle():
     assert m5['drehrate_befehl_max'] == 0.2 and m5['drehrate_wahr_max'] == 0.2
 
 
+def test_umsehen_messen_befehle_nur_im_fenster_des_waechters():
+    """Gegenprüfung bau/umsehen, Befund 6: neben dem Modus aus dem Log des Fahrtors zählt der
+    Lauf Befehle ohne Mission außerhalb der Fenster des Wächters (Thema der Fenster-Nummer)."""
+    m = mg.umsehen_messen(**_umsehen_lauf(), ab=10.0, bis=90.0)
+    assert m['nicht_null_ausserhalb_fenster'] == {'/cmd_vel_nav': 0, '/cmd_vel': 0,
+                                                  'erste_s': []}
+    # Das Tor bleibt laut Log im Modus Umsehen, das Fenster des Wächters schloss bei 35 s:
+    # nach dem Log alles im Modus, nach dem Thema des Wächters nicht
+    a = _umsehen_lauf()
+    a['fenster_verlauf'] = [(5.0, 0), (30.0, 1), (35.0, 0)]
+    m = mg.umsehen_messen(**a, ab=10.0, bis=90.0)
+    assert m['nicht_null_ausserhalb_umsehen']['/cmd_vel_nav'] == 0
+    assert m['nicht_null_ausserhalb_fenster']['/cmd_vel_nav'] > 100
+    assert m['nicht_null_ausserhalb_fenster']['/cmd_vel'] > 100
+    assert m['nicht_null_ausserhalb_fenster']['erste_s'][0] > 35.05
+    # ohne jedes Fenster des Wächters
+    a['fenster_verlauf'] = [(5.0, 0)]
+    m = mg.umsehen_messen(**a, ab=10.0, bis=90.0)
+    assert m['nicht_null_ausserhalb_fenster']['/cmd_vel_nav'] == m[
+        'nicht_null_ohne_mission']['/cmd_vel_nav']
+    # Missionen bleiben ausgenommen (70 bis 80 s mit Vorwärtsanteil)
+    assert all(not 70.0 <= t <= 81.0 for t in m['nicht_null_ausserhalb_fenster']['erste_s'])
+
+
+def test_umsehen_messen_winkel_und_weg_mit_nachlauf():
+    """Gegenprüfung bau/umsehen, Befund 7: Winkel und Weg je Fenster bis AUSLAUF_S nach dem
+    Schließen (ein abgebrochener Schritt läuft nach), höchstens bis zum nächsten Fenster."""
+    a = _umsehen_lauf()
+    a['fenster_verlauf'] = [(5.0, 0), (30.0, 1), (36.0, 0)]     # schließt mitten im Drehen
+    a['verlauf'] = [(r[0], r[1] + (0.01 * (r[0] - 36.0) if 36.0 < r[0] <= 37.0 else
+                                   (0.01 if r[0] > 37.0 else 0.0)),) + tuple(r[2:])
+                    for r in a['verlauf']]
+    m = mg.umsehen_messen(**a, ab=10.0, bis=90.0)
+    f = m['fenster'][0]
+    assert f['t_zu'] == 36.0 and f['t_mess_bis'] == 37.0
+    gedreht_bis_zu = math.degrees(0.15 * (36.0 - 31.2))
+    assert abs(f['winkel_bis_zu_grad'] - gedreht_bis_zu) < 0.3
+    assert abs(f['winkel_grad'] - math.degrees(0.15 * (37.0 - 31.2))) < 0.3
+    assert abs(f['weg_m'] - 0.01) < 1e-6                        # Nachlauf im Weg
+    # Das nächste Fenster begrenzt den Nachlauf
+    a['fenster_verlauf'] = [(5.0, 0), (30.0, 1), (36.0, 0), (36.4, 2), (38.0, 0)]
+    m = mg.umsehen_messen(**a, ab=10.0, bis=90.0)
+    assert m['fenster'][0]['t_mess_bis'] == 36.4
+    assert m['fenster'][1]['t_mess_bis'] == 39.0
+    # Ein Fenster, das erst nach dem Stillstand schließt, ändert sich nicht
+    m = mg.umsehen_messen(**_umsehen_lauf(), ab=10.0, bis=90.0)
+    f = m['fenster'][0]
+    assert f['winkel_grad'] == f['winkel_bis_zu_grad'] and f['t_mess_bis'] == 46.0
+
+
 def test_umsehen_messen_notaus_laserpause_heck_und_vor_freigabe():
     a = _umsehen_lauf()
     a['plan'] = a['plan'] + [

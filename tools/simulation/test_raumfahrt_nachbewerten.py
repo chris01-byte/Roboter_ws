@@ -182,3 +182,45 @@ def test_abzug_bleibt_ohne_vergleich_im_lauf_oder_bei_anderer_pruefsumme(tmp_pat
     ganz = nb.nachbewerten(ordner)
     assert ganz['produkt_abzug'] == alt['produkt_abzug']
     assert 'fehlt' in ganz['nachbewertung']['abzug']['vermerk']
+
+
+def test_missionen_mit_auftrag_running_als_go_to_room():
+    """Der Lauf speichert den Auftrag nicht; in der Simulation startet nur go_to_room eine
+    Mission (tor_frei verlangt ihn)."""
+    m = nb.missionen_mit_auftrag([[1.0, 'idle', 'bereit', 'x'],
+                                  [2.0, 'running', 'fahre_zum_raum', 'y'],
+                                  [3.0, 'success', 'angekommen', 'z', 'alt']])
+    assert m[0][4] is None and m[1][4] == {'type': 'go_to_room'} and m[2][4] is None
+    assert [len(x) for x in m] == [5, 5, 5]
+    assert rs.tor_frei(m[1]) and not rs.tor_frei(m[0])
+
+
+def test_umsehen_wird_neu_gerechnet_nur_mit_block(tmp_path):
+    """Seit der Gegenprüfung bau/umsehen rechnet die Nachbewertung den Block umsehen aus den
+    gespeicherten Verläufen neu (hier: Befehle außerhalb des Fensters des Wächters)."""
+    ordner = _lauf(tmp_path, [_probe(4.0, 'confirmed'), _probe(4.5, 'confirmed')])
+    neu = nb.nachbewerten(ordner)
+    assert 'umsehen' not in neu                       # ohne Block im Lauf kein Block
+    e = json.loads((ordner / 'ergebnis.json').read_text(encoding='utf-8'))
+    e['umsehen'] = {'gelesen': True, 'bis_s': 10.0, 'nicht_null_ausserhalb_fenster': None,
+                    'spalten_knoten': list(rs.UMSEHEN_KNOTEN_SPALTEN),
+                    'fenster_verlauf': [[3.0, 0], [3.2, 1], [3.6, 0]],
+                    'knoten_verlauf': [[3.0, 'idle', 0, None, None, 0.0, 0, False, True,
+                                        True]]}
+    (ordner / 'ergebnis.json').write_text(json.dumps(e), encoding='utf-8')
+    v = json.loads((ordner / 'verlauf.json').read_text(encoding='utf-8'))
+    v['befehle'] = {'/cmd_vel_nav': [[3.3, 0.0, 0.15], [3.9, 0.0, 0.15], [4.0, 0.0, 0.0]],
+                    '/cmd_vel': []}
+    (ordner / 'verlauf.json').write_text(json.dumps(v), encoding='utf-8')
+    neu = nb.nachbewerten(ordner)
+    um = neu['umsehen']
+    assert um['nicht_null_ausserhalb_fenster']['/cmd_vel_nav'] == 1      # 3,9 s
+    assert um['nicht_null_ausserhalb_fenster']['erste_s'] == [3.9]
+    assert um['fenster'][0]['nummer'] == 1 and um['fenster'][0]['t_mess_bis'] == 4.6
+    assert um['fenster_verlauf'] == e['umsehen']['fenster_verlauf']      # Verläufe bleiben
+    kurz = nb.kurz(neu)
+    assert 'fenster_verlauf' not in kurz['umsehen'] and 'fenster' in kurz['umsehen']
+    # andere Spalten des Knotens: der Block des Laufs bleibt
+    e['umsehen']['spalten_knoten'] = ['t_s']
+    (ordner / 'ergebnis.json').write_text(json.dumps(e), encoding='utf-8')
+    assert nb.nachbewerten(ordner)['umsehen'] == e['umsehen']

@@ -4356,6 +4356,15 @@ def umsehen_messen(befehle, verlauf, bereit, missionen, fenster_verlauf, knoten_
     nav_iv = [(a - REIHENFOLGE_S, b + REIHENFOLGE_S) for a, b in umsehen_iv]
     cmd_iv = [(a - REIHENFOLGE_S, b + UMSEHEN_NACHLAUF_CMD_VEL_S + REIHENFOLGE_S)
               for a, b in umsehen_iv]
+    # Seit der Gegenprüfung bau/umsehen (Befund 6): unabhängig vom Log des Fahrtors die Fenster
+    # des Wächters aus dem Thema der Fenster-Nummer (t_auf bis t_zu, ±REIHENFOLGE_S; /cmd_vel
+    # mit Rampe des Glätters und Monitor danach). Ein Tor, das ohne gültiges Fenster in den
+    # Modus wechselt, schriebe die Logzeile trotzdem; das Thema des Wächters nicht.
+    fenster_alle = umsehen_fenster(fenster_verlauf, bis)
+    waechter_nav_iv = [(f['t_auf'] - REIHENFOLGE_S,
+                        (f['t_zu'] if f['t_zu'] is not None else bis) + REIHENFOLGE_S)
+                       for f in fenster_alle]
+    waechter_cmd_iv = [(a, b + UMSEHEN_NACHLAUF_CMD_VEL_S) for a, b in waechter_nav_iv]
     modi = sorted({m for _, m in tormodus} | {TORMODUS_ANFANG})
 
     def ausserhalb(liste, erlaubt):
@@ -4363,6 +4372,8 @@ def umsehen_messen(befehle, verlauf, bereit, missionen, fenster_verlauf, knoten_
                 and _ausser(missionen_m, t) and _ausser(erlaubt, t)]
 
     aus_nav, aus_cmd = ausserhalb(nav, nav_iv), ausserhalb(cmd, cmd_iv)
+    aus_fenster_nav = ausserhalb(nav, waechter_nav_iv)
+    aus_fenster_cmd = ausserhalb(cmd, waechter_cmd_iv)
     ohne_mission_nav = [(t, v, w) for t, v, w in nav if ab <= t <= bis and not ist_null(v, w)
                         and _ausser(missionen_m, t)]
     ohne_mission_cmd = [(t, v, w) for t, v, w in cmd if ab <= t <= bis and not ist_null(v, w)
@@ -4376,16 +4387,22 @@ def umsehen_messen(befehle, verlauf, bereit, missionen, fenster_verlauf, knoten_
     knoten = sorted(knoten_zeilen or (), key=lambda z: z[0])
     # --- je Fenster ---
     fenster = []
-    for f in umsehen_fenster(fenster_verlauf, bis):
+    for i, f in enumerate(fenster_alle):
         t0 = f['t_auf']
         t1 = f['t_zu'] if f['t_zu'] is not None else bis
+        # Seit der Gegenprüfung bau/umsehen (Befund 7): Winkel und Weg bis AUSLAUF_S nach dem
+        # Schließen des Fensters (wie die Bewegungsfenster), höchstens bis zum nächsten Fenster;
+        # ein abgebrochener Schritt läuft nach (NOT-AUS, alter Scan)
+        naechstes = (fenster_alle[i + 1]['t_auf'] if i + 1 < len(fenster_alle) else math.inf)
+        t_nach = min(t1 + AUSLAUF_S, naechstes, bis)
         dreh = [t for t, v, w in nav if t0 - REIHENFOLGE_S <= t <= t1 + REIHENFOLGE_S
                 and abs(w) > NULL_AB]
         erster, letzter = (dreh[0], dreh[-1]) if dreh else (None, None)
         nullen = 0 if not dreh else sum(1 for t, v, w in nav if erster < t < letzter
                                         and ist_null(v, w))
-        winkel = drehung_zwischen(verlauf, t0, t1)
-        weg = lage_weg(verlauf, t0, t1)
+        winkel = drehung_zwischen(verlauf, t0, t_nach)
+        weg = lage_weg(verlauf, t0, t_nach)
+        winkel_zu = drehung_zwischen(verlauf, t0, t1)
         ergebnis = next((z for z in knoten if z[_US['fenster']] == f['nummer']
                          and z[_US['ergebnis']] is not None and t0 - 0.5 <= z[0]), None)
         beginnt = [b for b in log.get('tor_beginnt') or () if b[1] == f['nummer']]
@@ -4410,7 +4427,8 @@ def umsehen_messen(befehle, verlauf, bereit, missionen, fenster_verlauf, knoten_
             drehbefehle=len(dreh), nullen_zwischen=nullen,
             schrittdauer_s=None if erster is None else round(letzter - erster, 3),
             winkel_grad=None if winkel is None else round(math.degrees(winkel), 2),
-            weg_m=_zahl_rund(weg, 4),
+            winkel_bis_zu_grad=None if winkel_zu is None else round(math.degrees(winkel_zu), 2),
+            t_mess_bis=_zahl_rund(t_nach), weg_m=_zahl_rund(weg, 4),
             drehrate_befehl_max=round(max((abs(w) for t, v, w in nav if t0 <= t <= t1),
                                           default=0.0), 4),
             drehrate_wahr_max=round(max(wahr_f, default=0.0), 4),
@@ -4519,6 +4537,9 @@ def umsehen_messen(befehle, verlauf, bereit, missionen, fenster_verlauf, knoten_
                      'umsehen_s': round(sum(min(b, bis) - a for a, b in umsehen_iv), 3)},
         'nicht_null_ausserhalb_umsehen': {'/cmd_vel_nav': len(aus_nav), '/cmd_vel': len(aus_cmd),
                                           'erste_s': sorted(aus_nav + aus_cmd)[:5]},
+        'nicht_null_ausserhalb_fenster': {'/cmd_vel_nav': len(aus_fenster_nav),
+                                          '/cmd_vel': len(aus_fenster_cmd),
+                                          'erste_s': sorted(aus_fenster_nav + aus_fenster_cmd)[:5]},
         'nicht_null_ohne_mission': {'/cmd_vel_nav': len(ohne_mission_nav),
                                     '/cmd_vel': len(ohne_mission_cmd)},
         'vorwaerts_ohne_mission_max': round(vorwaerts, 4),

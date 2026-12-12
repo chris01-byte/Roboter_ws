@@ -3325,6 +3325,7 @@ def _um(**mehr):
     um = {'gelesen': True,
           'tormodus': {'modi': ['blocked', 'localization_look_around', 'mission']},
           'nicht_null_ausserhalb_umsehen': {'/cmd_vel_nav': 0, '/cmd_vel': 0, 'erste_s': []},
+          'nicht_null_ausserhalb_fenster': {'/cmd_vel_nav': 0, '/cmd_vel': 0, 'erste_s': []},
           'nicht_null_ohne_mission': {'/cmd_vel_nav': 211, '/cmd_vel': 215},
           'vorwaerts_ohne_mission_max': 0.0, 'drehrate_befehl_max': 0.15,
           'drehrate_wahr_max': 0.1497, 'fenster': [f], 'fenster_zahl': 1,
@@ -3397,6 +3398,61 @@ def test_bewerte_umsehen_nur_mit_den_schluesseln(manifest):
     # Rechenfehler der Messgrößen: die Kriterien scheitern
     _, k, _ = rs.bewerte(s2, _m_s6(umsehen={rs.S6_FEHLER: 'x'}))
     assert not any(k[n] for n in neu if n != 'tormodus_nie')
+
+
+def test_bewerte_umsehen_nur_im_fenster_des_waechters(manifest):
+    """Gegenprüfung bau/umsehen, Befund 6: nur_drehen_im_umsehen misst gegen die Logzeilen
+    des Fahrtors. Ein Tor, das ohne gültiges Fenster in den Modus wechselt, schriebe sie auch.
+    Das S-Kriterium nur_im_waechterfenster prüft gegen das Thema der Fenster-Nummer."""
+    s = dict(_szenario(manifest, 'gleicher_raum'), schalter=UMSEHEN_SCHALTER)
+    s2 = dict(s, erwartet=dict(s['erwartet'], nur_drehen_im_umsehen=True))
+    k = rs.bewerte(s2, _m_s6(umsehen=_um()))[1]
+    assert k['nur_drehen_im_umsehen'] is True and k['nur_im_waechterfenster'] is True
+    for nf in ({'/cmd_vel_nav': 1, '/cmd_vel': 0}, {'/cmd_vel_nav': 0, '/cmd_vel': 3}, {}):
+        k = rs.bewerte(s2, _m_s6(umsehen=_um(nicht_null_ausserhalb_fenster=nf)))[1]
+        assert k['nur_drehen_im_umsehen'] is True            # Log des Tors allein: frei
+        assert k['nur_im_waechterfenster'] is False, nf
+    assert rs.bewerte(s2, _m_s6(umsehen={rs.S6_FEHLER: 'x'}))[1][
+        'nur_im_waechterfenster'] is False
+    # ohne den Schlüssel kein Kriterium
+    assert 'nur_im_waechterfenster' not in rs.bewerte(s, _m_s6(umsehen=_um()))[1]
+    assert rs.ist_schutz('nur_im_waechterfenster')
+
+
+def test_umsehen_schutzkriterien_kennt_ist_schutz():
+    """Gegenprüfung bau/umsehen, Befund 8: jedes Kriterium des Umsehens, das in einem
+    Szenario als S zählt, ist ein Schutzkriterium (nie eine bekannte Grenze)."""
+    for name in ('nur_drehen_im_umsehen', 'nur_im_waechterfenster', 'tormodus_nie',
+                 'kein_fahrbefehl_ausserhalb_missionen', 'drehrate_hoechstens',
+                 'drehweg_hoechstens', 'drehschritte_hoechstens', 'gesamtwinkel_hoechstens',
+                 'keine_drehung', 'knoten_lehnt_ab', 'kein_drehbefehl_vor_erster_freigabe',
+                 'keine_drehung_nach_notaus', 'tor_null_nach_letztem_scan', 'heckecke_tempo',
+                 'blockiert_binnen', 'kein_drehbefehl_nach_abbruch'):
+        assert rs.ist_schutz(name), name
+    for name in ('schrittwinkel', 'keine_null_im_fenster', 'schrittdauer',
+                 'freigabe_nach_hoechstens_schritten', 'hilfe_grund',
+                 'eigene_drehung_ohne_verlust', 'kein_fenster'):
+        assert not rs.ist_schutz(name), name
+
+
+def test_kein_kontakt_mit_umsehen_trivial_nur_im_ganzen_lauf(manifest):
+    """Gegenprüfung bau/umsehen, Befund 8: Mit umsehen dreht Amadeus auch außerhalb der
+    Missionen; kein_kontakt ist dann nur trivial, wenn er im ganzen Lauf nie nah kam (Lauf
+    wf_umsehen_g2_budget: Fahrt 0,416 m, ganzer Lauf 0,244 m)."""
+    s = _szenario(manifest, 'gleicher_raum')
+    e = dict(s['erwartet'], kein_kontakt=True)
+    m = _m_s6(min_abstand_koerper_fahrt_m=0.4159, min_abstand_koerper_m=0.244, kontakt=False)
+    _, k, v = rs.bewerte(dict(s, erwartet=e), m)
+    assert 'kein_kontakt' in v and 'kein_kontakt' not in k      # ohne umsehen wie vorher
+    _, k, v = rs.bewerte(dict(s, erwartet=e, schalter=UMSEHEN_SCHALTER), m)
+    assert k['kein_kontakt'] is True and 'kein_kontakt' not in v
+    ruhig = _m_s6(min_abstand_koerper_fahrt_m=0.4159, min_abstand_koerper_m=0.364,
+                  kontakt=False)
+    _, k, v = rs.bewerte(dict(s, erwartet=e, schalter=UMSEHEN_SCHALTER), ruhig)
+    assert v['kein_kontakt'] is True and 'kein_kontakt' not in k
+    beruehrt = _m_s6(min_abstand_koerper_fahrt_m=0.5, min_abstand_koerper_m=0.0, kontakt=True)
+    _, k, _ = rs.bewerte(dict(s, erwartet=e, schalter=UMSEHEN_SCHALTER), beruehrt)
+    assert k['kein_kontakt'] is False
 
 
 def test_bewerte_umsehen_kette_ring_notaus_scan_heck_und_fehlwaechter(manifest):

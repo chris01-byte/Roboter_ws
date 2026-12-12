@@ -13,6 +13,9 @@ gespeicherten Verläufen rechnen lassen, neu gerechnet und das Szenario neu bewe
 - der Vergleich des Produktabzugs mit der Referenz (``produkt_abzug``), nur wenn der Lauf ihn
   verglich (alle Schalter auf Vorgabe) und ``produkt_abzug.json`` im Ordner die Prüfsumme des
   Laufs hat (seit der Gegenprüfung von bewegung_scharf: Installationsort als Platzhalter),
+- seit der Gegenprüfung bau/umsehen: der Block ``umsehen`` (umsehen_messen), nur wenn der
+  Lauf ihn schrieb; Fenster-Nummer und Status des Umsehen-Knotens aus dem Block selbst,
+  Tormodus und Zeilen aus ``launch.log``, Wächter und Ablauf aus ``standort``,
 - Kriterien, Vorbedingungen, Einordnung, bekannte Grenze, bestanden (raumfahrt_sim.bewerte).
 
 Alles andere (Stand, Kette, Antrieb, Kontakte, NOT-AUS, Vorprüfung, Bewegungsfenster, …)
@@ -34,6 +37,7 @@ Aufruf (Rückgabe 0; 2 bei einem Ordner ohne lesbares Ergebnis):
 import argparse
 import copy
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -42,7 +46,9 @@ if str(HIER) not in sys.path:
     sys.path.insert(0, str(HIER))
 
 import raumfahrt_sim as rs  # noqa: E402
-from raumfahrt_messgroessen import drehung_antrieb, lage_messen  # noqa: E402
+from raumfahrt_messgroessen import (  # noqa: E402
+    UMSEHEN_KNOTEN_SPALTEN, drehung_antrieb, lage_messen, tormodus_verlauf, umsehen_log,
+    umsehen_messen)
 
 # Teile eines Szenarios, die den Lauf bestimmen; sind sie im heutigen Manifest anders, wird
 # mit dem gespeicherten Szenario bewertet (feste Liste: nichts nachträglich umdeuten)
@@ -51,7 +57,9 @@ FESTE_TEILE = ('start', 'raum', 'stoerung', 'stoerungen', 'schalter', 'auftraege
 # Was die Nachbewertung neu schreibt (alles andere bleibt wie im Lauf)
 NEU_GERECHNET = ('lage_messgroessen', 'lagepruefung', 'standort', 'auftraege', 'kriterien',
                  'vorbedingungen', 'einordnung', 'zaehlung', 'bestanden', 'bekannte_grenze',
-                 'produkt_abzug')
+                 'produkt_abzug', 'umsehen')
+# Verläufe, die der Lauf im Block umsehen mitschreibt (umsehen_messen liest sie von dort)
+UMSEHEN_VERLAEUFE = ('spalten_knoten', 'fenster_verlauf', 'knoten_verlauf')
 
 
 def szenario_fuer(ergebnis: dict, manifest_pfad=None):
@@ -86,6 +94,52 @@ def _fest(szenario: dict, teil: str):
 
 def _zeilen(werte):
     return [tuple(x) for x in werte or ()]
+
+
+def missionen_mit_auftrag(missionsverlauf) -> list:
+    """Missionsstände (t, Zustand, Phase, Meldung) des Laufs -> mit Auftrag an fünfter Stelle.
+
+    Der Lauf speichert den Auftrag eines Missionsstands nicht (missionsverlauf: die ersten
+    vier Werte). tor_frei verlangt einen laufenden go_to_room-Auftrag. In der Simulation
+    startet nur go_to_room eine Mission (Raumauftrag und Beobachter senden nichts anderes,
+    das läuft); deshalb gilt running als go_to_room, jeder andere Zustand ohne Auftrag.
+    """
+    aus = []
+    for x in missionsverlauf or ():
+        x = tuple(x)[:4]
+        aus.append(x + (({'type': 'go_to_room'} if len(x) > 1 and x[1] == 'running'
+                         else None),))
+    return aus
+
+
+def umsehen_nachrechnen(alt: dict, daten: dict, text: str):
+    """Block ``umsehen`` aus den gespeicherten Dateien neu rechnen -> neuer Block oder None.
+
+    None, wenn der Lauf keinen lesbaren Block schrieb (dann bleibt, was er schrieb). Die
+    Verläufe UMSEHEN_VERLAEUFE kommen unverändert in den neuen Block."""
+    um = alt.get('umsehen')
+    if not isinstance(um, dict) or 'fenster_verlauf' not in um or 'knoten_verlauf' not in um:
+        return None
+    if list(um.get('spalten_knoten') or ()) != list(UMSEHEN_KNOTEN_SPALTEN):
+        return None
+    st = alt.get('standort') or {}
+    start_wand = float(alt.get('beginn_wand') or 0.0)
+    ab = alt.get('t_bereit_s')
+    bis = um.get('bis_s')
+    neu = umsehen_messen(
+        {k: _zeilen(v) for k, v in (daten.get('befehle') or {}).items()},
+        _zeilen(daten.get('werte')), _zeilen(alt.get('lokalisierung_verlauf')),
+        missionen_mit_auftrag(alt.get('missionsverlauf')), _zeilen(um.get('fenster_verlauf')),
+        _zeilen(um.get('knoten_verlauf')), tormodus_verlauf(text, start_wand),
+        umsehen_log(text, start_wand), alt.get('ereignisplan') or [],
+        _zeilen((st.get('waechter') or {}).get('verlauf')),
+        _zeilen((st.get('ablauf') or {}).get('verlauf')),
+        ab if ab is not None else -math.inf, bis if bis is not None else math.inf,
+        rs.heckecke_m(), alt.get('erster_kontakt'), um.get('fehlwaechter'))
+    neu = json.loads(json.dumps(neu))
+    for name in UMSEHEN_VERLAEUFE:
+        neu[name] = um.get(name)
+    return neu
 
 
 def abzug_nachrechnen(ordner, alt: dict, referenz_pfad=None):
@@ -169,6 +223,10 @@ def nachbewerten(ordner, manifest_pfad=None) -> dict:
         t0, t1 = block.get('t_gesendet_s'), block.get('t_beobachtet_bis_s')
         if t0 is not None and t1 is not None:
             block['drehung_rad'] = drehung_antrieb(verlauf, t0, t1)
+    # Seit der Gegenprüfung bau/umsehen: Block umsehen mit dem heutigen Stand der Messgrößen
+    um_neu = umsehen_nachrechnen(alt, daten, text)
+    if um_neu is not None:
+        neu['umsehen'] = um_neu
     # Seit der Gegenprüfung von bewegung_scharf: Abzug mit dem heutigen Vergleich
     abzug, abzug_vermerk = abzug_nachrechnen(ordner, alt)
     if abzug is not None:
@@ -215,6 +273,9 @@ def kurz(neu: dict) -> dict:
             wert.pop('verlauf', None)
         if name == 'standort' and isinstance(wert, dict):
             wert = {'auswertung': wert.get('auswertung')}
+        if name == 'umsehen' and isinstance(wert, dict):
+            for verlauf in UMSEHEN_VERLAEUFE:
+                wert.pop(verlauf, None)
         aus[name] = wert
     return aus
 
