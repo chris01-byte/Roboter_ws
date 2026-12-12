@@ -731,6 +731,26 @@ def test_einzelne_widerlegte_probe_sperrt_ohne_freigabe_nur_vorlaeufig():
     assert halten.probe('confirmed') == (True, None, 'confirmed')
 
 
+def test_juengste_probe_auch_ausgesetzt():
+    """Gegenpruefung der Nachbesserungen, Befund A: ``latest`` ist die
+    juengste gewertete Probe; ``newest_verdict`` ist die juengste ueberhaupt,
+    auch "skipped". Doppelte Nachrichten aendern sie nicht, reset() leert sie."""
+    hold = PoseCheckHold()
+    assert (hold.newest_verdict, hold.newest_at) == (None, None)
+    hold.update(probe('confirmed', 1), now=100.0, odom_path_m=0.0)
+    assert (hold.newest_verdict, hold.newest_at) == ('confirmed', 100.0)
+    hold.update(probe('skipped', 2), now=100.5, odom_path_m=0.0)
+    assert hold.latest.verdict == 'confirmed'
+    assert (hold.newest_verdict, hold.newest_at) == ('skipped', 100.5)
+    # dieselbe Nachricht noch einmal: unveraendert
+    hold.update(probe('skipped', 2), now=101.0, odom_path_m=0.0)
+    assert hold.newest_at == 100.5
+    hold.update(probe('refuted', 3), now=101.5, odom_path_m=0.0)
+    assert (hold.latest.verdict, hold.newest_verdict) == ('refuted', 'refuted')
+    hold.reset()
+    assert (hold.newest_verdict, hold.newest_at) == (None, None)
+
+
 def test_verlust_entsteht_in_update_auch_ohne_release_dazwischen():
     # Befund 3 der Gegenpruefung: refuted, refuted, confirmed, confirmed
     # ohne release() dazwischen gab frueher wieder frei.

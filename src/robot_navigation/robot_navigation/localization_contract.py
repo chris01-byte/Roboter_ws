@@ -754,6 +754,12 @@ class PoseCheckHold:
     last_skipped_at: Optional[float] = None
     last_confirmed_at: Optional[float] = None
     last_confirmed_path_m: Optional[float] = None
+    # Urteil der wirklich juengsten Probe, auch "skipped" (``latest`` ist die
+    # juengste gewertete). Fuer die Annahme eines neuen Auftrags: Nach dem
+    # Schieben setzen die Proben oft erst aus (Gegenpruefung der
+    # Nachbesserungen, Befund A).
+    newest_verdict: Optional[str] = None
+    newest_at: Optional[float] = None
     refuted_run: int = 0
     confirmed_run: int = 0
     _last_key: Optional[tuple] = field(default=None, repr=False)
@@ -773,6 +779,8 @@ class PoseCheckHold:
         self.last_skipped_at = None
         self.last_confirmed_at = None
         self.last_confirmed_path_m = None
+        self.newest_verdict = None
+        self.newest_at = None
         self.refuted_run = 0
         self.confirmed_run = 0
         self._last_key = None
@@ -791,6 +799,8 @@ class PoseCheckHold:
         if key == self._last_key:
             return  # dieselbe Nachricht noch einmal: nicht doppelt zaehlen
         self._last_key = key
+        self.newest_verdict = sample.verdict
+        self.newest_at = now
         if sample.verdict != "confirmed":
             self.confirmed_run = 0
         if sample.verdict == "skipped":

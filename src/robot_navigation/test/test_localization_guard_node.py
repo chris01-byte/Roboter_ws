@@ -1226,6 +1226,29 @@ def _bereit_gehalten(lauf):
     return status
 
 
+def test_nach_dem_schieben_meldet_der_status_die_ausgesetzte_probe():
+    """Gegenpruefung der Nachbesserungen, Befund A: Bestaetigt, dann von Hand
+    gedreht (Bewegung ohne Befehl), danach nur ausgesetzte Proben. Die
+    Freigabe haelt (Halteregel), pose_check.verdict bleibt das alte
+    confirmed; newest_verdict meldet skipped, damit der Missionsdienst
+    keinen neuen Auftrag auf die alte Bestaetigung annimmt."""
+    with waechter(SUCHEN) as lauf:
+        _bereit_gehalten(lauf)
+        lauf.tor()
+        status = lauf.schritt(probe='confirmed')
+        assert status['pose_check']['newest_verdict'] == 'confirmed'
+        assert status['pose_check']['newest_age_seconds'] is not None
+        _drehen_von_hand(lauf, 3)
+        lauf.odometrie(w=0.0)
+        for _ in range(3):
+            status = lauf.schritt(probe='skipped')
+        assert status['ready'] is True
+        assert status['pose_check']['verdict'] == 'confirmed'
+        assert status['pose_check']['newest_verdict'] == 'skipped'
+        status = lauf.schritt(probe='confirmed')
+        assert status['pose_check']['newest_verdict'] == 'confirmed'
+
+
 def _verlieren(lauf, **extra):
     """Zwei widerlegte Proben: Verlust im Callback."""
     extra.setdefault('search_possible_here', True)

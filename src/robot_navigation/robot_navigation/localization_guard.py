@@ -885,6 +885,10 @@ class LocalizationGuard(Node):
                 'verdict': None if latest is None else latest.verdict,
                 'sequence': None if latest is None else latest.sequence,
                 'age_seconds': age(hold.latest_at),
+                # Juengste Probe ueberhaupt, auch "skipped": Ein neuer
+                # Auftrag nur, wenn sie bestaetigt (mission_manager).
+                'newest_verdict': hold.newest_verdict,
+                'newest_age_seconds': age(hold.newest_at),
                 'endpoint_within_0_15_m_ratio': (
                     None if latest is None else latest.endpoint_ratio),
                 'supported_ratio': (
