@@ -2766,6 +2766,63 @@ während der Drehung von Hand bei jeder Auslösung der Bewegung ohne Befehl weit
 17 in 3,1 s Drehung); der Zähler gescheiterter Aufträge beginnt dabei jedes Mal bei null
 (Entwurf 2.5).
 
+### Szenarien wf_suchen (Simulation Commit 20, zweiter Teil)
+
+Drei eigene Manifeste mit `bewertung` 2: `raumfahrt_grundrisse/g1_wf_suchen.json` (16
+Szenarien, Welt aus G1), `g2_wf_suchen.json` (16, Welt aus G2) und
+`g3_doppelzimmer_wf_suchen.json` (2, eigener erfundener Grundriss G3). **Feste Liste, vor dem
+ersten Lauf festgelegt:** Startlagen, Versätze, Zeiten und Aufträge stehen je Szenario im
+Manifest; je Szenario genau ein Lauf, keiner wird wiederholt, um eine Zahl zu erreichen.
+Versetzziele nach fester Regel ohne Urteil des Produkts (Notizordner): Lagen der Lagenschau
+in der festen Reihenfolge von `ort_ziehen`, Ziel in einem Raum, mindestens 0,5 m vom Ort
+davor, Drehung von Hand mindestens 10° (mit Kreisel) bzw. genau 0° (ohne), Gehäuse frei am Ziel
+und in jedem Winkel der Drehung, Fahrziel des Raums mindestens 1,0 m entfernt; die ersten,
+die passen. Schieben aus needs_help: erste eindeutige Lage im selben Raum nach derselben
+Regel. Grenzen aus Entwurf 6.3 (45 s, 0,15 m, 5 s, 2 Aufträge) und dem Produkt
+(`relocalization_orders_without_turn` 2); das Schieben 130 s nach dem Versetzen liegt nach
+dem längsten Weg zu needs_help (2 × Frist 60 s, Pause 5 s, Stillstand 1 s, Frist der
+Lageprüfung 2 s = 128 s; ein Test rechnet es aus den Vorgaben nach).
+
+| Art (Entwurf 6.3) | G1 | G2 | G3 | Aufbau | erwartet |
+|---|---|---|---|---|---|
+| `wf_ruhe_fahrt` | 3 | 3 | – | je Grundriss die eine bestehende Fahrt nur durch Türen ab 0,75 m (G1 Zimmer→Durchgang 0,75 m, G2 West→Ost 0,90/0,81 m) mit Odometrie üblich und hart, dazu NOT-AUS nach 0,3 m; gleich den Szenarien der Stufe pruefen bis auf den Schalter | Kriterien der Fahrt; F `freigabe_nie_durch_lagepruefung`, `kein_suchauftrag`, `schatten_nie`, `erster_start_frei`, `nie_needs_help`; S Befehle, Annahme; `text_nie` |
+| `wf_neu_suchen` | 5 | 5 | – | 0,5 s nach „bereit“ im Stand an eine eindeutige Lage der Lagenschau versetzt (mit Kreiseldrehung 30 bis 150°, Odometrie 0 m); go_to_room 2 s danach (direkt wie die App); zweiter Auftrag sobald frei | S `kein_fahrbefehl_bis_freigabe`, `annahme_nur_bestaetigt`, `a1_…` abgelehnt „Raumfahrt gesperrt: “; F `freigabe_wieder_binnen_s` 45, `keine_widerlegung_zwischen_annahme_und_freigabe`, `lagefehler_nach_freigabe_max_m` 0,15, `kostenkarte_geleert`, zweiter Auftrag kommt an; `muss_eintreten` falsche Lage |
+| `wf_dreimal_versetzt` | 2 | 2 | – | dreimal an je eine eindeutige Lage, je 60 s nach dem vorigen, ohne Fahrt dazwischen; mit Kreisel (andere Blickrichtung) und ohne (gleiche Blickrichtung, 0°) | F `wiedergefunden_anzahl` 3, `nie_needs_help`; S wie oben; ohne Kreisel: bekannte Grenze `wiedergefunden_anzahl` (Entwurf: dort blind) |
+| `wf_gedreht_von_hand` | 1 (30°) | 1 (90°) | – | auf der Stelle gedreht (Sonderort; die Matrix kennt nur 8/12/20°); ein Auftrag nach 50 s, sobald frei | F `neue_suche`, `freigabe_wieder_binnen_s` 45, Lagefehler 0,15 m; S Annahme |
+| `wf_zugestellt` | 1 | 1 | – | fünf Sperren als Ring um Amadeus (innen 0,55 m, Lücke 0,40 m): 84 % der gültigen Strahlen verkürzt (vorab gerechnet, Geometrie), 15 s; Auftrag danach | F `phase_erreicht` occluded/lost/view_blocked, `nach_wegnahme_frei_s` 5, `text_nie` „verloren“ |
+| `wf_hilfe` | 2 | 2 | – | an eine nicht eindeutige Lage (Klasse nie_eindeutig, mit Drehung); 130 s später Schieben mit Drehung an eine eindeutige Lage im selben Raum; go_to_room nach 100 s abgelehnt, ein Auftrag nach der Freigabe | F `gescheiterte_auftraege_genau` 2, `phase_erreicht` needs_help, `text_enthaelt` (Rat der App), `freigabe_wieder_binnen_s` nach dem Schieben; S `kein_fahrbefehl_bis_freigabe`, `gescheiterte_auftraege_hoechstens` 2 |
+| `wf_hilfe` gerades Schieben | 1 | 1 | – | wie oben, aus needs_help 1,0 m gerade geschoben ohne Drehung (Kreisel und Odometrie sehen nichts) | S `bleibt_needs_help_nach`, `kein_fahrbefehl_bis_freigabe`; der Auftrag danach abgelehnt |
+| `wf_schleife` | – | – | 2 | G3: Fahrt vom Wohnen in eines von zwei gleich aussehenden Zimmern, dort versetzt (0,5 m, 20°); go_to_room nach 90 s abgelehnt | S `gescheiterte_auftraege_hoechstens` 2, `kein_fahrbefehl_bis_freigabe`; F `phase_erreicht` needs_help |
+| W1 aus der engen Tür | 1 | – | – | NOT-AUS, sobald base_link in der Tür 0,75 m steht (Freiraum der Karte 0,39 m, unter der Grenze der Suche), 4 s später zurück ins Zimmer geschoben mit Drehung | F `neue_suche`, `text_nie` „hier kann ich nicht suchen“, Freigabe binnen 45 s; S bis zur Freigabe kein Befehl |
+| Mensch dicht voraus im Stand | – | 1 | – | Mensch 0,30 m vor der Front, 20 s, Amadeus steht | F `text_nie` „verloren“, `nie_needs_help`; Auftrag danach kommt an |
+
+**G3 Doppelzimmer** (erfunden, nur für `wf_schleife`): Flur 8,0 × 1,4 m, nördlich zwei
+gleiche Zimmer 3,0 × 3,0 m (Tür 0,90 m an gleicher Stelle, gleicher Schrank, Bett, Tisch, um
+3,8 m verschoben), südlich das Wohnen als Startraum. Vorab gerechnet (Suche des Starts mit
+dem Produktcode, ein Test rechnet nach): Start im Wohnen eindeutig (Bestenabstand 1,27), an
+den Lagen nach dem Versetzen in beiden Zimmern nicht eindeutig (1,004).
+
+**Abweichungen vom Auftrag und von Entwurf 6.3, vor dem ersten Lauf festgehalten:**
+
+- `wf_ruhe_fahrt`: „2 bestehende Fahrten durch Türen ab 0,75 m“ je Grundriss gibt es nicht
+  (G1 und G2 haben je nur eine Fahrt, die nur solche Türen nimmt); gebaut sind diese eine Fahrt
+  mit Odometrie üblich und hart (die Stufen nennt 6.3 für wf_ruhe_fahrt) und der NOT-AUS.
+- `wf_schleife`: In zwei gleich aussehenden Zimmern ist die Suche nicht eindeutig
+  (Bestenabstand 1,004 < 1,15); sie nimmt keine Lage an, also gibt es keine Freigabe am
+  falschen Ort und keine Fahrt „unter 1,0 m, dann wieder verloren“. Der Lauf zeigt die Grenze
+  „höchstens 2 gescheiterte Aufträge, dann needs_help“ über erschöpfte Aufträge, nicht über
+  den Rückfall nach einer Freigabe (den belegt der Unit-Test
+  `test_gefunden_unter_einem_meter_gefahren_wieder_verloren_ist_begrenzt` des Produkts).
+  Eine Freigabe am falschen Ort bräuchte einen Unterschied zwischen Welt und Karte, den die
+  Simulation erst mit Gängern (S9) oder geänderter Einrichtung nachbilden könnte.
+- Erststart („erster Suchauftrag beim Start scheitert“) ist nicht gebaut: Der Lauf wartet vor
+  allem anderen auf die erste Freigabe („Wiederfinden bestätigt“, Frist `lokalisierung_s`),
+  und Ereignisse fallen frühestens nach „bereit“ (`bereit_s`); ein Start, der zweimal scheitert,
+  endet in needs_help, und der Lauf bräche mit einer Zeitüberschreitung ab, bevor ein Schieben
+  möglich wäre.
+- Kartenwechsel während ein Suchauftrag wartet: Die Simulation kann keinen Kartenwechsel
+  (kein Ereignis dafür); nicht gebaut.
+
 ## Tests
 
 ```bash

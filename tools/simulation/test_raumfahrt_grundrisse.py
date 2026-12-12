@@ -951,3 +951,182 @@ def test_wf_pruefen_nach_gierfehler_ohne_kreisel(nach):
         for k in zwanzig:
             assert s[k]['auftraege'][1]['erwartet'] == {
                 'abgelehnt_beginnt': 'Raumfahrt gesperrt: Standort'}
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe suchen (Simulation Commit 20): g1/g2_wf_suchen.json, G3
+# ---------------------------------------------------------------------------
+SUCH = {'g1': ORDNER / 'g1_wf_suchen.json', 'g2': ORDNER / 'g2_wf_suchen.json',
+        'g3': ORDNER / 'g3_doppelzimmer_wf_suchen.json'}
+# Feste Laufzahlen des Auftrags (Entwurf 6.3, sparsam): je Grundriss 2 Fahrten und 1 NOT-AUS
+# (ruhe), 5 neu suchen, dreimal mit und ohne Kreisel, 1 gedreht, 1 zugestellt, 2 Hilfe und 1
+# gerades Schieben; dazu W1 (G1), Mensch dicht voraus (G2), 2 Schleifen im Doppelzimmer (G3)
+SUCH_ARTEN = {
+    'g1': {'ruhe': 3, 'neu_suchen': 5, 'dreimal': 2, 'gedreht': 1, 'zugestellt': 1, 'hilfe': 2,
+           'hilfe_gerade': 1, 'aus_enger_tuer': 1},
+    'g2': {'ruhe': 3, 'neu_suchen': 5, 'dreimal': 2, 'gedreht': 1, 'zugestellt': 1, 'hilfe': 2,
+           'hilfe_gerade': 1, 'mensch_dicht': 1},
+    'g3': {'schleife': 2}}
+
+
+def _such_art(kennung):
+    for art in ('neu_suchen', 'dreimal', 'gedreht', 'zugestellt', 'hilfe_gerade', 'hilfe',
+                'aus_enger_tuer', 'mensch_dicht', 'schleife'):
+        if f'_{art}' in kennung:
+            return art
+    return 'ruhe'
+
+
+@pytest.fixture(scope='module')
+def such():
+    return {g: rs.lade_manifest(p) for g, p in SUCH.items()}
+
+
+def test_wf_suchen_manifeste_feste_liste(such, manifeste):
+    """Eigene Manifeste (bewertung 2), feste Liste je Art (Zahl wie oben), jedes Szenario mit
+    wiederfinden=suchen und Nachweis; G1/G2 mit der Welt der erfundenen Grundrisse; die
+    Fahrten der Ruhe gleich denen der Stufe pruefen bis auf Schalter und die Schlüssel der
+    Stufe suchen."""
+    from collections import Counter
+    pruef = {g: json.loads((ORDNER / f'{g}_wf_pruefen.json').read_text(encoding='utf-8'))
+             for g in ('g1', 'g2')}
+    for g, pfad in SUCH.items():
+        roh = json.loads(pfad.read_text(encoding='utf-8'))
+        assert roh['bewertung'] == 2 and 'vor dem ersten Lauf dieser Liste' in roh['festgelegt']
+        m = such[g]
+        assert Counter(_such_art(s['id']) for s in m['szenarien']) == SUCH_ARTEN[g], g
+        for s in m['szenarien']:
+            assert s['id'].startswith(f'wf_suchen_{g}_') and s['schalter'] == {
+                'wiederfinden': 'suchen'}
+            assert rs.schalter_vorab(rs.schalter_fuer(s)) == []
+            if _such_art(s['id']) == 'ruhe':
+                quelle = next(x for x in pruef[g]['szenarien']
+                              if x['id'] == s['id'].replace('wf_suchen_', 'wf_pruefen_'))
+                gleich = ('start', 'raum', 'stoerung', 'stoerungen', 'auftraege', 'ereignisse',
+                          'muss_eintreten', 'grundlinie_wie')
+                assert {k: s.get(k) for k in gleich} == {k: quelle.get(k) for k in gleich}
+                neu = dict(quelle['erwartet'], kein_suchauftrag=True, nie_needs_help=True)
+                assert s['erwartet'] == neu, s['id']
+        if g in ('g1', 'g2'):
+            assert roh['welt_aus'] == (G1 if g == 'g1' else G2).name
+            assert m['welt'] == manifeste[G1 if g == 'g1' else G2]['welt']
+    # wf_ruhe_fahrt: nur Türen ab 0,75 m (je Grundriss die eine Fahrt, Odometrie üblich, hart)
+    for g in ('g1', 'g2'):
+        for s in such[g]['szenarien']:
+            if _such_art(s['id']) == 'ruhe' and 'durch_tuer' in s['erwartet']:
+                assert rs.tuer_breite(s['erwartet']['durch_tuer']) >= 0.75 - 1e-9
+
+
+def test_wf_suchen_texte_und_grenzen_aus_produkt_und_entwurf(such):
+    """Ablehnung mit dem Anfang des mission_manager, Rat der App wörtlich aus
+    execution_policy, „hier kann ich nicht suchen“ aus relocalization_policy; Grenzen aus
+    Entwurf 6.3 (45 s, 0,15 m, 5 s, 2 Aufträge) und dem Produkt (Aufträge ohne Drehen 2);
+    das Schieben nach needs_help kommt nach dem längsten Weg dorthin (2 Aufträge mit Frist,
+    Pause, Stillstand, Frist der Lageprüfung)."""
+    sys.path.insert(0, str(rs.REPO / 'src' / 'mission_manager'))
+    sys.path.insert(0, str(rs.REPO / 'src' / 'robot_navigation'))
+    from mission_manager import execution_policy as ep
+    from robot_navigation import relocalization_policy as rp_ablauf
+    from robot_navigation.localization_contract import POSE_CHECK_TIMEOUT_S
+    import raumfahrt_messgroessen as mg
+    waechter = mg.SCHALTER_NACHWEIS[('wiederfinden', 'suchen')]['parameter']['localization_guard']
+    hoechstens = waechter['relocalization_orders_without_turn']
+    bis_hilfe = (hoechstens * waechter['relocalization_order_timeout_s']
+                 + waechter['relocalization_pause_s'] + waechter['standstill_time_s']
+                 + POSE_CHECK_TIMEOUT_S)
+    for g, m in such.items():
+        for s in m['szenarien']:
+            e = s['erwartet']
+            for a in [{'erwartet': e}] + list(s.get('auftraege') or ()):
+                if 'abgelehnt_beginnt' in (a.get('erwartet') or {}):
+                    assert a['erwartet']['abgelehnt_beginnt'] == ep.ORDER_REJECT_PREFIX
+            for name, wert in (('lagefehler_nach_freigabe_max_m', 0.15),
+                               ('nach_wegnahme_frei_s', 5.0)):
+                if name in e:
+                    assert e[name] == wert, (s['id'], name)
+            if 'freigabe_wieder_binnen_s' in e:
+                w = e['freigabe_wieder_binnen_s']
+                assert (w['s'] if isinstance(w, dict) else w) == 45.0
+            for name in ('gescheiterte_auftraege_genau', 'gescheiterte_auftraege_hoechstens'):
+                if name in e:
+                    assert e[name] == hoechstens == rp_ablauf.ORDERS_WITHOUT_TURN
+            for t in e.get('text_enthaelt') or ():
+                assert t in ep.LOCALIZATION_TEXT_NEEDS_HELP
+            for t in e.get('text_nie') or ():
+                assert t in ('verloren',) or t in rp_ablauf.HELP_TEXTS['cannot_search_here']
+            for x in s.get('ereignisse') or ():
+                if x['id'] == 's1':
+                    assert x['nach'] == {'ereignis': 'v1', 'nach_s': 130.0, 'steht': True}
+                    assert 130.0 >= bis_hilfe
+    assert bis_hilfe == pytest.approx(128.0)
+
+
+def test_wf_suchen_versetzziele_frei_in_jedem_winkel(such):
+    """Jede Folge von Versetzungen ist möglich: Ziel frei und Gehäuse frei in jedem Winkel der
+    Drehung beim Tragen, je vom Ort davor (Startplatz, Fahrziel nach einer Fahrt, Lage des
+    vorigen Versetzens); mit Kreisel mindestens 10° Drehung, ohne Kreisel 0°; Orte aus der
+    Lagenschau gezogen wie im Lauf."""
+    for g, m in such.items():
+        for s in m['szenarien']:
+            welt = rs.welt_bauen(m, s['start'], s)
+            ev = rst.ereignisse_pruefen(
+                s.get('ereignisse'), len(rst.auftraege_fuer(s)),
+                len(m['welt']['grundriss'].get('durchgaenge') or ()),
+                mit_odometrie=rst.stoerungen_fuer(m, s).get('odometrie') is not None,
+                knoten_erlaubt=rs.knoten_beenden_erlaubt())
+            orte, fehler = rs.versetzziele_ziehen(m, SUCH[g], ev, neu_rechnen=False)
+            assert fehler is None, (s['id'], fehler)
+            lage = list(s['start'])
+            for e in ev:
+                if e['art'] != 'versetzen':
+                    continue
+                if 'in_tuer' in str(e['nach']) or e['nach'].get('ereignis') == 'n1':
+                    lage = None                   # W1: Ausgangspunkt in der Tür (Fahrt)
+                elif 'ende_s' in e['nach']:
+                    lage = list(m['welt']['fahrziele'][s['raum']])
+                raum = None if lage is None else welt.raum_von(lage[:2])
+                ziel = rst.versatz_ziel(np.array(lage or [0, 0, 0], dtype=float),
+                                        None if raum is None else welt.raeume[raum], e['versatz'])
+                assert welt.versetzen_grund(ziel) is None, (s['id'], e['id'])
+                if lage is not None:
+                    dg = rst.gier_differenz(float(ziel[2]), lage[2])
+                    gerade = 'gerade' in s['id'] and e['id'] == 's1'
+                    if 'ohne' in s['id'] or gerade:
+                        assert abs(dg) < 1e-6, (s['id'], e['id'])
+                    else:
+                        assert abs(math.degrees(dg)) >= 10.0 - 1e-6, (s['id'], e['id'])
+                        assert welt.tragen_grund(ziel, dg) is None, (s['id'], e['id'])
+                else:
+                    for gier in np.linspace(-0.6, 0.6, 7):     # jede Blickrichtung in der Tür
+                        assert welt.tragen_grund(ziel, float(ziel[2]) - gier) is None
+                lage = [float(v) for v in ziel]
+
+
+def test_g3_doppelzimmer_gleich_und_start_eindeutig(such):
+    """G3: die beiden Zimmer und ihre Möbel sind um 3,8 m verschoben gleich; Start im Wohnen
+    eindeutig, an den Lagen nach dem Versetzen in beiden Zimmern nicht (Suche des Starts mit
+    dem Produktcode); Fahrziele mit genug Freiraum."""
+    m = such['g3']
+    gr = m['welt']['grundriss']
+    k1, k2 = gr['raeume']['Kind1'], gr['raeume']['Kind2']
+    dx = k2[0] - k1[0]
+    assert dx == pytest.approx(3.8) and k2 == pytest.approx([k1[0] + dx, k1[1] + dx, k1[2], k1[3]])
+
+    def in_raum(r, raum):
+        return raum[0] - 1e-9 <= r[0] and r[1] <= raum[1] + 1e-9 \
+            and raum[2] - 1e-9 <= r[2] and r[3] <= raum[3] + 1e-9
+    m1 = sorted(r for r in gr['moebel'] if in_raum(r, k1))
+    m2 = sorted(r for r in gr['moebel'] if in_raum(r, k2))
+    assert len(m1) == 3 and np.allclose(m2, [[r[0] + dx, r[1] + dx, r[2], r[3]] for r in m1])
+    t1, t2 = sorted(gr['durchgaenge'])[1:]
+    assert np.allclose(t2, [t1[0] + dx, t1[1] + dx, t1[2], t1[3]])
+    s = m['szenarien'][0]
+    welt = rs.welt_bauen(m, s['start'], s)
+    gitter, ursprung = rs.karte_rendern(welt, m['welt']['aufloesung_m'],
+                                        m['welt']['karten_ursprung'])
+    vor = rs.vorpruefen(m, s, gitter, ursprung)
+    assert vor['start']['genug'] and vor['abgleich']['angenommen']
+    assert all(f['genug'] for f in vor['fahrziele'].values())
+    for lage in ([1.6, 2.95, 1.5708 + math.radians(20)], [5.4, 2.95, 1.5708 + math.radians(20)]):
+        v = rs.vorpruefen(m, dict(s, start=lage), gitter, ursprung)
+        assert not v['abgleich']['angenommen'] and v['abgleich']['abstand_zweitbester'] < 1.05

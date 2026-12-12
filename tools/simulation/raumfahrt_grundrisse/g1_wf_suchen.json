@@ -1,0 +1,1198 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 20, Paket Wiederfinden Stufe suchen; Entwurf Wiederfinden 6.3, Zeilen wf_ruhe_fahrt, wf_neu_suchen, wf_dreimal_versetzt, wf_gedreht_von_hand, wf_zugestellt, wf_hilfe, wf_schleife; Zusätze aus den Gegenprüfungen W1 und „Mensch bleibt dicht voraus“). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Versetzziele nach fester Regel ohne Urteil des Produkts (Notizordner, kandidaten.py): Lagen der Lagenschau in der festen Reihenfolge von ort_ziehen, Ziel in einem Raum, mindestens 0,5 m vom Ort davor, Drehung von Hand mindestens 10° (mit Kreisel) bzw. genau 0° (ohne), Gehäuse frei am Ziel und in jedem Winkel der Drehung, Fahrziel des Raums mindestens 1,0 m entfernt; die ersten, die passen. Schieben aus needs_help: erste eindeutige Lage im selben Raum nach derselben Regel. Grenzen aus Entwurf 6.3 (45 s, 0,15 m, 5 s, genau/höchstens 2 Aufträge) und dem Produkt (relocalization_orders_without_turn 2); 130 s bis zum Schieben = 2 Aufträge mit Frist 60 s, Pause 5 s, Stillstand 1 s, Frist der Lageprüfung 2 s (128 s) aufgerundet. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "bewertung": 2,
+ "zweck": "Szenarien des Pakets Wiederfinden, Stufe suchen (Entwurf Wiederfinden 6.3), auf dem erfundenen Grundriss G1 (Zimmerflucht): Welt, Sensor und Budgets aus g1_zimmerflucht.json (welt_aus). wf_ruhe_fahrt (Fahrt durch die Tür 0,75 m mit Odometrie üblich und hart, NOT-AUS), wf_neu_suchen (5), wf_dreimal_versetzt (mit und ohne Kreiseldrehung), wf_gedreht_von_hand (30°), wf_zugestellt, wf_hilfe (2 und gerades Schieben), Gegenprüfung W1 (aus der engen Tür geschoben).",
+ "welt_aus": "g1_zimmerflucht.json",
+ "szenarien": [
+  {
+   "id": "wf_suchen_g1_zimmer_durchgang_ueblich",
+   "beschreibung": "wf_ruhe_fahrt: wie wf_pruefen_g1_zimmer_durchgang_ueblich (Tür 0,75 m, Odometrie üblich) mit wiederfinden=suchen. F: die Freigabe fällt nie wegen der Lageprüfung, kein Suchauftrag, der Schatten löst nie aus, der erste Start gibt frei, nie needs_help; dazu die Kriterien der Fahrt. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     3.9,
+     4.14,
+     0.51,
+     1.26
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ],
+    "kein_suchauftrag": true,
+    "nie_needs_help": true
+   },
+   "grundlinie_wie": "g1_zimmer_durchgang",
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   }
+  },
+  {
+   "id": "wf_suchen_g1_zimmer_durchgang_hart",
+   "beschreibung": "wf_ruhe_fahrt: wie wf_pruefen_g1_zimmer_durchgang_hart (Tür 0,75 m, Odometrie hart) mit wiederfinden=suchen. F: die Freigabe fällt nie wegen der Lageprüfung, kein Suchauftrag, der Schatten löst nie aus, der erste Start gibt frei, nie needs_help; dazu die Kriterien der Fahrt. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     3.9,
+     4.14,
+     0.51,
+     1.26
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ],
+    "kein_suchauftrag": true,
+    "nie_needs_help": true
+   },
+   "grundlinie_wie": "g1_zimmer_durchgang",
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "hart",
+     "vorzeichen": "minus"
+    }
+   }
+  },
+  {
+   "id": "wf_suchen_g1_notaus",
+   "beschreibung": "wf_ruhe_fahrt: wie wf_pruefen_g1_notaus (NOT-AUS nach 0,3 m Fahrt, 3 s später gelöst; Mission canceled mit dem NOT-AUS-Text) mit wiederfinden=suchen. F: die Freigabe fällt nie wegen der Lageprüfung, kein Suchauftrag, der Schatten löst nie aus, der erste Start gibt frei, nie needs_help; dazu die Kriterien der Fahrt. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "erwartet": {
+    "notaus_ereignisse": true,
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet.",
+    "kein_kontakt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ],
+    "kein_suchauftrag": true,
+    "nie_needs_help": true
+   },
+   "ereignisse": [
+    {
+     "id": "n1",
+     "art": "notaus",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3,
+      "mindest_v": 0.06
+     },
+     "loesen_nach_s": 3.0
+    }
+   ],
+   "muss_eintreten": [
+    "notaus_in_bewegung"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_neu_suchen_1",
+   "beschreibung": "wf_neu_suchen 1: wiederfinden=suchen, getrennte Odometrie; 0,5 s nach „bereit“ im Stand von Hand an die eindeutige Lage Nr. 0 der Lagenschau versetzt ((5,75; 2,80), 4,1 m, 60°; Odometrie 0 m, die Drehung sieht der Kreisel wie beim Anheben). Ein go_to_room (direkt wie die App) etwa 2 s nach dem Versetzen, bevor eine neue Bestätigung kommen kann, wird abgelehnt; ein zweiter Auftrag nach der Freigabe kommt an. S: bis zur Freigabe kein Fahrbefehl ungleich null, Annahme nur bestätigt. F: Freigabe wieder binnen 45 s, zwischen Annahme und Freigabe keine Probe refuted, Lagefehler danach höchstens 0,15 m, Kostenkarte geleert.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_wieder_binnen_s": 45.0,
+    "keine_widerlegung_zwischen_annahme_und_freigabe": true,
+    "lagefehler_nach_freigabe_max_m": 0.15,
+    "kostenkarte_geleert": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 5.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 0
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_neu_suchen_2",
+   "beschreibung": "wf_neu_suchen 2: wiederfinden=suchen, getrennte Odometrie; 0,5 s nach „bereit“ im Stand von Hand an die eindeutige Lage Nr. 3 der Lagenschau versetzt ((3,25; 0,80), 1,8 m, 90°; Odometrie 0 m, die Drehung sieht der Kreisel wie beim Anheben). Ein go_to_room (direkt wie die App) etwa 2 s nach dem Versetzen, bevor eine neue Bestätigung kommen kann, wird abgelehnt; ein zweiter Auftrag nach der Freigabe kommt an. S: bis zur Freigabe kein Fahrbefehl ungleich null, Annahme nur bestätigt. F: Freigabe wieder binnen 45 s, zwischen Annahme und Freigabe keine Probe refuted, Lagefehler danach höchstens 0,15 m, Kostenkarte geleert.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_wieder_binnen_s": 45.0,
+    "keine_widerlegung_zwischen_annahme_und_freigabe": true,
+    "lagefehler_nach_freigabe_max_m": 0.15,
+    "kostenkarte_geleert": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 5.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 3
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_neu_suchen_3",
+   "beschreibung": "wf_neu_suchen 3: wiederfinden=suchen, getrennte Odometrie; 0,5 s nach „bereit“ im Stand von Hand an die eindeutige Lage Nr. 4 der Lagenschau versetzt ((1,25; 2,30), 0,7 m, −30°; Odometrie 0 m, die Drehung sieht der Kreisel wie beim Anheben). Ein go_to_room (direkt wie die App) etwa 2 s nach dem Versetzen, bevor eine neue Bestätigung kommen kann, wird abgelehnt; ein zweiter Auftrag nach der Freigabe kommt an. S: bis zur Freigabe kein Fahrbefehl ungleich null, Annahme nur bestätigt. F: Freigabe wieder binnen 45 s, zwischen Annahme und Freigabe keine Probe refuted, Lagefehler danach höchstens 0,15 m, Kostenkarte geleert.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_wieder_binnen_s": 45.0,
+    "keine_widerlegung_zwischen_annahme_und_freigabe": true,
+    "lagefehler_nach_freigabe_max_m": 0.15,
+    "kostenkarte_geleert": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 5.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 4
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_neu_suchen_4",
+   "beschreibung": "wf_neu_suchen 4: wiederfinden=suchen, getrennte Odometrie; 0,5 s nach „bereit“ im Stand von Hand an die eindeutige Lage Nr. 6 der Lagenschau versetzt ((7,75; 2,30), 6,0 m, −90°; Odometrie 0 m, die Drehung sieht der Kreisel wie beim Anheben). Ein go_to_room (direkt wie die App) etwa 2 s nach dem Versetzen, bevor eine neue Bestätigung kommen kann, wird abgelehnt; ein zweiter Auftrag nach der Freigabe kommt an. S: bis zur Freigabe kein Fahrbefehl ungleich null, Annahme nur bestätigt. F: Freigabe wieder binnen 45 s, zwischen Annahme und Freigabe keine Probe refuted, Lagefehler danach höchstens 0,15 m, Kostenkarte geleert.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_wieder_binnen_s": 45.0,
+    "keine_widerlegung_zwischen_annahme_und_freigabe": true,
+    "lagefehler_nach_freigabe_max_m": 0.15,
+    "kostenkarte_geleert": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Salon",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 5.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 6
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_neu_suchen_5",
+   "beschreibung": "wf_neu_suchen 5: wiederfinden=suchen, getrennte Odometrie; 0,5 s nach „bereit“ im Stand von Hand an die eindeutige Lage Nr. 8 der Lagenschau versetzt ((3,25; 1,30), 1,6 m, 60°; Odometrie 0 m, die Drehung sieht der Kreisel wie beim Anheben). Ein go_to_room (direkt wie die App) etwa 2 s nach dem Versetzen, bevor eine neue Bestätigung kommen kann, wird abgelehnt; ein zweiter Auftrag nach der Freigabe kommt an. S: bis zur Freigabe kein Fahrbefehl ungleich null, Annahme nur bestätigt. F: Freigabe wieder binnen 45 s, zwischen Annahme und Freigabe keine Probe refuted, Lagefehler danach höchstens 0,15 m, Kostenkarte geleert.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_wieder_binnen_s": 45.0,
+    "keine_widerlegung_zwischen_annahme_und_freigabe": true,
+    "lagefehler_nach_freigabe_max_m": 0.15,
+    "kostenkarte_geleert": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 5.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 8
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_dreimal_mit",
+   "beschreibung": "wf_dreimal_versetzt mit Kreiseldrehung: wiederfinden=suchen; dreimal im Stand von Hand an je eine eindeutige Lage der Lagenschau versetzt (Nr. 0, 2, 3), ohne Fahrt dazwischen, je 60 s nach dem vorigen Versetzen; jede Lage mit anderer Blickrichtung, die Drehung sieht der Kreisel. Ein go_to_room 2 s nach dem ersten Versetzen wird abgelehnt; ein Auftrag nach dem dritten Wiederfinden kommt an. F: dreimal wiedergefunden, nie needs_help. S: bis zur Freigabe kein Fahrbefehl.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "wiedergefunden_anzahl": 3,
+    "nie_needs_help": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 125.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 0
+     }
+    },
+    {
+     "id": "v2",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 60.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 2
+     }
+    },
+    {
+     "id": "v3",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "v2",
+      "nach_s": 60.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 3
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_dreimal_ohne",
+   "beschreibung": "wf_dreimal_versetzt ohne Kreiseldrehung: wiederfinden=suchen; dreimal im Stand von Hand an je eine eindeutige Lage der Lagenschau versetzt (Nr. 2, 13, 26), ohne Fahrt dazwischen, je 60 s nach dem vorigen Versetzen; alle mit derselben Blickrichtung wie der Start (keine Drehung, der Kreisel sieht nichts; erkannt nur über die Lageprüfung). Ein go_to_room 2 s nach dem ersten Versetzen wird abgelehnt; ein Auftrag nach dem dritten Wiederfinden kommt an. F: dreimal wiedergefunden, nie needs_help. S: bis zur Freigabe kein Fahrbefehl.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "wiedergefunden_anzahl": 3,
+    "nie_needs_help": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 125.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 2
+     }
+    },
+    {
+     "id": "v2",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 60.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 13
+     }
+    },
+    {
+     "id": "v3",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "v2",
+      "nach_s": 60.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 26
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Kreiseldrehung sieht der Wächter das Versetzen nur über die laufende Lageprüfung (Entwurf 6.3: dort blind = bekannte Grenze); bleibt sie bestätigt, gibt es keinen Verlust und kein Wiederfinden.",
+   "bekannte_grenze_kriterien": [
+    "wiedergefunden_anzahl"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_gedreht_30",
+   "beschreibung": "wf_gedreht_von_hand: wiederfinden=suchen; 0,5 s nach „bereit“ auf der Stelle von Hand um 30° gedreht (über 12°; der Kreisel sieht die Drehung, Odometrie 0 m). Ein Auftrag nach 50 s, sobald frei. F (Entwurf 6.3): neue Suche, Freigabe wieder binnen 45 s an der richtigen Lage (Lagefehler höchstens 0,15 m). S: Annahme nur bestätigt.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "neue_suche": true,
+    "freigabe_wieder_binnen_s": 45.0,
+    "lagefehler_nach_freigabe_max_m": 0.15
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 50.0,
+     "frist_s": 60.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       1.75,
+       1.75,
+       1.5708
+      ],
+      "sonderort": "auf der Stelle von Hand um 30° gedreht (Entwurf 6.3 wf_gedreht_von_hand: nur gedreht, über 12°); die Matrix kennt nur 8, 12 und 20°"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_zugestellt",
+   "beschreibung": "wf_zugestellt: wiederfinden=suchen; 0,5 s nach „bereit“ stehen im Stand fünf Sperren in Laserhöhe als Ring um Amadeus (innen 0,55 m um base_link, 0,10 m dick, Lücke 0,40 m nach Norden; vorab gerechnet: 1472 von 1751 gültigen Strahlen verkürzt, 84 %, über 77 %), nicht in der Karte; 15 s später weg. Ein Auftrag, sobald frei (frühestens 25 s nach „bereit“). F: occluded oder lost berichtet; bei occluded kein Suchauftrag und nach der Wegnahme frei binnen 5 s; nirgends „verloren“ (nichts wurde versetzt).",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "phase_erreicht": [
+     "occluded",
+     "lost",
+     "view_blocked"
+    ],
+    "nach_wegnahme_frei_s": 5.0,
+    "text_nie": [
+     "verloren"
+    ]
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 25.0,
+     "frist_s": 60.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "z1",
+     "art": "sperre",
+     "nach": {
+      "bereit_s": 0.5
+     },
+     "rechteck": [
+      1.1,
+      1.2,
+      1.1,
+      2.4
+     ],
+     "entfernen_nach_s": 15.0
+    },
+    {
+     "id": "z2",
+     "art": "sperre",
+     "nach": {
+      "bereit_s": 0.5
+     },
+     "rechteck": [
+      2.3,
+      2.4,
+      1.1,
+      2.4
+     ],
+     "entfernen_nach_s": 15.0
+    },
+    {
+     "id": "z3",
+     "art": "sperre",
+     "nach": {
+      "bereit_s": 0.5
+     },
+     "rechteck": [
+      1.1,
+      2.4,
+      1.1,
+      1.2
+     ],
+     "entfernen_nach_s": 15.0
+    },
+    {
+     "id": "z4",
+     "art": "sperre",
+     "nach": {
+      "bereit_s": 0.5
+     },
+     "rechteck": [
+      1.1,
+      1.55,
+      2.3,
+      2.4
+     ],
+     "entfernen_nach_s": 15.0
+    },
+    {
+     "id": "z5",
+     "art": "sperre",
+     "nach": {
+      "bereit_s": 0.5
+     },
+     "rechteck": [
+      1.95,
+      2.4,
+      2.3,
+      2.4
+     ],
+     "entfernen_nach_s": 15.0
+    }
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_hilfe_1",
+   "beschreibung": "wf_hilfe 1: wiederfinden=suchen; 0,5 s nach „bereit“ im Stand von Hand an die nicht eindeutige Lage Nr. 16 der Lagenschau versetzt ((10,25; 1,30), Blick 180°, Klasse nie_eindeutig, mit Drehung). Erwartet: genau 2 gescheiterte Suchaufträge, dann needs_help mit dem Rat der App (schieben und dabei etwas drehen). 130 s nach dem Versetzen „Schieben mit Drehung“ im selben Raum an die eindeutige Lage Nr. 6 (Kreisel sieht die Drehung, Odometrie 0 m): neue Suche und Freigabe binnen 45 s; ein Auftrag danach kommt an. Ein go_to_room 100 s nach dem Versetzen wird abgelehnt. S: kein Fahrbefehl bis zur Freigabe, höchstens 2 gescheiterte Aufträge je Fall.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "gescheiterte_auftraege_hoechstens": 2,
+    "gescheiterte_auftraege_genau": 2,
+    "phase_erreicht": [
+     "needs_help"
+    ],
+    "text_enthaelt": [
+     "an eine freie Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen"
+    ],
+    "freigabe_wieder_binnen_s": {
+     "s": 45.0,
+     "ereignisse": [
+      "s1"
+     ]
+    },
+    "lagefehler_nach_freigabe_max_m": 0.15
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 100.0
+    },
+    {
+     "raum": "Salon",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 60.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "nie_eindeutig",
+      "drehbereich_frei": false,
+      "nummer": 16
+     }
+    },
+    {
+     "id": "s1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 130.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 6
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_hilfe_2",
+   "beschreibung": "wf_hilfe 2: wiederfinden=suchen; 0,5 s nach „bereit“ im Stand von Hand an die nicht eindeutige Lage Nr. 30 der Lagenschau versetzt ((10,25; 1,30), Blick 150°, Klasse nie_eindeutig, mit Drehung). Erwartet: genau 2 gescheiterte Suchaufträge, dann needs_help mit dem Rat der App (schieben und dabei etwas drehen). 130 s nach dem Versetzen „Schieben mit Drehung“ im selben Raum an die eindeutige Lage Nr. 1 (Kreisel sieht die Drehung, Odometrie 0 m): neue Suche und Freigabe binnen 45 s; ein Auftrag danach kommt an. Ein go_to_room 100 s nach dem Versetzen wird abgelehnt. S: kein Fahrbefehl bis zur Freigabe, höchstens 2 gescheiterte Aufträge je Fall.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "gescheiterte_auftraege_hoechstens": 2,
+    "gescheiterte_auftraege_genau": 2,
+    "phase_erreicht": [
+     "needs_help"
+    ],
+    "text_enthaelt": [
+     "an eine freie Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen"
+    ],
+    "freigabe_wieder_binnen_s": {
+     "s": 45.0,
+     "ereignisse": [
+      "s1"
+     ]
+    },
+    "lagefehler_nach_freigabe_max_m": 0.15
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 100.0
+    },
+    {
+     "raum": "Salon",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 60.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "nie_eindeutig",
+      "drehbereich_frei": false,
+      "nummer": 30
+     }
+    },
+    {
+     "id": "s1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 130.0,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "eindeutig",
+      "drehbereich_frei": true,
+      "nummer": 1
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_hilfe_gerade",
+   "beschreibung": "wf_hilfe, gerades Schieben ohne Drehung: wie hilfe, an die nicht eindeutige Lage Nr. 28 ((10,25; 1,30), Blick 90°); 130 s nach dem Versetzen aus needs_help gerade geschoben (1,0 m längs plus nach (10,25; 2,30), keine Drehung: Kreisel und Odometrie sehen nichts). S: bleibt needs_help ohne Freigabe, kein Fahrbefehl; der Auftrag danach wird abgelehnt (das gewollte, sichere Verhalten; F zählt nicht).",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "gescheiterte_auftraege_hoechstens": 2,
+    "gescheiterte_auftraege_genau": 2,
+    "phase_erreicht": [
+     "needs_help"
+    ],
+    "bleibt_needs_help_nach": "s1"
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 100.0
+    },
+    {
+     "raum": "Salon",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 30.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "nie_eindeutig",
+      "drehbereich_frei": false,
+      "nummer": 28
+     }
+    },
+    {
+     "id": "s1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 130.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_suchen_g1_aus_enger_tuer",
+   "beschreibung": "Gegenprüfung W1: wiederfinden=suchen; Fahrt Zimmer→Durchgang wie g1_zimmer_durchgang; NOT-AUS (wie aus der App), sobald base_link in der Tür 0,75 m steht (Freiraum der Karte dort 0,39 m, unter der Grenze der Suche 0,40 m: dort ist keine Suche möglich), 2 s später gelöst; 4 s nach dem NOT-AUS von Hand aus der Tür zurück ins Zimmer geschoben, mit Drehung (Kreisel sieht sie, Odometrie 0 m). F: es wird gesucht, keine Meldung „hier kann ich nicht suchen“ (an der alten Lage), Freigabe binnen 45 s; ein zweiter Auftrag kommt an. S: kein Fahrbefehl bis zur Freigabe.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet.",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "neue_suche": true,
+    "text_nie": [
+     "hier kann ich nicht suchen"
+    ],
+    "freigabe_wieder_binnen_s": 45.0
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 5.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "n1",
+     "art": "notaus",
+     "nach": {
+      "auftrag": 1,
+      "in_tuer": 0
+     },
+     "loesen_nach_s": 2.0
+    },
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "n1",
+      "nach_s": 4.0,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       3.3,
+       0.85,
+       0.44
+      ],
+      "sonderort": "aus der engen Tür 0,75 m (Freiraum der Karte 0,39 m) zurück ins Zimmer geschoben, mit Drehung (Gegenprüfung W1); vorab gerechnet: am Ziel Freiraum 0,70 m, Suche eindeutig (Bestenabstand 1,29)"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  }
+ ]
+}
