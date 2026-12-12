@@ -61,6 +61,7 @@ from mission_manager.execution_policy import (
     order_allowed,
     pick_and_place_room_allowed,
 )
+from mission_manager import freikommen_meldung as freikommen
 from mission_manager.semantic_catalog import decode_catalog_payload
 from mission_manager.semantic_room_goal import (
     decode_semantic_map_status,
@@ -90,6 +91,9 @@ LOCALIZATION_REPORT_ACTIVE_LOG = (
 LOCALIZATION_STATE_LOG = 'Standortzustand des Waechters'
 LOCALIZATION_LOSS_STOP_LOG = (
     'Raumfahrt wird wegen fehlender Standortfreigabe abgebrochen')
+# Paket Freikommen, Commit F4 (report_freikommen): Logzeile woertlich.
+FREIKOMMEN_REPORT_ACTIVE_LOG = (
+    'Stand des Freikommens wird gemeldet: Texte zum kurzen Zuruecksetzen')
 
 # Umfahren Schritt a (docs/handkartierung/KONZEPT.md 10.11): Der Baum der
 # Raumfahrt (navigate_to_pose_raumfahrt.xml) wartet im Stand und plant neu,
@@ -158,6 +162,11 @@ class MissionManager(Node):
         # annehmen. Mit false (Vorgabe) abonniert, meldet und entscheidet der
         # Dienst wie vor dem Paket; neu ist dann nur dieser Parameter.
         self.declare_parameter('report_localization_state', False)
+        # Paket Freikommen, Commit F4: ehrliche Meldungen zum kurzen
+        # Zuruecksetzen (Stand des Knotens freikommen). Mit false (Vorgabe)
+        # abonniert und meldet der Dienst wie vorher; neu ist dann nur dieser
+        # Parameter. Aendert nur Texte, nie Zustand, Phase oder Abbruch.
+        self.declare_parameter('report_freikommen', False)
 
         self.rooms = list(self.get_parameter('rooms').value)
         # Diese ursprüngliche Allowlist bleibt getrennt vom dynamischen
@@ -252,6 +261,15 @@ class MissionManager(Node):
                 'report_localization_state verlangt '
                 'require_localization_for_real_go_to_room true')
         self.report_localization_state = report_state
+        report_freikommen = self.get_parameter('report_freikommen').value
+        if not isinstance(report_freikommen, bool):
+            raise ValueError('report_freikommen muss true oder false sein')
+        if report_freikommen and not self.report_localization_state:
+            # Freikommen gibt es nur mit Wiederfinden ab Stufe pruefen
+            # (Entscheidung 4.4); dessen Endtexte gehen vor.
+            raise ValueError(
+                'report_freikommen verlangt report_localization_state true')
+        self.report_freikommen = report_freikommen
 
         # Pose-Katalog: Ablageort -> Pose. Dynamisch getypt, damit ein fehlender
         # Eintrag als None erkennbar ist (dann nutzt der BT seine Default-Pose).
@@ -389,6 +407,8 @@ class MissionManager(Node):
 
         if self.report_localization_state:
             self._setup_localization_report()
+        if self.report_freikommen:
+            self._setup_freikommen_report()
 
         self.timer = self.create_timer(0.2, self._timer_tick)
         self._publish_status()
@@ -416,6 +436,10 @@ class MissionManager(Node):
                 f'{LOCALIZATION_REPORT_ACTIVE_LOG} (Status '
                 f"'{self.localization_status_topic}', Frist "
                 f'{self.localization_status_timeout_s:.1f} s).')
+        if self.report_freikommen:
+            self.get_logger().warn(
+                f'{FREIKOMMEN_REPORT_ACTIVE_LOG} (Stand '
+                f"'{self.freikommen_status_topic}').")
 
     def _setup_localization_report(self):
         """Stufe pruefen: Status des Waechters lesen (Entwurf 2.9).
@@ -666,6 +690,8 @@ class MissionManager(Node):
             return
 
         self._goal_handle = goal_handle
+        if self.report_freikommen:
+            self._freikommen_fahrt_beginnt()
         goal_handle.get_result_async().add_done_callback(
             lambda result_future, handle=goal_handle, epoch=action_epoch:
                 self._on_room_navigation_result(result_future, handle, epoch))
@@ -706,7 +732,11 @@ class MissionManager(Node):
             # Erste Rueckmeldung: enthaelt das Leeren zu Beginn, kein Warten
             self._room_recoveries_basis = gezaehlt
         recoveries = max(0, gezaehlt - self._room_recoveries_basis)
-        if recoveries > self._room_recoveries:
+        if self.report_freikommen:
+            # Nav2 zaehlt Warten und Zuruecksetzen gemeinsam: Warten ist,
+            # was nach 0,3 s keiner Anfrage des Freikommens zuzuordnen ist.
+            self._freikommen_recoveries(now, recoveries)
+        elif recoveries > self._room_recoveries:
             self._room_recoveries = recoveries
             self._room_recovery_monotonic = now
         # Phase bleibt fahre_zum_raum: Nur sie laesst das Fahrtor durch.
@@ -717,6 +747,10 @@ class MissionManager(Node):
             self.message = room_blocked_message(self._room_recoveries)
         else:
             self.message = f'Noch {remaining:.2f} m bis zum Raumziel.'
+        if self.report_freikommen:
+            text = self._freikommen_laufend_text(now)
+            if text is not None:
+                self.message = text
         self._publish_status()
 
     def _on_room_navigation_result(self, future, goal_handle, action_epoch):
@@ -771,6 +805,12 @@ class MissionManager(Node):
         elif loss_end is not None:
             # Abbruch wegen fehlender Standortfreigabe: kein "Weg versperrt".
             self._finish('failed', 'fehler', loss_end, self.active_command)
+        elif self.report_freikommen and not estop_stopped:
+            # Paket Freikommen: Endtext aus dem Stand des Knotens, der beim
+            # Ergebnis vorliegt (NOT-AUS und Lage gehen oben vor).
+            self._finish(
+                'failed', 'fehler', self._freikommen_endtext(action_status),
+                self.active_command)
         else:
             self._finish(
                 'failed', 'fehler',
@@ -1138,6 +1178,8 @@ class MissionManager(Node):
         if self.state == 'running' and self.mode == 'sim':
             self._tick_sim_mission()
         else:
+            if self.report_freikommen:
+                self._freikommen_takt(time.monotonic())
             # Status regelmaessig auffrischen (GUI nach Verbindungswechsel).
             self._publish_status()
 
@@ -1386,6 +1428,160 @@ class MissionManager(Node):
             and self._localization_loss_seen)
         return localization_user_text(
             report, fresh=report is not None, recovered=recovered)
+
+    # ------------------------------------------------------------------
+    # Paket Freikommen, Commit F4 (nur mit report_freikommen)
+    # ------------------------------------------------------------------
+    def _setup_freikommen_report(self):
+        """Stand des Knotens freikommen lesen (Entwurf Freikommen 3.6).
+
+        Nur mit report_freikommen. Der Stand aendert nur Texte im Feld
+        message, nie Zustand, Phase oder Abbruch (ein Abbruchweg kommt erst
+        mit dem Waechter, Commit F5).
+        """
+        self.declare_parameter(
+            'freikommen_status_topic', '/freikommen/status_json')
+        self.freikommen_status_topic = str(
+            self.get_parameter('freikommen_status_topic').value).strip()
+        if not self.freikommen_status_topic:
+            raise ValueError('freikommen_status_topic darf nicht leer sein')
+        # Der Knoten sendet dauerhaft (Tiefe 1); Tiefe 10, damit kein Stand
+        # zwischen zwei Durchlaeufen verloren geht.
+        stand_qos = QoSProfile(depth=10)
+        stand_qos.reliability = QoSReliabilityPolicy.RELIABLE
+        stand_qos.durability = QoSDurabilityPolicy.TRANSIENT_LOCAL
+        self._freikommen_stand = None
+        self._freikommen_stand_monotonic = None
+        self._freikommen_stand_unlesbar = False
+        self._freikommen_zuordnung = freikommen.Zuordnung()
+        self._freikommen_recoveries_roh = 0
+        self._freikommen_warten_neu_seit = None
+        self._freikommen_ende_schluessel = None
+        self._freikommen_ende_seit = None
+        self._freikommen_nachmeldung = None
+        self.freikommen_status_sub = self.create_subscription(
+            String, self.freikommen_status_topic, self._on_freikommen_status,
+            stand_qos)
+
+    def _freikommen_fahrt_beginnt(self):
+        """Ziel angenommen: der zuletzt gesehene Stand wird Grundstand."""
+        self._freikommen_zuordnung.fahrt_beginnt(self._freikommen_stand)
+        self._freikommen_recoveries_roh = 0
+        self._freikommen_warten_neu_seit = None
+        self._freikommen_ende_schluessel = None
+        self._freikommen_ende_seit = None
+        self._freikommen_nachmeldung = None
+
+    def _on_freikommen_status(self, msg: String):
+        """Stand des Knotens; gemerkt, Texte im Takt und bei Rueckmeldung."""
+        now = time.monotonic()
+        stand = freikommen.status_lesen(msg.data)
+        if stand is None:
+            # fremdes Schema oder kaputt: heutiger Text, bis wieder ein
+            # gueltiger Stand kommt
+            self._freikommen_stand = None
+            self._freikommen_stand_monotonic = None
+            self._freikommen_stand_unlesbar = True
+            return
+        self._freikommen_stand = stand
+        self._freikommen_stand_monotonic = now
+        self._freikommen_stand_unlesbar = False
+        gehoert = self._freikommen_zuordnung.notieren(stand)
+        schluessel = freikommen.schluessel(stand)
+        if (gehoert and freikommen.beendet(stand)
+                and stand['kennwort'] == freikommen.KENNWORT_ERFOLG
+                and schluessel != self._freikommen_ende_schluessel):
+            self._freikommen_ende_schluessel = schluessel
+            self._freikommen_ende_seit = now
+        self._freikommen_nachmelden(now, stand, gehoert)
+
+    def _freikommen_nachmelden(self, now, stand, gehoert):
+        """Endstand bis 1 s nach dem Ergebnis: Text einmal ersetzen."""
+        pending = self._freikommen_nachmeldung
+        if pending is None:
+            return
+        if (not 0.0 <= now - pending['ergebnis'] <= freikommen.NACHMELDUNG_S
+                or self._action_epoch != pending['epoch']
+                or self.state != 'failed' or self._real_goal_pending):
+            self._freikommen_nachmeldung = None
+            return
+        if (not gehoert or not freikommen.beendet(stand)
+                or freikommen.schluessel(stand) == pending['schluessel']):
+            return
+        self._freikommen_nachmeldung = None
+        text = freikommen.endtext(
+            stand, 0.0, pending['warten'], pending['action_status'],
+            pending['heute'], gehoert=True)
+        if text != self.message:
+            self.message = text
+            self.history.append({
+                'event': 'freikommen_nachmeldung', 'message': text,
+                't': time.time()})
+            self._publish_status()
+
+    def _freikommen_alter(self, now) -> Optional[float]:
+        received = self._freikommen_stand_monotonic
+        return None if received is None else max(0.0, now - received)
+
+    def _freikommen_recoveries(self, now, recoveries):
+        """Warten = Recoveries minus Anfragen, ein Zuwachs erst nach 0,3 s."""
+        self._freikommen_recoveries_roh = recoveries
+        warten = freikommen.warten_gezaehlt(
+            recoveries, self._freikommen_zuordnung.anfragen)
+        if warten <= self._room_recoveries:
+            self._freikommen_warten_neu_seit = None
+            return
+        if self._freikommen_warten_neu_seit is None:
+            self._freikommen_warten_neu_seit = now
+            return
+        if now - self._freikommen_warten_neu_seit >= freikommen.WARTEN_VERZUG_S:
+            self._room_recoveries = warten
+            self._room_recovery_monotonic = now
+            self._freikommen_warten_neu_seit = None
+
+    def _freikommen_laufend_text(self, now) -> Optional[str]:
+        stand = self._freikommen_stand
+        if not self._freikommen_zuordnung.gehoert(stand):
+            return None
+        ende_seit = (None if self._freikommen_ende_seit is None
+                     else now - self._freikommen_ende_seit)
+        return freikommen.laufend(stand, self._freikommen_alter(now), ende_seit)
+
+    def _freikommen_takt(self, now):
+        """Im Takt: verzoegertes Warten und Texte ohne neue Rueckmeldung.
+
+        Nur in einer laufenden Raumfahrt in fahre_zum_raum ohne Abbruch; nach
+        NOT-AUS oder Verlust der Lage bleibt deren Text stehen.
+        """
+        if (not self._active_room_navigation() or self._cancel_requested
+                or self.phase != 'fahre_zum_raum'
+                or self._estop_stopped(self._active_action_epoch)):
+            return
+        vorher = self._room_recoveries
+        self._freikommen_recoveries(now, self._freikommen_recoveries_roh)
+        text = self._freikommen_laufend_text(now)
+        if text is not None:
+            self.message = text
+        elif self._room_recoveries > vorher:
+            self.message = room_blocked_message(self._room_recoveries)
+
+    def _freikommen_endtext(self, action_status) -> str:
+        """Endtext einer gescheiterten Raumfahrt aus dem Stand des Knotens."""
+        now = time.monotonic()
+        stand = self._freikommen_stand
+        gehoert = self._freikommen_zuordnung.gehoert(stand)
+        warten = freikommen.warten_gezaehlt(
+            self._freikommen_recoveries_roh, self._freikommen_zuordnung.anfragen)
+        heute = (room_blocked_failure(warten, action_status) if warten > 0
+                 else f'Nav2-Raumfahrt fehlgeschlagen (Action-Status {action_status}).')
+        text = freikommen.endtext(
+            stand, self._freikommen_alter(now), warten, action_status, heute,
+            gehoert=gehoert, unlesbar=self._freikommen_stand_unlesbar)
+        self._freikommen_nachmeldung = {
+            'ergebnis': now, 'epoch': self._action_epoch,
+            'schluessel': freikommen.schluessel(stand) if gehoert else None,
+            'warten': warten, 'action_status': action_status, 'heute': heute}
+        return text
 
     def _loss_end_note(self, action_epoch) -> Optional[str]:
         """Endtext, wenn der Takt diese Raumfahrt ohne Freigabe abbrach."""

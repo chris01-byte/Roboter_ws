@@ -901,8 +901,10 @@ class StandortKnotenTests(unittest.TestCase):
                     'required_for_real_go_to_room', 'ready', 'last_signal',
                     'status_age_seconds', 'stale_timeout_seconds',
                     'loss_age_seconds', 'mission_cancel_grace_seconds'})
+        # Paket Freikommen, Commit F4: ein weiterer Schalter mit Vorgabe false
         self.assertEqual(
-            referenz.NEUE_SCHALTER_AUS, {'report_localization_state': False})
+            referenz.NEUE_SCHALTER_AUS, {'report_localization_state': False,
+                                         'report_freikommen': False})
 
     def test_aus_endtexte_bei_verlust_wie_heute(self):
         for status, soll in (
@@ -943,6 +945,9 @@ class StandortKnotenTests(unittest.TestCase):
             if name not in soll['parameter']}
         self.assertEqual(neue_parameter, {
             'report_localization_state': {
+                'wert': False, 'read_only': False, 'dynamic_typing': False},
+            # Paket Freikommen, Commit F4: eigener Schalter, Vorgabe false
+            'report_freikommen': {
                 'wert': False, 'read_only': False, 'dynamic_typing': False},
             'localization_status_topic': {
                 'wert': STATUS_THEMA, 'read_only': False,

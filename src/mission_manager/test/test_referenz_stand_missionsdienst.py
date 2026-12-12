@@ -54,6 +54,9 @@ NEUE_SCHALTER_AUS = {
     # Paket Wiederfinden, Commit 12: Standortzustand melden, Annahme nur bei
     # streng bestaetigter Lage.
     'report_localization_state': False,
+    # Paket Freikommen, Commit F4: Meldungen zum kurzen Zuruecksetzen; das
+    # Thema des Stands nur mit true.
+    'report_freikommen': False,
 }
 
 
