@@ -1868,22 +1868,47 @@ LAGEPRUEFUNG_FELDER = (('score', 'score_at_pose'), ('quote', 'endpoint_within_0_
 _SP = {name: i for i, name in enumerate(LAGEPRUEFUNG_SPALTEN)}
 LAGEPRUEFUNG_MAX = 4000             # Proben je Lauf (2 Hz: mehr als 30 min)
 LAGEPRUEFUNG_GRUND_MAX = 120        # Zeichen des Grunds je Probe
-# Urteile (robot_navigation.pose_check und „skipped“ des Lokalisierers)
+# Urteile (robot_navigation.pose_check und „skipped“ des Lokalisierers); URTEILE =
+# localization_contract.POSE_CHECK_VERDICTS (ein Test hält das gleich)
 URTEIL_WIDERLEGT = 'refuted'
-URTEILE_MIT_AUSSAGE = ('confirmed', 'supported', 'occluded', 'refuted')
-# Regel des Wächters der Stufe pruefen (Entwurf Wiederfinden 2.4, Halteregel 3), hier nur
-# nachgerechnet, niemand handelt danach: pose_check_refuted_count (2) Proben refuted in
-# Folge setzen „verloren“; die Folge reißt nur durch confirmed oder supported ab, skipped
-# und occluded zählen nicht und setzen nicht zurück. 2 = required_consistent_matches des
-# Lokalisierers (zwei übereinstimmende Scans wie beim Start; ein Test liest den Wert).
-WIDERLEGT_FOLGE = 2
+URTEIL_AUSGESETZT = 'skipped'
+URTEILE = ('confirmed', 'supported', 'occluded', 'refuted')
+# Halteregel des Wächters der Stufe pruefen (Entwurf Wiederfinden 2.4, Regeln 1 bis 7), hier
+# nur nachgerechnet, niemand handelt danach. Gerechnet wird mit der Klasse PoseCheckHold aus
+# robot_navigation.localization_contract (src/, ROS-frei, Paket Wiederfinden Commit 4), also
+# mit genau der Regel, nach der der Wächter ab Commit 10 handeln soll, und mit den Werten
+# seiner künftigen Parameter (Entwurf 2.4, Tabelle W3: pose_check_timeout_s,
+# pose_check_refuted_count, pose_check_confirm_count, pose_check_bridge_distance_m). Der
+# Wächter deklariert sie erst mit Commit 10; bis dahin hält ein Test sie gleich den
+# Konstanten POSE_CHECK_* der Datei (nicht gleich required_consistent_matches des
+# Lokalisierers: das ist ein Parameter des Starts).
+HALTEREGEL = {'timeout_s': 2.0, 'refuted_count': 2, 'confirm_count': 2, 'bridge_distance_m': 0.30}
+# Ausgewertet bei jeder Probe und dazwischen in diesem Takt (der Wächter: 0,2 s,
+# publish_rate_hz 5,0); feiner, damit keine Sperre zwischen zwei Takten unbemerkt bleibt
+HALTEREGEL_TAKT_S = 0.05
+# Regel 3 allein (WIDERLEGT_FOLGE Proben refuted in Folge; die Folge reißt nur durch
+# confirmed oder supported ab, skipped und occluded zählen nicht und setzen nicht zurück):
+# Reaktion auf ein Ereignis, gezählt nur mit Proben nach dem Ereignis
+WIDERLEGT_FOLGE = HALTEREGEL['refuted_count']
 URTEILE_REISSEN_AB = ('confirmed', 'supported')
 # Neue Schlüssel in „erwartet“ (nur mit wiederfinden ab beobachten):
-# lagepruefung_nie_verloren (true): bis zum ersten Ereignis (ohne Ereignis im ganzen
-# Lauf) Proben mit Urteil und nie „verloren“ nach der Regel oben;
+# lagepruefung_nie_gesperrt (true): bis zum ersten Ereignis (ohne Ereignis bis zum Ende der
+#   Beobachtung) erwirbt die nachgerechnete Halteregel die Freigabe (zwei confirmed in Folge
+#   bei gegebener Freigabe des Wächters) und sperrt danach nie, aus keinem ihrer Gründe
+#   (verloren, veraltet, verdeckt, nicht bestätigt): „die Freigabe fiele nicht“;
 # lagepruefung_widerlegt_s (Grenze, Zahl ab 0 oder frist_aus): nach dem ersten Ereignis
-# „verloren“ binnen dieser Zeit (braucht ein Ereignis als Bezug).
-ERWARTET_LAGEPRUEFUNG = ('lagepruefung_nie_verloren', 'lagepruefung_widerlegt_s')
+#   WIDERLEGT_FOLGE Proben refuted in Folge binnen dieser Zeit, gezählt ab dem Ereignis
+#   (braucht ein Ereignis als Bezug).
+ERWARTET_LAGEPRUEFUNG = ('lagepruefung_nie_gesperrt', 'lagepruefung_widerlegt_s')
+
+
+def vertrag_modul():
+    """robot_navigation.localization_contract aus src/ (ROS-frei; Halteregel der Stufe pruefen)."""
+    pfad = REPO / 'src' / 'robot_navigation'
+    if str(pfad) not in sys.path:
+        sys.path.insert(0, str(pfad))
+    from robot_navigation import localization_contract
+    return localization_contract
 
 
 def lagepruefung_aufzeichnen(voll) -> bool:
@@ -1936,11 +1961,12 @@ def lagepruefung_probe(daten, t_s: float, start_wand: float):
 
 
 def verloren_zeiten(proben) -> list:
-    """Zeiten, zu denen der Wächter der Stufe pruefen „verloren“ gesetzt hätte (Regel oben).
+    """Zeiten, zu denen Regel 3 der Halteregel allein „verloren“ setzte (WIDERLEGT_FOLGE).
 
     ``proben``: Zeilen nach LAGEPRUEFUNG_SPALTEN in zeitlicher Folge. Eine Folge
     refuted zählt einmal (an ihrer WIDERLEGT_FOLGE-ten Probe); nach confirmed oder
-    supported beginnt die Zählung neu.
+    supported beginnt die Zählung neu. Für die Reaktion auf ein Ereignis (nur Proben
+    danach); die volle Halteregel rechnet halteregel_nachrechnen.
     """
     aus, folge = [], 0
     for p in proben:
@@ -1954,29 +1980,161 @@ def verloren_zeiten(proben) -> list:
     return aus
 
 
+def widerlegt_folge_offen(proben) -> int:
+    """Zahl der Proben refuted in der offenen Folge am Ende von ``proben`` (Regel 3)."""
+    folge = 0
+    for p in proben:
+        urteil = p[_SP['urteil']]
+        if urteil == URTEIL_WIDERLEGT:
+            folge += 1
+        elif urteil in URTEILE_REISSEN_AB:
+            folge = 0
+    return folge
+
+
 def _wahr_bei(verlauf, zeiten, t):
     """Wahre Lage (x, y, Gier) der letzten Zeile des Verlaufs bis ``t`` (None davor)."""
     i = bisect.bisect_right(zeiten, float(t)) - 1
     return None if i < 0 else verlauf[i][1:4]
 
 
-def lagepruefung_auswerten(proben, verlauf=(), t_bezug=None, bereit=(),
-                           ab_m: float = LAGE_FALSCH_M, ab_rad: float = LAGE_FALSCH_RAD) -> dict:
+def _odom_weg_fn(verlauf, odom_pausen=()):
+    """t -> Weg der Odometrie für die Brücke (Regel 5/6): der Radweg der Welt (Spalte 6 des
+    Verlaufs; Tragen zählt nicht, wie am Roboter); in einer Pause der Odometrie None
+    (nicht frisch), vor der ersten Zeile ebenso."""
+    zeilen = list(verlauf or ())
+    zeiten = [float(r[0]) for r in zeilen]
+    pausen = [(float(x), float(y)) for x, y in odom_pausen or ()]
+
+    def weg(t):
+        t = float(t)
+        if any(x <= t <= y for x, y in pausen):
+            return None
+        i = bisect.bisect_right(zeiten, t) - 1
+        if i < 0 or len(zeilen[i]) <= 6 or not _zahl_ok(zeilen[i][6]):
+            return None
+        return float(zeilen[i][6])
+    return weg
+
+
+def _probe_fuer_halteregel(p, nummer: int, lc):
+    """Zeile nach LAGEPRUEFUNG_SPALTEN -> localization_contract.PoseCheckSample.
+
+    Die Bindung an Karte, Suchauftrag und AMCL-Pose (decode_pose_check) prüft schon der
+    Lokalisierer selbst; Stempel nur für das Erkennen doppelter Nachrichten."""
+    folge, t_scan = p[_SP['folge']], p[_SP['t_scan_s']]
+    return lc.PoseCheckSample(
+        sequence=folge if isinstance(folge, int) and not isinstance(folge, bool) else nummer,
+        scan_stamp_ns=None if t_scan is None else int(round(float(t_scan) * 1e9)),
+        amcl_pose_stamp_ns=None, verdict=p[_SP['urteil']],
+        endpoint_ratio=p[_SP['quote']], supported_ratio=p[_SP['gestuetzt']],
+        informative_points=0.0, reason=p[_SP['grund']] or '')
+
+
+def halteregel_nachrechnen(proben, verlauf=(), bereit=None, t_ende=None, odom_pausen=(),
+                           regel=None, takt_s: float = HALTEREGEL_TAKT_S, lc=None) -> dict:
+    """Halteregel der Stufe pruefen über einen Lauf nachrechnen (rein; niemand handelt).
+
+    Mit der Klasse PoseCheckHold des Pakets (Regeln 1 bis 7 von Entwurf 2.4) und den
+    Werten HALTEREGEL: ``update`` je Probe, ``release`` direkt danach und im Takt
+    ``takt_s`` bis ``t_ende`` (Vorgabe: letzte Probe; spätere Proben, etwa beim Abbau,
+    zählen nicht). ``previously_ready`` ist die nachgerechnete Freigabe der Stufe pruefen
+    im vorigen Schritt: Freigabe der Regel und Freigabe des Wächters (``bereit``,
+    /localization/ready bei Änderung; None: immer frei). Weg der Odometrie für die
+    Brücke aus ``verlauf`` (_odom_weg_fn). Fällt die Folgenummer (neuer Suchauftrag des
+    Lokalisierers), beginnt die Regel neu wie beim Wächter (reset).
+
+    -> {'regel', 'takt_s', 'erste_freigabe_s', 'gesperrt': [[t0, t1, Art, Grund], …] ab der
+    ersten Freigabe (Arten aus POSE_CHECK_KINDS), 'verloren': [[t, Art], …],
+    'neu_begonnen_s': [...]}
+    """
+    lc = lc or vertrag_modul()
+    regel = dict(HALTEREGEL, **(regel or {}))
+    t_, u_ = _SP['t_s'], _SP['urteil']
+    gueltig = (*URTEILE, URTEIL_AUSGESETZT)
+    proben = sorted((p for p in proben or () if p[u_] in gueltig), key=lambda p: p[t_])
+    if t_ende is not None:
+        proben = [p for p in proben if p[t_] <= float(t_ende) + 1e-9]
+    aus = {'regel': regel, 'takt_s': takt_s, 'erste_freigabe_s': None, 'gesperrt': [],
+           'verloren': [], 'neu_begonnen_s': []}
+    if not proben:
+        return aus
+    t0 = float(proben[0][t_])
+    ende = max(float(t_ende) if t_ende is not None else t0, float(proben[-1][t_]))
+    raster = {round(t0 + i * takt_s, 6) for i in range(int((ende - t0) / takt_s) + 1)}
+    punkte = sorted(raster | {float(p[t_]) for p in proben} | {ende})
+    weg = _odom_weg_fn(verlauf, odom_pausen)
+    bereit_bei = (lambda t: True) if bereit is None else zustand_bei_fn(bereit)
+    hold = lc.PoseCheckHold(refuted_count=regel['refuted_count'])
+    j, vorher_frei, folge_vorher, verloren_gemeldet, offen = 0, False, None, False, None
+
+    def schliessen(t):
+        aus['gesperrt'].append([round(offen[0], 3), round(t, 3), offen[1], offen[2]])
+
+    for t in punkte:
+        while j < len(proben) and float(proben[j][t_]) <= t + 1e-9:
+            p = proben[j]
+            j += 1
+            folge = p[_SP['folge']]
+            if isinstance(folge, int) and folge_vorher is not None and folge < folge_vorher:
+                hold.reset()
+                verloren_gemeldet = False
+                aus['neu_begonnen_s'].append(p[t_])
+            if isinstance(folge, int):
+                folge_vorher = folge
+            hold.update(_probe_fuer_halteregel(p, j, lc), now=float(p[t_]),
+                        odom_path_m=weg(p[t_]))
+            if hold.lost and not verloren_gemeldet:
+                aus['verloren'].append([p[t_], hold.lost_kind])
+                verloren_gemeldet = True
+        frei, grund, art = hold.release(
+            now=t, odom_path_m=weg(t), previously_ready=vorher_frei,
+            timeout_s=regel['timeout_s'], bridge_distance_m=regel['bridge_distance_m'],
+            refuted_count=regel['refuted_count'], confirm_count=regel['confirm_count'])
+        if hold.lost and not verloren_gemeldet:
+            aus['verloren'].append([round(t, 3), hold.lost_kind])
+            verloren_gemeldet = True
+        gesamt = bool(frei) and bereit_bei(t) is True
+        if gesamt and aus['erste_freigabe_s'] is None:
+            aus['erste_freigabe_s'] = round(t, 3)
+        if aus['erste_freigabe_s'] is not None:
+            if not frei and (offen is None or offen[1] != art):
+                if offen is not None:
+                    schliessen(t)
+                offen = [t, art, grund]
+            elif frei and offen is not None:
+                schliessen(t)
+                offen = None
+        vorher_frei = gesamt
+    if offen is not None:
+        schliessen(ende)
+    return aus
+
+
+def lagepruefung_auswerten(proben, verlauf=(), t_bezug=None, bereit=None,
+                           ab_m: float = LAGE_FALSCH_M, ab_rad: float = LAGE_FALSCH_RAD,
+                           t_ende=None, odom_pausen=(), lc=None) -> dict:
     """Verlauf der Lageprüfung zusammenfassen (rein; nur festgehalten, niemand handelt).
 
     ``proben``: Zeilen nach LAGEPRUEFUNG_SPALTEN; ``verlauf``: wahre Lage (t, x, y,
-    Gier, …) der Welt, im Rahmen map; ``t_bezug``: erstes ausgeführtes Ereignis;
-    ``bereit``: /localization/ready bei Änderung. Je Probe der wahre Fehler der
-    geprüften Lage zum Stempel ihres Scans (ohne Stempel zum Empfang). Fehlurteile:
-    confirmed bei falscher Lage (über ``ab_m`` oder ``ab_rad``, der Toleranz der
-    Prüfung) und refuted bei richtiger Lage.
+    Gier, v, w, Radweg, …) der Welt, im Rahmen map; ``t_bezug``: erstes ausgeführtes
+    Ereignis; ``bereit``: /localization/ready bei Änderung (None: immer frei);
+    ``t_ende``: Ende der Beobachtung. Je Probe der wahre Fehler der geprüften Lage zum
+    Stempel ihres Scans (ohne Stempel zum Empfang). Fehlurteile: confirmed bei falscher
+    Lage (über ``ab_m`` oder ``ab_rad``, der Toleranz der Prüfung) und refuted bei
+    richtiger Lage. Halteregel der Stufe pruefen ganz nachgerechnet
+    (halteregel_nachrechnen) bis ``t_ende``; „bis zum Bezug“ heißt bis zum ersten Ereignis,
+    ohne Ereignis bis ``t_ende`` (ohne beides: bis zur letzten Probe).
     """
     t_, u_ = _SP['t_s'], _SP['urteil']
     proben = sorted(proben or (), key=lambda p: p[t_])
     zeiten = [float(r[0]) for r in verlauf or ()]
-    bis_bezug = [p for p in proben if t_bezug is None or p[t_] <= t_bezug]
+    bis = (t_bezug if t_bezug is not None else t_ende if t_ende is not None
+           else (proben[-1][t_] if proben else None))
+    bis_bezug = [p for p in proben if bis is None or p[t_] <= bis]
     nach_bezug = [] if t_bezug is None else [p for p in proben if p[t_] > t_bezug]
-    verloren = verloren_zeiten(proben)
+    halte = halteregel_nachrechnen(proben, verlauf, bereit, t_ende, odom_pausen, lc=lc)
+    erst = halte['erste_freigabe_s']
     rechenzeiten = sorted(p[_SP['rechenzeit_ms']] for p in proben
                           if p[_SP['rechenzeit_ms']] is not None)
     fehlurteile = {'confirmed_bei_falscher_lage': [], 'refuted_bei_richtiger_lage': []}
@@ -1997,17 +2155,31 @@ def lagepruefung_auswerten(proben, verlauf=(), t_bezug=None, bereit=(),
             fehlurteile['confirmed_bei_falscher_lage'].append(p[t_])
         elif p[u_] == URTEIL_WIDERLEGT and not falsch:
             fehlurteile['refuted_bei_richtiger_lage'].append(p[t_])
+    # Größte Lücke zwischen Proben mit Urteil bis zum Bezug (auch von der letzten bis zum
+    # Bezug); die Frist der Regel ist HALTEREGEL['timeout_s']
+    mit_urteil = [p[t_] for p in bis_bezug if p[u_] in URTEILE]
+    if mit_urteil and bis is not None:
+        mit_urteil.append(max(bis, mit_urteil[-1]))
+    verloren_t = [x[0] for x in halte['verloren']]
     aus = {
         'proben': len(proben),
         'urteile': dict(sorted(Counter(p[u_] for p in proben).items())),
         'urteile_bis_bezug': dict(sorted(Counter(p[u_] for p in bis_bezug).items())),
-        'mit_aussage_bis_bezug': sum(1 for p in bis_bezug if p[u_] in URTEILE_MIT_AUSSAGE),
         'rechenzeit_ms': None if not rechenzeiten else {
             'median': round(rechenzeiten[len(rechenzeiten) // 2], 2),
             'max': round(rechenzeiten[-1], 2)},
-        'regel': {'widerlegt_in_folge': WIDERLEGT_FOLGE, 'reissen_ab': list(URTEILE_REISSEN_AB)},
-        'verloren_s': verloren[:50],
-        'verloren_bis_bezug_s': [t for t in verloren if t_bezug is None or t <= t_bezug][:50],
+        'halteregel': dict(halte, gesperrt=halte['gesperrt'][:50]),
+        'bis_bezug_s': None if bis is None else round(float(bis), 3),
+        'freigabe_erworben_bis_bezug': erst is not None and bis is not None and erst <= bis,
+        'gesperrt_bis_bezug': [g for g in halte['gesperrt'] if bis is None or g[0] <= bis][:50],
+        'luecke_max_bis_bezug_s': None if len(mit_urteil) < 2 else round(max(
+            b - a for a, b in zip(mit_urteil, mit_urteil[1:])), 3),
+        # Einzelne Urteile ohne Bestätigung nach der ersten Freigabe: sperren erst, wenn die
+        # letzte Probe confirmed älter als die Frist ist (Regel 4 vor Regel 7)
+        'nach_freigabe_bis_bezug': None if erst is None else dict(sorted(Counter(
+            p[u_] for p in bis_bezug if p[t_] > erst).items())),
+        'verloren_s': verloren_t[:50],
+        'verloren_bis_bezug_s': [t for t in verloren_t if bis is None or t <= bis][:50],
         'fehlurteile': {k: len(v) for k, v in fehlurteile.items()},
         'fehlurteile_erste_s': {k: v[:10] for k, v in fehlurteile.items()},
         'fehler_max_m': None if fehler_max[0] is None else round(fehler_max[0], 4),
@@ -2017,7 +2189,11 @@ def lagepruefung_auswerten(proben, verlauf=(), t_bezug=None, bereit=(),
         return aus
     aus['urteile_nach_bezug'] = dict(sorted(Counter(p[u_] for p in nach_bezug).items()))
     erste_widerlegt = next((p[t_] for p in nach_bezug if p[u_] == URTEIL_WIDERLEGT), None)
-    t_verloren = next((t for t in verloren if t > t_bezug), None)
+    # Reaktion auf das Ereignis: die Folge beginnt am Ereignis neu (ein refuted davor zählt
+    # nicht mit; wie viele offen waren, steht in refuted_folge_bei_bezug)
+    t_verloren = next(iter(verloren_zeiten(nach_bezug)), None)
+    aus['refuted_folge_bei_bezug'] = widerlegt_folge_offen(
+        [p for p in proben if p[t_] <= t_bezug])
     aus['erste_widerlegt_nach_s'] = (None if erste_widerlegt is None
                                      else round(erste_widerlegt - t_bezug, 3))
     aus['widerlegt_nach_s'] = None if t_verloren is None else round(t_verloren - t_bezug, 3)
@@ -2025,7 +2201,7 @@ def lagepruefung_auswerten(proben, verlauf=(), t_bezug=None, bereit=(),
                                     else sum(1 for p in nach_bezug if p[t_] <= t_verloren))
     # Freigabe zur Zeit des „verloren“: true heißt, der Wächter gab weiter frei
     aus['ready_bei_widerlegt'] = (None if t_verloren is None
-                                  else zustand_bei_fn(bereit)(t_verloren))
+                                  else zustand_bei_fn(bereit or [])(t_verloren))
     return aus
 
 
@@ -2034,7 +2210,7 @@ def erwartet_lagepruefung_pruefen(erwartet: dict, voll: dict, ereignisse=(),
     """Schlüssel der Lageprüfung in „erwartet“ beim Laden prüfen (ValueError).
 
     Nur mit wiederfinden ab beobachten (ohne Schalter gibt es keine Proben);
-    ``lagepruefung_nie_verloren`` nur true, ``lagepruefung_widerlegt_s`` Zahl ab 0 oder
+    ``lagepruefung_nie_gesperrt`` nur true, ``lagepruefung_widerlegt_s`` Zahl ab 0 oder
     {"frist_aus": [Knoten, Parameter]} und nur mit einem Ereignis als Bezug.
     """
     e = erwartet or {}
@@ -2044,8 +2220,8 @@ def erwartet_lagepruefung_pruefen(erwartet: dict, voll: dict, ereignisse=(),
     if not lagepruefung_aufzeichnen(voll):
         raise ValueError(f'{wo}: {", ".join(da)} nur mit wiederfinden ab {LAGEPRUEFUNG_AB} '
                          '(Schalter im Szenario; ohne ihn gibt es keine Lageprüfung)')
-    if 'lagepruefung_nie_verloren' in e and e['lagepruefung_nie_verloren'] is not True:
-        raise ValueError(f'{wo}.lagepruefung_nie_verloren: nur true')
+    if 'lagepruefung_nie_gesperrt' in e and e['lagepruefung_nie_gesperrt'] is not True:
+        raise ValueError(f'{wo}.lagepruefung_nie_gesperrt: nur true')
     if 'lagepruefung_widerlegt_s' in e:
         wert = e['lagepruefung_widerlegt_s']
         if not ((_zahl_ok(wert) and wert >= 0) or frist_form(wert)):

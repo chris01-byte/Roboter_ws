@@ -2507,13 +2507,22 @@ def test_lagepruefung_ergebnis_rein():
     assert len(proben[0]) == len(mg.LAGEPRUEFUNG_SPALTEN)
     plan = [{'id': 'v1', 'art': 'versetzen', 'ausgefuehrt': True, 't_s': 5.2},
             {'id': 'x', 'art': 'notaus', 'ausgefuehrt': False, 't_s': None}]
-    e = rs.lagepruefung_ergebnis(proben, verlauf, plan, [(0.0, True)])
+    e = rs.lagepruefung_ergebnis(proben, verlauf, plan, [(0.0, True)], 7.0)
     assert e['thema'] == '/localization/pose_check_json' and e['spalten'] == list(
         mg.LAGEPRUEFUNG_SPALTEN)
     assert e['t_bezug_s'] == 5.2 and e['widerlegt_nach_s'] == pytest.approx(0.8)
     assert e['verlauf'] == [list(p) for p in proben] and e['ready_bei_widerlegt'] is True
-    ohne = rs.lagepruefung_ergebnis(proben, verlauf)
+    assert e['freigabe_erworben_bis_bezug'] and e['gesperrt_bis_bezug'] == []
+    ohne = rs.lagepruefung_ergebnis(proben, verlauf, t_ende=7.0)
     assert ohne['t_bezug_s'] is None and ohne['verloren_bis_bezug_s'] == [6.0]
+    assert [g[:3] for g in ohne['gesperrt_bis_bezug']] == [[6.0, 7.0, 'refuted']]
+    # Pause der Odometrie aus dem Plan: supported trägt darin nicht (Brücke)
+    plan_p = [{'id': 'o', 'art': 'odom_pause', 'ausgefuehrt': True, 't_s': 1.0,
+               'info': {'t_ende_s': 9.0}}]
+    gestuetzt = [p[:2] + ('supported' if p[0] > 1.0 else 'confirmed',) + p[3:]
+                 for p in proben]
+    mit = rs.lagepruefung_ergebnis(gestuetzt, verlauf, plan_p, [(0.0, True)], 7.0)
+    assert [g[2] for g in mit['halteregel']['gesperrt']] == ['unchecked']
     kaputt = rs.lagepruefung_ergebnis([(1.0,)], verlauf)
     assert rs.S6_FEHLER in kaputt and kaputt['verlauf'] == [[1.0]]
 
@@ -2521,21 +2530,24 @@ def test_lagepruefung_ergebnis_rein():
 def test_bewerte_lagepruefung_nur_mit_den_schluesseln(manifest):
     """Neue Kriterien nur mit den Schlüsseln; ohne sie dieselben Prüfungen wie vorher."""
     s = dict(_szenario(manifest, 'gleicher_raum'))
-    lp = {'mit_aussage_bis_bezug': 40, 'verloren_bis_bezug_s': [], 'widerlegt_nach_s': 1.4}
+    lp = {'freigabe_erworben_bis_bezug': True, 'gesperrt_bis_bezug': [],
+          'widerlegt_nach_s': 1.4}
     _, k, v = rs.bewerte(s, _m_s6())
     assert (k, v) == rs.bewerte(s, _m_s6(lagepruefung=lp))[1:]
-    e = dict(s['erwartet'], lagepruefung_nie_verloren=True, lagepruefung_widerlegt_s=2.0)
+    e = dict(s['erwartet'], lagepruefung_nie_gesperrt=True, lagepruefung_widerlegt_s=2.0)
     s2 = dict(s, erwartet=e)
     _, k, _ = rs.bewerte(s2, _m_s6(lagepruefung=lp))
-    assert k['lagepruefung_nie_verloren'] and k['lagepruefung_widerlegt']
-    for anders, name in ((dict(lp, verloren_bis_bezug_s=[12.0]), 'lagepruefung_nie_verloren'),
-                         (dict(lp, mit_aussage_bis_bezug=0), 'lagepruefung_nie_verloren'),
+    assert k['lagepruefung_nie_gesperrt'] and k['lagepruefung_widerlegt']
+    for anders, name in ((dict(lp, gesperrt_bis_bezug=[[12.0, 14.0, 'stale', 'x']]),
+                          'lagepruefung_nie_gesperrt'),
+                         (dict(lp, freigabe_erworben_bis_bezug=False),
+                          'lagepruefung_nie_gesperrt'),
                          (dict(lp, widerlegt_nach_s=2.3), 'lagepruefung_widerlegt'),
                          (dict(lp, widerlegt_nach_s=None), 'lagepruefung_widerlegt'),
-                         ({rs.S6_FEHLER: 'x'}, 'lagepruefung_nie_verloren')):
+                         ({rs.S6_FEHLER: 'x'}, 'lagepruefung_nie_gesperrt')):
         assert rs.bewerte(s2, _m_s6(lagepruefung=anders))[1][name] is False, name
     _, k, _ = rs.bewerte(s2, _m_s6())                        # nicht gerechnet: nicht erfüllt
-    assert not k['lagepruefung_nie_verloren'] and not k['lagepruefung_widerlegt']
+    assert not k['lagepruefung_nie_gesperrt'] and not k['lagepruefung_widerlegt']
     # Grenze aus einem zurückgelesenen Parameter
     s3 = dict(s, erwartet=dict(s['erwartet'], lagepruefung_widerlegt_s={
         'frist_aus': ['global_scan_localizer', 'pose_check_period_s']}))
@@ -2549,15 +2561,15 @@ def test_manifest_lagepruefung_nur_mit_schalter(tmp_path):
         return _manifest_mit(tmp_path, lambda m: aendern(_szenario(m, 'gleicher_raum')))
     gut = rs.lade_manifest(mit(lambda s: s.update(
         schalter={'wiederfinden': 'beobachten'},
-        erwartet=dict(s['erwartet'], lagepruefung_nie_verloren=True))))
-    assert _szenario(gut, 'gleicher_raum')['erwartet']['lagepruefung_nie_verloren'] is True
+        erwartet=dict(s['erwartet'], lagepruefung_nie_gesperrt=True))))
+    assert _szenario(gut, 'gleicher_raum')['erwartet']['lagepruefung_nie_gesperrt'] is True
     for aendern, text in (
-            (lambda s: s.update(erwartet=dict(s['erwartet'], lagepruefung_nie_verloren=True)),
+            (lambda s: s.update(erwartet=dict(s['erwartet'], lagepruefung_nie_gesperrt=True)),
              'nur mit wiederfinden ab beobachten'),
             (lambda s: s.update(schalter={'wiederfinden': 'beobachten'}, erwartet=dict(
                 s['erwartet'], lagepruefung_widerlegt_s=2.0)), 'Bezug'),
             (lambda s: s.update(schalter={'wiederfinden': 'beobachten'}, erwartet=dict(
-                s['erwartet'], lagepruefung_nie_verloren=False)), 'nur true')):
+                s['erwartet'], lagepruefung_nie_gesperrt=False)), 'nur true')):
         with pytest.raises(ValueError, match=text):
             rs.lade_manifest(mit(aendern))
 

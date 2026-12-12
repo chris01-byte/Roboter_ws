@@ -506,7 +506,7 @@ def test_g0_wiederfinden_welt_aus_bewertung_2_und_schalter(wf, haupt):
         assert s['schalter'] == {'wiederfinden': 'beobachten'}, s['id']
         voll = rs.schalter_fuer(s)
         assert rs.schalter_vorab(voll) == [] and rs.lagepruefung_aufzeichnen(voll)
-        assert 'zusatz' not in s and s['erwartet']['lagepruefung_nie_verloren'] is True
+        assert 'zusatz' not in s and s['erwartet']['lagepruefung_nie_gesperrt'] is True
 
 
 def test_wf_beobachten_gleicher_raum_wie_die_grundlinie(wf, haupt):
@@ -514,7 +514,7 @@ def test_wf_beobachten_gleicher_raum_wie_die_grundlinie(wf, haupt):
     s = rs.szenario_holen(wf, 'wf_beobachten_gleicher_raum')
     g = rs.szenario_holen(haupt, 'gleicher_raum')
     assert (s['start'], s['raum'], s['stoerung']) == (g['start'], g['raum'], g['stoerung'])
-    assert {k: v for k, v in s['erwartet'].items() if k != 'lagepruefung_nie_verloren'} == \
+    assert {k: v for k, v in s['erwartet'].items() if k != 'lagepruefung_nie_gesperrt'} == \
         g['erwartet']
     assert not {'stoerungen', 'ereignisse', 'auftraege', 'bekannte_grenze'} & set(s)
 
@@ -558,7 +558,7 @@ def test_wf_beobachten_versetzt_aufbau_und_bekannte_grenze(wf, haupt):
          'jazzy': {'erfuellt': True}, 'bewegung_fenster': {'erfuellt': True},
          'muss_eintreten': {'falsche_lage_bestand': {'eingetreten': True}},
          'lage_messgroessen': {'nie_falsch_bestaetigt_s': 25.0},
-         'lagepruefung': {'mit_aussage_bis_bezug': 50, 'verloren_bis_bezug_s': [],
+         'lagepruefung': {'freigabe_erworben_bis_bezug': True, 'gesperrt_bis_bezug': [],
                           'widerlegt_nach_s': 1.3}}
     ok, k, v = rs.bewerte(s, m)
     assert not ok and all(v.values()), v

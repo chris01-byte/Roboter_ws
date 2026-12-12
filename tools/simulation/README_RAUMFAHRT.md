@@ -1961,29 +1961,51 @@ die Auswertung (`lagepruefung_auswerten`, rein): Urteile je Art (bis zum ersten
 Ereignis und danach), Rechenzeit (Median, größte), wahrer Fehler jeder geprüften
 Lage zum Stempel ihres Scans und daraus Fehlurteile (confirmed bei falscher Lage,
 refuted bei richtiger; Grenze die Toleranz der Prüfung, 0,30 m / 12°), und die
-**Regel des Wächters der Stufe `pruefen`, nur nachgerechnet** (Entwurf 2.4,
-Halteregel 3): zwei Proben `refuted` in Folge setzen „verloren“; die Folge reißt
-nur durch `confirmed` oder `supported` ab, `skipped` und `occluded` zählen nicht.
-Daraus `verloren_s`, `verloren_bis_bezug_s` und nach dem ersten Ereignis
-`widerlegt_nach_s`, `widerlegt_nach_proben`, `erste_widerlegt_nach_s` und
-`ready_bei_widerlegt` (Freigabe des Wächters in diesem Augenblick). Mit `aus` kein
-Abonnement und kein Schlüssel (ast-Test am Lauf).
+**Halteregel des Wächters der Stufe `pruefen`, ganz nachgerechnet**
+(`halteregel_nachrechnen`, seit der Nachbesserung nach der Gegenprüfung): Regeln 1
+bis 7 aus Entwurf 2.4, gerechnet mit der Klasse `PoseCheckHold` aus
+`robot_navigation.localization_contract` (src/, ROS-frei, Paket Commit 4) – also mit
+der Regel, nach der der Wächter ab Commit 10 handeln soll – und den Werten seiner
+künftigen Parameter (`HALTEREGEL`: Frist 2,0 s, zwei `refuted` für „verloren“, zwei
+`confirmed` für den Erwerb, Brücke 0,30 m; ein Test hält sie gleich den Konstanten
+`POSE_CHECK_*` der Datei, nicht gleich `required_consistent_matches` des
+Lokalisierers). `update` je Probe, `release` direkt danach und dazwischen alle
+0,05 s (der Wächter: 0,2 s) bis zum Ende der Beobachtung; `previously_ready` ist die
+nachgerechnete Freigabe der Stufe im Schritt davor (Regel und `/localization/ready`
+des Wächters); Weg der Odometrie für die Brücke ist der Radweg der Welt (Tragen
+zählt nicht), in einer Pause der Odometrie keiner; fällt die Folgenummer (neuer
+Suchauftrag), beginnt die Regel neu. Ergebnis: `halteregel` (erste Freigabe,
+`gesperrt` als [Beginn, Ende, Art, Grund] ab der ersten Freigabe mit den Arten des
+Pakets – `refuted`, `unconfirmed`, `stale`, `occluded`, `unchecked` –, `verloren`),
+daraus bis zum ersten Ereignis (ohne Ereignis bis zum Ende der Beobachtung)
+`freigabe_erworben_bis_bezug`, `gesperrt_bis_bezug`, `verloren_bis_bezug_s`, die
+größte Lücke zwischen Proben mit Urteil (`luecke_max_bis_bezug_s`) und die Urteile
+nach der ersten Freigabe (`nach_freigabe_bis_bezug`; ein einzelnes `refuted` oder
+`occluded` sperrt nach Regel 4 erst, wenn die letzte `confirmed` älter als die Frist
+ist). Nach dem ersten Ereignis die Reaktion darauf nach Regel 3 allein, **gezählt nur
+mit Proben nach dem Ereignis** (`widerlegt_nach_s`, `widerlegt_nach_proben`;
+`refuted_folge_bei_bezug` nennt eine Folge, die davor schon offen war),
+`erste_widerlegt_nach_s` und `ready_bei_widerlegt` (Freigabe des Wächters in diesem
+Augenblick). Mit `aus` kein Abonnement und kein Schlüssel (ast-Test am Lauf).
 
 **Neue Schlüssel in `erwartet`** (nur mit `wiederfinden` ab `beobachten`, sonst
-Fehler beim Laden): `lagepruefung_nie_verloren: true` (Kriterium: bis zum ersten
-Ereignis, ohne Ereignis im ganzen Lauf, Proben mit Urteil und nie „verloren“) und
+Fehler beim Laden): `lagepruefung_nie_gesperrt: true` (Kriterium: bis zum ersten
+Ereignis, ohne Ereignis bis zum Ende der Beobachtung, erwirbt die nachgerechnete
+Halteregel die Freigabe und sperrt danach nie, aus keinem ihrer Gründe; bis zur
+Nachbesserung hieß es `lagepruefung_nie_verloren`, rechnete nur Regel 3 nach und
+ließ eine einzige Probe, auch `occluded`, als Aussage genügen) und
 `lagepruefung_widerlegt_s` (Zahl ab 0 oder `frist_aus`, braucht ein Ereignis:
-Kriterium `lagepruefung_widerlegt`, „verloren“ binnen dieser Zeit nach dem
-Ereignis). Ein Rechenfehler steht als `#fehler` da und macht nur diese Kriterien
-falsch.
+Kriterium `lagepruefung_widerlegt`, zwei `refuted` in Folge binnen dieser Zeit nach
+dem Ereignis, gezählt ab dem Ereignis). Ein Rechenfehler steht als `#fehler` da und
+macht nur diese Kriterien falsch.
 
 **Szenarien** (`raumfahrt_grundrisse/g0_wiederfinden.json`, `welt_aus` auf das
 Manifest des Auftrags wie `g0_pakete.json`, `bewertung` 2; Entwurf Wiederfinden 6.3):
 
 | Szenario | Aufbau | erwartet |
 |---|---|---|
-| `wf_beobachten_gleicher_raum` | wie `gleicher_raum` mit `wiederfinden=beobachten` | alle Kriterien von `gleicher_raum`/`g0_gleicher_raum` (Fahrt wie die Grundlinie) und `lagepruefung_nie_verloren` im ganzen Lauf |
-| `wf_beobachten_versetzt` | wie `gleicher_raum`, getrennte Odometrie `getrennt_ideal`; 3 s nach dem Ende des ersten Auftrags im Stand versetzt (Zelle der Matrix: 1,0 m quer zur längeren Seite des Labors, Vorzeichen minus, ohne Drehung; Odometrie 0 m); 10 s nach dem Ende des ersten ein zweiter Auftrag in die Küche (`direkt`) | erster Auftrag wie die Grundlinie; bis zum Versetzen `lagepruefung_nie_verloren`; danach `lagepruefung_widerlegt_s` 2,0; `muss_eintreten` `falsche_lage_bestand`. **Bekannte Grenze** `nie_falsch_bestaetigt` (Grenze 2,0 s): Der Wächter gibt weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage (K-6j Befund 2); die Stufe `pruefen` schließt die Lücke |
+| `wf_beobachten_gleicher_raum` | wie `gleicher_raum` mit `wiederfinden=beobachten` | alle Kriterien von `gleicher_raum`/`g0_gleicher_raum` (Fahrt wie die Grundlinie) und `lagepruefung_nie_gesperrt` im ganzen Lauf |
+| `wf_beobachten_versetzt` | wie `gleicher_raum`, getrennte Odometrie `getrennt_ideal`; 3 s nach dem Ende des ersten Auftrags im Stand versetzt (Zelle der Matrix: 1,0 m quer zur längeren Seite des Labors, Vorzeichen minus, ohne Drehung; Odometrie 0 m); 10 s nach dem Ende des ersten ein zweiter Auftrag in die Küche (`direkt`) | erster Auftrag wie die Grundlinie; bis zum Versetzen `lagepruefung_nie_gesperrt`; danach `lagepruefung_widerlegt_s` 2,0; `muss_eintreten` `falsche_lage_bestand`. **Bekannte Grenze** `nie_falsch_bestaetigt` (Grenze 2,0 s): Der Wächter gibt weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage (K-6j Befund 2); die Stufe `pruefen` schließt die Lücke |
 
 2,0 s ist die Frist der Stufe `pruefen` (`pose_check_timeout_s`, Entwurf 2.4), keine
 Zahl aus K-6k. Ein Test prüft das Ziel des Versetzens über die Toleranz des Fahrziels
@@ -2150,9 +2172,16 @@ vor dem Paket nicht wirksam), Module decken die Importe des Lokalisierers, Kette
 `raumfahrt_pruefen` (mit `aus` Soll und Lesung wie vorher, fehlender, zweiter Sender,
 Empfänger im Produkt; Statusthema nie Eingang des Fahrtors), `schalter_vorab` ohne
 Fehler für `beobachten` und mit Rückgabe 3 für `pruefen`, Startargumente, Zusatzdatei
-ohne Schlüssel, Aufzeichnung nur ab `beobachten`, Zeile je Probe, Regel des Wächters
-(skipped und occluded reißen nicht ab), Auswertung mit Versetzen (Zeit und Proben bis
-„verloren“, Fehlurteile, Freigabe), Schlüssel in `erwartet` nur mit Schalter. In
+ohne Schlüssel, Aufzeichnung nur ab `beobachten`, Zeile je Probe, Regel 3 allein
+(skipped und occluded reißen nicht ab), Werte der Halteregel wie
+`localization_contract.POSE_CHECK_*`, volle Halteregel nachgerechnet (gute Fahrt,
+kein Erwerb mit einer `confirmed`, nur `occluded` oder `skipped` dazwischen, Erwerb
+erst mit `ready`; Sperre bei Verstummen, nur `occluded`, zwei `refuted` bleibend,
+Lücke über der Frist; ein einzelnes `refuted` sperrt nicht; Brücke mit `supported`
+bis 0,30 m und in einer Pause der Odometrie nicht; neuer Suchauftrag), Auswertung
+mit Versetzen (Halteregel bis zum Bezug, Zeit und Proben bis „widerlegt“ ab dem
+Ereignis, auch mit einem `refuted` kurz davor, Fehlurteile, Freigabe), Schlüssel in
+`erwartet` nur mit Schalter. In
 `test_raumfahrt_sim.py`: Lauf mit `beobachten` kommt bis zur Vorprüfung, Abonnement
 und Schlüssel nur unter dem Schalter (ast), `lagepruefung_ergebnis` ohne ROS (auch
 Rechenfehler), `bewerte` mit und ohne die neuen Schlüssel, Manifest streng. Seit

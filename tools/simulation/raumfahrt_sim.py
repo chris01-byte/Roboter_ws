@@ -336,7 +336,7 @@ ERWARTET_SCHLUESSEL = frozenset({
     'ready_wechsel_max', 'suchlaeufe_max', 'drehsumme_max_rad', 'meldungen_folge',
     # seit Wiederfinden beobachten (raumfahrt_messgroessen.ERWARTET_LAGEPRUEFUNG): laufende
     # Lageprüfung, nur mit wiederfinden ab beobachten
-    'lagepruefung_nie_verloren', 'lagepruefung_widerlegt_s'})
+    'lagepruefung_nie_gesperrt', 'lagepruefung_widerlegt_s'})
 # Je Art der Störung die Schlüssel, die der Lauf liest (hoehe_m der hohen Kisten ist
 # Beschreibung: hoch heißt in Laserhöhe)
 STOERUNG_SCHLUESSEL = {
@@ -2088,11 +2088,12 @@ def bewerte(szenario: dict, m: dict):
                                                e['meldungen_folge'])
     # --- Seit Wiederfinden beobachten: laufende Lageprüfung (nur mit den Schlüsseln) ---
     lp = m.get('lagepruefung') or {}
-    if e.get('lagepruefung_nie_verloren'):
-        # Bis zum ersten Ereignis Proben mit Urteil und nie zweimal refuted in Folge
-        # (Regel des Wächters der Stufe pruefen, raumfahrt_messgroessen.verloren_zeiten)
-        k['lagepruefung_nie_verloren'] = ((lp.get('mit_aussage_bis_bezug') or 0) > 0
-                                          and lp.get('verloren_bis_bezug_s') == [])
+    if e.get('lagepruefung_nie_gesperrt'):
+        # Bis zum ersten Ereignis (ohne: bis zum Ende der Beobachtung) erwirbt die ganz
+        # nachgerechnete Halteregel der Stufe pruefen die Freigabe und sperrt danach nie
+        # (Regeln 1 bis 7, raumfahrt_messgroessen.halteregel_nachrechnen)
+        k['lagepruefung_nie_gesperrt'] = (lp.get('freigabe_erworben_bis_bezug') is True
+                                          and lp.get('gesperrt_bis_bezug') == [])
     if 'lagepruefung_widerlegt_s' in e:
         k['lagepruefung_widerlegt'] = hoechstens(lp.get('widerlegt_nach_s'), grenze_aus(
             e['lagepruefung_widerlegt_s'], fristen))
@@ -2341,21 +2342,28 @@ def s6_messgroessen(ergebnis: dict, szenario: dict, ereignisse, schalter, befehl
             h if isinstance(h, dict) and S6_FEHLER not in h else None))
 
 
-def lagepruefung_ergebnis(proben, verlauf, ereignisplan=None, bereit=()) -> dict:
+def lagepruefung_ergebnis(proben, verlauf, ereignisplan=None, bereit=None,
+                          t_ende=None) -> dict:
     """``ergebnis['lagepruefung']`` (seit Wiederfinden beobachten; rein, ohne ROS).
 
     Thema, Spalten, Auswertung (raumfahrt_messgroessen.lagepruefung_auswerten, Bezug:
-    erstes ausgeführtes Ereignis des Plans) und der Verlauf der Proben (Zeit, Urteil,
-    Maße). Ein Rechenfehler steht als {'#fehler': …} da; dann scheitern nur die
+    erstes ausgeführtes Ereignis des Plans; Halteregel bis ``t_ende``, dem Ende der
+    Beobachtung; Pausen der Odometrie aus dem Plan) und der Verlauf der Proben (Zeit,
+    Urteil, Maße). Ein Rechenfehler steht als {'#fehler': …} da; dann scheitern nur die
     Kriterien der Lageprüfung, der Verlauf bleibt erhalten.
     """
-    zeiten = [x['t_s'] for x in ereignisplan or ()
-              if x.get('ausgefuehrt') and x.get('t_s') is not None]
+    ausgefuehrt = [x for x in ereignisplan or ()
+                   if x.get('ausgefuehrt') and x.get('t_s') is not None]
+    zeiten = [x['t_s'] for x in ausgefuehrt]
+    pausen = [(x['t_s'], (x.get('info') or {}).get('t_ende_s')) for x in ausgefuehrt
+              if x.get('art') == 'odom_pause']
     roh = [list(p) for p in proben or ()]
     try:
         return {'thema': LAGEPRUEFUNG_THEMA, 'spalten': list(LAGEPRUEFUNG_SPALTEN),
                 **lagepruefung_auswerten(proben, verlauf, min(zeiten) if zeiten else None,
-                                         bereit),
+                                         bereit, t_ende=t_ende, odom_pausen=[
+                                             (a, b if b is not None else math.inf)
+                                             for a, b in pausen]),
                 'verlauf': roh}
     except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
         return {S6_FEHLER: f'{type(fehler).__name__}: {fehler}', 'thema': LAGEPRUEFUNG_THEMA,
@@ -4563,8 +4571,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         # Auswertung; mit „aus“ kein Schlüssel
         with beob.lock:
             proben = list(beob.lagepruefung)
-        ergebnis['lagepruefung'] = lagepruefung_ergebnis(proben, verlauf,
-                                                         ergebnis.get('ereignisplan'), bereit)
+        ergebnis['lagepruefung'] = lagepruefung_ergebnis(
+            proben, verlauf, ergebnis.get('ereignisplan'), bereit, ablauf.get('t_ende_s'))
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen

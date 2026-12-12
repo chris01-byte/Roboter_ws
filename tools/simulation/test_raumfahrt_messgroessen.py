@@ -1289,8 +1289,11 @@ def test_lagepruefung_probe_spalten():
 
 
 def test_lagepruefung_regel_des_waechters_nachgerechnet():
-    """Zwei refuted in Folge = „verloren“; skipped und occluded reißen die Folge nicht ab,
-    confirmed und supported schon; eine lange Folge zählt einmal."""
+    """Regel 3 allein (Reaktion auf ein Ereignis): zwei refuted in Folge = „verloren“;
+    skipped und occluded reißen die Folge nicht ab, confirmed und supported schon; eine
+    lange Folge zählt einmal. Die Werte der Halteregel sind die des Pakets
+    (localization_contract.POSE_CHECK_*, Entwurf 2.4 Tabelle W3), nicht ein Parameter des
+    Lokalisierers (Befund der Gegenprüfung)."""
     def proben(urteile):
         return [mg.lagepruefung_probe(_nachricht(i, u), 0.5 * i, 0.0)
                 for i, u in enumerate(urteile, 1)]
@@ -1299,12 +1302,95 @@ def test_lagepruefung_regel_des_waechters_nachgerechnet():
     assert mg.verloren_zeiten(proben(['refuted', 'supported', 'refuted', 'confirmed'])) == []
     assert mg.verloren_zeiten(proben(['refuted'] * 5 + ['confirmed', 'refuted', 'refuted'])) == [
         1.0, 4.0]
-    assert mg.WIDERLEGT_FOLGE == _vorgaben_deklariert(LOKALISIERER)['required_consistent_matches']
+    assert mg.widerlegt_folge_offen(proben(['refuted', 'occluded', 'skipped'])) == 1
+    assert mg.widerlegt_folge_offen(proben(['refuted', 'supported'])) == 0
+    lc = mg.vertrag_modul()
+    assert mg.HALTEREGEL == {'timeout_s': lc.POSE_CHECK_TIMEOUT_S,
+                             'refuted_count': lc.POSE_CHECK_REFUTED_COUNT,
+                             'confirm_count': lc.POSE_CHECK_CONFIRM_COUNT,
+                             'bridge_distance_m': lc.POSE_CHECK_BRIDGE_DISTANCE_M}
+    assert mg.WIDERLEGT_FOLGE == lc.POSE_CHECK_REFUTED_COUNT
+    assert mg.URTEILE == tuple(lc.POSE_CHECK_VERDICTS)
+    # Das Modul lädt der Lokalisierer schon (Stand in jedem Lauf mit src/ verglichen)
+    assert 'robot_navigation.localization_contract' in mg.KNOTEN_MODULE_SCHALTER['wiederfinden']
+
+
+def _folge(urteile, t0=0.5, dt=0.5, folgen=None):
+    """Proben im Abstand dt ab t0; urteile: Liste von Urteilen (None: keine Probe)."""
+    aus = []
+    for i, u in enumerate(urteile):
+        if u is None:
+            continue
+        folge = (folgen[i] if folgen else i + 1)
+        aus.append(mg.lagepruefung_probe(_nachricht(folge, u), round(t0 + dt * i, 3), 0.0))
+    return aus
+
+
+def _halte(proben, **k):
+    return mg.halteregel_nachrechnen(proben, **k)
+
+
+def test_halteregel_gute_fahrt_und_erwerb():
+    """Gute Fahrt: Freigabe mit der zweiten confirmed, danach nie gesperrt. Ohne zwei
+    confirmed in Folge (nur eine, nur occluded) gibt es keinen Erwerb; die Freigabe des
+    Wächters (ready) muss dazukommen."""
+    gut = _halte(_folge(['confirmed'] * 20), t_ende=10.5)
+    assert gut['erste_freigabe_s'] == 1.0 and gut['gesperrt'] == [] and gut['verloren'] == []
+    assert gut['regel'] == mg.HALTEREGEL and gut['takt_s'] == mg.HALTEREGEL_TAKT_S
+    assert _halte(_folge(['confirmed']), t_ende=5.0)['erste_freigabe_s'] is None
+    assert _halte(_folge(['occluded'] * 10), t_ende=5.0)['erste_freigabe_s'] is None
+    # Ein ausgesetztes Urteil (skipped) unterbricht den Erwerb (PoseCheckHold.update)
+    assert _halte(_folge(['skipped', 'confirmed'] * 6), t_ende=6.0)['erste_freigabe_s'] is None
+    spaet = _halte(_folge(['confirmed'] * 16), bereit=[(5.0, True)], t_ende=8.0)
+    assert spaet['erste_freigabe_s'] == 5.0 and spaet['gesperrt'] == []
+    assert _halte([], t_ende=3.0)['erste_freigabe_s'] is None
+
+
+def test_halteregel_sperrt_aus_jedem_grund():
+    """Regeln 2 bis 7: verstummt (veraltet), nur noch occluded (verdeckt), zwei refuted
+    (verloren, bleibt trotz confirmed), Lücke über der Frist (kurz veraltet); ein einzelnes
+    refuted sperrt nicht, solange eine confirmed höchstens 2,0 s alt ist (Regel 4 vor 7)."""
+    stumm = _halte(_folge(['confirmed', 'confirmed']), t_ende=10.0)
+    assert stumm['erste_freigabe_s'] == 1.0
+    assert [g[:3] for g in stumm['gesperrt']] == [[3.05, 10.0, 'stale']]
+    verdeckt = _halte(_folge(['confirmed', 'confirmed'] + ['occluded'] * 8), t_ende=5.0)
+    assert [g[:3] for g in verdeckt['gesperrt']] == [[3.05, 5.0, 'occluded']]
+    verloren = _halte(_folge(['confirmed', 'confirmed', 'refuted', 'refuted']
+                             + ['confirmed'] * 4), t_ende=4.0)
+    assert verloren['verloren'] == [[2.0, 'refuted']]
+    assert [g[:3] for g in verloren['gesperrt']] == [[2.0, 4.0, 'refuted']]
+    assert 'Standort verloren' in verloren['gesperrt'][0][3]
+    luecke = _halte(_folge(['confirmed'] * 3 + [None] * 4 + ['confirmed'] * 3), t_ende=5.0)
+    assert [g[:3] for g in luecke['gesperrt']] == [[3.55, 4.0, 'stale']]
+    einzeln = _halte(_folge(['confirmed'] * 4 + ['refuted'] + ['confirmed'] * 4), t_ende=4.5)
+    assert einzeln['gesperrt'] == [] and einzeln['verloren'] == []
+    zwei_einzelne = _halte(_folge(['confirmed'] * 2 + ['refuted', 'occluded', 'refuted']),
+                           t_ende=2.5)                       # occluded reißt nicht ab
+    assert zwei_einzelne['verloren'] == [[2.5, 'refuted']]
+
+
+def test_halteregel_bruecke_mit_supported_und_neuer_suchauftrag():
+    """supported hält die Freigabe nur bis 0,30 m Weg seit der letzten confirmed (Radweg der
+    Welt als Odometrie), danach verloren (unconfirmed); in einer Pause der Odometrie trägt
+    supported nicht. Fällt die Folgenummer (neuer Suchauftrag), beginnt die Regel neu."""
+    verlauf = [(i / 50, 0.0, 0.0, 0.0, 0.1, 0.0, max(0.0, 0.1 * (i / 50 - 1.01)), 0.5)
+               for i in range(0, 300)]
+    proben = _folge(['confirmed', 'confirmed'] + ['supported'] * 8)
+    b = _halte(proben, verlauf=verlauf, t_ende=5.0)
+    assert b['verloren'] == [[4.05, 'unconfirmed']]
+    assert [g[:3] for g in b['gesperrt']] == [[4.05, 5.0, 'unconfirmed']]
+    pause = _halte(proben, verlauf=verlauf, t_ende=5.0, odom_pausen=[(2.9, 5.0)])
+    assert pause['verloren'] == [] and pause['gesperrt'][0][:3] == [3.05, 5.0, 'unchecked']
+    neu = _halte(_folge(['confirmed'] * 2 + ['refuted'] * 2 + ['confirmed'] * 4,
+                        folgen=[1, 2, 3, 4, 1, 2, 3, 4]), t_ende=4.0)
+    assert neu['neu_begonnen_s'] == [2.5] and neu['verloren'] == [[2.0, 'refuted']]
+    assert [g[:3] for g in neu['gesperrt']] == [[2.0, 2.5, 'refuted'], [2.5, 3.0, 'unchecked']]
 
 
 def test_lagepruefung_auswerten_mit_versetzen():
     """Wahre Lage bis 10 s bei (1, 2), dann versetzt nach (2,5, 2): Proben an der alten Lage
-    sind danach falsch; Zeit bis „verloren“, Fehlurteile und Freigabe festgehalten."""
+    sind danach falsch; Halteregel bis zum Bezug, Zeit bis „verloren“ ab dem Ereignis,
+    Fehlurteile und Freigabe festgehalten."""
     verlauf = ([(t / 50, 1.0, 2.0, 0.1, 0.0, 0.0, 0.0, 0.5) for t in range(0, 500)]
                + [(t / 50, 2.5, 2.0, 0.1, 0.0, 0.0, 0.0, 0.5) for t in range(500, 1000)])
     urteile = (['confirmed'] * 18 + ['refuted', 'confirmed']      # bis 10 s, ein Fehlurteil
@@ -1313,34 +1399,63 @@ def test_lagepruefung_auswerten_mit_versetzen():
                                                compute_ms=float(i)), 0.5 * i, 100.0)
               for i, u in enumerate(urteile, 1)]
     bereit = [(1.0, True)]
-    a = mg.lagepruefung_auswerten(proben, verlauf, 10.2, bereit)
+    a = mg.lagepruefung_auswerten(proben, verlauf, 10.2, bereit, t_ende=13.0)
     assert a['proben'] == 26 and a['urteile']['confirmed'] == 20
-    assert a['mit_aussage_bis_bezug'] == 20 and a['verloren_bis_bezug_s'] == []
+    # Bis zum Versetzen: Freigabe erworben (bei 1,0 s), nie gesperrt; das einzelne refuted
+    # bei 9,5 s sperrt nicht (confirmed 0,5 s davor) und steht unter nach_freigabe
+    assert a['freigabe_erworben_bis_bezug'] is True and a['gesperrt_bis_bezug'] == []
+    assert a['halteregel']['erste_freigabe_s'] == 1.0 and a['bis_bezug_s'] == 10.2
+    assert a['nach_freigabe_bis_bezug'] == {'confirmed': 17, 'refuted': 1}
+    assert a['luecke_max_bis_bezug_s'] == pytest.approx(0.5)
+    assert a['verloren_bis_bezug_s'] == [] and a['verloren_s'] == [12.5]
     assert a['erste_widerlegt_nach_s'] == pytest.approx(11.5 - 10.2)
     assert a['widerlegt_nach_s'] == pytest.approx(12.5 - 10.2)
     assert a['widerlegt_nach_proben'] == 5 and a['ready_bei_widerlegt'] is True
+    assert a['refuted_folge_bei_bezug'] == 0
     # confirmed an der alten Lage nach dem Sprung (Probe 21 bei 10,5 s): übersehen
     assert a['fehlurteile'] == {'confirmed_bei_falscher_lage': 1, 'refuted_bei_richtiger_lage': 1}
     assert a['fehlurteile_erste_s']['refuted_bei_richtiger_lage'] == [9.5]
     assert a['fehler_max_m'] == pytest.approx(1.5) and a['rechenzeit_ms']['max'] == 26.0
     assert a['urteile_nach_bezug'] == {'confirmed': 1, 'occluded': 1, 'refuted': 3, 'skipped': 1}
-    # Ohne Ereignis: alles bis zum Ende, keine Felder nach dem Bezug
-    ohne = mg.lagepruefung_auswerten(proben, verlauf)
+    # Ohne Ereignis: alles bis zum Ende der Beobachtung, keine Felder nach dem Bezug
+    ohne = mg.lagepruefung_auswerten(proben, verlauf, t_ende=13.0)
     assert ohne['verloren_bis_bezug_s'] == [12.5] and 'widerlegt_nach_s' not in ohne
-    assert mg.lagepruefung_auswerten([], verlauf)['mit_aussage_bis_bezug'] == 0
+    assert [g[:3] for g in ohne['gesperrt_bis_bezug']] == [[12.5, 13.0, 'refuted']]
+    leer = mg.lagepruefung_auswerten([], verlauf, t_ende=5.0)
+    assert leer['freigabe_erworben_bis_bezug'] is False and leer['gesperrt_bis_bezug'] == []
+    # Verstummt die Prüfung nach dem Erwerb, sperrt die Regel nach der Frist (veraltet)
+    stumm = mg.lagepruefung_auswerten(proben[:4], verlauf, t_ende=20.0)
+    assert [g[2] for g in stumm['gesperrt_bis_bezug']] == ['stale']
+    assert stumm['luecke_max_bis_bezug_s'] == pytest.approx(18.0)
+
+
+def test_lagepruefung_widerlegt_zaehlt_ab_dem_ereignis():
+    """Befund der Gegenprüfung: Ein refuted kurz vor dem Ereignis zählt für die Zeit bis
+    „widerlegt“ nicht mit (die Folge beginnt am Ereignis neu); es steht als offene Folge
+    da, und die volle Halteregel hätte damit schon beim ersten refuted danach verloren."""
+    verlauf = [(t / 50, 1.0, 2.0, 0.1, 0.0, 0.0, 0.0, 0.5) for t in range(0, 1000)]
+    urteile = ['confirmed'] * 19 + ['refuted', 'refuted', 'confirmed', 'refuted', 'refuted']
+    proben = [mg.lagepruefung_probe(_nachricht(i, u), 0.5 * i, 0.0)
+              for i, u in enumerate(urteile, 1)]
+    a = mg.lagepruefung_auswerten(proben, verlauf, 10.2, [(0.0, True)], t_ende=12.0)
+    assert a['refuted_folge_bei_bezug'] == 1
+    assert a['widerlegt_nach_s'] == pytest.approx(12.0 - 10.2)
+    assert a['widerlegt_nach_proben'] == 4
+    assert a['verloren_s'] == [10.5] and a['verloren_bis_bezug_s'] == []
+    assert a['gesperrt_bis_bezug'] == []
 
 
 def test_erwartet_lagepruefung_nur_mit_schalter():
     beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
     plan = [{'id': 'v1', 'art': 'versetzen'}]
     mg.erwartet_lagepruefung_pruefen({}, mg.schalter_voll())
-    mg.erwartet_lagepruefung_pruefen({'lagepruefung_nie_verloren': True}, beob)
+    mg.erwartet_lagepruefung_pruefen({'lagepruefung_nie_gesperrt': True}, beob)
     mg.erwartet_lagepruefung_pruefen({'lagepruefung_widerlegt_s': 2.0}, beob, plan)
     mg.erwartet_lagepruefung_pruefen({'lagepruefung_widerlegt_s': {
         'frist_aus': ['global_scan_localizer', 'pose_check_period_s']}}, beob, plan)
     for erwartet, voll, ereignisse, text in (
-            ({'lagepruefung_nie_verloren': True}, mg.schalter_voll(), (), 'ab beobachten'),
-            ({'lagepruefung_nie_verloren': 'ja'}, beob, (), 'nur true'),
+            ({'lagepruefung_nie_gesperrt': True}, mg.schalter_voll(), (), 'ab beobachten'),
+            ({'lagepruefung_nie_gesperrt': 'ja'}, beob, (), 'nur true'),
             ({'lagepruefung_widerlegt_s': -1}, beob, plan, 'Zahl ab 0'),
             ({'lagepruefung_widerlegt_s': 2.0}, beob, (), 'Bezug')):
         with pytest.raises(ValueError, match=text):
