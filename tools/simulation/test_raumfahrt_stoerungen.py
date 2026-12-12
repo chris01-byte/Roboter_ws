@@ -1522,6 +1522,37 @@ def test_drehung_beim_tragen_verteilt_statt_sprung():
     assert m <= rst.ODOM_GLEICH_WAHR_M and rad <= rst.ODOM_GLEICH_WAHR_RAD
 
 
+@pytest.mark.parametrize('befehl', [(0.02, 0.0), (0.10, 0.0), (0.10, -0.2), (-0.05, 0.1)])
+def test_drehung_beim_tragen_waehrend_die_raeder_fahren(befehl):
+    """Lauf wf_pruefen_g2_sprung_2: Nach dem Absetzen fuhr Nav2 an, während die Hand noch
+    drehte; die Welt rechnete den Weg des Schritts erst mit der Drehrate der Räder und
+    drehte danach, die fehlerfreie Odometrie auf dem Bogen mit der ganzen Drehrate
+    (1,8·10⁻⁶ m, odom_gleich_wahr falsch; bei 0,10 m/s bis 2,5·10⁻⁴ m). Seither liegt
+    auch der Weg der Welt auf diesem Bogen: getrennt_ideal bleibt gleich der wahren Lage."""
+    welt = _welt(start=(10.0, 10.0, 0.0))
+    _anhalten(welt)
+    welt.versetzen(relativ=(1.0, 0.0, 0.6), drehrate_radps=0.5)
+    groesste, gedreht_beim_fahren = 0.0, 0
+    for _ in range(150):
+        vorher = welt.tragen is not None
+        welt.integrate(befehl, 0.01)
+        gedreht_beim_fahren += vorher and abs(float(welt.velocity[0])) > 1e-6
+        groesste = max(groesste, max(rst.odom_abweichung(welt)))
+    assert gedreht_beim_fahren > 50          # der Fall kommt vor: Räder fahren beim Tragen
+    assert welt.tragen is None and welt.travel > 0.01
+    assert groesste <= 1e-12 < rst.ODOM_GLEICH_WAHR_M
+
+
+def test_bogen_weg_wie_der_schritt_der_odometrie():
+    """bogen_weg rechnet wie Odometrie.schritt (fehlerfreier Kreisel), auch geradeaus."""
+    for v, omega in ((0.1, 0.3), (0.1, 0.0), (-0.05, -0.7), (0.0, 0.5)):
+        odo = rst.Odometrie()
+        odo.lage[:] = 1.0, 2.0, 0.4
+        odo.schritt(v, omega * 0.01, 0.01)
+        assert rst.bogen_weg(1.0, 2.0, 0.4, v, omega, 0.01) == pytest.approx(
+            tuple(odo.lage[:2]), abs=1e-15)
+
+
 def test_drehung_beim_tragen_mit_massstab_und_ohne_rate_wie_vorher():
     """Der Kreisel sieht die verteilte Drehung mit seinem Maßstab (wie jede Drehung);
     ohne Rate und ohne Kreisel genau das Verhalten von vorher (Sprung)."""

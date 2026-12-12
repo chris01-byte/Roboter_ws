@@ -123,7 +123,7 @@ from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne R
     TRAGEN_DREHRATE_RADPS,
     Bewegungsmelder, Ereignisplan, Odometrie, abbrechen_ausfuehren, auftraege_fuer,
     auftraege_pruefen, bereit_vor_erstem_auftrag, ereignisse_pruefen, knoten_beenden,
-    warten_auf,
+    warten_auf, bogen_weg,
     gier_differenz, odom_abweichung, odom_pause_aktiv, odom_rahmen_start, odometrie_bauen,
     odometrie_konfig, odometrie_werte, quote_klasse, rahmen_nach_versetzen, stoerungen_fuer,
     tuer_von, versatz_ziel, welt_zu_odom)
@@ -1194,13 +1194,22 @@ class RaumfahrtWelt(GrundrissWelt):
                     # Boden (Schlupf je Rad), die Radgeber zählen die Raddrehung,
                     # der Kreisel sieht die ganze wahre Drehung des Schritts
                     rad = self.motoren.schritt(command, h)
-                    gier_vorher = float(self.pose[2])
+                    x_vorher, y_vorher, gier_vorher = (float(a) for a in self.pose)
                     World.integrate(self, odometrie.boden(rad[0], rad[1]), h, 1e-9)
                     if self.tragen is not None:
                         # Seit Wiederfinden Commit 15: Drehung von Hand nach dem Absetzen
                         # (versetzen mit drehrate_radps); der Kreisel sieht sie mit
                         rest = self.tragen['rest']
                         teil = math.copysign(min(abs(rest), self.tragen['rate'] * h), rest)
+                        if float(self.velocity[0]) != 0.0:
+                            # Fahren die Räder, während die Hand dreht, liegt der Weg des
+                            # Schritts auf dem Bogen mit der ganzen Drehrate (Räder und
+                            # Hand), wie ihn der Kreisel misst; nicht erst gefahren und
+                            # danach gedreht (sonst wich die fehlerfreie Odometrie ab:
+                            # Lauf wf_pruefen_g2_sprung_2, 1,8·10⁻⁶ m)
+                            self.pose[0], self.pose[1] = bogen_weg(
+                                x_vorher, y_vorher, gier_vorher, float(self.velocity[0]),
+                                float(self.velocity[1]) + teil / h, h)
                         self.pose[2] += teil
                         self.tragen['rest'] = rest - teil
                         if abs(self.tragen['rest']) <= 1e-12:

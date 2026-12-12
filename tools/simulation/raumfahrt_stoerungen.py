@@ -75,6 +75,18 @@ def gier_differenz(a: float, b: float) -> float:
     return math.atan2(math.sin(a - b), math.cos(a - b))
 
 
+def bogen_weg(x: float, y: float, gier: float, v: float, omega: float, h: float) -> tuple:
+    """(x, y) nach einem Schritt der Länge ``h`` auf dem Bogen mit Tempo ``v`` und
+    Drehrate ``omega`` ab (x, y, gier); dieselbe Rechnung wie ``Odometrie.schritt``.
+
+    Seit dem Lauf wf_pruefen_g2_sprung_2: Die Welt rechnet damit den Weg eines Schritts,
+    in dem die Räder fahren und die Hand zugleich dreht (Drehung beim Tragen)."""
+    if abs(omega) > 1e-9:
+        return (x + v / omega * (math.sin(gier + omega * h) - math.sin(gier)),
+                y - v / omega * (math.cos(gier + omega * h) - math.cos(gier)))
+    return x + v * h * math.cos(gier), y + v * h * math.sin(gier)
+
+
 class Odometrie:
     """Veröffentlichte Odometrie getrennt von der wahren Lage (Entwurf 3.1).
 
