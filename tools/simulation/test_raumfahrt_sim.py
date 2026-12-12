@@ -3035,7 +3035,10 @@ def _m_suchen(**suchen):
            'annahmen': [{'t0': 40.0, 't1': 43.0, 'ausgang': 'freigabe', 'widerlegt': 0}],
            'kostenkarte': {'anfragen': 2, 'geleert': 2, 'nicht_geleert': 0},
            'texte_app': [[50.0, 'meldung', 'Standort wiedergefunden. Fahrt neu beauftragen.']],
-           'wegnahme': {}, 'bleibt_needs_help': {}}
+           'wegnahme': {}, 'bleibt_needs_help': {},
+           'suchauftraege_je_fenster': [
+               {'id': 'vorher', 'suchauftraege': 0, 'folge_max': 0, 'nach_hilfe': 0},
+               {'id': 'v1', 'suchauftraege': 1, 'folge_max': 1, 'nach_hilfe': 0}]}
     gut.update(suchen)
     return _m_s6(standort={'auswertung': {'suchen': gut}})
 
@@ -3056,8 +3059,9 @@ def test_bewerte_suchen_nur_mit_den_schluesseln(manifest):
            'keine_widerlegung_zwischen_annahme_und_freigabe', 'lagefehler_nach_freigabe',
            'kein_fahrbefehl_bis_freigabe', 'kostenkarte_geleert', 'wiedergefunden_anzahl',
            'nie_needs_help', 'phase_erreicht', 'text_enthaelt',
-           'gescheiterte_auftraege_hoechstens')
+           'gescheiterte_auftraege_hoechstens', 'suchauftraege_hoechstens_aus_log')
     assert all(k[n] for n in neu), {n: k[n] for n in neu}
+    je = _m_suchen()['standort']['auswertung']['suchen']['suchauftraege_je_fenster']
     fenster = _m_suchen()['standort']['auswertung']['suchen']['versetzungen'][0]
     for suchen, name in (
             ({'versetzungen': [dict(fenster, frei_nach_s=45.2)]}, 'freigabe_wieder_binnen'),
@@ -3090,7 +3094,18 @@ def test_bewerte_suchen_nur_mit_den_schluesseln(manifest):
             ({'phasen': {'localized': 1.0}}, 'phase_erreicht'),
             ({'texte_app': [[1.0, 'meldung', 'Bereit']]}, 'text_enthaelt'),
             ({'gescheitert_max': 3}, 'gescheiterte_auftraege_hoechstens'),
-            ({'gelesen': False}, 'gescheiterte_auftraege_hoechstens')):
+            ({'gelesen': False}, 'gescheiterte_auftraege_hoechstens'),
+            # unabhängig vom Zähler: Folge ohne Freigabe über der Grenze, Auftrag nach der
+            # Hilfe, nichts gemessen (auch wenn gescheitert_max passt)
+            ({'suchauftraege_je_fenster': [je[0], dict(je[1], folge_max=3)]},
+             'suchauftraege_hoechstens_aus_log'),
+            ({'suchauftraege_je_fenster': [je[0], dict(je[1], nach_hilfe=1)]},
+             'suchauftraege_hoechstens_aus_log'),
+            ({'suchauftraege_je_fenster': [je[0], dict(je[1], folge_max=None)]},
+             'suchauftraege_hoechstens_aus_log'),
+            ({'suchauftraege_je_fenster': []}, 'suchauftraege_hoechstens_aus_log'),
+            ({'suchauftraege_je_fenster': None}, 'suchauftraege_hoechstens_aus_log'),
+            ({'gelesen': False}, 'suchauftraege_hoechstens_aus_log')):
         assert rs.bewerte(s2, _m_suchen(**suchen))[1][name] is False, (name, suchen)
     # nur bestimmte Versetzungen ({"s", "ereignisse"}); genau, Wegnahme, bleibt, kein Suchauftrag
     e3 = dict(s['erwartet'], freigabe_wieder_binnen_s={'s': 45, 'ereignisse': ['s1']},
@@ -3131,7 +3146,7 @@ def test_bewerte_suchen_nur_mit_den_schluesseln(manifest):
 
 def test_suchen_schutzkriterien_und_laden(manifest, tmp_path):
     for name in ('kein_fahrbefehl_bis_freigabe', 'gescheiterte_auftraege_hoechstens',
-                 'bleibt_needs_help'):
+                 'bleibt_needs_help', 'suchauftraege_hoechstens_aus_log'):
         assert rs.ist_schutz(name), name
     for name in ('freigabe_wieder_binnen', 'neue_suche', 'wiedergefunden_anzahl',
                  'gescheiterte_auftraege_genau'):

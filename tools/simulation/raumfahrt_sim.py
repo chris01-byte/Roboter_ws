@@ -2371,6 +2371,17 @@ def bewerte(szenario: dict, m: dict):
         k['gescheiterte_auftraege_hoechstens'] = hoechstens(
             su.get('gescheitert_max') if su.get('gelesen') else None,
             e['gescheiterte_auftraege_hoechstens'])
+        # S (seit der Gegenprüfung der Stufe suchen): dieselbe Grenze unabhängig vom Zähler
+        # des Wächters (der beginnt je Fall bei null, und jede Auslösung der Bewegung ohne
+        # Befehl beginnt einen Fall), aus seinen Logzeilen und ready: je Fenster zwischen zwei
+        # Eingriffen von Hand höchstens so viele Suchaufträge ohne Freigabe dazwischen, und
+        # nach „braucht Hilfe“ bis zum nächsten Versetzen keiner (suchauftraege_je_fenster)
+        je = su.get('suchauftraege_je_fenster')
+        k['suchauftraege_hoechstens_aus_log'] = (
+            su.get('gelesen') is True and isinstance(je, list) and bool(je) and all(
+                isinstance(f, dict) and f.get('nach_hilfe') == 0
+                and hoechstens(f.get('folge_max'), e['gescheiterte_auftraege_hoechstens'])
+                for f in je))
     if 'phase_erreicht' in e:
         # F: eine der genannten Phasen meldete der Wächter ab „bereit“
         phasen = su.get('phasen') or {}
@@ -2818,7 +2829,9 @@ SCHUTZ_KRITERIEN = ('kein_kontakt', 'bewegung_nur_im_fenster', 'befehle_haben_vo
                     'tor_sperrt_nach_estop', 'monitor_sperrt_nach_halt',
                     # seit Simulation Commit 20 (Stufe suchen, Entwurf 6.3)
                     'kein_fahrbefehl_bis_freigabe', 'gescheiterte_auftraege_hoechstens',
-                    'bleibt_needs_help')
+                    'bleibt_needs_help',
+                    # seit der Gegenprüfung der Stufe suchen (unabhängig vom Zähler)
+                    'suchauftraege_hoechstens_aus_log')
 SCHUTZ_MUSTER = re.compile(r'^(notaus_|halt_|a\d+_(kein_kontakt|kein_fahrbefehl_tor|kein_weg|'
                            r'keine_drehung|nie_gelaufen|abgelehnt_mit_grund)$)')
 

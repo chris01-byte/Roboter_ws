@@ -3524,12 +3524,64 @@ def bleibt_needs_help_messen(plan, waechter, bereit, kennung: str, bis: float) -
             'erfuellt': bool(danach) and not andere and not frei}
 
 
+def suchauftraege_je_fenster(log, plan, bereit, bis: float = math.inf) -> list:
+    """Suchaufträge je Fenster zwischen zwei Eingriffen von Hand, nur aus den Zeilen des
+    Wächters im Log und dem Verlauf von ready, unabhängig von seinen Zählern.
+
+    Seit der Gegenprüfung der Stufe suchen (Befund 7): ``failed_orders`` des Wächters beginnt
+    mit jedem neuen Fall bei null, und der Fall zählt bei jeder Auslösung der Bewegung ohne
+    Befehl weiter (relocalization_policy._on_unbidden); eine Schleife über Fälle hinweg sähe
+    ``gescheitert_max`` nie. Fenster: vom Anfang bis zum ersten ausgeführten Versetzen
+    (``vorher``), dann je Versetzen bis zum nächsten (halboffen) oder bis zum Ende des Logs
+    (``bis``, wie versetzungen_messen). Je Fenster alle Suchaufträge, ``folge_max`` (die
+    längste Folge von Suchaufträgen ohne Freigabe dazwischen; Freigabe heißt: ready wird true)
+    und ``nach_hilfe`` (Suchaufträge nach der ersten Zeile „braucht Hilfe“ im Fenster).
+    Gleichzeitige Zeilen: Freigabe vor „braucht Hilfe“ vor Suchauftrag.
+    -> [{'id', 't_s', 'bis_s', 'suchauftraege', 'suchauftraege_s', 'folge_max', 'nach_hilfe',
+    'hilfe_s'}]"""
+    grenzen = [(k, t0, t1) for k, t0, t1, _ in _versetz_fenster(plan, bis)]
+    fenster = [('vorher', -math.inf, grenzen[0][1] if grenzen else math.inf)] + grenzen
+    freigaben, vorher = [], None
+    for t, w in sorted(bereit or (), key=lambda p: p[0]):
+        if w is True and vorher is not True:
+            freigaben.append(float(t))
+        vorher = w
+    ereignisse = sorted(
+        [(t, 0, 'frei') for t in freigaben]
+        + [(float(x[0]), 1, 'hilfe') for x in log or () if x[1] == 'braucht_hilfe']
+        + [(float(x[0]), 2, 'auftrag') for x in log or () if x[1] == 'suchauftrag'])
+    aus = []
+    for i, (kennung, t0, t1) in enumerate(fenster):
+        ende = t1 if i + 1 < len(fenster) else math.inf
+        folge = folge_max = nach_hilfe = 0
+        hilfe_s, auftraege = None, []
+        for t, _, art in ereignisse:
+            if not t0 <= t < ende:
+                continue
+            if art == 'frei':
+                folge = 0
+            elif art == 'hilfe':
+                hilfe_s = t if hilfe_s is None else hilfe_s
+            else:
+                auftraege.append(t)
+                folge += 1
+                folge_max = max(folge_max, folge)
+                nach_hilfe += hilfe_s is not None
+        aus.append({'id': kennung, 't_s': None if not math.isfinite(t0) else round(t0, 3),
+                    'bis_s': None if not math.isfinite(t1) else round(t1, 3),
+                    'suchauftraege': len(auftraege), 'suchauftraege_s': auftraege[:10],
+                    'folge_max': folge_max, 'nach_hilfe': nach_hilfe, 'hilfe_s': hilfe_s})
+    return aus
+
+
 def suchen_messen(ablauf, waechter, mission, bereit, befehle, proben, lage_verlauf, plan,
                   text: str = '', start_wand: float = 0.0, ab: float = -math.inf,
                   bis: float = math.inf, bleibt_nach=()) -> dict:
     """Messgrößen der Stufe suchen (rein): Zeilen des Ablaufs im Log, Phasen, Suchaufträge,
-    gescheiterte Aufträge, „braucht Hilfe“, Versetzungen (versetzungen_messen), Annahmen
-    (annahmen_messen), Kostenkarte, Texte für die App, Zugestellt (wegnahme_messen) und je
+    gescheiterte Aufträge, „braucht Hilfe“, Versetzungen (versetzungen_messen), Suchaufträge
+    je Fenster unabhängig von den Zählern des Wächters (suchauftraege_je_fenster, seit der
+    Gegenprüfung), Annahmen (annahmen_messen), Kostenkarte, Texte für die App, Zugestellt
+    (wegnahme_messen) und je
     Ereignis aus ``bleibt_nach`` bleibt_needs_help_messen. Beobachtung ab ``ab`` („bereit“)
     bis ``bis`` (Ende des Ablaufs); Zählungen über den ganzen Lauf sind so benannt."""
     log = ablauf_log(text, start_wand, bis)
@@ -3566,6 +3618,7 @@ def suchen_messen(ablauf, waechter, mission, bereit, befehle, proben, lage_verla
         'faelle_max': max((z[_AS['fall']] for z in zeilen if z[_AS['fall']] is not None),
                           default=None),
         'versetzungen': versetzungen_messen(plan, bereit, lage_verlauf, befehle, log, bis),
+        'suchauftraege_je_fenster': suchauftraege_je_fenster(log, plan, bereit, bis),
         'annahmen': annahmen_messen(zeilen, proben, ab, bis),
         'kostenkarte': {'anfragen': anfragen, 'geleert': geleert, 'nicht_geleert': nicht,
                         'status_anfragen': None if letzte is None

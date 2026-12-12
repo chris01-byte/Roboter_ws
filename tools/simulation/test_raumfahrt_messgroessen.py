@@ -2610,6 +2610,48 @@ def test_phasen_wegnahme_und_bleibt_needs_help():
     assert not mg.bleibt_needs_help_messen(plan, w3, [], 'fehlt', 80.0)['erfuellt']
 
 
+def _log_eintrag(t, art):
+    return [t, art, 'x'] + ([None] if art == 'suchauftrag' else [])
+
+
+def test_suchauftraege_je_fenster_unabhaengig_vom_zaehler():
+    """Gegenprüfung der Stufe suchen (Befund 7): Suchaufträge je Fenster zwischen zwei
+    Eingriffen von Hand aus Log und ready, ohne die Zähler des Wächters (der Fall und damit
+    failed_orders beginnt bei jeder Auslösung neu). Folge ohne Freigabe, nach „braucht Hilfe“."""
+    plan = _plan_versetzen(('v1', 10.0, 2.0), ('s1', 140.0, 1.0))
+    bereit = [(1.0, True), (11.0, False), (30.0, True), (31.0, True), (40.0, False)]
+    log = [_log_eintrag(t, a) for t, a in (
+        (15.0, 'suchauftrag'),            # v1: Auftrag, Freigabe bei 30
+        (45.0, 'suchauftrag'), (80.0, 'suchauftrag'), (110.0, 'braucht_hilfe'),
+        (141.0, 'suchauftrag'), (150.0, 'wiedergefunden'))]
+    x = mg.suchauftraege_je_fenster(log, plan, bereit, 200.0)
+    assert [(f['id'], f['t_s'], f['bis_s'], f['suchauftraege'], f['folge_max'],
+             f['nach_hilfe']) for f in x] == [
+        ('vorher', None, 10.0, 0, 0, 0), ('v1', 10.0, 140.0, 3, 2, 0),
+        ('s1', 140.0, 200.0, 1, 1, 0)]
+    assert x[1]['hilfe_s'] == 110.0 and x[1]['suchauftraege_s'] == [15.0, 45.0, 80.0]
+    # ready, das true bleibt, ist keine neue Freigabe; ohne Freigabe zählt die Folge weiter
+    # (eine Schleife über Fälle: der Zähler des Wächters stünde jedes Mal bei 1)
+    schleife = [_log_eintrag(t, 'suchauftrag') for t in (15.0, 45.0, 80.0, 120.0)]
+    y = mg.suchauftraege_je_fenster(schleife, plan, [(1.0, True), (11.0, False)], 200.0)
+    assert y[1]['folge_max'] == 4 and y[1]['nach_hilfe'] == 0
+    # nach „braucht Hilfe“ noch ein Auftrag im selben Fenster; der nächste Eingriff beginnt neu
+    nach = log[:4] + [_log_eintrag(120.0, 'suchauftrag')] + log[4:]
+    z = mg.suchauftraege_je_fenster(nach, plan, bereit, 200.0)
+    assert z[1]['nach_hilfe'] == 1 and z[1]['folge_max'] == 3 and z[2]['nach_hilfe'] == 0
+    # gleichzeitig: Hilfe vor dem Auftrag (streng), Freigabe vor dem Auftrag; Grenze des
+    # Fensters halboffen (ein Auftrag genau beim Versetzen gehört zum neuen Fenster)
+    gleich = [_log_eintrag(t, a) for t, a in ((20.0, 'braucht_hilfe'), (20.0, 'suchauftrag'),
+                                               (140.0, 'suchauftrag'))]
+    g = mg.suchauftraege_je_fenster(gleich, plan, [(1.0, True), (11.0, False)], 200.0)
+    assert g[1]['nach_hilfe'] == 1 and g[1]['suchauftraege'] == 1
+    assert g[2]['suchauftraege'] == 1 and g[2]['nach_hilfe'] == 0
+    # ohne Versetzen ein Fenster über den ganzen Lauf; leer ohne Log
+    assert [(f['id'], f['suchauftraege']) for f in mg.suchauftraege_je_fenster(
+        schleife, [], bereit, 200.0)] == [('vorher', 4)]
+    assert mg.suchauftraege_je_fenster([], [], [], 5.0)[0]['folge_max'] == 0
+
+
 def test_suchen_messen_zusammen():
     """suchen_messen: Zählungen aus Log und Verlauf, needs_help mit gescheiterten Aufträgen,
     Texte der App, Kostenkarte; leerer Verlauf heißt nicht gelesen."""
@@ -2637,6 +2679,8 @@ def test_suchen_messen_zusammen():
     assert x['kostenkarte']['anfragen'] == 1 and x['kostenkarte']['geleert'] == 1
     assert len(x['texte_app']) == 2 and x['wiedergefunden_ab_bereit'] == 0
     assert x['versetzungen'] == [] and x['wegnahme'] == {}
+    assert [(f['id'], f['suchauftraege'], f['folge_max'], f['nach_hilfe'], f['hilfe_s'])
+            for f in x['suchauftraege_je_fenster']] == [('vorher', 2, 2, 0, 70.0)]
     leer = mg.suchen_messen([], [], [], [], {}, [], [], [])
     assert not leer['gelesen'] and leer['needs_help'] is None and leer['gescheitert_max'] is None
 
