@@ -2,7 +2,7 @@
  "schema": 1,
  "zweck": "Szenarien des Pakets Wiederfinden, Stufe beobachten (Entwurf Wiederfinden 6.3 wf_beobachten, Commit 9), auf der heutigen gespielten Wohnung: Welt, Sensor und Budgets aus dem Manifest des Auftrags (welt_aus), das unverändert bleibt. Mit „bewertung“ 2 gelten in jedem Lauf die allgemeinen Kriterien (Schalternachweis, Befehlskette mit dem Sender der Lageprüfung, Vorläufer jedes Fahrbefehls, Bewegung nur in erklärten Fenstern). Beobachten heißt: Die laufende Lageprüfung rechnet und sendet, niemand handelt danach; der Lauf hält jede Probe fest (ergebnis.lagepruefung).",
  "qualifikation": "nur_software_cloud_ros2_jazzy",
- "festgelegt": "2026-12-12 vor dem ersten Lauf (Paket Wiederfinden, Commit 9; Entwurf Wiederfinden 6.3 und 5 Zeilen 8 und 9). Gespielte Wohnung des Manifests des Auftrags, keine echten Wohnungsdaten. Grenzen ohne Zahlen aus K-6k: 2,0 s ist die Frist der Stufe pruefen (pose_check_timeout_s, Entwurf Wiederfinden 2.4); das Versetzen ist die benannte Stufe getragen der Simulation (Größenordnung, keine Grenze).",
+ "festgelegt": "2026-12-12 vor dem ersten Lauf (Paket Wiederfinden, Commit 9; Entwurf Wiederfinden 6.3 und 5 Zeilen 8 und 9). Gespielte Wohnung des Manifests des Auftrags, keine echten Wohnungsdaten. Grenzen ohne Zahlen aus K-6k: 2,0 s ist die Frist der Stufe pruefen (pose_check_timeout_s, Entwurf Wiederfinden 2.4); das Versetzen ist eine Zelle der Matrix der Simulation (1,0 m quer, über der Starttoleranz; Größenordnung, keine Grenze). Nachtrag nach dem ersten Lauf (12.12.2026): statt der Stufe getragen (1,5 m und 60°) ohne Drehung, weil die Simulation die Drehung beim Tragen als Sprung der Odometrie in einem Schritt gibt; AMCL wurde davon sofort unsicher und der Wächter sperrte (README_RAUMFAHRT.md, Abschnitt Wiederfinden beobachten).",
  "welt_aus": "../raumfahrt_szenarien.json",
  "bewertung": 2,
  "szenarien": [
@@ -37,7 +37,7 @@
   },
   {
    "id": "wf_beobachten_versetzt",
-   "beschreibung": "Wie gleicher_raum mit wiederfinden=beobachten und getrennter Odometrie (getrennt_ideal); 3 s nach dem Ende des ersten Auftrags im Stand von Hand versetzt (Stufe getragen, quer zur längeren Seite des Labors, 1,5 m und 60°; die Odometrie zählt 0 m und über den Kreisel die Drehung, wie K-6k), 10 s nach dem Ende des ersten Auftrags ein zweiter Auftrag in die Küche (direkt wie die App). Erwartet: erster Auftrag wie die Grundlinie; bis zum Versetzen nie „verloren“; nach dem Versetzen meldet die Lageprüfung binnen 2,0 s zweimal refuted in Folge (Zeit und Zahl der Proben bis dahin festgehalten). Die Stufe greift nicht ein: Der Wächter gibt bei falscher Lage weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage – die bekannte Lücke (unten), festgehalten im Block des zweiten Auftrags und in lage_messgroessen.",
+   "beschreibung": "Wie gleicher_raum mit wiederfinden=beobachten und getrennter Odometrie (getrennt_ideal); 3 s nach dem Ende des ersten Auftrags im Stand von Hand versetzt (1,0 m quer zur längeren Seite des Labors, ohne Drehung; die Odometrie zählt 0 m wie in K-6k), 10 s nach dem Ende des ersten Auftrags ein zweiter Auftrag in die Küche (direkt wie die App). Erwartet: erster Auftrag wie die Grundlinie; bis zum Versetzen nie „verloren“; nach dem Versetzen meldet die Lageprüfung binnen 2,0 s zweimal refuted in Folge (Zeit und Zahl der Proben bis dahin festgehalten). Die Stufe greift nicht ein: Der Wächter gibt bei falscher Lage weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage – die bekannte Lücke (unten), festgehalten im Block des zweiten Auftrags und in lage_messgroessen.",
    "start": [
     0.8,
     0.8,
@@ -72,10 +72,9 @@
       "steht": true
      },
      "ort": {
-      "stufe": "getragen",
+      "verschiebung_m": 1.0,
       "richtung": "quer",
-      "vorzeichen": "minus",
-      "drehsinn": "rechts"
+      "vorzeichen": "minus"
      }
     }
    ],

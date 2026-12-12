@@ -2560,3 +2560,33 @@ def test_manifest_lagepruefung_nur_mit_schalter(tmp_path):
                 s['erwartet'], lagepruefung_nie_verloren=False)), 'nur true')):
         with pytest.raises(ValueError, match=text):
             rs.lade_manifest(mit(aendern))
+
+
+def test_endlage_eines_auftrags_vor_einem_versetzen_im_nachlauf():
+    """Befund im Lauf wf_beobachten_versetzt (12.12.2026): Das Versetzen 3 s nach dem Ende
+    der ersten Mission fiel in deren Nachlauf (5 s); Endlage und Ziel des ersten Auftrags
+    galten dem Ort nach dem Tragen (ziel_erreicht_wahr falsch, 1,59 m). Seitdem zählt die
+    Lage unmittelbar vor dem ersten Versetzen nach dem Ende der Mission; ohne Versetzen
+    oder ohne Ende der Mission wie vorher."""
+    jetzt = [0.61, 1.95, -0.77]
+    sprung = {'t_s': 63.17, 'von': [2.11, 1.95, 0.28], 'nach': jetzt}
+    assert rs.endlage_vor_versetzen(jetzt, [sprung], 60.12) == ([2.11, 1.95, 0.28], 63.17)
+    assert rs.endlage_vor_versetzen(jetzt, [], 60.12) == (jetzt, None)
+    assert rs.endlage_vor_versetzen(jetzt, [sprung], None) == (jetzt, None)
+    # Ein Versetzen in laufender Mission (vor ihrem Ende) bleibt Teil der Fahrt
+    assert rs.endlage_vor_versetzen(jetzt, [dict(sprung, t_s=50.0)], 60.12) == (jetzt, None)
+    # Mehrere: das erste nach dem Ende zählt
+    zweiter = {'t_s': 64.0, 'von': [0.61, 1.95, -0.77], 'nach': [1.0, 1.0, 0.0]}
+    assert rs.endlage_vor_versetzen([1.0, 1.0, 0.0], [zweiter, sprung], 60.12)[1] == 63.17
+    # Der Block des Auftrags nennt den Sprung
+    roh = {'nummer': 1, 'raum': 'Labor', 'weg': 'werkzeug', 'warte_auf': 'nichts',
+           't_gesendet_s': 22.0, 't_beobachtet_bis_s': 65.2, 'lief': True, 'weg_start': 0.0,
+           'weg_ende': 1.79, 'kontakte_vorher': 0, 'kontakte_nachher': 0,
+           'endpose': [2.11, 1.95, 0.28], 'endpose_vor_versetzen_s': 63.17}
+    missionen = [(25.0, 'running', 'fahre_zum_raum', '', None),
+                 (60.12, 'success', 'angekommen', 'Raumziel erreicht.', None)]
+    block = rs.auftrag_block(roh, {}, missionen, [], [], [], [], [2.2, 2.0, 0.0])
+    assert block['endpose_vor_versetzen_s'] == 63.17 and block['ziel']['xy_m'] < 0.15
+    ohne = rs.auftrag_block({k: v for k, v in roh.items() if k != 'endpose_vor_versetzen_s'},
+                            {}, missionen, [], [], [], [], [2.2, 2.0, 0.0])
+    assert 'endpose_vor_versetzen_s' not in ohne

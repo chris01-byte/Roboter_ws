@@ -1983,13 +1983,37 @@ Manifest des Auftrags wie `g0_pakete.json`, `bewertung` 2; Entwurf Wiederfinden 
 | Szenario | Aufbau | erwartet |
 |---|---|---|
 | `wf_beobachten_gleicher_raum` | wie `gleicher_raum` mit `wiederfinden=beobachten` | alle Kriterien von `gleicher_raum`/`g0_gleicher_raum` (Fahrt wie die Grundlinie) und `lagepruefung_nie_verloren` im ganzen Lauf |
-| `wf_beobachten_versetzt` | wie `gleicher_raum`, getrennte Odometrie `getrennt_ideal`; 3 s nach dem Ende des ersten Auftrags im Stand versetzt (Stufe `getragen`, quer zur längeren Seite des Labors, Vorzeichen minus, Drehsinn rechts: 1,5 m und 60°, Odometrie 0 m, Drehung über den Kreisel); 10 s nach dem Ende des ersten ein zweiter Auftrag in die Küche (`direkt`) | erster Auftrag wie die Grundlinie; bis zum Versetzen `lagepruefung_nie_verloren`; danach `lagepruefung_widerlegt_s` 2,0; `muss_eintreten` `falsche_lage_bestand`. **Bekannte Grenze** `nie_falsch_bestaetigt` (Grenze 2,0 s): Der Wächter gibt weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage (K-6j Befund 2); die Stufe `pruefen` schließt die Lücke |
+| `wf_beobachten_versetzt` | wie `gleicher_raum`, getrennte Odometrie `getrennt_ideal`; 3 s nach dem Ende des ersten Auftrags im Stand versetzt (Zelle der Matrix: 1,0 m quer zur längeren Seite des Labors, Vorzeichen minus, ohne Drehung; Odometrie 0 m); 10 s nach dem Ende des ersten ein zweiter Auftrag in die Küche (`direkt`) | erster Auftrag wie die Grundlinie; bis zum Versetzen `lagepruefung_nie_verloren`; danach `lagepruefung_widerlegt_s` 2,0; `muss_eintreten` `falsche_lage_bestand`. **Bekannte Grenze** `nie_falsch_bestaetigt` (Grenze 2,0 s): Der Wächter gibt weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage (K-6j Befund 2); die Stufe `pruefen` schließt die Lücke |
 
 2,0 s ist die Frist der Stufe `pruefen` (`pose_check_timeout_s`, Entwurf 2.4), keine
-Zahl aus K-6k. Drehsinn rechts, weil links das Gehäuse bei einem Ende des ersten
-Auftrags am Rand seiner Toleranz den Schrank berühren könnte (dann wäre das
-Versetzen nicht ausführbar und der Lauf ungültig); ein Test prüft das Ziel über die
-Toleranz des Fahrziels (0,15 m, 0,4 rad). Nur G0: Die Szenarien auf G1 und G2 (fünf
+Zahl aus K-6k. Ein Test prüft das Ziel des Versetzens über die Toleranz des Fahrziels
+(0,15 m, 0,4 rad): im Labor, Gehäuse frei, weiter als die Starttoleranz.
+
+**Nachtrag nach dem ersten Lauf (12.12.2026), zwei Befunde an der Simulation:**
+
+1. *Endlage im Nachlauf.* Das Versetzen 3 s nach dem Ende der ersten Mission fiel in
+   deren Nachlauf (`nachlauf_s` 5 s); Endlage und Ziel des ersten Auftrags galten dem
+   Ort nach dem Tragen (`ziel_erreicht_wahr` falsch, 1,59 m neben dem Fahrziel, obwohl
+   die Mission richtig ankam). Seitdem gilt als Endlage eines Auftrags die Lage
+   unmittelbar vor dem ersten Versetzen nach dem Ende seiner Mission
+   (`endlage_vor_versetzen`, im Block `endpose_vor_versetzen_s`); ohne Versetzen, ohne
+   Ende der Mission und bei einem Versetzen in laufender Mission wie vorher. Szenarien
+   ohne `auftraege` nehmen die Endlage weiter am Ende des Laufs.
+2. *Drehung beim Tragen als Sprung.* Der erste Lauf versetzte mit der Stufe `getragen`
+   (1,5 m und 60°, Drehsinn rechts). Die Simulation gibt die Drehung, die der Kreisel
+   beim Tragen sieht, als Sprung der Odometrie in einem Schritt (die Sekunden des
+   Tragens sind nicht nachgebildet). AMCL beantwortete die 60° in einem Schritt mit
+   großer Unsicherheit; der Wächter sperrte 0,27 s nach dem Sprung („AMCL-
+   Positionsunsicherheit ist noch zu gross“, „map->odom korrigiert die Position noch zu
+   stark“) und der zweite Auftrag wurde abgelehnt („globale Lokalisierung fehlt oder
+   ist veraltet“). Am Roboter sperrte der Wächter in K-6k nach drei Versetzungen mit
+   gezählter Drehung genau einmal; die Simulation zeigt mit dem Sprung also ein
+   Verhalten, das der Roboter nicht zeigte, und nicht die bekannte Lücke. Seitdem
+   versetzt das Szenario ohne Drehung (1,0 m quer, Zelle der Matrix, nicht blind).
+   Die Lageprüfung meldete in diesem Lauf 0,87 s nach dem Sprung „verloren“ (zwei
+   Proben, erste refuted nach 0,37 s); festgehalten unten. Die Drehung beim Tragen
+   über die Zeit des Tragens zu verteilen, bleibt offen (eigener Schritt der
+   Simulation). Nur G0: Die Szenarien auf G1 und G2 (fünf
 Startlagen je Grundriss, Entwurf 6.3) und der Vergleichslauf mit `aus` kommen mit der
 Stufe `pruefen`.
 

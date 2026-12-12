@@ -2204,6 +2204,9 @@ def auftrag_block(roh: dict, auftrag: dict, missionen, befehle_tor, ablehnungen,
     block['kontakt'] = int(roh['kontakte_nachher']) > int(roh['kontakte_vorher'])
     endpose = roh['endpose']
     block['endpose'] = endpose
+    if roh.get('endpose_vor_versetzen_s') is not None:
+        # Seit Wiederfinden Commit 9: Lage unmittelbar vor einem Versetzen im Nachlauf
+        block['endpose_vor_versetzen_s'] = roh['endpose_vor_versetzen_s']
     block['ziel'] = {'xy_m': round(math.hypot(endpose[0] - fahrziel[0],
                                               endpose[1] - fahrziel[1]), 3),
                      'gier_rad': round(gier_abstand(endpose[2], fahrziel[2]), 3)}
@@ -2212,6 +2215,24 @@ def auftrag_block(roh: dict, auftrag: dict, missionen, befehle_tor, ablehnungen,
         block['tuer_durchfahren'] = tuer_durchfahren(
             [r for r in verlauf if t0 <= r[0] <= t1], ea['durch_tuer'])
     return block
+
+
+def endlage_vor_versetzen(pose, versetzungen, t_ende):
+    """Endlage eines Auftrags (rein; seit Wiederfinden Commit 9) -> (Lage, Zeit des Sprungs).
+
+    Die wahre Lage am Ende seiner Beobachtung (wie vorher), außer ein Versetzen von
+    Hand fiel nach dem Ende seiner Mission (``t_ende``) in den Nachlauf: Dann die
+    Lage unmittelbar vor dem ersten solchen Sprung (``von`` in welt.versetzungen),
+    sonst gälten Ziel und Endlage dieses Auftrags dem Ort, an den Amadeus danach
+    getragen wurde. Ohne Ende der Mission (abgelehnt, Frist) oder ohne Versetzen
+    danach: ``pose`` unverändert, Zeit None. Ein Versetzen in laufender Mission
+    (Auslöser mission_steht) liegt vor ``t_ende`` und bleibt Teil der Fahrt.
+    """
+    if t_ende is not None:
+        for sprung in sorted(versetzungen or (), key=lambda v: v['t_s']):
+            if sprung['t_s'] >= t_ende:
+                return [float(v) for v in sprung['von']], float(sprung['t_s'])
+    return [float(v) for v in pose], None
 
 
 LAGE_SPALTEN = ('t_s', 'fehler_m', 'fehler_rad', 'ready', 'mission')
@@ -4094,8 +4115,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             auftrag_stand[nummer].update(laeuft=False, t_ende=t_ende if t_ende is not None else (
                 None if abgelehnt is None else abgelehnt[0]))
             with welt.lock:
-                roh.update(weg_ende=float(welt.travel), kontakte_nachher=welt.kontakt_schritte,
-                           endpose=[float(v) for v in welt.pose])
+                roh.update(weg_ende=float(welt.travel), kontakte_nachher=welt.kontakt_schritte)
+                pose_jetzt = [float(v) for v in welt.pose]
+                versetzt_bisher = list(welt.versetzungen)
+            # Seit Wiederfinden Commit 9: Ein Versetzen im Nachlauf (nach dem Ende der
+            # Mission) gehört nicht zur Endlage dieses Auftrags (endlage_vor_versetzen)
+            roh['endpose'], t_versetzt = endlage_vor_versetzen(pose_jetzt, versetzt_bisher, t_ende)
+            if t_versetzt is not None:
+                roh['endpose_vor_versetzen_s'] = round(t_versetzt, 3)
             roh.update(t_beobachtet_bis_s=round(jetzt_s(), 3), lief=lief,
                        t_ende_s=None if t_ende is None else round(t_ende, 3),
                        abgelehnt_s=None if abgelehnt is None else round(abgelehnt[0], 3),

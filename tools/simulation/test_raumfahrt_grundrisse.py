@@ -520,9 +520,9 @@ def test_wf_beobachten_gleicher_raum_wie_die_grundlinie(wf, haupt):
 
 
 def test_wf_beobachten_versetzt_aufbau_und_bekannte_grenze(wf, haupt):
-    """Getrennte Odometrie, Versetzen im Stand nach dem ersten Auftrag (Stufe getragen,
-    quer), zweiter Auftrag danach; die Lücke des Wächters ist bekannte Grenze mit Grund
-    und genau dem Kriterium nie_falsch_bestaetigt."""
+    """Getrennte Odometrie, Versetzen im Stand nach dem ersten Auftrag (1,0 m quer, ohne
+    Drehung: Nachtrag nach dem ersten Lauf), zweiter Auftrag danach; die Lücke des
+    Wächters ist bekannte Grenze mit Grund und genau dem Kriterium nie_falsch_bestaetigt."""
     s = rs.szenario_holen(wf, 'wf_beobachten_versetzt')
     g = rs.szenario_holen(haupt, 'gleicher_raum')
     assert (s['start'], s['raum']) == (g['start'], g['raum'])
@@ -530,7 +530,11 @@ def test_wf_beobachten_versetzt_aufbau_und_bekannte_grenze(wf, haupt):
     (ereignis,) = s['ereignisse']
     assert ereignis['art'] == 'versetzen' and ereignis['nach'] == {
         'auftrag': 1, 'ende_s': 3.0, 'steht': True}
-    assert ereignis['ort']['stufe'] == 'getragen' and ereignis['ort']['richtung'] == 'quer'
+    assert ereignis['ort'] == {'verschiebung_m': 1.0, 'richtung': 'quer', 'vorzeichen': 'minus'}
+    # Zelle der Matrix über der Starttoleranz, nicht blind; ohne Drehung (kein Sprung der
+    # Gier in der Odometrie, den AMCL sofort mit großer Unsicherheit beantwortet)
+    konfig = rst.versatz_konfig(ereignis['ort'])
+    assert konfig['zelle'] == (1.0, 0) and not konfig['blinde_zelle']
     erster, zweiter = rst.auftraege_fuer(s)
     assert erster['raum'] == 'Labor' and zweiter['raum'] != 'Labor'
     # Der zweite Auftrag geht nach dem Versetzen hinaus (Pause länger als dessen Auslöser)
