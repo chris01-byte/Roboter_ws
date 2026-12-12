@@ -151,6 +151,7 @@ GRUND_TEXT = {
     'lage_ungueltig': 'Lage ungültig',
     'befehl_ungueltig': 'ungültiger Befehl',
     'weg': 'Weggrenze erreicht',
+    'ohne_fortschritt': 'rückwärts kein Fortschritt',
     'odom_luecke': 'Odometrie lückenhaft',
     'rueckwaerts': 'ohne Befehl rückwärts bewegt',
     'fehler': 'Fehler im Fahrtor',

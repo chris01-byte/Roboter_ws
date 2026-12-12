@@ -259,6 +259,12 @@ class StandUndTexteTests(unittest.TestCase):
         self.assertEqual(F.grund_text('unbekannt_xy'), 'unbekannt_xy')
         self.assertEqual(F.grund_text(''), 'ohne Grund')
 
+    def test_laufgrenzen_des_tors_im_klartext(self):
+        """Seit der Gegenprüfung beendet das Fahrtor eine Rückfahrt selbst nach
+        seiner Frist (zeit) und ohne Fortschritt (ohne_fortschritt)."""
+        self.assertEqual(F.grund_text('zeit'), 'Zeit überschritten')
+        self.assertEqual(F.grund_text('ohne_fortschritt'), 'rückwärts kein Fortschritt')
+
     def test_texte_woertlich_im_quelltext(self):
         quelle = _MODUL_QUELLE.read_text(encoding='utf-8')
         for text in ('Engstelle: Amadeus setzt kurz zurück',
