@@ -13,6 +13,10 @@ Commit 11: Mit unbidden_motion_watch:=true laeuft "Bewegung ohne Befehl"
 nur als Schatten (Entscheidung 3.5): Status und Ende der Epoche der
 Stetigkeit, die Freigabe beruehrt das nie.
 
+Commit 16 (W2): Die Ruecksetzroutine des Kartenwechsels steht als
+_restart_global_initialization fuer sich; der Kartenwechsel setzt vorher
+und nachher dieselben Felder mit denselben Texten (Referenz aus Commit 1).
+
 Echte Knoten nur lokal und in einer eigenen Testdomaene; sie werden nicht
 gedreht (kein spin). Zeit und ROS-Uhr sind gespielt, TF liegt im Puffer des
 Knotens. Alle Daten sind erfunden.
@@ -403,6 +407,74 @@ def test_referenz_des_waechter_ablaufs_mit_aus_und_beobachten(parameter):
     for schritt in schritte:
         keys |= R.schluessel_pfade(schritt['status'])
     assert sorted(keys) == soll['status_schluessel']
+
+
+# ---------------------------------------------------------------------------
+# Commit 16 (W2): Ruecksetzroutine herausgeloest, ohne Verhaltensaenderung
+# ---------------------------------------------------------------------------
+KARTENWECHSEL_LOG = (
+    'Kartenfingerabdruck geaendert: globale AMCL-Initialisierung wird '
+    'fail-closed wiederholt.')
+
+
+@pytest.mark.parametrize('parameter', [(), BEOBACHTEN, SCHALTER, SCHATTEN],
+                         ids=['aus', 'beobachten', 'pruefen', 'mit_schatten'])
+def test_w2_kartenwechsel_vor_und_nach_dem_umbau_gleich(parameter):
+    """Felder, ready und Logzeile im Callback wie in der Referenz (Commit 1)."""
+    heute = [s for s in R.referenz_lesen('waechter_ablauf.json')['schritte']
+             if s['schritt'] == 'kartenwechsel']
+    with R.EchterKnoten('localization_guard', parameter) as guard:
+        jetzt = [s for s in R.waechter_ablauf(guard)
+                 if s['schritt'] == 'kartenwechsel']
+    assert len(heute) == len(jetzt) == 1
+    for key in ('ready_im_callback', 'log_im_callback', 'felder_nach_callback'):
+        assert jetzt[0][key] == heute[0][key], key
+    assert heute[0]['ready_im_callback'] == [False]
+    assert heute[0]['log_im_callback'] == [['warn', KARTENWECHSEL_LOG]]
+    felder = heute[0]['felder_nach_callback']
+    assert felder['_global_state'] == 'waiting'
+    assert felder['_global_scan_error'] == (
+        'Kartenwechsel verlangt neuen Vollscan-Abgleich')
+    assert felder['_pose_error'] == felder['_tf_error'] == (
+        'Kartenwechsel verlangt eine neue Vollscan-Startpose')
+
+
+def test_w2_kartenwechsel_ruft_die_eine_ruecksetzroutine_mit_den_heutigen_texten():
+    import inspect
+    rumpf = inspect.getsource(
+        module.LocalizationGuard._reset_global_initialization_for_binding_change)
+    # Der Kartenwechsel prueft nur noch den Fingerabdruck; die Felder setzt
+    # allein die Ruecksetzroutine.
+    assert 'self._restart_global_initialization(' in rumpf
+    for feld in R.KARTENWECHSEL_FELDER:
+        assert f'self.{feld} =' not in rumpf and f'self.{feld} +=' not in rumpf
+    routine = inspect.getsource(
+        module.LocalizationGuard._restart_global_initialization)
+    for feld in R.KARTENWECHSEL_FELDER:
+        assert f'self.{feld}' in routine, feld
+    with waechter(()) as lauf:
+        lauf.bis_bereit(probe=None)
+        aufrufe = []
+        original = lauf.guard._restart_global_initialization
+
+        def mitschreiben(**kwargs):
+            aufrufe.append(kwargs)
+            original(**kwargs)
+
+        lauf.guard._restart_global_initialization = mitschreiben
+        lauf.eingaben()                         # gleiche Karte: kein Wechsel
+        assert aufrufe == []
+        lauf.ready.clear()
+        lauf.eingaben(karte=R.KARTE_B)
+    assert aufrufe == [{
+        'scan_error': 'Kartenwechsel verlangt neuen Vollscan-Abgleich',
+        'pose_error': 'Kartenwechsel verlangt eine neue Vollscan-Startpose',
+        'tf_error': 'Kartenwechsel verlangt eine neue Vollscan-Startpose',
+        'log': KARTENWECHSEL_LOG,
+        'interruption': 'Kartenwechsel',
+    }]
+    assert lauf.ready == [False]                # sofort im Callback
+    assert lauf.logzeilen().count(KARTENWECHSEL_LOG) == 1
 
 
 # ---------------------------------------------------------------------------

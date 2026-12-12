@@ -758,28 +758,46 @@ class LocalizationGuard(Node):
                 fingerprint != self._global_fingerprint
                 for fingerprint in current_fingerprints):
             return
+        self._restart_global_initialization(
+            scan_error='Kartenwechsel verlangt neuen Vollscan-Abgleich',
+            pose_error='Kartenwechsel verlangt eine neue Vollscan-Startpose',
+            tf_error='Kartenwechsel verlangt eine neue Vollscan-Startpose',
+            log=(
+                'Kartenfingerabdruck geaendert: globale AMCL-Initialisierung '
+                'wird fail-closed wiederholt.'),
+            interruption='Kartenwechsel')
+
+    def _restart_global_initialization(
+            self, *, scan_error, pose_error, tf_error, log, interruption):
+        """Bisherigen Suchauftrag verwerfen, fail-closed (Entwurf W2).
+
+        Einzige Ruecksetzroutine: neue Generation, Zustand ``waiting``,
+        Treffer, AMCL-Pose und map->odom-Fenster verworfen, ``ready false``
+        sofort gesendet. Der naechste Takt startet den neuen Vollscan-Auftrag
+        (_maybe_start_global_localization), sobald seine Voraussetzungen
+        gelten. Mit Lagepruefung beginnt die Halteregel von vorn
+        (``interruption`` beendet die Epoche der Stetigkeit).
+        """
         self._global_generation += 1
         self._global_state = 'waiting'
         self._global_fingerprint = None
         self._global_initialization_id = None
         self._global_request_time = None
         self._global_scan_match = None
-        self._global_scan_error = 'Kartenwechsel verlangt neuen Vollscan-Abgleich'
+        self._global_scan_error = scan_error
         self._global_scan_verified_id = None
         self._pose_received = None
         self._pose_quality = None
         self._pose_xy_yaw = None
-        self._pose_error = 'Kartenwechsel verlangt eine neue Vollscan-Startpose'
+        self._pose_error = pose_error
         self._tf_samples.clear()
-        self._tf_error = 'Kartenwechsel verlangt eine neue Vollscan-Startpose'
+        self._tf_error = tf_error
         self._tf_stamp_age = None
         self._ready_publisher.publish(Bool(data=False))
         self._last_ready = False
-        self.get_logger().warn(
-            'Kartenfingerabdruck geaendert: globale AMCL-Initialisierung '
-            'wird fail-closed wiederholt.')
+        self.get_logger().warn(log)
         if self._continuous_pose_check:
-            self._reset_pose_check(time.monotonic(), 'Kartenwechsel')
+            self._reset_pose_check(time.monotonic(), interruption)
 
     def _maybe_start_global_localization(self, now):
         if not self._auto_global or self._global_state != 'waiting':
