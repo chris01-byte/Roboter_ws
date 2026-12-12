@@ -73,10 +73,12 @@ Parameter (Referenz `test_referenz_stand_missionsdienst.py`). Mit `true`
   laufende Fahrt; aus dem Stand fährt Amadeus damit nicht los.
 - endet eine Raumfahrt, die der Takt nach `localization_loss_grace_s` ohne
   Freigabe abbricht, nach dem Grund des Wächters beim Abbruch: „Raumfahrt
-  beendet: Standort verloren.“, „… Standort nicht prüfbar (Sicht verdeckt).“,
-  „… Lageprüfung ausgefallen.“ oder „… Standortfreigabe fehlt (Grund).“; kein
-  „Weg versperrt“ in dieser Fahrt. Ein NOT-AUS derselben Fahrt behält immer
-  seine heutigen Texte.
+  beendet: Standort verloren.“ (widerlegt oder ohne Fahrbefehl bewegt),
+  „… Standort nicht mehr bestätigt (Neues im Blick).“ (Lage nicht widerlegt,
+  Entscheidung 3.12 a: nie „verloren“), „… Standort nicht prüfbar (Sicht
+  verdeckt).“, „… Lageprüfung ausgefallen.“ oder „… Standortfreigabe fehlt
+  (Grund).“; kein „Weg versperrt“ in dieser Fahrt. Ein NOT-AUS derselben
+  Fahrt behält immer seine heutigen Texte.
 - hängt er ohne laufende Mission den Standorttext an `message` an
   (`… | Standort verloren: …`); `self.message` bleibt unverändert. Der Block
   `localization` bekommt `phase`, `release_kind`, `text`,
@@ -86,7 +88,10 @@ Die Texte stehen wörtlich in `execution_policy.py`. Phasen der Stufen `suchen`
 und `umsehen` (`searching`, `pausing`, `looking_around`, `needs_help`,
 `view_blocked`) liest der Dienst schon; ihre Zähler erwartet er im Block
 `relocalization` des Wächters (`failed_orders`, `orders_max`,
-`look_around_step`, wahlweise `look_around_steps`, `help_text`).
+`look_around_step`, wahlweise `look_around_steps`, `help_text`, `cause`).
+Nach einem Verlust „Neues im Blick“ (`cause` bzw. `loss.kind` `unconfirmed`)
+heißt es „Standort nicht mehr bestätigt (Neues im Blick) …“, nie „Standort
+verloren“ oder „Der Laser passt nicht mehr zur Karte“.
 Tests: `test/test_standort_meldungen.py`.
 
 ## Read-only Vertrag zur semantischen Karte

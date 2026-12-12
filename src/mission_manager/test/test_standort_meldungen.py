@@ -83,6 +83,14 @@ T_HILFE = (
     'Amadeus findet seinen Standort nicht und braucht Hilfe: an eine freie '
     'Stelle schieben oder drehen, er sucht dann von selbst neu.')
 E_VERLOREN = 'Raumfahrt beendet: Standort verloren.'
+# Gegenpruefung (Neues im Blick, Entscheidung 3.12 a): nicht "verloren".
+T_UNBESTAETIGT_OHNE_SUCHE = (
+    'Standort nicht mehr bestätigt: Neues im Blick, der Laser widerspricht '
+    'der Karte nicht. Start beenden und neu starten.')
+T_SUCHE_UNBESTAETIGT = (
+    'Standort nicht mehr bestätigt (Neues im Blick). Amadeus sucht sich neu')
+E_UNBESTAETIGT = (
+    'Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).')
 E_VERDECKT = 'Raumfahrt beendet: Standort nicht prüfbar (Sicht verdeckt).'
 E_AUSGEFALLEN = 'Raumfahrt beendet: Lageprüfung ausgefallen.'
 
@@ -168,6 +176,11 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(P.LOSS_END_OCCLUDED, E_VERDECKT)
         self.assertEqual(P.LOSS_END_STALE, E_AUSGEFALLEN)
         self.assertEqual(P.ORDER_REJECT_PREFIX, 'Raumfahrt gesperrt: ')
+        self.assertEqual(
+            P.LOCALIZATION_TEXT_UNCONFIRMED_NO_SEARCH, T_UNBESTAETIGT_OHNE_SUCHE)
+        self.assertEqual(
+            P.LOCALIZATION_TEXT_SEARCHING_UNCONFIRMED, T_SUCHE_UNBESTAETIGT)
+        self.assertEqual(P.LOSS_END_UNCONFIRMED, E_UNBESTAETIGT)
 
     def test_texte_stehen_woertlich_im_quelltext(self):
         # Lehre aus K-6k: Was ein Auftrag mit grep sucht, steht so im Code.
@@ -189,6 +202,12 @@ class StandortTexteTests(unittest.TestCase):
                 'Standort nur gestützt: etwas Neues verdeckt die Sicht.',
                 "'Standort unbekannt: keine Meldung des Wächters.'",
                 "'Raumfahrt beendet: Standort verloren.'",
+                'Standort nicht mehr bestätigt: Neues im Blick, der Laser '
+                'widerspricht ',
+                "'Standort nicht mehr bestätigt (Neues im Blick). Amadeus "
+                "sucht sich neu'",
+                "'Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im "
+                "Blick).'",
                 "'Raumfahrt beendet: Standort nicht prüfbar (Sicht verdeckt).'",
                 "'Raumfahrt beendet: Lageprüfung ausgefallen.'",
                 "'Raumfahrt beendet: Standortfreigabe fehlt ('",
@@ -205,7 +224,7 @@ class StandortTexteTests(unittest.TestCase):
     def test_text_je_zustand(self):
         faelle = {
             'verloren': T_VERLOREN_OHNE_SUCHE,
-            'unbestaetigt': T_VERLOREN_OHNE_SUCHE,
+            'unbestaetigt': T_UNBESTAETIGT_OHNE_SUCHE,
             'verdeckt': T_VERDECKT,
             'veraltet': f'Standort nicht bestätigt: {G_VERALTET}',
             'anderer_grund': f'Standort nicht bestätigt: {G_SCAN}',
@@ -260,6 +279,32 @@ class StandortTexteTests(unittest.TestCase):
         # Ohne Stufe b gibt es keine Suche: der Text sagt "neu starten".
         self.assertEqual(text('lost', None), T_VERLOREN_OHNE_SUCHE)
 
+    def test_neues_im_blick_heisst_nie_verloren(self):
+        """Gegenpruefung (Neues im Blick): Verlust "unconfirmed" heisst weder
+        in Stufe pruefen noch in Stufe suchen "verloren" oder "Der Laser
+        passt nicht mehr zur Karte" (Entscheidung 3.12 a); widerlegt schon."""
+        def mit_ursache(phase, ursache, loss_kind=None):
+            return lesen(bericht(
+                phase, loss_kind=loss_kind or ursache, loss_reason='Grund',
+                relocalization=dict(STUFE_B, failed_orders=0, orders_max=2,
+                                    cause=ursache)))
+        for phase in ('lost', 'searching', 'pausing'):
+            with self.subTest(phase=phase):
+                report = mit_ursache(phase, 'unconfirmed')
+                self.assertEqual(
+                    P.localization_user_text(report, fresh=True),
+                    f'{T_SUCHE_UNBESTAETIGT} (Suche 1 von 2).')
+                self.assertEqual(
+                    P.localization_user_text(mit_ursache(phase, 'refuted'),
+                                             fresh=True),
+                    'Standort verloren. Amadeus sucht sich neu (Suche 1 von 2).')
+        report = lesen(UNBESTAETIGT)
+        for text in (P.localization_user_text(report, fresh=True),
+                     P.loss_end_message(report, fresh=True),
+                     P.order_allowed(report, fresh=True)[1]):
+            self.assertNotIn('verloren', text)
+            self.assertNotIn('passt nicht mehr zur Karte', text)
+
     def test_wiedergefunden_nur_mit_vorangegangenem_verlust(self):
         report = lesen(LOKALISIERT)
         self.assertIsNone(P.localization_user_text(report, fresh=True))
@@ -281,7 +326,7 @@ class StandortTexteTests(unittest.TestCase):
     def test_endtext_je_grund(self):
         faelle = {
             'verloren': E_VERLOREN,
-            'unbestaetigt': E_VERLOREN,
+            'unbestaetigt': E_UNBESTAETIGT,
             'verdeckt': E_VERDECKT,
             'veraltet': E_AUSGEFALLEN,
             'anderer_grund': f'Raumfahrt beendet: Standortfreigabe fehlt ({G_SCAN}).',
@@ -351,7 +396,8 @@ class StandortTexteTests(unittest.TestCase):
         report = lesen(ALLE_BERICHTE['hilfe'])
         self.assertEqual(report['relocalization'], {
             'failed_orders': 1, 'orders_max': 4, 'look_around_step': 1,
-            'look_around_steps': 3, 'help_text': 'keine eindeutige Stelle'})
+            'look_around_steps': 3, 'help_text': 'keine eindeutige Stelle',
+            'cause': None})
 
     def test_dekodierer_fail_closed(self):
         def kaputt(**aenderung):
@@ -396,7 +442,8 @@ class StandortTexteTests(unittest.TestCase):
                 dict(STUFE_B, orders_max=0),
                 dict(STUFE_B, look_around_step=1.0),
                 dict(STUFE_B, look_around_steps=0),
-                dict(STUFE_B, help_text=3)):
+                dict(STUFE_B, help_text=3),
+                dict(STUFE_B, cause=3)):
             faelle[f'stufe_b_{block!r}'] = json.dumps(bericht(
                 'searching', loss_kind='refuted', loss_reason=G_VERLOREN,
                 relocalization=block))
@@ -414,7 +461,9 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(
             set(P.LOCALIZATION_LOSS_PHASES),
             set(policy.HOLD_PHASES) | {'searching'})
-        self.assertEqual(set(P.LOCALIZATION_LOST_KINDS), set(policy.SEARCH_LOSSES))
+        self.assertEqual(
+            set(P.LOCALIZATION_LOST_KINDS) | {P.LOCALIZATION_UNCONFIRMED_KIND},
+            set(policy.SEARCH_LOSSES))
         self.assertLessEqual(
             set(P.LOCALIZATION_RELEASE_KINDS), set(contract.POSE_CHECK_KINDS))
 
@@ -678,7 +727,7 @@ class StandortKnotenTests(unittest.TestCase):
             'gestuetzt': T_GESTUETZT,
             'verdeckt': T_VERDECKT,
             'verloren': T_VERLOREN_OHNE_SUCHE,
-            'unbestaetigt': T_VERLOREN_OHNE_SUCHE,
+            'unbestaetigt': T_UNBESTAETIGT_OHNE_SUCHE,
             'veraltet': f'Standort nicht bestätigt: {G_VERALTET}',
             'start': f'Standort nicht bestätigt: {G_START}',
             'suche': 'Standort verloren. Amadeus sucht sich neu (Suche 2 von 4).',
@@ -800,7 +849,7 @@ class StandortKnotenTests(unittest.TestCase):
     def test_endtext_je_grund_bei_abbruch(self):
         faelle = (
             (VERLOREN, E_VERLOREN),
-            (UNBESTAETIGT, E_VERLOREN),
+            (UNBESTAETIGT, E_UNBESTAETIGT),
             (VERDECKT, E_VERDECKT),
             (VERALTET, E_AUSGEFALLEN),
             (ANDERER_GRUND, f'Raumfahrt beendet: Standortfreigabe fehlt ({G_SCAN}).'),
@@ -1167,6 +1216,41 @@ class WaechterVertragTests(unittest.TestCase):
         self.assertEqual(ende['veraltet'], E_AUSGEFALLEN)
         self.assertEqual(ende['verdeckt'], E_VERDECKT)
         self.assertEqual(ende['verloren'], E_VERLOREN)
+
+    def test_neues_im_blick_mit_echtem_waechter_nie_verloren(self):
+        """Gegenpruefung (Neues im Blick): echter Waechter, Fahrt mit nur
+        gestuetzten Proben bis zum Verlust "unconfirmed"; Stufe pruefen und
+        suchen."""
+        v = self.vorlage
+        with v.waechter() as lauf:              # Stufe pruefen
+            lauf.bis_bereit()
+            x = 0.0
+            while not lauf.guard._pose_check_hold.lost:
+                x += 0.04
+                lauf.odometrie(x=x, v=0.2)
+                lauf.schritt(probe='supported')
+            report = P.decode_localization_report(json.dumps(lauf.takt()))
+        self.assertEqual((report['phase'], report['loss']), ('lost', 'unconfirmed'))
+        self.assertEqual(
+            P.localization_user_text(report, fresh=True), T_UNBESTAETIGT_OHNE_SUCHE)
+        self.assertEqual(P.loss_end_message(report, fresh=True), E_UNBESTAETIGT)
+        with v.waechter(v.SUCHEN) as lauf:      # Stufe suchen
+            v._bereit_gehalten(lauf)
+            v._gestuetzt_verlieren(lauf)
+            berichte = [lauf.takt()]
+            for _ in range(20):                 # Person geht, Proben bleiben aus
+                berichte.append(lauf.schritt(probe=None))
+                if berichte[-1]['phase'] == 'searching':
+                    break
+        texte = []
+        for status in berichte:
+            report = P.decode_localization_report(json.dumps(status))
+            texte += [P.localization_user_text(report, fresh=True),
+                      P.loss_end_message(report, fresh=True)]
+        self.assertEqual(berichte[-1]['phase'], 'searching')
+        self.assertEqual(texte[-2], f'{T_SUCHE_UNBESTAETIGT} (Suche 1 von 2).')
+        for text in texte:
+            self.assertNotIn('verloren', text)
 
 
 if __name__ == '__main__':
