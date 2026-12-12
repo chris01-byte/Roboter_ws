@@ -18,7 +18,9 @@ verglichen wird:
    mit ``grundlinie_wie`` (seit der Nachbesserung zu Wiederfinden beobachten: dieselbe
    Fahrt mit einem Schalter) wird mit dem genannten Szenario der Grundlinie
    verglichen; Kriterien, Vorbedingungen und Kennzahlen, die nur der Lauf hat (die
-   des Schalters), stehen dann unter ``zusaetzlich`` und sind keine Abweichung.
+   des Schalters), stehen dann unter ``zusaetzlich`` und sind keine Abweichung;
+   was er mit Absicht nicht hat (ENTFAELLT_MIT_SCHALTER: der Abzug des Produkts gilt nur
+   für „aus“), steht unter ``entfaellt``.
 
 2. Befehlsprofil (deterministisch, ohne Läufe). Die 585 Befehle, die Nav2 in
    ``gleicher_raum`` an die Anlage sandte
@@ -98,6 +100,12 @@ FEHLT = '<fehlt>'
 # git HEAD gehören nur dann zu einer Grundlinie, wenn sich darin nichts unterscheidet
 # (etwa ein Commit nur an docs/ während der Grundlinie)
 VERHALTEN_PFADE = ('src', 'tools/kartierung', 'tools/simulation')
+# Pfade, die ein Lauf mit Schalter (grundlinie_wie) gegenüber der Grundlinie der Fahrt
+# ohne Schalter mit Absicht nicht hat, mit Grund (keine Abweichung, unter „entfaellt“)
+ENTFAELLT_MIT_SCHALTER = {
+    'vorbedingungen.produkt_wie_abzug': 'nur mit allen Schaltern auf Vorgabe geprüft (der Abzug '
+                                        'des Produkts gilt für „aus“)',
+}
 # Kennzahlen ohne Vergleich, mit Grund: Prozessnummern ändern sich in jedem Lauf
 NICHT_VERGLICHEN = {
     'kennzahlen.uebrig_im_namensraum': 'enthält Prozessnummern, die jeder Lauf neu vergibt',
@@ -439,7 +447,8 @@ def grundlinie_vergleichen(grundlinie: dict, laeufe: list) -> dict:
 
     Mit ``grundlinie_wie`` im Lauf wird gegen dieses Szenario der Grundlinie verglichen;
     Pfade, die nur der Lauf hat, stehen dann unter ``zusaetzlich`` (keine Abweichung),
-    fehlende Pfade der Grundlinie bleiben Abweichungen.
+    fehlende Pfade der Grundlinie bleiben Abweichungen, außer denen aus
+    ENTFAELLT_MIT_SCHALTER (unter ``entfaellt``).
     """
     anteil = float(grundlinie.get('spielraum_anteil', SPIELRAUM_ANTEIL))
     ausgenommen = set(grundlinie.get('nicht_verglichen') or NICHT_VERGLICHEN)
@@ -454,9 +463,12 @@ def grundlinie_vergleichen(grundlinie: dict, laeufe: list) -> dict:
                                'abweichungen': [f'Szenario {bezug} nicht in der Grundlinie'
                                                 if wie else 'Szenario nicht in der Grundlinie']})
             continue
-        abweichungen, zusaetzlich = [], []
+        abweichungen, zusaetzlich, entfaellt = [], [], []
         for pfad in sorted(set(basis['werte']) | set(lauf['werte'])):
             if pfad in ausgenommen:
+                continue
+            if wie and pfad in ENTFAELLT_MIT_SCHALTER and pfad not in lauf['werte']:
+                entfaellt.append(f'{pfad}: {ENTFAELLT_MIT_SCHALTER[pfad]}')
                 continue
             if pfad not in basis['werte']:
                 if wie:
@@ -473,7 +485,7 @@ def grundlinie_vergleichen(grundlinie: dict, laeufe: list) -> dict:
                    'wie_grundlinie': not abweichungen, 'abweichungen': abweichungen,
                    'stand': lauf['stand']}
         if wie:
-            eintrag.update(grundlinie_wie=wie, zusaetzlich=zusaetzlich)
+            eintrag.update(grundlinie_wie=wie, zusaetzlich=zusaetzlich, entfaellt=entfaellt)
         ergebnisse.append(eintrag)
     gelaufen = {l.get('grundlinie_wie') or l['szenario'] for l in laeufe}
     return {'grundlinie_stand': grundlinie.get('stand'), 'laeufe': ergebnisse,
@@ -589,6 +601,8 @@ def main(argv=None) -> int:
                     print(f'    {zeile}')
                 for zeile in e.get('zusaetzlich') or ():
                     print(f'    zusätzlich: {zeile}')
+                for zeile in e.get('entfaellt') or ():
+                    print(f'    entfällt mit Schalter: {zeile}')
             if bericht['gesamt']['ohne_lauf']:
                 print('ohne Lauf: ' + ', '.join(bericht['gesamt']['ohne_lauf']))
             return 0 if bericht['gesamt']['wie_grundlinie'] else 1

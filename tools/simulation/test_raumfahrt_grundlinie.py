@@ -351,3 +351,28 @@ def test_vergleich_mit_grundlinie_wie(tmp_path, capsys, monkeypatch):
     aus = capsys.readouterr().out
     assert '(wie gleicher_raum) wie Grundlinie' in aus
     assert 'zusätzlich: kriterien.lagepruefung_nie_gesperrt: true' in aus
+
+
+def test_vergleich_mit_schalter_ohne_abzug_des_produkts(tmp_path):
+    """Mit allen Schaltern auf Vorgabe ist produkt_wie_abzug Vorbedingung; ein Lauf mit
+    Schalter hat sie mit Absicht nicht. Im Vergleich über grundlinie_wie steht das unter
+    entfaellt, ohne grundlinie_wie bleibt ein fehlender Pfad eine Abweichung."""
+    def mit_abzug(ordner, **k):
+        pfad = _lauf(ordner, **k)
+        e = json.loads((pfad / 'ergebnis.json').read_text(encoding='utf-8'))
+        e['vorbedingungen']['produkt_wie_abzug'] = True
+        (pfad / 'ergebnis.json').write_text(json.dumps(e), encoding='utf-8')
+        return pfad
+    laeufe = [rg.lauf_lesen(mit_abzug(tmp_path / 'g' / str(n), strecke=1.8 + n / 100), rs)
+              for n in range(2)]
+    g = rg.grundlinie_bauen(laeufe)
+    wf = _lauf(tmp_path / 'wf', szenario='wf_beobachten_gleicher_raum', strecke=1.805,
+               wie='gleicher_raum')
+    (e,) = rg.grundlinie_vergleichen(g, [rg.lauf_lesen(wf, rs)])['laeufe']
+    assert e['wie_grundlinie'] and e['abweichungen'] == []
+    assert e['entfaellt'] == ['vorbedingungen.produkt_wie_abzug: '
+                              + rg.ENTFAELLT_MIT_SCHALTER['vorbedingungen.produkt_wie_abzug']]
+    ohne = _lauf(tmp_path / 'ohne', strecke=1.805)
+    (e2,) = rg.grundlinie_vergleichen(g, [rg.lauf_lesen(ohne, rs)])['laeufe']
+    assert any(z.startswith(f'vorbedingungen.produkt_wie_abzug: {rg.FEHLT}')
+               for z in e2['abweichungen'])
