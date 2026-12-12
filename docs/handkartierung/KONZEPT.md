@@ -1,6 +1,6 @@
 # Handkartierung in der App – Konzept
 
-**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); K-6j gefahren: Kreiseln behoben, Fahrt durch die ganze Wohnung, drei Befunde (Abschnitt 2.22: Küchentür, Versetzen von Hand, „kein Weg“); entschieden: freies Erproben (10.13), allgemein bleiben statt an diese Wohnung anpassen (10.14), Bremszeit 100 ms bleibt (10.12); Nachtrag 12.12.2026: Schieben bei laufendem Start bei „braucht Hilfe“ mit Wiederfinden `suchen` erlaubt (10.17); den aktuellen Auftrag nennt nur AUFTRAG.md.**
+**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); K-6j gefahren: Kreiseln behoben, Fahrt durch die ganze Wohnung, drei Befunde (Abschnitt 2.22: Küchentür, Versetzen von Hand, „kein Weg“); entschieden: freies Erproben (10.13), allgemein bleiben statt an diese Wohnung anpassen (10.14), Bremszeit 100 ms bleibt (10.12); Nachtrag 12.12.2026: Schieben bei laufendem Start bei „braucht Hilfe“ mit Wiederfinden `suchen` erlaubt (10.17), Umsehen trotz unsichtbarem Heckbereich erlaubt (10.18); den aktuellen Auftrag nennt nur AUFTRAG.md.**
 Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
 [MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
 Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
@@ -1304,8 +1304,9 @@ Entscheidung des Projektinhabers braucht:
   werden offline an der Aufzeichnung von K-6j nachgerechnet (Fehlalarme in
   guten Fahrten; hätte die Spurregel den Halt an der Küchentür befreit?).
 - **Fragen an den Projektinhaber** (einzeln, wenn das jeweilige Paket so
-  weit ist): Umsehen trotz unsichtbarem Heckbereich; die 2 cm Rand und die
-  Strenge der Spurregel.
+  weit ist): Umsehen trotz unsichtbarem Heckbereich (beantwortet am
+  12.12.2026: ja, Abschnitt 10.18); die 2 cm Rand und die Strenge der
+  Spurregel.
 
 ### 10.17 Schieben bei laufendem Start (12.12.2026)
 
@@ -1329,7 +1330,10 @@ Umsetzung (Agent):
   neu. Sucht er nicht neu: Start beenden und neu starten.“ Das
   Prüfwerkzeug rät dasselbe.
 - **Grenze:** Beim Schieben stehen die Räder; die Odometrie sieht nur die
-  Drehung (K-6k: 0,00 m Weg, Drehung über den Kreisel). Gerades Schieben
+  Drehung (K-6k: 0,00 m Weg, Drehung über den Kreisel). So bewegt der
+  Projektinhaber Amadeus seit Beginn von Hand (Angabe vom 12.12.2026): Er
+  hebt ihn etwas an und bewegt ihn nur über die Stützräder, weil die
+  Antriebsmotoren gesperrt sind. Gerades Schieben
   ohne Drehung (unter etwa 3°) bemerkt der Wächter nicht. Dann bleibt er
   bei „braucht Hilfe“, ohne Freigabe; daher „dabei etwas drehen“ und der
   Neustart als Rückfall.
@@ -1346,6 +1350,35 @@ Umsetzung (Agent):
 - **Am Roboter heute:** Sein Stand hat kein Wiederfinden. Dort gilt
   „Amadeus bei laufendem Start nicht von Hand versetzen“ unverändert, bis
   ein Auftrag einen Stand mit `suchen` startet.
+
+### 10.18 Umsehen trotz unsichtbarem Heckbereich (12.12.2026)
+
+**Frage des Agenten** (offene Frage aus 10.16): Direkt hinter Amadeus sieht
+der Laser nie etwas (der eigene Mast verdeckt). Beim Drehen auf der Stelle
+schwenken die hinteren Ecken genau durch diesen Bereich. Eine Wand oder
+einen Schrank dahinter erkennt er, einen Menschen, eine Stuhllehne oder ein
+Stuhlbein direkt dahinter nicht. Schutz: langsam (Heckecke etwa 4 cm/s),
+Abbruch, wenn die Drehung stockt, höchstens drei Vierteldrehungen je
+Verlust. Eine leichte Berührung ist damit nicht ausgeschlossen. Soll sich
+Amadeus zum Wiederfinden trotzdem selbst auf der Stelle drehen dürfen?
+
+**Antwort des Projektinhabers** (wörtlich): „Ja das darf er“.
+
+Umsetzung (Agent):
+
+- Das ist die Bestätigung, die der Entwurf für die Stufe `umsehen`
+  verlangt. Gebaut wird sie wie geplant mit dem eigenen Zusatzschalter
+  (`wiederfinden_heck_bestaetigt`, Vorgabe aus), damit die Bedingung im
+  Start, im Prüfwerkzeug und in den Tests sichtbar bleibt.
+- Gebaut ist `umsehen` noch nicht; es kommt nach der Simulation zu
+  `suchen`. Am Roboter läuft es zuerst ohne Antrieb. Mit Antrieb nur in
+  einem Auftrag mit eigener festgehaltener Freigabe (unverändert).
+- **Für den Ablauf am Roboter:** Gedreht wird erst, wenn die Suche im Stand
+  gescheitert ist, also frühestens einige Sekunden nach dem Absetzen.
+  Steht jemand seitlich näher als 0,50 m, dreht Amadeus nicht, weil der
+  Laser ihn sieht. Direkt hinter ihm sieht er niemanden. Deshalb nach dem
+  Absetzen einen Schritt zur Seite oder nach vorn treten und nicht direkt
+  hinter ihm stehen bleiben.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

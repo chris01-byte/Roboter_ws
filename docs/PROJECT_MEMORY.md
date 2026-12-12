@@ -3277,3 +3277,15 @@ sieht beim Schieben nur die Drehung (K-6k), daher „dabei etwas drehen“ und
 der Neustart als Rückfall. Ist die Lage bestätigt, gilt die Erlaubnis erst
 mit dem scharfen Zusatz „Bewegung ohne Befehl“. Am Roboter gilt die alte
 Regel, bis ein Stand mit `suchen` startet.
+
+**Nachtrag 12.12.2026 – Umsehen trotz unsichtbarem Heckbereich
+(Projektinhaber)** (KONZEPT 10.18). Auf die Frage, ob sich Amadeus zum
+Wiederfinden selbst auf der Stelle drehen darf, obwohl der Laser direkt
+hinter ihm nichts sieht und eine leichte Berührung nicht ausgeschlossen
+ist: „Ja das darf er“. Das ist die Bestätigung für den Zusatzschalter
+`wiederfinden_heck_bestaetigt`. Gebaut wird er wie entworfen (Vorgabe aus),
+am Roboter zuerst ohne Antrieb, mit Antrieb nur mit eigener Freigabe.
+Dazu die Angabe: Von Hand bewegt er Amadeus seit Beginn, indem er ihn
+etwas anhebt und über die Stützräder schiebt, weil die Antriebsmotoren
+gesperrt sind. Die Odometrie sieht dabei keinen Weg, nur die Drehung über
+den Kreisel (K-6k).

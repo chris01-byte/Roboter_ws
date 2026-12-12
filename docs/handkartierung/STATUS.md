@@ -1,8 +1,8 @@
 # Handkartierung in der App – aktueller Status
 
 **12.12.2026: Wiederfinden bis „suchen“ gebaut und auf dem Arbeitszweig
-zusammengeführt; Schieben bei „braucht Hilfe“ erlaubt; kein Auftrag am
-Roboter.**
+zusammengeführt; Schieben bei „braucht Hilfe“ und Umsehen durch Drehen
+erlaubt; kein Auftrag am Roboter.**
 - **Wiederfinden, Stufen prüfen und suchen** (`e3db755..c319bea`,
   24 Commits; Simulation angepasst in `5d1b575`). Bei `pruefen` ist die
   laufende Lageprüfung Bedingung der Freigabe im Wächter: Ist die Lage
@@ -46,6 +46,16 @@ Roboter.**
   die Erlaubnis erst, wenn „Bewegung ohne Befehl“ die Freigabe entzieht;
   das ist noch nicht gebaut. Die Texte in App und Prüfwerkzeug sind
   angepasst.
+- **Zweite Entscheidung** (KONZEPT 10.18): Amadeus darf sich zum
+  Wiederfinden selbst auf der Stelle drehen, obwohl der Laser direkt hinter
+  ihm nichts sieht („Ja das darf er“). Gebaut wird das als Stufe `umsehen`
+  mit eigenem Zusatzschalter (Vorgabe aus), nach der Simulation zu
+  `suchen`. Am Roboter nach dem Absetzen nicht direkt hinter ihm stehen
+  bleiben.
+- **Angabe des Projektinhabers:** Von Hand bewegt er Amadeus seit Beginn
+  so: etwas anheben und nur über die Stützräder schieben, weil die
+  Antriebsmotoren gesperrt sind. Das passt zu K-6k (Odometrie 0,00 m Weg,
+  nur Drehung über den Kreisel) und ist der Grund für „dabei etwas drehen“.
 - **Läuft in der Cloud:** die Simulation zur Stufe prüfen. Danach folgen
   die Simulation zu suchen und dann Freikommen.
 - **Am Roboter:** Nichts läuft, es gibt keinen Auftrag. Der Stand dort hat
