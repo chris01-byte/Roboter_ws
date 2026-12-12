@@ -2823,6 +2823,31 @@ den Lagen nach dem Versetzen in beiden Zimmern nicht eindeutig (1,004).
 - Kartenwechsel während ein Suchauftrag wartet: Die Simulation kann keinen Kartenwechsel
   (kein Ereignis dafür); nicht gebaut.
 
+### Stufe suchen: Probeläufe (12.12.2026, Stand `4b40fb2`)
+
+Je Szenarioart ein Probelauf zur Prüfung von Szenario und Bewertung (Notizordner, nicht im
+Repository; installierte Pakete wie `src/`, zwei Stapel), dazu `gleicher_raum` und `notaus`
+ohne Schalter als Gegenprobe. Kein Lauf wiederholt, kein Szenario und keine Erwartung nach
+den Probeläufen geändert. Die feste Lauf-Liste (34 Läufe) ist noch nicht gelaufen.
+
+| Probe (Szenario) | K / V | Befund |
+|---|---|---|
+| `wf_suchen_g1_notaus` (ruhe) | 20/20, 9/9 | kein Suchauftrag, Freigabe nie durch die Lageprüfung, Schatten 0, NOT-AUS-Text |
+| `wf_suchen_g2_neu_suchen_1` (Ost, 4,5 m, −150°) | 20/20, 10/10 | ready false 1,07 s nach dem Versetzen; go_to_room 1,95 s danach abgelehnt „Raumfahrt gesperrt: Standort verloren. Amadeus sucht sich neu (Suche 1 von 2).“; Suchauftrag nach dem Tragen (5,24 s) und 1 s Stillstand; Annahme ohne Probe refuted, Freigabe nach 14,1 s, Lagefehler danach höchstens 0,061 m; Kostenkarte zweimal geleert; zweiter Auftrag kam an |
+| `wf_suchen_g1_dreimal_ohne` (ohne Kreisel) | 17/17, 11/11 | dreimal ready false 0,73 bis 0,78 s nach dem Versetzen (die Lageprüfung erkannte es ohne Kreisel), Freigabe nach 11,0 / 8,6 / 8,8 s, dreimal „wiedergefunden“, nie needs_help; bekannte Grenze nicht beobachtet; die App zeigte „Standort wiedergefunden. Fahrt neu beauftragen.“ |
+| `wf_suchen_g2_gedreht_90` | **8/11**, 10/10 | `neue_suche`, `freigabe_wieder_binnen`, `lagefehler_nach_freigabe` nicht erfüllt: Die Freigabe blieb, alle Proben `confirmed`, AMCL folgte der Drehung über den Kreisel (Lagefehler bis 0,060 m, 0,018 rad); Schatten 28 Auslösungen in einer Bewegung; der Auftrag nach 50 s kam an. Das Produkt folgt Entwurf 2.5 („Phase localized: neuer Fall, die Freigabe bleibt“); 6.3 erwartet eine neue Suche (Widerspruch im Entwurf, offen) |
+| `wf_suchen_g1_zugestellt` | 11/11, 9/9 | occluded 1,8 s nach dem Zustellen, kein Suchauftrag, Text „Standort nicht prüfbar: Der Laser sieht fast nur Neues. Amadeus wartet.“, frei 0,73 s nach der Wegnahme |
+| `wf_suchen_g2_hilfe_1` | 22/22, 10/10 | zwei Suchaufträge erschöpft, needs_help 30,6 s nach dem Versetzen („keine eindeutige Stelle“) mit dem Rat der App; go_to_room abgelehnt mit demselben Rat; Schieben mit 90° Drehung: Suchauftrag, Freigabe nach 12,2 s, Lagefehler höchstens 0,057 m; Auftrag kam an |
+| `wf_suchen_g1_hilfe_gerade` | 23/23, 10/10 | needs_help 36,4 s nach dem Versetzen; nach dem geraden Schieben (1,0 m, ohne Drehung) keine Änderung im Status des Wächters, ready nie true, beide Aufträge abgelehnt |
+| `wf_suchen_g3_schleife_1` | 17/17, 10/10 | Fahrt Wohnen→Kind1 kam an; nach dem Versetzen zwei erschöpfte Aufträge („keine eindeutige Stelle“), needs_help nach 35,8 s; keine Annahme, also auch kein falsches Zimmer |
+| `wf_suchen_g1_aus_enger_tuer` (W1) | **15/16**, 10/10 | W1 erfüllt: Suchauftrag 2,4 s nach dem Schieben, nirgends „hier kann ich nicht suchen“, Freigabe nach 11,6 s. Nicht erfüllt `a2_mission_success`: Der zweite Auftrag durch die Tür 0,75 m (aus 0,6 m davor, 25° schräg) scheiterte am Regler („detected collision ahead“ 31-mal, „Controller patience exceeded“, Nav2 Status 6, 0,27 m vor der Tür) – wie der Halt an der engen Tür in K-6k (Paket Freikommen), kein Befund des Wiederfindens |
+| `wf_suchen_g2_mensch_dicht` | 10/10, 9/9 | alle 42 Proben in den 20 s `confirmed` (der Mensch 0,30 m vor der Front verdeckt zu wenig für „gestützt“), nichts „verloren“, Auftrag kam an |
+| Gegenprobe `gleicher_raum`, `notaus` (aus) | 8/8, 5/5; 10/10, 5/5 | Kriterien und Vorbedingungen wie die Grundlinie `bestand_3149d3d…` (`raumfahrt_grundlinie.py vergleichen`); Kennzahlen außerhalb der Spanne nur bei Zeiten und Abständen (wie in den Gegenproben der Stufe pruefen) |
+
+Beobachtet in allen Läufen mit Drehung von Hand: Der Fall zählt bei jeder Auslösung der
+Bewegung ohne Befehl weiter (Suchauftrag „Fall 27“ nach einem einzigen Versetzen mit 150°);
+gescheiterte Aufträge zählen dabei richtig je Fall.
+
 ## Tests
 
 ```bash
