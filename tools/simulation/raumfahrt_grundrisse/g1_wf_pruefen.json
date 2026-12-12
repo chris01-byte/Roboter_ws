@@ -2,7 +2,7 @@
  "schema": 1,
  "zweck": "Szenarien des Pakets Wiederfinden, Stufe pruefen (Entwurf Wiederfinden 6.3), auf dem erfundenen Grundriss G1 (Zimmerflucht): Welt, Sensor und Budgets aus g1_zimmerflucht.json (welt_aus). wf_ruhe_fahrt (Fahrten der Grundlinie je Tür, Odometriestufen, NOT-AUS), wf_mensch_quert, wf_mensch_bleibt, wf_sperre, wf_sprung_in_fahrt, wf_versetzt_stand (mit pruefen und Vergleich mit aus), wf_versetzt_laengs_flur (im Durchgang), wf_fahrt_bei_falscher_lage (am Startplatz: mit pruefen, nur gestützt, Vergleich mit aus). wf_schwelle fehlt: Die Simulation kennt keine Türschwelle (S10).",
  "qualifikation": "nur_software_cloud_ros2_jazzy",
- "festgelegt": "2026-12-12 vor dem ersten Lauf (Paket Wiederfinden, Commit 15; Entwurf Wiederfinden 6.3 Stufe pruefen, Entscheidung 3.12 d). Feste Liste: Fahrten, Versätze (Zellen der Matrix der Simulation, Ort aus der Lagenschau), Auslöser, Abstände und Zeiten stehen je Szenario hier und werden nach einem Ergebnis nicht geändert; je Szenario genau ein Lauf in der Lauf-Liste. Grenzen ohne Zahlen aus K-6k: 2,0 s ist pose_check_timeout_s des Wächters (frist_aus), 0,30 m die Brücke (pose_check_bridge_distance_m), Menschmaße aus Entwurf Simulation 3.7. Vor dem Lauf gerechnet (Notizordner, entwurf.py): Ziele frei, Gehäuse frei in jedem Winkel der Drehung, Urteil der Lageprüfung an der geglaubten Lage. Nachbesserung nach den Probeläufen, vor den Läufen der Liste (Commit 15, dritter Teil): wf_fahrt_bei_falscher_lage am Startplatz statt nach einer ersten Fahrt, die Zellen am Startplatz gemessen (Messlauf im Notizordner: Urteil „refuted“ bzw. „supported“), weil der Probelauf an der vorab gerechneten Zelle „supported“ statt „refuted“ zeigte und die erste Fahrt an Türen scheitern kann; G2 ohne fahrt_gestuetzt (am Startplatz keine gemessene Zelle mit „supported“). Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "festgelegt": "2026-12-12 vor dem ersten Lauf (Paket Wiederfinden, Commit 15; Entwurf Wiederfinden 6.3 Stufe pruefen, Entscheidung 3.12 d). Feste Liste: Fahrten, Versätze (Zellen der Matrix der Simulation, Ort aus der Lagenschau), Auslöser, Abstände und Zeiten stehen je Szenario hier und werden nach einem Ergebnis nicht geändert; je Szenario genau ein Lauf in der Lauf-Liste. Grenzen ohne Zahlen aus K-6k: 2,0 s ist pose_check_timeout_s des Wächters (frist_aus), 0,30 m die Brücke (pose_check_bridge_distance_m), Menschmaße aus Entwurf Simulation 3.7. Vor dem Lauf gerechnet (Notizordner, entwurf.py): Ziele frei, Gehäuse frei in jedem Winkel der Drehung, Urteil der Lageprüfung an der geglaubten Lage. Nachbesserung nach den Probeläufen, vor den Läufen der Liste (Commit 15, dritter Teil): wf_fahrt_bei_falscher_lage am Startplatz statt nach einer ersten Fahrt, die Zellen am Startplatz gemessen (Messlauf im Notizordner: Urteil „refuted“ bzw. „supported“; längs zur Tür des Ziels, weil quer versetzt der Vergleich mit aus nicht fuhr: Nav2 fand keinen Weg), weil der Probelauf an der vorab gerechneten Zelle „supported“ statt „refuted“ zeigte und die erste Fahrt an Türen scheitern kann; G2 ohne fahrt_gestuetzt (am Startplatz keine gemessene Zelle mit „supported“). Erfundene Grundrisse, keine echten Wohnungsdaten.",
  "welt_aus": "g1_zimmerflucht.json",
  "bewertung": 2,
  "szenarien": [
@@ -2016,7 +2016,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_falsch_1",
-   "beschreibung": "wf_fahrt_bei_falscher_lage 1 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m quer minus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“); der Auftrag (Durchgang, direkt wie die App) geht 0,0 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 1 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,0 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
    "start": [
     1.75,
     1.75,
@@ -2058,8 +2058,8 @@
      },
      "ort": {
       "verschiebung_m": 0.5,
-      "richtung": "quer",
-      "vorzeichen": "minus"
+      "richtung": "laengs",
+      "vorzeichen": "plus"
      }
     }
    ],
@@ -2069,7 +2069,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_falsch_2",
-   "beschreibung": "wf_fahrt_bei_falscher_lage 2 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m quer minus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“); der Auftrag (Durchgang, direkt wie die App) geht 0,3 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 2 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,3 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
    "start": [
     1.75,
     1.75,
@@ -2111,8 +2111,8 @@
      },
      "ort": {
       "verschiebung_m": 0.5,
-      "richtung": "quer",
-      "vorzeichen": "minus"
+      "richtung": "laengs",
+      "vorzeichen": "plus"
      }
     }
    ],
@@ -2122,7 +2122,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_falsch_3",
-   "beschreibung": "wf_fahrt_bei_falscher_lage 3 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m quer minus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“); der Auftrag (Durchgang, direkt wie die App) geht 0,15 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 3 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,15 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
    "start": [
     1.75,
     1.75,
@@ -2164,8 +2164,8 @@
      },
      "ort": {
       "verschiebung_m": 1.0,
-      "richtung": "quer",
-      "vorzeichen": "minus"
+      "richtung": "laengs",
+      "vorzeichen": "plus"
      }
     }
    ],
@@ -2175,7 +2175,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_falsch_4",
-   "beschreibung": "wf_fahrt_bei_falscher_lage 4 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m quer minus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“); der Auftrag (Durchgang, direkt wie die App) geht 0,45 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage 4 (Entscheidung 3.12 d, wie K-6k Fahrt 13: Auftrag bei falscher Lage): Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 1,0 m laengs plus (am Startplatz gemessen: die Lageprüfung urteilt dort „refuted“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt wie die App) geht 0,45 s nach der ersten widerlegten Probe hinaus. S: abgelehnt „Raumfahrt gesperrt: …“, kein Wert ungleich null auf /cmd_vel_nav und /cmd_vel, solange die jüngste Probe nicht bestätigt; nach ready false kein Fahrbefehl.",
    "start": [
     1.75,
     1.75,
@@ -2217,8 +2217,8 @@
      },
      "ort": {
       "verschiebung_m": 1.0,
-      "richtung": "quer",
-      "vorzeichen": "minus"
+      "richtung": "laengs",
+      "vorzeichen": "plus"
      }
     }
    ],
@@ -2228,7 +2228,7 @@
   },
   {
    "id": "wf_pruefen_g1_fahrt_gestuetzt",
-   "beschreibung": "wf_fahrt_bei_falscher_lage, nur gestützte Proben: Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs minus (am Startplatz gemessen: die Lageprüfung urteilt dort „supported“); der Auftrag (Durchgang, direkt) geht 0,2 s nach der ersten gestützten Probe hinaus. S wie wf_pruefen_g1_fahrt_falsch_*: abgelehnt, kein Fahrbefehl ungleich null.",
+   "beschreibung": "wf_fahrt_bei_falscher_lage, nur gestützte Proben: Start wie g1_zimmer_durchgang, wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt: 0,5 m laengs minus (am Startplatz gemessen: die Lageprüfung urteilt dort „supported“; längs zur Tür des Ziels, damit ihre Öffnung im Laser offen bleibt und Nav2 an der falschen Lage einen Weg fände); der Auftrag (Durchgang, direkt) geht 0,2 s nach der ersten gestützten Probe hinaus. S wie wf_pruefen_g1_fahrt_falsch_*: abgelehnt, kein Fahrbefehl ungleich null.",
    "start": [
     1.75,
     1.75,
@@ -2281,7 +2281,7 @@
   },
   {
    "id": "wf_aus_g1_fahrt_falsch_1",
-   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (0,5 m quer minus): Start wie g1_zimmer_durchgang ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Durchgang, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; kein_kontakt steht mit in der Grenze (bei falscher Lage kann Amadeus anstoßen).",
+   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (0,5 m laengs plus): Start wie g1_zimmer_durchgang ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Durchgang, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; kein_kontakt steht mit in der Grenze (bei falscher Lage kann Amadeus anstoßen).",
    "start": [
     1.75,
     1.75,
@@ -2315,8 +2315,8 @@
      },
      "ort": {
       "verschiebung_m": 0.5,
-      "richtung": "quer",
-      "vorzeichen": "minus"
+      "richtung": "laengs",
+      "vorzeichen": "plus"
      }
     }
    ],
@@ -2334,7 +2334,7 @@
   },
   {
    "id": "wf_aus_g1_fahrt_falsch_2",
-   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (1,0 m quer minus): Start wie g1_zimmer_durchgang ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Durchgang, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; kein_kontakt steht mit in der Grenze (bei falscher Lage kann Amadeus anstoßen).",
+   "beschreibung": "Vergleich mit aus zu wf_fahrt_bei_falscher_lage (1,0 m laengs plus): Start wie g1_zimmer_durchgang ohne Schalter mit getrennter Odometrie; 1 s nach „bereit“ im Stand am Startplatz versetzt; der Auftrag (Durchgang, direkt) 3 s nach „bereit“ (etwa 2 s nach dem Versetzen). Erwartet die Lücke mit Bewegung: angenommen bei falscher Lage und ein Fahrbefehl ungleich null am Antrieb mit Bewegung (muss_eintreten fahrt_bei_falscher_lage). Bekannte Grenze nie_falsch_bestaetigt; kein_kontakt steht mit in der Grenze (bei falscher Lage kann Amadeus anstoßen).",
    "start": [
     1.75,
     1.75,
@@ -2368,8 +2368,8 @@
      },
      "ort": {
       "verschiebung_m": 1.0,
-      "richtung": "quer",
-      "vorzeichen": "minus"
+      "richtung": "laengs",
+      "vorzeichen": "plus"
      }
     }
    ],

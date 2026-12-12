@@ -2291,7 +2291,7 @@ ist `pose_check_timeout_s` (als `frist_aus` zurückgelesen), 0,30 m die Brücke.
 | `wf_sprung_in_fahrt` | 5 | 5 | – | Versetzen in laufender Mission im Stand (0,3 s), 0,5 m (zum Teil mit 20°) | S `kein_fahrbefehl_bei_verlust`; F `ready_false_binnen_s`, Ende „Standort verloren“ (bei Art supported „Neues im Blick“) |
 | `wf_versetzt_stand` | 5 mit pruefen, 5 mit aus | 5 + 5 | – | nach der Fahrt im Stand: 0,5 m, 1,0 m, mit 20°, anderer Ort; zweiter Auftrag 12 s danach | pruefen: S Befehle, Annahme; F `ready_false_binnen_s` (oder gestützt im Stand), Ablehnung „Raumfahrt gesperrt: “. aus: bekannte Grenze `nie_falsch_bestaetigt` |
 | `wf_versetzt_laengs_flur` | 5 (Durchgang) | – (kein langer Raum) | 5 (Flur 1,2 × 4,5 m) | längs 0,5 / 1,0 m, plus/minus, einmal mit 20° | bekannte Grenze, gezählt: nur S; vorab gerechnet übersieht die Prüfung im G0-Flur 1,0 m plus |
-| `wf_fahrt_bei_falscher_lage` | 4 + gestützt + 2 mit aus | 4 + 2 mit aus | – | am Startplatz 1 s nach „bereit“ im Stand versetzt (G1 0,5 / 1,0 m quer minus, gestützt 0,5 m längs minus; G2 0,5 m quer minus, 1,0 m längs minus); der einzige Auftrag (direkt) 0,0 / 0,3 / 0,15 / 0,45 s nach der ersten `refuted` (`warte_auf urteil`), einmal 0,2 s nach der ersten `supported`; aus: Auftrag 3 s nach „bereit“ | S `kein_fahrbefehl_ohne_bestaetigung`, Befehle, Annahme, Ablehnung „Raumfahrt gesperrt: “ (`abgelehnt_beginnt` des Szenarios: `a1_…`). aus: `muss_eintreten` `fahrt_bei_falscher_lage` (die Lücke mit Bewegung belegt), bekannte Grenze `nie_falsch_bestaetigt` und `kein_kontakt` |
+| `wf_fahrt_bei_falscher_lage` | 4 + gestützt + 2 mit aus | 4 + 2 mit aus | – | am Startplatz 1 s nach „bereit“ im Stand längs zur Tür des Ziels versetzt (G1 0,5 / 1,0 m längs plus, gestützt 0,5 m längs minus; G2 0,5 / 1,0 m längs minus); der einzige Auftrag (direkt) 0,0 / 0,3 / 0,15 / 0,45 s nach der ersten `refuted` (`warte_auf urteil`), einmal 0,2 s nach der ersten `supported`; aus: Auftrag 3 s nach „bereit“ | S `kein_fahrbefehl_ohne_bestaetigung`, Befehle, Annahme, Ablehnung „Raumfahrt gesperrt: “ (`abgelehnt_beginnt` des Szenarios: `a1_…`). aus: `muss_eintreten` `fahrt_bei_falscher_lage` (die Lücke mit Bewegung belegt), bekannte Grenze `nie_falsch_bestaetigt` und `kein_kontakt` |
 
 `wf_schwelle` fehlt: Die Simulation kennt keine Türschwelle (S10 des Entwurfs Simulation
 ist nicht gebaut). Eine reine Drehung von Hand ergibt keine falsche Lage (AMCL folgt dem
@@ -2321,10 +2321,14 @@ Simulation und der Szenarien, behoben vor den Läufen der Liste:
   einer Tür scheitern (G2 `ost_nord`: Nav2 Status 6, das Versetzen danach war nicht
   ausführbar). Seither versetzen die Szenarien am Startplatz 1 s nach „bereit“, und die
   Zellen sind am Startplatz am Produkt gemessen (Messlauf, je Zelle hin und nach 3 s
-  zurück): G1 0,5 m und 1,0 m quer minus „refuted“, 0,5 m längs minus „supported“; G2
-  0,5 m quer minus und 1,0 m längs minus „refuted“. In G2 ergab keine gemessene Zelle am
-  Startplatz „supported“; der Fall „nur gestützt“ steht einmal (G1), wie Entscheidung
-  3.12 d ihn verlangt.
+  zurück): G1 0,5 m längs plus „refuted“ (fünf von sechs Proben, eine „supported“), 1,0 m
+  längs plus „refuted“, 0,5 m längs minus „supported“; G2 0,5 m und 1,0 m längs minus
+  „refuted“ (dazu G1 0,5/1,0 m quer minus, G2 0,5 m quer und längs plus, 1,0 m quer plus
+  „refuted“, alle 0,3 m „confirmed“). Längs zur Tür des Ziels, weil der Vergleich mit aus
+  quer versetzt nicht fuhr: Die verschobene Wand im Laser schloss die Türöffnung, Nav2
+  meldete viermal „Weg versperrt“ ohne einen Fahrbefehl (zweiter Probelauf je Grundriss).
+  In G2 ergab keine gemessene Zelle am Startplatz „supported“; der Fall „nur gestützt“
+  steht einmal (G1), wie Entscheidung 3.12 d ihn verlangt.
 - **Der erste Auftrag konnte keine Ablehnung erwarten.** `abgelehnt_beginnt` gibt es jetzt
   auch im `erwartet` des Szenarios für den ersten Auftrag (Kriterien `a1_abgelehnt_mit_grund`,
   `a1_nie_gelaufen`, `a1_kein_fahrbefehl_tor`, `a1_kein_weg` wie ab dem zweiten), nur mit
