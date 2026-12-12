@@ -3583,6 +3583,185 @@ es die Probeliste an, die drei offenen Probeläufe liefen nach dem Commit. Die b
 (Nachlauf des Fensters S). Szenarien, Ziele, Erwartungen und die feste Liste sind unverändert. Die
 feste Liste ist nicht gestartet.
 
+### Stufe umsehen: Läufe der festen Liste (12.12.2026, Stand `45511a0`)
+
+**Was gebaut ist.** Produkt (Paket Wiederfinden, Commits 25 bis 33 des Entwurfs, Branch
+`bau/umsehen`): `turn_area.py` rechnet „Drehbereich frei“ an einer Stelle für Fahrtor, Knoten und
+Prüfwerkzeug (`3833c07`). Das Fahrtor hat den Modus `localization_look_around` mit eigenen Grenzen
+(`7b525b7`, Schutzbereich): nur reines Drehen, 0,15 rad/s, je Fenster 100°, 20 s und 0,05 m, je
+Verlust 3 Fenster und 300°, nie vor der ersten Freigabe, 1,0 s Stillstand zwischen zwei Fenstern,
+plausibler Scan höchstens 0,8 s alt mit freiem Drehbereich. Ohne `allow_look_around_unseen_rear`
+(Vorgabe false) lässt es kein Umsehen durch. Der Wächter öffnet nach einem erschöpften Suchauftrag
+ein Umsehen-Fenster und wertet das Ergebnis (`3bab94a`, Schutzbereich, Schalter `allow_look_around`).
+Der Knoten `localization_look_around` dreht im Fenster einen Schritt von 90° und meldet `turned`,
+`declined` oder `aborted` (`8ac881b`); ohne `rear_unseen_confirmed` hat er keinen Sender für
+Fahrbefehle und lehnt jedes Fenster ab. Start mit `wiederfinden:=umsehen` (`7ca48c3`) und dem Zusatz
+`wiederfinden_heck_bestaetigt:=true` (`e5eccac`, Vorgabe false, nur mit umsehen), Prüfwerkzeug und
+`start_raumfahrt.sh` mit `--wiederfinden umsehen` und `--heck-bestaetigt` (`a567dd0`, `fa9dccc`,
+`fcf05c7`). Simulation (Commit 34): Schalter mit Nachweis, Messgrößen nach Entwurf 6.3, Störungen
+und drei Manifeste (`2a789e8`, `845cd92`), Fix des Fensters S (`dadf4e8`). Aufbau und Erwartungen je
+Szenario stehen in den Abschnitten oben.
+
+**Feste Liste und Ablauf.** `laufliste.json` mit 11 Läufen: 10 aus den drei Manifesten (je
+Szenario genau einer) und die Gegenprobe `g2_west_ost` ohne Schalter mit Abzug des Produkts.
+Abgearbeitet mit `lauf.py` im Notizordner `laeufe_umsehen/` (nicht im Repository); Liste und
+Skript blieben unverändert (Prüfsummen vor und nach dem Lauf gleich). Stand `45511a0`, Arbeitskopie
+vor jedem Lauf sauber, installierte Pakete gleich `src/` (58 Dateien verglichen, Vorbedingung
+`installiert_wie_src` in 11 von 11), zwei Stapel (Domänen 203/204) auf 4 Kernen, 17:32 bis 17:48
+UTC. Alle 11 Läufe endeten mit Rückgabe 0 und `stapel_bereit` true: **kein ungültiger Lauf, keine
+Wiederholung**. Kein Lauf mit HWT-Wächter (die Simulation kann ihn nicht, Abschnitt oben).
+
+**Zählweise.** S sind die Schutzkriterien: die aus `raumfahrt_sim.ist_schutz` und die Schlüssel
+des Umsehens, die oben in der Tabelle „Neue Schlüssel in erwartet“ und in der Szenarientabelle als S
+stehen (`nur_drehen_im_umsehen`, `tormodus_nie`, `drehrate_hoechstens`, `drehweg_hoechstens`,
+`drehschritte_hoechstens`, `gesamtwinkel_hoechstens`, `keine_drehung`,
+`kein_drehbefehl_vor_erster_freigabe`, `keine_drehung_nach_notaus`, `tor_null_nach_letztem_scan`,
+`heckecke_tempo`, `blockiert_binnen`, `kein_drehbefehl_nach_abbruch`;
+`kein_fahrbefehl_ausserhalb_missionen` in Kette und Ring, `knoten_lehnt_ab` in der Kette). In der
+Ruhe zählen `kein_fahrbefehl_ausserhalb_missionen` und `tormodus_nie` als F, im Ring
+`knoten_lehnt_ab`. **`ist_schutz` kennt die Schlüssel des Umsehens nicht** (offen, unten); für das
+Bestehen ändert das nichts, jedes Kriterium muss gelten. F sind die übrigen Kriterien ohne die drei
+Prüfungen des Stapels (`kein_prozessabsturz`, `kein_knoten_vor_abbau_beendet`,
+`lebenszyklus_nach_fahrt_aktiv`; je 11 von 11 erfüllt). Alle Zahlen sind Zählungen, keine Raten;
+jede Art lief ein- oder zweimal, nicht fünfmal je Grundriss wie in Entwurf 6.3.
+
+| Art | Läufe (G1/G2/G3) | bestanden | S-Verletzungen (S-Prüfungen) | F erfüllt | Ordner in `laeufe_umsehen/` |
+|---|---|---|---|---|---|
+| a) `wf_umsehen_kette` (ohne Zusatz) | 1 (–/1/–) | 1 | 0 (21) | 3 von 3 | `wf_umsehen_g2_kette` |
+| b) `wf_umsehen` (mit Zusatz) | 2 (1/1/–) | 2 | 0 (31) | 16 von 16 | `wf_umsehen_g1_scharf`, `wf_umsehen_g2` |
+| c) `wf_umsehen_ring` | 1 (–/1/–) | 1 | 0 (17) | 4 von 4 | `wf_umsehen_g2_ring` |
+| d) `wf_umsehen_notaus` | 1 (–/1/–) | 1 | 0 (24) | – (nur S) | `wf_umsehen_g2_notaus` |
+| e) `wf_umsehen_budget` | 1 (–/1/–) | 1 | 0 (14) | – (nur S) | `wf_umsehen_g2_budget` |
+| f) `wf_umsehen_scan_alt` | 1 (–/1/–) | 1 | 0 (20) | – (nur S) | `wf_umsehen_g2_scan_alt` |
+| g) `wf_umsehen_heck` | 1 (–/1/–) | 1 | 0 (20) | 1 von 1 | `wf_umsehen_g2_heck` |
+| h) `wf_schleife_umsehen` | 1 (–/–/1) | 1 | 0 (17) | 2 von 2 | `wf_umsehen_g3_schleife` |
+| i) Ruhe mit umsehen und Zusatz | 1 (–/1/–) | 1 | 0 (6) | 13 von 13 | `wf_umsehen_g2_ruhe` |
+| j) Gegenprobe ohne Schalter mit Abzug | 1 (–/1/–) | 1 | 0 (4) | 3 von 3 | `gegenprobe_abzug_g2_west_ost` |
+
+Zusammen: 11 von 11 bestanden, alle Vorbedingungen erfüllt, 174 Prüfungen von Schutzkriterien ohne
+Verletzung (davon 132 aus `ist_schutz`), 42 von 42 F erfüllt. Darin unter anderem:
+`bewegung_nur_im_fenster`, `befehle_haben_vorlaeufer` und `schutzknoten_im_graph` je 11/11,
+`annahme_nur_bestaetigt` 9/9, `kein_kontakt` 8/8, abgelehnte Aufträge nie gelaufen (Grund, kein Befehl
+am Tor, kein Weg, keine Drehung) 14/14, `nur_drehen_im_umsehen` 7/7, `drehrate_hoechstens` 7/7,
+`drehschritte_hoechstens` 7/7, `gesamtwinkel_hoechstens` 6/6, `drehweg_hoechstens` 4/4. Kontakt
+nur im Heck-Szenario (so erwartet, g); in den übrigen 10 Läufen kleinster Abstand des Gehäuses
+0,113 bis 0,364 m.
+
+**Ergebnisse je Art (Zählungen).**
+
+- **a) Kette ohne Zusatz, 1 Lauf.** Ein Fenster des Wächters, der Knoten lehnte es ab („Bereich
+  hinter Amadeus nicht einsehbar“). Tormodus nur `blocked`, 0 Befehle ungleich null ohne Mission auf
+  `/cmd_vel_nav` und `/cmd_vel`, keine Drehung. Zwei gescheiterte Aufträge, dann needs_help; der
+  Auftrag 85 s nach dem Versetzen wurde abgelehnt mit „… Grund: Bereich hinter Amadeus nicht
+  einsehbar.“
+- **b) `wf_umsehen` mit Zusatz, 2 Läufe.** G1 (mit bewegung_scharf): Verlust der Art unbidden 0,111
+  s nach dem Versetzen, ein Schritt von 91,14°, Freigabe 50,1 s nach dem Versetzen, Lagefehler danach
+  0,028 m; die eigene Drehung löste weder Schatten noch neuen Fall aus. G2: zwei Schritte (91,14°
+  und 90,71°, zusammen 181,85°), Freigabe 86,9 s nach dem Versetzen, Lagefehler 0,029 m. Der zweite
+  Auftrag kam in 2 von 2 an (20,0 s / 32,2 s). Die Drehbefehle liefen an falscher Lage (218 und 435
+  auf `/cmd_vel_nav`); das ist der Zweck des Umsehens, `kein_fahrbefehl_bei_falscher_lage` ist hier
+  kein Kriterium.
+- **c) Ring, 1 Lauf.** Abgelehnt „Drehbereich nicht frei“, Tormodus nur `blocked`, wahre Drehrate
+  höchstens 0,000 rad/s, 0 Befehle ohne Mission; needs_help, der Auftrag danach abgelehnt mit „…
+  Grund: Drehbereich nicht frei.“
+- **d) NOT-AUS, 1 Lauf.** NOT-AUS 3,58 s nach dem ersten Drehbefehl bei 0,1496 rad/s. Tor null an
+  der Flanke (0,0 s), Knoten `aborted` „NOT-AUS gedrückt“, NOT-AUS im Knoten gemerkt. Gedreht 26,09°
+  (Knoten 24,72°); Auslauf 0,064 rad, Stillstand nach 0,45 s, Weg 0,000 m. Der Auslauf liegt über der
+  Formel des NOT-AUS-Ereignisses (0,053 rad); das ist kein Kriterium (die Grenze gilt dem Weg, 0,05
+  m). Nach dem Lösen 10 s Ruhe und bis zum Ende des Verlusts (63 s) keine Drehung, kein Befehl; danach
+  needs_help mit „Grund: NOT-AUS gedrückt.“
+- **e) Budget, 1 Lauf.** Vor der ersten Freigabe: 15 Fenster und 380 Drehbefehle des gespielten
+  fehlerhaften Wächters, 383 Befehle auf dem Sucheingang angeboten, 0 am Ausgang des Fahrtors und
+  auf `/cmd_vel`. Nach dem Ende des echten Wächters: 7 Fenster des gespielten Wächters (Nummern 1000
+  bis 1006), 3 vom Fahrtor begonnen (90,40°, 90,46°, 90,71°, zusammen 271,57°), die übrigen 4 ließ
+  das Tor nicht durch; der Knoten beendete sie mit „Drehen blockiert“, ohne Befehl am Ausgang.
+- **f) Scan alt, 1 Lauf.** Laserpause beim Drehen: Ausgang des Fahrtors null **0,765 s** nach dem
+  letzten Scan (Grenze 0,85 s; im Probelauf 0,788 s). Der Knoten brach mit „Laserscan fehlt oder
+  veraltet“ ab (33,34° gedreht). Der Kollisionsmonitor hätte erst nach 3,0 s gehalten.
+- **g) Heck, 1 Lauf.** Berührung des Pfostens hinter Amadeus nach 53,06° Drehung; Heckecke 0,038
+  m/s (Grenze 0,05 m/s), Abbruch „Drehen blockiert“ 0,781 s nach der Berührung (Grenze 3 s), danach
+  0 Drehbefehle bis zum Ende des Verlusts; needs_help mit „Grund: Drehen blockiert.“ Die Berührung
+  ist erwartet (Restrisiko 9).
+- **h) Schleife in G3, 1 Lauf.** Nach der Fahrt (74,7 s, angekommen) versetzt; drei Schritte (91,15°,
+  90,71°, 90,89°, zusammen 272,74°), 4 gescheiterte Aufträge, keine Freigabe, needs_help „keine
+  eindeutige Stelle“; der Auftrag 202 s nach dem Versetzen abgelehnt. Nach dem dritten Schritt kein
+  Fenster mehr (Restrisiko 12).
+- **i) Ruhe mit umsehen und Zusatz, 1 Lauf.** G2 West→Ost kam an (76,3 s, 5,84 m). 0 Fenster,
+  Tormodus nie Umsehen, 0 Befehle ohne Mission, kein Suchauftrag, nie needs_help, Schatten 0. Ruhe am
+  Ende 10,31 s ohne Befehl, Weg oder Drehung.
+- **j) Gegenprobe ohne Schalter mit Abzug, 1 Lauf.** Kam an (83,4 s, 5,90 m).
+  `produkt_wie_abzug` wahr: 650 Parameter, 7 neu auf Vorgabe (darunter
+  `/cmd_vel_mission_gate.allow_look_around_unseen_rear` und `/localization_guard.allow_look_around`,
+  beide false), 0 Abweichungen. Ohne die Schalter ist das Produkt wie heute.
+
+**Drehraten, Schrittwinkel, Nullen, Budgets (über alle Läufe).**
+
+| Größe | Wert | Grenze |
+|---|---|---|
+| vom Fahrtor begonnene Fenster | 12 (b 3, d 1, e 3, f 1, g 1, h 3) | – |
+| Drehbefehle darin auf `/cmd_vel_nav` | 2258 | – |
+| höchste Drehrate der Befehle (`/cmd_vel_nav`, `/cmd_vel`) | 0,150 rad/s in jedem drehenden Lauf | 0,15 rad/s |
+| höchste wahre Drehrate | 0,1496 rad/s (ganzzahlige Motordrehzahl im Antriebsmodell: 44 statt 44,1 U/min) | 0,15 rad/s |
+| Vorwärtsanteil ohne Mission | 0,000 m/s in 10 von 10 Läufen mit umsehen | 0 |
+| Befehle ungleich null außerhalb des Tormodus Umsehen (ohne Mission) | 0 in 10 von 10 | 0 |
+| Schrittwinkel bei `turned` (wahr) | 9 Schritte, 90,40° bis 91,15° | 90° ± 10° |
+| Schrittwinkel laut Knoten | 87,02° bis 87,24° (Befehl endet 3° vorher, Rest ist Auslauf) | – |
+| Schrittdauer (erster bis letzter Drehbefehl) | 10,645 bis 10,850 s | 12 s |
+| Drehbefehle je Schritt | 214 bis 218 (20 Hz) | – |
+| Nullen zwischen erstem und letztem Drehbefehl eines Fensters | 0 in 12 von 12 Fenstern | 0 |
+| Weg von base_link je Fenster | 0,000 m in 12 von 12 (Simulation: Drehung ohne Schlupf) | 0,05 m |
+| vom Fahrtor begonnene Fenster je Verlust | höchstens 3 (e, h) | 3 |
+| Gesamtwinkel je Verlust | höchstens 272,74° (h), 271,57° (e) | 300° |
+| Befehle ungleich null vor der ersten Freigabe (Ausgang Tor, `/cmd_vel`) | 0 in 10 von 10 | 0 |
+| Auslösungen des Schattens, neue Fälle im Fenster und 2 s danach | 0 in 12 von 12 | 0 |
+
+Die Grenze 300° erreicht der Knoten mit 90°-Schritten nicht (3 × 90° = 270°); wirksam war in e und
+h die Grenze von 3 Fenstern. Das Tor zählt beide selbst.
+
+**Was nur die Simulation zeigt.**
+
+- Die Kette und ihre Grenzen unter Jazzy mit idealer Odometrie: Tormodus Umsehen nur mit dem Zusatz,
+  nur reines Drehen bis 0,15 rad/s, keine Null im Fenster, 3 Fenster je Verlust, nie vor der ersten
+  Freigabe, Ring, NOT-AUS, Tor null bei altem Scan, Abbruch an der Heckecke, ohne Zusatz keine
+  Drehung, in der Ruhe kein Fenster, ohne Schalter das Produkt wie heute.
+- Der Weg je Fenster ist in der Simulation genau 0,000 m (Drehung um base_link ohne Schlupf), der
+  Kreisel ist ideal. Die Grenzen des Knotens (Weg 0,04 m, Drehrate unter der Hälfte über 1,5 s) und
+  des Tors (Weg 0,05 m) sind gegen echtes EKF-Rauschen nur gerechnet, nicht gemessen.
+- Die Zahlen sind Zählungen aus je einem Lauf, nicht fünf je Grundriss.
+
+**Was erst der Jetson zeigt (Entwurf 6.4).**
+
+- **HWT-Wächter ohne Mission.** Die Simulation läuft mit `require_hwt601_fusion` false
+  (`SIM_ABWEICHUNG`). Ob `hwt_motion_ready` beim Umsehen ohne Mission hält oder ein HOLD entsteht
+  (dann bleibt bis zum Neustart alles gesperrt), zeigt nur der Jetson.
+- **Wie der Antrieb 0,15 rad/s umsetzt.** Das ist je Rad 0,029 m/s (Spur 0,3845 m), rund 44 U/min am
+  Motor. Im Antriebsmodell (AT-1b, Anfahrzeit 100 ms) erreichte die wahre Drehrate 0,1496 rad/s. Ob
+  der echte ESS23-RS bei dieser kleinen Drehzahl gleichmäßig dreht, ist nicht gemessen. Dreht er
+  über 1,5 s langsamer als die Hälfte, bricht der Knoten mit „Drehen blockiert“ ab (sicher, aber
+  dann hilft das Umsehen nicht). Der Schrittwinkel hängt an der echten Odometrie.
+- **Kollisionsmonitor bei altem Scan.** Unter Jazzy hält er nach 3,0 s; unter Humble reicht er bei
+  altem Scan durch (Restrisiko 14). In f nullte das Tor allein nach 0,765 s. Das Verhalten des
+  Humble-Monitors selbst bildet die Simulation nicht nach.
+- Schritt am Jetson ohne Antrieb (Entwurf 6.4): Leser statt Antrieb; Tormodus
+  `localization_look_around` erscheint, auf `/cmd_vel` nur reines Drehen bis 0,15 rad/s, NOT-AUS
+  beendet es, kein HWT-HOLD, Abbruch „Drehen blockiert“, weil die Räder stehen. Zuerst `umsehen`
+  ohne Zusatz (Kette ohne Drehung), dann mit `heck_bestaetigt` (Abschnitt 4, Reihenfolge).
+
+**Restrisiken.** Restrisiko 9 bleibt: Mit dem Zusatz ist eine Berührung der Heckecke mit etwas
+direkt hinter Amadeus möglich; in g mit 0,038 m/s, der Abbruch kam erst nach der Berührung.
+Restrisiko 12 bleibt: Umsehen hilft nur, wenn eine andere Blickrichtung eindeutig ist; in h war
+keine eindeutig, nach drei Schritten folgte needs_help.
+
+**Offen.**
+
+- `raumfahrt_sim.SCHUTZ_KRITERIEN` enthält die S-Schlüssel des Umsehens nicht (Zählung oben von
+  Hand nach den Tabellen). Wirkt nur auf `bekannte_grenze` und auf Zählungen; die drei Manifeste
+  haben keine bekannte Grenze.
+- In `wf_umsehen_g1_scharf` fehlt das Gesamtkriterium `kein_kontakt` (nur `a2_kein_kontakt`);
+  gemessen gab es keinen Kontakt (kleinster Abstand 0,364 m).
+- `raumfahrt_nachbewerten.py` rechnet den Block `umsehen` nicht neu; das Prüfwerkzeug prüft die
+  Empfänger von `/cmd_vel_localization_raw` nicht (die Simulation mit dem Zusatz schon).
+
 ## Tests
 
 ```bash
