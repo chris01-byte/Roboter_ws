@@ -219,10 +219,13 @@
 #  navigate_to_pose_raumfahrt_freikommen.xml (aeusserer RecoveryNode um den
 #  heutigen Teilbaum, Zweig BackUp am Server freikommen); der
 #  mission_manager meldet den Stand des Knotens (report_freikommen) und
-#  beendet eine haengende Anfrage (freikommen_abbruch). In diesem Stand
-#  sind Fahrtor und Glaetter noch nicht verdrahtet: Das Fahrtor hat keinen
-#  Eingang Freikommen, der Glaetter klemmt Rueckwaerts ab; jede Anfrage
-#  endet ohne Fahrbefehl (eingang_alt, kein Stand des Fahrtors).
+#  beendet eine haengende Anfrage (freikommen_abbruch). Das Fahrtor
+#  bekommt genau einen Schluessel mehr, allow_freikommen (echter
+#  Wahrheitswert; FREIKOMMEN_TOR): Eingang /cmd_vel_freikommen_raw, Spur,
+#  Zaehler und Stand /fahrtor/freikommen_json, nur gerade rueckwaerts bis
+#  0,049 m/s auf der eigenen Spur. In diesem Stand ist der Glaetter noch
+#  nicht verdrahtet: Er klemmt Rueckwaerts ab (min_velocity 0,0), ein
+#  Rueckwaertsbefehl des Tors erreicht den Kollisionsmonitor nicht.
 # =====================================================================
 import importlib.util
 import os
@@ -423,6 +426,9 @@ NAV2_FREIKOMMEN = os.path.join(CONFIG, 'nav2_freikommen.yaml')
 FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen.xml'
 # Schalter des mission_manager mit freikommen:=true (echte Wahrheitswerte)
 FREIKOMMEN_MISSION = {'report_freikommen': True, 'freikommen_abbruch': True}
+# Schalter des Fahrtors mit freikommen:=true (Schutzbereich, echter
+# Wahrheitswert): genau dieser eine Schluessel zum heutigen Woerterbuch.
+FREIKOMMEN_TOR = {'allow_freikommen': True}
 # Woertlich, damit Auftraege die Gruende mit grep finden
 FREIKOMMEN_STUFE_GRUND = (
     'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen (Rückwärtsfahren '
@@ -775,6 +781,10 @@ def _knoten(context):
         'allow_stage3_motion_diagnostic': False,
     }
     tor.update(schalter('cmd_vel_mission_gate'))
+    if freikommen:
+        # Paket Freikommen (Schutzbereich): genau ein Schluessel mehr; das Tor
+        # prueft ihn beim Start (freikommen_checked) und startet sonst nicht.
+        tor.update(FREIKOMMEN_TOR)
     # Lokalisierer: mit aus woertlich der Zweig von vor dem Paket (gleich wie
     # nav_localized.launch.py); ab beobachten mit laufender Lagepruefung, die
     # nur ihren Status sendet (niemand handelt danach).

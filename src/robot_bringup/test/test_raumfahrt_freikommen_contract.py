@@ -108,6 +108,7 @@ MELDUNG_FK = ('Freikommen: an einer Engstelle setzt Amadeus selbst kurz zurück 
               'Nach hinten sieht er nichts: hinter ihm nichts abstellen, solange er an einer '
               'Engstelle steht.')
 PROBE_BELEGT = "RUECKWAERTS_PROBE = 'docs/handkartierung/archiv/probe_gespielt'\n"
+TOR = 'cmd_vel_mission_gate'
 
 
 @pytest.fixture(scope='module')
@@ -270,11 +271,12 @@ def test_genau_ein_knoten_mehr_und_der_baum(karte, tmp_path, monkeypatch, stufe)
     assert type(auftrag_mit.werte['report_freikommen']) is bool
     assert type(auftrag_mit.werte['freikommen_abbruch']) is bool
     assert auftrag_mit.werte['report_localization_state'] is True
-    # alle anderen Knoten gleich (Tor und Glaetter in diesem Stand unveraendert)
+    # alle anderen Knoten gleich (Fahrtor eigener Test, F9; Glaetter in diesem
+    # Stand unveraendert)
     andere_ohne = {k.name: k for k in ohne.knoten
-                   if k.name not in ('bt_navigator', 'mission_manager')}
+                   if k.name not in ('bt_navigator', 'mission_manager', TOR)}
     andere_mit = {k.name: k for k in _ohne_fk(mit)
-                  if k.name not in ('bt_navigator', 'mission_manager')}
+                  if k.name not in ('bt_navigator', 'mission_manager', TOR)}
     assert andere_mit == andere_ohne
     assert mit.meldungen == ohne.meldungen + [MELDUNG_FK]
 
@@ -312,3 +314,72 @@ def test_modul_fehlt_bricht_ab(karte, tmp_path, monkeypatch):
     _stand_fk(tmp_path, monkeypatch, {('robot_navigation', 'freikommen.py'): None})
     with pytest.raises(RuntimeError, match='robot_navigation ist nicht importierbar'):
         _kern(karte, wiederfinden='suchen', freikommen='true')
+
+
+# =============================================================================
+# F9: Kern – Fahrtor mit allow_freikommen (Schutzbereich)
+# =============================================================================
+def _probe_belegt(tmp_path, monkeypatch):
+    _stand_fk(tmp_path, monkeypatch, {('robot_navigation', 'freikommen_spur.py'): (
+        (NAVIGATION / 'freikommen_spur.py').read_text(encoding='utf-8') + PROBE_BELEGT)})
+
+
+def test_fahrtor_schluessel_des_kerns():
+    kern = _modul(KERN)
+    assert kern.FREIKOMMEN_TOR == {'allow_freikommen': True}
+    assert type(kern.FREIKOMMEN_TOR['allow_freikommen']) is bool
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+@pytest.mark.parametrize('stufe', STUFEN_MIT)
+def test_fahrtor_heutiges_woerterbuch_plus_genau_ein_schluessel(karte, tmp_path, monkeypatch,
+                                                                 antrieb, stufe):
+    """Tor-Woerterbuch: heutiges plus genau allow_freikommen (echter Wahrheitswert)."""
+    _probe_belegt(tmp_path, monkeypatch)
+    ohne = _kern(karte, antrieb=antrieb, wiederfinden=stufe).eins(TOR)
+    mit = _kern(karte, antrieb=antrieb, wiederfinden=stufe, freikommen='true').eins(TOR)
+    assert len(ohne.parameter) == 1 and len(mit.parameter) == 1
+    assert 'allow_freikommen' not in ohne.parameter[0]
+    assert mit.parameter == [dict(ohne.parameter[0], allow_freikommen=True)]
+    assert set(mit.parameter[0]) - set(ohne.parameter[0]) == {'allow_freikommen'}
+    for name, wert in mit.parameter[0].items():
+        assert type(wert) is bool, name
+    assert mit.parameter[0]['allow_freikommen'] is True
+    assert (mit.zeit, mit.umbenennungen, mit.paket, mit.programm) == (
+        ohne.zeit, ohne.umbenennungen, ohne.paket, ohne.programm)
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+@pytest.mark.parametrize('stufe', ['aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'])
+def test_fahrtor_ohne_schalter_nie_allow_freikommen(karte, tmp_path, monkeypatch, antrieb,
+                                                    stufe):
+    _stand_fk(tmp_path, monkeypatch)
+    for argumente in ({}, {'freikommen': 'false'}):
+        tor = _kern(karte, antrieb=antrieb, wiederfinden=stufe, **argumente).eins(TOR)
+        assert all('allow_freikommen' not in teil for teil in tor.parameter
+                   if isinstance(teil, dict))
+
+
+@braucht_pakete
+def test_fahrtor_nimmt_den_schalter_beim_start_an(karte, tmp_path, monkeypatch):
+    """Das Tor prueft allow_freikommen beim Start (freikommen_checked) und startete
+    sonst nicht: Das Woerterbuch des Kerns erfuellt jede Bedingung."""
+    _stand_fk(tmp_path, monkeypatch)
+    werte = _kern(karte, wiederfinden='suchen', freikommen='true').eins(TOR).parameter[0]
+    tor = _tor()
+    assert tor.freikommen_checked(
+        werte['allow_freikommen'], werte['require_localization'],
+        werte['allow_explore_mission'], werte['allow_localization_search'],
+        werte['allow_stage3_motion_diagnostic'], werte['require_near_field'],
+        werte['room_motion_without_near_field']) is True
+
+
+@braucht_pakete
+def test_nur_das_fahrtor_bekommt_den_schalter(karte, tmp_path, monkeypatch):
+    _stand_fk(tmp_path, monkeypatch)
+    lauf = _kern(karte, wiederfinden='umsehen', freikommen='true')
+    for knoten in lauf.knoten:
+        if knoten.name != TOR:
+            assert 'allow_freikommen' not in knoten.werte, knoten.name
