@@ -120,6 +120,7 @@ from sh_robustheit_welt import (  # noqa: E402
     KOERPER, MAX_SCHRITT_S, RADABSTAND_M, GrundrissWelt)
 from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne ROS)
     KNOTEN_BEENDEN_ERLAUBT, ODOM_GLEICH_WAHR_M, ODOM_GLEICH_WAHR_RAD, STOERUNGEN_SCHLUESSEL,
+    TRAGEN_DREHRATE_RADPS,
     Bewegungsmelder, Ereignisplan, Odometrie, abbrechen_ausfuehren, auftraege_fuer,
     auftraege_pruefen, bereit_vor_erstem_auftrag, ereignisse_pruefen, knoten_beenden,
     warten_auf,
@@ -156,6 +157,13 @@ from raumfahrt_messgroessen import (  # noqa: E402
 from raumfahrt_messgroessen import (  # noqa: E402
     LAGEPRUEFUNG_MAX, LAGEPRUEFUNG_SPALTEN, LAGEPRUEFUNG_THEMA, erwartet_lagepruefung_pruefen,
     lagepruefung_auswerten, lagepruefung_aufzeichnen, lagepruefung_probe)
+# Seit Wiederfinden pruefen (Commit 15): Verlauf von Wächter und mission_manager, nur mit dem
+# Schalter (ab pruefen) geschrieben und ausgewertet; mit „aus“ wie vorher
+from raumfahrt_messgroessen import (  # noqa: E402
+    MESSUNSICHERHEIT_M, MISSION_SPALTEN, WAECHTER_SPALTEN, ende_eins_von, halteregel_vergleich,
+    mission_zeile,
+    standort_aufzeichnen, standort_messen, waechter_zeile, zeile_neu)
+from raumfahrt_stoerungen import Mensch  # noqa: E402
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 # Knoten der Simulation: die Anlage empfängt /cmd_vel (am Roboter base_hardware),
@@ -341,7 +349,13 @@ ERWARTET_SCHLUESSEL = frozenset({
     'ready_wechsel_max', 'suchlaeufe_max', 'drehsumme_max_rad', 'meldungen_folge',
     # seit Wiederfinden beobachten (raumfahrt_messgroessen.ERWARTET_LAGEPRUEFUNG): laufende
     # Lageprüfung, nur mit wiederfinden ab beobachten
-    'lagepruefung_nie_gesperrt', 'lagepruefung_widerlegt_s'})
+    'lagepruefung_nie_gesperrt', 'lagepruefung_widerlegt_s',
+    # seit Wiederfinden pruefen (raumfahrt_messgroessen.ERWARTET_STANDORT): Verlauf von
+    # Wächter und mission_manager, nur mit wiederfinden ab pruefen; dazu das Ende der ersten
+    # Mission als eines von mehreren (ERWARTET_ENDE, mit jedem Schalter)
+    'freigabe_nie_durch_lagepruefung', 'schatten_nie', 'erster_start_frei',
+    'ready_false_binnen_s', 'kein_fahrbefehl_bei_verlust', 'kein_fahrbefehl_ohne_bestaetigung',
+    'annahme_nur_bestaetigt', 'text_nie', 'ende_eins_von'})
 # Je Art der Störung die Schlüssel, die der Lauf liest (hoehe_m der hohen Kisten ist
 # Beschreibung: hoch heißt in Laserhöhe)
 STOERUNG_SCHLUESSEL = {
@@ -526,8 +540,14 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                                           and s['grundlinie_wie'] != s['id']):
             raise ValueError(f'{wo}.grundlinie_wie: Kennung eines anderen Szenarios als Text')
         # Seit Wiederfinden beobachten: Erwartungen an die Lageprüfung nur mit dem Schalter
+        # (seit pruefen auch die an Wächter und mission_manager, erwartet_standort_pruefen)
         erwartet_lagepruefung_pruefen(s.get('erwartet') or {}, schalter_fuer(s),
                                       s.get('ereignisse') or (), f'{wo}.erwartet')
+        # Seit Wiederfinden pruefen: Warten auf ein Urteil der Lageprüfung gibt es nur mit ihr
+        if any(a.get('warte_auf') == 'urteil' for a in s.get('auftraege') or ()) \
+                and not lagepruefung_aufzeichnen(schalter_fuer(s)):
+            raise ValueError(f'{wo}.auftraege: warte_auf urteil nur mit wiederfinden ab '
+                             'beobachten (ohne Schalter gibt es keine Lageprüfung)')
     ids = [s['id'] for s in manifest['szenarien']]
     if len(ids) != len(set(ids)):
         raise ValueError('Szenario-IDs doppelt')
@@ -901,7 +921,10 @@ class RaumfahrtWelt(GrundrissWelt):
     - ``versetzen`` (seit S3, Entwurf 3.3): von Hand versetzen; die wahre Lage
       springt, die Odometrie zählt 0 m Weg und (wie der Kreisel) die Drehung.
       Nur mit getrennter Odometrie und nur im Stand; ``versetzungen`` hält
-      jeden Sprung fest.
+      jeden Sprung fest. Seit Wiederfinden Commit 15 mit ``drehrate_radps``: Die
+      Verschiebung springt, die Drehung folgt danach auf der Stelle über die Zeit
+      des Tragens (``tragen``, in ``integrate``), der Kreisel sieht sie dort wie
+      jede Drehung; ohne die Drehrate wie vorher (Drehung als Sprung).
     - Grundriss (seit S5, Entwurf 3.8): ``wand_m`` setzt die Wanddicke vor dem Bau
       der Wände (GrundrissWelt liest ``self.WAND_M``; ohne den Schlüssel bleibt die
       Vorgabe 5 cm), ``moebel_schraeg`` kommt als Treppe hinter ``moebel``
@@ -939,6 +962,9 @@ class RaumfahrtWelt(GrundrissWelt):
         # Rahmen einer fehlerfreien Odometrie nach dem ersten Versetzen (None: Rahmen des
         # Starts, wie vorher); raumfahrt_stoerungen.wahre_lage_odom und odom_abweichung
         self.odom_rahmen = None
+        # Drehung von Hand nach dem Absetzen (seit Wiederfinden Commit 15): None oder
+        # {'rest': noch zu drehen [rad, mit Vorzeichen], 'rate': rad/s}
+        self.tragen = None
 
     # --- Eingriffe -----------------------------------------------------------
     def hohe_kiste(self, mitte, groesse: float) -> np.ndarray:
@@ -989,6 +1015,8 @@ class RaumfahrtWelt(GrundrissWelt):
         with self.lock:
             if np.any(self.velocity):
                 return False
+            if self.tragen is not None:
+                return False            # wird noch von Hand gedreht (Tragen)
             m = self.motoren
             if m is None:
                 return True
@@ -1011,7 +1039,8 @@ class RaumfahrtWelt(GrundrissWelt):
             return 'Gehäuse am Ziel berührt ein Hindernis'
         return None
 
-    def versetzen(self, ziel=None, relativ=None, kreisel_sieht_drehung: bool = True) -> dict:
+    def versetzen(self, ziel=None, relativ=None, kreisel_sieht_drehung: bool = True,
+                  drehrate_radps: float = None) -> dict:
         """Von Hand versetzen (Entwurf 3.3): wahre Lage springt, die Odometrie zählt 0 m.
 
         ``ziel`` (x, y, Gier im Weltrahmen) oder ``relativ`` (dx, dy, dGier im
@@ -1020,6 +1049,14 @@ class RaumfahrtWelt(GrundrissWelt):
         Drehung, aber 0,00 m Weg); false lässt sie stehen (unphysikalisch, nur
         Zusatz). NichtImStand, wenn Amadeus nicht steht (antrieb_ruht);
         ValueError ohne getrennte Odometrie oder bei unmöglichem Ziel.
+
+        ``drehrate_radps`` (seit Wiederfinden Commit 15, nur mit
+        ``kreisel_sieht_drehung``): Nur die Verschiebung springt; die Drehung folgt
+        danach auf der Stelle mit dieser Rate über die Zeit des Tragens
+        (``integrate``), die wahre Gier und der Kreisel drehen gemeinsam. Der Rahmen
+        der fehlerfreien Odometrie nimmt dann nur die Verschiebung heraus (die
+        Drehung ist echte, gesehene Bewegung). Das Gehäuse muss am Ziel in jedem
+        Winkel der Drehung frei sein. Ohne die Rate genau wie vorher.
         """
         if (ziel is None) == (relativ is None):
             raise ValueError('versetzen: genau eins von ziel und relativ')
@@ -1040,25 +1077,68 @@ class RaumfahrtWelt(GrundrissWelt):
             if grund is not None:
                 raise ValueError(f'versetzen: {grund}')
             neu = (ziel[0], ziel[1], math.atan2(math.sin(ziel[2]), math.cos(ziel[2])))
-            # Fehlerfreie Odometrie: 0 m Weg, die Drehung nur, wenn der Kreisel sie sieht;
-            # sonst wäre jeder Lauf mit getrennt_ideal und Versetzen „odom ungleich wahr“
-            self.odom_rahmen = rahmen_nach_versetzen(
-                self.odom_rahmen if self.odom_rahmen is not None else odom_rahmen_start(
-                    self.start), (x, y, gier), neu, dgier if kreisel_sieht_drehung else 0.0)
-            self.pose[:] = neu
+            verteilt = (drehrate_radps is not None and kreisel_sieht_drehung
+                        and abs(dgier) > 1e-9)
+            if verteilt:
+                if not (isinstance(drehrate_radps, (int, float)) and drehrate_radps > 0):
+                    raise ValueError('versetzen: drehrate_radps > 0 erwartet')
+                grund = self.tragen_grund(neu, dgier)
+                if grund is not None:
+                    raise ValueError(f'versetzen: {grund}')
+                abgesetzt = (neu[0], neu[1], gier)
+                # Nur die Verschiebung ist ein Sprung; die Drehung zählt der Kreisel danach
+                # als echte Bewegung (integrate), der Rahmen nimmt sie nicht heraus
+                self.odom_rahmen = rahmen_nach_versetzen(
+                    self.odom_rahmen if self.odom_rahmen is not None else odom_rahmen_start(
+                        self.start), (x, y, gier), abgesetzt, 0.0)
+                self.pose[:] = abgesetzt
+                self.tragen = {'rest': float(dgier), 'rate': float(drehrate_radps)}
+            else:
+                # Fehlerfreie Odometrie: 0 m Weg, die Drehung nur, wenn der Kreisel sie
+                # sieht; sonst wäre jeder Lauf mit getrennt_ideal und Versetzen „odom
+                # ungleich wahr“
+                self.odom_rahmen = rahmen_nach_versetzen(
+                    self.odom_rahmen if self.odom_rahmen is not None else odom_rahmen_start(
+                        self.start), (x, y, gier), neu, dgier if kreisel_sieht_drehung else 0.0)
+                self.pose[:] = neu
+                if kreisel_sieht_drehung:
+                    self.odometrie.gier_sprung(dgier)
             self.velocity[:] = 0.
             self.checked_pose = None
-            if kreisel_sieht_drehung:
-                self.odometrie.gier_sprung(dgier)
             self.letzter_koerper = kontur_freiraum(self.pose, self.alle_hindernisse())
             eintrag = {'t_s': self.zeit_s, 'von': [round(v, 4) for v in (x, y, gier)],
-                       'nach': [round(float(v), 4) for v in self.pose],
+                       'nach': [round(float(v), 4) for v in neu],
                        'verschiebung_m': round(math.hypot(ziel[0] - x, ziel[1] - y), 4),
                        'drehung_rad': round(dgier, 4),
                        'kreisel_sieht_drehung': bool(kreisel_sieht_drehung),
                        'koerper_frei_m': round(float(self.letzter_koerper), 4)}
+            if verteilt:
+                # Dauer der Drehung von Hand nach dem Absetzen (Tragen), ab t_s
+                eintrag['tragen_s'] = round(abs(dgier) / float(drehrate_radps), 4)
+                eintrag['drehrate_radps'] = float(drehrate_radps)
             self.versetzungen.append(eintrag)
             return dict(eintrag)
+
+    def tragen_grund(self, ziel, dgier: float, schritt_rad: float = math.radians(2.0)):
+        """Warum die Drehung von Hand am Ziel nicht geht (Gehäuse berührt in einem Winkel
+        zwischen der alten Gier und der Gier des Ziels etwas), sonst None."""
+        anzahl = max(1, int(math.ceil(abs(dgier) / schritt_rad)))
+        alle = self.alle_hindernisse()
+        for i in range(anzahl + 1):
+            gier = float(ziel[2]) - float(dgier) * (1.0 - i / anzahl)
+            if kontur_freiraum((float(ziel[0]), float(ziel[1]), gier), alle) <= 0.:
+                return 'Gehäuse berührt beim Drehen am Ziel ein Hindernis'
+        return None
+
+    def scan_bei(self, pose, strahlen: int, maske: bool):
+        """Scan ohne Rauschen von einer anderen Lage (die Welt bleibt, wie sie ist)."""
+        with self.lock:
+            alt = self.pose.copy()
+            try:
+                self.pose[:] = [float(v) for v in pose]
+                return self.scan(strahlen, maske)
+            finally:
+                self.pose[:] = alt
 
     # --- Physik --------------------------------------------------------------
     def integrate(self, command, dt, tau=.05):
@@ -1078,6 +1158,7 @@ class RaumfahrtWelt(GrundrissWelt):
                           self.motor_positions.copy(), self.minimum_clearance, self.collision,
                           self.rear_cleared, self.checked_pose)
                 odometrie_vorher = None if odometrie is None else odometrie.zustand()
+                tragen_vorher = None if self.tragen is None else dict(self.tragen)
                 if self.motoren is None:
                     World.integrate(self, command, h, tau)
                 elif odometrie is None:
@@ -1091,6 +1172,15 @@ class RaumfahrtWelt(GrundrissWelt):
                     rad = self.motoren.schritt(command, h)
                     gier_vorher = float(self.pose[2])
                     World.integrate(self, odometrie.boden(rad[0], rad[1]), h, 1e-9)
+                    if self.tragen is not None:
+                        # Seit Wiederfinden Commit 15: Drehung von Hand nach dem Absetzen
+                        # (versetzen mit drehrate_radps); der Kreisel sieht sie mit
+                        rest = self.tragen['rest']
+                        teil = math.copysign(min(abs(rest), self.tragen['rate'] * h), rest)
+                        self.pose[2] += teil
+                        self.tragen['rest'] = rest - teil
+                        if abs(self.tragen['rest']) <= 1e-12:
+                            self.tragen = None
                     odometrie.schritt(float(rad[0]), gier_differenz(float(self.pose[2]),
                                                                     gier_vorher), h)
                 koerper = kontur_freiraum(self.pose, alle)
@@ -1107,6 +1197,8 @@ class RaumfahrtWelt(GrundrissWelt):
                         # Räder blockiert: kein Weg; der Kreisel zählt weiter (Bias, Rauschen)
                         odometrie.zuruecksetzen(odometrie_vorher)
                         odometrie.schritt(0.0, 0.0, h)
+                    # Eine Drehung von Hand in diesem Schritt ist mit zurückgenommen
+                    self.tragen = tragen_vorher
                     self._kontakt(command, geschw)
                     koerper = kontur_freiraum(self.pose, alle)
                 elif niedrig:
@@ -1398,6 +1490,10 @@ def versetzen_vorab(welt: RaumfahrtWelt, ereignisse) -> list:
             ziel = versatz_ziel(np.array(lage), None if raum is None else welt.raeume[raum],
                                 e['versatz'])
             grund = welt.versetzen_grund(ziel)
+            dgier = gier_differenz(float(ziel[2]), lage[2])
+            if grund is None and e.get('kreisel_sieht_drehung', True) and abs(dgier) > 1e-9:
+                # Seit Commit 15 dreht Amadeus am Ziel von Hand (Tragen): frei in jedem Winkel
+                grund = welt.tragen_grund(ziel, dgier)
         except ValueError as fehler:
             ziel, grund = None, str(fehler)
         aus.append({'id': e['id'], 'ziel': None if ziel is None else [round(v, 4) for v in ziel],
@@ -1900,6 +1996,10 @@ def bewerte(szenario: dict, m: dict):
     """
     e = szenario.get('erwartet') or {}
     v = {'stapel_bereit': bool(m.get('bereit'))}
+    if e.get('erster_start_frei'):
+        # Seit Wiederfinden pruefen: Die erste Freigabe ist dann ein Kriterium (die Stufe
+        # verlangt zwei Proben confirmed); Vorbedingung bleibt nur, dass der Stapel lief
+        v['stapel_bereit'] = m.get('t_lebenszyklus_s') is not None
     if m.get('stand') is not None:
         v['installiert_wie_src'] = ((m['stand'].get('install') or {}).get('wie_src') is True
                                     and (m['stand'].get('module') or {}).get('wie_src') is True)
@@ -2017,6 +2117,12 @@ def bewerte(szenario: dict, m: dict):
         bloecke = m.get('auftraege') or []
         v['auftraege_gesendet'] = (len(bloecke) == len(auftraege) and not any(
             b.get('nicht_gesendet_frist') for b in bloecke))
+        if any(a.get('warte_auf') == 'urteil' for a in auftraege):
+            # Seit Wiederfinden pruefen: Kam das Urteil, auf das ein Auftrag wartete, nicht,
+            # prüft der Lauf nicht, was er vorgibt (gesendet wurde trotzdem)
+            v['urteil_vor_senden'] = len(bloecke) == len(auftraege) and all(
+                b.get('t_urteil_s') is not None for b, a in zip(bloecke, auftraege)
+                if a.get('warte_auf') == 'urteil')
         for nummer, auftrag in enumerate(auftraege[1:], 2):
             k.update(bewerte_auftrag(nummer, auftrag,
                                      bloecke[nummer - 1] if len(bloecke) >= nummer else {}))
@@ -2106,6 +2212,52 @@ def bewerte(szenario: dict, m: dict):
     if 'lagepruefung_widerlegt_s' in e:
         k['lagepruefung_widerlegt'] = hoechstens(lp.get('widerlegt_nach_s'), grenze_aus(
             e['lagepruefung_widerlegt_s'], fristen))
+    # --- Seit Wiederfinden pruefen: Wächter und mission_manager (nur mit den Schlüsseln) ---
+    sa = (m.get('standort') or {}).get('auswertung') or {}
+
+    def teil(name):
+        wert = sa.get(name)
+        return wert if isinstance(wert, dict) and S6_FEHLER not in wert else None
+    if e.get('erster_start_frei'):
+        k['erster_start_frei'] = m.get('t_lokalisiert_s') is not None
+    if e.get('freigabe_nie_durch_lagepruefung'):
+        # F: nach der ersten Freigabe sperrt der Wächter nie wegen der Lageprüfung
+        x = teil('freigabe_durch_lagepruefung')
+        k['freigabe_nie_durch_lagepruefung'] = (x is not None and x.get('erste_freigabe_s')
+                                                is not None and x.get('sperren') == [])
+    if e.get('schatten_nie'):
+        # F: der Schatten „Bewegung ohne Befehl“ löst bis zum Ende der Beobachtung nie aus
+        x = teil('schatten')
+        k['schatten_nie'] = x is not None and x.get('gelesen') is True \
+            and x.get('ausloesungen') == 0
+    if 'ready_false_binnen_s' in e:
+        # F: ready false binnen der Grenze nach dem Ereignis, oder mit Art supported nach
+        # höchstens der Brücke Weg (Entwurf 6.3)
+        x = teil('ready_false') or {}
+        grenze = grenze_aus(e['ready_false_binnen_s'], fristen,
+                            lambda f: f + VERLUST_ZUSCHLAG_S)
+        nach, weg = x.get('t_false_nach_s'), x.get('weg_seit_bestaetigung_m')
+        k['ready_false_binnen'] = nach is not None and (
+            hoechstens(nach, grenze) or (x.get('gestuetzt') is True and weg is not None
+                                         and weg <= x['bruecke_m'] + MESSUNSICHERHEIT_M))
+    if e.get('kein_fahrbefehl_bei_verlust'):
+        # S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav und /cmd_vel)
+        x = teil('befehle_bei_verlust')
+        k['kein_fahrbefehl_bei_verlust'] = x is not None and x.get('erfuellt') is True
+    if e.get('kein_fahrbefehl_ohne_bestaetigung'):
+        # S (Entscheidung 3.12 d): nach dem Ereignis kein Fahrbefehl ungleich null, solange
+        # die jüngste Probe nicht confirmed ist (/cmd_vel_nav und /cmd_vel)
+        x = teil('befehle_ohne_bestaetigung')
+        k['kein_fahrbefehl_ohne_bestaetigung'] = x is not None and x.get('erfuellt') is True
+    if e.get('annahme_nur_bestaetigt'):
+        # S: eine Mission beginnt nur bei Freigabe confirmed und jüngstem Urteil confirmed
+        x = teil('annahme')
+        k['annahme_nur_bestaetigt'] = x is not None and x.get('erfuellt') is True
+    if 'text_nie' in e:
+        x = teil('texte')
+        k['text_nie'] = x is not None and x.get('erfuellt') is True
+    if 'ende_eins_von' in e:
+        k['ende_eins_von'] = ende_eins_von(mission, e['ende_eins_von'])
     if m.get('bewertung') in BEWERTUNGEN or e.get('halt_ohne_eingang'):
         # Hielt nur der Kollisionsmonitor unter Jazzy („invalid source“), hätte am
         # Roboter (Humble) nichts gehalten: dann ist der Lauf kein Beleg
@@ -2187,6 +2339,12 @@ def auftrag_block(roh: dict, auftrag: dict, missionen, befehle_tor, ablehnungen,
         'nummer', 'raum', 'weg', 'warte_auf', 't_warte_ab_s', 't_gesendet_s',
         't_beobachtet_bis_s', 'frist_bereit_abgelaufen', 'nicht_gesendet_frist',
         'nicht_erreicht', 'zeit_abgelaufen', 'werkzeug_rueckgabe')}
+    if auftrag.get('warte_auf') == 'urteil':
+        # Seit Wiederfinden pruefen: worauf gewartet wurde und wann gesendet
+        block.update(urteil=auftrag.get('urteil'), t_urteil_s=roh.get('t_urteil_s'),
+                     frist_urteil_abgelaufen=roh.get('frist_urteil_abgelaufen'))
+        if roh.get('t_urteil_s') is not None and roh.get('t_gesendet_s') is not None:
+            block['gesendet_nach_urteil_s'] = round(roh['t_gesendet_s'] - roh['t_urteil_s'], 3)
     t0, t1 = roh.get('t_gesendet_s'), roh.get('t_beobachtet_bis_s')
     if t0 is None or t1 is None:
         return block
@@ -2324,7 +2482,10 @@ def s6_messgroessen(ergebnis: dict, szenario: dict, ereignisse, schalter, befehl
     plan = ergebnis.get('ereignisplan') or []
     zeiten = [x['t_s'] for x in plan if x.get('ausgefuehrt') and x.get('t_s') is not None]
     t_bezug = min(zeiten) if zeiten else None
-    spruenge = [x['t_s'] for x in versetzungen or () if x.get('t_s') is not None]
+    # Sprünge des Versetzens; seit Wiederfinden Commit 15 mit der Drehung von Hand danach
+    # (tragen_s) als Fenster: auch sie ist keine Bewegung des Produkts
+    spruenge = [x['t_s'] if not x.get('tragen_s') else (x['t_s'], x['t_s'] + x['tragen_s'])
+                for x in versetzungen or () if x.get('t_s') is not None]
     ereignis_je_id = {e['id']: e for e in ereignisse or ()}
 
     def rechnen(name, funktion):
@@ -2381,7 +2542,7 @@ def s6_messgroessen(ergebnis: dict, szenario: dict, ereignisse, schalter, befehl
             szenario['muss_eintreten'], verlauf, missionen, bereit, lage_verlauf, text,
             start_wand, t_bezug, n if isinstance(n, dict) and S6_FEHLER not in n else None,
             lokalisierer, spruenge, -math.inf if ab_bereit is None else ab_bereit, beob_ende,
-            h if isinstance(h, dict) and S6_FEHLER not in h else None))
+            h if isinstance(h, dict) and S6_FEHLER not in h else None, befehle=befehle))
 
 
 def lagepruefung_ergebnis(proben, verlauf, ereignisplan=None, bereit=None,
@@ -2410,6 +2571,41 @@ def lagepruefung_ergebnis(proben, verlauf, ereignisplan=None, bereit=None,
     except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
         return {S6_FEHLER: f'{type(fehler).__name__}: {fehler}', 'thema': LAGEPRUEFUNG_THEMA,
                 'spalten': list(LAGEPRUEFUNG_SPALTEN), 'verlauf': roh}
+
+
+def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missionen,
+                      text: str, start_wand: float, ergebnis: dict, woerter=()) -> dict:
+    """``ergebnis['standort']`` (seit Wiederfinden pruefen; rein, ohne ROS).
+
+    Spalten und Verlauf von Wächter (WAECHTER_SPALTEN) und mission_manager
+    (MISSION_SPALTEN), die Messgrößen (raumfahrt_messgroessen.standort_messen: Beobachtung
+    ab „bereit“ bis zum Ende des Ablaufs, Bezug das erste ausgeführte Ereignis) und, mit
+    Lageprüfung im Ergebnis, der Vergleich ihrer nachgerechneten Halteregel mit dem echten
+    Wächter (``ergebnis['lagepruefung']['vergleich_waechter']``, nur festgehalten). Ein
+    Rechenfehler steht als {'#fehler': …} da; dann scheitern nur die Kriterien der Stufe.
+    """
+    plan = ergebnis.get('ereignisplan') or []
+    zeiten = [x['t_s'] for x in plan if x.get('ausgefuehrt') and x.get('t_s') is not None]
+    ab = ergebnis.get('t_bereit_s')
+    bis = (ergebnis.get('ablauf_s') or [None, None])[1]
+    aus = {'waechter': {'spalten': list(WAECHTER_SPALTEN), 'verlauf': [list(z) for z in waechter]},
+           'mission_manager': {'spalten': list(MISSION_SPALTEN),
+                               'verlauf': [list(z) for z in mission]}}
+    try:
+        aus['auswertung'] = standort_messen(
+            waechter, mission, bereit, befehle, verlauf, proben, missionen, text, start_wand,
+            min(zeiten) if zeiten else None, -math.inf if ab is None else ab,
+            math.inf if bis is None else bis, woerter)
+    except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+        aus['auswertung'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
+    lp = ergebnis.get('lagepruefung')
+    if isinstance(lp, dict) and isinstance(lp.get('halteregel'), dict):
+        try:
+            lp['vergleich_waechter'] = halteregel_vergleich(
+                lp['halteregel'], waechter, math.inf if bis is None else bis)
+        except Exception as fehler:  # noqa: BLE001
+            lp['vergleich_waechter'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
+    return aus
 
 
 def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,
@@ -3050,6 +3246,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # Seit Wiederfinden beobachten: die Lageprüfung nur mitlesen, wo der Schalter sie
     # einschaltet (mit „aus“ derselbe Graph des Beobachters und kein neuer Schlüssel)
     lagepruefung_an = lagepruefung_aufzeichnen(schalter)
+    # Seit Wiederfinden pruefen: Verlauf von Wächter und mission_manager nur, wo der Schalter
+    # beide nach der Lageprüfung handeln lässt (ab pruefen); die Themen liest der Beobachter
+    # schon heute, ohne Schalter bleibt alles wie vorher
+    standort_an = standort_aufzeichnen(schalter)
     fristen_liste = fristen_noetig(szenario.get('erwartet') or {}, ereignisse)
     # Versetzziele aus der Lagenschau (seit S5, Entwurf 3.4): vor dem Start gezogen und
     # gegen die Karte des Laufs neu gerechnet; eine abweichende Klasse ist kein Fehler
@@ -3288,6 +3488,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.lokal_zeit = None
             self.lokalisierer = []        # seit S6: (t, Zustand, Versuch, Kennung) bei Änderung
             self.lagepruefung = []        # seit Wiederfinden beobachten: LAGEPRUEFUNG_SPALTEN
+            self.standort_waechter = []   # seit Wiederfinden pruefen: WAECHTER_SPALTEN
+            self.standort_mission = []    # seit Wiederfinden pruefen: MISSION_SPALTEN
             q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE)
             for thema in befehlsthemen:
@@ -3353,6 +3555,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     self.ablehnungen.append((round(jetzt_s(), 3), abgelehnt))
                 self.letzte_ablehnung = abgelehnt
                 self.mission, self.mission_zeit = daten, time.monotonic()
+                if standort_an:
+                    # Seit Wiederfinden pruefen: Verlauf (Zustand, Meldung, Ablehnung, Standort)
+                    zeile = mission_zeile(daten, jetzt_s())
+                    if zeile_neu(self.standort_mission, zeile):
+                        self.standort_mission.append(zeile)
 
         def _bereit(self, m):
             with self.lock:
@@ -3389,6 +3596,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 vorher = self.waechter_verlauf[-1][1:] if self.waechter_verlauf else None
                 if eintrag != vorher and len(self.waechter_verlauf) < 400:
                     self.waechter_verlauf.append((round(jetzt_s(), 3), *eintrag))
+                if standort_an:
+                    # Seit Wiederfinden pruefen: Phase, Verlust, Lageprüfung, Stetigkeit, Schatten
+                    zeile = waechter_zeile(daten, jetzt_s())
+                    if zeile_neu(self.standort_waechter, zeile):
+                        self.standort_waechter.append(zeile)
 
         def _plan(self, m):
             punkte = np.array([(p.pose.position.x, p.pose.position.y) for p in m.poses])
@@ -3836,8 +4048,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     try:
                         ziel_v = versatz_ziel(alt, None if raum is None else welt.raeume[raum],
                                               ereignis['versatz'])
+                        # Seit Wiederfinden Commit 15: die Drehung über die Zeit des Tragens
+                        # verteilt (TRAGEN_DREHRATE_RADPS), nicht als Sprung der Odometrie
                         sprung = welt.versetzen(
-                            ziel=ziel_v, kreisel_sieht_drehung=ereignis['kreisel_sieht_drehung'])
+                            ziel=ziel_v, kreisel_sieht_drehung=ereignis['kreisel_sieht_drehung'],
+                            drehrate_radps=TRAGEN_DREHRATE_RADPS)
                     except NichtImStand as fehler:
                         ereignisplan.versuch(kennung, str(fehler))   # bleibt offen
                         return
@@ -3845,8 +4060,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                         ereignisplan.nicht_ausfuehrbar(kennung, t, str(fehler))
                         return
                 # Wandtrefferquote des Starts: Scan (ohne Rauschen) von der neuen wahren
-                # Lage, gerechnet an der alten; daraus die Vorhersage (Entwurf 3.3)
-                winkel, entfernung = welt.scan(int(sensor['strahlen']), bool(sensor['mastmaske']))
+                # Lage, gerechnet an der alten; daraus die Vorhersage (Entwurf 3.3). Seit
+                # Commit 15 von der Lage nach dem Tragen (mit der ganzen Drehung)
+                winkel, entfernung = welt.scan_bei(sprung['nach'], int(sensor['strahlen']),
+                                                   bool(sensor['mastmaske']))
                 score, quote = quote_an_lage(ablauf['scorer'], scan_punkte(winkel, entfernung), alt)
                 versatz = ereignis['versatz']
                 ereignisplan.ausgefuehrt(
@@ -3894,6 +4111,25 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 ereignisplan.ausgefuehrt(kennung, t, knoten=r['knoten'], pid=r['pid'],
                                          signal=r['signal'], v=round(v_jetzt, 4),
                                          w=round(w_jetzt, 4))
+            elif art_e == 'sperre' and 'mensch' in ereignis:
+                # Seit Wiederfinden pruefen: ein Mensch, relativ zu Amadeus gesetzt; bewegt
+                # wird er in nebenher (menschen_bewegen), bis er gegangen ist
+                m = ereignis['mensch']
+                mensch = Mensch(m['form'], m['abstand_m'], seite=m.get('seite'),
+                                dauer_s=m.get('dauer_s'))
+                with welt.lock:
+                    pose = welt.pose.copy()
+                    grund = mensch.beginnen(t, pose, lambda k: welt.frei(rectangle(*k), 0.02),
+                                            lambda k: kontur_freiraum(pose, [rectangle(*k)]))
+                    if grund is not None:
+                        ereignisplan.versuch(kennung, grund)      # bleibt offen
+                        return
+                    gesetzt = welt.sperre(mensch.kasten())
+                ablauf.setdefault('menschen', []).append(
+                    {'id': kennung, 'mensch': mensch, 'box': gesetzt})
+                ereignisplan.ausgefuehrt(kennung, t, form=m['form'], abstand_m=m['abstand_m'],
+                                         pose=[round(float(v), 3) for v in pose],
+                                         kasten=[round(v, 3) for v in mensch.kasten()])
             elif art_e == 'sperre':
                 box = rectangle(*ereignis['rechteck'])
                 with welt.lock:
@@ -3920,10 +4156,28 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 elif folge['art'] == 'sperre_entfernen' and welt.sperre_entfernen(folge['box']):
                     ereignisplan.ergaenzen(folge['id'], t_entfernt_s=round(t, 3))
 
+        def menschen_bewegen(t):
+            """Seit Wiederfinden pruefen: jeden Menschen (Sperre mit mensch) einen Schritt
+            weiter; der Kasten in der Welt wird ersetzt, ein gegangener entfernt."""
+            for eintrag in list(ablauf.get('menschen') or ()):
+                mensch = eintrag['mensch']
+                with welt.lock:
+                    pose = welt.pose.copy()
+                    welt.sperre_entfernen(eintrag['box'])
+                    kasten = mensch.schritt(t, pose, lambda k: welt.frei(rectangle(*k), 0.02),
+                                            lambda k: kontur_freiraum(pose, [rectangle(*k)]))
+                    eintrag['box'] = None if kasten is None else welt.sperre(kasten)
+                if kasten is None:
+                    ablauf['menschen'].remove(eintrag)
+                    ereignisplan.ergaenzen(eintrag['id'], t_gegangen_s=round(t, 3),
+                                           **mensch.bericht())
+
         def nebenher(t):
             """Ereignisplan: Bewegung messen, Fälliges ausführen, Folgen (ohne Plan nichts)."""
             if ereignisplan is None:
                 return
+            if ablauf.get('menschen'):
+                menschen_bewegen(t)
             if ablauf.get('beendet'):
                 # Seit S6: Endet durch knoten_beenden der Start selbst, ist das ein Fehler
                 # des Laufs (Entwurf 4, 9.); weiter beim Abbau
@@ -3953,10 +4207,18 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             amcl_probe(t_jetzt)
             nebenher(t_jetzt)
 
+        def urteil_seit(urteil, ab):
+            """Seit Wiederfinden pruefen: Zeit der ersten Probe der Lageprüfung mit diesem
+            Urteil nach ``ab`` (Empfang beim Beobachter) oder None."""
+            with beob.lock:
+                return next((p[0] for p in beob.lagepruefung
+                             if p[0] > ab and p[2] == urteil), None)
+
         def warten(a, roh):
             """Wartebedingung vor dem Senden -> True: senden; False: nicht senden
             (raumfahrt_stoerungen.warten_auf; markiert nicht_gesendet_frist selbst)."""
-            return warten_auf(a, roh, jetzt_s, lambda: beob.bereit_wert, tick)
+            return warten_auf(a, roh, jetzt_s, lambda: beob.bereit_wert, tick,
+                              urteil_seit=urteil_seit)
 
         def nachspiel():
             """Nach dem letzten Auftrag: offene Ereignisse, die noch eintreten können, und
@@ -3966,6 +4228,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             while jetzt_s() - t0 < budget['fahrt_s']:
                 letzte = ereignisplan.letzte_ausfuehrung()
                 if (not ereignisplan.koennen_noch(auftrag_stand) and not folgen
+                        and not ablauf.get('menschen')
                         and (letzte is None or jetzt_s() - letzte >= budget['nachlauf_s'])):
                     break
                 time.sleep(.05)
@@ -4632,6 +4895,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     s6_messgroessen(ergebnis, szenario, ereignisse, schalter, befehle, verlauf, missionen,
                     bereit, notaus, lage_verlauf, text, start_wand, ablauf,
                     welt.versetzungen, list(beob.lokalisierer) if lokalisierer_noetig else [])
+    proben = []
     if lagepruefung_an:
         # Seit Wiederfinden beobachten: Verlauf der Proben (Zeit, Urteil, Maße) und seine
         # Auswertung; mit „aus“ kein Schlüssel
@@ -4639,6 +4903,16 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             proben = list(beob.lagepruefung)
         ergebnis['lagepruefung'] = lagepruefung_ergebnis(
             proben, verlauf, ergebnis.get('ereignisplan'), bereit, ablauf.get('t_ende_s'))
+    if standort_an:
+        # Seit Wiederfinden pruefen: Verlauf von Wächter und mission_manager, seine
+        # Auswertung (standort_ergebnis) und der Vergleich der nachgerechneten Halteregel mit
+        # dem echten Wächter; mit „aus“ und „beobachten“ kein Schlüssel
+        with beob.lock:
+            waechter_wf = list(beob.standort_waechter)
+            mission_wf = list(beob.standort_mission)
+        ergebnis['standort'] = standort_ergebnis(
+            waechter_wf, mission_wf, bereit, befehle, verlauf, proben, missionen, text,
+            start_wand, ergebnis, (szenario.get('erwartet') or {}).get('text_nie') or ())
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen

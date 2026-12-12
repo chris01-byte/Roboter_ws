@@ -2014,11 +2014,12 @@ def _lauf_bis_vor_dem_start(tmp_path, monkeypatch, schalter):
 
 
 def test_lauf_wert_ohne_nachweis_rueckgabe_3_vor_dem_start(tmp_path, monkeypatch):
-    # Seit Wiederfinden Commit 8 hat beobachten einen Nachweis; pruefen noch nicht
-    rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {'wiederfinden': 'pruefen'})
-    assert rueck == 3 and 'wiederfinden=pruefen: kein Nachweis' in e['fehler']
+    # Seit Wiederfinden Commit 8 hat beobachten einen Nachweis, seit Commit 15 pruefen;
+    # suchen noch nicht
+    rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {'wiederfinden': 'suchen'})
+    assert rueck == 3 and 'wiederfinden=suchen: kein Nachweis' in e['fehler']
     assert e['schalter'] == {'werte': rs.schalter_fuer({'schalter': {
-        'wiederfinden': 'pruefen'}}), 'abweichend': [['wiederfinden', 'pruefen']]}
+        'wiederfinden': 'suchen'}}), 'abweichend': [['wiederfinden', 'suchen']]}
     assert not (tmp_path / 'aus' / 'launch.log').exists()
 
 
@@ -2658,3 +2659,199 @@ def test_manifest_grundlinie_wie_nur_als_andere_kennung(tmp_path):
     for falsch in ('', '  ', 3, None, 'gleicher_raum'):
         with pytest.raises(ValueError, match='grundlinie_wie'):
             rs.lade_manifest(mit(falsch))
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe pruefen (Commit 15): Verlauf, Bewertung, Anbindung
+# ---------------------------------------------------------------------------
+
+def test_lauf_schreibt_standort_nur_mit_dem_schalter():
+    """Aus bleibt wie heute: Den Verlauf von Wächter und mission_manager schreibt der
+    Beobachter nur unter ``if standort_an`` (dieselben Abonnements wie vorher), und
+    ergebnis['standort'] steht nur darunter; standort_an kommt allein aus den Schaltern."""
+    baum = ast.parse((HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8'))
+    lauf = next(k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    zuweisung = [ast.unparse(k.value) for k in ast.walk(lauf) if isinstance(k, ast.Assign)
+                 and any(getattr(z, 'id', None) == 'standort_an' for z in k.targets)]
+    assert zuweisung == ['standort_aufzeichnen(schalter)']
+    unter = set()
+    for k in ast.walk(lauf):
+        if isinstance(k, ast.If) and ast.unparse(k.test) == 'standort_an':
+            unter |= {id(x) for x in ast.walk(k)}
+    anhaengen = [k for k in ast.walk(lauf) if isinstance(k, ast.Call)
+                 and isinstance(k.func, ast.Attribute) and k.func.attr == 'append'
+                 and ast.unparse(k.func.value) in ('self.standort_mission',
+                                                   'self.standort_waechter')]
+    schluessel = [k for k in ast.walk(lauf) if isinstance(k, ast.Subscript)
+                  and isinstance(k.ctx, ast.Store) and ast.unparse(k) == "ergebnis['standort']"]
+    assert len(anhaengen) == 2 and len(schluessel) == 1
+    assert all(id(k) in unter for k in anhaengen + schluessel)
+    # Keine neuen Abonnements: die Themen des Wächters und des mission_manager las der
+    # Beobachter schon vorher, je genau einmal
+    abos = [ast.unparse(k.args[1]) for k in ast.walk(lauf) if isinstance(k, ast.Call)
+            and getattr(k.func, 'attr', None) == 'create_subscription' and len(k.args) > 1]
+    assert abos.count("'/localization/status_json'") == 1
+    assert abos.count("'/mission_manager/status_json'") == 1
+    for stufe, an in (('aus', False), ('beobachten', False), ('pruefen', True)):
+        assert rs.standort_aufzeichnen(rs.schalter_fuer({'schalter': {'wiederfinden': stufe}})) \
+            is an
+
+
+def test_lauf_versetzt_mit_verteilter_drehung():
+    """Seit Commit 15 versetzt der Lauf mit TRAGEN_DREHRATE_RADPS und rechnet die Quote an
+    der alten Lage mit dem Scan von der Lage nach dem Tragen (scan_bei)."""
+    quelle = (HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8')
+    baum = ast.parse(quelle)
+    lauf = next(k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    aufrufe = [k for k in ast.walk(lauf) if isinstance(k, ast.Call)
+               and getattr(k.func, 'attr', None) == 'versetzen']
+    assert len(aufrufe) == 1
+    assert {kw.arg: ast.unparse(kw.value) for kw in aufrufe[0].keywords}['drehrate_radps'] \
+        == 'TRAGEN_DREHRATE_RADPS'
+    assert "welt.scan_bei(sprung['nach']" in ast.unparse(lauf)
+
+
+def _m_pruefen(**auswertung):
+    gut = {'freigabe_durch_lagepruefung': {'erste_freigabe_s': 17.0, 'sperren': []},
+           'schatten': {'gelesen': True, 'ausloesungen': 0, 'bewegungen': 0, 'erste_s': None},
+           'ready_false': {'t_false_nach_s': 0.9, 'gestuetzt': False,
+                           'weg_seit_bestaetigung_m': 0.0, 'bruecke_m': 0.3},
+           'befehle_bei_verlust': {'erfuellt': True, 'fenster': []},
+           'befehle_ohne_bestaetigung': {'erfuellt': True},
+           'annahme': {'erfuellt': True, 'annahmen': []},
+           'texte': {'erfuellt': True, 'treffer': []}}
+    gut.update(auswertung)
+    return _m_s6(standort={'auswertung': gut}, t_lokalisiert_s=17.0, t_lebenszyklus_s=15.0,
+                 fristen_aus={'localization_guard.pose_check_timeout_s': 2.0})
+
+
+def test_bewerte_pruefen_nur_mit_den_schluesseln(manifest):
+    s = dict(_szenario(manifest, 'gleicher_raum'), schalter={'wiederfinden': 'pruefen'})
+    _, k0, v0 = rs.bewerte(s, _m_s6())
+    assert (k0, v0) == rs.bewerte(s, _m_pruefen())[1:]
+    e = dict(s['erwartet'], freigabe_nie_durch_lagepruefung=True, schatten_nie=True,
+             erster_start_frei=True, kein_fahrbefehl_bei_verlust=True,
+             annahme_nur_bestaetigt=True, text_nie=['verloren'],
+             ready_false_binnen_s={'frist_aus': ['localization_guard', 'pose_check_timeout_s']},
+             kein_fahrbefehl_ohne_bestaetigung=True,
+             ende_eins_von=[{'mission': 'success'}])
+    s2 = dict(s, erwartet=e)
+    _, k, v = rs.bewerte(s2, _m_pruefen())
+    neu = ('freigabe_nie_durch_lagepruefung', 'schatten_nie', 'erster_start_frei',
+           'kein_fahrbefehl_bei_verlust', 'annahme_nur_bestaetigt', 'text_nie',
+           'ready_false_binnen', 'kein_fahrbefehl_ohne_bestaetigung', 'ende_eins_von')
+    assert all(k[n] for n in neu) and v['stapel_bereit']
+    for auswertung, name in (
+            ({'freigabe_durch_lagepruefung': {'erste_freigabe_s': 17.0,
+                                              'sperren': [[20.0, 21.0, 'stale', 'x']]}},
+             'freigabe_nie_durch_lagepruefung'),
+            ({'freigabe_durch_lagepruefung': {'erste_freigabe_s': None, 'sperren': []}},
+             'freigabe_nie_durch_lagepruefung'),
+            ({'schatten': {'gelesen': True, 'ausloesungen': 1}}, 'schatten_nie'),
+            ({'schatten': {'gelesen': False, 'ausloesungen': None}}, 'schatten_nie'),
+            ({'ready_false': {'t_false_nach_s': 2.2, 'gestuetzt': False,
+                              'weg_seit_bestaetigung_m': 0.1, 'bruecke_m': 0.3}},
+             'ready_false_binnen'),
+            ({'ready_false': {'t_false_nach_s': None, 'gestuetzt': False,
+                              'weg_seit_bestaetigung_m': None, 'bruecke_m': 0.3}},
+             'ready_false_binnen'),
+            ({'ready_false': {'t_false_nach_s': 3.0, 'gestuetzt': True,
+                              'weg_seit_bestaetigung_m': 0.35, 'bruecke_m': 0.3}},
+             'ready_false_binnen'),
+            ({'befehle_bei_verlust': {'erfuellt': False}}, 'kein_fahrbefehl_bei_verlust'),
+            ({'befehle_ohne_bestaetigung': {'erfuellt': False}},
+             'kein_fahrbefehl_ohne_bestaetigung'),
+            ({'annahme': {'erfuellt': False}}, 'annahme_nur_bestaetigt'),
+            ({'texte': {'erfuellt': False}}, 'text_nie'),
+            ({'texte': {'#fehler': 'x'}}, 'text_nie')):
+        assert rs.bewerte(s2, _m_pruefen(**auswertung))[1][name] is False, name
+    # Gestützt und höchstens die Brücke gefahren: binnen der Brücke statt der Zeit
+    gestuetzt = {'ready_false': {'t_false_nach_s': 3.0, 'gestuetzt': True,
+                                 'weg_seit_bestaetigung_m': 0.29, 'bruecke_m': 0.3}}
+    assert rs.bewerte(s2, _m_pruefen(**gestuetzt))[1]['ready_false_binnen']
+    # Frist 2,0 s plus Zuschlag wie verlust_erkannt
+    knapp = {'ready_false': {'t_false_nach_s': 2.09, 'gestuetzt': False,
+                             'weg_seit_bestaetigung_m': 0.0, 'bruecke_m': 0.3}}
+    assert rs.bewerte(s2, _m_pruefen(**knapp))[1]['ready_false_binnen']
+    # Erster Start ohne Freigabe: Kriterium, nicht Vorbedingung (der Stapel lief)
+    m = _m_pruefen()
+    del m['t_lokalisiert_s']
+    m['bereit'] = False
+    _, k, v = rs.bewerte(s2, m)
+    assert k['erster_start_frei'] is False and v['stapel_bereit'] is True
+    _, k, _ = rs.bewerte(s2, _m_s6())                        # nicht gerechnet: nicht erfüllt
+    assert not any(k[n] for n in neu if n != 'ende_eins_von')
+    assert not rs.bewerte(dict(s2, erwartet=dict(e, ende_eins_von=[{'mission': 'failed'}])),
+                          _m_pruefen())[1]['ende_eins_von']
+
+
+def test_bewerte_urteil_vor_senden(manifest):
+    s = dict(_szenario(manifest, 'gleicher_raum'), schalter={'wiederfinden': 'pruefen'},
+             auftraege=[{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'urteil',
+                             'urteil': 'refuted', 'pause_s': 0.2, 'frist_s': 30.0}])
+    bloecke = [{'nummer': 1}, {'nummer': 2, 't_urteil_s': 33.1}]
+    assert rs.bewerte(s, _m_s6(auftraege=bloecke))[2]['urteil_vor_senden'] is True
+    bloecke[1] = {'nummer': 2, 't_urteil_s': None, 'frist_urteil_abgelaufen': True}
+    assert rs.bewerte(s, _m_s6(auftraege=bloecke))[2]['urteil_vor_senden'] is False
+    ohne = dict(s, auftraege=[{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'zeit',
+                                   'pause_s': 2.0}])
+    assert 'urteil_vor_senden' not in rs.bewerte(ohne, _m_s6(auftraege=bloecke[:1] * 2))[2]
+    roh = {'nummer': 2, 't_gesendet_s': 33.3, 't_urteil_s': 33.1, 't_beobachtet_bis_s': 40.0,
+           'weg_start': 1.0, 'weg_ende': 1.0, 'kontakte_vorher': 0, 'kontakte_nachher': 0,
+           'endpose': [1.0, 1.0, 0.0]}
+    block = rs.auftrag_block(roh, {'warte_auf': 'urteil', 'urteil': 'refuted'}, [], [], [], [],
+                             [], [2.0, 2.0, 0.0])
+    assert block['urteil'] == 'refuted' and block['gesendet_nach_urteil_s'] == pytest.approx(0.2)
+    assert 'urteil' not in rs.auftrag_block(roh, {'warte_auf': 'zeit'}, [], [], [], [], [],
+                                            [2.0, 2.0, 0.0])
+
+
+def test_manifest_pruefen_schluessel_und_warten_auf_urteil_nur_mit_schalter(tmp_path):
+    def mit(aendern):
+        return _manifest_mit(tmp_path, lambda m: aendern(_szenario(m, 'gleicher_raum')))
+    gut = rs.lade_manifest(mit(lambda s: s.update(
+        schalter={'wiederfinden': 'pruefen'},
+        erwartet=dict(s['erwartet'], schatten_nie=True, text_nie=['verloren']))))
+    assert _szenario(gut, 'gleicher_raum')['erwartet']['text_nie'] == ['verloren']
+    rs.lade_manifest(mit(lambda s: s.update(erwartet=dict(
+        s['erwartet'], ende_eins_von=[{'mission': 'success'}]))))      # mit jedem Schalter
+    urteil = [{}, {'raum': 'Küche', 'weg': 'direkt', 'warte_auf': 'urteil',
+                   'urteil': 'refuted', 'pause_s': 0.2, 'frist_s': 30.0}]
+    rs.lade_manifest(mit(lambda s: s.update(schalter={'wiederfinden': 'beobachten'},
+                                            auftraege=urteil)))
+    for aendern, text in (
+            (lambda s: s.update(schalter={'wiederfinden': 'beobachten'}, erwartet=dict(
+                s['erwartet'], schatten_nie=True)), 'ab pruefen'),
+            (lambda s: s.update(erwartet=dict(s['erwartet'], text_nie=['x'])),
+             'ab beobachten'),
+            (lambda s: s.update(auftraege=urteil), 'warte_auf urteil nur mit wiederfinden'),
+            (lambda s: s.update(erwartet=dict(s['erwartet'], ende_eins_von=[])),
+             'ende_eins_von')):
+        with pytest.raises(ValueError, match=text):
+            rs.lade_manifest(mit(aendern))
+
+
+def test_standort_ergebnis_rein():
+    import raumfahrt_messgroessen as mg
+    waechter = [(1.0, False, 'start', 'other', None, None, None, False, None, '', None, None,
+                 0, 0),
+                (3.0, True, 'localized', 'none', None, 'confirmed', 'confirmed', False, None,
+                 '', 'e1', None, 0, 0)]
+    mission = [(2.0, 'idle', 'bereit', 'Bereit', None, 'unchecked', 'x', None)]
+    ergebnis = {'t_bereit_s': 3.5, 'ablauf_s': [4.0, 9.0],
+                'ereignisplan': [{'art': 'versetzen', 'ausgefuehrt': True, 't_s': 6.0}],
+                'lagepruefung': {'halteregel': {'erste_freigabe_s': 3.05, 'gesperrt': [],
+                                                'verloren': []}}}
+    aus = rs.standort_ergebnis(waechter, mission, [(0.0, False), (3.0, True)], {}, [], [], [],
+                               '', 0.0, ergebnis, ['verloren'])
+    assert aus['waechter']['spalten'] == list(mg.WAECHTER_SPALTEN)
+    assert aus['waechter']['verlauf'] == [list(z) for z in waechter]
+    assert aus['mission_manager']['spalten'] == list(mg.MISSION_SPALTEN)
+    assert aus['auswertung']['freigabe_durch_lagepruefung']['erste_freigabe_s'] == 3.0
+    assert 'texte' in aus['auswertung']
+    assert ergebnis['lagepruefung']['vergleich_waechter']['abweichungen'] == []
+    # ohne Lageprüfung kein Vergleich; ein Rechenfehler bleibt bei seinem Schlüssel
+    e2 = {'t_bereit_s': 3.5, 'ablauf_s': [4.0, 9.0]}
+    aus = rs.standort_ergebnis([(1.0,)], [], [], {}, [], [], [], '', 0.0, e2)
+    assert 'lagepruefung' not in e2 and '#fehler' in aus['auswertung'][
+        'freigabe_durch_lagepruefung']

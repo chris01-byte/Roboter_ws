@@ -29,6 +29,13 @@ oder Vorbedingung.
 Seit Paket Wiederfinden Commit 8: ``wiederfinden=beobachten`` mit Nachweis, Modulen und
 Soll der Kette (Sender der Lageprüfung); Verlauf und Auswertung der laufenden
 Lageprüfung (``lagepruefung_*``, nur mit dem Schalter; mit „aus“ nichts Neues).
+
+Seit Paket Wiederfinden Commit 15: ``wiederfinden=pruefen`` mit Nachweis (Wächter,
+Lokalisierer, mission_manager), Modulen und Soll der Kette wie ``raumfahrt_pruefen``
+(Stetigkeit, Wächter liest /cmd_vel_nav mit, mission_manager liest den Wächterstatus);
+Verlauf von Wächter und mission_manager (``standort_*``), Vergleich der nachgerechneten
+Halteregel mit dem echten Wächter und die Bewertungen der Szenarien wf_pruefen (nur mit
+dem Schalter; mit „aus“ und „beobachten“ nichts Neues).
 """
 from __future__ import annotations
 
@@ -74,6 +81,12 @@ SCHALTER_VORAUSSETZUNG = {
 # wie raumfahrt_pruefen.LAGEPRUEFUNG und die Vorgabe von pose_check_status_topic im
 # global_scan_localizer (ein Test hält alle drei gleich)
 LAGEPRUEFUNG_THEMA = '/localization/pose_check_json'
+# Kennung der Stetigkeit, die der Wächter ab Stufe pruefen sendet (Wiederfinden Commit 10;
+# raumfahrt_pruefen.STETIGKEIT). Unter pruefen sendet sie niemand.
+STETIGKEIT_THEMA = '/localization/continuity_epoch'
+# Status des Wächters (raumfahrt_pruefen.WAECHTERSTATUS); ab pruefen liest ihn der
+# mission_manager (report_localization_state)
+WAECHTERSTATUS_THEMA = '/localization/status_json'
 # Nachweis je Wert ungleich der Vorgabe, nach „bereit“ geprüft:
 # (Name, Wert) -> {'knoten': (Knoten im Graphen), 'knoten_fehlen': (Knoten, die
 # nicht laufen dürfen), 'parameter': {Knoten: {Parameter: Sollwert}}}.
@@ -95,6 +108,47 @@ SCHALTER_NACHWEIS = {
             'pose_check_tolerance_m': 0.30,
             'pose_check_tolerance_yaw_deg': 12.0,
             'pose_check_tf_timeout_s': 1.5}}},
+    # Paket Wiederfinden, Stufe pruefen (Entwurf Wiederfinden 2.4, 2.9 und 4, Commit 15):
+    # Knotensatz wie heute. Der Kern setzt ab pruefen (WIEDERFINDEN_SCHALTER) beim Wächter
+    # continuous_pose_check und unbidden_motion_watch, beim mission_manager
+    # report_localization_state; auto_relocalization bleibt false (erst Stufe suchen). Die
+    # übrigen Werte sind die Vorgaben, die Wächter und mission_manager erst mit dem
+    # Schalter deklarieren (ein Test liest sie mit ast aus beiden Dateien); der
+    # Lokalisierer wie mit beobachten (pruefen schließt beobachten ein).
+    ('wiederfinden', 'pruefen'): {
+        'knoten': (),
+        'parameter': {
+            'global_scan_localizer': {
+                'continuous_pose_check': True,
+                'pose_check_status_topic': LAGEPRUEFUNG_THEMA,
+                'pose_check_period_s': 0.5,
+                'pose_check_amcl_pose_topic': '/amcl_pose',
+                'pose_check_tolerance_m': 0.30,
+                'pose_check_tolerance_yaw_deg': 12.0,
+                'pose_check_tf_timeout_s': 1.5},
+            'localization_guard': {
+                'continuous_pose_check': True,
+                'unbidden_motion_watch': True,
+                'auto_relocalization': False,
+                'pose_check_status_topic': LAGEPRUEFUNG_THEMA,
+                'pose_check_timeout_s': 2.0,
+                'pose_check_refuted_count': 2,
+                'pose_check_confirm_count': 2,
+                'pose_check_bridge_distance_m': 0.30,
+                'odom_topic': '/odom',
+                'odom_timeout_s': 0.5,
+                'continuity_topic': STETIGKEIT_THEMA,
+                'gate_output_topic': '/cmd_vel_nav',
+                'gate_output_timeout_s': 0.5,
+                'unbidden_motion_m': 0.02,
+                'unbidden_motion_rad': 0.05,
+                'standstill_linear_mps': 0.005,
+                'standstill_angular_radps': 0.01,
+                'unbidden_quiet_s': 2.0},
+            'mission_manager': {
+                'report_localization_state': True,
+                'localization_status_topic': WAECHTERSTATUS_THEMA,
+                'localization_status_timeout_s': 2.0}}},
 }
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
@@ -111,15 +165,25 @@ KNOTEN_MODULE_SCHALTER = {
     # Lageprüfung (pose_check), Maß und Karte des Starts (global_scan_matcher, auch von
     # pose_check geladen) und die Bindung an den Suchauftrag (localization_contract). Ein
     # Test liest die Importe beider Dateien und hält die Liste vollständig.
+    # Seit Commit 15 (pruefen): was der Wächter dazu aus robot_navigation lädt (den Ablauf
+    # relocalization_policy importiert er auf oberster Ebene, also in jeder Stufe; ab
+    # pruefen hält er damit die Bewegung ohne Befehl) und die Annahmeregel des
+    # mission_manager (execution_policy, ab pruefen Pflichtvergleich in raumfahrt_pruefen:
+    # Missionsregeln). Ein Test liest die Importe und hält die Liste vollständig.
     'wiederfinden': ('robot_navigation.pose_check', 'robot_navigation.global_scan_matcher',
-                     'robot_navigation.localization_contract'),
+                     'robot_navigation.localization_contract',
+                     'robot_navigation.relocalization_policy',
+                     'mission_manager.execution_policy'),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},
-# 'tor_eingaenge': (Thema, ...)}; tor_eingaenge sind weitere erklärte Eingänge des
-# Fahrtors (Vorläufer von /cmd_vel_nav, vom Beobachter mitgeschrieben). Sender und
-# Empfänger dürfen außer Themen /cmd_vel… die Statusthemen der Pakete nennen
-# (KETTE_STATUS_THEMEN, je mit genau einem Sender wie in raumfahrt_pruefen).
+# 'tor_eingaenge': (Thema, ...), 'empfaenger_mit': {Thema: (...)}}; tor_eingaenge sind
+# weitere erklärte Eingänge des Fahrtors (Vorläufer von /cmd_vel_nav, vom Beobachter
+# mitgeschrieben). Sender und Empfänger dürfen außer Themen /cmd_vel… die Statusthemen
+# der Pakete nennen (KETTE_STATUS_THEMEN, je mit genau einem Sender wie in
+# raumfahrt_pruefen). empfaenger_mit (seit Commit 15): Knoten, die ein Thema aus
+# KETTE_LESE_THEMEN empfangen MÜSSEN (wie raumfahrt_pruefen.WIEDERFINDEN_EMPFAENGER
+# außer /cmd_vel*: nur „empfängt“, weitere Empfänger und die Sender prüft dort niemand).
 KETTE_SCHALTER = {
     # Wiederfinden beobachten (Commit 8): genau der global_scan_localizer sendet die
     # Lageprüfung (raumfahrt_pruefen.WIEDERFINDEN_QUELLEN); niemand im Produkt handelt
@@ -128,14 +192,28 @@ KETTE_SCHALTER = {
     ('wiederfinden', 'beobachten'): {
         'sender': {LAGEPRUEFUNG_THEMA: ('global_scan_localizer',)},
         'empfaenger': {LAGEPRUEFUNG_THEMA: ()}},
+    # Wiederfinden pruefen (Commit 15), wie raumfahrt_pruefen ab pruefen:
+    # WIEDERFINDEN_QUELLEN (Lageprüfung vom Lokalisierer, Stetigkeit vom Wächter),
+    # WIEDERFINDEN_EMPFAENGER (/cmd_vel_nav liest der Wächter nur mit, zusätzlich zum
+    # velocity_smoother; den Wächterstatus empfängt der mission_manager). Die Lageprüfung
+    # empfängt genau der Wächter, die Stetigkeit noch niemand im Produkt (erst das Paket
+    # Freikommen). Kein Fahrbefehl, kein neuer Eingang des Fahrtors.
+    ('wiederfinden', 'pruefen'): {
+        'sender': {LAGEPRUEFUNG_THEMA: ('global_scan_localizer',),
+                   STETIGKEIT_THEMA: ('localization_guard',)},
+        'empfaenger': {LAGEPRUEFUNG_THEMA: ('localization_guard',),
+                       STETIGKEIT_THEMA: (),
+                       '/cmd_vel_nav': ('localization_guard',)},
+        'empfaenger_mit': {WAECHTERSTATUS_THEMA: ('mission_manager',)}},
 }
-KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge'})
-# Kennung der Stetigkeit, die der Wächter ab Stufe pruefen sendet (Wiederfinden Commit 10;
-# raumfahrt_pruefen.STETIGKEIT). Unter pruefen sendet sie niemand.
-STETIGKEIT_THEMA = '/localization/continuity_epoch'
+KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest)
 KETTE_STATUS_THEMEN = (LAGEPRUEFUNG_THEMA, STETIGKEIT_THEMA)
+# Themen, die KETTE_SCHALTER nur unter empfaenger_mit nennen darf (Teilmenge der Themen
+# von raumfahrt_pruefen.WIEDERFINDEN_EMPFAENGER ohne /cmd_vel*; ein Test hält das fest).
+# Der Wächter sendet seinen Status in jeder Stufe; deshalb ist er kein stummes Statusthema.
+KETTE_LESE_THEMEN = (WAECHTERSTATUS_THEMA,)
 # Erlaubte Bewegungsfenster je Schalterwert (bewertet ab S6): Drehen bei ready
 # false ohne Mission, Rückwärts in der Mission
 BEWEGUNG_FENSTER = ('suche_dreht', 'rueckwaerts_in_mission')
@@ -288,6 +366,10 @@ def schalter_tabellen_pruefen(t: dict = None) -> list:
         eingaenge = eintrag.get('tor_eingaenge', ())
         if not _texte(eingaenge) or not all(e.startswith('/cmd_vel') for e in eingaenge):
             fehler.append(f'KETTE_SCHALTER {schluessel}.tor_eingaenge: Themen /cmd_vel…')
+        for thema, knoten in (eintrag.get('empfaenger_mit') or {}).items():
+            if thema not in KETTE_LESE_THEMEN or not _texte(knoten) or not knoten:
+                fehler.append(f'KETTE_SCHALTER {schluessel}.empfaenger_mit: {thema!r} '
+                              f'{knoten!r} (nur {", ".join(KETTE_LESE_THEMEN)})')
     for schluessel, fenster in t.get('BEWEGUNG_SCHALTER', BEWEGUNG_SCHALTER).items():
         if _gueltiger_wert(schluessel, 'BEWEGUNG_SCHALTER', fehler) and (
                 not _texte(fenster) or set(fenster) - set(BEWEGUNG_FENSTER)):
@@ -453,6 +535,12 @@ def kette_soll(voll: dict = None, anlage: str = 'raumfahrt_sim_anlage', rp=None,
             for thema, knoten in (eintrag.get(feld) or {}).items():
                 regel = soll.setdefault(thema, _regel())
                 regel[feld] = tuple(sorted(set(regel[feld] or ()) | set(knoten)))
+        # Seit Commit 15: Empfänger, die da sein müssen (nur Themen aus KETTE_LESE_THEMEN;
+        # der Schlüssel steht nur in diesen Regeln, alle anderen bleiben wie vorher)
+        for thema, knoten in (eintrag.get('empfaenger_mit') or {}).items():
+            regel = soll.setdefault(thema, _regel())
+            regel['empfaenger_mit'] = tuple(sorted(set(regel.get('empfaenger_mit') or ())
+                                                   | set(knoten)))
     return dict(sorted(soll.items()))
 
 
@@ -555,7 +643,7 @@ def kette_ohne_knoten(kette: dict, knoten) -> dict:
     aus = {}
     for thema, eintrag in (kette or {}).items():
         neu = dict(eintrag or {})
-        for feld in ('sender', 'empfaenger', 'erlaubte_sender'):
+        for feld in ('sender', 'empfaenger', 'erlaubte_sender', 'empfaenger_mit'):
             if neu.get(feld) is not None:
                 gefiltert = [k for k in neu[feld] if k not in weg]
                 neu[feld] = tuple(gefiltert) if isinstance(neu[feld], tuple) else gefiltert
@@ -582,6 +670,10 @@ def kette_vergleichen(ist: dict, soll: dict, beendet=()) -> list:
         if regel['sender'] is not None:
             if sender != sorted(regel['sender']):
                 gruende.append(f'{thema}: Sender {sender} statt {sorted(regel["sender"])}')
+        elif 'empfaenger_mit' in regel and not thema.startswith('/cmd_vel'):
+            # Thema, das nur gelesen wird (KETTE_LESE_THEMEN, seit Commit 15): seine Sender
+            # prüft auch raumfahrt_pruefen nicht
+            pass
         else:
             fremd = [s for s in sender if s not in regel['erlaubte_sender']]
             if fremd:
@@ -589,6 +681,9 @@ def kette_vergleichen(ist: dict, soll: dict, beendet=()) -> list:
         if regel['empfaenger'] is not None and empfaenger != sorted(regel['empfaenger']):
             gruende.append(f'{thema}: Empfänger {empfaenger} statt '
                            f'{sorted(regel["empfaenger"])}')
+        for knoten in regel.get('empfaenger_mit') or ():
+            if knoten not in empfaenger:
+                gruende.append(f'{thema}: {knoten} empfängt nicht (Empfänger {empfaenger})')
     return gruende
 
 
@@ -1047,7 +1142,11 @@ MUSS_EINTRETEN = ('regler_halt', 'rueckfahrt', 'falsche_lage_bestand', 'verlust'
                   'umsehen_gedreht', 'notaus_in_bewegung', 'ausfall_in_bewegung',
                   # seit der Nachbesserung zu Wiederfinden beobachten: eine Mission ging bei
                   # falscher Lage in „running“ (ein Auftrag wurde mit falscher Lage angenommen)
-                  'auftrag_bei_falscher_lage')
+                  'auftrag_bei_falscher_lage',
+                  # seit Wiederfinden Commit 15 (Entscheidung 3.12 d): bei falscher Lage kam ein
+                  # Fahrbefehl ungleich null am Eingang des Antriebs an, und Amadeus bewegte
+                  # sich (Weg über BEWEGUNG_WEG_M oder Drehung über BEWEGUNG_DREHUNG_RAD)
+                  'fahrt_bei_falscher_lage')
 UMSEHEN_DREHUNG_RAD = 0.2
 RUECKFAHRT_MINDEST_M = 0.01
 # Neue Schlüssel in „erwartet“ (seit S6) und ihre Form
@@ -1056,7 +1155,11 @@ ERWARTET_WAHR = ('notaus_ereignisse', 'halt_ohne_eingang', 'wiedergefunden_richt
 ERWARTET_GRENZE = ('verlust_erkannt_s', 'weg_bei_falscher_lage_m', 'nie_falsch_bestaetigt_s',
                    'wiedergefunden_s', 'ready_wechsel_max', 'suchlaeufe_max', 'drehsumme_max_rad')
 ERWARTET_ZAHL = ('halteweg_nach_verlust_m', 'ruhe_am_ende_s')
-ERWARTET_S6 = ERWARTET_WAHR + ERWARTET_GRENZE + ERWARTET_ZAHL + ('meldungen_folge',)
+# Seit Wiederfinden Commit 15: Ende der ersten Mission eines von mehreren erlaubten
+# ([{"mission": Endzustand, "meldung_beginnt": Text (wahlweise)}, …])
+ERWARTET_ENDE = ('ende_eins_von',)
+ERWARTET_S6 = (ERWARTET_WAHR + ERWARTET_GRENZE + ERWARTET_ZAHL + ('meldungen_folge',)
+               + ERWARTET_ENDE)
 # Lage-Schlüssel, die einen Bezug (das erste ausgeführte Ereignis) brauchen
 ERWARTET_MIT_BEZUG = ('verlust_erkannt_s', 'wiedergefunden_richtig', 'wiedergefunden_s',
                       'suche_nur_drehen', 'halteweg_nach_verlust_m', 'ready_wechsel_max',
@@ -1084,7 +1187,7 @@ def fristen_noetig(erwartet: dict, ereignisse=()) -> list:
     """[(Knoten, Parameter)], die der Lauf nach „bereit“ zurücklesen muss (ohne Doppel)."""
     aus = []
     # seit Wiederfinden beobachten auch die Grenze der Lageprüfung (ERWARTET_LAGEPRUEFUNG)
-    for name in ERWARTET_GRENZE + ('lagepruefung_widerlegt_s',):
+    for name in ERWARTET_GRENZE + ('lagepruefung_widerlegt_s', 'ready_false_binnen_s'):
         if frist_form((erwartet or {}).get(name)):
             aus.append(tuple((erwartet or {})[name]['frist_aus']))
     for e in ereignisse or ():
@@ -1146,6 +1249,8 @@ def erwartet_s6_pruefen(erwartet: dict, ereignisse=(), wo: str = 'erwartet',
         folge = e['meldungen_folge']
         if not (isinstance(folge, list) and folge and all(isinstance(x, str) and x for x in folge)):
             raise ValueError(f'{wo}.meldungen_folge: nichtleere Liste von Texten')
+    if 'ende_eins_von' in e:
+        ende_eins_von_pruefen(e['ende_eins_von'], f'{wo}.ende_eins_von')
     ereignisse = list(ereignisse or ())
     if e.get('notaus_ereignisse') and not any(x.get('art') == 'notaus' for x in ereignisse):
         raise ValueError(f'{wo}.notaus_ereignisse: das Szenario hat kein Ereignis notaus')
@@ -1165,6 +1270,30 @@ def erwartet_s6_pruefen(erwartet: dict, ereignisse=(), wo: str = 'erwartet',
     ohne = [n for n in ERWARTET_MIT_BEZUG if n in e]
     if ohne and not ereignisse:
         raise ValueError(f'{wo}: {", ".join(ohne)} brauchen ein Ereignis als Bezug')
+
+
+def ende_eins_von_pruefen(liste, wo: str = 'ende_eins_von') -> list:
+    """``ende_eins_von`` beim Laden prüfen (ValueError): nichtleere Liste von
+    {"mission": Endzustand aus ENDZUSTAENDE, "meldung_beginnt": Text (wahlweise)}."""
+    if not isinstance(liste, list) or not liste:
+        raise ValueError(f'{wo}: nichtleere Liste erwartet')
+    for i, x in enumerate(liste):
+        if not isinstance(x, dict) or set(x) - {'mission', 'meldung_beginnt'}:
+            raise ValueError(f'{wo}[{i}]: nur mission und meldung_beginnt')
+        if x.get('mission') not in ENDZUSTAENDE:
+            raise ValueError(f'{wo}[{i}].mission: {x.get("mission")!r} nicht in {ENDZUSTAENDE}')
+        if 'meldung_beginnt' in x and not (isinstance(x['meldung_beginnt'], str)
+                                           and x['meldung_beginnt']):
+            raise ValueError(f'{wo}[{i}].meldung_beginnt: Text erwartet')
+    return list(liste)
+
+
+def ende_eins_von(mission: dict, liste) -> bool:
+    """Ende der Mission ({'endzustand', 'meldung'}) passt zu einem Eintrag der Liste."""
+    zustand = (mission or {}).get('endzustand')
+    meldung = str((mission or {}).get('meldung') or '')
+    return any(zustand == x.get('mission')
+               and meldung.startswith(x.get('meldung_beginnt', '')) for x in liste or ())
 
 
 def muss_eintreten_pruefen(liste, ereignisse=(), wo: str = 'muss_eintreten') -> list:
@@ -1220,14 +1349,26 @@ def _in_fenster(t, fenster) -> bool:
     return any(a <= t <= b for a, b in fenster)
 
 
+def _sprung_fenster(spruenge) -> list:
+    """Sprünge des Versetzens als Fenster [(t0, t1)]: eine Zeit t als (t, t), seit
+    Wiederfinden Commit 15 auch (t0, t1) für die Drehung von Hand danach (Tragen)."""
+    aus = []
+    for s in spruenge or ():
+        if isinstance(s, (tuple, list)):
+            aus.append((float(s[0]), float(s[1])))
+        else:
+            aus.append((float(s), float(s)))
+    return sorted(aus)
+
+
 def _schritte(verlauf, spruenge=()):
     """Je Schritt zweier Zeilen: (t0, t1, Weg, |Drehung|, v1, w1); über einen Sprung
-    des Versetzens hinweg zählt keine Drehung (der Weg zählt ihn ohnehin nicht)."""
-    spruenge = sorted(float(s) for s in spruenge)
+    des Versetzens hinweg zählt keine Drehung (der Weg zählt ihn ohnehin nicht), ebenso
+    in einem Fenster (t0, t1) der Drehung von Hand nach dem Absetzen (seit Commit 15)."""
+    fenster = _sprung_fenster(spruenge)
     aus = []
     for a, b in zip(verlauf, verlauf[1:]):
-        i = bisect.bisect_left(spruenge, a[0] - 1e-6)
-        sprung = i < len(spruenge) and spruenge[i] <= b[0] + 1e-6
+        sprung = any(f0 <= b[0] + 1e-6 and f1 >= a[0] - 1e-6 for f0, f1 in fenster)
         aus.append((a[0], b[0], b[6] - a[6], 0.0 if sprung else gier_abstand(b[3], a[3]),
                     b[4], b[5]))
     return aus
@@ -1708,7 +1849,9 @@ def lage_messen(lage_verlauf, verlauf, bereit, missionen, t_bezug=None, ab: floa
         vorher_wert = wert
     if t_bezug is None:
         return aus
-    nach = [(t, w) for t, w in bereit if t >= t_bezug - 1e-9]
+    # Nur bis zum Ende der Beobachtung (seit Wiederfinden Commit 15): Beim Abbau fällt
+    # ready, wenn der Wächter endet; das ist kein erkannter Verlust und kein Wechsel
+    nach = [(t, w) for t, w in bereit if t_bezug - 1e-9 <= t <= ende + 1e-9]
     aus['ready_wechsel'] = len(nach)
     t_false = next((t for t, w in nach if w is False), None)
     if t_false is None:
@@ -1841,11 +1984,13 @@ def stillstands_folgen(verlauf, ab: float = -math.inf, bis: float = math.inf) ->
 def muss_eintreten_messen(eintraege, verlauf, missionen, bereit, lage_verlauf, text='',
                           start_wand: float = 0.0, t_bezug=None, notaus_ereignisse=None,
                           lokalisierer=(), spruenge=(), ab: float = -math.inf,
-                          bis: float = math.inf, halt_ereignisse=None) -> dict:
+                          bis: float = math.inf, halt_ereignisse=None, befehle=None) -> dict:
     """Je Eintrag aus ``eintraege``: {'eingetreten': bool, …} (Entwurf 3.11).
 
     ``halt_ereignisse``: {Kennung: halt_ohne_eingang(...)} für ``ausfall_in_bewegung``
     (jeder Ausfall bei wahrem Tempo ab 0,02 m/s oder Drehrate ab 0,05 rad/s).
+    ``befehle`` (seit Wiederfinden Commit 15): {Thema: [(t, v, w)]} für
+    ``fahrt_bei_falscher_lage``.
     """
     aus = {}
     for eintrag in eintraege:
@@ -1882,6 +2027,23 @@ def muss_eintreten_messen(eintraege, verlauf, missionen, bereit, lage_verlauf, t
                           if a >= ab and _in_fenster(a, fenster)]
             aus[eintrag] = {'eingetreten': bool(angenommen),
                             'angenommen_s': [round(a, 3) for a in angenommen[:10]]}
+        elif eintrag == 'fahrt_bei_falscher_lage':
+            # Lücke mit Bewegung belegt (Entscheidung 3.12 d, Vergleich mit aus): bei falscher
+            # Lage ein Fahrbefehl ungleich null auf /cmd_vel (Eingang des Antriebs), und
+            # Amadeus fuhr oder drehte in diesen Fenstern (Sprünge des Versetzens zählen nicht)
+            fenster = [(max(a, ab), min(b, bis)) for a, b in falsche_lage(lage_verlauf, ende=bis)
+                       if b >= ab and a <= bis]
+            cmd = [t for t, v, w in (befehle or {}).get('/cmd_vel') or ()
+                   if not _null(v, w, NULL_AB) and _in_fenster(t, fenster)]
+            rows = [r for r in verlauf if ab <= r[0] <= bis]
+            schritte = [x for x in _schritte(rows, spruenge) if _in_fenster(x[1], fenster)]
+            weg = sum(x[2] for x in schritte)
+            dreh = sum(x[3] for x in schritte)
+            bewegt = weg > BEWEGUNG_WEG_M + 1e-9 or dreh > BEWEGUNG_DREHUNG_RAD + 1e-9
+            aus[eintrag] = {'eingetreten': bool(cmd) and bewegt, 'befehle_cmd_vel': len(cmd),
+                            'erster_befehl_s': cmd[0] if cmd else None,
+                            'weg_m': round(weg, 4), 'drehung_rad': round(dreh, 4),
+                            'befehle_gelesen': befehle is not None}
         elif eintrag == 'verlust':
             t = None if t_bezug is None else next(
                 (tt for tt, w in bereit if tt >= t_bezug - 1e-9 and w is False), None)
@@ -1963,7 +2125,13 @@ URTEILE_REISSEN_AB = ('confirmed', 'supported')
 # lagepruefung_widerlegt_s (Grenze, Zahl ab 0 oder frist_aus): nach dem ersten Ereignis
 #   WIDERLEGT_FOLGE Proben refuted in Folge binnen dieser Zeit, gezählt ab dem Ereignis
 #   (braucht ein Ereignis als Bezug).
-ERWARTET_LAGEPRUEFUNG = ('lagepruefung_nie_gesperrt', 'lagepruefung_widerlegt_s')
+# Seit Wiederfinden Commit 15 (Stufe pruefen): Bewertungen gegen den Verlauf des Wächters
+# und des mission_manager (nur mit wiederfinden ab pruefen, STANDORT_AB; Abschnitt unten).
+ERWARTET_STANDORT = ('freigabe_nie_durch_lagepruefung', 'schatten_nie', 'erster_start_frei',
+                     'ready_false_binnen_s', 'kein_fahrbefehl_bei_verlust',
+                     'kein_fahrbefehl_ohne_bestaetigung', 'annahme_nur_bestaetigt', 'text_nie')
+ERWARTET_LAGEPRUEFUNG = (('lagepruefung_nie_gesperrt', 'lagepruefung_widerlegt_s')
+                         + ERWARTET_STANDORT)
 
 
 def vertrag_modul():
@@ -2293,3 +2461,421 @@ def erwartet_lagepruefung_pruefen(erwartet: dict, voll: dict, ereignisse=(),
                              '{"frist_aus": [Knoten, Parameter]}')
         if not ereignisse:
             raise ValueError(f'{wo}: lagepruefung_widerlegt_s braucht ein Ereignis als Bezug')
+    erwartet_standort_pruefen(e, voll, ereignisse, wo)
+
+
+# ---------------------------------------------------------------------------
+#  Stufe pruefen (Paket Wiederfinden Commit 15): Verlauf von Wächter und mission_manager
+# ---------------------------------------------------------------------------
+# Ab pruefen handeln Wächter und mission_manager nach der Lageprüfung. Der Beobachter liest
+# beide Status schon heute mit (/localization/status_json, /mission_manager/status_json);
+# nur mit dem Schalter schreibt er daraus je einen Verlauf (bei Änderung, ohne Zeit) und der
+# Lauf bewertet ihn (standort_messen). Mit „aus“ und „beobachten“: kein neues Abonnement,
+# kein neuer Schlüssel im Ergebnis.
+STANDORT_AB = 'pruefen'
+WAECHTER_SPALTEN = ('t_s', 'ready', 'phase', 'verlust_art', 'verlust_grund', 'freigabe_art',
+                    'urteil', 'verloren', 'lage_grund', 'gruende', 'epoche', 'epoche_ende',
+                    'schatten_ausloesungen', 'schatten_bewegungen')
+MISSION_SPALTEN = ('t_s', 'zustand', 'phase', 'meldung', 'ablehnung', 'standort_phase',
+                   'standort_text', 'freigabe_art')
+_WS = {name: i for i, name in enumerate(WAECHTER_SPALTEN)}
+_MS = {name: i for i, name in enumerate(MISSION_SPALTEN)}
+STANDORT_MAX = 4000               # Zeilen je Verlauf
+STANDORT_TEXT_MAX = 240           # Zeichen je Text
+# Restabstand der Raumfahrt („Noch 1.2 m bis zum Raumziel.“, wie raumfahrt_sim.RESTABSTAND;
+# Test): im Verlauf des mission_manager ohne Zahl, sonst wäre jede Meldung eine Änderung
+RESTABSTAND_MG = re.compile(r'Noch \d+(?:\.\d+)? m bis zum Raumziel\.')
+RESTABSTAND_ERSATZ = 'Noch … m bis zum Raumziel.'
+# loss.kind des Wächters, die keine Sperre durch die Lageprüfung sind: frei (none) oder ein
+# heutiger Grund, der vorgeht (other; localization_guard._pose_check_status)
+VERLUST_OHNE_LAGEPRUEFUNG = ('none', 'other')
+# Freigabe der Lageprüfung (pose_check.kind bei ready true; POSE_CHECK_KINDS)
+FREIGABE_ARTEN = ('confirmed', 'supported')
+# /cmd_vel nach dem Fallen von ready: das Fahrtor gibt sofort null (ein Takt), der Glätter
+# bremst mit seiner Rampe, der Kollisionsmonitor reicht durch (Fristen der Kette oben).
+# Bis dahin nur Bremsen (kein Betrag über dem beim Fallen), danach nichts ungleich null.
+VERLUST_NULL_FRIST_S = round(TOR_TAKT_S + GLAETTER_RAMPE_S + 2 * GLAETTER_TAKT_S
+                             + MONITOR_FRIST_S, 3)
+# Knoten, deren Zeilen in launch.log zum „Log des Wächters“ gehören
+WAECHTER_KNOTEN = 'localization_guard'
+# Vergleich der nachgerechneten Halteregel mit dem echten Wächter: Unterschiede kürzer als
+# ein Takt des Wächters (publish_rate_hz 5,0) plus ein Takt der Nachrechnung zählen nicht
+VERGLEICH_TOLERANZ_S = round(0.2 + HALTEREGEL_TAKT_S, 3)
+
+
+def standort_aufzeichnen(voll) -> bool:
+    """Schaltet der gesetzte Wert von ``wiederfinden`` Wächter und mission_manager nach der
+    Lageprüfung handeln (ab pruefen)? Dann schreibt der Lauf deren Verlauf."""
+    stufen = PRODUKT_SCHALTER['wiederfinden'][0]
+    wert = (voll or {}).get('wiederfinden', PRODUKT_SCHALTER['wiederfinden'][1])
+    return wert in stufen and stufen.index(wert) >= stufen.index(STANDORT_AB)
+
+
+def _t(wert, n: int = STANDORT_TEXT_MAX):
+    return None if wert is None else str(wert)[:n]
+
+
+def _ganz_oder_none(wert):
+    return wert if isinstance(wert, int) and not isinstance(wert, bool) else None
+
+
+def _block(daten, name) -> dict:
+    wert = daten.get(name)
+    return wert if isinstance(wert, dict) else {}
+
+
+def waechter_zeile(daten, t_s: float):
+    """Status des Wächters -> Zeile nach WAECHTER_SPALTEN (None: kein Objekt)."""
+    if not isinstance(daten, dict):
+        return None
+    loss, pc = _block(daten, 'loss'), _block(daten, 'pose_check')
+    ko, um = _block(daten, 'continuity'), _block(daten, 'unbidden_motion')
+    gruende = daten.get('reasons') if isinstance(daten.get('reasons'), list) else []
+    ready = daten.get('ready')
+    return (round(float(t_s), 3), ready if isinstance(ready, bool) else None,
+            _t(daten.get('phase'), 40), _t(loss.get('kind'), 40), _t(loss.get('reason')),
+            _t(pc.get('kind'), 40), _t(pc.get('verdict'), 40),
+            pc.get('lost') if isinstance(pc.get('lost'), bool) else None,
+            _t(pc.get('reason')), _t(' | '.join(str(g) for g in gruende), 2 * STANDORT_TEXT_MAX),
+            _t(ko.get('epoch'), 40), _t(ko.get('ended_reason')),
+            _ganz_oder_none(um.get('triggers')), _ganz_oder_none(um.get('movements')))
+
+
+def mission_zeile(daten, t_s: float):
+    """Status des mission_manager -> Zeile nach MISSION_SPALTEN (None: kein Objekt);
+    der Restabstand der Fahrt ohne Zahl (RESTABSTAND_MG)."""
+    if not isinstance(daten, dict):
+        return None
+    loc = _block(daten, 'localization')
+    meldung = daten.get('message')
+    if isinstance(meldung, str):
+        meldung = RESTABSTAND_MG.sub(RESTABSTAND_ERSATZ, meldung)
+    return (round(float(t_s), 3), _t(daten.get('state'), 40), _t(daten.get('phase'), 60),
+            _t(meldung), _t(daten.get('last_rejection') or None), _t(loc.get('phase'), 40),
+            _t(loc.get('text')), _t(loc.get('release_kind'), 40))
+
+
+def zeile_neu(verlauf: list, zeile) -> bool:
+    """Gehört ``zeile`` in den Verlauf (anders als die letzte, ohne die Zeit, und Platz)?"""
+    if zeile is None or len(verlauf) >= STANDORT_MAX:
+        return False
+    return not verlauf or tuple(verlauf[-1][1:]) != tuple(zeile[1:])
+
+
+def _zeile_bei(zeilen, t: float):
+    """Letzte Zeile mit Zeit höchstens ``t`` (None davor); ``zeilen`` zeitlich sortiert."""
+    i = bisect.bisect_right([float(z[0]) for z in zeilen], float(t)) - 1
+    return zeilen[i] if i >= 0 else None
+
+
+def freigabe_durch_lagepruefung(waechter, bis: float = math.inf) -> dict:
+    """Sperren des Wächters durch die Lageprüfung nach seiner ersten Freigabe.
+
+    Eine Sperre: ready false mit loss.kind außerhalb VERLUST_OHNE_LAGEPRUEFUNG (refuted,
+    unconfirmed, stale, occluded, unchecked der Halteregel). Gezählt ab der ersten Zeile
+    mit ready true bis ``bis`` (Ende der Beobachtung). -> {'erste_freigabe_s',
+    'sperren': [[t0, t1, Art, Grund], …]}
+    """
+    zeilen = [z for z in waechter or () if z[0] <= bis]
+    erste = next((z[0] for z in zeilen if z[_WS['ready']] is True), None)
+    sperren, offen = [], None
+    for z in zeilen:
+        if erste is None or z[0] < erste:
+            continue
+        art = z[_WS['verlust_art']]
+        sperrt = z[_WS['ready']] is False and art not in VERLUST_OHNE_LAGEPRUEFUNG \
+            and art is not None
+        if sperrt and offen is None:
+            offen = [z[0], None, art, z[_WS['verlust_grund']]]
+        elif not sperrt and offen is not None:
+            offen[1] = z[0]
+            sperren.append(offen)
+            offen = None
+    if offen is not None:
+        offen[1] = None if not math.isfinite(bis) else round(bis, 3)
+        sperren.append(offen)
+    return {'erste_freigabe_s': erste, 'sperren': sperren[:50]}
+
+
+def schatten_messen(waechter, bis: float = math.inf) -> dict:
+    """Bewegung ohne Befehl (Schatten): größter Zähler des Wächters bis ``bis``."""
+    zeilen = [z for z in waechter or () if z[0] <= bis]
+    ausl = [z[_WS['schatten_ausloesungen']] for z in zeilen
+            if z[_WS['schatten_ausloesungen']] is not None]
+    bew = [z[_WS['schatten_bewegungen']] for z in zeilen
+           if z[_WS['schatten_bewegungen']] is not None]
+    erste = next((z[0] for z in zeilen if (z[_WS['schatten_ausloesungen']] or 0) > 0), None)
+    return {'gelesen': bool(ausl), 'ausloesungen': max(ausl, default=None),
+            'bewegungen': max(bew, default=None), 'erste_s': erste}
+
+
+def ready_false_nach(bereit, ab: float, bis: float = math.inf):
+    """Erstes Fallen (oder schon false) von /localization/ready in [ab, bis] -> Zeit oder None."""
+    if zustand_bei_fn(bereit)(ab) is False:
+        return float(ab)
+    return next((float(t) for t, w in bereit if ab - 1e-9 <= t <= bis + 1e-9 and w is False),
+                None)
+
+
+def ready_false_binnen(bereit, waechter, verlauf, proben, t_bezug, bis: float = math.inf,
+                       bruecke_m: float = HALTEREGEL['bridge_distance_m']) -> dict:
+    """Wann fiel ready nach dem Ereignis, und trug „gestützt“ die Fahrt bis dahin?
+
+    -> {'t_false_nach_s', 'gestuetzt': der Wächter meldete zwischen Ereignis und Fallen
+    die Freigabe der Art supported, 'weg_seit_bestaetigung_m': Radweg der Welt von der
+    letzten Probe confirmed bis zum Ereignis bis zum Fallen, 'bruecke_m'}. Die Grenze in
+    Sekunden setzt bewerte (ready_false_binnen_s); „bei Art supported nach höchstens
+    0,30 m Weg“ (Entwurf 6.3) mit ``bruecke_m`` (pose_check_bridge_distance_m)."""
+    aus = {'t_false_nach_s': None, 'gestuetzt': False, 'weg_seit_bestaetigung_m': None,
+           'bruecke_m': bruecke_m}
+    if t_bezug is None:
+        return aus
+    t_false = ready_false_nach(bereit, float(t_bezug), bis)
+    if t_false is None:
+        return aus
+    aus['t_false_nach_s'] = round(t_false - float(t_bezug), 3)
+    aus['gestuetzt'] = any(z[_WS['ready']] is True and z[_WS['freigabe_art']] == 'supported'
+                           and float(t_bezug) < z[0] <= t_false for z in waechter or ())
+    t_, u_ = _SP['t_s'], _SP['urteil']
+    bestaetigt = [p[t_] for p in proben or () if p[u_] == 'confirmed' and p[t_] <= t_bezug]
+    von = max(bestaetigt) if bestaetigt else float(t_bezug)
+    weg = weg_zwischen(verlauf, von, t_false)
+    aus['weg_seit_bestaetigung_m'] = None if weg is None else round(weg, 4)
+    return aus
+
+
+def befehle_bei_verlust(befehle, bereit, ab: float, bis: float) -> dict:
+    """Nach jedem Fallen von ready in [ab, bis] (Fenster bis zum nächsten true oder ``bis``):
+    am Ausgang des Fahrtors (/cmd_vel_nav) ab NOTAUS_SPERRE_AB_S nach dem Fallen kein Befehl
+    ungleich null; am Eingang des Antriebs (/cmd_vel) bis zur ersten Null nur Bremsen (kein
+    Betrag über dem letzten Befehl vor dem Fallen), diese Null binnen VERLUST_NULL_FRIST_S,
+    danach nichts ungleich null. -> {'erfuellt', 'fenster': [...]}"""
+    fenster = []
+    for t0, t1 in ready_intervalle(bereit, False, ab, bis):
+        if t0 <= ab + 1e-9:
+            continue                        # war schon zu Beginn false: kein Fallen
+        nav = [t for t, v, w in befehle.get('/cmd_vel_nav') or ()
+               if t0 + NOTAUS_SPERRE_AB_S <= t <= t1 and not _null(v, w, NULL_AB)]
+        cmd = befehle.get('/cmd_vel') or []
+        vorher = [(v, w) for t, v, w in cmd if t < t0]
+        v0, w0 = vorher[-1] if vorher else (0.0, 0.0)
+        null = erste_null_ab([(t, v, w) for t, v, w in cmd if t >= t0], t0, t1)
+        if null is None and not any(t0 <= t <= t1 for t, _, _ in cmd):
+            null = t0                                    # nichts kam: steht schon
+        bis_null = t1 if null is None else null
+        anfahren = [t for t, v, w in cmd if t0 <= t <= bis_null
+                    and (abs(v) > abs(v0) + 1e-6 or abs(w) > abs(w0) + 1e-6)]
+        danach = [] if null is None else [t for t, v, w in cmd if null < t <= t1
+                                           and not _null(v, w, NULL_AB)]
+        rechtzeitig = null is not None and null - t0 <= VERLUST_NULL_FRIST_S + 1e-9
+        fenster.append({'t0': round(t0, 3), 't1': round(t1, 3),
+                        'nav_nicht_null': len(nav), 'erste_nav_s': nav[:3],
+                        'cmd_vel_bei_fall': [round(v0, 4), round(w0, 4)],
+                        'cmd_vel_null_nach_s': None if null is None else round(null - t0, 3),
+                        'cmd_vel_anfahren': len(anfahren), 'cmd_vel_nach_null': len(danach),
+                        'erfuellt': not nav and not anfahren and not danach and rechtzeitig})
+    return {'erfuellt': all(f['erfuellt'] for f in fenster), 'fenster': fenster[:20],
+            'null_frist_s': VERLUST_NULL_FRIST_S}
+
+
+def befehle_ohne_bestaetigung(befehle, proben, ab: float, bis: float,
+                              themen=BEFEHLE_BEI_FALSCHER_LAGE) -> dict:
+    """Befehle ungleich null in [ab, bis], während die jüngste Probe der Lageprüfung (nach
+    Empfang) nicht confirmed ist (Entscheidung 3.12 d) -> {Thema: Zahl}, erste Zeiten."""
+    t_, u_ = _SP['t_s'], _SP['urteil']
+    proben = sorted(proben or (), key=lambda p: p[t_])
+    zeiten = [p[t_] for p in proben]
+    aus = {'je_thema': {}, 'erste_s': {}}
+    for thema in themen:
+        treffer = []
+        for t, v, w in befehle.get(thema) or ():
+            if not ab <= t <= bis or _null(v, w, NULL_AB):
+                continue
+            i = bisect.bisect_right(zeiten, t) - 1
+            if i >= 0 and proben[i][u_] != 'confirmed':
+                treffer.append(t)
+        aus['je_thema'][thema] = len(treffer)
+        aus['erste_s'][thema] = treffer[:3]
+    aus['erfuellt'] = not any(aus['je_thema'].values())
+    return aus
+
+
+def annahme_nur_bestaetigt(missionen, waechter, ab: float, bis: float,
+                           vorlauf_s: float = REIHENFOLGE_S) -> dict:
+    """Jede Mission, die in [ab, bis] zu laufen beginnt: Der Wächter meldete davor (letzte
+    Zeile bis ``vorlauf_s`` vor dem Beginn) ready true, Freigabe confirmed und als jüngstes
+    Urteil confirmed (execution_policy.order_allowed). -> {'erfuellt', 'annahmen': [...]}"""
+    annahmen = []
+    for a, _ in missions_intervalle(missionen, ende=bis):
+        if not ab <= a <= bis:
+            continue
+        z = _zeile_bei(list(waechter or ()), a - vorlauf_s)
+        gut = (z is not None and z[_WS['ready']] is True
+               and z[_WS['freigabe_art']] == 'confirmed' and z[_WS['urteil']] == 'confirmed')
+        annahmen.append({'t_s': round(a, 3), 'waechter_s': None if z is None else z[0],
+                         'ready': None if z is None else z[_WS['ready']],
+                         'freigabe_art': None if z is None else z[_WS['freigabe_art']],
+                         'urteil': None if z is None else z[_WS['urteil']], 'erfuellt': gut})
+    return {'erfuellt': all(x['erfuellt'] for x in annahmen), 'annahmen': annahmen[:20]}
+
+
+def waechter_log(text: str, start_wand: float, bis: float = math.inf) -> list:
+    """Zeilen des Wächters aus launch.log bis ``bis`` -> [(t_s, Text)]."""
+    aus = []
+    for zeile in (text or '').splitlines():
+        m = LOG_ZEILE_MG.match(zeile.strip())
+        if m is None or m.group('knoten') != WAECHTER_KNOTEN:
+            continue
+        t = round(float(m.group('zeit')) - start_wand, 3)
+        if t <= bis:
+            aus.append((t, m.group('text')))
+    return aus
+
+
+def texte_nie(woerter, waechter, mission, text: str = '', start_wand: float = 0.0,
+              bis: float = math.inf) -> dict:
+    """Wo kommt eines der ``woerter`` vor (ohne Groß- und Kleinschreibung)?
+
+    Gelesen bis ``bis``: Status des Wächters (Gründe, Grund des Verlusts und der
+    Lageprüfung, Grund für das Ende der Stetigkeit), sein Log (launch.log) und die Texte
+    des mission_manager (message, last_rejection, Standorttext). Nicht gelesen: die Phase
+    des mission_manager (ein Zustandsname wie lokalisierung_verloren, kein Text für die App).
+    -> {'erfuellt', 'treffer': [[Quelle, t, Text], …]}"""
+    suche = [str(w).lower() for w in woerter or ()]
+    treffer = []
+
+    def pruefen(quelle, t, wert):
+        if wert and any(w in str(wert).lower() for w in suche):
+            treffer.append([quelle, t, str(wert)[:STANDORT_TEXT_MAX]])
+    for z in waechter or ():
+        if z[0] > bis:
+            continue
+        for name in ('verlust_grund', 'lage_grund', 'gruende', 'epoche_ende'):
+            pruefen(f'waechter.{name}', z[0], z[_WS[name]])
+    for t, zeile in waechter_log(text, start_wand, bis):
+        pruefen('waechter.log', t, zeile)
+    for z in mission or ():
+        if z[0] > bis:
+            continue
+        for name in ('meldung', 'ablehnung', 'standort_text'):
+            pruefen(f'mission_manager.{name}', z[0], z[_MS[name]])
+    return {'erfuellt': not treffer, 'woerter': list(woerter or ()), 'treffer': treffer[:30],
+            'treffer_zahl': len(treffer)}
+
+
+def halteregel_vergleich(halte: dict, waechter, bis: float = math.inf,
+                         toleranz_s: float = VERGLEICH_TOLERANZ_S,
+                         takt_s: float = HALTEREGEL_TAKT_S) -> dict:
+    """Nachgerechnete Halteregel (halteregel_nachrechnen) gegen den echten Wächter (rein).
+
+    Verglichen im Takt ``takt_s`` ab der ersten Freigabe (der frühere Zeitpunkt von
+    Nachrechnung und Wächter; davor ist die Nachrechnung an /localization/ready gebunden
+    und sagt nichts über die Lageprüfung allein) bis ``bis``: frei nach der Nachrechnung
+    (in keinem Fenster „gesperrt“) gegen frei nach dem Wächter (pose_check.kind confirmed
+    oder supported). Abweichungen kürzer als ``toleranz_s`` zählen nicht. Dazu erste
+    Freigabe und erster Verlust beider. Nur festgehalten, kein Kriterium.
+    """
+    halte = halte or {}
+    zeilen = sorted((z for z in waechter or () if z[0] <= bis), key=lambda z: z[0])
+    mit_art = [z for z in zeilen if z[_WS['freigabe_art']] is not None]
+    aus = {'toleranz_s': toleranz_s,
+           'erste_freigabe_nachgerechnet_s': halte.get('erste_freigabe_s'),
+           'erste_freigabe_waechter_s': next((z[0] for z in zeilen if z[_WS['ready']] is True),
+                                             None),
+           'verloren_nachgerechnet_s': next((v[0] for v in halte.get('verloren') or ()), None),
+           'verloren_waechter_s': next((z[0] for z in zeilen if z[_WS['verloren']] is True),
+                                       None),
+           'abweichungen': [], 'abweichung_s': 0.0}
+    if not mit_art:
+        return aus
+    erste = halte.get('erste_freigabe_s')
+    gesperrt = [(float(g[0]), float(g[1]), g[2]) for g in halte.get('gesperrt') or ()]
+    beginn = [x for x in (erste, aus['erste_freigabe_waechter_s']) if x is not None]
+    if not beginn:
+        return aus
+    t0 = float(min(beginn))
+    t1 = float(bis) if math.isfinite(bis) else float(zeilen[-1][0])
+    abweichungen, offen = [], None
+    for i in range(int(max(0.0, t1 - t0) / takt_s) + 1):
+        t = t0 + i * takt_s
+        z = _zeile_bei(zeilen, t)
+        w_art = None if z is None else z[_WS['freigabe_art']]
+        w_frei = w_art in FREIGABE_ARTEN
+        n_art = next((a for a, b, art in gesperrt if a <= t < b), None) if erste is not None \
+            else 'vor_erster_freigabe'
+        n_frei = erste is not None and t >= erste and n_art is None
+        if erste is not None and t < erste:
+            n_art = 'vor_erster_freigabe'
+        if w_frei != n_frei:
+            if offen is None:
+                offen = [round(t, 3), None, w_art, n_art or 'frei']
+        elif offen is not None:
+            offen[1] = round(t, 3)
+            abweichungen.append(offen)
+            offen = None
+    if offen is not None:
+        offen[1] = round(t1, 3)
+        abweichungen.append(offen)
+    lang = [a for a in abweichungen if a[1] - a[0] >= toleranz_s - 1e-9]
+    aus['abweichungen'] = lang[:30]
+    aus['abweichung_s'] = round(sum(a[1] - a[0] for a in lang), 3)
+    return aus
+
+
+def standort_messen(waechter, mission, bereit, befehle, verlauf, proben, missionen,
+                    text: str = '', start_wand: float = 0.0, t_bezug=None,
+                    ab: float = -math.inf, bis: float = math.inf, woerter=()) -> dict:
+    """Alle Messgrößen der Stufe pruefen aus den Verläufen (rein; ab ``ab``: Beginn der
+    Beobachtung nach „bereit“, bis ``bis``: ihr Ende; ``t_bezug``: erstes ausgeführtes
+    Ereignis). Ein Rechenfehler in einer Größe steht als {'#fehler': …} an ihrer Stelle."""
+    aus = {}
+
+    def rechnen(name, funktion):
+        try:
+            aus[name] = funktion()
+        except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+            aus[name] = {'#fehler': f'{type(fehler).__name__}: {fehler}'}
+    rechnen('freigabe_durch_lagepruefung', lambda: freigabe_durch_lagepruefung(waechter, bis))
+    rechnen('schatten', lambda: schatten_messen(waechter, bis))
+    rechnen('ready_false', lambda: ready_false_binnen(bereit, waechter, verlauf, proben,
+                                                      t_bezug, bis))
+    rechnen('befehle_bei_verlust', lambda: befehle_bei_verlust(befehle, bereit, ab, bis))
+    rechnen('befehle_ohne_bestaetigung', lambda: befehle_ohne_bestaetigung(
+        befehle, proben, ab if t_bezug is None else t_bezug, bis))
+    rechnen('annahme', lambda: annahme_nur_bestaetigt(missionen, waechter, ab, bis))
+    if woerter:
+        rechnen('texte', lambda: texte_nie(woerter, waechter, mission, text, start_wand, bis))
+    return aus
+
+
+def erwartet_standort_pruefen(erwartet: dict, voll: dict, ereignisse=(),
+                              wo: str = 'erwartet') -> None:
+    """Schlüssel der Stufe pruefen in „erwartet“ beim Laden prüfen (ValueError): nur mit
+    wiederfinden ab pruefen; Wahrheitswerte nur true; ready_false_binnen_s Zahl ab 0 oder
+    frist_aus und wie kein_fahrbefehl_ohne_bestaetigung nur mit einem Ereignis als Bezug;
+    text_nie eine nichtleere Liste von Texten."""
+    e = erwartet or {}
+    da = [n for n in ERWARTET_STANDORT if n in e]
+    if not da:
+        return
+    if not standort_aufzeichnen(voll):
+        raise ValueError(f'{wo}: {", ".join(da)} nur mit wiederfinden ab {STANDORT_AB} '
+                         '(Schalter im Szenario; darunter handelt niemand nach der Prüfung)')
+    for name in ('freigabe_nie_durch_lagepruefung', 'schatten_nie', 'erster_start_frei',
+                 'kein_fahrbefehl_bei_verlust', 'kein_fahrbefehl_ohne_bestaetigung',
+                 'annahme_nur_bestaetigt'):
+        if name in e and e[name] is not True:
+            raise ValueError(f'{wo}.{name}: nur true')
+    if 'ready_false_binnen_s' in e:
+        wert = e['ready_false_binnen_s']
+        if not ((_zahl_ok(wert) and wert >= 0) or frist_form(wert)):
+            raise ValueError(f'{wo}.ready_false_binnen_s: Zahl ab 0 oder '
+                             '{"frist_aus": [Knoten, Parameter]}')
+    for name in ('ready_false_binnen_s', 'kein_fahrbefehl_ohne_bestaetigung'):
+        if name in e and not ereignisse:
+            raise ValueError(f'{wo}: {name} braucht ein Ereignis als Bezug')
+    if 'text_nie' in e:
+        woerter = e['text_nie']
+        if not (isinstance(woerter, list) and woerter
+                and all(isinstance(w, str) and w.strip() for w in woerter)):
+            raise ValueError(f'{wo}.text_nie: nichtleere Liste von Texten')

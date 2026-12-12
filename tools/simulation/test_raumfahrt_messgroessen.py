@@ -44,12 +44,13 @@ def test_schalter_nach_entscheidung_ohne_weiche():
 def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
     """Ohne Eintrag ist jeder Wert ungleich der Vorgabe ohne Nachweis (Rückgabe 3 im Lauf).
 
-    Seit Wiederfinden Commit 8 trägt das Paket genau wiederfinden=beobachten ein
-    (Nachweis, Module, Kette); alle anderen Werte kennen weiter nur ihre Vorgabe.
+    Seit Wiederfinden Commit 8 trägt das Paket wiederfinden=beobachten ein (Nachweis,
+    Module, Kette), seit Commit 15 dazu wiederfinden=pruefen; alle anderen Werte kennen
+    weiter nur ihre Vorgabe.
     """
-    eingetragen = ('wiederfinden', 'beobachten')
-    assert set(mg.SCHALTER_NACHWEIS) == {eingetragen}
-    assert set(mg.KETTE_SCHALTER) == {eingetragen}
+    eingetragen = {('wiederfinden', 'beobachten'), ('wiederfinden', 'pruefen')}
+    assert set(mg.SCHALTER_NACHWEIS) == eingetragen
+    assert set(mg.KETTE_SCHALTER) == eingetragen
     assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden'}
     for tabelle in (mg.ZUSATZ_SCHLUESSEL_SCHALTER, mg.BEWEGUNG_SCHALTER,
                     mg.PRUEFFUNKTION_SCHALTER):
@@ -57,7 +58,7 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
     for name, (werte, vorgabe) in mg.PRODUKT_SCHALTER.items():
         for wert in werte:
             voll = mg.schalter_voll({name: wert})
-            ohne = [] if wert == vorgabe or (name, wert) == eingetragen else [(name, wert)]
+            ohne = [] if wert == vorgabe or (name, wert) in eingetragen else [(name, wert)]
             assert mg.schalter_ohne_nachweis(voll) == ohne
     # Mit Eintrag gilt der Wert als nachgewiesen
     assert mg.schalter_ohne_nachweis(mg.schalter_voll({'wiederfinden': 'suchen'}),
@@ -965,6 +966,25 @@ def test_lage_messgroessen():
                                         40.0).items()}
 
 
+def test_lage_messen_nur_bis_zum_ende_der_beobachtung():
+    """Seit Wiederfinden Commit 15: Das Fallen von ready beim Abbau (nach dem Ende der
+    Beobachtung, wenn der Wächter endet) ist kein erkannter Verlust und kein Wechsel."""
+    lage_v = _lage([(t / 5, 0.6, 0.0) for t in range(0, 100)])
+    verlauf = _fahrt([(20.0, 0, 0)])
+    abbau = [(0.0, True), (19.5, False)]
+    m = mg.lage_messen(lage_v, verlauf, abbau, [], t_bezug=2.0, ab=0.0, bis=15.0)
+    assert m['verlust_erkannt_nach_s'] is None and m['ready_wechsel'] == 0
+    assert m['wiedergefunden'] is None and m['halteweg_nach_verlust_m'] is None
+    # Bis zum Ende gerechnet wie vorher, auch ein Wechsel genau am Ende zählt
+    m = mg.lage_messen(lage_v, verlauf, abbau, [], t_bezug=2.0, ab=0.0, bis=19.5)
+    assert m['verlust_erkannt_nach_s'] == 17.5 and m['ready_wechsel'] == 1
+    # Ein Wiederfund nach dem Ende zählt ebenso nicht
+    m = mg.lage_messen(lage_v, verlauf, [(0.0, True), (3.0, False), (16.0, True)], [], 2.0,
+                       0.0, 15.0)
+    assert m['verlust_erkannt_nach_s'] == 1.0 and m['wiedergefunden'] is None
+    assert m['ready_wechsel'] == 1
+
+
 def test_lage_halteweg_und_suche_nur_drehen():
     verlauf = _fahrt([(2.0, 0.1, 0.0), (0.5, 0.05, 0.0), (2.0, 0, 0), (1.0, 0.05, 0.0), (5, 0, 0)])
     m = mg.lage_messen([], verlauf, [(0.0, True), (1.9, False)], [], t_bezug=1.8, ab=0.0, bis=10.5)
@@ -1026,7 +1046,11 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
         # Seit der Nachbesserung zu Wiederfinden beobachten: Mission beginnt bei falscher Lage
         'auftrag_bei_falscher_lage': mg.muss_eintreten_messen(
             ['auftrag_bei_falscher_lage'], [], [(12.0, 'running', 'f', '', GO),
-                                                (15.0, 'failed', 'f', '', GO)], [], versetzt)}
+                                                (15.0, 'failed', 'f', '', GO)], [], versetzt),
+        # Seit Wiederfinden Commit 15: bei falscher Lage Befehl am Antrieb und Bewegung
+        'fahrt_bei_falscher_lage': mg.muss_eintreten_messen(
+            ['fahrt_bei_falscher_lage'], _fahrt([(12.0, 0, 0), (2.0, 0.1, 0.0), (2.0, 0, 0)]),
+            [], [], versetzt, befehle={'/cmd_vel': [(12.5, 0.1, 0.0)]})}
     nein = {
         'regler_halt': mg.muss_eintreten_messen(['regler_halt'], _fahrt([(10.0, 0.1, 0.0)]),
                                                 missionen, [], [], text, 1000.0),
@@ -1046,7 +1070,11 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
             halt_ereignisse={'k': {'in_bewegung': True}, 'l': {'in_bewegung': False}}),
         # Mission lief schon vor dem Versetzen (bei 10 s): kein Auftrag bei falscher Lage
         'auftrag_bei_falscher_lage': mg.muss_eintreten_messen(
-            ['auftrag_bei_falscher_lage'], [], missionen, [], versetzt)}
+            ['auftrag_bei_falscher_lage'], [], missionen, [], versetzt),
+        # Befehl am Antrieb, aber Amadeus stand (Weg und Drehung unter der Schwelle)
+        'fahrt_bei_falscher_lage': mg.muss_eintreten_messen(
+            ['fahrt_bei_falscher_lage'], _fahrt([(16.0, 0, 0)]), [], [], versetzt,
+            befehle={'/cmd_vel': [(12.5, 0.1, 0.0)]})}
     assert set(ja) == set(nein) == set(alle)
     for eintrag in alle:
         assert ja[eintrag][eintrag]['eingetreten'] is True, eintrag
@@ -1258,8 +1286,9 @@ def test_beobachten_schalter_vorab_ohne_fehler_und_aus_unveraendert():
     beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
     assert rs.schalter_vorab(beob) == []
     assert rs.schalter_vorab(mg.schalter_voll()) == []
-    fehler = rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'pruefen'}))
-    assert len(fehler) == 1 and 'wiederfinden=pruefen: kein Nachweis' in fehler[0]
+    # seit Commit 15 hat auch pruefen einen Nachweis; suchen weiter nicht
+    fehler = rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'suchen'}))
+    assert len(fehler) == 1 and 'wiederfinden=suchen: kein Nachweis' in fehler[0]
     assert rs.start_argumente('k.yaml', 'z.yaml', mg.schalter_voll()) == [
         'karte:=k.yaml', 'antrieb:=true', 'rosbridge:=false', 'zusatz_parameter:=z.yaml']
     assert rs.start_argumente('k.yaml', 'z.yaml', beob)[-1] == 'wiederfinden:=beobachten'
@@ -1533,3 +1562,458 @@ def test_lauf_liest_die_stummen_statusthemen_neben_der_kette():
     assert 'status_sender_lesen(beob, status_stumm)' in text
     assert "eintrag['gruende'] + status_stumm_gruende(stumm)" in text
     assert 'kette_lesen(beob, themen=tuple(kette_soll_lauf)' in text
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe pruefen (Commit 15): Schalter, Nachweis, Kette
+# ---------------------------------------------------------------------------
+WAECHTER = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'localization_guard.py'
+MISSION = REPO / 'src' / 'mission_manager' / 'mission_manager' / 'mission_manager_node.py'
+PRUEFEN = ('wiederfinden', 'pruefen')
+
+
+def _vorgaben_in(pfad, funktionen):
+    """{Parameter: Vorgabe} der declare_parameter in den genannten Methoden (ast)."""
+    import ast
+    aus = {}
+    for k in ast.walk(ast.parse(pfad.read_text(encoding='utf-8'))):
+        if isinstance(k, ast.FunctionDef) and k.name in funktionen:
+            for x in ast.walk(k):
+                if (isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)
+                        and x.func.attr == 'declare_parameter' and len(x.args) == 2
+                        and all(isinstance(a, ast.Constant) for a in x.args)):
+                    aus[x.args[0].value] = x.args[1].value
+    return aus
+
+
+def test_pruefen_nachweis_wie_kern_waechter_und_mission_manager():
+    """Nachweis pruefen: Knotensatz wie heute; die Schalter, die der Kern ab pruefen setzt
+    (WIEDERFINDEN_SCHALTER), true, auto_relocalization (erst suchen) false; die übrigen
+    Werte genau die Vorgaben, die Wächter und mission_manager erst mit dem Schalter
+    deklarieren; der Lokalisierer wie mit beobachten."""
+    eintrag = mg.SCHALTER_NACHWEIS[PRUEFEN]
+    assert eintrag['knoten'] == () and 'knoten_fehlen' not in eintrag
+    p = eintrag['parameter']
+    assert set(p) == {'global_scan_localizer', 'localization_guard', 'mission_manager'}
+    assert p['global_scan_localizer'] == mg.SCHALTER_NACHWEIS[BEOBACHTEN]['parameter'][
+        'global_scan_localizer']
+    stufen = _konstante(KERN, 'WIEDERFINDEN_STUFEN')
+    rang = stufen.index
+    schalter = _konstante(KERN, 'WIEDERFINDEN_SCHALTER')
+    gesetzt = {(k, n) for ab, k, n in schalter if rang('pruefen') >= rang(ab)}
+    nicht = {(k, n) for ab, k, n in schalter if rang('pruefen') < rang(ab)}
+    assert gesetzt == {('global_scan_localizer', 'continuous_pose_check'),
+                       ('localization_guard', 'continuous_pose_check'),
+                       ('localization_guard', 'unbidden_motion_watch'),
+                       ('mission_manager', 'report_localization_state')}
+    for knoten, name in gesetzt:
+        assert p[knoten][name] is True, (knoten, name)
+    for knoten, name in nicht:
+        assert p[knoten][name] is False, (knoten, name)
+    # Vorgaben, die der Wächter mit dem Schalter deklariert (W3 und Schatten)
+    waechter = _vorgaben_in(WAECHTER, ('_setup_pose_check', '_setup_unbidden_motion_watch'))
+    assert set(p['localization_guard']) == set(waechter) | {
+        'continuous_pose_check', 'unbidden_motion_watch', 'auto_relocalization'}
+    for name, wert in waechter.items():
+        assert mg.wert_gleich(p['localization_guard'][name], wert), name
+    # Schalter selbst: Vorgabe false (aus wie heute)
+    init = _vorgaben_in(WAECHTER, ('__init__',))
+    for name in ('continuous_pose_check', 'unbidden_motion_watch', 'auto_relocalization'):
+        assert init[name] is False
+    mission = _vorgaben_in(MISSION, ('_setup_localization_report',))
+    assert set(p['mission_manager']) == set(mission) | {'report_localization_state'}
+    for name, wert in mission.items():
+        assert mg.wert_gleich(p['mission_manager'][name], wert), name
+    assert _vorgaben_deklariert(MISSION)['report_localization_state'] is False
+    # Themen gleich in Simulation, Prüfwerkzeug und Produkt
+    assert mg.STETIGKEIT_THEMA == rp.STETIGKEIT == waechter['continuity_topic']
+    assert mg.WAECHTERSTATUS_THEMA == rp.WAECHTERSTATUS == mission['localization_status_topic']
+    assert p['localization_guard']['pose_check_status_topic'] == rp.LAGEPRUEFUNG
+    # Bewegung ohne Befehl liest den Ausgang des Fahrtors (raumfahrt_pruefen)
+    assert waechter['gate_output_topic'] == '/cmd_vel_nav'
+    # Halteregel der Simulation mit denselben Werten wie der Wächter
+    assert mg.HALTEREGEL == {'timeout_s': waechter['pose_check_timeout_s'],
+                             'refuted_count': waechter['pose_check_refuted_count'],
+                             'confirm_count': waechter['pose_check_confirm_count'],
+                             'bridge_distance_m': waechter['pose_check_bridge_distance_m']}
+    # Wirksam nur mit allen Werten; ein Stand vor dem Paket (nicht deklariert) nicht
+    s = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'pruefen'}))
+    graph = ['/global_scan_localizer', '/localization_guard', '/mission_manager']
+    werte = {k: dict(v) for k, v in p.items()}
+    assert mg.nachweis_pruefen(s, graph, werte)['wirksam']
+    alt = dict(werte, localization_guard=dict(werte['localization_guard'],
+                                              unbidden_motion_watch='nicht deklariert'))
+    assert not mg.nachweis_pruefen(s, graph, alt)['wirksam']
+    suchen = dict(werte, localization_guard=dict(werte['localization_guard'],
+                                                 auto_relocalization=True))
+    gruende = mg.nachweis_pruefen(s, graph, suchen)['gruende']
+    assert gruende == ['localization_guard.auto_relocalization: True statt False']
+    assert mg.schalter_tabellen_pruefen() == []
+    assert rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'pruefen'})) == []
+
+
+def test_pruefen_module_decken_was_waechter_und_mission_manager_laden():
+    """KNOTEN_MODULE_SCHALTER['wiederfinden'] deckt seit Commit 15 auch, was der Wächter
+    aus robot_navigation lädt (transitiv), und die Annahmeregel des mission_manager
+    (execution_policy, raumfahrt_pruefen: Missionsregeln, Pflicht ab pruefen)."""
+    module = mg.KNOTEN_MODULE_SCHALTER['wiederfinden']
+    offen, gesehen = ['robot_navigation.localization_guard'], set()
+    while offen:
+        modul = offen.pop()
+        if modul in gesehen:
+            continue
+        gesehen.add(modul)
+        datei = REPO / 'src' / 'robot_navigation' / (modul.replace('.', '/') + '.py')
+        assert datei.is_file(), modul
+        offen += sorted(_importe_robot_navigation(datei))
+    assert 'robot_navigation.relocalization_policy' in gesehen
+    assert gesehen <= set(rs.KNOTEN_MODULE) | set(module), gesehen - set(module)
+    assert 'mission_manager.execution_policy' in module
+    import ast
+    importe = {k.module for k in ast.walk(ast.parse(MISSION.read_text(encoding='utf-8')))
+               if isinstance(k, ast.ImportFrom)}
+    assert 'mission_manager.execution_policy' in importe
+    regeln = [z for z in rp.WIEDERFINDEN_VERGLEICHE if z[0] == 'Missionsregeln']
+    assert regeln and regeln[0][3].endswith('mission_manager/execution_policy.py')
+    for name in module:
+        paket, _, rest = name.partition('.')
+        assert (REPO / 'src' / paket / paket / (rest.replace('.', '/') + '.py')).is_file()
+    assert not set(module) & set(rs.KNOTEN_MODULE)
+    assert mg.schalter_tabellen_pruefen() == []
+
+
+def test_pruefen_kette_wie_raumfahrt_pruefen():
+    """Soll der Kette mit pruefen wie raumfahrt_pruefen: Sender der Statusthemen
+    (WIEDERFINDEN_QUELLEN ab ihrer Stufe), der Wächter liest /cmd_vel_nav mit
+    (erwartete_empfaenger), der mission_manager empfängt den Wächterstatus (nur
+    „empfängt“); mit aus und beobachten Soll und Lesung wie vorher."""
+    rang = rp.wiederfinden_rang
+    eintrag = mg.KETTE_SCHALTER[PRUEFEN]
+    assert eintrag['sender'] == {thema: (sender,) for thema, (sender, ab)
+                                 in rp.WIEDERFINDEN_QUELLEN.items()
+                                 if rang('pruefen') >= rang(ab)}
+    assert eintrag['empfaenger_mit'] == {
+        thema: (knoten,) for thema, (knoten, ab) in rp.WIEDERFINDEN_EMPFAENGER.items()
+        if not thema.startswith('/cmd_vel') and rang('pruefen') >= rang(ab)}
+    assert set(mg.KETTE_LESE_THEMEN) == {t for t in rp.WIEDERFINDEN_EMPFAENGER
+                                         if not t.startswith('/cmd_vel')}
+    assert 'tor_eingaenge' not in eintrag
+    pruefen = mg.schalter_voll({'wiederfinden': 'pruefen'})
+    soll = mg.kette_soll(pruefen)
+    assert soll['/cmd_vel_nav']['empfaenger'] == tuple(sorted(
+        rp.erwartete_empfaenger('/cmd_vel_nav', 'pruefen')))
+    lp, st, ws = mg.LAGEPRUEFUNG_THEMA, mg.STETIGKEIT_THEMA, mg.WAECHTERSTATUS_THEMA
+    assert soll[lp] == {'sender': ('global_scan_localizer',), 'erlaubte_sender': (),
+                        'empfaenger': ('localization_guard',)}
+    assert soll[st] == {'sender': ('localization_guard',), 'erlaubte_sender': (),
+                        'empfaenger': ()}
+    assert soll[ws] == {'sender': None, 'erlaubte_sender': (), 'empfaenger': None,
+                        'empfaenger_mit': ('mission_manager',)}
+    assert mg.status_stumm_soll(pruefen) == ()
+    assert mg.tor_eingaenge(pruefen) == ()
+    # aus und beobachten: Soll wie vorher, kein Schlüssel empfaenger_mit irgendwo
+    aus = mg.kette_soll(mg.schalter_voll())
+    assert aus == mg.kette_soll(mg.schalter_voll(), kette={})
+    beob = mg.kette_soll(mg.schalter_voll({'wiederfinden': 'beobachten'}))
+    assert ws not in aus and ws not in beob
+    assert not any('empfaenger_mit' in r for r in list(aus.values()) + list(beob.values()))
+    for thema in set(soll) - {lp, st, ws, '/cmd_vel_nav'}:
+        assert soll[thema] == aus[thema], thema
+    # Lesung aus einem nachgestellten Graphen der Stufe pruefen
+    graph = _graph_heute()
+    graph['/cmd_vel_nav'] = (['/cmd_vel_mission_gate'], ['/velocity_smoother',
+                                                          '/localization_guard',
+                                                          '/raumfahrt_sim_beobachter'])
+    graph[lp] = (['/global_scan_localizer'], ['/localization_guard',
+                                              '/raumfahrt_sim_beobachter'])
+    graph[st] = (['/localization_guard'], [])
+    graph[ws] = (['/localization_guard'], ['/global_scan_localizer', '/mission_manager',
+                                           '/raumfahrt_sim_beobachter', '/_ros2cli_7'])
+
+    def ist(g, s):
+        return mg.kette_aus_graph(g, mitleser=('raumfahrt_sim_beobachter',), rp=rp,
+                                  themen=tuple(s))
+    assert mg.kette_vergleichen(ist(graph, soll), soll) == []
+    # mit aus wird nichts davon gelesen; das Soll von aus kennt den Wächter auf
+    # /cmd_vel_nav nicht (so fiele eine höhere Stufe auf)
+    assert ws not in ist(graph, aus) and lp not in ist(graph, aus)
+    assert mg.kette_vergleichen(ist(graph, aus), aus) == [
+        "/cmd_vel_nav: Empfänger ['localization_guard', 'velocity_smoother'] statt "
+        "['velocity_smoother']"]
+    # Fehlt der mission_manager als Leser, fällt es auf; andere Leser und Sender nicht
+    ohne = dict(graph, **{ws: (['/localization_guard', '/x'], ['/global_scan_localizer'])})
+    assert mg.kette_vergleichen(ist(ohne, soll), soll) == [
+        f"{ws}: mission_manager empfängt nicht (Empfänger ['global_scan_localizer'])"]
+    # Liest der Wächter /cmd_vel_nav nicht mit, fehlt er dort
+    nicht = dict(graph, **{'/cmd_vel_nav': (['/cmd_vel_mission_gate'],
+                                             ['/velocity_smoother'])})
+    assert mg.kette_vergleichen(ist(nicht, soll), soll) == [
+        "/cmd_vel_nav: Empfänger ['velocity_smoother'] statt "
+        "['localization_guard', 'velocity_smoother']"]
+    # Ohne Sender der Stetigkeit
+    stumm = dict(graph, **{st: ([], [])})
+    assert mg.kette_vergleichen(ist(stumm, soll), soll) == [
+        f"{st}: Sender [] statt ['localization_guard']"]
+    # Ein beendeter mission_manager zählt als Leser nicht (knoten_beenden)
+    assert mg.kette_vergleichen(ist(ohne, soll), soll, beendet=['mission_manager']) == []
+    # Tabellen: empfaenger_mit nur für Lesethemen, nie für Fahrbefehle
+    assert mg.schalter_tabellen_pruefen({'KETTE_SCHALTER': {PRUEFEN: {
+        'empfaenger_mit': {'/cmd_vel_nav': ('localization_guard',)}}}})
+    assert mg.schalter_tabellen_pruefen({'KETTE_SCHALTER': {PRUEFEN: {
+        'empfaenger_mit': {ws: ()}}}})
+    assert mg.schalter_tabellen_pruefen({'KETTE_SCHALTER': {PRUEFEN: {
+        'sender': {ws: ('localization_guard',)}}}})
+    assert not mg.schalter_tabellen_pruefen({'KETTE_SCHALTER': mg.KETTE_SCHALTER})
+
+
+# ---------------------------------------------------------------------------
+#  Stufe pruefen (Commit 15): Verlauf von Wächter und mission_manager, Bewertungen
+# ---------------------------------------------------------------------------
+
+def _w(t, ready, phase='localized', art='none', grund=None, freigabe='confirmed',
+       urteil='confirmed', verloren=False, lage_grund=None, gruende='', epoche=None,
+       ende=None, ausl=0, bew=0):
+    return (t, ready, phase, art, grund, freigabe, urteil, verloren, lage_grund, gruende,
+            epoche, ende, ausl, bew)
+
+
+def _m(t, zustand='idle', phase='bereit', meldung='Bereit', ablehnung=None, sphase='localized',
+       stext=None, freigabe='confirmed'):
+    return (t, zustand, phase, meldung, ablehnung, sphase, stext, freigabe)
+
+
+def test_standort_nur_ab_pruefen_und_zeilen():
+    for stufe, an in (('aus', False), ('beobachten', False), ('pruefen', True),
+                      ('suchen', True), ('umsehen', True)):
+        assert mg.standort_aufzeichnen(mg.schalter_voll({'wiederfinden': stufe})) is an, stufe
+    assert not mg.standort_aufzeichnen({})
+    status = {'schema_version': 1, 'ready': False, 'phase': 'lost',
+              'reasons': ['Laser passt nicht', 'x' * 900],
+              'loss': {'kind': 'refuted', 'reason': 'Laser passt nicht mehr zur Karte'},
+              'pose_check': {'kind': 'refuted', 'verdict': 'refuted', 'lost': True,
+                             'reason': 'r', 'age_seconds': 0.3},
+              'continuity': {'epoch': None, 'ended_reason': 'Standort verloren'},
+              'unbidden_motion': {'triggers': 2, 'movements': 1}}
+    z = mg.waechter_zeile(status, 12.34567)
+    assert len(z) == len(mg.WAECHTER_SPALTEN)
+    d = dict(zip(mg.WAECHTER_SPALTEN, z))
+    assert d['t_s'] == 12.346 and d['ready'] is False and d['phase'] == 'lost'
+    assert d['verlust_art'] == 'refuted' and d['urteil'] == 'refuted' and d['verloren'] is True
+    assert d['epoche_ende'] == 'Standort verloren' and d['schatten_ausloesungen'] == 2
+    assert len(d['gruende']) == 2 * mg.STANDORT_TEXT_MAX
+    leer = dict(zip(mg.WAECHTER_SPALTEN, mg.waechter_zeile({'ready': 'ja'}, 1.0)))
+    assert leer['ready'] is None and leer['schatten_ausloesungen'] is None
+    assert mg.waechter_zeile([1], 1.0) is None and mg.mission_zeile('x', 1.0) is None
+    m1 = mg.mission_zeile({'state': 'running', 'phase': 'fahre_zum_raum',
+                           'message': 'Noch 1.23 m bis zum Raumziel.', 'last_rejection': '',
+                           'localization': {'phase': 'localized', 'text': None,
+                                            'release_kind': 'confirmed'}}, 3.0)
+    m2 = mg.mission_zeile({'state': 'running', 'phase': 'fahre_zum_raum',
+                           'message': 'Noch 0.9 m bis zum Raumziel.',
+                           'localization': {'phase': 'localized',
+                                            'release_kind': 'confirmed'}}, 3.2)
+    assert dict(zip(mg.MISSION_SPALTEN, m1))['meldung'] == mg.RESTABSTAND_ERSATZ
+    assert dict(zip(mg.MISSION_SPALTEN, m1))['ablehnung'] is None
+    verlauf = []
+    assert mg.zeile_neu(verlauf, m1)
+    verlauf.append(m1)
+    assert not mg.zeile_neu(verlauf, m2)              # nur der Restabstand anders
+    assert not mg.zeile_neu(verlauf, None)
+    assert mg.RESTABSTAND_MG.pattern == rs.RESTABSTAND.pattern
+
+
+def test_freigabe_durch_lagepruefung_und_schatten():
+    waechter = [_w(1.0, False, 'start', 'other'), _w(2.0, False, 'unchecked', 'unchecked'),
+                _w(3.0, True), _w(5.0, False, 'unchecked', 'other', 'Scan fehlt'),
+                _w(6.0, True), _w(8.0, False, 'occluded', 'occluded', 'Sicht verdeckt'),
+                _w(9.0, True), _w(12.0, False, 'lost', 'refuted', 'Standort verloren', ausl=1)]
+    f = mg.freigabe_durch_lagepruefung(waechter, bis=11.0)
+    # vor der ersten Freigabe und heutige Gründe (other) zählen nicht
+    assert f == {'erste_freigabe_s': 3.0, 'sperren': [[8.0, 9.0, 'occluded', 'Sicht verdeckt']]}
+    f = mg.freigabe_durch_lagepruefung(waechter, bis=13.0)
+    assert f['sperren'][-1] == [12.0, 13.0, 'refuted', 'Standort verloren']
+    assert mg.freigabe_durch_lagepruefung(waechter[:2])['erste_freigabe_s'] is None
+    assert mg.schatten_messen(waechter, bis=11.0) == {'gelesen': True, 'ausloesungen': 0,
+                                                      'bewegungen': 0, 'erste_s': None}
+    assert mg.schatten_messen(waechter)['ausloesungen'] == 1
+    assert mg.schatten_messen(waechter)['erste_s'] == 12.0
+    assert mg.schatten_messen([_w(1.0, True, ausl=None)])['gelesen'] is False
+
+
+def _probe(t, urteil):
+    return (t, None, urteil) + (None,) * (len(mg.LAGEPRUEFUNG_SPALTEN) - 3)
+
+
+def test_ready_false_binnen_mit_bruecke():
+    verlauf = _fahrt([(4.0, 0.1, 0.0)])
+    proben = [_probe(0.5, 'confirmed'), _probe(1.0, 'confirmed'), _probe(1.5, 'supported')]
+    bereit = [(0.0, True), (3.5, False)]
+    waechter = [_w(0.0, True), _w(1.6, True, freigabe='supported', urteil='supported'),
+                _w(3.5, False, 'lost', 'unconfirmed')]
+    r = mg.ready_false_binnen(bereit, waechter, verlauf, proben, 1.2, bis=10.0)
+    assert r['t_false_nach_s'] == pytest.approx(2.3) and r['gestuetzt'] is True
+    assert r['weg_seit_bestaetigung_m'] == pytest.approx(0.25, abs=0.003)   # ab 1,0 s
+    assert r['bruecke_m'] == mg.HALTEREGEL['bridge_distance_m']
+    ohne = mg.ready_false_binnen([(0.0, True)], waechter, verlauf, proben, 1.2, bis=10.0)
+    assert ohne['t_false_nach_s'] is None
+    # Fallen nach dem Ende der Beobachtung zählt nicht
+    assert mg.ready_false_binnen(bereit, waechter, verlauf, proben, 1.2, bis=3.0)[
+        't_false_nach_s'] is None
+    assert mg.ready_false_binnen(bereit, waechter, verlauf, proben, None)['t_false_nach_s'] \
+        is None
+    assert mg.ready_false_nach([(0.0, False)], 2.0) == 2.0
+
+
+def test_befehle_bei_verlust_nur_bremsen_dann_null():
+    bereit = [(0.0, True), (5.0, False), (9.0, True)]
+    gut = {'/cmd_vel_nav': [(4.9, 0.1, 0.0), (5.0, 0.1, 0.0), (5.05, 0.0, 0.0), (6.0, 0.0, 0.0)],
+           '/cmd_vel': [(4.95, 0.1, 0.0), (5.1, 0.08, 0.0), (5.3, 0.03, 0.0), (5.45, 0.0, 0.0),
+                        (6.0, 0.0, 0.0)]}
+    r = mg.befehle_bei_verlust(gut, bereit, 1.0, 12.0)
+    assert r['erfuellt'] and len(r['fenster']) == 1
+    f = r['fenster'][0]
+    assert f['cmd_vel_null_nach_s'] == pytest.approx(0.45) and f['cmd_vel_bei_fall'] == [0.1, 0.0]
+    # Fahrtor sendet nach dem Fallen weiter
+    tor = dict(gut, **{'/cmd_vel_nav': gut['/cmd_vel_nav'] + [(5.5, 0.05, 0.0)]})
+    assert not mg.befehle_bei_verlust(tor, bereit, 1.0, 12.0)['erfuellt']
+    # Antrieb bekommt nach dem Fallen mehr als vorher (Anfahren statt Bremsen)
+    an = dict(gut, **{'/cmd_vel': [(4.95, 0.05, 0.0), (5.1, 0.08, 0.0), (5.4, 0.0, 0.0)]})
+    assert mg.befehle_bei_verlust(an, bereit, 1.0, 12.0)['fenster'][0]['cmd_vel_anfahren'] == 1
+    # nach der Null wieder ungleich null, solange ready false
+    wieder = dict(gut, **{'/cmd_vel': gut['/cmd_vel'] + [(7.0, 0.0, 0.1)]})
+    assert mg.befehle_bei_verlust(wieder, bereit, 1.0, 12.0)['fenster'][0][
+        'cmd_vel_nach_null'] == 1
+    # nach ready true wieder erlaubt; zu späte Null
+    spaet = dict(gut, **{'/cmd_vel': [(4.95, 0.1, 0.0), (5.9, 0.01, 0.0), (6.0, 0.0, 0.0),
+                                       (9.5, 0.1, 0.0)]})
+    f = mg.befehle_bei_verlust(spaet, bereit, 1.0, 12.0)['fenster'][0]
+    assert f['cmd_vel_nach_null'] == 0 and f['erfuellt'] is False      # Null erst nach 1 s
+    assert mg.VERLUST_NULL_FRIST_S == pytest.approx(
+        mg.TOR_TAKT_S + mg.GLAETTER_RAMPE_S + 2 * mg.GLAETTER_TAKT_S + mg.MONITOR_FRIST_S,
+        abs=5e-4)
+    # im Stand ohne Befehle: erfüllt; kein Fallen (schon zu Beginn false): kein Fenster
+    assert mg.befehle_bei_verlust({}, bereit, 1.0, 12.0)['erfuellt']
+    assert mg.befehle_bei_verlust(gut, [(0.0, False)], 1.0, 12.0)['fenster'] == []
+
+
+def test_befehle_ohne_bestaetigung_und_annahme():
+    proben = [_probe(1.0, 'confirmed'), _probe(1.5, 'refuted'), _probe(2.0, 'supported'),
+              _probe(2.5, 'confirmed')]
+    befehle = {'/cmd_vel_nav': [(1.2, 0.1, 0.0), (1.7, 0.0, 0.0), (1.8, 0.1, 0.0),
+                                (2.7, 0.1, 0.0)],
+               '/cmd_vel': [(2.2, 0.0, 0.2)]}
+    r = mg.befehle_ohne_bestaetigung(befehle, proben, 1.0, 5.0)
+    assert r['je_thema'] == {'/cmd_vel_nav': 1, '/cmd_vel': 1} and not r['erfuellt']
+    assert r['erste_s']['/cmd_vel_nav'] == [1.8]
+    assert mg.befehle_ohne_bestaetigung(befehle, proben, 2.5, 5.0)['erfuellt']
+    # vor der ersten Probe: keine Aussage, kein Befund
+    assert mg.befehle_ohne_bestaetigung({'/cmd_vel': [(0.5, 0.1, 0.0)]}, proben, 0.0,
+                                        5.0)['erfuellt']
+    missionen = [(10.0, 'running', 'f', '', GO), (20.0, 'success', 'f', '', GO),
+                 (30.0, 'running', 'f', '', GO), (35.0, 'failed', 'f', '', GO)]
+    waechter = [_w(5.0, True), _w(29.9, True, urteil='refuted')]
+    a = mg.annahme_nur_bestaetigt(missionen, waechter, 0.0, 40.0)
+    assert [x['erfuellt'] for x in a['annahmen']] == [True, False] and not a['erfuellt']
+    # eine Zeile ganz kurz vor dem Beginn zählt nicht (Reihenfolge zweier Themen)
+    knapp = [_w(5.0, True), _w(29.98, True, urteil='refuted')]
+    assert mg.annahme_nur_bestaetigt(missionen, knapp, 0.0, 40.0)['erfuellt']
+    gestuetzt = [_w(5.0, True, freigabe='supported', urteil='supported')]
+    assert not mg.annahme_nur_bestaetigt(missionen, gestuetzt, 0.0, 15.0)['erfuellt']
+    assert mg.annahme_nur_bestaetigt(missionen, [], 0.0, 5.0) == {'erfuellt': True,
+                                                                  'annahmen': []}
+
+
+def test_texte_nie_in_status_log_und_mission_manager():
+    text = ('[localization_guard-5] [WARN] [1003.500000] [localization_guard]: '
+            'Laufende Lagepruefung: Standort verloren; Freigabe bleibt gesperrt\n'
+            '[mission_manager-9] [INFO] [1004.000000] [mission_manager]: verloren im Log\n')
+    waechter = [_w(1.0, True), _w(2.0, False, 'lost', 'unconfirmed',
+                                  'Standort seit 0,30 m nicht mehr streng bestaetigt',
+                                  ende='Standort verloren')]
+    mission = [_m(3.0, 'failed', 'lokalisierung_verloren',
+                  'Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).')]
+    r = mg.texte_nie(['verloren'], waechter, mission, text, 1000.0)
+    quellen = sorted(x[0] for x in r['treffer'])
+    assert quellen == ['waechter.epoche_ende', 'waechter.log'] and not r['erfuellt']
+    # Phase des mission_manager und sein Log zählen nicht; bis zum Ende der Beobachtung
+    assert mg.texte_nie(['verloren'], waechter[:1], mission, '', 1000.0)['erfuellt']
+    assert mg.texte_nie(['verloren'], waechter, [], text, 1000.0, bis=1.5)['erfuellt']
+    assert mg.texte_nie(['VERLOREN'], [], [_m(1.0, ablehnung='Standort verloren')])[
+        'treffer'][0][0] == 'mission_manager.ablehnung'
+    assert mg.waechter_log(text, 1000.0) == [
+        (3.5, 'Laufende Lagepruefung: Standort verloren; Freigabe bleibt gesperrt')]
+
+
+def test_halteregel_gegen_den_waechter():
+    halte = {'erste_freigabe_s': 3.05, 'gesperrt': [[10.0, 12.0, 'refuted', 'x']],
+             'verloren': [[10.0, 'refuted']]}
+    gleich = [_w(1.0, False, 'start', 'other', freigabe=None), _w(2.0, False, 'unchecked',
+                                                                   'other'),
+              _w(3.0, True), _w(10.1, False, 'lost', 'refuted', freigabe='refuted',
+                                verloren=True)]
+    v = mg.halteregel_vergleich(halte, gleich, bis=12.0)
+    assert v['abweichungen'] == [] and v['erste_freigabe_waechter_s'] == 3.0
+    assert v['verloren_waechter_s'] == 10.1 and v['verloren_nachgerechnet_s'] == 10.0
+    # Der Wächter sperrt 1 s länger als die Nachrechnung
+    anders = gleich[:3] + [_w(10.1, False, 'lost', 'refuted', freigabe='refuted'),
+                           _w(13.0, True)]
+    v = mg.halteregel_vergleich(halte, anders, bis=14.0)
+    assert len(v['abweichungen']) == 1 and v['abweichungen'][0][:2] == [12.0, 13.0]
+    assert v['abweichung_s'] == pytest.approx(1.0)
+    assert mg.halteregel_vergleich({}, [])['abweichungen'] == []
+    assert mg.halteregel_vergleich({'erste_freigabe_s': None}, [_w(1.0, False)])[
+        'abweichungen'] == []
+
+
+def test_standort_messen_und_erwartet_pruefen():
+    waechter = [_w(1.0, True)]
+    r = mg.standort_messen(waechter, [], [(0.0, True)], {}, _fahrt([(2.0, 0, 0)]), [], [],
+                           ab=0.5, bis=2.0, woerter=['verloren'])
+    assert set(r) == {'freigabe_durch_lagepruefung', 'schatten', 'ready_false',
+                      'befehle_bei_verlust', 'befehle_ohne_bestaetigung', 'annahme', 'texte'}
+    assert 'texte' not in mg.standort_messen(waechter, [], [], {}, [], [], [])
+    kaputt = mg.standort_messen([(1.0,)], [], [], {}, [], [], [])
+    assert '#fehler' in kaputt['freigabe_durch_lagepruefung']
+    pruefen = mg.schalter_voll({'wiederfinden': 'pruefen'})
+    beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
+    plan = [{'id': 'v1', 'art': 'versetzen'}]
+    gut = {'freigabe_nie_durch_lagepruefung': True, 'schatten_nie': True,
+           'erster_start_frei': True, 'kein_fahrbefehl_bei_verlust': True,
+           'annahme_nur_bestaetigt': True, 'text_nie': ['verloren'],
+           'ready_false_binnen_s': {'frist_aus': ['localization_guard', 'pose_check_timeout_s']},
+           'kein_fahrbefehl_ohne_bestaetigung': True}
+    mg.erwartet_lagepruefung_pruefen(gut, pruefen, plan)
+    assert set(mg.ERWARTET_STANDORT) == set(gut)
+    assert set(mg.ERWARTET_STANDORT) <= set(mg.ERWARTET_LAGEPRUEFUNG)
+    for erwartet, voll, ereignisse, text in (
+            ({'schatten_nie': True}, mg.schalter_voll(), (), 'ab beobachten'),
+            ({'schatten_nie': True}, beob, (), 'ab pruefen'),
+            ({'schatten_nie': 'ja'}, pruefen, (), 'nur true'),
+            ({'ready_false_binnen_s': -1}, pruefen, plan, 'Zahl ab 0'),
+            ({'ready_false_binnen_s': 2.0}, pruefen, (), 'Bezug'),
+            ({'kein_fahrbefehl_ohne_bestaetigung': True}, pruefen, (), 'Bezug'),
+            ({'text_nie': []}, pruefen, (), 'Liste'),
+            ({'text_nie': 'verloren'}, pruefen, (), 'Liste')):
+        with pytest.raises(ValueError, match=text):
+            mg.erwartet_lagepruefung_pruefen(erwartet, voll, ereignisse)
+    assert mg.fristen_noetig({'ready_false_binnen_s': {
+        'frist_aus': ['localization_guard', 'pose_check_timeout_s']}}) == [
+        ('localization_guard', 'pose_check_timeout_s')]
+
+
+def test_ende_eins_von():
+    liste = [{'mission': 'success'}, {'mission': 'failed', 'meldung_beginnt': 'Weg versperrt'}]
+    assert mg.ende_eins_von_pruefen(liste) == liste
+    assert mg.ende_eins_von({'endzustand': 'success', 'meldung': 'Raumziel erreicht.'}, liste)
+    assert mg.ende_eins_von({'endzustand': 'failed', 'meldung': 'Weg versperrt: x'}, liste)
+    assert not mg.ende_eins_von({'endzustand': 'failed', 'meldung': 'Raumfahrt beendet: x'},
+                                liste)
+    assert not mg.ende_eins_von({}, liste) and not mg.ende_eins_von(None, liste)
+    for falsch, text in (([], 'nichtleere'), ([{'mission': 'gut'}], 'mission'),
+                         ([{'mission': 'failed', 'meldung_beginnt': ''}], 'Text'),
+                         ([{'mission': 'failed', 'x': 1}], 'nur mission')):
+        with pytest.raises(ValueError, match=text):
+            mg.ende_eins_von_pruefen(falsch)
+    mg.erwartet_s6_pruefen({'ende_eins_von': liste})
+    with pytest.raises(ValueError, match='ende_eins_von'):
+        mg.erwartet_s6_pruefen({'ende_eins_von': [{'mission': 'gut'}]})

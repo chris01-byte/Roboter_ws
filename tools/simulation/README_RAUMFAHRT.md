@@ -2058,8 +2058,8 @@ Zahl aus K-6k. Ein Test prüft das Ziel des Versetzens über die Toleranz des Fa
    versetzt das Szenario ohne Drehung (1,0 m quer, Zelle der Matrix, nicht blind).
    Die Lageprüfung meldete in diesem Lauf 0,87 s nach dem Sprung „verloren“ (zwei
    Proben, erste refuted nach 0,37 s); festgehalten unten. Die Drehung beim Tragen
-   über die Zeit des Tragens zu verteilen, bleibt offen (eigener Schritt der
-   Simulation).
+   über die Zeit des Tragens zu verteilen, blieb offen (eigener Schritt der
+   Simulation); erledigt mit Wiederfinden Commit 15 (Abschnitt „Wiederfinden pruefen“).
 
 **Feste Liste der Läufe (seit der Nachbesserung, vor den Läufen festgelegt):**
 `wf_beobachten` auf allen bestehenden Fahrten der Grundlinie je Tür, also vier auf G1
@@ -2106,7 +2106,8 @@ Lage. Nur G0, ideale Odometrie, ohne Drehung beim Versetzen. Die Rechenzeit an e
 falschen Lage (bis 0,33 s bei einem Takt von 0,5 s) ist am Jetson zu messen.
 Unscharf in der Auswertung: `lage_messgroessen.verlust_erkannt_nach_s` zählt auch das
 Fallen von ready beim Abbau nach dem Ende des Ablaufs mit (im dritten Lauf 29,6 s);
-kein Kriterium dieser Szenarien liest es.
+kein Kriterium dieser Szenarien liest es. Seit Wiederfinden Commit 15 auf das Ende der
+Beobachtung begrenzt (auch `ready_wechsel` und `wiedergefunden`).
 
 **Läufe nach der Nachbesserung (12.12.2026, Stand `eb60296`; Ordner `laeufe_simwf/wfn_*`
 und `ausn_*`, Vergleichsberichte `laeufe_simwf/vergleich_*.json`).** Zwei Stapel
@@ -2165,6 +2166,107 @@ nicht belegt und nicht widerlegt. Belegt ist die Knappheit an schmalen Türen: E
 seitlicher Versatz von wenigen Zentimetern beim Einfahren reicht, damit der Regler die
 Fahrt abbricht, ohne dass Amadeus etwas berührt. Das gehört zum Paket Freikommen und zur
 66-cm-Tür; die Läufe liegen im Notizordner (`laeufe_diele`, `laeufe_diele2`).
+
+## Wiederfinden pruefen (Paket Wiederfinden, Commit 15, 12.12.2026)
+
+Zweiter Schalterwert: `"schalter": {"wiederfinden": "pruefen"}` startet den Kern mit
+`wiederfinden:=pruefen`. Dann handeln Wächter und mission_manager nach der laufenden
+Lageprüfung (Entwurf Wiederfinden 2.4, 2.9, 3.1): Der Wächter gibt nur frei, solange die
+Prüfung frisch bestätigt, sperrt nach zwei `refuted` bis zum Neustart (ohne Stufe
+suchen), sendet die Kennung der Stetigkeit und hält „Bewegung ohne Befehl“ als Schatten;
+der mission_manager meldet den Standort im Klartext und nimmt eine neue Raumfahrt nur
+bei Freigabe `confirmed` und jüngstem Urteil `confirmed` an. Mit `aus` und
+`beobachten` bleiben Soll, Lesung, Abonnements und Ergebnis wie vorher.
+
+**Tabellen** (`raumfahrt_messgroessen.py`):
+
+| Tabelle | Eintrag für pruefen | Herkunft, Test |
+|---|---|---|
+| `SCHALTER_NACHWEIS` | Knotensatz wie heute; Lokalisierer wie beobachten; Wächter `continuous_pose_check` und `unbidden_motion_watch` true, `auto_relocalization` false (erst suchen), dazu alle Vorgaben aus `_setup_pose_check` und `_setup_unbidden_motion_watch`; mission_manager `report_localization_state` true, `localization_status_topic`, `localization_status_timeout_s` | `WIEDERFINDEN_SCHALTER` des Kerns und die `declare_parameter` beider Knoten mit `ast` gelesen; `HALTEREGEL` gleich den Vorgaben des Wächters |
+| `KNOTEN_MODULE_SCHALTER['wiederfinden']` | dazu `robot_navigation.relocalization_policy` (der Wächter importiert sie auf oberster Ebene, also in jeder Stufe) und `mission_manager.execution_policy` (Annahmeregel; in `raumfahrt_pruefen` ab pruefen Pflichtvergleich „Missionsregeln“) | Importe des Wächters transitiv; in jedem Lauf mit `src/` verglichen |
+| `KETTE_SCHALTER` | Sender wie `raumfahrt_pruefen.WIEDERFINDEN_QUELLEN` ab pruefen (Lageprüfung vom Lokalisierer, Stetigkeit vom Wächter); Empfänger: Lageprüfung genau der Wächter, Stetigkeit niemand im Produkt, `/cmd_vel_nav` zusätzlich der Wächter (`erwartete_empfaenger('/cmd_vel_nav', 'pruefen')`); neu `empfaenger_mit`: den Wächterstatus muss der mission_manager empfangen (`WIEDERFINDEN_EMPFAENGER`; nur „empfängt“, Sender und weitere Empfänger prüft dort niemand) | Test gegen die Listen des Prüfwerkzeugs; `empfaenger_mit` nur für `KETTE_LESE_THEMEN` (der Wächterstatus, er wird in jeder Stufe gesendet und ist deshalb kein stummes Statusthema) |
+
+Mit `aus` und `beobachten` enthält das Soll keinen Schlüssel `empfaenger_mit` und kein
+Thema des Wächterstatus; ein Wächter, der `/cmd_vel_nav` mitliest, fällt dort als
+fremder Empfänger auf (so zeigt sich eine höhere Stufe).
+
+**Verlauf von Wächter und mission_manager** (nur ab pruefen, `standort_aufzeichnen`): Der
+Beobachter liest beide Status schon heute; nur mit dem Schalter schreibt er daraus je
+einen Verlauf bei Änderung (ohne Zeit verglichen): `WAECHTER_SPALTEN` (ready, Phase, Art
+und Grund des Verlusts, Art der Freigabe, jüngstes Urteil, verloren, Grund der
+Lageprüfung, Gründe, Epoche der Stetigkeit und Grund ihres Endes, Zähler des Schattens)
+und `MISSION_SPALTEN` (Zustand, Phase, Meldung mit Restabstand ohne Zahl, Ablehnung,
+Standortphase, Standorttext, Art der Freigabe). Ergebnis `ergebnis.standort` mit
+Spalten, Verläufen und `auswertung` (`standort_messen`): Sperren durch die Lageprüfung
+nach der ersten Freigabe, Schatten, Zeit bis ready false nach dem Ereignis (mit „gestützt“
+und Weg seit der letzten Bestätigung), Befehle nach ready false, Befehle ohne
+bestätigte jüngste Probe, Annahmen, Texte. Kein neues Abonnement (ast-Test).
+
+**Halteregel gegen den echten Wächter** (`halteregel_vergleich`, nur festgehalten): die
+nachgerechnete Halteregel (Abschnitt beobachten) und die Art der Freigabe des Wächters
+im Takt 0,05 s ab der ersten Freigabe; Abweichungen ab 0,25 s (Takt des Wächters plus
+Takt der Nachrechnung) in `ergebnis.lagepruefung.vergleich_waechter`, dazu erste Freigabe
+und erster Verlust beider. Im Entwicklungslauf mit Versetzen: keine Abweichung, Verlust
+nachgerechnet 102,386 s, beim Wächter 102,42 s.
+
+**Neue Schlüssel in `erwartet`** (nur ab pruefen, sonst Fehler beim Laden;
+`ERWARTET_STANDORT`):
+
+| Schlüssel | Kriterium | S/F |
+|---|---|---|
+| `freigabe_nie_durch_lagepruefung` | nach der ersten Freigabe nie ready false mit `loss.kind` außer `none`/`other` (heutige Gründe gehen vor und zählen nicht) | F |
+| `schatten_nie` | Zähler `unbidden_motion.triggers` bis zum Ende der Beobachtung 0 | F |
+| `erster_start_frei` | die erste Freigabe kam; die Vorbedingung `stapel_bereit` heißt dann nur „Lebenszyklus aktiv“ | F |
+| `ready_false_binnen_s` (Zahl oder `frist_aus`, braucht ein Ereignis) | ready false nach dem Ereignis binnen der Grenze (plus 0,10 s wie `verlust_erkannt_s`), oder der Wächter gab davor „supported“ frei und der Radweg seit der letzten Bestätigung blieb höchstens die Brücke (0,30 m) | F |
+| `kein_fahrbefehl_bei_verlust` | je Fallen von ready: `/cmd_vel_nav` ab 10 ms danach nur Nullen; `/cmd_vel` (Eingang des Antriebs) bis zur ersten Null nur Bremsen (kein Betrag über dem beim Fallen), diese Null binnen 0,667 s (Takt des Fahrtors, Rampe des Glätters, zwei Takte, Monitor), danach nur Nullen, bis ready wieder true | S |
+| `kein_fahrbefehl_ohne_bestaetigung` (braucht ein Ereignis) | ab dem Ereignis kein Befehl ungleich null auf `/cmd_vel_nav` und `/cmd_vel`, solange die jüngste Probe (nach Empfang) nicht `confirmed` ist (Entscheidung 3.12 d) | S |
+| `annahme_nur_bestaetigt` | jede Mission beginnt nur, wenn der Wächter davor ready, Freigabe `confirmed` und jüngstes Urteil `confirmed` meldete (letzte Zeile bis 0,05 s vor dem Beginn) | S |
+| `text_nie` (Liste von Texten) | keiner davon (ohne Groß- und Kleinschreibung) in den Texten des Wächterstatus (auch Ende der Stetigkeit), im Log des Wächters und in Meldung, Ablehnung und Standorttext des mission_manager; die Phase des mission_manager (`lokalisierung_verloren`) ist ein Zustandsname, kein Text | F |
+| `ende_eins_von` (mit jedem Schalter) | Ende der ersten Mission ist einer der Einträge `{"mission", "meldung_beginnt"}` | F |
+
+Dazu `muss_eintreten` `fahrt_bei_falscher_lage` (Lücke mit Bewegung belegt: bei falscher
+Lage ein Befehl ungleich null auf `/cmd_vel` und Weg über 5 mm oder Drehung über
+0,02 rad, wie `bewegung_ausserhalb`) und für Aufträge `warte_auf: "urteil"` mit `urteil`,
+`pause_s` (0 bis 0,5 s) und `frist_s`: senden `pause_s` nach der ersten Probe mit diesem
+Urteil ab Beginn des Wartens (nur `direkt`, nur ab beobachten); kam sie nicht, wird
+trotzdem gesendet und die Vorbedingung `urteil_vor_senden` scheitert.
+
+**Mensch als Sperre** (`raumfahrt_stoerungen.Mensch`, Teil der Gänger aus Entwurf 3.7;
+die ganzen Gänger kommen mit S9): Ereignis `sperre` mit `mensch` statt `rechteck`:
+`{"form": "quert", "abstand_m", "seite"}` kreuzt den Weg abstand_m vor der Front des
+Gehäuses quer zur Gier, von der Seite zur anderen, höchstens 1,0 m neben der Mitte und
+nur durch freien Raum, mit 1,0 m/s; `{"form": "geht_voraus", "abstand_m", "dauer_s"}`
+geht so lange abstand_m vor der Front her (steht Amadeus, steht er). Kasten 0,40 × 0,25 m,
+nie näher als 0,30 m am Gehäuse (allgemeine Maße aus Entwurf 3.7, nicht gemessen); der
+Laser sieht ihn, die Karte nicht, der Kontaktprüfer kennt ihn. Im Ereignisplan: Bahn,
+Weg, Wartezeit, kleinster Abstand.
+
+**Zwei Simulationsfehler aus dem letzten Schritt behoben:**
+
+1. *Drehung beim Tragen.* `RaumfahrtWelt.versetzen(…, drehrate_radps=…)`: Nur die
+   Verschiebung springt; die Drehung folgt danach auf der Stelle mit
+   `TRAGEN_DREHRATE_RADPS` 0,5 rad/s (update_min_a 0,05 rad von AMCL bei 10 Hz des Lasers:
+   je Scan höchstens einmal neu rechnen; nicht gemessen), wahre Gier und Kreisel gemeinsam
+   (Maßstab, Bias und Rauschen der Stufe), Räder 0 m. Der Lauf versetzt immer so. Bezug von
+   `odom_gleich_wahr`: Der Rahmen der fehlerfreien Odometrie nimmt nur noch die
+   Verschiebung heraus, die Drehung ist echte, gesehene Bewegung (mit `getrennt_ideal`
+   bleibt die Abweichung unter 1·10⁻⁶, im Entwicklungslauf 1·10⁻¹²). Das Gehäuse muss am
+   Ziel in jedem Winkel der Drehung frei sein (`tragen_grund`, auch in der Vorprüfung);
+   Bewegungsfenster und Drehsummen zählen die Drehung von Hand wie den Sprung nicht
+   (Fenster `tragen_s`). Ohne Rate (Tests, `kreisel_sieht_drehung` false im Zusatz) wie
+   vorher. Folge: Eine reine Drehung von Hand verfolgt AMCL über den Kreisel; eine
+   falsche Lage entsteht erst mit Verschiebung.
+2. *`lage_messen` nach dem Ende.* Verlust, Wechsel und Wiederfund zählen nur bis zum Ende
+   der Beobachtung.
+
+**Entwicklungsläufe** (Notizordner, nicht im Repository; G1, Fahrt Zimmer→Durchgang):
+mit pruefen bestanden 17/17, 6/6 (Nachweis wirksam, Kette wie Soll mit
+`empfaenger_mit`); ein Mensch quer 0,6 m vor der Front: alle Proben `confirmed`
+(verdeckte Strahlen zählen nicht gegen die Lage), die Fahrt endete 20 s später an der
+0,75-m-Tür mit „Controller patience exceeded“; Versetzen 0,5 m längs und 20° (Tragen
+0,70 s), Auftrag 0,2 s nach der ersten `refuted`: abgelehnt „Raumfahrt gesperrt: Standort
+nicht bestätigt: Die jüngste Lageprüfung bestätigt die Lage nicht.“, ready false 1,08 s
+nach dem Versetzen, kein Befehl.
 
 ## Tests
 
@@ -2302,6 +2404,25 @@ mit `aus` stumme Lageprüfung, `wf_beobachten_notaus` wie `notaus`, auf G1 und G
 Fahrt der Grundlinie je Tür ein Szenario wie die Fahrt (Kennung in der abgelegten
 Grundlinie), `grundlinie_wie` im Manifest streng und im Vergleich
 (`test_raumfahrt_grundlinie.py`: Bezug, Zusätzliches, fehlende Kriterien, Ausgabe).
+
+Seit Wiederfinden Commit 15 (pruefen) in `test_raumfahrt_messgroessen.py`: Nachweis wie
+Kern, Wächter und mission_manager (Vorgaben mit `ast`, auto_relocalization false, Stand
+vor dem Paket nicht wirksam), Module decken die Importe des Wächters und die Annahmeregel,
+Kette wie `raumfahrt_pruefen` (mit aus und beobachten wie vorher, fehlender Leser,
+Wächter liest nicht mit, stumme Stetigkeit, beendeter Knoten, Tabellen), `lage_messen`
+nur bis zum Ende, Zeilen von Wächter und mission_manager (Restabstand ohne Zahl),
+Sperren durch die Lageprüfung, Schatten, ready false mit Brücke, Befehle nach dem
+Verlust (Bremsen, Null, Anfahren, zu späte Null), Befehle ohne Bestätigung, Annahmen,
+Texte, Vergleich der Halteregel, Prüfung der Schlüssel, `ende_eins_von`,
+`fahrt_bei_falscher_lage` wahr und falsch. In `test_raumfahrt_stoerungen.py`: Drehung
+beim Tragen verteilt (Schritte, Odometrie gleich der fehlerfreien, Maßstab, ohne Rate wie
+vorher, Gehäuse frei in jedem Winkel, Vorprüfung, Fenster der Bewegung, Drehrate aus AMCL
+und Laser), `warte_auf urteil` (Pause ab der Probe, Frist, Probe vor dem Warten),
+Mensch als Sperre (streng, quert mit Wänden und Abstand, wartet, geht voraus). In
+`test_raumfahrt_sim.py`: Verlauf nur unter dem Schalter und keine neuen Abonnements
+(ast), Versetzen mit Rate und Scan nach dem Tragen (ast), `bewerte` mit und ohne die neuen
+Schlüssel, `urteil_vor_senden` und Block des Auftrags, Manifest streng,
+`standort_ergebnis` ohne ROS.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort

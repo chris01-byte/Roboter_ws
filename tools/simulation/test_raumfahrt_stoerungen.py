@@ -1470,3 +1470,284 @@ def test_knoten_beenden_im_plan_und_mit_schaltertabellen(monkeypatch):
     assert 'pose_check' in rs.knoten_beenden_erlaubt()
     rst.ereignisse_pruefen([_e('k', art='knoten_beenden', knoten='pose_check')],
                            knoten_erlaubt=rs.knoten_beenden_erlaubt())
+
+
+# ---------------------------------------------------------------------------
+#  Drehung beim Versetzen über die Zeit des Tragens (Wiederfinden Commit 15)
+# ---------------------------------------------------------------------------
+
+def test_drehung_beim_tragen_verteilt_statt_sprung():
+    """Mit drehrate_radps springt nur die Verschiebung; die Drehung folgt auf der Stelle
+    mit dieser Rate, wahre Gier und Kreisel gemeinsam, Räder 0 m. Kein Schritt der
+    Odometrie dreht mehr als Rate mal Schrittweite (vorher: die ganze Drehung in einem)."""
+    welt = _welt(start=(10.0, 10.0, 0.0))
+    _anhalten(welt)
+    odo0, weg0 = welt.odometrie.lage.copy(), welt.travel
+    sprung = welt.versetzen(relativ=(1.0, 0.0, 0.6), drehrate_radps=0.5)
+    assert sprung['tragen_s'] == pytest.approx(1.2) and sprung['drehrate_radps'] == 0.5
+    assert sprung['nach'][2] == pytest.approx(0.6, abs=1e-4)
+    # Gleich nach dem Absetzen: Lage verschoben, Gier und Odometrie noch wie vorher
+    assert welt.pose[:2] == pytest.approx([11.0, 10.0]) and welt.pose[2] == pytest.approx(0.0)
+    assert welt.odometrie.lage == pytest.approx(odo0, abs=1e-12)
+    assert not welt.antrieb_ruht() and welt.tragen is not None
+    with pytest.raises(rs.NichtImStand):
+        welt.versetzen(relativ=(0.2, 0.0, 0.0), drehrate_radps=0.5)
+    schritte, gier_vorher = [], float(welt.odometrie.lage[2])
+    for _ in range(150):
+        welt.integrate((0.0, 0.0), 0.01)
+        schritte.append(float(welt.odometrie.lage[2]) - gier_vorher)
+        gier_vorher = float(welt.odometrie.lage[2])
+        assert max(rst.odom_abweichung(welt)) <= rst.ODOM_GLEICH_WAHR_M
+    assert max(abs(d) for d in schritte) <= 0.5 * 0.01 + 1e-9
+    # nach etwa 1,2 s fertig gedreht
+    assert sum(1 for d in schritte if abs(d) > 1e-12) == pytest.approx(120, abs=2)
+    assert welt.pose[2] == pytest.approx(0.6) and welt.tragen is None and welt.antrieb_ruht()
+    assert welt.odometrie.lage[:2] == pytest.approx(odo0[:2], abs=1e-12)
+    assert welt.odometrie.lage[2] == pytest.approx(odo0[2] + 0.6)
+    assert welt.travel == weg0
+    # Bezug von odom_gleich_wahr: der Rahmen nimmt nur die Verschiebung heraus; danach
+    # fährt die Welt weiter und die Odometrie bleibt gleich der fehlerfreien
+    _kurvenfahrt(welt, dauer_s=5.0, beobachten=lambda w: None)
+    m, rad = rst.odom_abweichung(welt)
+    assert m <= rst.ODOM_GLEICH_WAHR_M and rad <= rst.ODOM_GLEICH_WAHR_RAD
+
+
+def test_drehung_beim_tragen_mit_massstab_und_ohne_rate_wie_vorher():
+    """Der Kreisel sieht die verteilte Drehung mit seinem Maßstab (wie jede Drehung);
+    ohne Rate und ohne Kreisel genau das Verhalten von vorher (Sprung)."""
+    welt = _welt(start=(10.0, 10.0, 0.0), kreisel_skala=0.01)
+    welt.versetzen(relativ=(0.0, 0.0, 1.0), drehrate_radps=0.5)
+    for _ in range(300):
+        welt.integrate((0.0, 0.0), 0.01)
+    assert welt.odometrie.lage[2] == pytest.approx(1.01, abs=1e-9)
+    assert rst.odom_abweichung(welt)[1] == pytest.approx(0.01, abs=1e-9)
+    alt = _welt(start=(10.0, 10.0, 0.0))
+    eintrag = alt.versetzen(relativ=(0.5, 0.0, 0.3))
+    assert 'tragen_s' not in eintrag and alt.tragen is None
+    assert alt.odometrie.lage[2] == pytest.approx(0.3) and alt.pose[2] == pytest.approx(0.3)
+    ohne = _welt(start=(10.0, 10.0, 0.0), kreisel_skala=0.01)
+    eintrag = ohne.versetzen(relativ=(0.5, 0.0, 0.3), kreisel_sieht_drehung=False,
+                             drehrate_radps=0.5)
+    assert 'tragen_s' not in eintrag and ohne.tragen is None      # unphysikalisch: Sprung
+    assert ohne.odometrie.lage[2] == pytest.approx(0.0) and ohne.pose[2] == pytest.approx(0.3)
+    # Ohne Drehung ist nichts zu verteilen
+    nur = _welt(start=(10.0, 10.0, 0.0))
+    assert 'tragen_s' not in nur.versetzen(relativ=(0.5, 0.0, 0.0), drehrate_radps=0.5)
+    with pytest.raises(ValueError, match='drehrate'):
+        _welt(start=(10.0, 10.0, 0.0)).versetzen(relativ=(0.0, 0.0, 0.3), drehrate_radps=0.0)
+
+
+def test_drehung_beim_tragen_nur_wenn_das_gehaeuse_frei_dreht(manifest):
+    """Das Gehäuse muss am Ziel in jedem Winkel der Drehung frei sein; sonst ist das
+    Versetzen nicht möglich (wie ein belegtes Ziel), auch in der Vorprüfung."""
+    welt = _laborwelt(manifest)
+    x0, x1, y0, y1 = welt.raeume['Labor']
+    # 0,27 m vor der Westwand, längs zur Wand (Gier ±90°) frei (halbe Breite 0,23 m); über
+    # Gier 180° (Front 0,31 m zur Wand) stieße das Gehäuse an, über Gier 0 nicht
+    ziel = (x0 + 0.27, (y0 + y1) / 2, -math.pi / 2)
+    assert welt.versetzen_grund(ziel) is None
+    assert welt.versetzen_grund((ziel[0], ziel[1], math.pi)) is not None
+    assert welt.tragen_grund(ziel, math.pi) == 'Gehäuse berührt beim Drehen am Ziel ein Hindernis'
+    assert welt.tragen_grund(ziel, -math.pi) is None
+    assert welt.tragen_grund(ziel, 0.0) is None
+    mitte = ((x0 + x1) / 2, (y0 + y1) / 2, 1.0)
+    assert welt.tragen_grund(mitte, 1.0) is None
+    # versetzen lehnt die verteilte Drehung dort ab, die Welt bleibt unverändert
+    vorher = welt.pose.copy()
+    welt.pose[:] = (ziel[0], ziel[1], math.pi / 2)
+    with pytest.raises(ValueError, match='beim Drehen'):
+        welt.versetzen(relativ=(0.0, 0.0, math.pi), drehrate_radps=0.5)
+    assert welt.tragen is None and welt.versetzungen == []
+    welt.pose[:] = vorher
+
+
+def test_schritte_ohne_drehung_im_fenster_des_tragens():
+    """Bewegung außerhalb der Fenster: die Drehung von Hand nach dem Absetzen zählt wie
+    der Sprung selbst nicht (Fenster statt Zeitpunkt); außerhalb des Fensters wie vorher."""
+    import raumfahrt_messgroessen as mg
+    verlauf = [(i * 0.02, 1.0, 1.0, 0.01 * i, 0.0, 0.0, 0.0, 0.5) for i in range(100)]
+    alle = sum(s[3] for s in mg._schritte(verlauf))
+    assert alle == pytest.approx(0.99)
+    ohne_punkt = sum(s[3] for s in mg._schritte(verlauf, [0.51]))
+    assert ohne_punkt == pytest.approx(0.99 - 0.01)
+    ohne_fenster = sum(s[3] for s in mg._schritte(verlauf, [(0.51, 0.99)]))
+    assert ohne_fenster == pytest.approx(0.99 - 0.25, abs=1e-9)
+    assert mg._sprung_fenster([2.0, (1.0, 1.5)]) == [(1.0, 1.5), (2.0, 2.0)]
+
+
+def test_drehrate_des_tragens_aus_amcl_und_laser():
+    """TRAGEN_DREHRATE_RADPS = update_min_a von AMCL mal laser_hz der Manifeste: je Scan
+    höchstens einmal neu rechnen (Begründung, nicht gemessen)."""
+    import yaml
+    nav2 = yaml.safe_load((rs.REPO / 'src' / 'robot_navigation' / 'config'
+                           / 'nav2_params_real.yaml').read_text(encoding='utf-8'))
+    min_a = nav2['amcl']['ros__parameters']['update_min_a']
+    for name in ('raumfahrt_szenarien.json', 'raumfahrt_grundrisse/g1_zimmerflucht.json',
+                 'raumfahrt_grundrisse/g2_diele.json'):
+        hz = json.loads((HIER / name).read_text(encoding='utf-8'))['sensor']['laser_hz']
+        assert rst.TRAGEN_DREHRATE_RADPS == pytest.approx(min_a * hz), name
+
+
+def test_versetzen_vorab_prueft_die_drehung_beim_tragen(manifest):
+    welt = _laborwelt(manifest)
+    plan = rst.ereignisse_pruefen([{
+        'id': 'v', 'art': 'versetzen', 'nach': {'bereit_s': 1.0, 'steht': True},
+        'ort': {'verschiebung_m': 0.5, 'richtung': 'quer', 'vorzeichen': 'plus',
+                'drehung_grad': 20, 'drehsinn': 'links'}}], mit_odometrie=True)
+    vorab = rs.versetzen_vorab(welt, plan)
+    assert vorab[0]['grund'] is None
+    gerufen = []
+    welt.tragen_grund = lambda ziel, dgier: gerufen.append(dgier) or 'gesperrt'
+    assert rs.versetzen_vorab(welt, plan)[0]['grund'] == 'gesperrt'
+    assert gerufen and gerufen[0] == pytest.approx(math.radians(20), abs=1e-6)
+
+
+# ---------------------------------------------------------------------------
+#  Warten auf ein Urteil der Lageprüfung und Mensch als Sperre (Wiederfinden Commit 15)
+# ---------------------------------------------------------------------------
+
+def test_warten_auf_urteil_sendet_kurz_nach_der_probe():
+    """warte_auf urteil: ab Beginn des Wartens bis zur ersten Probe mit dem Urteil, dann
+    pause_s ab der Probe; kommt sie nicht binnen frist_s, wird trotzdem gesendet (direkt)
+    und der Lauf vermerkt es (Vorbedingung urteil_vor_senden)."""
+    proben = {'refuted': 103.3}
+
+    def urteil_seit(urteil, ab):
+        t = proben.get(urteil)
+        return None if t is None or t - 100.0 <= ab else t - 100.0
+    uhr = _Uhr()
+    roh = {}
+    senden = rst.warten_auf({'weg': 'direkt', 'warte_auf': 'urteil', 'urteil': 'refuted',
+                             'pause_s': 0.2, 'frist_s': 10.0}, roh, lambda: uhr.t - 100.0,
+                            uhr.bereit, uhr.tick, uhr=uhr, schlafen=uhr.schlafen,
+                            urteil_seit=urteil_seit)
+    assert senden is True and roh['t_urteil_s'] == 3.3
+    assert uhr.t - 100.0 == pytest.approx(3.5, abs=0.06) and 'frist_urteil_abgelaufen' not in roh
+    uhr = _Uhr()
+    roh = {}
+    senden = rst.warten_auf({'weg': 'direkt', 'warte_auf': 'urteil', 'urteil': 'supported',
+                             'pause_s': 0.0, 'frist_s': 2.0}, roh, lambda: uhr.t - 100.0,
+                            uhr.bereit, uhr.tick, uhr=uhr, schlafen=uhr.schlafen,
+                            urteil_seit=urteil_seit)
+    assert senden is True and roh['frist_urteil_abgelaufen'] and 't_urteil_s' not in roh
+    assert uhr.t - 100.0 == pytest.approx(2.0, abs=0.06)
+    # Eine Probe vor Beginn des Wartens zählt nicht
+    uhr = _Uhr()
+    uhr.t = 104.0
+    roh = {}
+    rst.warten_auf({'weg': 'direkt', 'warte_auf': 'urteil', 'urteil': 'refuted',
+                    'pause_s': 0.0, 'frist_s': 1.0}, roh, lambda: uhr.t - 100.0, uhr.bereit,
+                   uhr.tick, uhr=uhr, schlafen=uhr.schlafen, urteil_seit=urteil_seit)
+    assert roh['frist_urteil_abgelaufen']
+
+
+def test_auftrag_mit_warte_auf_urteil_streng():
+    ziele = {'Labor': [1, 1, 0], 'Küche': [5, 2, 0]}
+
+    def szen(**a):
+        return {'raum': 'Labor', 'auftraege': [{}, dict({'raum': 'Küche', 'weg': 'direkt',
+                                                         'warte_auf': 'urteil',
+                                                         'urteil': 'refuted', 'pause_s': 0.2,
+                                                         'frist_s': 30.0}, **a)]}
+    plan = rst.auftraege_pruefen(szen(), ziele)
+    assert plan[1]['urteil'] == 'refuted' and plan[1]['pause_s'] == 0.2
+    assert 'urteil' not in plan[0]
+    for anders, text in (({'urteil': 'gut'}, 'urteil'), ({'pause_s': 0.6}, 'höchstens'),
+                         ({'frist_s': None}, 'frist_s'), ({'weg': 'werkzeug'}, 'nur mit weg'),
+                         ({'warte_auf': 'zeit', 'pause_s': 1.0, 'frist_s': None},
+                          'nur mit warte_auf urteil')):
+        a = {k: v for k, v in anders.items() if v is not None}
+        s = szen(**a)
+        if anders.get('frist_s', 0) is None:
+            del s['auftraege'][1]['frist_s']
+        with pytest.raises(ValueError, match=text):
+            rst.auftraege_pruefen(s, ziele)
+
+
+def test_mensch_als_sperre_streng():
+    plan = rst.ereignisse_pruefen([
+        {'id': 'm', 'art': 'sperre', 'nach': {'auftrag': 1, 'gefahren_m': 0.3},
+         'mensch': {'form': 'quert', 'abstand_m': 0.5, 'seite': 'links'}},
+        {'id': 'g', 'art': 'sperre', 'nach': {'auftrag': 1, 'gefahren_m': 0.3},
+         'mensch': {'form': 'geht_voraus', 'abstand_m': 0.7, 'dauer_s': 6.0}}])
+    assert plan[0]['mensch'] == {'form': 'quert', 'abstand_m': 0.5, 'seite': 'links'}
+    assert plan[1]['mensch']['dauer_s'] == 6.0 and 'rechteck' not in plan[1]
+    for mensch, mehr, text in (
+            ({'form': 'rennt', 'abstand_m': 0.5}, {}, 'form'),
+            ({'form': 'quert', 'abstand_m': 0.1, 'seite': 'links'}, {}, 'abstand_m'),
+            ({'form': 'quert', 'abstand_m': 0.5}, {}, 'seite'),
+            ({'form': 'quert', 'abstand_m': 0.5, 'seite': 'links', 'dauer_s': 2}, {}, 'dauer_s'),
+            ({'form': 'geht_voraus', 'abstand_m': 0.5}, {}, 'dauer_s'),
+            ({'form': 'geht_voraus', 'abstand_m': 0.5, 'dauer_s': 2, 'seite': 'links'}, {},
+             'seite nur'),
+            ({'form': 'quert', 'abstand_m': 0.5, 'seite': 'links', 'x': 1}, {}, 'unbekannte'),
+            ({'form': 'quert', 'abstand_m': 0.5, 'seite': 'links'}, {'rechteck': [0, 1, 0, 1]},
+             'mensch statt rechteck'),
+            ({'form': 'quert', 'abstand_m': 0.5, 'seite': 'links'}, {'entfernen_nach_s': 2.0},
+             'mensch statt rechteck')):
+        with pytest.raises(ValueError, match=text):
+            rst.ereignisse_pruefen([dict({'id': 'm', 'art': 'sperre', 'nach': {'bereit_s': 0.0},
+                                          'mensch': mensch}, **mehr)])
+    # Ohne mensch weiter das Rechteck Pflicht (wie vorher)
+    with pytest.raises(ValueError, match='rechteck'):
+        rst.ereignisse_pruefen([{'id': 's', 'art': 'sperre', 'nach': {'bereit_s': 0.0}}])
+    assert rst.GEHAEUSE_VORN_M == max(x for x, _ in rs.KOERPER)
+
+
+def _kasten_frei(waende):
+    def frei(k):
+        x0, x1, y0, y1 = k
+        return not any(x0 < b[1] and b[0] < x1 and y0 < b[3] and b[2] < y1 for b in waende)
+    return frei
+
+
+def test_mensch_quert_vor_amadeus_und_bleibt_auf_abstand():
+    """quert: Bahn quer zur Gier abstand_m vor der Front, nur durch freien Raum (Wände
+    begrenzen sie), von seite zur anderen Seite mit 1,0 m/s; nie näher als 0,30 m an das
+    Gehäuse; danach weg."""
+    frei = _kasten_frei([(0.0, 3.0, 0.8, 1.0)])            # Wand 0,8 m links von Amadeus
+    pose = (0.0, 0.0, 0.0)
+
+    def abstand(k):
+        return max(0.0, k[0] - rst.GEHAEUSE_VORN_M)
+    m = rst.Mensch('quert', 0.5, seite='links')
+    assert m.beginnen(0.0, pose, frei, abstand) is None
+    x0, x1, y0, y1 = m.kasten()
+    assert x0 == pytest.approx(rst.GEHAEUSE_VORN_M + 0.5)  # zugewandte Seite 0,5 m vor der Front
+    assert y1 <= 0.8 + 1e-9 and m.bahn[1][1] == pytest.approx(-1.0)  # rechts frei bis 1,0 m
+    t = 0.0
+    while True:
+        t += 0.05
+        k = m.schritt(t, pose, frei, abstand)
+        if k is None:
+            break
+        assert frei(k) and abstand(k) >= rst.MENSCH_ABSTAND_HALT_M - 1e-9
+    b = m.bericht()
+    assert b['weg_m'] == pytest.approx(m.bahn[0][1] - m.bahn[1][1], abs=1e-6)
+    assert t == pytest.approx(b['weg_m'] / rst.MENSCH_TEMPO_M_S, abs=0.1)
+    # Zu nah oder kein Platz: nicht begonnen (Grund, im nächsten Takt wieder)
+    eng = rst.Mensch('quert', 0.5, seite='rechts')
+    assert eng.beginnen(0.0, pose, _kasten_frei([(0, 3, 0.3, 0.5), (0, 3, -0.5, -0.3)]),
+                        abstand) == 'zu wenig Platz zum Queren'
+    nah = rst.Mensch('quert', 0.3, seite='links', halt_m=0.4)
+    assert nah.beginnen(0.0, pose, frei, abstand) == 'Beginn der Bahn zu nah an Amadeus'
+
+
+def test_mensch_wartet_wenn_amadeus_naeher_kommt_und_geht_voraus():
+    frei = _kasten_frei([])
+    m = rst.Mensch('quert', 0.4, seite='links')
+    assert m.beginnen(0.0, (0.0, 0.0, 0.0), frei, lambda k: k[0] - 0.31) is None
+    # Amadeus steht jetzt 0,2 m weiter vorn: der Mensch bleibt stehen (wartet)
+    vorher = m.kasten()
+    assert m.schritt(0.5, (0.2, 0.0, 0.0), frei, lambda k: k[0] - 0.51) == vorher
+    assert m.bericht()['warten_s'] == pytest.approx(0.5)
+    g = rst.Mensch('geht_voraus', 0.6, dauer_s=2.0)
+    assert g.beginnen(0.0, (1.0, 1.0, 0.0), frei, lambda k: 1.0) is None
+    assert g.kasten()[0] == pytest.approx(1.0 + rst.GEHAEUSE_VORN_M + 0.6)
+    # Amadeus fährt 0,3 m vor: der Mensch geht mit (höchstens 1,0 m/s)
+    k = g.schritt(0.3, (1.3, 1.0, 0.0), frei, lambda k: 1.0)
+    assert k[0] == pytest.approx(1.3 + rst.GEHAEUSE_VORN_M + 0.6)
+    assert g.schritt(2.1, (1.3, 1.0, 0.0), frei, lambda k: 1.0) is None       # dauer_s um
+    voll = rst.Mensch('geht_voraus', 0.6, dauer_s=2.0)
+    assert voll.beginnen(0.0, (0.0, 0.0, 0.0), lambda k: False, lambda k: 1.0) == \
+        'kein freier Platz voraus'

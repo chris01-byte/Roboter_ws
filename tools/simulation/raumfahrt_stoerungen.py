@@ -370,6 +370,17 @@ QUOTE_NICHT_ERKENNBAR_UEBER = 0.90
 STUFEN['versetzen'] = {
     'getragen': {'verschiebung_m': 1.5, 'drehung_grad': 60},
 }
+# Drehung beim Versetzen von Hand (seit Wiederfinden Commit 15, Nachtrag „Drehung beim
+# Tragen als Sprung“ in README_RAUMFAHRT.md): nicht mehr als Sprung der Odometrie in einem
+# Schritt, sondern nach dem Absetzen über die Zeit des Tragens verteilt, auf der Stelle mit
+# dieser Drehrate. Die wahre Gier dreht dabei mit, der Kreisel sieht die Drehung wie jede
+# andere (Maßstab, Bias, Rauschen der Stufe), die Räder zählen 0 m. 0,5 rad/s (rund 29°/s):
+# so schnell, dass AMCL je Scan höchstens einmal neu rechnet (update_min_a 0,05 rad aus
+# nav2_params_real.yaml bei laser_hz 10 der Manifeste; ein Test hält beides fest). Nicht
+# gemessen: Wie schnell ein Mensch Amadeus beim Tragen dreht, ist nicht bekannt; schneller
+# zu drehen ist eine eigene Störung, die die Simulation nicht nachbildet. Die Verschiebung
+# bleibt ein Sprung (Hände und Körper im Laser sind nicht nachgebildet).
+TRAGEN_DREHRATE_RADPS = 0.5
 VERSATZ_SCHLUESSEL = frozenset({'verschiebung_m', 'drehung_grad', 'richtung', 'vorzeichen',
                                 'drehsinn', 'stufe'})
 # Freier Zielort (x, y, Gier im Weltrahmen) nur in einem Zusatz zur Analyse oder als
@@ -531,15 +542,26 @@ def tuer_von(durchgaenge, xy):
 #  Aufträge und Auftragswege (Entwurf 3.9, Commit S3)
 # ---------------------------------------------------------------------------
 # Ohne ``auftraege`` gilt genau ein Auftrag an ``raum`` über das Werkzeug (wie vor S3).
-AUFTRAG_SCHLUESSEL = frozenset({'raum', 'weg', 'pause_s', 'warte_auf', 'frist_s', 'erwartet'})
+AUFTRAG_SCHLUESSEL = frozenset({'raum', 'weg', 'pause_s', 'warte_auf', 'frist_s', 'erwartet',
+                                # seit Wiederfinden Commit 15: Urteil, auf das warte_auf urteil
+                                # wartet
+                                'urteil'})
 # werkzeug: tools/kartierung/raumauftrag.py --raum (liest erst, sendet nur bei bestätigtem
 # Standort; lehnt es ab, ist das ein Fehler des Laufs). direkt: genau eine Nachricht
 # {"type":"go_to_room","room","room_id"} auf /mission_manager/command_json wie die App,
 # ohne Vorprüfung (das Produkt darf sich auf keinen Sender verlassen).
 AUFTRAGSWEGE = ('werkzeug', 'direkt')
 # zeit: pause_s warten; bereit: pause_s, dann bis /localization/ready true ist,
-# höchstens frist_s; nichts: sofort nach dem Ende des vorigen Auftrags
-WARTE_AUF = ('zeit', 'bereit', 'nichts')
+# höchstens frist_s; nichts: sofort nach dem Ende des vorigen Auftrags; urteil (seit
+# Wiederfinden Commit 15, Entscheidung 3.12 d): bis die laufende Lageprüfung nach Beginn
+# des Wartens zum ersten Mal ``urteil`` meldet (höchstens frist_s), dann pause_s (0 bis
+# URTEIL_PAUSE_MAX_S), dann senden; nur mit weg direkt und wiederfinden ab beobachten
+# (das prüft lade_manifest)
+WARTE_AUF = ('zeit', 'bereit', 'nichts', 'urteil')
+# „binnen 0,5 s nach der ersten widerlegten Probe“ (Entscheidung 3.12 d, Auftrag): eine
+# Probe kommt alle pose_check_period_s 0,5 s; danach wäre es nicht mehr die erste
+URTEIL_PAUSE_MAX_S = 0.5
+WARTE_URTEILE = ('confirmed', 'supported', 'occluded', 'refuted')
 # Was ein Auftrag ab dem zweiten erwarten kann (Kriterien mit Vorsatz a<n>_; der erste
 # Auftrag erwartet wie bisher, was unter szenario.erwartet steht)
 AUFTRAG_ERWARTET_SCHLUESSEL = frozenset({
@@ -552,12 +574,15 @@ def auftraege_fuer(szenario: dict) -> list:
     eintraege = szenario.get('auftraege') or [{}]
     aus = []
     for nummer, a in enumerate(eintraege, 1):
-        aus.append({'nummer': nummer, 'raum': a.get('raum', szenario['raum'] if nummer == 1
-                                                     else None),
-                    'weg': a.get('weg', 'werkzeug'), 'warte_auf': a.get('warte_auf', 'nichts'),
-                    'pause_s': float(a.get('pause_s', 0.0)),
-                    'frist_s': None if a.get('frist_s') is None else float(a['frist_s']),
-                    'erwartet': a.get('erwartet')})
+        eintrag = {'nummer': nummer, 'raum': a.get('raum', szenario['raum'] if nummer == 1
+                                                   else None),
+                   'weg': a.get('weg', 'werkzeug'), 'warte_auf': a.get('warte_auf', 'nichts'),
+                   'pause_s': float(a.get('pause_s', 0.0)),
+                   'frist_s': None if a.get('frist_s') is None else float(a['frist_s']),
+                   'erwartet': a.get('erwartet')}
+        if 'urteil' in a:
+            eintrag['urteil'] = a['urteil']         # seit Commit 15, nur mit warte_auf urteil
+        aus.append(eintrag)
     return aus
 
 
@@ -612,6 +637,19 @@ def auftraege_pruefen(szenario: dict, fahrziele) -> list:
         if warte == 'bereit':
             _zahl(a.get('pause_s', 0.0), f'{wo}.pause_s')
             _zahl(a.get('frist_s'), f'{wo}.frist_s', groesser=True)
+        if warte == 'urteil':
+            if a.get('urteil') not in WARTE_URTEILE:
+                raise ValueError(f'{wo}.urteil: {a.get("urteil")!r} nicht in {WARTE_URTEILE}')
+            pause = _zahl(a.get('pause_s', 0.0), f'{wo}.pause_s')
+            if pause > URTEIL_PAUSE_MAX_S:
+                raise ValueError(f'{wo}.pause_s: höchstens {URTEIL_PAUSE_MAX_S} s nach dem '
+                                 'Urteil (danach käme schon die nächste Probe)')
+            _zahl(a.get('frist_s'), f'{wo}.frist_s', groesser=True)
+            if a.get('weg', 'werkzeug') != 'direkt':
+                raise ValueError(f'{wo}: warte_auf urteil nur mit weg direkt (genau zur Zeit '
+                                 'senden, ohne Vorprüfung des Werkzeugs)')
+        elif 'urteil' in a:
+            raise ValueError(f'{wo}.urteil: nur mit warte_auf urteil')
         erwartet = a.get('erwartet') or {}
         if not isinstance(erwartet, dict):
             raise ValueError(f'{wo}.erwartet: Wörterbuch erwartet')
@@ -647,7 +685,8 @@ EREIGNIS_SCHLUESSEL = {
     'abbrechen': frozenset({'id', 'art', 'nach'}),
     'laserpause': frozenset({'id', 'art', 'nach', 'dauer_s', 'frist_aus'}),
     'odom_pause': frozenset({'id', 'art', 'nach', 'dauer_s', 'frist_aus'}),
-    'sperre': frozenset({'id', 'art', 'nach', 'rechteck', 'entfernen_nach_s'}),
+    # seit Wiederfinden Commit 15 statt rechteck auch mensch (MENSCH_SCHLUESSEL)
+    'sperre': frozenset({'id', 'art', 'nach', 'rechteck', 'entfernen_nach_s', 'mensch'}),
     'knoten_beenden': frozenset({'id', 'art', 'nach', 'knoten', 'frist_aus'}),
 }
 # Arten des Entwurfs, die spätere Commits bauen (bis dahin ein Fehler vor dem Start)
@@ -795,6 +834,16 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
                                  'des Kerns und der Schaltertabellen: '
                                  + ', '.join(erlaubt) + ')')
             eintrag['knoten'] = e['knoten']
+        elif art == 'sperre' and 'mensch' in e:
+            # Seit Wiederfinden Commit 15: ein Mensch als Sperre, gesetzt relativ zu Amadeus
+            # (mensch_pruefen); rechteck und entfernen_nach_s gehören dann nicht dazu
+            if 'rechteck' in e or 'entfernen_nach_s' in e:
+                raise ValueError(f'{wo}: mensch statt rechteck (ohne entfernen_nach_s: der '
+                                 'Mensch geht von selbst)')
+            try:
+                eintrag['mensch'] = mensch_pruefen(e['mensch'])
+            except ValueError as fehler:
+                raise ValueError(f'{wo}.mensch: {fehler}') from None
         elif art == 'sperre':
             # Seit der Nachbesserung in der Kette der Arten (vorher ein elif zu
             # „frist_aus in e“: mit frist_aus an einer Sperre fiele diese Prüfung still weg)
@@ -815,11 +864,193 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
     return aus
 
 
+# ---------------------------------------------------------------------------
+#  Mensch als Sperre (seit Wiederfinden Commit 15; Teil der Gänger aus Entwurf 3.7)
+# ---------------------------------------------------------------------------
+# Ein Mensch in Laserhöhe, den der Laser sieht, die Karte nicht und der Kontaktprüfer
+# kennt (als Sperre in der Welt). Größen aus Entwurf Simulation 3.7 (allgemeine Körper- und
+# Gehmaße, nicht gemessen): Kasten 0,40 × 0,25 m (Hüfte), längs seiner Gehrichtung 0,25 m;
+# Gehen in einer Wohnung 1,0 m/s; er bleibt stehen, bevor er dem Gehäuse näher als 0,30 m
+# kommt, und geht weiter, sobald frei ist. Formen:
+# abstand_m ist der freie Raum zwischen der Front des Gehäuses (KOERPER, 0,31 m vor
+# base_link) und der Amadeus zugewandten Seite des Kastens, in Richtung der Gier.
+# - quert: kreuzt den Weg abstand_m vor dem Gehäuse (Richtung der Gier beim Auslösen),
+#   von seite (links/rechts von Amadeus) zur anderen Seite, je höchstens
+#   MENSCH_QUER_HALBBREITE_M neben der Mitte und nur durch freien Raum; danach weg.
+# - geht_voraus: geht dauer_s lang abstand_m vor dem Gehäuse her (in Richtung der Gier),
+#   mit höchstens 1,0 m/s; steht Amadeus, steht er auch; danach weg (tritt zur Seite).
+# Die ganzen Gänger (Bahnen aus dem Szenario, entgegen, kiste_hinter) kommen mit S9.
+MENSCH_SCHLUESSEL = frozenset({'form', 'abstand_m', 'seite', 'dauer_s'})
+MENSCH_FORMEN = ('quert', 'geht_voraus')
+MENSCH_GROESSE_M = (0.40, 0.25)          # quer, längs zur Gehrichtung
+MENSCH_TEMPO_M_S = 1.0
+MENSCH_ABSTAND_HALT_M = 0.30
+MENSCH_QUER_HALBBREITE_M = 1.0
+MENSCH_ABSTAND_M = (0.3, 3.0)            # erlaubter Bereich von abstand_m (vor dem Gehäuse)
+GEHAEUSE_VORN_M = 0.31                   # Front des Gehäuses vor base_link (KOERPER; Test)
+MENSCH_SUCHSCHRITT_M = 0.05
+
+
+def mensch_pruefen(eintrag) -> dict:
+    """``mensch`` einer Sperre streng prüfen -> Wörterbuch (ValueError)."""
+    if not isinstance(eintrag, dict):
+        raise ValueError('Wörterbuch erwartet')
+    _unbekannt(eintrag, MENSCH_SCHLUESSEL, 'mensch')
+    form = eintrag.get('form')
+    if form not in MENSCH_FORMEN:
+        raise ValueError(f'form {form!r} nicht in {MENSCH_FORMEN}')
+    abstand = _zahl(eintrag.get('abstand_m'), 'abstand_m', groesser=True)
+    if not MENSCH_ABSTAND_M[0] <= abstand <= MENSCH_ABSTAND_M[1]:
+        raise ValueError(f'abstand_m {abstand} nicht in {MENSCH_ABSTAND_M}')
+    aus = {'form': form, 'abstand_m': abstand}
+    if form == 'quert':
+        if eintrag.get('seite') not in VERSATZ_DREHSINN:
+            raise ValueError(f'seite {eintrag.get("seite")!r} nicht in {VERSATZ_DREHSINN} '
+                             '(von dort quert er)')
+        if 'dauer_s' in eintrag:
+            raise ValueError('dauer_s nur mit geht_voraus (quert geht von Seite zu Seite)')
+        aus['seite'] = eintrag['seite']
+    else:
+        if 'seite' in eintrag:
+            raise ValueError('seite nur mit quert')
+        aus['dauer_s'] = _zahl(eintrag.get('dauer_s'), 'dauer_s', groesser=True)
+    return aus
+
+
+def mensch_kasten(mitte, richtung, groesse=MENSCH_GROESSE_M) -> tuple:
+    """Achsparalleler Kasten (x0, x1, y0, y1) um ``mitte``; die Seite längs zur Gehrichtung
+    (``richtung`` in rad) ist die kurze, auf die nächste Achse gerundet."""
+    quer, laengs = (float(g) for g in groesse)
+    laengs_x = abs(math.cos(float(richtung))) >= abs(math.sin(float(richtung)))
+    hx, hy = ((laengs, quer) if laengs_x else (quer, laengs))
+    x, y = (float(v) for v in mitte)
+    return (x - hx / 2, x + hx / 2, y - hy / 2, y + hy / 2)
+
+
+class Mensch:
+    """Bahn eines Menschen relativ zu Amadeus (rein; die Welt gibt frei() und abstand()).
+
+    ``frei(kasten)``: Kasten (x0, x1, y0, y1) überlappt keine Wand, kein Möbel und keine
+    andere Sperre; ``abstand(kasten)``: kleinster Abstand zum Gehäuse von Amadeus.
+    ``beginnen`` legt die Bahn beim Auslösen fest (None: geht; sonst ein Grund, dann im
+    nächsten Takt wieder versucht); ``schritt`` gibt den Kasten für jetzt oder None, wenn
+    der Mensch gegangen ist. Er tritt nie näher als ``halt_m`` an das Gehäuse.
+    """
+
+    def __init__(self, form: str, abstand_m: float, seite: str = None, dauer_s: float = None,
+                 groesse=MENSCH_GROESSE_M, tempo_m_s: float = MENSCH_TEMPO_M_S,
+                 halt_m: float = MENSCH_ABSTAND_HALT_M,
+                 halbbreite_m: float = MENSCH_QUER_HALBBREITE_M):
+        self.form, self.abstand_m, self.seite, self.dauer_s = form, float(abstand_m), seite, dauer_s
+        self.groesse, self.tempo, self.halt_m = groesse, float(tempo_m_s), float(halt_m)
+        self.halbbreite = float(halbbreite_m)
+        self.t_beginn = self.t_letzt = None
+        self.mitte = None
+        self.ziel = None                 # quert: Endpunkt der Bahn
+        self.richtung = None             # Gehrichtung (rad)
+        self.weg_m = 0.0
+        self.warten_s = 0.0
+        self.min_abstand_m = math.inf
+        self.bahn = None
+
+    def _voraus(self, pose, richtung):
+        """Mitte des Kastens (Gehrichtung ``richtung``), dessen Amadeus zugewandte Seite
+        abstand_m vor der Front des Gehäuses liegt, in Richtung der Gier."""
+        x, y, gier = (float(v) for v in pose)
+        x0, x1, y0, y1 = mensch_kasten((0.0, 0.0), richtung, self.groesse)
+        halb = (x1 - x0) / 2 * abs(math.cos(gier)) + (y1 - y0) / 2 * abs(math.sin(gier))
+        d = GEHAEUSE_VORN_M + self.abstand_m + halb
+        return (x + d * math.cos(gier), y + d * math.sin(gier)), gier
+
+    def beginnen(self, t: float, pose, frei, abstand):
+        gier = float(pose[2])
+        quer = gier + math.pi / 2
+        mitte, gier = self._voraus(pose, gier if self.form == 'geht_voraus' else quer)
+        if self.form == 'geht_voraus':
+            kasten = mensch_kasten(mitte, gier, self.groesse)
+            if not frei(kasten) or abstand(kasten) < self.halt_m:
+                return 'kein freier Platz voraus'
+            self.mitte, self.richtung = mitte, gier
+        else:
+            # Quer zur Gier: n zeigt nach links von Amadeus; seite links heißt: kommt von
+            # links und geht nach rechts
+            n = (-math.sin(gier), math.cos(gier))
+            richtung = math.atan2(n[1], n[0])
+
+            def weit(vz):
+                d, gut = 0.0, 0.0
+                while d + MENSCH_SUCHSCHRITT_M <= self.halbbreite + 1e-9:
+                    d += MENSCH_SUCHSCHRITT_M
+                    p = (mitte[0] + vz * d * n[0], mitte[1] + vz * d * n[1])
+                    if not frei(mensch_kasten(p, richtung, self.groesse)):
+                        break
+                    gut = d
+                return gut
+            if not frei(mensch_kasten(mitte, richtung, self.groesse)):
+                return 'Weg in abstand_m voraus nicht frei'
+            links, rechts = weit(+1.0), weit(-1.0)
+            breite = self.groesse[0]
+            if links < breite / 2 + MENSCH_SUCHSCHRITT_M or rechts < breite / 2 + MENSCH_SUCHSCHRITT_M:
+                return 'zu wenig Platz zum Queren'
+            von = (+links, -rechts) if self.seite == 'links' else (-rechts, +links)
+            start = (mitte[0] + von[0] * n[0], mitte[1] + von[0] * n[1])
+            ende = (mitte[0] + von[1] * n[0], mitte[1] + von[1] * n[1])
+            kasten = mensch_kasten(start, richtung, self.groesse)
+            if abstand(kasten) < self.halt_m:
+                return 'Beginn der Bahn zu nah an Amadeus'
+            self.mitte, self.ziel = start, ende
+            self.richtung = math.atan2(ende[1] - start[1], ende[0] - start[0])
+            self.bahn = [[round(v, 3) for v in start], [round(v, 3) for v in ende]]
+        self.t_beginn = self.t_letzt = float(t)
+        self.min_abstand_m = abstand(self.kasten())
+        return None
+
+    def kasten(self):
+        return None if self.mitte is None else mensch_kasten(self.mitte, self.richtung,
+                                                             self.groesse)
+
+    def schritt(self, t: float, pose, frei, abstand):
+        """Kasten jetzt (x0, x1, y0, y1) oder None (gegangen)."""
+        dt = max(0.0, float(t) - self.t_letzt)
+        self.t_letzt = float(t)
+        if self.form == 'geht_voraus':
+            if float(t) - self.t_beginn >= float(self.dauer_s):
+                return None
+            ziel, gier = self._voraus(pose, float(pose[2]))
+        else:
+            ziel = self.ziel
+        dx, dy = ziel[0] - self.mitte[0], ziel[1] - self.mitte[1]
+        rest = math.hypot(dx, dy)
+        if self.form == 'quert' and rest <= 1e-6:
+            return None
+        weit = min(rest, self.tempo * dt)
+        if weit > 1e-9:
+            neu = (self.mitte[0] + dx / rest * weit, self.mitte[1] + dy / rest * weit)
+            richtung = self.richtung if self.form == 'quert' else float(pose[2])
+            kasten = mensch_kasten(neu, richtung, self.groesse)
+            if frei(kasten) and abstand(kasten) >= self.halt_m:
+                self.mitte = neu
+                if self.form == 'geht_voraus':
+                    self.richtung = richtung
+                self.weg_m += weit
+            else:
+                self.warten_s += dt
+        self.min_abstand_m = min(self.min_abstand_m, abstand(self.kasten()))
+        return self.kasten()
+
+    def bericht(self) -> dict:
+        return {'form': self.form, 'abstand_m': self.abstand_m, 'seite': self.seite,
+                'dauer_s': self.dauer_s, 'bahn': self.bahn,
+                'weg_m': round(self.weg_m, 3), 'warten_s': round(self.warten_s, 3),
+                'min_abstand_koerper_m': None if not math.isfinite(self.min_abstand_m)
+                else round(self.min_abstand_m, 3)}
+
+
 WARTE_TAKT_S = 0.05
 
 
 def warten_auf(auftrag: dict, roh: dict, jetzt_s, bereit, tick, uhr=time.monotonic,
-               schlafen=time.sleep, takt_s: float = WARTE_TAKT_S) -> bool:
+               schlafen=time.sleep, takt_s: float = WARTE_TAKT_S, urteil_seit=None) -> bool:
     """Wartebedingung vor dem Senden eines Auftrags (Entwurf 3.9) -> True: senden.
 
     Rein (Uhr, Schlafen, Takt und /localization/ready von außen), seit der Nachbesserung
@@ -831,9 +1062,33 @@ def warten_auf(auftrag: dict, roh: dict, jetzt_s, bereit, tick, uhr=time.monoton
     (``frist_bereit_abgelaufen``): mit ``direkt`` trotzdem senden (die Ablehnung des
     Produkts ist das Ergebnis), mit ``werkzeug`` nicht (``nicht_gesendet_frist``; das
     Werkzeug lehnte ab, die Vorbedingung auftraege_gesendet scheitert).
+
+    ``urteil`` (seit Wiederfinden Commit 15): ``urteil_seit(urteil, ab)`` gibt die Zeit
+    der ersten Probe der laufenden Lageprüfung mit diesem Urteil nach ``ab`` (Zeit des
+    Laufs) oder None. Gewartet wird ab Beginn des Wartens höchstens ``frist_s`` darauf
+    (``t_urteil_s``), dann ``pause_s`` ab der Probe, dann gesendet. Kommt das Urteil nicht
+    (``frist_urteil_abgelaufen``), wird trotzdem gesendet (nur weg direkt): Die Antwort
+    des Produkts ist das Ergebnis; der Lauf prüft dann nicht, was er vorgibt
+    (Vorbedingung urteil_vor_senden scheitert).
     """
     roh['t_warte_ab_s'] = round(jetzt_s(), 3)
     if auftrag['warte_auf'] == 'nichts':
+        return True
+    if auftrag['warte_auf'] == 'urteil':
+        ab = jetzt_s()
+        ende_frist = uhr() + auftrag['frist_s']
+        t_urteil = urteil_seit(auftrag['urteil'], ab) if urteil_seit is not None else None
+        while t_urteil is None:
+            if uhr() >= ende_frist:
+                roh['frist_urteil_abgelaufen'] = True
+                tick()
+                return True
+            schlafen(takt_s)
+            tick()
+            t_urteil = urteil_seit(auftrag['urteil'], ab) if urteil_seit is not None else None
+        roh['t_urteil_s'] = round(float(t_urteil), 3)
+        while jetzt_s() < float(t_urteil) + auftrag['pause_s']:
+            schlafen(min(takt_s, max(0.001, float(t_urteil) + auftrag['pause_s'] - jetzt_s())))
         return True
     ende_pause = uhr() + auftrag['pause_s']
     while uhr() < ende_pause:
