@@ -2130,10 +2130,41 @@ der Fahrten sind bis auf `wf_beobachten_g2_diele_sued` wie in der Grundlinie ohn
 Schalter. Dieser eine Lauf scheiterte am Regler an der 0,69-m-Tür, ohne Schalter kam
 dieselbe Fahrt 4 von 4 Mal an; die Lageprüfung handelte nicht (mit `beobachten` liest
 sie niemand), die Ursache ist nicht geklärt. Ein Lauf ist kein Beleg für eine
-Wirkung des Schalters, aber auch keiner dagegen; nicht wiederholt (Entwurf 6.3).
+Wirkung des Schalters, aber auch keiner dagegen; nicht wiederholt (Entwurf 6.3;
+Wiederholung im Nachtrag unten).
 Die Rechenzeit an einer falschen Lage (bis 0,84 s bei einem Takt von 0,5 s) ist am
 Jetson zu messen; die Kennzahlen weichen auch ohne Schalter von den Grundlinien ab
 (Last), maßgeblich sind Kriterien und Vorbedingungen.
+
+**Nachtrag 12.12.2026: Diele→Süd wiederholt, die Lageprüfung ist nicht die Ursache.**
+Stand `ec6527e`, je ein Stapel allein. Zuerst drei Läufe (zwei mit `beobachten`, einer
+ohne; ein dritter mit `beobachten` brach durch einen Neustart der Umgebung ab und zählt
+nicht), dann fünf Paare im Wechsel, je einer mit und einer ohne Schalter, unter
+gleicher Last. Ohne Schalter blieb Amadeus einmal genauso an der 0,69-m-Tür hängen
+(Regler „collision ahead“ 31-mal, Mission `failed`); ein Lauf ohne Schalter zählt nicht
+(Zeit für den Start der Lifecycle-Knoten abgelaufen, vor jeder Fahrt). Zusammen mit den
+Läufen davor:
+
+| Diele→Süd | angekommen |
+|---|---|
+| mit `beobachten` | 5 von 8 |
+| ohne Schalter (Grundlinie, `ausn_*`, Wiederholung) | 8 von 9 |
+
+Der Hergang ist in jedem gescheiterten Lauf derselbe, mit und ohne Schalter: Etwa 13 s
+nach dem Losfahren, auf dem Weg zur Tür, dreht der Regler für 0,1 bis 0,2 s auf der
+Stelle (Befehl 0 m/s, 0,2 rad/s, vermutlich ein neuer Weg vom Planer mit größerem
+Winkel zum Zielpunkt). Danach fährt Amadeus 5 bis 11 cm neben der Mitte auf die Tür zu
+(x 0,917 bis 0,966 m auf Höhe y = 0,40 m statt 0,853 bis 0,887 m) und behält am
+Körper nur 7,5 bis 8,3 cm Platz. In drei von vier Läufen mit diesem kurzen Drehen gab
+der Regler an der Tür auf; in keinem Lauf ohne das Drehen. Die Lageprüfung sendet nur
+ihr Urteil (keine Lage, keine Fahrbefehle), der Regler ließ in keinem Lauf einen Takt
+aus, und die Lage war im gescheiterten Lauf nicht schlechter (Lagefehler höchstens
+4,2 cm gegen 5,2 und 6,4 cm in angekommenen Läufen). Der Unterschied 5 von 8 zu 8 von 9
+ist bei so wenigen Läufen Zufall; ob der Schalter überhaupt etwas ändert, ist damit
+nicht belegt und nicht widerlegt. Belegt ist die Knappheit an schmalen Türen: Ein
+seitlicher Versatz von wenigen Zentimetern beim Einfahren reicht, damit der Regler die
+Fahrt abbricht, ohne dass Amadeus etwas berührt. Das gehört zum Paket Freikommen und zur
+66-cm-Tür; die Läufe liegen im Notizordner (`laeufe_diele`, `laeufe_diele2`).
 
 ## Tests
 
