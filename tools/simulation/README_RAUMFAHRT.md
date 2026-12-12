@@ -2279,9 +2279,16 @@ nach dem Versetzen, kein Befehl.
 Drei eigene Manifeste mit `bewertung` 2, Welt aus den erfundenen Grundrissen
 (`welt_aus`): `raumfahrt_grundrisse/g1_wf_pruefen.json` (45 Szenarien, G1),
 `g2_wf_pruefen.json` (40, G2), `g0_wf_pruefen.json` (9, gespielte Wohnung des Auftrags).
-**Feste Liste, vor dem ersten Lauf festgelegt:** Fahrten, Zellen der Matrix (oder Ort aus
-der Lagenschau mit freiem Drehbereich), Auslöser, Abstände und Zeiten stehen je Szenario
-im Manifest; je Szenario genau ein Lauf. Vor dem Festlegen gerechnet (ohne ROS, nicht im
+**Feste Liste, vor dem ersten Lauf der Liste festgelegt, aber nicht ganz vor dem ersten
+Ergebnis:** Fahrten, Zellen der Matrix (oder Ort aus der Lagenschau mit freiem
+Drehbereich), Auslöser, Abstände und Zeiten stehen je Szenario im Manifest; je Szenario
+genau ein Lauf. Alle Szenarien außer `wf_fahrt_bei_falscher_lage` sind seit dem ersten
+Probelauf (Stand `6e6db05`) in Start, Raum, Aufträgen, Ereignissen und `muss_eintreten`
+unverändert. `wf_fahrt_bei_falscher_lage` wurde nach drei Proberunden und vier Messläufen
+zweimal umgebaut (`4f1a4aa`, `895362e`; Abschnitt „Nachbesserung nach den Probeläufen“),
+die Zellen nach dem Urteil des Produkts gewählt. Das weicht von Entwurf 6.3 („kein Ziehen
+nach dem ersten Ergebnis“) ab und muss vom Integrator bestätigt werden; bis zur
+Gegenprüfung behauptete das Feld `festgelegt` der Manifeste das Gegenteil. Vor dem Festlegen gerechnet (ohne ROS, nicht im
 Repository): Ziel frei, Gehäuse frei in jedem Winkel der Drehung beim Tragen, und das
 Urteil der Lageprüfung (`pose_check.check_pose` des Produkts) für den Scan von der neuen
 Lage an der geglaubten (alte Lage, Gier wie der Kreisel); so ist bekannt, welche Zelle

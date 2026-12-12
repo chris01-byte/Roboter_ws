@@ -700,7 +700,11 @@ def test_wf_pruefen_manifeste_feste_liste(pruef):
     from collections import Counter
     for g, pfad in PRUEF.items():
         roh = json.loads(pfad.read_text(encoding='utf-8'))
-        assert roh['bewertung'] == 2 and 'vor dem ersten Lauf' in roh['festgelegt']
+        # Seit der Gegenprüfung ehrlich: vor dem ersten Lauf der Liste, die Fahrt bei falscher
+        # Lage aber erst nach drei Proberunden und Messläufen (nach ersten Ergebnissen)
+        assert roh['bewertung'] == 2 and 'vor dem ersten lauf der liste' in roh['festgelegt'].lower()
+        assert 'nach drei Proberunden' in roh['festgelegt']
+        assert 'werden nach einem Ergebnis nicht geändert' not in roh['festgelegt']
         assert roh['welt_aus'] == (QUELLE[g].name if QUELLE[g] else '../raumfahrt_szenarien.json')
         m = pruef[g]
         assert Counter(_art(s['id']) for s in m['szenarien']) == ARTEN[g], g
