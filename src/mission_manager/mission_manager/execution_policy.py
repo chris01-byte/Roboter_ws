@@ -31,6 +31,10 @@ LOCALIZATION_LOST_KINDS = ('refuted', 'unbidden')
 # Neues im Blick, die Lage ist nicht widerlegt (Entscheidung 3.12 a): nicht
 # "verloren", eigener Text.
 LOCALIZATION_UNCONFIRMED_KIND = 'unconfirmed'
+# Amadeus wurde ohne Fahrbefehl bewegt (nur mit dem Zusatz bewegung_scharf
+# des Waechters, unbidden_motion_loss): "verloren" mit diesem Grund, nicht
+# "Der Laser passt nicht mehr zur Karte".
+LOCALIZATION_UNBIDDEN_KIND = 'unbidden'
 # Arten einer Freigabe (pose_check.kind bei ready true).
 LOCALIZATION_RELEASE_KINDS = ('confirmed', 'supported')
 # Wie das Missionskommando: groessere Status sind kein Status des Waechters.
@@ -47,6 +51,14 @@ LOCALIZATION_TEXT_UNCONFIRMED_NO_SEARCH = (
     'der Karte nicht. Start beenden und neu starten.')
 LOCALIZATION_TEXT_SEARCHING_UNCONFIRMED = (
     'Standort nicht mehr bestätigt (Neues im Blick). Amadeus sucht sich neu')
+# Zusatz bewegung_scharf: ohne Stufe suchen fuehrt nur der Neustart aus dem
+# Verlust, mit Stufe suchen sucht der Waechter nach Stillstand neu.
+LOCALIZATION_TEXT_UNBIDDEN_NO_SEARCH = (
+    'Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt. '
+    'Start beenden und neu starten.')
+LOCALIZATION_TEXT_SEARCHING_UNBIDDEN = (
+    'Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt. Amadeus sucht '
+    'sich neu')
 # Erster Start mit Stufe b, erster Suchauftrag gescheitert: nichts verloren.
 LOCALIZATION_START_CAUSE = 'start'
 LOCALIZATION_TEXT_SEARCHING_START = (
@@ -89,6 +101,14 @@ LOCALIZATION_NO_REPORT = 'keine Meldung des Wächters'
 LOSS_END_LOST = 'Raumfahrt beendet: Standort verloren.'
 LOSS_END_UNCONFIRMED = (
     'Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).')
+# Zusatz bewegung_scharf: ehrlich, warum (ohne Fahrbefehl bewegt), und mit
+# Stufe suchen, dass Amadeus neu sucht. Die Fahrt bleibt beendet.
+LOSS_END_UNBIDDEN = (
+    'Raumfahrt beendet: Standort verloren, Amadeus wurde ohne Fahrbefehl '
+    'bewegt.')
+LOSS_END_UNBIDDEN_SEARCHING = (
+    'Raumfahrt beendet: Standort verloren, Amadeus wurde ohne Fahrbefehl '
+    'bewegt; er sucht sich neu.')
 LOSS_END_OCCLUDED = 'Raumfahrt beendet: Standort nicht prüfbar (Sicht verdeckt).'
 LOSS_END_STALE = 'Raumfahrt beendet: Lageprüfung ausgefallen.'
 LOSS_END_MISSING = 'Raumfahrt beendet: Standortfreigabe fehlt ('
@@ -302,7 +322,8 @@ def decode_localization_report(data: Any) -> Optional[dict]:
     }
 
 
-def _searching_text(relocalization: Optional[dict]) -> str:
+def _searching_text(report: dict) -> str:
+    relocalization = report['relocalization']
     if relocalization is None:
         return f'{LOCALIZATION_TEXT_SEARCHING}.'
     text = LOCALIZATION_TEXT_SEARCHING
@@ -310,6 +331,10 @@ def _searching_text(relocalization: Optional[dict]) -> str:
         text = LOCALIZATION_TEXT_SEARCHING_UNCONFIRMED
     elif relocalization['cause'] == LOCALIZATION_START_CAUSE:
         text = LOCALIZATION_TEXT_SEARCHING_START
+    elif _loss_kind(report) == LOCALIZATION_UNBIDDEN_KIND:
+        # Zusatz bewegung_scharf; auch im Status direkt nach der Ausloesung,
+        # in dem der Ablauf die Ursache noch nicht nennt (loss.kind unbidden).
+        text = LOCALIZATION_TEXT_SEARCHING_UNBIDDEN
     orders_max = relocalization['orders_max']
     current = min(relocalization['failed_orders'] + 1, orders_max)
     return f'{text} (Suche {current} von {orders_max}).'
@@ -370,16 +395,19 @@ def localization_user_text(
     if phase == 'looking_around':
         return _looking_around_text(relocalization)
     if phase in ('searching', 'pausing'):
-        return _searching_text(relocalization)
+        return _searching_text(report)
     if phase == 'lost':
         # Ohne Stufe b (kein Block relocalization) fuehrt nur der Neustart
         # aus dem Verlust; der Text sagt das. "Der Laser passt nicht mehr
-        # zur Karte" nur, wenn die Lage widerlegt ist (Entscheidung 3.12 a).
+        # zur Karte" nur, wenn die Lage widerlegt ist (Entscheidung 3.12 a);
+        # ohne Fahrbefehl bewegt (Zusatz bewegung_scharf) sagt das.
         if relocalization is None:
             if report['loss'] == LOCALIZATION_UNCONFIRMED_KIND:
                 return LOCALIZATION_TEXT_UNCONFIRMED_NO_SEARCH
+            if report['loss'] == LOCALIZATION_UNBIDDEN_KIND:
+                return LOCALIZATION_TEXT_UNBIDDEN_NO_SEARCH
             return LOCALIZATION_TEXT_LOST_NO_SEARCH
-        return _searching_text(relocalization)
+        return _searching_text(report)
     # start, unchecked: Lage nicht widerlegt, aber nicht bestaetigt.
     return LOCALIZATION_TEXT_UNCHECKED + (report['reason'] or LOCALIZATION_NO_REASON)
 
@@ -414,6 +442,12 @@ def loss_end_message(
     if fresh is not True or report is None:
         return f'{LOSS_END_MISSING}{LOCALIZATION_NO_REPORT}).'
     kind = _loss_kind(report)
+    if kind == LOCALIZATION_UNBIDDEN_KIND:
+        # Zusatz bewegung_scharf: mit Stufe b (Block relocalization) sucht
+        # der Waechter neu, ohne sie hilft nur der Neustart.
+        if report['relocalization'] is not None:
+            return LOSS_END_UNBIDDEN_SEARCHING
+        return LOSS_END_UNBIDDEN
     if kind in LOCALIZATION_LOST_KINDS:
         return LOSS_END_LOST
     if kind == LOCALIZATION_UNCONFIRMED_KIND:

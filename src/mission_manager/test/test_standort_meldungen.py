@@ -9,6 +9,11 @@ frisch und streng bestaetigter Lage an. Ein NOT-AUS behaelt immer seinen
 Text. Die neue Bedingung kann nur verweigern, nie erlauben. Mit Vorgabe
 false bleibt alles wie heute (Referenz aus Commit 1).
 
+Zusatz bewegung_scharf des Waechters (unbidden_motion_loss, Commit 21):
+Ein Verlust durch Bewegung ohne Fahrbefehl heisst ehrlich "ohne Fahrbefehl
+bewegt" (mit Stufe suchen: "sucht sich neu"), nicht "Der Laser passt nicht
+mehr zur Karte"; ein NOT-AUS behaelt auch dann seinen Text.
+
 Gleiche Attrappen ohne ROS-Graph wie test_notaus_beendet_raumfahrt.py; der
 Abschnitt "Vertrag mit dem echten Waechter" baut den localization_guard aus
 dem Quellbaum lokal in einer Testdomaene (ohne spin). Alle Daten sind
@@ -98,6 +103,20 @@ E_UNBESTAETIGT = (
 # Gegenpruefung (Erststart): erster Suchauftrag des Starts gescheitert.
 T_SUCHE_START = 'Standort beim Start noch nicht gefunden. Amadeus sucht'
 E_VERDECKT = 'Raumfahrt beendet: Standort nicht prüfbar (Sicht verdeckt).'
+# Zusatz bewegung_scharf (unbidden_motion_loss des Waechters): ehrlich, warum.
+G_OHNE_BEFEHL = 'Amadeus wurde ohne Fahrbefehl bewegt: Standort verloren'
+T_OHNE_BEFEHL_OHNE_SUCHE = (
+    'Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt. '
+    'Start beenden und neu starten.')
+T_SUCHE_OHNE_BEFEHL = (
+    'Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt. Amadeus sucht '
+    'sich neu')
+E_OHNE_BEFEHL = (
+    'Raumfahrt beendet: Standort verloren, Amadeus wurde ohne Fahrbefehl '
+    'bewegt.')
+E_OHNE_BEFEHL_SUCHE = (
+    'Raumfahrt beendet: Standort verloren, Amadeus wurde ohne Fahrbefehl '
+    'bewegt; er sucht sich neu.')
 E_AUSGEFALLEN = 'Raumfahrt beendet: Lageprüfung ausgefallen.'
 
 
@@ -481,10 +500,12 @@ class StandortTexteTests(unittest.TestCase):
                 self.assertEqual(
                     P.loss_end_message(lesen(ALLE_BERICHTE[name]), fresh=True),
                     soll)
-        # Mit dem Zusatz "Bewegung scharf" (spaeter): ohne Fahrbefehl bewegt.
+        # Mit dem Zusatz bewegung_scharf, Stufe pruefen: ohne Fahrbefehl
+        # bewegt (vor Commit 21 hier noch "Standort verloren." als Platzhalter).
         bewegt = bericht('lost', kind='unbidden', loss_kind='unbidden',
-                         loss_reason='ohne Fahrbefehl bewegt')
-        self.assertEqual(P.loss_end_message(lesen(bewegt), fresh=True), E_VERLOREN)
+                         loss_reason=G_OHNE_BEFEHL)
+        self.assertEqual(P.loss_end_message(lesen(bewegt), fresh=True),
+                         E_OHNE_BEFEHL)
         fehlt = 'Raumfahrt beendet: Standortfreigabe fehlt (keine Meldung des Wächters).'
         self.assertEqual(P.loss_end_message(None, fresh=True), fehlt)
         self.assertEqual(
@@ -509,7 +530,10 @@ class StandortTexteTests(unittest.TestCase):
                       'looking_around', 'needs_help'):
             with self.subTest(phase=phase):
                 self.assertEqual(nach_ursache(phase, 'refuted'), E_VERLOREN)
-                self.assertEqual(nach_ursache(phase, 'unbidden'), E_VERLOREN)
+                # Zusatz bewegung_scharf (vor Commit 21 als Platzhalter
+                # E_VERLOREN): ehrlich, und Stufe b sucht neu.
+                self.assertEqual(nach_ursache(phase, 'unbidden'),
+                                 E_OHNE_BEFEHL_SUCHE)
                 self.assertEqual(nach_ursache(phase, 'unconfirmed'), E_UNBESTAETIGT)
         # Ohne Verlust (erster Start, Lage nicht widerlegt) bleibt der Grund.
         for phase, ursache in (('searching', 'start'), ('start', 'start'),
@@ -518,6 +542,76 @@ class StandortTexteTests(unittest.TestCase):
                 self.assertEqual(
                     nach_ursache(phase, ursache),
                     f'Raumfahrt beendet: Standortfreigabe fehlt ({technisch}).')
+
+    def test_ohne_fahrbefehl_bewegt_texte_woertlich(self):
+        self.assertEqual(P.LOCALIZATION_UNBIDDEN_KIND, 'unbidden')
+        self.assertIn(P.LOCALIZATION_UNBIDDEN_KIND, P.LOCALIZATION_LOST_KINDS)
+        self.assertEqual(P.LOCALIZATION_TEXT_UNBIDDEN_NO_SEARCH,
+                         T_OHNE_BEFEHL_OHNE_SUCHE)
+        self.assertEqual(P.LOCALIZATION_TEXT_SEARCHING_UNBIDDEN,
+                         T_SUCHE_OHNE_BEFEHL)
+        self.assertEqual(P.LOSS_END_UNBIDDEN, E_OHNE_BEFEHL)
+        self.assertEqual(P.LOSS_END_UNBIDDEN_SEARCHING, E_OHNE_BEFEHL_SUCHE)
+        quelle = _POLICY_QUELLE.read_text(encoding='utf-8')
+        for text in ("'Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt. '",
+                     "'Raumfahrt beendet: Standort verloren, Amadeus wurde ohne "
+                     "Fahrbefehl '"):
+            self.assertIn(text, quelle)
+        # Alle beginnen wie die uebrigen Verlusttexte; nie "Laser passt nicht"
+        for text in (E_OHNE_BEFEHL, E_OHNE_BEFEHL_SUCHE):
+            self.assertTrue(text.startswith('Raumfahrt beendet: Standort verloren'))
+        for text in (T_OHNE_BEFEHL_OHNE_SUCHE, T_SUCHE_OHNE_BEFEHL, E_OHNE_BEFEHL,
+                     E_OHNE_BEFEHL_SUCHE):
+            self.assertIn('ohne Fahrbefehl bewegt', text)
+            self.assertNotIn('Laser', text)
+
+    def test_ohne_fahrbefehl_bewegt_text_je_zustand(self):
+        """Stufe pruefen (kein Block relocalization): nur der Neustart hilft.
+        Stufe suchen: Ursache unbidden im Ablauf, auch nach dem Start des
+        Suchauftrags (loss.kind other) und im Status direkt nach der
+        Ausloesung, in dem der Ablauf die Ursache noch nicht nennt."""
+        pruefen = lesen(bericht('lost', kind='unbidden', loss_kind='unbidden',
+                                loss_reason=G_OHNE_BEFEHL))
+        self.assertEqual(P.localization_user_text(pruefen, fresh=True),
+                         T_OHNE_BEFEHL_OHNE_SUCHE)
+        self.assertEqual(P.loss_end_message(pruefen, fresh=True), E_OHNE_BEFEHL)
+        self.assertEqual(P.order_allowed(pruefen, fresh=True),
+                         (False, T_OHNE_BEFEHL_OHNE_SUCHE))
+        block = dict(STUFE_B, failed_orders=0, orders_max=2, cause='unbidden',
+                     displacement_suspected=True)
+        for phase, loss in (('lost', 'unbidden'), ('searching', 'other'),
+                            ('pausing', 'other')):
+            with self.subTest(phase=phase):
+                r = lesen(bericht(phase, loss_kind=loss, loss_reason=G_OHNE_BEFEHL,
+                                  relocalization=block))
+                soll = f'{T_SUCHE_OHNE_BEFEHL} (Suche 1 von 2).'
+                self.assertEqual(P.localization_user_text(r, fresh=True), soll)
+                self.assertEqual(P.loss_end_message(r, fresh=True),
+                                 E_OHNE_BEFEHL_SUCHE)
+                self.assertEqual(P.order_allowed(r, fresh=True), (False, soll))
+        # Status direkt nach der Ausloesung: Block des letzten Takts (localized,
+        # ohne Ursache), Phase lost, loss.kind unbidden
+        sofort = lesen(bericht('lost', kind='unbidden', loss_kind='unbidden',
+                               loss_reason=G_OHNE_BEFEHL,
+                               relocalization=dict(STUFE_B, failed_orders=0,
+                                                   orders_max=2, cause=None)))
+        self.assertEqual(P.localization_user_text(sofort, fresh=True),
+                         f'{T_SUCHE_OHNE_BEFEHL} (Suche 1 von 2).')
+        self.assertEqual(P.loss_end_message(sofort, fresh=True), E_OHNE_BEFEHL_SUCHE)
+        self.assertFalse(P.order_allowed(sofort, fresh=True)[0])
+        # "braucht Hilfe" bleibt "braucht Hilfe" (Rat: schieben und drehen)
+        hilfe = lesen(bericht('needs_help', loss_kind='other',
+                              relocalization=dict(block, help_text='keine '
+                                                  'eindeutige Stelle')))
+        self.assertEqual(P.localization_user_text(hilfe, fresh=True),
+                         f'{T_HILFE} Grund: keine eindeutige Stelle.')
+        self.assertEqual(P.loss_end_message(hilfe, fresh=True), E_OHNE_BEFEHL_SUCHE)
+        # Andere Ursachen behalten ihre Texte (aus wie vorher)
+        widerlegt = lesen(bericht('searching', loss_kind='other',
+                                  relocalization=dict(block, cause='refuted')))
+        self.assertEqual(P.localization_user_text(widerlegt, fresh=True),
+                         'Standort verloren. Amadeus sucht sich neu (Suche 1 von 2).')
+        self.assertEqual(P.loss_end_message(widerlegt, fresh=True), E_VERLOREN)
 
     def test_endtexte_nennen_nie_weg_versperrt_oder_abbruch_ohne_grund(self):
         for name, payload in ALLE_BERICHTE.items():
@@ -1116,6 +1210,50 @@ class StandortKnotenTests(unittest.TestCase):
                     self.assertIsNone(manager._loss_stopped_epoch)
                     self.assertIsNone(manager._loss_end_text)
 
+    def test_endtext_ohne_fahrbefehl_bewegt_bei_abbruch(self):
+        block = dict(STUFE_B, failed_orders=0, orders_max=2, cause='unbidden')
+        faelle = (
+            (bericht('lost', kind='unbidden', loss_kind='unbidden',
+                     loss_reason=G_OHNE_BEFEHL), E_OHNE_BEFEHL),
+            (bericht('lost', kind='unbidden', loss_kind='unbidden',
+                     loss_reason=G_OHNE_BEFEHL, relocalization=block),
+             E_OHNE_BEFEHL_SUCHE),
+            (bericht('searching', loss_kind='other', relocalization=block),
+             E_OHNE_BEFEHL_SUCHE),
+        )
+        for payload, soll in faelle:
+            for status in (self.GoalStatus.STATUS_CANCELED,
+                           self.GoalStatus.STATUS_ABORTED):
+                with self.subTest(phase=payload['phase'], status=status):
+                    manager = self.manager()
+                    handle = self.fahrt(manager)
+                    self.verlust(manager, payload)
+                    self.assertEqual(manager.phase, 'lokalisierung_verloren')
+                    self.assertEqual(manager.message, ABBRUCH_HEUTE)
+                    self.answer_cancel(handle)
+                    self.finish_goal(handle, status)
+                    self.assertEqual(manager.message, soll)
+                    self.assertNotIn('Weg versperrt', manager.message)
+
+    def test_notaus_behaelt_seinen_text_auch_ohne_fahrbefehl_bewegt(self):
+        bewegt = bericht('lost', kind='unbidden', loss_kind='unbidden',
+                         loss_reason=G_OHNE_BEFEHL,
+                         relocalization=dict(STUFE_B, cause='unbidden'))
+        for reihenfolge in ('notaus_nach_verlust', 'verlust_nach_notaus'):
+            with self.subTest(reihenfolge=reihenfolge):
+                manager = self.manager()
+                handle = self.fahrt(manager)
+                if reihenfolge == 'notaus_nach_verlust':
+                    self.verlust(manager, bewegt)
+                    self.estop(manager, True)
+                else:
+                    self.estop(manager, True)
+                    self.verlust(manager, bewegt)
+                self.answer_cancel(handle)
+                self.finish_goal(handle, self.GoalStatus.STATUS_CANCELED)
+                self.assert_notaus_text(manager, ESTOP_ENDED)
+                self.assertNotIn('ohne Fahrbefehl', manager.message)
+
     def test_kein_weg_versperrt_in_einer_verlust_epoche(self):
         manager = self.manager()
         handle = self.fahrt(manager)
@@ -1540,6 +1678,39 @@ class WaechterVertragTests(unittest.TestCase):
         self.assertEqual(texte[-2], f'{T_SUCHE_UNBESTAETIGT} (Suche 1 von 2).')
         for text in texte:
             self.assertNotIn('verloren', text)
+
+
+    def test_ohne_fahrbefehl_bewegt_mit_echtem_waechter(self):
+        """Zusatz bewegung_scharf (Commit 21) mit dem echten Waechter: Status
+        direkt nach der Ausloesung und jeder Takt danach, Stufe suchen und
+        pruefen: ehrlicher Text, keine Annahme, Endtext "ohne Fahrbefehl"."""
+        v = self.vorlage
+        if not hasattr(v, 'SCHARF'):
+            self.skipTest('Waechter ohne Zusatz bewegung_scharf')
+        for parameter, text, ende in (
+                (v.SCHARF, f'{T_SUCHE_OHNE_BEFEHL} (Suche 1 von 2).',
+                 E_OHNE_BEFEHL_SUCHE),
+                (v.SCHARF_PRUEFEN, T_OHNE_BEFEHL_OHNE_SUCHE, E_OHNE_BEFEHL)):
+            with self.subTest(stufe='suchen' if parameter == v.SCHARF else 'pruefen'):
+                with v.waechter(parameter) as lauf:
+                    lauf.bis_bereit()
+                    for _ in range(12):
+                        lauf.schritt(probe='confirmed')
+                    report = P.decode_localization_report(json.dumps(lauf.status[-1]))
+                    self.assertEqual(P.order_allowed(report, fresh=True), (True, ''))
+                    lauf.tor()
+                    v._drehen_von_hand(lauf, 3)
+                    berichte = [lauf.status[-1]]        # sofort, vor dem Takt
+                    for _ in range(4):                  # dreht noch, keine Suche
+                        lauf.odometrie(w=0.05)
+                        berichte.append(lauf.schritt(probe='confirmed'))
+                for status in berichte:
+                    report = P.decode_localization_report(json.dumps(status))
+                    self.assertIsNotNone(report)
+                    self.assertEqual(report['phase'], 'lost')
+                    self.assertEqual(P.localization_user_text(report, fresh=True), text)
+                    self.assertEqual(P.order_allowed(report, fresh=True), (False, text))
+                    self.assertEqual(P.loss_end_message(report, fresh=True), ende)
 
 
 if __name__ == '__main__':
