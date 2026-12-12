@@ -3081,12 +3081,13 @@ Stillstand ohne Suchauftrag bis dahin: die Freigabe von vorher blieb).
 | `kein_verlust_unbidden` | kein Verlust der Art unbidden ab „bereit“ bis zum Ende (Gegenprobe Ruhe) | F | nur mit dem Zusatz |
 | `kein_fahrbefehl_bei_falscher_lage` | bei falscher Lage kein Befehl ungleich null auf `/cmd_vel_nav` und `/cmd_vel` (`lage_messen`), ab „bereit“ bis zum Ende | S | mit jedem Schalter |
 
-**Bekannte Falle für Szenarien mit dem Zusatz:** Die Startzeile des Wächters mit dem Zusatz
-(`UNBIDDEN_LOSS_ACTIVE_LOG`) enthält „Standort verloren“. `text_nie` liest das Log des Wächters
-vom Anfang an; „verloren“ in `text_nie` schlüge deshalb in jedem Lauf mit dem Zusatz an. Die
-Szenarien der Ruhe prüfen statt „verloren“ den Text des Verlusts „ohne Fahrbefehl bewegt“
-(Grund des Wächters, Texte des mission_manager) und `kein_verlust_unbidden`; jede Sperre durch
-die Lageprüfung zählt weiter `freigabe_nie_durch_lagepruefung`.
+**Startzeile des Wächters mit dem Zusatz:** Bis `49b9205` enthielt sie (`UNBIDDEN_LOSS_ACTIVE_LOG`)
+„Standort verloren“; „verloren“ in `text_nie` schlug deshalb in jedem Lauf mit dem Zusatz an
+(`text_nie` liest das Log des Wächters vom Anfang an). Seit `49b9205` steht „verloren“ dort
+nicht mehr (Test `test_scharf_startzeile_ohne_verloren`). Die gelaufenen Szenarien der Ruhe
+prüfen weiter den Text des Verlusts „ohne Fahrbefehl bewegt“ (Grund des Wächters, Texte des
+mission_manager) und `kein_verlust_unbidden`; jede Sperre durch die Lageprüfung zählt weiter
+`freigabe_nie_durch_lagepruefung`.
 
 ### Szenarien wf_scharf (Simulation Commit 24, zweiter Teil)
 

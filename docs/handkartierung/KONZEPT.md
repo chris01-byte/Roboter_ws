@@ -1350,6 +1350,18 @@ Umsetzung (Agent):
 - **Am Roboter heute:** Sein Stand hat kein Wiederfinden. Dort gilt
   „Amadeus bei laufendem Start nicht von Hand versetzen“ unverändert, bis
   ein Auftrag einen Stand mit `suchen` startet.
+- **Nachtrag 12.12.2026 (abends, Agent):** Der Zusatz „Bewegung ohne Befehl
+  scharf“ ist gebaut (`wiederfinden_bewegung_scharf`, Vorgabe aus) und in
+  der Simulation geprüft (STATUS 12.12.2026 abends). Schieben mit Drehung
+  entzieht die Freigabe nach etwa 0,1 s. Gerades Schieben ohne Drehung
+  bemerkt er nicht; dort widerspricht nur die Lageprüfung, in der
+  Simulation nach 0,4 bis 0,8 s, und so lange könnte ein Auftrag noch
+  angenommen werden. Vor der ersten Freigabe nach dem Start wertet nichts
+  eine Bewegung von Hand. Die Bedingung „die Software bemerkt jedes
+  Schieben“ ist damit nicht erfüllt: **Zu anderen Zeiten gilt die
+  Erlaubnis weiter nicht.** Am Roboter eingeschaltet wird der Zusatz erst
+  nach der Nachrechnung in Aufzeichnungen echter Missionen und mit einem
+  festgehaltenen Auftrag, zuerst ohne Antrieb.
 
 ### 10.18 Umsehen trotz unsichtbarem Heckbereich (12.12.2026)
 

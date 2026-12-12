@@ -1,5 +1,56 @@
 # Handkartierung in der App – aktueller Status
 
+**12.12.2026 (abends): Zusatz „Bewegung ohne Befehl entzieht die
+Freigabe“ (`bewegung_scharf`, Vorgabe aus) gebaut, in der Simulation
+geprüft und zusammengeführt; kein Auftrag am Roboter.**
+- **Gebaut** (`55d0d49..87cb34f`, 13 Commits, dazu `49b9205`): Mit dem
+  Schalter `wiederfinden_bewegung_scharf:=true` (nur zusammen mit
+  `pruefen` oder `suchen`) entzieht der Wächter die Freigabe sofort, wenn
+  Amadeus ohne Fahrbefehl bewegt wird: Phase „verloren“, Grund „Amadeus
+  wurde ohne Fahrbefehl bewegt“. Mit `suchen` sucht er nach dem Stillstand
+  neu. Der Missionsdienst sagt das im Klartext. Start, Startskript
+  (`--bewegung-scharf`) und Prüfwerkzeug kennen den Schalter. Ohne Schalter
+  ist alles wie vorher. Fahrtor und Kollisionsmonitor sind unverändert.
+- **Simulation** (zwei erfundene Grundrisse, 15 Läufe der festen Liste,
+  dazu 3 gekennzeichnete Nachtragsläufe; alle bestanden, keine Verletzung
+  einer Schutzbedingung):
+  - **Das Versetzen, das in der Simulation „suchen“ die Lücke zeigte**
+    (4 m, mit Drehung): Die Freigabe war nach 0,11 s weg. Ein Auftrag
+    1 s und 2,5 s danach wurde in 2 von 2 Läufen abgelehnt. Die
+    Lageprüfung hielt die falsche Lage wieder fünfmal für richtig, aber sie
+    gab nichts mehr frei. Danach fand er sich selbst wieder (nach etwa
+    15 s), der nächste Auftrag kam an.
+  - Von Hand gedreht (30° und 90°): neue Suche, wiedergefunden, Auftrag
+    angekommen (2 von 2). Versetzt längs eines Raums: 2 von 2.
+  - Ruhe mit Schalter (zwei Fahrten, ein NOT-AUS): nie fälschlich
+    ausgelöst, auch 10 s nach dem Halt nicht.
+  - „Braucht Hilfe“: 2 von 2 nach Schieben mit Drehung selbst
+    wiedergefunden.
+- **Grenze, die bleibt:** Gerades Schieben oder Tragen ohne jede Drehung
+  bemerkt der Zusatz nicht, weil die Odometrie dabei 0 m zeigt. Das merkt
+  nur die Lageprüfung, in der Simulation nach 0,4 bis 0,8 s. In dieser
+  Zeit hätte ein Auftrag angenommen werden können. In 6 Läufen kam keiner
+  in dieses Fenster. Beim ersten Start vor der ersten Freigabe wertet
+  nichts eine Bewegung von Hand. Die Zeiten stammen nur aus der Simulation
+  (Laser bleibt waagerecht, Kreisel genau null); am Jetson ohne Antrieb
+  zählen. **Darum gilt die allgemeine Erlaubnis zum Schieben (KONZEPT
+  10.17) weiter nicht**: Schieben nur bei „braucht Hilfe“, sonst Start
+  beenden, schieben, neu starten.
+- **Gegenprüfung:** 5 Befunde (Zielszenario ohne Drehung fehlte, Abzug des
+  Produkts nie bestanden, eine falsche Weglänge, Übertragbarkeit, Text zum
+  Erststart), alle behoben oder offen festgehalten. Dazu `49b9205`: Die
+  Startzeile des Wächters mit dem Zusatz sagte „Standort verloren“, obwohl
+  nichts verloren war.
+- **Tests auf dem zusammengeführten Stand:** robot_navigation 725,
+  robot_bringup 327, mission_manager 204 (1 bekannter Fehler der Umgebung),
+  tools/kartierung 696 (23 übersprungen), tools/simulation 625 (7 bekannte
+  Fehler der Umgebung). Befehlsprofil wie die Referenz.
+- **Am Roboter einschalten** erst nach der Nachrechnung in Aufzeichnungen
+  echter Missionen (löst er bei befohlener Fahrt nie aus?) und mit einem
+  festgehaltenen Auftrag, zuerst ohne Antrieb.
+- **Als Nächstes in der Cloud:** `umsehen` (Drehen zum Wiederfinden,
+  KONZEPT 10.18), dann Freikommen.
+
 **12.12.2026: Wiederfinden bis „suchen“ gebaut und auf dem Arbeitszweig
 zusammengeführt; Schieben bei „braucht Hilfe“ und Umsehen durch Drehen
 erlaubt; kein Auftrag am Roboter.**
@@ -1366,11 +1417,11 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-In der Cloud „Bewegung ohne Befehl entzieht die Freigabe“
-(`bewegung_scharf`, Vorgabe aus) bauen und in der Simulation prüfen, mit
-dem Versetzen aus der Simulation „suchen“ als Prüfszenario. Am Roboter
-gibt es bis dahin keinen Auftrag (siehe [AUFTRAG.md](AUFTRAG.md)). Danach
-folgen `umsehen`, Freikommen und ein Auftrag ohne Antrieb für die Stufe
-`suchen` am Jetson. Der nächste Fahrauftrag folgt dem freien Erproben
-(KONZEPT 10.13).
+In der Cloud die Stufe `umsehen` bauen (Drehen auf der Stelle zum
+Wiederfinden, KONZEPT 10.18, mit Zusatz `heck_bestaetigt`, Vorgabe aus) und
+in der Simulation prüfen. Am Roboter gibt es bis dahin keinen Auftrag
+(siehe [AUFTRAG.md](AUFTRAG.md)). Danach folgen Freikommen und ein Auftrag
+ohne Antrieb für die Stufe `suchen` am Jetson (dabei zählen: gerades
+Tragen, Fehlalarme des Schattens, Rechenzeit der Lageprüfung). Der nächste
+Fahrauftrag folgt dem freien Erproben (KONZEPT 10.13).
 
