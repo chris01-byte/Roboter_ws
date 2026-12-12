@@ -1,5 +1,67 @@
 # Handkartierung in der App – aktueller Status
 
+**12.12.2026 (nachts): Paket Freikommen (kurz rückwärts auf der eigenen
+Spur, KONZEPT 10.16) gebaut und zusammengeführt; Vorgabe aus; in der
+Simulation fuhr Amadeus damit kein einziges Mal rückwärts; kein Auftrag am
+Roboter.**
+- **Gebaut** (`b616780..6e74ce5`, 26 Commits): Mit `freikommen:=true` (nur
+  zusammen mit `wiederfinden` ab `pruefen`) darf Amadeus nach einem Halt
+  des Reglers an einer engen Stelle kurz gerade zurücksetzen. Das Fahrtor
+  (Schutzbereich) führt die Spur und lässt nur durch:
+  - nur dorthin, wo die Räder eben vorwärts waren und das Gehäuse die
+    Fläche eben überstrichen hat (2 cm Rand);
+  - höchstens 0,40 m, befohlen 0,049 m/s, ohne Drehen;
+  - nur in laufender Fahrt, mit bestätigter Lage und ununterbrochener
+    Lageprüfung, mit Spur höchstens 25 s alt;
+  - nicht, wenn etwas direkt vor ihm im Haltebereich steht (der
+    Kollisionsmonitor bleibt unverändert die letzte Instanz);
+  - höchstens 2 Rückfahrten je Stelle (die zweite beendet die Fahrt frei
+    stehend) und 4 je Fahrt;
+  - Ende nach 3,5 s ohne Fortschritt und nach einer festen Frist, auch
+    wenn ein fremder Sender weiter rückwärts befehlen würde.
+  
+  Dazu ein Knoten `freikommen`, ein zweiter Baum, ein Profil, das dem
+  Glätter Rückwärts nur mit Schalter erlaubt, ehrliche Meldungen und ein
+  Wächter im Missionsdienst, Start, Startskript (`--freikommen`),
+  Prüfwerkzeug, eine Auswertung „was wäre gewesen“ an Aufzeichnungen und
+  das Werkzeug für die Antriebsprobe rückwärts. **Mit Antrieb lehnt der
+  Start `freikommen` ab, bis die Antriebsprobe rückwärts belegt ist**
+  (aufgebockt, dann freies Labor, je mit eigener Freigabe). Ohne Schalter
+  ist alles wie vorher (Gegenprobe: 652 Parameter, 0 Abweichungen).
+- **Simulation** (15 Läufe der festen Liste, keine Schutzverletzung in der
+  Welt, 8 bestanden): **In keinem Lauf fuhr Amadeus rückwärts.**
+  - Gerade Anfahrten kamen durch die engen Türen (auch die Tür von 0,75 m,
+    an der `suchen` vorher scheiterte: aus, `suchen` und `suchen` mit
+    Freikommen gleich). Gehalten hat der Regler nur nach Drehen auf der
+    Stelle; dort lehnte das Fahrtor ab, weil die strenge Spurregel dann
+    keine Rückfahrt erlaubt.
+  - Sechs Szenarien (Tür zu eng, Marke in der Tür, Hindernis hinten,
+    NOT-AUS in der Rückfahrt, Knoten stirbt, Versetzen im Halt) kamen nie
+    an einen Halt mit Spur: Die verengte Tür sperrte schon den Planer.
+    Rückweg, Tempo rückwärts und Abstand zur Spur sind deshalb in der
+    Simulation nicht gemessen; das Fahrtor allein belegen rund 170 Einzeltests
+    (mit eingebauten Fehlern geprüft).
+  - Belegt: Bei normaler Fahrt keine Anfrage und keine Rückfahrt; ein
+    fremder Sender kam nie rückwärts bis an den Antrieb; bei belegtem
+    Haltebereich keine Rückfahrt.
+- **Gegenprüfung:** 7 Befunde, alle bestätigt und behoben, darunter: Die
+  Antriebsprobe hätte ohne Odometrie 0,59 m statt 0,40 m rückwärts
+  befohlen (jetzt nur mit frischer Odometrie, nie über 0,42 m); ihr Schutz
+  „nicht aufgebockt“ wirkte bei gerader Fahrt nicht (jetzt am Laser); das
+  Fahrtor hatte keine eigene Zeitgrenze je Rückfahrt (jetzt schon); die
+  App hätte „setzt kurz zurück“ gemeldet, obwohl das Fahrtor ablehnte.
+- **Tests auf dem zusammengeführten Stand:** robot_navigation 1363 (1
+  übersprungen), robot_bringup 462 (1 übersprungen), mission_manager 268
+  (1 bekannter Fehler der Umgebung), tools/kartierung 819 (23
+  übersprungen), tools/simulation 676 (7 bekannte Fehler der Umgebung).
+  Befehlsprofil wie die Referenz.
+- **Offen:** Die Frage an den Projektinhaber, wie eng die Spurregel sein
+  soll (KONZEPT 10.16). Vor dem ersten Start mit `freikommen` am Jetson:
+  eine neue feste Liste in der Simulation mit echter Rückfahrt (Engstelle,
+  an der der Regler nach gerader Anfahrt hält und der Planer noch einen Weg
+  findet), danach die Prüfungen ohne Antrieb (P1 bis P11), dann die
+  Antriebsproben.
+
 **12.12.2026 (spät): Stufe `umsehen` (Drehen auf der Stelle zum
 Wiederfinden, KONZEPT 10.18) mit Zusatz `heck_bestaetigt` gebaut, in der
 Simulation geprüft und zusammengeführt; Vorgabe aus; kein Auftrag am
@@ -1481,11 +1543,13 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-In der Cloud das Paket Freikommen bauen (kurz rückwärts auf der eigenen
-Spur, KONZEPT 10.16, Vorgabe aus) und in der Simulation prüfen. Am Roboter
-gibt es bis dahin keinen Auftrag (siehe [AUFTRAG.md](AUFTRAG.md)). Danach
-folgt ein Auftrag ohne Antrieb für die Stufe `suchen` am Jetson (dabei
-zählen: gerades Tragen, Fehlalarme des Schattens, Rechenzeit der
-Lageprüfung); `bewegung_scharf` und `umsehen` folgen in der Reihenfolge
-oben. Der nächste Fahrauftrag folgt dem freien Erproben (KONZEPT 10.13).
+Beide Pakete sind gebaut (alle Schalter aus). Als Nächstes in der Cloud
+einen Auftrag ohne Antrieb für den Jetson schreiben: Stufe `suchen` am
+Roboter (dabei zählen: gerades Tragen, Fehlalarme des Schattens,
+Rechenzeit der Lageprüfung) und, ohne Start, die Auswertungen an den
+Aufzeichnungen K-6i und K-6j (Lageprüfung offline; hätte die strenge
+Spurregel die echten Halte befreit?). Am Roboter gibt es bis dahin keinen
+Auftrag (siehe [AUFTRAG.md](AUFTRAG.md)). `bewegung_scharf`, `umsehen` und
+`freikommen` folgen in der Reihenfolge oben. Der nächste Fahrauftrag folgt
+dem freien Erproben (KONZEPT 10.13).
 

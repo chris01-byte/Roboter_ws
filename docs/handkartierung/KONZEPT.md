@@ -1307,6 +1307,16 @@ Entscheidung des Projektinhabers braucht:
   weit ist): Umsehen trotz unsichtbarem Heckbereich (beantwortet am
   12.12.2026: ja, Abschnitt 10.18); die 2 cm Rand und die Strenge der
   Spurregel.
+- **Nachtrag 12.12.2026 (nachts, Agent):** Freikommen ist gebaut, mit
+  Vorgabe aus (Stand im STATUS). Strenger als oben: Das Fahrtor beendet
+  jede Rückfahrt auch selbst nach 3,5 s ohne Fortschritt und nach einer
+  festen Frist. In der Simulation fuhr Amadeus damit kein einziges Mal
+  rückwärts: Gerade Anfahrten kamen durch die engen Türen, gehalten hat
+  der Regler nur nach Drehen auf der Stelle, und dort erlaubt die strenge
+  Spurregel keine Rückfahrt. Das stützt die Rechnung oben (die meisten
+  Halte nach Drehen befreit sie nicht) und gehört zur offenen Frage an den
+  Projektinhaber. Ob sie echte Halte befreit hätte, rechnet zuerst die
+  Auswertung an der Aufzeichnung K-6j nach (am Jetson, ohne Start).
 
 ### 10.17 Schieben bei laufendem Start (12.12.2026)
 
