@@ -497,6 +497,11 @@ class PoseCheckSample:
     ``skipped`` heisst ausgesetzt (kein Urteil): Eine solche Probe bestaetigt
     nie etwas, zaehlt nicht als Probe fuer die Frist und beendet die
     Stetigkeit. Nur dann fehlen Stempel und Quote.
+
+    ``search_possible_here``: Liesse die Vollscan-Suche die gepruefte Lage zu
+    (Freiraum der Karte mindestens die Grenze der Suche)? None, wenn der
+    Lokalisierer es nicht meldet oder die Lage nicht in einer freien Zelle
+    liegt (dann sagt sie nichts ueber den Standort); nie bei ``skipped``.
     """
     sequence: int
     scan_stamp_ns: Optional[int]
@@ -506,6 +511,7 @@ class PoseCheckSample:
     supported_ratio: Optional[float]
     informative_points: float
     reason: str
+    search_possible_here: Optional[bool] = None
 
 
 def _load_json_object(data: Any, label: str) -> Tuple[Optional[dict], Optional[str]]:
@@ -678,11 +684,18 @@ def decode_pose_check(
         return None, error
     if informative < 0.0:
         return None, f"{label}: Punkte mit Aussage sind negativ"
+    # Fuer Stufe suchen (Entscheidung 3.11); ein aelterer Lokalisierer sendet
+    # das Feld nicht (None: unbekannt). Etwas anderes als ein Wahrheitswert
+    # ist ein Formfehler.
+    search_possible = payload.get("search_possible_here")
+    if search_possible is not None and not isinstance(search_possible, bool):
+        return None, f"{label}: search_possible_here ist kein Wahrheitswert"
     return PoseCheckSample(
         sequence=sequence, scan_stamp_ns=stamps["scan_stamp"],
         amcl_pose_stamp_ns=stamps["amcl_pose_stamp"], verdict=verdict,
         endpoint_ratio=endpoint_ratio, supported_ratio=supported_ratio,
-        informative_points=informative, reason=reason), None
+        informative_points=informative, reason=reason,
+        search_possible_here=search_possible), None
 
 
 def _check_finite(value: Any, label: str) -> float:
@@ -1063,7 +1076,11 @@ def global_scan_exhaustion(
     Wandtrefferquote des Starts; der Scan passt nirgends gut genug zur Karte,
     etwa weil etwas Neues dicht vor dem Laser steht (Entscheidung 3.12 a).
     ``ambiguous``: Die Grenzen gelten, eindeutig war der Treffer nicht.
-    ``unknown``: kein Kandidat gemeldet.
+    ``unknown``: kein Kandidat des letzten Versuchs gemeldet. Das gilt auch,
+    wenn der letzte Versuch mit einer Ausnahme scheiterte (zu wenige Punkte,
+    TF fehlt): Dann stammen score und Quote im Status von einem frueheren
+    Versuch (``result_attempt`` ungleich ``attempt``, oder ein Lokalisierer
+    ohne ``result_attempt``), und darauf stuetzt sich keine Einordnung.
     """
     for value, label in (
             (minimum_score, "Mindestscore"),
@@ -1077,6 +1094,14 @@ def global_scan_exhaustion(
         expected_initialization_id=expected_initialization_id)
     if payload is None:
         return None
+    attempt = payload.get("attempt")
+    result_attempt = payload.get("result_attempt")
+    if (
+            isinstance(attempt, bool) or not isinstance(attempt, int)
+            or isinstance(result_attempt, bool)
+            or not isinstance(result_attempt, int)
+            or result_attempt != attempt):
+        return "unknown"
     score, score_error = _finite_number(payload.get("score"), "Vollscan-Score")
     ratio, ratio_error = _finite_number(
         payload.get("endpoint_within_0_15_m_ratio"), "Vollscan-Wandtrefferquote")

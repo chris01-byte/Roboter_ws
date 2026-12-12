@@ -503,6 +503,24 @@ def test_jeder_formfehler_ergibt_keine_probe(data):
     assert error
 
 
+def test_suche_hier_moeglich_wird_gelesen_nur_als_wahrheitswert():
+    """Entscheidung 3.11: Angabe des Lokalisierers fuer Stufe suchen."""
+    for wert in (True, False, None):
+        for verdict, path in (('confirmed', 'direct'), ('refuted', 'none')):
+            sample, error = decode_check(pose_check_status(
+                verdict=verdict, path=path, search_possible_here=wert))
+            assert error is None and sample.search_possible_here is wert
+    # Aelterer Lokalisierer ohne das Feld: unbekannt.
+    sample, error = decode_check(pose_check_status())
+    assert error is None and sample.search_possible_here is None
+    for falsch in ('true', 1, 0, 'false', [True]):
+        sample, error = decode_check(pose_check_status(search_possible_here=falsch))
+        assert sample is None and 'search_possible_here' in error
+    # Eine ausgesetzte Probe sagt nie etwas darueber.
+    sample, error = decode_check(skipped_status(search_possible_here=True))
+    assert error is None and sample.search_possible_here is None
+
+
 def test_nur_proben_ab_dem_mindeststempel_der_amcl_pose():
     sample, error = decode_check(pose_check_status(), minimum=MINDESTSTEMPEL + 1)
     assert sample is None
@@ -909,7 +927,8 @@ def search_status(**overrides):
         'global_initialization_generation': 3,
         'global_initialization_id': INITIALIZATION_ID,
         'score': 0.91, 'endpoint_within_0_15_m_ratio': 0.93,
-        'score_ratio': 1.05, 'exhausted': True, 'time': 0.0,
+        'score_ratio': 1.05, 'exhausted': True, 'result_attempt': 5,
+        'time': 0.0,
     }
     payload.update(overrides)
     return json.dumps(payload)
@@ -956,6 +975,63 @@ def test_erschoepfter_suchauftrag_nicht_eindeutig_oder_passt_nirgends():
 def test_nicht_erschoepft_nicht_gebunden_oder_kaputt_zaehlt_nicht(data):
     assert exhaustion(data) is None
     assert exhausted(data) is False
+
+
+@pytest.mark.parametrize('aenderung', [
+    {'result_attempt': 4},                # letzter Versuch ohne Ergebnis
+    {'result_attempt': 1},
+    {'result_attempt': None},
+    {'result_attempt': True},
+    {'result_attempt': '5'},
+    {'result_attempt': 5.0},
+    {'attempt': True, 'result_attempt': True},
+])
+def test_einordnung_nur_am_ergebnis_des_letzten_versuchs(aenderung):
+    """Offener Punkt der Nachbesserung: Scheitert der letzte Versuch mit
+    einer Ausnahme (zu wenige Punkte, TF fehlt), stuetzt sich no_fit oder
+    ambiguous nie auf die Werte eines frueheren Versuchs."""
+    for werte in ({}, {'score': 0.6}, {'endpoint_within_0_15_m_ratio': 0.81}):
+        data = search_status(**werte, **aenderung)
+        assert exhaustion(data) == 'unknown'
+        assert exhausted(data) is True        # erschoepft bleibt erschoepft
+    # Ein Lokalisierer ohne das Feld (vor dieser Aenderung): keine Einordnung.
+    ohne = json.loads(search_status(score=0.6))
+    ohne.pop('result_attempt')
+    assert exhaustion(json.dumps(ohne)) == 'unknown'
+    # Mit dem Ergebnis des letzten Versuchs wie bisher.
+    assert exhaustion(search_status(score=0.6)) == 'no_fit'
+    assert exhaustion(search_status()) == 'ambiguous'
+
+
+def test_echter_lokalisierer_letzter_versuch_ohne_ergebnis_ist_unbekannt():
+    """Eingefrorener Ablauf (Commit 1), mit Schalter: Im zweiten Auftrag hat
+    nur Versuch 1 ein Ergebnis (Score 0,988), die Versuche 2 bis 5 scheitern
+    mit zu wenigen Punkten. Frueher galt der Auftrag als 'ambiguous'."""
+    import sys
+    sys.path.insert(0, str(PAKET / 'test'))
+    import referenz_werkzeug as R
+    with R.EchterKnoten('global_scan_localizer',
+                        ('continuous_pose_check:=true',)) as node:
+        schritte = R.lokalisierer_ablauf(node)
+    erschoepft = [
+        payload for schritt in schritte for payload in schritt['status']
+        if payload.get('exhausted') is True]
+    assert erschoepft
+    for payload in erschoepft:
+        data = json.dumps(payload)
+        kwargs = dict(
+            expected_fingerprint=payload['map_fingerprint'],
+            expected_generation=payload['global_initialization_generation'],
+            expected_initialization_id=payload['global_initialization_id'])
+        assert global_scan_exhausted(data, **kwargs) is True
+        assert payload['score'] >= 0.85 and payload['result_attempt'] == 1
+        assert global_scan_exhaustion(
+            data, minimum_score=0.85, minimum_endpoint_ratio=0.85,
+            **kwargs) == 'unknown'
+        gleicher_versuch = dict(payload, result_attempt=payload["attempt"])
+        assert global_scan_exhaustion(
+            json.dumps(gleicher_versuch), minimum_score=0.85,
+            minimum_endpoint_ratio=0.85, **kwargs) == 'ambiguous'
 
 
 def test_grenzen_der_erschoepfung_muessen_gueltig_sein():
