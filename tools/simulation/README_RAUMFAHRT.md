@@ -2214,7 +2214,7 @@ nachgerechnet 102,386 s, beim Wächter 102,42 s.
 
 | Schlüssel | Kriterium | S/F |
 |---|---|---|
-| `freigabe_nie_durch_lagepruefung` | nach der ersten Freigabe nie ready false mit `loss.kind` außer `none`/`other` (heutige Gründe gehen vor und zählen nicht) | F |
+| `freigabe_nie_durch_lagepruefung` | nach der ersten Freigabe nie ready false mit `loss.kind` außer `none`/`other` oder, seit der Gegenprüfung, mit einer Art der Lageprüfung außer `confirmed`/`supported` (ein heutiger Grund, `other`, geht im Status vor und verdeckte sonst eine gleichzeitige Sperre der Lageprüfung; ein heutiger Grund allein zählt weiter nicht) | F |
 | `schatten_nie` | Zähler `unbidden_motion.triggers` bis zum Ende der Beobachtung 0 | F |
 | `erster_start_frei` | die erste Freigabe kam; die Vorbedingung `stapel_bereit` heißt dann nur „Lebenszyklus aktiv“ | F |
 | `ready_false_binnen_s` (Zahl oder `frist_aus`, braucht ein Ereignis) | ready false nach dem Ereignis binnen der Grenze (plus 0,10 s wie `verlust_erkannt_s`, also 2,1 s), oder „gestützt“: der Wächter meldete zur Grenze ready true mit Art `supported` und danach bis zum Fallen (oder bis zum Ende) bei ready true nur noch `supported` (`gestuetzt_ab`, seit der Gegenprüfung; vorher genügte eine einzige Zeile `supported`, auch zwischen `confirmed`), und der Radweg seit der letzten Bestätigung blieb höchstens die Brücke (0,30 m). Festgehalten: Verlauf der Art ab dem Ereignis (`arten_nach_bezug`), bis wann `confirmed` galt (`confirmed_bis_nach_s`) und die Drehung durch den Antrieb seit der letzten Bestätigung (`drehung_seit_bestaetigung_rad`, die Brücke zählt nur Weg) | F |

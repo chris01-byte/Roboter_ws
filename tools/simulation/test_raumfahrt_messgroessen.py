@@ -1875,6 +1875,24 @@ def test_freigabe_durch_lagepruefung_und_schatten():
     f = mg.freigabe_durch_lagepruefung(waechter, bis=13.0)
     assert f['sperren'][-1] == [12.0, 13.0, 'refuted', 'Standort verloren']
     assert mg.freigabe_durch_lagepruefung(waechter[:2])['erste_freigabe_s'] is None
+    # Gegenprüfung (wf_pruefen_g1_sprung_2): gilt zugleich ein heutiger Grund (loss.kind
+    # other), sperrt die Lageprüfung trotzdem, wenn ihre Art keine Freigabe ist
+    sprung = [_w(19.0, True),
+              _w(28.767, False, 'unchecked', 'unchecked', 'Standort nicht bestaetigt',
+                 freigabe='unchecked', urteil='refuted', lage_grund='Standort nicht bestaetigt'),
+              _w(28.969, False, 'unchecked', 'other', 'map->odom korrigiert',
+                 freigabe='unchecked', urteil='refuted', lage_grund='Standort nicht bestaetigt'),
+              _w(29.968, False, 'unchecked', 'unchecked', 'Standort nur gestuetzt',
+                 freigabe='unchecked', urteil='supported', lage_grund='Standort nur gestuetzt')]
+    f = mg.freigabe_durch_lagepruefung(sprung, bis=31.0)
+    assert f['sperren'] == [[28.767, 31.0, 'unchecked', 'Standort nicht bestaetigt']]
+    # ein heutiger Grund bei Freigabe der Prüfung (Art confirmed) bleibt keine Sperre
+    heute = [_w(1.0, True), _w(2.0, False, 'localized', 'other', 'Scan fehlt'), _w(3.0, True)]
+    assert mg.freigabe_durch_lagepruefung(heute, bis=4.0)['sperren'] == []
+    nur_art = [_w(1.0, True), _w(2.0, False, 'unchecked', 'other', 'x', freigabe='stale',
+                                 lage_grund='veraltet'), _w(3.0, True)]
+    assert mg.freigabe_durch_lagepruefung(nur_art, bis=4.0)['sperren'] == [
+        [2.0, 3.0, 'stale', 'veraltet']]
     assert mg.schatten_messen(waechter, bis=11.0) == {'gelesen': True, 'ausloesungen': 0,
                                                       'bewegungen': 0, 'erste_s': None}
     assert mg.schatten_messen(waechter)['ausloesungen'] == 1

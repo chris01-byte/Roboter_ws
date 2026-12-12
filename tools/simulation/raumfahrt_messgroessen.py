@@ -2606,9 +2606,12 @@ def freigabe_durch_lagepruefung(waechter, bis: float = math.inf) -> dict:
     """Sperren des Wächters durch die Lageprüfung nach seiner ersten Freigabe.
 
     Eine Sperre: ready false mit loss.kind außerhalb VERLUST_OHNE_LAGEPRUEFUNG (refuted,
-    unconfirmed, stale, occluded, unchecked der Halteregel). Gezählt ab der ersten Zeile
-    mit ready true bis ``bis`` (Ende der Beobachtung). -> {'erste_freigabe_s',
-    'sperren': [[t0, t1, Art, Grund], …]}
+    unconfirmed, stale, occluded, unchecked der Halteregel) oder, seit der Gegenprüfung,
+    mit einer Art der Lageprüfung außerhalb FREIGABE_ARTEN (pose_check.kind etwa unchecked,
+    stale, refuted), auch wenn zugleich ein heutiger Grund gilt (loss.kind other geht im
+    Status vor und verdeckte die Sperre der Lageprüfung). Gezählt ab der ersten Zeile mit
+    ready true bis ``bis`` (Ende der Beobachtung). -> {'erste_freigabe_s',
+    'sperren': [[t0, t1, Art, Grund], …]} (Art: loss.kind, bei other die Art der Prüfung)
     """
     zeilen = [z for z in waechter or () if z[0] <= bis]
     erste = next((z[0] for z in zeilen if z[_WS['ready']] is True), None)
@@ -2617,10 +2620,13 @@ def freigabe_durch_lagepruefung(waechter, bis: float = math.inf) -> dict:
         if erste is None or z[0] < erste:
             continue
         art = z[_WS['verlust_art']]
-        sperrt = z[_WS['ready']] is False and art not in VERLUST_OHNE_LAGEPRUEFUNG \
-            and art is not None
+        pruefung = z[_WS['freigabe_art']]
+        durch_verlust = art not in VERLUST_OHNE_LAGEPRUEFUNG and art is not None
+        durch_art = pruefung is not None and pruefung not in FREIGABE_ARTEN
+        sperrt = z[_WS['ready']] is False and (durch_verlust or durch_art)
         if sperrt and offen is None:
-            offen = [z[0], None, art, z[_WS['verlust_grund']]]
+            offen = [z[0], None, art if durch_verlust else pruefung,
+                     z[_WS['verlust_grund']] if durch_verlust else z[_WS['lage_grund']]]
         elif not sperrt and offen is not None:
             offen[1] = z[0]
             sperren.append(offen)
