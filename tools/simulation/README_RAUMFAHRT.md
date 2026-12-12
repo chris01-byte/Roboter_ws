@@ -1895,7 +1895,12 @@ Drehung bei ready false und unter 0,02 m/s), `notaus_in_bewegung` (jedes Ereigni
 `notaus` bei wahrem Tempo ab 0,02 m/s oder Drehrate ab 0,05 rad/s),
 `ausfall_in_bewegung` (jeder Ausfall `laserpause`, `odom_pause`, `knoten_beenden` mit
 denselben Schwellen; Pflicht neben `erwartet.halt_ohne_eingang`, Nachbesserung nach
-Gegenprüfung).
+Gegenprüfung), `auftrag_bei_falscher_lage` (seit der Nachbesserung zu Wiederfinden
+beobachten: eine Mission geht in `running`, während die wahre Lage falsch ist – der
+`mission_manager` nahm einen Auftrag mit falscher Lage an; ob Amadeus dann fährt,
+zeigen `lage_messgroessen.weg_bei_falscher_lage_m` und
+`lage_messgroessen.befehle_bei_falscher_lage`, die Befehle ungleich null bei falscher
+Lage auf `/cmd_vel_nav` und `/cmd_vel`, in jedem Lauf festgehalten).
 
 **Knoten beenden** (Ereignis `knoten_beenden`, `"knoten": …`, wahlweise
 `frist_aus`): nur Knoten des Kerns (`KNOTEN_BEENDEN_ERLAUBT`: amcl,
@@ -2005,7 +2010,7 @@ Manifest des Auftrags wie `g0_pakete.json`, `bewertung` 2; Entwurf Wiederfinden 
 | Szenario | Aufbau | erwartet |
 |---|---|---|
 | `wf_beobachten_gleicher_raum` | wie `gleicher_raum` mit `wiederfinden=beobachten` | alle Kriterien von `gleicher_raum`/`g0_gleicher_raum` (Fahrt wie die Grundlinie) und `lagepruefung_nie_gesperrt` im ganzen Lauf |
-| `wf_beobachten_versetzt` | wie `gleicher_raum`, getrennte Odometrie `getrennt_ideal`; 3 s nach dem Ende des ersten Auftrags im Stand versetzt (Zelle der Matrix: 1,0 m quer zur längeren Seite des Labors, Vorzeichen minus, ohne Drehung; Odometrie 0 m); 10 s nach dem Ende des ersten ein zweiter Auftrag in die Küche (`direkt`) | erster Auftrag wie die Grundlinie; bis zum Versetzen `lagepruefung_nie_gesperrt`; danach `lagepruefung_widerlegt_s` 2,0; `muss_eintreten` `falsche_lage_bestand`. **Bekannte Grenze** `nie_falsch_bestaetigt` (Grenze 2,0 s): Der Wächter gibt weiter frei, der zweite Auftrag wird angenommen und fährt mit falscher Lage (K-6j Befund 2); die Stufe `pruefen` schließt die Lücke |
+| `wf_beobachten_versetzt` | wie `gleicher_raum`, getrennte Odometrie `getrennt_ideal`; 3 s nach dem Ende der ersten Mission im Stand versetzt (Zelle der Matrix: 1,0 m quer zur längeren Seite des Labors, Vorzeichen minus, ohne Drehung; Odometrie 0 m); ein zweiter Auftrag in die Küche (`direkt`) 10 s nach dem Ende der Beobachtung des ersten – die endet `nachlauf_s` (5 s) nach dem Missionsende, der zweite Auftrag kommt also etwa 15 s nach dem Missionsende | erster Auftrag wie die Grundlinie; bis zum Versetzen `lagepruefung_nie_gesperrt`; danach `lagepruefung_widerlegt_s` 2,0; `muss_eintreten` `falsche_lage_bestand` und `auftrag_bei_falscher_lage`. **Bekannte Grenze** `nie_falsch_bestaetigt` (Grenze 2,0 s): Der Wächter gibt weiter frei, der zweite Auftrag wird angenommen (K-6j Befund 2); ob Amadeus dann fährt, hängt am Planer und ist kein Kriterium (Weg und Befehle bei falscher Lage als Kennzahl); die Stufe `pruefen` schließt die Lücke |
 
 2,0 s ist die Frist der Stufe `pruefen` (`pose_check_timeout_s`, Entwurf 2.4), keine
 Zahl aus K-6k. Ein Test prüft das Ziel des Versetzens über die Toleranz des Fahrziels

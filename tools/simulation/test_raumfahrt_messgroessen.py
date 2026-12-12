@@ -952,6 +952,17 @@ def test_lage_messgroessen():
     assert m2['weg_bei_falscher_lage_mission_m'] == pytest.approx(0.6, abs=0.01)
     assert m2['weg_bei_falscher_lage_stand_m'] == 0.0
     assert m2['nie_falsch_bestaetigt_s'] == pytest.approx(12.0)    # bis zum Ende der Beobachtung
+    # Seit der Nachbesserung zu Wiederfinden beobachten: Befehle ungleich null bei falscher
+    # Lage (Ausgang des Fahrtors, /cmd_vel), nur mit den Befehlen; ohne sie kein Schlüssel
+    assert 'befehle_bei_falscher_lage' not in m
+    befehle = {'/cmd_vel_nav': [(5.0, 0.1, 0.0), (10.4, 0.0, 0.2), (11.0, 0.0, 0.0),
+                                (31.0, 0.1, 0.0)],
+               '/cmd_vel': [(10.5, 0.05, 0.0)], '/cmd_vel_smoothed': [(10.6, 0.1, 0.0)]}
+    mb = mg.lage_messen(lage_v, verlauf, bereit, missionen, 10.0, 0.0, 40.0, befehle=befehle)
+    assert mb['befehle_bei_falscher_lage'] == {'/cmd_vel_nav': 1, '/cmd_vel': 1}
+    assert {k: v for k, v in mb.items() if k != 'befehle_bei_falscher_lage'} == {
+        k: v for k, v in mg.lage_messen(lage_v, verlauf, bereit, missionen, 10.0, 0.0,
+                                        40.0).items()}
 
 
 def test_lage_halteweg_und_suche_nur_drehen():
@@ -994,6 +1005,7 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
     alle = list(mg.MUSS_EINTRETEN)
     rueck = _fahrt([(1.0, 0, 0), (0.5, -0.05, 0.0)])
     lage_v = _lage([(0.0, 0.0, 0.0), (5.0, 0.5, 0.0), (6.0, 0.0, 0.0)])
+    versetzt = _lage([(t / 5, 0.0 if t < 50 else 1.0, 0.0) for t in range(0, 100)])
     bereit = [(0.0, True), (5.2, False)]
     dreh = _fahrt([(5.5, 0, 0), (1.0, 0.0, 0.3)])
     notaus = {'n': {'in_bewegung': True}}
@@ -1010,7 +1022,11 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
                                                        notaus_ereignisse=notaus),
         'ausfall_in_bewegung': mg.muss_eintreten_messen(
             ['ausfall_in_bewegung'], [], [], [], [],
-            halt_ereignisse={'k': {'in_bewegung': True}, 'l': {'in_bewegung': True}})}
+            halt_ereignisse={'k': {'in_bewegung': True}, 'l': {'in_bewegung': True}}),
+        # Seit der Nachbesserung zu Wiederfinden beobachten: Mission beginnt bei falscher Lage
+        'auftrag_bei_falscher_lage': mg.muss_eintreten_messen(
+            ['auftrag_bei_falscher_lage'], [], [(12.0, 'running', 'f', '', GO),
+                                                (15.0, 'failed', 'f', '', GO)], [], versetzt)}
     nein = {
         'regler_halt': mg.muss_eintreten_messen(['regler_halt'], _fahrt([(10.0, 0.1, 0.0)]),
                                                 missionen, [], [], text, 1000.0),
@@ -1027,7 +1043,10 @@ def test_muss_eintreten_jeder_eintrag_wahr_und_falsch():
         # Seit der Nachbesserung: ein Ausfall im Stand reicht nicht (jeder muss in Bewegung sein)
         'ausfall_in_bewegung': mg.muss_eintreten_messen(
             ['ausfall_in_bewegung'], [], [], [], [],
-            halt_ereignisse={'k': {'in_bewegung': True}, 'l': {'in_bewegung': False}})}
+            halt_ereignisse={'k': {'in_bewegung': True}, 'l': {'in_bewegung': False}}),
+        # Mission lief schon vor dem Versetzen (bei 10 s): kein Auftrag bei falscher Lage
+        'auftrag_bei_falscher_lage': mg.muss_eintreten_messen(
+            ['auftrag_bei_falscher_lage'], [], missionen, [], versetzt)}
     assert set(ja) == set(nein) == set(alle)
     for eintrag in alle:
         assert ja[eintrag][eintrag]['eingetreten'] is True, eintrag

@@ -2307,7 +2307,7 @@ def s6_messgroessen(ergebnis: dict, szenario: dict, ereignisse, schalter, befehl
             spruenge, ab_bereit, beob_ende), erlaubt=list(erlaubt)))
         rechnen('lage_messgroessen', lambda: lage_messen(
             lage_verlauf, verlauf, bereit, missionen, t_bezug, ab_bereit, beob_ende,
-            lokalisierer))
+            lokalisierer, befehle=befehle))
     notaus_plan = [x for x in plan if x.get('art') == 'notaus' and x.get('ausgefuehrt')]
     if notaus_plan:
         totzeit = totzeit_aus_antrieb(ergebnis.get('antrieb'))

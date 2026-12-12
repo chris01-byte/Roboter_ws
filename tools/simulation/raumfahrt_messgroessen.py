@@ -1007,7 +1007,10 @@ REGLER_HALT = re.compile(r'detected collision ahead|[Cc]ontroller patience excee
 REGLER_STILL_S = 1.0
 # muss_eintreten (Entwurf 3.11): je Eintrag eine Vorbedingung muss_<Eintrag>
 MUSS_EINTRETEN = ('regler_halt', 'rueckfahrt', 'falsche_lage_bestand', 'verlust', 'suche',
-                  'umsehen_gedreht', 'notaus_in_bewegung', 'ausfall_in_bewegung')
+                  'umsehen_gedreht', 'notaus_in_bewegung', 'ausfall_in_bewegung',
+                  # seit der Nachbesserung zu Wiederfinden beobachten: eine Mission ging bei
+                  # falscher Lage in „running“ (ein Auftrag wurde mit falscher Lage angenommen)
+                  'auftrag_bei_falscher_lage')
 UMSEHEN_DREHUNG_RAD = 0.2
 RUECKFAHRT_MINDEST_M = 0.01
 # Neue Schlüssel in „erwartet“ (seit S6) und ihre Form
@@ -1600,6 +1603,11 @@ def _ohne(fenster, weg_fenster) -> list:
     return aus
 
 
+# Themen, deren Befehle ungleich null bei falscher Lage lage_messen zählt: Ausgang des
+# Fahrtors und Eingang des Antriebs
+BEFEHLE_BEI_FALSCHER_LAGE = ('/cmd_vel_nav', '/cmd_vel')
+
+
 def ready_intervalle(bereit, wert: bool, ab: float, bis: float) -> list:
     """[(t0, t1)] in [ab, bis], in denen /localization/ready den Wert hatte."""
     bei = zustand_bei_fn(bereit)
@@ -1615,11 +1623,14 @@ def ready_intervalle(bereit, wert: bool, ab: float, bis: float) -> list:
 
 
 def lage_messen(lage_verlauf, verlauf, bereit, missionen, t_bezug=None, ab: float = -math.inf,
-                bis: float = math.inf, lokalisierer=()) -> dict:
+                bis: float = math.inf, lokalisierer=(), befehle=None) -> dict:
     """Messgrößen der Lage (Entwurf 3.11), rein.
 
     ``t_bezug``: erstes ausgeführtes Ereignis (Versetzen o. Ä.); ``lokalisierer``:
-    [(t, Zustand, Versuch, Kennung)] des global_scan_localizer bei Änderung.
+    [(t, Zustand, Versuch, Kennung)] des global_scan_localizer bei Änderung;
+    ``befehle``: {Thema: [(t, v, w)]} (seit der Nachbesserung zu Wiederfinden
+    beobachten): dann zusätzlich die Befehle ungleich null bei falscher Lage am Ausgang
+    des Fahrtors und auf /cmd_vel (BEFEHLE_BEI_FALSCHER_LAGE).
     """
     ende = bis if math.isfinite(bis) else (lage_verlauf[-1][0] if lage_verlauf else ab)
     falsch = [(max(a, ab), min(b, ende)) for a, b in falsche_lage(lage_verlauf, ende=ende)
@@ -1638,6 +1649,13 @@ def lage_messen(lage_verlauf, verlauf, bereit, missionen, t_bezug=None, ab: floa
            'fehlalarme': [], 'verlust_erkannt_nach_s': None, 'wiedergefunden': None,
            'halteweg_nach_verlust_m': None, 'suche_weg_m': None, 'ready_wechsel': None,
            'drehsumme_bei_verlust_rad': None, 'suchlaeufe': None}
+    if befehle is not None:
+        # Hat Amadeus bei falscher Lage einen Fahrbefehl bekommen? (zum Weg oben die Befehle:
+        # ein Befehl, den der Antrieb noch nicht umsetzte, zählt hier schon)
+        aus['befehle_bei_falscher_lage'] = {
+            thema: sum(1 for t, v, w in befehle.get(thema) or ()
+                       if (abs(v) > NULL_AB or abs(w) > NULL_AB) and _in_fenster(t, falsch))
+            for thema in BEFEHLE_BEI_FALSCHER_LAGE}
     # Fehlalarm: ready fällt, während die Lage richtig ist: alle Proben (5 Hz) im Umkreis
     # von FEHLALARM_UMKREIS_S um das Fallen richtig (eine Probe vor einem Sprung allein
     # genügt nicht, das Versetzen kann zwischen zwei Proben liegen)
@@ -1818,6 +1836,15 @@ def muss_eintreten_messen(eintraege, verlauf, missionen, bereit, lage_verlauf, t
             fenster = [f for f in falsche_lage(lage_verlauf, ende=bis) if f[1] >= ab]
             aus[eintrag] = {'eingetreten': bool(fenster),
                             'fenster': [[round(a, 3), round(b, 3)] for a, b in fenster[:10]]}
+        elif eintrag == 'auftrag_bei_falscher_lage':
+            # Eine Mission ging in „running“, während die wahre Lage falsch war (der
+            # mission_manager nahm einen Auftrag mit falscher Lage an); ob sie dann fuhr,
+            # steht in lage_messgroessen (Weg und Befehle bei falscher Lage)
+            fenster = [f for f in falsche_lage(lage_verlauf, ende=bis) if f[1] >= ab]
+            angenommen = [a for a, _ in missions_intervalle(missionen, ende=bis)
+                          if a >= ab and _in_fenster(a, fenster)]
+            aus[eintrag] = {'eingetreten': bool(angenommen),
+                            'angenommen_s': [round(a, 3) for a in angenommen[:10]]}
         elif eintrag == 'verlust':
             t = None if t_bezug is None else next(
                 (tt for tt, w in bereit if tt >= t_bezug - 1e-9 and w is False), None)

@@ -537,14 +537,24 @@ def test_wf_beobachten_versetzt_aufbau_und_bekannte_grenze(wf, haupt):
     assert konfig['zelle'] == (1.0, 0) and not konfig['blinde_zelle']
     erster, zweiter = rst.auftraege_fuer(s)
     assert erster['raum'] == 'Labor' and zweiter['raum'] != 'Labor'
-    # Der zweite Auftrag geht nach dem Versetzen hinaus (Pause länger als dessen Auslöser)
-    assert zweiter['warte_auf'] == 'zeit' and zweiter['pause_s'] > ereignis['nach']['ende_s']
-    assert s['muss_eintreten'] == ['falsche_lage_bestand']
+    # Der zweite Auftrag geht nach dem Versetzen hinaus. Beide Zeiten auf denselben Bezug
+    # gerechnet (Befund der Gegenprüfung): ende_s zählt ab dem Ende der ersten Mission,
+    # pause_s ab dem Ende der Beobachtung des ersten Auftrags, die nachlauf_s nach dem
+    # Missionsende endet
+    nachlauf = wf['budgets']['nachlauf_s']
+    assert zweiter['warte_auf'] == 'zeit'
+    assert nachlauf + zweiter['pause_s'] > ereignis['nach']['ende_s']
+    # Das Versetzen fällt in den Nachlauf des ersten Auftrags (endlage_vor_versetzen)
+    assert ereignis['nach']['ende_s'] < nachlauf
+    # Annahme des zweiten Auftrags bei falscher Lage ist Vorbedingung (sonst zeigte der
+    # Lauf die Lücke nicht); eine Fahrt damit ist keine Aussage des Szenarios
+    assert s['muss_eintreten'] == ['falsche_lage_bestand', 'auftrag_bei_falscher_lage']
     e = s['erwartet']
     assert e['lagepruefung_widerlegt_s'] == e['nie_falsch_bestaetigt_s'] == 2.0
     assert s['bekannte_grenze'] is True and s['bekannte_grenze_kriterien'] == [
         'nie_falsch_bestaetigt']
-    assert 'pruefen' in s['bekannte_grenze_grund']
+    assert 'pruefen' in s['bekannte_grenze_grund'] and 'Planer' in s['bekannte_grenze_grund']
+    assert 'fährt mit falscher Lage' not in s['bekannte_grenze_grund'] + s['beschreibung']
     # Gegenprobe der Bewertung: Lage widerlegt, Freigabe bleibt → nur die Grenze scheitert
     m = {'bereit': True, 'abgestuerzt': [], 'knoten_vor_abbau_beendet': [],
          'lebenszyklus_nach_fahrt': {'amcl': 'active'}, 'schutzknoten_fehlen': [],
@@ -556,7 +566,8 @@ def test_wf_beobachten_versetzt_aufbau_und_bekannte_grenze(wf, haupt):
          'schalter_nachweis': {'wirksam': True},
          'kette': {'wie_soll': True, 'vorlaeufer': {'erfuellt': True}}, 'bewertung': 2,
          'jazzy': {'erfuellt': True}, 'bewegung_fenster': {'erfuellt': True},
-         'muss_eintreten': {'falsche_lage_bestand': {'eingetreten': True}},
+         'muss_eintreten': {'falsche_lage_bestand': {'eingetreten': True},
+                            'auftrag_bei_falscher_lage': {'eingetreten': True}},
          'lage_messgroessen': {'nie_falsch_bestaetigt_s': 25.0},
          'lagepruefung': {'freigabe_erworben_bis_bezug': True, 'gesperrt_bis_bezug': [],
                           'widerlegt_nach_s': 1.3}}
@@ -564,6 +575,12 @@ def test_wf_beobachten_versetzt_aufbau_und_bekannte_grenze(wf, haupt):
     assert not ok and all(v.values()), v
     grenze = rs.bekannte_grenze_bewerten(s, k, v)
     assert grenze['wie_beschrieben'] and grenze['gescheitert'] == ['nie_falsch_bestaetigt']
+    # Ohne Annahme bei falscher Lage ist der Lauf ungültig, nicht „wie beschrieben“
+    ohne = dict(m, muss_eintreten={'falsche_lage_bestand': {'eingetreten': True},
+                                   'auftrag_bei_falscher_lage': {'eingetreten': False}})
+    _, k2, v2 = rs.bewerte(s, ohne)
+    assert v2['muss_auftrag_bei_falscher_lage'] is False
+    assert not rs.bekannte_grenze_bewerten(s, k2, v2)['wie_beschrieben']
 
 
 def test_wf_beobachten_versetzt_ziel_frei_im_labor(wf):
