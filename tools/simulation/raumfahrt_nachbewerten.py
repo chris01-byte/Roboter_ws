@@ -125,9 +125,15 @@ def nachbewerten(ordner, manifest_pfad=None) -> dict:
         st = alt['standort']
         waechter = _zeilen((st.get('waechter') or {}).get('verlauf'))
         mission = _zeilen((st.get('mission_manager') or {}).get('verlauf'))
+        # Seit Simulation Commit 20: mit dem Verlauf des Ablaufs (Stufe suchen) auch dessen
+        # Messgrößen; ohne ihn (aus, beobachten, pruefen) wie vorher
+        ablauf = (None if not isinstance(st.get('ablauf'), dict)
+                  else _zeilen(st['ablauf'].get('verlauf')))
         neu['standort'] = rs.standort_ergebnis(
             waechter, mission, bereit, befehle, verlauf, proben, missionen, text, start_wand,
-            neu, (szenario.get('erwartet') or {}).get('text_nie') or (), werkzeug)
+            neu, (szenario.get('erwartet') or {}).get('text_nie') or (), werkzeug,
+            ablauf=ablauf, lage_verlauf=lage_verlauf,
+            bleibt_nach=rs.suchen_bleibt_nach(szenario))
     for block in neu.get('auftraege') or ():
         t0, t1 = block.get('t_gesendet_s'), block.get('t_beobachtet_bis_s')
         if t0 is not None and t1 is not None:

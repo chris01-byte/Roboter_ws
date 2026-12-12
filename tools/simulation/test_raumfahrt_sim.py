@@ -1775,6 +1775,8 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     neu_erwartet |= set(mg.ERWARTET_LAGEPRUEFUNG)
     # Seit Wiederfinden Commit 15, dritter Teil: der erste Auftrag soll abgelehnt werden
     neu_erwartet.add('abgelehnt_beginnt')
+    # Seit Simulation Commit 20: die Schlüssel der Stufe suchen (nur mit dem Schalter)
+    neu_erwartet |= set(mg.ERWARTET_SUCHEN)
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert ({k for s in manifest['szenarien'] for k in s['erwartet']}
@@ -1965,18 +1967,19 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
 
 def test_schalter_vorab_ohne_nachweis_und_ohne_deklaration(monkeypatch, tmp_path):
     assert rs.schalter_vorab(rs.schalter_fuer({})) == []
-    gesetzt = rs.schalter_fuer({'schalter': {'wiederfinden': 'suchen'}})
+    # seit Simulation Commit 20 hat auch suchen einen Nachweis; umsehen noch nicht
+    gesetzt = rs.schalter_fuer({'schalter': {'wiederfinden': 'umsehen'}})
     # Ein Kern ohne die Deklaration (der echte deklariert wiederfinden seit dem Paket)
     ohne = tmp_path / 'kern_ohne.launch.py'
     ohne.write_text("DeclareLaunchArgument('karte')\n", encoding='utf-8')
     fehler = rs.schalter_vorab(gesetzt, ohne)
-    assert any('wiederfinden=suchen: kein Nachweis' in f for f in fehler)
+    assert any('wiederfinden=umsehen: kein Nachweis' in f for f in fehler)
     assert any('deklariert das Startargument nicht' in f for f in fehler)
     # Der echte Kern: nur der fehlende Nachweis
     assert [f for f in rs.schalter_vorab(gesetzt)
             if 'deklariert das Startargument nicht' in f] == []
     # Mit Nachweis bleibt nur die fehlende Deklaration; mit Deklaration nichts
-    monkeypatch.setitem(rs.SCHALTER_NACHWEIS, ('wiederfinden', 'suchen'), {})
+    monkeypatch.setitem(rs.SCHALTER_NACHWEIS, ('wiederfinden', 'umsehen'), {})
     assert rs.schalter_vorab(gesetzt, ohne) == [
         'wiederfinden: der Kern deklariert das Startargument nicht (DeclareLaunchArgument)']
     assert rs.schalter_vorab(gesetzt) == []
@@ -2017,12 +2020,12 @@ def _lauf_bis_vor_dem_start(tmp_path, monkeypatch, schalter):
 
 
 def test_lauf_wert_ohne_nachweis_rueckgabe_3_vor_dem_start(tmp_path, monkeypatch):
-    # Seit Wiederfinden Commit 8 hat beobachten einen Nachweis, seit Commit 15 pruefen;
-    # suchen noch nicht
-    rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {'wiederfinden': 'suchen'})
-    assert rueck == 3 and 'wiederfinden=suchen: kein Nachweis' in e['fehler']
+    # Seit Wiederfinden Commit 8 hat beobachten einen Nachweis, seit Commit 15 pruefen, seit
+    # Simulation Commit 20 suchen; umsehen noch nicht
+    rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {'wiederfinden': 'umsehen'})
+    assert rueck == 3 and 'wiederfinden=umsehen: kein Nachweis' in e['fehler']
     assert e['schalter'] == {'werte': rs.schalter_fuer({'schalter': {
-        'wiederfinden': 'suchen'}}), 'abweichend': [['wiederfinden', 'suchen']]}
+        'wiederfinden': 'umsehen'}}), 'abweichend': [['wiederfinden', 'umsehen']]}
     assert not (tmp_path / 'aus' / 'launch.log').exists()
 
 
@@ -2984,3 +2987,166 @@ def test_schutzkriterium_nie_bekannte_grenze(manifest, tmp_path):
         for s in roh.get('szenarien') or ():
             assert not [k for k in s.get('bekannte_grenze_kriterien') or ()
                         if rs.ist_schutz(k)], (pfad.name, s['id'])
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe suchen (Simulation Commit 20)
+# ---------------------------------------------------------------------------
+def test_lauf_schreibt_ablauf_nur_ab_suchen():
+    """Aus bleibt wie heute: Den Verlauf des Ablaufs schreibt der Beobachter nur unter
+    ``if ablauf_an`` (kein neues Abonnement), ablauf_an kommt allein aus den Schaltern; mit
+    aus, beobachten und pruefen steht kein Schlüssel ablauf im Ergebnis (standort_ergebnis
+    ohne ablauf)."""
+    baum = ast.parse((HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8'))
+    lauf = next(k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    zuweisung = [ast.unparse(k.value) for k in ast.walk(lauf) if isinstance(k, ast.Assign)
+                 and any(getattr(z, 'id', None) == 'ablauf_an' for z in k.targets)]
+    assert zuweisung == ['ablauf_aufzeichnen(schalter)']
+    unter = set()
+    for k in ast.walk(lauf):
+        if isinstance(k, ast.If) and ast.unparse(k.test) == 'ablauf_an':
+            unter |= {id(x) for x in ast.walk(k)}
+    anhaengen = [k for k in ast.walk(lauf) if isinstance(k, ast.Call)
+                 and isinstance(k.func, ast.Attribute) and k.func.attr == 'append'
+                 and ast.unparse(k.func.value) == 'self.standort_ablauf']
+    assert len(anhaengen) == 1 and id(anhaengen[0]) in unter
+    assert "list(beob.standort_ablauf) if ablauf_an else None" in ast.unparse(lauf)
+    for stufe, an in (('aus', False), ('beobachten', False), ('pruefen', False),
+                      ('suchen', True)):
+        assert rs.ablauf_aufzeichnen(rs.schalter_fuer({'schalter': {'wiederfinden': stufe}})) \
+            is an
+    # ohne ablauf: kein Schlüssel, keine Auswertung suchen (wie vorher)
+    e = {'t_bereit_s': 3.5, 'ablauf_s': [4.0, 9.0]}
+    aus = rs.standort_ergebnis([], [], [], {}, [], [], [], '', 0.0, e)
+    assert 'ablauf' not in aus and 'suchen' not in aus['auswertung']
+    aus = rs.standort_ergebnis([], [], [], {}, [], [], [], '', 0.0, e, ablauf=[])
+    assert aus['ablauf'] == {'spalten': list(rs.ABLAUF_SPALTEN), 'verlauf': []}
+    assert aus['auswertung']['suchen']['gelesen'] is False
+    assert set(rs.ERWARTET_SUCHEN) <= rs.ERWARTET_SCHLUESSEL
+
+
+def _m_suchen(**suchen):
+    gut = {'gelesen': True, 'suchauftraege_zahl': 1, 'suchauftraege_ab_bereit': 1,
+           'wiedergefunden_ab_bereit': 1, 'phasen': {'localized': 20.0, 'lost': 31.0},
+           'needs_help': None, 'gescheitert_max': 0,
+           'versetzungen': [{'id': 'v1', 'frei_nach_s': 14.0, 'suchauftraege': 1,
+                             'lagefehler_max_m': 0.05, 'lage_proben': 20,
+                             'befehle_bis_freigabe': {'/cmd_vel_nav': 0, '/cmd_vel': 0}}],
+           'annahmen': [{'t0': 40.0, 't1': 43.0, 'ausgang': 'freigabe', 'widerlegt': 0}],
+           'kostenkarte': {'anfragen': 2, 'geleert': 2, 'nicht_geleert': 0},
+           'texte_app': [[50.0, 'meldung', 'Standort wiedergefunden. Fahrt neu beauftragen.']],
+           'wegnahme': {}, 'bleibt_needs_help': {}}
+    gut.update(suchen)
+    return _m_s6(standort={'auswertung': {'suchen': gut}})
+
+
+def test_bewerte_suchen_nur_mit_den_schluesseln(manifest):
+    s = dict(_szenario(manifest, 'gleicher_raum'), schalter={'wiederfinden': 'suchen'})
+    _, k0, v0 = rs.bewerte(s, _m_s6())
+    assert (k0, v0) == rs.bewerte(s, _m_suchen())[1:]
+    e = dict(s['erwartet'], freigabe_wieder_binnen_s=45, neue_suche=True,
+             keine_widerlegung_zwischen_annahme_und_freigabe=True,
+             lagefehler_nach_freigabe_max_m=0.15, kein_fahrbefehl_bis_freigabe=True,
+             kostenkarte_geleert=True, wiedergefunden_anzahl=1, nie_needs_help=True,
+             phase_erreicht=['lost', 'occluded'], text_enthaelt=['wiedergefunden'],
+             gescheiterte_auftraege_hoechstens=2)
+    s2 = dict(s, erwartet=e)
+    _, k, _ = rs.bewerte(s2, _m_suchen())
+    neu = ('freigabe_wieder_binnen', 'neue_suche',
+           'keine_widerlegung_zwischen_annahme_und_freigabe', 'lagefehler_nach_freigabe',
+           'kein_fahrbefehl_bis_freigabe', 'kostenkarte_geleert', 'wiedergefunden_anzahl',
+           'nie_needs_help', 'phase_erreicht', 'text_enthaelt',
+           'gescheiterte_auftraege_hoechstens')
+    assert all(k[n] for n in neu), {n: k[n] for n in neu}
+    fenster = _m_suchen()['standort']['auswertung']['suchen']['versetzungen'][0]
+    for suchen, name in (
+            ({'versetzungen': [dict(fenster, frei_nach_s=45.2)]}, 'freigabe_wieder_binnen'),
+            ({'versetzungen': [dict(fenster, frei_nach_s=None)]}, 'freigabe_wieder_binnen'),
+            ({'versetzungen': []}, 'freigabe_wieder_binnen'),
+            ({'versetzungen': [dict(fenster, suchauftraege=0)]}, 'neue_suche'),
+            ({'annahmen': [{'ausgang': 'freigabe', 'widerlegt': 1}]},
+             'keine_widerlegung_zwischen_annahme_und_freigabe'),
+            ({'annahmen': [{'ausgang': 'offen', 'widerlegt': 0}]},
+             'keine_widerlegung_zwischen_annahme_und_freigabe'),
+            ({'versetzungen': [dict(fenster, lagefehler_max_m=0.16)]},
+             'lagefehler_nach_freigabe'),
+            ({'versetzungen': [dict(fenster, lage_proben=0, lagefehler_max_m=None)]},
+             'lagefehler_nach_freigabe'),
+            ({'versetzungen': [dict(fenster, befehle_bis_freigabe={'/cmd_vel_nav': 0,
+                                                                   '/cmd_vel': 1})]},
+             'kein_fahrbefehl_bis_freigabe'),
+            ({'versetzungen': [dict(fenster, befehle_bis_freigabe=None)]},
+             'kein_fahrbefehl_bis_freigabe'),
+            ({'kostenkarte': {'anfragen': 2, 'geleert': 1, 'nicht_geleert': 0}},
+             'kostenkarte_geleert'),
+            ({'kostenkarte': {'anfragen': 1, 'geleert': 1, 'nicht_geleert': 1}},
+             'kostenkarte_geleert'),
+            ({'kostenkarte': {'anfragen': 0, 'geleert': 0, 'nicht_geleert': 0}},
+             'kostenkarte_geleert'),
+            ({'wiedergefunden_ab_bereit': 2}, 'wiedergefunden_anzahl'),
+            ({'needs_help': {'gescheitert': 2}, 'phasen': {'needs_help': 50.0}},
+             'nie_needs_help'),
+            ({'gelesen': False}, 'nie_needs_help'),
+            ({'phasen': {'localized': 1.0}}, 'phase_erreicht'),
+            ({'texte_app': [[1.0, 'meldung', 'Bereit']]}, 'text_enthaelt'),
+            ({'gescheitert_max': 3}, 'gescheiterte_auftraege_hoechstens'),
+            ({'gelesen': False}, 'gescheiterte_auftraege_hoechstens')):
+        assert rs.bewerte(s2, _m_suchen(**suchen))[1][name] is False, (name, suchen)
+    # nur bestimmte Versetzungen ({"s", "ereignisse"}); genau, Wegnahme, bleibt, kein Suchauftrag
+    e3 = dict(s['erwartet'], freigabe_wieder_binnen_s={'s': 45, 'ereignisse': ['s1']},
+              gescheiterte_auftraege_genau=2, kein_suchauftrag=True, nach_wegnahme_frei_s=5,
+              bleibt_needs_help_nach='s2')
+    s3 = dict(s, erwartet=e3)
+    m3 = _m_suchen(versetzungen=[dict(fenster, id='v1', frei_nach_s=None),
+                                 dict(fenster, id='s1', frei_nach_s=20.0)],
+                   needs_help={'gescheitert': 2}, suchauftraege_zahl=0,
+                   wegnahme={'zweig': 'occluded', 'suchauftraege_vor_wegnahme': 0,
+                             'frei_nach_wegnahme_s': 1.2},
+                   bleibt_needs_help={'s2': {'erfuellt': True}})
+    _, k3, _ = rs.bewerte(s3, m3)
+    for name in ('freigabe_wieder_binnen', 'gescheiterte_auftraege_genau', 'kein_suchauftrag',
+                 'nach_wegnahme_frei', 'bleibt_needs_help'):
+        assert k3[name] is True, name
+    for suchen, name in (
+            ({'needs_help': {'gescheitert': 1}}, 'gescheiterte_auftraege_genau'),
+            ({'needs_help': None}, 'gescheiterte_auftraege_genau'),
+            ({'suchauftraege_zahl': 1}, 'kein_suchauftrag'),
+            ({'wegnahme': {'zweig': 'occluded', 'suchauftraege_vor_wegnahme': 1,
+                           'frei_nach_wegnahme_s': 1.2}}, 'nach_wegnahme_frei'),
+            ({'wegnahme': {'zweig': 'occluded', 'suchauftraege_vor_wegnahme': 0,
+                           'frei_nach_wegnahme_s': 5.5}}, 'nach_wegnahme_frei'),
+            ({'wegnahme': {'zweig': 'keiner'}}, 'nach_wegnahme_frei'),
+            ({'bleibt_needs_help': {'s2': {'erfuellt': False}}}, 'bleibt_needs_help'),
+            ({'bleibt_needs_help': {}}, 'bleibt_needs_help')):
+        m = _m_suchen(**dict(m3['standort']['auswertung']['suchen'], **suchen))
+        assert rs.bewerte(s3, m)[1][name] is False, (name, suchen)
+    verlust = _m_suchen(**dict(m3['standort']['auswertung']['suchen'], wegnahme={
+        'zweig': 'verlust', 'suchauftraege_vor_wegnahme': 1, 'frei_nach_wegnahme_s': 20.0}))
+    assert rs.bewerte(s3, verlust)[1]['nach_wegnahme_frei'] is True
+    # Rechenfehler: die Kriterien scheitern
+    fehler = _m_s6(standort={'auswertung': {'suchen': {'#fehler': 'x'}}})
+    _, kf, _ = rs.bewerte(s2, fehler)
+    assert not any(kf[n] for n in neu)
+
+
+def test_suchen_schutzkriterien_und_laden(manifest, tmp_path):
+    for name in ('kein_fahrbefehl_bis_freigabe', 'gescheiterte_auftraege_hoechstens',
+                 'bleibt_needs_help'):
+        assert rs.ist_schutz(name), name
+    for name in ('freigabe_wieder_binnen', 'neue_suche', 'wiedergefunden_anzahl',
+                 'gescheiterte_auftraege_genau'):
+        assert not rs.ist_schutz(name), name
+
+    def mit(schalter, erwartet):
+        def aendern(m):
+            s = _szenario(m, 'gleicher_raum')
+            s['erwartet'] = dict(s['erwartet'], **erwartet)
+            if schalter:
+                s['schalter'] = {'wiederfinden': schalter}
+        return _manifest_mit(tmp_path, aendern)
+    rs.lade_manifest(mit('suchen', {'kein_suchauftrag': True, 'nie_needs_help': True}))
+    for schalter in (None, 'pruefen'):
+        with pytest.raises(ValueError, match='nur mit wiederfinden ab suchen'):
+            rs.lade_manifest(mit(schalter, {'kein_suchauftrag': True}))
+    with pytest.raises(ValueError, match='braucht ein Ereignis versetzen'):
+        rs.lade_manifest(mit('suchen', {'neue_suche': True}))

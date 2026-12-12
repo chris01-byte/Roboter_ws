@@ -2686,6 +2686,86 @@ gemessenen Annahme des Antriebsmodells. Simulation unter Jazzy mit (meist) ideal
 Odometrie, ohne HWT-Wächter im Tor, Last zweier Stapel; Fehlalarme an echten Karten,
 Rauschen und Rechenzeit belegt erst der Jetson (Entwurf 6.4).
 
+## Wiederfinden suchen (Simulation Commit 20, 12.12.2026)
+
+Dritter Schalterwert: `"schalter": {"wiederfinden": "suchen"}` startet den Kern mit
+`wiederfinden:=suchen`. Dann sucht der Wächter nach einem Verlust im Stand selbst neu
+(Entwurf Wiederfinden 2.5, 3.2): Er wartet auf Stillstand (`/odom`), startet einen
+Vollscan-Auftrag wie beim Start, leert die lokale Kostenkarte über den Dienst von Nav2,
+zählt gescheiterte Aufträge (höchstens 2 je Fall) und meldet danach „braucht Hilfe“;
+Schieben oder Drehen von Hand (Bewegung ohne Befehl) beginnt einen neuen Fall. Mit `aus`,
+`beobachten` und `pruefen` bleiben Soll, Lesung, Abonnements und Ergebnis wie auf `cded7d9`.
+
+**Tabellen** (`raumfahrt_messgroessen.py`):
+
+| Tabelle | Eintrag für suchen | Herkunft, Test |
+|---|---|---|
+| `SCHALTER_NACHWEIS` | Knotensatz wie heute; Lokalisierer und mission_manager wie pruefen; Wächter wie pruefen, dazu `auto_relocalization` true und die Vorgaben aus `_setup_relocalization`: `relocalization_orders_without_turn` 2, `relocalization_pause_s` 5,0, `relocalization_order_timeout_s` 60,0, `standstill_time_s` 1,0, `episode_reset_distance_m` 1,0, `local_costmap_clear_service` `/local_costmap/clear_entirely_local_costmap` | `WIEDERFINDEN_SCHALTER` des Kerns und des Prüfwerkzeugs ab suchen; die Vorgaben mit `ast` aus dem Wächter, Namen aus `relocalization_policy` aufgelöst; pruefen bleibt mit `auto_relocalization` false |
+| `KNOTEN_MODULE_SCHALTER['wiederfinden']` | unverändert: der Ablauf `relocalization_policy` steht seit Commit 15 darin (der Wächter importiert ihn auf oberster Ebene); ab suchen lädt der Wächter dazu nur `nav2_msgs.srv` (installiert, nicht aus `src/`) | Test: Importe des Wächters transitiv, Pflichtvergleich „Wiederfinden-Ablauf“ ab suchen in `raumfahrt_pruefen` |
+| `KETTE_SCHALTER` | gleich pruefen: `raumfahrt_pruefen.WIEDERFINDEN_QUELLEN` und `WIEDERFINDEN_EMPFAENGER` nennen ab suchen nichts Neues. Suchaufträge laufen über den Zustand des Lokalisierers, das Leeren der Kostenkarte ist ein Dienst (kein Thema): belegt über den Parameter im Nachweis und die Zeilen im Log | Test gegen die Listen des Prüfwerkzeugs; `kette_soll(suchen) == kette_soll(pruefen)` |
+
+**Verlauf des Ablaufs** (nur ab suchen, `ablauf_aufzeichnen`): Ab suchen sendet der Wächter
+im Status den Block `relocalization` und die Phase des Ablaufs als `phase`. Der Beobachter
+liest den Status schon heute; nur mit dem Schalter schreibt er einen dritten Verlauf bei
+Änderung (`ABLAUF_SPALTEN`: Phase, Fall, gescheiterte Aufträge, erlaubte Aufträge, Ursache,
+Versetzen vermutet, Grund und Text der Hilfe, Zustand und Ergebnis des Auftrags, jüngstes
+Urteil, Suche hier möglich, steht, erster Start, hält, Fehler, Anfragen, Fehler und Ergebnis
+beim Leeren der Kostenkarte) in `ergebnis.standort.ablauf`. Dazu die Zeilen des Wächters im
+Log (`ablauf_log`, wörtlich wie `RELOCALIZATION_*_LOG` und `COSTMAP_*_LOG` des Wächters,
+ein Test liest sie mit `ast`): „Wiederfinden: Freigabe entzogen“, „Suchauftrag n von m
+(Fall e)“, „braucht Hilfe“, „Standort wiedergefunden“, „Kartenwechsel“, „Lokale Kostenkarte
+wird geleert / geleert / nicht geleert“. Ablehnungen und Meldungen des mission_manager stehen
+wie seit pruefen im Verlauf `mission_manager`. Kein neues Abonnement (ast-Test).
+
+**Messgrößen** (`suchen_messen`, in `ergebnis.standort.auswertung.suchen`, auch in
+`raumfahrt_nachbewerten.py`): je ausgeführtem Versetzen ein Fenster bis zum nächsten
+(`versetzungen_messen`: Fallen von ready oder schon false, Freigabe danach, Lagefehler AMCL
+gegen wahr ab der Freigabe bei ready true, Suchaufträge und „wiedergefunden“ im Fenster,
+Fahrbefehle ungleich null vom Versetzen bis zur Freigabe); je Annahme eines Suchauftrags ab
+„bereit“ bis zu ihrem Ende die Proben `refuted` (`annahmen_messen`; die Annahme steht im
+Takt des Status, also bis zu 0,2 s nach der im Wächter); Phasen ab „bereit“; Zahl der
+Suchaufträge; Eintritt in `needs_help` mit gescheiterten Aufträgen, Grund und Text; größter
+Zähler gescheiterter Aufträge; Kostenkarte; Texte der App (Meldung und Standorttext des
+mission_manager); Zugestellt (`wegnahme_messen`: Phasen zwischen Zustellen und Wegnahme,
+Zweig occluded/Verlust/keiner, Suchaufträge davor, Zeit bis zur Freigabe danach);
+`bleibt_needs_help_messen` nach einem Ereignis.
+
+**Neue Schlüssel in `erwartet`** (nur ab suchen, sonst Fehler beim Laden;
+`ERWARTET_SUCHEN`, je mit Test):
+
+| Schlüssel | Kriterium | S/F |
+|---|---|---|
+| `freigabe_wieder_binnen_s` (Zahl oder `{"s", "ereignisse"}`) | nach dem Versetzen fiel ready (oder war schon false) und kam binnen der Grenze ab dem Versetzen wieder; „Freigabe blieb“ zählt nicht als wieder. Ohne `ereignisse` jedes Versetzen | F |
+| `neue_suche` | nach jedem Versetzen mindestens ein Suchauftrag (Zeile im Log) | F |
+| `keine_widerlegung_zwischen_annahme_und_freigabe` | zwischen jeder Annahme ab „bereit“ und ihrem Ende keine Probe `refuted`; mindestens eine Annahme endete mit der Freigabe | F |
+| `lagefehler_nach_freigabe_max_m` | ab jeder Freigabe nach einem Versetzen bis zum Ende seines Fensters (bei ready true) Lagefehler höchstens die Grenze (Entwurf 6.3: 0,15 m) | F |
+| `gescheiterte_auftraege_genau` | needs_help erreicht, beim Eintritt genau so viele gescheiterte Aufträge | F |
+| `gescheiterte_auftraege_hoechstens` | nie mehr gescheiterte Aufträge in einem Fall | S |
+| `phase_erreicht` (Liste) | eine der Phasen meldete der Wächter ab „bereit“ | F |
+| `nie_needs_help` | nie needs_help | F |
+| `wiedergefunden_anzahl` | genau so oft „Standort wiedergefunden“ im Log ab „bereit“ | F |
+| `text_enthaelt` (Liste) | jeder Text in Meldung oder Standorttext des mission_manager (was die App zeigt) | F |
+| `kein_fahrbefehl_bis_freigabe` | vom Versetzen bis zur Freigabe danach (ohne: bis zum Fensterende) kein Befehl ungleich null auf `/cmd_vel_nav` und `/cmd_vel` | S |
+| `kostenkarte_geleert` | jede Anfrage zum Leeren der lokalen Kostenkarte beantwortet (Entscheidung 3.12 b) | F |
+| `kein_suchauftrag` | kein Suchauftrag im ganzen Lauf | F |
+| `nach_wegnahme_frei_s` | Zugestellt: nur occluded (kein Verlust) → kein Suchauftrag vor der Wegnahme und frei binnen der Grenze danach; mit Verlust nur festgehalten; weder noch: nicht erfüllt | F |
+| `bleibt_needs_help_nach` (id) | nach dem Ereignis jede Zeile des Wächters in needs_help, ready nie true | S |
+
+Schutzkriterien (`SCHUTZ_KRITERIEN`) neu: `kein_fahrbefehl_bis_freigabe`,
+`gescheiterte_auftraege_hoechstens`, `bleibt_needs_help` (nie bekannte Grenze).
+
+**Entwicklungslauf** (Notizordner, nicht im Repository; G1, versetzt im Stand an die
+eindeutige Lage Nr. 3 der Lagenschau, 1,78 m und 90° mit Kreisel): Nachweis wirksam, Kette
+wie Soll, 21/22 Kriterien, 10/10 Vorbedingungen. Ready false 0,80 s nach dem Versetzen,
+Suchauftrag 1 von 2 nach 4,2 s, Annahme nach 9,0 s ohne Probe `refuted`, Freigabe nach
+11,8 s, Lagefehler danach höchstens 0,053 m, Kostenkarte zweimal geleert (Verlust, Treffer
+bestätigt), kein Fahrbefehl bis zur Freigabe, der zweite Auftrag kam an. Nicht erfüllt nur
+die eigene Probe `text_enthaelt` „Standort wiedergefunden“: Der Auftrag kam 30 ms nach der
+Freigabe, die App zeigte den Text nie (kein Kriterium aus 6.3). Beobachtet: Der Fall zählt
+während der Drehung von Hand bei jeder Auslösung der Bewegung ohne Befehl weiter (Fall 1 bis
+17 in 3,1 s Drehung); der Zähler gescheiterter Aufträge beginnt dabei jedes Mal bei null
+(Entwurf 2.5).
+
 ## Tests
 
 ```bash

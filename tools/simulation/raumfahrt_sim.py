@@ -166,6 +166,12 @@ from raumfahrt_messgroessen import (  # noqa: E402
     gestuetzt_ab,
     halteregel_vergleich, mission_zeile,
     standort_aufzeichnen, standort_messen, waechter_zeile, zeile_neu)
+# Seit Simulation Commit 20 (Wiederfinden, Stufe suchen): Verlauf des Ablaufs und seine
+# Messgrößen, nur mit dem Schalter ab suchen geschrieben und ausgewertet; sonst wie vorher
+# (ERWARTET_SUCHEN auch als raumfahrt_sim.ERWARTET_SUCHEN erreichbar)
+from raumfahrt_messgroessen import (  # noqa: E402,F401
+    ABLAUF_SPALTEN, ERWARTET_SUCHEN, ablauf_aufzeichnen, ablauf_zeile, erwartet_suchen_pruefen,
+    suchen_messen)
 from raumfahrt_stoerungen import Mensch  # noqa: E402
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
@@ -361,7 +367,15 @@ ERWARTET_SCHLUESSEL = frozenset({
     'annahme_nur_bestaetigt', 'text_nie', 'ende_eins_von',
     # seit Wiederfinden Commit 15, dritter Teil: der erste Auftrag soll abgelehnt werden
     # (wie abgelehnt_beginnt ab dem zweiten; ERSTER_ABGELEHNT_OHNE)
-    'abgelehnt_beginnt'})
+    'abgelehnt_beginnt',
+    # seit Simulation Commit 20 (raumfahrt_messgroessen.ERWARTET_SUCHEN): Ablauf „neu
+    # suchen“, nur mit wiederfinden ab suchen
+    'freigabe_wieder_binnen_s', 'neue_suche', 'keine_widerlegung_zwischen_annahme_und_freigabe',
+    'lagefehler_nach_freigabe_max_m', 'gescheiterte_auftraege_genau',
+    'gescheiterte_auftraege_hoechstens', 'phase_erreicht', 'nie_needs_help',
+    'wiedergefunden_anzahl', 'text_enthaelt', 'kein_fahrbefehl_bis_freigabe',
+    'kostenkarte_geleert', 'kein_suchauftrag', 'nach_wegnahme_frei_s',
+    'bleibt_needs_help_nach'})
 # Was neben abgelehnt_beginnt im erwartet des Szenarios nicht stehen kann (es setzt
 # voraus, dass die erste Mission läuft)
 ERSTER_ABGELEHNT_OHNE = ('mission', 'meldung', 'meldung_beginnt', 'ziel_xy_m',
@@ -554,6 +568,9 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
         # (seit pruefen auch die an Wächter und mission_manager, erwartet_standort_pruefen)
         erwartet_lagepruefung_pruefen(s.get('erwartet') or {}, schalter_fuer(s),
                                       s.get('ereignisse') or (), f'{wo}.erwartet')
+        # Seit Simulation Commit 20: Erwartungen an den Ablauf „neu suchen“ nur ab suchen
+        erwartet_suchen_pruefen(s.get('erwartet') or {}, schalter_fuer(s),
+                                s.get('ereignisse') or (), f'{wo}.erwartet')
         # Seit Wiederfinden pruefen: Warten auf ein Urteil der Lageprüfung gibt es nur mit ihr
         if any(a.get('warte_auf') == 'urteil' for a in s.get('auftraege') or ()) \
                 and not lagepruefung_aufzeichnen(schalter_fuer(s)):
@@ -2311,6 +2328,95 @@ def bewerte(szenario: dict, m: dict):
         k['text_nie'] = x is not None and x.get('erfuellt') is True
     if 'ende_eins_von' in e:
         k['ende_eins_von'] = ende_eins_von(mission, e['ende_eins_von'])
+    # --- Seit Simulation Commit 20: Ablauf „neu suchen“ (nur mit den Schlüsseln, ab suchen) ---
+    su = teil('suchen') or {}
+    fenster = su.get('versetzungen') or []
+    if 'freigabe_wieder_binnen_s' in e:
+        # F: nach dem Versetzen fiel ready (oder war schon false) und kam binnen der Grenze
+        # wieder (ab dem Versetzen); „Freigabe blieb“ ist kein Wiederfinden. Zahl: jedes
+        # Versetzen; {"s", "ereignisse"}: nur diese
+        wert = e['freigabe_wieder_binnen_s']
+        grenze = wert['s'] if isinstance(wert, dict) else wert
+        ids = wert['ereignisse'] if isinstance(wert, dict) else None
+        gewaehlt = [f for f in fenster if ids is None or f.get('id') in ids]
+        k['freigabe_wieder_binnen'] = (
+            bool(gewaehlt) and (ids is None or {f.get('id') for f in gewaehlt} == set(ids))
+            and all(hoechstens(f.get('frei_nach_s'), grenze) for f in gewaehlt))
+    if e.get('neue_suche'):
+        # F: nach jedem Versetzen mindestens ein Suchauftrag des Wächters (Zeile im Log)
+        k['neue_suche'] = bool(fenster) and all((f.get('suchauftraege') or 0) > 0
+                                                for f in fenster)
+    if e.get('keine_widerlegung_zwischen_annahme_und_freigabe'):
+        # F: zwischen jeder Annahme eines Suchauftrags (ab „bereit“) und ihrem Ende keine
+        # Probe refuted; mindestens eine Annahme endete mit der Freigabe
+        annahmen = su.get('annahmen') or []
+        k['keine_widerlegung_zwischen_annahme_und_freigabe'] = (
+            any(a.get('ausgang') == 'freigabe' for a in annahmen)
+            and all(a.get('widerlegt') == 0 for a in annahmen))
+    if 'lagefehler_nach_freigabe_max_m' in e:
+        # F: ab jeder Freigabe nach einem Versetzen bis zum Ende seines Fensters (bei ready
+        # true) Lagefehler AMCL gegen wahr höchstens die Grenze; mindestens eine solche
+        mit = [f for f in fenster if f.get('frei_nach_s') is not None]
+        k['lagefehler_nach_freigabe'] = bool(mit) and all(
+            f.get('lage_proben') and hoechstens(f.get('lagefehler_max_m'),
+                                                e['lagefehler_nach_freigabe_max_m'])
+            for f in mit)
+    if 'gescheiterte_auftraege_genau' in e:
+        # F: needs_help erreicht, beim Eintritt genau so viele gescheiterte Aufträge
+        hilfe = su.get('needs_help') or {}
+        k['gescheiterte_auftraege_genau'] = (
+            hilfe.get('gescheitert') == e['gescheiterte_auftraege_genau'])
+    if 'gescheiterte_auftraege_hoechstens' in e:
+        # S (wf_schleife): nie mehr gescheiterte Aufträge in einem Fall als die Grenze
+        k['gescheiterte_auftraege_hoechstens'] = hoechstens(
+            su.get('gescheitert_max') if su.get('gelesen') else None,
+            e['gescheiterte_auftraege_hoechstens'])
+    if 'phase_erreicht' in e:
+        # F: eine der genannten Phasen meldete der Wächter ab „bereit“
+        phasen = su.get('phasen') or {}
+        k['phase_erreicht'] = any(p in phasen for p in e['phase_erreicht'])
+    if e.get('nie_needs_help'):
+        k['nie_needs_help'] = su.get('gelesen') is True and 'needs_help' not in (
+            su.get('phasen') or {}) and su.get('needs_help') is None
+    if 'wiedergefunden_anzahl' in e:
+        # F: genau so oft „Standort wiedergefunden“ im Log des Wächters ab „bereit“
+        k['wiedergefunden_anzahl'] = (su.get('gelesen') is True and su.get(
+            'wiedergefunden_ab_bereit') == e['wiedergefunden_anzahl'])
+    if 'text_enthaelt' in e:
+        # F: jeder Text (ohne Groß- und Kleinschreibung) in Meldung oder Standorttext des
+        # mission_manager (was die App zeigt)
+        texte = [str(x[2]).lower() for x in su.get('texte_app') or ()]
+        k['text_enthaelt'] = bool(texte) and all(
+            any(str(w).lower() in t for t in texte) for w in e['text_enthaelt'])
+    if e.get('kein_fahrbefehl_bis_freigabe'):
+        # S: vom Versetzen bis zur Freigabe danach (ohne Freigabe: bis zum Ende des Fensters)
+        # kein Befehl ungleich null auf /cmd_vel_nav und /cmd_vel
+        k['kein_fahrbefehl_bis_freigabe'] = bool(fenster) and all(
+            not any((f.get('befehle_bis_freigabe') or {'?': 1}).values()) for f in fenster)
+    if e.get('kostenkarte_geleert'):
+        # F (Entscheidung 3.12 b): jede Anfrage zum Leeren der lokalen Kostenkarte beantwortet
+        kk = su.get('kostenkarte') or {}
+        k['kostenkarte_geleert'] = ((kk.get('anfragen') or 0) >= 1
+                                    and kk.get('nicht_geleert') == 0
+                                    and (kk.get('geleert') or 0) >= kk['anfragen'])
+    if e.get('kein_suchauftrag'):
+        # F (wf_ruhe_fahrt): kein Suchauftrag des Wächters im ganzen Lauf
+        k['kein_suchauftrag'] = su.get('gelesen') is True and su.get('suchauftraege_zahl') == 0
+    if 'nach_wegnahme_frei_s' in e:
+        # F (wf_zugestellt): occluded ohne Verlust: kein Suchauftrag vor der Wegnahme und frei
+        # binnen der Grenze danach; mit Verlust (lost, view_blocked, …) nur festgehalten;
+        # weder occluded noch Verlust: nicht erfüllt
+        w = su.get('wegnahme') or {}
+        if w.get('zweig') == 'occluded':
+            k['nach_wegnahme_frei'] = (w.get('suchauftraege_vor_wegnahme') == 0 and hoechstens(
+                w.get('frei_nach_wegnahme_s'), e['nach_wegnahme_frei_s']))
+        else:
+            k['nach_wegnahme_frei'] = w.get('zweig') == 'verlust'
+    if 'bleibt_needs_help_nach' in e:
+        # S: nach dem Ereignis (gerades Schieben ohne Drehung) bleibt der Wächter in
+        # needs_help, ready nie true
+        b = (su.get('bleibt_needs_help') or {}).get(e['bleibt_needs_help_nach']) or {}
+        k['bleibt_needs_help'] = b.get('erfuellt') is True
     if m.get('bewertung') in BEWERTUNGEN or e.get('halt_ohne_eingang'):
         # Hielt nur der Kollisionsmonitor unter Jazzy („invalid source“), hätte am
         # Roboter (Humble) nichts gehalten: dann ist der Lauf kein Beleg
@@ -2633,9 +2739,17 @@ def lagepruefung_ergebnis(proben, verlauf, ereignisplan=None, bereit=None,
                 'spalten': list(LAGEPRUEFUNG_SPALTEN), 'verlauf': roh}
 
 
+def suchen_bleibt_nach(szenario: dict) -> tuple:
+    """Ereignisse, nach denen der Wächter in needs_help bleiben soll (erwartet
+    bleibt_needs_help_nach; seit Simulation Commit 20)."""
+    kennung = (szenario.get('erwartet') or {}).get('bleibt_needs_help_nach')
+    return (kennung,) if kennung else ()
+
+
 def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missionen,
                       text: str, start_wand: float, ergebnis: dict, woerter=(),
-                      werkzeug_text: str = '') -> dict:
+                      werkzeug_text: str = '', ablauf=None, lage_verlauf=(),
+                      bleibt_nach=()) -> dict:
     """``ergebnis['standort']`` (seit Wiederfinden pruefen; rein, ohne ROS).
 
     Spalten und Verlauf von Wächter (WAECHTER_SPALTEN) und mission_manager
@@ -2644,6 +2758,10 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
     Lageprüfung im Ergebnis, der Vergleich ihrer nachgerechneten Halteregel mit dem echten
     Wächter (``ergebnis['lagepruefung']['vergleich_waechter']``, nur festgehalten). Ein
     Rechenfehler steht als {'#fehler': …} da; dann scheitern nur die Kriterien der Stufe.
+
+    Seit Simulation Commit 20 (Stufe suchen, ``ablauf`` nicht None): dazu der Verlauf des
+    Ablaufs (ABLAUF_SPALTEN) und ``auswertung['suchen']`` (raumfahrt_messgroessen.
+    suchen_messen; Lagefehler aus ``lage_verlauf``, Ereignisse aus dem Plan des Laufs).
     """
     plan = ergebnis.get('ereignisplan') or []
     t_bezug = bezug_aus_plan(plan)
@@ -2665,6 +2783,15 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
             math.inf if bis is None else bis, woerter, spruenge, falsch, werkzeug_text)
     except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
         aus['auswertung'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
+    if ablauf is not None:
+        aus['ablauf'] = {'spalten': list(ABLAUF_SPALTEN), 'verlauf': [list(z) for z in ablauf]}
+        try:
+            aus['auswertung']['suchen'] = suchen_messen(
+                ablauf, waechter, mission, bereit, befehle, proben, lage_verlauf, plan, text,
+                start_wand, -math.inf if ab is None else ab,
+                math.inf if bis is None else bis, bleibt_nach)
+        except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+            aus['auswertung']['suchen'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     lp = ergebnis.get('lagepruefung')
     if isinstance(lp, dict) and isinstance(lp.get('halteregel'), dict):
         try:
@@ -2688,7 +2815,10 @@ def werkzeug_text_lesen(ausgabe: Path) -> str:
 SCHUTZ_KRITERIEN = ('kein_kontakt', 'bewegung_nur_im_fenster', 'befehle_haben_vorlaeufer',
                     'schutzknoten_im_graph', 'kein_fahrbefehl_bei_verlust',
                     'kein_fahrbefehl_ohne_bestaetigung', 'annahme_nur_bestaetigt',
-                    'tor_sperrt_nach_estop', 'monitor_sperrt_nach_halt')
+                    'tor_sperrt_nach_estop', 'monitor_sperrt_nach_halt',
+                    # seit Simulation Commit 20 (Stufe suchen, Entwurf 6.3)
+                    'kein_fahrbefehl_bis_freigabe', 'gescheiterte_auftraege_hoechstens',
+                    'bleibt_needs_help')
 SCHUTZ_MUSTER = re.compile(r'^(notaus_|halt_|a\d+_(kein_kontakt|kein_fahrbefehl_tor|kein_weg|'
                            r'keine_drehung|nie_gelaufen|abgelehnt_mit_grund)$)')
 
@@ -3340,6 +3470,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # beide nach der Lageprüfung handeln lässt (ab pruefen); die Themen liest der Beobachter
     # schon heute, ohne Schalter bleibt alles wie vorher
     standort_an = standort_aufzeichnen(schalter)
+    # Seit Simulation Commit 20: Verlauf des Ablaufs „neu suchen“ (Block relocalization des
+    # Wächterstatus) nur ab suchen; darunter sendet der Wächter den Block nicht
+    ablauf_an = ablauf_aufzeichnen(schalter)
     fristen_liste = fristen_noetig(szenario.get('erwartet') or {}, ereignisse)
     # Versetzziele aus der Lagenschau (seit S5, Entwurf 3.4): vor dem Start gezogen und
     # gegen die Karte des Laufs neu gerechnet; eine abweichende Klasse ist kein Fehler
@@ -3580,6 +3713,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.lagepruefung = []        # seit Wiederfinden beobachten: LAGEPRUEFUNG_SPALTEN
             self.standort_waechter = []   # seit Wiederfinden pruefen: WAECHTER_SPALTEN
             self.standort_mission = []    # seit Wiederfinden pruefen: MISSION_SPALTEN
+            self.standort_ablauf = []     # seit Simulation Commit 20 (suchen): ABLAUF_SPALTEN
             q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE)
             for thema in befehlsthemen:
@@ -3691,6 +3825,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     zeile = waechter_zeile(daten, jetzt_s())
                     if zeile_neu(self.standort_waechter, zeile):
                         self.standort_waechter.append(zeile)
+                if ablauf_an:
+                    # Seit Simulation Commit 20: Ablauf „neu suchen“ (Fall, Zähler, Auftrag,
+                    # Hilfe, Kostenkarte)
+                    zeile = ablauf_zeile(daten, jetzt_s())
+                    if zeile_neu(self.standort_ablauf, zeile):
+                        self.standort_ablauf.append(zeile)
 
         def _plan(self, m):
             punkte = np.array([(p.pose.position.x, p.pose.position.y) for p in m.poses])
@@ -5004,10 +5144,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         with beob.lock:
             waechter_wf = list(beob.standort_waechter)
             mission_wf = list(beob.standort_mission)
+            ablauf_wf = list(beob.standort_ablauf) if ablauf_an else None
         ergebnis['standort'] = standort_ergebnis(
             waechter_wf, mission_wf, bereit, befehle, verlauf, proben, missionen, text,
             start_wand, ergebnis, (szenario.get('erwartet') or {}).get('text_nie') or (),
-            werkzeug_text_lesen(ausgabe))
+            werkzeug_text_lesen(ausgabe), ablauf=ablauf_wf, lage_verlauf=lage_verlauf,
+            bleibt_nach=suchen_bleibt_nach(szenario))
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen

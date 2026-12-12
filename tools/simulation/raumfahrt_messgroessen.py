@@ -36,6 +36,13 @@ Lokalisierer, mission_manager), Modulen und Soll der Kette wie ``raumfahrt_pruef
 Verlauf von Wächter und mission_manager (``standort_*``), Vergleich der nachgerechneten
 Halteregel mit dem echten Wächter und die Bewertungen der Szenarien wf_pruefen (nur mit
 dem Schalter; mit „aus“ und „beobachten“ nichts Neues).
+
+Seit Simulation Commit 20 (Paket Wiederfinden, Stufe suchen): ``wiederfinden=suchen`` mit
+Nachweis (dazu ``auto_relocalization`` und die Vorgaben des Ablaufs beim Wächter), Kette
+wie pruefen; Verlauf des Ablaufs (Block ``relocalization`` des Wächterstatus,
+``ABLAUF_SPALTEN``) und seiner Zeilen im Log (``ablauf_log``), die Messgrößen der Stufe
+(``suchen_messen``) und die Schlüssel der Szenarien wf_suchen (``ERWARTET_SUCHEN``); nur mit
+dem Schalter ab suchen, mit „aus“, „beobachten“ und „pruefen“ nichts Neues.
 """
 from __future__ import annotations
 
@@ -150,6 +157,28 @@ SCHALTER_NACHWEIS = {
                 'localization_status_topic': WAECHTERSTATUS_THEMA,
                 'localization_status_timeout_s': 2.0}}},
 }
+# Paket Wiederfinden, Stufe suchen (Entwurf Wiederfinden 2.5, 3.2 und 4; Simulation Commit 20):
+# Knotensatz wie heute. Der Kern setzt ab suchen zusätzlich auto_relocalization true beim
+# Wächter (WIEDERFINDEN_SCHALTER); Lokalisierer und mission_manager wie mit pruefen. Die
+# übrigen Werte des Wächters sind die Vorgaben, die er erst mit dem Schalter deklariert
+# (_setup_relocalization: Ablauf aus relocalization_policy, Dienst zum Leeren der lokalen
+# Kostenkarte; ein Test liest sie mit ast und aus relocalization_policy).
+_PRUEFEN_NACHWEIS = SCHALTER_NACHWEIS[('wiederfinden', 'pruefen')]['parameter']
+LOKALE_KOSTENKARTE_LEEREN = '/local_costmap/clear_entirely_local_costmap'
+SCHALTER_NACHWEIS[('wiederfinden', 'suchen')] = {
+    'knoten': (),
+    'parameter': {
+        'global_scan_localizer': dict(_PRUEFEN_NACHWEIS['global_scan_localizer']),
+        'localization_guard': dict(
+            _PRUEFEN_NACHWEIS['localization_guard'],
+            auto_relocalization=True,
+            relocalization_orders_without_turn=2,
+            relocalization_pause_s=5.0,
+            relocalization_order_timeout_s=60.0,
+            standstill_time_s=1.0,
+            episode_reset_distance_m=1.0,
+            local_costmap_clear_service=LOKALE_KOSTENKARTE_LEEREN),
+        'mission_manager': dict(_PRUEFEN_NACHWEIS['mission_manager'])}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -170,6 +199,9 @@ KNOTEN_MODULE_SCHALTER = {
     # pruefen hält er damit die Bewegung ohne Befehl) und die Annahmeregel des
     # mission_manager (execution_policy, ab pruefen Pflichtvergleich in raumfahrt_pruefen:
     # Missionsregeln). Ein Test liest die Importe und hält die Liste vollständig.
+    # Seit Commit 20 (suchen): kein neues Modul aus src/; der Wächter lädt ab suchen dazu nur
+    # nav2_msgs.srv (installiertes ROS-Paket, Dienst zum Leeren der Kostenkarte), der Ablauf
+    # relocalization_policy steht schon in der Liste.
     'wiederfinden': ('robot_navigation.pose_check', 'robot_navigation.global_scan_matcher',
                      'robot_navigation.localization_contract',
                      'robot_navigation.relocalization_policy',
@@ -206,6 +238,14 @@ KETTE_SCHALTER = {
                        '/cmd_vel_nav': ('localization_guard',)},
         'empfaenger_mit': {WAECHTERSTATUS_THEMA: ('mission_manager',)}},
 }
+# Wiederfinden suchen (Commit 20), wie raumfahrt_pruefen ab suchen: dieselben Quellen und
+# Empfänger wie ab pruefen (WIEDERFINDEN_QUELLEN, WIEDERFINDEN_EMPFAENGER nennen ab suchen
+# nichts Neues). Der Wächter startet Suchaufträge über den Lokalisierer (Zustand, keine
+# Nachricht) und ruft den Dienst zum Leeren der lokalen Kostenkarte (ein Dienst, kein Thema;
+# belegt über Parameter im Nachweis und die Zeilen im Log, ablauf_log). Kein Fahrbefehl,
+# kein neuer Eingang des Fahrtors.
+KETTE_SCHALTER[('wiederfinden', 'suchen')] = {
+    teil: dict(wert) for teil, wert in KETTE_SCHALTER[('wiederfinden', 'pruefen')].items()}
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest)
@@ -3214,3 +3254,395 @@ def erwartet_standort_pruefen(erwartet: dict, voll: dict, ereignisse=(),
         if not (isinstance(woerter, list) and woerter
                 and all(isinstance(w, str) and w.strip() for w in woerter)):
             raise ValueError(f'{wo}.text_nie: nichtleere Liste von Texten')
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe suchen (Simulation Commit 20): Verlauf des Ablaufs, Messgrößen
+# ---------------------------------------------------------------------------
+# Ab suchen sendet der Wächter im Status den Block ``relocalization`` (localization_guard.
+# _relocalization_status) und die Phase des Ablaufs als ``phase``. Der Beobachter liest den
+# Status schon heute; nur mit dem Schalter ab suchen schreibt er daraus einen dritten Verlauf
+# bei Änderung (ABLAUF_SPALTEN). Mit „aus“, „beobachten“ und „pruefen“ kein neuer Schlüssel.
+SUCHEN_AB = 'suchen'
+ABLAUF_SPALTEN = ('t_s', 'phase', 'fall', 'gescheitert', 'auftraege_max', 'ursache',
+                  'versetzen_vermutet', 'hilfe_grund', 'hilfe_text', 'auftrag',
+                  'auftrag_ergebnis', 'urteil', 'suche_hier_moeglich', 'steht',
+                  'erster_start', 'haelt', 'fehler', 'kostenkarte_anfragen',
+                  'kostenkarte_fehler', 'kostenkarte_ergebnis')
+_AS = {name: i for i, name in enumerate(ABLAUF_SPALTEN)}
+# Phasen des Wächters ab pruefen/suchen (robot_navigation.relocalization_policy.PHASES; ein
+# Test hält beide gleich)
+WAECHTER_PHASEN = ('start', 'localized', 'unchecked', 'occluded', 'lost', 'view_blocked',
+                   'searching', 'pausing', 'looking_around', 'needs_help')
+# Zeilen des Wächters im Log (output screen, launch.log), wörtlich wie in
+# localization_guard.py (RELOCALIZATION_*_LOG, COSTMAP_*_LOG; ein Test liest sie mit ast):
+# (Art, Anfang der Zeile); je Zeile die erste passende Art
+ABLAUF_LOG = (('suchauftrag', 'Wiederfinden: Suchauftrag'),
+              ('braucht_hilfe', 'Wiederfinden: braucht Hilfe'),
+              ('wiedergefunden', 'Wiederfinden: Standort wiedergefunden'),
+              ('freigabe_entzogen', 'Wiederfinden: Freigabe entzogen'),
+              ('kartenwechsel', 'Wiederfinden: Kartenwechsel'),
+              ('kostenkarte_anfrage', 'Lokale Kostenkarte wird geleert'),
+              ('kostenkarte_geleert', 'Lokale Kostenkarte geleert'),
+              ('kostenkarte_nicht_geleert', 'Lokale Kostenkarte nicht geleert'))
+SUCHAUFTRAG_MUSTER = re.compile(r'Wiederfinden: Suchauftrag (\d+) von (\d+) \(Fall (\d+)\)')
+ABLAUF_LOG_MAX = 400
+# Phasen, in denen der Ablauf eine Annahme als gescheitert oder verworfen beendet hat
+ANNAHME_ENDE_PHASEN = ('pausing', 'needs_help', 'lost', 'view_blocked')
+# Phasen eines Verlusts (Zugestellt: alles außer occluded heißt „Verlust“)
+VERLUST_PHASEN = ('lost', 'view_blocked', 'searching', 'pausing', 'looking_around',
+                  'needs_help')
+BEFEHLE_BIS_FREIGABE = ('/cmd_vel_nav', '/cmd_vel')
+# Neue Schlüssel in „erwartet“ (nur mit wiederfinden ab suchen; erwartet_suchen_pruefen)
+ERWARTET_SUCHEN = ('freigabe_wieder_binnen_s', 'neue_suche',
+                   'keine_widerlegung_zwischen_annahme_und_freigabe',
+                   'lagefehler_nach_freigabe_max_m', 'gescheiterte_auftraege_genau',
+                   'gescheiterte_auftraege_hoechstens', 'phase_erreicht', 'nie_needs_help',
+                   'wiedergefunden_anzahl', 'text_enthaelt', 'kein_fahrbefehl_bis_freigabe',
+                   'kostenkarte_geleert', 'kein_suchauftrag', 'nach_wegnahme_frei_s',
+                   'bleibt_needs_help_nach')
+# Diese brauchen ein Ereignis versetzen im Szenario (je Versetzen ein Fenster)
+ERWARTET_SUCHEN_VERSETZEN = ('freigabe_wieder_binnen_s', 'neue_suche',
+                             'lagefehler_nach_freigabe_max_m', 'kein_fahrbefehl_bis_freigabe')
+
+
+def ablauf_aufzeichnen(voll) -> bool:
+    """Schaltet der gesetzte Wert von ``wiederfinden`` den Ablauf „neu suchen“ ein (ab suchen)?"""
+    stufen = PRODUKT_SCHALTER['wiederfinden'][0]
+    wert = (voll or {}).get('wiederfinden', PRODUKT_SCHALTER['wiederfinden'][1])
+    return wert in stufen and stufen.index(wert) >= stufen.index(SUCHEN_AB)
+
+
+def _wahr_oder_none(wert):
+    return wert if isinstance(wert, bool) else None
+
+
+def ablauf_zeile(daten, t_s: float):
+    """Block ``relocalization`` des Wächterstatus -> Zeile nach ABLAUF_SPALTEN (None: kein
+    Block, also kein Wächter der Stufe suchen)."""
+    if not isinstance(daten, dict):
+        return None
+    r = _block(daten, 'relocalization')
+    if not r:
+        return None
+    k = _block(r, 'local_costmap_clear')
+    return (round(float(t_s), 3), _t(r.get('phase'), 40), _ganz_oder_none(r.get('episode')),
+            _ganz_oder_none(r.get('failed_orders')), _ganz_oder_none(r.get('orders_max')),
+            _t(r.get('cause'), 40), _wahr_oder_none(r.get('displacement_suspected')),
+            _t(r.get('help_reason'), 40), _t(r.get('help_text')), _t(r.get('order'), 40),
+            _t(r.get('order_result'), 40), _t(r.get('check_verdict'), 40),
+            _wahr_oder_none(r.get('search_possible_here')), _wahr_oder_none(r.get('standing')),
+            _wahr_oder_none(r.get('initial_start')), _wahr_oder_none(r.get('hold')),
+            _t(r.get('error')), _ganz_oder_none(k.get('requests')),
+            _ganz_oder_none(k.get('failures')), _t(k.get('result'), 40))
+
+
+def ablauf_log(text: str, start_wand: float, bis: float = math.inf) -> list:
+    """Zeilen des Ablaufs aus dem Log des Wächters -> [[t_s, Art, Text], …] (ABLAUF_LOG);
+    bei einem Suchauftrag dazu [n, m, Fall] aus „Suchauftrag n von m (Fall e)“."""
+    aus = []
+    for t, zeile in waechter_log(text, start_wand, bis):
+        art = next((a for a, anfang in ABLAUF_LOG if zeile.startswith(anfang)), None)
+        if art is None:
+            continue
+        eintrag = [t, art, zeile[:STANDORT_TEXT_MAX]]
+        if art == 'suchauftrag':
+            m = SUCHAUFTRAG_MUSTER.match(zeile)
+            eintrag.append(None if m is None else [int(m.group(i)) for i in (1, 2, 3)])
+        aus.append(eintrag)
+        if len(aus) >= ABLAUF_LOG_MAX:
+            break
+    return aus
+
+
+def _versetz_fenster(plan, bis: float) -> list:
+    """Ausgeführte Ereignisse versetzen in Zeitfolge -> [(id, t0, t1, Tragen s)]; das Fenster
+    reicht bis zum nächsten Versetzen oder bis ``bis``."""
+    ev = sorted(((float(x['t_s']), x) for x in plan or ()
+                 if x.get('art') == 'versetzen' and x.get('ausgefuehrt')
+                 and x.get('t_s') is not None), key=lambda p: p[0])
+    aus = []
+    for i, (t0, x) in enumerate(ev):
+        t1 = ev[i + 1][0] if i + 1 < len(ev) else float(bis)
+        sprung = ((x.get('info') or {}).get('sprung') or {})
+        aus.append((x['id'], t0, t1, sprung.get('tragen_s')))
+    return aus
+
+
+def _nicht_null(befehle, thema: str, t0: float, t1: float) -> list:
+    return [t for t, v, w in befehle.get(thema) or ()
+            if t0 - 1e-9 <= t <= t1 + 1e-9 and not _null(v, w, NULL_AB)]
+
+
+def versetzungen_messen(plan, bereit, lage_verlauf, befehle, log, bis: float) -> list:
+    """Je ausgeführtem Versetzen (Fenster bis zum nächsten oder bis ``bis``): Fallen von ready
+    (oder schon false), Freigabe danach, Lagefehler (AMCL gegen wahr, lage_verlauf) ab der
+    Freigabe bei ready true bis zum Fensterende, Suchaufträge und „wiedergefunden“ im Fenster,
+    Fahrbefehle ungleich null vom Versetzen bis zur Freigabe (ohne Freigabe: bis zum
+    Fensterende) auf BEFEHLE_BIS_FREIGABE."""
+    bei = zustand_bei_fn(bereit)
+    aus = []
+    for kennung, t0, t1, tragen in _versetz_fenster(plan, bis):
+        vorher = bei(t0)
+        t_false = ready_false_nach(bereit, t0, t1)
+        t_frei = None
+        if t_false is not None:
+            t_frei = next((float(t) for t, w in bereit
+                           if t_false + 1e-9 < t <= t1 + 1e-9 and w is True), None)
+        lage = [r for r in lage_verlauf or ()
+                if t_frei is not None and t_frei - 1e-9 <= r[0] <= t1 + 1e-9
+                and r[3] is True and r[1] is not None and r[2] is not None]
+        ende_befehle = t_frei if t_frei is not None else t1
+        befehle_n = {thema: _nicht_null(befehle, thema, t0, ende_befehle)
+                     for thema in BEFEHLE_BIS_FREIGABE}
+        aus.append({
+            'id': kennung, 't_s': round(t0, 3), 'bis_s': round(t1, 3), 'tragen_s': tragen,
+            'ready_vorher': vorher,
+            'verlust_nach_s': None if t_false is None else round(t_false - t0, 3),
+            'freigabe_blieb': vorher is True and t_false is None,
+            'frei_nach_s': None if t_frei is None else round(t_frei - t0, 3),
+            'lagefehler_bei_freigabe_m': lage[0][1] if lage else None,
+            'lagefehler_bei_freigabe_rad': lage[0][2] if lage else None,
+            'lagefehler_max_m': max((r[1] for r in lage), default=None),
+            'lagefehler_max_rad': max((r[2] for r in lage), default=None),
+            'lage_proben': len(lage),
+            'suchauftraege': sum(1 for x in log if x[1] == 'suchauftrag'
+                                 and t0 - 1e-9 <= x[0] <= t1 + 1e-9),
+            'wiedergefunden': sum(1 for x in log if x[1] == 'wiedergefunden'
+                                  and t0 - 1e-9 <= x[0] <= t1 + 1e-9),
+            'befehle_bis_freigabe': {thema: len(z) for thema, z in befehle_n.items()},
+            'befehle_erste_s': {thema: z[:3] for thema, z in befehle_n.items()}})
+    return aus
+
+
+def annahmen_messen(ablauf, proben, ab: float = -math.inf, bis: float = math.inf) -> list:
+    """Jede Annahme eines Suchauftrags ab ``ab`` (Verlauf des Ablaufs: ``auftrag`` wird
+    accepted) bis zu ihrem Ende: Freigabe (Phase localized), sonst das Ende des Auftrags
+    (auftrag nicht mehr accepted) oder eine Phase aus ANNAHME_ENDE_PHASEN; ohne Ende bis
+    ``bis``. Je Annahme die Proben refuted (Empfang beim Beobachter) darin. Die Zeile des
+    Wächters kommt im Takt seines Status (5 Hz und nach jeder Probe): eine Annahme steht
+    hier bis zu einem Statustakt später als im Wächter."""
+    zeilen = sorted(ablauf or (), key=lambda z: z[0])
+    t_, u_ = _SP['t_s'], _SP['urteil']
+    aus, offen, vorher = [], None, None
+    for z in zeilen:
+        auftrag, phase = z[_AS['auftrag']], z[_AS['phase']]
+        if offen is not None:
+            if phase == 'localized':
+                offen.update(t1=z[0], ausgang='freigabe')
+            elif auftrag != 'accepted' or phase in ANNAHME_ENDE_PHASEN:
+                offen.update(t1=z[0], ausgang=f'ohne_freigabe:{phase}/{auftrag}')
+            if offen.get('t1') is not None:
+                aus.append(offen)
+                offen = None
+        if (offen is None and auftrag == 'accepted' and vorher != 'accepted'
+                and phase != 'localized' and z[0] >= ab - 1e-9 and z[0] <= bis + 1e-9):
+            offen = {'t0': z[0], 't1': None, 'ausgang': None, 'phase': phase,
+                     'fall': z[_AS['fall']]}
+        vorher = auftrag
+    if offen is not None:
+        offen.update(t1=None if not math.isfinite(bis) else round(bis, 3), ausgang='offen')
+        aus.append(offen)
+    for a in aus:
+        t1 = a['t1'] if a['t1'] is not None else math.inf
+        widerlegt = [p[t_] for p in proben or ()
+                     if p[u_] == URTEIL_WIDERLEGT and a['t0'] - 1e-9 <= p[t_] <= t1 + 1e-9]
+        a['widerlegt'] = len(widerlegt)
+        a['widerlegt_s'] = widerlegt[:5]
+    return aus[:40]
+
+
+def phasen_messen(waechter, ab: float = -math.inf, bis: float = math.inf) -> dict:
+    """Phasen des Wächters (Spalte phase seines Status) ab ``ab`` -> {Phase: erste Zeit}; die
+    Phase, die bei ``ab`` galt, zählt ab ``ab``."""
+    zeilen = sorted(waechter or (), key=lambda z: z[0])
+    aus = {}
+    z0 = _zeile_bei(zeilen, ab) if math.isfinite(ab) else None
+    if z0 is not None and z0[_WS['phase']]:
+        aus[z0[_WS['phase']]] = round(float(ab), 3)
+    for z in zeilen:
+        if ab - 1e-9 <= z[0] <= bis + 1e-9 and z[_WS['phase']] and z[_WS['phase']] not in aus:
+            aus[z[_WS['phase']]] = z[0]
+    return aus
+
+
+def wegnahme_messen(plan, waechter, bereit, log, grenze_s=None) -> dict:
+    """Zugestellt (Entwurf 6.3 wf_zugestellt): Sperren als Rechteck mit Wegnahme. Phasen
+    zwischen dem ersten Zustellen und der letzten Wegnahme; Zweig ``occluded`` (nur occluded,
+    keine Phase eines Verlusts), ``verlust`` (eine Phase aus VERLUST_PHASEN) oder ``keiner``;
+    Suchaufträge vor der Wegnahme; Zeit von der Wegnahme bis ready true (0, wenn ready dort
+    schon true war). Ohne solche Sperren: {}."""
+    sperren = [x for x in plan or () if x.get('art') == 'sperre' and x.get('ausgefuehrt')
+               and x.get('t_s') is not None and 'mensch' not in (x.get('info') or {})
+               and (x.get('info') or {}).get('t_entfernt_s') is not None]
+    if not sperren:
+        return {}
+    t_zu = min(float(x['t_s']) for x in sperren)
+    t_weg = max(float(x['info']['t_entfernt_s']) for x in sperren)
+    zeilen = sorted(waechter or (), key=lambda z: z[0])
+    phasen = []
+    z0 = _zeile_bei(zeilen, t_zu)
+    for z in ([z0] if z0 is not None else []) + [z for z in zeilen if t_zu < z[0] <= t_weg]:
+        if z[_WS['phase']] and z[_WS['phase']] not in phasen:
+            phasen.append(z[_WS['phase']])
+    if any(p in VERLUST_PHASEN for p in phasen):
+        zweig = 'verlust'
+    elif 'occluded' in phasen:
+        zweig = 'occluded'
+    else:
+        zweig = 'keiner'
+    bei = zustand_bei_fn(bereit)
+    if bei(t_weg) is True:
+        frei = 0.0
+    else:
+        t_frei = next((float(t) for t, w in bereit if t > t_weg and w is True), None)
+        frei = None if t_frei is None else round(t_frei - t_weg, 3)
+    suchen = [x[0] for x in log if x[1] == 'suchauftrag' and t_zu - 1e-9 <= x[0] <= t_weg]
+    return {'t_zu_s': round(t_zu, 3), 't_weg_s': round(t_weg, 3), 'phasen': phasen,
+            'zweig': zweig, 'suchauftraege_vor_wegnahme': len(suchen),
+            'frei_nach_wegnahme_s': frei}
+
+
+def bleibt_needs_help_messen(plan, waechter, bereit, kennung: str, bis: float) -> dict:
+    """Ab dem Ereignis ``kennung`` bis ``bis``: jede Zeile des Wächters in Phase needs_help und
+    ready nie true (auch nicht beim Ereignis)."""
+    x = next((x for x in plan or () if x.get('id') == kennung), None)
+    if x is None or not x.get('ausgefuehrt') or x.get('t_s') is None:
+        return {'ausgefuehrt': False, 'erfuellt': False}
+    t0 = float(x['t_s'])
+    zeilen = sorted(waechter or (), key=lambda z: z[0])
+    z0 = _zeile_bei(zeilen, t0)
+    danach = ([z0] if z0 is not None else []) + [z for z in zeilen if t0 < z[0] <= bis]
+    andere = sorted({z[_WS['phase']] for z in danach if z[_WS['phase']] != 'needs_help'},
+                    key=str)
+    bei = zustand_bei_fn(bereit)
+    frei = [t for t, w in bereit if t0 < t <= bis and w is True]
+    if bei(t0) is True:
+        frei = [t0] + frei
+    return {'ausgefuehrt': True, 't_s': round(t0, 3), 'zeilen': len(danach),
+            'andere_phasen': andere, 'freigabe_s': frei[:5],
+            'erfuellt': bool(danach) and not andere and not frei}
+
+
+def suchen_messen(ablauf, waechter, mission, bereit, befehle, proben, lage_verlauf, plan,
+                  text: str = '', start_wand: float = 0.0, ab: float = -math.inf,
+                  bis: float = math.inf, bleibt_nach=()) -> dict:
+    """Messgrößen der Stufe suchen (rein): Zeilen des Ablaufs im Log, Phasen, Suchaufträge,
+    gescheiterte Aufträge, „braucht Hilfe“, Versetzungen (versetzungen_messen), Annahmen
+    (annahmen_messen), Kostenkarte, Texte für die App, Zugestellt (wegnahme_messen) und je
+    Ereignis aus ``bleibt_nach`` bleibt_needs_help_messen. Beobachtung ab ``ab`` („bereit“)
+    bis ``bis`` (Ende des Ablaufs); Zählungen über den ganzen Lauf sind so benannt."""
+    log = ablauf_log(text, start_wand, bis)
+    zeilen = sorted(ablauf or (), key=lambda z: z[0])
+    hilfe = next((z for z in zeilen if z[_AS['phase']] == 'needs_help'), None)
+    gescheitert = [z[_AS['gescheitert']] for z in zeilen if z[_AS['gescheitert']] is not None]
+    letzte = zeilen[-1] if zeilen else None
+    texte, gesehen = [], set()
+    for z in sorted(mission or (), key=lambda z: z[0]):
+        for name in ('meldung', 'standort_text'):
+            wert = z[_MS[name]]
+            if wert and wert not in gesehen and len(texte) < 60:
+                gesehen.add(wert)
+                texte.append([z[0], name, wert])
+    anfragen = sum(1 for x in log if x[1] == 'kostenkarte_anfrage')
+    geleert = sum(1 for x in log if x[1] == 'kostenkarte_geleert')
+    nicht = sum(1 for x in log if x[1] == 'kostenkarte_nicht_geleert')
+    return {
+        'gelesen': bool(zeilen),
+        'log': log[:120],
+        'suchauftraege': [[x[0], x[3]] for x in log if x[1] == 'suchauftrag'][:40],
+        'suchauftraege_zahl': sum(1 for x in log if x[1] == 'suchauftrag'),
+        'suchauftraege_ab_bereit': sum(1 for x in log if x[1] == 'suchauftrag'
+                                       and x[0] >= ab - 1e-9),
+        'wiedergefunden_ab_bereit': sum(1 for x in log if x[1] == 'wiedergefunden'
+                                        and x[0] >= ab - 1e-9),
+        'braucht_hilfe_log': [[x[0], x[2]] for x in log if x[1] == 'braucht_hilfe'][:10],
+        'phasen': phasen_messen(waechter, ab, bis),
+        'needs_help': None if hilfe is None else {
+            't_s': hilfe[0], 'gescheitert': hilfe[_AS['gescheitert']],
+            'auftraege_max': hilfe[_AS['auftraege_max']], 'grund': hilfe[_AS['hilfe_grund']],
+            'text': hilfe[_AS['hilfe_text']], 'fall': hilfe[_AS['fall']]},
+        'gescheitert_max': max(gescheitert, default=None),
+        'faelle_max': max((z[_AS['fall']] for z in zeilen if z[_AS['fall']] is not None),
+                          default=None),
+        'versetzungen': versetzungen_messen(plan, bereit, lage_verlauf, befehle, log, bis),
+        'annahmen': annahmen_messen(zeilen, proben, ab, bis),
+        'kostenkarte': {'anfragen': anfragen, 'geleert': geleert, 'nicht_geleert': nicht,
+                        'status_anfragen': None if letzte is None
+                        else letzte[_AS['kostenkarte_anfragen']],
+                        'status_fehler': None if letzte is None
+                        else letzte[_AS['kostenkarte_fehler']]},
+        'texte_app': texte,
+        'wegnahme': wegnahme_messen(plan, waechter, bereit, log),
+        'bleibt_needs_help': {k: bleibt_needs_help_messen(plan, waechter, bereit, k, bis)
+                              for k in bleibt_nach or ()}}
+
+
+def erwartet_suchen_pruefen(erwartet: dict, voll: dict, ereignisse=(),
+                            wo: str = 'erwartet') -> None:
+    """Schlüssel der Stufe suchen in „erwartet“ beim Laden prüfen (ValueError): nur mit
+    wiederfinden ab suchen; Wahrheitswerte nur true; Zahlen ab 0 (ganze Zahlen bei Anzahlen);
+    freigabe_wieder_binnen_s eine Zahl oder {"s": Zahl, "ereignisse": [id, …]} mit Ereignissen
+    versetzen; die Schlüssel mit Fenstern je Versetzen brauchen ein Ereignis versetzen;
+    phase_erreicht eine nichtleere Liste aus WAECHTER_PHASEN; text_enthaelt eine nichtleere
+    Liste von Texten; nach_wegnahme_frei_s eine Sperre (Rechteck) mit entfernen_nach_s;
+    bleibt_needs_help_nach die id eines Ereignisses."""
+    e = erwartet or {}
+    da = [n for n in ERWARTET_SUCHEN if n in e]
+    if not da:
+        return
+    if not ablauf_aufzeichnen(voll):
+        raise ValueError(f'{wo}: {", ".join(da)} nur mit wiederfinden ab {SUCHEN_AB} '
+                         '(Schalter im Szenario; darunter sucht niemand neu)')
+    ereignisse = list(ereignisse or ())
+    versetzen = [x['id'] for x in ereignisse if x.get('art') == 'versetzen']
+    for name in ('neue_suche', 'keine_widerlegung_zwischen_annahme_und_freigabe',
+                 'nie_needs_help', 'kein_fahrbefehl_bis_freigabe', 'kostenkarte_geleert',
+                 'kein_suchauftrag'):
+        if name in e and e[name] is not True:
+            raise ValueError(f'{wo}.{name}: nur true')
+    for name in ('gescheiterte_auftraege_genau', 'gescheiterte_auftraege_hoechstens',
+                 'wiedergefunden_anzahl'):
+        if name in e and not (isinstance(e[name], int) and not isinstance(e[name], bool)
+                              and e[name] >= 0):
+            raise ValueError(f'{wo}.{name}: ganze Zahl ab 0')
+    if 'lagefehler_nach_freigabe_max_m' in e and not (
+            _zahl_ok(e['lagefehler_nach_freigabe_max_m'])
+            and e['lagefehler_nach_freigabe_max_m'] > 0):
+        raise ValueError(f'{wo}.lagefehler_nach_freigabe_max_m: Zahl über 0')
+    if 'freigabe_wieder_binnen_s' in e:
+        wert = e['freigabe_wieder_binnen_s']
+        if isinstance(wert, dict):
+            ids = wert.get('ereignisse')
+            if (set(wert) != {'s', 'ereignisse'} or not (_zahl_ok(wert['s'])
+                                                        and wert['s'] >= 0)
+                    or not (isinstance(ids, list) and ids)
+                    or any(i not in versetzen for i in ids) or len(set(ids)) != len(ids)):
+                raise ValueError(f'{wo}.freigabe_wieder_binnen_s: Zahl ab 0 oder {{"s": Zahl, '
+                                 f'"ereignisse": [id eines Ereignisses versetzen, …]}} '
+                                 f'(versetzen: {versetzen})')
+        elif not (_zahl_ok(wert) and wert >= 0):
+            raise ValueError(f'{wo}.freigabe_wieder_binnen_s: Zahl ab 0 oder {{"s", "ereignisse"}}')
+    for name in ERWARTET_SUCHEN_VERSETZEN:
+        if name in e and not versetzen:
+            raise ValueError(f'{wo}.{name} braucht ein Ereignis versetzen (je Versetzen ein '
+                             'Fenster)')
+    if 'phase_erreicht' in e:
+        liste = e['phase_erreicht']
+        if not (isinstance(liste, list) and liste and all(p in WAECHTER_PHASEN for p in liste)):
+            raise ValueError(f'{wo}.phase_erreicht: nichtleere Liste aus {WAECHTER_PHASEN}')
+    if 'text_enthaelt' in e:
+        liste = e['text_enthaelt']
+        if not (isinstance(liste, list) and liste
+                and all(isinstance(w, str) and w.strip() for w in liste)):
+            raise ValueError(f'{wo}.text_enthaelt: nichtleere Liste von Texten')
+    if 'nach_wegnahme_frei_s' in e:
+        if not (_zahl_ok(e['nach_wegnahme_frei_s']) and e['nach_wegnahme_frei_s'] >= 0):
+            raise ValueError(f'{wo}.nach_wegnahme_frei_s: Zahl ab 0')
+        if not any(x.get('art') == 'sperre' and 'rechteck' in x and 'entfernen_nach_s' in x
+                   for x in ereignisse):
+            raise ValueError(f'{wo}.nach_wegnahme_frei_s braucht eine Sperre (rechteck) mit '
+                             'entfernen_nach_s')
+    if 'bleibt_needs_help_nach' in e and e['bleibt_needs_help_nach'] not in [
+            x['id'] for x in ereignisse]:
+        raise ValueError(f'{wo}.bleibt_needs_help_nach: id eines Ereignisses erwartet')

@@ -45,10 +45,11 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
     """Ohne Eintrag ist jeder Wert ungleich der Vorgabe ohne Nachweis (Rückgabe 3 im Lauf).
 
     Seit Wiederfinden Commit 8 trägt das Paket wiederfinden=beobachten ein (Nachweis,
-    Module, Kette), seit Commit 15 dazu wiederfinden=pruefen; alle anderen Werte kennen
-    weiter nur ihre Vorgabe.
+    Module, Kette), seit Commit 15 dazu wiederfinden=pruefen, seit Simulation Commit 20
+    wiederfinden=suchen; alle anderen Werte kennen weiter nur ihre Vorgabe.
     """
-    eingetragen = {('wiederfinden', 'beobachten'), ('wiederfinden', 'pruefen')}
+    eingetragen = {('wiederfinden', 'beobachten'), ('wiederfinden', 'pruefen'),
+                   ('wiederfinden', 'suchen')}
     assert set(mg.SCHALTER_NACHWEIS) == eingetragen
     assert set(mg.KETTE_SCHALTER) == eingetragen
     assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden'}
@@ -61,8 +62,8 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
             ohne = [] if wert == vorgabe or (name, wert) in eingetragen else [(name, wert)]
             assert mg.schalter_ohne_nachweis(voll) == ohne
     # Mit Eintrag gilt der Wert als nachgewiesen
-    assert mg.schalter_ohne_nachweis(mg.schalter_voll({'wiederfinden': 'suchen'}),
-                                     {('wiederfinden', 'suchen'): {}}) == []
+    assert mg.schalter_ohne_nachweis(mg.schalter_voll({'wiederfinden': 'umsehen'}),
+                                     {('wiederfinden', 'umsehen'): {}}) == []
 
 
 def test_schalter_voll_abweichend_und_vorgabe():
@@ -1350,9 +1351,10 @@ def test_beobachten_schalter_vorab_ohne_fehler_und_aus_unveraendert():
     beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
     assert rs.schalter_vorab(beob) == []
     assert rs.schalter_vorab(mg.schalter_voll()) == []
-    # seit Commit 15 hat auch pruefen einen Nachweis; suchen weiter nicht
-    fehler = rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'suchen'}))
-    assert len(fehler) == 1 and 'wiederfinden=suchen: kein Nachweis' in fehler[0]
+    # seit Commit 15 hat auch pruefen einen Nachweis, seit Simulation Commit 20 suchen;
+    # umsehen weiter nicht
+    fehler = rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'umsehen'}))
+    assert len(fehler) == 1 and 'wiederfinden=umsehen: kein Nachweis' in fehler[0]
     assert rs.start_argumente('k.yaml', 'z.yaml', mg.schalter_voll()) == [
         'karte:=k.yaml', 'antrieb:=true', 'rosbridge:=false', 'zusatz_parameter:=z.yaml']
     assert rs.start_argumente('k.yaml', 'z.yaml', beob)[-1] == 'wiederfinden:=beobachten'
@@ -2274,3 +2276,403 @@ def test_bezug_ist_das_erste_versetzen():
     assert mg.bezug_aus_plan([]) is None and mg.bezug_aus_plan(None) is None
     zwei = plan + [{'id': 'v2', 'art': 'versetzen', 'ausgefuehrt': True, 't_s': 50.0}]
     assert mg.bezug_aus_plan(zwei) == 45.674
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe suchen (Simulation Commit 20)
+# ---------------------------------------------------------------------------
+SUCHEN = ('wiederfinden', 'suchen')
+ABLAUF = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'relocalization_policy.py'
+
+
+def _ablauf_modul():
+    pfad = REPO / 'src' / 'robot_navigation'
+    if str(pfad) not in sys.path:
+        sys.path.insert(0, str(pfad))
+    from robot_navigation import relocalization_policy
+    return relocalization_policy
+
+
+def _vorgaben_mit_namen(pfad, funktion, modul):
+    """{Parameter: Vorgabe} der declare_parameter in ``funktion``; Namen als Vorgabe werden aus
+    ``modul`` (relocalization_policy) oder als Konstante der Datei aufgelöst (ast)."""
+    import ast
+    baum = ast.parse(pfad.read_text(encoding='utf-8'))
+    aus = {}
+    for k in ast.walk(baum):
+        if isinstance(k, ast.FunctionDef) and k.name == funktion:
+            for x in ast.walk(k):
+                if (isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)
+                        and x.func.attr == 'declare_parameter' and len(x.args) == 2
+                        and isinstance(x.args[0], ast.Constant)):
+                    wert = x.args[1]
+                    if isinstance(wert, ast.Constant):
+                        aus[x.args[0].value] = wert.value
+                    elif isinstance(wert, ast.Name) and hasattr(modul, wert.id):
+                        aus[x.args[0].value] = getattr(modul, wert.id)
+                    else:
+                        aus[x.args[0].value] = _konstante(pfad, wert.id)
+    return aus
+
+
+def test_suchen_nachweis_wie_kern_und_waechter():
+    """Nachweis suchen: Knotensatz wie heute; Lokalisierer und mission_manager wie pruefen;
+    beim Wächter dazu auto_relocalization true (WIEDERFINDEN_SCHALTER des Kerns und des
+    Prüfwerkzeugs ab suchen) und genau die Vorgaben, die er erst mit dem Schalter deklariert
+    (_setup_relocalization, Werte aus relocalization_policy und dem Dienst der Kostenkarte)."""
+    eintrag = mg.SCHALTER_NACHWEIS[SUCHEN]
+    pruefen = mg.SCHALTER_NACHWEIS[PRUEFEN]['parameter']
+    assert eintrag['knoten'] == () and 'knoten_fehlen' not in eintrag
+    p = eintrag['parameter']
+    assert set(p) == set(pruefen)
+    assert p['global_scan_localizer'] == pruefen['global_scan_localizer']
+    assert p['mission_manager'] == pruefen['mission_manager']
+    stufen = _konstante(KERN, 'WIEDERFINDEN_STUFEN')
+    schalter = _konstante(KERN, 'WIEDERFINDEN_SCHALTER')
+    gesetzt = {(k, n) for ab, k, n in schalter if stufen.index('suchen') >= stufen.index(ab)}
+    assert gesetzt == {(k, n) for k, n, ab in rp.WIEDERFINDEN_SCHALTER
+                       if rp.wiederfinden_rang('suchen') >= rp.wiederfinden_rang(ab)}
+    assert ('localization_guard', 'auto_relocalization') in gesetzt
+    for knoten, name in gesetzt:
+        assert p[knoten][name] is True, (knoten, name)
+    neu = _vorgaben_mit_namen(WAECHTER, '_setup_relocalization', _ablauf_modul())
+    assert set(p['localization_guard']) == set(pruefen['localization_guard']) | set(neu)
+    for name, wert in neu.items():
+        assert mg.wert_gleich(p['localization_guard'][name], wert), name
+    for name, wert in pruefen['localization_guard'].items():
+        if name != 'auto_relocalization':
+            assert p['localization_guard'][name] == wert, name
+    assert neu['local_costmap_clear_service'] == mg.LOKALE_KOSTENKARTE_LEEREN
+    # Wirksam nur mit allen Werten; ein Wächter der Stufe pruefen (Schalter false) nicht
+    s = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'suchen'}))
+    graph = ['/global_scan_localizer', '/localization_guard', '/mission_manager']
+    werte = {k: dict(v) for k, v in p.items()}
+    assert mg.nachweis_pruefen(s, graph, werte)['wirksam']
+    alt = dict(werte, localization_guard=dict(werte['localization_guard'],
+                                              auto_relocalization=False))
+    assert mg.nachweis_pruefen(s, graph, alt)['gruende'] == [
+        'localization_guard.auto_relocalization: False statt True']
+    ohne = dict(werte, localization_guard={n: w for n, w in werte['localization_guard'].items()
+                                           if n != 'relocalization_pause_s'})
+    assert not mg.nachweis_pruefen(s, graph, ohne)['wirksam']
+    assert mg.schalter_tabellen_pruefen() == []
+    assert rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'suchen'})) == []
+    assert rs.start_argumente('k.yaml', 'z.yaml', mg.schalter_voll(
+        {'wiederfinden': 'suchen'}))[-1] == 'wiederfinden:=suchen'
+    # pruefen bleibt wie auf cded7d9: Wächter mit auto_relocalization false
+    assert pruefen['localization_guard']['auto_relocalization'] is False
+    assert 'relocalization_pause_s' not in pruefen['localization_guard']
+
+
+def test_suchen_kette_wie_raumfahrt_pruefen_und_wie_pruefen():
+    """Kette suchen: dieselben Quellen und Empfänger wie raumfahrt_pruefen ab suchen (dort
+    nichts Neues gegenüber pruefen); Soll und Statusthemen gleich pruefen; aus, beobachten
+    und pruefen unverändert."""
+    rang = rp.wiederfinden_rang
+    eintrag = mg.KETTE_SCHALTER[SUCHEN]
+    assert eintrag == mg.KETTE_SCHALTER[PRUEFEN]
+    assert eintrag['sender'] == {thema: (sender,) for thema, (sender, ab)
+                                 in rp.WIEDERFINDEN_QUELLEN.items()
+                                 if rang('suchen') >= rang(ab)}
+    assert eintrag['empfaenger_mit'] == {
+        thema: (knoten,) for thema, (knoten, ab) in rp.WIEDERFINDEN_EMPFAENGER.items()
+        if not thema.startswith('/cmd_vel') and rang('suchen') >= rang(ab)}
+    suchen = mg.schalter_voll({'wiederfinden': 'suchen'})
+    pruefen = mg.schalter_voll({'wiederfinden': 'pruefen'})
+    assert mg.kette_soll(suchen) == mg.kette_soll(pruefen)
+    assert mg.kette_soll(suchen)['/cmd_vel_nav']['empfaenger'] == tuple(sorted(
+        rp.erwartete_empfaenger('/cmd_vel_nav', 'suchen')))
+    assert mg.status_stumm_soll(suchen) == () and mg.tor_eingaenge(suchen) == ()
+    assert mg.schalter_tabellen_pruefen() == []
+    # Module: der Ablauf steht schon in der Liste (Pflichtvergleich ab suchen)
+    assert 'robot_navigation.relocalization_policy' in mg.KNOTEN_MODULE_SCHALTER['wiederfinden']
+    assert rp.WIEDERFINDEN_PFLICHT['Wiederfinden-Ablauf'] == 'suchen'
+
+
+def test_waechter_phasen_und_ablauf_nur_ab_suchen():
+    assert mg.WAECHTER_PHASEN == _ablauf_modul().PHASES
+    assert not mg.ablauf_aufzeichnen(mg.schalter_voll())
+    for stufe in ('beobachten', 'pruefen'):
+        assert not mg.ablauf_aufzeichnen(mg.schalter_voll({'wiederfinden': stufe})), stufe
+    for stufe in ('suchen', 'umsehen'):
+        assert mg.ablauf_aufzeichnen(mg.schalter_voll({'wiederfinden': stufe})), stufe
+
+
+def _relocalization(**mehr):
+    block = {'phase': 'searching', 'cause': 'refuted', 'reason': 'x', 'episode': 2,
+             'failed_orders': 1, 'orders_max': 2, 'look_around_step': 0,
+             'look_around_steps': None, 'help_reason': None, 'help_text': None, 'hold': False,
+             'displacement_suspected': True, 'order': 'running', 'order_result': None,
+             'check_verdict': 'refuted', 'search_possible_here': True, 'standing': True,
+             'initial_start': False, 'error': None,
+             'local_costmap_clear': {'service': mg.LOKALE_KOSTENKARTE_LEEREN, 'requests': 1,
+                                     'failures': 0, 'result': 'ok', 'reason': 'Standort verloren',
+                                     'detail': None, 'age_seconds': 1.0}}
+    block.update(mehr)
+    return block
+
+
+def test_ablauf_zeile_liest_den_block_des_waechters():
+    """ablauf_zeile liest genau Felder, die localization_guard._relocalization_status sendet
+    (Schlüssel mit ast gelesen); ohne Block (Wächter unter suchen) keine Zeile."""
+    import ast
+    baum = ast.parse(WAECHTER.read_text(encoding='utf-8'))
+    funktion = next(k for k in ast.walk(baum)
+                    if isinstance(k, ast.FunctionDef) and k.name == '_relocalization_status')
+    rueck = next(k for k in ast.walk(funktion) if isinstance(k, ast.Return))
+    schluessel = {s.value for s in rueck.value.keys}
+    kk = next(v for s, v in zip(rueck.value.keys, rueck.value.values)
+              if s.value == 'local_costmap_clear')
+    kk_schluessel = {s.value for s in kk.keys}
+    gelesen = {'phase', 'episode', 'failed_orders', 'orders_max', 'cause',
+               'displacement_suspected', 'help_reason', 'help_text', 'order', 'order_result',
+               'check_verdict', 'search_possible_here', 'standing', 'initial_start', 'hold',
+               'error'}
+    assert gelesen <= schluessel, gelesen - schluessel
+    assert {'requests', 'failures', 'result'} <= kk_schluessel
+    z = mg.ablauf_zeile({'relocalization': _relocalization()}, 12.3456)
+    assert len(z) == len(mg.ABLAUF_SPALTEN)
+    zeile = dict(zip(mg.ABLAUF_SPALTEN, z))
+    assert zeile == {'t_s': 12.346, 'phase': 'searching', 'fall': 2, 'gescheitert': 1,
+                     'auftraege_max': 2, 'ursache': 'refuted', 'versetzen_vermutet': True,
+                     'hilfe_grund': None, 'hilfe_text': None, 'auftrag': 'running',
+                     'auftrag_ergebnis': None, 'urteil': 'refuted', 'suche_hier_moeglich': True,
+                     'steht': True, 'erster_start': False, 'haelt': False, 'fehler': None,
+                     'kostenkarte_anfragen': 1, 'kostenkarte_fehler': 0,
+                     'kostenkarte_ergebnis': 'ok'}
+    assert mg.ablauf_zeile({'ready': True}, 1.0) is None
+    assert mg.ablauf_zeile('kein Objekt', 1.0) is None
+    assert mg.ablauf_zeile({'relocalization': _relocalization(episode=True)}, 1.0)[2] is None
+
+
+def _logzeile(t, text, knoten='localization_guard', stufe='WARN'):
+    return f'[{knoten}-7] [{stufe}] [{1000.0 + t:.6f}] [{knoten}]: {text}'
+
+
+def test_ablauf_log_texte_wie_im_waechter():
+    """Die Anfänge der Zeilen stehen wörtlich im Wächter (Konstanten mit ast); Suchauftrag
+    mit n, m und Fall; andere Knoten und Zeilen zählen nicht."""
+    konstanten = {name: _konstante(WAECHTER, name) for name in (
+        'RELOCALIZATION_ORDER_LOG', 'RELOCALIZATION_NEEDS_HELP_LOG',
+        'RELOCALIZATION_RECOVERED_LOG', 'RELOCALIZATION_LOSS_LOG',
+        'RELOCALIZATION_MAP_CHANGE_LOG', 'COSTMAP_CLEAR_LOG', 'COSTMAP_CLEARED_LOG',
+        'COSTMAP_CLEAR_FAILED_LOG')}
+    anfaenge = dict(mg.ABLAUF_LOG)
+    assert anfaenge['suchauftrag'] == konstanten['RELOCALIZATION_ORDER_LOG']
+    assert anfaenge['braucht_hilfe'] == konstanten['RELOCALIZATION_NEEDS_HELP_LOG']
+    assert anfaenge['wiedergefunden'] == konstanten['RELOCALIZATION_RECOVERED_LOG']
+    assert konstanten['RELOCALIZATION_LOSS_LOG'].startswith(anfaenge['freigabe_entzogen'])
+    assert konstanten['RELOCALIZATION_MAP_CHANGE_LOG'].startswith(anfaenge['kartenwechsel'])
+    assert anfaenge['kostenkarte_anfrage'] == konstanten['COSTMAP_CLEAR_LOG']
+    assert anfaenge['kostenkarte_geleert'] == konstanten['COSTMAP_CLEARED_LOG']
+    assert anfaenge['kostenkarte_nicht_geleert'] == konstanten['COSTMAP_CLEAR_FAILED_LOG']
+    # wie raumfahrt_pruefen.WAECHTER_ZAEHLER (dieselben Zeilen zählt das Werkzeug)
+    for art, text in rp.WAECHTER_ZAEHLER:
+        assert any(text.startswith(a) or a.startswith(text) for _, a in mg.ABLAUF_LOG), art
+    text = '\n'.join([
+        _logzeile(5.0, 'Wiederfinden: Freigabe entzogen; neue Suche im Stand, sobald Amadeus '
+                       'steht: Laser passt nicht'),
+        _logzeile(5.1, 'Lokale Kostenkarte wird geleert (Standort verloren) ueber /x.'),
+        _logzeile(5.2, 'Lokale Kostenkarte geleert (Standort verloren).', stufe='INFO'),
+        _logzeile(6.5, 'Wiederfinden: Suchauftrag 1 von 2 (Fall 3): globale ...'),
+        _logzeile(6.6, 'Wiederfinden: Phase searching: x'),
+        _logzeile(7.0, 'Lokale Kostenkarte nicht geleert (x): Dienst nicht verfuegbar.'),
+        _logzeile(9.0, 'Wiederfinden: braucht Hilfe: Braucht Hilfe: keine eindeutige Stelle'),
+        _logzeile(9.5, 'Wiederfinden: Suchauftrag 1 von 2 (Fall 3)', knoten='mission_manager'),
+        _logzeile(20.0, 'Wiederfinden: Standort wiedergefunden.')])
+    log = mg.ablauf_log(text, 1000.0)
+    assert [x[1] for x in log] == ['freigabe_entzogen', 'kostenkarte_anfrage',
+                                   'kostenkarte_geleert', 'suchauftrag', 'kostenkarte_nicht_geleert',
+                                   'braucht_hilfe', 'wiedergefunden']
+    assert log[3][0] == 6.5 and log[3][3] == [1, 2, 3]
+    assert mg.ablauf_log(text, 1000.0, bis=8.0)[-1][1] == 'kostenkarte_nicht_geleert'
+
+
+def _plan_versetzen(*eintraege):
+    return [{'id': k, 'art': 'versetzen', 'ausgefuehrt': True, 't_s': t,
+             'info': {'sprung': {'tragen_s': tragen}}} for k, t, tragen in eintraege]
+
+
+def test_versetzungen_messen_fenster_freigabe_lage_befehle():
+    """Je Versetzen: Fallen von ready (oder schon false), Freigabe danach, Lagefehler ab der
+    Freigabe bei ready true, Suchaufträge und Befehle bis zur Freigabe im Fenster."""
+    plan = _plan_versetzen(('v1', 10.0, 0.5), ('v2', 40.0, None)) + [
+        {'id': 'n', 'art': 'notaus', 'ausgefuehrt': True, 't_s': 5.0}]
+    bereit = [(1.0, True), (11.5, False), (24.0, True), (60.0, False)]
+    lage = [(t, 0.05 if t < 30 else 0.12, 0.01, t < 11.5 or 24 <= t < 60, 'idle')
+            for t in (10.0, 12.0, 24.0, 25.0, 39.0, 41.0, 61.0)]
+    befehle = {'/cmd_vel_nav': [(12.0, 0.0, 0.0), (26.0, 0.1, 0.0)],
+               '/cmd_vel': [(12.0, 0.0, 0.0), (50.0, 0.0, 0.2)]}
+    log = [[15.0, 'suchauftrag', 'x', [1, 2, 2]], [24.1, 'wiedergefunden', 'x'],
+           [62.0, 'suchauftrag', 'x', [1, 2, 3]]]
+    f1, f2 = mg.versetzungen_messen(plan, bereit, lage, befehle, log, 70.0)
+    assert (f1['id'], f1['bis_s'], f1['tragen_s']) == ('v1', 40.0, 0.5)
+    assert f1['verlust_nach_s'] == 1.5 and f1['frei_nach_s'] == 14.0
+    assert not f1['freigabe_blieb'] and f1['ready_vorher'] is True
+    assert f1['lagefehler_bei_freigabe_m'] == 0.05 and f1['lagefehler_max_m'] == 0.12
+    assert f1['lage_proben'] == 3
+    assert f1['suchauftraege'] == 1 and f1['wiedergefunden'] == 1
+    assert f1['befehle_bis_freigabe'] == {'/cmd_vel_nav': 0, '/cmd_vel': 0}
+    # v2: ready war true, fiel bei 60 und kam nicht wieder; Befehle bis zum Fensterende
+    assert f2['verlust_nach_s'] == 20.0 and f2['frei_nach_s'] is None
+    assert f2['lagefehler_max_m'] is None and f2['lage_proben'] == 0
+    assert f2['befehle_bis_freigabe'] == {'/cmd_vel_nav': 0, '/cmd_vel': 1}
+    assert f2['befehle_erste_s']['/cmd_vel'] == [50.0]
+    # Freigabe blieb: kein Fallen im Fenster
+    blieb = mg.versetzungen_messen(_plan_versetzen(('v', 10.0, None)), [(1.0, True)], lage,
+                                   {}, [], 30.0)[0]
+    assert blieb['freigabe_blieb'] and blieb['frei_nach_s'] is None
+    # schon false beim Versetzen (Schieben aus needs_help): Freigabe ab dem Versetzen
+    schon = mg.versetzungen_messen(_plan_versetzen(('s', 30.0, 1.0)),
+                                   [(1.0, True), (11.5, False), (45.0, True)], lage, {}, [],
+                                   70.0)[0]
+    assert schon['verlust_nach_s'] == 0.0 and schon['frei_nach_s'] == 15.0
+    assert mg.versetzungen_messen([], bereit, lage, befehle, log, 70.0) == []
+
+
+def _ablauf_zeilen(*folge):
+    """(t, phase, auftrag, fall, gescheitert) -> Zeilen nach ABLAUF_SPALTEN."""
+    aus = []
+    for t, phase, auftrag, fall, gescheitert in folge:
+        z = dict.fromkeys(mg.ABLAUF_SPALTEN)
+        z.update(t_s=t, phase=phase, auftrag=auftrag, fall=fall, gescheitert=gescheitert,
+                 auftraege_max=2)
+        aus.append(tuple(z[s] for s in mg.ABLAUF_SPALTEN))
+    return aus
+
+
+def _probe(t, urteil):
+    z = dict.fromkeys(mg.LAGEPRUEFUNG_SPALTEN)
+    z.update(t_s=t, urteil=urteil)
+    return tuple(z[s] for s in mg.LAGEPRUEFUNG_SPALTEN)
+
+
+def test_annahmen_messen_von_annahme_bis_freigabe_oder_ende():
+    zeilen = _ablauf_zeilen(
+        (2.0, 'start', 'accepted', 1, 0), (3.0, 'localized', 'accepted', 1, 0),
+        (12.0, 'lost', 'accepted', 2, 0), (14.0, 'searching', 'running', 2, 0),
+        (20.0, 'searching', 'accepted', 2, 0), (23.0, 'pausing', 'accepted', 2, 1),
+        (29.0, 'searching', 'running', 2, 1), (35.0, 'searching', 'accepted', 2, 1),
+        (38.0, 'localized', 'accepted', 2, 1), (50.0, 'searching', 'accepted', 2, 0))
+    proben = [_probe(t, u) for t, u in ((2.5, 'refuted'), (21.0, 'refuted'),
+                                        (22.0, 'refuted'), (36.0, 'confirmed'),
+                                        (37.0, 'confirmed'), (51.0, 'refuted'))]
+    a = mg.annahmen_messen(zeilen, proben, ab=10.0, bis=60.0)
+    # die Annahme beim Start (vor ab) zählt nicht
+    assert [(x['t0'], x['t1'], x['ausgang'], x['widerlegt']) for x in a] == [
+        (20.0, 23.0, 'ohne_freigabe:pausing/accepted', 2), (35.0, 38.0, 'freigabe', 0)]
+    assert a[0]['widerlegt_s'] == [21.0, 22.0]
+    # Annahme ohne Ende bis bis
+    offen = mg.annahmen_messen(_ablauf_zeilen((5.0, 'searching', 'accepted', 2, 0)),
+                               [_probe(6.0, 'refuted')], ab=0.0, bis=9.0)
+    assert offen == [{'t0': 5.0, 't1': 9.0, 'ausgang': 'offen', 'phase': 'searching',
+                      'fall': 2, 'widerlegt': 1, 'widerlegt_s': [6.0]}]
+
+
+def _waechter_zeilen(*folge):
+    aus = []
+    for t, phase in folge:
+        z = dict.fromkeys(mg.WAECHTER_SPALTEN)
+        z.update(t_s=t, phase=phase, ready=phase == 'localized')
+        aus.append(tuple(z[s] for s in mg.WAECHTER_SPALTEN))
+    return aus
+
+
+def test_phasen_wegnahme_und_bleibt_needs_help():
+    w = _waechter_zeilen((1.0, 'localized'), (12.0, 'occluded'), (30.0, 'localized'))
+    assert mg.phasen_messen(w, ab=5.0) == {'localized': 5.0, 'occluded': 12.0}
+    sperre = [{'id': f's{i}', 'art': 'sperre', 'ausgefuehrt': True, 't_s': 10.0,
+               'info': {'abstand_koerper_m': 0.2, 't_entfernt_s': 28.0 + i}} for i in (0, 1)]
+    mensch = [{'id': 'm', 'art': 'sperre', 'ausgefuehrt': True, 't_s': 1.0,
+               'info': {'mensch': {}, 't_entfernt_s': 2.0}}]
+    bereit = [(1.0, True), (12.0, False), (31.0, True)]
+    x = mg.wegnahme_messen(sperre + mensch, w, bereit, [])
+    assert x == {'t_zu_s': 10.0, 't_weg_s': 29.0, 'phasen': ['localized', 'occluded'],
+                 'zweig': 'occluded', 'suchauftraege_vor_wegnahme': 0,
+                 'frei_nach_wegnahme_s': 2.0}
+    w2 = _waechter_zeilen((1.0, 'localized'), (12.0, 'view_blocked'), (30.0, 'searching'))
+    assert mg.wegnahme_messen(sperre, w2, bereit, [[15.0, 'suchauftrag', 'x', None]])[
+        'zweig'] == 'verlust'
+    assert mg.wegnahme_messen(sperre, _waechter_zeilen((1.0, 'localized')), [(1.0, True)],
+                              [])['zweig'] == 'keiner'
+    assert mg.wegnahme_messen(mensch, w, bereit, []) == {}
+    # bleibt needs_help nach dem Ereignis s (gerades Schieben)
+    plan = _plan_versetzen(('s', 50.0, None))
+    w3 = _waechter_zeilen((1.0, 'localized'), (20.0, 'needs_help'))
+    b = mg.bleibt_needs_help_messen(plan, w3, [(1.0, True), (12.0, False)], 's', 80.0)
+    assert b['erfuellt'] and b['andere_phasen'] == []
+    w4 = w3 + _waechter_zeilen((60.0, 'searching'))
+    assert mg.bleibt_needs_help_messen(plan, w4, [(1.0, True), (12.0, False)], 's',
+                                       80.0)['andere_phasen'] == ['searching']
+    frei = mg.bleibt_needs_help_messen(plan, w3, [(1.0, True), (12.0, False), (70.0, True)],
+                                       's', 80.0)
+    assert not frei['erfuellt'] and frei['freigabe_s'] == [70.0]
+    assert not mg.bleibt_needs_help_messen(plan, w3, [], 'fehlt', 80.0)['erfuellt']
+
+
+def test_suchen_messen_zusammen():
+    """suchen_messen: Zählungen aus Log und Verlauf, needs_help mit gescheiterten Aufträgen,
+    Texte der App, Kostenkarte; leerer Verlauf heißt nicht gelesen."""
+    zeilen = _ablauf_zeilen((2.0, 'start', 'accepted', 1, 0), (12.0, 'lost', 'accepted', 2, 0),
+                            (14.0, 'searching', 'running', 2, 0),
+                            (40.0, 'pausing', 'exhausted', 2, 1),
+                            (70.0, 'needs_help', 'exhausted', 2, 2))
+    m = dict.fromkeys(mg.MISSION_SPALTEN)
+    m.update(t_s=71.0, meldung='Bereit | Amadeus findet seinen Standort nicht und braucht Hilfe',
+             standort_text='Amadeus findet seinen Standort nicht und braucht Hilfe')
+    mission = [tuple(m[s] for s in mg.MISSION_SPALTEN)]
+    text = '\n'.join([_logzeile(14.0, 'Wiederfinden: Suchauftrag 1 von 2 (Fall 2): x'),
+                      _logzeile(13.0, 'Lokale Kostenkarte wird geleert (x) ueber /y.'),
+                      _logzeile(13.1, 'Lokale Kostenkarte geleert (x).'),
+                      _logzeile(45.0, 'Wiederfinden: Suchauftrag 2 von 2 (Fall 2): x'),
+                      _logzeile(70.0, 'Wiederfinden: braucht Hilfe: Braucht Hilfe: x')])
+    x = mg.suchen_messen(zeilen, _waechter_zeilen((1.0, 'localized'), (12.0, 'lost'),
+                                                  (70.0, 'needs_help')),
+                         mission, [(1.0, True), (12.0, False)], {}, [], [], [], text, 1000.0,
+                         ab=5.0, bis=90.0)
+    assert x['gelesen'] and x['suchauftraege_zahl'] == 2 and x['suchauftraege_ab_bereit'] == 2
+    assert x['suchauftraege'] == [[14.0, [1, 2, 2]], [45.0, [2, 2, 2]]]
+    assert x['needs_help']['gescheitert'] == 2 and x['gescheitert_max'] == 2
+    assert x['phasen'] == {'localized': 5.0, 'lost': 12.0, 'needs_help': 70.0}
+    assert x['kostenkarte']['anfragen'] == 1 and x['kostenkarte']['geleert'] == 1
+    assert len(x['texte_app']) == 2 and x['wiedergefunden_ab_bereit'] == 0
+    assert x['versetzungen'] == [] and x['wegnahme'] == {}
+    leer = mg.suchen_messen([], [], [], [], {}, [], [], [])
+    assert not leer['gelesen'] and leer['needs_help'] is None and leer['gescheitert_max'] is None
+
+
+def test_erwartet_suchen_pruefen_form_und_schalter():
+    suchen = mg.schalter_voll({'wiederfinden': 'suchen'})
+    ev = [{'id': 'v1', 'art': 'versetzen'}, {'id': 's1', 'art': 'versetzen'},
+          {'id': 'z', 'art': 'sperre', 'rechteck': [0, 1, 0, 1], 'entfernen_nach_s': 5.0}]
+    mg.erwartet_suchen_pruefen({}, mg.schalter_voll())
+    gut = {'freigabe_wieder_binnen_s': {'s': 45.0, 'ereignisse': ['s1']}, 'neue_suche': True,
+           'keine_widerlegung_zwischen_annahme_und_freigabe': True,
+           'lagefehler_nach_freigabe_max_m': 0.15, 'gescheiterte_auftraege_genau': 2,
+           'gescheiterte_auftraege_hoechstens': 2, 'phase_erreicht': ['needs_help'],
+           'nie_needs_help': True, 'wiedergefunden_anzahl': 3, 'text_enthaelt': ['Hilfe'],
+           'kein_fahrbefehl_bis_freigabe': True, 'kostenkarte_geleert': True,
+           'kein_suchauftrag': True, 'nach_wegnahme_frei_s': 5.0,
+           'bleibt_needs_help_nach': 's1'}
+    assert set(gut) == set(mg.ERWARTET_SUCHEN)
+    mg.erwartet_suchen_pruefen(gut, suchen, ev)
+    mg.erwartet_suchen_pruefen({'freigabe_wieder_binnen_s': 45}, suchen, ev)
+    for voll in (mg.schalter_voll(), mg.schalter_voll({'wiederfinden': 'pruefen'})):
+        with pytest.raises(ValueError, match='nur mit wiederfinden ab suchen'):
+            mg.erwartet_suchen_pruefen({'neue_suche': True}, voll, ev)
+    falsch = [{'neue_suche': False}, {'gescheiterte_auftraege_genau': 2.0},
+              {'wiedergefunden_anzahl': True}, {'lagefehler_nach_freigabe_max_m': 0},
+              {'freigabe_wieder_binnen_s': {'s': 45, 'ereignisse': ['z']}},
+              {'freigabe_wieder_binnen_s': {'s': 45}}, {'freigabe_wieder_binnen_s': -1},
+              {'phase_erreicht': ['verloren']}, {'phase_erreicht': []},
+              {'text_enthaelt': ['']}, {'nach_wegnahme_frei_s': 'bald'},
+              {'bleibt_needs_help_nach': 'fehlt'}]
+    for e in falsch:
+        with pytest.raises(ValueError):
+            mg.erwartet_suchen_pruefen(e, suchen, ev)
+    for name in mg.ERWARTET_SUCHEN_VERSETZEN:
+        with pytest.raises(ValueError, match='braucht ein Ereignis versetzen'):
+            mg.erwartet_suchen_pruefen({name: gut[name]} if name != 'freigabe_wieder_binnen_s'
+                                       else {name: 45}, suchen, ev[2:])
+    with pytest.raises(ValueError, match='braucht eine Sperre'):
+        mg.erwartet_suchen_pruefen({'nach_wegnahme_frei_s': 5.0}, suchen, ev[:2])
