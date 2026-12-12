@@ -109,11 +109,24 @@
 #  10.15), Stufen aus, beobachten, pruefen, suchen, umsehen; jede schliesst
 #  die vorige ein. Vorgabe aus: Knotensatz, Parameter, Themen und Verhalten
 #  wie vor dem Paket (der Lokalisierer steht woertlich im alten Zweig). In
-#  diesem Stand startbar sind alle fuenf Stufen. Von den Zusaetzen
-#  (WIEDERFINDEN_ZUSAETZE) ist wiederfinden_bewegung_scharf gebaut
-#  (WIEDERFINDEN_ZUSAETZE_GEBAUT, unten); wiederfinden_heck_bestaetigt ist
-#  noch nicht gebaut: Jede Angabe davon (auch false) bricht vor dem Start ab;
-#  ros2 launch naehme sie sonst still an.
+#  diesem Stand startbar sind alle fuenf Stufen. Beide Zusaetze
+#  (WIEDERFINDEN_ZUSAETZE) sind gebaut (WIEDERFINDEN_ZUSAETZE_GEBAUT, unten):
+#  wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt.
+#  wiederfinden_heck_bestaetigt (true/false, Vorgabe false): nur mit
+#  wiederfinden umsehen (sonst Abbruch vor dem Start). Mit true bekommt das
+#  Fahrtor allow_look_around_unseen_rear true und der Umsehen-Knoten
+#  rear_unseen_confirmed true (je echter Wahrheitswert,
+#  WIEDERFINDEN_ZUSATZ_WEITERE): Im Fenster des Waechters dreht Amadeus dann
+#  von selbst auf der Stelle (90 Grad bei 0,15 rad/s, hoechstens drei
+#  Schritte je Verlust), obwohl der Laser den Bereich direkt hinter ihm nie
+#  sieht (Mastschatten). Der Projektinhaber hat dem zugestimmt (KONZEPT
+#  10.18, „Ja das darf er“); gesetzt wird der Zusatz nur in einem Auftrag.
+#  Eine Beruehrung der Heckecke mit etwas direkt hinter Amadeus ist moeglich
+#  (etwa 4 cm/s, Abbruch erst nach der Beruehrung). Nach dem Absetzen nicht
+#  direkt hinter ihm stehen bleiben. Mit false (Vorgabe) oder ohne das
+#  Argument: dieselben Knoten und Parameter wie ohne den Zusatz (mit
+#  umsehen lehnt der Knoten dann jedes Fenster ab). Der Start prueft mit
+#  true auch den Stand des Fahrtors (STAND_ZUSAETZE).
 #  wiederfinden_bewegung_scharf (true/false, Vorgabe false): nur mit
 #  wiederfinden pruefen, suchen oder umsehen (sonst Abbruch vor dem
 #  Start). Mit true bekommt nur der localization_guard unbidden_motion_loss
@@ -171,7 +184,8 @@
 #  Fahrbefehle an und lehnt jedes Fenster ab („Bereich hinter Amadeus nicht
 #  einsehbar“): Amadeus dreht nicht, der Ablauf ist der von suchen (danach
 #  „braucht Hilfe“ mit diesem Grund). Das Fahrtor bleibt unveraendert (ohne
-#  allow_look_around_unseen_rear laesst es kein Umsehen durch).
+#  allow_look_around_unseen_rear laesst es kein Umsehen durch); beides
+#  schaltet erst der Zusatz wiederfinden_heck_bestaetigt.
 #  Lokalisierer, mission_manager, Fahrtor, Kollisionsmonitor, Zeitstaffel und
 #  Umbenennungen bleiben wie mit suchen. Ab umsehen prueft der Start auch den
 #  Stand von Waechter, Umsehen-Knoten und Drehbereich (turn_area).
@@ -240,19 +254,32 @@ WIEDERFINDEN_VORGABE = 'aus'
 # antrieb:=true ab; mit Antrieb gilt dafuer suchen, das pruefen einschliesst
 # (der Kern allein, also die Simulation, lehnt nichts ab; Kopf).
 WIEDERFINDEN_NUR_OHNE_ANTRIEB = ('pruefen',)
-# Zusaetze des Pakets (Entwurf Abschnitt 4), in diesem Stand noch nicht
-# gebaut: Jede Angabe bricht vor dem Start ab, auch false (ros2 launch nimmt
-# ein nicht deklariertes Argument sonst still an).
+# Zusaetze des Pakets (Entwurf Abschnitt 4). Ein noch nicht gebauter Zusatz
+# (nicht in WIEDERFINDEN_ZUSAETZE_GEBAUT) bricht bei jeder Angabe vor dem
+# Start ab, auch false (ros2 launch nimmt ein nicht deklariertes Argument
+# sonst still an); in diesem Stand sind beide gebaut.
 WIEDERFINDEN_ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
 # Gebaute Zusaetze (Kopf): Name -> (Stufen, mit denen er gilt, Knoten,
 # Parameter). Deklariert mit Vorgabe false; true setzt am Knoten genau diesen
-# Parameter true (echter Wahrheitswert), false und ohne Angabe nichts. Die
-# uebrigen Zusaetze aus WIEDERFINDEN_ZUSAETZE brechen weiter vor dem Start ab.
+# Parameter true (echter Wahrheitswert), dazu die Parameter aus
+# WIEDERFINDEN_ZUSATZ_WEITERE; false und ohne Angabe nichts.
 WIEDERFINDEN_ZUSAETZE_GEBAUT = {
     # Bewegung ohne Befehl entzieht die Freigabe (Waechter Commit 21); auch
     # mit umsehen (schliesst suchen ein).
     'wiederfinden_bewegung_scharf': (('pruefen', 'suchen', 'umsehen'), 'localization_guard',
                                      'unbidden_motion_loss'),
+    # Drehen trotz nie einsehbarem Heckabschnitt (KONZEPT 10.18): das Fahrtor
+    # laesst reines Drehen durch (Commit 26); der Name traegt die bestaetigte
+    # Bedingung. Nur mit umsehen.
+    'wiederfinden_heck_bestaetigt': (('umsehen',), 'cmd_vel_mission_gate',
+                                     'allow_look_around_unseen_rear'),
+}
+# Weitere Schalter, die derselbe Zusatz mit true setzt: Zusatz -> ((Knoten,
+# Parameter), ...). heck_bestaetigt schaltet auch den Umsehen-Knoten: erst
+# mit rear_unseen_confirmed legt er einen Sender fuer Fahrbefehle an (nur
+# auf den Sucheingang des Fahrtors).
+WIEDERFINDEN_ZUSATZ_WEITERE = {
+    'wiederfinden_heck_bestaetigt': (('localization_look_around', 'rear_unseen_confirmed'),),
 }
 WIEDERFINDEN_ZUSATZ_VORGABE = 'false'
 # Schalter je Stufe: (ab Stufe, Knoten, Parameter), immer echte
@@ -295,6 +322,11 @@ WIEDERFINDEN_ZUSATZ_MELDUNGEN = {
         'Kreisel oder Weg laut Radsensoren, während das Fahrtor null ausgibt) entzieht die '
         'Standortfreigabe des Wächters sofort; gerades Schieben ohne Drehung bemerkt er '
         'nicht.'),
+    'wiederfinden_heck_bestaetigt': (
+        'Wiederfinden: Zusatz heck_bestaetigt – beim Umsehen dreht Amadeus von selbst auf der '
+        'Stelle (Fahrtor allow_look_around_unseen_rear, Umsehen-Knoten rear_unseen_confirmed); '
+        'den Bereich direkt hinter ihm sieht der Laser nicht: nach dem Absetzen nicht direkt '
+        'hinter ihm stehen bleiben (KONZEPT 10.18).'),
 }
 # Stand der Knoten ab einer Stufe: (ab Stufe, Paket, Modul, Namen, die der
 # Quelltext enthalten muss). Mit aus wird nichts davon geprueft. Der
@@ -340,6 +372,17 @@ STAND_ZUSAETZE = {
          ('POSE_CHECK_EXTERNAL_LOSS_KINDS',)),   # Verlust von aussen (PoseCheckHold.lose)
         ('mission_manager', 'mission_manager.execution_policy',
          ('LOSS_END_UNBIDDEN',)),                # Endtext „ohne Fahrbefehl bewegt“
+    ),
+    # Ein Fahrtor vor Commit 26 uebergaebe allow_look_around_unseen_rear still
+    # (dann dreht nichts, der Knoten liefe aber mit Sender); ein Umsehen-Knoten
+    # vor Commit 28 kennt die Bestaetigung nicht.
+    'wiederfinden_heck_bestaetigt': (
+        ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+         ('allow_look_around_unseen_rear',       # Schalter des Fahrtors (Commit 26)
+          'look_around_authorized')),            # die neun Bedingungen des Umsehens
+        ('robot_navigation', 'robot_navigation.localization_look_around',
+         ('rear_unseen_confirmed',               # ohne: kein Sender fuer Fahrbefehle
+          'COMMAND_TOPIC')),                     # sendet nur auf den Sucheingang des Tors
     ),
 }
 
@@ -567,8 +610,10 @@ def _knoten(context):
                  if wer == knoten and rang >= WIEDERFINDEN_STUFEN.index(ab)}
         for zusatz_name, an in zusaetze.items():
             _stufen, wer, name = WIEDERFINDEN_ZUSAETZE_GEBAUT[zusatz_name]
-            if an and wer == knoten:
-                werte[name] = True
+            weitere = WIEDERFINDEN_ZUSATZ_WEITERE.get(zusatz_name, ())
+            for wer, name in ((wer, name), *weitere):
+                if an and wer == knoten:
+                    werte[name] = True
         return werte
 
     # Waechter und mission_manager: die heutigen Parameter, ab pruefen dazu die
@@ -586,6 +631,18 @@ def _knoten(context):
         'cancel_go_to_room_on_estop': True,
     }
     auftrag.update(schalter('mission_manager'))
+    tor = {
+        'require_localization': True,
+        'allow_localization_search': False,
+        'require_near_field': False,
+        'room_motion_without_near_field': True,
+        'require_hwt601_fusion': True,
+        'hwt601_active_drive': antrieb,
+        'hwt_development_contract': False,
+        'allow_explore_mission': False,
+        'allow_stage3_motion_diagnostic': False,
+    }
+    tor.update(schalter('cmd_vel_mission_gate'))
     # Lokalisierer: mit aus woertlich der Zweig von vor dem Paket (gleich wie
     # nav_localized.launch.py); ab beobachten mit laufender Lagepruefung, die
     # nur ihren Status sendet (niemand handelt danach).
@@ -678,20 +735,12 @@ def _knoten(context):
                  parameters=parameter({'autostart': True,
                                        'node_names': ['collision_monitor']})),
             # Alle Schalter als echte Wahrheitswerte; das Tor prueft sie
-            # beim Start und startet sonst nicht.
+            # beim Start und startet sonst nicht. Mit
+            # wiederfinden_heck_bestaetigt:=true dazu
+            # allow_look_around_unseen_rear (sonst dasselbe Woerterbuch).
             Node(package='robot_navigation', executable='cmd_vel_mission_gate',
                  name='cmd_vel_mission_gate', output='screen',
-                 parameters=parameter({
-                     'require_localization': True,
-                     'allow_localization_search': False,
-                     'require_near_field': False,
-                     'room_motion_without_near_field': True,
-                     'require_hwt601_fusion': True,
-                     'hwt601_active_drive': antrieb,
-                     'hwt_development_contract': False,
-                     'allow_explore_mission': False,
-                     'allow_stage3_motion_diagnostic': False,
-                 })),
+                 parameters=parameter(tor)),
             # NOT-AUS: /safety/estop_request (App) -> /safety/estop.
             Node(package='safety_monitor', executable='safety_monitor',
                  name='safety_monitor', output='screen', parameters=parameter(not_aus)),
@@ -742,6 +791,13 @@ def generate_launch_description():
                         'wiederfinden pruefen, suchen oder umsehen: Bewegung ohne Fahrbefehl '
                         'entzieht die Standortfreigabe des Wächters (unbidden_motion_loss); '
                         'gerades Schieben ohne Drehung bemerkt er nicht.'),
+        DeclareLaunchArgument(
+            'wiederfinden_heck_bestaetigt', default_value=WIEDERFINDEN_ZUSATZ_VORGABE,
+            description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
+                        'wiederfinden umsehen: Amadeus dreht beim Umsehen von selbst auf der '
+                        'Stelle, obwohl der Laser den Bereich direkt hinter ihm nicht sieht '
+                        '(Fahrtor allow_look_around_unseen_rear, Umsehen-Knoten '
+                        'rear_unseen_confirmed; KONZEPT 10.18).'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '

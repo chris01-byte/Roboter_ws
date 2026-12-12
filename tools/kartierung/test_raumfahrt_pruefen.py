@@ -7014,7 +7014,10 @@ class StartskriptTest(unittest.TestCase):
         (mit und ohne --log, in jeder Reihenfolge der Optionen), dieselbe Option geht an die
         Vorprüfung und in die Zeile zum Zustand; pruefen nur ohne Antrieb, suchen auch mit."""
         (gebaut,) = kern_konstanten('WIEDERFINDEN_ZUSAETZE_GEBAUT')
-        self.assertEqual(set(gebaut), {'wiederfinden_bewegung_scharf'})
+        # Übergang: heck_bestaetigt startet der Kern schon (Wiederfinden Commit 31), Skript
+        # und Vorprüfung kennen ihn erst mit dem Commit des Werkzeugs (bis dahin Abbruch)
+        self.assertEqual(set(gebaut), {'wiederfinden_bewegung_scharf',
+                                       'wiederfinden_heck_bestaetigt'})
         self.assertEqual(gebaut['wiederfinden_bewegung_scharf'][0],
                          ('pruefen', 'suchen', 'umsehen'))
         log = self.tmp / 'raumfahrt.log'

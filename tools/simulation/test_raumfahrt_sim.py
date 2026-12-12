@@ -1948,8 +1948,9 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
         assert rs.kern_deklariert(name), name
     # Die Schalter der Pakete bringen die Pakete mit: wiederfinden deklariert der Kern
     # seit dem Paket Wiederfinden (Startargument mit Stufe beobachten), den Zusatz
-    # wiederfinden_bewegung_scharf seit Wiederfinden Commit 22, die übrigen noch nicht
-    gebaut = ('wiederfinden', 'wiederfinden_bewegung_scharf')
+    # wiederfinden_bewegung_scharf seit Wiederfinden Commit 22, den Zusatz
+    # wiederfinden_heck_bestaetigt seit Wiederfinden Commit 31, die übrigen noch nicht
+    gebaut = ('wiederfinden', 'wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
     for name in gebaut:
         assert rs.kern_deklariert(name), name
     for name in rs.PRODUKT_SCHALTER:

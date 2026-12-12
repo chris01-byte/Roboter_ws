@@ -61,9 +61,12 @@
 #  und der Umsehen-Knoten localization_look_around), auch mit Antrieb. Ohne
 #  den Zusatz wiederfinden_heck_bestaetigt dreht Amadeus mit umsehen nicht:
 #  Der Knoten legt keinen Sender fuer Fahrbefehle an und lehnt jedes
-#  Fenster ab (Bereich hinter Amadeus nicht einsehbar). Jede Angabe dieses
-#  Zusatzes bricht ab, bevor etwas startet (noch nicht gebaut; Kern:
-#  WIEDERFINDEN_ZUSAETZE). Gebaut ist der Zusatz
+#  Fenster ab (Bereich hinter Amadeus nicht einsehbar). Der Zusatz
+#  wiederfinden_heck_bestaetigt (true/false, Vorgabe false, an den Kern
+#  durchgereicht) gilt nur mit umsehen; mit true dreht Amadeus beim
+#  Umsehen von selbst auf der Stelle (Wirkung und Zustimmung des
+#  Projektinhabers: Kopf des Kerns, KONZEPT 10.18); nach dem Absetzen nicht
+#  direkt hinter ihm stehen bleiben. Gebaut ist auch der Zusatz
 #  wiederfinden_bewegung_scharf (true/false, Vorgabe false, an den Kern
 #  durchgereicht): nur mit wiederfinden pruefen, suchen oder umsehen; mit
 #  true entzieht Bewegung ohne Fahrbefehl die Standortfreigabe (Wirkung:
@@ -79,6 +82,7 @@
 #                                               [--fassung ID]
 #                                               [--wiederfinden STUFE]
 #                                               [--bewegung-scharf]
+#                                               [--heck-bestaetigt]
 #  Das Skript prueft vorher (tools/kartierung/raumfahrt_pruefen.py
 #  --vor-start), waehlt die Fassung wie start_karte_ansehen.sh und startet
 #  diese Datei ueber ihren Pfad, ohne Neubau. Der Kreisel misst nach dem
@@ -94,7 +98,8 @@
 #  Pruefungen, die Kern und Basis beim Einbinden selbst ausfuehren, und dazu:
 #    - Nur die eigenen Argumente (ARGUMENTE: karte, antrieb,
 #      stillstand_bestaetigt, hwt601_accel_ms, app_dienste, rosbridge,
-#      wiederfinden, wiederfinden_bewegung_scharf).
+#      wiederfinden, wiederfinden_bewegung_scharf,
+#      wiederfinden_heck_bestaetigt).
 #      ros2 launch setzt jedes NAME:=WERT der Kommandozeile als
 #      Launch-Konfiguration, bevor diese Datei laeuft (auch --launch-prefix
 #      als launch-prefix), und Launch-Konfigurationen gelten global: in
@@ -123,9 +128,10 @@
 #    - Mit Antrieb keine Stufe aus WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns
 #      (wiederfinden:=pruefen; mit Antrieb wiederfinden:=suchen).
 #    - Kein noch nicht gebauter Zusatz aus WIEDERFINDEN_ZUSAETZE des Kerns
-#      (wiederfinden_heck_bestaetigt); geprueft vor der Erlaubnisliste, damit
-#      der Grund „noch nicht gebaut“ heisst. wiederfinden_bewegung_scharf
-#      prueft der Kern (true/false, true nur mit pruefen oder suchen).
+#      (in diesem Stand keiner); geprueft vor der Erlaubnisliste, damit der
+#      Grund „noch nicht gebaut“ heisst. wiederfinden_bewegung_scharf und
+#      wiederfinden_heck_bestaetigt prueft der Kern (true/false, true nur
+#      mit den Stufen, fuer die der Zusatz gilt).
 # =====================================================================
 import importlib.util
 import os
@@ -154,7 +160,8 @@ APP_PORT = '9090'
 # von der Kommandozeile bricht ab: Es gaelte still in allen eingebundenen
 # Startdateien (Laser, Kreisel, Kern, App-Dienste).
 ARGUMENTE = ('karte', 'antrieb', 'stillstand_bestaetigt', 'hwt601_accel_ms', 'app_dienste',
-             'rosbridge', 'wiederfinden', 'wiederfinden_bewegung_scharf')
+             'rosbridge', 'wiederfinden', 'wiederfinden_bewegung_scharf',
+             'wiederfinden_heck_bestaetigt')
 # Paket Wiederfinden, Entscheidung des Integrators 3.8 (KONZEPT 10.16): Die
 # Stufen in WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns (nur pruefen) startet die
 # Raumfahrt nur ohne Antrieb; mit Antrieb gilt dafuer suchen. Grund je Stufe
@@ -241,7 +248,8 @@ def _pruefen(context):
     # suchen auch des Wiederfinden-Ablaufs, ab umsehen auch von
     # Umsehen-Knoten und Drehbereich, mit
     # wiederfinden_bewegung_scharf:=true auch von Waechter,
-    # Lokalisierungsvertrag und Missionsregeln).
+    # Lokalisierungsvertrag und Missionsregeln, mit
+    # wiederfinden_heck_bestaetigt:=true auch von Fahrtor und Umsehen-Knoten).
     # Basis: antrieb, stillstand_bestaetigt, hwt601_accel_ms,
     # encoder_start_verzoegerung_s, Dateien.
     kern._pruefen(context)
@@ -310,7 +318,14 @@ def generate_launch_description():
                         'wiederfinden pruefen, suchen oder umsehen: Bewegung ohne Fahrbefehl '
                         'entzieht die Standortfreigabe des Wächters; gerades Schieben ohne '
                         'Drehung bemerkt er nicht.'),
-        # Genau diese acht Argumente (ARGUMENTE); jedes andere von der
+        DeclareLaunchArgument(
+            'wiederfinden_heck_bestaetigt', default_value='false',
+            description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
+                        'wiederfinden umsehen: Amadeus dreht beim Umsehen von selbst auf der '
+                        'Stelle, obwohl der Laser den Bereich direkt hinter ihm nicht sieht '
+                        '(KONZEPT 10.18); nach dem Absetzen nicht direkt hinter ihm stehen '
+                        'bleiben.'),
+        # Genau diese neun Argumente (ARGUMENTE); jedes andere von der
         # Kommandozeile, auch zusatz_parameter und
         # encoder_start_verzoegerung_s, bricht die Vorpruefung ab (Kopf).
         OpaqueFunction(function=_pruefen),
@@ -343,6 +358,8 @@ def generate_launch_description():
                 'wiederfinden': LaunchConfiguration('wiederfinden'),
                 'wiederfinden_bewegung_scharf': LaunchConfiguration(
                     'wiederfinden_bewegung_scharf'),
+                'wiederfinden_heck_bestaetigt': LaunchConfiguration(
+                    'wiederfinden_heck_bestaetigt'),
                 # Fest leer: Parameterdateien nur in der Simulation des Kerns
                 'zusatz_parameter': '',
             }.items()),
