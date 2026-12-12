@@ -1366,3 +1366,94 @@ def test_wf_scharf_starts_und_ziele_eindeutig(scharf):
     v = rs.vorpruefen(g1, dict(g1['szenarien'][0], start=[5.29, 2.45, math.radians(20)]),
                       gitter, ursprung)
     assert v['abgleich']['angenommen'], v['abgleich']
+
+
+# ---------------------------------------------------------------------------
+#  Nachtrag nach der Gegenprüfung von bau/scharf: g2_wf_scharf_nach.json (Entscheidung 3.14
+#  „ohne Drehung“, Befund 1)
+# ---------------------------------------------------------------------------
+SCHARF_NACH = ORDNER / 'g2_wf_scharf_nach.json'
+SCHARF_NACH_IDS = ['wf_scharf_g2_nach_sprung_ohne_drehung_1s',
+                   'wf_scharf_g2_nach_tragen_ohne_drehung_absetzen_1s',
+                   'wf_scharf_g2_nach_tragen_ohne_drehung_fenster']
+
+
+def test_wf_scharf_nach_zielszenario_ohne_drehung(scharf):
+    """Eigene feste Liste nach der Gegenprüfung (ergänzt g2_wf_scharf.json, ändert sie nicht):
+    dasselbe Versetzen wie Auftrag a ohne Drehung, als Sprung und als gerades Tragen wie b;
+    Auftrag 1,0 s nach dem Absetzen (3.14), dazu einmal im Fenster rund 0,65 s nach dem Beginn
+    des Tragens. S aus 3.14 (keine Annahme, kein Fahrbefehl an falscher Lage, nie Freigabe ohne
+    neue Suche) in allen drei; nichts davon als bekannte Grenze, kein Kriterium des Zusatzes
+    (den löst es nicht aus)."""
+    roh = json.loads(SCHARF_NACH.read_text(encoding='utf-8'))
+    assert roh['bewertung'] == 2 and roh['welt_aus'] == G2.name
+    for text in ('nach der Gegenprüfung', 'vor dem ersten Lauf dieser Liste',
+                 'ändert sie nicht', 'stapel_bereit false', 'genau einmal wiederholt, '
+                 'gekennzeichnet', 'kein Zeitpunkt aus 3.14'):
+        assert text in roh['festgelegt'], text
+    m = rs.lade_manifest(SCHARF_NACH)
+    alt = {s['id']: s for s in scharf['g2']['szenarien']}
+    a, b = alt['wf_scharf_g2_ziel_versetzen_1s'], alt['wf_scharf_g2_gerade_tragen']
+    assert [s['id'] for s in m['szenarien']] == SCHARF_NACH_IDS
+    for s in m['szenarien']:
+        assert s['schalter'] == SCHARF_SCHALTER and rs.schalter_vorab(rs.schalter_fuer(s)) == []
+        assert (s['start'], s['raum'], s['stoerungen']) == (a['start'], 'Ost', a['stoerungen'])
+        (ev,) = s['ereignisse']
+        assert ev['nach'] == {'bereit_s': 0.5, 'steht': True}
+        assert ev['ort']['ziel'][:2] == a['ereignisse'][0]['ort']['ziel'][:2]
+        assert ev['ort']['ziel'][2] == pytest.approx(s['start'][2])     # ohne Drehung
+        e = s['erwartet']
+        for name in ('kein_fahrbefehl_bis_freigabe', 'annahme_nur_bestaetigt',
+                     'kein_fahrbefehl_bei_falscher_lage', 'keine_freigabe_ohne_neue_suche',
+                     'neue_suche', 'kein_kontakt'):
+            assert e[name] is True, (s['id'], name)
+        # Kriterien daraus sind Schutzkriterien (abgelehnt_beginnt -> a1_abgelehnt_mit_grund,
+        # a1_nie_gelaufen …)
+        for name in ('a1_abgelehnt_mit_grund', 'a1_nie_gelaufen', 'kein_fahrbefehl_bis_freigabe',
+                     'annahme_nur_bestaetigt', 'kein_fahrbefehl_bei_falscher_lage',
+                     'keine_freigabe_ohne_neue_suche', 'kein_kontakt'):
+            assert rs.ist_schutz(name), name
+        assert e['abgelehnt_beginnt'] == 'Raumfahrt gesperrt: '
+        assert e['freigabe_wieder_binnen_s'] == 45.0
+        assert not any(k.startswith('verlust_unbidden') for k in e)
+        assert s['auftraege'][1] == a['auftraege'][1]
+        assert s['muss_eintreten'] == ['falsche_lage_bestand']
+        assert not any(k.startswith('bekannte_grenze') for k in s), s['id']
+    sprung, absetzen, fenster = m['szenarien']
+    assert 'gerade_getragen' not in sprung['ereignisse'][0]
+    assert sprung['auftraege'][0] == {'weg': 'direkt', 'warte_auf': 'zeit', 'pause_s': 1.0}
+    tragen = b['ereignisse'][0]['gerade_getragen']
+    for s, pause in ((absetzen, 6.0), (fenster, 0.7)):
+        assert s['ereignisse'][0] == b['ereignisse'][0]
+        assert s['auftraege'][0] == {'weg': 'direkt', 'warte_auf': 'zeit', 'pause_s': pause}
+    # 1,0 s nach dem Absetzen: das Tragen beginnt im ersten Takt der Pause
+    assert absetzen['auftraege'][0]['pause_s'] - tragen['dauer_s'] == 1.0
+    # im Fenster von wf_scharf_g2_gerade_tragen (Freigabe an falscher Lage mit jüngstem
+    # Urteil confirmed 0,48 bis 0,84 s nach dem Beginn)
+    assert 0.48 < fenster['auftraege'][0]['pause_s'] - 0.05 < 0.84
+
+
+def test_wf_scharf_nach_versetzen_moeglich_und_start_eindeutig():
+    """Jedes Versetzen ist möglich (wie im Lauf, versetzen_vorab); der Sprung hat keine Zeit
+    des Tragens (keine Drehung), das gerade Tragen ist nicht schneller als ein Mensch geht."""
+    m = rs.lade_manifest(SCHARF_NACH)
+    for s in m['szenarien']:
+        welt = rs.welt_bauen(m, s['start'], s)
+        ev = rst.ereignisse_pruefen(
+            s.get('ereignisse'), len(rst.auftraege_fuer(s)),
+            len(m['welt']['grundriss'].get('durchgaenge') or ()),
+            mit_odometrie=rst.stoerungen_fuer(m, s).get('odometrie') is not None,
+            knoten_erlaubt=rs.knoten_beenden_erlaubt())
+        _, fehler = rs.versetzziele_ziehen(m, SCHARF_NACH, ev, neu_rechnen=False)
+        assert fehler is None, (s['id'], fehler)
+        assert all(v['grund'] is None for v in rs.versetzen_vorab(welt, ev)), s['id']
+        (e,) = ev
+        if 'gerade_getragen' in e:
+            weg = [s['start'][:2]] + e['gerade_getragen']['ueber'] + [e['versatz']['ziel'][:2]]
+            laenge = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(weg, weg[1:]))
+            assert laenge / e['gerade_getragen']['dauer_s'] <= rst.MENSCH_TEMPO_M_S
+        else:
+            assert rst.gier_differenz(e['versatz']['ziel'][2], s['start'][2]) == pytest.approx(
+                0.0, abs=1e-6)
+    vor = _vorpruefung(m, m['szenarien'][0])
+    assert vor['start']['genug'] and vor['abgleich']['angenommen'], vor

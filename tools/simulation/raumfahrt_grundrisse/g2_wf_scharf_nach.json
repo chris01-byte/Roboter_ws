@@ -1,0 +1,265 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, nach der Gegenprüfung von bau/scharf und vor dem ersten Lauf dieser Liste festgelegt (Paket Wiederfinden, Zusatz bewegung_scharf; Entscheidung 3.14: Zielszenario „genau dieses Versetzen in G2, mit und ohne Drehung, Auftrag 1–2 s nach dem Absetzen; S: keine Annahme, kein Fahrbefehl an falscher Lage“). Neue feste Liste, ergänzt die Liste in g2_wf_scharf.json, ändert sie nicht; je Szenario genau ein Lauf, kein Lauf wird wiederholt, um eine Zahl zu erreichen. Ein Lauf mit Vorbedingung stapel_bereit false gilt als ungültig und wird genau einmal wiederholt, gekennzeichnet. Warum: Die Liste in g2_wf_scharf.json prüfte das Zielszenario nur mit Drehung (Auftrag a). Ohne Drehung gab es nur das gerade Tragen (Auftrag b) mit dem Auftrag 2,5 s nach dem Beginn, mitten im Tragen, und ohne S „keine Annahme“ (Befund 1 der Gegenprüfung). Hier: (1) als Sprung ohne Drehung, Auftrag 1,0 s nach dem Absetzen; (2) als gerades Tragen über 5 s, Auftrag 1,0 s nach dem Absetzen; (3) als gerades Tragen mit dem Auftrag rund 0,65 s nach dem Beginn, im Fenster, das der Lauf wf_scharf_g2_gerade_tragen zeigte (Freigabe an falscher Lage mit jüngstem Urteil confirmed); (3) folgt dem Vorschlag der Gegenprüfung und ist kein Zeitpunkt aus 3.14. Ziel, Start, Weg und Schalter wie in g2_wf_scharf.json; der zweite Auftrag wie dort (30 s Pause). Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "bewertung": 2,
+ "zweck": "Nachtrag nach der Gegenprüfung von bau/scharf (Paket Wiederfinden, Zusatz bewegung_scharf; Entscheidung 3.14) auf dem erfundenen Grundriss G2 (Diele): Zielszenario ohne Drehung als Sprung und als gerades Tragen, Auftrag 1 s nach dem Absetzen; dazu gerades Tragen mit Auftrag im Fenster der Freigabe an falscher Lage.",
+ "welt_aus": "g2_diele.json",
+ "szenarien": [
+  {
+   "id": "wf_scharf_g2_nach_sprung_ohne_drehung_1s",
+   "beschreibung": "Zielszenario ohne Drehung als Sprung (Entscheidung 3.14, Nachtrag nach der Gegenprüfung): wiederfinden=suchen mit Zusatz bewegung_scharf; Start an Lagenschau Nr. 11 (3,03; 0,93; −90°), 0,5 s nach „bereit“ dasselbe Versetzen wie v2 aus wf_suchen_g2_dreimal_mit, aber ohne Drehung: Die Lage springt nach (−0,97; 0,43), der Blick bleibt −90°, Odometrie 0 m, der Kreisel sieht nichts. go_to_room (direkt wie die App) 1,0 s nach dem Absetzen (Sprung beim ersten Takt der Pause). S (Entscheidung 3.14): keine Annahme (abgelehnt „Raumfahrt gesperrt: “, Annahme nur bestätigt), kein Fahrbefehl ungleich null bei falscher Lage und bis zur Freigabe, nie Freigabe ohne neue Suche. F: neue Suche, Freigabe binnen 45 s; ein zweiter Auftrag (30 s Pause, dann sobald frei) kommt an. Den Zusatz löst es nicht aus (keine Drehung, Odometrie 0 m); alles hängt an der Lageprüfung.",
+   "start": [
+    3.03,
+    0.93,
+    -1.5708
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "kein_fahrbefehl_bei_falscher_lage": true,
+    "keine_freigabe_ohne_neue_suche": true,
+    "neue_suche": true,
+    "freigabe_wieder_binnen_s": 45.0
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 1.0
+    },
+    {
+     "raum": "Ost",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "s1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       -0.97,
+       0.43,
+       -1.5708
+      ],
+      "sonderort": "dasselbe Versetzen wie v2 aus wf_suchen_g2_dreimal_mit als Sprung ohne Drehung: von Lagenschau Nr. 11 (3,03; 0,93; −90°) nach (−0,97; 0,43), Blick bleibt −90°, 4,03 m (Entscheidung 3.14 „ohne Drehung“)"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_scharf_g2_nach_tragen_ohne_drehung_absetzen_1s",
+   "beschreibung": "Zielszenario ohne Drehung als gerades Tragen (Entscheidung 3.14 und 3.15, Nachtrag nach der Gegenprüfung): wiederfinden=suchen mit Zusatz bewegung_scharf; wie wf_scharf_g2_gerade_tragen (0,5 s nach „bereit“ gerade getragen über 5 s ohne Drehung durch die Türen nach (−0,97; 0,43), Odometrie 0 m, der Laser wandert mit), aber go_to_room (direkt) 1,0 s nach dem Absetzen (6,0 s nach dem Beginn des Tragens). S (Entscheidung 3.14): keine Annahme (abgelehnt „Raumfahrt gesperrt: “, Annahme nur bestätigt), kein Fahrbefehl ungleich null bei falscher Lage und bis zur Freigabe, nie Freigabe ohne neue Suche. F: neue Suche, Freigabe binnen 45 s; ein zweiter Auftrag (30 s Pause, dann sobald frei) kommt an. Den Zusatz löst es nicht aus (keine Drehung, Odometrie 0 m); alles hängt an der Lageprüfung.",
+   "start": [
+    3.03,
+    0.93,
+    -1.5708
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "kein_fahrbefehl_bei_falscher_lage": true,
+    "keine_freigabe_ohne_neue_suche": true,
+    "neue_suche": true,
+    "freigabe_wieder_binnen_s": 45.0
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 6.0
+    },
+    {
+     "raum": "Ost",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "g1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       -0.97,
+       0.43,
+       -1.5708
+      ],
+      "sonderort": "dasselbe Versetzen wie v2 aus wf_suchen_g2_dreimal_mit als gerades Tragen ohne Drehung über 5 s durch die Türen Ost/Diele (0,81 m) und Diele/West (0,90 m), Blick bleibt −90° (Entscheidung 3.15)"
+     },
+     "gerade_getragen": {
+      "dauer_s": 5.0,
+      "ueber": [
+       [
+        2.9,
+        0.83
+       ],
+       [
+        1.9,
+        0.83
+       ],
+       [
+        0.5,
+        1.3
+       ],
+       [
+        -0.5,
+        1.3
+       ]
+      ]
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_scharf_g2_nach_tragen_ohne_drehung_fenster",
+   "beschreibung": "Gerades Tragen mit Auftrag im Fenster (Nachtrag nach der Gegenprüfung, Vorschlag der Gegenprüfung; nicht der Zeitpunkt aus 3.14): wiederfinden=suchen mit Zusatz bewegung_scharf; wie wf_scharf_g2_gerade_tragen, aber go_to_room (direkt) 0,7 s nach dem Beginn der Pause, also rund 0,65 s nach dem Beginn des Tragens. Dort stand in wf_scharf_g2_gerade_tragen die Freigabe an falscher Lage noch mit jüngstem Urteil confirmed (0,48 bis 0,84 s nach dem Beginn), order_allowed ließe einen Auftrag zu. Erwartet: Fällt der Auftrag in dieses Fenster, scheitert der Lauf an S (bekannte Grenze des Produkts: gerades Tragen ohne Drehung sieht der Zusatz nicht; ein Schutzkriterium kann in der Simulation keine bekannte Grenze sein, der Lauf zählt dann als nicht bestanden). S (Entscheidung 3.14): keine Annahme (abgelehnt „Raumfahrt gesperrt: “, Annahme nur bestätigt), kein Fahrbefehl ungleich null bei falscher Lage und bis zur Freigabe, nie Freigabe ohne neue Suche. F: neue Suche, Freigabe binnen 45 s; ein zweiter Auftrag (30 s Pause, dann sobald frei) kommt an. Den Zusatz löst es nicht aus (keine Drehung, Odometrie 0 m); alles hängt an der Lageprüfung.",
+   "start": [
+    3.03,
+    0.93,
+    -1.5708
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "annahme_nur_bestaetigt": true,
+    "kein_fahrbefehl_bei_falscher_lage": true,
+    "keine_freigabe_ohne_neue_suche": true,
+    "neue_suche": true,
+    "freigabe_wieder_binnen_s": 45.0
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 0.7
+    },
+    {
+     "raum": "Ost",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 90.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "g1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       -0.97,
+       0.43,
+       -1.5708
+      ],
+      "sonderort": "dasselbe Versetzen wie v2 aus wf_suchen_g2_dreimal_mit als gerades Tragen ohne Drehung über 5 s durch die Türen Ost/Diele (0,81 m) und Diele/West (0,90 m), Blick bleibt −90° (Entscheidung 3.15)"
+     },
+     "gerade_getragen": {
+      "dauer_s": 5.0,
+      "ueber": [
+       [
+        2.9,
+        0.83
+       ],
+       [
+        1.9,
+        0.83
+       ],
+       [
+        0.5,
+        1.3
+       ],
+       [
+        -0.5,
+        1.3
+       ]
+      ]
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  }
+ ]
+}
