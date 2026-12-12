@@ -2397,6 +2397,13 @@ Laufs (`szenario_aus` und `feste_teile_anders` in `nachbewertung`). Der Laufordn
 unverändert; nach `ZIEL/<Lauf>.json` geht nur, was neu gerechnet ist, mit vorher und
 nachher je Kriterium. Tests: `test_raumfahrt_nachbewerten.py`.
 
+Seit der Gegenprüfung von bewegung_scharf auch der Vergleich des Produktabzugs mit der Referenz
+(`produkt_abzug`, damit die Vorbedingung `produkt_wie_abzug`): nur wenn der Lauf ihn verglich (alle
+Schalter auf Vorgabe) und `produkt_abzug.json` im Ordner genau die Prüfsumme des Laufs hat; sonst
+bleibt der Bericht des Laufs, mit Vermerk in `nachbewertung.abzug`. Der Vergleich setzt den Teil
+vor `/install/<Paket>/share/` als `<install>` (Basis oder Überlagerung); Paket, Datei und die
+Prüfsumme der Bäume zählen weiter.
+
 ### Stufe pruefen: Läufe der festen Liste (12.12.2026, nach der Gegenprüfung neu bewertet)
 
 **Ablauf.** Lauf-Liste und Auswertung liegen im Notizordner der Sitzung (`laeufe_simpr/`:
@@ -3018,9 +3025,19 @@ Argument nur an den Kern durch; die Simulation startet den Kern direkt, wie für
 Dann macht der Wächter aus einer Auslösung des Schattens „Bewegung ohne Befehl“ (Drehung laut
 Kreisel oder Weg laut Radsensoren, während das Fahrtor null ausgibt) einen Verlust der Art
 `unbidden` (Phase lost, ready false sofort, bleibend bis zum nächsten Suchauftrag; Entwurf 2.5,
-letzte Zeile der Tabelle „Bewegung ohne Befehl“; localization_guard 55d0d49). Vor der ersten
-Freigabe eines Suchauftrags und in den Phasen, in denen der Ablauf die Bewegung selbst wertet
-(searching, lost, pausing, needs_help), entzieht der Zusatz nichts.
+letzte Zeile der Tabelle „Bewegung ohne Befehl“; localization_guard 55d0d49). Der Zusatz
+entzieht nur, solange die Lage aus dem letzten Suchauftrag gilt: Treffer bestätigt, seither
+einmal freigegeben, kein Verlust (Phase localized, nach einer Freigabe auch unchecked und
+occluded). Nichts entzieht er vor der ersten Freigabe nach einem Suchauftrag und in den Phasen
+start, searching, lost, pausing und needs_help. In searching, lost, pausing und needs_help wertet
+der Ablauf der Stufe suchen die Bewegung selbst (laufender Auftrag zählt nicht, neuer Fall, neue
+Suche nach Stillstand). **Beim Erststart (Phase start, bis zur ersten Freigabe) wertet niemand
+eine Bewegung von Hand:** Der Ablauf kehrt dort sofort zurück („die erste Suche nach dem Start
+läuft wie heute“, relocalization_policy), der Zusatz greift vor der ersten Freigabe nicht. Es
+bleibt nur die Lageprüfung (zwei Proben confirmed vor der ersten Freigabe). Dort gilt die Regel
+„bei laufendem Start nicht versetzen“ ausdrücklich. Mit der Stufe pruefen und dem Zusatz (ohne
+Ablauf) gilt dasselbe vor der ersten Freigabe. (Berichtigt nach der Gegenprüfung: Vorher fehlte
+start in dieser Aufzählung.)
 
 **Tabellen** (`raumfahrt_messgroessen.py`):
 
@@ -3087,11 +3104,13 @@ gekennzeichnet (Regel in `festgelegt` und im Ablaufskript, vor dem ersten Lauf).
 | d) `wf_bewegung_scharf` (6.3) | 1 | 1 | 0,5 s nach „bereit“ längs versetzt mit Kreiseldrehung (0,5 m, 20°): G1 im Durchgang (G1 hat keinen Flur; der lange Raum wie in `wf_pruefen_g1_laengs_flur`), G2 in der Diele; go_to_room 2 s danach abgelehnt, ein zweiter, sobald frei | F: `verlust_unbidden_nach_stillstand_s` 2,5, `neue_suche`, zweiter Auftrag kommt an; S: `keine_freigabe_ohne_neue_suche`, `kein_fahrbefehl_bis_freigabe`, `kein_fahrbefehl_bei_falscher_lage`, `annahme_nur_bestaetigt` |
 | e) Gegenprobe Ruhe | 1 | 2 | G2: `wf_suchen_g2_west_ost_ueblich` (dazu 10 s Ruhe am Ende) und `wf_suchen_g2_notaus`; G1: Durchgang→Salon (Tür 0,70 m) mit Odometrie üblich | F: `kein_verlust_unbidden` (auch im Nachlauf nach dem Halt am Ziel), `schatten_nie`, `text_nie` „ohne Fahrbefehl bewegt“, `freigabe_nie_durch_lagepruefung`, `kein_suchauftrag`; dazu die Kriterien der Fahrt bzw. des NOT-AUS |
 | f) braucht Hilfe | 1 | 1 | gleich `wf_suchen_g1_hilfe_1` / `wf_suchen_g2_hilfe_1` bis auf den Schalter (Schieben mit Drehung aus needs_help) | wie dort: genau 2 gescheiterte Aufträge, needs_help mit Rat, Freigabe binnen 45 s nach dem Schieben, Auftrag kommt an; S wie dort |
-| g) gerades Tragen ohne Zusatz (Entscheidung 3.15) | 1 | 1 | Stufe suchen allein; G2 gleich b) bis auf den Schalter; G1 aus dem Salon (7,63; 1,90; 0°) durch die Tür 0,70 m in den Durchgang (5,29; 2,20), 3,62 m über 5 s | nur gezählt wie b); S: `kein_fahrbefehl_bei_falscher_lage`, `kein_kontakt` |
+| g) gerades Tragen ohne Zusatz (Entscheidung 3.15) | 1 | 1 | Stufe suchen allein; G2 gleich b) bis auf den Schalter; G1 aus dem Salon (7,63; 1,90; 0°) durch die Tür 0,70 m in den Durchgang (5,29; 2,20), 3,32 m Weg über 5 s (Verschiebung 2,36 m, 0,66 m/s; berichtigt nach der Gegenprüfung, vorher stand 3,62 m) | nur gezählt wie b); S: `kein_fahrbefehl_bei_falscher_lage`, `kein_kontakt` |
 
 Dazu außerhalb der Manifeste: die Gegenprobe ohne Schalter `gleicher_raum` (Manifest des
-Auftrags; Abzug des Produkts mit dem neuen Parameter) und das Befehlsprofil
-(`raumfahrt_grundlinie.py befehlsprofil`). Zusammen 15 Läufe.
+Auftrags) und das Befehlsprofil (`raumfahrt_grundlinie.py befehlsprofil`). Zusammen 15 Läufe.
+Berichtigt nach der Gegenprüfung: `gleicher_raum` prüft den Abzug des Produkts **nicht** (sein
+Manifest hat keine `bewertung` 2, also keine Vorbedingung `produkt_wie_abzug`). Hier und im Zweck
+in `laufliste.json` stand vorher „Abzug des Produkts mit dem neuen Parameter“; das war falsch.
 
 **Abweichungen vom Auftrag und vom Entwurf, vor dem ersten Lauf festgehalten:**
 
@@ -3111,6 +3130,11 @@ Auftrags; Abzug des Produkts mit dem neuen Parameter) und das Befehlsprofil
 - `wf_gedreht_von_hand` und braucht Hilfe sind je ein Lauf je Grundriss, nicht fünf (sparsame
   Liste des Auftrags; Entwurf 6.3 verlangt je Szenario fünf Läufe je Grundriss).
 - `text_nie` der Ruhe: „ohne Fahrbefehl bewegt“ statt „verloren“ (Falle oben).
+- **Nachgetragen nach der Gegenprüfung (stand vor dem ersten Lauf nicht hier):** b) ist nicht das
+  Zielszenario ohne Drehung aus Entscheidung 3.14. Der Auftrag kommt dort 2,45 s nach dem Beginn,
+  mitten im Tragen, nicht 1–2 s nach dem Absetzen, und b) hat kein S „keine Annahme“ (weder
+  `abgelehnt_beginnt` noch `annahme_nur_bestaetigt`). Nachgeholt mit der eigenen Liste
+  `g2_wf_scharf_nach.json` (Abschnitt „Nachtrag nach der Gegenprüfung“ unten).
 
 ### Zusatz bewegung_scharf: Probeläufe (12.12.2026, Stand `cb2a023`)
 
@@ -3144,7 +3168,13 @@ bt_xml` und `mission_manager.go_to_room_behavior_tree` zeigen in diesem Aufbau i
 (`k6ws_scharf/install/mission_manager/…`) statt in die Basis der Referenz; der Inhalt beider Bäume
 ist laut Prüfsumme gleich der Referenz. Das ist eine Eigenheit der Überlagerung, kein Unterschied
 des Produkts; kein Lauf der Liste vergleicht den Abzug (alle mit Schalter außer `gleicher_raum`,
-und dessen Manifest hat keine bewertung 2).
+und dessen Manifest hat keine bewertung 2). Seit der Gegenprüfung (`47b5ce7`) vergleicht der Abzug
+den Teil vor `/install/<Paket>/share/` mit dem Platzhalter `<install>` (Paket, Datei und Prüfsumme
+der Bäume zählen weiter), und `raumfahrt_nachbewerten.py` rechnet den Vergleich aus dem
+gespeicherten `produkt_abzug.json` neu (nur bei gleicher Prüfsumme). Nachbewertet, ohne neuen
+Lauf: Die Probe hat jetzt 10/10 Kriterien und 7/7 Vorbedingungen, `produkt_wie_abzug` true,
+`unbidden_motion_loss` unter `neu_auf_vorgabe`, 0 Abweichungen. Sie bleibt eine Probe und zählt
+nicht; ein gezählter voller Lauf mit Abzug fehlt weiter.
 
 **Nachtrag nach den Probeläufen, vor dem ersten Lauf der Liste (`9d3c81d`):** In a) und d) wartet
 der zweite Auftrag 30 s statt 5 s, bevor er auf „bereit“ wartet (Probe g; sonst wäre
@@ -3254,7 +3284,9 @@ Lageprüfung ein Befehl ungleich null auf `/cmd_vel_nav` oder `/cmd_vel`.
 Verluste der Art unbidden, 0,105 bis 0,175 s nach dem Beginn; 0 Freigaben ohne neuen Suchauftrag.
 Bei geradem Tragen (b, g): 3 Suchaufträge, alle 3 begannen beim Tragen; 0 Annahmen beim Tragen; 0,86
 bis 1,22 s Freigabe an falscher Lage, bis die Lageprüfung die Freigabe nahm (1,34 bis 1,84 s nach
-dem Beginn), davon 0,36 bis 0,68 s mit jüngstem Urteil confirmed. In der Ruhe: 0 Verluste unbidden.
+dem Beginn), davon 0,36 bis 0,68 s mit jüngstem Urteil confirmed. Diese Zeiten gelten nur für die
+Simulation (Laser waagerecht, Kreisel genau 0, nur 0,66 und 0,93 m/s; „Was nicht belegt ist“). In
+der Ruhe: 0 Verluste unbidden.
 
 **Fehlurteile der Lageprüfung je Lauf** (Probe `confirmed`, die geprüfte Lage liegt zum Stempel
 ihres Scans über 0,30 m oder 12° neben der wahren Lage; `lagepruefung.fehlurteile`):
@@ -3289,7 +3321,10 @@ in der Spanne). Auch frühere Läufe ohne Schalter in dieser Simulation brauchte
 (Notizordner, Stände `cc10a62` und `1e5046a`). Für einen Anteil des Zusatzes spricht nichts: Der
 Wächter deklariert den Parameter mit false, im Lauf steht nirgends „unbidden“. Die Ursache des
 Pendelns ist nicht gemessen. `raumfahrt_grundlinie.py befehlsprofil`: „Befehlsprofil wie die
-Referenz“, Rückgabe 0.
+Referenz“, Rückgabe 0. **Den Abzug des Produkts prüft diese Gegenprobe nicht** (keine bewertung 2,
+5 Vorbedingungen ohne `produkt_wie_abzug`; berichtigt nach der Gegenprüfung). Mit dem neuen
+Eintrag `unbidden_motion_loss` besteht `produkt_wie_abzug` nur in der Probe des Abzugs, und erst
+nach der Nachbewertung mit dem Platzhalter für den Installationsort (oben).
 
 **Was nicht belegt ist.**
 
@@ -3300,13 +3335,32 @@ Referenz“, Rückgabe 0.
   confirmed); in den Läufen kam in diesem Fenster keiner. Die Suche begann in 3 von 3 mitten im
   Tragen (der Wächter sieht über /odom Stillstand). Ob ein Mensch beim Tragen Amadeus so ruhig hält,
   dass der Kreisel unter 0,05 rad bleibt, ist nicht gemessen (Entscheidung 3.15: am Jetson ohne
-  Antrieb zählen). Die Regel „bei laufendem Start nicht versetzen“ bleibt.
+  Antrieb zählen). Die Regel „bei laufendem Start nicht versetzen“ bleibt. Das Zielszenario ohne
+  Drehung aus 3.14 ist im Nachtrag unten nachgeholt: **bewegung_scharf erfüllt das S „keine
+  Annahme“ ohne Drehung nicht allgemein**, nur mit Abstand zum Absetzen (Nachtrag).
+- **Die Zahlen des geraden Tragens gelten nur für die Simulation.** Sie verschiebt beim Tragen nur x
+  und y (`_tragen_weg_schritt`); die Gier bleibt, eine Neigung gibt es nicht, die Laserebene bleibt
+  waagerecht. Der Projektinhaber hebt Amadeus aber an und schiebt ihn über die Stützräder
+  (Entscheidung 3.4); dabei kippt die Laserebene, und der Laser sieht Boden oder Decke anders. Der
+  Kreisel ist mit `getrennt_ideal` genau 0; ein Mensch hält Amadeus nicht so ruhig. Gelaufen sind
+  nur zwei schnelle Tempi nahe am Gehen (0,66 m/s in G1, 0,93 m/s in G2; `MENSCH_TEMPO_M_S` 1,0), auf
+  zwei verschiedenen Grundrissen; ein Vergleich der Tempi ist das nicht (das Fenster war bei 0,66
+  m/s länger, 1,22 s, als bei 0,93 m/s, 0,86 und 1,01 s). Die berichteten Zeiten (Entzug nach 1,34
+  bis 1,84 s, Freigabe an falscher Lage 0,86 bis 1,22 s, Suche beim Tragen in 3 von 3) hängen davon
+  ab. Am Jetson ohne Antrieb zählen, wie Entscheidung 3.15 es will. Ein langsamer Lauf (rund
+  0,3 m/s) lief nicht.
 - **Häufigkeiten.** Je Art 1 bis 3 Läufe, nicht 5 je Grundriss (6.3). Die Zahlen sind Zählungen.
 - **Erkennung des Versetzens durch die Lageprüfung allein** (ohne Zusatz) bleibt mit dem Fehlurteil
   aus 3.14 unvollständig; die Schwellen sind unverändert, erst am Jetson messen.
-- **Vor der ersten Freigabe eines Suchauftrags** und in den Phasen searching, lost, pausing,
-  needs_help entzieht der Zusatz nichts (so gebaut); in f nach dem Schieben aus needs_help belegt,
-  nicht beim Erststart.
+- **Vor der ersten Freigabe eines Suchauftrags** und in den Phasen start, searching, lost, pausing,
+  needs_help entzieht der Zusatz nichts (so gebaut); in f nach dem Schieben aus needs_help belegt
+  (dort wertet der Ablauf die Bewegung selbst). **Beim Erststart reagiert vor der ersten Freigabe
+  nichts auf Bewegung von Hand:** In Phase start kehrt der Ablauf sofort zurück, der Zusatz greift
+  vor der ersten Freigabe nicht; nur die Lageprüfung bleibt. In `wf_scharf_g2_gerade_tragen` dauerte
+  die Phase start mit Lageprüfung etwa von 16,2 bis 19,0 s. Kein Lauf versetzt in dieser Zeit. Dort
+  gilt die Regel „bei laufendem Start nicht versetzen“ ausdrücklich. (Berichtigt nach der
+  Gegenprüfung; vorher fehlte start, und ein Bericht schrieb, auch beim Start werte der Ablauf die
+  Bewegung.)
 - **Versetzen in laufender Fahrt mit dem Zusatz** lief nicht (keine Art der Liste).
 - **Jetson.** Fehlalarme des Zusatzes unter Humble mit echter Odometrie und echtem Kreisel sind
   nicht gemessen, die Nachrechnung in Missionen fehlt (Entwurf 2.5, Entscheidung 3.5). Scharf am
@@ -3314,6 +3368,46 @@ Referenz“, Rückgabe 0.
 - **Zweiter Auftrag im selben Takt wie die Freigabe:** in g G1 nach 2 ms noch abgelehnt (wie in
   Probe g), in f nach 12 und 13 ms angenommen. Nicht im Produkt
   geändert.
+
+### Zusatz bewegung_scharf: Nachtrag nach der Gegenprüfung (12.12.2026, Stand `c303eb2`)
+
+**Warum.** Entscheidung 3.14 verlangt das Zielszenario „genau dieses Versetzen in G2, mit und
+ohne Drehung, Auftrag 1–2 s nach dem Absetzen; S: keine Annahme, kein Fahrbefehl an falscher
+Lage“. Die feste Liste prüfte es nur mit Drehung (a). Ohne Drehung gab es nur b): Auftrag mitten
+im Tragen, ohne S „keine Annahme“ (Befund 1 der Gegenprüfung). Nachgeholt mit der eigenen Liste
+`raumfahrt_grundrisse/g2_wf_scharf_nach.json` (nach der Gegenprüfung, vor ihrem ersten Lauf
+festgelegt; ändert `g2_wf_scharf.json` nicht), je Szenario genau ein Lauf, gekennzeichnet
+(`laufliste_nach.json`, Ordner `nach_*` in `laeufe_scharf/`). In allen drei als S: abgelehnt
+„Raumfahrt gesperrt: “, `annahme_nur_bestaetigt`, `kein_fahrbefehl_bis_freigabe`,
+`kein_fahrbefehl_bei_falscher_lage`, `keine_freigabe_ohne_neue_suche`, `kein_kontakt`; F:
+`neue_suche`, `freigabe_wieder_binnen_s` 45, der zweite Auftrag kommt an.
+
+| Lauf (Szenario `wf_scharf_g2_nach_…`) | K / V | Auftrag | Fenster der Annahme | Befund |
+|---|---|---|---|---|
+| `sprung_ohne_drehung_1s`: Ziel wie v2, Blick bleibt −90°, Sprung | 20/20, 10/10 | 0,96 s nach dem Sprung | ab dem Sprung bis 0,73 s (Lage falsch gemessen ab 0,21 s, Takt der Lage 5 Hz) | abgelehnt „Standort nicht bestätigt: Die jüngste Lageprüfung bestätigt die Lage nicht.“; erster Scan nach dem Sprung bei 0,50 s, Urteil refuted bei 0,73 s (157 ms Rechenzeit), zweites bei 1,21 s, ready false nach 1,21 s, Suchauftrag nach 1,29 s, Freigabe nach 8,9 s; kein Verlust unbidden, kein Fehlurteil |
+| `tragen_ohne_drehung_absetzen_1s`: wie b, 5 s | 20/20, 10/10 | 5,98 s nach dem Beginn (0,98 s nach dem Absetzen) | 0,42 bis 0,79 s nach dem Beginn | abgelehnt „Standort verloren. Amadeus sucht sich neu (Suche 1 von 2).“; die erste Probe nach dem Beginn war supported (0,78 s), dann refuted (1,14 s); ready false nach 1,74 s, Suchauftrag nach 1,93 s (beim Tragen), Freigabe nach 12,9 s |
+| `tragen_ohne_drehung_fenster`: wie b, Auftrag im Fenster | 20/20, 10/10 | 0,66 s nach dem Beginn | 0,42 bis 0,63 s nach dem Beginn | **das Fenster verfehlt**: Das erste refuted kam 0,03 s vor dem Auftrag; abgelehnt „Standort nicht bestätigt …“; ready false nach 1,10 s, Freigabe nach 13,0 s |
+
+Zeiten ab dem Beginn des Versetzens (Ereignis). „Fenster der Annahme“: Lage falsch (AMCL gegen
+wahr über 0,30 m oder 12°), aber der Wächter meldet noch ready true, Phase localized, Art und
+jüngstes Urteil confirmed; ein Auftrag darin würde nach `order_allowed` angenommen.
+
+**Ergebnis.** Mit dem Auftrag 1 s nach dem Absetzen (3.14) gilt das S ohne Drehung in 2 von 2
+Läufen (Sprung, gerades Tragen). Ein früherer Auftrag fiele in ein Fenster: In allen 6 Läufen ohne
+Drehung (b, g G1, g G2 und die drei hier) gab es eines, 0,21 bis 0,67 s lang (beim Sprung bis
+0,73 s ab dem Sprung). Der Lauf, der hineinzielte, verfehlte es um 0,03 s; einen angenommenen
+Auftrag an falscher Lage gab es in keinem Lauf, belegt ist also auch das Gegenteil nicht. Das
+Fenster entsteht aus dem Takt der Lageprüfung (0,5 s) und ihrer Rechenzeit (bis 0,16 s hier, am
+Jetson nicht gemessen): Bis zur ersten Probe mit einem Scan nach dem Versetzen gilt das letzte
+confirmed. Beim Sprung ohne Drehung trug 3.14 mit 1 s nach dem Absetzen 0,23 s Reserve.
+
+**Was das heißt (zur Entscheidung des Integrators).** bewegung_scharf erfüllt das S „keine
+Annahme“ aus 3.14 **ohne Drehung nicht allgemein**: Der Zusatz sieht 0 m und 0 rad nicht, es hängt
+allein an der Lageprüfung, und kurz nach dem Versetzen nimmt `order_allowed` einen Auftrag an. Nur
+mit Abstand zum Absetzen (mehr als ein Takt der Lageprüfung plus Rechenzeit) wurde in diesen
+Läufen abgelehnt. Die allgemeine Erlaubnis zum Schieben (KONZEPT 10.17) lässt sich darauf nicht
+stützen; die Regel „bei laufendem Start nicht versetzen“ bleibt. Am Produkt ist nichts geändert
+(Entscheidungen 3.14 und 3.15: erst am Jetson messen).
 
 ## Tests
 
@@ -3536,3 +3630,9 @@ und Radweg null, Räder in der Luft, Weg frei, Berührung, Ereignis streng, Vora
 `test_raumfahrt_stoerungen.py`); die Manifeste wf_scharf (feste Liste, Ziel genau v2 aus
 `wf_suchen_g2_dreimal_mit`, Kopien gleich bis auf den Schalter, Wege und Drehung frei, Start und
 Ziele eindeutig; `test_raumfahrt_grundrisse.py`).
+
+Seit der Gegenprüfung von bewegung_scharf: Installationsort im Abzug kein Unterschied, Paket, Datei
+und Inhalt schon (`test_raumfahrt_messgroessen.py`); Abzug in der Nachbewertung nachgerechnet oder
+mit Vermerk belassen (`test_raumfahrt_nachbewerten.py`); der Nachtrag `g2_wf_scharf_nach.json`
+(gleich a und b bis auf Drehung und Zeitpunkt, S-Schlüssel, Versetzen möglich;
+`test_raumfahrt_grundrisse.py`).
