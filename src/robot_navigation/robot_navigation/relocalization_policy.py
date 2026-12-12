@@ -346,6 +346,9 @@ class RelocalizationPolicy:
         self._phase = 'start'
         self._cause = ''
         self._moved = False
+        # Zeit einer Bewegung ohne Befehl bei Freigabe oder in den Phasen
+        # unchecked/occluded, die noch keine spaetere Probe bestaetigt hat.
+        self._moved_at: Optional[float] = None
         self._contradicted = False
         self._order_active = False
         self._order_accepted = False
@@ -471,6 +474,13 @@ class RelocalizationPolicy:
             self._help_text = ''
             self._phase = 'lost'
             self._wait_text = 'Amadeus wurde bewegt; neue Suche nach Stillstand'
+        else:
+            # localized, unchecked, occluded: Die Freigabe bleibt (Entwurf
+            # 2.5), die Bewegung wird bis zum naechsten Verlust gemerkt. Nach
+            # dem Schieben setzen die Proben oft erst aus (AMCL rechnet neu),
+            # der Verlust kommt dann Takte spaeter; an der geglaubten Lage
+            # steht Amadeus dann nicht mehr (Gegenpruefung W1).
+            self._moved_at = i.now
 
     def _on_ready(self, i: PolicyInputs) -> None:
         if self._phase != 'localized':
@@ -499,6 +509,15 @@ class RelocalizationPolicy:
         self._ever_ready = True
         self._phase = 'localized'
         if (
+                self._moved_at is not None
+                and i.check_verdict == 'confirmed'
+                and i.now - self._moved_at > self.relapse_time_s):
+            # Eine Probe nach der Bewegung bestaetigt die Lage bei Freigabe:
+            # Das Urteil ist hoechstens die Frist der Lagepruefung alt, und die
+            # Rueckfallzeit ist diese Frist (Entwurf 2.5); nach ihr stammt es
+            # sicher von einer Probe nach der Bewegung.
+            self._moved_at = None
+        if (
                 self._released_from_order
                 and i.odom_path_m - self._path_at_release
                 >= self.episode_reset_distance_m):
@@ -525,7 +544,9 @@ class RelocalizationPolicy:
         self._released_from_order = False
         self._recovered = False
         self._cause = i.loss
-        self._moved = i.loss == 'unbidden' or i.unbidden
+        self._moved = (
+            i.loss == 'unbidden' or i.unbidden or self._moved_at is not None)
+        self._moved_at = None
         self._contradicted = i.loss == 'refuted'
         self._orders_in_loss = 0
         self._steps_used = 0

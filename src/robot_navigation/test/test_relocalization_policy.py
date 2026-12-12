@@ -653,6 +653,93 @@ def test_nach_bewegung_ohne_befehl_wird_trotz_enger_stelle_gesucht():
     assert ablauf.bis_auftrag(search_possible_here=False).phase == 'searching'
 
 
+@pytest.mark.parametrize('vorher', ['localized', 'unchecked', 'occluded'])
+def test_bewegung_ohne_befehl_gilt_bis_zum_spaeteren_verlust(vorher):
+    """Gegenpruefung W1: Schieben mit Drehung, die Proben setzen aus, solange
+    AMCL neu rechnet; der Verlust kommt Takte spaeter. An der geglaubten
+    (engen) Lage steht Amadeus dann nicht mehr: suchen, nicht "hier kann ich
+    nicht suchen"."""
+    eingaenge = {
+        'localized': {'ready': True, 'loss': 'none'},
+        'unchecked': {'loss': 'other'},
+        'occluded': {'loss': 'occluded'},
+    }[vorher]
+    ablauf = Ablauf()
+    ablauf.erster_start_frei()
+    ablauf.takt(dt=3.0, ready=True, loss='none', check_verdict='confirmed')
+    assert ablauf.takt(**eingaenge).phase == vorher
+    episode = ablauf.ausgaben[-1].episode
+    out = ablauf.takt(unbidden=True, standing=False, check_verdict='confirmed',
+                      **eingaenge)
+    assert (out.phase, out.episode) == (vorher, episode + 1)
+    assert not out.displacement_suspected      # die Freigabe bleibt
+    # Proben setzen aus; ein (altes) Urteil "bestaetigt" innerhalb der Frist
+    # stammt vielleicht von vor der Bewegung und hebt sie nicht auf.
+    for _ in range(int(1.0 / TAKT_S)):
+        ablauf.takt(standing=False, check_verdict='confirmed', **eingaenge)
+    for _ in range(int(1.0 / TAKT_S)):
+        ablauf.takt(standing=False, check_verdict='skipped', **eingaenge)
+    out = ablauf.verlieren('refuted', search_possible_here=False)
+    assert out.displacement_suspected
+    assert 'Amadeus wurde bewegt' in out.reason
+    out = ablauf.bis_auftrag(search_possible_here=False)
+    assert (out.phase, out.failed_orders) == ('searching', 0)
+    # Gemerkt nur bis zu diesem Verlust: der naechste Verlust nach dem
+    # Wiederfinden ist wieder ohne Bewegung.
+    ablauf.finden()
+    ablauf.takt(dt=3.0, ready=True, loss='none', check_verdict='confirmed')
+    ablauf.verlieren('refuted', search_possible_here=False)
+    out = ablauf.bis(lambda out: out.phase == 'needs_help',
+                     search_possible_here=False)
+    assert out.help_reason == 'cannot_search_here'
+
+
+def test_bestaetigte_probe_nach_der_bewegung_hebt_sie_auf():
+    """AMCL hat das Schieben mitgerechnet: eine Probe "bestaetigt" mehr als die
+    Frist der Lagepruefung nach der Bewegung. Ein spaeterer Verlust an enger
+    Stelle heisst dann wieder "hier kann ich nicht suchen"."""
+    ablauf = Ablauf()
+    ablauf.erster_start_frei()
+    ablauf.takt(dt=3.0, ready=True, loss='none', check_verdict='confirmed')
+    ablauf.takt(ready=True, loss='none', unbidden=True, standing=False,
+                check_verdict='confirmed')
+    ende = ablauf.now + RELAPSE_TIME_S + 0.5
+    while ablauf.now < ende:
+        ablauf.takt(ready=True, loss='none', check_verdict='confirmed')
+    out = ablauf.verlieren('refuted', search_possible_here=False)
+    assert 'Amadeus wurde bewegt' not in out.reason
+    out = ablauf.bis(lambda out: out.phase == 'needs_help',
+                     search_possible_here=False)
+    assert out.help_reason == 'cannot_search_here'
+    assert ablauf.auftraege() == 0
+    # Ohne Freigabe (Phase unchecked) hebt eine Probe die Bewegung nicht auf.
+    ablauf = Ablauf()
+    ablauf.erster_start_frei()
+    ablauf.takt(dt=3.0, ready=True, loss='none', check_verdict='confirmed')
+    ablauf.takt(loss='other', unbidden=True, standing=False)
+    ende = ablauf.now + RELAPSE_TIME_S + 0.5
+    while ablauf.now < ende:
+        ablauf.takt(loss='other', check_verdict='confirmed')
+    out = ablauf.verlieren('refuted', search_possible_here=False)
+    assert out.displacement_suspected
+    assert ablauf.bis_auftrag(search_possible_here=False).phase == 'searching'
+
+
+def test_kartenwechsel_vergisst_die_bewegung():
+    ablauf = Ablauf()
+    ablauf.erster_start_frei()
+    ablauf.takt(dt=3.0, ready=True, loss='none')
+    ablauf.takt(ready=True, loss='none', unbidden=True, standing=False)
+    ablauf.policy.reset()
+    ablauf.erster_start_frei()
+    ablauf.takt(dt=3.0, ready=True, loss='none')
+    out = ablauf.verlieren('refuted', search_possible_here=False)
+    assert 'Amadeus wurde bewegt' not in out.reason
+    out = ablauf.bis(lambda out: out.phase == 'needs_help',
+                     search_possible_here=False)
+    assert out.help_reason == 'cannot_search_here'
+
+
 # ---------------------------------------------------------------------------
 # Entscheidung 3.12 a: Neues dicht vor dem Laser ist kein Verlust
 # ---------------------------------------------------------------------------

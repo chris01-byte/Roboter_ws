@@ -1514,6 +1514,34 @@ def test_eng_aber_von_hand_bewegt_sucht_trotzdem():
         assert guard._global_generation > generation
 
 
+def test_eng_von_hand_bewegt_verlust_takte_spaeter_sucht_trotzdem():
+    """Gegenpruefung W1: Der Waechter gibt "Bewegung ohne Befehl" als Impuls
+    eines Takts weiter. Zwischen Drehung und Verlust liegen hier Takte (die
+    Proben setzen aus, solange AMCL neu rechnet); der Ablauf merkt sich die
+    Bewegung bis zum Verlust und sucht, statt "hier kann ich nicht suchen" an
+    der geglaubten Lage zu melden."""
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        generation = guard._global_generation
+        lauf.tor()
+        _drehen_von_hand(lauf, 3)               # Versetzen mit Drehung
+        lauf.odometrie(w=0.0)
+        status = lauf.takt()
+        assert (status['phase'], status['ready']) == ('localized', True)
+        assert status['unbidden_motion']['triggers'] == 1
+        for _ in range(5):                      # 1,0 s ohne Probe
+            status = lauf.schritt(probe=None)
+        assert status['phase'] == 'localized'
+        _verlieren(lauf, search_possible_here=False)
+        status = lauf.takt()                    # steht schon laenger als 1,0 s
+        rel = status['relocalization']
+        assert status['phase'] == 'searching'
+        assert rel['help_reason'] is None and rel['failed_orders'] == 0
+        assert 'Amadeus wurde bewegt' in rel['reason']
+        assert guard._global_generation > generation
+
+
 @pytest.mark.parametrize('ergebnis_versuch,hilfe,einordnung', [
     (5, 'view_blocked', 'no_fit'),
     # Offener Punkt der Nachbesserung: Der letzte Versuch scheiterte mit
