@@ -1588,7 +1588,10 @@ def test_stand_erfassen_haelt_sha256_und_git_fest(tmp_path, monkeypatch):
     monkeypatch.setattr(rs, 'module_aufloesen',
                         lambda namen, umgebung=None: gesucht.append(tuple(namen)) or {'module': {}})
     rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={})
-    assert gesucht == [rs.KNOTEN_MODULE + rs.INSTALL_PAKETE]
+    # Seit Wiederfinden Commit 8 mit den Modulen der Lageprüfung (KNOTEN_MODULE_SCHALTER),
+    # in jedem Lauf, unabhängig vom Szenario
+    assert gesucht == [rs.KNOTEN_MODULE + rs.KNOTEN_MODULE_SCHALTER['wiederfinden']
+                       + rs.INSTALL_PAKETE]
     assert 'robot_navigation.cmd_vel_mission_gate' in rs.KNOTEN_MODULE
     assert 'mission_manager.mission_manager_node' in rs.KNOTEN_MODULE
 
@@ -1764,6 +1767,8 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     neu_szenario = {'stoerungen', 'auftraege', 'ereignisse', 'schalter', 'muss_eintreten'}
     neu_manifest, neu_art = {'stoerungen', 'welt_aus', 'bewertung'}, {'odom_pause'}
     neu_erwartet = set(mg.ERWARTET_S6)
+    # Seit Wiederfinden beobachten die Schlüssel der Lageprüfung (nur mit dem Schalter)
+    neu_erwartet |= set(mg.ERWARTET_LAGEPRUEFUNG)
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert ({k for s in manifest['szenarien'] for k in s['erwartet']}
@@ -2005,10 +2010,11 @@ def _lauf_bis_vor_dem_start(tmp_path, monkeypatch, schalter):
 
 
 def test_lauf_wert_ohne_nachweis_rueckgabe_3_vor_dem_start(tmp_path, monkeypatch):
-    rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {'wiederfinden': 'beobachten'})
-    assert rueck == 3 and 'wiederfinden=beobachten: kein Nachweis' in e['fehler']
+    # Seit Wiederfinden Commit 8 hat beobachten einen Nachweis; pruefen noch nicht
+    rueck, e = _lauf_bis_vor_dem_start(tmp_path, monkeypatch, {'wiederfinden': 'pruefen'})
+    assert rueck == 3 and 'wiederfinden=pruefen: kein Nachweis' in e['fehler']
     assert e['schalter'] == {'werte': rs.schalter_fuer({'schalter': {
-        'wiederfinden': 'beobachten'}}), 'abweichend': [['wiederfinden', 'beobachten']]}
+        'wiederfinden': 'pruefen'}}), 'abweichend': [['wiederfinden', 'pruefen']]}
     assert not (tmp_path / 'aus' / 'launch.log').exists()
 
 
@@ -2083,7 +2089,9 @@ def test_stand_vergleicht_module_aller_schalter(monkeypatch):
                         lambda namen, umgebung=None: gesucht.append(tuple(namen)) or {'module': {}})
     monkeypatch.setitem(rs.KNOTEN_MODULE_SCHALTER, 'freikommen', ('robot_navigation.freikommen',))
     stand = rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={})
-    assert gesucht == [rs.KNOTEN_MODULE + ('robot_navigation.freikommen',) + rs.INSTALL_PAKETE]
+    # Reihenfolge der Schaltertabelle: erst wiederfinden (Commit 8), dann freikommen
+    assert gesucht == [rs.KNOTEN_MODULE + rs.KNOTEN_MODULE_SCHALTER['wiederfinden']
+                       + ('robot_navigation.freikommen',) + rs.INSTALL_PAKETE]
     assert 'robot_navigation.freikommen: nicht gefunden' in stand['module']['abweichungen']
 
 
@@ -2440,3 +2448,115 @@ def test_lauf_nutzt_die_reinen_funktionen_aus_s6():
     assert [ast.unparse(k) for k in signale] == ['os.kill(p.pid, signal.SIGINT)']
     stoer = ast.parse((HIER / 'raumfahrt_stoerungen.py').read_text(encoding='utf-8'))
     assert not [k for k in ast.walk(stoer) if isinstance(k, ast.Attribute) and k.attr == 'killpg']
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe beobachten (Commit 8 und 9): Schalter und Lageprüfung
+# ---------------------------------------------------------------------------
+
+class _BisVorpruefung(Exception):
+    pass
+
+
+def test_lauf_beobachten_besteht_die_pruefungen_vor_dem_start(tmp_path, monkeypatch):
+    """wiederfinden=beobachten: kein Rückgabe 3 mehr (Nachweis, Kern, Zusatzdatei); der
+    Lauf kommt bis zur Vorprüfung (dort hier angehalten, ohne ROS)."""
+    def halt(*a, **k):
+        raise _BisVorpruefung()
+    pfad = _manifest_mit(tmp_path, lambda m: _szenario(m, 'gleicher_raum').__setitem__(
+        'schalter', {'wiederfinden': 'beobachten'}))
+    monkeypatch.setattr(rs, 'stand_erfassen', lambda repo, pfad_: {})
+    monkeypatch.setattr(rs, 'vorpruefen', halt)
+    with pytest.raises(_BisVorpruefung):
+        rs.lauf('gleicher_raum', tmp_path / 'aus', 97, pfad)
+    # Vor der Vorprüfung schreibt der Lauf ein Ergebnis nur bei einem Fehler (Rückgabe 3)
+    assert not (tmp_path / 'aus' / 'ergebnis.json').exists()
+    zusatz = yaml.safe_load((tmp_path / 'aus' / 'jazzy_raumfahrt.yaml').read_text(encoding='utf-8'))
+    assert rs.zusatz_schluessel(zusatz) == set(rs.ZUSATZ_SCHLUESSEL)
+
+
+def test_lauf_liest_die_lagepruefung_nur_mit_dem_schalter():
+    """Aus bleibt wie heute: Das Abonnement der Lageprüfung und der Schlüssel
+    ergebnis['lagepruefung'] stehen nur unter ``if lagepruefung_an`` (ast), und
+    lagepruefung_an kommt allein aus den Schaltern des Szenarios."""
+    baum = ast.parse((HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8'))
+    lauf = next(k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    zuweisung = [k for k in ast.walk(lauf) if isinstance(k, ast.Assign)
+                 and any(getattr(z, 'id', None) == 'lagepruefung_an' for z in k.targets)]
+    assert [ast.unparse(k.value) for k in zuweisung] == ['lagepruefung_aufzeichnen(schalter)']
+    unter = set()
+    for k in ast.walk(lauf):
+        if isinstance(k, ast.If) and ast.unparse(k.test) == 'lagepruefung_an':
+            unter |= {id(x) for x in ast.walk(k)}
+    abo = [k for k in ast.walk(lauf) if isinstance(k, ast.Call)
+           and getattr(k.func, 'attr', None) == 'create_subscription'
+           and any(ast.unparse(a) == 'LAGEPRUEFUNG_THEMA' for a in k.args)]
+    schluessel = [k for k in ast.walk(lauf) if isinstance(k, ast.Subscript)
+                  and isinstance(k.ctx, ast.Store) and ast.unparse(k) == "ergebnis['lagepruefung']"]
+    assert len(abo) == 1 and len(schluessel) == 1
+    assert all(id(k) in unter for k in abo + schluessel)
+    assert not rs.lagepruefung_aufzeichnen(rs.schalter_fuer({}))
+
+
+def test_lagepruefung_ergebnis_rein():
+    import raumfahrt_messgroessen as mg
+    verlauf = [(t / 50, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.5) for t in range(0, 600)]
+    proben = [(0.5 * i, i, u, 'direct', None, 0.5 * i - 0.05, 1.0, 2.0, 0.0, 0.95, 0.97, 0.99,
+               700, 10, 5, 0.0, 0.0, 6.0, 1800)
+              for i, u in enumerate(['confirmed'] * 10 + ['refuted', 'refuted'], 1)]
+    assert len(proben[0]) == len(mg.LAGEPRUEFUNG_SPALTEN)
+    plan = [{'id': 'v1', 'art': 'versetzen', 'ausgefuehrt': True, 't_s': 5.2},
+            {'id': 'x', 'art': 'notaus', 'ausgefuehrt': False, 't_s': None}]
+    e = rs.lagepruefung_ergebnis(proben, verlauf, plan, [(0.0, True)])
+    assert e['thema'] == '/localization/pose_check_json' and e['spalten'] == list(
+        mg.LAGEPRUEFUNG_SPALTEN)
+    assert e['t_bezug_s'] == 5.2 and e['widerlegt_nach_s'] == pytest.approx(0.8)
+    assert e['verlauf'] == [list(p) for p in proben] and e['ready_bei_widerlegt'] is True
+    ohne = rs.lagepruefung_ergebnis(proben, verlauf)
+    assert ohne['t_bezug_s'] is None and ohne['verloren_bis_bezug_s'] == [6.0]
+    kaputt = rs.lagepruefung_ergebnis([(1.0,)], verlauf)
+    assert rs.S6_FEHLER in kaputt and kaputt['verlauf'] == [[1.0]]
+
+
+def test_bewerte_lagepruefung_nur_mit_den_schluesseln(manifest):
+    """Neue Kriterien nur mit den Schlüsseln; ohne sie dieselben Prüfungen wie vorher."""
+    s = dict(_szenario(manifest, 'gleicher_raum'))
+    lp = {'mit_aussage_bis_bezug': 40, 'verloren_bis_bezug_s': [], 'widerlegt_nach_s': 1.4}
+    _, k, v = rs.bewerte(s, _m_s6())
+    assert (k, v) == rs.bewerte(s, _m_s6(lagepruefung=lp))[1:]
+    e = dict(s['erwartet'], lagepruefung_nie_verloren=True, lagepruefung_widerlegt_s=2.0)
+    s2 = dict(s, erwartet=e)
+    _, k, _ = rs.bewerte(s2, _m_s6(lagepruefung=lp))
+    assert k['lagepruefung_nie_verloren'] and k['lagepruefung_widerlegt']
+    for anders, name in ((dict(lp, verloren_bis_bezug_s=[12.0]), 'lagepruefung_nie_verloren'),
+                         (dict(lp, mit_aussage_bis_bezug=0), 'lagepruefung_nie_verloren'),
+                         (dict(lp, widerlegt_nach_s=2.3), 'lagepruefung_widerlegt'),
+                         (dict(lp, widerlegt_nach_s=None), 'lagepruefung_widerlegt'),
+                         ({rs.S6_FEHLER: 'x'}, 'lagepruefung_nie_verloren')):
+        assert rs.bewerte(s2, _m_s6(lagepruefung=anders))[1][name] is False, name
+    _, k, _ = rs.bewerte(s2, _m_s6())                        # nicht gerechnet: nicht erfüllt
+    assert not k['lagepruefung_nie_verloren'] and not k['lagepruefung_widerlegt']
+    # Grenze aus einem zurückgelesenen Parameter
+    s3 = dict(s, erwartet=dict(s['erwartet'], lagepruefung_widerlegt_s={
+        'frist_aus': ['global_scan_localizer', 'pose_check_period_s']}))
+    m = _m_s6(lagepruefung=dict(lp, widerlegt_nach_s=0.4),
+              fristen_aus={'global_scan_localizer.pose_check_period_s': 0.5})
+    assert rs.bewerte(s3, m)[1]['lagepruefung_widerlegt']
+
+
+def test_manifest_lagepruefung_nur_mit_schalter(tmp_path):
+    def mit(aendern):
+        return _manifest_mit(tmp_path, lambda m: aendern(_szenario(m, 'gleicher_raum')))
+    gut = rs.lade_manifest(mit(lambda s: s.update(
+        schalter={'wiederfinden': 'beobachten'},
+        erwartet=dict(s['erwartet'], lagepruefung_nie_verloren=True))))
+    assert _szenario(gut, 'gleicher_raum')['erwartet']['lagepruefung_nie_verloren'] is True
+    for aendern, text in (
+            (lambda s: s.update(erwartet=dict(s['erwartet'], lagepruefung_nie_verloren=True)),
+             'nur mit wiederfinden ab beobachten'),
+            (lambda s: s.update(schalter={'wiederfinden': 'beobachten'}, erwartet=dict(
+                s['erwartet'], lagepruefung_widerlegt_s=2.0)), 'Bezug'),
+            (lambda s: s.update(schalter={'wiederfinden': 'beobachten'}, erwartet=dict(
+                s['erwartet'], lagepruefung_nie_verloren=False)), 'nur true')):
+        with pytest.raises(ValueError, match=text):
+            rs.lade_manifest(mit(aendern))

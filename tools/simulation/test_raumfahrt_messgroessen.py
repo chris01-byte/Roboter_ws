@@ -42,15 +42,23 @@ def test_schalter_nach_entscheidung_ohne_weiche():
 
 
 def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
-    """Leere Tabellen: jeder Wert ungleich der Vorgabe ist ohne Nachweis (Rückgabe 3 im Lauf)."""
-    for tabelle in (mg.SCHALTER_NACHWEIS, mg.ZUSATZ_SCHLUESSEL_SCHALTER,
-                    mg.KNOTEN_MODULE_SCHALTER, mg.KETTE_SCHALTER, mg.BEWEGUNG_SCHALTER,
+    """Ohne Eintrag ist jeder Wert ungleich der Vorgabe ohne Nachweis (Rückgabe 3 im Lauf).
+
+    Seit Wiederfinden Commit 8 trägt das Paket genau wiederfinden=beobachten ein
+    (Nachweis, Module, Kette); alle anderen Werte kennen weiter nur ihre Vorgabe.
+    """
+    eingetragen = ('wiederfinden', 'beobachten')
+    assert set(mg.SCHALTER_NACHWEIS) == {eingetragen}
+    assert set(mg.KETTE_SCHALTER) == {eingetragen}
+    assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden'}
+    for tabelle in (mg.ZUSATZ_SCHLUESSEL_SCHALTER, mg.BEWEGUNG_SCHALTER,
                     mg.PRUEFFUNKTION_SCHALTER):
         assert tabelle == {}
     for name, (werte, vorgabe) in mg.PRODUKT_SCHALTER.items():
         for wert in werte:
             voll = mg.schalter_voll({name: wert})
-            assert mg.schalter_ohne_nachweis(voll) == ([] if wert == vorgabe else [(name, wert)])
+            ohne = [] if wert == vorgabe or (name, wert) == eingetragen else [(name, wert)]
+            assert mg.schalter_ohne_nachweis(voll) == ohne
     # Mit Eintrag gilt der Wert als nachgewiesen
     assert mg.schalter_ohne_nachweis(mg.schalter_voll({'wiederfinden': 'suchen'}),
                                      {('wiederfinden', 'suchen'): {}}) == []
@@ -129,6 +137,8 @@ def test_tabellen_pruefen_findet_jeden_fehler():
 
 def test_knoten_module_aller_schalter_ohne_doppel(monkeypatch):
     basis = ('robot_navigation.cmd_vel_mission_gate', 'mission_manager.mission_manager_node')
+    # Ohne Einträge genau die Basis (seit Commit 8 trägt Wiederfinden Module ein)
+    monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'wiederfinden')
     assert mg.knoten_module_alle(basis) == basis
     monkeypatch.setitem(mg.KNOTEN_MODULE_SCHALTER, 'freikommen',
                         ('robot_navigation.freikommen', 'mission_manager.mission_manager_node'))
@@ -1073,3 +1083,268 @@ def test_grenzen_aus_frist_und_pruefung_der_neuen_schluessel():
         with pytest.raises(ValueError, match=text):
             mg.muss_eintreten_pruefen(falsch, plan_f)
     assert mg.muss_eintreten_pruefen(['ausfall_in_bewegung'], plan) == ['ausfall_in_bewegung']
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Stufe beobachten (Commit 8 und 9)
+# ---------------------------------------------------------------------------
+LOKALISIERER = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'global_scan_localizer.py'
+POSE_CHECK = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'pose_check.py'
+KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
+BEOBACHTEN = ('wiederfinden', 'beobachten')
+
+
+def _vorgaben_deklariert(pfad):
+    """{Parameter: Vorgabe} aus allen declare_parameter('name', Wert) einer Datei (ast)."""
+    import ast
+    aus = {}
+    for k in ast.walk(ast.parse(pfad.read_text(encoding='utf-8'))):
+        if (isinstance(k, ast.Call) and isinstance(k.func, ast.Attribute)
+                and k.func.attr == 'declare_parameter' and len(k.args) == 2
+                and all(isinstance(a, ast.Constant) for a in k.args)):
+            aus[k.args[0].value] = k.args[1].value
+    return aus
+
+
+def _konstante(pfad, name):
+    import ast
+    for k in ast.parse(pfad.read_text(encoding='utf-8')).body:
+        if isinstance(k, ast.Assign) and any(getattr(z, 'id', None) == name for z in k.targets):
+            return ast.literal_eval(k.value)
+    raise KeyError(name)
+
+
+def test_beobachten_nachweis_wie_kern_und_lokalisierer():
+    """Nachweis: Knotensatz wie heute, continuous_pose_check true (der Kern setzt genau
+    das), die übrigen Werte der Prüfung so, wie der Lokalisierer sie mit dem Schalter
+    deklariert. Ein Stand vor dem Paket (Schalter nicht deklariert) wäre nicht wirksam."""
+    import ast
+    eintrag = mg.SCHALTER_NACHWEIS[BEOBACHTEN]
+    assert eintrag['knoten'] == () and 'knoten_fehlen' not in eintrag
+    soll = eintrag['parameter']['global_scan_localizer']
+    vorgaben = _vorgaben_deklariert(LOKALISIERER)
+    assert vorgaben['continuous_pose_check'] is False and soll['continuous_pose_check'] is True
+    pruefung = {n for n in vorgaben if n.startswith('pose_check_')}
+    assert set(soll) == pruefung | {'continuous_pose_check'}
+    for name in pruefung:
+        assert mg.wert_gleich(soll[name], vorgaben[name]), name
+    # Der Kern setzt im Zweig ab beobachten genau {'continuous_pose_check': True}
+    woerter = [ast.literal_eval(k) for k in ast.walk(ast.parse(KERN.read_text(encoding='utf-8')))
+               if isinstance(k, ast.Dict) and k.keys
+               and all(isinstance(x, ast.Constant) for x in k.keys)
+               and any(x.value == 'continuous_pose_check' for x in k.keys)]
+    assert woerter == [{'continuous_pose_check': True}]
+    assert 'beobachten' in _konstante(KERN, 'WIEDERFINDEN_GEBAUT')
+    assert _konstante(KERN, 'WIEDERFINDEN_STUFEN') == mg.PRODUKT_SCHALTER['wiederfinden'][0]
+    assert tuple(rp.WIEDERFINDEN_STUFEN) == mg.PRODUKT_SCHALTER['wiederfinden'][0]
+    # Thema: Simulation, Prüfwerkzeug und Vorgabe des Lokalisierers gleich
+    assert mg.LAGEPRUEFUNG_THEMA == rp.LAGEPRUEFUNG == vorgaben['pose_check_status_topic']
+    # Soll mit beobachten und mit aus (aus: keine Knoten zu vermissen, keine Parameter)
+    s_beob = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'beobachten'}))
+    assert s_beob == {'knoten': [], 'knoten_fehlen': [], 'parameter': eintrag['parameter']}
+    assert mg.nachweis_soll(mg.schalter_voll()) == {'knoten': [], 'knoten_fehlen': [],
+                                                    'parameter': {}}
+    graph = ['/global_scan_localizer', '/localization_guard']
+    assert mg.nachweis_pruefen(s_beob, graph, {'global_scan_localizer': dict(soll)})['wirksam']
+    alt = mg.nachweis_pruefen(s_beob, graph, {'global_scan_localizer': dict(
+        soll, continuous_pose_check='nicht deklariert')})
+    assert not alt['wirksam'] and 'continuous_pose_check' in alt['gruende'][0]
+    assert mg.schalter_tabellen_pruefen() == []
+
+
+def _importe_robot_navigation(pfad):
+    import ast
+    aus = set()
+    for k in ast.walk(ast.parse(pfad.read_text(encoding='utf-8'))):
+        if isinstance(k, ast.ImportFrom) and (k.module or '').startswith('robot_navigation.'):
+            aus.add(k.module)
+        elif isinstance(k, ast.Import):
+            aus |= {a.name for a in k.names if a.name.startswith('robot_navigation.')}
+    return aus
+
+
+def test_beobachten_module_decken_was_der_lokalisierer_laedt():
+    """KNOTEN_MODULE_SCHALTER['wiederfinden']: alles, was global_scan_localizer (und davon
+    geladen pose_check) aus robot_navigation importiert, transitiv; jedes Modul gibt es."""
+    offen, gesehen = ['robot_navigation.global_scan_localizer'], set()
+    while offen:
+        modul = offen.pop()
+        if modul in gesehen:
+            continue
+        gesehen.add(modul)
+        datei = REPO / 'src' / 'robot_navigation' / (modul.replace('.', '/') + '.py')
+        assert datei.is_file(), modul
+        offen += sorted(_importe_robot_navigation(datei))
+    module = mg.KNOTEN_MODULE_SCHALTER['wiederfinden']
+    assert 'robot_navigation.pose_check' in module
+    assert gesehen <= set(rs.KNOTEN_MODULE) | set(module), gesehen - set(module)
+    assert not set(module) & set(rs.KNOTEN_MODULE)              # nichts doppelt
+    assert {'robot_navigation.global_scan_matcher'} <= _importe_robot_navigation(POSE_CHECK)
+    # In jedem Lauf verglichen, unabhängig vom Szenario (stand.module über ein Manifest gleich)
+    assert mg.knoten_module_alle(rs.KNOTEN_MODULE) == rs.KNOTEN_MODULE + module
+
+
+def test_beobachten_kette_wie_raumfahrt_pruefen():
+    """Sender der Lageprüfung genau wie raumfahrt_pruefen.WIEDERFINDEN_QUELLEN ab beobachten,
+    kein Empfänger im Produkt; mit aus bleibt Soll und Lesung genau wie vorher."""
+    rang = rp.wiederfinden_rang
+    soll_pr = {thema: (sender,) for thema, (sender, ab) in rp.WIEDERFINDEN_QUELLEN.items()
+               if rang('beobachten') >= rang(ab)}
+    eintrag = mg.KETTE_SCHALTER[BEOBACHTEN]
+    assert eintrag['sender'] == soll_pr
+    assert eintrag['empfaenger'] == {thema: () for thema in soll_pr}
+    assert 'tor_eingaenge' not in eintrag                         # kein Fahrbefehl
+    assert set(mg.KETTE_STATUS_THEMEN) <= set(rp.WIEDERFINDEN_QUELLEN)
+    beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
+    soll = mg.kette_soll(beob)
+    lp = mg.LAGEPRUEFUNG_THEMA
+    assert soll[lp] == {'sender': ('global_scan_localizer',), 'erlaubte_sender': (),
+                        'empfaenger': ()}
+    aus = mg.kette_soll(mg.schalter_voll())
+    assert lp not in aus and aus == mg.kette_soll(mg.schalter_voll(), kette={})
+    assert {t: r for t, r in soll.items() if t != lp} == aus
+    assert mg.tor_eingaenge(beob) == ()
+    graph = _graph_heute()
+    graph[lp] = (['/global_scan_localizer'], ['/raumfahrt_sim_beobachter', '/_ros2cli_9',
+                                               '/raumfahrt_pruefen_1'])
+
+    def ist(g, s):
+        return mg.kette_aus_graph(g, mitleser=('raumfahrt_sim_beobachter',), rp=rp,
+                                  themen=tuple(s))
+    assert mg.kette_vergleichen(ist(graph, soll), soll) == []
+    # aus: das Statusthema wird nicht gelesen, Lesung und Vergleich wie vorher
+    assert lp not in ist(graph, aus) and ist(graph, aus) == _ist(_graph_heute())
+    assert mg.kette_vergleichen(ist(graph, aus), aus) == []
+    fehlt = dict(graph)
+    del fehlt[lp]
+    assert mg.kette_vergleichen(ist(fehlt, soll), soll) == [
+        f"{lp}: Sender [] statt ['global_scan_localizer']"]
+    zwei = dict(graph, **{lp: (['/global_scan_localizer', '/sucher'], [])})
+    assert 'Sender' in mg.kette_vergleichen(ist(zwei, soll), soll)[0]
+    hoert = dict(graph, **{lp: (['/global_scan_localizer'], ['/localization_guard'])})
+    assert mg.kette_vergleichen(ist(hoert, soll), soll) == [
+        f"{lp}: Empfänger ['localization_guard'] statt []"]
+    # Tabellen: Statusthema nur als Sender/Empfänger, nie als Eingang des Fahrtors
+    assert not mg.schalter_tabellen_pruefen({'KETTE_SCHALTER': mg.KETTE_SCHALTER})
+    assert mg.schalter_tabellen_pruefen({'KETTE_SCHALTER': {BEOBACHTEN: {
+        'tor_eingaenge': (lp,)}}})
+    assert mg.schalter_tabellen_pruefen({'KETTE_SCHALTER': {BEOBACHTEN: {
+        'sender': {'/localization/status_json': ('localization_guard',)}}}})
+
+
+def test_beobachten_schalter_vorab_ohne_fehler_und_aus_unveraendert():
+    """schalter_vorab: beobachten ohne Fehler (Nachweis da, Kern deklariert), die übrigen
+    Stufen weiter mit Rückgabe 3; Startargumente mit aus genau die vier von vorher; die
+    Jazzy-Zusatzdatei braucht für beobachten keinen Schlüssel."""
+    beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
+    assert rs.schalter_vorab(beob) == []
+    assert rs.schalter_vorab(mg.schalter_voll()) == []
+    fehler = rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'pruefen'}))
+    assert len(fehler) == 1 and 'wiederfinden=pruefen: kein Nachweis' in fehler[0]
+    assert rs.start_argumente('k.yaml', 'z.yaml', mg.schalter_voll()) == [
+        'karte:=k.yaml', 'antrieb:=true', 'rosbridge:=false', 'zusatz_parameter:=z.yaml']
+    assert rs.start_argumente('k.yaml', 'z.yaml', beob)[-1] == 'wiederfinden:=beobachten'
+    assert mg.ZUSATZ_SCHLUESSEL_SCHALTER.get(BEOBACHTEN) is None
+    assert rs.zusatz_pruefen(rs.jazzy_zusatz(REPO), REPO, None, beob) == []
+    assert rs.zusatz_erlaubt(None, beob) == rs.ZUSATZ_SCHLUESSEL
+    # Bewegt nichts: kein erlaubtes Bewegungsfenster
+    assert BEOBACHTEN not in mg.BEWEGUNG_SCHALTER
+
+
+def test_lagepruefung_nur_ab_beobachten_aufgezeichnet():
+    assert not mg.lagepruefung_aufzeichnen(mg.schalter_voll())
+    assert not mg.lagepruefung_aufzeichnen({})
+    for stufe in ('beobachten', 'pruefen', 'suchen', 'umsehen'):
+        assert mg.lagepruefung_aufzeichnen(mg.schalter_voll({'wiederfinden': stufe})), stufe
+
+
+def _nachricht(folge, urteil, x=1.0, y=2.0, gier=0.1, scan_s=None, **mehr):
+    daten = {'schema_version': 1, 'ok': urteil != 'skipped', 'sequence': folge,
+             'verdict': urteil, 'path': 'direct', 'reason': '' if urteil != 'skipped' else 'TF',
+             'score_at_pose': 0.95, 'endpoint_within_0_15_m_ratio': 0.97,
+             'supported_ratio': 0.99, 'hits': 700, 'occluded': 15, 'contradicting': 5,
+             'offset_m': 0.02, 'offset_yaw_deg': 1.0, 'compute_ms': 7.5,
+             'valid_scan_points': 1800, 'time': 1.0}
+    if urteil != 'skipped':
+        daten['pose'] = {'x_m': x, 'y_m': y, 'yaw_rad': gier}
+    if scan_s is not None:
+        daten['scan_stamp'] = {'sec': int(scan_s), 'nanosec': int(round((scan_s % 1) * 1e9))}
+    daten.update(mehr)
+    return daten
+
+
+def test_lagepruefung_probe_spalten():
+    zeile = mg.lagepruefung_probe(_nachricht(7, 'confirmed', scan_s=1000.25), 3.4567, 990.0)
+    assert len(zeile) == len(mg.LAGEPRUEFUNG_SPALTEN)
+    d = dict(zip(mg.LAGEPRUEFUNG_SPALTEN, zeile))
+    assert d['t_s'] == 3.457 and d['folge'] == 7 and d['urteil'] == 'confirmed'
+    assert d['t_scan_s'] == pytest.approx(10.25) and (d['x'], d['y'], d['gier']) == (1.0, 2.0, 0.1)
+    assert d['score'] == 0.95 and d['treffer'] == 700 and d['rechenzeit_ms'] == 7.5
+    assert d['grund'] is None and d['punkte'] == 1800
+    leer = dict(zip(mg.LAGEPRUEFUNG_SPALTEN, mg.lagepruefung_probe(
+        {'verdict': 'skipped', 'reason': 'x' * 500, 'compute_ms': True}, 1.0, 0.0)))
+    assert leer['urteil'] == 'skipped' and leer['x'] is None and leer['t_scan_s'] is None
+    assert len(leer['grund']) == mg.LAGEPRUEFUNG_GRUND_MAX and leer['rechenzeit_ms'] is None
+    assert mg.lagepruefung_probe([1, 2], 1.0, 0.0) is None
+
+
+def test_lagepruefung_regel_des_waechters_nachgerechnet():
+    """Zwei refuted in Folge = „verloren“; skipped und occluded reißen die Folge nicht ab,
+    confirmed und supported schon; eine lange Folge zählt einmal."""
+    def proben(urteile):
+        return [mg.lagepruefung_probe(_nachricht(i, u), 0.5 * i, 0.0)
+                for i, u in enumerate(urteile, 1)]
+    assert mg.verloren_zeiten(proben(['confirmed', 'refuted', 'confirmed', 'refuted'])) == []
+    assert mg.verloren_zeiten(proben(['refuted', 'skipped', 'occluded', 'refuted'])) == [2.0]
+    assert mg.verloren_zeiten(proben(['refuted', 'supported', 'refuted', 'confirmed'])) == []
+    assert mg.verloren_zeiten(proben(['refuted'] * 5 + ['confirmed', 'refuted', 'refuted'])) == [
+        1.0, 4.0]
+    assert mg.WIDERLEGT_FOLGE == _vorgaben_deklariert(LOKALISIERER)['required_consistent_matches']
+
+
+def test_lagepruefung_auswerten_mit_versetzen():
+    """Wahre Lage bis 10 s bei (1, 2), dann versetzt nach (2,5, 2): Proben an der alten Lage
+    sind danach falsch; Zeit bis „verloren“, Fehlurteile und Freigabe festgehalten."""
+    verlauf = ([(t / 50, 1.0, 2.0, 0.1, 0.0, 0.0, 0.0, 0.5) for t in range(0, 500)]
+               + [(t / 50, 2.5, 2.0, 0.1, 0.0, 0.0, 0.0, 0.5) for t in range(500, 1000)])
+    urteile = (['confirmed'] * 18 + ['refuted', 'confirmed']      # bis 10 s, ein Fehlurteil
+               + ['confirmed', 'skipped', 'refuted', 'occluded', 'refuted', 'refuted'])
+    proben = [mg.lagepruefung_probe(_nachricht(i, u, scan_s=100.0 + 0.5 * i - 0.05,
+                                               compute_ms=float(i)), 0.5 * i, 100.0)
+              for i, u in enumerate(urteile, 1)]
+    bereit = [(1.0, True)]
+    a = mg.lagepruefung_auswerten(proben, verlauf, 10.2, bereit)
+    assert a['proben'] == 26 and a['urteile']['confirmed'] == 20
+    assert a['mit_aussage_bis_bezug'] == 20 and a['verloren_bis_bezug_s'] == []
+    assert a['erste_widerlegt_nach_s'] == pytest.approx(11.5 - 10.2)
+    assert a['widerlegt_nach_s'] == pytest.approx(12.5 - 10.2)
+    assert a['widerlegt_nach_proben'] == 5 and a['ready_bei_widerlegt'] is True
+    # confirmed an der alten Lage nach dem Sprung (Probe 21 bei 10,5 s): übersehen
+    assert a['fehlurteile'] == {'confirmed_bei_falscher_lage': 1, 'refuted_bei_richtiger_lage': 1}
+    assert a['fehlurteile_erste_s']['refuted_bei_richtiger_lage'] == [9.5]
+    assert a['fehler_max_m'] == pytest.approx(1.5) and a['rechenzeit_ms']['max'] == 26.0
+    assert a['urteile_nach_bezug'] == {'confirmed': 1, 'occluded': 1, 'refuted': 3, 'skipped': 1}
+    # Ohne Ereignis: alles bis zum Ende, keine Felder nach dem Bezug
+    ohne = mg.lagepruefung_auswerten(proben, verlauf)
+    assert ohne['verloren_bis_bezug_s'] == [12.5] and 'widerlegt_nach_s' not in ohne
+    assert mg.lagepruefung_auswerten([], verlauf)['mit_aussage_bis_bezug'] == 0
+
+
+def test_erwartet_lagepruefung_nur_mit_schalter():
+    beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
+    plan = [{'id': 'v1', 'art': 'versetzen'}]
+    mg.erwartet_lagepruefung_pruefen({}, mg.schalter_voll())
+    mg.erwartet_lagepruefung_pruefen({'lagepruefung_nie_verloren': True}, beob)
+    mg.erwartet_lagepruefung_pruefen({'lagepruefung_widerlegt_s': 2.0}, beob, plan)
+    mg.erwartet_lagepruefung_pruefen({'lagepruefung_widerlegt_s': {
+        'frist_aus': ['global_scan_localizer', 'pose_check_period_s']}}, beob, plan)
+    for erwartet, voll, ereignisse, text in (
+            ({'lagepruefung_nie_verloren': True}, mg.schalter_voll(), (), 'ab beobachten'),
+            ({'lagepruefung_nie_verloren': 'ja'}, beob, (), 'nur true'),
+            ({'lagepruefung_widerlegt_s': -1}, beob, plan, 'Zahl ab 0'),
+            ({'lagepruefung_widerlegt_s': 2.0}, beob, (), 'Bezug')):
+        with pytest.raises(ValueError, match=text):
+            mg.erwartet_lagepruefung_pruefen(erwartet, voll, ereignisse)
+    assert mg.fristen_noetig({'lagepruefung_widerlegt_s': {
+        'frist_aus': ['global_scan_localizer', 'pose_check_period_s']}}) == [
+        ('global_scan_localizer', 'pose_check_period_s')]

@@ -1521,11 +1521,13 @@ Eintrag in `SCHALTER_NACHWEIS`, und der Kern deklariert das Argument
 genau diesem Namen; ein Kommentar genügt nicht, denn `ros2 launch` nimmt ein
 unbekanntes Argument still an). **Solange kein Paket einträgt, kennt jeder
 Schalter wirksam nur seine Vorgabe**; heute endet jedes Szenario mit einem
-anderen Wert mit Rückgabe 3. Aus dem Manifest kommen nur Name und Wert in den
+anderen Wert mit Rückgabe 3 (Ausnahme seit Wiederfinden Commit 8:
+`wiederfinden=beobachten`, Abschnitt „Wiederfinden beobachten“). Aus dem Manifest kommen nur Name und Wert in den
 Aufruf (`start_argumente`: die vier Argumente von vorher, dazu `name:=wert`
 je Wert ungleich der Vorgabe); kein Szenario setzt Parameter.
 
-Tabellen, die die Pakete in ihren Commits füllen (heute leer):
+Tabellen, die die Pakete in ihren Commits füllen (bis auf `wiederfinden=beobachten`
+leer):
 `SCHALTER_NACHWEIS` (Knoten im Graphen, Knoten, die fehlen müssen, Parameter
 mit Sollwert, nach „bereit“ über `GetParameters` gelesen; bei der Vorgabe
 dürfen die Knoten der anderen Werte nicht laufen), `ZUSATZ_SCHLUESSEL_SCHALTER`
@@ -1925,6 +1927,55 @@ einem eigenen Schritt), Messgrößen der Rückfahrt (Spur, Überstand, Alter: S1
 `ohne_erwartet` und Pflichtpaar (S12). Gemessen ist kein geschlossener Lauf mit
 den neuen Schlüsseln.
 
+## Wiederfinden beobachten (Paket Wiederfinden, Commit 8 und 9, 12.12.2026)
+
+Erster Schalterwert, den ein Paket einträgt: `"schalter": {"wiederfinden":
+"beobachten"}` startet den Kern mit `wiederfinden:=beobachten`. Der
+`global_scan_localizer` prüft dann nach seinem eigenen Vollscan-Treffer alle
+0,5 s die geglaubte Lage gegen den Scan und sendet das Urteil auf
+`/localization/pose_check_json` (Entwurf Wiederfinden 2.3). **Niemand handelt
+danach**: Wächter, Fahrtor und `mission_manager` laufen wie mit `aus`.
+
+**Tabellen** (`raumfahrt_messgroessen.py`, nur dieser Wert; alle übrigen kennen
+weiter nur ihre Vorgabe):
+
+| Tabelle | Eintrag | Herkunft, Test |
+|---|---|---|
+| `SCHALTER_NACHWEIS` | keine Knoten (Knotensatz wie heute, also auch keiner, der bei `aus` fehlen müsste); `global_scan_localizer`: `continuous_pose_check` true, `pose_check_status_topic`, `pose_check_period_s` 0,5, `pose_check_amcl_pose_topic`, `pose_check_tolerance_m` 0,30, `pose_check_tolerance_yaw_deg` 12, `pose_check_tf_timeout_s` 1,5 | der Kern setzt nur den Schalter; die übrigen sind die Vorgaben, die der Lokalisierer mit dem Schalter deklariert (Test liest beide Dateien mit `ast`). Ein Stand vor dem Paket („nicht deklariert“) ist nicht wirksam |
+| `KNOTEN_MODULE_SCHALTER['wiederfinden']` | `pose_check`, `global_scan_matcher`, `localization_contract` | alles, was der Lokalisierer aus `robot_navigation` lädt, transitiv (Test über die Importe); in **jedem** Lauf mit `src/` verglichen |
+| `KETTE_SCHALTER` | Sender von `/localization/pose_check_json` genau `global_scan_localizer`, kein Empfänger im Produkt | wie `raumfahrt_pruefen.WIEDERFINDEN_QUELLEN` (Test); Sender und Empfänger dürfen seitdem außer `/cmd_vel…` die Statusthemen aus `KETTE_STATUS_THEMEN` nennen, Eingänge des Fahrtors weiter nur `/cmd_vel…` |
+| `ZUSATZ_SCHLUESSEL_SCHALTER`, `BEWEGUNG_SCHALTER` | keiner | die Zusatzdatei trägt nichts für den Lokalisierer; beobachten bewegt nichts |
+
+Die Befehlskette liest seitdem außer allen Themen `/cmd_vel…` auch die Themen des
+Solls ohne dieses Präfix (`kette_aus_graph(…, themen=)`). Mit `aus` hat das Soll
+keine solchen: Soll, Lesung und Vergleich bleiben die von vorher.
+
+**Verlauf der Lageprüfung.** Nur mit `wiederfinden` ab `beobachten` abonniert der
+Beobachter das Thema (zuverlässig, transient local, Tiefe 10) und schreibt jede
+Probe mit; `ergebnis.lagepruefung` hält fest: Thema, Spalten
+(`LAGEPRUEFUNG_SPALTEN`: Empfang, Folge, Urteil, Weg, Grund, Zeit des Scans, Lage,
+Score und Quote des Starts an der Lage, gestützter Anteil, Treffer, verdeckt,
+Widerspruch, Versatz der besten Innenlage, Rechenzeit, Punkte), den Verlauf und
+die Auswertung (`lagepruefung_auswerten`, rein): Urteile je Art (bis zum ersten
+Ereignis und danach), Rechenzeit (Median, größte), wahrer Fehler jeder geprüften
+Lage zum Stempel ihres Scans und daraus Fehlurteile (confirmed bei falscher Lage,
+refuted bei richtiger; Grenze die Toleranz der Prüfung, 0,30 m / 12°), und die
+**Regel des Wächters der Stufe `pruefen`, nur nachgerechnet** (Entwurf 2.4,
+Halteregel 3): zwei Proben `refuted` in Folge setzen „verloren“; die Folge reißt
+nur durch `confirmed` oder `supported` ab, `skipped` und `occluded` zählen nicht.
+Daraus `verloren_s`, `verloren_bis_bezug_s` und nach dem ersten Ereignis
+`widerlegt_nach_s`, `widerlegt_nach_proben`, `erste_widerlegt_nach_s` und
+`ready_bei_widerlegt` (Freigabe des Wächters in diesem Augenblick). Mit `aus` kein
+Abonnement und kein Schlüssel (ast-Test am Lauf).
+
+**Neue Schlüssel in `erwartet`** (nur mit `wiederfinden` ab `beobachten`, sonst
+Fehler beim Laden): `lagepruefung_nie_verloren: true` (Kriterium: bis zum ersten
+Ereignis, ohne Ereignis im ganzen Lauf, Proben mit Urteil und nie „verloren“) und
+`lagepruefung_widerlegt_s` (Zahl ab 0 oder `frist_aus`, braucht ein Ereignis:
+Kriterium `lagepruefung_widerlegt`, „verloren“ binnen dieser Zeit nach dem
+Ereignis). Ein Rechenfehler steht als `#fehler` da und macht nur diese Kriterien
+falsch.
+
 ## Tests
 
 ```bash
@@ -2026,6 +2077,19 @@ Knoten ist ausgenommen, `bewerte` mit allen neuen Schlüsseln (Grenzen aus Frist
 nicht lesbar, nicht eingetreten, Rechenfehler), `bewertung` 2 mit Fenster und
 Jazzy, Manifest streng (`muss_eintreten`, neue Schlüssel, Knoten), `s6_messgroessen`
 ohne ROS, der Lauf ruft die reinen Funktionen und sendet selbst nur SIGINT.
+Seit Wiederfinden Commit 8 in `test_raumfahrt_messgroessen.py`: nur
+`wiederfinden=beobachten` eingetragen, Nachweis wie Kern und Lokalisierer (Vorgaben
+mit `ast` gelesen, Thema gleich in Simulation, Prüfwerkzeug und Lokalisierer, Stand
+vor dem Paket nicht wirksam), Module decken die Importe des Lokalisierers, Kette wie
+`raumfahrt_pruefen` (mit `aus` Soll und Lesung wie vorher, fehlender, zweiter Sender,
+Empfänger im Produkt; Statusthema nie Eingang des Fahrtors), `schalter_vorab` ohne
+Fehler für `beobachten` und mit Rückgabe 3 für `pruefen`, Startargumente, Zusatzdatei
+ohne Schlüssel, Aufzeichnung nur ab `beobachten`, Zeile je Probe, Regel des Wächters
+(skipped und occluded reißen nicht ab), Auswertung mit Versetzen (Zeit und Proben bis
+„verloren“, Fehlurteile, Freigabe), Schlüssel in `erwartet` nur mit Schalter. In
+`test_raumfahrt_sim.py`: Lauf mit `beobachten` kommt bis zur Vorprüfung, Abonnement
+und Schlüssel nur unter dem Schalter (ast), `lagepruefung_ergebnis` ohne ROS (auch
+Rechenfehler), `bewerte` mit und ohne die neuen Schlüssel, Manifest streng.
 
 85 Tests ohne ROS-Stapel (keiner startet einen, auch wenn pytest selbst
 unter `unshare` als PID 1 läuft: Namensraum und Lauf sind dort

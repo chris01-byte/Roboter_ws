@@ -150,6 +150,11 @@ from raumfahrt_messgroessen import (  # noqa: E402
     kein_halt_nur_durch_jazzy, lage_messen, meldungen_folge, monitor_ungueltig_fenster,
     muss_eintreten_messen, muss_eintreten_pruefen, notaus_auswerten, notaus_kriterien,
     ruhe_erfuellt, ruhe_messen, totzeit_aus_antrieb)
+# Seit Wiederfinden beobachten (Commit 8): Verlauf der laufenden Lageprüfung, nur mit dem
+# Schalter (ab beobachten) abonniert und ausgewertet; mit „aus“ wie vorher
+from raumfahrt_messgroessen import (  # noqa: E402
+    LAGEPRUEFUNG_MAX, LAGEPRUEFUNG_SPALTEN, LAGEPRUEFUNG_THEMA, erwartet_lagepruefung_pruefen,
+    lagepruefung_auswerten, lagepruefung_aufzeichnen, lagepruefung_probe)
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 # Knoten der Simulation: die Anlage empfängt /cmd_vel (am Roboter base_hardware),
@@ -328,7 +333,10 @@ ERWARTET_SCHLUESSEL = frozenset({
     'notaus_ereignisse', 'halt_ohne_eingang', 'ruhe_am_ende_s', 'verlust_erkannt_s',
     'weg_bei_falscher_lage_m', 'nie_falsch_bestaetigt_s', 'wiedergefunden_richtig',
     'wiedergefunden_s', 'kein_fehlalarm', 'suche_nur_drehen', 'halteweg_nach_verlust_m',
-    'ready_wechsel_max', 'suchlaeufe_max', 'drehsumme_max_rad', 'meldungen_folge'})
+    'ready_wechsel_max', 'suchlaeufe_max', 'drehsumme_max_rad', 'meldungen_folge',
+    # seit Wiederfinden beobachten (raumfahrt_messgroessen.ERWARTET_LAGEPRUEFUNG): laufende
+    # Lageprüfung, nur mit wiederfinden ab beobachten
+    'lagepruefung_nie_verloren', 'lagepruefung_widerlegt_s'})
 # Je Art der Störung die Schlüssel, die der Lauf liest (hoehe_m der hohen Kisten ist
 # Beschreibung: hoch heißt in Laserhöhe)
 STOERUNG_SCHLUESSEL = {
@@ -508,6 +516,9 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
         # den Nachweis prüft der Lauf vor dem Start (Rückgabe 3, nur dieses Szenario)
         if 'schalter' in s:
             schalter_pruefen(s['schalter'], f'{wo}.schalter')
+        # Seit Wiederfinden beobachten: Erwartungen an die Lageprüfung nur mit dem Schalter
+        erwartet_lagepruefung_pruefen(s.get('erwartet') or {}, schalter_fuer(s),
+                                      s.get('ereignisse') or (), f'{wo}.erwartet')
     ids = [s['id'] for s in manifest['szenarien']]
     if len(ids) != len(set(ids)):
         raise ValueError('Szenario-IDs doppelt')
@@ -2075,6 +2086,16 @@ def bewerte(szenario: dict, m: dict):
     if 'meldungen_folge' in e:
         k['meldungen_folge'] = meldungen_folge(m.get('missionsverlauf') or [],
                                                e['meldungen_folge'])
+    # --- Seit Wiederfinden beobachten: laufende Lageprüfung (nur mit den Schlüsseln) ---
+    lp = m.get('lagepruefung') or {}
+    if e.get('lagepruefung_nie_verloren'):
+        # Bis zum ersten Ereignis Proben mit Urteil und nie zweimal refuted in Folge
+        # (Regel des Wächters der Stufe pruefen, raumfahrt_messgroessen.verloren_zeiten)
+        k['lagepruefung_nie_verloren'] = ((lp.get('mit_aussage_bis_bezug') or 0) > 0
+                                          and lp.get('verloren_bis_bezug_s') == [])
+    if 'lagepruefung_widerlegt_s' in e:
+        k['lagepruefung_widerlegt'] = hoechstens(lp.get('widerlegt_nach_s'), grenze_aus(
+            e['lagepruefung_widerlegt_s'], fristen))
     if m.get('bewertung') in BEWERTUNGEN or e.get('halt_ohne_eingang'):
         # Hielt nur der Kollisionsmonitor unter Jazzy („invalid source“), hätte am
         # Roboter (Humble) nichts gehalten: dann ist der Lauf kein Beleg
@@ -2297,6 +2318,27 @@ def s6_messgroessen(ergebnis: dict, szenario: dict, ereignisse, schalter, befehl
             start_wand, t_bezug, n if isinstance(n, dict) and S6_FEHLER not in n else None,
             lokalisierer, spruenge, -math.inf if ab_bereit is None else ab_bereit, beob_ende,
             h if isinstance(h, dict) and S6_FEHLER not in h else None))
+
+
+def lagepruefung_ergebnis(proben, verlauf, ereignisplan=None, bereit=()) -> dict:
+    """``ergebnis['lagepruefung']`` (seit Wiederfinden beobachten; rein, ohne ROS).
+
+    Thema, Spalten, Auswertung (raumfahrt_messgroessen.lagepruefung_auswerten, Bezug:
+    erstes ausgeführtes Ereignis des Plans) und der Verlauf der Proben (Zeit, Urteil,
+    Maße). Ein Rechenfehler steht als {'#fehler': …} da; dann scheitern nur die
+    Kriterien der Lageprüfung, der Verlauf bleibt erhalten.
+    """
+    zeiten = [x['t_s'] for x in ereignisplan or ()
+              if x.get('ausgefuehrt') and x.get('t_s') is not None]
+    roh = [list(p) for p in proben or ()]
+    try:
+        return {'thema': LAGEPRUEFUNG_THEMA, 'spalten': list(LAGEPRUEFUNG_SPALTEN),
+                **lagepruefung_auswerten(proben, verlauf, min(zeiten) if zeiten else None,
+                                         bereit),
+                'verlauf': roh}
+    except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+        return {S6_FEHLER: f'{type(fehler).__name__}: {fehler}', 'thema': LAGEPRUEFUNG_THEMA,
+                'spalten': list(LAGEPRUEFUNG_SPALTEN), 'verlauf': roh}
 
 
 def bekannte_grenze_bewerten(szenario: dict, kriterien: dict, vorbedingungen: dict,
@@ -2931,6 +2973,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # werden (frist_aus in erwartet und an Ausfällen; Tod des Fahrtors: Glätter)
     lokalisierer_noetig = ('suche' in (szenario.get('muss_eintreten') or ())
                            or 'suchlaeufe_max' in (szenario.get('erwartet') or {}))
+    # Seit Wiederfinden beobachten: die Lageprüfung nur mitlesen, wo der Schalter sie
+    # einschaltet (mit „aus“ derselbe Graph des Beobachters und kein neuer Schlüssel)
+    lagepruefung_an = lagepruefung_aufzeichnen(schalter)
     fristen_liste = fristen_noetig(szenario.get('erwartet') or {}, ereignisse)
     # Versetzziele aus der Lagenschau (seit S5, Entwurf 3.4): vor dem Start gezogen und
     # gegen die Karte des Laufs neu gerechnet; eine abweichende Klasse ist kein Fehler
@@ -3168,6 +3213,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.lokal = None
             self.lokal_zeit = None
             self.lokalisierer = []        # seit S6: (t, Zustand, Versuch, Kennung) bei Änderung
+            self.lagepruefung = []        # seit Wiederfinden beobachten: LAGEPRUEFUNG_SPALTEN
             q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE)
             for thema in befehlsthemen:
@@ -3187,6 +3233,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 # Status des global_scan_localizer (match_status_topic, wie er veröffentlicht)
                 self.create_subscription(String, '/localization/global_scan_match_json',
                                          self._lokalisierer, fest)
+            if lagepruefung_an:
+                # Seit Wiederfinden beobachten: jede Probe der laufenden Lageprüfung (der
+                # Lokalisierer sendet zuverlässig, Tiefe 1, transient local; Tiefe 10 hier,
+                # damit bei einem langsamen Takt keine Probe verloren geht)
+                self.create_subscription(
+                    String, LAGEPRUEFUNG_THEMA, self._lagepruefung,
+                    QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
+                               durability=DurabilityPolicy.TRANSIENT_LOCAL))
             self.karten_befehl = self.create_publisher(String, '/robot_map_manager/command_json', 10)
             self.raum_befehl = self.create_publisher(String, '/semantic_map/command_json', 10)
             self.notaus_anfrage = self.create_publisher(Bool, '/safety/estop_request', 10)
@@ -3280,6 +3334,16 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 if ((not self.lokalisierer or tuple(self.lokalisierer[-1][1:]) != eintrag)
                         and len(self.lokalisierer) < 400):
                     self.lokalisierer.append((round(jetzt_s(), 3), *eintrag))
+
+        def _lagepruefung(self, m):
+            try:
+                daten = json.loads(m.data)
+            except ValueError:
+                return
+            zeile = lagepruefung_probe(daten, jetzt_s(), start_wand)
+            with self.lock:
+                if zeile is not None and len(self.lagepruefung) < LAGEPRUEFUNG_MAX:
+                    self.lagepruefung.append(zeile)
 
         def _lokal(self, m):
             i = m.info
@@ -4467,6 +4531,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     s6_messgroessen(ergebnis, szenario, ereignisse, schalter, befehle, verlauf, missionen,
                     bereit, notaus, lage_verlauf, text, start_wand, ablauf,
                     welt.versetzungen, list(beob.lokalisierer) if lokalisierer_noetig else [])
+    if lagepruefung_an:
+        # Seit Wiederfinden beobachten: Verlauf der Proben (Zeit, Urteil, Maße) und seine
+        # Auswertung; mit „aus“ kein Schlüssel
+        with beob.lock:
+            proben = list(beob.lagepruefung)
+        ergebnis['lagepruefung'] = lagepruefung_ergebnis(proben, verlauf,
+                                                         ergebnis.get('ereignisplan'), bereit)
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen
