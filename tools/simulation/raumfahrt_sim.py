@@ -133,6 +133,7 @@ from raumfahrt_messgroessen import (  # noqa: E402,F401
     PRODUKT_SCHALTER, SCHALTER_NACHWEIS, ZUSATZ_SCHLUESSEL_SCHALTER, abzug_bauen,
     abzug_vergleichen, alle_auf_vorgabe, baeume_pruefsummen, befehle_haben_vorlaeufer,
     kette_lesen, kette_soll, kette_vergleichen, knoten_module_alle, nachweis_pruefen,
+    status_sender_lesen, status_stumm_gruende, status_stumm_soll,
     nachweis_soll, parameter_wert, pruef_modul, schalter_abweichend, schalter_fuer,
     schalter_ohne_nachweis, schalter_pruefen, schalter_tabellen_pruefen, tor_eingaenge,
     voller_name, vorlaeufer_ausnahmen, vorlaeufer_stufen)
@@ -2976,6 +2977,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         return 3
     # Soll der Befehlskette (raumfahrt_pruefen und KETTE_SCHALTER), vor dem Start gerechnet
     kette_soll_lauf = kette_soll(schalter, anlage=ANLAGE_KNOTEN)
+    # Seit der Nachbesserung zu Wiederfinden beobachten: Statusthemen, die beim gesetzten
+    # Wert niemand senden darf (mit „aus“ die Lageprüfung), eigene Lesung neben der Kette
+    status_stumm = status_stumm_soll(schalter)
     abzug_referenz = None
     if abzug_vergleich:
         try:
@@ -3603,6 +3607,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             ist = kette_lesen(beob, themen=tuple(kette_soll_lauf),
                               mitleser=(BEOBACHTER_KNOTEN,))
             eintrag.update(ist=ist, gruende=kette_vergleichen(ist, kette_soll_lauf, beendet))
+            if status_stumm:
+                # Soll und Lesung der Kette bleiben; ein Sender macht die Lesung falsch
+                stumm = status_sender_lesen(beob, status_stumm)
+                eintrag['status_stumm'] = stumm
+                eintrag['gruende'] = eintrag['gruende'] + status_stumm_gruende(stumm)
         except Exception as grund:  # noqa: BLE001 - als Befund festhalten
             eintrag.update(ist=None, gruende=[
                 f'Graph nicht lesbar: {type(grund).__name__}: {grund}'])
@@ -4605,6 +4614,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # jedes Fahrbefehls); bewertet nur mit „schalter“ (bewerte)
     ergebnis['kette'] = {
         'soll': kette_soll_lauf, 'lesungen': kette_lesungen,
+        'status_stumm_soll': list(status_stumm),
         'wie_soll': bool(kette_lesungen) and all(not x['gruende'] for x in kette_lesungen),
         # Seit der Nachbesserung: Stirbt das Fahrtor, sind Ausgaben des Glätters bis
         # velocity_timeout plus Rampe ohne Vorläufer erlaubt (vorlaeufer_ausnahmen)

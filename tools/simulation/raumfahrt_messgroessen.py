@@ -506,6 +506,40 @@ def kette_lesen(knoten, themen=(), mitleser=(), rp=None) -> dict:
     return kette_aus_graph(endpunkte, mitleser, praefix, rp, themen=themen)
 
 
+def status_stumm_soll(voll: dict = None, kette: dict = None) -> tuple:
+    """Statusthemen der Pakete, die beim gesetzten Wert niemand senden darf (seit der
+    Nachbesserung zu Wiederfinden beobachten).
+
+    Alle aus KETTE_STATUS_THEMEN, die kein Eintrag in KETTE_SCHALTER der gesetzten
+    Werte nennt; mit „aus“ also die Lageprüfung, wie raumfahrt_pruefen sie unter seiner
+    Stufe prüft (WIEDERFINDEN_QUELLEN: Sender nur ab beobachten, sonst niemand). Eine
+    eigene Prüfung neben der Kette: Soll und Lesung der Befehlskette bleiben mit „aus“,
+    wie sie waren.
+    """
+    kette = KETTE_SCHALTER if kette is None else kette
+    genannt = set()
+    for schluessel in schalter_abweichend(voll or {}):
+        eintrag = kette.get(schluessel) or {}
+        for feld in ('sender', 'empfaenger'):
+            genannt |= set(eintrag.get(feld) or {})
+    return tuple(t for t in KETTE_STATUS_THEMEN if t not in genannt)
+
+
+def status_sender_lesen(knoten, themen) -> dict:
+    """Sender je Statusthema aus dem Graphen (nur Graph-Abfragen) -> {Thema: [Kurznamen]}.
+
+    Jeder Sender zählt, wie in raumfahrt_pruefen (der Beobachter sendet nie)."""
+    return {thema: sorted(kurzname(voller_name(i.node_namespace, i.node_name))
+                          for i in knoten.get_publishers_info_by_topic(thema))
+            for thema in themen}
+
+
+def status_stumm_gruende(sender: dict) -> list:
+    """Gründe, wenn ein Statusthema, das stumm sein soll, einen Sender hat."""
+    return [f'{thema}: Sender {liste} statt [] (Schalter unter der Stufe des Pakets)'
+            for thema, liste in sorted((sender or {}).items()) if liste]
+
+
 def kette_ohne_knoten(kette: dict, knoten) -> dict:
     """Lesung oder Soll der Kette ohne die Endpunkte der genannten Knoten (Kurznamen).
 

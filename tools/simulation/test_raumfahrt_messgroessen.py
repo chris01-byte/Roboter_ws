@@ -1482,3 +1482,52 @@ def test_erwartet_lagepruefung_nur_mit_schalter():
     assert mg.fristen_noetig({'lagepruefung_widerlegt_s': {
         'frist_aus': ['global_scan_localizer', 'pose_check_period_s']}}) == [
         ('global_scan_localizer', 'pose_check_period_s')]
+
+
+def test_mit_aus_sendet_niemand_die_lagepruefung():
+    """Befund der Gegenprüfung: raumfahrt_pruefen verlangt für jede Stufe unter beobachten,
+    dass niemand /localization/pose_check_json sendet; die Simulation las das Thema mit
+    „aus“ gar nicht. Seitdem eine eigene Lesung neben der Kette (Soll und Lesung der Kette
+    mit „aus“ wie vorher): jeder Sender ist ein Grund."""
+    lp = mg.LAGEPRUEFUNG_THEMA
+    rang = rp.wiederfinden_rang
+    aus, beob = mg.schalter_voll(), mg.schalter_voll({'wiederfinden': 'beobachten'})
+    assert mg.status_stumm_soll(aus) == (lp,) and mg.status_stumm_soll(beob) == ()
+    # wie raumfahrt_pruefen: unter der Stufe der Quelle stumm, ab ihr genau ein Sender
+    for stufe in ('aus', 'beobachten'):
+        stumm = mg.status_stumm_soll(mg.schalter_voll({'wiederfinden': stufe}))
+        for thema, (_, ab) in rp.WIEDERFINDEN_QUELLEN.items():
+            assert (thema in stumm) == (rang(stufe) < rang(ab)), (stufe, thema)
+    # Kette mit aus unverändert: kein Statusthema im Soll
+    assert lp not in mg.kette_soll(aus)
+    graph = {lp: ['/global_scan_localizer']}
+
+    class Knoten:
+        def get_publishers_info_by_topic(self, thema):
+            return [SimpleNamespace(node_name=n.rsplit('/', 1)[-1],
+                                    node_namespace=n.rsplit('/', 1)[0] or '/')
+                    for n in graph.get(thema, [])]
+    gelesen = mg.status_sender_lesen(Knoten(), (lp,))
+    assert gelesen == {lp: ['global_scan_localizer']}
+    assert mg.status_stumm_gruende(gelesen) == [
+        f"{lp}: Sender ['global_scan_localizer'] statt [] (Schalter unter der Stufe des Pakets)"]
+    graph.clear()
+    assert mg.status_sender_lesen(Knoten(), (lp,)) == {lp: []}
+    assert mg.status_stumm_gruende({lp: []}) == [] and mg.status_stumm_gruende(None) == []
+
+
+def test_lauf_liest_die_stummen_statusthemen_neben_der_kette():
+    """Der Lauf rechnet die stummen Themen vor dem Start aus den Schaltern und hängt in
+    jeder Lesung der Kette nur Gründe an (ist und Soll der Kette bleiben)."""
+    import ast
+    baum = ast.parse((HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8'))
+    lauf = next(k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    zuweisung = [ast.unparse(k.value) for k in ast.walk(lauf) if isinstance(k, ast.Assign)
+                 and any(getattr(z, 'id', None) == 'status_stumm' for z in k.targets)]
+    assert zuweisung == ['status_stumm_soll(schalter)']
+    lesung = next(k for k in ast.walk(lauf) if isinstance(k, ast.FunctionDef)
+                  and k.name == 'kette_lesung')
+    text = ast.unparse(lesung)
+    assert 'status_sender_lesen(beob, status_stumm)' in text
+    assert "eintrag['gruende'] + status_stumm_gruende(stumm)" in text
+    assert 'kette_lesen(beob, themen=tuple(kette_soll_lauf)' in text

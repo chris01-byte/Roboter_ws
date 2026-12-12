@@ -1954,7 +1954,16 @@ weiter nur ihre Vorgabe):
 
 Die Befehlskette liest seitdem außer allen Themen `/cmd_vel…` auch die Themen des
 Solls ohne dieses Präfix (`kette_aus_graph(…, themen=)`). Mit `aus` hat das Soll
-keine solchen: Soll, Lesung und Vergleich bleiben die von vorher.
+keine solchen: Soll, Lesung und Vergleich bleiben die von vorher. Seit der
+Nachbesserung nach der Gegenprüfung prüft die Simulation wie `raumfahrt_pruefen`
+auch die Gegenrichtung: Statusthemen, die beim gesetzten Wert kein Eintrag in
+`KETTE_SCHALTER` nennt (`status_stumm_soll`; mit `aus` die Lageprüfung), darf
+niemand senden. Eine eigene Lesung neben der Kette in jeder Lesung
+(`status_sender_lesen`, im Ergebnis `status_stumm` je Lesung und
+`kette.status_stumm_soll`); ein Sender hängt einen Grund an und macht
+`kette_wie_soll` falsch, Soll und Lesung der Kette selbst bleiben. Der Wert von
+`continuous_pose_check` wird mit `aus` nicht gelesen (am Roboter nur ein Hinweis
+von `raumfahrt_pruefen`); entscheidend ist, dass niemand sendet.
 
 **Verlauf der Lageprüfung.** Nur mit `wiederfinden` ab `beobachten` abonniert der
 Beobachter das Thema (zuverlässig, transient local, Tiefe 10) und schreibt jede
@@ -2180,7 +2189,8 @@ Seit Wiederfinden Commit 8 in `test_raumfahrt_messgroessen.py`: nur
 mit `ast` gelesen, Thema gleich in Simulation, Prüfwerkzeug und Lokalisierer, Stand
 vor dem Paket nicht wirksam), Module decken die Importe des Lokalisierers, Kette wie
 `raumfahrt_pruefen` (mit `aus` Soll und Lesung wie vorher, fehlender, zweiter Sender,
-Empfänger im Produkt; Statusthema nie Eingang des Fahrtors), `schalter_vorab` ohne
+Empfänger im Produkt; Statusthema nie Eingang des Fahrtors; mit `aus` sendet niemand
+die Lageprüfung, eigene Lesung neben der Kette, ast-Test am Lauf), `schalter_vorab` ohne
 Fehler für `beobachten` und mit Rückgabe 3 für `pruefen`, Startargumente, Zusatzdatei
 ohne Schlüssel, Aufzeichnung nur ab `beobachten`, Zeile je Probe, Regel 3 allein
 (skipped und occluded reißen nicht ab), Werte der Halteregel wie
