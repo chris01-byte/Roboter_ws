@@ -1798,3 +1798,162 @@ def test_mensch_wartet_wenn_amadeus_naeher_kommt_und_geht_voraus():
     voll = rst.Mensch('geht_voraus', 0.6, dauer_s=2.0)
     assert voll.beginnen(0.0, (0.0, 0.0, 0.0), lambda k: False, lambda k: 1.0) == \
         'kein freier Platz voraus'
+
+
+# ---------------------------------------------------------------------------
+#  Gerade getragen über Sekunden (Simulation Commit 24, Entscheidung 3.15)
+# ---------------------------------------------------------------------------
+# Zwei Räume mit einer Tür 0,90 m in einer Wand 0,12 m (wie G2 West/Diele)
+ZWEI = {'raeume': {'A': [0.0, 4.0, 0.0, 4.0], 'B': [4.12, 8.0, 0.0, 4.0]},
+        'durchgaenge': [[4.0, 4.12, 1.5, 2.4]]}
+
+
+def test_gerade_getragen_wandert_ohne_sprung_odometrie_null():
+    """Mit gerade_tragen_s springt nichts: Die wahre Lage wandert mit gleichem Tempo auf dem
+    Weg (Start, ueber, Ziel), die Gier bleibt; Radweg (travel) und Odometrie zählen nichts
+    (Räder in der Luft, keine Drehung für den Kreisel); der Rahmen der fehlerfreien Odometrie
+    nimmt die Verschiebung heraus. Während des Tragens steht Amadeus nicht (kein zweites
+    Versetzen), danach wieder."""
+    welt = _welt(start=(2.0, 1.0, 0.0), grundriss=ZWEI)
+    _anhalten(welt)
+    odo0, weg0 = welt.odometrie.lage.copy(), welt.travel
+    sprung = welt.versetzen(ziel=(6.0, 1.0, 0.0), gerade_tragen_s=4.0,
+                            ueber=[(2.0, 1.95), (6.0, 1.95)])
+    weg_m = 0.95 + 4.0 + 0.95
+    assert sprung['tragen_s'] == 4.0 and sprung['tragen_art'] == 'gerade'
+    assert sprung['weg'] == [[2.0, 1.0], [2.0, 1.95], [6.0, 1.95], [6.0, 1.0]]
+    assert sprung['weg_m'] == pytest.approx(weg_m) and sprung['tempo_m_s'] == pytest.approx(
+        weg_m / 4.0)
+    assert sprung['nach'] == [6.0, 1.0, 0.0] and sprung['drehung_rad'] == 0.0
+    assert sprung['verschiebung_m'] == pytest.approx(4.0)
+    assert 'drehrate_radps' not in sprung
+    # gleich danach: nichts gesprungen, Amadeus steht nicht mehr
+    assert welt.pose[:2] == pytest.approx([2.0, 1.0]) and not welt.antrieb_ruht()
+    with pytest.raises(rs.NichtImStand):
+        welt.versetzen(relativ=(0.1, 0.0, 0.0))
+    lagen = []
+    for _ in range(420):
+        welt.integrate((0.0, 0.0), 0.01)
+        lagen.append(welt.pose.copy())
+        assert welt.pose[2] == pytest.approx(0.0)
+        assert max(rst.odom_abweichung(welt)) <= rst.ODOM_GLEICH_WAHR_M
+    # nach 2 s die Hälfte des Wegs: auf dem Stück durch die Tür, nicht am Ziel
+    assert lagen[199][:2] == pytest.approx([2.0 + weg_m / 2 - 0.95, 1.95], abs=0.02)
+    # je Schritt höchstens Tempo mal Schrittweite (kein Sprung)
+    schritte = [math.hypot(*(b[:2] - a[:2])) for a, b in zip(lagen, lagen[1:])]
+    assert max(schritte) <= weg_m / 4.0 * 0.01 + 1e-9
+    assert welt.pose[:2] == pytest.approx([6.0, 1.0]) and welt.tragen_weg is None
+    assert welt.antrieb_ruht()
+    assert welt.odometrie.lage == pytest.approx(odo0, abs=1e-12)
+    assert welt.travel == weg0 and welt.kontakt_schritte == 0
+    # danach fährt die Welt weiter, die Odometrie bleibt gleich der fehlerfreien
+    _kurvenfahrt(welt, dauer_s=3.0, beobachten=lambda w: None)
+    assert max(rst.odom_abweichung(welt)) <= rst.ODOM_GLEICH_WAHR_M
+
+
+def test_gerade_getragen_raeder_in_der_luft_zaehlen():
+    """Fahren die Räder beim Tragen (ein Befehl kam an), bewegt das die wahre Lage nicht (Räder
+    in der Luft); die Radgeber zählen ihre Drehung, also wandert die Odometrie: ein echter
+    Fehler der Odometrie gegen die fehlerfreie."""
+    welt = _welt(start=(2.0, 1.0, 0.0), grundriss=ZWEI)
+    _anhalten(welt)
+    welt.versetzen(ziel=(3.0, 1.0, 0.0), gerade_tragen_s=2.0)
+    weg0 = welt.travel
+    for _ in range(150):
+        welt.integrate((0.1, 0.0), 0.01)
+    assert welt.pose[:2] == pytest.approx([2.75, 1.0], abs=1e-6)
+    assert welt.travel == weg0
+    assert rst.odom_abweichung(welt)[0] > 0.05
+
+
+def test_gerade_getragen_nur_ohne_drehung_auf_freiem_weg():
+    welt = _welt(start=(2.0, 1.0, 0.0), grundriss=ZWEI)
+    _anhalten(welt)
+    with pytest.raises(ValueError, match='nur ohne Drehung'):
+        welt.versetzen(ziel=(3.0, 1.0, 0.2), gerade_tragen_s=2.0)
+    with pytest.raises(ValueError, match='Gehäuse berührt beim geraden Tragen'):
+        welt.versetzen(ziel=(6.0, 1.0, 0.0), gerade_tragen_s=2.0)     # durch die Wand
+    with pytest.raises(ValueError, match='Gehäuse berührt beim geraden Tragen'):
+        welt.versetzen(ziel=(3.0, 1.0, 0.0), gerade_tragen_s=2.0, ueber=[(3.0, -1.0)])
+    with pytest.raises(ValueError, match='Weg über 0 m'):
+        welt.versetzen(ziel=(2.0, 1.0, 0.0), gerade_tragen_s=2.0)
+    for falsch in (0.0, -1.0, True):
+        with pytest.raises(ValueError, match='gerade_tragen_s > 0'):
+            welt.versetzen(ziel=(3.0, 1.0, 0.0), gerade_tragen_s=falsch)
+    assert welt.versetzungen == [] and welt.tragen_weg is None and welt.antrieb_ruht()
+    # gerade_tragen_grund allein: frei durch die Tür, nicht durch die Wand
+    assert welt.gerade_tragen_grund([(2.0, 1.95), (6.0, 1.95)], 0.0) is None
+    assert welt.gerade_tragen_grund([(2.0, 1.0), (6.0, 1.0)], 0.0) is not None
+    # ein Punkt außerhalb aller Räume und Türen (hinter der Außenwand)
+    assert 'verlässt Räume und Türen' in welt.gerade_tragen_grund([(-1.0, 1.0), (-1.0, 2.0)],
+                                                                  0.0)
+
+
+def test_gerade_getragen_beruehrung_nimmt_den_schritt_zurueck():
+    """Eine Sperre, die nach dem Absetzen auf den Weg kommt: Der Schritt wird mit dem Fortschritt
+    des Tragens und dem Rahmen zurückgenommen (wie jede Berührung)."""
+    welt = _welt(start=(2.0, 1.0, 0.0), grundriss=ZWEI)
+    _anhalten(welt)
+    welt.versetzen(ziel=(3.5, 1.0, 0.0), gerade_tragen_s=1.5)
+    welt.sperre((2.9, 3.0, 0.5, 1.5))
+    for _ in range(300):
+        welt.integrate((0.0, 0.0), 0.01)
+    assert welt.kontakt_schritte > 0 and welt.tragen_weg is not None
+    assert welt.pose[0] < 2.9 - 0.31 + 0.02
+    assert max(rst.odom_abweichung(welt)) <= rst.ODOM_GLEICH_WAHR_M
+
+
+def test_gerade_getragen_im_ereignis_streng():
+    def ev(**mehr):
+        e = {'id': 'g', 'art': 'versetzen', 'nach': {'bereit_s': 0.5, 'steht': True},
+             'ort': {'ziel': [3.0, 1.0, 0.0], 'sonderort': 'gerade getragen'},
+             'gerade_getragen': {'dauer_s': 5.0, 'ueber': [[2.0, 1.95]]}}
+        e.update(mehr)
+        return e
+    plan = rst.ereignisse_pruefen([ev()], mit_odometrie=True)
+    assert plan[0]['gerade_getragen'] == {'dauer_s': 5.0, 'ueber': [[2.0, 1.95]]}
+    matrix = rst.ereignisse_pruefen([ev(ort={'verschiebung_m': 1.0, 'richtung': 'laengs',
+                                             'vorzeichen': 'plus'},
+                                        gerade_getragen={'dauer_s': 2.0})], mit_odometrie=True)
+    assert matrix[0]['gerade_getragen'] == {'dauer_s': 2.0, 'ueber': []}
+    assert 'gerade_getragen' not in rst.ereignisse_pruefen(
+        [{k: v for k, v in ev().items() if k != 'gerade_getragen'}], mit_odometrie=True)[0]
+    for falsch, text in (
+            ({'gerade_getragen': {'ueber': []}}, 'dauer_s'),
+            ({'gerade_getragen': {'dauer_s': 0}}, 'dauer_s'),
+            ({'gerade_getragen': {'dauer_s': 31.0}}, 'über 30'),
+            ({'gerade_getragen': {'dauer_s': 2.0, 'ueber': [[1.0]]}}, r'ueber\[0\]'),
+            ({'gerade_getragen': {'dauer_s': 2.0, 'ueber': 'tür'}}, 'Liste von Punkten'),
+            ({'gerade_getragen': {'dauer_s': 2.0, 'weg': []}}, 'unbekannte Schlüssel'),
+            ({'gerade_getragen': 5.0}, 'Wörterbuch'),
+            ({'ort': {'verschiebung_m': 1.0, 'richtung': 'laengs', 'vorzeichen': 'plus',
+                      'drehung_grad': 20, 'drehsinn': 'links'}}, 'ohne Drehung'),
+            ({'ort': {'aus': 'lagenschau', 'klasse': 'eindeutig', 'nummer': 1}},
+             "nicht 'lagenschau'"),
+            ({'ort': {'stufe': 'getragen', 'richtung': 'laengs', 'vorzeichen': 'plus',
+                      'drehsinn': 'links'}}, "nicht 'stufe'")):
+        with pytest.raises(ValueError, match=text):
+            rst.ereignisse_pruefen([ev(**falsch)], mit_odometrie=True)
+    assert rst.GERADE_TRAGEN_MAX_S == 30.0
+    assert rst.EREIGNIS_SCHLUESSEL['versetzen'] >= {'gerade_getragen'}
+
+
+def test_versetzen_vorab_prueft_den_weg_beim_geraden_tragen(manifest):
+    """Vor dem Start: der Weg des geraden Tragens frei, ohne Drehung."""
+    m = rs.lade_manifest(HIER / 'raumfahrt_grundrisse' / 'g2_diele.json')
+    s = dict(m['szenarien'][0], start=[3.03, 0.93, -1.5708],
+             stoerungen={'odometrie': {'stufe': 'getrennt_ideal'}})
+    welt = rs.welt_bauen(m, s['start'], s)
+
+    def plan(ziel, ueber):
+        return rst.ereignisse_pruefen([{
+            'id': 'g', 'art': 'versetzen', 'nach': {'bereit_s': 0.5, 'steht': True},
+            'ort': {'ziel': ziel, 'sonderort': 'gerade getragen'},
+            'gerade_getragen': {'dauer_s': 5.0, 'ueber': ueber}}], mit_odometrie=True)
+    durch_tueren = [[2.9, 0.83], [1.9, 0.83], [0.5, 1.3], [-0.5, 1.3]]
+    assert rs.versetzen_vorab(welt, plan([-0.97, 0.43, -1.5708], durch_tueren))[0][
+        'grund'] is None
+    assert 'Gehäuse berührt' in rs.versetzen_vorab(
+        welt, plan([-0.97, 0.43, -1.5708], []))[0]['grund']
+    assert 'ohne Drehung' in rs.versetzen_vorab(
+        welt, plan([-0.97, 0.43, 0.0], durch_tueren))[0]['grund']

@@ -46,10 +46,11 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
 
     Seit Wiederfinden Commit 8 trägt das Paket wiederfinden=beobachten ein (Nachweis,
     Module, Kette), seit Commit 15 dazu wiederfinden=pruefen, seit Simulation Commit 20
-    wiederfinden=suchen; alle anderen Werte kennen weiter nur ihre Vorgabe.
+    wiederfinden=suchen, seit Simulation Commit 24 den Zusatz
+    wiederfinden_bewegung_scharf=true; alle anderen Werte kennen weiter nur ihre Vorgabe.
     """
     eingetragen = {('wiederfinden', 'beobachten'), ('wiederfinden', 'pruefen'),
-                   ('wiederfinden', 'suchen')}
+                   ('wiederfinden', 'suchen'), ('wiederfinden_bewegung_scharf', 'true')}
     assert set(mg.SCHALTER_NACHWEIS) == eingetragen
     assert set(mg.KETTE_SCHALTER) == eingetragen
     assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden'}
@@ -665,8 +666,10 @@ def test_abzug_neu_auf_vorgabe_nur_schalterparameter_der_stufe_pruefen():
     """Die Liste nennt nur Parameter, die ein Schalterwert setzt (SCHALTER_NACHWEIS), je mit
     dem Wert false, und keiner steht in der Referenz von „aus“."""
     import json
+    # seit Simulation Commit 24 auch die Zusätze des Pakets (wiederfinden_bewegung_scharf)
     gesetzt = {f'/{k}.{n}' for (paket, _), e in mg.SCHALTER_NACHWEIS.items()
-               if paket == 'wiederfinden' for k, p in e['parameter'].items() for n in p}
+               if paket.startswith('wiederfinden') for k, p in e['parameter'].items()
+               for n in p}
     assert mg.ABZUG_NEU_AUF_VORGABE
     assert set(mg.ABZUG_NEU_AUF_VORGABE) <= gesetzt
     assert all(w is False for w in mg.ABZUG_NEU_AUF_VORGABE.values())
@@ -2720,3 +2723,245 @@ def test_erwartet_suchen_pruefen_form_und_schalter():
                                        else {name: 45}, suchen, ev[2:])
     with pytest.raises(ValueError, match='braucht eine Sperre'):
         mg.erwartet_suchen_pruefen({'nach_wegnahme_frei_s': 5.0}, suchen, ev[:2])
+
+
+# ---------------------------------------------------------------------------
+#  Zusatz bewegung_scharf und Tragen über Sekunden (Simulation Commit 24)
+# ---------------------------------------------------------------------------
+SCHARF = ('wiederfinden_bewegung_scharf', 'true')
+
+
+def test_bewegung_scharf_nachweis_wie_kern_waechter_und_pruefwerkzeug():
+    """Nachweis des Zusatzes: Knotensatz wie heute, beim Wächter genau unbidden_motion_loss
+    true; derselbe Knoten und Parameter wie WIEDERFINDEN_ZUSAETZE_GEBAUT des Kerns und
+    BEWEGUNG_SCHARF_SCHALTER des Prüfwerkzeugs, gültig mit pruefen und suchen; der Wächter
+    deklariert den Parameter mit Vorgabe false. Die Einträge der Stufen bleiben unverändert
+    (kein unbidden_motion_loss darin)."""
+    eintrag = mg.SCHALTER_NACHWEIS[SCHARF]
+    assert eintrag == {'knoten': (), 'parameter': {'localization_guard': {
+        'unbidden_motion_loss': True}}}
+    gebaut = _konstante(KERN, 'WIEDERFINDEN_ZUSAETZE_GEBAUT')
+    stufen, knoten, name = gebaut['wiederfinden_bewegung_scharf']
+    assert (knoten, name) == rp.BEWEGUNG_SCHARF_SCHALTER == ('localization_guard',
+                                                              'unbidden_motion_loss')
+    assert tuple(stufen) == rp.BEWEGUNG_SCHARF_STUFEN == ('pruefen', 'suchen')
+    assert set(stufen) <= set(mg.SCHALTER_VORAUSSETZUNG[SCHARF]['wiederfinden'])
+    assert _vorgaben_deklariert(WAECHTER)['unbidden_motion_loss'] is False
+    for stufe in (PRUEFEN, SUCHEN):
+        assert 'unbidden_motion_loss' not in mg.SCHALTER_NACHWEIS[stufe]['parameter'][
+            'localization_guard']
+    graph = ['/global_scan_localizer', '/localization_guard', '/mission_manager']
+    for stufe in ('pruefen', 'suchen'):
+        voll = mg.schalter_voll({'wiederfinden': stufe, 'wiederfinden_bewegung_scharf': 'true'})
+        soll = mg.nachweis_soll(voll)
+        ohne = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': stufe}))
+        # Vereinigt: alles der Stufe, dazu der Schalter des Zusatzes
+        assert soll['parameter']['localization_guard'] == dict(
+            ohne['parameter']['localization_guard'], unbidden_motion_loss=True)
+        assert soll['knoten'] == [] and soll['knoten_fehlen'] == ohne['knoten_fehlen']
+        werte = {k: dict(v) for k, v in soll['parameter'].items()}
+        assert mg.nachweis_pruefen(soll, graph, werte)['wirksam'], stufe
+        aus = dict(werte, localization_guard=dict(werte['localization_guard'],
+                                                  unbidden_motion_loss=False))
+        assert mg.nachweis_pruefen(soll, graph, aus)['gruende'] == [
+            'localization_guard.unbidden_motion_loss: False statt True']
+        alt = dict(werte, localization_guard={n: w for n, w in werte['localization_guard']
+                                              .items() if n != 'unbidden_motion_loss'})
+        assert not mg.nachweis_pruefen(soll, graph, alt)['wirksam']
+        # Kette: nichts Neues (raumfahrt_pruefen nennt mit --bewegung-scharf keine Quelle)
+        assert mg.kette_soll(voll) == mg.kette_soll(mg.schalter_voll({'wiederfinden': stufe}))
+        assert mg.status_stumm_soll(voll) == () and mg.tor_eingaenge(voll) == ()
+        assert rs.schalter_vorab(voll) == []
+        assert rs.start_argumente('k.yaml', 'z.yaml', voll)[-2:] == [
+            f'wiederfinden:={stufe}', 'wiederfinden_bewegung_scharf:=true']
+    assert mg.KETTE_SCHALTER[SCHARF] == {}
+    assert mg.schalter_tabellen_pruefen() == []
+    # Ohne den Zusatz ändert sich nichts an Soll und Argumenten
+    voll = mg.schalter_voll({'wiederfinden': 'suchen'})
+    assert 'wiederfinden_bewegung_scharf:=true' not in rs.start_argumente('k', 'z', voll)
+
+
+def test_abzug_unbidden_motion_loss_nur_mit_false_kein_unterschied():
+    """Der Wächter deklariert unbidden_motion_loss seit 55d0d49 immer (false); im Abzug ohne
+    Schalter ist er mit false kein Unterschied, mit true einer."""
+    import json
+    assert mg.ABZUG_NEU_AUF_VORGABE['/localization_guard.unbidden_motion_loss'] is False
+    referenz = json.loads(mg.ABZUG_REFERENZ.read_text(encoding='utf-8'))
+    neu = json.loads(json.dumps(referenz))
+    neu['parameter']['/localization_guard']['unbidden_motion_loss'] = False
+    vorgabe = mg.abzug_neu_auf_vorgabe(neu, referenz)
+    assert '/localization_guard.unbidden_motion_loss' in vorgabe
+    assert mg.abzug_vergleichen(neu, referenz, vorgabe) == []
+    neu['parameter']['/localization_guard']['unbidden_motion_loss'] = True
+    vorgabe = mg.abzug_neu_auf_vorgabe(neu, referenz)
+    assert '/localization_guard.unbidden_motion_loss' not in vorgabe
+    assert '/localization_guard.unbidden_motion_loss: neu (true)' in mg.abzug_vergleichen(
+        neu, referenz, vorgabe)
+
+
+def test_scharf_aufzeichnen_nur_mit_dem_zusatz():
+    assert not mg.scharf_aufzeichnen(mg.schalter_voll())
+    assert not mg.scharf_aufzeichnen(mg.schalter_voll({'wiederfinden': 'suchen'}))
+    assert mg.scharf_aufzeichnen(mg.schalter_voll({'wiederfinden': 'suchen',
+                                                   'wiederfinden_bewegung_scharf': 'true'}))
+    assert not mg.scharf_aufzeichnen({})
+    # Art des Verlusts wie im Wächter
+    assert _konstante(WAECHTER, 'UNBIDDEN_LOSS_KIND') == mg.VERLUST_UNBIDDEN
+
+
+def _plan_tragen(*eintraege):
+    """(id, t, tragen_s, art) -> ausgeführte Versetzungen mit Sprung."""
+    aus = []
+    for kennung, t, tragen, art in eintraege:
+        sprung = {'tragen_s': tragen}
+        if art is not None:
+            sprung['tragen_art'] = art
+        aus.append({'id': kennung, 'art': 'versetzen', 'ausgefuehrt': True, 't_s': t,
+                    'info': {'sprung': sprung}})
+    return aus
+
+
+def test_tragen_messen_was_beim_tragen_beginnt():
+    """Je Versetzen mit Zeit des Tragens: Suchaufträge, Annahmen eines Suchauftrags und
+    Missionen, die beim Tragen beginnen; Proben confirmed bei falscher Lage im Fenster."""
+    plan = _plan_tragen(('g', 10.0, 5.0, 'gerade'), ('d', 40.0, 1.0, None),
+                        ('o', 60.0, None, None))
+    log = [_log_eintrag(t, a) for t, a in ((9.0, 'suchauftrag'), (12.0, 'suchauftrag'),
+                                           (14.9, 'suchauftrag'), (15.5, 'suchauftrag'),
+                                           (12.5, 'wiedergefunden'), (40.5, 'suchauftrag'))]
+    ablauf = _ablauf_zeilen((11.0, 'lost', 'none', 2, 0), (13.0, 'searching', 'accepted', 2, 0),
+                            (16.0, 'localized', 'accepted', 2, 0),
+                            (41.0, 'searching', 'accepted', 3, 0))
+    proben = [_probe(t, u) for t, u in ((11.0, 'confirmed'), (12.0, 'confirmed'),
+                                        (13.0, 'refuted'), (20.0, 'confirmed'),
+                                        (35.0, 'confirmed'))]
+    # falsche Lage von 10,8 bis 18 s (AMCL gegen wahr über 0,30 m), sonst richtig
+    lage = [(t, 0.9 if 10.8 <= t < 18.0 else 0.05, 0.01, True, 'idle')
+            for t in (10.0, 10.8, 12.0, 17.8, 18.0, 30.0)]
+    missionen = [(1.0, 'idle'), (14.0, 'running'), (16.0, 'failed'), (41.5, 'running'),
+                 (50.0, 'success')]
+    g, d = mg.tragen_messen(plan, log, ablauf, proben, lage, missionen, 70.0)
+    assert (g['id'], g['art'], g['tragen_s'], g['tragen_bis_s'], g['bis_s']) == (
+        'g', 'gerade', 5.0, 15.0, 40.0)
+    assert g['suchauftraege_beim_tragen'] == 2 and g['suchauftraege_beim_tragen_s'] == [
+        12.0, 14.9]
+    assert g['suchannahmen_beim_tragen'] == 1 and g['suchannahmen_beim_tragen_s'] == [13.0]
+    assert g['auftraege_angenommen_beim_tragen'] == 1
+    assert g['auftraege_angenommen_beim_tragen_s'] == [14.0]
+    assert g['proben_confirmed_bei_falscher_lage'] == 2
+    assert g['proben_confirmed_bei_falscher_lage_s'] == [11.0, 12.0]
+    assert g['proben_confirmed_bei_falscher_lage_beim_tragen'] == 2
+    # Drehung von Hand (ohne Art im Sprung): Fenster bis zum nächsten Versetzen
+    assert (d['id'], d['art'], d['tragen_bis_s']) == ('d', 'drehung', 41.0)
+    assert d['suchauftraege_beim_tragen'] == 1 and d['suchannahmen_beim_tragen'] == 0
+    assert d['auftraege_angenommen_beim_tragen'] == 0
+    assert d['proben_confirmed_bei_falscher_lage'] == 0
+    # ohne Tragen nichts; ohne Missionen null Annahmen
+    assert mg.tragen_messen(_plan_tragen(('o', 5.0, None, None)), log, ablauf, proben, lage,
+                            missionen, 70.0) == []
+    assert mg.tragen_messen(plan, log, ablauf, proben, lage, (), 70.0)[0][
+        'auftraege_angenommen_beim_tragen'] == 0
+    assert mg.TRAGEN_ARTEN == ('drehung', 'gerade')
+
+
+def test_suchen_messen_traegt_tragen_ein():
+    """suchen_messen gibt tragen_messen unter „tragen“ mit (Missionen aus ``missionen``)."""
+    plan = _plan_tragen(('g', 10.0, 5.0, 'gerade'))
+    text = _logzeile(12.0, 'Wiederfinden: Suchauftrag 1 von 2 (Fall 2): x')
+    x = mg.suchen_messen(_ablauf_zeilen((11.0, 'lost', 'none', 2, 0)),
+                         _waechter_zeilen((1.0, 'localized'), (11.0, 'lost')), [],
+                         [(1.0, True), (11.0, False)], {}, [], [], plan, text, 1000.0,
+                         ab=5.0, bis=30.0, missionen=[(1.0, 'idle'), (13.0, 'running')])
+    assert len(x['tragen']) == 1
+    assert x['tragen'][0]['suchauftraege_beim_tragen'] == 1
+    assert x['tragen'][0]['auftraege_angenommen_beim_tragen'] == 1
+    assert mg.suchen_messen([], [], [], [], {}, [], [], [])['tragen'] == []
+
+
+def _wz(t, ready, art='none', phase=None):
+    """Zeile des Wächters mit ready und loss.kind (WAECHTER_SPALTEN)."""
+    return _w(t, ready, phase=phase or ('localized' if ready else 'lost'), art=art)
+
+
+def test_unbidden_verluste_nur_wechsel():
+    w = [_wz(1.0, True), _wz(10.1, False, 'unbidden'), _wz(10.3, False, 'unbidden', 'searching'),
+         _wz(20.0, True), _wz(30.0, False, 'refuted'), _wz(31.0, False, 'unbidden')]
+    assert mg.unbidden_verluste(w) == [10.1, 31.0]
+    assert mg.unbidden_verluste(w, ab=11.0) == [31.0]
+    assert mg.unbidden_verluste(w, bis=30.5) == [10.1]
+    # schon unbidden vor ab: kein neuer Wechsel bei ab
+    assert mg.unbidden_verluste(w, ab=10.2, bis=15.0) == []
+    assert mg.unbidden_verluste([]) == []
+
+
+def test_scharf_versetzungen_verlust_und_freigabe_ohne_neue_suche():
+    """Je Versetzen: Zeit bis zum Verlust unbidden (ab Beginn und ab Stillstand), Fallen von
+    ready, erster Suchauftrag; Freigaben ohne neuen Suchauftrag (Flanke und Freigabe von
+    vorher SCHARF_FREIGABE_FRIST_S nach dem Stillstand)."""
+    assert mg.SCHARF_FREIGABE_FRIST_S == 2.5
+    plan = _plan_versetzen(('v1', 10.0, 5.2), ('v2', 60.0, None))
+    w = [_wz(1.0, True), _wz(10.15, False, 'unbidden'), _wz(30.0, True)]
+    bereit = [(1.0, True), (10.14, False), (30.0, True)]
+    log = [_log_eintrag(17.0, 'suchauftrag')]
+    v1, v2 = mg.scharf_versetzungen(plan, w, bereit, log, 90.0)
+    assert (v1['unbidden_nach_s'], v1['unbidden_nach_stillstand_s']) == (0.15, -5.05)
+    assert v1['ready_false_nach_s'] == 0.14 and v1['ready_vorher'] is True
+    assert v1['erster_suchauftrag_nach_s'] == 7.0 and v1['stillstand_s'] == 15.2
+    assert v1['freigabe_frist_beobachtet'] and v1['freigabe_ohne_neue_suche_s'] == []
+    assert v1['unbidden_im_fenster'] == 1
+    # v2: kein Verlust, die Freigabe blieb über die Frist (Sprung ohne Tragen)
+    assert v2['unbidden_nach_s'] is None and v2['ready_false_nach_s'] is None
+    assert v2['freigabe_ohne_neue_suche_s'] == [62.5]
+    # Flanke auf true ohne Suchauftrag seit dem Versetzen
+    flanke = mg.scharf_versetzungen(plan[:1], w, bereit, [], 50.0)[0]
+    assert flanke['freigabe_ohne_neue_suche_s'] == [30.0]
+    # Suchauftrag erst nach der Flanke zählt nicht
+    spaet = mg.scharf_versetzungen(plan[:1], w, bereit, [_log_eintrag(31.0, 'suchauftrag')],
+                                   50.0)[0]
+    assert spaet['freigabe_ohne_neue_suche_s'] == [30.0]
+    # Frist nicht beobachtet (Fenster endet vorher)
+    kurz = mg.scharf_versetzungen(plan[:1], w, bereit, log, 16.0)[0]
+    assert kurz['freigabe_frist_beobachtet'] is False
+
+
+def test_scharf_messen_ganzer_lauf():
+    plan = _plan_versetzen(('v1', 10.0, 1.0))
+    w = [_wz(1.0, True), _wz(10.2, False, 'unbidden'), _wz(25.0, True),
+         _wz(80.0, False, 'unbidden')]
+    text = _logzeile(12.0, 'Wiederfinden: Suchauftrag 1 von 2 (Fall 2): x')
+    x = mg.scharf_messen(w, [(1.0, True), (10.2, False), (25.0, True), (80.0, False)], plan,
+                         text, 1000.0, ab=5.0, bis=90.0)
+    assert x['gelesen'] and x['unbidden_verluste'] == 2
+    assert x['unbidden_verluste_s'] == [10.2, 80.0]
+    assert x['versetzungen'][0]['erster_suchauftrag_nach_s'] == 2.0
+    assert x['versetzungen'][0]['freigabe_ohne_neue_suche_s'] == []
+    ruhe = mg.scharf_messen([_wz(1.0, True)], [(1.0, True)], [], '', 0.0, ab=5.0, bis=90.0)
+    assert ruhe['gelesen'] and ruhe['unbidden_verluste'] == 0 and ruhe['versetzungen'] == []
+    assert not mg.scharf_messen([], [], [])['gelesen']
+
+
+def test_erwartet_scharf_pruefen_form_und_schalter():
+    scharf = mg.schalter_voll({'wiederfinden': 'suchen', 'wiederfinden_bewegung_scharf': 'true'})
+    ev = [{'id': 'v1', 'art': 'versetzen'}, {'id': 'n1', 'art': 'notaus'}]
+    gut = {'verlust_unbidden_binnen_s': {'s': 0.5, 'ereignisse': ['v1']},
+           'verlust_unbidden_nach_stillstand_s': 2.5, 'keine_freigabe_ohne_neue_suche': True,
+           'kein_verlust_unbidden': True}
+    assert set(gut) == set(mg.ERWARTET_SCHARF)
+    mg.erwartet_scharf_pruefen(gut, scharf, ev)
+    mg.erwartet_scharf_pruefen({}, mg.schalter_voll())
+    mg.erwartet_scharf_pruefen({'kein_verlust_unbidden': True}, scharf, ev[1:])
+    for voll in (mg.schalter_voll(), mg.schalter_voll({'wiederfinden': 'suchen'})):
+        with pytest.raises(ValueError, match='nur mit wiederfinden_bewegung_scharf=true'):
+            mg.erwartet_scharf_pruefen({'kein_verlust_unbidden': True}, voll, ev)
+    falsch = [{'kein_verlust_unbidden': False}, {'keine_freigabe_ohne_neue_suche': 1},
+              {'verlust_unbidden_binnen_s': -0.1}, {'verlust_unbidden_binnen_s': True},
+              {'verlust_unbidden_binnen_s': {'s': 0.5, 'ereignisse': ['n1']}},
+              {'verlust_unbidden_nach_stillstand_s': {'s': 2.5}},
+              {'verlust_unbidden_nach_stillstand_s': 'bald'}]
+    for e in falsch:
+        with pytest.raises(ValueError):
+            mg.erwartet_scharf_pruefen(e, scharf, ev)
+    for name in mg.ERWARTET_SCHARF_VERSETZEN:
+        wert = True if name == 'keine_freigabe_ohne_neue_suche' else 1.0
+        with pytest.raises(ValueError, match='braucht ein Ereignis versetzen'):
+            mg.erwartet_scharf_pruefen({name: wert}, scharf, ev[1:])

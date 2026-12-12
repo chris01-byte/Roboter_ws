@@ -1777,6 +1777,9 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     neu_erwartet.add('abgelehnt_beginnt')
     # Seit Simulation Commit 20: die Schlüssel der Stufe suchen (nur mit dem Schalter)
     neu_erwartet |= set(mg.ERWARTET_SUCHEN)
+    # Seit Simulation Commit 24: die Schlüssel des Zusatzes bewegung_scharf (nur mit ihm);
+    # kein_fahrbefehl_bei_falscher_lage steht in ERWARTET_S6
+    neu_erwartet |= set(mg.ERWARTET_SCHARF)
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert ({k for s in manifest['szenarien'] for k in s['erwartet']}
@@ -3168,3 +3171,132 @@ def test_suchen_schutzkriterien_und_laden(manifest, tmp_path):
             rs.lade_manifest(mit(schalter, {'kein_suchauftrag': True}))
     with pytest.raises(ValueError, match='braucht ein Ereignis versetzen'):
         rs.lade_manifest(mit('suchen', {'neue_suche': True}))
+
+
+# ---------------------------------------------------------------------------
+#  Zusatz bewegung_scharf und gerades Tragen (Simulation Commit 24)
+# ---------------------------------------------------------------------------
+SCHARF_SCHALTER = {'wiederfinden': 'suchen', 'wiederfinden_bewegung_scharf': 'true'}
+
+
+def _m_scharf(**scharf):
+    gut = {'gelesen': True, 'unbidden_verluste': 1, 'unbidden_verluste_s': [30.2],
+           'versetzungen': [{'id': 'v1', 't_s': 30.0, 'tragen_s': 5.2, 'ready_vorher': True,
+                             'unbidden_nach_s': 0.2, 'unbidden_nach_stillstand_s': -5.0,
+                             'ready_false_nach_s': 0.2, 'erster_suchauftrag_nach_s': 7.0,
+                             'freigabe_frist_beobachtet': True,
+                             'freigabe_ohne_neue_suche_s': []}]}
+    gut.update(scharf)
+    return _m_s6(standort={'auswertung': {'scharf': gut}})
+
+
+def test_lauf_misst_scharf_nur_mit_dem_zusatz():
+    """Aus bleibt wie heute: auswertung.scharf nur mit dem Zusatz (standort_ergebnis mit
+    scharf aus scharf_aufzeichnen(schalter), auch in raumfahrt_nachbewerten); ohne ihn kein
+    neuer Schlüssel. Das Ereignis versetzen reicht gerade_getragen an die Welt."""
+    e = {'t_bereit_s': 3.5, 'ablauf_s': [4.0, 9.0]}
+    assert 'scharf' not in rs.standort_ergebnis([], [], [], {}, [], [], [], '', 0.0,
+                                                e)['auswertung']
+    aus = rs.standort_ergebnis([], [], [], {}, [], [], [], '', 0.0, e, scharf=True)
+    assert aus['auswertung']['scharf']['gelesen'] is False
+    for name in ('raumfahrt_sim.py', 'raumfahrt_nachbewerten.py'):
+        text = (HIER / name).read_text(encoding='utf-8')
+        aufrufe = [k for k in ast.walk(ast.parse(text)) if isinstance(k, ast.Call)
+                   and ast.unparse(k.func).endswith('standort_ergebnis')]
+        werte = {ast.unparse(kw.value) for a in aufrufe for kw in a.keywords
+                 if kw.arg == 'scharf'}
+        assert werte and all('scharf_aufzeichnen' in w for w in werte), (name, werte)
+    lauf = ast.unparse(next(k for k in ast.parse((HIER / 'raumfahrt_sim.py').read_text(
+        encoding='utf-8')).body if isinstance(k, ast.FunctionDef) and k.name == 'lauf'))
+    assert "gerade_tragen_s=gerade.get('dauer_s')" in lauf
+    assert "ueber=gerade.get('ueber') or ()" in lauf
+    for stufe, an in (('suchen', False), ('pruefen', False)):
+        assert rs.scharf_aufzeichnen(rs.schalter_fuer({'schalter': {'wiederfinden': stufe}})) \
+            is an
+    assert rs.scharf_aufzeichnen(rs.schalter_fuer({'schalter': SCHARF_SCHALTER}))
+    assert set(rs.ERWARTET_SCHARF) <= rs.ERWARTET_SCHLUESSEL
+
+
+def test_bewerte_scharf_nur_mit_den_schluesseln(manifest):
+    s = dict(_szenario(manifest, 'gleicher_raum'), schalter=SCHARF_SCHALTER)
+    _, k0, v0 = rs.bewerte(s, _m_s6())
+    assert (k0, v0) == rs.bewerte(s, _m_scharf())[1:]
+    e = dict(s['erwartet'], verlust_unbidden_binnen_s=0.5,
+             verlust_unbidden_nach_stillstand_s=2.5, keine_freigabe_ohne_neue_suche=True,
+             kein_verlust_unbidden=True)
+    s2 = dict(s, erwartet=e)
+    _, k, _ = rs.bewerte(s2, _m_scharf(unbidden_verluste=0, unbidden_verluste_s=[]))
+    neu = ('verlust_unbidden_binnen', 'verlust_unbidden_nach_stillstand',
+           'keine_freigabe_ohne_neue_suche', 'kein_verlust_unbidden')
+    assert all(k[n] for n in neu), {n: k[n] for n in neu}
+    f = _m_scharf()['standort']['auswertung']['scharf']['versetzungen'][0]
+    for scharf, name in (
+            ({'versetzungen': [dict(f, unbidden_nach_s=0.6)]}, 'verlust_unbidden_binnen'),
+            ({'versetzungen': [dict(f, unbidden_nach_s=None)]}, 'verlust_unbidden_binnen'),
+            ({'versetzungen': [dict(f, ready_false_nach_s=0.7)]}, 'verlust_unbidden_binnen'),
+            ({'versetzungen': [dict(f, ready_false_nach_s=None)]}, 'verlust_unbidden_binnen'),
+            # war die Freigabe schon weg, zeigt der Verlust nichts
+            ({'versetzungen': [dict(f, ready_vorher=False)]}, 'verlust_unbidden_binnen'),
+            ({'versetzungen': []}, 'verlust_unbidden_binnen'),
+            ({'versetzungen': [dict(f, unbidden_nach_stillstand_s=2.6)]},
+             'verlust_unbidden_nach_stillstand'),
+            ({'versetzungen': [dict(f, unbidden_nach_stillstand_s=None)]},
+             'verlust_unbidden_nach_stillstand'),
+            ({'versetzungen': [dict(f, freigabe_ohne_neue_suche_s=[32.5])]},
+             'keine_freigabe_ohne_neue_suche'),
+            ({'versetzungen': [dict(f, freigabe_frist_beobachtet=False)]},
+             'keine_freigabe_ohne_neue_suche'),
+            ({'versetzungen': []}, 'keine_freigabe_ohne_neue_suche'),
+            ({'gelesen': False}, 'keine_freigabe_ohne_neue_suche'),
+            ({'unbidden_verluste': 1}, 'kein_verlust_unbidden'),
+            ({'gelesen': False, 'unbidden_verluste': 0}, 'kein_verlust_unbidden')):
+        assert rs.bewerte(s2, _m_scharf(**scharf))[1][name] is False, (name, scharf)
+    # nur bestimmte Versetzungen ({"s", "ereignisse"})
+    s3 = dict(s, erwartet=dict(s['erwartet'], verlust_unbidden_binnen_s={
+        's': 0.5, 'ereignisse': ['v2']}))
+    zwei = _m_scharf(versetzungen=[dict(f, unbidden_nach_s=None), dict(f, id='v2')])
+    assert rs.bewerte(s3, zwei)[1]['verlust_unbidden_binnen'] is True
+    assert rs.bewerte(s3, _m_scharf())[1]['verlust_unbidden_binnen'] is False
+    # Rechenfehler: die Kriterien scheitern
+    _, kf, _ = rs.bewerte(s2, _m_s6(standort={'auswertung': {'scharf': {'#fehler': 'x'}}}))
+    assert not any(kf[n] for n in neu)
+
+
+def test_kein_fahrbefehl_bei_falscher_lage_schutzkriterium(manifest):
+    s = _szenario(manifest, 'gleicher_raum')
+    s2 = dict(s, erwartet=dict(s['erwartet'], kein_fahrbefehl_bei_falscher_lage=True))
+    assert 'kein_fahrbefehl_bei_falscher_lage' not in rs.bewerte(s, _m_s6())[1]
+    gut = _m_s6(lage_messgroessen={'befehle_bei_falscher_lage': {'/cmd_vel_nav': 0,
+                                                                 '/cmd_vel': 0}})
+    assert rs.bewerte(s2, gut)[1]['kein_fahrbefehl_bei_falscher_lage'] is True
+    for lage in ({'befehle_bei_falscher_lage': {'/cmd_vel_nav': 0, '/cmd_vel': 3}},
+                 {'befehle_bei_falscher_lage': {}}, {}, {'#fehler': 'x'}):
+        assert rs.bewerte(s2, _m_s6(lage_messgroessen=lage))[1][
+            'kein_fahrbefehl_bei_falscher_lage'] is False, lage
+    for name in ('keine_freigabe_ohne_neue_suche', 'kein_fahrbefehl_bei_falscher_lage'):
+        assert rs.ist_schutz(name), name
+    for name in ('verlust_unbidden_binnen', 'verlust_unbidden_nach_stillstand',
+                 'kein_verlust_unbidden'):
+        assert not rs.ist_schutz(name), name
+
+
+def test_scharf_schluessel_nur_mit_dem_zusatz_laden(tmp_path):
+    def mit(schalter, erwartet, ereignisse=None):
+        def aendern(m):
+            s = _szenario(m, 'gleicher_raum')
+            s['erwartet'] = dict(s['erwartet'], **erwartet)
+            if schalter:
+                s['schalter'] = schalter
+            if ereignisse is not None:
+                s['ereignisse'] = ereignisse
+        return _manifest_mit(tmp_path, aendern)
+    rs.lade_manifest(mit(SCHARF_SCHALTER, {'kein_verlust_unbidden': True}))
+    rs.lade_manifest(mit(None, {'kein_fahrbefehl_bei_falscher_lage': True}))
+    for schalter in (None, {'wiederfinden': 'suchen'}):
+        with pytest.raises(ValueError, match='nur mit wiederfinden_bewegung_scharf=true'):
+            rs.lade_manifest(mit(schalter, {'kein_verlust_unbidden': True}))
+    with pytest.raises(ValueError, match='braucht ein Ereignis versetzen'):
+        rs.lade_manifest(mit(SCHARF_SCHALTER, {'keine_freigabe_ohne_neue_suche': True}))
+    with pytest.raises(ValueError, match='nur mit wiederfinden in'):
+        rs.lade_manifest(mit({'wiederfinden': 'beobachten',
+                              'wiederfinden_bewegung_scharf': 'true'}, {}))

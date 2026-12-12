@@ -393,6 +393,19 @@ STUFEN['versetzen'] = {
 # zu drehen ist eine eigene Störung, die die Simulation nicht nachbildet. Die Verschiebung
 # bleibt ein Sprung (Hände und Körper im Laser sind nicht nachgebildet).
 TRAGEN_DREHRATE_RADPS = 0.5
+# Gerade getragen über Sekunden (seit Simulation Commit 24, Entscheidung 3.15): Am Roboter
+# hebt der Projektinhaber Amadeus an und schiebt ihn über die Stützräder (KONZEPT 10.17); die
+# Räder stehen, die Odometrie zeigt 0 m Weg, der Laser wandert über Sekunden. Ein Versetzen
+# mit ``gerade_getragen`` {"dauer_s": N, "ueber": [[x, y], …]} springt deshalb nicht: Die wahre
+# Lage wandert in N Sekunden mit gleichem Tempo von der jetzigen Lage über die Punkte zum Ziel,
+# ohne Drehung (Gier des Ziels wie jetzt). ``ueber`` legt den Weg durch die Türen (kein Weg
+# durch Wände); das Gehäuse muss überall auf dem Weg frei sein (raumfahrt_sim.RaumfahrtWelt.
+# gerade_tragen_grund). Nur mit einem Ziel ohne Drehung: Ort als ``ziel`` (Sonderort oder
+# Zusatz) oder Zelle der Matrix mit Drehung 0. Die Dauer ist eine Störung, keine Grenze; ein
+# Mensch trägt in einer Wohnung nicht schneller als im Gehen (rund 1 m/s, MENSCH_TEMPO_M_S),
+# deshalb höchstens GERADE_TRAGEN_MAX_S.
+GERADE_TRAGEN_SCHLUESSEL = frozenset({'dauer_s', 'ueber'})
+GERADE_TRAGEN_MAX_S = 30.0
 VERSATZ_SCHLUESSEL = frozenset({'verschiebung_m', 'drehung_grad', 'richtung', 'vorzeichen',
                                 'drehsinn', 'stufe'})
 # Freier Zielort (x, y, Gier im Weltrahmen) nur in einem Zusatz zur Analyse oder als
@@ -692,7 +705,9 @@ def auftraege_pruefen(szenario: dict, fahrziele) -> list:
 # Ausfall: [Knoten, Parameter] des Produkts, dessen Wert (nach „bereit“ zurückgelesen)
 # die Frist des Halts am Ausgang des Fahrtors ist (Entwurf 3.11, kein freier Wert).
 EREIGNIS_SCHLUESSEL = {
-    'versetzen': frozenset({'id', 'art', 'nach', 'ort', 'kreisel_sieht_drehung'}),
+    # seit Simulation Commit 24 auch gerade_getragen (GERADE_TRAGEN_SCHLUESSEL)
+    'versetzen': frozenset({'id', 'art', 'nach', 'ort', 'kreisel_sieht_drehung',
+                            'gerade_getragen'}),
     'notaus': frozenset({'id', 'art', 'nach', 'loesen_nach_s'}),
     'abbrechen': frozenset({'id', 'art', 'nach'}),
     'laserpause': frozenset({'id', 'art', 'nach', 'dauer_s', 'frist_aus'}),
@@ -772,6 +787,37 @@ def _frist_aus(wert, wo: str) -> list:
     return [str(wert[0]), str(wert[1])]
 
 
+def gerade_getragen_pruefen(eintrag, versatz: dict) -> dict:
+    """``gerade_getragen`` eines Versetzens streng prüfen -> {'dauer_s', 'ueber'} (ValueError).
+
+    ``dauer_s`` über 0 bis GERADE_TRAGEN_MAX_S; ``ueber`` eine Liste von Punkten [x, y]
+    (auch leer); der Ort ohne Drehung: ``ziel`` (die Gier prüft der Lauf gegen die jetzige)
+    oder eine Zelle der Matrix mit Drehung 0. Ort aus der Lagenschau oder benannte Stufe mit
+    Drehung: Fehler (seit Simulation Commit 24)."""
+    if not isinstance(eintrag, dict):
+        raise ValueError('Wörterbuch erwartet')
+    _unbekannt(eintrag, GERADE_TRAGEN_SCHLUESSEL, 'gerade_getragen')
+    dauer = _zahl(eintrag.get('dauer_s'), 'dauer_s', groesser=True)
+    if dauer > GERADE_TRAGEN_MAX_S:
+        raise ValueError(f'dauer_s {dauer} über {GERADE_TRAGEN_MAX_S} s')
+    ueber = eintrag.get('ueber', [])
+    if not isinstance(ueber, list):
+        raise ValueError('ueber: Liste von Punkten [x, y] erwartet')
+    punkte = []
+    for i, p in enumerate(ueber):
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            raise ValueError(f'ueber[{i}]: [x, y] erwartet')
+        punkte.append([_zahl(v, f'ueber[{i}]', minimum=-math.inf) for v in p])
+    form = versatz.get('form')
+    if form == 'matrix':
+        if versatz.get('drehung_grad'):
+            raise ValueError('nur ohne Drehung (Zelle der Matrix mit drehung_grad 0)')
+    elif form != 'ziel':
+        raise ValueError(f'nur mit einem Ort als ziel oder einer Zelle der Matrix ohne Drehung, '
+                         f'nicht {form!r} (die Drehung stünde erst im Lauf fest)')
+    return {'dauer_s': dauer, 'ueber': punkte}
+
+
 def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int = 0,
                        zusatz: bool = False, mit_odometrie: bool = False,
                        knoten_erlaubt=None) -> list:
@@ -834,6 +880,12 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
                 raise ValueError(f'{wo}: kreisel_sieht_drehung false nur in einem Zusatz '
                                  '(der Kreisel sähe jede Drehung)')
             eintrag['kreisel_sieht_drehung'] = sieht
+            if 'gerade_getragen' in e:
+                try:
+                    eintrag['gerade_getragen'] = gerade_getragen_pruefen(
+                        e['gerade_getragen'], eintrag['versatz'])
+                except ValueError as fehler:
+                    raise ValueError(f'{wo}.gerade_getragen: {fehler}') from None
         elif art == 'notaus':
             if 'loesen_nach_s' in e:
                 eintrag['loesen_nach_s'] = _zahl(e['loesen_nach_s'], f'{wo}.loesen_nach_s',

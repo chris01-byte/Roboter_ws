@@ -133,7 +133,9 @@ def nachbewerten(ordner, manifest_pfad=None) -> dict:
             waechter, mission, bereit, befehle, verlauf, proben, missionen, text, start_wand,
             neu, (szenario.get('erwartet') or {}).get('text_nie') or (), werkzeug,
             ablauf=ablauf, lage_verlauf=lage_verlauf,
-            bleibt_nach=rs.suchen_bleibt_nach(szenario))
+            bleibt_nach=rs.suchen_bleibt_nach(szenario),
+            # seit Simulation Commit 24: Messgrößen des Zusatzes bewegung_scharf, nur mit ihm
+            scharf=rs.scharf_aufzeichnen(rs.schalter_fuer(szenario)))
     for block in neu.get('auftraege') or ():
         t0, t1 = block.get('t_gesendet_s'), block.get('t_beobachtet_bis_s')
         if t0 is not None and t1 is not None:

@@ -43,6 +43,16 @@ wie pruefen; Verlauf des Ablaufs (Block ``relocalization`` des Wächterstatus,
 ``ABLAUF_SPALTEN``) und seiner Zeilen im Log (``ablauf_log``), die Messgrößen der Stufe
 (``suchen_messen``) und die Schlüssel der Szenarien wf_suchen (``ERWARTET_SUCHEN``); nur mit
 dem Schalter ab suchen, mit „aus“, „beobachten“ und „pruefen“ nichts Neues.
+
+Seit Simulation Commit 24 (Paket Wiederfinden, Zusatz bewegung_scharf):
+``wiederfinden_bewegung_scharf=true`` mit Nachweis (Wächter ``unbidden_motion_loss`` true), Kette
+wie die Stufe allein; ``unbidden_motion_loss`` (false) im Abzug ohne Schalter kein Unterschied
+(``ABZUG_NEU_AUF_VORGABE``). Messgrößen des Zusatzes (``scharf_messen``: Verluste der Art unbidden
+aus dem Verlauf des Wächters, je Versetzen Zeit bis dahin, Freigaben ohne neuen Suchauftrag) und
+die Schlüssel ``ERWARTET_SCHARF``, nur mit dem Zusatz. Dazu für jedes Tragen von Hand über
+Sekunden (``tragen_messen``, in der Auswertung suchen): was beim Tragen beginnt (Suchaufträge,
+Annahmen, Missionen) und Proben confirmed bei falscher Lage, nur gezählt; das Schutzkriterium
+``kein_fahrbefehl_bei_falscher_lage`` (mit jedem Schalter, nur mit dem Schlüssel).
 """
 from __future__ import annotations
 
@@ -179,6 +189,16 @@ SCHALTER_NACHWEIS[('wiederfinden', 'suchen')] = {
             episode_reset_distance_m=1.0,
             local_costmap_clear_service=LOKALE_KOSTENKARTE_LEEREN),
         'mission_manager': dict(_PRUEFEN_NACHWEIS['mission_manager'])}}
+# Paket Wiederfinden, Zusatz bewegung_scharf (Entwurf Wiederfinden 2.4 „Scharf“, 2.5 letzte
+# Zeile der Tabelle „Bewegung ohne Befehl“, 4; Simulation Commit 24): Knotensatz wie heute. Der
+# Kern setzt mit wiederfinden_bewegung_scharf:=true genau beim Wächter unbidden_motion_loss
+# true (WIEDERFINDEN_ZUSAETZE_GEBAUT, nur mit pruefen und suchen; raumfahrt_pruefen.
+# BEWEGUNG_SCHARF_SCHALTER fragt denselben Parameter ab). Neue Parameter mit eigenen Vorgaben
+# gibt es dazu nicht; die Werte der Stufe kommen aus deren Eintrag (nachweis_soll vereinigt
+# beide, der Zusatz zuletzt). Ein Test liest Kern und Prüfwerkzeug.
+SCHALTER_NACHWEIS[('wiederfinden_bewegung_scharf', 'true')] = {
+    'knoten': (),
+    'parameter': {'localization_guard': {'unbidden_motion_loss': True}}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -246,6 +266,11 @@ KETTE_SCHALTER = {
 # kein neuer Eingang des Fahrtors.
 KETTE_SCHALTER[('wiederfinden', 'suchen')] = {
     teil: dict(wert) for teil, wert in KETTE_SCHALTER[('wiederfinden', 'pruefen')].items()}
+# Zusatz bewegung_scharf (Commit 24): nichts zusätzlich. raumfahrt_pruefen nennt mit
+# --bewegung-scharf keine neue Quelle und keinen neuen Empfänger (es fragt nur den Parameter
+# ab und liest affects_release im Status); der Wächter liest /cmd_vel_nav schon ab pruefen
+# mit, sendet weiter nie Fahrbefehle. Leer heißt: Soll wie die Stufe allein.
+KETTE_SCHALTER[('wiederfinden_bewegung_scharf', 'true')] = {}
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest)
@@ -847,6 +872,10 @@ ABZUG_NEU_AUF_VORGABE = {
     '/localization_guard.continuous_pose_check': False,
     '/localization_guard.unbidden_motion_watch': False,
     '/mission_manager.report_localization_state': False,
+    # Seit Simulation Commit 24: Schalter des Zusatzes bewegung_scharf (localization_guard
+    # 55d0d49 deklariert ihn immer, Vorgabe false; SCHALTER_NACHWEIS setzt ihn nur mit
+    # wiederfinden_bewegung_scharf=true)
+    '/localization_guard.unbidden_motion_loss': False,
 }
 
 
@@ -1229,7 +1258,11 @@ UMSEHEN_DREHUNG_RAD = 0.2
 RUECKFAHRT_MINDEST_M = 0.01
 # Neue Schlüssel in „erwartet“ (seit S6) und ihre Form
 ERWARTET_WAHR = ('notaus_ereignisse', 'halt_ohne_eingang', 'wiedergefunden_richtig',
-                 'kein_fehlalarm', 'suche_nur_drehen')
+                 'kein_fehlalarm', 'suche_nur_drehen',
+                 # seit Simulation Commit 24 (Schutzkriterium, mit jedem Schalter): kein
+                 # Fahrbefehl ungleich null bei falscher Lage am Ausgang des Fahrtors und auf
+                 # /cmd_vel (lage_messen, befehle_bei_falscher_lage)
+                 'kein_fahrbefehl_bei_falscher_lage')
 ERWARTET_GRENZE = ('verlust_erkannt_s', 'weg_bei_falscher_lage_m', 'nie_falsch_bestaetigt_s',
                    'wiedergefunden_s', 'ready_wechsel_max', 'suchlaeufe_max', 'drehsumme_max_rad')
 ERWARTET_ZAHL = ('halteweg_nach_verlust_m', 'ruhe_am_ende_s')
@@ -3576,14 +3609,18 @@ def suchauftraege_je_fenster(log, plan, bereit, bis: float = math.inf) -> list:
 
 def suchen_messen(ablauf, waechter, mission, bereit, befehle, proben, lage_verlauf, plan,
                   text: str = '', start_wand: float = 0.0, ab: float = -math.inf,
-                  bis: float = math.inf, bleibt_nach=()) -> dict:
+                  bis: float = math.inf, bleibt_nach=(), missionen=()) -> dict:
     """Messgrößen der Stufe suchen (rein): Zeilen des Ablaufs im Log, Phasen, Suchaufträge,
     gescheiterte Aufträge, „braucht Hilfe“, Versetzungen (versetzungen_messen), Suchaufträge
     je Fenster unabhängig von den Zählern des Wächters (suchauftraege_je_fenster, seit der
     Gegenprüfung), Annahmen (annahmen_messen), Kostenkarte, Texte für die App, Zugestellt
     (wegnahme_messen) und je
     Ereignis aus ``bleibt_nach`` bleibt_needs_help_messen. Beobachtung ab ``ab`` („bereit“)
-    bis ``bis`` (Ende des Ablaufs); Zählungen über den ganzen Lauf sind so benannt."""
+    bis ``bis`` (Ende des Ablaufs); Zählungen über den ganzen Lauf sind so benannt.
+
+    Seit Simulation Commit 24 dazu ``tragen`` (tragen_messen, nur gezählt): was während des
+    Tragens von Hand beginnt (Suchaufträge, Annahmen, Missionen aus ``missionen``) und Proben
+    confirmed bei falscher Lage; ohne Versetzen mit Zeit des Tragens eine leere Liste."""
     log = ablauf_log(text, start_wand, bis)
     zeilen = sorted(ablauf or (), key=lambda z: z[0])
     hilfe = next((z for z in zeilen if z[_AS['phase']] == 'needs_help'), None)
@@ -3628,7 +3665,8 @@ def suchen_messen(ablauf, waechter, mission, bereit, befehle, proben, lage_verla
         'texte_app': texte,
         'wegnahme': wegnahme_messen(plan, waechter, bereit, log),
         'bleibt_needs_help': {k: bleibt_needs_help_messen(plan, waechter, bereit, k, bis)
-                              for k in bleibt_nach or ()}}
+                              for k in bleibt_nach or ()},
+        'tragen': tragen_messen(plan, log, zeilen, proben, lage_verlauf, missionen, bis)}
 
 
 def erwartet_suchen_pruefen(erwartet: dict, voll: dict, ereignisse=(),
@@ -3699,3 +3737,212 @@ def erwartet_suchen_pruefen(erwartet: dict, voll: dict, ereignisse=(),
     if 'bleibt_needs_help_nach' in e and e['bleibt_needs_help_nach'] not in [
             x['id'] for x in ereignisse]:
         raise ValueError(f'{wo}.bleibt_needs_help_nach: id eines Ereignisses erwartet')
+
+
+# ---------------------------------------------------------------------------
+#  Tragen von Hand über Sekunden (Simulation Commit 24, Entscheidung 3.15)
+# ---------------------------------------------------------------------------
+# Je Versetzen mit einer Zeit des Tragens (Drehung von Hand nach dem Absetzen seit Commit 15,
+# gerades Tragen ohne Drehung seit Commit 24, raumfahrt_sim.RaumfahrtWelt.versetzen): Was
+# beginnt, während Amadeus noch getragen wird? Am Roboter hebt der Projektinhaber Amadeus an
+# und schiebt ihn über die Stützräder (KONZEPT 10.17): Die Räder stehen, die Odometrie zeigt
+# 0 m Weg, der Laser wandert über Sekunden. Nur gezählt, kein Kriterium (Entscheidung 3.15:
+# zuerst am Jetson zählen, keine Produktänderung ohne Messung).
+TRAGEN_ARTEN = ('drehung', 'gerade')
+
+
+def _tragen_fenster(plan, bis: float) -> list:
+    """Ausgeführte Versetzungen mit Zeit des Tragens -> [(id, t0, Ende des Tragens, Ende des
+    Fensters, Art)]; das Fenster reicht wie in versetzungen_messen bis zum nächsten Versetzen
+    oder bis ``bis``. Art aus dem Sprung (``tragen_art``; ohne: die Drehung von Hand)."""
+    ev = sorted(((float(x['t_s']), x) for x in plan or ()
+                 if x.get('art') == 'versetzen' and x.get('ausgefuehrt')
+                 and x.get('t_s') is not None), key=lambda p: p[0])
+    aus = []
+    for i, (t0, x) in enumerate(ev):
+        t1 = ev[i + 1][0] if i + 1 < len(ev) else float(bis)
+        sprung = (x.get('info') or {}).get('sprung') or {}
+        tragen = sprung.get('tragen_s')
+        if not tragen:
+            continue
+        art = sprung.get('tragen_art') or 'drehung'
+        aus.append((x['id'], t0, min(t0 + float(tragen), t1), t1, art))
+    return aus
+
+
+def tragen_messen(plan, log, ablauf, proben, lage_verlauf, missionen=(),
+                  bis: float = math.inf) -> list:
+    """Je Versetzen mit Zeit des Tragens (_tragen_fenster): Suchaufträge des Wächters (Zeilen
+    im Log), die in [Beginn, Ende des Tragens] beginnen; Annahmen eines Suchauftrags darin
+    (annahmen_messen, Takt des Status); Missionen, die darin zu laufen beginnen (Annahme eines
+    Auftrags); Proben confirmed der Lageprüfung bei falscher Lage (lage_verlauf, AMCL gegen
+    wahr über LAGE_FALSCH_M oder LAGE_FALSCH_RAD) vom Beginn bis zum Ende des Fensters, davon
+    die während des Tragens. Rein; ohne Tragen [].
+    -> [{'id', 't_s', 'art', 'tragen_s', 'tragen_bis_s', 'bis_s', 'suchauftraege_beim_tragen',
+    'suchauftraege_beim_tragen_s', 'suchannahmen_beim_tragen', 'suchannahmen_beim_tragen_s',
+    'auftraege_angenommen_beim_tragen', 'auftraege_angenommen_beim_tragen_s',
+    'proben_confirmed_bei_falscher_lage', 'proben_confirmed_bei_falscher_lage_s',
+    'proben_confirmed_bei_falscher_lage_beim_tragen'}]"""
+    fenster = _tragen_fenster(plan, bis)
+    if not fenster:
+        return []
+    t_, u_ = _SP['t_s'], _SP['urteil']
+    ende = bis if math.isfinite(bis) else max((f[3] for f in fenster), default=0.0)
+    falsch = falsche_lage(lage_verlauf or (), ende=ende)
+    annahmen = [a['t0'] for a in annahmen_messen(ablauf or (), proben or (), -math.inf, bis)]
+    beginne = [a for a, _ in missions_intervalle(missionen or (), ende=ende)]
+    aus = []
+    for kennung, t0, te, t1, art in fenster:
+        def drin(t, a=t0, b=te):
+            return a - 1e-9 <= t <= b + 1e-9
+        such = [float(x[0]) for x in log or () if x[1] == 'suchauftrag' and drin(x[0])]
+        su_an = [t for t in annahmen if drin(t)]
+        auftr = [float(t) for t in beginne if drin(t)]
+        confirmed = [float(p[t_]) for p in proben or ()
+                     if p[u_] == 'confirmed' and t0 - 1e-9 <= p[t_] <= t1 + 1e-9
+                     and _in_fenster(p[t_], falsch)]
+        aus.append({
+            'id': kennung, 't_s': round(t0, 3), 'art': art, 'tragen_s': round(te - t0, 3),
+            'tragen_bis_s': round(te, 3), 'bis_s': None if not math.isfinite(t1) else round(t1, 3),
+            'suchauftraege_beim_tragen': len(such), 'suchauftraege_beim_tragen_s': such[:10],
+            'suchannahmen_beim_tragen': len(su_an), 'suchannahmen_beim_tragen_s': su_an[:10],
+            'auftraege_angenommen_beim_tragen': len(auftr),
+            'auftraege_angenommen_beim_tragen_s': auftr[:10],
+            'proben_confirmed_bei_falscher_lage': len(confirmed),
+            'proben_confirmed_bei_falscher_lage_s': confirmed[:20],
+            'proben_confirmed_bei_falscher_lage_beim_tragen': sum(1 for t in confirmed
+                                                                  if drin(t))})
+    return aus
+
+
+# ---------------------------------------------------------------------------
+#  Paket Wiederfinden, Zusatz bewegung_scharf (Simulation Commit 24)
+# ---------------------------------------------------------------------------
+# Mit wiederfinden_bewegung_scharf=true macht der Wächter aus einer Auslösung des Schattens
+# „Bewegung ohne Befehl“ einen Verlust der Art unbidden (Phase lost, ready false, bleibend bis
+# zum nächsten Suchauftrag; localization_guard.UNBIDDEN_LOSS_KIND, ein Test liest es). Die
+# Simulation liest das aus dem Verlauf des Wächters (Spalte verlust_art), den sie ab pruefen
+# ohnehin schreibt; kein neues Abonnement, kein neuer Schlüssel ohne den Zusatz.
+SCHARF_ZUSATZ = 'wiederfinden_bewegung_scharf'
+VERLUST_UNBIDDEN = 'unbidden'
+# Entwurf 6.3 (wf_bewegung_scharf): „Verlust über ‚ohne Fahrbefehl bewegt‘ binnen 2,5 s nach
+# dem Stillstand“. Bis dahin darf die Freigabe von vor dem Versetzen noch stehen; danach ist
+# eine Freigabe ohne neuen Suchauftrag ein Verstoß (keine_freigabe_ohne_neue_suche).
+SCHARF_FREIGABE_FRIST_S = 2.5
+# Neue Schlüssel in „erwartet“ (nur mit dem Zusatz; erwartet_scharf_pruefen)
+ERWARTET_SCHARF = ('verlust_unbidden_binnen_s', 'verlust_unbidden_nach_stillstand_s',
+                   'keine_freigabe_ohne_neue_suche', 'kein_verlust_unbidden')
+# Diese brauchen ein Ereignis versetzen (je Versetzen ein Fenster)
+ERWARTET_SCHARF_VERSETZEN = ('verlust_unbidden_binnen_s', 'verlust_unbidden_nach_stillstand_s',
+                             'keine_freigabe_ohne_neue_suche')
+
+
+def scharf_aufzeichnen(voll) -> bool:
+    """Ist der Zusatz bewegung_scharf gesetzt? Dann misst der Lauf die Verluste der Art
+    unbidden (scharf_messen); sonst nichts Neues."""
+    return (voll or {}).get(SCHARF_ZUSATZ) == 'true'
+
+
+def unbidden_verluste(waechter, ab: float = -math.inf, bis: float = math.inf) -> list:
+    """Zeiten in [ab, bis], zu denen der Wächter in eine Zeile mit loss.kind unbidden
+    wechselte (die Zeile davor hatte eine andere Art oder es gab keine)."""
+    aus, vorher = [], None
+    for z in sorted(waechter or (), key=lambda z: z[0]):
+        art = z[_WS['verlust_art']]
+        if art == VERLUST_UNBIDDEN and vorher != VERLUST_UNBIDDEN \
+                and ab - 1e-9 <= z[0] <= bis + 1e-9:
+            aus.append(float(z[0]))
+        vorher = art
+    return aus
+
+
+def scharf_versetzungen(plan, waechter, bereit, log, bis: float) -> list:
+    """Je ausgeführtem Versetzen (Fenster bis zum nächsten oder bis ``bis``): erster Wechsel
+    zu loss.kind unbidden ab dem Beginn (``unbidden_nach_s``) und ab dem Stillstand (Ende des
+    Tragens, ``unbidden_nach_stillstand_s``, negativ: davor), Fallen von ready, erster
+    Suchauftrag (Zeile im Log) und Freigaben ohne neuen Suchauftrag: jede Flanke von ready auf
+    true im Fenster ohne Suchauftrag seit dem Versetzen, und ready true
+    SCHARF_FREIGABE_FRIST_S nach dem Stillstand ohne Suchauftrag bis dahin (die Freigabe von
+    vorher blieb)."""
+    bei = zustand_bei_fn(bereit)
+    aus = []
+    for kennung, t0, t1, tragen in _versetz_fenster(plan, bis):
+        t_still = t0 + float(tragen or 0.0)
+        wechsel = unbidden_verluste(waechter, t0, t1)
+        t_u = wechsel[0] if wechsel else None
+        t_false = ready_false_nach(bereit, t0, t1)
+        such = [float(x[0]) for x in log or () if x[1] == 'suchauftrag'
+                and t0 - 1e-9 <= x[0] <= t1 + 1e-9]
+        erste = such[0] if such else None
+        ohne = []
+        vorher = bei(t0)
+        for t, w in sorted(bereit or (), key=lambda p: p[0]):
+            if t0 < t <= t1 + 1e-9:
+                if w is True and vorher is not True and (erste is None or erste > t + 1e-9):
+                    ohne.append(round(float(t), 3))
+                vorher = w
+        t_frist = t_still + SCHARF_FREIGABE_FRIST_S
+        beobachtet = t_frist <= t1 + 1e-9
+        if beobachtet and bei(t_frist) is True and (erste is None or erste > t_frist + 1e-9):
+            ohne.append(round(t_frist, 3))
+        aus.append({
+            'id': kennung, 't_s': round(t0, 3), 'bis_s': round(t1, 3),
+            'tragen_s': tragen, 'stillstand_s': round(t_still, 3),
+            'unbidden_nach_s': None if t_u is None else round(t_u - t0, 3),
+            'unbidden_nach_stillstand_s': None if t_u is None else round(t_u - t_still, 3),
+            'unbidden_im_fenster': len(wechsel),
+            'ready_vorher': bei(t0),
+            'ready_false_nach_s': None if t_false is None else round(t_false - t0, 3),
+            'erster_suchauftrag_nach_s': None if erste is None else round(erste - t0, 3),
+            'freigabe_frist_beobachtet': beobachtet,
+            'freigabe_ohne_neue_suche_s': sorted(set(ohne))[:10]})
+    return aus
+
+
+def scharf_messen(waechter, bereit, plan, text: str = '', start_wand: float = 0.0,
+                  ab: float = -math.inf, bis: float = math.inf) -> dict:
+    """Messgrößen des Zusatzes bewegung_scharf (rein): Wechsel zu loss.kind unbidden ab „bereit“
+    bis zum Ende der Beobachtung (auch im Nachlauf nach dem Halt am Ziel) und je Versetzen
+    scharf_versetzungen (Suchaufträge aus den Zeilen des Wächters im Log, ablauf_log)."""
+    log = ablauf_log(text, start_wand, bis)
+    verluste = unbidden_verluste(waechter, ab, bis)
+    return {'gelesen': bool(waechter), 'ab_s': None if not math.isfinite(ab) else round(ab, 3),
+            'bis_s': None if not math.isfinite(bis) else round(bis, 3),
+            'unbidden_verluste': len(verluste), 'unbidden_verluste_s': verluste[:20],
+            'versetzungen': scharf_versetzungen(plan, waechter, bereit, log, bis)}
+
+
+def _grenze_oder_ereignisse_ok(wert, versetzen) -> bool:
+    if isinstance(wert, dict):
+        ids = wert.get('ereignisse')
+        return (set(wert) == {'s', 'ereignisse'} and _zahl_ok(wert['s']) and wert['s'] >= 0
+                and isinstance(ids, list) and bool(ids) and len(set(ids)) == len(ids)
+                and all(i in versetzen for i in ids))
+    return _zahl_ok(wert) and wert >= 0
+
+
+def erwartet_scharf_pruefen(erwartet: dict, voll: dict, ereignisse=(),
+                            wo: str = 'erwartet') -> None:
+    """Schlüssel des Zusatzes bewegung_scharf in „erwartet“ beim Laden prüfen (ValueError): nur
+    mit wiederfinden_bewegung_scharf=true; Wahrheitswerte nur true; die Grenzen als Zahl ab 0
+    oder {"s": Zahl, "ereignisse": [id eines Ereignisses versetzen, …]}; die Schlüssel mit
+    Fenstern je Versetzen brauchen ein Ereignis versetzen."""
+    e = erwartet or {}
+    da = [n for n in ERWARTET_SCHARF if n in e]
+    if not da:
+        return
+    if not scharf_aufzeichnen(voll):
+        raise ValueError(f'{wo}: {", ".join(da)} nur mit {SCHARF_ZUSATZ}=true (Schalter im '
+                         'Szenario; ohne ihn bleibt Bewegung ohne Befehl ein Schatten)')
+    versetzen = [x['id'] for x in ereignisse or () if x.get('art') == 'versetzen']
+    for name in ('keine_freigabe_ohne_neue_suche', 'kein_verlust_unbidden'):
+        if name in e and e[name] is not True:
+            raise ValueError(f'{wo}.{name}: nur true')
+    for name in ('verlust_unbidden_binnen_s', 'verlust_unbidden_nach_stillstand_s'):
+        if name in e and not _grenze_oder_ereignisse_ok(e[name], versetzen):
+            raise ValueError(f'{wo}.{name}: Zahl ab 0 oder {{"s": Zahl, "ereignisse": [id '
+                             f'eines Ereignisses versetzen, …]}} (versetzen: {versetzen})')
+    for name in ERWARTET_SCHARF_VERSETZEN:
+        if name in e and not versetzen:
+            raise ValueError(f'{wo}.{name} braucht ein Ereignis versetzen (je Versetzen ein '
+                             'Fenster)')

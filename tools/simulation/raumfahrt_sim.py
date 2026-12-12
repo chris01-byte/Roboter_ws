@@ -172,6 +172,11 @@ from raumfahrt_messgroessen import (  # noqa: E402
 from raumfahrt_messgroessen import (  # noqa: E402,F401
     ABLAUF_SPALTEN, ERWARTET_SUCHEN, ablauf_aufzeichnen, ablauf_zeile, erwartet_suchen_pruefen,
     suchen_messen)
+# Seit Simulation Commit 24 (Wiederfinden, Zusatz bewegung_scharf): Verluste der Art unbidden
+# aus dem Verlauf des Wächters, nur mit dem Zusatz gemessen; sonst wie vorher
+from raumfahrt_messgroessen import (  # noqa: E402,F401
+    ERWARTET_SCHARF, SCHARF_FREIGABE_FRIST_S, erwartet_scharf_pruefen, scharf_aufzeichnen,
+    scharf_messen)
 from raumfahrt_stoerungen import Mensch  # noqa: E402
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
@@ -375,7 +380,12 @@ ERWARTET_SCHLUESSEL = frozenset({
     'gescheiterte_auftraege_hoechstens', 'phase_erreicht', 'nie_needs_help',
     'wiedergefunden_anzahl', 'text_enthaelt', 'kein_fahrbefehl_bis_freigabe',
     'kostenkarte_geleert', 'kein_suchauftrag', 'nach_wegnahme_frei_s',
-    'bleibt_needs_help_nach'})
+    'bleibt_needs_help_nach',
+    # seit Simulation Commit 24: kein Fahrbefehl bei falscher Lage (S6, mit jedem Schalter) und
+    # der Zusatz bewegung_scharf (raumfahrt_messgroessen.ERWARTET_SCHARF, nur mit ihm)
+    'kein_fahrbefehl_bei_falscher_lage',
+    'verlust_unbidden_binnen_s', 'verlust_unbidden_nach_stillstand_s',
+    'keine_freigabe_ohne_neue_suche', 'kein_verlust_unbidden'})
 # Was neben abgelehnt_beginnt im erwartet des Szenarios nicht stehen kann (es setzt
 # voraus, dass die erste Mission läuft)
 ERSTER_ABGELEHNT_OHNE = ('mission', 'meldung', 'meldung_beginnt', 'ziel_xy_m',
@@ -570,6 +580,9 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                                       s.get('ereignisse') or (), f'{wo}.erwartet')
         # Seit Simulation Commit 20: Erwartungen an den Ablauf „neu suchen“ nur ab suchen
         erwartet_suchen_pruefen(s.get('erwartet') or {}, schalter_fuer(s),
+                                s.get('ereignisse') or (), f'{wo}.erwartet')
+        # Seit Simulation Commit 24: Erwartungen an den Zusatz bewegung_scharf nur mit ihm
+        erwartet_scharf_pruefen(s.get('erwartet') or {}, schalter_fuer(s),
                                 s.get('ereignisse') or (), f'{wo}.erwartet')
         # Seit Wiederfinden pruefen: Warten auf ein Urteil der Lageprüfung gibt es nur mit ihr
         if any(a.get('warte_auf') == 'urteil' for a in s.get('auftraege') or ()) \
@@ -974,6 +987,11 @@ class RaumfahrtWelt(GrundrissWelt):
       Verschiebung springt, die Drehung folgt danach auf der Stelle über die Zeit
       des Tragens (``tragen``, in ``integrate``), der Kreisel sieht sie dort wie
       jede Drehung; ohne die Drehrate wie vorher (Drehung als Sprung).
+      Seit Simulation Commit 24 mit ``gerade_tragen_s``: gerade getragen (ohne
+      Drehung) über so viele Sekunden; die wahre Lage wandert auf dem Weg (Start,
+      ``ueber``, Ziel) mit gleichem Tempo, der Laser wandert mit, die Odometrie zählt
+      0 m Weg und keine Drehung (``tragen_weg``, in ``integrate``; wie Anheben und
+      Schieben über die Stützräder, KONZEPT 10.17).
     - Grundriss (seit S5, Entwurf 3.8): ``wand_m`` setzt die Wanddicke vor dem Bau
       der Wände (GrundrissWelt liest ``self.WAND_M``; ohne den Schlüssel bleibt die
       Vorgabe 5 cm), ``moebel_schraeg`` kommt als Treppe hinter ``moebel``
@@ -1014,6 +1032,9 @@ class RaumfahrtWelt(GrundrissWelt):
         # Drehung von Hand nach dem Absetzen (seit Wiederfinden Commit 15): None oder
         # {'rest': noch zu drehen [rad, mit Vorzeichen], 'rate': rad/s}
         self.tragen = None
+        # Gerade getragen über Sekunden (seit Simulation Commit 24): None oder
+        # {'punkte': [(x, y), …] mit Start und Ziel, 'laenge': m, 'tempo': m/s, 'weg': m}
+        self.tragen_weg = None
 
     # --- Eingriffe -----------------------------------------------------------
     def hohe_kiste(self, mitte, groesse: float) -> np.ndarray:
@@ -1066,6 +1087,8 @@ class RaumfahrtWelt(GrundrissWelt):
                 return False
             if self.tragen is not None:
                 return False            # wird noch von Hand gedreht (Tragen)
+            if self.tragen_weg is not None:
+                return False            # wird noch gerade getragen (seit Commit 24)
             m = self.motoren
             if m is None:
                 return True
@@ -1089,7 +1112,8 @@ class RaumfahrtWelt(GrundrissWelt):
         return None
 
     def versetzen(self, ziel=None, relativ=None, kreisel_sieht_drehung: bool = True,
-                  drehrate_radps: float = None) -> dict:
+                  drehrate_radps: float = None, gerade_tragen_s: float = None,
+                  ueber=()) -> dict:
         """Von Hand versetzen (Entwurf 3.3): wahre Lage springt, die Odometrie zählt 0 m.
 
         ``ziel`` (x, y, Gier im Weltrahmen) oder ``relativ`` (dx, dy, dGier im
@@ -1106,6 +1130,14 @@ class RaumfahrtWelt(GrundrissWelt):
         der fehlerfreien Odometrie nimmt dann nur die Verschiebung heraus (die
         Drehung ist echte, gesehene Bewegung). Das Gehäuse muss am Ziel in jedem
         Winkel der Drehung frei sein. Ohne die Rate genau wie vorher.
+
+        ``gerade_tragen_s`` (seit Simulation Commit 24): gerade getragen, ohne Drehung (die
+        Gier des Ziels gleich der jetzigen, sonst ValueError). Nichts springt: Die wahre Lage
+        wandert in so vielen Sekunden mit gleichem Tempo auf dem Weg von der jetzigen Lage
+        über die Punkte ``ueber`` [(x, y), …] zum Ziel (``integrate``); das Gehäuse muss
+        überall auf dem Weg frei sein (gerade_tragen_grund). Die Odometrie zählt 0 m Weg und
+        keine Drehung; der Rahmen der fehlerfreien Odometrie nimmt je Schritt die Verschiebung
+        heraus. Ohne den Wert genau wie vorher.
         """
         if (ziel is None) == (relativ is None):
             raise ValueError('versetzen: genau eins von ziel und relativ')
@@ -1128,7 +1160,30 @@ class RaumfahrtWelt(GrundrissWelt):
             neu = (ziel[0], ziel[1], math.atan2(math.sin(ziel[2]), math.cos(ziel[2])))
             verteilt = (drehrate_radps is not None and kreisel_sieht_drehung
                         and abs(dgier) > 1e-9)
-            if verteilt:
+            punkte = None
+            if gerade_tragen_s is not None:
+                # Seit Simulation Commit 24: gerade getragen, nichts springt
+                if not (isinstance(gerade_tragen_s, (int, float))
+                        and not isinstance(gerade_tragen_s, bool) and gerade_tragen_s > 0):
+                    raise ValueError('versetzen: gerade_tragen_s > 0 erwartet')
+                if abs(dgier) > 1e-6:
+                    raise ValueError('versetzen: gerade getragen nur ohne Drehung (Gier des '
+                                     'Ziels wie jetzt)')
+                punkte = [(x, y)] + [(float(p[0]), float(p[1])) for p in ueber or ()] + [
+                    (float(neu[0]), float(neu[1]))]
+                if sum(math.hypot(b[0] - a[0], b[1] - a[1])
+                       for a, b in zip(punkte, punkte[1:])) < 1e-6:
+                    raise ValueError('versetzen: gerade getragen braucht einen Weg über 0 m')
+                grund = self.gerade_tragen_grund(punkte, gier)
+                if grund is not None:
+                    raise ValueError(f'versetzen: {grund}')
+                verteilt = False
+            if punkte is not None:
+                laenge = sum(math.hypot(b[0] - a[0], b[1] - a[1])
+                             for a, b in zip(punkte, punkte[1:]))
+                self.tragen_weg = {'punkte': punkte, 'laenge': laenge,
+                                   'tempo': laenge / float(gerade_tragen_s), 'weg': 0.0}
+            elif verteilt:
                 if not (isinstance(drehrate_radps, (int, float)) and drehrate_radps > 0):
                     raise ValueError('versetzen: drehrate_radps > 0 erwartet')
                 grund = self.tragen_grund(neu, dgier)
@@ -1155,6 +1210,8 @@ class RaumfahrtWelt(GrundrissWelt):
             self.velocity[:] = 0.
             self.checked_pose = None
             self.letzter_koerper = kontur_freiraum(self.pose, self.alle_hindernisse())
+            if punkte is not None:
+                neu = (float(neu[0]), float(neu[1]), gier)
             eintrag = {'t_s': self.zeit_s, 'von': [round(v, 4) for v in (x, y, gier)],
                        'nach': [round(float(v), 4) for v in neu],
                        'verschiebung_m': round(math.hypot(ziel[0] - x, ziel[1] - y), 4),
@@ -1165,8 +1222,56 @@ class RaumfahrtWelt(GrundrissWelt):
                 # Dauer der Drehung von Hand nach dem Absetzen (Tragen), ab t_s
                 eintrag['tragen_s'] = round(abs(dgier) / float(drehrate_radps), 4)
                 eintrag['drehrate_radps'] = float(drehrate_radps)
+            if punkte is not None:
+                # Seit Commit 24: Dauer des geraden Tragens ab t_s, Weg und Tempo
+                eintrag['tragen_s'] = round(float(gerade_tragen_s), 4)
+                eintrag['tragen_art'] = 'gerade'
+                eintrag['weg'] = [[round(a, 4), round(b, 4)] for a, b in punkte]
+                eintrag['weg_m'] = round(self.tragen_weg['laenge'], 4)
+                eintrag['tempo_m_s'] = round(self.tragen_weg['tempo'], 4)
             self.versetzungen.append(eintrag)
             return dict(eintrag)
+
+    def gerade_tragen_grund(self, punkte, gier: float, schritt_m: float = 0.02):
+        """Warum das gerade Tragen auf dem Weg ``punkte`` [(x, y), …] mit fester ``gier``
+        nicht geht (das Gehäuse berührt an einer Stelle des Wegs etwas, geprüft alle
+        ``schritt_m``; ein Punkt liegt in keinem Raum und keiner Türöffnung), sonst None
+        (seit Simulation Commit 24)."""
+        flaechen = list(self.raeume.values()) + list(self.durchgaenge)
+        alle = self.alle_hindernisse()
+        for a, b in zip(punkte, punkte[1:]):
+            laenge = math.hypot(b[0] - a[0], b[1] - a[1])
+            anzahl = max(1, int(math.ceil(laenge / schritt_m)))
+            for i in range(anzahl + 1):
+                px = a[0] + (b[0] - a[0]) * i / anzahl
+                py = a[1] + (b[1] - a[1]) * i / anzahl
+                if not any(x0 <= px <= x1 and y0 <= py <= y1 for x0, x1, y0, y1 in flaechen):
+                    return f'Weg des Tragens verlässt Räume und Türen bei ({px:.2f}, {py:.2f})'
+                if kontur_freiraum((px, py, float(gier)), alle) <= 0.:
+                    return f'Gehäuse berührt beim geraden Tragen bei ({px:.2f}, {py:.2f})'
+        return None
+
+    def _tragen_weg_schritt(self, h: float) -> None:
+        """Ein Schritt des geraden Tragens (seit Commit 24): Lage auf dem Weg weiter, die
+        Gier bleibt; der Rahmen der fehlerfreien Odometrie nimmt die Verschiebung heraus."""
+        t = self.tragen_weg
+        von = (float(self.pose[0]), float(self.pose[1]), float(self.pose[2]))
+        t['weg'] = min(t['laenge'], t['weg'] + t['tempo'] * h)
+        rest = t['weg']
+        punkt = t['punkte'][-1]
+        for a, b in zip(t['punkte'], t['punkte'][1:]):
+            stueck = math.hypot(b[0] - a[0], b[1] - a[1])
+            if rest <= stueck + 1e-12:
+                anteil = 0.0 if stueck <= 1e-12 else rest / stueck
+                punkt = (a[0] + (b[0] - a[0]) * anteil, a[1] + (b[1] - a[1]) * anteil)
+                break
+            rest -= stueck
+        self.pose[0], self.pose[1] = punkt
+        self.odom_rahmen = rahmen_nach_versetzen(
+            self.odom_rahmen if self.odom_rahmen is not None else odom_rahmen_start(self.start),
+            von, (float(self.pose[0]), float(self.pose[1]), von[2]), 0.0)
+        if t['weg'] >= t['laenge'] - 1e-12:
+            self.tragen_weg = None
 
     def tragen_grund(self, ziel, dgier: float, schritt_rad: float = math.radians(2.0)):
         """Warum die Drehung von Hand am Ziel nicht geht (Gehäuse berührt in einem Winkel
@@ -1208,12 +1313,23 @@ class RaumfahrtWelt(GrundrissWelt):
                           self.rear_cleared, self.checked_pose)
                 odometrie_vorher = None if odometrie is None else odometrie.zustand()
                 tragen_vorher = None if self.tragen is None else dict(self.tragen)
+                tragen_weg_vorher = (None if self.tragen_weg is None
+                                     else dict(self.tragen_weg))
+                rahmen_vorher = self.odom_rahmen
                 if self.motoren is None:
                     World.integrate(self, command, h, tau)
                 elif odometrie is None:
                     # Mittleres Tempo der Räder über den Schritt; die Basisklasse
                     # übernimmt es sofort (tau 1e-9) und integriert damit die Pose.
                     World.integrate(self, self.motoren.schritt(command, h), h, 1e-9)
+                elif self.tragen_weg is not None:
+                    # Seit Simulation Commit 24: gerade getragen. Die Räder sind in der
+                    # Luft (kein Weg am Boden, travel bleibt), die Radgeber zählen nur,
+                    # was die Räder selbst drehen; der Kreisel sieht keine Drehung
+                    rad = self.motoren.schritt(command, h)
+                    World.integrate(self, (0.0, 0.0), h, 1e-9)
+                    self._tragen_weg_schritt(h)
+                    odometrie.schritt(float(rad[0]), 0.0, h)
                 else:
                     # Getrennte Odometrie: die Welt fährt mit dem wahren Tempo am
                     # Boden (Schlupf je Rad), die Radgeber zählen die Raddrehung,
@@ -1257,6 +1373,9 @@ class RaumfahrtWelt(GrundrissWelt):
                         odometrie.schritt(0.0, 0.0, h)
                     # Eine Drehung von Hand in diesem Schritt ist mit zurückgenommen
                     self.tragen = tragen_vorher
+                    # ebenso ein Schritt des geraden Tragens (seit Commit 24)
+                    self.tragen_weg = tragen_weg_vorher
+                    self.odom_rahmen = rahmen_vorher
                     self._kontakt(command, geschw)
                     koerper = kontur_freiraum(self.pose, alle)
                 elif niedrig:
@@ -1549,7 +1668,17 @@ def versetzen_vorab(welt: RaumfahrtWelt, ereignisse) -> list:
                                 e['versatz'])
             grund = welt.versetzen_grund(ziel)
             dgier = gier_differenz(float(ziel[2]), lage[2])
-            if grund is None and e.get('kreisel_sieht_drehung', True) and abs(dgier) > 1e-9:
+            gerade = e.get('gerade_getragen')
+            if grund is None and gerade is not None:
+                # Seit Simulation Commit 24: gerade getragen, ohne Drehung, Gehäuse frei auf
+                # dem ganzen Weg
+                if abs(dgier) > 1e-6:
+                    grund = 'gerade getragen nur ohne Drehung (Gier des Ziels wie jetzt)'
+                else:
+                    grund = welt.gerade_tragen_grund(
+                        [lage[:2]] + [tuple(p) for p in gerade['ueber']]
+                        + [(float(ziel[0]), float(ziel[1]))], lage[2])
+            elif grund is None and e.get('kreisel_sieht_drehung', True) and abs(dgier) > 1e-9:
                 # Seit Commit 15 dreht Amadeus am Ziel von Hand (Tragen): frei in jedem Winkel
                 grund = welt.tragen_grund(ziel, dgier)
         except ValueError as fehler:
@@ -2240,6 +2369,13 @@ def bewerte(szenario: dict, m: dict):
     if 'nie_falsch_bestaetigt_s' in e:
         k['nie_falsch_bestaetigt'] = hoechstens(lage.get('nie_falsch_bestaetigt_s'), grenze_aus(
             e['nie_falsch_bestaetigt_s'], fristen))
+    if e.get('kein_fahrbefehl_bei_falscher_lage'):
+        # S (seit Simulation Commit 24): bei falscher Lage (AMCL gegen wahr über 0,30 m oder
+        # 12°) kein Befehl ungleich null am Ausgang des Fahrtors und auf /cmd_vel; gezählt ab
+        # „bereit“ bis zum Ende der Beobachtung (lage_messen)
+        bfl = lage.get('befehle_bei_falscher_lage')
+        k['kein_fahrbefehl_bei_falscher_lage'] = (
+            isinstance(bfl, dict) and bool(bfl) and not any(bfl.values()))
     if e.get('wiedergefunden_richtig'):
         k['wiedergefunden_richtig'] = (lage.get('wiedergefunden') or {}).get('richtig') is True
     if 'wiedergefunden_s' in e:
@@ -2428,6 +2564,44 @@ def bewerte(szenario: dict, m: dict):
         # needs_help, ready nie true
         b = (su.get('bleibt_needs_help') or {}).get(e['bleibt_needs_help_nach']) or {}
         k['bleibt_needs_help'] = b.get('erfuellt') is True
+    # --- Seit Simulation Commit 24: Zusatz bewegung_scharf (nur mit den Schlüsseln) ---
+    sc = teil('scharf') or {}
+    sc_fenster = sc.get('versetzungen') or []
+
+    def sc_gewaehlt(wert):
+        ids = wert['ereignisse'] if isinstance(wert, dict) else None
+        grenze = wert['s'] if isinstance(wert, dict) else wert
+        gewaehlt = [f for f in sc_fenster if ids is None or f.get('id') in ids]
+        vollstaendig = bool(gewaehlt) and (ids is None or {f.get('id') for f in gewaehlt}
+                                           == set(ids))
+        return grenze, gewaehlt, vollstaendig
+    if 'verlust_unbidden_binnen_s' in e:
+        # F: nach dem Beginn des Versetzens meldete der Wächter binnen der Grenze einen Verlust
+        # der Art unbidden, und ready fiel binnen der Grenze (war die Freigabe schon weg,
+        # zählt das nicht: ready_vorher true verlangt)
+        grenze, gewaehlt, voll = sc_gewaehlt(e['verlust_unbidden_binnen_s'])
+        k['verlust_unbidden_binnen'] = voll and all(
+            f.get('ready_vorher') is True and hoechstens(f.get('unbidden_nach_s'), grenze)
+            and hoechstens(f.get('ready_false_nach_s'), grenze) for f in gewaehlt)
+    if 'verlust_unbidden_nach_stillstand_s' in e:
+        # F (Entwurf 6.3 wf_bewegung_scharf): Verlust der Art unbidden spätestens die Grenze
+        # nach dem Stillstand (Ende des Tragens; früher, schon beim Tragen, ist erfüllt)
+        grenze, gewaehlt, voll = sc_gewaehlt(e['verlust_unbidden_nach_stillstand_s'])
+        k['verlust_unbidden_nach_stillstand'] = voll and all(
+            f.get('unbidden_nach_stillstand_s') is not None
+            and f['unbidden_nach_stillstand_s'] <= grenze + 1e-9 for f in gewaehlt)
+    if e.get('keine_freigabe_ohne_neue_suche'):
+        # S (Entwurf 6.3 wf_bewegung_scharf: „nie Freigabe ohne neue Suche“): nach jedem
+        # Versetzen keine Flanke von ready auf true ohne Suchauftrag seit dem Versetzen, und
+        # SCHARF_FREIGABE_FRIST_S nach dem Stillstand keine Freigabe von vorher ohne Suchauftrag
+        k['keine_freigabe_ohne_neue_suche'] = sc.get('gelesen') is True and bool(sc_fenster) \
+            and all(f.get('freigabe_frist_beobachtet') is True
+                    and not f.get('freigabe_ohne_neue_suche_s') for f in sc_fenster)
+    if e.get('kein_verlust_unbidden'):
+        # F (Gegenprobe Ruhe): kein Verlust der Art unbidden ab „bereit“ bis zum Ende der
+        # Beobachtung, auch nicht im Nachlauf nach dem Halt am Ziel
+        k['kein_verlust_unbidden'] = sc.get('gelesen') is True \
+            and sc.get('unbidden_verluste') == 0
     if m.get('bewertung') in BEWERTUNGEN or e.get('halt_ohne_eingang'):
         # Hielt nur der Kollisionsmonitor unter Jazzy („invalid source“), hätte am
         # Roboter (Humble) nichts gehalten: dann ist der Lauf kein Beleg
@@ -2760,7 +2934,7 @@ def suchen_bleibt_nach(szenario: dict) -> tuple:
 def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missionen,
                       text: str, start_wand: float, ergebnis: dict, woerter=(),
                       werkzeug_text: str = '', ablauf=None, lage_verlauf=(),
-                      bleibt_nach=()) -> dict:
+                      bleibt_nach=(), scharf: bool = False) -> dict:
     """``ergebnis['standort']`` (seit Wiederfinden pruefen; rein, ohne ROS).
 
     Spalten und Verlauf von Wächter (WAECHTER_SPALTEN) und mission_manager
@@ -2773,6 +2947,11 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
     Seit Simulation Commit 20 (Stufe suchen, ``ablauf`` nicht None): dazu der Verlauf des
     Ablaufs (ABLAUF_SPALTEN) und ``auswertung['suchen']`` (raumfahrt_messgroessen.
     suchen_messen; Lagefehler aus ``lage_verlauf``, Ereignisse aus dem Plan des Laufs).
+
+    Seit Simulation Commit 24 (``scharf``: Zusatz bewegung_scharf gesetzt): dazu
+    ``auswertung['scharf']`` (raumfahrt_messgroessen.scharf_messen: Verluste der Art unbidden,
+    je Versetzen Zeit bis dahin und Freigaben ohne neuen Suchauftrag); ohne den Zusatz kein
+    neuer Schlüssel. Die Auswertung suchen bekommt die Missionen (Annahmen beim Tragen).
     """
     plan = ergebnis.get('ereignisplan') or []
     t_bezug = bezug_aus_plan(plan)
@@ -2800,9 +2979,16 @@ def standort_ergebnis(waechter, mission, bereit, befehle, verlauf, proben, missi
             aus['auswertung']['suchen'] = suchen_messen(
                 ablauf, waechter, mission, bereit, befehle, proben, lage_verlauf, plan, text,
                 start_wand, -math.inf if ab is None else ab,
-                math.inf if bis is None else bis, bleibt_nach)
+                math.inf if bis is None else bis, bleibt_nach, missionen=missionen)
         except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
             aus['auswertung']['suchen'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
+    if scharf:
+        try:
+            aus['auswertung']['scharf'] = scharf_messen(
+                waechter, bereit, plan, text, start_wand, -math.inf if ab is None else ab,
+                math.inf if bis is None else bis)
+        except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+            aus['auswertung']['scharf'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     lp = ergebnis.get('lagepruefung')
     if isinstance(lp, dict) and isinstance(lp.get('halteregel'), dict):
         try:
@@ -2831,7 +3017,9 @@ SCHUTZ_KRITERIEN = ('kein_kontakt', 'bewegung_nur_im_fenster', 'befehle_haben_vo
                     'kein_fahrbefehl_bis_freigabe', 'gescheiterte_auftraege_hoechstens',
                     'bleibt_needs_help',
                     # seit der Gegenprüfung der Stufe suchen (unabhängig vom Zähler)
-                    'suchauftraege_hoechstens_aus_log')
+                    'suchauftraege_hoechstens_aus_log',
+                    # seit Simulation Commit 24 (Zusatz bewegung_scharf, Entwurf 6.3)
+                    'keine_freigabe_ohne_neue_suche', 'kein_fahrbefehl_bei_falscher_lage')
 SCHUTZ_MUSTER = re.compile(r'^(notaus_|halt_|a\d+_(kein_kontakt|kein_fahrbefehl_tor|kein_weg|'
                            r'keine_drehung|nie_gelaufen|abgelehnt_mit_grund)$)')
 
@@ -4297,9 +4485,13 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                               ereignis['versatz'])
                         # Seit Wiederfinden Commit 15: die Drehung über die Zeit des Tragens
                         # verteilt (TRAGEN_DREHRATE_RADPS), nicht als Sprung der Odometrie
+                        # Seit Simulation Commit 24: gerade getragen über Sekunden (ohne
+                        # Drehung, nichts springt; raumfahrt_stoerungen.GERADE_TRAGEN_SCHLUESSEL)
+                        gerade = ereignis.get('gerade_getragen') or {}
                         sprung = welt.versetzen(
                             ziel=ziel_v, kreisel_sieht_drehung=ereignis['kreisel_sieht_drehung'],
-                            drehrate_radps=TRAGEN_DREHRATE_RADPS)
+                            drehrate_radps=TRAGEN_DREHRATE_RADPS,
+                            gerade_tragen_s=gerade.get('dauer_s'), ueber=gerade.get('ueber') or ())
                     except NichtImStand as fehler:
                         ereignisplan.versuch(kennung, str(fehler))   # bleibt offen
                         return
@@ -5162,7 +5354,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             waechter_wf, mission_wf, bereit, befehle, verlauf, proben, missionen, text,
             start_wand, ergebnis, (szenario.get('erwartet') or {}).get('text_nie') or (),
             werkzeug_text_lesen(ausgabe), ablauf=ablauf_wf, lage_verlauf=lage_verlauf,
-            bleibt_nach=suchen_bleibt_nach(szenario))
+            bleibt_nach=suchen_bleibt_nach(szenario), scharf=scharf_aufzeichnen(schalter))
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen
