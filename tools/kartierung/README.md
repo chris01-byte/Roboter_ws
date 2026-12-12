@@ -667,8 +667,11 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   immer einzeln ab (`TOR_SOLL` bleibt ohne den Zusatz wie vor dem Paket):
   mit dem Zusatz muss er `true` sein, ohne ihn „nicht deklariert oder
   false“ (`true` ohne den Zusatz ist ein Grund, auch ohne Antrieb); mit
-  `umsehen` ebenso `rear_unseen_confirmed` des Umsehen-Knotens.
-  **Zusatz `--bewegung-scharf`**
+  `umsehen` ebenso `rear_unseen_confirmed` des Umsehen-Knotens. Nur mit dem
+  Zusatz sendet auf `/cmd_vel_localization_raw` (Sucheingang des Fahrtors)
+  genau der Umsehen-Knoten; fehlt er dann, sendet ein zweiter oder ein
+  fremder: NICHT BEREIT. Ohne den Zusatz ist jeder Sender dort ein Grund
+  (auch der Umsehen-Knoten). **Zusatz `--bewegung-scharf`**
   (Wiederfinden Commits 21–23, `wiederfinden_bewegung_scharf:=true`, Vorgabe
   false): nur mit `--wiederfinden pruefen`, `suchen` oder `umsehen` (sonst Rückgabe 3;
   „`pruefen` nur ohne `--antrieb`“ gilt weiter). Dann entzieht Bewegung ohne

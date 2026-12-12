@@ -6312,13 +6312,16 @@ class UmsehenStufeTest(unittest.TestCase):
         self.assertIs(vs.call_args.kwargs['bewegung_scharf'], True)
 
 
-def heck_beobachtung(antrieb=False, tor=True, knoten=True):
+def heck_beobachtung(antrieb=False, tor=True, knoten=True, sender=STANDARD):
     """umsehen_beobachtung mit dem Zusatz heck_bestaetigt: Schalter des Fahrtors und des
-    Umsehen-Knotens (einzeln gefragt; FEHLT: nicht abgefragt)."""
+    Umsehen-Knotens (einzeln gefragt; FEHLT: nicht abgefragt) und der Sender des Knotens
+    auf /cmd_vel_localization_raw (Empfänger das Fahrtor, Sucheingang)."""
     b = umsehen_beobachtung(antrieb)
     for paar, wert in ((rp.HECK_SCHALTER_TOR, tor), (rp.HECK_SCHALTER_KNOTEN, knoten)):
         if wert is not FEHLT:
             b['wiederfinden_schalter'][paar] = wert
+    sender = [rp.UMSEHEN_KNOTEN] if sender is STANDARD else sender
+    b['endpunkte'][rp.SUCHEINGANG] = (list(sender), ['cmd_vel_mission_gate'])
     return b
 
 
@@ -6446,6 +6449,59 @@ class HeckBestaetigtTest(unittest.TestCase):
                                  stufe in rp.BEWEGUNG_SCHARF_STUFEN)
         self.assertIn('wf_paare = schalter_paare(wiederfinden)',
                       (HIER / 'raumfahrt_pruefen.py').read_text(encoding='utf-8'))
+
+    def test_sender_auf_dem_sucheingang_nur_mit_zusatz(self):
+        """Mit dem Zusatz sendet auf /cmd_vel_localization_raw genau localization_look_around
+        (fehlt er, ein zweiter oder ein fremder: ein Grund); ohne den Zusatz ist jeder Sender
+        dort ein Grund, auch der Umsehen-Knoten und auch mit umsehen."""
+        self.assertEqual(rp.SUCHEINGANG, '/cmd_vel_localization_raw')
+        self.assertNotIn(rp.SUCHEINGANG, rp.ERWARTETE_SENDER)          # aus wie vorher
+        self.assertEqual(rp.erwartete_sender(rp.SUCHEINGANG), None)
+        self.assertEqual(rp.erwartete_sender(rp.SUCHEINGANG, True), (rp.UMSEHEN_KNOTEN,))
+        self.assertEqual(rp.erwartete_sender('/cmd_vel_nav', True), ('cmd_vel_mission_gate',))
+        self.assertEqual(rp.erwartete_sender('/cmd_vel_nav'), ('cmd_vel_mission_gate',))
+        bereit, zeilen = self.bewerte(heck_beobachtung(), False, 'umsehen', False, True)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn('Fahrbefehlskette: controller_server -> Fahrtor -> velocity_smoother -> '
+                      'collision_monitor -> niemand (localization_guard liest /cmd_vel_nav nur '
+                      'mit); localization_look_around -> Fahrtor über /cmd_vel_localization_raw '
+                      '(nur reines Drehen im Umsehen-Fenster, Zusatz heck_bestaetigt)', zeilen)
+        for sender in ([], ['raumfahrt_werkzeug'],
+                       [rp.UMSEHEN_KNOTEN, 'raumfahrt_werkzeug']):
+            with self.subTest(sender=sender):
+                bereit, zeilen = self.bewerte(heck_beobachtung(sender=sender), False, 'umsehen',
+                                              False, True)
+                self.assertFalse(bereit)
+                self.assertIn('/cmd_vel_localization_raw sollte genau localization_look_around '
+                              'senden (Zusatz heck_bestaetigt), senden: '
+                              + (', '.join(sorted(sender)) or 'keiner'), zeilen[-1])
+                self.assertFalse([z for z in zeilen if z.startswith('Fahrbefehlskette:')])
+        # das Thema fehlt im Graphen ganz (niemand sendet oder empfängt): ebenso ein Grund
+        b = heck_beobachtung()
+        del b['endpunkte'][rp.SUCHEINGANG]
+        bereit, zeilen = self.bewerte(b, False, 'umsehen', False, True)
+        self.assertFalse(bereit)
+        self.assertIn('/cmd_vel_localization_raw sollte genau localization_look_around senden '
+                      '(Zusatz heck_bestaetigt), senden: keiner', zeilen[-1])
+        # ohne den Zusatz: jeder Sender ist fremd (in jeder Stufe, ohne und mit Antrieb)
+        for stufe in ('aus', 'suchen', 'umsehen'):
+            for antrieb in (False, True):
+                for sender in ([rp.UMSEHEN_KNOTEN], ['raumfahrt_werkzeug']):
+                    with self.subTest(stufe=stufe, antrieb=antrieb, sender=sender):
+                        b = (umsehen_beobachtung(antrieb) if stufe == 'umsehen'
+                             else wiederfinden_beobachtung(stufe, antrieb))
+                        b['endpunkte'][rp.SUCHEINGANG] = (list(sender),
+                                                          ['cmd_vel_mission_gate'])
+                        bereit, zeilen = self.bewerte(b, antrieb, stufe)
+                        self.assertFalse(bereit)
+                        self.assertIn('fremder Sender auf /cmd_vel_localization_raw: '
+                                      + sender[0], zeilen[-1])
+        # ohne Sender und ohne den Zusatz: Zeilen wie vorher
+        for antrieb, erwartet in ((False, None), (True, True)):
+            vorher = rp.bewerte_zustand(gute_beobachtung(antrieb), erwartet)[1]
+            b = gute_beobachtung(antrieb)
+            b['endpunkte'][rp.SUCHEINGANG] = ([], ['cmd_vel_mission_gate'])
+            self.assertEqual(rp.bewerte_zustand(b, erwartet)[1], vorher)
 
     def test_waechter_rat_mit_heck(self):
         b = heck_beobachtung()

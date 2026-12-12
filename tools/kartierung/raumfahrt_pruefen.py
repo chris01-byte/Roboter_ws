@@ -216,9 +216,11 @@ Betriebsarten:
     false: true ohne den Zusatz ist ein Grund, nicht lesbar ohne ihn ein
     Hinweis) und mit umsehen rear_unseen_confirmed des Umsehen-Knotens
     (HECK_SCHALTER_KNOTEN, ebenso). TOR_SOLL bleibt ohne den Zusatz wie vor
-    dem Paket. ``--vor-start``: eine Zeile mehr; mit einer anderen Stufe ein
-    Grund. Ohne die Option und ohne den Zusatz im Netz sind alle Ausgaben
-    wie vorher.
+    dem Paket. Fahrbefehle: Mit dem Zusatz sendet auf /cmd_vel_localization_raw
+    genau localization_look_around (HECK_SENDER), ohne ihn ist jeder Sender
+    dort ein Grund (ERWARTETE_SENDER bleibt wie vor dem Paket).
+    ``--vor-start``: eine Zeile mehr; mit einer anderen Stufe ein Grund. Ohne
+    die Option und ohne den Zusatz im Netz sind alle Ausgaben wie vorher.
 """
 from __future__ import annotations
 
@@ -480,6 +482,13 @@ ERWARTETE_EMPFAENGER = {
     '/cmd_vel_nav': ('velocity_smoother',),
     '/cmd_vel_smoothed': (MONITOR,),
 }
+# Sucheingang des Fahrtors (seit jeher abonniert). Paket Wiederfinden, Zusatz
+# heck_bestaetigt: Nur damit sendet dort genau der Umsehen-Knoten (reines
+# Drehen im Umsehen-Fenster, Grenzen im Fahrtor); ohne den Zusatz legt er
+# keinen Sender an, und jeder Sender dort ist ein Grund (fremder Sender).
+# ERWARTETE_SENDER bleibt ohne den Zusatz wie vor dem Paket.
+SUCHEINGANG = '/cmd_vel_localization_raw'
+HECK_SENDER = {SUCHEINGANG: (UMSEHEN_KNOTEN,)}
 # behavior_server sendet ins Leere (umgelenkt, Rückfallverhalten gesperrt).
 GESPERRT = '/cmd_vel_recovery_blocked'
 ERLAUBTE_SENDER = {GESPERRT: ('behavior_server',)}
@@ -3736,6 +3745,21 @@ def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
                        'selbst')
 
 
+def erwartete_sender(thema: str, heck: bool = False) -> Optional[tuple]:
+    """Erwartete Sender eines Fahrbefehlsthemas; None: keine Erwartung.
+
+    ERWARTETE_SENDER (unverändert, wie vor dem Paket), mit dem Zusatz
+    heck_bestaetigt dazu HECK_SENDER (/cmd_vel_localization_raw genau
+    localization_look_around). Ohne Erwartung ist jeder Sender außer
+    ERLAUBTE_SENDER ein fremder Sender (ein Grund).
+    """
+    if thema in ERWARTETE_SENDER:
+        return tuple(ERWARTETE_SENDER[thema])
+    if heck and thema in HECK_SENDER:
+        return tuple(HECK_SENDER[thema])
+    return None
+
+
 def erwartete_empfaenger(thema: str, wiederfinden: str = 'aus') -> Optional[tuple]:
     """Erwartete Empfänger eines Fahrbefehlsthemas; None: keine Erwartung.
 
@@ -3753,7 +3777,7 @@ def erwartete_empfaenger(thema: str, wiederfinden: str = 'aus') -> Optional[tupl
 
 
 def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
-                 wiederfinden: str = 'aus') -> None:
+                 wiederfinden: str = 'aus', heck: bool = False) -> None:
     endpunkte = b.get('endpunkte') or {}
     sender, empfaenger = endpunkte.get('/cmd_vel', ([], []))
     echt = sorted(e for e in empfaenger if not ist_beobachter(e))
@@ -3767,16 +3791,19 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
     elif antrieb is None and echt not in ([], [ANTRIEB_KNOTEN]):
         kette_gut = False
         gruende.append('/cmd_vel empfangen: ' + liste(echt))
-    for thema in sorted(set(endpunkte) | set(ERWARTETE_SENDER)):
+    for thema in sorted(set(endpunkte) | set(ERWARTETE_SENDER)
+                        | (set(HECK_SENDER) if heck else set())):
         if not thema.startswith(FAHRBEFEHL_PRAEFIX):
             continue
         s, e = endpunkte.get(thema, ([], []))
         s = sorted(s)
-        if thema in ERWARTETE_SENDER:
-            if s != sorted(ERWARTETE_SENDER[thema]):
+        soll_sender = erwartete_sender(thema, heck)
+        if soll_sender is not None:
+            if s != sorted(soll_sender):
                 kette_gut = False
-                gruende.append(f'{thema} sollte genau {ERWARTETE_SENDER[thema][0]} senden, '
-                               f'senden: {liste(s)}')
+                gruende.append(f'{thema} sollte genau {soll_sender[0]} senden'
+                               + (' (Zusatz heck_bestaetigt)' if thema in HECK_SENDER else '')
+                               + f', senden: {liste(s)}')
         else:
             fremd = [x for x in s if x not in ERLAUBTE_SENDER.get(thema, ())]
             if fremd:
@@ -3801,7 +3828,9 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
                  if x not in ERWARTETE_EMPFAENGER['/cmd_vel_nav']]
         zeilen.append('Fahrbefehlskette: controller_server -> Fahrtor -> velocity_smoother -> '
                       'collision_monitor -> ' + ('base_hardware' if antrieb else 'niemand')
-                      + ''.join(f' ({x} liest /cmd_vel_nav nur mit)' for x in leser))
+                      + ''.join(f' ({x} liest /cmd_vel_nav nur mit)' for x in leser)
+                      + (f'; {UMSEHEN_KNOTEN} -> Fahrtor über {SUCHEINGANG} (nur reines Drehen '
+                         'im Umsehen-Fenster, Zusatz heck_bestaetigt)' if heck else ''))
 
 
 def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
@@ -4062,7 +4091,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _anfahrverhalten(b, mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []), zeilen,
                      gruende)
     _laser(b, polygon, grenze, zeilen, gruende)
-    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden)
+    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden, heck)
     _tor(b, antrieb, zeilen, gruende)
     _simzeit(b, zeilen, gruende)
     _nav2(b, zeilen, gruende)
@@ -4442,7 +4471,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
             endpunkte = {t: (namen(knoten.get_publishers_info_by_topic(t)),
                              namen(knoten.get_subscriptions_info_by_topic(t)))
                          for t in sorted({t for t in themen if t.startswith(FAHRBEFEHL_PRAEFIX)}
-                                         | set(ERWARTETE_SENDER) | set(STATUS_QUELLEN)
+                                         | set(ERWARTETE_SENDER) | set(HECK_SENDER)
+                                         | set(STATUS_QUELLEN)
                                          | set(WIEDERFINDEN_QUELLEN)
                                          | set(WIEDERFINDEN_EMPFAENGER)
                                          | {NOTAUS, NOTAUS_ANFORDERUNG, ZIELTHEMA, STARTLAGE})}
