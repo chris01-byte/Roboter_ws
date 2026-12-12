@@ -47,6 +47,10 @@ LOCALIZATION_TEXT_UNCONFIRMED_NO_SEARCH = (
     'der Karte nicht. Start beenden und neu starten.')
 LOCALIZATION_TEXT_SEARCHING_UNCONFIRMED = (
     'Standort nicht mehr bestätigt (Neues im Blick). Amadeus sucht sich neu')
+# Erster Start mit Stufe b, erster Suchauftrag gescheitert: nichts verloren.
+LOCALIZATION_START_CAUSE = 'start'
+LOCALIZATION_TEXT_SEARCHING_START = (
+    'Standort beim Start noch nicht gefunden. Amadeus sucht')
 LOCALIZATION_TEXT_OCCLUDED = (
     'Standort nicht prüfbar: Der Laser sieht fast nur Neues. Amadeus wartet.')
 # Nach K-6k (Entscheidung 3.12 a): Etwas Neues dicht vor dem Laser und nichts
@@ -262,6 +266,8 @@ def _searching_text(relocalization: Optional[dict]) -> str:
     text = LOCALIZATION_TEXT_SEARCHING
     if relocalization['cause'] == LOCALIZATION_UNCONFIRMED_KIND:
         text = LOCALIZATION_TEXT_SEARCHING_UNCONFIRMED
+    elif relocalization['cause'] == LOCALIZATION_START_CAUSE:
+        text = LOCALIZATION_TEXT_SEARCHING_START
     orders_max = relocalization['orders_max']
     current = min(relocalization['failed_orders'] + 1, orders_max)
     return f'{text} (Suche {current} von {orders_max}).'
@@ -284,14 +290,26 @@ def _needs_help_text(relocalization: Optional[dict]) -> str:
     return f'{LOCALIZATION_TEXT_NEEDS_HELP} Grund: {help_text.rstrip(".")}.'
 
 
+def localization_loss_phase(report: Optional[dict]) -> bool:
+    """Zeigt der Status einen Verlust (danach heisst eine Freigabe
+    "wiedergefunden")? Phase aus LOCALIZATION_LOSS_PHASES, aber nicht der
+    erste Start der Stufe b (Ursache start): Dort war nie eine Lage."""
+    if report is None or report['phase'] not in LOCALIZATION_LOSS_PHASES:
+        return False
+    relocalization = report['relocalization']
+    return (
+        relocalization is None
+        or relocalization['cause'] != LOCALIZATION_START_CAUSE)
+
+
 def localization_user_text(
         report: Optional[dict], *, fresh: bool,
         recovered: bool = False) -> Optional[str]:
     """Klartext zum Standortzustand; None bei streng bestaetigter Lage.
 
     ``recovered``: Der Missionsdienst hat seit dem letzten Auftrag einen
-    Verlust gesehen (Phase aus LOCALIZATION_LOSS_PHASES), und jetzt ist die
-    Lage wieder freigegeben.
+    Verlust gesehen (localization_loss_phase), und jetzt ist die Lage
+    wieder freigegeben.
     """
     if fresh is not True or report is None:
         return LOCALIZATION_TEXT_UNKNOWN

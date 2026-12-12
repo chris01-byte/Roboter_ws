@@ -49,12 +49,12 @@ from robot_interfaces.action import RunMission
 from mission_manager.action_outcome import cancel_was_accepted, terminal_state
 from mission_manager.command_payload import decode_command_payload
 from mission_manager.execution_policy import (
-    LOCALIZATION_LOSS_PHASES,
     ORDER_REJECT_PREFIX,
     decode_localization_report,
     effective_real_types,
     execution_mode,
     go_to_room_execution_status,
+    localization_loss_phase,
     localization_loss_state,
     localization_user_text,
     loss_end_message,
@@ -1354,7 +1354,9 @@ class MissionManager(Node):
         self._localization_report_received_monotonic = time.monotonic()
         self._localization_report_error = ''
         phase = report['phase']
-        if phase in LOCALIZATION_LOSS_PHASES:
+        if localization_loss_phase(report):
+            # Nicht beim ersten Start der Stufe b (Ursache start): Dort war
+            # nie eine Lage, eine Freigabe heisst nicht "wiedergefunden".
             self._localization_loss_seen = True
         if phase != self._localization_logged_phase:
             self._localization_logged_phase = phase

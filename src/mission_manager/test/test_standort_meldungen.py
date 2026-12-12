@@ -91,6 +91,8 @@ T_SUCHE_UNBESTAETIGT = (
     'Standort nicht mehr bestätigt (Neues im Blick). Amadeus sucht sich neu')
 E_UNBESTAETIGT = (
     'Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick).')
+# Gegenpruefung (Erststart): erster Suchauftrag des Starts gescheitert.
+T_SUCHE_START = 'Standort beim Start noch nicht gefunden. Amadeus sucht'
 E_VERDECKT = 'Raumfahrt beendet: Standort nicht prüfbar (Sicht verdeckt).'
 E_AUSGEFALLEN = 'Raumfahrt beendet: Lageprüfung ausgefallen.'
 
@@ -181,6 +183,7 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(
             P.LOCALIZATION_TEXT_SEARCHING_UNCONFIRMED, T_SUCHE_UNBESTAETIGT)
         self.assertEqual(P.LOSS_END_UNCONFIRMED, E_UNBESTAETIGT)
+        self.assertEqual(P.LOCALIZATION_TEXT_SEARCHING_START, T_SUCHE_START)
 
     def test_texte_stehen_woertlich_im_quelltext(self):
         # Lehre aus K-6k: Was ein Auftrag mit grep sucht, steht so im Code.
@@ -208,6 +211,7 @@ class StandortTexteTests(unittest.TestCase):
                 "sucht sich neu'",
                 "'Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im "
                 "Blick).'",
+                "'Standort beim Start noch nicht gefunden. Amadeus sucht'",
                 "'Raumfahrt beendet: Standort nicht prüfbar (Sicht verdeckt).'",
                 "'Raumfahrt beendet: Lageprüfung ausgefallen.'",
                 "'Raumfahrt beendet: Standortfreigabe fehlt ('",
@@ -304,6 +308,65 @@ class StandortTexteTests(unittest.TestCase):
                      P.order_allowed(report, fresh=True)[1]):
             self.assertNotIn('verloren', text)
             self.assertNotIn('passt nicht mehr zur Karte', text)
+
+    def test_erster_start_ist_kein_verlust(self):
+        """Gegenpruefung (Erststart): Mit Stufe b scheitert der erste
+        Suchauftrag des Starts. Kein "Standort verloren", und die spaetere
+        Freigabe heisst nicht "wiedergefunden"."""
+        def start(phase, gescheitert=1):
+            return lesen(bericht(
+                phase, loss_kind='other', loss_reason='Grund',
+                relocalization=dict(STUFE_B, failed_orders=gescheitert,
+                                    orders_max=2, cause='start')))
+        for phase in ('pausing', 'lost', 'searching'):
+            with self.subTest(phase=phase):
+                report = start(phase)
+                self.assertEqual(
+                    P.localization_user_text(report, fresh=True),
+                    f'{T_SUCHE_START} (Suche 2 von 2).')
+                self.assertFalse(P.localization_loss_phase(report))
+        self.assertFalse(P.localization_loss_phase(start('needs_help', 2)))
+        # Ein echter Verlust (auch ohne Stufe b) zaehlt.
+        self.assertTrue(P.localization_loss_phase(lesen(VERLOREN)))
+        self.assertTrue(P.localization_loss_phase(lesen(ALLE_BERICHTE['suche'])))
+        for name in ('lokalisiert', 'gestuetzt', 'verdeckt', 'veraltet', 'start'):
+            self.assertFalse(P.localization_loss_phase(lesen(ALLE_BERICHTE[name])))
+        self.assertFalse(P.localization_loss_phase(None))
+
+    def test_erster_start_mit_echtem_ablauf(self):
+        """Wie die Gegenprobe: echte RelocalizationPolicy, erster Auftrag
+        erschoepft, zweiter findet; Texte des Missionsdienstes."""
+        policy, = _robot_navigation_module('relocalization_policy')
+        if policy is None:
+            self.skipTest('robot_navigation (Quellbaum) nicht importierbar')
+        ablauf = policy.RelocalizationPolicy()
+        gesehen = False
+        texte = []
+        for zeit, ready, auftrag in ((0.0, False, 'running'),
+                                     (1.0, False, 'exhausted'),
+                                     (7.0, False, 'none'),
+                                     (8.5, False, 'running'),
+                                     (9.0, True, 'accepted')):
+            out = ablauf.step(policy.PolicyInputs(
+                now=zeit, ready=ready, order=auftrag, initial_start=True,
+                odom_fresh=True, standing=True))
+            report = lesen(bericht(
+                out.phase, kind='confirmed' if ready else None,
+                loss_kind='none' if ready else 'other',
+                loss_reason=None if ready else out.reason,
+                relocalization={
+                    'failed_orders': out.failed_orders,
+                    'orders_max': out.orders_max,
+                    'look_around_step': out.look_around_step,
+                    'help_text': None, 'cause': out.cause or None}))
+            gesehen = gesehen or P.localization_loss_phase(report)
+            texte.append(P.localization_user_text(
+                report, fresh=True,
+                recovered=report['phase'] == 'localized' and gesehen))
+        self.assertIsNone(texte[-1])
+        for text in texte[:-1]:
+            self.assertNotIn('verloren', text)
+        self.assertEqual(texte[1], f'{T_SUCHE_START} (Suche 2 von 2).')
 
     def test_wiedergefunden_nur_mit_vorangegangenem_verlust(self):
         report = lesen(LOKALISIERT)
@@ -1113,6 +1176,22 @@ class StandortKnotenTests(unittest.TestCase):
         self.assertEqual(status['message'], f'Bereit | {T_UNBEKANNT}')
         self.assertIsNone(status['localization']['phase'])
         self.assertAlmostEqual(status['localization']['report_age_seconds'], 2.5)
+
+    def test_erster_start_meldet_danach_nicht_wiedergefunden(self):
+        """Gegenpruefung (Erststart), Knoten: Stufe b, erster Suchauftrag des
+        Starts gescheitert (Ursache start), dann frei."""
+        manager = self.manager()
+        block = dict(STUFE_B, failed_orders=1, orders_max=2, cause='start')
+        self.melden(manager, bericht('pausing', loss_kind='other',
+                                     loss_reason='Grund', relocalization=block))
+        manager._timer_tick()
+        self.assertTrue(self.status(manager)['message'].endswith(
+            f'| {T_SUCHE_START} (Suche 2 von 2).'))
+        self.melden(manager, LOKALISIERT)
+        manager._timer_tick()
+        status = self.status(manager)
+        self.assertIsNone(status['localization']['text'])
+        self.assertNotIn(T_WIEDERGEFUNDEN, status['message'])
 
     def test_wiedergefunden_bis_zum_naechsten_auftrag(self):
         manager = self.manager()

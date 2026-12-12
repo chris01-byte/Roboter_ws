@@ -93,7 +93,10 @@ und `umsehen` (`searching`, `pausing`, `looking_around`, `needs_help`,
 `look_around_step`, wahlweise `look_around_steps`, `help_text`, `cause`).
 Nach einem Verlust „Neues im Blick“ (`cause` bzw. `loss.kind` `unconfirmed`)
 heißt es „Standort nicht mehr bestätigt (Neues im Blick) …“, nie „Standort
-verloren“ oder „Der Laser passt nicht mehr zur Karte“.
+verloren“ oder „Der Laser passt nicht mehr zur Karte“. Scheitert beim ersten
+Start der erste Suchauftrag (`cause` `start`), heißt es „Standort beim Start
+noch nicht gefunden. Amadeus sucht (Suche n von m).“, und die spätere
+Freigabe heißt nicht „wiedergefunden“.
 Tests: `test/test_standort_meldungen.py`.
 
 ## Read-only Vertrag zur semantischen Karte
