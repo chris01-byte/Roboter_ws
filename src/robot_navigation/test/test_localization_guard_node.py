@@ -1829,6 +1829,67 @@ def test_kartenwechsel_im_ablauf_beginnt_von_vorn():
         assert status['phase'] == 'localized'
 
 
+def test_kartenwechsel_waehrend_ein_suchauftrag_wartet_beginnt_von_vorn():
+    """Gegenpruefung W5: Nach dem Suchauftrag des Ablaufs steht der Waechter
+    in waiting ohne Fingerabdruck; ein Kartenwechsel in diesem Fenster
+    (Karten- und Semantikstatus stimmen noch nicht ueberein, der Auftrag
+    startet nicht) beginnt trotzdem einen neuen Fall wie nach dem Start."""
+    with waechter(SUCHEN) as lauf:
+        guard = lauf.guard
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        assert lauf.takt()['phase'] == 'searching'
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        status = lauf.schritt(vollscan=False)
+        assert status['phase'] == 'pausing'
+        assert status['relocalization']['failed_orders'] == 1
+        episode = status['relocalization']['episode']
+        _bis_auftrag(lauf, vollscan=False)      # Auftrag 2 verworfen: waiting
+        assert guard._global_state == 'waiting'
+        assert guard._global_fingerprint is None
+        # Nur der Kartenmanager wechselt: die Bindungen stimmen nicht
+        # ueberein, der Auftrag kann nicht starten.
+        guard._on_map_status(lauf.String(data=R.karten_status(R.KARTE_B)))
+        assert guard._global_state == 'waiting'
+        assert any(zeile.startswith(module.RELOCALIZATION_MAP_CHANGE_LOG)
+                   for zeile in lauf.logzeilen())
+        status = lauf.takt()
+        rel = status['relocalization']
+        assert status['phase'] == 'start'
+        assert (rel['failed_orders'], rel['initial_start'], rel['cause']) == (
+            0, True, 'start')
+        assert rel['episode'] > episode
+        # Weitere Status derselben Karte beginnen keinen weiteren Fall.
+        fall = rel['episode']
+        for _ in range(3):
+            status = lauf.schritt(karte=R.KARTE_B, vollscan=False)
+        assert status['relocalization']['episode'] == fall
+        assert status['global_initialization_fingerprint'] == R.KARTE_B
+        # Erster Auftrag auf Karte B scheitert: Pause wie beim Start, nicht
+        # "braucht Hilfe" mit dem Zaehler von Karte A.
+        lauf.erschoepft()
+        status = lauf.schritt(karte=R.KARTE_B, vollscan=False)
+        assert status['phase'] == 'pausing'
+        assert status['relocalization']['failed_orders'] == 1
+        status = lauf.bis(lambda s: s['ready'], karte=R.KARTE_B, probe='confirmed')
+        assert status['relocalization']['episode'] == fall
+    with waechter(SUCHEN) as lauf:              # gleiche Karte: kein neuer Fall
+        _bereit_gehalten(lauf)
+        _verlieren(lauf)
+        status = lauf.takt()
+        assert status['phase'] == 'searching'
+        assert lauf.guard._global_state == 'waiting'
+        episode = status['relocalization']['episode']
+        for _ in range(3):
+            lauf.guard._on_map_status(lauf.String(data=R.karten_status(R.KARTE_A)))
+        status = lauf.schritt(vollscan=False)
+        assert status['phase'] == 'searching'
+        assert status['relocalization']['episode'] == episode
+        assert not any(zeile.startswith(module.RELOCALIZATION_MAP_CHANGE_LOG)
+                       for zeile in lauf.logzeilen())
+
+
 def test_status_der_suche_nur_mit_schalter_und_lesbar_fuer_den_missionsdienst():
     texte = _mission_texte()
     with waechter(SCHATTEN) as lauf:

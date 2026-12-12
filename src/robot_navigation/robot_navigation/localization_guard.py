@@ -91,6 +91,9 @@ RELOCALIZATION_ORDER_LOG = 'Wiederfinden: Suchauftrag'
 RELOCALIZATION_PHASE_LOG = 'Wiederfinden: Phase'
 RELOCALIZATION_RECOVERED_LOG = 'Wiederfinden: Standort wiedergefunden'
 RELOCALIZATION_NEEDS_HELP_LOG = 'Wiederfinden: braucht Hilfe'
+RELOCALIZATION_MAP_CHANGE_LOG = (
+    'Wiederfinden: Kartenwechsel, waehrend ein Suchauftrag auf seinen Start '
+    'wartet')
 # Lokale Kostenkarte nach erkanntem Verlust leeren (Entscheidung 3.12 b,
 # KONZEPT 10.16): vorhandener Dienst von Nav2, kein neuer Mechanismus.
 LOCAL_COSTMAP_CLEAR_SERVICE = '/local_costmap/clear_entirely_local_costmap'
@@ -369,6 +372,7 @@ class LocalizationGuard(Node):
         self._released_since_binding = False
         self._commanded_since_release = False
         self._unbidden_pending = False
+        self._relocalization_fingerprint = None
         self._odom_standing = False
         self._costmap_request_type = ClearEntireCostmap.Request
         self._costmap_client = self.create_client(
@@ -1155,14 +1159,19 @@ class LocalizationGuard(Node):
             },
         }
 
-    def _reset_global_initialization_for_binding_change(self):
-        if self._global_fingerprint is None:
-            return
-        current_fingerprints = {
+    def _current_fingerprints(self):
+        return {
             binding.fingerprint
             for binding in (self._map_binding, self._semantic_binding)
             if binding is not None
         }
+
+    def _reset_global_initialization_for_binding_change(self):
+        if self._global_fingerprint is None:
+            if self._auto_relocalization:
+                self._reset_relocalization_while_waiting()
+            return
+        current_fingerprints = self._current_fingerprints()
         if not any(
                 fingerprint != self._global_fingerprint
                 for fingerprint in current_fingerprints):
@@ -1176,12 +1185,40 @@ class LocalizationGuard(Node):
                 'wird fail-closed wiederholt.'),
             interruption='Kartenwechsel')
         if self._auto_relocalization:
-            # Neuer Fall, Ablauf wie nach dem Start (Entwurf 3.2).
-            self._relocalization.reset()
-            self._relocalization_output = None
-            self._released_since_binding = False
-            self._commanded_since_release = False
-            self._unbidden_pending = False
+            self._reset_relocalization_case()
+
+    def _reset_relocalization_case(self):
+        """Kartenwechsel: neuer Fall, Ablauf wie nach dem Start (Entwurf 3.2)."""
+        self._relocalization.reset()
+        self._relocalization_output = None
+        self._released_since_binding = False
+        self._commanded_since_release = False
+        self._unbidden_pending = False
+        # Der Fall gehoert erst wieder zu einer Karte, wenn der naechste
+        # Auftrag startet (_maybe_start_global_localization).
+        self._relocalization_fingerprint = None
+
+    def _reset_relocalization_while_waiting(self):
+        """Kartenwechsel zwischen Suchauftrag und dessen Start (waiting).
+
+        Der Suchauftrag des Ablaufs verwirft den Fingerabdruck
+        (_restart_global_initialization); der heutige Vergleich oben sieht
+        einen Kartenwechsel in diesem Fenster nicht. Gemessen wird deshalb
+        an der Karte des Falls: Weicht eine Bindung von ihr ab, beginnt ein
+        neuer Fall wie nach dem Start (Entwurf 3.2), statt gescheiterte
+        Auftraege und "schon freigegeben" der alten Karte mitzunehmen
+        (Gegenpruefung W5). Der Auftrag selbst ist schon verworfen.
+        """
+        case_fingerprint = self._relocalization_fingerprint
+        if case_fingerprint is None:
+            return
+        if not any(
+                fingerprint != case_fingerprint
+                for fingerprint in self._current_fingerprints()):
+            return
+        self.get_logger().warn(
+            f'{RELOCALIZATION_MAP_CHANGE_LOG}: neuer Fall wie nach dem Start.')
+        self._reset_relocalization_case()
 
     def _restart_global_initialization(
             self, *, scan_error, pose_error, tf_error, log, interruption):
@@ -1235,6 +1272,10 @@ class LocalizationGuard(Node):
         self._global_state = 'scan_matching'
         self._global_generation += 1
         self._global_fingerprint = self._map_binding.fingerprint
+        if self._auto_relocalization:
+            # Karte des laufenden Falls (fuer einen Kartenwechsel, waehrend
+            # ein Suchauftrag auf seinen Start wartet).
+            self._relocalization_fingerprint = self._global_fingerprint
         self._global_initialization_id = uuid.uuid4().hex
         self._global_request_time = now
         self._global_scan_match = None
