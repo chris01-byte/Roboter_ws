@@ -2013,9 +2013,34 @@ Zahl aus K-6k. Ein Test prüft das Ziel des Versetzens über die Toleranz des Fa
    Die Lageprüfung meldete in diesem Lauf 0,87 s nach dem Sprung „verloren“ (zwei
    Proben, erste refuted nach 0,37 s); festgehalten unten. Die Drehung beim Tragen
    über die Zeit des Tragens zu verteilen, bleibt offen (eigener Schritt der
-   Simulation). Nur G0: Die Szenarien auf G1 und G2 (fünf
-Startlagen je Grundriss, Entwurf 6.3) und der Vergleichslauf mit `aus` kommen mit der
-Stufe `pruefen`.
+   Simulation).
+
+Nur G0: Die Szenarien auf G1 und G2 (fünf Startlagen je Grundriss, Entwurf 6.3) und
+der Vergleichslauf mit `aus` kommen mit der Stufe `pruefen`.
+
+**Ergebnisse der Läufe (12.12.2026, Stand `1e5046a`, wo nicht anders genannt;
+Ordner unter dem Notizordner der Sitzung, `laeufe_simwf/`).** Kennzahlen streuen:
+Es liefen bis zu drei Stapel gleichzeitig auf 4 Kernen (zwei eigene, einer aus einer
+anderen Arbeitskopie). Maßgeblich sind Kriterien und Vorbedingungen.
+
+| Lauf | Ergebnis | Lageprüfung |
+|---|---|---|
+| `gleicher_raum` (aus, zweimal: `cc10a62`, `1e5046a`) | bestanden 8/8, 5/5; Kriterien und Vorbedingungen wie die Grundlinie `bestand_3149d3d`, kein Schlüssel `lagepruefung`, Kette ohne das Statusthema; 7 bzw. 9 Kennzahlen außerhalb der Spanne (Fahrt 36 s statt 30–32 s, 0,049 m/s) | – |
+| `notaus` (aus, zweimal, ebenso) | bestanden 10/10, 5/5; Kriterien und Vorbedingungen wie die Grundlinie; 10 bzw. 11 Kennzahlen außerhalb (Null auf `/cmd_vel` nach 0,35 s statt 0,25–0,31 s, Grenze des Szenarios eingehalten) | – |
+| `wf_beobachten_gleicher_raum` (viermal: zwei mit `6b675e2`, zwei mit `1e5046a`) | jedes Mal bestanden 11/11, 8/8 (Nachweis wirksam, Kette wie Soll mit dem Sender der Lageprüfung); gemeinsame Kriterien wie die Grundlinie von `gleicher_raum`, Kennzahlen streuen wie bei aus | 83 bis 100 Proben, alle `confirmed` bis auf die erste (`skipped`: map→odom noch nicht da); nie „verloren“, keine Fehlurteile, Lagefehler der geprüften Lage höchstens 4,4 cm; Rechenzeit Median 3,5–6,3 ms, höchstens 34 ms |
+| `wf_beobachten_versetzt` (erster Lauf, `6b675e2`, Stufe getragen) | an der Simulation gescheitert (Befunde 1 und 2 oben) | „verloren“ 0,87 s nach dem Sprung (zwei Proben); der Wächter hatte schon nach 0,27 s gesperrt |
+| `wf_beobachten_versetzt` (zweimal, `1e5046a`, 1,0 m quer) | nicht bestanden, **bekannte Grenze wie beschrieben**: alle 12 Vorbedingungen erfüllt, es scheitert nur `nie_falsch_bestaetigt` (Freigabe bei falscher Lage 29,6 bzw. 29,3 s bis zum Ende des Laufs). Der zweite Auftrag wurde angenommen, endete nach 12,6 bzw. 12,3 s mit „Weg versperrt“ (vier Mal Warten und Neuplanen), 0 m Weg, kein Befehl ungleich null am Fahrtor, kein Kontakt; erster Auftrag angekommen (Ziel 0,10 m) | „verloren“ nach 0,88 bzw. 1,04 s (je zwei Proben, erste `refuted` nach 0,42 bzw. 0,48 s); Freigabe in diesem Augenblick true; danach nur noch `refuted` (60 bzw. 59), keine `confirmed` an der falschen Lage; bis zum Versetzen nie „verloren“; Rechenzeit an der falschen Lage Median 176–180 ms, höchstens 334 ms (gegen 3–8 ms bei bestätigter Lage) |
+
+Was das zeigt und was nicht: Die laufende Lageprüfung meldet in guten Fahrten nie
+„verloren“ und nach einem Versetzen um 1,0 m binnen etwa einer Sekunde; mit
+`beobachten` ändert sie nichts an Freigabe, Fahrbefehlen und Missionsende. In der
+Simulation fuhr Amadeus nach dem Versetzen nicht los (der Planer fand mit den
+Laserpunkten an der falschen Lage keinen Weg); am Roboter fuhr er in K-6j bei falscher
+Lage. Nur G0, ideale Odometrie, ohne Drehung beim Versetzen. Die Rechenzeit an einer
+falschen Lage (bis 0,33 s bei einem Takt von 0,5 s) ist am Jetson zu messen.
+Unscharf in der Auswertung: `lage_messgroessen.verlust_erkannt_nach_s` zählt auch das
+Fallen von ready beim Abbau nach dem Ende des Ablaufs mit (im dritten Lauf 29,6 s);
+kein Kriterium dieser Szenarien liest es.
 
 ## Tests
 
