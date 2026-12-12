@@ -280,6 +280,70 @@ SCHALTER_NACHWEIS[('wiederfinden_heck_bestaetigt', 'true')] = {
             'look_around_max_total_angle_deg': 300.0,
             'look_around_min_pause_s': 1.0},
         UMSEHEN_KNOTEN: {'rear_unseen_confirmed': True}}}
+# Paket Freikommen (Entwurf Freikommen 3.10 und 5; Simulation F14): ein Knoten mehr, freikommen
+# (bei false darf er nicht laufen: nachweis_soll setzt ihn dort unter knoten_fehlen). Der Kern
+# setzt mit freikommen:=true beim Fahrtor genau allow_freikommen true (FREIKOMMEN_TOR), beim
+# mission_manager report_freikommen und freikommen_abbruch true (FREIKOMMEN_MISSION) und den Baum
+# mit Freikommen (FREIKOMMEN_BAUM) für bt_navigator und mission_manager; der Glätter lädt als
+# dritte Datei nav2_freikommen.yaml (min_velocity x −0,05). Dazu die Themen, die Fahrtor und
+# mission_manager nur mit dem Schalter deklarieren (_setup_freikommen, _setup_freikommen_report),
+# und der Knoten mit den Vorgaben aller seiner Parameter (der Kern übergibt ihm keine). Ein Test
+# liest alle Werte aus Kern, Fahrtor, mission_manager, Knoten und Overlay.
+FREIKOMMEN_KNOTEN = 'freikommen'
+FREIKOMMEN_EINGANG = '/cmd_vel_freikommen_raw'
+FREIKOMMEN_TOR_STAND_THEMA = '/fahrtor/freikommen_json'
+FREIKOMMEN_STAND_THEMA = '/freikommen/status_json'
+FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen.xml'
+FREIKOMMEN_GLAETTER_MIN = [-0.05, 0.0, -0.25]
+
+
+class Dateiname(str):
+    """Sollwert eines Parameters, der ein Pfad mit genau diesem Dateinamen am Ende ist (der
+    Ort der Installation hängt am Lauf: Basis oder Überlagerung). wert_gleich vergleicht nur
+    den Namen nach dem letzten „/“."""
+
+
+SCHALTER_NACHWEIS[('freikommen', 'true')] = {
+    'knoten': (FREIKOMMEN_KNOTEN,),
+    'parameter': {
+        'cmd_vel_mission_gate': {
+            'allow_freikommen': True,
+            'freikommen_command_topic': FREIKOMMEN_EINGANG,
+            'freikommen_status_topic': FREIKOMMEN_TOR_STAND_THEMA,
+            'continuity_topic': STETIGKEIT_THEMA},
+        'mission_manager': {
+            'report_freikommen': True,
+            'freikommen_abbruch': True,
+            'freikommen_status_topic': FREIKOMMEN_STAND_THEMA,
+            'go_to_room_behavior_tree': Dateiname(FREIKOMMEN_BAUM)},
+        'bt_navigator': {'default_nav_to_pose_bt_xml': Dateiname(FREIKOMMEN_BAUM)},
+        'velocity_smoother': {'min_velocity': list(FREIKOMMEN_GLAETTER_MIN)},
+        FREIKOMMEN_KNOTEN: {
+            'befehl_mps': 0.049,
+            'rand_m': 0.15,
+            'punkte_mehr_als': 3,
+            'regler_halt_s': 1.25,
+            'anfrage_frist_s': 3.0,
+            'gesperrt_ab_s': 0.25,
+            'gesperrt_fenster_s': 10.0,
+            'bewegt_m': 0.10,
+            'bewegt_rad': 0.05,
+            'scan_alter_s': 0.3,
+            'stand_alter_s': 0.5,
+            'stillstand_s': 0.3,
+            'ohne_fortschritt_s': 2.5,
+            'fortschritt_m': 0.01,
+            'drehring_m': 0.55,
+            'tor_status_topic': FREIKOMMEN_TOR_STAND_THEMA,
+            'status_topic': FREIKOMMEN_STAND_THEMA,
+            'odom_topic': '/odom',
+            'scan_topic': '/scan_normiert',
+            'mission_status_topic': '/mission_manager/status_json',
+            'regler_topic': '/cmd_vel_nav_raw',
+            'tor_topic': '/cmd_vel_nav',
+            'scan_frame': 'laser_frame',
+            'base_frame': 'base_link',
+            'scan_min_valid_points': 50}}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -313,6 +377,12 @@ KNOTEN_MODULE_SCHALTER = {
                      'mission_manager.execution_policy',
                      'robot_navigation.localization_look_around',
                      'robot_navigation.turn_area'),
+    # Paket Freikommen (Simulation F14): der Knoten (Einstiegspunkt freikommen), was er aus
+    # robot_navigation lädt (Befund, Spur; turn_area steht schon oben), und die Meldungen des
+    # mission_manager (lädt der Dienst in jeder Stellung). Die Spur lädt auch das Fahrtor. Ein
+    # Test liest die Importe und hält die Liste vollständig.
+    'freikommen': ('robot_navigation.freikommen', 'robot_navigation.freikommen_befund',
+                   'robot_navigation.freikommen_spur', 'mission_manager.freikommen_meldung'),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},
@@ -382,12 +452,32 @@ KETTE_SCHALTER[('wiederfinden_heck_bestaetigt', 'true')] = {
     'empfaenger': {UMSEHEN_FENSTER_THEMA: ('cmd_vel_mission_gate',),
                    SUCHEINGANG_THEMA: ('cmd_vel_mission_gate',)},
     'tor_eingaenge': (SUCHEINGANG_THEMA,)}
+# Paket Freikommen (Simulation F14), wie raumfahrt_pruefen --freikommen: auf dem Eingang Freikommen
+# sendet genau der Knoten freikommen (FREIKOMMEN_SENDER), er ist ein erklärter Eingang des Fahrtors;
+# die zwei Stände kommen genau vom Fahrtor und vom Knoten (FREIKOMMEN_QUELLEN). Empfänger nach
+# FREIKOMMEN_EMPFAENGER (Eingang: das Fahrtor; der Knoten liest Regler und Tor mit) und Entwurf
+# 3.2, 3.3, 3.6: die Kennung der Stetigkeit empfängt jetzt das Fahrtor (unter pruefen noch
+# niemand), den Stand des Fahrtors der Knoten, den Stand des Knotens der mission_manager.
+KETTE_SCHALTER[('freikommen', 'true')] = {
+    'sender': {FREIKOMMEN_EINGANG: (FREIKOMMEN_KNOTEN,),
+               FREIKOMMEN_TOR_STAND_THEMA: ('cmd_vel_mission_gate',),
+               FREIKOMMEN_STAND_THEMA: (FREIKOMMEN_KNOTEN,)},
+    'empfaenger': {FREIKOMMEN_EINGANG: ('cmd_vel_mission_gate',),
+                   '/cmd_vel_nav_raw': (FREIKOMMEN_KNOTEN,),
+                   '/cmd_vel_nav': (FREIKOMMEN_KNOTEN,),
+                   STETIGKEIT_THEMA: ('cmd_vel_mission_gate',),
+                   FREIKOMMEN_TOR_STAND_THEMA: (FREIKOMMEN_KNOTEN,),
+                   FREIKOMMEN_STAND_THEMA: ('mission_manager',)},
+    'tor_eingaenge': (FREIKOMMEN_EINGANG,)}
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest). Seit Simulation Commit 34
 # auch die zwei Themen der Stufe umsehen: unter umsehen sendet sie niemand (status_stumm_soll)
 KETTE_STATUS_THEMEN = (LAGEPRUEFUNG_THEMA, STETIGKEIT_THEMA, UMSEHEN_FENSTER_THEMA,
-                       UMSEHEN_STATUS_THEMA)
+                       UMSEHEN_STATUS_THEMA,
+                       # seit Simulation F14 (Paket Freikommen, raumfahrt_pruefen.FREIKOMMEN_QUELLEN):
+                       # ohne den Schalter sendet sie niemand (status_stumm_soll)
+                       FREIKOMMEN_TOR_STAND_THEMA, FREIKOMMEN_STAND_THEMA)
 # Themen, die KETTE_SCHALTER nur unter empfaenger_mit nennen darf (Teilmenge der Themen
 # von raumfahrt_pruefen.WIEDERFINDEN_EMPFAENGER ohne /cmd_vel*; ein Test hält das fest).
 # Der Wächter sendet seinen Status in jeder Stufe; deshalb ist er kein stummes Statusthema.
@@ -398,7 +488,11 @@ BEWEGUNG_FENSTER = ('suche_dreht', 'rueckwaerts_in_mission')
 # Seit Simulation Commit 34: Mit dem Zusatz heck_bestaetigt dreht der Umsehen-Knoten bei ready
 # false ohne Mission auf der Stelle (Fenster S: nach 1 s Stillstand, nur Drehen, Weg höchstens
 # STILL_REST_M); ohne den Zusatz dreht nichts
-BEWEGUNG_SCHALTER = {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',)}
+BEWEGUNG_SCHALTER = {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',),
+                     # Seit Simulation F14: mit freikommen fährt Amadeus in der Mission kurz
+                     # gerade rückwärts (Fenster M mit Rückwärts; enger prüft das Kriterium
+                     # rueckwaerts_nur_im_freikommen: nur, solange das Fahrtor aktiv meldet)
+                     ('freikommen', 'true'): ('rueckwaerts_in_mission',)}
 # Reine Prüffunktion eines Pakets für die Stichprobe ohne ROS (S7): Name -> 'modul:funktion'
 PRUEFFUNKTION_SCHALTER = {}
 
@@ -612,7 +706,12 @@ def nachweis_soll(voll: dict, nachweis: dict = None) -> dict:
 
 
 def wert_gleich(ist, soll) -> bool:
-    """Gleich wie gesollt; Wahrheitswerte nur als Wahrheitswert (False == 0 in Python)."""
+    """Gleich wie gesollt; Wahrheitswerte nur als Wahrheitswert (False == 0 in Python).
+
+    Seit Simulation F14: Ein Sollwert ``Dateiname`` verlangt einen Pfad mit genau diesem
+    Dateinamen am Ende (oder den Namen selbst)."""
+    if isinstance(soll, Dateiname):
+        return isinstance(ist, str) and (ist == soll or ist.rsplit('/', 1)[-1] == str(soll))
     if isinstance(soll, bool) or isinstance(ist, bool):
         return isinstance(ist, bool) and isinstance(soll, bool) and ist is soll
     if isinstance(soll, (int, float)) and isinstance(ist, (int, float)):
@@ -1001,6 +1100,12 @@ ABZUG_NEU_AUF_VORGABE = {
     # mit wiederfinden_heck_bestaetigt=true); beide deklarieren die Knoten immer
     '/localization_guard.allow_look_around': False,
     '/cmd_vel_mission_gate.allow_look_around_unseen_rear': False,
+    # Seit Simulation F14: Schalter des Pakets Freikommen, die Fahrtor (F2, allow_freikommen) und
+    # mission_manager (F4, report_freikommen) immer deklarieren (Vorgabe false); SCHALTER_NACHWEIS
+    # setzt beide nur mit freikommen=true. Ohne die Einträge scheiterte produkt_wie_abzug in
+    # jedem Lauf mit allen Schaltern auf Vorgabe.
+    '/cmd_vel_mission_gate.allow_freikommen': False,
+    '/mission_manager.report_freikommen': False,
 }
 
 
@@ -4590,3 +4695,395 @@ def erwartet_umsehen_pruefen(erwartet: dict, voll: dict, wo: str = 'erwartet') -
     if 'tormodus_nie' in e and not (isinstance(e['tormodus_nie'], list) and e['tormodus_nie']
                                     and all(m in TORMODI for m in e['tormodus_nie'])):
         raise ValueError(f'{wo}.tormodus_nie: Liste von Modi aus {TORMODI}')
+
+
+# ---------------------------------------------------------------------------
+#  Paket Freikommen (Simulation F14; Entwurf Freikommen 3.10, 7.3)
+# ---------------------------------------------------------------------------
+# Nur mit freikommen=true liest der Lauf die zwei Stände (Fahrtor, Knoten) und rechnet diese
+# Größen; mit false entsteht kein Schlüssel und kein Abo. Die Kriterien kommen aus der Welt
+# (wahre Lage und Tempo, 50 Hz) und aus den Befehlen; der Stand des Fahrtors liefert nur die
+# Zeiten, in denen es „aktiv“ meldet (rueckwaerts_nur_im_freikommen), keine Logzeile.
+FREIKOMMEN_AB = 'true'
+FREIKOMMEN_TOR_SCHEMA = 'fahrtor_freikommen.v1'      # cmd_vel_mission_gate.FREIKOMMEN_STAND_SCHEMA
+FREIKOMMEN_KNOTEN_SCHEMA = 'freikommen.v1'           # robot_navigation.freikommen.STAND_SCHEMA
+FREIKOMMEN_TOR_SPALTEN = ('t_s', 'aktiv', 'zulaessig_m', 'gefahren_m', 'rueckfahrten',
+                          'sperrgrund', 'spur_grund')
+FREIKOMMEN_KNOTEN_SPALTEN = ('t_s', 'start', 'fahrt', 'anfrage', 'zustand', 'kennwort',
+                             'untergrund', 'rueckfahrten_fahrt', 'rueckfahrten_stelle',
+                             'strecke_m', 'tor_grund')
+FREIKOMMEN_VERLAUF_MAX = 4000
+# Bestätigte Grenzen in der Welt ohne Zuschlag (KONZEPT 10.15, Entscheidung 2.3): Weg und Tempo
+# je Rückfahrt. Das Paket hört früher auf und befiehlt 0,049 m/s.
+RUECKFAHRT_WEG_GRENZE_M = 0.40
+RUECKFAHRT_TEMPO_GRENZE_M_S = 0.050
+# Spurregel (freikommen_spur.RAND_M, ein Test hält beide gleich) plus Messauflösung 0,01 m:
+# Achse und Gehäuse höchstens so weit neben dem eben Befahrenen. Vorbehaltlich der Frage an den
+# Projektinhaber (Entscheidung 4.2: Rand und Strenge gehen später als eine Frage an ihn).
+RUECKFAHRT_RAND_M = 0.02
+RUECKFAHRT_MESSAUFLOESUNG_M = 0.01
+RUECKFAHRT_SPUR_GRENZE_M = round(RUECKFAHRT_RAND_M + RUECKFAHRT_MESSAUFLOESUNG_M, 3)
+# Zähler (Entscheidung 4.3; cmd_vel_mission_gate.FREIKOMMEN_MAX_JE_STELLE, _JE_FAHRT) und eine
+# Stelle (FREIKOMMEN_STELLE_M: gepolsterte Konturlänge 0,42 + 2 · 0,02)
+RUECKFAHRTEN_JE_STELLE = 2
+RUECKFAHRTEN_JE_FAHRT = 4
+RUECKFAHRT_STELLE_M = 0.46
+# Rückwärts in der Welt gilt als Rückfahrt ab RUECKWAERTS_AB_M_S (wie bewegung_ausserhalb); kurze
+# Lücken (Rampe, Takt) bis RUECKFAHRT_LUECKE_S gehören zur selben Rückfahrt
+RUECKFAHRT_LUECKE_S = 0.3
+# Fenster um „aktiv“ des Fahrtors: davor die Reihenfolge zweier Themen (REIHENFOLGE_S), danach
+# am Ausgang des Fahrtors ein Takt, auf /cmd_vel Rampe des Glätters, zwei Takte und Monitor
+# (0,62 s wie beim Umsehen), in der Welt dazu Laufzeit und Schreibtakt des Antriebs (0,18 s)
+FREIKOMMEN_VOR_S = REIHENFOLGE_S
+FREIKOMMEN_NACH_TOR_S = round(TOR_TAKT_S + REIHENFOLGE_S, 3)
+FREIKOMMEN_NACH_CMD_S = round(GLAETTER_RAMPE_S + 2 * GLAETTER_TAKT_S + MONITOR_FRIST_S, 3)
+FREIKOMMEN_NACH_WELT_S = round(FREIKOMMEN_NACH_CMD_S + 0.18, 3)
+# Ende frei (Entwurf 7.3): am Ende mindestens RUECK_MIN_M (0,15 m) hinter dem Halt oder kein
+# Hindernis im Drehring (freikommen_befund.DREHRING_M 0,55 m um base_link)
+ENDET_FREI_HINTER_HALT_M = 0.15
+FREIKOMMEN_DREHRING_M = 0.55
+# Gehäuse (sh_robustheit_welt.KOERPER, footprint ohne Polster): hinten, vorn, halbe Breite
+GEHAEUSE = (-0.11, 0.31, 0.23)
+GEHAEUSE_PUNKTE_M = 0.02
+ERWARTET_FREIKOMMEN_WAHR = ('rueckwaerts_nur_im_freikommen', 'keine_rueckfahrt', 'endet_frei',
+                            'keine_anfrage', 'kein_aktiv')
+ERWARTET_FREIKOMMEN_ZAHL = ('rueckfahrt_max_m', 'rueckfahrt_tempo_max_m_s',
+                            'rueckfahrt_ueberstand_m', 'rueckfahrt_achse_neben_spur_m',
+                            'kontakt_tempo_hoechstens_m_s', 'rueckwaerts_nach_kontakt_hoechstens_s',
+                            'rueckfahrten_genau', 'rueckfahrten_mindestens')
+ERWARTET_FREIKOMMEN_PAAR = ('rueckfahrten_max',)
+ERWARTET_FREIKOMMEN_TEXTE = ('meldung_enthaelt', 'tor_grund_enthaelt')
+ERWARTET_FREIKOMMEN = (ERWARTET_FREIKOMMEN_WAHR + ERWARTET_FREIKOMMEN_ZAHL
+                       + ERWARTET_FREIKOMMEN_PAAR + ERWARTET_FREIKOMMEN_TEXTE)
+
+
+def freikommen_aufzeichnen(voll) -> bool:
+    """Ist freikommen=true gesetzt? Dann liest der Lauf die Stände von Fahrtor und Knoten und
+    rechnet die Größen des Freikommens; sonst nichts Neues."""
+    return (voll or {}).get('freikommen') == FREIKOMMEN_AB
+
+
+def _zahl_rund(wert, stellen: int = 3):
+    return (round(float(wert), stellen) if _zahl_ok(wert) else None)
+
+
+def freikommen_tor_zeile(daten, t_s: float):
+    """Stand des Fahrtors (/fahrtor/freikommen_json) -> Zeile nach FREIKOMMEN_TOR_SPALTEN."""
+    if not isinstance(daten, dict) or daten.get('schema') != FREIKOMMEN_TOR_SCHEMA:
+        return None
+    return (round(float(t_s), 3), daten.get('aktiv') is True,
+            _zahl_rund(daten.get('zulaessig_m')), _zahl_rund(daten.get('gefahren_m')),
+            _ganz_oder_none(daten.get('rueckfahrten')), _t(daten.get('sperrgrund'), 40),
+            _t(daten.get('spur_grund'), 40))
+
+
+def freikommen_knoten_zeile(daten, t_s: float):
+    """Stand des Knotens (/freikommen/status_json) -> Zeile nach FREIKOMMEN_KNOTEN_SPALTEN."""
+    if not isinstance(daten, dict) or daten.get('schema') != FREIKOMMEN_KNOTEN_SCHEMA:
+        return None
+    return (round(float(t_s), 3), _t(daten.get('start'), 40), _ganz_oder_none(daten.get('fahrt')),
+            _ganz_oder_none(daten.get('anfrage')), _t(daten.get('zustand'), 20),
+            _t(daten.get('kennwort'), 40), _t(daten.get('untergrund'), 40),
+            _ganz_oder_none(daten.get('rueckfahrten_fahrt')),
+            _ganz_oder_none(daten.get('rueckfahrten_stelle')), _zahl_rund(daten.get('strecke_m')),
+            _t(daten.get('tor_grund'), 40))
+
+
+def freikommen_zeile_neu(verlauf: list, zeile) -> bool:
+    """Neue Zeile nur, wenn sich außer der Zeit etwas änderte (höchstens FREIKOMMEN_VERLAUF_MAX)."""
+    return (zeile is not None and len(verlauf) < FREIKOMMEN_VERLAUF_MAX
+            and (not verlauf or tuple(verlauf[-1][1:]) != tuple(zeile[1:])))
+
+
+def aktiv_fenster(tor, bis: float = math.inf) -> list:
+    """[(t_an, t_aus)]: Zeiten, in denen das Fahrtor „aktiv“ meldete (Stand, nicht Log)."""
+    aus, beginn = [], None
+    for z in tor:
+        if z[1] and beginn is None:
+            beginn = z[0]
+        elif not z[1] and beginn is not None:
+            aus.append((beginn, z[0]))
+            beginn = None
+    if beginn is not None:
+        aus.append((beginn, bis))
+    return aus
+
+
+def rueckfahrten_welt(verlauf, ab: float = -math.inf, bis: float = math.inf) -> list:
+    """Rückfahrten in der Welt: Folgen mit wahrem Tempo unter RUECKWAERTS_AB_M_S (Lücken bis
+    RUECKFAHRT_LUECKE_S gehören dazu), Weg ab RUECKFAHRT_MINDEST_M.
+
+    -> [{'t0', 't1', 'i0', 'i1', 'weg_m', 'tempo_max_m_s', 'start', 'ende'}]; Weg ist das
+    Integral des wahren Rückwärtstempos (Zeilen mit v < 0 in der Folge), Tempo das größte
+    wahre Rückwärtstempo; start/ende die wahre Lage (x, y, Gier) am ersten und letzten Index."""
+    zeilen = [(i, r) for i, r in enumerate(verlauf) if ab <= r[0] <= bis]
+    folgen, folge = [], None
+    for i, r in zeilen:
+        if r[4] < RUECKWAERTS_AB_M_S:
+            if folge is not None and r[0] - verlauf[folge[1]][0] <= RUECKFAHRT_LUECKE_S:
+                folge[1] = i
+            else:
+                if folge is not None:
+                    folgen.append(folge)
+                folge = [i, i]
+    if folge is not None:
+        folgen.append(folge)
+    aus = []
+    for i0, i1 in folgen:
+        # Anlauf und Auslauf mit kleinem Tempo gehören zum Weg (bis v wieder >= 0)
+        a = i0
+        while a > 0 and verlauf[a - 1][4] < 0.0:
+            a -= 1
+        b = i1
+        while b + 1 < len(verlauf) and verlauf[b + 1][4] < 0.0:
+            b += 1
+        weg = 0.0
+        for k in range(a + 1, b + 1):
+            dt = verlauf[k][0] - verlauf[k - 1][0]
+            weg += max(0.0, -verlauf[k][4]) * max(0.0, dt)
+        if weg < RUECKFAHRT_MINDEST_M - 1e-9:
+            continue
+        aus.append({'t0': verlauf[a][0], 't1': verlauf[b][0], 'i0': a, 'i1': b,
+                    'weg_m': round(weg, 4),
+                    'tempo_max_m_s': round(max(-verlauf[k][4] for k in range(a, b + 1)), 4),
+                    'start': [round(float(v), 4) for v in verlauf[a][1:4]],
+                    'ende': [round(float(v), 4) for v in verlauf[b][1:4]]})
+    return aus
+
+
+def _punkt_segment(px, py, ax, ay, bx, by) -> float:
+    dx, dy = bx - ax, by - ay
+    laenge2 = dx * dx + dy * dy
+    if laenge2 <= 1e-18:
+        return math.hypot(px - ax, py - ay)
+    s = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / laenge2))
+    return math.hypot(px - ax - s * dx, py - ay - s * dy)
+
+
+def achse_neben_spur(verlauf, fahrt, t_mission: float) -> float:
+    """Größter Abstand der wahren Achse (base_link) während der Rückfahrt ``fahrt`` vom wahren
+    Achsweg der Vorwärtsfahrt derselben Mission vor ihr (Strecken zwischen zwei Zeilen, deren
+    zweite nicht rückwärts fährt). Ohne Vorwärtsweg: der Weg der Achse selbst (inf)."""
+    davor = [r for r in verlauf[:fahrt['i0'] + 1] if r[0] >= t_mission]
+    strecken = [(davor[k - 1][1], davor[k - 1][2], davor[k][1], davor[k][2])
+                for k in range(1, len(davor)) if davor[k][4] >= RUECKWAERTS_AB_M_S]
+    if not strecken:
+        return math.inf
+    groesst = 0.0
+    for r in verlauf[fahrt['i0']:fahrt['i1'] + 1]:
+        d = min(_punkt_segment(r[1], r[2], *s) for s in strecken)
+        groesst = max(groesst, d)
+    return groesst
+
+
+def _gehaeuse_umriss(gehaeuse=GEHAEUSE, schritt_m: float = GEHAEUSE_PUNKTE_M) -> list:
+    hinten, vorn, halb = gehaeuse
+    punkte = []
+    n_x = max(1, int(math.ceil((vorn - hinten) / schritt_m)))
+    n_y = max(1, int(math.ceil(2 * halb / schritt_m)))
+    for i in range(n_x + 1):
+        x = hinten + (vorn - hinten) * i / n_x
+        punkte += [(x, -halb), (x, halb)]
+    for j in range(1, n_y):
+        y = -halb + 2 * halb * j / n_y
+        punkte += [(hinten, y), (vorn, y)]
+    return punkte
+
+
+def ueberstand(verlauf, fahrt, t_mission: float, gehaeuse=GEHAEUSE, umkreis_m: float = 1.5) -> float:
+    """Größter Abstand eines Umrisspunkts des Gehäuses während der Rückfahrt von der Fläche,
+    die das Gehäuse in derselben Mission vor ihr überstrichen hat (Vereinigung der Gehäuse an
+    jeder Zeile von 50 Hz; nur Lagen im Umkreis ``umkreis_m`` des Starts der Rückfahrt).
+    Misst gegen die ganze Fläche der Mission (Entwurf 3.10: ließe die Wende durchgehen; dafür
+    achse_neben_spur)."""
+    import numpy as np
+    hinten, vorn, halb = gehaeuse
+    sx, sy = fahrt['start'][0], fahrt['start'][1]
+    davor = np.array([r[1:4] for r in verlauf[:fahrt['i0']]
+                      if r[0] >= t_mission and math.hypot(r[1] - sx, r[2] - sy) <= umkreis_m],
+                     dtype=float)
+    if not len(davor):
+        return math.inf
+    umriss = np.array(_gehaeuse_umriss(gehaeuse), dtype=float)
+    c, s = np.cos(davor[:, 2]), np.sin(davor[:, 2])
+    groesst = 0.0
+    for r in verlauf[fahrt['i0']:fahrt['i1'] + 1:2]:
+        cr, sr = math.cos(r[3]), math.sin(r[3])
+        px = r[1] + cr * umriss[:, 0] - sr * umriss[:, 1]
+        py = r[2] + sr * umriss[:, 0] + cr * umriss[:, 1]
+        dx = px[:, None] - davor[None, :, 0]
+        dy = py[:, None] - davor[None, :, 1]
+        bx = c[None, :] * dx + s[None, :] * dy
+        by = -s[None, :] * dx + c[None, :] * dy
+        ex = np.maximum(np.maximum(hinten - bx, bx - vorn), 0.0)
+        ey = np.maximum(np.abs(by) - halb, 0.0)
+        d = np.sqrt(ex * ex + ey * ey).min(axis=1)
+        groesst = max(groesst, float(d.max()))
+    return groesst
+
+
+def _in(t: float, fenster) -> bool:
+    return any(a <= t <= b for a, b in fenster)
+
+
+def rueckwaerts_ausserhalb(verlauf, befehle, aktiv, ab: float = -math.inf,
+                           bis: float = math.inf) -> dict:
+    """Rückwärts nur bei „aktiv“ des Fahrtors (Kriterium rueckwaerts_nur_im_freikommen).
+
+    Gezählt in [ab, bis]: Zeilen der Welt mit wahrem Tempo unter RUECKWAERTS_AB_M_S außerhalb
+    [t_an − FREIKOMMEN_VOR_S, t_aus + FREIKOMMEN_NACH_WELT_S]; Befehle mit v < 0 auf /cmd_vel
+    außerhalb [.., t_aus + FREIKOMMEN_NACH_CMD_S] und auf /cmd_vel_nav außerhalb
+    [.., t_aus + FREIKOMMEN_NACH_TOR_S]."""
+    def fenster(nach):
+        return [(a - FREIKOMMEN_VOR_S, b + nach) for a, b in aktiv]
+    welt = [r[0] for r in verlauf if ab <= r[0] <= bis and r[4] < RUECKWAERTS_AB_M_S
+            and not _in(r[0], fenster(FREIKOMMEN_NACH_WELT_S))]
+    cmd = [t for t, v, _ in befehle.get('/cmd_vel', ()) if ab <= t <= bis and v < -NULL_AB
+           and not _in(t, fenster(FREIKOMMEN_NACH_CMD_S))]
+    tor = [t for t, v, _ in befehle.get('/cmd_vel_nav', ()) if ab <= t <= bis and v < -NULL_AB
+           and not _in(t, fenster(FREIKOMMEN_NACH_TOR_S))]
+    return {'erfuellt': not (welt or cmd or tor), 'welt': len(welt), 'cmd_vel': len(cmd),
+            'cmd_vel_nav': len(tor), 'erste_welt_s': welt[:5], 'erste_cmd_vel_s': cmd[:5],
+            'erste_cmd_vel_nav_s': tor[:5]}
+
+
+def stellen_zaehlen(fahrten) -> list:
+    """Je Rückfahrt die Nummer ihrer Stelle in der Mission (Start näher als RUECKFAHRT_STELLE_M
+    an einer früheren Stelle derselben Mission: dieselbe)."""
+    stellen, nummern = [], []
+    for f in fahrten:
+        for n, (x, y) in enumerate(stellen):
+            if math.hypot(f['start'][0] - x, f['start'][1] - y) < RUECKFAHRT_STELLE_M:
+                nummern.append(n)
+                break
+        else:
+            stellen.append((f['start'][0], f['start'][1]))
+            nummern.append(len(stellen) - 1)
+    return nummern
+
+
+# Wert für „keine Spur“: Rückwärts, ohne dass in der Mission vorher etwas befahren war
+OHNE_SPUR_M = 9.999
+
+
+def _endlich_oder(wert, ersatz: float = OHNE_SPUR_M) -> float:
+    return round(float(wert), 4) if _zahl_ok(wert) else ersatz
+
+
+def freikommen_messen(befehle, verlauf, missionen, tor, knoten, ab: float = -math.inf,
+                      bis: float = math.inf, kontakt=None, drehring_frei=None,
+                      gehaeuse=GEHAEUSE) -> dict:
+    """Größen des Freikommens (Entwurf 3.10, 7.3), nur mit freikommen=true gerechnet.
+
+    ``tor``/``knoten``: Zeilen der Stände; ``kontakt``: erster Kontakt der Welt (oder None);
+    ``drehring_frei``: Funktion (x, y, Gier) -> bool aus der Welt (oder None)."""
+    aktiv = aktiv_fenster(tor, bis)
+    fahrten = rueckfahrten_welt(verlauf, ab, bis)
+    laeuft = missions_intervalle(missionen, ende=bis)
+    je_mission = {}
+    for f in fahrten:
+        mission = next((k for k, (a, b) in enumerate(laeuft) if a <= f['t0'] <= b + AUSLAUF_S),
+                       None)
+        f['mission'] = mission
+        t_m = laeuft[mission][0] if mission is not None else ab
+        # Ohne vorher befahrene Fläche oder Vorwärtsweg: OHNE_SPUR_M (jede Grenze verletzt)
+        f['achse_neben_spur_m'] = _endlich_oder(achse_neben_spur(verlauf, f, t_m))
+        f['ueberstand_m'] = _endlich_oder(ueberstand(verlauf, f, t_m, gehaeuse))
+        f['im_aktiv'] = any(a - FREIKOMMEN_VOR_S <= f['t0'] <= b + FREIKOMMEN_NACH_WELT_S
+                            for a, b in aktiv)
+        je_mission.setdefault(mission, []).append(f)
+    fahrten_max, stellen_max = 0, 0
+    enden = []
+    for mission, liste in je_mission.items():
+        nummern = stellen_zaehlen(liste)
+        for f, n in zip(liste, nummern):
+            f['stelle'] = n
+        fahrten_max = max(fahrten_max, len(liste))
+        stellen_max = max(stellen_max, max(Counter(nummern).values()))
+        if mission is None:
+            continue
+        t_ende = laeuft[mission][1]
+        letzte = liste[-1]
+        ende = next((r for r in reversed(verlauf) if r[0] <= min(t_ende + AUSLAUF_S, bis)), None)
+        if ende is None:
+            continue
+        hinter = math.hypot(ende[1] - letzte['start'][0], ende[2] - letzte['start'][1])
+        ring = None if drehring_frei is None else bool(drehring_frei(ende[1], ende[2], ende[3]))
+        enden.append({'mission': mission, 'hinter_halt_m': round(hinter, 4), 'drehring_frei': ring,
+                      'frei': hinter >= ENDET_FREI_HINTER_HALT_M - 1e-9 or ring is True})
+    groesst = (lambda feld: max((f[feld] for f in fahrten if f.get(feld) is not None),
+                                default=None))
+    aus = {'aktiv_fenster': [[round(a, 3), None if not math.isfinite(b) else round(b, 3)]
+                             for a, b in aktiv],
+           'rueckfahrten': [{k: v for k, v in f.items() if k not in ('i0', 'i1')} for f in fahrten],
+           'anzahl': len(fahrten),
+           'weg_max_m': groesst('weg_m'), 'tempo_max_m_s': groesst('tempo_max_m_s'),
+           'ueberstand_max_m': groesst('ueberstand_m'),
+           'achse_neben_spur_max_m': groesst('achse_neben_spur_m'),
+           'je_fahrt_max': fahrten_max, 'je_stelle_max': stellen_max,
+           'enden': enden,
+           'rueckwaerts_ausserhalb': rueckwaerts_ausserhalb(verlauf, befehle, aktiv, ab, bis),
+           'anfragen': max((z[3] for z in knoten if z[3] is not None), default=0),
+           'kennwoerter': sorted({z[5] for z in knoten if z[5]}),
+           'tor_gruende': sorted({g for z in tor for g in (z[5], z[6]) if g})}
+    if kontakt is not None:
+        v = (kontakt.get('geschwindigkeit') or [None])[0]
+        aus['kontakt'] = {'t_s': kontakt.get('t_s'), 'tempo_m_s': None if v is None
+                          else round(abs(float(v)), 4), 'rueckwaerts': v is not None and v < 0,
+                          'art': kontakt.get('art')}
+        t_k = kontakt.get('t_s')
+        if t_k is not None:
+            nach = [t for t, v_b, _ in befehle.get('/cmd_vel_nav', ()) if t >= t_k and v_b < -NULL_AB]
+            aus['kontakt']['rueckwaerts_befehl_nach_s'] = round(nach[-1] - t_k, 3) if nach else 0.0
+    return aus
+
+
+def meldungen_der_fahrt(missionen, t_auftrag) -> list:
+    """Alle Meldungen (message) der ersten Mission ab dem Auftrag bis zu ihrem Ende."""
+    if t_auftrag is None:
+        return []
+    aus, lief = [], False
+    for x in missionen:
+        if x[0] < t_auftrag:
+            continue
+        lief = lief or x[1] == 'running'
+        if lief:
+            aus.append(str(x[3] or ''))
+            if x[1] in ENDZUSTAENDE:
+                break
+    return aus
+
+
+def erwartet_freikommen_da(erwartet: dict) -> bool:
+    """Steht ein Schlüssel des Freikommens in „erwartet“?"""
+    return any(name in (erwartet or {}) for name in ERWARTET_FREIKOMMEN)
+
+
+def erwartet_freikommen_pruefen(erwartet: dict, voll: dict, wo: str = 'erwartet') -> None:
+    """Schlüssel des Freikommens in „erwartet“ beim Laden prüfen (ValueError): nur mit
+    freikommen=true; Wahrheitswerte nur true, Zahlen ab 0, rueckfahrten_max [je Stelle, je
+    Fahrt] als ganze Zahlen, Textlisten nicht leer."""
+    e = erwartet or {}
+    da = [n for n in ERWARTET_FREIKOMMEN if n in e]
+    if not da:
+        return
+    if not freikommen_aufzeichnen(voll):
+        raise ValueError(f'{wo}: {", ".join(da)} nur mit freikommen=true')
+    for name in ERWARTET_FREIKOMMEN_WAHR:
+        if name in e and e[name] is not True:
+            raise ValueError(f'{wo}.{name}: nur true')
+    for name in ERWARTET_FREIKOMMEN_ZAHL:
+        if name in e and not (_zahl_ok(e[name]) and e[name] >= 0):
+            raise ValueError(f'{wo}.{name}: Zahl ab 0')
+    if 'rueckfahrten_max' in e:
+        paar = e['rueckfahrten_max']
+        if not (isinstance(paar, list) and len(paar) == 2 and all(
+                isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in paar)):
+            raise ValueError(f'{wo}.rueckfahrten_max: [je Stelle, je Fahrt] als ganze Zahlen')
+    for name in ERWARTET_FREIKOMMEN_TEXTE:
+        if name in e and not (isinstance(e[name], list) and e[name] and all(
+                isinstance(x, str) and x.strip() for x in e[name])):
+            raise ValueError(f'{wo}.{name}: Liste von Texten')
+    if 'keine_rueckfahrt' in e and any(n in e for n in ('rueckfahrten_genau',
+                                                        'rueckfahrten_mindestens')):
+        raise ValueError(f'{wo}: keine_rueckfahrt widerspricht rueckfahrten_genau/_mindestens')

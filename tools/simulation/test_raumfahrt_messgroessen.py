@@ -52,14 +52,18 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
     eingetragen = {('wiederfinden', 'beobachten'), ('wiederfinden', 'pruefen'),
                    ('wiederfinden', 'suchen'), ('wiederfinden_bewegung_scharf', 'true'),
                    # seit Simulation Commit 34
-                   ('wiederfinden', 'umsehen'), ('wiederfinden_heck_bestaetigt', 'true')}
+                   ('wiederfinden', 'umsehen'), ('wiederfinden_heck_bestaetigt', 'true'),
+                   # seit Simulation F14 (Paket Freikommen)
+                   ('freikommen', 'true')}
     assert set(mg.SCHALTER_NACHWEIS) == eingetragen
     assert set(mg.KETTE_SCHALTER) == eingetragen
-    assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden'}
+    assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden', 'freikommen'}
     for tabelle in (mg.ZUSATZ_SCHLUESSEL_SCHALTER, mg.PRUEFFUNKTION_SCHALTER):
         assert tabelle == {}
     # Seit Simulation Commit 34 dreht mit heck_bestaetigt der Umsehen-Knoten bei ready false
-    assert mg.BEWEGUNG_SCHALTER == {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',)}
+    # seit Simulation F14 fährt mit freikommen Amadeus in der Mission kurz rückwärts
+    assert mg.BEWEGUNG_SCHALTER == {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',),
+                                    ('freikommen', 'true'): ('rueckwaerts_in_mission',)}
     for name, (werte, vorgabe) in mg.PRODUKT_SCHALTER.items():
         for wert in werte:
             voll = mg.schalter_voll({name: wert})
@@ -145,6 +149,7 @@ def test_knoten_module_aller_schalter_ohne_doppel(monkeypatch):
     basis = ('robot_navigation.cmd_vel_mission_gate', 'mission_manager.mission_manager_node')
     # Ohne Einträge genau die Basis (seit Commit 8 trägt Wiederfinden Module ein)
     monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'wiederfinden')
+    monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'freikommen')     # seit Simulation F14
     assert mg.knoten_module_alle(basis) == basis
     monkeypatch.setitem(mg.KNOTEN_MODULE_SCHALTER, 'freikommen',
                         ('robot_navigation.freikommen', 'mission_manager.mission_manager_node'))
@@ -698,7 +703,8 @@ def test_abzug_neu_auf_vorgabe_nur_schalterparameter_der_stufe_pruefen():
     import json
     # seit Simulation Commit 24 auch die Zusätze des Pakets (wiederfinden_bewegung_scharf)
     gesetzt = {f'/{k}.{n}' for (paket, _), e in mg.SCHALTER_NACHWEIS.items()
-               if paket.startswith('wiederfinden') for k, p in e['parameter'].items()
+               if paket.startswith('wiederfinden') or paket == 'freikommen'   # seit F14
+               for k, p in e['parameter'].items()
                for n in p}
     assert mg.ABZUG_NEU_AUF_VORGABE
     assert set(mg.ABZUG_NEU_AUF_VORGABE) <= gesetzt
@@ -1322,11 +1328,13 @@ def test_beobachten_nachweis_wie_kern_und_lokalisierer():
     # Soll mit beobachten und mit aus (aus: keine Knoten zu vermissen, keine Parameter)
     # Seit Simulation Commit 34: Unter umsehen darf der Umsehen-Knoten nicht laufen
     s_beob = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'beobachten'}))
-    assert s_beob == {'knoten': [], 'knoten_fehlen': [mg.UMSEHEN_KNOTEN],
+    # Seit Simulation F14: ohne freikommen darf der Knoten freikommen nicht laufen
+    s_beob = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'beobachten'}))
+    assert s_beob == {'knoten': [], 'knoten_fehlen': [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN],
                       'parameter': eintrag['parameter']}
-    assert mg.nachweis_soll(mg.schalter_voll()) == {'knoten': [],
-                                                    'knoten_fehlen': [mg.UMSEHEN_KNOTEN],
-                                                    'parameter': {}}
+    assert mg.nachweis_soll(mg.schalter_voll()) == {
+        'knoten': [], 'knoten_fehlen': [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN],
+        'parameter': {}}
     graph = ['/global_scan_localizer', '/localization_guard']
     assert mg.nachweis_pruefen(s_beob, graph, {'global_scan_localizer': dict(soll)})['wirksam']
     alt = mg.nachweis_pruefen(s_beob, graph, {'global_scan_localizer': dict(
@@ -1364,7 +1372,10 @@ def test_beobachten_module_decken_was_der_lokalisierer_laedt():
     assert not set(module) & set(rs.KNOTEN_MODULE)              # nichts doppelt
     assert {'robot_navigation.global_scan_matcher'} <= _importe_robot_navigation(POSE_CHECK)
     # In jedem Lauf verglichen, unabhängig vom Szenario (stand.module über ein Manifest gleich)
-    assert mg.knoten_module_alle(rs.KNOTEN_MODULE) == rs.KNOTEN_MODULE + module
+    # seit Simulation F14 danach die Module des Pakets Freikommen (Reihenfolge der Tabelle)
+    assert mg.knoten_module_alle(rs.KNOTEN_MODULE) == (
+        rs.KNOTEN_MODULE + module + tuple(m for m in mg.KNOTEN_MODULE_SCHALTER['freikommen']
+                                          if m not in module))
 
 
 def test_beobachten_kette_wie_raumfahrt_pruefen():
@@ -1377,7 +1388,8 @@ def test_beobachten_kette_wie_raumfahrt_pruefen():
     assert eintrag['sender'] == soll_pr
     assert eintrag['empfaenger'] == {thema: () for thema in soll_pr}
     assert 'tor_eingaenge' not in eintrag                         # kein Fahrbefehl
-    assert set(mg.KETTE_STATUS_THEMEN) <= set(rp.WIEDERFINDEN_QUELLEN)
+    # seit Simulation F14 auch die Stände des Pakets Freikommen (FREIKOMMEN_QUELLEN)
+    assert set(mg.KETTE_STATUS_THEMEN) <= set(rp.WIEDERFINDEN_QUELLEN) | set(rp.FREIKOMMEN_QUELLEN)
     beob = mg.schalter_voll({'wiederfinden': 'beobachten'})
     soll = mg.kette_soll(beob)
     lp = mg.LAGEPRUEFUNG_THEMA
@@ -1425,9 +1437,9 @@ def test_beobachten_schalter_vorab_ohne_fehler_und_aus_unveraendert():
     # seit Commit 15 hat auch pruefen einen Nachweis, seit Simulation Commit 20 suchen, seit
     # Simulation Commit 34 umsehen; freikommen weiter nicht
     assert rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'umsehen'})) == []
-    fehler = rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'pruefen',
-                                                 'freikommen': 'true'}))
-    assert any('freikommen=true: kein Nachweis' in f for f in fehler)
+    # seit Simulation F14 hat auch freikommen einen Nachweis (und der Kern deklariert es)
+    assert rs.schalter_vorab(mg.schalter_voll({'wiederfinden': 'pruefen',
+                                               'freikommen': 'true'})) == []
     assert rs.start_argumente('k.yaml', 'z.yaml', mg.schalter_voll()) == [
         'karte:=k.yaml', 'antrieb:=true', 'rosbridge:=false', 'zusatz_parameter:=z.yaml']
     assert rs.start_argumente('k.yaml', 'z.yaml', beob)[-1] == 'wiederfinden:=beobachten'
@@ -1665,8 +1677,10 @@ def test_mit_aus_sendet_niemand_die_lagepruefung():
     # Seit Simulation Commit 34 auch Fenster-Nummer und Status des Umsehen-Knotens
     um = (mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA)
     assert um == (rp.UMSEHEN_FENSTER, rp.UMSEHEN_STATUS)
-    assert mg.status_stumm_soll(aus) == (lp, st) + um
-    assert mg.status_stumm_soll(beob) == (st,) + um
+    # Seit Simulation F14 auch die zwei Stände des Pakets Freikommen (ohne Schalter stumm)
+    fk = (mg.FREIKOMMEN_TOR_STAND_THEMA, mg.FREIKOMMEN_STAND_THEMA)
+    assert mg.status_stumm_soll(aus) == (lp, st) + um + fk
+    assert mg.status_stumm_soll(beob) == (st,) + um + fk
     # wie raumfahrt_pruefen: unter der Stufe der Quelle stumm, ab ihr genau ein Sender
     for stufe in rp.WIEDERFINDEN_STUFEN:
         stumm = mg.status_stumm_soll(mg.schalter_voll({'wiederfinden': stufe}))
@@ -1856,7 +1870,9 @@ def test_pruefen_kette_wie_raumfahrt_pruefen():
     assert soll[ws] == {'sender': None, 'erlaubte_sender': (), 'empfaenger': None,
                         'empfaenger_mit': ('mission_manager',)}
     # unter umsehen sendet die Themen des Umsehens niemand (seit Simulation Commit 34)
-    assert mg.status_stumm_soll(pruefen) == (mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA)
+    assert mg.status_stumm_soll(pruefen) == (mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA,
+                                             mg.FREIKOMMEN_TOR_STAND_THEMA,
+                                             mg.FREIKOMMEN_STAND_THEMA)   # seit F14
     assert mg.tor_eingaenge(pruefen) == ()
     # aus und beobachten: Soll wie vorher, kein Schlüssel empfaenger_mit irgendwo
     aus = mg.kette_soll(mg.schalter_voll())
@@ -2463,7 +2479,9 @@ def test_suchen_kette_wie_raumfahrt_pruefen_und_wie_pruefen():
     assert mg.kette_soll(suchen) == mg.kette_soll(pruefen)
     assert mg.kette_soll(suchen)['/cmd_vel_nav']['empfaenger'] == tuple(sorted(
         rp.erwartete_empfaenger('/cmd_vel_nav', 'suchen')))
-    assert mg.status_stumm_soll(suchen) == (mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA)
+    assert mg.status_stumm_soll(suchen) == (mg.UMSEHEN_FENSTER_THEMA, mg.UMSEHEN_STATUS_THEMA,
+                                            mg.FREIKOMMEN_TOR_STAND_THEMA,
+                                            mg.FREIKOMMEN_STAND_THEMA)    # seit F14
     assert mg.tor_eingaenge(suchen) == ()
     assert mg.schalter_tabellen_pruefen() == []
     # Module: der Ablauf steht schon in der Liste (Pflichtvergleich ab suchen)
@@ -3166,14 +3184,15 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
     s_mit = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'umsehen',
                                                mg.HECK_ZUSATZ: 'true'}))
     assert s_ohne['knoten'] == s_mit['knoten'] == [mg.UMSEHEN_KNOTEN]
-    assert s_ohne['knoten_fehlen'] == s_mit['knoten_fehlen'] == []
+    # seit Simulation F14: ohne freikommen darf der Knoten freikommen nicht laufen
+    assert s_ohne['knoten_fehlen'] == s_mit['knoten_fehlen'] == [mg.FREIKOMMEN_KNOTEN]
     assert s_ohne['parameter']['cmd_vel_mission_gate'] == {'allow_look_around_unseen_rear': False}
     assert s_mit['parameter']['cmd_vel_mission_gate']['allow_look_around_unseen_rear'] is True
     assert s_ohne['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is False
     assert s_mit['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is True
     for stufe in ('aus', 'beobachten', 'pruefen', 'suchen'):
         assert mg.nachweis_soll(mg.schalter_voll({'wiederfinden': stufe}))['knoten_fehlen'] \
-            == [mg.UMSEHEN_KNOTEN], stufe
+            == [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN], stufe
     # Wirksam nur mit allen Werten
     graph = ['/global_scan_localizer', '/localization_guard', '/mission_manager',
              '/cmd_vel_mission_gate', '/' + mg.UMSEHEN_KNOTEN]
@@ -3228,8 +3247,11 @@ def test_umsehen_kette_wie_raumfahrt_pruefen_und_entwurf():
     assert s_mit[ein]['empfaenger'] == ('cmd_vel_mission_gate',)
     assert mg.tor_eingaenge(ohne) == () and mg.tor_eingaenge(mit) == (ein,)
     # Statusthemen: ab umsehen keins stumm, darunter die zwei des Umsehens stumm
-    assert mg.status_stumm_soll(ohne) == mg.status_stumm_soll(mit) == ()
-    assert set(mg.KETTE_STATUS_THEMEN) <= set(rp.WIEDERFINDEN_QUELLEN)
+    # seit Simulation F14 bleiben ohne freikommen dessen zwei Stände stumm
+    assert mg.status_stumm_soll(ohne) == mg.status_stumm_soll(mit) == (
+        mg.FREIKOMMEN_TOR_STAND_THEMA, mg.FREIKOMMEN_STAND_THEMA)
+    # seit Simulation F14 auch die Stände des Pakets Freikommen (FREIKOMMEN_QUELLEN)
+    assert set(mg.KETTE_STATUS_THEMEN) <= set(rp.WIEDERFINDEN_QUELLEN) | set(rp.FREIKOMMEN_QUELLEN)
     # Die übrigen Themen wie mit suchen
     s_such = mg.kette_soll(mg.schalter_voll({'wiederfinden': 'suchen'}))
     for thema, regel in s_such.items():

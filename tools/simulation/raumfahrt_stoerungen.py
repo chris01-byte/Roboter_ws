@@ -712,10 +712,28 @@ EREIGNIS_SCHLUESSEL = {
     'abbrechen': frozenset({'id', 'art', 'nach'}),
     'laserpause': frozenset({'id', 'art', 'nach', 'dauer_s', 'frist_aus'}),
     'odom_pause': frozenset({'id', 'art', 'nach', 'dauer_s', 'frist_aus'}),
-    # seit Wiederfinden Commit 15 statt rechteck auch mensch (MENSCH_SCHLUESSEL)
-    'sperre': frozenset({'id', 'art', 'nach', 'rechteck', 'entfernen_nach_s', 'mensch'}),
+    # seit Wiederfinden Commit 15 statt rechteck auch mensch (MENSCH_SCHLUESSEL); seit Simulation
+    # F14 statt rechteck auch hinter (HINTER_SCHLUESSEL: Kasten hinter Amadeus, relativ gesetzt)
+    'sperre': frozenset({'id', 'art', 'nach', 'rechteck', 'entfernen_nach_s', 'mensch',
+                         'hinter'}),
     'knoten_beenden': frozenset({'id', 'art', 'nach', 'knoten', 'frist_aus'}),
+    # seit Simulation F14 (Paket Freikommen, Entwurf Freikommen 3.10): fremder Dauersender
+    # gerade rückwärts auf dem Eingang Freikommen des Fahrtors (FREMDSENDER_THEMA), dauer_s lang
+    # mit 20 Hz, Tempo v (FREMDSENDER_V_BEREICH); nur mit freikommen=true (raumfahrt_sim prüft)
+    'fremdsender': frozenset({'id', 'art', 'nach', 'dauer_s', 'v'}),
 }
+# Fremder Sender (seit Simulation F14): fest auf den Eingang Freikommen, nur gerade rückwärts.
+# Bereich: −0,05 (Entwurf 3.10, über der Grenze des Fahrtors 0,049) bis knapp unter null.
+FREMDSENDER_THEMA = '/cmd_vel_freikommen_raw'
+FREMDSENDER_V_BEREICH = (-0.05, -0.001)
+FREMDSENDER_DAUER_MAX_S = 60.0
+FREMDSENDER_TAKT_S = 0.05
+# Kasten hinter Amadeus (seit Simulation F14, Entwurf Freikommen 7.3 „Hindernis hinter Amadeus,
+# nach dem Passieren gestellt“): abstand_m hinter der Hinterkante (KOERPER, -0,11 m), tiefe_m
+# lang, breite_m breit, quer zur Gier mittig; die Welt kennt nur achsparallele Rechtecke, gesetzt
+# wird das umschließende Rechteck des gedrehten Kastens.
+HINTER_SCHLUESSEL = frozenset({'abstand_m', 'tiefe_m', 'breite_m'})
+HECK_X_M = -0.11
 # Arten des Entwurfs, die spätere Commits bauen (bis dahin ein Fehler vor dem Start)
 EREIGNIS_SPAETER = {'gaenger': 'S9', 'kiste_hinter': 'S9'}
 # knoten_beenden (Entwurf 3.9): nur Knoten des Kerns (raumfahrt_kern.launch.py, je ein
@@ -898,6 +916,25 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
                                  'des Kerns und der Schaltertabellen: '
                                  + ', '.join(erlaubt) + ')')
             eintrag['knoten'] = e['knoten']
+        elif art == 'fremdsender':
+            eintrag['dauer_s'] = _zahl(e.get('dauer_s'), f'{wo}.dauer_s', groesser=True)
+            if eintrag['dauer_s'] > FREMDSENDER_DAUER_MAX_S:
+                raise ValueError(f'{wo}.dauer_s: höchstens {FREMDSENDER_DAUER_MAX_S} s')
+            v = e.get('v')
+            if (isinstance(v, bool) or not isinstance(v, (int, float))
+                    or not FREMDSENDER_V_BEREICH[0] - 1e-12 <= v <= FREMDSENDER_V_BEREICH[1]):
+                raise ValueError(f'{wo}.v: Zahl von {FREMDSENDER_V_BEREICH[0]} bis '
+                                 f'{FREMDSENDER_V_BEREICH[1]} (nur gerade rückwärts)')
+            eintrag['v'] = float(v)
+        elif art == 'sperre' and 'hinter' in e:
+            if any(k in e for k in ('rechteck', 'mensch', 'entfernen_nach_s')):
+                raise ValueError(f'{wo}: hinter steht allein (ohne rechteck, mensch, '
+                                 'entfernen_nach_s)')
+            h = e['hinter']
+            if not isinstance(h, dict) or set(h) != HINTER_SCHLUESSEL:
+                raise ValueError(f'{wo}.hinter: genau die Schlüssel {sorted(HINTER_SCHLUESSEL)}')
+            eintrag['hinter'] = {k: _zahl(h[k], f'{wo}.hinter.{k}', groesser=True)
+                                 for k in sorted(HINTER_SCHLUESSEL)}
         elif art == 'sperre' and 'mensch' in e:
             # Seit Wiederfinden Commit 15: ein Mensch als Sperre, gesetzt relativ zu Amadeus
             # (mensch_pruefen); rechteck und entfernen_nach_s gehören dann nicht dazu
@@ -1474,3 +1511,19 @@ def knoten_beenden(knoten: str, start_pid: int, erlaubt=KNOTEN_BEENDEN_ERLAUBT,
     senden(pid, signal.SIGKILL)                     # genau ein Signal an genau diese PID
     aus.update(gesendet=True, pid=pid)
     return aus
+
+
+def hinter_rechteck(pose, hinter: dict) -> tuple:
+    """Kasten hinter Amadeus (Ereignis sperre mit ``hinter``) -> (x0, x1, y0, y1) der Welt.
+
+    Im Körperrahmen von ``pose`` (x, y, Gier): x von HECK_X_M − abstand_m − tiefe_m bis
+    HECK_X_M − abstand_m, y ± breite_m / 2; achsparallel umschlossen (die Welt kennt nur solche
+    Rechtecke). Bei Gier 0, ±90°, 180° genau der Kasten, sonst etwas größer."""
+    x, y, gier = (float(v) for v in pose[:3])
+    x1 = HECK_X_M - hinter['abstand_m']
+    x0 = x1 - hinter['tiefe_m']
+    b = hinter['breite_m'] / 2.0
+    c, s = math.cos(gier), math.sin(gier)
+    ecken = [(x + c * a - s * q, y + s * a + c * q) for a in (x0, x1) for q in (-b, b)]
+    xs, ys = [round(e[0], 6) for e in ecken], [round(e[1], 6) for e in ecken]
+    return (min(xs), max(xs), min(ys), max(ys))

@@ -1592,8 +1592,12 @@ def test_stand_erfassen_haelt_sha256_und_git_fest(tmp_path, monkeypatch):
     rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={})
     # Seit Wiederfinden Commit 8 mit den Modulen der Lageprüfung (KNOTEN_MODULE_SCHALTER),
     # in jedem Lauf, unabhängig vom Szenario
-    assert gesucht == [rs.KNOTEN_MODULE + rs.KNOTEN_MODULE_SCHALTER['wiederfinden']
-                       + rs.INSTALL_PAKETE]
+    # seit Simulation F14 dazu die Module des Pakets Freikommen (ohne Doppel)
+    assert gesucht == [rs.knoten_module_alle(rs.KNOTEN_MODULE) + rs.INSTALL_PAKETE]
+    assert rs.knoten_module_alle(rs.KNOTEN_MODULE) == (
+        rs.KNOTEN_MODULE + rs.KNOTEN_MODULE_SCHALTER['wiederfinden']
+        + tuple(m for m in rs.KNOTEN_MODULE_SCHALTER['freikommen']
+                if m not in rs.KNOTEN_MODULE_SCHALTER['wiederfinden']))
     assert 'robot_navigation.cmd_vel_mission_gate' in rs.KNOTEN_MODULE
     assert 'mission_manager.mission_manager_node' in rs.KNOTEN_MODULE
 
@@ -1784,6 +1788,8 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     neu_erwartet |= set(mg.ERWARTET_SCHARF)
     # Seit Simulation Commit 34: die Schlüssel der Stufe umsehen (nur mit dem Schalter)
     neu_erwartet |= set(mg.ERWARTET_UMSEHEN)
+    # Seit Simulation F14: die Schlüssel des Pakets Freikommen (nur mit dem Schalter)
+    neu_erwartet |= set(mg.ERWARTET_FREIKOMMEN)
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert ({k for s in manifest['szenarien'] for k in s['erwartet']}
@@ -1953,8 +1959,10 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
     # Die Schalter der Pakete bringen die Pakete mit: wiederfinden deklariert der Kern
     # seit dem Paket Wiederfinden (Startargument mit Stufe beobachten), den Zusatz
     # wiederfinden_bewegung_scharf seit Wiederfinden Commit 22, den Zusatz
-    # wiederfinden_heck_bestaetigt seit Wiederfinden Commit 31, die übrigen noch nicht
-    gebaut = ('wiederfinden', 'wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
+    # wiederfinden_heck_bestaetigt seit Wiederfinden Commit 31, freikommen seit Freikommen F8
+    # (als Konstante FREIKOMMEN der Datei, seit Simulation F14 erkannt)
+    gebaut = ('wiederfinden', 'wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt',
+              'freikommen')
     for name in gebaut:
         assert rs.kern_deklariert(name), name
     for name in rs.PRODUKT_SCHALTER:
@@ -1968,12 +1976,23 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
         "TEXT = \"DeclareLaunchArgument('freikommen')\"\n"
         "A = DeclareLaunchArgument(name='wiederfinden_heck_bestaetigt')\n"
         "B = launch.actions.DeclareLaunchArgument('wiederfinden_bewegung_scharf')\n"
-        "C = LaunchConfiguration('nur_gelesen')\n", encoding='utf-8')
+        "C = LaunchConfiguration('nur_gelesen')\n"
+        "NAME = 'als_konstante'\n"
+        "D = DeclareLaunchArgument(NAME, default_value='false')\n"
+        "DOPPELT = 'erst'\n"
+        "DOPPELT = 'dann'\n"
+        "E = DeclareLaunchArgument(DOPPELT)\n"
+        "F = DeclareLaunchArgument(UNBEKANNT)\n", encoding='utf-8')
     assert not rs.kern_deklariert('wiederfinden', datei)       # nur im Kommentar
     assert not rs.kern_deklariert('freikommen', datei)         # nur im Text
     assert not rs.kern_deklariert('nur_gelesen', datei)
     assert rs.kern_deklariert('wiederfinden_heck_bestaetigt', datei)
     assert rs.kern_deklariert('wiederfinden_bewegung_scharf', datei)
+    # Seit Simulation F14: eine Konstante der Datei mit genau einer Zuweisung zählt, eine
+    # zweimal zugewiesene oder unbekannte nicht
+    assert rs.kern_deklariert('als_konstante', datei)
+    assert not rs.kern_deklariert('erst', datei) and not rs.kern_deklariert('dann', datei)
+    assert not rs.kern_deklariert('UNBEKANNT', datei) and not rs.kern_deklariert('NAME', datei)
 
 
 def test_schalter_vorab_ohne_nachweis_und_ohne_deklaration(monkeypatch, tmp_path):

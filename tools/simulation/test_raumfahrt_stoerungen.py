@@ -965,7 +965,9 @@ def test_ereignisse_pruefen_nimmt_jede_art_an():
     assert plan[6]['kreisel_sieht_drehung'] is False and plan[6]['versatz']['form'] == 'ziel'
     assert set(rst.EREIGNIS_SCHLUESSEL) | set(rst.EREIGNIS_SPAETER) == {
         'versetzen', 'gaenger', 'kiste_hinter', 'sperre', 'laserpause', 'notaus', 'abbrechen',
-        'odom_pause', 'knoten_beenden'}
+        'odom_pause', 'knoten_beenden',
+        # seit Simulation F14 (Paket Freikommen)
+        'fremdsender'}
 
 
 class _Uhr:

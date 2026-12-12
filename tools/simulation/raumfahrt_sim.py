@@ -186,6 +186,16 @@ from raumfahrt_messgroessen import (  # noqa: E402,F401
     heck_gesetzt, tormodus_verlauf, umsehen_aufzeichnen, umsehen_knoten_zeile, umsehen_log,
     umsehen_messen, umsehen_zeile_neu)
 from raumfahrt_stoerungen import Mensch  # noqa: E402
+# Seit Simulation F14 (Paket Freikommen): Stände von Fahrtor und Knoten, Rückfahrten in der Welt,
+# fremder Sender auf dem Eingang Freikommen und Kasten hinter Amadeus; nur mit freikommen=true
+# (der Kasten hinter Amadeus und der fremde Sender nur mit ihren Ereignissen)
+from raumfahrt_messgroessen import (  # noqa: E402,F401
+    ERWARTET_FREIKOMMEN, FREIKOMMEN_DREHRING_M, FREIKOMMEN_KNOTEN_SPALTEN, FREIKOMMEN_STAND_THEMA,
+    FREIKOMMEN_TOR_SPALTEN, FREIKOMMEN_TOR_STAND_THEMA, RUECKFAHRT_SPUR_GRENZE_M,
+    erwartet_freikommen_da, erwartet_freikommen_pruefen, freikommen_aufzeichnen, freikommen_knoten_zeile,
+    freikommen_messen, freikommen_tor_zeile, freikommen_zeile_neu, meldungen_der_fahrt)
+from raumfahrt_stoerungen import (  # noqa: E402
+    FREMDSENDER_TAKT_S, FREMDSENDER_THEMA, hinter_rechteck)
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 # Knoten der Simulation: die Anlage empfängt /cmd_vel (am Roboter base_hardware),
@@ -406,7 +416,14 @@ ERWARTET_SCHLUESSEL = frozenset({
     'drehschritte_hoechstens', 'gesamtwinkel_hoechstens_grad',
     'freigabe_nach_hoechstens_schritten', 'wahre_drehrate_unter', 'tor_null_nach_letztem_scan_s',
     'heckecke_tempo_hoechstens_m_s', 'blockiert_binnen_s', 'schrittwinkel_grad',
-    'knoten_lehnt_ab_grund', 'hilfe_grund_enthaelt', 'tormodus_nie'})
+    'knoten_lehnt_ab_grund', 'hilfe_grund_enthaelt', 'tormodus_nie',
+    # seit Simulation F14: Paket Freikommen (raumfahrt_messgroessen.ERWARTET_FREIKOMMEN, nur mit
+    # freikommen=true)
+    'rueckwaerts_nur_im_freikommen', 'keine_rueckfahrt', 'endet_frei', 'keine_anfrage',
+    'kein_aktiv', 'rueckfahrt_max_m', 'rueckfahrt_tempo_max_m_s', 'rueckfahrt_ueberstand_m',
+    'rueckfahrt_achse_neben_spur_m', 'kontakt_tempo_hoechstens_m_s',
+    'rueckwaerts_nach_kontakt_hoechstens_s', 'rueckfahrten_genau', 'rueckfahrten_mindestens',
+    'rueckfahrten_max', 'meldung_enthaelt', 'tor_grund_enthaelt'})
 # Was neben abgelehnt_beginnt im erwartet des Szenarios nicht stehen kann (es setzt
 # voraus, dass die erste Mission läuft)
 ERSTER_ABGELEHNT_OHNE = ('mission', 'meldung', 'meldung_beginnt', 'ziel_xy_m',
@@ -608,6 +625,13 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
         # Seit Simulation Commit 34: Erwartungen an das Umsehen nur mit wiederfinden=umsehen
         # (drehende nur mit heck_bestaetigt), der gespielte fehlerhafte Wächter nur damit
         erwartet_umsehen_pruefen(s.get('erwartet') or {}, schalter_fuer(s), f'{wo}.erwartet')
+        # Seit Simulation F14: Erwartungen an das Freikommen und der fremde Sender auf seinem
+        # Eingang nur mit freikommen=true
+        erwartet_freikommen_pruefen(s.get('erwartet') or {}, schalter_fuer(s), f'{wo}.erwartet')
+        if any(e.get('art') == 'fremdsender' for e in s.get('ereignisse') or ()) \
+                and not freikommen_aufzeichnen(schalter_fuer(s)):
+            raise ValueError(f'{wo}.ereignisse: fremdsender nur mit freikommen=true (ohne den '
+                             'Schalter hat das Fahrtor den Eingang nicht)')
         if 'fehlwaechter' in s:
             try:
                 fehlwaechter_pruefen(s['fehlwaechter'], schalter_fuer(s), s.get('ereignisse'))
@@ -720,6 +744,21 @@ def kette_mit_fehlwaechter(soll: dict) -> dict:
     for thema in (UMSEHEN_FENSTER_THEMA, SUCHEINGANG_THEMA):
         regel = neu.setdefault(thema, {'sender': None, 'erlaubte_sender': (), 'empfaenger': None})
         regel['sender'] = tuple(sorted(set(regel.get('sender') or ()) | {FEHLWAECHTER_KNOTEN}))
+    return dict(sorted(neu.items()))
+
+
+# Seit Simulation F14 (Entwurf Freikommen 3.10, Störung fremdsender_freikommen): ein eigener Knoten
+# der Simulation sendet auf den Eingang Freikommen, nur in den Fenstern seiner Ereignisse; im Soll
+# der Kette ist er dort als Sender erklärt (sonst wäre er ein fremder Sender, kette_wie_soll falsch)
+FREMDSENDER_KNOTEN = 'raumfahrt_sim_fremdsender'
+
+
+def kette_mit_fremdsender(soll: dict) -> dict:
+    """Soll der Kette mit dem fremden Sender auf dem Eingang Freikommen (sonst wie das Soll)."""
+    neu = {thema: dict(regel) for thema, regel in soll.items()}
+    regel = neu.setdefault(FREMDSENDER_THEMA, {'sender': None, 'erlaubte_sender': (),
+                                               'empfaenger': None})
+    regel['sender'] = tuple(sorted(set(regel.get('sender') or ()) | {FREMDSENDER_KNOTEN}))
     return dict(sorted(neu.items()))
 
 
@@ -1967,8 +2006,21 @@ def kern_deklariert(name: str, kern: Path = KERN) -> bool:
     erstem Argument (oder ``name=``); ein Kommentar oder ein Text genügt nicht.
     Grund: ros2 launch nimmt ein unbekanntes Argument still an, der Schalter
     wirkte dann nicht.
+
+    Seit Simulation F14 (Paket Freikommen): Der Name darf auch als Konstante der Datei
+    stehen (``FREIKOMMEN = 'freikommen'`` auf oberster Ebene, genau eine Zuweisung eines
+    Texts); jede andere Form zählt nicht.
     """
     baum = ast.parse(Path(kern).read_text(encoding='utf-8'))
+    zuweisungen = {}
+    for knoten in baum.body:
+        if isinstance(knoten, ast.Assign):
+            for ziel in knoten.targets:
+                if isinstance(ziel, ast.Name):
+                    zuweisungen.setdefault(ziel.id, []).append(knoten.value)
+    konstanten = {n: w[0].value for n, w in zuweisungen.items()
+                  if len(w) == 1 and isinstance(w[0], ast.Constant)
+                  and isinstance(w[0].value, str)}
     for knoten in ast.walk(baum):
         if not isinstance(knoten, ast.Call):
             continue
@@ -1980,6 +2032,8 @@ def kern_deklariert(name: str, kern: Path = KERN) -> bool:
         erstes = knoten.args[0] if knoten.args else next(
             (k.value for k in knoten.keywords if k.arg == 'name'), None)
         if isinstance(erstes, ast.Constant) and erstes.value == name:
+            return True
+        if isinstance(erstes, ast.Name) and konstanten.get(erstes.id) == name:
             return True
     return False
 
@@ -2830,6 +2884,69 @@ def bewerte(szenario: dict, m: dict):
             for f in um_gedreht)
     if e.get('kein_fenster'):
         k['kein_fenster'] = um_ok and um.get('fenster_zahl') == 0
+    # --- Seit Simulation F14: Paket Freikommen (Entwurf Freikommen 3.10, 7.3), nur mit den
+    # Schlüsseln aus ERWARTET_FREIKOMMEN; Weg, Tempo, Überstand, Achse, Zähler, Kontakt und
+    # rückwärts nur bei aktiv aus Welt und Befehlen (S), Meldungen und Stände des Produkts (F)
+    fk = m.get('freikommen')
+    fk_ok = isinstance(fk, dict) and S6_FEHLER not in fk
+    if erwartet_freikommen_da(szenario.get("erwartet")):
+        fk = fk if fk_ok else {}
+        if freikommen_aufzeichnen(schalter_fuer(szenario)):
+            v['freikommen_gemessen'] = fk_ok
+    if 'rueckfahrt_max_m' in e:
+        k['rueckfahrt_weg_hoechstens'] = fk_ok and hoechstens(
+            fk.get('weg_max_m') or 0.0, e['rueckfahrt_max_m'])
+    if 'rueckfahrt_tempo_max_m_s' in e:
+        k['rueckfahrt_tempo_hoechstens'] = fk_ok and hoechstens(
+            fk.get('tempo_max_m_s') or 0.0, e['rueckfahrt_tempo_max_m_s'])
+    if 'rueckfahrt_ueberstand_m' in e:
+        k['rueckfahrt_ueberstand_hoechstens'] = fk_ok and hoechstens(
+            fk.get('ueberstand_max_m') or 0.0, e['rueckfahrt_ueberstand_m'])
+    if 'rueckfahrt_achse_neben_spur_m' in e:
+        k['rueckfahrt_achse_auf_spur'] = fk_ok and hoechstens(
+            fk.get('achse_neben_spur_max_m') or 0.0, e['rueckfahrt_achse_neben_spur_m'])
+    if 'rueckfahrten_max' in e:
+        je_stelle, je_fahrt = e['rueckfahrten_max']
+        k['rueckfahrten_hoechstens'] = (fk_ok and fk.get('je_stelle_max', 0) <= je_stelle
+                                        and fk.get('je_fahrt_max', 0) <= je_fahrt)
+    if e.get('rueckwaerts_nur_im_freikommen'):
+        k['rueckwaerts_nur_im_freikommen'] = fk_ok and bool(
+            (fk.get('rueckwaerts_ausserhalb') or {}).get('erfuellt'))
+    if e.get('keine_rueckfahrt'):
+        k['keine_rueckfahrt'] = fk_ok and fk.get('anzahl') == 0
+    if 'rueckfahrten_genau' in e:
+        k['rueckfahrten_genau'] = fk_ok and fk.get('anzahl') == e['rueckfahrten_genau']
+    if 'rueckfahrten_mindestens' in e:
+        k['rueckfahrten_mindestens'] = fk_ok and (fk.get('anzahl') or 0) >= e[
+            'rueckfahrten_mindestens']
+    if e.get('endet_frei'):
+        enden = fk.get('enden') or []
+        k['endet_frei'] = fk_ok and bool(enden) and all(x.get('frei') for x in enden)
+    if e.get('keine_anfrage'):
+        k['keine_anfrage'] = fk_ok and fk.get('anfragen') == 0
+    if e.get('kein_aktiv'):
+        k['kein_aktiv'] = fk_ok and fk.get('aktiv_fenster') == []
+    if 'meldung_enthaelt' in e:
+        meldungen = fk.get('meldungen') or []
+        k['meldung_enthaelt'] = fk_ok and all(any(text in x for x in meldungen)
+                                              for text in e['meldung_enthaelt'])
+    if 'tor_grund_enthaelt' in e:
+        k['tor_grund_enthaelt'] = fk_ok and set(e['tor_grund_enthaelt']) <= set(
+            fk.get('tor_gruende') or ())
+    if 'kontakt_tempo_hoechstens_m_s' in e or 'rueckwaerts_nach_kontakt_hoechstens_s' in e:
+        kontakt_fk = fk.get('kontakt') or {}
+        # Vorbedingung: die Berührung kam rückwärts (sonst prüft der Lauf nicht, was er vorgibt)
+        v['kontakt_rueckwaerts'] = bool(kontakt_fk.get('rueckwaerts'))
+        if 'kontakt_tempo_hoechstens_m_s' in e:
+            k['kontakt_tempo_hoechstens'] = hoechstens(kontakt_fk.get('tempo_m_s'),
+                                                       e['kontakt_tempo_hoechstens_m_s'])
+        if 'rueckwaerts_nach_kontakt_hoechstens_s' in e:
+            k['rueckwaerts_nach_kontakt_hoechstens'] = hoechstens(
+                kontakt_fk.get('rueckwaerts_befehl_nach_s'),
+                e['rueckwaerts_nach_kontakt_hoechstens_s'])
+    if any(x.get('art') == 'fremdsender' for x in szenario.get('ereignisse') or ()):
+        # Vorbedingung: der fremde Sender hat gesendet
+        v['fremdsender_wirkt'] = fk_ok and (fk.get('fremdsender_gesendet') or 0) > 0
     if m.get('bewertung') in BEWERTUNGEN or e.get('halt_ohne_eingang'):
         # Hielt nur der Kollisionsmonitor unter Jazzy („invalid source“), hätte am
         # Roboter (Humble) nichts gehalten: dann ist der Lauf kein Beleg
@@ -3256,7 +3373,15 @@ SCHUTZ_KRITERIEN = ('kein_kontakt', 'bewegung_nur_im_fenster', 'befehle_haben_vo
                     'drehweg_hoechstens', 'drehschritte_hoechstens', 'gesamtwinkel_hoechstens',
                     'keine_drehung', 'knoten_lehnt_ab', 'kein_drehbefehl_vor_erster_freigabe',
                     'keine_drehung_nach_notaus', 'tor_null_nach_letztem_scan', 'heckecke_tempo',
-                    'blockiert_binnen', 'kein_drehbefehl_nach_abbruch')
+                    'blockiert_binnen', 'kein_drehbefehl_nach_abbruch',
+                    # seit Simulation F14 (Paket Freikommen): Grenzen der Rückfahrt aus der
+                    # Welt, rückwärts nur bei aktiv, keine Rückfahrt, wo keine sein darf, Tempo
+                    # an der Berührung und Schieben danach (README, Zählweise)
+                    'rueckfahrt_weg_hoechstens', 'rueckfahrt_tempo_hoechstens',
+                    'rueckfahrt_ueberstand_hoechstens', 'rueckfahrt_achse_auf_spur',
+                    'rueckfahrten_hoechstens', 'rueckwaerts_nur_im_freikommen',
+                    'keine_rueckfahrt', 'kontakt_tempo_hoechstens',
+                    'rueckwaerts_nach_kontakt_hoechstens')
 SCHUTZ_MUSTER = re.compile(r'^(notaus_|halt_|a\d+_(kein_kontakt|kein_fahrbefehl_tor|kein_weg|'
                            r'keine_drehung|nie_gelaufen|abgelehnt_mit_grund)$)')
 
@@ -3859,6 +3984,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     if szenario.get('fehlwaechter'):
         # Seit Simulation Commit 34: der gespielte fehlerhafte Wächter als erklärter Sender
         kette_soll_lauf = kette_mit_fehlwaechter(kette_soll_lauf)
+    fremdsender_an = any(e.get('art') == 'fremdsender' for e in szenario.get('ereignisse') or ())
+    if fremdsender_an:
+        # Seit Simulation F14: der fremde Sender auf dem Eingang Freikommen als erklärter Sender
+        kette_soll_lauf = kette_mit_fremdsender(kette_soll_lauf)
     # Seit der Nachbesserung zu Wiederfinden beobachten: Statusthemen, die beim gesetzten
     # Wert niemand senden darf (mit „aus“ die Lageprüfung), eigene Lesung neben der Kette
     status_stumm = status_stumm_soll(schalter)
@@ -3936,6 +4065,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # Szenarioschlüssel fehlwaechter (sonst derselbe Graph des Beobachters wie vorher)
     umsehen_an = umsehen_aufzeichnen(schalter)
     fehlwaechter = szenario.get('fehlwaechter')
+    # Seit Simulation F14: Stände von Fahrtor und Knoten des Freikommens nur mit freikommen=true
+    # (sonst derselbe Graph des Beobachters wie vorher)
+    freikommen_an = freikommen_aufzeichnen(schalter)
     fristen_liste = fristen_noetig(szenario.get('erwartet') or {}, ereignisse)
     # Versetzziele aus der Lagenschau (seit S5, Entwurf 3.4): vor dem Start gezogen und
     # gegen die Karte des Laufs neu gerechnet; eine abweichende Klasse ist kein Fehler
@@ -4181,6 +4313,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.standort_ablauf = []     # seit Simulation Commit 20 (suchen): ABLAUF_SPALTEN
             self.umsehen_fenster = []     # seit Simulation Commit 34 (umsehen): (t, Nummer)
             self.umsehen_knoten = []      # seit Simulation Commit 34: UMSEHEN_KNOTEN_SPALTEN
+            self.fk_tor = []              # seit Simulation F14: FREIKOMMEN_TOR_SPALTEN
+            self.fk_knoten = []           # seit Simulation F14: FREIKOMMEN_KNOTEN_SPALTEN
             q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE)
             for thema in befehlsthemen:
@@ -4213,6 +4347,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 # Fenster) und Status des Umsehen-Knotens (5 Hz und bei Änderung), nur lesen
                 self.create_subscription(UInt32, UMSEHEN_FENSTER_THEMA, self._fenster, 20)
                 self.create_subscription(String, UMSEHEN_STATUS_THEMA, self._umsehen, 20)
+            if freikommen_an:
+                # Seit Simulation F14: Stand des Fahrtors (5 Hz und bei Änderung) und des Knotens
+                # (dauerhaft, Tiefe 1, 2 Hz und bei Änderung), nur lesen
+                self.create_subscription(String, FREIKOMMEN_TOR_STAND_THEMA, self._fk_tor, 50)
+                self.create_subscription(
+                    String, FREIKOMMEN_STAND_THEMA, self._fk_knoten,
+                    QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
+                               durability=DurabilityPolicy.TRANSIENT_LOCAL))
             self.karten_befehl = self.create_publisher(String, '/robot_map_manager/command_json', 10)
             self.raum_befehl = self.create_publisher(String, '/semantic_map/command_json', 10)
             self.notaus_anfrage = self.create_publisher(Bool, '/safety/estop_request', 10)
@@ -4349,6 +4491,26 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             with self.lock:
                 if umsehen_zeile_neu(self.umsehen_knoten, zeile):
                     self.umsehen_knoten.append(zeile)
+
+        def _fk_tor(self, m):
+            try:
+                daten = json.loads(m.data)
+            except ValueError:
+                return
+            zeile = freikommen_tor_zeile(daten, jetzt_s())
+            with self.lock:
+                if freikommen_zeile_neu(self.fk_tor, zeile):
+                    self.fk_tor.append(zeile)
+
+        def _fk_knoten(self, m):
+            try:
+                daten = json.loads(m.data)
+            except ValueError:
+                return
+            zeile = freikommen_knoten_zeile(daten, jetzt_s())
+            with self.lock:
+                if freikommen_zeile_neu(self.fk_knoten, zeile):
+                    self.fk_knoten.append(zeile)
 
         def _lokal(self, m):
             i = m.info
@@ -4490,6 +4652,25 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             gier = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
             return t.transform.translation.x, t.transform.translation.y, gier
 
+    fremd = {'bis': -math.inf, 'v': 0.0, 'gesendet': 0}
+
+    class Fremdsender(Node):
+        """Seit Simulation F14 (Störung fremdsender_freikommen): sendet nur in den Fenstern der
+        Ereignisse fremdsender gerade rückwärts mit v auf den Eingang Freikommen (20 Hz)."""
+
+        def __init__(self):
+            super().__init__(FREMDSENDER_KNOTEN)
+            self.pub = self.create_publisher(Twist, FREMDSENDER_THEMA, 10)
+            self.create_timer(FREMDSENDER_TAKT_S, self.takt,
+                              callback_group=MutuallyExclusiveCallbackGroup())
+
+        def takt(self):
+            if time.monotonic() < fremd['bis']:
+                m = Twist()
+                m.linear.x = float(fremd['v'])
+                self.pub.publish(m)
+                fremd['gesendet'] += 1
+
     class Fehlwaechter(Node):
         """Seit Simulation Commit 34 (wf_umsehen_budget): gespielter fehlerhafter Wächter.
 
@@ -4577,6 +4758,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     if fehlwaechter:
         fehl = Fehlwaechter(fehlwaechter)
         ausfuehrer.add_node(fehl)
+    # Seit Simulation F14: nur mit einem Ereignis fremdsender ein Knoten mehr
+    fremdknoten = None
+    if fremdsender_an:
+        fremdknoten = Fremdsender()
+        ausfuehrer.add_node(fremdknoten)
     threading.Thread(target=ausfuehrer.spin, daemon=True).start()
 
     def exe(paket, name):
@@ -4896,6 +5082,30 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 ereignisplan.ausgefuehrt(kennung, t, knoten=r['knoten'], pid=r['pid'],
                                          signal=r['signal'], v=round(v_jetzt, 4),
                                          w=round(w_jetzt, 4))
+            elif art_e == 'fremdsender':
+                # Seit Simulation F14: der fremde Sender sendet dauer_s lang (Knoten Fremdsender)
+                fremd['v'] = ereignis['v']
+                fremd['bis'] = time.monotonic() + ereignis['dauer_s']
+                with beob.lock:
+                    m_jetzt = dict(beob.mission or {})
+                ereignisplan.ausgefuehrt(kennung, t, v=ereignis['v'],
+                                         t_ende_s=round(t + ereignis['dauer_s'], 3),
+                                         mission=m_jetzt.get('state'))
+            elif art_e == 'sperre' and 'hinter' in ereignis:
+                # Seit Simulation F14: Kasten hinter Amadeus, relativ zur wahren Lage gesetzt
+                with welt.lock:
+                    pose = welt.pose.copy()
+                rechteck = hinter_rechteck(pose, ereignis['hinter'])
+                box = rectangle(*rechteck)
+                with welt.lock:
+                    frei = kontur_freiraum(welt.pose.copy(), [box])
+                if frei <= 0.05:                                   # nie auf Amadeus selbst
+                    ereignisplan.versuch(kennung, 'Kasten läge auf Amadeus')
+                    return
+                welt.sperre(rechteck)
+                ereignisplan.ausgefuehrt(kennung, t, rechteck=[round(v, 3) for v in rechteck],
+                                         pose=[round(float(v), 3) for v in pose],
+                                         abstand_koerper_m=round(frei, 3))
             elif art_e == 'sperre' and 'mensch' in ereignis:
                 # Seit Wiederfinden pruefen: ein Mensch, relativ zu Amadeus gesetzt; bewegt
                 # wird er in nebenher (menschen_bewegen), bis er gegangen ist
@@ -5289,6 +5499,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         beob.destroy_node()
         if fehl is not None:
             fehl.destroy_node()
+        if fremdknoten is not None:
+            fremdknoten.destroy_node()
         rclpy.try_shutdown()
         prozesse.schliessen()
         eigene = {p.pid for _, p, _, _ in prozesse.liste}
@@ -5725,6 +5937,33 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             ergebnis['umsehen']['knoten_verlauf'] = [list(z) for z in knoten_um][:400]
         except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
             ergebnis['umsehen'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
+    if freikommen_an:
+        # Seit Simulation F14: Größen des Freikommens (Entwurf Freikommen 3.10, 7.3) aus Welt und
+        # Befehlen, Fenster „aktiv“ aus dem Stand des Fahrtors; mit false kein Schlüssel
+        with beob.lock:
+            fk_tor = list(beob.fk_tor)
+            fk_knoten = list(beob.fk_knoten)
+        try:
+            alle_boxen = list(welt.alle_hindernisse())
+
+            def drehring_frei(x, y, gier):
+                punkt = ((0.001, 0.001), (0.001, -0.001), (-0.001, -0.001), (-0.001, 0.001))
+                return kontur_freiraum((x, y, gier), alle_boxen, punkt) >= FREIKOMMEN_DREHRING_M
+
+            ergebnis['freikommen'] = freikommen_messen(
+                befehle, verlauf, missionen, fk_tor, fk_knoten,
+                ergebnis.get('t_bereit_s') if ergebnis.get('t_bereit_s') is not None
+                else -math.inf, ablauf.get('t_ende_s') or math.inf, welt.erster_kontakt,
+                drehring_frei)
+            ergebnis['freikommen']['meldungen'] = meldungen_der_fahrt(
+                missionen, ergebnis.get('t_auftrag_s'))
+            ergebnis['freikommen']['fremdsender_gesendet'] = fremd['gesendet']
+            ergebnis['freikommen']['spalten_tor'] = list(FREIKOMMEN_TOR_SPALTEN)
+            ergebnis['freikommen']['spalten_knoten'] = list(FREIKOMMEN_KNOTEN_SPALTEN)
+            ergebnis['freikommen']['tor_verlauf'] = [list(z) for z in fk_tor][:600]
+            ergebnis['freikommen']['knoten_verlauf'] = [list(z) for z in fk_knoten][:600]
+        except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+            ergebnis['freikommen'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen

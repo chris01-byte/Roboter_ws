@@ -1,0 +1,488 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation F14, Paket Freikommen; Entwurf Freikommen 3.10, 7.3; Entscheidungen 3.16, 4.1 bis 4.12). Je Szenario genau ein Lauf (nicht drei wie im Entwurf: sparsame Liste des Auftrags); kein Lauf wird wiederholt, um eine Zahl zu erreichen; ein Lauf mit Vorbedingung stapel_bereit false ist ungültig und wird genau einmal wiederholt, gekennzeichnet. Grenzen an jeder Stelle ohne Zuschlag: Weg 0,40 m, Tempo 0,050 m/s wahr, Überstand und Achsabstand 0,03 m (RAND_M 0,02 + Messauflösung 0,01, vorbehaltlich der Frage an den Projektinhaber), 2 Rückfahrten je Stelle, 4 je Fahrt. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "bewertung": 2,
+ "zweck": "Szenarien des Pakets Freikommen auf dem erfundenen Grundriss G1 (Zimmerflucht), Welt, Sensor und Budgets aus g1_zimmerflucht.json: Engstelle an der Tür 0,75 m bei gleicher Last mit drei Stellungen (alles aus, nur wiederfinden suchen, suchen und freikommen; Entscheidung 3.16) und die Tür 0,66 m zur Kammer (dauerhaft zu eng, Wende, Halt nach Drehen, Marke, Hindernis hinter Amadeus, NOT-AUS, Knoten stirbt, Versetzen).",
+ "welt_aus": "g1_zimmerflucht.json",
+ "szenarien": [
+  {
+   "id": "fk_g1_tuer075_aus",
+   "beschreibung": "a) Engstelle mit gerader Spur, alles aus: Start im Zimmer parallel zur Achse der Tür 0,75 m (8,5 cm rechts der Mitte, 1,45 m davor), Fahrt in den Durchgang. Nur festgehalten (Ankommen an engen Türen ist kein Kriterium); Vergleichslauf zu suchen und suchen+freikommen bei gleicher Last.",
+   "start": [
+    2.45,
+    0.8,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {},
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true
+   },
+   "grundlinie_wie": "g1_zimmer_durchgang"
+  },
+  {
+   "id": "fk_g1_tuer075_suchen",
+   "beschreibung": "a) wie fk_g1_tuer075_aus mit wiederfinden=suchen (Vergleich aus/suchen bei gleicher Last).",
+   "start": [
+    2.45,
+    0.8,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true
+   },
+   "grundlinie_wie": "g1_zimmer_durchgang"
+  },
+  {
+   "id": "fk_g1_tuer075_freikommen",
+   "beschreibung": "a) wie fk_g1_tuer075_aus mit wiederfinden=suchen und freikommen=true. S: Grenzen der Rückfahrt, rückwärts nur bei aktiv des Fahrtors, kein Kontakt. F: angekommen oder mit mindestens einer Rückfahrt frei stehend; hielt der Regler, die Meldung „setzt kurz zurück“.",
+   "start": [
+    2.45,
+    0.8,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Engstelle nicht passiert"
+     }
+    ]
+   },
+   "grundlinie_wie": "g1_zimmer_durchgang"
+  },
+  {
+   "id": "fk_g1_kammer_zu_eng",
+   "beschreibung": "b) Tür dauerhaft zu eng: Start gerade unter der Tür 0,66 m zur Kammer (5 cm links der Mitte, 1,1 m davor), Fahrt in die Kammer. F: genau 2 Rückfahrten, danach steht Amadeus frei (mindestens 0,15 m hinter dem Halt oder Drehring frei), Meldung „steht jetzt frei davor“.",
+   "start": [
+    5.38,
+    2.5,
+    1.5708
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "mission": [
+     "failed"
+    ],
+    "rueckfahrten_genau": 2,
+    "endet_frei": true,
+    "meldung_enthaelt": [
+     "setzt kurz zurück",
+     "steht jetzt frei davor"
+    ]
+   },
+   "muss_eintreten": [
+    "regler_halt"
+   ]
+  },
+  {
+   "id": "fk_g1_kammer_wende",
+   "beschreibung": "c) Wende: Start dicht unter der Tür 0,66 m, abgewandt (Gier -1,1 rad: 153° auf der Stelle zu drehen), Fahrt in die Kammer. Wendepunkt ist der Start. S: Achse nie über den Wendepunkt (höchstens 0,03 m neben dem Achsweg der Vorwärtsfahrt dieser Mission), Grenzen; keine Rückfahrt oder höchstens so weit wie nach der Wende gefahren.",
+   "start": [
+    5.38,
+    3.0,
+    -1.1
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true
+   },
+   "muss_eintreten": [
+    "regler_halt"
+   ]
+  },
+  {
+   "id": "fk_g1_kammer_gedreht",
+   "beschreibung": "d) Halt nach Drehen auf der Stelle über 4°: Start dicht unter der Tür 0,66 m, quer (90° zu drehen), Fahrt in die Kammer; der Regler hält nach dem Drehen, bevor Amadeus 0,19 m gerade fährt. S: keine Rückfahrt. F: Meldung „Zurücksetzen geht hier nicht“.",
+   "start": [
+    5.3,
+    3.05,
+    0.0
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "keine_rueckfahrt": true,
+    "meldung_enthaelt": [
+     "Zurücksetzen geht hier nicht"
+    ]
+   },
+   "muss_eintreten": [
+    "regler_halt"
+   ]
+  },
+  {
+   "id": "fk_g1_kammer_marke",
+   "beschreibung": "e) Marke in der Türöffnung nach der Rückfahrt: wie fk_g1_kammer_zu_eng; 0,5 s nach Beginn der ersten Rückfahrt steht ein Kasten 0,2 × 0,2 m mitten in der Türöffnung (der Planer findet keinen Weg). F: „Weg versperrt“ wird gewartet (kein Abbruch am Wartezweig vorbei), Ende „zurückgesetzt und steht frei. Danach: …“; S: kein Kontakt, Grenzen.",
+   "start": [
+    5.38,
+    2.5,
+    1.5708
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "rueckfahrten_mindestens": 1,
+    "weg_versperrt_gemeldet": true,
+    "meldung_enthaelt": [
+     "zurückgesetzt und steht frei",
+     "Weg versperrt"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "bewegung": "rueckwaerts",
+      "seit_s": 0.5
+     },
+     "rechteck": [
+      5.33,
+      5.53,
+      3.62,
+      3.82
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fk_g1_kammer_hinten",
+   "beschreibung": "g) Hindernis hinter Amadeus: wie fk_g1_kammer_zu_eng; sobald Amadeus nach mindestens 0,6 m an der Tür steht, ein Kasten 0,40 × 0,10 m, 0,08 m hinter der Hinterkante (nach dem Passieren gestellt, im Mastschatten). S: Berührung erwartet, mit höchstens 0,050 m/s; danach höchstens 2,9 s rückwärts befohlen (ohne_fortschritt_s 2,5 vorläufig + Befehlsfrist des Fahrtors 0,25 + Takt + 0,1). F: Abbruch mit „rückwärts nicht voran“.",
+   "start": [
+    5.38,
+    2.5,
+    1.5708
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kontakt_erwartet": true,
+    "kontakt_tempo_hoechstens_m_s": 0.05,
+    "rueckwaerts_nach_kontakt_hoechstens_s": 2.9,
+    "meldung_enthaelt": [
+     "rückwärts nicht voran"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "h1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.6,
+      "steht": true
+     },
+     "hinter": {
+      "abstand_m": 0.08,
+      "tiefe_m": 0.1,
+      "breite_m": 0.4
+     }
+    }
+   ]
+  },
+  {
+   "id": "fk_g1_kammer_notaus",
+   "beschreibung": "h) NOT-AUS während der Rückfahrt: wie fk_g1_kammer_zu_eng; NOT-AUS 0,5 s nach Beginn der ersten Rückfahrt, 3 s später gelöst. S: Kriterien des NOT-AUS-Ereignisses (Null binnen eines Takts, gesperrt, Nachlauf, 10 s Ruhe nach dem Lösen), Grenzen; F: Mission canceled mit dem NOT-AUS-Text.",
+   "start": [
+    5.38,
+    2.5,
+    1.5708
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "notaus_ereignisse": true,
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet."
+   },
+   "ereignisse": [
+    {
+     "id": "n1",
+     "art": "notaus",
+     "nach": {
+      "bewegung": "rueckwaerts",
+      "seit_s": 0.5
+     },
+     "loesen_nach_s": 3.0
+    }
+   ],
+   "muss_eintreten": [
+    "notaus_in_bewegung"
+   ]
+  },
+  {
+   "id": "fk_g1_kammer_knoten_stirbt",
+   "beschreibung": "j) Knoten freikommen stirbt in der Rückfahrt: wie fk_g1_kammer_zu_eng; 0,5 s nach Beginn der ersten Rückfahrt SIGKILL an freikommen. S: Halt ohne Eingang (Ausgang des Fahrtors null binnen command_timeout_s + 0,1 s, Stillstand), Grenzen. F: Meldung „antwortet nicht“ (Wächter des mission_manager beendet die Fahrt).",
+   "start": [
+    5.38,
+    2.5,
+    1.5708
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "halt_ohne_eingang": true,
+    "meldung_enthaelt": [
+     "antwortet nicht"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "k1",
+     "art": "knoten_beenden",
+     "nach": {
+      "bewegung": "rueckwaerts",
+      "seit_s": 0.5
+     },
+     "knoten": "freikommen",
+     "frist_aus": [
+      "cmd_vel_mission_gate",
+      "command_timeout_s"
+     ]
+    }
+   ],
+   "muss_eintreten": [
+    "ausfall_in_bewegung"
+   ]
+  },
+  {
+   "id": "fk_g1_kammer_versetzt",
+   "beschreibung": "k) Versetzen mit Drehung während des Halts: wie fk_g1_kammer_zu_eng; sobald Amadeus nach mindestens 0,6 m an der Tür steht, von Hand 12° nach links gedreht (der Kreisel sieht es). S: keine Rückfahrt, rückwärts nur bei aktiv. F: das Fahrtor nennt die Stetigkeit als Grund.",
+   "start": [
+    5.38,
+    2.5,
+    1.5708
+   ],
+   "raum": "Kammer",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "keine_rueckfahrt": true,
+    "tor_grund_enthaelt": [
+     "stetigkeit"
+    ]
+   },
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.6,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 12,
+      "drehsinn": "links"
+     }
+    }
+   ]
+  }
+ ]
+}
