@@ -99,9 +99,10 @@ verloren“ oder „Der Laser passt nicht mehr zur Karte“. Scheitert beim erst
 Start der erste Suchauftrag (`cause` `start`), heißt es „Standort beim Start
 noch nicht gefunden. Amadeus sucht (Suche n von m).“, und die spätere
 Freigabe heißt nicht „wiedergefunden“. „Braucht Hilfe“ rät wie `AGENTS.md`
-(„Amadeus bei laufendem Start nicht von Hand versetzen“) und das
-Prüfwerkzeug: „… Start beenden, Amadeus an eine freie Stelle schieben und
-neu starten.“
+(Ausnahme vom 12.12.2026, KONZEPT 10.17) und das Prüfwerkzeug: „… an eine
+freie Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen,
+dann sucht er von selbst neu. Sucht er nicht neu: Start beenden und neu
+starten.“ Die Odometrie sieht beim Schieben nur die Drehung (K-6k).
 Tests: `test/test_standort_meldungen.py`.
 
 ## Read-only Vertrag zur semantischen Karte

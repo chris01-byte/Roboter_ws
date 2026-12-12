@@ -79,11 +79,13 @@ T_VERDECKT = (
 T_WIEDERGEFUNDEN = 'Standort wiedergefunden. Fahrt neu beauftragen.'
 T_GESTUETZT = 'Standort nur gestützt: etwas Neues verdeckt die Sicht.'
 T_UNBEKANNT = 'Standort unbekannt: keine Meldung des Wächters.'
-# Gegenpruefung D2: Rat wie AGENTS.md und raumfahrt_pruefen (Start beenden,
-# dann schieben), nicht "schieben, er sucht dann von selbst neu".
+# Entscheidung 12.12.2026 (KONZEPT 10.17): bei "braucht Hilfe" schieben und
+# dabei drehen, er sucht von selbst neu; Neustart nur als Rueckfall.
 T_HILFE = (
-    'Amadeus findet seinen Standort nicht und braucht Hilfe: Start beenden, '
-    'Amadeus an eine freie Stelle schieben und neu starten.')
+    'Amadeus findet seinen Standort nicht und braucht Hilfe: an eine freie '
+    'Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen, '
+    'dann sucht er von selbst neu. Sucht er nicht neu: Start beenden und neu '
+    'starten.')
 E_VERLOREN = 'Raumfahrt beendet: Standort verloren.'
 # Gegenpruefung (Neues im Blick, Entscheidung 3.12 a): nicht "verloren".
 T_UNBESTAETIGT_OHNE_SUCHE = (
@@ -199,20 +201,29 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(P.LOCALIZATION_TEXT_SEARCHING_START, T_SUCHE_START)
 
     def test_hilfe_raet_wie_agents_und_pruefwerkzeug(self):
-        """Gegenpruefung D2: AGENTS.md verbietet das Versetzen bei laufendem
-        Start; das Pruefwerkzeug raet deshalb zum Neustart. Der Text in der
-        App raet nicht das Gegenteil."""
+        """Entscheidung 12.12.2026 (KONZEPT 10.17): Bei "braucht Hilfe" (nur
+        Stufe suchen) darf Amadeus bei laufendem Start geschoben werden; der
+        Waechter sucht nach Bewegung ohne Befehl selbst neu. Die Odometrie
+        sieht beim Schieben nur die Drehung, darum "dabei etwas drehen" und
+        der Neustart als Rueckfall. App, AGENTS.md und Pruefwerkzeug raten
+        dasselbe (vorher Gegenpruefung D2: erst Start beenden)."""
         text = P.LOCALIZATION_TEXT_NEEDS_HELP
-        self.assertIn('Start beenden', text)
-        self.assertIn('neu starten', text)
-        self.assertNotIn('von selbst neu', text)
-        self.assertLess(text.index('Start beenden'), text.index('schieben'))
+        self.assertIn('schieben', text)
+        self.assertIn('dabei etwas drehen', text)
+        self.assertIn('von selbst neu', text)
+        # Schieben zuerst, der Neustart nur als Rueckfall danach.
+        self.assertLess(text.index('schieben'), text.index('Start beenden'))
+        self.assertIn('Sucht er nicht neu: Start beenden und neu starten', text)
         agents = (_SRC.parent / 'AGENTS.md').read_text(encoding='utf-8')
+        # Die Regel bleibt, die Ausnahme gilt nur fuer "braucht Hilfe".
         self.assertIn('Amadeus bei laufendem Start nicht von Hand versetzen', agents)
+        self.assertIn('Ausnahme (Entscheidung 12.12.2026, KONZEPT 10.17)', agents)
         werkzeug = (_SRC.parent / 'tools' / 'kartierung'
                     / 'raumfahrt_pruefen.py').read_text(encoding='utf-8')
-        self.assertIn("WIEDERFINDEN_RAT = ('Start mit einem SIGINT beenden, Amadeus "
-                      "an eine Stelle schieben", werkzeug)
+        self.assertIn("WIEDERFINDEN_HILFE_RAT = 'der Wächter braucht Hilfe (Stufe "
+                      "suchen): ' + WIEDERFINDEN_SCHIEBEN_RAT", werkzeug)
+        self.assertIn("'die Mitte des Raums) und dabei etwas drehen, der Wächter "
+                      "sucht dann '", werkzeug)
 
     def test_texte_stehen_woertlich_im_quelltext(self):
         # Lehre aus K-6k: Was ein Auftrag mit grep sucht, steht so im Code.
@@ -228,8 +239,10 @@ class StandortTexteTests(unittest.TestCase):
                 "'Amadeus sieht sich um: dreht auf der Stelle'",
                 '(Suche {current} von {orders_max})',
                 '(Schritt {step} von {steps})',
-                'Amadeus findet seinen Standort nicht und braucht Hilfe: '
-                'Start beenden, ',
+                'Amadeus findet seinen Standort nicht und braucht Hilfe: an eine '
+                'freie ',
+                'dann sucht er von selbst neu. Sucht er nicht neu: Start beenden '
+                'und neu ',
                 "'Standort wiedergefunden. Fahrt neu beauftragen.'",
                 'Standort nur gestützt: etwas Neues verdeckt die Sicht.',
                 "'Standort unbekannt: keine Meldung des Wächters.'",

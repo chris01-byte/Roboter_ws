@@ -60,13 +60,18 @@ LOCALIZATION_TEXT_VIEW_BLOCKED = (
     'Amadeus wartet auf freie Sicht und sucht dann neu.')
 LOCALIZATION_TEXT_UNCHECKED = 'Standort nicht bestätigt: '
 LOCALIZATION_TEXT_LOOKING_AROUND = 'Amadeus sieht sich um: dreht auf der Stelle'
-# Rat wie AGENTS.md ("Amadeus bei laufendem Start nicht von Hand versetzen")
-# und das Pruefwerkzeug (raumfahrt_pruefen WIEDERFINDEN_RAT): erst den Start
-# beenden. Abweichung vom Wortlaut des Entwurfs 2.9 (Gegenpruefung D2); der
-# Integrator entscheidet, ob AGENTS.md fuer Stufe suchen gelockert wird.
+# "Braucht Hilfe" gibt es nur mit Stufe suchen. Dort darf Amadeus bei
+# laufendem Start geschoben werden (Entscheidung des Projektinhabers vom
+# 12.12.2026, KONZEPT 10.17, AGENTS.md): Der Waechter beginnt bei Bewegung
+# ohne Befehl einen neuen Fall und sucht nach dem Stillstand neu. Die
+# Odometrie sieht beim Schieben nur die Drehung (K-6k), daher "dabei etwas
+# drehen"; bleibt die neue Suche aus, ist der Neustart der Rueckfall (wie
+# raumfahrt_pruefen WIEDERFINDEN_HILFE_RAT).
 LOCALIZATION_TEXT_NEEDS_HELP = (
-    'Amadeus findet seinen Standort nicht und braucht Hilfe: Start beenden, '
-    'Amadeus an eine freie Stelle schieben und neu starten.')
+    'Amadeus findet seinen Standort nicht und braucht Hilfe: an eine freie '
+    'Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen, '
+    'dann sucht er von selbst neu. Sucht er nicht neu: Start beenden und neu '
+    'starten.')
 LOCALIZATION_TEXT_RECOVERED = 'Standort wiedergefunden. Fahrt neu beauftragen.'
 LOCALIZATION_TEXT_SUPPORTED = (
     'Standort nur gestützt: etwas Neues verdeckt die Sicht.')
