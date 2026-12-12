@@ -83,8 +83,52 @@ erlaubt; kein Auftrag am Roboter.**
   Wechsel zum Drehen auf der Stelle unter 1 cm/s rückwärts; ob das echt
   ist, zeigt nur eine Messung am Roboter. Nach einem Sprung heißt der
   Endtext nicht immer „Standort verloren“.
-- **Als Nächstes in der Cloud:** die Simulation zu `suchen` (mit
-  „Schieben bei braucht Hilfe“), dann `umsehen` und Freikommen.
+- **Simulation „suchen“** (`de6c52a..bdc0b39`, 7 Commits, zusammengeführt):
+  34 gezählte Läufe auf zwei erfundenen Grundrissen und einem dritten mit
+  zwei gleichen Zimmern. Ergebnisse (Zählungen, keine Raten):
+  - Versetzt im Stand (0,5 bis 6 m, 30 bis 150° gedreht): 10 von 10
+    wiedergefunden, Freigabe nach 11 bis 19 s. Ein Auftrag direkt nach dem
+    Versetzen wurde jedes Mal abgelehnt. Bis zur Freigabe kam kein
+    Fahrbefehl.
+  - Dreimal hintereinander versetzt: 4 von 4 Läufen, jedes Mal
+    wiedergefunden, nie „braucht Hilfe“.
+  - „Braucht Hilfe“: Nach dem Schieben mit Drehung fand er sich in 4 von 4
+    Läufen selbst wieder. Nach geradem Schieben ohne Drehung blieb er in
+    2 von 2 Läufen sicher gesperrt, wie gewollt.
+  - Zugestellt (84 % der Strahlen verdeckt): „nicht prüfbar“, nie
+    „verloren“. Ein Mensch 0,30 m vor dem Laser war harmlos. In den zwei
+    gleichen Zimmern nahm die Suche nie eine falsche Lage an.
+  - Ohne Schalter wie heute; das Befehlsprofil ist wie die Referenz.
+    tools/simulation: 595 bestanden, 7 bekannte Fehler der Umgebung.
+- **Befunde der Simulation „suchen“ und Entscheidungen des Integrators:**
+  - **Falsche Lage kurz für richtig gehalten:** Einmal in 34 Läufen
+    bestätigte die Lageprüfung nach einem Versetzen eine 4 m falsche Lage,
+    3 s lang; die Freigabe blieb 3,9 s. Ein Auftrag in diesen Sekunden wäre
+    angenommen worden; es kam keiner. Das ist eine Grenze der Stufe
+    `suchen`: Die Lageprüfung allein bemerkt nicht jedes Versetzen. Darum
+    gilt die Erlaubnis zum Schieben nur bei „braucht Hilfe“, bis „Bewegung
+    ohne Befehl“ die Freigabe entzieht (`bewegung_scharf`). Das wird als
+    Nächstes gebaut (Vorgabe aus), mit genau diesem Versetzen als
+    Prüfszenario.
+  - **Drehen von Hand auf der Stelle:** Die Freigabe blieb, die Lage
+    stimmte (Fehler höchstens 0,07 m). Der Entwurf erwartete eine neue
+    Suche; das gehört zu `bewegung_scharf`. Die zwei Läufe zählen als
+    nicht bestanden und werden dort neu gelaufen.
+  - **Tragen über Sekunden:** In der Simulation springt das Versetzen,
+    real dauert es Sekunden. Ob ein Suchauftrag schon während des Tragens
+    beginnt, wird zuerst am Jetson ohne Antrieb gezählt.
+  - **Tür 0,75 m in einem Grundriss:** 3 von 4 Fahrten mit `suchen` blieben
+    davor stehen, ohne Schalter 1 von 2. Das gehört zum Paket Freikommen,
+    dort mit einem Vergleich bei gleicher Last.
+- **Ein weiterer Fehler im Wächter behoben** (`348037f`, Gegenprüfung der
+  Korrekturen von heute): Die sofortige Meldung nach einem Urteilswechsel
+  konnte bei einem Wechsel zu „bestätigt“ eine alte Freigabe mitschicken.
+  Dann nahm der Missionsdienst einen Auftrag an, den er davor und danach
+  ablehnte. Jetzt meldet der Wächter sofort nur Wechsel, die einschränken.
+  robot_navigation: 700 bestanden, mission_manager: 199 bestanden plus
+  1 bekannter Fehler der Umgebung.
+- **Als Nächstes in der Cloud:** `bewegung_scharf` mit Simulation, dann
+  `umsehen`, dann Freikommen.
 - **Am Roboter:** Nichts läuft, es gibt keinen Auftrag. Der Stand dort hat
   kein Wiederfinden; deshalb Amadeus bei laufendem Start weiter nicht von
   Hand versetzen.
@@ -1322,12 +1366,11 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6k ausführen ([AUFTRAG.md](AUFTRAG.md)): die Aufzeichnung von
-K-6j am Jetson mit der Auswertung 4 neu rechnen, ohne Start und ohne Fahrt.
-Der Bericht zeigt, wie Amadeus an der Küchentür stand, ab wann der Laser
-nicht mehr zur Karte passte und wie weit er versetzt wurde, und ob die
-Kostenkarte bei „kein Weg“ zu war. Danach wird gebaut, zuerst in der
-Simulation und allgemein (KONZEPT 10.14): die Lage laufend prüfen und ohne
-Neustart neu suchen, dann enge Durchgänge und Freikommen. Der nächste
-Fahrauftrag folgt dem freien Erproben (KONZEPT 10.13).
+In der Cloud „Bewegung ohne Befehl entzieht die Freigabe“
+(`bewegung_scharf`, Vorgabe aus) bauen und in der Simulation prüfen, mit
+dem Versetzen aus der Simulation „suchen“ als Prüfszenario. Am Roboter
+gibt es bis dahin keinen Auftrag (siehe [AUFTRAG.md](AUFTRAG.md)). Danach
+folgen `umsehen`, Freikommen und ein Auftrag ohne Antrieb für die Stufe
+`suchen` am Jetson. Der nächste Fahrauftrag folgt dem freien Erproben
+(KONZEPT 10.13).
 
