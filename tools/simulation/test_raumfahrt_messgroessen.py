@@ -1940,6 +1940,25 @@ def test_befehle_bei_verlust_nur_bremsen_dann_null():
     # im Stand ohne Befehle: erfüllt; kein Fallen (schon zu Beginn false): kein Fenster
     assert mg.befehle_bei_verlust({}, bereit, 1.0, 12.0)['erfuellt']
     assert mg.befehle_bei_verlust(gut, [(0.0, False)], 1.0, 12.0)['fenster'] == []
+    # Gegenprüfung: ein Vorzeichenwechsel ohne exakte Null ist Anfahren, kein Bremsen
+    # (vorher galt abs(w) <= abs(w0) als Bremsen)
+    wechsel = dict(gut, **{'/cmd_vel': [(4.95, 0.0, 0.2), (5.1, 0.0, -0.1), (5.3, 0.0, 0.0)]})
+    f = mg.befehle_bei_verlust(wechsel, bereit, 1.0, 12.0)['fenster'][0]
+    assert f['cmd_vel_anfahren'] == 1 and f['erfuellt'] is False
+    rueck = dict(gut, **{'/cmd_vel': [(4.95, 0.1, 0.0), (5.1, -0.05, 0.0), (5.3, 0.0, 0.0)]})
+    assert not mg.befehle_bei_verlust(rueck, bereit, 1.0, 12.0)['erfuellt']
+    # geprüft: der Regler sendete nach dem Fallen weiter ungleich null (das Tor hatte etwas
+    # zu sperren); in Bewegung: der letzte Befehl am Antrieb vor dem Fallen war ungleich null
+    r = mg.befehle_bei_verlust(gut, bereit, 1.0, 12.0)
+    assert r['geprueft'] is False and r['in_bewegung'] is True and r['laengs'] is True
+    regler = dict(gut, **{'/cmd_vel_nav_raw': [(4.9, 0.1, 0.0), (5.2, 0.1, 0.0)]})
+    r = mg.befehle_bei_verlust(regler, bereit, 1.0, 12.0)
+    assert r['geprueft'] is True and r['fenster'][0]['regler_nicht_null'] == 1
+    leer = mg.befehle_bei_verlust(regler, [(0.0, True)], 1.0, 12.0)
+    assert leer['erfuellt'] and leer['fenster'] == [] and leer['geprueft'] is False
+    drehen = dict(gut, **{'/cmd_vel': [(4.95, 0.0, 0.2), (5.1, 0.0, 0.1), (5.3, 0.0, 0.0)]})
+    r = mg.befehle_bei_verlust(drehen, bereit, 1.0, 12.0)
+    assert r['erfuellt'] and r['in_bewegung'] and r['laengs'] is False
 
 
 def test_befehle_ohne_bestaetigung_und_annahme():

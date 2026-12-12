@@ -2682,18 +2682,33 @@ def ready_false_binnen(bereit, waechter, verlauf, proben, t_bezug, bis: float = 
     return aus
 
 
+def _gegen(wert: float, vorher: float) -> bool:
+    """Zeigt ``wert`` gegen das Vorzeichen von ``vorher`` (beide über NULL_AB)?"""
+    return abs(wert) > NULL_AB and abs(vorher) > NULL_AB and (wert > 0) != (vorher > 0)
+
+
 def befehle_bei_verlust(befehle, bereit, ab: float, bis: float) -> dict:
     """Nach jedem Fallen von ready in [ab, bis] (Fenster bis zum nächsten true oder ``bis``):
     am Ausgang des Fahrtors (/cmd_vel_nav) ab NOTAUS_SPERRE_AB_S nach dem Fallen kein Befehl
     ungleich null; am Eingang des Antriebs (/cmd_vel) bis zur ersten Null nur Bremsen (kein
-    Betrag über dem letzten Befehl vor dem Fallen), diese Null binnen VERLUST_NULL_FRIST_S,
-    danach nichts ungleich null. -> {'erfuellt', 'fenster': [...]}"""
+    Betrag über dem letzten Befehl vor dem Fallen und, seit der Gegenprüfung, kein
+    Vorzeichenwechsel gegen ihn: ein Wechsel ohne exakte Null galt sonst als Bremsen), diese
+    Null binnen VERLUST_NULL_FRIST_S, danach nichts ungleich null.
+
+    Seit der Gegenprüfung auch, ob das Fenster etwas prüfte: ``geprueft`` heißt, der Regler
+    (/cmd_vel_nav_raw) sendete nach dem Fallen weiter Werte ungleich null, das Tor hatte also
+    etwas zu sperren; ``in_bewegung`` heißt, der letzte Befehl am Antrieb vor dem Fallen war
+    ungleich null (``laengs``: mit Längstempo). Ohne Fallen ist das Kriterium leer erfüllt
+    (``fenster`` leer). -> {'erfuellt', 'fenster': [...], 'geprueft', 'in_bewegung',
+    'laengs', 'null_frist_s'}"""
     fenster = []
     for t0, t1 in ready_intervalle(bereit, False, ab, bis):
         if t0 <= ab + 1e-9:
             continue                        # war schon zu Beginn false: kein Fallen
         nav = [t for t, v, w in befehle.get('/cmd_vel_nav') or ()
                if t0 + NOTAUS_SPERRE_AB_S <= t <= t1 and not _null(v, w, NULL_AB)]
+        regler = [t for t, v, w in befehle.get('/cmd_vel_nav_raw') or ()
+                  if t0 <= t <= t1 and not _null(v, w, NULL_AB)]
         cmd = befehle.get('/cmd_vel') or []
         vorher = [(v, w) for t, v, w in cmd if t < t0]
         v0, w0 = vorher[-1] if vorher else (0.0, 0.0)
@@ -2702,17 +2717,23 @@ def befehle_bei_verlust(befehle, bereit, ab: float, bis: float) -> dict:
             null = t0                                    # nichts kam: steht schon
         bis_null = t1 if null is None else null
         anfahren = [t for t, v, w in cmd if t0 <= t <= bis_null
-                    and (abs(v) > abs(v0) + 1e-6 or abs(w) > abs(w0) + 1e-6)]
+                    and (abs(v) > abs(v0) + 1e-6 or abs(w) > abs(w0) + 1e-6
+                         or _gegen(v, v0) or _gegen(w, w0))]
         danach = [] if null is None else [t for t, v, w in cmd if null < t <= t1
                                            and not _null(v, w, NULL_AB)]
         rechtzeitig = null is not None and null - t0 <= VERLUST_NULL_FRIST_S + 1e-9
         fenster.append({'t0': round(t0, 3), 't1': round(t1, 3),
                         'nav_nicht_null': len(nav), 'erste_nav_s': nav[:3],
+                        'regler_nicht_null': len(regler), 'geprueft': bool(regler),
                         'cmd_vel_bei_fall': [round(v0, 4), round(w0, 4)],
+                        'in_bewegung': not _null(v0, w0, NULL_AB),
                         'cmd_vel_null_nach_s': None if null is None else round(null - t0, 3),
                         'cmd_vel_anfahren': len(anfahren), 'cmd_vel_nach_null': len(danach),
                         'erfuellt': not nav and not anfahren and not danach and rechtzeitig})
     return {'erfuellt': all(f['erfuellt'] for f in fenster), 'fenster': fenster[:20],
+            'geprueft': any(f['geprueft'] for f in fenster),
+            'in_bewegung': any(f['in_bewegung'] for f in fenster),
+            'laengs': any(abs(f['cmd_vel_bei_fall'][0]) > NULL_AB for f in fenster),
             'null_frist_s': VERLUST_NULL_FRIST_S}
 
 
