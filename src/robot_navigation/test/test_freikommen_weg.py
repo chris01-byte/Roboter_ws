@@ -17,8 +17,12 @@ samt Anhalteweg hoechstens RAND_M ausserhalb (Odometrierahmen).
 
 Eingebaute Fehler, die hier scheitern muessen (gegengeprueft): Eckenabstand
 (Mittel statt groesster Ecke, nur Achse), Stationsrichtung (max statt min,
-Fenster vertauscht), Lesart der 0,40 m (Achsweg statt Gehaeuseweg),
-Gehaeusetempo-Formel (Bugecke ohne Seitenanteil, Hypotenuse mit R_Bug).
+Fenster vertauscht), Lesart der 0,40 m (Achsweg statt Gehaeuseweg) im
+Abschnitt (Lagenspur.abschnitt) und im gefahrenen Gehaeuseweg der Station,
+Ende ``weg`` ueber den gefahrenen Gehaeuseweg fehlt, Gehaeusetempo-Formel
+(Bugecke ohne Seitenanteil, Hypotenuse mit R_Bug), Vorschau nur am Endpunkt,
+Frist ohne Angabe nicht gekuerzt, Zuordnung ueber das ganze Teilstueck statt
+nur im Fenster (Gegenpruefung vom 13.12.2026).
 """
 
 import json
@@ -157,6 +161,16 @@ def test_frist_und_kuerzung():
     # ohne Stueckwechsel keine Kuerzung
     r, _ = rueckweg_von([('g', 0.2), ('b', 0.8, 45)], mit_frist=True)
     assert not r.gekuerzt and r.gehaeuseweg_m == pytest.approx(0.40, abs=0.002)
+
+
+def test_rueckweg_kuerzt_ohne_angabe_fuer_die_frist():
+    """Vorgabe wie das Tor: ohne Angabe wird fuer die Frist gekuerzt (ein
+    Stueckwechsel: 0,40 m haetten 14,2 s Frist, erlaubt sind 13,5 s)."""
+    wahr = vorwaerts([('g', 0.6), ('d', 10)])
+    r = rueckweg(spur_aus(wahr), wahr[-1][1:], wahr[-1][0])
+    assert r.stueckwechsel == 1 and r.gekuerzt
+    assert r.gehaeuseweg_m == pytest.approx(fw.laenge_fuer_frist(1), abs=0.002)
+    assert r.frist_s <= fw.FRIST_MAX_S + 1e-6
 
 
 def test_frist_kostet_drehwinkel():
@@ -413,6 +427,72 @@ def test_station_abweichung_beim_drehen_ohne_weg():
     assert Station(weg).odom((q[0], q[1], q[2] + math.radians(2.5))) == 'abweichung'
 
 
+@pytest.mark.parametrize('grad', [10, 25])
+def test_station_gehaeuseweg_beim_zurueckdrehen_ist_weg_der_bugecke(grad):
+    """Der gefahrene Gehaeuseweg der Station ist der Weg der schnellsten Ecke
+    (Lesart A, Entwurf 2.4), auch wenn die Achse still steht: Zurueckdrehen
+    um grad zaehlt R_Bug x Winkel, nicht den Achsweg (fast 0)."""
+    weg, _ = weg_aus([('g', 0.6), ('d', grad)])
+    dreh = R_BUG_M * math.radians(grad)
+    st = Station(weg)
+    k, q = 0, weg.lagen[-1]
+    while 0.002 * (k + 1) <= dreh:
+        k += 1
+        q = weg.lage_bei(weg.laenge - 0.002 * k)
+        assert st.odom(q) == ''
+    assert math.hypot(q[0] - weg.lagen[-1][0], q[1] - weg.lagen[-1][1]) < 0.003
+    assert st.gehaeuseweg == pytest.approx(0.002 * k, abs=1e-4)
+    assert st.gehaeuseweg == pytest.approx(weg.laenge - st.s, abs=1e-3)
+    assert st.gehaeuseweg > 0.9 * dreh
+
+
+def test_station_endet_mit_weg_nach_gefahrenem_gehaeuseweg():
+    """Ende ``weg`` auch ohne Fortschritt der Station (Entwurf 2.3): Die
+    Rueckfahrt pendelt beim Zurueckdrehen je 4 mm zurueck, 4 mm vor
+    (innerhalb UMKEHR_TOL_M) und 1 mm zurueck. Die Station faellt kaum, der
+    Eckenweg waechst; bei L - 2 x ANHALTEWEG_M Eckenweg endet die Fahrt,
+    damit kein Teil mehr als 0,40 m faehrt (vorher nicht)."""
+    weg, _ = weg_aus([('g', 0.3), ('d', 20)])
+    grenze = weg.laenge - 2.0 * fw.ANHALTEWEG_M
+    st = Station(weg, zeit=0.0)
+    s, zeit, gefahren, q_alt = weg.laenge, 0.0, 0.0, weg.lagen[-1]
+    grund = ''
+    while not grund and zeit < 20.0:
+        for ds in (-0.004, 0.004, -0.001):
+            s += ds
+            zeit += 0.04
+            q = weg.lage_bei(s)
+            gefahren += eckenabstand(q_alt, q)
+            q_alt = q
+            grund = st.odom(q, zeit)
+            if grund:
+                break
+            assert gefahren < grenze, (gefahren, st.gehaeuseweg)
+    assert grund == 'weg'
+    assert gefahren >= grenze
+    assert st.gehaeuseweg == pytest.approx(gefahren, abs=1e-9)
+    # nicht ueber die Station beendet: sie steht noch im Zurueckdrehen
+    assert st.s > 2.0 * fw.ANHALTEWEG_M + 0.2
+    assert weg.laenge - st.s < fw.drehanteil_m(weg.lagen)
+
+
+def test_match_abstand_nur_aus_dem_fenster():
+    """Liegt die beste Stelle eines Teilstuecks ausserhalb des Fensters, zaehlt
+    der Abstand nur aus dem Fenster (nicht der kleinere des ganzen Stuecks)."""
+    lagen = [(0.0, 0.0, 0.0), (0.04, 0.0, 0.0), (0.08, 0.0, 0.0)]
+    weg = Weg(lagen, [0.0, 0.04, 0.08])
+    q = (0.07, 0.0, 0.0)
+    assert weg.match(q, 0.0, 0.08)[0] == pytest.approx(0.0, abs=1e-6)
+    d, s = weg.match(q, 0.0, 0.05)
+    assert s == pytest.approx(0.05, abs=1e-6) and d == pytest.approx(0.02, abs=1e-5)
+    d, s = weg.match(q, 0.0, 0.05, bevorzugt=0.05)
+    assert s == pytest.approx(0.05, abs=1e-6) and d == pytest.approx(0.02, abs=1e-5)
+    # die Station sieht dieselbe Lage darum als Abweichung
+    st = Station(weg)
+    st.s = 0.035
+    assert st.odom(q) == 'abweichung'
+
+
 def test_station_ohne_fortschritt():
     weg, _ = weg_aus([('g', 0.6)])
     st = Station(weg, zeit=0.0)
@@ -457,6 +537,28 @@ def test_vorschau_drehen_ueber_das_stueckende():
     # nicht ueber den Anfang des Abschnitts hinaus
     q0 = weg.lage_bei(0.01)
     assert not fw.vorschau_ok(weg, q0, 0.01, -0.049, 0.0)[0]
+
+
+def test_vorschau_prueft_jeden_punkt_des_anhaltebogens():
+    """Die Mitte des Anhaltebogens liegt weiter als D_ABBRUCH_M vom Weg, sein
+    Ende nah: abgelehnt (vier Punkte, Entwurf 2.2). Weg folgerichtig (sigma =
+    Eckenweg) mit einer Delle von 12 mm; die jetzige Lage 14,5 mm daneben
+    (die Station nimmt sie noch an), Befehl gerade zurueck."""
+    lagen = [(-0.20, 0.0, 0.0), (-0.0229, 0.0, 0.0), (-0.0115, -0.012, 0.0), (0.0, 0.0, 0.0)]
+    sigma = [0.0]
+    for a, b in zip(lagen, lagen[1:]):
+        sigma.append(sigma[-1] + eckenabstand(a, b))
+    weg = Weg.aus_json(Weg(lagen, sigma).als_json(1))
+    q, s = (0.0, 0.0145, 0.0), weg.laenge
+    assert weg.match(q, s - fw.FENSTER_RUECK_M, s + fw.FENSTER_VOR_M)[0] <= D_ABBRUCH_M
+    v, w = -V_K, 0.0
+    tau = fw.anhalteweg_vw(v, w) / gtempo(v, w)
+    fenster = (s - fw.anhalteweg_vw(v, w) - fw.VORSCHAU_RUECK_M, s + fw.UMKEHR_TOL_M)
+    assert weg.match(fw.bewege(q, v, w, tau), *fenster)[0] <= D_ABBRUCH_M      # Ende nah
+    assert weg.match(fw.bewege(q, v, w, 0.5 * tau), *fenster)[0] > D_ABBRUCH_M  # Mitte weit
+    ok, d = fw.vorschau_ok(weg, q, s, v, w)
+    assert not ok and d > D_ABBRUCH_M
+    assert fw.befehl_grund(weg, q, s, v, w, aus=(v, w)) == 'vorschau'
 
 
 def test_rampe_im_takt_mit_echtem_dt():
