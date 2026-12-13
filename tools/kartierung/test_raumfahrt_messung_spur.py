@@ -1,4 +1,6 @@
-"""Auswertung 6 Teil B von raumfahrt_messung.py: beide Regeln an Halten (P-G1).
+"""Auswertungen 6 Teil B und 7 von raumfahrt_messung.py (Folgepaket „Spur rückwärts“).
+
+Auswertung 6 Teil B: beide Regeln an Halten (P-G1).
 
 Folgepaket „Spur rückwärts“ (Entwurf 7.2, P-G1; Commit G10). Gespielte,
 erfundene Reihen: Halt nach gerader Anfahrt, nach 10 und 45 Grad Drehen, aus
@@ -6,6 +8,11 @@ dem Bogen R 0,8 m, nach Pendeln, Drehen mit Schlupf der Räder (und von Hand),
 ohne Radthema; die Drehung danach frei, belegt oder nicht bestimmbar. Dazu
 ein Durchlauf mit einer gebauten Aufzeichnung (mit Radthema und Zielpunkt)
 und einer ohne Ausgang des Fahrtors. Der Bericht nennt nur Zahlen.
+
+Auswertung 7 (P-G3, P-G7): Drift im Stand (mit Vorschlag für SPUR_ALTER_S),
+Drehen mit Schlupf (Räder gegen Kreisel), Rauschen bei kleinem Tempo, eigene
+Laserpunkte im Stand, fehlende Themen; gespielte Reihen und zwei gebaute
+Aufzeichnungen (mit und ohne Rad-, Kreisel- und Laserthema).
 """
 import json
 import math
@@ -339,7 +346,7 @@ except ImportError:          # pragma: no cover
 
 def aufzeichnung_bauen(pfad, odom, tor=None, regler=None, radodom=None, kreisel=None,
                        voraus=None, fahrten=(), welt=None, t0=3000.0, scan_bis=None,
-                       mit_scan=True):
+                       mit_scan=True, cmd_vel=None):
     """Erfundene Aufzeichnung: Odometrie und TF 50 Hz, Befehle 20 Hz, Scans 10 Hz
     aus Wänden (Odometrierahmen), Radthema und Kreisel nach Wunsch."""
     t, x, y, g, v, w = odom
@@ -354,6 +361,8 @@ def aufzeichnung_bauen(pfad, odom, tor=None, regler=None, radodom=None, kreisel=
         typen['/cmd_vel_nav'] = 'geometry_msgs/msg/Twist'
     if regler is not None:
         typen['/cmd_vel_nav_raw'] = 'geometry_msgs/msg/Twist'
+    if cmd_vel is not None:
+        typen['/cmd_vel'] = 'geometry_msgs/msg/Twist'
     if radodom is not None:
         typen[rm.RAD_ODOM] = 'nav_msgs/msg/Odometry'
     if kreisel is not None:
@@ -387,7 +396,8 @@ def aufzeichnung_bauen(pfad, odom, tor=None, regler=None, radodom=None, kreisel=
         nachrichten.append((t0 + t[k] + 0.01, '/odom', o))
         nachrichten.append((t0 + t[k] + 0.01, '/tf', TFMessage(transforms=[
             tr('odom', 'base_link', t0 + t[k], float(x[k]), float(y[k]), float(g[k]))])))
-    for thema, reihe in (('/cmd_vel_nav', tor), ('/cmd_vel_nav_raw', regler)):
+    for thema, reihe in (('/cmd_vel_nav', tor), ('/cmd_vel_nav_raw', regler),
+                         ('/cmd_vel', cmd_vel)):
         if reihe is None:
             continue
         for tt, vv, ww in zip(*reihe):
@@ -496,6 +506,271 @@ class DurchlaufTeilBTest(unittest.TestCase):
         self.assertIn('Teil B, P-G1; gerade Spur und gebogene Spur dieses Stands, ohne '
                       'Stetigkeit und Lage – obere Schranke): nicht berechnet (Thema fehlt in '
                       'der Aufzeichnung: /cmd_vel_nav', rm.bericht_text(self.e_ohne))
+
+
+
+# --- Auswertung 7 --------------------------------------------------------------
+
+def stand_reihe(dauer, drift=0.0, rauschen=0.0, takt=0.02, samen=7, g0=0.0):
+    """Odometrie im Stand: Gier driftet mit ``drift`` rad/s (plus Rauschen)."""
+    rng = np.random.default_rng(samen)
+    t = np.arange(0.0, dauer, takt)
+    g = g0 + drift * t + rng.normal(0.0, rauschen, len(t))
+    w = np.full(len(t), drift) + rng.normal(0.0, rauschen * 5, len(t))
+    return [t, np.full(len(t), X0), np.full(len(t), Y0), g, np.zeros(len(t)), w]
+
+
+class KreiselImStandTest(unittest.TestCase):
+
+    def test_drift_und_vorschlag(self):
+        drift = math.radians(0.003)                     # 10,8 Grad je Stunde
+        t, x, y, g, v, w = stand_reihe(60.0, drift, rauschen=2e-5)
+        a = rm.kreisel_im_stand(t, v, w, g, np.zeros(0), {'t': [], 'w': []}, False)
+        self.assertEqual(len(a['fenster']), 1)
+        d = a['fenster'][0]
+        self.assertAlmostEqual(d['dauer_s'], 60.0, delta=0.05)
+        self.assertAlmostEqual(d['drift_rad_s'], drift, delta=2e-6)
+        self.assertAlmostEqual(a['drift_max_rad_s'], drift, delta=3e-6)
+        self.assertAlmostEqual(a['vorschlag_gebogen_s'], 0.0019 / a['drift_max_rad_s'] - 13.5,
+                               delta=1e-6)
+        self.assertAlmostEqual(a['vorschlag_gerade_s'],
+                               min(25.0, 0.0019 / a['drift_max_rad_s'] - rm.FK_FRIST_GERADE_S),
+                               delta=1e-6)
+        self.assertAlmostEqual(a['vorschlag_gebogen_s'], 22.8, delta=1.5)
+        zeilen = '\n'.join(rm.auswertung_7_zeilen({'a': a}))
+        self.assertIn('VORSCHLAG (nicht übernommen, Entwurf 2.3)', zeilen)
+        self.assertNotIn('Reserve vergrößern', zeilen)
+        self.assertIn('Thema fehlt in der Aufzeichnung: /shadow/hwt601/imu/yaw_rate', zeilen)
+
+    def test_starke_drift_reserve_statt_kuerzen(self):
+        t, x, y, g, v, w = stand_reihe(45.0, math.radians(1.0) / 35.0)
+        a = rm.kreisel_im_stand(t, v, w, g, np.zeros(0), {'t': [], 'w': []}, False)
+        self.assertLess(a['vorschlag_gebogen_s'], 5.0)
+        self.assertIn('Reserve vergrößern', '\n'.join(rm.auswertung_7_zeilen({'a': a})))
+
+    def test_fahrbefehl_unterbricht_den_stand(self):
+        t, x, y, g, v, w = stand_reihe(90.0, 1e-5)
+        befehle = np.array([30.0])                       # ein Befehl ungleich null
+        a = rm.kreisel_im_stand(t, v, w, g, befehle, {'t': [], 'w': []}, False)
+        self.assertEqual(len(a['fenster']), 1)           # 30,5 bis 90 s
+        self.assertAlmostEqual(a['fenster'][0]['dauer_s'], 59.5, delta=0.05)
+        a = rm.kreisel_im_stand(t, v, w, g, np.array([30.0, 60.0]), {'t': [], 'w': []}, False)
+        self.assertTrue(a.get('kein_stand'))
+        self.assertIn('kein Stand von mindestens 40 s ohne Fahrbefehl',
+                      '\n'.join(rm.auswertung_7_zeilen({'a': a})))
+
+    def test_kreisel_roh_im_mittel(self):
+        t, x, y, g, v, w = stand_reihe(50.0, 2e-5)
+        roh = {'t': list(t), 'w': [2e-5] * len(t)}
+        a = rm.kreisel_im_stand(t, v, w, g, np.zeros(0), roh, False)
+        self.assertAlmostEqual(a['fenster'][0]['kreisel_roh_mittel_rad_s'], 2e-5, delta=1e-9)
+
+
+def drehen_reihe(raeder_faktor=1.2, w=0.2, dauer=3.0, takt=0.02, versatz=0.0):
+    """1 s stehen, auf der Stelle drehen, 1 s stehen; Räder zeigen den Faktor."""
+    t = np.arange(0.0, dauer + 2.0, takt)
+    dreht = (t >= 1.0) & (t < 1.0 + dauer)
+    ww = np.where(dreht, w, 0.0)
+    g = np.concatenate([[0.0], np.cumsum(ww[:-1] * takt)])
+    x = X0 + versatz * np.sin(g)                       # base_link wandert beim Drehen
+    y = Y0 + versatz * (1 - np.cos(g))
+    v = np.zeros(len(t))
+    radodom = {'t': list(t), 'v': [0.0] * len(t), 'w': list(ww * raeder_faktor)}
+    return t, v, ww, x, y, g, radodom
+
+
+class DrehenRaederKreiselTest(unittest.TestCase):
+
+    def test_drehen_mit_schlupf(self):
+        t, v, w, x, y, g, radodom = drehen_reihe(1.2, versatz=0.01)
+        raeder = (np.asarray(radodom['t']), np.asarray(radodom['w']))
+        b = rm.drehen_raeder_kreisel(t, v, w, x, y, g, raeder, {'t': [], 'w': []},
+                                     [{'start': 0.0, 'ende_s': 6.0}])
+        self.assertEqual(len(b['stuecke']), 1)
+        e = b['stuecke'][0]
+        self.assertAlmostEqual(e['kreisel_grad'], math.degrees(0.6), delta=0.5)
+        self.assertAlmostEqual(e['verhaeltnis'], 1.2, delta=0.02)
+        self.assertAlmostEqual(e['unterschied_grad'], 0.2 * math.degrees(0.6), delta=0.6)
+        self.assertFalse(e['pruefung_loest_aus'])         # 20 % liegt in 0,3 x + 0,02
+        # base_link wandert 1 cm Halbmesser: Weg je Grad = 0,01 m x pi/180
+        self.assertAlmostEqual(e['weg_mm_je_grad'], 10.0 * math.pi / 180, delta=0.02)
+        self.assertEqual(b['drehpruefung_ausloesungen'], 0)
+        # Räder halb so viel: die vorläufige Drehprüfung löste aus
+        t, v, w, x, y, g, radodom = drehen_reihe(0.5)
+        raeder = (np.asarray(radodom['t']), np.asarray(radodom['w']))
+        b = rm.drehen_raeder_kreisel(t, v, w, x, y, g, raeder, {'t': [], 'w': []},
+                                     [{'start': 0.0, 'ende_s': 6.0}])
+        self.assertTrue(b['stuecke'][0]['pruefung_loest_aus'])
+        self.assertEqual(b['drehpruefung_ausloesungen'], 1)
+        zeilen = '\n'.join(rm.auswertung_7_zeilen({'b': b}))
+        self.assertIn('Räder/Kreisel Median 0,500', zeilen)
+        self.assertIn('hätte 1-mal die Spur geleert', zeilen)
+
+    def test_ohne_radthema(self):
+        t, v, w, x, y, g, _ = drehen_reihe()
+        b = rm.drehen_raeder_kreisel(t, v, w, x, y, g, None, {'t': [], 'w': []})
+        self.assertTrue(b['raeder_fehlen'])
+        self.assertNotIn('verhaeltnis', b['stuecke'][0])
+        self.assertIn('(b) Thema fehlt in der Aufzeichnung: /fusion/hwt601/wheel_odom_raw '
+                      'oder Encoderstände', '\n'.join(rm.auswertung_7_zeilen({'b': b})))
+
+
+class RauschenTest(unittest.TestCase):
+
+    def test_kleines_tempo_und_stand(self):
+        rng = np.random.default_rng(3)
+        takt = 0.02
+        t = np.arange(0.0, 30.0, takt)
+        faehrt = (t >= 10.0) & (t < 20.0)
+        soll = np.where(faehrt, 0.03, 0.0)
+        links = soll + rng.normal(0.0, 0.001, len(t))
+        rechts = soll + rng.normal(0.0, 0.002, len(t))
+        radodom = {'t': list(t), 'v': list(0.5 * (links + rechts)),
+                   'w': list((rechts - links) / rm.RAD_ABSTAND_M)}
+        tempo = rm.rad_tempo(radodom, {})
+        ct = np.arange(9.9, 20.0, 0.05)
+        kette = {'/cmd_vel': (ct, np.full(len(ct), 0.03), np.zeros(len(ct)))}
+        v = np.where(faehrt, 0.03, 0.0)
+        w = np.zeros(len(t))
+        g = np.zeros(len(t))
+        c = rm.rauschen(t, v, w, g, rm.befehl_zeiten(kette), tempo, kette)
+        k = c['raeder']['klein']
+        self.assertEqual((k['thema'], k['stuecke']), ('/cmd_vel', 1))
+        self.assertAlmostEqual(k['links_std'], 0.001, delta=0.0003)
+        self.assertAlmostEqual(k['rechts_std'], 0.002, delta=0.0005)
+        self.assertGreater(c['stand']['staende'], 0)
+        self.assertIn('stand', c['raeder'])
+        zeilen = '\n'.join(rm.auswertung_7_zeilen({'c': c}))
+        self.assertIn('(c) Radgeschwindigkeiten bei kleinem Tempo (1 Stücke', zeilen)
+
+    def test_ohne_befehlsthema_und_ohne_raeder(self):
+        t, x, y, g, v, w = stand_reihe(20.0)
+        c = rm.rauschen(t, v, w, g, np.zeros(0), None, {})
+        self.assertEqual(c['raeder'], {'fehlt': 'Thema fehlt in der Aufzeichnung: '
+                                                '/fusion/hwt601/wheel_odom_raw oder '
+                                                'Encoderstände in /base_hardware/state_json'})
+        radodom = {'t': list(t), 'v': [0.0] * len(t), 'w': [0.0] * len(t)}
+        c = rm.rauschen(t, v, w, g, np.zeros(0), rm.rad_tempo(radodom, {}), {})
+        self.assertEqual(c['raeder']['klein'],
+                         {'fehlt': 'Thema fehlt in der Aufzeichnung: /cmd_vel oder '
+                                   '/cmd_vel_smoothed'})
+
+
+class EigenePunkteTest(unittest.TestCase):
+
+    def test_umriss_polster_mast(self):
+        punkte = np.array([(0.0, 0.0), (0.30, 0.22), (0.32, 0.0), (0.0, 0.24), (-0.12, 0.0),
+                           (0.5, 0.0)])
+        richtung = np.array([90.0, 90.0, 90.0, 90.0, 180.0, 0.0])
+        self.assertEqual(rm.eigene_punkte(punkte, richtung), (2, 3, 2, 2))
+        z = rm.eigene_punkte_zusammen([(2, 3, 2, 2), (0, 0, 0, 0)])
+        self.assertEqual(z['scans'], 2)
+        self.assertEqual(z['ohne_polster']['max'], 2)
+        self.assertAlmostEqual(z['polster']['anteil_mit_punkt'], 0.5)
+        self.assertEqual(rm.eigene_punkte_zusammen([]), {'scans': 0})
+
+    def test_konturen_wie_realprofil(self):
+        import yaml
+        p = yaml.safe_load(rm.NAV2_REAL.read_text(encoding='utf-8'))
+        lc = p['local_costmap']['local_costmap']['ros__parameters']
+        roh = yaml.safe_load(lc['footprint'])
+        hinten, vorn, halb = rm.EIGEN_OHNE_POLSTER
+        self.assertEqual((-hinten, vorn, halb), (-min(x for x, _ in roh), max(x for x, _ in roh),
+                                                  max(y for _, y in roh)))
+        rand = lc['footprint_padding']
+        self.assertEqual(rm.EIGEN_MIT_POLSTER, (round(hinten - rand, 3), round(vorn + rand, 3),
+                                                round(halb + rand, 3)))
+
+    def test_frist_gerade_wie_fahrtor(self):
+        tor = (rm.REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+               / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')
+        self.assertIn('FREIKOMMEN_MAX_RUECK_MPS = 0.049\n', tor)
+        self.assertIn('FREIKOMMEN_FRIST_RESERVE_S = 1.5\n', tor)
+        self.assertIn('FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S = 3.0\n', tor)
+        self.assertAlmostEqual(rm.FK_FRIST_GERADE_S, BS.spur.RUECK_MAX_M / 0.049 + 3.5 + 1.5)
+
+
+@unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
+class DurchlaufAuswertung7Test(unittest.TestCase):
+    """Gebaute Aufzeichnungen: 45 s Stand mit Drift, dann Drehen mit Schlupf,
+    dann kleines Tempo; mit Rad-, Kreisel- und Laserthema und ohne."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        takt = 0.02
+        t = np.arange(0.0, 62.0, takt)
+        drift = math.radians(0.003)
+        dreht = (t >= 46.0) & (t < 49.0)
+        faehrt = (t >= 52.0) & (t < 58.0)
+        w = np.where(dreht, 0.2, drift)
+        v = np.where(faehrt, 0.03, 0.0)
+        g = np.concatenate([[0.0], np.cumsum(w[:-1] * takt)])
+        x = X0 + np.concatenate([[0.0], np.cumsum((v * np.cos(g))[:-1] * takt)])
+        y = Y0 + np.concatenate([[0.0], np.cumsum((v * np.sin(g))[:-1] * takt)])
+        odom = [t, x, y, g, v, w]
+        w_rad = np.where(dreht, 0.24, 0.0)
+        radodom = (t[::2], v[::2], w_rad[::2])
+        kreisel = (t[::2], w[::2])
+        ct = np.arange(46.0, 58.0, 0.05)
+        cmd = (ct, np.where((ct >= 52.0), 0.03, 0.0), np.where(ct < 49.0, 0.2, 0.0))
+        welt = [((X0 + 0.20, Y0 + 0.10), (X0 + 0.22, Y0 + 0.10)),
+                ((X0 + 0.32, Y0 - 0.05), (X0 + 0.32, Y0 + 0.05))]
+        cls.mit = cls.tmp / 'mit'
+        aufzeichnung_bauen(cls.mit, odom, radodom=radodom, kreisel=kreisel, cmd_vel=cmd,
+                           tor=cmd, welt=welt, scan_bis=44.0,
+                           fahrten=[{'start': 45.5, 'ende_s': 61.0}])
+        cls.e = rm.auswerten(cls.mit, drehgrenze=20.0, vollscan=False, lagepruefung=False)
+        cls.text = rm.bericht_text(cls.e)
+        cls.ohne = cls.tmp / 'ohne'
+        aufzeichnung_bauen(cls.ohne, odom, mit_scan=False)
+        cls.e_ohne = rm.auswerten(cls.ohne, drehgrenze=20.0, vollscan=False, lagepruefung=False)
+        cls.text_ohne = rm.bericht_text(cls.e_ohne)
+
+    def test_alle_teile(self):
+        z = self.e['auswertung_7']
+        a = z['a']
+        self.assertEqual(len(a['fenster']), 1)
+        self.assertAlmostEqual(a['fenster'][0]['drift_rad_s'], math.radians(0.003), delta=2e-6)
+        self.assertAlmostEqual(a['fenster'][0]['kreisel_roh_mittel_rad_s'],
+                               math.radians(0.003), delta=1e-7)
+        self.assertFalse(a['kreisel_roh_fehlt'])
+        e = z['b']['stuecke'][0]
+        self.assertAlmostEqual(e['verhaeltnis'], 1.2, delta=0.03)
+        self.assertAlmostEqual(e['kreisel_roh_grad'], math.degrees(0.6), delta=1.0)
+        k = z['c']['raeder']['klein']
+        # Drehen (je Rad 0,038 m/s) und Fahren mit 0,03 m/s: zwei Stücke
+        self.assertEqual((k['thema'], k['stuecke']), ('/cmd_vel', 2))
+        d = z['d']
+        self.assertGreater(d['scans'], 300)
+        self.assertGreaterEqual(d['ohne_polster']['max'], 1)
+        self.assertGreaterEqual(d['polster']['max'], 1)
+        self.assertAlmostEqual(d['ohne_polster']['anteil_mit_punkt'], 1.0)
+
+    def test_bericht_nur_zahlen_und_stand(self):
+        self.assertIn('Stand der Auswertung raumfahrt_messung 7', self.text.splitlines()[0])
+        self.assertIn('Kreisel, Räder und eigene Laserpunkte (Auswertung 7, P-G3 und P-G7):',
+                      self.text)
+        self.assertIn('(a) VORSCHLAG (nicht übernommen', self.text)
+        self.assertIn('(d) Eigene Laserpunkte je Scan im Stand', self.text)
+        for wert in (X0, Y0):
+            for stellen in (2, 3):
+                self.assertNotIn(f'{wert:.{stellen}f}'.replace('.', ','), self.text)
+                self.assertNotIn(f'{wert:.{stellen}f}', self.text)
+
+    def test_fehlende_themen_je_teil(self):
+        z = self.e_ohne['auswertung_7']
+        self.assertTrue(z['a']['befehle_fehlen'])
+        self.assertTrue(z['a']['kreisel_roh_fehlt'])
+        self.assertTrue(z['b']['raeder_fehlen'])
+        self.assertIn('fehlt', z['c']['raeder'])
+        self.assertEqual(z['d'], {'fehlt': 'Thema fehlt in der Aufzeichnung: /scan_normiert'})
+        for zeile in ('(a) Thema fehlt in der Aufzeichnung: /cmd_vel_nav und /cmd_vel',
+                      '(a) Thema fehlt in der Aufzeichnung: /shadow/hwt601/imu/yaw_rate',
+                      '(b) Thema fehlt in der Aufzeichnung: /fusion/hwt601/wheel_odom_raw',
+                      '(c) Radgeschwindigkeiten: Thema fehlt in der Aufzeichnung',
+                      '(d) Eigene Laserpunkte: Thema fehlt in der Aufzeichnung: /scan_normiert'):
+            self.assertIn(zeile, self.text_ohne)
 
 
 if __name__ == '__main__':

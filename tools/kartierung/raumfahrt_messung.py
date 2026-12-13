@@ -55,6 +55,11 @@ Amadeus nicht bewegen:
     Grund der Ablehnung –, wie Amadeus die letzten 0,4 m Gehäuseweg vor dem
     Halt fuhr (Drehen, Bogen, Pendeln, Stückwechsel) und ob die gewollte
     Drehung nach dem erlaubten Rückweg frei wäre (sonst „nicht bestimmbar“).
+    Seit Auswertung 7 (P-G3, P-G7): Gierdrift im Stand ab 40 s ohne
+    Fahrbefehl mit einem Vorschlag für SPUR_ALTER_S, Drehung laut Rädern
+    gegen laut Kreisel beim Drehen auf der Stelle, Rauschen von Gier und
+    Radgeschwindigkeiten, eigene Laserpunkte im Umriss im Stand; fehlt ein
+    Thema, sagt der Teil es.
     Keine Koordinaten, keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
@@ -95,7 +100,7 @@ if str(_BAUSTEINE) not in sys.path:
     sys.path.insert(0, str(_BAUSTEINE))
 
 # Diese Zeile steht wörtlich im Kopf des Berichts (grep findet sie im Quelltext).
-STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 6'
+STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 7'
 WERKZEUG = STAND_DER_AUSWERTUNG[len('Stand der Auswertung '):]
 
 # --- feste Größen (aus den Profilen der Raumfahrt) -------------------------
@@ -2494,6 +2499,10 @@ def bericht_text(e: dict) -> str:
     if sechs_b:
         z.extend(sechs_b)
         z.append('')
+    sieben = auswertung_7_zeilen(e.get('auswertung_7'))
+    if sieben:
+        z.extend(sieben)
+        z.append('')
     if e.get('passung_gesamt'):
         p = e['passung_gesamt']
         z.append('Laser zur Karte, ganze Aufzeichnung (Scans stehen/drehen/fahren '
@@ -4038,6 +4047,523 @@ def freikommen_b_zeilen(z) -> list:
     return zeilen
 
 
+# --- Auswertung 7: Kreisel, Räder, eigene Laserpunkte (P-G3, P-G7) ----------
+#
+# Folgepaket „Spur rückwärts“ (Entwurf 7.2): Was die Regel der gebogenen
+# Spur über Kreisel, Räder und Laser annimmt, an einer Aufzeichnung messen.
+# (a) Gierdrift im Stand (Fenster ohne Fahrbefehl ab 40 s) und daraus ein
+#     VORSCHLAG für SPUR_ALTER_S (Entwurf 2.3, 9.1 Nr. 11), gebogen und gerade;
+# (b) Drehen auf der Stelle: Drehung laut Rädern gegen laut Kreisel, Weg von
+#     base_link in /odom je Grad, ob die vorläufige Drehprüfung ausgelöst hätte;
+# (c) Rauschen der Gier im Stand und der Radgeschwindigkeiten im Stand und bei
+#     kleinem, gleichbleibendem Befehl;
+# (d) P-G7: Laserpunkte im eigenen Umriss ohne Polster und im Polster, wenn
+#     Amadeus steht.
+# Fehlt ein nötiges Thema, sagt der Teil das ausdrücklich. Nur Zahlen.
+
+A7_STAND_MIN_S = 40.0       # Entwurf 7.2: Stand über 40 s
+A7_FENSTER_S = 40.0         # Drift je 40 s, gleitend
+A7_SCHRITT_S = 1.0
+A7_BEFEHL_UM_S = OHNE_BEFEHL_UM_S   # so nah an einem Fahrbefehl ≠ 0 ist kein Stand
+A7_LUECKE_S = 0.5           # längere Lücke der Odometrie beendet einen Stand
+A7_RAUSCH_STAND_MIN_S = 5.0  # Rauschen im Stand ab so langen Ständen
+A7_DREH_MIN_S = 1.0         # Drehen auf der Stelle ab so lange
+A7_DREH_MIN_GRAD = 5.0      # und ab so viel Drehung
+A7_DREH_LUECKE_S = 0.2
+A7_KLEIN_MPS = 0.06         # kleines Tempo je Rad (Rückfahrt höchstens 0,049)
+A7_RAD_MIN_MPS = 0.003      # Entwurf 2.3, RAD_MIN
+A7_GLEICH_MPS = 0.002       # Befehl je Rad gilt als gleichbleibend
+A7_KLEIN_MIN_S = 1.0
+A7_ANLAUF_S = 0.5           # erst danach zählt das Rauschen
+A7_TAKT_S = 0.05
+A7_BEFEHL_FRISCH_S = 0.12   # Befehl (20 Hz) gilt so lange; danach kein Sollwert mehr
+# Frist des geraden Pakets bei 0,40 m (Fahrtor: Weg / 0,049 + 3,5 s + 1,5 s)
+FK_FRIST_GERADE_S = 0.40 / 0.049 + 3.5 + 1.5
+EIGEN_OHNE_POLSTER = (-0.11, 0.31, 0.23)    # footprint (nav2_params_real.yaml)
+EIGEN_MIT_POLSTER = KONTUR_RECHTECK          # footprint plus footprint_padding
+
+
+def _fehlt(*themen) -> dict:
+    return {'fehlt': 'Thema fehlt in der Aufzeichnung: ' + ' oder '.join(themen)}
+
+
+def befehl_zeiten(kette) -> np.ndarray:
+    """Zeiten aller Fahrbefehle ungleich null auf den Themen der Kette."""
+    zeiten = []
+    for thema in KETTE:
+        t, v, w = kette.get(thema, ([], [], []))
+        zeiten += [tt for tt, vv, ww in zip(t, v, w) if abs(vv) > 1e-4 or abs(ww) > 1e-4]
+    return np.array(sorted(zeiten), dtype=float)
+
+
+def stand_fenster(odom_t, v, w, befehl_t, mindestens_s) -> list:
+    """Längste Stücke, in denen Amadeus laut /odom steht und kein Fahrbefehl
+    ungleich null näher als A7_BEFEHL_UM_S ist: [(von, bis)]."""
+    t = np.asarray(odom_t, dtype=float)
+    if len(t) < 2:
+        return []
+    steht = (np.abs(v) <= STEHEN_V) & (np.abs(w) <= STEHEN_W)
+    if len(befehl_t):
+        k = np.searchsorted(befehl_t, t)
+        naechst = np.minimum(np.abs(befehl_t[np.clip(k, 0, len(befehl_t) - 1)] - t),
+                             np.abs(befehl_t[np.clip(k - 1, 0, len(befehl_t) - 1)] - t))
+        steht &= naechst > A7_BEFEHL_UM_S
+    stuecke, anfang = [], None
+    for i in range(len(t)):
+        if steht[i] and anfang is not None and t[i] - t[i - 1] > A7_LUECKE_S:
+            stuecke.append((anfang, t[i - 1]))
+            anfang = None
+        if steht[i] and anfang is None:
+            anfang = t[i]
+        elif not steht[i] and anfang is not None:
+            stuecke.append((anfang, t[i - 1]))
+            anfang = None
+    if anfang is not None:
+        stuecke.append((anfang, t[-1]))
+    return [(a, b) for a, b in stuecke if b - a >= mindestens_s]
+
+
+def gier_drift(odom_t, gier, von, bis) -> dict:
+    """Drift der Gier in einem Stand: Steigung (Ausgleichsgerade) über das ganze
+    Stück und größte über A7_FENSTER_S gleitend, Rauschen um die Gerade."""
+    t = np.asarray(odom_t, dtype=float)
+    m = (t >= von) & (t <= bis)
+    tt, gg = t[m], np.unwrap(np.asarray(gier, dtype=float)[m])
+    steigung, achse = np.polyfit(tt - tt[0], gg, 1)
+    rest = gg - (achse + steigung * (tt - tt[0]))
+    gleitend = []
+    a = tt[0]
+    while a + A7_FENSTER_S <= tt[-1] + 1e-9:
+        teil = (tt >= a) & (tt <= a + A7_FENSTER_S)
+        gleitend.append(np.polyfit(tt[teil] - a, gg[teil], 1)[0])
+        a += A7_SCHRITT_S
+    return {'dauer_s': float(tt[-1] - tt[0]), 'drift_rad_s': float(steigung),
+            'drift_40s_max_rad_s': float(max(np.abs(gleitend))) if gleitend else None,
+            'gier_rauschen_rad': float(np.std(rest))}
+
+
+def kreisel_im_stand(odom_t, odom_v, odom_w, odom_g, befehl_t, kreisel_roh, ohne_befehle):
+    """(a) Gierdrift im Stand und der Vorschlag für SPUR_ALTER_S."""
+    fwm = freikommen_weg_baustein()
+    staende = stand_fenster(odom_t, odom_v, odom_w, befehl_t, A7_STAND_MIN_S)
+    aus = {'befehle_fehlen': ohne_befehle,
+           'kreisel_roh_fehlt': not len(kreisel_roh['t'])}
+    if not staende:
+        aus['kein_stand'] = True
+        return aus
+    fenster = []
+    for von, bis in staende:
+        d = gier_drift(odom_t, odom_g, von, bis)
+        if len(kreisel_roh['t']):
+            kt = np.asarray(kreisel_roh['t'], dtype=float)
+            kw = np.asarray(kreisel_roh['w'], dtype=float)
+            sel = (kt >= von) & (kt <= bis)
+            d['kreisel_roh_mittel_rad_s'] = float(np.mean(kw[sel])) if sel.any() else None
+        fenster.append(d)
+    drift = max(abs(d['drift_40s_max_rad_s'] or abs(d['drift_rad_s'])) for d in fenster)
+    gebogen = fwm.spur_alter_vorschlag_s(drift, fwm.FRIST_MAX_S)
+    gerade = fwm.spur_alter_vorschlag_s(drift, FK_FRIST_GERADE_S)
+    aus.update(fenster=fenster, drift_max_rad_s=drift,
+               vorschlag_gebogen_s=gebogen, vorschlag_gerade_s=gerade,
+               frist_gebogen_s=fwm.FRIST_MAX_S, frist_gerade_s=FK_FRIST_GERADE_S,
+               drift_rad_max=fwm.GIERDRIFT_RAD_MAX, alter_min_s=fwm.SPUR_ALTER_MIN_S,
+               alter_heute_s=fwm.SPUR_ALTER_S)
+    return aus
+
+
+def dreh_stuecke(odom_t, odom_v, odom_w) -> list:
+    """Drehen auf der Stelle laut /odom (DREHEN_W, DREHEN_V wie Auswertung 1):
+    [(von, bis)], Lücken bis A7_DREH_LUECKE_S überbrückt, ab A7_DREH_MIN_S."""
+    t = np.asarray(odom_t, dtype=float)
+    dreht = (np.abs(odom_w) >= DREHEN_W) & (np.abs(odom_v) < DREHEN_V)
+    stuecke, anfang, letzt, richtung = [], None, None, 0
+    for i in range(len(t)):
+        r = int(np.sign(odom_w[i])) if dreht[i] else 0
+        if r and anfang is not None and (r != richtung or t[i] - letzt > A7_DREH_LUECKE_S):
+            stuecke.append((anfang, letzt))
+            anfang = None
+        if r and anfang is None:
+            anfang, richtung = t[i], r
+        if r:
+            letzt = t[i]
+    if anfang is not None:
+        stuecke.append((anfang, letzt))
+    return [(a, b) for a, b in stuecke if b - a >= A7_DREH_MIN_S]
+
+
+def _integral(quelle, von, bis):
+    """∫ w dt über [von, bis] aus (t, w); None ohne Proben an beiden Enden."""
+    if quelle is None:
+        return None
+    t, w = (np.asarray(a, dtype=float) for a in quelle)
+    if len(t) < 2 or t[0] > von + FKB_RAD_ALTER_S or t[-1] < bis - FKB_RAD_ALTER_S:
+        return None
+    kum = np.concatenate([[0.0], np.cumsum(0.5 * (w[1:] + w[:-1]) * np.diff(t))])
+    a, b = np.interp([von, bis], t, kum)
+    return float(b - a)
+
+
+def drehen_raeder_kreisel(odom_t, odom_v, odom_w, odom_x, odom_y, odom_g, raeder, kreisel_roh,
+                          fahrten=()):
+    """(b) Je Drehen auf der Stelle: Kreisel (/odom-Gier), Räder, Kreisel roh,
+    Weg von base_link je Grad; dazu die vorläufige Drehprüfung über die Fahrten."""
+    fwm = freikommen_weg_baustein()
+    t = np.asarray(odom_t, dtype=float)
+    gg = np.unwrap(np.asarray(odom_g, dtype=float))
+    stuecke = []
+    roh = ((kreisel_roh['t'], kreisel_roh['w']) if len(kreisel_roh['t']) >= 2 else None)
+    for von, bis in dreh_stuecke(odom_t, odom_v, odom_w):
+        m = (t >= von) & (t <= bis)
+        kreisel = float(gg[m][-1] - gg[m][0])
+        if abs(math.degrees(kreisel)) < A7_DREH_MIN_GRAD:
+            continue
+        weg = float(np.sum(np.hypot(np.diff(np.asarray(odom_x)[m]),
+                                    np.diff(np.asarray(odom_y)[m]))))
+        netto = float(math.hypot(np.asarray(odom_x)[m][-1] - np.asarray(odom_x)[m][0],
+                                 np.asarray(odom_y)[m][-1] - np.asarray(odom_y)[m][0]))
+        rad = _integral(raeder, von, bis)
+        e = {'dauer_s': bis - von, 'kreisel_grad': math.degrees(kreisel),
+             'weg_mm_je_grad': 1000.0 * weg / abs(math.degrees(kreisel)),
+             'versatz_mm_je_grad': 1000.0 * netto / abs(math.degrees(kreisel)),
+             'kreisel_roh_grad': None}
+        roh_drehung = _integral(roh, von, bis) if roh is not None else None
+        if roh_drehung is not None:
+            e['kreisel_roh_grad'] = math.degrees(roh_drehung)
+        if rad is not None:
+            e.update(raeder_grad=math.degrees(rad), verhaeltnis=rad / kreisel,
+                     unterschied_grad=math.degrees(rad - kreisel),
+                     pruefung_loest_aus=abs(kreisel - rad) > (
+                         fwm.DREH_TOL_REL * abs(kreisel) + fwm.DREH_TOL_ABS_RAD))
+        stuecke.append(e)
+    aus = {'stuecke': stuecke, 'raeder_fehlen': raeder is None,
+           'kreisel_roh_fehlt': roh is None}
+    if raeder is not None and len(t) >= 2:
+        dth_r = drehung_je_intervall(t, raeder)
+        pruefung = fwm.Drehpruefung()
+        ausloesungen, vorher_ok, verhaeltnis = 0, True, []
+        for k in range(1, len(t)):
+            if not any(f['start'] <= t[k] <= f['ende_s'] for f in fahrten) or \
+                    not np.isfinite(dth_r[k]):
+                continue
+            ok = pruefung.odom(float(t[k]), float(gg[k] - gg[k - 1]), float(dth_r[k]))
+            if not ok and vorher_ok:
+                ausloesungen += 1
+            vorher_ok = ok
+            abstand, erlaubt = pruefung.unterschied()
+            if pruefung.betrag > 0.05:
+                verhaeltnis.append(abstand / pruefung.betrag)
+        aus.update(drehpruefung_ausloesungen=ausloesungen,
+                   drehpruefung_anteil_max=max(verhaeltnis) if verhaeltnis else None,
+                   tol_rel=fwm.DREH_TOL_REL, tol_abs_rad=fwm.DREH_TOL_ABS_RAD,
+                   fenster_s=fwm.DREH_FENSTER_S)
+    return aus
+
+
+def rad_tempo(radodom, basis):
+    """(t, links, rechts) in m/s laut Rädern: /fusion/hwt601/wheel_odom_raw,
+    sonst Encoderstände aus base_hardware; None ohne beides."""
+    if len(radodom['t']) >= 2:
+        t = np.asarray(radodom['t'], dtype=float)
+        v, w = np.asarray(radodom['v'], dtype=float), np.asarray(radodom['w'], dtype=float)
+        return t, v - w * RAD_ABSTAND_M / 2, v + w * RAD_ABSTAND_M / 2, RAD_ODOM
+    bt = np.asarray(basis.get('t', []), dtype=float)
+    if len(bt) < 3 or not basis.get('je_umdrehung'):
+        return None
+    zeiten = np.arange(bt.min(), bt.max(), A7_TAKT_S)
+    k = 2 * math.pi * RAD_RADIUS_M / 60.0 / GETRIEBE
+    links = encoder_drehzahl(bt, basis.get('enc_l', []), zeiten, basis['je_umdrehung']) * k
+    rechts = -encoder_drehzahl(bt, basis.get('enc_r', []), zeiten, basis['je_umdrehung']) * k
+    gut = np.isfinite(links) & np.isfinite(rechts)
+    if gut.sum() < 3:
+        return None
+    return zeiten[gut], links[gut], rechts[gut], f'Encoder in {BASIS_ZUSTAND}'
+
+
+def _p95(werte):
+    return float(np.percentile(np.abs(werte), 95)) if len(werte) else None
+
+
+def rauschen(odom_t, odom_v, odom_w, odom_g, befehl_t, tempo, kette) -> dict:
+    """(c) Rauschen der Gier im Stand und der Radgeschwindigkeiten im Stand und
+    bei kleinem, gleichbleibendem Befehl (/cmd_vel, sonst /cmd_vel_smoothed)."""
+    t = np.asarray(odom_t, dtype=float)
+    aus = {}
+    staende = stand_fenster(odom_t, odom_v, odom_w, befehl_t, A7_RAUSCH_STAND_MIN_S)
+    if staende:
+        w_std, gier_std, dauer = [], [], 0.0
+        for von, bis in staende:
+            m = (t >= von) & (t <= bis)
+            w_std.append(float(np.std(np.asarray(odom_w)[m])))
+            gier_std.append(gier_drift(odom_t, odom_g, von, bis)['gier_rauschen_rad'])
+            dauer += bis - von
+        aus['stand'] = {'staende': len(staende), 'dauer_s': dauer,
+                        'w_std_rad_s': max(w_std), 'gier_std_rad': max(gier_std)}
+    if tempo is None:
+        aus['raeder'] = _fehlt(RAD_ODOM, f'Encoderstände in {BASIS_ZUSTAND}')
+        return aus
+    rt, links, rechts, quelle = tempo
+    r = {'quelle': quelle}
+    if staende:
+        sel = np.zeros(len(rt), dtype=bool)
+        for von, bis in staende:
+            sel |= (rt >= von) & (rt <= bis)
+        if sel.any():
+            r['stand'] = {'links_std': float(np.std(links[sel])),
+                          'rechts_std': float(np.std(rechts[sel])),
+                          'groesster': float(max(np.max(np.abs(links[sel])),
+                                                 np.max(np.abs(rechts[sel]))))}
+    thema = next((th for th in ('/cmd_vel', '/cmd_vel_smoothed')
+                  if len(kette.get(th, ((),))[0])), None)
+    if thema is None:
+        r['klein'] = _fehlt('/cmd_vel', '/cmd_vel_smoothed')
+        aus['raeder'] = r
+        return aus
+    ct, cv, cw = (np.asarray(a, dtype=float) for a in kette[thema])
+    gitter = np.arange(max(rt[0], ct[0]), min(rt[-1], ct[-1]), A7_TAKT_S)
+    soll_v = halten(ct, cv, gitter, A7_BEFEHL_FRISCH_S)
+    soll_w = halten(ct, cw, gitter, A7_BEFEHL_FRISCH_S)
+    soll = np.stack([soll_v - soll_w * RAD_ABSTAND_M / 2, soll_v + soll_w * RAD_ABSTAND_M / 2])
+    ist = np.stack([np.interp(gitter, rt, links), np.interp(gitter, rt, rechts)])
+    passend = (np.all(np.isfinite(soll), axis=0) & np.all(np.abs(soll) <= A7_KLEIN_MPS, axis=0)
+               & (np.max(np.abs(soll), axis=0) >= A7_RAD_MIN_MPS))
+    reste = ([], [])
+    stuecke, i = 0, 0
+    while i < len(gitter):
+        if not passend[i]:
+            i += 1
+            continue
+        j = i
+        while (j + 1 < len(gitter) and passend[j + 1]
+               and np.all(np.abs(soll[:, j + 1] - soll[:, i]) <= A7_GLEICH_MPS)):
+            j += 1
+        if gitter[j] - gitter[i] >= A7_KLEIN_MIN_S + A7_ANLAUF_S:
+            m = gitter[i:j + 1] >= gitter[i] + A7_ANLAUF_S
+            stuecke += 1
+            for rad in (0, 1):
+                werte = ist[rad, i:j + 1][m]
+                reste[rad].extend((werte - np.median(werte)).tolist())
+        i = j + 1
+    r['klein'] = {'thema': thema, 'stuecke': stuecke,
+                  'dauer_s': len(reste[0]) * A7_TAKT_S,
+                  'links_std': float(np.std(reste[0])) if reste[0] else None,
+                  'rechts_std': float(np.std(reste[1])) if reste[1] else None,
+                  'links_p95': _p95(reste[0]), 'rechts_p95': _p95(reste[1])}
+    aus['raeder'] = r
+    return aus
+
+
+def eigene_punkte(punkte_basis, richtung_grad) -> tuple:
+    """(d) Punkte im Umriss ohne Polster und im Polster (Ring), je auch ohne
+    die Strahlen im Mastsektor."""
+    px, py = punkte_basis[:, 0], punkte_basis[:, 1]
+    innen = _in_rechteck(px, py, EIGEN_OHNE_POLSTER)
+    polster = _in_rechteck(px, py, EIGEN_MIT_POLSTER) & ~innen
+    mast = _im_mast(richtung_grad)
+    return (int(innen.sum()), int(polster.sum()), int((innen & ~mast).sum()),
+            int((polster & ~mast).sum()))
+
+
+def eigene_punkte_zusammen(roh) -> dict:
+    """(d) über alle Scans im Stand: Zahl, größter Wert, Median, Anteil mit ≥ 1."""
+    if not roh:
+        return {'scans': 0}
+    a = np.asarray(roh, dtype=int)
+    namen = ('ohne_polster', 'polster', 'ohne_polster_ohne_mast', 'polster_ohne_mast')
+    return {'scans': len(roh), **{n: {'max': int(a[:, i].max()),
+                                     'median': float(np.median(a[:, i])),
+                                     'anteil_mit_punkt': float(np.mean(a[:, i] >= 1))}
+                                  for i, n in enumerate(namen)}}
+
+
+def _grad_h(rad_s) -> str:
+    return komma(math.degrees(rad_s) * 3600.0, 1)
+
+
+def auswertung_7_zeilen(z) -> list:
+    """Zeilen der Auswertung 7 (nur Zahlen)."""
+    if not z:
+        return []
+    kopf = 'Kreisel, Räder und eigene Laserpunkte (Auswertung 7, P-G3 und P-G7)'
+    if z.get('fehlt'):
+        return [f'{kopf}: nicht berechnet ({z["fehlt"]})']
+    zeilen = [f'{kopf}:']
+    a = z.get('a')
+    if a is None:
+        pass
+    elif a.get('fehlt'):
+        zeilen.append(f"  (a) Gierdrift im Stand: {a['fehlt']}")
+    elif a.get('kein_stand'):
+        zeilen.append(f"  (a) Gierdrift im Stand: kein Stand von mindestens "
+                      f"{komma(A7_STAND_MIN_S, 0)} s ohne Fahrbefehl in der Aufzeichnung")
+    else:
+        for nr, d in enumerate(a['fenster'], 1):
+            zeilen.append(
+                f"  (a) Stand {nr}: {komma(d['dauer_s'], 0)} s ohne Fahrbefehl, Gierdrift /odom "
+                f"{komma(d['drift_rad_s'] * 1e6, 1)} µrad/s ({_grad_h(d['drift_rad_s'])}°/h), "
+                f"größte über {komma(A7_FENSTER_S, 0)} s "
+                f"{komma((d['drift_40s_max_rad_s'] or 0.0) * 1e6, 1)} µrad/s, Rauschen der "
+                f"Gier {komma(d['gier_rauschen_rad'] * 1e3, 2)} mrad"
+                + (f", Kreisel roh im Mittel {komma(d['kreisel_roh_mittel_rad_s'] * 1e6, 1)} "
+                   f"µrad/s" if d.get('kreisel_roh_mittel_rad_s') is not None else ''))
+        zeilen.append(
+            f"  (a) VORSCHLAG (nicht übernommen, Entwurf 2.3): größte Drift "
+            f"{komma(a['drift_max_rad_s'] * 1e6, 1)} µrad/s → SPUR_ALTER_S = min("
+            f"{komma(a['alter_heute_s'], 0)} s; {komma(a['drift_rad_max'], 4)} rad / Drift − "
+            f"Frist): gebogen (Frist {komma(a['frist_gebogen_s'], 1)} s) "
+            f"{komma(a['vorschlag_gebogen_s'], 1)} s, gerade (Frist "
+            f"{komma(a['frist_gerade_s'], 1)} s) {komma(a['vorschlag_gerade_s'], 1)} s"
+            + (f"; unter {komma(a['alter_min_s'], 0)} s: nach Entwurf 2.3 statt kürzen die "
+               "Reserve vergrößern (D_ABBRUCH_M kleiner, nicht unter 10 mm), reicht das nicht: "
+               "kein gebogenes Freikommen"
+               if min(a['vorschlag_gebogen_s'], a['vorschlag_gerade_s']) < a['alter_min_s']
+               else ''))
+    if a and a.get('befehle_fehlen'):
+        zeilen.append('  (a) Thema fehlt in der Aufzeichnung: /cmd_vel_nav und /cmd_vel – '
+                      '„ohne Fahrbefehl“ nur aus der Odometrie')
+    if a and a.get('kreisel_roh_fehlt'):
+        zeilen.append(f'  (a) Thema fehlt in der Aufzeichnung: {KREISEL_ROH} (Kreisel roh; '
+                      'Drift nur aus /odom)')
+    b = z.get('b')
+    if b is None:
+        pass
+    elif b.get('fehlt'):
+        zeilen.append(f"  (b) Drehen auf der Stelle: {b['fehlt']}")
+    else:
+        st = b.get('stuecke', [])
+        if not st:
+            zeilen.append('  (b) Drehen auf der Stelle: kein Drehen ab '
+                          f'{komma(A7_DREH_MIN_S, 0)} s und {komma(A7_DREH_MIN_GRAD, 0)}°')
+        else:
+            mit = [e for e in st if 'verhaeltnis' in e]
+            zeilen.append(
+                f"  (b) Drehen auf der Stelle: {len(st)} Mal, Weg von base_link in /odom je "
+                f"Grad Median {komma(_median([e['weg_mm_je_grad'] for e in st]), 2)} mm, "
+                f"höchstens {komma(max(e['weg_mm_je_grad'] for e in st), 2)} mm (Versatz "
+                f"höchstens {komma(max(e['versatz_mm_je_grad'] for e in st), 2)} mm je Grad)"
+                + (f"; Räder/Kreisel Median {komma(_median([e['verhaeltnis'] for e in mit]), 3)}, "
+                   f"kleinstes {komma(min(e['verhaeltnis'] for e in mit), 3)}, größtes "
+                   f"{komma(max(e['verhaeltnis'] for e in mit), 3)}, Unterschied höchstens "
+                   f"{komma(max(abs(e['unterschied_grad']) for e in mit), 1)}°; vorläufige "
+                   f"Drehprüfung hätte je Drehen {sum(e['pruefung_loest_aus'] for e in mit)}-mal "
+                   "ausgelöst" if mit else ''))
+            for nr, e in enumerate(st, 1):
+                zeilen.append(
+                    f"    Drehen {nr}: {komma(e['dauer_s'], 1)} s, Kreisel "
+                    f"{komma(e['kreisel_grad'], 1)}°"
+                    + (f", Räder {komma(e['raeder_grad'], 1)}° (Verhältnis "
+                       f"{komma(e['verhaeltnis'], 3)}, Unterschied "
+                       f"{komma(e['unterschied_grad'], 1)}°)" if 'raeder_grad' in e else '')
+                    + (f", Kreisel roh {komma(e['kreisel_roh_grad'], 1)}°"
+                       if e.get('kreisel_roh_grad') is not None else '')
+                    + f", Weg {komma(e['weg_mm_je_grad'], 2)} mm je Grad")
+        if b.get('raeder_fehlen'):
+            zeilen.append(f'  (b) Thema fehlt in der Aufzeichnung: {RAD_ODOM} oder Encoderstände '
+                          f'in {BASIS_ZUSTAND} (Räder gegen Kreisel nicht berechnet)')
+        elif 'drehpruefung_ausloesungen' in b:
+            zeilen.append(
+                f"  (b) Vorläufige Drehprüfung (Räder gegen Kreisel über "
+                f"{komma(b['fenster_s'], 0)} s, Toleranz {komma(b['tol_rel'], 2)} × Drehung + "
+                f"{komma(b['tol_abs_rad'], 3)} rad) in den Fahrten: hätte "
+                f"{b['drehpruefung_ausloesungen']}-mal die Spur geleert; Unterschied höchstens "
+                + (f"{prozent(b['drehpruefung_anteil_max'], 1)} der gedrehten Winkel"
+                   if b.get('drehpruefung_anteil_max') is not None else '–'))
+    c = z.get('c')
+    if c is None:
+        pass
+    elif c.get('fehlt'):
+        zeilen.append(f"  (c) Rauschen: {c['fehlt']}")
+    else:
+        s = c.get('stand')
+        zeilen.append(
+            '  (c) Gier im Stand: ' + (
+                f"{s['staende']} Stände ab {komma(A7_RAUSCH_STAND_MIN_S, 0)} s "
+                f"({komma(s['dauer_s'], 0)} s), Drehrate /odom Streuung höchstens "
+                f"{komma(s['w_std_rad_s'] * 1e3, 2)} mrad/s, Gier um die Gerade höchstens "
+                f"{komma(s['gier_std_rad'] * 1e3, 2)} mrad" if s else
+                f'kein Stand ab {komma(A7_RAUSCH_STAND_MIN_S, 0)} s ohne Fahrbefehl'))
+        r = c.get('raeder') or {}
+        if r.get('fehlt'):
+            zeilen.append(f"  (c) Radgeschwindigkeiten: {r['fehlt']}")
+        else:
+            rs = r.get('stand')
+            zeilen.append(
+                f"  (c) Radgeschwindigkeiten (aus {r['quelle']}) im Stand: "
+                + (f"Streuung links {komma(rs['links_std'] * 1e3, 2)} mm/s, rechts "
+                   f"{komma(rs['rechts_std'] * 1e3, 2)} mm/s, größter Betrag "
+                   f"{komma(rs['groesster'] * 1e3, 2)} mm/s" if rs else 'kein Stand'))
+            k = r.get('klein') or {}
+            if k.get('fehlt'):
+                zeilen.append(f"  (c) Radgeschwindigkeiten bei kleinem Tempo: {k['fehlt']}")
+            elif not k.get('stuecke'):
+                zeilen.append(f"  (c) Radgeschwindigkeiten bei kleinem Tempo: kein gleichbleibender "
+                              f"Befehl je Rad bis {komma(A7_KLEIN_MPS)} m/s über "
+                              f"{komma(A7_KLEIN_MIN_S + A7_ANLAUF_S, 1)} s ({k['thema']})")
+            else:
+                zeilen.append(
+                    f"  (c) Radgeschwindigkeiten bei kleinem Tempo ({k['stuecke']} Stücke, "
+                    f"{komma(k['dauer_s'], 1)} s nach je {komma(A7_ANLAUF_S, 1)} s Anlauf, "
+                    f"Befehl {k['thema']}): Streuung links {komma(k['links_std'] * 1e3, 2)} mm/s, "
+                    f"rechts {komma(k['rechts_std'] * 1e3, 2)} mm/s; 95 % innerhalb links "
+                    f"{komma(k['links_p95'] * 1e3, 2)} mm/s, rechts "
+                    f"{komma(k['rechts_p95'] * 1e3, 2)} mm/s")
+    d = z.get('d')
+    if d is None:
+        pass
+    elif d.get('fehlt'):
+        zeilen.append(f"  (d) Eigene Laserpunkte: {d['fehlt']}")
+    elif not d.get('scans'):
+        zeilen.append('  (d) Eigene Laserpunkte: kein Scan im Stand')
+    else:
+        teile = []
+        for n, text in (('ohne_polster', 'im Umriss ohne Polster'),
+                        ('polster', 'im Polster (2 cm)'),
+                        ('ohne_polster_ohne_mast', 'ohne Polster, ohne Mastsektor'),
+                        ('polster_ohne_mast', 'im Polster, ohne Mastsektor')):
+            e = d[n]
+            teile.append(f"{text}: höchstens {e['max']}, Median {komma(e['median'], 1)}, "
+                         f"Scans mit Punkt {prozent(e['anteil_mit_punkt'], 1)}")
+        zeilen.append(f"  (d) Eigene Laserpunkte je Scan im Stand ({d['scans']} Scans): "
+                      + '; '.join(teile))
+    return zeilen
+
+
+def auswertung_7(odom_t, odom_v, odom_w, odom_x, odom_y, odom_g, kette, radodom, kreisel_roh,
+                 basis, fahrten, eigen_roh, scans_da, laser_da) -> dict:
+    """Auswertung 7 über die ganze Aufzeichnung; je Teil ein Ergebnis oder
+    ``fehlt`` (Thema fehlt) bzw. ``Fehler in der Auswertung``."""
+    try:
+        freikommen_weg_baustein()
+    except ImportError as fehler:
+        return {'fehlt': f'robot_navigation nicht geladen: {ohne_zahlen(str(fehler))}'}
+    fehler = {'fehlt': 'Fehler in der Auswertung'}
+    aus = {}
+    befehl_t = befehl_zeiten(kette)
+    ohne_befehle = not any(len(kette.get(th, ((),))[0]) for th in KETTE)
+    tempo = _sicher(rad_tempo, radodom, basis)
+    raeder = None if tempo is None else (
+        (np.asarray(radodom['t'], dtype=float),
+         np.asarray(radodom['w'], dtype=float)) if len(radodom['t']) >= 2
+        else (tempo[0], (tempo[2] - tempo[1]) / RAD_ABSTAND_M))
+    if len(odom_t) < 2:
+        aus['a'] = aus['b'] = aus['c'] = _fehlt('/odom')
+    else:
+        aus['a'] = _sicher(kreisel_im_stand, odom_t, odom_v, odom_w, odom_g, befehl_t,
+                           kreisel_roh, ohne_befehle) or fehler
+        aus['b'] = _sicher(drehen_raeder_kreisel, odom_t, odom_v, odom_w, odom_x, odom_y,
+                           odom_g, raeder, kreisel_roh, fahrten) or fehler
+        aus['c'] = _sicher(rauschen, odom_t, odom_v, odom_w, odom_g, befehl_t, tempo,
+                           kette) or fehler
+    if not scans_da:
+        aus['d'] = _fehlt('/scan_normiert')
+    elif not laser_da:
+        aus['d'] = _fehlt('/tf_static (Lage des Lasers)')
+    elif len(odom_t) < 2:
+        aus['d'] = _fehlt('/odom')
+    else:
+        aus['d'] = _sicher(eigene_punkte_zusammen, eigen_roh) or fehler
+    return aus
+
+
 # --- Aufzeichnung lesen -----------------------------------------------------
 
 def _leser(pfad: Path, themen):
@@ -4218,6 +4744,7 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
     kw_t = np.array([t for t, _ in kein_weg_roh])
     kw_bild = {}              # (Index, 'vor' | 'nach') -> (Abstand in s, Kostenkartenbild)
     stand_roh, treffer_roh, laser_in_basis = [], [], {}
+    eigen_roh = []            # Auswertung 7 (d): eigene Laserpunkte je Scan im Stand
     kette_s = {thema: ([t - vl for t in tt], vv, ww) for thema, (tt, vv, ww) in kette_roh.items()}
     basis_s = dict(basis_roh, t=[t - vl for t in basis_roh['t']])
     order = np.argsort(odom_t)
@@ -4404,6 +4931,13 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
                 laser_in_basis[rahmen_scan] = lb
         if rahmen_scan in laser_in_basis:        # Auswertung 4: Stand an Hindernissen
             stand_roh.append((ts,) + kontur_abstand(in_karte(lokal, laser_in_basis[rahmen_scan])))
+            if len(odom_t):                      # Auswertung 7 (d): eigene Punkte im Stand
+                k_o = min(int(np.searchsorted(odom_t, ts)), len(odom_t) - 1)
+                if abs(odom_v[k_o]) <= STEHEN_V and abs(odom_w[k_o]) <= STEHEN_W:
+                    lb = laser_in_basis[rahmen_scan]
+                    richt = (np.degrees(np.arctan2(lokal[:, 1], lokal[:, 0]) + lb[2]) % 360.0
+                             if len(lokal) else np.zeros(0))
+                    eigen_roh.append(eigene_punkte(in_karte(lokal, lb), richt))
             for h in fk_halte:                   # Auswertung 6: Laser je Halt
                 if abs(ts - h['t']) <= FK_SCAN_UM_S:
                     _sicher(freikommen_scan, fk_bs, h, ts,
@@ -4784,6 +5318,11 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
     waechter = [{'nach_s': t - anfang, 'wo': wo(t), 'text': waechter_text(text)}
                 for t, _, knoten, text in rosout_s
                 if knoten == WAECHTER and text.startswith('Lokalisierung')]
+    # Auswertung 7: Kreisel, Räder, eigene Laserpunkte (P-G3, P-G7)
+    auswertung7 = _sicher(auswertung_7, odom_t, odom_v, odom_w, odom_x, odom_y, odom_g,
+                          kette_s, radodom, kreisel_roh, basis_s, fahrten, eigen_roh,
+                          bool(zaehler.get('/scan_normiert')), bool(laser_in_basis)) or {
+        'fehlt': 'Fehler in der Auswertung'}
     for f in fahrten:
         for k in ('start', 'ende', 'ende_s', 'log_bis'):
             f.pop(k, None)
@@ -4794,6 +5333,7 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         'wiederfinden': wiederfinden,
         'freikommen': freikommen,
         'freikommen_b': freikommen_b,
+        'auswertung_7': auswertung7,
         'treffer_gesamt': (treffer_auswerten(tr_t, tr_q, -math.inf, math.inf)
                            if len(tr_t) else None),
         'drehgrenze': {'max_angular_accel': drehgrenze, 'klemme_rad': klemme,
