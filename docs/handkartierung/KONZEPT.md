@@ -1507,6 +1507,34 @@ Umsetzung (Agent):
   Rückfrage: „gäbe es einen vorteil des gebogenen zurücksetzen gegenüber
   des geraden zurückstellen?“
 
+### 10.20 Gebogenes Zurücksetzen zurückgestellt, das gerade wird berichtigt (13.12.2026)
+
+**Frage des Agenten** (nach K-6l, Abschnitt 2.24): Der einzige echte Halt
+an einer Engstelle kam nach gerader Anfahrt; das gebaute gerade
+Zurücksetzen hätte dort 40 cm erlaubt, aber nicht ausgelöst; das gebogene
+hätte an keiner Stelle mehr geholfen. Auf die Rückfrage des
+Projektinhabers nach dem Vorteil des gebogenen hat der Agent erklärt: Es
+hilft nur nach Drehen auf der Stelle oder in einer Kurve, kam in den
+Fahrten nicht vor, bringt ihn im Modell nur etwa in jedem zweiten Fall
+durch, seine Prüfung Räder gegen Kreisel hätte fünfmal falsch gesperrt,
+und es kostet etwa 18 Änderungen. „Soll ich das gebogene Zurücksetzen
+vorerst zurückstellen und das gerade berichtigen?“
+
+**Antwort des Projektinhabers** (wörtlich): „ja“.
+
+Umsetzung (Agent):
+
+- Das gebogene Zurücksetzen wird nicht gebaut. Entwurf (Arbeitsunterlage
+  in der Cloud), Regelbaustein `freikommen_weg.py` und die Auswertung 6
+  Teil B bleiben erhalten; jede künftige Aufzeichnung rechnet mit, ob es
+  geholfen hätte. Zeigen sich Halte nach Drehen, wird neu entschieden.
+- Das gerade Zurücksetzen wird berichtigt: (a) der Auslöser, der den Halt
+  an der Küchentür nicht erkannt hätte – zuerst wird an K-6j gemessen, was
+  der Regler dort wirklich sendete und wann der Auslöser rechnet; (b) die
+  Sicherung, falls ein Rad verzögert anläuft (Anlauf und Gleichlauf je
+  Rad, gemessenes Tempo, Eckenabstand; Befund vom 13.12.2026, 10.19). Beides
+  ist Bedingung vor jeder Fahrt mit `freikommen` und Antrieb.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

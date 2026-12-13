@@ -1577,7 +1577,13 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Entscheidung des Projektinhabers abwarten, ob das gebogene Zurücksetzen
-zurückgestellt wird (KONZEPT 10.19, Nachtrag 13.12.2026 abends; Frage
-gestellt am 13.12.2026). Am Roboter gibt es bis dahin keinen Auftrag
-(siehe [AUFTRAG.md](AUFTRAG.md)).
+Entschieden am 13.12.2026 (KONZEPT 10.20): Das gebogene Zurücksetzen ruht;
+das gerade wird berichtigt. In der Cloud: (a) Werkzeug, das an jeder
+Aufgabe des Reglers („Controller patience exceeded“) die Befehle des
+Reglers davor und den Auslöser des Freikommens genau zu diesem Zeitpunkt
+nachrechnet, dazu die Nachrechnung der Lageprüfung im Stand berichtigen;
+(b) die Sicherung beim Anlauf der Räder im geraden Freikommen (Fahrtor,
+Knoten, Probe; Vorgabe aus). Danach ein Auftrag ohne Antrieb am Jetson:
+(a) an K-6j, die Stufe `suchen` mit einer festen Liste von Handgriffen und
+`bewegung_scharf`. Erst mit dem Ergebnis wird der Auslöser berichtigt. Am
+Roboter gibt es bis dahin keinen Auftrag (siehe [AUFTRAG.md](AUFTRAG.md)).
