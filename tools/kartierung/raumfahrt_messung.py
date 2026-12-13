@@ -13,7 +13,8 @@ Amadeus nicht bewegen:
     ist ein eigener, nur lesender ROS-Knoten ``raumfahrt_messung_aufzeichnung``
     (rclpy, rosbag2_py als Schreiber, SQLite, Profil „resilient“; kein
     ``ros2 bag``). Er abonniert nur THEMEN (seit K-6i auch die Fahrbefehle
-    der Kette und den Zustand von base_hardware, „best effort“; keine
+    der Kette und den Zustand von base_hardware, seit Auswertung 7 die
+    Raddrehung roh und den Kreisel roh, „best effort“; keine
     Action-Themen), sendet nichts und endet selbst, wenn die Höchstdauer um
     ist oder der beobachtete Start (``--solange-pid``) nicht mehr läuft.
     Danach eine Zusammenfassung ``<ausgabe>-aufzeichnung.json``.
@@ -122,6 +123,13 @@ BASIS_ZUSTAND = '/base_hardware/state_json'
 # Auswertung liest daraus nur Urteil, Weg, Grund, Rechenzeit und Stempel.
 LAGEPRUEFUNG = '/localization/pose_check_json'
 NUR_MIT_WIEDERFINDEN = (LAGEPRUEFUNG,)
+# Seit Auswertung 7 (Folgepaket „Spur rückwärts“, P-G1/P-G3): Drehung laut
+# Rädern (Encoder, twist.angular.z; base_hardware mit Antrieb, sonst der
+# motorlose Encoderleser, je auf diesem Namen, raumfahrt_basis.launch.py)
+# und Kreisel roh (Gyro z, hwt601_shadow.yaml imu_output). Beide „best
+# effort“ und flüchtig: Sie können ihren Sender nie bremsen.
+RAD_ODOM = '/fusion/hwt601/wheel_odom_raw'
+KREISEL_ROH = '/shadow/hwt601/imu/yaw_rate'
 TYPEN = {
     '/tf': 'tf2_msgs/msg/TFMessage', '/tf_static': 'tf2_msgs/msg/TFMessage',
     '/map': 'nav_msgs/msg/OccupancyGrid', '/global_costmap/costmap': 'nav_msgs/msg/OccupancyGrid',
@@ -130,7 +138,8 @@ TYPEN = {
     '/amcl_pose': 'geometry_msgs/msg/PoseWithCovarianceStamped',
     '/lookahead_point': 'geometry_msgs/msg/PointStamped', '/rosout': 'rcl_interfaces/msg/Log',
     **{thema: 'geometry_msgs/msg/Twist' for thema in KETTE},
-    BASIS_ZUSTAND: 'std_msgs/msg/String', LAGEPRUEFUNG: 'std_msgs/msg/String'}
+    BASIS_ZUSTAND: 'std_msgs/msg/String', LAGEPRUEFUNG: 'std_msgs/msg/String',
+    RAD_ODOM: 'nav_msgs/msg/Odometry', KREISEL_ROH: 'sensor_msgs/msg/Imu'}
 THEMEN = tuple(TYPEN)
 # Ohne Fahrt sendet niemand auf diesen Themen (Zwischenstand „Nach 10 s“).
 ERST_BEI_FAHRT = ('/plan', '/behavior_tree_log', '/lookahead_point', '/cmd_vel_nav_raw',
@@ -144,7 +153,9 @@ QOS = {'/tf': (True, False, 200), '/tf_static': (True, True, 100), '/map': (True
        **{thema: (False, False, 50) for thema in KETTE}, BASIS_ZUSTAND: (False, False, 200),
        # „best effort“, flüchtig: passt zu jedem Sender (der Lokalisierer sendet
        # verlässlich und dauerhaft) und kann ihn nie bremsen; 2 Hz
-       LAGEPRUEFUNG: (False, False, 20)}
+       LAGEPRUEFUNG: (False, False, 20),
+       # Räder mit etwa 50 Hz, Kreisel mit 100 Hz (poll_rate_hz)
+       RAD_ODOM: (False, False, 50), KREISEL_ROH: (False, False, 200)}
 KNOTEN_NAME = 'raumfahrt_messung_aufzeichnung'   # raumfahrt_pruefen.BEOBACHTER
 KARTE = 'map'
 BASIS = 'base_link'
@@ -2377,8 +2388,11 @@ def bericht_text(e: dict) -> str:
     z.append(f"Messung der Raumfahrt (nur Zahlen) – Aufzeichnung {a['name']}, "
              f"{komma(a['dauer_s'], 0)} s, {STAND_DER_AUSWERTUNG}")
     z.append('Nachrichten: ' + ', '.join(f"{k} {v}" for k, v in sorted(a['nachrichten'].items())))
-    # die Lageprüfung sendet nur mit wiederfinden ab beobachten: kein Fehlen
-    fehlt = [t for t in THEMEN if not a['nachrichten'].get(t) and t not in NUR_MIT_WIEDERFINDEN]
+    # die Lageprüfung sendet nur mit wiederfinden ab beobachten: kein Fehlen;
+    # Rad- und Kreiselthema nennen Auswertungen 6 Teil B und 7 je Teil (vor
+    # Auswertung 7 nahm der Aufzeichner sie nicht auf)
+    fehlt = [t for t in THEMEN if not a['nachrichten'].get(t)
+             and t not in NUR_MIT_WIEDERFINDEN + ZUSATZ_LESEN]
     if fehlt:
         z.append('FEHLT in der Aufzeichnung: ' + ', '.join(fehlt))
     d = e.get('drehgrenze')
@@ -3444,9 +3458,8 @@ def freikommen_zeilen(z) -> list:
 # /base_hardware/state_json), sonst ohne diese Prüfung (im Bericht vermerkt).
 # Wie Teil A ohne Stetigkeit und Lage: eine obere Schranke. Nur Zahlen.
 
-RAD_ODOM = '/fusion/hwt601/wheel_odom_raw'
-KREISEL_ROH = '/shadow/hwt601/imu/yaw_rate'
-# Themen, die die Auswertung liest, wenn eine Aufzeichnung sie hat
+# Themen, die die Auswertung auch liest (ältere Aufzeichnungen haben sie nicht;
+# seit dem Aufzeichner dieses Stands stehen sie in THEMEN)
 ZUSATZ_LESEN = (RAD_ODOM, KREISEL_ROH)
 FKB_FENSTER_M = 0.40        # letzte 0,4 m Gehäuseweg (Weg der schnellsten Ecke) vor dem Halt
 FKB_PENDEL_GRAD = 1.0       # ein Wechsel der Drehrichtung zählt ab so viel Drehung zurück

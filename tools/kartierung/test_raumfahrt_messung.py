@@ -457,8 +457,9 @@ class WartenTest(unittest.TestCase):
                 self.assertIn(t, rm.KETTE)
         self.assertEqual(set(rm.THEMEN), set(rm.QOS))
         # die neuen Abos nie „verlässlich“: Sie dürfen keinen Sender bremsen
-        for t in rm.KETTE + (rm.BASIS_ZUSTAND,):
+        for t in rm.KETTE + (rm.BASIS_ZUSTAND, rm.RAD_ODOM, rm.KREISEL_ROH):
             self.assertFalse(rm.QOS[t][0], t)
+            self.assertFalse(rm.QOS[t][1], t)
         self.assertEqual(rm.KETTE, ('/cmd_vel_nav_raw', '/cmd_vel_nav', '/cmd_vel_smoothed',
                                     '/cmd_vel'))
         import raumfahrt_pruefen as rp
@@ -1816,6 +1817,24 @@ class StandUndVorgabenTest(unittest.TestCase):
         # Frist der Odometrie wie die Suchfrist des Fahrtors (Entwurf Wiederfinden 2.4)
         self.assertEqual(rm.LP_ODOM_ALTER_S, b.policy.GATE_OUTPUT_TIMEOUT_S)
         self.assertEqual(b.quelle, 'Quelltext dieses Stands')
+
+    def test_rad_und_kreisel_im_aufzeichner(self):
+        """Auswertung 7: Themen wie im Start der Raumfahrt, nur hinzugefügt."""
+        basis = (rm.REPO / 'src' / 'robot_bringup' / 'launch'
+                 / 'raumfahrt_basis.launch.py').read_text(encoding='utf-8')
+        self.assertIn(f"'odom_topic': '{rm.RAD_ODOM}'", basis)
+        self.assertIn(f"'{rm.RAD_ODOM}')])]),", basis)       # motorloser Encoderleser
+        kreisel = (rm.REPO / 'src' / 'robot_state_estimation' / 'config'
+                   / 'hwt601_shadow.yaml').read_text(encoding='utf-8')
+        self.assertIn(f'imu_output: {rm.KREISEL_ROH}', kreisel)
+        self.assertEqual(rm.TYPEN[rm.RAD_ODOM], 'nav_msgs/msg/Odometry')
+        self.assertEqual(rm.TYPEN[rm.KREISEL_ROH], 'sensor_msgs/msg/Imu')
+        for alt in ('/tf', '/tf_static', '/map', '/global_costmap/costmap', '/plan',
+                    '/behavior_tree_log', '/scan_normiert', '/odom', '/amcl_pose',
+                    '/lookahead_point', '/rosout', rm.BASIS_ZUSTAND, rm.LAGEPRUEFUNG) + rm.KETTE:
+            self.assertIn(alt, rm.THEMEN)                      # nichts entfernt
+        self.assertEqual(len(rm.THEMEN), 19)
+        self.assertTrue(set(rm.ZUSATZ_LESEN) <= set(rm.THEMEN))
 
     def test_thema_der_lagepruefung_im_aufzeichner(self):
         import raumfahrt_pruefen as rp
