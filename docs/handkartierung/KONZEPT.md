@@ -1448,6 +1448,35 @@ Umsetzung (Agent):
 - Am Roboter ändert sich nichts: kein Auftrag, alle Schalter aus; mit
   Antrieb erst nach der Antriebsprobe rückwärts und mit eigener
   festgehaltener Freigabe.
+- **Nachtrag 13.12.2026 (Agent): Entwurf und Gegenprüfung liegen vor**
+  (Arbeitsunterlage in der Cloud). Die Leitidee „Bewegung rückgängig
+  machen“ trägt: Amadeus folgt der eben gefahrenen Bewegung rückwärts, auch
+  Bögen und Drehen; jede Ecke bleibt höchstens 15 mm neben dem Weg, das
+  Gehäuse höchstens 2 cm außerhalb der Fläche, die es eben überstrichen
+  hat, kein Gehäusepunkt schneller als 0,05 m/s. Die 0,4 m zählen als Weg
+  der schnellsten Ecke; danach kann er etwa 30° zurückdrehen und noch
+  19 cm zurückfahren. Im Modell einer Tür erlaubt das an 64 bis 97 % der
+  Halte beim Drehen eine Rückfahrt (gerade Regel 14 bis 75 %); danach ist
+  die gewollte Drehung nur in 25 bis 58 % frei. Durch die Tür kommt er
+  damit also nicht sicher. Umfang: etwa 18 Commits.
+- **Befund am gebauten geraden Freikommen** (Entwurf und Gegenprüfung):
+  Läuft beim Zurücksetzen ein Rad verzögert an, schwenkt Amadeus um das
+  stehende Rad, und eine Ecke kommt im Modell 17 bis 57 mm außerhalb der
+  eben überstrichenen Fläche und bis 0,067 m/s schnell. Außerdem kann das
+  Wegdriften des Kreisels im Stand die Spur in der Welt verschieben.
+  **Bedingung vor jeder Fahrt mit `freikommen` und Antrieb:** ein eigener
+  Fix im Fahrtor und im Knoten (Anlauf und Gleichlauf je Rad, gemessenes
+  Tempo, Eckenabstand) und eine aus der gemessenen Drift begrenzte
+  Spurdauer. Heute sperrt der Start `freikommen` mit Antrieb ohnehin, bis
+  die Antriebsprobe belegt ist.
+- **Reihenfolge (Agent, nach „erst messen, dann erklären“):** Zuerst nur
+  die Werkzeuge zum Messen (Regelbaustein und Auswertungen: wie viele echte
+  Halte in K-6i und K-6j kamen nach Drehen oder im Bogen, und welche Regel
+  hätte sie befreit; Kreiseldrift im Stand; Drehung laut Rädern gegen
+  Kreisel), dann ein Auftrag ohne Antrieb am Jetson zusammen mit der
+  Stufe `suchen`. Erst mit diesen Zahlen folgen der Fix am geraden Paket
+  und der Bau des gebogenen. Danach kommt die eine Frage an den
+  Projektinhaber: ob das Zurückdrehen zu den 40 cm zählt.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

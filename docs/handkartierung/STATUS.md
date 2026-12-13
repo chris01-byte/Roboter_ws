@@ -1544,13 +1544,15 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-In der Cloud das Folgepaket „gebogene Spur rückwärts“ entwerfen, gegenprüfen
-und bauen (KONZEPT 10.19, eigener Schalter, Vorgabe aus), mit einer
-Simulation, in der Amadeus wirklich zurücksetzt. Danach einen Auftrag ohne
-Antrieb für den Jetson schreiben: Stufe `suchen` am Roboter (dabei zählen:
+In der Cloud die Werkzeuge zum Messen für das Folgepaket „gebogene Spur
+rückwärts“ bauen (KONZEPT 10.19, Nachtrag 13.12.2026: Regelbaustein,
+Auswertungen an Aufzeichnungen, ohne Wirkung auf die Fahrt). Danach einen
+Auftrag ohne Antrieb für den Jetson schreiben: Stufe `suchen` am Roboter (dabei zählen:
 gerades Tragen, Fehlalarme des Schattens, Rechenzeit der Lageprüfung) und,
 ohne Start, die Auswertungen an den Aufzeichnungen K-6i und K-6j
 (Lageprüfung offline; hätten die gerade und die gebogene Spurregel die
-echten Halte befreit?). Am Roboter gibt es bis dahin keinen Auftrag (siehe
+echten Halte befreit? Kreiseldrift im Stand, Drehung laut Rädern gegen
+Kreisel). Erst mit diesen Zahlen folgen der Fix am geraden Freikommen
+(Bedingung vor jeder Fahrt damit) und der Bau des gebogenen. Am Roboter gibt es bis dahin keinen Auftrag (siehe
 [AUFTRAG.md](AUFTRAG.md)). Der nächste Fahrauftrag folgt dem freien
 Erproben (KONZEPT 10.13).
