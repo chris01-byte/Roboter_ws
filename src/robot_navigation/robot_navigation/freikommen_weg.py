@@ -178,6 +178,13 @@ RAD_RADIUS_M = 0.0624
 SPURWEITE_M = 0.3845
 GETRIEBE = 10.0
 UPM_JE_MPS = 60.0 * GETRIEBE / (2.0 * math.pi * RAD_RADIUS_M)
+# Bremsen (einzige Ausnahme der Richtungspruefung, Entwurf 2.2): Der Befehl
+# verkleinert den zuletzt ausgegebenen verhaeltnisgleich, und das schnellere
+# Rad wird dabei um mindestens eine Stufe der Rundung langsamer (1 Motor-U/min,
+# 0,65 mm/s); dann kommt am Antrieb sicher ein kleinerer Sollwert an. Derselbe
+# Befehl (Faktor 1) oder ein kaum kleinerer ist kein Bremsen und wird an der
+# jetzigen Station geprueft (Gegenpruefung vom 13.12.2026).
+BREMSEN_MIN_MPS = 1.0 / UPM_JE_MPS
 
 # ---------------------------------------------------------------------------
 #  Gierdrift (Entwurf 2.3, 9.1 Nr. 11)
@@ -831,7 +838,10 @@ def richtung_ok(weg: Weg, s: float, v: float, w: float,
 
     Ausnahme (Entwurf 2.2): ein Befehl, der den zuletzt ausgegebenen
     ``vorher`` nur verhaeltnisgleich verkleinert (Bremsen), setzt eine
-    schon gepruefte Richtung langsamer fort. Null geht immer.
+    schon gepruefte Richtung langsamer fort. Verkleinert heisst: Faktor
+    lam >= 0 und das schnellere Rad mindestens ``BREMSEN_MIN_MPS`` langsamer;
+    derselbe Befehl (lam = 1) wird an der jetzigen Station geprueft. Null
+    geht immer.
     """
     if v == 0.0 and w == 0.0:
         return True
@@ -839,7 +849,8 @@ def richtung_ok(weg: Weg, s: float, v: float, w: float,
         v0, w0 = vorher
         n0 = v0 * v0 + (R_BUG_M * w0) ** 2
         lam = (v * v0 + (R_BUG_M ** 2) * w * w0) / n0
-        if (-1e-9 <= lam <= 1.0 + 1e-9
+        rad0 = max(abs(r) for r in raeder(v0, w0))
+        if (lam >= -1e-9 and (1.0 - lam) * rad0 >= BREMSEN_MIN_MPS - 1e-12
                 and math.hypot(v - lam * v0, R_BUG_M * (w - lam * w0)) <= 1e-6):
             return True
     vf, wf = weg.richtung(min(s, weg.laenge - 0.004))

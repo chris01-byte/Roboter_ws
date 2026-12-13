@@ -522,6 +522,37 @@ def test_richtung_am_jungen_ende():
     assert not fw.richtung_ok(weg, weg.laenge, 0.04, 0.0)
 
 
+def test_richtung_gleicher_befehl_hinter_einer_umkehr():
+    """Bremsausnahme nur fuer echtes Verkleinern (Entwurf 2.2): Derselbe Befehl
+    wie zuletzt ausgegeben (Faktor 1) oder ein kaum kleinerer wird an der
+    jetzigen Station geprueft. Vorwaerts 10 Grad rechts, dann 10 Grad links
+    gependelt; zurueck erst rechts bis zur Umkehrstelle, dahinter links."""
+    weg, _ = weg_aus([('g', 0.3), ('d', -10), ('d', 10)])
+    rechts = (0.0, -0.08)
+    # vor der Umkehrstelle ist rechts richtig, auch als gleicher Befehl
+    s = weg.laenge - 0.01
+    assert fw.richtung_ok(weg, s, *rechts) and fw.richtung_ok(weg, s, *rechts, vorher=rechts)
+    # Gegenrichtung (Faktor < 0) ist kein Bremsen
+    assert not fw.richtung_ok(weg, s, 0.0, 0.04, vorher=rechts)
+    s_um = weg.laenge - R_BUG_M * math.radians(10)
+    for hinter in (0.004, 0.02):
+        s = s_um - hinter
+        q = weg.lage_bei(s)
+        assert not fw.richtung_ok(weg, s, *rechts)
+        assert not fw.richtung_ok(weg, s, *rechts, vorher=rechts)              # Faktor 1
+        assert not fw.richtung_ok(weg, s, 0.0, -0.0799, vorher=rechts)         # kaum kleiner
+        assert fw.richtung_ok(weg, s, 0.0, -0.04, vorher=rechts)               # Bremsen
+        assert fw.richtung_ok(weg, s, 0.0, 0.08)                               # links richtig
+        assert fw.befehl_grund(weg, q, s, *rechts, aus=rechts) == 'richtung'
+    # Bremsen heisst: das schnellere Rad mindestens eine Stufe der Rundung langsamer
+    assert fw.BREMSEN_MIN_MPS == pytest.approx(1.0 / fw.UPM_JE_MPS)
+    rad0 = max(abs(x) for x in fw.raeder(*rechts))
+    knapp = 1.0 - fw.BREMSEN_MIN_MPS / rad0
+    s = s_um - 0.02
+    assert fw.richtung_ok(weg, s, 0.0, rechts[1] * (knapp - 1e-6), vorher=rechts)
+    assert not fw.richtung_ok(weg, s, 0.0, rechts[1] * (knapp + 1e-3), vorher=rechts)
+
+
 def test_vorschau_drehen_ueber_das_stueckende():
     weg, _ = weg_aus([('g', 0.6), ('d', 20)])
     r_dreh = fw.drehanteil_m(weg.lagen)
