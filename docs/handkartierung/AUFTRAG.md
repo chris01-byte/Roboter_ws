@@ -76,9 +76,9 @@ Agent durch Deuten):
    Standaufnahme).
 6. Stufe `suchen` am Roboter: Wie viele Suchaufträge gab es, und wie viele
    begannen, während Amadeus getragen wurde? Wie oft löste der Schatten aus,
-   auch im Stand ohne Berührung? Ob und wann bemerkte die Lageprüfung ein
-   gerades Schieben? Wie lange rechnet die Lageprüfung am Roboter? Wie oft
-   war die Sicht verdeckt? Fand er sich nach jedem Absetzen wieder, und wie
+   auch im Stand ohne Berührung? Ob und wann (nur als obere Schranke)
+   bemerkte die Lageprüfung ein gerades Schieben? Wie lange rechnet die
+   Lageprüfung am Roboter? Wie oft war die Sicht verdeckt? Fand er sich nach jedem Absetzen wieder, und wie
    lange dauerte es? Wie oft meldete er „braucht Hilfe“?
 
 | | |
@@ -86,7 +86,7 @@ Agent durch Deuten):
 | Plan | [KONZEPT.md](KONZEPT.md) Stufe K-6 (Abschnitte 2.22, 2.23, 10.13, 10.14, 10.16 bis 10.19); [STATUS.md](STATUS.md) „Genau ein nächster Schritt“ und die Reihenfolge am Roboter (Block 12.12.2026 spät); MASTERPLAN §9.1 (je Realtest eine Verhaltensänderung: hier nur die Stufe `suchen`, ohne Antrieb) und §11 |
 | Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` und in den Werkzeugen (`tools/kartierung/*.py`, `*.sh`) unverändert seit `0c44897` (Schritt 1 prüft das); gegenüber dem Build von K-6j (`09c93b5`) geändert nur die Pakete `mission_manager`, `robot_bringup` und `robot_navigation`. Am Jetson: Release `k6j-20261211_1436` mit `k6j.env` und der Aufzeichnung `$SH_PR/k6j/aufz/`; Release `k6e-20261210_2326` mit `k6e.env` und der Aufzeichnung `$SH_PR/k6i/aufz/`; neu das Release `k6l-<STAMP>` mit `k6l.env`; Karte `wohnung/20261207T140133130753Z-2a35c5c2672e` |
 | Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6l.md`: Nachrechnung an K-6j und K-6i (Auswertungen 5, 6 Teil A und B, 7), die Zahlen der Stufe `suchen` am Roboter (Standaufnahme und freies Erproben) und Antworten auf die sechs Fragen, nur mit Zahlen der Werkzeuge |
-| Nicht-Ziele | kein `--antrieb`, kein `base_hardware`, keine Fahrt; keine andere Stufe als `suchen`; kein `--bewegung-scharf`, kein `--heck-bestaetigt`, kein `--freikommen` (Einführungsreihenfolge im STATUS); keine Änderung an Code, Parametern, `k6e.env`, `k6j.env`, den alten Releases, Räumen oder Fahrzielen; kein `ros2 topic pub`, kein `ros2 topic echo`, kein `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`; die Aufzeichnungen nie öffnen, kopieren, anzeigen, ändern oder löschen (nur `auswerten`); keine Bewertung „bestanden“ |
+| Nicht-Ziele | kein `--antrieb`, kein `base_hardware`, keine Fahrt; keine andere Stufe als `suchen`; kein `--bewegung-scharf`, kein `--heck-bestaetigt`, kein `--freikommen` (Einführungsreihenfolge im STATUS); keine Änderung an Code, Parametern, `k6e.env`, `k6j.env`, vorhandenen Dateien der alten Releases, Räumen oder Fahrzielen (neu in den alten Releases sind nur die Dateien `messung_k6l*` in deren Prüfordnern `$SH_PR/k6j` und `$SH_PR/k6i`, Schritte 2 und 3); kein `ros2 topic pub`, kein `ros2 topic echo`, kein `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`; die Aufzeichnungen nie öffnen, kopieren, anzeigen, ändern oder löschen (nur `auswerten`); keine Bewertung „bestanden“ |
 | Rückfall | Neu am Jetson: das Release `k6l-<STAMP>` (darin `pruefung/k6l/` mit den beiden neuen Aufzeichnungen), `k6l.env`, `$SH_PR/k6j/messung_k6l*` (Prüfordner von `k6j.env`), `$SH_PR/k6i/messung_k6l*` (Prüfordner von `k6e.env`) und der Bericht; löschen genügt. Hinweis: Mit der Arbeitskopie auf diesem Stand besteht ein Start mit `k6j.env` die Vorprüfung nicht mehr (Fahrtor und Missionsdienst sind seit K-6j geändert); ein späterer Start nimmt `k6l.env` |
 | Bereich und Freigabe | **Ohne Aktoren** (LAB-1 §3, rein lesender Vorlauf): Der Not-Halt am Roboter ist gelöst, damit die Radsensoren antworten; kein Prozess steuert den Antrieb (Start ohne `--antrieb`, es läuft nur der Leser der Radsensoren). Keine Fahrfreigabe, keine Fahrt. Amadeus bewegt nur Christopher von Hand, in den Räumen der Wohnung, wohin und wie oft er will |
 
@@ -122,7 +122,8 @@ Agent durch Deuten):
   M, X, E und die Ende-Nachricht, dazu Rückfragen in den Fällen dieser
   Regeln. Nach A, V und W auf seine Antwort warten. **Jede Nachricht von
   Christopher** wörtlich in den Bericht, mit der Uhrzeit, zu der der Agent
-  sie liest (`date +%T`).
+  sie liest (`date +%T`); im freien Erproben stattdessen mit dem Fenster,
+  in dem er sie schrieb (Schritt 9, „Zeit seiner Nachrichten“).
 - **Ohne Antrieb heißt ohne Antrieb:** Zeigt ein Werkzeug `base_hardware` im
   Netz oder einen Empfänger von `/cmd_vel` (außer dem mitlesenden
   Aufzeichner), oder meldet Christopher, dass sich ein Rad von selbst dreht:
@@ -584,12 +585,19 @@ nohup bash -c 'for i in $(seq 1 24); do [ -d "/proc/$P" ] || break; python3 tool
 echo $! > "$D/beob.pid"; sleep 10
 grep -v "Fahrbefehle je s" "$D/beob1.txt"; grep "Fahrbefehle je s" "$D/beob1.txt" | tail -n 1
 echo "Last: $(cut -d' ' -f1-3 /proc/loadavg)"
+A0=$(sed -n 's/^ *"beginn": \([0-9]*\).*/\1/p' "$D/aufz-aufzeichnung.json" 2>/dev/null | head -n 1)
+{ [ -n "$A0" ] && printf 'Vor B: %s = %+d s der Aufzeichnung\n' "$(date +%T)" $(( $(date +%s) - A0 ))
+  echo "Bis B laut Protokoll: Schatten $(grep -c 'Bewegung ohne Befehl erkannt (nur Schatten' "$D/raumfahrt.log"), Freigabe entzogen $(grep -c 'Wiederfinden: Freigabe entzogen' "$D/raumfahrt.log")"; } | tee "$D/vor_b.txt"
 ```
 
 Erwartet: „Aufzeichnung gestartet: … 19 Themen, höchstens 3000 s“, „Nach
 10 s: …“ mit denselben Themen ohne Sender wie in der Standaufnahme;
 „Beobachten (nur lesen), höchstens 300 s …“ und eine Sekundenzeile mit
-„Empfänger /cmd_vel: 0; mitlesend: raumfahrt_messung_aufzeichnung“.
+„Empfänger /cmd_vel: 0; mitlesend: raumfahrt_messung_aufzeichnung“; dann
+„Vor B: … = +… s der Aufzeichnung“ und „Bis B laut Protokoll: Schatten …,
+Freigabe entzogen …“. Bis hier hat niemand Amadeus berührt (Start,
+Nullpunkt des Kreisels, Standaufnahme): Jede Zahl über 0 in dieser Zeile ist
+ein Fehlalarm, so in den Bericht (Frage 6).
 
 - Keine Zeile „Aufzeichnung gestartet“, „PID … ist nicht der Start“, nach
   80 s keine Zeile „Nach 10 s: …“ oder ein Traceback: kein freies Erproben
@@ -612,12 +620,13 @@ mit. Die Aufzeichnung läuft höchstens 50 Minuten. Schreib ‚fertig‘, wenn d
 aufhören willst.“
 
 **Lesen während des freien Erprobens** (nur lesen; `Z` je Lesung neu:
-`lesen1`, `lesen2` …; `S=120` zwischen zwei Lesungen, nach einer Nachricht
-von Christopher sofort mit `S=0`):
+`lesen1`, `lesen2` …; `S=30` zwischen zwei Lesungen, nach einer Nachricht
+von Christopher sofort mit `S=0`; `S` nicht größer wählen, Grund unten bei
+„Zeit seiner Nachrichten“):
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6l"; Z=lesen1; S=120
-sleep "$S"; date +%T
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6l"; Z=lesen1; S=30
+sleep "$S"
 python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden suchen > "$D/$Z.txt" 2>&1; echo "rc=$?"
 grep -E "^Wiederfinden \(|^Lageprüfung \(Stufe suchen|^Wächter \(Stufe suchen\)|^Wiederfinden laut Ausgabe des Starts \(Zeilen|^Fahrbefehle /cmd_vel|^Unbekannte Knoten|^NICHT BEREIT|^BEREIT" "$D/$Z.txt" | cut -c1-500
 Q=$(cat "$D/aufz.pid"); [ -d "/proc/$Q" ] && echo "Aufzeichnung läuft (PID $Q)" || echo "AUFZEICHNUNG LÄUFT NICHT"
@@ -627,6 +636,8 @@ grep -v "Fahrbefehle je s" "$B" | tail -n 4; grep "Fahrbefehle je s" "$B" | tail
 L="$D/raumfahrt.log"
 echo "Schatten $(grep -c 'Bewegung ohne Befehl erkannt (nur Schatten' "$L"), Freigabe entzogen $(grep -c 'Wiederfinden: Freigabe entzogen' "$L"), Suchaufträge $(grep -c 'Wiederfinden: Suchauftrag' "$L"), wiedergefunden $(grep -c 'Wiederfinden: Standort wiedergefunden' "$L"), braucht Hilfe $(grep -c 'Wiederfinden: braucht Hilfe' "$L")"
 echo "Last: $(cut -d' ' -f1-3 /proc/loadavg)"
+A0=$(sed -n 's/^ *"beginn": \([0-9]*\).*/\1/p' "$D/aufz-aufzeichnung.json" 2>/dev/null | head -n 1)
+[ -n "$A0" ] && printf 'Ende der Lesung %s: %s = %+d s der Aufzeichnung\n' "$Z" "$(date +%T)" $(( $(date +%s) - A0 ))
 ```
 
 Was die Zeilen zeigen: „Wächter (Stufe suchen): Phase …“ mit dem Grund, dem
@@ -634,8 +645,19 @@ Fall, „gescheiterte Suchaufträge … von …“ und „Bewegung ohne Befehl (
 nie die Freigabe, beginnt einen neuen Fall): … erkannt“ (der Schatten);
 „Lageprüfung (Stufe suchen, …): zuletzt …“ mit Grund und Rechenzeit (bei
 verdeckter Sicht „Sicht verdeckt: nur … Treffer gegen … verdeckte Strahlen“);
-die Zählerzeile aus dem Protokoll des Starts. Die Lesungen sind Stichproben;
-die Zahlen für den Bericht kommen aus Schritt 11.
+die Zählerzeile aus dem Protokoll des Starts; zuletzt „Ende der Lesung …: …
+= +… s der Aufzeichnung“. Die Lesungen sind Stichproben; die Zahlen für den
+Bericht kommen aus Schritt 11.
+
+**Zeit seiner Nachrichten:** Eine Nachricht, die während eines Blocks
+eintrifft, sieht der Agent erst nach dem Block. Wann Christopher sie schrieb,
+ist darum nur als Fenster bekannt: von der vorigen Zeile „Ende der Lesung …“
+(vor `lesen1`: „Vor B: …“) bis zur Zeile „Ende der Lesung …“ des Blocks, nach
+dem der Agent sie sieht. Beide Grenzen stehen schon in Sekunden der
+Aufzeichnung da, derselben Zeitbasis wie in Schritt 11. So in den Bericht:
+Wortlaut, „geschrieben zwischen +… s und +… s der Aufzeichnung“. Mit `S=30`
+ist ein Fenster etwa eine Minute breit; das Fenster ist die Genauigkeit
+jeder Zeit, die aus seinen Nachrichten kommt.
 
 Regeln in diesem Schritt:
 - **„NICHT BEREIT“** mit einem Grund zum Wiederfinden, zur Lageprüfung oder
@@ -648,8 +670,8 @@ Regeln in diesem Schritt:
   Netz oder „Empfänger /cmd_vel:“ ungleich 0:** **X:** „Bitte sofort den
   Not-Halt am Roboter drücken.“, sofort Schritt 10.
 - **Christopher schreibt „fertig“ oder „Stopp“:** gleich Schritt 10.
-- Sonst keine Nachricht an Christopher. Seine Nachrichten wörtlich mit der
-  Uhrzeit festhalten.
+- Sonst keine Nachricht an Christopher. Seine Nachrichten wörtlich mit dem
+  Fenster festhalten („Zeit seiner Nachrichten“).
 
 ## Schritt 10 – Ende des Starts (Nachricht E)
 
@@ -704,7 +726,24 @@ auswerten.
 
 Nacheinander, erst die Standaufnahme, dann die Aufzeichnung des freien
 Erprobens; je im Hintergrund, je höchstens vier Abfragen, kein zweiter
-Start. Die Standaufnahme:
+Start.
+
+**Läuft eine Auswertung nach vier Abfragen noch** (die Aufzeichnung des
+freien Erprobens kann so groß werden wie die von K-6j): kein Signal, keine
+zweite Auswertung, keine weitere Auswertung starten. An Christopher **W** wie
+in Schritt 3, darin „Die Auswertung der Aufzeichnung von heute“ statt „Die
+Nachrechnung an K-6j“. Bei „weiter warten“ den Abfrageblock noch höchstens
+viermal. Läuft sie dann noch oder sagt er „aufhören“: Sie läuft im
+Hintergrund weiter (kein Signal); eine noch nicht begonnene Auswertung wird
+nicht mehr gestartet. Den Block „Zeiten der Wächterzeilen“ unten trotzdem
+ausführen (er liest nur das Protokoll des Starts und die Dateien
+`*-aufzeichnung.json`, keine Auswertung). Im Bericht vermerken, welche
+Auswertung noch läuft und dass ihre Ausgabe (`messung_stand_roh.txt` oder
+`messung_roh.txt`) erst später fertig wird; was nur aus ihr käme (Auswertung
+5 und 7 dieser Aufzeichnung, die Bewegungen für Frage 6), als „nicht
+ausgewertet“ führen. Dann Bericht und Ende.
+
+Die Standaufnahme:
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6l"
@@ -783,22 +822,55 @@ grep -E '\] \[localization_guard\]: (Wiederfinden: |Bewegung ohne Befehl erkannt
 for t in 'Bewegung ohne Befehl erkannt (nur Schatten' 'Wiederfinden: Freigabe entzogen' 'Wiederfinden: Suchauftrag' \
     'Wiederfinden: Standort wiedergefunden' 'Wiederfinden: braucht Hilfe' 'Lokale Kostenkarte geleert' 'Lokale Kostenkarte nicht geleert'; do
   echo "$(grep -cF "$t" "$D/raumfahrt.log") $t"; done | tee "$D/waechter_zaehler.txt"
+S0=$(sed -n 's/^ *"beginn": \([0-9]*\).*/\1/p' "$D/stand-aufzeichnung.json" 2>/dev/null | head -n 1)
+S1=$(sed -n 's/^ *"ende": \([0-9]*\).*/\1/p' "$D/stand-aufzeichnung.json" 2>/dev/null | head -n 1)
+if [ -n "$B" ] && [ -n "$S0" ] && [ -n "$S1" ]; then
+  awk -v a=$((S0 - B)) -v e=$((S1 - B)) '$1 + 0 >= a && $1 + 0 <= e { if (/Bewegung ohne Befehl erkannt/) s++; if (/Wiederfinden: Freigabe entzogen/) f++ }
+    END { printf "Standaufnahme von %+d s bis %+d s der Aufzeichnung: Schatten %d, Freigabe entzogen %d\n", a, e, s, f }' "$D/waechter_zeiten.txt"
+else echo "Standaufnahme: Zeiten fehlen"; fi | tee "$D/waechter_stand.txt"
+cat "$D/vor_b.txt"
 ```
 
 Erwartet: Zeilen wie „+86 s der Aufzeichnung: Wiederfinden: Suchauftrag“
-(negative Werte liegen vor der Aufzeichnung, im Start) und sieben Zählzeilen.
-Daraus für Frage 6, nur durch Zählen und Vergleichen der Zeiten:
-- **Suchaufträge** gesamt; **während eines Tragens** begonnen sind die, deren
-  Zeit in einer Bewegung ohne Befehl aus Auswertung 5 liegt (ab … s, Dauer
-  …) oder zwischen Christophers „gerade“/„drehen“ und seinem „steht“ (Uhrzeit
-  beim Lesen; Genauigkeit so grob wie die Lesung, im Bericht nennen).
-- **Schatten:** Zählzeile und je Bewegung in Auswertung 5; in der
-  Standaufnahme und in Zeiten, in denen laut Christopher niemand Amadeus
-  berührte, ist jede Auslösung ein Fehlalarm.
-- **Gerades Schieben bemerkt:** die erste „Wiederfinden: Freigabe entzogen“
-  nach Christophers „gerade“, ohne Bewegung ohne Befehl in Auswertung 5 dazu
-  (die Zeit dazwischen); sonst „nicht bemerkt“, dazu, wenn Christopher es
-  schrieb, ob der Punkt in der App danach stimmte.
+(negative Werte liegen vor der Aufzeichnung, im Start und in der
+Standaufnahme), sieben Zählzeilen, „Standaufnahme von -… s bis -… s der
+Aufzeichnung: Schatten …, Freigabe entzogen …“ (die Zeilen des Wächters in
+diesem Fenster; „Standaufnahme: Zeiten fehlen“, wenn sie nicht lief oder
+nicht endete) und die beiden Zeilen aus `vor_b.txt` (Schritt 9).
+Daraus für Frage 6, nur durch Zählen und Vergleichen der Zeiten. Ein
+**Versetzen mit Nachricht** reicht von der unteren Grenze des Fensters von
+Christophers „gerade“ oder „drehen“ bis zur oberen Grenze des Fensters
+seines folgenden „steht“ (Schritt 9, „Zeit seiner Nachrichten“); kam
+„gerade“ und „steht“ nach derselben Lesung, ist es dieses eine Fenster.
+- **Suchaufträge** gesamt (Zählzeile). **Sicher während eines Tragens**
+  begonnen sind die, deren Zeit in einer Bewegung ohne Befehl aus Auswertung
+  5 liegt (von „ab … s“ bis „ab … s“ plus Dauer; das sieht nur Drehen).
+  **Möglicherweise während eines Tragens** begonnen sind die übrigen, deren
+  Zeit in einem Versetzen mit Nachricht liegt (Genauigkeit so grob wie das
+  Fenster, im Bericht nennen). Ohne Nachrichten gibt es nur die sicheren.
+- **Schatten:** Zählzeile gesamt; „Bis B laut Protokoll: Schatten …“ (bis
+  dahin berührte niemand Amadeus, jede Auslösung dort ist ein Fehlalarm),
+  davon in der Standaufnahme laut `waechter_stand.txt`; daneben die
+  nachgerechnete Zeile „Bewegung ohne Befehl (Regel des Pakets, aus /odom und
+  /cmd_vel_nav): …“ aus `messung_stand.txt`; dazu je Bewegung in Auswertung 5
+  der Aufzeichnung des freien Erprobens.
+- **Gerades Schieben bemerkt** (zuerst ohne Christophers Nachrichten): Jede
+  Zeile „Wiederfinden: Freigabe entzogen“ in `waechter_zeiten.txt`, an der
+  keine Bewegung ohne Befehl aus Auswertung 5 näher als 10 s liegt (davor oder
+  danach; 10 s ist nur eine Lesegrenze dieses Auftrags, kein Wert der
+  Software; im Zweifel zählt die Zeile zur Drehung), zählt als „ohne Drehung
+  bemerkt“. Davon: bis „Vor B“ ein **Fehlalarm** (niemand berührte Amadeus);
+  in einem Versetzen mit „gerade“ ein **gerades Schieben bemerkt**, dazu
+  „spätestens … s nach dem Anheben“ = Zeit der Zeile minus untere Grenze des
+  Fensters von „gerade“ (nur eine obere Schranke: er schrieb „gerade“ vor dem
+  Anheben); sonst **„gerades Schieben oder Fehlalarm“** (ohne Nachricht nicht
+  zu trennen). **Nicht bemerkt:** ein Versetzen mit „gerade“ ohne Zeile
+  „Wiederfinden: Freigabe entzogen“ darin, vor dem in `waechter_zeiten.txt`
+  von den Zeilen „Lokalisierung FREIGEGEBEN“ und „Lokalisierung GESPERRT“
+  zuletzt „Lokalisierung FREIGEGEBEN“ stand; dazu, wenn Christopher es
+  schrieb, ob der Punkt in der App danach stimmte. Stand dort zuletzt
+  „Lokalisierung GESPERRT“, gab es nichts zu entziehen: „nicht prüfbar
+  (vorher keine Freigabe)“.
 - **Rechenzeit der Lageprüfung:** „Rechenzeit am Roboter Median … ms,
   höchstens … ms“ (Auswertung 5, beide Aufzeichnungen).
 - **Verdeckte Sicht:** Einen Anteil je Strahl gibt kein Werkzeug dieses
@@ -823,14 +895,17 @@ Werkzeuge:
 3. `vor_start.txt`, die letzten Zeilen von `start.txt`, Fehlerzeilen,
    **`zustand1*.txt` ganz**; bei Neustarts je Start die Dateien aus
    `start1`, `start2` und der Grund.
-4. Standaufnahme: `stand.txt` (ohne Zeilen, die mit `[` beginnen) und
-   **`messung_stand.txt` ganz**.
+4. Standaufnahme: `stand.txt` (ohne Zeilen, die mit `[` beginnen),
+   **`messung_stand.txt` ganz**, `waechter_stand.txt` und `vor_b.txt`.
 5. Freies Erproben: `aufz.txt` (ohne Zeilen, die mit `[` beginnen), alle
-   Nachrichten von Christopher wörtlich mit Uhrzeit, aus jeder Lesung
-   (`lesen*.txt`) die Zeilen des Lese-Blocks, je Beobachtung die Zeilen ohne
-   die Sekundenzeilen (Wiederfinden, Mission, „Ohne Mission …“), die Zeilen
-   „Last: …“, **`messung.txt` ganz**, `waechter_zeiten.txt`,
-   `waechter_zaehler.txt` und die Größe der Aufzeichnungen.
+   Nachrichten von Christopher wörtlich mit ihrem Fenster („geschrieben
+   zwischen +… s und +… s der Aufzeichnung“), aus jeder Lesung
+   (`lesen*.txt`) die Zeilen des Lese-Blocks samt „Ende der Lesung …“, je
+   Beobachtung die Zeilen ohne die Sekundenzeilen (Wiederfinden, Mission,
+   „Ohne Mission …“), die Zeilen „Last: …“, **`messung.txt` ganz**,
+   `waechter_zeiten.txt`, `waechter_zaehler.txt` und die Größe der
+   Aufzeichnungen; läuft eine Auswertung noch (Schritt 11), das statt ihrer
+   Ausgabe.
 6. Schritt 10: SIGINT-Zeile, `--laeuft`, SIGTERM/SIGKILL, ERROR nach Art
    gezählt, Traceback, Ende von Aufzeichnungen und Schleife.
 7. Antworten auf die Fragen 1 bis 6, **jeweils nur mit den Zahlen der
