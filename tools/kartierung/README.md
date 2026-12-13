@@ -1392,11 +1392,15 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   (Gehäuseweg bis 0,40 m, Lesart A; für die Frist des Baums gekürzt),
   Drehanteil, Achsweg, Stückwechsel und das Ergebnis mit denselben
   Vorbedingungen wie Teil A plus StopVorne und Punkte im Gehäuse entlang
-  des Wegs (`wuerde_belegt`, `weg_belegt`). Dazu wie Amadeus die letzten
-  0,4 m Gehäuseweg vor dem Halt fuhr: auf der Stelle gedreht (Grad, auch
-  netto), Bogenhalbmesser beim Fahren, Pendeln (Wechsel der Drehrichtung ab
-  1°) und Stückwechsel; und ob die Drehung, die der Regler wollte (auf
-  seinen Zielpunkt), nach dem erlaubten Rückweg frei wäre: jede
+  des Wegs (`wuerde_belegt`, `weg_belegt`). Dazu wie Amadeus vor dem Halt
+  fuhr: auf der Stelle gedreht seit dem letzten Fahrstück (gerade oder
+  Bogen, ab 5 cm Achsweg; Entwurf 4 „gedreht seit dem letzten geraden
+  Stück“; eine Drehung vor einer geraden Anfahrt zählt hier nicht, kurzes
+  Vorrücken beim Ausrichten schon), und in den letzten 0,4 m Gehäuseweg
+  auf der Stelle gedreht (Grad, auch netto; auch vor einer geraden
+  Anfahrt), Bogenhalbmesser beim Fahren, Pendeln (Wechsel der
+  Drehrichtung ab 1°) und Stückwechsel; und ob die Drehung, die der Regler
+  wollte (auf seinen Zielpunkt), nach dem erlaubten Rückweg frei wäre: jede
   Rasterstelle (3 cm) des Drehbereichs der gepolsterten Kontur nach der
   jüngsten Auskunft aus den Scans der letzten 10 s (Punkt: belegt; ein
   Strahl reicht weiter, nicht im Mastsektor: frei) oder, ohne Auskunft,
@@ -1408,8 +1412,9 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   `/base_hardware/state_json` (K-6i, K-6j), sonst ohne Drehprüfung (steht
   im Bericht). Ohne `/cmd_vel_nav`: „Thema fehlt in der Aufzeichnung“.
   Zusammenfassung als Zählungen (Ergebnisse je Regel, „nur mit der
-  gebogenen zugelassen“, Drehung danach frei, Klassen von Drehwinkel,
-  Bogenhalbmesser, Pendeln, Stückwechsel). Stand „raumfahrt_messung 6“.
+  gebogenen zugelassen“, Drehung danach frei, Klassen des Drehwinkels
+  seit dem letzten Fahrstück, Bogenhalbmesser, Pendeln, Stückwechsel).
+  Stand „raumfahrt_messung 6“.
 - **Auswertung 7 – Kreisel, Räder, eigene Laserpunkte (13.12.2026,
   Entwurf 7.2 P-G3, P-G7):** (a) Gierdrift von `/odom` in Ständen ab 40 s
   ohne Fahrbefehl (Ausgleichsgerade; größte über 40 s gleitend; Kreisel
@@ -1425,7 +1430,11 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   gleichbleibendem Befehl je Rad (`/cmd_vel`, bis 0,06 m/s, nach 0,5 s
   Anlauf). (d) Laserpunkte je Scan im Stand im Umriss ohne Polster und im
   Polster (2 cm), je auch ohne Mastsektor: größter Wert, Median, Anteil
-  der Scans mit mindestens einem Punkt. Fehlt ein Thema, sagt der Teil
+  der Scans mit mindestens einem Punkt. Ob die Umgebung dabei frei war,
+  prüft die Auswertung nicht, und die Zeile sagt das: Eigene Punkte
+  (P-G7) belegt nur die Standaufnahme bei freier Umgebung; an K-6i/K-6j
+  (Halte vor Türen und Wänden) können im Polster fremde Punkte liegen, im
+  Umriss ohne Polster nicht. Fehlt ein Thema, sagt der Teil
   „Thema fehlt in der Aufzeichnung“. Stand „raumfahrt_messung 7“.
 - **Aufzeichner seit Auswertung 7:** 19 Themen; neu (nur hinzugefügt)
   `/fusion/hwt601/wheel_odom_raw` (Räder, mit und ohne Antrieb) und
@@ -1489,10 +1498,10 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Mittelwert bis 15 cm Abstand und hängt vom Rauschen des Lasers ab;
   vergleichbar sind nur Werte derselben Aufzeichnung.
 - Tests der Auswertungen 6 Teil B und 7: `test_raumfahrt_messung_spur.py`
-  (gespielte Reihen: Halt nach gerader Anfahrt, nach 10 und 45 Grad, aus
-  dem Bogen R 0,8 m, nach Pendeln, Drehen mit Schlupf und von Hand, ohne
-  Radthema; Drift im Stand, Drehen mit Schlupf, Rauschen, eigene Punkte,
-  fehlende Themen; gebaute Aufzeichnungen mit und ohne Rad-, Kreisel- und
+  (gespielte Reihen: Halt nach gerader Anfahrt, nach 10 und 45 Grad, nach
+  Drehen und danach gerader Anfahrt, aus dem Bogen R 0,8 m, nach Pendeln,
+  Drehen mit Schlupf und von Hand, ohne Radthema; Drift im Stand, Drehen
+  mit Schlupf, Rauschen, eigene Punkte, fehlende Themen; gebaute Aufzeichnungen mit und ohne Rad-, Kreisel- und
   Laserthema); die Regel selbst `src/robot_navigation/test/test_freikommen_weg.py`.
 - Tests: `test_raumfahrt_messung.py` (Rechnung, eine gebaute Aufzeichnung
   mit Zeitversatz, Ende ohne letzte Baumzeile; seit Auswertung 5 gute

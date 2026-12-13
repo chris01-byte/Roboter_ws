@@ -3464,6 +3464,11 @@ ZUSATZ_LESEN = (RAD_ODOM, KREISEL_ROH)
 FKB_FENSTER_M = 0.40        # letzte 0,4 m Gehäuseweg (Weg der schnellsten Ecke) vor dem Halt
 FKB_PENDEL_GRAD = 1.0       # ein Wechsel der Drehrichtung zählt ab so viel Drehung zurück
 FKB_GERADE_GRAD = 1.0       # weniger Drehung im Fahren: gerade, kein Bogenhalbmesser
+# „Gedreht seit dem letzten Fahrstück“ (Entwurf 4, Zeile Auswertung 6): ein
+# Fahrstück sind zusammenhängende Fahrschritte (gerade oder Bogen) mit so viel
+# Achsweg; eine Zelle der lokalen Kostenkarte (wie LUECKE_M), damit kleines
+# Vorrücken beim Ausrichten nicht als Fahrstück zählt
+FKB_FAHRSTUECK_M = 0.05
 FKB_UEBERSTRICHEN_S = 25.0  # so lange gilt eben befahrene Fläche als frei (SPUR_ALTER_S)
 FKB_RASTER_M = 0.03         # Raster für „gesehen oder überstrichen“
 FKB_DREH_SCHRITT_GRAD = 1.0
@@ -3540,8 +3545,33 @@ def letzte_bewegung(fwm, lagen, fenster_m=FKB_FENSTER_M) -> dict:
     Achsweg der übrigen Schritte durch ihre Drehung (unter FKB_GERADE_GRAD:
     gerade); Pendeln: Wechsel der Drehrichtung ab FKB_PENDEL_GRAD;
     Stückwechsel wie die Regel der gebogenen Spur.
+
+    Dazu, ohne Fenster: auf der Stelle gedreht seit dem letzten Fahrstück
+    (``dreh_seit_fahrt_grad``, Summe der Beträge; Fahrstück: zusammenhängende
+    Fahrschritte mit mindestens FKB_FAHRSTUECK_M Achsweg). Eine Drehung vor
+    einer geraden Anfahrt zählt dort nicht, im Fenster der 0,4 m schon
+    (``dreh_stelle_grad``). ``fahrstueck``: ob es eines gab (sonst ab Beginn
+    der Lagen gezählt).
     """
     lagen = fwm.ausduennen(lagen)
+    # rückwärts bis zum letzten Fahrstück; die Drehung kurzer Fahrstücke
+    # (unter FKB_FAHRSTUECK_M, auch ihre Übergangsschritte) zählt mit
+    seit, fahr, fahr_dreh, fahrstueck = 0.0, 0.0, 0.0, False
+    for a, b in zip(reversed(lagen[:-1]), reversed(lagen[1:])):
+        d = fwm.eckenabstand(a, b)
+        ds = math.hypot(b[0] - a[0], b[1] - a[1])
+        dth = abs(fwm.wickeln(b[2] - a[2]))
+        if ds < 0.2 * d:
+            seit += dth + fahr_dreh
+            fahr = fahr_dreh = 0.0
+        else:
+            fahr += ds
+            fahr_dreh += dth
+            if fahr >= FKB_FAHRSTUECK_M - 1e-9:
+                fahrstueck = True
+                break
+    if not fahrstueck:
+        seit += fahr_dreh
     wahl = [lagen[-1]]
     weg = 0.0
     for p in reversed(lagen[:-1]):
@@ -3580,7 +3610,8 @@ def letzte_bewegung(fwm, lagen, fenster_m=FKB_FENSTER_M) -> dict:
     return {'gehaeuseweg_m': weg, 'dreh_stelle_grad': math.degrees(stelle),
             'dreh_stelle_netto_grad': math.degrees(stelle_netto),
             'dreh_netto_grad': math.degrees(netto), 'achsweg_m': achs,
-            'bogen_m': bogen, 'pendeln': pendeln, 'stueckwechsel': fwm.stueckwechsel(wahl)}
+            'bogen_m': bogen, 'pendeln': pendeln, 'stueckwechsel': fwm.stueckwechsel(wahl),
+            'dreh_seit_fahrt_grad': math.degrees(seit), 'fahrstueck': fahrstueck}
 
 
 def _verknuepfen(a, b):
@@ -3979,8 +4010,12 @@ def freikommen_b_zusammenfassen(halte, fehlt=None) -> dict:
                            and e['gerade']['ergebnis'] != 'zugelassen'),
         'danach_gerade': zaehlen(e['gerade']['danach']['frei'] for e in regler),
         'danach_gebogen': zaehlen(e['gebogen']['danach']['frei'] for e in regler),
-        'dreh_klassen': zaehlen(_klasse(e['vorher'].get('dreh_stelle_grad', 0.0), DREH_KLASSEN)
-                                for e in regler if e['vorher']),
+        # gedreht seit dem letzten Fahrstück (Entwurf 4), nicht im Fenster der
+        # 0,4 m: eine Drehung vor einer geraden Anfahrt zählt nicht
+        'dreh_klassen': zaehlen(_klasse(e['vorher'].get('dreh_seit_fahrt_grad', 0.0),
+                                        DREH_KLASSEN) for e in regler if e['vorher']),
+        'ohne_fahrstueck': sum(1 for e in regler if e['vorher']
+                               and not e['vorher'].get('fahrstueck', True)),
         'bogen_klassen': zaehlen('gerade' if e['vorher'].get('bogen_m') is None else
                                  _klasse(e['vorher']['bogen_m'], BOGEN_KLASSEN)
                                  for e in regler if e['vorher']),
@@ -4029,8 +4064,12 @@ def freikommen_b_zeilen(z) -> list:
             f"nur mit der gebogenen zugelassen: {z['nur_gebogen']}",
             f"  Danach die gewollte Drehung frei – gerade: {_zaehl_text(z['danach_gerade'])}; "
             f"gebogen: {_zaehl_text(z['danach_gebogen'])}",
-            f"  Letzte 0,4 m Gehäuseweg vor dem Halt – auf der Stelle gedreht: "
-            f"{_zaehl_text(z['dreh_klassen'])}; Bogenhalbmesser beim Fahren: "
+            f"  Vor dem Halt auf der Stelle gedreht seit dem letzten Fahrstück (gerade oder "
+            f"Bogen, ab {komma(FKB_FAHRSTUECK_M * 100, 0)} cm Achsweg): "
+            f"{_zaehl_text(z['dreh_klassen'])}"
+            + (f" (davon {z['ohne_fahrstueck']} ohne Fahrstück in der Fahrt, ab ihrem Beginn)"
+               if z.get('ohne_fahrstueck') else ''),
+            f"  Letzte 0,4 m Gehäuseweg vor dem Halt – Bogenhalbmesser beim Fahren: "
             f"{_zaehl_text(z['bogen_klassen'])}; Pendeln: "
             f"{_zaehl_text(z['pendeln'], {2: '2 und mehr'})}; Stückwechsel: "
             f"{_zaehl_text(z['stueckwechsel'], {3: '3 und mehr'})}"]
@@ -4041,7 +4080,9 @@ def freikommen_b_zeilen(z) -> list:
             teile.append(
                 f"vorher {komma(v['gehaeuseweg_m'])} m Gehäuseweg: auf der Stelle "
                 f"{komma(v['dreh_stelle_grad'], 0)}° (netto {komma(v['dreh_stelle_netto_grad'], 0)}°), "
-                f"Drehung gesamt {komma(v['dreh_netto_grad'], 0)}°, Bogen "
+                f"seit dem letzten Fahrstück {komma(v['dreh_seit_fahrt_grad'], 0)}°"
+                + ('' if v.get('fahrstueck', True) else ' (keins in der Fahrt)')
+                + f", Drehung gesamt {komma(v['dreh_netto_grad'], 0)}°, Bogen "
                 + ('gerade' if v['bogen_m'] is None else f"{komma(v['bogen_m'])} m")
                 + f", Pendeln {v['pendeln']}, Stückwechsel {v['stueckwechsel']}")
         teile.append(f"gerade: {komma(g['rueckweg_m'] or 0.0)} m"
@@ -4071,10 +4112,17 @@ def freikommen_b_zeilen(z) -> list:
 # (c) Rauschen der Gier im Stand und der Radgeschwindigkeiten im Stand und bei
 #     kleinem, gleichbleibendem Befehl;
 # (d) P-G7: Laserpunkte im eigenen Umriss ohne Polster und im Polster, wenn
-#     Amadeus steht.
+#     Amadeus steht. Ob die Umgebung dabei frei war, prüft die Auswertung
+#     nicht: Eigene Punkte belegt nur eine Standaufnahme bei freier Umgebung
+#     (Entwurf 7.2 P-G7). Im Umriss ohne Polster kann nichts Fremdes liegen
+#     (dort steht Amadeus); im Polster schon, etwa an Halten vor Türen und
+#     Wänden in K-6i/K-6j. Die Zeile sagt das.
 # Fehlt ein nötiges Thema, sagt der Teil das ausdrücklich. Nur Zahlen.
 
 A7_STAND_MIN_S = 40.0       # Entwurf 7.2: Stand über 40 s
+A7_D_VORBEHALT = ('ob die Umgebung frei war, prüft die Auswertung nicht: eigene Punkte belegt '
+                  'nur eine Standaufnahme bei freier Umgebung (P-G7); im Polster können sonst '
+                  'fremde liegen, etwa an Halten vor Türen und Wänden, im Umriss ohne Polster nicht')
 A7_FENSTER_S = 40.0         # Drift je 40 s, gleitend
 A7_SCHRITT_S = 1.0
 A7_BEFEHL_UM_S = OHNE_BEFEHL_UM_S   # so nah an einem Fahrbefehl ≠ 0 ist kein Stand
@@ -4523,9 +4571,9 @@ def auswertung_7_zeilen(z) -> list:
     if d is None:
         pass
     elif d.get('fehlt'):
-        zeilen.append(f"  (d) Eigene Laserpunkte: {d['fehlt']}")
+        zeilen.append(f"  (d) Laserpunkte im eigenen Umriss: {d['fehlt']}")
     elif not d.get('scans'):
-        zeilen.append('  (d) Eigene Laserpunkte: kein Scan im Stand')
+        zeilen.append('  (d) Laserpunkte im eigenen Umriss: kein Scan im Stand')
     else:
         teile = []
         for n, text in (('ohne_polster', 'im Umriss ohne Polster'),
@@ -4535,8 +4583,8 @@ def auswertung_7_zeilen(z) -> list:
             e = d[n]
             teile.append(f"{text}: höchstens {e['max']}, Median {komma(e['median'], 1)}, "
                          f"Scans mit Punkt {prozent(e['anteil_mit_punkt'], 1)}")
-        zeilen.append(f"  (d) Eigene Laserpunkte je Scan im Stand ({d['scans']} Scans): "
-                      + '; '.join(teile))
+        zeilen.append(f"  (d) Laserpunkte im eigenen Umriss je Scan im Stand ({d['scans']} Scans; "
+                      f"{A7_D_VORBEHALT}): " + '; '.join(teile))
     return zeilen
 
 

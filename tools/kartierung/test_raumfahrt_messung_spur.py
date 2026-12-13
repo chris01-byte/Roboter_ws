@@ -3,9 +3,10 @@
 Auswertung 6 Teil B: beide Regeln an Halten (P-G1).
 
 Folgepaket „Spur rückwärts“ (Entwurf 7.2, P-G1; Commit G10). Gespielte,
-erfundene Reihen: Halt nach gerader Anfahrt, nach 10 und 45 Grad Drehen, aus
-dem Bogen R 0,8 m, nach Pendeln, Drehen mit Schlupf der Räder (und von Hand),
-ohne Radthema; die Drehung danach frei, belegt oder nicht bestimmbar. Dazu
+erfundene Reihen: Halt nach gerader Anfahrt, nach 10 und 45 Grad Drehen, nach
+20 Grad Drehen und danach 0,30 m gerade (Klasse „gedreht seit dem letzten
+Fahrstück“, Gegenprüfung 13.12.2026), aus dem Bogen R 0,8 m, nach Pendeln,
+Drehen mit Schlupf der Räder (und von Hand), ohne Radthema; die Drehung danach frei, belegt oder nicht bestimmbar. Dazu
 ein Durchlauf mit einer gebauten Aufzeichnung (mit Radthema und Zielpunkt)
 und einer ohne Ausgang des Fahrtors. Der Bericht nennt nur Zahlen.
 
@@ -184,8 +185,69 @@ class TeilBRechnungTest(unittest.TestCase):
         self.assertAlmostEqual(v['dreh_stelle_netto_grad'], 10.0, delta=1.6)
         self.assertEqual((v['pendeln'], v['stueckwechsel']), (0, 1))
         self.assertEqual(z['nur_gebogen'], 1)
-        self.assertEqual(z['dreh_klassen'], {'3–10°': 1} if v['dreh_stelle_grad'] < 10
+        self.assertAlmostEqual(v['dreh_seit_fahrt_grad'], 10.0, delta=1.6)
+        self.assertTrue(v['fahrstueck'])
+        self.assertEqual(z['dreh_klassen'], {'3–10°': 1} if v['dreh_seit_fahrt_grad'] < 10
                          else {'10–26°': 1})
+
+    def test_drehen_dann_gerade_zaehlt_nicht_als_gedreht(self):
+        """Klassen „gedreht seit dem letzten Fahrstück“ (Entwurf 4): 20 Grad
+        drehen, dann 0,30 m gerade, Halt ist eine gerade Anfahrt (bis 3°), auch
+        wenn im Fenster der 0,4 m noch ein Teil der Drehung liegt; 10 Grad
+        drehen und sofort Halt bleibt 3–26°."""
+        halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(20), (3.0, 0.1, 0.0)]))
+        v = halte[0]['b']['vorher']
+        self.assertGreater(v['dreh_stelle_grad'], 10.0)       # im Fenster der 0,4 m
+        self.assertLess(v['dreh_seit_fahrt_grad'], 0.5)
+        self.assertTrue(v['fahrstueck'])
+        self.assertEqual(z['dreh_klassen'], {'bis 3°': 1})
+        self.assertEqual(z['nur_gebogen'], 0)
+        text = '\n'.join(rm.freikommen_b_zeilen(z))
+        self.assertIn('auf der Stelle gedreht seit dem letzten Fahrstück (gerade oder Bogen, '
+                      'ab 5 cm Achsweg): bis 3° 1', text)
+        self.assertIn(', seit dem letzten Fahrstück 0°', text)
+        halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(10)]))
+        self.assertIn(next(iter(z['dreh_klassen'])), ('3–10°', '10–26°'))
+        self.assertEqual(z['nur_gebogen'], 1)
+
+    def test_seit_dem_fahrstueck_kleines_vorruecken_zaehlt_nicht(self):
+        """10 Grad drehen, 2 cm vor (kein Fahrstück), 5 Grad drehen: 15 Grad
+        seit dem letzten Fahrstück; mit 6 cm vor nur noch die 5 Grad. Ohne
+        Fahrstück zählt ab Beginn der Lagen."""
+        def lagen(bausteine):
+            """('g', m) gerade, ('d', Grad) auf der Stelle, ('b', m, Grad) Bogen."""
+            p, aus = (0.0, 0.0, 0.0), [(0.0, 0.0, 0.0)]
+            for b in bausteine:
+                weg = b[1] if b[0] in 'gb' else 0.0
+                grad = b[1] if b[0] == 'd' else (b[2] if b[0] == 'b' else 0.0)
+                for _ in range(200):
+                    p = (p[0] + weg / 200 * math.cos(p[2]), p[1] + weg / 200 * math.sin(p[2]),
+                         p[2] + math.radians(grad) / 200)
+                    aus.append(p)
+            return aus
+        v = rm.letzte_bewegung(FW, lagen([('g', 0.5), ('d', 10), ('g', 0.02), ('d', 5)]))
+        self.assertAlmostEqual(v['dreh_seit_fahrt_grad'], 15.0, delta=1.6)
+        self.assertTrue(v['fahrstueck'])
+        v = rm.letzte_bewegung(FW, lagen([('g', 0.5), ('d', 10), ('g', 0.06), ('d', 5)]))
+        self.assertAlmostEqual(v['dreh_seit_fahrt_grad'], 5.0, delta=1.6)
+        # zwei kurze Stücke zusammen sind kein Fahrstück (jedes für sich)
+        v = rm.letzte_bewegung(FW, lagen([('g', 0.5), ('d', 10), ('g', 0.03), ('d', 5),
+                                          ('g', 0.03), ('d', 5)]))
+        self.assertAlmostEqual(v['dreh_seit_fahrt_grad'], 20.0, delta=1.6)
+        v = rm.letzte_bewegung(FW, lagen([('d', 30), ('g', 0.03), ('d', -10)]))
+        self.assertAlmostEqual(v['dreh_seit_fahrt_grad'], 40.0, delta=2.0)
+        self.assertFalse(v['fahrstueck'])
+        # ein kurzer Bogen am Beginn (4 cm, 10 Grad) zählt mit seiner Drehung
+        v = rm.letzte_bewegung(FW, lagen([('b', 0.04, 10), ('d', 20)]))
+        self.assertAlmostEqual(v['dreh_seit_fahrt_grad'], 30.0, delta=1.6)
+        self.assertFalse(v['fahrstueck'])
+        z = {'anzahl': 1, 'anlass_regler': 1, 'ohne_drehpruefung': False, 'raeder': 'x',
+             'gerade': {}, 'gebogen': {}, 'gebogen_grund': {}, 'nur_gebogen': 0,
+             'danach_gerade': {}, 'danach_gebogen': {}, 'dreh_klassen': {'31–45°': 1},
+             'ohne_fahrstueck': 1, 'bogen_klassen': {}, 'pendeln': {}, 'stueckwechsel': {},
+             'halte': []}
+        self.assertIn('31–45° 1 (davon 1 ohne Fahrstück in der Fahrt, ab ihrem Beginn)',
+                      '\n'.join(rm.freikommen_b_zeilen(z)))
 
     def test_halt_nach_45_grad(self):
         halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(-45)]))
@@ -752,7 +814,13 @@ class DurchlaufAuswertung7Test(unittest.TestCase):
         self.assertIn('Kreisel, Räder und eigene Laserpunkte (Auswertung 7, P-G3 und P-G7):',
                       self.text)
         self.assertIn('(a) VORSCHLAG (nicht übernommen', self.text)
-        self.assertIn('(d) Eigene Laserpunkte je Scan im Stand', self.text)
+        self.assertIn('(d) Laserpunkte im eigenen Umriss je Scan im Stand (', self.text)
+        # P-G7 verlangt freie Umgebung; die Auswertung prüft sie nicht und sagt es
+        zeile = next(z for z in self.text.splitlines() if '(d) Laserpunkte im eigenen' in z)
+        self.assertIn('ob die Umgebung frei war, prüft die Auswertung nicht: eigene Punkte '
+                      'belegt nur eine Standaufnahme bei freier Umgebung (P-G7); im Polster '
+                      'können sonst fremde liegen', zeile)
+        self.assertNotIn('Eigene Laserpunkte', self.text)
         for wert in (X0, Y0):
             for stellen in (2, 3):
                 self.assertNotIn(f'{wert:.{stellen}f}'.replace('.', ','), self.text)
@@ -769,7 +837,8 @@ class DurchlaufAuswertung7Test(unittest.TestCase):
                       '(a) Thema fehlt in der Aufzeichnung: /shadow/hwt601/imu/yaw_rate',
                       '(b) Thema fehlt in der Aufzeichnung: /fusion/hwt601/wheel_odom_raw',
                       '(c) Radgeschwindigkeiten: Thema fehlt in der Aufzeichnung',
-                      '(d) Eigene Laserpunkte: Thema fehlt in der Aufzeichnung: /scan_normiert'):
+                      '(d) Laserpunkte im eigenen Umriss: Thema fehlt in der Aufzeichnung: '
+                      '/scan_normiert'):
             self.assertIn(zeile, self.text_ohne)
 
 
