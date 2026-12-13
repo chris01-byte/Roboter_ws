@@ -1317,6 +1317,7 @@ Entscheidung des Projektinhabers braucht:
   Halte nach Drehen befreit sie nicht) und gehört zur offenen Frage an den
   Projektinhaber. Ob sie echte Halte befreit hätte, rechnet zuerst die
   Auswertung an der Aufzeichnung K-6j nach (am Jetson, ohne Start).
+  Beantwortet am 13.12.2026: auch die gebogene Spur rückwärts (10.19).
 
 ### 10.17 Schieben bei laufendem Start (12.12.2026)
 
@@ -1412,6 +1413,41 @@ Umsetzung (Agent):
     Fahrt mit `heck_bestaetigt` an den Projektinhaber.
   - Strenger als gefragt: Auch ein Gegenstand bis 2 cm neben der eigenen
     Kontur sperrt das Drehen (wie beim Start, höchstens 3 Laserpunkte).
+
+### 10.19 Freikommen: auch die gebogene Spur rückwärts (13.12.2026)
+
+**Frage des Agenten** (offene Frage aus 10.16, nach Bau und Simulation des
+Pakets Freikommen): „Wenn Amadeus an einer engen Stelle hängt, darf er
+heute nur gerade zurücksetzen, höchstens 40 cm, und höchstens 2 cm neben
+der Spur, die er gerade vorwärts gefahren ist. In der Simulation hat ihn
+das nie befreit: Er blieb nur nach Drehen auf der Stelle hängen, und dann
+ist gerades Zurücksetzen nicht erlaubt. Wie soll es weitergehen?“
+Angeboten: erst an der Aufzeichnung messen (empfohlen); die strenge Regel
+so lassen; „Auch gebogen zurück: Neues Folgepaket: Er fährt seine eigene,
+auch gebogene Spur rückwärts nach und lenkt dabei. Hilft öfter, braucht
+aber einen eigenen Sicherheitsentwurf und deutlich mehr Bauzeit.“
+
+**Antwort des Projektinhabers** (Auswahl im Dialog): „Auch gebogen
+zurück“.
+
+Umsetzung (Agent):
+
+- Ein Folgepaket zum Freikommen: Amadeus macht seine eben gefahrene
+  Bewegung rückwärts rückgängig, auch Bögen und Drehen auf der Stelle, und
+  lenkt dabei. Die Bedingung vom 11.12. bleibt: nur auf der eigenen Spur,
+  höchstens 0,4 m, langsam; nur in laufender Fahrt mit bestätigter Lage;
+  der Kollisionsmonitor bleibt die letzte Instanz.
+- Der Rand von 2 cm neben der eigenen Spur bleibt (die Frage nannte ihn,
+  der Projektinhaber hat ihn nicht beanstandet).
+- Zuerst ein eigener Sicherheitsentwurf mit Gegenprüfung in der Cloud,
+  dann der Bau mit eigenem Schalter (Vorgabe aus) und eine Simulation, in
+  der Amadeus wirklich zurücksetzt (Engstelle nach Drehen auf der Stelle
+  und aus dem Bogen). Das gerade Freikommen bleibt erhalten.
+- Die Auswertung „was wäre gewesen“ an den Aufzeichnungen rechnet dann
+  beide Regeln, damit der Auftrag ohne Antrieb am Jetson beide vergleicht.
+- Am Roboter ändert sich nichts: kein Auftrag, alle Schalter aus; mit
+  Antrieb erst nach der Antriebsprobe rückwärts und mit eigener
+  festgehaltener Freigabe.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

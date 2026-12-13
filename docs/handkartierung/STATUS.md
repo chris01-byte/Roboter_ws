@@ -56,7 +56,8 @@ Roboter.**
   übersprungen), tools/simulation 676 (7 bekannte Fehler der Umgebung).
   Befehlsprofil wie die Referenz.
 - **Offen:** Die Frage an den Projektinhaber, wie eng die Spurregel sein
-  soll (KONZEPT 10.16). Vor dem ersten Start mit `freikommen` am Jetson:
+  soll (KONZEPT 10.16; beantwortet am 13.12.2026: auch die gebogene Spur
+  rückwärts, Folgepaket, KONZEPT 10.19). Vor dem ersten Start mit `freikommen` am Jetson:
   eine neue feste Liste in der Simulation mit echter Rückfahrt (Engstelle,
   an der der Regler nach gerader Anfahrt hält und der Planer noch einen Weg
   findet), danach die Prüfungen ohne Antrieb (P1 bis P11), dann die
@@ -1543,13 +1544,13 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Beide Pakete sind gebaut (alle Schalter aus). Als Nächstes in der Cloud
-einen Auftrag ohne Antrieb für den Jetson schreiben: Stufe `suchen` am
-Roboter (dabei zählen: gerades Tragen, Fehlalarme des Schattens,
-Rechenzeit der Lageprüfung) und, ohne Start, die Auswertungen an den
-Aufzeichnungen K-6i und K-6j (Lageprüfung offline; hätte die strenge
-Spurregel die echten Halte befreit?). Am Roboter gibt es bis dahin keinen
-Auftrag (siehe [AUFTRAG.md](AUFTRAG.md)). `bewegung_scharf`, `umsehen` und
-`freikommen` folgen in der Reihenfolge oben. Der nächste Fahrauftrag folgt
-dem freien Erproben (KONZEPT 10.13).
-
+In der Cloud das Folgepaket „gebogene Spur rückwärts“ entwerfen, gegenprüfen
+und bauen (KONZEPT 10.19, eigener Schalter, Vorgabe aus), mit einer
+Simulation, in der Amadeus wirklich zurücksetzt. Danach einen Auftrag ohne
+Antrieb für den Jetson schreiben: Stufe `suchen` am Roboter (dabei zählen:
+gerades Tragen, Fehlalarme des Schattens, Rechenzeit der Lageprüfung) und,
+ohne Start, die Auswertungen an den Aufzeichnungen K-6i und K-6j
+(Lageprüfung offline; hätten die gerade und die gebogene Spurregel die
+echten Halte befreit?). Am Roboter gibt es bis dahin keinen Auftrag (siehe
+[AUFTRAG.md](AUFTRAG.md)). Der nächste Fahrauftrag folgt dem freien
+Erproben (KONZEPT 10.13).
