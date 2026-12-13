@@ -1449,27 +1449,51 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   ```bash
   cd ~/roboter_worktrees/selbstheilung-v2 && git pull --ff-only
   grep -c 'Stand der Auswertung raumfahrt_messung 7' tools/kartierung/raumfahrt_messung.py  # 1
+
+  # Tests MIT geladener ROS-Umgebung (ohne sie fehlen rosbag2_py und die
+  # Nachrichtentypen: 1 Fehlschlag, 37 übersprungen – dann nicht weiter)
+  source ~/roboter_worktrees/k6j.env && cd ~/roboter_worktrees/selbstheilung-v2 && \
   env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q \
       -p no:cacheprovider tools/kartierung/test_raumfahrt_messung.py \
-      tools/kartierung/test_raumfahrt_messung_spur.py src/robot_navigation/test/test_freikommen_weg.py
+      tools/kartierung/test_raumfahrt_messung_spur.py src/robot_navigation/test/test_freikommen_weg.py \
+      2>&1 | tail -3
+  # erwartet: keine Fehlschläge, genau 1 übersprungen (der echte Aufzeichner,
+  # nur mit RAUMFAHRT_ROS_TEST=1); in der Cloud unter Jazzy 245 bestanden
 
-  # P-G1 und P-G3 an K-6j (Fahrten mit Antrieb, Räder aus den Encoderständen)
-  source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  # P-G1 und P-G3 an K-6j (Fahrten mit Antrieb, Räder aus den Encoderständen).
+  # K-6j und K-6i NACHEINANDER, nie zwei Auswertungen zugleich (rund 0,9 GB
+  # und 0,2 GB Aufzeichnung).
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
   nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" \
       --json "$D/messung7.json" --ohne-vollscan --ohne-lagepruefung \
       > "$D/messung7_roh.txt" 2>&1 < /dev/null &
-  # P-G1 und P-G3 an K-6i (Drehgrenze damals 2,0 – nur für Auswertung 3)
-  source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  echo $! > "$D/messung7.pid"
+  # warten (diesen Block höchstens viermal; kein zweiter Start), dann nur die
+  # Teile 6, 6B und 7 aus K-6j lesen
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  Q=$(cat "$D/messung7.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+    sed -n '/^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, beide Regeln/,/^$/p;
+            /^Kreisel, Räder und eigene Laserpunkte/,/^$/p' "$D/messung7_roh.txt"; fi
+
+  # erst wenn K-6j fertig ist: P-G1 und P-G3 an K-6i (Drehgrenze damals 2,0 –
+  # nur für Auswertung 3; Prüfordner des K-6e-Stands)
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
   nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --drehgrenze 2.0 \
       --json "$D/messung7.json" --ohne-vollscan --ohne-lagepruefung \
       > "$D/messung7_roh.txt" 2>&1 < /dev/null &
-  # nach dem Ende (Prozess weg): nur die Teile 6, 6B und 7 lesen
-  sed -n '/^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, beide Regeln/,/^$/p;
-          /^Kreisel, Räder und eigene Laserpunkte/,/^$/p' "$D/messung7_roh.txt"
+  echo $! > "$D/messung7.pid"
+  # warten (höchstens viermal), dann nur die Teile 6, 6B und 7 aus K-6i lesen
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  Q=$(cat "$D/messung7.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+    sed -n '/^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, beide Regeln/,/^$/p;
+            /^Kreisel, Räder und eigene Laserpunkte/,/^$/p' "$D/messung7_roh.txt"; fi
 
   # P-G3/P-G7: neue Standaufnahme, Start OHNE Antrieb, Amadeus steht frei
-  # (nichts im Umriss), niemand berührt ihn, kein Raumauftrag
-  source ~/roboter_worktrees/k6j.env; D="$SH_PR/stand7"; mkdir -p "$D"
+  # (nichts im Umriss und im Polster), niemand berührt ihn, kein Raumauftrag
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env
+  D="$SH_PR/stand7"; mkdir -p "$D"
   python3 tools/kartierung/raumfahrt_pruefen.py --vor-start               # frei?
   nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh --steht-still \
       --fassung wohnung/VERSION --log "$D/raumfahrt.log" > "$D/start.txt" 2>&1 < /dev/null &
@@ -1477,7 +1501,7 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb   # erst bei BEREIT weiter
   nohup python3 tools/kartierung/raumfahrt_messung.py aufzeichnen --ausgabe "$D/aufz" \
       --hoechstens 60 --solange-pid "$(cat "$D/raumfahrt.pid")" > "$D/aufz.txt" 2>&1 < /dev/null &
-  sleep 75; cat "$D/aufz.txt"          # „Höchstdauer erreicht; metadata da“, 19 Themen mit Sender
+  sleep 75; cat "$D/aufz.txt"          # Erwartung unten
   P=$(cat "$D/raumfahrt.pid")          # genau ein SIGINT, nur an den geprüften Start
   tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*raumfahrt.launch.py' && kill -INT "$P"
   python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft              # nichts übrig?
@@ -1485,12 +1509,23 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
       --ohne-vollscan --ohne-lagepruefung | sed -n '/^Kreisel, Räder und eigene Laserpunkte/,/^$/p'
   ```
 
-  60 s Aufzeichnung, weil Teil (a) einen Stand von mindestens 40 s ohne
-  Fahrbefehl braucht; die ersten Sekunden nach dem Abonnieren zählen mit.
-  Ohne Antrieb liefert der motorlose Encoderleser die Räder auf
-  `/fusion/hwt601/wheel_odom_raw`; `/base_hardware/state_json` gibt es dann
-  nicht. Die Aufzeichnungen bleiben am Jetson; in den Bericht kommen nur
-  die Zeilen der Auswertung.
+  Erwartung der Standaufnahme in `aufz.txt`: „Aufzeichnung gestartet: …
+  19 Themen …“, dann „Nach 10 s: N von 19 Themen mit Sender“ und am Ende
+  „Aufzeichnung beendet: Höchstdauer erreicht; metadata da“. Ohne Sender
+  sein dürfen dort nur: die Fahrt-Themen in der Klammer „(erst bei einer
+  Fahrt: …)“ (höchstens `/plan`, `/behavior_tree_log`, `/lookahead_point`,
+  `/cmd_vel_nav_raw`, `/cmd_vel`), `/base_hardware/state_json` (nur mit
+  Antrieb, raumfahrt_basis.launch.py) und `/localization/pose_check_json`
+  (Klammer „nur mit wiederfinden ab beobachten“). Mit Sender **müssen**
+  `/fusion/hwt601/wheel_odom_raw` (ohne Antrieb vom motorlosen
+  Encoderleser), `/shadow/hwt601/imu/yaw_rate`, `/odom` und
+  `/scan_normiert` sein; fehlt eines davon, fehlt Teil 7 die Grundlage:
+  berichten, nicht wiederholen. 60 s Aufzeichnung, weil Teil (a) einen
+  Stand von mindestens 40 s ohne Fahrbefehl braucht; die ersten Sekunden
+  nach dem Abonnieren zählen mit. Nur diese Standaufnahme belegt P-G7
+  (eigene Punkte bei freier Umgebung); an K-6i/K-6j sagt Teil 7 (d) nur
+  „im Umriss ohne Polster“ verlässlich. Die Aufzeichnungen bleiben am
+  Jetson; in den Bericht kommen nur die Zeilen der Auswertung.
 - **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
   zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
   heißen gleich; welches scheiterte, zeigt der nächste Knoten
