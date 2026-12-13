@@ -1380,12 +1380,120 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   - Ein Fehler in einem Teil der Auswertung 5 kostet wie in Auswertung 4
     nicht den Bericht; er steht unter „FEHLER in der Auswertung 4 …“ mit
     dem Namen des Teils.
+- **Auswertung 6 – Freikommen, was wäre gewesen (Teil A, Paket
+  Freikommen):** je Halt in einer Fahrt (Stillstand ab 1 s) der Rückweg
+  nach der geraden Spurregel (`freikommen_spur`), der Anlass wie der Knoten
+  `freikommen`, Laserpunkte im Haltebereich und im Rand, Vorschau; ohne
+  Stetigkeit und Lage gerechnet, also eine obere Schranke.
+- **Auswertung 6 Teil B – beide Regeln an echten Halten (13.12.2026,
+  Folgepaket „Spur rückwärts“, Entwurf 7.2 P-G1):** Je Halt zusätzlich die
+  gebogene Spur aus `robot_navigation/freikommen_weg.py` (dieses Stands,
+  aus dem Quelltext; im Produkt lädt sie noch niemand): Abschnitt
+  (Gehäuseweg bis 0,40 m, Lesart A; für die Frist des Baums gekürzt),
+  Drehanteil, Achsweg, Stückwechsel und das Ergebnis mit denselben
+  Vorbedingungen wie Teil A plus StopVorne und Punkte im Gehäuse entlang
+  des Wegs (`wuerde_belegt`, `weg_belegt`). Dazu wie Amadeus die letzten
+  0,4 m Gehäuseweg vor dem Halt fuhr: auf der Stelle gedreht (Grad, auch
+  netto), Bogenhalbmesser beim Fahren, Pendeln (Wechsel der Drehrichtung ab
+  1°) und Stückwechsel; und ob die Drehung, die der Regler wollte (auf
+  seinen Zielpunkt), nach dem erlaubten Rückweg frei wäre: jede
+  Rasterstelle (3 cm) des Drehbereichs der gepolsterten Kontur nach der
+  jüngsten Auskunft aus den Scans der letzten 10 s (Punkt: belegt; ein
+  Strahl reicht weiter, nicht im Mastsektor: frei) oder, ohne Auskunft,
+  frei, wenn das Gehäuse eben dort war. Mehr als 3 Punkte: „nein“; eine
+  Stelle ohne jede Auskunft: „nicht bestimmbar“ (mit Anteil). Die Spur
+  nimmt jede Odometrienachricht einer Fahrt auf, Drehlagen nur nach einer
+  Drehung des Fahrtors (`/cmd_vel_nav`) gleichen Vorzeichens; Räder gegen
+  Kreisel aus `/fusion/hwt601/wheel_odom_raw` oder den Encoderständen in
+  `/base_hardware/state_json` (K-6i, K-6j), sonst ohne Drehprüfung (steht
+  im Bericht). Ohne `/cmd_vel_nav`: „Thema fehlt in der Aufzeichnung“.
+  Zusammenfassung als Zählungen (Ergebnisse je Regel, „nur mit der
+  gebogenen zugelassen“, Drehung danach frei, Klassen von Drehwinkel,
+  Bogenhalbmesser, Pendeln, Stückwechsel). Stand „raumfahrt_messung 6“.
+- **Auswertung 7 – Kreisel, Räder, eigene Laserpunkte (13.12.2026,
+  Entwurf 7.2 P-G3, P-G7):** (a) Gierdrift von `/odom` in Ständen ab 40 s
+  ohne Fahrbefehl (Ausgleichsgerade; größte über 40 s gleitend; Kreisel
+  roh im Mittel, wenn aufgezeichnet) und daraus ausdrücklich als
+  **Vorschlag** `SPUR_ALTER_S = min(25 s; 0,0019 rad / Drift − Frist)` für
+  die gebogene (Frist 13,5 s) und die gerade Spur (13,2 s); unter 5 s der
+  Hinweis aus Entwurf 2.3 (Reserve statt Kürzen). Übernommen wird nichts.
+  (b) Je Drehen auf der Stelle (ab 1 s und 5°) Kreisel, Räder, Verhältnis,
+  Unterschied, Weg von base_link in `/odom` je Grad, ob die vorläufige
+  Drehprüfung (0,3 × Drehung + 0,02 rad) ausgelöst hätte, und über die
+  Fahrten, wie oft sie die Spur geleert hätte. (c) Rauschen der Gier im
+  Stand und der Radgeschwindigkeiten im Stand und bei kleinem,
+  gleichbleibendem Befehl je Rad (`/cmd_vel`, bis 0,06 m/s, nach 0,5 s
+  Anlauf). (d) Laserpunkte je Scan im Stand im Umriss ohne Polster und im
+  Polster (2 cm), je auch ohne Mastsektor: größter Wert, Median, Anteil
+  der Scans mit mindestens einem Punkt. Fehlt ein Thema, sagt der Teil
+  „Thema fehlt in der Aufzeichnung“. Stand „raumfahrt_messung 7“.
+- **Aufzeichner seit Auswertung 7:** 19 Themen; neu (nur hinzugefügt)
+  `/fusion/hwt601/wheel_odom_raw` (Räder, mit und ohne Antrieb) und
+  `/shadow/hwt601/imu/yaw_rate` (Kreisel roh, 100 Hz), beide „best effort“
+  und flüchtig. Die Kopfzeile „FEHLT“ nennt die beiden nicht (ältere
+  Aufzeichnungen haben sie nicht); die Auswertungen 6 Teil B und 7 sagen
+  es je Teil.
+- **Aufrufe am Jetson für die Prüfung ohne Antrieb (P-G1, P-G3, P-G7).**
+  Kein Build nötig: Die Auswertung lädt `freikommen_weg` aus dem
+  Quelltext (`src/robot_navigation`). Kein Fahrziel, kein Antrieb.
+
+  ```bash
+  cd ~/roboter_worktrees/selbstheilung-v2 && git pull --ff-only
+  grep -c 'Stand der Auswertung raumfahrt_messung 7' tools/kartierung/raumfahrt_messung.py  # 1
+  env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q \
+      -p no:cacheprovider tools/kartierung/test_raumfahrt_messung.py \
+      tools/kartierung/test_raumfahrt_messung_spur.py src/robot_navigation/test/test_freikommen_weg.py
+
+  # P-G1 und P-G3 an K-6j (Fahrten mit Antrieb, Räder aus den Encoderständen)
+  source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" \
+      --json "$D/messung7.json" --ohne-vollscan --ohne-lagepruefung \
+      > "$D/messung7_roh.txt" 2>&1 < /dev/null &
+  # P-G1 und P-G3 an K-6i (Drehgrenze damals 2,0 – nur für Auswertung 3)
+  source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --drehgrenze 2.0 \
+      --json "$D/messung7.json" --ohne-vollscan --ohne-lagepruefung \
+      > "$D/messung7_roh.txt" 2>&1 < /dev/null &
+  # nach dem Ende (Prozess weg): nur die Teile 6, 6B und 7 lesen
+  sed -n '/^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, beide Regeln/,/^$/p;
+          /^Kreisel, Räder und eigene Laserpunkte/,/^$/p' "$D/messung7_roh.txt"
+
+  # P-G3/P-G7: neue Standaufnahme, Start OHNE Antrieb, Amadeus steht frei
+  # (nichts im Umriss), niemand berührt ihn, kein Raumauftrag
+  source ~/roboter_worktrees/k6j.env; D="$SH_PR/stand7"; mkdir -p "$D"
+  python3 tools/kartierung/raumfahrt_pruefen.py --vor-start               # frei?
+  nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh --steht-still \
+      --fassung wohnung/VERSION --log "$D/raumfahrt.log" > "$D/start.txt" 2>&1 < /dev/null &
+  echo $! > "$D/raumfahrt.pid"
+  python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb   # erst bei BEREIT weiter
+  nohup python3 tools/kartierung/raumfahrt_messung.py aufzeichnen --ausgabe "$D/aufz" \
+      --hoechstens 60 --solange-pid "$(cat "$D/raumfahrt.pid")" > "$D/aufz.txt" 2>&1 < /dev/null &
+  sleep 75; cat "$D/aufz.txt"          # „Höchstdauer erreicht; metadata da“, 19 Themen mit Sender
+  P=$(cat "$D/raumfahrt.pid")          # genau ein SIGINT, nur an den geprüften Start
+  tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*raumfahrt.launch.py' && kill -INT "$P"
+  python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft              # nichts übrig?
+  python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --json "$D/messung7.json" \
+      --ohne-vollscan --ohne-lagepruefung | sed -n '/^Kreisel, Räder und eigene Laserpunkte/,/^$/p'
+  ```
+
+  60 s Aufzeichnung, weil Teil (a) einen Stand von mindestens 40 s ohne
+  Fahrbefehl braucht; die ersten Sekunden nach dem Abonnieren zählen mit.
+  Ohne Antrieb liefert der motorlose Encoderleser die Räder auf
+  `/fusion/hwt601/wheel_odom_raw`; `/base_hardware/state_json` gibt es dann
+  nicht. Die Aufzeichnungen bleiben am Jetson; in den Bericht kommen nur
+  die Zeilen der Auswertung.
 - **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
   zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
   heißen gleich; welches scheiterte, zeigt der nächste Knoten
   (ComputePathToPose oder WegVersperrtWarten). Die Passung ist ein
   Mittelwert bis 15 cm Abstand und hängt vom Rauschen des Lasers ab;
   vergleichbar sind nur Werte derselben Aufzeichnung.
+- Tests der Auswertungen 6 Teil B und 7: `test_raumfahrt_messung_spur.py`
+  (gespielte Reihen: Halt nach gerader Anfahrt, nach 10 und 45 Grad, aus
+  dem Bogen R 0,8 m, nach Pendeln, Drehen mit Schlupf und von Hand, ohne
+  Radthema; Drift im Stand, Drehen mit Schlupf, Rauschen, eigene Punkte,
+  fehlende Themen; gebaute Aufzeichnungen mit und ohne Rad-, Kreisel- und
+  Laserthema); die Regel selbst `src/robot_navigation/test/test_freikommen_weg.py`.
 - Tests: `test_raumfahrt_messung.py` (Rechnung, eine gebaute Aufzeichnung
   mit Zeitversatz, Ende ohne letzte Baumzeile; seit Auswertung 5 gute
   Fahrt mit AMCL-Posen, Versetzen mit Drehung von Hand und mitgeschriebener
