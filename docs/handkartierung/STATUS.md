@@ -1,5 +1,38 @@
 # Handkartierung in der App – aktueller Status
 
+**13.12.2026: K-6l ausgeführt (ohne Antrieb) und ausgewertet;
+[Archiv](archiv/20261213-k6l-wiederfinden-ohne-antrieb/). Kein Auftrag am
+Roboter.**
+- **`bewegung_scharf`: Nachrechnung bestanden.** In den Aufzeichnungen K-6i
+  und K-6j löste die Regel „Bewegung ohne Befehl“ in keiner der 15 Fahrten
+  aus (nur in Pausen, bei Drehen von Hand), und die Lageprüfung verlor die
+  Lage ohne Anlass nie. Das Versetzen aus K-6j hätte sie nach 2,6 s
+  bemerkt. Damit darf `bewegung_scharf` an den Roboter, zuerst ohne
+  Antrieb.
+- **Freikommen: der eine echte Halt war gerade angefahren.** An der
+  Küchentür (Ende von Fahrt 8 in K-6j) war Amadeus 0,39 m gerade gefahren;
+  die gerade Spurregel hätte 0,40 m zurück erlaubt, der Haltebereich war
+  frei. **Der gebaute Auslöser hätte aber nicht gegriffen:** Er verlangt
+  1,25 s Nullbefehle des Reglers, die Aufzeichnung zeigt dort keine (der
+  Regler schwieg 1,6 s). Die gebogene Regel hätte an keinem Halt mehr
+  erlaubt als die gerade; ihre Prüfung Räder gegen Kreisel hätte in den
+  Fahrten 5-mal falsch ausgelöst.
+- **Kreisel und Laser:** Drift im Stand 2°/h (in Pausen von K-6j bis
+  10°/h); die Spurdauer von 25 s passt dazu (Vorschlag 22 bis 25 s). Im
+  Stand keine eigenen Laserpunkte im Umriss.
+- **Stufe `suchen` am Roboter: kaum gemessen.** Der Auftrag sagte
+  Christopher nicht klar, was er tun soll; bewegt wurde Amadeus spät und
+  nur mit Drehen auf der Stelle. Dabei blieb die Lage richtig (3063 von
+  3088 Proben bestätigt, nie widerlegt), die Freigabe blieb, kein
+  Suchauftrag. Gerades Schieben und Tragen in einen anderen Raum sind
+  nicht gemessen. Rechenzeit der Lageprüfung beim Versetzen in Abschnitten
+  bis 360 ms im Median, höchstens 881 ms.
+- **Lehre für Aufträge ohne Antrieb:** eine kurze Liste fester Handgriffe
+  statt „frei versetzen“.
+- **Werkzeug:** Die Nachrechnung der Lageprüfung setzt im Stand aus (AMCL
+  sendet seine Lage nur nach Bewegung); zu berichtigen vor der nächsten
+  Messung.
+
 **12.12.2026 (nachts): Paket Freikommen (kurz rückwärts auf der eigenen
 Spur, KONZEPT 10.16) gebaut und zusammengeführt; Vorgabe aus; in der
 Simulation fuhr Amadeus damit kein einziges Mal rückwärts; kein Auftrag am
@@ -1544,15 +1577,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Die Werkzeuge zum Messen für das Folgepaket „gebogene Spur rückwärts“ sind
-gebaut (KONZEPT 10.19, Nachtrag 13.12.2026: Regelbaustein, Auswertungen an
-Aufzeichnungen, ohne Wirkung auf die Fahrt). Am Jetson den Auftrag K-6l
-ohne Antrieb ausführen, sobald Christopher ihn übergibt
-([AUFTRAG.md](AUFTRAG.md)): Stufe `suchen` am Roboter (dabei zählen:
-gerades Tragen, Fehlalarme des Schattens, Rechenzeit der Lageprüfung) und,
-ohne Start, die Auswertungen an den Aufzeichnungen K-6i und K-6j
-(Lageprüfung offline; hätten die gerade und die gebogene Spurregel die
-echten Halte befreit? Kreiseldrift im Stand, Drehung laut Rädern gegen
-Kreisel). Erst mit diesen Zahlen folgen der Fix am geraden Freikommen
-(Bedingung vor jeder Fahrt damit) und der Bau des gebogenen. Der nächste
-Fahrauftrag folgt dem freien Erproben (KONZEPT 10.13).
+Entscheidung des Projektinhabers abwarten, ob das gebogene Zurücksetzen
+zurückgestellt wird (KONZEPT 10.19, Nachtrag 13.12.2026 abends; Frage
+gestellt am 13.12.2026). Am Roboter gibt es bis dahin keinen Auftrag
+(siehe [AUFTRAG.md](AUFTRAG.md)).

@@ -564,6 +564,26 @@ mit der Auswertung 4 neu gerechnet, gegengeprüft:
 
 Folgerungen für die Pakete stehen in 10.16.
 
+### 2.24 Ergebnis K-6l (Jetson, 13.12.2026, ohne Antrieb)
+
+Nachrechnung an den Aufzeichnungen K-6i und K-6j und ein Start mit der
+Stufe `suchen` ohne Antrieb (Archiv `archiv/20261213-k6l-wiederfinden-ohne-antrieb/`):
+
+- `bewegung_scharf` löste bei befohlener Fahrt nie aus; die Lageprüfung
+  verlor die Lage ohne Anlass nie; das Versetzen nach Fahrt 9 hätte sie
+  nach 2,6 s bemerkt.
+- Der Halt an der Küchentür (Ende Fahrt 8) kam nach 0,39 m gerader
+  Anfahrt; die gerade Spurregel hätte 0,40 m erlaubt, der Haltebereich war
+  frei. Der Auslöser des Freikommens (Nullfolge des Reglers ab 1,25 s) hätte
+  ihn nicht erkannt: Der Regler schwieg dort 1,6 s, statt null zu senden
+  (genauer erst mit der Zeitreihe vor „Controller patience exceeded“).
+- Die gebogene Spurregel hätte an keinem Halt mehr erlaubt als die gerade.
+- Kreiseldrift im Stand 2°/h (Pausen K-6j bis 10°/h); keine eigenen
+  Laserpunkte im Umriss.
+- Die Stufe `suchen` blieb beim Drehen von Hand richtig (nie widerlegt,
+  kein Suchauftrag nötig); gerades Schieben und Tragen sind nicht gemessen,
+  weil der Auftrag Christopher keine klaren Handgriffe nannte.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -1477,6 +1497,15 @@ Umsetzung (Agent):
   Stufe `suchen`. Erst mit diesen Zahlen folgen der Fix am geraden Paket
   und der Bau des gebogenen. Danach kommt die eine Frage an den
   Projektinhaber: ob das Zurückdrehen zu den 40 cm zählt.
+- **Nachtrag 13.12.2026 (abends, Agent): Messung K-6l** (Abschnitt 2.24).
+  Der einzige echte Halt an einer Engstelle (Küchentür) kam nach gerader
+  Anfahrt; das gebaute gerade Freikommen hätte dort 0,40 m erlaubt, sein
+  Auslöser hätte den Halt aber nicht erkannt. Die gebogene Regel hätte an
+  keinem Halt mehr erlaubt. Der Agent empfiehlt, das gebogene Paket
+  zurückzustellen und zuerst das gerade zu berichtigen (Auslöser, Anlauf
+  und Gleichlauf der Räder). Frage an den Projektinhaber gestellt; seine
+  Rückfrage: „gäbe es einen vorteil des gebogenen zurücksetzen gegenüber
+  des geraden zurückstellen?“
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

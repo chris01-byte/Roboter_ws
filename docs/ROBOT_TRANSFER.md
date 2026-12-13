@@ -526,6 +526,21 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 13.12.2026, Handkartierung **K-6l** (19:20 bis 20:50, **mit
+Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only` von `3149d3d`
+auf `da15e53`; neues Release
+`~/.local/share/amadeus/releases/k6l-20261213_1930` mit
+`~/roboter_worktrees/k6l.env` (Build rc=0, 175 s, 14 Pakete); die Releases
+aus K-6e und K-6j und ihre env-Dateien unverändert, neu in deren
+Prüfordnern nur `messung_k6l*`. Ein Start ohne `--antrieb` mit
+`--wiederfinden suchen` (`base_hardware` lief nie), beendet mit genau einem
+SIGINT; danach „Nichts läuft.“. Neu am Jetson die Aufzeichnungen
+`$SH_PR/k6l/stand/` und `$SH_PR/k6l/aufz/` (bleiben dort, kommen nicht ins
+Repository) und der Bericht `~/handkartierung_bericht_k6l.md`. Hinweis: Mit
+der Arbeitskopie auf diesem Stand besteht ein Start mit `k6j.env` die
+Vorprüfung nicht mehr; spätere Starts nehmen `k6l.env`. Rückfall: Release
+`k6l-…`, `k6l.env`, `messung_k6l*` und Bericht löschen.
+
 Nachtrag 11.12.2026, Handkartierung **K-6k** (19:55 bis 20:10, **ohne
 Start, ohne Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only`
 von `09c93b5` auf `3149d3d`; am Jetson läuft weiter der Build von K-6j
