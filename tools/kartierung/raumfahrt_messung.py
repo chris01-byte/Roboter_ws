@@ -50,6 +50,11 @@ Amadeus nicht bewegen:
     Haltebereichs (``freikommen_befund``); dazu, ob eine Rückfahrt
     zugelassen worden wäre und wie lang. Gerechnet ohne Stetigkeitskennung
     und ohne Lage (die Aufzeichnung kennt sie nicht): eine obere Schranke.
+    Seit Auswertung 6 Teil B (Folgepaket „Spur rückwärts“, P-G1): je Halt
+    auch die gebogene Spur (``freikommen_weg``) – erlaubter Rückweg oder
+    Grund der Ablehnung –, wie Amadeus die letzten 0,4 m Gehäuseweg vor dem
+    Halt fuhr (Drehen, Bogen, Pendeln, Stückwechsel) und ob die gewollte
+    Drehung nach dem erlaubten Rückweg frei wäre (sonst „nicht bestimmbar“).
     Keine Koordinaten, keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
@@ -90,7 +95,7 @@ if str(_BAUSTEINE) not in sys.path:
     sys.path.insert(0, str(_BAUSTEINE))
 
 # Diese Zeile steht wörtlich im Kopf des Berichts (grep findet sie im Quelltext).
-STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 5'
+STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 6'
 WERKZEUG = STAND_DER_AUSWERTUNG[len('Stand der Auswertung '):]
 
 # --- feste Größen (aus den Profilen der Raumfahrt) -------------------------
@@ -2485,6 +2490,10 @@ def bericht_text(e: dict) -> str:
     if sechs:
         z.extend(sechs)
         z.append('')
+    sechs_b = freikommen_b_zeilen(e.get('freikommen_b'))
+    if sechs_b:
+        z.extend(sechs_b)
+        z.append('')
     if e.get('passung_gesamt'):
         p = e['passung_gesamt']
         z.append('Laser zur Karte, ganze Aufzeichnung (Scans stehen/drehen/fahren '
@@ -3410,6 +3419,625 @@ def freikommen_zeilen(z) -> list:
     return zeilen
 
 
+# --- Auswertung 6, Teil B: beide Regeln an echten Halten (P-G1) -------------
+#
+# Folgepaket „Spur rückwärts“ (KONZEPT 10.19, Entwurf 7.2 P-G1): Lohnt die
+# gebogene Spur? Je Halt in einer Fahrt beide Regeln – gerade (freikommen_spur,
+# Teil A) und gebogen (freikommen_weg) –, der erlaubte Rückweg und der Grund
+# einer Ablehnung; dazu wie Amadeus in den letzten 0,4 m Gehäuseweg vor dem
+# Halt fuhr (Drehen auf der Stelle, Bogen, Pendeln, Stückwechsel) und ob die
+# Drehung, die der Regler wollte, nach dem erlaubten Rückweg frei wäre (aus
+# dem Scan am Halt und dem eben überstrichenen Weg; sonst „nicht bestimmbar“).
+# Gebogene Spur wie das Fahrtor sie im Modus mission aufnähme: jede
+# Odometrienachricht in einer Fahrt, Drehlagen nur nach einer Drehung des
+# Fahrtors (/cmd_vel_nav) gleichen Vorzeichens, Räder gegen Kreisel, wenn ein
+# Radthema da ist (/fusion/hwt601/wheel_odom_raw oder die Encoderstände in
+# /base_hardware/state_json), sonst ohne diese Prüfung (im Bericht vermerkt).
+# Wie Teil A ohne Stetigkeit und Lage: eine obere Schranke. Nur Zahlen.
+
+RAD_ODOM = '/fusion/hwt601/wheel_odom_raw'
+KREISEL_ROH = '/shadow/hwt601/imu/yaw_rate'
+# Themen, die die Auswertung liest, wenn eine Aufzeichnung sie hat
+ZUSATZ_LESEN = (RAD_ODOM, KREISEL_ROH)
+FKB_FENSTER_M = 0.40        # letzte 0,4 m Gehäuseweg (Weg der schnellsten Ecke) vor dem Halt
+FKB_PENDEL_GRAD = 1.0       # ein Wechsel der Drehrichtung zählt ab so viel Drehung zurück
+FKB_GERADE_GRAD = 1.0       # weniger Drehung im Fahren: gerade, kein Bogenhalbmesser
+FKB_UEBERSTRICHEN_S = 25.0  # so lange gilt eben befahrene Fläche als frei (SPUR_ALTER_S)
+FKB_RASTER_M = 0.03         # Raster für „gesehen oder überstrichen“
+FKB_DREH_SCHRITT_GRAD = 1.0
+FKB_SICHT_ZUGABE_M = 0.02   # ein Strahl sieht eine Stelle frei, wenn er so viel weiter reicht
+FKB_SICHT_S = 10.0          # Scans so lange vor dem Halt zeigen, wo eben frei war
+FKB_SICHT_TAKT_S = 0.5      # davon einer je so viel Zeit
+FKB_ZIELPUNKT_VOR_S = 1.0   # Zielpunkt des Reglers bis so lange vor dem Halt
+FKB_PUNKTE_MEHR_ALS = 3     # wie StopVorne und die eigene Kontur (turn_area)
+FKB_RAD_ALTER_S = 0.15      # Raddrehung nur, wenn das Radthema so dicht ist
+DREH_KLASSEN = ((3.0, 'bis 3°'), (10.0, '3–10°'), (26.0, '10–26°'), (31.0, '26–31°'),
+                (45.0, '31–45°'), (math.inf, 'über 45°'))
+BOGEN_KLASSEN = ((0.4, 'unter 0,4 m'), (0.8, '0,4–0,8 m'), (1.5, '0,8–1,5 m'),
+                 (3.0, '1,5–3 m'), (math.inf, 'über 3 m'))
+
+
+def freikommen_weg_baustein():
+    """Regel der gebogenen Spur dieses Stands; ImportError, wenn sie fehlt."""
+    from robot_navigation import freikommen_weg
+    return freikommen_weg
+
+
+def raeder_aus_radodom(t, w):
+    """Drehrate laut Rädern (rad/s) aus /fusion/hwt601/wheel_odom_raw."""
+    return np.asarray(t, dtype=float), np.asarray(w, dtype=float)
+
+
+def raeder_aus_basis(basis, takt=KETTE_TAKT_S):
+    """Drehrate laut Rädern aus den Encoderständen von base_hardware (Auswertung 3)."""
+    bt = np.asarray(basis.get('t', []), dtype=float)
+    if len(bt) < 3 or not basis.get('je_umdrehung'):
+        return None
+    zeiten = np.arange(bt.min(), bt.max(), takt)
+    links = encoder_drehzahl(bt, basis.get('enc_l', []), zeiten, basis['je_umdrehung'])
+    rechts = encoder_drehzahl(bt, basis.get('enc_r', []), zeiten, basis['je_umdrehung'])
+    w = rad_drehrate(links, rechts)
+    gut = np.isfinite(w)
+    if gut.sum() < 3:
+        return None
+    return zeiten[gut], w[gut]
+
+
+def drehung_je_intervall(odom_t, quelle, alter_s=FKB_RAD_ALTER_S):
+    """Drehung laut Rädern zwischen zwei Odometrienachrichten (rad), NaN ohne Daten.
+
+    ``quelle``: (t, w) mit Drehrate laut Rädern. Trapezregel, linear
+    zwischen den Proben; ein Intervall ohne Probe näher als ``alter_s``
+    an beiden Enden bleibt NaN.
+    """
+    t_o = np.asarray(odom_t, dtype=float)
+    aus = np.full(len(t_o), np.nan)
+    if quelle is None or len(quelle[0]) < 2 or len(t_o) < 2:
+        return aus
+    t_r, w_r = (np.asarray(a, dtype=float) for a in quelle)
+    ordnung = np.argsort(t_r)
+    t_r, w_r = t_r[ordnung], w_r[ordnung]
+    kum = np.concatenate([[0.0], np.cumsum(0.5 * (w_r[1:] + w_r[:-1]) * np.diff(t_r))])
+    innen = (t_o >= t_r[0]) & (t_o <= t_r[-1])
+    k = np.searchsorted(t_r, t_o)
+    naechst = np.minimum(np.abs(t_r[np.clip(k, 0, len(t_r) - 1)] - t_o),
+                         np.abs(t_r[np.clip(k - 1, 0, len(t_r) - 1)] - t_o))
+    stand = np.interp(t_o, t_r, kum)
+    gut = innen & (naechst <= alter_s)
+    aus[1:] = np.where(gut[1:] & gut[:-1], np.diff(stand), np.nan)
+    aus[0] = 0.0 if gut[0] else np.nan
+    return aus
+
+
+def letzte_bewegung(fwm, lagen, fenster_m=FKB_FENSTER_M) -> dict:
+    """Wie Amadeus in den letzten ``fenster_m`` Gehäuseweg vor dem Halt fuhr.
+
+    ``lagen``: Odometrielagen (x, y, Gier) der Fahrt bis zum Halt (alt -> neu),
+    im Abstand der Spur ausgedünnt. Drehen auf der Stelle: Schritte, in
+    denen die Achse unter einem Fünftel des Eckenwegs läuft; Bogenhalbmesser:
+    Achsweg der übrigen Schritte durch ihre Drehung (unter FKB_GERADE_GRAD:
+    gerade); Pendeln: Wechsel der Drehrichtung ab FKB_PENDEL_GRAD;
+    Stückwechsel wie die Regel der gebogenen Spur.
+    """
+    lagen = fwm.ausduennen(lagen)
+    wahl = [lagen[-1]]
+    weg = 0.0
+    for p in reversed(lagen[:-1]):
+        d = fwm.eckenabstand(p, wahl[-1])
+        if weg + d > fenster_m + 1e-9:
+            break
+        weg += d
+        wahl.append(p)
+    wahl.reverse()
+    stelle = stelle_netto = fahr_dreh = achs = netto = 0.0
+    richtung, gegen, pendeln = 0, 0.0, 0
+    for a, b in zip(wahl, wahl[1:]):
+        d = fwm.eckenabstand(a, b)
+        ds = math.hypot(b[0] - a[0], b[1] - a[1])
+        dth = fwm.wickeln(b[2] - a[2])
+        netto += dth
+        if ds < 0.2 * d:
+            stelle += abs(dth)
+            stelle_netto += dth
+        else:
+            fahr_dreh += dth
+            achs += ds
+        if richtung == 0:
+            gegen += dth
+            if abs(gegen) >= math.radians(FKB_PENDEL_GRAD):
+                richtung, gegen = (1 if gegen > 0 else -1), 0.0
+        elif dth * richtung >= 0.0:
+            gegen = 0.0
+        else:
+            gegen += abs(dth)
+            if gegen >= math.radians(FKB_PENDEL_GRAD):
+                pendeln += 1
+                richtung, gegen = -richtung, 0.0
+    bogen = (achs / abs(fahr_dreh) if abs(fahr_dreh) >= math.radians(FKB_GERADE_GRAD)
+             else None)
+    return {'gehaeuseweg_m': weg, 'dreh_stelle_grad': math.degrees(stelle),
+            'dreh_stelle_netto_grad': math.degrees(stelle_netto),
+            'dreh_netto_grad': math.degrees(netto), 'achsweg_m': achs,
+            'bogen_m': bogen, 'pendeln': pendeln, 'stueckwechsel': fwm.stueckwechsel(wahl)}
+
+
+def _verknuepfen(a, b):
+    """Lage b (im Rahmen von a) in den Rahmen von a's Eltern."""
+    c, s = math.cos(a[2]), math.sin(a[2])
+    return (a[0] + c * b[0] - s * b[1], a[1] + s * b[0] + c * b[1], a[2] + b[2])
+
+
+def _relativ(a, b):
+    """Lage b im Rahmen der Lage a."""
+    c, s = math.cos(a[2]), math.sin(a[2])
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    return (c * dx + s * dy, -s * dx + c * dy, b[2] - a[2])
+
+
+def _lage_bei(odom_t, x, y, g, t):
+    k = int(np.searchsorted(odom_t, t, side='right')) - 1
+    return None if k < 0 else (float(x[k]), float(y[k]), float(g[k]))
+
+
+def freikommen_teil_b(fwm, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w, tor, raeder_dth,
+                      fahrten, halte, voraus=()) -> list:
+    """Gebogene Spur, Rückweg und letzte Bewegung je Halt (ohne Laser).
+
+    ``tor``: (t, v, w) von /cmd_vel_nav; ``raeder_dth``: Drehung laut Rädern
+    je Odometrieintervall (``drehung_je_intervall``) oder None; ``voraus``:
+    (t, x, y) des Zielpunkts im Rahmen von Amadeus. Ergänzt je Halt ``b``.
+    """
+    odom_t = np.asarray(odom_t, dtype=float)
+    ereignisse = [(f['start'], 0, 'fahrt', f) for f in fahrten]
+    ereignisse += [(float(t), 1, 'odom', k) for k, t in enumerate(odom_t)]
+    ereignisse += [(float(t), 1, 'tor', w) for t, _v, w in zip(*tor)]
+    ereignisse += [(h['t'], 2, 'halt', h) for h in halte]
+    ereignisse.sort(key=lambda e: (e[0], e[1]))
+    ohne_raeder = raeder_dth is None
+    aufn, fahrt = None, None
+    for t, _rang, art, wert in ereignisse:
+        if art == 'fahrt':
+            aufn, fahrt = fwm.Aufnahme(ohne_raeder=ohne_raeder), wert
+        elif aufn is None:
+            continue
+        elif art == 'tor':
+            aufn.befehl(t, wert)
+        elif art == 'odom':
+            k = wert
+            if not fahrt['start'] <= t <= fahrt['ende_s'] or k == 0:
+                continue
+            dth_k = fwm.wickeln(float(odom_g[k]) - float(odom_g[k - 1]))
+            dth_r = None
+            if not ohne_raeder:
+                dth_r = float(raeder_dth[k]) if np.isfinite(raeder_dth[k]) else None
+                if dth_r is None:
+                    aufn.spur.leeren('raeder_fehlen')
+                    continue
+            aufn.odom(t, float(odom_x[k]), float(odom_y[k]), float(odom_g[k]),
+                      float(odom_v[k]), float(odom_w[k]), dth_k, dth_r)
+        else:
+            h = wert
+            q = _lage_bei(odom_t, odom_x, odom_y, odom_g, t)
+            if q is None or h['fahrt'] != fahrt['nr']:
+                continue
+            rw = fwm.rueckweg(aufn.spur, q, t, mit_frist=True)
+            rw0 = fwm.rueckweg(aufn.spur, q, t, mit_frist=False)
+            drin = (odom_t >= fahrt['start']) & (odom_t <= t)
+            idx = np.flatnonzero(drin)
+            lagen = [(float(odom_x[i]), float(odom_y[i]), float(odom_g[i])) for i in idx]
+            jung = idx[odom_t[idx] >= t - FKB_UEBERSTRICHEN_S]
+            ueber = [(float(odom_x[i]), float(odom_y[i]), float(odom_g[i]))
+                     for i in jung[::3]] + [q]
+            ziel = None
+            vor = [v for v in voraus if h['beginn'] - FKB_ZIELPUNKT_VOR_S <= v[0] <= t]
+            if vor:
+                tv, vx, vy = vor[-1]
+                lage_v = _lage_bei(odom_t, odom_x, odom_y, odom_g, tv)
+                if lage_v is not None:
+                    ziel = _verknuepfen(lage_v, (vx, vy, 0.0))[:2]
+            h['b'] = {
+                'grund': rw.grund, 'zulaessig': rw.zulaessig,
+                'gehaeuseweg_m': rw.gehaeuseweg_m, 'achsweg_m': rw.achsweg_m,
+                'drehanteil_m': rw.drehanteil_m, 'stueckwechsel_abschnitt': rw.stueckwechsel,
+                'gekuerzt': rw.gekuerzt, 'zulaessig_ohne_frist': rw0.zulaessig,
+                'ohne_drehpruefung': ohne_raeder,
+                'geleert': dict(aufn.geleert),
+                'vorher': letzte_bewegung(fwm, lagen) if lagen else None,
+                # nur intern (Lagen bleiben in dieser Funktion und der nächsten)
+                '_q': q, '_lagen': rw.lagen, '_sigma': rw.sigma, '_ueber': ueber,
+                '_ziel': ziel, '_scan': None, '_sicht': []}
+    return halte
+
+
+def freikommen_b_scan(h, ts, scan, laser_lage, lage_odom):
+    """Scans eines Halts merken (Rohstrahlen): den nächsten an der Anfrage
+    (``_scan``, für Punkte im Weg) und je FKB_SICHT_TAKT_S einen aus den
+    FKB_SICHT_S davor (``_sicht``, wo Amadeus eben frei sah)."""
+    b = h.get('b')
+    if b is None or lage_odom is None or not (
+            h['t'] - FKB_SICHT_S <= ts <= h['t'] + FK_SCAN_UM_S):
+        return
+    eintrag = (float(ts), scan, tuple(float(v) for v in laser_lage), tuple(lage_odom))
+    if abs(ts - h['t']) <= FK_SCAN_UM_S and (
+            b['_scan'] is None or abs(ts - h['t']) < abs(b['_scan'][0] - h['t'])):
+        b['_scan'] = eintrag
+    if not b['_sicht'] or ts - b['_sicht'][-1][0] >= FKB_SICHT_TAKT_S:
+        b['_sicht'].append(eintrag)
+
+
+def _scanpunkte(scan, laser_lage):
+    """(Punkte in base_link Nx2, Richtung vom Laser in Grad) aller gültigen Strahlen."""
+    r = np.asarray(scan['ranges'], dtype=float)
+    a = scan['angle_min'] + scan['angle_increment'] * np.arange(len(r))
+    gut = np.isfinite(r) & (r >= max(scan['range_min'], 0.0)) & (r <= scan['range_max'])
+    lx, ly, lg = laser_lage
+    richtung = a[gut] + lg
+    punkte = np.stack([lx + r[gut] * np.cos(richtung), ly + r[gut] * np.sin(richtung)], axis=1)
+    return punkte, np.degrees(richtung) % 360.0
+
+
+def _im_mast(richtung_grad):
+    from robot_navigation import turn_area
+    a, b = turn_area.MAST_SECTOR_DEG
+    r = np.asarray(richtung_grad, dtype=float) % 360.0
+    return (r >= a) & (r <= b)
+
+
+def _in_rechteck(px, py, rechteck):
+    hinten, vorn, halb = rechteck
+    return (px >= hinten) & (px <= vorn) & (np.abs(py) <= halb)
+
+
+def _scan_in_odom(eintrag):
+    """(Punkte Nx2 im Odometrierahmen, Lage des Lasers im Odometrierahmen)."""
+    _ts, scan, laser_lage, lage = eintrag
+    punkte, richt = _scanpunkte(scan, laser_lage)
+    punkte = punkte[~_im_mast(richt)]
+    c, s = math.cos(lage[2]), math.sin(lage[2])
+    welt = np.stack([lage[0] + c * punkte[:, 0] - s * punkte[:, 1],
+                     lage[1] + s * punkte[:, 0] + c * punkte[:, 1]], axis=1)
+    return welt, _verknuepfen(lage, laser_lage)
+
+
+def _durchsehen(eintrag, laser_odom, wx, wy):
+    """Reicht ein Strahl des Scans über die Stellen (wx, wy) hinaus (nicht im Mast)?"""
+    _ts, scan, laser_lage, lage = eintrag
+    dx, dy = wx - laser_odom[0], wy - laser_odom[1]
+    dist = np.hypot(dx, dy)
+    winkel = np.arctan2(dy, dx) - laser_odom[2]          # im Laserrahmen
+    strahl = np.rint((winkel - scan['angle_min']) / scan['angle_increment']).astype(int)
+    strahl %= len(scan['ranges'])
+    r = np.asarray(scan['ranges'], dtype=float)[strahl]
+    weiter = np.isposinf(r) | (np.isfinite(r) & (r >= dist + FKB_SICHT_ZUGABE_M))
+    richtung_basis = np.degrees(winkel + laser_lage[2]) % 360.0
+    return weiter & ~_im_mast(richtung_basis)
+
+
+def drehung_frei(fwm, sicht, q_ende, ziel, ueberstrichen) -> dict:
+    """Wäre die Drehung, die der Regler wollte, an ``q_ende`` frei?
+
+    Gewollt: Drehung auf den Zielpunkt des Reglers (``ziel`` im
+    Odometrierahmen); unter rotate_to_heading_min_angle dreht der Regler
+    nicht. Die gepolsterte Kontur (turn_area.BODY) überstreicht dabei eine
+    Fläche (Raster FKB_RASTER_M). Je Rasterstelle gilt die jüngste Auskunft:
+    Scans von neu nach alt (``sicht``, der jüngste ist der am Halt) – ein
+    Punkt darin: belegt; ein Strahl reicht weiter (nicht im Mastsektor):
+    frei; ohne Auskunft eines Scans: frei, wenn das Gehäuse eben dort war
+    (``ueberstrichen``). Mehr als FKB_PUNKTE_MEHR_ALS Punkte in belegten
+    Stellen: nein; eine Stelle ohne jede Auskunft: nicht bestimmbar. Nur
+    Zahlen (Winkel, Anteile, Punkte).
+    """
+    from robot_navigation import turn_area
+    if not sicht:
+        return {'frei': 'nicht bestimmbar', 'grund': 'kein Scan'}
+    if ziel is None:
+        return {'frei': 'nicht bestimmbar', 'grund': 'kein Zielpunkt'}
+    zx, zy, _ = _relativ(q_ende, (ziel[0], ziel[1], 0.0))
+    alpha = math.atan2(zy, zx)
+    drehen = abs(alpha) > DREH_SCHWELLE_RAD
+    schritte = int(math.ceil(abs(math.degrees(alpha)) / FKB_DREH_SCHRITT_GRAD)) + 1
+    winkel = np.linspace(0.0, alpha, max(2, schritte)) if drehen else np.zeros(1)
+    hinten, vorn, halb = turn_area.BODY
+    rand = 0.5 * FKB_RASTER_M
+    weit = math.hypot(max(-hinten, vorn), halb) + rand
+    achse = np.arange(-weit, weit + 1e-9, FKB_RASTER_M)
+    gx, gy = (m.ravel() for m in np.meshgrid(achse, achse))
+    drin = np.zeros(len(gx), dtype=bool)
+    for phi in winkel:
+        cp, sp = math.cos(phi), math.sin(phi)
+        drin |= _in_rechteck(cp * gx + sp * gy, -sp * gx + cp * gy,
+                             (hinten - rand, vorn + rand, halb + rand))
+    gx, gy = gx[drin], gy[drin]
+    ce, se = math.cos(q_ende[2]), math.sin(q_ende[2])
+    wx, wy = q_ende[0] + ce * gx - se * gy, q_ende[1] + se * gx + ce * gy
+    zustand = np.zeros(len(gx), dtype=np.int8)          # 0 ohne Auskunft, 1 frei, 2 belegt
+    punkte_je = np.zeros(len(gx), dtype=int)
+    for eintrag in sorted(sicht, key=lambda e: -e[0]):
+        offen = zustand == 0
+        if not offen.any():
+            break
+        welt, laser_odom = _scan_in_odom(eintrag)
+        # Punkte in die Rasterstellen der Endlage
+        px = ce * (welt[:, 0] - q_ende[0]) + se * (welt[:, 1] - q_ende[1])
+        py = -se * (welt[:, 0] - q_ende[0]) + ce * (welt[:, 1] - q_ende[1])
+        nah = (np.abs(px) <= weit + rand) & (np.abs(py) <= weit + rand)
+        zahl = np.zeros(len(gx), dtype=int)
+        if nah.any():
+            ix = np.rint((px[nah] - achse[0]) / FKB_RASTER_M).astype(int)
+            iy = np.rint((py[nah] - achse[0]) / FKB_RASTER_M).astype(int)
+            nach_stelle = {}
+            for i, j in zip(ix, iy):
+                nach_stelle[(i, j)] = nach_stelle.get((i, j), 0) + 1
+            gi = np.rint((gx - achse[0]) / FKB_RASTER_M).astype(int)
+            gj = np.rint((gy - achse[0]) / FKB_RASTER_M).astype(int)
+            zahl = np.array([nach_stelle.get((i, j), 0) for i, j in zip(gi, gj)], dtype=int)
+        belegt = offen & (zahl > 0)
+        zustand[belegt] = 2
+        punkte_je[belegt] = zahl[belegt]
+        frei = offen & ~belegt & _durchsehen(eintrag, laser_odom, wx, wy)
+        zustand[frei] = 1
+    ohne_ecke = (-fwm.HECK_M, fwm.BUG_M, fwm.HALBE_BREITE_M)
+    for lage in ueberstrichen:
+        offen = zustand == 0
+        if not offen.any():
+            break
+        cl, sl = math.cos(lage[2]), math.sin(lage[2])
+        dx, dy = wx - lage[0], wy - lage[1]
+        zustand[offen & _in_rechteck(cl * dx + sl * dy, -sl * dx + cl * dy, ohne_ecke)] = 1
+    treffer = int(punkte_je.sum())
+    ungesehen = float(np.mean(zustand == 0)) if len(zustand) else 0.0
+    aus = {'drehung_grad': math.degrees(alpha) if drehen else 0.0,
+           'zielwinkel_grad': math.degrees(alpha), 'punkte': treffer,
+           'ungesehen_anteil': ungesehen, 'scans': len(sicht)}
+    if treffer > FKB_PUNKTE_MEHR_ALS:
+        aus.update(frei='nein', grund='Punkte im Drehbereich')
+    elif ungesehen > 0.0:
+        aus.update(frei='nicht bestimmbar',
+                   grund='Teil des Drehbereichs weder gesehen noch eben überstrichen')
+    else:
+        aus.update(frei='ja', grund='' if drehen else 'keine Drehung nötig')
+    return aus
+
+
+def _knoten_ende_sigma(fwm, lagen, sigma) -> float:
+    """Station, an der der Knoten endete: Achse am weitesten vom Halt (Rest nur
+    Drehen fährt er nicht), nie unter zwei Anhaltewegen (Ende ``weg`` des Tors)."""
+    q = lagen[-1]
+    amax = fwm.achsweg_m(lagen)
+    ende = 0.0
+    for p, s in zip(reversed(lagen), reversed(sigma)):
+        if math.hypot(p[0] - q[0], p[1] - q[1]) >= amax - 0.005:
+            ende = s
+            break
+    return max(ende, 2.0 * fwm.ANHALTEWEG_M)
+
+
+def freikommen_b_entscheiden(bs, fwm, halte) -> list:
+    """Ergebnis der gebogenen Regel wie Knoten und Fahrtor es fänden (nach Teil A).
+
+    Gleiche Vorbedingungen wie Teil A (Scan, Haltebereich, Anlass, Rand),
+    eigene Zähler je Stelle und Fahrt; dazu entlang des Wegs: StopVorne
+    (mehr als 3 Punkte: der Monitor hielte) und Punkte im Gehäuse ohne
+    Polster (``weg_belegt``, ohne die Punkte, die schon am Halt im eigenen
+    Umriss lagen). Danach je Regel, ob die gewollte Drehung frei wäre.
+    """
+    bf = bs.befund
+    stellen = {}
+    for h in halte:
+        b = h.get('b')
+        if b is None:
+            continue
+        zaehler = stellen.setdefault(h['fahrt'], bf.Stellen(FK_JE_STELLE, FK_JE_FAHRT,
+                                                             FK_STELLE_M))
+        scan = b['_scan']
+        q = b['_q']
+        punkte = richt = None
+        if scan is not None:
+            # Punkte im Rahmen der Lage am Halt (über die Odometrie des Scans)
+            welt, _laser = _scan_in_odom(scan)
+            c0, s0 = math.cos(q[2]), math.sin(q[2])
+            dx, dy = welt[:, 0] - q[0], welt[:, 1] - q[1]
+            punkte = np.stack([c0 * dx + s0 * dy, -s0 * dx + c0 * dy], axis=1)
+        ergebnis, ende = None, None
+        vorher = h.get('ergebnis')
+        if punkte is None:
+            ergebnis = 'kein_scan'
+        elif vorher in ('kein_scan', 'haltebereich_belegt'):
+            ergebnis = vorher
+        elif h.get('anlass') != bf.ANLASS_REGLER:
+            ergebnis = h.get('anlass') or 'nicht berechnet'
+        elif vorher == 'nichts_im_rand':
+            ergebnis = vorher
+        else:
+            zaehler.halt(q[0], q[1])
+            if not zaehler.rueckfahrt_erlaubt():
+                ergebnis = 'versuche'
+            elif not b['zulaessig']:
+                ergebnis = b['grund']
+        b['haltebereich_weg'] = b['weg_belegt'] = None
+        if ergebnis is None:
+            lagen, sigma = b['_lagen'], b['_sigma']
+            s_ende = _knoten_ende_sigma(fwm, lagen, sigma)
+            eigen = _in_rechteck(punkte[:, 0], punkte[:, 1],
+                                 (-fwm.HECK_M, fwm.BUG_M, fwm.HALBE_BREITE_M))
+            fremd = punkte[~eigen]
+            hb_max = wb_max = 0
+            for p, s in zip(reversed(lagen), reversed(sigma)):
+                if s < s_ende - 1e-9:
+                    break
+                rel = _relativ(p, q)
+                c, sn = math.cos(rel[2]), math.sin(rel[2])
+                px = rel[0] + c * punkte[:, 0] - sn * punkte[:, 1]
+                py = rel[1] + sn * punkte[:, 0] + c * punkte[:, 1]
+                hb = bf.punkte_im_haltebereich([(x, y, 0.0) for x, y in zip(px, py)],
+                                               FK_HALTEBEREICH)
+                fx = rel[0] + c * fremd[:, 0] - sn * fremd[:, 1]
+                fy = rel[1] + sn * fremd[:, 0] + c * fremd[:, 1]
+                wb = int(_in_rechteck(fx, fy, (-fwm.HECK_M, fwm.BUG_M,
+                                               fwm.HALBE_BREITE_M)).sum())
+                hb_max, wb_max = max(hb_max, hb), max(wb_max, wb)
+                if hb > FK_HALT_MEHR_ALS or wb > FKB_PUNKTE_MEHR_ALS:
+                    ergebnis = 'wuerde_belegt' if hb > FK_HALT_MEHR_ALS else 'weg_belegt'
+                    break
+            b['haltebereich_weg'], b['weg_belegt'] = hb_max, wb_max
+            if ergebnis is None:
+                ergebnis = 'zugelassen'
+                ende = _weg_lage(fwm, lagen, sigma, s_ende)
+                b['achse_zurueck_m'] = math.hypot(ende[0] - q[0], ende[1] - q[1])
+                b['gehaeuseweg_zurueck_m'] = sigma[-1] - s_ende
+                zaehler.rueckfahrt()
+        b['ergebnis'] = ergebnis
+        b['danach_gebogen'] = (drehung_frei(fwm, b['_sicht'], ende, b['_ziel'],
+                                            b['_ueber'] + list(b['_lagen']))
+                               if ende is not None else {'frei': 'keine Rückfahrt'})
+        if h.get('ergebnis') == 'zugelassen' and h.get('ziel_m') is not None:
+            ende_g = (q[0] - h['ziel_m'] * math.cos(q[2]), q[1] - h['ziel_m'] * math.sin(q[2]),
+                      q[2])
+            b['danach_gerade'] = drehung_frei(fwm, b['_sicht'], ende_g, b['_ziel'],
+                                              b['_ueber'])
+        else:
+            b['danach_gerade'] = {'frei': 'keine Rückfahrt'}
+    return halte
+
+
+def _weg_lage(fwm, lagen, sigma, s):
+    """Lage des eingefrorenen Wegs bei Station s."""
+    return fwm.Weg(lagen, sigma).lage_bei(s)
+
+
+def _klasse(wert, klassen):
+    for grenze, name in klassen:
+        if wert < grenze:
+            return name
+    return klassen[-1][1]
+
+
+def freikommen_b_zusammenfassen(halte, fehlt=None) -> dict:
+    """Teil B über die ganze Aufzeichnung: je Halt Zahlen, dazu Zählungen."""
+    if fehlt:
+        return {'fehlt': fehlt}
+    eintraege = []
+    for h in halte:
+        b = h.get('b')
+        if b is None:
+            continue
+        vorher = b.get('vorher') or {}
+        eintraege.append({
+            'fahrt': h['fahrt'], 'dauer_s': h['dauer_s'], 'anlass': h.get('anlass'),
+            'gerade': {'rueckweg_m': h.get('rueckweg_m'), 'grund': h.get('spur_grund') or '',
+                       'ergebnis': h.get('ergebnis'), 'ziel_m': h.get('ziel_m'),
+                       'danach': {k: v for k, v in b['danach_gerade'].items()}},
+            'gebogen': {'grund': b['grund'], 'gehaeuseweg_m': b['gehaeuseweg_m'],
+                        'achsweg_m': b['achsweg_m'], 'drehanteil_m': b['drehanteil_m'],
+                        'stueckwechsel': b['stueckwechsel_abschnitt'],
+                        'gekuerzt': b['gekuerzt'],
+                        'zulaessig_ohne_frist': b['zulaessig_ohne_frist'],
+                        'ergebnis': b['ergebnis'],
+                        'achse_zurueck_m': b.get('achse_zurueck_m'),
+                        'gehaeuseweg_zurueck_m': b.get('gehaeuseweg_zurueck_m'),
+                        'haltebereich_weg': b.get('haltebereich_weg'),
+                        'weg_belegt': b.get('weg_belegt'),
+                        'geleert': b['geleert'],
+                        'danach': {k: v for k, v in b['danach_gebogen'].items()}},
+            'vorher': vorher})
+    regler = [e for e in eintraege if e['anlass'] == 'regler']
+
+    def zaehlen(werte):
+        aus = {}
+        for w in werte:
+            aus[w] = aus.get(w, 0) + 1
+        return dict(sorted(aus.items()))
+    return {
+        'halte': eintraege, 'anzahl': len(eintraege), 'anlass_regler': len(regler),
+        'ohne_drehpruefung': any(h['b']['ohne_drehpruefung'] for h in halte if h.get('b')),
+        'gerade': zaehlen(e['gerade']['ergebnis'] for e in regler),
+        'gebogen': zaehlen(e['gebogen']['ergebnis'] for e in regler),
+        'gebogen_grund': zaehlen(e['gebogen']['grund'] or 'zulässig' for e in regler),
+        'nur_gebogen': sum(1 for e in regler if e['gebogen']['ergebnis'] == 'zugelassen'
+                           and e['gerade']['ergebnis'] != 'zugelassen'),
+        'danach_gerade': zaehlen(e['gerade']['danach']['frei'] for e in regler),
+        'danach_gebogen': zaehlen(e['gebogen']['danach']['frei'] for e in regler),
+        'dreh_klassen': zaehlen(_klasse(e['vorher'].get('dreh_stelle_grad', 0.0), DREH_KLASSEN)
+                                for e in regler if e['vorher']),
+        'bogen_klassen': zaehlen('gerade' if e['vorher'].get('bogen_m') is None else
+                                 _klasse(e['vorher']['bogen_m'], BOGEN_KLASSEN)
+                                 for e in regler if e['vorher']),
+        'pendeln': zaehlen(min(e['vorher'].get('pendeln', 0), 2) for e in regler
+                           if e['vorher']),
+        'stueckwechsel': zaehlen(min(e['vorher'].get('stueckwechsel', 0), 3) for e in regler
+                                 if e['vorher']),
+    }
+
+
+def _zaehl_text(d, namen=None) -> str:
+    if not d:
+        return 'keine'
+    return ', '.join(f'{(namen or {}).get(k, k)} {v}' for k, v in d.items())
+
+
+def _frei_text(d) -> str:
+    if d.get('frei') == 'keine Rückfahrt':
+        return 'keine Rückfahrt'
+    zusatz = []
+    if 'zielwinkel_grad' in d:
+        zusatz.append(f"Zielpunkt {komma(d['zielwinkel_grad'], 0)}°, Drehung "
+                      f"{komma(d['drehung_grad'], 0)}°, Punkte {d['punkte']}, ungesehen "
+                      f"{prozent(d['ungesehen_anteil'], 1)}")
+    if d.get('grund'):
+        zusatz.append(d['grund'])
+    return d['frei'] + (f" ({'; '.join(zusatz)})" if zusatz else '')
+
+
+def freikommen_b_zeilen(z) -> list:
+    """Zeilen der Auswertung 6 Teil B (keine Koordinaten)."""
+    if not z:
+        return []
+    kopf = ('Freikommen, beide Regeln (Auswertung 6, Teil B, P-G1; gerade Spur und gebogene '
+            'Spur dieses Stands, ohne Stetigkeit und Lage – obere Schranke)')
+    if z.get('fehlt'):
+        return [f'{kopf}: nicht berechnet ({z["fehlt"]})']
+    zeilen = [f"{kopf}: {z['anzahl']} Halt(e), davon Anlass Regler {z['anlass_regler']}"
+              + ('; ohne Drehprüfung (Thema fehlt in der Aufzeichnung: '
+                 f'{RAD_ODOM} oder Encoder in {BASIS_ZUSTAND})' if z['ohne_drehpruefung']
+                 else f"; Drehung laut Rädern aus {z.get('raeder') or '–'}")]
+    if z['anlass_regler']:
+        zeilen += [
+            f"  Bei Anlass Regler – gerade Regel: {_zaehl_text(z['gerade'])}; gebogene Regel: "
+            f"{_zaehl_text(z['gebogen'])} (Spurregel: {_zaehl_text(z['gebogen_grund'])}); "
+            f"nur mit der gebogenen zugelassen: {z['nur_gebogen']}",
+            f"  Danach die gewollte Drehung frei – gerade: {_zaehl_text(z['danach_gerade'])}; "
+            f"gebogen: {_zaehl_text(z['danach_gebogen'])}",
+            f"  Letzte 0,4 m Gehäuseweg vor dem Halt – auf der Stelle gedreht: "
+            f"{_zaehl_text(z['dreh_klassen'])}; Bogenhalbmesser beim Fahren: "
+            f"{_zaehl_text(z['bogen_klassen'])}; Pendeln: "
+            f"{_zaehl_text(z['pendeln'], {2: '2 und mehr'})}; Stückwechsel: "
+            f"{_zaehl_text(z['stueckwechsel'], {3: '3 und mehr'})}"]
+    for nr, e in enumerate(z['halte'], 1):
+        g, b, v = e['gerade'], e['gebogen'], e['vorher'] or {}
+        teile = [f"Anlass {e['anlass']}"]
+        if v:
+            teile.append(
+                f"vorher {komma(v['gehaeuseweg_m'])} m Gehäuseweg: auf der Stelle "
+                f"{komma(v['dreh_stelle_grad'], 0)}° (netto {komma(v['dreh_stelle_netto_grad'], 0)}°), "
+                f"Drehung gesamt {komma(v['dreh_netto_grad'], 0)}°, Bogen "
+                + ('gerade' if v['bogen_m'] is None else f"{komma(v['bogen_m'])} m")
+                + f", Pendeln {v['pendeln']}, Stückwechsel {v['stueckwechsel']}")
+        teile.append(f"gerade: {komma(g['rueckweg_m'] or 0.0)} m"
+                     + (f" ({g['grund']})" if g['grund'] else '') + f" → {g['ergebnis']}"
+                     + (f", danach {_frei_text(g['danach'])}" if g['ergebnis'] == 'zugelassen'
+                        else ''))
+        teile.append(f"gebogen: Abschnitt {komma(b['gehaeuseweg_m'])} m (Drehen "
+                     f"{komma(b['drehanteil_m'])} m, Achse {komma(b['achsweg_m'])} m, "
+                     f"Stückwechsel {b['stueckwechsel']}"
+                     + (', für die Frist gekürzt' if b['gekuerzt'] else '') + ')'
+                     + (f" ({b['grund']})" if b['grund'] else '') + f" → {b['ergebnis']}"
+                     + (f", Achse zurück {komma(b['achse_zurueck_m'])} m, danach "
+                        f"{_frei_text(b['danach'])}" if b['ergebnis'] == 'zugelassen' else ''))
+        zeilen.append(f"  Halt {nr} (Fahrt {e['fahrt']}, {komma(e['dauer_s'], 1)} s): "
+                      + '; '.join(teile))
+    return zeilen
+
+
 # --- Aufzeichnung lesen -----------------------------------------------------
 
 def _leser(pfad: Path, themen):
@@ -3467,6 +4095,9 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
     basis_fehler = 0
     t_erst, t_letzt = math.inf, -math.inf
     erster_teil = [t for t in THEMEN if t not in ('/scan_normiert', '/global_costmap/costmap')]
+    erster_teil += [t for t in ZUSATZ_LESEN if t not in erster_teil]
+    radodom = {'t': [], 'v': [], 'w': []}     # Auswertungen 6B und 7: Räder roh
+    kreisel_roh = {'t': [], 'w': []}         # Auswertung 7: Kreisel roh
     for thema, m, t in _leser(pfad, erster_teil):
         zaehler[thema] = zaehler.get(thema, 0) + 1
         t_erst, t_letzt = min(t_erst, t), max(t_letzt, t)
@@ -3502,6 +4133,13 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
             odom_g.append(gier_aus(m.pose.pose.orientation))
         elif thema == LAGEPRUEFUNG:
             lp_roh.append((t, m.data))
+        elif thema == RAD_ODOM:
+            radodom['t'].append(zeit_s(m.header.stamp))
+            radodom['v'].append(m.twist.twist.linear.x)
+            radodom['w'].append(m.twist.twist.angular.z)
+        elif thema == KREISEL_ROH:
+            kreisel_roh['t'].append(zeit_s(m.header.stamp))
+            kreisel_roh['w'].append(m.angular_velocity.z)
         elif thema == '/behavior_tree_log':
             for ev in m.event_log:
                 ts = zeit_s(ev.timestamp)
@@ -3651,6 +4289,31 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
             freikommen_halte(odom_t, odom_v, odom_w, fahrten)))
         if fk_halte is None:
             fk_halte, fk_fehlt = [], 'Fehler in der Auswertung'
+    # Auswertung 6 Teil B: gebogene Spur je Halt (Laser im zweiten Durchgang)
+    fwm, fkb_fehlt, rad_quelle = None, fk_fehlt, None
+    if fkb_fehlt is None:
+        try:
+            fwm = freikommen_weg_baustein()
+        except ImportError as fehler:
+            fkb_fehlt = f'robot_navigation nicht geladen: {ohne_zahlen(str(fehler))}'
+    if fkb_fehlt is None and not len(kette_s['/cmd_vel_nav'][0]):
+        fkb_fehlt = 'Thema fehlt in der Aufzeichnung: /cmd_vel_nav (Ausgang des Fahrtors)'
+    if fkb_fehlt is None and len(odom_t) < 2:
+        fkb_fehlt = 'Thema fehlt in der Aufzeichnung: /odom'
+    if fkb_fehlt is None:
+        raeder = None
+        if len(radodom['t']) >= 2:
+            raeder, rad_quelle = raeder_aus_radodom(radodom['t'], radodom['w']), RAD_ODOM
+        else:
+            raeder = _sicher(raeder_aus_basis, basis_s)
+            rad_quelle = f'Encoder in {BASIS_ZUSTAND}' if raeder is not None else None
+        raeder_dth = drehung_je_intervall(odom_t, raeder) if raeder is not None else None
+        voraus_basis = [(t - vl, x, y) for t, x, y, rahmen in voraus
+                        if rahmen.lstrip('/') == BASIS]
+        if _sicher(freikommen_teil_b, fwm, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w,
+                   kette_s['/cmd_vel_nav'], raeder_dth, fahrten, fk_halte,
+                   voraus_basis) is None:
+            fkb_fehlt = 'Fehler in der Auswertung'
 
     # Auswertung 4: Pausen zwischen den Fahrten; am Ende jeder Pause ein Scan
     # im Stand für die Vollscan-Suche
@@ -3746,6 +4409,13 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
                     _sicher(freikommen_scan, fk_bs, h, ts,
                             in_karte(lokal, laser_in_basis[rahmen_scan]),
                             laser_in_basis[rahmen_scan])
+                if h.get('b') is not None and h['t'] - FKB_SICHT_S <= ts <= h['t'] + FK_SCAN_UM_S:
+                    freikommen_b_scan(h, ts, {
+                        'ranges': np.asarray(m.ranges, dtype=np.float32),
+                        'angle_min': m.angle_min, 'angle_increment': m.angle_increment,
+                        'range_min': m.range_min, 'range_max': m.range_max},
+                        laser_in_basis[rahmen_scan],
+                        _lage_bei(odom_t, odom_x, odom_y, odom_g, ts))
         # Auswertungen 4 und 5, alle Reichweiten (vor der Abfrage auf nahe Punkte);
         # wie global_scan_localizer.scan_points
         voll = scan_lokal(m.angle_min, m.angle_increment, m.ranges, m.range_min, m.range_max,
@@ -4084,10 +4754,23 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         p['ohne_befehl_regel'] = bewegungen_in(a, b)
         p['ohne_anlass'] = None if anlass is None else not any(x < b for x in anlass)
 
-    # Auswertung 6: Ergebnis je Halt und Zusammenfassung
+    # Auswertung 6: Ergebnis je Halt und Zusammenfassung (Teil B nach Teil A:
+    # er braucht das Ziel der geraden Regel)
     freikommen = (freikommen_zusammenfassen([], fk_fehlt) if fk_fehlt else
                   _sicher(lambda: freikommen_zusammenfassen(
                       freikommen_entscheiden(fk_bs, fk_halte))))
+    if fkb_fehlt is None and freikommen is not None:
+        freikommen_b = _sicher(lambda: freikommen_b_zusammenfassen(
+            freikommen_b_entscheiden(fk_bs, fwm, fk_halte)))
+        if freikommen_b is None:
+            freikommen_b = freikommen_b_zusammenfassen([], 'Fehler in der Auswertung')
+        else:
+            freikommen_b['raeder'] = rad_quelle
+    else:
+        freikommen_b = freikommen_b_zusammenfassen(
+            [], fkb_fehlt or 'Fehler in der Auswertung (Teil A)')
+    for h in fk_halte:                   # Lagen und Scans nie in die Ausgabe
+        h.pop('b', None)
     # Auswertung 5: Zusammenfassung
     wiederfinden = _sicher(wiederfinden_zusammenfassen, bs, lp_proben, lp_fehlt, lp_aufz,
                            bewegungen, bew_fehlt, fahrten, pausen, ort, fahrt_um, anfang)
@@ -4110,6 +4793,7 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         'pausen': pausen, 'waechter': waechter, 'notaus': notaus,
         'wiederfinden': wiederfinden,
         'freikommen': freikommen,
+        'freikommen_b': freikommen_b,
         'treffer_gesamt': (treffer_auswerten(tr_t, tr_q, -math.inf, math.inf)
                            if len(tr_t) else None),
         'drehgrenze': {'max_angular_accel': drehgrenze, 'klemme_rad': klemme,

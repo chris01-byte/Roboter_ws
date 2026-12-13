@@ -1,0 +1,502 @@
+"""Auswertung 6 Teil B von raumfahrt_messung.py: beide Regeln an Halten (P-G1).
+
+Folgepaket „Spur rückwärts“ (Entwurf 7.2, P-G1; Commit G10). Gespielte,
+erfundene Reihen: Halt nach gerader Anfahrt, nach 10 und 45 Grad Drehen, aus
+dem Bogen R 0,8 m, nach Pendeln, Drehen mit Schlupf der Räder (und von Hand),
+ohne Radthema; die Drehung danach frei, belegt oder nicht bestimmbar. Dazu
+ein Durchlauf mit einer gebauten Aufzeichnung (mit Radthema und Zielpunkt)
+und einer ohne Ausgang des Fahrtors. Der Bericht nennt nur Zahlen.
+"""
+import json
+import math
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+HIER = Path(__file__).resolve().parent
+sys.path.insert(0, str(HIER))
+
+import raumfahrt_messung as rm  # noqa: E402
+import test_raumfahrt_messung_freikommen as fk  # noqa: E402
+
+BS = rm.freikommen_bausteine()
+FW = rm.freikommen_weg_baustein()
+X0, Y0 = fk.X0, fk.Y0
+LASER = fk.LASER                       # (0,245, 0, pi/2) in base_link
+N_STRAHLEN = 720
+
+
+def strahlen(waende, laser_odom, n=N_STRAHLEN, bis_m=8.0):
+    """Entfernungen eines erfundenen Scans: Wände als Strecken im
+    Odometrierahmen, Laser mit Lage ``laser_odom``; Mastsektor NaN."""
+    a = -math.pi + 2 * math.pi * np.arange(n) / n
+    rich = laser_odom[2] + a
+    dx, dy = np.cos(rich), np.sin(rich)
+    r = np.full(n, np.inf)
+    for (ax, ay), (bx, by) in waende:
+        ex, ey = bx - ax, by - ay
+        nenner = dx * ey - dy * ex
+        ok = np.abs(nenner) > 1e-12
+        wx, wy = ax - laser_odom[0], ay - laser_odom[1]
+        s = np.where(ok, (wx * ey - wy * ex) / np.where(ok, nenner, 1.0), np.inf)
+        u = np.where(ok, (wx * dy - wy * dx) / np.where(ok, nenner, 1.0), -1.0)
+        treffer = ok & (s > 0.0) & (u >= 0.0) & (u <= 1.0) & (s < r)
+        r[treffer] = s[treffer]
+    r[r > bis_m] = np.inf
+    basis = np.degrees(a + LASER[2]) % 360.0
+    r[(basis >= 146.0) & (basis <= 214.0)] = np.nan
+    return r
+
+
+def scan_dict(ranges):
+    return {'ranges': np.asarray(ranges, dtype=np.float32), 'angle_min': -math.pi,
+            'angle_increment': 2 * math.pi / len(ranges), 'range_min': 0.05,
+            'range_max': 25.0}
+
+
+def im_rahmen(q, punkte):
+    """Punkte (im Rahmen der Lage q) in den Odometrierahmen."""
+    c, s = math.cos(q[2]), math.sin(q[2])
+    return [(q[0] + c * x - s * y, q[1] + s * x + c * y) for x, y in punkte]
+
+
+def waende_am_halt(q, art='pfosten'):
+    """Erfundene Wände im Rahmen der Lage am Halt.
+
+    pfosten: ein Pfosten 5 cm neben der gepolsterten Kontur links vorn (für
+    Teil A genug Punkte im Rand); gasse: Wände links und rechts 7 cm neben
+    der Kontur über die ganze Länge (Drehen dort nicht frei).
+    """
+    if art == 'pfosten':
+        teile = [((0.20, 0.30), (0.45, 0.30)), ((0.45, 0.30), (0.45, 0.45))]
+    else:
+        teile = [((-1.0, 0.32), (0.40, 0.32)), ((-1.0, -0.32), (0.40, -0.32))]
+    return [tuple(im_rahmen(q, seg)) for seg in teile]
+
+
+def rechnen_b(odom, regler, tor, fahrten, waende='pfosten', raeder=1.0, ziel=(0.6, 0.6),
+              raeder_reihe=None):
+    """Teil A und Teil B wie auswerten(): Spur, Scans (Rohstrahlen aus Wänden
+    am Halt, je 0,5 s über 10 s), Entscheidung, Zusammenfassung.
+
+    ``raeder``: Faktor der Raddrehung beim Drehen auf der Stelle (None: kein
+    Radthema); ``ziel``: Zielpunkt des Reglers im Rahmen der Lage am Halt
+    (None: keiner aufgezeichnet).
+    """
+    t, x, y, g, v, w = odom
+    halte = rm.freikommen_halte(t, v, w, fahrten)
+    rm.freikommen_teil_a(BS, t, x, y, g, v, w, regler, tor, fahrten, halte)
+    if raeder is None:
+        raeder_dth = None
+    else:
+        w_r = np.where((np.abs(v) <= 0.01) & (np.abs(w) > 0.03), raeder * w, w)
+        reihe = raeder_reihe or (t, w_r)
+        raeder_dth = rm.drehung_je_intervall(t, reihe)
+    voraus = []
+    for h in halte:
+        if ziel is not None:
+            voraus.append((h['beginn'] + 0.1, *ziel))
+    rm.freikommen_teil_b(FW, t, x, y, g, v, w, tor, raeder_dth, fahrten, halte, voraus)
+    for h in halte:
+        q = rm._lage_bei(t, x, y, g, h['t'])
+        welt = waende_am_halt(q, waende) if isinstance(waende, str) else waende
+        for k in range(2):
+            ts = h['t'] - 0.05 * k
+            lage = rm._lage_bei(t, x, y, g, ts)
+            laser = rm._verknuepfen(lage, LASER)
+            r = strahlen(welt, laser)
+            punkte = rm.scan_lokal(-math.pi, 2 * math.pi / N_STRAHLEN, r, 0.05, 25.0)
+            rm.freikommen_scan(BS, h, ts, rm.in_karte(punkte, LASER), LASER)
+        for k in range(21):
+            ts = h['t'] - 10.0 + 0.5 * k
+            lage = rm._lage_bei(t, x, y, g, ts)
+            if lage is None:
+                continue
+            r = strahlen(welt, rm._verknuepfen(lage, LASER))
+            rm.freikommen_b_scan(h, ts, scan_dict(r), LASER, lage)
+    rm.freikommen_entscheiden(BS, halte)
+    rm.freikommen_b_entscheiden(BS, FW, halte)
+    return halte, rm.freikommen_b_zusammenfassen(halte)
+
+
+def fahrt(abschnitte, halt=4.0):
+    """1 s stehen, dann Abschnitte (dauer, v, w), dann Halt; Regler wie die
+    Odometrie, danach 1,6 s null; Fahrtor gibt dasselbe aus."""
+    teile = [(1.0, 0.0, 0.0)] + list(abschnitte) + [(halt, 0.0, 0.0)]
+    odom = fk.reihen(teile)
+    regler = fk.befehle([(1.0, None, 0.0)] + list(abschnitte) + [(1.6, 0.0, 0.0)])
+    tor = fk.befehle(teile)
+    dauer = sum(d for d, _, _ in teile)
+    return odom, regler, tor, [{'nr': 1, 'start': 0.9, 'ende_s': dauer}]
+
+
+def drehen(grad, w=0.2):
+    return (abs(math.radians(grad)) / w, 0.0, math.copysign(w, grad))
+
+
+class TeilBRechnungTest(unittest.TestCase):
+
+    def test_gerade_angefahren_beide_regeln(self):
+        halte, z = rechnen_b(*fahrt([(8.0, 0.1, 0.0)]))
+        h = halte[0]
+        self.assertEqual((h['anlass'], h['ergebnis']), ('regler', 'zugelassen'))
+        b = h['b']
+        self.assertEqual((b['grund'], b['ergebnis']), ('', 'zugelassen'))
+        self.assertAlmostEqual(b['gehaeuseweg_m'], 0.40, delta=0.002)
+        self.assertAlmostEqual(b['achsweg_m'], 0.40, delta=0.002)
+        self.assertEqual(b['stueckwechsel_abschnitt'], 0)
+        self.assertGreater(b['achse_zurueck_m'], 0.30)
+        v = b['vorher']
+        self.assertLess(v['dreh_stelle_grad'], 0.5)
+        self.assertIsNone(v['bogen_m'])
+        self.assertEqual((v['pendeln'], v['stueckwechsel']), (0, 0))
+        self.assertEqual(z['gerade'], {'zugelassen': 1})
+        self.assertEqual(z['gebogen'], {'zugelassen': 1})
+        self.assertEqual(z['nur_gebogen'], 0)
+        # Pfosten vorn links: nach dem Zurücksetzen ist die Drehung nach links frei
+        self.assertEqual(b['danach_gebogen']['frei'], 'ja', b['danach_gebogen'])
+        self.assertEqual(b['danach_gerade']['frei'], 'ja', b['danach_gerade'])
+        self.assertAlmostEqual(b['danach_gebogen']['ungesehen_anteil'], 0.0)
+
+    def test_halt_nach_10_grad(self):
+        halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(10)]))
+        h = halte[0]
+        self.assertEqual(h['ergebnis'], 'spur_zu_kurz')        # gerade: höchstens 3 Grad
+        b = h['b']
+        self.assertEqual(b['ergebnis'], 'zugelassen')
+        self.assertTrue(b['gekuerzt'])                         # ein Stückwechsel: Frist
+        self.assertAlmostEqual(b['gehaeuseweg_m'], 0.3675, delta=0.003)
+        self.assertAlmostEqual(b['drehanteil_m'], FW.R_BUG_M * math.radians(10), delta=0.012)
+        self.assertAlmostEqual(b['achsweg_m'], 0.30, delta=0.012)
+        self.assertEqual(b['stueckwechsel_abschnitt'], 1)
+        v = b['vorher']
+        self.assertAlmostEqual(v['dreh_stelle_grad'], 10.0, delta=1.6)
+        self.assertAlmostEqual(v['dreh_stelle_netto_grad'], 10.0, delta=1.6)
+        self.assertEqual((v['pendeln'], v['stueckwechsel']), (0, 1))
+        self.assertEqual(z['nur_gebogen'], 1)
+        self.assertEqual(z['dreh_klassen'], {'3–10°': 1} if v['dreh_stelle_grad'] < 10
+                         else {'10–26°': 1})
+
+    def test_halt_nach_45_grad(self):
+        halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(-45)]))
+        b = halte[0]['b']
+        self.assertEqual((b['grund'], b['ergebnis']), ('spur_zu_kurz', 'spur_zu_kurz'))
+        self.assertFalse(b['zulaessig_ohne_frist'])
+        self.assertAlmostEqual(b['vorher']['dreh_stelle_grad'], 45.0, delta=1.6)
+        self.assertLess(b['vorher']['dreh_stelle_netto_grad'], -43.0)
+        self.assertEqual(z['dreh_klassen'], {'31–45°': 1} if b['vorher']['dreh_stelle_grad'] < 45
+                         else {'über 45°': 1})
+        self.assertEqual(z['gebogen'], {'spur_zu_kurz': 1})
+        self.assertEqual(b['danach_gebogen'], {'frei': 'keine Rückfahrt'})
+
+    def test_halt_aus_dem_bogen_r_0_8(self):
+        halte, z = rechnen_b(*fahrt([(2.0, 0.1, 0.0), (4.0, 0.1, 0.125)]))
+        h = halte[0]
+        self.assertEqual(h['ergebnis'], 'spur_zu_kurz')        # gerade: Bogen unter 2 m
+        b = h['b']
+        self.assertEqual(b['ergebnis'], 'zugelassen')
+        self.assertFalse(b['gekuerzt'])
+        self.assertAlmostEqual(b['achsweg_m'], 0.296, delta=0.01)
+        self.assertAlmostEqual(b['vorher']['bogen_m'], 0.8, delta=0.03)
+        self.assertLess(b['vorher']['dreh_stelle_grad'], 0.5)
+        self.assertEqual(z['bogen_klassen'], {'0,8–1,5 m': 1} if b['vorher']['bogen_m'] >= 0.8
+                         else {'0,4–0,8 m': 1})
+
+    def test_pendeln_vor_dem_halt(self):
+        halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(8), drehen(-8), drehen(8),
+                                     drehen(-8)]))
+        b = halte[0]['b']
+        self.assertEqual(b['vorher']['pendeln'], 3)
+        self.assertGreaterEqual(b['vorher']['stueckwechsel'], 4)
+        self.assertLess(abs(b['vorher']['dreh_stelle_netto_grad']), 1.6)
+        self.assertGreater(b['vorher']['dreh_stelle_grad'], 28.0)
+        # der Abschnitt endet vor dem dritten Stückwechsel: nur Drehen, keine Rückfahrt
+        self.assertEqual(b['stueckwechsel_abschnitt'], 2)
+        self.assertEqual(b['ergebnis'], 'spur_zu_kurz')
+        self.assertEqual(z['pendeln'], {2: 1})
+        self.assertIn('Pendeln: 2 und mehr 1', '\n'.join(rm.freikommen_b_zeilen(z)))
+
+    def test_drehen_mit_schlupf_und_von_hand(self):
+        # Räder zeigen beim Drehen 20 % weniger: Schrubben, bleibt zulässig
+        halte, _ = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(10)]), raeder=0.8)
+        self.assertEqual(halte[0]['b']['ergebnis'], 'zugelassen')
+        # Räder stehen, der Kreisel dreht 10 Grad: hand_oder_schlupf
+        halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(10)]), raeder=0.0)
+        b = halte[0]['b']
+        self.assertEqual((b['grund'], b['ergebnis']), ('hand_oder_schlupf', 'hand_oder_schlupf'))
+        self.assertGreaterEqual(b['geleert'].get('hand_oder_schlupf', 0), 1)
+        self.assertEqual(z['gebogen_grund'], {'hand_oder_schlupf': 1})
+
+    def test_drehung_ohne_befehl_des_tors(self):
+        odom, regler, _tor, fahrten = fahrt([(6.0, 0.1, 0.0), drehen(10)])
+        # das Fahrtor gab nie eine Drehung aus (gedreht ohne Befehl)
+        tor = fk.befehle([(1.0, 0.0, 0.0), (6.0, 0.1, 0.0), (5.0, 0.0, 0.0)])
+        halte, _ = rechnen_b(odom, regler, tor, fahrten)
+        self.assertEqual(halte[0]['b']['grund'], 'hand_oder_schlupf')
+
+    def test_ohne_radthema_ohne_drehpruefung(self):
+        halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(10)]), raeder=None)
+        self.assertEqual(halte[0]['b']['ergebnis'], 'zugelassen')
+        self.assertTrue(z['ohne_drehpruefung'])
+        text = '\n'.join(rm.freikommen_b_zeilen(z))
+        self.assertIn('ohne Drehprüfung (Thema fehlt in der Aufzeichnung: '
+                      '/fusion/hwt601/wheel_odom_raw', text)
+
+    def test_danach_belegt_und_nicht_bestimmbar(self):
+        # Gasse: Wände über die ganze Länge 7 cm neben der Kontur, Drehen nicht frei
+        halte, z = rechnen_b(*fahrt([(8.0, 0.1, 0.0)]), waende='gasse')
+        b = halte[0]['b']
+        self.assertEqual(b['ergebnis'], 'zugelassen')
+        self.assertEqual(b['danach_gebogen']['frei'], 'nein')
+        self.assertGreater(b['danach_gebogen']['punkte'], 3)
+        self.assertEqual(z['danach_gebogen'], {'nein': 1})
+        # kurze Anfahrt, nichts eben gesehen hinten links: nicht bestimmbar
+        halte, _ = rechnen_b(*fahrt([(3.0, 0.1, 0.0)]), ziel=(-0.2, 0.6))
+        d = halte[0]['b']['danach_gebogen']
+        self.assertEqual(d['frei'], 'nicht bestimmbar', d)
+        self.assertGreater(d['ungesehen_anteil'], 0.0)
+        # ohne Zielpunkt
+        halte, _ = rechnen_b(*fahrt([(8.0, 0.1, 0.0)]), ziel=None)
+        self.assertEqual(halte[0]['b']['danach_gebogen'],
+                         {'frei': 'nicht bestimmbar', 'grund': 'kein Zielpunkt'})
+
+    def test_ziel_vorn_keine_drehung_noetig(self):
+        halte, _ = rechnen_b(*fahrt([(8.0, 0.1, 0.0)]), ziel=(1.0, 0.05))
+        d = halte[0]['b']['danach_gebogen']
+        self.assertEqual((d['frei'], d['grund'], d['drehung_grad']),
+                         ('ja', 'keine Drehung nötig', 0.0))
+
+    def test_weg_belegt_hinten_auf_dem_gebogenen_weg(self):
+        """Ein Gegenstand steht jetzt dort, wo Amadeus eben gedreht hat (im
+        Laser sichtbar): weg_belegt; die eigenen Punkte am Halt zählen nicht."""
+        odom, regler, tor, fahrten = fahrt([(6.0, 0.1, 0.0), drehen(25)])
+        t, x, y, g = odom[:4]
+        q = rm._lage_bei(t, x, y, g, 9.0)
+        # rechts vorn, wo die Bugecke vor dem Drehen stand (nicht im Haltebereich)
+        welt = waende_am_halt(q) + [tuple(im_rahmen(q, ((0.12, -0.29), (0.18, -0.29))))]
+        halte, _ = rechnen_b(odom, regler, tor, fahrten, waende=welt)
+        h = halte[0]
+        self.assertEqual(h['ergebnis'], 'spur_zu_kurz')
+        self.assertEqual(h['b']['ergebnis'], 'weg_belegt')
+        self.assertGreater(h['b']['weg_belegt'], 3)
+        # ohne den Gegenstand: zugelassen
+        halte, _ = rechnen_b(odom, regler, tor, fahrten)
+        self.assertEqual(halte[0]['b']['ergebnis'], 'zugelassen')
+        self.assertLessEqual(halte[0]['b']['weg_belegt'], 3)
+
+    def test_zusammenfassung_und_zeilen_ohne_koordinaten(self):
+        halte, z = rechnen_b(*fahrt([(6.0, 0.1, 0.0), drehen(10)]))
+        text = '\n'.join(rm.freikommen_b_zeilen(z))
+        self.assertIn('Freikommen, beide Regeln (Auswertung 6, Teil B, P-G1', text)
+        self.assertIn('gerade Regel: spur_zu_kurz 1; gebogene Regel: zugelassen 1', text)
+        self.assertIn('nur mit der gebogenen zugelassen: 1', text)
+        self.assertIn('Halt 1 (Fahrt 1, ', text)
+        roh = json.dumps(z, ensure_ascii=False)
+        for wert in (X0, Y0):
+            for stellen in (1, 2, 3):
+                self.assertNotIn(f'{wert:.{stellen}f}'.replace('.', ','), text)
+                self.assertNotIn(f'{wert:.{stellen}f}', text)
+                self.assertNotIn(f'{wert:.{stellen}f}', roh)
+        for schluessel in ('_q', '_lagen', '_ueber', '_ziel', '_scan', '_sicht', 'lage'):
+            self.assertNotIn(f'"{schluessel}"', roh)
+        self.assertIn('nicht berechnet (x)', '\n'.join(
+            rm.freikommen_b_zeilen(rm.freikommen_b_zusammenfassen([], 'x'))))
+
+    def test_letzte_bewegung_fenster_0_4_m(self):
+        lagen = [(0.01 * k, 0.0, 0.0) for k in range(100)]
+        v = rm.letzte_bewegung(FW, lagen)
+        self.assertAlmostEqual(v['gehaeuseweg_m'], 0.40, delta=0.011)
+        self.assertAlmostEqual(v['achsweg_m'], 0.40, delta=0.011)
+        self.assertIsNone(v['bogen_m'])
+
+    def test_drehung_je_intervall(self):
+        t = np.arange(0.0, 2.0, 1 / 30)
+        dth = rm.drehung_je_intervall(t, (np.arange(0.0, 2.0, 0.02), np.full(100, 0.3)))
+        self.assertTrue(np.allclose(dth[1:-2], 0.3 / 30, atol=1e-9))
+        # Lücke im Radthema: NaN
+        tr = np.concatenate([np.arange(0.0, 0.8, 0.02), np.arange(1.2, 2.0, 0.02)])
+        dth = rm.drehung_je_intervall(t, (tr, np.full(len(tr), 0.3)))
+        self.assertTrue(np.isnan(dth[30]))
+        self.assertTrue(np.isfinite(dth[10]))
+
+
+try:
+    import rosbag2_py
+    from rclpy.serialization import serialize_message
+    from geometry_msgs.msg import PointStamped, TransformStamped, Twist
+    from nav2_msgs.msg import BehaviorTreeLog, BehaviorTreeStatusChange
+    from nav_msgs.msg import Odometry
+    from sensor_msgs.msg import Imu, LaserScan
+    from tf2_msgs.msg import TFMessage
+    import test_raumfahrt_messung as basis
+    ROS = True
+except ImportError:          # pragma: no cover
+    ROS = False
+
+
+def aufzeichnung_bauen(pfad, odom, tor=None, regler=None, radodom=None, kreisel=None,
+                       voraus=None, fahrten=(), welt=None, t0=3000.0, scan_bis=None,
+                       mit_scan=True):
+    """Erfundene Aufzeichnung: Odometrie und TF 50 Hz, Befehle 20 Hz, Scans 10 Hz
+    aus Wänden (Odometrierahmen), Radthema und Kreisel nach Wunsch."""
+    t, x, y, g, v, w = odom
+    schreiber = rosbag2_py.SequentialWriter()
+    schreiber.open(rosbag2_py.StorageOptions(uri=str(pfad), storage_id='sqlite3'),
+                   rosbag2_py.ConverterOptions('cdr', 'cdr'))
+    typen = {'/tf': 'tf2_msgs/msg/TFMessage', '/tf_static': 'tf2_msgs/msg/TFMessage',
+             '/odom': 'nav_msgs/msg/Odometry', '/behavior_tree_log': 'nav2_msgs/msg/BehaviorTreeLog'}
+    if mit_scan:
+        typen['/scan_normiert'] = 'sensor_msgs/msg/LaserScan'
+    if tor is not None:
+        typen['/cmd_vel_nav'] = 'geometry_msgs/msg/Twist'
+    if regler is not None:
+        typen['/cmd_vel_nav_raw'] = 'geometry_msgs/msg/Twist'
+    if radodom is not None:
+        typen[rm.RAD_ODOM] = 'nav_msgs/msg/Odometry'
+    if kreisel is not None:
+        typen[rm.KREISEL_ROH] = 'sensor_msgs/msg/Imu'
+    if voraus is not None:
+        typen['/lookahead_point'] = 'geometry_msgs/msg/PointStamped'
+    for i, (name, typ) in enumerate(typen.items()):
+        try:
+            meta = rosbag2_py.TopicMetadata(id=i, name=name, type=typ, serialization_format='cdr')
+        except TypeError:
+            meta = rosbag2_py.TopicMetadata(name=name, type=typ, serialization_format='cdr')
+        schreiber.create_topic(meta)
+    nachrichten = []
+
+    def tr(eltern, kind, zeit, px, py, pg):
+        m = TransformStamped()
+        m.header.frame_id, m.child_frame_id = eltern, kind
+        m.header.stamp = basis.zeit(zeit)
+        m.transform.translation.x, m.transform.translation.y = px, py
+        m.transform.rotation = basis.quat(pg)
+        return m
+    nachrichten.append((t0, '/tf_static', TFMessage(transforms=[
+        tr('base_link', 'laser_frame', t0, LASER[0], LASER[1], LASER[2])])))
+    for k in range(len(t)):
+        o = Odometry()
+        o.header.stamp = basis.zeit(t0 + t[k])
+        o.header.frame_id, o.child_frame_id = 'odom', 'base_link'
+        o.pose.pose.position.x, o.pose.pose.position.y = float(x[k]), float(y[k])
+        o.pose.pose.orientation = basis.quat(float(g[k]))
+        o.twist.twist.linear.x, o.twist.twist.angular.z = float(v[k]), float(w[k])
+        nachrichten.append((t0 + t[k] + 0.01, '/odom', o))
+        nachrichten.append((t0 + t[k] + 0.01, '/tf', TFMessage(transforms=[
+            tr('odom', 'base_link', t0 + t[k], float(x[k]), float(y[k]), float(g[k]))])))
+    for thema, reihe in (('/cmd_vel_nav', tor), ('/cmd_vel_nav_raw', regler)):
+        if reihe is None:
+            continue
+        for tt, vv, ww in zip(*reihe):
+            tw = Twist()
+            tw.linear.x, tw.angular.z = float(vv), float(ww)
+            nachrichten.append((t0 + tt + 0.011, thema, tw))
+    if radodom is not None:
+        for tt, vv, ww in zip(*radodom):
+            o = Odometry()
+            o.header.stamp = basis.zeit(t0 + tt)
+            o.twist.twist.linear.x, o.twist.twist.angular.z = float(vv), float(ww)
+            nachrichten.append((t0 + tt + 0.012, rm.RAD_ODOM, o))
+    if kreisel is not None:
+        for tt, ww in zip(*kreisel):
+            m = Imu()
+            m.header.stamp = basis.zeit(t0 + tt)
+            m.angular_velocity.z = float(ww)
+            nachrichten.append((t0 + tt + 0.005, rm.KREISEL_ROH, m))
+    if voraus is not None:
+        for tt, vx, vy in voraus:
+            p = PointStamped()
+            p.header.frame_id = 'base_link'
+            p.header.stamp = basis.zeit(t0 + tt)
+            p.point.x, p.point.y = float(vx), float(vy)
+            nachrichten.append((t0 + tt + 0.01, '/lookahead_point', p))
+    if mit_scan:
+        ende = scan_bis if scan_bis is not None else float(t[-1])
+        for k in range(int(ende / 0.1)):
+            s = 0.05 + 0.1 * k
+            lage = rm._lage_bei(np.asarray(t), x, y, g, s)
+            r = strahlen(welt or [], rm._verknuepfen(lage, LASER))
+            scan = LaserScan()
+            scan.header.frame_id = 'laser_frame'
+            scan.header.stamp = basis.zeit(t0 + s)
+            scan.angle_min = -math.pi
+            scan.angle_increment = 2 * math.pi / N_STRAHLEN
+            scan.angle_max = scan.angle_min + scan.angle_increment * (N_STRAHLEN - 1)
+            scan.range_min, scan.range_max = 0.05, 25.0
+            scan.scan_time, scan.time_increment = 0.1, 0.1 / N_STRAHLEN
+            scan.ranges = [float(r_) for r_ in r]
+            nachrichten.append((t0 + s + 0.02, '/scan_normiert', scan))
+    for f in fahrten:
+        for tt, a, b in ((f['start'], 'IDLE', 'RUNNING'), (f['ende_s'], 'RUNNING', 'FAILURE')):
+            log = BehaviorTreeLog()
+            log.timestamp = basis.zeit(t0 + tt + 0.02)
+            ev = BehaviorTreeStatusChange()
+            ev.timestamp, ev.node_name, ev.previous_status, ev.current_status = \
+                basis.zeit(t0 + tt), 'Raumfahrt', a, b
+            log.event_log = [ev]
+            nachrichten.append((t0 + tt + 0.02, '/behavior_tree_log', log))
+    nachrichten.sort(key=lambda m: m[0])
+    for zeit, thema, msg in nachrichten:
+        schreiber.write(thema, serialize_message(msg), int(zeit * 1e9))
+    del schreiber
+
+
+@unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
+class DurchlaufTeilBTest(unittest.TestCase):
+    """Gebaute Aufzeichnung: gerade Anfahrt, 10 Grad Drehen, Halt an einem
+    Pfosten; Radthema /fusion/hwt601/wheel_odom_raw und Zielpunkt vorhanden."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        odom, regler, tor, fahrten = fahrt([(6.0, 0.1, 0.0), drehen(10)], halt=8.0)
+        t, x, y, g, v, w = odom
+        q = rm._lage_bei(t, x, y, g, t[-1])
+        cls.pfad = cls.tmp / 'mit'
+        aufzeichnung_bauen(cls.pfad, odom, tor=tor, regler=regler,
+                           radodom=(t[::2], v[::2], w[::2]),
+                           voraus=[(8.0, 0.6, 0.6)], fahrten=fahrten,
+                           welt=waende_am_halt(q))
+        cls.e = rm.auswerten(cls.pfad, drehgrenze=20.0, vollscan=False, lagepruefung=False)
+        cls.text = rm.bericht_text(cls.e)
+        cls.ohne = cls.tmp / 'ohne'
+        aufzeichnung_bauen(cls.ohne, odom, tor=None, regler=regler, fahrten=fahrten,
+                           welt=waende_am_halt(q))
+        cls.e_ohne = rm.auswerten(cls.ohne, drehgrenze=20.0, vollscan=False, lagepruefung=False)
+
+    def test_halt_mit_beiden_regeln(self):
+        z = self.e['freikommen_b']
+        self.assertEqual(z.get('fehlt'), None, z)
+        self.assertEqual(z['raeder'], rm.RAD_ODOM)
+        self.assertFalse(z['ohne_drehpruefung'])
+        self.assertEqual(z['anlass_regler'], 1)
+        self.assertEqual(z['gerade'], {'spur_zu_kurz': 1})
+        self.assertEqual(z['gebogen'], {'zugelassen': 1})
+        h = z['halte'][0]
+        self.assertAlmostEqual(h['vorher']['dreh_stelle_grad'], 10.0, delta=1.6)
+        self.assertIn(h['gebogen']['danach']['frei'], ('ja', 'nicht bestimmbar'))
+
+    def test_bericht_nur_zahlen(self):
+        self.assertIn('Freikommen, beide Regeln (Auswertung 6, Teil B, P-G1', self.text)
+        self.assertIn('Drehung laut Rädern aus /fusion/hwt601/wheel_odom_raw', self.text)
+        roh = json.dumps(self.e['freikommen_b'], ensure_ascii=False, default=float)
+        for wert in (X0, Y0):
+            for stellen in (2, 3):
+                self.assertNotIn(f'{wert:.{stellen}f}'.replace('.', ','), self.text)
+                self.assertNotIn(f'{wert:.{stellen}f}', self.text)
+                self.assertNotIn(f'{wert:.{stellen}f}', roh)
+
+    def test_fehlendes_thema_wird_genannt(self):
+        z = self.e_ohne['freikommen_b']
+        self.assertEqual(z, {'fehlt': 'Thema fehlt in der Aufzeichnung: /cmd_vel_nav '
+                                      '(Ausgang des Fahrtors)'})
+        self.assertIn('Teil B, P-G1; gerade Spur und gebogene Spur dieses Stands, ohne '
+                      'Stetigkeit und Lage – obere Schranke): nicht berechnet (Thema fehlt in '
+                      'der Aufzeichnung: /cmd_vel_nav', rm.bericht_text(self.e_ohne))
+
+
+if __name__ == '__main__':
+    unittest.main()
