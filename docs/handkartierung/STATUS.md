@@ -20,6 +20,14 @@ Kein Auftrag am Roboter.**
   beide Drehungen von Hand.
 - Für Weg A/B (KONZEPT 10.23): In K-6o hielt nie der Kollisionsmonitor,
   sondern die Konturprüfung des Reglers.
+- **Nachgemessen (Christopher):** Bad- und Küchentür 68 cm; Schlafzimmer
+  außen vor (zwischen Bett und Schrank 60 cm), KONZEPT 10.24. Die letzte
+  Küchenfahrt (Fahrt 14) brach während eines Sensor-Halts ab (Fahrtor hielt
+  8,8 s zurück), nicht an der Tür.
+- **Roter Faden (10.24):** erst gerades Freikommen am Roboter, dann das
+  gebogene Zurücksetzen. Der Auslöser des geraden Freikommens greift laut
+  Teil C (Küchentür K-6j: Anlass „regler“, gerade Spur 0,40 m); es fehlt nur
+  die Antriebsprobe rückwärts (FK-P aufgebockt, dann FK-L).
 
 **14.12.2026 (abends): Auftrag K-6o festgehalten** (Christopher: „Baue so
 und beachte entsprechend beim jetzigen und bei den nächsten Aufträgen den
@@ -1667,9 +1675,7 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Messen statt fahren (Vorschlag an Christopher, noch nicht beauftragt): am
-Jetson ohne Antrieb je Raum mit Fahrziel die engste Stelle auf der Karte
-auf dem Weg dorthin (Breite in cm, ob der Planer durchkommt) und aus den
-Aufzeichnungen K-6j, K-6n, K-6o die Lage von Amadeus in den Türen (Abstand
-zur Türmitte, wo „collision ahead“ kam). Erst danach eine Änderung am
-Fahren.
+Auftrag **K-6p: Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P)**,
+mit Antrieb, Räder frei in der Luft, Werkzeug `freikommen_probe.py`
+(KONZEPT 10.24). Der Agent schreibt ihn, sobald Christopher ihn beauftragt;
+danach FK-L im freien Labor, dann Raumfahrten mit `--freikommen`.

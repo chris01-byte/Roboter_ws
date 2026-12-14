@@ -1728,7 +1728,47 @@ Nachtrag (Agent, 14.12.2026, nach „Ja, fange mit der Ergänzung an“):
   Halt nach, was Weg B durchgelassen hätte (Projektinhaber: „ja“ auf
   „Soll ich die Auswertung für Weg B jetzt bauen?“).
 
-## 11. Was auf Eis liegt und erhalten bleibt
+### 10.24 Schlafzimmer außen vor, roter Faden Freikommen (14.12.2026)
+
+**Anlass:** Auswertung K-6o (2.27): Schlafzimmer für den Planer nicht
+erreichbar, Bad und Küche hinter engen Türen.
+
+**Christopher** (wörtlich, nach dem Nachmessen): „Badtür und Küchentür sind
+68 Zentimeter breit. Das Schlafzimmer lassen wir jetzt mal außen vor. Die
+Tür ist breit genug, aber zwischen Bett und Ankleideschrank sind nur 60
+Zentimeter. Deswegen lassen wir das Schlafzimmer als Problemstelle außen
+vor. Lass uns erstmal strukturiert weiterarbeiten. Wir wollten doch erstmal
+nochmal testen, in den nächsten Schritten selbst befreien durch
+Zurückfahren und dann gebogenes Zurückfahren, soweit ich mich erinnern
+kann. Also lass uns jetzt nicht überstürzen oder verhaspeln, sondern den
+roten Faden erstmal weiter verfolgen.“
+
+Umsetzung (Agent):
+
+- Das Schlafzimmer ist bis auf Weiteres kein Ziel der Raumfahrten; es wird
+  weder in Aufträgen angefahren noch bei Änderungen am Fahren
+  berücksichtigt.
+- Reihenfolge: (1) gerades Freikommen am Roboter prüfen und einschalten,
+  (2) danach das gebogene Zurücksetzen (10.19, 10.20) neu entscheiden.
+  Weg A/B (10.23) und Änderungen am Durchfahren enger Türen kommen erst
+  danach.
+- **Bedingung (a) aus 10.20 ist durch Messung erfüllt, ohne Codeänderung:**
+  Teil C rechnet wie der Knoten zum Zeitpunkt der Frage des Baums. An der
+  Küchentür in K-6j (Fahrt 8) sendete der Regler 1,50 s null, Anlass
+  „regler“, gerade Spurregel 0,40 m; in K-6o alle vier Halte des Reglers
+  „regler“. Die frühere Aussage (K-6l, nach Teil A), der Auslöser hätte
+  nicht gegriffen, rechnete 2 s nach Beginn des Halts, als der Regler schon
+  schwieg. Bedingung (b) (Anlauf-Sicherung) ist eingespielt.
+- Vor der ersten Fahrt mit `freikommen` und Antrieb fehlt nur noch die
+  Antriebsprobe rückwärts: FK-P aufgebockt, dann FK-L im freien Labor, je
+  mit eigener Freigabe; danach setzt ein Commit `RUECKWAERTS_PROBE`,
+  `ANHALTEWEG_M` und die Frist ohne Fortschritt.
+- Erwartung: Gerades Freikommen hilft, wenn Amadeus gerade in die Enge
+  gefahren ist (Küchentür K-6j). In K-6o kam er an Badtür und Küche im
+  Bogen an (gerade Spurregel 0,00 m); dort hilft erst das gebogene
+  Zurücksetzen. An der Türzarge (K-6n) hielt der Kollisionsmonitor auch das
+  Zurücksetzen an (10.23, Weg A/B).
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
