@@ -1230,3 +1230,23 @@ def test_gleichlauf_faellt_weg_wieder_anlauf():
     assert -modul.BEFEHL_MPS < min(letzte) < -gl.KNOTEN_ANLAUF_MPS
     bis(w, lambda: not (w.a.ergebnis(anfrage) is None))
     pruefe_befehle(w)
+
+
+def test_protokoll_mit_wechselnden_stufen_stuerzt_nicht_ab():
+    """Befund der Freikommen-Reihe auf G4 (Simulation, 14.12.2026): Nach der ersten
+    Rueckfahrt gab der Knoten an derselben Stelle erst 'warn', dann 'info' aus, und rclpy
+    warf ValueError ('Logger severity cannot be changed between calls'; Humble und Jazzy
+    pruefen das je Aufrufstelle). Mit einem echten Logger von rclpy und den Stufen in der
+    Reihenfolge des Ablaufs darf nichts geworfen werden."""
+    import rclpy.logging
+    logger = rclpy.logging.get_logger('test_freikommen_protokoll_stufen')
+    for stufe in ('warn', 'info', 'warn', 'error', 'info', 'warn', 'unbekannt'):
+        modul.protokoll_schreiben(logger, stufe, f'Zeile mit Stufe {stufe}')
+
+
+def test_knoten_gibt_das_protokoll_nur_ueber_eine_aufrufstelle_je_stufe_aus():
+    """Kein getattr(logger, stufe)(...) mehr im Knoten; die Ausgabe des Ablaufs geht ueber
+    protokoll_schreiben (je Stufe eine eigene Aufrufstelle)."""
+    quelle = Path(modul.__file__).read_text(encoding='utf-8')
+    assert 'getattr(self.get_logger()' not in quelle
+    assert 'protokoll_schreiben(self.get_logger(), stufe, zeile)' in quelle

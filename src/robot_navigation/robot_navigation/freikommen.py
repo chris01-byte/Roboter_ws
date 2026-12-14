@@ -214,6 +214,25 @@ def _fresh(stamp, now, timeout_s):
     return stamp is not None and 0.0 <= now - stamp <= timeout_s
 
 
+def protokoll_schreiben(logger, stufe, zeile):
+    """Eine Zeile des Ablaufs mit ihrer Stufe ausgeben ('error', 'warn', 'info').
+
+    rclpy merkt sich je Aufrufstelle (Datei und Zeile des Aufrufers) die Stufe und
+    wirft beim naechsten Aufruf mit anderer Stufe ValueError ('Logger severity
+    cannot be changed between calls'; unter Humble wie unter Jazzy). Darum hat
+    jede Stufe ihre eigene Aufrufstelle. Vorher gab ein einziges
+    getattr(logger, stufe)(zeile) nach der ersten Rueckfahrt erst 'warn', dann
+    'info' aus, und der Knoten stuerzte ab (Befund der Freikommen-Reihe auf G4
+    in der Simulation, 14.12.2026). Unbekannte Stufen als Warnung.
+    """
+    if stufe == 'error':
+        logger.error(zeile)
+    elif stufe == 'info':
+        logger.info(zeile)
+    else:
+        logger.warn(zeile)
+
+
 def _wrap(angle):
     return math.atan2(math.sin(angle), math.cos(angle))
 
@@ -809,7 +828,7 @@ class Freikommen(Node):
     def _veroeffentlichen(self, immer=False):
         """Stand bei Aenderung (und mit ``immer``); Log des Ablaufs ausgeben."""
         for stufe, zeile in self.ablauf.log:
-            getattr(self.get_logger(), stufe)(zeile)
+            protokoll_schreiben(self.get_logger(), stufe, zeile)
         self.ablauf.log.clear()
         stand = self.ablauf.stand()
         if immer or stand != self._letzter_stand:
