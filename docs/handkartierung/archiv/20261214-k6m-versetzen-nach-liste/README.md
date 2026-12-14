@@ -44,7 +44,8 @@ Mal selbst wieder; der Punkt in der App stimmte jedes Mal.**
   hatten vier Räume ein Fahrziel; ab der 28. Lesung in K-6l stand „kein
   Raum mit Fahrziel“. Der Code des Raumspeichers ersetzt beim Ändern eines
   Raums den ganzen Raum; schickt die App einen Raum ohne Fahrziel, ist es
-  weg. Ob Christopher in der App Räume geändert hat, ist offen.
+  weg. **Geklärt am 14.12.2026:** Christopher hat die Fahrziele selbst in der
+  App entfernt, „um es etwas aufzuräumen“; kein Fehler der Software.
 - Ohne Fahrziele sind Raumfahrten nicht möglich. Vor dem nächsten
   Fahrauftrag die Fahrziele in der App neu setzen.
 

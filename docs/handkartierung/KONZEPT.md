@@ -596,7 +596,8 @@ einer festen Liste (Archiv `archiv/20261214-k6m-versetzen-nach-liste/`):
 - Gerades Schieben von Hand dreht Amadeus etwas (14° laut Odometrie); das
   reichte für `bewegung_scharf`. Drehfreies Schieben bleibt ungemessen.
 - Die Lageprüfung bemerkte das Tragen zusätzlich (Verlust nach 7 s).
-- Befund: Die Räume haben keine Fahrziele mehr (verloren während K-6l).
+- Die Räume haben keine Fahrziele mehr: Christopher hat sie während K-6l
+  selbst in der App entfernt (Antwort vom 14.12.2026); kein Fehler.
 
 ## 3. Was fehlt
 

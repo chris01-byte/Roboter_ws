@@ -12,9 +12,10 @@ Roboter.**
 - Auch beim geraden Schieben drehte Amadeus laut Odometrie 14°; ein ganz
   drehfreies Schieben ist weiter nicht gemessen. Beim Tragen widerlegte
   zusätzlich die Lageprüfung die Lage (Verlust nach 7 s).
-- **Befund: Alle sechs Räume haben kein Fahrziel mehr** (verloren während
-  K-6l; Ursache offen, möglicherweise beim Ändern eines Raums in der App).
-  Vor der nächsten Raumfahrt die Fahrziele in der App neu setzen.
+- **Alle sechs Räume haben kein Fahrziel mehr:** Christopher hat sie
+  während K-6l selbst in der App entfernt („um es etwas aufzuräumen“, Antwort
+  vom 14.12.2026); kein Fehler der Software. Vor der nächsten Raumfahrt neu
+  setzen (K-6n, Schritt 5).
 
 **13.12.2026: K-6l ausgeführt (ohne Antrieb) und ausgewertet;
 [Archiv](archiv/20261213-k6l-wiederfinden-ohne-antrieb/). Kein Auftrag am
@@ -1593,10 +1594,11 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Die Stufe `suchen` und `bewegung_scharf` sind am Roboter ohne Antrieb
-belegt (K-6l, K-6m). Als Nächstes, nach Entscheidung des Projektinhabers:
-ein Fahrauftrag (K-6n) mit Raumfahrten wie in K-6j, mit `suchen` und
-`bewegung_scharf`, freies Erproben, eigene festgehaltene Freigabe; vorher die
-Fahrziele der Räume in der App neu setzen. `umsehen` und `freikommen`
-bleiben dabei aus. In der Cloud parallel (KONZEPT 10.20): Werkzeug zum
-Auslöser des Freikommens und Sicherung beim Anlauf der Räder.
+Am Jetson der Fahrauftrag K-6n ([AUFTRAG.md](AUFTRAG.md), mit Antrieb, ohne
+Build, Release von K-6l): Raumfahrten mit Wiederfinden `suchen` und
+`bewegung_scharf`, freies Erproben, Fahrziele setzt Christopher nach dem
+Start neu; Freigabe mit „Fahrt freigegeben“ auf Nachricht A. Bis K-6n
+gelaufen ist, kommt **kein Code** auf den Arbeitszweig (sonst passt das
+Release nicht mehr zum Stand). In der Cloud bleiben das Werkzeug zum
+Auslöser des Freikommens und die Sicherung beim Anlauf der Räder bis dahin
+auf eigenen Zweigen (KONZEPT 10.20).
