@@ -3289,3 +3289,19 @@ Dazu die Angabe: Von Hand bewegt er Amadeus seit Beginn, indem er ihn
 etwas anhebt und über die Stützräder schiebt, weil die Antriebsmotoren
 gesperrt sind. Die Odometrie sieht dabei keinen Weg, nur die Drehung über
 den Kreisel (K-6k).
+
+**Nachtrag 14.12.2026 – Nicht auf diese Wohnung abstimmen
+(Projektinhaber)** (KONZEPT 10.25). Gefragt hat er, ob die ganz kartierte
+Wohnung in die Simulation der Cloud kann. Wörtlich: „Natürlich müssten wir
+sehr aufpassen, und das müsstest du dir in dein Gedächtnis abspeichern,
+dass wir nicht overfitten wollen und eine Feinabstimmung auf die Wohnung
+anstreben, sondern wir wollen ja generalisieren, dass unsere Software dann
+auf x-beliebige Wohnungen funktioniert.“ Gemeint ist: keine Feinabstimmung
+auf die Wohnung. Für jeden Agenten gilt daher, ergänzend zu 10.14: Die
+echte Wohnung prüft höchstens eine schon entschiedene Änderung zusätzlich
+und ist nie Quelle eines Werts. Jede Änderung am Fahren besteht zuerst auf
+mehreren gespielten Grundrissen. Ein Befund der Gegenprobe wird als Art
+einer Stelle mit Streuung nachgebaut, nicht als Maß übernommen. Jede
+Gegenprobe wird gezählt. Die Karte bleibt zu Hause (Regel 5), bis er anders
+entscheidet; ob die 2D-Karte für eine Gegenprobe in eine Cloud-Sitzung
+darf, ist offen.

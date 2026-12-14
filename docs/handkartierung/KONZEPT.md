@@ -1769,6 +1769,77 @@ Umsetzung (Agent):
   Zurücksetzen. An der Türzarge (K-6n) hielt der Kollisionsmonitor auch das
   Zurücksetzen an (10.23, Weg A/B).
 
+### 10.25 Echte Wohnung höchstens als Gegenprobe, nie zum Einstellen (14.12.2026)
+
+**Anlass:** Nach K-6o fragte Christopher, ob die ganz kartierte Wohnung in
+die Simulation der Cloud kommen kann.
+
+**Christopher** (wörtlich): „Ja, schreibe K-6p, mach gleichzeitig auch eine
+Vorüberlegung, ob es sinnhaft wäre, dass du meine Wohnung, die ja komplett
+kartografiert wurde, in deine Simulation hochlädst und unsere
+Softwareänderungen auch anhand der echten Wohnung einmal probierst. Würde
+das gehen? Natürlich müssten wir sehr aufpassen, und das müsstest du dir in
+dein Gedächtnis abspeichern, dass wir nicht overfitten wollen und eine
+Feinabstimmung auf die Wohnung anstreben, sondern wir wollen ja
+generalisieren, dass unsere Software dann auf x-beliebige Wohnungen
+funktioniert.“ (Gemeint ist: keine Feinabstimmung auf die Wohnung.)
+
+**Entschieden (Grundsatz, ergänzt 10.14):** Die Software wird für beliebige
+Wohnungen gebaut, nicht auf diese abgestimmt. Für jeden Agenten gilt:
+
+1. **Gegenprobe, nie Stellschraube.** Die echte Wohnung prüft höchstens
+   eine schon entschiedene Änderung zusätzlich. Kein Wert, keine Grenze,
+   kein Sonderfall und keine Erwartung eines Tests wird aus ihr abgeleitet
+   oder so lange verändert, bis sie besteht.
+2. **Erst die gespielten Grundrisse.** Jede Änderung am Fahren besteht
+   zuerst auf mehreren gespielten Grundrissen (heute g0 bis g3 mit ihren
+   Szenarien), erst danach kommt eine Gegenprobe. Hilft eine Änderung nur
+   der echten Wohnung, nicht den gespielten Grundrissen, wird sie nicht
+   übernommen.
+3. **Aus einem Befund wird eine Art, keine Zahl.** Scheitert eine
+   Gegenprobe, wird die Stelle in Worten beschrieben (etwa „enge Tür am
+   Ende eines Flurs, im Bogen angefahren“), ohne Lagen dieser Wohnung. Maße
+   gehen nur als Spanne ein, wie sie in Wohnungen allgemein vorkommt, nie
+   als Einzelwert von hier. Die Stelle wird als gespielte Stelle mit
+   Streuung nachgebaut (mehrere Breiten, Winkel, Seiten) und dort behoben;
+   danach höchstens eine weitere Gegenprobe.
+4. **Gegenproben zählen.** Jede Gegenprobe steht mit Anlass und Ergebnis im
+   STATUS. Wer an der echten Wohnung so lange dreht, bis sie besteht,
+   stimmt die Software auf Umwegen doch auf sie ab.
+5. **Die Karte bleibt zu Hause, bis Christopher anders entscheidet.** Regel
+   5 aus AGENTS.md gilt weiter: keine Karte der echten Wohnung im
+   Repository, in Commits, im Chat oder in Berichten. Ergebnisse einer
+   Gegenprobe kommen nur als Zählungen und Arten von Stellen zurück (keine
+   Koordinaten, keine Bilder). Ob die 2D-Karte für eine Gegenprobe in eine
+   Cloud-Sitzung darf, ist offen und wird von Christopher eigens
+   entschieden. Dann gälte: nur das 2D-Raster und die Raumumrisse, nie die
+   RTAB-Map-Datenbank (sie enthält Kamerabilder); nur im Arbeitsordner der
+   Sitzung, danach gelöscht.
+
+**Vorüberlegung (Agent, nicht entschieden):**
+
+- Machbar: `raumfahrt_sim.py` baut seine Welt heute aus einem Grundriss
+  (Wände, Türen, Möbel) und rendert daraus die Karte. Für die echte Wohnung
+  braucht es einen Welttyp „aus einer Karte“: belegte Zellen sind Wände, der
+  Laser wird gegen das Raster gerechnet. Echter Kern, Antriebsmodell und
+  Auswertung bleiben.
+- Was das zeigt: Planer und Regler auf der echten Geometrie („kein Weg“,
+  „collision ahead“, Auslöser des Freikommens), also die Fehlerarten aus
+  K-6o.
+- Was nicht: Die Welt wäre die Karte selbst. Unterschiede zwischen Karte
+  und Wohnung (verschobene Möbel, Stuhlbeine, Spiegel, Glas) und Fehler der
+  Lage fehlen; das bleibt Sache der Fahrten am Roboter.
+- Wo: (a) in der Cloud, nur nach Christophers Entscheidung zu Regel 5;
+  (b) am Jetson unter Humble, mit derselben Nav2-Fassung wie am Roboter,
+  die Karte bleibt zu Hause. Dafür muss die Simulation unter Humble laufen
+  (heute nur Jazzy in der Cloud), und zwar nur bei ruhendem Roboter, ohne
+  `base_hardware`, in eigener ROS-Domäne.
+- Vorschlag: zuerst eine Familie gespielter Grundrisse aus den gemessenen
+  Arten von Stellen (enge Tür am Ende eines Flurs im Bogen, enge Tür hinter
+  einer Ecke, schmaler Durchgang zwischen Möbeln, vorstehende Türzarge), je
+  mit Streuung; das verlangt 10.14 ohnehin. Die echte Wohnung danach nur als
+  Gegenprobe.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
