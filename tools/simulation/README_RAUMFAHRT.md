@@ -4091,6 +4091,14 @@ die Wende mit Halt des Reglers ohne belegten Haltebereich (c prüfte die Spurreg
 - Den Kreiselwächter (`require_hwt601_fusion` false, `SIM_ABWEICHUNG`): Den Verwerfgrund `kreisel` und
   HOLD während einer Rückfahrt belegt nur der Unit-Test des Fahrtors.
 - Eine Rückfahrt überhaupt: In der festen Liste kam keine vor (oben).
+- Die Anlauf-Sicherung des geraden Freikommens (KONZEPT 10.19 Befund, 10.20 b; Commits F0a bis
+  F0c, 14.12.2026): Das Fahrtor verlangt seitdem die Raddrehung `/fusion/hwt601/wheel_odom_raw`
+  (Anlauf höchstens 0,010 m/s, bis beide Räder folgen; Gleichlauf, Tempo 0,050 m/s, jede Ecke
+  höchstens 15 mm neben der Spur). Die Simulation veröffentlicht dieses Thema nicht: Mit
+  `freikommen=true` gibt das Tor hier keine Rückfahrt frei (`raeder_alt`). Belegt sind Anlauf,
+  Gleichlauf, Tempo und Eckenabstand nur durch die Unit-Tests (`test_freikommen_gleichlauf.py`,
+  eigene kinematische Nachstellung in `test_freikommen_tor.py`, `test_freikommen_knoten.py`).
+  Der Stand des Fahrtors hat dafür die Spalte `gleichlauf` (`FREIKOMMEN_TOR_SPALTEN`).
 
 ### Was erst der Jetson zeigt
 
