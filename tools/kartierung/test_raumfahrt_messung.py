@@ -1149,7 +1149,7 @@ class DurchlaufTest(unittest.TestCase):
 
     def test_auswertung_4_im_guten_lauf(self):
         # Stand der Auswertung seit Auswertung 7; geprüft auch in WiederfindenTextTest
-        self.assertEqual(self.e['werkzeug'], 'raumfahrt_messung 7')
+        self.assertEqual(self.e['werkzeug'], 'raumfahrt_messung 8')
         f = self.e['fahrten'][0]
         self.assertGreater(f['treffer']['median'], 0.9)
         self.assertGreater(f['treffer']['schlechteste'], 0.9)
@@ -1793,9 +1793,9 @@ class StandUndVorgabenTest(unittest.TestCase):
     def test_stand_steht_woertlich_im_quelltext(self):
         # K-6k: Prüfzeilen nur auf Text, der wörtlich im Quelltext steht (grep)
         quelltext = Path(rm.__file__).read_text(encoding='utf-8')
-        self.assertIn('Stand der Auswertung raumfahrt_messung 7', quelltext)
-        self.assertEqual(rm.STAND_DER_AUSWERTUNG, 'Stand der Auswertung raumfahrt_messung 7')
-        self.assertEqual(rm.WERKZEUG, 'raumfahrt_messung 7')
+        self.assertIn('Stand der Auswertung raumfahrt_messung 8', quelltext)
+        self.assertEqual(rm.STAND_DER_AUSWERTUNG, 'Stand der Auswertung raumfahrt_messung 8')
+        self.assertEqual(rm.WERKZEUG, 'raumfahrt_messung 8')
 
     def test_vorgaben_wie_der_lokalisierer(self):
         import re
@@ -2435,7 +2435,7 @@ class WiederfindenGutTest(unittest.TestCase):
 
     def test_stand_im_kopf(self):
         self.assertTrue(self.text.splitlines()[0].endswith(
-            ', Stand der Auswertung raumfahrt_messung 7'))
+            ', Stand der Auswertung raumfahrt_messung 8'))
 
     def test_bestaetigt_ohne_verlust(self):
         w = self.e['wiederfinden']
