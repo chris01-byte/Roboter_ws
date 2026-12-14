@@ -103,6 +103,29 @@ class RechnungTest(unittest.TestCase):
         self.assertAlmostEqual(h['rueckweg_m'], 0.40, delta=1e-9)
         self.assertAlmostEqual(h['ziel_m'], 0.36, delta=1e-9)
 
+    def test_nach_bogen_nur_so_weit_wie_die_eckenpruefung_des_fahrtors(self):
+        """Stand 10: Teil C rechnet wie das Fahrtor seit f62ed4b; aus einem Bogen kommend nur
+        so weit, wie die Eckenpruefung auf der geraden Rueckfahrt zulaesst."""
+        # 1 s stehen, Bogen (0,1 m/s, 0,25 rad/s, 1 s), 3 s gerade, Halt
+        odom = reihen([(1.0, 0.0, 0.0), (2.0, 0.1, 0.0), (1.0, 0.1, 0.25), (3.0, 0.1, 0.0),
+                       (4.0, 0.0, 0.0)])
+        regler = befehle([(1.0, None, 0.0), (2.0, 0.1, 0.0), (1.0, 0.1, 0.25), (3.0, 0.1, 0.0),
+                          (1.6, 0.0, 0.0)])
+        tor = befehle([(1.0, 0.0, 0.0), (2.0, 0.1, 0.0), (1.0, 0.1, 0.25), (3.0, 0.1, 0.0),
+                       (4.0, 0.0, 0.0)])
+        h = rechnen(odom, regler, tor, [{'nr': 1, 'start': 0.9, 'ende_s': 11.0}])[0]
+        t, x, y, g, v, _w = odom
+        spur = BS.spur.Spur()
+        k_halt = int(np.searchsorted(t, h['t'], side='right')) - 1
+        for k in range(k_halt + 1):
+            if v[k] > 0.01:
+                spur.aufnehmen(x[k], y[k], g[k], t[k])
+        ohne = spur.rueckweg_m(x[k_halt], y[k_halt], g[k_halt], h['t'])[0]
+        mit = spur.rueckweg_m(x[k_halt], y[k_halt], g[k_halt], h['t'],
+                              ecke_max_m=BS.gleichlauf.ECKE_MAX_M)[0]
+        self.assertLess(mit, ohne)
+        self.assertAlmostEqual(h['rueckweg_m'], mit, delta=1e-9)
+
     def test_nach_drehen_keine_rueckfahrt(self):
         odom = reihen([(1.0, 0.0, 0.0), (3.0, 0.1, 0.0), (1.0, 0.0, 0.2), (4.0, 0.0, 0.0)])
         regler = befehle([(1.0, None, 0.0), (3.0, 0.1, 0.0), (1.0, 0.0, 0.2), (1.6, 0.0, 0.0)])

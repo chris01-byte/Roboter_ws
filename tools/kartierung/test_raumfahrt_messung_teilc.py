@@ -816,7 +816,7 @@ class DurchlaufTeilCTest(unittest.TestCase):
         self.assertEqual(e['kollision'], 30)
 
     def test_bericht_ohne_koordinaten_und_ohne_uhrzeit(self):
-        self.assertIn('Stand der Auswertung raumfahrt_messung 9', self.text)
+        self.assertIn('Stand der Auswertung raumfahrt_messung 10', self.text)
         self.assertIn('Freikommen, wann der Anlass entsteht (Auswertung 6, Teil C', self.text)
         self.assertIn('1 Ereignis(se): Zeile „Controller patience exceeded“ 1; Baum fragte '
                       'Freikommen bei 1', self.text)

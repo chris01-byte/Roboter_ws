@@ -121,7 +121,7 @@ if str(_BAUSTEINE) not in sys.path:
     sys.path.insert(0, str(_BAUSTEINE))
 
 # Diese Zeile steht wörtlich im Kopf des Berichts (grep findet sie im Quelltext).
-STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 9'
+STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 10'
 WERKZEUG = STAND_DER_AUSWERTUNG[len('Stand der Auswertung '):]
 
 # --- feste Größen (aus den Profilen der Raumfahrt) -------------------------
@@ -3307,8 +3307,9 @@ FK_NAV2_WILL_S = 1.0
 
 def freikommen_bausteine():
     """Spurregel und Befund dieses Stands; ImportError, wenn sie fehlen."""
-    from robot_navigation import freikommen_befund, freikommen_spur
-    return SimpleNamespace(spur=freikommen_spur, befund=freikommen_befund)
+    from robot_navigation import freikommen_befund, freikommen_gleichlauf, freikommen_spur
+    return SimpleNamespace(spur=freikommen_spur, befund=freikommen_befund,
+                           gleichlauf=freikommen_gleichlauf)
 
 
 def freikommen_halte(odom_t, odom_v, odom_w, fahrten) -> list:
@@ -3350,7 +3351,7 @@ def freikommen_teil_a(bs, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w, regler
     ``regler`` und ``tor``: (t, v, w) von /cmd_vel_nav_raw und /cmd_vel_nav.
     Alles in der Zeit der Zeitstempel. Ändert ``halte`` und gibt sie zurück.
     """
-    sp, bf = bs.spur, bs.befund
+    sp, bf, gleichlauf = bs.spur, bs.befund, bs.gleichlauf
     tor_t = np.asarray(tor[0], dtype=float)
     tor_v = np.asarray(tor[1], dtype=float)
     regler_t = np.asarray(regler[0], dtype=float)
@@ -3392,7 +3393,10 @@ def freikommen_teil_a(bs, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w, regler
                          untergrund='kein_weg')
                 continue
             _tb, x, y, g = bahn[-1]
-            zul, grund, _kette = spur.rueckweg_m(x, y, g, t)
+            # Wie das Fahrtor seit f62ed4b: nur so weit, wie die Eckenpruefung auf der
+            # geraden Rueckfahrt zulaesst (Stand 10)
+            zul, grund, _kette = spur.rueckweg_m(x, y, g, t,
+                                                 ecke_max_m=gleichlauf.ECKE_MAX_M)
             fenster = [(px, py, pg) for pt, px, py, pg in bahn if t - pt <= bf.GESPERRT_FENSTER_S]
             bewegt = any(math.hypot(px - x, py - y) >= bf.BEWEGT_M
                          or abs(winkel_norm(pg - g)) >= bf.BEWEGT_RAD for px, py, pg in fenster)

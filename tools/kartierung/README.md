@@ -1531,6 +1531,12 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   aufgezeichnet). Ohne Baumlog nur die Zeilen, Takt ab der Zeile. Ohne
   `/cmd_vel_nav_raw` und `/cmd_vel_nav`: „Thema fehlt in der
   Aufzeichnung“. Nur Zahlen, keine Uhrzeiten. Stand „raumfahrt_messung 8“.
+- **Rückweg wie das berichtigte Fahrtor (Stand „raumfahrt_messung 10“, 14.12.2026).**
+  Teil C rechnet die gerade Rückfahrt seit f62ed4b wie das Fahrtor: nur so weit, wie die
+  Eckenprüfung auf der geraden Rückfahrt jede Ecke innerhalb
+  `freikommen_gleichlauf.ECKE_MAX_M` hält (`rueckweg_m(..., ecke_max_m=...)`). Aus einem
+  Bogen kommend ist der Rückweg damit kürzer oder null (spur_zu_kurz); gerade angefahren
+  unverändert. Befund dazu: Freikommen-Reihe auf G4 (KONZEPT 2.29).
 - **Neuer Auslöser je Halt (Stand „raumfahrt_messung 9“, KONZEPT 10.23).**
   Teil A nennt je Halt „neuer Auslöser ja/nein/nicht beurteilbar (Monitor
   hält vorn: …, Nav2 will fahren: …, letzter Reglerbefehl vor … s)“ und in
@@ -1560,7 +1566,7 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
 
   ```bash
   cd ~/roboter_worktrees/selbstheilung-v2 && git pull --ff-only
-  grep -c 'Stand der Auswertung raumfahrt_messung 9' tools/kartierung/raumfahrt_messung.py  # 1
+  grep -c 'Stand der Auswertung raumfahrt_messung 10' tools/kartierung/raumfahrt_messung.py  # 1
 
   # Tests MIT geladener ROS-Umgebung (ohne sie fehlen rosbag2_py und die
   # Nachrichtentypen – dann nicht weiter)
@@ -1606,7 +1612,7 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   ```
 
   Erwartung: Die erste Zeile endet mit „Stand der Auswertung
-  raumfahrt_messung 9“ (seit 14.12.2026; vorher 8). Teil C beginnt mit „Freikommen, wann der Anlass
+  raumfahrt_messung 10“ (seit 14.12.2026 abends; vorher 9, davor 8). Teil C beginnt mit „Freikommen, wann der Anlass
   entsteht (Auswertung 6, Teil C; …): N Ereignis(se): …“ und hat je
   Ereignis sieben Zeilen („Ereignis k (Fahrt …)“, „Regler
   (/cmd_vel_nav_raw) …“, „Fahrtor (/cmd_vel_nav) …“, „Bewegung (/odom) …“,
