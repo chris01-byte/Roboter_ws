@@ -3,7 +3,7 @@
 Entwurf Freikommen 3.2 und 7.1, Entscheidungen 4.1 bis 4.9 (Schutzbereich).
 Der Schalter allow_freikommen (Vorgabe false, nur beim Start setzbar) oeffnet
 einen eigenen Eingang /cmd_vel_freikommen_raw. Das Tor laesst dort nur gerade
-Rueckwaertsfahrt bis 0,049 m/s ohne Drehung durch, und nur
+Rueckwaertsfahrt bis 0,036 m/s ohne Drehung durch, und nur
 
 - in einer laufenden Raumfahrt in fahre_zum_raum, ohne Abbruch,
 - mit frischer, bestaetigter Lage und frischer, unveraenderter Kennung der
@@ -87,7 +87,9 @@ IDLE = {'state': 'idle', 'phase': 'bereit', 'active_command': {},
 FAILED = {'state': 'failed', 'phase': 'fehler',
           'active_command': {'type': 'go_to_room', 'room': 'Raum A'},
           'cancel_pending': False}
-RUECK = -0.049
+RUECK = -FREIKOMMEN_MAX_RUECK_MPS
+# Tempo des Knotens bis zur Gegenpruefung F0 (nur fuer Gegenproben)
+ALT_RUECK = -0.049
 LASER_TF = ((0.245, 0.0, 0.66), (0.0, 0.0, math.sin(math.pi / 4),
                                  math.cos(math.pi / 4)))
 STRAHLEN = 2160
@@ -447,8 +449,9 @@ def rueckwaerts_in(messages):
 def test_werte_nur_gerade_rueckwaerts():
     assert freikommen_values_valid((RUECK, 0, 0, 0, 0, 0))
     assert freikommen_values_valid((0.0, 0, 0, 0, 0, 0))
-    assert freikommen_values_valid((-0.049, 0, 0, 0, 0, 0))
-    for falsch in ((0.01, 0, 0, 0, 0, 0), (-0.0491, 0, 0, 0, 0, 0),
+    assert freikommen_values_valid((-0.036, 0, 0, 0, 0, 0))
+    for falsch in ((0.01, 0, 0, 0, 0, 0), (-0.0361, 0, 0, 0, 0, 0),
+                   (-0.049, 0, 0, 0, 0, 0),
                    (-0.05, 0, 0, 0, 0, 0), (RUECK, 0.01, 0, 0, 0, 0),
                    (RUECK, 0, 0.01, 0, 0, 0), (RUECK, 0, 0, 0.01, 0, 0),
                    (RUECK, 0, 0, 0, 0.01, 0), (RUECK, 0, 0, 0, 0, 0.01),
@@ -466,9 +469,11 @@ def test_nav_nur_vorwaerts_mit_schalter():
 
 
 def test_tempo_unter_der_bestaetigten_grenze_auch_gerundet():
-    """0,049 m/s ergibt mit Radradius und Getriebe 75 Motor-U/min, gerundet
-    hoechstens 0,050 m/s (Entwurf A9)."""
-    assert FREIKOMMEN_MAX_RUECK_MPS < 0.05
+    """0,036 m/s ergibt mit Radradius und Getriebe 55 Motor-U/min; auch mit
+    einem stehenden Rad bleibt jede Ecke gerundet bei hoechstens 0,050 m/s
+    (Gegenpruefung F0, Befund 2; vorher 0,049 m/s, Ecke dann 0,0668)."""
+    assert FREIKOMMEN_MAX_RUECK_MPS == gl.FAHRT_MAX_MPS == 0.036
+    assert FREIKOMMEN_MAX_RUECK_MPS * gl.HEBEL_STEHENDES_RAD <= gl.TEMPO_MAX_MPS
     params = yaml.safe_load(
         (REPO / 'src' / 'base_hardware' / 'config' / 'base_hardware_params.yaml')
         .read_text(encoding='utf-8'))
@@ -476,7 +481,8 @@ def test_tempo_unter_der_bestaetigten_grenze_auch_gerundet():
     radius, getriebe = p['wheel_radius_m'], p['gear_ratio']
     motor = round(FREIKOMMEN_MAX_RUECK_MPS / (2 * math.pi * radius) * 60 * getriebe)
     rad = motor / getriebe / 60 * 2 * math.pi * radius
-    assert rad <= 0.050
+    assert motor == 55
+    assert gl.eckentempo(-rad, 0.0) <= gl.TEMPO_MAX_MPS
 
 
 @pytest.mark.parametrize('value,kwargs,error', [
@@ -637,7 +643,7 @@ def test_rueckfahrt_nach_gerader_fahrt(uhr):
     rueck = rueckwaerts_in(gesendet)
     assert rueck, 'keine Rueckfahrt'
     # nur gerade rueckwaerts; seit der Anlauf-Sicherung zuerst der Anlauf
-    # (hoechstens 0,010 m/s), dann die Rampe des Knotens bis -0,049
+    # (hoechstens 0,010 m/s), dann die Rampe des Knotens bis zum Ziel
     for message in rueck:
         assert werte(message)[1:] == (0.0, 0.0, 0.0, 0.0, 0.0)
         assert RUECK <= message.linear.x < 0.0
@@ -866,7 +872,7 @@ def test_frist_und_fortschritt_lassen_dem_knoten_den_vortritt():
 
 def test_blockiert_hinten_tor_endet_ohne_fortschritt(uhr):
     """Befund der Gegenpruefung: Nach 0,10 m steht Amadeus (etwas dahinter),
-    der Sender befiehlt weiter -0,049. Frueher liess das Tor das beliebig
+    der Sender befiehlt weiter rueckwaerts. Frueher liess das Tor das beliebig
     lange durch; jetzt endet die Rueckfahrt nach der Frist ohne Fortschritt."""
     gate, welt, _, _ = bereit(uhr)
     welt.nav = None
@@ -895,7 +901,7 @@ def test_frist_je_rueckfahrt_auch_bei_langsamem_fortschritt(uhr):
     gate, welt, _, _ = bereit(uhr)
     welt.nav = None
     welt.fk = RUECK
-    welt.folgt = 0.08
+    welt.folgt = 0.01 / 2.6 / abs(RUECK)
     for _ in range(10):
         welt.takt()
         if gate._freikommen_active:
@@ -1422,7 +1428,7 @@ def test_fremdsender_im_stand_ohne_spur_keine_bewegung(uhr):
     welt = Welt(uhr, gate, output)
     welt.takt(4)
     welt.halt()
-    welt.fk = -0.049
+    welt.fk = RUECK
     welt.takt(int(3.0 / TAKT))
     assert welt.rueckwaerts_gesendet == []
     assert gate._freikommen_block == fs.GRUND_KEINE_SPUR
@@ -2020,11 +2026,21 @@ class Fahrwerk:
     null so lange stehen (laeuft verzoegert an); ``haengt_ab_s`` (Zeit nach
     dem ersten Sollwert): ab dann steht das Rad (Rad haengt mitten in der
     Fahrt). Gemessen werden die Radtempi in Encoderstufen.
+
+    Bremskette (Gegenpruefung F0, Befund 1): Mit ``glaetter`` = (accel,
+    decel) laeuft der Ausgang des Tors vorher durch einen Glaetter wie der
+    velocity_smoother (OPEN_LOOP, ein Schritt je Takt, 20 Hz; Bremsen, wenn
+    der Betrag faellt). ``rutscht``: ein Rad rutscht durch; die Radsensoren
+    melden fuer beide Raeder das laufende (Gleichlauf), nur die Ecke zeigt es.
     """
 
     def __init__(self, welt, *, anlauf_verzug_s=(0.0, 0.0), verzug_s=0.15,
-                 rampe_mps2=0.5, haengt_ab_s=(None, None), schritt_s=0.005):
+                 rampe_mps2=0.5, haengt_ab_s=(None, None), schritt_s=0.005,
+                 glaetter=None, rutscht=False):
         self.welt = welt
+        self.glaetter = glaetter
+        self.geglaettet = 0.0
+        self.rutscht = rutscht
         self.anlauf_verzug = anlauf_verzug_s
         self.verzug = verzug_s
         self.rampe = rampe_mps2
@@ -2043,6 +2059,12 @@ class Fahrwerk:
 
     def schritt(self, welt, ausgang, dt):
         v, w = ausgang.linear.x, ausgang.angular.z
+        if self.glaetter is not None:
+            accel, decel = self.glaetter
+            alt = self.geglaettet
+            grenze = (accel if abs(v) >= abs(alt) and alt * v >= 0.0 else decel) * dt
+            self.geglaettet = alt + max(-grenze, min(grenze, v - alt))
+            v = self.geglaettet
         halb = gl.SPURWEITE_M / 2
         soll = [round(wert / MOTOR_STUFE_MPS) * MOTOR_STUFE_MPS
                 for wert in (v - w * halb, v + w * halb)]
@@ -2073,7 +2095,10 @@ class Fahrwerk:
             self.lagen.append((welt.x, welt.y, welt.yaw))
 
     def gemessen(self):
-        return tuple(round(x / ENCODER_STUFE_MPS) * ENCODER_STUFE_MPS for x in self.rad)
+        links, rechts = (round(x / ENCODER_STUFE_MPS) * ENCODER_STUFE_MPS for x in self.rad)
+        if self.rutscht:
+            links = rechts = max((links, rechts), key=abs)
+        return links, rechts
 
 
 def _abstand_rechteck(px, py, lage):
@@ -2107,12 +2132,19 @@ def ausschwenken_m(vorwaerts, rueckwaerts):
     return groesster
 
 
+# Glaetter der Raumfahrt (nav2_params_real.yaml: max_accel 0,12, max_decel
+# 0,30) und unguenstig mit 0,12 auch beim Bremsen (Anhaltemodell)
+GLAETTER = (0.12, 0.30)
+GLAETTER_UNGUENSTIG = (0.12, 0.12)
+
+
 def kinematik(uhr, *, links=0.0, rechts=0.0, haengt_ab=(None, None), roh=None,
-              strecke=1.0, sekunden=15.0):
+              strecke=1.0, sekunden=15.0, glaetter=None, rutscht=False):
     """Gerade 1 m vorwaerts (ideal), Halt, dann Rueckfahrt mit dem Fahrwerk."""
     gate, welt, log, stand = bereit(uhr, strecke=strecke)
     vorwaerts = list(welt.lagen)
-    welt.fahrwerk = Fahrwerk(welt, anlauf_verzug_s=(links, rechts), haengt_ab_s=haengt_ab)
+    welt.fahrwerk = Fahrwerk(welt, anlauf_verzug_s=(links, rechts), haengt_ab_s=haengt_ab,
+                             glaetter=glaetter, rutscht=rutscht)
     x0 = welt.x
     if roh is not None:
         welt.fk_roh = True
@@ -2235,7 +2267,7 @@ def test_gleichlauf_im_stand_erst_nach_0_2_s_beider_raeder(uhr):
 
 
 def test_alter_knoten_mit_0_049_aus_dem_stand_faehrt_nicht(uhr):
-    """Ein Sender, der sofort -0,049 befiehlt (alter Knoten, fremder Sender):
+    """Ein Sender, der sofort das volle Tempo befiehlt (alter Knoten, fremder Sender):
     das Tor gibt nicht frei, die Anfrage ist verbraucht."""
     gate, welt, log, _ = bereit(uhr)
     welt.nav = None
@@ -2268,12 +2300,13 @@ def test_zu_frueh_schneller_im_anlauf_endet(uhr):
 
 
 def test_raeder_zu_schnell_tempo(uhr):
-    """Beide Raeder folgen (Band bis 0,0765), drehen aber 0,0564 m/s: tempo."""
+    """Beide Raeder folgen (Band bis 0,057), drehen aber 0,0522 m/s: tempo."""
     gate, welt, _, _ = bereit(uhr)
     welt.nav = None
     welt.fk = RUECK
     welt.bis_voll()
-    welt.rad_folgt = 1.15
+    welt.rad_folgt = 1.45
+    assert abs(RUECK) * 1.45 < gl.FOLGT_OBEN * abs(RUECK) + gl.FOLGT_ZUSCHLAG_MPS
     ende = None
     for k in range(10):
         welt.takt()
@@ -2348,12 +2381,12 @@ def test_kinematik_verzoegertes_rad(uhr, seite, verzug):
 
 @pytest.mark.parametrize('verzug', [0.5, 1.0, 1.6, 2.4])
 def test_kinematik_alter_knoten_wuerde_ausschwenken(uhr, verzug):
-    """Gegenprobe zum Befund: mit sofort -0,049 schwenkte Amadeus im selben
+    """Gegenprobe zum Befund: mit sofort vollem Tempo schwenkte Amadeus im selben
     Fahrwerk aus; das Tor gibt das gar nicht erst frei."""
     k = kinematik(uhr, rechts=verzug, roh=RUECK, sekunden=4.0)
     assert k.gate._freikommen_count == 0 and k.grund == 'anlauf'
     assert k.ausschwenken < 1e-9 and k.eckentempo == 0.0
-    # dasselbe Fahrwerk ohne Tor, sofort -0,049 bis 0,36 m: der Befund
+    # dasselbe Fahrwerk ohne Tor, sofort volles Tempo bis 0,36 m: der Befund
     welt = SimpleNamespace(uhr=SimpleNamespace(now=0.0), x=1.0, y=0.0, yaw=0.0,
                            v=0.0, w=0.0)
     vorwaerts = [(0.005 * i, 0.0, 0.0) for i in range(201)]
@@ -2361,20 +2394,26 @@ def test_kinematik_alter_knoten_wuerde_ausschwenken(uhr, verzug):
     for _ in range(400):
         if 1.0 - welt.x >= 0.36:
             break
-        fahrwerk.schritt(welt, twist(RUECK), TAKT)
+        fahrwerk.schritt(welt, twist(ALT_RUECK), TAKT)
     befund = ausschwenken_m(vorwaerts, fahrwerk.lagen[::5])
     assert befund > fs.ECKE_MAX_M, befund
     assert fahrwerk.eckentempo_max > gl.TEMPO_MAX_MPS
 
 
+@pytest.mark.parametrize('glaetter', [None, GLAETTER, GLAETTER_UNGUENSTIG])
 @pytest.mark.parametrize('seite', [0, 1])
-def test_kinematik_rad_haengt_mitten_in_der_fahrt(uhr, seite):
+def test_kinematik_rad_haengt_mitten_in_der_fahrt(uhr, seite, glaetter):
     """Nach dem Gleichlauf bleibt ein Rad stehen: die Rueckfahrt endet
-    (gleichlauf, tempo oder ecke) binnen weniger Takte, Ausgang null."""
+    (gleichlauf, tempo oder ecke) binnen weniger Takte, Ausgang null. Keine
+    Ecke wird dabei schneller als 0,050 m/s (Gegenpruefung F0, Befund 2: mit
+    0,049 m/s lief eine Ecke 0,365 s bis 0,0668 m/s), das Gehaeuse bleibt im
+    Rand von 2 cm, auch mit Bremskette."""
     haengt = [None, None]
     haengt[seite] = 3.0
-    k = kinematik(uhr, haengt_ab=tuple(haengt))
+    k = kinematik(uhr, haengt_ab=tuple(haengt), glaetter=glaetter)
     assert k.grund in ('gleichlauf', 'tempo', 'ecke'), k.grund
+    assert k.eckentempo <= gl.TEMPO_MAX_MPS, k.eckentempo
+    assert k.ausschwenken <= fs.RAND_M, k.ausschwenken
     fahrwerk = k.welt.fahrwerk
     # Ende spaetestens 0,3 s nach dem Haengen (Frist 0,1 s, Messung 20 Hz)
     ende = next(i for i, m in enumerate(k.welt.modi) if i > 10

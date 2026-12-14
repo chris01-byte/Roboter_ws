@@ -417,9 +417,10 @@ def test_fk_l_eingefrorene_odometrie_befohlen_nie_ueber_abbruchgrenze(lauf):
 
 
 def test_fk_l_strecke_ueber_abbruchgrenze(lauf):
-    ergebnis, welt = lauf('FK-L', sprung_nach_rueck_s=6.0, sprung_m=-0.20)
+    # nach 8 s gut 0,29 m, mit dem Sprung 0,49 m: über L_ABBRUCH_M
+    ergebnis, welt = lauf('FK-L', sprung_nach_rueck_s=8.0, sprung_m=-0.20)
     assert 'Strecke über' in (ergebnis['abbruch'] or '')
-    nach = [g for g in welt.gesendet if g[0] > welt.erster_rueck + 6.0 + 2 * TAKT]
+    nach = [g for g in welt.gesendet if g[0] > welt.erster_rueck + 8.0 + 2 * TAKT]
     assert nach and all(g[1] == 0.0 for g in nach)
 
 

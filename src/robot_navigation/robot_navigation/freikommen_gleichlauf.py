@@ -134,7 +134,7 @@ QUER_HEBEL_BUG = freikommen_spur.BUG_M / SPURWEITE_M
 # Unter ANLAUF_MAX_MPS mit Abstand fuer Rundung (0,008 m/s ergibt 12 Motor-U/min
 # = 0,0078 m/s).
 KNOTEN_ANLAUF_MPS = 0.008
-# Nach dem Gleichlauf: Rampe bis zum Ziel (0,049 m/s in etwa 1 s), flacher als
+# Nach dem Gleichlauf: Rampe bis zum Ziel (0,036 m/s in etwa 0,7 s), flacher als
 # die Rampe des Glaetters (max_accel 0,12 m/s^2, nav2_params_real.yaml): So
 # kommt die Rampe vom Knoten, und das Tor sieht sie als Sollwert.
 KNOTEN_RAMPE_MPS2 = 0.04

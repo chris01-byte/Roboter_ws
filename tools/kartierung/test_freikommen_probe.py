@@ -1,7 +1,7 @@
 """Antriebsprobe rückwärts (Paket Freikommen, Entwurf 3.9): Vertrag, Schutz, Auswertung.
 
 Ohne ROS und ohne Antrieb: Freigabewort, festes Programm (nur gerade, höchstens
-0,049 m/s rückwärts, Ziel /cmd_vel_nav), Auswertung an gespielten Proben und
+0,036 m/s rückwärts, Ziel /cmd_vel_nav), Auswertung an gespielten Proben und
 am Modell. Die Probe wird hier nie gegen einen Antrieb gestartet; ``ros_lauf``
 ist in den Tests ersetzt.
 """
@@ -140,6 +140,8 @@ def test_programm_fest_und_begrenzt():
     tor_grenze = _konstante(NAVIGATION / 'cmd_vel_mission_gate.py', 'FREIKOMMEN_MAX_RUECK_MPS')
     assert fp.V_RUECK == -tempo_node
     assert -fp.V_RUECK <= tor_grenze
+    assert fp.V_RUECK == -0.036
+    assert 0.0 < fp.MONITOR_DURCH_AB < -fp.V_RUECK
     overlay = OVERLAY.read_text(encoding='utf-8')
     grenze = float(re.search(r'min_velocity:\s*\[(-?[0-9.]+)', overlay).group(1))
     assert fp.V_RUECK >= grenze
@@ -300,7 +302,7 @@ def test_rampe_des_glaetters_gemessen():
     phasen, _gesamt = _phasen(rampe=0.12)
     for p in phasen:
         assert p['rampe_auf_mps2'] == pytest.approx(0.12, rel=0.15)
-    # 0,30 m/s² erreicht 0,049 m/s in 0,16 s, also in drei Proben: nur grob
+    # 0,30 m/s² erreicht 0,036 m/s in 0,12 s, also in drei Proben: nur grob
     steil, _gesamt = _phasen(rampe=0.30)
     for p, q in zip(steil, phasen):
         assert p['rampe_auf_mps2'] > 1.5 * q['rampe_auf_mps2']

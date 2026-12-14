@@ -319,7 +319,7 @@ SCHALTER_NACHWEIS[('freikommen', 'true')] = {
         'bt_navigator': {'default_nav_to_pose_bt_xml': Dateiname(FREIKOMMEN_BAUM)},
         'velocity_smoother': {'min_velocity': list(FREIKOMMEN_GLAETTER_MIN)},
         FREIKOMMEN_KNOTEN: {
-            'befehl_mps': 0.049,
+            'befehl_mps': 0.036,
             'rand_m': 0.15,
             'punkte_mehr_als': 3,
             'regler_halt_s': 1.25,
@@ -4716,7 +4716,7 @@ FREIKOMMEN_KNOTEN_SPALTEN = ('t_s', 'start', 'fahrt', 'anfrage', 'zustand', 'ken
                              'strecke_m', 'tor_grund')
 FREIKOMMEN_VERLAUF_MAX = 4000
 # Bestätigte Grenzen in der Welt ohne Zuschlag (KONZEPT 10.15, Entscheidung 2.3): Weg und Tempo
-# je Rückfahrt. Das Paket hört früher auf und befiehlt 0,049 m/s.
+# je Rückfahrt. Das Paket hört früher auf und befiehlt höchstens 0,036 m/s.
 RUECKFAHRT_WEG_GRENZE_M = 0.40
 RUECKFAHRT_TEMPO_GRENZE_M_S = 0.050
 # Spurregel (freikommen_spur.RAND_M, ein Test hält beide gleich) plus Messauflösung 0,01 m:

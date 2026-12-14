@@ -6,7 +6,7 @@ Missionsstatus, Regler; Zeit gespielt) und die ROS-Huelle mit echtem
 ``__init__`` lokal in der Testdomaene:
 
 - jeder Weg aus Abschnitt 4 mit Ergebnis und Kennwort;
-- ueber alle Wege: nie v > 0, nie w != 0 (Huelle), nie unter -0,049, kein
+- ueber alle Wege: nie v > 0, nie w != 0 (Huelle), nie unter -0,036, kein
   Befehl vor bestandener Pruefung, Endstand mit dem Ergebnis;
 - Abbruchwunsch: Nullen, CANCELED; zweites Ziel: ``belegt``;
 - Stand im Schema freikommen.v1 (gleich mission_manager.freikommen_meldung);
@@ -293,18 +293,21 @@ def test_erfolg_erste_rueckfahrt_an_der_stelle():
     assert 1 <= len(nach) <= 2 * modul.NULLEN
 
 
-def test_befehl_anlauf_rampe_bis_minus_0_049_und_zwanzig_hertz():
+def test_befehl_anlauf_rampe_bis_zum_tempo_und_zwanzig_hertz():
     """Seit der Anlauf-Sicherung (KONZEPT 10.20 b): -0,008 bis das Tor
-    Gleichlauf meldet, dann Rampe 0,04 m/s^2 bis -0,049 (vorher sofort
-    -0,049); weiter 20 Hz ohne Luecke."""
+    Gleichlauf meldet, dann Rampe 0,04 m/s^2 bis -0,036 (vorher sofort
+    -0,049; seit der Gegenpruefung F0 hoechstens 0,036); weiter 20 Hz ohne
+    Luecke."""
     w = Welt()
     w.bereit()
     w.anfrage()
     rueck = [(t, v) for t, v, z in w.befehle_der_anfrage() if v < 0.0]
+    voll = -modul.BEFEHL_MPS
+    assert voll == -0.036
     assert rueck[0][1] == -gl.KNOTEN_ANLAUF_MPS
-    assert rueck[-1][1] == -0.049
-    assert min(v for _t, v in rueck) == -0.049
-    assert sum(1 for _t, v in rueck if v == -0.049) > len(rueck) / 2
+    assert rueck[-1][1] == voll
+    assert min(v for _t, v in rueck) == voll
+    assert sum(1 for _t, v in rueck if v == voll) > len(rueck) / 2
     stufen = [b[1] - a[1] for a, b in zip(rueck, rueck[1:])]
     # nie schneller als die Rampe, nie langsamer werdend (Gleichlauf bleibt)
     assert all(-gl.KNOTEN_RAMPE_MPS2 * 0.05 - 1e-9 <= d <= 1e-12 for d in stufen)
@@ -676,7 +679,7 @@ def test_ziel_der_aktion_nur_als_obergrenze():
     w2 = Welt()
     w2.bereit()
     w2.anfrage(ziel_x=5.0, tempo=1.0)
-    assert min(v for _t, v, _z in w2.befehle if v < 0.0) == -0.049
+    assert min(v for _t, v, _z in w2.befehle if v < 0.0) == -modul.BEFEHL_MPS
     assert -w2.x <= 0.40
 
 
@@ -726,7 +729,10 @@ def test_jeder_endstand_ist_lesbar():
 
 
 def test_tempo_und_grenzen():
-    assert modul.BEFEHL_MPS <= tor_modul.FREIKOMMEN_MAX_RUECK_MPS
+    """Gegenpruefung F0 (Befund 2): Der Knoten faehrt genau die Grenze des
+    Fahrtors, mit der auch bei stehendem Rad keine Ecke ueber 0,050 m/s
+    laeuft."""
+    assert modul.BEFEHL_MPS == tor_modul.FREIKOMMEN_MAX_RUECK_MPS == gl.FAHRT_MAX_MPS
     assert modul.OHNE_FORTSCHRITT_S <= 3.0
     # Frist der ganzen Anfrage unter dem Waechter des mission_manager
     from mission_manager import freikommen_meldung as fm
@@ -761,7 +767,10 @@ def test_befehl_gerundet_unter_der_grenze():
     p = next(iter(params.values()))['ros__parameters']
     radius, getriebe = p['wheel_radius_m'], p['gear_ratio']
     motor = round(modul.BEFEHL_MPS / (2 * math.pi * radius) * 60 * getriebe)
-    assert motor / getriebe / 60 * 2 * math.pi * radius <= 0.050
+    rad = motor / getriebe / 60 * 2 * math.pi * radius
+    assert rad <= 0.050
+    # auch mit einem stehenden Rad keine Ecke ueber 0,050 m/s
+    assert gl.eckentempo(-rad, 0.0) <= gl.TEMPO_MAX_MPS
 
 
 def test_tor_stand_lesen():
@@ -848,7 +857,7 @@ def _themen(entities):
 
 
 PARAMETER = {
-    'befehl_mps': 0.049, 'rand_m': 0.15, 'punkte_mehr_als': 3,
+    'befehl_mps': 0.036, 'rand_m': 0.15, 'punkte_mehr_als': 3,
     'regler_halt_s': 1.25, 'anfrage_frist_s': 3.0, 'gesperrt_ab_s': 0.25,
     'gesperrt_fenster_s': 10.0, 'bewegt_m': 0.10, 'bewegt_rad': 0.05,
     'scan_alter_s': 0.3, 'stand_alter_s': 0.5, 'stillstand_s': 0.3,
@@ -1088,7 +1097,8 @@ def test_echter_knoten_rueckfahrt_ergebnis_und_luecken(spielwelt):
         staende = list(welt.staende)
     rueck = [b for b in befehle if b[1] < 0.0]
     assert rueck, 'keine Rueckfahrt gesendet'
-    assert all(b[1] >= -0.049 - 1e-9 and b[1] <= 0.0 and b[2] == 0.0 and b[3] == 0.0
+    assert all(b[1] >= -modul.BEFEHL_MPS - 1e-9 and b[1] <= 0.0 and b[2] == 0.0
+               and b[3] == 0.0
                for b in befehle)
     luecken = [b[0] - a[0] for a, b in zip(rueck, rueck[1:])]
     assert max(luecken) < 0.15, max(luecken)
@@ -1186,7 +1196,7 @@ def test_ohne_gleichlauf_des_tors_nur_anlauf():
     pruefe_befehle(w)
 
 
-def test_rampe_beginnt_erst_mit_dem_gleichlauf_und_dauert_etwa_1_s():
+def test_rampe_beginnt_erst_mit_dem_gleichlauf_und_dauert_etwa_0_7_s():
     w = Welt()
     w.gleichlauf_nach = 0.8
     w.bereit()
@@ -1195,8 +1205,9 @@ def test_rampe_beginnt_erst_mit_dem_gleichlauf_und_dauert_etwa_1_s():
     t0 = rueck[0][0]
     anlauf = [t for t, v in rueck if v == -gl.KNOTEN_ANLAUF_MPS]
     assert max(anlauf) - t0 >= 0.8 - 0.06
-    voll = min(t for t, v in rueck if v == -0.049)
-    rampe = (0.049 - gl.KNOTEN_ANLAUF_MPS) / gl.KNOTEN_RAMPE_MPS2
+    voll = min(t for t, v in rueck if v == -modul.BEFEHL_MPS)
+    rampe = (modul.BEFEHL_MPS - gl.KNOTEN_ANLAUF_MPS) / gl.KNOTEN_RAMPE_MPS2
+    assert rampe == pytest.approx(0.7)
     assert rampe - 0.1 <= voll - max(anlauf) <= rampe + 0.25
     pruefe_befehle(w)
 
@@ -1207,7 +1218,7 @@ def test_gleichlauf_faellt_weg_wieder_anlauf():
     w = Welt()
     w.bereit()
     anfrage = w.a.anfrage_beginnen(w.t, 0.40, 0.05)
-    bis(w, lambda: bool(w.befehle) and w.befehle[-1][1] == -0.049)
+    bis(w, lambda: bool(w.befehle) and w.befehle[-1][1] == -modul.BEFEHL_MPS)
     w.gleichlauf_nach = None
     w.tor['gleichlauf'] = False
     w._a_tor()
@@ -1216,6 +1227,6 @@ def test_gleichlauf_faellt_weg_wieder_anlauf():
     w.gleichlauf_nach = 0.0
     w.schritt(0.3)
     letzte = [v for _t, v, _z in w.befehle[-4:]]
-    assert -0.049 < min(letzte) < -gl.KNOTEN_ANLAUF_MPS
+    assert -modul.BEFEHL_MPS < min(letzte) < -gl.KNOTEN_ANLAUF_MPS
     bis(w, lambda: not (w.a.ergebnis(anfrage) is None))
     pruefe_befehle(w)

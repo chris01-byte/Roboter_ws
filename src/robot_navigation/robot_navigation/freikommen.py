@@ -10,7 +10,7 @@ ist (Halt des Reglers an einer Engstelle, die der Laser zeigt); ob sie
 **zulaessig** ist, entscheidet allein das Fahrtor (eigene Spur, Lage,
 Stetigkeit, Zaehler, Haltebereich, NOT-AUS). Er sendet nur auf
 ``/cmd_vel_freikommen_raw`` (Eingang Freikommen des Fahrtors, nie hinter das
-Tor) und nur gerade rueckwaerts: v zwischen -0,049 m/s und 0, w = 0.
+Tor) und nur gerade rueckwaerts: v zwischen -0,036 m/s und 0, w = 0.
 
 Amadeus setzt dabei selbst kurz zurueck. Nach hinten sieht er nichts
 (Mastschatten): Hinter ihm nichts abstellen, solange er an einer Engstelle
@@ -33,7 +33,7 @@ Ablauf je Anfrage (``FreikommenAblauf``, ROS-frei, unten; Entwurf 4):
 2. ``faehrt_zurueck``: 20 Hz gerade rueckwaerts, im Anlauf v = -0,008
    (Anlauf-Sicherung, KONZEPT 10.20 b, ``freikommen_gleichlauf``): erst
    wenn der Stand des Fahrtors ``gleichlauf`` meldet (beide Raeder folgen),
-   Rampe mit 0,04 m/s^2 bis -0,049; meldet das Tor den Gleichlauf nicht
+   Rampe mit 0,04 m/s^2 bis -0,036; meldet das Tor den Gleichlauf nicht
    mehr, wieder -0,008. Meldet das Fahrtor binnen 0,5 s
    keine Freigabe (``aktiv``), endet die Anfrage mit seinem Grund
    (``keine_spur``, ``spur_zu_alt``, ``spur_zu_kurz``, sonst
@@ -156,10 +156,12 @@ TOR_EIGENE_KENNWOERTER = ('abweichung', 'haltebereich_belegt', 'zeit',
                           'ohne_fortschritt')
 
 # Vorgaben der Parameter (Entwurf 3.3, je hergeleitet)
-# Befohlenes Tempo rueckwaerts: base_hardware rundet auf ganze Motor-U/min,
-# 0,049 m/s ergibt 75 U/min = 0,0490 m/s, unter der bestaetigten Grenze
-# 0,05 (Vertragstest mit wheel_radius_m und gear_ratio).
-BEFEHL_MPS = 0.049
+# Befohlenes Tempo rueckwaerts nach dem Gleichlauf: die Grenze des Fahrtors
+# (freikommen_gleichlauf.FAHRT_MAX_MPS; mit stehendem Rad bleibt jede Ecke
+# bei 0,050 m/s oder darunter). base_hardware rundet auf ganze Motor-U/min,
+# 0,036 m/s ergibt 55 U/min = 0,0359 m/s (Vertragstest mit wheel_radius_m und
+# gear_ratio). Bis zur Gegenpruefung F0 waren es 0,049 m/s.
+BEFEHL_MPS = 0.036
 # Drei Scanperioden; zwei Scans hintereinander muessen den Befund tragen.
 SCAN_ALTER_S = 0.3
 # Stand des Fahrtors kommt mit 5 Hz: zweieinhalb Perioden.

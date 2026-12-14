@@ -746,10 +746,10 @@ class EigenePunkteTest(unittest.TestCase):
     def test_frist_gerade_wie_fahrtor(self):
         tor = (rm.REPO / 'src' / 'robot_navigation' / 'robot_navigation'
                / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')
-        self.assertIn('FREIKOMMEN_MAX_RUECK_MPS = 0.049\n', tor)
+        self.assertIn('FREIKOMMEN_MAX_RUECK_MPS = 0.036\n', tor)
         self.assertIn('FREIKOMMEN_FRIST_RESERVE_S = 1.5\n', tor)
         self.assertIn('FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S = 3.0\n', tor)
-        self.assertAlmostEqual(rm.FK_FRIST_GERADE_S, BS.spur.RUECK_MAX_M / 0.049 + 3.5 + 1.5)
+        self.assertAlmostEqual(rm.FK_FRIST_GERADE_S, BS.spur.RUECK_MAX_M / 0.036 + 3.5 + 1.5)
 
 
 @unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')

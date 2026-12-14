@@ -4131,15 +4131,16 @@ A7_RAUSCH_STAND_MIN_S = 5.0  # Rauschen im Stand ab so langen Ständen
 A7_DREH_MIN_S = 1.0         # Drehen auf der Stelle ab so lange
 A7_DREH_MIN_GRAD = 5.0      # und ab so viel Drehung
 A7_DREH_LUECKE_S = 0.2
-A7_KLEIN_MPS = 0.06         # kleines Tempo je Rad (Rückfahrt höchstens 0,049)
+A7_KLEIN_MPS = 0.06         # kleines Tempo je Rad (Rückfahrt höchstens 0,036)
 A7_RAD_MIN_MPS = 0.003      # Entwurf 2.3, RAD_MIN
 A7_GLEICH_MPS = 0.002       # Befehl je Rad gilt als gleichbleibend
 A7_KLEIN_MIN_S = 1.0
 A7_ANLAUF_S = 0.5           # erst danach zählt das Rauschen
 A7_TAKT_S = 0.05
 A7_BEFEHL_FRISCH_S = 0.12   # Befehl (20 Hz) gilt so lange; danach kein Sollwert mehr
-# Frist des geraden Pakets bei 0,40 m (Fahrtor: Weg / 0,049 + 3,5 s + 1,5 s)
-FK_FRIST_GERADE_S = 0.40 / 0.049 + 3.5 + 1.5
+# Frist des geraden Pakets bei 0,40 m (Fahrtor: Weg / 0,036 + 3,5 s + 1,5 s;
+# bis zur Gegenprüfung F0 mit 0,049 m/s)
+FK_FRIST_GERADE_S = 0.40 / 0.036 + 3.5 + 1.5
 EIGEN_OHNE_POLSTER = (-0.11, 0.31, 0.23)    # footprint (nav2_params_real.yaml)
 EIGEN_MIT_POLSTER = KONTUR_RECHTECK          # footprint plus footprint_padding
 

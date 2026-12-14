@@ -1018,7 +1018,11 @@ def test_bremszeit_und_takte():
     assert fw.FORTSCHRITT_M == pytest.approx(fs.PUNKT_ABSTAND_M / 2)
     assert 'FREIKOMMEN_FRIST_RESERVE_S = 1.5\n' in tor
     assert fw.FRIST_FEST_S == pytest.approx(3.5 + 1.5)
-    assert 'FREIKOMMEN_MAX_RUECK_MPS = 0.049\n' in tor
+    # Seit der Gegenpruefung F0 (Befund 2) faehrt das gerade Paket hoechstens
+    # 0,036 m/s (mit stehendem Rad keine Ecke ueber 0,050). Das gebogene Paket
+    # ist zurueckgestellt und unveraendert; vor einem Bau gilt der Befund auch
+    # dort (V_K hoechstens freikommen_gleichlauf.FAHRT_MAX_MPS).
+    assert 'FREIKOMMEN_MAX_RUECK_MPS = 0.036\n' in tor
     assert V_K == 0.049
     assert 'FREIKOMMEN_RUHE_MPS = 0.01\n' in tor
     assert fw.AUFNAHME_V == 0.01

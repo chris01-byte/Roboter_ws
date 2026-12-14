@@ -640,10 +640,13 @@ def look_around_authorized(
 # ---------------------------------------------------------------------------
 FREIKOMMEN_MODE = 'freikommen'
 # Bestaetigte Grenze 0,05 m/s (KONZEPT 10.15) in der Welt ohne Zuschlag
-# (Entscheidung 2.3): base_hardware rundet auf ganze Motor-U/min, 0,049 m/s
-# ergibt 75 U/min = 0,0490 m/s, 0,05 ergaebe 0,0503 (Entwurf A9). Geprueft
-# wird der Befehl.
-FREIKOMMEN_MAX_RUECK_MPS = 0.049
+# (Entscheidung 2.3), fuer jeden Punkt des Gehaeuses: Steht ein Rad, laeuft
+# die schnellste Ecke 1,362-mal so schnell wie das laufende Rad. Darum
+# hoechstens freikommen_gleichlauf.FAHRT_MAX_MPS (ein Test haelt beide
+# gleich): 0,036 m/s ergibt 55 Motor-U/min = 0,0359 m/s, Ecke hoechstens
+# 0,0490 m/s. Bis zur Gegenpruefung F0 waren es 0,049 m/s (75 U/min; mit
+# stehendem Rad Ecke 0,0668 m/s). Geprueft wird der Befehl.
+FREIKOMMEN_MAX_RUECK_MPS = 0.036
 # Zaehler (Entscheidung 4.3): zwei Rueckfahrten je Stelle, vier je Fahrt.
 # Keine physikalische Herleitung, eine Entscheidung; vier begrenzen die blinde
 # Rueckwaertsstrecke je Fahrt auf 1,6 m.
@@ -685,8 +688,8 @@ FREIKOMMEN_OHNE_FORTSCHRITT_S = FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S + 0.5
 FREIKOMMEN_FORTSCHRITT_M = freikommen_spur.PUNKT_ABSTAND_M / 2.0
 # Frist je Aktivierung: zulaessiger Weg mit dem hoechsten Tempo des Eingangs
 # plus die Frist ohne Fortschritt (Anlauf) plus dieselbe Reserve wie der
-# Knoten (ZEIT_RESERVE_S 1,5 s). Bei 0,40 m rund 13,2 s, unter time_allowance
-# 15 s des Baums.
+# Knoten (ZEIT_RESERVE_S 1,5 s). Bei 0,40 m rund 16,1 s, unter time_allowance
+# 18 s des Baums.
 FREIKOMMEN_FRIST_RESERVE_S = 1.5
 # Haltebereich StopVorne des Kollisionsmonitors (kollisionsmonitor_raumfahrt.
 # yaml, points und max_points; ein Vertragstest liest die Datei): Liegen dort
@@ -764,7 +767,7 @@ def _values_finite(values):
 
 
 def freikommen_values_valid(values):
-    """Nur gerade rueckwaerts: -0,049 <= v <= 0, alle anderen Anteile 0."""
+    """Nur gerade rueckwaerts: -0,036 <= v <= 0, alle anderen Anteile 0."""
     if not _values_finite(values):
         return False
     linear_x = values[0]
@@ -1772,7 +1775,7 @@ class CmdVelMissionGate(Node):
                 f'{error}); Spur verworfen, keine Rueckfahrt.')
 
     def _on_freikommen_command(self, message):
-        """Eingang des Knotens freikommen: nur gerade rueckwaerts bis 0,049 m/s."""
+        """Eingang des Knotens freikommen: nur gerade rueckwaerts bis 0,036 m/s."""
         if not self._freikommen_on():
             return
         now = time.monotonic()

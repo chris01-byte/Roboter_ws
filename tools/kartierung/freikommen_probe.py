@@ -29,17 +29,17 @@ nav2_freikommen.yaml (min_velocity x -0,05) und collision_monitor mit
 kollisionsmonitor_raumfahrt.yaml. KEIN Regler, KEIN Fahrtor, kein Baum, kein
 Knoten freikommen. Das Werkzeug sendet auf ``/cmd_vel_nav`` (Eingang des
 Glätters, also HINTER dem Fahrtor; darum Freigabewort und fester Schritt)
-mit 20 Hz, nur gerade: v aus {-0,049; 0; +0,05 (nur Phase V vorwärts)}, w = 0.
+mit 20 Hz, nur gerade: v aus {-0,036; 0; +0,05 (nur Phase V vorwärts)}, w = 0.
 
 Programm FK-P (je Phase ``--wiederholungen``, Vorgabe 5; zwischen den Phasen
 3 s Nullbefehl):
-  S  aus dem Stand -0,049 m/s 4 s, dann Null 3 s
-  V  vorwärts 0,05 m/s 2 s, Null 0,5 s, -0,049 m/s 4 s, Null 3 s
-  K  -0,049 m/s 1,5 s, dann Null 3 s (Nachlauf aus voller Rückwärtsfahrt)
-  A  -0,049 m/s 1,5 s, dann sendet das Werkzeug 3 s NICHTS (Halt über die
+  S  aus dem Stand -0,036 m/s 4 s, dann Null 3 s
+  V  vorwärts 0,05 m/s 2 s, Null 0,5 s, -0,036 m/s 4 s, Null 3 s
+  K  -0,036 m/s 1,5 s, dann Null 3 s (Nachlauf aus voller Rückwärtsfahrt)
+  A  -0,036 m/s 1,5 s, dann sendet das Werkzeug 3 s NICHTS (Halt über die
      Fristen: Glätter 0,5 s, Basis 0,25 s)
-Programm FK-L (einmal, Vorgabe): L  -0,049 m/s, bis laut Odometrie 0,40 m
-gefahren oder L_ZEIT_S (8,55 s) um, dann Null 3 s; gemessen werden Strecke,
+Programm FK-L (einmal, Vorgabe): L  -0,036 m/s, bis laut Odometrie 0,40 m
+gefahren oder L_ZEIT_S (11,65 s) um, dann Null 3 s; gemessen werden Strecke,
 Gier und seitlicher Versatz (die Spur gerade rückwärts). L_ZEIT_S ist so
 gewählt, dass der BEFOHLENE Weg nie über L_ABBRUCH_M (0,42 m) liegt, auch wenn
 die Odometrie falsch zählt (seit der Gegenprüfung; vorher 12 s = 0,59 m).
@@ -121,7 +121,11 @@ BASIS = basis.BASIS
 STUFEN = {'FK-P': 'aufgebockt', 'FK-L': 'freies Labor'}
 
 RATE_HZ = 20.0
-V_RUECK = -0.049             # wie der Knoten freikommen (BEFEHL_MPS)
+# Wie der Knoten freikommen (BEFEHL_MPS): Seit der Gegenprüfung F0 höchstens
+# 0,036 m/s (vorher 0,049): Läuft ein Rad verzögert an, schwenkt Amadeus um
+# das stehende Rad; mit 0,036 bleibt auch dann jede Ecke bei 0,050 m/s oder
+# darunter (freikommen_gleichlauf.FAHRT_MAX_MPS).
+V_RUECK = -0.036
 V_VOR = 0.05
 PAUSE_S = 3.0
 WIEDERHOLUNGEN = 5
@@ -130,7 +134,7 @@ L_ABBRUCH_M = 0.42           # FK-L: darüber Abbruch (Nachlauf eingeschlossen)
 L_SEITE_M = 0.05             # FK-L: seitlich darüber Abbruch
 # FK-L: Dauer des Rückwärtsabschnitts, auf ganze Takte abgerundet, so dass
 # der befohlene Weg (Befehle x Tempo x Takt) nie über L_ABBRUCH_M liegt, auch
-# wenn die Odometrie falsch zählt (Gegenprüfung): 171 Takte = 8,55 s, 0,419 m.
+# wenn die Odometrie falsch zählt (Gegenprüfung): 233 Takte = 11,65 s, 0,419 m.
 L_ZEIT_S = math.floor(L_ABBRUCH_M / abs(V_RUECK) * RATE_HZ) / RATE_HZ
 # /odom (EKF mit 30 Hz): älter als das heißt Lage unbekannt; dieselbe Frist
 # wie für den Zustand von base_hardware (ZUSTAND_MAX_ALTER_S).
@@ -174,7 +178,9 @@ OHNE_FORTSCHRITT_HOECHSTENS_S = 3.0
 # (K-6j), mit der Rampe des Glätters 1,25 bis 3 s (K-6h). Ungleicher Anlauf:
 # kein Vorschlag für den Beleg der Probe, neu entscheiden.
 ANLAUF_UNTERSCHIED_MAX_S = freikommen_gleichlauf.BESTAETIGUNG_S
-MONITOR_DURCH_AB = 0.04      # /cmd_vel mindestens so weit rückwärts: Monitor reicht durch
+# /cmd_vel mindestens so weit rückwärts: Monitor reicht durch (80 % des
+# Befehls; bis zur Gegenprüfung F0 fest 0,04 bei 0,049 m/s)
+MONITOR_DURCH_AB = 0.8 * abs(V_RUECK)
 GLAETTER_FRIST_S = 0.5       # nur Modell: velocity_timeout (nav2_params_real.yaml)
 
 # Phase: Kennung -> (Beschreibung, Abschnitte [(Dauer s, v oder None = nichts senden, Name)])
