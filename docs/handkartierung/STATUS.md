@@ -1,5 +1,15 @@
 # Handkartierung in der App – aktueller Status
 
+**14.12.2026 (spät): Auftrag K-6p festgehalten** (Christopher: „Ja,
+schreibe K-6p“). Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P),
+ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
+„Probe freigegeben“ auf Nachricht A.
+- **Dazu entschieden (KONZEPT 10.25):** Die echte Wohnung prüft höchstens
+  eine schon entschiedene Änderung zusätzlich und ist nie Quelle eines
+  Werts; zuerst bestehen Änderungen auf gespielten Grundrissen. Ob die
+  2D-Karte für eine Gegenprobe in eine Cloud-Sitzung darf, ist offen.
+- **Gegenproben an der echten Wohnung bisher:** keine.
+
 **14.12.2026 (abends): K-6o ausgeführt (mit Antrieb, neuer Build) und
 ausgewertet; [Archiv](archiv/20261214-k6o-selbstheilung-raumfahrten/).
 Kein Auftrag am Roboter.**
@@ -1675,7 +1685,9 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag **K-6p: Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P)**,
-mit Antrieb, Räder frei in der Luft, Werkzeug `freikommen_probe.py`
-(KONZEPT 10.24). Der Agent schreibt ihn, sobald Christopher ihn beauftragt;
-danach FK-L im freien Labor, dann Raumfahrten mit `--freikommen`.
+Auftrag **K-6p** (festgehalten am 14.12.2026, `AUFTRAG.md`) am Jetson
+ausführen: Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P), Räder
+frei in der Luft, Werkzeug `freikommen_probe.py` (KONZEPT 10.24);
+freigegeben erst mit Christophers Antwort „Probe freigegeben“ auf
+Nachricht A. Danach FK-L im freien Labor, dann Raumfahrten mit
+`--freikommen`.

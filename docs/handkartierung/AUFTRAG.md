@@ -1,18 +1,359 @@
-# Aktueller Auftrag der Handkartierung: keiner – K-6o ist ausgewertet, der nächste Schritt wird vorbereitet
+# Aktueller Auftrag der Handkartierung: K-6p – Antriebsprobe rückwärts am aufgebockten Amadeus (mit Antrieb, freigegeben am 14.12.2026)
 
-**Stand 14.12.2026.** Am Roboter gibt es keinen Auftrag. Nichts starten,
-nichts bauen, nicht fahren.
+Das Datum in der Überschrift ist der Tag, an dem der Auftrag festgehalten
+wurde. Freigegeben ist die Probe erst mit Christophers Antwort auf
+Nachricht A.
 
-Der letzte Auftrag, K-6o (neuer Build mit Selbstheilung nach Sensor-Halt
-und Startplatz 20 cm, Raumfahrten mit Antrieb), ist ausgeführt und
-archiviert:
-[archiv/20261214-k6o-selbstheilung-raumfahrten/](archiv/20261214-k6o-selbstheilung-raumfahrten/).
-Was als Nächstes kommt, steht im [STATUS](STATUS.md) unter „Genau ein
-nächster Schritt“.
+**Festgehalten am 14.12.2026.** Nach K-6o fragte die Cloud-Sitzung: „Soll
+ich den Auftrag K-6p für die Probe am aufgebockten Amadeus schreiben?“
+Christopher antwortete wörtlich: „Ja, schreibe K-6p“. Rahmen: KONZEPT 10.24
+(roter Faden: erst gerades Freikommen am Roboter prüfen, dann das gebogene
+Zurücksetzen; das Schlafzimmer bleibt außen vor). Er wird aktiv, sobald
+Christopher ihn übergibt. **Freigegeben ist die Probe erst mit Christophers
+ausdrücklicher Antwort „Probe freigegeben“ auf Nachricht A** (wörtlich mit
+Datum und Uhrzeit in den Bericht); ohne sie startet nichts mit Antrieb. Er
+läuft auf dem **Jetson**, **mit Antrieb**, **nur aufgebockt** (beide
+Antriebsräder frei in der Luft), **ohne Build** (Release
+`k6o-20261214_1943` mit `k6o.env`; unter `src/` und an den Werkzeugen der
+Probe hat sich seit dem Build von K-6o, `23b2492`, nichts geändert,
+Schritt 1 prüft das).
 
-**Regel bis dahin:** Amadeus bei laufendem Start nicht von Hand versetzen.
-Zum Umstellen: Not-Halt drücken, schieben; beim nächsten Start sucht er
-seine Lage neu. Die Ausnahme vom 12.12.2026 („braucht Hilfe“ mit
-Wiederfinden `suchen`: schieben und dabei etwas drehen, er sucht selbst
-neu; KONZEPT 10.17) gilt nur in einem Auftrag, der einen Stand mit `suchen`
-startet.
+**Warum es ihn gibt:** Das gerade Freikommen (kurz gerade zurück auf der
+eigenen Spur, höchstens 0,40 m, höchstens 0,036 m/s) ist gebaut und
+eingespielt, der Schalter steht aus. Sein Auslöser hätte an der Küchentür
+in K-6j gegriffen (Teil C: Anlass „regler“, gerade Spur 0,40 m; KONZEPT
+10.24), die Sicherung beim Anlauf der Räder ist eingespielt. **Beide Räder
+rückwärts mit negativem Sollwert durch Glätter und Kollisionsmonitor ist
+aber nie gefahren.** Bis die Antriebsprobe rückwärts belegt ist
+(`RUECKWAERTS_PROBE` in `freikommen_spur.py`), startet die Raumfahrt mit
+`--freikommen` und Antrieb nicht. Diese Probe misst am aufgebockten Amadeus,
+ob beide Räder gleich rückwärts anlaufen, wie weit sie nach einem Halt
+nachlaufen und ob der Kollisionsmonitor rückwärts durchreicht. Aus ihr
+kommen Vorschläge für den Anhalteweg, die Frist ohne Fortschritt und den
+Beleg; die setzt danach ein eigener Commit in der Cloud. **Dieser Auftrag
+ändert keine Konstante.**
+
+**Was dabei passiert:** Die Räder drehen in der Luft, etwa 3 Minuten lang:
+rückwärts langsam (0,036 m/s, etwa 2 Umdrehungen je Minute am Rad),
+dazwischen kurz vorwärts (0,05 m/s) und Halte. Amadeus fährt nicht.
+
+**Fragen dieses Auftrags** (beantwortet die Ausgabe des Werkzeugs, nicht der
+Agent durch Deuten):
+1. Laufen beide Räder rückwärts gleich an (Anlaufunterschied je Phase,
+   Grenze 0,20 s)?
+2. Wie groß ist der Nachlauf nach einem Halt (Vorschlag Anhalteweg), wie
+   lang der Verzug (Vorschlag Frist ohne Fortschritt)?
+3. Reicht der Kollisionsmonitor rückwärts durch?
+4. Gibt das Werkzeug den Vorschlag „Beleg (RUECKWAERTS_PROBE): dieses
+   Archiv“?
+
+| | |
+|---|---|
+| Plan | [KONZEPT.md](KONZEPT.md) Stufe K-6 (Abschnitte 10.16, 10.19, 10.20, 10.24), MASTERPLAN §9.1 (dieser Realtest ändert kein Verhalten, er misst) und §11 |
+| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` und an `tools/kartierung/freikommen_probe.py` und `antriebsprobe_richtung.py` gleich `23b2492` (Build von K-6o); Release `~/.local/share/amadeus/releases/k6o-20261214_1943` mit `~/roboter_worktrees/k6o.env` (unverändert) |
+| Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6p.md` mit der ganzen Ausgabe der Probe |
+| Nicht-Ziele | keine Fahrt am Boden (FK-L kommt in einem eigenen Auftrag), keine Raumfahrt, kein `--freikommen`, kein Nav2, kein App-Betrieb; kein Build, keine Änderung an Code, Parametern, Konstanten, `k6o.env` oder Releases außer dem neuen Prüfordner `$SH_PR/k6p`; kein `ros2 topic pub`, kein `ros2 topic echo`, kein `ros2 param set`, kein `ros2 bag`; die Proben (`fkp*.json`) nicht hochladen, nicht in den Bericht (sie enthalten Lagen der Odometrie) |
+| Rückfall | Neu am Jetson nur `$SH_PR/k6p/` (Prüfordner von `k6o.env`) und der Bericht; löschen genügt. Halt jederzeit: Funk-Not-Halt, Not-Halt am Roboter |
+| Bereich und Freigabe | **Nur aufgebockt:** beide Antriebsräder frei in der Luft, Amadeus fest auf dem Bock; höchstens zwei Durchgänge des Programms FK-P. LAB-1 deckt das nicht (das Werkzeug sendet hinter dem Fahrtor in den Glätter); freigegeben wird es durch Christophers Antwort „Probe freigegeben“ auf Nachricht A. Bedingungen: niemand berührt die Räder, nichts liegt an ihnen (Kabel, Kleidung, Finger); Funk-Not-Halt in Christophers Hand (sonst der Not-Halt am Roboter in Reichweite, aber nicht an den Rädern); nur dieser eine Agent am Jetson |
+
+## Regeln
+
+- **Nur die Befehle unten.** Kein `ros2 topic pub` (jeder Befehl auf
+  `/cmd_vel*` führe den Antrieb), kein `ros2 topic echo`, kein
+  `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`, keine
+  Raumfahrt, kein App-Betrieb, kein `systemctl start/stop`, kein `colcon`.
+- **Alle Blöcke ab Schritt 2** mit einem Zeitlimit von 600000 ms ausführen.
+- **Jeder Befehlsblock läuft in einer neuen Shell** und beginnt darum mit
+  `cd`, `source ~/roboter_worktrees/k6o.env` und `D="$SH_PR/k6p"` – so wie
+  unten abgedruckt, nichts weglassen.
+- Keine eigene Code- oder Parameteränderung, kein Commit oder Push.
+- Signale nur als **genau ein** SIGINT an den geprüften Start (Schritt 7);
+  kein `pkill -f`, kein `killall`, kein `kill -9`, nie an die
+  Prozessgruppe. Das Werkzeug selbst endet von allein (oder über sein
+  `timeout`).
+- **Am Roboter läuft nur dieser eine Agent.** Taucht ein anderer Start, ein
+  anderer Agent oder eine fremde Datei im eigenen Prüfordner auf: nichts
+  beenden, nichts starten, Christopher fragen, die Antwort in den Bericht.
+- **Nachrichten an Christopher** nur diese, im Wortlaut: A, B1, B2, D, E,
+  F, N (unten) und die Abbruch-Nachricht X, und Rückfragen in den Fällen
+  dieser Regeln (auch „Ist der Not-Halt am Roboter gelöst?“). **Nach A, B1,
+  B2 und D auf seine Antwort warten**; nach E, F, N und X nicht. Seine
+  Antworten wörtlich mit der Uhrzeit, zu der der Agent sie liest
+  (`date +%T`), in den Bericht.
+- **Abbruch-Nachricht X** (danach sofort, ohne auf Antwort zu warten,
+  Schritt 7): „Bitte sofort den Funk-Not-Halt oder den Not-Halt am Roboter
+  drücken.“ – wenn eine Ausgabe des Werkzeugs (Vorprüfung, Probe oder
+  Nachprüfung) eines dieser Wörter enthält: „Kreisel misst Drehung“,
+  „Kreisel meldet Drehung“, „Laser sieht Bewegung“, „dreht schon“,
+  „fremder Sender“, „fremde Sender“, „fremde Empfänger“, „sendet schon
+  jemand“; oder wenn Christopher meldet, dass Amadeus wackelt, rutscht, ein
+  Rad den Boden berührt oder etwas an ein Rad kommt.
+- **Schreibt Christopher „Stopp“** (er hat einen Halt gedrückt): keine
+  Nachricht, kein weiterer Durchgang, sofort Schritt 7.
+- Ein Durchgang, der mit „ABBRUCH“ endet, wird **nicht wiederholt**; dann
+  gibt es auch keinen zweiten Durchgang.
+
+## Schritt 0 – Bestand
+
+```bash
+date -Iseconds
+cd ~/roboter_worktrees/selbstheilung-v2
+python3 tools/kartierung/roboterknoten.py; echo "exit=$?"
+ls -d ~/.local/share/amadeus/releases/k6o-20261214_1943 ~/roboter_worktrees/k6o.env 2>&1 | sed "s|$HOME|~|g"
+(source ~/roboter_worktrees/k6o.env; [ -e "$SH_PR/k6p" ] && echo "GIBT ES SCHON: k6p" || echo "k6p frei")
+df -B1G --output=avail ~ | tail -n 1; free -m | sed -n 2p
+git status --short
+```
+
+Erwartet: „Keine Amadeus-Knoten aktiv.“ (exit=0); beide Pfade aus `ls`
+vorhanden; „k6p frei“; mindestens **2** GB frei; `git status` gibt nichts
+aus.
+
+- Läuft ein Robotik-Stack: nichts beenden, berichten, Ende.
+- Fehlt das Release oder `k6o.env`, steht „GIBT ES SCHON: k6p“ da, oder
+  zeigt `git status` etwas: berichten, Christopher fragen, ohne seine
+  Antwort nichts starten.
+- Weniger als 2 GB frei: berichten, Ende.
+
+## Schritt 1 – Stand holen
+
+**Woher dieser Auftrag gelesen wird:** Bis zum `git pull` liegt in der
+Arbeitskopie ein älterer Stand. Darum diesen Auftrag zuerst aus dem geholten
+Stand lesen, ohne die Arbeitskopie zu ändern:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2 && git fetch origin claude/blissful-pasteur-s1eivj && git show origin/claude/blissful-pasteur-s1eivj:docs/handkartierung/AUFTRAG.md > /tmp/auftrag_k6p.md && head -n 1 /tmp/auftrag_k6p.md
+```
+
+Erwartet: die Überschrift dieses Auftrags (K-6p). Scheitert `git fetch` an
+der Namensauflösung, den Block einmal nach 30 s wiederholen. Dann:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2 && git status --short && git pull --ff-only && git rev-parse HEAD
+head -n 1 docs/handkartierung/AUFTRAG.md
+echo "src und Werkzeuge der Probe seit dem Build von K-6o: $(git diff --stat 23b2492 HEAD -- src/ tools/kartierung/freikommen_probe.py tools/kartierung/antriebsprobe_richtung.py | wc -l) Zeilen"
+grep -cF "STUFEN = {'FK-P': 'aufgebockt', 'FK-L': 'freies Labor'}" tools/kartierung/freikommen_probe.py
+grep -cF "V_RUECK = -0.036" tools/kartierung/freikommen_probe.py
+grep -cF "RUECKWAERTS_PROBE: Optional[str] = None" src/robot_navigation/robot_navigation/freikommen_spur.py
+grep -cF "ARGUMENTE = ('antrieb', 'stillstand_bestaetigt')" src/robot_bringup/launch/freikommen_probe.launch.py
+(source ~/roboter_worktrees/k6o.env; I="$SH_REL/product-install/robot_bringup/share/robot_bringup"
+ for d in launch/freikommen_probe.launch.py config/nav2_freikommen.yaml config/kollisionsmonitor_raumfahrt.yaml launch/raumfahrt_basis.launch.py; do
+   cmp -s "$I/$d" "src/robot_bringup/$d" && echo "gleich: $d" || echo "ANDERS: $d"; done)
+```
+
+Erwartet: `git status` leer, `pull` ohne Fehler, die Überschrift dieses
+Auftrags, „src und Werkzeuge der Probe seit dem Build von K-6o: 0 Zeilen“
+(dann passt das Release), viermal `1` und viermal „gleich: …“. Jede
+Abweichung: nichts starten, berichten, Ende.
+
+## Schritt 2 – Tests unter Humble und Probelauf am Modell
+
+```bash
+source ~/roboter_worktrees/k6o.env && cd "$SH_SRC" && mkdir -p "$SH_PR/k6p" && \
+env -u CYCLONEDDS_URI ROS_DOMAIN_ID=228 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q -p no:cacheprovider \
+  tools/kartierung/test_freikommen_probe.py tools/kartierung/test_freikommen_probe_ros.py \
+  2>&1 | tail -3 | tee "$SH_PR/k6p/tests.txt"
+python3 tools/kartierung/freikommen_probe.py --modell --stufe FK-P 2>&1 | tail -n 4 | tee "$SH_PR/k6p/modell.txt"
+```
+
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 64 bestanden; die
+Zahl ist nur ein Anhalt); der Probelauf am Modell (ohne Roboter, ohne
+Antrieb) endet mit „Vorschlag Beleg (RUECKWAERTS_PROBE): dieses Archiv – …“
+und „Die Konstanten setzt ein eigener Commit …“. Schlägt etwas fehl:
+Ausgabe ganz in den Bericht, nichts starten, Ende.
+
+## Schritt 3 – Vorbereitung und Freigabe (Nachricht A)
+
+**A:** „Heute fährt Amadeus nicht. Ich möchte mit einer **Antriebsprobe
+rückwärts** messen, ob beide Räder beim Rückwärtsfahren gleich anlaufen und
+wie weit sie nach einem Halt nachlaufen – das ist die letzte Prüfung, bevor
+er sich an engen Stellen selbst durch Zurücksetzen befreien darf. Dafür muss
+Amadeus **aufgebockt** sein, wie bei der Probe am 11.12. Bitte:
+1. Amadeus so aufbocken, dass **beide Antriebsräder frei in der Luft**
+   hängen (mindestens etwa 1 cm über dem Boden). Abstützen unter dem
+   Fahrgestell, nicht unter den Rädern. Er muss fest stehen und darf weder
+   kippen noch rutschen, auch wenn die Räder anlaufen und anhalten.
+2. Nichts darf die Räder berühren: Kabel, Kleidung, Finger weg.
+3. Den Not-Halt am Roboter **lösen** (die Radsensoren antworten nur dann).
+   Den **Funk-Not-Halt** in die Hand nehmen; hast du ihn nicht, so stehen,
+   dass du den Not-Halt am Roboter erreichst, aber nicht an die Räder
+   kommst.
+4. Amadeus ab jetzt nicht mehr berühren und nicht anstoßen: Beim Start
+   misst der Kreisel seinen Nullpunkt, und wackelt Amadeus auf dem Bock,
+   bricht die Probe ab. Ich starte zuerst nur die Basis (etwa 1 Minute, die
+   Räder drehen dabei nicht) und frage dich vor jedem Durchgang.
+5. Ein Durchgang dauert etwa 3 Minuten: Die Räder drehen langsam rückwärts
+   (etwa 2 Umdrehungen je Minute), dazwischen kurz vorwärts, mit Halten
+   dazwischen. Geplant ist ein Durchgang, höchstens zwei.
+6. Bitte nur diesen einen Agenten am Jetson laufen lassen.
+
+**Bei jedem Problem an den Rädern – Amadeus wackelt oder rutscht, ein Rad
+berührt den Boden, ein Kabel oder Stoff kommt an ein Rad, ein komisches
+Geräusch: sofort Funk-Not-Halt bzw. Not-Halt am Roboter, erst dann mir
+‚Stopp‘ schreiben.** Während eines Durchgangs lese ich deine Nachrichten
+erst danach. Der NOT-AUS der App wirkt heute nicht (kein App-Betrieb).
+Wenn du die Probe so freigibst, schreib bitte **‚Probe freigegeben‘** und
+**‚bereit‘**, sobald Amadeus aufgebockt ist und du an deinem Platz stehst.“
+
+Ohne die ausdrückliche Antwort „Probe freigegeben“ (oder eindeutig
+gleichbedeutend, etwa „freigegeben“): nichts mit Antrieb starten, einmal
+nachfragen; bleibt sie aus: berichten, Ende (es läuft nichts). Schritt 4
+erst, wenn Christopher „Probe freigegeben“ **und** „bereit“ geschrieben hat;
+fehlt „bereit“, darauf warten.
+
+## Schritt 4 – Kette der Probe mit Antrieb starten
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6p"; mkdir -p "$D"
+if python3 tools/kartierung/roboterknoten.py --still && python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft > /dev/null; then
+  nohup env --default-signal=INT ros2 launch robot_bringup freikommen_probe.launch.py \
+    antrieb:=true stillstand_bestaetigt:=true > "$D/start.log" 2>&1 < /dev/null &
+  echo $! > "$D/start.pid"; echo "PID $(cat "$D/start.pid")"; sleep 60
+  grep -E "Antriebsprobe rückwärts MIT Antrieb|Raumfahrt-Basis MIT Antrieb|Anfahrverhalten bestaetigt" "$D/start.log" | sed -E "s|$HOME|~|g" | cut -c1-200
+  grep -E "\[ERROR\]|Traceback" "$D/start.log" | sed -E "s|$HOME|~|g; s/-?[0-9]+\.[0-9]+/#/g" | cut -c1-200 | head -n 10
+  python3 tools/kartierung/freikommen_probe.py --stufe FK-P --nur-vorpruefung 2>&1 | tee "$D/vorpruefung1.txt"; echo "rc=${PIPESTATUS[0]}"
+else
+  echo "LÄUFT SCHON – nichts gestartet"
+fi
+```
+
+Erwartet: kein „LÄUFT SCHON“ (sonst: nichts starten, nichts beenden,
+berichten, Ende). Im Protokoll stehen „Antriebsprobe rückwärts MIT Antrieb:
+Kette ab dem Glätter ohne Fahrtor. …“, „Raumfahrt-Basis MIT Antrieb …“ und
+„Anfahrverhalten bestaetigt: Beschleunigen 100 ms, Bremsen 100 ms, …“; keine
+Fehlerzeile. `vorpruefung1.txt` endet mit „Vorprüfung: frei“, Rückgabe 0.
+
+- **Nicht frei, und alle Gründe sind „Kreisel fehlt oder ist veraltet“,
+  „Zustand von base_hardware fehlt oder ist veraltet“, „Odometrie … fehlt
+  oder ist veraltet“, „Laser … fehlt oder ist veraltet“ oder „… hört nicht
+  auf /cmd_vel_nav“ (die Kette kommt nach 10 s, der Antrieb nach 24 s):**
+  alle 20 s nur die Zeile mit `--nur-vorpruefung` wiederholen
+  (`vorpruefung1b.txt`, `vorpruefung1c.txt` …), höchstens 2 Minuten:
+
+  ```bash
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6p"; V=vorpruefung1b
+  python3 tools/kartierung/freikommen_probe.py --stufe FK-P --nur-vorpruefung 2>&1 | tee "$D/$V.txt"; echo "rc=${PIPESTATUS[0]}"
+  ```
+
+- **Nicht frei mit „Radsensoren nicht gesund“, „Stillstand nicht messbar“,
+  „Anfahrzeit … ms statt 100 ms“, „Parameter von base_hardware nicht
+  lesbar“ oder „NOT-AUS gemeldet“** (und sonst nur Gründe aus dem Punkt
+  davor): Das heilt nicht durch Warten. Einmal fragen: „Ist der Not-Halt am
+  Roboter gelöst?“ (auf Antwort warten). Dann Schritt 7 ohne Nachricht E,
+  dann **N:** „Ich starte die Basis neu, Amadeus bitte nicht berühren.“, die
+  Dateien beiseitelegen und Schritt 4 **einmal** wiederholen:
+
+  ```bash
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6p"
+  mkdir "$D/start1" && mv "$D"/start.log "$D"/start.pid "$D"/vorpruefung1*.txt "$D"/ende.txt "$D/start1/" 2>/dev/null; ls "$D/start1"
+  ```
+
+  Danach nicht frei: wie der übernächste Punkt.
+- **Ein Grund mit „Kreisel meldet Drehung“, „dreht schon“, „fremde“ oder
+  „sendet schon jemand“:** **X**, Schritt 7.
+- **„… lässt rückwärts nicht durch (min_velocity …)“, jeder andere Grund,
+  oder nach 2 Minuten bzw. nach dem Neustart nicht frei:** Gründe in den
+  Bericht, Schritt 7, dann **F:** „Die Probe findet heute nicht statt: Die
+  Prüfung vor dem Start war nicht frei (Gründe im Bericht). Bitte den
+  Not-Halt am Roboter drücken.“, Ende.
+
+## Schritt 5 – Erster Durchgang (Nachricht B1)
+
+**B1:** „Die Basis läuft, die Prüfung ist frei. Gleich drehen die Räder
+etwa 3 Minuten lang langsam, meist rückwärts. Bitte Abstand halten,
+Funk-Not-Halt in der Hand. Während dieser Zeit lese ich keine Nachrichten:
+Bei jedem Problem zuerst den Funk-Not-Halt drücken, dann schreiben.
+Schreib **‚los‘**, wenn ich anfangen soll.“
+
+Nach „los“ (oder eindeutig gleichbedeutend):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6p"
+timeout -s INT 420 python3 tools/kartierung/freikommen_probe.py --stufe FK-P --freigabe FK-P --aufgebockt \
+  --json "$D/fkp1.json" 2>&1 | tee "$D/fkp1.txt"; echo "rc=${PIPESTATUS[0]}"
+sleep 2
+python3 tools/kartierung/freikommen_probe.py --stufe FK-P --nur-vorpruefung 2>&1 | tee "$D/nach1.txt"; echo "rc=${PIPESTATUS[0]}"
+```
+
+Erwartet: „Vorprüfung frei; Probe FK-P beginnt.“, die Phasen S, V, K, A je
+fünfmal, danach je Phase eine Zeile „Phase … : links Verzug … s, … rechts
+…; Anlaufunterschied … s; Gleichlauf …; Rampe des Glätters …; Monitor
+reicht rückwärts durch …“, die Zeilen „Vorschlag Anhalteweg
+(ANHALTEWEG_M): …“, „Vorschlag Frist ohne Fortschritt: …“, „Vorschlag
+Beleg (RUECKWAERTS_PROBE): …“ oder „KEIN Vorschlag Beleg …“ und „Die
+Konstanten setzt ein eigener Commit …“; Rückgabe 0; danach `nach1.txt` mit
+„Vorprüfung: frei“ (die Räder stehen wieder).
+
+- **Ein Wort aus der Regel zu X** in `fkp1.txt` oder `nach1.txt`: **X**,
+  Schritt 7.
+- **Jeder andere „ABBRUCH“** (auch „vor dem Start“, „Signal“ oder
+  „base_hardware: …“, etwa nach einem Funk-Not-Halt) oder eine andere
+  Rückgabe als 0: kein zweiter Durchgang, Schritt 6 (nur die Frage D),
+  dann Schritt 7.
+- Steht „KEIN Vorschlag Beleg“ oder „NICHT FAHREN“ da: so in den Bericht;
+  das ist ein Ergebnis, kein Abbruch.
+
+## Schritt 6 – Beobachtung (Nachricht D) und höchstens ein zweiter Durchgang (Nachricht B2)
+
+**D:** „Danke, der Durchgang ist fertig. Ist dir an den Rädern etwas
+aufgefallen – lief ein Rad später an als das andere, lief eines nach, ein
+Ruck oder Geräusch, hat Amadeus auf dem Bock gewackelt? Kurz beschreiben
+oder ‚nein‘.“ Die Antwort wörtlich in den Bericht.
+
+Einen zweiten Durchgang nur, wenn der erste ohne „ABBRUCH“ mit Rückgabe 0
+endete **und** Christopher von sich aus noch einen möchte. Dann **B2:**
+„Gut, noch ein Durchgang, wieder etwa 3 Minuten. Bitte Abstand halten,
+Funk-Not-Halt in der Hand. Schreib **‚los‘**, wenn ich anfangen soll.“ Nach
+„los“ derselbe Block wie in Schritt 5 mit `fkp2.json`, `fkp2.txt` und
+`nach2.txt`; dieselben Regeln. Danach Schritt 7.
+
+## Schritt 7 – Ende (Nachricht E)
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6p"
+P=$(cat "$D/start.pid")
+if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q 'launch .*freikommen_probe.launch.py'; then
+  kill -INT "$P"; echo "SIGINT an $P"
+else
+  echo "PID $P ist nicht der Start – kein Signal"
+fi
+sleep 30
+python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft | tee "$D/ende.txt"; echo "laeuft=${PIPESTATUS[0]}"
+for s in SIGTERM SIGKILL; do echo "$s: $(grep -c "escalating to '$s'" "$D/start.log")"; done | tee -a "$D/ende.txt"
+echo "Traceback: $(grep -c Traceback "$D/start.log")  ERROR: $(grep -c '\[ERROR\]' "$D/start.log")" | tee -a "$D/ende.txt"
+grep -E "\[ERROR\]" "$D/start.log" | sed -E "s|$HOME|~|g; s/-?[0-9]+\.[0-9]+/#/g; s/\[[0-9]+\]//g" | cut -c1-160 | sort | uniq -c | head -n 12
+```
+
+Erwartet: „SIGINT an …“, danach „Nichts läuft.“ Läuft noch etwas: kein
+weiteres Signal; `--laeuft` alle 15 s wiederholen, bis 90 s nach dem
+SIGINT; bleibt etwas übrig: berichten. Nach „Nichts läuft.“ (außer im Fall
+„ohne Nachricht E“ aus Schritt 4):
+
+**E:** „Fertig, danke. Bitte jetzt den Not-Halt am Roboter drücken und
+Amadeus erst danach vom Bock nehmen. Den Bericht bekommst du gleich.“
+
+## Schritt 8 – Bericht
+
+Datei `~/handkartierung_bericht_k6p.md`, ohne Karten, Koordinaten und
+Adressen, Pfade mit `~`, nur Texte der Werkzeuge:
+
+1. Stand (HEAD), Schritte 0 bis 2 (Ausgaben, `tests.txt`, `modell.txt`);
+   Christophers Antwort auf A wörtlich mit Datum und Uhrzeit.
+2. Schritt 4: die Zeilen aus `start.log`, Fehlerzeilen,
+   `vorpruefung1*.txt` ganz; bei einem Neustart auch die Dateien aus
+   `start1/` und der Grund.
+3. **`fkp1.txt` ganz** (und `fkp2.txt`, falls es einen zweiten Durchgang
+   gab), `nach1.txt` (`nach2.txt`), Christophers Antwort auf D wörtlich.
+4. Schritt 7: SIGINT-Zeile, `--laeuft`, SIGTERM/SIGKILL, ERROR nach Art,
+   Traceback.
+5. Antworten auf die Fragen 1 bis 4, **jeweils nur mit den Zahlen und
+   Sätzen des Werkzeugs** (keine eigene Deutung); alles, was nicht lief
+   oder abwich, und welche Nachrichten F, N, X gesendet wurden und warum.
+
+Die Proben (`$SH_PR/k6p/fkp*.json`) bleiben am Jetson liegen; nicht
+löschen, nicht kopieren, nicht in den Bericht.
+
+## Ende
+
+Kein Commit, kein Push. An Christopher zuletzt nur: „K-6p fertig, Bericht
+unter ~/handkartierung_bericht_k6p.md.“
