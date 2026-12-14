@@ -662,6 +662,34 @@ Lauf (Einzelheiten: `tools/simulation/README_RAUMFAHRT.md`, Abschnitt
   (`produkt_wie_abzug`) in jedem Lauf fehl; Grund war der neue Parameter
   der Selbstheilung, nicht das Fahren.
 
+### 2.29 Reihe mit Freikommen auf G4 (Simulation, 14.12.2026)
+
+Dieselben 24 Fahrten mit den Schaltern wie am Roboter (Wiederfinden
+`suchen` mit `bewegung_scharf`) und `freikommen` (Christopher:
+„Freikommen-Reihe fahren“).
+
+- **Gerades Freikommen greift im Bogen fast nie:** 21 Anfragen, 2
+  Rückfahrten; 12-mal lehnte das Fahrtor ab, weil vor dem Halt kein
+  gerader, eben gefahrener Rückweg lag (`spur_zu_kurz`). Das bestätigt
+  10.24: Im Bogen hilft erst das gebogene Zurücksetzen.
+- **Absturz des Knotens `freikommen` gefunden und behoben:** Nach der
+  ersten gelungenen Rückfahrt starb er an einer Regel von rclpy (eine
+  Protokollstufe je Aufrufstelle, auch unter Humble). Am Roboter wäre die
+  erste Raumfahrt mit `--freikommen` mit „Zurücksetzen antwortet nicht“
+  geendet. Behoben in `1285388`; jeder Build für Raumfahrten mit
+  `--freikommen` muss diesen Stand enthalten. K-6p und FK-L sind nicht
+  betroffen (eigenes Werkzeug).
+- Angekommen 3 statt 6 wie in der Grundlinie; in jeder dieser Fahrten
+  brach Nav2 selbst ab, das Freikommen kam erst danach. Dieselbe Fahrt
+  streut von Lauf zu Lauf stark; ob die Schalter Ankünfte kosten, zeigen
+  erst wiederholte Läufe.
+- Offen: Nach einer Rückfahrt von 0,32 m innerhalb aller Grenzen brach
+  das Fahrtor mit `ecke` ab, obwohl die Simulation die Ecken unter 2 mm
+  neben der Spur misst; nicht untersucht.
+- Dafür nötig war: Die Simulation sendet seit `7b667e6` die Raddrehung
+  wie base_hardware (nur mit `freikommen=true`); vorher sperrte das
+  Fahrtor in der Simulation jede Rückfahrt.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

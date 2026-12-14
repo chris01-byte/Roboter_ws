@@ -24,8 +24,14 @@ ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
   erfundene Flurwohnungen, Grundlinie mit allen Schaltern auf Vorgabe:
   angekommen 6 von 24, keine Berührung. Enge Türen von 0,66 und 0,69 m sind
   die Hauptstelle („collision ahead“, teils findet der Planer keinen Weg),
-  wie in K-6o. Nächster Schritt der Simulation: dieselbe Liste mit den
-  Schaltern der Raumfahrt und mit `freikommen`.
+  wie in K-6o.
+- **Reihe mit Freikommen auf G4 (KONZEPT 2.29):** Gerades Freikommen greift
+  im Bogen fast nie (21 Anfragen, 2 Rückfahrten, 12-mal „Spur zu kurz“).
+  **Fehler gefunden und behoben:** Der Knoten `freikommen` stürzte nach der
+  ersten Rückfahrt ab (Protokollstufe, auch unter Humble); behoben in
+  `1285388`. Jeder Build für Raumfahrten mit `--freikommen` muss ihn
+  enthalten (K-6p und FK-L nicht betroffen). Offen: ein Abbruch `ecke` des
+  Fahrtors nach einer Rückfahrt innerhalb aller Grenzen; Streuung.
 - **Gegenproben an der echten Wohnung bisher:** keine.
 
 **14.12.2026 (abends): K-6o ausgeführt (mit Antrieb, neuer Build) und

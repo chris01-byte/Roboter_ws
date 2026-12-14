@@ -4212,11 +4212,57 @@ Befunde:
    Stands, kein Merkmal einer Wohnung. Ein Läufer je Szenario; ob einzelne Fahrten knapp
    scheitern oder sicher, zeigt erst ein zweiter Lauf.
 
-**Nächster Schritt (offen):** dieselbe Liste mit den Schaltern der Raumfahrt am Roboter
-(Wiederfinden `suchen` mit `bewegung_scharf`) und zusätzlich mit `freikommen`. Erwartung nach
-KONZEPT 10.24: Gerades Freikommen hilft im Bogen selten; das gebogene Zurücksetzen und die
-Engstellen des Planers sind die eigentlichen Hebel. Jede Änderung zuerst auf G4 (und G1, G2),
-erst danach eine Gegenprobe an der echten Wohnung (KONZEPT 10.25).
+### Reihe mit Freikommen auf G4 (14.12.2026)
+
+`g4_flur_s1_freikommen.json` bis `s4`: dieselben 24 Fahrten, Schalter wie die Raumfahrt am
+Roboter (Wiederfinden `suchen` mit `bewegung_scharf`) und `freikommen`; Erwartungen wie das
+Paket Freikommen auf G1 (`fk_g1_tuer075_freikommen`). Je Szenario ein Lauf (Stand 7b667e6);
+zwei Läufe kamen nicht an (Lebenszyklus-Knoten nach 120 s nicht aktiv; mit den Schaltern
+starten mehr Knoten, zwei Simulationen nebeneinander lasten vier Kerne aus) und sind einmal
+einzeln wiederholt.
+
+Zwei Befunde vor und in der Reihe:
+
+1. **Die Simulation sendete keine Raddrehung** (`/fusion/hwt601/wheel_odom_raw`); seit der
+   Anlauf-Sicherung (F0) sperrte das Fahrtor deshalb jede Rückfahrt (`raeder_alt`). Seit 7b667e6
+   sendet die Anlage sie mit `freikommen=true` (20 Hz, Werte wie `/odom`).
+2. **Der Knoten `freikommen` stürzte nach einer gelungenen Rückfahrt ab** (0,17 m, dann
+   `ValueError: Logger severity cannot be changed between calls` in `_veroeffentlichen`): rclpy
+   erlaubt je Aufrufstelle nur eine Protokollstufe, unter Humble wie unter Jazzy. Am Roboter wäre
+   die erste Raumfahrt mit `--freikommen` genauso geendet („Zurücksetzen antwortet nicht“).
+   Behoben in 1285388 (`protokoll_schreiben`, je Stufe eine Aufrufstelle, mit Test und
+   Gegenprobe).
+
+Ergebnis (24 Fahrten, keine Berührung):
+
+| | Reihe mit Freikommen | Grundlinie (dieselben Fahrten) |
+|---|---|---|
+| angekommen | 3 | 6 |
+| Anfrage ans Freikommen | 21 Fahrten | – |
+| Rückfahrt | 2 Fahrten | – |
+
+- **Gerades Freikommen greift im Bogen fast nie:** 21 Anfragen, 2 Rückfahrten. 12-mal lehnte das
+  Fahrtor mit `spur_zu_kurz` ab (vor dem Halt kein gerader, eben gefahrener Rückweg), dazu
+  `haltebereich_belegt` (3) und `keine_engstelle` (4, Kennwort des Knotens). Die Meldung an den
+  Nutzer ist dann „Festgefahren. Zurücksetzen geht hier nicht …“. Das bestätigt die Erwartung aus
+  KONZEPT 10.24: Im Bogen hilft erst das gebogene Zurücksetzen.
+- **Weniger angekommen (3 statt 6) ist nicht dem Freikommen zuzuschreiben:** In jeder dieser
+  Fahrten brach Nav2 selbst ab („Controller patience exceeded“ nach Sekunden „collision ahead“),
+  erst danach fragte der Baum das Freikommen an; ohne Freikommen endet derselbe Abbruch mit
+  Action-Status 6. Dieselbe Fahrt streut von Lauf zu Lauf stark (z. B. 4- statt 42-mal
+  „collision ahead“); ob die Schalter Ankünfte kosten, zeigen erst wiederholte Läufe beider
+  Reihen.
+- **Nach der Berichtigung** (Stand 1285388, beide Fahrten mit Rückfahrt erneut): Der Knoten
+  überlebt. `fk_g4s3_norda_west` setzte 0,32 m zurück (0,036 m/s, Überstand und Achse neben der
+  Spur je unter 2 mm), dann brach das Fahrtor mit `ecke` ab („eine Ecke wich von der eben
+  befahrenen Spur ab“), und die Fahrt endete. Warum das Fahrtor eine Ecke über seiner Grenze sah,
+  während die Simulation unter 2 mm misst, ist nicht untersucht. `fk_g4s4_nordb_sueda` setzte
+  diesmal nicht zurück (`spur_zu_kurz`).
+
+**Nächste Schritte (offen):** wiederholte Läufe beider Reihen (Streuung); die Abweichung der
+Ecke im Fahrtor gegen die Messung der Simulation; danach das gebogene Zurücksetzen und die
+Engstellen des Planers als eigentliche Hebel, je zuerst auf G4 (und G1, G2), erst danach eine
+Gegenprobe an der echten Wohnung (KONZEPT 10.25).
 
 ## Tests
 
