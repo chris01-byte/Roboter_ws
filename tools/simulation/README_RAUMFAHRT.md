@@ -4117,6 +4117,107 @@ hält und der Planer noch einen Weg findet (zwischen 0,56 m, Planer gesperrt, un
 fährt durch; oder gerade Anfahrt mit kleinem Winkelfehler), mit einem eigenen Probelauf und einer neuen
 festen Liste für b, e, g, h, j, k.
 
+## Familie G4 „Flurwohnung“ (14.12.2026, KONZEPT 10.25)
+
+**Warum:** Die Karte der echten Wohnung bleibt zu Hause (KONZEPT 10.25, Entscheidung des
+Projektinhabers). Geprüft wird an erfundenen Wohnungen, die die gemessenen Arten schwieriger
+Stellen enthalten, je mit Streuung; kein Maß stammt aus der echten Wohnung (KONZEPT 10.14).
+Die echte Wohnung kommt später nur als Gegenprobe am Jetson dazu, nie zum Einstellen.
+
+Dateien: `raumfahrt_familie.py` (Erzeuger), `raumfahrt_grundrisse/g4_flur_s1.json` bis
+`g4_flur_s4.json`, `test_raumfahrt_familie.py`, Grundlinie unter
+`raumfahrt_grundlinie/g4_s1/` bis `g4_s4/`.
+
+Aufbau jeder Wohnung (x längs des Flurs):
+
+    NordA (Möbelgang, Ziel dahinter) | NordB (enge Tür im Bogen am Flurende)
+    West | Flur mit Garderobe                                    | Ost (Tür am Flurende)
+    SuedA (enge Tür)                 | SuedB (enge Tür im Bogen am Flurende)
+
+| Größe | Spanne (allgemein) | Wahl |
+|---|---|---|
+| Innenwände | 9, 12, 18, 24 cm | geschichtet: jede kommt vor |
+| Flur | 0,96 bis 1,26 m breit, 4,2 bis 6,0 m lang | Breite geschichtet (jedes Viertel) |
+| Türen, lichte Breite | schmal 0,66 / 0,69 / 0,72 m, breiter 0,78 / 0,81 / 0,87 m | NordB, SuedA, SuedB immer schmal |
+| Tür im Bogen bis zur Stirnwand | 0 (bündig in der Ecke), 0,12, 0,24, 0,45 m | geschichtet |
+| Garderobe im Flur | 0,24 bis 0,36 m tief, daneben mindestens 0,72 m | jede Wohnung eine |
+| Gang zwischen Möbeln (NordA) | 0,66 / 0,72 / 0,78 / 0,84 m | geschichtet; 0,60 m bleibt außen vor (KONZEPT 10.24) |
+
+Jedes Zimmer hat eigene Maße, zwei Möbel an verschiedenen Wänden und ein schräg stehendes
+Möbel. **Befund vor dem ersten Lauf:** Mit gleich tiefen Zimmern und je einem Schrank war der
+Vollscan an fast jedem Start mehrdeutig (Zweitbester in einem anderen Zimmer, Bestenabstand
+1,00 bis 1,12 statt 1,15). Die Startplätze sucht der Erzeuger mit dem Produktcode
+(`startplatz_suchen`: Vollscan eindeutig und richtig, Freiraum mindestens 0,30 m), wie die
+Startplätze von G1 und G2; sie stehen im Manifest und werden wiederverwendet, solange die Welt
+gleich bleibt.
+
+```bash
+python3.12 tools/simulation/raumfahrt_familie.py --schreiben   # nach Änderungen am Erzeuger (sucht Startplätze, etwa 2 min)
+python3.12 tools/simulation/raumfahrt_familie.py --pruefen
+python3.12 tools/simulation/raumfahrt_sim.py --alle --manifest tools/simulation/raumfahrt_grundrisse/g4_flur_s1.json --ausgabe <ORDNER> --domain 96
+```
+
+Die Simulation braucht `ros-jazzy-rmw-cyclonedds-cpp`; in der Cloud-Umgebung fehlte es am
+14.12.2026 (jeder Lauf endete sofort mit „RMW implementation not installed“) und wurde
+nachinstalliert.
+
+**Befund nebenbei:** Seit der Selbstheilung (KONZEPT 10.22) schlug `produkt_wie_abzug` in jedem
+Lauf mit allen Schaltern auf Vorgabe fehl, auch auf G0 bis G2 (neuer Parameter
+`hwt_release_without_explorer`, im Kern immer true). Behoben mit `ABZUG_NEU_IM_PRODUKT`
+(0ebb17c); die Referenz bleibt unverändert.
+
+### Grundlinie G4 (Stand 0ebb17c, je Szenario ein Lauf, alle Schalter auf Vorgabe)
+
+24 gültige Läufe; ein Lauf kam nicht an (alle Lebenszyklus-Knoten nach 120 s nicht aktiv, vor
+jeder Fahrt) und ist genau einmal wiederholt (`g4s4_nordb_sueda`). Alle Vorbedingungen erfüllt,
+Stand einheitlich.
+
+| Fahrt (Art der letzten Stelle) | angekommen |
+|---|---|
+| Tür am Flurende, gerade Anfahrt | 3 von 4 |
+| enge Tür im Bogen nahe am Flurende (NordB) | 2 von 4 |
+| enge Tür im Bogen am Flurende (SuedB) | 1 von 4 |
+| heraus im Bogen, hinein im Bogen (NordB → SuedA) | 0 von 4 |
+| im Bogen hinein, dann Gang zwischen Möbeln (Ost → NordA) | 0 von 4 |
+| durch den Möbelgang heraus, an der Garderobe vorbei (NordA → West) | 0 von 4 |
+| **zusammen** | **6 von 24, keine Berührung** |
+
+Je Türbreite (Tür durchfahren / davor hängen geblieben, Endlage höchstens 0,7 m von der Tür):
+
+| Tür | durchfahren | davor hängen geblieben |
+|---|---|---|
+| 0,66 m | 0 | 6 |
+| 0,69 m | 4 | 6 |
+| 0,72 m | 3 | 0 |
+| 0,78 m | 6 | 0 |
+| 0,81 m | 2 | 0 |
+| 0,87 m | 4 | 1 |
+
+Dazu 5 Halte nicht an einer Tür (davon 3 ohne jede Fahrt: der Planer fand keinen Weg).
+
+Befunde:
+
+1. **Keine Berührung** in 24 Läufen; engster Abstand des Gehäuses während der Fahrt 5 bis 28 cm.
+2. **Enge Türen um 0,66 und 0,69 m** sind die Hauptstelle: Davor meldet der Regler meist 30- bis
+   94-mal „collision ahead“, dann bricht Nav2 ab (Action-Status 6). Ab 0,72 m kam Amadeus durch
+   jede Tür, die er erreichte; einzige Ausnahme: ein Halt vor einer 0,87-m-Tür mit 16 Halten des
+   Kollisionsmonitors (`g4s3_west_suedb`, nicht weiter untersucht).
+3. **Planer ohne Weg:** In 3 Läufen fuhr Amadeus gar nicht los: Der Planer fand keinen Weg durch
+   eine Tür von 0,66 oder 0,69 m („Weg versperrt“ nach viermal Neuplanen). In 2 weiteren meldete
+   er unterwegs Planerfehler. Andere Türen derselben Breite plante er (globale Kostenkarte mit
+   Kreis 0,28 m auf 5-cm-Raster: ob ein Weg durch eine solche Tür bleibt, hängt von der Lage der
+   Zellen ab).
+4. **Einordnung:** Das sind dieselben Arten wie in K-6o (68-cm-Türen mit „collision ahead“,
+   Planer ohne Weg), jetzt an vier erfundenen Wohnungen: ein allgemeines Verhalten des heutigen
+   Stands, kein Merkmal einer Wohnung. Ein Läufer je Szenario; ob einzelne Fahrten knapp
+   scheitern oder sicher, zeigt erst ein zweiter Lauf.
+
+**Nächster Schritt (offen):** dieselbe Liste mit den Schaltern der Raumfahrt am Roboter
+(Wiederfinden `suchen` mit `bewegung_scharf`) und zusätzlich mit `freikommen`. Erwartung nach
+KONZEPT 10.24: Gerades Freikommen hilft im Bogen selten; das gebogene Zurücksetzen und die
+Engstellen des Planers sind die eigentlichen Hebel. Jede Änderung zuerst auf G4 (und G1, G2),
+erst danach eine Gegenprobe an der echten Wohnung (KONZEPT 10.25).
+
 ## Tests
 
 ```bash
@@ -4125,6 +4226,7 @@ python3.12 -m pytest tools/simulation/test_raumfahrt_grundlinie.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_stoerungen.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_messgroessen.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_grundrisse.py -q
+python3.12 -m pytest tools/simulation/test_raumfahrt_familie.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_lagenschau.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_nachbewerten.py -q
 python3.12 -m pytest tools/simulation/test_raumfahrt_freikommen.py -q

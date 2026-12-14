@@ -638,6 +638,30 @@ Selbstheilung nach Sensor-Halt, Startplatz 20 cm, 14 Raumfahrten (Archiv
   Eine Änderung nur am Kollisionsmonitor hätte in K-6o keine Fahrt
   gerettet.
 
+### 2.28 Grundlinie der Familie G4 (Simulation, 14.12.2026)
+
+Vier erfundene Flurwohnungen (10.25, `tools/simulation/raumfahrt_familie.py`),
+je sechs Fahrten, heutiger Stand mit allen Schaltern auf Vorgabe, je ein
+Lauf (Einzelheiten: `tools/simulation/README_RAUMFAHRT.md`, Abschnitt
+„Familie G4“).
+
+- **Angekommen 6 von 24, keine Berührung.** Tür am Flurende bei gerader
+  Anfahrt 3 von 4; enge Tür im Bogen am Flurende 3 von 8; heraus und
+  hinein im Bogen 0 von 4; durch den Gang zwischen Möbeln hinein oder
+  heraus 0 von 8.
+- **Je Türbreite:** 0,66 m nie durchfahren (6-mal davor hängen geblieben),
+  0,69 m 4-mal durch und 6-mal davor, ab 0,72 m durch jede erreichte Tür
+  außer einmal (0,87 m, Halte des Kollisionsmonitors, nicht untersucht).
+- **Wie er hängen bleibt:** vor engen Türen meist 30- bis 94-mal
+  „collision ahead“ des Reglers, dann Abbruch von Nav2; in 3 Läufen fand
+  schon der Planer keinen Weg durch eine 0,66- oder 0,69-m-Tür.
+- **Einordnung:** dieselben Arten wie in K-6o (2.27), an vier verschiedenen
+  Wohnungen: ein allgemeines Verhalten des heutigen Stands, kein Merkmal
+  der echten Wohnung. Engster Abstand des Gehäuses 5 bis 28 cm.
+- Nebenbei behoben: Seit 10.22 schlug in der Simulation eine Vorbedingung
+  (`produkt_wie_abzug`) in jedem Lauf fehl; Grund war der neue Parameter
+  der Selbstheilung, nicht das Fahren.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

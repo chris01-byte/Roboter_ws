@@ -19,8 +19,13 @@ ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
   Werts; zuerst bestehen Änderungen auf gespielten Grundrissen. Die Karte
   bleibt zu Hause (Christopher: „Ja so vorgehen“): In der Cloud entsteht
   eine Familie gespielter Grundrisse mit den gemessenen Arten von Stellen
-  (G4, in Arbeit), die echte Wohnung kommt später nur als Gegenprobe am
-  Jetson dazu.
+  (G4), die echte Wohnung kommt später nur als Gegenprobe am Jetson dazu.
+- **Familie G4 gebaut und gefahren (Simulation, KONZEPT 2.28):** vier
+  erfundene Flurwohnungen, Grundlinie mit allen Schaltern auf Vorgabe:
+  angekommen 6 von 24, keine Berührung. Enge Türen von 0,66 und 0,69 m sind
+  die Hauptstelle („collision ahead“, teils findet der Planer keinen Weg),
+  wie in K-6o. Nächster Schritt der Simulation: dieselbe Liste mit den
+  Schaltern der Raumfahrt und mit `freikommen`.
 - **Gegenproben an der echten Wohnung bisher:** keine.
 
 **14.12.2026 (abends): K-6o ausgeführt (mit Antrieb, neuer Build) und
