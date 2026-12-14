@@ -98,6 +98,16 @@ HECK_PUNKTE = 5
 # Start der Raumfahrt darf Freikommen mit Antrieb nicht starten.
 RUECKWAERTS_PROBE: Optional[str] = None
 
+# Eckenabstand (Anlauf-Sicherung, KONZEPT 10.19 Befund und 10.20 b): Waehrend
+# der Rueckfahrt liegt jede Ecke des Gehaeuses hoechstens so weit neben
+# derselben Ecke einer Spurlage (Linie durch die Ecke an der Startlage und an
+# den eingefrorenen Kettenlagen). auf_kette prueft Achse und Heckkante; laeuft
+# ein Rad verzoegert an, schwenkt aber die Bugecke am weitesten aus (Hebel
+# 0,31 m vor der Achse). 15 mm lassen vom Rand (2 cm) 5 mm fuer Pruefabstand,
+# Anhalten und Gierdrift.
+ECKE_MAX_M = 0.015
+GRUND_ECKE = 'ecke'
+
 # Gruende, aus denen keine Rueckfahrt zulaessig ist (Stand des Fahrtors,
 # Meldungen des mission_manager).
 GRUND_KEINE_SPUR = 'keine_spur'
@@ -193,6 +203,50 @@ def auf_kette(kette: Sequence[Sequence[float]], start: Sequence[float],
             for px, py in heckpunkte(x, y, gier, 0.0))
     except (TypeError, ValueError, IndexError):
         return False
+
+
+def ecken(x: float, y: float, gier: float) -> Tuple[Tuple[float, float], ...]:
+    """Die vier Ecken des Gehaeuses (Fussabdruck ohne Polster) in der Lage.
+
+    Reihenfolge: hinten links, hinten rechts, vorn links, vorn rechts.
+    """
+    c, s = math.cos(gier), math.sin(gier)
+    return tuple(
+        (x + c * laengs - s * quer, y + s * laengs + c * quer)
+        for laengs, quer in ((-HECK_M, HALBE_BREITE_M), (-HECK_M, -HALBE_BREITE_M),
+                             (BUG_M, HALBE_BREITE_M), (BUG_M, -HALBE_BREITE_M)))
+
+
+def eckenabstand_m(kette: Sequence[Sequence[float]], start: Sequence[float],
+                   x: float, y: float, gier: float) -> float:
+    """Groesster Abstand einer Ecke von derselben Ecke der Spurlagen [m].
+
+    Fuer jede Ecke: Abstand der Ecke in der jetzigen Lage von der Linie
+    durch dieselbe Ecke an der Startlage und an den Kettenlagen (neu nach
+    alt, wie bei der Aktivierung eingefroren); zurueck kommt der groesste.
+    Ohne Kette oder bei Unlesbarem: unendlich (fail-closed).
+    """
+    try:
+        if not kette or len(start) != 3 or not _endlich(x, y, gier, *start):
+            return math.inf
+        lagen = [tuple(start)] + [tuple(glied[:3]) for glied in kette]
+        if not all(len(lage) == 3 and _endlich(*lage) for lage in lagen):
+            return math.inf
+        linien = [ecken(*lage) for lage in lagen]
+        jetzt = ecken(x, y, gier)
+        groesster = 0.0
+        for i, (px, py) in enumerate(jetzt):
+            punkte = [linie[i] for linie in linien]
+            if len(punkte) == 1:
+                abstand = math.hypot(px - punkte[0][0], py - punkte[0][1])
+            else:
+                abstand = min(
+                    _abstand_strecke(px, py, *punkte[k], *punkte[k + 1])
+                    for k in range(len(punkte) - 1))
+            groesster = max(groesster, abstand)
+        return groesster
+    except (TypeError, ValueError, IndexError):
+        return math.inf
 
 
 class Spur:

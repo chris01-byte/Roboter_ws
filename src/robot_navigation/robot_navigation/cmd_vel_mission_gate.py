@@ -28,6 +28,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from robot_navigation.tf_reception import receive_current_tf
 from robot_navigation import turn_area
 from robot_navigation import freikommen_spur
+from robot_navigation import freikommen_gleichlauf
 from robot_navigation.localization_contract import (
     CONTINUITY_EPOCH_MAX_AGE_S, decode_continuity_epoch)
 
@@ -695,6 +696,17 @@ FREIKOMMEN_HALTEBEREICH = ((0.43, 0.25), (0.43, -0.25), (0.31, -0.25),
 FREIKOMMEN_HALT_MEHR_ALS = 3
 FREIKOMMEN_STAND_SCHEMA = 'fahrtor_freikommen.v1'
 FREIKOMMEN_STAND_PERIODE_S = 0.2
+# Anlauf-Sicherung (KONZEPT 10.19 Befund, 10.20 b; freikommen_gleichlauf):
+# Raddrehung von den Radsensoren, mit Antrieb aus base_hardware, ohne Antrieb
+# aus dem Encoderleser (raumfahrt_basis.launch.py, beide nav_msgs/Odometry,
+# linear.x = (links + rechts) / 2, angular.z = (rechts - links) / Spurweite,
+# vorwaerts positiv). Fest, kein Parameter (wie im HWT-Waechter).
+FREIKOMMEN_RAD_THEMA = '/fusion/hwt601/wheel_odom_raw'
+# Aelter ist die Raddrehung unbekannt: keine Rueckfahrt (raeder_alt). Fuenf
+# Perioden der Radsensoren (20 Hz); base_hardware selbst veroeffentlicht nach
+# 0,18 s ohne gueltiges Encoderpaar keine Odometrie mehr
+# (encoder_stale_timeout_s in raumfahrt_basis.launch.py).
+FREIKOMMEN_RAD_ALTER_S = 0.25
 # Sperrgruende im Stand (Feld sperrgrund), in der Rangfolge der Pruefung.
 FREIKOMMEN_SPERRGRUENDE = (
     'not_aus', 'kreisel', 'tf', 'status_alt', 'fahrt', 'lage', 'stetigkeit',
@@ -703,7 +715,11 @@ FREIKOMMEN_SPERRGRUENDE = (
     freikommen_spur.GRUND_KEINE_SPUR, freikommen_spur.GRUND_SPUR_ZU_ALT,
     freikommen_spur.GRUND_SPUR_ZU_KURZ, freikommen_spur.GRUND_LAGE_UNGUELTIG,
     'befehl_ungueltig', 'weg', 'abweichung', 'odom_luecke', 'rueckwaerts',
-    'fehler', 'zeit', 'ohne_fortschritt')
+    'fehler', 'zeit', 'ohne_fortschritt',
+    # Anlauf-Sicherung (KONZEPT 10.20 b)
+    'raeder_alt', freikommen_gleichlauf.GRUND_ANLAUF,
+    freikommen_gleichlauf.GRUND_GLEICHLAUF, freikommen_gleichlauf.GRUND_TEMPO,
+    freikommen_spur.GRUND_ECKE)
 
 
 def freikommen_checked(value, require_localization, allow_explore,
@@ -808,12 +824,13 @@ def fahrt_beendet(status):
 
 def freikommen_sperrgrund(*, estop_clear, hwt_ready, tf_ready, status,
                           status_fresh, localization_ok, stetigkeit_ok,
-                          near_field_ok, scan_ok, halt_punkte, odom_ok):
+                          near_field_ok, scan_ok, halt_punkte, odom_ok,
+                          raeder_ok):
     """Erster Grund, aus dem keine Rueckfahrt durchgeht; leer: alles frei.
 
     Rangfolge (Entscheidung 3.9): jeder Haltegrund (NOT-AUS, HWT-Waechter,
     TF, veraltete Eingaenge) zuerst, dann Fahrt, Lage, Stetigkeit, Laser und
-    Haltebereich, Nahbereich, Odometrie.
+    Haltebereich, Nahbereich, Odometrie, Raddrehung (Anlauf-Sicherung).
     """
     if estop_clear is not True:
         return 'not_aus'
@@ -838,6 +855,8 @@ def freikommen_sperrgrund(*, estop_clear, hwt_ready, tf_ready, status,
         return 'nahbereich'
     if odom_ok is not True:
         return 'odom_alt'
+    if raeder_ok is not True:
+        return 'raeder_alt'
     return ''
 
 
@@ -1649,6 +1668,8 @@ class CmdVelMissionGate(Node):
             Twist, command_topic, self._on_freikommen_command, 10)
         self.create_subscription(
             String, continuity_topic, self._on_continuity, 10)
+        self.create_subscription(
+            Odometry, FREIKOMMEN_RAD_THEMA, self._on_freikommen_rad, 10)
         self.get_logger().warn(
             'FREIKOMMEN freigegeben (allow_freikommen): nur gerade rueckwaerts '
             f'bis {FREIKOMMEN_MAX_RUECK_MPS:.3f} m/s ueber {command_topic}, '
@@ -1659,7 +1680,12 @@ class CmdVelMissionGate(Node):
             f'{freikommen_spur.RUECK_MAX_M:.2f} m, '
             f'{FREIKOMMEN_MAX_JE_STELLE} je Stelle und '
             f'{FREIKOMMEN_MAX_JE_FAHRT} je Fahrt, nie bei belegtem '
-            'Haltebereich. Hinter Amadeus sieht der Laser nichts.')
+            'Haltebereich. Anlauf hoechstens '
+            f'{freikommen_gleichlauf.ANLAUF_MAX_MPS:.3f} m/s, bis beide Raeder '
+            f'folgen ({FREIKOMMEN_RAD_THEMA}); jede Ecke hoechstens '
+            f'{freikommen_spur.ECKE_MAX_M * 1000:.0f} mm neben der Spur, '
+            f'Gehaeuse hoechstens {freikommen_gleichlauf.TEMPO_MAX_MPS:.3f} m/s. '
+            'Hinter Amadeus sieht der Laser nichts.')
 
     def _init_freikommen_state(self):
         self._freikommen_spur = freikommen_spur.Spur()
@@ -1690,6 +1716,11 @@ class CmdVelMissionGate(Node):
         self._freikommen_laser_pose = None
         self._freikommen_stand_last = None
         self._freikommen_stand_at = None
+        # Anlauf-Sicherung: letzte Raddrehung (links, rechts in m/s) und je
+        # Aktivierung ein freikommen_gleichlauf.Gleichlauf
+        self._freikommen_rad = None
+        self._freikommen_rad_time = None
+        self._freikommen_gleichlauf = None
 
     def _freikommen_on(self):
         return getattr(self, '_allow_freikommen', False) is True
@@ -1717,6 +1748,7 @@ class CmdVelMissionGate(Node):
         self._freikommen_chain = ()
         self._freikommen_start = None
         self._freikommen_active_epoch = None
+        self._freikommen_gleichlauf = None
         self._freikommen_block = reason
         self._publisher.publish(Twist())
         self.get_logger().warn(
@@ -1761,6 +1793,35 @@ class CmdVelMissionGate(Node):
                 return
             self._freikommen_command = message
             self._freikommen_command_time = now
+        except Exception as error:  # noqa: BLE001 - neuer Zweig, fail-closed
+            self._freikommen_error(now, error)
+
+    def _on_freikommen_rad(self, message):
+        """Raddrehung (Odometrie der Radsensoren): Radtempi fuer den Gleichlauf.
+
+        Nicht endlich: keine Raddrehung, eine laufende Rueckfahrt endet
+        (raeder_alt). In einer Aktivierung prueft der Gleichlauf jede Messung.
+        """
+        if not self._freikommen_on():
+            return
+        now = time.monotonic()
+        try:
+            twist = message.twist.twist
+            v, w = twist.linear.x, twist.angular.z
+            if not all(not isinstance(value, bool) and math.isfinite(value)
+                       for value in (v, w)):
+                self._freikommen_rad = None
+                self._freikommen_rad_time = None
+                self._freikommen_end(now, 'raeder_alt')
+                return
+            links, rechts = freikommen_gleichlauf.rad_tempi(v, w)
+            self._freikommen_rad = (links, rechts)
+            self._freikommen_rad_time = now
+            gleichlauf = self._freikommen_gleichlauf
+            if self._freikommen_active and gleichlauf is not None:
+                grund = gleichlauf.rad(now, links, rechts)
+                if grund:
+                    self._freikommen_end(now, grund)
         except Exception as error:  # noqa: BLE001 - neuer Zweig, fail-closed
             self._freikommen_error(now, error)
 
@@ -1832,6 +1893,10 @@ class CmdVelMissionGate(Node):
                     elif not freikommen_spur.auf_kette(
                             self._freikommen_chain, start, x, y, yaw):
                         self._freikommen_end(now, 'abweichung')
+                    elif (freikommen_spur.eckenabstand_m(
+                            self._freikommen_chain, start, x, y, yaw)
+                            > freikommen_spur.ECKE_MAX_M):
+                        self._freikommen_end(now, freikommen_spur.GRUND_ECKE)
                 return
             if v < -FREIKOMMEN_RUHE_MPS:
                 # gemessen rueckwaerts ausserhalb einer Rueckfahrt
@@ -1995,8 +2060,11 @@ class CmdVelMissionGate(Node):
                               self._explore_sensor_timeout),
             halt_punkte=self._freikommen_halt_points,
             odom_ok=(pose is not None and _fresh_at(
-                self._freikommen_odom_time, now, FREIKOMMEN_ODOM_ALTER_S)))
+                self._freikommen_odom_time, now, FREIKOMMEN_ODOM_ALTER_S)),
+            raeder_ok=(self._freikommen_rad is not None and _fresh_at(
+                self._freikommen_rad_time, now, FREIKOMMEN_RAD_ALTER_S)))
         if self._freikommen_active:
+            gleichlauf = self._freikommen_gleichlauf
             if not block and nav_conflict:
                 block = 'konflikt'
             if not block and self._freikommen_coasting_since is None:
@@ -2015,7 +2083,19 @@ class CmdVelMissionGate(Node):
                         >= FREIKOMMEN_AUSLAUF_S):
                     self._freikommen_end(now, '')
                     return None, wants
+                # Sollwert null: der Gleichlauf wertet das Bremsen nicht als Fehler
+                block = gleichlauf.befehl(now, 0.0, 0.0)
+                if block:
+                    self._freikommen_end(now, block)
+                    return None, wants
                 return Twist(), wants
+            # Anlauf hoechstens ANLAUF_MAX_MPS, bis beide Raeder folgen; befehl
+            # prueft dabei auch die Fristen (Gleichlauf, Tempo, Anlauf), also
+            # in jedem Takt, auch wenn keine neue Messung kam
+            block = gleichlauf.befehl(now, command.linear.x, command.linear.x)
+            if block:
+                self._freikommen_end(now, block)
+                return None, wants
             return command, wants
         if not block:
             block = freikommen_aktivierung_sperrgrund(
@@ -2024,6 +2104,17 @@ class CmdVelMissionGate(Node):
                 pose[0], pose[1])
         if block:
             self._freikommen_block = block
+            return None, wants
+        if (abs(command.linear.x)
+                > freikommen_gleichlauf.ANLAUF_MAX_MPS + 1e-9):
+            # Anlauf-Sicherung: aus dem Stand hoechstens das Anlauftempo; diese
+            # Anfrage ist verbraucht (erst nach null oder Pause neu).
+            self._freikommen_attempted = True
+            self._freikommen_block = freikommen_gleichlauf.GRUND_ANLAUF
+            self.get_logger().warn(
+                'Freikommen nicht freigegeben: anlauf (aus dem Stand hoechstens '
+                f'{freikommen_gleichlauf.ANLAUF_MAX_MPS:.3f} m/s, bis beide '
+                'Raeder folgen).')
             return None, wants
         # hoechstens eine Rechnung je Anfrage
         self._freikommen_attempted = True
@@ -2050,6 +2141,9 @@ class CmdVelMissionGate(Node):
         self._freikommen_count += 1
         self._freikommen_starts.append((x, y))
         self._freikommen_block = ''
+        self._freikommen_gleichlauf = freikommen_gleichlauf.Gleichlauf(now)
+        block = self._freikommen_gleichlauf.befehl(
+            now, command.linear.x, command.linear.x)
         # Die Spur ist verbraucht: eine zweite Rueckfahrt braucht neue
         # Vorwaertsfahrt und ist hoechstens so lang wie diese.
         self._freikommen_clear(now, 'rueckfahrt')
@@ -2059,6 +2153,10 @@ class CmdVelMissionGate(Node):
             f'(Ziel {allowed - 2.0 * freikommen_spur.ANHALTEWEG_M:.2f} m, '
             f'Frist {freikommen_frist_s(allowed):.1f} s, ohne Fortschritt '
             f'hoechstens {FREIKOMMEN_OHNE_FORTSCHRITT_S:.1f} s).')
+        if block:
+            # nur doppelt gesichert: die Pruefung oben laesst nichts Schnelleres zu
+            self._freikommen_end(now, block)
+            return None, wants
         return command, wants
 
     def _freikommen_stand(self):
@@ -2070,6 +2168,12 @@ class CmdVelMissionGate(Node):
             'rueckfahrten': int(self._freikommen_count),
             'sperrgrund': str(self._freikommen_block),
             'spur_grund': str(self._freikommen_track_reason),
+            # Anlauf-Sicherung: beide Raeder bestaetigt; erst dann faehrt der
+            # Knoten schneller als im Anlauf (KONZEPT 10.20 b)
+            'gleichlauf': bool(
+                self._freikommen_active
+                and self._freikommen_gleichlauf is not None
+                and self._freikommen_gleichlauf.gleichlauf),
         }
 
     def _freikommen_publish_stand(self, now):

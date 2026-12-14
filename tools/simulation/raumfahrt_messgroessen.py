@@ -380,9 +380,11 @@ KNOTEN_MODULE_SCHALTER = {
     # Paket Freikommen (Simulation F14): der Knoten (Einstiegspunkt freikommen), was er aus
     # robot_navigation lädt (Befund, Spur; turn_area steht schon oben), und die Meldungen des
     # mission_manager (lädt der Dienst in jeder Stellung). Die Spur lädt auch das Fahrtor. Ein
-    # Test liest die Importe und hält die Liste vollständig.
+    # Test liest die Importe und hält die Liste vollständig. Seit der Anlauf-Sicherung (KONZEPT
+    # 10.20 b) lädt das Fahrtor dazu freikommen_gleichlauf (Anlauf, Gleichlauf, Tempo).
     'freikommen': ('robot_navigation.freikommen', 'robot_navigation.freikommen_befund',
-                   'robot_navigation.freikommen_spur', 'mission_manager.freikommen_meldung'),
+                   'robot_navigation.freikommen_spur', 'mission_manager.freikommen_meldung',
+                   'robot_navigation.freikommen_gleichlauf'),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},
@@ -4708,7 +4710,7 @@ FREIKOMMEN_AB = 'true'
 FREIKOMMEN_TOR_SCHEMA = 'fahrtor_freikommen.v1'      # cmd_vel_mission_gate.FREIKOMMEN_STAND_SCHEMA
 FREIKOMMEN_KNOTEN_SCHEMA = 'freikommen.v1'           # robot_navigation.freikommen.STAND_SCHEMA
 FREIKOMMEN_TOR_SPALTEN = ('t_s', 'aktiv', 'zulaessig_m', 'gefahren_m', 'rueckfahrten',
-                          'sperrgrund', 'spur_grund')
+                          'sperrgrund', 'spur_grund', 'gleichlauf')
 FREIKOMMEN_KNOTEN_SPALTEN = ('t_s', 'start', 'fahrt', 'anfrage', 'zustand', 'kennwort',
                              'untergrund', 'rueckfahrten_fahrt', 'rueckfahrten_stelle',
                              'strecke_m', 'tor_grund')
@@ -4777,7 +4779,7 @@ def freikommen_tor_zeile(daten, t_s: float):
     return (round(float(t_s), 3), daten.get('aktiv') is True,
             _zahl_rund(daten.get('zulaessig_m')), _zahl_rund(daten.get('gefahren_m')),
             _ganz_oder_none(daten.get('rueckfahrten')), _t(daten.get('sperrgrund'), 40),
-            _t(daten.get('spur_grund'), 40))
+            _t(daten.get('spur_grund'), 40), daten.get('gleichlauf') is True)
 
 
 def freikommen_knoten_zeile(daten, t_s: float):

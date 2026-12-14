@@ -436,9 +436,13 @@ def test_freikommen_messen_zaehlt_je_stelle_und_fahrt_und_ende_frei():
 
 def test_staende_als_zeilen_und_aktiv_fenster():
     tor = {'schema': mg.FREIKOMMEN_TOR_SCHEMA, 'aktiv': True, 'zulaessig_m': 0.4,
-           'gefahren_m': 0.1234, 'rueckfahrten': 1, 'sperrgrund': '', 'spur_grund': 'rueckfahrt'}
+           'gefahren_m': 0.1234, 'rueckfahrten': 1, 'sperrgrund': '', 'spur_grund': 'rueckfahrt',
+           'gleichlauf': True}
     z = mg.freikommen_tor_zeile(tor, 3.0)
-    assert z == (3.0, True, 0.4, 0.123, 1, '', 'rueckfahrt')
+    assert z == (3.0, True, 0.4, 0.123, 1, '', 'rueckfahrt', True)
+    # Stand ohne das Feld (vor der Anlauf-Sicherung): kein Gleichlauf
+    assert mg.freikommen_tor_zeile({k: v for k, v in tor.items() if k != 'gleichlauf'},
+                                   3.0)[-1] is False
     assert mg.freikommen_tor_zeile(dict(tor, schema='anders'), 3.0) is None
     knoten = {'schema': mg.FREIKOMMEN_KNOTEN_SCHEMA, 'start': 'ab', 'fahrt': 1, 'anfrage': 2,
               'zustand': 'faehrt_zurueck', 'kennwort': '', 'untergrund': '',
@@ -446,7 +450,7 @@ def test_staende_als_zeilen_und_aktiv_fenster():
               'tor_grund': ''}
     assert mg.freikommen_knoten_zeile(knoten, 1.0)[4] == 'faehrt_zurueck'
     verlauf = []
-    for zeile in (z, (3.1, *z[1:]), (3.2, False, 0.4, 0.3, 1, '', 'rueckfahrt')):
+    for zeile in (z, (3.1, *z[1:]), (3.2, False, 0.4, 0.3, 1, '', 'rueckfahrt', False)):
         if mg.freikommen_zeile_neu(verlauf, zeile):
             verlauf.append(zeile)
     assert [v[0] for v in verlauf] == [3.0, 3.2]
