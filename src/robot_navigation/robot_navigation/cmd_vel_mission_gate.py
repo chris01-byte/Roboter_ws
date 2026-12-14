@@ -769,11 +769,13 @@ def freikommen_checked(value, require_localization, allow_explore,
 # kein verriegelter Fehler), Missionsdienst frisch und ohne laufenden
 # Auftrag (Zustand idle, success, failed oder canceled wie beim Umsehen,
 # kein Abbruch anhaengig; nach einer Fahrt bleibt der letzte Auftrag im
-# Status stehen), kein frischer Fahrbefehl ungleich null, letzte
-# Radmessung frisch, gueltig und in Ruhe. Danach gilt nur ein Befehl nach der Freigabe
-# (_hwt_resume_at); eine unterbrochene Fahrt laeuft nicht weiter, die
-# naechste braucht einen neuen Auftrag. NOT-AUS, Lage, TF und alle
-# anderen Bedingungen der Fahrt bleiben unveraendert.
+# Status stehen), auf keinem Eingang (Nav2, Umsehen, alte Suche,
+# Freikommen, Stage 3) ein frischer Befehl ungleich null, letzte
+# Radmessung frisch, gueltig und in Ruhe. Danach gilt nur ein Befehl nach
+# der Freigabe (_hwt_resume_at), und ein angebotenes oder laufendes
+# Umsehen-Fenster ist verbraucht; eine unterbrochene Fahrt laeuft nicht
+# weiter, die naechste braucht einen neuen Auftrag. NOT-AUS, Lage, TF und
+# alle anderen Bedingungen der Fahrt bleiben unveraendert.
 HWT_FREIGABE_RUHE_S = 1.0
 HWT_FREIGABE_RAD_ALTER_S = 0.5
 HWT_FREIGABE_RUHE_MPS = 0.01
@@ -783,12 +785,12 @@ HWT_FREIGABE_GRUND = 'awaiting_idle_at_rest'
 HWT_FREIGABE_MISSION_STATES = LOOK_AROUND_MISSION_STATES
 
 
-def hwt_release_checked(value, allow_explore, allow_stage3):
+def hwt_release_checked(value, allow_explore, allow_search, allow_stage3):
     """Schalter hwt_release_without_explorer beim Start pruefen.
 
-    true nur ohne Erkunder (dort gilt HOLD/RESUME) und ohne Stage-3-
-    Diagnose (dort gilt die LAB-Bestaetigung). Mit false keine neue
-    Bedingung.
+    true nur ohne Erkunder (dort gilt HOLD/RESUME), ohne alten Suchmodus
+    (sein Pfad prueft _hwt_resume_at nicht) und ohne Stage-3-Diagnose
+    (dort gilt die LAB-Bestaetigung). Mit false keine neue Bedingung.
     """
     if not isinstance(value, bool):
         raise ValueError('hwt_release_without_explorer muss true oder false sein')
@@ -797,6 +799,10 @@ def hwt_release_checked(value, allow_explore, allow_stage3):
     if allow_explore is not False:
         raise ValueError(
             'hwt_release_without_explorer:=true verlangt allow_explore_mission:=false')
+    if allow_search is not False:
+        raise ValueError(
+            'hwt_release_without_explorer:=true verlangt '
+            'allow_localization_search:=false')
     if allow_stage3 is not False:
         raise ValueError(
             'hwt_release_without_explorer:=true verlangt '
@@ -805,21 +811,44 @@ def hwt_release_checked(value, allow_explore, allow_stage3):
 
 
 def hwt_wheels_at_rest(health, now):
-    """Letzte Radmessung frisch, gueltig und in Ruhe (wie FREIKOMMEN_RUHE)."""
+    """Letzte Radmessung frisch, gueltig und in Ruhe (wie FREIKOMMEN_RUHE).
+
+    Das Alter zaehlt ab einer Zeit, die unter dem Lock der Pruefung gelesen
+    ist (wie Hwt601FusionHealth._source_failure): Der Takt nimmt ``now`` vor
+    dem Abholen der Radmessung, und ohne Antrieb schreibt der Rad-Callback
+    parallel; eine Messung nach ``now`` ist frisch, nicht ungueltig.
+    """
     with health.lock:
+        jetzt = max(now, time.monotonic())
         sample = health.samples.get('wheel')
         twist = health.sample_details.get('wheel', {}).get('twist')
     if not isinstance(sample, tuple) or len(sample) < 4 or sample[3] is not True:
         return False
     received = sample[1]
     if (type(received) not in (int, float) or not math.isfinite(received)
-            or not 0.0 <= now - received <= HWT_FREIGABE_RAD_ALTER_S):
+            or not 0.0 <= jetzt - received <= HWT_FREIGABE_RAD_ALTER_S):
         return False
     if not (isinstance(twist, list) and len(twist) == 6 and all(
             type(v) in (int, float) and math.isfinite(v) for v in twist)):
         return False
     return (math.hypot(twist[0], twist[1]) <= HWT_FREIGABE_RUHE_MPS
             and abs(twist[5]) <= HWT_FREIGABE_RUHE_RADPS)
+
+
+def _hwt_release_input_busy(command, command_time, now, timeout):
+    """Frischer Befehl ungleich null (unlesbar zaehlt als belegt)."""
+    if command is None or command_time is None:
+        return False
+    if type(command_time) not in (int, float) or not math.isfinite(command_time):
+        return True
+    if not 0.0 <= now - command_time <= timeout:
+        return False
+    try:
+        values = (command.linear.x, command.linear.y, command.linear.z,
+                  command.angular.x, command.angular.y, command.angular.z)
+    except AttributeError:
+        return True
+    return any(value != 0.0 for value in values)
 
 
 def hwt_release_without_explorer_ready(gate, now, health_status):
@@ -839,12 +868,18 @@ def hwt_release_without_explorer_ready(gate, now, health_status):
             or status.get('cancel_pending') is not False
             or not 0.0 <= now - gate._status_time <= gate._status_timeout):
         return False
-    command = gate._command
-    if (0.0 <= now - gate._command_time <= gate._command_timeout
-            and any(value != 0.0 for value in (
-                command.linear.x, command.linear.y, command.linear.z,
-                command.angular.x, command.angular.y, command.angular.z))):
-        return False
+    # Kein Eingang darf frisch etwas ungleich null verlangen: Nav2, Umsehen,
+    # alte Suche, Freikommen, Stage 3 (fehlende Eingaenge zaehlen als still).
+    for command_name, time_name in (
+            ('_command', '_command_time'),
+            ('_look_around_command', '_look_around_command_time'),
+            ('_search_command', '_search_command_time'),
+            ('_freikommen_command', '_freikommen_command_time'),
+            ('_stage3_command', '_stage3_command_time')):
+        if _hwt_release_input_busy(getattr(gate, command_name, None),
+                                   getattr(gate, time_name, None),
+                                   now, gate._command_timeout):
+            return False
     guard = getattr(gate, '_hwt_guard', None)
     if guard is None:
         return False
@@ -1267,7 +1302,8 @@ class CmdVelMissionGate(Node):
             self._require_near_field, self._room_motion_without_near_field)
         self._hwt_release_without_explorer = hwt_release_checked(
             self.get_parameter('hwt_release_without_explorer').value,
-            self._allow_explore, self._allow_stage3_diagnostic)
+            self._allow_explore, self._allow_localization_search,
+            self._allow_stage3_diagnostic)
         if self._hwt_release_without_explorer:
             self.get_logger().info(
                 'HWT-Sperre ohne Erkunder: nach einem HOLD gibt das Tor erst '
@@ -2880,6 +2916,10 @@ class CmdVelMissionGate(Node):
         if now - since < HWT_FREIGABE_RUHE_S:
             return
         self._hwt_release_since = None
+        if getattr(self, '_look_around_enabled', False) is True:
+            # Ein Fenster aus der Zeit der Sperre dreht nie: das angebotene
+            # und ein laufendes verbrauchen; erst ein neues darf drehen.
+            self._look_around_end(now, 'HWT-Sperre geloest', offered=True)
         self._hwt_resume_pending = False
         self._hwt_hold_sequence = None
         self._hwt_resume_at = now
