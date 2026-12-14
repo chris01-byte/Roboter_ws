@@ -60,7 +60,7 @@ def test_overlay_nur_rueckwaerts_bis_zur_bestaetigten_grenze():
     # y und Drehung wie im Realprofil, nur x rueckwaerts
     assert wert[1:] == real['min_velocity'][1:]
     assert real['min_velocity'][0] == 0.0
-    # bestaetigte Grenze 0,05 m/s; das Fahrtor laesst hoechstens 0,049 durch
+    # bestaetigte Grenze 0,05 m/s; das Fahrtor laesst hoechstens 0,036 durch
     assert -wert[0] == 0.05
     assert _tor().FREIKOMMEN_MAX_RUECK_MPS <= -wert[0]
 

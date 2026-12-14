@@ -4094,7 +4094,10 @@ die Wende mit Halt des Reglers ohne belegten Haltebereich (c prüfte die Spurreg
 - Die Anlauf-Sicherung des geraden Freikommens (KONZEPT 10.19 Befund, 10.20 b; Commits F0a bis
   F0c, 14.12.2026): Das Fahrtor verlangt seitdem die Raddrehung `/fusion/hwt601/wheel_odom_raw`
   (Anlauf höchstens 0,010 m/s, bis beide Räder folgen; Gleichlauf, Tempo 0,050 m/s, jede Ecke
-  höchstens 15 mm neben der Spur). Die Simulation veröffentlicht dieses Thema nicht: Mit
+  höchstens 8 mm neben der Spur). Seit der Gegenprüfung F0 fährt das Paket rückwärts höchstens
+  0,036 m/s statt 0,049 (mit einem stehenden Rad bleibt so jede Ecke bei 0,050 m/s oder darunter),
+  der Baum gibt dem Zurücksetzen 18 s statt 15 s, der Wächter 20 s statt 17 s; die Läufe und
+  Tabellen oben stammen von vorher (0,049 m/s). Die Simulation veröffentlicht dieses Thema nicht: Mit
   `freikommen=true` gibt das Tor hier keine Rückfahrt frei (`raeder_alt`). Belegt sind Anlauf,
   Gleichlauf, Tempo und Eckenabstand nur durch die Unit-Tests (`test_freikommen_gleichlauf.py`,
   eigene kinematische Nachstellung in `test_freikommen_tor.py`, `test_freikommen_knoten.py`).

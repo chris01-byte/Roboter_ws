@@ -202,7 +202,7 @@
 #
 #  freikommen: Schalter des Pakets Freikommen (KONZEPT 10.15, true/false,
 #  Vorgabe false). Amadeus setzt an einer Engstelle selbst kurz zurueck:
-#  gerade, hoechstens 0,40 m, 0,049 m/s, nur auf der eben vorwaerts
+#  gerade, hoechstens 0,40 m, 0,036 m/s, nur auf der eben vorwaerts
 #  gefahrenen Spur und nur mit bestaetigter Lage. Nach hinten sieht er
 #  nichts (Mastschatten): hinter ihm nichts abstellen, solange er an einer
 #  Engstelle steht. Mit false (Vorgabe) oder ohne das Argument: dieselben
@@ -223,7 +223,7 @@
 #  bekommt genau einen Schluessel mehr, allow_freikommen (echter
 #  Wahrheitswert; FREIKOMMEN_TOR): Eingang /cmd_vel_freikommen_raw, Spur,
 #  Zaehler und Stand /fahrtor/freikommen_json, nur gerade rueckwaerts bis
-#  0,049 m/s auf der eigenen Spur. Der velocity_smoother laedt als dritte
+#  0,036 m/s auf der eigenen Spur. Der velocity_smoother laedt als dritte
 #  Datei nav2_freikommen.yaml (genau min_velocity x -0,05): Er laesst einen
 #  Rueckwaertsbefehl des Tors bis 0,05 m/s durch; die anderen Nav2-Knoten
 #  behalten ihre zwei Dateien. Der Kollisionsmonitor bleibt unveraendert

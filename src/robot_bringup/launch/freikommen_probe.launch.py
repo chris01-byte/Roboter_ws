@@ -20,7 +20,7 @@
 #  restliches Nav2, Fahrtor, Knoten freikommen, Baum, mission_manager,
 #  Wiederfinden, App-Verbindung. Das Werkzeug sendet selbst auf
 #  /cmd_vel_nav, also hinter dem Fahrtor; darum sendet es nur mit dem
-#  Freigabewort und einem festen Programm (nur gerade, hoechstens 0,049 m/s
+#  Freigabewort und einem festen Programm (nur gerade, hoechstens 0,036 m/s
 #  rueckwaerts). Diese Datei allein sendet nichts: Ohne das Werkzeug kommt
 #  kein Befehl in den Glaetter, und der Antrieb steht.
 #

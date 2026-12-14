@@ -15,7 +15,7 @@
 #  im Realprofil. Damit laesst der Glaetter einen Rueckwaertsbefehl bis
 #  0,05 m/s durch. Einzige Quelle dafuer ist der Eingang Freikommen des
 #  Fahrtors (cmd_vel_mission_gate, allow_freikommen): nur gerade rueckwaerts
-#  bis 0,049 m/s, nur auf der eben vorwaerts gefahrenen Spur, hoechstens
+#  bis 0,036 m/s, nur auf der eben vorwaerts gefahrenen Spur, hoechstens
 #  0,40 m; einen negativen Befehl am Nav2-Eingang verwirft das Tor mit dem
 #  Schalter. Der Kollisionsmonitor bleibt letzte Instanz jedes Fahrbefehls
 #  (unveraendert; er haelt auch rueckwaerts an, wenn StopVorne belegt ist).

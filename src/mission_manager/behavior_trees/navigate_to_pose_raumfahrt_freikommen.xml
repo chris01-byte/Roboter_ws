@@ -11,7 +11,7 @@
   beide Baeume). Scheitert er (heute das Ende der Fahrt), ruft der aeussere
   RecoveryNode den Knoten freikommen (Aktionsserver nav2_msgs/action/BackUp,
   robot_navigation): Amadeus setzt selbst kurz gerade zurueck, hoechstens
-  0,40 m mit 0,049 m/s, nur auf der eben vorwaerts gefahrenen Spur und nur,
+  0,40 m mit 0,036 m/s, nur auf der eben vorwaerts gefahrenen Spur und nur,
   wenn das Fahrtor es zulaesst. Nach hinten sieht er nichts: hinter ihm
   nichts abstellen, solange er an einer Engstelle steht.
 
