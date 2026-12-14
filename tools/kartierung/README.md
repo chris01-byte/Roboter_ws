@@ -1539,7 +1539,7 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
       tools/kartierung/test_raumfahrt_messung_freikommen.py \
       tools/kartierung/test_raumfahrt_messung_teilc.py 2>&1 | tail -3
   # erwartet: keine Fehlschläge, genau 1 übersprungen (der echte Aufzeichner,
-  # nur mit RAUMFAHRT_ROS_TEST=1); in der Cloud unter Jazzy 173 bestanden.
+  # nur mit RAUMFAHRT_ROS_TEST=1); in der Cloud unter Jazzy 178 bestanden.
   # 3 übersprungen heißt: robot_navigation.freikommen ließ sich nicht laden
   # (Test gegen den Knoten fehlt) – berichten, Auswertung trotzdem rechnen.
 
@@ -1584,7 +1584,11 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   61, „Controller patience exceeded“ 1); dessen Klasse des Reglers
   beantwortet, ob er null sendete oder schwieg, und „Teil A: … gerechnet
   bei …“ neben „Wie der Knoten: Takt …“, ob Teil A zum falschen Zeitpunkt
-  rechnete. In der Zusammenfassung der Auswertung 5 soll „Odometrie zum
+  rechnete. Die Klasse steht ohne die Null der Aufgabe (die eine Null,
+  die Humble beim Aufgeben sendet); kam diese vor dem Ereignis an, heißt
+  die Klasse etwa „schwieg nach Fahrt, dann Null der Aufgabe“, und die
+  Zusammenfassung zählt sie unter „Null der Aufgabe vor dem Ereignis
+  abgetrennt“. In der Zusammenfassung der Auswertung 5 soll „Odometrie zum
   Stempel der AMCL-Pose fehlt“ unter „Ausgesetzt“ nicht mehr (oder nur
   noch selten) stehen; die Zeile „… aus map->odom zurückgerechnet …: N
   Proben, davon gewertet M“ nennt, wie viele Proben die Berichtigung
