@@ -79,6 +79,77 @@ def test_grenzen_zueinander():
     assert gl.GRUENDE == (GRUND_ANLAUF, GRUND_GLEICHLAUF, GRUND_TEMPO)
 
 
+def _motor_gerundet(tempo):
+    """Tempo nach der Rundung auf ganze Motor-U/min (base_hardware)."""
+    basis = _yaml(REPO / 'src' / 'base_hardware' / 'config' / 'base_hardware_params.yaml')
+    stufe = 2 * math.pi * basis['wheel_radius_m'] / basis['gear_ratio'] / 60
+    return round(tempo / stufe) * stufe, stufe
+
+
+def test_hoechsttempo_auch_mit_stehendem_rad():
+    """Gegenpruefung F0 (Befund 2): Steht ein Rad, dreht Amadeus um dieses
+    Rad, die schnellste Ecke laeuft 1,362-mal so schnell wie das laufende.
+    Mit FAHRT_MAX_MPS bleibt sie auch dann bei 0,050 m/s oder darunter, nach
+    der Rundung des Antriebs auf beiden Seiten; schneller als noetig langsam
+    ist das Tempo nicht (eine Motorstufe mehr bleibt unter der Grenze, die
+    naechste 0,001 m/s nicht)."""
+    hebel = math.hypot(fs.BUG_M, fs.HALBE_BREITE_M + SPURWEITE_M / 2) / SPURWEITE_M
+    assert gl.HEBEL_STEHENDES_RAD == pytest.approx(hebel)
+    assert gl.HEBEL_STEHENDES_RAD == pytest.approx(1.362, abs=5e-4)
+    assert gl.FAHRT_MAX_MPS == 0.036
+    gerundet, stufe = _motor_gerundet(gl.FAHRT_MAX_MPS)
+    for tempo in (gl.FAHRT_MAX_MPS, gerundet):
+        for links, rechts in ((-tempo, 0.0), (0.0, -tempo), (-tempo, -tempo)):
+            assert eckentempo(links, rechts) <= TEMPO_MAX_MPS, (links, rechts)
+    assert gl.HEBEL_STEHENDES_RAD * (gl.FAHRT_MAX_MPS + 0.001) > TEMPO_MAX_MPS
+    # Gegenprobe: das fruehere Tempo 0,049 haette die Grenze verletzt
+    assert eckentempo(-0.049, 0.0) > TEMPO_MAX_MPS
+    assert stufe < 0.001
+    # kein Rad zwischen 0 und FAHRT_MAX_MPS (gleiche Richtung) macht eine
+    # Ecke schneller: das Maximum liegt an einer Ecke des Quadrats
+    for k in range(11):
+        for j in range(11):
+            assert eckentempo(-gl.FAHRT_MAX_MPS * k / 10,
+                              -gl.FAHRT_MAX_MPS * j / 10) <= TEMPO_MAX_MPS + 1e-12
+
+
+def test_anhaltemodell_wie_gebogenes_paket():
+    """Latenz, Bremszeit und Rampe wie freikommen_weg (Entwurf 2.2); die
+    Bremszeit ist die des Antriebs in der Raumfahrt."""
+    from robot_navigation import freikommen_weg as fw
+    assert gl.ANHALTE_LATENZ_S == pytest.approx(fw.T_LAT_S)
+    assert gl.ANHALTE_BREMS_S == fw.T_BREMS_S == 0.10
+    assert gl.ANHALTE_RAMPE_MPS2 == fw.A_V
+    p = yaml.safe_load((PACKAGE_ROOT / 'config' / 'nav2_params_real.yaml')
+                       .read_text(encoding='utf-8'))
+    glaetter = p['velocity_smoother']['ros__parameters']
+    assert gl.ANHALTE_RAMPE_MPS2 == min(glaetter['max_accel'][0], -glaetter['max_decel'][0])
+    basis = (REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_basis.launch.py'
+             ).read_text(encoding='utf-8')
+    assert 'BREMSEN_MS = 100' in basis
+    v = gl.FAHRT_MAX_MPS
+    assert gl.anhalteweg_m(v) == pytest.approx(
+        v * (0.13 + 1 / 30 + 0.05 + 0.05) + v * v / 0.24)
+    assert gl.anhalteweg_m(-v) == gl.anhalteweg_m(v)
+    assert gl.anhalteweg_m(0.0) == 0.0
+    assert gl.anhalteweg_m(0.05) > gl.anhalteweg_m(v)
+    with pytest.raises(ValueError):
+        gl.anhalteweg_m(math.nan)
+
+
+def test_eckengrenze_aus_rand_und_anhalteweg():
+    """Gegenpruefung F0 (Befund 1): Eckengrenze plus Querweg der Bugecke im
+    Anhalteweg ist genau der Rand von 2 cm; 8,0 mm, ueber dem Rauschen der
+    Lage (0,2 Grad Gier schwenken die Bugecke um 1,1 mm). Mit 0,049 m/s
+    blieben nach derselben Rechnung kaum 2 mm."""
+    assert gl.QUER_HEBEL_BUG == pytest.approx(fs.BUG_M / SPURWEITE_M)
+    assert (gl.ECKE_MAX_M + gl.QUER_HEBEL_BUG * gl.anhalteweg_m(gl.FAHRT_MAX_MPS)
+            == pytest.approx(fs.RAND_M))
+    assert gl.ECKE_MAX_M == pytest.approx(0.0080, abs=2e-4)
+    assert gl.ECKE_MAX_M > 3 * fs.BUG_M * math.radians(0.2)
+    assert fs.RAND_M - gl.QUER_HEBEL_BUG * gl.anhalteweg_m(0.049) < 0.002
+
+
 # ---------------------------------------------------------------------------
 # Reine Rechnungen
 # ---------------------------------------------------------------------------

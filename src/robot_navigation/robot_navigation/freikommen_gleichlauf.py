@@ -98,6 +98,38 @@ GLEICHLAUF_FRIST_S = 0.1
 TEMPO_MAX_MPS = 0.050
 TEMPO_FRIST_S = 0.1
 
+# --- Hoechsttempo der Rueckfahrt (Gegenpruefung F0, Befund 2) ----------------
+# Steht ein Rad (haengt, rutscht durch), dreht Amadeus um dessen Aufstandspunkt
+# (0, +-Spurweite/2 in base_link). Die schnellste Ecke laeuft dann so viel
+# schneller als das laufende Rad: Abstand vom stehenden Rad bis zur
+# gegenueberliegenden Bugecke (0,524 m) / Spurweite = 1,362. Das Tor kann das
+# nur beenden; verhindern laesst es sich nur mit dem Tempo.
+HEBEL_STEHENDES_RAD = max(
+    math.hypot(x, y - seite * SPURWEITE_M / 2.0)
+    for x, y in KONTUR for seite in (1, -1)) / SPURWEITE_M
+# Damit bleibt auch mit einem stehenden Rad jede Ecke bei TEMPO_MAX_MPS oder
+# darunter: hoechstens 0,0367 m/s. 0,036 ergibt 55 Motor-U/min = 0,0359 m/s
+# (Ecke dann 0,0490 m/s). Vorher 0,049: mit stehendem Rad Ecke 0,0668 m/s.
+# Das Fahrtor laesst hoechstens dieses Tempo durch, der Knoten befiehlt es
+# nach dem Gleichlauf; ein Test haelt Tor und Knoten gleich.
+FAHRT_MAX_MPS = 0.036
+
+# --- Eckenabstand (Gegenpruefung F0, Befund 1) -------------------------------
+# Anhalteweg eines Rads ab der Pruefung, VORLAEUFIG wie Entwurf 2.2 und das
+# gebogene Paket (T_LAT_S, T_BREMS_S, A_V; ein Test haelt sie gleich), bis die
+# Antriebsprobe ihn misst: Latenz bis zum Antrieb 0,13 s, eine Periode der
+# Odometrie (30 Hz; das Tor prueft die Ecke je /odom) und ein Takt des Tors
+# (20 Hz) mit vollem Tempo, dazu die halbe Bremszeit des Antriebs (100 ms in
+# der Raumfahrt) und die kleinste Rampe des Glaetters bis null (0,12 m/s^2,
+# unguenstig).
+ANHALTE_LATENZ_S = 0.13 + 1.0 / 30.0 + 0.05
+ANHALTE_BREMS_S = 0.10
+ANHALTE_RAMPE_MPS2 = 0.12
+# Dreht Amadeus um ein stehendes Rad, wandert eine Bugecke seitlich zu ihrer
+# Spur BUG_M / Spurweite so weit, wie das laufende Rad faehrt (0,806).
+QUER_HEBEL_BUG = freikommen_spur.BUG_M / SPURWEITE_M
+
+
 # --- Knoten freikommen (F0c): Anlauf und Rampe ------------------------------
 # Unter ANLAUF_MAX_MPS mit Abstand fuer Rundung (0,008 m/s ergibt 12 Motor-U/min
 # = 0,0078 m/s).
@@ -131,6 +163,23 @@ def _vorzeichen(wert):
     if wert < -_NULL_MPS:
         return -1
     return 0
+
+
+def anhalteweg_m(tempo_mps: float) -> float:
+    """Weg eines Rads von der Pruefung bis zum Stand [m] (Modell oben)."""
+    v = abs(_zahl(tempo_mps, 'tempo_mps'))
+    return (v * (ANHALTE_LATENZ_S + 0.5 * ANHALTE_BREMS_S)
+            + v * v / (2.0 * ANHALTE_RAMPE_MPS2))
+
+
+# Eckenpruefung im Fahrtor: Sie endet so frueh, dass das Gehaeuse auch nach
+# dem Anhalten hoechstens RAND_M ausserhalb der eben ueberstrichenen Flaeche
+# liegt, auch wenn ein Rad durchrutscht und die Radsensoren Gleichlauf melden
+# (dann greift nur sie): RAND_M minus Querweg der Bugecke im Anhalteweg aus
+# FAHRT_MAX_MPS (20 - 12,0 = 8,0 mm). Vorher 15 mm: In der Nachstellung mit
+# Bremskette kam das Gehaeuse damit bei 0,049 m/s 23 bis 27 mm hinaus.
+ECKE_MAX_M = (freikommen_spur.RAND_M
+              - QUER_HEBEL_BUG * anhalteweg_m(FAHRT_MAX_MPS))
 
 
 def rad_tempi(v: float, w: float, spurweite_m: float = SPURWEITE_M
