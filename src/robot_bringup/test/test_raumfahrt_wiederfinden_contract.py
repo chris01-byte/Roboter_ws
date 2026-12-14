@@ -1340,7 +1340,8 @@ def test_fehlender_umsehen_knoten_bricht_erst_mit_umsehen_ab(karte, monkeypatch,
 TOR_HEUTE = {'require_localization': True, 'allow_localization_search': False,
              'require_near_field': False, 'room_motion_without_near_field': True,
              'require_hwt601_fusion': True, 'hwt_development_contract': False,
-             'allow_explore_mission': False, 'allow_stage3_motion_diagnostic': False}
+             'allow_explore_mission': False, 'allow_stage3_motion_diagnostic': False,
+             'hwt_release_without_explorer': True}
 
 
 def _starts_umsehen(karte):

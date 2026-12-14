@@ -158,6 +158,7 @@ FAHRTOR = {
     'hwt_development_contract': False,
     'allow_explore_mission': False,
     'allow_stage3_motion_diagnostic': False,
+    'hwt_release_without_explorer': True,      # KONZEPT 10.22
 }
 VERBOTENE_PAKETE = {
     'slam_toolbox', 'vl53_near_field', 'depthai_ros_driver', 'depthai_examples', 'explore',

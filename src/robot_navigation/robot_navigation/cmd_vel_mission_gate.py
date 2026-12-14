@@ -760,6 +760,97 @@ def freikommen_checked(value, require_localization, allow_explore,
     return True
 
 
+# HWT-Sperre ohne Erkunder loesen (Raumfahrt, KONZEPT 10.22, 14.12.2026).
+# Nach einem HOLD der HWT-Pruefung bleibt _hwt_resume_pending gesetzt, bis
+# der Erkunder RESUME meldet (_on_explore_status). In der Raumfahrt laeuft
+# kein Erkunder: das Tor blieb bis zum Neustart zu (K-6n, Lauf 1). Mit
+# hwt_release_without_explorer:=true loest das Tor die Sperre selbst, wenn
+# HWT_FREIGABE_RUHE_S lang ununterbrochen gilt: Quellen gesund (HEALTHY,
+# kein verriegelter Fehler), Missionsdienst frisch und ohne laufenden
+# Auftrag (Zustand idle, success, failed oder canceled wie beim Umsehen,
+# kein Abbruch anhaengig; nach einer Fahrt bleibt der letzte Auftrag im
+# Status stehen), kein frischer Fahrbefehl ungleich null, letzte
+# Radmessung frisch, gueltig und in Ruhe. Danach gilt nur ein Befehl nach der Freigabe
+# (_hwt_resume_at); eine unterbrochene Fahrt laeuft nicht weiter, die
+# naechste braucht einen neuen Auftrag. NOT-AUS, Lage, TF und alle
+# anderen Bedingungen der Fahrt bleiben unveraendert.
+HWT_FREIGABE_RUHE_S = 1.0
+HWT_FREIGABE_RAD_ALTER_S = 0.5
+HWT_FREIGABE_RUHE_MPS = 0.01
+HWT_FREIGABE_RUHE_RADPS = 0.03
+HWT_FREIGABE_GRUND = 'awaiting_idle_at_rest'
+# Missionsdienst ohne laufenden Auftrag: wie beim Umsehen (Bedingung 6)
+HWT_FREIGABE_MISSION_STATES = LOOK_AROUND_MISSION_STATES
+
+
+def hwt_release_checked(value, allow_explore, allow_stage3):
+    """Schalter hwt_release_without_explorer beim Start pruefen.
+
+    true nur ohne Erkunder (dort gilt HOLD/RESUME) und ohne Stage-3-
+    Diagnose (dort gilt die LAB-Bestaetigung). Mit false keine neue
+    Bedingung.
+    """
+    if not isinstance(value, bool):
+        raise ValueError('hwt_release_without_explorer muss true oder false sein')
+    if not value:
+        return False
+    if allow_explore is not False:
+        raise ValueError(
+            'hwt_release_without_explorer:=true verlangt allow_explore_mission:=false')
+    if allow_stage3 is not False:
+        raise ValueError(
+            'hwt_release_without_explorer:=true verlangt '
+            'allow_stage3_motion_diagnostic:=false')
+    return True
+
+
+def hwt_wheels_at_rest(health, now):
+    """Letzte Radmessung frisch, gueltig und in Ruhe (wie FREIKOMMEN_RUHE)."""
+    with health.lock:
+        sample = health.samples.get('wheel')
+        twist = health.sample_details.get('wheel', {}).get('twist')
+    if not isinstance(sample, tuple) or len(sample) < 4 or sample[3] is not True:
+        return False
+    received = sample[1]
+    if (type(received) not in (int, float) or not math.isfinite(received)
+            or not 0.0 <= now - received <= HWT_FREIGABE_RAD_ALTER_S):
+        return False
+    if not (isinstance(twist, list) and len(twist) == 6 and all(
+            type(v) in (int, float) and math.isfinite(v) for v in twist)):
+        return False
+    return (math.hypot(twist[0], twist[1]) <= HWT_FREIGABE_RUHE_MPS
+            and abs(twist[5]) <= HWT_FREIGABE_RUHE_RADPS)
+
+
+def hwt_release_without_explorer_ready(gate, now, health_status):
+    """Alle Bedingungen der Freigabe in diesem Takt (die Dauer zaehlt das Tor)."""
+    if getattr(gate, '_hwt_release_without_explorer', False) is not True:
+        return False
+    if getattr(gate, '_hwt_resume_pending', False) is not True:
+        return False
+    if (not isinstance(health_status, dict)
+            or health_status.get('recovery_state') != 'HEALTHY'
+            or health_status.get('latched_fault') is not None
+            or health_status.get('sources_ready') is not True):
+        return False
+    status = gate._status
+    if (not isinstance(status, dict)
+            or status.get('state') not in HWT_FREIGABE_MISSION_STATES
+            or status.get('cancel_pending') is not False
+            or not 0.0 <= now - gate._status_time <= gate._status_timeout):
+        return False
+    command = gate._command
+    if (0.0 <= now - gate._command_time <= gate._command_timeout
+            and any(value != 0.0 for value in (
+                command.linear.x, command.linear.y, command.linear.z,
+                command.angular.x, command.angular.y, command.angular.z))):
+        return False
+    guard = getattr(gate, '_hwt_guard', None)
+    if guard is None:
+        return False
+    return hwt_wheels_at_rest(guard.health, now)
+
+
 def _values_finite(values):
     return len(values) == 6 and all(
         not isinstance(value, bool) and isinstance(value, (int, float))
@@ -1059,6 +1150,11 @@ class CmdVelMissionGate(Node):
         self.declare_parameter(
             'allow_freikommen', False,
             descriptor=ParameterDescriptor(read_only=True))
+        # HWT-Sperre ohne Erkunder loesen (Raumfahrt, KONZEPT 10.22); nur
+        # beim Start setzbar, Vorgabe false: wie vorher.
+        self.declare_parameter(
+            'hwt_release_without_explorer', False,
+            descriptor=ParameterDescriptor(read_only=True))
         self.declare_parameter('explore_map_timeout_s', 5.0)
         self.declare_parameter('explore_sensor_timeout_s', 0.8)
         self.declare_parameter('explore_odom_timeout_s', 0.8)
@@ -1169,6 +1265,15 @@ class CmdVelMissionGate(Node):
             self._require_localization, self._allow_explore,
             self._allow_localization_search, self._allow_stage3_diagnostic,
             self._require_near_field, self._room_motion_without_near_field)
+        self._hwt_release_without_explorer = hwt_release_checked(
+            self.get_parameter('hwt_release_without_explorer').value,
+            self._allow_explore, self._allow_stage3_diagnostic)
+        if self._hwt_release_without_explorer:
+            self.get_logger().info(
+                'HWT-Sperre ohne Erkunder: nach einem HOLD gibt das Tor erst '
+                f'nach {HWT_FREIGABE_RUHE_S:.1f} s mit gesunden Quellen, ohne '
+                'Auftrag und im Stillstand wieder frei; die naechste Fahrt '
+                'braucht einen neuen Auftrag.')
         if not self._require_near_field:
             self.get_logger().warn(
                 'TESTBETRIEB OHNE NAHSENSOREN: Dreh- und Direktbefehle des '
@@ -1246,6 +1351,7 @@ class CmdVelMissionGate(Node):
         self._hwt_seen_sequence = 0
         self._hwt_resume_at = None
         self._hwt_mission_seen = False
+        self._hwt_release_since = None
 
         self._publisher = self.create_publisher(Twist, output_topic, 10)
         self._tf_buffer = Buffer()
@@ -2750,6 +2856,37 @@ class CmdVelMissionGate(Node):
             worker.close()
         return super().destroy_node()
 
+    def _hwt_release_tick(self, now, health_status):
+        """HWT-Sperre ohne Erkunder nach HWT_FREIGABE_RUHE_S Ruhe loesen.
+
+        Jede verletzte Bedingung setzt die Dauer zurueck. Ein Fehler in
+        diesem Zweig laesst die Sperre stehen (fail closed).
+        """
+        try:
+            ready = hwt_release_without_explorer_ready(self, now, health_status)
+        except Exception as error:  # noqa: BLE001 - neuer Zweig, fail closed
+            self._hwt_release_since = None
+            self.get_logger().warn(
+                f'HWT-Sperre ohne Erkunder: Pruefung fehlgeschlagen ({error!r}); '
+                'Sperre bleibt.')
+            return
+        if not ready:
+            self._hwt_release_since = None
+            return
+        since = getattr(self, '_hwt_release_since', None)
+        if since is None or now < since:
+            self._hwt_release_since = now
+            return
+        if now - since < HWT_FREIGABE_RUHE_S:
+            return
+        self._hwt_release_since = None
+        self._hwt_resume_pending = False
+        self._hwt_hold_sequence = None
+        self._hwt_resume_at = now
+        self.get_logger().info(
+            'HWT-Sperre ohne Erkunder geloest: Quellen gesund, kein Auftrag, '
+            f'{HWT_FREIGABE_RUHE_S:.1f} s Stillstand; erst ein neuer Auftrag faehrt.')
+
     def _publish(self):
         now = time.monotonic()
         guard = getattr(self, '_hwt_guard', None)
@@ -2790,13 +2927,18 @@ class CmdVelMissionGate(Node):
             if not getattr(self, '_hwt_resume_pending', False):
                 self._hwt_hold_sequence = None
             self._hwt_resume_pending = True
+        if getattr(self, '_hwt_release_without_explorer', False) is True:
+            CmdVelMissionGate._hwt_release_tick(self, now, health_status)
         hwt_motion_ready = (
             hwt_failure is None
             and not getattr(self, '_hwt_resume_pending', False))
         if health_status is not None:
+            waiting = (HWT_FREIGABE_GRUND
+                       if getattr(self, '_hwt_release_without_explorer', False) is True
+                       else 'awaiting_explore_resume')
             health_status.update(
                 hwt_motion_ready=hwt_motion_ready,
-                reason=(hwt_failure or ('awaiting_explore_resume' if not hwt_motion_ready
+                reason=(hwt_failure or (waiting if not hwt_motion_ready
                                        else 'raw_sources_ready')),
                 resume_sequence=self._hwt_hold_sequence)
             worker = getattr(self, '_hwt_status_worker', None)

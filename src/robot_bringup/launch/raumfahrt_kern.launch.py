@@ -782,6 +782,10 @@ def _knoten(context):
         'hwt_development_contract': False,
         'allow_explore_mission': False,
         'allow_stage3_motion_diagnostic': False,
+        # Ohne Erkunder kommt nach einem HOLD der HWT-Pruefung nie RESUME;
+        # das Tor loest die Sperre selbst nach 1 s Stillstand ohne Auftrag
+        # mit gesunden Quellen (KONZEPT 10.22, K-6n Lauf 1).
+        'hwt_release_without_explorer': True,
     }
     tor.update(schalter('cmd_vel_mission_gate'))
     if freikommen:
