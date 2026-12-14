@@ -1,0 +1,786 @@
+From 43f26d927fe750c36ca67825b7ad8a647d49a8a3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 05:22:56 +0000
+Subject: [PATCH 01/13] =?UTF-8?q?feat(robot=5Fnavigation):=20freikommen=5F?=
+ =?UTF-8?q?gleichlauf=20=E2=80=93=20Anlauf=20und=20Gleichlauf=20der=20R?=
+ =?UTF-8?q?=C3=A4der=20(ROS-frei)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Warum: Läuft beim geraden Zurücksetzen ein Rad verzögert an (am Roboter
+Richtungswechsel am Rad meist 0,15 s, einmal 1,05 s, in K-6h/K-6j bis
+1,25–3 s), schwenkt Amadeus um das stehende Rad; mit sofort 0,049 m/s lag
+eine Ecke im Modell 17–57 mm außerhalb der eben überstrichenen Fläche und
+war bis 0,067 m/s schnell (KONZEPT 10.19 Befund, 10.20 b). Bestätigte
+Grenze: kein Punkt des Gehäuses schneller als 0,05 m/s, Rand 2 cm.
+
+Neues Modul ohne ROS, das das Fahrtor im nächsten Schritt nutzt: Anlauf
+mit höchstens 0,010 m/s Gehäusetempo (schnellste Ecke aus den Sollwerten),
+bis beide Räder 0,2 s ohne Unterbrechung folgen; ein Rad folgt bei gleichem
+Vorzeichen im Band 0,5x kleinster bis 1,5x größter Sollwert der letzten
+0,3 s plus 0,003 m/s (Zuschlag nur nach oben); ein nicht bestätigtes Rad,
+das nicht folgt, höchstens 0,006 m/s; Ende "gleichlauf", wenn ein
+bestätigtes Rad länger als 0,1 s nicht folgt; Ende "tempo", wenn das
+gemessene Gehäusetempo länger als 0,1 s über 0,050 m/s liegt; Ende
+"anlauf" bei zu schnellem Befehl, zu schnellem nicht bestätigtem Rad oder
+Anlauf über 3,0 s; Richtungswechsel eines Rads startet neuen Anlauf. Dazu
+das Protokoll des Knotens (Anlauf 0,008 m/s, Rampe 0,04 m/s²). Alle Werte
+benannt und vorläufig (endgültig aus der Antriebsprobe).
+
+Test test_freikommen_gleichlauf.py (35 Fälle). Eingebaute Fehler
+(Anlaufgrenze, Anlaufprüfung entfernt, Bestätigung sofort, Gleichlauf mit
+einem Rad, Grenze 0,006 entfernt, Gleichlauf-Frist, Tempo, Anlauffrist,
+Richtungswechsel, Zuschlag nach unten) lassen je mindestens einen Test
+scheitern.
+
+Hardwarewirkung: keine. Das Modul wird noch von niemandem geladen.
+
+Rückfall: Datei und Test entfernen (git revert dieses Commits).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01RthDz3DuyX4me4VFDF2u8w
+---
+ .../robot_navigation/freikommen_gleichlauf.py | 328 +++++++++++++++
+ .../test/test_freikommen_gleichlauf.py        | 394 ++++++++++++++++++
+ 2 files changed, 722 insertions(+)
+ create mode 100644 src/robot_navigation/robot_navigation/freikommen_gleichlauf.py
+ create mode 100644 src/robot_navigation/test/test_freikommen_gleichlauf.py
+
+diff --git a/src/robot_navigation/robot_navigation/freikommen_gleichlauf.py b/src/robot_navigation/robot_navigation/freikommen_gleichlauf.py
+new file mode 100644
+index 0000000..71a9106
+--- /dev/null
++++ b/src/robot_navigation/robot_navigation/freikommen_gleichlauf.py
+@@ -0,0 +1,328 @@
++"""ROS-frei: Anlauf und Gleichlauf der Raeder beim geraden Freikommen.
++
++KONZEPT 10.19 (Befund am gebauten geraden Freikommen) und 10.20 (b). Teil
++des Schutzbereichs Fahrtor: Das Fahrtor (``cmd_vel_mission_gate.py``) legt
++je Rueckfahrt einen ``Gleichlauf`` an, gibt ihm jeden durchgelassenen
++Befehl (``befehl``) und jede gemessene Raddrehung (``rad``) und beendet die
++Rueckfahrt mit dem Grund, den er liefert. Der Knoten ``freikommen`` liest
++von hier nur sein Tempo im Anlauf und die Rampe (``knoten_tempo_mps``).
++
++Befund: Laeuft beim Zuruecksetzen ein Rad verzoegert an (am Roboter
++gemessen: Richtungswechsel am Rad meist 0,15 s, einmal 1,05 s, in K-6h und
++K-6j bis 1,25 bis 3 s), schwenkt Amadeus um das stehende Rad. Mit sofort
++0,049 m/s kam in einer Modellrechnung eine Ecke 17 bis 57 mm aus der eben
++ueberstrichenen Flaeche und bis 0,067 m/s schnell. Bestaetigte Grenze: kein
++Punkt des Gehaeuses schneller als 0,05 m/s; Rand 2 cm.
++
++Regel (je Rueckfahrt):
++
++1. **Anlauf:** Das Tor laesst hoechstens ``ANLAUF_MAX_MPS`` Gehaeusetempo
++   durch (schnellste Ecke aus den Sollwerten beider Raeder), bis beide Raeder
++   bestaetigt sind. Ein schnellerer Befehl im Anlauf beendet die Rueckfahrt
++   (``anlauf``), ebenso ein Anlauf laenger als ``ANLAUF_FRIST_S``.
++2. **Ein Rad folgt**, wenn es in die Richtung seines Sollwerts dreht und
++   mindestens ``FOLGT_UNTEN`` x den kleinsten und hoechstens ``FOLGT_OBEN``
++   x den groessten Sollwert der letzten ``SOLL_VERZUG_S`` plus
++   ``FOLGT_ZUSCHLAG_MPS`` erreicht. Der Zuschlag gilt nur nach oben
++   (Rundung der Encoder bei kleinem Sollwert); nach unten keiner, damit ein
++   kaum anlaufendes Rad nicht als folgend gilt.
++3. **Bestaetigung je Rad:** Ein Rad ist bestaetigt, wenn es
++   ``BESTAETIGUNG_S`` ohne Unterbrechung folgt. Ein noch nicht bestaetigtes
++   Rad, das nicht folgt, darf hoechstens ``UNBESTAETIGT_MAX_MPS`` laufen
++   (es steht noch oder laeuft eben an); schneller (falsche Richtung oder
++   weit zu schnell): ``anlauf``.
++4. **Gleichlauf:** beide Raeder bestaetigt. Folgt danach ein bestaetigtes
++   Rad laenger als ``GLEICHLAUF_FRIST_S`` nicht: ``gleichlauf``.
++5. **Tempo:** Liegt das gemessene Gehaeusetempo (schnellste Ecke der Kontur
++   aus beiden Radgeschwindigkeiten) laenger als ``TEMPO_FRIST_S`` ueber
++   ``TEMPO_MAX_MPS``: ``tempo`` (immer, auch im Anlauf).
++6. **Richtungswechsel** eines Rads (Vorzeichen seines Sollwerts kehrt um)
++   startet einen neuen Anlauf: beide Raeder wieder unbestaetigt.
++
++Beim geraden Zuruecksetzen haben beide Raeder denselben Sollwert (den
++Befehl des Tors); die Regel ist fuer zwei Sollwerte geschrieben.
++
++Alle Werte sind benannte, VORLAEUFIGE Konstanten: endgueltig erst aus der
++Antriebsprobe rueckwaerts (``tools/kartierung/freikommen_probe.py``, FK-P und
++FK-L). Ein Ende ist endgueltig (der erste Grund bleibt).
++"""
++
++import math
++from typing import Optional, Sequence, Tuple
++
++from robot_navigation import freikommen_spur
++
++# Spurweite der Raeder (wheel_separation_m in base_hardware_params.yaml und
++# encoder_shadow.yaml; ein Vertragstest liest beide Dateien). Aus ihr rechnet
++# das Tor die Radgeschwindigkeiten aus /fusion/hwt601/wheel_odom_raw zurueck.
++SPURWEITE_M = 0.3845
++# Kontur des Gehaeuses in base_link (footprint der lokalen Kostenkarte,
++# nav2_params_real.yaml, ohne Polster; dieselben Masse wie freikommen_spur).
++KONTUR = (
++    (-freikommen_spur.HECK_M, freikommen_spur.HALBE_BREITE_M),
++    (-freikommen_spur.HECK_M, -freikommen_spur.HALBE_BREITE_M),
++    (freikommen_spur.BUG_M, freikommen_spur.HALBE_BREITE_M),
++    (freikommen_spur.BUG_M, -freikommen_spur.HALBE_BREITE_M),
++)
++
++# --- Anlauf (VORLAEUFIG) ----------------------------------------------------
++# Gehaeusetempo, das das Tor im Anlauf hoechstens durchlaesst. Steht ein Rad
++# 2,4 s, waehrend das andere mit dem Anlaufbefehl des Knotens laeuft
++# (0,008 m/s, gerundet 0,0078), schwenkt die Bugecke um etwa 14 mm aus der
++# eben ueberstrichenen Flaeche (Nachstellung im Test des Fahrtors); mit
++# 0,010 m/s waeren es 18 mm, dann beendet die Eckenpruefung des Tors (15 mm).
++ANLAUF_MAX_MPS = 0.010
++# So lange darf der Anlauf hoechstens dauern: laengster gemessene Verzug am
++# Rad (K-6h/K-6j bis 3 s); gleich der Obergrenze ohne Fortschritt des Tors
++# (FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S).
++ANLAUF_FRIST_S = 3.0
++# Ein Rad folgt 0,2 s ohne Unterbrechung: bestaetigt (vier Takte der
++# Radsensoren mit 20 Hz).
++BESTAETIGUNG_S = 0.2
++# Folgen: Faktoren auf den Sollwert und Zuschlag nach oben (eine Stufe der
++# Encoder je 50 ms sind 0,78 mm/s; Rundung auf ganze Motor-U/min 0,65 mm/s).
++FOLGT_UNTEN = 0.5
++FOLGT_OBEN = 1.5
++FOLGT_ZUSCHLAG_MPS = 0.003
++# Der Sollwert eines Rads ist ein Band: kleinster und groesster Befehl der
++# letzten 0,3 s (zweimal der in K-6j gemessene Verzug der Raeder 0,15 s).
++SOLL_VERZUG_S = 0.3
++# Ein noch nicht bestaetigtes Rad, das nicht folgt, darf hoechstens so
++# schnell laufen (es steht oder laeuft eben an; Anlaufbefehl 0,008 m/s).
++UNBESTAETIGT_MAX_MPS = 0.006
++# Ein bestaetigtes Rad folgt laenger nicht: Ende gleichlauf.
++GLEICHLAUF_FRIST_S = 0.1
++# --- Tempo (bestaetigte Grenze, KONZEPT 10.15) --------------------------------
++TEMPO_MAX_MPS = 0.050
++TEMPO_FRIST_S = 0.1
++
++# --- Knoten freikommen (F0c): Anlauf und Rampe ------------------------------
++# Unter ANLAUF_MAX_MPS mit Abstand fuer Rundung (0,008 m/s ergibt 12 Motor-U/min
++# = 0,0078 m/s).
++KNOTEN_ANLAUF_MPS = 0.008
++# Nach dem Gleichlauf: Rampe bis zum Ziel (0,049 m/s in etwa 1 s), flacher als
++# die Rampe des Glaetters (max_accel 0,12 m/s^2, nav2_params_real.yaml): So
++# kommt die Rampe vom Knoten, und das Tor sieht sie als Sollwert.
++KNOTEN_RAMPE_MPS2 = 0.04
++
++GRUND_ANLAUF = 'anlauf'
++GRUND_GLEICHLAUF = 'gleichlauf'
++GRUND_TEMPO = 'tempo'
++GRUENDE = (GRUND_ANLAUF, GRUND_GLEICHLAUF, GRUND_TEMPO)
++
++_NULL_MPS = 1e-9
++_ZEIT_SPIEL_S = 1e-9
++
++
++def _zahl(wert, name):
++    if isinstance(wert, bool) or not isinstance(wert, (int, float)):
++        raise ValueError(f'{name} muss eine Zahl sein')
++    wert = float(wert)
++    if not math.isfinite(wert):
++        raise ValueError(f'{name} muss endlich sein')
++    return wert
++
++
++def _vorzeichen(wert):
++    if wert > _NULL_MPS:
++        return 1
++    if wert < -_NULL_MPS:
++        return -1
++    return 0
++
++
++def rad_tempi(v: float, w: float, spurweite_m: float = SPURWEITE_M
++              ) -> Tuple[float, float]:
++    """(links, rechts) in m/s aus Vorwaertstempo und Drehrate (base_link).
++
++    Linkes Rad bei +y: links = v - w * b/2, rechts = v + w * b/2 (so rechnet
++    base_hardware die Odometrie: w = (rechts - links) / b).
++    """
++    v, w = _zahl(v, 'v'), _zahl(w, 'w')
++    halb = 0.5 * _zahl(spurweite_m, 'spurweite_m')
++    return v - w * halb, v + w * halb
++
++
++def eckentempo(links: float, rechts: float, spurweite_m: float = SPURWEITE_M,
++               kontur: Sequence[Tuple[float, float]] = KONTUR) -> float:
++    """Tempo der schnellsten Ecke der Kontur [m/s] aus beiden Radtempi.
++
++    Differentialantrieb: v = (l + r) / 2, w = (r - l) / b; ein Punkt (x, y)
++    in base_link bewegt sich mit (v - w y, w x). Das Quadrat ist in (x, y)
++    konvex, das Maximum ueber das Rechteck liegt an einer Ecke.
++    """
++    links, rechts = _zahl(links, 'links'), _zahl(rechts, 'rechts')
++    v = 0.5 * (links + rechts)
++    w = (rechts - links) / _zahl(spurweite_m, 'spurweite_m')
++    return max(math.hypot(v - w * y, w * x) for x, y in kontur)
++
++
++def knoten_tempo_mps(ziel_mps: float, gleichlauf_seit_s: Optional[float]) -> float:
++    """Betrag des Befehls des Knotens: Anlauf, nach dem Gleichlauf Rampe.
++
++    ``gleichlauf_seit_s``: so lange meldet das Tor Gleichlauf (None: nicht).
++    Hoechstens ``ziel_mps``.
++    """
++    ziel = abs(_zahl(ziel_mps, 'ziel_mps'))
++    if gleichlauf_seit_s is None:
++        return min(ziel, KNOTEN_ANLAUF_MPS)
++    seit = max(0.0, _zahl(gleichlauf_seit_s, 'gleichlauf_seit_s'))
++    return min(ziel, KNOTEN_ANLAUF_MPS + KNOTEN_RAMPE_MPS2 * seit)
++
++
++class Gleichlauf:
++    """Anlauf, Gleichlauf und Tempo einer Rueckfahrt (Regel im Modulkopf).
++
++    Zeit monoton in s. ``befehl`` je durchgelassenem Befehl (Sollwerte beider
++    Raeder), ``rad`` je Messung, ``pruefen`` je Takt (Fristen ohne neue
++    Messung). Jede Methode liefert den Grund des Endes oder ''. Unlesbare
++    Werte und rueckwaerts laufende Zeit: ValueError (das Tor endet dann mit
++    ``fehler``).
++    """
++
++    def __init__(self, beginn_s: float):
++        self._jetzt = _zahl(beginn_s, 'beginn_s')
++        self.grund = ''
++        self.anlaeufe = 0
++        self._richtung = [0, 0]
++        self._soll = []          # (Zeit, links, rechts)
++        self._neuer_anlauf(self._jetzt)
++        self._ueber_seit = None
++        self.hoechstes_eckentempo = 0.0
++
++    # -- Zustand --------------------------------------------------------
++    @property
++    def gleichlauf(self) -> bool:
++        """Beide Raeder bestaetigt (und kein Ende)."""
++        return not self.grund and all(self._bestaetigt)
++
++    @property
++    def bestaetigt(self) -> Tuple[bool, bool]:
++        return tuple(self._bestaetigt)
++
++    @property
++    def anlauf_seit_s(self) -> float:
++        return self._anlauf_seit
++
++    def _neuer_anlauf(self, jetzt):
++        self.anlaeufe += 1
++        self._anlauf_seit = jetzt
++        self._bestaetigt = [False, False]
++        self._folgt_seit = [None, None]
++        self._nicht_seit = [None, None]
++        self._soll = []
++
++    def _zeit(self, jetzt):
++        jetzt = _zahl(jetzt, 'jetzt')
++        if jetzt < self._jetzt - _ZEIT_SPIEL_S:
++            raise ValueError('Zeit laeuft rueckwaerts')
++        self._jetzt = max(self._jetzt, jetzt)
++        return jetzt
++
++    def _ende(self, grund):
++        if not self.grund:
++            self.grund = grund
++        return self.grund
++
++    # -- Eingaben -------------------------------------------------------
++    def befehl(self, jetzt: float, soll_links: float, soll_rechts: float) -> str:
++        """Durchgelassener Befehl; im Anlauf hoechstens ANLAUF_MAX_MPS."""
++        jetzt = self._zeit(jetzt)
++        soll = (_zahl(soll_links, 'soll_links'), _zahl(soll_rechts, 'soll_rechts'))
++        if self.grund:
++            return self.grund
++        for i, wert in enumerate(soll):
++            zeichen = _vorzeichen(wert)
++            if zeichen and self._richtung[i] and zeichen != self._richtung[i]:
++                self._neuer_anlauf(jetzt)
++            if zeichen:
++                self._richtung[i] = zeichen
++        self._soll.append((jetzt, soll[0], soll[1]))
++        # Fenster: Eintraege der letzten SOLL_VERZUG_S und der davor gueltige
++        while len(self._soll) > 1 and self._soll[1][0] <= jetzt - SOLL_VERZUG_S:
++            self._soll.pop(0)
++        if (not all(self._bestaetigt)
++                and eckentempo(*soll) > ANLAUF_MAX_MPS + _NULL_MPS):
++            return self._ende(GRUND_ANLAUF)
++        return self.pruefen(jetzt)
++
++    def _band(self, i, jetzt):
++        """(Vorzeichen, unten, oben) des Sollwerts von Rad i oder None."""
++        if not self._soll:
++            return None
++        zeichen = _vorzeichen(self._soll[-1][1 + i])
++        if not zeichen:
++            return None
++        # Ein Eintrag gilt bis zum naechsten; zaehlt, wenn er in den letzten
++        # SOLL_VERZUG_S galt. Null oder Gegenrichtung zaehlen als 0.
++        grenze = jetzt - SOLL_VERZUG_S
++        werte = []
++        for k, eintrag in enumerate(self._soll):
++            bis = self._soll[k + 1][0] if k + 1 < len(self._soll) else math.inf
++            if bis > grenze:
++                wert = eintrag[1 + i]
++                werte.append(abs(wert) if _vorzeichen(wert) == zeichen else 0.0)
++        return (zeichen, FOLGT_UNTEN * min(werte),
++                FOLGT_OBEN * max(werte) + FOLGT_ZUSCHLAG_MPS)
++
++    @staticmethod
++    def folgt(ist: float, band) -> bool:
++        """Rad dreht in Richtung des Sollwerts, im Band (unten bis oben)."""
++        if band is None:
++            return False
++        zeichen, unten, oben = band
++        return (_vorzeichen(ist) == zeichen
++                and unten - _NULL_MPS <= abs(ist) <= oben + _NULL_MPS)
++
++    def rad(self, jetzt: float, ist_links: float, ist_rechts: float) -> str:
++        """Gemessene Radtempi [m/s] (Vorzeichen wie die Sollwerte)."""
++        jetzt = self._zeit(jetzt)
++        ist = (_zahl(ist_links, 'ist_links'), _zahl(ist_rechts, 'ist_rechts'))
++        if self.grund:
++            return self.grund
++        tempo = eckentempo(*ist)
++        self.hoechstes_eckentempo = max(self.hoechstes_eckentempo, tempo)
++        if tempo > TEMPO_MAX_MPS + _NULL_MPS:
++            if self._ueber_seit is None:
++                self._ueber_seit = jetzt
++        else:
++            self._ueber_seit = None
++        for i in (0, 1):
++            band = self._band(i, jetzt)
++            if band is None:
++                # kein Sollwert (Halt): kein Anlauf, kein Fehler dieses Rads
++                self._folgt_seit[i] = None
++                self._nicht_seit[i] = None
++                continue
++            if self.folgt(ist[i], band):
++                self._nicht_seit[i] = None
++                if self._folgt_seit[i] is None:
++                    self._folgt_seit[i] = jetzt
++                if (not self._bestaetigt[i] and jetzt - self._folgt_seit[i]
++                        >= BESTAETIGUNG_S - _ZEIT_SPIEL_S):
++                    self._bestaetigt[i] = True
++                continue
++            self._folgt_seit[i] = None
++            if self._bestaetigt[i]:
++                if self._nicht_seit[i] is None:
++                    self._nicht_seit[i] = jetzt
++            elif abs(ist[i]) > UNBESTAETIGT_MAX_MPS + _NULL_MPS:
++                return self._ende(GRUND_ANLAUF)
++        return self.pruefen(jetzt)
++
++    def pruefen(self, jetzt: float) -> str:
++        """Fristen: Gleichlauf, Tempo, Anlauf (auch ohne neue Messung)."""
++        jetzt = self._zeit(jetzt)
++        if self.grund:
++            return self.grund
++        for i in (0, 1):
++            if (self._bestaetigt[i] and self._nicht_seit[i] is not None
++                    and jetzt - self._nicht_seit[i] > GLEICHLAUF_FRIST_S + _ZEIT_SPIEL_S):
++                return self._ende(GRUND_GLEICHLAUF)
++        if (self._ueber_seit is not None
++                and jetzt - self._ueber_seit > TEMPO_FRIST_S + _ZEIT_SPIEL_S):
++            return self._ende(GRUND_TEMPO)
++        if (not all(self._bestaetigt)
++                and jetzt - self._anlauf_seit > ANLAUF_FRIST_S + _ZEIT_SPIEL_S):
++            return self._ende(GRUND_ANLAUF)
++        return ''
+diff --git a/src/robot_navigation/test/test_freikommen_gleichlauf.py b/src/robot_navigation/test/test_freikommen_gleichlauf.py
+new file mode 100644
+index 0000000..0113501
+--- /dev/null
++++ b/src/robot_navigation/test/test_freikommen_gleichlauf.py
+@@ -0,0 +1,394 @@
++"""Anlauf und Gleichlauf beim geraden Freikommen (freikommen_gleichlauf.py, ohne ROS).
++
++KONZEPT 10.19 (Befund) und 10.20 (b). Gespielt wird mit 20 Hz: je Takt ein
++Befehl (Sollwert beider Raeder) und eine Messung der Raeder. Geprueft:
++Anlauf hoechstens 0,010 m/s, bis beide Raeder 0,2 s folgen; Folgen im Band
++0,5x bis 1,5x Sollwert + 0,003 m/s bei gleichem Vorzeichen; ein nicht
++bestaetigtes Rad, das nicht folgt, hoechstens 0,006 m/s; Ende gleichlauf
++nach mehr als 0,1 s ohne Folgen eines bestaetigten Rads; Ende tempo nach
++mehr als 0,1 s ueber 0,050 m/s (schnellste Ecke); Richtungswechsel startet
++neuen Anlauf. Alle Werte sind erfunden.
++"""
++
++import math
++from pathlib import Path
++import sys
++
++import pytest
++import yaml
++
++PACKAGE_ROOT = Path(__file__).resolve().parents[1]
++REPO = PACKAGE_ROOT.parents[1]
++sys.path.insert(0, str(PACKAGE_ROOT))
++
++from robot_navigation import freikommen_gleichlauf as gl  # noqa: E402
++from robot_navigation import freikommen_spur as fs  # noqa: E402
++from robot_navigation.freikommen_gleichlauf import (  # noqa: E402
++    ANLAUF_FRIST_S, ANLAUF_MAX_MPS, BESTAETIGUNG_S, GLEICHLAUF_FRIST_S,
++    GRUND_ANLAUF, GRUND_GLEICHLAUF, GRUND_TEMPO, KNOTEN_ANLAUF_MPS,
++    KNOTEN_RAMPE_MPS2, SPURWEITE_M, TEMPO_FRIST_S, TEMPO_MAX_MPS,
++    UNBESTAETIGT_MAX_MPS, Gleichlauf, eckentempo, knoten_tempo_mps, rad_tempi)
++
++T0 = 500.0
++TAKT = 0.05
++ANLAUF = -KNOTEN_ANLAUF_MPS
++
++
++def _yaml(pfad):
++    daten = yaml.safe_load(pfad.read_text(encoding='utf-8'))
++    return next(iter(daten.values()))['ros__parameters']
++
++
++# ---------------------------------------------------------------------------
++# Vertraege
++# ---------------------------------------------------------------------------
++def test_spurweite_wie_antrieb_und_encoderleser():
++    basis = _yaml(REPO / 'src' / 'base_hardware' / 'config' / 'base_hardware_params.yaml')
++    leser = _yaml(REPO / 'src' / 'base_hardware' / 'config' / 'encoder_shadow.yaml')
++    assert basis['wheel_separation_m'] == SPURWEITE_M
++    assert leser['wheel_separation_m'] == SPURWEITE_M
++
++
++def test_kontur_wie_footprint_ohne_polster():
++    p = yaml.safe_load((PACKAGE_ROOT / 'config' / 'nav2_params_real.yaml')
++                       .read_text(encoding='utf-8'))
++    lokal = p['local_costmap']['local_costmap']['ros__parameters']
++    roh = yaml.safe_load(lokal['footprint'])
++    assert sorted(tuple(e) for e in roh) == sorted(gl.KONTUR)
++    assert gl.KONTUR[0] == (-fs.HECK_M, fs.HALBE_BREITE_M)
++
++
++def test_grenzen_zueinander():
++    """Tempo ist die bestaetigte Grenze; der Anlauf liegt weit darunter, der
++    Knoten im Anlauf auch nach der Rundung des Antriebs darunter; die Rampe
++    des Knotens ist flacher als die des Glaetters."""
++    assert TEMPO_MAX_MPS == 0.050
++    assert TEMPO_FRIST_S == GLEICHLAUF_FRIST_S == 0.1
++    assert BESTAETIGUNG_S == 0.2
++    assert UNBESTAETIGT_MAX_MPS < KNOTEN_ANLAUF_MPS < ANLAUF_MAX_MPS < TEMPO_MAX_MPS
++    basis = _yaml(REPO / 'src' / 'base_hardware' / 'config' / 'base_hardware_params.yaml')
++    upm = round(KNOTEN_ANLAUF_MPS / (2 * math.pi * basis['wheel_radius_m'])
++                * 60 * basis['gear_ratio'])
++    gerundet = upm / basis['gear_ratio'] / 60 * 2 * math.pi * basis['wheel_radius_m']
++    assert 0.5 * KNOTEN_ANLAUF_MPS <= gerundet <= ANLAUF_MAX_MPS
++    p = yaml.safe_load((PACKAGE_ROOT / 'config' / 'nav2_params_real.yaml')
++                       .read_text(encoding='utf-8'))
++    assert KNOTEN_RAMPE_MPS2 < p['velocity_smoother']['ros__parameters']['max_accel'][0]
++    from robot_navigation import cmd_vel_mission_gate as tor
++    assert ANLAUF_FRIST_S == tor.FREIKOMMEN_OHNE_FORTSCHRITT_HOECHSTENS_S
++    assert gl.GRUENDE == (GRUND_ANLAUF, GRUND_GLEICHLAUF, GRUND_TEMPO)
++
++
++# ---------------------------------------------------------------------------
++# Reine Rechnungen
++# ---------------------------------------------------------------------------
++def test_rad_tempi_wie_base_hardware():
++    links, rechts = rad_tempi(-0.049, 0.0)
++    assert links == rechts == -0.049
++    links, rechts = rad_tempi(0.0, 0.2)
++    assert links == pytest.approx(-0.2 * SPURWEITE_M / 2)
++    assert rechts == pytest.approx(0.2 * SPURWEITE_M / 2)
++    # zurueck: w = (r - l) / b, v = (l + r) / 2
++    links, rechts = rad_tempi(-0.03, 0.05)
++    assert (links + rechts) / 2 == pytest.approx(-0.03)
++    assert (rechts - links) / SPURWEITE_M == pytest.approx(0.05)
++    for falsch in (math.nan, math.inf, True, None, 'x'):
++        with pytest.raises(ValueError):
++            rad_tempi(falsch, 0.0)
++
++
++def test_eckentempo_gerade_und_um_ein_stehendes_rad():
++    assert eckentempo(-0.049, -0.049) == pytest.approx(0.049)
++    assert eckentempo(0.0, 0.0) == 0.0
++    # um das stehende rechte Rad: schnellste Ecke vorn links, 0,524 m vom Rad
++    w = 0.049 / SPURWEITE_M
++    hebel = math.hypot(fs.BUG_M, fs.HALBE_BREITE_M + SPURWEITE_M / 2)
++    assert eckentempo(-0.049, 0.0) == pytest.approx(w * hebel)
++    assert eckentempo(-0.049, 0.0) == pytest.approx(0.0667, abs=5e-4)
++    # Drehen auf der Stelle: Bugecke
++    assert eckentempo(-0.01, 0.01) == pytest.approx(
++        0.02 / SPURWEITE_M * math.hypot(fs.BUG_M, fs.HALBE_BREITE_M))
++    with pytest.raises(ValueError):
++        eckentempo(math.nan, 0.0)
++
++
++def test_knoten_tempo_anlauf_dann_rampe():
++    assert knoten_tempo_mps(0.049, None) == KNOTEN_ANLAUF_MPS
++    assert knoten_tempo_mps(-0.049, None) == KNOTEN_ANLAUF_MPS
++    assert knoten_tempo_mps(0.049, 0.0) == KNOTEN_ANLAUF_MPS
++    assert knoten_tempo_mps(0.049, 0.5) == pytest.approx(
++        KNOTEN_ANLAUF_MPS + 0.5 * KNOTEN_RAMPE_MPS2)
++    assert knoten_tempo_mps(0.049, 10.0) == 0.049
++    assert knoten_tempo_mps(0.005, None) == 0.005
++    assert knoten_tempo_mps(0.049, -1.0) == KNOTEN_ANLAUF_MPS
++    with pytest.raises(ValueError):
++        knoten_tempo_mps(math.nan, None)
++
++
++# ---------------------------------------------------------------------------
++# Ablauf
++# ---------------------------------------------------------------------------
++class Spiel:
++    """20-Hz-Takte: Befehl (Sollwert) und Messung je Takt."""
++
++    def __init__(self, beginn=T0):
++        self.t = beginn
++        self.g = Gleichlauf(beginn)
++        self.gruende = []
++
++    def takt(self, soll, links, rechts=None, n=1):
++        rechts = links if rechts is None else rechts
++        soll_l, soll_r = (soll, soll) if not isinstance(soll, tuple) else soll
++        for _ in range(n):
++            grund = self.g.befehl(self.t, soll_l, soll_r)
++            if not grund:
++                grund = self.g.rad(self.t, links, rechts)
++            self.gruende.append(grund)
++            if grund:
++                return grund
++            self.t += TAKT
++        return ''
++
++
++def test_beide_folgen_gleichlauf_nach_0_2_s():
++    s = Spiel()
++    for k in range(4):
++        assert s.takt(ANLAUF, ANLAUF) == ''
++        assert not s.g.gleichlauf, k
++    # fuenfte Messung: 0,2 s seit der ersten folgenden
++    assert s.takt(ANLAUF, ANLAUF) == ''
++    assert s.g.gleichlauf and s.g.bestaetigt == (True, True)
++    # danach darf schneller befohlen werden
++    assert s.takt(-0.049, -0.049, n=10) == ''
++
++
++def test_verzoegertes_rad_kein_gleichlauf_kein_ende():
++    s = Spiel()
++    # links laeuft, rechts steht 1,0 s (unbestaetigt, 0 <= 0,006: zulaessig)
++    assert s.takt(ANLAUF, ANLAUF, 0.0, n=20) == ''
++    assert s.g.bestaetigt == (True, False) and not s.g.gleichlauf
++    # rechts laeuft an und folgt 0,2 s
++    assert s.takt(ANLAUF, ANLAUF, ANLAUF, n=4) == ''
++    assert not s.g.gleichlauf
++    assert s.takt(ANLAUF, ANLAUF, ANLAUF) == ''
++    assert s.g.gleichlauf
++
++
++def test_bestaetigung_braucht_ununterbrochenes_folgen():
++    s = Spiel()
++    assert s.takt(ANLAUF, ANLAUF, n=3) == ''
++    assert s.takt(ANLAUF, ANLAUF, -0.001) == ''      # rechts kurz zu langsam
++    assert s.takt(ANLAUF, ANLAUF, n=4) == ''
++    assert s.g.bestaetigt == (True, False)           # rechts erst 0,15 s
++    assert s.takt(ANLAUF, ANLAUF) == ''
++    assert s.g.gleichlauf
++
++
++@pytest.mark.parametrize('soll,grund', [
++    (-ANLAUF_MAX_MPS, ''), (-ANLAUF_MAX_MPS - 0.0005, GRUND_ANLAUF),
++    (-0.049, GRUND_ANLAUF)])
++def test_anlauf_hoechstens_0_010(soll, grund):
++    s = Spiel()
++    assert s.takt(soll, 0.0) == grund
++    assert s.g.grund == grund
++
++
++def test_anlauf_auch_nach_einem_bestaetigten_rad():
++    s = Spiel()
++    assert s.takt(ANLAUF, ANLAUF, 0.0, n=6) == ''
++    assert s.g.bestaetigt == (True, False)
++    assert s.takt(-0.02, -0.02, 0.0) == GRUND_ANLAUF
++
++
++def test_anlauf_als_gehaeusetempo_auch_bei_ungleichen_sollwerten():
++    s = Spiel()
++    # 0,004 / 0,012: Mitte 0,008, aber die schnellste Ecke liegt ueber 0,010
++    assert eckentempo(-0.004, -0.012) > ANLAUF_MAX_MPS
++    assert s.takt((-0.004, -0.012), 0.0) == GRUND_ANLAUF
++
++
++@pytest.mark.parametrize('ist,grund', [
++    (0.0, ''), (-0.003, ''), (0.005, ''), (-UNBESTAETIGT_MAX_MPS, ''),
++    (0.007, GRUND_ANLAUF),          # falsche Richtung
++    (-0.020, GRUND_ANLAUF),         # weit zu schnell (Band bis 0,015)
++])
++def test_unbestaetigtes_rad_hoechstens_0_006(ist, grund):
++    s = Spiel()
++    assert s.takt(ANLAUF, ANLAUF, ist) == grund
++
++
++def test_folgendes_aber_noch_unbestaetigtes_rad_darf_dem_sollwert_folgen():
++    s = Spiel()
++    assert s.takt(ANLAUF, ANLAUF, -0.015) == ''      # oben im Band
++    assert s.takt(ANLAUF, ANLAUF, -0.004) == ''      # unten im Band
++    assert s.takt(ANLAUF, ANLAUF, -0.0155) == GRUND_ANLAUF
++
++
++def test_anlauf_frist():
++    s = Spiel()
++    assert ANLAUF_FRIST_S == 3.0
++    n = int(round(3.0 / TAKT))
++    assert s.takt(ANLAUF, 0.0, n=n + 1) == ''        # bis genau 3,0 s
++    assert s.takt(ANLAUF, 0.0) == GRUND_ANLAUF
++    assert s.t - T0 > ANLAUF_FRIST_S
++
++
++def test_bestaetigtes_rad_folgt_nicht_mehr_gleichlauf():
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    s.takt(-0.049, -0.049, n=10)
++    assert s.g.gleichlauf
++    # rechts haengt: 0,05 und 0,10 s ohne Folgen sind erlaubt, dann Ende
++    assert s.takt(-0.049, -0.049, 0.0) == ''
++    assert s.takt(-0.049, -0.049, 0.0) == ''
++    assert s.takt(-0.049, -0.049, 0.0) == ''
++    assert s.takt(-0.049, -0.049, 0.0) == GRUND_GLEICHLAUF
++
++
++def test_kurzes_aussetzen_unter_der_frist_kein_ende():
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    s.takt(-0.049, -0.049, n=10)
++    for _ in range(5):
++        assert s.takt(-0.049, -0.049, -0.01, n=2) == ''   # 0,05 s nicht folgen
++        assert s.takt(-0.049, -0.049) == ''
++    assert s.g.gleichlauf
++
++
++def test_gleichlauf_frist_auch_ohne_neue_messung():
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    s.takt(-0.03, -0.03, n=10)
++    t = s.t
++    assert s.g.befehl(t, -0.03, -0.03) == ''
++    assert s.g.rad(t, -0.03, 0.0) == ''
++    assert s.g.pruefen(t + GLEICHLAUF_FRIST_S) == ''
++    assert s.g.pruefen(t + GLEICHLAUF_FRIST_S + 0.01) == GRUND_GLEICHLAUF
++
++
++def test_teilweise_haengendes_rad_ohne_tempo_gleichlauf():
++    """Rechts faellt auf 0,3x: kein Tempo ueber 0,050, aber kein Folgen."""
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    s.takt(-0.03, -0.03, n=10)
++    assert eckentempo(-0.03, -0.009) < TEMPO_MAX_MPS
++    gruende = [s.takt(-0.03, -0.03, -0.009) for _ in range(4)]
++    assert gruende == ['', '', '', GRUND_GLEICHLAUF]
++
++
++def test_tempo_ueber_0_050_laenger_als_0_1_s():
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    s.takt(-0.049, -0.049, n=10)
++    # beide folgen (Band bis 0,0765), aber zu schnell
++    gruende = [s.takt(-0.049, -0.055) for _ in range(4)]
++    assert gruende == ['', '', '', GRUND_TEMPO]
++
++
++def test_tempo_kurz_ueber_0_050_kein_ende_genau_0_050_kein_ende():
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    s.takt(-0.049, -0.049, n=4)
++    for _ in range(6):
++        assert s.takt(-0.049, -0.052, n=2) == ''
++        assert s.takt(-0.049, -0.049) == ''
++    assert s.takt(-0.049, -TEMPO_MAX_MPS, n=20) == ''
++    assert s.g.hoechstes_eckentempo == pytest.approx(0.052)
++
++
++def test_tempo_auch_im_anlauf():
++    s = Spiel()
++    # ein gemessenes Rad faellt mit 0,06 m/s (nicht folgend, also anlauf)
++    assert s.takt(ANLAUF, ANLAUF, -0.06) == GRUND_ANLAUF
++    # Tempo allein: um das stehende Rad schnell, beide Sollwerte erfuellt
++    g = Gleichlauf(T0)
++    for k in range(5):
++        g.befehl(T0 + k * TAKT, -0.008, -0.008)
++        g.rad(T0 + k * TAKT, -0.008, -0.008)
++    assert g.gleichlauf
++    t = T0 + 5 * TAKT
++    for k in range(3):
++        g.befehl(t + k * TAKT, -0.049, -0.049)
++        assert g.rad(t + k * TAKT, -0.06, -0.06) == '', k
++    assert g.rad(t + 3 * TAKT, -0.06, -0.06) == GRUND_TEMPO
++
++
++def test_richtungswechsel_neuer_anlauf():
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    s.takt(-0.03, -0.03, n=5)
++    assert s.g.gleichlauf and s.g.anlaeufe == 1
++    # rechts kehrt um (stehend gemessen): neuer Anlauf, beide unbestaetigt
++    # (Drehen auf der Stelle: die Bugecke laeuft 0,008 m/s)
++    assert eckentempo(-0.004, 0.004) <= ANLAUF_MAX_MPS
++    assert s.takt((-0.004, 0.004), 0.0, 0.0) == ''
++    assert s.g.anlaeufe == 2 and s.g.bestaetigt == (False, False)
++    assert not s.g.gleichlauf
++    assert s.takt((-0.02, 0.02), 0.0, 0.0) == GRUND_ANLAUF
++
++
++def test_richtungswechsel_aus_der_fahrt_endet():
++    """Laeuft das Rad nach dem Wechsel noch schneller als 0,006 in die alte
++    Richtung, gilt es als nicht bestaetigtes Rad, das nicht folgt."""
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    assert s.takt((0.008, 0.008), -0.008) == GRUND_ANLAUF
++
++
++def test_rampe_mit_verzug_der_raeder_kein_falsches_ende():
++    """Knoten: Anlauf, dann Rampe bis 0,049; beide Raeder folgen mit 0,15 s
++    Verzug (K-6j), eines noch 0,1 s spaeter: kein Ende."""
++    t = T0
++    g = Gleichlauf(t)
++    befehle = []
++    gleich_seit = None
++    for k in range(200):
++        t = T0 + k * TAKT
++        ziel = -knoten_tempo_mps(0.049, None if gleich_seit is None else t - gleich_seit)
++        befehle.append((t, ziel))
++        assert g.befehl(t, ziel, ziel) == '', k
++
++        def verzoegert(verzug):
++            alt = [v for tt, v in befehle if tt <= t - verzug + 1e-9]
++            return alt[-1] if alt else 0.0
++        assert g.rad(t, verzoegert(0.15), verzoegert(0.25)) == '', k
++        if g.gleichlauf and gleich_seit is None:
++            gleich_seit = t
++    assert gleich_seit is not None and g.grund == ''
++    # ungleicher Verzug: kurz etwas Drehung, die Ecke bleibt unter der Grenze
++    assert 0.049 <= g.hoechstes_eckentempo < TEMPO_MAX_MPS
++
++
++def test_halt_ohne_sollwert_kein_ende():
++    s = Spiel()
++    s.takt(ANLAUF, ANLAUF, n=5)
++    s.takt(-0.03, -0.03, n=5)
++    # Befehl null (Auslauf): Raeder bremsen, das ist kein Fehler
++    assert s.takt(0.0, -0.02, -0.01, n=10) == ''
++    assert s.takt(0.0, 0.0, n=10) == ''
++
++
++def test_ende_bleibt_und_unlesbares():
++    s = Spiel()
++    assert s.takt(-0.049, 0.0) == GRUND_ANLAUF
++    assert s.g.rad(s.t + 1.0, 0.0, 0.0) == GRUND_ANLAUF
++    assert s.g.befehl(s.t + 1.1, 0.0, 0.0) == GRUND_ANLAUF
++    assert s.g.pruefen(s.t + 1.2) == GRUND_ANLAUF
++    assert not s.g.gleichlauf
++    g = Gleichlauf(T0)
++    with pytest.raises(ValueError):
++        g.rad(T0, math.nan, 0.0)
++    with pytest.raises(ValueError):
++        g.befehl(T0, -0.008, True)
++    g.rad(T0 + 1.0, 0.0, 0.0)
++    with pytest.raises(ValueError):
++        g.rad(T0 + 0.5, 0.0, 0.0)
++    with pytest.raises(ValueError):
++        Gleichlauf(math.inf)
++
++
++def test_ohne_befehl_keine_bestaetigung():
++    g = Gleichlauf(T0)
++    for k in range(10):
++        assert g.rad(T0 + k * TAKT, -0.008, -0.008) == ''
++    assert g.bestaetigt == (False, False)
+-- 
+2.43.0
+

@@ -1,0 +1,1396 @@
+From b6adc4a5b8c5718d2a3291dd4c3bf03f7595312a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 05:25:01 +0000
+Subject: [PATCH 1/6] =?UTF-8?q?feat(raumfahrt=5Fmessung):=20Auswertung=206?=
+ =?UTF-8?q?=20Teil=20C=20=E2=80=93=20Zeitreihe=20und=20Anlass=20an=20jeder?=
+ =?UTF-8?q?=20Frage=20des=20Baums?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Warum:
+K-6l (KONZEPT 2.24, 10.20 a): An der Küchentür (K-6j, Ende Fahrt 8)
+hätte die gerade Spurregel 0,40 m erlaubt, Teil A fand aber den Anlass
+„keine_engstelle (kein_halt)“; die Befehlskette zeigt „Ohne Befehl
+(älter als 0,3 s): Regler 1,6 s“. Offen war, ob der Regler vor seiner
+Aufgabe null sendete oder schwieg, und ob Teil A den Anlass zum falschen
+Zeitpunkt rechnet: Teil A rechnet 2 s nach Beginn des Stillstands, der
+Knoten freikommen dagegen erst, wenn der Baum ihn fragt.
+Im Code nachgesehen: Scheitert FollowPath und ist der Weg gültig,
+scheitert der innere RecoveryNode RaumfahrtMitWarten, und der äußere
+ruft BackUp (navigate_to_pose_raumfahrt_freikommen.xml). Der Knoten
+führt seinen Befehlsverlauf (freikommen_befund.Befehlsverlauf) mit der
+Zeit des Empfangs je Nachricht auf /cmd_vel_nav_raw und /cmd_vel_nav,
+löscht ihn bei einem Fahrtbeginn und ruft anlass() in _pruefen im Takt
+von 20 Hz, sobald Amadeus 0,3 s steht (höchstens 2 s nach der Anfrage),
+mit „bewegt“ aus der Odometrie (alle 0,1 s gemerkt, Fenster 10 s + 1 s).
+Teil C bildet genau das nach (FreikommenLesung) und ruft den
+Befehlsverlauf und anlass() des Befunds dieses Stands selbst auf (nicht
+nachgebaut). Je Zeile „Controller patience exceeded“, je Scheitern von
+FollowPath im Baumlog und je Frage des Baums ohne beides (etwa nach
+„kein Weg“):
+- Regler (/cmd_vel_nav_raw) und Fahrtor (/cmd_vel_nav) in den 4 s davor:
+  Zahl der Nachrichten, davon null, Nullfolge am Ende (Anzahl, Dauer),
+  längste Nullfolge, Lücken über 0,1 s mit Länge, Alter der letzten
+  Nachricht und der letzten ungleich null; Klasse (sendete null, schwieg
+  nach Null, fuhr bis zuletzt, schwieg nach Fahrt, kein Befehl); die
+  Reglerbefehle bis 1 s danach;
+- Bewegung laut /odom im Fenster, Stillstand wie der Knoten, Zahl der
+  Zeilen „collision ahead“;
+- Anlass zum Ereignis und 0,2 / 0,5 / 1,0 s danach (mit den Eingängen:
+  Nullfolge, Alter, gesperrt, bewegt, zuletzt Fahrt) und zum Takt des
+  Knotens nach der Frage (oder „kein_stillstand“);
+- daneben der Anlass, den Teil A am selben Halt rechnete, und die gerade
+  Spurregel wie in Teil A (die Aufnahme in die Spur ist jetzt eine
+  gemeinsame Funktion beider Teile, Teil A rechnet unverändert).
+Zusammenfassung als Zählung. Nicht nachgebaut: Frische der Eingänge,
+Stand des Fahrtors, Haltebereich und Rand (die hat Teil A). Den
+Fahrtbeginn erkennt der Knoten am Missionsstatus, Teil C am Baumlog
+(der Missionsstatus ist nicht aufgezeichnet). Stand der Auswertung jetzt
+„raumfahrt_messung 8“.
+
+Tests (test_raumfahrt_messung_teilc.py, gespielte Aufzeichnungen):
+Regler sendet 1,5 s null vor der Aufgabe (überall „regler“); Regler
+schweigt 1,6 s (zu keinem Zeitpunkt „regler“, wie in K-6l vermutet);
+Regler fährt bis zuletzt, FollowPath scheitert am Fortschritt (zum
+Ereignis „kein_laserhindernis“, nach der Null des Reglers „kein_halt“);
+kein Weg, Regler lief nicht („kein_weg“); Stillstand erst nach der Frage
+(Takt nach Empfang); kein Stillstand. Dazu FreikommenAblauf (Produkt) an
+denselben Eingängen: gleicher Anlass zum gleichen Takt in allen sechs
+Szenarien, und je 0,05 s dieselben Eingänge für anlass() an einer Reihe
+mit zwei Fahrten. Ein Durchlauf mit gebauter Aufzeichnung (/rosout,
+Baumlog). Gegenprobe an einer Kopie: Fenster ohne + 1 s, Ruhe ohne
+Drehrate, Odometrie nach Stempel statt Empfang, keine neue Fahrt,
+andere Haltegrenze – je mindestens ein Test scheitert (der Abstand
+0,1 s der gemerkten Lagen fällt in den Tests nicht auf).
+
+Hardwarewirkung:
+Keine. Nur Auswertung fertiger Aufzeichnungen und Text; kein ROS-Knoten,
+kein Fahrbefehl.
+
+Rückfall:
+Diesen Commit zurücknehmen (git revert); Teil A und B rechnen wie vorher.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01RthDz3DuyX4me4VFDF2u8w
+---
+ tools/kartierung/raumfahrt_messung.py         | 524 +++++++++++++-
+ tools/kartierung/test_raumfahrt_messung.py    |  10 +-
+ .../kartierung/test_raumfahrt_messung_spur.py |   2 +-
+ .../test_raumfahrt_messung_teilc.py           | 679 ++++++++++++++++++
+ 4 files changed, 1201 insertions(+), 14 deletions(-)
+ create mode 100644 tools/kartierung/test_raumfahrt_messung_teilc.py
+
+diff --git a/tools/kartierung/raumfahrt_messung.py b/tools/kartierung/raumfahrt_messung.py
+index 34cd77f..187940a 100644
+--- a/tools/kartierung/raumfahrt_messung.py
++++ b/tools/kartierung/raumfahrt_messung.py
+@@ -61,6 +61,15 @@ Amadeus nicht bewegen:
+     gegen laut Kreisel beim Drehen auf der Stelle, Rauschen von Gier und
+     Radgeschwindigkeiten, eigene Laserpunkte im Umriss im Stand; fehlt ein
+     Thema, sagt der Teil es.
++    Seit Auswertung 6 Teil C (Stand 8, nach K-6l, KONZEPT 10.20 a): je Zeile
++    „Controller patience exceeded“, je Scheitern von FollowPath und je Frage
++    des Baums (RaumfahrtMitWarten scheitert, dann riefe der Baum mit
++    Freikommen den Knoten) die Zeitreihe von Regler und Fahrtor in den 4 s
++    davor, die Bewegung und der Anlass, den ``freikommen_befund.anlass`` mit
++    dem Befehlsverlauf des Knotens zum Ereignis, 0,2 / 0,5 / 1,0 s danach und
++    zum Takt des Knotens nach der Frage liefert; daneben, was Teil A am
++    selben Halt rechnete, und die gerade Spurregel. Zählung über alle
++    Ereignisse.
+     Keine Koordinaten, keine Bilder; Richtungen nur relativ zu Amadeus.
+ 
+ Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
+@@ -101,7 +110,7 @@ if str(_BAUSTEINE) not in sys.path:
+     sys.path.insert(0, str(_BAUSTEINE))
+ 
+ # Diese Zeile steht wörtlich im Kopf des Berichts (grep findet sie im Quelltext).
+-STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 7'
++STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 8'
+ WERKZEUG = STAND_DER_AUSWERTUNG[len('Stand der Auswertung '):]
+ 
+ # --- feste Größen (aus den Profilen der Raumfahrt) -------------------------
+@@ -2513,6 +2522,10 @@ def bericht_text(e: dict) -> str:
+     if sechs_b:
+         z.extend(sechs_b)
+         z.append('')
++    sechs_c = freikommen_c_zeilen(e.get('freikommen_c'))
++    if sechs_c:
++        z.extend(sechs_c)
++        z.append('')
+     sieben = auswertung_7_zeilen(e.get('auswertung_7'))
+     if sieben:
+         z.extend(sieben)
+@@ -3300,13 +3313,7 @@ def freikommen_teil_a(bs, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w, regler
+             k = wert
+             x, y, g, v = float(odom_x[k]), float(odom_y[k]), float(odom_g[k]), float(odom_v[k])
+             bahn.append((t, x, y, g))
+-            if v < -FK_STEHEN_V:
+-                spur.leeren('rueckwaerts', t)
+-                continue
+-            tt, tv = _befehle_vorher(tor_t, tor_v, t)
+-            if (v > FK_STEHEN_V and tt is not None and 0.0 <= t - tt <= FK_TOR_FRIST_S
+-                    and tv > 0.0):
+-                spur.aufnehmen(x, y, g, t)
++            _spur_aufnehmen(spur, t, x, y, g, v, tor_t, tor_v)
+         else:
+             h = wert
+             if not bahn:
+@@ -4101,6 +4108,483 @@ def freikommen_b_zeilen(z) -> list:
+     return zeilen
+ 
+ 
++# --- Auswertung 6, Teil C: wann und woraus der Anlass entsteht (P5) ---------
++#
++# K-6l (KONZEPT 2.24, 10.20 a): An der Küchentür (K-6j, Ende Fahrt 8) hätte
++# die gerade Spurregel 0,40 m erlaubt, Teil A fand aber „keine_engstelle
++# (kein_halt)“. Teil A rechnet den Anlass 2 s nach Beginn des Stillstands.
++# Der Knoten freikommen rechnet ihn, wenn der Baum ihn fragt: Scheitert
++# FollowPath („Controller patience exceeded“) und ist der Weg gültig, scheitert
++# der innere RecoveryNode RaumfahrtMitWarten, und der äußere ruft BackUp
++# (navigate_to_pose_raumfahrt_freikommen.xml). Dann prüft der Knoten in jedem
++# Takt (20 Hz), bis Amadeus 0,3 s steht (höchstens 2 s), und ruft
++# freikommen_befund.anlass mit seinem Befehlsverlauf (FreikommenAblauf._pruefen).
++# Teil C zeigt je Ereignis die Zeitreihe von Regler und Fahrtor davor, die
++# Bewegung und den Anlass zum Ereignis, 0,2 / 0,5 / 1,0 s danach und zum Takt
++# des Knotens. Der Befehlsverlauf und anlass() sind Produktcode dieses Stands
++# (freikommen_befund); was der Knoten drumherum tut (Zeit des Empfangs,
++# Odometrie für „bewegt“ und Stillstand, neue Fahrt), bildet
++# ``FreikommenLesung`` nach, ein Test vergleicht sie mit FreikommenAblauf.
++# Nicht nachgebaut: Frische der Eingänge, Stand des Fahrtors, Haltebereich und
++# Rand (Teil A hat Laser und Spur). Nur Zahlen.
++
++FKC_GEDULD = 'Controller patience exceeded'
++FKC_KOLLISION = 'detected collision ahead'
++FKC_FOLLOWPATH = 'FollowPath'
++# innerer RecoveryNode beider Bäume; scheitert er, ruft der Baum mit
++# Freikommen den Knoten (BackUp), der Baum ohne beendet die Fahrt
++FKC_FRAGE_KNOTEN = 'RaumfahrtMitWarten'
++FKC_FENSTER_S = 4.0          # Zeitreihe so lange vor dem Ereignis
++FKC_LUECKE_S = 0.1           # Lücke zwischen zwei Befehlen ab zwei Takten (20 Hz)
++FKC_NACH_S = (0.0, 0.2, 0.5, 1.0)
++FKC_DANACH_S = 1.0           # Reglerbefehle nach dem Ereignis so lange zählen
++FKC_PAAR_S = (-0.5, 2.0)     # FollowPath scheitert so nah an der Zeile (Baumlog)
++FKC_FRAGE_BIS_S = 1.0        # der Baum fragt so bald nach dem Scheitern (sonst wartete er)
++FKC_STILL_S = BEFEHL_ALTER_S  # älter: der Regler schweigt (wie die Befehlskette)
++# Knoten freikommen (robot_navigation/freikommen.py; ein Test liest sie dort)
++FKC_TAKT_S = 0.05            # 1 / COMMAND_RATE_HZ
++FKC_STILLSTAND_S = 0.3       # STILLSTAND_S
++FKC_STILLSTAND_FRIST_S = 2.0  # STILLSTAND_FRIST_S
++FKC_BAHN_ABSTAND_S = 0.1     # BEWEGT_ABSTAND_S
++REGLER_KLASSEN = {'null': 'sendete null', 'still_nach_null': 'schwieg nach Null',
++                  'fahrt': 'fuhr bis zuletzt', 'still_nach_fahrt': 'schwieg nach Fahrt',
++                  'kein_befehl': f'kein Befehl in {komma(FKC_FENSTER_S, 0)} s'}
++QUELLEN_TEXT = {'geduld': 'Zeile „Controller patience exceeded“',
++                'followpath': 'FollowPath gescheitert (Baumlog)',
++                'frage': 'Baum fragt ohne Scheitern von FollowPath'}
++
++
++def _ist_null(v, w) -> bool:
++    """Nullbefehl wie freikommen_befund (nicht Endliches gilt als Fahrt)."""
++    return (math.isfinite(v) and math.isfinite(w) and abs(v) <= 1e-9
++            and abs(w) <= 1e-9)
++
++
++class FreikommenLesung:
++    """Was der Knoten freikommen bis zu einer Zeit gelesen hätte (nur lesend).
++
++    Nachbau von ``FreikommenAblauf`` (robot_navigation/freikommen.py) für den
++    Anlass: der Befehlsverlauf des Befunds (Produktcode) je Nachricht auf
++    /cmd_vel_nav_raw (``regler``) und /cmd_vel_nav (``tor``) mit der Zeit des
++    Empfangs; die Odometrie wie ``odom`` (Ruhe ab FREIKOMMEN_RUHE_*, Lage
++    höchstens alle 0,1 s gemerkt, Fenster des Fortschrittsprüfers plus 1 s);
++    ``neue_fahrt`` wie ``status`` bei einem Fahrtbeginn (der Knoten erkennt ihn
++    am Missionsstatus, hier am Baumlog). ``anlass`` ruft freikommen_befund.anlass
++    mit denselben Argumenten wie ``_pruefen``.
++    """
++
++    def __init__(self, bf):
++        self.bf = bf
++        self.fenster_s = float(bf.GESPERRT_FENSTER_S)
++        self.verlauf = bf.Befehlsverlauf(tor_frist_s=bf.GESPERRT_AB_S)
++        self.bahn = []
++        self.lage = None
++        self.steht_seit = None
++
++    def neue_fahrt(self):
++        self.verlauf.neue_fahrt()
++        self.bahn = []
++
++    def regler(self, t, v, w):
++        self.verlauf.regler(v, w, t)
++
++    def tor(self, t, v, w):
++        self.verlauf.tor(v, w, t)
++
++    def odom(self, t, x, y, g, v, w):
++        if not all(math.isfinite(z) for z in (x, y, g, v, w)):
++            self.lage = self.steht_seit = None
++            return
++        self.lage = (x, y, g)
++        if abs(v) <= FK_STEHEN_V and abs(w) <= FK_STEHEN_W:
++            if self.steht_seit is None:
++                self.steht_seit = t
++        else:
++            self.steht_seit = None
++        if not self.bahn or t - self.bahn[-1][0] >= FKC_BAHN_ABSTAND_S:
++            self.bahn.append((t, x, y, g))
++        while self.bahn and t - self.bahn[0][0] > self.fenster_s + 1.0:
++            self.bahn.pop(0)
++
++    def bewegt(self) -> bool:
++        if self.lage is None:
++            return True
++        x, y, g = self.lage
++        bf = self.bf
++        return any(math.hypot(px - x, py - y) >= bf.BEWEGT_M
++                   or abs(math.atan2(math.sin(pg - g), math.cos(pg - g))) >= bf.BEWEGT_RAD
++                   for _t, px, py, pg in self.bahn)
++
++    def steht(self, t) -> bool:
++        return self.steht_seit is not None and t - self.steht_seit >= FKC_STILLSTAND_S
++
++    def anlass(self, t) -> dict:
++        v, bf = self.verlauf, self.bf
++        werte = {'null_s': v.null_s(t), 'alter_s': v.alter_s(t),
++                 'gesperrt_s': v.gesperrt_s(t, self.fenster_s), 'bewegt': self.bewegt(),
++                 'zuletzt_fahrt': v.zuletzt_fahrt}
++        art, untergrund = bf.anlass(
++            werte['null_s'], werte['alter_s'], werte['gesperrt_s'], werte['bewegt'],
++            werte['zuletzt_fahrt'], regler_halt_s=bf.REGLER_HALT_S,
++            anfrage_frist_s=bf.ANFRAGE_FRIST_S, gesperrt_ab_s=bf.GESPERRT_AB_S)
++        if not math.isfinite(werte['alter_s']):
++            werte['alter_s'] = None              # kein Reglerbefehl in dieser Fahrt
++        return dict(werte, anlass=art, untergrund=untergrund)
++
++
++def freikommen_c_ereignisse(log_s, baum, fahrten) -> list:
++    """Ereignisse, an denen der Baum Freikommen fragen würde.
++
++    ``log_s``: [(t, Text)], ``baum``: [(t, Knoten, vorher, nachher)], beide in der
++    Zeit der Auswertung. Je Zeile „Controller patience exceeded“ ein Ereignis
++    mit dem nächsten Scheitern von FollowPath (FKC_PAAR_S) und der Frage des
++    Baums (RaumfahrtMitWarten scheitert bis FKC_FRAGE_BIS_S danach); ein
++    Scheitern von FollowPath ohne Zeile und eine Frage ohne beides sind eigene
++    Ereignisse. Rückgabe nach Zeit: {'quelle', 't', 'followpath_t', 'frage_t',
++    'fahrt'}.
++    """
++    geduld = sorted(t for t, text in log_s if FKC_GEDULD in text)
++    fp = sorted(t for t, k, _a, b in baum if k == FKC_FOLLOWPATH and b == 'FAILURE')
++    frage = sorted(t for t, k, _a, b in baum if k == FKC_FRAGE_KNOTEN and b == 'FAILURE')
++    fp_frei, frage_frei = set(range(len(fp))), set(range(len(frage)))
++
++    def nimm(frei, reihe, von, bis, bezug):
++        kandidaten = [i for i in frei if von <= reihe[i] <= bis]
++        if not kandidaten:
++            return None
++        i = min(kandidaten, key=lambda j: (abs(reihe[j] - bezug), reihe[j]))
++        frei.discard(i)
++        return reihe[i]
++
++    roh = []
++    for t in geduld:
++        roh.append({'quelle': 'geduld', 't': t,
++                    'followpath_t': nimm(fp_frei, fp, t + FKC_PAAR_S[0], t + FKC_PAAR_S[1], t)})
++    for i in sorted(fp_frei):
++        roh.append({'quelle': 'followpath', 't': fp[i], 'followpath_t': fp[i]})
++    fp_frei.clear()
++    roh.sort(key=lambda e: e['t'])
++    for e in roh:
++        anker = e['followpath_t'] if e['followpath_t'] is not None else e['t']
++        e['frage_t'] = nimm(frage_frei, frage, anker - 0.05, anker + FKC_FRAGE_BIS_S, anker)
++    for i in sorted(frage_frei):
++        roh.append({'quelle': 'frage', 't': frage[i], 'followpath_t': None, 'frage_t': frage[i]})
++    roh.sort(key=lambda e: e['t'])
++    for e in roh:
++        f = next((f for f in fahrten if f['start'] <= e['t'] <= f['ende_s'] + 0.5), None)
++        e['fahrt'] = None if f is None else f['nr']
++    return roh
++
++
++def befehle_bis(zeiten, v, w, bis, fenster_s=FKC_FENSTER_S, danach_s=FKC_DANACH_S) -> dict:
++    """Zeitreihe eines Fahrbefehlsthemas in [bis − fenster_s, bis] (Zeit des Empfangs).
++
++    Anzahl, davon null, Nullfolge am Ende (Anzahl und Dauer von der ersten bis
++    zur letzten Null, wie Befehlsverlauf.null_s), längste Nullfolge im Fenster,
++    Lücken über FKC_LUECKE_S (Beginn relativ zu ``bis`` und Länge; die letzte
++    reicht bis ``bis``, wenn danach nichts kam), Alter der letzten Nachricht und
++    der letzten ungleich null (über die ganze Reihe bis ``bis``), Klasse und die
++    Nachrichten bis ``danach_s`` nach ``bis``.
++    """
++    t = np.asarray(zeiten, dtype=float)
++    vv = np.asarray(v, dtype=float)
++    ww = np.asarray(w, dtype=float)
++    null = np.array([_ist_null(a, b) for a, b in zip(vv, ww)], dtype=bool)
++    bis_k = int(np.searchsorted(t, bis, side='right'))
++    von_k = int(np.searchsorted(t, bis - fenster_s, side='left'))
++    tt, nn = t[von_k:bis_k], null[von_k:bis_k]
++    ende_n, k = 0, len(nn) - 1
++    while k >= 0 and nn[k]:
++        ende_n += 1
++        k -= 1
++    ende_s = float(tt[-1] - tt[len(tt) - ende_n]) if ende_n else 0.0
++    laengste, beginn = 0.0, None
++    for zeit, ist in zip(tt, nn):
++        if ist:
++            beginn = zeit if beginn is None else beginn
++            laengste = max(laengste, float(zeit - beginn))
++        else:
++            beginn = None
++    luecken = [{'ab_s': float(a - bis), 'laenge_s': float(b - a), 'bis_ereignis': False}
++               for a, b in zip(tt[:-1], tt[1:]) if b - a > FKC_LUECKE_S]
++    if len(tt) and bis - tt[-1] > FKC_LUECKE_S:
++        luecken.append({'ab_s': float(tt[-1] - bis), 'laenge_s': float(bis - tt[-1]),
++                        'bis_ereignis': True})
++    fahrt_k = np.flatnonzero(~null[:bis_k])
++    alter = float(bis - t[bis_k - 1]) if bis_k else None
++    if not len(tt):
++        klasse = 'kein_befehl'
++    elif nn[-1]:
++        klasse = 'null' if alter <= FKC_STILL_S else 'still_nach_null'
++    else:
++        klasse = 'fahrt' if alter <= FKC_STILL_S else 'still_nach_fahrt'
++    nach = (t > bis) & (t <= bis + danach_s)
++    return {'anzahl': int(len(tt)), 'null': int(nn.sum()), 'nullfolge_ende_n': ende_n,
++            'nullfolge_ende_s': ende_s, 'nullfolge_laengste_s': laengste, 'luecken': luecken,
++            'alter_s': alter,
++            'fahrt_alter_s': float(bis - t[fahrt_k[-1]]) if len(fahrt_k) else None,
++            'klasse': klasse, 'danach': int(nach.sum()), 'danach_null': int((nach & null).sum())}
++
++
++def _odom_fenster(odom_t, odom_x, odom_y, odom_g, bis, fenster_s=FKC_FENSTER_S) -> dict:
++    """Weg und Drehung laut /odom (Zeitstempel) in [bis − fenster_s, bis]."""
++    t = np.asarray(odom_t, dtype=float)
++    k = np.flatnonzero((t >= bis - fenster_s) & (t <= bis))
++    if len(k) < 2:
++        return {'weg_m': None, 'drehung_grad': None}
++    x, y, g = (np.asarray(a, dtype=float)[k] for a in (odom_x, odom_y, odom_g))
++    return {'weg_m': float(np.sum(np.hypot(np.diff(x), np.diff(y)))),
++            'drehung_grad': float(np.degrees(np.sum(np.abs(winkel_norm(np.diff(g))))))}
++
++
++def _spur_aufnehmen(spur, t, x, y, g, v, tor_t, tor_v):
++    """Eine Odometrienachricht in die Spur wie das Fahrtor (Teile A und C): nur
++    vorwärts, solange das Fahrtor frisch einen Befehl vorwärts durchließ;
++    rückwärts leert sie."""
++    if v < -FK_STEHEN_V:
++        spur.leeren('rueckwaerts', t)
++        return
++    tt, tv = _befehle_vorher(tor_t, tor_v, t)
++    if (v > FK_STEHEN_V and tt is not None and 0.0 <= t - tt <= FK_TOR_FRIST_S
++            and tv > 0.0):
++        spur.aufnehmen(x, y, g, t)
++
++
++def freikommen_teil_c(bs, odom_t, odom_e, odom_x, odom_y, odom_g, odom_v, odom_w, regler, tor,
++                      fahrten, ereignisse, halte_a=(), log_s=()) -> list:
++    """Je Ereignis (``freikommen_c_ereignisse``) Zeitreihe, Bewegung, Anlass zu den
++    Zeiten FKC_NACH_S nach dem Ereignis und zum Takt des Knotens, gerade
++    Spurregel wie Teil A und der Anlass, den Teil A an diesem Halt rechnete.
++
++    ``odom_t``: Zeitstempel (Spur und Bewegung wie Teil A), ``odom_e``: Empfang
++    (der Knoten liest mit der Zeit des Empfangs). ``regler``, ``tor``: (t, v, w)
++    nach Empfang. ``halte_a``: Halte aus Teil A (``beginn``, ``dauer_s``, ``t``,
++    ``anlass``, ``untergrund``). Ändert ``ereignisse`` und gibt sie zurück.
++    """
++    sp, bf = bs.spur, bs.befund
++    regler = tuple(np.asarray(a, dtype=float) for a in regler)
++    tor = tuple(np.asarray(a, dtype=float) for a in tor)
++    tor_t, tor_v = tor[0], tor[1]
++    strom = [(f['start'], 0, 'fahrt', None) for f in fahrten]
++    for k in range(len(odom_t)):
++        strom.append((float(odom_e[k]), 1, 'odom_knoten', k))
++        strom.append((float(odom_t[k]), 1, 'odom_spur', k))
++    for t, v, w in zip(*regler):
++        strom.append((float(t), 1, 'regler', (float(v), float(w))))
++    for t, v, w in zip(*tor):
++        strom.append((float(t), 1, 'tor', (float(v), float(w))))
++    for i, e in enumerate(ereignisse):
++        for j, nach in enumerate(FKC_NACH_S):
++            strom.append((e['t'] + nach, 2, 'nach', (i, j)))
++        frage = e['frage_t'] if e.get('frage_t') is not None else (
++            e['followpath_t'] if e.get('followpath_t') is not None else e['t'])
++        e['knoten'] = None
++        e['_frage'] = frage
++        for n in range(int(round(FKC_STILLSTAND_FRIST_S / FKC_TAKT_S)) + 1):
++            strom.append((frage + n * FKC_TAKT_S, 3, 'takt', (i, n)))
++        e['anlaesse'] = [None] * len(FKC_NACH_S)
++    strom.sort(key=lambda s: (s[0], s[1]))
++    lesung = FreikommenLesung(bf)
++    spur = sp.Spur()
++    spur_lage = None
++    letzter_takt = int(round(FKC_STILLSTAND_FRIST_S / FKC_TAKT_S))
++    for t, _rang, art, wert in strom:
++        if art == 'fahrt':
++            lesung.neue_fahrt()
++            spur.leeren('fahrt', t)
++        elif art == 'regler':
++            lesung.regler(t, *wert)
++        elif art == 'tor':
++            lesung.tor(t, *wert)
++        elif art == 'odom_knoten':
++            k = wert
++            lesung.odom(t, float(odom_x[k]), float(odom_y[k]), float(odom_g[k]),
++                        float(odom_v[k]), float(odom_w[k]))
++        elif art == 'odom_spur':
++            k = wert
++            spur_lage = (float(odom_x[k]), float(odom_y[k]), float(odom_g[k]))
++            _spur_aufnehmen(spur, t, *spur_lage, float(odom_v[k]), tor_t, tor_v)
++        elif art == 'nach':
++            i, j = wert
++            e = ereignisse[i]
++            e['anlaesse'][j] = dict(lesung.anlass(t), nach_s=FKC_NACH_S[j])
++            if j == 0:
++                e['steht_s'] = (None if lesung.steht_seit is None
++                                else float(t - lesung.steht_seit))
++                if spur_lage is None:
++                    e['rueckweg_m'], e['spur_grund'] = 0.0, 'keine Odometrie'
++                else:
++                    zul, grund, _kette = spur.rueckweg_m(*spur_lage, t)
++                    e['rueckweg_m'], e['spur_grund'] = float(zul), grund or ''
++        else:                                     # Takt des Knotens nach der Frage
++            i, n = wert
++            e = ereignisse[i]
++            if e['knoten'] is not None:
++                continue
++            if lesung.steht(t):
++                e['knoten'] = dict(lesung.anlass(t), nach_s=float(t - e['t']),
++                                   nach_frage_s=n * FKC_TAKT_S)
++            elif n == letzter_takt:
++                e['knoten'] = {'anlass': 'kein_stillstand', 'untergrund': '',
++                               'nach_s': float(t - e['t']), 'nach_frage_s': n * FKC_TAKT_S}
++    kollision = np.array(sorted(t for t, text in log_s if FKC_KOLLISION in text))
++    for e in ereignisse:
++        t = e['t']
++        e['regler'] = befehle_bis(*regler, t)
++        e['tor'] = befehle_bis(*tor, t)
++        e['bewegung'] = _odom_fenster(odom_t, odom_x, odom_y, odom_g, t)
++        e['kollision'] = int(np.sum((kollision >= t - FKC_FENSTER_S) & (kollision <= t)))
++        e['followpath_s'] = None if e['followpath_t'] is None else e['followpath_t'] - t
++        e['frage_s'] = None if e['frage_t'] is None else e['frage_t'] - t
++        passend = [h for h in halte_a if h.get('fahrt') == e['fahrt'] and 'anlass' in h
++                   and h['beginn'] - 0.05 <= t <= h['beginn'] + h['dauer_s'] + 0.05]
++        h = max(passend, key=lambda h: h['beginn']) if passend else None
++        e['teil_a'] = (None if h is None else
++                       {'nach_s': h['t'] - t, 'beginn_s': h['beginn'] - t,
++                        'anlass': h['anlass'], 'untergrund': h.get('untergrund', '')})
++        for schluessel in ('_frage', 'followpath_t', 'frage_t'):
++            e.pop(schluessel, None)
++    return ereignisse
++
++
++def _zaehlen(werte) -> dict:
++    aus = {}
++    for w in werte:
++        aus[w] = aus.get(w, 0) + 1
++    return dict(sorted(aus.items()))
++
++
++def _anlass_name(a) -> str:
++    if a is None:
++        return 'nicht berechnet'
++    return a['anlass'] + (f" ({a['untergrund']})" if a.get('untergrund') else '')
++
++
++def freikommen_c_zusammenfassen(bs, ereignisse, fehlt=None, baumlog=True) -> dict:
++    """Teil C über die ganze Aufzeichnung (nur Zahlen, keine Zeiten der Aufzeichnung).
++    Grenzen aus dem Befund (REGLER_HALT_S) und der Spurregel (ZUL_MIN_M) dieses Stands."""
++    if fehlt:
++        return {'fehlt': fehlt}
++    halt_s, zul_m = float(bs.befund.REGLER_HALT_S), float(bs.spur.ZUL_MIN_M)
++    aus = []
++    for e in ereignisse:
++        aus.append({k: e.get(k) for k in (
++            'quelle', 'fahrt', 'followpath_s', 'frage_s', 'regler', 'tor', 'bewegung',
++            'steht_s', 'kollision', 'anlaesse', 'knoten', 'teil_a', 'rueckweg_m', 'spur_grund')})
++    return {
++        'ereignisse': aus, 'anzahl': len(aus), 'baumlog': bool(baumlog),
++        'quellen': _zaehlen(e['quelle'] for e in aus),
++        'mit_frage': sum(1 for e in aus if e['frage_s'] is not None),
++        'regler_klassen': _zaehlen(e['regler']['klasse'] for e in aus),
++        'regler_halt_s': halt_s, 'zul_min_m': zul_m,
++        'nullfolge_ab_halt': sum(1 for e in aus if e['regler']['nullfolge_ende_s'] >= halt_s),
++        'anlass_nach': [{'nach_s': nach, 'anlaesse': _zaehlen(
++            _anlass_name(e['anlaesse'][j]) for e in aus)} for j, nach in enumerate(FKC_NACH_S)],
++        'anlass_knoten': _zaehlen(_anlass_name(e['knoten']) for e in aus),
++        'anlass_teil_a': _zaehlen(
++            _anlass_name(e['teil_a']) if e['teil_a'] else 'kein Halt in Teil A' for e in aus),
++        'spur_zugelassen': sum(1 for e in aus if (e['rueckweg_m'] or 0.0) >= zul_m - 1e-9),
++    }
++
++
++def _s(wert, stellen=2) -> str:
++    return '–' if wert is None else f"{'+' if wert > 0 else ''}{komma(wert, stellen)} s"
++
++
++def _reihe_text(r) -> str:
++    teile = [f"{r['anzahl']} Nachrichten, davon null {r['null']}",
++             f"Nullfolge am Ende {r['nullfolge_ende_n']} ({komma(r['nullfolge_ende_s'])} s), "
++             f"längste {komma(r['nullfolge_laengste_s'])} s"]
++    if r['luecken']:
++        teile.append(f"Lücken über {komma(FKC_LUECKE_S, 1)} s: " + ', '.join(
++            f"{_s(lu['ab_s'])} für {komma(lu['laenge_s'])} s"
++            + (' bis zum Ereignis' if lu['bis_ereignis'] else '') for lu in r['luecken']))
++    else:
++        teile.append(f"keine Lücke über {komma(FKC_LUECKE_S, 1)} s")
++    alter = '–' if r['alter_s'] is None else f"{komma(r['alter_s'])} s"
++    fahrt = 'keiner' if r['fahrt_alter_s'] is None else f"{komma(r['fahrt_alter_s'])} s"
++    teile.append(f'letzte Nachricht vor {alter}, letzte ungleich null vor {fahrt}')
++    return '; '.join(teile)
++
++
++def _anlass_text(a) -> str:
++    if a is None:
++        return 'nicht berechnet'
++    if a['anlass'] == 'kein_stillstand':
++        return 'kein_stillstand (nicht 0,3 s gestanden)'
++    alter = 'keiner' if a.get('alter_s') is None else f"{komma(a['alter_s'])} s"
++    return (f"{_anlass_name(a)} [Nullfolge {komma(a['null_s'])} s, Alter {alter}, zuletzt "
++            f"{'Fahrt' if a['zuletzt_fahrt'] else 'null'}, Tor gesperrt "
++            f"{komma(a['gesperrt_s'])} s, bewegt {'ja' if a['bewegt'] else 'nein'}]")
++
++
++def freikommen_c_zeilen(z) -> list:
++    """Zeilen der Auswertung 6 Teil C (keine Koordinaten, keine Uhrzeiten)."""
++    if not z:
++        return []
++    kopf = ('Freikommen, wann der Anlass entsteht (Auswertung 6, Teil C; Befehlsverlauf und '
++            'anlass() des Befunds dieses Stands, Takt und Odometrie wie der Knoten freikommen)')
++    if z.get('fehlt'):
++        return [f'{kopf}: nicht berechnet ({z["fehlt"]})']
++    zeilen = [f"{kopf}: {z['anzahl']} Ereignis(se): " + (', '.join(
++        f"{QUELLEN_TEXT.get(k, k)} {n}" for k, n in z['quellen'].items()) or 'keine')
++        + (f"; Baum fragte Freikommen bei {z['mit_frage']}" if z['baumlog']
++           else '; ohne Baumlog (Frage des Baums unbekannt, Takt ab der Zeile)')]
++    if not z['anzahl']:
++        return zeilen
++    zeilen.append('  Regler vor dem Ereignis: ' + ', '.join(
++        f"{REGLER_KLASSEN.get(k, k)} {n}" for k, n in z['regler_klassen'].items())
++        + f"; Nullfolge am Ende ab {komma(z['regler_halt_s'])} s: {z['nullfolge_ab_halt']}")
++    for eintrag in z['anlass_nach']:
++        wann = _s(eintrag['nach_s'], 1) if eintrag['nach_s'] else 'beim Ereignis'
++        zeilen.append(f"  Anlass {wann}: " + ', '.join(
++            f"{k} {n}" for k, n in eintrag['anlaesse'].items()))
++    zeilen.append('  Anlass wie der Knoten (erster Takt nach der Frage mit 0,3 s Stillstand, '
++                  'höchstens 2 s): ' + ', '.join(f"{k} {n}" for k, n in z['anlass_knoten'].items()))
++    zeilen.append('  Anlass, den Teil A am selben Halt rechnete: ' + ', '.join(
++        f"{k} {n}" for k, n in z['anlass_teil_a'].items())
++        + f"; gerade Spurregel (wie Teil A, zum Ereignis) erlaubte mindestens "
++        f"{komma(z['zul_min_m'])} m bei {z['spur_zugelassen']}")
++    for nr, e in enumerate(z['ereignisse'], 1):
++        wo = f"Fahrt {e['fahrt']}" if e['fahrt'] is not None else 'außerhalb einer Fahrt'
++        paar = []
++        if e['quelle'] == 'geduld':
++            paar.append('FollowPath gescheitert ' + (_s(e['followpath_s']) if e['followpath_s']
++                                                     is not None else 'nicht im Baumlog'))
++        paar.append('Baum fragte Freikommen ' + (_s(e['frage_s']) if e['frage_s'] is not None
++                                                 else 'nicht (sofort)'))
++        zeilen.append(f"  Ereignis {nr} ({wo}, {QUELLEN_TEXT.get(e['quelle'], e['quelle'])}; "
++                      + ', '.join(paar) + ')')
++        zeilen.append(f"    Regler (/cmd_vel_nav_raw) in den {komma(FKC_FENSTER_S, 0)} s davor "
++                      f"({REGLER_KLASSEN.get(e['regler']['klasse'])}): "
++                      + _reihe_text(e['regler'])
++                      + f"; danach bis {komma(FKC_DANACH_S, 1)} s: {e['regler']['danach']}, "
++                      f"davon null {e['regler']['danach_null']}")
++        zeilen.append('    Fahrtor (/cmd_vel_nav) im selben Fenster: ' + _reihe_text(e['tor']))
++        b = e['bewegung']
++        zeilen.append(f"    Bewegung (/odom) in den {komma(FKC_FENSTER_S, 0)} s davor: Weg "
++                      f"{komma(b['weg_m'])} m, Drehung {komma(b['drehung_grad'], 0)}°; steht "
++                      + ('nicht (Ruhe wie der Knoten)' if e.get('steht_s') is None
++                         else f"seit {komma(e['steht_s'])} s")
++                      + f"; „collision ahead“ in den {komma(FKC_FENSTER_S, 0)} s davor: "
++                      f"{e['kollision']}")
++        zeilen.append('    Anlass: ' + '; '.join(
++            ('beim Ereignis ' if not a or not a['nach_s'] else f"{_s(a['nach_s'], 1)} ")
++            + _anlass_text(a) for a in e['anlaesse']))
++        k = e['knoten']
++        zeilen.append('    Wie der Knoten: ' + ('nicht berechnet' if k is None else
++                                                f"Takt {_s(k['nach_frage_s'])} nach der Frage "
++                                                f"({_s(k['nach_s'])} nach dem Ereignis): "
++                                                + _anlass_text(k)))
++        a = e['teil_a']
++        zeilen.append('    Teil A: ' + ('kein Halt ab 1 s um das Ereignis' if a is None else
++                                        f"Halt ab {_s(a['beginn_s'])}, gerechnet bei "
++                                        f"{_s(a['nach_s'])}: {_anlass_name(a)}")
++                      + f"; gerade Spurregel zum Ereignis {komma(e['rueckweg_m'] or 0.0)} m"
++                      + (f" ({e['spur_grund']})" if e.get('spur_grund') else ''))
++    return zeilen
++
++
+ # --- Auswertung 7: Kreisel, Räder, eigene Laserpunkte (P-G3, P-G7) ----------
+ #
+ # Folgepaket „Spur rückwärts“ (Entwurf 7.2): Was die Regel der gebogenen
+@@ -4903,6 +5387,29 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
+                    voraus_basis) is None:
+             fkb_fehlt = 'Fehler in der Auswertung'
+ 
++    # Auswertung 6 Teil C: Zeitreihe und Anlass an jedem Ereignis, an dem der
++    # Baum Freikommen fragen würde (braucht keinen Laser)
++    fkc_fehlt = fk_fehlt
++    if fkc_fehlt is None and not (len(kette_s['/cmd_vel_nav_raw'][0])
++                                  or len(kette_s['/cmd_vel_nav'][0])):
++        fkc_fehlt = ('Thema fehlt in der Aufzeichnung: /cmd_vel_nav_raw und /cmd_vel_nav '
++                     '(Fahrbefehle des Reglers und des Fahrtors)')
++    if fkc_fehlt is None and len(odom_t) < 2:
++        fkc_fehlt = 'Thema fehlt in der Aufzeichnung: /odom'
++    freikommen_c = None
++    if fkc_fehlt is None:
++        fkc = _sicher(lambda: freikommen_teil_c(
++            fk_bs, odom_t, odom_e, odom_x, odom_y, odom_g, odom_v, odom_w,
++            kette_s['/cmd_vel_nav_raw'], kette_s['/cmd_vel_nav'], fahrten,
++            freikommen_c_ereignisse(log_s, baum, fahrten), fk_halte, log_s))
++        freikommen_c = (freikommen_c_zusammenfassen(fk_bs, [], 'Fehler in der Auswertung')
++                        if fkc is None else
++                        _sicher(freikommen_c_zusammenfassen, fk_bs, fkc, None, bool(baum)))
++        if freikommen_c is None:
++            freikommen_c = freikommen_c_zusammenfassen(fk_bs, [], 'Fehler in der Auswertung')
++    else:
++        freikommen_c = freikommen_c_zusammenfassen(fk_bs, [], fkc_fehlt)
++
+     # Auswertung 4: Pausen zwischen den Fahrten; am Ende jeder Pause ein Scan
+     # im Stand für die Vollscan-Suche
+     anfang = t_erst - vl
+@@ -5394,6 +5901,7 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
+         'wiederfinden': wiederfinden,
+         'freikommen': freikommen,
+         'freikommen_b': freikommen_b,
++        'freikommen_c': freikommen_c,
+         'auswertung_7': auswertung7,
+         'treffer_gesamt': (treffer_auswerten(tr_t, tr_q, -math.inf, math.inf)
+                            if len(tr_t) else None),
+diff --git a/tools/kartierung/test_raumfahrt_messung.py b/tools/kartierung/test_raumfahrt_messung.py
+index a857461..40093cb 100644
+--- a/tools/kartierung/test_raumfahrt_messung.py
++++ b/tools/kartierung/test_raumfahrt_messung.py
+@@ -1149,7 +1149,7 @@ class DurchlaufTest(unittest.TestCase):
+ 
+     def test_auswertung_4_im_guten_lauf(self):
+         # Stand der Auswertung seit Auswertung 7; geprüft auch in WiederfindenTextTest
+-        self.assertEqual(self.e['werkzeug'], 'raumfahrt_messung 7')
++        self.assertEqual(self.e['werkzeug'], 'raumfahrt_messung 8')
+         f = self.e['fahrten'][0]
+         self.assertGreater(f['treffer']['median'], 0.9)
+         self.assertGreater(f['treffer']['schlechteste'], 0.9)
+@@ -1793,9 +1793,9 @@ class StandUndVorgabenTest(unittest.TestCase):
+     def test_stand_steht_woertlich_im_quelltext(self):
+         # K-6k: Prüfzeilen nur auf Text, der wörtlich im Quelltext steht (grep)
+         quelltext = Path(rm.__file__).read_text(encoding='utf-8')
+-        self.assertIn('Stand der Auswertung raumfahrt_messung 7', quelltext)
+-        self.assertEqual(rm.STAND_DER_AUSWERTUNG, 'Stand der Auswertung raumfahrt_messung 7')
+-        self.assertEqual(rm.WERKZEUG, 'raumfahrt_messung 7')
++        self.assertIn('Stand der Auswertung raumfahrt_messung 8', quelltext)
++        self.assertEqual(rm.STAND_DER_AUSWERTUNG, 'Stand der Auswertung raumfahrt_messung 8')
++        self.assertEqual(rm.WERKZEUG, 'raumfahrt_messung 8')
+ 
+     def test_vorgaben_wie_der_lokalisierer(self):
+         import re
+@@ -2435,7 +2435,7 @@ class WiederfindenGutTest(unittest.TestCase):
+ 
+     def test_stand_im_kopf(self):
+         self.assertTrue(self.text.splitlines()[0].endswith(
+-            ', Stand der Auswertung raumfahrt_messung 7'))
++            ', Stand der Auswertung raumfahrt_messung 8'))
+ 
+     def test_bestaetigt_ohne_verlust(self):
+         w = self.e['wiederfinden']
+diff --git a/tools/kartierung/test_raumfahrt_messung_spur.py b/tools/kartierung/test_raumfahrt_messung_spur.py
+index 88820d9..d2a4487 100644
+--- a/tools/kartierung/test_raumfahrt_messung_spur.py
++++ b/tools/kartierung/test_raumfahrt_messung_spur.py
+@@ -810,7 +810,7 @@ class DurchlaufAuswertung7Test(unittest.TestCase):
+         self.assertAlmostEqual(d['ohne_polster']['anteil_mit_punkt'], 1.0)
+ 
+     def test_bericht_nur_zahlen_und_stand(self):
+-        self.assertIn('Stand der Auswertung raumfahrt_messung 7', self.text.splitlines()[0])
++        self.assertIn('Stand der Auswertung raumfahrt_messung 8', self.text.splitlines()[0])
+         self.assertIn('Kreisel, Räder und eigene Laserpunkte (Auswertung 7, P-G3 und P-G7):',
+                       self.text)
+         self.assertIn('(a) VORSCHLAG (nicht übernommen', self.text)
+diff --git a/tools/kartierung/test_raumfahrt_messung_teilc.py b/tools/kartierung/test_raumfahrt_messung_teilc.py
+new file mode 100644
+index 0000000..359edf9
+--- /dev/null
++++ b/tools/kartierung/test_raumfahrt_messung_teilc.py
+@@ -0,0 +1,679 @@
++"""Auswertung 6 Teil C von raumfahrt_messung.py: wann und woraus der Anlass entsteht.
++
++K-6l (KONZEPT 2.24, 10.20 a): An der Küchentür hätte die gerade Spurregel
++0,40 m erlaubt, Teil A fand aber „keine_engstelle (kein_halt)“. Teil C zeigt je
++Zeile „Controller patience exceeded“ (und je Scheitern von FollowPath und
++Frage des Baums) die Zeitreihe der Reglerbefehle davor und den Anlass, den
++freikommen_befund.anlass zum Ereignis, danach und zum Takt des Knotens liefert.
++
++Gespielte Aufzeichnungen (Muster von test_raumfahrt_messung_freikommen.py):
++Regler sendet 1,5 s null vor der Aufgabe; Regler schweigt 1,6 s; Regler fährt
++bis zuletzt (FollowPath scheitert am Fortschritt); kein Weg (Regler lief nicht).
++Dazu der Knoten freikommen selbst (FreikommenAblauf) an denselben Eingängen und
++ein Durchlauf mit einer gebauten Aufzeichnung. Nur Zahlen, keine Koordinaten.
++"""
++import json
++import math
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++
++import numpy as np
++
++HIER = Path(__file__).resolve().parent
++REPO = HIER.parents[1]
++sys.path.insert(0, str(HIER))
++
++import raumfahrt_messung as rm  # noqa: E402
++import test_raumfahrt_messung_freikommen as fk  # noqa: E402
++
++BS = rm.freikommen_bausteine()
++X0, Y0 = fk.X0, fk.Y0
++EMPFANG_S = 0.005            # Odometrie kommt so lange nach ihrem Stempel an
++GEDULD = 'Controller patience exceeded'
++KOLLISION = 'RegulatedPurePursuitController detected collision ahead!'
++
++
++def _plus(reihe, t, v=0.0, w=0.0):
++    """Eine Nachricht (t, v, w) in eine Befehlsreihe einfügen (nach Zeit)."""
++    tt, vv, ww = (list(a) for a in reihe)
++    k = int(np.searchsorted(tt, t))
++    tt.insert(k, t)
++    vv.insert(k, v)
++    ww.insert(k, w)
++    return np.asarray(tt), np.asarray(vv), np.asarray(ww)
++
++
++def _kollision(von, bis):
++    return [(von + 0.05 * k, KOLLISION) for k in range(int(round((bis - von) / 0.05)))]
++
++
++def szenario(art):
++    """Gespielte Fahrt: dict mit odom (t, x, y, g, v, w), odom_e, regler, tor,
++    fahrten, log_s, baum; Zeiten in s ab Beginn."""
++    empfang_s = EMPFANG_S
++    if art == 'null':
++        # Regler hält selbst: 1,5 s null, dann „patience exceeded“ und eine Null
++        odom = fk.reihen([(1.0, 0.0, 0.0), (3.0, 0.1, 0.0), (6.0, 0.0, 0.0)])
++        regler = fk.befehle([(1.0, None, 0.0), (3.0, 0.1, 0.0), (1.5, 0.0, 0.0)])
++        regler = _plus(regler, 5.501)
++        tor = fk.befehle([(1.0, 0.0, 0.0), (3.0, 0.1, 0.0), (6.0, 0.0, 0.0)])
++        fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 9.9}]
++        log_s = _kollision(4.0, 5.5) + [(5.5, GEDULD)]
++        baum = [(5.52, 'FollowPath', 'RUNNING', 'FAILURE'),
++                (5.53, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE'),
++                (5.53, 'Raumfahrt', 'RUNNING', 'FAILURE')]
++    elif art == 'schweigt':
++        # Regler schweigt 1,6 s (K-6j Fahrt 8 laut Befehlskette), das Tor hält den
++        # letzten Befehl 0,25 s und sendet dann null
++        odom = fk.reihen([(1.0, 0.0, 0.0), (3.25, 0.1, 0.0), (5.75, 0.0, 0.0)])
++        regler = fk.befehle([(1.0, None, 0.0), (3.0, 0.1, 0.0)])
++        regler = _plus(regler, 5.551)
++        tor = fk.befehle([(1.0, 0.0, 0.0), (3.25, 0.1, 0.0), (5.75, 0.0, 0.0)])
++        fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 9.9}]
++        log_s = _kollision(4.0, 5.5) + [(5.55, GEDULD)]
++        baum = [(5.57, 'FollowPath', 'RUNNING', 'FAILURE'),
++                (5.58, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE'),
++                (5.58, 'Raumfahrt', 'RUNNING', 'FAILURE')]
++    elif art == 'faehrt':
++        # Regler und Tor fahren bis zuletzt, Amadeus steht 12 s (etwas Niedriges);
++        # FollowPath scheitert am Fortschritt (keine Zeile „patience“), dann eine Null
++        odom = fk.reihen([(1.0, 0.0, 0.0), (3.0, 0.1, 0.0), (13.0, 0.0, 0.0)])
++        regler = fk.befehle([(1.0, None, 0.0), (15.0, 0.1, 0.0)])
++        regler = _plus(regler, 16.001)
++        tor = fk.befehle([(1.0, 0.0, 0.0), (15.0, 0.1, 0.0), (1.0, 0.0, 0.0)])
++        fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 16.9}]
++        log_s = [(16.0, 'Failed to make progress')]
++        baum = [(16.0, 'FollowPath', 'RUNNING', 'FAILURE'),
++                (16.01, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE'),
++                (16.01, 'Raumfahrt', 'RUNNING', 'FAILURE')]
++    elif art == 'kein_weg':
++        # Fahrt 1 fährt und endet; Fahrt 2 findet keinen Weg, der Regler läuft nie
++        odom = fk.reihen([(1.0, 0.0, 0.0), (3.0, 0.1, 0.0), (18.0, 0.0, 0.0)])
++        regler = fk.befehle([(1.0, None, 0.0), (3.0, 0.1, 0.0), (0.5, 0.0, 0.0)])
++        tor = fk.befehle([(1.0, 0.0, 0.0), (3.0, 0.1, 0.0), (18.0, 0.0, 0.0)])
++        fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 6.0}, {'nr': 2, 'start': 8.0, 'ende_s': 21.0}]
++        log_s = [(8.5 + 3.5 * k, 'Planner failed to generate a valid path to (#, #)')
++                 for k in range(4)]
++        baum = ([(0.9, 'Raumfahrt', 'IDLE', 'RUNNING'), (6.0, 'Raumfahrt', 'RUNNING', 'SUCCESS'),
++                 (8.0, 'Raumfahrt', 'IDLE', 'RUNNING')]
++                + [(8.5 + 3.5 * k, 'ComputePathToPose', 'RUNNING', 'FAILURE') for k in range(4)]
++                + [(21.0, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE'),
++                   (21.0, 'Raumfahrt', 'RUNNING', 'FAILURE')])
++    elif art == 'bremst':
++        # Amadeus steht erst nach der Frage: der Knoten wartet auf 0,3 s Stillstand
++        # nach Empfang der Odometrie (hier 0,05 s nach dem Stempel)
++        empfang_s = 0.05
++        odom = fk.reihen([(1.0, 0.0, 0.0), (4.12, 0.1, 0.0), (2.88, 0.0, 0.0)])
++        regler = fk.befehle([(1.0, None, 0.0), (4.0, 0.1, 0.0)])
++        regler = _plus(regler, 5.001)
++        tor = fk.befehle([(1.0, 0.0, 0.0), (4.0, 0.1, 0.0), (3.0, 0.0, 0.0)])
++        fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 7.9}]
++        log_s = [(5.0, GEDULD)]
++        baum = [(5.01, 'FollowPath', 'RUNNING', 'FAILURE'),
++                (5.02, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE')]
++    elif art == 'rollt':
++        # Amadeus rollt noch, als der Baum fragt: kein Stillstand binnen 2 s
++        odom = fk.reihen([(1.0, 0.0, 0.0), (9.0, 0.1, 0.0)])
++        regler = fk.befehle([(1.0, None, 0.0), (9.0, 0.1, 0.0)])
++        tor = fk.befehle([(1.0, 0.0, 0.0), (9.0, 0.1, 0.0)])
++        fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 9.9}]
++        log_s = [(5.0, GEDULD)]
++        baum = [(5.01, 'FollowPath', 'RUNNING', 'FAILURE'),
++                (5.02, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE')]
++    else:
++        raise ValueError(art)
++    return {'odom': odom, 'odom_e': odom[0] + empfang_s, 'regler': regler, 'tor': tor,
++            'fahrten': fahrten, 'log_s': sorted(log_s), 'baum': sorted(baum, key=lambda b: b[0])}
++
++
++def rechnen(s):
++    """Teil A (für den Vergleich) und Teil C wie auswerten."""
++    t, x, y, g, v, w = s['odom']
++    halte = rm.freikommen_halte(t, v, w, s['fahrten'])
++    rm.freikommen_teil_a(BS, t, x, y, g, v, w, s['regler'], s['tor'], s['fahrten'], halte)
++    ereignisse = rm.freikommen_c_ereignisse(s['log_s'], s['baum'], s['fahrten'])
++    return rm.freikommen_teil_c(BS, t, s['odom_e'], x, y, g, v, w, s['regler'], s['tor'],
++                                s['fahrten'], ereignisse, halte, s['log_s'])
++
++
++def anlass(a):
++    return (a['anlass'], a['untergrund'])
++
++
++KEIN_HALT = ('keine_engstelle', 'kein_halt')
++
++
++class RechnungTest(unittest.TestCase):
++
++    def test_regler_sendet_null_vor_der_aufgabe(self):
++        e, = rechnen(szenario('null'))
++        self.assertEqual((e['quelle'], e['fahrt']), ('geduld', 1))
++        self.assertAlmostEqual(e['followpath_s'], 0.02, places=6)
++        self.assertAlmostEqual(e['frage_s'], 0.03, places=6)
++        r = e['regler']
++        self.assertEqual(r['klasse'], 'null')
++        self.assertEqual((r['nullfolge_ende_n'], r['null']), (30, 30))
++        self.assertAlmostEqual(r['nullfolge_ende_s'], 1.45, places=6)
++        self.assertAlmostEqual(r['nullfolge_laengste_s'], 1.45, places=6)
++        self.assertEqual(r['luecken'], [])
++        self.assertAlmostEqual(r['fahrt_alter_s'], 1.55, places=6)
++        self.assertEqual((r['danach'], r['danach_null']), (1, 1))
++        self.assertEqual(e['kollision'], 30)
++        # Nullfolge ab 1,25 s: zum Ereignis und danach (die Null nach der Aufgabe
++        # verlängert sie) jedes Mal „regler“
++        self.assertEqual([anlass(a) for a in e['anlaesse']], [('regler', '')] * 4)
++        self.assertEqual([a['nach_s'] for a in e['anlaesse']], list(rm.FKC_NACH_S))
++        self.assertAlmostEqual(e['anlaesse'][0]['null_s'], 1.45, places=6)
++        self.assertAlmostEqual(e['anlaesse'][1]['null_s'], 1.501, places=6)
++        k = e['knoten']
++        self.assertEqual(anlass(k), ('regler', ''))
++        self.assertEqual(k['nach_frage_s'], 0.0)
++        self.assertAlmostEqual(k['nach_s'], 0.03, places=6)
++        self.assertEqual(anlass(e['teil_a']), ('regler', ''))
++        self.assertAlmostEqual(e['teil_a']['beginn_s'], -1.5, delta=0.03)
++        self.assertGreaterEqual(e['rueckweg_m'], BS.spur.ZUL_MIN_M)
++        self.assertGreater(e['steht_s'], 1.0)
++        self.assertAlmostEqual(e['bewegung']['weg_m'], 0.25, delta=0.01)
++
++    def test_regler_schweigt(self):
++        e, = rechnen(szenario('schweigt'))
++        r = e['regler']
++        self.assertEqual(r['klasse'], 'still_nach_fahrt')
++        self.assertEqual((r['null'], r['nullfolge_ende_n'], r['nullfolge_ende_s']), (0, 0, 0.0))
++        self.assertEqual(len(r['luecken']), 1)
++        luecke = r['luecken'][0]
++        self.assertTrue(luecke['bis_ereignis'])
++        self.assertAlmostEqual(luecke['laenge_s'], 1.6, places=6)
++        self.assertAlmostEqual(luecke['ab_s'], -1.6, places=6)
++        self.assertAlmostEqual(r['alter_s'], 1.6, places=6)
++        self.assertAlmostEqual(r['fahrt_alter_s'], 1.6, places=6)
++        self.assertEqual((r['danach'], r['danach_null']), (1, 1))
++        # das Tor sendet weiter (null), ohne Lücke
++        self.assertEqual(e['tor']['luecken'], [])
++        self.assertEqual(e['tor']['klasse'], 'null')
++        self.assertAlmostEqual(e['tor']['nullfolge_ende_s'], 1.3, places=6)
++        # Befund K-6l: zu keinem Zeitpunkt „regler“
++        null, *danach = e['anlaesse']
++        self.assertEqual(anlass(null), KEIN_HALT)
++        self.assertEqual((null['null_s'], null['zuletzt_fahrt'], null['bewegt']), (0.0, True, True))
++        self.assertAlmostEqual(null['alter_s'], 1.6, places=6)
++        self.assertEqual(null['gesperrt_s'], 0.0)
++        for a in danach:                       # nach der einen Null: zuletzt null, Folge 0
++            self.assertEqual(anlass(a), KEIN_HALT)
++            self.assertEqual((a['null_s'], a['zuletzt_fahrt']), (0.0, False))
++        self.assertEqual(anlass(e['knoten']), KEIN_HALT)
++        self.assertEqual(e['knoten']['nach_frage_s'], 0.0)
++        self.assertEqual(anlass(e['teil_a']), KEIN_HALT)
++        self.assertAlmostEqual(e['teil_a']['nach_s'], 0.7, delta=0.03)
++        # die gerade Spurregel hätte erlaubt (0,325 m gerade angefahren)
++        self.assertGreaterEqual(e['rueckweg_m'], BS.spur.ZUL_MIN_M)
++        self.assertEqual(e['spur_grund'], '')
++
++    def test_regler_faehrt_bis_zuletzt(self):
++        e, = rechnen(szenario('faehrt'))
++        self.assertEqual((e['quelle'], e['followpath_s']), ('followpath', 0.0))
++        self.assertAlmostEqual(e['frage_s'], 0.01, places=6)
++        r = e['regler']
++        self.assertEqual(r['klasse'], 'fahrt')
++        self.assertEqual((r['null'], r['luecken']), (0, []))
++        self.assertAlmostEqual(r['fahrt_alter_s'], 0.05, places=6)
++        self.assertEqual(r['anzahl'], 80)
++        # zum Ereignis: fährt, das Tor lässt durch, Amadeus bewegt sich seit 12 s nicht
++        self.assertEqual(anlass(e['anlaesse'][0]), ('kein_laserhindernis', ''))
++        self.assertFalse(e['anlaesse'][0]['bewegt'])
++        # nach der Null des Reglers (Aufgabe) und beim Takt des Knotens: kein Halt
++        for a in e['anlaesse'][1:]:
++            self.assertEqual(anlass(a), KEIN_HALT)
++        self.assertEqual(anlass(e['knoten']), KEIN_HALT)
++        # Teil A rechnete 2 s nach Beginn des Stillstands: damals bewegt
++        self.assertEqual(anlass(e['teil_a']), KEIN_HALT)
++        self.assertAlmostEqual(e['teil_a']['nach_s'], -10.0, delta=0.03)
++        self.assertEqual(e['bewegung'], {'weg_m': 0.0, 'drehung_grad': 0.0})
++
++    def test_kein_weg_regler_lief_nicht(self):
++        e, = rechnen(szenario('kein_weg'))
++        self.assertEqual((e['quelle'], e['fahrt'], e['followpath_s'], e['frage_s']),
++                         ('frage', 2, None, 0.0))
++        r = e['regler']
++        self.assertEqual((r['klasse'], r['anzahl']), ('kein_befehl', 0))
++        self.assertAlmostEqual(r['alter_s'], 21.0 - 4.45, places=6)
++        self.assertAlmostEqual(r['fahrt_alter_s'], 21.0 - 3.95, places=6)
++        for a in e['anlaesse']:
++            self.assertEqual(anlass(a), ('keine_engstelle', 'kein_weg'))
++            self.assertIsNone(a['alter_s'])     # neue Fahrt: kein Reglerbefehl darin
++        self.assertEqual(anlass(e['knoten']), ('keine_engstelle', 'kein_weg'))
++        self.assertEqual(anlass(e['teil_a']), ('keine_engstelle', 'kein_weg'))
++        self.assertEqual((e['rueckweg_m'], e['spur_grund']), (0.0, 'keine_spur'))
++
++    def test_takt_nach_dem_stillstand_laut_empfang(self):
++        e, = rechnen(szenario('bremst'))
++        # letzte Fahrt 5,12 s (Stempel), Ruhe ab 5,14 s, empfangen 5,19 s; 0,3 s
++        # später ist 5,49 s, der nächste Takt nach der Frage (5,02 s) 5,52 s
++        self.assertAlmostEqual(e['knoten']['nach_frage_s'], 0.50)
++        self.assertEqual(anlass(e['knoten']), KEIN_HALT)
++        self.assertIsNone(e['steht_s'])
++
++    def test_kein_stillstand(self):
++        e, = rechnen(szenario('rollt'))
++        self.assertEqual(e['knoten']['anlass'], 'kein_stillstand')
++        self.assertAlmostEqual(e['knoten']['nach_frage_s'], rm.FKC_STILLSTAND_FRIST_S)
++        self.assertIsNone(e['steht_s'])
++        self.assertIsNone(e['teil_a'])          # kein Halt ab 1 s
++
++    def test_ereignisse_paaren(self):
++        fahrten = [{'nr': 1, 'start': 0.0, 'ende_s': 100.0}]
++        log_s = [(10.0, GEDULD), (30.0, GEDULD), (50.0, KOLLISION)]
++        baum = [(10.02, 'FollowPath', 'RUNNING', 'FAILURE'),
++                (10.03, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE'),
++                # Weg ungültig: der Baum wartete, statt zu fragen
++                (30.01, 'FollowPath', 'RUNNING', 'FAILURE'),
++                (30.02, 'WegVersperrtWarten', 'IDLE', 'RUNNING'),
++                # FollowPath scheitert ohne Zeile, der Baum fragt
++                (60.0, 'FollowPath', 'RUNNING', 'FAILURE'),
++                (60.0, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE'),
++                # eine Frage ohne beides (nach „kein Weg“)
++                (80.0, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE')]
++        e = rm.freikommen_c_ereignisse(log_s, baum, fahrten)
++        self.assertEqual([x['quelle'] for x in e], ['geduld', 'geduld', 'followpath', 'frage'])
++        self.assertEqual([x['t'] for x in e], [10.0, 30.0, 60.0, 80.0])
++        self.assertEqual([x['followpath_t'] for x in e], [10.02, 30.01, 60.0, None])
++        self.assertEqual([x['frage_t'] for x in e], [10.03, None, 60.0, 80.0])
++        self.assertEqual({x['fahrt'] for x in e}, {1})
++        # ohne Baumlog: nur die Zeilen, ohne Frage
++        e = rm.freikommen_c_ereignisse(log_s, [], fahrten)
++        self.assertEqual([(x['quelle'], x['followpath_t'], x['frage_t']) for x in e],
++                         [('geduld', None, None)] * 2)
++        # außerhalb einer Fahrt
++        self.assertIsNone(rm.freikommen_c_ereignisse([(200.0, GEDULD)], [], fahrten)[0]['fahrt'])
++
++    def test_befehle_bis(self):
++        t = [0.0, 0.05, 0.10, 0.40, 0.45, 0.50, 0.55, 0.60]
++        v = [0.1, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.0]
++        r = rm.befehle_bis(t, v, [0.0] * len(t), 1.0, fenster_s=4.0, danach_s=1.0)
++        self.assertEqual((r['anzahl'], r['null'], r['nullfolge_ende_n']), (8, 6, 4))
++        self.assertAlmostEqual(r['nullfolge_ende_s'], 0.15)
++        self.assertAlmostEqual(r['nullfolge_laengste_s'], 0.15)
++        self.assertEqual(len(r['luecken']), 2)
++        self.assertAlmostEqual(r['luecken'][0]['laenge_s'], 0.30)
++        self.assertAlmostEqual(r['luecken'][0]['ab_s'], -0.90)
++        self.assertFalse(r['luecken'][0]['bis_ereignis'])
++        self.assertAlmostEqual(r['luecken'][1]['laenge_s'], 0.40)
++        self.assertTrue(r['luecken'][1]['bis_ereignis'])
++        self.assertEqual(r['klasse'], 'still_nach_null')
++        self.assertAlmostEqual(r['fahrt_alter_s'], 0.60)
++        # Fenster: was älter ist, zählt nicht mit; NaN gilt als Fahrt (wie der Befund)
++        r = rm.befehle_bis(t, v, [0.0] * len(t), 0.62, fenster_s=0.2)
++        self.assertEqual((r['anzahl'], r['klasse']), (4, 'null'))
++        r = rm.befehle_bis([0.0, 0.05], [0.0, math.nan], [0.0, 0.0], 0.06)
++        self.assertEqual((r['null'], r['klasse']), (1, 'fahrt'))
++        self.assertAlmostEqual(r['fahrt_alter_s'], 0.01)
++        r = rm.befehle_bis([], [], [], 5.0)
++        self.assertEqual((r['klasse'], r['alter_s'], r['fahrt_alter_s']),
++                         ('kein_befehl', None, None))
++
++    def test_zusammenfassung_und_zeilen_ohne_koordinaten(self):
++        alle = []
++        for art in ('null', 'schweigt', 'faehrt', 'kein_weg'):
++            alle.extend(rechnen(szenario(art)))
++        z = rm.freikommen_c_zusammenfassen(BS, alle)
++        self.assertEqual(z['anzahl'], 4)
++        self.assertEqual(z['quellen'], {'followpath': 1, 'frage': 1, 'geduld': 2})
++        self.assertEqual(z['regler_klassen'], {'fahrt': 1, 'kein_befehl': 1, 'null': 1,
++                                               'still_nach_fahrt': 1})
++        self.assertEqual((z['nullfolge_ab_halt'], z['mit_frage'], z['spur_zugelassen']),
++                         (1, 4, 3))
++        self.assertEqual(z['anlass_nach'][0]['anlaesse'], {
++            'keine_engstelle (kein_halt)': 1, 'keine_engstelle (kein_weg)': 1,
++            'kein_laserhindernis': 1, 'regler': 1})
++        self.assertEqual(z['anlass_knoten'], {'keine_engstelle (kein_halt)': 2,
++                                              'keine_engstelle (kein_weg)': 1, 'regler': 1})
++        self.assertEqual(z['anlass_teil_a'], {'keine_engstelle (kein_halt)': 2,
++                                              'keine_engstelle (kein_weg)': 1, 'regler': 1})
++        text = '\n'.join(rm.freikommen_c_zeilen(z))
++        self.assertIn('Freikommen, wann der Anlass entsteht (Auswertung 6, Teil C', text)
++        self.assertIn('4 Ereignis(se): FollowPath gescheitert (Baumlog) 1, Baum fragt ohne '
++                      'Scheitern von FollowPath 1, Zeile „Controller patience exceeded“ 2; '
++                      'Baum fragte Freikommen bei 4', text)
++        self.assertIn('Regler vor dem Ereignis: fuhr bis zuletzt 1, kein Befehl in 4 s 1, '
++                      'sendete null 1, schwieg nach Fahrt 1; Nullfolge am Ende ab 1,25 s: 1', text)
++        self.assertIn('Ereignis 2 (Fahrt 1, Zeile „Controller patience exceeded“; FollowPath '
++                      'gescheitert +0,02 s, Baum fragte Freikommen +0,03 s)', text)
++        self.assertIn('Regler (/cmd_vel_nav_raw) in den 4 s davor (schwieg nach Fahrt): '
++                      '49 Nachrichten, davon null 0; Nullfolge am Ende 0 (0,00 s), längste '
++                      '0,00 s; Lücken über 0,1 s: -1,60 s für 1,60 s bis zum Ereignis; letzte '
++                      'Nachricht vor 1,60 s, letzte ungleich null vor 1,60 s; danach bis 1,0 s: '
++                      '1, davon null 1', text)
++        self.assertIn('Anlass: beim Ereignis keine_engstelle (kein_halt) [Nullfolge 0,00 s, '
++                      'Alter 1,60 s, zuletzt Fahrt, Tor gesperrt 0,00 s, bewegt ja]; +0,2 s '
++                      'keine_engstelle (kein_halt) [Nullfolge 0,00 s, Alter 0,20 s, zuletzt null',
++                      text)
++        self.assertIn('Wie der Knoten: Takt 0,00 s nach der Frage (+0,03 s nach dem Ereignis): '
++                      'regler [Nullfolge 1,50 s', text)
++        self.assertIn('Teil A: Halt ab -1,29 s, gerechnet bei +0,71 s: keine_engstelle '
++                      '(kein_halt); gerade Spurregel zum Ereignis', text)
++        self.assertIn('Alter keiner', text)
++        for wert in (X0, Y0):
++            for stellen in (1, 2, 3):
++                self.assertNotIn(f'{wert:.{stellen}f}'.replace('.', ','), text)
++                self.assertNotIn(f'{wert:.{stellen}f}', text)
++        roh = json.dumps(z)
++        self.assertNotIn('lage', roh)
++        self.assertNotIn('Infinity', roh)
++        self.assertEqual(rm.freikommen_c_zeilen(None), [])
++        self.assertIn('nicht berechnet (Thema fehlt)', '\n'.join(
++            rm.freikommen_c_zeilen(rm.freikommen_c_zusammenfassen(None, [], 'Thema fehlt'))))
++        leer = rm.freikommen_c_zeilen(rm.freikommen_c_zusammenfassen(BS, [], baumlog=False))
++        self.assertEqual(len(leer), 1)
++        self.assertIn('0 Ereignis(se): keine; ohne Baumlog', leer[0])
++
++    def test_konstanten_wie_der_knoten_und_der_baum(self):
++        knoten = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
++                  / 'freikommen.py').read_text(encoding='utf-8')
++        self.assertIn(f'COMMAND_RATE_HZ = {1.0 / rm.FKC_TAKT_S}', knoten)
++        self.assertIn(f'STILLSTAND_S = {rm.FKC_STILLSTAND_S}\n', knoten)
++        self.assertIn(f'STILLSTAND_FRIST_S = {rm.FKC_STILLSTAND_FRIST_S}', knoten)
++        self.assertIn(f'BEWEGT_ABSTAND_S = {rm.FKC_BAHN_ABSTAND_S}', knoten)
++        # der Knoten ruft anlass() erst nach dem Stillstand und mit dem Fenster des
++        # Fortschrittsprüfers; die Lage merkt er nur im Fenster plus 1 s
++        self.assertIn('if not self._steht(now):\n            if now - self._seit > '
++                      'STILLSTAND_FRIST_S:', knoten)
++        self.assertIn('self.verlauf.gesperrt_s(now, self.gesperrt_fenster_s)', knoten)
++        self.assertIn('now - self._bahn[0][0] > self.gesperrt_fenster_s + 1.0', knoten)
++        self.assertIn('self.ablauf.regler(time.monotonic(), message.linear.x', knoten)
++        for name in ('navigate_to_pose_raumfahrt.xml', 'navigate_to_pose_raumfahrt_freikommen.xml'):
++            baum = (REPO / 'src' / 'mission_manager' / 'behavior_trees' / name).read_text(
++                encoding='utf-8')
++            self.assertEqual(baum.count(f'name="{rm.FKC_FRAGE_KNOTEN}"'), 1, name)
++            self.assertIn('<FollowPath path="{path}"', baum)
++        mit = (REPO / 'src' / 'mission_manager' / 'behavior_trees'
++               / 'navigate_to_pose_raumfahrt_freikommen.xml').read_text(encoding='utf-8')
++        # BackUp folgt unmittelbar auf das Scheitern des inneren RecoveryNode
++        innen = mit.index('name="RaumfahrtMitWarten"')
++        self.assertLess(innen, mit.index('<BackUp name="AufEigenerSpurZurueck"'))
++        self.assertEqual((rm.FK_STEHEN_V, rm.FK_STEHEN_W), (0.01, 0.03))
++
++
++try:
++    from robot_navigation import freikommen as knoten_modul
++    KNOTEN = True
++except ImportError:          # pragma: no cover - ohne rclpy/nav2_msgs
++    KNOTEN = False
++
++
++@unittest.skipUnless(KNOTEN, 'robot_navigation.freikommen nicht ladbar (ROS fehlt)')
++class KnotenGegenTeilCTest(unittest.TestCase):
++    """Der Knoten freikommen (FreikommenAblauf, Produktcode) an denselben gespielten
++    Eingängen: Stand des Fahrtors, Scans mit einer Engstelle und Missionsstatus
++    frisch, Anfrage zur Frage des Baums, Takt alle 0,05 s. Sein Ergebnis und der
++    Takt der Entscheidung müssen mit „wie der Knoten“ aus Teil C übereinstimmen."""
++
++    @staticmethod
++    def _status(nr, laeuft=True):
++        if not laeuft:
++            return {'state': 'idle', 'active_command': None, 'cancel_pending': False}
++        return {'state': 'running', 'phase': 'fahre_zum_raum', 'cancel_pending': False,
++                'active_command': {'type': 'go_to_room', 'id': nr}}
++
++    def knoten(self, s, frage):
++        a = knoten_modul.FreikommenAblauf(start='test')
++        lx, ly = fk.LASER[0], fk.LASER[1]
++        punkte = [(float(x), float(y), math.degrees(math.atan2(y - ly, x - lx)) % 360.0)
++                  for x, y in fk.engstelle()]
++        t, x, y, g, v, w = s['odom']
++        strom = []
++        for k in range(len(t)):
++            strom.append((float(s['odom_e'][k]), 1, 'odom', k))
++        for name in ('regler', 'tor'):
++            for tt, vv, ww in zip(*s[name]):
++                strom.append((float(tt), 1, name, (float(vv), float(ww))))
++        ende = float(t[-1])
++        starts = [f['start'] for f in s['fahrten'][1:]] + [math.inf]
++        for f, naechste in zip(s['fahrten'], starts):
++            # mit Freikommen läuft die Fahrt weiter, solange der Knoten prüft (das
++            # Ende im Szenario ist das Ende ohne Freikommen)
++            strom.append((f['start'], 0, 'fahrt', f['nr']))
++            strom.append((min(f['ende_s'] + 3.0, naechste - 0.05), 0, 'aus', f['nr']))
++        zeit = 0.0
++        while zeit <= ende:
++            strom.append((zeit, 1, 'scan', None))
++            strom.append((zeit, 1, 'stand', None))
++            zeit = round(zeit + 0.1, 6)
++        for n in range(80):
++            strom.append((frage + 0.05 * n, 3, 'takt', n))
++        strom.sort(key=lambda e: (e[0], e[1]))
++        nr, laeuft, letzte_status = 0, False, -1.0
++        for zeit, _rang, art, wert in strom:
++            if art in ('fahrt', 'aus'):
++                nr, laeuft = wert, art == 'fahrt'
++                a.status(zeit, self._status(nr, laeuft))
++                letzte_status = zeit
++            elif art == 'odom':
++                k = wert
++                a.odom(zeit, float(x[k]), float(y[k]), float(g[k]), abs(float(v[k])),
++                       float(w[k]))
++            elif art == 'regler':
++                a.regler(zeit, *wert)
++            elif art == 'tor':
++                a.tor_befehl(zeit, *wert)
++            elif art == 'scan':
++                a.scan(zeit, punkte)
++            elif art == 'stand':
++                a.tor_stand(zeit, {'aktiv': False, 'zulaessig_m': 0.0, 'gefahren_m': 0.0,
++                                   'rueckfahrten': 0, 'sperrgrund': '', 'spur_grund': ''})
++                if zeit - letzte_status >= 0.5 and nr:
++                    a.status(zeit, self._status(nr, laeuft))
++                    letzte_status = zeit
++            else:
++                if wert == 0:
++                    self.assertEqual(a.anfrage_beginnen(zeit), 1)
++                if a.zustand != 'prueft':
++                    continue
++                a.tick(zeit)
++                if a.zustand == 'faehrt_zurueck':
++                    return ('regler', ''), wert
++                if a.zustand == 'fertig':
++                    return (a.kennwort, a.untergrund), wert
++        self.fail('der Knoten entschied nicht')
++
++    def test_gleicher_anlass_zum_gleichen_takt(self):
++        for art in ('null', 'schweigt', 'faehrt', 'kein_weg', 'bremst', 'rollt'):
++            s = szenario(art)
++            e, = rechnen(s)
++            frage = e['t'] + e['frage_s']
++            ergebnis, takt = self.knoten(s, frage)
++            k = e['knoten']
++            if k['anlass'] == 'kein_stillstand':
++                # der Knoten gibt erst im Takt nach der Frist auf (> 2,0 s)
++                self.assertEqual(ergebnis, ('kein_stillstand', ''), art)
++                self.assertEqual(takt, round(k['nach_frage_s'] / rm.FKC_TAKT_S) + 1, art)
++            else:
++                self.assertEqual(ergebnis, anlass(k), art)
++                self.assertEqual(takt, round(k['nach_frage_s'] / rm.FKC_TAKT_S), art)
++
++    def test_nachbau_liest_wie_der_ablauf(self):
++        """FreikommenLesung und FreikommenAblauf an derselben Reihe mit zwei Fahrten,
++        Drehen, Stillstand und einer ungültigen Odometrie: je 0,05 s gleiche Eingänge
++        für anlass() (Nullfolge, Alter, gesperrt, bewegt, zuletzt Fahrt), gleicher
++        Stillstand."""
++        bf = BS.befund
++        # letzte Bewegung bis 9,5 s, dann 13 s Stand: zwischen 19,5 und 20,5 s liegt
++        # sie nur noch im Fenster des Knotens (Fortschrittsprüfer plus 1 s; bis
++        # etwa 20,2 s mit mehr als 0,05 rad Unterschied)
++        odom = fk.reihen([(1.0, 0.0, 0.0), (3.0, 0.1, 0.0), (2.0, 0.0, 0.3), (1.5, 0.0, 0.0),
++                          (2.0, 0.1, 0.2), (13.0, 0.0, 0.0), (1.0, 0.0, 0.04)])
++        t, x, y, g, v, w = odom
++        x = x.copy()
++        x[400] = math.nan                      # eine ungültige Odometrie
++        regler = fk.befehle([(1.0, None, 0.0), (3.0, 0.1, 0.0), (2.0, 0.0, 0.3), (1.5, 0.0, 0.0),
++                             (2.0, 0.1, 0.2), (1.6, 0.0, 0.0), (11.4, None, 0.0),
++                             (1.0, 0.0, 0.04)])
++        tor = fk.befehle([(1.0, 0.0, 0.0), (2.5, 0.1, 0.0), (0.5, 0.0, 0.0), (2.0, 0.0, 0.3),
++                          (1.5, 0.0, 0.0), (2.0, 0.1, 0.2), (14.0, 0.0, 0.0)])
++        fahrten = [(0.9, 1), (21.5, 2)]
++        a = knoten_modul.FreikommenAblauf(start='test')
++        lesung = rm.FreikommenLesung(bf)
++        strom = [(s, 0, 'fahrt', nr) for s, nr in fahrten]
++        strom += [(float(t[k]) + EMPFANG_S, 1, 'odom', k) for k in range(len(t))]
++        strom += [(float(tt), 1, 'regler', (vv, ww)) for tt, vv, ww in zip(*regler)]
++        strom += [(float(tt), 1, 'tor', (vv, ww)) for tt, vv, ww in zip(*tor)]
++        strom += [(0.025 + 0.05 * n, 2, 'vergleich', None) for n in range(int(t[-1] / 0.05))]
++        strom.sort(key=lambda e: (e[0], e[1]))
++        verglichen = bewegt_nein = gesperrt = 0
++        am_rand = []                           # bewegt nur dank des Fensters plus 1 s
++        for zeit, _rang, art, wert in strom:
++            if art == 'fahrt':
++                a.status(zeit, self._status(wert))
++                lesung.neue_fahrt()
++            elif art == 'odom':
++                k = wert
++                werte = (float(x[k]), float(y[k]), float(g[k]), abs(float(v[k])), float(w[k]))
++                a.odom(zeit, *werte)
++                lesung.odom(zeit, werte[0], werte[1], werte[2], float(v[k]), werte[4])
++            elif art == 'regler':
++                a.regler(zeit, *wert)
++                lesung.regler(zeit, *wert)
++            elif art == 'tor':
++                a.tor_befehl(zeit, *wert)
++                lesung.tor(zeit, *wert)
++            else:
++                gelesen = lesung.anlass(zeit)
++                alter = a.verlauf.alter_s(zeit)
++                erwartet = {
++                    'null_s': a.verlauf.null_s(zeit),
++                    'alter_s': None if not math.isfinite(alter) else alter,
++                    'gesperrt_s': a.verlauf.gesperrt_s(zeit, a.gesperrt_fenster_s),
++                    'bewegt': a._bewegt(), 'zuletzt_fahrt': a.verlauf.zuletzt_fahrt}
++                self.assertEqual({k: gelesen[k] for k in erwartet}, erwartet, zeit)
++                self.assertEqual(lesung.steht(zeit), a._steht(zeit), zeit)
++                self.assertEqual(lesung.steht_seit, a._steht_seit, zeit)
++                art_a, untergrund = bf.anlass(
++                    erwartet['null_s'], alter, erwartet['gesperrt_s'], erwartet['bewegt'],
++                    erwartet['zuletzt_fahrt'])
++                self.assertEqual((gelesen['anlass'], gelesen['untergrund']), (art_a, untergrund),
++                                 zeit)
++                verglichen += 1
++                if 19.6 <= zeit <= 20.1:
++                    am_rand.append(erwartet['bewegt'])
++                bewegt_nein += not erwartet['bewegt']
++                gesperrt += erwartet['gesperrt_s'] > 0.0
++        # die Reihe hat die Fälle wirklich durchlaufen
++        self.assertGreater(verglichen, 400)
++        self.assertGreater(bewegt_nein, 10)
++        self.assertGreater(gesperrt, 10)
++        self.assertTrue(am_rand and all(am_rand))
++
++
++try:
++    import rosbag2_py
++    from rclpy.serialization import serialize_message
++    from geometry_msgs.msg import TransformStamped, Twist
++    from nav2_msgs.msg import BehaviorTreeLog, BehaviorTreeStatusChange
++    from nav_msgs.msg import Odometry
++    from rcl_interfaces.msg import Log
++    from tf2_msgs.msg import TFMessage
++    import test_raumfahrt_messung as basis
++    ROS = True
++except ImportError:          # pragma: no cover
++    ROS = False
++
++
++@unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
++class DurchlaufTeilCTest(unittest.TestCase):
++    """Gebaute Aufzeichnung wie Szenario „schweigt“ mit /rosout und Baumlog: der
++    Regler schweigt 1,6 s vor „Controller patience exceeded“."""
++
++    T0 = 3000.0
++
++    @classmethod
++    def setUpClass(cls):
++        cls.tmp = Path(tempfile.mkdtemp())
++        cls.pfad = cls.tmp / 'aufz'
++        cls.bauen(cls.pfad)
++        cls.e = rm.auswerten(cls.pfad, drehgrenze=20.0, vollscan=False, lagepruefung=False)
++        cls.text = rm.bericht_text(cls.e)
++
++    @classmethod
++    def bauen(cls, pfad):
++        T0 = cls.T0
++        s = szenario('schweigt')
++        schreiber = rosbag2_py.SequentialWriter()
++        schreiber.open(rosbag2_py.StorageOptions(uri=str(pfad), storage_id='sqlite3'),
++                       rosbag2_py.ConverterOptions('cdr', 'cdr'))
++        typen = {'/tf': 'tf2_msgs/msg/TFMessage', '/odom': 'nav_msgs/msg/Odometry',
++                 '/cmd_vel_nav_raw': 'geometry_msgs/msg/Twist',
++                 '/cmd_vel_nav': 'geometry_msgs/msg/Twist',
++                 '/rosout': 'rcl_interfaces/msg/Log',
++                 '/behavior_tree_log': 'nav2_msgs/msg/BehaviorTreeLog'}
++        for i, (name, typ) in enumerate(typen.items()):
++            try:
++                meta = rosbag2_py.TopicMetadata(id=i, name=name, type=typ,
++                                                serialization_format='cdr')
++            except TypeError:
++                meta = rosbag2_py.TopicMetadata(name=name, type=typ, serialization_format='cdr')
++            schreiber.create_topic(meta)
++        nachrichten = []
++        t, x, y, g, v, w = s['odom']
++        for k in range(len(t)):
++            o = Odometry()
++            o.header.stamp = basis.zeit(T0 + t[k])
++            o.header.frame_id, o.child_frame_id = 'odom', 'base_link'
++            o.pose.pose.position.x, o.pose.pose.position.y = x[k], y[k]
++            o.pose.pose.orientation = basis.quat(g[k])
++            o.twist.twist.linear.x, o.twist.twist.angular.z = v[k], w[k]
++            nachrichten.append((T0 + t[k] + 0.01, '/odom', o))
++            tr = TransformStamped()
++            tr.header.frame_id, tr.child_frame_id = 'odom', 'base_link'
++            tr.header.stamp = basis.zeit(T0 + t[k])
++            tr.transform.translation.x, tr.transform.translation.y = x[k], y[k]
++            tr.transform.rotation = basis.quat(g[k])
++            nachrichten.append((T0 + t[k] + 0.01, '/tf', TFMessage(transforms=[tr])))
++        for thema, name in (('/cmd_vel_nav_raw', 'regler'), ('/cmd_vel_nav', 'tor')):
++            for tt, vv, ww in zip(*s[name]):
++                tw = Twist()
++                tw.linear.x, tw.angular.z = float(vv), float(ww)
++                nachrichten.append((T0 + tt + 0.01, thema, tw))
++        for tt, text in s['log_s']:
++            m = Log()
++            m.stamp = basis.zeit(T0 + tt)
++            m.level = 40 if text == GEDULD else 30
++            m.name, m.msg = 'controller_server', text
++            nachrichten.append((T0 + tt + 0.01, '/rosout', m))
++        for tt, knoten, a, b in [(0.9, 'Raumfahrt', 'IDLE', 'RUNNING')] + s['baum']:
++            log = BehaviorTreeLog()
++            log.timestamp = basis.zeit(T0 + tt + 0.01)
++            ev = BehaviorTreeStatusChange()
++            ev.timestamp, ev.node_name, ev.previous_status, ev.current_status = \
++                basis.zeit(T0 + tt), knoten, a, b
++            log.event_log = [ev]
++            nachrichten.append((T0 + tt + 0.01, '/behavior_tree_log', log))
++        nachrichten.sort(key=lambda m: m[0])
++        for zeit, thema, msg in nachrichten:
++            schreiber.write(thema, serialize_message(msg), int(zeit * 1e9))
++        del schreiber
++
++    def test_ein_ereignis_regler_schweigt(self):
++        z = self.e['freikommen_c']
++        self.assertEqual((z['anzahl'], z['quellen'], z['mit_frage']), (1, {'geduld': 1}, 1), z)
++        e = z['ereignisse'][0]
++        self.assertEqual((e['fahrt'], e['regler']['klasse']), (1, 'still_nach_fahrt'))
++        self.assertAlmostEqual(e['regler']['luecken'][-1]['laenge_s'], 1.6, delta=0.011)
++        self.assertEqual(anlass(e['anlaesse'][0]), KEIN_HALT)
++        self.assertEqual(anlass(e['knoten']), KEIN_HALT)
++        self.assertEqual(anlass(e['teil_a']), KEIN_HALT)
++        self.assertEqual(e['kollision'], 30)
++
++    def test_bericht_ohne_koordinaten_und_ohne_uhrzeit(self):
++        self.assertIn('Stand der Auswertung raumfahrt_messung 8', self.text)
++        self.assertIn('Freikommen, wann der Anlass entsteht (Auswertung 6, Teil C', self.text)
++        self.assertIn('1 Ereignis(se): Zeile „Controller patience exceeded“ 1; Baum fragte '
++                      'Freikommen bei 1', self.text)
++        for wert in (X0, Y0, self.T0 + 5.55):
++            for stellen in (1, 2, 3):
++                self.assertNotIn(f'{wert:.{stellen}f}'.replace('.', ','), self.text)
++                self.assertNotIn(f'{wert:.{stellen}f}', self.text)
++
++
++if __name__ == '__main__':
++    unittest.main()
+-- 
+2.43.0
+

@@ -1,0 +1,224 @@
+From 769613595e0e64af5e8e3150b5df7002e2119665 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 07:29:52 +0000
+Subject: [PATCH 11/13] =?UTF-8?q?fix(cmd=5Fvel=5Fmission=5Fgate):=20Eckenp?=
+ =?UTF-8?q?r=C3=BCfung=20mit=208=20mm=20aus=20Rand=20und=20Anhalteweg=20st?=
+ =?UTF-8?q?att=20fest=2015=20mm?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Warum: Gegenprüfung F0, Befund 1 (nachgeprüft, bestätigt). Rutscht beim
+Zurücksetzen ein Rad durch und melden die Radsensoren für beide Räder
+das laufende, sehen Gleichlauf und Tempo nichts; Amadeus dreht um das
+stehende Rad, und allein die Eckenprüfung beendet die Fahrt. Sie stand
+fest auf 15 mm ("5 mm für Prüfabstand, Anhalten und Gierdrift"). Die
+Bugecke wandert aber seitlich 0,806-mal so weit, wie das laufende Rad
+nach der Prüfung noch fährt. Selbst nachgestellt mit Bremskette (Glätter
+20 Hz, Kette 0,15 s, Antrieb 100 ms): Mit 15 mm kam das Gehäuse bei
+0,049 m/s 23 bis 27 mm, bei 0,036 m/s noch 20,5 bis 22,6 mm aus der eben
+überstrichenen Fläche; der Rand ist 2 cm.
+
+Änderung (Schutzbereich Fahrtor): Das Tor prüft den Eckenabstand gegen
+freikommen_gleichlauf.ECKE_MAX_M = RAND_M - Querweg der Bugecke im
+Anhalteweg aus 0,036 m/s (vorläufiges Modell wie Entwurf 2.2) = 8,0 mm.
+freikommen_spur.ECKE_MAX_M entfällt (eine Quelle); GRUND_ECKE und
+eckenabstand_m bleiben dort. Der Text beim Start nennt 8 mm.
+
+Folge: Läuft ein Rad mehr als etwa 0,8 s verzögert an, endet die
+Rückfahrt jetzt mit ecke (vorher erst ab etwa 1,6 s). Amadeus steht dann;
+das ist der sichere Ausgang. Mit einem Beleg der Antriebsprobe laufen die
+Räder höchstens 0,2 s auseinander an (freikommen_probe, F0e).
+
+Tests (test_freikommen_tor.py): neu test_kinematik_rad_rutscht_nur_die_
+ecke_greift (links und rechts, Glätter mit 0,12/0,30 und ungünstig
+0,12/0,12): Ende ecke, Ausschwenken höchstens 2 cm (13,8 und 16,0 mm),
+keine Ecke über 0,050 m/s. Verzögertes Rad (0 bis 2,4 s, ohne und mit
+Bremskette): Ausschwenken höchstens 2 cm statt höchstens 15 mm, bis 0,8 s
+zu Ende gefahren; seitliches Abgleiten endet über 8 mm; Grenze 8,0 mm und
+nur noch in freikommen_gleichlauf. Eingebaute Fehler lassen Tests
+scheitern: Tor prüft gegen fest 15 mm (der neue Test in allen vier
+Fällen), Eckenprüfung entfernt, Grenze 15 mm im Modul.
+
+Hardwarewirkung: nur mit freikommen:=true (mit Antrieb gesperrt, bis die
+Antriebsprobe belegt ist): Eine Rückfahrt mit seitlich ausschwenkender
+Ecke endet früher; nie später, nie schneller.
+
+Rückfall: freikommen:=false (Vorgabe); ganz: git revert dieses Commits.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01RthDz3DuyX4me4VFDF2u8w
+---
+ .../robot_navigation/cmd_vel_mission_gate.py  |  4 +-
+ .../robot_navigation/freikommen_spur.py       | 15 +++---
+ .../test/test_freikommen_tor.py               | 54 +++++++++++++------
+ 3 files changed, 48 insertions(+), 25 deletions(-)
+
+diff --git a/src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py b/src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py
+index 08e38e2..b563298 100644
+--- a/src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py
++++ b/src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py
+@@ -1686,7 +1686,7 @@ class CmdVelMissionGate(Node):
+             'Haltebereich. Anlauf hoechstens '
+             f'{freikommen_gleichlauf.ANLAUF_MAX_MPS:.3f} m/s, bis beide Raeder '
+             f'folgen ({FREIKOMMEN_RAD_THEMA}); jede Ecke hoechstens '
+-            f'{freikommen_spur.ECKE_MAX_M * 1000:.0f} mm neben der Spur, '
++            f'{freikommen_gleichlauf.ECKE_MAX_M * 1000:.0f} mm neben der Spur, '
+             f'Gehaeuse hoechstens {freikommen_gleichlauf.TEMPO_MAX_MPS:.3f} m/s. '
+             'Hinter Amadeus sieht der Laser nichts.')
+ 
+@@ -1898,7 +1898,7 @@ class CmdVelMissionGate(Node):
+                         self._freikommen_end(now, 'abweichung')
+                     elif (freikommen_spur.eckenabstand_m(
+                             self._freikommen_chain, start, x, y, yaw)
+-                            > freikommen_spur.ECKE_MAX_M):
++                            > freikommen_gleichlauf.ECKE_MAX_M):
+                         self._freikommen_end(now, freikommen_spur.GRUND_ECKE)
+                 return
+             if v < -FREIKOMMEN_RUHE_MPS:
+diff --git a/src/robot_navigation/robot_navigation/freikommen_spur.py b/src/robot_navigation/robot_navigation/freikommen_spur.py
+index 29355f7..968ceaa 100644
+--- a/src/robot_navigation/robot_navigation/freikommen_spur.py
++++ b/src/robot_navigation/robot_navigation/freikommen_spur.py
+@@ -99,13 +99,14 @@ HECK_PUNKTE = 5
+ RUECKWAERTS_PROBE: Optional[str] = None
+ 
+ # Eckenabstand (Anlauf-Sicherung, KONZEPT 10.19 Befund und 10.20 b): Waehrend
+-# der Rueckfahrt liegt jede Ecke des Gehaeuses hoechstens so weit neben
+-# derselben Ecke einer Spurlage (Linie durch die Ecke an der Startlage und an
+-# den eingefrorenen Kettenlagen). auf_kette prueft Achse und Heckkante; laeuft
+-# ein Rad verzoegert an, schwenkt aber die Bugecke am weitesten aus (Hebel
+-# 0,31 m vor der Achse). 15 mm lassen vom Rand (2 cm) 5 mm fuer Pruefabstand,
+-# Anhalten und Gierdrift.
+-ECKE_MAX_M = 0.015
++# der Rueckfahrt liegt jede Ecke des Gehaeuses hoechstens
++# freikommen_gleichlauf.ECKE_MAX_M neben derselben Ecke einer Spurlage (Linie
++# durch die Ecke an der Startlage und an den eingefrorenen Kettenlagen;
++# eckenabstand_m). auf_kette prueft Achse und Heckkante; laeuft ein Rad
++# verzoegert an, schwenkt aber die Bugecke am weitesten aus (Hebel 0,31 m vor
++# der Achse). Die Grenze (8,0 mm) ist aus Rand und Anhalteweg hergeleitet;
++# bis zur Gegenpruefung F0 stand hier fest 15 mm, und das Gehaeuse kam nach
++# dem Anhalten bis 27 mm hinaus.
+ GRUND_ECKE = 'ecke'
+ 
+ # Gruende, aus denen keine Rueckfahrt zulaessig ist (Stand des Fahrtors,
+diff --git a/src/robot_navigation/test/test_freikommen_tor.py b/src/robot_navigation/test/test_freikommen_tor.py
+index 24216ed..b8a21d4 100644
+--- a/src/robot_navigation/test/test_freikommen_tor.py
++++ b/src/robot_navigation/test/test_freikommen_tor.py
+@@ -935,7 +935,7 @@ def test_abweichung_von_der_kette_null(uhr):
+     assert gate._freikommen_active
+     # seitlicher Schlupf (Schwelle), 4 mm je Takt: kein Sprung, aber mehr
+     # als 2 cm neben der Kette. Seit der Anlauf-Sicherung endet das schon,
+-    # wenn die Ecken mehr als 15 mm neben ihrer Spur liegen (ecke), bevor die
++    # wenn die Ecken mehr als 8 mm neben ihrer Spur liegen (ecke), bevor die
+     # Achse 2 cm neben der Kette liegt (abweichung).
+     y0 = welt.y
+     for _ in range(8):
+@@ -945,7 +945,7 @@ def test_abweichung_von_der_kette_null(uhr):
+             break
+     assert gate._freikommen_active is False
+     assert gate._freikommen_block == fs.GRUND_ECKE
+-    assert fs.ECKE_MAX_M < welt.y - y0 <= fs.ECKE_MAX_M + 0.004 + 1e-9
++    assert gl.ECKE_MAX_M < welt.y - y0 <= gl.ECKE_MAX_M + 0.004 + 1e-9
+     assert is_zero(welt.gesendet[-1])
+     welt.takt(20)
+     assert all(m.linear.x >= 0.0 for m in welt.gesendet[-20:])
+@@ -2185,7 +2185,7 @@ def test_eckenabstand_rein():
+     abstand = fs.eckenabstand_m(kette, start, 0.8, 0.0, theta)
+     assert abstand == pytest.approx(
+         fs.BUG_M * math.sin(theta) + fs.HALBE_BREITE_M * (1 - math.cos(theta)), abs=1e-6)
+-    assert abstand > fs.ECKE_MAX_M * 0.6
++    assert abstand > gl.ECKE_MAX_M
+     # hinter der Kette waechst der Abstand
+     assert fs.eckenabstand_m(kette, start, 1.0 - 0.02 * 29 - 0.02, 0.0, 0.0) \
+         == pytest.approx(0.02)
+@@ -2193,7 +2193,8 @@ def test_eckenabstand_rein():
+         assert fs.eckenabstand_m(falsch, start, 1.0, 0.0, 0.0) == math.inf
+     assert fs.eckenabstand_m(kette, start, math.nan, 0.0, 0.0) == math.inf
+     assert fs.eckenabstand_m(((0.9, 0.0),), start, 1.0, 0.0, 0.0) == math.inf
+-    assert fs.ECKE_MAX_M == 0.015 and fs.GRUND_ECKE == 'ecke'
++    assert gl.ECKE_MAX_M == pytest.approx(0.008, abs=2e-4) and fs.GRUND_ECKE == 'ecke'
++    assert not hasattr(fs, 'ECKE_MAX_M')   # eine Quelle: freikommen_gleichlauf
+ 
+ 
+ def test_neue_gruende_im_stand_des_tors():
+@@ -2360,19 +2361,21 @@ def test_drehen_ohne_raddifferenz_ecke(uhr):
+     assert is_zero(welt.gesendet[-1])
+ 
+ 
++@pytest.mark.parametrize('glaetter', [None, GLAETTER_UNGUENSTIG])
+ @pytest.mark.parametrize('seite', ['links', 'rechts'])
+-@pytest.mark.parametrize('verzug', [0.0, 0.5, 1.0, 1.25, 1.6, 2.4])
+-def test_kinematik_verzoegertes_rad(uhr, seite, verzug):
+-    """Ein Rad laeuft 0,5 bis 2,4 s verzoegert an: nie mehr als 15 mm
+-    Ausschwenken ausserhalb der eben ueberstrichenen Flaeche, keine Ecke
++@pytest.mark.parametrize('verzug', [0.0, 0.5, 0.8, 1.0, 1.25, 1.6, 2.4])
++def test_kinematik_verzoegertes_rad(uhr, seite, verzug, glaetter):
++    """Ein Rad laeuft 0,5 bis 2,4 s verzoegert an: das Gehaeuse bleibt im
++    Rand von 2 cm ausserhalb der eben ueberstrichenen Flaeche, keine Ecke
+     schneller als 0,050 m/s (am Modell des Befunds 17 bis 57 mm, bis
+-    0,067 m/s)."""
+-    k = kinematik(uhr, **{seite: verzug})
+-    assert k.ausschwenken <= fs.ECKE_MAX_M, (k.ausschwenken, k.grund)
++    0,067 m/s), auch mit Bremskette. Bis 0,8 s Verzug faehrt er die
++    Rueckfahrt zu Ende; laenger endet sie mit ecke (Grenze 8 mm seit der
++    Gegenpruefung F0; vorher mit 15 mm bis 1,6 s zu Ende)."""
++    k = kinematik(uhr, glaetter=glaetter, **{seite: verzug})
++    assert k.ausschwenken <= fs.RAND_M, (k.ausschwenken, k.grund)
+     assert k.eckentempo <= gl.TEMPO_MAX_MPS, (k.eckentempo, k.grund)
+     assert k.gate._freikommen_count == 1
+-    # bis 1,6 s Verzug faehrt er die Rueckfahrt zu Ende (Weggrenze)
+-    if verzug <= 1.6:
++    if verzug <= 0.8:
+         assert k.grund == 'weg', k.grund
+         assert k.weg >= fs.RUECK_MAX_M - 2 * fs.ANHALTEWEG_M - 0.01
+     else:
+@@ -2396,7 +2399,7 @@ def test_kinematik_alter_knoten_wuerde_ausschwenken(uhr, verzug):
+             break
+         fahrwerk.schritt(welt, twist(ALT_RUECK), TAKT)
+     befund = ausschwenken_m(vorwaerts, fahrwerk.lagen[::5])
+-    assert befund > fs.ECKE_MAX_M, befund
++    assert befund > gl.ECKE_MAX_M, befund
+     assert fahrwerk.eckentempo_max > gl.TEMPO_MAX_MPS
+ 
+ 
+@@ -2427,14 +2430,33 @@ def test_kinematik_rad_haengt_mitten_in_der_fahrt(uhr, seite, glaetter):
+ def test_kinematik_verzug_ueber_2_4_s_ecke_beendet(uhr):
+     """Laeuft ein Rad erst nach 2,8 s an, beendet die Eckenpruefung den Anlauf
+     (ecke). Gemessen wird nach der Pruefung noch ein Takt und das Anhalten:
+-    das Ausschwenken liegt dann bis 1 mm ueber 15 mm, im Rand von 2 cm."""
++    das Ausschwenken liegt dann bis 1,5 mm ueber der Grenze, im Rand von 2 cm."""
+     k = kinematik(uhr, rechts=2.8)
+     assert k.grund == 'ecke'
+-    assert k.ausschwenken <= fs.ECKE_MAX_M + 0.001
++    assert k.ausschwenken <= gl.ECKE_MAX_M + 0.0015
+     assert k.ausschwenken < fs.RAND_M
+     assert k.eckentempo <= gl.TEMPO_MAX_MPS
+ 
+ 
++@pytest.mark.parametrize('glaetter', [GLAETTER, GLAETTER_UNGUENSTIG])
++@pytest.mark.parametrize('seite', [0, 1])
++def test_kinematik_rad_rutscht_nur_die_ecke_greift(uhr, seite, glaetter):
++    """Gegenpruefung F0 (Befund 1): Mitten in der Rueckfahrt rutscht ein Rad
++    durch (steht am Boden), die Radsensoren melden fuer beide Raeder das
++    laufende: Gleichlauf und Tempo sehen nichts, Amadeus dreht um das
++    stehende Rad. Allein die Eckenpruefung beendet die Fahrt; auch mit
++    Bremskette (Glaetter, Kette 0,15 s, Antrieb 100 ms) bleibt das Gehaeuse
++    im Rand von 2 cm. Mit der frueheren Grenze 15 mm kam es 20,5 bis 22,6 mm
++    hinaus (0,036 m/s), mit 0,049 m/s 23 bis 27 mm."""
++    haengt = [None, None]
++    haengt[seite] = 3.0
++    k = kinematik(uhr, haengt_ab=tuple(haengt), glaetter=glaetter, rutscht=True)
++    assert k.grund == fs.GRUND_ECKE, k.grund
++    assert k.ausschwenken <= fs.RAND_M, k.ausschwenken
++    assert k.eckentempo <= gl.TEMPO_MAX_MPS, k.eckentempo
++    assert all(m.linear.x >= 0.0 for m in k.welt.gesendet[-10:])
++
++
+ def test_gleichlauf_frist_im_takt_auch_ohne_neue_messung(uhr):
+     """Letzte Messung: ein Rad steht; danach schweigen die Radsensoren. Das
+     Tor endet nach der Frist des Gleichlaufs (0,1 s) mit gleichlauf, nicht
+-- 
+2.43.0
+

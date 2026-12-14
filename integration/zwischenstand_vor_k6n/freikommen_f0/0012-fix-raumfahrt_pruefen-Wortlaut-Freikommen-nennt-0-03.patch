@@ -1,0 +1,64 @@
+From aa1cda681eab4f9363537820b32eaeebd73155b5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 07:30:33 +0000
+Subject: [PATCH 12/13] fix(raumfahrt_pruefen): Wortlaut Freikommen nennt 0,036
+ m/s wie das Fahrtor
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Warum: Seit dem Tempo-Commit (Gegenprüfung F0, Befund 2) lässt das
+Fahrtor rückwärts höchstens 0,036 m/s durch. Das Prüfwerkzeug nannte in
+Zeile und Hilfe noch "höchstens 0,40 m mit 0,049 m/s". Es wird wie ein
+Schutzbereich behandelt, darum eigener Commit.
+
+Änderung: FREIKOMMEN_WIRKUNG mit 0,036 m/s. Kein anderer Text, keine
+Prüfung geändert.
+
+Test: KonstantenTest verlangt jetzt, dass der Wortlaut das Tempo aus
+FREIKOMMEN_MAX_RUECK_MPS des Fahrtors nennt. Eingebauter Fehler (Wortlaut
+wieder 0,049) lässt den Test scheitern.
+
+Hardwarewirkung: keine (nur Text der Prüfung).
+
+Rückfall: git revert dieses Commits.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01RthDz3DuyX4me4VFDF2u8w
+---
+ tools/kartierung/raumfahrt_pruefen.py                 | 2 +-
+ tools/kartierung/test_raumfahrt_pruefen_freikommen.py | 5 +++++
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/tools/kartierung/raumfahrt_pruefen.py b/tools/kartierung/raumfahrt_pruefen.py
+index a3f83e6..939bcea 100755
+--- a/tools/kartierung/raumfahrt_pruefen.py
++++ b/tools/kartierung/raumfahrt_pruefen.py
+@@ -1058,7 +1058,7 @@ FREIKOMMEN_GRUND = ('Schalter --freikommen nur mit --wiederfinden pruefen, suche
+ # Wortlaut für Hilfe, Zeilen und start_raumfahrt.sh
+ FREIKOMMEN_HINWEIS = ('Amadeus setzt an einer Engstelle selbst kurz zurück; nach hinten sieht er '
+                       'nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht')
+-FREIKOMMEN_WIRKUNG = ('gerade rückwärts höchstens 0,40 m mit 0,049 m/s, nur auf der eben '
++FREIKOMMEN_WIRKUNG = ('gerade rückwärts höchstens 0,40 m mit 0,036 m/s, nur auf der eben '
+                       'gefahrenen Spur und nur mit bestätigter Lage. ' + FREIKOMMEN_HINWEIS)
+ # Eingang Freikommen des Fahrtors: genau freikommen sendet, genau das Tor empfängt
+ FREIKOMMEN_EINGANG = '/cmd_vel_freikommen_raw'
+diff --git a/tools/kartierung/test_raumfahrt_pruefen_freikommen.py b/tools/kartierung/test_raumfahrt_pruefen_freikommen.py
+index 182b52d..5201477 100644
+--- a/tools/kartierung/test_raumfahrt_pruefen_freikommen.py
++++ b/tools/kartierung/test_raumfahrt_pruefen_freikommen.py
+@@ -105,6 +105,11 @@ class KonstantenTest(unittest.TestCase):
+         self.assertIn(f"'freikommen_command_topic', '{rp.FREIKOMMEN_EINGANG}'", tor)
+         self.assertIn(f"'freikommen_status_topic', '{rp.FREIKOMMEN_TOR_STAND}'", tor)
+         self.assertIn(f'FREIKOMMEN_MAX_JE_FAHRT = {rp.FREIKOMMEN_JE_FAHRT}\n', tor)
++        # Wortlaut nennt das Tempo des Fahrtors (seit der Gegenpruefung F0
++        # 0,036 m/s, vorher 0,049)
++        tempo = next(z.split('=')[1].strip() for z in tor.splitlines()
++                     if z.startswith('FREIKOMMEN_MAX_RUECK_MPS = '))
++        self.assertIn(f"mit {tempo.replace('.', ',')} m/s", rp.FREIKOMMEN_WIRKUNG)
+         knoten = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+                   / 'freikommen.py').read_text(encoding='utf-8')
+         self.assertIn(f"COMMAND_TOPIC = '{rp.FREIKOMMEN_EINGANG}'", knoten)
+-- 
+2.43.0
+

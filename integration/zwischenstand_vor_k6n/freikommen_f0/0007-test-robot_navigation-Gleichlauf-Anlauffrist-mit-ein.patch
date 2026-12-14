@@ -1,0 +1,119 @@
+From c17847677966586acd8bdfbf475fc3fa0516f7da Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 07:09:10 +0000
+Subject: [PATCH 07/13] =?UTF-8?q?test(robot=5Fnavigation):=20Gleichlauf=20?=
+ =?UTF-8?q?=E2=80=93=20Anlauffrist=20mit=20einem=20best=C3=A4tigten=20Rad,?=
+ =?UTF-8?q?=20Tempo=20ohne=20Sollwert=20im=20Anlauf?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Warum: Gegenprüfung F0, Befunde 3 und 4. Zwei Zusagen des Moduls
+freikommen_gleichlauf waren nicht durch Tests gedeckt; eingebaute Fehler
+fielen nicht auf:
+- Die Frist des Anlaufs (3,0 s) gilt, bis beide Räder bestätigt sind.
+  test_anlauf_frist prüfte nur zwei stehende Räder. Mit "not any" statt
+  "not all" (Frist nur, solange kein Rad bestätigt ist) bestanden alle
+  Tests. Genau der Fall aus dem Befund (ein Rad läuft, eines hängt) wäre
+  dann erst über die Ecke im Fahrtor oder "ohne Fortschritt" geendet.
+- Die Tempo-Regel gilt "immer, auch im Anlauf". Mit "Tempo nur nach dem
+  Gleichlauf" bestanden alle Tests. Nachgerechnet: Mit einem Sollwert
+  ungleich null enden anlauf und gleichlauf im Anlauf nie später als
+  tempo (ein Rad mit mehr als 0,050 m/s Eckentempo folgt im Band des
+  Anlaufs nicht). Allein entscheidet die Tempo-Regel ohne Sollwert: im
+  Auslauf eines Anlaufs und vor dem ersten Befehl. Der Modulkopf sagt das
+  jetzt.
+
+Neu: test_anlauf_frist_auch_mit_einem_bestaetigten_rad (links und
+rechts bestätigt, das andere steht über 3 s: Ende anlauf nach 3,0 s) und
+test_tempo_auch_im_anlauf_ohne_sollwert (ein Rad bestätigt, dann Befehl
+null und 0,06 m/s gemessen; ohne jeden Befehl 0,06 m/s gemessen: je Ende
+tempo nach mehr als 0,1 s). Eingebaute Fehler geprüft: "not any" lässt
+beide Fälle des ersten Tests scheitern, "Tempo nur mit beiden bestätigten
+Rädern" den zweiten.
+
+Hardwarewirkung: keine (Tests und ein Satz im Modulkopf).
+
+Rückfall: git revert dieses Commits.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01RthDz3DuyX4me4VFDF2u8w
+---
+ .../robot_navigation/freikommen_gleichlauf.py |  4 +-
+ .../test/test_freikommen_gleichlauf.py        | 38 +++++++++++++++++++
+ 2 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/src/robot_navigation/robot_navigation/freikommen_gleichlauf.py b/src/robot_navigation/robot_navigation/freikommen_gleichlauf.py
+index 71a9106..ba07209 100644
+--- a/src/robot_navigation/robot_navigation/freikommen_gleichlauf.py
++++ b/src/robot_navigation/robot_navigation/freikommen_gleichlauf.py
+@@ -35,7 +35,9 @@ Regel (je Rueckfahrt):
+    Rad laenger als ``GLEICHLAUF_FRIST_S`` nicht: ``gleichlauf``.
+ 5. **Tempo:** Liegt das gemessene Gehaeusetempo (schnellste Ecke der Kontur
+    aus beiden Radgeschwindigkeiten) laenger als ``TEMPO_FRIST_S`` ueber
+-   ``TEMPO_MAX_MPS``: ``tempo`` (immer, auch im Anlauf).
++   ``TEMPO_MAX_MPS``: ``tempo`` (immer, auch im Anlauf; mit einem Sollwert
++   ungleich null enden ``anlauf`` und ``gleichlauf`` dort nie spaeter, allein
++   entscheidet es im Auslauf und vor dem ersten Befehl).
+ 6. **Richtungswechsel** eines Rads (Vorzeichen seines Sollwerts kehrt um)
+    startet einen neuen Anlauf: beide Raeder wieder unbestaetigt.
+ 
+diff --git a/src/robot_navigation/test/test_freikommen_gleichlauf.py b/src/robot_navigation/test/test_freikommen_gleichlauf.py
+index 0113501..9b7b7e8 100644
+--- a/src/robot_navigation/test/test_freikommen_gleichlauf.py
++++ b/src/robot_navigation/test/test_freikommen_gleichlauf.py
+@@ -233,6 +233,23 @@ def test_anlauf_frist():
+     assert s.t - T0 > ANLAUF_FRIST_S
+ 
+ 
++@pytest.mark.parametrize('seite', [0, 1])
++def test_anlauf_frist_auch_mit_einem_bestaetigten_rad(seite):
++    """Gegenpruefung F0 (Befund 3): Ein Rad laeuft und ist bestaetigt, das
++    andere steht. Die Frist des Anlaufs gilt, bis BEIDE Raeder bestaetigt
++    sind: Ende anlauf nach 3,0 s, nicht erst ueber die Ecke im Fahrtor."""
++    s = Spiel()
++    n = int(round(ANLAUF_FRIST_S / TAKT))
++    raeder = [ANLAUF, ANLAUF]
++    raeder[seite] = 0.0
++    assert s.takt(ANLAUF, *raeder, n=n + 1) == ''     # bis genau 3,0 s
++    bestaetigt = [True, True]
++    bestaetigt[seite] = False
++    assert s.g.bestaetigt == tuple(bestaetigt) and not s.g.gleichlauf
++    assert s.takt(ANLAUF, *raeder) == GRUND_ANLAUF
++    assert s.t - T0 > ANLAUF_FRIST_S
++
++
+ def test_bestaetigtes_rad_folgt_nicht_mehr_gleichlauf():
+     s = Spiel()
+     s.takt(ANLAUF, ANLAUF, n=5)
+@@ -313,6 +330,27 @@ def test_tempo_auch_im_anlauf():
+     assert g.rad(t + 3 * TAKT, -0.06, -0.06) == GRUND_TEMPO
+ 
+ 
++def test_tempo_auch_im_anlauf_ohne_sollwert():
++    """Gegenpruefung F0 (Befund 4): Die Tempo-Regel gilt auch, solange noch
++    nicht beide Raeder bestaetigt sind. Mit einem Sollwert ungleich null
++    enden die Regeln anlauf und gleichlauf dort nie spaeter (ein Rad ueber
++    0,050 m/s Eckentempo folgt im Band des Anlaufs nicht). Allein entscheidet
++    das Tempo ohne Sollwert: im Auslauf (Befehl null) eines Anlaufs und vor
++    dem ersten Befehl. Dort bewegt sich Amadeus nur von aussen (geschoben,
++    rollt) oder die Raeder laufen nach."""
++    # ein Rad bestaetigt, das andere steht noch; dann Auslauf mit null
++    s = Spiel()
++    assert s.takt(ANLAUF, ANLAUF, 0.0, n=6) == ''
++    assert s.g.bestaetigt == (True, False)
++    gruende = [s.takt(0.0, -0.06) for _ in range(4)]
++    assert gruende == ['', '', '', GRUND_TEMPO]
++    # vor dem ersten Befehl: kein Sollwert, keine Bestaetigung
++    g = Gleichlauf(T0)
++    gruende = [g.rad(T0 + k * TAKT, -0.06, -0.06) for k in range(4)]
++    assert gruende == ['', '', '', GRUND_TEMPO]
++    assert g.bestaetigt == (False, False)
++
++
+ def test_richtungswechsel_neuer_anlauf():
+     s = Spiel()
+     s.takt(ANLAUF, ANLAUF, n=5)
+-- 
+2.43.0
+

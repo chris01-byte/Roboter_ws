@@ -1,0 +1,48 @@
+From a8d52f15dc966af76d974f84e452afbeb90cd957 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 06:19:17 +0000
+Subject: [PATCH 06/13] docs(simulation): Anlauf-Sicherung des geraden
+ Freikommens zeigt die Simulation nicht
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Warum: Das Fahrtor verlangt seit der Anlauf-Sicherung (KONZEPT 10.20 b)
+die Raddrehung /fusion/hwt601/wheel_odom_raw; die Simulation
+veröffentlicht sie nicht. Mit freikommen=true gibt das Tor dort keine
+Rückfahrt frei (raeder_alt); in der festen Liste gab es ohnehin keine.
+Abschnitt "Was die Simulation nicht zeigt" ergänzt (Belege nur Unit-Tests,
+neue Spalte gleichlauf im Stand des Fahrtors).
+
+Hardwarewirkung: keine (nur Text).
+
+Rückfall: git revert dieses Commits.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01RthDz3DuyX4me4VFDF2u8w
+---
+ tools/simulation/README_RAUMFAHRT.md | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/tools/simulation/README_RAUMFAHRT.md b/tools/simulation/README_RAUMFAHRT.md
+index fd6752d..5d334c8 100644
+--- a/tools/simulation/README_RAUMFAHRT.md
++++ b/tools/simulation/README_RAUMFAHRT.md
+@@ -4091,6 +4091,14 @@ die Wende mit Halt des Reglers ohne belegten Haltebereich (c prüfte die Spurreg
+ - Den Kreiselwächter (`require_hwt601_fusion` false, `SIM_ABWEICHUNG`): Den Verwerfgrund `kreisel` und
+   HOLD während einer Rückfahrt belegt nur der Unit-Test des Fahrtors.
+ - Eine Rückfahrt überhaupt: In der festen Liste kam keine vor (oben).
++- Die Anlauf-Sicherung des geraden Freikommens (KONZEPT 10.19 Befund, 10.20 b; Commits F0a bis
++  F0c, 14.12.2026): Das Fahrtor verlangt seitdem die Raddrehung `/fusion/hwt601/wheel_odom_raw`
++  (Anlauf höchstens 0,010 m/s, bis beide Räder folgen; Gleichlauf, Tempo 0,050 m/s, jede Ecke
++  höchstens 15 mm neben der Spur). Die Simulation veröffentlicht dieses Thema nicht: Mit
++  `freikommen=true` gibt das Tor hier keine Rückfahrt frei (`raeder_alt`). Belegt sind Anlauf,
++  Gleichlauf, Tempo und Eckenabstand nur durch die Unit-Tests (`test_freikommen_gleichlauf.py`,
++  eigene kinematische Nachstellung in `test_freikommen_tor.py`, `test_freikommen_knoten.py`).
++  Der Stand des Fahrtors hat dafür die Spalte `gleichlauf` (`FREIKOMMEN_TOR_SPALTEN`).
+ 
+ ### Was erst der Jetson zeigt
+ 
+-- 
+2.43.0
+

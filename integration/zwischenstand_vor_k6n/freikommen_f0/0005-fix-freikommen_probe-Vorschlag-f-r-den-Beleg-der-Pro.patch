@@ -1,0 +1,281 @@
+From d84db96b9fb87e4b09038cf63e8a99bf9ac9c9f0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 06:19:09 +0000
+Subject: [PATCH 05/13] =?UTF-8?q?fix(freikommen=5Fprobe):=20Vorschlag=20f?=
+ =?UTF-8?q?=C3=BCr=20den=20Beleg=20der=20Probe=20nur=20bei=20gleichem=20An?=
+ =?UTF-8?q?lauf=20beider=20R=C3=A4der?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Warum: Anlauf-Sicherung des geraden Freikommens (KONZEPT 10.19 Befund,
+10.20 b). Läuft ein Rad verzögert an, schwenkt Amadeus um das stehende
+Rad. Das Fahrtor fängt das jetzt ab (Anlauf, Gleichlauf, Eckenabstand);
+die Antriebsprobe FK-P/FK-L soll aber nicht als Beleg (RUECKWAERTS_PROBE)
+taugen, wenn der Antrieb die Räder ungleich anlaufen lässt. Bisher schlug
+sie Anhalteweg und Frist vor, ohne den Anlauf je Rad zu vergleichen.
+
+Änderung nur in der Auswertung (kein anderer Befehl, kein anderes
+Programm, keine Konstante des Produkts): je Phase anlauf_unterschied_s =
+|Verzug links - Verzug rechts| (Verzug wie bisher je Rad aus der
+Encoderstellung). Neue benannte Grenze ANLAUF_UNTERSCHIED_MAX_S = 0,2 s
+(gleich der Bestätigungszeit des Fahrtors, freikommen_gleichlauf.
+BESTAETIGUNG_S). In vorschlaege: gleicher_anlauf (jede Phase mit Rädern
+hat beide Verzüge, Unterschied höchstens 0,2 s) und beleg_vorschlag
+(gleicher Anlauf und nicht "nicht fahren"); im Bericht je Phase der
+Anlaufunterschied und eine Zeile "Vorschlag Beleg" oder "KEIN Vorschlag
+Beleg … neu entscheiden". Das Modell kann das linke Rad verzögert
+anlaufen lassen (links_anlauf_s, nur Tests). Das Werkzeug setzt weiter
+keine Konstante; den Beleg trägt ein eigener Commit ein.
+
+Tests (test_freikommen_probe.py, ohne ROS, ohne Antrieb): Grenze aus dem
+Fahrtor; gleicher Anlauf mit Vorschlag; ungleicher Anlauf (0,8 / 1,4 /
+2,4 s, auch nur in einer Phase, auch FK-L) ohne Vorschlag; Rad ohne
+Anlauf und "nicht fahren" ohne Vorschlag; leerer Lauf. Eingebaute Fehler
+(Vorschlag ohne gleichen Anlauf, Grenze 5 s, Rad ohne Anlauf zählt als
+gleich, Vorschlag trotz "nicht fahren") lassen Tests scheitern. Die Probe
+wurde NICHT gegen einen Antrieb gestartet (nur --modell).
+
+Hardwarewirkung: keine; die Befehle der Probe sind unverändert.
+
+Rückfall: git revert dieses Commits.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01RthDz3DuyX4me4VFDF2u8w
+---
+ tools/kartierung/freikommen_probe.py      | 59 +++++++++++++++--
+ tools/kartierung/test_freikommen_probe.py | 81 +++++++++++++++++++++++
+ 2 files changed, 133 insertions(+), 7 deletions(-)
+
+diff --git a/tools/kartierung/freikommen_probe.py b/tools/kartierung/freikommen_probe.py
+index 91bb8bc..86b6d34 100644
+--- a/tools/kartierung/freikommen_probe.py
++++ b/tools/kartierung/freikommen_probe.py
+@@ -53,7 +53,11 @@ durchreicht (``/cmd_vel``). Daraus Vorschläge: Anhalteweg = größter
+ Nachlauf nach einer gesendeten Null (S, V, K, L; nicht A, siehe
+ ``vorschlaege``), auf 5 mm aufgerundet, mindestens der gerechnete Wert
+ 0,02 m; Frist ohne Fortschritt = größter Verzug + 0,5 s (über 3,0 s oder ein
+-Rad ohne Bewegung: nicht fahren, neu entscheiden).
++Rad ohne Bewegung: nicht fahren, neu entscheiden). Den Vorschlag, dieses
++Archiv als Beleg der Antriebsprobe (RUECKWAERTS_PROBE) zu nehmen, gibt es nur,
++wenn beide Räder gleich anlaufen: in jeder Phase Anlaufverzug je Rad gemessen
++und links und rechts höchstens ANLAUF_UNTERSCHIED_MAX_S auseinander
++(Anlauf-Sicherung, KONZEPT 10.19 Befund und 10.20 b).
+ 
+ Schutz: Vor dem ersten Befehl prüft das Werkzeug: base_hardware mit Antrieb
+ (dry_run aus, RS485 bereit, Radsensoren gesund, Anfahrzeit 100 ms), beide
+@@ -98,6 +102,7 @@ for _pfad in (HIER, REPO / 'src' / 'robot_navigation'):
+         sys.path.insert(0, str(_pfad))
+ 
+ import antriebsprobe_richtung as basis  # noqa: E402
++from robot_navigation import freikommen_gleichlauf  # noqa: E402
+ from robot_navigation import freikommen_spur  # noqa: E402
+ 
+ KNOTEN = 'freikommen_probe'
+@@ -161,6 +166,14 @@ NACHLAUF_BIS_S = 3.0         # so lange nach der Null wird der Nachlauf gemessen
+ ANHALTEWEG_RASTER_M = 0.005
+ OHNE_FORTSCHRITT_ZUSCHLAG_S = 0.5
+ OHNE_FORTSCHRITT_HOECHSTENS_S = 3.0
++# Gleicher Anlauf (Anlauf-Sicherung, KONZEPT 10.20 b): Laufen die Räder
++# höchstens so weit nacheinander an, sind sie gleich angelaufen. Grenze: die
++# Bestätigungszeit des Fahrtors (freikommen_gleichlauf.BESTAETIGUNG_S, 0,2 s):
++# Ein Rad, das später als ein bestätigtes anläuft, hält dort den Anlauf auf.
++# Am Roboter gemessen: Richtungswechsel am Rad meist 0,15 s, einmal 1,05 s
++# (K-6j), mit der Rampe des Glätters 1,25 bis 3 s (K-6h). Ungleicher Anlauf:
++# kein Vorschlag für den Beleg der Probe, neu entscheiden.
++ANLAUF_UNTERSCHIED_MAX_S = freikommen_gleichlauf.BESTAETIGUNG_S
+ MONITOR_DURCH_AB = 0.04      # /cmd_vel mindestens so weit rückwärts: Monitor reicht durch
+ GLAETTER_FRIST_S = 0.5       # nur Modell: velocity_timeout (nav2_params_real.yaml)
+ 
+@@ -400,6 +413,9 @@ def auswerten_phase(kennung, proben, zaehler, parameter, glaetter=(), monitor=()
+                                    index, je_zaehlwert))
+         raeder[rad] = info
+     ergebnis['raeder'] = raeder
++    verzug = [raeder[r].get('verzug_s') for r in basis.RAD]
++    ergebnis['anlauf_unterschied_s'] = (round(abs(verzug[0] - verzug[1]), 3)
++                                        if all(v is not None for v in verzug) else None)
+     ist = [raeder[r].get('ist_rpm') for r in basis.RAD]
+     ergebnis['gleichlauf'] = (round(abs(ist[0]) / abs(ist[1]), 3)
+                               if all(i is not None for i in ist) and abs(ist[1]) > 1e-6 else None)
+@@ -453,15 +469,28 @@ def vorschlaege(phasen):
+     frist = None if not verzug else round(max(verzug) + OHNE_FORTSCHRITT_ZUSCHLAG_S, 3)
+     monitor = [p.get('monitor_reicht_durch') for p in phasen
+                if p.get('monitor_reicht_durch') is not None]
++    nicht_fahren = (frist is None or fehlt_verzug
++                    or frist > OHNE_FORTSCHRITT_HOECHSTENS_S)
++    # Gleicher Anlauf: jede Phase mit Rädern hat für beide einen Verzug, und
++    # sie liegen höchstens ANLAUF_UNTERSCHIED_MAX_S auseinander
++    mit_raedern = [p for p in phasen if p.get('raeder')]
++    unterschiede = [p.get('anlauf_unterschied_s') for p in mit_raedern]
++    gemessen = [u for u in unterschiede if u is not None]
++    gleicher_anlauf = bool(mit_raedern) and len(gemessen) == len(unterschiede) and all(
++        u <= ANLAUF_UNTERSCHIED_MAX_S + 1e-9 for u in gemessen)
+     return {
+         'anhalteweg_m': anhalteweg,
+         'ohne_fortschritt_s': frist,
+-        'nicht_fahren': (frist is None or fehlt_verzug
+-                         or frist > OHNE_FORTSCHRITT_HOECHSTENS_S),
++        'nicht_fahren': nicht_fahren,
+         'groesster_nachlauf_m': max(nachlauf) if nachlauf else None,
+         'groesster_verzug_s': max(verzug) if verzug else None,
+         'nachlauf_ohne_befehl_m': max(ohne_befehl) if ohne_befehl else None,
+         'monitor_reicht_durch': all(monitor) if monitor else None,
++        'groesster_anlauf_unterschied_s': max(gemessen) if gemessen else None,
++        'gleicher_anlauf': gleicher_anlauf,
++        # Vorschlag: dieses Archiv als Beleg der Antriebsprobe rückwärts; nur
++        # bei gleichem Anlauf und wenn nichts gegen das Fahren spricht
++        'beleg_vorschlag': gleicher_anlauf and not nicht_fahren,
+     }
+ 
+ 
+@@ -501,6 +530,7 @@ def zeilen(phasen, gesamt):
+             teile.append(f"{rad} Verzug {_zahl(info['verzug_s'])} s, 90 % nach "
+                          f"{_zahl(info['bis_90_s'])} s, Nachlauf {_zahl(info['nachlauf_m'], 3)} m "
+                          f"in {_zahl(info['nachlauf_s'])} s")
++        teile.append(f"Anlaufunterschied {_zahl(p.get('anlauf_unterschied_s'))} s")
+         teile.append(f"Gleichlauf {_zahl(p.get('gleichlauf'))}")
+         teile.append(f"Rampe des Glätters auf {_zahl(p.get('rampe_auf_mps2'))} m/s², ab "
+                      f"{_zahl(p.get('rampe_ab_mps2'))} m/s²")
+@@ -523,6 +553,17 @@ def zeilen(phasen, gesamt):
+              f"(größter Verzug {_zahl(gesamt['groesster_verzug_s'])} s + 0,5 s)"
+              + (' – NICHT FAHREN, neu entscheiden (über 3,0 s oder ein Rad bewegte sich nicht)'
+                 if gesamt['nicht_fahren'] else ''))
++    grenze = _zahl(ANLAUF_UNTERSCHIED_MAX_S)
++    unterschied = _zahl(gesamt.get('groesster_anlauf_unterschied_s'))
++    if gesamt.get('beleg_vorschlag'):
++        z.append(f'Vorschlag Beleg (RUECKWAERTS_PROBE): dieses Archiv – beide Räder liefen '
++                 f'gleich an (größter Anlaufunterschied {unterschied} s, Grenze {grenze} s)')
++    elif not gesamt.get('gleicher_anlauf'):
++        z.append(f'KEIN Vorschlag Beleg (RUECKWAERTS_PROBE): die Räder liefen nicht gleich an '
++                 f'(größter Anlaufunterschied {unterschied} s, Grenze {grenze} s, oder ein Rad '
++                 'ohne gemessenen Anlauf) – neu entscheiden')
++    else:
++        z.append('KEIN Vorschlag Beleg (RUECKWAERTS_PROBE): nicht fahren (siehe Frist)')
+     z.append('Die Konstanten setzt ein eigener Commit mit diesem Archiv als Beleg '
+              '(RUECKWAERTS_PROBE); dieses Werkzeug ändert nichts.')
+     return z
+@@ -552,11 +593,12 @@ def modell_parameter():
+ 
+ 
+ def modell_lauf(kennung, verzug_s=0.15, nachlauf_s=0.2, rampe=0.12, zaehler=ZAEHLER_MODELL,
+-                parameter=None, strecke_m=None, links_faktor=1.0):
++                parameter=None, strecke_m=None, links_faktor=1.0, links_anlauf_s=0.0):
+     """Ein Lauf gegen ein einfaches Modell: Glätter mit Rampe und Frist, Rad
+     folgt nach ``verzug_s``, beim Langsamerwerden verzögert (nach
+     ``nachlauf_s`` auf 5 %). ``links_faktor`` (nur Tests): Anteil, mit dem das
+-    linke Rad folgt."""
++    linke Rad folgt; ``links_anlauf_s`` (nur Tests): so lange steht das linke
++    Rad zu Beginn des Rückwärtsabschnitts noch (läuft verzögert an)."""
+     parameter = parameter or modell_parameter()
+     if parameter is None:
+         raise RuntimeError(f'Modell braucht {BASIS_PARAMETER}')
+@@ -595,12 +637,15 @@ def modell_lauf(kennung, verzug_s=0.15, nachlauf_s=0.2, rampe=0.12, zaehler=ZAEH
+             if abs(rad_v) < 1e-4:
+                 rad_v = 0.0
+         rpm = rad_v / umfang * 60 * parameter['gear_ratio']
+-        enc[0] += links_faktor * rpm / 60 / RATE_HZ * zaehler
++        rueck = rueck_abschnitt(kennung)
++        links = links_faktor * (0.0 if rueck is not None
++                                and rueck[0] <= t < rueck[0] + links_anlauf_s else 1.0)
++        enc[0] += links * rpm / 60 / RATE_HZ * zaehler
+         enc[1] -= rpm / 60 / RATE_HZ * zaehler          # rechts gespiegelt
+         x += rad_v / RATE_HZ
+         soll = v_glatt / umfang * 60 * parameter['gear_ratio']
+         proben.append({'t': round(t, 4), 'soll': (soll, -soll),
+-                       'reg': (links_faktor * rpm, -rpm),
++                       'reg': (links * rpm, -rpm),
+                        'enc': (int(round(enc[0])) & 0xFFFFFFFF, int(round(enc[1])) & 0xFFFFFFFF),
+                        'cmd': (ziel, 0.0), 'aus': False, 'ok': True, '_v': rad_v})
+         odom.append((round(t, 3), x, 0.0, 0.0))
+diff --git a/tools/kartierung/test_freikommen_probe.py b/tools/kartierung/test_freikommen_probe.py
+index 0f40a2e..e1df741 100644
+--- a/tools/kartierung/test_freikommen_probe.py
++++ b/tools/kartierung/test_freikommen_probe.py
+@@ -356,3 +356,84 @@ def test_import_ohne_rclpy():
+     # Das Werkzeug lädt rclpy erst in ros_lauf (Auswertung am Laptop)
+     kopf = QUELLE[:QUELLE.index('def ros_lauf(')]
+     assert 'import rclpy' not in kopf
++
++
++# --------------------------------------------------------------------------
++# Gleicher Anlauf (Anlauf-Sicherung, KONZEPT 10.19 Befund und 10.20 b): den
++# Vorschlag für den Beleg der Probe gibt es nur, wenn beide Räder gleich anlaufen
++# --------------------------------------------------------------------------
++
++def test_grenze_des_gleichen_anlaufs_aus_dem_fahrtor():
++    gleichlauf = NAVIGATION / 'freikommen_gleichlauf.py'
++    assert fp.ANLAUF_UNTERSCHIED_MAX_S == _konstante(gleichlauf, 'BESTAETIGUNG_S') == 0.2
++
++
++def test_gleicher_anlauf_mit_vorschlag():
++    phasen, gesamt = _phasen()
++    for p in phasen:
++        assert p['anlauf_unterschied_s'] == pytest.approx(0.0, abs=0.06)
++    assert gesamt['gleicher_anlauf'] is True
++    assert gesamt['beleg_vorschlag'] is True
++    text = '\n'.join(fp.zeilen(phasen, gesamt))
++    assert 'Vorschlag Beleg (RUECKWAERTS_PROBE): dieses Archiv' in text
++    assert 'Anlaufunterschied' in text
++
++
++@pytest.mark.parametrize('anlauf_s', [0.8, 1.4, 2.4])
++def test_ungleicher_anlauf_kein_vorschlag(anlauf_s):
++    """Das linke Rad steht zu Beginn des Rückwärtsabschnitts 0,8 / 1,4 /
++    2,4 s; das rechte läuft im Modell nach etwa 0,3 s an (Verzug und Rampe):
++    Frist und Anhalteweg werden noch vorgeschlagen, der Beleg nicht."""
++    phasen, gesamt = _phasen(links_anlauf_s=anlauf_s)
++    for p in phasen:
++        links = p['raeder']['links']['verzug_s']
++        rechts = p['raeder']['rechts']['verzug_s']
++        if links is None:
++            # in kurzen Abschnitten (K, A: 1,5 s) läuft es gar nicht an
++            assert p['anlauf_unterschied_s'] is None
++        else:
++            assert links >= anlauf_s - 0.05
++            assert p['anlauf_unterschied_s'] == pytest.approx(links - rechts, abs=1e-3)
++            assert p['anlauf_unterschied_s'] > fp.ANLAUF_UNTERSCHIED_MAX_S
++    assert gesamt['groesster_anlauf_unterschied_s'] > fp.ANLAUF_UNTERSCHIED_MAX_S
++    assert gesamt['gleicher_anlauf'] is False
++    assert gesamt['beleg_vorschlag'] is False
++    text = '\n'.join(fp.zeilen(phasen, gesamt))
++    assert 'KEIN Vorschlag Beleg (RUECKWAERTS_PROBE): die Räder liefen nicht gleich an' in text
++    assert 'Vorschlag Beleg (RUECKWAERTS_PROBE): dieses Archiv' not in text
++
++
++def test_kleiner_unterschied_unter_der_grenze_mit_vorschlag():
++    _phasen_, gesamt = _phasen(links_anlauf_s=0.1)
++    assert gesamt['groesster_anlauf_unterschied_s'] <= fp.ANLAUF_UNTERSCHIED_MAX_S
++    assert gesamt['beleg_vorschlag'] is True
++
++
++def test_ungleicher_anlauf_in_einer_phase_reicht():
++    ergebnis = fp.modell_ergebnis('FK-P', 1)
++    ergebnis['laeufe'][1] = fp.modell_lauf('V', links_anlauf_s=1.4)
++    phasen, gesamt = fp.auswerten(ergebnis)
++    assert [p['anlauf_unterschied_s'] > 0.2 for p in phasen] == [False, True, False, False]
++    assert gesamt['beleg_vorschlag'] is False
++
++
++def test_rad_ohne_anlauf_und_nicht_fahren_kein_vorschlag():
++    _p, ohne = _phasen(links_faktor=0.0)
++    assert ohne['gleicher_anlauf'] is False and ohne['beleg_vorschlag'] is False
++    _p, lang = _phasen(verzug_s=2.8)
++    assert lang['gleicher_anlauf'] is True and lang['nicht_fahren'] is True
++    assert lang['beleg_vorschlag'] is False
++    text = '\n'.join(fp.zeilen(_p, lang))
++    assert 'KEIN Vorschlag Beleg (RUECKWAERTS_PROBE): nicht fahren' in text
++
++
++def test_freies_labor_gleicher_anlauf():
++    phasen, gesamt = fp.auswerten(fp.modell_ergebnis('FK-L', 1))
++    assert gesamt['beleg_vorschlag'] is True
++    phasen, gesamt = fp.auswerten(fp.modell_ergebnis('FK-L', 1, links_anlauf_s=1.4))
++    assert gesamt['beleg_vorschlag'] is False
++
++
++def test_leerer_lauf_kein_vorschlag():
++    phasen, gesamt = fp.auswerten({'laeufe': []})
++    assert gesamt['gleicher_anlauf'] is False and gesamt['beleg_vorschlag'] is False
+-- 
+2.43.0
+
