@@ -526,6 +526,19 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 14.12.2026, Handkartierung **K-6n** (10:06 bis 10:52, **mit
+Antrieb, ohne Build**): Arbeitskopie per `git pull --ff-only` bis
+`65a3338` (Code seit `da15e53` unverändert, nur Unterlagen); Release
+`k6l-20261213_1930` mit `k6l.env` weiterverwendet. Drei Läufe mit
+`--antrieb --wiederfinden suchen --bewegung-scharf`, je beendet mit genau
+einem SIGINT; im zweiten Lauf vier Raumfahrten (eine angekommen), keine
+Berührung gemeldet. Neu am Jetson nur `$SH_PR/k6n_lauf1/`,
+`$SH_PR/k6n_lauf2/` und `$SH_PR/k6n2/` im Prüfordner von `k6l.env` (darin
+die Aufzeichnungen; bleiben dort) und die Berichte
+`~/handkartierung_bericht_k6n_lauf1.md` und
+`~/handkartierung_bericht_k6n.md`. Christopher hat Fahrziele für fünf Räume
+neu gesetzt (Raumspeicher). Rückfall: die drei Ordner und Berichte löschen.
+
 Nachtrag 14.12.2026, Handkartierung **K-6m** (06:56 bis 07:55, **ohne
 Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only` von `da15e53`
 auf `c016134` (Code unverändert, nur Unterlagen); Release

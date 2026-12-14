@@ -599,6 +599,24 @@ einer festen Liste (Archiv `archiv/20261214-k6m-versetzen-nach-liste/`):
 - Die Räume haben keine Fahrziele mehr: Christopher hat sie während K-6l
   selbst in der App entfernt (Antwort vom 14.12.2026); kein Fehler.
 
+### 2.26 Ergebnis K-6n (Jetson, 14.12.2026, mit Antrieb)
+
+Raumfahrten mit `suchen` und `bewegung_scharf`, freies Erproben, drei Läufe
+(Archiv `archiv/20261214-k6n-raumfahrten-suchen-scharf/`):
+
+- Vier Fahrten im zweiten Lauf: Flur angekommen (4,94 m); die Fahrt ins
+  Wohnzimmer scheiterte nach 0,39 m, Amadeus stand danach 7 cm vor einem
+  Hindernis, und die Fahrten ins Bad und in die Küche hielt der
+  Kollisionsmonitor vorn sofort an (der Fall für das gerade Freikommen).
+- Die Lage blieb in jeder Fahrt bestätigt (1594 Proben, nie widerlegt);
+  `bewegung_scharf` löste in keiner Fahrt aus.
+- Gesperrt wurde der Auftrag dreimal von der HWT-Prüfung
+  (`awaiting_explore_resume`, `raw_driver_not_ready`,
+  `wheel_missing_stale_or_invalid`) und zweimal von der Startplatzgrenze
+  0,50 m (0,44 m und 0,41 m frei). Folgen: 10.21 (Startplatz 0,20 m) und
+  10.22 (Sperre nach HOLD in der Raumfahrt lösbar); die Ursache der HOLDs
+  zeigt das Prüfwerkzeug jetzt in der Zeile „HWT-Verlauf“.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -1586,6 +1604,43 @@ Drehen an, und die Fahrt scheitert. Unter 0,39 m können die vorderen Ecken,
 unter 0,26 m die hinteren Ecken beim Drehen anstoßen; seitlich und hinten
 hält nichts an. Fährt Amadeus vom Startplatz entlang des Flurs los, dreht
 er meist nur wenig; ob er sich dabei festfährt, zeigt die Fahrt.
+
+### 10.22 Selbstheilung nach einem Sensor-Halt in der Raumfahrt (14.12.2026)
+
+**Anlass** (K-6n, Lauf 1): Nach einer kurzen Unterbrechung von Kreisel oder
+Radsensoren (HOLD der HWT-Prüfung) meldete das Fahrtor bis zum Neustart
+„awaiting_explore_resume“. Die Prüfung selbst hatte sich erholt; die Sperre
+im Fahrtor löste nur der Erkunder mit RESUME, und der läuft in der
+Raumfahrt nicht.
+
+**Aussage des Projektinhabers** (wörtlich, auf die Frage nach einem neuen
+Lauf): „Ich fahre gleich noch mal, brauche keinen neuen prompt, die
+Selbstheilung sollte doch aber soleche probleme eigentlich beheben!“ und
+nach dem dritten Lauf: „Und in der letzten Fahrt war er auch wieder nicht
+bereit wegen irgend welche Sensoren!“
+
+Umsetzung (Agent, Schutzbereich Fahrtor, eigener Commit und Test):
+
+- Neuer Schalter des Fahrtors `hwt_release_without_explorer` (Vorgabe
+  false, nur beim Start setzbar, nur ohne Erkunder und ohne
+  Stage-3-Diagnose); `raumfahrt_kern.launch.py` setzt ihn true.
+- Damit löst das Fahrtor die Sperre selbst, wenn eine Sekunde lang
+  ununterbrochen gilt: Prüfung HEALTHY, kein verriegelter Fehler, Quellen
+  gesund; Missionsdienst frisch, keine laufende Fahrt (idle, success,
+  failed oder canceled), kein Abbruch anhängig; kein frischer Fahrbefehl
+  ungleich null; letzte Radmessung frisch, gültig und in Ruhe
+  (höchstens 0,01 m/s und 0,03 rad/s).
+- Eine Fahrt, die der Halt unterbrochen hat, läuft nicht weiter: Nur
+  Befehle nach der Freigabe zählen, die nächste Fahrt braucht einen neuen
+  Auftrag aus der App. NOT-AUS, Lage, TF und alle anderen Bedingungen
+  bleiben.
+- Während das Fahrtor wartet, heißt der Grund `awaiting_idle_at_rest`.
+- Nicht gelöst wird ein verriegelter Fehler (TERMINAL_FAULT): beim dritten
+  Ausfall derselben Quelle, nach 5 s ohne Erholung oder bei einem Ausfall,
+  den die Prüfung nicht für vorübergehend hält (etwa Radsensoren ohne
+  laufende Neusynchronisierung, Kreiseltreiber mit 3 oder mehr Fehlern in
+  Folge; `hwt601_fusion_health.py`, `_recoverable`). Dann bleibt nur ein
+  Neustart; die Zeile „HWT-Verlauf“ im Prüfwerkzeug nennt die Ursache.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

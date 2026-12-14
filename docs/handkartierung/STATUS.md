@@ -1,5 +1,35 @@
 # Handkartierung in der App – aktueller Status
 
+**14.12.2026: K-6n ausgeführt (mit Antrieb, ohne Build) und ausgewertet;
+[Archiv](archiv/20261214-k6n-raumfahrten-suchen-scharf/). Danach in der
+Cloud: Startplatz 0,20 m, Selbstheilung nach Sensor-Halt, Patches
+eingespielt. Kein Auftrag am Roboter.**
+- **Fahrten:** vier im zweiten Lauf. Flur angekommen (4,94 m); ins
+  Wohnzimmer nach 0,39 m gescheitert, danach 7 cm vor einem Hindernis; Bad
+  und Küche hielt der Kollisionsmonitor vorn sofort an. Die Lage blieb in
+  jeder Fahrt bestätigt, `bewegung_scharf` löste nie aus.
+- **Gesperrt** hat dreimal die HWT-Prüfung (`awaiting_explore_resume`,
+  `raw_driver_not_ready`, `wheel_missing_stale_or_invalid`) und zweimal der
+  Startplatz (0,44 m und 0,41 m frei, Grenze 0,50 m).
+- **Startplatz 0,20 m** (Entscheidung des Projektinhabers, KONZEPT 10.21,
+  `6fd8a04`): nur noch weniger als 0,20 m auf der Karte sperrt; Laserpunkte
+  im Drehbereich sind ein Hinweis. Fahrziele behalten 0,50 m.
+- **Selbstheilung nach Sensor-Halt** (KONZEPT 10.22, Schutzbereich
+  Fahrtor): In der Raumfahrt löst das Fahrtor die Sperre nach einem HOLD
+  selbst, nach 1 s Stillstand ohne laufende Fahrt mit gesunden Quellen; die
+  nächste Fahrt braucht einen neuen Auftrag. Ein verriegelter Fehler bleibt
+  bis zum Neustart.
+- **Ursache der Sensor-Halte:** nicht gemessen. Das Prüfwerkzeug zeigt
+  jetzt eine Zeile „HWT-Verlauf“ (Zustand, HOLDs, erster und letzter
+  Fehler, Zustand des Kreiseltreibers, Merkmale der Räder); ein HOLD seit
+  dem Start ist nur noch ein Hinweis.
+- **Patches eingespielt** (`0efbca0`): Anlauf-Sicherung des geraden
+  Freikommens (Rückfahrt höchstens 0,036 m/s, Eckenabstand 8 mm,
+  Zeitrahmen 18/20 s) und Auswertung 6 Teil C. Tests: robot_navigation,
+  robot_bringup, tools/kartierung bestanden; Abweichungen nur wie vorher
+  (Python 3.12 der Cloud).
+- **Offen:** Traceback von `localization_guard` nach dem SIGINT (Lauf 3).
+
 **14.12.2026: K-6m ausgeführt (ohne Antrieb, ohne Build) und ausgewertet;
 [Archiv](archiv/20261214-k6m-versetzen-nach-liste/). Kein Auftrag am
 Roboter.**
@@ -1594,13 +1624,9 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Am Jetson der Fahrauftrag K-6n ([AUFTRAG.md](AUFTRAG.md), mit Antrieb, ohne
-Build, Release von K-6l): Raumfahrten mit Wiederfinden `suchen` und
-`bewegung_scharf`, freies Erproben, Fahrziele setzt Christopher nach dem
-Start neu; Freigabe mit „Fahrt freigegeben“ auf Nachricht A. Bis K-6n
-gelaufen ist, kommt **kein Code** auf den Arbeitszweig (sonst passt das
-Release nicht mehr zum Stand). Das Werkzeug zum Auslöser des Freikommens
-(Auswertung 6 Teil C) und die Sicherung beim Anlauf der Räder (Rückfahrt
-jetzt höchstens 0,036 m/s, Eckenabstand 8 mm) sind fertig und gegengeprüft;
-sie liegen bis dahin als Patches unter `integration/zwischenstand_vor_k6n/`
-und werden nach K-6n eingespielt (KONZEPT 10.20).
+Ein Fahrauftrag **K-6o mit neuem Build** (Stand mit Startplatz 0,20 m,
+Selbstheilung nach Sensor-Halt, Anlauf-Sicherung und Auswertung 6 Teil C):
+zuerst ohne Antrieb Build, Prüfung und Teil C an der Aufzeichnung K-6j
+(Auslöser des Freikommens), danach Raumfahrten mit Antrieb, freies
+Erproben. Der Agent schreibt ihn, sobald Christopher ihn beauftragt; die
+Fahrt gibt Christopher im Ablauf frei (Nachricht A).

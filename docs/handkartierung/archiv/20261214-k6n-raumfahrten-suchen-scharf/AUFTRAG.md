@@ -1,4 +1,4 @@
-# Aktueller Auftrag der Handkartierung: K-6n – Raumfahrten mit Wiederfinden suchen und bewegung_scharf (mit Antrieb, freigegeben am 14.12.2026)
+# Aktueller Auftrag der Handkartierung: K-6n – Raumfahrten mit Wiederfinden suchen und bewegung_scharf (mit Antrieb, freigegeben am 14.12.2026) – ausgeführt am 14.12.2026, archiviert
 
 Das Datum in der Überschrift ist der Tag, an dem der Auftrag festgehalten
 wurde (das Prüfwerkzeug nimmt ihn höchstens 14 Tage danach an). Freigegeben
