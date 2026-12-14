@@ -32,7 +32,7 @@ Außerdem kam er dieses mal überhaupt nicht in die Küche.“
 | 10, 11 | Schlafzimmer | „Weg versperrt“ | 0,00 m | wie 4 |
 | 12 | Labor | angekommen | 4,60 m | |
 | 13 | Schlafzimmer | „Weg versperrt“ | 0,00 m | wie 4 |
-| 14 | Küche | fehlgeschlagen | 3,84 m | Weg 12,80 m mit Umkehr, viele Drehphasen, Regler gab auf |
+| 14 | Küche | fehlgeschlagen | 3,84 m | Weg 12,80 m mit Umkehr; das Fahrtor hielt vor dem Ende 8,8 s lang Befehle zurück (Teil C: `tor_gesperrt_vorher`), kurz danach „HWT-Sperre ohne Erkunder geloest“ – passt zum einen Sensor-Halt des Kreisels |
 
 - Lage in allen Fahrten gut: Wandtrefferquote 96 bis 100 %, Laser zur
   Karte 2,4 bis 3,9 cm, Lageprüfung nie zweimal widerlegt.
@@ -99,6 +99,22 @@ Zentimeter mittig fährt; in K-6j gelang das einmal.
 der Kollisionsmonitor, sondern die Konturprüfung des Reglers. Eine Änderung
 nur am Kollisionsmonitor hätte in K-6o keine Fahrt gerettet; an der
 Türzarge (K-6n) hätte sie geholfen.
+
+## Nachgemessen und entschieden (14.12.2026)
+
+- Christopher hat die Türen nachgemessen (wörtlich): „Badtür und
+  Küchentür sind 68 Zentimeter breit. Das Schlafzimmer lassen wir jetzt mal
+  außen vor. Die Tür ist breit genug, aber zwischen Bett und Ankleideschrank
+  sind nur 60 Zentimeter.“ Amadeus (46 cm) hat in Bad- und Küchentür je
+  etwa 11 cm Luft; zwischen Bett und Schrank braucht der Planer mehr als
+  60 cm (KONZEPT 10.24).
+- Auslöser des geraden Freikommens nachgemessen (Teil C, wie der Knoten zum
+  Zeitpunkt der Frage des Baums): An der Küchentür in K-6j (Fahrt 8)
+  sendete der Regler 1,50 s lang null, Anlass „regler“, die gerade
+  Spurregel erlaubte 0,40 m – der gebaute Auslöser hätte gegriffen. In K-6o
+  ergab jeder der vier Halte des Reglers („Controller patience exceeded“)
+  den Anlass „regler“. An Badtür (Fahrt 2) und Küche (Fahrt 9) kam Amadeus
+  aber im Bogen an: gerade Spurregel 0,00 m.
 
 ## Abweichungen
 
