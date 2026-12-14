@@ -1468,7 +1468,7 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   innere RecoveryNode `RaumfahrtMitWarten` scheitert, und der äußere ruft
   BackUp (`navigate_to_pose_raumfahrt_freikommen.xml`). Dann ruft der
   Knoten im Takt von 20 Hz `freikommen_befund.anlass`, sobald Amadeus
-  0,3 s steht (höchstens 2 s), mit seinem Befehlsverlauf (Zeit des
+  0,3 s steht (bis zum ersten Takt nach 2 s), mit seinem Befehlsverlauf (Zeit des
   Empfangs je Nachricht auf `/cmd_vel_nav_raw` und `/cmd_vel_nav`,
   gelöscht bei einem Fahrtbeginn) und „bewegt“ aus der Odometrie (alle
   0,1 s gemerkt, Fenster 10 s + 1 s). Teil C bildet genau das nach
@@ -1505,7 +1505,9 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   - Anlass zum Ereignis und 0,2 / 0,5 / 1,0 s danach, je mit seinen
     Eingängen (Nullfolge, Alter, Tor gesperrt, bewegt, zuletzt Fahrt), und
     „wie der Knoten“ zum ersten Takt nach der Frage mit 0,3 s Stillstand
-    (sonst „kein_stillstand“);
+    (sonst „kein_stillstand“ im ersten Takt nach 2 s, also bei 2,05 s: Der
+    Knoten gibt erst auf, wenn mehr als 2 s vergangen sind, und prüft in
+    diesem Takt zuerst noch den Stillstand);
   - der Anlass, den Teil A am selben Halt rechnete (mit Beginn des Halts
     und Zeitpunkt relativ zum Ereignis), und die gerade Spurregel wie in
     Teil A zum Ereignis.
@@ -1692,7 +1694,8 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Regler schweigt 1,6 s, Regler fährt bis zuletzt und FollowPath scheitert
   am Fortschritt, je mit der Null der Aufgabe in der Reihenfolge von Humble
   und mit umgekehrtem Empfang, kein Weg und der Regler lief nicht,
-  Stillstand erst nach der Frage, kein Stillstand; Grenzen der Null der
+  Stillstand erst nach der Frage, kein Stillstand, Stillstand erst im
+  Takt nach der Frist von 2 s; Grenzen der Null der
   Aufgabe; Paaren der Ereignisse; der Knoten
   `FreikommenAblauf` an denselben Eingängen; eine gebaute Aufzeichnung mit
   `/rosout` und Baumlog).

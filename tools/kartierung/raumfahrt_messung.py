@@ -4165,7 +4165,8 @@ def freikommen_b_zeilen(z) -> list:
 # FollowPath („Controller patience exceeded“) und ist der Weg gültig, scheitert
 # der innere RecoveryNode RaumfahrtMitWarten, und der äußere ruft BackUp
 # (navigate_to_pose_raumfahrt_freikommen.xml). Dann prüft der Knoten in jedem
-# Takt (20 Hz), bis Amadeus 0,3 s steht (höchstens 2 s), und ruft
+# Takt (20 Hz), bis Amadeus 0,3 s steht (gibt erst auf, wenn mehr als 2 s
+# vergangen sind, also im Takt bei 2,05 s), und ruft
 # freikommen_befund.anlass mit seinem Befehlsverlauf (FreikommenAblauf._pruefen).
 # Teil C zeigt je Ereignis die Zeitreihe von Regler und Fahrtor davor, die
 # Bewegung und den Anlass zum Ereignis, 0,2 / 0,5 / 1,0 s danach und zum Takt
@@ -4200,6 +4201,9 @@ FKC_AUFGABE_S = 0.1
 FKC_TAKT_S = 0.05            # 1 / COMMAND_RATE_HZ
 FKC_STILLSTAND_S = 0.3       # STILLSTAND_S
 FKC_STILLSTAND_FRIST_S = 2.0  # STILLSTAND_FRIST_S
+# Der Knoten gibt erst auf, wenn now − Anfrage > STILLSTAND_FRIST_S: im ersten
+# Takt danach. In diesem Takt prüft er zuerst noch den Stillstand.
+FKC_LETZTER_TAKT = int(round(FKC_STILLSTAND_FRIST_S / FKC_TAKT_S)) + 1
 FKC_BAHN_ABSTAND_S = 0.1     # BEWEGT_ABSTAND_S
 REGLER_KLASSEN = {'null': 'sendete null', 'still_nach_null': 'schwieg nach Null',
                   'fahrt': 'fuhr bis zuletzt', 'still_nach_fahrt': 'schwieg nach Fahrt',
@@ -4452,14 +4456,13 @@ def freikommen_teil_c(bs, odom_t, odom_e, odom_x, odom_y, odom_g, odom_v, odom_w
             e['followpath_t'] if e.get('followpath_t') is not None else e['t'])
         e['knoten'] = None
         e['_frage'] = frage
-        for n in range(int(round(FKC_STILLSTAND_FRIST_S / FKC_TAKT_S)) + 1):
+        for n in range(FKC_LETZTER_TAKT + 1):
             strom.append((frage + n * FKC_TAKT_S, 3, 'takt', (i, n)))
         e['anlaesse'] = [None] * len(FKC_NACH_S)
     strom.sort(key=lambda s: (s[0], s[1]))
     lesung = FreikommenLesung(bf)
     spur = sp.Spur()
     spur_lage = None
-    letzter_takt = int(round(FKC_STILLSTAND_FRIST_S / FKC_TAKT_S))
     for t, _rang, art, wert in strom:
         if art == 'fahrt':
             lesung.neue_fahrt()
@@ -4496,7 +4499,7 @@ def freikommen_teil_c(bs, odom_t, odom_e, odom_x, odom_y, odom_g, odom_v, odom_w
             if lesung.steht(t):
                 e['knoten'] = dict(lesung.anlass(t), nach_s=float(t - e['t']),
                                    nach_frage_s=n * FKC_TAKT_S)
-            elif n == letzter_takt:
+            elif n == FKC_LETZTER_TAKT:
                 e['knoten'] = {'anlass': 'kein_stillstand', 'untergrund': '',
                                'nach_s': float(t - e['t']), 'nach_frage_s': n * FKC_TAKT_S}
     kollision = np.array(sorted(t for t, text in log_s if FKC_KOLLISION in text))
@@ -4623,7 +4626,8 @@ def freikommen_c_zeilen(z) -> list:
         zeilen.append(f"  Anlass {wann}: " + ', '.join(
             f"{k} {n}" for k, n in eintrag['anlaesse'].items()))
     zeilen.append('  Anlass wie der Knoten (erster Takt nach der Frage mit 0,3 s Stillstand, '
-                  'höchstens 2 s): ' + ', '.join(f"{k} {n}" for k, n in z['anlass_knoten'].items()))
+                  'sonst kein_stillstand im ersten Takt nach 2 s): '
+                  + ', '.join(f"{k} {n}" for k, n in z['anlass_knoten'].items()))
     zeilen.append('  Anlass, den Teil A am selben Halt rechnete: ' + ', '.join(
         f"{k} {n}" for k, n in z['anlass_teil_a'].items())
         + f"; gerade Spurregel (wie Teil A, zum Ereignis) erlaubte mindestens "

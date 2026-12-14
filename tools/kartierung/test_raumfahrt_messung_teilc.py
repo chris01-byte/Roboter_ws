@@ -8,7 +8,8 @@ freikommen_befund.anlass zum Ereignis, danach und zum Takt des Knotens liefert.
 
 Gespielte Aufzeichnungen (Muster von test_raumfahrt_messung_freikommen.py):
 Regler sendet 1,5 s null vor der Aufgabe; Regler schweigt 1,6 s; Regler fährt
-bis zuletzt (FollowPath scheitert am Fortschritt); kein Weg (Regler lief nicht).
+bis zuletzt (FollowPath scheitert am Fortschritt); kein Weg (Regler lief nicht);
+Stillstand erst im Takt nach der Frist von 2 s.
 Die Null der Aufgabe liegt wie in Nav2 Humble (controller_server: Fehlerzeile,
 publishZeroVelocity, terminate_current) nach der Zeile und vor dem Scheitern
 von FollowPath im Baum; je ein Test mit umgekehrtem Empfang.
@@ -132,6 +133,18 @@ def szenario(art):
         odom = fk.reihen([(1.0, 0.0, 0.0), (9.0, 0.1, 0.0)])
         regler = fk.befehle([(1.0, None, 0.0), (9.0, 0.1, 0.0)])
         tor = fk.befehle([(1.0, 0.0, 0.0), (9.0, 0.1, 0.0)])
+        fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 9.9}]
+        log_s = [(5.0, GEDULD)]
+        baum = [(5.01, 'FollowPath', 'RUNNING', 'FAILURE'),
+                (5.02, 'RaumfahrtMitWarten', 'RUNNING', 'FAILURE')]
+    elif art == 'grenze':
+        # der Antrieb läuft nach der Aufgabe noch nach (0,05 m/s); laut Empfang
+        # steht Amadeus ab 6,745 s, 0,3 s also erst zwischen 2,00 und 2,05 s nach
+        # der Frage (5,02 s): bei 2,00 s 0,275 s, bei 2,05 s 0,325 s
+        odom = fk.reihen([(1.0, 0.0, 0.0), (5.72, 0.05, 0.0), (3.0, 0.0, 0.0)])
+        regler = fk.befehle([(1.0, None, 0.0), (4.0, 0.1, 0.0)])
+        regler = _plus(regler, 5.001)
+        tor = fk.befehle([(1.0, 0.0, 0.0), (4.0, 0.1, 0.0), (4.9, 0.0, 0.0)])
         fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 9.9}]
         log_s = [(5.0, GEDULD)]
         baum = [(5.01, 'FollowPath', 'RUNNING', 'FAILURE'),
@@ -336,9 +349,24 @@ class RechnungTest(unittest.TestCase):
     def test_kein_stillstand(self):
         e, = rechnen(szenario('rollt'))
         self.assertEqual(e['knoten']['anlass'], 'kein_stillstand')
-        self.assertAlmostEqual(e['knoten']['nach_frage_s'], rm.FKC_STILLSTAND_FRIST_S)
+        # wie der Knoten erst im ersten Takt nach der Frist (> 2,0 s)
+        self.assertEqual(rm.FKC_LETZTER_TAKT, 41)
+        self.assertAlmostEqual(e['knoten']['nach_frage_s'],
+                               rm.FKC_STILLSTAND_FRIST_S + rm.FKC_TAKT_S)
         self.assertIsNone(e['steht_s'])
         self.assertIsNone(e['teil_a'])          # kein Halt ab 1 s
+
+    def test_stillstand_im_takt_nach_der_frist(self):
+        # 0,3 s Stillstand erst zwischen 2,00 und 2,05 s nach der Frage: der Knoten
+        # rechnet im Takt bei 2,05 s noch den Anlass (nicht „kein_stillstand“)
+        e, = rechnen(szenario('grenze'))
+        k = e['knoten']
+        self.assertEqual(anlass(k), KEIN_HALT)
+        self.assertAlmostEqual(k['nach_frage_s'], 2.05)
+        self.assertAlmostEqual(k['nach_s'], 2.07, places=6)
+        self.assertEqual((k['zuletzt_fahrt'], k['null_s']), (False, 0.0))
+        self.assertEqual(e['regler']['klasse'], 'fahrt')
+        self.assertEqual(e['regler']['aufgabe_null_s'], None)   # Null nach der Zeile
 
     def test_ereignisse_paaren(self):
         fahrten = [{'nr': 1, 'start': 0.0, 'ende_s': 100.0}]
@@ -493,6 +521,9 @@ class RechnungTest(unittest.TestCase):
         self.assertIn(f'COMMAND_RATE_HZ = {1.0 / rm.FKC_TAKT_S}', knoten)
         self.assertIn(f'STILLSTAND_S = {rm.FKC_STILLSTAND_S}\n', knoten)
         self.assertIn(f'STILLSTAND_FRIST_S = {rm.FKC_STILLSTAND_FRIST_S}', knoten)
+        self.assertGreater(rm.FKC_LETZTER_TAKT * rm.FKC_TAKT_S, rm.FKC_STILLSTAND_FRIST_S)
+        self.assertLessEqual((rm.FKC_LETZTER_TAKT - 1) * rm.FKC_TAKT_S,
+                             rm.FKC_STILLSTAND_FRIST_S + 1e-9)
         self.assertIn(f'BEWEGT_ABSTAND_S = {rm.FKC_BAHN_ABSTAND_S}', knoten)
         # der Knoten ruft anlass() erst nach dem Stillstand und mit dem Fenster des
         # Fortschrittsprüfers; die Lage merkt er nur im Fenster plus 1 s
@@ -597,19 +628,20 @@ class KnotenGegenTeilCTest(unittest.TestCase):
         self.fail('der Knoten entschied nicht')
 
     def test_gleicher_anlass_zum_gleichen_takt(self):
-        for art in ('null', 'schweigt', 'faehrt', 'kein_weg', 'bremst', 'rollt'):
+        gesehen = set()
+        for art in ('null', 'schweigt', 'faehrt', 'kein_weg', 'bremst', 'rollt', 'grenze'):
             s = szenario(art)
             e, = rechnen(s)
             frage = e['t'] + e['frage_s']
             ergebnis, takt = self.knoten(s, frage)
             k = e['knoten']
-            if k['anlass'] == 'kein_stillstand':
-                # der Knoten gibt erst im Takt nach der Frist auf (> 2,0 s)
-                self.assertEqual(ergebnis, ('kein_stillstand', ''), art)
-                self.assertEqual(takt, round(k['nach_frage_s'] / rm.FKC_TAKT_S) + 1, art)
-            else:
-                self.assertEqual(ergebnis, anlass(k), art)
-                self.assertEqual(takt, round(k['nach_frage_s'] / rm.FKC_TAKT_S), art)
+            # auch „kein_stillstand“ zum selben Takt (erster Takt nach 2,0 s)
+            self.assertEqual(ergebnis, anlass(k), art)
+            self.assertEqual(takt, round(k['nach_frage_s'] / rm.FKC_TAKT_S), art)
+            gesehen.add((k['anlass'], takt == rm.FKC_LETZTER_TAKT))
+        # beide Fälle im letzten Takt kamen vor: aufgegeben und noch gerechnet
+        self.assertIn(('kein_stillstand', True), gesehen)
+        self.assertIn(('keine_engstelle', True), gesehen)
 
     def test_nachbau_liest_wie_der_ablauf(self):
         """FreikommenLesung und FreikommenAblauf an derselben Reihe mit zwei Fahrten,
