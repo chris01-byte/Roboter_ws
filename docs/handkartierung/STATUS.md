@@ -1599,6 +1599,8 @@ Build, Release von K-6l): Raumfahrten mit Wiederfinden `suchen` und
 `bewegung_scharf`, freies Erproben, Fahrziele setzt Christopher nach dem
 Start neu; Freigabe mit „Fahrt freigegeben“ auf Nachricht A. Bis K-6n
 gelaufen ist, kommt **kein Code** auf den Arbeitszweig (sonst passt das
-Release nicht mehr zum Stand). In der Cloud bleiben das Werkzeug zum
-Auslöser des Freikommens und die Sicherung beim Anlauf der Räder bis dahin
-auf eigenen Zweigen (KONZEPT 10.20).
+Release nicht mehr zum Stand). Das Werkzeug zum Auslöser des Freikommens
+(Auswertung 6 Teil C) und die Sicherung beim Anlauf der Räder (Rückfahrt
+jetzt höchstens 0,036 m/s, Eckenabstand 8 mm) sind fertig und gegengeprüft;
+sie liegen bis dahin als Patches unter `integration/zwischenstand_vor_k6n/`
+und werden nach K-6n eingespielt (KONZEPT 10.20).
