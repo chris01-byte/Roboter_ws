@@ -1686,7 +1686,7 @@ class CmdVelMissionGate(Node):
             'Haltebereich. Anlauf hoechstens '
             f'{freikommen_gleichlauf.ANLAUF_MAX_MPS:.3f} m/s, bis beide Raeder '
             f'folgen ({FREIKOMMEN_RAD_THEMA}); jede Ecke hoechstens '
-            f'{freikommen_spur.ECKE_MAX_M * 1000:.0f} mm neben der Spur, '
+            f'{freikommen_gleichlauf.ECKE_MAX_M * 1000:.0f} mm neben der Spur, '
             f'Gehaeuse hoechstens {freikommen_gleichlauf.TEMPO_MAX_MPS:.3f} m/s. '
             'Hinter Amadeus sieht der Laser nichts.')
 
@@ -1898,7 +1898,7 @@ class CmdVelMissionGate(Node):
                         self._freikommen_end(now, 'abweichung')
                     elif (freikommen_spur.eckenabstand_m(
                             self._freikommen_chain, start, x, y, yaw)
-                            > freikommen_spur.ECKE_MAX_M):
+                            > freikommen_gleichlauf.ECKE_MAX_M):
                         self._freikommen_end(now, freikommen_spur.GRUND_ECKE)
                 return
             if v < -FREIKOMMEN_RUHE_MPS:

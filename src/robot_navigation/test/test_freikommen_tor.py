@@ -935,7 +935,7 @@ def test_abweichung_von_der_kette_null(uhr):
     assert gate._freikommen_active
     # seitlicher Schlupf (Schwelle), 4 mm je Takt: kein Sprung, aber mehr
     # als 2 cm neben der Kette. Seit der Anlauf-Sicherung endet das schon,
-    # wenn die Ecken mehr als 15 mm neben ihrer Spur liegen (ecke), bevor die
+    # wenn die Ecken mehr als 8 mm neben ihrer Spur liegen (ecke), bevor die
     # Achse 2 cm neben der Kette liegt (abweichung).
     y0 = welt.y
     for _ in range(8):
@@ -945,7 +945,7 @@ def test_abweichung_von_der_kette_null(uhr):
             break
     assert gate._freikommen_active is False
     assert gate._freikommen_block == fs.GRUND_ECKE
-    assert fs.ECKE_MAX_M < welt.y - y0 <= fs.ECKE_MAX_M + 0.004 + 1e-9
+    assert gl.ECKE_MAX_M < welt.y - y0 <= gl.ECKE_MAX_M + 0.004 + 1e-9
     assert is_zero(welt.gesendet[-1])
     welt.takt(20)
     assert all(m.linear.x >= 0.0 for m in welt.gesendet[-20:])
@@ -2185,7 +2185,7 @@ def test_eckenabstand_rein():
     abstand = fs.eckenabstand_m(kette, start, 0.8, 0.0, theta)
     assert abstand == pytest.approx(
         fs.BUG_M * math.sin(theta) + fs.HALBE_BREITE_M * (1 - math.cos(theta)), abs=1e-6)
-    assert abstand > fs.ECKE_MAX_M * 0.6
+    assert abstand > gl.ECKE_MAX_M
     # hinter der Kette waechst der Abstand
     assert fs.eckenabstand_m(kette, start, 1.0 - 0.02 * 29 - 0.02, 0.0, 0.0) \
         == pytest.approx(0.02)
@@ -2193,7 +2193,8 @@ def test_eckenabstand_rein():
         assert fs.eckenabstand_m(falsch, start, 1.0, 0.0, 0.0) == math.inf
     assert fs.eckenabstand_m(kette, start, math.nan, 0.0, 0.0) == math.inf
     assert fs.eckenabstand_m(((0.9, 0.0),), start, 1.0, 0.0, 0.0) == math.inf
-    assert fs.ECKE_MAX_M == 0.015 and fs.GRUND_ECKE == 'ecke'
+    assert gl.ECKE_MAX_M == pytest.approx(0.008, abs=2e-4) and fs.GRUND_ECKE == 'ecke'
+    assert not hasattr(fs, 'ECKE_MAX_M')   # eine Quelle: freikommen_gleichlauf
 
 
 def test_neue_gruende_im_stand_des_tors():
@@ -2360,19 +2361,21 @@ def test_drehen_ohne_raddifferenz_ecke(uhr):
     assert is_zero(welt.gesendet[-1])
 
 
+@pytest.mark.parametrize('glaetter', [None, GLAETTER_UNGUENSTIG])
 @pytest.mark.parametrize('seite', ['links', 'rechts'])
-@pytest.mark.parametrize('verzug', [0.0, 0.5, 1.0, 1.25, 1.6, 2.4])
-def test_kinematik_verzoegertes_rad(uhr, seite, verzug):
-    """Ein Rad laeuft 0,5 bis 2,4 s verzoegert an: nie mehr als 15 mm
-    Ausschwenken ausserhalb der eben ueberstrichenen Flaeche, keine Ecke
+@pytest.mark.parametrize('verzug', [0.0, 0.5, 0.8, 1.0, 1.25, 1.6, 2.4])
+def test_kinematik_verzoegertes_rad(uhr, seite, verzug, glaetter):
+    """Ein Rad laeuft 0,5 bis 2,4 s verzoegert an: das Gehaeuse bleibt im
+    Rand von 2 cm ausserhalb der eben ueberstrichenen Flaeche, keine Ecke
     schneller als 0,050 m/s (am Modell des Befunds 17 bis 57 mm, bis
-    0,067 m/s)."""
-    k = kinematik(uhr, **{seite: verzug})
-    assert k.ausschwenken <= fs.ECKE_MAX_M, (k.ausschwenken, k.grund)
+    0,067 m/s), auch mit Bremskette. Bis 0,8 s Verzug faehrt er die
+    Rueckfahrt zu Ende; laenger endet sie mit ecke (Grenze 8 mm seit der
+    Gegenpruefung F0; vorher mit 15 mm bis 1,6 s zu Ende)."""
+    k = kinematik(uhr, glaetter=glaetter, **{seite: verzug})
+    assert k.ausschwenken <= fs.RAND_M, (k.ausschwenken, k.grund)
     assert k.eckentempo <= gl.TEMPO_MAX_MPS, (k.eckentempo, k.grund)
     assert k.gate._freikommen_count == 1
-    # bis 1,6 s Verzug faehrt er die Rueckfahrt zu Ende (Weggrenze)
-    if verzug <= 1.6:
+    if verzug <= 0.8:
         assert k.grund == 'weg', k.grund
         assert k.weg >= fs.RUECK_MAX_M - 2 * fs.ANHALTEWEG_M - 0.01
     else:
@@ -2396,7 +2399,7 @@ def test_kinematik_alter_knoten_wuerde_ausschwenken(uhr, verzug):
             break
         fahrwerk.schritt(welt, twist(ALT_RUECK), TAKT)
     befund = ausschwenken_m(vorwaerts, fahrwerk.lagen[::5])
-    assert befund > fs.ECKE_MAX_M, befund
+    assert befund > gl.ECKE_MAX_M, befund
     assert fahrwerk.eckentempo_max > gl.TEMPO_MAX_MPS
 
 
@@ -2427,12 +2430,31 @@ def test_kinematik_rad_haengt_mitten_in_der_fahrt(uhr, seite, glaetter):
 def test_kinematik_verzug_ueber_2_4_s_ecke_beendet(uhr):
     """Laeuft ein Rad erst nach 2,8 s an, beendet die Eckenpruefung den Anlauf
     (ecke). Gemessen wird nach der Pruefung noch ein Takt und das Anhalten:
-    das Ausschwenken liegt dann bis 1 mm ueber 15 mm, im Rand von 2 cm."""
+    das Ausschwenken liegt dann bis 1,5 mm ueber der Grenze, im Rand von 2 cm."""
     k = kinematik(uhr, rechts=2.8)
     assert k.grund == 'ecke'
-    assert k.ausschwenken <= fs.ECKE_MAX_M + 0.001
+    assert k.ausschwenken <= gl.ECKE_MAX_M + 0.0015
     assert k.ausschwenken < fs.RAND_M
     assert k.eckentempo <= gl.TEMPO_MAX_MPS
+
+
+@pytest.mark.parametrize('glaetter', [GLAETTER, GLAETTER_UNGUENSTIG])
+@pytest.mark.parametrize('seite', [0, 1])
+def test_kinematik_rad_rutscht_nur_die_ecke_greift(uhr, seite, glaetter):
+    """Gegenpruefung F0 (Befund 1): Mitten in der Rueckfahrt rutscht ein Rad
+    durch (steht am Boden), die Radsensoren melden fuer beide Raeder das
+    laufende: Gleichlauf und Tempo sehen nichts, Amadeus dreht um das
+    stehende Rad. Allein die Eckenpruefung beendet die Fahrt; auch mit
+    Bremskette (Glaetter, Kette 0,15 s, Antrieb 100 ms) bleibt das Gehaeuse
+    im Rand von 2 cm. Mit der frueheren Grenze 15 mm kam es 20,5 bis 22,6 mm
+    hinaus (0,036 m/s), mit 0,049 m/s 23 bis 27 mm."""
+    haengt = [None, None]
+    haengt[seite] = 3.0
+    k = kinematik(uhr, haengt_ab=tuple(haengt), glaetter=glaetter, rutscht=True)
+    assert k.grund == fs.GRUND_ECKE, k.grund
+    assert k.ausschwenken <= fs.RAND_M, k.ausschwenken
+    assert k.eckentempo <= gl.TEMPO_MAX_MPS, k.eckentempo
+    assert all(m.linear.x >= 0.0 for m in k.welt.gesendet[-10:])
 
 
 def test_gleichlauf_frist_im_takt_auch_ohne_neue_messung(uhr):

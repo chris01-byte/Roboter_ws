@@ -99,13 +99,14 @@ HECK_PUNKTE = 5
 RUECKWAERTS_PROBE: Optional[str] = None
 
 # Eckenabstand (Anlauf-Sicherung, KONZEPT 10.19 Befund und 10.20 b): Waehrend
-# der Rueckfahrt liegt jede Ecke des Gehaeuses hoechstens so weit neben
-# derselben Ecke einer Spurlage (Linie durch die Ecke an der Startlage und an
-# den eingefrorenen Kettenlagen). auf_kette prueft Achse und Heckkante; laeuft
-# ein Rad verzoegert an, schwenkt aber die Bugecke am weitesten aus (Hebel
-# 0,31 m vor der Achse). 15 mm lassen vom Rand (2 cm) 5 mm fuer Pruefabstand,
-# Anhalten und Gierdrift.
-ECKE_MAX_M = 0.015
+# der Rueckfahrt liegt jede Ecke des Gehaeuses hoechstens
+# freikommen_gleichlauf.ECKE_MAX_M neben derselben Ecke einer Spurlage (Linie
+# durch die Ecke an der Startlage und an den eingefrorenen Kettenlagen;
+# eckenabstand_m). auf_kette prueft Achse und Heckkante; laeuft ein Rad
+# verzoegert an, schwenkt aber die Bugecke am weitesten aus (Hebel 0,31 m vor
+# der Achse). Die Grenze (8,0 mm) ist aus Rand und Anhalteweg hergeleitet;
+# bis zur Gegenpruefung F0 stand hier fest 15 mm, und das Gehaeuse kam nach
+# dem Anhalten bis 27 mm hinaus.
 GRUND_ECKE = 'ecke'
 
 # Gruende, aus denen keine Rueckfahrt zulaessig ist (Stand des Fahrtors,
