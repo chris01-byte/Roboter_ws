@@ -35,7 +35,9 @@ Regel (je Rueckfahrt):
    Rad laenger als ``GLEICHLAUF_FRIST_S`` nicht: ``gleichlauf``.
 5. **Tempo:** Liegt das gemessene Gehaeusetempo (schnellste Ecke der Kontur
    aus beiden Radgeschwindigkeiten) laenger als ``TEMPO_FRIST_S`` ueber
-   ``TEMPO_MAX_MPS``: ``tempo`` (immer, auch im Anlauf).
+   ``TEMPO_MAX_MPS``: ``tempo`` (immer, auch im Anlauf; mit einem Sollwert
+   ungleich null enden ``anlauf`` und ``gleichlauf`` dort nie spaeter, allein
+   entscheidet es im Auslauf und vor dem ersten Befehl).
 6. **Richtungswechsel** eines Rads (Vorzeichen seines Sollwerts kehrt um)
    startet einen neuen Anlauf: beide Raeder wieder unbestaetigt.
 

@@ -233,6 +233,23 @@ def test_anlauf_frist():
     assert s.t - T0 > ANLAUF_FRIST_S
 
 
+@pytest.mark.parametrize('seite', [0, 1])
+def test_anlauf_frist_auch_mit_einem_bestaetigten_rad(seite):
+    """Gegenpruefung F0 (Befund 3): Ein Rad laeuft und ist bestaetigt, das
+    andere steht. Die Frist des Anlaufs gilt, bis BEIDE Raeder bestaetigt
+    sind: Ende anlauf nach 3,0 s, nicht erst ueber die Ecke im Fahrtor."""
+    s = Spiel()
+    n = int(round(ANLAUF_FRIST_S / TAKT))
+    raeder = [ANLAUF, ANLAUF]
+    raeder[seite] = 0.0
+    assert s.takt(ANLAUF, *raeder, n=n + 1) == ''     # bis genau 3,0 s
+    bestaetigt = [True, True]
+    bestaetigt[seite] = False
+    assert s.g.bestaetigt == tuple(bestaetigt) and not s.g.gleichlauf
+    assert s.takt(ANLAUF, *raeder) == GRUND_ANLAUF
+    assert s.t - T0 > ANLAUF_FRIST_S
+
+
 def test_bestaetigtes_rad_folgt_nicht_mehr_gleichlauf():
     s = Spiel()
     s.takt(ANLAUF, ANLAUF, n=5)
@@ -311,6 +328,27 @@ def test_tempo_auch_im_anlauf():
         g.befehl(t + k * TAKT, -0.049, -0.049)
         assert g.rad(t + k * TAKT, -0.06, -0.06) == '', k
     assert g.rad(t + 3 * TAKT, -0.06, -0.06) == GRUND_TEMPO
+
+
+def test_tempo_auch_im_anlauf_ohne_sollwert():
+    """Gegenpruefung F0 (Befund 4): Die Tempo-Regel gilt auch, solange noch
+    nicht beide Raeder bestaetigt sind. Mit einem Sollwert ungleich null
+    enden die Regeln anlauf und gleichlauf dort nie spaeter (ein Rad ueber
+    0,050 m/s Eckentempo folgt im Band des Anlaufs nicht). Allein entscheidet
+    das Tempo ohne Sollwert: im Auslauf (Befehl null) eines Anlaufs und vor
+    dem ersten Befehl. Dort bewegt sich Amadeus nur von aussen (geschoben,
+    rollt) oder die Raeder laufen nach."""
+    # ein Rad bestaetigt, das andere steht noch; dann Auslauf mit null
+    s = Spiel()
+    assert s.takt(ANLAUF, ANLAUF, 0.0, n=6) == ''
+    assert s.g.bestaetigt == (True, False)
+    gruende = [s.takt(0.0, -0.06) for _ in range(4)]
+    assert gruende == ['', '', '', GRUND_TEMPO]
+    # vor dem ersten Befehl: kein Sollwert, keine Bestaetigung
+    g = Gleichlauf(T0)
+    gruende = [g.rad(T0 + k * TAKT, -0.06, -0.06) for k in range(4)]
+    assert gruende == ['', '', '', GRUND_TEMPO]
+    assert g.bestaetigt == (False, False)
 
 
 def test_richtungswechsel_neuer_anlauf():
