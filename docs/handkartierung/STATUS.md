@@ -4,6 +4,12 @@
 und beachte entsprechend beim jetzigen und bei den nächsten Aufträgen den
 neuen Befund …“). Neuer Build mit Selbstheilung, Startplatz 20 cm,
 Auswertung Stand 9 (neuer Auslöser je Halt).
+- **Danach gebaut (nur Auswertung):** Teil D rechnet an jedem Halt nach,
+  was der Kollisionsmonitor mit „Annäherung“ statt Haltebereich
+  durchgelassen hätte (Weg B, KONZEPT 10.23 Nachtrag). Holt K-6o den Stand
+  danach, stehen die Zahlen für Türzarge und Küchentür schon in seinem
+  Bericht; sonst im nächsten Auftrag. Danach entscheidet Christopher
+  zwischen Weg A und Weg B.
 
 **14.12.2026: K-6n ausgeführt (mit Antrieb, ohne Build) und ausgewertet;
 [Archiv](archiv/20261214-k6n-raumfahrten-suchen-scharf/). Danach in der
