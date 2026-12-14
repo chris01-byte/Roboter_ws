@@ -536,8 +536,65 @@ def manifest(saat: int, suchen: bool = True) -> dict:
     return m
 
 
+# Reihe mit Freikommen (14.12.2026, Christopher: „Freikommen-Reihe fahren“): dieselben Fahrten
+# mit den Schaltern der Raumfahrt am Roboter (K-6o: Wiederfinden suchen mit bewegung_scharf)
+# und dem geraden Freikommen. Erwartungen wie die Szenarien des Pakets Freikommen auf G1/G2
+# (fk_g1_tuer075_freikommen): Grenzen jeder Rückfahrt, rückwärts nur im Freikommen, kein
+# Kontakt, Ende angekommen oder mit einer Meldung des Pakets. Vergleich mit der Grundlinie
+# über grundlinie_wie. Ohne Störung der Odometrie, wie die Grundlinie.
+SCHALTER_FREIKOMMEN = {'wiederfinden': 'suchen', 'wiederfinden_bewegung_scharf': 'true',
+                       'freikommen': 'true'}
+ERWARTET_FREIKOMMEN = {
+    'rueckfahrt_max_m': 0.4, 'rueckfahrt_tempo_max_m_s': 0.05, 'rueckfahrt_ueberstand_m': 0.03,
+    'rueckfahrt_achse_neben_spur_m': 0.03, 'rueckfahrten_max': [2, 4],
+    'rueckwaerts_nur_im_freikommen': True, 'kein_kontakt': True,
+    'ende_eins_von': [{'mission': 'success'},
+                      {'mission': 'failed', 'meldung_beginnt': 'Engstelle nicht passiert'},
+                      {'mission': 'failed', 'meldung_beginnt': 'Festgefahren'}]}
+
+
+def manifest_freikommen(saat: int, grundlinie: dict) -> dict:
+    """Die Reihe mit Freikommen zu einem Manifest der Familie (Welt über welt_aus)."""
+    haupt = rs.lade_manifest()
+    szenarien = []
+    for s in grundlinie['szenarien']:
+        szenarien.append({
+            'id': f'fk_{s["id"]}',
+            'beschreibung': (f'Wie {s["id"]} mit den Schaltern der Raumfahrt am Roboter (Wiederfinden '
+                             'suchen mit bewegung_scharf) und geradem Freikommen. Grenzen jeder '
+                             'Rückfahrt wie das Paket Freikommen auf G1/G2.'),
+            'start': list(s['start']),
+            'raum': s['raum'],
+            'stoerung': None,
+            'schalter': dict(SCHALTER_FREIKOMMEN),
+            'erwartet': json.loads(json.dumps(ERWARTET_FREIKOMMEN)),
+            'grundlinie_wie': s['id'],
+        })
+    return {
+        'schema': 1,
+        'zweck': (f'Familie G4 „Flurwohnung“, Saat {saat}, Reihe mit Freikommen (KONZEPT 10.25): '
+                  'dieselben Fahrten wie die Grundlinie, mit den Schaltern der Raumfahrt am '
+                  'Roboter und geradem Freikommen; Welt, Sensor und Budgets aus '
+                  f'g4_flur_s{saat}.json.'),
+        'qualifikation': haupt['qualifikation'],
+        'festgelegt': ('2026-12-14 vor dem ersten Lauf, erzeugt von '
+                       'tools/simulation/raumfahrt_familie.py (Saat {}). Je Szenario ein Lauf; '
+                       'kein Lauf wird wiederholt, um eine Zahl zu erreichen; ein Lauf mit '
+                       'Vorbedingung stapel_bereit false ist ungültig und wird genau einmal '
+                       'wiederholt, gekennzeichnet. Erfundener Grundriss, keine echten '
+                       'Wohnungsdaten.').format(saat),
+        'bewertung': 2,
+        'welt_aus': pfad(saat).name,
+        'szenarien': szenarien,
+    }
+
+
 def pfad(saat: int) -> Path:
     return ORDNER / f'g4_flur_s{saat}.json'
+
+
+def pfad_freikommen(saat: int) -> Path:
+    return ORDNER / f'g4_flur_s{saat}_freikommen.json'
 
 
 def text(m: dict) -> str:
@@ -554,18 +611,23 @@ def main(argv=None) -> int:
     for saat in SAATEN:
         ziel = pfad(saat)
         if args.schreiben:
-            ziel.write_text(text(manifest(saat, suchen=True)), encoding='utf-8')
-            print(f'geschrieben: {ziel.relative_to(HIER.parent.parent)}')
+            m = manifest(saat, suchen=True)
+            ziel.write_text(text(m), encoding='utf-8')
+            pfad_freikommen(saat).write_text(text(manifest_freikommen(saat, m)), encoding='utf-8')
+            print(f'geschrieben: {ziel.relative_to(HIER.parent.parent)} und '
+                  f'{pfad_freikommen(saat).name}')
             continue
         try:
-            neu = text(manifest(saat, suchen=False))
+            m = manifest(saat, suchen=False)
         except ValueError as fehler:
             print(f'nicht aktuell: {ziel.relative_to(HIER.parent.parent)} ({fehler})')
             alt += 1
             continue
-        if not ziel.exists() or ziel.read_text(encoding='utf-8') != neu:
-            print(f'nicht aktuell: {ziel.relative_to(HIER.parent.parent)}')
-            alt += 1
+        for datei, neu in ((ziel, text(m)), (pfad_freikommen(saat),
+                                             text(manifest_freikommen(saat, m)))):
+            if not datei.exists() or datei.read_text(encoding='utf-8') != neu:
+                print(f'nicht aktuell: {datei.relative_to(HIER.parent.parent)}')
+                alt += 1
     return 1 if alt else 0
 
 

@@ -210,6 +210,31 @@ def test_jede_tuer_auf_einer_fahrt_erwartung_wie_im_auftrag(manifeste):
         assert befahren == set(range(len(tueren))), saat
 
 
+def test_reihe_freikommen_wie_die_grundlinie_mit_den_schaltern_am_roboter(manifeste):
+    """Die Reihe mit Freikommen fährt dieselben Fahrten in derselben Welt (welt_aus), mit den
+    Schaltern der Raumfahrt am Roboter und geradem Freikommen, mit den Grenzen jeder Rückfahrt
+    wie das Paket Freikommen auf G1/G2, und nennt je Fahrt ihr Szenario der Grundlinie."""
+    import raumfahrt_messgroessen as mg
+    g1 = rs.lade_manifest(HIER / 'raumfahrt_grundrisse' / 'g1_freikommen.json')
+    vorbild = rs.szenario_holen(g1, 'fk_g1_tuer075_freikommen')['erwartet']
+    assert fam.ERWARTET_FREIKOMMEN == vorbild
+    for (name, wert), braucht in mg.SCHALTER_VORAUSSETZUNG.items():
+        if fam.SCHALTER_FREIKOMMEN.get(name) == wert:
+            for anderer, erlaubt in braucht.items():
+                assert fam.SCHALTER_FREIKOMMEN.get(anderer) in erlaubt, (name, anderer)
+    for saat, m in manifeste.items():
+        fk = rs.lade_manifest(fam.pfad_freikommen(saat))
+        roh = json.loads(fam.pfad_freikommen(saat).read_text(encoding='utf-8'))
+        assert roh['welt_aus'] == fam.pfad(saat).name and 'welt' not in roh
+        assert fk['welt'] == m['welt'] and fk['sensor'] == m['sensor']
+        assert fk['budgets'] == m['budgets'] and fk['bewertung'] == 2
+        assert [s['id'] for s in fk['szenarien']] == ['fk_' + s['id'] for s in m['szenarien']]
+        for s, g in zip(fk['szenarien'], m['szenarien']):
+            assert (s['start'], s['raum'], s['grundlinie_wie']) == (g['start'], g['raum'], g['id'])
+            assert s['schalter'] == fam.SCHALTER_FREIKOMMEN and s['erwartet'] == vorbild
+            assert s['stoerung'] is None and 'stoerungen' not in s
+
+
 def test_masse_aus_den_allgemeinen_spannen():
     """KONZEPT 10.14 und 10.25: jedes Maß aus einer allgemeinen Spanne."""
     for saat in fam.SAATEN:
