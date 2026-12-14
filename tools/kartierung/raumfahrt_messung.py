@@ -73,6 +73,10 @@ Amadeus nicht bewegen:
     (Auswertung 5) im Stand nicht mehr aus, wenn die jüngste AMCL-Pose vor der
     Aufzeichnung kam: Die Odometrie zu ihrem Stempel, die der Lokalisierer
     beim Empfang aufgelöst hat, folgt dann aus map->odom (Regel unverändert).
+    Seit Stand 9 (nach K-6n, KONZEPT 10.23): Teil A nennt je Halt den neuen
+    Auslöser „Kollisionsmonitor hält vorn, Nav2 will fahren“ (mehr als 3
+    Punkte im Haltebereich, letzter Reglerbefehl ungleich null und höchstens
+    1 s alt) und zählt ihn in der Kopfzeile.
     Keine Koordinaten, keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
@@ -113,7 +117,7 @@ if str(_BAUSTEINE) not in sys.path:
     sys.path.insert(0, str(_BAUSTEINE))
 
 # Diese Zeile steht wörtlich im Kopf des Berichts (grep findet sie im Quelltext).
-STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 8'
+STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 9'
 WERKZEUG = STAND_DER_AUSWERTUNG[len('Stand der Auswertung '):]
 
 # --- feste Größen (aus den Profilen der Raumfahrt) -------------------------
