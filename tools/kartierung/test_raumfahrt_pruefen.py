@@ -1412,10 +1412,10 @@ class ZustandTest(unittest.TestCase):
              'HWT-Prüfung nicht bereit (wheel_stale)'),
             (False, hwt_status(False, reason='awaiting_explore_resume'), False,
              'HWT-Prüfung nicht bereit (awaiting_explore_resume)'),
-            (False, hwt_status(False, wheel_recovery_attempts=1), False,
-             'seit dem Start 1-mal HOLD'),
+            # seit KONZEPT 10.22 ein HOLD seit dem Start nur ein Hinweis
+            (False, hwt_status(False, wheel_recovery_attempts=1), True, None),
             (False, hwt_status(False, hwt_recovery_attempts=1, wheel_recovery_attempts=1),
-             False, 'seit dem Start 2-mal HOLD'),
+             True, None),
             (False, {k: v for k, v in hwt_status(False).items()
                      if k != 'wheel_recovery_attempts'}, False, 'Zähler der HOLDs fehlen'),
             (False, hwt_status(False, active_drive=True), False,
@@ -1426,6 +1426,9 @@ class ZustandTest(unittest.TestCase):
             (True, hwt_status(True), True, None),
             (True, hwt_status(True, hwt_motion_ready=False, reason='awaiting_explore_resume'),
              False, 'HWT-Prüfung nicht bereit (awaiting_explore_resume)'),
+            (True, hwt_status(True, hwt_motion_ready=False, reason='awaiting_idle_at_rest'),
+             False, 'HWT-Prüfung wartet nach einer Unterbrechung (awaiting_idle_at_rest) – das '
+                    'Fahrtor gibt nach 1 s Stillstand ohne laufende Fahrt wieder frei'),
             (True, hwt_status(True, hwt_motion_ready=False, reason='readonly_preflight_no_motion',
                               active_drive=False), False, 'rechnet ohne Antrieb'),
         )
@@ -1437,6 +1440,46 @@ class ZustandTest(unittest.TestCase):
                 self.assertEqual(ok, bereit, zeilen[-1])
                 if teil:
                     self.assertIn(teil, zeilen[-1])
+
+    def test_hold_seit_dem_start_ist_ein_hinweis(self):
+        b = gute_beobachtung()
+        b['hwt'] = hwt_status(False, hwt_recovery_attempts=1, wheel_recovery_attempts=1)
+        bereit, zeilen = self.bewerte(b, False)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn('Hinweis: seit dem Start 2-mal HOLD (Kreisel oder Radsensoren '
+                      'unterbrochen; Ursache in der Zeile HWT-Verlauf)', zeilen)
+        self.assertIn('HWT-Verlauf: Zustand HEALTHY; HOLD Kreisel 1, Räder 1; erster Fehler '
+                      'keiner; letzter Fehler keiner; verriegelt nein', zeilen)
+
+    def test_hwt_verlauf_nennt_die_ursache_ohne_zahlen_der_lage(self):
+        erster = {'aggregate_reason': 'raw_driver_not_ready', 'state': 'HOLD',
+                  'violations': ['raw_status_missing_or_stale', 'a', 'b', 'c'],
+                  'raw_status': {'state': 'verbinde', 'reconnects': 3, 'consecutive_errors': 5,
+                                 'port': '/dev/ttyUSB_HWT601', 'age_s': 12.3456},
+                  'wheel_status': {'dry_run': False, 'rs485_ready': False,
+                                   'encoder_feedback_ok': True, 'encoder_stale': True},
+                  'original_message_and_clock_pair': {'position': [LAGE[0], LAGE[1], 0.0]}}
+        letzter = {'reason': 'wheel_missing_stale_or_invalid', 'state': 'TERMINAL_FAULT',
+                   'violations': []}
+        text = rp.hwt_verlauf(hwt_status(True, first_fault=erster, last_fault=letzter,
+                                         latched_fault='wheel_missing_stale_or_invalid',
+                                         recovery_state='TERMINAL_FAULT',
+                                         wheel_recovery_attempts=2))
+        self.assertEqual(text, 'HWT-Verlauf: Zustand TERMINAL_FAULT; HOLD Kreisel 0, Räder 2; '
+                         'erster Fehler HOLD: raw_driver_not_ready; Verstöße '
+                         'raw_status_missing_or_stale, a, b …; Kreisel state verbinde, '
+                         'reconnects 3, consecutive_errors 5; Räder rs485_ready, encoder_stale; '
+                         'letzter Fehler TERMINAL_FAULT: wheel_missing_stale_or_invalid; '
+                         'verriegelt wheel_missing_stale_or_invalid')
+        ohne_koordinaten(self, text)
+        self.assertNotIn('12,3', text)
+        self.assertNotIn('ttyUSB', text)
+        self.assertIn('Zustand ?; HOLD unbekannt', rp.hwt_verlauf({}))
+
+    def test_freigabegrund_wie_im_fahrtor(self):
+        tor = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+               / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')
+        self.assertIn(f"HWT_FREIGABE_GRUND = '{rp.HWT_FREIGABE_GRUND}'", tor)
 
     def test_jeder_grund_macht_nicht_bereit(self):
         def setze(**werte):
@@ -7560,7 +7603,7 @@ tor = neu('cmd_vel_mission_gate', require_localization=True, allow_localization_
           require_near_field=False, room_motion_without_near_field=True,
           require_hwt601_fusion=True, hwt_development_contract=False,
           allow_explore_mission=False, allow_stage3_motion_diagnostic=False,
-          hwt601_active_drive=antrieb)
+          hwt_release_without_explorer=True, hwt601_active_drive=antrieb)
 periodisch(tor, String, '/fusion/hwt601/status_json', lambda: String(data=d['hwt']), 5)
 tor.create_publisher(Twist, '/cmd_vel_nav', 10)
 tor.create_subscription(Twist, '/cmd_vel_nav_raw', nichts, 10)

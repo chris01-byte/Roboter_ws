@@ -805,7 +805,7 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Simulationszeit stünde am Roboter die Uhr, denn niemand sendet `/clock`,
   und Befehlsfristen liefen nie ab), jedes Thema genau einen Sender hat,
   die App genau die vorgesehenen Themen senden darf, der Startplatz ringsum
-  0,50 m frei ist und die Ausgabe des Starts seit dem Start keine abgelehnte
+  0,20 m frei ist (KONZEPT 10.21) und die Ausgabe des Starts seit dem Start keine abgelehnte
   Änderung am Glätter zeigt (übernächster Punkt). Ohne Antrieb sind unbekannte
   Knoten und eine nicht lesbare Ausgabe des Starts nur ein Hinweis, mit
   Antrieb ein Grund. Es gibt keine Koordinaten aus.
@@ -877,10 +877,21 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Antrieb ein Grund („nicht prüfbar“), ohne Antrieb ein Hinweis. Darum immer
   mit `--log` starten, wie oben.
 - **Regel 50 cm** (Entscheidung des Projektinhabers vom 10.12.2026, vorher
-  60 cm): Fahrziel und Startplatz brauchen ringsum 0,50 m Freiraum; ein Halt
-  des Kollisionsmonitors sperrt auch das Drehen (überstrichener Ring bis
+  60 cm): Fahrziele brauchen ringsum 0,50 m Freiraum; ein Halt des
+  Kollisionsmonitors sperrt auch das Drehen (überstrichener Ring bis
   0,50 m, Nav2 hält bis 0,15 m neben dem Ziel). App und `raumauftrag.py`
   lehnen engere Fahrziele ab.
+- **Startplatz 20 cm** (Entscheidung des Projektinhabers vom 14.12.2026,
+  KONZEPT 10.21): Am Startplatz genügen 0,20 m auf der Karte; Laserpunkte
+  im Drehbereich (bis 0,50 m) sind nur ein Hinweis. Unter 0,50 m kann der
+  Kollisionsmonitor das Drehen auf der Stelle sperren, unter 0,39 m bzw.
+  0,26 m können vordere bzw. hintere Ecken beim Drehen anstoßen.
+- **HWT-Verlauf** (`--zustand`, seit 14.12.2026): Zustand der HWT-Prüfung,
+  Zahl der HOLDs, erster und letzter Fehler mit Verstößen, Zustand des
+  Kreiseltreibers und Merkmale der Räder. Ein HOLD seit dem Start ist nur
+  ein Hinweis; in der Raumfahrt gibt das Fahrtor danach nach 1 s Stillstand
+  ohne Fahrt wieder frei (KONZEPT 10.22, Grund solange
+  `awaiting_idle_at_rest`).
 - **Umfahren (Schritt a, seit 10.12.2026; KONZEPT 10.11):** Der Planer
   sieht den Laser (auch die globale Kostenkarte, 2 Hz) und plant um neue
   Hindernisse auf Laserhöhe herum. Der Baum `navigate_to_pose_raumfahrt.xml`

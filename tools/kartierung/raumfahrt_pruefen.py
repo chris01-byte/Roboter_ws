@@ -783,6 +783,8 @@ TOR_SOLL = {
     'hwt_development_contract': False,
     'allow_explore_mission': False,
     'allow_stage3_motion_diagnostic': False,
+    # seit KONZEPT 10.22: HWT-Sperre ohne Erkunder lösbar
+    'hwt_release_without_explorer': True,
 }
 TOR_PARAMETER = tuple(TOR_SOLL) + ('hwt601_active_drive',)
 
@@ -826,6 +828,9 @@ SIMZEIT = 'use_sim_time'
 SIMZEIT_KNOTEN = (GLAETTER, MONITOR, 'cmd_vel_mission_gate', 'controller_server')
 # Hwt601FusionHealth.motion_failure ohne Antrieb: Das Fahrtor gibt nie frei.
 HWT_OHNE_ANTRIEB = 'readonly_preflight_no_motion'
+# Grund des Fahrtors, solange es nach einem HOLD auf Stillstand ohne Fahrt
+# wartet (cmd_vel_mission_gate.HWT_FREIGABE_GRUND, KONZEPT 10.22)
+HWT_FREIGABE_GRUND = 'awaiting_idle_at_rest'
 
 # Verbindung zur App (app_dienste.launch.py, app_modus raumfahrt). rosbridge
 # vereinigt topics_glob mit der Sendeliste; eine leere Liste („“) heißt dort
@@ -2638,15 +2643,59 @@ def _odometrie(b: dict, zeilen: list, gruende: list) -> None:
         gruende.append('Odometrie /odom fehlt, ist zu selten oder zu alt')
 
 
+def hwt_verlauf(hwt: dict) -> str:
+    """Eine Zeile zur Ursache: Zustand, HOLDs, erster und letzter Fehler.
+
+    Nur Gründe, Verstöße und Merkmale von Kreisel und Rädern; keine Zeiten,
+    Lagen oder Geschwindigkeiten aus den Schnappschüssen.
+    """
+    def fehler(f) -> str:
+        if not isinstance(f, dict):
+            return 'keiner'
+        teile = [kurz(f.get('aggregate_reason') or f.get('reason') or '?', 60)]
+        verstoesse = f.get('violations')
+        if isinstance(verstoesse, list) and verstoesse:
+            teile.append('Verstöße ' + ', '.join(kurz(v, 50) for v in verstoesse[:3])
+                         + (' …' if len(verstoesse) > 3 else ''))
+        kreisel = f.get('raw_status')
+        if isinstance(kreisel, dict):
+            werte = [f'{k} {kurz(kreisel[k], 20)}' for k in ('state', 'reconnects',
+                                                             'consecutive_errors')
+                     if k in kreisel]
+            if werte:
+                teile.append('Kreisel ' + ', '.join(werte))
+        rad = f.get('wheel_status')
+        if isinstance(rad, dict):
+            schlecht = ([k for k in ('ready', 'allow_rs485', 'rs485_ready', 'encoder_feedback_ok')
+                         if k in rad and rad[k] is not True]
+                        + [k for k in ('encoder_stale', 'fault_latched',
+                                       'encoder_config_fault_latched') if rad.get(k) is True])
+            if schlecht:
+                teile.append('Räder ' + ', '.join(schlecht))
+        zustand = f.get('state')
+        return (f'{kurz(zustand, 30)}: ' if isinstance(zustand, str) else '') + '; '.join(teile)
+
+    holds = [hwt.get('hwt_recovery_attempts'), hwt.get('wheel_recovery_attempts')]
+    hold_text = (f'Kreisel {holds[0]}, Räder {holds[1]}'
+                 if all(type(h) is int for h in holds) else 'unbekannt')
+    verriegelt = hwt.get('latched_fault')
+    return (f'HWT-Verlauf: Zustand {kurz(hwt.get("recovery_state") or "?", 30)}; HOLD '
+            f'{hold_text}; erster Fehler {fehler(hwt.get("first_fault"))}; letzter Fehler '
+            f'{fehler(hwt.get("last_fault"))}; verriegelt '
+            + (kurz(verriegelt, 60) if verriegelt else 'nein'))
+
+
 def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
     """HWT-Prüfung des Fahrtors (/fusion/hwt601/status_json, cmd_vel_mission_gate).
 
     Mit Antrieb: hwt_motion_ready true. Ohne Antrieb meldet das Fahrtor immer
     hwt_motion_ready false mit dem Grund readonly_preflight_no_motion
     (Hwt601FusionHealth.motion_failure); dort heißt bereit: Quellen gesund
-    (sources_ready), genau dieser Grund, das Fahrtor rechnet ohne Antrieb und
-    seit dem Start kein HOLD (mit Antrieb bliebe das Fahrtor danach bis zum
-    Neustart zu; raumfahrt_kern.launch.py).
+    (sources_ready), genau dieser Grund und das Fahrtor rechnet ohne Antrieb.
+    Ein HOLD seit dem Start ist seit KONZEPT 10.22 nur ein Hinweis: Mit
+    Antrieb gibt das Fahrtor danach nach 1 s Stillstand ohne Fahrt wieder
+    frei (vorher erst nach einem Neustart). Die Zeile HWT-Verlauf nennt
+    Zustand, HOLDs und den ersten und letzten Fehler (Ursache, K-6n).
     """
     hwt, alter = b.get('hwt'), b.get('hwt_alter_s')
     if not isinstance(hwt, dict) or alter is None:
@@ -2668,10 +2717,6 @@ def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
                    and laut_tor is False)
         if not holds_lesbar:
             hold_grund = 'HWT-Prüfung: Zähler der HOLDs fehlen im Status des Fahrtors'
-        elif hold_zahl:
-            hold_grund = (f'HWT-Prüfung: seit dem Start {hold_zahl}-mal HOLD (Kreisel oder '
-                          'Radsensoren unterbrochen) – mit Antrieb bliebe das Fahrtor bis zum '
-                          'Neustart zu')
         text = ('bereit ohne Antrieb (Quellen gesund; ohne Antrieb gibt das Fahrtor nichts '
                 'frei)' if quellen and hold_grund is None else
                 'NICHT bereit ohne Antrieb (Quellen gesund: ' + ('ja' if quellen else 'nein')
@@ -2680,9 +2725,17 @@ def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
         quellen = False
         text = 'unklar (Antrieb unbekannt)'
     zeilen.append(f'HWT-Prüfung: {text} ({grund}), zuletzt {vor(alter)}')
+    zeilen.append(hwt_verlauf(hwt))
+    if hold_zahl:
+        zeilen.append(f'Hinweis: seit dem Start {hold_zahl}-mal HOLD (Kreisel oder Radsensoren '
+                      'unterbrochen; Ursache in der Zeile HWT-Verlauf)')
     if alter > ALTER_S:
         gruende.append('HWT-Prüfung zu alt')
-    if not quellen:
+    if not quellen and hwt.get('reason') == HWT_FREIGABE_GRUND:
+        gruende.append(f'HWT-Prüfung wartet nach einer Unterbrechung ({HWT_FREIGABE_GRUND}) – '
+                       'das Fahrtor gibt nach 1 s Stillstand ohne laufende Fahrt wieder frei; '
+                       'kurz warten und neu lesen, Amadeus nicht bewegen')
+    elif not quellen:
         gruende.append(f'HWT-Prüfung nicht bereit ({grund}) – Kreisel-Nullpunkt oder '
                        'Radsensoren; Amadeus nicht bewegen')
     if hold_grund is not None:
