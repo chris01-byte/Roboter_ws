@@ -64,7 +64,8 @@ URSPRUNG = (10.0, 20.0, 0.0)
 ZIEL_LABOR = (11.3456, 22.4321)
 ZIEL_FLUR = (14.7123, 22.9876)
 LAGE = (12.3456, 21.6789)
-ENGE_LAGE = (10.5123, 22.5432)            # 0,46 m bis zur Randzelle: zu eng
+ENGE_LAGE = (10.5123, 22.5432)            # 0,46 m bis zur Randzelle: Fahrziel zu eng
+SEHR_ENGE_LAGE = (10.2234, 23.3765)       # 0,17 m bis zur Randzelle: Startplatz zu eng
 # Gepolsterte eigene Kontur aus nav2_params_real.yaml (footprint ± 0,02 m)
 KONTUR = [(0.33, 0.25), (0.33, -0.25), (-0.13, -0.25), (-0.13, 0.25)]
 # velocity_smoother im Produkt (nav2_params_real.yaml; nav2_raumfahrt.yaml ändert nichts)
@@ -431,7 +432,7 @@ def app_glob_liste():
 
 def ohne_koordinaten(test, text):
     """Keine der erfundenen Koordinaten (Fahrziele, Lage) steht in der Ausgabe."""
-    for wert in (*ZIEL_LABOR, *ZIEL_FLUR, *LAGE, *ENGE_LAGE):
+    for wert in (*ZIEL_LABOR, *ZIEL_FLUR, *LAGE, *ENGE_LAGE, *SEHR_ENGE_LAGE):
         for stellen in (2, 3, 4):
             for form in (f'{wert:.{stellen}f}', f'{wert:.{stellen}f}'.replace('.', ',')):
                 test.assertNotIn(form, text)
@@ -1299,13 +1300,27 @@ class FreiraumTest(unittest.TestCase):
         zeilen, gruende = pruefe(('map',) + LAGE, karte())
         self.assertEqual(gruende, [])
         self.assertEqual(zeilen, ['Startplatz: Freiraum auf der Karte 1,63 m – genug'])
+        # KONZEPT 10.21: am Startplatz genügen 0,20 m; unter 0,50 m ein Hinweis
         zeilen, gruende = pruefe(('map',) + ENGE_LAGE, karte())
-        self.assertEqual(zeilen, ['Startplatz: Freiraum auf der Karte 0,46 m – zu eng'])
-        self.assertIn('Startplatz zu eng (Freiraum 0,46 m auf der Karte, mindestens 0,50 m)',
-                      gruende[0])
-        k = gitter({(20, 26): 100})
-        self.assertEqual(pruefe(('map', 2.1, 2.05), k)[1], [])
-        self.assertIn('Startplatz zu eng', pruefe(('map', 2.11, 2.05), k)[1][0])
+        self.assertEqual(gruende, [])
+        self.assertEqual(zeilen, ['Startplatz: Freiraum auf der Karte 0,46 m – genug (Grenze '
+                                  '0,20 m; unter 0,50 m kann der Kollisionsmonitor das Drehen '
+                                  'auf der Stelle sperren)'])
+        zeilen, gruende = pruefe(('map',) + SEHR_ENGE_LAGE, karte())
+        self.assertEqual(zeilen, ['Startplatz: Freiraum auf der Karte 0,17 m – zu eng'])
+        self.assertEqual(gruende, ['Startplatz zu eng (Freiraum 0,17 m auf der Karte, mindestens '
+                                   '0,20 m) – Amadeus steht auf der Karte fast an einem '
+                                   'Hindernis; Start beenden, Amadeus freier stellen, neu '
+                                   'starten'])
+        k = gitter({(20, 26): 100})              # Zelle x 2,6..2,7
+        self.assertEqual(pruefe(('map', 2.4, 2.05), k)[1], [])
+        self.assertIn('Startplatz zu eng', pruefe(('map', 2.41, 2.05), k)[1][0])
+        self.assertEqual(pruefe(('map', 2.1, 2.05), k)[0],
+                         ['Startplatz: Freiraum auf der Karte 0,50 m – genug'])
+        self.assertEqual(rp.STARTPLATZ_FREIRAUM_M, 0.20)
+        self.assertTrue(rp.startplatz_genug(0.20))
+        self.assertFalse(rp.startplatz_genug(0.19))
+        self.assertFalse(rp.startplatz_genug(None))
         for lage, k, teil in ((None, karte(), 'keine Position'),
                               (('odom',) + LAGE, karte(), 'nicht im Rahmen map'),
                               (('map', math.nan, 1.0), karte(), 'nicht im Rahmen map'),
@@ -1476,7 +1491,7 @@ class ZustandTest(unittest.TestCase):
              'Fingerabdruck der empfangenen Karte /map nicht berechenbar'),
             (setze(raumstatus=raumstatus(raeume=raeume_liste()[1:])),
              'kein Raum mit Fahrziel und genug Freiraum (mindestens 0,50 m)'),
-            (setze(lage=('map',) + ENGE_LAGE), 'Startplatz zu eng (Freiraum 0,46 m'),
+            (setze(lage=('map',) + SEHR_ENGE_LAGE), 'Startplatz zu eng (Freiraum 0,17 m'),
             (setze(lage=None), 'Freiraum am Startplatz nicht prüfbar (keine Position)'),
             (setze(estop=True), 'NOT-AUS aktiv'),
             (setze(estop_alter_s=1.5), 'NOT-AUS-Zustand fehlt oder ist alt'),
@@ -1673,8 +1688,6 @@ class ZustandTest(unittest.TestCase):
             (setze(scan=scan(hindernis_punkte=4)), '4 Laserpunkte im Haltebereich'),
             (setze(scan=scan(eigen_punkte=4)),
              'Amadeus sieht sich selbst: 4 Punkte in der eigenen Kontur'),
-            (setze(scan=scan(seite_punkte=1)), '1 Laserpunkte im Drehbereich (bis 0,50 m um '
-                                               'base_link)'),
             (setze(fussabdruck=(None, 'nav2_params_real.yaml: KeyError')),
              'eigene Kontur (footprint aus nav2_params_real.yaml) nicht lesbar'),
             (setze(scan=None, scan_alter_s=None), 'kein Laserscan /scan_normiert'),
@@ -2399,15 +2412,34 @@ class ZustandTest(unittest.TestCase):
                             'Vollscan-Treffer ist nicht eindeutig genug' in z for z in zeilen))
 
     def test_haltebereich_mit_echter_grenze_des_monitors(self):
-        # genau max_points im Haltebereich: der Monitor hält noch nicht, aber die Punkte
-        # liegen auch im Drehbereich (0,37 m) – ein Hindernis direkt vor Amadeus.
+        # genau max_points im Haltebereich: der Monitor hält noch nicht; die Punkte liegen
+        # auch im Drehbereich (0,37 m), seit KONZEPT 10.21 nur ein Hinweis.
         b = gute_beobachtung()
         b['scan'] = scan(hindernis_punkte=3)
         bereit, zeilen = self.bewerte(b)
-        self.assertFalse(bereit)
-        self.assertNotIn('Laserpunkte im Haltebereich –', zeilen[-1])
-        self.assertIn('3 Laserpunkte im Drehbereich', zeilen[-1])
+        self.assertTrue(bereit, zeilen[-1])
         self.assertIn('Laserpunkte im Haltebereich: 3 (der Monitor hält ab 4)', zeilen)
+        self.assertIn('Hinweis: 3 Laserpunkte im Drehbereich – beim Drehen auf der Stelle kann '
+                      'der Kollisionsmonitor anhalten (kein Grund mehr, KONZEPT 10.21)', zeilen)
+        b['scan'] = scan(hindernis_punkte=4)
+        bereit, zeilen = self.bewerte(b)
+        self.assertFalse(bereit)
+        self.assertIn('4 Laserpunkte im Haltebereich', zeilen[-1])
+        self.assertNotIn('Drehbereich', zeilen[-1])
+
+    def test_drehbereich_am_start_nur_hinweis(self):
+        # KONZEPT 10.21: ein Punkt seitlich in 0,43 m sperrt den Start nicht mehr
+        b = gute_beobachtung()
+        b['scan'] = scan(seite_punkte=1)
+        bereit, zeilen = self.bewerte(b)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn('Laserpunkte im Drehbereich (bis 0,50 m um base_link, ohne eigene Kontur '
+                      'und Mastsektor): 1', zeilen)
+        self.assertIn('Hinweis: 1 Laserpunkte im Drehbereich – beim Drehen auf der Stelle kann '
+                      'der Kollisionsmonitor anhalten (kein Grund mehr, KONZEPT 10.21)', zeilen)
+        b['scan'] = scan()
+        _, zeilen = self.bewerte(b)
+        self.assertFalse(any(z.startswith('Hinweis:') and 'Drehbereich' in z for z in zeilen))
 
     def test_eigene_kontur_bis_drei_punkte_und_mast(self):
         b = gute_beobachtung()
@@ -8144,7 +8176,7 @@ class MitRosTest(unittest.TestCase):
         self.assertEqual(lauf.returncode, rp.NICHT_BEREIT)
         self.assertIn('NOT-AUS aktiv', letzte)
         self.assertIn('6 Laserpunkte im Haltebereich', letzte)
-        self.assertIn('6 Laserpunkte im Drehbereich', letzte)
+        self.assertNotIn('Drehbereich', letzte)               # KONZEPT 10.21: nur Hinweis
         self.stoppe_gespielt()
         self.starte_gespielt(antrieb=True)
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb')

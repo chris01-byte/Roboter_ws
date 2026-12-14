@@ -1058,7 +1058,8 @@ zugeschnitten ist.
    „Setze die Grenze nur auf 50cm und gut ist!“ Vorher 0,60 m (seit
    08.12.2026; davor 0,45 m). Anlass: Mit 0,60 m ließ sich auf der Karte
    kaum ein Fahrziel setzen. Gilt für App, `raumfahrt_pruefen.py`
-   (Fahrziel und Startplatz) und `raumauftrag.py`. Folge (Agent): Hält
+   (Fahrziel; für den Startplatz bis 14.12.2026, seither 0,20 m nach
+   10.21) und `raumauftrag.py`. Folge (Agent): Hält
    Amadeus am Ziel bis zu 0,15 m daneben und dreht in die Blickrichtung,
    kann ein Hindernis im überstrichenen Ring (bis 0,50 m) das Drehen über den
    Kollisionsmonitor sperren; die Fahrt scheitert dann nach 30 s. Seitlich
@@ -1549,6 +1550,42 @@ Umsetzung (Agent):
   Sicherung, falls ein Rad verzögert anläuft (Anlauf und Gleichlauf je
   Rad, gemessenes Tempo, Eckenabstand; Befund vom 13.12.2026, 10.19). Beides
   ist Bedingung vor jeder Fahrt mit `freikommen` und Antrieb.
+
+### 10.21 Startplatz: 20 cm statt 50 cm (14.12.2026)
+
+**Anlass** (K-6n, 14.12.2026): Nach der gescheiterten Fahrt ins Wohnzimmer
+und am Anfang des dritten Laufs meldete `raumfahrt_pruefen.py --zustand`
+„Startplatz zu eng (Freiraum 0,44 m bzw. 0,41 m auf der Karte, mindestens
+0,50 m)“, im zweiten Lauf zusätzlich 55 bis 61 Laserpunkte im Drehbereich
+(bis 0,50 m um base_link). Damit war der Auftrag nicht bereit, obwohl
+Amadeus im Flur stand.
+
+**Vorgabe des Projektinhabers** (wörtlich): „diese beschissenen 50 cm
+verhindern die Fahrt! So kann er in einem engen Flur überhaupt nicht
+starten, diese Grenze muss auf 20cm herab gesetzt werden.“
+
+Umsetzung (Agent):
+
+- `raumfahrt_pruefen.py`: eigene Grenze `STARTPLATZ_FREIRAUM_M = 0.20`
+  für den Freiraum am Startplatz auf der Karte (dieselbe Rechnung wie
+  bisher). Zwischen 0,20 und 0,50 m nennt die Zeile einen Hinweis, kein
+  Grund.
+- Die Laserpunkte im Drehbereich (bis 0,50 m) sperren den Start nicht mehr,
+  sie stehen nur noch als Hinweis da. Ein Ring von 0,20 m läge ganz in der
+  eigenen Kontur und im Mastsektor (nachgerechnet mit `turn_area`: nie ein
+  Punkt), eine Prüfung mit 0,20 m wäre also wirkungslos.
+- Weiter sperren: weniger als 0,20 m frei auf der Karte, Punkte im
+  Haltebereich ab der Grenze des Kollisionsmonitors (4), Punkte in der
+  eigenen Kontur (mehr als 3).
+- Fahrziele behalten 0,50 m (10.8; App, `raumauftrag.py`). Die Simulation
+  prüft den Startplatz mit derselben neuen Grenze.
+
+Folge (Agent): Unter 0,50 m kann der Haltebereich vorn beim Drehen auf der
+Stelle ein Hindernis erfassen; dann hält der Kollisionsmonitor auch das
+Drehen an, und die Fahrt scheitert. Unter 0,39 m können die vorderen Ecken,
+unter 0,26 m die hinteren Ecken beim Drehen anstoßen; seitlich und hinten
+hält nichts an. Fährt Amadeus vom Startplatz entlang des Flurs los, dreht
+er meist nur wenig; ob er sich dabei festfährt, zeigt die Fahrt.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

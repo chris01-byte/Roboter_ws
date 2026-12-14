@@ -1653,10 +1653,14 @@ def raeume_bauen(manifest: dict) -> list:
     return raeume
 
 
-def freiraum(karte_dict: dict, x: float, y: float):
-    """Freiraum um (x, y) mit der Produktregel (raumfahrt_pruefen.freiraum_m)."""
+def freiraum(karte_dict: dict, x: float, y: float, startplatz: bool = False):
+    """Freiraum um (x, y) mit der Produktregel (raumfahrt_pruefen.freiraum_m) und Grenze.
+
+    Fahrziel: FREIRAUM_M; Startplatz: STARTPLATZ_FREIRAUM_M (KONZEPT 10.21).
+    """
     import raumfahrt_pruefen as rp
-    return rp.freiraum_m(karte_dict, x, y), rp.FREIRAUM_M
+    return (rp.freiraum_m(karte_dict, x, y),
+            rp.STARTPLATZ_FREIRAUM_M if startplatz else rp.FREIRAUM_M)
 
 
 def scan_punkte(winkel, entfernung, range_min=0.05, range_max=25.0) -> np.ndarray:
@@ -1668,7 +1672,7 @@ def scan_punkte(winkel, entfernung, range_min=0.05, range_max=25.0) -> np.ndarra
 
 
 def vorpruefen(manifest: dict, szenario: dict, gitter, ursprung, mit_abgleich: bool = True) -> dict:
-    """Vor dem Start: Fahrziele und Startplatz mit der Freiraum-Regel (raumfahrt_pruefen.FREIRAUM_M); Vollscan eindeutig?
+    """Vor dem Start: Fahrziele (raumfahrt_pruefen.FREIRAUM_M) und Startplatz (STARTPLATZ_FREIRAUM_M) frei? Vollscan eindeutig?
 
     Der Vollscan-Abgleich nimmt den Produktcode (robot_navigation.
     global_scan_matcher) und die Grenzen des localization_guard (Score und
@@ -1682,7 +1686,7 @@ def vorpruefen(manifest: dict, szenario: dict, gitter, ursprung, mit_abgleich: b
         ergebnis['fahrziele'][name] = {'freiraum_m': None if frei is None else round(frei, 3),
                                        'genug': frei is not None and frei >= grenze - 1e-9}
     sx, sy, sgier = szenario['start']
-    frei, grenze = freiraum(karte, sx, sy)
+    frei, grenze = freiraum(karte, sx, sy, startplatz=True)
     ergebnis['start'] = {'freiraum_m': None if frei is None else round(frei, 3),
                          'genug': frei is not None and frei >= grenze - 1e-9}
     ziel = manifest['welt']['fahrziele'][szenario['raum']]
@@ -4060,7 +4064,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     ergebnis['startplatz_regel_angewandt'] = startregel
     if not ((vor['start']['genug'] or not startregel)
             and all(f['genug'] for f in vor['fahrziele'].values())):
-        ergebnis['fehler'] = 'Vorprüfung: Startplatz oder Fahrziel mit zu wenig Freiraum (raumfahrt_pruefen.FREIRAUM_M)'
+        ergebnis['fehler'] = ('Vorprüfung: Startplatz oder Fahrziel mit zu wenig Freiraum '
+                              '(raumfahrt_pruefen.STARTPLATZ_FREIRAUM_M, FREIRAUM_M)')
         schreiben()
         return 3
     if vor['abgleich'] is not None and not vor['abgleich']['angenommen']:

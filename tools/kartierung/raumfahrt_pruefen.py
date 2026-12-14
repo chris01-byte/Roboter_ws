@@ -55,8 +55,8 @@ Betriebsarten:
     gesund, Grund readonly_preflight_no_motion, kein HOLD seit dem Start),
     Wiederfinden, Position für die App, Bindung von Karte und Räumen (auch:
     die empfangene /map ist die gebundene Karte), je Raum Fahrziel und
-    Freiraum, den Startplatz (Freiraum auf der Karte; Laserpunkte im
-    Drehbereich), NOT-AUS, genau einen Absender je Status- und Sensorthema
+    Freiraum, den Startplatz (Freiraum auf der Karte ab 0,20 m; Laserpunkte
+    im Drehbereich nur als Hinweis, KONZEPT 10.21), NOT-AUS, genau einen Absender je Status- und Sensorthema
     (/map, /scan_normiert, /odom, Wiederfinden mit Status, Position und
     Status des Kartenspeichers, Raumspeicher, HWT-Prüfung, Missionsstatus),
     fremde Starts im Netz und jeden Knoten außerhalb der Erlaubnisliste (mit
@@ -846,7 +846,7 @@ GLOB_ZEICHEN = frozenset('*?[]{}!')
 
 GO_TO_ROOM_ECHT = 'nav2_explicit_opt_in'
 
-# Freiraum um ein Fahrziel und um den Startplatz wie in der App
+# Freiraum um ein Fahrziel wie in der App
 # (RobotMapModels.swift, NavigationGoalPolicy): mindestens 0,50 m bis zur
 # nächsten belegten (ab 65) oder unbekannten Zelle oder zum Kartenrand.
 # Entscheidung des Projektinhabers vom 10.12.2026 (KONZEPT 10.8), wörtlich:
@@ -856,8 +856,24 @@ GO_TO_ROOM_ECHT = 'nav2_explicit_opt_in'
 # Ziel daneben und dreht, kann der Haltebereich das Drehen sperren (die Fahrt
 # scheitert dann nach 30 s), und seine Ecken (0,39 m um base_link) kommen
 # Möbeln näher; seitlich gibt es keinen Halt. raumauftrag.py nutzt dieselbe
-# Grenze und dieselbe Rechnung.
+# Grenze und dieselbe Rechnung. Der Startplatz hat seit 14.12.2026 eine
+# eigene Grenze (STARTPLATZ_FREIRAUM_M).
 FREIRAUM_M = 0.50
+# Freiraum am Startplatz auf der Karte (dieselbe Rechnung freiraum_m).
+# Entscheidung des Projektinhabers vom 14.12.2026 nach K-6n (KONZEPT 10.21),
+# wörtlich: „diese beschissenen 50 cm verhindern die Fahrt! So kann er in
+# einem engen Flur überhaupt nicht starten, diese Grenze muss auf 20cm herab
+# gesetzt werden.“ Vorher galt am Startplatz FREIRAUM_M (0,50 m), und jeder
+# Laserpunkt im Drehbereich (bis 0,50 m um base_link) sperrte den Start; der
+# Drehbereich ist am Start seither nur ein Hinweis (_laser). Folge: Unter
+# 0,50 m kann der Haltebereich StopVorne das Drehen auf der Stelle sperren
+# (die Fahrt scheitert dann), unter 0,39 m können die vorderen Ecken
+# (0,31 | ±0,23 m), unter 0,26 m die hinteren Ecken (-0,11 | ±0,23 m) beim
+# Drehen anstoßen; seitlich und hinten hält nichts an. Was der Startplatz
+# weiter sperrt: weniger als 0,20 m frei auf der Karte, Punkte im
+# Haltebereich ab der Grenze des Monitors und Punkte in der eigenen Kontur.
+# Fahrziele behalten FREIRAUM_M.
+STARTPLATZ_FREIRAUM_M = 0.20
 BELEGT_AB = 65
 
 ALTER_S = 1.0          # Odometrie, HWT-Prüfung, Wiederfinden, NOT-AUS, Laser, Mission
@@ -2231,6 +2247,11 @@ def freiraum_genug(frei: Optional[float]) -> bool:
     return frei is not None and frei >= FREIRAUM_M - 1e-9
 
 
+def startplatz_genug(frei: Optional[float]) -> bool:
+    """Startplatz: mindestens STARTPLATZ_FREIRAUM_M frei (KONZEPT 10.21)."""
+    return frei is not None and frei >= STARTPLATZ_FREIRAUM_M - 1e-9
+
+
 def raeume_pruefen(raumstatus: Optional[str], karte: Optional[dict]
                    ) -> tuple[list[str], list[str], list[str]]:
     """Je Raum: Fahrziel? im eigenen Raum? Freiraum (ohne Koordinaten).
@@ -3373,13 +3394,17 @@ def _startplatz(b: dict, zeilen: list, gruende: list) -> None:
         zeilen.append('Startplatz: außerhalb der Karte /map')
         gruende.append('der Startplatz liegt außerhalb der Karte /map')
         return
-    genug = freiraum_genug(frei)
-    zeilen.append(f'Startplatz: Freiraum auf der Karte {zahl(frei)} m – '
-                  + ('genug' if genug else 'zu eng'))
+    genug = startplatz_genug(frei)
+    zeile = f'Startplatz: Freiraum auf der Karte {zahl(frei)} m – ' + ('genug' if genug
+                                                                    else 'zu eng')
+    if genug and not freiraum_genug(frei):
+        zeile += (f' (Grenze {zahl(STARTPLATZ_FREIRAUM_M)} m; unter {zahl(FREIRAUM_M)} m kann '
+                  'der Kollisionsmonitor das Drehen auf der Stelle sperren)')
+    zeilen.append(zeile)
     if not genug:
         gruende.append(f'Startplatz zu eng (Freiraum {zahl(frei)} m auf der Karte, mindestens '
-                       f'{zahl(FREIRAUM_M)} m) – beim Drehen kann Amadeus festsitzen; Start '
-                       'beenden, Amadeus freier stellen, neu starten')
+                       f'{zahl(STARTPLATZ_FREIRAUM_M)} m) – Amadeus steht auf der Karte fast '
+                       'an einem Hindernis; Start beenden, Amadeus freier stellen, neu starten')
 
 
 def _notaus(b: dict, zeilen: list, gruende: list) -> None:
@@ -3937,11 +3962,11 @@ def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
                            'Halter und Kabel prüfen')
     zeilen.append(f'Laserpunkte im Drehbereich (bis {zahl(ring)} m um base_link, ohne eigene '
                   f'Kontur und Mastsektor): {dreh}')
+    # Seit KONZEPT 10.21 nur ein Hinweis (STARTPLATZ_FREIRAUM_M): Ein Ring von
+    # 0,20 m läge ganz in der eigenen Kontur und im Mastsektor.
     if dreh:
-        gruende.append(f'{dreh} Laserpunkte im Drehbereich (bis {zahl(ring)} m um base_link) – '
-                       'beim Drehen auf der Stelle hielte der Kollisionsmonitor an: Startplatz '
-                       'zu eng (Start beenden, Amadeus freier stellen) oder Amadeus sieht sich '
-                       'selbst')
+        zeilen.append(f'Hinweis: {dreh} Laserpunkte im Drehbereich – beim Drehen auf der Stelle '
+                      'kann der Kollisionsmonitor anhalten (kein Grund mehr, KONZEPT 10.21)')
 
 
 def erwartete_sender(thema: str, heck: bool = False,
