@@ -14,9 +14,11 @@ ausdrücklicher Antwort „Probe freigegeben“ auf Nachricht A** (wörtlich mit
 Datum und Uhrzeit in den Bericht); ohne sie startet nichts mit Antrieb. Er
 läuft auf dem **Jetson**, **mit Antrieb**, **nur aufgebockt** (beide
 Antriebsräder frei in der Luft), **ohne Build** (Release
-`k6o-20261214_1943` mit `k6o.env`; unter `src/` und an den Werkzeugen der
-Probe hat sich seit dem Build von K-6o, `23b2492`, nichts geändert,
-Schritt 1 prüft das).
+`k6o-20261214_1943` mit `k6o.env`; an den Teilen, die die Probe nutzt –
+Basis, Laser, Glätter, Kollisionsmonitor, EKF, Startdateien und Werkzeuge
+der Probe –, hat sich seit dem Build von K-6o, `23b2492`, nichts geändert.
+Geändert sind seither nur Fahrtor, Freikommen-Knoten und Spurrechnung der
+Raumfahrt, die die Probe nicht startet. Schritt 1 prüft das).
 
 **Warum es ihn gibt:** Das gerade Freikommen (kurz gerade zurück auf der
 eigenen Spur, höchstens 0,40 m, höchstens 0,036 m/s) ist gebaut und
@@ -53,7 +55,7 @@ Agent durch Deuten):
 | | |
 |---|---|
 | Plan | [KONZEPT.md](KONZEPT.md) Stufe K-6 (Abschnitte 10.16, 10.19, 10.20, 10.24), MASTERPLAN §9.1 (dieser Realtest ändert kein Verhalten, er misst) und §11 |
-| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` und an `tools/kartierung/freikommen_probe.py` und `antriebsprobe_richtung.py` gleich `23b2492` (Build von K-6o); Release `~/.local/share/amadeus/releases/k6o-20261214_1943` mit `~/roboter_worktrees/k6o.env` (unverändert) |
+| Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; die Teile der Probe (`src/robot_bringup`, `src/base_hardware`, `src/amadeus_lidar_bringup`, `src/robot_state_estimation`, `freikommen_gleichlauf.py`, `tools/kartierung/freikommen_probe.py`, `antriebsprobe_richtung.py`) gleich `23b2492` (Build von K-6o); Release `~/.local/share/amadeus/releases/k6o-20261214_1943` mit `~/roboter_worktrees/k6o.env` (unverändert) |
 | Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6p.md` mit der ganzen Ausgabe der Probe |
 | Nicht-Ziele | keine Fahrt am Boden (FK-L kommt in einem eigenen Auftrag), keine Raumfahrt, kein `--freikommen`, kein Nav2, kein App-Betrieb; kein Build, keine Änderung an Code, Parametern, Konstanten, `k6o.env` oder Releases außer dem neuen Prüfordner `$SH_PR/k6p`; kein `ros2 topic pub`, kein `ros2 topic echo`, kein `ros2 param set`, kein `ros2 bag`; die Proben (`fkp*.json`) nicht hochladen, nicht in den Bericht (sie enthalten Lagen der Odometrie) |
 | Rückfall | Neu am Jetson nur `$SH_PR/k6p/` (Prüfordner von `k6o.env`) und der Bericht; löschen genügt. Halt jederzeit: Funk-Not-Halt, Not-Halt am Roboter |
@@ -136,7 +138,9 @@ der Namensauflösung, den Block einmal nach 30 s wiederholen. Dann:
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2 && git status --short && git pull --ff-only && git rev-parse HEAD
 head -n 1 docs/handkartierung/AUFTRAG.md
-echo "src und Werkzeuge der Probe seit dem Build von K-6o: $(git diff --stat 23b2492 HEAD -- src/ tools/kartierung/freikommen_probe.py tools/kartierung/antriebsprobe_richtung.py | wc -l) Zeilen"
+echo "Teile der Probe seit dem Build von K-6o: $(git diff --stat 23b2492 HEAD -- src/robot_bringup src/base_hardware src/amadeus_lidar_bringup src/robot_state_estimation src/robot_navigation/robot_navigation/freikommen_gleichlauf.py tools/kartierung/freikommen_probe.py tools/kartierung/antriebsprobe_richtung.py | wc -l) Zeilen"
+grep -cF "RUECK_MAX_M = 0.40" src/robot_navigation/robot_navigation/freikommen_spur.py
+grep -cF "ANHALTEWEG_M = 0.02" src/robot_navigation/robot_navigation/freikommen_spur.py
 grep -cF "STUFEN = {'FK-P': 'aufgebockt', 'FK-L': 'freies Labor'}" tools/kartierung/freikommen_probe.py
 grep -cF "V_RUECK = -0.036" tools/kartierung/freikommen_probe.py
 grep -cF "RUECKWAERTS_PROBE: Optional[str] = None" src/robot_navigation/robot_navigation/freikommen_spur.py
@@ -147,9 +151,9 @@ grep -cF "ARGUMENTE = ('antrieb', 'stillstand_bestaetigt')" src/robot_bringup/la
 ```
 
 Erwartet: `git status` leer, `pull` ohne Fehler, die Überschrift dieses
-Auftrags, „src und Werkzeuge der Probe seit dem Build von K-6o: 0 Zeilen“
-(dann passt das Release), viermal `1` und viermal „gleich: …“. Jede
-Abweichung: nichts starten, berichten, Ende.
+Auftrags, „Teile der Probe seit dem Build von K-6o: 0 Zeilen“ (dann passt
+das Release), sechsmal `1` und viermal „gleich: …“. Jede Abweichung:
+nichts starten, berichten, Ende.
 
 ## Schritt 2 – Tests unter Humble und Probelauf am Modell
 
