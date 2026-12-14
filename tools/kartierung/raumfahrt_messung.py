@@ -69,7 +69,10 @@ Amadeus nicht bewegen:
     dem Befehlsverlauf des Knotens zum Ereignis, 0,2 / 0,5 / 1,0 s danach und
     zum Takt des Knotens nach der Frage liefert; daneben, was Teil A am
     selben Halt rechnete, und die gerade Spurregel. Zählung über alle
-    Ereignisse.
+    Ereignisse. Seit Stand 8 setzt die Nachrechnung der Lageprüfung
+    (Auswertung 5) im Stand nicht mehr aus, wenn die jüngste AMCL-Pose vor der
+    Aufzeichnung kam: Die Odometrie zu ihrem Stempel, die der Lokalisierer
+    beim Empfang aufgelöst hat, folgt dann aus map->odom (Regel unverändert).
     Keine Koordinaten, keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
@@ -2654,6 +2657,22 @@ class LagepruefungNachrechnung:
     auf die Zeitstempel umgerechnet, Empfang ≈ Stempel), zwischen zwei
     Abtastwerten, nie aus der Zukunft und ohne Spiel über den letzten hinaus.
 
+    Odometrie zum Stempel der AMCL-Pose: Der Lokalisierer löst sie einmal auf,
+    sobald tf2 sie hat (beim Empfang der Pose oder im nächsten Takt), und
+    behält sie bis zur nächsten Pose (_resolve_amcl_odometry). AMCL sendet
+    seine Pose nur nach Bewegung; im Stand ist die jüngste oft älter als die
+    Aufzeichnung (die dauerhafte Nachricht kommt beim Abonnieren, K-6l: in
+    der Standaufnahme 117 von 117 Proben ausgesetzt). Dann hatte der
+    Lokalisierer sie längst aufgelöst, die Aufzeichnung hat die Odometrie zu
+    diesem Stempel aber nicht. Liegt der Stempel vor der ersten
+    aufgezeichneten Odometrie, gilt deshalb die Odometrie, aus der AMCL selbst
+    map->odom gebildet hat: map->odom = Pose ∘ (odom->base_link zum Stempel)⁻¹,
+    also odom->base_link = (map->odom)⁻¹ ∘ Pose, mit der ersten map->odom, die
+    nach der Pose empfangen wurde (bis zur Taktzeit). Die Prüfung, ob die
+    jüngste map->odom zu dieser Pose gehört, bleibt: Ändert sich map->odom
+    ohne neue Pose, ist die Probe weiter „ausgesetzt“ wie beim Lokalisierer.
+    Ausgesetzt bleibt sie auch, solange keine map->odom nach der Pose kam.
+
     Die Halteregel beginnt mit der Aufzeichnung (der Start davor ist nicht
     aufgezeichnet; zwei bestätigte Proben geben frei) und bleibt nach einem
     Verlust gesperrt, wie Stufe a allein bis zum Neustart (keine Neusuche).
@@ -2667,6 +2686,9 @@ class LagepruefungNachrechnung:
         self.tf = tf
         self.mo = self._geordnet(mo)        # Empfang, Stempel, x, y, Gier
         self.amcl = self._geordnet(amcl)
+        # erster Stempel der aufgezeichneten Odometrie (odom->base_link)
+        dyn = tf.dynamisch.get(BASIS)
+        self.odom_anfang = float(dyn[0][0]) if dyn is not None and len(dyn[0]) else None
         self.odom_t = np.asarray(odom_t, dtype=float)
         self.odom_weg = np.asarray(odom_weg, dtype=float)
         self.laser_in_basis = laser_in_basis
@@ -2719,6 +2741,21 @@ class LagepruefungNachrechnung:
         lage = self.tf.lage(rahmen, BASIS, [zeit])[0]
         return tuple(float(v) for v in lage) if np.isfinite(lage).all() else None
 
+    def _odometrie_vor_der_aufzeichnung(self, amcl, jetzt):
+        """odom->base_link zum Stempel einer AMCL-Pose, die älter ist als die
+        aufgezeichnete Odometrie: aus der ersten danach empfangenen map->odom
+        (wie AMCL sie aus dieser Pose bildet); None, wenn es keine gibt."""
+        if self.odom_anfang is None or not amcl[1] < self.odom_anfang:
+            return None
+        k = int(np.searchsorted(self.mo[:, 0], amcl[0], side='left'))
+        if k >= len(self.mo) or self.mo[k, 0] > jetzt:
+            return None
+        mx, my, mg = (float(v) for v in self.mo[k, 2:5])
+        c, s = math.cos(mg), math.sin(mg)
+        dx, dy = float(amcl[2]) - mx, float(amcl[3]) - my
+        return (c * dx + s * dy, -s * dx + c * dy,
+                math.atan2(math.sin(float(amcl[4]) - mg), math.cos(float(amcl[4]) - mg)))
+
     def _weg(self, jetzt):
         """Weg der Odometrie über dem Totband bis jetzt; None, wenn sie alt ist."""
         i = int(np.searchsorted(self.odom_t, jetzt, side='right')) - 1
@@ -2741,6 +2778,9 @@ class LagepruefungNachrechnung:
             return 'AMCL-Pose fehlt'
         probe['amcl_t'] = float(amcl[1])
         o_s = self._odometrie(amcl[1], jetzt)
+        if o_s is None:
+            o_s = self._odometrie_vor_der_aufzeichnung(amcl, jetzt)
+            probe['amcl_vor_aufzeichnung'] = o_s is not None
         if o_s is None:
             return 'Odometrie zum Stempel der AMCL-Pose fehlt'
         mo_lage = tuple(float(v) for v in mo[2:5])
@@ -2787,7 +2827,8 @@ class LagepruefungNachrechnung:
         v = self.b.vertrag
         self.nummer += 1
         probe = {'t': float(jetzt), 'urteil': 'skipped', 'weg': None, 'grund': '',
-                 'scan_t': None, 'amcl_t': None, 'quote': None, 'anteil': None, 'aussage': 0.0}
+                 'scan_t': None, 'amcl_t': None, 'quote': None, 'anteil': None, 'aussage': 0.0,
+                 'amcl_vor_aufzeichnung': False}
         beginn = time.perf_counter()
         grund = self._pruefen(jetzt, probe)
         probe['ms'] = (time.perf_counter() - beginn) * 1000.0
@@ -3011,6 +3052,9 @@ def wiederfinden_zusammenfassen(b, proben, fehlt, aufz, bewegungen, bew_fehlt, f
                             'max_ms': float(ms.max())} if len(ms) else
                            {'median_ms': None, 'p95_ms': None, 'max_ms': None}),
             'gruende_ausgesetzt': sorted(ausgesetzt.items(), key=lambda kv: -kv[1])[:3],
+            'amcl_vor_aufzeichnung': sum(1 for x in proben if x.get('amcl_vor_aufzeichnung')),
+            'amcl_vor_aufzeichnung_gewertet': sum(
+                1 for x in proben if x.get('amcl_vor_aufzeichnung') and x['urteil'] != 'skipped'),
             'frist_s': float(b.vertrag.POSE_CHECK_TIMEOUT_S),
             'verlust_folge': int(b.vertrag.POSE_CHECK_REFUTED_COUNT)})
         if bewegungen is not None:
@@ -3154,6 +3198,10 @@ def wiederfinden_zeilen(w) -> list:
                  f"95 % {komma(r['p95_ms'], 1)} ms, höchstens {komma(r['max_ms'], 0)} ms")
         if w['gruende_ausgesetzt']:
             z.append('  Ausgesetzt: ' + '; '.join(f"{n}× {g}" for g, n in w['gruende_ausgesetzt']))
+        z.append(f"  Odometrie zum Stempel der AMCL-Pose aus map->odom zurückgerechnet (Pose älter "
+                 f"als die Aufzeichnung; der Lokalisierer hat sie beim Empfang aufgelöst): "
+                 f"{w.get('amcl_vor_aufzeichnung', 0)} Proben, davon gewertet "
+                 f"{w.get('amcl_vor_aufzeichnung_gewertet', 0)}")
         g = w.get('gute')
         if g is None:
             z.append('  Fehlalarme: nicht einzuordnen (ohne /cmd_vel_nav keine Regel „Bewegung '

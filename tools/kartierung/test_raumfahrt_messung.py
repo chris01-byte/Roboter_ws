@@ -798,6 +798,7 @@ class DurchlaufTest(unittest.TestCase):
     AMCL_LAGEN = False                # /amcl_pose mit 10 Hz passend zu map->odom (Rahmen map)
     HAND_IN_ODOM = False              # die Drehung von Hand dreht Odometrie und wahre Lage mit
     LAGEPRUEFUNG_AUFGEZEICHNET = False  # Proben des Lokalisierers alle 0,5 s mitschreiben
+    AMCL_ALT = None                   # s: eine AMCL-Pose, 30 s vor T0 gestempelt, dann empfangen
     EREIGNISSE = None                 # Baumlog (s, Knoten, vorher, nachher); None: eine Fahrt
     WEGE = None                       # (s, 'ost' | 'nord'); None: drei Wege der einen Fahrt
     REICHWEITE = 2.6                  # Laser bis hier (m); die Lageprüfung nutzt alle Reichweiten
@@ -1070,6 +1071,15 @@ class DurchlaufTest(unittest.TestCase):
             m = Log()
             m.level, m.name, m.msg = stufe, knoten, text
             dazu('/rosout', m, T0 + t_log)
+        if cls.AMCL_ALT is not None:
+            # dauerhafte Nachricht beim Abonnieren: AMCL sandte sie vor der Aufzeichnung
+            x, y, g = cls.lage_echt(0.0)
+            p = PoseWithCovarianceStamped()
+            p.header.frame_id = 'map'
+            p.header.stamp = zeit(T0 - 30.0)
+            p.pose.pose.position.x, p.pose.pose.position.y = x, y
+            p.pose.pose.orientation = quat(g)
+            dazu('/amcl_pose', p, T0 + cls.AMCL_ALT)
         for k in range(0 if cls.AMCL_LAGEN else 10):
             p = PoseWithCovarianceStamped()
             p.header.stamp = zeit(T0 + 10 + k)
@@ -1978,21 +1988,31 @@ class LagepruefungNachrechnungTest(unittest.TestCase):
     T0 = 100.0                    # Zeitstempel positiv, wie in einer Aufzeichnung
 
     def nachrechnen(self, versetzt_ab=None, amcl=True, amcl_fehler=0.0, mo_alter=-1.0,
-                    luecke=None, laser=True, dauer=10.0):
+                    luecke=None, laser=True, dauer=10.0, amcl_alt=None, mo_wechsel_ab=None,
+                    mo_bis=None, odom_bis=None, mo_empfang=0.01):
         """Proben mit Zeiten relativ zu T0. ``mo_alter`` -1,0: map->odom wie AMCL 1 s
-        vorausdatiert."""
+        vorausdatiert. ``amcl_alt``: statt der Posen alle 0,1 s nur eine, 30 s vor
+        der Aufzeichnung gestempelt und bei T0 + amcl_alt empfangen (dauerhafte
+        Nachricht, Standaufnahme K-6l). ``mo_wechsel_ab``: ab da map->odom 5 cm
+        anders (ohne neue Pose). ``mo_bis``: map->odom nur bis dahin empfangen.
+        ``odom_bis``: Odometrie nur bis dahin. ``mo_empfang``: map->odom so lange nach
+        ihrer Zeit empfangen."""
         lage = (2.1, 2.1, 0.0)
         T0 = self.T0
         tf = rm.TfBaum()
         tf.statisch_setzen('base_link', 'laser_frame', 0.245, 0.0, math.pi / 2)
-        odom_t = T0 + np.arange(0.0, dauer, 0.02)
+        odom_t = T0 + np.arange(0.0, dauer if odom_bis is None else odom_bis, 0.02)
         for t in odom_t:
             tf.dynamisch_dazu('odom', 'base_link', t, *lage)
         tf.fertig()
         zeiten = T0 + np.arange(0.0, dauer, 0.1)
-        mo = [(t + 0.01, t - mo_alter, 0.0, 0.0, 0.0) for t in zeiten]
+        mo = [(t + mo_empfang, t - mo_alter,
+               0.05 if mo_wechsel_ab is not None and t >= T0 + mo_wechsel_ab else 0.0, 0.0, 0.0)
+              for t in zeiten if mo_bis is None or t < T0 + mo_bis]
         amcl_l = ([(t + 0.011, t, lage[0] + amcl_fehler, lage[1], lage[2]) for t in zeiten]
                   if amcl else [])
+        if amcl_alt is not None:
+            amcl_l = [(T0 + amcl_alt, T0 - 30.0, lage[0], lage[1], lage[2])]
         lp = rm.LagepruefungNachrechnung(
             self.b, self.karte, tf, mo, amcl_l, odom_t, np.zeros(len(odom_t)),
             {'laser_frame': (0.245, 0.0, math.pi / 2)} if laser else {}, scorer=self.scorer)
@@ -2012,6 +2032,8 @@ class LagepruefungNachrechnungTest(unittest.TestCase):
         p = self.nachrechnen()
         self.assertGreaterEqual(len(p), 18)
         self.assertEqual({x['urteil'] for x in p}, {'confirmed'})
+        # AMCL-Posen in der Aufzeichnung: Odometrie zur Pose aus TF wie bisher
+        self.assertFalse(any(x['amcl_vor_aufzeichnung'] for x in p))
         self.assertTrue(all(x['frei'] for x in p[1:]))       # zwei bestätigte geben frei
         self.assertFalse(p[0]['frei'])
         self.assertFalse(any(x['verlust'] or x['verloren'] for x in p))
@@ -2029,6 +2051,41 @@ class LagepruefungNachrechnungTest(unittest.TestCase):
         erst = next(x for x in p if x['verloren'])
         self.assertEqual(erst['art'], 'refuted')
         self.assertTrue(all(x['verloren'] and not x['frei'] for x in p if x['t'] >= erst['t']))
+
+    def test_alte_amcl_pose_im_stand_nicht_mehr_ausgesetzt(self):
+        # Standaufnahme K-6l: eine einzige AMCL-Pose, älter als die Aufzeichnung.
+        # Vorher 117 von 117 „Odometrie zum Stempel der AMCL-Pose fehlt“.
+        p = self.nachrechnen(amcl_alt=0.0)
+        self.assertGreaterEqual(len(p), 18)
+        self.assertEqual({x['urteil'] for x in p}, {'confirmed'})
+        self.assertTrue(all(x['amcl_vor_aufzeichnung'] for x in p))
+        self.assertTrue(all(x['frei'] for x in p[1:]))
+        self.assertTrue(all(x['amcl_t'] == self.T0 - 30.0 for x in p))
+        # map->odom ändert sich ohne neue Pose: gehört nicht mehr zu ihr (wie der
+        # Lokalisierer), danach ausgesetzt
+        p = self.nachrechnen(amcl_alt=0.0, mo_wechsel_ab=5.0)
+        vor = [x for x in p if x['t'] < 5.0]
+        nach = [x for x in p if x['t'] >= 5.1]
+        self.assertTrue(vor and all(x['urteil'] == 'confirmed' for x in vor))
+        self.assertTrue(nach and all(x['urteil'] == 'skipped' for x in nach))
+        self.assertEqual({x['grund'] for x in nach},
+                         {'map->odom gehört nicht zur jüngsten AMCL-Pose'})
+        # keine map->odom nach der Pose empfangen: weiter ausgesetzt (die alte
+        # map->odom von vor der Pose gehört nicht sicher zu ihr)
+        p = self.nachrechnen(amcl_alt=3.0, mo_bis=2.5, dauer=4.0)
+        spaet = [x for x in p if x['t'] >= 3.0]
+        self.assertTrue(spaet)
+        self.assertEqual({x['grund'] for x in spaet},
+                         {'Odometrie zum Stempel der AMCL-Pose fehlt'})
+        self.assertFalse(any(x['amcl_vor_aufzeichnung'] for x in p))
+        # Pose in der Aufzeichnung, ihr Stempel neuer als die Odometrie: wie der
+        # Lokalisierer warten (nicht aus map->odom zurückrechnen)
+        p = self.nachrechnen(odom_bis=5.0, dauer=8.0, mo_empfang=0.05)
+        spaet = [x for x in p if x['t'] >= 5.6]
+        self.assertTrue(spaet)
+        self.assertEqual({x['grund'] for x in spaet},
+                         {'Odometrie zum Stempel der AMCL-Pose fehlt'})
+        self.assertFalse(any(x['amcl_vor_aufzeichnung'] for x in p))
 
     def test_ausgesetzt_mit_grund(self):
         for kwargs, grund in (({'amcl': False}, 'AMCL-Pose fehlt'),
@@ -2169,15 +2226,9 @@ class KnotenGegenNachrechnungTest(unittest.TestCase):
             publish=lambda m: k.proben.append(json.loads(m.data)))
         return k, gsl
 
-    def test_gleiche_urteile_an_denselben_eingaengen(self):
-        from types import SimpleNamespace
-        from unittest import mock
-        from geometry_msgs.msg import PoseWithCovarianceStamped
-        from sensor_msgs.msg import LaserScan
+    def _nachrechnung(self, karte_msg, ereignisse, ende):
+        """Die Nachrechnung an den Ereignissen (nur, was die Aufzeichnung hätte)."""
         b = rm.bausteine()
-        karte_msg = self._karte()
-        ereignisse = self._eingaenge()
-        # --- Nachrechnung -----------------------------------------------------
         tf = rm.TfBaum()
         tf.statisch_setzen('base_link', 'laser_frame', *self.LASER)
         odom_t = []
@@ -2195,10 +2246,14 @@ class KnotenGegenNachrechnungTest(unittest.TestCase):
         for t, art, (ts, a, r) in (e for e in ereignisse if e[1] == 'scan'):
             lp.scan(t, ts, 'laser_frame', rm.scan_lokal(a[0], a[1] - a[0], r.astype(np.float64),
                                                         0.05, 25.0, bis_m=math.inf))
-        ende = self.T0 + 11.9
-        nachgerechnet = lp.fertig(ende)
-        takte = [p['t'] for p in nachgerechnet]
-        # --- Lokalisierer an denselben Eingängen, je Takt dieselbe Sicht -----
+        return lp.fertig(ende)
+
+    def _lokalisierer(self, karte_msg, ereignisse, takte):
+        """Der Lokalisierer an denselben Ereignissen, je Takt dieselbe Sicht."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from geometry_msgs.msg import PoseWithCovarianceStamped
+        from sensor_msgs.msg import LaserScan
         knoten, gsl = self._knoten(karte_msg)
         uhr = {'jetzt': 0.0}
         zeit = SimpleNamespace(monotonic=lambda: uhr['jetzt'], time=lambda: 0.0)
@@ -2238,13 +2293,19 @@ class KnotenGegenNachrechnungTest(unittest.TestCase):
                     i += 1
                 uhr['jetzt'] = takt
                 knoten._pose_check_tick()
-        self.assertEqual(len(knoten.proben), len(nachgerechnet))
+        return knoten.proben
 
-        def ascii(text):
-            return (text.replace('ü', 'ue').replace('ö', 'oe').replace('ä', 'ae')
-                    .replace('ß', 'ss'))
+    @staticmethod
+    def _ascii(text):
+        return (text.replace('ü', 'ue').replace('ö', 'oe').replace('ä', 'ae')
+                .replace('ß', 'ss'))
+
+    def _vergleichen(self, knoten_proben, nachgerechnet):
+        """Je Takt gleiches Urteil, gleicher Scanstempel, gleicher Grund; Rückgabe:
+        die gesehenen Urteile und Gründe."""
+        self.assertEqual(len(knoten_proben), len(nachgerechnet))
         gesehen = set()
-        for k, p in zip(knoten.proben, nachgerechnet):
+        for k, p in zip(knoten_proben, nachgerechnet):
             wo = round(p['t'] - self.T0, 2)
             self.assertEqual(k['verdict'], p['urteil'], (wo, k.get('reason'), p['grund']))
             stempel = k.get('scan_stamp')
@@ -2254,13 +2315,27 @@ class KnotenGegenNachrechnungTest(unittest.TestCase):
                 self.assertAlmostEqual(stempel['sec'] + stempel['nanosec'] * 1e-9,
                                        p['scan_t'], places=6, msg=wo)
             if p['urteil'] == 'skipped':
-                self.assertTrue(k['reason'].startswith(ascii(p['grund'])),
+                self.assertTrue(k['reason'].startswith(self._ascii(p['grund'])),
                                 (wo, k['reason'], p['grund']))
-                gesehen.add(ascii(p['grund']))
+                gesehen.add(self._ascii(p['grund']))
             else:
                 self.assertEqual(k['path'], p['weg'], wo)
                 self.assertEqual(k['reason'], p['grund'], wo)
                 gesehen.add(p['urteil'])
+        return gesehen
+
+    def test_gleiche_urteile_an_denselben_eingaengen(self):
+        karte_msg = self._karte()
+        ereignisse = self._eingaenge()
+        ende = self.T0 + 11.9
+        nachgerechnet = self._nachrechnung(karte_msg, ereignisse, ende)
+        # Bei Bewegung und AMCL-Posen in der Aufzeichnung rechnet die Nachrechnung
+        # die Odometrie zur Pose nie aus map->odom zurück (Ergebnis wie vorher).
+        self.assertFalse(any(p['amcl_vor_aufzeichnung'] for p in nachgerechnet))
+        takte = [p['t'] for p in nachgerechnet]
+        # --- Lokalisierer an denselben Eingängen, je Takt dieselbe Sicht -----
+        knoten_proben = self._lokalisierer(karte_msg, ereignisse, takte)
+        gesehen = self._vergleichen(knoten_proben, nachgerechnet)
         # Der Ablauf hat die Fälle des Befunds wirklich durchlaufen.
         for fall in ('confirmed', 'refuted', 'Kein neuer Scan seit der letzten Pruefung',
                      'map->odom gehoert nicht zur juengsten AMCL-Pose'):
@@ -2273,6 +2348,52 @@ class KnotenGegenNachrechnungTest(unittest.TestCase):
                   and any(p['scan_t'] < s <= p['t'] - 0.02 + 1e-9 for s in neuester)]
         self.assertTrue(vorige, 'kein Takt mit dem vorigen Scan')
 
+
+    def _stand_eingaenge(self, beginn_s):
+        """Standaufnahme: Amadeus steht; AMCL sandte seine einzige Pose bei 0,46 s,
+        lange vor der Aufzeichnung (ab ``beginn_s``), die sie nur als dauerhafte
+        Nachricht beim Abonnieren bekommt; ab 8 s ändert sich map->odom ohne neue
+        Pose (M2). Rückgabe: (alles, was der Lokalisierer empfing; was die
+        Aufzeichnung hat)."""
+        T0 = self.T0
+        lage = _verknuepfen((0.0, 0.0, self.GIER_URSPRUNG), self.LAGE_GITTER)
+        odom = _verknuepfen(_umkehren(self.M1), lage)            # konstant, steht
+        alle = [(T0 + k * 0.02, 'odom', (T0 + k * 0.02, odom)) for k in range(600)]
+        for k in range(121):
+            t = T0 + 0.005 + 0.1 * k
+            alle.append((t, 'mo', (t + 1.0, self.M1 if t < T0 + 8.0 else self.M2)))
+        amcl = (T0 + 0.46, _verknuepfen(self.M1, odom))
+        alle.append((T0 + 0.471, 'amcl', amcl))
+        x, y, g = self.LAGE_GITTER
+        a, r = strahlen_welt(raum(), (x + self.LASER[0], y, g + self.LASER[2]))
+        r32 = np.asarray(r, dtype=np.float32)
+        for k in range(118):
+            s = 0.05 + 0.1 * k
+            alle.append((T0 + s + 0.02, 'scan', (T0 + s, a, r32)))
+        alle.sort(key=lambda e: e[0])
+        beginn = T0 + beginn_s
+        aufz = [e for e in alle if e[0] >= beginn and e[1] != 'amcl']
+        aufz.append((beginn, 'amcl', amcl))
+        aufz.sort(key=lambda e: e[0])
+        return alle, aufz
+
+    def test_amcl_pose_vor_der_aufzeichnung(self):
+        """K-6l: Im Stand setzte die Nachrechnung aus („Odometrie zum Stempel der
+        AMCL-Pose fehlt“), der Lokalisierer nicht (er löste die Odometrie beim
+        Empfang der Pose auf). Jetzt je Takt dasselbe Urteil wie er, auch nach
+        einem Wechsel von map->odom ohne neue Pose."""
+        karte_msg = self._karte()
+        alle, aufz = self._stand_eingaenge(3.0)
+        nachgerechnet = self._nachrechnung(karte_msg, aufz, self.T0 + 11.9)
+        takte = [p['t'] for p in nachgerechnet]
+        self.assertGreater(len(takte), 15)
+        gesehen = self._vergleichen(self._lokalisierer(karte_msg, alle, takte), nachgerechnet)
+        self.assertIn('confirmed', gesehen)
+        self.assertIn('map->odom gehoert nicht zur juengsten AMCL-Pose', gesehen)
+        self.assertNotIn('Odometrie zum Stempel der AMCL-Pose fehlt', gesehen)
+        vor = [p for p in nachgerechnet if p['t'] < self.T0 + 8.0]
+        self.assertTrue(vor and all(p['urteil'] == 'confirmed' and p['amcl_vor_aufzeichnung']
+                                    for p in vor))
 
 class LagepruefungAbschnittTest(unittest.TestCase):
     def proben(self):
@@ -2475,6 +2596,53 @@ class WiederfindenGutTest(unittest.TestCase):
                             '--ohne-lagepruefung', '--ohne-vollscan'], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('Lageprüfung nicht nachgerechnet (abgeschaltet)', r.stdout)
+
+
+@unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
+class StandaufnahmeAlteAmclPoseTest(unittest.TestCase):
+    """Standaufnahme wie K-6l: Amadeus steht 30 s, die einzige AMCL-Pose kam vor
+    der Aufzeichnung (dauerhafte Nachricht beim Abonnieren). Vorher setzte die
+    Nachrechnung jede Probe aus („Odometrie zum Stempel der AMCL-Pose fehlt“);
+    ab 22 s ändert sich map->odom ohne neue Pose (dann wie der Lokalisierer
+    ausgesetzt)."""
+
+    @classmethod
+    def setUpClass(cls):
+        class Bau(DurchlaufTest):
+            VERSATZ = 0.0
+            STRAHLEN = 1080
+            REICHWEITE = 6.0
+            AMCL_ALT = 0.0
+            EREIGNISSE = []
+
+            @staticmethod
+            def lage_echt(t):
+                return 2.1, 2.1, 0.0
+
+            @staticmethod
+            def geschw(t):
+                return 0.0, 0.0
+        cls.tmp = Path(tempfile.mkdtemp())
+        Bau.bauen(cls.tmp / 'aufz')
+        cls.e = rm.auswerten(cls.tmp / 'aufz', vollscan=False)
+        cls.text = rm.bericht_text(cls.e)
+
+    def test_nicht_mehr_ausgesetzt(self):
+        w = self.e['wiederfinden']
+        self.assertIsNone(w['fehlt'])
+        self.assertGreaterEqual(w['proben'], 55)
+        # bis 22 s bestätigt (rund 42 Takte), danach gehört map->odom nicht mehr dazu
+        self.assertGreaterEqual(w['urteile']['confirmed'], 40)
+        self.assertEqual(w['urteile']['refuted'], 0)
+        gruende = dict(w['gruende_ausgesetzt'])
+        self.assertNotIn('Odometrie zum Stempel der AMCL-Pose fehlt', gruende)
+        self.assertGreaterEqual(gruende.get('map->odom gehört nicht zur jüngsten AMCL-Pose', 0), 10)
+        self.assertEqual(w['amcl_vor_aufzeichnung'], w['proben'])
+        self.assertEqual(w['amcl_vor_aufzeichnung_gewertet'], w['urteile']['confirmed'])
+        self.assertIn('Odometrie zum Stempel der AMCL-Pose aus map->odom zurückgerechnet (Pose '
+                      'älter als die Aufzeichnung; der Lokalisierer hat sie beim Empfang '
+                      f"aufgelöst): {w['proben']} Proben, davon gewertet "
+                      f"{w['urteile']['confirmed']}", self.text)
 
 
 @unittest.skipUnless(ROS, 'rosbag2_py oder Nachrichtentypen fehlen')
