@@ -90,7 +90,7 @@ class BaumFreikommen(unittest.TestCase):
         self.assertEqual(backup.tag, 'BackUp')
         self.assertEqual(backup.attrib, {
             'name': 'AufEigenerSpurZurueck', 'backup_dist': '0.40',
-            'backup_speed': '0.05', 'time_allowance': '15.0',
+            'backup_speed': '0.05', 'time_allowance': '18.0',
             'server_name': 'freikommen', 'server_timeout': '2000'})
         self.assertEqual(erfolg.tag, 'ForceSuccess')
         plan, = list(erfolg)

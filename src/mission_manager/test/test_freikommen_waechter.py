@@ -8,7 +8,7 @@ wenn der juengste Stand des Knotens freikommen zu dieser Fahrt gehoert,
 seine Anfrage noch laeuft (prueft, faehrt_zurueck, haelt_an) und
 
 (a) der Knoten laenger als 2,0 s schweigt, oder
-(b) dieselbe Anfrage laenger als 17,0 s laeuft (Zeitrahmen 15 s plus
+(b) dieselbe Anfrage laenger als 20,0 s laeuft (Zeitrahmen 18 s plus
     Dienstfrist 2 s des Baums).
 
 Wirkung: Abbruch ueber den vorhandenen Weg (_request_real_cancel), einmal je
@@ -55,8 +55,8 @@ class WaechterReinTests(unittest.TestCase):
     def test_haengt(self):
         laufend = F.status_lesen(json.dumps(stand('faehrt_zurueck', 1)))
         self.assertEqual(F.haengt(laufend, 2.1, 0.0), 'schweigt')
-        self.assertIsNone(F.haengt(laufend, 1.9, 16.9))
-        self.assertEqual(F.haengt(laufend, 0.1, 17.1), 'zu_lange')
+        self.assertIsNone(F.haengt(laufend, 1.9, 19.9))
+        self.assertEqual(F.haengt(laufend, 0.1, 20.1), 'zu_lange')
         for zustand in ('bereit', 'fertig'):
             ruhig = F.status_lesen(json.dumps(stand(zustand, 1, 'keine_spur')))
             self.assertIsNone(F.haengt(ruhig, 99.0, 99.0))
@@ -64,7 +64,7 @@ class WaechterReinTests(unittest.TestCase):
 
     def test_fristen(self):
         self.assertEqual(F.STAND_ALTER_S, 2.0)
-        self.assertEqual(F.ANFRAGE_HOECHSTENS_S, 17.0)
+        self.assertEqual(F.ANFRAGE_HOECHSTENS_S, 20.0)
         self.assertEqual(F.ANFRAGE_HOECHSTENS_S,
                          F.BACKUP_ZEITRAHMEN_S + F.BACKUP_DIENSTFRIST_S)
 
@@ -154,16 +154,16 @@ class WaechterKnotenTests(unittest.TestCase):
         self.assertEqual((manager.state, manager.message), ('canceled', HAENGT_ENDE))
         self.assertIn('freikommen_haengt', {e['event'] for e in manager.history})
 
-    def test_anfrage_ueber_17_s_bei_frischem_stand_abbruch(self):
+    def test_anfrage_ueber_20_s_bei_frischem_stand_abbruch(self):
         manager = self.manager()
         handle = self.zurueck(manager)
-        # 0,25 s ist binaer genau: 68 Schritte sind genau 17,0 s
-        for _ in range(67):                       # 16,75 s, Stand frisch
+        # 0,25 s ist binaer genau: 80 Schritte sind genau 20,0 s
+        for _ in range(79):                       # 19,75 s, Stand frisch
             self.takt(manager, 0.25, stand('faehrt_zurueck', 1, n_fahrt=1))
         self.assertEqual(handle.cancel_calls, 0)
-        self.takt(manager, 0.25, stand('faehrt_zurueck', 1, n_fahrt=1))  # 17,0
+        self.takt(manager, 0.25, stand('faehrt_zurueck', 1, n_fahrt=1))  # 20,0
         self.assertEqual(handle.cancel_calls, 0)
-        self.takt(manager, 0.25, stand('haelt_an', 1, n_fahrt=1))        # 17,25
+        self.takt(manager, 0.25, stand('haelt_an', 1, n_fahrt=1))        # 20,25
         self.assertEqual(handle.cancel_calls, 1)
         self.answer_cancel(handle)
         self.finish_goal(handle, self.GoalStatus.STATUS_CANCELED)

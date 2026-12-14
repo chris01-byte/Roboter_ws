@@ -70,11 +70,12 @@ WARTEN_VERZUG_S = 0.3
 
 # Waechter fuer haengendes Zuruecksetzen (Commit F5, Entwurf 3.7): Der
 # BT-Knoten BackUp wartet ohne eigene Frist auf das Ergebnis einer
-# angenommenen Aktion. Laenger als Zeitrahmen (time_allowance 15 s) plus
+# angenommenen Aktion. Laenger als Zeitrahmen (time_allowance 18 s) plus
 # Dienstfrist (server_timeout 2 s) des Baums darf eine Anfrage nicht laufen;
 # ein Vertragstest prueft beide Werte gegen den Baum, sobald es ihn gibt
-# (Commit F6).
-BACKUP_ZEITRAHMEN_S = 15.0
+# (Commit F6). Der Zeitrahmen liegt ueber den Fristen des Knotens und des
+# Fahrtors (Rueckfahrt hoechstens 0,036 m/s, Gegenpruefung F0; vorher 15 s).
+BACKUP_ZEITRAHMEN_S = 18.0
 BACKUP_DIENSTFRIST_S = 2.0
 ANFRAGE_HOECHSTENS_S = BACKUP_ZEITRAHMEN_S + BACKUP_DIENSTFRIST_S
 T_HAENGT_LAUFEND = 'Zurücksetzen antwortet nicht; Raumfahrt wird beendet.'

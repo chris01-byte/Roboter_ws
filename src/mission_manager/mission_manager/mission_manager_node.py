@@ -1623,7 +1623,7 @@ class MissionManager(Node):
         Nur mit freikommen_abbruch und nur in einer laufenden Raumfahrt ohne
         angeforderten Abbruch und ohne NOT-AUS: Gehoert der juengste Stand zu
         dieser Fahrt, laeuft seine Anfrage noch und schweigt der Knoten
-        laenger als 2,0 s oder laeuft die Anfrage laenger als 17,0 s, fordert
+        laenger als 2,0 s oder laeuft die Anfrage laenger als 20,0 s, fordert
         der Dienst den Abbruch ueber den vorhandenen Weg an (einmal je
         Fahrt). True, wenn er das in diesem Takt getan hat.
         """

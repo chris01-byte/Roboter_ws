@@ -187,7 +187,11 @@ def test_frist_bleibt_unter_dem_baum():
     xml = (REPO / 'src' / 'mission_manager' / 'behavior_trees'
            / 'navigate_to_pose_raumfahrt_freikommen.xml').read_text(encoding='utf-8')
     erlaubt = float(re.search(r'time_allowance="([0-9.]+)"', xml).group(1))
-    assert fw.FRIST_MAX_S == pytest.approx(erlaubt - 1.5)
+    # Seit der Gegenpruefung F0 hat der Baum 18 s (gerade Rueckfahrt mit
+    # 0,036 m/s); das gebogene Paket ist zurueckgestellt und behaelt seine
+    # Frist aus 15 s minus 1,5 s. Es bleibt darunter.
+    assert fw.FRIST_MAX_S == pytest.approx(15.0 - 1.5)
+    assert fw.FRIST_MAX_S <= erlaubt - 1.5 + 1e-9
     for wechsel in range(fw.STUECKWECHSEL_MAX + 1):
         assert fw.frist_s(fw.laenge_fuer_frist(wechsel), wechsel) <= fw.FRIST_MAX_S + 1e-9
 
