@@ -1,5 +1,10 @@
 # Handkartierung in der App – aktueller Status
 
+**14.12.2026 (abends): Auftrag K-6o festgehalten** (Christopher: „Baue so
+und beachte entsprechend beim jetzigen und bei den nächsten Aufträgen den
+neuen Befund …“). Neuer Build mit Selbstheilung, Startplatz 20 cm,
+Auswertung Stand 9 (neuer Auslöser je Halt).
+
 **14.12.2026: K-6n ausgeführt (mit Antrieb, ohne Build) und ausgewertet;
 [Archiv](archiv/20261214-k6n-raumfahrten-suchen-scharf/). Danach in der
 Cloud: Startplatz 0,20 m, Selbstheilung nach Sensor-Halt, Patches
@@ -1635,9 +1640,10 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Ein Fahrauftrag **K-6o mit neuem Build** (Stand mit Startplatz 0,20 m,
-Selbstheilung nach Sensor-Halt, Anlauf-Sicherung und Auswertung 6 Teil C):
-zuerst ohne Antrieb Build, Prüfung und Teil C an der Aufzeichnung K-6j
-(Auslöser des Freikommens), danach Raumfahrten mit Antrieb, freies
-Erproben. Der Agent schreibt ihn, sobald Christopher ihn beauftragt; die
-Fahrt gibt Christopher im Ablauf frei (Nachricht A).
+Am Jetson der Fahrauftrag **K-6o** ([AUFTRAG.md](AUFTRAG.md), neuer Build
+`k6o-<STAMP>`, zuerst kurz ohne Antrieb, dann Raumfahrten mit Antrieb,
+freies Erproben): Selbstheilung nach Sensor-Halt, Startplatz 20 cm, Zeile
+„HWT-Verlauf“; der neue Auslöser (KONZEPT 10.23) wird an jedem Halt
+nachgerechnet, auch an der Türzarge (K-6n) und der Küchentür (K-6j).
+Festfahren kann weiter vorkommen (Schritt 10b: Start beenden, gerade
+zurückziehen, Neustart). Freigabe mit „Fahrt freigegeben“ auf Nachricht A.
