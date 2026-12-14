@@ -2473,3 +2473,13 @@ def test_gleichlauf_frist_im_takt_auch_ohne_neue_messung(uhr):
     welt.takt()
     assert gate._freikommen_active is False
     assert gate._freikommen_block == 'gleichlauf'
+
+
+def test_tor_rechnet_zulaessig_mit_der_eckengrenze():
+    """Das Fahrtor gibt die Grenze seiner Eckenpruefung an rueckweg_m (Befund der
+    Freikommen-Reihe auf G4: sonst Abbruch ecke nach einem Bogen, obwohl Amadeus gerade
+    faehrt)."""
+    quelle = (Path(__file__).resolve().parents[1] / 'robot_navigation'
+              / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')
+    assert 'ecke_max_m=freikommen_gleichlauf.ECKE_MAX_M)' in quelle
+    assert quelle.count('rueckweg_m(') == 1

@@ -2264,7 +2264,11 @@ class CmdVelMissionGate(Node):
         # hoechstens eine Rechnung je Anfrage
         self._freikommen_attempted = True
         x, y, yaw = pose
-        allowed, reason, chain = spur.rueckweg_m(x, y, yaw, now)
+        # Zulaessig nur so weit, wie die Eckenpruefung waehrend der Fahrt auf
+        # der geraden Rueckfahrt zulaesst (sonst Abbruch ecke nach einem Bogen,
+        # obwohl Amadeus gerade faehrt; freikommen_spur.rueckweg_m).
+        allowed, reason, chain = spur.rueckweg_m(
+            x, y, yaw, now, ecke_max_m=freikommen_gleichlauf.ECKE_MAX_M)
         if reason or allowed < freikommen_spur.ZUL_MIN_M:
             reason = reason or freikommen_spur.GRUND_SPUR_ZU_KURZ
             self._freikommen_block = reason

@@ -507,3 +507,64 @@ def test_spuralter_aus_vier_profilwerten():
     befund_s = 3.0
     assert SPUR_ALTER_S == pytest.approx(
         RUECK_MAX_M / min_tempo + frist + server_s + befund_s)
+
+
+# ---------------------------------------------------------------------------
+# Zulaessig nur so weit, wie die Eckenpruefung erlaubt (Befund Freikommen-Reihe G4)
+# ---------------------------------------------------------------------------
+def _ecke_gerade_zurueck(fahrt, kette, zurueck):
+    c, s = math.cos(fahrt.gier), math.sin(fahrt.gier)
+    return fs.eckenabstand_m(kette, fahrt.lage, fahrt.x - c * zurueck,
+                             fahrt.y - s * zurueck, fahrt.gier)
+
+
+def test_nach_einem_bogen_nur_so_weit_wie_die_eckenpruefung():
+    """Befund der Freikommen-Reihe auf G4 (14.12.2026): Aus einem Bogen kommend liess die Kette
+    (Gier bis GIER_GRENZE_RAD) eine Strecke zu, auf der die Eckenpruefung des Fahrtors die gerade
+    Rueckfahrt abbrach (0,36 m zulaessig, Abbruch ecke nach 0,307 m). Mit ecke_max_m endet die
+    Strecke vorher; auf der ganzen geraden Rueckfahrt bleibt jede Ecke innerhalb der Grenze."""
+    from robot_navigation import freikommen_gleichlauf as fg
+    fahrt = Fahrt().gerade(0.5).bogen(0.4, 0.10).gerade(0.30)
+    ohne, grund_ohne, kette = fahrt.rueckweg()
+    mit, grund, kette_mit = fahrt.spur.rueckweg_m(*fahrt.lage, fahrt.zeit,
+                                                  ecke_max_m=fg.ECKE_MAX_M)
+    assert grund_ohne == '' and grund == '' and kette_mit == kette
+    # Der Befund: ohne die Grenze bricht die Eckenpruefung innerhalb der zulaessigen Strecke ab
+    schritte = [k * fs.SCHRITT_M for k in range(1, int(round(ohne / fs.SCHRITT_M)) + 1)]
+    assert any(_ecke_gerade_zurueck(fahrt, kette, d) > fg.ECKE_MAX_M for d in schritte)
+    # Mit der Grenze: kuerzer, noch eine Rueckfahrt, jede Ecke bis zum Ende innerhalb
+    assert fs.ZUL_MIN_M - 1e-9 <= mit < ohne
+    assert all(_ecke_gerade_zurueck(fahrt, kette, d) <= fg.ECKE_MAX_M
+               for d in schritte if d <= mit + 1e-9)
+    # Die Ecke beendet die Strecke (nicht die Flaeche): der naechste Schritt laege darueber
+    assert _ecke_gerade_zurueck(fahrt, kette, mit + fs.SCHRITT_M) > fg.ECKE_MAX_M
+
+
+def test_gerade_angefahren_mit_eckenpruefung_unveraendert():
+    """Gerade angefahren aendert die Eckengrenze nichts (Tabelle 2.2 bleibt)."""
+    from robot_navigation import freikommen_gleichlauf as fg
+    for fahrt in (Fahrt().gerade(1.0), Fahrt().gerade(0.25), Fahrt().gerade(0.6)):
+        assert (fahrt.spur.rueckweg_m(*fahrt.lage, fahrt.zeit, ecke_max_m=fg.ECKE_MAX_M)
+                == fahrt.rueckweg())
+
+
+@pytest.mark.parametrize('radius, laenge, vorher', [
+    (2.0, 0.8, 0.0), (3.0, 0.8, 0.0), (5.0, 0.8, 0.0), (10.0, 0.8, 0.0), (0.4, 0.10, 0.30)])
+def test_nach_boegen_faellt_nur_weg_was_die_eckenpruefung_abbraeche(radius, laenge, vorher):
+    """Die Grenze nimmt nur Strecke weg, auf der die Eckenpruefung des Fahrtors die gerade
+    Rueckfahrt ohnehin abgebrochen haette; was bleibt, kommt zu Ende. Nach flachen Boegen
+    (Halbmesser 2 bis 5 m) bleibt so keine gerade Rueckfahrt: Bisher liess das Tor 0,20 bis
+    0,36 m zu, die Eckenpruefung braeche nach 0,06 bis 0,18 m ab."""
+    from robot_navigation import freikommen_gleichlauf as fg
+    fahrt = Fahrt().gerade(0.5).bogen(radius, laenge)
+    if vorher:
+        fahrt.gerade(vorher)
+    alt, _grund, kette = fahrt.rueckweg()
+    neu, grund, _ = fahrt.spur.rueckweg_m(*fahrt.lage, fahrt.zeit, ecke_max_m=fg.ECKE_MAX_M)
+    assert neu <= alt
+    schritte = [k * fs.SCHRITT_M for k in range(1, int(round(alt / fs.SCHRITT_M)) + 1)]
+    if neu < alt:
+        assert any(_ecke_gerade_zurueck(fahrt, kette, d) > fg.ECKE_MAX_M for d in schritte)
+    assert all(_ecke_gerade_zurueck(fahrt, kette, d) <= fg.ECKE_MAX_M
+               for d in schritte if d <= neu + 1e-9)
+    assert grund in ('', fs.GRUND_SPUR_ZU_KURZ) and (neu == 0.0) == (grund != '')

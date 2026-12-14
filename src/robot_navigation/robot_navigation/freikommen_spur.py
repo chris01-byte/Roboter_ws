@@ -349,12 +349,24 @@ class Spur:
         return tuple(glieder), achsweg, ''
 
     def rueckweg_m(self, x: float, y: float, gier: float, jetzt: float, *,
-                   heck_punkte: int = HECK_PUNKTE
+                   heck_punkte: int = HECK_PUNKTE,
+                   ecke_max_m: Optional[float] = None
                    ) -> Tuple[float, str, Tuple[Lage, ...]]:
         """(zulaessig_m, Grund, Kette) fuer eine gerade Rueckfahrt aus (x, y, Gier).
 
         Unter ``ZUL_MIN_M`` ist nichts zulaessig (0, Grund spur_zu_kurz);
         hoechstens ``RUECK_MAX_M``. Grund leer heisst zulaessig.
+
+        Mit ``ecke_max_m`` (das Fahrtor gibt freikommen_gleichlauf.ECKE_MAX_M)
+        reicht die Rueckfahrt nur so weit, wie auf der geraden Rueckfahrt jede
+        Ecke hoechstens so weit neben derselben Ecke der Spurlagen liegt
+        (eckenabstand_m), wie das Fahrtor waehrend der Fahrt prueft. Sonst liess
+        die Kette (Gier bis GIER_GRENZE_RAD) eine Strecke zu, die die
+        Eckenpruefung dann abbrach, obwohl Amadeus gerade fuhr: nach einem
+        Bogen liegt der Weg derselben Ecke neben der geraden Rueckfahrt
+        (Befund der Freikommen-Reihe auf G4, 14.12.2026: zulaessig 0,36 m,
+        Abbruch ecke nach 0,307 m mit 8,7 mm, Ausschwenken 0,0 mm). Nur
+        strenger, nie lockerer; die Pruefung waehrend der Fahrt bleibt.
         """
         glieder, achsweg, grund = self.kette(x, y, gier, jetzt)
         if grund:
@@ -362,6 +374,7 @@ class Spur:
         if not glieder:
             return 0.0, GRUND_SPUR_ZU_KURZ, glieder
         grenze = min(RUECK_MAX_M, achsweg)
+        c, s = math.cos(gier), math.sin(gier)
         bester = 0.0
         schritt = 1
         while schritt * SCHRITT_M <= grenze + 1e-9:
@@ -369,6 +382,10 @@ class Spur:
             if not all(
                     any(im_gehaeuse(px, py, glied, RAND_M) for glied in glieder)
                     for px, py in heckpunkte(x, y, gier, zurueck, heck_punkte)):
+                break
+            if ecke_max_m is not None and not (eckenabstand_m(
+                    glieder, (x, y, gier), x - c * zurueck, y - s * zurueck, gier)
+                    <= ecke_max_m):
                 break
             bester = zurueck
             schritt += 1
