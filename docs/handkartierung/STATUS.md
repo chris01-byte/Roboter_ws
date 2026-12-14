@@ -16,8 +16,11 @@ ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
   dahin regelt das der Auftrag (ein Durchgang mit ABBRUCH ist kein Beleg).
 - **Dazu entschieden (KONZEPT 10.25):** Die echte Wohnung prüft höchstens
   eine schon entschiedene Änderung zusätzlich und ist nie Quelle eines
-  Werts; zuerst bestehen Änderungen auf gespielten Grundrissen. Ob die
-  2D-Karte für eine Gegenprobe in eine Cloud-Sitzung darf, ist offen.
+  Werts; zuerst bestehen Änderungen auf gespielten Grundrissen. Die Karte
+  bleibt zu Hause (Christopher: „Ja so vorgehen“): In der Cloud entsteht
+  eine Familie gespielter Grundrisse mit den gemessenen Arten von Stellen
+  (G4, in Arbeit), die echte Wohnung kommt später nur als Gegenprobe am
+  Jetson dazu.
 - **Gegenproben an der echten Wohnung bisher:** keine.
 
 **14.12.2026 (abends): K-6o ausgeführt (mit Antrieb, neuer Build) und

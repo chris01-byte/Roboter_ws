@@ -1810,13 +1810,13 @@ Wohnungen gebaut, nicht auf diese abgestimmt. Für jeden Agenten gilt:
    5 aus AGENTS.md gilt weiter: keine Karte der echten Wohnung im
    Repository, in Commits, im Chat oder in Berichten. Ergebnisse einer
    Gegenprobe kommen nur als Zählungen und Arten von Stellen zurück (keine
-   Koordinaten, keine Bilder). Ob die 2D-Karte für eine Gegenprobe in eine
-   Cloud-Sitzung darf, ist offen und wird von Christopher eigens
-   entschieden. Dann gälte: nur das 2D-Raster und die Raumumrisse, nie die
-   RTAB-Map-Datenbank (sie enthält Kamerabilder); nur im Arbeitsordner der
-   Sitzung, danach gelöscht.
+   Koordinaten, keine Bilder). Die 2D-Karte kommt auch für eine
+   Gegenprobe in keine Cloud-Sitzung (entschieden am 14.12.2026, unten).
+   Will Christopher das später anders, gälte: nur das 2D-Raster und die
+   Raumumrisse, nie die RTAB-Map-Datenbank (sie enthält Kamerabilder); nur
+   im Arbeitsordner der Sitzung, danach gelöscht.
 
-**Vorüberlegung (Agent, nicht entschieden):**
+**Vorüberlegung (Agent):**
 
 - Machbar: `raumfahrt_sim.py` baut seine Welt heute aus einem Grundriss
   (Wände, Türen, Möbel) und rendert daraus die Karte. Für die echte Wohnung
@@ -1839,6 +1839,16 @@ Wohnungen gebaut, nicht auf diese abgestimmt. Für jeden Agenten gilt:
   einer Ecke, schmaler Durchgang zwischen Möbeln, vorstehende Türzarge), je
   mit Streuung; das verlangt 10.14 ohnehin. Die echte Wohnung danach nur als
   Gegenprobe.
+
+**Entschieden (14.12.2026):** Auf die Frage „Soll ich so vorgehen: erst
+gespielte Grundrisse, deine Wohnung später nur als Gegenprobe am Jetson,
+und die Karte bleibt zu Hause?“ antwortete Christopher wörtlich: „Ja so
+vorgehen“. Damit gilt: Die Karte der echten Wohnung kommt in keine
+Cloud-Sitzung. Zuerst entsteht in der Cloud eine Familie gespielter
+Grundrisse aus den gemessenen Arten von Stellen, je mit Streuung (G4). Die
+echte Wohnung kommt erst danach als Gegenprobe am Jetson dazu; dafür muss
+die Simulation dort laufen (eigener Auftrag, eigene Freigabe des Bereichs:
+nur bei ruhendem Roboter, ohne `base_hardware`).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

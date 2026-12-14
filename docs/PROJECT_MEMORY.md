@@ -3302,6 +3302,7 @@ echte Wohnung prüft höchstens eine schon entschiedene Änderung zusätzlich
 und ist nie Quelle eines Werts. Jede Änderung am Fahren besteht zuerst auf
 mehreren gespielten Grundrissen. Ein Befund der Gegenprobe wird als Art
 einer Stelle mit Streuung nachgebaut, nicht als Maß übernommen. Jede
-Gegenprobe wird gezählt. Die Karte bleibt zu Hause (Regel 5), bis er anders
-entscheidet; ob die 2D-Karte für eine Gegenprobe in eine Cloud-Sitzung
-darf, ist offen.
+Gegenprobe wird gezählt. Die Karte bleibt zu Hause (Regel 5): Auf die
+Frage, ob erst gespielte Grundrisse kommen und die echte Wohnung später nur
+als Gegenprobe am Jetson, antwortete er „Ja so vorgehen“. Die Karte kommt
+also in keine Cloud-Sitzung.
