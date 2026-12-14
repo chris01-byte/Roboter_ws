@@ -157,6 +157,15 @@ GRUND_TEXT = {
     'fehler': 'Fehler im Fahrtor',
     'rueckfahrt': 'schon zurückgesetzt, seither nicht vorwärts gefahren',
     'zeit_rueckwaerts': 'Zeitfehler der Odometrie',
+    # Anlauf-Sicherung des Fahrtors (KONZEPT 10.20 b, robot_navigation/
+    # freikommen_gleichlauf.py): Gruende, mit denen das Tor eine Rueckfahrt
+    # beendet oder gar nicht erst beginnt. Der Knoten meldet sie als
+    # tor_gesperrt mit diesem Grund.
+    'anlauf': 'die Räder liefen nicht gleichmäßig an',
+    'gleichlauf': 'ein Rad folgte nicht mehr',
+    'tempo': 'Amadeus war schneller als 0,05 m/s',
+    'ecke': 'eine Ecke wich von der eben befahrenen Spur ab',
+    'raeder_alt': 'Raddrehung fehlt oder ist veraltet',
 }
 
 

@@ -265,6 +265,25 @@ class StandUndTexteTests(unittest.TestCase):
         self.assertEqual(F.grund_text('zeit'), 'Zeit überschritten')
         self.assertEqual(F.grund_text('ohne_fortschritt'), 'rückwärts kein Fortschritt')
 
+    def test_anlauf_sicherung_im_klartext(self):
+        """Anlauf-Sicherung des Fahrtors (KONZEPT 10.20 b): anlauf, gleichlauf,
+        tempo, ecke und raeder_alt haben Klartext; der Knoten meldet sie als
+        tor_gesperrt mit diesem Grund."""
+        texte = {
+            'anlauf': 'die Räder liefen nicht gleichmäßig an',
+            'gleichlauf': 'ein Rad folgte nicht mehr',
+            'tempo': 'Amadeus war schneller als 0,05 m/s',
+            'ecke': 'eine Ecke wich von der eben befahrenen Spur ab',
+            'raeder_alt': 'Raddrehung fehlt oder ist veraltet',
+        }
+        for grund, text in texte.items():
+            self.assertEqual(F.grund_text(grund), text)
+            self.assertEqual(
+                self._end('tor_gesperrt', tor_grund=grund),
+                f'Zurücksetzen abgebrochen (das Fahrtor sperrt: {text}). Amadeus steht.')
+            self.assertIn(f"'{grund}': '{text}'",
+                          _MODUL_QUELLE.read_text(encoding='utf-8'))
+
     def test_texte_woertlich_im_quelltext(self):
         quelle = _MODUL_QUELLE.read_text(encoding='utf-8')
         for text in ('Engstelle: Amadeus setzt kurz zurück',
@@ -646,6 +665,30 @@ class FreikommenMeldungKnotenTests(unittest.TestCase):
         self.finish_goal(handle, self.GoalStatus.STATUS_ABORTED)
         self.assertTrue(manager.message.startswith('NOT-AUS: Raumfahrt beendet; '))
         self.assertNotIn('Festgefahren', manager.message)
+
+    def test_notaus_vor_den_gruenden_der_anlauf_sicherung(self):
+        """NOT-AUS-Text zuerst, auch wenn das Fahrtor die Rueckfahrt mit einem
+        Grund der Anlauf-Sicherung beendet hat (KONZEPT 10.20 b)."""
+        for grund in ('anlauf', 'gleichlauf', 'tempo', 'ecke', 'raeder_alt'):
+            for status in (self.GoalStatus.STATUS_ABORTED,
+                           self.GoalStatus.STATUS_CANCELED):
+                manager = self.manager()
+                handle = self.fahrt(manager, vorher=stand())
+                self.melde(manager, stand('faehrt_zurueck', 1, n_fahrt=1))
+                self.melde(manager, stand('fertig', 1, 'tor_gesperrt', n_fahrt=1,
+                                          tor_grund=grund))
+                manager._on_estop(self.Bool(data=True))
+                self.answer_cancel(handle)
+                self.finish_goal(handle, status)
+                self.assertTrue(manager.message.startswith('NOT-AUS: Raumfahrt beendet'),
+                                (grund, status, manager.message))
+                self.assertNotIn(F.grund_text(grund), manager.message)
+                self.assertNotIn('Zurücksetzen abgebrochen', manager.message)
+        # ohne NOT-AUS derselbe Stand: der Klartext des Grundes
+        self.assertEqual(
+            self._ende('tor_gesperrt', tor_grund='gleichlauf', n_fahrt=1),
+            'Zurücksetzen abgebrochen (das Fahrtor sperrt: ein Rad folgte nicht '
+            'mehr). Amadeus steht.')
 
     def test_abbruch_aus_der_app_heutiger_text(self):
         manager = self.manager()
