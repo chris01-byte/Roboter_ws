@@ -1109,6 +1109,19 @@ ABZUG_NEU_AUF_VORGABE = {
     '/cmd_vel_mission_gate.allow_freikommen': False,
     '/mission_manager.report_freikommen': False,
 }
+# Seit der Grundlinie der Familie G4 (14.12.2026): Parameter, die das Produkt nach dem Abzug
+# der Referenz (Stand bcab73b) neu deklariert und im Kern der Raumfahrt immer setzt, ohne
+# Schalter. Die Referenz bleibt der Stand vor den Paketen (sie enthält keinen Parameter aus
+# ABZUG_NEU_AUF_VORGABE, test_abzug_neu_auf_vorgabe_nur_schalterparameter_der_stufe_pruefen);
+# nur mit genau diesem Wert ist ein solcher Parameter kein Unterschied (Ergebnis
+# produkt_abzug.neu_im_produkt), jeder andere Wert bleibt einer.
+# - hwt_release_without_explorer: Selbstheilung nach einem Sensor-Halt (KONZEPT 10.22,
+#   cmd_vel_mission_gate f53e4b6 und 6ce9ff2; raumfahrt_kern.launch.py setzt ihn auf true).
+#   Ohne den Eintrag scheiterte produkt_wie_abzug seitdem in jedem Lauf mit allen Schaltern
+#   auf Vorgabe (einzige Abweichung eines neuen Abzugs von gleicher_raum gegen die Referenz).
+ABZUG_NEU_IM_PRODUKT = {
+    '/cmd_vel_mission_gate.hwt_release_without_explorer': True,
+}
 
 
 def parameter_wert(p):

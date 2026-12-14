@@ -715,6 +715,42 @@ def test_abzug_neu_auf_vorgabe_nur_schalterparameter_der_stufe_pruefen():
         assert name not in referenz['parameter'][knoten], voll
 
 
+def test_abzug_neu_im_produkt_nur_was_der_kern_immer_setzt():
+    """ABZUG_NEU_IM_PRODUKT (seit der Grundlinie G4): jeder Eintrag fehlt in der Referenz, ist
+    kein Schalterparameter und steht mit genau diesem Wert im Kern der Raumfahrt."""
+    import json
+    gesetzt = {f'/{k}.{n}' for e in mg.SCHALTER_NACHWEIS.values()
+               for k, p in e['parameter'].items() for n in p}
+    referenz = json.loads(mg.ABZUG_REFERENZ.read_text(encoding='utf-8'))
+    kern = (REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py').read_text(
+        encoding='utf-8')
+    assert mg.ABZUG_NEU_IM_PRODUKT
+    for voll, wert in mg.ABZUG_NEU_IM_PRODUKT.items():
+        knoten, _, name = voll.rpartition('.')
+        assert name not in referenz['parameter'][knoten], voll
+        assert voll not in mg.ABZUG_NEU_AUF_VORGABE and voll not in gesetzt, voll
+        assert f"'{name}': {wert!r}," in kern, voll
+
+
+def test_abzug_neu_im_produkt_nur_mit_genau_diesem_wert():
+    """Mit dem Wert des Kerns kein Unterschied, mit jedem anderen schon; der Bericht nennt ihn."""
+    import copy
+    import json
+    import raumfahrt_sim as rs
+    referenz = json.loads(mg.ABZUG_REFERENZ.read_text(encoding='utf-8'))
+    for voll, wert in mg.ABZUG_NEU_IM_PRODUKT.items():
+        knoten, _, name = voll.rpartition('.')
+        gleich = copy.deepcopy(referenz)
+        gleich['parameter'][knoten][name] = wert
+        ergebnis = rs.abzug_mit_referenz(gleich, referenz, 'gleicher_raum')
+        assert ergebnis['wie_referenz'] and ergebnis['neu_im_produkt'] == [voll]
+        anders = copy.deepcopy(referenz)
+        anders['parameter'][knoten][name] = not wert
+        ergebnis = rs.abzug_mit_referenz(anders, referenz, 'gleicher_raum')
+        assert not ergebnis['wie_referenz'] and ergebnis['neu_im_produkt'] == []
+        assert any(name in a for a in ergebnis['abweichungen'])
+
+
 def test_abzug_gleichnamige_knoten_mit_verschiedenen_parametern():
     knoten = ['/launch_ros_1', '/launch_ros_2']
     parameter = {'/launch_ros_1': {'a': 1}, '/launch_ros_2': {'a': 2}}

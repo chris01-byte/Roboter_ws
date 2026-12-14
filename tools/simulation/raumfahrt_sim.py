@@ -130,7 +130,7 @@ from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne R
 # Seit S4: Schalter, Befehlskette, Abzug. Die Tabellen sind auch als raumfahrt_sim.X
 # erreichbar (dieselben Objekte); eingetragen wird in raumfahrt_messgroessen.py.
 from raumfahrt_messgroessen import (  # noqa: E402,F401
-    ABZUG_REFERENZ, KEINE_PARAMETERDIENSTE, KETTE_SCHALTER, KNOTEN_MODULE_SCHALTER,
+    ABZUG_NEU_IM_PRODUKT, ABZUG_REFERENZ, KEINE_PARAMETERDIENSTE, KETTE_SCHALTER, KNOTEN_MODULE_SCHALTER,
     PRODUKT_SCHALTER, SCHALTER_NACHWEIS, ZUSATZ_SCHLUESSEL_SCHALTER, abzug_bauen,
     abzug_neu_auf_vorgabe, abzug_vergleichen, alle_auf_vorgabe, baeume_pruefsummen,
     befehle_haben_vorlaeufer,
@@ -3436,8 +3436,11 @@ def abzug_mit_referenz(daten: dict, referenz: dict, szenario_id: str) -> dict:
     ohne = (['{}.{}'.format(*SZENARIO_ABWEICHUNG[szenario_id][:2])]
             if szenario_id in SZENARIO_ABWEICHUNG else [])
     vorgabe = abzug_neu_auf_vorgabe(daten, referenz)
-    abweichungen = abzug_vergleichen(daten, referenz, ohne + vorgabe)
+    # Seit der Grundlinie G4: neue Parameter, die der Kern immer setzt (ABZUG_NEU_IM_PRODUKT)
+    im_produkt = abzug_neu_auf_vorgabe(daten, referenz, ABZUG_NEU_IM_PRODUKT)
+    abweichungen = abzug_vergleichen(daten, referenz, ohne + vorgabe + im_produkt)
     return {'referenz': str(ABZUG_REFERENZ), 'ausgenommen': ohne, 'neu_auf_vorgabe': vorgabe,
+            'neu_im_produkt': im_produkt,
             'referenz_stand': referenz.get('stand'), 'abweichungen': abweichungen[:200],
             'abweichungen_zahl': len(abweichungen), 'wie_referenz': not abweichungen}
 
