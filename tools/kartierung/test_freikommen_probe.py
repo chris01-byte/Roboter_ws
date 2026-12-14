@@ -356,3 +356,84 @@ def test_import_ohne_rclpy():
     # Das Werkzeug lädt rclpy erst in ros_lauf (Auswertung am Laptop)
     kopf = QUELLE[:QUELLE.index('def ros_lauf(')]
     assert 'import rclpy' not in kopf
+
+
+# --------------------------------------------------------------------------
+# Gleicher Anlauf (Anlauf-Sicherung, KONZEPT 10.19 Befund und 10.20 b): den
+# Vorschlag für den Beleg der Probe gibt es nur, wenn beide Räder gleich anlaufen
+# --------------------------------------------------------------------------
+
+def test_grenze_des_gleichen_anlaufs_aus_dem_fahrtor():
+    gleichlauf = NAVIGATION / 'freikommen_gleichlauf.py'
+    assert fp.ANLAUF_UNTERSCHIED_MAX_S == _konstante(gleichlauf, 'BESTAETIGUNG_S') == 0.2
+
+
+def test_gleicher_anlauf_mit_vorschlag():
+    phasen, gesamt = _phasen()
+    for p in phasen:
+        assert p['anlauf_unterschied_s'] == pytest.approx(0.0, abs=0.06)
+    assert gesamt['gleicher_anlauf'] is True
+    assert gesamt['beleg_vorschlag'] is True
+    text = '\n'.join(fp.zeilen(phasen, gesamt))
+    assert 'Vorschlag Beleg (RUECKWAERTS_PROBE): dieses Archiv' in text
+    assert 'Anlaufunterschied' in text
+
+
+@pytest.mark.parametrize('anlauf_s', [0.8, 1.4, 2.4])
+def test_ungleicher_anlauf_kein_vorschlag(anlauf_s):
+    """Das linke Rad steht zu Beginn des Rückwärtsabschnitts 0,8 / 1,4 /
+    2,4 s; das rechte läuft im Modell nach etwa 0,3 s an (Verzug und Rampe):
+    Frist und Anhalteweg werden noch vorgeschlagen, der Beleg nicht."""
+    phasen, gesamt = _phasen(links_anlauf_s=anlauf_s)
+    for p in phasen:
+        links = p['raeder']['links']['verzug_s']
+        rechts = p['raeder']['rechts']['verzug_s']
+        if links is None:
+            # in kurzen Abschnitten (K, A: 1,5 s) läuft es gar nicht an
+            assert p['anlauf_unterschied_s'] is None
+        else:
+            assert links >= anlauf_s - 0.05
+            assert p['anlauf_unterschied_s'] == pytest.approx(links - rechts, abs=1e-3)
+            assert p['anlauf_unterschied_s'] > fp.ANLAUF_UNTERSCHIED_MAX_S
+    assert gesamt['groesster_anlauf_unterschied_s'] > fp.ANLAUF_UNTERSCHIED_MAX_S
+    assert gesamt['gleicher_anlauf'] is False
+    assert gesamt['beleg_vorschlag'] is False
+    text = '\n'.join(fp.zeilen(phasen, gesamt))
+    assert 'KEIN Vorschlag Beleg (RUECKWAERTS_PROBE): die Räder liefen nicht gleich an' in text
+    assert 'Vorschlag Beleg (RUECKWAERTS_PROBE): dieses Archiv' not in text
+
+
+def test_kleiner_unterschied_unter_der_grenze_mit_vorschlag():
+    _phasen_, gesamt = _phasen(links_anlauf_s=0.1)
+    assert gesamt['groesster_anlauf_unterschied_s'] <= fp.ANLAUF_UNTERSCHIED_MAX_S
+    assert gesamt['beleg_vorschlag'] is True
+
+
+def test_ungleicher_anlauf_in_einer_phase_reicht():
+    ergebnis = fp.modell_ergebnis('FK-P', 1)
+    ergebnis['laeufe'][1] = fp.modell_lauf('V', links_anlauf_s=1.4)
+    phasen, gesamt = fp.auswerten(ergebnis)
+    assert [p['anlauf_unterschied_s'] > 0.2 for p in phasen] == [False, True, False, False]
+    assert gesamt['beleg_vorschlag'] is False
+
+
+def test_rad_ohne_anlauf_und_nicht_fahren_kein_vorschlag():
+    _p, ohne = _phasen(links_faktor=0.0)
+    assert ohne['gleicher_anlauf'] is False and ohne['beleg_vorschlag'] is False
+    _p, lang = _phasen(verzug_s=2.8)
+    assert lang['gleicher_anlauf'] is True and lang['nicht_fahren'] is True
+    assert lang['beleg_vorschlag'] is False
+    text = '\n'.join(fp.zeilen(_p, lang))
+    assert 'KEIN Vorschlag Beleg (RUECKWAERTS_PROBE): nicht fahren' in text
+
+
+def test_freies_labor_gleicher_anlauf():
+    phasen, gesamt = fp.auswerten(fp.modell_ergebnis('FK-L', 1))
+    assert gesamt['beleg_vorschlag'] is True
+    phasen, gesamt = fp.auswerten(fp.modell_ergebnis('FK-L', 1, links_anlauf_s=1.4))
+    assert gesamt['beleg_vorschlag'] is False
+
+
+def test_leerer_lauf_kein_vorschlag():
+    phasen, gesamt = fp.auswerten({'laeufe': []})
+    assert gesamt['gleicher_anlauf'] is False and gesamt['beleg_vorschlag'] is False

@@ -53,7 +53,11 @@ durchreicht (``/cmd_vel``). Daraus Vorschläge: Anhalteweg = größter
 Nachlauf nach einer gesendeten Null (S, V, K, L; nicht A, siehe
 ``vorschlaege``), auf 5 mm aufgerundet, mindestens der gerechnete Wert
 0,02 m; Frist ohne Fortschritt = größter Verzug + 0,5 s (über 3,0 s oder ein
-Rad ohne Bewegung: nicht fahren, neu entscheiden).
+Rad ohne Bewegung: nicht fahren, neu entscheiden). Den Vorschlag, dieses
+Archiv als Beleg der Antriebsprobe (RUECKWAERTS_PROBE) zu nehmen, gibt es nur,
+wenn beide Räder gleich anlaufen: in jeder Phase Anlaufverzug je Rad gemessen
+und links und rechts höchstens ANLAUF_UNTERSCHIED_MAX_S auseinander
+(Anlauf-Sicherung, KONZEPT 10.19 Befund und 10.20 b).
 
 Schutz: Vor dem ersten Befehl prüft das Werkzeug: base_hardware mit Antrieb
 (dry_run aus, RS485 bereit, Radsensoren gesund, Anfahrzeit 100 ms), beide
@@ -98,6 +102,7 @@ for _pfad in (HIER, REPO / 'src' / 'robot_navigation'):
         sys.path.insert(0, str(_pfad))
 
 import antriebsprobe_richtung as basis  # noqa: E402
+from robot_navigation import freikommen_gleichlauf  # noqa: E402
 from robot_navigation import freikommen_spur  # noqa: E402
 
 KNOTEN = 'freikommen_probe'
@@ -161,6 +166,14 @@ NACHLAUF_BIS_S = 3.0         # so lange nach der Null wird der Nachlauf gemessen
 ANHALTEWEG_RASTER_M = 0.005
 OHNE_FORTSCHRITT_ZUSCHLAG_S = 0.5
 OHNE_FORTSCHRITT_HOECHSTENS_S = 3.0
+# Gleicher Anlauf (Anlauf-Sicherung, KONZEPT 10.20 b): Laufen die Räder
+# höchstens so weit nacheinander an, sind sie gleich angelaufen. Grenze: die
+# Bestätigungszeit des Fahrtors (freikommen_gleichlauf.BESTAETIGUNG_S, 0,2 s):
+# Ein Rad, das später als ein bestätigtes anläuft, hält dort den Anlauf auf.
+# Am Roboter gemessen: Richtungswechsel am Rad meist 0,15 s, einmal 1,05 s
+# (K-6j), mit der Rampe des Glätters 1,25 bis 3 s (K-6h). Ungleicher Anlauf:
+# kein Vorschlag für den Beleg der Probe, neu entscheiden.
+ANLAUF_UNTERSCHIED_MAX_S = freikommen_gleichlauf.BESTAETIGUNG_S
 MONITOR_DURCH_AB = 0.04      # /cmd_vel mindestens so weit rückwärts: Monitor reicht durch
 GLAETTER_FRIST_S = 0.5       # nur Modell: velocity_timeout (nav2_params_real.yaml)
 
@@ -400,6 +413,9 @@ def auswerten_phase(kennung, proben, zaehler, parameter, glaetter=(), monitor=()
                                    index, je_zaehlwert))
         raeder[rad] = info
     ergebnis['raeder'] = raeder
+    verzug = [raeder[r].get('verzug_s') for r in basis.RAD]
+    ergebnis['anlauf_unterschied_s'] = (round(abs(verzug[0] - verzug[1]), 3)
+                                        if all(v is not None for v in verzug) else None)
     ist = [raeder[r].get('ist_rpm') for r in basis.RAD]
     ergebnis['gleichlauf'] = (round(abs(ist[0]) / abs(ist[1]), 3)
                               if all(i is not None for i in ist) and abs(ist[1]) > 1e-6 else None)
@@ -453,15 +469,28 @@ def vorschlaege(phasen):
     frist = None if not verzug else round(max(verzug) + OHNE_FORTSCHRITT_ZUSCHLAG_S, 3)
     monitor = [p.get('monitor_reicht_durch') for p in phasen
                if p.get('monitor_reicht_durch') is not None]
+    nicht_fahren = (frist is None or fehlt_verzug
+                    or frist > OHNE_FORTSCHRITT_HOECHSTENS_S)
+    # Gleicher Anlauf: jede Phase mit Rädern hat für beide einen Verzug, und
+    # sie liegen höchstens ANLAUF_UNTERSCHIED_MAX_S auseinander
+    mit_raedern = [p for p in phasen if p.get('raeder')]
+    unterschiede = [p.get('anlauf_unterschied_s') for p in mit_raedern]
+    gemessen = [u for u in unterschiede if u is not None]
+    gleicher_anlauf = bool(mit_raedern) and len(gemessen) == len(unterschiede) and all(
+        u <= ANLAUF_UNTERSCHIED_MAX_S + 1e-9 for u in gemessen)
     return {
         'anhalteweg_m': anhalteweg,
         'ohne_fortschritt_s': frist,
-        'nicht_fahren': (frist is None or fehlt_verzug
-                         or frist > OHNE_FORTSCHRITT_HOECHSTENS_S),
+        'nicht_fahren': nicht_fahren,
         'groesster_nachlauf_m': max(nachlauf) if nachlauf else None,
         'groesster_verzug_s': max(verzug) if verzug else None,
         'nachlauf_ohne_befehl_m': max(ohne_befehl) if ohne_befehl else None,
         'monitor_reicht_durch': all(monitor) if monitor else None,
+        'groesster_anlauf_unterschied_s': max(gemessen) if gemessen else None,
+        'gleicher_anlauf': gleicher_anlauf,
+        # Vorschlag: dieses Archiv als Beleg der Antriebsprobe rückwärts; nur
+        # bei gleichem Anlauf und wenn nichts gegen das Fahren spricht
+        'beleg_vorschlag': gleicher_anlauf and not nicht_fahren,
     }
 
 
@@ -501,6 +530,7 @@ def zeilen(phasen, gesamt):
             teile.append(f"{rad} Verzug {_zahl(info['verzug_s'])} s, 90 % nach "
                          f"{_zahl(info['bis_90_s'])} s, Nachlauf {_zahl(info['nachlauf_m'], 3)} m "
                          f"in {_zahl(info['nachlauf_s'])} s")
+        teile.append(f"Anlaufunterschied {_zahl(p.get('anlauf_unterschied_s'))} s")
         teile.append(f"Gleichlauf {_zahl(p.get('gleichlauf'))}")
         teile.append(f"Rampe des Glätters auf {_zahl(p.get('rampe_auf_mps2'))} m/s², ab "
                      f"{_zahl(p.get('rampe_ab_mps2'))} m/s²")
@@ -523,6 +553,17 @@ def zeilen(phasen, gesamt):
              f"(größter Verzug {_zahl(gesamt['groesster_verzug_s'])} s + 0,5 s)"
              + (' – NICHT FAHREN, neu entscheiden (über 3,0 s oder ein Rad bewegte sich nicht)'
                 if gesamt['nicht_fahren'] else ''))
+    grenze = _zahl(ANLAUF_UNTERSCHIED_MAX_S)
+    unterschied = _zahl(gesamt.get('groesster_anlauf_unterschied_s'))
+    if gesamt.get('beleg_vorschlag'):
+        z.append(f'Vorschlag Beleg (RUECKWAERTS_PROBE): dieses Archiv – beide Räder liefen '
+                 f'gleich an (größter Anlaufunterschied {unterschied} s, Grenze {grenze} s)')
+    elif not gesamt.get('gleicher_anlauf'):
+        z.append(f'KEIN Vorschlag Beleg (RUECKWAERTS_PROBE): die Räder liefen nicht gleich an '
+                 f'(größter Anlaufunterschied {unterschied} s, Grenze {grenze} s, oder ein Rad '
+                 'ohne gemessenen Anlauf) – neu entscheiden')
+    else:
+        z.append('KEIN Vorschlag Beleg (RUECKWAERTS_PROBE): nicht fahren (siehe Frist)')
     z.append('Die Konstanten setzt ein eigener Commit mit diesem Archiv als Beleg '
              '(RUECKWAERTS_PROBE); dieses Werkzeug ändert nichts.')
     return z
@@ -552,11 +593,12 @@ def modell_parameter():
 
 
 def modell_lauf(kennung, verzug_s=0.15, nachlauf_s=0.2, rampe=0.12, zaehler=ZAEHLER_MODELL,
-                parameter=None, strecke_m=None, links_faktor=1.0):
+                parameter=None, strecke_m=None, links_faktor=1.0, links_anlauf_s=0.0):
     """Ein Lauf gegen ein einfaches Modell: Glätter mit Rampe und Frist, Rad
     folgt nach ``verzug_s``, beim Langsamerwerden verzögert (nach
     ``nachlauf_s`` auf 5 %). ``links_faktor`` (nur Tests): Anteil, mit dem das
-    linke Rad folgt."""
+    linke Rad folgt; ``links_anlauf_s`` (nur Tests): so lange steht das linke
+    Rad zu Beginn des Rückwärtsabschnitts noch (läuft verzögert an)."""
     parameter = parameter or modell_parameter()
     if parameter is None:
         raise RuntimeError(f'Modell braucht {BASIS_PARAMETER}')
@@ -595,12 +637,15 @@ def modell_lauf(kennung, verzug_s=0.15, nachlauf_s=0.2, rampe=0.12, zaehler=ZAEH
             if abs(rad_v) < 1e-4:
                 rad_v = 0.0
         rpm = rad_v / umfang * 60 * parameter['gear_ratio']
-        enc[0] += links_faktor * rpm / 60 / RATE_HZ * zaehler
+        rueck = rueck_abschnitt(kennung)
+        links = links_faktor * (0.0 if rueck is not None
+                                and rueck[0] <= t < rueck[0] + links_anlauf_s else 1.0)
+        enc[0] += links * rpm / 60 / RATE_HZ * zaehler
         enc[1] -= rpm / 60 / RATE_HZ * zaehler          # rechts gespiegelt
         x += rad_v / RATE_HZ
         soll = v_glatt / umfang * 60 * parameter['gear_ratio']
         proben.append({'t': round(t, 4), 'soll': (soll, -soll),
-                       'reg': (links_faktor * rpm, -rpm),
+                       'reg': (links * rpm, -rpm),
                        'enc': (int(round(enc[0])) & 0xFFFFFFFF, int(round(enc[1])) & 0xFFFFFFFF),
                        'cmd': (ziel, 0.0), 'aus': False, 'ok': True, '_v': rad_v})
         odom.append((round(t, 3), x, 0.0, 0.0))
