@@ -83,8 +83,8 @@ in jeder Wohnung gelten, Prüfung an mehr als einem Grundriss.
 Die Neuauswertung K-6k (ohne Antrieb) hat Küchentür und Versetzen vermessen
 (KONZEPT 2.23); seither sind in der Cloud die angepasste Simulation und
 die Pakete Wiederfinden und Freikommen gebaut (KONZEPT 10.15 bis 10.19), je
-mit eigenem Schalter (Vorgabe aus); der Auftrag K-6l bringt die Stufe
-`suchen` erstmals an den Roboter, ohne Antrieb.
+mit eigenem Schalter (Vorgabe aus); die Stufe `suchen` lief mit K-6l
+erstmals am Roboter, ohne Antrieb.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Sitzung mit Antrieb braucht eine eigene festgehaltene Freigabe

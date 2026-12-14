@@ -1577,13 +1577,12 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Entschieden am 13.12.2026 (KONZEPT 10.20): Das gebogene Zurücksetzen ruht;
-das gerade wird berichtigt. In der Cloud: (a) Werkzeug, das an jeder
-Aufgabe des Reglers („Controller patience exceeded“) die Befehle des
-Reglers davor und den Auslöser des Freikommens genau zu diesem Zeitpunkt
-nachrechnet, dazu die Nachrechnung der Lageprüfung im Stand berichtigen;
-(b) die Sicherung beim Anlauf der Räder im geraden Freikommen (Fahrtor,
-Knoten, Probe; Vorgabe aus). Danach ein Auftrag ohne Antrieb am Jetson:
-(a) an K-6j, die Stufe `suchen` mit einer festen Liste von Handgriffen und
-`bewegung_scharf`. Erst mit dem Ergebnis wird der Auslöser berichtigt. Am
-Roboter gibt es bis dahin keinen Auftrag (siehe [AUFTRAG.md](AUFTRAG.md)).
+Am Jetson der Auftrag K-6m ([AUFTRAG.md](AUFTRAG.md), ohne Antrieb, ohne
+Build, Release von K-6l): Stufe `suchen` mit `bewegung_scharf`, Christopher
+versetzt Amadeus nach einer festen Liste von fünf Handgriffen (Drehen,
+gerade schieben, Tragen in einen anderen Raum, Drehen dort, zurück). In der
+Cloud parallel und ohne Wirkung auf K-6m (KONZEPT 10.20): das Werkzeug, das
+den Auslöser des Freikommens an K-6j nachrechnet, und die Sicherung beim
+Anlauf der Räder im geraden Freikommen (Vorgabe aus). Die Cloud-Umgebung
+wurde am 13./14.12.2026 ersetzt; die unterbrochene Bauarbeit dafür war
+nicht gesichert und wird neu begonnen.
