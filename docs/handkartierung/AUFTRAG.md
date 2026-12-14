@@ -28,8 +28,9 @@ Build von K-6l, `da15e53`, unverändert, Schritt 1 prüft das).
 nach einem Versetzen von Hand bemerkte die Software nichts und gab weiter
 frei (KONZEPT 2.22). Seither prüft der Wächter die Lage laufend gegen den
 Laser, sucht nach einem Verlust im Stand selbst neu (Stufe `suchen`) und
-entzieht die Freigabe, sobald Amadeus ohne Fahrbefehl bewegt wird
-(`bewegung_scharf`). Beides ist ohne Antrieb belegt (K-6l: bei befohlener
+entzieht die Freigabe, sobald Amadeus ohne Fahrbefehl gedreht oder gefahren
+wird (`bewegung_scharf`; gerades Schieben ohne Drehung bemerkt der Zusatz
+nicht sicher, KONZEPT 10.17). Beides ist ohne Antrieb belegt (K-6l: bei befohlener
 Fahrt nie ausgelöst, nachgerechnet an K-6i/K-6j; K-6m: fünf Handgriffe
 bemerkt und wiedergefunden). **Neu in dieser Fahrt ist nur das: Wiederfinden
 `suchen` mit `bewegung_scharf` bei Raumfahrten mit Antrieb.** Umsehen
@@ -40,8 +41,11 @@ bemerkt und wiedergefunden). **Neu in dieser Fahrt ist nur das: Wiederfinden
   widerlegt sie zweimal hintereinander), hält Amadeus an; die Fahrt endet,
   die App sagt es. Steht er dann, sucht er im Stand selbst neu (er dreht
   dabei nicht). Danach den Raum neu antippen.
-- Wird Amadeus ohne Fahrbefehl bewegt, entzieht der Wächter sofort die
-  Freigabe und sucht neu, sobald er steht.
+- Wird Amadeus ohne Fahrbefehl gedreht, entzieht der Wächter sofort die
+  Freigabe und sucht neu, sobald er steht; gerades Schieben ohne Drehung
+  bemerkt er nicht sicher.
+- Nach „Standort wiedergefunden“ tippt Christopher erst neu, wenn die App
+  den Standort als bestätigt zeigt und der Punkt auf der Karte stimmt.
 - Meldet die App „braucht Hilfe“, darf Christopher ihn versetzen (KONZEPT
   10.17).
 
@@ -58,7 +62,9 @@ Küchentür in K-6j); zurücksetzen kann er sich heute noch nicht.
 **Fragen dieses Auftrags** (beantwortet die Auswertung mit Zahlen, nicht der
 Agent durch Deuten):
 1. Hält die Lageprüfung in guten Fahrten still (kein Verlust ohne Anlass)?
-   (Auswertung 5 je Fahrt: „Lageprüfung des Lokalisierers aufgezeichnet“.)
+   (Auswertung 5 je Fahrt: „Lageprüfung aufgezeichnet
+   (/localization/pose_check_json, Lokalisierer): …“; für die ganze
+   Aufzeichnung „Lageprüfung des Lokalisierers aufgezeichnet: …“.)
 2. Löst `bewegung_scharf` je in einer Fahrt aus? (Auswertung 5: „Bewegung
    ohne Befehl … davon in Fahrten …“; K-6l: 0.)
 3. Wie oft entzog der Wächter die Freigabe, suchte neu, fand Amadeus wieder
@@ -73,7 +79,7 @@ Agent durch Deuten):
 | Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6n.md` mit der ganzen Ausgabe der Auswertung und den Antworten auf die Fragen 1 bis 5 |
 | Nicht-Ziele | kein Build, keine Änderung an Code, Parametern oder env-Dateien; keine andere Stufe als `suchen` mit `--bewegung-scharf`, kein `--heck-bestaetigt`, kein `--freikommen`; kein NOT-AUS-Test, kein Kollisionstest; kein `ros2 topic pub`, kein `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`; die Aufzeichnung nicht kopieren, nicht hochladen, nicht ansehen (nur `auswerten`); keine Bewertung „bestanden“ |
 | Rückfall | Neu am Jetson nur `$SH_PR/k6n/` im Prüfordner von `k6l.env` (darin die Aufzeichnung) und der Bericht; löschen genügt. Die neu gesetzten Fahrziele bleiben im Raumspeicher (Christophers Daten). Halt jederzeit: Funk-Not-Halt, Not-Halt am Roboter, NOT-AUS der App |
-| Bereich und Freigabe | **Mit Antrieb, freies Erproben (KONZEPT 10.13):** Raumfahrten zu den Räumen der gebundenen Karte mit Fahrziel (die präparierte Wohnung, 10.6), ausgelöst nur von Christopher in der App („Hinfahren“), wohin, wie oft und in welcher Reihenfolge er will; der Agent bittet nicht um einzelne Fahrten. LAB-1 deckt diese Fahrt nicht; freigegeben wird sie durch Christophers Antwort „Fahrt freigegeben“ auf Nachricht A. Bedingungen: außer Christopher niemand in den Räumen, durch die Amadeus fährt, auch kein Tier; die Türen auf seinem Weg ganz offen und das Türblatt gesichert; nichts Niedriges im Weg (der Laser sieht nur auf etwa 75 cm Höhe); Christopher mindestens einen Meter von Amadeus und von seinem Weg, nie zwischen ihm und der Tür bzw. dem Fahrziel, nie in einer Tür, und nie bei Amadeus, solange eine Mission läuft; NOT-AUS der App und Funk-Not-Halt (sonst der Not-Halt am Roboter in zwei, drei Schritten) griffbereit. Von Hand versetzen nur bei „braucht Hilfe“ und nur, wenn keine Fahrt läuft (KONZEPT 10.17) |
+| Bereich und Freigabe | **Mit Antrieb, freies Erproben (KONZEPT 10.13):** Raumfahrten zu den Räumen der gebundenen Karte mit Fahrziel (die präparierte Wohnung, 10.6), ausgelöst nur von Christopher in der App („Hinfahren“), wohin, wie oft und in welcher Reihenfolge er will; der Agent bittet nicht um einzelne Fahrten. LAB-1 deckt diese Fahrt nicht; freigegeben wird sie durch Christophers Antwort „Fahrt freigegeben“ auf Nachricht A. Bedingungen: in allen Räumen mit Fahrziel und auf den Wegen dazwischen niemand außer Christopher, auch kein Tier; die Türen auf seinem Weg ganz offen und das Türblatt gesichert; nichts Niedriges im Weg (der Laser sieht nur auf etwa 75 cm Höhe); Christopher mindestens einen Meter von Amadeus und von seinem Weg, nie zwischen ihm und der Tür bzw. dem Fahrziel, nie in einer Tür, und nie bei Amadeus, solange eine Mission läuft; NOT-AUS der App und Funk-Not-Halt (sonst der Not-Halt am Roboter in zwei, drei Schritten) griffbereit. Von Hand versetzen nur bei „braucht Hilfe“ und nur, wenn keine Fahrt läuft (KONZEPT 10.17), und nach dem Ende des Starts (Nachricht E) |
 
 ## Regeln
 
@@ -91,7 +97,7 @@ Agent durch Deuten):
   hinein. Aus dem Protokoll des Starts nur die Zeilen unten (Fehlerzeilen
   mit `#` statt Kommazahlen). **Die Aufzeichnung (`$D/aufz/`) wird nie
   geöffnet, kopiert oder angezeigt**; aus ihr kommt nur, was `auswerten`
-  ausgibt.
+  ausgibt; die Datei `messung.json` der Auswertung bleibt am Jetson.
 - **Die Aufzeichnung nicht während der Aufnahme auswerten** (SQLite-Sperre):
   `auswerten` erst in Schritt 8, nachdem `aufz.txt` „Aufzeichnung beendet“
   zeigt.
@@ -105,7 +111,8 @@ Agent durch Deuten):
 - **Nachrichten an Christopher** nur diese, im Wortlaut: A, B, C, E (unten),
   V (Verschieben) und N (Neustart) aus Schritt 3, F (nicht frei, Schritt 3),
   die Abbruch-Nachrichten X1 und X2, M (Messung zu Ende), und Rückfragen in
-  den Fällen dieser Regeln. **Nach A, B und V auf seine Antwort warten**;
+  den Fällen dieser Regeln (auch die Frage „War das Nicken oder Schwanken
+  leicht oder stark?“). **Nach A, B und V auf seine Antwort warten**;
   nach C, N, F, X1, X2, M und E nicht. Seine Nachrichten wörtlich mit der
   Uhrzeit, zu der der Agent sie liest (`date +%T`), in den Bericht.
 - **Freies Erproben (KONZEPT 10.13):** Nach C entscheidet Christopher, wohin
@@ -123,10 +130,11 @@ Agent durch Deuten):
     läuft“ ohne „Fahrt zu“ – gilt „Vor der Mission“ nicht), wenn Christopher
     meldet, dass er sich ohne „Hinfahren“ bewegt oder nach einem NOT-AUS
     weiterfährt, oder wenn die App „keine Verbindung“ zeigt und laut
-    Beobachtung noch eine Mission läuft. Ein Weg, den Christopher beim
-    Versetzen von Hand erzeugt (nach „braucht Hilfe“, ohne Befehle ≠0 auf
-    `/cmd_vel`), ist kein Grund für X1; nur „Befehle ≠0 auf /cmd_vel über
-    0“ ohne Mission ist es immer.
+    Beobachtung noch eine Mission läuft. Ein Weg ohne Befehle ≠0 auf
+    `/cmd_vel` ist nur dann kein Grund für X1, wenn Christopher vorher
+    gemeldet hat, dass er Amadeus nach „braucht Hilfe“ versetzt (beim
+    Anheben zählt die Odometrie sonst kaum Weg); „Befehle ≠0 auf /cmd_vel
+    über 0“ ohne Mission ist es immer.
   - **X2:** „Bitte sofort den NOT-AUS in der App drücken.“ – wenn ein
     Werkzeug etwas Unerwartetes zum Antrieb meldet und Amadeus fährt.
   - **Schreibt Christopher „Stopp“** (er hat einen Halt gedrückt) oder
@@ -139,9 +147,29 @@ Agent durch Deuten):
   (NOT-AUS, Funk-Not-Halt, Not-Halt). Die Prüfungen des Agenten sind
   Sperren vor dem nächsten Lesen und Gründe für X1/X2.
 - **„Weg versperrt“, Drehen auf der Stelle und ein Halt, weil der Wächter
-  die Lage verlor, sind erwartet** und kein Abbruch. „NICHT BEREIT“ mit
-  einem Grund zum Wiederfinden oder zur Lageprüfung zwischen den Fahrten ist
-  ebenfalls erwartet (er sucht neu).
+  die Lage verlor, sind erwartet** und kein Abbruch. **„NICHT BEREIT“
+  zwischen den Fahrten** ist nur mit diesen Gründen erwartet: zum
+  Wiederfinden, zur Lageprüfung oder zum Wächter (er sucht neu, „braucht
+  Hilfe“, „kurz warten“), „Startplatz zu eng (…)“, Laserpunkte im Halte-,
+  Kontur- oder Drehbereich (er steht nah an etwas). **Jeder andere Grund**
+  (etwa HWT-Prüfung, Fahrbefehlskette, NOT-AUS-Kette, Kollisionsmonitor,
+  Fahrtor, Anfahrverhalten, Drehgrenze, Umfahren, Lage des Lasers,
+  unbekannte Knoten, Absender): **M** und Schritt 7; läuft dabei eine
+  Mission: **X2**.
+- **Hartes Anhalten:** Meldet Christopher, dass der Aufbau beim Anhalten
+  stark nickt, schwankt oder kippelt, oder dass ein Rad abhebt oder
+  rutscht: keine weitere Fahrt, Schritt 7. Ist seine Antwort dazu unklar:
+  einmal fragen „War das Nicken oder Schwanken leicht oder stark?“; ohne
+  klare Antwort gilt es als stark.
+- **Punkt falsch:** Schreibt Christopher, dass der Punkt in der App nach
+  einem Wiederfinden nicht stimmt: keine weitere Fahrt, M, Schritt 7.
+- **Steckt Amadeus fest** (die Fahrt ist zu Ende, er steht an einer
+  Engstelle) und die App zeigt nicht „braucht Hilfe“: Christopher schiebt
+  ihn nicht (Nachricht A sagt es ihm); er tippt einen anderen Raum an oder
+  schreibt „fertig“. **Bleibt „braucht Hilfe“** nach seinem Versetzen
+  stehen: er versetzt ihn noch einmal mit deutlicher Drehung; bleibt es
+  danach, schreibt er „fertig“ (heute kein Neustart). Nach Nachricht E darf
+  er ihn wegschieben.
 - **Aufzeichnung:** Ab Schritt 4 läuft sie im Hintergrund. Zeigt das Lesen
   „AUFZEICHNUNG LÄUFT NICHT“ oder „Traceback“ größer als 0: **M:** „Die
   Aufzeichnung ist zu Ende. Bitte keine weitere Fahrt antippen; ich beende
@@ -206,8 +234,10 @@ berichten, Ende.
 – du entscheidest, wohin und wie oft. **Neu ist nur:** Er prüft jetzt
 laufend, ob er noch richtig steht. Zweifelt er während einer Fahrt, hält er
 an, die Fahrt endet, und er sucht sich im Stand selbst neu (ohne zu drehen);
-dann tippst du den Raum einfach neu an. Bewegt ihn jemand ohne Fahrbefehl,
-merkt er das sofort und sucht neu. Tempo, Bremsen, NOT-AUS und
+wenn die App den Standort wieder als bestätigt zeigt **und der Punkt auf
+der Karte stimmt**, tippst du den Raum neu an; stimmt der Punkt nicht,
+schreib mir ‚Punkt falsch‘. Dreht ihn jemand ohne Fahrbefehl, merkt er das
+sofort und sucht neu; gerades Schieben ohne Drehen merkt er nicht sicher. Tempo, Bremsen, NOT-AUS und
 Kollisionsmonitor sind wie am 11.12. Zurücksetzen und Umsehen durch Drehen
 sind heute noch aus; an einer engen Tür kann er also wieder hängen bleiben.
 Die Fahrziele setzt du gleich in der App neu (ich sage dir, wann). Bitte:
@@ -217,7 +247,8 @@ Die Fahrziele setzt du gleich in der App neu (ich sage dir, wann). Bitte:
    das Türblatt sichern (Keil oder Stopper hinter bzw. unter dem Blatt,
    nicht im Durchgang); nichts Niedriges im Weg (der Laser sieht nur in
    einer Ebene auf etwa 75 cm Höhe).
-3. Außer dir ist niemand in diesen Räumen, auch kein Tier.
+3. In allen Räumen mit Fahrziel und auf den Wegen dazwischen ist außer dir
+   niemand, auch kein Tier.
 4. Den Not-Halt am Roboter **lösen** (die Radsensoren antworten nur dann).
    Den **Funk-Not-Halt** in die Hand nehmen; hast du ihn nicht, so stehen,
    dass du den Not-Halt am Roboter mit zwei, drei Schritten erreichst.
@@ -235,11 +266,16 @@ zuerst den NOT-AUS drücken. Bewegt er sich, ohne dass du ‚Hinfahren‘
 getippt hast, oder fährt er nach dem NOT-AUS weiter: sofort Funk-Not-Halt
 oder Not-Halt am Roboter, dann mir ‚Stopp‘ schreiben. Verliert die App die
 Verbindung, fährt Amadeus weiter (so entschieden am 08.12.); dann hilft nur
-der Funk-Not-Halt oder der Not-Halt am Roboter. **Von Hand versetzen** nur,
-wenn die App ‚braucht Hilfe‘ zeigt und gerade keine Fahrt läuft: leicht
-anheben, an eine freie Stelle schieben und dabei etwas drehen, einen Meter
-weg, warten, bis die App wieder ‚bestätigt‘ zeigt; sonst ihn heute nicht von
-Hand bewegen. Wenn du fertig bist, schreib mir ‚fertig‘.
+der Funk-Not-Halt oder der Not-Halt am Roboter. Nach einem NOT-AUS ist für
+heute Schluss. **Von Hand versetzen** nur, wenn die App ‚braucht Hilfe‘
+zeigt und gerade keine Fahrt läuft: schreib mir kurz ‚versetze‘, dann
+leicht anheben, an eine freie Stelle schieben und dabei deutlich drehen,
+einen Meter weg, warten, bis die App den Standort wieder als bestätigt
+zeigt. Bleibt ‚braucht Hilfe‘: noch einmal mit deutlicher Drehung; bleibt es
+dann, schreib ‚fertig‘. **Bleibt er an einer Engstelle hängen und die App
+zeigt nicht ‚braucht Hilfe‘: ihn nicht schieben**, sondern einen anderen Raum
+antippen oder ‚fertig‘ schreiben; nach meinem ‚Fertig‘ darfst du ihn
+wegschieben. Wenn du fertig bist, schreib mir ‚fertig‘.
 Wenn du die Fahrt so freigibst, schreib bitte **‚Fahrt freigegeben‘** und
 **‚bereit‘**, sobald Amadeus steht.“
 
@@ -296,7 +332,10 @@ Erwartet:
   Empfänger base_hardware“. **Erwartet ist hier „NICHT BEREIT“ mit dem
   einzigen Grund „kein Raum mit Fahrziel und genug Freiraum (…)“** (die
   Fahrziele fehlen noch; Christopher setzt sie in Schritt 5). Das ist kein
-  Grund für einen Neustart.
+  Grund für einen Neustart: weiter mit Schritt 4. Zeigt `zustand1.txt`
+  schon „BEREIT (mit Antrieb)“ (es gibt doch ein Fahrziel), ebenso weiter
+  mit Schritt 4. Bleibt nach den Wiederholungen unten nur der Fahrziel-Grund
+  übrig: weiter mit Schritt 4.
 
 Sonst:
 - **`start.txt` endet mit „VOR DEM START: NICHT FREI – …“:** Es läuft
@@ -310,8 +349,9 @@ Sonst:
   **ersten Grund** der letzten Datei (der fehlende Fahrziel-Grund zählt
   nicht):
   - **„… Start mit einem SIGINT beenden, Amadeus an eine Stelle schieben …“,
-    „der Wächter braucht Hilfe (Stufe suchen): …“ oder „Startplatz zu eng
-    (…)“:** Schritt 7 ohne Nachricht E und ohne Auswertung, danach **V:**
+    „der Wächter braucht Hilfe (Stufe suchen): …“, „Startplatz zu eng
+    (…)“ oder nach 2 Minuten noch „kurz warten und noch einmal prüfen“:**
+    Schritt 7 ohne Nachricht E und ohne Auswertung, danach **V:**
     „Amadeus findet sich an dieser Stelle nicht eindeutig wieder oder steht
     zu eng. Bitte den Not-Halt drücken, Amadeus etwas näher an die Mitte des
     Labors schieben (Blick in den Raum, rundum 60 cm frei), den Not-Halt
@@ -324,6 +364,7 @@ Sonst:
     Schritt 7 ohne Nachricht E und ohne Auswertung, dann **N:** „Ich starte
     neu, Amadeus bitte nicht bewegen.“, dann Schritt 3 wiederholen.
   - **„Drehgrenze des Reglers: NICHT wie vorgesehen“ oder „nicht lesbar“,
+    „Umfahren: NICHT wie vorgesehen“ oder „nicht lesbar“,
     „Anfahrverhalten des Antriebs: … NICHT wie für Raumfahrten vorgesehen“,
     oder ein Grund mit „Reg 0x001F nicht bestaetigt“:** nicht fahren, kein
     Neustart, die Zeilen wörtlich in den Bericht, Schritt 7, Ende.
@@ -361,7 +402,8 @@ echo "Last: $(cut -d' ' -f1-3 /proc/loadavg)"
 Erwartet: „Aufzeichnung gestartet: Knoten raumfahrt_messung_aufzeichnung,
 PID …, 19 Themen, höchstens 3000 s“, dann „Nach 10 s: … von 19 Themen mit
 Sender“ (fehlen dürfen dort nur Themen, die in der Klammer „(erst bei einer
-Fahrt: …)“ stehen); „Beobachten (nur lesen) …“, keine Zeile „Mission:
+Fahrt: …)“ stehen; eine zweite Klammer „(nur mit wiederfinden ab
+beobachten: …)“ darf es nicht geben, denn die Stufe ist `suchen`); „Beobachten (nur lesen) …“, keine Zeile „Mission:
 läuft“, eine Sekundenzeile mit „Empfänger /cmd_vel: 1 (base_hardware);
 mitlesend: raumfahrt_messung_aufzeichnung“ und „Odometrie: Weg 0,00 m …“.
 
@@ -379,7 +421,9 @@ mitlesend: raumfahrt_messung_aufzeichnung“ und „Odometrie: Weg 0,00 m …“
 **B:** „Amadeus ist gestartet und steht. Bitte jetzt in der App für jeden
 Raum, in den er heute fahren soll, wieder ein **Fahrziel** setzen (so wie
 beim ersten Mal: mitten im Raum, mit Platz rundum). Amadeus bitte dabei
-nicht anfassen. Schreib ‚Fahrziele fertig‘, wenn du so weit bist.“
+nicht anfassen und mindestens einen Meter Abstand halten, nicht vor dem
+Laser stehen. Noch **nicht ‚Hinfahren‘ tippen**, bis ich ‚alles bereit‘
+schreibe. Schreib ‚Fahrziele fertig‘, wenn du so weit bist.“
 
 Nach seiner Antwort:
 
@@ -396,12 +440,18 @@ gesetzt hat, und als letzte Zeile „BEREIT (mit Antrieb)“.
   Fahrziel“ für einen Raum, den er fahren will: ihm die Zeile wörtlich
   schreiben und bitten, das Fahrziel dort neu zu setzen; danach den Block
   mit `Z=zustand2b` (…) wiederholen, höchstens dreimal.
+- Ist mindestens ein Raum fahrbereit, aber „NICHT BEREIT“ mit einem Grund
+  zum Wiederfinden, zur Lageprüfung, zu Laserpunkten im Drehbereich oder
+  „kurz warten“: alle 30 s wiederholen (`Z=zustand2c` …), höchstens
+  3 Minuten.
 - Ist danach mindestens ein Raum fahrbereit und die letzte Zeile „BEREIT
   (mit Antrieb)“: Schritt 6. Sonst: Gründe in den Bericht, Schritt 7.
 
 ## Schritt 6 – Freies Erproben (Nachricht C) und durchgehendes Lesen
 
-**C:** „Danke, alles bereit. Jetzt bist du dran: Tippe in der App die Räume
+**C:** „Danke, alles bereit. Jetzt bist du dran (nach einem Wiederfinden erst
+tippen, wenn die App den Standort als bestätigt zeigt und der Punkt
+stimmt): Tippe in der App die Räume
 an, in die Amadeus fahren soll, wann und wie oft du willst – immer erst den
 nächsten, wenn die Leiste das Ende der vorigen Fahrt zeigt. Ich lese alles
 mit und melde mich nur, wenn etwas nicht stimmt. Achte bitte auf Abstand
@@ -409,14 +459,14 @@ und auf die Handbreit beim Drehen. Wenn dir etwas auffällt (Berührung,
 starkes Nicken beim Anhalten, ‚keine Verbindung‘, ‚braucht Hilfe‘), schreib
 es mir. Schreib ‚fertig‘, wenn du aufhören willst.“
 
-**Leseblock** (alle 60 s, `Z` je Lesung neu: `lesen1`, `lesen2` …; nach
-einer Nachricht von Christopher sofort):
+**Leseblock** (etwa alle 60 s, `Z` je Lesung neu: `lesen1`, `lesen2` …;
+zwischen zwei Lesungen mit `sleep 60` in einem eigenen Aufruf warten, nach
+einer Nachricht von Christopher den Leseblock sofort, ohne zu warten):
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"; Z=lesen1
-sleep 60
 python3 tools/kartierung/raumfahrt_pruefen.py --zustand --antrieb --wiederfinden suchen --bewegung-scharf > "$D/$Z.txt" 2>&1; echo "rc=$?"
-grep -E "^Wiederfinden \(|^Lageprüfung \(Stufe suchen|^Wächter \(Stufe suchen\)|^Wiederfinden laut Ausgabe des Starts \(Zeilen|^Fahrbefehle /cmd_vel|^Unbekannte Knoten|^Mission:|^NICHT BEREIT|^BEREIT" "$D/$Z.txt" | cut -c1-500
+grep -E "^Wiederfinden \(|^Lageprüfung \(Stufe suchen|^Wächter \(Stufe suchen\)|^Wiederfinden laut Ausgabe des Starts \(Zeilen|^Fahrbefehle /cmd_vel|^Unbekannte Knoten|^Mission:|^NICHT BEREIT|^BEREIT" "$D/$Z.txt" | sed 's/; /\n    /g'
 Q=$(cat "$D/aufz.pid"); [ -d "/proc/$Q" ] && echo "Aufzeichnung läuft (PID $Q)" || echo "AUFZEICHNUNG LÄUFT NICHT"
 echo "Traceback $(grep -c Traceback "$D/aufz.txt")"
 grep -H -E "Fahrt zu '|lehnt ab|ERGEBNIS|Weg versperrt|fehlgeschlagen|abgebrochen" "$D"/beob[0-9]*.txt 2>/dev/null | sed "s|^$D/||" | tail -n 6
@@ -437,10 +487,13 @@ Regeln in diesem Schritt:
 - **„AUFZEICHNUNG LÄUFT NICHT“ oder „Traceback“ größer als 0:** M, dann
   Schritt 7 (Regel „Aufzeichnung“).
 - **Die Beobachtungsschleife ist zu Ende** (keine neue Datei `beob*.txt`
-  mehr nach 24 Dateien) oder **nach etwa 45 Minuten Fahrt**: **M**, dann
-  Schritt 7.
+  mehr nach 24 Dateien) oder **45 Minuten nach dem Start der Aufzeichnung**
+  (Schritt 4; sie endet nach 3000 s): **M**, dann Schritt 7.
 - **Christopher schreibt „fertig“:** Läuft gerade eine Mission, ihr Ende
-  abwarten (der Leseblock zeigt es), dann Schritt 7.
+  abwarten (der Leseblock zeigt es; höchstens 5 Minuten, sonst X2), dann
+  Schritt 7.
+- **Christopher schreibt „versetze“:** wörtlich festhalten (Regel X1); nach
+  seinem Versetzen den Leseblock sofort.
 - **„braucht Hilfe“ in der Zählerzeile höher als vorher** und keine Mission
   läuft: keine Nachricht nötig (die App zeigt es Christopher); seine
   Nachrichten dazu wörtlich festhalten.
@@ -514,9 +567,12 @@ if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
 
 Erwartet: Die erste Zeile endet mit „Stand der Auswertung raumfahrt_messung
 7“, dann „Fahrten erkannt aus: Baumlog“ und je Fahrt ein Block „Fahrt N: …,
-Ausgang …“. Läuft die Auswertung nach vier Abfragen noch: kein Signal; im
-Bericht vermerken, dass `messung_roh.txt` erst später fertig wird; dann den
-Block unten trotzdem.
+Ausgang …“. Die Zeilen „Nachgerechnet mit pose_check …“ setzen im Stand
+oft aus („Odometrie zum Stempel der AMCL-Pose fehlt“, bekannt aus K-6l und
+K-6m); maßgeblich ist die aufgezeichnete Lageprüfung. `messung.json` bleibt
+am Jetson und kommt nicht in den Bericht. Läuft die Auswertung nach vier
+Abfragen noch: kein Signal; im Bericht vermerken, dass `messung_roh.txt`
+erst später fertig wird; dann den Block unten trotzdem.
 
 **Zeiten der Wächterzeilen** (nur aus dem Protokoll des Starts; Zeit als
 Sekunden seit dem Beginn der Aufzeichnung):
