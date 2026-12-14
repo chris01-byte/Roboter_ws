@@ -4189,6 +4189,13 @@ FKC_DANACH_S = 1.0           # Reglerbefehle nach dem Ereignis so lange zählen
 FKC_PAAR_S = (-0.5, 2.0)     # FollowPath scheitert so nah an der Zeile (Baumlog)
 FKC_FRAGE_BIS_S = 1.0        # der Baum fragt so bald nach dem Scheitern (sonst wartete er)
 FKC_STILL_S = BEFEHL_ALTER_S  # älter: der Regler schweigt (wie die Befehlskette)
+# Null der Aufgabe: Gibt der Regler auf, sendet Nav2 (Humble, controller_server)
+# nach der Fehlerzeile genau eine Null (publishZeroVelocity) und beendet dann
+# FollowPath. Sie liegt damit vor dem Scheitern im Baum und, je nach Empfang,
+# kurz vor oder nach der Zeile. Eine einzelne Null höchstens so lange vor dem
+# Ereignis, davor Fahrt oder eine Lücke über FKC_STILL_S, zählt nicht zur
+# Klasse (sonst hieße „schwieg“ oder „fuhr bis zuletzt“ wegen ihr „sendete null“).
+FKC_AUFGABE_S = 0.1
 # Knoten freikommen (robot_navigation/freikommen.py; ein Test liest sie dort)
 FKC_TAKT_S = 0.05            # 1 / COMMAND_RATE_HZ
 FKC_STILLSTAND_S = 0.3       # STILLSTAND_S
@@ -4197,6 +4204,7 @@ FKC_BAHN_ABSTAND_S = 0.1     # BEWEGT_ABSTAND_S
 REGLER_KLASSEN = {'null': 'sendete null', 'still_nach_null': 'schwieg nach Null',
                   'fahrt': 'fuhr bis zuletzt', 'still_nach_fahrt': 'schwieg nach Fahrt',
                   'kein_befehl': f'kein Befehl in {komma(FKC_FENSTER_S, 0)} s'}
+AUFGABE_TEXT = 'dann Null der Aufgabe'
 QUELLEN_TEXT = {'geduld': 'Zeile „Controller patience exceeded“',
                 'followpath': 'FollowPath gescheitert (Baumlog)',
                 'frage': 'Baum fragt ohne Scheitern von FollowPath'}
@@ -4333,6 +4341,13 @@ def befehle_bis(zeiten, v, w, bis, fenster_s=FKC_FENSTER_S, danach_s=FKC_DANACH_
     reicht bis ``bis``, wenn danach nichts kam), Alter der letzten Nachricht und
     der letzten ungleich null (über die ganze Reihe bis ``bis``), Klasse und die
     Nachrichten bis ``danach_s`` nach ``bis``.
+
+    Die Klasse sagt, was vor der Aufgabe kam: Ist die letzte Nachricht eine
+    einzelne Null höchstens FKC_AUFGABE_S vor ``bis`` und davor Fahrt (oder
+    nichts) oder eine Lücke über FKC_STILL_S, ist sie die Null der Aufgabe
+    (``aufgabe_null_s``, relativ zu ``bis``); die Klasse kommt dann aus der Reihe
+    davor (``alter_vor_aufgabe_s``). Zählung, Nullfolgen, Lücken und Alter
+    bleiben roh (mit ihr).
     """
     t = np.asarray(zeiten, dtype=float)
     vv = np.asarray(v, dtype=float)
@@ -4360,18 +4375,27 @@ def befehle_bis(zeiten, v, w, bis, fenster_s=FKC_FENSTER_S, danach_s=FKC_DANACH_
                         'bis_ereignis': True})
     fahrt_k = np.flatnonzero(~null[:bis_k])
     alter = float(bis - t[bis_k - 1]) if bis_k else None
-    if not len(tt):
+    k = bis_k - 1                       # letzte Nachricht bis ``bis``
+    aufgabe = (k >= von_k and bool(null[k]) and bis - t[k] <= FKC_AUFGABE_S
+               and (k == 0 or not null[k - 1] or t[k] - t[k - 1] > FKC_STILL_S))
+    ende_k = k if aufgabe else bis_k    # Reihe, aus der die Klasse kommt
+    alter_vor = float(bis - t[ende_k - 1]) if aufgabe and ende_k > 0 else None
+    if ende_k <= von_k:
         klasse = 'kein_befehl'
-    elif nn[-1]:
-        klasse = 'null' if alter <= FKC_STILL_S else 'still_nach_null'
     else:
-        klasse = 'fahrt' if alter <= FKC_STILL_S else 'still_nach_fahrt'
+        a = float(bis - t[ende_k - 1])
+        if null[ende_k - 1]:
+            klasse = 'null' if a <= FKC_STILL_S else 'still_nach_null'
+        else:
+            klasse = 'fahrt' if a <= FKC_STILL_S else 'still_nach_fahrt'
     nach = (t > bis) & (t <= bis + danach_s)
     return {'anzahl': int(len(tt)), 'null': int(nn.sum()), 'nullfolge_ende_n': ende_n,
             'nullfolge_ende_s': ende_s, 'nullfolge_laengste_s': laengste, 'luecken': luecken,
             'alter_s': alter,
             'fahrt_alter_s': float(bis - t[fahrt_k[-1]]) if len(fahrt_k) else None,
-            'klasse': klasse, 'danach': int(nach.sum()), 'danach_null': int((nach & null).sum())}
+            'klasse': klasse, 'aufgabe_null_s': float(t[k] - bis) if aufgabe else None,
+            'alter_vor_aufgabe_s': alter_vor,
+            'danach': int(nach.sum()), 'danach_null': int((nach & null).sum())}
 
 
 def _odom_fenster(odom_t, odom_x, odom_y, odom_g, bis, fenster_s=FKC_FENSTER_S) -> dict:
@@ -4524,6 +4548,7 @@ def freikommen_c_zusammenfassen(bs, ereignisse, fehlt=None, baumlog=True) -> dic
         'quellen': _zaehlen(e['quelle'] for e in aus),
         'mit_frage': sum(1 for e in aus if e['frage_s'] is not None),
         'regler_klassen': _zaehlen(e['regler']['klasse'] for e in aus),
+        'aufgabe_null': sum(1 for e in aus if e['regler'].get('aufgabe_null_s') is not None),
         'regler_halt_s': halt_s, 'zul_min_m': zul_m,
         'nullfolge_ab_halt': sum(1 for e in aus if e['regler']['nullfolge_ende_s'] >= halt_s),
         'anlass_nach': [{'nach_s': nach, 'anlaesse': _zaehlen(
@@ -4551,8 +4576,17 @@ def _reihe_text(r) -> str:
         teile.append(f"keine Lücke über {komma(FKC_LUECKE_S, 1)} s")
     alter = '–' if r['alter_s'] is None else f"{komma(r['alter_s'])} s"
     fahrt = 'keiner' if r['fahrt_alter_s'] is None else f"{komma(r['fahrt_alter_s'])} s"
+    if r.get('aufgabe_null_s') is not None:
+        vor = ('keine' if r['alter_vor_aufgabe_s'] is None
+               else f"vor {komma(r['alter_vor_aufgabe_s'])} s")
+        alter += f" (Null der Aufgabe; die Nachricht davor {vor})"
     teile.append(f'letzte Nachricht vor {alter}, letzte ungleich null vor {fahrt}')
     return '; '.join(teile)
+
+
+def _klasse_text(r) -> str:
+    text = REGLER_KLASSEN.get(r['klasse'], r['klasse'])
+    return text + (f', {AUFGABE_TEXT}' if r.get('aufgabe_null_s') is not None else '')
 
 
 def _anlass_text(a) -> str:
@@ -4580,8 +4614,9 @@ def freikommen_c_zeilen(z) -> list:
            else '; ohne Baumlog (Frage des Baums unbekannt, Takt ab der Zeile)')]
     if not z['anzahl']:
         return zeilen
-    zeilen.append('  Regler vor dem Ereignis: ' + ', '.join(
+    zeilen.append('  Regler vor dem Ereignis (ohne die Null der Aufgabe): ' + ', '.join(
         f"{REGLER_KLASSEN.get(k, k)} {n}" for k, n in z['regler_klassen'].items())
+        + f"; Null der Aufgabe vor dem Ereignis abgetrennt: {z.get('aufgabe_null', 0)}"
         + f"; Nullfolge am Ende ab {komma(z['regler_halt_s'])} s: {z['nullfolge_ab_halt']}")
     for eintrag in z['anlass_nach']:
         wann = _s(eintrag['nach_s'], 1) if eintrag['nach_s'] else 'beim Ereignis'
@@ -4604,7 +4639,7 @@ def freikommen_c_zeilen(z) -> list:
         zeilen.append(f"  Ereignis {nr} ({wo}, {QUELLEN_TEXT.get(e['quelle'], e['quelle'])}; "
                       + ', '.join(paar) + ')')
         zeilen.append(f"    Regler (/cmd_vel_nav_raw) in den {komma(FKC_FENSTER_S, 0)} s davor "
-                      f"({REGLER_KLASSEN.get(e['regler']['klasse'])}): "
+                      f"({_klasse_text(e['regler'])}): "
                       + _reihe_text(e['regler'])
                       + f"; danach bis {komma(FKC_DANACH_S, 1)} s: {e['regler']['danach']}, "
                       f"davon null {e['regler']['danach_null']}")

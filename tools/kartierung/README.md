@@ -1488,8 +1488,17 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     Nachricht und der letzten ungleich null; Klasse: „sendete null“,
     „schwieg nach Null“, „fuhr bis zuletzt“, „schwieg nach Fahrt“ (letzte
     Nachricht älter als 0,3 s wie in der Befehlskette), „kein Befehl in
-    4 s“; dazu die Reglerbefehle bis 1 s danach (Humble sendet nach der
-    Aufgabe eine Null);
+    4 s“; dazu die Reglerbefehle bis 1 s danach. Null der Aufgabe: Gibt der
+    Regler auf, schreibt Nav2 Humble (controller_server) zuerst die
+    Fehlerzeile, sendet dann genau eine Null und beendet erst danach
+    FollowPath. Diese Null liegt also vor dem Scheitern im Baum und, je nach
+    Empfang, kurz vor oder nach der Zeile. Eine einzelne Null höchstens
+    0,1 s vor dem Ereignis, davor Fahrt (oder nichts) oder eine Lücke über
+    0,3 s, zählt nicht zur Klasse; die Zeile heißt dann etwa „schwieg nach
+    Fahrt, dann Null der Aufgabe“ und nennt das Alter der Nachricht davor.
+    Folgt sie auf eine Nullfolge, gehört sie zur Folge. Zählung, Nullfolgen,
+    Lücken und Alter bleiben roh (mit ihr), ebenso der Anlass: Der Knoten
+    liest die Null mit (zuletzt null);
   - Fahrtor (`/cmd_vel_nav`) im selben Fenster, gleich gezählt;
   - Bewegung laut `/odom` (Weg, Drehung), Stillstand wie der Knoten,
     Zeilen „collision ahead“ im Fenster;
@@ -1500,7 +1509,8 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   - der Anlass, den Teil A am selben Halt rechnete (mit Beginn des Halts
     und Zeitpunkt relativ zum Ereignis), und die gerade Spurregel wie in
     Teil A zum Ereignis.
-  Zusammenfassung als Zählung (Quellen, Klassen, Nullfolgen ab 1,25 s,
+  Zusammenfassung als Zählung (Quellen, Klassen ohne die Null der Aufgabe,
+  wie oft sie vor dem Ereignis abgetrennt wurde, Nullfolgen ab 1,25 s,
   Anlässe je Zeitpunkt, wie der Knoten, wie Teil A, Spurregel erlaubt).
   Nicht nachgebaut: Frische der Eingänge, Stand des Fahrtors, Haltebereich
   und Rand (die zeigt Teil A). Den Fahrtbeginn erkennt der Knoten am
@@ -1680,8 +1690,10 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
 - Tests der Auswertung 6 Teil C: `test_raumfahrt_messung_teilc.py`
   (gespielte Aufzeichnungen: Regler sendet 1,5 s null vor der Aufgabe,
   Regler schweigt 1,6 s, Regler fährt bis zuletzt und FollowPath scheitert
-  am Fortschritt, kein Weg und der Regler lief nicht, Stillstand erst nach
-  der Frage, kein Stillstand; Paaren der Ereignisse; der Knoten
+  am Fortschritt, je mit der Null der Aufgabe in der Reihenfolge von Humble
+  und mit umgekehrtem Empfang, kein Weg und der Regler lief nicht,
+  Stillstand erst nach der Frage, kein Stillstand; Grenzen der Null der
+  Aufgabe; Paaren der Ereignisse; der Knoten
   `FreikommenAblauf` an denselben Eingängen; eine gebaute Aufzeichnung mit
   `/rosout` und Baumlog).
 - Tests: `test_raumfahrt_messung.py` (Rechnung, eine gebaute Aufzeichnung

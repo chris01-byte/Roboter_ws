@@ -9,6 +9,9 @@ freikommen_befund.anlass zum Ereignis, danach und zum Takt des Knotens liefert.
 Gespielte Aufzeichnungen (Muster von test_raumfahrt_messung_freikommen.py):
 Regler sendet 1,5 s null vor der Aufgabe; Regler schweigt 1,6 s; Regler fährt
 bis zuletzt (FollowPath scheitert am Fortschritt); kein Weg (Regler lief nicht).
+Die Null der Aufgabe liegt wie in Nav2 Humble (controller_server: Fehlerzeile,
+publishZeroVelocity, terminate_current) nach der Zeile und vor dem Scheitern
+von FollowPath im Baum; je ein Test mit umgekehrtem Empfang.
 Dazu der Knoten freikommen selbst (FreikommenAblauf) an denselben Eingängen und
 ein Durchlauf mit einer gebauten Aufzeichnung. Nur Zahlen, keine Koordinaten.
 """
@@ -45,6 +48,16 @@ def _plus(reihe, t, v=0.0, w=0.0):
     return np.asarray(tt), np.asarray(vv), np.asarray(ww)
 
 
+def _verschieben(reihe, alt_t, neu_t):
+    """Die Nachricht bei ``alt_t`` auf ``neu_t`` legen (anderer Empfang)."""
+    tt, vv, ww = (np.asarray(a, dtype=float).copy() for a in reihe)
+    k = int(np.argmin(np.abs(tt - alt_t)))
+    assert abs(tt[k] - alt_t) < 1e-9, (tt[k], alt_t)
+    tt[k] = neu_t
+    o = np.argsort(tt, kind='stable')
+    return tt[o], vv[o], ww[o]
+
+
 def _kollision(von, bis):
     return [(von + 0.05 * k, KOLLISION) for k in range(int(round((bis - von) / 0.05)))]
 
@@ -78,10 +91,11 @@ def szenario(art):
                 (5.58, 'Raumfahrt', 'RUNNING', 'FAILURE')]
     elif art == 'faehrt':
         # Regler und Tor fahren bis zuletzt, Amadeus steht 12 s (etwas Niedriges);
-        # FollowPath scheitert am Fortschritt (keine Zeile „patience“), dann eine Null
+        # FollowPath scheitert am Fortschritt (keine Zeile „patience“); die Null
+        # der Aufgabe kommt wie in Humble vor dem Scheitern im Baum
         odom = fk.reihen([(1.0, 0.0, 0.0), (3.0, 0.1, 0.0), (13.0, 0.0, 0.0)])
         regler = fk.befehle([(1.0, None, 0.0), (15.0, 0.1, 0.0)])
-        regler = _plus(regler, 16.001)
+        regler = _plus(regler, 15.995)
         tor = fk.befehle([(1.0, 0.0, 0.0), (15.0, 0.1, 0.0), (1.0, 0.0, 0.0)])
         fahrten = [{'nr': 1, 'start': 0.9, 'ende_s': 16.9}]
         log_s = [(16.0, 'Failed to make progress')]
@@ -216,21 +230,85 @@ class RechnungTest(unittest.TestCase):
         self.assertEqual((e['quelle'], e['followpath_s']), ('followpath', 0.0))
         self.assertAlmostEqual(e['frage_s'], 0.01, places=6)
         r = e['regler']
+        # die Null der Aufgabe 5 ms vor dem Scheitern im Baum ändert die Klasse nicht
         self.assertEqual(r['klasse'], 'fahrt')
-        self.assertEqual((r['null'], r['luecken']), (0, []))
+        self.assertAlmostEqual(r['aufgabe_null_s'], -0.005, places=6)
+        self.assertAlmostEqual(r['alter_vor_aufgabe_s'], 0.05, places=6)
+        # roh mit ihr gezählt
+        self.assertEqual((r['null'], r['nullfolge_ende_n'], r['luecken']), (1, 1, []))
+        self.assertEqual(r['nullfolge_ende_s'], 0.0)
+        self.assertAlmostEqual(r['alter_s'], 0.005, places=6)
         self.assertAlmostEqual(r['fahrt_alter_s'], 0.05, places=6)
-        self.assertEqual(r['anzahl'], 80)
-        # zum Ereignis: fährt, das Tor lässt durch, Amadeus bewegt sich seit 12 s nicht
-        self.assertEqual(anlass(e['anlaesse'][0]), ('kein_laserhindernis', ''))
-        self.assertFalse(e['anlaesse'][0]['bewegt'])
-        # nach der Null des Reglers (Aufgabe) und beim Takt des Knotens: kein Halt
-        for a in e['anlaesse'][1:]:
+        self.assertEqual((r['anzahl'], r['danach']), (81, 0))
+        # Der Befund liest die Null wie der Knoten: zum Ereignis zuletzt null,
+        # Nullfolge 0 – kein Halt (nicht „kein_laserhindernis“), ebenso danach
+        # und beim Takt des Knotens
+        for a in e['anlaesse']:
             self.assertEqual(anlass(a), KEIN_HALT)
+        self.assertEqual((e['anlaesse'][0]['zuletzt_fahrt'], e['anlaesse'][0]['null_s']),
+                         (False, 0.0))
+        self.assertFalse(e['anlaesse'][0]['bewegt'])
         self.assertEqual(anlass(e['knoten']), KEIN_HALT)
         # Teil A rechnete 2 s nach Beginn des Stillstands: damals bewegt
         self.assertEqual(anlass(e['teil_a']), KEIN_HALT)
         self.assertAlmostEqual(e['teil_a']['nach_s'], -10.0, delta=0.03)
         self.assertEqual(e['bewegung'], {'weg_m': 0.0, 'drehung_grad': 0.0})
+
+    def test_regler_faehrt_null_der_aufgabe_danach_empfangen(self):
+        # Empfang umgekehrt: die Null kommt 1 ms nach dem Scheitern im Baum an
+        s = szenario('faehrt')
+        s['regler'] = _verschieben(s['regler'], 15.995, 16.001)
+        e, = rechnen(s)
+        r = e['regler']
+        self.assertEqual((r['klasse'], r['aufgabe_null_s'], r['alter_vor_aufgabe_s']),
+                         ('fahrt', None, None))
+        self.assertEqual((r['null'], r['anzahl'], r['danach'], r['danach_null']),
+                         (0, 80, 1, 1))
+        # zum Ereignis fährt der Regler noch, das Tor lässt durch, Amadeus bewegt
+        # sich seit 12 s nicht; nach der Null und beim Takt des Knotens kein Halt
+        self.assertEqual(anlass(e['anlaesse'][0]), ('kein_laserhindernis', ''))
+        self.assertFalse(e['anlaesse'][0]['bewegt'])
+        for a in e['anlaesse'][1:]:
+            self.assertEqual(anlass(a), KEIN_HALT)
+        self.assertEqual(anlass(e['knoten']), KEIN_HALT)
+
+    def test_regler_schweigt_null_der_aufgabe_vor_der_zeile_empfangen(self):
+        # Empfang umgekehrt: die Null kommt 1 ms vor der Zeile an
+        s = szenario('schweigt')
+        s['regler'] = _verschieben(s['regler'], 5.551, 5.549)
+        e, = rechnen(s)
+        r = e['regler']
+        self.assertEqual(r['klasse'], 'still_nach_fahrt')
+        self.assertAlmostEqual(r['aufgabe_null_s'], -0.001, places=6)
+        self.assertAlmostEqual(r['alter_vor_aufgabe_s'], 1.6, places=6)
+        self.assertEqual((r['null'], r['nullfolge_ende_n'], r['danach']), (1, 1, 0))
+        self.assertEqual(len(r['luecken']), 1)
+        self.assertFalse(r['luecken'][0]['bis_ereignis'])
+        self.assertAlmostEqual(r['luecken'][0]['laenge_s'], 1.599, places=6)
+        # der Anlass bleibt wie mit der Null danach: nie „regler“
+        self.assertEqual(anlass(e['knoten']), KEIN_HALT)
+        for a in e['anlaesse']:
+            self.assertEqual(anlass(a), KEIN_HALT)
+        z = rm.freikommen_c_zusammenfassen(BS, [e])
+        self.assertEqual((z['regler_klassen'], z['aufgabe_null']), ({'still_nach_fahrt': 1}, 1))
+        text = '\n'.join(rm.freikommen_c_zeilen(z))
+        self.assertIn('Regler (/cmd_vel_nav_raw) in den 4 s davor (schwieg nach Fahrt, dann Null '
+                      'der Aufgabe): 50 Nachrichten, davon null 1; Nullfolge am Ende 1 (0,00 s), '
+                      'längste 0,00 s; Lücken über 0,1 s: -1,60 s für 1,60 s; letzte Nachricht '
+                      'vor 0,00 s (Null der Aufgabe; die Nachricht davor vor 1,60 s), letzte '
+                      'ungleich null vor 1,60 s', text)
+        self.assertIn('Regler vor dem Ereignis (ohne die Null der Aufgabe): schwieg nach Fahrt 1; '
+                      'Null der Aufgabe vor dem Ereignis abgetrennt: 1', text)
+
+    def test_regler_null_der_aufgabe_in_der_nullfolge(self):
+        # sendet der Regler schon null, gehört die Null der Aufgabe zur Folge
+        s = szenario('null')
+        s['regler'] = _verschieben(s['regler'], 5.501, 5.499)
+        e, = rechnen(s)
+        r = e['regler']
+        self.assertEqual((r['klasse'], r['aufgabe_null_s'], r['nullfolge_ende_n']),
+                         ('null', None, 31))
+        self.assertEqual(anlass(e['knoten']), ('regler', ''))
 
     def test_kein_weg_regler_lief_nicht(self):
         e, = rechnen(szenario('kein_weg'))
@@ -312,6 +390,43 @@ class RechnungTest(unittest.TestCase):
         r = rm.befehle_bis([], [], [], 5.0)
         self.assertEqual((r['klasse'], r['alter_s'], r['fahrt_alter_s']),
                          ('kein_befehl', None, None))
+        self.assertEqual((r['aufgabe_null_s'], r['alter_vor_aufgabe_s']), (None, None))
+
+    def test_null_der_aufgabe_grenzen(self):
+        fahrt = [0.0, 0.05, 0.10]                  # Fahrt bis 0,10 s
+
+        def klasse(nullen, bis, vorher=fahrt, v_vorher=0.1):
+            t = list(vorher) + list(nullen)
+            v = [v_vorher] * len(vorher) + [0.0] * len(nullen)
+            r = rm.befehle_bis(t, v, [0.0] * len(t), bis)
+            return r['klasse'], r['aufgabe_null_s']
+
+        # einzelne Null nach Fahrt, bis 0,1 s vor dem Ereignis: Null der Aufgabe
+        self.assertEqual(klasse([0.14], 0.15)[0], 'fahrt')
+        self.assertAlmostEqual(klasse([0.14], 0.15)[1], -0.01)
+        self.assertEqual(klasse([0.14], 0.24)[0], 'fahrt')
+        # Fahrt 0,35 s alt, Null 0,05 s: schwieg nach Fahrt, dann Null der Aufgabe
+        self.assertEqual(klasse([0.40], 0.45)[0], 'still_nach_fahrt')
+        self.assertEqual(klasse([0.14], 0.45), ('still_nach_null', None))   # Null 0,31 s alt
+        # älter als 0,1 s: gehört zur Reihe
+        self.assertEqual(klasse([0.14], 0.2401 + 0.01), ('null', None))
+        # zwei Nullen: eine Nullfolge, keine Null der Aufgabe
+        self.assertEqual(klasse([0.10 + 0.05, 0.20], 0.21), ('null', None))
+        # nach einer Null: Lücke über 0,3 s trennt ab, bis 0,3 s nicht
+        self.assertEqual(klasse([1.0], 1.0, vorher=[0.0, 0.05, 0.69], v_vorher=0.0),
+                         ('still_nach_null', 0.0))
+        self.assertEqual(klasse([1.0], 1.0, vorher=[0.0, 0.05, 0.71], v_vorher=0.0),
+                         ('null', None))
+        # nichts davor (auch nicht vor dem Fenster): kein Befehl, dann Null der Aufgabe
+        r = rm.befehle_bis([3.0], [0.0], [0.0], 3.05)
+        self.assertEqual((r['klasse'], r['alter_vor_aufgabe_s']), ('kein_befehl', None))
+        self.assertAlmostEqual(r['aufgabe_null_s'], -0.05)
+        # Fahrt nur vor dem Fenster: im Fenster kein Befehl, davor 5 s alt
+        r = rm.befehle_bis([0.0, 5.0], [0.1, 0.0], [0.0, 0.0], 5.0)
+        self.assertEqual((r['klasse'], r['aufgabe_null_s']), ('kein_befehl', 0.0))
+        self.assertAlmostEqual(r['alter_vor_aufgabe_s'], 5.0)
+        # NaN gilt als Fahrt (wie der Befund)
+        self.assertEqual(klasse([0.14], 0.15, v_vorher=math.nan)[0], 'fahrt')
 
     def test_zusammenfassung_und_zeilen_ohne_koordinaten(self):
         alle = []
@@ -324,9 +439,9 @@ class RechnungTest(unittest.TestCase):
                                                'still_nach_fahrt': 1})
         self.assertEqual((z['nullfolge_ab_halt'], z['mit_frage'], z['spur_zugelassen']),
                          (1, 4, 3))
+        self.assertEqual(z['aufgabe_null'], 1)      # „faehrt“: vor dem Scheitern im Baum
         self.assertEqual(z['anlass_nach'][0]['anlaesse'], {
-            'keine_engstelle (kein_halt)': 1, 'keine_engstelle (kein_weg)': 1,
-            'kein_laserhindernis': 1, 'regler': 1})
+            'keine_engstelle (kein_halt)': 2, 'keine_engstelle (kein_weg)': 1, 'regler': 1})
         self.assertEqual(z['anlass_knoten'], {'keine_engstelle (kein_halt)': 2,
                                               'keine_engstelle (kein_weg)': 1, 'regler': 1})
         self.assertEqual(z['anlass_teil_a'], {'keine_engstelle (kein_halt)': 2,
@@ -336,8 +451,12 @@ class RechnungTest(unittest.TestCase):
         self.assertIn('4 Ereignis(se): FollowPath gescheitert (Baumlog) 1, Baum fragt ohne '
                       'Scheitern von FollowPath 1, Zeile „Controller patience exceeded“ 2; '
                       'Baum fragte Freikommen bei 4', text)
-        self.assertIn('Regler vor dem Ereignis: fuhr bis zuletzt 1, kein Befehl in 4 s 1, '
-                      'sendete null 1, schwieg nach Fahrt 1; Nullfolge am Ende ab 1,25 s: 1', text)
+        self.assertIn('Regler vor dem Ereignis (ohne die Null der Aufgabe): fuhr bis zuletzt 1, '
+                      'kein Befehl in 4 s 1, sendete null 1, schwieg nach Fahrt 1; Null der '
+                      'Aufgabe vor dem Ereignis abgetrennt: 1; Nullfolge am Ende ab 1,25 s: 1',
+                      text)
+        self.assertIn('(fuhr bis zuletzt, dann Null der Aufgabe): 81 Nachrichten, davon null 1',
+                      text)
         self.assertIn('Ereignis 2 (Fahrt 1, Zeile „Controller patience exceeded“; FollowPath '
                       'gescheitert +0,02 s, Baum fragte Freikommen +0,03 s)', text)
         self.assertIn('Regler (/cmd_vel_nav_raw) in den 4 s davor (schwieg nach Fahrt): '
