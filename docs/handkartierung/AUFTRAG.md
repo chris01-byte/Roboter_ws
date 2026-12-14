@@ -64,7 +64,8 @@ ließ der Kollisionsmonitor nichts mehr durch. Seither im Code:
 Agent durch Deuten):
 1. Selbstheilung: Wie oft gab es ein HOLD, wie oft gab das Fahrtor danach
    ohne Neustart wieder frei, wie lange dauerte es? (Zähler „HWT-Sperre
-   ohne Erkunder geloest“, Zeilen „HWT-Verlauf“.)
+   ohne Erkunder geloest“, Zeilen „HWT-Verlauf“; den Beginn eines HOLD
+   schreibt kein Protokoll, die Dauer ist nur auf die Lesungen genau.)
 2. Ursache der Sensor-Halte: erster und letzter Fehler laut „HWT-Verlauf“.
 3. Neuer Auslöser: je Halt „neuer Auslöser ja/nein“, Haltebereich,
    Vorschau und Rückweg – in den neuen Fahrten, an der Türzarge (K-6n,
@@ -116,8 +117,8 @@ Agent durch Deuten):
   weiter, alles bereit.“ (Schritte 10a, 10b), die Abbruch-Nachrichten X1
   und X2, M (Messung zu Ende), und Rückfragen in den Fällen dieser Regeln
   (auch „War das Nicken oder Schwanken leicht oder stark?“ und „Ist der
-  Not-Halt am Roboter gelöst?“). **Nach A, B, V und K2 auf seine Antwort
-  warten**; nach C, N, N2, F, K, X1, X2, M und E nicht. Seine Nachrichten
+  Not-Halt am Roboter gelöst?“). **Nach A, B, V, N2 und K2 auf seine
+  Antwort warten**; nach C, N, F, K, X1, X2, M und E nicht. Seine Nachrichten
   wörtlich mit der Uhrzeit, zu der der Agent sie liest (`date +%T`), in den
   Bericht.
 - **Freies Erproben (KONZEPT 10.13):** Nach C entscheidet Christopher, wohin
@@ -154,10 +155,10 @@ Agent durch Deuten):
   Halt, weil der Wächter die Lage verlor. **„NICHT BEREIT“ zwischen den
   Fahrten** ist nur mit diesen Gründen erwartet: zum Wiederfinden, zur
   Lageprüfung oder zum Wächter (er sucht neu, „braucht Hilfe“, „kurz
-  warten“); „Startplatz zu eng (…)“; Laserpunkte im Haltebereich oder in
-  der Kontur (er steht nah an etwas; dann Schritt 10b); **„HWT-Prüfung
-  wartet nach einer Unterbrechung (awaiting_idle_at_rest)“** und
-  **„HWT-Prüfung nicht bereit (…)“** (dann Schritt 10a). **Jeder andere
+  warten“); „Startplatz zu eng (…)“; Laserpunkte im Haltebereich (er
+  steht dicht vor etwas; dann Schritt 10b) oder in der Kontur;
+  **„HWT-Prüfung wartet nach einer Unterbrechung (awaiting_idle_at_rest)“**
+  und **„HWT-Prüfung nicht bereit (…)“** (dann Schritt 10a). **Jeder andere
   Grund** (etwa Fahrbefehlskette, NOT-AUS-Kette, Kollisionsmonitor, Fahrtor,
   Anfahrverhalten, Drehgrenze, Umfahren, Lage des Lasers, unbekannte
   Knoten, Absender): **M** und Schritt 11; läuft dabei eine Mission: **X2**.
@@ -174,7 +175,13 @@ Agent durch Deuten):
   jetzt den Start.“ Läuft gerade eine Mission, ihr Ende abwarten (höchstens
   5 Minuten; sonst X2), dann Schritt 11.
 - **Neustarts, sobald die Aufzeichnung läuft** (ab Schritt 8): nur nach
-  Schritt 10a oder 10b, **zusammen höchstens dreimal**.
+  Schritt 10a oder 10b, **zusammen höchstens drei**. Ist die Grenze
+  erreicht, kommt kein vierter: Schritt 11 (falls der Start noch läuft),
+  Nachricht E, Schritt 12.
+- **Nach einem Neustart aus 10a oder 10b** heißt jedes „Ende“ in den
+  Schritten 7 und 8: kein weiterer Start, Nachricht E (statt F), dann
+  **Schritt 12** (die Aufzeichnungen der früheren Läufe werden
+  ausgewertet).
 
 ## Schritt 0 – Bestand
 
@@ -423,7 +430,7 @@ echo $! > "$D/raumfahrt.pid"; cat "$D/raumfahrt.pid"; sleep 60
 sed "s|$HOME|~|g" "$D/start.txt" | tail -n 12
 grep -E "\[ERROR\]|Traceback" "$D/raumfahrt.log" | sed -E "s|$HOME|~|g; s/-?[0-9]+\.[0-9]+/#/g" | cut -c1-200 | head -n 10
 echo "Meldung Selbstheilung: $(grep -c 'HWT-Sperre ohne Erkunder: nach einem HOLD gibt das Tor erst' "$D/raumfahrt.log")"
-python3 tools/kartierung/raumfahrt_pruefen.py --zustand --wiederfinden suchen --bewegung-scharf | tee "$D/zustand.txt"; echo "rc=${PIPESTATUS[0]}"
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden suchen --bewegung-scharf | tee "$D/zustand.txt"; echo "rc=${PIPESTATUS[0]}"
 grep -E "^HWT-Prüfung|^HWT-Verlauf|^Hinweis|^Startplatz|^Fahrtor|^Raumfahrt möglich nach|^NICHT BEREIT|^BEREIT" "$D/zustand.txt" | sed 's/; /\n    /g'
 ```
 
@@ -433,8 +440,14 @@ mit Antrieb; keine Fehlerzeile; „Meldung Selbstheilung: 1“; in
 `zustand.txt` „HWT-Prüfung: bereit ohne Antrieb (…)“, eine Zeile
 „HWT-Verlauf: Zustand HEALTHY; HOLD Kreisel 0, Räder 0; …“, „Startplatz:
 Freiraum auf der Karte … – genug“, „Raumfahrt möglich nach: …“ (fünf
-Räume) und als letzte Zeile „BEREIT (ohne Antrieb)“. Ist es nach 30 s noch
-nicht BEREIT, den `--zustand`-Block einmal wiederholen (`zustand_b.txt`).
+Räume) und als letzte Zeile „BEREIT (ohne Antrieb)“. Ist es nicht BEREIT,
+nach 30 s **nur diesen Block** einmal (nie den Startblock noch einmal):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6o/ohne"
+python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden suchen --bewegung-scharf | tee "$D/zustand_b.txt"; echo "rc=${PIPESTATUS[0]}"
+grep -E "^HWT-Prüfung|^HWT-Verlauf|^Hinweis|^Startplatz|^Fahrtor|^Raumfahrt möglich nach|^NICHT BEREIT|^BEREIT" "$D/zustand_b.txt" | sed 's/; /\n    /g'
+```
 
 Dann den Start beenden (genau ein SIGINT) und warten:
 
@@ -458,25 +471,35 @@ starten, Ende). Der Text eines Tracebacks kommt ganz in den Bericht (Frage
 7); er ist kein Grund zum Aufhören.
 
 - **BEREIT (ohne Antrieb)** und „Nichts läuft.“: weiter mit Schritt 7,
-  vorher an Christopher **N:** „Ich starte neu, Amadeus bitte nicht
-  bewegen.“
-- **„NICHT BEREIT“:** Gründe wörtlich in den Bericht. Ist der erste Grund
-  „HWT-Prüfung nicht bereit (…)“: fragen „Ist der Not-Halt am Roboter
-  gelöst?“ (auf Antwort warten); dann Schritt 6 einmal wiederholen (vorher
-  die Dateien in `$D` nach `$D/start1/` legen). Jeder andere Grund oder
-  zum zweiten Mal NICHT BEREIT: an Christopher **F:** „Heute fährt Amadeus
-  nicht: Der neue Stand war ohne Antrieb nicht bereit (Gründe im Bericht).
-  Bitte den Not-Halt am Roboter drücken.“, Ende.
+  vorher an Christopher **N:** „Ich starte neu, Amadeus bitte nicht bewegen
+  und keine Fahrt antippen, bis ich ‚alles bereit‘ oder ‚Es geht weiter‘
+  schreibe.“
+- **„NICHT BEREIT“** (auch nach der Wiederholung): Gründe wörtlich in den
+  Bericht. Ist der erste Grund „HWT-Prüfung nicht bereit (…)“ und war es
+  der erste Versuch: nach „Nichts läuft.“ fragen „Ist der Not-Halt am
+  Roboter gelöst?“ (auf Antwort warten), dann die Dateien beiseitelegen und
+  Schritt 6 einmal ganz wiederholen:
+
+  ```bash
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6o/ohne"
+  mkdir "$D/start1" && mv "$D"/vor_start.txt "$D"/start.txt "$D"/raumfahrt.log "$D"/raumfahrt.pid "$D"/zustand*.txt "$D"/traceback.txt "$D/start1/" 2>/dev/null; ls "$D/start1"
+  ```
+
+  Jeder andere Grund oder zum zweiten Mal NICHT BEREIT: an Christopher
+  **F:** „Heute fährt Amadeus nicht: Der neue Stand war ohne Antrieb nicht
+  bereit (Gründe im Bericht). Bitte den Not-Halt am Roboter drücken.“,
+  Ende.
 
 ## Schritt 7 – Start mit Antrieb
 
-Vor einem **wiederholten** Start (nach V) zuerst die Dateien des vorigen
-Starts beiseitelegen:
+Vor einem **wiederholten** Start aus diesem Schritt (nach V oder N) zuerst
+die Dateien des vorigen Starts beiseitelegen (nach 10a/10b liegen sie schon
+in `laufN`):
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6o"
 N=$(ls -d "$D"/start[0-9] 2>/dev/null | wc -l); mkdir "$D/start$((N+1))" && \
-  mv "$D"/vor_start.txt "$D"/start.txt "$D"/raumfahrt.log "$D"/raumfahrt.pid "$D"/zustand1*.txt "$D"/ende.txt "$D/start$((N+1))/" 2>/dev/null; ls "$D/start$((N+1))"
+  mv "$D"/vor_start.txt "$D"/start.txt "$D"/raumfahrt.log "$D"/raumfahrt.pid "$D"/zustand1*.txt "$D"/ende.txt "$D"/traceback.txt "$D/start$((N+1))/" 2>/dev/null; ls "$D/start$((N+1))"
 ```
 
 Dann (auch beim ersten Start):
@@ -519,7 +542,8 @@ Sonst:
 - **`start.txt` endet mit „VOR DEM START: NICHT FREI – …“:** Es läuft
   nichts. Gründe in den Bericht, an Christopher **F:** „Heute fährt Amadeus
   nicht: Die Prüfung vor dem Start war nicht frei (Gründe im Bericht). Bitte
-  den Not-Halt am Roboter drücken.“, Ende.
+  den Not-Halt am Roboter drücken.“, Ende (nach einem Neustart aus 10a/10b
+  statt F die Regel „Nach einem Neustart“).
 - **„NICHT BEREIT“:** nach 30 s einmal wiederholen (dieselbe Zeile mit
   `zustand1b.txt`). Enthält der erste Grund „kurz warten und noch einmal
   prüfen“ oder „HWT-Prüfung wartet nach einer Unterbrechung“: alle 20 s
@@ -532,13 +556,16 @@ Sonst:
     „Amadeus findet sich an dieser Stelle nicht eindeutig wieder oder steht
     zu eng. Bitte den Not-Halt drücken, Amadeus etwas näher an die Mitte des
     Labors schieben (Blick in den Raum, rundum 60 cm frei), den Not-Halt
-    wieder lösen, zurück an deinen Platz und ‚bereit‘ schreiben.“ Nach
-    seinem „bereit“ Schritt 7 wiederholen.
+    wieder lösen, zurück an deinen Platz und ‚bereit‘ schreiben. Bitte
+    keine Fahrt antippen, bis ich ‚alles bereit‘ oder ‚Es geht weiter‘
+    schreibe.“ Nach seinem „bereit“ Schritt 7 wiederholen.
   - **„HWT-Prüfung nicht bereit (…)“ oder „HWT-Prüfung wartet …“ nach
     2 Minuten:** Grund und die Zeile „HWT-Verlauf“ wörtlich in den Bericht.
-    Fragen: „Ist der Not-Halt am Roboter gelöst?“ (auf Antwort warten).
-    Dann Schritt 11 ohne Nachricht E und ohne Auswertung, dann **N:** „Ich
-    starte neu, Amadeus bitte nicht bewegen.“, dann Schritt 7 wiederholen.
+    Schritt 11 ohne Nachricht E und ohne Auswertung; nach „Nichts läuft.“
+    fragen: „Ist der Not-Halt am Roboter gelöst?“ (auf Antwort warten).
+    Dann **N:** „Ich starte neu, Amadeus bitte nicht bewegen und keine Fahrt
+    antippen, bis ich ‚alles bereit‘ oder ‚Es geht weiter‘ schreibe.“, dann
+    Schritt 7 wiederholen.
   - **„Drehgrenze des Reglers: NICHT wie vorgesehen“ oder „nicht lesbar“,
     „Umfahren: NICHT wie vorgesehen“ oder „nicht lesbar“,
     „Anfahrverhalten des Antriebs: … NICHT wie für Raumfahrten vorgesehen“,
@@ -547,8 +574,10 @@ Sonst:
     wörtlich in den Bericht, Schritt 11, Ende.
   - **Ein Grund zu `/cmd_vel` mit einem anderen Empfänger als
     `base_hardware`:** nicht fahren, Schritt 11, Ende.
-  - **Höchstens zwei Neustarts insgesamt** in diesem Schritt. Danach oder
-    bei jedem anderen Grund: Gründe in den Bericht, Schritt 11, Ende.
+  - **Höchstens zwei Neustarts** in diesem Schritt (je Durchgang; nach
+    einem Neustart aus 10a/10b zählen sie neu). Danach oder bei jedem
+    anderen Grund: Gründe in den Bericht, Schritt 11, Ende (nach einem
+    Neustart aus 10a/10b: Regel „Nach einem Neustart“).
 
 ## Schritt 8 – Aufzeichnung und Beobachtung starten
 
@@ -615,10 +644,13 @@ Antrieb)“.
   schreiben und bitten, das Fahrziel dort neu zu setzen; danach den Block
   mit `Z=zustand2b` (…) wiederholen, höchstens dreimal.
 - Ist mindestens ein Raum fahrbereit, aber „NICHT BEREIT“ mit einem Grund
-  zum Wiederfinden, zur Lageprüfung, „kurz warten“ oder „HWT-Prüfung
-  wartet …“: alle 30 s wiederholen (`Z=zustand2c` …), höchstens 3 Minuten.
+  zum Wiederfinden, zur Lageprüfung, „kurz warten“, „HWT-Prüfung wartet …“
+  oder „HWT-Prüfung nicht bereit (…)“: alle 30 s wiederholen
+  (`Z=zustand2c` …), höchstens 3 Minuten.
 - Ist danach mindestens ein Raum fahrbereit und die letzte Zeile „BEREIT
-  (mit Antrieb)“: Schritt 10. Sonst: Gründe in den Bericht, Schritt 11.
+  (mit Antrieb)“: Schritt 10. Steht danach noch ein Grund zur HWT-Prüfung:
+  Neustart nach Schritt 10a (zählt mit). Sonst: Gründe in den Bericht,
+  Schritt 11.
 
 ## Schritt 10 – Freies Erproben (Nachricht C) und durchgehendes Lesen
 
@@ -682,12 +714,21 @@ höchstens 2 Minuten:
   Schritt 10 (Christopher tippt neu an, wann er will).
 - **Nach 2 Minuten noch NICHT BEREIT wegen der HWT-Prüfung** (etwa
   „verriegelt …“ in der Zeile „HWT-Verlauf“): Neustart wie unten.
+- **Nach 2 Minuten NICHT BEREIT aus einem anderen Grund** (HWT bereit):
+  weiter nach den Regeln von Schritt 10.
 
-**Neustart (10a und 10b gemeinsam, zusammen höchstens dreimal):** Den Start
-beenden wie in Schritt 11 (erster Block, genau ein SIGINT), aber **ohne
-Nachricht E**; warten, bis „Nichts läuft.“ und die Aufzeichnung „beendet“
-zeigt (zweiter Block von Schritt 11). Dann die Dateien dieses Laufs
-beiseitelegen:
+**Neustart (10a und 10b gemeinsam, zusammen höchstens drei):** Ist die
+Grenze schon erreicht: kein Neustart, Schritt 11 mit Nachricht E, Schritt
+12. Sonst prüfen, dass die letzte Lesung keine laufende Mission zeigt
+(sonst ihr Ende abwarten, höchstens 5 Minuten, sonst X2). Bei 10a jetzt an
+Christopher **N2:** „Die Sensoren haben sich nach einer Unterbrechung nicht
+von selbst erholt. Ich beende den Start und starte neu; das dauert etwa
+6 bis 9 Minuten. Bitte prüfe, ob der Not-Halt am Roboter gelöst ist, und
+schreib ‚bereit‘, wenn Amadeus steht. Amadeus sonst nicht bewegen und keine
+Fahrt antippen, bis ich ‚Es geht weiter‘ schreibe.“ Den Start beenden wie
+in Schritt 11 (erster Block, genau ein SIGINT), aber **ohne Nachricht E**;
+warten, bis „Nichts läuft.“ und die Aufzeichnung „beendet“ zeigt (zweiter
+Block von Schritt 11). Dann die Dateien dieses Laufs beiseitelegen:
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6o"
@@ -698,21 +739,19 @@ mv "$D"/zustand1?*.txt "$D"/zustand2?*.txt "$D"/lesen*.txt "$D"/beob[0-9]*.txt "
 ls "$L" | tr '\n' ' '; echo
 ```
 
-Nach 10a an Christopher **N2:** „Die Sensoren haben sich nach einer
-Unterbrechung nicht von selbst erholt. Ich starte neu, das dauert etwa
-3 Minuten. Bitte prüfe, ob der Not-Halt am Roboter gelöst ist; Amadeus
-bitte nicht bewegen und keine Fahrt antippen. Ich schreibe dir, wenn es
-weitergeht.“ Dann Schritt 7 (ohne Nachricht A; die Freigabe gilt weiter),
+Nach 10a auf Christophers „bereit“ warten (das Beenden darf vorher
+laufen). Dann Schritt 7 (ohne Nachricht A; die Freigabe gilt weiter),
 Schritt 8, Schritt 9 ohne Nachricht B (nur den Prüfblock), und mit
 **BEREIT** an Christopher: „Es geht weiter, alles bereit.“; dann Schritt 10.
 Steht Amadeus beim Neustart nicht eindeutig (Schritt 7, V), gilt V wie dort.
-Nach dem dritten Neustart: **M**, Schritt 11.
 
 ## Schritt 10b – Vorn festgefahren
 
 Läuft eine Mission, ihr Ende abwarten (höchstens 5 Minuten, sonst X2). Die
 Zeilen „Laserpunkte im Haltebereich …“ der letzten Lesung und
-Christophers Nachricht wörtlich in den Bericht. An Christopher **K:**
+Christophers Nachricht wörtlich in den Bericht. **Ist die Grenze von drei
+Neustarts schon erreicht:** Schritt 11 mit Nachricht E (darin darf er ihn
+danach wegschieben), Schritt 12. Sonst an Christopher **K:**
 „Amadeus steht vorn zu dicht an etwas und kommt von selbst nicht los (der
 Kollisionsmonitor hält dann auch das Drehen an; Zurücksetzen kann er noch
 nicht). Ich beende jetzt den Start. Bitte noch nicht hingehen; ich schreibe
@@ -721,11 +760,11 @@ ohne Nachricht E, beide Blöcke) und die Dateien wie dort nach `laufN`
 legen. Dann **K2:** „Danke. Jetzt bitte den Not-Halt am Roboter drücken,
 Amadeus **gerade nach hinten** ziehen, bis vorn etwa 50 cm frei sind (nicht
 drehen), den Not-Halt wieder lösen, zurück an deinen Platz und ‚bereit‘
-schreiben. Willst du lieber aufhören, schreib ‚fertig‘.“ Bei „bereit“:
-Neustart wie bei 10a (Schritt 7 ohne Nachricht A, Schritt 8, Schritt 9 ohne
-Nachricht B, „Es geht weiter, alles bereit.“, Schritt 10). Bei „fertig“:
-Schritt 12 (der Start ist schon beendet; Nachricht E vorher). Nach dem
-dritten Neustart (10a und 10b zusammen): **M**, Schritt 11.
+schreiben. Bitte keine Fahrt antippen, bis ich ‚Es geht weiter‘ schreibe.
+Willst du lieber aufhören, schreib ‚fertig‘.“ Bei „bereit“: Neustart wie
+bei 10a (Schritt 7 ohne Nachricht A, Schritt 8, Schritt 9 ohne Nachricht B,
+„Es geht weiter, alles bereit.“, Schritt 10). Bei „fertig“: Nachricht E,
+Schritt 12 (der Start ist schon beendet).
 
 ## Schritt 11 – Ende des Starts (Nachricht E)
 
@@ -777,9 +816,13 @@ Signal, berichten, diese Aufzeichnung **nicht** auswerten.
 ## Schritt 12 – Auswertungen
 
 **Nacheinander, nie zwei zugleich**, je im Hintergrund, höchstens vier
-Abfragen je Auswertung, kein zweiter Start:
-1. die neue Aufzeichnung `$SH_PR/k6o/aufz` (mit `k6o.env`), danach je
-   `lauf1/`, `lauf2/` … (Neustarts), je mit `D="$SH_PR/k6o/laufN"`;
+Abfragen je Auswertung, kein zweiter Start. **Läuft eine nach vier
+Abfragen noch:** kein Signal, keine weitere Auswertung starten, im Bericht
+vermerken, welche noch laufen bzw. nicht gestartet wurden.
+1. die neue Aufzeichnung `$SH_PR/k6o/aufz` (mit `k6o.env`; nur, wenn
+   `$SH_PR/k6o/aufz/metadata.yaml` da ist – nach 10b mit „fertig“ liegt
+   sie schon in `laufN`), danach je `lauf1/`, `lauf2/` … (Neustarts), je
+   mit `D="$SH_PR/k6o/laufN"`;
 2. **K-6n Lauf 2** (Türzarge) mit `k6l.env` und `D="$SH_PR/k6n_lauf2"`,
    Ausgabe `messung_k6o*`;
 3. **K-6j** (Küchentür) mit `k6j.env` und `D="$SH_PR/k6j"`, Ausgabe
@@ -822,23 +865,25 @@ if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
 
 **K-6j** (erst danach; dieselben zwei Blöcke, aber mit `source
 ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"` am Anfang). Die Auswertung
-von K-6j dauerte in K-6l lange: Läuft sie nach vier Abfragen noch, kein
-Signal, im Bericht vermerken, dass `messung_k6o_roh.txt` dort erst später
-fertig wird.
+von K-6j dauerte in K-6l lange; läuft sie nach vier Abfragen noch, im
+Bericht vermerken, dass `messung_k6o_roh.txt` dort erst später fertig
+wird.
 
 Erwartet je Auswertung: Die erste Zeile endet mit „Stand der Auswertung
 raumfahrt_messung 9“. „Freikommen, was wäre gewesen (Auswertung 6, Teil A;
 …)“ nennt am Ende „neuer Auslöser (Kollisionsmonitor hält vorn, Nav2 will
-fahren; KONZEPT 10.23) erfüllt N“, und jede Zeile „Halt k (Fahrt …)“
-endet vor dem Pfeil mit „neuer Auslöser ja/nein (Monitor hält vorn: …,
-Nav2 will fahren: …, letzter Reglerbefehl vor … s)“. Teil C beginnt mit
+fahren; KONZEPT 10.23) erfüllt N“, und in Teil A (nicht in Teil B) endet
+jede Zeile „Halt k (Fahrt …)“ vor dem Pfeil mit „neuer Auslöser ja“,
+„nein“ oder „nicht beurteilbar“ und der Klammer „(Monitor hält vorn: …,
+Nav2 will fahren: …, …)“. Teil C beginnt mit
 „Freikommen, wann der Anlass entsteht (Auswertung 6, Teil C; …)“.
 Steht „FEHLER in der Auswertung …“ oder ein Traceback da: so in den
 Bericht, nicht wiederholen, weiter mit der nächsten.
 
-**Zeiten der Wächter- und Fahrtorzeilen** der neuen Aufzeichnung (nur aus
-dem Protokoll des Starts; Zeit als Sekunden seit dem Beginn der
-Aufzeichnung):
+**Zeiten der Wächter- und Fahrtorzeilen** je Lauf mit Aufzeichnung (erst
+`D="$SH_PR/k6o"`, falls dort `aufz-aufzeichnung.json` liegt, dann je
+`D="$SH_PR/k6o/laufN"`; nur aus dem Protokoll des Starts; Zeit als
+Sekunden seit dem Beginn der Aufzeichnung):
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6o.env; D="$SH_PR/k6o"
