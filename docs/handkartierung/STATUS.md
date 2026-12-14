@@ -1,5 +1,21 @@
 # Handkartierung in der App – aktueller Status
 
+**14.12.2026: K-6m ausgeführt (ohne Antrieb, ohne Build) und ausgewertet;
+[Archiv](archiv/20261214-k6m-versetzen-nach-liste/). Kein Auftrag am
+Roboter.**
+- **Wiederfinden `suchen` mit `bewegung_scharf` am Roboter: alle fünf
+  Handgriffe bemerkt** (drehen, gerade schieben, in den Flur tragen, dort
+  drehen, zurücktragen). Jedes Mal entzog der Wächter die Freigabe, suchte
+  im Stand neu und fand Amadeus 4 bis 11 s nach dem Absetzen wieder; nie
+  „braucht Hilfe“; der Punkt in der App stimmte jedes Mal (Christopher:
+  fünfmal „ja“).
+- Auch beim geraden Schieben drehte Amadeus laut Odometrie 14°; ein ganz
+  drehfreies Schieben ist weiter nicht gemessen. Beim Tragen widerlegte
+  zusätzlich die Lageprüfung die Lage (Verlust nach 7 s).
+- **Befund: Alle sechs Räume haben kein Fahrziel mehr** (verloren während
+  K-6l; Ursache offen, möglicherweise beim Ändern eines Raums in der App).
+  Vor der nächsten Raumfahrt die Fahrziele in der App neu setzen.
+
 **13.12.2026: K-6l ausgeführt (ohne Antrieb) und ausgewertet;
 [Archiv](archiv/20261213-k6l-wiederfinden-ohne-antrieb/). Kein Auftrag am
 Roboter.**
@@ -1577,12 +1593,10 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Am Jetson der Auftrag K-6m ([AUFTRAG.md](AUFTRAG.md), ohne Antrieb, ohne
-Build, Release von K-6l): Stufe `suchen` mit `bewegung_scharf`, Christopher
-versetzt Amadeus nach einer festen Liste von fünf Handgriffen (Drehen,
-gerade schieben, Tragen in einen anderen Raum, Drehen dort, zurück). In der
-Cloud parallel und ohne Wirkung auf K-6m (KONZEPT 10.20): das Werkzeug, das
-den Auslöser des Freikommens an K-6j nachrechnet, und die Sicherung beim
-Anlauf der Räder im geraden Freikommen (Vorgabe aus). Die Cloud-Umgebung
-wurde am 13./14.12.2026 ersetzt; die unterbrochene Bauarbeit dafür war
-nicht gesichert und wird neu begonnen.
+Die Stufe `suchen` und `bewegung_scharf` sind am Roboter ohne Antrieb
+belegt (K-6l, K-6m). Als Nächstes, nach Entscheidung des Projektinhabers:
+ein Fahrauftrag (K-6n) mit Raumfahrten wie in K-6j, mit `suchen` und
+`bewegung_scharf`, freies Erproben, eigene festgehaltene Freigabe; vorher die
+Fahrziele der Räume in der App neu setzen. `umsehen` und `freikommen`
+bleiben dabei aus. In der Cloud parallel (KONZEPT 10.20): Werkzeug zum
+Auslöser des Freikommens und Sicherung beim Anlauf der Räder.

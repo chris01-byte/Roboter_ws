@@ -584,6 +584,20 @@ Stufe `suchen` ohne Antrieb (Archiv `archiv/20261213-k6l-wiederfinden-ohne-antri
   kein Suchauftrag nötig); gerades Schieben und Tragen sind nicht gemessen,
   weil der Auftrag Christopher keine klaren Handgriffe nannte.
 
+### 2.25 Ergebnis K-6m (Jetson, 14.12.2026, ohne Antrieb)
+
+Start mit `suchen` und `bewegung_scharf`, Christopher versetzte Amadeus nach
+einer festen Liste (Archiv `archiv/20261214-k6m-versetzen-nach-liste/`):
+
+- Alle fünf Handgriffe (drehen, gerade schieben, in einen anderen Raum
+  tragen, dort drehen, zurücktragen) entzogen sofort die Freigabe; Amadeus
+  suchte im Stand neu und fand sich 4 bis 11 s nach dem Absetzen wieder,
+  nie „braucht Hilfe“; der Punkt in der App stimmte jedes Mal.
+- Gerades Schieben von Hand dreht Amadeus etwas (14° laut Odometrie); das
+  reichte für `bewegung_scharf`. Drehfreies Schieben bleibt ungemessen.
+- Die Lageprüfung bemerkte das Tragen zusätzlich (Verlust nach 7 s).
+- Befund: Die Räume haben keine Fahrziele mehr (verloren während K-6l).
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

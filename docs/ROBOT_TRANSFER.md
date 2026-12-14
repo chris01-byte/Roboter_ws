@@ -526,6 +526,18 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 14.12.2026, Handkartierung **K-6m** (06:56 bis 07:55, **ohne
+Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only` von `da15e53`
+auf `c016134` (Code unverändert, nur Unterlagen); Release
+`k6l-20261213_1930` mit `k6l.env` weiterverwendet. Zwei Starts ohne
+`--antrieb` mit `--wiederfinden suchen --bewegung-scharf` (der erste wegen
+gedrücktem Not-Halt nicht bereit), je beendet mit genau einem SIGINT;
+danach „Nichts läuft.“. Neu am Jetson nur `$SH_PR/k6m/` im Prüfordner von
+`k6l.env` (darin die Aufzeichnung; bleibt dort) und der Bericht
+`~/handkartierung_bericht_k6m.md`. Befund: Im Raumspeicher haben alle sechs
+Räume kein Fahrziel mehr (seit K-6l). Rückfall: `$SH_PR/k6m/` und Bericht
+löschen.
+
 Nachtrag 13.12.2026, Handkartierung **K-6l** (19:20 bis 20:50, **mit
 Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only` von `3149d3d`
 auf `da15e53`; neues Release
