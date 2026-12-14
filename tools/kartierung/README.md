@@ -1340,7 +1340,23 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     bis zur Taktzeit, Empfang ≈ Stempel, nie aus der Zukunft), Karte mit
     der Gier ihres Ursprungs. Ein Test spielt dieselben Eingänge in den
     Lokalisierer und in die Nachrechnung und verlangt je Takt dasselbe
-    Urteil. Grenzen des
+    Urteil. **Berichtigt mit Stand 8 (14.12.2026):** Liegt der Stempel der
+    jüngsten AMCL-Pose vor der ersten aufgezeichneten Odometrie (AMCL sendet
+    nur nach Bewegung; im Stand kommt die jüngste Pose oft nur als dauerhafte
+    Nachricht beim Abonnieren), gilt die Odometrie, aus der AMCL map->odom
+    gebildet hat: map->odom⁻¹ ∘ Pose, mit der ersten nach der Pose
+    empfangenen map->odom. So rechnet auch der Lokalisierer, der die
+    Odometrie beim Empfang der Pose aufgelöst hat und bis zur nächsten Pose
+    behält. Vorher setzte die Nachrechnung dort aus („Odometrie zum Stempel
+    der AMCL-Pose fehlt“: Standaufnahme K-6l 117 von 117, Erproben 2223 von
+    3088, K-6j 722 von 3061). Weiter ausgesetzt bleibt eine Probe, wo es auch
+    der Lokalisierer wäre: map->odom änderte sich seit der Pose („gehört
+    nicht zur jüngsten AMCL-Pose“), nach der Pose kam noch keine map->odom,
+    oder der Stempel einer Pose aus der Aufzeichnung ist neuer als die
+    Odometrie. Die Zusammenfassung nennt „Odometrie zum Stempel der
+    AMCL-Pose aus map->odom zurückgerechnet …: N Proben, davon gewertet M“.
+    Ein zweiter Test spielt die Pose nur dem Lokalisierer vor der
+    Aufzeichnung zu und verlangt je Takt dasselbe Urteil. Grenzen des
     Starts 0,85 / 85 % / 400 Punkte, Toleranz 0,30 m / 12°. Je Fahrt und
     Pause: Urteile (bestätigt, davon direkt, gestützt, nicht prüfbar,
     widerlegt, ausgesetzt), die Halteregel (frei, gesperrt nach Art,
@@ -1442,9 +1458,132 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   und flüchtig. Die Kopfzeile „FEHLT“ nennt die beiden nicht (ältere
   Aufzeichnungen haben sie nicht); die Auswertungen 6 Teil B und 7 sagen
   es je Teil.
+- **Auswertung 6 Teil C – wann und woraus der Anlass entsteht (14.12.2026,
+  nach K-6l, KONZEPT 2.24 und 10.20 a; Prüfung P5 des Entwurfs
+  Freikommen):** An der Küchentür (K-6j, Ende Fahrt 8) hätte die gerade
+  Spurregel 0,40 m erlaubt, Teil A fand aber „keine_engstelle
+  (kein_halt)“. Teil A rechnet den Anlass 2 s nach Beginn des Stillstands;
+  der Knoten `freikommen` rechnet ihn, wenn der Baum ihn fragt: FollowPath
+  scheitert („Controller patience exceeded“), der Weg ist gültig, der
+  innere RecoveryNode `RaumfahrtMitWarten` scheitert, und der äußere ruft
+  BackUp (`navigate_to_pose_raumfahrt_freikommen.xml`). Dann ruft der
+  Knoten im Takt von 20 Hz `freikommen_befund.anlass`, sobald Amadeus
+  0,3 s steht (höchstens 2 s), mit seinem Befehlsverlauf (Zeit des
+  Empfangs je Nachricht auf `/cmd_vel_nav_raw` und `/cmd_vel_nav`,
+  gelöscht bei einem Fahrtbeginn) und „bewegt“ aus der Odometrie (alle
+  0,1 s gemerkt, Fenster 10 s + 1 s). Teil C bildet genau das nach
+  (`FreikommenLesung`; ein Test spielt dieselben Eingänge in
+  `FreikommenAblauf` und verlangt denselben Anlass zum selben Takt) und
+  ruft Befehlsverlauf und `anlass()` des Befunds dieses Stands selbst auf.
+  Ereignisse: jede Zeile „Controller patience exceeded“ (mit dem nächsten
+  Scheitern von FollowPath im Baumlog, −0,5 bis +2 s), jedes Scheitern von
+  FollowPath ohne Zeile (etwa am Fortschrittsprüfer) und jede Frage des
+  Baums ohne beides (etwa nach „kein Weg“); die Frage des Baums ist das
+  Scheitern von `RaumfahrtMitWarten` bis 1 s danach (kommt sie nicht,
+  wartete der Baum bei ungültigem Weg). Je Ereignis:
+  - Regler (`/cmd_vel_nav_raw`) in den 4 s davor: Nachrichten, davon
+    null, Nullfolge am Ende (Anzahl, Dauer von der ersten bis zur letzten
+    Null wie `null_s`), längste Nullfolge, Lücken über 0,1 s mit Beginn und
+    Länge („bis zum Ereignis“, wenn danach nichts kam), Alter der letzten
+    Nachricht und der letzten ungleich null; Klasse: „sendete null“,
+    „schwieg nach Null“, „fuhr bis zuletzt“, „schwieg nach Fahrt“ (letzte
+    Nachricht älter als 0,3 s wie in der Befehlskette), „kein Befehl in
+    4 s“; dazu die Reglerbefehle bis 1 s danach (Humble sendet nach der
+    Aufgabe eine Null);
+  - Fahrtor (`/cmd_vel_nav`) im selben Fenster, gleich gezählt;
+  - Bewegung laut `/odom` (Weg, Drehung), Stillstand wie der Knoten,
+    Zeilen „collision ahead“ im Fenster;
+  - Anlass zum Ereignis und 0,2 / 0,5 / 1,0 s danach, je mit seinen
+    Eingängen (Nullfolge, Alter, Tor gesperrt, bewegt, zuletzt Fahrt), und
+    „wie der Knoten“ zum ersten Takt nach der Frage mit 0,3 s Stillstand
+    (sonst „kein_stillstand“);
+  - der Anlass, den Teil A am selben Halt rechnete (mit Beginn des Halts
+    und Zeitpunkt relativ zum Ereignis), und die gerade Spurregel wie in
+    Teil A zum Ereignis.
+  Zusammenfassung als Zählung (Quellen, Klassen, Nullfolgen ab 1,25 s,
+  Anlässe je Zeitpunkt, wie der Knoten, wie Teil A, Spurregel erlaubt).
+  Nicht nachgebaut: Frische der Eingänge, Stand des Fahrtors, Haltebereich
+  und Rand (die zeigt Teil A). Den Fahrtbeginn erkennt der Knoten am
+  Missionsstatus, Teil C am Baumlog (der Missionsstatus ist nicht
+  aufgezeichnet). Ohne Baumlog nur die Zeilen, Takt ab der Zeile. Ohne
+  `/cmd_vel_nav_raw` und `/cmd_vel_nav`: „Thema fehlt in der
+  Aufzeichnung“. Nur Zahlen, keine Uhrzeiten. Stand „raumfahrt_messung 8“.
+- **Aufrufe am Jetson für Teil C und die Berichtigung (K-6j, K-6i; ohne
+  Antrieb, kein Start).** Kein Build nötig: Die Auswertung lädt Befund
+  und Spurregel aus dem Quelltext (`src/robot_navigation`); der Test gegen
+  den Knoten lädt `robot_navigation.freikommen` (braucht die geladene
+  ROS-Umgebung). Kein Fahrziel, kein Antrieb. K-6j und K-6i nacheinander,
+  nie zwei Auswertungen zugleich.
+
+  ```bash
+  cd ~/roboter_worktrees/selbstheilung-v2 && git pull --ff-only
+  grep -c 'Stand der Auswertung raumfahrt_messung 8' tools/kartierung/raumfahrt_messung.py  # 1
+
+  # Tests MIT geladener ROS-Umgebung (ohne sie fehlen rosbag2_py und die
+  # Nachrichtentypen – dann nicht weiter)
+  source ~/roboter_worktrees/k6j.env && cd ~/roboter_worktrees/selbstheilung-v2 && \
+  env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q \
+      -p no:cacheprovider tools/kartierung/test_raumfahrt_messung.py \
+      tools/kartierung/test_raumfahrt_messung_freikommen.py \
+      tools/kartierung/test_raumfahrt_messung_teilc.py 2>&1 | tail -3
+  # erwartet: keine Fehlschläge, genau 1 übersprungen (der echte Aufzeichner,
+  # nur mit RAUMFAHRT_ROS_TEST=1); in der Cloud unter Jazzy 173 bestanden.
+  # 3 übersprungen heißt: robot_navigation.freikommen ließ sich nicht laden
+  # (Test gegen den Knoten fehlt) – berichten, Auswertung trotzdem rechnen.
+
+  # Teil C und Auswertung 5 an K-6j (mit Lageprüfung: zeigt die Berichtigung)
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" \
+      --json "$D/messung8.json" --ohne-vollscan \
+      > "$D/messung8_roh.txt" 2>&1 < /dev/null &
+  echo $! > "$D/messung8.pid"
+  # warten (diesen Block höchstens viermal; kein zweiter Start), dann nur
+  # Kopfzeile, Teil A, Teil C und die Zusammenfassung der Auswertung 5 lesen
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  Q=$(cat "$D/messung8.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+    grep -v "^\[" "$D/messung8_roh.txt" | sed "s|$HOME|~|g" | sed -n '1p;
+      /^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, wann der Anlass entsteht/,/^$/p;
+      /^Lageprüfung und Bewegung ohne Befehl, ganze Aufzeichnung/,/^$/p'; fi
+
+  # erst wenn K-6j fertig ist: dasselbe an K-6i (Drehgrenze damals 2,0 – nur
+  # für Auswertung 3; Prüfordner des K-6e-Stands)
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --drehgrenze 2.0 \
+      --json "$D/messung8.json" --ohne-vollscan \
+      > "$D/messung8_roh.txt" 2>&1 < /dev/null &
+  echo $! > "$D/messung8.pid"
+  # warten (höchstens viermal), dann dieselben Teile aus K-6i lesen
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  Q=$(cat "$D/messung8.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+    grep -v "^\[" "$D/messung8_roh.txt" | sed "s|$HOME|~|g" | sed -n '1p;
+      /^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, wann der Anlass entsteht/,/^$/p;
+      /^Lageprüfung und Bewegung ohne Befehl, ganze Aufzeichnung/,/^$/p'; fi
+  ```
+
+  Erwartung: Die erste Zeile endet mit „Stand der Auswertung
+  raumfahrt_messung 8“. Teil C beginnt mit „Freikommen, wann der Anlass
+  entsteht (Auswertung 6, Teil C; …): N Ereignis(se): …“ und hat je
+  Ereignis sieben Zeilen („Ereignis k (Fahrt …)“, „Regler
+  (/cmd_vel_nav_raw) …“, „Fahrtor (/cmd_vel_nav) …“, „Bewegung (/odom) …“,
+  „Anlass: …“, „Wie der Knoten: …“, „Teil A: …“). In K-6j gehört der
+  Halt an der Küchentür zu Fahrt 8 (laut Auswertung 4 „collision ahead“
+  61, „Controller patience exceeded“ 1); dessen Klasse des Reglers
+  beantwortet, ob er null sendete oder schwieg, und „Teil A: … gerechnet
+  bei …“ neben „Wie der Knoten: Takt …“, ob Teil A zum falschen Zeitpunkt
+  rechnete. In der Zusammenfassung der Auswertung 5 soll „Odometrie zum
+  Stempel der AMCL-Pose fehlt“ unter „Ausgesetzt“ nicht mehr (oder nur
+  noch selten) stehen; die Zeile „… aus map->odom zurückgerechnet …: N
+  Proben, davon gewertet M“ nennt, wie viele Proben die Berichtigung
+  betrifft (K-6j vorher 722 ausgesetzt). Läuft die Auswertung nach vier
+  Abfragen noch: kein Signal, berichten. Die Aufzeichnungen bleiben am
+  Jetson; in den Bericht kommen nur die Zeilen der Auswertung.
 - **Aufrufe am Jetson für die Prüfung ohne Antrieb (P-G1, P-G3, P-G7).**
-  Kein Build nötig: Die Auswertung lädt `freikommen_weg` aus dem
-  Quelltext (`src/robot_navigation`). Kein Fahrziel, kein Antrieb.
+  Ausgeführt in K-6l (13.12.2026) mit Stand 7; heute steht im Quelltext
+  Stand 8 (die Zeile `grep -c` unten ergibt dann 0, die übrigen Aufrufe
+  gelten weiter). Kein Build nötig: Die Auswertung lädt `freikommen_weg`
+  aus dem Quelltext (`src/robot_navigation`). Kein Fahrziel, kein Antrieb.
 
   ```bash
   cd ~/roboter_worktrees/selbstheilung-v2 && git pull --ff-only
@@ -1538,11 +1677,20 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Drehen mit Schlupf und von Hand, ohne Radthema; Drift im Stand, Drehen
   mit Schlupf, Rauschen, eigene Punkte, fehlende Themen; gebaute Aufzeichnungen mit und ohne Rad-, Kreisel- und
   Laserthema); die Regel selbst `src/robot_navigation/test/test_freikommen_weg.py`.
+- Tests der Auswertung 6 Teil C: `test_raumfahrt_messung_teilc.py`
+  (gespielte Aufzeichnungen: Regler sendet 1,5 s null vor der Aufgabe,
+  Regler schweigt 1,6 s, Regler fährt bis zuletzt und FollowPath scheitert
+  am Fortschritt, kein Weg und der Regler lief nicht, Stillstand erst nach
+  der Frage, kein Stillstand; Paaren der Ereignisse; der Knoten
+  `FreikommenAblauf` an denselben Eingängen; eine gebaute Aufzeichnung mit
+  `/rosout` und Baumlog).
 - Tests: `test_raumfahrt_messung.py` (Rechnung, eine gebaute Aufzeichnung
   mit Zeitversatz, Ende ohne letzte Baumzeile; seit Auswertung 5 gute
   Fahrt mit AMCL-Posen, Versetzen mit Drehung von Hand und mitgeschriebener
   Lageprüfung, drei Fahrten mit und ohne eigenen Weg, Lageprüfung an einem
-  erfundenen Raum ohne ROS); mit
+  erfundenen Raum ohne ROS; seit Stand 8 die Standaufnahme mit einer
+  AMCL-Pose von vor der Aufzeichnung, ohne ROS, als gebaute Aufzeichnung
+  und gegen den Lokalisierer); mit
   `RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=…` zusätzlich der echte
   Aufzeichner in eigener Domäne (liest nur, keine Dienste, `/cmd_vel` nur
   mitlesend „best effort“, die dauerhaft gesendete Karte kommt an).
