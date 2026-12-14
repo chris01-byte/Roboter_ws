@@ -4,6 +4,19 @@ Das Datum in der Überschrift ist der Tag, an dem der Auftrag festgehalten
 wurde (das Prüfwerkzeug nimmt ihn höchstens 14 Tage danach an). Freigegeben
 ist die Fahrt erst mit Christophers Antwort auf Nachricht A.
 
+**Zweiter Lauf (festgehalten am 14.12.2026, nach dem ersten Lauf).** Der
+erste Lauf (Ordner `$SH_PR/k6n`, Bericht vom 14.12.2026 10:20) endete ohne
+Fahrt: Nach dem Setzen der Fahrziele meldete die Prüfung „HWT-Prüfung nicht
+bereit (awaiting_explore_resume)“. Das ist die Sicherung des Fahrtors nach
+einer kurzen Unterbrechung von Kreisel oder Radsensoren: Sie gibt bei
+Raumfahrten erst nach einem Neustart wieder frei (sie wartet auf ein
+Freigabesignal der Erkundung, die hier nicht läuft). Christopher fährt
+deshalb noch einmal mit demselben Prompt („Ich fahre gleich noch mal“).
+Dieser Lauf schreibt nach `$SH_PR/k6n2`, die Fahrziele von vorhin sind noch
+da, und **nach dieser Sperre darf der Agent neu starten** (Schritt 6a,
+höchstens dreimal), wenn keine Fahrt läuft. Vorher liest er den Status der
+Sicherung einmal aus (welcher Sensor), für die Ursache.
+
 **Festgehalten am 14.12.2026.** Nach K-6m fragte die Cloud-Sitzung: „Soll
 ich den Fahrauftrag K-6n für Raumfahrten mit Antrieb mit dem Wiederfinden
 schreiben?“ Christopher antwortete wörtlich: „Ja, schreibe K-6N und ich habe
@@ -78,19 +91,20 @@ Agent durch Deuten):
 | Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; unter `src/` und in den Werkzeugen (`tools/kartierung/*.py`, `*.sh`) unverändert seit `da15e53`; Release `~/.local/share/amadeus/releases/k6l-20261213_1930` mit `~/roboter_worktrees/k6l.env`; Karte `wohnung/20261207T140133130753Z-2a35c5c2672e`; die Fahrziele setzt Christopher in Schritt 5 neu |
 | Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k6n.md` mit der ganzen Ausgabe der Auswertung und den Antworten auf die Fragen 1 bis 5 |
 | Nicht-Ziele | kein Build, keine Änderung an Code, Parametern oder env-Dateien; keine andere Stufe als `suchen` mit `--bewegung-scharf`, kein `--heck-bestaetigt`, kein `--freikommen`; kein NOT-AUS-Test, kein Kollisionstest; kein `ros2 topic pub`, kein `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`; die Aufzeichnung nicht kopieren, nicht hochladen, nicht ansehen (nur `auswerten`); keine Bewertung „bestanden“ |
-| Rückfall | Neu am Jetson nur `$SH_PR/k6n/` im Prüfordner von `k6l.env` (darin die Aufzeichnung) und der Bericht; löschen genügt. Die neu gesetzten Fahrziele bleiben im Raumspeicher (Christophers Daten). Halt jederzeit: Funk-Not-Halt, Not-Halt am Roboter, NOT-AUS der App |
+| Rückfall | Neu am Jetson nur `$SH_PR/k6n/` (erster Lauf) und `$SH_PR/k6n2/` (zweiter Lauf) im Prüfordner von `k6l.env` (darin die Aufzeichnung) und der Bericht; löschen genügt. Die neu gesetzten Fahrziele bleiben im Raumspeicher (Christophers Daten). Halt jederzeit: Funk-Not-Halt, Not-Halt am Roboter, NOT-AUS der App |
 | Bereich und Freigabe | **Mit Antrieb, freies Erproben (KONZEPT 10.13):** Raumfahrten zu den Räumen der gebundenen Karte mit Fahrziel (die präparierte Wohnung, 10.6), ausgelöst nur von Christopher in der App („Hinfahren“), wohin, wie oft und in welcher Reihenfolge er will; der Agent bittet nicht um einzelne Fahrten. LAB-1 deckt diese Fahrt nicht; freigegeben wird sie durch Christophers Antwort „Fahrt freigegeben“ auf Nachricht A. Bedingungen: in allen Räumen mit Fahrziel und auf den Wegen dazwischen niemand außer Christopher, auch kein Tier; die Türen auf seinem Weg ganz offen und das Türblatt gesichert; nichts Niedriges im Weg (der Laser sieht nur auf etwa 75 cm Höhe); Christopher mindestens einen Meter von Amadeus und von seinem Weg, nie zwischen ihm und der Tür bzw. dem Fahrziel, nie in einer Tür, und nie bei Amadeus, solange eine Mission läuft; NOT-AUS der App und Funk-Not-Halt (sonst der Not-Halt am Roboter in zwei, drei Schritten) griffbereit. Von Hand versetzen nur bei „braucht Hilfe“ und nur, wenn keine Fahrt läuft (KONZEPT 10.17), und nach dem Ende des Starts (Nachricht E) |
 
 ## Regeln
 
 - **Nur die Befehle unten.** Kein `ros2 topic pub` (mit Antrieb führe jeder
-  Befehl auf `/cmd_vel*` den Antrieb), kein `ros2 param set`, kein
+  Befehl auf `/cmd_vel*` den Antrieb), kein `ros2 topic echo` außer dem einen
+  Lesen des Status der Sicherung in Schritt 6a, kein `ros2 param set`, kein
   `ros2 action send_goal`, kein `ros2 bag`, kein `raumauftrag.py --raum` und
   kein `--abbrechen` (die Fahrten löst nur Christopher in der App aus), kein
   App-Betrieb, kein `systemctl start/stop`, kein `colcon`.
 - **Alle Blöcke** mit einem Zeitlimit von 600000 ms ausführen. **Jeder Block
   läuft in einer neuen Shell** und beginnt so, wie er abgedruckt ist (`cd`,
-  `source ~/roboter_worktrees/k6l.env`, `D="$SH_PR/k6n"`); nichts weglassen.
+  `source ~/roboter_worktrees/k6l.env`, `D="$SH_PR/k6n2"`); nichts weglassen.
 - Keine eigene Code- oder Parameteränderung, kein Commit oder Push.
 - **Keine Kartenbilder, Scans, Koordinaten, Adressen im Chat oder im
   Bericht.** Raumnamen, Zustände, Zeiten, Abstände und Zählwerte dürfen
@@ -110,7 +124,8 @@ Agent durch Deuten):
   beenden, nichts starten, Christopher fragen, die Antwort in den Bericht.
 - **Nachrichten an Christopher** nur diese, im Wortlaut: A, B, C, E (unten),
   V (Verschieben) und N (Neustart) aus Schritt 3, F (nicht frei, Schritt 3),
-  die Abbruch-Nachrichten X1 und X2, M (Messung zu Ende), und Rückfragen in
+  N2 und „Es geht weiter, alles bereit.“ aus Schritt 6a, die
+  Abbruch-Nachrichten X1 und X2, M (Messung zu Ende), und Rückfragen in
   den Fällen dieser Regeln (auch die Frage „War das Nicken oder Schwanken
   leicht oder stark?“). **Nach A, B und V auf seine Antwort warten**;
   nach C, N, F, X1, X2, M und E nicht. Seine Nachrichten wörtlich mit der
@@ -151,8 +166,12 @@ Agent durch Deuten):
   zwischen den Fahrten** ist nur mit diesen Gründen erwartet: zum
   Wiederfinden, zur Lageprüfung oder zum Wächter (er sucht neu, „braucht
   Hilfe“, „kurz warten“), „Startplatz zu eng (…)“, Laserpunkte im Halte-,
-  Kontur- oder Drehbereich (er steht nah an etwas). **Jeder andere Grund**
-  (etwa HWT-Prüfung, Fahrbefehlskette, NOT-AUS-Kette, Kollisionsmonitor,
+  Kontur- oder Drehbereich (er steht nah an etwas). **„HWT-Prüfung nicht
+  bereit (awaiting_explore_resume)“** (die Sicherung nach einer kurzen
+  Unterbrechung): Neustart nach Schritt 6a, sobald keine Mission läuft
+  (läuft eine, zuerst ihr Ende abwarten; das Fahrtor hält Amadeus dabei an).
+  **Jeder andere Grund**
+  (etwa eine andere HWT-Meldung, Fahrbefehlskette, NOT-AUS-Kette, Kollisionsmonitor,
   Fahrtor, Anfahrverhalten, Drehgrenze, Umfahren, Lage des Lasers,
   unbekannte Knoten, Absender): **M** und Schritt 7; läuft dabei eine
   Mission: **X2**.
@@ -175,7 +194,8 @@ Agent durch Deuten):
   Aufzeichnung ist zu Ende. Bitte keine weitere Fahrt antippen; ich beende
   jetzt den Start.“ Läuft gerade eine Mission, ihr Ende abwarten (höchstens
   5 Minuten; sonst X2), dann Schritt 7.
-- **Kein Neustart, sobald die Aufzeichnung läuft** (ab Schritt 4).
+- **Kein Neustart, sobald die Aufzeichnung läuft** (ab Schritt 4), außer
+  nach der Sperre der HWT-Prüfung (Schritt 6a, höchstens dreimal).
 
 ## Schritt 0 – Bestand
 
@@ -184,17 +204,17 @@ date -Iseconds
 cd ~/roboter_worktrees/selbstheilung-v2
 python3 tools/kartierung/roboterknoten.py; echo "exit=$?"
 ls -d ~/.local/share/amadeus/releases/k6l-20261213_1930 ~/roboter_worktrees/k6l.env 2>&1 | sed "s|$HOME|~|g"
-(source ~/roboter_worktrees/k6l.env; [ -e "$SH_PR/k6n" ] && echo "GIBT ES SCHON: k6n" || echo "k6n frei")
+(source ~/roboter_worktrees/k6l.env; [ -e "$SH_PR/k6n2" ] && echo "GIBT ES SCHON: k6n2" || echo "k6n2 frei"; [ -d "$SH_PR/k6n" ] && echo "erster Lauf liegt in k6n")
 df -B1G --output=avail ~ | tail -n 1; free -m | sed -n 2p
 git status --short
 ```
 
 Erwartet: „Keine Amadeus-Knoten aktiv.“ (exit=0); beide Pfade aus `ls`
-vorhanden; „k6n frei“; mindestens **5** GB frei; `git status` gibt nichts
+vorhanden; „k6n2 frei“ und „erster Lauf liegt in k6n“; mindestens **5** GB frei; `git status` gibt nichts
 aus.
 
 - Läuft ein Robotik-Stack: nichts beenden, berichten, Ende.
-- Fehlt das Release oder `k6l.env`, steht „GIBT ES SCHON: k6n“ da (anderer
+- Fehlt das Release oder `k6l.env`, steht „GIBT ES SCHON: k6n2“ da (anderer
   Lauf dieses Auftrags) oder zeigt `git status` etwas: berichten,
   Christopher fragen, ohne seine Antwort nichts starten.
 - Weniger als 5 GB frei: berichten, Ende.
@@ -291,7 +311,7 @@ Vor einem **wiederholten** Start (nach V oder N) zuerst die Dateien des
 vorigen Starts beiseitelegen:
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
 N=$(ls -d "$D"/start[0-9] 2>/dev/null | wc -l); mkdir "$D/start$((N+1))" && \
   mv "$D"/vor_start.txt "$D"/start.txt "$D"/raumfahrt.log "$D"/raumfahrt.pid "$D"/zustand1*.txt "$D"/ende.txt "$D/start$((N+1))/" 2>/dev/null; ls "$D/start$((N+1))"
 ```
@@ -299,7 +319,7 @@ N=$(ls -d "$D"/start[0-9] 2>/dev/null | wc -l); mkdir "$D/start$((N+1))" && \
 Dann (auch beim ersten Start):
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"; mkdir -p "$D"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"; mkdir -p "$D"
 K=wohnung/20261207T140133130753Z-2a35c5c2672e
 python3 tools/kartierung/raumfahrt_pruefen.py --vor-start --wiederfinden suchen --bewegung-scharf | tee "$D/vor_start.txt"; echo "rc=${PIPESTATUS[0]}"
 nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh --steht-still --antrieb --wiederfinden suchen --bewegung-scharf \
@@ -381,7 +401,7 @@ Hintergrund (die Aufzeichnung höchstens 3000 s, die Beobachtung höchstens
 24-mal 300 s oder bis eine laufende Mission endet):
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
 P="$(cat "$D/raumfahrt.pid")"
 if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q 'launch .*raumfahrt.launch.py'; then
   nohup python3 tools/kartierung/raumfahrt_messung.py aufzeichnen --ausgabe "$D/aufz" \
@@ -418,9 +438,10 @@ mitlesend: raumfahrt_messung_aufzeichnung“ und „Odometrie: Weg 0,00 m …“
 
 ## Schritt 5 – Fahrziele setzen (Nachricht B)
 
-**B:** „Amadeus ist gestartet und steht. Bitte jetzt in der App für jeden
-Raum, in den er heute fahren soll, wieder ein **Fahrziel** setzen (so wie
-beim ersten Mal: mitten im Raum, mit Platz rundum). Amadeus bitte dabei
+**B:** „Amadeus ist gestartet und steht. Die Fahrziele von vorhin sind noch
+da (alle Räume außer dem Labor). Willst du welche ändern oder fürs Labor
+eines setzen, tu es jetzt in der App (mitten im Raum, mit Platz rundum);
+sonst schreib einfach ‚Fahrziele fertig‘. Amadeus bitte dabei
 nicht anfassen und mindestens einen Meter Abstand halten, nicht vor dem
 Laser stehen. Noch **nicht ‚Hinfahren‘ tippen**, bis ich ‚alles bereit‘
 schreibe. Schreib ‚Fahrziele fertig‘, wenn du so weit bist.“
@@ -428,13 +449,12 @@ schreibe. Schreib ‚Fahrziele fertig‘, wenn du so weit bist.“
 Nach seiner Antwort:
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"; Z=zustand2
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"; Z=zustand2
 python3 tools/kartierung/raumfahrt_pruefen.py --zustand --antrieb --wiederfinden suchen --bewegung-scharf | tee "$D/$Z.txt"; echo "rc=${PIPESTATUS[0]}"
 grep -E "^Räume:|Fahrziel|^Raumfahrt möglich nach|^NICHT BEREIT|^BEREIT" "$D/$Z.txt" | cut -c1-300
 ```
 
-Erwartet: „Raumfahrt möglich nach: …“ mit den Räumen, die Christopher
-gesetzt hat, und als letzte Zeile „BEREIT (mit Antrieb)“.
+Erwartet: „Raumfahrt möglich nach: …“ mit den Räumen mit Fahrziel, und als letzte Zeile „BEREIT (mit Antrieb)“.
 - Nennt eine Raumzeile „… – zu eng (in der App neu setzen)“, „NICHT im
   eigenen Raum“, „außerhalb der Karte“, „Fahrziel ungültig“ oder noch „kein
   Fahrziel“ für einen Raum, den er fahren will: ihm die Zeile wörtlich
@@ -464,7 +484,7 @@ zwischen zwei Lesungen mit `sleep 60` in einem eigenen Aufruf warten, nach
 einer Nachricht von Christopher den Leseblock sofort, ohne zu warten):
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"; Z=lesen1
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"; Z=lesen1
 python3 tools/kartierung/raumfahrt_pruefen.py --zustand --antrieb --wiederfinden suchen --bewegung-scharf > "$D/$Z.txt" 2>&1; echo "rc=$?"
 grep -E "^Wiederfinden \(|^Lageprüfung \(Stufe suchen|^Wächter \(Stufe suchen\)|^Wiederfinden laut Ausgabe des Starts \(Zeilen|^Fahrbefehle /cmd_vel|^Unbekannte Knoten|^Mission:|^NICHT BEREIT|^BEREIT" "$D/$Z.txt" | sed 's/; /\n    /g'
 Q=$(cat "$D/aufz.pid"); [ -d "/proc/$Q" ] && echo "Aufzeichnung läuft (PID $Q)" || echo "AUFZEICHNUNG LÄUFT NICHT"
@@ -499,10 +519,69 @@ Regeln in diesem Schritt:
   Nachrichten dazu wörtlich festhalten.
 - Sonst keine Nachricht an Christopher.
 
+## Schritt 6a – Neustart nach der Sperre der HWT-Prüfung (höchstens dreimal)
+
+Nur, wenn eine Lesung „HWT-Prüfung nicht bereit (awaiting_explore_resume)“
+zeigt und **keine Mission läuft** (läuft eine: ihr Ende abwarten, höchstens
+5 Minuten, sonst X2). Zuerst den Status der Sicherung einmal auslesen (nur
+lesen; Gründe und Zähler, keine Koordinaten):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
+N=$(ls "$D"/hwt_status[0-9]*.txt 2>/dev/null | wc -l); F="$D/hwt_status$((N+1)).txt"
+timeout 15 ros2 topic echo --once /fusion/hwt601/status_json std_msgs/msg/String --field data > "$F.roh" 2>&1
+python3 - "$F.roh" > "$F" <<'EOF'
+import json, sys
+roh = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+a, b = roh.find('{'), roh.rfind('}')
+try:
+    s = json.loads(roh[a:b + 1].replace('\\"', '"')) if a >= 0 < b else None
+except ValueError:
+    s = None
+if not isinstance(s, dict):
+    print('HWT-Status nicht lesbar'); sys.exit(0)
+print('Grund:', s.get('reason'), '| Zustand:', s.get('recovery_state'),
+      '| HOLD Kreisel:', s.get('hwt_recovery_attempts'), '| HOLD Räder:', s.get('wheel_recovery_attempts'),
+      '| fest:', (s.get('latched_fault') or {}).get('reason') if isinstance(s.get('latched_fault'), dict) else s.get('latched_fault'))
+for name in ('first_fault', 'last_fault'):
+    f = s.get(name)
+    if isinstance(f, dict):
+        print(name + ':', f.get('aggregate_reason') or f.get('reason'), '| Zustand danach:', f.get('state'))
+for e in s.get('recovery_events_tail') or []:
+    if isinstance(e, dict):
+        print('Ereignis', e.get('event_id'), ':', e.get('state_before'), '->', e.get('state_after'), '|', e.get('reason'))
+EOF
+rm -f "$F.roh"; cat "$F"
+```
+
+Dann den Start beenden wie in Schritt 7 (erster Block, genau ein SIGINT),
+aber **ohne Nachricht E**; warten, bis „Nichts läuft.“ und die Aufzeichnung
+„beendet“ zeigt (zweiter Block von Schritt 7). Dann die Dateien dieses Laufs
+beiseitelegen:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
+N=$(ls -d "$D"/lauf[0-9] 2>/dev/null | wc -l); L="$D/lauf$((N+1))"; mkdir "$L" && \
+  for f in vor_start.txt start.txt raumfahrt.log raumfahrt.pid zustand1.txt zustand1b.txt zustand2.txt aufz aufz.txt aufz.pid aufz-aufzeichnung.json beob.pid beob_schleife.txt ende.txt; do
+    [ -e "$D/$f" ] && mv "$D/$f" "$L/"; done
+mv "$D"/zustand1?*.txt "$D"/zustand2?*.txt "$D"/lesen*.txt "$D"/beob[0-9]*.txt "$L/" 2>/dev/null
+ls "$L" | tr '\n' ' '; echo
+```
+
+An Christopher **N2:** „Die Sicherung hat nach einer kurzen Unterbrechung von
+Kreisel oder Radsensoren gesperrt. Ich starte neu, das dauert etwa
+3 Minuten. Amadeus bitte nicht bewegen und keine Fahrt antippen; ich schreibe
+dir, wenn es weitergeht.“ Dann Schritt 3 (ohne Nachricht A; die Freigabe gilt
+weiter), Schritt 4, Schritt 5 ohne Nachricht B (nur den Prüfblock), und mit
+**BEREIT** an Christopher: „Es geht weiter, alles bereit.“; dann Schritt 6.
+Steht Amadeus beim Neustart nicht eindeutig (Schritt 3, V), gilt V wie dort.
+Nach dem dritten Neustart (oder wenn die Sperre im neuen Start wieder vor der
+ersten Fahrt kommt, zum zweiten Mal hintereinander): **M**, Schritt 7.
+
 ## Schritt 7 – Ende des Starts (Nachricht E)
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
 B=$(ls "$D"/beob[0-9]*.txt 2>/dev/null | sort -V | tail -n 1); [ -n "$B" ] && grep -v "Fahrbefehle je s" "$B" | tail -n 3
 P=$(cat "$D/raumfahrt.pid")
 if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q 'launch .*raumfahrt.launch.py'; then
@@ -528,7 +607,7 @@ Auswertung läuft noch; den Bericht bekommst du danach.“
 Aufzeichnung und Beobachtung enden von selbst; kein Signal an sie:
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
 Q=$(cat "$D/aufz.pid" 2>/dev/null)
 if [ -z "$Q" ]; then echo "aufz: keine Aufzeichnung gestartet"; else
   for i in $(seq 60); do [ -d "/proc/$Q" ] || break; sleep 2; done
@@ -548,10 +627,13 @@ Signal, berichten, die Aufzeichnung **nicht** auswerten.
 ## Schritt 8 – Auswertung
 
 Im Hintergrund starten (die Auswertung von K-6j dauerte einige Minuten),
-höchstens vier Abfragen, kein zweiter Start:
+höchstens vier Abfragen, kein zweiter Start. Gab es Neustarts (Schritt 6a),
+liegen ältere Aufzeichnungen in `lauf1/`, `lauf2/` …: Diese danach ebenso
+auswerten, je mit `D="$SH_PR/k6n2/laufN"` in beiden Blöcken (nie zwei
+zugleich).
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
 nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --json "$D/messung.json" \
   > "$D/messung_roh.txt" 2>&1 < /dev/null &
 echo $! > "$D/messung.pid"; echo "Auswertung PID $(cat "$D/messung.pid")"
@@ -559,7 +641,7 @@ du -sh "$D/aufz" | sed "s|$HOME|~|g"
 ```
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
 Q=$(cat "$D/messung.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
 if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
   grep -v "^\[" "$D/messung_roh.txt" | sed "s|$HOME|~|g" | tee "$D/messung.txt" | head -n 5; fi
@@ -578,7 +660,7 @@ erst später fertig wird; dann den Block unten trotzdem.
 Sekunden seit dem Beginn der Aufzeichnung):
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6l.env; D="$SH_PR/k6n2"
 B=$(sed -n 's/^ *"beginn": \([0-9]*\).*/\1/p' "$D/aufz-aufzeichnung.json" | head -n 1); echo "Beginn der Aufzeichnung: $(date -d "@$B" +%T)"
 grep -E '\] \[localization_guard\]: (Wiederfinden: |Bewegung ohne Befehl erkannt|Lokalisierung (FREIGEGEBEN|GESPERRT)|Lokale Kostenkarte|AMCL hat den eindeutigen|Kartenfeste Vollscan)' "$D/raumfahrt.log" \
   | sed -E 's/^.*\] \[([0-9]{10})\.[0-9]+\] \[localization_guard\]: ([^0-9(;:]*(: [A-Za-z_ ]*[A-Za-z_])?).*$/\1 \2/' \
@@ -612,7 +694,7 @@ Werkzeuge:
    oder abwich, und welche Nachrichten F, V, N, X1, X2, M gesendet wurden und
    warum.
 
-Die Aufzeichnung (`$SH_PR/k6n/aufz/`) bleibt am Jetson liegen; nicht
+Die Aufzeichnungen (`$SH_PR/k6n2/aufz/` und `$SH_PR/k6n2/lauf*/aufz/`) bleiben am Jetson liegen; nicht
 löschen, nicht kopieren.
 
 ## Ende
