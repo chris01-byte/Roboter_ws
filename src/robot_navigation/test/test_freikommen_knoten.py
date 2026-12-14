@@ -35,6 +35,7 @@ sys.path.insert(0, str(REPO / 'src' / 'mission_manager'))
 from robot_navigation import cmd_vel_mission_gate as tor_modul  # noqa: E402
 from robot_navigation import freikommen as modul  # noqa: E402
 from robot_navigation import freikommen_befund as fb  # noqa: E402
+from robot_navigation import freikommen_gleichlauf as gl  # noqa: E402
 from robot_navigation import freikommen_spur as fs  # noqa: E402
 from robot_navigation import turn_area  # noqa: E402
 from robot_navigation.freikommen import FreikommenAblauf  # noqa: E402
@@ -79,7 +80,13 @@ class Welt:
         self.nachlauf = 0.0           # bewegt sich nach Null so lange weiter
         self.drift_v = 0.0            # Bewegung ohne Befehl (kein Stillstand)
         self.tor = {'aktiv': False, 'zulaessig_m': 0.0, 'gefahren_m': 0.0,
-                    'rueckfahrten': 0, 'sperrgrund': '', 'spur_grund': ''}
+                    'rueckfahrten': 0, 'sperrgrund': '', 'spur_grund': '',
+                    'gleichlauf': False}
+        # Anlauf-Sicherung des Tors (nachgestellt): Gleichlauf so lange nach
+        # der Aktivierung (None: nie); im Anlauf schneller als 0,010: Ende anlauf
+        self.gleichlauf_nach = 0.25
+        self._tor_aktiv_seit = None
+        self.anlauf_verletzt = 0      # schneller als 0,010 vor dem Gleichlauf
         self.tor_erlaubt = 0.40       # None: Tor lehnt mit tor_sperrgrund ab
         self.tor_sperrgrund = fs.GRUND_KEINE_SPUR
         self.tor_spur_grund = 'rueckfahrt'
@@ -154,6 +161,10 @@ class Welt:
         self.v = v
         self.x += v * DT * math.cos(self.yaw)
         self.y += v * DT * math.sin(self.yaw)
+        if (self.tor['aktiv'] and not self.tor['gleichlauf']
+                and self.gleichlauf_nach is not None
+                and self.t - self._tor_aktiv_seit >= self.gleichlauf_nach - 1e-9):
+            self.tor['gleichlauf'] = True
         if self.tor['aktiv']:
             gefahren = math.hypot(self.x - self._tor_start[0],
                                   self.y - self._tor_start[1])
@@ -165,6 +176,7 @@ class Welt:
 
     def _tor_aus(self, grund):
         self.tor['aktiv'] = False
+        self.tor['gleichlauf'] = False
         self.tor['sperrgrund'] = grund
         self._a_tor()
 
@@ -178,6 +190,10 @@ class Welt:
                 self._tor_versucht = False
             return
         self.befehle.append((self.t, befehl, self.a.zustand))
+        if befehl < -gl.ANLAUF_MAX_MPS - 1e-12 and not self.tor['gleichlauf']:
+            self.anlauf_verletzt += 1
+            if self.tor['aktiv']:
+                self._tor_aus('anlauf')
         if befehl < 0.0:
             self._befehl = (self.t, befehl)
             self._null_seit = None
@@ -188,6 +204,7 @@ class Welt:
                                     gefahren_m=0.0, sperrgrund='')
                     self.tor['rueckfahrten'] += 1
                     self._tor_start = (self.x, self.y)
+                    self._tor_aktiv_seit = self.t
                 else:
                     self.tor.update(sperrgrund=self.tor_sperrgrund,
                                     spur_grund=self.tor_spur_grund)
@@ -225,7 +242,19 @@ class Welt:
         return self.befehle[self.befehle_vorher:]
 
 
+def bis(welt, bedingung, max_s=30.0):
+    """Schritte, bis die Bedingung gilt; nach max_s gespielter Zeit scheitert
+    der Test (statt endlos zu laufen, etwa bei einem eingebauten Fehler)."""
+    ende = welt.t + max_s
+    while not bedingung():
+        assert welt.t < ende, f'Bedingung nach {max_s} s nicht erreicht'
+        welt.schritt()
+
+
 def pruefe_befehle(welt):
+    # Anlauf-Sicherung: nie schneller als der Anlauf, bevor das Tor
+    # Gleichlauf meldet
+    assert welt.anlauf_verletzt == 0
     for _t, v, _zustand in welt.befehle:
         assert v <= 0.0
         assert v >= -fs.RUECK_MAX_M        # Unsinn ausgeschlossen
@@ -264,12 +293,21 @@ def test_erfolg_erste_rueckfahrt_an_der_stelle():
     assert 1 <= len(nach) <= 2 * modul.NULLEN
 
 
-def test_befehl_genau_minus_0_049_und_zwanzig_hertz():
+def test_befehl_anlauf_rampe_bis_minus_0_049_und_zwanzig_hertz():
+    """Seit der Anlauf-Sicherung (KONZEPT 10.20 b): -0,008 bis das Tor
+    Gleichlauf meldet, dann Rampe 0,04 m/s^2 bis -0,049 (vorher sofort
+    -0,049); weiter 20 Hz ohne Luecke."""
     w = Welt()
     w.bereit()
     w.anfrage()
     rueck = [(t, v) for t, v, z in w.befehle_der_anfrage() if v < 0.0]
-    assert {v for _t, v in rueck} == {-0.049}
+    assert rueck[0][1] == -gl.KNOTEN_ANLAUF_MPS
+    assert rueck[-1][1] == -0.049
+    assert min(v for _t, v in rueck) == -0.049
+    assert sum(1 for _t, v in rueck if v == -0.049) > len(rueck) / 2
+    stufen = [b[1] - a[1] for a, b in zip(rueck, rueck[1:])]
+    # nie schneller als die Rampe, nie langsamer werdend (Gleichlauf bleibt)
+    assert all(-gl.KNOTEN_RAMPE_MPS2 * 0.05 - 1e-9 <= d <= 1e-12 for d in stufen)
     luecken = [b[0] - a[0] for a, b in zip(rueck, rueck[1:])]
     assert max(luecken) <= 0.05 + 1e-6
 
@@ -557,11 +595,9 @@ def test_eingang_alt_waehrend_der_rueckfahrt():
     w.tor_ende = None
     w.bereit()
     anfrage = w.a.anfrage_beginnen(w.t, 0.40, 0.05)
-    while w.a.zustand != 'faehrt_zurueck' or -w.x < 0.05:
-        w.schritt()
+    bis(w, lambda: not (w.a.zustand != 'faehrt_zurueck' or -w.x < 0.05))
     w.aus.add('scan')
-    while w.a.ergebnis(anfrage) is None:
-        w.schritt()
+    bis(w, lambda: not (w.a.ergebnis(anfrage) is None))
     assert w.a.ergebnis(anfrage) == ('aborted', 'eingang_alt')
     w.schritt(0.4)
     assert w.befehle[-1][1] == 0.0
@@ -571,11 +607,9 @@ def test_raumfahrt_endet_waehrend_der_rueckfahrt():
     w = Welt()
     w.bereit()
     anfrage = w.a.anfrage_beginnen(w.t, 0.40, 0.05)
-    while w.a.zustand != 'faehrt_zurueck' or -w.x < 0.05:
-        w.schritt()
+    bis(w, lambda: not (w.a.zustand != 'faehrt_zurueck' or -w.x < 0.05))
     w.status = leerlauf_status()
-    while w.a.ergebnis(anfrage) is None:
-        w.schritt()
+    bis(w, lambda: not (w.a.ergebnis(anfrage) is None))
     assert w.a.ergebnis(anfrage) == ('aborted', 'mission_beendet')
     w.schritt(0.4)
     nullen = [b for b in w.befehle if b[2] == 'fertig']
@@ -586,8 +620,7 @@ def test_abbruchwunsch_nullen_und_canceled():
     w = Welt()
     w.bereit()
     anfrage = w.a.anfrage_beginnen(w.t, 0.40, 0.05)
-    while w.a.zustand != 'faehrt_zurueck' or -w.x < 0.05:
-        w.schritt()
+    bis(w, lambda: not (w.a.zustand != 'faehrt_zurueck' or -w.x < 0.05))
     w.a.abbrechen(w.t, anfrage)
     assert w.a.ergebnis(anfrage) == ('canceled', 'abgebrochen')
     assert w.a.stand()['zustand'] == 'fertig'
@@ -616,14 +649,16 @@ def test_zweites_ziel_ist_belegt_ohne_wirkung():
     w.schritt(0.2)
     assert w.a.anfrage_beginnen(w.t, 0.40, 0.05) is None
     assert w.a.anfrage == anfrage
-    while w.a.ergebnis(anfrage) is None:
-        w.schritt()
+    bis(w, lambda: not (w.a.ergebnis(anfrage) is None))
     assert w.a.ergebnis(anfrage) == ('succeeded', 'zurueckgesetzt')
 
 
 def test_kein_stillstand_nach_den_nullen():
     w = Welt()
     w.nachlauf = 5.0                  # rollt nach Null weiter
+    # das Tor endet nicht vor dem Ziel des Knotens (sonst haelt die Welt mit
+    # dem Ende des Tors an; seit der Rampe faellt der Takt anders)
+    w.tor_erlaubt = 0.42
     w.bereit()
     assert w.anfrage() == ('aborted', 'kein_stillstand')
 
@@ -633,12 +668,15 @@ def test_ziel_der_aktion_nur_als_obergrenze():
     w.bereit()
     assert w.anfrage(ziel_x=0.25, tempo=0.03) == ('succeeded', 'zurueckgesetzt')
     assert -w.x == pytest.approx(0.25 - 2 * fs.ANHALTEWEG_M, abs=0.01)
-    assert {v for _t, v, _z in w.befehle if v < 0.0} == {-0.03}
+    # Anlauf -0,008, Rampe, dann das Tempo des Ziels
+    werte = [v for _t, v, _z in w.befehle if v < 0.0]
+    assert min(werte) == -0.03 and werte[-1] == -0.03
+    assert werte[0] == -gl.KNOTEN_ANLAUF_MPS
     # groessere Werte heben die Grenzen nicht an
     w2 = Welt()
     w2.bereit()
     w2.anfrage(ziel_x=5.0, tempo=1.0)
-    assert {v for _t, v, _z in w2.befehle if v < 0.0} == {-0.049}
+    assert min(v for _t, v, _z in w2.befehle if v < 0.0) == -0.049
     assert -w2.x <= 0.40
 
 
@@ -646,11 +684,9 @@ def test_fehler_im_ablauf_endet_mit_nullen():
     w = Welt()
     w.bereit()
     anfrage = w.a.anfrage_beginnen(w.t, 0.40, 0.05)
-    while w.a.zustand != 'faehrt_zurueck' or -w.x < 0.05:
-        w.schritt()
+    bis(w, lambda: not (w.a.zustand != 'faehrt_zurueck' or -w.x < 0.05))
     w.a._start_pose = None            # eingespielter Fehler
-    while w.a.ergebnis(anfrage) is None:
-        w.schritt()
+    bis(w, lambda: not (w.a.ergebnis(anfrage) is None))
     assert w.a.ergebnis(anfrage) == ('aborted', 'eingang_alt')
     assert any(stufe == 'error' for stufe, _ in w.a.log)
 
@@ -926,9 +962,10 @@ class Spielwelt:
         self.x = 0.0
         self.tor = {'schema': tor_modul.FREIKOMMEN_STAND_SCHEMA, 'aktiv': False,
                     'zulaessig_m': 0.0, 'gefahren_m': 0.0, 'rueckfahrten': 0,
-                    'sperrgrund': '', 'spur_grund': ''}
+                    'sperrgrund': '', 'spur_grund': '', 'gleichlauf': False}
         self.letzter = None
         self.tor_start = None
+        self.tor_seit = None
         self.stop = threading.Event()
         self.regler_v = 0.0
         self.regler_an = True
@@ -942,6 +979,7 @@ class Spielwelt:
             if message.linear.x < 0.0 and not self.tor['aktiv'] and self.tor_start is None:
                 self.tor.update(aktiv=True, zulaessig_m=0.40, rueckfahrten=1)
                 self.tor_start = self.x
+                self.tor_seit = time.monotonic()
 
     def _stand(self, message):
         with self.lock:
@@ -959,6 +997,9 @@ class Spielwelt:
                     v = self.letzter[1]
                 self.x += v * 0.02
                 if self.tor['aktiv']:
+                    # Anlauf-Sicherung nachgestellt: Gleichlauf nach 0,25 s
+                    if time.monotonic() - self.tor_seit >= 0.25:
+                        self.tor['gleichlauf'] = True
                     self.tor['gefahren_m'] = round(self.tor_start - self.x, 3)
                     if self.letzter is not None and self.letzter[1] == 0.0:
                         self.tor['aktiv'] = False
@@ -1114,3 +1155,67 @@ def test_echter_knoten_ohne_anlass_kein_befehl(spielwelt):
     assert befehle == []
     assert staende[-1][1]['kennwort'] == 'keine_engstelle'
     assert staende[-1][1]['untergrund'] == 'kein_weg'
+
+
+# ---------------------------------------------------------------------------
+#  Anlauf-Sicherung (KONZEPT 10.20 b): Anlauf -0,008, Rampe erst nach dem
+#  Gleichlauf laut Stand des Fahrtors
+# ---------------------------------------------------------------------------
+
+def test_tor_stand_mit_gleichlauf():
+    stand = {'schema': tor_modul.FREIKOMMEN_STAND_SCHEMA, 'aktiv': True,
+             'zulaessig_m': 0.4, 'gefahren_m': 0.1, 'rueckfahrten': 1,
+             'sperrgrund': '', 'spur_grund': '', 'gleichlauf': True}
+    assert modul.tor_stand_lesen(json.dumps(stand))['gleichlauf'] is True
+    ohne = {k: v for k, v in stand.items() if k != 'gleichlauf'}
+    assert modul.tor_stand_lesen(json.dumps(ohne))['gleichlauf'] is False
+    for falsch in (1, 'ja', None):
+        assert modul.tor_stand_lesen(json.dumps(dict(stand, gleichlauf=falsch))) is None
+
+
+def test_ohne_gleichlauf_des_tors_nur_anlauf():
+    """Meldet das Tor nie Gleichlauf, faehrt der Knoten nur -0,008 und endet
+    mit seiner Frist."""
+    w = Welt()
+    w.gleichlauf_nach = None
+    w.bereit()
+    status, kennwort = w.anfrage(max_s=30.0)
+    assert (status, kennwort) == ('aborted', 'zeit')
+    rueck = {v for _t, v, _z in w.befehle_der_anfrage() if v < 0.0}
+    assert rueck == {-gl.KNOTEN_ANLAUF_MPS}
+    pruefe_befehle(w)
+
+
+def test_rampe_beginnt_erst_mit_dem_gleichlauf_und_dauert_etwa_1_s():
+    w = Welt()
+    w.gleichlauf_nach = 0.8
+    w.bereit()
+    w.anfrage()
+    rueck = [(t, v) for t, v, _z in w.befehle_der_anfrage() if v < 0.0]
+    t0 = rueck[0][0]
+    anlauf = [t for t, v in rueck if v == -gl.KNOTEN_ANLAUF_MPS]
+    assert max(anlauf) - t0 >= 0.8 - 0.06
+    voll = min(t for t, v in rueck if v == -0.049)
+    rampe = (0.049 - gl.KNOTEN_ANLAUF_MPS) / gl.KNOTEN_RAMPE_MPS2
+    assert rampe - 0.1 <= voll - max(anlauf) <= rampe + 0.25
+    pruefe_befehle(w)
+
+
+def test_gleichlauf_faellt_weg_wieder_anlauf():
+    """Meldet das Tor den Gleichlauf nicht mehr, faehrt der Knoten sofort
+    wieder -0,008; kommt er zurueck, beginnt die Rampe von vorn."""
+    w = Welt()
+    w.bereit()
+    anfrage = w.a.anfrage_beginnen(w.t, 0.40, 0.05)
+    bis(w, lambda: bool(w.befehle) and w.befehle[-1][1] == -0.049)
+    w.gleichlauf_nach = None
+    w.tor['gleichlauf'] = False
+    w._a_tor()
+    w.schritt(0.06)
+    assert w.befehle[-1][1] == -gl.KNOTEN_ANLAUF_MPS
+    w.gleichlauf_nach = 0.0
+    w.schritt(0.3)
+    letzte = [v for _t, v, _z in w.befehle[-4:]]
+    assert -0.049 < min(letzte) < -gl.KNOTEN_ANLAUF_MPS
+    bis(w, lambda: not (w.a.ergebnis(anfrage) is None))
+    pruefe_befehle(w)

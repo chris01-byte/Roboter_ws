@@ -30,7 +30,11 @@ Ablauf je Anfrage (``FreikommenAblauf``, ROS-frei, unten; Entwurf 4):
    Zaehler (2 je Stelle, 4 je Fahrt), sonst ``versuche``; Vorschau des
    Haltebereichs mindestens ZUL_MIN_M, sonst
    ``haltebereich_belegt``/``wuerde_belegt``.
-2. ``faehrt_zurueck``: 20 Hz v = -0,049. Meldet das Fahrtor binnen 0,5 s
+2. ``faehrt_zurueck``: 20 Hz gerade rueckwaerts, im Anlauf v = -0,008
+   (Anlauf-Sicherung, KONZEPT 10.20 b, ``freikommen_gleichlauf``): erst
+   wenn der Stand des Fahrtors ``gleichlauf`` meldet (beide Raeder folgen),
+   Rampe mit 0,04 m/s^2 bis -0,049; meldet das Tor den Gleichlauf nicht
+   mehr, wieder -0,008. Meldet das Fahrtor binnen 0,5 s
    keine Freigabe (``aktiv``), endet die Anfrage mit seinem Grund
    (``keine_spur``, ``spur_zu_alt``, ``spur_zu_kurz``, sonst
    ``tor_gesperrt``). Bis zur Freigabe meldet der Stand weiter ``prueft``
@@ -92,6 +96,7 @@ from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from robot_navigation import freikommen_befund as befund
+from robot_navigation import freikommen_gleichlauf
 from robot_navigation import freikommen_spur
 from robot_navigation import turn_area
 from robot_navigation.cmd_vel_mission_gate import (
@@ -236,9 +241,15 @@ def tor_stand_lesen(text) -> Optional[dict]:
     if not (isinstance(sperrgrund, str) and isinstance(spur_grund, str)
             and len(sperrgrund) <= 64 and len(spur_grund) <= 64):
         return None
+    # Anlauf-Sicherung: ohne das Feld (aelteres Tor) kein Gleichlauf, der
+    # Knoten bleibt im Anlauf; kein Wahrheitswert: unlesbar
+    gleichlauf = stand.get('gleichlauf', False)
+    if not isinstance(gleichlauf, bool):
+        return None
     return {'aktiv': aktiv, 'zulaessig_m': float(werte[0]),
             'gefahren_m': float(werte[1]), 'rueckfahrten': rueckfahrten,
-            'sperrgrund': sperrgrund, 'spur_grund': spur_grund}
+            'sperrgrund': sperrgrund, 'spur_grund': spur_grund,
+            'gleichlauf': gleichlauf}
 
 
 class _Scan:
@@ -343,6 +354,7 @@ class FreikommenAblauf:
         self._ziel_m = 0.0
         self._zeit_grenze = None
         self._ring_frei = 0
+        self._gleichlauf_seit = None
         self.log = []
 
     # -- Eingaben -------------------------------------------------------
@@ -426,6 +438,7 @@ class FreikommenAblauf:
         self._aktiv = False
         self._start_pose = None
         self._ring_frei = 0
+        self._gleichlauf_seit = None
         return self.anfrage
 
     def abbrechen(self, now, anfrage):
@@ -484,11 +497,17 @@ class FreikommenAblauf:
             if self.laeuft:
                 self._ende(now, 'eingang_alt', nullen=True)
         if self.zustand == 'faehrt_zurueck':
-            return -self._tempo
+            return -self.befehl_tempo(now)
         if self._nullen > 0:
             self._nullen -= 1
             return 0.0
         return None
+
+    def befehl_tempo(self, now):
+        """Betrag des Rueckwaertsbefehls: Anlauf, nach Gleichlauf die Rampe."""
+        seit = (None if self._gleichlauf_seit is None
+                else now - self._gleichlauf_seit)
+        return freikommen_gleichlauf.knoten_tempo_mps(self._tempo, seit)
 
     def _pruefen(self, now):
         if not self._eingaenge_frisch(now, 2):
@@ -556,6 +575,13 @@ class FreikommenAblauf:
                 return self._ende(now, 'tor_gesperrt', nullen=True, tor_grund=grund)
             else:
                 return None
+        # Anlauf-Sicherung: schneller als im Anlauf erst, solange das Tor
+        # Gleichlauf meldet (Stand des Tors)
+        if tor['aktiv'] and tor.get('gleichlauf') is True:
+            if self._gleichlauf_seit is None:
+                self._gleichlauf_seit = now
+        else:
+            self._gleichlauf_seit = None
         x, y, _yaw = self._pose
         gefahren = math.hypot(x - self._start_pose[0], y - self._start_pose[1])
         self.strecke_m = gefahren
