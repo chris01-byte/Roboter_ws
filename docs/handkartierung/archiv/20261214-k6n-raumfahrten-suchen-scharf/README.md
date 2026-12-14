@@ -44,6 +44,26 @@ Lauf 2, vier Fahrten (alle von Christopher in der App ausgelöst):
   Christopher fragte zweimal, ob er Amadeus drehen oder befreien soll; nach
   Ende des Laufs hat er ihn verschoben.
 
+## Befund: Festgefahren an der Türzarge, auch Drehen gesperrt
+
+**Beobachtung des Projektinhabers** (14.12.2026, sinngemäß): Amadeus stand
+im Flur und sollte in die Stube fahren; dabei drehte er sich und kam
+wahrscheinlich zu nah an die Türzarge (vielleicht noch 30 cm Platz),
+danach nahm er keinen Auftrag mehr an. „So was darf halt nicht passieren,
+dass er sich selber festfährt und dann jegliche Aktion verweigert.“
+
+**Aus dem Bericht:** Die Fahrt ins Wohnzimmer drehte 192° (51 % der Zeit
+auf der Stelle) und fuhr 0,33 m; danach 39 Laserpunkte im Haltebereich
+vorn. In den Fahrten ins Bad und in die Küche wollte der Regler auf der
+Stelle weg drehen (99 % der Proben 0,2 rad/s zum Zielpunkt hinter
+Amadeus); Fahrtor und Glätter gaben das weiter, der Kollisionsmonitor gab
+10 s lang nichts aus. Sein Haltebereich vorn sperrt auch das Drehen auf
+der Stelle. **Das gerade Freikommen hätte hier nicht ausgelöst:** Sein
+Auslöser verlangt Nullbefehle des Reglers, der Regler wollte aber drehen.
+Ob die letzte Bewegung vor dem Halt gerade oder gedreht war, ist nicht
+ausgewertet (Auswertung 6 an dieser Aufzeichnung, KONZEPT 10.20: „Zeigen
+sich Halte nach Drehen, wird neu entschieden“).
+
 ## Befund: HWT-Prüfung sperrte dreimal
 
 1. **Lauf 1, `awaiting_explore_resume`:** Kurz nach dem Start meldete die

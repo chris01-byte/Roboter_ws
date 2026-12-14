@@ -28,6 +28,12 @@ eingespielt. Kein Auftrag am Roboter.**
   Zeitrahmen 18/20 s) und Auswertung 6 Teil C. Tests: robot_navigation,
   robot_bringup, tools/kartierung bestanden; Abweichungen nur wie vorher
   (Python 3.12 der Cloud).
+- **Festgefahren an der Türzarge (nicht behoben):** Der Haltebereich des
+  Kollisionsmonitors vorn sperrt auch das Drehen; der Regler wollte weg
+  drehen, nichts kam durch. Das gerade Freikommen (aus) hätte nicht
+  ausgelöst, weil sein Auslöser Nullbefehle des Reglers verlangt. Zuerst
+  messen: Auswertung 6 an der Aufzeichnung K-6n (letzte Bewegung vor dem
+  Halt gerade oder gedreht, was der Regler sendete).
 - **Offen:** Traceback von `localization_guard` nach dem SIGINT (Lauf 3).
 
 **14.12.2026: K-6m ausgeführt (ohne Antrieb, ohne Build) und ausgewertet;
