@@ -1622,17 +1622,20 @@ bereit wegen irgend welche Sensoren!“
 Umsetzung (Agent, Schutzbereich Fahrtor, eigener Commit und Test):
 
 - Neuer Schalter des Fahrtors `hwt_release_without_explorer` (Vorgabe
-  false, nur beim Start setzbar, nur ohne Erkunder und ohne
-  Stage-3-Diagnose); `raumfahrt_kern.launch.py` setzt ihn true.
+  false, nur beim Start setzbar, nur ohne Erkunder, ohne alten Suchmodus
+  und ohne Stage-3-Diagnose); `raumfahrt_kern.launch.py` setzt ihn true.
 - Damit löst das Fahrtor die Sperre selbst, wenn eine Sekunde lang
   ununterbrochen gilt: Prüfung HEALTHY, kein verriegelter Fehler, Quellen
   gesund; Missionsdienst frisch, keine laufende Fahrt (idle, success,
-  failed oder canceled), kein Abbruch anhängig; kein frischer Fahrbefehl
-  ungleich null; letzte Radmessung frisch, gültig und in Ruhe
+  failed oder canceled), kein Abbruch anhängig; auf keinem Eingang des
+  Fahrtors (Nav2, Umsehen, alte Suche, Freikommen, Stage 3) ein frischer
+  Befehl ungleich null; letzte Radmessung frisch, gültig und in Ruhe
   (höchstens 0,01 m/s und 0,03 rad/s).
 - Eine Fahrt, die der Halt unterbrochen hat, läuft nicht weiter: Nur
   Befehle nach der Freigabe zählen, die nächste Fahrt braucht einen neuen
-  Auftrag aus der App. NOT-AUS, Lage, TF und alle anderen Bedingungen
+  Auftrag aus der App. Ein Umsehen-Fenster aus der Zeit der Sperre ist mit
+  der Freigabe verbraucht; drehen darf erst ein neues (Gegenprüfung vom
+  14.12.2026). NOT-AUS, Lage, TF und alle anderen Bedingungen
   bleiben.
 - Während das Fahrtor wartet, heißt der Grund `awaiting_idle_at_rest`.
 - Nicht gelöst wird ein verriegelter Fehler (TERMINAL_FAULT): beim dritten

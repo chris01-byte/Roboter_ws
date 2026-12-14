@@ -2734,7 +2734,8 @@ def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
     if not quellen and hwt.get('reason') == HWT_FREIGABE_GRUND:
         gruende.append(f'HWT-Prüfung wartet nach einer Unterbrechung ({HWT_FREIGABE_GRUND}) – '
                        'das Fahrtor gibt nach 1 s Stillstand ohne laufende Fahrt wieder frei; '
-                       'kurz warten und neu lesen, Amadeus nicht bewegen')
+                       'kurz warten und neu lesen (läuft noch eine Fahrt: in der App '
+                       'abbrechen), Amadeus nicht bewegen')
     elif not quellen:
         gruende.append(f'HWT-Prüfung nicht bereit ({grund}) – Kreisel-Nullpunkt oder '
                        'Radsensoren; Amadeus nicht bewegen')
