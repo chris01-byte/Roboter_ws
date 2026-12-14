@@ -31,9 +31,14 @@ eingespielt. Kein Auftrag am Roboter.**
 - **Festgefahren an der Türzarge (nicht behoben):** Der Haltebereich des
   Kollisionsmonitors vorn sperrt auch das Drehen; der Regler wollte weg
   drehen, nichts kam durch. Das gerade Freikommen (aus) hätte nicht
-  ausgelöst, weil sein Auslöser Nullbefehle des Reglers verlangt. Zuerst
-  messen: Auswertung 6 an der Aufzeichnung K-6n (letzte Bewegung vor dem
-  Halt gerade oder gedreht, was der Regler sendete).
+  ausgelöst, weil sein Auslöser Nullbefehle des Reglers verlangt.
+  **Entscheidung (KONZEPT 10.23):** Der Auslöser heißt „Kollisionsmonitor
+  hält vorn, Nav2 will fahren“; die Auswertung rechnet ihn ab sofort an
+  jedem Halt nach. Allein reicht er nicht: Der Kollisionsmonitor hält bei
+  belegtem Haltebereich auch das Zurücksetzen an, und an der Türzarge
+  fanden beide Spurregeln keinen Rückweg. Nötig ist zusätzlich eine
+  Änderung im Schutzbereich Kollisionsmonitor (gerade zurück muss
+  durchkommen); sie braucht einen eigenen Entwurf und eine Entscheidung.
 - **Offen:** Traceback von `localization_guard` nach dem SIGINT (Lauf 3).
 
 **14.12.2026: K-6m ausgeführt (ohne Antrieb, ohne Build) und ausgewertet;

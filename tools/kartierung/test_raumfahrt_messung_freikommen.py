@@ -220,6 +220,70 @@ class RechnungTest(unittest.TestCase):
         self.assertIn('nicht berechnet (robot_navigation fehlt)', '\n'.join(
             rm.freikommen_zeilen(rm.freikommen_zusammenfassen([], 'robot_navigation fehlt'))))
 
+    def test_neuer_ausloeser_monitor_haelt_vorn_nav2_will_fahren(self):
+        # K-6n an der Türzarge: Amadeus steht, der Regler will 10 s auf der Stelle
+        # drehen (0,2 rad/s), das Tor lässt es durch, der Haltebereich ist belegt.
+        tuerzarge = np.vstack([engstelle(), np.array([(0.35 + 0.01 * i, -0.1 + 0.02 * i)
+                                                      for i in range(8)])])
+        odom = reihen([(12.0, 0.0, 0.0)])
+        regler = befehle([(12.0, 0.0, 0.2)])
+        tor = befehle([(12.0, 0.0, 0.2)])
+        fahrten = [{'nr': 1, 'start': 0.0, 'ende_s': 12.0}]
+        halte = rm.freikommen_halte(odom[0], odom[4], odom[5], fahrten)
+        for h in halte:
+            h['t'] = 11.9
+        rm.freikommen_teil_a(BS, *odom[:6], regler, tor, fahrten, halte)
+        for h in halte:
+            for k in range(2):
+                rm.freikommen_scan(BS, h, h['t'] - 0.05 * k, tuerzarge, LASER)
+        h = rm.freikommen_entscheiden(BS, halte)[0]
+        self.assertEqual(h['anlass'], 'kein_laserhindernis')      # alter Auslöser: nein
+        self.assertEqual(h['ergebnis'], 'haltebereich_belegt')
+        self.assertEqual((h['monitor_haelt'], h['nav2_will'], h['ausloeser_neu']),
+                         (True, True, True))
+        self.assertLess(h['regler_alter_s'], 0.1)
+        z = rm.freikommen_zusammenfassen([h])
+        self.assertEqual(z['ausloeser_neu'], 1)
+        text = '\n'.join(rm.freikommen_zeilen(z))
+        self.assertIn('neuer Auslöser (Kollisionsmonitor hält vorn, Nav2 will fahren; KONZEPT '
+                      '10.23) erfüllt 1', text)
+        self.assertIn('neuer Auslöser ja (Monitor hält vorn: ja, Nav2 will fahren: ja, letzter '
+                      'Reglerbefehl vor 0,0 s)', text)
+
+    def test_neuer_ausloeser_gegenfaelle(self):
+        # Regler befahl null (alter Auslöser), Haltebereich belegt: Nav2 will nicht fahren
+        stop = np.vstack([engstelle(), np.array([(0.36, 0.0), (0.36, 0.05), (0.37, -0.05),
+                                                 (0.38, 0.1)])])
+        h = rechnen(*gerade_an_die_engstelle(), scans=stop)[0]
+        self.assertEqual((h['monitor_haelt'], h['nav2_will'], h['ausloeser_neu']),
+                         (True, False, False))
+        # Haltebereich frei oder bis 3 Punkte (der Monitor hält ab 4): Monitor hält nicht
+        h = rechnen(*gerade_an_die_engstelle())[0]
+        self.assertEqual((h['monitor_haelt'], h['ausloeser_neu']), (False, False))
+        drei = np.vstack([engstelle(), np.array([(0.36, 0.0), (0.36, 0.05), (0.37, -0.05)])])
+        h = rechnen(*gerade_an_die_engstelle(), scans=drei)[0]
+        self.assertEqual((h['haltebereich'], h['monitor_haelt']), (3, False))
+        # kein Scan: nicht beurteilbar
+        h = rechnen(*gerade_an_die_engstelle(), scans=False)[0]
+        self.assertIsNone(h['ausloeser_neu'])
+        text = '\n'.join(rm.freikommen_zeilen(rm.freikommen_zusammenfassen([h])))
+        self.assertIn('neuer Auslöser nicht beurteilbar', text)
+        # Regler schweigt seit mehr als FK_NAV2_WILL_S (letzter Befehl Fahrt)
+        odom = reihen([(6.0, 0.0, 0.0)])
+        regler = befehle([(3.0, 0.0, 0.2), (3.0, None, 0.0)])
+        tor = befehle([(6.0, 0.0, 0.0)])
+        fahrten = [{'nr': 1, 'start': 0.0, 'ende_s': 6.0}]
+        halte = rm.freikommen_halte(odom[0], odom[4], odom[5], fahrten)
+        for h in halte:
+            h['t'] = 5.9
+        rm.freikommen_teil_a(BS, *odom[:6], regler, tor, fahrten, halte)
+        for h in halte:
+            rm.freikommen_scan(BS, h, h['t'], stop, LASER)
+        h = rm.freikommen_entscheiden(BS, halte)[0]
+        self.assertGreater(h['regler_alter_s'], rm.FK_NAV2_WILL_S)
+        self.assertEqual((h['monitor_haelt'], h['nav2_will'], h['ausloeser_neu']),
+                         (True, False, False))
+
     def test_konstanten_wie_fahrtor_und_monitor(self):
         tor = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
                / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')

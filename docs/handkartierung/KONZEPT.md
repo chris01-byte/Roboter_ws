@@ -1645,6 +1645,48 @@ Umsetzung (Agent, Schutzbereich Fahrtor, eigener Commit und Test):
   Folge; `hwt601_fusion_health.py`, `_recoverable`). Dann bleibt nur ein
   Neustart; die Zeile „HWT-Verlauf“ im Prüfwerkzeug nennt die Ursache.
 
+### 10.23 Auslöser des Freikommens: „Kollisionsmonitor hält vorn, Nav2 will fahren“ (14.12.2026)
+
+**Anlass** (K-6n, Archiv): Vor der Stube fuhr Amadeus in einem Bogen
+(0,40 m, 20°) an die Türzarge; danach 38 bis 39 Laserpunkte im
+Haltebereich vorn. Der Regler wollte auf der Stelle weg drehen, der
+Kollisionsmonitor ließ 10 s lang nichts durch, auch in den nächsten zwei
+Fahrten. Der heutige Auslöser hätte nicht gegriffen (Anlass
+`keine_engstelle` bzw. `kein_laserhindernis`, er verlangt Nullbefehle des
+Reglers). Beobachtung des Projektinhabers: „So was darf halt nicht
+passieren, dass er sich selber festfährt und dann jegliche Aktion
+verweigert.“
+
+**Entscheidung des Projektinhabers** (wörtlich): „Baue so und beachte
+entsprechend beim jetzigen und bei den nächsten Aufträgen den neuen Befund:
+Der Auslöser muss deshalb heißen: ‚Kollisionsmonitor hält vorn, Nav2 will
+fahren‘.“
+
+Umsetzung (Agent):
+
+- Ab K-6o rechnet jeder Auftrag den neuen Auslöser an jedem Halt nach
+  (`raumfahrt_messung.py`, Auswertung 6 Teil A: „Monitor hält vorn“ = mehr
+  als 3 Punkte im Haltebereich, „Nav2 will fahren“ = letzter Reglerbefehl
+  ungleich null und höchstens 1 s alt); der Bericht nennt je Halt „neuer
+  Auslöser ja/nein“.
+- Jeder künftige Bau des Freikommens nimmt diesen Auslöser statt des
+  heutigen.
+
+Folge (Agent, aus der Aufzeichnung K-6n, Auswertung 6): **Der neue Auslöser
+allein befreit Amadeus nicht.**
+
+- Der Kollisionsmonitor hält bei belegtem Haltebereich jede Bewegung an,
+  auch rückwärts (Aktion `stop` kennt keine Richtung). Darum bricht das
+  Freikommen heute in diesem Fall ab (`haltebereich_belegt`), und die
+  Vorschau ergab an allen drei Halten 0,00 m.
+- Beide Spurregeln fanden an der Türzarge keinen Rückweg (gerade und
+  gebogen 0,00 m, `keine_spur`); warum, ist noch nicht geklärt.
+- Damit Amadeus dort von selbst frei kommt, muss eine Bewegung weg vom
+  Hindernis (gerade zurück) am Kollisionsmonitor vorbeikommen, während vorn
+  etwas im Haltebereich steht. Das ist eine Änderung im Schutzbereich
+  Kollisionsmonitor: eigener Entwurf, eigene Entscheidung, eigener Test.
+
+## 11. Was auf Eis liegt und erhalten bleibt
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

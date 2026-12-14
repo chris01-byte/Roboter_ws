@@ -3283,6 +3283,14 @@ FK_HALT_MEHR_ALS = HALT_AB_PUNKTEN - 1
 # Zähler wie das Fahrtor (FREIKOMMEN_MAX_JE_STELLE, FREIKOMMEN_MAX_JE_FAHRT,
 # FREIKOMMEN_STELLE_M; ein Test hält sie gleich)
 FK_JE_STELLE, FK_JE_FAHRT, FK_STELLE_M = 2, 4, 0.46
+# Neuer Auslöser (Entscheidung des Projektinhabers vom 14.12.2026, KONZEPT
+# 10.23): „Kollisionsmonitor hält vorn, Nav2 will fahren“. Monitor hält vorn:
+# mehr als FK_HALT_MEHR_ALS Punkte im Haltebereich (wie oben). Nav2 will
+# fahren: Der letzte Befehl des Reglers (/cmd_vel_nav_raw) vor der Anfrage war
+# ungleich null und höchstens so alt (der Regler sendet mit 20 Hz; in K-6n
+# befahl er an der Türzarge 10 s lang 0,2 rad/s). Nur nachgerechnet, der
+# Knoten freikommen nutzt ihn noch nicht.
+FK_NAV2_WILL_S = 1.0
 
 
 def freikommen_bausteine():
@@ -3375,8 +3383,11 @@ def freikommen_teil_a(bs, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w, regler
                          or abs(winkel_norm(pg - g)) >= bf.BEWEGT_RAD for px, py, pg in fenster)
             art_a, untergrund = bf.anlass(verlauf.null_s(t), verlauf.alter_s(t),
                                           verlauf.gesperrt_s(t), bewegt, verlauf.zuletzt_fahrt)
+            alter = verlauf.alter_s(t)
             h.update(rueckweg_m=float(zul), spur_grund=grund or '', anlass=art_a,
-                     untergrund=untergrund, lage=(x, y), scans=[])
+                     untergrund=untergrund, lage=(x, y), scans=[],
+                     regler_alter_s=None if math.isinf(alter) else float(alter),
+                     nav2_will=bool(verlauf.zuletzt_fahrt and alter <= FK_NAV2_WILL_S))
     return halte
 
 
@@ -3411,6 +3422,11 @@ def freikommen_entscheiden(bs, halte) -> list:
         h['haltebereich'] = max((s['halt'] for s in scans), default=None)
         h['rand'] = min((s['rand'] for s in scans), default=None)
         h['vorschau_m'] = min((s['vorschau'] for s in scans), default=None)
+        # Neuer Auslöser (KONZEPT 10.23): nur mit Scan beurteilbar
+        h['monitor_haelt'] = (None if h['haltebereich'] is None
+                              else h['haltebereich'] > FK_HALT_MEHR_ALS)
+        h['ausloeser_neu'] = (None if h['monitor_haelt'] is None
+                              else bool(h['monitor_haelt'] and h.get('nav2_will')))
         lage = h.pop('lage', None)
         h['ziel_m'] = None
         if not scans:
@@ -3450,9 +3466,12 @@ def freikommen_zusammenfassen(halte, fehlt=None) -> dict:
     return {
         'halte': [{k: h.get(k) for k in ('fahrt', 'dauer_s', 'anlass', 'untergrund',
                                          'rueckweg_m', 'spur_grund', 'haltebereich', 'rand',
-                                         'vorschau_m', 'ergebnis', 'ziel_m', 'scans')}
+                                         'vorschau_m', 'ergebnis', 'ziel_m', 'scans',
+                                         'monitor_haelt', 'nav2_will', 'regler_alter_s',
+                                         'ausloeser_neu')}
                   for h in halte],
         'anzahl': len(halte), 'anlass_regler': len(regler), 'ergebnisse': ergebnisse,
+        'ausloeser_neu': sum(1 for h in halte if h.get('ausloeser_neu')),
         'zugelassen': len(ziele), 'ziel_median_m': _median(ziele) if ziele else None,
         'ziel_max_m': max(ziele) if ziele else None,
         'haltebereich_belegt_bei_regler': sum(
@@ -3475,7 +3494,9 @@ def freikommen_zeilen(z) -> list:
               + (f" (Ziel Median {komma(z['ziel_median_m'])} m, höchstens "
                  f"{komma(z['ziel_max_m'])} m)" if z['zugelassen'] else '')
               + '; Ergebnisse: ' + (', '.join(f'{k} {v}' for k, v in sorted(
-                  z['ergebnisse'].items())) or 'keine')]
+                  z['ergebnisse'].items())) or 'keine')
+              + f"; neuer Auslöser (Kollisionsmonitor hält vorn, Nav2 will fahren; KONZEPT "
+              f"10.23) erfüllt {z.get('ausloeser_neu', 0)}"]
     if z['anlass_regler']:
         zeilen.append('  Bei Anlass Regler: Haltebereich belegt '
                       f"{z['haltebereich_belegt_bei_regler']}; Spurregel: "
@@ -3490,6 +3511,13 @@ def freikommen_zeilen(z) -> list:
                          f"Vorschau {komma(h['vorschau_m'])} m")
         else:
             teile.append('kein Scan')
+        alter = h.get('regler_alter_s')
+        teile.append('neuer Auslöser ' + ({True: 'ja', False: 'nein'}.get(
+            h.get('ausloeser_neu'), 'nicht beurteilbar')) + ' (Monitor hält vorn: '
+            + ({True: 'ja', False: 'nein'}.get(h.get('monitor_haelt'), '?'))
+            + ', Nav2 will fahren: ' + ('ja' if h.get('nav2_will') else 'nein')
+            + (f", letzter Reglerbefehl vor {komma(alter, 1)} s" if alter is not None
+               else ', kein Reglerbefehl') + ')')
         ergebnis = h['ergebnis'] + (f", Ziel {komma(h['ziel_m'])} m" if h.get('ziel_m')
                                     is not None else '')
         zeilen.append(f"  Halt {nr} (Fahrt {h['fahrt']}, {komma(h['dauer_s'], 1)} s): "
