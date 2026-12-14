@@ -1074,7 +1074,7 @@ FREIKOMMEN_GRUND = ('Schalter --freikommen nur mit --wiederfinden pruefen, suche
 # Wortlaut für Hilfe, Zeilen und start_raumfahrt.sh
 FREIKOMMEN_HINWEIS = ('Amadeus setzt an einer Engstelle selbst kurz zurück; nach hinten sieht er '
                       'nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht')
-FREIKOMMEN_WIRKUNG = ('gerade rückwärts höchstens 0,40 m mit 0,049 m/s, nur auf der eben '
+FREIKOMMEN_WIRKUNG = ('gerade rückwärts höchstens 0,40 m mit 0,036 m/s, nur auf der eben '
                       'gefahrenen Spur und nur mit bestätigter Lage. ' + FREIKOMMEN_HINWEIS)
 # Eingang Freikommen des Fahrtors: genau freikommen sendet, genau das Tor empfängt
 FREIKOMMEN_EINGANG = '/cmd_vel_freikommen_raw'

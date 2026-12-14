@@ -105,6 +105,11 @@ class KonstantenTest(unittest.TestCase):
         self.assertIn(f"'freikommen_command_topic', '{rp.FREIKOMMEN_EINGANG}'", tor)
         self.assertIn(f"'freikommen_status_topic', '{rp.FREIKOMMEN_TOR_STAND}'", tor)
         self.assertIn(f'FREIKOMMEN_MAX_JE_FAHRT = {rp.FREIKOMMEN_JE_FAHRT}\n', tor)
+        # Wortlaut nennt das Tempo des Fahrtors (seit der Gegenpruefung F0
+        # 0,036 m/s, vorher 0,049)
+        tempo = next(z.split('=')[1].strip() for z in tor.splitlines()
+                     if z.startswith('FREIKOMMEN_MAX_RUECK_MPS = '))
+        self.assertIn(f"mit {tempo.replace('.', ',')} m/s", rp.FREIKOMMEN_WIRKUNG)
         knoten = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
                   / 'freikommen.py').read_text(encoding='utf-8')
         self.assertIn(f"COMMAND_TOPIC = '{rp.FREIKOMMEN_EINGANG}'", knoten)
