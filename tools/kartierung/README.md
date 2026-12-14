@@ -1539,6 +1539,18 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   im Haltebereich; Nav2 will fahren: letzter Reglerbefehl ungleich null,
   höchstens 1 s alt. Nur nachgerechnet; der Knoten freikommen nutzt ihn
   noch nicht.
+- **Teil D: Annäherung statt Halt (Weg B, KONZEPT 10.23).** Je Halt, was
+  der Kollisionsmonitor durchgelassen hätte, wenn vorn statt des
+  Haltebereichs StopVorne (Aktion `stop`, jede Bewegung null) die Aktion
+  `approach` mit der gepolsterten Kontur wirkte: für den letzten Befehl von
+  Nav2, links und rechts drehen (0,2 rad/s), gerade zurück (0,036 m/s) und
+  vorwärts (0,05 m/s) je „frei“, „Halt“ oder „gebremst auf … %“.
+  Nachgerechnet wie `nav2_collision_monitor` 1.1.20 (Humble, Stand des
+  Roboters): `Polygon::getCollisionTime`, `projectState`, `transformPoints`
+  und `isPointInside` Zeile für Zeile, Vorgaben 2,0 s voraus, Schritt
+  0,1 s, ab 3 Punkten (statisch) bzw. mehr als 3 (unterwegs). Kopfzeile
+  „Freikommen, Annäherung statt Halt (Auswertung 6, Teil D; …)“. Nur
+  nachgerechnet.
 - **Aufrufe am Jetson für Teil C und die Berichtigung (K-6j, K-6i; ohne
   Antrieb, kein Start).** Kein Build nötig: Die Auswertung lädt Befund
   und Spurregel aus dem Quelltext (`src/robot_navigation`); der Test gegen

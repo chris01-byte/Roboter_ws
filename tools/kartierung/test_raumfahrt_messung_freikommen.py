@@ -284,6 +284,96 @@ class RechnungTest(unittest.TestCase):
         self.assertEqual((h['monitor_haelt'], h['nav2_will'], h['ausloeser_neu']),
                          (True, False, False))
 
+    # --- Teil D: Annäherung statt Halt (Weg B) ---------------------------------
+    def test_teil_d_rechnung_wie_nav2_approach(self):
+        poly = rm.fd_kontur()
+        self.assertEqual(poly, ((0.33, 0.25), (0.33, -0.25), (-0.13, -0.25), (-0.13, 0.25)))
+        # Wand quer 7 cm vor der gepolsterten Vorderkante (x 0,40)
+        wand = [(0.40, -0.3 + 0.02 * i) for i in range(31)]
+        self.assertEqual(rm.annaeherung_zeit(wand, -0.036, 0.0, poly), -1.0)   # zurück frei
+        vor = rm.annaeherung_zeit(wand, 0.05, 0.0, poly)                        # 7 cm bei 5 cm/s
+        self.assertGreaterEqual(vor, 1.2)
+        self.assertLessEqual(vor, 1.4)
+        # Drehen mit 0,2 rad/s: in 2,0 s 23°, die Ecken (0,33 | ±0,25) reichen dann bis
+        # x 0,40 m. Eine Wand bei 0,37 m erreichen sie nach 1,1 s, bei 0,40 und 0,45 m nicht.
+        dicht = [(0.37, -0.3 + 0.01 * i) for i in range(61)]
+        self.assertAlmostEqual(rm.annaeherung_zeit(dicht, 0.0, 0.2, poly), 1.1)
+        self.assertAlmostEqual(rm.annaeherung_zeit(dicht, 0.0, -0.2, poly), 1.1)
+        self.assertEqual(rm.annaeherung_zeit(dicht, -0.036, 0.0, poly), -1.0)
+        self.assertEqual(rm.annaeherung_zeit(wand, 0.0, 0.2, poly), -1.0)
+        weit = [(0.45, -0.3 + 0.02 * i) for i in range(31)]
+        self.assertEqual(rm.annaeherung_zeit(weit, 0.0, 0.2, poly), -1.0)
+        self.assertEqual(rm.annaeherung_zeit(weit, 0.0, -0.2, poly), -1.0)
+        # Drehrichtung: ein Pfosten rechts vorn (r 0,40 m) liegt beim Linksdrehen nach
+        # 0,7 s in der Kontur (die rechte Vorderkante schwenkt nach vorn), beim
+        # Rechtsdrehen nie (bis 23°)
+        pfosten = [(0.36 + 0.002 * i, -0.18 + 0.002 * j) for i in range(3) for j in range(2)]
+        self.assertAlmostEqual(rm.annaeherung_zeit(pfosten, 0.0, 0.2, poly), 0.7)
+        self.assertEqual(rm.annaeherung_zeit(pfosten, 0.0, -0.2, poly), -1.0)
+        # Bogen (0,1 m/s, 0,5 rad/s): die Geschwindigkeit dreht in jedem Schritt mit
+        # (projectState); links neben Amadeus ein Pfosten, den er erst im Bogen trifft
+        links = [(0.10 + 0.003 * i, 0.35 + 0.003 * j) for i in range(3) for j in range(2)]
+        self.assertAlmostEqual(rm.annaeherung_zeit(links, 0.1, 0.5, poly), 1.4)
+        # statisch: ab 3 Punkten in der Kontur Halt, auch rückwärts (wie Nav2, >=)
+        drin = [(0.30, 0.0), (0.30, 0.05), (0.30, -0.05)]
+        self.assertEqual(rm.annaeherung_zeit(drin, -0.036, 0.0, poly), 0.0)
+        self.assertEqual(rm.annaeherung_zeit(drin[:2], -0.036, 0.0, poly), -1.0)
+        # Berührung im ersten Schritt meldet die Zeit 0 (Halt)
+        nah = [(0.335, -0.1 + 0.02 * i) for i in range(11)]
+        self.assertEqual(rm.annaeherung_zeit(nah, 0.1, 0.0, poly), 0.0)
+        # Strahlverfahren wie Polygon::isPointInside
+        self.assertTrue(rm._fd_drin(0.0, 0.0, poly))
+        self.assertFalse(rm._fd_drin(0.34, 0.0, poly))
+        self.assertFalse(rm._fd_drin(0.0, 0.26, poly))
+
+    def test_teil_d_tuerzarge_durchlauf_und_zeilen(self):
+        tuerzarge = np.vstack([engstelle(), np.array([(0.40, -0.12 + 0.02 * i)
+                                                      for i in range(13)])])
+        odom = reihen([(12.0, 0.0, 0.0)])
+        regler = befehle([(12.0, 0.0, -0.2)])
+        tor = befehle([(12.0, 0.0, -0.2)])
+        fahrten = [{'nr': 2, 'start': 0.0, 'ende_s': 12.0}]
+        halte = rm.freikommen_halte(odom[0], odom[4], odom[5], fahrten)
+        for h in halte:
+            h['t'] = 11.9
+        rm.freikommen_teil_a(BS, *odom[:6], regler, tor, fahrten, halte)
+        self.assertEqual(halte[0]['nav2_befehl'], (0.0, -0.2))
+        for h in halte:
+            for k in range(3):                          # drei Scans, zwei zählen
+                rm.annaeherung_scan(h, h['t'] - 0.05 * k, tuerzarge)
+            rm.annaeherung_scan(h, h['t'] + 2.0, tuerzarge)    # zu weit weg: zählt nicht
+        self.assertEqual(len(halte[0]['fd_scans']), 2)
+        z = rm.annaeherung_zusammenfassen(halte)
+        self.assertNotIn('fd_scans', halte[0])
+        self.assertEqual((z['anzahl'], z['mit_scan'], z['nav2_bekannt']), (1, 1, 1))
+        self.assertEqual((z['zurueck_frei'], z['kontur_belegt']), (1, 0))
+        text = '\n'.join(rm.annaeherung_zeilen(z))
+        self.assertIn('Freikommen, Annäherung statt Halt (Auswertung 6, Teil D; Weg B, KONZEPT '
+                      '10.23; nachgerechnet wie nav2_collision_monitor unter Humble (approach)', text)
+        self.assertIn('Halt 1 (Fahrt 2, ', text)
+        self.assertIn('Nav2-Befehl (0,00 m/s, -0,20 rad/s): ', text)
+        self.assertIn('gerade zurück: frei', text)
+        for wert in (X0, Y0):
+            for stellen in (1, 2, 3):
+                self.assertNotIn(f'{wert:.{stellen}f}'.replace('.', ','), text)
+        json.dumps(z)
+        # ohne Scan und mit fehlendem Baustein
+        leer = [{'fahrt': 1, 'dauer_s': 2.0, 't': 1.0}]
+        self.assertIn('Halt 1 (Fahrt 1, 2,0 s): kein Scan',
+                      '\n'.join(rm.annaeherung_zeilen(rm.annaeherung_zusammenfassen(leer))))
+        self.assertIn('nicht berechnet (robot_navigation fehlt)', '\n'.join(
+            rm.annaeherung_zeilen(rm.annaeherung_zusammenfassen([], 'robot_navigation fehlt'))))
+        self.assertEqual(rm.annaeherung_zeilen(None), [])
+
+    def test_teil_d_strenger_von_zwei_scans(self):
+        self.assertEqual(rm._fd_schlechter(None, -1.0), -1.0)
+        self.assertEqual(rm._fd_schlechter(-1.0, 0.8), 0.8)
+        self.assertEqual(rm._fd_schlechter(0.8, -1.0), 0.8)
+        self.assertEqual(rm._fd_schlechter(0.8, 0.3), 0.3)
+        self.assertEqual(rm._fd_text(-1.0), 'frei')
+        self.assertEqual(rm._fd_text(0.0), 'Halt')
+        self.assertEqual(rm._fd_text(1.0), 'gebremst auf 50 % (Berührung nach 1,0 s)')
+
     def test_konstanten_wie_fahrtor_und_monitor(self):
         tor = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
                / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')

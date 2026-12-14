@@ -76,7 +76,11 @@ Amadeus nicht bewegen:
     Seit Stand 9 (nach K-6n, KONZEPT 10.23): Teil A nennt je Halt den neuen
     Auslöser „Kollisionsmonitor hält vorn, Nav2 will fahren“ (mehr als 3
     Punkte im Haltebereich, letzter Reglerbefehl ungleich null und höchstens
-    1 s alt) und zählt ihn in der Kopfzeile.
+    1 s alt) und zählt ihn in der Kopfzeile. Teil D (Weg B, KONZEPT 10.23):
+    je Halt, was der Kollisionsmonitor mit „approach“ statt des
+    Haltebereichs durchgelassen hätte (Nav2-Befehl, links/rechts drehen,
+    gerade zurück, vorwärts), nachgerechnet wie nav2_collision_monitor
+    1.1.20 mit der gepolsterten Kontur; am Roboter wirkt weiter StopVorne.
     Keine Koordinaten, keine Bilder; Richtungen nur relativ zu Amadeus.
 
 Aufrufe (am Jetson, Humble; hier in der Cloud unter Jazzy getestet)::
@@ -2533,6 +2537,10 @@ def bericht_text(e: dict) -> str:
     if sechs_c:
         z.extend(sechs_c)
         z.append('')
+    sechs_d = annaeherung_zeilen(e.get('freikommen_d'))
+    if sechs_d:
+        z.extend(sechs_d)
+        z.append('')
     sieben = auswertung_7_zeilen(e.get('auswertung_7'))
     if sieben:
         z.extend(sieben)
@@ -3345,6 +3353,9 @@ def freikommen_teil_a(bs, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w, regler
     sp, bf = bs.spur, bs.befund
     tor_t = np.asarray(tor[0], dtype=float)
     tor_v = np.asarray(tor[1], dtype=float)
+    regler_t = np.asarray(regler[0], dtype=float)
+    regler_vw = np.column_stack((np.asarray(regler[1], dtype=float),
+                                 np.asarray(regler[2], dtype=float))) if len(regler_t) else None
     ereignisse = []
     for f in fahrten:
         ereignisse.append((f['start'], 0, 'fahrt', f))
@@ -3388,10 +3399,16 @@ def freikommen_teil_a(bs, odom_t, odom_x, odom_y, odom_g, odom_v, odom_w, regler
             art_a, untergrund = bf.anlass(verlauf.null_s(t), verlauf.alter_s(t),
                                           verlauf.gesperrt_s(t), bewegt, verlauf.zuletzt_fahrt)
             alter = verlauf.alter_s(t)
+            nav2_will = bool(verlauf.zuletzt_fahrt and alter <= FK_NAV2_WILL_S)
+            befehl = None
+            if nav2_will and regler_vw is not None:   # Teil D: was Nav2 zuletzt wollte
+                _tz, vw = _befehle_vorher(regler_t, regler_vw, t)
+                if vw is not None:
+                    befehl = (float(vw[0]), float(vw[1]))
             h.update(rueckweg_m=float(zul), spur_grund=grund or '', anlass=art_a,
                      untergrund=untergrund, lage=(x, y), scans=[],
                      regler_alter_s=None if math.isinf(alter) else float(alter),
-                     nav2_will=bool(verlauf.zuletzt_fahrt and alter <= FK_NAV2_WILL_S))
+                     nav2_will=nav2_will, nav2_befehl=befehl)
     return halte
 
 
@@ -3526,6 +3543,184 @@ def freikommen_zeilen(z) -> list:
                                     is not None else '')
         zeilen.append(f"  Halt {nr} (Fahrt {h['fahrt']}, {komma(h['dauer_s'], 1)} s): "
                       + '; '.join(teile) + f' → {ergebnis}')
+    return zeilen
+
+
+# --- Auswertung 6, Teil D: Annäherung statt Halt (Weg B, KONZEPT 10.23) ------
+#
+# Was hätte der Kollisionsmonitor an diesem Halt durchgelassen, wenn vorn
+# statt des Haltebereichs StopVorne (Aktion stop: jede Bewegung null) eine
+# „Annäherung“ wirkte (Aktion approach)? Nachgerechnet wie
+# nav2_collision_monitor 1.1.20 (Humble, Stand des Roboters):
+# Polygon::getCollisionTime mit projectState/transformPoints (kinematics.cpp)
+# und dem Strahlverfahren Polygon::isPointInside. Polygon: die gepolsterte
+# eigene Kontur (local_costmap/published_footprint: footprint plus
+# footprint_padding, turn_area.BODY). Vorgaben von Nav2: time_before_collision
+# 2,0 s, simulation_time_step 0,1 s, max_points 3. Ergebnis je Befehl:
+# frei (keine Berührung in 2,0 s), Halt (schon jetzt mindestens 3 Punkte in
+# der Kontur oder Berührung im ersten Schritt) oder gebremst auf t / 2,0 s.
+# Nur nachgerechnet; am Roboter wirkt weiter StopVorne.
+
+FD_ZEIT_S = 2.0
+FD_SCHRITT_S = 0.1
+FD_MAX_PUNKTE = 3
+FD_BEFEHLE = (('links drehen', 0.0, 0.2), ('rechts drehen', 0.0, -0.2),
+              ('gerade zurück', -0.036, 0.0), ('vorwärts', 0.05, 0.0))
+FD_SCANS = 2
+
+
+def fd_kontur():
+    """Gepolsterte eigene Kontur als Polygon (wie published_footprint)."""
+    from robot_navigation import turn_area
+    hinten, vorn, halb = turn_area.BODY
+    return ((vorn, halb), (vorn, -halb), (hinten, -halb), (hinten, halb))
+
+
+def _fd_drin(x, y, poly) -> bool:
+    """Polygon::isPointInside (Strahl nach X+, ungerade Schnitte: innen)."""
+    drin = False
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if (y <= yj) == (y > yi):
+            x_schnitt = xj + (y - yj) * (xi - xj) / (yi - yj)
+            if x_schnitt > x:
+                drin = not drin
+        j = i
+    return drin
+
+
+def fd_punkte_drin(punkte, poly) -> int:
+    return sum(1 for x, y in punkte if _fd_drin(x, y, poly))
+
+
+def annaeherung_zeit(punkte, v, w, poly, zeit_s=FD_ZEIT_S, schritt_s=FD_SCHRITT_S,
+                     max_punkte=FD_MAX_PUNKTE) -> float:
+    """Polygon::getCollisionTime: -1 frei, 0 Halt, sonst Zeit bis zur Berührung.
+
+    ``punkte``: [(x, y)] in base_link. Wie Nav2: statisch ab ``max_punkte``
+    Punkten Halt; dann je Schritt die Lage mit (v, w) weiterrechnen, die
+    Punkte in die neue Lage drehen und bei mehr als ``max_punkte`` die Zeit zu
+    Beginn des Schritts melden.
+    """
+    if fd_punkte_drin(punkte, poly) >= max_punkte:
+        return 0.0
+    px = py = pt = 0.0
+    vx, vy = float(v), 0.0
+    zeit = 0.0
+    while zeit <= zeit_s:
+        theta = float(w) * schritt_s
+        px += vx * schritt_s
+        py += vy * schritt_s
+        pt += theta
+        vx, vy = (vx * math.cos(theta) - vy * math.sin(theta),
+                  vx * math.sin(theta) + vy * math.cos(theta))
+        c, s_ = math.cos(pt), math.sin(pt)
+        bewegt = [((x - px) * c + (y - py) * s_, -(x - px) * s_ + (y - py) * c)
+                  for x, y in punkte]
+        if fd_punkte_drin(bewegt, poly) > max_punkte:
+            return zeit
+        zeit += schritt_s
+    return -1.0
+
+
+def annaeherung_scan(h, ts, punkte_basis):
+    """Teil D an einem Scan (die zwei nächsten an der Anfrage zählen)."""
+    if abs(ts - h['t']) > FK_SCAN_UM_S:
+        return
+    poly = fd_kontur()
+    punkte = [(float(x), float(y)) for x, y in punkte_basis]
+    zeiten = {name: annaeherung_zeit(punkte, v, w, poly) for name, v, w in FD_BEFEHLE}
+    if h.get('nav2_befehl') is not None:
+        zeiten['Nav2-Befehl'] = annaeherung_zeit(punkte, *h['nav2_befehl'], poly)
+    eintrag = (abs(ts - h['t']), {'kontur': fd_punkte_drin(punkte, poly), 'zeiten': zeiten})
+    h['fd_scans'] = sorted(h.get('fd_scans', []) + [eintrag], key=lambda e: e[0])[:FD_SCANS]
+
+
+def _fd_schlechter(a, b):
+    """Die strengere von zwei Zeiten (-1 frei ist die mildeste)."""
+    if a is None:
+        return b
+    if a < 0:
+        return b
+    if b < 0:
+        return a
+    return min(a, b)
+
+
+def annaeherung_zusammenfassen(halte, fehlt=None) -> dict:
+    """Teil D über die ganze Aufzeichnung (nur Zahlen, ohne Lagen)."""
+    if fehlt:
+        return {'fehlt': fehlt}
+    zeilen = []
+    for h in halte:
+        scans = [e for _, e in h.pop('fd_scans', [])]
+        eintrag = {'fahrt': h.get('fahrt'), 'dauer_s': h.get('dauer_s'), 'scans': len(scans),
+                   'nav2_befehl': (list(h['nav2_befehl']) if h.get('nav2_befehl') is not None
+                                   else None)}
+        if scans:
+            eintrag['kontur'] = max(e['kontur'] for e in scans)
+            zeiten = {}
+            for e in scans:
+                for name, t in e['zeiten'].items():
+                    zeiten[name] = _fd_schlechter(zeiten.get(name), t)
+            eintrag['zeiten'] = zeiten
+        zeilen.append(eintrag)
+    mit = [e for e in zeilen if e.get('zeiten')]
+
+    def frei(e, name):
+        t = e['zeiten'].get(name)
+        return t is not None and t < 0
+    return {
+        'halte': zeilen, 'anzahl': len(zeilen), 'mit_scan': len(mit),
+        'nav2_frei': sum(1 for e in mit if frei(e, 'Nav2-Befehl')),
+        'nav2_bekannt': sum(1 for e in mit if 'Nav2-Befehl' in e['zeiten']),
+        'wegdrehen_frei': sum(1 for e in mit if frei(e, 'links drehen')
+                              or frei(e, 'rechts drehen')),
+        'zurueck_frei': sum(1 for e in mit if frei(e, 'gerade zurück')),
+        'kontur_belegt': sum(1 for e in mit if e['kontur'] >= FD_MAX_PUNKTE),
+    }
+
+
+def _fd_text(t) -> str:
+    if t is None:
+        return '?'
+    if t < 0:
+        return 'frei'
+    if t <= 0.0:
+        return 'Halt'
+    return f'gebremst auf {komma(100.0 * t / FD_ZEIT_S, 0)} % (Berührung nach {komma(t, 1)} s)'
+
+
+def annaeherung_zeilen(z) -> list:
+    """Zeilen der Auswertung 6 Teil D (keine Koordinaten)."""
+    if not z:
+        return []
+    kopf = ('Freikommen, Annäherung statt Halt (Auswertung 6, Teil D; Weg B, KONZEPT 10.23; '
+            'nachgerechnet wie nav2_collision_monitor unter Humble (approach) mit der '
+            f'gepolsterten Kontur, {komma(FD_ZEIT_S, 1)} s voraus, Schritt {komma(FD_SCHRITT_S, 1)} s, Halt '
+            f'ab {FD_MAX_PUNKTE} Punkten)')
+    if z.get('fehlt'):
+        return [f'{kopf}: nicht berechnet ({z["fehlt"]})']
+    zeilen = [f"{kopf}: {z['anzahl']} Halt(e), mit Scan {z['mit_scan']}; Nav2-Befehl frei "
+              f"{z['nav2_frei']} von {z['nav2_bekannt']}, Wegdrehen (links oder rechts) frei "
+              f"{z['wegdrehen_frei']}, gerade zurück frei {z['zurueck_frei']}, Kontur schon "
+              f"belegt {z['kontur_belegt']}"]
+    for nr, e in enumerate(z['halte'], 1):
+        kopf_h = f"  Halt {nr} (Fahrt {e['fahrt']}, {komma(e['dauer_s'] or 0.0, 1)} s): "
+        if not e.get('zeiten'):
+            zeilen.append(kopf_h + 'kein Scan')
+            continue
+        teile = [f"Kontur {e['kontur']} Punkte"]
+        if e.get('nav2_befehl') is not None:
+            v, w = e['nav2_befehl']
+            teile.append(f"Nav2-Befehl ({komma(v)} m/s, {komma(w)} rad/s): "
+                         + _fd_text(e['zeiten'].get('Nav2-Befehl')))
+        else:
+            teile.append('Nav2-Befehl: keiner')
+        teile += [f'{name}: ' + _fd_text(e['zeiten'].get(name)) for name, _, _ in FD_BEFEHLE]
+        zeilen.append(kopf_h + '; '.join(teile))
     return zeilen
 
 
@@ -5631,6 +5826,8 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
                     _sicher(freikommen_scan, fk_bs, h, ts,
                             in_karte(lokal, laser_in_basis[rahmen_scan]),
                             laser_in_basis[rahmen_scan])
+                    _sicher(annaeherung_scan, h, ts,       # Teil D (Weg B)
+                            in_karte(lokal, laser_in_basis[rahmen_scan]))
                 if h.get('b') is not None and h['t'] - FKB_SICHT_S <= ts <= h['t'] + FK_SCAN_UM_S:
                     freikommen_b_scan(h, ts, {
                         'ranges': np.asarray(m.ranges, dtype=np.float32),
@@ -5991,8 +6188,14 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
     else:
         freikommen_b = freikommen_b_zusammenfassen(
             [], fkb_fehlt or 'Fehler in der Auswertung (Teil A)')
+    # Auswertung 6 Teil D (Weg B); ein Fehler kostet nur diesen Teil
+    freikommen_d = (annaeherung_zusammenfassen([], fk_fehlt) if fk_fehlt else
+                    _sicher(annaeherung_zusammenfassen, fk_halte))
+    if freikommen_d is None:
+        freikommen_d = annaeherung_zusammenfassen([], 'Fehler in der Auswertung')
     for h in fk_halte:                   # Lagen und Scans nie in die Ausgabe
         h.pop('b', None)
+        h.pop('fd_scans', None)
     # Auswertung 5: Zusammenfassung
     wiederfinden = _sicher(wiederfinden_zusammenfassen, bs, lp_proben, lp_fehlt, lp_aufz,
                            bewegungen, bew_fehlt, fahrten, pausen, ort, fahrt_um, anfang)
@@ -6022,6 +6225,7 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         'freikommen': freikommen,
         'freikommen_b': freikommen_b,
         'freikommen_c': freikommen_c,
+        'freikommen_d': freikommen_d,
         'auswertung_7': auswertung7,
         'treffer_gesamt': (treffer_auswerten(tr_t, tr_q, -math.inf, math.inf)
                            if len(tr_t) else None),

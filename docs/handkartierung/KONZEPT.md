@@ -1686,6 +1686,27 @@ allein befreit Amadeus nicht.**
   etwas im Haltebereich steht. Das ist eine Änderung im Schutzbereich
   Kollisionsmonitor: eigener Entwurf, eigene Entscheidung, eigener Test.
 
+Nachtrag (Agent, 14.12.2026, nach „Ja, fange mit der Ergänzung an“):
+
+- Der Kollisionsmonitor des Roboters (`nav2_collision_monitor` 1.1.20,
+  Humble; Quelltext gelesen) kennt beim Haltebereich (Aktion `stop`) keine
+  Richtung: belegt heißt jede Bewegung null. Er kann einen Bereich zur
+  Laufzeit ein- und ausschalten (Parameter `enabled`) und kennt die Aktion
+  `approach` („Annäherung“: rechnet den Befehl 2 s voraus und bremst nur,
+  was die Kontur in ein Hindernis führt; ab 3 Punkten schon in der Kontur
+  hält auch sie alles an).
+- An der Türzarge kam Amadeus im Bogen (Halbmesser etwa 0,8 m). Die gerade
+  Spurregel erlaubt nach so einem Bogen 0 cm zurück (nachgestellt: nach
+  gerader Anfahrt 0,38 m, nach Bogen mit 2 m Halbmesser 0,20 m).
+- Zwei Wege: **A** – nur während einer Rückfahrt den Haltebereich aus,
+  vorwärts alles wie heute; für die Türzarge zusätzlich das gebogene
+  Zurücksetzen (10.19, zurückgestellt). **B** – Annäherung statt hartem
+  Halt: bremst vor Hindernissen, lässt Wegdrehen und Zurückweichen zu,
+  bremst beim Drehen auch an den Ecken; ändert das Bremsen jeder Fahrt.
+- Vor der Wahl wird gemessen: Auswertung 6 Teil D rechnet an jedem echten
+  Halt nach, was Weg B durchgelassen hätte (Projektinhaber: „ja“ auf
+  „Soll ich die Auswertung für Weg B jetzt bauen?“).
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 ## 11. Was auf Eis liegt und erhalten bleibt
 
