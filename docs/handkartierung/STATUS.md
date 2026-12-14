@@ -4,6 +4,16 @@
 schreibe K-6p“). Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P),
 ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
 „Probe freigegeben“ auf Nachricht A.
+- **Gegenlesung eingearbeitet:** Neustart statt Abbruch, wenn der Not-Halt
+  beim Start gedrückt war; Aufstellort (mitten im Raum, vor Amadeus etwa
+  1 m frei, sonst hält der Kollisionsmonitor auch rückwärts); Regel für
+  fehlende Start- oder Fehlerzeilen (`freikommen_probe.launch.py` startet
+  zum ersten Mal am Jetson); Raddrehzahl richtig (5 bis 6 je Minute).
+- **Vorgemerkt für den Commit nach der Probe:** Der Kopf von
+  `freikommen_probe.py` nennt den Kreisel in der Vorprüfung „frisch und
+  ruhig“, geprüft wird dort nur „frisch“ („ruhig“ prüft Phase S vor dem
+  ersten Befehl); der Vorschlag „Beleg“ beachtet einen ABBRUCH nicht. Bis
+  dahin regelt das der Auftrag (ein Durchgang mit ABBRUCH ist kein Beleg).
 - **Dazu entschieden (KONZEPT 10.25):** Die echte Wohnung prüft höchstens
   eine schon entschiedene Änderung zusätzlich und ist nie Quelle eines
   Werts; zuerst bestehen Änderungen auf gespielten Grundrissen. Ob die
