@@ -203,6 +203,15 @@ KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 # der Beobachter liest mit (für Befehlskette und Abzug kein Produkt)
 ANLAGE_KNOTEN = 'raumfahrt_sim_anlage'
 BEOBACHTER_KNOTEN = 'raumfahrt_sim_beobachter'
+# Seit der Freikommen-Reihe auf G4 (14.12.2026): Raddrehung wie am Roboter (base_hardware;
+# nav_msgs/Odometry, linear.x = (links + rechts) / 2, angular.z = (rechts - links) / Spurweite,
+# vorwärts positiv), 20 Hz wie die Radsensoren. Das Fahrtor verlangt sie für jede Rückfahrt des
+# Freikommens (FREIKOMMEN_RAD_THEMA, Anlauf-Sicherung F0); ohne sie sperrt es mit raeder_alt,
+# und keine Rückfahrt der Simulation fand je statt. Die Anlage sendet sie nur mit
+# freikommen=true (raeder_senden): Nur dann abonniert das Fahrtor das Thema; jeder andere Lauf,
+# auch der Abzug des Produkts bei „aus“, bleibt wie vorher.
+RAD_THEMA = '/fusion/hwt601/wheel_odom_raw'
+RAD_TAKT_TEILER = 5        # Takt der Anlage 100 Hz -> 20 Hz
 RAUMAUFTRAG = REPO / 'tools' / 'kartierung' / 'raumauftrag.py'
 MANIFEST = HIER / 'raumfahrt_szenarien.json'
 LASER_TF = (0.245, 0.0, 0.660, math.pi / 2)     # base_link -> laser_frame (x, y, z, Gier)
@@ -2054,6 +2063,11 @@ def kern_deklariert(name: str, kern: Path = KERN) -> bool:
 OHNE_ANTRIEB_GRUND = ('freikommen:=true startet der Kern mit antrieb:=true erst nach der '
                       'Antriebsprobe rückwärts (RUECKWAERTS_PROBE leer, Entscheidung 4.10); antrieb '
                       'setzt hier nur hwt601_active_drive des Fahrtors (drei Stränge statt einem)')
+
+
+def raeder_senden(schalter: dict = None) -> bool:
+    """Sendet die Anlage die Raddrehung (RAD_THEMA)? Nur mit freikommen=true."""
+    return (schalter or {}).get('freikommen') == 'true'
 
 
 def start_ohne_antrieb(schalter: dict = None) -> bool:
@@ -4202,6 +4216,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             # für die Befehlskette liest; K-6i): Soll und Ist je Rad im Bezug
             # des Registers (rechts gespiegelt), Encoder mit 1000 je Umdrehung
             self.zustand_pub = self.create_publisher(String, '/base_hardware/state_json', 20)
+            # Raddrehung nur mit freikommen=true (RAD_THEMA, raeder_senden)
+            self.rad_pub = (self.create_publisher(Odometry, RAD_THEMA, 20)
+                            if raeder_senden(schalter) else None)
             self.encoder = [0.0, 0.0]
             self.tf = TransformBroadcaster(self)
             self.static = StaticTransformBroadcaster(self)
@@ -4239,6 +4256,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     self.odometrie()
                     if motoren is not None:
                         self.basis_zustand(motoren, cmd, jetzt)
+                if self.rad_pub is not None and self.zaehler % RAD_TAKT_TEILER == 0:
+                    self.raeder()
                     verlauf.append((round(jetzt - start, 3),
                                     *[round(float(v), 4) for v in welt.pose],
                                     round(float(welt.velocity[0]), 4),
@@ -4261,6 +4280,22 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                      'timed_out': jetzt - zustand['cmd_zeit'] > BEFEHLSWAECHTER_S,
                      'encoder_feedback_ok': True}
             self.zustand_pub.publish(String(data=json.dumps(daten)))
+
+        def raeder(self):
+            """Raddrehung wie base_hardware (RAD_THEMA): dieselben Werte wie /odom; in einer
+            Odometriepause schweigt sie wie die Odometrie (der Radleser liefert dann nichts)."""
+            if odom_pause_aktiv(time.monotonic(), zustand['odom_pause_bis']):
+                return
+            with welt.lock:
+                x, y, gier, v, w_ = odometrie_werte(welt)
+            o = Odometry()
+            o.header.stamp = self.get_clock().now().to_msg()
+            o.header.frame_id, o.child_frame_id = 'odom', 'base_link'
+            o.pose.pose.position.x, o.pose.pose.position.y = x, y
+            o.pose.pose.orientation.z, o.pose.pose.orientation.w = (math.sin(gier / 2),
+                                                                    math.cos(gier / 2))
+            o.twist.twist.linear.x, o.twist.twist.angular.z = v, w_
+            self.rad_pub.publish(o)
 
         def odometrie(self):
             if odom_pause_aktiv(time.monotonic(), zustand['odom_pause_bis']):

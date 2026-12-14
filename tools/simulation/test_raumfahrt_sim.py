@@ -1936,6 +1936,26 @@ def _start_argumente_vorher(karte_yaml, zusatz_datei):
             f'zusatz_parameter:={zusatz_datei}']
 
 
+def test_raddrehung_wie_das_fahrtor_sie_liest_nur_mit_freikommen():
+    """Seit der Freikommen-Reihe auf G4: Die Anlage sendet die Raddrehung auf genau dem Thema,
+    das das Fahrtor für jede Rückfahrt verlangt (sonst sperrt es mit raeder_alt), mit 20 Hz wie
+    die Radsensoren, und nur mit freikommen=true (jeder andere Lauf bleibt wie vorher)."""
+    tor = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
+           / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')
+    assert f"FREIKOMMEN_RAD_THEMA = '{rs.RAD_THEMA}'" in tor
+    assert rs.raeder_senden({'freikommen': 'true'}) is True
+    assert rs.raeder_senden({'wiederfinden': 'suchen', 'freikommen': 'true'}) is True
+    for schalter in (None, {}, {'freikommen': 'false'}, {'wiederfinden': 'suchen'},
+                     {'wiederfinden': 'umsehen', 'wiederfinden_heck_bestaetigt': 'true'}):
+        assert rs.raeder_senden(schalter) is False, schalter
+    quelle = Path(rs.__file__).read_text(encoding='utf-8')
+    assert "self.create_timer(.01, self.takt" in quelle            # Takt der Anlage 100 Hz
+    assert 1.0 / (0.01 * rs.RAD_TAKT_TEILER) == pytest.approx(20.0)
+    assert 'if raeder_senden(schalter) else None' in quelle
+    # Frisch genug für das Fahrtor (FREIKOMMEN_RAD_ALTER_S 0,25 s): fünf Perioden
+    assert 'FREIKOMMEN_RAD_ALTER_S = 0.25' in tor and 0.01 * rs.RAD_TAKT_TEILER * 5 <= 0.25
+
+
 def test_start_argumente_ohne_schalter_genau_wie_vorher(manifest):
     assert rs.start_argumente('/k/map.yaml', '/z.yaml') == _start_argumente_vorher(
         '/k/map.yaml', '/z.yaml')
