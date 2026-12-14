@@ -683,9 +683,23 @@ Dieselben 24 Fahrten mit den Schaltern wie am Roboter (Wiederfinden
   brach Nav2 selbst ab, das Freikommen kam erst danach. Dieselbe Fahrt
   streut von Lauf zu Lauf stark; ob die Schalter Ankünfte kosten, zeigen
   erst wiederholte Läufe.
-- Offen: Nach einer Rückfahrt von 0,32 m innerhalb aller Grenzen brach
-  das Fahrtor mit `ecke` ab, obwohl die Simulation die Ecken unter 2 mm
-  neben der Spur misst; nicht untersucht.
+- **Abbruch `ecke` geklärt und behoben (`f62ed4b`):** Nachgespielt mit
+  den Funktionen des Fahrtors. Die Spurregel ließ Spurlagen aus dem Bogen
+  vor der Geraden zu (Gier bis 15,3°, hier bis 14°) und erlaubte 0,36 m.
+  Die Eckenprüfung misst jede Ecke gegen den Weg derselben Ecke; im
+  Bogenstück liegt der neben der geraden Rückfahrt (8,7 mm bei 0,307 m,
+  Grenze 8,0 mm), obwohl Amadeus exakt gerade fuhr (Ausschwenken 0,0 mm).
+  Jetzt erlaubt das Fahrtor nur so viel, wie die Eckenprüfung zulässt (an
+  derselben Stelle 0,30 m, größte Abweichung 6,2 mm). Nur strenger: Nach
+  Bögen mit Halbmesser 2 bis 5 m bleibt keine gerade Rückfahrt; die
+  Eckenprüfung hätte sie nach 6 bis 18 cm ohnehin abgebrochen. Die
+  Auswertung (`raumfahrt_messung.py`, Stand 10) rechnet ebenso.
+- **Offen (Entscheidung, gehört zum gebogenen Zurücksetzen):** Weil die
+  Eckenprüfung gegen den Weg derselben Ecke misst, bleibt nach Bögen unter
+  etwa 5 m Halbmesser keine gerade Rückfahrt; die Spurregel war für ab etwa
+  2 m gedacht. Gegen die Gerade der Startlage gemessen (nur Ausschwenken)
+  blieben Rückfahrten nach flachen Bögen möglich. Das wäre eine Änderung
+  der Schutzregel.
 - Dafür nötig war: Die Simulation sendet seit `7b667e6` die Raddrehung
   wie base_hardware (nur mit `freikommen=true`); vorher sperrte das
   Fahrtor in der Simulation jede Rückfahrt.

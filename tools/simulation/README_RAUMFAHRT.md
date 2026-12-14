@@ -4255,14 +4255,22 @@ Ergebnis (24 Fahrten, keine Berührung):
 - **Nach der Berichtigung** (Stand 1285388, beide Fahrten mit Rückfahrt erneut): Der Knoten
   überlebt. `fk_g4s3_norda_west` setzte 0,32 m zurück (0,036 m/s, Überstand und Achse neben der
   Spur je unter 2 mm), dann brach das Fahrtor mit `ecke` ab („eine Ecke wich von der eben
-  befahrenen Spur ab“), und die Fahrt endete. Warum das Fahrtor eine Ecke über seiner Grenze sah,
-  während die Simulation unter 2 mm misst, ist nicht untersucht. `fk_g4s4_nordb_sueda` setzte
-  diesmal nicht zurück (`spur_zu_kurz`).
+  befahrenen Spur ab“), und die Fahrt endete. `fk_g4s4_nordb_sueda` setzte diesmal nicht zurück
+  (`spur_zu_kurz`).
+- **Abbruch `ecke` geklärt (f62ed4b):** Nachgespielt mit den Funktionen des Fahrtors aus
+  `verlauf.json`: Die Kette reichte 0,41 m zurück, die ältesten Glieder lagen im Bogen vor der
+  Geraden (Gier bis 14°, Grenze 15,3°), `rueckweg_m` erlaubte 0,36 m. Die Eckenprüfung misst jede
+  Ecke gegen den Weg derselben Ecke der Spurlagen; im Bogenstück liegt der neben der geraden
+  Rückfahrt (8,7 mm bei 0,307 m), obwohl Amadeus exakt gerade fuhr (Ausschwenken 0,0 mm). Jetzt
+  erlaubt das Fahrtor nur, was die Eckenprüfung zulässt: an derselben Stelle 0,30 m, größte
+  Abweichung 6,2 mm. Nach Bögen mit Halbmesser 2 bis 5 m bleibt keine gerade Rückfahrt mehr (die
+  Eckenprüfung hätte sie nach 6 bis 18 cm abgebrochen). Ein neuer Lauf derselben Fahrt (Stand
+  f62ed4b) hielt an anderer Stelle; das Fahrtor lehnte dort mit `spur_zu_kurz` ab, ohne Abbruch.
 
-**Nächste Schritte (offen):** wiederholte Läufe beider Reihen (Streuung); die Abweichung der
-Ecke im Fahrtor gegen die Messung der Simulation; danach das gebogene Zurücksetzen und die
-Engstellen des Planers als eigentliche Hebel, je zuerst auf G4 (und G1, G2), erst danach eine
-Gegenprobe an der echten Wohnung (KONZEPT 10.25).
+**Nächste Schritte (offen):** wiederholte Läufe beider Reihen (Streuung); danach das gebogene
+Zurücksetzen und die Engstellen des Planers als eigentliche Hebel, je zuerst auf G4 (und G1, G2),
+erst danach eine Gegenprobe an der echten Wohnung (KONZEPT 10.25). Dazu die Frage, ob die
+Eckenprüfung gegen die Gerade der Startlage messen soll (KONZEPT 2.29).
 
 ## Tests
 

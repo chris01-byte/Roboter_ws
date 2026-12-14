@@ -30,8 +30,14 @@ ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
   **Fehler gefunden und behoben:** Der Knoten `freikommen` stürzte nach der
   ersten Rückfahrt ab (Protokollstufe, auch unter Humble); behoben in
   `1285388`. Jeder Build für Raumfahrten mit `--freikommen` muss ihn
-  enthalten (K-6p und FK-L nicht betroffen). Offen: ein Abbruch `ecke` des
-  Fahrtors nach einer Rückfahrt innerhalb aller Grenzen; Streuung.
+  enthalten (K-6p und FK-L nicht betroffen). **Abbruch `ecke` des Fahrtors
+  geklärt und behoben** (`f62ed4b`, KONZEPT 2.29): Spurregel und
+  Eckenprüfung passten nicht zusammen; jetzt erlaubt das Fahrtor nur, was
+  die Eckenprüfung zulässt (nur strenger). Auswertung Stand 10.
+- **K-6p berichtigt (`73c5ece`):** Schritt 1 prüft nur noch die Teile der
+  Probe (seit dem Build von K-6o änderten sich Fahrtor und
+  Freikommen-Knoten, die die Probe nicht startet). Hielt ein Jetson-Agent
+  bei Schritt 1 an („… Zeilen“ ungleich 0), den Auftrag neu starten.
 - **Gegenproben an der echten Wohnung bisher:** keine.
 
 **14.12.2026 (abends): K-6o ausgeführt (mit Antrieb, neuer Build) und
