@@ -617,6 +617,27 @@ Raumfahrten mit `suchen` und `bewegung_scharf`, freies Erproben, drei Läufe
   10.22 (Sperre nach HOLD in der Raumfahrt lösbar); die Ursache der HOLDs
   zeigt das Prüfwerkzeug jetzt in der Zeile „HWT-Verlauf“.
 
+### 2.27 Ergebnis K-6o (Jetson, 14.12.2026, mit Antrieb, neuer Build)
+
+Selbstheilung nach Sensor-Halt, Startplatz 20 cm, 14 Raumfahrten (Archiv
+`archiv/20261214-k6o-selbstheilung-raumfahrten/`):
+
+- Angekommen 3 von 14 (Flur zweimal, Labor). Schlafzimmer 0 von 6 (kein
+  Weg: das Fahrziel ist auf der gespeicherten Karte allein für den Planer
+  getrennt, Kreis 0,28 m), Bad 0 von 2 und Küche 0 von 2 (in Türen um
+  66 cm meldete der Regler „collision ahead“ und gab auf).
+- **An der Fahrsoftware hat sich seit K-6j nichts geändert** (Nav2-Profile,
+  Baum und Kollisionsmonitor gleich; die neuen Parameter nur mit
+  `freikommen`). Schlechter wirkte K-6o, weil 8 von 14 Fahrten zu
+  Schlafzimmer und Bad gingen, die in K-6j kein Fahrziel hatten. Zu Labor
+  und Flur fuhr er wie in K-6j.
+- Selbstheilung griff einmal ohne Neustart; Wiederfinden bemerkte beide
+  Drehungen von Hand; Lage in allen Fahrten gut.
+- Der Kollisionsmonitor hielt in K-6o nie (Haltebereich leer); gehalten hat
+  die Konturprüfung des Reglers. Für die Wahl Weg A/B (10.23) heißt das:
+  Eine Änderung nur am Kollisionsmonitor hätte in K-6o keine Fahrt
+  gerettet.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

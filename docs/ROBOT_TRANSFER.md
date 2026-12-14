@@ -526,6 +526,20 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 14.12.2026, Handkartierung **K-6o** (19:39 bis 20:35, **mit
+Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `65a3338`
+auf `23b2492`; neues Release
+`~/.local/share/amadeus/releases/k6o-20261214_1943` mit
+`~/roboter_worktrees/k6o.env` (Build rc=0, 176 s, 14 Pakete; Tests 287 und
+1685 bestanden). Kurzstart ohne Antrieb, dann ein Start mit `--antrieb
+--wiederfinden suchen --bewegung-scharf`, beendet mit genau einem SIGINT;
+14 Raumfahrten, drei angekommen, keine Berührung gemeldet. Neu am Jetson:
+das Release (darin `pruefung/k6o/` mit der Aufzeichnung), `k6o.env`,
+`messung_k6o*` in `$SH_PR/k6n_lauf2/` (Prüfordner von `k6l.env`) und
+`$SH_PR/k6j/` (Prüfordner von `k6j.env`), der Bericht
+`~/handkartierung_bericht_k6o.md`. Ein späterer Start nimmt `k6o.env`.
+Rückfall: diese Dateien löschen.
+
 Nachtrag 14.12.2026, Handkartierung **K-6n** (10:06 bis 10:52, **mit
 Antrieb, ohne Build**): Arbeitskopie per `git pull --ff-only` bis
 `65a3338` (Code seit `da15e53` unverändert, nur Unterlagen); Release

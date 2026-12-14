@@ -1,5 +1,26 @@
 # Handkartierung in der App – aktueller Status
 
+**14.12.2026 (abends): K-6o ausgeführt (mit Antrieb, neuer Build) und
+ausgewertet; [Archiv](archiv/20261214-k6o-selbstheilung-raumfahrten/).
+Kein Auftrag am Roboter.**
+- **Angekommen 3 von 14:** Flur 2 von 3, Labor 1 von 1, Küche 0 von 2, Bad
+  0 von 2, Schlafzimmer 0 von 6.
+- **Keine Verschlechterung der Fahrsoftware:** Planer, Regler,
+  Kostenkarten, Baum und Kollisionsmonitor sind seit K-6j gleich. In K-6j
+  hatten Schlafzimmer und Bad kein Fahrziel; zu Labor und Flur fährt er wie
+  damals.
+- **Schlafzimmer:** für den Planer auf der gespeicherten Karte nicht
+  erreichbar (Kreis 0,28 m braucht etwa 56 cm plus Raster); wo die Karte zu
+  schmal ist, ist nicht gemessen. Die App prüft beim Fahrziel nur 50 cm
+  Freiraum, nicht die Erreichbarkeit.
+- **Bad und Küche:** Türen um 66 cm; Amadeus (46 cm) muss auf wenige
+  Zentimeter mittig fahren, sonst meldet der Regler „collision ahead“ und
+  gibt auf (132-mal in der Sitzung).
+- **Selbstheilung** griff einmal ohne Neustart; **Wiederfinden** bemerkte
+  beide Drehungen von Hand.
+- Für Weg A/B (KONZEPT 10.23): In K-6o hielt nie der Kollisionsmonitor,
+  sondern die Konturprüfung des Reglers.
+
 **14.12.2026 (abends): Auftrag K-6o festgehalten** (Christopher: „Baue so
 und beachte entsprechend beim jetzigen und bei den nächsten Aufträgen den
 neuen Befund …“). Neuer Build mit Selbstheilung, Startplatz 20 cm,
@@ -1646,10 +1667,9 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Am Jetson der Fahrauftrag **K-6o** ([AUFTRAG.md](AUFTRAG.md), neuer Build
-`k6o-<STAMP>`, zuerst kurz ohne Antrieb, dann Raumfahrten mit Antrieb,
-freies Erproben): Selbstheilung nach Sensor-Halt, Startplatz 20 cm, Zeile
-„HWT-Verlauf“; der neue Auslöser (KONZEPT 10.23) wird an jedem Halt
-nachgerechnet, auch an der Türzarge (K-6n) und der Küchentür (K-6j).
-Festfahren kann weiter vorkommen (Schritt 10b: Start beenden, gerade
-zurückziehen, Neustart). Freigabe mit „Fahrt freigegeben“ auf Nachricht A.
+Messen statt fahren (Vorschlag an Christopher, noch nicht beauftragt): am
+Jetson ohne Antrieb je Raum mit Fahrziel die engste Stelle auf der Karte
+auf dem Weg dorthin (Breite in cm, ob der Planer durchkommt) und aus den
+Aufzeichnungen K-6j, K-6n, K-6o die Lage von Amadeus in den Türen (Abstand
+zur Türmitte, wo „collision ahead“ kam). Erst danach eine Änderung am
+Fahren.
