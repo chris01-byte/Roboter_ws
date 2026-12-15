@@ -916,6 +916,41 @@ wiederholt, wie das Manifest es vorgibt.
 - **Nicht geprüft:** andere Grundriss-Familien, Rechenlast am Jetson
   (viermal so viele Felder in der lokalen Kostenkarte), der Laser am Roboter.
 
+### 2.34 Gegenüberstellung Türanflug und feinere Felder (Simulation, 15.12.2026)
+
+Auftrag 10.29. Je dieselben 24 Fahrten auf G4; je eine ungültige Fahrt in V3
+und V6 (Start lief in eine Zeitgrenze) wurde einmal wiederholt.
+
+| | Grundlinie (3 Reihen) | V3 feinere Felder | V5 Türanflug | V6 beides |
+|---|---|---|---|---|
+| angekommen (von 24) | 6, 5, 6 | 11 | 6 | 13 |
+| Berührung | 0 | 0 | 0 | 0 |
+| kleinster Gehäuseabstand in der Fahrt | 4,9–5,2 cm | 5,3 cm | 5,7 cm | 6,0 cm |
+| Kollisionsmonitor hält (Meldungen) | 15–45 | 73 | 12 | 3 |
+| Regler „collision ahead“ (Meldungen) | 660–1002 | 772 | 1235 | 244 |
+| Planer ohne Weg (Meldungen) | 31–42 | 40 | 26 | 47 |
+| Durchfahrten Tür 0,66 / 0,69 m | 0 / 4 | 2 / 8 | 0 / 4 | 3 / 7 |
+| Schräglage bei Durchfahrten (Median) | 4,5 Grad | 4,5 Grad | 2,9 Grad | 2,5 Grad |
+
+- **Türanflug allein hilft nicht:** gleich viele Ankünfte wie die
+  Grundlinie, nie durch 66 cm, mehr Halte des Reglers (er dreht jetzt öfter
+  vor Türen auf der Stelle und sieht dabei mit 5-cm-Feldern Wände). Die
+  Durchfahrten sind gerader. Das bestätigt 2.32: Mit 5-cm-Feldern bleibt in
+  66- und 69-cm-Türen auch bei guter Anfahrt zu wenig Rand.
+- **Feinere Felder tragen den Gewinn:** V3 verdoppelt fast die Ankünfte.
+- **Beides zusammen** kommt so oft an wie V3 (13 gegen 11, das liegt in der
+  Streuung von etwa ±1 bis 2), fährt aber ruhiger: Der Kollisionsmonitor
+  musste nur 3-mal halten (V3: 73), Amadeus blieb mindestens 6 cm von
+  Wänden weg, Durchfahrten gerader. Mehr Meldungen „Planer ohne Weg“ (47)
+  kommen auch aus den Teilplänen des Zwischenknotens.
+- **Aufwand und Risiko:** Feinere Felder sind eine Einstellung der lokalen
+  Kostenkarte (Rechenlast am Jetson prüfen). Der Türanflug ist ein neuer
+  Knoten, ein geänderter Baum und zwei Einstellungen des Reglers, die auf
+  der ganzen Fahrt wirken; Drehen auf der Stelle ab 7 Grad heißt am Roboter
+  mehr Drehen, und Drehen war dort schon schwierig (K-6g bis K-6j).
+- Je Variante nur eine Reihe; am Roboter, auf anderen Grundrissen und mit
+  echtem Laser nicht geprüft.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -2190,6 +2225,32 @@ lokalen Versuchszweigen, nichts davon im Produkt:
 - Am Roboter nichts; ob und wie etwas ins Produkt geht, entscheidet der
   Projektinhaber nach dem Ergebnis (Rechenlast am Jetson: viermal so viele
   Felder).
+
+### 10.29 Versuch Türanflug, dann Gegenüberstellung (15.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich): „Versuche erst nochmal den
+Türanflug und dann müssen wir beide Ergebnisse zueinander evaluieren. Also
+Türanflug Gegenüberstellung zu verkleinerten Feldern.“
+
+Umsetzung (Agent), wieder nur in der Cloud auf lokalen Versuchszweigen:
+
+- Türanflug allgemein für jede Engstelle, nicht nur Türen: Ein
+  Zwischenknoten vor dem Planer sucht auf dem geplanten Weg Stellen unter
+  0,90 m lichter Breite (aus der globalen Kostenkarte), bestimmt ihre
+  Mittelachse und legt den Weg so, dass Amadeus davor auf der Achse
+  ankommt, gerade durch die Mitte fährt und erst dahinter weiterplant. Keine
+  Werte einer Wohnung; Breite und Vorlauf aus Amadeus' Maßen.
+- V5: Türanflug mit den heutigen 5-cm-Feldern; V6: Türanflug und 2,5-cm-Felder
+  zusammen. Gegenübergestellt werden Grundlinie, V3 (feinere Felder), V5 und
+  V6 auf denselben 24 Fahrten.
+- Nachgeschärft nach Probefahrten: Der gerade Weg allein reichte nicht, der
+  Regler schnitt die Kurve in die Türachse ab (Vorausschau 0,40 m) und fuhr
+  ab 20 Grad Abweichung schon geradeaus. Zum Türanflug gehören deshalb im
+  Versuch auch eine Vorausschau von 0,25 m und Drehen auf der Stelle bis 7
+  Grad (`rotate_to_heading_min_angle` 0,12); beides wirkt auf der ganzen
+  Fahrt. Die Änderungen liegen als Patch unter
+  `tools/simulation/experimente/versuch_v5_tueranflug.patch` (V3:
+  `versuch_v3_feinere_felder.patch`), nicht im Produkt.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

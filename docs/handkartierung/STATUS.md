@@ -18,10 +18,16 @@ Simulation; kein Auftrag am Roboter, K-6p bleibt wie festgehalten.
   durch 66-cm-Türen, keine Berührung, Abstand zu Wänden wie heute; ohne
   Polster 13 von 24, aber bis 3,5 cm an Wänden. Was bleibt, ist vor allem
   die schräge, versetzte Anfahrt.
-- **Nächster Schritt:** mit Christopher entscheiden, ob die feineren Felder
-  ins Produkt kommen (Profil der Raumfahrt in `robot_bringup`; frühestens
-  nach dem Bericht zu K-6p, vorher Rechenlast am Jetson ohne Antrieb prüfen)
-  oder zuerst der Türanflug versucht wird.
+- **Gegenüberstellung mit dem Türanflug (Christopher: „Versuche erst
+  nochmal den Türanflug … Gegenüberstellung zu verkleinerten Feldern“,
+  KONZEPT 10.29, 2.34):** Türanflug allein 6 von 24 (wie heute), feinere
+  Felder 11, beides 13 und dabei am ruhigsten (Kollisionsmonitor 3-mal statt
+  73-mal, mindestens 6 cm Abstand). Versuchsänderungen als Patch unter
+  `tools/simulation/experimente/`.
+- **Nächster Schritt:** mit Christopher entscheiden, was ins Produkt kommt
+  (feinere Felder allein oder mit Türanflug); Profil und Start in
+  `robot_bringup` frühestens nach dem Bericht zu K-6p, vorher Rechenlast am
+  Jetson ohne Antrieb prüfen.
 
 **15.12.2026 (spät): Gebogenes Zurücksetzen gebaut, gegengeprüft und in
 der Simulation gefahren** (Christopher: „gehe nach der Auswertung das
