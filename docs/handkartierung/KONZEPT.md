@@ -2252,6 +2252,29 @@ Umsetzung (Agent), wieder nur in der Cloud auf lokalen Versuchszweigen:
   `tools/simulation/experimente/versuch_v5_tueranflug.patch` (V3:
   `versuch_v3_feinere_felder.patch`), nicht im Produkt.
 
+### 10.30 Prüfreihe enge Türen: Optionen, Alternativen, Kombinationen (15.12.2026)
+
+**Auftrag des Projektinhabers** (wörtlich): „Okay, evaluiere die beide
+Optionen gegeneinander, überprüfe noch Alternativen und Kombinationen und
+erstelle einen entsprechenden Prüfbericht und führe entsprechende Tests und
+Simulationen durch, um das optimale Ergebnis zu finden.“
+
+Umsetzung (Agent), nur Simulation auf lokalen Versuchszweigen:
+
+- Zuerst die Ursachen der übrigen Fehlfahrten mit feinen Feldern (2.33,
+  2.34): Die Mehrzahl scheitert nicht mehr am Regler, sondern am Planer, der
+  durch 66-cm-Türen keinen Weg findet. Darum kommt die Grenze des Planers
+  (0,25 statt 0,28 m, wie V1 in 2.30) als Stellgröße dazu.
+- Vollständiger Versuchsplan mit feinen Feldern: Planer-Grenze × Weg des
+  Türanflugs × Einstellung des Reglers (acht Varianten, je 24 Fahrten), damit
+  die Wirkung jeder Stellgröße aus allen Reihen folgt und nicht aus einem
+  Einzelvergleich in der Streuung.
+- Danach Wiederholung der besten Varianten und Gegenprobe auf vier neuen
+  Grundrissen der Familie (Saaten 5, 6, 7, 9), die nie zum Einstellen benutzt
+  wurden (10.14, 10.25: nicht auf einzelne Wohnungen abstimmen).
+- Ergebnis als Prüfbericht:
+  [PRUEFBERICHT_ENGE_TUEREN.md](PRUEFBERICHT_ENGE_TUEREN.md).
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
