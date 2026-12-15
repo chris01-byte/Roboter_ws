@@ -197,6 +197,111 @@ def test_zweite_anfrage_ohne_vorwaertsfahrt_keine_spur(uhr):
     assert len(w.wege) == 1 and w.gate._freikommen_count == 1
 
 
+def _bis_zum_folgen(w, vorher=None):
+    w.anfrage = w.a.anfrage_beginnen(w.uhr.now, 0.40, 0.05)
+    if vorher is not None:
+        vorher(w.a)
+    for _ in range(40):
+        w.takt()
+        if w.a._phase == 'folgt':
+            return w.uhr.now
+    raise AssertionError((w.a.kennwort, w.a.tor_grund))
+
+
+def test_frist_mit_den_stueckwechseln_des_tors(uhr):
+    """Befund der Gegenpruefung vom 15.12.2026: Der Knoten rechnet seine
+    Frist mit der Zahl der Stueckwechsel aus dem Stand des Fahrtors (hier
+    kuenstlich um eins erhoeht), nicht mit einer eigenen Zaehlung."""
+    w = WeltKG(uhr, pfosten(0.5, y=0.40))
+    w.takt(4).fahren(5.0)
+    w.fahren(abs(math.radians(10)) / 0.2, v=0.0, w=0.2)
+    w.regler_haelt()
+    echt = w.a.tor_stand
+
+    def mehr(t, stand):
+        if stand and stand.get('gebogen'):
+            stand = dict(stand, stueckwechsel=stand['stueckwechsel'] + 1)
+        return echt(t, stand)
+
+    w.a.tor_stand = mehr
+    t = _bis_zum_folgen(w)
+    weg = w.a._folger.weg
+    eigene = fw.stueckwechsel(weg.lagen)
+    assert w.gate._gebogen_wechsel == eigene == 1
+    erwartet = min(t + fw.frist_s(weg.laenge, eigene + 1) - fw.OHNE_FORTSCHRITT_S
+                   + fk.OHNE_FORTSCHRITT_GEBOGEN_S,
+                   w.a._anfrage_seit + fk.GEBOGEN_ANFRAGE_FRIST_S)
+    assert w.a._zeit_grenze == pytest.approx(erwartet)
+
+
+def test_gebogene_anfrage_bleibt_unter_dem_waechter(uhr):
+    """Befund der Gegenpruefung vom 15.12.2026: laengste gebogene Anfrage
+    19,8 s gegen 20 s ohne Test. Jetzt begrenzt GEBOGEN_ANFRAGE_FRIST_S ab
+    Beginn der Anfrage; mit Anhalten, einem Takt und 0,2 s Spiel bleibt sie
+    unter dem Waechter."""
+    from mission_manager import freikommen_meldung as fm
+    laengste = (fk.GEBOGEN_ANFRAGE_FRIST_S + fk.NULLEN / fk.COMMAND_RATE_HZ
+                + fk.HALT_RUHE_S + 1.0 / fk.COMMAND_RATE_HZ + 0.2)
+    assert laengste < fm.ANFRAGE_HOECHSTENS_S
+    # Die Grenze kuerzt nur, wenn Stillstand und Antwort zusammen ueber
+    # 2,4 s brauchen (Frist des Knotens hoechstens 16,0 s ab dem Weg)
+    knoten_max = fw.FRIST_MAX_S - fw.OHNE_FORTSCHRITT_S + fk.OHNE_FORTSCHRITT_GEBOGEN_S
+    assert fk.GEBOGEN_ANFRAGE_FRIST_S - knoten_max == pytest.approx(2.4)
+    assert fk.GEBOGEN_ANFRAGE_FRIST_S - knoten_max > fk.TOR_ANTWORT_S + 1.0 / fk.COMMAND_RATE_HZ
+    # Hat der Knoten lange gewartet, greift sie
+    w = WeltKG(uhr, pfosten(0.6))
+    w.takt(4).fahren(6.0)
+    w.regler_haelt()
+
+    def lange_gewartet(a):
+        a._anfrage_seit -= 3.0
+
+    _bis_zum_folgen(w, lange_gewartet)
+    assert w.a._zeit_grenze == pytest.approx(w.a._anfrage_seit + fk.GEBOGEN_ANFRAGE_FRIST_S)
+
+
+def test_tor_antwortet_nicht_keine_antwort(uhr):
+    """Testluecke der Gegenpruefung vom 15.12.2026: Geht die Anfrage verloren
+    (weder Weg noch Ablehnung), endet der Knoten nach TOR_ANTWORT_S mit
+    tor_gesperrt und dem eigenen Grund keine_antwort; kein Befehl."""
+    w = WeltKG(uhr, pfosten(0.6))
+    w.takt(4).fahren(6.0)
+    w.regler_haelt()
+    w.gate._on_freikommen_anfrage = lambda nachricht: None     # verloren
+    kennwort = w.freikommen()
+    assert kennwort == 'tor_gesperrt' and w.a.tor_grund == 'keine_antwort'
+    assert w.wege == [] and w.gate._freikommen_count == 0
+    assert all(abs(v) + abs(om) < 1e-12 for _t, v, om in w.befehle)
+
+
+def test_erster_befehl_abgelehnt_tor_gesperrt_mit_grund(uhr):
+    """Testluecke der Gegenpruefung vom 15.12.2026: Lehnt das Tor den ersten
+    Befehl ab (hier kuenstlich viermal zu schnell: anlauf), endet der Knoten
+    mit tor_gesperrt und dem Grund des Tors; Amadeus faehrt nicht."""
+    w = WeltKG(uhr, pfosten(0.6))
+    w.takt(4).fahren(6.0)
+    w.regler_haelt()
+    echt = w.a.tick
+    gesehen = []
+
+    def zu_schnell(t):
+        befehl = echt(t)
+        if befehl is not None and not gesehen:
+            b = befehl if isinstance(befehl, tuple) else (befehl, 0.0)
+            if abs(b[0]) + abs(b[1]) > 1e-9:
+                gesehen.append(b)
+                return (4.0 * b[0], 4.0 * b[1])
+        return befehl
+
+    w.a.tick = zu_schnell
+    n = len(w.output)
+    kennwort = w.freikommen()
+    assert gesehen, 'kein erster Befehl'
+    assert kennwort == 'tor_gesperrt' and w.a.tor_grund == 'anlauf', (kennwort, w.a.tor_grund)
+    assert w.gate._freikommen_count == 0
+    assert all(abs(m.linear.x) + abs(m.angular.z) < 1e-12 for m in w.output[n:])
+
+
 def test_zu_viel_gedreht_weg_zu_kurz(uhr):
     w = WeltKG(uhr)
     w.takt(4).fahren(5.0)

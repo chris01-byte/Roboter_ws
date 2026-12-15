@@ -204,6 +204,13 @@ BEWEGT_ABSTAND_S = 0.1         # Odometrie fuer „bewegt“ hoechstens so dicht
 # Fahrtors (freikommen_weg.OHNE_FORTSCHRITT_S 3,5 s), damit der Knoten zuerst
 # und mit eigenem Grund endet.
 OHNE_FORTSCHRITT_GEBOGEN_S = 3.0
+# Die ganze gebogene Anfrage (Warten auf Stillstand, Antwort des Fahrtors,
+# Folgen) endet spaetestens so lange nach ihrem Beginn. Mit dem Anhalten
+# (NULLEN / COMMAND_RATE_HZ + HALT_RUHE_S) und einem Takt bleibt sie unter dem
+# Waechter des mission_manager (ANFRAGE_HOECHSTENS_S 20 s, ein Test haelt das
+# fest). Befund der Gegenpruefung vom 15.12.2026: sonst bis 19,8 s; die Grenze
+# kuerzt nur, wenn Stillstand und Antwort zusammen ueber 2,4 s dauern.
+GEBOGEN_ANFRAGE_FRIST_S = 18.4
 # Gruende des Fahrtors bei einer abgelehnten Anfrage, die ein eigenes
 # Kennwort ergeben (sonst tor_gesperrt mit Grund).
 GEBOGEN_ANFRAGE_KENNWORT = {
@@ -422,6 +429,7 @@ class FreikommenAblauf:
         self._ergebnisse = {}
         self._nullen = 0
         self._seit = None
+        self._anfrage_seit = None
         self._ziel_obergrenze = freikommen_spur.RUECK_MAX_M
         self._tempo = self.befehl_mps
         self._vorschau_m = 0.0
@@ -528,7 +536,10 @@ class FreikommenAblauf:
         """Neues Ziel; None, wenn eine Anfrage laeuft (``belegt``).
 
         ``ziel_x`` und ``tempo`` des Ziels wirken nur als zusaetzliche
-        Obergrenzen (Betrag, nur wenn endlich und > 0).
+        Obergrenzen (Betrag, nur wenn endlich und > 0), und nur beim geraden
+        Zuruecksetzen: Gebogen begrenzen der Weg des Fahrtors (hoechstens
+        0,40 m Gehaeuseweg) und die Grenzen des Rueckfolgers; der Baum setzt
+        0,40 m und 0,05 m/s (Befund der Gegenpruefung vom 15.12.2026).
         """
         if self.laeuft:
             return None
@@ -537,6 +548,7 @@ class FreikommenAblauf:
         self.kennwort = self.untergrund = self.tor_grund = ''
         self.strecke_m = 0.0
         self._seit = now
+        self._anfrage_seit = now
         self._ziel_obergrenze = freikommen_spur.RUECK_MAX_M
         if _gueltig_positiv(ziel_x):
             self._ziel_obergrenze = min(self._ziel_obergrenze, abs(float(ziel_x)))
@@ -859,9 +871,21 @@ class FreikommenAblauf:
         self._fortschritt = (weg.laenge, now)
         self._gleichlauf_seit = None
         wechsel = freikommen_weg.stueckwechsel(weg.lagen)
+        tor = self._tor
+        wechsel_tor = tor.get('stueckwechsel')
+        if (tor.get('gebogen') and tor.get('anfrage') == self._anfrage_nr
+                and isinstance(wechsel_tor, int) and not isinstance(wechsel_tor, bool)):
+            # Zahl des Fahrtors fuer diesen Weg (Befund der Gegenpruefung vom
+            # 15.12.2026: in 0,5 % der Wege zaehlte der Knoten einen Wechsel
+            # weniger, seine Frist lag dann 1,5 statt 0,5 s unter der des Tors)
+            wechsel = wechsel_tor
         # Frist unter der des Fahrtors (dort OHNE_FORTSCHRITT_S, hier kuerzer)
-        self._zeit_grenze = (now + freikommen_weg.frist_s(weg.laenge, wechsel)
-                             - freikommen_weg.OHNE_FORTSCHRITT_S + OHNE_FORTSCHRITT_GEBOGEN_S)
+        # und die ganze Anfrage unter dem Waechter des mission_manager
+        beginn = self._anfrage_seit if self._anfrage_seit is not None else now
+        self._zeit_grenze = min(
+            now + freikommen_weg.frist_s(weg.laenge, wechsel)
+            - freikommen_weg.OHNE_FORTSCHRITT_S + OHNE_FORTSCHRITT_GEBOGEN_S,
+            beginn + GEBOGEN_ANFRAGE_FRIST_S)
         return None
 
     def _gebogen_abgelehnt(self, now, tor):
