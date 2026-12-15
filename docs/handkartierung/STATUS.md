@@ -12,9 +12,16 @@ Simulation; kein Auftrag am Roboter, K-6p bleibt wie festgehalten.
   etwa 5 bis 10 cm näher; dazu kommt Amadeus vor Türen im Median 8 cm
   versetzt und 20 Grad schräg an. Gelungene Durchfahrten waren alle mittig
   und gerade; durch 0,66 m kam er nie.
-- **Nächster Schritt:** mit Christopher entscheiden, was zuerst in der
-  Simulation versucht wird (feinere Felder und weniger Polster nur für den
-  Regler, oder ein Türanflug).
+- **Versuch feinere Felder (Christopher: „Feinere Felder testen“, KONZEPT
+  10.28, 2.33):** lokale Kostenkarte mit 2,5 statt 5 cm, nur auf lokalen
+  Versuchszweigen: 11 von 24 angekommen (Grundlinie 5 bis 6), zum ersten Mal
+  durch 66-cm-Türen, keine Berührung, Abstand zu Wänden wie heute; ohne
+  Polster 13 von 24, aber bis 3,5 cm an Wänden. Was bleibt, ist vor allem
+  die schräge, versetzte Anfahrt.
+- **Nächster Schritt:** mit Christopher entscheiden, ob die feineren Felder
+  ins Produkt kommen (Profil der Raumfahrt in `robot_bringup`; frühestens
+  nach dem Bericht zu K-6p, vorher Rechenlast am Jetson ohne Antrieb prüfen)
+  oder zuerst der Türanflug versucht wird.
 
 **15.12.2026 (spät): Gebogenes Zurücksetzen gebaut, gegengeprüft und in
 der Simulation gefahren** (Christopher: „gehe nach der Auswertung das

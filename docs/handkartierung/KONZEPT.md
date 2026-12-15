@@ -885,6 +885,37 @@ Mitschrift der Kollisionsprüfung des Reglers (`regler.npz`), ausgewertet mit
   die belegte Zelle nicht mehr: Rauschzellen kommen und gehen. Die Zahlen
   oben stammen aus den Meldungen, deren Zelle im Abzug stand.
 
+### 2.33 Versuch feinere Felder für den Regler (Simulation, 15.12.2026)
+
+Auftrag 10.28. Dieselben 24 Fahrten auf G4 wie 2.32, nur in der lokalen
+Kostenkarte (die nur der Regler nutzt) geändert, auf lokalen Versuchszweigen.
+Eine ungültige Fahrt in V3 (Start lief in eine Zeitgrenze) wurde einmal
+wiederholt, wie das Manifest es vorgibt.
+
+| | GL1 | GL2 | GL3 | V3: 2,5-cm-Felder | V4: dazu ohne Polster |
+|---|---|---|---|---|---|
+| angekommen (von 24) | 6 | 5 | 6 | 11 | 13 |
+| Berührung | 0 | 0 | 0 | 0 | 0 |
+| kleinster Gehäuseabstand in der Fahrt | 5,2 cm | – | 4,9 cm | 5,3 cm | 3,5 cm |
+| Meldungen „collision ahead“ | 660 | 1002 | 850 | 772 | 308 |
+| Halte an Engstellen | – | – | 31 | 16 | 14 |
+| Durchfahrten Tür 0,66 / 0,69 m | 0 / 4 | – | 0 / 4 | 2 / 8 | 3 / 9 |
+
+- **Feinere Felder wirken:** fast doppelt so viele Ankünfte, zum ersten Mal
+  durch 66-cm-Türen, ohne Berührung. Mit Polster (V3) kommt Amadeus Wänden
+  nicht näher als heute; ohne Polster (V4) bis 3,5 cm. Der Unterschied
+  zwischen V3 und V4 (11 gegen 13) liegt in der Streuung (die Grundlinie
+  schwankt zwischen 5 und 6).
+- **Was bleibt:** In V3 hielt der Regler noch 16-mal an Engstellen, jetzt
+  meist dort, wo es auch in Wirklichkeit eng wurde: An der vorausgeschauten
+  Lage hatte die gepolsterte Kontur im Median nur noch 3,5 cm Platz. Amadeus
+  kam dabei im Median 7 cm versetzt und 18 Grad schräg an. Die Anfahrt
+  (Türanflug) ist damit die nächste Stellschraube.
+- Gelungene Durchfahrten in V3: 22 (Grundlinie 13), bis 4,7 cm versetzt und
+  11 Grad schräg.
+- **Nicht geprüft:** andere Grundriss-Familien, Rechenlast am Jetson
+  (viermal so viele Felder in der lokalen Kostenkarte), der Laser am Roboter.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -2141,6 +2172,24 @@ Umsetzung (Agent):
   und ob sie auf einer echten Wand liegt oder vom Rauschen des Lasers kommt.
 - Danach gemeinsam: was gebaut wird (etwa eine feinere Karte nur für den
   Regler oder ein Türanflug).
+
+### 10.28 Versuch: feinere Felder für den Regler (15.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich, auf die Frage, was zuerst in
+der Simulation versucht wird): „Feinere Felder testen“.
+
+Umsetzung (Agent), wie beim Planer-Versuch (2.30) nur in der Cloud auf
+lokalen Versuchszweigen, nichts davon im Produkt:
+
+- V3: lokale Kostenkarte (nur der Regler nutzt sie) mit 2,5 statt 5 cm
+  Feldern, sonst alles wie im Produkt.
+- V4: dazu ohne die 2 cm Polster der lokalen Kostenkarte.
+- Je dieselben 24 Fahrten auf G4 wie die Grundlinie mit Mitschrift (2.32);
+  verglichen werden Ankommen, Halte, Durchfahrten je Türbreite, Abstand zu
+  Wänden und Berührung. Der Kollisionsmonitor bleibt unverändert.
+- Am Roboter nichts; ob und wie etwas ins Produkt geht, entscheidet der
+  Projektinhaber nach dem Ergebnis (Rechenlast am Jetson: viermal so viele
+  Felder).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 
