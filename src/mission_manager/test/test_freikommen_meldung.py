@@ -259,6 +259,35 @@ class StandUndTexteTests(unittest.TestCase):
         self.assertEqual(F.grund_text('unbekannt_xy'), 'unbekannt_xy')
         self.assertEqual(F.grund_text(''), 'ohne Grund')
 
+    def test_jeder_eigene_grund_des_knotens_hat_klartext(self):
+        """Befund der Gegenpruefung vom 15.12.2026: Gruende, die der Knoten
+        freikommen selbst als tor_grund setzt (Konstanten im Quelltext, etwa
+        keine_antwort), haben Klartext."""
+        quelle = _GATE_QUELLE.parent / 'freikommen.py'
+        baum = ast.parse(quelle.read_text(encoding='utf-8'))
+        def werte(knoten):
+            # Konstante, auch als Teil von 'a or b' und 'a if c else b';
+            # Feldnamen wie tor['sperrgrund'] sind keine Gruende
+            if isinstance(knoten, ast.Constant) and isinstance(knoten.value, str):
+                if knoten.value:
+                    yield knoten.value
+            elif isinstance(knoten, ast.BoolOp):
+                for teil in knoten.values:
+                    yield from werte(teil)
+            elif isinstance(knoten, ast.IfExp):
+                yield from werte(knoten.body)
+                yield from werte(knoten.orelse)
+
+        gruende = set()
+        for k in ast.walk(baum):
+            if isinstance(k, ast.keyword) and k.arg == 'tor_grund':
+                gruende.update(werte(k.value))
+        self.assertIn('keine_antwort', gruende)
+        for grund in gruende:
+            self.assertIn(grund, F.GRUND_TEXT, grund)
+        self.assertEqual(F.grund_text('keine_antwort'),
+                         'das Fahrtor antwortete nicht auf die Anfrage')
+
     def test_jeder_grund_des_gebogenen_freikommens_hat_klartext(self):
         """Commit G5: Gruende, die das Fahrtor nur mit dem Unterschalter
         allow_freikommen_gebogen kennt (FREIKOMMEN_GEBOGEN_GRUENDE, aus dem

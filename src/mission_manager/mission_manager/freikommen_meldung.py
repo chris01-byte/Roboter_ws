@@ -192,6 +192,9 @@ GRUND_TEXT = {
     'vorschau': 'Anhalteweg verließ den Weg',
     'rad_zu_schnell': 'ein Rad sollte schneller als 0,036 m/s laufen',
     'weg_belegt': 'auf dem Weg zurück steht etwas',
+    # Eigener Grund des Knotens (gebogen): weder Weg noch Ablehnung binnen
+    # TOR_ANTWORT_S (Befund der Gegenpruefung vom 15.12.2026: ohne Klartext).
+    'keine_antwort': 'das Fahrtor antwortete nicht auf die Anfrage',
 }
 
 
