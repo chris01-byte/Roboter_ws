@@ -180,6 +180,23 @@ def test_ohne_spur_keine_spur(uhr):
     assert all(abs(v) + abs(om) < 1e-12 for _t, v, om in w.befehle)
 
 
+def test_zweite_anfrage_ohne_vorwaertsfahrt_keine_spur(uhr):
+    """Befund der Gegenpruefung vom 15.12.2026: Nach einer Rueckfahrt ist die
+    Aufnahme leer (Grund rueckfahrt). Haelt Nav2 ohne neue Vorwaertsfahrt
+    wieder, meldet das gebogene Paket wie das gerade keine_spur mit diesem
+    Grund (vorher tor_gesperrt mit Grund rueckfahrt, ein anderer Klartext)."""
+    w = WeltKG(uhr, pfosten(0.6))
+    w.takt(4).fahren(6.0)
+    w.regler_haelt()
+    assert w.freikommen() == fk.KENNWORT_ERFOLG
+    w.anfrage = w.kennwort = None
+    w.regler_haelt()
+    kennwort = w.freikommen()
+    assert kennwort == 'keine_spur', (kennwort, w.a.tor_grund)
+    assert w.a.tor_grund == 'rueckfahrt'
+    assert len(w.wege) == 1 and w.gate._freikommen_count == 1
+
+
 def test_zu_viel_gedreht_weg_zu_kurz(uhr):
     w = WeltKG(uhr)
     w.takt(4).fahren(5.0)

@@ -445,7 +445,9 @@ def test_weg_verfaellt_ohne_ersten_befehl(uhr):
     welt.fremd = (-0.004, 0.0)
     welt.takt(5)
     assert all(is_zero(m) for m in welt.gesendet[-5:])
-    assert gate._freikommen_block == 'keine_anfrage'
+    # der spaete erste Befehl nennt den Grund des verworfenen Wegs (Befund der
+    # Gegenpruefung vom 15.12.2026; vorher keine_anfrage)
+    assert gate._freikommen_block == 'weg_verfallen'
 
 
 def test_je_anfrage_hoechstens_eine_rechnung(uhr, monkeypatch):
@@ -734,7 +736,76 @@ def test_spur_ist_nach_der_rueckfahrt_verbraucht(uhr):
     assert gate._freikommen_count == 1
     welt.zurueck(knoten=Knoten(nummer=8), sekunden=2.0)
     assert len(wege) == 1
-    assert gate._freikommen_block in ('keine_spur', 'rueckfahrt', 'spur_zu_kurz')
+    # wie das gerade Paket: keine_spur, der Leerungsgrund in spur_grund
+    # (Befund der Gegenpruefung vom 15.12.2026: vorher sperrgrund rueckfahrt,
+    # der Knoten meldete tor_gesperrt)
+    assert gate._freikommen_block == 'keine_spur'
+    s = gate._freikommen_stand()
+    assert s['sperrgrund'] == 'keine_spur' and s['spur_grund'] == 'rueckfahrt'
+
+
+def test_null_aus_anderem_rueckruf_ist_bezug_der_rampe(uhr):
+    """Befund der Gegenpruefung vom 15.12.2026: Eine Null, die das Tor aus
+    einem anderen Rueckruf sendet (hier ein Rueckwaertsbefehl von Nav2), ist
+    der zuletzt ausgegebene Befehl. Der naechste Befehl der Rueckfahrt wird
+    gegen sie geprueft (Ende rampe), statt ungeprueft auf das alte Tempo zu
+    springen."""
+    gate, welt, log, stand, wege = _laufend(uhr, ('vorwaerts', 0.6), takte=40)
+    assert welt.gesendet[-1].linear.x < -0.01        # nach dem Anlauf
+    n = len(welt.output)
+    welt.nav = (-0.02, 0.0)
+    welt.takt(1)
+    welt.nav = None
+    welt.takt(2)
+    assert not gate._freikommen_active
+    assert gate._freikommen_block == 'rampe'
+    neu = welt.output[n:]
+    assert is_zero(neu[0])
+    assert all(abs(b.linear.x - a.linear.x) <= fw.A_V * TAKT + 1e-6
+               for a, b in zip(neu, neu[1:]))
+
+
+def test_anfrage_waehrend_der_rueckfahrt_verworfen(uhr):
+    """Befund der Gegenpruefung vom 15.12.2026: Eine Anfrage waehrend der
+    Rueckfahrt wurde gehalten und nach dem Ende gerechnet; sie ueberschrieb
+    Anfrage und Sperrgrund im Stand, bevor der Knoten das Ende las."""
+    gate, welt, log, stand, wege = _laufend(uhr, ('vorwaerts', 0.6))
+    gate._on_freikommen_anfrage(anfrage_text(99))
+    assert gate._gebogen_anfrage is None
+    assert any('Anfrage 99 verworfen' in str(zeile) for zeile in log)
+    for _ in range(400):
+        welt.takt()
+        if not gate._freikommen_active:
+            break
+    assert not gate._freikommen_active
+    welt.takt(5)
+    s = gate._freikommen_stand()
+    assert s['anfrage'] == 7 and s['sperrgrund'] in ('', 'weg'), s
+    assert len(wege) == 1
+
+
+def test_verworfener_weg_nennt_seinen_grund(uhr):
+    """Befund der Gegenpruefung vom 15.12.2026: Verwirft die Aufnahme einen
+    bereiten Weg (von Hand gedreht: der Kreisel misst Drehung, die Raeder
+    nicht), steht der Grund im Stand, und der erste Befehl danach nennt ihn
+    (vorher sperrgrund leer, dann keine_anfrage)."""
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
+    welt.nav = (0.0, 0.0)                    # Modus mission: Aufnahme rechnet
+    gate._on_freikommen_anfrage(anfrage_text(4))
+    welt.takt(1)
+    assert gate._freikommen_stand()['weg_bereit'] is True
+    welt.stoerung_w = 0.2
+    welt.takt(5)
+    welt.stoerung_w = 0.0
+    s = gate._freikommen_stand()
+    assert s['weg_bereit'] is False
+    assert s['sperrgrund'] == fw.GRUND_HAND
+    welt.nav = None
+    welt.fremd = (-0.004, 0.0)
+    welt.takt(3)
+    assert gate._freikommen_count == 0
+    assert all(is_zero(m) for m in welt.gesendet[-3:])
+    assert gate._freikommen_block == fw.GRUND_HAND
 
 
 def test_zwei_je_stelle(uhr):
@@ -967,3 +1038,129 @@ def test_ohne_scanpunkte_gilt_der_weg_als_belegt(uhr):
     gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
     gate._gebogen_punkte = None
     assert gate._gebogen_im_weg(fw.Weg([(0, 0, 0), (0.1, 0, 0)], [0.0, 0.1]), 0.1) > 3
+
+
+# ---------------------------------------------------------------------------
+# Gezielte Tests aus der Mutationsprobe der Gegenpruefung vom 15.12.2026: je
+# ein Ablauf, an dem ein eingebauter Fehler vorher unbemerkt blieb. Gleich-
+# wertig und darum ohne eigenen Test: Kennungspruefung beim ersten Befehl und
+# Kennung im Takt nur mit Spur (der Takt verwirft den Weg schon bei neuer
+# Kennung; leer ohne Grund wird die Spur nur, wenn die monotone Uhr rueckwaerts
+# liefe), Rampenbezug nur aus Ausgaengen des Freikommens (die Aktivierung
+# verlangt Stillstand ohne Fahrwunsch von Nav2), kein Rampenbezug beim Ende
+# (der naechste Ausgang im selben Takt setzt ihn).
+# ---------------------------------------------------------------------------
+def test_langsamer_sender_endet_an_der_frist(uhr):
+    """Fehler 'Frist unendlich': Ein Sender, der stetig, aber zu langsam
+    zurueckfaehrt (4 mm/s: Fortschritt ja, Anfang des Wegs erst nach 100 s),
+    endet an der Frist des Tors mit zeit."""
+    gate, welt, log, stand, wege = _laufend(uhr, ('vorwaerts', 0.6), takte=6)
+    welt.knoten = None
+    welt.fremd = (-0.004, 0.0)
+    beginn, frist = gate._freikommen_active_at, gate._gebogen_frist
+    for _ in range(int((frist + 2.0) / TAKT)):
+        welt.takt()
+        if not gate._freikommen_active:
+            break
+    assert gate._freikommen_block == 'zeit'
+    assert uhr.now - beginn == pytest.approx(frist, abs=2 * TAKT)
+
+
+def test_abgelehnte_neue_anfrage_verwirft_den_alten_weg(uhr):
+    """Fehler 'alter Weg bleibt': Nach einer abgelehnten zweiten Anfrage ist
+    kein Weg der ersten mehr bereit, und kein Befehl aktiviert ihn."""
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
+    gate._on_freikommen_anfrage(anfrage_text(4))
+    welt.takt(1)
+    assert gate._freikommen_stand()['weg_bereit'] is True
+    welt.nav = (0.0, 0.001)              # Nav2 will drehen: konflikt
+    gate._on_freikommen_anfrage(anfrage_text(5))
+    welt.takt(1)
+    s = gate._freikommen_stand()
+    assert s['anfrage'] == 5 and s['weg_bereit'] is False and s['sperrgrund']
+    welt.nav = None
+    welt.fremd = (-0.004, 0.0)
+    welt.takt(3)
+    assert gate._freikommen_count == 0
+    assert all(is_zero(m) for m in welt.gesendet[-3:])
+
+
+def test_anfrage_bei_fahrwunsch_von_nav2_konflikt(uhr):
+    """Fehler 'Anfrage ohne Konflikt': Will Nav2 fahren (hier ganz langsam
+    drehen, Amadeus steht noch), wird kein Weg eingefroren."""
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
+    welt.nav = (0.0, 0.001)
+    welt.takt(1)
+    gate._on_freikommen_anfrage(anfrage_text(4))
+    welt.takt(1)
+    assert wege == []
+    assert gate._freikommen_block == 'konflikt'
+
+
+def test_anfrage_ohne_frischen_laser_abgelehnt(uhr):
+    """Fehler 'Anfrage ohne Sperrgruende': Ohne frischen Laser kein Weg (die
+    Punkte des letzten Scans zeigten den Weg sonst frei)."""
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
+    welt.scan = None
+    welt.takt(int(gate._explore_sensor_timeout / TAKT) + 2)
+    gate._on_freikommen_anfrage(anfrage_text(4))
+    welt.takt(1)
+    assert wege == []
+    assert gate._freikommen_block == 'laser'
+
+
+def test_erster_befehl_abgelehnt_wenn_inzwischen_etwas_im_weg_steht(uhr):
+    """Fehler 'Aktivierung ohne Laser im Weg': Tritt zwischen Einfrieren und
+    erstem Befehl etwas in den Weg, beginnt keine Rueckfahrt."""
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
+    gate._on_freikommen_anfrage(anfrage_text(4))
+    welt.takt(1)
+    assert gate._freikommen_stand()['weg_bereit'] is True
+    q = (welt.x, welt.y, welt.yaw)
+    hinten = (welt.x - 0.30 * math.cos(welt.yaw), welt.y - 0.30 * math.sin(welt.yaw))
+    welt.scan = scan_mit_punkten(_welt_in_base(_kiste(hinten), q))
+    welt.fremd = (-0.004, 0.0)
+    welt.takt(2)
+    assert gate._freikommen_count == 0
+    assert gate._freikommen_block == 'weg_belegt'
+
+
+def test_nav2_will_vorwaerts_waehrend_der_rueckfahrt_konflikt(uhr):
+    """Fehler 'kein Konflikt im Lauf': Will Nav2 waehrend der Rueckfahrt
+    fahren, endet sie mit konflikt."""
+    gate, welt, log, stand, wege = _laufend(uhr, ('vorwaerts', 0.6))
+    welt.nav = (0.05, 0.0)
+    welt.takt(1)
+    assert not gate._freikommen_active
+    assert gate._freikommen_block == 'konflikt'
+
+
+def test_nach_drehen_rechts_zuerst_zurueckdrehen(uhr):
+    """Fehler 'Drehbefehl ohne Vorzeichen in der Aufnahme': Nach einer Drehung
+    nach rechts dreht die Rueckfahrt zuerst nach links zurueck."""
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.5), ('drehen', -20))
+    start = welt.zurueck()
+    assert len(wege) == 1, gate._freikommen_block
+    erste = next(m for m in welt.gesendet[start:] if not is_zero(m))
+    assert erste.angular.z > 0.0 and abs(erste.linear.x) < 1e-6
+    assert abs(welt.yaw) < math.radians(2.0)
+    assert gate._freikommen_count == 1
+
+
+def test_befehl_von_vor_der_hwt_freigabe_zaehlt_nicht(uhr):
+    """Fehler 'HWT-Freigabe nicht beachtet': Ein Befehl, der vor der
+    Freigabe des HWT-Waechters kam, aktiviert nichts; erst ein neuer."""
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
+    gate._on_freikommen_anfrage(anfrage_text(4))
+    welt.takt(1)
+    assert gate._freikommen_stand()['weg_bereit'] is True
+    gate._on_freikommen_command(twist(-0.004, 0.0))
+    uhr.now += 0.01
+    gate._hwt_resume_at = uhr.now
+    uhr.now += 0.01
+    gate._publish()
+    assert gate._freikommen_count == 0 and not gate._freikommen_active
+    uhr.now += TAKT                       # naechster Takt (Rampe gegen null)
+    gate._on_freikommen_command(twist(-0.004, 0.0))
+    gate._publish()
+    assert gate._freikommen_count == 1 and gate._freikommen_active

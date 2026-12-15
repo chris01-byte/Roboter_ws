@@ -1184,6 +1184,20 @@ def _angle_between(left, right):
     return abs(math.atan2(math.sin(left - right), math.cos(left - right)))
 
 
+def _null_ausgeben(gate):
+    """Ausgang null. Mit Unterschalter allow_freikommen_gebogen auch Bezug der
+    Rampe des naechsten Befehls (Befund der Gegenpruefung vom 15.12.2026: eine
+    Null aus einem anderen Rueckruf zaehlte nicht, der naechste Befehl einer
+    laufenden gebogenen Rueckfahrt sprang ungeprueft auf das alte Tempo; jetzt
+    endet sie dann mit rampe). Modulfunktion, weil Tests Rueckrufe auch mit
+    einem Ersatzobjekt aufrufen, das nur ``_publisher`` hat."""
+    gate._publisher.publish(Twist())
+    if (getattr(gate, '_allow_freikommen', False) is True
+            and getattr(gate, '_allow_freikommen_gebogen', False) is True):
+        gate._gebogen_aus = (0.0, 0.0)
+        gate._gebogen_aus_at = time.monotonic()
+
+
 def _nonzero(command):
     return any(value != 0.0 for value in (
         command.linear.x, command.linear.y, command.linear.z,
@@ -1790,7 +1804,7 @@ class CmdVelMissionGate(Node):
         active = self._look_around_active
         if active is not None and window_id != active:
             self._look_around_end(now, 'Fenster vom Waechter geschlossen')
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
 
     def _on_look_around_command(self, message):
         """Befehl auf dem Sucheingang im Umsehen-Modus: nur reines Drehen."""
@@ -1802,7 +1816,7 @@ class CmdVelMissionGate(Node):
             self._look_around_command_time = None
             self._look_around_end(
                 now, 'Befehl ausser reinem Drehen verworfen', offered=True)
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             self.get_logger().error(
                 'Umsehen-Befehl verworfen: nur Drehen auf der Stelle bis '
                 f'{self._look_around_max_angular:.2f} rad/s ist erlaubt; '
@@ -1851,7 +1865,7 @@ class CmdVelMissionGate(Node):
                 or self._look_around_drift > self._look_around_max_drift
                 or self._look_around_total_turned > self._look_around_max_total):
             self._look_around_end(now, 'Budget des Fensters erreicht')
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
 
     def _look_around_on_scan(self, now, message):
         """Plausibler Scan und freier Drehbereich in genau diesem Scan."""
@@ -2040,7 +2054,7 @@ class CmdVelMissionGate(Node):
             self._freikommen_end(now, 'fehler')
             self._freikommen_block = 'fehler'
         finally:
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             self.get_logger().error(
                 f'Freikommen: Fehler im Fahrtor ({type(error).__name__}: '
                 f'{error}); Spur verworfen, keine Rueckfahrt.')
@@ -2060,7 +2074,7 @@ class CmdVelMissionGate(Node):
                     if self._freikommen_active:
                         self._freikommen_end(now, 'befehl_ungueltig')
                     self._freikommen_block = 'befehl_ungueltig'
-                    self._publisher.publish(Twist())
+                    _null_ausgeben(self)
                     self.get_logger().error(
                         'Freikommen-Befehl verworfen: nur rueckwaerts bis '
                         f'{freikommen_weg.V_K:.3f} m/s, Drehung bis '
@@ -2075,7 +2089,7 @@ class CmdVelMissionGate(Node):
                 if self._freikommen_active:
                     self._freikommen_end(now, 'befehl_ungueltig')
                 self._freikommen_block = 'befehl_ungueltig'
-                self._publisher.publish(Twist())
+                _null_ausgeben(self)
                 self.get_logger().error(
                     'Freikommen-Befehl verworfen: nur gerade rueckwaerts bis '
                     f'{FREIKOMMEN_MAX_RUECK_MPS:.3f} m/s ohne Drehung ist '
@@ -2544,6 +2558,9 @@ class CmdVelMissionGate(Node):
         self._gebogen_weg_at = None
         self._gebogen_weg_lage = None
         self._gebogen_weg_epoch = None
+        # Grund, aus dem ein bereiter Weg verworfen wurde (fuer den ersten
+        # Befehl danach; leer nach jeder Anfrage)
+        self._gebogen_weg_verworfen = ''
         self._gebogen_wechsel = 0
         self._gebogen_station = None        # waehrend der Rueckfahrt
         self._gebogen_frist = None
@@ -2565,6 +2582,7 @@ class CmdVelMissionGate(Node):
         self._gebogen_epoch = None
         if self._gebogen_weg is not None:
             self._gebogen_weg = None
+            self._gebogen_weg_verworfen = reason
             if not self._freikommen_active:
                 self._freikommen_block = reason
 
@@ -2578,6 +2596,15 @@ class CmdVelMissionGate(Node):
             if nummer is None:
                 self.get_logger().error(
                     'Freikommen-Anfrage verworfen (unlesbar).')
+                return
+            if self._freikommen_active:
+                # Waehrend einer Rueckfahrt und ihres Auslaufs nicht halten:
+                # nach dem Ende gerechnet, ueberschrieb sie Anfrage und
+                # Sperrgrund im Stand, bevor der Knoten das regulaere Ende las
+                # (Befund der Gegenpruefung vom 15.12.2026).
+                self.get_logger().warn(
+                    f'Freikommen-Anfrage {nummer} verworfen: es laeuft eine '
+                    'Rueckfahrt.')
                 return
             self._gebogen_anfrage = nummer
         except Exception as error:  # noqa: BLE001 - neuer Zweig, fail-closed
@@ -2630,7 +2657,12 @@ class CmdVelMissionGate(Node):
         grund = aufnahme.odom(now, x, y, yaw, v, w, dth_kreisel, dth_raeder)
         if grund:
             self._freikommen_track_reason = grund
-            self._gebogen_weg = None
+            if self._gebogen_weg is not None:
+                # bereiter Weg verworfen: Grund im Stand wie _gebogen_clear
+                # (Befund der Gegenpruefung vom 15.12.2026)
+                self._gebogen_weg = None
+                self._gebogen_weg_verworfen = grund
+                self._freikommen_block = grund
         elif not aufnahme.spur.leer:
             self._freikommen_track_reason = ''
 
@@ -2640,6 +2672,7 @@ class CmdVelMissionGate(Node):
             return                      # je Anfrage hoechstens eine Rechnung
         self._gebogen_anfrage_n = nummer
         self._gebogen_weg = None
+        self._gebogen_weg_verworfen = ''
         pose = self._freikommen_pose
         rueck = None
         if not block:
@@ -2651,6 +2684,12 @@ class CmdVelMissionGate(Node):
             rueck = freikommen_weg.rueckweg(self._gebogen_aufnahme.spur, pose, now)
             if not rueck.zulaessig:
                 block = rueck.grund or freikommen_weg.GRUND_SPUR_ZU_KURZ
+                if (self._gebogen_aufnahme.spur.leer
+                        and block != freikommen_weg.GRUND_LAGE_UNGUELTIG):
+                    # wie das gerade Paket: keine_spur; der Leerungsgrund (etwa
+                    # rueckfahrt) steht in spur_grund (Befund der
+                    # Gegenpruefung vom 15.12.2026: sonst tor_gesperrt)
+                    block = freikommen_weg.GRUND_KEINE_SPUR
         if not block:
             # Laser im Weg (Commit G3): der ganze Weg vom Stand bis zum Anfang
             weg_neu = freikommen_weg.Weg(rueck.lagen, rueck.sigma)
@@ -2788,6 +2827,7 @@ class CmdVelMissionGate(Node):
         if (self._gebogen_weg is not None
                 and now - self._gebogen_weg_at > FREIKOMMEN_WEG_BEREIT_S):
             self._gebogen_weg = None
+            self._gebogen_weg_verworfen = 'weg_verfallen'
             self._freikommen_block = 'weg_verfallen'
             self.get_logger().warn(
                 'Freikommen (gebogen): kein Befehl binnen '
@@ -2802,7 +2842,8 @@ class CmdVelMissionGate(Node):
         self._freikommen_attempted = True
         weg, self._gebogen_weg = self._gebogen_weg, None   # je Weg ein Versuch
         if weg is None:
-            block = block or 'keine_anfrage'
+            # ein verworfener Weg nennt seinen Grund, sonst fehlte die Anfrage
+            block = block or self._gebogen_weg_verworfen or 'keine_anfrage'
         if not block:
             block = freikommen_aktivierung_sperrgrund(
                 self._freikommen_standing_since, now, nav_conflict,
@@ -2924,7 +2965,7 @@ class CmdVelMissionGate(Node):
             # freikommen, nie der Nav2-Eingang.
             self._command = Twist()
             self._command_time = 0.0
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             self.get_logger().error(
                 'Nav2-Befehl rueckwaerts verworfen: rueckwaerts nur ueber den '
                 'Eingang Freikommen.')
@@ -2941,7 +2982,7 @@ class CmdVelMissionGate(Node):
             self._command = Twist()
             self._command_time = time.monotonic()
             self._command_source = 'explore_scan'
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             self.get_logger().error(
                 'Explore-Rundblickbefehl verworfen: nur begrenzte Drehung '
                 'auf der Stelle ist erlaubt.')
@@ -2959,7 +3000,7 @@ class CmdVelMissionGate(Node):
             self._command = Twist()
             self._command_time = time.monotonic()
             self._command_source = 'explore_direct'
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             self.get_logger().error(
                 'Direkter Explore-Befehl verworfen: nur begrenzte '
                 'Vorwaertsfahrt mit kleiner Lenkkorrektur ist erlaubt.')
@@ -2977,7 +3018,7 @@ class CmdVelMissionGate(Node):
             if getattr(self, '_allow_freikommen', False) is True:
                 self._freikommen_status(time.monotonic(), None)
             if not self._search_authorized(time.monotonic()):
-                self._publisher.publish(Twist())
+                _null_ausgeben(self)
             return
         self._status = status
         self._status_time = time.monotonic()
@@ -2997,7 +3038,7 @@ class CmdVelMissionGate(Node):
                         self, time.monotonic(), hwt_ready)
                         and not CmdVelMissionGate._look_around_open(
                             self, time.monotonic(), hwt_ready)):
-                    self._publisher.publish(Twist())
+                    _null_ausgeben(self)
 
     def _on_explore_status(self, message):
         """Only a new HOLD then RESUME from the existing Explorer opens a hold."""
@@ -3070,7 +3111,7 @@ class CmdVelMissionGate(Node):
                 values, self._search_max_linear, self._search_max_angular):
             self._search_command = Twist()
             self._search_command_time = None
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             self.get_logger().error(
                 'Lokalisierungsbefehl verworfen: Suchgrenzen verletzt.')
             return
@@ -3090,7 +3131,7 @@ class CmdVelMissionGate(Node):
         if not all(math.isfinite(value) for value in xy):
             self._odom_xy = None
             self._odom_time = None
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             if getattr(self, '_look_around_enabled', False) is True:
                 self._look_around_on_odom(now, message)
             if getattr(self, '_allow_freikommen', False) is True:
@@ -3104,7 +3145,7 @@ class CmdVelMissionGate(Node):
                     self._search_last_odom_xy, xy)
             self._search_last_odom_xy = xy
             if self._search_distance > self._search_max_distance:
-                self._publisher.publish(Twist())
+                _null_ausgeben(self)
         if getattr(self, '_look_around_enabled', False) is True:
             self._look_around_on_odom(now, message)
         if getattr(self, '_allow_freikommen', False) is True:
@@ -3118,7 +3159,7 @@ class CmdVelMissionGate(Node):
                 self._explore_direct_max_angular):
             self._stage3_command = Twist()
             self._stage3_command_time = None
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             self.get_logger().error(
                 'Stage-3-Diagnosebefehl verworfen: nur vorwaerts oder '
                 'Drehung auf der Stelle innerhalb der bestehenden '
@@ -3137,7 +3178,7 @@ class CmdVelMissionGate(Node):
         if not self._stage3_active:
             self._stage3_command = Twist()
             self._stage3_command_time = None
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
 
     def _acknowledge_diagnostic_hold(self, _request, response):
         """Explicit LAB acknowledgement after recovery and measured stop.
@@ -3374,7 +3415,7 @@ class CmdVelMissionGate(Node):
                 # waehrend einer Raumfahrt Nullen zwischen die Nav2-Befehle
                 # (K-6b-Simulation: Saegezahn hinter dem velocity_smoother).
                 # Die Suche bleibt danach ohnehin gesperrt (ever_localized).
-                self._publisher.publish(Twist())
+                _null_ausgeben(self)
                 if getattr(self, '_look_around_enabled', False) is True:
                     # Freigabe: Umsehen sofort beenden; das Budget des
                     # Verlusts beginnt von vorn (nur hier, nie durch den
@@ -3391,7 +3432,7 @@ class CmdVelMissionGate(Node):
             # Verlust-Flanke stoppt immer.
             if was_ready or not CmdVelMissionGate._look_around_open(
                     self, self._localization_time):
-                self._publisher.publish(Twist())
+                _null_ausgeben(self)
         if getattr(self, '_allow_freikommen', False) is True:
             # Freigabe der Lage weg: Spur leer, Rueckfahrt sofort null
             self._freikommen_localization(
@@ -3401,7 +3442,7 @@ class CmdVelMissionGate(Node):
         self._estop_clear = message.data is False
         self._estop_time = time.monotonic()
         if not self._estop_clear:
-            self._publisher.publish(Twist())
+            _null_ausgeben(self)
             if getattr(self, '_look_around_enabled', False) is True:
                 # NOT-AUS verbraucht das Fenster (auch ein angebotenes):
                 # nach dem Loesen dreht dasselbe Fenster nicht weiter.
