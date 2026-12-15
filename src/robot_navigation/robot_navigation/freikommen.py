@@ -144,7 +144,9 @@ KENNWOERTER = (
     'spur_zu_alt', 'haltebereich_belegt', 'kein_laserhindernis',
     'ohne_fortschritt', 'versuche', 'abweichung', 'zeit', 'eingang_alt',
     'tor_gesperrt', 'kein_stillstand', 'keine_engstelle', 'mission_beendet',
-    KENNWORT_BELEGT, KENNWORT_ABGEBROCHEN)
+    KENNWORT_BELEGT, KENNWORT_ABGEBROCHEN,
+    # gebogenes Freikommen (Commit G5/G4): Weg reicht nicht; Laser im Weg
+    'weg_zu_kurz', 'weg_belegt')
 # Gruende des Fahrtors, die als eigenes Kennwort enden (sonst tor_gesperrt)
 TOR_SPURGRUENDE = (freikommen_spur.GRUND_KEINE_SPUR,
                    freikommen_spur.GRUND_SPUR_ZU_ALT,

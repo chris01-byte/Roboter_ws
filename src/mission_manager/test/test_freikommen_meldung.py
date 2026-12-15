@@ -259,6 +259,35 @@ class StandUndTexteTests(unittest.TestCase):
         self.assertEqual(F.grund_text('unbekannt_xy'), 'unbekannt_xy')
         self.assertEqual(F.grund_text(''), 'ohne Grund')
 
+    def test_jeder_grund_des_gebogenen_freikommens_hat_klartext(self):
+        """Commit G5: Gruende, die das Fahrtor nur mit dem Unterschalter
+        allow_freikommen_gebogen kennt (FREIKOMMEN_GEBOGEN_GRUENDE, aus dem
+        Quelltext; Namen aus freikommen_weg aufgeloest), haben Klartext."""
+        baum = ast.parse(_GATE_QUELLE.read_text(encoding='utf-8'))
+        weg = ast.parse((_GATE_QUELLE.parent / 'freikommen_weg.py').read_text(encoding='utf-8'))
+        konstanten = {z.id: k.value.value for k in weg.body if isinstance(k, ast.Assign)
+                      for z in k.targets if isinstance(z, ast.Name)
+                      and isinstance(k.value, ast.Constant) and isinstance(k.value.value, str)}
+        gruende = None
+        for knoten in baum.body:
+            if (isinstance(knoten, ast.Assign) and any(
+                    isinstance(z, ast.Name) and z.id == 'FREIKOMMEN_GEBOGEN_GRUENDE'
+                    for z in knoten.targets)):
+                gruende = []
+                for e in knoten.value.elts:
+                    if isinstance(e, ast.Constant):
+                        gruende.append(e.value)
+                    elif isinstance(e, ast.Attribute):
+                        gruende.append(konstanten[e.attr])
+        self.assertTrue(gruende)
+        for grund in gruende:
+            self.assertIn(grund, F.GRUND_TEXT, grund)
+        for kennwort, text in (('weg_zu_kurz', F.T_WEG_ZU_KURZ), ('weg_belegt', F.T_WEG_BELEGT)):
+            self.assertIn(kennwort, F.KENNWOERTER)
+            self.assertEqual(self._end(kennwort), text)
+            self.assertIn('Bitte frei stellen.' if kennwort == 'weg_zu_kurz'
+                          else 'Hindernis wegräumen', text)
+
     def test_laufgrenzen_des_tors_im_klartext(self):
         """Seit der Gegenprüfung beendet das Fahrtor eine Rückfahrt selbst nach
         seiner Frist (zeit) und ohne Fortschritt (ohne_fortschritt)."""

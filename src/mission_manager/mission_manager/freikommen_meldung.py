@@ -48,7 +48,10 @@ KENNWOERTER = (
     'spur_zu_alt', 'haltebereich_belegt', 'kein_laserhindernis',
     'ohne_fortschritt', 'versuche', 'abweichung', 'zeit', 'eingang_alt',
     'tor_gesperrt', 'kein_stillstand', 'keine_engstelle', 'mission_beendet',
-    'belegt', 'abgebrochen')
+    'belegt', 'abgebrochen',
+    # Gebogenes Freikommen (Commit G5, ENTWURF_GEBOGEN.md 6): der eben
+    # gefahrene Weg reicht nicht (zu viel gedreht oder zu kurz); Laser im Weg
+    'weg_zu_kurz', 'weg_belegt')
 UNTERGRUENDE = ('kein_weg', 'tor_gesperrt_vorher', 'kein_halt',
                 'nichts_im_rand', 'wuerde_belegt')
 # Hoechstens so viele Rueckfahrten zeigt ein Stand (Zaehler des Fahrtors:
@@ -94,6 +97,14 @@ T_SPUR_ZU_KURZ = (
     'Festgefahren. Zurücksetzen geht hier nicht: Hinter Amadeus liegt kein '
     'gerader, eben gefahrener Rückweg (er hat vor dem Halt gedreht oder kam '
     'im Bogen). Bitte frei stellen.')
+T_WEG_ZU_KURZ = (
+    'Festgefahren. Zurücksetzen geht hier nicht: Der eben gefahrene Weg reicht '
+    'dafür nicht (Amadeus hat vor dem Halt zu viel gedreht, oder der Weg ist zu '
+    'kurz). Bitte frei stellen.')
+T_WEG_BELEGT = (
+    'Festgefahren: Auf dem Weg zurück steht etwas, das vorher nicht da war '
+    '(der Laser sieht es seitlich). Zurücksetzen ist so nicht freigegeben. '
+    'Hindernis wegräumen oder Amadeus frei stellen.')
 T_SPUR_ZU_ALT = (
     'Festgefahren. Zurücksetzen nicht freigegeben: Amadeus stand zu lange; '
     'der Weg hinter ihm gilt nicht mehr als eben befahren. Bitte frei stellen.')
@@ -167,6 +178,20 @@ GRUND_TEXT = {
     'tempo': 'Amadeus war schneller als 0,05 m/s',
     'ecke': 'eine Ecke wich von der eben befahrenen Spur ab',
     'raeder_alt': 'Raddrehung fehlt oder ist veraltet',
+    # Gebogenes Freikommen (Commit G5; Fahrtor FREIKOMMEN_GEBOGEN_GRUENDE,
+    # docs/handkartierung/ENTWURF_GEBOGEN.md 4): der Knoten meldet sie als
+    # tor_gesperrt mit diesem Grund, weg_belegt als eigenes Kennwort.
+    'keine_anfrage': 'Rückfahrt ohne Anfrage',
+    'weg_verfallen': 'Weg eingefroren, aber nicht befahren',
+    'lage_neben_spur': 'Amadeus steht nicht mehr am Ende seiner Spur',
+    'hand_oder_schlupf': 'Drehung laut Kreisel passt nicht zu den Rädern (Hand oder Schlupf)',
+    'raeder_fehlen': 'Raddrehung fehlt',
+    'umkehr': 'Amadeus fuhr auf dem Weg wieder vorwärts',
+    'rampe': 'Befehl änderte sich zu schnell',
+    'richtung': 'Befehl zeigte nicht zurück entlang des Wegs',
+    'vorschau': 'Anhalteweg verließ den Weg',
+    'rad_zu_schnell': 'ein Rad sollte schneller als 0,036 m/s laufen',
+    'weg_belegt': 'auf dem Weg zurück steht etwas',
 }
 
 
@@ -386,6 +411,10 @@ def endtext(stand: Optional[dict], stand_alter_s: Optional[float], warten: int,
         return T_SPUR_ZU_KURZ
     if kennwort == 'spur_zu_alt':
         return T_SPUR_ZU_ALT
+    if kennwort == 'weg_zu_kurz':
+        return T_WEG_ZU_KURZ
+    if kennwort == 'weg_belegt':
+        return T_WEG_BELEGT
     if kennwort == 'haltebereich_belegt':
         return T_HALTEBEREICH
     if kennwort == 'kein_laserhindernis':
