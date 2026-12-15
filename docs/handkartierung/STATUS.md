@@ -1,24 +1,28 @@
 # Handkartierung in der App – aktueller Status
 
-**15.12.2026: Gebogenes Zurücksetzen wird gebaut** (Christopher: „gehe
-nach der Auswertung das gebogene zurücksetzen an und wenn das fertig ist
-überlegen wir uns was für enge türen“, KONZEPT 10.26). Kein Auftrag am
-Roboter; K-6p bleibt wie festgehalten.
-- **Planer-Versuch auf G4 (KONZEPT 2.30):** kleinerer Radius im Planer
-  (V1) oder dazu Weg zur Türmitte (V2): angekommen 2 und 3 statt 6 und 5;
-  der Planer findet öfter einen Weg, der Regler bleibt dann vor der Tür
-  hängen. Die Grenze nur im Planer hilft nicht. Nichts davon im Produkt.
-- **Fehler der Simulation behoben (`67d7602`):** Fahrweg wurde seit
-  `7b667e6` nur mit `freikommen=true` aufgezeichnet (Türdurchfahrten,
-  engster Abstand der Fahrt fehlten).
-- **Entwurf wiederhergestellt:** [ENTWURF_GEBOGEN.md](ENTWURF_GEBOGEN.md)
-  (der vom 13.12. ging verloren).
-- **Gebaut (Cloud, Schalter aus):** G1b Grenze je Rad 0,036 m/s und Frist
-  aus dem Baum von 18 s (`ed92422`); G2 Fahrtor mit Unterschalter
-  `allow_freikommen_gebogen` (`a90ea1c`); G3 Laser im Weg (`b724315`). Je
-  mit Tests und Gegenproben.
-- **Nächster Schritt:** G4 (Knoten folgt dem Weg rückwärts), dann Start-
-  Verdrahtung und Simulation auf G4 mit echten Rückfahrten.
+**15.12.2026 (spät): Gebogenes Zurücksetzen gebaut, gegengeprüft und in
+der Simulation gefahren** (Christopher: „gehe nach der Auswertung das
+gebogene zurücksetzen an und wenn das fertig ist überlegen wir uns was für
+enge türen“, KONZEPT 10.26). Kein Auftrag am Roboter; K-6p bleibt wie
+festgehalten.
+- **Gebaut (Cloud, Schalter `freikommen_gebogen`, Vorgabe aus):** Regel
+  G1b, Fahrtor G2/G3, Knoten mit Rückfolger G4, Klartexte G5, je mit Tests
+  und Gegenproben. Start G6/G7 und der Schalter der Simulation liegen nur
+  lokal, bis K-6p berichtet ist (K-6p prüft, dass sich der Start seit
+  `23b2492` nicht geändert hat).
+- **Gegenprüfung mit sechs Prüfern (KONZEPT 2.31):** alle Befunde sicher,
+  die wichtigen und kleinen behoben (zuletzt `f961dd8`, `92c11c4`,
+  `dc1c18b`, `0b66d10`); Grenzen in ENTWURF_GEBOGEN.md 11.
+- **Reihen auf G4 (KONZEPT 2.31):** FG 13 und FG3 7 echte Rückfahrten,
+  keine Berührung, alle Grenzen gehalten; in FG3 endeten sie bis auf eine
+  regulär. Angekommen 4 und 5 von 24 (ohne Schalter 6 und 5): Der Engpass
+  bleibt der Regler vor engen Türen. FG2 ist ungültig (lief neben schweren
+  Tests).
+- **Offen:** Nach 3 von 20 gebogenen Rückfahrten sperrte der Wächter die
+  Lage (map->odom); Lücken der Raddrehung in der Simulation (P-G4 misst sie
+  am Jetson). Offene Frage an Christopher: Lesart A (ENTWURF_GEBOGEN.md 10).
+- **Nächster Schritt:** mit Christopher besprechen, was es für enge Türen
+  braucht (2.30 als Vorarbeit).
 
 **14.12.2026 (spät): Auftrag K-6p festgehalten** (Christopher: „Ja,
 schreibe K-6p“). Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P),

@@ -748,12 +748,15 @@ Arbeitszweig, G6/G7 und der Schalter der Simulation lokal bis nach K-6p).
 Dieselben 24 Fahrten der Familie G4 mit `freikommen` und
 `freikommen_gebogen` (Reihe FG), alle Vorbedingungen erfüllt.
 
-| | GL1 | GL2 | FK1 | FK2 | FG |
-|---|---|---|---|---|---|
-| angekommen | 6 | 5 | 3 | 6 | 4 |
-| Anfragen Freikommen | 0 | 0 | 21 | 18 | 26 |
-| Rückfahrten in der Welt | 0 | 0 | 2 | 0 | 13 |
-| Berührung | 0 | 0 | 0 | 0 | 0 |
+| | GL1 | GL2 | FK1 | FK2 | FG | FG3 |
+|---|---|---|---|---|---|---|
+| angekommen | 6 | 5 | 3 | 6 | 4 | 5 |
+| Anfragen Freikommen | 0 | 0 | 21 | 18 | 26 | 24 |
+| Rückfahrten in der Welt | 0 | 0 | 2 | 0 | 13 | 7 |
+| Berührung | 0 | 0 | 0 | 0 | 0 | 0 |
+
+FG3 ist die dritte Reihe nach allen Abhilfen und der Gegenprüfung (FG2 ist
+ungültig, siehe unten).
 
 - **Das Zurücksetzen selbst geht:** 13 echte Rückfahrten (gerade Reihe: 0
   und 2), längste 0,36 m Gehäuseweg, Tempo höchstens 0,034 m/s, Gehäuse
@@ -819,6 +822,30 @@ Dieselben 24 Fahrten der Familie G4 mit `freikommen` und
   ganzen Anfrage im Knoten, acht Lücken der Tests am Fahrtor
   (Mutationsprobe). Als Grenze dokumentiert (ENTWURF_GEBOGEN.md 11):
   Odometrie-Lücken bis 0,35 s und die Kürzung für die Frist.
+- **Reihe FG3 (allein auf dem Rechner):** 24 gültige Fahrten, 5 angekommen,
+  keine Berührung, alle Grenzen gehalten (Weg höchstens 0,347 m Gehäuseweg,
+  Tempo 0,034 m/s, Überstand 4 mm, Achse 1 mm neben der Spur). Sechs der
+  sieben Rückfahrten endeten regulär (`zurueckgesetzt`); eine beendete das
+  Fahrtor mit `raeder_alt` (siehe Offen 2). Kein Ende mehr mit
+  `gleichlauf`, `anlauf`, `rampe`, `ohne_fortschritt` oder `zeit`.
+- **Weniger Rückfahrten als in FG (7 statt 13):** Die Vorschau mit Saum
+  lehnte viermal ab (`haltebereich_belegt`, Untergrund `wuerde_belegt`; FG
+  einmal), der Mindestweg 0,20 m dreimal (`weg_zu_kurz`; FG einmal). Beides
+  ist gewollt streng: lieber nicht zurücksetzen als mitten in der Rückfahrt
+  in StopVorne stehen bleiben oder mit zu wenig Weg den Halt des Reglers
+  nicht lösen. Auf das Ankommen hatte es keinen sichtbaren Einfluss.
+- **Offen 1 – Standortfreigabe nach einer Rückfahrt:** Wieder einmal
+  (`g4s1_ost_norda`, nach einer Rückfahrt von 0,32 m) sperrte der Wächter
+  die Lage („map->odom korrigiert die Position noch zu stark“) und beendete
+  die Fahrt. Zusammen nach 3 von 20 gebogenen Rückfahrten (FG 2, FG3 1), in
+  146 Fahrten ohne gebogene Rückfahrt nie. Ursache offen; vor einer Fahrt
+  mit gebogenem Zurücksetzen am Roboter zu klären.
+- **Offen 2 – Lücken der Raddrehung:** In 3 von 24 Fahrten leerte die
+  Aufnahme die Spur mit `raeder_fehlen` (Raddrehung älter als 0,25 s),
+  einmal endete eine Rückfahrt so (`raeder_alt`). Nichts Schweres lief
+  daneben; die Simulation (zwei Stränge auf vier Kernen) hat solche
+  Lücken. Die gerade Spur braucht die Raddrehung nicht. Am Jetson misst
+  P-G4 die Lücken, bevor etwas geändert wird.
 
 ## 3. Was fehlt
 
