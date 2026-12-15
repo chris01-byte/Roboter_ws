@@ -392,7 +392,9 @@ def test_nach_drehen_zuerst_zurueckdrehen(uhr):
 
 
 def test_im_bogen_folgt_dem_bogen(uhr):
-    gate, welt, log, stand, wege = bereit(uhr, ('fahren', 2.0, 0.1, 0.25))
+    # 0,30 m im Bogen R 0,4 m (mit 0,20 m blieb die Achse seit dem Mindestweg
+    # 0,20 m knapp darunter)
+    gate, welt, log, stand, wege = bereit(uhr, ('fahren', 3.0, 0.1, 0.25))
     start = welt.zurueck()
     weg = fw.Weg.aus_json(wege[0].data, 7)
     assert max_abstand_zum_weg(weg, welt.lagen[start:]) <= 0.005

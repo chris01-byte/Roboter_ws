@@ -215,6 +215,10 @@ def test_konstanten_unter_den_grenzen_des_tors():
     assert rf.ANLAUF_MPS < gl.ANLAUF_MAX_MPS
     assert rf.RAMPE_ANTEIL <= 0.5
     assert rf.ENDE_M > 2.0 * fw.ANHALTEWEG_M
+    # Der Mindestweg der Regel rechnet mit diesem Ende (Befund der
+    # Gegenpruefung: mit 0,19 m kam die Achse nur 0,147 m zurueck)
+    assert rf.ENDE_M == fw.ENDE_RUECKFOLGER_M
+    assert fw.ACHS_MIN_M - rf.ENDE_M >= fw.RUECK_MIN_M - 1e-12
     assert rf.WECHSEL_RUHE_MPS < gl.ANLAUF_MAX_MPS + 1e-9
     # das wechselnde Rad laeuft vor dem Wechsel hoechstens so schnell, wie
     # das Tor einem unbestaetigten Rad in der falschen Richtung erlaubt

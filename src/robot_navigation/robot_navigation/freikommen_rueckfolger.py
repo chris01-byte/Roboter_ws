@@ -76,7 +76,7 @@ RAMPE_ANTEIL = 0.45
 # Tors 28 ms zu frueh kommt. Am Jetson wird der Taktverzug gemessen (P-G4).
 AENDERUNG_MIN_S = 0.045
 # Ende: zwei Anhaltewege des Tors (Station endet bei 2 x ANHALTEWEG_M) plus 1 cm.
-ENDE_M = 2.0 * fw.ANHALTEWEG_M + 0.01
+ENDE_M = fw.ENDE_RUECKFOLGER_M
 # Bremsweg vor dem Ende und vor einem Richtungswechsel: Verzoegerung, mit
 # der geplant wird, und Latenz bis zum Antrieb. Stufen schaffen bis 0,027
 # m/s^2 (Stufe RAMPE_ANTEIL x A_V x TAKT_S = 2,7 mm/s je STUFE_S), die

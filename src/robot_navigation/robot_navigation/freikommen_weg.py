@@ -10,13 +10,12 @@ hoechstens ``D_ABBRUCH_M`` (< ``RAND_M``) ausserhalb der Flaeche, die das
 Gehaeuse auf diesem Weg vorwaerts ueberstrichen hat (Satz 1 und 2 des
 Entwurfs; im Odometrierahmen).
 
-**Noch ohne Wirkung:** Dieses Modul laedt im Produkt niemand (kein Fahrtor,
-kein Knoten, kein Start; ein Test haelt das fest). Es dient dem Werkzeug
-``tools/kartierung/raumfahrt_messung.py`` (Auswertung 6 Teil B: "was haette
-die gebogene Regel erlaubt") und ist der Baustein, den das Fahrtor spaeter
-(Commit G2, eigener Schalter ``freikommen_gebogen``, Vorgabe aus) laedt.
-Darum gilt es schon jetzt als Schutzbereich: eigener Commit, eigene Tests,
-jede Zahl mit Grund.
+**Wirkung:** Das Fahrtor laedt dieses Modul (seit Commit G2) und rechnet
+damit nur mit dem Unterschalter ``allow_freikommen_gebogen`` (Vorgabe aus);
+der Knoten ``freikommen`` und der Rueckfolger laden es (G4), ebenso das
+Werkzeug ``tools/kartierung/raumfahrt_messung.py`` (Auswertung 6 Teil B).
+Welche Dateien es laden duerfen, haelt ein Test fest (NUTZER_IM_PRODUKT).
+Schutzbereich: eigener Commit, eigene Tests, jede Zahl mit Grund.
 
 Was es enthaelt:
 
@@ -54,8 +53,8 @@ from typing import Optional, Sequence, Tuple
 # Eine Quelle fuer Kontur, Rand, Anhalteweg, Mindestweg und Alter: das
 # gerade Paket (Entwurf 4, Zeile freikommen_weg.py).
 from robot_navigation.freikommen_spur import (  # noqa: F401 (weitergereicht)
-    ANHALTEWEG_M, BUG_M, HALBE_BREITE_M, HECK_M, RAND_M, SPUR_ALTER_S,
-    ZUL_MIN_M)
+    ANHALTEWEG_M, BUG_M, HALBE_BREITE_M, HECK_M, RAND_M, RUECK_MIN_M,
+    SPUR_ALTER_S, ZUL_MIN_M)
 # Grenze je Rad aus der Anlauf-Sicherung des geraden Pakets (Commit G1b).
 from robot_navigation.freikommen_gleichlauf import FAHRT_MAX_MPS
 
@@ -78,8 +77,11 @@ R_HECK_M = math.hypot(HECK_M, HALBE_BREITE_M)
 # Was die Pruefung im Odometrierahmen nicht sieht oder nur geschaetzt
 # vorhersagt (Aufstellung 2.3): Bewegung zwischen zwei Odometrienachrichten
 # 1,6 mm, ungleiches Bremsen der Raeder 1,2 mm, Zwischenlagen 0,03 mm,
-# Rauschen im Stand 0,5 mm, Gierdrift 1,5 mm; zusammen 4,8 mm.
-RESERVE_M = 0.005
+# Rauschen im Stand 0,5 mm, Gierdrift GIERDRIFT_BUDGET_M 1,85 mm; zusammen
+# 5,18 mm. (Bis 15.12.2026 5,0 mm mit 1,5 mm Gierdrift; seit Commit G1b
+# laeuft die Frist bis 16,5 s, dazu bis 1 s bis zum ersten Befehl und 1 s
+# Auslauf: Befund der Gegenpruefung.)
+RESERVE_M = 0.0052
 # Eckenabstand einer Lage zum Weg, ab dem die Rueckfahrt endet.
 D_ABBRUCH_M = RAND_M - RESERVE_M
 # Eckenabstand zweier Spurpunkte: halber Spurabstand des geraden Pakets;
@@ -92,10 +94,15 @@ LUECKE_M = 0.05
 # Drehen auf der Stelle; Lesart A, Entwurf 2.4): kein Teil von Amadeus
 # faehrt mehr als 0,40 m ueber Boden, den er nur aus der Erinnerung kennt.
 WEG_MAX_M = 0.40
-# So weit muss die Achse mindestens zurueck koennen (= ZUL_MIN_M des geraden
-# Pakets: 0,15 m plus zwei Anhaltewege); Zurueckdrehen allein loest den Halt
-# nicht, der Drehring liegt um base_link.
-ACHS_MIN_M = ZUL_MIN_M
+# Der Rueckfolger (Commit G4) endet so weit vor dem Anfang des Wegs: zwei
+# Anhaltewege des Tors plus 1 cm.
+ENDE_RUECKFOLGER_M = 2.0 * ANHALTEWEG_M + 0.01
+# So weit muss die Achse mindestens zurueck koennen: 0,15 m (RUECK_MIN_M des
+# geraden Pakets, kuerzer loest den Halt des Reglers nicht) plus das Ende des
+# Rueckfolgers; Zurueckdrehen allein loest den Halt nicht, der Drehring liegt
+# um base_link. (Bis 15.12.2026 ZUL_MIN_M 0,19 m: Die Achse kam dann nur
+# 0,147 m zurueck; Befund der Gegenpruefung.)
+ACHS_MIN_M = RUECK_MIN_M + ENDE_RUECKFOLGER_M
 # Station (Gehaeuseweg vom aeltesten Punkt): Zuordnung nur im Fenster
 # [s - FENSTER_RUECK_M, s + FENSTER_VOR_M]; mehr als UMKEHR_TOL_M vor s
 # heisst Umkehr. Das Fenster reicht 1 cm ueber die Umkehrschwelle, damit eine
@@ -183,9 +190,14 @@ FRIST_JE_WECHSEL_S = 1.0
 FRIST_FEST_S = OHNE_FORTSCHRITT_S + 1.5
 BAUM_ZEITRAHMEN_S = 18.0
 FRIST_MAX_S = BAUM_ZEITRAHMEN_S - 1.5
-# Langsamstes Gehaeusetempo, das die Grenze je Rad zulaesst: gerade zurueck
-# (jedes Rad RAD_MAX_MPS). Im Bogen und beim Drehen ist es schneller; die
-# Frist rechnet unguenstig.
+# Langsamstes Hoechsttempo, das das Tor zulaesst: gerade zurueck (jedes Rad
+# RAD_MAX_MPS); im Bogen und beim Drehen laesst es mehr zu. Der Rueckfolger
+# faehrt langsamer (je Rad 0,034 m/s, Anlauf, um einen Radwechsel 4 mm/s);
+# fuer ihn reicht die Frist mit dem festen Anteil, weil er hoechstens einen
+# Radwechsel je Rueckfahrt faehrt (gemessen im Modell mit dem Servo:
+# hoechstens 0,98 der Frist; mit 1,5 s Standzeit beim Umkehren endet er
+# knapp vor dem Ende mit zeit). Befund der Gegenpruefung: die fruehere
+# Begruendung „rechnet unguenstig“ galt nur gegen die Grenze des Tors.
 V_FRIST = RAD_MAX_MPS
 
 # ---------------------------------------------------------------------------
@@ -207,10 +219,18 @@ BREMSEN_MIN_MPS = 1.0 / UPM_JE_MPS
 #  Gierdrift (Entwurf 2.3, 9.1 Nr. 11)
 # ---------------------------------------------------------------------------
 # Budget der Reserve fuer Gierdrift zwischen Aufnahme und Rueckfahrt und ihr
-# Hebel (Rueckweg plus Bugecke): hoechstens 0,0019 rad Drift.
-GIERDRIFT_BUDGET_M = 0.0015
+# Hebel (Rueckweg plus Bugecke): hoechstens 0,00235 rad Drift. Mit der in
+# den Pausen gemessenen Drift (K-6l, 53,9 urad/s) reicht das fuer
+# SPUR_ALTER_S 25 s plus Frist 16,5 s plus bis 1 s bis zum ersten Befehl
+# plus 1 s Auslauf (43,5 s: 1,84 mm).
+GIERDRIFT_BUDGET_M = 0.00185
 GIERDRIFT_HEBEL_M = WEG_MAX_M + R_BUG_M
-GIERDRIFT_RAD_MAX = 0.0019
+GIERDRIFT_RAD_MAX = GIERDRIFT_BUDGET_M / GIERDRIFT_HEBEL_M
+# Zeiten im Fahrtor um die Frist: bis zum ersten Befehl nach dem Einfrieren
+# (cmd_vel_mission_gate.FREIKOMMEN_WEG_BEREIT_S) und Auslauf nach dem Ende
+# (FREIKOMMEN_AUSLAUF_S); ein Test haelt sie gleich.
+ZEIT_BIS_BEFEHL_S = 1.0
+AUSLAUF_S = 1.0
 # Unter so viel Alter nicht kuerzen, sondern Reserve vergroessern
 # (D_ABBRUCH_M kleiner, nicht unter 10 mm); reicht das nicht, kein
 # gebogenes Freikommen.
@@ -223,7 +243,10 @@ RUECKWAERTS_PROBE_GEBOGEN: Optional[str] = None
 
 # Weg, den das Tor einmal je Aktivierung veroeffentlicht (Entwurf 3.2).
 WEG_SCHEMA = 'fahrtor_freikommen_weg.v1'
-WEG_PUNKTE_MAX = int(round(WEG_MAX_M / PUNKT_M)) + 2
+# Jetzige Lage, juengster Punkt, 40 volle und der gemischte: Liegen die Punkte
+# knapp unter PUNKT_M auseinander, sind es 43 (Befund der Gegenpruefung: mit +2
+# lehnte der Knoten einen solchen Weg ab).
+WEG_PUNKTE_MAX = int(round(WEG_MAX_M / PUNKT_M)) + 3
 
 # Gruende (Stand des Fahrtors, Meldungen; Werte wie freikommen_spur)
 GRUND_KEINE_SPUR = 'keine_spur'
@@ -1088,7 +1111,8 @@ def spur_alter_vorschlag_s(drift_rad_s: float, frist: float = FRIST_MAX_S,
                            drift_max_rad: float = GIERDRIFT_RAD_MAX) -> Optional[float]:
     """Vorschlag fuer SPUR_ALTER_S aus der gemessenen Gierdrift (Entwurf 2.3).
 
-    min(SPUR_ALTER_S, drift_max_rad / Drift - frist). Kein Wert (None) bei
+    min(SPUR_ALTER_S, drift_max_rad / Drift - frist - ZEIT_BIS_BEFEHL_S -
+    AUSLAUF_S). Kein Wert (None) bei
     unlesbarer Drift; ohne Drift SPUR_ALTER_S. Unter SPUR_ALTER_MIN_S
     (auch negativ) gilt der Entwurf: Reserve vergroessern statt kuerzen,
     reicht das nicht, kein gebogenes Freikommen.
@@ -1097,4 +1121,5 @@ def spur_alter_vorschlag_s(drift_rad_s: float, frist: float = FRIST_MAX_S,
         return None
     if drift_rad_s == 0.0:
         return SPUR_ALTER_S
-    return min(SPUR_ALTER_S, drift_max_rad / drift_rad_s - frist)
+    return min(SPUR_ALTER_S, drift_max_rad / drift_rad_s - frist
+               - ZEIT_BIS_BEFEHL_S - AUSLAUF_S)

@@ -3,8 +3,9 @@
 Entwurf "Spur rueckwaerts" nach der Gegenpruefung (13.12.2026), Abschnitte 2
 und 6.2. Sollwerte aus Tabelle 2.8 (Vorwaertsfahrt 0,10 m/s, Drehen
 0,2 rad/s, Spur aus allen Lagen): Abschnitt, Drehanteil und Achsweg; gerade
-Rueckfahrt bis 0,40 m, Bogen R 0,4 / 0,8 / 1,5 m, Drehen 10 / 25 / 31 Grad
-erlaubt, 45 und 90 Grad nicht, Wende mit 0,04 / 0,10 m danach nicht, mit
+Rueckfahrt bis 0,40 m, Bogen R 0,4 / 0,8 / 1,5 m, Drehen 10 / 25 / 29 Grad
+erlaubt, 31, 45 und 90 Grad nicht (31 Grad bis zum Mindestweg 0,20 m vom
+15.12.2026 erlaubt), Wende mit 0,04 / 0,10 m danach nicht, mit
 0,20 / 0,30 m danach schon. Dazu die Kuerzung fuer die Frist des Baums
 (Entwurf 4, Zeile Baum), die Tabelle 2.8 nicht rechnete.
 
@@ -100,13 +101,17 @@ BEISPIELE = [
     ('Bogen R 1,5 m', [('g', 0.2), ('b', 1.5, 30)], '', 0.400, 0.000, 0.341),
     ('gerade, 10 Grad', [('g', 0.6), ('d', 10)], '', 0.400, 0.067, 0.333),
     ('gerade, 25 Grad', [('g', 0.6), ('d', 25)], '', 0.400, 0.168, 0.232),
-    ('gerade, 31 Grad', [('g', 0.6), ('d', 31)], '', 0.400, 0.208, 0.192),
+    # Seit dem Mindestweg 0,20 m (Befund der Gegenpruefung) endet es bei
+    # 29,7 Grad; Tabelle 2.8 erlaubte mit 0,19 m noch 31 Grad.
+    ('gerade, 29 Grad', [('g', 0.6), ('d', 29)], '', 0.400, 0.195, 0.205),
+    ('gerade, 31 Grad', [('g', 0.6), ('d', 31)], 'spur_zu_kurz', 0.400, 0.208, 0.192),
     ('gerade, 45 Grad', [('g', 0.6), ('d', 45)], 'spur_zu_kurz', 0.400, 0.303, 0.097),
     ('gerade, 90 Grad', [('g', 0.6), ('d', 90)], 'spur_zu_kurz', 0.400, 0.400, 0.000),
     ('Wende, 0,04 m', [('g', 0.5), ('d', 180), ('g', 0.04)], 'spur_zu_kurz', 0.400, 0.353,
      0.040),
     ('Wende, 0,10 m', [('g', 0.5), ('d', 180), ('g', 0.10)], 'spur_zu_kurz', 0.400, 0.293,
      0.100),
+    # genau auf dem Mindestweg (Achsweg 0,200 m)
     ('Wende, 0,20 m', [('g', 0.5), ('d', 180), ('g', 0.20)], '', 0.400, 0.193, 0.200),
     ('Wende, 0,30 m', [('g', 0.5), ('d', 180), ('g', 0.30)], '', 0.400, 0.093, 0.300),
     ('Bogen R 0,8, 15 Grad', [('g', 0.2), ('b', 0.8, 30), ('d', 15)], '', 0.400, 0.102, 0.222),
@@ -125,7 +130,7 @@ def test_beispiele_tabelle_2_8(name, bausteine, grund, laenge, dreh, achs):
     assert r.achsweg_m == pytest.approx(achs, abs=0.003)
 
 
-@pytest.mark.parametrize('grad', [10, 31, 45, 90, -10, -31, -45, -90])
+@pytest.mark.parametrize('grad', [10, 29, 30, 31, 45, 90, -10, -29, -30, -31, -45, -90])
 def test_drehen_zaehlt_als_gehaeuseweg_der_bugecke(grad):
     """Lesart A: Drehen auf der Stelle zaehlt mit dem Weg der Bugecke (6,7 mm
     je Grad); der Rest der 0,40 m bleibt fuer die gerade Strecke davor."""
@@ -134,7 +139,7 @@ def test_drehen_zaehlt_als_gehaeuseweg_der_bugecke(grad):
     assert r.drehanteil_m == pytest.approx(dreh, abs=0.003)
     assert r.achsweg_m == pytest.approx(WEG_MAX_M - dreh, abs=0.003)
     assert r.zulaessig == (WEG_MAX_M - dreh >= ACHS_MIN_M)
-    assert r.zulaessig == (abs(grad) <= 31)
+    assert r.zulaessig == (abs(grad) <= 29)
 
 
 def test_rueckweg_nach_kleiner_drehung_auch_im_bogen():
@@ -178,14 +183,15 @@ def test_rueckweg_kuerzt_ohne_angabe_fuer_die_frist():
 
 
 def test_frist_kostet_drehwinkel():
-    """Mit der Fristkuerzung ist nach gerader Anfahrt bei etwa 28 Grad Schluss
-    (Tabelle 2.8 rechnete ohne sie: 31 Grad; vor G1b 26 Grad)."""
-    assert rueckweg_von([('g', 0.6), ('d', 27)], mit_frist=True)[0].zulaessig
-    r, _ = rueckweg_von([('g', 0.6), ('d', 31)], mit_frist=True)
-    assert not r.zulaessig and r.grund == 'spur_zu_kurz'
+    """Mit der Fristkuerzung ist nach gerader Anfahrt bei 26,4 Grad Schluss
+    (ohne sie 29,7 Grad; mit dem Mindestweg 0,19 m bis 15.12.2026 waren es
+    27,9 und 31 Grad)."""
+    assert rueckweg_von([('g', 0.6), ('d', 26)], mit_frist=True)[0].zulaessig
+    r, _ = rueckweg_von([('g', 0.6), ('d', 27)], mit_frist=True)
+    assert not r.zulaessig and r.grund == 'spur_zu_kurz' and r.gekuerzt
     # zwei Stueckwechsel: ohne Frist zulaessig, mit Frist (0,34 m) nicht
-    assert rueckweg_von([('g', 0.4), ('d', 30), ('g', 0.10)], mit_frist=False)[0].zulaessig
-    r, _ = rueckweg_von([('g', 0.4), ('d', 30), ('g', 0.10)], mit_frist=True)
+    assert rueckweg_von([('g', 0.4), ('d', 28), ('g', 0.10)], mit_frist=False)[0].zulaessig
+    r, _ = rueckweg_von([('g', 0.4), ('d', 28), ('g', 0.10)], mit_frist=True)
     assert r.stueckwechsel == 2 and r.gekuerzt and not r.zulaessig
 
 
@@ -825,7 +831,7 @@ def test_weg_json_hin_und_zurueck():
     text = weg.als_json(3)
     d = json.loads(text)
     assert d['schema'] == 'fahrtor_freikommen_weg.v1' and d['aktivierung'] == 3
-    assert len(d['lagen']) <= fw.WEG_PUNKTE_MAX == 42
+    assert len(d['lagen']) <= fw.WEG_PUNKTE_MAX == 43
     zurueck = Weg.aus_json(text, 3)
     assert zurueck.laenge == pytest.approx(weg.laenge)
     with pytest.raises(ValueError):
@@ -841,6 +847,23 @@ def test_weg_json_hin_und_zurueck():
                      '"lagen": [[0, 0, 0, 0], [NaN, 0, 0, 0.01]]}')
     with pytest.raises(ValueError):
         Weg.aus_json('kein json')
+
+
+def test_weg_mit_knappem_spurabstand_passt_in_die_nachricht():
+    """Befund der Gegenpruefung: Die Aufnahme nimmt Punkte mit 1e-12 Spielraum
+    unter PUNKT_M an. Liegen sie so knapp, braucht der Weg 43 Lagen (jetzige
+    Lage, juengster Punkt, 40 volle, der gemischte); mit der Grenze 42 lehnte
+    der Knoten den eingefrorenen Weg ab."""
+    spur = Lagenspur()
+    schritt = PUNKT_M - 1e-13
+    for i in range(61):
+        spur.aufnehmen(i * schritt, 0.0, 0.0, 0.02 * i)
+    r = rueckweg(spur, (60 * schritt, 0.0, 0.0), 1.3, mit_frist=False)
+    assert r.zulaessig
+    weg = Weg(r.lagen, r.sigma)
+    text = weg.als_json(5)
+    assert len(json.loads(text)['lagen']) == 43
+    assert Weg.aus_json(text, 5).laenge == pytest.approx(weg.laenge)
 
 
 # ---------------------------------------------------------------------------
@@ -1066,18 +1089,21 @@ def test_eigenschaft_rueckfahrt_bleibt_im_rand(sender):
 #  Herleitungen und Vertraege
 # ---------------------------------------------------------------------------
 def test_konstanten_aus_ihren_gruenden():
-    assert D_ABBRUCH_M == pytest.approx(RAND_M - 0.005)
-    assert D_ABBRUCH_M == pytest.approx(0.015)
+    assert D_ABBRUCH_M == pytest.approx(RAND_M - 0.0052)
+    assert D_ABBRUCH_M == pytest.approx(0.0148)
     assert PUNKT_M == pytest.approx(fs.PUNKT_ABSTAND_M / 2)
     assert fw.LUECKE_M == fs.LUECKE_M
     assert WEG_MAX_M == fs.RUECK_MAX_M == 0.40
-    assert ACHS_MIN_M == fs.ZUL_MIN_M == pytest.approx(0.19)
+    # Achse 0,15 m zurueck nach dem Ende des Rueckfolgers (Befund der
+    # Gegenpruefung: mit 0,19 m kam sie 0,147 m zurueck)
+    assert ACHS_MIN_M == pytest.approx(fs.RUECK_MIN_M + fw.ENDE_RUECKFOLGER_M)
+    assert ACHS_MIN_M == pytest.approx(0.20)
     assert fw.FENSTER_RUECK_M == 0.05 and fw.FENSTER_VOR_M == pytest.approx(0.015)
     assert fw.UMKEHR_TOL_M == pytest.approx(PUNKT_M / 2)
     assert R_BUG_M == pytest.approx(0.386, abs=5e-4)
     assert fw.R_HECK_M == pytest.approx(0.255, abs=5e-4)
     assert fw.T_LAT_S == pytest.approx(0.213, abs=1e-3)
-    assert fw.WEG_PUNKTE_MAX == 42
+    assert fw.WEG_PUNKTE_MAX == 43
     assert fw.DREH_FENSTER_S == fs.SPUR_ALTER_S
     assert (fw.DREH_TOL_REL, fw.DREH_TOL_ABS_RAD, fw.DREH_BEFEHL_S) == (0.3, 0.02, 3.2)
     # Gierdrift: Budget / Hebel, gerundet wie im Entwurf
@@ -1089,9 +1115,26 @@ def test_konstanten_aus_ihren_gruenden():
 
 def test_spur_alter_vorschlag_aus_drift():
     assert fw.spur_alter_vorschlag_s(0.0) == fs.SPUR_ALTER_S
-    # Commit G1b: die Frist reicht bis 16,5 s (Baum 18 s)
-    assert fw.spur_alter_vorschlag_s(math.radians(0.003)) == pytest.approx(
-        0.0019 / math.radians(0.003) - 16.5)
+    # Commit G1b: die Frist reicht bis 16,5 s (Baum 18 s), dazu bis 1 s bis
+    # zum ersten Befehl und 1 s Auslauf
+    assert fw.spur_alter_vorschlag_s(math.radians(0.004)) == pytest.approx(
+        fw.GIERDRIFT_RAD_MAX / math.radians(0.004) - 16.5 - 2.0)
+    assert fw.spur_alter_vorschlag_s(math.radians(0.004)) == pytest.approx(15.2, abs=0.05)
+    # die gemessene Pausendrift (K-6l, 53,9 urad/s) traegt SPUR_ALTER_S
+    assert fw.spur_alter_vorschlag_s(53.9e-6) == fs.SPUR_ALTER_S
+
+
+def test_reserve_traegt_die_gierdrift():
+    """Befund der Gegenpruefung: Seit G1b (Frist 16,5 s) und mit Zeit bis zum
+    ersten Befehl und Auslauf reichte die Reserve von 5,0 mm nicht mehr."""
+    zeit = fs.SPUR_ALTER_S + fw.FRIST_MAX_S + fw.ZEIT_BIS_BEFEHL_S + fw.AUSLAUF_S
+    drift_m = 53.9e-6 * zeit * fw.GIERDRIFT_HEBEL_M
+    assert drift_m <= fw.GIERDRIFT_BUDGET_M
+    assert 0.0016 + 0.0012 + 0.00003 + 0.0005 + fw.GIERDRIFT_BUDGET_M <= fw.RESERVE_M
+    assert fw.D_ABBRUCH_M == pytest.approx(RAND_M - fw.RESERVE_M)
+    from robot_navigation import cmd_vel_mission_gate as tor
+    assert fw.ZEIT_BIS_BEFEHL_S == tor.FREIKOMMEN_WEG_BEREIT_S
+    assert fw.AUSLAUF_S == tor.FREIKOMMEN_AUSLAUF_S
     assert fw.spur_alter_vorschlag_s(1e-6) == fs.SPUR_ALTER_S
     assert fw.spur_alter_vorschlag_s(math.radians(1.0) / 35.0) < fw.SPUR_ALTER_MIN_S
     assert fw.spur_alter_vorschlag_s(-1.0) is None

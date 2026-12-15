@@ -586,7 +586,7 @@ def stand_reihe(dauer, drift=0.0, rauschen=0.0, takt=0.02, samen=7, g0=0.0):
 class KreiselImStandTest(unittest.TestCase):
 
     def test_drift_und_vorschlag(self):
-        drift = math.radians(0.003)                     # 10,8 Grad je Stunde
+        drift = math.radians(0.004)                     # 14,4 Grad je Stunde
         t, x, y, g, v, w = stand_reihe(60.0, drift, rauschen=2e-5)
         a = rm.kreisel_im_stand(t, v, w, g, np.zeros(0), {'t': [], 'w': []}, False)
         self.assertEqual(len(a['fenster']), 1)
@@ -594,14 +594,22 @@ class KreiselImStandTest(unittest.TestCase):
         self.assertAlmostEqual(d['dauer_s'], 60.0, delta=0.05)
         self.assertAlmostEqual(d['drift_rad_s'], drift, delta=2e-6)
         self.assertAlmostEqual(a['drift_max_rad_s'], drift, delta=3e-6)
-        # Frist des gebogenen Pakets seit G1b 16,5 s (Baum 18 s), vorher 13,5 s
-        self.assertAlmostEqual(a['vorschlag_gebogen_s'],
-                               0.0019 / a['drift_max_rad_s'] - FW.FRIST_MAX_S, delta=1e-6)
+        # Frist des gebogenen Pakets seit G1b 16,5 s (Baum 18 s), vorher 13,5 s;
+        # seit dem 15.12.2026 (Befund der Gegenpruefung) dazu bis 1 s bis zum
+        # ersten Befehl und 1 s Auslauf, Drift hoechstens 1,85 mm / 0,786 m
+        # statt 0,0019 rad
+        zugabe = FW.ZEIT_BIS_BEFEHL_S + FW.AUSLAUF_S
+        self.assertEqual(zugabe, 2.0)
+        self.assertAlmostEqual(FW.GIERDRIFT_RAD_MAX, 0.00235, delta=1e-5)
+        self.assertAlmostEqual(
+            a['vorschlag_gebogen_s'],
+            FW.GIERDRIFT_RAD_MAX / a['drift_max_rad_s'] - FW.FRIST_MAX_S - zugabe, delta=1e-6)
         self.assertEqual(FW.FRIST_MAX_S, 16.5)
-        self.assertAlmostEqual(a['vorschlag_gerade_s'],
-                               min(25.0, 0.0019 / a['drift_max_rad_s'] - rm.FK_FRIST_GERADE_S),
-                               delta=1e-6)
-        self.assertAlmostEqual(a['vorschlag_gebogen_s'], 19.8, delta=1.5)   # vor G1b 22,8
+        self.assertAlmostEqual(
+            a['vorschlag_gerade_s'],
+            min(25.0, FW.GIERDRIFT_RAD_MAX / a['drift_max_rad_s'] - rm.FK_FRIST_GERADE_S
+                - zugabe), delta=1e-6)
+        self.assertAlmostEqual(a['vorschlag_gebogen_s'], 15.2, delta=1.5)
         zeilen = '\n'.join(rm.auswertung_7_zeilen({'a': a}))
         self.assertIn('VORSCHLAG (nicht übernommen, Entwurf 2.3)', zeilen)
         self.assertNotIn('Reserve vergrößern', zeilen)
