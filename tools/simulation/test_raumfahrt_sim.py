@@ -3692,3 +3692,60 @@ def test_umsehen_schluessel_nur_mit_dem_schalter_laden(tmp_path):
         s['fehlwaechter'] = {'vor_freigabe_fenster_alle_s': 3.0}
     with pytest.raises(ValueError, match='fehlwaechter'):
         rs.lade_manifest(_manifest_mit(tmp_path, fehl))
+
+
+# ---------------------------------------------------------------------------
+#  Mitschrift der Kollisionsprüfung des Reglers (Türmessung, KONZEPT 10.27)
+# ---------------------------------------------------------------------------
+def test_regler_bogen_zeile():
+    z = rs.regler_bogen_zeile(1.23456, [(0.0, 0.0), (0.05, 0.0), (0.1, 0.01), (0.15, 0.03)])
+    assert len(z) == len(rs.REGLER_BOGEN_SPALTEN)
+    assert z[:4] == (1.235, 4, 0.0, 0.0)
+    assert z[4:] == (0.05, 0.0, 0.1, 0.01, 0.15, 0.03)
+    # ein Punkt (Drehen auf der Stelle): die fehlenden als NaN, der letzte ist der eine
+    z = rs.regler_bogen_zeile(2.0, [(1.0, 2.0)])
+    assert z[1] == 1 and z[8:] == (1.0, 2.0) and z[2:4] == (1.0, 2.0)
+    assert all(math.isnan(v) for v in z[4:8])
+    # ohne Punkte: Zahl 0 (die jetzige Lage war schon belegt, RPP sendet dann keinen Weg)
+    z = rs.regler_bogen_zeile(3.0, [])
+    assert z[1] == 0 and all(math.isnan(v) for v in z[2:])
+
+
+def test_kostenkarte_zeile_nur_toedliche_zellen():
+    daten = [0] * 12
+    daten[5], daten[7], daten[11] = 100, 99, -1       # tödlich, Polster, unbekannt
+    kopf, zellen = rs.kostenkarte_zeile(4.5, daten, 4, 3, 0.05, -1.0, 2.0)
+    assert kopf == (4.5, -1.0, 2.0, 0.05, 4, 3)
+    assert zellen.tolist() == [5]
+    with pytest.raises(ValueError, match='Größe'):
+        rs.kostenkarte_zeile(4.5, daten, 5, 3, 0.05, 0.0, 0.0)
+
+
+def test_regler_mitschrift_hin_und_zurueck(tmp_path):
+    boegen = [rs.regler_bogen_zeile(1.0, [(0.0, 0.0), (0.05, 0.0)]),
+              rs.regler_bogen_zeile(1.05, [])]
+    karten = [rs.kostenkarte_zeile(1.0, [0, 100, 100, 0], 2, 2, 0.05, 0.0, 0.0),
+              rs.kostenkarte_zeile(1.5, [0, 0, 0, 0], 2, 2, 0.05, 0.1, 0.0),
+              rs.kostenkarte_zeile(2.0, [100, 0, 0, 0], 2, 2, 0.05, 0.2, 0.0)]
+    pfad = tmp_path / rs.REGLER_DATEI
+    rs.regler_mitschrift_schreiben(pfad, boegen, karten)
+    d = rs.regler_mitschrift_lesen(pfad)
+    assert d['boegen'].shape == (2, len(rs.REGLER_BOGEN_SPALTEN))
+    assert d['boegen'][1][1] == 0
+    assert [k[1].tolist() for k in d['karten']] == [[1, 2], [], [0]]
+    assert [k[0][1] for k in d['karten']] == [0.0, 0.1, 0.2]
+    # leer geht auch (kein Abzug, kein Bogen)
+    rs.regler_mitschrift_schreiben(pfad, [], [])
+    d = rs.regler_mitschrift_lesen(pfad)
+    assert d['boegen'].shape == (0, len(rs.REGLER_BOGEN_SPALTEN)) and d['karten'] == []
+
+
+def test_lauf_schreibt_die_regler_mitschrift():
+    """Der Beobachter liest die Vorausschau des Reglers nur (Abo, kein Sender) und
+    der Lauf schreibt sie samt Kostenkarte nach REGLER_DATEI."""
+    text = (HIER / 'raumfahrt_sim.py').read_text(encoding='utf-8')
+    assert text.count('REGLER_BOGEN_THEMA, self._regler_bogen') == 1
+    assert 'create_publisher(NavPath' not in text
+    lauf = next(k for k in ast.parse(text).body
+                if isinstance(k, ast.FunctionDef) and k.name == 'lauf')
+    assert 'regler_mitschrift_schreiben(ausgabe / REGLER_DATEI' in ast.unparse(lauf)

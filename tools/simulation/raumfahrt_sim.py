@@ -3195,6 +3195,72 @@ def ziel_lagen(pose, amcl, versetzungen, t_ende, plan=()):
 
 LAGE_SPALTEN = ('t_s', 'fehler_m', 'fehler_rad', 'ready', 'mission')
 
+# ---------------------------------------------------------------------------
+#  Mitschrift der Kollisionsprüfung des Reglers (seit der Türmessung, KONZEPT
+#  10.27): Woran hält RPP vor engen Türen an („detected collision ahead“)?
+# ---------------------------------------------------------------------------
+# RPP (Jazzy, collision_checker.isCollisionImminent) veröffentlicht je Prüfung
+# seine Vorausschau als Weg im Rahmen der lokalen Kostenkarte (odom), nur
+# Positionen. Findet er eine Kollision, endet der Weg an der Lage, an der er
+# sie sah; ist schon die jetzige Lage belegt, veröffentlicht er nichts.
+REGLER_BOGEN_THEMA = '/lookahead_collision_arc'
+REGLER_BOGEN_SPALTEN = ('t_s', 'punkte', 'x_erster', 'y_erster', 'x_drittletzter',
+                        'y_drittletzter', 'x_vorletzter', 'y_vorletzter', 'x_letzter',
+                        'y_letzter')
+REGLER_BOGEN_MAX = 30000          # 20 Hz über 25 min
+# Lokale Kostenkarte (OccupancyGrid, 2 Hz): je Abzug nur die tödlichen Zellen
+# (Kosten 254, im OccupancyGrid 100), samt Ursprung und Auflösung.
+KOSTENKARTE_TOEDLICH = 100
+KOSTENKARTE_MAX = 3000            # 2 Hz über 25 min
+REGLER_DATEI = 'regler.npz'
+
+
+def regler_bogen_zeile(t: float, punkte) -> tuple:
+    """Eine Vorausschau des Reglers -> Zeile nach REGLER_BOGEN_SPALTEN.
+
+    Erster Punkt und die letzten drei (aus ihnen folgen Richtung und Drehung an der
+    letzten Lage); fehlende als NaN. Ohne Punkte Zahl 0."""
+    p = [(float(x), float(y)) for x, y in punkte]
+    leer = (math.nan, math.nan)
+    erster = p[0] if p else leer
+    letzte = ([leer] * 3 + p)[-3:]
+    return (round(float(t), 3), len(p), *erster, *letzte[0], *letzte[1], *letzte[2])
+
+
+def kostenkarte_zeile(t: float, daten, breite: int, hoehe: int, aufloesung: float,
+                      ursprung_x: float, ursprung_y: float):
+    """Ein Abzug der lokalen Kostenkarte -> (Kopf, Indizes der tödlichen Zellen).
+
+    Kopf: (t, Ursprung x, Ursprung y, Auflösung, Breite, Höhe); Index = Zeile *
+    Breite + Spalte wie im OccupancyGrid."""
+    werte = np.asarray(daten, dtype=np.int16).reshape(-1)
+    if werte.size != int(breite) * int(hoehe):
+        raise ValueError('Kostenkarte: Größe passt nicht zu den Daten')
+    kopf = (round(float(t), 3), float(ursprung_x), float(ursprung_y), float(aufloesung),
+            int(breite), int(hoehe))
+    return kopf, np.flatnonzero(werte >= KOSTENKARTE_TOEDLICH).astype(np.uint32)
+
+
+def regler_mitschrift_schreiben(pfad: Path, boegen, karten) -> None:
+    """Vorausschau und Abzüge in eine Datei (numpy, komprimiert)."""
+    koepfe = np.asarray([k for k, _ in karten], dtype=float).reshape(-1, 6)
+    zellen = [z for _, z in karten]
+    grenzen = np.cumsum([0] + [len(z) for z in zellen]).astype(np.int64)
+    np.savez_compressed(
+        pfad, boegen=np.asarray(boegen, dtype=float).reshape(-1, len(REGLER_BOGEN_SPALTEN)),
+        karten_kopf=koepfe,
+        karten_zellen=(np.concatenate(zellen) if zellen else np.zeros(0)).astype(np.uint32),
+        karten_grenzen=grenzen)
+
+
+def regler_mitschrift_lesen(pfad: Path) -> dict:
+    """Gegenstück zu regler_mitschrift_schreiben: Vorausschau und Abzüge."""
+    with np.load(pfad) as d:
+        boegen, kopf = d['boegen'], d['karten_kopf']
+        zellen, grenzen = d['karten_zellen'], d['karten_grenzen']
+    karten = [(tuple(kopf[i]), zellen[grenzen[i]:grenzen[i + 1]]) for i in range(len(kopf))]
+    return {'boegen': boegen, 'karten': karten}
+
 
 def lage_zusammenfassung(lage_verlauf) -> dict:
     """Lagefehler (AMCL gegen wahr) über den ganzen Ablauf, aus ``lage_verlauf`` (5 Hz).
@@ -4391,6 +4457,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.plan_zeiten = []
             self.lokal = None
             self.lokal_zeit = None
+            self.regler_boegen = []       # seit Türmessung: REGLER_BOGEN_SPALTEN
+            self.kostenkarten = []        # seit Türmessung: (Kopf, tödliche Zellen)
             self.lokalisierer = []        # seit S6: (t, Zustand, Versuch, Kennung) bei Änderung
             self.lagepruefung = []        # seit Wiederfinden beobachten: LAGEPRUEFUNG_SPALTEN
             self.standort_waechter = []   # seit Wiederfinden pruefen: WAECHTER_SPALTEN
@@ -4414,6 +4482,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.create_subscription(NavPath, '/plan', self._plan, 10)
             self.create_subscription(OccupancyGrid, '/local_costmap/costmap', self._lokal,
                                      QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                                durability=DurabilityPolicy.VOLATILE))
+            # Seit Türmessung (KONZEPT 10.27): Vorausschau der Kollisionsprüfung des
+            # Reglers, nur lesen
+            self.create_subscription(NavPath, REGLER_BOGEN_THEMA, self._regler_bogen,
+                                     QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
                                                 durability=DurabilityPolicy.VOLATILE))
             if lokalisierer_noetig:
                 # Status des global_scan_localizer (match_status_topic, wie er veröffentlicht)
@@ -4602,6 +4675,18 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.lokal = (np.asarray(m.data, dtype=np.int16).reshape(i.height, i.width),
                           i.resolution, i.origin.position.x, i.origin.position.y)
             self.lokal_zeit = jetzt_s()
+            zeile = kostenkarte_zeile(self.lokal_zeit, m.data, i.width, i.height, i.resolution,
+                                      i.origin.position.x, i.origin.position.y)
+            with self.lock:
+                if len(self.kostenkarten) < KOSTENKARTE_MAX:
+                    self.kostenkarten.append(zeile)
+
+        def _regler_bogen(self, m):
+            zeile = regler_bogen_zeile(jetzt_s(), [(p.pose.position.x, p.pose.position.y)
+                                                   for p in m.poses])
+            with self.lock:
+                if len(self.regler_boegen) < REGLER_BOGEN_MAX:
+                    self.regler_boegen.append(zeile)
 
         def senden(self, kanal, daten):
             kanal.publish(String(data=json.dumps(daten, ensure_ascii=False)))
@@ -6067,6 +6152,16 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
          'lage_verlauf': {'spalten': list(LAGE_SPALTEN), 'werte': lage_verlauf},
          **({} if welt.odometrie is None else {'odom_verlauf': odom_verlauf})}),
         encoding='utf-8')
+    # Seit Türmessung (KONZEPT 10.27): Vorausschau des Reglers und lokale Kostenkarte
+    with beob.lock:
+        regler_boegen = list(beob.regler_boegen)
+        kostenkarten = list(beob.kostenkarten)
+    try:
+        regler_mitschrift_schreiben(ausgabe / REGLER_DATEI, regler_boegen, kostenkarten)
+        ergebnis['regler_mitschrift'] = {'boegen': len(regler_boegen),
+                                         'kostenkarten': len(kostenkarten)}
+    except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+        ergebnis['regler_mitschrift'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
     bild_schreiben(ausgabe / 'karte.png', gitter, ursprung, aufloesung, welt, verlauf,
                    plan=None if plan is None else np.asarray(plan), ziel=ziel)
     schreiben()

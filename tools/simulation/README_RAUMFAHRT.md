@@ -806,8 +806,14 @@ Gehäuseabstand mit 50 Hz; alle Fahrbefehle; letzter Plan; seit S3
 `ereignisse.json` (ausgewählte Protokollzeilen mit Zeit), `launch.log`,
 `raumauftrag.log`, `scan_vereinheitlichen.log`, `jazzy_raumfahrt.yaml`,
 `karte.png` (Karte, Plan grün, Weg rot, Kisten), `heim/` (Kartenspeicher und
-Raumspeicher des Laufs). Alle Koordinaten darin sind die der gespielten
-Wohnung.
+Raumspeicher des Laufs), seit der Türmessung (KONZEPT 10.27) `regler.npz`:
+jede Vorausschau der Kollisionsprüfung des Reglers (`lookahead_collision_arc`,
+Spalten `REGLER_BOGEN_SPALTEN`: Zeit, Zahl der Lagen, erste und letzte drei
+Lagen im Rahmen odom; der Weg endet an der Lage, an der RPP eine Kollision
+sah, und fehlt, wenn schon die jetzige Lage belegt war) und je Abzug der
+lokalen Kostenkarte (2 Hz) Ursprung, Auflösung, Größe und die tödlichen
+Zellen; lesen mit `regler_mitschrift_lesen`. Alle Koordinaten darin sind die
+der gespielten Wohnung.
 
 `--alle` schreibt zusätzlich `uebersicht.json`: `stand_beginn`,
 `stand_ende`, `szenarien` (je Szenario Rückgabe, bestanden, `zaehlung`,
