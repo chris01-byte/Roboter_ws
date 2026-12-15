@@ -847,6 +847,44 @@ ungültig, siehe unten).
   Lücken. Die gerade Spur braucht die Raddrehung nicht. Am Jetson misst
   P-G4 die Lücken, bevor etwas geändert wird.
 
+### 2.32 Türmessung: woran der Regler vor engen Stellen anhält (Simulation, 15.12.2026)
+
+Auftrag 10.27. Grundlinie auf G4 (24 Fahrten, alle Schalter auf Vorgabe) mit
+Mitschrift der Kollisionsprüfung des Reglers (`regler.npz`), ausgewertet mit
+`tools/simulation/raumfahrt_tuermessung.py`. Angekommen 6 von 24.
+
+- **31 Halte an Engstellen** (22 vor Türen: 0,66 m 8-mal, 0,69 m 10-mal,
+  0,72 m 2-mal, 0,78 und 0,81 m je einmal; 9 an anderen Engstellen, etwa dem
+  Möbelgang von 0,66 m). Bei **keinem** berührte die gepolsterte Kontur
+  wirklich etwas: Sie hatte noch 4,5 bis 10,5 cm Platz (Median 7,0 cm), das
+  Gehäuse 6,5 bis 12,5 cm.
+- **Was der Regler sah:** Unter dem Umriss lag jedes Mal eine tödliche
+  Zelle der lokalen Kostenkarte (5-cm-Felder im Rahmen odom, also schräg zu
+  den Wänden, wenn Amadeus schräg losgefahren ist). 205 dieser Zellen
+  enthielten eine echte Wand, 463 lagen direkt davor (0 bis 3,5 cm, Median
+  0,9 cm): Dort hatte das Rauschen des Lasers (1 cm) einen Treffer vor die
+  Wand gelegt. Eine Wand wirkt für den Regler so bis zu eine Zellbreite und
+  etwas mehr näher, als sie ist.
+- In 16 der 31 Halte war schon die **jetzige Lage** „belegt“ (RPP prüft sie
+  zuerst und gibt dann gar keinen Befehl, auch nicht zum Drehen); in 15 die
+  Lage 5 cm voraus. Weiter schaut RPP bei 0,10 m/s nicht (Schritt
+  Auflösung/Tempo, höchstens 1 s); langsamer prüft er nur die jetzige Lage.
+- **Anfahrt:** Vor den Türen stand Amadeus im Median 8 cm neben der
+  Türmitte und 20 Grad schräg (die Türen liegen im Bogen, der Regler kürzt
+  ab); nur 3 der 22 Halte waren mittig (bis 4 cm) und gerade (bis 10 Grad).
+  Die 13 gelungenen Durchfahrten (0,69 m 4-mal, 0,72 m 3-mal, 0,78 m 6-mal)
+  waren alle mittig (bis 3,7 cm) und gerade (bis 8,4 Grad), mit 4,5 cm und
+  mehr Platz der gepolsterten Kontur. Durch eine Tür von 0,66 m kam Amadeus
+  nie.
+- **Folgerung:** Zwei Ursachen greifen ineinander. Der Regler hält wegen
+  Wänden, die in seiner Karte bis zu etwa 5 bis 10 cm näher erscheinen
+  (Zellbreite, schräges Gitter, Rauschen), obwohl Amadeus noch Platz hat; und
+  Amadeus kommt schräg und versetzt an, sodass vom echten Platz (je Seite 8
+  bis 9,5 cm mit Polster in 0,66- und 0,69-m-Türen) wenig bleibt.
+- Bei einem Drittel der Meldungen zeigte der Abzug (2 Hz, bis 0,5 s alt)
+  die belegte Zelle nicht mehr: Rauschzellen kommen und gehen. Die Zahlen
+  oben stammen aus den Meldungen, deren Zelle im Abzug stand.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -2085,6 +2123,24 @@ Umsetzung (Agent):
 - Gebaut wird Lesart A (das Zurückdrehen zählt zu den 0,4 m); die Frage an
   den Projektinhaber dazu bleibt offen (ENTWURF_GEBOGEN.md 10).
 - Danach, gemeinsam: was es für enge Türen braucht (2.30 als Vorarbeit).
+
+### 10.27 Enge Türen: zuerst messen, woran der Regler scheitert (15.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich): „Ja, messe, woran der
+Regler in den engen Türen genau scheitert.“ (Nach dem Ergebnis des
+gebogenen Zurücksetzens, 2.31.)
+
+Umsetzung (Agent):
+
+- Nur Simulation, kein Produktcode. Die Simulation schreibt je Fahrt die
+  Vorausschau der Kollisionsprüfung des Reglers (RPP veröffentlicht sie als
+  `lookahead_collision_arc`) und die tödlichen Zellen der lokalen
+  Kostenkarte mit (`regler.npz`).
+- Je Halt „collision ahead“ vor einer Tür wird nachgerechnet: Lage zur Tür,
+  echter Abstand der gepolsterten Kontur, welche Zelle unter dem Umriss lag
+  und ob sie auf einer echten Wand liegt oder vom Rauschen des Lasers kommt.
+- Danach gemeinsam: was gebaut wird (etwa eine feinere Karte nur für den
+  Regler oder ein Türanflug).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -1,5 +1,21 @@
 # Handkartierung in der App – aktueller Status
 
+**15.12.2026 (Abend): Türmessung** (Christopher: „Ja, messe, woran der
+Regler in den engen Türen genau scheitert.“, KONZEPT 10.27). Nur
+Simulation; kein Auftrag am Roboter, K-6p bleibt wie festgehalten.
+- **Gebaut:** Mitschrift der Kollisionsprüfung des Reglers und der lokalen
+  Kostenkarte in der Simulation (`b64348f`), Auswertung
+  `tools/simulation/raumfahrt_tuermessung.py`.
+- **Ergebnis (KONZEPT 2.32, Grundlinie auf G4):** 31 Halte an Engstellen,
+  bei keinem berührte die gepolsterte Kontur etwas (Median 7 cm Platz). Der
+  Regler sieht Wände wegen der 5-cm-Felder und des Laserrauschens bis zu
+  etwa 5 bis 10 cm näher; dazu kommt Amadeus vor Türen im Median 8 cm
+  versetzt und 20 Grad schräg an. Gelungene Durchfahrten waren alle mittig
+  und gerade; durch 0,66 m kam er nie.
+- **Nächster Schritt:** mit Christopher entscheiden, was zuerst in der
+  Simulation versucht wird (feinere Felder und weniger Polster nur für den
+  Regler, oder ein Türanflug).
+
 **15.12.2026 (spät): Gebogenes Zurücksetzen gebaut, gegengeprüft und in
 der Simulation gefahren** (Christopher: „gehe nach der Auswertung das
 gebogene zurücksetzen an und wenn das fertig ist überlegen wir uns was für
