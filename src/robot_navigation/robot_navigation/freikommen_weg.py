@@ -1010,6 +1010,19 @@ class Station:
                 return self._ende(GRUND_OHNE_FORTSCHRITT)
         return ''
 
+    def uhr_anhalten(self, zeit: Optional[float]) -> None:
+        """Die Uhr ohne Fortschritt steht (Bezugszeit ruckt mit, die Bezugsstelle
+        bleibt): Das Fahrtor ruft das waehrend eines Anlaufs im Gleichlauf
+        (Beginn und nach jedem Radwechsel, bis beide Raeder folgen), den
+        ANLAUF_FRIST_S begrenzt. Sonst summierten sich am Radwechsel Bremsen,
+        Ruhe, Wechselverzug des Servos (bis 3 s, K-6h) und Bestaetigung ueber
+        OHNE_FORTSCHRITT_S (Befund der Gegenpruefung vom 15.12.2026)."""
+        if self.grund or zeit is None or not _endlich(zeit):
+            return
+        s_f, t_f = self._fortschritt
+        if t_f is not None:
+            self._fortschritt = (s_f, max(t_f, float(zeit)))
+
 
 # ---------------------------------------------------------------------------
 #  Laser im Weg (Commit G3, ENTWURF_GEBOGEN.md 5)

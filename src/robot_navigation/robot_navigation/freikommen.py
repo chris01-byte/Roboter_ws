@@ -806,6 +806,11 @@ class FreikommenAblauf:
                 and self._ring_frei >= DREHRING_SCANS):
             return self._anhalten_beginnen(now)
         s_f, t_f = self._fortschritt
+        if tor['aktiv'] and tor.get('gleichlauf') is not True:
+            # wie das Fahrtor: im Anlauf (Beginn, nach einem Radwechsel) steht die
+            # Uhr ohne Fortschritt; den Anlauf begrenzt das Fahrtor (anlauf)
+            t_f = now
+            self._fortschritt = (s_f, now)
         if s_f - folger.s >= self.fortschritt_m:
             self._fortschritt = (folger.s, now)
         elif now - t_f > OHNE_FORTSCHRITT_GEBOGEN_S:

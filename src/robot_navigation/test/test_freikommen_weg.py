@@ -788,6 +788,23 @@ def test_kriechen_nur_wenn_raeder_und_lage_vorwaerts_sagen():
     assert len(o2.a.spur.punkte) == n2
 
 
+def test_station_uhr_anhalten():
+    weg, _ = weg_aus([('g', 0.6)])
+    q = weg.lagen[-1]
+    st = fw.Station(weg, zeit=0.0)
+    assert st.odom(q, 1.0) == ''
+    st.uhr_anhalten(3.0)
+    assert st.odom(q, 6.0) == ''                          # 3 s seit dem Anhalten
+    assert st.odom(q, 6.6) == fw.GRUND_OHNE_FORTSCHRITT   # 3,6 s
+    st2 = fw.Station(weg, zeit=0.0)
+    for t in (1.0, 2.0, 3.0, 4.0, 5.0):
+        st2.uhr_anhalten(t)
+        assert st2.odom(q, t) == ''
+    assert st2.odom(q, 8.6) == fw.GRUND_OHNE_FORTSCHRITT
+    st2.uhr_anhalten(9.0)                                  # nach dem Ende ohne Wirkung
+    assert st2.grund == fw.GRUND_OHNE_FORTSCHRITT
+
+
 def test_drehpruefung_werte():
     d = Drehpruefung()
     assert d.odom(0.0, 0.5, 0.36)                        # 0,14 <= 0,3*0,5 + 0,02

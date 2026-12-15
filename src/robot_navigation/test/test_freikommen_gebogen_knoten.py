@@ -370,6 +370,43 @@ def test_rueckfolger_ohne_alte_radtempi(uhr):
                if alter <= tor_modul.FREIKOMMEN_RAD_ALTER_S)
 
 
+def test_knoten_uhr_ohne_fortschritt_steht_im_anlauf(uhr):
+    """Meldet das Tor Anlauf (kein Gleichlauf, etwa nach einem Radwechsel mit
+    langem Servoverzug), steht die Uhr ohne Fortschritt auch im Knoten; mit
+    Gleichlauf laeuft sie wieder (Befund der Gegenpruefung)."""
+    w = WeltKG(uhr, pfosten(0.5))
+    w.takt(4).fahren(5.0)
+    w.regler_haelt()
+    echt_stand, echt_odom = w.a.tor_stand, w.a.odom
+    zustand = {'anlauf': True, 'lage': None}
+
+    def stand(t, s):
+        if s is not None and s.get('aktiv') and zustand['anlauf']:
+            s = dict(s, gleichlauf=False)
+        return echt_stand(t, s)
+
+    def odom(t, x, y, yaw, v, om):
+        # der Knoten sieht keinen Fortschritt mehr, sobald das Tor aktiv ist
+        if w.gate._freikommen_active and zustand['lage'] is None:
+            zustand['lage'] = (x, y, yaw)
+        if zustand['lage'] is not None:
+            x, y, yaw = zustand['lage']
+        return echt_odom(t, x, y, yaw, v, om)
+
+    w.a.tor_stand, w.a.odom = stand, odom
+    w.anfrage = w.a.anfrage_beginnen(w.uhr.now, 0.40, 0.05)
+    for _ in range(int(5.0 / TAKT)):                  # 5 s im Anlauf
+        w.takt()
+    assert w.kennwort is None, (w.kennwort, w.a.tor_grund)
+    assert zustand['lage'] is not None
+    zustand['anlauf'] = False                          # Gleichlauf: Uhr laeuft
+    for _ in range(int(4.0 / TAKT)):
+        w.takt()
+        if w.kennwort is not None:
+            break
+    assert w.kennwort == 'ohne_fortschritt', (w.kennwort, w.a.tor_grund)
+
+
 def test_weg_einer_anderen_anfrage_wird_nicht_benutzt():
     """Ein Weg mit anderer Nummer (alter Weg im dauerhaften Thema) gilt nicht:
     Der Knoten folgt ihm nicht und endet nach der Antwortfrist."""

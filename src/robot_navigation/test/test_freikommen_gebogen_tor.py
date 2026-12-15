@@ -641,6 +641,31 @@ def test_ohne_fortschritt_endet(uhr):
     assert gate._freikommen_block in ('ohne_fortschritt', 'gleichlauf', 'anlauf')
 
 
+def test_uhr_ohne_fortschritt_steht_im_anlauf(uhr, monkeypatch):
+    """Im Anlauf (Beginn, nach einem Radwechsel; der Gleichlauf hat nicht beide
+    Raeder bestaetigt) steht die Uhr ohne Fortschritt der Station; danach
+    laeuft sie (Befund der Gegenpruefung: Bremsen, Ruhe, Wechselverzug und
+    Bestaetigung summierten sich ueber 3,5 s)."""
+    gate, welt, log, stand, wege = _laufend(uhr, ('vorwaerts', 0.6))
+    station = gate._gebogen_station
+    x, y, yaw = welt.x, welt.y, welt.yaw
+    klasse = type(gate._freikommen_gleichlauf)
+    monkeypatch.setattr(klasse, 'gleichlauf', property(lambda self: False))
+    t0 = uhr.now
+    for k in range(1, 101):                       # 5 s ohne Fortschritt im Anlauf
+        gate._gebogen_on_odom(t0 + 0.05 * k, x, y, yaw, 0.0, 0.0)
+    assert gate._freikommen_active and not station.grund
+    monkeypatch.setattr(klasse, 'gleichlauf', property(lambda self: True))
+    ende = None
+    for k in range(101, 201):
+        gate._gebogen_on_odom(t0 + 0.05 * k, x, y, yaw, 0.0, 0.0)
+        if station.grund:
+            ende = 0.05 * k
+            break
+    assert station.grund == fw.GRUND_OHNE_FORTSCHRITT
+    assert ende == pytest.approx(5.0 + fw.OHNE_FORTSCHRITT_S, abs=0.11)
+
+
 # ---------------------------------------------------------------------------
 # Aufnahme: Raeder gegen Kreisel, Modus, Stetigkeit
 # ---------------------------------------------------------------------------

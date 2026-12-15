@@ -2598,6 +2598,11 @@ class CmdVelMissionGate(Node):
         aufnahme = self._gebogen_aufnahme
         if self._freikommen_active:
             station = self._gebogen_station
+            gleichlauf = self._freikommen_gleichlauf
+            if gleichlauf is not None and not gleichlauf.gleichlauf:
+                # Anlauf (Beginn, nach einem Radwechsel): die Uhr ohne
+                # Fortschritt steht; den Anlauf begrenzt ANLAUF_FRIST_S
+                station.uhr_anhalten(now)
             grund = station.odom((x, y, yaw), now)
             self._freikommen_driven_m = station.gehaeuseweg
             if grund:
