@@ -466,3 +466,94 @@ def test_vorschau_weg_beim_zurueckdrehen_schwenkt_der_haltebereich():
     voll = [(0.37, 0.0, 0.0)] * 4
     assert fb.haltebereich_vorschau_weg(
         voll, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH, FREIKOMMEN_HALT_MEHR_ALS) == 0.0
+
+
+def test_abstand_zum_polygon():
+    from robot_navigation.cmd_vel_mission_gate import FREIKOMMEN_HALTEBEREICH as P
+    assert fb.abstand_zum_polygon(0.37, 0.0, P) == 0.0
+    assert fb.abstand_zum_polygon(0.37, -0.26, P) == pytest.approx(0.01)
+    assert fb.abstand_zum_polygon(0.45, 0.0, P) == pytest.approx(0.02)
+    assert fb.abstand_zum_polygon(0.46, 0.29, P) == pytest.approx(0.05)    # Ecke: 3-4-5
+    assert fb.abstand_zum_polygon(0.20, 0.0, P) == pytest.approx(0.11)
+    assert fb.abstand_zum_polygon(0.37, 0.27, P) == pytest.approx(0.02)    # linke Kante
+
+
+def _drehweg_30():
+    import math
+    return _weg_aus_lagen([(0.0, 0.0, math.radians(k)) for k in range(31)])
+
+
+def _in_lage(welt, q):
+    import math
+    c, s = math.cos(q[2]), math.sin(q[2])
+    return [(c * (x - q[0]) + s * (y - q[1]), -s * (x - q[0]) + c * (y - q[1]), 0.0)
+            for x, y in welt]
+
+
+def test_vorschau_weg_saum_zaehlt_herankommende_punkte():
+    """Befund FG: Beim Zurueckdrehen kommt eine Wand bis auf 1 cm an StopVorne
+    heran, ohne hineinzureichen. Ohne Saum ist der ganze Weg frei; mit Saum
+    endet die Vorschau, bevor die Wand so nah ist."""
+    from robot_navigation.cmd_vel_mission_gate import (
+        FREIKOMMEN_HALT_MEHR_ALS, FREIKOMMEN_HALTEBEREICH)
+    weg = _drehweg_30()
+    q = weg.lagen[-1]
+    # in der Lage am Anfang des Wegs (Gier 0) 1 bis 1,5 cm rechts neben StopVorne
+    welt = [(0.35 + dx, -0.26 - dy) for dx in (0.0, 0.02, 0.04) for dy in (0.0, 0.005)]
+    punkte = _in_lage(welt, q)
+    assert all(fb.abstand_zum_polygon(x, y, FREIKOMMEN_HALTEBEREICH) > 0.05
+               for x, y, _ in punkte)                           # heute weit weg
+    ohne = fb.haltebereich_vorschau_weg(punkte, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH,
+                                        FREIKOMMEN_HALT_MEHR_ALS)
+    assert ohne == pytest.approx(weg.laenge)                    # nie im Polygon
+    mit = fb.haltebereich_vorschau_weg(punkte, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH,
+                                       FREIKOMMEN_HALT_MEHR_ALS,
+                                       saum_m=fb.HALTEBEREICH_SAUM_M)
+    assert 0.0 < mit <= weg.laenge - 0.01
+    # wo die Vorschau endet, liegen hoechstens drei Punkte im Saum, einen
+    # Schritt weiter mehr
+    def im_saum(s):
+        return sum(1 for x, y, _ in _in_lage(welt, weg.lage_bei(s))
+                   if fb.abstand_zum_polygon(x, y, FREIKOMMEN_HALTEBEREICH)
+                   <= fb.HALTEBEREICH_SAUM_M)
+    assert im_saum(weg.laenge - mit) <= FREIKOMMEN_HALT_MEHR_ALS
+    assert im_saum(max(0.0, weg.laenge - mit - 0.01)) > FREIKOMMEN_HALT_MEHR_ALS
+    # drei Punkte (nicht mehr als drei) halten nicht an
+    drei = _in_lage(welt[:3], q)
+    assert fb.haltebereich_vorschau_weg(drei, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH,
+                                        FREIKOMMEN_HALT_MEHR_ALS,
+                                        saum_m=fb.HALTEBEREICH_SAUM_M) == pytest.approx(weg.laenge)
+
+
+def test_vorschau_weg_saum_ohne_punkte_die_sich_entfernen():
+    """Das Hindernis vor dem Bug liegt beim Start im Saum (knapp vor StopVorne)
+    und entfernt sich beim Zuruecksetzen: Es haelt die Vorschau nicht an."""
+    from robot_navigation.cmd_vel_mission_gate import (
+        FREIKOMMEN_HALT_MEHR_ALS, FREIKOMMEN_HALTEBEREICH)
+    weg = _weg_aus_lagen([(-0.378 + 0.01 * i, 0.0, 0.0) for i in range(38)] + [(0.0, 0.0, 0.0)])
+    q = weg.lagen[-1]
+    # knapp vor StopVorne (2 bis 6 mm): nach 1 cm Zuruecksetzen noch im Saum,
+    # aber weiter weg als beim Start
+    vorn = [(0.432 + 0.002 * k, y, 0.0) for k in range(3) for y in (-0.10, 0.0, 0.10)]
+    assert all(0.0 < fb.abstand_zum_polygon(x, y, FREIKOMMEN_HALTEBEREICH)
+               <= fb.HALTEBEREICH_SAUM_M for x, y, _ in vorn)
+    assert fb.haltebereich_vorschau_weg(vorn, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH,
+                                        FREIKOMMEN_HALT_MEHR_ALS,
+                                        saum_m=fb.HALTEBEREICH_SAUM_M) == pytest.approx(weg.laenge)
+    # dieselben Punkte im Polygon: schon jetzt belegt, auch mit Saum 0
+    drin = [(0.40, y, 0.0) for y in (-0.10, -0.05, 0.0, 0.05)]
+    assert fb.haltebereich_vorschau_weg(drin, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH,
+                                        FREIKOMMEN_HALT_MEHR_ALS,
+                                        saum_m=fb.HALTEBEREICH_SAUM_M) == 0.0
+
+
+def test_vorschau_weg_saum_pruefung_der_werte():
+    from robot_navigation.cmd_vel_mission_gate import (
+        FREIKOMMEN_HALT_MEHR_ALS, FREIKOMMEN_HALTEBEREICH)
+    weg = _drehweg_30()
+    for saum in (-0.01, math.nan, math.inf, True):
+        with pytest.raises(ValueError):
+            fb.haltebereich_vorschau_weg([], weg, weg.laenge, weg.lagen[-1],
+                                         FREIKOMMEN_HALTEBEREICH, FREIKOMMEN_HALT_MEHR_ALS,
+                                         saum_m=saum)
+    assert 0.0 < fb.HALTEBEREICH_SAUM_M <= 0.03

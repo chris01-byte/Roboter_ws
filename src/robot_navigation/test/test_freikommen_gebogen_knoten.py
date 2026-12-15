@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from robot_navigation import cmd_vel_mission_gate as tor_modul  # noqa: E402
 from robot_navigation import freikommen as fk  # noqa: E402
+from robot_navigation import freikommen_befund as fb  # noqa: E402
 from robot_navigation import freikommen_weg as fw  # noqa: E402
 from robot_navigation.freikommen import FreikommenAblauf, tor_stand_lesen  # noqa: E402
 from test_freikommen_gebogen_tor import (  # noqa: E402
@@ -290,6 +291,25 @@ def test_haltebereich_unterwegs_belegt_keine_rueckfahrt(uhr):
     w.fahren(abs(math.radians(20)) / 0.2, v=0.0, w=0.2)
     w.welt_punkte += [(0.84 + dx, -0.15 + dy) for dx in (0.0, 0.03, 0.06)
                       for dy in (0.0, 0.03)]
+    w.regler_haelt()
+    assert w.freikommen() == 'haltebereich_belegt'
+    assert w.a.untergrund == 'wuerde_belegt'
+    assert w.gate._freikommen_count == 0
+    assert all(abs(v) + abs(om) < 1e-12 for _t, v, om in w.befehle)
+
+
+def test_haltebereich_unterwegs_im_saum_keine_rueckfahrt(uhr):
+    """Befund FG: Beim Zurueckdrehen kaeme eine Wand bis auf 1 cm an StopVorne
+    heran, ohne hineinzureichen (das Rauschen des Lasers legte dort Punkte
+    hinein). Mit dem Saum der Vorschau faehrt der Knoten nicht los."""
+    w = WeltKG(uhr, pfosten(0.5, y=0.40))
+    w.takt(4).fahren(5.0)
+    w.fahren(abs(math.radians(20)) / 0.2, v=0.0, w=0.2)
+    # nach dem Zurueckdrehen (Gier 0) 1 bis 1,5 cm rechts neben StopVorne
+    w.welt_punkte += [(w.x + 0.35 + dx, w.y - 0.26 - dy) for dx in (0.0, 0.02, 0.04)
+                      for dy in (0.0, 0.005)]
+    assert all(fb.abstand_zum_polygon(x, y, tor_modul.FREIKOMMEN_HALTEBEREICH) > 0.05
+               for x, y in w.punkte_base()[-6:])
     w.regler_haelt()
     assert w.freikommen() == 'haltebereich_belegt'
     assert w.a.untergrund == 'wuerde_belegt'

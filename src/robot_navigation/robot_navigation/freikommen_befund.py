@@ -202,10 +202,45 @@ def haltebereich_vorschau_m(punkte: Sequence[Punkt],
     return bester
 
 
+# Saum um StopVorne in der Vorschau entlang des Wegs (Befund der Reihe FG,
+# 15.12.2026): Die Vorschau zaehlte nur Punkte im Polygon. Beim Zurueckdrehen
+# kam eine Wand bis auf 1-2 cm an StopVorne heran, ohne hineinzureichen; das
+# Rauschen des Lasers legte dann mehr als drei Punkte hinein, und das Fahrtor
+# beendete die Rueckfahrt nach 8 cm (haltebereich_belegt). Mit dem Saum zaehlt
+# auch ein Punkt, der unterwegs naeher als HALTEBEREICH_SAUM_M an StopVorne
+# herankommt, als er beim Start war. Zwei Zentimeter: zweimal die Streuung des
+# Lasers in der Simulation (laser_rauschen_m 0,01; am Roboter nicht gemessen),
+# die Abweichung vom Weg (Achse und Gehaeuse in FG hoechstens 3 mm) liegt
+# darin. Ein Punkt, der schon beim Start im Saum liegt und sich beim
+# Zuruecksetzen entfernt (das Hindernis vor dem Bug), zaehlt nicht.
+HALTEBEREICH_SAUM_M = 0.02
+# So viel naeher als beim Start muss ein Punkt im Saum sein, damit er zaehlt
+# (Rundung bei Lagen, in denen Amadeus kaum gefahren ist).
+SAUM_NAEHER_M = 0.001
+
+
+def abstand_zum_polygon(x: float, y: float,
+                        polygon: Sequence[Tuple[float, float]]) -> float:
+    """0 im Polygon (wie turn_area.inside_polygon), sonst kuerzester Abstand
+    zu einer Kante."""
+    if turn_area.inside_polygon(x, y, polygon):
+        return 0.0
+    bester = math.inf
+    ecken = list(polygon)
+    for (ax, ay), (bx, by) in zip(ecken, ecken[1:] + ecken[:1]):
+        dx, dy = bx - ax, by - ay
+        laenge2 = dx * dx + dy * dy
+        t = 0.0 if laenge2 <= 0.0 else max(
+            0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / laenge2))
+        bester = min(bester, math.hypot(x - (ax + t * dx), y - (ay + t * dy)))
+    return bester
+
+
 def haltebereich_vorschau_weg(punkte: Sequence[Punkt], weg, s_jetzt: float,
                               q: Sequence[float],
                               polygon: Sequence[Tuple[float, float]],
-                              mehr_als: int, schritt_m: float = 0.01) -> float:
+                              mehr_als: int, schritt_m: float = 0.01,
+                              saum_m: float = 0.0) -> float:
     """Wie weit Amadeus dem eingefrorenen Weg rueckwaerts folgen kann, bevor
     StopVorne belegt waere (gebogenes Freikommen, Commit G4).
 
@@ -213,25 +248,36 @@ def haltebereich_vorschau_weg(punkte: Sequence[Punkt], weg, s_jetzt: float,
     Wegs, eingefrorener Weg des Fahrtors). Je Lage des Wegs vom Stand ``s_jetzt``
     rueckwaerts im Abstand ``schritt_m`` (Gehaeuseweg) werden die Punkte in
     diese Lage umgerechnet und im Polygon gezaehlt; beim Zurueckdrehen
-    schwenkt der Haltebereich seitlich und kann einen Pfosten fassen.
+    schwenkt der Haltebereich seitlich und kann einen Pfosten fassen. Mit
+    ``saum_m`` zaehlt auch ein Punkt ausserhalb, der hoechstens ``saum_m``
+    vom Polygon entfernt und dabei mindestens SAUM_NAEHER_M naeher ist als in
+    der jetzigen Lage (er kommt beim Zuruecksetzen heran; ein Punkt, der sich
+    entfernt, zaehlt nicht).
     Ergebnis: groesster Gehaeuseweg (Vielfaches von ``schritt_m`` oder
     ``s_jetzt``, wenn auch der Anfang des Wegs frei ist), bis zu dem jede Lage
     hoechstens ``mehr_als`` Punkte hat; 0, wenn der Haltebereich schon jetzt
     belegt ist.
     """
-    if not (_endlich(s_jetzt, schritt_m) and schritt_m > 0.0 and s_jetzt >= 0.0):
-        raise ValueError('s_jetzt und schritt_m muessen endlich sein, Schritt > 0')
+    if not (_endlich(s_jetzt, schritt_m, saum_m) and schritt_m > 0.0 and s_jetzt >= 0.0
+            and saum_m >= 0.0):
+        raise ValueError('s_jetzt, schritt_m und saum_m muessen endlich sein, '
+                         'Schritt > 0, Saum >= 0')
     punkte = list(punkte)
     if punkte_im_haltebereich(punkte, polygon) > mehr_als:
         return 0.0
     x0, y0, g0 = (float(v) for v in q)
     c0, s0 = math.cos(g0), math.sin(g0)
-    reichweite = max(math.hypot(px, py) for px, py in polygon) + s_jetzt
+    reichweite = max(math.hypot(px, py) for px, py in polygon) + s_jetzt + saum_m
+    xs = [p[0] for p in polygon]
+    ys = [p[1] for p in polygon]
+    kasten = (min(xs) - saum_m, max(xs) + saum_m, min(ys) - saum_m, max(ys) + saum_m)
     welt = []
     for p in punkte:
         px, py = p[0], p[1]
         if math.hypot(px, py) <= reichweite:
-            welt.append((x0 + c0 * px - s0 * py, y0 + s0 * px + c0 * py))
+            # Abstand in der jetzigen Lage (nur mit Saum gebraucht)
+            d0 = abstand_zum_polygon(px, py, polygon) if saum_m > 0.0 else math.inf
+            welt.append((x0 + c0 * px - s0 * py, y0 + s0 * px + c0 * py, d0))
     bester = 0.0
     schritt = 1
     while True:
@@ -240,10 +286,16 @@ def haltebereich_vorschau_weg(punkte: Sequence[Punkt], weg, s_jetzt: float,
         xk, yk, gk = weg.lage_bei(s)
         ck, sk = math.cos(gk), math.sin(gk)
         zahl = 0
-        for wx, wy in welt:
+        for wx, wy, d0 in welt:
             dx, dy = wx - xk, wy - yk
-            if turn_area.inside_polygon(ck * dx + sk * dy, -sk * dx + ck * dy, polygon):
+            bx, by = ck * dx + sk * dy, -sk * dx + ck * dy
+            if turn_area.inside_polygon(bx, by, polygon):
                 zahl += 1
+            elif (saum_m > 0.0 and kasten[0] <= bx <= kasten[1]
+                  and kasten[2] <= by <= kasten[3]):
+                d = abstand_zum_polygon(bx, by, polygon)
+                if d <= saum_m and d < d0 - SAUM_NAEHER_M:
+                    zahl += 1
         if zahl > mehr_als:
             break
         bester = s_jetzt - s

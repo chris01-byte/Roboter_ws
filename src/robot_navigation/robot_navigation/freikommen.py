@@ -803,9 +803,12 @@ class FreikommenAblauf:
         scans = [s for s in self._scans if s.gueltig]
         if not scans:
             return self._ende(now, 'eingang_alt', nullen=True)
+        # mit Saum: auch ein Punkt, der unterwegs bis auf HALTEBEREICH_SAUM_M an
+        # StopVorne herankommt, zaehlt (Rauschen des Lasers, Befund FG)
         vorschau = min(befund.haltebereich_vorschau_weg(
             s.punkte, weg, weg.laenge, self._pose, FREIKOMMEN_HALTEBEREICH,
-            FREIKOMMEN_HALT_MEHR_ALS) for s in scans)
+            FREIKOMMEN_HALT_MEHR_ALS, saum_m=befund.HALTEBEREICH_SAUM_M)
+            for s in scans)
         s_min = 0.0
         if vorschau < weg.laenge - 1e-9:
             # Haltebereich waere unterwegs belegt: nur bis dorthin, mit zwei
