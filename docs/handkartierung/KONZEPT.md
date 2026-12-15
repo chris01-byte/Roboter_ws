@@ -703,6 +703,14 @@ Dieselben 24 Fahrten mit den Schaltern wie am Roboter (Wiederfinden
 - Dafür nötig war: Die Simulation sendet seit `7b667e6` die Raddrehung
   wie base_hardware (nur mit `freikommen=true`); vorher sperrte das
   Fahrtor in der Simulation jede Rückfahrt.
+- **Zweiter Lauf beider Reihen** (Christopher: „Zweiten Lauf fahren“; 96
+  Fahrten, keine Berührung): Grundlinie 6 und 5 von 24, mit Freikommen 3
+  und 6 von 24 (zusammen 11 gegen 9 von 48). Dieselbe Reihe kippt von Lauf
+  zu Lauf bei 3 von 24 Fahrten, die Reihen unterscheiden sich nicht mehr
+  als das: Die Schalter kosten messbar keine Ankünfte. Mit dem berichtigten
+  Fahrtor 18 Anfragen, keine Rückfahrt. Fazit: Gerades Freikommen schadet
+  nicht, hilft an Türen im Bogen aber praktisch nie; die Hebel sind das
+  gebogene Zurücksetzen und das Durchfahren enger Türen.
 
 ## 3. Was fehlt
 

@@ -4267,10 +4267,32 @@ Ergebnis (24 Fahrten, keine Berührung):
   Eckenprüfung hätte sie nach 6 bis 18 cm abgebrochen). Ein neuer Lauf derselben Fahrt (Stand
   f62ed4b) hielt an anderer Stelle; das Fahrtor lehnte dort mit `spur_zu_kurz` ab, ohne Abbruch.
 
-**Nächste Schritte (offen):** wiederholte Läufe beider Reihen (Streuung); danach das gebogene
-Zurücksetzen und die Engstellen des Planers als eigentliche Hebel, je zuerst auf G4 (und G1, G2),
-erst danach eine Gegenprobe an der echten Wohnung (KONZEPT 10.25). Dazu die Frage, ob die
-Eckenprüfung gegen die Gerade der Startlage messen soll (KONZEPT 2.29).
+### Zweiter Lauf beider Reihen (14./15.12.2026, Stand 42bb1ff)
+
+Beide Reihen ein zweites Mal, die Freikommen-Reihe mit beiden Berichtigungen (1285388, f62ed4b);
+zwei Läufe der Grundlinie kamen nicht an (Lebenszyklus-Knoten nach 120 s nicht aktiv) und sind
+einzeln wiederholt. 96 gültige Fahrten, keine Berührung.
+
+| | 1. Lauf | 2. Lauf | zusammen |
+|---|---|---|---|
+| Grundlinie (Schalter auf Vorgabe) | 6 von 24 | 5 von 24 | 11 von 48 |
+| Freikommen (suchen, bewegung_scharf, freikommen) | 3 von 24 | 6 von 24 | 9 von 48 |
+
+- **Streuung:** Dieselbe Reihe hat von Lauf zu Lauf bei 3 von 24 Fahrten einen anderen Ausgang
+  (Grundlinie wie Freikommen). Zwischen den Reihen liegt der Unterschied in derselben Größe
+  (2. Läufe: 3 von 24, 5 gegen 6 angekommen). Die Schalter kosten also messbar keine Ankünfte;
+  die 3 von 24 des ersten Freikommen-Laufs waren Streuung (und zwei Läufe mit den Fehlern von
+  vorher).
+- **Gerades Freikommen:** Im zweiten Lauf 18 Anfragen, keine Rückfahrt (10-mal `spur_zu_kurz`).
+  Zusammen mit dem ersten Lauf: 39 Anfragen, 2 Rückfahrten.
+- **Immer angekommen** (4 von 4 Läufen): `g4s1_sueda_ost`, `g4s4_sueda_ost` (Tür am Flurende, gerade
+  Anfahrt). **Nie angekommen:** 14 der 24 Fahrten, alle an Türen von 0,66 oder 0,69 m oder am
+  Möbelgang.
+
+**Nächste Schritte (offen):** das gebogene Zurücksetzen und die Engstellen an Türen (Planer und
+Regler) als eigentliche Hebel, je zuerst auf G4 (und G1, G2), erst danach eine Gegenprobe an der
+echten Wohnung (KONZEPT 10.25). Dazu die Frage, ob die Eckenprüfung gegen die Gerade der
+Startlage messen soll (KONZEPT 2.29).
 
 ## Tests
 

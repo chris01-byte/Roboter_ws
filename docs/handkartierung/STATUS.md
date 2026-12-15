@@ -34,6 +34,11 @@ ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
   geklärt und behoben** (`f62ed4b`, KONZEPT 2.29): Spurregel und
   Eckenprüfung passten nicht zusammen; jetzt erlaubt das Fahrtor nur, was
   die Eckenprüfung zulässt (nur strenger). Auswertung Stand 10.
+- **Zweiter Lauf beider Reihen auf G4 (KONZEPT 2.29):** 96 Fahrten, keine
+  Berührung; ohne Schalter 11 von 48 angekommen, mit Freikommen 9 von 48,
+  Unterschied in der Größe der Streuung (3 von 24 Fahrten kippen von Lauf
+  zu Lauf). Gerades Freikommen schadet nicht, hilft an Türen im Bogen aber
+  praktisch nie (39 Anfragen, 2 Rückfahrten).
 - **K-6p berichtigt (`73c5ece`):** Schritt 1 prüft nur noch die Teile der
   Probe (seit dem Build von K-6o änderten sich Fahrtor und
   Freikommen-Knoten, die die Probe nicht startet). Hielt ein Jetson-Agent
