@@ -869,6 +869,8 @@ PARAMETER = {
     'regler_topic': '/cmd_vel_nav_raw', 'tor_topic': '/cmd_vel_nav',
     'scan_frame': 'laser_frame', 'base_frame': 'base_link',
     'scan_min_valid_points': 50,
+    # Commit G4: gebogenes Freikommen, Vorgabe false (Themen nur mit true)
+    'gebogen': False,
 }
 EMPFAENGER = [
     ('/cmd_vel_nav', 'Twist'), ('/cmd_vel_nav_raw', 'Twist'),

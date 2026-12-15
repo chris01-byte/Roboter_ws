@@ -97,9 +97,15 @@ from tf2_ros import Buffer, TransformException, TransformListener
 
 from robot_navigation import freikommen_befund as befund
 from robot_navigation import freikommen_gleichlauf
+from robot_navigation import freikommen_rueckfolger as rueckfolger
 from robot_navigation import freikommen_spur
+from robot_navigation import freikommen_weg
 from robot_navigation import turn_area
 from robot_navigation.cmd_vel_mission_gate import (
+    FREIKOMMEN_ANFRAGE_SCHEMA,
+    FREIKOMMEN_ANFRAGE_THEMA,
+    FREIKOMMEN_GEBOGEN_STAND_SCHEMA,
+    FREIKOMMEN_WEG_THEMA,
     FREIKOMMEN_HALT_MEHR_ALS,
     FREIKOMMEN_HALTEBEREICH,
     FREIKOMMEN_MAX_JE_FAHRT,
@@ -189,6 +195,31 @@ ZEIT_RESERVE_S = 1.5           # Frist = Ziel / Tempo + ohne_fortschritt_s + Res
 STATUS_ALTER_S = 1.0           # Missionsstatus (status_timeout_s des Fahrtors)
 BEWEGT_ABSTAND_S = 0.1         # Odometrie fuer „bewegt“ hoechstens so dicht merken
 
+# Gebogenes Freikommen (Commit G4, ENTWURF_GEBOGEN.md 3 und 6): Ohne
+# Fortschritt endet der Knoten erst nach so langer Zeit. Um einen
+# Richtungswechsel eines Rads faehrt der Rueckfolger bewusst langsam (halbes
+# Anlauftempo, Servoverzug); 1 cm dauert dann bis 2,5 s. Unter der Grenze des
+# Fahrtors (freikommen_weg.OHNE_FORTSCHRITT_S 3,5 s), damit der Knoten zuerst
+# und mit eigenem Grund endet.
+OHNE_FORTSCHRITT_GEBOGEN_S = 3.0
+# Gruende des Fahrtors bei einer abgelehnten Anfrage, die ein eigenes
+# Kennwort ergeben (sonst tor_gesperrt mit Grund).
+GEBOGEN_ANFRAGE_KENNWORT = {
+    freikommen_weg.GRUND_KEINE_SPUR: 'keine_spur',
+    freikommen_weg.GRUND_SPUR_ZU_ALT: 'spur_zu_alt',
+    freikommen_weg.GRUND_SPUR_ZU_KURZ: 'weg_zu_kurz',
+    freikommen_weg.GRUND_LAGE_NEBEN_SPUR: 'keine_spur',
+    freikommen_weg.GRUND_WEG_BELEGT: 'weg_belegt',
+    'haltebereich_belegt': 'haltebereich_belegt',
+}
+START_LOG_GEBOGEN = (
+    'FREIKOMMEN GEBOGEN: Amadeus macht an einer Engstelle seine eben gefahrene '
+    'Bewegung rueckwaerts rueckgaengig, auch Boegen und Drehen auf der Stelle '
+    '(hoechstens {strecke:.2f} m Gehaeuseweg, Gehaeuse {tempo:.3f} m/s, jedes Rad '
+    '{rad:.3f} m/s, nur ueber den Eingang Freikommen des Fahrtors {thema}, Weg '
+    'vom Fahrtor). Nach hinten sieht er nichts: hinter ihm nichts abstellen, '
+    'solange er an einer Engstelle steht.')
+
 START_LOG = (
     'FREIKOMMEN: Amadeus setzt an einer Engstelle selbst kurz zurueck (gerade, '
     'hoechstens {strecke:.2f} m, {tempo:.3f} m/s, nur ueber den Eingang '
@@ -247,7 +278,8 @@ def tor_stand_lesen(text) -> Optional[dict]:
         stand = json.loads(text)
     except (ValueError, TypeError):
         return None
-    if not isinstance(stand, dict) or stand.get('schema') != FREIKOMMEN_STAND_SCHEMA:
+    if not isinstance(stand, dict) or stand.get('schema') not in (
+            FREIKOMMEN_STAND_SCHEMA, FREIKOMMEN_GEBOGEN_STAND_SCHEMA):
         return None
     aktiv = stand.get('aktiv')
     rueckfahrten = stand.get('rueckfahrten')
@@ -269,10 +301,27 @@ def tor_stand_lesen(text) -> Optional[dict]:
     gleichlauf = stand.get('gleichlauf', False)
     if not isinstance(gleichlauf, bool):
         return None
-    return {'aktiv': aktiv, 'zulaessig_m': float(werte[0]),
-            'gefahren_m': float(werte[1]), 'rueckfahrten': rueckfahrten,
-            'sperrgrund': sperrgrund, 'spur_grund': spur_grund,
-            'gleichlauf': gleichlauf}
+    ergebnis = {'aktiv': aktiv, 'zulaessig_m': float(werte[0]),
+                'gefahren_m': float(werte[1]), 'rueckfahrten': rueckfahrten,
+                'sperrgrund': sperrgrund, 'spur_grund': spur_grund,
+                'gleichlauf': gleichlauf, 'gebogen': False}
+    if stand.get('schema') == FREIKOMMEN_GEBOGEN_STAND_SCHEMA:
+        # Gebogenes Freikommen (Commit G2, G4): Anfrage und Weg
+        ganz = [stand.get(n) for n in ('anfrage', 'stueckwechsel', 'weg_punkte')]
+        meter = [stand.get(n) for n in ('weg_m', 'station_m', 'abstand_m')]
+        if (stand.get('gebogen') is not True
+                or not isinstance(stand.get('weg_bereit'), bool)
+                or not all(not isinstance(z, bool) and isinstance(z, int) and z >= 0
+                           for z in ganz)
+                or not all(not isinstance(m, bool) and isinstance(m, (int, float))
+                           and math.isfinite(m) and m >= 0.0 for m in meter)):
+            return None
+        ergebnis.update({'gebogen': True, 'anfrage': ganz[0],
+                         'weg_bereit': stand['weg_bereit'],
+                         'stueckwechsel': ganz[1], 'weg_punkte': ganz[2],
+                         'weg_m': float(meter[0]), 'station_m': float(meter[1]),
+                         'abstand_m': float(meter[2])})
+    return ergebnis
 
 
 class _Scan:
@@ -314,7 +363,11 @@ class FreikommenAblauf:
                  scan_alter_s=SCAN_ALTER_S, stand_alter_s=STAND_ALTER_S,
                  stillstand_s=STILLSTAND_S,
                  ohne_fortschritt_s=OHNE_FORTSCHRITT_S,
-                 fortschritt_m=FORTSCHRITT_M, drehring_m=befund.DREHRING_M):
+                 fortschritt_m=FORTSCHRITT_M, drehring_m=befund.DREHRING_M,
+                 gebogen=False):
+        if not isinstance(gebogen, bool):
+            raise ValueError('gebogen muss true oder false sein')
+        self.gebogen = gebogen
         self.befehl_mps = _positive(befehl_mps, 'befehl_mps')
         if self.befehl_mps > FREIKOMMEN_MAX_RUECK_MPS + 1e-12:
             raise ValueError(
@@ -378,6 +431,15 @@ class FreikommenAblauf:
         self._zeit_grenze = None
         self._ring_frei = 0
         self._gleichlauf_seit = None
+        # Gebogenes Freikommen (Commit G4)
+        self._v_ist = 0.0
+        self._w_ist = 0.0
+        self._anfrage_nr = secrets.randbelow(2 ** 30) + 1
+        self.anfrage_ausgang = None    # vom Knoten zu senden (Nummer)
+        self._weg_text = None
+        self._phase = None             # anfrage, wartet, folgt
+        self._folger = None
+        self._befehl = None            # (v, w) dieses Takts oder None
         self.log = []
 
     # -- Eingaben -------------------------------------------------------
@@ -393,6 +455,7 @@ class FreikommenAblauf:
             return
         self._pose = (x, y, yaw)
         self._odom_zeit = now
+        self._v_ist, self._w_ist = v, w
         if abs(v) <= FREIKOMMEN_RUHE_MPS and abs(w) <= FREIKOMMEN_RUHE_RADPS:
             if self._steht_seit is None:
                 self._steht_seit = now
@@ -434,6 +497,10 @@ class FreikommenAblauf:
     def tor_befehl(self, now, v, w):
         self.verlauf.tor(v, w, now)
 
+    def weg_eingang(self, now, text):
+        """Eingefrorener Weg des Fahrtors (Text; gelesen erst zur Anfrage)."""
+        self._weg_text = text if isinstance(text, str) else None
+
     # -- Anfrage --------------------------------------------------------
     @property
     def laeuft(self):
@@ -462,6 +529,9 @@ class FreikommenAblauf:
         self._start_pose = None
         self._ring_frei = 0
         self._gleichlauf_seit = None
+        self._phase = None
+        self._folger = None
+        self._befehl = None
         return self.anfrage
 
     def abbrechen(self, now, anfrage):
@@ -511,7 +581,10 @@ class FreikommenAblauf:
             if self.zustand == 'prueft':
                 self._pruefen(now)
             elif self.zustand == 'faehrt_zurueck':
-                self._zurueck(now)
+                if self.gebogen:
+                    self._zurueck_gebogen(now)
+                else:
+                    self._zurueck(now)
             elif self.zustand == 'haelt_an':
                 self._anhalten(now)
         except Exception as fehler:  # noqa: BLE001 - jeder Fehler: Nullen, Ende
@@ -520,6 +593,8 @@ class FreikommenAblauf:
             if self.laeuft:
                 self._ende(now, 'eingang_alt', nullen=True)
         if self.zustand == 'faehrt_zurueck':
+            if self.gebogen:
+                return self._befehl
             return -self.befehl_tempo(now)
         if self._nullen > 0:
             self._nullen -= 1
@@ -562,6 +637,15 @@ class FreikommenAblauf:
         self.stellen.halt(x, y)
         if not self.stellen.rueckfahrt_erlaubt(self._tor_rueckfahrten()):
             return self._ende(now, 'versuche')
+        if self.gebogen:
+            # Vorschau entlang des Wegs erst, wenn das Tor den Weg schickt
+            self._tor_vorher = self._tor_rueckfahrten()
+            self.zustand = 'faehrt_zurueck'
+            self._phase = 'anfrage'
+            self._seit = now
+            self._aktiv = False
+            self._ring_frei = 0
+            return None
         vorschau = min(
             befund.haltebereich_vorschau_m(
                 s.punkte, FREIKOMMEN_HALTEBEREICH, FREIKOMMEN_HALT_MEHR_ALS,
@@ -633,6 +717,141 @@ class FreikommenAblauf:
         if now > self._zeit_grenze:
             return self._ende(now, 'zeit', nullen=True)
         return None
+
+    def _zurueck_gebogen(self, now):
+        """Gebogen (Commit G4): anfragen, Weg lesen, folgen (ENTWURF_GEBOGEN.md 3)."""
+        self._befehl = None
+        if not self._fahrt_laeuft() and _fresh(self._status_zeit, now, STATUS_ALTER_S):
+            return self._ende(now, 'mission_beendet', nullen=True)
+        if not self._eingaenge_frisch(now, 1):
+            return self._ende(now, 'eingang_alt', nullen=True)
+        tor = self._tor
+        if self._phase == 'anfrage':
+            self._anfrage_nr = self._anfrage_nr % (2 ** 31 - 2) + 1
+            self.anfrage_ausgang = self._anfrage_nr
+            self._phase = 'wartet'
+            self._seit = now
+            return None
+        if self._phase == 'wartet':
+            weg = None
+            if self._weg_text is not None:
+                try:
+                    weg = freikommen_weg.Weg.aus_json(self._weg_text, self._anfrage_nr)
+                except ValueError:
+                    weg = None
+            if weg is None:
+                if (tor.get('gebogen') and tor.get('anfrage') == self._anfrage_nr
+                        and not tor.get('weg_bereit') and not tor['aktiv']
+                        and tor['sperrgrund']):
+                    return self._gebogen_abgelehnt(now, tor)
+                if now - self._seit >= TOR_ANTWORT_S:
+                    return self._ende(now, 'tor_gesperrt', nullen=True,
+                                      tor_grund=tor['sperrgrund'] or 'keine_antwort')
+                return None
+            return self._gebogen_folgen_beginnen(now, weg)
+        # folgt
+        if not self._aktiv:
+            if tor['rueckfahrten'] > self._tor_vorher:
+                self._aktiv = True
+                self.stellen.rueckfahrt()
+                self.log.append(('warn', (
+                    f'Freikommen (gebogen): Rueckfahrt {self.stellen.je_fahrt} in dieser '
+                    f'Fahrt, Weg {self._folger.weg.laenge:.2f} m Gehaeuseweg, bis Station '
+                    f'{self._folger.s_ende:.2f} m.')))
+            elif (not tor['aktiv'] and tor['sperrgrund']
+                  and now - self._seit >= TOR_ANTWORT_S):
+                return self._gebogen_tor_ende(now, tor)
+        elif not tor['aktiv']:
+            if tor['sperrgrund'] in ('weg', ''):
+                return self._anhalten_beginnen(now)
+            return self._gebogen_tor_ende(now, tor)
+        # Anlauf-Sicherung: Gleichlauf laut Stand des Tors
+        if tor['aktiv'] and tor.get('gleichlauf') is True:
+            if self._gleichlauf_seit is None:
+                self._gleichlauf_seit = now
+        else:
+            self._gleichlauf_seit = None
+        x, y, _yaw = self._pose
+        self.strecke_m = math.hypot(x - self._start_pose[0], y - self._start_pose[1])
+        folger = self._folger
+        befehl = folger.befehl(now, self._pose,
+                               freikommen_weg.gtempo(self._v_ist, self._w_ist),
+                               self._gleichlauf_seit)
+        if befehl is None:
+            return self._anhalten_beginnen(now)
+        gefahren = folger.weg.laenge - folger.s
+        if (self._aktiv and gefahren >= freikommen_spur.RUECK_MIN_M - 1e-9
+                and self._ring_frei >= DREHRING_SCANS):
+            return self._anhalten_beginnen(now)
+        s_f, t_f = self._fortschritt
+        if s_f - folger.s >= self.fortschritt_m:
+            self._fortschritt = (folger.s, now)
+        elif now - t_f > OHNE_FORTSCHRITT_GEBOGEN_S:
+            if gefahren >= freikommen_spur.RUECK_MIN_M - 1e-9:
+                return self._anhalten_beginnen(now)
+            letzter = self._scans[-1]
+            if letzter.halt is not None and letzter.halt > FREIKOMMEN_HALT_MEHR_ALS:
+                return self._ende(now, 'haltebereich_belegt', nullen=True)
+            return self._ende(now, 'ohne_fortschritt', nullen=True)
+        if now > self._zeit_grenze:
+            return self._ende(now, 'zeit', nullen=True)
+        self._befehl = befehl
+        return None
+
+    def _gebogen_folgen_beginnen(self, now, weg):
+        """Weg da: Vorschau des Haltebereichs entlang des Wegs, dann folgen."""
+        scans = [s for s in self._scans if s.gueltig]
+        if not scans:
+            return self._ende(now, 'eingang_alt', nullen=True)
+        vorschau = min(befund.haltebereich_vorschau_weg(
+            s.punkte, weg, weg.laenge, self._pose, FREIKOMMEN_HALTEBEREICH,
+            FREIKOMMEN_HALT_MEHR_ALS) for s in scans)
+        s_min = 0.0
+        if vorschau < weg.laenge - 1e-9:
+            # Haltebereich waere unterwegs belegt: nur bis dorthin, mit zwei
+            # Anhaltewegen Abstand; reicht die Achse dann nicht mehr fuer den
+            # Mindestweg, keine Rueckfahrt
+            s_min = weg.laenge - vorschau + 2.0 * freikommen_spur.ANHALTEWEG_M
+            stellen = [s_min] + [weg.laenge - k * 0.01
+                                 for k in range(int(weg.laenge / 0.01) + 1)
+                                 if weg.laenge - k * 0.01 > s_min]
+            x, y, _g = self._pose
+            achs = max(math.hypot(p[0] - x, p[1] - y)
+                       for p in (weg.lage_bei(s) for s in stellen))
+            if achs < freikommen_weg.ACHS_MIN_M - 1e-9:
+                return self._ende(now, 'haltebereich_belegt', nullen=True,
+                                  untergrund=befund.UNTERGRUND_WUERDE_BELEGT)
+        self._folger = rueckfolger.Rueckfolger(weg, s_min=s_min)
+        self._vorschau_m = vorschau
+        self._phase = 'folgt'
+        self._seit = now
+        self._start_pose = self._pose
+        self._fortschritt = (weg.laenge, now)
+        self._gleichlauf_seit = None
+        wechsel = freikommen_weg.stueckwechsel(weg.lagen)
+        # Frist unter der des Fahrtors (dort OHNE_FORTSCHRITT_S, hier kuerzer)
+        self._zeit_grenze = (now + freikommen_weg.frist_s(weg.laenge, wechsel)
+                             - freikommen_weg.OHNE_FORTSCHRITT_S + OHNE_FORTSCHRITT_GEBOGEN_S)
+        return None
+
+    def _gebogen_abgelehnt(self, now, tor):
+        """Das Fahrtor hat die Anfrage abgelehnt (kein Weg)."""
+        grund = tor['sperrgrund']
+        kennwort = GEBOGEN_ANFRAGE_KENNWORT.get(grund)
+        if kennwort is None:
+            return self._ende(now, 'tor_gesperrt', nullen=True, tor_grund=grund)
+        tor_grund = ''
+        if kennwort == 'keine_spur':
+            tor_grund = (grund if grund == freikommen_weg.GRUND_LAGE_NEBEN_SPUR
+                         else tor['spur_grund'])
+        return self._ende(now, kennwort, nullen=True, tor_grund=tor_grund)
+
+    def _gebogen_tor_ende(self, now, tor):
+        """Das Fahrtor hat den ersten Befehl abgelehnt oder die Rueckfahrt beendet."""
+        grund = tor['sperrgrund']
+        if grund in TOR_EIGENE_KENNWOERTER or grund == freikommen_weg.GRUND_WEG_BELEGT:
+            return self._ende(now, grund, nullen=True)
+        return self._ende(now, 'tor_gesperrt', nullen=True, tor_grund=grund)
 
     def _freigegeben(self, now, tor):
         """Das Fahrtor hat diese Rueckfahrt freigegeben (Zaehler gestiegen)."""
@@ -760,6 +979,8 @@ class Freikommen(Node):
             'ohne_fortschritt_s': parameter('ohne_fortschritt_s', OHNE_FORTSCHRITT_S),
             'fortschritt_m': parameter('fortschritt_m', FORTSCHRITT_M),
             'drehring_m': parameter('drehring_m', befund.DREHRING_M),
+            # Gebogenes Freikommen (Commit G4); Vorgabe false: wie bisher
+            'gebogen': parameter('gebogen', False),
         }
         themen = {
             'tor_status_topic': parameter('tor_status_topic', '/fahrtor/freikommen_json'),
@@ -807,6 +1028,13 @@ class Freikommen(Node):
         self.create_subscription(
             Twist, themen['regler_topic'], self._on_regler, 10)
         self.create_subscription(Twist, themen['tor_topic'], self._on_tor_befehl, 10)
+        self._anfrage_publisher = None
+        if self.ablauf.gebogen:
+            # Anfrage an das Fahrtor und eingefrorener Weg (dauerhaft, Tiefe 1)
+            self._anfrage_publisher = self.create_publisher(
+                String, FREIKOMMEN_ANFRAGE_THEMA, 10)
+            self.create_subscription(
+                String, FREIKOMMEN_WEG_THEMA, self._on_weg, dauerhaft)
         self.create_timer(1.0 / COMMAND_RATE_HZ, self._on_tick)
         self.create_timer(1.0 / STATUS_RATE_HZ, self._on_status_timer)
         self._action_server = ActionServer(
@@ -815,17 +1043,34 @@ class Freikommen(Node):
             goal_callback=lambda _goal: GoalResponse.ACCEPT,
             cancel_callback=lambda _handle: CancelResponse.ACCEPT,
             callback_group=ReentrantCallbackGroup())
-        self.get_logger().warn(START_LOG.format(
-            strecke=freikommen_spur.RUECK_MAX_M, tempo=self.ablauf.befehl_mps,
-            thema=COMMAND_TOPIC))
+        if self.ablauf.gebogen:
+            self.get_logger().warn(START_LOG_GEBOGEN.format(
+                strecke=freikommen_weg.WEG_MAX_M, tempo=rueckfolger.ZIEL_MPS,
+                rad=rueckfolger.RAD_ZIEL_MPS, thema=COMMAND_TOPIC))
+        else:
+            self.get_logger().warn(START_LOG.format(
+                strecke=freikommen_spur.RUECK_MAX_M, tempo=self.ablauf.befehl_mps,
+                thema=COMMAND_TOPIC))
         with self._lock:
             self._veroeffentlichen(immer=True)
 
     # -- Ausgaben -------------------------------------------------------
-    def _senden(self, v):
+    def _senden(self, befehl):
+        """v (gerade) oder (v, w) (gebogen) auf den Eingang Freikommen."""
         message = Twist()
-        message.linear.x = float(v)
+        if isinstance(befehl, tuple):
+            message.linear.x, message.angular.z = float(befehl[0]), float(befehl[1])
+        else:
+            message.linear.x = float(befehl)
         self._command_publisher.publish(message)
+
+    def _anfrage_senden(self):
+        nummer = self.ablauf.anfrage_ausgang
+        if nummer is None or self._anfrage_publisher is None:
+            return
+        self.ablauf.anfrage_ausgang = None
+        self._anfrage_publisher.publish(String(data=json.dumps(
+            {'schema': FREIKOMMEN_ANFRAGE_SCHEMA, 'anfrage': int(nummer)})))
 
     def _veroeffentlichen(self, immer=False):
         """Stand bei Aenderung (und mit ``immer``); Log des Ablaufs ausgeben."""
@@ -842,6 +1087,7 @@ class Freikommen(Node):
     def _on_tick(self):
         with self._lock:
             befehl = self.ablauf.tick(time.monotonic())
+            self._anfrage_senden()
             if befehl is not None:
                 self._senden(befehl)
             self._veroeffentlichen()
@@ -867,6 +1113,10 @@ class Freikommen(Node):
     def _on_regler(self, message):
         with self._lock:
             self.ablauf.regler(time.monotonic(), message.linear.x, message.angular.z)
+
+    def _on_weg(self, message):
+        with self._lock:
+            self.ablauf.weg_eingang(time.monotonic(), message.data)
 
     def _on_tor_befehl(self, message):
         with self._lock:

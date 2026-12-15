@@ -415,3 +415,54 @@ def test_rand_aus_vorausschau_und_raster():
     """0,10 m Vorausschau + 0,05 m Raster; beim Drehen 0,2 rad x 0,41 m + 0,05."""
     assert fb.RAND_M == pytest.approx(0.10 + 0.05)
     assert fb.RAND_M >= 0.2 * 0.41 + 0.05
+
+
+# ---------------------------------------------------------------------------
+#  Vorschau des Haltebereichs entlang des Wegs (gebogen, Commit G4)
+# ---------------------------------------------------------------------------
+def _weg_aus_lagen(lagen):
+    from robot_navigation import freikommen_weg as fw
+    sigma = [0.0]
+    for a, b in zip(lagen, lagen[1:]):
+        sigma.append(sigma[-1] + fw.eckenabstand(a, b))
+    return fw.Weg(lagen, sigma)
+
+
+def test_vorschau_weg_frei_bis_zum_anfang():
+    from robot_navigation.cmd_vel_mission_gate import (
+        FREIKOMMEN_HALT_MEHR_ALS, FREIKOMMEN_HALTEBEREICH)
+    weg = _weg_aus_lagen([(-0.378 + 0.01 * i, 0.0, 0.0) for i in range(38)] + [(0.0, 0.0, 0.0)])
+    q = weg.lagen[-1]
+    # nichts in Reichweite: der ganze Weg, auch das Stueck unter 1 cm am Anfang
+    assert fb.haltebereich_vorschau_weg([], weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH,
+                                            FREIKOMMEN_HALT_MEHR_ALS) == pytest.approx(weg.laenge)
+
+
+def test_vorschau_weg_beim_zurueckdrehen_schwenkt_der_haltebereich():
+    """Nach 30 Grad Drehen links: Beim Zurueckdrehen schwenkt StopVorne nach
+    rechts und fasst Punkte, die heute rechts vor dem Bug liegen."""
+    import math
+    from robot_navigation.cmd_vel_mission_gate import (
+        FREIKOMMEN_HALT_MEHR_ALS, FREIKOMMEN_HALTEBEREICH)
+    lagen = [(0.0, 0.0, math.radians(k)) for k in range(31)]
+    weg = _weg_aus_lagen(lagen)
+    q = weg.lagen[-1]
+    # Punkte, die vor dem Drehen (Gier 0) mitten in StopVorne lagen
+    welt = [(0.37 + dx, dy) for dx in (-0.02, 0.0, 0.02) for dy in (-0.10, -0.05, 0.0)]
+    c, s = math.cos(q[2]), math.sin(q[2])
+    punkte = [(c * x + s * y, -s * x + c * y, 0.0) for x, y in welt]
+    assert fb.punkte_im_haltebereich(punkte, FREIKOMMEN_HALTEBEREICH) <= FREIKOMMEN_HALT_MEHR_ALS
+    vorschau = fb.haltebereich_vorschau_weg(
+        punkte, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH, FREIKOMMEN_HALT_MEHR_ALS)
+    assert 0.0 < vorschau < weg.laenge - 0.02
+    # weiter links (dorthin dreht er nicht zurueck): der ganze Weg frei
+    links = [(c * x + s * y, -s * x + c * y, 0.0)
+             for x, y in ((0.10 + dx, 0.45 + dy) for dx in (-0.02, 0.0, 0.02)
+                          for dy in (0.0, 0.03))]
+    assert fb.haltebereich_vorschau_weg(
+        links, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH,
+        FREIKOMMEN_HALT_MEHR_ALS) == pytest.approx(weg.laenge)
+    # schon jetzt belegt: 0
+    voll = [(0.37, 0.0, 0.0)] * 4
+    assert fb.haltebereich_vorschau_weg(
+        voll, weg, weg.laenge, q, FREIKOMMEN_HALTEBEREICH, FREIKOMMEN_HALT_MEHR_ALS) == 0.0

@@ -1,0 +1,333 @@
+"""ROS-frei: Rueckfolger des gebogenen Freikommens (Commit G4).
+
+docs/handkartierung/ENTWURF_GEBOGEN.md 3 und 6. Der Knoten ``freikommen``
+folgt mit diesem Baustein dem Weg, den das Fahrtor eingefroren hat
+(``freikommen_weg.Weg``), rueckwaerts vom jetzigen Stand bis kurz vor den
+Anfang. Das Fahrtor prueft jeden Befehl (Wert, Grenze je Rad, Rampe,
+Richtung, Vorschau, Anlauf und Gleichlauf je Rad) und jede Odometrie
+(Station); der Rueckfolger soll so fahren, dass keine dieser Pruefungen
+anschlaegt, und haelt dafuer Abstand zu jeder Grenze:
+
+- **Richtung:** je Takt die Richtung (v, R_Bug x w), die Amadeus nach
+  ``VORAUS_M`` Gehaeuseweg am naechsten am Weg haelt; geprueft werden die
+  Rueckwaertsrichtung des Wegs und Abweichungen bis 30 Grad, kleine
+  Abweichungen bevorzugt. Nie vorwaerts.
+- **Tempo:** im Anlauf ``KNOTEN_ANLAUF_MPS`` Gehaeusetempo (wie das gerade
+  Paket), nach dem Gleichlauf, den das Tor meldet, die Rampe bis
+  ``ZIEL_MPS``; jedes Rad hoechstens ``RAD_ZIEL_MPS``; vor dem Ende des Wegs
+  und vor einem Richtungswechsel eines Rads langsamer.
+- **Richtungswechsel eines Rads** (Drehen <-> Fahren): Das Tor beginnt dann
+  einen neuen Anlauf (hoechstens 0,010 m/s, bis beide Raeder wieder folgen;
+  ein noch nicht bestaetigtes Rad darf hoechstens 0,006 m/s in die falsche
+  Richtung laufen). Darum bremst der Rueckfolger vorher auf das Anlauftempo,
+  wartet, bis Amadeus laut Odometrie langsam ist, wechselt dann und bleibt
+  langsam, bis das Tor nach dem Wechsel neu Gleichlauf meldet.
+- **Rampe** je Achse mit ``RAMPE_ANTEIL`` der Grenze des Tors je Takt (zwei
+  Befehle des Knotens koennen zwischen zwei Takten des Tors liegen).
+- **Ende:** bei Station ``ENDE_M`` (zwei Anhaltewege des Tors plus 1 cm)
+  oder an einer Grenze ``s_min`` (Vorschau des Haltebereichs entlang des
+  Wegs).
+
+Alle Werte sind Masse von Amadeus und Grenzen des Fahrtors, keine Werte
+einer Wohnung (KONZEPT 10.14).
+"""
+
+import math
+from typing import Optional, Sequence, Tuple
+
+from robot_navigation import freikommen_gleichlauf as gl
+from robot_navigation import freikommen_weg as fw
+
+# Gehaeusetempo nach dem Gleichlauf: unter V_K (0,049) mit Abstand fuer
+# Rundung auf Motor-U/min und Regelfehler.
+ZIEL_MPS = 0.045
+# Jedes Rad hoechstens so schnell: unter RAD_MAX_MPS (0,036) mit Abstand.
+RAD_ZIEL_MPS = 0.034
+# Anlauf wie der Knoten des geraden Pakets (unter ANLAUF_MAX_MPS 0,010).
+ANLAUF_MPS = gl.KNOTEN_ANLAUF_MPS
+# Takt des Knotens (COMMAND_RATE_HZ 20).
+TAKT_S = 0.05
+# Rampe je Takt: Anteil der Grenze des Tors (A_V, A_W). Unter der Haelfte:
+# Zwischen zwei Takten des Tors (dt bis 0,05 s) koennen zwei Befehle liegen.
+RAMPE_ANTEIL = 0.45
+# Ende: zwei Anhaltewege des Tors (Station endet bei 2 x ANHALTEWEG_M) plus 1 cm.
+ENDE_M = 2.0 * fw.ANHALTEWEG_M + 0.01
+# Bremsweg vor dem Ende und vor einem Richtungswechsel: Verzoegerung der
+# Rampe des Knotens (KNOTEN_RAMPE_MPS2) und Latenz bis zum Antrieb.
+BREMS_MPS2 = gl.KNOTEN_RAMPE_MPS2
+LATENZ_S = fw.T_LAT_S
+# Richtungswahl: Vorausschau in Gehaeuseweg und gepruefte Abweichungen.
+VORAUS_M = 0.03
+KANDIDATEN_GRAD = (0.0, -5.0, 5.0, -10.0, 10.0, -20.0, 20.0, -30.0, 30.0)
+# Kleine Abweichung von der Wegrichtung bevorzugt: 1 mm je 10 Grad.
+WINKEL_GEWICHT_M_JE_RAD = 0.001 / math.radians(10.0)
+# Keine Richtung, in der ein Rad fast steht (Drehen um ein Rad): Nach einem
+# Richtungswechsel bestaetigt das Tor ein Rad nur, wenn es laeuft; ein Rad mit
+# Sollwert nahe null (Rundung auf Motor-U/min: unter 0,33 mm/s null) laeuft
+# nicht, und der Anlauf endete nach 3 s (anlauf). Das langsamere Rad laeuft
+# mindestens mit diesem Anteil des schnelleren.
+RAD_VERHAELTNIS_MIN = 0.3
+# Ein Rad gilt als stehend unter diesem Sollwert (eine Stufe der Rundung
+# auf Motor-U/min ist 0,65 mm/s).
+RAD_NULL_MPS = 0.001
+# Vor einem Richtungswechsel: Befehl hoechstens im Anlauftempo und laut
+# Odometrie (Gehaeusetempo) hoechstens so schnell, so lange (dann laeuft das
+# wechselnde Rad hoechstens etwa 0,004 m/s, unter den 0,006 m/s, die das Tor
+# einem noch nicht bestaetigten Rad in der falschen Richtung erlaubt).
+# Angehalten wird dafuer nicht: Null beendet im Tor die Rueckfahrt, und ein
+# stehendes, bestaetigtes Rad gilt dort als „folgt nicht“ (gleichlauf).
+# Nach dem Wechsel Anlauf, bis das Tor fruehestens so lange danach wieder
+# Gleichlauf meldet (sein Stand kommt bei Aenderung, sonst mit 5 Hz).
+# Um einen Wechsel herum: halbes Anlauftempo, bis das Tor danach wieder
+# Gleichlauf meldet (neu, nicht ein Stand von vor dem Wechsel). Steht das wechselnde Rad noch (Servo: meist 0,15 s, bis
+# 1 s und mehr), dreht das andere Amadeus um das stehende Rad; die Bugecke
+# wandert dabei 1,362-mal so weit wie das laufende Rad
+# (freikommen_gleichlauf.HEBEL_STEHENDES_RAD), bei 0,004 m/s und 1 s etwa
+# 5 mm. Vor dem Wechsel haelt es das Ueberfahren der Wechselstelle klein.
+# Eine Stufe der Rundung auf Motor-U/min ist 0,65 mm/s; 0,004 m/s sind
+# 6 U/min.
+NACH_WECHSEL_MPS = 0.004
+WECHSEL_RUHE_MPS = NACH_WECHSEL_MPS + 0.002
+WECHSEL_RUHE_S = 0.2
+# Vorausschau auf einen Richtungswechsel eines Rads entlang des Wegs: so weit
+# reicht der Bremsweg von ZIEL_MPS auf das Anlauftempo sicher.
+WECHSEL_VORAUS_M = 0.06
+
+
+def _vorzeichen(wert: float) -> int:
+    if wert > RAD_NULL_MPS:
+        return 1
+    if wert < -RAD_NULL_MPS:
+        return -1
+    return 0
+
+
+def rad_zeichen(v: float, w: float) -> Tuple[int, int]:
+    """Vorzeichen der Sollwerte beider Raeder (0: steht)."""
+    links, rechts = fw.raeder(v, w)
+    return _vorzeichen(links), _vorzeichen(rechts)
+
+
+def tor_zeichen(v: float, w: float) -> Tuple[int, int]:
+    """Vorzeichen der Radsollwerte, wie das Fahrtor sie zaehlt (Gleichlauf:
+    jeder Wert ueber 1e-9)."""
+    return tuple(1 if r > 1e-9 else (-1 if r < -1e-9 else 0) for r in fw.raeder(v, w))
+
+
+def nullen(v: float, w: float) -> Tuple[float, float]:
+    """Radsollwerte unter RAD_NULL_MPS auf genau null (dann zaehlt das Tor fuer
+    dieses Rad keine Richtung; kein Pendeln um null loest einen Wechsel aus).
+    Stuenden damit beide Raeder, bleibt der Befehl (Null hiesse im Tor Ende)."""
+    links, rechts = fw.raeder(v, w)
+    l0 = 0.0 if abs(links) < RAD_NULL_MPS else links
+    r0 = 0.0 if abs(rechts) < RAD_NULL_MPS else rechts
+    if l0 == 0.0 and r0 == 0.0:
+        return v, w
+    return 0.5 * (l0 + r0), (r0 - l0) / fw.SPURWEITE_M
+
+
+def _zusammen(alt: Sequence[int], neu: Sequence[int]) -> Tuple[int, int]:
+    """Neue Vorzeichen, wo ungleich null, sonst die alten."""
+    return tuple(n if n else a for n, a in zip(neu, alt))
+
+
+def wechselt(alt: Sequence[int], neu: Sequence[int]) -> bool:
+    """Kehrt ein Rad sein Vorzeichen (beide Werte ungleich null)?"""
+    return any(a and n and a != n for a, n in zip(alt, neu))
+
+
+def auf_gtempo(v: float, w: float, g: float) -> Tuple[float, float]:
+    """(v, w) in derselben Richtung mit Gehaeusetempo g."""
+    g0 = fw.gtempo(v, w)
+    if g0 <= 1e-12 or g <= 0.0:
+        return 0.0, 0.0
+    return v * g / g0, w * g / g0
+
+
+def rad_begrenzt(v: float, w: float, rad_max: float = RAD_ZIEL_MPS) -> Tuple[float, float]:
+    """(v, w) verkleinert, bis kein Rad schneller als rad_max ist."""
+    rad = max(abs(r) for r in fw.raeder(v, w))
+    if rad <= rad_max or rad <= 1e-12:
+        return v, w
+    return v * rad_max / rad, w * rad_max / rad
+
+
+def rampe(v: float, w: float, aus: Sequence[float],
+          anteil: float = RAMPE_ANTEIL, takt_s: float = TAKT_S) -> Tuple[float, float]:
+    """Vom letzten Befehl hoechstens anteil x Grenze des Tors je Takt und Achse.
+
+    Die ganze Aenderung wird gleichmaessig verkuerzt (wie der Glaetter mit
+    scale_velocities), nicht jede Achse fuer sich: So ist der Befehl eine
+    Mischung aus altem Befehl und Ziel, und ein Rad wechselt seine Richtung
+    nur, wenn auch das Ziel sie wechselt (jeder Radsollwert ist linear in v
+    und w).
+    """
+    dv, dw = fw.A_V * takt_s * anteil, fw.A_W * takt_s * anteil
+    av, aw = abs(v - aus[0]), abs(w - aus[1])
+    eta = min(1.0, dv / av if av > 1e-12 else 1.0, dw / aw if aw > 1e-12 else 1.0)
+    return aus[0] + eta * (v - aus[0]), aus[1] + eta * (w - aus[1])
+
+
+def bremsgrenze(rest_m: float) -> float:
+    """Hoechstes Gehaeusetempo, mit dem auf rest_m noch auf null gebremst wird."""
+    if rest_m <= 0.0:
+        return 0.0
+    # rest = g * LATENZ + g^2 / (2 a)  ->  g
+    a = BREMS_MPS2
+    return max(0.0, -a * LATENZ_S + math.sqrt((a * LATENZ_S) ** 2 + 2.0 * a * rest_m))
+
+
+class Rueckfolger:
+    """Folgt einem eingefrorenen Weg rueckwaerts (Zeit monoton in s).
+
+    ``befehl`` je Takt mit der jetzigen Lage (Odometrierahmen des Wegs), dem
+    gemessenen Gehaeusetempo und der Zeit, seit der das Tor ohne
+    Unterbrechung Gleichlauf meldet (None: meldet keinen). Liefert (v, w)
+    oder None, sobald der Weg zu Ende ist (dann sendet der Knoten Nullen).
+    """
+
+    def __init__(self, weg: fw.Weg, s_min: float = 0.0):
+        self.weg = weg
+        self.s = weg.laenge
+        self.s_ende = max(ENDE_M, float(s_min))
+        self.abstand = 0.0
+        self.aus = (0.0, 0.0)
+        self.zeichen_soll = (0, 0)     # Vorzeichen der Raeder der letzten Richtung
+        self.rad_richtung = (0, 0)     # Vorzeichen der Raeder, wie das Tor sie sah
+        self.wechsel_at = None         # Zeit des letzten Richtungswechsels
+        self.ruhig_seit = None
+        self.ende = False
+        self.wechsel = 0
+
+    # -- Station ---------------------------------------------------------
+    def station(self, q: Sequence[float]) -> float:
+        """Stelle des Wegs, nur rueckwaerts (Fenster wie freikommen_weg.Station)."""
+        d, s = self.weg.match(q, self.s - fw.FENSTER_RUECK_M,
+                              self.s + fw.FENSTER_VOR_M, bevorzugt=self.s)
+        self.abstand = d
+        self.s = min(self.s, s)
+        return self.s
+
+    # -- Richtung --------------------------------------------------------
+    def _rueckrichtung(self, s: float) -> Tuple[float, float]:
+        """Rueckwaertsrichtung des Wegs bei s als (v, w), Gehaeusetempo 1."""
+        vf, wf = self.weg.richtung(min(max(s - 0.004, 0.004), self.weg.laenge - 0.004))
+        return -vf, -wf
+
+    def richtung(self, q: Sequence[float]) -> Tuple[float, float]:
+        """Beste Richtung (v, w) mit Gehaeusetempo 1 (Abschnitt Richtung)."""
+        v0, w0 = self._rueckrichtung(self.s)
+        phi0 = math.atan2(fw.R_BUG_M * w0, v0)
+        bester = None
+        ersatz = None
+        for grad in KANDIDATEN_GRAD:
+            phi = phi0 + math.radians(grad)
+            v, w = math.cos(phi), math.sin(phi) / fw.R_BUG_M
+            if v > 1e-9:
+                continue                               # nie vorwaerts
+            v, w = auf_gtempo(v, w, 1.0)
+            links, rechts = (abs(r) for r in fw.raeder(v, w))
+            verhaeltnis = min(links, rechts) / max(links, rechts, 1e-12)
+            if verhaeltnis < RAD_VERHAELTNIS_MIN:
+                if ersatz is None or verhaeltnis > ersatz[0]:
+                    ersatz = (verhaeltnis, v, w)
+                continue                               # ein Rad stuende fast
+            p = fw.bewege(q, v, w, VORAUS_M)           # VORAUS_M Gehaeuseweg
+            d, _s = self.weg.match(p, self.s - VORAUS_M - fw.FENSTER_RUECK_M,
+                                   self.s + fw.FENSTER_VOR_M)
+            kosten = d + WINKEL_GEWICHT_M_JE_RAD * abs(math.radians(grad))
+            if bester is None or kosten < bester[0]:
+                bester = (kosten, v, w)
+        if bester is None:
+            return (ersatz[1], ersatz[2]) if ersatz is not None else (v0, w0)
+        return bester[1], bester[2]
+
+    # -- Befehl ----------------------------------------------------------
+    def _wechsel_abstand(self) -> float:
+        """Gehaeuseweg bis zum naechsten Richtungswechsel eines Rads entlang des
+        Wegs (bis WECHSEL_VORAUS_M voraus; sonst unendlich)."""
+        jetzt = rad_zeichen(*self._rueckrichtung(self.s))
+        s = self.s - 0.005
+        while s > max(self.s - WECHSEL_VORAUS_M, self.s_ende):
+            if wechselt(jetzt, rad_zeichen(*self._rueckrichtung(s))):
+                return self.s - s
+            s -= 0.005
+        return math.inf
+
+    def befehl(self, jetzt: float, q: Sequence[float], tempo_gemessen: float,
+               gleichlauf_seit: Optional[float]) -> Optional[Tuple[float, float]]:
+        if self.ende:
+            return None
+        self.station(q)
+        rest = self.s - self.s_ende
+        if rest <= 0.0:
+            self.ende = True
+            self.aus = (0.0, 0.0)
+            return None
+        # Tempo: Anlauf, Rampe nach dem Gleichlauf, Bremsen vor Ende und Wechsel
+        # Nach einem Wechsel zaehlt nur ein Gleichlauf, den das Tor danach neu
+        # meldet: Der Knoten sah ihn erst nach dem Wechsel (dazwischen meldete
+        # das Tor den neuen Anlauf, mindestens BESTAETIGUNG_S lang); ein
+        # Gleichlauf von vorher (Stand mit Verzug) beginnt vor dem Wechsel.
+        nach_wechsel = (self.wechsel_at is None or (
+            gleichlauf_seit is not None and gleichlauf_seit > self.wechsel_at))
+        if not nach_wechsel:
+            g = NACH_WECHSEL_MPS
+        elif gleichlauf_seit is None:
+            g = ANLAUF_MPS
+        else:
+            g = gl.knoten_tempo_mps(ZIEL_MPS, max(0.0, jetzt - gleichlauf_seit))
+        g = min(g, max(ANLAUF_MPS, bremsgrenze(rest)) if rest > 0.005 else ANLAUF_MPS)
+        # vor einem Richtungswechsel eines Rads bis dorthin auf das Anlauftempo
+        bis_wechsel = self._wechsel_abstand()
+        if math.isfinite(bis_wechsel):
+            g = min(g, NACH_WECHSEL_MPS + bremsgrenze(bis_wechsel))
+        v, w = self.richtung(q)
+        neu = rad_zeichen(v, w)
+        if wechselt(self.zeichen_soll, neu):
+            # Richtungswechsel eines Rads: erst im Anlauftempo und langsam
+            langsam = (fw.gtempo(*self.aus) <= NACH_WECHSEL_MPS + 1e-9
+                       and tempo_gemessen <= WECHSEL_RUHE_MPS)
+            if not langsam:
+                self.ruhig_seit = None
+            elif self.ruhig_seit is None:
+                self.ruhig_seit = jetzt
+            if not langsam or jetzt - self.ruhig_seit < WECHSEL_RUHE_S:
+                # in der alten Richtung weiter, hoechstens halbes Anlauftempo
+                v, w = auf_gtempo(*self.aus, min(fw.gtempo(*self.aus), NACH_WECHSEL_MPS))
+                return self._senden(jetzt, *rampe(v, w, self.aus))
+            self.ruhig_seit = None
+            g = min(g, NACH_WECHSEL_MPS)
+        else:
+            self.ruhig_seit = None
+        self.zeichen_soll = _zusammen(self.zeichen_soll, neu)
+        v, w = rad_begrenzt(*auf_gtempo(v, w, g))
+        # Rampe je Achse, danach noch einmal die Grenze je Rad (die Rampe kann
+        # das Verhaeltnis der Achsen verschieben)
+        return self._senden(jetzt, *rad_begrenzt(*rampe(v, w, self.aus)))
+
+    def _senden(self, jetzt: float, v: float, w: float) -> Tuple[float, float]:
+        """Letzter Schritt jedes Befehls: nie vorwaerts, winzige Radsollwerte null,
+        und jeder Richtungswechsel eines Rads, wie das Tor ihn sieht, nur im
+        Anlauftempo (danach Anlauf, bis das Tor wieder Gleichlauf meldet)."""
+        v, w = nullen(min(v, 0.0), w)
+        zeichen = tor_zeichen(v, w)
+        # Sicherung: ein Wechsel, den die Richtung nicht vorsah, wird null statt
+        # Gegenrichtung (sonst begaenne im Tor ein Anlauf, der nicht abgewartet ist)
+        links, rechts = fw.raeder(v, w)
+        rad = [links, rechts]
+        for i in (0, 1):
+            if (zeichen[i] and self.rad_richtung[i] and zeichen[i] != self.rad_richtung[i]
+                    and self.zeichen_soll[i] != zeichen[i]):
+                rad[i] = 0.0
+        if rad != [links, rechts] and (rad[0] or rad[1]):
+            v, w = 0.5 * (rad[0] + rad[1]), (rad[1] - rad[0]) / fw.SPURWEITE_M
+            zeichen = tor_zeichen(v, w)
+        if wechselt(self.rad_richtung, zeichen):
+            if fw.gtempo(v, w) > ANLAUF_MPS + 1e-9:
+                v, w = auf_gtempo(v, w, ANLAUF_MPS)
+            self.wechsel_at = jetzt
+            self.wechsel += 1
+        self.rad_richtung = _zusammen(self.rad_richtung, zeichen)
+        self.aus = (v, w)
+        return v, w

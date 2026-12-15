@@ -1098,7 +1098,10 @@ def test_radgeometrie_wie_base_hardware():
 # Seit Commit G2 laedt das Fahrtor den Baustein (wirksam nur mit dem
 # Unterschalter allow_freikommen_gebogen). Jeder weitere Nutzer kommt mit
 # seinem eigenen Commit in diese Liste.
-NUTZER_IM_PRODUKT = ['src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py']
+NUTZER_IM_PRODUKT = ['src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py',
+                     # Commit G4: Knoten und Rueckfolger (nur mit gebogen)
+                     'src/robot_navigation/robot_navigation/freikommen.py',
+                     'src/robot_navigation/robot_navigation/freikommen_rueckfolger.py']
 
 
 def test_nur_bekannte_nutzer_im_produkt_laden_das_modul():

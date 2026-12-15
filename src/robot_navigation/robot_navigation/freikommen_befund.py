@@ -202,6 +202,57 @@ def haltebereich_vorschau_m(punkte: Sequence[Punkt],
     return bester
 
 
+def haltebereich_vorschau_weg(punkte: Sequence[Punkt], weg, s_jetzt: float,
+                              q: Sequence[float],
+                              polygon: Sequence[Tuple[float, float]],
+                              mehr_als: int, schritt_m: float = 0.01) -> float:
+    """Wie weit Amadeus dem eingefrorenen Weg rueckwaerts folgen kann, bevor
+    StopVorne belegt waere (gebogenes Freikommen, Commit G4).
+
+    ``punkte``: Laserpunkte in base_link der jetzigen Lage ``q`` (Rahmen des
+    Wegs, eingefrorener Weg des Fahrtors). Je Lage des Wegs vom Stand ``s_jetzt``
+    rueckwaerts im Abstand ``schritt_m`` (Gehaeuseweg) werden die Punkte in
+    diese Lage umgerechnet und im Polygon gezaehlt; beim Zurueckdrehen
+    schwenkt der Haltebereich seitlich und kann einen Pfosten fassen.
+    Ergebnis: groesster Gehaeuseweg (Vielfaches von ``schritt_m`` oder
+    ``s_jetzt``, wenn auch der Anfang des Wegs frei ist), bis zu dem jede Lage
+    hoechstens ``mehr_als`` Punkte hat; 0, wenn der Haltebereich schon jetzt
+    belegt ist.
+    """
+    if not (_endlich(s_jetzt, schritt_m) and schritt_m > 0.0 and s_jetzt >= 0.0):
+        raise ValueError('s_jetzt und schritt_m muessen endlich sein, Schritt > 0')
+    punkte = list(punkte)
+    if punkte_im_haltebereich(punkte, polygon) > mehr_als:
+        return 0.0
+    x0, y0, g0 = (float(v) for v in q)
+    c0, s0 = math.cos(g0), math.sin(g0)
+    reichweite = max(math.hypot(px, py) for px, py in polygon) + s_jetzt
+    welt = []
+    for p in punkte:
+        px, py = p[0], p[1]
+        if math.hypot(px, py) <= reichweite:
+            welt.append((x0 + c0 * px - s0 * py, y0 + s0 * px + c0 * py))
+    bester = 0.0
+    schritt = 1
+    while True:
+        # Schritte von schritt_m, der letzte bis genau zum Anfang des Wegs
+        s = max(0.0, s_jetzt - schritt * schritt_m)
+        xk, yk, gk = weg.lage_bei(s)
+        ck, sk = math.cos(gk), math.sin(gk)
+        zahl = 0
+        for wx, wy in welt:
+            dx, dy = wx - xk, wy - yk
+            if turn_area.inside_polygon(ck * dx + sk * dy, -sk * dx + ck * dy, polygon):
+                zahl += 1
+        if zahl > mehr_als:
+            break
+        bester = s_jetzt - s
+        if s <= 0.0:
+            break
+        schritt += 1
+    return bester
+
+
 # ---------------------------------------------------------------------------
 #  Befehle und Anlass
 # ---------------------------------------------------------------------------
