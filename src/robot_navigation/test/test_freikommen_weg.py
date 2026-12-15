@@ -740,6 +740,54 @@ def test_ohne_raeder_und_rueckwaerts():
     assert o.gruende[-1] == 'rueckwaerts' and o.a.spur.leer
 
 
+@pytest.mark.parametrize('kriechen_s', [0.6, 1.0, 1.4, 3.0])
+def test_kriechen_vor_dem_halt_wird_aufgenommen(kriechen_s):
+    """Befund der Gegenpruefung (Reihe FG, fg_g4s4_nordb_sueda): Amadeus wird
+    vor dem Halt langsamer als AUFNAHME_V und rollt noch einige Millimeter.
+    Die jetzige Lage bleibt dicht am juengsten Punkt, der Weg wird frei."""
+    o = Odom(Aufnahme()).fahren(6.0, 0.1, 0.0).fahren(kriechen_s, 0.009, 0.0)
+    assert set(o.gruende) == {''}
+    q = (o.x, o.y, o.g)
+    assert fw.eckenabstand(o.a.spur.punkte[-1][:3], q) <= fw.PUNKT_M
+    r = fw.rueckweg(o.a.spur, q, o.t)
+    assert r.zulaessig, r.grund
+
+
+def test_langsam_rueckwaerts_und_stand_kommen_nicht_in_die_spur():
+    # langsam rueckwaerts (ueber RUECKWAERTS_V): kein Punkt, und die Lage
+    # liegt dann neben der Spur (keine Rueckfahrt)
+    o = Odom(Aufnahme()).fahren(6.0, 0.1, 0.0)
+    n = len(o.a.spur.punkte)
+    o.fahren(2.0, -0.009, 0.0)
+    assert len(o.a.spur.punkte) == n
+    assert fw.rueckweg(o.a.spur, (o.x, o.y, o.g), o.t).grund == fw.GRUND_LAGE_NEBEN_SPUR
+    # im Stand (auch mit v = 0 und kleiner Lageaenderung unter PUNKT_M) weder
+    # Punkt noch Zeit: die Spur altert
+    o = Odom(Aufnahme()).fahren(6.0, 0.1, 0.0)
+    n, t0 = len(o.a.spur.punkte), o.a.spur.juengste_zeit
+    o.fahren(fw.SPUR_ALTER_S + 1.0, 0.0001, 0.0)
+    assert len(o.a.spur.punkte) == n and o.a.spur.juengste_zeit == t0
+    assert fw.rueckweg(o.a.spur, (o.x, o.y, o.g), o.t).grund == fw.GRUND_SPUR_ZU_ALT
+
+
+def test_kriechen_nur_wenn_raeder_und_lage_vorwaerts_sagen():
+    """Widersprechen sich Raeder und Lage, kommt kein Punkt dazu: Lage 3 cm
+    zurueck bei v = 0 (etwa ein Sprung der Odometrie), oder Lage 1,5 cm
+    vorwaerts bei v leicht rueckwaerts."""
+    o = Odom(Aufnahme()).fahren(6.0, 0.1, 0.0)
+    n = len(o.a.spur.punkte)
+    t, x, y = o.t, o.x, o.y
+    for k in range(1, 31):
+        assert o.a.odom(t + k / 30.0, x - 0.001 * k, y, 0.0, 0.0, 0.0, 0.0, 0.0) == ''
+    assert len(o.a.spur.punkte) == n
+    o2 = Odom(Aufnahme()).fahren(6.0, 0.1, 0.0)
+    n2 = len(o2.a.spur.punkte)
+    t, x, y = o2.t, o2.x, o2.y
+    for k in range(1, 16):
+        assert o2.a.odom(t + k / 30.0, x + 0.001 * k, y, 0.0, -0.005, 0.0, 0.0, 0.0) == ''
+    assert len(o2.a.spur.punkte) == n2
+
+
 def test_drehpruefung_werte():
     d = Drehpruefung()
     assert d.odom(0.0, 0.5, 0.36)                        # 0,14 <= 0,3*0,5 + 0,02

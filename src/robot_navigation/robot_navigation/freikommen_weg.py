@@ -431,6 +431,16 @@ class Lagenspur:
     def juengste_zeit(self) -> Optional[float]:
         return self._juengste_zeit
 
+    def vor_dem_juengsten(self, x: float, y: float, gier: float) -> bool:
+        """Liegt die Lage mindestens ``PUNKT_M`` (Ecken) vom juengsten Punkt und
+        die Achse vor ihm (in seiner Blickrichtung)?"""
+        if not self._punkte:
+            return False
+        jx, jy, jg, _t = self._punkte[-1]
+        if eckenabstand((jx, jy, jg), (x, y, gier)) < PUNKT_M - 1e-12:
+            return False
+        return (x - jx) * math.cos(jg) + (y - jy) * math.sin(jg) > 0.0
+
     @property
     def letzter_grund(self) -> str:
         """Grund des letzten Leerens (vor der ersten Aufnahme keine_spur)."""
@@ -630,6 +640,14 @@ class Aufnahme:
             self.spur.aufnehmen(x, y, gier, zeit)
         elif art == 'rueckwaerts':
             return self._leeren(GRUND_RUECKWAERTS)
+        elif v >= 0.0 and self.spur.vor_dem_juengsten(x, y, gier):
+            # Kriechen unter AUFNAHME_V vor dem Halt (Befund der Gegenpruefung
+            # vom 15.12.2026, Reihe FG): Ohne diese Lagen lag die jetzige Lage
+            # nach einem langsamen Auslauf mehr als PUNKT_M neben dem juengsten
+            # Punkt (lage_neben_spur), das gerade Paket haette zurueckgesetzt.
+            # Nur vorwaerts und nur, wenn Amadeus wirklich weiter ist: Im Stand
+            # mit Rauschen kommt kein Punkt und keine Zeit dazu.
+            self.spur.aufnehmen(x, y, gier, zeit)
         return ''
 
 
