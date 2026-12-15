@@ -3306,3 +3306,18 @@ Gegenprobe wird gezählt. Die Karte bleibt zu Hause (Regel 5): Auf die
 Frage, ob erst gespielte Grundrisse kommen und die echte Wohnung später nur
 als Gegenprobe am Jetson, antwortete er „Ja so vorgehen“. Die Karte kommt
 also in keine Cloud-Sitzung.
+
+**Nachtrag 15.12.2026 – Gebogenes Zurücksetzen wieder aufgenommen, enge
+Türen danach (Projektinhaber)** (KONZEPT 10.26). Nach dem Planer-Versuch auf
+der Familie G4 (kleinerer Radius im Planer: weniger Ankünfte, der Regler
+bleibt dann vor der Tür hängen; KONZEPT 2.30) entschied er wörtlich: „gehe
+nach der Auswertung das gebogene zurücksetzen an und wenn das fertig ist
+überlegen wir uns was für enge türen“. Damit ist 10.20 aufgehoben. Der
+Sicherheitsentwurf vom 13.12. lag nur im Arbeitsordner einer früheren
+Sitzung und ging verloren; er ist aus dem Regelbaustein, der Zusammenfassung
+im Sitzungsverlauf und dem Commit-Plan wiederhergestellt und liegt jetzt im
+Repository (`docs/handkartierung/ENTWURF_GEBOGEN.md`). Lehre: Entwürfe, auf
+die spätere Commits sich berufen, gehören ins Repository, nicht nur in den
+Arbeitsordner einer Sitzung. Gebaut wird mit eigenem Unterschalter (Vorgabe
+aus), zuerst nur in der Simulation; die enge Tür ist danach eine eigene
+Aufgabe.

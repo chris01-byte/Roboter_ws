@@ -712,6 +712,35 @@ Dieselben 24 Fahrten mit den Schaltern wie am Roboter (Wiederfinden
   nicht, hilft an Türen im Bogen aber praktisch nie; die Hebel sind das
   gebogene Zurücksetzen und das Durchfahren enger Türen.
 
+### 2.30 Planer-Versuch auf G4 (Simulation, 15.12.2026)
+
+Christopher: „dann ist das problem doch klar, es muss die grenze im planer so
+verändert werden damit er bei schmalen türen links und rechts noch genug
+platz hat“. Versuch in der Cloud, nicht im Produkt (eigene Arbeitszweige,
+nicht gepusht): dieselben 24 Fahrten der Familie G4 mit geändertem Planer der
+Raumfahrt (`nav2_raumfahrt.yaml`, globale Kostenkarte).
+
+| | angekommen | Regler „collision ahead“ vor der Tür | Planer ohne Weg (vor / während der Fahrt) | Berührung |
+|---|---|---|---|---|
+| heute, Lauf 1 und 2 | 6 und 5 | 13 und 14 | 3+1 und 3+2 | 0 |
+| V1: Radius 0,25 statt 0,28 m | 2 | 20 | 2+0 | 0 |
+| V2: dazu Aufblähung 0,60 m, Abfall 2,0 (Weg zur Türmitte) | 3 | 21 | 0+0 | 0 |
+
+- Der Planer findet mit kleinerem Radius öfter einen Weg durch enge Türen,
+  dann bleibt aber der Regler davor hängen, auch vor Türen ab 0,72 m, die
+  vorher gingen (davor hängen geblieben, je Breite 0,66/0,69/0,72–0,87 m:
+  heute 6/6/1 und 6/7/0, V1 5/6/6, V2 4/9/3).
+- **Folgerung:** Die Grenze nur im Planer zu senken hilft nicht; der
+  Engpass ist der Regler mit seiner Kontur und seiner Kollisionsprüfung.
+  Das ist Vorarbeit für die Aufgabe „enge Türen“ (10.26), nichts davon geht
+  ins Produkt.
+- **Fehler der Simulation gefunden und behoben (`67d7602`):** Seit `7b667e6`
+  zeichnete die Anlage den Fahrweg nur mit `freikommen=true` auf. In der
+  zweiten Grundlinie, der zweiten Freikommen-Reihe nur teilweise (20 statt
+  50 Hz), und in V1/V2 fehlen deshalb Türdurchfahrten und der engste
+  Abstand während der Fahrt; Ankunft, Ursachen und Berührung stammen aus
+  der Welt und gelten.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -1923,6 +1952,33 @@ Grundrisse aus den gemessenen Arten von Stellen, je mit Streuung (G4). Die
 echte Wohnung kommt erst danach als Gegenprobe am Jetson dazu; dafür muss
 die Simulation dort laufen (eigener Auftrag, eigene Freigabe des Bereichs:
 nur bei ruhendem Roboter, ohne `base_hardware`).
+
+### 10.26 Gebogenes Zurücksetzen wieder aufgenommen, enge Türen danach (15.12.2026)
+
+**Zwischenfrage des Projektinhabers:** „Ich dachte, das gebogene
+Zurücksetzen hast du jetzt schon getestet. Und warum sind wir insgesamt so
+schlecht bei den Läufen?“ Der Agent hat erklärt: Es ist seit 10.20 nicht
+gebaut; Hauptursache der Fehlschläge sind die engen Türen. Danach der
+Planer-Versuch (2.30).
+
+**Entscheidung des Projektinhabers** (wörtlich): „gehe nach der Auswertung
+das gebogene zurücksetzen an und wenn das fertig ist überlegen wir uns was
+für enge türen“.
+
+Umsetzung (Agent):
+
+- 10.20 ist damit aufgehoben: Das gebogene Zurücksetzen wird gebaut, nach
+  dem Entwurf vom 13.12., der verloren ging und in
+  [ENTWURF_GEBOGEN.md](ENTWURF_GEBOGEN.md) wiederhergestellt ist (Regel,
+  Commitfolge G1b bis G13, neu: Ablauf Knoten–Fahrtor, Grenze je Rad, Frist
+  aus dem Baum von heute).
+- Eigener Unterschalter `freikommen_gebogen` (Vorgabe aus, nur mit
+  `freikommen`); Simulation auf G4 mit echten Rückfahrten; am Roboter
+  nichts, bis die Simulation trägt, mit Antrieb erst nach eigener
+  Antriebsprobe und eigener festgehaltener Freigabe.
+- Gebaut wird Lesart A (das Zurückdrehen zählt zu den 0,4 m); die Frage an
+  den Projektinhaber dazu bleibt offen (ENTWURF_GEBOGEN.md 10).
+- Danach, gemeinsam: was es für enge Türen braucht (2.30 als Vorarbeit).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

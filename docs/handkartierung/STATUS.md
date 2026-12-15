@@ -1,5 +1,25 @@
 # Handkartierung in der App – aktueller Status
 
+**15.12.2026: Gebogenes Zurücksetzen wird gebaut** (Christopher: „gehe
+nach der Auswertung das gebogene zurücksetzen an und wenn das fertig ist
+überlegen wir uns was für enge türen“, KONZEPT 10.26). Kein Auftrag am
+Roboter; K-6p bleibt wie festgehalten.
+- **Planer-Versuch auf G4 (KONZEPT 2.30):** kleinerer Radius im Planer
+  (V1) oder dazu Weg zur Türmitte (V2): angekommen 2 und 3 statt 6 und 5;
+  der Planer findet öfter einen Weg, der Regler bleibt dann vor der Tür
+  hängen. Die Grenze nur im Planer hilft nicht. Nichts davon im Produkt.
+- **Fehler der Simulation behoben (`67d7602`):** Fahrweg wurde seit
+  `7b667e6` nur mit `freikommen=true` aufgezeichnet (Türdurchfahrten,
+  engster Abstand der Fahrt fehlten).
+- **Entwurf wiederhergestellt:** [ENTWURF_GEBOGEN.md](ENTWURF_GEBOGEN.md)
+  (der vom 13.12. ging verloren).
+- **Gebaut (Cloud, Schalter aus):** G1b Grenze je Rad 0,036 m/s und Frist
+  aus dem Baum von 18 s (`ed92422`); G2 Fahrtor mit Unterschalter
+  `allow_freikommen_gebogen` (`a90ea1c`); G3 Laser im Weg (`b724315`). Je
+  mit Tests und Gegenproben.
+- **Nächster Schritt:** G4 (Knoten folgt dem Weg rückwärts), dann Start-
+  Verdrahtung und Simulation auf G4 mit echten Rückfahrten.
+
 **14.12.2026 (spät): Auftrag K-6p festgehalten** (Christopher: „Ja,
 schreibe K-6p“). Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P),
 ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
