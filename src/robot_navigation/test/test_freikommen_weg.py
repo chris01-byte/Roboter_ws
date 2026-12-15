@@ -1095,9 +1095,15 @@ def test_radgeometrie_wie_base_hardware():
     assert fw.GETRIEBE == p['gear_ratio']
 
 
-def test_niemand_im_produkt_laedt_das_modul():
-    """Noch ohne Wirkung: kein Paket, keine Startdatei, kein Einstiegspunkt
-    nennt freikommen_weg (nur dieses Modul selbst und Tests)."""
+# Seit Commit G2 laedt das Fahrtor den Baustein (wirksam nur mit dem
+# Unterschalter allow_freikommen_gebogen). Jeder weitere Nutzer kommt mit
+# seinem eigenen Commit in diese Liste.
+NUTZER_IM_PRODUKT = ['src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py']
+
+
+def test_nur_bekannte_nutzer_im_produkt_laden_das_modul():
+    """Kein Paket, keine Startdatei, kein Einstiegspunkt nennt freikommen_weg
+    ausser den bekannten Nutzern (dieses Modul selbst und Tests aussen vor)."""
     treffer = []
     for pfad in (REPO / 'src').rglob('*'):
         if not pfad.is_file() or pfad.suffix not in ('.py', '.xml', '.yaml', '.cfg', '.sh'):
@@ -1106,7 +1112,7 @@ def test_niemand_im_produkt_laedt_das_modul():
             continue
         if 'freikommen_weg' in pfad.read_text(encoding='utf-8', errors='replace'):
             treffer.append(str(pfad.relative_to(REPO)))
-    assert treffer == []
+    assert sorted(treffer) == sorted(NUTZER_IM_PRODUKT)
     for datei in (REPO / 'tools' / 'kartierung' / 'start_raumfahrt.sh',
                   REPO / 'tools' / 'kartierung' / 'raumfahrt_pruefen.py',
                   REPO / 'tools' / 'kartierung' / 'freikommen_probe.py'):

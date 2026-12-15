@@ -304,10 +304,12 @@ NEUE_SCHALTER_AUS = {
     # die Grenzen des Umsehens werden nur mit true deklariert. Paket
     # Freikommen, Commit F2: kurz gerade rueckwaerts auf der eigenen Spur;
     # Themen nur mit true. KONZEPT 10.22: HWT-Sperre ohne Erkunder loesbar
-    # (Raumfahrt setzt true; mit false wie vorher).
+    # (Raumfahrt setzt true; mit false wie vorher). Commit G2: Unterschalter
+    # gebogenes Freikommen (nur mit allow_freikommen; Themen nur mit true).
     'cmd_vel_mission_gate': {'allow_look_around_unseen_rear': False,
                              'allow_freikommen': False,
-                             'hwt_release_without_explorer': False},
+                             'hwt_release_without_explorer': False,
+                             'allow_freikommen_gebogen': False},
     # Paket Wiederfinden, Commit 10: Lagepruefung als Freigabebedingung;
     # Commit 11: Bewegung ohne Befehl als Schatten; Commit 17: im Stand neu
     # suchen; Commit 21: Bewegung ohne Befehl entzieht die Freigabe (Zusatz

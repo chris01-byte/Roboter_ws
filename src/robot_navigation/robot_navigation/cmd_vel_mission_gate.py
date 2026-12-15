@@ -29,6 +29,7 @@ from robot_navigation.tf_reception import receive_current_tf
 from robot_navigation import turn_area
 from robot_navigation import freikommen_spur
 from robot_navigation import freikommen_gleichlauf
+from robot_navigation import freikommen_weg
 from robot_navigation.localization_contract import (
     CONTINUITY_EPOCH_MAX_AGE_S, decode_continuity_epoch)
 
@@ -892,6 +893,83 @@ def _values_finite(values):
         and math.isfinite(value) for value in values)
 
 
+# ---------------------------------------------------------------------------
+# Freikommen gebogen (Commit G2, docs/handkartierung/ENTWURF_GEBOGEN.md 3 und
+# 4): die eben gefahrene Bewegung rueckwaerts rueckgaengig machen, auch Boegen
+# und Drehen auf der Stelle. Unterschalter allow_freikommen_gebogen (Vorgabe
+# false, nur mit allow_freikommen). Regel: freikommen_weg (G1, G1b). Der
+# Knoten fragt an, das Tor friert den Weg ein und veroeffentlicht ihn, der
+# Knoten folgt; das Tor prueft jeden Befehl und jede Odometrie gegen den Weg
+# und erzeugt nie einen Befehl. Mit false legt das Tor nichts davon an.
+# ---------------------------------------------------------------------------
+FREIKOMMEN_GEBOGEN_STAND_SCHEMA = 'fahrtor_freikommen.v2'
+FREIKOMMEN_ANFRAGE_SCHEMA = 'freikommen_anfrage.v1'
+# Feste Themen (kein Parameter, wie FREIKOMMEN_RAD_THEMA).
+FREIKOMMEN_ANFRAGE_THEMA = '/fahrtor/freikommen_anfrage'
+FREIKOMMEN_WEG_THEMA = '/fahrtor/freikommen_weg'
+# So lange nach dem Einfrieren muss der erste Befehl kommen: Der Knoten liest
+# den Weg (dauerhaft, Tiefe 1) und sendet im naechsten Takt (20 Hz).
+FREIKOMMEN_WEG_BEREIT_S = 1.0
+# Eingang: Gehaeusetempo hoechstens V_K; beim Drehen auf der Stelle
+# |w| hoechstens V_K / Abstand der Bugecke (0,127 rad/s).
+FREIKOMMEN_GEBOGEN_MAX_W = freikommen_weg.V_K / freikommen_weg.R_BUG_M
+# Gruende, die es nur mit dem Unterschalter gibt (Stand sperrgrund).
+FREIKOMMEN_GEBOGEN_GRUENDE = (
+    'keine_anfrage', 'weg_verfallen', freikommen_weg.GRUND_LAGE_NEBEN_SPUR,
+    freikommen_weg.GRUND_HAND, freikommen_weg.GRUND_RAEDER_FEHLEN,
+    freikommen_weg.GRUND_UMKEHR, freikommen_weg.GRUND_RAMPE,
+    freikommen_weg.GRUND_RICHTUNG, freikommen_weg.GRUND_VORSCHAU,
+    freikommen_weg.GRUND_RAD_ZU_SCHNELL)
+
+
+def freikommen_gebogen_checked(value, allow_freikommen):
+    """Unterschalter allow_freikommen_gebogen beim Start pruefen.
+
+    true nur mit allow_freikommen true (dieselben Bedingungen: bestaetigte
+    Lage, keine andere Bewegungsquelle). Mit false keine neue Bedingung.
+    """
+    if not isinstance(value, bool):
+        raise ValueError('allow_freikommen_gebogen muss true oder false sein')
+    if not value:
+        return False
+    if allow_freikommen is not True:
+        raise ValueError(
+            'allow_freikommen_gebogen:=true verlangt allow_freikommen:=true')
+    return True
+
+
+def freikommen_gebogen_values_valid(values):
+    """Rueckwaerts mit Drehung: -V_K <= v <= 0, |w| <= MAX_W, sonst null.
+
+    Gehaeusetempo, Grenze je Rad, Rampe, Richtung und Vorschau prueft das Tor
+    danach gegen den eingefrorenen Weg (freikommen_weg.befehl_grund).
+    """
+    if not _values_finite(values):
+        return False
+    linear_x, angular_z = values[0], values[5]
+    return (-freikommen_weg.V_K - 1e-9 <= linear_x <= 1e-9
+            and abs(angular_z) <= FREIKOMMEN_GEBOGEN_MAX_W + 1e-9
+            and all(abs(value) <= 1e-9 for value in values[1:5]))
+
+
+def freikommen_anfrage_lesen(text):
+    """Anfrage des Knotens: ganze Zahl 1 bis 2^31-1 oder None (fail-closed)."""
+    if not isinstance(text, str) or len(text) > 256:
+        return None
+    try:
+        anfrage = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if (not isinstance(anfrage, dict)
+            or anfrage.get('schema') != FREIKOMMEN_ANFRAGE_SCHEMA):
+        return None
+    nummer = anfrage.get('anfrage')
+    if (isinstance(nummer, bool) or not isinstance(nummer, int)
+            or not 1 <= nummer <= 2 ** 31 - 1):
+        return None
+    return nummer
+
+
 def freikommen_values_valid(values):
     """Nur gerade rueckwaerts: -0,036 <= v <= 0, alle anderen Anteile 0."""
     if not _values_finite(values):
@@ -1185,6 +1263,11 @@ class CmdVelMissionGate(Node):
         self.declare_parameter(
             'allow_freikommen', False,
             descriptor=ParameterDescriptor(read_only=True))
+        # Unterschalter gebogenes Freikommen (Commit G2, ENTWURF_GEBOGEN.md):
+        # Vorgabe false, nur mit allow_freikommen, nur beim Start setzbar.
+        self.declare_parameter(
+            'allow_freikommen_gebogen', False,
+            descriptor=ParameterDescriptor(read_only=True))
         # HWT-Sperre ohne Erkunder loesen (Raumfahrt, KONZEPT 10.22); nur
         # beim Start setzbar, Vorgabe false: wie vorher.
         self.declare_parameter(
@@ -1300,6 +1383,9 @@ class CmdVelMissionGate(Node):
             self._require_localization, self._allow_explore,
             self._allow_localization_search, self._allow_stage3_diagnostic,
             self._require_near_field, self._room_motion_without_near_field)
+        self._allow_freikommen_gebogen = freikommen_gebogen_checked(
+            self.get_parameter('allow_freikommen_gebogen').value,
+            self._allow_freikommen)
         self._hwt_release_without_explorer = hwt_release_checked(
             self.get_parameter('hwt_release_without_explorer').value,
             self._allow_explore, self._allow_localization_search,
@@ -1831,6 +1917,8 @@ class CmdVelMissionGate(Node):
             f'{freikommen_gleichlauf.ECKE_MAX_M * 1000:.0f} mm neben der Spur, '
             f'Gehaeuse hoechstens {freikommen_gleichlauf.TEMPO_MAX_MPS:.3f} m/s. '
             'Hinter Amadeus sieht der Laser nichts.')
+        if getattr(self, '_allow_freikommen_gebogen', False) is True:
+            self._setup_freikommen_gebogen()
 
     def _init_freikommen_state(self):
         self._freikommen_spur = freikommen_spur.Spur()
@@ -1879,6 +1967,11 @@ class CmdVelMissionGate(Node):
 
     def _freikommen_clear(self, now, reason):
         """Spur verwerfen (nur eine volle Spur: der erste Grund bleibt stehen)."""
+        if self._freikommen_gebogen_on():
+            # Gebogen: Aufnahme und ein eingefrorener, noch nicht befahrener
+            # Weg gelten nicht mehr (fail-closed)
+            self._gebogen_clear(reason)
+            return
         if not self._freikommen_spur.leer:
             self._freikommen_spur.leeren(reason, now)
             self._freikommen_track_reason = reason
@@ -1896,6 +1989,11 @@ class CmdVelMissionGate(Node):
         self._freikommen_gleichlauf = None
         self._freikommen_block = reason
         self._publisher.publish(Twist())
+        if self._freikommen_gebogen_on():
+            self._gebogen_station = None
+            self._gebogen_frist = None
+            self._gebogen_aus = (0.0, 0.0)
+            self._gebogen_aus_at = now
         self.get_logger().warn(
             'Freikommen beendet'
             + (f': {reason}' if reason else ' (Befehl beendet, Amadeus steht)')
@@ -1908,6 +2006,8 @@ class CmdVelMissionGate(Node):
             self._freikommen_spur.leeren('fehler', now)
             self._freikommen_track_reason = 'fehler'
             self._freikommen_spur_epoch = None
+            if self._freikommen_gebogen_on():
+                self._gebogen_clear('fehler')
             self._freikommen_end(now, 'fehler')
             self._freikommen_block = 'fehler'
         finally:
@@ -1924,6 +2024,22 @@ class CmdVelMissionGate(Node):
         try:
             values = (message.linear.x, message.linear.y, message.linear.z,
                       message.angular.x, message.angular.y, message.angular.z)
+            if self._freikommen_gebogen_on():
+                if not freikommen_gebogen_values_valid(values):
+                    self._freikommen_command = Twist()
+                    self._freikommen_command_time = None
+                    if self._freikommen_active:
+                        self._freikommen_end(now, 'befehl_ungueltig')
+                    self._freikommen_block = 'befehl_ungueltig'
+                    self._publisher.publish(Twist())
+                    self.get_logger().error(
+                        'Freikommen-Befehl verworfen: nur rueckwaerts bis '
+                        f'{freikommen_weg.V_K:.3f} m/s, Drehung bis '
+                        f'{FREIKOMMEN_GEBOGEN_MAX_W:.3f} rad/s, sonst null.')
+                    return
+                self._freikommen_command = message
+                self._freikommen_command_time = now
+                return
             if not freikommen_values_valid(values):
                 self._freikommen_command = Twist()
                 self._freikommen_command_time = None
@@ -1980,7 +2096,12 @@ class CmdVelMissionGate(Node):
             self._freikommen_epoch_data = data
             self._freikommen_epoch_time = now
             current = decode_continuity_epoch(data)
-            if (not self._freikommen_spur.leer
+            if self._freikommen_gebogen_on():
+                if ((not self._gebogen_aufnahme.spur.leer
+                     or self._gebogen_weg is not None)
+                        and current != self._gebogen_epoch):
+                    self._freikommen_clear(now, 'stetigkeit')
+            elif (not self._freikommen_spur.leer
                     and current != self._freikommen_spur_epoch):
                 self._freikommen_clear(now, 'stetigkeit')
             if (self._freikommen_active
@@ -2024,6 +2145,9 @@ class CmdVelMissionGate(Node):
                 self._freikommen_standing_since = None
             elif self._freikommen_standing_since is None:
                 self._freikommen_standing_since = now
+            if self._freikommen_gebogen_on():
+                self._gebogen_on_odom(now, x, y, yaw, v, w)
+                return
             if self._freikommen_active:
                 start = self._freikommen_start
                 self._freikommen_driven_m = math.hypot(x - start[0], y - start[1])
@@ -2146,6 +2270,8 @@ class CmdVelMissionGate(Node):
         Verwerfen nach Zustand, Ende einer Aktivierung, sonst hoechstens eine
         Aktivierung je Anfrage. Nur mit allow_freikommen aufgerufen.
         """
+        if self._freikommen_gebogen_on():
+            return self._gebogen_tick(now, estop_clear, hwt_ready, nav_fresh)
         spur = self._freikommen_spur
         status_fresh = _fresh_at(self._status_time, now, self._status_timeout)
         localization_ok = localization_motion_authorized(
@@ -2309,7 +2435,7 @@ class CmdVelMissionGate(Node):
         return command, wants
 
     def _freikommen_stand(self):
-        return {
+        stand = {
             'schema': FREIKOMMEN_STAND_SCHEMA,
             'aktiv': bool(self._freikommen_active),
             'zulaessig_m': round(float(self._freikommen_allowed_m), 3),
@@ -2324,6 +2450,9 @@ class CmdVelMissionGate(Node):
                 and self._freikommen_gleichlauf is not None
                 and self._freikommen_gleichlauf.gleichlauf),
         }
+        if self._freikommen_gebogen_on():
+            stand.update(self._gebogen_stand())
+        return stand
 
     def _freikommen_publish_stand(self, now):
         """Stand mit 5 Hz und bei jeder Aenderung (eigenes Thema)."""
@@ -2338,6 +2467,369 @@ class CmdVelMissionGate(Node):
             String(data=json.dumps(stand, sort_keys=True)))
         self._freikommen_stand_last = stand
         self._freikommen_stand_at = now
+
+    # ------------------------------------------------------------------
+    # Freikommen gebogen (nur mit allow_freikommen_gebogen, Commit G2)
+    # ------------------------------------------------------------------
+    def _freikommen_gebogen_on(self):
+        return (getattr(self, '_allow_freikommen', False) is True
+                and getattr(self, '_allow_freikommen_gebogen', False) is True)
+
+    def _setup_freikommen_gebogen(self):
+        """Anfrage, Weg-Thema und Zustand (ENTWURF_GEBOGEN.md 3 und 4).
+
+        Feste Themen, keine weiteren Parameter; Grenzen sind Konstanten von
+        freikommen_weg und dieses Moduls.
+        """
+        self._init_freikommen_gebogen_state()
+        latched = QoSProfile(depth=1)
+        latched.reliability = QoSReliabilityPolicy.RELIABLE
+        latched.durability = QoSDurabilityPolicy.TRANSIENT_LOCAL
+        self._freikommen_weg_pub = self.create_publisher(
+            String, FREIKOMMEN_WEG_THEMA, latched)
+        self.create_subscription(
+            String, FREIKOMMEN_ANFRAGE_THEMA, self._on_freikommen_anfrage, 10)
+        self.get_logger().warn(
+            'FREIKOMMEN GEBOGEN freigegeben (allow_freikommen_gebogen): '
+            'Amadeus macht seine eben gefahrene Bewegung rueckwaerts '
+            'rueckgaengig, auch Boegen und Drehen auf der Stelle. Weg je '
+            f'Anfrage ({FREIKOMMEN_ANFRAGE_THEMA}) eingefroren auf '
+            f'{FREIKOMMEN_WEG_THEMA}, hoechstens '
+            f'{freikommen_weg.WEG_MAX_M:.2f} m Gehaeuseweg; jede Ecke '
+            f'hoechstens {freikommen_weg.D_ABBRUCH_M * 1000:.0f} mm neben dem '
+            f'Weg; Gehaeuse hoechstens {freikommen_weg.V_K:.3f} m/s, jedes Rad '
+            f'hoechstens {freikommen_weg.RAD_MAX_MPS:.3f} m/s; Rampe, Richtung '
+            'und Vorschau je Befehl; Raeder gegen Kreisel. Hinter Amadeus '
+            'sieht der Laser nichts.')
+
+    def _init_freikommen_gebogen_state(self):
+        self._gebogen_aufnahme = freikommen_weg.Aufnahme()
+        self._gebogen_epoch = None          # Kennung der Aufnahme
+        self._gebogen_anfrage = None        # noch nicht gerechnete Anfrage
+        self._gebogen_anfrage_n = 0         # zuletzt gerechnete Anfrage
+        self._gebogen_weg = None            # eingefroren, noch nicht befahren
+        self._gebogen_weg_at = None
+        self._gebogen_weg_lage = None
+        self._gebogen_weg_epoch = None
+        self._gebogen_wechsel = 0
+        self._gebogen_station = None        # waehrend der Rueckfahrt
+        self._gebogen_frist = None
+        self._gebogen_aus = (0.0, 0.0)      # zuletzt ausgegebener Befehl
+        self._gebogen_aus_at = None
+        self._gebogen_odom_gier = None      # (Gier, Zeit) der letzten Odometrie
+
+    def _gebogen_clear(self, reason):
+        """Aufnahme und eingefrorenen Weg verwerfen (erster Grund bleibt)."""
+        aufnahme = self._gebogen_aufnahme
+        if not aufnahme.spur.leer:
+            aufnahme.spur.leeren(reason)
+            self._freikommen_track_reason = reason
+        self._gebogen_epoch = None
+        if self._gebogen_weg is not None:
+            self._gebogen_weg = None
+            if not self._freikommen_active:
+                self._freikommen_block = reason
+
+    def _on_freikommen_anfrage(self, message):
+        """Anfrage des Knotens; gerechnet wird im naechsten Takt."""
+        if not self._freikommen_gebogen_on():
+            return
+        now = time.monotonic()
+        try:
+            nummer = freikommen_anfrage_lesen(getattr(message, 'data', None))
+            if nummer is None:
+                self.get_logger().error(
+                    'Freikommen-Anfrage verworfen (unlesbar).')
+                return
+            self._gebogen_anfrage = nummer
+        except Exception as error:  # noqa: BLE001 - neuer Zweig, fail-closed
+            self._freikommen_error(now, error)
+
+    def _gebogen_on_odom(self, now, x, y, yaw, v, w):
+        """Station und Drehpruefung waehrend der Rueckfahrt, sonst Aufnahme."""
+        vorher = self._gebogen_odom_gier
+        self._gebogen_odom_gier = (yaw, now)
+        dth_kreisel = dth_raeder = None
+        if vorher is not None and 0.0 <= now - vorher[1] <= FREIKOMMEN_ODOM_LUECKE_S:
+            dt = now - vorher[1]
+            dth_kreisel = freikommen_weg.wickeln(yaw - vorher[0])
+            rad = self._freikommen_rad
+            if rad is not None and _fresh_at(
+                    self._freikommen_rad_time, now, FREIKOMMEN_RAD_ALTER_S):
+                dth_raeder = (rad[1] - rad[0]) / freikommen_gleichlauf.SPURWEITE_M * dt
+        aufnahme = self._gebogen_aufnahme
+        if self._freikommen_active:
+            station = self._gebogen_station
+            grund = station.odom((x, y, yaw), now)
+            self._freikommen_driven_m = station.gehaeuseweg
+            if grund:
+                self._freikommen_end(now, grund)
+                return
+            if (dth_kreisel is not None and dth_raeder is not None
+                    and not aufnahme.dreh.odom(now, dth_kreisel, dth_raeder)):
+                self._freikommen_end(now, freikommen_weg.GRUND_HAND)
+            return
+        if v < -FREIKOMMEN_RUHE_MPS:
+            # gemessen rueckwaerts ausserhalb einer Rueckfahrt
+            self._freikommen_clear(now, 'rueckwaerts')
+            return
+        # Aufnahme nur im Modus mission (letzter Takt) bei frischer, gleicher
+        # Kennung der Stetigkeit (wie die gerade Spur)
+        if self._mode != 'mission' or dth_kreisel is None:
+            return
+        current = self._freikommen_current_epoch(now)
+        if current is None:
+            return
+        if not aufnahme.spur.leer and current != self._gebogen_epoch:
+            self._freikommen_clear(now, 'stetigkeit')
+        if aufnahme.spur.leer:
+            self._gebogen_epoch = current
+        grund = aufnahme.odom(now, x, y, yaw, v, w, dth_kreisel, dth_raeder)
+        if grund:
+            self._freikommen_track_reason = grund
+            self._gebogen_weg = None
+        elif not aufnahme.spur.leer:
+            self._freikommen_track_reason = ''
+
+    def _gebogen_anfrage_rechnen(self, now, nummer, block, nav_conflict):
+        """Anfrage: Weg einfrieren und veroeffentlichen oder ablehnen."""
+        if nummer == self._gebogen_anfrage_n:
+            return                      # je Anfrage hoechstens eine Rechnung
+        self._gebogen_anfrage_n = nummer
+        self._gebogen_weg = None
+        pose = self._freikommen_pose
+        rueck = None
+        if not block:
+            block = freikommen_aktivierung_sperrgrund(
+                self._freikommen_standing_since, now, nav_conflict,
+                self._freikommen_count, self._freikommen_starts,
+                pose[0], pose[1])
+        if not block:
+            rueck = freikommen_weg.rueckweg(self._gebogen_aufnahme.spur, pose, now)
+            if not rueck.zulaessig:
+                block = rueck.grund or freikommen_weg.GRUND_SPUR_ZU_KURZ
+        if block:
+            self._freikommen_block = block
+            if block in (freikommen_weg.GRUND_KEINE_SPUR,
+                         freikommen_weg.GRUND_SPUR_ZU_KURZ,
+                         freikommen_weg.GRUND_SPUR_ZU_ALT,
+                         freikommen_weg.GRUND_LAGE_NEBEN_SPUR):
+                self._freikommen_track_reason = (
+                    self._freikommen_track_reason or block)
+            self.get_logger().warn(
+                f'Freikommen (gebogen), Anfrage {nummer}: nicht freigegeben: '
+                f'{block} (Spur: {self._freikommen_track_reason or "vorhanden"}).')
+            return
+        weg = freikommen_weg.Weg(rueck.lagen, rueck.sigma)
+        self._gebogen_weg = weg
+        self._gebogen_weg_at = now
+        self._gebogen_weg_lage = tuple(pose)
+        self._gebogen_weg_epoch = self._gebogen_epoch
+        self._gebogen_wechsel = rueck.stueckwechsel
+        self._freikommen_block = ''
+        self._freikommen_allowed_m = weg.laenge
+        self._freikommen_driven_m = 0.0
+        self._freikommen_weg_pub.publish(String(data=weg.als_json(nummer)))
+        self.get_logger().warn(
+            f'Freikommen (gebogen), Anfrage {nummer}: Weg eingefroren, '
+            f'{weg.laenge:.2f} m Gehaeuseweg (Achse {rueck.achsweg_m:.2f} m, '
+            f'Drehen {rueck.drehanteil_m:.2f} m, {rueck.stueckwechsel} '
+            f'Stueckwechsel{", fuer die Frist gekuerzt" if rueck.gekuerzt else ""}); '
+            f'erster Befehl binnen {FREIKOMMEN_WEG_BEREIT_S:.1f} s.')
+
+    def _gebogen_tick(self, now, estop_clear, hwt_ready, nav_fresh):
+        """Ein Takt mit Unterschalter: (Befehl oder None, Befehl liegt an)."""
+        status_fresh = _fresh_at(self._status_time, now, self._status_timeout)
+        localization_ok = localization_motion_authorized(
+            True, self._localization_ready, self._localization_time, now,
+            self._localization_timeout)
+        current_epoch = self._freikommen_current_epoch(now)
+        if estop_clear is not True:
+            self._freikommen_clear(now, 'not_aus')
+        if hwt_ready is not True:
+            self._freikommen_clear(now, 'kreisel')
+        if not status_fresh:
+            self._freikommen_clear(now, 'status_alt')
+        if not localization_ok:
+            self._freikommen_clear(now, 'lage')
+        if current_epoch is None or (
+                (not self._gebogen_aufnahme.spur.leer
+                 or self._gebogen_weg is not None)
+                and current_epoch != self._gebogen_epoch):
+            self._freikommen_clear(now, 'stetigkeit')
+
+        command = self._freikommen_command
+        command_time = self._freikommen_command_time
+        resume_at = getattr(self, '_hwt_resume_at', None)
+        values = (command.linear.x, command.linear.y, command.linear.z,
+                  command.angular.x, command.angular.y, command.angular.z)
+        wants = (
+            _fresh_at(command_time, now, self._command_timeout)
+            and (resume_at is None or command_time > resume_at)
+            and freikommen_gebogen_values_valid(values)
+            and (values[0] < -1e-9 or abs(values[5]) > 1e-9))
+        nav_conflict = bool(nav_fresh) and _nonzero(self._command)
+        if self._freikommen_active:
+            stetigkeit_ok = (current_epoch is not None
+                             and current_epoch == self._freikommen_active_epoch)
+        else:
+            stetigkeit_ok = current_epoch is not None
+        pose = self._freikommen_pose
+        block = freikommen_sperrgrund(
+            estop_clear=estop_clear, hwt_ready=hwt_ready,
+            tf_ready=self._motion_tf_authorized(),
+            status=self._status, status_fresh=status_fresh,
+            localization_ok=localization_ok, stetigkeit_ok=stetigkeit_ok,
+            near_field_ok=(
+                self._near_quality_authorized(now)
+                or freikommen_near_field_waived(
+                    getattr(self, '_room_motion_without_near_field', False),
+                    getattr(self, '_require_near_field', True),
+                    self._freikommen_scan_at, now,
+                    self._explore_sensor_timeout)),
+            scan_ok=_fresh_at(self._freikommen_scan_at, now,
+                              self._explore_sensor_timeout),
+            halt_punkte=self._freikommen_halt_points,
+            odom_ok=(pose is not None and _fresh_at(
+                self._freikommen_odom_time, now, FREIKOMMEN_ODOM_ALTER_S)),
+            raeder_ok=(self._freikommen_rad is not None and _fresh_at(
+                self._freikommen_rad_time, now, FREIKOMMEN_RAD_ALTER_S)))
+        aus_dt = (0.05 if self._gebogen_aus_at is None
+                  else now - self._gebogen_aus_at)
+        if self._freikommen_active:
+            gleichlauf = self._freikommen_gleichlauf
+            station = self._gebogen_station
+            if not block and nav_conflict:
+                block = 'konflikt'
+            if (not block and self._freikommen_coasting_since is None
+                    and now - self._freikommen_active_at > self._gebogen_frist):
+                block = 'zeit'
+            if block:
+                self._freikommen_end(now, block)
+                return None, wants
+            if self._freikommen_coasting_since is None and not wants:
+                # Befehl null oder alt: auslaufen lassen, Ausgang null
+                self._freikommen_coasting_since = now
+            if self._freikommen_coasting_since is not None:
+                if (self._freikommen_standing_since is not None
+                        or now - self._freikommen_coasting_since
+                        >= FREIKOMMEN_AUSLAUF_S):
+                    self._freikommen_end(now, '')
+                    return None, wants
+                block = gleichlauf.befehl(now, 0.0, 0.0)
+                if block:
+                    self._freikommen_end(now, block)
+                    return None, wants
+                return Twist(), wants
+            v, w = command.linear.x, command.angular.z
+            block = freikommen_weg.befehl_grund(
+                station.weg, pose, station.s, v, w, aus=self._gebogen_aus,
+                dt=aus_dt)
+            if not block:
+                links, rechts = freikommen_gleichlauf.rad_tempi(v, w)
+                block = gleichlauf.befehl(now, links, rechts)
+            if block:
+                self._freikommen_end(now, block)
+                return None, wants
+            return command, wants
+        # nicht aktiv: Anfrage rechnen, bereiten Weg verfallen lassen
+        anfrage, self._gebogen_anfrage = self._gebogen_anfrage, None
+        if anfrage is not None:
+            self._gebogen_anfrage_rechnen(now, anfrage, block, nav_conflict)
+        if (self._gebogen_weg is not None
+                and now - self._gebogen_weg_at > FREIKOMMEN_WEG_BEREIT_S):
+            self._gebogen_weg = None
+            self._freikommen_block = 'weg_verfallen'
+            self.get_logger().warn(
+                'Freikommen (gebogen): kein Befehl binnen '
+                f'{FREIKOMMEN_WEG_BEREIT_S:.1f} s nach dem Einfrieren; Weg '
+                'verworfen (weg_verfallen).')
+        if not wants:
+            self._freikommen_attempted = False
+            return None, False
+        if self._freikommen_attempted:
+            # Diese Befehlsfolge ist verbraucht; erst nach null oder Pause neu.
+            return None, wants
+        self._freikommen_attempted = True
+        weg, self._gebogen_weg = self._gebogen_weg, None   # je Weg ein Versuch
+        if weg is None:
+            block = block or 'keine_anfrage'
+        if not block:
+            block = freikommen_aktivierung_sperrgrund(
+                self._freikommen_standing_since, now, nav_conflict,
+                self._freikommen_count, self._freikommen_starts,
+                pose[0], pose[1])
+        if not block and current_epoch != self._gebogen_weg_epoch:
+            block = 'stetigkeit'
+        if not block and (freikommen_weg.eckenabstand(self._gebogen_weg_lage, pose)
+                          > freikommen_weg.PUNKT_M):
+            block = freikommen_weg.GRUND_LAGE_NEBEN_SPUR
+        v, w = command.linear.x, command.angular.z
+        links, rechts = freikommen_gleichlauf.rad_tempi(v, w)
+        if not block and (freikommen_gleichlauf.eckentempo(links, rechts)
+                          > freikommen_gleichlauf.ANLAUF_MAX_MPS + 1e-9):
+            # Anlauf-Sicherung: aus dem Stand hoechstens das Anlauftempo
+            block = freikommen_gleichlauf.GRUND_ANLAUF
+        if not block:
+            block = freikommen_weg.befehl_grund(
+                weg, pose, weg.laenge, v, w, aus=self._gebogen_aus, dt=aus_dt)
+        if block:
+            self._freikommen_block = block
+            self.get_logger().warn(
+                f'Freikommen (gebogen) nicht freigegeben: {block}.')
+            return None, wants
+        x, y, yaw = pose
+        self._freikommen_active = True
+        self._freikommen_coasting_since = None
+        self._freikommen_chain = ()
+        self._freikommen_start = (x, y, yaw)
+        self._freikommen_active_epoch = current_epoch
+        self._freikommen_allowed_m = weg.laenge
+        self._freikommen_driven_m = 0.0
+        self._freikommen_active_at = now
+        self._freikommen_progress = (x, y, now)
+        self._freikommen_count += 1
+        self._freikommen_starts.append((x, y))
+        self._freikommen_block = ''
+        self._freikommen_gleichlauf = freikommen_gleichlauf.Gleichlauf(now)
+        self._gebogen_station = freikommen_weg.Station(weg, zeit=now)
+        self._gebogen_frist = freikommen_weg.frist_s(weg.laenge, self._gebogen_wechsel)
+        block = self._freikommen_gleichlauf.befehl(now, links, rechts)
+        # Die Aufnahme ist verbraucht: eine zweite Rueckfahrt braucht neue
+        # Vorwaertsfahrt (oder Drehen) und ist hoechstens so lang wie diese.
+        self._freikommen_clear(now, 'rueckfahrt')
+        self.get_logger().warn(
+            f'Freikommen {self._freikommen_count} von {FREIKOMMEN_MAX_JE_FAHRT} '
+            f'in dieser Fahrt (gebogen, Anfrage {self._gebogen_anfrage_n}): '
+            f'{weg.laenge:.2f} m Gehaeuseweg, Frist {self._gebogen_frist:.1f} s, '
+            f'ohne Fortschritt hoechstens {freikommen_weg.OHNE_FORTSCHRITT_S:.1f} s.')
+        if block:
+            self._freikommen_end(now, block)
+            return None, wants
+        return command, wants
+
+    def _gebogen_stand(self):
+        """Zusatzfelder des Stands mit Unterschalter (Schema v2)."""
+        station = self._gebogen_station
+        aktiv = bool(self._freikommen_active and station is not None)
+        weg = station.weg if aktiv else self._gebogen_weg
+        return {
+            'schema': FREIKOMMEN_GEBOGEN_STAND_SCHEMA,
+            'gebogen': True,
+            'anfrage': int(self._gebogen_anfrage_n),
+            'weg_bereit': bool(not aktiv and self._gebogen_weg is not None),
+            'weg_m': round(float(weg.laenge) if weg is not None else 0.0, 3),
+            'station_m': round(float(station.s) if aktiv else 0.0, 3),
+            'abstand_m': round(float(station.abstand) if aktiv else 0.0, 4),
+            'stueckwechsel': int(self._gebogen_wechsel),
+        }
+
+    def _gebogen_nach_ausgabe(self, now, command, mode):
+        """Jeder Ausgang: Rampe des naechsten Befehls, Drehpruefung (mission)."""
+        self._gebogen_aus = (float(command.linear.x), float(command.angular.z))
+        self._gebogen_aus_at = now
+        if mode == 'mission':
+            self._gebogen_aufnahme.befehl(now, command.angular.z)
 
     def _on_command(self, message):
         values = (message.linear.x, message.linear.y, message.linear.z,
@@ -3075,6 +3567,11 @@ class CmdVelMissionGate(Node):
             # ein Modus mit hoeherem Rang: die Rueckfahrt endet
             self._freikommen_end(now, 'konflikt')
         self._publisher.publish(command)
+        if freikommen_on and getattr(self, '_allow_freikommen_gebogen', False) is True:
+            try:
+                self._gebogen_nach_ausgabe(now, command, mode)
+            except Exception as error:  # noqa: BLE001
+                self._freikommen_error(now, error)
         if mode != self._mode:
             self.get_logger().warn(f'Fahrtor-Modus: {mode}')
             self._mode = mode
