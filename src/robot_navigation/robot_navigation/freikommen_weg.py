@@ -993,6 +993,66 @@ class Station:
         return ''
 
 
+# ---------------------------------------------------------------------------
+#  Laser im Weg (Commit G3, ENTWURF_GEBOGEN.md 5)
+# ---------------------------------------------------------------------------
+# Mehr als so viele Laserpunkte im Gehaeuse an noch zu fahrenden Lagen: keine
+# Rueckfahrt oder ihr Ende (wie der Haltebereich des Kollisionsmonitors,
+# max_points 3, kollisionsmonitor_raumfahrt.yaml).
+WEG_BELEGT_MEHR_ALS = 3
+GRUND_WEG_BELEGT = 'weg_belegt'
+# Weiter als so weit von base_link liegt kein Punkt je im Gehaeuse einer Lage
+# des Wegs: groesster Achsweg (hoechstens WEG_MAX_M) plus Abstand der Bugecke.
+WEG_BELEGT_REICHWEITE_M = WEG_MAX_M + R_BUG_M
+_R_GEHAEUSE_2 = max(R_BUG_M, R_HECK_M) ** 2
+
+
+def im_gehaeuse(x: float, y: float) -> bool:
+    """Punkt (base_link) im Rechteck der Kontur ohne Polster."""
+    return -HECK_M <= x <= BUG_M and abs(y) <= HALBE_BREITE_M
+
+
+def lagen_bis_zum_anfang(weg: Weg, s_jetzt: float) -> Tuple[Lage, ...]:
+    """Noch zu fahrende Lagen: vom Stand s_jetzt bis zum Anfang des Wegs im
+    Abstand PUNKT_M (Gehaeuseweg), der Anfang selbst immer dabei."""
+    s = min(max(float(s_jetzt), 0.0), weg.laenge)
+    lagen = []
+    while s > 0.0:
+        lagen.append(weg.lage_bei(s))
+        s -= PUNKT_M
+    lagen.append(weg.lagen[0])
+    return tuple(lagen)
+
+
+def weg_belegt_punkte(weg: Weg, s_jetzt: float, q: Sequence[float],
+                      punkte_base: Sequence[Sequence[float]]) -> int:
+    """Laserpunkte, die im Gehaeuse an einer noch zu fahrenden Lage laegen.
+
+    ``punkte_base``: (x, y) in base_link der jetzigen Lage ``q`` (Rahmen des
+    Wegs). Punkte im jetzigen Gehaeuse zaehlen nicht (eigene Punkte; K-6l:
+    keine). Gehaeuse: Kontur ohne Polster. Jeder Punkt zaehlt hoechstens
+    einmal. Hinter Amadeus sieht der Laser nichts (Mastschatten); dort gilt
+    nur die Spurregel.
+    """
+    lagen = [(x, y, math.cos(g), math.sin(g))
+             for x, y, g in lagen_bis_zum_anfang(weg, s_jetzt)]
+    x0, y0, g0 = q
+    c0, s0 = math.cos(g0), math.sin(g0)
+    zahl = 0
+    for px, py in punkte_base:
+        if im_gehaeuse(px, py):
+            continue
+        wx, wy = x0 + c0 * px - s0 * py, y0 + s0 * px + c0 * py
+        for xk, yk, ck, sk in lagen:
+            dx, dy = wx - xk, wy - yk
+            if dx * dx + dy * dy > _R_GEHAEUSE_2:
+                continue
+            if im_gehaeuse(ck * dx + sk * dy, -sk * dx + ck * dy):
+                zahl += 1
+                break
+    return zahl
+
+
 def spur_alter_vorschlag_s(drift_rad_s: float, frist: float = FRIST_MAX_S,
                            drift_max_rad: float = GIERDRIFT_RAD_MAX) -> Optional[float]:
     """Vorschlag fuer SPUR_ALTER_S aus der gemessenen Gierdrift (Entwurf 2.3).

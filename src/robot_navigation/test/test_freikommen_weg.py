@@ -1118,3 +1118,86 @@ def test_nur_bekannte_nutzer_im_produkt_laden_das_modul():
                   REPO / 'tools' / 'kartierung' / 'freikommen_probe.py'):
         if datei.exists():
             assert 'freikommen_weg' not in datei.read_text(encoding='utf-8')
+
+
+# ---------------------------------------------------------------------------
+#  Laser im Weg (Commit G3)
+# ---------------------------------------------------------------------------
+def _gerader_weg(laenge=0.4):
+    lagen = [(-laenge + i * 0.01, 0.0, 0.0) for i in range(int(round(laenge / 0.01)) + 1)]
+    sigma = [0.0]
+    for a, b in zip(lagen, lagen[1:]):
+        sigma.append(sigma[-1] + eckenabstand(a, b))
+    return Weg(lagen, sigma)
+
+
+def _drehweg(grad):
+    """Auf der Stelle von 0 auf grad gedreht (base_link im Ursprung)."""
+    schritte = max(2, int(abs(grad) / 1.0))
+    lagen = [(0.0, 0.0, math.radians(grad) * i / schritte) for i in range(schritte + 1)]
+    sigma = [0.0]
+    for a, b in zip(lagen, lagen[1:]):
+        sigma.append(sigma[-1] + eckenabstand(a, b))
+    return Weg(lagen, sigma)
+
+
+def _base(q, welt):
+    """Weltpunkte -> base_link der Lage q."""
+    x, y, g = q
+    c, s = math.cos(g), math.sin(g)
+    return [(c * (wx - x) + s * (wy - y), -s * (wx - x) + c * (wy - y)) for wx, wy in welt]
+
+
+def test_weg_belegt_gerade():
+    weg = _gerader_weg()
+    q = weg.lagen[-1]
+    # neben der Spur, im Gehaeuse einer frueheren Lage: zaehlt
+    assert fw.weg_belegt_punkte(weg, weg.laenge, q, _base(q, [(-0.45, 0.20)])) == 1
+    # knapp ausserhalb der halben Breite: zaehlt nicht
+    assert fw.weg_belegt_punkte(weg, weg.laenge, q, _base(q, [(-0.45, 0.24)])) == 0
+    # im jetzigen Gehaeuse: eigener Punkt, zaehlt nicht
+    assert fw.weg_belegt_punkte(weg, weg.laenge, q, _base(q, [(0.0, 0.10)])) == 0
+    # dicht hinter dem Heck: in der naechsten Lage
+    assert fw.weg_belegt_punkte(weg, weg.laenge, q, _base(q, [(-0.12, 0.0)])) == 1
+    # hinter dem Anfang des Wegs: nie im Gehaeuse
+    assert fw.weg_belegt_punkte(weg, weg.laenge, q, _base(q, [(-0.53, 0.0)])) == 0
+    # jeder Punkt zaehlt einmal
+    assert fw.weg_belegt_punkte(weg, weg.laenge, q,
+                                _base(q, [(-0.3, 0.1), (-0.3, -0.1), (-0.2, 0.0)])) == 3
+
+
+def test_weg_belegt_nur_noch_zu_fahrende_lagen():
+    weg = _gerader_weg()
+    # halb zurueckgefahren: Lage bei s = 0,2
+    q = weg.lage_bei(0.2)
+    # vor dem Bug der jetzigen Lage (schon gefahren): zaehlt nicht
+    assert fw.weg_belegt_punkte(weg, 0.2, q, _base(q, [(-0.02, 0.0)])) == 0
+    assert fw.weg_belegt_punkte(weg, 0.2, q, _base(q, [(-0.40, 0.2)])) == 1
+    assert fw.lagen_bis_zum_anfang(weg, 0.0) == (weg.lagen[0],)
+    assert len(fw.lagen_bis_zum_anfang(weg, weg.laenge)) == 41
+
+
+def test_weg_belegt_seite_beim_zurueckdrehen():
+    """Nach 30 Grad Drehen links: Beim Zurueckdrehen schwenkt die rechte
+    Bugecke durch einen Bereich, den das jetzige Gehaeuse nicht deckt."""
+    weg = _drehweg(30)
+    q = weg.lagen[-1]
+    welt = [(0.30, -0.15)]
+    assert not fw.im_gehaeuse(*_base(q, welt)[0])          # jetzt frei
+    assert fw.im_gehaeuse(*_base(weg.lagen[0], welt)[0])   # beim Anfang im Gehaeuse
+    assert fw.weg_belegt_punkte(weg, weg.laenge, q, _base(q, welt)) == 1
+    # links vorn (dorthin dreht er nicht zurueck): frei
+    assert fw.weg_belegt_punkte(weg, weg.laenge, q, _base(q, [(0.20, 0.45)])) == 0
+
+
+def test_weg_belegt_reichweite():
+    assert fw.WEG_BELEGT_REICHWEITE_M == pytest.approx(fw.WEG_MAX_M + R_BUG_M)
+    rng = random.Random(5)
+    weg = _gerader_weg()
+    q = weg.lagen[-1]
+    for _ in range(2000):
+        r = rng.uniform(fw.WEG_BELEGT_REICHWEITE_M, 3.0)
+        phi = rng.uniform(-math.pi, math.pi)
+        assert fw.weg_belegt_punkte(weg, weg.laenge, q,
+                                    [(r * math.cos(phi), r * math.sin(phi))]) == 0
+    assert fw.WEG_BELEGT_MEHR_ALS == 3

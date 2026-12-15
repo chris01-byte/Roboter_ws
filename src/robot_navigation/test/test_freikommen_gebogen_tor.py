@@ -51,8 +51,8 @@ from robot_navigation.cmd_vel_mission_gate import (  # noqa: E402
     freikommen_gebogen_values_valid,
 )
 from test_freikommen_tor import (  # noqa: E402
-    EPOCHE, EPOCHE_2, IDLE, RAUMFAHRT, ROOM, TAKT, Uhr, Welt, _echtes_tor,
-    is_zero, laser_scan, make_gate, odom, twist, werte,
+    EPOCHE, EPOCHE_2, IDLE, LASER_TF, MAST, RAUMFAHRT, ROOM, STRAHLEN, TAKT, Uhr,
+    Welt, _echtes_tor, is_zero, laser_scan, make_gate, odom, twist, werte,
 )
 
 
@@ -856,3 +856,87 @@ def test_echtes_tor_unterschalter_aus_keine_neuen_themen(monkeypatch, parameters
             gate.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+
+
+# ---------------------------------------------------------------------------
+# Laser im Weg (Commit G3)
+# ---------------------------------------------------------------------------
+def scan_mit_punkten(punkte_base):
+    """Gesunder Scan, dazu je Punkt (base_link) ein Strahl, der dort endet."""
+    ranges = [math.nan if index in MAST else 3.0 for index in range(STRAHLEN)]
+    (lx, ly, _lz), _q = LASER_TF
+    gier_laser = math.pi / 2.0
+    for px, py in punkte_base:
+        r = math.hypot(px - lx, py - ly)
+        winkel = (math.atan2(py - ly, px - lx) - gier_laser) % (2.0 * math.pi)
+        ranges[int(round(winkel / (2.0 * math.pi / STRAHLEN))) % STRAHLEN] = r
+    return laser_scan(ranges)
+
+
+def _welt_in_base(welt_punkte, q):
+    x, y, g = q
+    c, s = math.cos(g), math.sin(g)
+    return [(c * (wx - x) + s * (wy - y), -s * (wx - x) + c * (wy - y))
+            for wx, wy in welt_punkte]
+
+
+def _kiste(mitte, halb=0.03, n=3):
+    mx, my = mitte
+    return [(mx + dx, my + dy) for dx in (-halb, 0.0, halb)
+            for dy in (-halb, 0.0, halb)][:n * n]
+
+
+def test_scanpunkte_in_base_link_wie_gesetzt():
+    punkte = [(0.40, 0.10), (-0.05, 0.35), (0.20, -0.30)]
+    scan = scan_mit_punkten(punkte)
+    gefunden = tor_modul.scan_punkte_base(
+        scan.ranges, scan.angle_min, scan.angle_increment, scan.range_min,
+        scan.range_max, LASER_TF, 0.8)
+    for p in punkte:
+        assert min(math.hypot(p[0] - g[0], p[1] - g[1]) for g in gefunden) < 0.003
+
+
+def test_anfrage_abgelehnt_wenn_etwas_im_weg_steht(uhr):
+    """Nach 20 Grad Drehen steht rechts neben dem Bug eine Kiste, wo er beim
+    Zurueckdrehen hinschwenken wuerde: keine Rueckfahrt."""
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.5), ('drehen', 20))
+    q = (welt.x, welt.y, welt.yaw)
+    # Weltpunkte am Ort, wo die rechte Bugecke vor dem Drehen war
+    c, s = math.cos(welt.yaw - math.radians(20)), math.sin(welt.yaw - math.radians(20))
+    ecke = (welt.x + c * 0.28 - s * (-0.20), welt.y + s * 0.28 + c * (-0.20))
+    punkte = _welt_in_base(_kiste(ecke), q)
+    assert not any(fw.im_gehaeuse(*p) for p in punkte)
+    welt.scan = scan_mit_punkten(punkte)
+    welt.takt(2)
+    welt.zurueck(sekunden=2.0)
+    assert wege == []
+    assert gate._freikommen_block == 'weg_belegt'
+    assert gate._freikommen_stand()['weg_punkte'] > 3
+
+
+def test_drei_punkte_im_weg_gehen_noch(uhr):
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
+    q = (welt.x, welt.y, welt.yaw)
+    hinten = (welt.x - 0.30 * math.cos(welt.yaw), welt.y - 0.30 * math.sin(welt.yaw))
+    welt.scan = scan_mit_punkten(_welt_in_base(_kiste(hinten, n=3)[:3], q))
+    welt.takt(2)
+    welt.zurueck()
+    assert len(wege) == 1 and gate._freikommen_count == 1
+
+
+def test_etwas_tritt_waehrend_der_rueckfahrt_in_den_weg(uhr):
+    gate, welt, log, stand, wege = _laufend(uhr, ('vorwaerts', 0.6))
+    q = (welt.x, welt.y, welt.yaw)
+    weiter_hinten = (welt.x - 0.35 * math.cos(welt.yaw) - 0.15 * math.sin(welt.yaw),
+                     welt.y - 0.35 * math.sin(welt.yaw) + 0.15 * math.cos(welt.yaw))
+    welt.scan = scan_mit_punkten(_welt_in_base(_kiste(weiter_hinten), q))
+    welt.takt(2)
+    assert not gate._freikommen_active
+    assert gate._freikommen_block == 'weg_belegt'
+    assert is_zero(welt.gesendet[-1])
+
+
+def test_ohne_scanpunkte_gilt_der_weg_als_belegt(uhr):
+    gate, welt, log, stand, wege = bereit(uhr, ('vorwaerts', 0.6))
+    gate._gebogen_punkte = None
+    assert gate._gebogen_im_weg(fw.Weg([(0, 0, 0), (0.1, 0, 0)], [0.0, 0.1]), 0.1) > 3

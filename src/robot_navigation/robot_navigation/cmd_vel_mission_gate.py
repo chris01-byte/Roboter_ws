@@ -919,7 +919,9 @@ FREIKOMMEN_GEBOGEN_GRUENDE = (
     freikommen_weg.GRUND_HAND, freikommen_weg.GRUND_RAEDER_FEHLEN,
     freikommen_weg.GRUND_UMKEHR, freikommen_weg.GRUND_RAMPE,
     freikommen_weg.GRUND_RICHTUNG, freikommen_weg.GRUND_VORSCHAU,
-    freikommen_weg.GRUND_RAD_ZU_SCHNELL)
+    freikommen_weg.GRUND_RAD_ZU_SCHNELL,
+    # Laser im Weg (Commit G3)
+    freikommen_weg.GRUND_WEG_BELEGT)
 
 
 def freikommen_gebogen_checked(value, allow_freikommen):
@@ -1142,6 +1144,33 @@ def haltebereich_punkte(ranges, angle_min, angle_increment, range_min,
         if turn_area.inside_polygon(lx + r * ux, ly + r * uy, polygon):
             count += 1
     return count
+
+
+def scan_punkte_base(ranges, angle_min, angle_increment, range_min,
+                     range_max, laser_pose, reichweite_m):
+    """Laserpunkte (x, y) in base_link bis etwa reichweite_m (Commit G3).
+
+    Wie haltebereich_punkte: jeder endliche Strahl in [range_min, range_max],
+    per Lage des Lasers nach base_link. Strahlen, die laenger sind, als
+    reichweite_m plus der Abstand des Lasers zu base_link (geteilt durch die
+    kleinste Bodenprojektion) es zulassen, werden nicht umgerechnet; nur sie
+    fehlen, kein kuerzerer.
+    """
+    (lx, ly, _lz), q = turn_area.laser_transform(laser_pose)
+    scale = turn_area._smallest_horizontal_scale(q)
+    limit = ((float(reichweite_m) + math.hypot(lx, ly)) / scale + 1e-6
+             if scale > 1e-6 else math.inf)
+    r_min, r_max = float(range_min), float(range_max)
+    start, step = float(angle_min), float(angle_increment)
+    punkte = []
+    for index, value in enumerate(ranges):
+        r = float(value)
+        if not (math.isfinite(r) and r_min <= r <= r_max) or r > limit:
+            continue
+        angle = start + index * step
+        ux, uy, _ = turn_area.rotate(q, (math.cos(angle), math.sin(angle), 0.0))
+        punkte.append((lx + r * ux, ly + r * uy))
+    return punkte
 
 
 def _yaw_of(orientation):
@@ -2193,6 +2222,8 @@ class CmdVelMissionGate(Node):
         try:
             self._freikommen_scan_at = None
             self._freikommen_halt_points = None
+            if self._freikommen_gebogen_on():
+                self._gebogen_punkte = None
             if not room_scan_plausible(
                     message, self._room_scan_frame,
                     self._room_scan_min_valid_points):
@@ -2209,6 +2240,8 @@ class CmdVelMissionGate(Node):
             self._freikommen_scan_at = now
             if points > FREIKOMMEN_HALT_MEHR_ALS:
                 self._freikommen_end(now, 'haltebereich_belegt')
+            if self._freikommen_gebogen_on():
+                self._gebogen_scan(now, message, laser)
         except Exception as error:  # noqa: BLE001
             self._freikommen_error(now, error)
 
@@ -2517,6 +2550,11 @@ class CmdVelMissionGate(Node):
         self._gebogen_aus = (0.0, 0.0)      # zuletzt ausgegebener Befehl
         self._gebogen_aus_at = None
         self._gebogen_odom_gier = None      # (Gier, Zeit) der letzten Odometrie
+        # Laser im Weg (Commit G3): Punkte des letzten plausiblen Scans in
+        # base_link, Lage dazu, Zahl im Weg
+        self._gebogen_punkte = None
+        self._gebogen_punkte_lage = None
+        self._gebogen_weg_punkte = 0
 
     def _gebogen_clear(self, reason):
         """Aufnahme und eingefrorenen Weg verwerfen (erster Grund bleibt)."""
@@ -2608,6 +2646,12 @@ class CmdVelMissionGate(Node):
             rueck = freikommen_weg.rueckweg(self._gebogen_aufnahme.spur, pose, now)
             if not rueck.zulaessig:
                 block = rueck.grund or freikommen_weg.GRUND_SPUR_ZU_KURZ
+        if not block:
+            # Laser im Weg (Commit G3): der ganze Weg vom Stand bis zum Anfang
+            weg_neu = freikommen_weg.Weg(rueck.lagen, rueck.sigma)
+            if (self._gebogen_im_weg(weg_neu, weg_neu.laenge)
+                    > freikommen_weg.WEG_BELEGT_MEHR_ALS):
+                block = freikommen_weg.GRUND_WEG_BELEGT
         if block:
             self._freikommen_block = block
             if block in (freikommen_weg.GRUND_KEINE_SPUR,
@@ -2770,6 +2814,9 @@ class CmdVelMissionGate(Node):
                           > freikommen_gleichlauf.ANLAUF_MAX_MPS + 1e-9):
             # Anlauf-Sicherung: aus dem Stand hoechstens das Anlauftempo
             block = freikommen_gleichlauf.GRUND_ANLAUF
+        if not block and (self._gebogen_im_weg(weg, weg.laenge)
+                          > freikommen_weg.WEG_BELEGT_MEHR_ALS):
+            block = freikommen_weg.GRUND_WEG_BELEGT
         if not block:
             block = freikommen_weg.befehl_grund(
                 weg, pose, weg.laenge, v, w, aus=self._gebogen_aus, dt=aus_dt)
@@ -2808,6 +2855,30 @@ class CmdVelMissionGate(Node):
             return None, wants
         return command, wants
 
+    def _gebogen_scan(self, now, message, laser):
+        """Laser im Weg (Commit G3): Punkte merken, im Lauf zaehlen."""
+        self._gebogen_punkte = scan_punkte_base(
+            message.ranges, message.angle_min, message.angle_increment,
+            message.range_min, message.range_max, laser,
+            freikommen_weg.WEG_BELEGT_REICHWEITE_M)
+        self._gebogen_punkte_lage = self._freikommen_pose
+        station = self._gebogen_station
+        if self._freikommen_active and station is not None:
+            zahl = self._gebogen_im_weg(station.weg, station.s)
+            if zahl > freikommen_weg.WEG_BELEGT_MEHR_ALS:
+                self._freikommen_end(now, freikommen_weg.GRUND_WEG_BELEGT)
+
+    def _gebogen_im_weg(self, weg, s_jetzt):
+        """Punkte des letzten Scans im Gehaeuse an noch zu fahrenden Lagen;
+        ohne Scan oder Lage gilt der Weg als belegt (fail-closed)."""
+        punkte, lage = self._gebogen_punkte, self._gebogen_punkte_lage
+        if punkte is None or lage is None:
+            zahl = freikommen_weg.WEG_BELEGT_MEHR_ALS + 1
+        else:
+            zahl = freikommen_weg.weg_belegt_punkte(weg, s_jetzt, lage, punkte)
+        self._gebogen_weg_punkte = zahl
+        return zahl
+
     def _gebogen_stand(self):
         """Zusatzfelder des Stands mit Unterschalter (Schema v2)."""
         station = self._gebogen_station
@@ -2822,6 +2893,8 @@ class CmdVelMissionGate(Node):
             'station_m': round(float(station.s) if aktiv else 0.0, 3),
             'abstand_m': round(float(station.abstand) if aktiv else 0.0, 4),
             'stueckwechsel': int(self._gebogen_wechsel),
+            # Laser im Weg (Commit G3): Punkte bei der letzten Zaehlung
+            'weg_punkte': int(self._gebogen_weg_punkte),
         }
 
     def _gebogen_nach_ausgabe(self, now, command, mode):
