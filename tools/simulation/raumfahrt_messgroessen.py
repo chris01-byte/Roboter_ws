@@ -308,6 +308,8 @@ SCHALTER_NACHWEIS[('freikommen', 'true')] = {
     'parameter': {
         'cmd_vel_mission_gate': {
             'allow_freikommen': True,
+            # seit G2: der Unterschalter bleibt mit freikommen allein aus
+            'allow_freikommen_gebogen': False,
             'freikommen_command_topic': FREIKOMMEN_EINGANG,
             'freikommen_status_topic': FREIKOMMEN_TOR_STAND_THEMA,
             'continuity_topic': STETIGKEIT_THEMA},
@@ -343,7 +345,9 @@ SCHALTER_NACHWEIS[('freikommen', 'true')] = {
             'tor_topic': '/cmd_vel_nav',
             'scan_frame': 'laser_frame',
             'base_frame': 'base_link',
-            'scan_min_valid_points': 50}}}
+            'scan_min_valid_points': 50,
+            # seit G4: gebogenes Freikommen, Vorgabe false (mit freikommen_gebogen true)
+            'gebogen': False}}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -384,7 +388,9 @@ KNOTEN_MODULE_SCHALTER = {
     # 10.20 b) lädt das Fahrtor dazu freikommen_gleichlauf (Anlauf, Gleichlauf, Tempo).
     'freikommen': ('robot_navigation.freikommen', 'robot_navigation.freikommen_befund',
                    'robot_navigation.freikommen_spur', 'mission_manager.freikommen_meldung',
-                   'robot_navigation.freikommen_gleichlauf'),
+                   'robot_navigation.freikommen_gleichlauf',
+                   # seit G2/G4 laden Fahrtor und Knoten auch diese (wirksam nur mit gebogen)
+                   'robot_navigation.freikommen_weg', 'robot_navigation.freikommen_rueckfolger'),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},
@@ -1108,6 +1114,9 @@ ABZUG_NEU_AUF_VORGABE = {
     # jedem Lauf mit allen Schaltern auf Vorgabe.
     '/cmd_vel_mission_gate.allow_freikommen': False,
     '/mission_manager.report_freikommen': False,
+    # Seit G2: Unterschalter des gebogenen Freikommens, den das Fahrtor immer deklariert
+    # (Vorgabe false); SCHALTER_NACHWEIS nennt ihn mit freikommen=true (false).
+    '/cmd_vel_mission_gate.allow_freikommen_gebogen': False,
 }
 # Seit der Grundlinie der Familie G4 (14.12.2026): Parameter, die das Produkt nach dem Abzug
 # der Referenz (Stand bcab73b) neu deklariert und im Kern der Raumfahrt immer setzt, ohne

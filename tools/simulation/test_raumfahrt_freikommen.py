@@ -128,7 +128,8 @@ def test_nachweis_wie_kern_fahrtor_mission_manager_knoten_und_overlay():
         assert isinstance(p[knoten][name], mg.Dateiname) and p[knoten][name] == mg.FREIKOMMEN_BAUM
     # Fahrtor: Schalter immer deklariert (false), die Themen nur mit ihm
     themen = _aufrufe(TOR, '_setup_freikommen', 'topic')
-    assert p['cmd_vel_mission_gate'] == dict(themen, allow_freikommen=True)
+    assert p['cmd_vel_mission_gate'] == dict(themen, allow_freikommen=True,
+                                             allow_freikommen_gebogen=False)   # seit G2
     assert themen['freikommen_command_topic'] == mg.FREIKOMMEN_EINGANG == rp.FREIKOMMEN_EINGANG
     assert themen['freikommen_status_topic'] == mg.FREIKOMMEN_TOR_STAND_THEMA \
         == rp.FREIKOMMEN_TOR_STAND
@@ -315,8 +316,11 @@ def test_konstanten_wie_produkt():
     baum = ast.parse(TOR.read_text(encoding='utf-8'))
     stand = next(k for k in ast.walk(baum)
                  if isinstance(k, ast.FunctionDef) and k.name == '_freikommen_stand')
-    rueck = next(k for k in ast.walk(stand) if isinstance(k, ast.Return))
-    felder = tuple(k.value for k in rueck.value.keys if k.value != 'schema')
+    # seit G2: das Woerterbuch steht in einer Zuweisung (mit dem Unterschalter kommen
+    # Felder dazu, Schema v2), ohne ihn wird es unveraendert zurueckgegeben
+    woerterbuch = next(k.value for k in ast.walk(stand)
+                       if isinstance(k, ast.Assign) and isinstance(k.value, ast.Dict))
+    felder = tuple(k.value for k in woerterbuch.keys if k.value != 'schema')
     assert mg.FREIKOMMEN_TOR_SPALTEN[1:] == felder
     hinten, vorn, halb = mg.GEHAEUSE
     assert ((hinten, -halb), (vorn, -halb), (vorn, halb), (hinten, halb)) == rs.KOERPER

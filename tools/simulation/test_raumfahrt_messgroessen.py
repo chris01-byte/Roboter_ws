@@ -703,7 +703,7 @@ def test_abzug_neu_auf_vorgabe_nur_schalterparameter_der_stufe_pruefen():
     import json
     # seit Simulation Commit 24 auch die Zusätze des Pakets (wiederfinden_bewegung_scharf)
     gesetzt = {f'/{k}.{n}' for (paket, _), e in mg.SCHALTER_NACHWEIS.items()
-               if paket.startswith('wiederfinden') or paket == 'freikommen'   # seit F14
+               if paket.startswith('wiederfinden') or paket.startswith('freikommen')  # F14, G2
                for k, p in e['parameter'].items()
                for n in p}
     assert mg.ABZUG_NEU_AUF_VORGABE
