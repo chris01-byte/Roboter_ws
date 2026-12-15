@@ -1936,6 +1936,37 @@ def _start_argumente_vorher(karte_yaml, zusatz_datei):
             f'zusatz_parameter:={zusatz_datei}']
 
 
+def test_fahrweg_in_jedem_lauf_nicht_nur_mit_raddrehung():
+    """Die Anlage schreibt den Fahrweg (Türdurchfahrten, engster Abstand der Fahrt,
+    Weg nach Störungen) in jedem Lauf. 7b667e6 hatte das Anhängen versehentlich
+    unter die Raddrehung (nur mit freikommen=true) gerückt; dann fehlten ohne
+    Freikommen alle diese Kennzahlen (Planer-Versuch V1/V2, KONZEPT 2.30)."""
+    baum = ast.parse(Path(rs.__file__).read_text(encoding='utf-8'))
+    gefunden = []
+    for knoten in ast.walk(baum):
+        if not isinstance(knoten, ast.If):
+            continue
+        for kind in knoten.body:
+            for unter in ast.walk(kind):
+                if (isinstance(unter, ast.Call) and isinstance(unter.func, ast.Attribute)
+                        and unter.func.attr == 'append'
+                        and isinstance(unter.func.value, ast.Name)
+                        and unter.func.value.id == 'verlauf'):
+                    gefunden.append(ast.unparse(knoten.test))
+    # das innerste If um das Anhängen: alle zwei Schritte, nie die Raddrehung
+    assert gefunden and gefunden[-1] == 'self.zaehler % 2 == 0', gefunden
+    assert not any('rad_pub' in t for t in gefunden), gefunden
+
+    class Welt:
+        pose = (1.23456, -0.5, 0.1)
+        velocity = (0.1, -0.2)
+        travel = 3.0
+        letzter_koerper = 0.123456
+    eintrag = rs.verlauf_eintrag(12.3456, Welt())
+    assert eintrag == (12.346, 1.2346, -0.5, 0.1, 0.1, -0.2, 3.0, 0.1235)
+    assert len(eintrag) == 8          # (t, x, y, Gier, v, w, Weg, Körperabstand)
+
+
 def test_raddrehung_wie_das_fahrtor_sie_liest_nur_mit_freikommen():
     """Seit der Freikommen-Reihe auf G4: Die Anlage sendet die Raddrehung auf genau dem Thema,
     das das Fahrtor für jede Rückfahrt verlangt (sonst sperrt es mit raeder_alt), mit 20 Hz wie

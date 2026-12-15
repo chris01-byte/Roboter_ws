@@ -2065,6 +2065,18 @@ OHNE_ANTRIEB_GRUND = ('freikommen:=true startet der Kern mit antrieb:=true erst 
                       'setzt hier nur hwt601_active_drive des Fahrtors (drei Stränge statt einem)')
 
 
+def verlauf_eintrag(t_s: float, welt) -> tuple:
+    """Ein Eintrag des Fahrwegs der Anlage: (t, x, y, Gier, v, w, Weg, Körperabstand).
+
+    Daraus rechnet die Auswertung Türdurchfahrten, den engsten Abstand während der
+    Fahrt und Weg, Drehung und Stillstand nach Störungen; die Anlage schreibt ihn in
+    jedem Lauf (jeder zweite Schritt, 50 Hz).
+    """
+    return (round(float(t_s), 3), *[round(float(v), 4) for v in welt.pose],
+            round(float(welt.velocity[0]), 4), round(float(welt.velocity[1]), 4),
+            round(float(welt.travel), 4), round(float(welt.letzter_koerper), 4))
+
+
 def raeder_senden(schalter: dict = None) -> bool:
     """Sendet die Anlage die Raddrehung (RAD_THEMA)? Nur mit freikommen=true."""
     return (schalter or {}).get('freikommen') == 'true'
@@ -4256,14 +4268,11 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     self.odometrie()
                     if motoren is not None:
                         self.basis_zustand(motoren, cmd, jetzt)
+                    # Fahrweg (50 Hz) in jedem Lauf; 7b667e6 hatte ihn versehentlich
+                    # unter die Raddrehung gerueckt (nur mit freikommen=true, 20 Hz)
+                    verlauf.append(verlauf_eintrag(jetzt - start, welt))
                 if self.rad_pub is not None and self.zaehler % RAD_TAKT_TEILER == 0:
                     self.raeder()
-                    verlauf.append((round(jetzt - start, 3),
-                                    *[round(float(v), 4) for v in welt.pose],
-                                    round(float(welt.velocity[0]), 4),
-                                    round(float(welt.velocity[1]), 4),
-                                    round(float(welt.travel), 4),
-                                    round(float(welt.letzter_koerper), 4)))
             except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
                 if len(zustand['fehler']) < 20:
                     zustand['fehler'].append(f'Anlage: {type(fehler).__name__}: {fehler}')
