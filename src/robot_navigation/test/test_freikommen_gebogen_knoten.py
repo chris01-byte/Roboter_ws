@@ -92,6 +92,7 @@ class WeltKG:
             # Knoten
             a.tor_stand(t, tor_stand_lesen(json.dumps(gate._freikommen_stand())))
             a.odom(t, self.x, self.y, self.yaw, abs(v), w)
+            a.raeder(t, *fk.freikommen_gleichlauf.rad_tempi(v, w))
             a.scan(t, [(px, py, math.degrees(math.atan2(py, px - 0.245)) % 360.0)
                        for px, py in basis]
                    + [(3.0 * math.cos(k * 0.1), 3.0 * math.sin(k * 0.1), 0.0)
@@ -315,6 +316,58 @@ def test_haltebereich_unterwegs_im_saum_keine_rueckfahrt(uhr):
     assert w.a.untergrund == 'wuerde_belegt'
     assert w.gate._freikommen_count == 0
     assert all(abs(v) + abs(om) < 1e-12 for _t, v, om in w.befehle)
+
+
+def test_rueckfolger_bekommt_frische_radtempi(uhr):
+    """Der Knoten reicht die Radtempi (wie das Tor sie misst) an den
+    Rueckfolger; aeltere als FREIKOMMEN_RAD_ALTER_S nicht (Folgegrenze aus)."""
+    w = WeltKG(uhr, pfosten(0.5))
+    w.takt(4).fahren(5.0)
+    w.regler_haelt()
+    gesehen = []
+    original = fk.rueckfolger.Rueckfolger.befehl
+
+    def befehl(self, *args, raeder=None, **kwargs):
+        gesehen.append(raeder)
+        return original(self, *args, raeder=raeder, **kwargs)
+
+    fk.rueckfolger.Rueckfolger.befehl = befehl
+    try:
+        assert w.freikommen() == 'zurueckgesetzt'
+    finally:
+        fk.rueckfolger.Rueckfolger.befehl = original
+    assert gesehen and all(r is not None and len(r) == 2 for r in gesehen)
+    # Radtempi wie das Tor sie rechnet (Ausgang des Tors, ideal gefolgt)
+    assert any(r[0] < 0.0 and r[1] < 0.0 for r in gesehen)
+    a = FreikommenAblauf(start='x', gebogen=True)
+    a.raeder(10.0, -0.02, -0.01)
+    assert a._raeder == (-0.02, -0.01) and a._raeder_zeit == 10.0
+    a.raeder(10.1, math.nan, -0.01)
+    assert a._raeder is None and a._raeder_zeit is None
+
+
+def test_rueckfolger_ohne_alte_radtempi(uhr):
+    w = WeltKG(uhr, pfosten(0.5))
+    w.takt(4).fahren(5.0)
+    w.regler_haelt()
+    w.a.raeder = lambda *_a, **_k: None          # keine neuen Radtempi mehr
+    w.a._raeder, w.a._raeder_zeit = (-0.01, -0.01), w.uhr.now
+    gesehen = []
+    original = fk.rueckfolger.Rueckfolger.befehl
+
+    def befehl(self, *args, raeder=None, **kwargs):
+        gesehen.append((w.uhr.now - w.a._raeder_zeit, raeder))
+        return original(self, *args, raeder=raeder, **kwargs)
+
+    fk.rueckfolger.Rueckfolger.befehl = befehl
+    try:
+        w.freikommen(max_s=6.0)
+    finally:
+        fk.rueckfolger.Rueckfolger.befehl = original
+    assert any(alter > tor_modul.FREIKOMMEN_RAD_ALTER_S for alter, _r in gesehen)
+    assert all(r is None for alter, r in gesehen if alter > tor_modul.FREIKOMMEN_RAD_ALTER_S)
+    assert all(r == (-0.01, -0.01) for alter, r in gesehen
+               if alter <= tor_modul.FREIKOMMEN_RAD_ALTER_S)
 
 
 def test_weg_einer_anderen_anfrage_wird_nicht_benutzt():

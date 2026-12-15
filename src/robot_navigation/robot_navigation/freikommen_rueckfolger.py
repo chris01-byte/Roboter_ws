@@ -24,6 +24,19 @@ anschlaegt, und haelt dafuer Abstand zu jeder Grenze:
   langsam, bis das Tor nach dem Wechsel neu Gleichlauf meldet.
 - **Rampe** je Achse mit ``RAMPE_ANTEIL`` der Grenze des Tors je Takt (zwei
   Befehle des Knotens koennen zwischen zwei Takten des Tors liegen).
+- **Folgegrenze** (Befund der Reihe FG, 15.12.2026): Der Servo folgt feinen
+  20-Hz-Stufen beim Bremsen und Beschleunigen nur mit halber Rate (er
+  verteilt jede Aenderung ab dem vorigen Sollwert auf 100 ms, die naechste
+  Stufe kommt nach 50 ms). Bremste der Rueckfolger vor einem Wechsel so
+  schnell, wie die Rampe des Tors erlaubt, lief das Rad dem Band des Tors
+  davon (hoechstens 1,5 x Sollwert + 3 mm/s ueber 0,3 s): Ende gleichlauf.
+  Darum bekommt kein Rad einen Sollwert, zu dem sein gemessenes Tempo nicht
+  im Band laege (Band umgekehrt: nicht unter (ist - 3 mm/s + Rand) / 1,5,
+  nicht ueber (ist - Rand) / 0,5, bis zum Anlauftempo immer; im Anlauf
+  befiehlt der Rueckfolger ohnehin hoechstens das Anlauftempo), und ein Rad
+  wird nur alle ``STUFE_S`` langsamer: Dann erreicht der Servo jede Stufe,
+  bevor die naechste kommt, und bremst mit der ganzen Stufe statt mit der
+  halben.
 - **Ende:** bei Station ``ENDE_M`` (zwei Anhaltewege des Tors plus 1 cm)
   oder an einer Grenze ``s_min`` (Vorschau des Haltebereichs entlang des
   Wegs).
@@ -52,9 +65,21 @@ TAKT_S = 0.05
 RAMPE_ANTEIL = 0.45
 # Ende: zwei Anhaltewege des Tors (Station endet bei 2 x ANHALTEWEG_M) plus 1 cm.
 ENDE_M = 2.0 * fw.ANHALTEWEG_M + 0.01
-# Bremsweg vor dem Ende und vor einem Richtungswechsel: Verzoegerung der
-# Rampe des Knotens (KNOTEN_RAMPE_MPS2) und Latenz bis zum Antrieb.
-BREMS_MPS2 = gl.KNOTEN_RAMPE_MPS2
+# Bremsweg vor dem Ende und vor einem Richtungswechsel: Verzoegerung, mit
+# der geplant wird, und Latenz bis zum Antrieb. Stufen schaffen bis 0,027
+# m/s^2 (Stufe RAMPE_ANTEIL x A_V x TAKT_S = 2,7 mm/s je STUFE_S), die
+# Folgegrenze und der Verzug der Raeder weniger: Im Modell mit dem Servo
+# ueberfuhr Amadeus mit 0,025 m/s^2 Wechselstellen (Ende vorschau), mit
+# 0,015 und WECHSEL_VORAUS_M 0,12 nicht. Bis 15.12.2026 die Rampe des
+# Knotens 0,04 m/s^2, die der Servo nur halb fuhr.
+BREMS_MPS2 = 0.015
+# Hoechstens alle STUFE_S wird ein Rad langsamer: Bremszeit des Servos in
+# der Raumfahrt (raumfahrt_basis.launch.py BREMSEN_MS 100); er verteilt
+# jede Aenderung auf diese Zeit, eine fruehere Stufe ersetzt seine Rate.
+STUFE_S = 0.10
+# Folgegrenze: so viel Abstand zum Band des Tors (eine Stufe der Encoder
+# je 50 ms ist 0,78 mm/s).
+FOLGE_RAND_MPS = 0.001
 LATENZ_S = fw.T_LAT_S
 # Richtungswahl: Vorausschau in Gehaeuseweg und gepruefte Abweichungen.
 VORAUS_M = 0.03
@@ -90,8 +115,9 @@ NACH_WECHSEL_MPS = 0.004
 WECHSEL_RUHE_MPS = NACH_WECHSEL_MPS + 0.002
 WECHSEL_RUHE_S = 0.2
 # Vorausschau auf einen Richtungswechsel eines Rads entlang des Wegs: so weit
-# reicht der Bremsweg von ZIEL_MPS auf das Anlauftempo sicher.
-WECHSEL_VORAUS_M = 0.06
+# reicht der Bremsweg von ZIEL_MPS auf das Anlauftempo sicher
+# (bremsgrenze(WECHSEL_VORAUS_M) liegt ueber ZIEL_MPS, ein Test prueft es).
+WECHSEL_VORAUS_M = 0.12
 
 
 def _vorzeichen(wert: float) -> int:
@@ -198,6 +224,8 @@ class Rueckfolger:
         self.ruhig_seit = None
         self.ende = False
         self.wechsel = 0
+        self.stufe_at = None           # Zeit, zu der zuletzt ein Rad langsamer wurde
+        self.raeder = None             # gemessene Radtempi (links, rechts) oder None
 
     # -- Station ---------------------------------------------------------
     def station(self, q: Sequence[float]) -> float:
@@ -255,7 +283,12 @@ class Rueckfolger:
         return math.inf
 
     def befehl(self, jetzt: float, q: Sequence[float], tempo_gemessen: float,
-               gleichlauf_seit: Optional[float]) -> Optional[Tuple[float, float]]:
+               gleichlauf_seit: Optional[float],
+               raeder: Optional[Sequence[float]] = None) -> Optional[Tuple[float, float]]:
+        """``raeder``: gemessene Radtempi (links, rechts) wie im Fahrtor
+        (freikommen_gleichlauf.rad_tempi der Radsensoren) oder None (ohne
+        Folgegrenze)."""
+        self.raeder = None if raeder is None else (float(raeder[0]), float(raeder[1]))
         if self.ende:
             return None
         self.station(q)
@@ -295,7 +328,7 @@ class Rueckfolger:
             if not langsam or jetzt - self.ruhig_seit < WECHSEL_RUHE_S:
                 # in der alten Richtung weiter, hoechstens halbes Anlauftempo
                 v, w = auf_gtempo(*self.aus, min(fw.gtempo(*self.aus), NACH_WECHSEL_MPS))
-                return self._senden(jetzt, *rampe(v, w, self.aus))
+                return self._senden(jetzt, *self._folgen(jetzt, *rampe(v, w, self.aus)))
             self.ruhig_seit = None
             g = min(g, NACH_WECHSEL_MPS)
         else:
@@ -303,8 +336,47 @@ class Rueckfolger:
         self.zeichen_soll = _zusammen(self.zeichen_soll, neu)
         v, w = rad_begrenzt(*auf_gtempo(v, w, g))
         # Rampe je Achse, danach noch einmal die Grenze je Rad (die Rampe kann
-        # das Verhaeltnis der Achsen verschieben)
-        return self._senden(jetzt, *rad_begrenzt(*rampe(v, w, self.aus)))
+        # das Verhaeltnis der Achsen verschieben), dann Folgegrenze und Stufen
+        return self._senden(jetzt, *self._folgen(jetzt, *rad_begrenzt(*rampe(v, w, self.aus))))
+
+    def _folgen(self, jetzt: float, v: float, w: float) -> Tuple[float, float]:
+        """Folgegrenze und Stufen (Abschnitt Folgegrenze): Der Befehl geht vom
+        letzten nur so weit, dass jedes Rad mit seinem gemessenen Tempo im
+        Band des Tors laege; ein Rad wird hoechstens alle STUFE_S langsamer
+        (sonst bleibt der letzte Befehl)."""
+        aus = self.aus
+        alt = fw.raeder(*aus)
+        neu = fw.raeder(v, w)
+        eta = 1.0
+        if self.raeder is not None:
+            for i in (0, 1):
+                ist = self.raeder[i]
+                if abs(ist) <= 1e-9 or neu[i] * ist <= 0.0:
+                    continue                  # steht, oder Wechsel: Anlauf im Tor
+                # nicht so tief, dass das Rad ueber dem Band liefe
+                boden = (abs(ist) - gl.FOLGT_ZUSCHLAG_MPS + FOLGE_RAND_MPS) / gl.FOLGT_OBEN
+                if abs(neu[i]) < boden:
+                    if alt[i] * ist <= 0.0 or abs(alt[i]) <= boden:
+                        eta = 0.0
+                    else:
+                        eta = min(eta, (abs(alt[i]) - boden) / (abs(alt[i]) - abs(neu[i])))
+                # nicht so hoch, dass es unter dem Band liefe; bis zum Anlauftempo
+                # immer (wie im Anlauf: eine Stufe dorthin folgt der Servo binnen
+                # Laufzeit und 0,1 s), sonst haelt ein langsames Rad (Drehen:
+                # 2 mm/s) jedes Schnellerwerden auf
+                decke = max((abs(ist) - FOLGE_RAND_MPS) / gl.FOLGT_UNTEN, ANLAUF_MPS)
+                if abs(neu[i]) > decke:
+                    if alt[i] * ist <= 0.0 or abs(alt[i]) >= decke:
+                        eta = 0.0
+                    else:
+                        eta = min(eta, (decke - abs(alt[i])) / (abs(neu[i]) - abs(alt[i])))
+        v, w = aus[0] + eta * (v - aus[0]), aus[1] + eta * (w - aus[1])
+        neu = fw.raeder(v, w)
+        if any(abs(n) < abs(a) - 1e-6 for a, n in zip(alt, neu)):
+            if self.stufe_at is not None and jetzt - self.stufe_at < STUFE_S - 1e-6:
+                return aus
+            self.stufe_at = jetzt
+        return v, w
 
     def _senden(self, jetzt: float, v: float, w: float) -> Tuple[float, float]:
         """Letzter Schritt jedes Befehls: nie vorwaerts, winzige Radsollwerte null,

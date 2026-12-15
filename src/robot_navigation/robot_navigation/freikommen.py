@@ -112,6 +112,8 @@ from robot_navigation.cmd_vel_mission_gate import (
     FREIKOMMEN_MAX_JE_STELLE,
     FREIKOMMEN_MAX_RUECK_MPS,
     FREIKOMMEN_ODOM_ALTER_S,
+    FREIKOMMEN_RAD_ALTER_S,
+    FREIKOMMEN_RAD_THEMA,
     FREIKOMMEN_RUHE_MPS,
     FREIKOMMEN_RUHE_RADPS,
     FREIKOMMEN_STAND_SCHEMA,
@@ -434,6 +436,10 @@ class FreikommenAblauf:
         # Gebogenes Freikommen (Commit G4)
         self._v_ist = 0.0
         self._w_ist = 0.0
+        # Radtempi (links, rechts) laut Radsensoren wie im Fahrtor, fuer die
+        # Folgegrenze des Rueckfolgers
+        self._raeder = None
+        self._raeder_zeit = None
         self._anfrage_nr = secrets.randbelow(2 ** 30) + 1
         self.anfrage_ausgang = None    # vom Knoten zu senden (Nummer)
         self._weg_text = None
@@ -446,6 +452,18 @@ class FreikommenAblauf:
     def tor_stand(self, now, stand):
         self._tor = stand
         self._tor_zeit = now if stand is not None else None
+
+    def raeder(self, now, links, rechts):
+        """Gemessene Radtempi [m/s] (FREIKOMMEN_RAD_THEMA, wie das Fahrtor sie
+        fuer den Gleichlauf rechnet); nicht endlich: keine."""
+        try:
+            werte = (float(links), float(rechts))
+        except (TypeError, ValueError):
+            werte = (math.nan, math.nan)
+        if all(math.isfinite(wert) for wert in werte):
+            self._raeder, self._raeder_zeit = werte, now
+        else:
+            self._raeder = self._raeder_zeit = None
 
     def odom(self, now, x, y, yaw, v, w):
         if not all(math.isfinite(value) for value in (x, y, yaw, v, w)):
@@ -774,9 +792,13 @@ class FreikommenAblauf:
         x, y, _yaw = self._pose
         self.strecke_m = math.hypot(x - self._start_pose[0], y - self._start_pose[1])
         folger = self._folger
+        # Folgegrenze nur mit frischen Radtempi (sonst endet das Tor ohnehin:
+        # raeder_alt)
+        raeder = (self._raeder if self._raeder_zeit is not None
+                  and 0.0 <= now - self._raeder_zeit <= FREIKOMMEN_RAD_ALTER_S else None)
         befehl = folger.befehl(now, self._pose,
                                freikommen_weg.gtempo(self._v_ist, self._w_ist),
-                               self._gleichlauf_seit)
+                               self._gleichlauf_seit, raeder=raeder)
         if befehl is None:
             return self._anhalten_beginnen(now)
         gefahren = folger.weg.laenge - folger.s
@@ -1038,6 +1060,9 @@ class Freikommen(Node):
                 String, FREIKOMMEN_ANFRAGE_THEMA, 10)
             self.create_subscription(
                 String, FREIKOMMEN_WEG_THEMA, self._on_weg, dauerhaft)
+            # Radtempi wie im Fahrtor (Folgegrenze des Rueckfolgers)
+            self.create_subscription(
+                Odometry, FREIKOMMEN_RAD_THEMA, self._on_raeder, 10)
         self.create_timer(1.0 / COMMAND_RATE_HZ, self._on_tick)
         self.create_timer(1.0 / STATUS_RATE_HZ, self._on_status_timer)
         self._action_server = ActionServer(
@@ -1125,6 +1150,16 @@ class Freikommen(Node):
         with self._lock:
             self.ablauf.tor_befehl(time.monotonic(), message.linear.x,
                                    message.angular.z)
+
+    def _on_raeder(self, message):
+        twist = message.twist.twist
+        try:
+            links, rechts = freikommen_gleichlauf.rad_tempi(
+                float(twist.linear.x), float(twist.angular.z))
+        except (TypeError, ValueError):
+            links = rechts = math.nan
+        with self._lock:
+            self.ablauf.raeder(time.monotonic(), links, rechts)
 
     def _on_odom(self, message):
         pose = message.pose.pose

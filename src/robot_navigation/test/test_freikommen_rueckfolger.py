@@ -55,14 +55,66 @@ class AntriebMitWechsel(Antrieb):
         return 0.5 * (links + rechts), (rechts - links) / fw.SPURWEITE_M
 
 
-def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0):
+class AntriebServo(AntriebMitWechsel):
+    """Wie AntriebMitWechsel (Glaetter, Latenz, Verzug je Rad, Rundung auf
+    Motor-U/min, Wechselverzug), dazu der Servo ESS23 wie in der Simulation
+    (tools/simulation/raumfahrt_sim.py, Ess23Antrieb): base_hardware schreibt
+    alle 0,05 s den Sollwert je Rad; Beschleunigen verteilt die Aenderung ab
+    dem vorigen Sollwert auf anfahr_s (gemessen, AT-1b/AT-2), Bremsen mit
+    max(|Aenderung|, anteil x |Sollwert - Tempo|) / brems_s (Annahme aus
+    K-6c, Anteil aus K-6i abgeschaetzt: 0,12; 0 ist die reine Regel aus
+    AT-1b, 1 die Annahme aus K-6c). Feine 20-Hz-Stufen folgt der Servo so
+    nur mit halber Rate (Befund der Reihe FG, 15.12.2026)."""
+
+    def __init__(self, rng, wechsel_s=(0.15, 1.0), anteil=0.12, brems_s=0.10,
+                 anfahr_s=0.10):
+        super().__init__(rng, wechsel_s)
+        self.anteil, self.brems_s, self.anfahr_s = anteil, brems_s, anfahr_s
+        self.ziel = [0.0, 0.0]
+        self.rate = [0.0, 0.0]
+        self.naechster = rng.uniform(0.0, 0.05)       # Phase des Schreibtakts
+
+    def _schreiben(self, t):
+        for i in (0, 1):
+            neu = self._soll(t, i)
+            z = 1 if neu > 1e-9 else (-1 if neu < -1e-9 else 0)
+            if z and self.zeichen[i] and z != self.zeichen[i]:
+                self.halt_bis[i] = t + self.rng.uniform(*self.wechsel_s)
+            if z:
+                self.zeichen[i] = z
+            if t < self.halt_bis[i]:
+                neu = 0.0
+            alt = self.ziel[i]
+            if neu == alt:
+                continue
+            if abs(neu) > abs(alt) and neu * alt >= 0.0:
+                self.rate[i] = abs(neu - alt) / self.anfahr_s
+            else:
+                self.rate[i] = max(abs(neu - alt),
+                                   self.anteil * abs(neu - self.rad[i])) / self.brems_s
+            self.ziel[i] = neu
+
+    def schritt(self, t, dt):
+        while t >= self.naechster - 1e-12:
+            self._schreiben(self.naechster)
+            self.naechster += 0.05
+        for i in (0, 1):
+            r, z, a = self.rad[i], self.ziel[i], self.rate[i] * dt
+            self.rad[i] = z if abs(z - r) <= a else r + math.copysign(a, z - r)
+        links, rechts = self.rad
+        return 0.5 * (links + rechts), (rechts - links) / fw.SPURWEITE_M
+
+
+def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0,
+           antrieb=None):
     """Rueckfahrt mit Knoten (Rueckfolger), Fahrtor-Modell und Antrieb.
 
-    Ergebnis: Lagen, Grund des Tors ('' = regulaer), Station des Tors,
-    gesendete Befehle (t, v, w), Rueckfolger, hoechstes Eckentempo.
+    Der Knoten bekommt die Radtempi wie das Tor (20 Hz). Ergebnis: Lagen,
+    Grund des Tors ('' = regulaer), Station des Tors, gesendete Befehle
+    (t, v, w), Rueckfolger, hoechstes Eckentempo.
     """
     folger = rf.Rueckfolger(weg, s_min=s_min)
-    an = AntriebMitWechsel(rng, wechsel_s)
+    an = antrieb if antrieb is not None else AntriebMitWechsel(rng, wechsel_s)
     st = fw.Station(weg, zeit=0.0)
     gleich = gl.Gleichlauf(0.0)
     frist = fw.frist_s(weg.laenge, fw.stueckwechsel(weg.lagen))
@@ -73,11 +125,15 @@ def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0):
     grund = ''
     gleichlauf_seit = None
     gleichlauf_vorher = False
-    t_takt, t_odom = 0.0, 0.0
+    t_takt, t_odom, t_rad = 0.0, 0.0, 0.0
     ende_t = None
     v_ist = w_ist = 0.0
+    raeder = (0.0, 0.0)
     eckentempo = 0.0
     while t < t_max:
+        if t >= t_rad - 1e-9:
+            t_rad += 0.05
+            raeder = tuple(an.rad)                      # Radsensoren, 20 Hz
         if t >= t_takt - 1e-9:
             t_takt += 0.05
             # Stand des Tors erreicht den Knoten einen Takt spaeter
@@ -88,7 +144,7 @@ def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0):
                 gleichlauf_seit = None
             gleichlauf_vorher = (not grund) and gleich.gleichlauf
             befehl = None if (grund or ende_t is not None) else folger.befehl(
-                t, q, fw.gtempo(v_ist, w_ist), gleichlauf_seit)
+                t, q, fw.gtempo(v_ist, w_ist), gleichlauf_seit, raeder=raeder)
             if not grund and ende_t is None:
                 if befehl is None:
                     ende_t = t                          # Knoten: Nullen, Auslauf
@@ -107,7 +163,7 @@ def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0):
                     else:
                         aus, t_aus = (v, w), t
             if not grund and ende_t is None:
-                g = gleich.rad(t, *an.rad)
+                g = gleich.rad(t, *raeder)
                 if g:
                     grund, aus = g, (0.0, 0.0)
             an.setzen(t, *an.glaetter(*aus))
@@ -142,6 +198,13 @@ def test_konstanten_unter_den_grenzen_des_tors():
     # das Tor einem unbestaetigten Rad in der falschen Richtung erlaubt
     w = rf.ANLAUF_MPS / fw.R_BUG_M
     assert max(abs(r) for r in fw.raeder(0.0, w)) < gl.UNBESTAETIGT_MAX_MPS
+    # Bremsen in Stufen: hoechstens jeden zweiten Takt, und die Stufen
+    # schaffen die geplante Verzoegerung (Stufe der Rampe je STUFE_S)
+    assert rf.STUFE_S >= 2 * rf.TAKT_S - 1e-9
+    assert rf.RAMPE_ANTEIL * fw.A_V * rf.TAKT_S / rf.STUFE_S >= rf.BREMS_MPS2
+    # die Vorausschau auf einen Wechsel reicht fuer den Bremsweg aus ZIEL_MPS
+    assert rf.bremsgrenze(rf.WECHSEL_VORAUS_M) >= rf.ZIEL_MPS
+    assert 0.0 < rf.FOLGE_RAND_MPS < gl.FOLGT_ZUSCHLAG_MPS
 
 
 def test_rampe_unter_der_grenze_des_tors_auch_bei_zwei_befehlen_je_takt():
@@ -279,3 +342,87 @@ def test_nach_wechsel_zaehlt_nur_neuer_gleichlauf():
     tempi = [fw.gtempo(*folger2.befehl(102.0 + 0.05 * k, q, 0.0, gleichlauf_seit=100.2))
              for k in range(40)]
     assert max(tempi) > rf.ANLAUF_MPS                                 # neu: Rampe
+
+
+# ---------------------------------------------------------------------------
+# Folgegrenze und Stufen (Befund der Reihe FG, 15.12.2026)
+# ---------------------------------------------------------------------------
+def _folger_gerade(aus):
+    r, wahr = rueckweg_von([('g', 0.6)], mit_frist=True)
+    folger = rf.Rueckfolger(fw.Weg(r.lagen, r.sigma))
+    folger.aus = aus
+    folger.zeichen_soll = folger.rad_richtung = rf.rad_zeichen(*aus)
+    return folger
+
+
+def test_folgegrenze_bremst_nicht_unter_das_band():
+    """Ein Rad, das noch 0,03 m/s laeuft, bekommt keinen Sollwert, zu dem es
+    ueber dem Band des Tors laege (hoechstens 1,5 x Soll + 3 mm/s)."""
+    folger = _folger_gerade((-0.03, 0.0))
+    folger.raeder = (-0.03, -0.03)
+    v, w = folger._folgen(10.0, -0.005, 0.0)
+    boden = (0.03 - gl.FOLGT_ZUSCHLAG_MPS + rf.FOLGE_RAND_MPS) / gl.FOLGT_OBEN
+    for r in fw.raeder(v, w):
+        assert -0.03 <= r <= -boden + 1e-12
+        assert 0.03 <= gl.FOLGT_OBEN * abs(r) + gl.FOLGT_ZUSCHLAG_MPS
+    # ohne Messung: bis zum Ziel
+    folger2 = _folger_gerade((-0.03, 0.0))
+    assert folger2._folgen(10.0, -0.005, 0.0) == pytest.approx((-0.005, 0.0))
+
+
+def test_folgegrenze_beschleunigt_nicht_ueber_das_band():
+    folger = _folger_gerade((-0.01, 0.0))
+    folger.raeder = (-0.01, -0.01)
+    v, w = folger._folgen(10.0, -0.045, 0.0)
+    decke = (0.01 - rf.FOLGE_RAND_MPS) / gl.FOLGT_UNTEN
+    for r in fw.raeder(v, w):
+        assert decke - 1e-12 <= abs(r) <= decke + 1e-12
+    # ohne Messung: bis zum Ziel
+    folger.raeder = None
+    assert folger._folgen(10.0, -0.045, 0.0) == pytest.approx((-0.045, 0.0))
+    # bis zum Anlauftempo immer: ein langsames Rad (Drehen, 2 mm/s) haelt
+    # das Schnellerwerden nicht auf
+    langsam = _folger_gerade((-0.002, 0.0))
+    langsam.raeder = (-0.002, -0.002)
+    v, w = langsam._folgen(10.0, -0.045, 0.0)
+    assert all(abs(r) == pytest.approx(rf.ANLAUF_MPS) for r in fw.raeder(v, w))
+
+
+def test_folgegrenze_frei_bei_wechsel_und_stillstand():
+    folger = _folger_gerade((-0.004, 0.0))
+    folger.raeder = (0.002, 0.002)         # Rad laeuft noch in der Gegenrichtung
+    assert folger._folgen(10.0, -0.008, 0.0) == pytest.approx((-0.008, 0.0))
+    folger.raeder = (0.0, 0.0)
+    assert folger._folgen(10.1, -0.008, 0.0) == pytest.approx((-0.008, 0.0))
+
+
+def test_bremsen_in_stufen():
+    """Langsamer wird ein Rad hoechstens alle STUFE_S; dazwischen bleibt der
+    letzte Befehl (der Servo erreicht so jede Stufe)."""
+    folger = _folger_gerade((-0.03, 0.0))
+    a = folger._folgen(10.0, -0.027, 0.0)
+    assert a == pytest.approx((-0.027, 0.0))
+    folger.aus = a
+    assert folger._folgen(10.05, -0.024, 0.0) == a            # zu frueh: halten
+    b = folger._folgen(10.10, -0.024, 0.0)
+    assert b == pytest.approx((-0.024, 0.0))
+    folger.aus = b
+    # schneller werden geht jeden Takt
+    assert folger._folgen(10.15, -0.026, 0.0) == pytest.approx((-0.026, 0.0))
+
+
+@pytest.mark.parametrize('anteil', [0.0, 0.12, 1.0])
+def test_servo_wechsel_ohne_gleichlauf_ende(anteil):
+    """Fall aus der Reihe FG: gerade, dann gedreht; zurueck erst Drehen, dann
+    ein Wechsel. Mit dem Servo bremste der Rueckfolger vor dem Wechsel
+    schneller, als das Rad folgte (Ende gleichlauf). Jetzt nicht, gleich wie
+    stark der Servo beim Bremsen das tatsaechliche Tempo beachtet."""
+    rng = samen(f'servo_wechsel_{anteil}')
+    r, wahr = rueckweg_von([('g', 0.41), ('d', -21.2)], mit_frist=True)
+    weg = fw.Weg(r.lagen, r.sigma)
+    an = AntriebServo(rng, anteil=anteil)
+    lagen, grund, st, gesendet, folger, ecke = fahren(weg, wahr[-1][1:], rng, antrieb=an)
+    assert grund in ('', fw.GRUND_WEG), grund
+    assert folger.wechsel >= 1
+    assert st.max_abstand <= 0.012, st.max_abstand
+    assert ecke <= gl.TEMPO_MAX_MPS + 1e-6
