@@ -308,6 +308,9 @@ def test_konstanten_wie_produkt():
     assert mg.FREIKOMMEN_DREHRING_M == _befund('DREHRING_M')
     assert mg.FREIKOMMEN_TOR_SCHEMA == _konstante(TOR, 'FREIKOMMEN_STAND_SCHEMA') \
         == rp.FREIKOMMEN_TOR_SCHEMA
+    assert mg.FREIKOMMEN_TOR_SCHEMA_GEBOGEN == _konstante(TOR, 'FREIKOMMEN_GEBOGEN_STAND_SCHEMA')
+    assert mg.FREIKOMMEN_TOR_SCHEMAS == (mg.FREIKOMMEN_TOR_SCHEMA,
+                                        mg.FREIKOMMEN_TOR_SCHEMA_GEBOGEN)
     assert mg.FREIKOMMEN_KNOTEN_SCHEMA == _konstante(KNOTEN, 'STAND_SCHEMA') \
         == rp.FREIKOMMEN_STAND_SCHEMA
     assert mg.FREIKOMMEN_KNOTEN_SPALTEN[1:] == tuple(
@@ -448,6 +451,15 @@ def test_staende_als_zeilen_und_aktiv_fenster():
     assert mg.freikommen_tor_zeile({k: v for k, v in tor.items() if k != 'gleichlauf'},
                                    3.0)[-1] is False
     assert mg.freikommen_tor_zeile(dict(tor, schema='anders'), 3.0) is None
+    # Gebogenes Freikommen: Stand v2 mit denselben Feldern und mehr (sonst blieben
+    # Fenster und Gründe des Fahrtors leer)
+    gebogen = dict(tor, schema=mg.FREIKOMMEN_TOR_SCHEMA_GEBOGEN, gebogen=True, anfrage=3,
+                   weg_bereit=False, weg_m=0.4, station_m=0.21, abstand_m=0.004,
+                   stueckwechsel=1, weg_punkte=0)
+    assert mg.freikommen_tor_zeile(gebogen, 3.0) == z
+    assert mg.aktiv_fenster([mg.freikommen_tor_zeile(gebogen, 3.0),
+                             mg.freikommen_tor_zeile(dict(gebogen, aktiv=False), 4.5)]) \
+        == [(3.0, 4.5)]
     knoten = {'schema': mg.FREIKOMMEN_KNOTEN_SCHEMA, 'start': 'ab', 'fahrt': 1, 'anfrage': 2,
               'zustand': 'faehrt_zurueck', 'kennwort': '', 'untergrund': '',
               'rueckfahrten_fahrt': 1, 'rueckfahrten_stelle': 1, 'strecke_m': 0.1,

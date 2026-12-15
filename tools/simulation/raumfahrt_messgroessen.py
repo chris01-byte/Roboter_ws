@@ -4730,6 +4730,12 @@ def erwartet_umsehen_pruefen(erwartet: dict, voll: dict, wo: str = 'erwartet') -
 # Zeiten, in denen es „aktiv“ meldet (rueckwaerts_nur_im_freikommen), keine Logzeile.
 FREIKOMMEN_AB = 'true'
 FREIKOMMEN_TOR_SCHEMA = 'fahrtor_freikommen.v1'      # cmd_vel_mission_gate.FREIKOMMEN_STAND_SCHEMA
+# Mit dem gebogenen Freikommen (allow_freikommen_gebogen) meldet das Fahrtor dieselben Felder
+# und mehr unter v2 (cmd_vel_mission_gate.FREIKOMMEN_GEBOGEN_STAND_SCHEMA); beide gelten. Bis
+# 15.12.2026 las der Lauf nur v1: Mit dem Unterschalter blieben Fenster und Gründe des Fahrtors
+# leer (rueckwaerts_nur_im_freikommen fiel durch, obwohl alles im Fenster lag).
+FREIKOMMEN_TOR_SCHEMA_GEBOGEN = 'fahrtor_freikommen.v2'
+FREIKOMMEN_TOR_SCHEMAS = (FREIKOMMEN_TOR_SCHEMA, FREIKOMMEN_TOR_SCHEMA_GEBOGEN)
 FREIKOMMEN_KNOTEN_SCHEMA = 'freikommen.v1'           # robot_navigation.freikommen.STAND_SCHEMA
 FREIKOMMEN_TOR_SPALTEN = ('t_s', 'aktiv', 'zulaessig_m', 'gefahren_m', 'rueckfahrten',
                           'sperrgrund', 'spur_grund', 'gleichlauf')
@@ -4795,8 +4801,9 @@ def _zahl_rund(wert, stellen: int = 3):
 
 
 def freikommen_tor_zeile(daten, t_s: float):
-    """Stand des Fahrtors (/fahrtor/freikommen_json) -> Zeile nach FREIKOMMEN_TOR_SPALTEN."""
-    if not isinstance(daten, dict) or daten.get('schema') != FREIKOMMEN_TOR_SCHEMA:
+    """Stand des Fahrtors (/fahrtor/freikommen_json, v1 oder v2) -> Zeile nach
+    FREIKOMMEN_TOR_SPALTEN."""
+    if not isinstance(daten, dict) or daten.get('schema') not in FREIKOMMEN_TOR_SCHEMAS:
         return None
     return (round(float(t_s), 3), daten.get('aktiv') is True,
             _zahl_rund(daten.get('zulaessig_m')), _zahl_rund(daten.get('gefahren_m')),
