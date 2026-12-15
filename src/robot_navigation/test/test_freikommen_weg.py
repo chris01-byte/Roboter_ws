@@ -41,6 +41,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 REPO = PACKAGE_ROOT.parents[1]
 sys.path.insert(0, str(PACKAGE_ROOT))
 
+from robot_navigation import freikommen_gleichlauf as fg  # noqa: E402
 from robot_navigation import freikommen_spur as fs  # noqa: E402
 from robot_navigation import freikommen_weg as fw  # noqa: E402
 from robot_navigation.freikommen_weg import (  # noqa: E402
@@ -147,16 +148,19 @@ def test_rueckweg_nach_kleiner_drehung_auch_im_bogen():
 #  Frist des Baums (Entwurf 4, Zeile Baum)
 # ---------------------------------------------------------------------------
 def test_frist_und_kuerzung():
-    assert fw.frist_s(0.40, 0) == pytest.approx(0.40 / 0.049 + 5.0)
+    # Commit G1b: Frist mit dem langsamsten Gehaeusetempo der Grenze je Rad
+    # (gerade 0,036 m/s) und aus dem Baum von heute (18 s - 1,5 s).
+    assert fw.V_FRIST == fw.RAD_MAX_MPS == 0.036
+    assert fw.frist_s(0.40, 0) == pytest.approx(0.40 / 0.036 + 5.0)
     assert fw.frist_s(0.40, 0) <= fw.FRIST_MAX_S
-    assert fw.frist_s(0.40, 1) == pytest.approx(14.16, abs=0.01)
+    assert fw.frist_s(0.40, 1) == pytest.approx(17.11, abs=0.01)
     assert fw.laenge_fuer_frist(0) == WEG_MAX_M
-    assert fw.laenge_fuer_frist(1) == pytest.approx(0.3675, abs=1e-4)   # "0,37 m"
-    assert fw.laenge_fuer_frist(2) == pytest.approx(0.3185, abs=1e-4)   # "0,32 m"
+    assert fw.laenge_fuer_frist(1) == pytest.approx(0.378, abs=1e-4)    # "0,38 m"
+    assert fw.laenge_fuer_frist(2) == pytest.approx(0.342, abs=1e-4)    # "0,34 m"
     r, _ = rueckweg_von([('g', 0.6), ('d', 10)], mit_frist=True)
     assert r.gekuerzt and r.zulaessig
-    assert r.gehaeuseweg_m == pytest.approx(0.3675, abs=0.002)
-    assert r.achsweg_m == pytest.approx(0.300, abs=0.003)
+    assert r.gehaeuseweg_m == pytest.approx(0.378, abs=0.002)
+    assert r.achsweg_m == pytest.approx(0.310, abs=0.003)
     assert r.frist_s <= fw.FRIST_MAX_S + 1e-6
     # ohne Stueckwechsel keine Kuerzung
     r, _ = rueckweg_von([('g', 0.2), ('b', 0.8, 45)], mit_frist=True)
@@ -165,7 +169,7 @@ def test_frist_und_kuerzung():
 
 def test_rueckweg_kuerzt_ohne_angabe_fuer_die_frist():
     """Vorgabe wie das Tor: ohne Angabe wird fuer die Frist gekuerzt (ein
-    Stueckwechsel: 0,40 m haetten 14,2 s Frist, erlaubt sind 13,5 s)."""
+    Stueckwechsel: 0,40 m haetten 17,1 s Frist, erlaubt sind 16,5 s)."""
     wahr = vorwaerts([('g', 0.6), ('d', 10)])
     r = rueckweg(spur_aus(wahr), wahr[-1][1:], wahr[-1][0])
     assert r.stueckwechsel == 1 and r.gekuerzt
@@ -174,13 +178,15 @@ def test_rueckweg_kuerzt_ohne_angabe_fuer_die_frist():
 
 
 def test_frist_kostet_drehwinkel():
-    """Mit der Fristkuerzung ist nach gerader Anfahrt bei etwa 26 Grad Schluss
-    (Tabelle 2.8 rechnete ohne sie: 31 Grad)."""
-    assert rueckweg_von([('g', 0.6), ('d', 25)], mit_frist=True)[0].zulaessig
+    """Mit der Fristkuerzung ist nach gerader Anfahrt bei etwa 28 Grad Schluss
+    (Tabelle 2.8 rechnete ohne sie: 31 Grad; vor G1b 26 Grad)."""
+    assert rueckweg_von([('g', 0.6), ('d', 27)], mit_frist=True)[0].zulaessig
     r, _ = rueckweg_von([('g', 0.6), ('d', 31)], mit_frist=True)
     assert not r.zulaessig and r.grund == 'spur_zu_kurz'
-    r, _ = rueckweg_von([('g', 0.4), ('d', 20), ('g', 0.15)], mit_frist=True)
-    assert r.stueckwechsel == 2 and not r.zulaessig
+    # zwei Stueckwechsel: ohne Frist zulaessig, mit Frist (0,34 m) nicht
+    assert rueckweg_von([('g', 0.4), ('d', 30), ('g', 0.10)], mit_frist=False)[0].zulaessig
+    r, _ = rueckweg_von([('g', 0.4), ('d', 30), ('g', 0.10)], mit_frist=True)
+    assert r.stueckwechsel == 2 and r.gekuerzt and not r.zulaessig
 
 
 def test_frist_bleibt_unter_dem_baum():
@@ -188,10 +194,10 @@ def test_frist_bleibt_unter_dem_baum():
            / 'navigate_to_pose_raumfahrt_freikommen.xml').read_text(encoding='utf-8')
     erlaubt = float(re.search(r'time_allowance="([0-9.]+)"', xml).group(1))
     # Seit der Gegenpruefung F0 hat der Baum 18 s (gerade Rueckfahrt mit
-    # 0,036 m/s); das gebogene Paket ist zurueckgestellt und behaelt seine
-    # Frist aus 15 s minus 1,5 s. Es bleibt darunter.
-    assert fw.FRIST_MAX_S == pytest.approx(15.0 - 1.5)
-    assert fw.FRIST_MAX_S <= erlaubt - 1.5 + 1e-9
+    # 0,036 m/s); seit Commit G1b rechnet das gebogene Paket mit demselben
+    # Zeitrahmen minus 1,5 s Reserve.
+    assert fw.BAUM_ZEITRAHMEN_S == erlaubt
+    assert fw.FRIST_MAX_S == pytest.approx(erlaubt - 1.5)
     for wechsel in range(fw.STUECKWECHSEL_MAX + 1):
         assert fw.frist_s(fw.laenge_fuer_frist(wechsel), wechsel) <= fw.FRIST_MAX_S + 1e-9
 
@@ -593,6 +599,11 @@ def test_vorschau_prueft_jeden_punkt_des_anhaltebogens():
     assert weg.match(fw.bewege(q, v, w, 0.5 * tau), *fenster)[0] > D_ABBRUCH_M  # Mitte weit
     ok, d = fw.vorschau_ok(weg, q, s, v, w)
     assert not ok and d > D_ABBRUCH_M
+    # Seit Commit G1b scheitert gerade mit V_K schon an der Grenze je Rad
+    # (Wert vor Vorschau); mit der Grenze je Rad bleibt es die Vorschau.
+    assert fw.befehl_grund(weg, q, s, v, w, aus=(v, w)) == 'rad_zu_schnell'
+    v = -fw.RAD_MAX_MPS
+    assert not fw.vorschau_ok(weg, q, s, v, w)[0]
     assert fw.befehl_grund(weg, q, s, v, w, aus=(v, w)) == 'vorschau'
 
 
@@ -620,6 +631,45 @@ def test_befehl_grund_werte():
     q, s = wahr[-1][1:], weg.laenge
     assert fw.befehl_grund(weg, q, s, 0.0, 0.01) == 'richtung'
     assert fw.befehl_grund(weg, q, s, 0.0, -0.01) == ''
+
+
+def test_befehl_grenze_je_rad():
+    """Commit G1b: kein Rad schneller als RAD_MAX_MPS, auch wenn das
+    Gehaeusetempo unter V_K bleibt. Steht dann ein Rad, laeuft keine Ecke
+    schneller als 0,049 m/s (Hebel 1,362, freikommen_gleichlauf)."""
+    weg, wahr = weg_aus([('g', 0.6)])
+    q, s = wahr[-1][1:], weg.laenge
+    # gerade: 0,036 geht, 0,040 nicht (frueher bis V_K = 0,049)
+    assert fw.befehl_grund(weg, q, s, -0.036, 0.0, aus=(-0.036, 0.0)) == ''
+    assert fw.befehl_grund(weg, q, s, -0.040, 0.0, aus=(-0.040, 0.0)) == 'rad_zu_schnell'
+    assert fw.befehl_grund(weg, q, s, -0.049, 0.0, aus=(-0.049, 0.0)) == 'rad_zu_schnell'
+    # Drehen mit V_K: die Raeder laufen nur 0,024 m/s
+    weg, wahr = weg_aus([('g', 0.4), ('d', 20)])
+    q, s = wahr[-1][1:], weg.laenge
+    w = -fw.V_K / fw.gtempo(0.0, 1.0)
+    assert max(abs(r) for r in fw.raeder(0.0, w)) == pytest.approx(0.0244, abs=1e-4)
+    assert fw.befehl_grund(weg, q, s, 0.0, w, aus=(0.0, w)) == ''
+    # mit einem stehenden Rad: die schnellste Ecke bleibt bei 0,049 m/s
+    assert fg.HEBEL_STEHENDES_RAD * fw.RAD_MAX_MPS <= 0.0491
+    # die Grenze je Rad ist enger als V_K nur, wo ein Rad schneller als
+    # RAD_MAX_MPS liefe: im ganzen Raster der Richtungen bei V_K
+    zahl = {'rad_zu_schnell': 0, 'sonst': 0}
+    for i in range(181):
+        phi = 0.5 * math.pi * i / 180
+        for sgn in (1, -1):
+            v, w = -math.cos(phi), sgn * math.sin(phi)
+            g = fw.gtempo(v, w)
+            v, w = v * fw.V_K / g, w * fw.V_K / g
+            rad = max(abs(r) for r in fw.raeder(v, w))
+            grund = fw.befehl_grund(weg, q, s, v, w, aus=(v, w))
+            if rad > fw.RAD_MAX_MPS + 1e-9:
+                assert grund == 'rad_zu_schnell'
+                zahl['rad_zu_schnell'] += 1
+            else:
+                assert grund in ('', 'richtung', 'vorschau')
+                zahl['sonst'] += 1
+    # gerade und flache Boegen fallen unter die Grenze je Rad, Drehen nicht
+    assert zahl['rad_zu_schnell'] > 0 and zahl['sonst'] > 0
 
 
 # ---------------------------------------------------------------------------
@@ -887,6 +937,12 @@ def rueckfahrt(weg, q0, rng, sender, t_max=14.0, dt=0.01):
                 av, aw = fw.A_V * 0.05 * 0.95, fw.A_W * 0.05 * 0.95
                 if sender == 'gefuehrt':
                     zv, zw = -0.8 * lim * vf, -0.8 * lim * wf
+                    # Commit G1b: auch der gefuehrte Sender haelt die Grenze
+                    # je Rad (mit 0,8 wie beim Gehaeusetempo)
+                    rad = max(abs(r) for r in fw.raeder(zv, zw))
+                    if rad > 0.8 * fw.RAD_MAX_MPS:
+                        zv, zw = (zv * 0.8 * fw.RAD_MAX_MPS / rad,
+                                  zw * 0.8 * fw.RAD_MAX_MPS / rad)
                     nv = eingang[0] + 0.5 * max(-av, min(av, zv - eingang[0])) \
                         + 0.5 * rng.uniform(-1, 1) * av
                     nw = eingang[1] + 0.5 * max(-aw, min(aw, zw - eingang[1])) \
@@ -968,8 +1024,9 @@ def test_konstanten_aus_ihren_gruenden():
 
 def test_spur_alter_vorschlag_aus_drift():
     assert fw.spur_alter_vorschlag_s(0.0) == fs.SPUR_ALTER_S
+    # Commit G1b: die Frist reicht bis 16,5 s (Baum 18 s)
     assert fw.spur_alter_vorschlag_s(math.radians(0.003)) == pytest.approx(
-        0.0019 / math.radians(0.003) - 13.5)
+        0.0019 / math.radians(0.003) - 16.5)
     assert fw.spur_alter_vorschlag_s(1e-6) == fs.SPUR_ALTER_S
     assert fw.spur_alter_vorschlag_s(math.radians(1.0) / 35.0) < fw.SPUR_ALTER_MIN_S
     assert fw.spur_alter_vorschlag_s(-1.0) is None
@@ -1019,11 +1076,12 @@ def test_bremszeit_und_takte():
     assert 'FREIKOMMEN_FRIST_RESERVE_S = 1.5\n' in tor
     assert fw.FRIST_FEST_S == pytest.approx(3.5 + 1.5)
     # Seit der Gegenpruefung F0 (Befund 2) faehrt das gerade Paket hoechstens
-    # 0,036 m/s (mit stehendem Rad keine Ecke ueber 0,050). Das gebogene Paket
-    # ist zurueckgestellt und unveraendert; vor einem Bau gilt der Befund auch
-    # dort (V_K hoechstens freikommen_gleichlauf.FAHRT_MAX_MPS).
+    # 0,036 m/s (mit stehendem Rad keine Ecke ueber 0,050). Seit Commit G1b
+    # gilt dieselbe Grenze je Rad auch im gebogenen Paket (RAD_MAX_MPS); das
+    # Gehaeusetempo bleibt V_K.
     assert 'FREIKOMMEN_MAX_RUECK_MPS = 0.036\n' in tor
     assert V_K == 0.049
+    assert fw.RAD_MAX_MPS == fg.FAHRT_MAX_MPS == 0.036
     assert 'FREIKOMMEN_RUHE_MPS = 0.01\n' in tor
     assert fw.AUFNAHME_V == 0.01
 

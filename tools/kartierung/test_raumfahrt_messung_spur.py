@@ -176,7 +176,8 @@ class TeilBRechnungTest(unittest.TestCase):
         b = h['b']
         self.assertEqual(b['ergebnis'], 'zugelassen')
         self.assertTrue(b['gekuerzt'])                         # ein Stückwechsel: Frist
-        self.assertAlmostEqual(b['gehaeuseweg_m'], 0.3675, delta=0.003)
+        # ein Stückwechsel: Frist kürzt auf 0,378 m (seit G1b; vorher 0,3675)
+        self.assertAlmostEqual(b['gehaeuseweg_m'], FW.laenge_fuer_frist(1), delta=0.003)
         self.assertAlmostEqual(b['drehanteil_m'], FW.R_BUG_M * math.radians(10), delta=0.012)
         self.assertAlmostEqual(b['achsweg_m'], 0.30, delta=0.012)
         self.assertEqual(b['stueckwechsel_abschnitt'], 1)
@@ -593,12 +594,14 @@ class KreiselImStandTest(unittest.TestCase):
         self.assertAlmostEqual(d['dauer_s'], 60.0, delta=0.05)
         self.assertAlmostEqual(d['drift_rad_s'], drift, delta=2e-6)
         self.assertAlmostEqual(a['drift_max_rad_s'], drift, delta=3e-6)
-        self.assertAlmostEqual(a['vorschlag_gebogen_s'], 0.0019 / a['drift_max_rad_s'] - 13.5,
-                               delta=1e-6)
+        # Frist des gebogenen Pakets seit G1b 16,5 s (Baum 18 s), vorher 13,5 s
+        self.assertAlmostEqual(a['vorschlag_gebogen_s'],
+                               0.0019 / a['drift_max_rad_s'] - FW.FRIST_MAX_S, delta=1e-6)
+        self.assertEqual(FW.FRIST_MAX_S, 16.5)
         self.assertAlmostEqual(a['vorschlag_gerade_s'],
                                min(25.0, 0.0019 / a['drift_max_rad_s'] - rm.FK_FRIST_GERADE_S),
                                delta=1e-6)
-        self.assertAlmostEqual(a['vorschlag_gebogen_s'], 22.8, delta=1.5)
+        self.assertAlmostEqual(a['vorschlag_gebogen_s'], 19.8, delta=1.5)   # vor G1b 22,8
         zeilen = '\n'.join(rm.auswertung_7_zeilen({'a': a}))
         self.assertIn('VORSCHLAG (nicht übernommen, Entwurf 2.3)', zeilen)
         self.assertNotIn('Reserve vergrößern', zeilen)

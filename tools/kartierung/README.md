@@ -1447,7 +1447,7 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   ohne Fahrbefehl (Ausgleichsgerade; größte über 40 s gleitend; Kreisel
   roh im Mittel, wenn aufgezeichnet) und daraus ausdrücklich als
   **Vorschlag** `SPUR_ALTER_S = min(25 s; 0,0019 rad / Drift − Frist)` für
-  die gebogene (Frist 13,5 s) und die gerade Spur (13,2 s); unter 5 s der
+  die gebogene (Frist 16,5 s seit G1b, vorher 13,5 s) und die gerade Spur (13,2 s); unter 5 s der
   Hinweis aus Entwurf 2.3 (Reserve statt Kürzen). Übernommen wird nichts.
   (b) Je Drehen auf der Stelle (ab 1 s und 5°) Kreisel, Räder, Verhältnis,
   Unterschied, Weg von base_link in `/odom` je Grad, ob die vorläufige

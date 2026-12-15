@@ -32,7 +32,8 @@ Was es enthaelt:
   mindestens ``ACHS_MIN_M``, Kuerzung fuer die Frist des Baums).
 - ``Weg`` (eingefroren, als JSON), ``Station`` (Zuordnung nur rueckwaerts im
   Fenster, Abweichung, Umkehr, Ende, Fortschritt), ``befehl_grund``
-  (Wert, Gehaeusetempo, Rampe, Richtung, Vorschau bis zum Stillstand).
+  (Wert, Gehaeusetempo, Grenze je Rad seit Commit G1b, Rampe, Richtung,
+  Vorschau bis zum Stillstand).
 - Gehaeusetempo ``gtempo`` und seine Rundung auf ganze Motor-U/min.
 
 Nicht hier: Anlauf, Gleichlauf und gemessenes Tempo je Rad (eigenes Modul
@@ -55,6 +56,8 @@ from typing import Optional, Sequence, Tuple
 from robot_navigation.freikommen_spur import (  # noqa: F401 (weitergereicht)
     ANHALTEWEG_M, BUG_M, HALBE_BREITE_M, HECK_M, RAND_M, SPUR_ALTER_S,
     ZUL_MIN_M)
+# Grenze je Rad aus der Anlauf-Sicherung des geraden Pakets (Commit G1b).
+from robot_navigation.freikommen_gleichlauf import FAHRT_MAX_MPS
 
 Lage = Tuple[float, float, float]
 
@@ -115,6 +118,13 @@ STUECKWECHSEL_MAX = 2
 # Gehaeusetempo des Befehls: bestaetigt 0,05 m/s, nach Rundung auf ganze
 # Motor-U/min hoechstens 0,0496 m/s (Entwurf 2.5).
 V_K = 0.049
+# Grenze je Rad (Commit G1b, ENTWURF_GEBOGEN.md 2.4; wie das gerade Paket seit
+# der Gegenpruefung F0, Befund 2): Bleibt ein Rad stehen, dreht Amadeus um
+# dessen Aufstandspunkt, und die schnellste Ecke laeuft 1,362-mal so schnell
+# wie das laufende Rad. Mit hoechstens 0,036 m/s je Rad bleibt sie auch dann
+# bei 0,049 m/s. Gerade Stuecke werden damit 27 % langsamer; beim Drehen mit
+# V_K laufen die Raeder ohnehin nur 0,024 m/s.
+RAD_MAX_MPS = FAHRT_MAX_MPS
 # Anhalten (Entwurf 2.2): Latenz bis zum Antrieb 0,13 s (Schaetzung,
 # kollisionsmonitor_raumfahrt.yaml), eine Periode der Odometrie (30 Hz,
 # ekf_hwt601_mapping.yaml), ein Takt des Tors (20 Hz). Vorlaeufig.
@@ -163,13 +173,20 @@ DREH_TOL_ABS_RAD = 0.02
 # ---------------------------------------------------------------------------
 #  Frist und Baum (Entwurf 4, Zeile Baum)
 # ---------------------------------------------------------------------------
-# Frist einer Rueckfahrt: Gehaeuseweg mit V_K, 1,0 s je Stueckwechsel
+# Frist einer Rueckfahrt: Gehaeuseweg mit V_FRIST, 1,0 s je Stueckwechsel
 # (Median aus K-6j), Frist ohne Fortschritt 3,5 s und Reserve 1,5 s wie das
-# gerade Paket. Sie bleibt unter time_allowance 15 s des Baums minus 1,5 s;
-# sonst kuerzt das Tor den Abschnitt.
+# gerade Paket. Sie bleibt unter time_allowance des Baums (18 s seit der
+# Gegenpruefung F0, navigate_to_pose_raumfahrt_freikommen.xml; ein Test liest
+# ihn) minus 1,5 s; sonst kuerzt das Tor den Abschnitt (Commit G1b: vorher
+# 15 s und V_K).
 FRIST_JE_WECHSEL_S = 1.0
 FRIST_FEST_S = OHNE_FORTSCHRITT_S + 1.5
-FRIST_MAX_S = 15.0 - 1.5
+BAUM_ZEITRAHMEN_S = 18.0
+FRIST_MAX_S = BAUM_ZEITRAHMEN_S - 1.5
+# Langsamstes Gehaeusetempo, das die Grenze je Rad zulaesst: gerade zurueck
+# (jedes Rad RAD_MAX_MPS). Im Bogen und beim Drehen ist es schneller; die
+# Frist rechnet unguenstig.
+V_FRIST = RAD_MAX_MPS
 
 # ---------------------------------------------------------------------------
 #  Antrieb: Rundung auf ganze Motor-U/min (base_hardware_params.yaml)
@@ -225,6 +242,7 @@ GRUND_WEG = 'weg'
 GRUND_OHNE_FORTSCHRITT = 'ohne_fortschritt'
 # Befehl
 GRUND_BEFEHL_UNGUELTIG = 'befehl_ungueltig'
+GRUND_RAD_ZU_SCHNELL = 'rad_zu_schnell'
 GRUND_RAMPE = 'rampe'
 GRUND_RICHTUNG = 'richtung'
 GRUND_VORSCHAU = 'vorschau'
@@ -621,13 +639,13 @@ class Aufnahme:
 
 def frist_s(laenge_m: float, wechsel: int) -> float:
     """Frist einer Rueckfahrt ueber laenge_m Gehaeuseweg mit Stueckwechseln."""
-    return laenge_m / V_K + FRIST_JE_WECHSEL_S * wechsel + FRIST_FEST_S
+    return laenge_m / V_FRIST + FRIST_JE_WECHSEL_S * wechsel + FRIST_FEST_S
 
 
 def laenge_fuer_frist(wechsel: int) -> float:
     """Laengster Gehaeuseweg, dessen Frist hoechstens FRIST_MAX_S ist."""
     return max(0.0, min(WEG_MAX_M, (FRIST_MAX_S - FRIST_FEST_S
-                                    - FRIST_JE_WECHSEL_S * wechsel) * V_K))
+                                    - FRIST_JE_WECHSEL_S * wechsel) * V_FRIST))
 
 
 Rueckweg = namedtuple('Rueckweg', 'zulaessig grund gehaeuseweg_m achsweg_m drehanteil_m '
@@ -899,8 +917,9 @@ def befehl_grund(weg: Weg, q: Sequence[float], s: float, v: float, w: float,
     """'' wenn das Tor diesen Befehl durchliesse, sonst der Grund des Endes.
 
     Reihenfolge wie im Modell des Entwurfs: Wert (v <= 0, Gehaeusetempo
-    hoechstens V_K), Rampe, Richtung, Vorschau. Anlauf und Gleichlauf je Rad
-    prueft ein eigenes Modul (F0a).
+    hoechstens V_K, jedes Rad hoechstens RAD_MAX_MPS, Commit G1b), Rampe,
+    Richtung, Vorschau. Anlauf und Gleichlauf je Rad prueft ein eigenes Modul
+    (F0a).
     """
     if not _endlich(v, w) or v > 0.0:
         return GRUND_BEFEHL_UNGUELTIG
@@ -908,6 +927,8 @@ def befehl_grund(weg: Weg, q: Sequence[float], s: float, v: float, w: float,
         return ''
     if gtempo(v, w) > V_K + 1e-9:
         return GRUND_BEFEHL_UNGUELTIG
+    if max(abs(r) for r in raeder(v, w)) > RAD_MAX_MPS + 1e-9:
+        return GRUND_RAD_ZU_SCHNELL
     if not rampe_ok(v, w, aus[0], aus[1], dt):
         return GRUND_RAMPE
     if not richtung_ok(weg, s, v, w, aus):
