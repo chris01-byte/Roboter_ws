@@ -109,3 +109,13 @@ def test_zelle_art_an_einer_ecke_zaehlt_die_drehung():
     o = rahmen_anwenden(rahmen, (0.991, -0.034, 0.0))
     kopf = (0.0, o[0] - 10.5 * 0.05, o[1] - 10.5 * 0.05, 0.05, 40, 40)
     assert tm.zelle_art((10, 10), kopf, rahmen, hind) == ('wand', 0.0)
+
+
+@pytest.mark.parametrize('gier', [0.0, 0.7, -2.5858])
+def test_lage_nach_welt_kehrt_den_rahmen_um(gier):
+    rahmen = odom_rahmen_start((0.4, 1.1, gier))
+    for lage in ((0.0, 0.0, 0.0), (1.5, -2.0, 1.2), (-0.3, 0.8, -3.0)):
+        o = rahmen_anwenden(rahmen, lage)
+        w = tm.lage_nach_welt(rahmen, o)
+        assert w[:2] == pytest.approx(lage[:2])
+        assert math.cos(w[2] - lage[2]) == pytest.approx(1.0)

@@ -126,6 +126,12 @@ def nach_welt(rahmen, x, y):
     return c * x - s * y, s * x + c * y
 
 
+def lage_nach_welt(rahmen, pose):
+    """Lage (x, y, Gier) im Rahmen odom -> Welt."""
+    x, y = nach_welt(rahmen, pose[0], pose[1])
+    return x, y, (pose[2] - rahmen[0] + math.pi) % (2 * math.pi) - math.pi
+
+
 def zelle_art(zelle, kopf, rahmen, hindernisse):
     """('wand', 0.0), wenn in der Zelle eine Hindernisfläche liegt, sonst
     ('rauschen', Abstand der Zelle zur nächsten Fläche)."""
@@ -199,6 +205,7 @@ def halte_eines_laufs(ordner: Path):
         j = np.flatnonzero((bt <= t + 0.01) & (bt >= t - 0.04))
         bogen = boegen[j[-1]] if len(j) else None
         treffer = set()
+        geprueft = None
         if bogen is None:
             fall = 'jetzt'
             treffer = umriss_zellen(pose_o, kopf) & toedlich
@@ -214,9 +221,11 @@ def halte_eines_laufs(ordner: Path):
                 else:
                     dt = kopf[3] / max(abs(v), 1e-3)
                     kand = [(xl, yl, pose_o[2] + w * dt * float(bogen[1]))]
+                geprueft = kand[0]
                 for k in kand:
                     treffer = umriss_zellen(k, kopf) & toedlich
                     if treffer:
+                        geprueft = k
                         break
         arten = [zelle_art(c, kopf, rahmen, hindernisse) for c in sorted(treffer)]
         tuer = min(tueren, key=lambda d: math.hypot(pose_w[0] - (d[0] + d[1]) / 2,
@@ -227,6 +236,9 @@ def halte_eines_laufs(ordner: Path):
             'abzug_alter_s': round(t - kopf[0], 2),
             'frei_gepolstert_m': round(rs.kontur_freiraum(pose_w, hindernisse, GEPOLSTERT), 3),
             'frei_koerper_m': round(rs.kontur_freiraum(pose_w, hindernisse, KOERPER), 3),
+            # echter Abstand an der vorausgeschauten Lage (nur Fall voraus)
+            'frei_voraus_gepolstert_m': (None if geprueft is None else round(
+                rs.kontur_freiraum(lage_nach_welt(rahmen, geprueft), hindernisse, GEPOLSTERT), 3)),
             'tuer_m': round(b_, 2), 'tuer_abstand_m': round(math.hypot(quer, laengs), 2),
             'quer_m': round(quer, 3), 'laengs_m': round(laengs, 3),
             'winkel_grad': round(math.degrees(winkel), 1)})
@@ -335,7 +347,8 @@ def main(argv=None) -> int:
     print('Rauschzellen, Abstand zur Fläche (min, Median, 90 %, max):', b['rauschen_abstand_m'])
     for h in b['halte_eng']:
         print(f"  {h['lauf']:18} {h['ort']:10} {h['fall']:6} n={h['meldungen']:3d} "
-              f"gepolstert {h['frei_gepolstert_m']:.3f} quer {h['quer_m']:+.3f} "
+              f"gepolstert {h['frei_gepolstert_m']:.3f} voraus {h['frei_voraus_gepolstert_m']} "
+              f"quer {h['quer_m']:+.3f} "
               f"winkel {h['winkel_grad']:+6.1f} {h['ende']}")
     for d in b['durchfahrten']:
         print(f"  Durchfahrt {d['lauf']:18} Tür {d['tuer_m']:.2f} quer {d['quer_m']:+.3f} "
