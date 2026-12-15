@@ -32,14 +32,18 @@ anschlaegt, und haelt dafuer Abstand zu jeder Grenze:
   davon (hoechstens 1,5 x Sollwert + 3 mm/s ueber 0,3 s): Ende gleichlauf.
   Darum bekommt kein Rad einen Sollwert, zu dem sein gemessenes Tempo nicht
   im Band laege (Band umgekehrt: nicht unter (ist - 3 mm/s + Rand) / 1,5,
-  nicht ueber (ist - Rand) / 0,5, bis zum Anlauftempo immer; im Anlauf
-  befiehlt der Rueckfolger ohnehin hoechstens das Anlauftempo), und ein Rad
+  nicht ueber (ist - Rand) / 0,5, aber immer bis 1,5 mm/s ueber ist; ein
+  stehendes Rad und eines vor dem Wechsel sind frei, dort gilt der Anlauf
+  des Tors), und ein Rad
   wird nur alle ``STUFE_S`` langsamer: Dann erreicht der Servo jede Stufe,
   bevor die naechste kommt, und bremst mit der ganzen Stufe statt mit der
   halben.
-- **Ende:** bei Station ``ENDE_M`` (zwei Anhaltewege des Tors plus 1 cm)
-  oder an einer Grenze ``s_min`` (Vorschau des Haltebereichs entlang des
-  Wegs).
+- **Ende:** bei Station ``ENDE_M`` (zwei Anhaltewege des Tors plus 1 cm),
+  an einer Grenze ``s_min`` (Vorschau des Haltebereichs entlang des Wegs)
+  oder vor dem zweiten Radwechsel des Wegs (``ZWEITER_WECHSEL_VORHER_M``
+  davor): Jeder Wechsel kostet mit dem Servo rund 3 s (Bremsen, Ruhe,
+  Anlauf), zwei passten nicht mehr in die Frist (Befund der Gegenpruefung
+  vom 15.12.2026).
 
 Alle Werte sind Masse von Amadeus und Grenzen des Fahrtors, keine Werte
 einer Wohnung (KONZEPT 10.14).
@@ -88,6 +92,11 @@ STUFE_S = 0.10
 # Folgegrenze: so viel Abstand zum Band des Tors (eine Stufe der Encoder
 # je 50 ms ist 0,78 mm/s).
 FOLGE_RAND_MPS = 0.001
+# Schneller werden darf ein Rad auch bei kleinem Tempo hoechstens so viel ueber
+# dem gemessenen (darunter laege die halbe Decke des Bands schon ueber dem
+# Rad). Bis zur Gegenpruefung durfte es bis zum Anlauftempo springen: von 2
+# auf 8 mm/s, das Rad mit 0,36 s Verzug blieb unter dem Band (Ende gleichlauf).
+DECKE_ZUSCHLAG_MPS = 0.0015
 LATENZ_S = fw.T_LAT_S
 # Richtungswahl: Vorausschau in Gehaeuseweg und gepruefte Abweichungen.
 VORAUS_M = 0.03
@@ -127,6 +136,14 @@ RAD_MIN_MPS = 1.5 * RAD_NULL_MPS
 NACH_WECHSEL_MPS = 0.004
 WECHSEL_RUHE_MPS = NACH_WECHSEL_MPS + 0.002
 WECHSEL_RUHE_S = 0.2
+# Das Anlauftempo ist schon so weit vor der Wechselstelle erreicht: Bei
+# kleinem Tempo bremst Amadeus mit Folgegrenze und Verzug der Raeder langsamer
+# als geplant und lief sonst mit 12 mm/s ueber die Stelle (Ende vorschau oder
+# abweichung im Modell mit dem Servo).
+WECHSEL_VORLAUF_M = 0.005
+# Hoechstens ein Radwechsel je Rueckfahrt: Sie endet so weit vor dem zweiten
+# (zwei Anhaltewege; dann hat Amadeus sicher vor ihm angehalten).
+ZWEITER_WECHSEL_VORHER_M = 2.0 * fw.ANHALTEWEG_M
 # Vorausschau auf einen Richtungswechsel eines Rads entlang des Wegs: so weit
 # reicht der Bremsweg von ZIEL_MPS auf das Anlauftempo sicher
 # (bremsgrenze(WECHSEL_VORAUS_M) liegt ueber ZIEL_MPS, ein Test prueft es).
@@ -229,6 +246,9 @@ class Rueckfolger:
         self.weg = weg
         self.s = weg.laenge
         self.s_ende = max(ENDE_M, float(s_min))
+        zweiter = self._zweiter_wechsel()
+        if zweiter is not None:
+            self.s_ende = max(self.s_ende, zweiter + ZWEITER_WECHSEL_VORHER_M)
         self.abstand = 0.0
         self.aus = (0.0, 0.0)
         self.zeichen_soll = (0, 0)     # Vorzeichen der Raeder der letzten Richtung
@@ -294,6 +314,22 @@ class Rueckfolger:
         return bester[1], bester[2]
 
     # -- Befehl ----------------------------------------------------------
+    def _zweiter_wechsel(self) -> Optional[float]:
+        """Station des zweiten Radwechsels entlang des Wegs rueckwaerts (im
+        Raster 5 mm, wie _wechsel_abstand) oder None."""
+        zeichen = rad_zeichen(*self._rueckrichtung(self.weg.laenge))
+        wechsel = 0
+        s = self.weg.laenge - 0.005
+        while s > 0.0:
+            neu = rad_zeichen(*self._rueckrichtung(s))
+            if wechselt(zeichen, neu):
+                wechsel += 1
+                if wechsel == 2:
+                    return s
+            zeichen = _zusammen(zeichen, neu)
+            s -= 0.005
+        return None
+
     def _wechsel_abstand(self) -> float:
         """Gehaeuseweg bis zum naechsten Richtungswechsel eines Rads entlang des
         Wegs (bis WECHSEL_VORAUS_M voraus; sonst unendlich)."""
@@ -344,7 +380,7 @@ class Rueckfolger:
         # vor einem Richtungswechsel eines Rads bis dorthin auf das Anlauftempo
         bis_wechsel = self._wechsel_abstand()
         if math.isfinite(bis_wechsel):
-            g = min(g, NACH_WECHSEL_MPS + bremsgrenze(bis_wechsel))
+            g = min(g, NACH_WECHSEL_MPS + bremsgrenze(max(0.0, bis_wechsel - WECHSEL_VORLAUF_M)))
         # Richtung fuer das Tempo, das dieser Befehl mindestens hat (beim
         # Beschleunigen das bisherige, beim Bremsen das Ziel)
         v, w = self.richtung(q, min(g, max(fw.gtempo(*self.aus), NACH_WECHSEL_MPS)))
@@ -404,11 +440,11 @@ class Rueckfolger:
                         eta = 0.0
                     else:
                         eta = min(eta, (abs(alt[i]) - boden) / (abs(alt[i]) - abs(neu[i])))
-                # nicht so hoch, dass es unter dem Band liefe; bis zum Anlauftempo
-                # immer (wie im Anlauf: eine Stufe dorthin folgt der Servo binnen
-                # Laufzeit und 0,1 s), sonst haelt ein langsames Rad (Drehen:
-                # 2 mm/s) jedes Schnellerwerden auf
-                decke = max((abs(ist) - FOLGE_RAND_MPS) / gl.FOLGT_UNTEN, ANLAUF_MPS)
+                # nicht so hoch, dass es unter dem Band liefe; mindestens
+                # DECKE_ZUSCHLAG_MPS ueber dem gemessenen Tempo, sonst haelt ein
+                # langsames Rad (Drehen: 2 mm/s) jedes Schnellerwerden auf
+                decke = max((abs(ist) - FOLGE_RAND_MPS) / gl.FOLGT_UNTEN,
+                            abs(ist) + DECKE_ZUSCHLAG_MPS)
                 if abs(neu[i]) > decke:
                     if alt[i] * ist <= 0.0 or abs(alt[i]) >= decke:
                         eta = 0.0

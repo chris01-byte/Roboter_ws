@@ -299,7 +299,10 @@ def test_folgt_ohne_einspruch_des_tors(bausteine):
     lagen, grund, st, gesendet, folger, ecke = fahren(weg, wahr[-1][1:], rng)
     assert grund in ('', fw.GRUND_WEG), grund
     assert st.max_abstand <= 0.010, st.max_abstand
-    assert folger.ende and st.s <= rf.ENDE_M + 0.01
+    # Ende am Anfang des Wegs oder vor einem zweiten Radwechsel (hoechstens
+    # einer je Rueckfahrt)
+    assert folger.ende and st.s <= folger.s_ende + 0.01
+    assert folger.wechsel <= 1
     vor = vorwaerts_im_abschnitt(wahr, weg.laenge)
     assert ausserhalb(lagen[::4], vor) <= fw.RAND_M
     assert ecke <= gl.TEMPO_MAX_MPS + 1e-6
@@ -431,12 +434,14 @@ def test_folgegrenze_beschleunigt_nicht_ueber_das_band():
     # ohne Messung: bis zum Ziel (naechster Takt)
     folger.raeder = None
     assert folger._folgen(10.05, -0.045, 0.0) == pytest.approx((-0.045, 0.0))
-    # bis zum Anlauftempo immer: ein langsames Rad (Drehen, 2 mm/s) haelt
-    # das Schnellerwerden nicht auf
+    # ein langsames Rad (Drehen, 2 mm/s) haelt das Schnellerwerden nicht auf,
+    # springt aber nicht weiter als DECKE_ZUSCHLAG_MPS ueber das gemessene
     langsam = _folger_gerade((-0.002, 0.0))
     langsam.raeder = (-0.002, -0.002)
     v, w = langsam._folgen(10.0, -0.045, 0.0)
-    assert all(abs(r) == pytest.approx(rf.ANLAUF_MPS) for r in fw.raeder(v, w))
+    assert all(abs(r) == pytest.approx(0.002 + rf.DECKE_ZUSCHLAG_MPS) for r in fw.raeder(v, w))
+    # die halbe Decke des Bands bleibt unter dem gemessenen Rad
+    assert gl.FOLGT_UNTEN * (0.002 + rf.DECKE_ZUSCHLAG_MPS) < 0.002
 
 
 def test_folgegrenze_frei_bei_wechsel_und_stillstand():
@@ -531,7 +536,10 @@ def test_wechsel_mit_langem_servoverzug(verzug):
     weg = fw.Weg(r.lagen, r.sigma)
     an = AntriebServo(rng, wechsel_s=verzug)
     lagen, grund, st, gesendet, folger, ecke = fahren(weg, wahr[-1][1:], rng, antrieb=an)
-    assert grund in ('', fw.GRUND_WEG), grund
+    # mit 1,5 bis 1,8 s Standzeit reicht die Frist knapp nicht mehr; dann
+    # endet die Rueckfahrt hoechstens 1 cm vor ihrem Ende
+    assert grund in ('', fw.GRUND_WEG) or (
+        grund == 'zeit' and st.s <= folger.s_ende + 0.01), (grund, st.s)
     assert folger.wechsel >= 1
 
 
@@ -624,3 +632,43 @@ def test_alter_gleichlauf_nach_wechsel_zaehlt_nicht():
     tempi = [fw.gtempo(*folger.befehl(11.0 + 0.05 * k, q, 0.004, gleichlauf_seit=10.95))
              for k in range(15)]
     assert max(tempi) > rf.ANLAUF_MPS
+
+
+def test_hoechstens_ein_radwechsel_je_rueckfahrt():
+    """Zwei Radwechsel (gerade, gedreht, gerade): Die Rueckfahrt endet vor dem
+    zweiten (ZWEITER_WECHSEL_VORHER_M), regulaer und lange vor der Frist
+    (Befund der Gegenpruefung: mit zwei Wechseln reichte die Frist nicht)."""
+    for saat in range(3):
+        rng = samen(f'ein_wechsel_{saat}')
+        r, wahr = rueckweg_von([('g', 0.3), ('d', 10), ('g', 0.1)], mit_frist=True)
+        weg = fw.Weg(r.lagen, r.sigma)
+        folger0 = rf.Rueckfolger(weg)
+        zweiter = folger0._zweiter_wechsel()
+        assert zweiter is not None
+        assert folger0.s_ende == pytest.approx(zweiter + rf.ZWEITER_WECHSEL_VORHER_M)
+        lagen, grund, st, gesendet, folger, ecke = fahren(
+            weg, wahr[-1][1:], rng, antrieb=AntriebServo(rng))
+        assert grund in ('', fw.GRUND_WEG), grund
+        assert folger.wechsel == 1
+        assert st.s >= zweiter
+        assert gesendet[-1][0] < fw.frist_s(weg.laenge, r.stueckwechsel) - 3.0
+    # ein Wechsel: das Ende bleibt am Anfang des Wegs
+    r, wahr = rueckweg_von([('g', 0.5), ('d', 20)], mit_frist=True)
+    assert rf.Rueckfolger(fw.Weg(r.lagen, r.sigma))._zweiter_wechsel() is None
+
+
+def test_anlauftempo_vor_der_wechselstelle():
+    """Schon WECHSEL_VORLAUF_M vor der Wechselstelle plant der Rueckfolger
+    hoechstens knapp das Anlauftempo (vorher erst an der Stelle; bei kleinem
+    Tempo bremst Amadeus langsamer als geplant und lief darueber)."""
+    r, wahr = rueckweg_von([('g', 0.5), ('d', 20)], mit_frist=True)
+    weg = fw.Weg(r.lagen, r.sigma)
+    folger = rf.Rueckfolger(weg)
+    drehen = fw.R_BUG_M * math.radians(20)
+    folger.s = weg.laenge - drehen + rf.WECHSEL_VORLAUF_M + 0.001
+    q = weg.lage_bei(folger.s)
+    v0, w0 = folger.richtung(q, 0.007)
+    folger.aus = rf.auf_gtempo(v0, w0, 0.007)
+    folger.zeichen_soll = folger.rad_richtung = rf.rad_zeichen(v0, w0)
+    v, w = folger.befehl(10.0, q, 0.007, gleichlauf_seit=1.0)
+    assert fw.gtempo(v, w) <= 0.0075
