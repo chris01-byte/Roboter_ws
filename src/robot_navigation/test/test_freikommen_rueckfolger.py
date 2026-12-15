@@ -18,8 +18,10 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from robot_navigation import freikommen as fk  # noqa: E402
 from robot_navigation import freikommen_gleichlauf as gl  # noqa: E402
 from robot_navigation import freikommen_rueckfolger as rf  # noqa: E402
+from robot_navigation import freikommen_spur  # noqa: E402
 from robot_navigation import freikommen_weg as fw  # noqa: E402
 from test_freikommen_weg import (  # noqa: E402
     Antrieb, ausserhalb, rueckweg_von, samen, vorwaerts_im_abschnitt, zufallsspur,
@@ -109,9 +111,13 @@ def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0,
            antrieb=None):
     """Rueckfahrt mit Knoten (Rueckfolger), Fahrtor-Modell und Antrieb.
 
-    Der Knoten bekommt die Radtempi wie das Tor (20 Hz). Ergebnis: Lagen,
-    Grund des Tors ('' = regulaer), Station des Tors, gesendete Befehle
-    (t, v, w), Rueckfolger, hoechstes Eckentempo.
+    Der Knoten bekommt die Radtempi wie das Tor (20 Hz). Wie im Tor steht die
+    Uhr ohne Fortschritt der Station im Anlauf; der Knoten prueft seine
+    eigene Uhr (OHNE_FORTSCHRITT_GEBOGEN_S, ebenso im Anlauf angehalten) und
+    endet mit 'knoten_ohne_fortschritt', wenn er dabei nicht schon die
+    Mindeststrecke hat. Ergebnis: Lagen, Grund des Tors ('' = regulaer, sonst
+    auch der Grund des Knotens), Station des Tors, gesendete Befehle (t, v,
+    w), Rueckfolger, hoechstes Eckentempo.
     """
     folger = rf.Rueckfolger(weg, s_min=s_min)
     an = antrieb if antrieb is not None else AntriebMitWechsel(rng, wechsel_s)
@@ -130,6 +136,7 @@ def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0,
     v_ist = w_ist = 0.0
     raeder = (0.0, 0.0)
     eckentempo = 0.0
+    knoten_uhr = (weg.laenge, 0.0)
     while t < t_max:
         if t >= t_rad - 1e-9:
             t_rad += 0.05
@@ -145,6 +152,19 @@ def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0,
             gleichlauf_vorher = (not grund) and gleich.gleichlauf
             befehl = None if (grund or ende_t is not None) else folger.befehl(
                 t, q, fw.gtempo(v_ist, w_ist), gleichlauf_seit, raeder=raeder)
+            if befehl is not None and not grund:
+                # Uhr ohne Fortschritt des Knotens (_zurueck_gebogen)
+                s_f, t_f = knoten_uhr
+                if not gleichlauf_vorher:
+                    t_f = t
+                    knoten_uhr = (s_f, t)
+                if s_f - folger.s >= 0.01:
+                    knoten_uhr = (folger.s, t)
+                elif (t - t_f > fk.OHNE_FORTSCHRITT_GEBOGEN_S
+                      and weg.laenge - folger.s < freikommen_spur.RUECK_MIN_M - 1e-9):
+                    grund = 'knoten_ohne_fortschritt'
+                    befehl = None
+                    ende_t = t
             if not grund and ende_t is None:
                 if befehl is None:
                     ende_t = t                          # Knoten: Nullen, Auslauf
@@ -175,6 +195,8 @@ def fahren(weg, q0, rng, t_max=20.0, dt=0.01, wechsel_s=(0.15, 1.0), s_min=0.0,
         if t >= t_odom - 1e-9:
             t_odom += 1.0 / 30.0
             if not grund and ende_t is None:
+                if not gleich.gleichlauf:
+                    st.uhr_anhalten(t)                  # wie das Tor im Anlauf
                 g = st.odom(q, t)
                 if g:
                     grund, aus = g, (0.0, 0.0)
@@ -205,6 +227,17 @@ def test_konstanten_unter_den_grenzen_des_tors():
     # die Vorausschau auf einen Wechsel reicht fuer den Bremsweg aus ZIEL_MPS
     assert rf.bremsgrenze(rf.WECHSEL_VORAUS_M) >= rf.ZIEL_MPS
     assert 0.0 < rf.FOLGE_RAND_MPS < gl.FOLGT_ZUSCHLAG_MPS
+    # Richtungen mit fast stehendem Rad (unter 0,05 des schnellen): Die Grenze
+    # je Rad deckelt ihr Tempo bei ZIEL_MPS nicht (richtung rechnet ohne
+    # Deckel)
+    schnell = 0.0
+    for k in range(18001):
+        phi = math.radians(90.0 + 0.01 * k)
+        v, w = rf.auf_gtempo(math.cos(phi), math.sin(phi) / fw.R_BUG_M, 1.0)
+        r = sorted(abs(x) for x in fw.raeder(v, w))
+        if r[1] > 0.0 and r[0] / r[1] < 0.05:
+            schnell = max(schnell, r[1])
+    assert schnell * rf.ZIEL_MPS < rf.RAD_ZIEL_MPS
 
 
 def test_rampe_unter_der_grenze_des_tors_auch_bei_zwei_befehlen_je_takt():
@@ -426,3 +459,112 @@ def test_servo_wechsel_ohne_gleichlauf_ende(anteil):
     assert folger.wechsel >= 1
     assert st.max_abstand <= 0.012, st.max_abstand
     assert ecke <= gl.TEMPO_MAX_MPS + 1e-6
+
+
+# ---------------------------------------------------------------------------
+# Befunde der Gegenpruefung vom 15.12.2026
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize('radius', [0.30, 0.33, 0.35])
+def test_enger_bogen_ohne_zickzack(radius):
+    """Bogen, dessen inneres Rad langsamer als 0,3 des aeusseren laeuft: Der
+    Rueckfolger faehrt ihn ohne Radwechsel (vorher Zickzack mit Wechseln bis
+    zur Frist)."""
+    rng = samen(f'enger_bogen_{radius}')
+    winkel = math.degrees(0.25 / radius)
+    r, wahr = rueckweg_von([('g', 0.3), ('b', 0.25, winkel)], mit_frist=True)
+    weg = fw.Weg(r.lagen, r.sigma)
+    an = AntriebServo(rng)
+    lagen, grund, st, gesendet, folger, ecke = fahren(weg, wahr[-1][1:], rng, antrieb=an)
+    assert grund in ('', fw.GRUND_WEG), grund
+    assert folger.wechsel == 0
+    assert st.max_abstand <= 0.010, st.max_abstand
+
+
+def test_nach_wechsel_kein_rad_unter_der_nullgrenze():
+    """Im Anlauftempo nach einem Wechsel laeuft das langsame Rad jeder
+    gewaehlten Richtung mindestens RAD_MIN_MPS (vorher 0,99 mm/s, null
+    gesendet, Ende anlauf)."""
+    for b in ([('g', 0.3), ('b', 0.25, 50.0)], [('g', 0.5), ('d', 20)],
+              [('g', 0.3), ('d', -15), ('g', 0.1)],
+              # sehr enger Bogen: das innere Rad laeuft 0,02 bis 0,05 des
+              # aeusseren; mit Zieltempo deckelt die Grenze je Rad
+              [('g', 0.25), ('b', 0.21, 58.0)], [('g', 0.25), ('b', 0.215, 58.0)]):
+        r, wahr = rueckweg_von(b, mit_frist=True)
+        weg = fw.Weg(r.lagen, r.sigma)
+        folger = rf.Rueckfolger(weg)
+        for k in range(0, 36):
+            folger.s = weg.laenge - 0.01 * k
+            q = weg.lage_bei(folger.s)
+            for g in (rf.NACH_WECHSEL_MPS, rf.ANLAUF_MPS, rf.ZIEL_MPS):
+                v, w = rf.rad_begrenzt(*rf.auf_gtempo(*folger.richtung(q, g), g))
+                assert min(abs(x) for x in fw.raeder(v, w)) >= rf.RAD_MIN_MPS - 1e-12, (b, k, g)
+
+
+@pytest.mark.parametrize('verzug', [(1.0, 1.2), (1.5, 1.8)])
+def test_wechsel_mit_langem_servoverzug(verzug):
+    """Kernfall gerade, dann gedreht: Der Servo kehrt ein Rad erst nach 1,0
+    bis 1,8 s um (Befund der Gegenpruefung: vorher Ende ohne_fortschritt ab
+    etwa 1,4 s). Im Anlauf steht die Uhr ohne Fortschritt in Tor und Knoten;
+    die Rueckfahrt endet regulaer. (Steht das Rad 2 s und laenger, dreht das
+    andere Amadeus so weit um das stehende, dass er den Korridor verlaesst:
+    Ende abweichung, sicher; ENTWURF_GEBOGEN.md 11.)"""
+    rng = samen(f'langer_verzug_{verzug}')
+    r, wahr = rueckweg_von([('g', 0.44), ('d', 11)], mit_frist=True)
+    weg = fw.Weg(r.lagen, r.sigma)
+    an = AntriebServo(rng, wechsel_s=verzug)
+    lagen, grund, st, gesendet, folger, ecke = fahren(weg, wahr[-1][1:], rng, antrieb=an)
+    assert grund in ('', fw.GRUND_WEG), grund
+    assert folger.wechsel >= 1
+
+
+
+@pytest.mark.parametrize('saat', range(4))
+def test_spaeter_wechsel_springt_nicht(saat):
+    """Befund der Gegenpruefung: gerade, Bogen R 0,25 m um 40 Grad, gerade.
+    Ein Rad wurde beim Wechsel kurz null gesendet, das Tor sah den Wechsel
+    erst, als der Rueckfolger schon hochgerampt war, und der Befehl sprang in
+    einem Takt auf das Anlauftempo (Ende rampe, 4 von 4 Laeufen)."""
+    rng = samen(f'spaeter_wechsel_{saat}')
+    r, wahr = rueckweg_von([('g', 0.3), ('b', 0.25, -40), ('g', 0.15)], mit_frist=True)
+    weg = fw.Weg(r.lagen, r.sigma)
+    lagen, grund, st, gesendet, folger, ecke = fahren(weg, wahr[-1][1:], rng)
+    assert grund in ('', fw.GRUND_WEG), grund
+
+
+def test_wechsel_auf_richtungsebene_haelt_das_anlauftempo(monkeypatch):
+    """Sieht das Tor einen Wechsel erst einen Takt spaeter (das wechselnde Rad
+    wurde einmal null gesendet), bleibt der Rueckfolger trotzdem im
+    Anlauftempo, bis das Tor danach Gleichlauf meldet (Befund der
+    Gegenpruefung: vorher rampte er hoch, und der spaete Wechsel sprang)."""
+    r, wahr = rueckweg_von([('g', 0.5), ('d', 20)], mit_frist=True)
+    weg = fw.Weg(r.lagen, r.sigma)
+    folger = rf.Rueckfolger(weg)
+    drehen = fw.R_BUG_M * math.radians(20)
+    folger.s = weg.laenge - drehen - 0.005          # kurz hinter dem Wechsel
+    q = weg.lage_bei(folger.s)
+    w_alt = -rf.NACH_WECHSEL_MPS / fw.R_BUG_M        # Zurueckdrehen, Anlauftempo
+    folger.aus = (0.0, w_alt)
+    folger.zeichen_soll = folger.rad_richtung = rf.rad_zeichen(0.0, w_alt)
+    folger.ruhig_seit = 9.7
+    echt = rf.nullen
+    monkeypatch.setattr(rf, 'nullen', lambda v, w: echt(*_klein_null(v, w)))
+    befehl = folger.befehl(10.0, q, 0.003, gleichlauf_seit=5.0)
+    monkeypatch.setattr(rf, 'nullen', echt)
+    assert befehl is not None
+    assert folger.zeichen_soll != rf.rad_zeichen(0.0, w_alt)      # Richtung gewechselt
+    assert folger.wechsel == 0                                    # das Tor noch nicht
+    assert folger.wechsel_at == 10.0
+    for k in range(1, 20):                                        # alter Gleichlauf
+        v, w = folger.befehl(10.0 + 0.05 * k, q, 0.003, gleichlauf_seit=5.0)
+        assert fw.gtempo(v, w) <= rf.NACH_WECHSEL_MPS + 1e-9
+
+
+def _klein_null(v, w):
+    """Radsollwerte unter 3 mm/s null (wie ein Wechsel, bei dem die Rampe das
+    wechselnde Rad nahe null laesst)."""
+    links, rechts = fw.raeder(v, w)
+    links = 0.0 if abs(links) < 0.003 else links
+    rechts = 0.0 if abs(rechts) < 0.003 else rechts
+    if links == 0.0 and rechts == 0.0:
+        return v, w
+    return 0.5 * (links + rechts), (rechts - links) / fw.SPURWEITE_M

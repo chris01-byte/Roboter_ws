@@ -86,15 +86,20 @@ VORAUS_M = 0.03
 KANDIDATEN_GRAD = (0.0, -5.0, 5.0, -10.0, 10.0, -20.0, 20.0, -30.0, 30.0)
 # Kleine Abweichung von der Wegrichtung bevorzugt: 1 mm je 10 Grad.
 WINKEL_GEWICHT_M_JE_RAD = 0.001 / math.radians(10.0)
-# Keine Richtung, in der ein Rad fast steht (Drehen um ein Rad): Nach einem
-# Richtungswechsel bestaetigt das Tor ein Rad nur, wenn es laeuft; ein Rad mit
-# Sollwert nahe null (Rundung auf Motor-U/min: unter 0,33 mm/s null) laeuft
-# nicht, und der Anlauf endete nach 3 s (anlauf). Das langsamere Rad laeuft
-# mindestens mit diesem Anteil des schnelleren.
-RAD_VERHAELTNIS_MIN = 0.3
 # Ein Rad gilt als stehend unter diesem Sollwert (eine Stufe der Rundung
 # auf Motor-U/min ist 0,65 mm/s).
 RAD_NULL_MPS = 0.001
+# Keine Richtung, in der ein Rad fast steht (Drehen um ein Rad): Nach einem
+# Richtungswechsel bestaetigt das Tor ein Rad nur, wenn es laeuft; ein Rad
+# unter RAD_NULL_MPS wird null gesendet, und der Anlauf endete nach 3 s
+# (anlauf). Das langsamere Rad laeuft beim Tempo, mit dem die Richtung
+# mindestens gefahren wird, mindestens so schnell (anderthalb Nullgrenzen).
+# Bis 15.12.2026 galt ein festes Verhaeltnis (0,3 des schnelleren): Im
+# Anlauftempo nach einem Wechsel lief das langsame Rad damit 0,99 mm/s und
+# wurde null (Ende anlauf), und Boegen, deren inneres Rad langsamer als 0,3
+# des aeusseren laeuft, fuhr der Rueckfolger im Zickzack mit Radwechseln
+# (Befunde der Gegenpruefung und der Reihe FG).
+RAD_MIN_MPS = 1.5 * RAD_NULL_MPS
 # Vor einem Richtungswechsel: Befehl hoechstens im Anlauftempo und laut
 # Odometrie (Gehaeusetempo) hoechstens so schnell, so lange (dann laeuft das
 # wechselnde Rad hoechstens etwa 0,004 m/s, unter den 0,006 m/s, die das Tor
@@ -242,8 +247,17 @@ class Rueckfolger:
         vf, wf = self.weg.richtung(min(max(s - 0.004, 0.004), self.weg.laenge - 0.004))
         return -vf, -wf
 
-    def richtung(self, q: Sequence[float]) -> Tuple[float, float]:
-        """Beste Richtung (v, w) mit Gehaeusetempo 1 (Abschnitt Richtung)."""
+    def richtung(self, q: Sequence[float], g: Optional[float] = None) -> Tuple[float, float]:
+        """Beste Richtung (v, w) mit Gehaeusetempo 1 (Abschnitt Richtung).
+
+        ``g``: Gehaeusetempo, mit dem die Richtung mindestens gefahren wird
+        (ohne: NACH_WECHSEL_MPS, das langsamste). Liefe dabei ein Rad langsamer
+        als RAD_MIN_MPS, faellt die Richtung aus; gibt es keine andere, die mit
+        dem schnellsten langsamen Rad. (Die Grenze je Rad deckelt das Tempo
+        einer solchen Richtung nicht: Laeuft das langsame Rad unter 0,05 des
+        schnellen, laeuft das schnelle hoechstens 0,75 x Gehaeusetempo, unter
+        RAD_ZIEL_MPS / ZIEL_MPS; ein Test prueft es.)"""
+        g = NACH_WECHSEL_MPS if g is None else max(float(g), 1e-6)
         v0, w0 = self._rueckrichtung(self.s)
         phi0 = math.atan2(fw.R_BUG_M * w0, v0)
         bester = None
@@ -254,11 +268,10 @@ class Rueckfolger:
             if v > 1e-9:
                 continue                               # nie vorwaerts
             v, w = auf_gtempo(v, w, 1.0)
-            links, rechts = (abs(r) for r in fw.raeder(v, w))
-            verhaeltnis = min(links, rechts) / max(links, rechts, 1e-12)
-            if verhaeltnis < RAD_VERHAELTNIS_MIN:
-                if ersatz is None or verhaeltnis > ersatz[0]:
-                    ersatz = (verhaeltnis, v, w)
+            langsam = min(abs(r) for r in fw.raeder(v, w)) * g
+            if langsam < RAD_MIN_MPS:
+                if ersatz is None or langsam > ersatz[0]:
+                    ersatz = (langsam, v, w)
                 continue                               # ein Rad stuende fast
             p = fw.bewege(q, v, w, VORAUS_M)           # VORAUS_M Gehaeuseweg
             d, _s = self.weg.match(p, self.s - VORAUS_M - fw.FENSTER_RUECK_M,
@@ -315,7 +328,9 @@ class Rueckfolger:
         bis_wechsel = self._wechsel_abstand()
         if math.isfinite(bis_wechsel):
             g = min(g, NACH_WECHSEL_MPS + bremsgrenze(bis_wechsel))
-        v, w = self.richtung(q)
+        # Richtung fuer das Tempo, das dieser Befehl mindestens hat (beim
+        # Beschleunigen das bisherige, beim Bremsen das Ziel)
+        v, w = self.richtung(q, min(g, max(fw.gtempo(*self.aus), NACH_WECHSEL_MPS)))
         neu = rad_zeichen(v, w)
         if wechselt(self.zeichen_soll, neu):
             # Richtungswechsel eines Rads: erst im Anlauftempo und langsam
@@ -331,6 +346,12 @@ class Rueckfolger:
                 return self._senden(jetzt, *self._folgen(jetzt, *rampe(v, w, self.aus)))
             self.ruhig_seit = None
             g = min(g, NACH_WECHSEL_MPS)
+            # Wechsel auf Ebene der Richtung: Bis das Tor danach Gleichlauf
+            # meldet, bleibt der Rueckfolger im Anlauftempo, auch wenn das Tor
+            # den Wechsel erst einen Takt spaeter sieht (ein Rad kurz null);
+            # sonst rampte er hoch und der spaete Wechsel sprang in einem Takt
+            # auf das Anlauftempo (Ende rampe; Befund der Gegenpruefung)
+            self.wechsel_at = jetzt
         else:
             self.ruhig_seit = None
         self.zeichen_soll = _zusammen(self.zeichen_soll, neu)
