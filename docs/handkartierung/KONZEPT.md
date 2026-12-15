@@ -951,6 +951,52 @@ und V6 (Start lief in eine Zeitgrenze) wurde einmal wiederholt.
 - Je Variante nur eine Reihe; am Roboter, auf anderen Grundrissen und mit
   echtem Laser nicht geprüft.
 
+### 2.35 Prüfreihe enge Türen: Optionen, Alternativen, Kombinationen (Simulation, 15./16.12.2026)
+
+Auftrag 10.30; alle Zahlen und Tabellen im
+[Prüfbericht](PRUEFBERICHT_ENGE_TUEREN.md), Daten unter
+`archiv/20261215-pruefreihe-enge-tueren/`. 27 Reihen, 632 gültige Fahrten
+auf acht erfundenen Grundrissen (vier davon neu und nie zum Einstellen
+benutzt), keine Berührung. Zwei unabhängige Prüfer haben den Bericht
+gegengelesen: Die Zahlen stimmen, mehrere Schlüsse waren zu stark und sind
+berichtigt (Bericht 8.4).
+
+- **Feine Felder sind gesichert besser als heute:** 19 statt 9 Ankünfte von
+  46, auf jedem der acht Grundrisse. Ohne sie brachte weder der Türanflug
+  noch die Planer-Grenze etwas (je 6 von 24, wie heute; vier Grundrisse, je
+  eine Reihe).
+- **Mit feinen Feldern wiegt der Planer schwerer:** Der Regler scheitert
+  seltener, „Weg versperrt“ bleibt (12 von 46, heute 13). „Weg versperrt“
+  heißt dabei nicht immer „Planer findet keinen Weg“ (Bericht 2).
+- **Vier Kombinationen kamen auf 29 bis 30 von 46** (Regler-Einstellung mit
+  Zielpunkt 0,25 m und Drehen ab 7°; Türanflug-Weg mit Planer-Grenze 0,25 m;
+  und beide Mischungen). Gegen „nur feine Felder“ ist das ein deutlicher
+  Hinweis (+10 bis +11), je Grundriss gerechnet aber an der Grenze.
+  Untereinander sind sie nicht zu unterscheiden (ein Unterschied bis etwa 8
+  von 46 bleibt möglich) und lösen zum Teil verschiedene Strecken.
+- **Kosten:** Die Regler-Einstellung kostet 13 bis 25 % Fahrzeit und 27 bis
+  53 % Drehweg (16 bis 30 s und rund 90 bis 190° je Fahrt); der Türanflug-Weg
+  mit Planer-Grenze kostet davon nichts, braucht aber einen neuen Knoten.
+- **Abstand:** Mit feinen Feldern kommt Amadeus Wänden an der engsten Stelle
+  bis rund 1 cm näher als heute (3,8 bis 5,0 statt 4,9 cm), ohne Polster bis
+  2,9 cm. Die unbeabsichtigte Reserve der groben Felder entfällt.
+- **Einzelteile:** Die Planer-Grenze ohne Türanflug-Weg brachte weniger
+  Ankünfte; mit ihm schadet sie nicht, ihr Gewinn stammt aber aus einem
+  einzigen Grundriss. 2,0 cm statt 2,5 cm bringt nichts, 3,5 cm ist zu grob.
+- **Was bleibt:** Durch 66-cm-Türen kommt auch die beste Kombination nur
+  etwa jedes zweite Mal (7 von 14).
+- **Lehre zum Vorgehen:** Die ersten vier Grundrisse allein hätten die
+  Regler-Einstellung als wirkungslos gezeigt, die neuen zeigen sie als
+  stark. Ein Urteil aus einem Satz Grundrisse trägt nicht (10.14, 10.25).
+  Und: Je Fahrt gerechnete Bereiche sind zu eng, wenn Fahrten desselben
+  Grundrisses zusammenhängen; je Grundriss rechnen.
+- **Empfehlung des Berichts:** zuerst feine Felder; die zweite Stufe erst
+  wählen, wenn die Fahrt mit feinen Feldern am Roboter zeigt, woran Amadeus
+  noch scheitert. Entscheidung beim Projektinhaber.
+- **Nachprüfungen (Bericht 5.8), laufen am 16.12.2026:** vorhandene
+  Szenarien mit den neuen Werten (10.25 Nr. 2), Bestätigung auf vier
+  unbenutzten Grundrissen, Wiederholung der Reihe „nur feine Felder“.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

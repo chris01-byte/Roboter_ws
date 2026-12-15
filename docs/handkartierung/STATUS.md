@@ -24,10 +24,20 @@ Simulation; kein Auftrag am Roboter, K-6p bleibt wie festgehalten.
   Felder 11, beides 13 und dabei am ruhigsten (Kollisionsmonitor 3-mal statt
   73-mal, mindestens 6 cm Abstand). Versuchsänderungen als Patch unter
   `tools/simulation/experimente/`.
-- **Nächster Schritt:** mit Christopher entscheiden, was ins Produkt kommt
-  (feinere Felder allein oder mit Türanflug); Profil und Start in
-  `robot_bringup` frühestens nach dem Bericht zu K-6p, vorher Rechenlast am
-  Jetson ohne Antrieb prüfen.
+- **Prüfreihe (Christopher: „evaluiere die beide Optionen gegeneinander,
+  überprüfe noch Alternativen und Kombinationen …“, KONZEPT 10.30, 2.35):**
+  [Prüfbericht](PRUEFBERICHT_ENGE_TUEREN.md), von zwei unabhängigen Prüfern
+  gegengelesen und berichtigt. 27 Reihen, 632 Fahrten auf acht erfundenen
+  Grundrissen, keine Berührung. Gesichert: Feine Felder sind besser als heute
+  (19 statt 9 von 46). Darauf kamen vier Kombinationen auf 29 bis 30; das ist
+  ein deutlicher Hinweis, aber nicht gesichert, und untereinander sind sie
+  nicht zu unterscheiden: die Regler-Einstellung (nur Werte, kostet Fahrzeit
+  und Drehen) oder der Türanflug-Weg mit Planer-Grenze (neuer Knoten, ohne
+  diese Kosten). Drei Nachprüfungen laufen (Bericht 5.8).
+- **Nächster Schritt:** Nachprüfungen auswerten und im Bericht nachtragen;
+  danach entscheidet Christopher über die Stufen des Berichts (zuerst feine
+  Felder; Profil in `robot_bringup` frühestens nach dem Bericht zu K-6p,
+  vorher Rechenlast am Jetson ohne Antrieb prüfen).
 
 **15.12.2026 (spät): Gebogenes Zurücksetzen gebaut, gegengeprüft und in
 der Simulation gefahren** (Christopher: „gehe nach der Auswertung das
