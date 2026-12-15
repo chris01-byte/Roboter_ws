@@ -362,6 +362,12 @@ def test_rueckfahrten_welt_weg_tempo_und_kurze_luecke():
     zwei = mg.rueckfahrten_welt(_fahrt([(4.0, 0.1, 0.0), (2.0, -0.049, 0.0), (1.0, 0.0, 0.0),
                                         (2.0, 0.1, 0.0), (2.0, -0.049, 0.0)]))
     assert len(zwei) == 2
+    # langsam, aber weiter rückwärts (Kriechen am Radwechsel des gebogenen Freikommens,
+    # länger als die Lücke): eine Rückfahrt, nicht zwei gleiche
+    kriechen = mg.rueckfahrten_welt(_fahrt([(4.0, 0.1, 0.0), (2.0, -0.03, 0.0),
+                                            (1.0, -0.003, 0.0), (2.0, -0.03, 0.0)]))
+    assert len(kriechen) == 1
+    assert kriechen[0]['weg_m'] == pytest.approx(0.03 * 4.0 + 0.003, abs=0.002)
 
 
 def test_achse_und_ueberstand_auf_gerader_spur_null_ueber_den_wendepunkt_nicht():

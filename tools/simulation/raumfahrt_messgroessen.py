@@ -4863,6 +4863,7 @@ def rueckfahrten_welt(verlauf, ab: float = -math.inf, bis: float = math.inf) -> 
     if folge is not None:
         folgen.append(folge)
     aus = []
+    bis_index = -1
     for i0, i1 in folgen:
         # Anlauf und Auslauf mit kleinem Tempo gehören zum Weg (bis v wieder >= 0)
         a = i0
@@ -4871,6 +4872,13 @@ def rueckfahrten_welt(verlauf, ab: float = -math.inf, bis: float = math.inf) -> 
         b = i1
         while b + 1 < len(verlauf) and verlauf[b + 1][4] < 0.0:
             b += 1
+        # Zwei Folgen, zwischen denen Amadeus länger als die Lücke langsam (über
+        # RUECKWAERTS_AB_M_S), aber weiter rückwärts fuhr, sind eine Rückfahrt: Beide
+        # wachsen auf dieselben Grenzen (gebogenes Freikommen: Kriechen am Radwechsel;
+        # bis 15.12.2026 doppelt gezählt)
+        if a <= bis_index:
+            continue
+        bis_index = b
         weg = 0.0
         for k in range(a + 1, b + 1):
             dt = verlauf[k][0] - verlauf[k - 1][0]
