@@ -63,6 +63,14 @@ TAKT_S = 0.05
 # Rampe je Takt: Anteil der Grenze des Tors (A_V, A_W). Unter der Haelfte:
 # Zwischen zwei Takten des Tors (dt bis 0,05 s) koennen zwei Befehle liegen.
 RAMPE_ANTEIL = 0.45
+# Der Befehl aendert sich hoechstens alle AENDERUNG_MIN_S: rclpy-Timer
+# bleiben im Raster (auf 73 ms folgen 24 ms), der Knoten holt einen
+# verspaeteten Takt nach, und das Tor prueft gegen seinen eigenen Takt ohne
+# Untergrenze fuer dt. Zwei Schritte in einem Takt des Tors, der 6 ms zu
+# frueh kam, endeten mit rampe (Befund der Gegenpruefung vom 15.12.2026);
+# so kommt hoechstens ein Schritt je Takt, und der passt, bis ein Takt des
+# Tors 28 ms zu frueh kommt. Am Jetson wird der Taktverzug gemessen (P-G4).
+AENDERUNG_MIN_S = 0.045
 # Ende: zwei Anhaltewege des Tors (Station endet bei 2 x ANHALTEWEG_M) plus 1 cm.
 ENDE_M = 2.0 * fw.ANHALTEWEG_M + 0.01
 # Bremsweg vor dem Ende und vor einem Richtungswechsel: Verzoegerung, mit
@@ -226,10 +234,12 @@ class Rueckfolger:
         self.zeichen_soll = (0, 0)     # Vorzeichen der Raeder der letzten Richtung
         self.rad_richtung = (0, 0)     # Vorzeichen der Raeder, wie das Tor sie sah
         self.wechsel_at = None         # Zeit des letzten Richtungswechsels
+        self.anlauf_gesehen = True     # nach dem letzten Wechsel kein Gleichlauf gesehen
         self.ruhig_seit = None
         self.ende = False
         self.wechsel = 0
         self.stufe_at = None           # Zeit, zu der zuletzt ein Rad langsamer wurde
+        self.geaendert_at = None       # Zeit der letzten Aenderung des Befehls
         self.raeder = None             # gemessene Radtempi (links, rechts) oder None
 
     # -- Station ---------------------------------------------------------
@@ -315,8 +325,15 @@ class Rueckfolger:
         # meldet: Der Knoten sah ihn erst nach dem Wechsel (dazwischen meldete
         # das Tor den neuen Anlauf, mindestens BESTAETIGUNG_S lang); ein
         # Gleichlauf von vorher (Stand mit Verzug) beginnt vor dem Wechsel.
+        # Erst ein Gleichlauf, vor dem der Knoten nach dem Wechsel mindestens
+        # einmal keinen sah, ist neu (sonst konnte ein Gleichlauf von vorher, den
+        # der Knoten wegen Verzug erst nach dem Wechsel sah, als neu gelten;
+        # Befund der Gegenpruefung).
+        if self.wechsel_at is not None and gleichlauf_seit is None:
+            self.anlauf_gesehen = True
         nach_wechsel = (self.wechsel_at is None or (
-            gleichlauf_seit is not None and gleichlauf_seit > self.wechsel_at))
+            self.anlauf_gesehen and gleichlauf_seit is not None
+            and gleichlauf_seit > self.wechsel_at))
         if not nach_wechsel:
             g = NACH_WECHSEL_MPS
         elif gleichlauf_seit is None:
@@ -351,7 +368,7 @@ class Rueckfolger:
             # den Wechsel erst einen Takt spaeter sieht (ein Rad kurz null);
             # sonst rampte er hoch und der spaete Wechsel sprang in einem Takt
             # auf das Anlauftempo (Ende rampe; Befund der Gegenpruefung)
-            self.wechsel_at = jetzt
+            self._wechsel_merken(jetzt)
         else:
             self.ruhig_seit = None
         self.zeichen_soll = _zusammen(self.zeichen_soll, neu)
@@ -359,6 +376,12 @@ class Rueckfolger:
         # Rampe je Achse, danach noch einmal die Grenze je Rad (die Rampe kann
         # das Verhaeltnis der Achsen verschieben), dann Folgegrenze und Stufen
         return self._senden(jetzt, *self._folgen(jetzt, *rad_begrenzt(*rampe(v, w, self.aus))))
+
+    def _wechsel_merken(self, jetzt: float) -> None:
+        """Ein Wechsel (Richtung oder Tor): erst ein danach neu gemeldeter
+        Gleichlauf, vor dem der Knoten einen Anlauf sah, erlaubt mehr Tempo."""
+        self.wechsel_at = jetzt
+        self.anlauf_gesehen = False
 
     def _folgen(self, jetzt: float, v: float, w: float) -> Tuple[float, float]:
         """Folgegrenze und Stufen (Abschnitt Folgegrenze): Der Befehl geht vom
@@ -393,10 +416,16 @@ class Rueckfolger:
                         eta = min(eta, (decke - abs(alt[i])) / (abs(neu[i]) - abs(alt[i])))
         v, w = aus[0] + eta * (v - aus[0]), aus[1] + eta * (w - aus[1])
         neu = fw.raeder(v, w)
+        if (v, w) != tuple(aus):
+            if (self.geaendert_at is not None
+                    and jetzt - self.geaendert_at < AENDERUNG_MIN_S - 1e-6):
+                return aus
         if any(abs(n) < abs(a) - 1e-6 for a, n in zip(alt, neu)):
             if self.stufe_at is not None and jetzt - self.stufe_at < STUFE_S - 1e-6:
                 return aus
             self.stufe_at = jetzt
+        if (v, w) != tuple(aus):
+            self.geaendert_at = jetzt
         return v, w
 
     def _senden(self, jetzt: float, v: float, w: float) -> Tuple[float, float]:
@@ -419,7 +448,7 @@ class Rueckfolger:
         if wechselt(self.rad_richtung, zeichen):
             if fw.gtempo(v, w) > ANLAUF_MPS + 1e-9:
                 v, w = auf_gtempo(v, w, ANLAUF_MPS)
-            self.wechsel_at = jetzt
+            self._wechsel_merken(jetzt)
             self.wechsel += 1
         self.rad_richtung = _zusammen(self.rad_richtung, zeichen)
         self.aus = (v, w)

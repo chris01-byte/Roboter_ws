@@ -245,6 +245,24 @@ def test_rampe_unter_der_grenze_des_tors_auch_bei_zwei_befehlen_je_takt():
     assert abs(v) == pytest.approx(2 * 0.0 + fw.A_V * 0.05 * rf.RAMPE_ANTEIL)
     v2, w2 = rf.rampe(-1.0, 1.0, (v, w))
     assert fw.rampe_ok(v2, w2, 0.0, 0.0, 0.05)       # zwei Schritte in einem Takt
+    # ein Schritt passt auch, wenn der Takt des Tors 25 ms zu frueh kommt
+    # (rclpy-Timer holen einen verspaeteten Takt im Raster nach)
+    assert fw.rampe_ok(v, w, 0.0, 0.0, 0.025)
+    assert rf.AENDERUNG_MIN_S < rf.TAKT_S
+
+
+def test_hoechstens_eine_aenderung_je_takt_des_tors():
+    """Holt der Knoten einen verspaeteten Takt nach (zwei Befehle kurz
+    hintereinander), aendert sich der Befehl beim zweiten nicht; so liegt im
+    Takt des Tors hoechstens ein Schritt (Befund der Gegenpruefung: zwei
+    Schritte in einem 6 ms zu fruehen Takt endeten mit rampe)."""
+    folger = _folger_gerade((-0.01, 0.0))
+    a = folger._folgen(10.0, -0.0127, 0.0)
+    assert a == pytest.approx((-0.0127, 0.0))
+    folger.aus = a
+    assert folger._folgen(10.02, -0.0154, 0.0) == a                # nachgeholt: halten
+    b = folger._folgen(10.05, -0.0154, 0.0)
+    assert b == pytest.approx((-0.0154, 0.0))
 
 
 def test_wechsel_erkennt_nur_umkehr():
@@ -410,9 +428,9 @@ def test_folgegrenze_beschleunigt_nicht_ueber_das_band():
     decke = (0.01 - rf.FOLGE_RAND_MPS) / gl.FOLGT_UNTEN
     for r in fw.raeder(v, w):
         assert decke - 1e-12 <= abs(r) <= decke + 1e-12
-    # ohne Messung: bis zum Ziel
+    # ohne Messung: bis zum Ziel (naechster Takt)
     folger.raeder = None
-    assert folger._folgen(10.0, -0.045, 0.0) == pytest.approx((-0.045, 0.0))
+    assert folger._folgen(10.05, -0.045, 0.0) == pytest.approx((-0.045, 0.0))
     # bis zum Anlauftempo immer: ein langsames Rad (Drehen, 2 mm/s) haelt
     # das Schnellerwerden nicht auf
     langsam = _folger_gerade((-0.002, 0.0))
@@ -558,6 +576,22 @@ def test_wechsel_auf_richtungsebene_haelt_das_anlauftempo(monkeypatch):
         v, w = folger.befehl(10.0 + 0.05 * k, q, 0.003, gleichlauf_seit=5.0)
         assert fw.gtempo(v, w) <= rf.NACH_WECHSEL_MPS + 1e-9
 
+    # Bleibt das wechselnde Rad null (das Tor sieht keinen Wechsel), zaehlt
+    # auch ein Gleichlauf, der nach dem Wechsel der Richtung beginnt, erst,
+    # wenn der Knoten dazwischen einen Anlauf sah (Stand mit Verzug)
+    folger2 = rf.Rueckfolger(weg)
+    folger2.s = weg.laenge - drehen - 0.005
+    folger2.aus = (0.0, w_alt)
+    folger2.zeichen_soll = folger2.rad_richtung = rf.rad_zeichen(0.0, w_alt)
+    folger2.ruhig_seit = 9.7
+    monkeypatch.setattr(rf, 'nullen', lambda v, w: echt(*_klein_null(v, w)))
+    assert folger2.befehl(10.0, q, 0.003, gleichlauf_seit=5.0) is not None
+    assert folger2.wechsel == 0 and folger2.wechsel_at == 10.0
+    for k in range(1, 20):
+        v, w = folger2.befehl(10.0 + 0.05 * k, q, 0.003, gleichlauf_seit=10.05)
+        assert fw.gtempo(v, w) <= rf.NACH_WECHSEL_MPS + 1e-9
+    monkeypatch.setattr(rf, 'nullen', echt)
+
 
 def _klein_null(v, w):
     """Radsollwerte unter 3 mm/s null (wie ein Wechsel, bei dem die Rampe das
@@ -568,3 +602,25 @@ def _klein_null(v, w):
     if links == 0.0 and rechts == 0.0:
         return v, w
     return 0.5 * (links + rechts), (rechts - links) / fw.SPURWEITE_M
+
+
+def test_alter_gleichlauf_nach_wechsel_zaehlt_nicht():
+    """Ein Gleichlauf von vor dem Wechsel, den der Knoten erst danach sieht
+    (gleichlauf_seit springt ueber wechsel_at, ohne dass er zwischendurch
+    keinen sah), gilt nicht als neu; erst nach einem gesehenen Anlauf."""
+    r, wahr = rueckweg_von([('g', 0.6)], mit_frist=True)
+    weg = fw.Weg(r.lagen, r.sigma)
+    folger = rf.Rueckfolger(weg)
+    q = wahr[-1][1:]
+    v0, w0 = folger.richtung(q)
+    folger.aus = rf.auf_gtempo(v0, w0, rf.NACH_WECHSEL_MPS)
+    folger.zeichen_soll = folger.rad_richtung = rf.rad_zeichen(v0, w0)
+    folger.wechsel_at = 10.0
+    folger.anlauf_gesehen = False
+    for k in range(1, 15):            # Gleichlauf "seit 10,05" ohne Anlauf dazwischen
+        v, w = folger.befehl(10.05 + 0.05 * k, q, 0.004, gleichlauf_seit=10.05)
+        assert fw.gtempo(v, w) <= rf.NACH_WECHSEL_MPS + 1e-9
+    folger.befehl(10.8, q, 0.004, gleichlauf_seit=None)       # Anlauf gesehen
+    tempi = [fw.gtempo(*folger.befehl(11.0 + 0.05 * k, q, 0.004, gleichlauf_seit=10.95))
+             for k in range(15)]
+    assert max(tempi) > rf.ANLAUF_MPS
