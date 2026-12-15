@@ -33,6 +33,11 @@
   time_allowance plus server_timeout (20 s) ist die Frist des Waechters im
   mission_manager (freikommen_meldung.ANFRAGE_HOECHSTENS_S). Bis zur
   Gegenpruefung F0 waren es 15 und 17 s (Rueckfahrt mit 0,049 m/s).
+  Mit freikommen_gebogen (eigener Schalter, Vorgabe aus) macht Amadeus auch
+  Boegen und Drehen auf der Stelle rueckwaerts rueckgaengig (hoechstens
+  0,40 m Gehaeuseweg, je Rad 0,036 m/s); die Frist des Fahrtors reicht dann
+  bis 16,5 s (time_allowance minus 1,5 s), der Knoten endet 0,5 s davor und
+  spaetestens 18,4 s nach Beginn der Anfrage (Tests halten das).
 
   Der BT-Knoten baut seinen Aktionsklienten beim Laden des Baums; fehlt der
   Server freikommen, wird bt_navigator nicht aktiv (keine Fahrt). Der

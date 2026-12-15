@@ -3321,3 +3321,17 @@ die spätere Commits sich berufen, gehören ins Repository, nicht nur in den
 Arbeitsordner einer Sitzung. Gebaut wird mit eigenem Unterschalter (Vorgabe
 aus), zuerst nur in der Simulation; die enge Tür ist danach eine eigene
 Aufgabe.
+
+**Nachtrag 15.12.2026 – Zwei Lehren aus der ersten Reihe mit gebogenem
+Zurücksetzen** (KONZEPT 2.31). Erstens: Der Servo folgt feinen Stufen der
+Sollgeschwindigkeit nur mit etwa halber Rate (Antriebsmodell der
+Simulation, aus K-6i). Wer fein abgestuft bremst, lässt das Rad dem Band
+des Gleichlaufs davonlaufen; der Rückfolger bremst darum in groben Stufen
+(höchstens alle 0,1 s) und plant mit 0,015 m/s². Zweitens: Eine Reihe in
+der Simulation läuft allein. Die zweite Reihe (FG2) lief neben schweren
+Tests und ist ungültig (Simulation halb so schnell, Raddrehung fehlte
+13-mal, keine Rückfahrt); sie ist nicht gewertet. Dazu: Die Gegenprüfung
+mit sechs unabhängigen Prüfern fand an vier frisch gebauten Schutzbereichen
+über zwanzig Befunde, alle sicher, aber sieben davon hätten die Rückfahrt
+regelmäßig mit falschem Grund beendet. Vor einer Reihe mit neuer
+Schutzlogik lohnt die Gegenprüfung.

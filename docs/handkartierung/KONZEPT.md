@@ -741,6 +741,85 @@ Raumfahrt (`nav2_raumfahrt.yaml`, globale Kostenkarte).
   Abstand während der Fahrt; Ankunft, Ursachen und Berührung stammen aus
   der Welt und gelten.
 
+### 2.31 Erste Reihe mit gebogenem Zurücksetzen auf G4 (Simulation, 15.12.2026)
+
+Gebaut nach [ENTWURF_GEBOGEN.md](ENTWURF_GEBOGEN.md) (G1b bis G5 auf dem
+Arbeitszweig, G6/G7 und der Schalter der Simulation lokal bis nach K-6p).
+Dieselben 24 Fahrten der Familie G4 mit `freikommen` und
+`freikommen_gebogen` (Reihe FG), alle Vorbedingungen erfüllt.
+
+| | GL1 | GL2 | FK1 | FK2 | FG |
+|---|---|---|---|---|---|
+| angekommen | 6 | 5 | 3 | 6 | 4 |
+| Anfragen Freikommen | 0 | 0 | 21 | 18 | 26 |
+| Rückfahrten in der Welt | 0 | 0 | 2 | 0 | 13 |
+| Berührung | 0 | 0 | 0 | 0 | 0 |
+
+- **Das Zurücksetzen selbst geht:** 13 echte Rückfahrten (gerade Reihe: 0
+  und 2), längste 0,36 m Gehäuseweg, Tempo höchstens 0,034 m/s, Gehäuse
+  höchstens 3 mm und Achse höchstens 2 mm neben dem eben Befahrenen, keine
+  Berührung. Eine Fahrt (`g4s1_nordb_sueda`) kam nach einer Rückfahrt erstmals
+  an (in keiner der 96 Fahrten vorher).
+- **Ankommen wird dadurch nicht häufiger** (4 gegen 3 bis 6, die Streuung
+  zwischen zwei gleichen Reihen ist so groß): Amadeus kommt frei, bleibt an
+  der engen Tür aber wieder hängen. Der Engpass bleibt der Regler vor engen
+  Türen (2.30).
+- **Befunde und Abhilfen:**
+  1. Ein Ende `gleichlauf` vor einem Radwechsel: Der Rückfolger bremste
+     feinstufig mit bis 0,08 m/s² je Rad; der Servo folgt feinen Stufen nur
+     mit halber Rate (Antriebsmodell der Simulation, aus K-6i). Das Rad lief
+     dem Band des Fahrtors davon. Abhilfe: Folgegrenze aus den gemessenen
+     Radtempi, Bremsen in Stufen, früher und sanfter bremsen
+     (ENTWURF_GEBOGEN.md 6). Im ROS-freien Modell mit dem Servo: vorher 14
+     von 60 Zufallswegen `gleichlauf`, nachher keiner (1 von 40 mit Ende
+     `zeit`: ein sehr enger Bogen, siehe 11 im Entwurf).
+  2. Ein Ende `haltebereich_belegt` nach 8 cm: Beim Zurückdrehen kam eine
+     Wand bis auf 1 bis 2 cm an StopVorne heran; das Rauschen des Lasers
+     legte Punkte hinein. Abhilfe: Saum von 2 cm in der Vorschau des Knotens
+     für Punkte, die herankommen (`66bcf19`).
+  3. Die Simulation las den Stand v2 des Fahrtors nicht (`fe1a948`) und
+     zählte eine Rückfahrt mit Kriechen am Radwechsel doppelt (`4f7c11b`).
+     Das Kriterium `rueckwaerts_nur_im_freikommen` fiel deshalb in 9 Fahrten
+     durch, obwohl jede Rückfahrt im aktiven Fenster lag.
+  4. Zweimal entzog der Wächter danach die Standortfreigabe
+     (`map->odom korrigiert die Position noch zu stark`, 3 und 16 s nach
+     einer Rückfahrt), in 146 Fahrten der anderen Reihen nie. Ursache
+     offen; die Lage selbst war gut (2 bis 7 cm). Beobachtet in der
+     zweiten Reihe.
+  5. Zweimal fehlte in der Mitschrift der Simulation zu einer Ausgabe des
+     Glätters der Vorläufer am Ausgang des Fahrtors (87 und 78 ms später
+     mitgeschrieben, jedes Mal am Beginn einer Drehung von Nav2, ohne
+     Freikommen). Der Glätter gibt ohne Eingang nichts aus; gewertet als
+     Verzug der Mitschrift unter Last. Beobachtet in der zweiten Reihe.
+  6. Eine zweite Anfrage nach einer Rückfahrt und 12 cm neuer Fahrt lehnte
+     das Fahrtor mit `lage_neben_spur` ab. Ursache (Befund der
+     Gegenprüfung, an dieser Fahrt nachgemessen): Amadeus wurde vor dem Halt
+     langsamer als 1 cm/s; diese letzten Millimeter nimmt die Aufnahme nicht
+     auf, und die jetzige Lage lag mehr als 1 cm neben dem jüngsten
+     Spurpunkt. Das gerade Paket hätte zurückgesetzt. Abhilfe: Die Aufnahme
+     nimmt langsames Vorwärtskriechen auf (`1840f1c`).
+- **Zweite Reihe FG2 ungültig:** Sie lief, während im selben Rechner
+  schwere Tests liefen. Die Simulation lief etwa halb so schnell, 13-mal
+  fehlte die Raddrehung (`raeder_fehlen`), keine Rückfahrt, zwei Läufe ohne
+  bereiten Stapel. Nicht vergleichbar und nicht gewertet. Lehre: Während
+  einer Reihe läuft daneben nichts Schweres.
+- **Gegenprüfung (15.12.2026, sechs unabhängige Prüfer für Regel, Fahrtor,
+  Knoten und Rückfolger):** alle Befunde bestätigt, keiner unsicher (jeder
+  endete in einem sicheren Abbruch oder einer falschen Meldung). Behoben
+  die wichtigen: enge Bögen (der Rückfolger verwarf die eigene Wegrichtung
+  und pendelte mit Radwechseln), ein Rad unter der Nullgrenze nach einem
+  Wechsel (Ende `anlauf`), ein spät erkannter Radwechsel (Ende `rampe`), die
+  Fortschrittsuhr im Anlauf (Ende `ohne_fortschritt` bei langem
+  Servoverzug), zwei Befehlsschritte in einem Takt des Tors, zwei
+  Radwechsel in einer Frist, Kriechen vor dem Halt. Behoben die kleinen:
+  Mindestweg 0,20 m, Reserve für Gierdrift, eine Wegpunkt-Lage mehr, Null
+  aus anderen Rückrufen als Bezug der Rampe, Anfrage während einer
+  Rückfahrt, Grund bei verworfenem Weg, `keine_spur` wie beim geraden
+  Paket, Klartext `keine_antwort`, Stückwechsel des Tors und Grenze der
+  ganzen Anfrage im Knoten, acht Lücken der Tests am Fahrtor
+  (Mutationsprobe). Als Grenze dokumentiert (ENTWURF_GEBOGEN.md 11):
+  Odometrie-Lücken bis 0,35 s und die Kürzung für die Frist.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

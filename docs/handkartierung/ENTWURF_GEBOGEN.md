@@ -39,7 +39,7 @@ Raumfahrt mit bestätigter Lage; der Kollisionsmonitor bleibt die letzte
 Instanz. Nach hinten sieht Amadeus nichts (Mastschatten): Dass dort frei
 ist, nimmt nur die Spurregel an.
 
-## 2. Die Regel (Commit G1, unverändert bis auf 2.4)
+## 2. Die Regel (Commit G1, unverändert bis auf 2.4 und die Gegenprüfung vom 15.12.2026)
 
 - **Aufnahme:** Das Fahrtor zeichnet im Modus `mission` Lagen (x, y, Gier im
   Odometrierahmen) aus Vorwärtsfahrt und Drehen auf der Stelle auf, ein
@@ -51,9 +51,16 @@ ist, nimmt nur die Spurregel an.
 - **Abschnitt:** Bei einer Anfrage friert das Tor den jüngsten Abschnitt ein:
   höchstens 0,40 m Gehäuseweg (Weg der schnellsten Ecke, auch beim Drehen,
   Lesart A), endet bei Alter (25 s), Lücke (5 cm) und vor dem dritten
-  Stückwechsel. Die Achse muss mindestens 0,19 m zurück können.
+  Stückwechsel. Die Achse muss mindestens 0,20 m zurück können: 0,15 m
+  wie beim geraden Paket plus die 5 cm, die der Rückfolger vor dem Anfang
+  des Wegs endet (bis 15.12.2026 0,19 m; die Achse kam dann nur 0,147 m
+  zurück, Befund der Gegenprüfung). Nach gerader Anfahrt endet es damit bei
+  29,7° Drehen (vorher 31°), mit der Kürzung für die Frist bei 26,4°.
 - **Abstand:** Jede Lage der Rückfahrt liegt mit allen vier Ecken höchstens
-  15 mm (`D_ABBRUCH_M`) neben denselben Ecken einer Lage des Wegs. Daraus
+  14,8 mm (`D_ABBRUCH_M`) neben denselben Ecken einer Lage des Wegs (bis
+  15.12.2026 15 mm: Die Reserve trägt jetzt 1,85 statt 1,5 mm Gierdrift,
+  weil die Frist seit G1b bis 16,5 s läuft und bis 1 s bis zum ersten
+  Befehl und 1 s Auslauf dazukommen; Befund der Gegenprüfung). Daraus
   folgt (Satz 1 und 2): Das Gehäuse liegt höchstens 2 cm außerhalb der
   Fläche, die es auf diesem Weg vorwärts überstrichen hat.
 - **Station:** Die Zuordnung zum Weg wandert nur rückwärts (Fenster −5 cm /
@@ -61,7 +68,7 @@ ist, nimmt nur die Spurregel an.
 - **Je Befehl:** Wert (v ≤ 0, Gehäusetempo höchstens 0,049 m/s), Rampe im
   Takt gegen den zuletzt ausgegebenen Wert (0,12 m/s², 0,30 rad/s²),
   Richtung rückwärts entlang des Wegs (höchstens 90°, Bremsen ausgenommen),
-  Vorschau des Bogens bis zum Stillstand (höchstens 15 mm vom Weg).
+  Vorschau des Bogens bis zum Stillstand (höchstens 14,8 mm vom Weg).
 - **Je Rad (Anlauf-Sicherung, `freikommen_gleichlauf`):** im Anlauf höchstens
   0,010 m/s Gehäusetempo, bis beide Räder 0,2 s folgen; Gleichlauf, gemessenes
   Tempo; jeder Richtungswechsel eines Rads beginnt einen neuen Anlauf.
@@ -107,8 +114,13 @@ einmal je Anfrage.
    `/cmd_vel_freikommen_raw`, mit der Rampe aus dem Stand. Der erste
    gültige Befehl binnen 1,0 s nach dem Einfrieren aktiviert die Rückfahrt
    (Zähler wie beim geraden Paket: zwei je Stelle, vier je Fahrt); danach ist
-   die Spur verbraucht. Kommt keiner: `weg_verfallen`. Ein Befehl ohne
-   eingefrorenen Weg: `keine_anfrage`.
+   die Spur verbraucht. Schon der erste Befehl ungleich null verbraucht den
+   Weg, auch wenn eine Prüfung ihn ablehnt (je Weg ein Versuch). Kommt
+   keiner: `weg_verfallen`. Ein Befehl ohne eingefrorenen Weg:
+   `keine_anfrage`, nach einem verworfenen Weg dessen Grund (etwa
+   `weg_verfallen`, `hand_oder_schlupf`; seit der Gegenprüfung vom
+   15.12.2026). Eine Anfrage während einer Rückfahrt oder ihres Auslaufs
+   verwirft das Tor.
 4. **Folgen:** Jeder Befehl wird geprüft (2, Befehl und Rad), jede
    Odometrie gegen den Weg (Station). Das Tor beendet die Rückfahrt mit dem
    ersten Grund; der Knoten sieht ihn im Stand.
@@ -119,8 +131,10 @@ einmal je Anfrage.
 
 Stand des Tors mit Unterschalter: Schema `fahrtor_freikommen.v2` = alle
 Felder von v1 und `gebogen` (true), `anfrage`, `weg_bereit`, `weg_m`,
-`station_m`, `abstand_m`, `stueckwechsel`. Ohne Unterschalter bleibt v1
-unverändert.
+`station_m`, `abstand_m`, `stueckwechsel`, `weg_punkte` (G3). Ohne
+Unterschalter bleibt v1 unverändert. Der Knoten rechnet seine Frist mit
+`stueckwechsel` des Tors und endet spätestens 18,4 s nach Beginn der
+Anfrage (Wächter des mission_manager 20 s).
 
 Warum eine eigene Anfrage statt des ersten Befehls (wie beim geraden
 Paket): Nach Drehen auf der Stelle ist die erste Bewegung der Rückfahrt ein
@@ -177,6 +191,51 @@ Laser nichts; dort gilt weiter nur die Spurregel und „ohne Fortschritt“.
   frei, wenn Amadeus dem Weg folgt? Unter dem Mindestweg: keine Rückfahrt.
 - Neue Kennwörter, die der mission_manager in Klartext übersetzt (G5).
 
+**Gebaut (G4 und Nachbesserungen nach der Reihe FG, KONZEPT 2.31):**
+
+- Richtung je Takt: die Rückwärtsrichtung des Wegs und Abweichungen bis
+  30° in Stufen; gewählt wird die, die nach 3 cm am nächsten am Weg liegt,
+  nie vorwärts und nie eine, bei der das langsamere Rad beim Tempo dieses
+  Befehls unter 1,5 mm/s liefe (ein Rad unter 1 mm/s wird null gesendet,
+  und ein stehendes Rad bestätigt das Fahrtor nach einem Wechsel nicht).
+  Bis zur Gegenprüfung galt ein festes Verhältnis 0,3: Im Anlauftempo nach
+  einem Wechsel lief das langsame Rad damit 0,99 mm/s (Ende `anlauf`), und
+  enge Bögen fuhr der Rückfolger im Zickzack mit Radwechseln.
+- Radwechsel (ein Rad kehrt um, Drehen ↔ Fahren): vorher auf 0,004 m/s
+  bremsen, warten, bis Amadeus laut Odometrie 0,2 s langsam ist, dann
+  wechseln und langsam bleiben, bis das Fahrtor danach neu Gleichlauf
+  meldet; das gilt ab dem Wechsel der Richtung, auch wenn das Fahrtor ihn
+  einen Takt später sieht. Ein Wechsel, den die Richtung nicht vorsah,
+  wird null statt Gegenrichtung.
+- **Uhr ohne Fortschritt im Anlauf:** Solange der Gleichlauf nicht beide
+  Räder bestätigt hat (Beginn, nach jedem Radwechsel), steht die Uhr ohne
+  Fortschritt im Fahrtor (Station) und im Knoten; den Anlauf begrenzt das
+  Fahrtor mit 3 s (`anlauf`). Vorher summierten sich am Wechsel Bremsen,
+  Ruhe, Wechselverzug des Servos und Bestätigung über die 3,5 s.
+- **Folgegrenze** (nach FG): Kein Rad bekommt einen Sollwert, zu dem sein
+  gemessenes Tempo (Radsensoren, wie das Fahrtor sie liest) nicht im Band
+  des Gleichlaufs läge: nicht unter (ist − 3 mm/s + 1 mm/s) / 1,5; nach
+  bestätigtem Gleichlauf nicht über (ist − 1 mm/s) / 0,5, bis zum
+  Anlauftempo immer, später nie unter ist + 1,5 mm/s (sonst blieb der
+  Rückfolger im Kriechen stehen). **Bremsen in Stufen:** ein Rad wird höchstens alle
+  0,1 s langsamer (Bremszeit des Servos in der Raumfahrt), so erreicht der
+  Servo jede Stufe. Geplant wird mit 0,015 m/s² und 12 cm Vorausschau auf
+  einen Wechsel; im Modell mit Servo überfuhr Amadeus mit 0,025 m/s² und
+  8 cm Wechselstellen (Ende `vorschau`), mit 0,015 und 12 cm nicht.
+- **Nach der Gegenprüfung (15.12.2026):** höchstens ein Radwechsel je
+  Rückfahrt; vor einem zweiten endet sie zwei Anhaltewege vorher regulär
+  (zwei Wechsel mit je etwa 3 s Servo-Standzeit passen nicht in die Frist).
+  Das Anlauftempo gilt schon 5 mm vor der Wechselstelle. Der Befehl ändert
+  sich höchstens alle 45 ms (Taktverzug von Knoten und Tor: zwei Schritte
+  in einem Takt des Tors endeten mit `rampe`). Ein Gleichlauf zählt nach
+  einem Wechsel erst, wenn der Knoten dazwischen einen Stand ohne
+  Gleichlauf gesehen hat (der Stand kommt einen Takt später). Im Modell mit
+  Servo: 40 Zufallswege mit drei Bremsanteilen alle regulär, Abstand
+  höchstens 10 mm, Dauer höchstens 0,98 der Frist.
+- Vorschau des Haltebereichs mit **Saum** (nach FG): Auch ein Punkt, der
+  unterwegs bis auf 2 cm an StopVorne herankommt und dabei näher ist als
+  beim Start, zählt (Rauschen des Lasers).
+
 ## 7. Übrige Commits
 
 | Nr. | Inhalt | Schutzbereich |
@@ -186,7 +245,7 @@ Laser nichts; dort gilt weiter nur die Spurregel und „ohne Fortschritt“.
 | G3 | Fahrtor `weg_belegt` (5) | ja |
 | G4 | Knoten, `Rueckfolger`, Vorschau entlang des Wegs (6) | wie Schutzbereich |
 | G5 | mission_manager: Kennwörter und Texte | Pflichtvergleich |
-| G6–G8 | Start: Argument `freikommen_gebogen` (nur mit `freikommen`), mit Antrieb erst mit `RUECKWAERTS_PROBE_GEBOGEN`; Tor bekommt `allow_freikommen_gebogen`; `raumfahrt.launch.py`, `start_raumfahrt.sh` | G7 ja |
+| G6–G8 | Start: Argument `freikommen_gebogen` (nur mit `freikommen`), mit Antrieb erst mit `RUECKWAERTS_PROBE_GEBOGEN`; Tor bekommt `allow_freikommen_gebogen`, Knoten `gebogen`; `raumfahrt.launch.py`, `start_raumfahrt.sh` | G7 ja |
 | G12 | Simulation: Schalter, Reihe auf den Familien G1, G2 und G4 | nein |
 | G9 | `raumfahrt_pruefen.py --freikommen-gebogen` | nein |
 | G11 | `freikommen_probe.py`: Antriebsprobe mit Drehen (FK-PG, FK-LG) | ja |
@@ -233,3 +292,26 @@ eine Drehung bis 90° zusätzlich zurücknehmen?“ Empfehlung: zählen lassen
   und Rückfahrt begrenzt `SPUR_ALTER_S` (K-6l: 2°/h im Stand, Pausen bis
   10°/h).
 - Hinten bleibt blind; ein Hindernis dort zeigt nur fehlender Fortschritt.
+- **Langer Wechselverzug:** Steht ein Rad nach dem Umkehren 2 s und länger
+  (am Servo nicht gemessen; K-6h maß 1,25 bis 3 s für große Wechsel mit
+  der Rampe des Glätters), dreht das andere Amadeus im Anlauftempo so weit
+  um das stehende, dass die Bugecke den Korridor verlässt (Ende
+  `abweichung`, sicher). Bis 1,8 s endet die Rückfahrt im Modell regulär.
+  Die Antriebsprobe FK-PG misst die Standzeit bei kleinem Tempo.
+- **Zeit je Radwechsel:** Die Frist rechnet 1 s je Stückwechsel; ein
+  Radwechsel braucht mit dem Servo etwa 3 s. Darum fährt der Rückfolger
+  höchstens einen Radwechsel je Rückfahrt (Weg dahinter wird nicht
+  genutzt). Steht ein Rad beim Umkehren 1,5–1,8 s, endet die Rückfahrt im
+  Modell bis 1 cm vor ihrem Ende mit `zeit` (sicher).
+- **Odometrie-Lücken:** Während einer gebogenen Rückfahrt nimmt das Tor
+  Odometrie bis 0,5 s alt hin (Lücke bis 0,35 s, wie das gerade Paket;
+  `sensor_timeout` des EKF). Die Reserve rechnet mit 30 Hz (1,6 mm zwischen
+  zwei Nachrichten). Im Modell der Gegenprüfung mit einem Sender, der an der
+  Grenze der Richtungsprüfung dreht, lag das Gehäuse bei 30 Hz 11,2 mm, bei
+  Lücken von 0,34 s 15,1 mm und bei einer Lücke von 0,48 s 16,4 mm neben
+  der überstrichenen Fläche, also immer unter 2 cm; der Rückfolger dreht
+  viel sanfter. Eine engere Grenze erst, wenn P-G4 die Abstände der
+  Odometrie am Jetson gemessen hat (erst messen).
+- **Kürzung nachzählen:** Die Kürzung für die Frist zählt Stückwechsel im
+  ganzen Abschnitt, nicht nur im gekürzten; das kostet bis etwa 2 cm Weg
+  (sicher, bewusst nicht gebaut).
