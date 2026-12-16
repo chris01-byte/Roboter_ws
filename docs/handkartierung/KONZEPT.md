@@ -2321,6 +2321,47 @@ Umsetzung (Agent), nur Simulation auf lokalen Versuchszweigen:
 - Ergebnis als Prüfbericht:
   [PRUEFBERICHT_ENGE_TUEREN.md](PRUEFBERICHT_ENGE_TUEREN.md).
 
+### 10.31 Entscheidung: zuerst feine Felder, danach der Türweg, neu gebaut (16.12.2026)
+
+**Frage des Projektinhabers** (wörtlich): „Okay, wie würdest du dich jetzt
+schlussendlich entscheiden? Für welche Kombination und Wahl?“
+
+Antwort des Agenten (Nacht zum 16.12.2026, die Nachprüfungen aus Bericht 5.8
+liefen noch): zuerst nur die feinen Felder an den Roboter; als Ziel danach
+feine Felder + Türanflug-Weg + Planer-Grenze; die Regler-Einstellung nicht,
+sie bleibt Reserve. Gründe: Die feinen Felder sind das Einzige, was
+gesichert ist. Die Regler-Einstellung kostet je Fahrt 16 bis 30 s und rund
+90 bis 190° Drehen, und Drehen war am echten Amadeus die Schwachstelle; der
+Türanflug-Weg kostet davon nichts, gewinnt auf beiden Grundriss-Sätzen und
+setzt an der gemessenen Ursache an (schräge, versetzte Anfahrt, 2.32).
+Vorbehalt: Die Versuchsfassung des Türanflug-Wegs blieb im Szenario „Kiste
+erscheint auf dem Weg“ nach 0,46 m stehen, wo der heutige Stand und die
+feinen Felder allein um die Kiste fuhren (ein Lauf).
+
+**Entscheidung des Projektinhabers** (wörtlich, auf die Frage „Soll ich den
+Türweg nach den Läufen sauber neu bauen?“): „Türweg neu bauen“.
+
+Vorgaben für den Bau (Agent, in der Cloud; kein Auftrag am Roboter):
+
+- **Nur Türen der gespeicherten Karte zählen.** Ein Hindernis, das der Laser
+  neu sieht, ist keine Engstelle im Sinn des Türwegs; das Umfahren (10.11)
+  bleibt, wie es ist.
+- **Im Zweifel der Weg des Planers.** Ist der gerade Weg durch die Tür nach
+  der aktuellen Kostenkarte nicht frei, oder ist etwas unklar, gibt der
+  Knoten den Weg des Planers unverändert weiter.
+- **Eigener Schalter, Vorgabe aus;** aus bleibt wie heute. Fällt der Knoten
+  aus, plant Amadeus nicht und bleibt stehen (kein stilles Weiterfahren mit
+  anderem Verhalten).
+- **Allgemein (10.14):** keine Werte dieser Wohnung; jede Grenze aus einem
+  Grund, der in jeder Wohnung gilt.
+- **Läuft unter Humble (Roboter) und Jazzy (Simulation).**
+- **Prüfung:** Tests und Gegenprobe; die vorhandenen Szenarien (darunter
+  „Kiste erscheint auf dem Weg“); die Grundrisse der Familie G4
+  einschließlich der unbenutzten; unabhängige Gegenprüfung.
+- **Reihenfolge:** Profil und Start liegen in `robot_bringup`; sie kommen
+  erst nach dem Bericht zu K-6p auf den Branch. Die feinen Felder am Roboter
+  brauchen einen eigenen Auftrag nach K-6p.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

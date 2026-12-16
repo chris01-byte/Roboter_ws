@@ -34,10 +34,15 @@ Simulation; kein Auftrag am Roboter, K-6p bleibt wie festgehalten.
   nicht zu unterscheiden: die Regler-Einstellung (nur Werte, kostet Fahrzeit
   und Drehen) oder der Türanflug-Weg mit Planer-Grenze (neuer Knoten, ohne
   diese Kosten). Drei Nachprüfungen laufen (Bericht 5.8).
+- **Entscheidung 16.12.2026 (Christopher: „Türweg neu bauen“, KONZEPT
+  10.31):** zuerst nur die feinen Felder an den Roboter (eigener Auftrag
+  nach K-6p, vorher Rechenlast am Jetson ohne Antrieb prüfen); danach der
+  Türanflug-Weg mit Planer-Grenze, in der Cloud neu gebaut: nur Türen der
+  gespeicherten Karte, im Zweifel der Weg des Planers, eigener Schalter. Die
+  Regler-Einstellung bleibt Reserve.
 - **Nächster Schritt:** Nachprüfungen auswerten und im Bericht nachtragen;
-  danach entscheidet Christopher über die Stufen des Berichts (zuerst feine
-  Felder; Profil in `robot_bringup` frühestens nach dem Bericht zu K-6p,
-  vorher Rechenlast am Jetson ohne Antrieb prüfen).
+  dann den Türweg neu bauen und prüfen (Profil und Start in `robot_bringup`
+  erst nach dem Bericht zu K-6p auf den Branch).
 
 **15.12.2026 (spät): Gebogenes Zurücksetzen gebaut, gegengeprüft und in
 der Simulation gefahren** (Christopher: „gehe nach der Auswertung das
