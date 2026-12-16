@@ -23,6 +23,12 @@ Daten zum [Prüfbericht](../../PRUEFBERICHT_ENGE_TUEREN.md), Auftrag KONZEPT
   `python3 szenarien_tabelle.py`.
 - `kiste.json`: Szenario „Kiste erscheint auf dem Weg“, je Variante sechs
   Läufe.
+- `anfahrt.py`, `anfahrt.txt`, `anfahrten.json`: Nachauswertung „Kommt er
+  wirklich gerade an?“ (Bericht 5.10). Je Anfahrt an einer Tür bis 0,80 m
+  Versatz zur Türmitte und Winkel 0,60/0,45/0,35 m vor der Türebene,
+  Einlenken, nächste Stelle, durch ja/nein. Das Skript liest die Laufordner
+  (nicht abgelegt); `anfahrten.json` ist seine Zeilenausgabe, `anfahrt.txt`
+  die Tabellen.
 
 Reihen: GL1 bis GL3 heute; V3 F; V4 F+N; V5 P+L+R; V6 F+P+L+R; V7 F+G; V8
 F+G+P+L+R; V9 F+L+R; V10 F+P; V11 F+G+P; V12 F+G+L+R; V13 G+P; V14

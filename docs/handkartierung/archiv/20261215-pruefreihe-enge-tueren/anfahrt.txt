@@ -1,0 +1,87 @@
+Szenarien ohne gelungene Fahrt (Tür unbekannt, ausgelassen): 10 ['g4s11_norda_west', 'g4s11_nordb_sueda', 'g4s13_west_nordb', 'g4s2_ost_norda', 'g4s2_sueda_ost', 'g4s3_norda_west', 'g4s3_west_nordb', 'g4s7_west_suedb', 'g4s9_ost_norda', 'g4s9_west_suedb']
+Anfahrten gesamt: 507
+
+== Drehpunkt 0.60 m vor der Türebene: Versatz |quer| m / Winkel Grad (Median, Anteil gut = Versatz <= 5 cm und Winkel <= 10 Grad) ==
+Variante         n  durch |quer|   p80 Winkel   p80   gut  durch|gut durch|sonst nicht erreicht
+heute           65     32  0.19  0.29 31.34 58.87     8    6/8        23/50                 7
+F               79     60  0.16  0.29 29.85 55.25     7    7/7        47/57                15
+F+LR            82     71  0.16  0.28 30.66 64.00     9    8/9        55/61                12
+F+T             50     36  0.13  0.27 25.22 47.72     6    6/6        26/36                 8
+F+G+T neu       74     60  0.10  0.23 23.63 43.06    10    9/10       39/51                13
+F+G+T 1.Bau     49     37  0.14  0.28 24.74 49.44     6    6/6        26/34                 9
+F+P alt         52     39  0.11  0.22 20.59 43.99     7    7/7        26/36                 9
+F+G+P alt       56     49  0.11  0.27 25.35 49.97     7    7/7        35/39                10
+
+== Drehpunkt 0.45 m vor der Türebene: Versatz |quer| m / Winkel Grad (Median, Anteil gut = Versatz <= 5 cm und Winkel <= 10 Grad) ==
+Variante         n  durch |quer|   p80 Winkel   p80   gut  durch|gut durch|sonst nicht erreicht
+heute           65     32  0.12  0.18 20.91 31.82     9    8/9        24/48                 8
+F               79     60  0.12  0.18 25.82 36.65    10   10/10       50/65                 4
+F+LR            82     71  0.09  0.13 21.71 32.49    12   11/12       59/66                 4
+F+T             50     36  0.11  0.17 18.47 35.45    12   12/12       24/36                 2
+F+G+T neu       74     60  0.10  0.18 16.08 33.70    15   14/15       46/56                 3
+F+G+T 1.Bau     49     37  0.10  0.19 17.51 38.45    11   10/11       27/34                 4
+F+P alt         52     39  0.11  0.17 18.29 34.21    11   11/11       28/37                 4
+F+G+P alt       56     49  0.08  0.18 21.54 36.28    14   14/14       35/39                 3
+
+== Drehpunkt 0.35 m vor der Türebene: Versatz |quer| m / Winkel Grad (Median, Anteil gut = Versatz <= 5 cm und Winkel <= 10 Grad) ==
+Variante         n  durch |quer|   p80 Winkel   p80   gut  durch|gut durch|sonst nicht erreicht
+heute           65     32  0.06  0.11 17.27 25.40    12   10/12       22/34                19
+F               79     60  0.08  0.12 17.17 26.11    16   16/16       44/51                12
+F+LR            82     71  0.06  0.09 14.31 22.43    21   21/21       50/54                 7
+F+T             50     36  0.07  0.11 15.03 28.23    16   16/16       20/28                 6
+F+G+T neu       74     60  0.06  0.12 11.87 23.69    25   24/25       36/41                 8
+F+G+T 1.Bau     49     37  0.07  0.12 13.92 28.45    16   16/16       21/25                 8
+F+P alt         52     39  0.07  0.12 15.42 26.53    13   13/13       26/32                 7
+F+G+P alt       56     49  0.05  0.12 14.80 27.18    20   20/20       29/34                 2
+
+== Nach Türbreite (alle Varianten), Drehpunkt 0,45 m ==
+0.66 m: 91 Anfahrten, durch 40, |quer| Median  0.12, Winkel Median 25.16
+0.69 m: 150 Anfahrten, durch 106, |quer| Median  0.12, Winkel Median 25.21
+0.72 m: 137 Anfahrten, durch 115, |quer| Median  0.09, Winkel Median 17.67
+0.78 m: 129 Anfahrten, durch 123, |quer| Median  0.08, Winkel Median 16.87
+
+== Durch die Tür je Fach (alle Varianten, Drehpunkt 0,45 m) ==
+Versatz: 0.00-0.03: 101/108 | 0.03-0.06: 57/66 | 0.06-0.10: 48/58 | 0.10-0.15: 82/106 | 0.15-9.00: 95/137
+Winkel:  0-5: 53/59 | 5-10: 50/55 | 10-20: 106/122 | 20-40: 124/167 | 40-181: 50/72
+Getrennt nach Breite (Versatz-Fächer):
+  0.66: 0.00-0.03: 10/14 | 0.03-0.06: 4/10 | 0.06-0.10: 6/12 | 0.10-0.15: 11/22 | 0.15-9.00: 9/25
+  0.69: 0.00-0.03: 24/25 | 0.03-0.06: 17/19 | 0.06-0.10: 8/12 | 0.10-0.15: 21/27 | 0.15-9.00: 35/51
+  0.72: 0.00-0.03: 30/32 | 0.03-0.06: 18/19 | 0.06-0.10: 18/18 | 0.10-0.15: 25/28 | 0.15-9.00: 24/33
+  0.78: 0.00-0.03: 37/37 | 0.03-0.06: 18/18 | 0.06-0.10: 16/16 | 0.10-0.15: 25/29 | 0.15-9.00: 27/28
+
+== Einlenken (Fahrtrichtung erstmals bis 25 Grad zur Tür): Abstand vor der Ebene und Versatz, Median ==
+heute         n= 59 Abstand  0.71 m, |Versatz|  0.14 m
+F             n= 69 Abstand  0.62 m, |Versatz|  0.11 m
+F+LR          n= 80 Abstand  0.53 m, |Versatz|  0.12 m
+F+T           n= 45 Abstand  0.75 m, |Versatz|  0.11 m
+F+G+T neu     n= 70 Abstand  0.61 m, |Versatz|  0.12 m
+F+G+T 1.Bau   n= 45 Abstand  0.64 m, |Versatz|  0.12 m
+F+P alt       n= 49 Abstand  0.79 m, |Versatz|  0.12 m
+F+G+P alt     n= 54 Abstand  0.63 m, |Versatz|  0.10 m
+
+== Nicht durchgekommen: nächste Stelle (Abstand vor Ebene, |Versatz|, Winkel), Median ==
+heute         n= 33 Abstand  0.38 m, |Versatz|  0.13 m, Winkel 17.57
+F             n= 19 Abstand  0.36 m, |Versatz|  0.09 m, Winkel 25.10
+F+LR          n= 11 Abstand  0.37 m, |Versatz|  0.05 m, Winkel 16.17
+F+T           n= 14 Abstand  0.32 m, |Versatz|  0.07 m, Winkel 23.21
+F+G+T neu     n= 14 Abstand  0.37 m, |Versatz|  0.12 m, Winkel 12.28
+F+G+T 1.Bau   n= 12 Abstand  0.42 m, |Versatz|  0.11 m, Winkel 14.09
+F+P alt       n= 13 Abstand  0.38 m, |Versatz|  0.09 m, Winkel 14.47
+F+G+P alt     n=  7 Abstand  0.35 m, |Versatz|  0.10 m, Winkel 24.04
+
+== Enge Türen (66/69 cm), Drehpunkt 0,45 m vor der Türebene ==
+Variante        n durch |quer| Winkel     gut durch|gut durch|sonst
+heute          30     5   0.15   25.0   1/24     0/1        5/23   
+F              34    19   0.13   28.9   3/32     3/3       16/29   
+F+LR           39    29   0.09   22.0   7/35     6/7       22/28   
+F+T            25    16   0.14   29.3   6/23     6/6       10/17   
+F+G+T neu      35    25   0.12   22.7   5/33     4/5       21/28   
+F+G+T 1.Bau    23    13   0.15   33.2   4/20     3/4       10/16   
+F+P alt        27    15   0.12   22.0   5/23     5/5       10/18   
+F+G+P alt      28    24   0.09   25.2   6/27     6/6       18/21   
+alle Varianten, 0.45 m: gut 37/217, davon durch 33; sonst durch 112/180
+alle Varianten, 0.35 m: gut 48/190, davon durch 46; sonst durch 100/142
+
+== F+G+T neu: enge Türen, für die der Türweg gerade geplant hatte ==
+0.45 m: n=19, durch 14, |quer| Median 0.16 m, Winkel Median 33.5 Grad, gut 2/19
+0.35 m: n=19, durch 14, |quer| Median 0.10 m, Winkel Median 21.4 Grad, gut 3/18

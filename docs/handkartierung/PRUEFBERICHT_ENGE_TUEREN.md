@@ -46,6 +46,11 @@ gültige Fahrten auf zwölf erfundenen Grundrissen, keine Berührung.
 - **Was bleibt:** Auch mit feinen Feldern scheitert gut die Hälfte der
   Fahrten dieser bewusst schwierigen Grundrisse, meist an Türen von 66 und
   69 cm.
+- **Warum die gerade Durchfahrt nichts brachte** (Abschnitt 5.10): Kommt
+  Amadeus mittig und gerade vor einer engen Tür an, fährt er fast immer
+  durch (33 von 37). Er kommt aber fast nie so an (37 von 217), auch nicht
+  mit dem Türweg: Der Regler schneidet die Ecke vor der Tür ab und fährt
+  schräg hinein. Der Hebel liegt beim Fahren, nicht beim Planen.
 - **Empfehlung** (Abschnitt 7): nur die feinen Felder an den Roboter, als
   eigene Stufe nach dem Bericht zu K-6p. Den Türweg nicht verdrahten und
   ruhen lassen; die Regler-Einstellung nicht als nächste Stufe. Was danach
@@ -478,6 +483,64 @@ Gegenprobe mit 42 Mutanten), verdrahtet ist er in keinem Start.
   einmal 2-, einmal 5-mal von 6 an, auf Grundriss 4 einmal 4-, einmal
   2-mal (8.2).
 
+### 5.10 Kommt er wirklich gerade an? (Nachauswertung, 16.12.2026)
+
+Frage von Christopher: Warum bringt die gerade Durchfahrt nichts? Ohne neue
+Fahrt an den gefahrenen Wegen nachgemessen: je Fahrt und je Tür bis 80 cm
+auf dem Weg die letzte Anfahrt, und dort, wo der Drehpunkt 45 cm vor der
+Türebene war (die Front ist dann rund 14 cm vor der Tür), der Versatz zur
+Türmitte und der Winkel zur Durchfahrtsrichtung. **Gut ausgerichtet** heißt
+höchstens 5 cm neben der Mitte und höchstens 10° schräg. 507 Anfahrten,
+davon 217 an Türen von 66 und 69 cm. Es fehlen die 10 von 72 Szenarien, in
+denen keine Variante ankam (dort ist nicht belegt, welche Türen auf dem Weg
+liegen).
+
+| enge Türen (66/69 cm) | Anfahrten | durch | Versatz (Median) | Winkel (Median) | gut ausgerichtet | davon durch |
+|---|---|---|---|---|---|---|
+| heute | 30 | 5 | 15 cm | 25° | 1 von 24 | 0 |
+| feine Felder | 34 | 19 | 13 cm | 29° | 3 von 32 | 3 |
+| + Regler-Einstellung | 39 | 29 | 9 cm | 22° | 7 von 35 | 6 |
+| + Türweg | 25 | 16 | 14 cm | 29° | 6 von 23 | 6 |
+| + Türweg + Planer, berichtigt | 35 | 25 | 12 cm | 23° | 5 von 33 | 4 |
+| Versuch aus der Prüfreihe (Türweg + Planer) | 28 | 24 | 9 cm | 25° | 6 von 27 | 6 |
+
+(„gut ausgerichtet“ von den Anfahrten, die 45 cm vor der Tür überhaupt
+erreichten.)
+
+1. **Gerade und mittig wirkt.** Gut ausgerichtet kam Amadeus an den engen
+   Türen in 33 von 37 Anfahrten durch (35 cm vor der Tür gemessen: 46 von
+   48), sonst in 112 von 180 (alle acht gemessenen Varianten zusammen).
+2. **Aber er kommt fast nie so an:** 37 von 217, selbst in der besten
+   Variante nur gut jedes vierte Mal. Typisch sind 9 bis 15 cm neben der Mitte und 22 bis
+   29° schräg; bei 66 cm Tür und 46 cm Körper sind je Seite 10 cm frei.
+3. **Der Türweg plant gerade, gefahren wird es nicht.** An den 19 engen
+   Türen, für die der berichtigte Türweg im ersten Plan der Fahrt die
+   gerade Strecke gelegt hatte, kam Amadeus im Median 16 cm neben der Mitte
+   und 33° schräg an, gut ausgerichtet nur 2-mal. Die Wege zeigen, warum:
+   Der Regler zielt 40 cm voraus auf den Weg. Aus dem Flur kommend sieht er
+   die Ecke vor der Tür zu früh, dreht sich schon 30 bis 60 cm vor der
+   Türachse zur Tür und fährt schräg hinein. Die gerade Strecke ist im
+   Flur von 1,1 m höchstens 50 cm lang und reicht nicht, das auszugleichen.
+   Beispiel (berichtigter Türweg, Grundriss 1, West nach NordB, 69 cm):
+   Drehen auf der Stelle 38 cm vor der Achse, 45 cm vor der Tür 23 cm
+   daneben und 43° schräg; er kam durch, weil er sich bis zur Türebene auf
+   2 cm und 12° heranzog.
+4. **Mittiger macht am ehesten das kürzere Vorausschauen:** Mit der
+   Regler-Einstellung (Zielpunkt 25 cm, Drehen ab 7°) kam er am mittigsten
+   und am häufigsten durch die engen Türen, aber wie in 5.4 nicht bestätigt
+   und mit mehr Drehen auf der Stelle.
+
+Folgerung: Die Idee „gerade und mittig hindurch“ stimmt; sie scheitert am
+Fahren, nicht am Planen. Wer daran weiterarbeitet, muss dafür sorgen, dass
+Amadeus vor einer engen Tür auf der Türachse ankommt (dort halten, auf der
+Stelle zur Tür drehen, dann gerade fahren), statt einen geraderen Weg zu
+planen. Das wäre eine Änderung am Ablauf der Fahrt, nicht am Planer, und
+ist nicht gebaut. Auswertung:
+[anfahrt.py](archiv/20261215-pruefreihe-enge-tueren/anfahrt.py), Ausgabe
+[anfahrt.txt](archiv/20261215-pruefreihe-enge-tueren/anfahrt.txt), je
+Anfahrt
+[anfahrten.json](archiv/20261215-pruefreihe-enge-tueren/anfahrten.json).
+
 ## 6. Bewertung der Wege
 
 | | nur feine Felder | + Regler-Einstellung | + Türweg + Planer-Grenze (Neubau) |
@@ -505,7 +568,8 @@ Gegenprobe mit 42 Mutanten), verdrahtet ist er in keinem Start.
    Gewinn zeigt.
 4. **Was danach kommt, sollte der Roboter zeigen.** Die erste Fahrt mit
    feinen Feldern sagt, wo Amadeus in der echten Wohnung noch scheitert:
-   ob schräg vor Türen (dann lohnt es, am Türweg weiterzuarbeiten), ob mit
+   ob schräg vor Türen (dann lohnt es, am Einfahren vor der Tür zu
+   arbeiten, nicht am Weg; Abschnitt 5.10), ob mit
    „Weg versperrt“ (dann am Planer) oder anderswo.
 5. **Nicht weiterverfolgen:** ohne Polster fahren, nur am Planer drehen,
    gröbere oder noch feinere Felder.
@@ -613,6 +677,12 @@ geprüft. Die Zahlen stimmten bis auf drei Rundungen. Berichtigt wurden:
   [szenarien_tabelle.py](archiv/20261215-pruefreihe-enge-tueren/szenarien_tabelle.py);
   Kiste auf dem Weg:
   [kiste.json](archiv/20261215-pruefreihe-enge-tueren/kiste.json).
+- Wie gerade er an den Türen ankam (5.10):
+  [anfahrt.py](archiv/20261215-pruefreihe-enge-tueren/anfahrt.py) über die
+  Laufordner, je Anfahrt in
+  [anfahrten.json](archiv/20261215-pruefreihe-enge-tueren/anfahrten.json),
+  Tabellen in
+  [anfahrt.txt](archiv/20261215-pruefreihe-enge-tueren/anfahrt.txt).
 - Versuchsänderungen als Patch unter `tools/simulation/experimente/`:
   `versuch_v3_feinere_felder.patch` (F), `versuch_v5_tueranflug.patch`
   (P, L, R), `versuch_v11_felder_planer_tueranflug.patch` (F, G, P). Die
