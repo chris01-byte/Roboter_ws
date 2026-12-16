@@ -230,6 +230,7 @@ def test_geparkt_dann_gerade_hindurch_und_weiter_zum_ziel():
     assert park2 is None
     assert teile == [('gerade', None, park['hinter']), ('planer', park['hinter'], None)]
     assert befund[0]['durch'] is True
+    assert len(befund) == 1                       # die Tür nur einmal, nicht noch „nah“
 
 
 def test_geparkt_an_einer_tuer_die_nicht_mehr_auf_dem_weg_liegt():
@@ -314,3 +315,41 @@ def test_gier_der_achse_und_als_liste():
     assert ep.als_liste(None) is None
     li = ep.als_liste({'park': (1.23456, 2.0), 'breite': 0.70001, 'achse': np.array([0.0, 1.0])})
     assert li == {'park': [1.235, 2.0], 'breite': 0.7, 'achse': [0.0, 1.0]}
+
+
+def test_kein_freier_punkt_dahinter():
+    d = flur()
+    k = d.copy()
+    setze(k, 2.8, 3.2, 2.25, 2.85, 80)               # teuer (kein Hindernis) hinter der Tür
+    teile, befund, park = plan(d, k)
+    assert park is None and teile is None
+    assert befund[0]['bleibt'] == ep.GRUND_DAHINTER
+
+
+def vorraum(versatz=0.0):
+    """Flur, Nordwand mit Tür bei x 3,0 und 0,4 m dahinter eine zweite Wand mit Tür
+    (um versatz in x verschoben)."""
+    d = flur()
+    X, Y = mitten(d)
+    tuer2 = (X >= TUER_X + versatz - 0.35) & (X <= TUER_X + versatz + 0.35)
+    d[(Y >= 2.6) & (Y <= 2.7) & ~tuer2] = 100
+    return d
+
+
+def test_zwei_tueren_dicht_in_einer_linie_sind_eine():
+    d = vorraum()
+    weg = weg_um_die_ecke(ziel=(3.0, 3.4))
+    teile, befund, park = plan(d, weg=weg, ziel=(3.0, 3.4))
+    assert park is not None and len(befund) == 1
+    # eine Engstelle über beide Wände: Mitte dazwischen, dahinter hinter der zweiten
+    assert park['mitte'][1] == pytest.approx(2.4, abs=0.06)
+    assert park['hinter'][1] > 2.7
+
+
+def test_zwei_tueren_dicht_versetzt_bleiben_wie_geplant():
+    d = vorraum(versatz=0.30)
+    weg = (tw.gerade(START, (2.6, 1.55)) + tw.gerade((2.6, 1.55), (3.0, 2.15))[1:]
+           + tw.gerade((3.0, 2.15), (3.3, 2.65))[1:] + tw.gerade((3.3, 2.65), (3.3, 3.4))[1:])
+    teile, befund, park = plan(d, weg=weg, ziel=(3.3, 3.4))
+    assert park is None and teile is None
+    assert len(befund) == 2 and all(e['bleibt'] == ep.GRUND_DICHT for e in befund)

@@ -248,8 +248,14 @@ def test_beendete_etappe_gilt_als_erledigt_sonst_fragt_er_den_planer(anlage):
     assert anlage.gueltig(pfad) is False
     assert anlage.planer.pruefungen == vorher + 1
     assert anlage.warte(lambda: anlage.knoten._zaehler['etappe_erledigt'] == 1)
-    # ein anderer Weg (mit einem Punkt weniger) bleibt Sache des Planers
+    # ein anderer Weg bleibt Sache des Planers: ein Punkt weniger (anderes Ende) ...
     anders = Path(header=pfad.header, poses=list(pfad.poses)[:-1])
+    assert anlage.gueltig(anders) is True
+    # ... gleich viele Punkte, aber ein anderes Ende ...
+    anders = Path(header=pfad.header, poses=list(pfad.poses)[:-1] + [pfad.poses[-2]])
+    assert anlage.gueltig(anders) is True
+    # ... dasselbe Ende, aber ein Punkt weniger davor
+    anders = Path(header=pfad.header, poses=list(pfad.poses)[1:])
     assert anlage.gueltig(anders) is True
 
 
@@ -331,7 +337,7 @@ def test_neu_geplant_kurz_vor_dem_parkpunkt_dann_weiter_dorthin(anlage):
     _d, _a = _etappe_zum_parkpunkt(anlage)
     etappe = anlage.knoten._etappe
     park = etappe['park']['park']
-    jetzt = (park[0] - 0.25, park[1])           # 0,4 m vor dem letzten Wegpunkt
+    jetzt = (park[0] - 0.15, park[1])           # 0,57 m von der Türmitte: „nah“
     anlage.lage(jetzt[0], jetzt[1], 0.0)
     antwort = anlage.plane()
     p = punkte(antwort)
@@ -339,6 +345,16 @@ def test_neu_geplant_kurz_vor_dem_parkpunkt_dann_weiter_dorthin(anlage):
     assert anlage.knoten._etappe['park']['park'] == pytest.approx(park, abs=0.01)
     assert p[-1] == pytest.approx((park[0] + 0.15, park[1]), abs=0.01)
     assert max(y for _x, y in p) < 2.0
+
+
+def test_anderes_ziel_hinter_derselben_tuer_gilt_nicht_als_geparkt(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']['park']
+    anlage.lage(park[0], park[1], math.pi / 2)
+    antwort = anlage.plane(ziel=(3.3, 3.5))
+    # nicht dieselbe Fahrt: die Tür ist nah am Start, der Weg des Planers
+    assert punkte(antwort) == pytest.approx(tw.gerade(park, (3.3, 3.5)))
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter']['ergebnis'] == 'planer')
 
 
 def test_anderes_ziel_vergisst_die_etappe(anlage):
