@@ -88,6 +88,13 @@
 #  Entscheidung des Integrators 4.10); sonst bricht der Kern vor dem Start
 #  ab. Mit false oder ohne das Argument: derselbe Lauf wie vor dem Paket.
 #
+#  einparken: Schalter Einparken vor engen Tueren (KONZEPT 10.32;
+#  true/false, Vorgabe false, an den Kern durchgereicht; Wirkung und
+#  Pruefung: Kopf des Kerns). Mit true haelt Amadeus vor engen Tueren der
+#  gespeicherten Karte auf der Tuerachse, dreht auf der Stelle zur Tuer und
+#  faehrt gerade hindurch. Mit false oder ohne das Argument: derselbe Lauf
+#  wie vorher.
+#
 #  Gestartet wird ueber
 #      bash tools/kartierung/start_raumfahrt.sh --steht-still [--antrieb]
 #                                               [--fassung ID]
@@ -95,6 +102,7 @@
 #                                               [--bewegung-scharf]
 #                                               [--heck-bestaetigt]
 #                                               [--freikommen]
+#                                               [--einparken]
 #  Das Skript prueft vorher (tools/kartierung/raumfahrt_pruefen.py
 #  --vor-start), waehlt die Fassung wie start_karte_ansehen.sh und startet
 #  diese Datei ueber ihren Pfad, ohne Neubau. Der Kreisel misst nach dem
@@ -112,7 +120,7 @@
 #      stillstand_bestaetigt, hwt601_accel_ms, app_dienste, rosbridge,
 #      wiederfinden, wiederfinden_bewegung_scharf,
 #      wiederfinden_heck_bestaetigt). Seit dem Paket Freikommen gehoert auch
-#      freikommen dazu: zehn Argumente.
+#      freikommen dazu, seit dem Einparken auch einparken: elf Argumente.
 #      ros2 launch setzt jedes NAME:=WERT der Kommandozeile als
 #      Launch-Konfiguration, bevor diese Datei laeuft (auch --launch-prefix
 #      als launch-prefix), und Launch-Konfigurationen gelten global: in
@@ -148,6 +156,7 @@
 #    - freikommen prueft der Kern (true/false; true nur mit wiederfinden
 #      pruefen, suchen oder umsehen, mit Antrieb nur nach der Antriebsprobe
 #      rueckwaerts, Stand der Knoten).
+#    - einparken prueft der Kern (true/false, Dateien, Stand der Knoten).
 # =====================================================================
 import importlib.util
 import os
@@ -177,7 +186,7 @@ APP_PORT = '9090'
 # Startdateien (Laser, Kreisel, Kern, App-Dienste).
 ARGUMENTE = ('karte', 'antrieb', 'stillstand_bestaetigt', 'hwt601_accel_ms', 'app_dienste',
              'rosbridge', 'wiederfinden', 'wiederfinden_bewegung_scharf',
-             'wiederfinden_heck_bestaetigt', 'freikommen')
+             'wiederfinden_heck_bestaetigt', 'freikommen', 'einparken')
 # Paket Wiederfinden, Entscheidung des Integrators 3.8 (KONZEPT 10.16): Die
 # Stufen in WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns (nur pruefen) startet die
 # Raumfahrt nur ohne Antrieb; mit Antrieb gilt dafuer suchen. Grund je Stufe
@@ -349,7 +358,13 @@ def generate_launch_description():
                         'Antrieb erst nach der Antriebsprobe rückwärts. Nach hinten sieht er '
                         'nichts: hinter ihm nichts abstellen, solange er an einer Engstelle '
                         'steht.'),
-        # Genau diese zehn Argumente (ARGUMENTE); jedes andere von der
+        DeclareLaunchArgument(
+            'einparken', default_value='false',
+            description='Einparken (true/false, Vorgabe false): vor engen Türen der '
+                        'gespeicherten Karte hält Amadeus auf der Türachse, dreht auf der '
+                        'Stelle zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder '
+                        'mit Hindernis bleibt der Weg des Planers.'),
+        # Genau diese elf Argumente (ARGUMENTE); jedes andere von der
         # Kommandozeile, auch zusatz_parameter und
         # encoder_start_verzoegerung_s, bricht die Vorpruefung ab (Kopf).
         OpaqueFunction(function=_pruefen),
@@ -386,6 +401,8 @@ def generate_launch_description():
                     'wiederfinden_heck_bestaetigt'),
                 # Paket Freikommen; der Kern prueft Stufe, Probe und Stand selbst
                 'freikommen': LaunchConfiguration('freikommen'),
+                # Einparken; der Kern prueft Wert, Dateien und Stand selbst
+                'einparken': LaunchConfiguration('einparken'),
                 # Fest leer: Parameterdateien nur in der Simulation des Kerns
                 'zusatz_parameter': '',
             }.items()),

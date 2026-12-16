@@ -464,7 +464,10 @@ from test_raumfahrt_launch_contract import _raumfahrt  # noqa: E402
 
 def test_raumfahrt_nimmt_freikommen_an():
     raumfahrt = _modul(RAUMFAHRT)
-    assert raumfahrt.ARGUMENTE[-1] == FK
+    # freikommen kam nach den Argumenten des Wiederfindens (seit dem Einparken nicht
+    # mehr das letzte)
+    assert raumfahrt.ARGUMENTE.index(FK) == raumfahrt.ARGUMENTE.index(
+        'wiederfinden_heck_bestaetigt') + 1
     assert raumfahrt.ARGUMENTE.count(FK) == 1
     deklariert = {e.name: e for e in raumfahrt.generate_launch_description().entities
                   if isinstance(e, DeclareLaunchArgument)}

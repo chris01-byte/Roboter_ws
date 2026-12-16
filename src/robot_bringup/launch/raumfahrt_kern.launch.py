@@ -229,6 +229,31 @@
 #  behalten ihre zwei Dateien. Der Kollisionsmonitor bleibt unveraendert
 #  letzte Instanz jedes Fahrbefehls (er haelt auch rueckwaerts an, wenn
 #  StopVorne belegt ist). Ab hier ist Rueckwaerts in der Kette moeglich.
+#
+#  einparken: Schalter Einparken vor engen Tueren (KONZEPT 10.32,
+#  true/false, Vorgabe false). Vor Engstellen der gespeicherten Karte unter
+#  0,80 m haelt Amadeus auf der Tuerachse (Parkpunkt mit freiem Drehkreis
+#  von 0,53 m: Haltebereich vorn des Kollisionsmonitors plus Rauschen),
+#  dreht auf der Stelle zur Tuer, wartet, bis er still steht, und faehrt
+#  dann gerade hindurch. Ohne Platz zum Drehen, bei Hindernissen auf der
+#  geraden Strecke und nah an Start oder Ziel: der Weg des Planers. Mit
+#  false (Vorgabe) oder ohne das Argument: dieselben Knoten, Parameter,
+#  Namen und Baeume wie vorher. Mit true, vor dem Start geprueft: Stand der
+#  Knoten (STAND_EINPARKEN) und die Dateien. Wirkung mit true:
+#  - ein Knoten mehr, tuerweg_planer mit art einparken (robot_navigation,
+#    bei 7 s mit dem Waechter, vor Nav2), Parameter EINPARKEN_PARAMETER;
+#    er bietet die Aktion compute_path_to_pose und den Dienst
+#    is_path_valid an, die der Baum ruft; der planner_server bietet seine
+#    unter planer/... an (EINPARKEN_UMBENENNUNG). Laeuft der Knoten nicht,
+#    plant Amadeus nicht und bleibt stehen.
+#  - bt_navigator und mission_manager bekommen den Baum mit Etappen
+#    (navigate_to_pose_raumfahrt_einparken.xml, mit freikommen:=true
+#    navigate_to_pose_raumfahrt_freikommen_einparken.xml): Etappe um Etappe
+#    bis zum echten Ziel; ein Parkpunkt zaehlt nie als „Raumziel erreicht“.
+#  - der controller_server laedt als dritte Datei nav2_einparken.yaml
+#    (genau yaw_goal_tolerance 0,15 statt 0,40 rad).
+#  Der Knoten sendet keinen Fahrbefehl; Regler, Fahrtor und
+#  Kollisionsmonitor pruefen jede Etappe wie jede andere Fahrt.
 # =====================================================================
 import importlib.util
 import os
@@ -466,6 +491,42 @@ STAND_FREIKOMMEN = (
 )
 
 
+# Einparken (Kopf). Vorgabe false: dieselben Knoten, Parameter, Namen und
+# Baeume wie vorher.
+EINPARKEN = 'einparken'
+EINPARKEN_VORGABE = 'false'
+EINPARKEN_KNOTEN = 'tuerweg_planer'
+# Mit einparken:=true bietet der planner_server Aktion und Pruefdienst unter
+# diesen Namen an (robot_navigation.tuerweg_planer PLANER_AKTION und
+# PLANER_PFAD_GUELTIG, ein Test haelt sie gleich). Eine Aktion besteht aus
+# drei Diensten und zwei Themen; jedes wird einzeln umbenannt, so wirkt es in
+# Humble und Jazzy gleich.
+EINPARKEN_PLANER_AKTION = 'planer/compute_path_to_pose'
+EINPARKEN_PLANER_PRUEFUNG = 'planer/is_path_valid'
+EINPARKEN_UMBENENNUNG = [
+    (f'compute_path_to_pose/_action/{teil}', f'{EINPARKEN_PLANER_AKTION}/_action/{teil}')
+    for teil in ('send_goal', 'cancel_goal', 'get_result', 'feedback', 'status')] + [
+    ('is_path_valid', EINPARKEN_PLANER_PRUEFUNG)]
+NAV2_EINPARKEN = os.path.join(CONFIG, 'nav2_einparken.yaml')
+EINPARKEN_BAUM = 'navigate_to_pose_raumfahrt_einparken.xml'
+EINPARKEN_FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen_einparken.xml'
+# Zieltoleranzen des Reglers: xy aus nav2_params_real.yaml (general_goal_checker),
+# Gier aus nav2_einparken.yaml; ein Vertragstest haelt sie gleich.
+EINPARKEN_PARAMETER = {'art': 'einparken', 'ziel_toleranz_xy': 0.15,
+                       'ziel_toleranz_gier': 0.15}
+EINPARKEN_MELDUNG = (
+    'Einparken: Vor engen Türen der gespeicherten Karte hält Amadeus auf der Türachse, '
+    'dreht auf der Stelle zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder '
+    'mit Hindernis bleibt der Weg des Planers.')
+# Stand der Knoten mit einparken:=true: (Paket, Modul, Namen)
+STAND_EINPARKEN = (
+    ('robot_navigation', 'robot_navigation.tuerweg_planer',
+     ('TuerwegPlaner', 'PLANER_PFAD_GUELTIG', 'RUHE_FRIST_S')),   # Knoten
+    ('robot_navigation', 'robot_navigation.einparken',
+     ('einparken_plan', 'DREH_RADIUS_M')),                        # Regel
+)
+
+
 def _paket(name):
     try:
         return get_package_share_directory(name)
@@ -610,6 +671,35 @@ def _freikommen_wert(context):
     return wert == 'true'
 
 
+def _einparken_wert(context):
+    """einparken -> True/False; Abbruch bei ungueltiger Angabe (mit Vorgabe gelesen)."""
+    wert = LaunchConfiguration(EINPARKEN, default=EINPARKEN_VORGABE).perform(context)
+    if wert not in ('true', 'false'):
+        raise RuntimeError(f'{EINPARKEN}:= muss true oder false sein, nicht „{wert}“; '
+                           'nichts gestartet.')
+    return wert == 'true'
+
+
+def _einparken_baum(freikommen):
+    return os.path.join(_paket('mission_manager'), 'behavior_trees',
+                        EINPARKEN_FREIKOMMEN_BAUM if freikommen else EINPARKEN_BAUM)
+
+
+def _einparken_pruefen(freikommen):
+    """Mit einparken:=true: Dateien und Stand der Knoten (Kopf)."""
+    for datei in (NAV2_EINPARKEN, _einparken_baum(freikommen)):
+        if not os.path.isfile(datei):
+            raise RuntimeError(f'Datei fehlt: {datei}; nichts gestartet.')
+    for paket, modul, namen in STAND_EINPARKEN:
+        datei, text = _quelltext(paket, modul)
+        fehlt = [name for name in namen if name not in text]
+        if fehlt:
+            raise RuntimeError(
+                f'{paket} ist zu alt für einparken:=true: zuerst neu bauen; nichts '
+                f'gestartet. {datei} kennt {", ".join(fehlt)} nicht (Einparken; bauen: '
+                f'colcon build --packages-select {paket}).')
+
+
 def _rueckwaerts_probe():
     """RUECKWAERTS_PROBE aus dem Modul, das Fahrtor und Knoten laden."""
     datei, _text = _quelltext('robot_navigation', 'robot_navigation.freikommen_spur')
@@ -691,6 +781,7 @@ def _pruefen(context):
     zusaetze = _zusatz_werte(context, stufe)
     # Paket Freikommen: Wert hier, Stufe, Probe und Stand nach den Dateien
     freikommen = _freikommen_wert(context)
+    einparken = _einparken_wert(context)
     # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
     # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
     zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
@@ -714,6 +805,8 @@ def _pruefen(context):
     if freikommen:
         _freikommen_pruefen(context, stufe,
                             LaunchConfiguration('antrieb').perform(context) == 'true')
+    if einparken:
+        _einparken_pruefen(freikommen)
     return []
 
 
@@ -741,6 +834,11 @@ def _knoten(context):
         if stufe not in FREIKOMMEN_STUFEN:
             raise RuntimeError(FREIKOMMEN_STUFE_GRUND.format(stufe=stufe))
         baum = os.path.join(_paket('mission_manager'), 'behavior_trees', FREIKOMMEN_BAUM)
+    # Einparken (Kopf); _pruefen hat Wert, Dateien und Stand geprueft. Baum mit
+    # Etappen fuer bt_navigator und mission_manager (mit oder ohne Freikommen).
+    einparken = _einparken_wert(context)
+    if einparken:
+        baum = _einparken_baum(freikommen)
 
     def schalter(knoten):
         """Schalter der Stufe und der Zusaetze mit true fuer diesen Knoten (true);
@@ -828,6 +926,18 @@ def _knoten(context):
             Node(package='robot_navigation', executable=FREIKOMMEN_KNOTEN,
                  name=FREIKOMMEN_KNOTEN, output='screen', parameters=parameter()))
 
+    # Einparken: der Knoten bei 7 s mit dem Waechter, vor Nav2 (die BT-Knoten
+    # ComputePathToPose und IsPathValid bauen ihre Klienten beim Laden des
+    # Baums); der planner_server bietet Aktion und Pruefdienst dann unter
+    # planer/... an. Mit false: kein Knoten mehr, keine Umbenennung.
+    einparken_knoten, planer_umbenennung = [], {}
+    if einparken:
+        einparken_knoten.append(
+            Node(package='robot_navigation', executable=EINPARKEN_KNOTEN,
+                 name=EINPARKEN_KNOTEN, output='screen',
+                 parameters=parameter(EINPARKEN_PARAMETER)))
+        planer_umbenennung = {'remappings': list(EINPARKEN_UMBENENNUNG)}
+
     nav2 = (nav2_real, NAV2_RAUMFAHRT)
     eintraege = []
     if zusatz:
@@ -840,6 +950,8 @@ def _knoten(context):
             eintraege.append(LogInfo(msg=WIEDERFINDEN_ZUSATZ_MELDUNGEN[zusatz_name]))
     if freikommen:
         eintraege.append(LogInfo(msg=FREIKOMMEN_MELDUNG))
+    if einparken:
+        eintraege.append(LogInfo(msg=EINPARKEN_MELDUNG))
     eintraege += [
         # Einziger Besitzer von map -> odom. Kein slam_toolbox, kein
         # statisches map -> odom.
@@ -860,13 +972,17 @@ def _knoten(context):
                  parameters=parameter(waechter)),
             *lokalisierer,
             *freikommen_knoten,
+            *einparken_knoten,
         ]),
         TimerAction(period=NAV2_S, actions=[
             Node(package='nav2_planner', executable='planner_server',
-                 name='planner_server', output='screen', parameters=parameter(*nav2)),
+                 name='planner_server', output='screen', parameters=parameter(*nav2),
+                 **planer_umbenennung),
             # Die lokale Kostenkarte laeuft in diesem Prozess (lidar_layer).
+            # Mit einparken:=true als dritte Datei nav2_einparken.yaml.
             Node(package='nav2_controller', executable='controller_server',
-                 name='controller_server', output='screen', parameters=parameter(*nav2),
+                 name='controller_server', output='screen',
+                 parameters=parameter(*nav2, *([NAV2_EINPARKEN] if einparken else [])),
                  remappings=[('cmd_vel', 'cmd_vel_nav_raw')]),
             # Humble laedt beim Aktivieren des bt_navigator auch dessen
             # zweiten Standardbaum und erwartet dafuer die Recovery-Aktionen.
@@ -970,6 +1086,13 @@ def generate_launch_description():
                         'umsehen; mit Antrieb erst nach der Antriebsprobe rückwärts. Nach '
                         'hinten sieht er nichts: hinter ihm nichts abstellen, solange er an '
                         'einer Engstelle steht.'),
+        DeclareLaunchArgument(
+            EINPARKEN, default_value=EINPARKEN_VORGABE,
+            description='Einparken (true/false, Vorgabe false): vor engen Türen der '
+                        'gespeicherten Karte hält Amadeus auf der Türachse, dreht auf der '
+                        'Stelle zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder '
+                        'mit Hindernis bleibt der Weg des Planers. Ein Knoten mehr '
+                        '(tuerweg_planer) vor dem Planer, Baum mit Etappen.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '
