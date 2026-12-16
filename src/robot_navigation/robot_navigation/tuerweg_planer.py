@@ -78,6 +78,15 @@ TF_FRIST_S = 0.2
 # Etappe zum Parkpunkt: höchstens so viele Engstellen ausschließen, weil die
 # Ankunft am Parkpunkt nicht frei war, dann der Weg des Planers.
 AUSSCHLUSS_MAX = 4
+# Am Parkpunkt erst planen, wenn Amadeus still steht: Der Antrieb läuft nach
+# (ein Rad braucht für einen Richtungswechsel 1,25 bis 3 s, K-6h); begänne die
+# Fahrt durch die Tür, während er noch dreht, drehte er schräg weiter.
+# Still: in RUHE_TAKT_S weniger als RUHE_GIER_RAD und RUHE_WEG_M (0,02 rad/s,
+# 0,012 m/s); höchstens RUHE_FRIST_S, dann wird trotzdem geplant.
+RUHE_TAKT_S = 0.25
+RUHE_GIER_RAD = 0.005
+RUHE_WEG_M = 0.003
+RUHE_FRIST_S = 3.0
 # Der Planer rechnet auf dem Jetson deutlich unter 1 s; länger heißt Störung.
 PLANER_FRIST_S = 5.0
 PLANER_DA_FRIST_S = 2.0
@@ -121,7 +130,15 @@ def befund_text(befund) -> str:
     teile = []
     for e in befund or ():
         breite = f"{e.get('breite_m', 0.0):.2f}".replace('.', ',') + ' m'
-        teile.append(f"{breite} {'gerade' if 'vor' in e else e.get('bleibt', '?')}")
+        if 'vor' in e:
+            was = 'gerade'
+        elif 'park' in e:
+            was = 'einparken'
+        elif e.get('durch'):
+            was = 'hindurch'
+        else:
+            was = e.get('bleibt', '?')
+        teile.append(f'{breite} {was}')
     return '; '.join(teile) or 'keine Engstelle auf dem Weg'
 
 
@@ -284,6 +301,8 @@ class TuerwegPlaner(Node):
     def _ausfuehren(self, auftrag):
         anfrage = auftrag.request
         start_vorgabe = anfrage.start if anfrage.use_start else None
+        if self.art == 'einparken':
+            self._am_parkpunkt_ruhe_abwarten(anfrage.goal, auftrag)
         erst, gelungen = self._planen(anfrage.goal, start_vorgabe, anfrage.planner_id, auftrag)
         self._zaehlen('plaene')
         leer = ComputePathToPose.Result()
@@ -377,6 +396,32 @@ class TuerwegPlaner(Node):
             return None
         v = t.transform.translation
         return float(v.x), float(v.y), gier_aus(t.transform.rotation)
+
+    def _am_parkpunkt_ruhe_abwarten(self, ziel, auftrag) -> bool:
+        """Steht Amadeus am Parkpunkt der Etappe zu diesem Ziel (Lage wie beendet,
+        Winkel egal), wartet dies, bis er still steht (höchstens RUHE_FRIST_S).
+        True, wenn gewartet wurde und er still steht."""
+        with self._schloss:
+            etappe = self._etappe
+        if not gleiches_ziel(etappe, ziel):
+            return False
+        rahmen = ziel.header.frame_id or 'map'
+        vorher = self._roboterlage(rahmen)
+        if vorher is None or not einparken.ist_geparkt(
+                vorher, etappe['ende'], etappe['gier_achse'], self.toleranz_xy, math.pi):
+            return False
+        ende = time.monotonic() + RUHE_FRIST_S
+        while time.monotonic() < ende and not auftrag.is_cancel_requested:
+            time.sleep(RUHE_TAKT_S)
+            jetzt = self._roboterlage(rahmen)
+            if jetzt is None:
+                return False
+            dgier = abs((jetzt[2] - vorher[2] + math.pi) % (2 * math.pi) - math.pi)
+            if dgier < RUHE_GIER_RAD and math.hypot(jetzt[0] - vorher[0],
+                                                    jetzt[1] - vorher[1]) < RUHE_WEG_M:
+                return True
+            vorher = jetzt
+        return False
 
     def _etappe_setzen(self, etappe):
         with self._schloss:

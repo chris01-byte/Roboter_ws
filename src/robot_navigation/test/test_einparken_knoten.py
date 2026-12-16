@@ -89,6 +89,8 @@ class Anlage:
         # Lage laufend auf /tf (20 Hz), wie die Lokalisierung
         self.tf = tf2_ros.TransformBroadcaster(self.hilfe) if mit_tf else None
         self._lage = None
+        self.drehen_bis = 0.0             # bis dahin dreht der Roboter (monotone Zeit)
+        self.drehrate = 0.0               # rad/s
         if mit_tf:
             self.hilfe.create_timer(0.05, self._lage_senden)
         self.stand = []
@@ -121,6 +123,9 @@ class Anlage:
     def _lage_senden(self):
         if self._lage is None:
             return
+        if time.monotonic() < self.drehen_bis:
+            x, y, g = self._lage
+            self._lage = (x, y, g + self.drehrate * 0.05)
         x, y, gier = self._lage
         t = TransformStamped()
         t.header.frame_id, t.child_frame_id = 'map', 'base_link'
@@ -266,6 +271,40 @@ def test_nach_dem_parken_gerade_hindurch_und_weiter_zum_ziel(anlage):
     assert anlage.stand[-1]['letzter']['hindurch'] is True
 
 
+def test_am_parkpunkt_erst_planen_wenn_er_still_steht(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']['park']
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.12)
+    # der Antrieb läuft nach: noch 1 s mit 0,1 rad/s weiter
+    anlage.drehrate, anlage.drehen_bis = 0.1, time.monotonic() + 1.0
+    beginn = time.monotonic()
+    antwort = anlage.plane()
+    dauer = time.monotonic() - beginn
+    assert dauer >= 0.9
+    # geplant aus der Lage, in der er still steht: gerade hindurch
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True)
+    assert punkte(antwort)[0] == pytest.approx(park, abs=0.01)
+
+
+def test_steht_er_nicht_still_wird_nach_der_frist_trotzdem_geplant(anlage, monkeypatch):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    monkeypatch.setattr(tp, 'RUHE_FRIST_S', 0.6)
+    park = anlage.knoten._etappe['park']['park']
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.05)
+    anlage.drehrate, anlage.drehen_bis = 0.05, time.monotonic() + 30.0
+    beginn = time.monotonic()
+    anlage.plane()
+    assert 0.5 <= time.monotonic() - beginn < 5.0
+
+
+def test_unterwegs_wartet_er_nicht(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    anlage.drehrate, anlage.drehen_bis = 0.3, time.monotonic() + 30.0
+    beginn = time.monotonic()
+    anlage.plane()                       # Roboter noch am Start: kein Parkpunkt erreicht
+    assert time.monotonic() - beginn < 0.5 + 2.0
+
+
 def test_am_parkpunkt_noch_nicht_gedreht_dieselbe_etappe_ab_hier(anlage):
     _d, _a = _etappe_zum_parkpunkt(anlage)
     etappe = anlage.knoten._etappe
@@ -356,3 +395,10 @@ def test_fehler_in_der_regel_dann_weg_des_planers(anlage, monkeypatch):
     antwort = anlage.plane()
     assert punkte(antwort) == pytest.approx(weg_um_die_ecke())
     assert anlage.knoten._etappe is None
+
+
+def test_befund_text_nennt_einparken_und_hindurch():
+    assert tp.befund_text([{'breite_m': 0.69, 'park': [0, 0], 'hinter': [0, 1]},
+                           {'breite_m': 0.66, 'mitte': [1, 1], 'durch': True},
+                           {'breite_m': 0.87, 'bleibt': ep.GRUND_BREIT}]) == (
+        f'0,69 m einparken; 0,66 m hindurch; 0,87 m {ep.GRUND_BREIT}')
