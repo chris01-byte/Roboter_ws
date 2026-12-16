@@ -49,6 +49,8 @@ class PlanerNachgestellt(Node):
         self.versperrt = lambda start, ziel: False    # dann scheitert der Planer
         self.aufrufe = []
         self.gueltig = True
+        self.gueltig_fuer = None          # Funktion(Weg) -> bool, sonst self.gueltig
+        self.geprueft = []                # die geprüften Wege
         self.pruefungen = 0
         gruppe = ReentrantCallbackGroup()
         ActionServer(self, ComputePathToPose, tp.PLANER_AKTION, execute_callback=self._planen,
@@ -76,9 +78,11 @@ class PlanerNachgestellt(Node):
         auftrag.succeed()
         return ComputePathToPose.Result(path=pfad)
 
-    def _pruefen(self, _anfrage, antwort):
+    def _pruefen(self, anfrage, antwort):
         self.pruefungen += 1
-        antwort.is_valid = self.gueltig
+        self.geprueft.append(anfrage.path)
+        antwort.is_valid = (self.gueltig_fuer(anfrage.path) if self.gueltig_fuer
+                            else self.gueltig)
         return antwort
 
 
@@ -423,6 +427,50 @@ def test_geparkt_aber_tuer_versperrt_dann_wie_der_planer(anlage):
     anlage.karten(d, k)
     anlage.planer.versperrt = lambda start, ziel: start is None
     assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+
+
+def _durch_die_tuer_ungueltig(pfad):
+    """Wie der Planer mit seinem Kreis: jeder Weg mit einem Punkt in der Tür (Wand
+    y 2,1..2,2) gilt als ungültig."""
+    return not any(2.1 <= q.pose.position.y <= 2.2 for q in pfad.poses)
+
+
+def test_gerade_hindurch_prueft_der_knoten_nicht_der_kreis_des_planers(anlage):
+    d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    antwort = anlage.plane()
+    pfad = antwort.result.path
+    assert anlage.knoten._durch is not None
+    anlage.planer.gueltig_fuer = _durch_die_tuer_ungueltig
+    anlage.planer.geprueft.clear()
+    assert anlage.gueltig(pfad) is True
+    # der Planer sah nur den Rest ab dem Punkt dahinter
+    rest = anlage.planer.geprueft[-1]
+    p0 = rest.poses[0].pose.position
+    assert (p0.x, p0.y) == pytest.approx(park['hinter'], abs=1e-6)
+    assert len(rest.poses) < len(pfad.poses)
+    # neues Hindernis in der Tür: ungültig, ohne den Planer zu fragen
+    k = d.copy()
+    setze(k, TUER_X - 0.05, TUER_X + 0.05, 2.25, 2.35, 100)
+    anlage.karten(d, k)
+    vorher = anlage.planer.pruefungen
+    assert anlage.gueltig(pfad) is False
+    assert anlage.planer.pruefungen == vorher
+    # ein anderer Weg durch die Tür bleibt Sache des Planers
+    anders = Path(header=pfad.header, poses=list(pfad.poses)[1:])
+    assert anlage.gueltig(anders) is False
+
+
+def test_neuer_plan_vergisst_gerade_hindurch(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    anlage.plane()
+    assert anlage.knoten._durch is not None
+    anlage.lage(*START, 0.0)
+    anlage.plane(ziel=(5.0, 1.55))
+    assert anlage.knoten._durch is None
 
 
 def test_anderes_ziel_vergisst_die_etappe(anlage):
