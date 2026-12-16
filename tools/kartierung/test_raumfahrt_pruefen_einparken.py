@@ -305,6 +305,47 @@ class GraphTest(unittest.TestCase):
                          {PLANER: ['tuerweg_planer'], UMBENANNT: ['planner_server']})
 
 
+class GraphRobustTest(unittest.TestCase):
+    """Die Prüfung liest bei jedem --zustand, auch während einer Fahrt: nie eine Ausnahme."""
+
+    class Knoten:
+        dienste = {'planner_server': [(PRUEFUNG_UMBENANNT, ['x']), ('/anderer', ['x'])],
+                   'tuerweg_planer': [(PRUEFUNG, ['x'])], 'ich': [(PRUEFUNG, ['x'])]}
+
+        def get_node_names_and_namespaces(self):
+            return [('planner_server', '/'), ('weg', '/'), ('tuerweg_planer', '/'), ('ich', '/')]
+
+        def get_service_names_and_types_by_node(self, name, raum):
+            if name == 'weg':
+                raise RuntimeError('Knoten nicht mehr da')
+            return self.dienste[name]
+
+    def test_dienste_und_verschwundener_knoten(self):
+        self.assertEqual(rp.dienstserver_lesen(self.Knoten(), 'ich'),
+                         {PRUEFUNG: ['tuerweg_planer'], PRUEFUNG_UMBENANNT: ['planner_server']})
+
+    def test_liste_der_knoten_scheitert(self):
+        class Kaputt:
+            def get_node_names_and_namespaces(self):
+                raise RuntimeError('Graph nicht lesbar')
+        self.assertIsNone(rp.dienstserver_lesen(Kaputt(), 'ich'))
+
+    def test_aktionen_nicht_lesbar(self):
+        class Kaputt:
+            def get_publishers_info_by_topic(self, thema):
+                raise RuntimeError('Graph nicht lesbar')
+        self.assertIsNone(rp.aktionsserver_lesen(Kaputt(), 'ich'))
+
+    def test_nicht_lesbar_ist_grund_nur_mit_schalter(self):
+        for einparken in (False, True):
+            b = beobachtung(einparken)
+            b['dienstserver'] = None
+            bereit, zeilen = bewerte(b, einparken)
+            self.assertEqual(bereit, not einparken, zeilen[-1])
+            if einparken:
+                self.assertIn('Server von Planer und Prüfdienst nicht lesbar', zeilen[-1])
+
+
 class AufrufTest(unittest.TestCase):
 
     def test_option_da(self):

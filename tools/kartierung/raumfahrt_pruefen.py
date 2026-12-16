@@ -4804,20 +4804,41 @@ def graph_angaben(knoten, eigen: str) -> tuple[dict, dict]:
     return angaben, kunden
 
 
-def aktionsserver_lesen(knoten, eigen: str) -> dict:
-    """Server der Aktionen in EINPARKEN_AKTIONEN: Sender von …/_action/status (wie rcl_action)."""
-    return {aktion: sorted(i.node_name for i in knoten.get_publishers_info_by_topic(
-        aktion + AKTION_TEIL + 'status') if i.node_name != eigen)
-        for aktion in EINPARKEN_AKTIONEN}
+def aktionsserver_lesen(knoten, eigen: str) -> Optional[dict]:
+    """Server der Aktionen in EINPARKEN_AKTIONEN: Sender von …/_action/status (wie rcl_action).
+
+    None, wenn der Graph die Frage nicht beantwortet (jede Ausnahme): Die
+    Prüfung liest bei jedem --zustand, auch während einer Fahrt; sie soll dann
+    „nicht lesbar“ melden und nicht mit einer Fehlermeldung enden.
+    """
+    try:
+        return {aktion: sorted(i.node_name for i in knoten.get_publishers_info_by_topic(
+            aktion + AKTION_TEIL + 'status') if i.node_name != eigen)
+            for aktion in EINPARKEN_AKTIONEN}
+    except Exception:  # noqa: BLE001 - nicht lesbar statt Absturz der Prüfung
+        return None
 
 
-def dienstserver_lesen(knoten, eigen: str) -> dict:
-    """Server der Dienste in EINPARKEN_DIENSTE: Knoten, die sie anbieten."""
+def dienstserver_lesen(knoten, eigen: str) -> Optional[dict]:
+    """Server der Dienste in EINPARKEN_DIENSTE: Knoten, die sie anbieten.
+
+    Ein Knoten, der zwischen der Liste und der Abfrage verschwindet (rclpy
+    wirft dann), bietet nichts an und wird übersprungen. Scheitert schon die
+    Liste der Knoten: None (nicht lesbar), nie eine Fehlermeldung der Prüfung.
+    """
     aus = {dienst: [] for dienst in EINPARKEN_DIENSTE}
-    for name, raum in knoten.get_node_names_and_namespaces():
+    try:
+        alle = list(knoten.get_node_names_and_namespaces())
+    except Exception:  # noqa: BLE001 - nicht lesbar statt Absturz der Prüfung
+        return None
+    for name, raum in alle:
         if name == eigen:
             continue
-        for dienst, _typen in knoten.get_service_names_and_types_by_node(name, raum):
+        try:
+            dienste = list(knoten.get_service_names_and_types_by_node(name, raum))
+        except Exception:  # noqa: BLE001 - Knoten inzwischen weg: bietet nichts an
+            continue
+        for dienst, _typen in dienste:
             if dienst in aus:
                 aus[dienst].append(name)
     return {dienst: sorted(namen) for dienst, namen in aus.items()}
