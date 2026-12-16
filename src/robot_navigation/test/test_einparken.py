@@ -185,30 +185,49 @@ def test_neues_hindernis_in_der_tuer_kein_einparken():
     assert befund[0]['bleibt'] in (ep.GRUND_BELEGT, ep.GRUND_DAHINTER)
 
 
-def test_tuer_nah_am_start_oder_am_ziel_wie_geplant():
+def test_tuer_nah_am_ziel_wie_geplant():
     d = flur()
-    start = (TUER_X, 1.75)                           # 0,40 m vor der Tür
-    teile, befund, park = plan(d, weg=tw.gerade(start, ZIEL), start=start)
-    assert park is None and befund[0]['bleibt'] == ep.GRUND_NAH and teile is None
     ziel = (TUER_X, 2.6)                             # 0,45 m hinter der Tür
     teile, befund, park = plan(d, weg=weg_um_die_ecke(ziel=ziel), ziel=ziel)
     assert park is None and befund[0]['bleibt'] == ep.GRUND_NAH
 
 
-def test_schon_unterwegs_zum_parkpunkt_dann_auch_nah_an_der_tuer():
+def test_start_im_rahmen_wie_geplant():
     d = flur()
-    _t, _b, park = plan(d)
-    # neu geplant 0,20 m vor dem Parkpunkt (0,58 m von der Türmitte)
-    jetzt = (park['park'][0] - 0.20, park['park'][1])
-    weg = tw.gerade(jetzt, (TUER_X, 2.15)) + tw.gerade((TUER_X, 2.15), ZIEL)[1:]
-    teile, befund, park2 = plan(d, weg=weg, start=jetzt)
-    assert park2 is None and befund[0]['bleibt'] == ep.GRUND_NAH
-    teile, befund, park2 = plan(d, weg=weg, start=jetzt, unterwegs=[park['mitte']])
-    assert park2 is not None and park2['park'] == pytest.approx(park['park'], abs=0.01)
-    assert teile == [('planer', None, park2['park'])]
-    # nur für diese Tür, nicht für eine andere
-    _t, befund, park2 = plan(d, weg=weg, start=jetzt, unterwegs=[(5.0, 2.15)])
-    assert park2 is None and befund[0]['bleibt'] == ep.GRUND_NAH
+    start = (TUER_X, 1.95)                           # 0,20 m vor der Mitte
+    teile, befund, park = plan(d, weg=tw.gerade(start, ZIEL), start=start)
+    assert park is None and befund[0]['bleibt'] == ep.GRUND_NAH
+
+
+def test_start_nah_vor_der_tuer_parkpunkt_nicht_hinter_ihm():
+    d = flur()
+    # 0,56 m von der Türmitte, davor und wenig seitlich: eingeparkt, Parkpunkt
+    # höchstens so tief wie er selbst
+    start = (TUER_X + 0.10, 1.60)
+    weg = tw.gerade(start, (TUER_X, 2.15)) + tw.gerade((TUER_X, 2.15), ZIEL)[1:]
+    teile, befund, park = plan(d, weg=weg, start=start)
+    assert park is not None and teile == [('planer', None, park['park'])]
+    tiefe = park['mitte'][1] - park['park'][1]
+    assert tiefe <= (park['mitte'][1] - start[1]) + ep.TIEFE_SCHRITT_M + 1e-9
+    # 0,40 m davor: kein Platz zum Drehen, der nicht hinter ihm liegt
+    start = (TUER_X, 1.75)
+    teile, befund, park = plan(d, weg=tw.gerade(start, ZIEL), start=start)
+    assert park is None and befund[0]['bleibt'] == ep.GRUND_KEIN_PARKPUNKT
+
+
+@pytest.mark.parametrize('start, erwartet', [
+    ((3.0, 1.849), 0.301),                           # knapp TIEFE_MIN_M davor
+    ((3.0, 1.90), None),                             # im Rahmen
+    ((3.599, 1.80), 0.35),                           # knapp 0,60 m seitlich
+    ((3.61, 1.80), None),                            # weiter seitlich
+    ((3.0, 2.50), None),                             # dahinter
+])
+def test_vor_der_tuer(start, erwartet):
+    t = ep.vor_der_tuer(start, (3.0, 2.15), (0.0, 1.0))
+    if erwartet is None:
+        assert t is None
+    else:
+        assert t == pytest.approx(erwartet)
 
 
 def test_ausgeschlossene_engstelle_bleibt_wie_geplant():
@@ -237,10 +256,10 @@ def test_geparkt_an_einer_tuer_die_nicht_mehr_auf_dem_weg_liegt():
     d = flur()
     _t, _b, park = plan(d)
     anders = dict(park, mitte=(5.0, 2.15))
-    teile, _b, _p = plan(d, weg=tw.gerade(park['park'], ZIEL), start=park['park'],
-                         geparkt=anders)
-    # keine Tür zum Durchfahren: der Weg des Planers (die Tür ist nah am Start)
-    assert teile is None
+    teile, _b, park2 = plan(d, weg=tw.gerade(park['park'], ZIEL), start=park['park'],
+                            geparkt=anders)
+    # nicht an dieser Tür geparkt: eine neue Etappe zu ihrem Parkpunkt (er steht davor)
+    assert park2 is not None and teile == [('planer', None, park2['park'])]
 
 
 def test_zwei_enge_tueren_nacheinander_je_eine_etappe():

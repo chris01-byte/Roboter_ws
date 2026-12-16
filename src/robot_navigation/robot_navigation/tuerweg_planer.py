@@ -301,9 +301,16 @@ class TuerwegPlaner(Node):
     def _ausfuehren(self, auftrag):
         anfrage = auftrag.request
         start_vorgabe = anfrage.start if anfrage.use_start else None
+        erst = None
         if self.art == 'einparken':
             self._am_parkpunkt_ruhe_abwarten(anfrage.goal, auftrag)
-        erst, gelungen = self._planen(anfrage.goal, start_vorgabe, anfrage.planner_id, auftrag)
+            # geparkt: gerade hindurch, der Planer erst ab hinter der Tür
+            erst = self._hindurch_weg(anfrage, auftrag)
+        if erst is not None:
+            gelungen = True
+        else:
+            erst, gelungen = self._planen(anfrage.goal, start_vorgabe, anfrage.planner_id,
+                                          auftrag)
         self._zaehlen('plaene')
         leer = ComputePathToPose.Result()
         if auftrag.is_cancel_requested:
@@ -423,6 +430,48 @@ class TuerwegPlaner(Node):
             vorher = jetzt
         return False
 
+    def _hindurch_weg(self, anfrage, auftrag):
+        """Steht Amadeus am Parkpunkt der Etappe zu diesem Ziel und ist die gerade
+        Strecke bis hinter die Tür frei: Ergebnis des Planers ab dort, mit dem Weg
+        gerade hindurch davor. Sonst None (dann plant der Planer wie immer).
+
+        So hängt die Fahrt durch die enge Tür nicht davon ab, ob der Planer selbst
+        hindurch findet (er rechnet mit einem Kreis um Amadeus, der an der Tür
+        breiter ist als die Kontur); die gerade Strecke prüft die Regel gegen
+        gespeicherte Karte und neue Hindernisse, und Regler, Fahrtor und
+        Kollisionsmonitor prüfen sie wie jede Fahrt."""
+        with self._schloss:
+            etappe = self._etappe
+        if not gleiches_ziel(etappe, anfrage.goal):
+            return None
+        rahmen = anfrage.goal.header.frame_id or 'map'
+        jetzt = self._roboterlage(rahmen)
+        if jetzt is None or not einparken.ist_geparkt(
+                jetzt, etappe['ende'], etappe['gier_achse'], self.toleranz_xy,
+                self.toleranz_gier):
+            return None
+        karte, kosten, grund = self._gitter(rahmen)
+        if grund is not None:
+            return None
+        hinter = tuple(etappe['park']['hinter'])
+        neu = tuerweg.neue_hindernisse(kosten, karte)
+        if einparken.gerade_frei(karte, neu, jetzt[:2], hinter) is not None:
+            return None
+        stempel = anfrage.goal.header.stamp
+        teil, gelungen = self._planen(anfrage.goal, lage(hinter, rahmen, stempel),
+                                      anfrage.planner_id, auftrag)
+        if teil is None or not gelungen:
+            return None
+        punkte = tuerweg.gerade(jetzt[:2], hinter) + [
+            (q.pose.position.x, q.pose.position.y) for q in teil.path.poses][1:]
+        pfad = Path()
+        pfad.header = teil.path.header
+        for xy, gier in zip(punkte, gier_entlang(punkte)):
+            pfad.poses.append(lage(xy, pfad.header.frame_id, pfad.header.stamp, gier))
+        pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
+        teil.path = pfad
+        return teil
+
     def _etappe_setzen(self, etappe):
         with self._schloss:
             self._etappe = etappe
@@ -453,15 +502,11 @@ class TuerwegPlaner(Node):
                 # er drehte): dieselbe Etappe ab hier, der Regler dreht fertig
                 return self._noch_drehen(vorige, weg[0], rahmen, stempel)
         ziel = (anfrage.goal.pose.position.x, anfrage.goal.pose.position.y)
-        # zum Parkpunkt der vorigen Etappe schon unterwegs (neu geplant, etwa weil
-        # der Weg versperrt war): dort weiter einparken, auch wenn die Tür nah ist
-        unterwegs = ([vorige['park']['mitte']]
-                     if geparkt is None and gleiches_ziel(vorige, anfrage.goal) else [])
         ausschliessen: List[Punkt] = []
         while True:
             try:
                 teile, befund, park = einparken.einparken_plan(
-                    karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs)
+                    karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen)
             except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
                 self._etappe_setzen(None)
                 self.get_logger().error(

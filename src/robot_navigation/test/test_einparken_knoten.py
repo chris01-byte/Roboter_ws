@@ -19,6 +19,7 @@ rclpy = pytest.importorskip('rclpy')
 pytest.importorskip('nav2_msgs')
 tf2_ros = pytest.importorskip('tf2_ros')
 
+from action_msgs.msg import GoalStatus  # noqa: E402
 from geometry_msgs.msg import TransformStamped  # noqa: E402
 from nav2_msgs.action import ComputePathToPose  # noqa: E402
 from nav2_msgs.srv import IsPathValid  # noqa: E402
@@ -45,6 +46,7 @@ class PlanerNachgestellt(Node):
     def __init__(self):
         super().__init__('planer_nachgestellt')
         self.jetzt = START
+        self.versperrt = lambda start, ziel: False    # dann scheitert der Planer
         self.aufrufe = []
         self.gueltig = True
         self.pruefungen = 0
@@ -59,6 +61,9 @@ class PlanerNachgestellt(Node):
         start = (a.start.pose.position.x, a.start.pose.position.y) if a.use_start else None
         ziel = (a.goal.pose.position.x, a.goal.pose.position.y)
         self.aufrufe.append((start, ziel))
+        if self.versperrt(start, ziel):
+            auftrag.abort()
+            return ComputePathToPose.Result()
         von = start or self.jetzt
         if von == START and ziel == ZIEL:
             punkte = weg_um_die_ecke()
@@ -352,9 +357,39 @@ def test_anderes_ziel_hinter_derselben_tuer_gilt_nicht_als_geparkt(anlage):
     park = anlage.knoten._etappe['park']['park']
     anlage.lage(park[0], park[1], math.pi / 2)
     antwort = anlage.plane(ziel=(3.3, 3.5))
-    # nicht dieselbe Fahrt: die Tür ist nah am Start, der Weg des Planers
-    assert punkte(antwort) == pytest.approx(tw.gerade(park, (3.3, 3.5)))
-    assert anlage.warte(lambda: anlage.stand[-1]['letzter']['ergebnis'] == 'planer')
+    # nicht dieselbe Fahrt: nicht hindurch, sondern eine neue Etappe zum Parkpunkt
+    assert max(y for _x, y in punkte(antwort)) < 2.0
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is False
+                        and anlage.stand[-1]['letzter'].get('park'))
+
+
+def test_geparkt_hindurch_auch_wenn_der_planer_nicht_durch_die_tuer_findet(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    # der Planer findet vom Roboter aus keinen Weg (Kreis zu breit für die Tür),
+    # ab hinter der Tür schon
+    anlage.planer.versperrt = lambda start, ziel: start is None
+    antwort = anlage.plane()
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    p = punkte(antwort)
+    assert p[0] == pytest.approx(park['park'], abs=0.01) and p[-1] == pytest.approx(ZIEL)
+    assert all(abs(x - TUER_X) < 0.03 for x, y in p if y < park['hinter'][1])
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True)
+    # Gegenprobe: ohne Parkpunkt scheitert er wie der Planer
+    anlage.knoten._etappe = None
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+
+
+def test_geparkt_aber_tuer_versperrt_dann_wie_der_planer(anlage):
+    d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    k = d.copy()
+    setze(k, TUER_X - 0.05, TUER_X + 0.05, 2.3, 2.4, 100)      # Kiste in der Tür
+    anlage.karten(d, k)
+    anlage.planer.versperrt = lambda start, ziel: start is None
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
 
 
 def test_anderes_ziel_vergisst_die_etappe(anlage):

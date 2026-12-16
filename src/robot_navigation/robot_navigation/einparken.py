@@ -75,6 +75,11 @@ TIEFE_SCHRITT_M = 0.025
 # Ankunftsrichtung: aus dem letzten Stück des Wegs zum Parkpunkt.
 ANKUNFT_STUECK_M = 0.30
 
+# Start nah an der Tür (näher als tuerweg.ABSTAND_MIN_M): eingeparkt wird nur,
+# wenn Amadeus davor steht, nicht im Rahmen (mindestens TIEFE_MIN_M vor der
+# Mitte) und nicht weit seitlich (höchstens tuerweg.QUER_MAX_M); der Parkpunkt
+# liegt dann nie hinter ihm (sonst müsste er wenden).
+
 GRUND_BREIT = 'breit genug ohne Einparken'
 GRUND_NAH = tuerweg.GRUND_NAH
 GRUND_DICHT = tuerweg.GRUND_DICHT
@@ -103,12 +108,13 @@ def platz_bei(karte: Gitter, neu: Gitter, punkt: Punkt) -> float:
 
 
 def parkpunkt(karte: Gitter, neu: Gitter, mitte: Punkt, achse: Punkt,
-              vor: float) -> Optional[Punkt]:
+              vor: float, tiefe_max: float = TIEFE_MAX_M) -> Optional[Punkt]:
     """Parkpunkt vor der Engstelle auf der Achse (achse zeigt in Fahrrichtung):
-    der mit dem meisten Platz, mindestens DREH_RADIUS_M; sonst None."""
+    der mit dem meisten Platz, mindestens DREH_RADIUS_M, höchstens tiefe_max vor
+    der Mitte; sonst None."""
     beste, beste_platz = None, -1.0
     t = max(TIEFE_MIN_M, vor)
-    while t <= TIEFE_MAX_M + 1e-9:
+    while t <= min(tiefe_max, TIEFE_MAX_M) + 1e-9:
         p = (mitte[0] - t * achse[0], mitte[1] - t * achse[1])
         platz = platz_bei(karte, neu, p)
         if platz >= DREH_RADIUS_M and platz > beste_platz + 1e-9:
@@ -189,9 +195,21 @@ def _nah(a: Punkt, b: Punkt, grenze: float = tuerweg.ABSTAND_MIN_M) -> bool:
     return math.hypot(a[0] - b[0], a[1] - b[1]) < grenze
 
 
+def vor_der_tuer(start: Punkt, mitte: Punkt, achse: Punkt) -> Optional[float]:
+    """Tiefe des Starts vor der Mitte (entlang der Achse), wenn er davor steht:
+    mindestens TIEFE_MIN_M davor und höchstens tuerweg.QUER_MAX_M seitlich;
+    sonst None (im Rahmen, dahinter oder daneben)."""
+    dx, dy = start[0] - mitte[0], start[1] - mitte[1]
+    tiefe = -(dx * achse[0] + dy * achse[1])
+    quer = abs(dx * achse[1] - dy * achse[0])
+    if tiefe >= TIEFE_MIN_M and quer <= tuerweg.QUER_MAX_M:
+        return tiefe
+    return None
+
+
 def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Punkt,
                    ziel: Punkt, geparkt: Optional[Dict] = None,
-                   ausschliessen: Sequence[Punkt] = (), unterwegs: Sequence[Punkt] = ()):
+                   ausschliessen: Sequence[Punkt] = ()):
     """Teilstücke der nächsten Etappe und, was dabei entschieden wurde.
 
     Rückgabe (teile, befund, park). teile ist eine Liste aus ('planer', von,
@@ -205,10 +223,10 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
     geparkt: der Parkpunkt, an dem Amadeus die vorige Etappe beendet hat
     (park der vorigen Etappe); dann geht es von hier gerade durch diese
     Engstelle. ausschliessen: Mitten von Engstellen, vor denen nicht
-    eingeparkt wird (der Knoten fand die Ankunft nicht frei). unterwegs:
-    Mitten von Engstellen, zu deren Parkpunkt Amadeus schon fährt; für sie
-    gilt „nah am Start“ nicht (der Parkpunkt liegt selbst nah an der Tür, und
-    ein neuer Plan kurz davor soll das Einparken nicht aufgeben)."""
+    eingeparkt wird (der Knoten fand die Ankunft nicht frei).
+
+    Nah am Start wird nur eingeparkt, wenn Amadeus vor der Tür steht
+    (vor_der_tuer); so auch, wenn kurz vor dem Parkpunkt neu geplant wird."""
     neu = tuerweg.neue_hindernisse(kosten, karte)
     alle, dicht = _engstellen_zusammengefasst(karte, weg)
     befund: List[Dict] = []
@@ -231,17 +249,24 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
         eintrag = {'breite_m': round(st['breite'], 3), 'mitte': [round(m[0], 3), round(m[1], 3)]}
         befund.append(eintrag)
         grund = None
+        tiefe_max = TIEFE_MAX_M
         if st['breite'] >= BREITE_MAX_M:
             grund = GRUND_BREIT
         elif k in dicht:
             grund = GRUND_DICHT
-        elif ((_nah(m, start) and not any(_nah(m, u, 0.25) for u in unterwegs))
-              or _nah(m, ziel)):
+        elif _nah(m, ziel):
             grund = GRUND_NAH
-        elif any(_nah(m, a, 0.25) for a in ausschliessen):
+        elif _nah(m, start):
+            # nah am Start: nur, wenn er davor steht; Parkpunkt nicht hinter ihm
+            tiefe = vor_der_tuer(start, m, st['achse'])
+            if tiefe is None:
+                grund = GRUND_NAH
+            else:
+                tiefe_max = tiefe + TIEFE_SCHRITT_M
+        if grund is None and any(_nah(m, a, 0.25) for a in ausschliessen):
             grund = GRUND_AUSGESCHLOSSEN
         if grund is None:
-            park = parkpunkt(karte, neu, m, st['achse'], st['vor'])
+            park = parkpunkt(karte, neu, m, st['achse'], st['vor'], tiefe_max)
             hinter = tuerweg.vorlaufpunkt(kosten, karte, m, st['achse'], 1.0, st['hinter'])
             if park is None:
                 grund = GRUND_KEIN_PARKPUNKT
