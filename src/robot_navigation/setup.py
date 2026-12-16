@@ -40,6 +40,8 @@ setup(
             'robot_navigation.localization_look_around:main',
             'freikommen = '
             'robot_navigation.freikommen:main',
+            'tuerweg_planer = '
+            'robot_navigation.tuerweg_planer:main',
         ],
     },
 )
