@@ -114,6 +114,16 @@
 #                 Kern prüft das noch einmal. Die Option geht auch an die
 #                 Vorprüfung (raumfahrt_pruefen.py --vor-start --freikommen)
 #                 und in die Zeile zum Zustand.
+#  --einparken:   Einparken (KONZEPT 10.32), als einparken:=true an
+#                 raumfahrt.launch.py; ohne die Option wird das Argument nicht
+#                 übergeben (Vorgabe false). Vor engen Türen der gespeicherten
+#                 Karte hält Amadeus auf der Türachse, dreht auf der Stelle zur
+#                 Tür und fährt gerade hindurch; ohne Platz zum Drehen oder mit
+#                 Hindernis bleibt der Weg des Planers. Mit jeder Stufe des
+#                 Wiederfindens und mit und ohne --antrieb; Dateien und Stand
+#                 der Knoten prüft der Kern. Die Option geht auch an die
+#                 Vorprüfung (raumfahrt_pruefen.py --vor-start --einparken) und
+#                 in die Zeile zum Zustand.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -200,7 +210,7 @@ PRUEFEN="$HIER/raumfahrt_pruefen.py"
 KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
 
-AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf] [--heck-bestaetigt] [--freikommen]   (-h: Hilfe)"
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf] [--heck-bestaetigt] [--freikommen] [--einparken]   (-h: Hilfe)"
 
 hilfe() {
     cat <<'TEXT'
@@ -242,6 +252,10 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       ihm nichts abstellen, solange er an einer Engstelle
                       steht. Mit --antrieb erst nach der Antriebsprobe
                       rückwärts (sonst Abbruch).
+  --einparken         Einparken: vor engen Türen der gespeicherten Karte hält
+                      Amadeus auf der Türachse, dreht zur Tür und fährt gerade
+                      hindurch; ohne Platz zum Drehen oder mit Hindernis
+                      bleibt der Weg des Planers (KONZEPT 10.32).
   -h, --hilfe         Diese Hilfe.
 
 Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
@@ -269,6 +283,7 @@ WIEDERFINDEN=""
 BEWEGUNG_SCHARF=false
 HECK_BESTAETIGT=false
 FREIKOMMEN=false
+EINPARKEN=false
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--hilfe|--help)
@@ -323,6 +338,14 @@ while [ $# -gt 0 ]; do
                 exit 3
             fi
             FREIKOMMEN=true ;;
+        --einparken)
+            # Einparken (raumfahrt_kern.launch.py, EINPARKEN); zweimal ist ein
+            # Aufruffehler
+            if [ "$EINPARKEN" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            EINPARKEN=true ;;
         *)
             echo "ABBRUCH: unbekanntes Argument „$1“; nichts gestartet." >&2
             echo "$AUFRUF" >&2
@@ -401,6 +424,10 @@ if [ "$FREIKOMMEN" = "true" ]; then
             exit 3 ;;
     esac
     WIEDERFINDEN_ARG+=("freikommen:=true")
+fi
+# Einparken: ohne die Option kein Argument (Vorgabe false)
+if [ "$EINPARKEN" = "true" ]; then
+    WIEDERFINDEN_ARG+=("einparken:=true")
 fi
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
@@ -524,6 +551,9 @@ fi
 if [ "$FREIKOMMEN" = "true" ]; then
     VOR_START+=(--freikommen)
 fi
+if [ "$EINPARKEN" = "true" ]; then
+    VOR_START+=(--einparken)
+fi
 set +e
 VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
 RC=$?
@@ -574,6 +604,11 @@ if [ "$FREIKOMMEN" = "true" ]; then
     echo "nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht."
     ZUSTAND="$ZUSTAND --freikommen"
 fi
+if [ "$EINPARKEN" = "true" ]; then
+    echo "Einparken (einparken:=true) – vor engen Türen der gespeicherten Karte hält Amadeus"
+    echo "auf der Türachse, dreht zur Tür und fährt gerade hindurch (sonst der Weg des Planers)."
+    ZUSTAND="$ZUSTAND --einparken"
+fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
 # Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
@@ -582,7 +617,7 @@ echo "PID $$ (ros2 launch)."
 # wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket),
 # wiederfinden_bewegung_scharf:=true nur mit --bewegung-scharf,
 # wiederfinden_heck_bestaetigt:=true nur mit --heck-bestaetigt,
-# freikommen:=true nur mit --freikommen.
+# freikommen:=true nur mit --freikommen, einparken:=true nur mit --einparken.
 if [ -n "$LOG" ]; then
     exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
         stillstand_bestaetigt:=true hwt601_accel_ms:=100 \

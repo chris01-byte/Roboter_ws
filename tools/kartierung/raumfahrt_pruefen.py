@@ -245,6 +245,22 @@ Betriebsarten:
     Zeilen wie vorher. ``--vor-start``: eine Zeile mehr; mit Antrieb ohne
     belegte Antriebsprobe ein Grund; der Knoten freikommen darf vor dem
     Start nirgends laufen (in jeder Stellung).
+
+``--einparken`` (mit ``--vor-start`` und ``--zustand``)
+    Das verlangte Einparken (Startargument einparken; start_raumfahrt.sh
+    reicht es weiter, KONZEPT 10.32): vor engen Türen der gespeicherten Karte
+    hält Amadeus auf der Türachse, dreht zur Tür und fährt gerade hindurch.
+    ``--zustand``: Die Server der Aktion des Planers (Sender von
+    …/_action/status) und des Prüfdiensts is_path_valid liest es immer
+    (EINPARKEN_AKTIONEN, EINPARKEN_DIENSTE). Mit dem Schalter bietet genau
+    tuerweg_planer /compute_path_to_pose und /is_path_valid an und genau
+    planner_server die unter /planer/…; ohne ihn bietet genau planner_server
+    beide unter dem eigenen Namen an und niemand die umbenannten. Jede
+    Abweichung ist ein Grund (eine Zeile „Einparken an/aus“): Ein zweiter
+    Server hieße, der Baum plant oder prüft womöglich am Einparken vorbei.
+    ``--vor-start``: mit dem Schalter die Dateien des Einparkens gegen diesen
+    Stand (Pflicht); der Knoten tuerweg_planer darf vor dem Start nirgends
+    laufen (in jeder Stellung).
 """
 from __future__ import annotations
 
@@ -469,7 +485,9 @@ KONFLIKT_KNOTEN = (frozenset(RAUMFAHRT_KNOTEN) | frozenset(WIEDERFINDEN_KNOTEN)
     'map_server', 'slam_toolbox', 'explore', 'explore_node', 'bt_orchestrator', 'rtabmap',
     'tf_map_odom', 'lifecycle_manager_localization', 'hwt601_lidar_observer', 'kartierdienst',
     # Paket Freikommen: vor dem Start in jeder Stellung nirgends
-    'freikommen'))
+    'freikommen',
+    # Einparken (KONZEPT 10.32): vor dem Start in jeder Stellung nirgends
+    'tuerweg_planer'))
 
 # Status- und Sensorthemen, die genau ein Knoten der Raumfahrt sendet (wie
 # /safety/estop); Knotennamen aus den Startdateien: scan_vereinheitlichen
@@ -1132,6 +1150,50 @@ FREIKOMMEN_VERGLEICHE = (
 )
 
 
+# Einparken (Startargument einparken in raumfahrt_kern.launch.py, KONZEPT 10.32).
+# Mit dem Schalter bietet tuerweg_planer die Aktion des Planers und den
+# Prüfdienst is_path_valid an, die der Baum ruft, und der planner_server seine
+# unter planer/… (raumfahrt_kern.launch.py EINPARKEN_UMBENENNUNG, ein Test
+# hält beide gleich). Ohne ihn bietet der planner_server beide selbst an, und
+# unter planer/… bietet niemand. Server einer Aktion erkennt das Werkzeug wie
+# rcl_action an den Sendern von …/_action/status, die eines Diensts an den
+# Diensten der Knoten.
+EINPARKEN_KNOTEN = 'tuerweg_planer'
+PLANER_AKTION = '/compute_path_to_pose'
+EINPARKEN_PLANER_AKTION = '/planer/compute_path_to_pose'
+EINPARKEN_AKTIONEN = (PLANER_AKTION, EINPARKEN_PLANER_AKTION)
+PFAD_PRUEFUNG = '/is_path_valid'
+EINPARKEN_PLANER_PRUEFUNG = '/planer/is_path_valid'
+EINPARKEN_DIENSTE = (PFAD_PRUEFUNG, EINPARKEN_PLANER_PRUEFUNG)
+EINPARKEN_SERVER_SOLL = {
+    True: {PLANER_AKTION: (EINPARKEN_KNOTEN,), EINPARKEN_PLANER_AKTION: ('planner_server',),
+           PFAD_PRUEFUNG: (EINPARKEN_KNOTEN,), EINPARKEN_PLANER_PRUEFUNG: ('planner_server',)},
+    False: {PLANER_AKTION: ('planner_server',), EINPARKEN_PLANER_AKTION: (),
+            PFAD_PRUEFUNG: ('planner_server',), EINPARKEN_PLANER_PRUEFUNG: ()},
+}
+EINPARKEN_HINWEIS = ('vor engen Türen der gespeicherten Karte hält Amadeus auf der Türachse, '
+                     'dreht zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder mit '
+                     'Hindernis bleibt der Weg des Planers')
+# Geladene Umgebung gegen diesen Stand mit dem Schalter (Pflicht: Sie
+# bestimmen den Weg, den der Regler abfährt, und wann eine Etappe endet)
+EINPARKEN_VERGLEICHE = (
+    ('Einparken-Regel', 'robot_navigation', '*/robot_navigation/einparken.py',
+     'src/robot_navigation/robot_navigation/einparken.py'),
+    ('Türweg-Regel', 'robot_navigation', '*/robot_navigation/tuerweg.py',
+     'src/robot_navigation/robot_navigation/tuerweg.py'),
+    ('Einparken-Knoten', 'robot_navigation', '*/robot_navigation/tuerweg_planer.py',
+     'src/robot_navigation/robot_navigation/tuerweg_planer.py'),
+    ('Einparken-Baum', 'mission_manager',
+     'share/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_einparken.xml',
+     'src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_einparken.xml'),
+    ('Einparken-Baum mit Freikommen', 'mission_manager',
+     'share/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_freikommen_einparken.xml',
+     'src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_freikommen_einparken.xml'),
+    ('Einparken-Regler', 'robot_bringup', 'share/robot_bringup/config/nav2_einparken.yaml',
+     'src/robot_bringup/config/nav2_einparken.yaml'),
+)
+
+
 def rueckwaerts_probe_belegt(probe=None) -> bool:
     """RUECKWAERTS_PROBE belegt (nicht leerer Text); ohne Angabe die dieses Stands."""
     if probe is None:
@@ -1229,21 +1291,25 @@ def liest_nur(name: str, angaben: Optional[dict] = None) -> bool:
     return ist_beobachter(name)
 
 
-def raumfahrt_knoten(stufe: str = 'aus', freikommen: bool = False) -> tuple:
+def raumfahrt_knoten(stufe: str = 'aus', freikommen: bool = False,
+                     einparken: bool = False) -> tuple:
     """Knoten der Raumfahrt mit der verlangten Stufe des Pakets Wiederfinden.
 
     RAUMFAHRT_KNOTEN (mit aus wie vor dem Paket), ab ihrer Stufe dazu die
     Knoten aus WIEDERFINDEN_KNOTEN (mit umsehen localization_look_around),
-    mit dem Schalter freikommen dazu FREIKOMMEN_KNOTEN.
+    mit dem Schalter freikommen dazu FREIKOMMEN_KNOTEN, mit dem Schalter
+    einparken dazu EINPARKEN_KNOTEN.
     """
     rang = wiederfinden_rang(stufe)
     return tuple(RAUMFAHRT_KNOTEN) + tuple(
         knoten for knoten, ab in WIEDERFINDEN_KNOTEN.items()
-        if rang >= wiederfinden_rang(ab)) + ((FREIKOMMEN_KNOTEN,) if freikommen else ())
+        if rang >= wiederfinden_rang(ab)) + ((FREIKOMMEN_KNOTEN,) if freikommen else ()) + (
+        (EINPARKEN_KNOTEN,) if einparken else ())
 
 
 def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None,
-                         stufe: str = 'aus', freikommen: bool = False) -> bool:
+                         stufe: str = 'aus', freikommen: bool = False,
+                         einparken: bool = False) -> bool:
     """Erlaubnisliste für den laufenden Start.
 
     Knoten der Raumfahrt (Basis, Kern, App-Dienste; mit der Stufe des Pakets
@@ -1251,7 +1317,7 @@ def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None,
     Werkzeuge (ein ros2-Kommando nur mit ``angaben``, die zeigen, dass es
     nur liest; liest_nur).
     """
-    return (name in raumfahrt_knoten(stufe, freikommen) or name in NEBENKNOTEN
+    return (name in raumfahrt_knoten(stufe, freikommen, einparken) or name in NEBENKNOTEN
             or liest_nur(name, angaben) or NEBENKNOTEN_MUSTER.fullmatch(name) is not None)
 
 
@@ -1571,7 +1637,8 @@ def wiederfinden_rang(stufe: str) -> int:
 
 def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = None,
                             wiederfinden: str = 'aus',
-                            freikommen: bool = False) -> tuple[list[str], list[str]]:
+                            freikommen: bool = False,
+                            einparken: bool = False) -> tuple[list[str], list[str]]:
     """Gleichen die geladenen Pakete diesem Stand? -> (Zeilen, Gründe).
 
     ANDERS ist nur ein Hinweis, außer bei Fahrtor, Missionsdienst, Profil
@@ -1599,6 +1666,10 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
         # Paket Freikommen: alle Dateien Pflicht (Rückwärtsfahrt, Ablauf, Meldung)
         vergleiche += list(FREIKOMMEN_VERGLEICHE)
         pflichten |= {name for name, *_ in FREIKOMMEN_VERGLEICHE}
+    if einparken:
+        # Einparken: beide Dateien Pflicht (sie bestimmen den Weg)
+        vergleiche += list(EINPARKEN_VERGLEICHE)
+        pflichten |= {name for name, *_ in EINPARKEN_VERGLEICHE}
     gleich, anders, fehlt = [], [], []
     for name, paket, muster, eigen in vergleiche:
         praefix = finder(paket)
@@ -1669,6 +1740,10 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
             gruende.append(FREIKOMMEN_GRUND)
         if antrieb and not rueckwaerts_probe_belegt(befund.get('rueckwaerts_probe')):
             gruende.append(FREIKOMMEN_PROBE_GRUND)
+    # Einparken (nur mit der Option; sonst wie vorher)
+    if befund.get('einparken') is True:
+        zeilen.append(f'Einparken: verlangt ({EINPARKEN_HINWEIS}; den Stand der Knoten prüft der '
+                      'Start)')
 
     fehlen = list(befund.get('pakete_fehlen') or [])
     if befund.get('pakete_fehler'):
@@ -1807,7 +1882,8 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
               auftrag: Path = AUFTRAG, start_pid: Optional[int] = None,
               sekunden: float = 4.0, heute: Optional[date] = None,
               wiederfinden: str = 'aus', bewegung_scharf: bool = False,
-              heck: bool = False, freikommen: bool = False) -> tuple[int, list[str]]:
+              heck: bool = False, freikommen: bool = False,
+              einparken: bool = False) -> tuple[int, list[str]]:
     """Alles sammeln und bewerten -> (Rückgabe, Zeilen). Prüfbar mit gespielten Quellen.
 
     ``heute``: Datum für die Freigabe im Auftrag; None = lokales Datum dieses Rechners.
@@ -1836,8 +1912,10 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
             befund['terminal_geprueft'] = True
             befund['vordergrund'] = vordergrund_gefahr(proc, start_pid)
             befund['sighup'] = sighup_gefahr(proc, start_pid)
+    if einparken:
+        befund['einparken'] = True
     befund['vergleiche'], befund['vergleich_gruende'] = installierte_vergleiche(
-        finder, wiederfinden, freikommen)
+        finder, wiederfinden, freikommen, einparken)
     try:
         befund['graph'] = (graph or graph_kennenlernen)(sekunden)
     except Exception as fehler:  # noqa: BLE001 - jeder Fehler heißt: Netz nicht prüfbar
@@ -2504,7 +2582,8 @@ def platzhalter(eintraege: Sequence[str]) -> list[str]:
 
 def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Optional[bool]:
     knoten = list(b.get('knoten') or [])
-    doppelt = sorted({k for k in knoten if k in raumfahrt_knoten(WIEDERFINDEN_STUFEN[-1])
+    doppelt = sorted({k for k in knoten
+                      if k in raumfahrt_knoten(WIEDERFINDEN_STUFEN[-1], True, True)
                       and knoten.count(k) > 1})
     if doppelt:
         gruende.append('doppelt im Netz: ' + ', '.join(doppelt))
@@ -2529,7 +2608,8 @@ def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Op
 
 
 def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
-                   hinweise: list, stufe: str = 'aus', freikommen: bool = False) -> None:
+                   hinweise: list, stufe: str = 'aus', freikommen: bool = False,
+                   einparken: bool = False) -> None:
     """Knoten anderer Starts und rosapi (immer ein Grund), dazu die Erlaubnisliste.
 
     Erlaubt sind nur die Knoten der Raumfahrt (Basis, Kern, App-Dienste),
@@ -2543,7 +2623,7 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
     """
     knoten = list(b.get('knoten') or [])
     angaben = b.get('knoten_angaben')
-    erlaubt = raumfahrt_knoten(stufe, freikommen)
+    erlaubt = raumfahrt_knoten(stufe, freikommen, einparken)
     fremd = sorted({k for k in knoten if k in KONFLIKT_KNOTEN and k not in erlaubt
                     and k not in WIEDERFINDEN_KNOTEN})
     rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
@@ -2553,7 +2633,7 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
     if rosapi:
         gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
     unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k, angaben, stufe,
-                                                                      freikommen)
+                                                                      freikommen, einparken)
                         and k not in fremd and k not in rosapi
                         and k not in WIEDERFINDEN_KNOTEN})
     # Bei ros2-Kommandos steht dabei, warum sie nicht nur lesen.
@@ -2632,6 +2712,42 @@ def _ziele(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> No
         gruende.append(f'Kunden der Aktion {FREIKOMMEN_AKTION} da, Freikommen ist nicht '
                        f'verlangt: {liste(da)}')
     zeilen.append('Ziele an Nav2: ' + '; '.join(teile))
+
+
+def _einparken(b: dict, einparken: bool, zeilen: list, gruende: list) -> None:
+    """Wer Aktion des Planers und Prüfdienst anbietet (EINPARKEN_SERVER_SOLL), immer geprüft.
+
+    Mit dem Schalter genau tuerweg_planer die Namen, die der Baum ruft, und
+    genau planner_server die umbenannten; ohne ihn genau planner_server die
+    Namen und niemand die umbenannten. Ein zweiter Server unter demselben
+    Namen hieße: Der Baum plante oder prüfte womöglich am Einparken vorbei
+    (oder durch es, obwohl es nicht verlangt ist). Fehlende Angaben ohne
+    Schalter: Beobachtung vor dem Einparken, keine Zeile.
+    """
+    aktionen, dienste = b.get('aktionsserver'), b.get('dienstserver')
+    if not isinstance(aktionen, dict) or not isinstance(dienste, dict):
+        if einparken:
+            zeilen.append('Einparken: Server von Planer und Prüfdienst nicht lesbar')
+            gruende.append('Server von Planer und Prüfdienst nicht lesbar (Einparken verlangt)')
+        return
+    server = {**aktionen, **dienste}
+    soll = EINPARKEN_SERVER_SOLL[bool(einparken)]
+    teile = []
+    for name, erwartet in soll.items():
+        da = server.get(name)
+        if not isinstance(da, (list, tuple)):
+            teile.append(f'Server von {name} nicht lesbar')
+            gruende.append(f'Server von {name} nicht lesbar')
+            continue
+        teile.append(f'Server von {name} {liste(sorted(da))}')
+        if sorted(da) != sorted(erwartet):
+            gruende.append(
+                f'Server von {name} sollten '
+                + (f'genau {", ".join(erwartet)} sein' if erwartet else 'keine sein')
+                + f', da: {liste(sorted(da))} – '
+                + ('mit dem Einparken plant und prüft der Baum über tuerweg_planer'
+                   if einparken else 'Einparken nicht verlangt (Startargument einparken)'))
+    zeilen.append(f'Einparken {"an" if einparken else "aus"}: ' + '; '.join(teile))
 
 
 def _odometrie(b: dict, zeilen: list, gruende: list) -> None:
@@ -4381,7 +4497,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
                     wiederfinden: str = 'aus',
                     bewegung_scharf: bool = False,
                     heck: bool = False,
-                    freikommen: bool = False) -> tuple[bool, list[str]]:
+                    freikommen: bool = False,
+                    einparken: bool = False) -> tuple[bool, list[str]]:
     """Beobachtung -> (bereit, Zeilen ohne Koordinaten); letzte Zeile BEREIT/NICHT BEREIT.
 
     ``b`` (aus beobachte): sekunden, knoten, knoten_angaben und
@@ -4422,7 +4539,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     # Mit Antrieb (verlangt oder laut Netz) sperrt jeder unbekannte Knoten und
     # eine nicht lesbare Ausgabe des Starts.
     mit_antrieb = erwartet is True or antrieb is True
-    _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise, wiederfinden, freikommen)
+    _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise, wiederfinden, freikommen,
+                   einparken)
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende)
     _wiederfinden(b, zeilen, gruende, wiederfinden)
@@ -4460,6 +4578,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _mission(b, gebunden, zeilen, gruende)
     if freikommen:
         _freikommen(b, mit_antrieb, zeilen, gruende)
+    _einparken(b, einparken, zeilen, gruende)
     zeilen.extend(hinweise)
     if gruende:
         zeilen.append('NICHT BEREIT: ' + '; '.join(gruende))
@@ -4670,6 +4789,25 @@ def graph_angaben(knoten, eigen: str) -> tuple[dict, dict]:
     return angaben, kunden
 
 
+def aktionsserver_lesen(knoten, eigen: str) -> dict:
+    """Server der Aktionen in EINPARKEN_AKTIONEN: Sender von …/_action/status (wie rcl_action)."""
+    return {aktion: sorted(i.node_name for i in knoten.get_publishers_info_by_topic(
+        aktion + AKTION_TEIL + 'status') if i.node_name != eigen)
+        for aktion in EINPARKEN_AKTIONEN}
+
+
+def dienstserver_lesen(knoten, eigen: str) -> dict:
+    """Server der Dienste in EINPARKEN_DIENSTE: Knoten, die sie anbieten."""
+    aus = {dienst: [] for dienst in EINPARKEN_DIENSTE}
+    for name, raum in knoten.get_node_names_and_namespaces():
+        if name == eigen:
+            continue
+        for dienst, _typen in knoten.get_service_names_and_types_by_node(name, raum):
+            if dienst in aus:
+                aus[dienst].append(name)
+    return {dienst: sorted(namen) for dienst, namen in aus.items()}
+
+
 def graph_kennenlernen(sekunden: float) -> dict:
     """Den Graphen der Domäne kennenlernen, bevor die Raumfahrt startet (nur lesen)."""
     import rclpy
@@ -4735,7 +4873,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     Sender und Empfänger seiner Themen und die Kunden von /freikommen liest es
     immer; mit dem Schalter dazu allow_freikommen des Fahrtors, die Stände von
     Fahrtor und Knoten, use_sim_time des Knotens und das Produkt des Glätters
-    mit nav2_freikommen.yaml.
+    mit nav2_freikommen.yaml. Einparken: die Server der Aktion des Planers
+    (EINPARKEN_AKTIONEN) liest es immer.
     """
     # Schalter, die einzeln gefragt werden: die der Stufen immer, der Zusatz
     # bewegung_scharf nur mit den Stufen, mit denen er gilt.
@@ -4854,6 +4993,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                                          | {NOTAUS, NOTAUS_ANFORDERUNG, ZIELTHEMA, STARTLAGE})}
             alle_knoten = [n for n in knoten.get_node_names() if n != eigen]
             knoten_angaben, aktionskunden = graph_angaben(knoten, eigen)
+            aktionsserver = aktionsserver_lesen(knoten, eigen)
+            dienstserver = dienstserver_lesen(knoten, eigen)
 
             laser_tf, tf_fehler = None, None
             scan_msg = letzte.get('scan', (None, None))[1]
@@ -4945,6 +5086,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                 'sekunden': sekunden,
                 'knoten': alle_knoten,
                 'knoten_angaben': knoten_angaben, 'aktionskunden': aktionskunden,
+                'aktionsserver': aktionsserver, 'dienstserver': dienstserver,
                 'odom_anzahl': anzahl['odom'], 'odom_alter_s': alter('odom'),
                 'hwt': wert('hwt'), 'hwt_alter_s': alter('hwt'),
                 'lok_bereit': wert('lok_bereit'), 'lok_bereit_alter_s': alter('lok_bereit'),
@@ -5126,6 +5268,12 @@ def main(argv=None) -> int:
                         '--freikommen), nur mit --wiederfinden pruefen, suchen oder umsehen: '
                         + FREIKOMMEN_HINWEIS + '; Knoten freikommen, Fahrtor allow_freikommen, '
                         'Glätter rückwärts bis 0,05 m/s, Baum mit Freikommen')
+    p.add_argument('--einparken', action='store_true',
+                   help='Einparken verlangt (Startargument einparken:=true, start_raumfahrt.sh '
+                        '--einparken): ' + EINPARKEN_HINWEIS + '; Knoten tuerweg_planer '
+                        'bietet Aktion des Planers und Prüfdienst an, planner_server die unter '
+                        + EINPARKEN_PLANER_AKTION + ' und ' + EINPARKEN_PLANER_PRUEFUNG
+                        + '. Ohne die Option darf das nicht sein.')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
@@ -5148,7 +5296,7 @@ def main(argv=None) -> int:
         code, zeilen = vor_start(a.antrieb, proc=a.proc, start_pid=a.start_pid,
                                  sekunden=a.sekunden, wiederfinden=a.wiederfinden,
                                  bewegung_scharf=a.bewegung_scharf, heck=a.heck_bestaetigt,
-                                 freikommen=a.freikommen)
+                                 freikommen=a.freikommen, einparken=a.einparken)
         print('\n'.join(zeilen))
         return code
     erwartet = True if a.antrieb else (False if a.ohne_antrieb else None)
@@ -5163,7 +5311,8 @@ def main(argv=None) -> int:
     for zeile in beobachtung.get('vorab') or []:
         print(zeile)
     bereit, zeilen = bewerte_zustand(beobachtung, erwartet, a.wiederfinden,
-                                     a.bewegung_scharf, a.heck_bestaetigt, a.freikommen)
+                                     a.bewegung_scharf, a.heck_bestaetigt, a.freikommen,
+                                     a.einparken)
     print('\n'.join(zeilen))
     return BEREIT if bereit else NICHT_BEREIT
 
