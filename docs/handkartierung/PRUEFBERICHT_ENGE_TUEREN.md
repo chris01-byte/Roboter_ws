@@ -51,6 +51,12 @@ gültige Fahrten auf zwölf erfundenen Grundrissen, keine Berührung.
   durch (33 von 37). Er kommt aber fast nie so an (37 von 217), auch nicht
   mit dem Türweg: Der Regler schneidet die Ecke vor der Tür ab und fährt
   schräg hinein. Der Hebel liegt beim Fahren, nicht beim Planen.
+- **Einparken vor engen Türen** (Abschnitt 5.11, gebaut nach KONZEPT
+  10.32): vor der Tür auf der Achse halten, zur Tür drehen, gerade
+  hindurch. Mit feinen Feldern kommt Amadeus auf den zwölf Grundrissen
+  46- statt 33-mal von 69 an (gesichert), durch 66-cm-Türen 15- statt
+  6-mal von 21, keine Berührung. Als Schalter `einparken` fertig, am
+  Roboter nach K-6p.
 - **Empfehlung** (Abschnitt 7): nur die feinen Felder an den Roboter, als
   eigene Stufe nach dem Bericht zu K-6p. Den Türweg nicht verdrahten und
   ruhen lassen; die Regler-Einstellung nicht als nächste Stufe. Was danach
@@ -541,6 +547,96 @@ ist nicht gebaut. Auswertung:
 Anfahrt
 [anfahrten.json](archiv/20261215-pruefreihe-enge-tueren/anfahrten.json).
 
+### 5.11 Einparken vor engen Türen (KONZEPT 10.32, 16.12.2026)
+
+Gebaut nach 5.10 (Entscheidung KONZEPT 10.32): Vor Engstellen der
+gespeicherten Karte unter 0,80 m endet die Etappe am **Parkpunkt** auf der
+Türachse (freier Drehkreis 0,53 m: Haltebereich vorn des Kollisionsmonitors
+plus Rauschen; genommen wird der Punkt mit dem meisten Platz). Der Regler
+hält dort und dreht auf der Stelle zur Tür; der Knoten wartet, bis Amadeus
+still steht (der Antrieb läuft nach), dann geht die nächste Etappe gerade
+hindurch. Der Baum fährt Etappe um Etappe bis zum echten Ziel; ein
+Parkpunkt zählt nie als Ziel. Regel `robot_navigation/einparken.py`, Knoten
+`tuerweg_planer` mit `art einparken`, Bäume
+`navigate_to_pose_raumfahrt_einparken.xml` (und mit Freikommen); Tests mit
+Gegenprobe (Regel 42, Knoten 19 Mutanten gefangen).
+
+Vier Fassungen, je eine Reihe auf allen zwölf Grundrissen (69 gemeinsame
+gültige Fahrten; F = feine Felder, E = Einparken):
+
+| | heute | F | F+LR | F+G+T neu | F+E1 | F+E2 | **F+E4** | F+E5 |
+|---|---|---|---|---|---|---|---|---|
+| angekommen (von 69) | 18 | 33 | 44 | 36 | 48 | 44 | **46** | 41 |
+| unbenutzte Grundrisse 10 bis 13 (von 24) | 9 | 15 | 15 | 11 | 18 | 19 | **17** | 13 |
+| durch 0,66 m (von 21) | 0 | 6 | 7 | 9 | 16 | 15 | **15** | 11 |
+| durch 0,69 m (von 29) | 6 | 13 | 23 | 16 | 18 | 17 | **18** | 18 |
+| gegen F, Bereich je Grundriss | | | −0,9 bis +22,9 | −9,6 bis +15,6 | +6,3 bis +23,7 | −0,5 bis +22,5 | **+2,5 bis +23,5** | −2,5 bis +18,5 |
+| Fahrten unter 5 cm Abstand | 4 | 7 | 4 | 7 | 1 | 4 | **1** | 4 |
+
+- **E1:** erste Fassung (mit dem Warten auf Stillstand, das der erste
+  Probelauf verlangte: Der Antrieb drehte nach der Drehung am Parkpunkt gut
+  2 s weiter auf 15° und blieb vor der Tür stehen).
+- **E2:** dazu „geparkt hindurch ohne den Planer“ (der Planer fand mit
+  seinem Kreis oft keinen Weg durch die Tür, vor der Amadeus schon stand)
+  und „Start nah vor der Tür“.
+- **E4, maßgeblich:** dazu bleibt der Parkpunkt beim Neuplanen (in E2
+  rückte er mit jedem neuen Plan näher an die Tür, bis der Haltebereich
+  beim Drehen die Laibung streifte; Grundriss 7 fiel auf 0 von 4), und eine
+  festgesteckte Drehung unter 0,30 rad gilt als erledigt, wenn Amadeus still
+  steht.
+- **E5, zurückgenommen:** Die gerade Strecke prüfte der Knoten selbst statt
+  des Planers. Das verhinderte Neuplanen mitten in der Tür, nahm aber den
+  zweiten Versuch, wenn der Regler in der Tür anhält (11 statt 15 durch
+  0,66 m).
+
+**Was es bewirkt:** An den engen Türen kommt Amadeus mit Einparken im
+Median 2 cm neben der Mitte und 1 bis 2° schräg an (ohne: 9 bis 15 cm und
+22 bis 29°), gut ausgerichtet 28 von 39 Anfahrten (ohne: höchstens jede
+vierte), durch 32 von 41. **Gegen feine Felder allein: +13 von 69**, auf
+keinem Grundriss mehr als eine Fahrt schlechter, im Bereich je Grundriss
+gesichert (+2,5 bis +23,5); auf den unbenutzten Grundrissen 17 gegen 15.
+Gegen die Regler-Einstellung (F+LR) +2, nicht unterscheidbar, aber mit
+weniger Drehen (−105°, −9 s je Fahrt). **Kosten gegen F:** rund +12 s und
++29° Drehen je Fahrt.
+
+**Sicherheit:** In allen 282 gültigen Fahrten mit Einparken keine
+Berührung, kleinster Abstand 4,2 cm (E4: 4,8 cm). Die Szenarien zum Schutz (NOT-AUS, auch nur am
+Tor, Laserausfall, Hindernis im Haltebereich, versperrter Weg, Sperre geht
+weg) bestehen wie bisher; die Kiste auf dem Weg umfährt Amadeus in 5 von 6
+Läufen (einmal steht er 11 cm davor). Von den Fahrszenarien bestehen 19
+von 24 (F 17).
+
+**Über den echten Start geprüft:** Der Schalter `einparken:=true` im Start
+(lokaler Zweig, Abschnitt 7) fuhr in der Simulation die Grundrisse 5 und
+10 mit 10 von 12 (so oft wie der Versuchsstand); in allen 12 Fahrten war
+der Schalter nachweislich wirksam und die Befehlskette wie verlangt.
+
+**Grenzen:**
+
+- **Neuplanen mitten in der Tür:** Der Baum prüft den Weg zweimal je
+  Sekunde mit dem Kreis des Planers; an 66 cm kann er die gerade Strecke
+  dann ungültig nennen und mitten in der Tür neu planen (Szenario
+  durch_tuer). Die Gegenmaßnahme (E5) kostete mehr, als sie half; am
+  Roboter beobachten (Küchentür 66 cm).
+- **Ohne Platz zum Drehen kein Einparken:** In Fluren unter rund 1,10 m,
+  in engen Räumen oder an Möbelstellen fährt Amadeus wie ohne Schalter.
+- **„Weg versperrt“ bleibt,** wenn der Planer schon die nächste enge Tür
+  mit seinem Kreis für zu hält; die Planer-Grenze (G) ist mit Einparken
+  nicht geprüft.
+- **Streuung:** Zwischen den Fassungen wechselt das Ergebnis in 25 von 69
+  Fahrten; Unterschiede von wenigen Fahrten zwischen E1, E2 und E4 sind
+  nicht zu deuten. Alle vier Fassungen liegen über F (+8 bis +15).
+
+Daten: Reihen E1, N-E1, B-E1 bis E5 in
+[fahrten.json](archiv/20261215-pruefreihe-enge-tueren/fahrten.json),
+Tabelle „Einparken“ in
+[tabellen.md](archiv/20261215-pruefreihe-enge-tueren/tabellen.md),
+Anfahrten in
+[anfahrt.txt](archiv/20261215-pruefreihe-enge-tueren/anfahrt.txt),
+Szenarien in
+[szenarien.json](archiv/20261215-pruefreihe-enge-tueren/szenarien.json),
+Kiste in [kiste.json](archiv/20261215-pruefreihe-enge-tueren/kiste.json).
+
 ## 6. Bewertung der Wege
 
 | | nur feine Felder | + Regler-Einstellung | + Türweg + Planer-Grenze (Neubau) |
@@ -566,12 +662,21 @@ Anfahrt
    im Startskript, in der Prüfung und in der Simulation liegt fertig auf
    einem lokalen Zweig und wird nicht übernommen, solange der Türweg keinen
    Gewinn zeigt.
-4. **Was danach kommt, sollte der Roboter zeigen.** Die erste Fahrt mit
+4. **Nachtrag 16.12.2026 (5.11): Einparken als zweiter Schalter.** Das
+   Einparken ist die erste zweite Stufe, die gegen die feinen Felder allein
+   gesichert gewinnt und auch auf den unbenutzten Grundrissen vorn liegt.
+   Am Roboter mit den feinen Feldern als Schalter `einparken` (Vorgabe
+   aus), wie Christopher entschieden hat (KONZEPT 10.32): dieselben Ziele
+   abwechselnd mit und ohne Schalter, besonders durch die Küchentür.
+   Start, Startskript, Prüfung und Simulation liegen fertig auf dem
+   lokalen Zweig `bau/einparken-start` (darunter die feinen Felder) und
+   kommen nach dem Bericht zu K-6p auf den Branch.
+5. **Was danach kommt, sollte der Roboter zeigen.** Die erste Fahrt mit
    feinen Feldern sagt, wo Amadeus in der echten Wohnung noch scheitert:
    ob schräg vor Türen (dann lohnt es, am Einfahren vor der Tür zu
    arbeiten, nicht am Weg; Abschnitt 5.10), ob mit
    „Weg versperrt“ (dann am Planer) oder anderswo.
-5. **Nicht weiterverfolgen:** ohne Polster fahren, nur am Planer drehen,
+6. **Nicht weiterverfolgen:** ohne Polster fahren, nur am Planer drehen,
    gröbere oder noch feinere Felder.
 
 Welche Stufe wann an den Roboter geht, entscheidet der Projektinhaber; jede
@@ -663,8 +768,8 @@ geprüft. Die Zahlen stimmten bis auf drei Rundungen. Berichtigt wurden:
 ## 9. Nachvollziehen
 
 - Je Fahrt: [fahrten.json](archiv/20261215-pruefreihe-enge-tueren/fahrten.json)
-  (37 Reihen; angekommen, Ende, Abstand, Halte, Durchfahrten, Dauer,
-  Drehweg), alle Tabellen daraus mit
+  (37 Reihen der Prüfreihe, seit 5.11 dazu zwölf des Einparkens; angekommen,
+  Ende, Abstand, Halte, Durchfahrten, Dauer, Drehweg), alle Tabellen daraus mit
   [auswertung.py](archiv/20261215-pruefreihe-enge-tueren/auswertung.py),
   Ausgabe in
   [tabellen.md](archiv/20261215-pruefreihe-enge-tueren/tabellen.md). Dort

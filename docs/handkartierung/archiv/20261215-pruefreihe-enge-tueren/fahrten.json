@@ -7,7 +7,8 @@
 "P": "Türanflug-Zwischenknoten",
 "L": "lookahead 0,25 m",
 "R": "rotate_to_heading_min_angle 0,12 rad",
-"T": "Türweg neu (KONZEPT 10.31, tuerweg_planer)"
+"T": "Türweg neu (KONZEPT 10.31, tuerweg_planer)",
+"E": "Einparken (KONZEPT 10.32, tuerweg_planer art einparken)"
 },
 "reihen": {
 "GL1": {
@@ -40464,6 +40465,13163 @@ false
 "rechenzeit_kern": {
 "planer": 0.0311,
 "regler": 0.0483
+}
+},
+"E1": {
+"schalter": "FE",
+"satz": "alt",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s1_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.187
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 105.27,
+"strecke_m": 5.87,
+"drehweg_grad": 369.3,
+"kontakt": false,
+"abstand_m": 0.0576,
+"monitor": 0,
+"rpp": 8,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.515
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 140.86,
+"strecke_m": 7.896,
+"drehweg_grad": 411.0,
+"kontakt": false,
+"abstand_m": 0.0581,
+"monitor": 0,
+"rpp": 18,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.975
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 75.12,
+"strecke_m": 3.106,
+"drehweg_grad": 314.3,
+"kontakt": false,
+"abstand_m": 0.061,
+"monitor": 0,
+"rpp": 154,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s1_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.644
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 149.9,
+"strecke_m": 8.901,
+"drehweg_grad": 471.4,
+"kontakt": false,
+"abstand_m": 0.0795,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.368
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 145.05,
+"strecke_m": 8.33,
+"drehweg_grad": 399.1,
+"kontakt": false,
+"abstand_m": 0.0806,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.366
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 140.1,
+"strecke_m": 7.56,
+"drehweg_grad": 481.4,
+"kontakt": false,
+"abstand_m": 0.0947,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": true
+},
+"g4s2_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.534
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 51.03,
+"strecke_m": 1.215,
+"drehweg_grad": 238.1,
+"kontakt": false,
+"abstand_m": 0.1906,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 10,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.066
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.21,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.2406,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.934
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 79.24,
+"strecke_m": 4.418,
+"drehweg_grad": 198.2,
+"kontakt": false,
+"abstand_m": 0.0802,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.603
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 3,
+"dauer_s": 154.14,
+"strecke_m": 8.303,
+"drehweg_grad": 515.8,
+"kontakt": false,
+"abstand_m": 0.0571,
+"monitor": 0,
+"rpp": 111,
+"planer_fehler": 6,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.339
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 98.07,
+"strecke_m": 6.155,
+"drehweg_grad": 359.0,
+"kontakt": false,
+"abstand_m": 0.0595,
+"monitor": 0,
+"rpp": 91,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.017
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 107.05,
+"strecke_m": 5.155,
+"drehweg_grad": 469.3,
+"kontakt": false,
+"abstand_m": 0.0736,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": true
+},
+"g4s3_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.185
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 12.21,
+"strecke_m": 0.633,
+"drehweg_grad": 38.8,
+"kontakt": false,
+"abstand_m": 0.1013,
+"monitor": 1,
+"rpp": 31,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.554
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 54.32,
+"strecke_m": 2.169,
+"drehweg_grad": 145.0,
+"kontakt": false,
+"abstand_m": 0.0677,
+"monitor": 1,
+"rpp": 121,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 1,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.821
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 1,
+"dauer_s": 128.52,
+"strecke_m": 6.844,
+"drehweg_grad": 331.8,
+"kontakt": false,
+"abstand_m": 0.0577,
+"monitor": 0,
+"rpp": 30,
+"planer_fehler": 1,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s3_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.494
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 51.59,
+"strecke_m": 1.154,
+"drehweg_grad": 285.6,
+"kontakt": false,
+"abstand_m": 0.1134,
+"monitor": 5,
+"rpp": 40,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.416
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 150.1,
+"strecke_m": 7.656,
+"drehweg_grad": 453.7,
+"kontakt": false,
+"abstand_m": 0.0632,
+"monitor": 0,
+"rpp": 25,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.347
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 135.98,
+"strecke_m": 7.865,
+"drehweg_grad": 413.9,
+"kontakt": false,
+"abstand_m": 0.0978,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.418
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 48.12,
+"strecke_m": 2.568,
+"drehweg_grad": 68.4,
+"kontakt": false,
+"abstand_m": 0.0507,
+"monitor": 0,
+"rpp": 36,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.589
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 42.44,
+"strecke_m": 1.132,
+"drehweg_grad": 114.2,
+"kontakt": false,
+"abstand_m": 0.0632,
+"monitor": 11,
+"rpp": 156,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.527
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 123.85,
+"strecke_m": 7.125,
+"drehweg_grad": 352.8,
+"kontakt": false,
+"abstand_m": 0.1004,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s4_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.573
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 116.86,
+"strecke_m": 7.634,
+"drehweg_grad": 261.5,
+"kontakt": false,
+"abstand_m": 0.0862,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+0.844
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 114.91,
+"strecke_m": 6.875,
+"drehweg_grad": 271.3,
+"kontakt": false,
+"abstand_m": 0.0825,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.745
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 130.41,
+"strecke_m": 7.028,
+"drehweg_grad": 330.4,
+"kontakt": false,
+"abstand_m": 0.099,
+"monitor": 1,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": true
+}
+},
+"ungueltig_versuche": [
+"g4s1_sueda_ost",
+"g4s2_norda_west",
+"g4s4_ost_norda"
+],
+"rechenzeit_kern": {
+"planer": 0.0278,
+"tuerweg": 0.0733,
+"regler": 0.045
+}
+},
+"N-E1": {
+"schalter": "FE",
+"satz": "neu",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s5_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.317
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 91.61,
+"strecke_m": 5.508,
+"drehweg_grad": 255.5,
+"kontakt": false,
+"abstand_m": 0.1118,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.427
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 143.95,
+"strecke_m": 6.943,
+"drehweg_grad": 549.6,
+"kontakt": false,
+"abstand_m": 0.0693,
+"monitor": 0,
+"rpp": 63,
+"planer_fehler": 1,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+2.279
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 147.52,
+"strecke_m": 8.295,
+"drehweg_grad": 475.2,
+"kontakt": false,
+"abstand_m": 0.1113,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+]
+],
+"wiederholt": false
+},
+"g4s5_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.489
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 117.13,
+"strecke_m": 6.902,
+"drehweg_grad": 372.1,
+"kontakt": false,
+"abstand_m": 0.1031,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+]
+],
+"wiederholt": false
+},
+"g4s5_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.445
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 1,
+"dauer_s": 88.61,
+"strecke_m": 6.279,
+"drehweg_grad": 136.1,
+"kontakt": false,
+"abstand_m": 0.1116,
+"monitor": 2,
+"rpp": 31,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.009
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 109.62,
+"strecke_m": 7.43,
+"drehweg_grad": 202.6,
+"kontakt": false,
+"abstand_m": 0.1029,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.034
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 108.13,
+"strecke_m": 5.578,
+"drehweg_grad": 487.0,
+"kontakt": false,
+"abstand_m": 0.0967,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.046
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 3,
+"dauer_s": 118.08,
+"strecke_m": 6.27,
+"drehweg_grad": 421.3,
+"kontakt": false,
+"abstand_m": 0.0926,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 6,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+1.219
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.17,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.3301,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 10,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.134
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 114.61,
+"strecke_m": 6.243,
+"drehweg_grad": 404.4,
+"kontakt": false,
+"abstand_m": 0.0963,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+]
+],
+"wiederholt": false
+},
+"g4s6_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.083
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 128.69,
+"strecke_m": 7.278,
+"drehweg_grad": 475.1,
+"kontakt": false,
+"abstand_m": 0.0642,
+"monitor": 0,
+"rpp": 12,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.535
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 89.08,
+"strecke_m": 5.498,
+"drehweg_grad": 329.1,
+"kontakt": false,
+"abstand_m": 0.0486,
+"monitor": 0,
+"rpp": 47,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.176
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 114.41,
+"strecke_m": 5.983,
+"drehweg_grad": 396.4,
+"kontakt": false,
+"abstand_m": 0.063,
+"monitor": 1,
+"rpp": 12,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.514
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 134.97,
+"strecke_m": 7.699,
+"drehweg_grad": 391.8,
+"kontakt": false,
+"abstand_m": 0.1054,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+2.758
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 191.0,
+"strecke_m": 11.383,
+"drehweg_grad": 501.0,
+"kontakt": false,
+"abstand_m": 0.086,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 1,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s7_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+2.124
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 152.48,
+"strecke_m": 9.174,
+"drehweg_grad": 441.9,
+"kontakt": false,
+"abstand_m": 0.1076,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s9_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.54
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 110.54,
+"strecke_m": 6.057,
+"drehweg_grad": 393.1,
+"kontakt": false,
+"abstand_m": 0.0754,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.465
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 26.94,
+"strecke_m": 0.928,
+"drehweg_grad": 181.6,
+"kontakt": false,
+"abstand_m": 0.0626,
+"monitor": 1,
+"rpp": 38,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+2.762
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 132.94,
+"strecke_m": 7.583,
+"drehweg_grad": 374.7,
+"kontakt": false,
+"abstand_m": 0.077,
+"monitor": 0,
+"rpp": 3,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s9_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.256
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 144.35,
+"strecke_m": 7.856,
+"drehweg_grad": 499.4,
+"kontakt": false,
+"abstand_m": 0.1215,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+0.934
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 140.14,
+"strecke_m": 7.171,
+"drehweg_grad": 539.6,
+"kontakt": false,
+"abstand_m": 0.0737,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+0.775
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 110.53,
+"strecke_m": 5.896,
+"drehweg_grad": 356.7,
+"kontakt": false,
+"abstand_m": 0.0863,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": true
+}
+},
+"ungueltig_versuche": [
+"g4s7_west_nordb",
+"g4s7_west_suedb",
+"g4s7_west_nordb",
+"g4s7_west_suedb",
+"g4s9_sueda_ost"
+],
+"rechenzeit_kern": {
+"planer": 0.0295,
+"tuerweg": 0.0765,
+"regler": 0.0496
+}
+},
+"B-E1": {
+"schalter": "FE",
+"satz": "best",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s10_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+0.825
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 83.01,
+"strecke_m": 5.323,
+"drehweg_grad": 134.3,
+"kontakt": false,
+"abstand_m": 0.0862,
+"monitor": 1,
+"rpp": 58,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.465
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 145.41,
+"strecke_m": 7.469,
+"drehweg_grad": 524.2,
+"kontakt": false,
+"abstand_m": 0.0735,
+"monitor": 0,
+"rpp": 13,
+"planer_fehler": 1,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+2.685
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 139.34,
+"strecke_m": 8.443,
+"drehweg_grad": 379.6,
+"kontakt": false,
+"abstand_m": 0.1235,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s10_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+0.73
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 105.15,
+"strecke_m": 6.625,
+"drehweg_grad": 296.6,
+"kontakt": false,
+"abstand_m": 0.0882,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s10_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.397
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 145.24,
+"strecke_m": 9.184,
+"drehweg_grad": 296.9,
+"kontakt": false,
+"abstand_m": 0.0643,
+"monitor": 1,
+"rpp": 41,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.481
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 138.08,
+"strecke_m": 9.159,
+"drehweg_grad": 307.5,
+"kontakt": false,
+"abstand_m": 0.0829,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+2.204
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 19.76,
+"strecke_m": 0.863,
+"drehweg_grad": 59.0,
+"kontakt": false,
+"abstand_m": 0.0931,
+"monitor": 1,
+"rpp": 62,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.604
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 125.79,
+"strecke_m": 6.381,
+"drehweg_grad": 358.4,
+"kontakt": false,
+"abstand_m": 0.0867,
+"monitor": 0,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+0.691
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 108.71,
+"strecke_m": 5.713,
+"drehweg_grad": 322.5,
+"kontakt": false,
+"abstand_m": 0.1119,
+"monitor": 1,
+"rpp": 31,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s11_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.534
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 1,
+"dauer_s": 66.47,
+"strecke_m": 2.317,
+"drehweg_grad": 194.3,
+"kontakt": false,
+"abstand_m": 0.0572,
+"monitor": 1,
+"rpp": 58,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.211
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 141.35,
+"strecke_m": 7.828,
+"drehweg_grad": 401.4,
+"kontakt": false,
+"abstand_m": 0.1145,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.093
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 145.07,
+"strecke_m": 8.136,
+"drehweg_grad": 417.0,
+"kontakt": false,
+"abstand_m": 0.0882,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.373
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 102.36,
+"strecke_m": 5.847,
+"drehweg_grad": 273.0,
+"kontakt": false,
+"abstand_m": 0.0881,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.6
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 35.48,
+"strecke_m": 0.985,
+"drehweg_grad": 282.1,
+"kontakt": false,
+"abstand_m": 0.1023,
+"monitor": 1,
+"rpp": 30,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+2.551
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 133.92,
+"strecke_m": 8.531,
+"drehweg_grad": 215.7,
+"kontakt": false,
+"abstand_m": 0.0953,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s12_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+1.43
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 113.77,
+"strecke_m": 7.031,
+"drehweg_grad": 292.7,
+"kontakt": false,
+"abstand_m": 0.0641,
+"monitor": 0,
+"rpp": 11,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s12_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.726
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 135.18,
+"strecke_m": 8.382,
+"drehweg_grad": 483.3,
+"kontakt": false,
+"abstand_m": 0.0771,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.324
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 136.34,
+"strecke_m": 7.944,
+"drehweg_grad": 453.4,
+"kontakt": false,
+"abstand_m": 0.0803,
+"monitor": 0,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.319
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 41.17,
+"strecke_m": 1.506,
+"drehweg_grad": 249.1,
+"kontakt": false,
+"abstand_m": 0.0889,
+"monitor": 2,
+"rpp": 51,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+2.77
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 169.59,
+"strecke_m": 9.487,
+"drehweg_grad": 468.4,
+"kontakt": false,
+"abstand_m": 0.0878,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s13_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.613
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 138.18,
+"strecke_m": 7.712,
+"drehweg_grad": 499.5,
+"kontakt": false,
+"abstand_m": 0.1121,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s13_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.657
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 134.71,
+"strecke_m": 8.604,
+"drehweg_grad": 307.0,
+"kontakt": false,
+"abstand_m": 0.072,
+"monitor": 0,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.067
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 121.92,
+"strecke_m": 7.687,
+"drehweg_grad": 309.1,
+"kontakt": false,
+"abstand_m": 0.0924,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+0.62
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 94.39,
+"strecke_m": 5.333,
+"drehweg_grad": 394.1,
+"kontakt": false,
+"abstand_m": 0.115,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": true
+}
+},
+"ungueltig_versuche": [
+"g4s13_norda_west"
+],
+"rechenzeit_kern": {
+"planer": 0.03,
+"tuerweg": 0.0738,
+"regler": 0.0488
+}
+},
+"E2": {
+"schalter": "FE",
+"satz": "alt",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s1_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.186
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 101.94,
+"strecke_m": 5.848,
+"drehweg_grad": 336.9,
+"kontakt": false,
+"abstand_m": 0.0721,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.498
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 2,
+"dauer_s": 137.52,
+"strecke_m": 7.929,
+"drehweg_grad": 392.0,
+"kontakt": false,
+"abstand_m": 0.069,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 4,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.4
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 126.84,
+"strecke_m": 5.645,
+"drehweg_grad": 426.8,
+"kontakt": false,
+"abstand_m": 0.0915,
+"monitor": 1,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.666
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 153.04,
+"strecke_m": 8.927,
+"drehweg_grad": 485.1,
+"kontakt": false,
+"abstand_m": 0.0863,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.339
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 145.31,
+"strecke_m": 8.336,
+"drehweg_grad": 427.4,
+"kontakt": false,
+"abstand_m": 0.0774,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.785
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 63.31,
+"strecke_m": 2.851,
+"drehweg_grad": 307.2,
+"kontakt": false,
+"abstand_m": 0.0533,
+"monitor": 0,
+"rpp": 46,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": true
+},
+"g4s2_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.014
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 102.58,
+"strecke_m": 5.135,
+"drehweg_grad": 435.0,
+"kontakt": false,
+"abstand_m": 0.1038,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.517
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 10,
+"dauer_s": 51.68,
+"strecke_m": 1.228,
+"drehweg_grad": 234.3,
+"kontakt": false,
+"abstand_m": 0.1773,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 20,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.066
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.09,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.2406,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.879
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 79.4,
+"strecke_m": 4.491,
+"drehweg_grad": 198.3,
+"kontakt": false,
+"abstand_m": 0.0797,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.585
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 133.04,
+"strecke_m": 8.204,
+"drehweg_grad": 460.9,
+"kontakt": false,
+"abstand_m": 0.0824,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.486
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 133.81,
+"strecke_m": 8.252,
+"drehweg_grad": 430.2,
+"kontakt": false,
+"abstand_m": 0.087,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.146
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 25.23,
+"strecke_m": 0.693,
+"drehweg_grad": 56.8,
+"kontakt": false,
+"abstand_m": 0.0918,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.374
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 157.72,
+"strecke_m": 6.684,
+"drehweg_grad": 656.5,
+"kontakt": false,
+"abstand_m": 0.0624,
+"monitor": 0,
+"rpp": 7,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.225
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 108.95,
+"strecke_m": 5.594,
+"drehweg_grad": 266.8,
+"kontakt": false,
+"abstand_m": 0.0699,
+"monitor": 19,
+"rpp": 79,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s3_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.348
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 143.27,
+"strecke_m": 6.882,
+"drehweg_grad": 493.7,
+"kontakt": false,
+"abstand_m": 0.0825,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s3_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.87,
+1.186
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.47,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.2777,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 10,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.335
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 136.31,
+"strecke_m": 7.855,
+"drehweg_grad": 415.6,
+"kontakt": false,
+"abstand_m": 0.0889,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.116
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 23.79,
+"strecke_m": 0.88,
+"drehweg_grad": 45.9,
+"kontakt": false,
+"abstand_m": 0.0944,
+"monitor": 1,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.646
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 26.62,
+"strecke_m": 1.069,
+"drehweg_grad": 171.4,
+"kontakt": false,
+"abstand_m": 0.0996,
+"monitor": 1,
+"rpp": 31,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.799
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 116.75,
+"strecke_m": 7.079,
+"drehweg_grad": 326.6,
+"kontakt": false,
+"abstand_m": 0.0929,
+"monitor": 1,
+"rpp": 31,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s4_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.551
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 126.88,
+"strecke_m": 7.143,
+"drehweg_grad": 369.4,
+"kontakt": false,
+"abstand_m": 0.0937,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s4_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.577
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 117.59,
+"strecke_m": 7.626,
+"drehweg_grad": 255.7,
+"kontakt": false,
+"abstand_m": 0.0637,
+"monitor": 0,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+0.883
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 120.38,
+"strecke_m": 6.891,
+"drehweg_grad": 287.0,
+"kontakt": false,
+"abstand_m": 0.0874,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 1,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+}
+},
+"ungueltig_versuche": [
+"g4s1_ost_norda"
+],
+"rechenzeit_kern": {
+"planer": 0.0305,
+"tuerweg": 0.076,
+"regler": 0.0482
+}
+},
+"N-E2": {
+"schalter": "FE",
+"satz": "neu",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s5_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.348
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 95.88,
+"strecke_m": 5.535,
+"drehweg_grad": 286.7,
+"kontakt": false,
+"abstand_m": 0.1079,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.432
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 131.61,
+"strecke_m": 6.931,
+"drehweg_grad": 539.3,
+"kontakt": false,
+"abstand_m": 0.0658,
+"monitor": 0,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+2.283
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 150.99,
+"strecke_m": 8.337,
+"drehweg_grad": 499.5,
+"kontakt": false,
+"abstand_m": 0.1025,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+]
+],
+"wiederholt": false
+},
+"g4s5_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.462
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 118.51,
+"strecke_m": 6.832,
+"drehweg_grad": 347.7,
+"kontakt": false,
+"abstand_m": 0.0972,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+]
+],
+"wiederholt": false
+},
+"g4s5_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.394
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 116.52,
+"strecke_m": 8.187,
+"drehweg_grad": 228.9,
+"kontakt": false,
+"abstand_m": 0.0764,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.561
+],
+"klasse": "standort",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 83.48,
+"strecke_m": 5.871,
+"drehweg_grad": 143.5,
+"kontakt": false,
+"abstand_m": 0.1651,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.025
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 106.11,
+"strecke_m": 5.566,
+"drehweg_grad": 409.9,
+"kontakt": false,
+"abstand_m": 0.1132,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.028
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 113.94,
+"strecke_m": 6.338,
+"drehweg_grad": 403.8,
+"kontakt": false,
+"abstand_m": 0.1046,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+1.219
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.35,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.3301,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 10,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.126
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 112.27,
+"strecke_m": 6.218,
+"drehweg_grad": 418.3,
+"kontakt": false,
+"abstand_m": 0.0887,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+]
+],
+"wiederholt": false
+},
+"g4s6_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.099
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 125.18,
+"strecke_m": 7.305,
+"drehweg_grad": 460.4,
+"kontakt": false,
+"abstand_m": 0.0965,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.549
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 92.25,
+"strecke_m": 5.506,
+"drehweg_grad": 383.6,
+"kontakt": false,
+"abstand_m": 0.0441,
+"monitor": 0,
+"rpp": 40,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.468
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 58.58,
+"strecke_m": 2.498,
+"drehweg_grad": 140.9,
+"kontakt": false,
+"abstand_m": 0.0819,
+"monitor": 1,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.295
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 3,
+"dauer_s": 106.79,
+"strecke_m": 5.516,
+"drehweg_grad": 291.6,
+"kontakt": false,
+"abstand_m": 0.042,
+"monitor": 0,
+"rpp": 137,
+"planer_fehler": 6,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.304
+],
+"klasse": "standort",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 138.34,
+"strecke_m": 8.852,
+"drehweg_grad": 375.4,
+"kontakt": false,
+"abstand_m": 0.0931,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s7_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.671
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 46.81,
+"strecke_m": 2.434,
+"drehweg_grad": 130.0,
+"kontakt": false,
+"abstand_m": 0.0869,
+"monitor": 1,
+"rpp": 30,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.433
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 147.02,
+"strecke_m": 8.898,
+"drehweg_grad": 434.5,
+"kontakt": false,
+"abstand_m": 0.0684,
+"monitor": 0,
+"rpp": 6,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.468
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 144.02,
+"strecke_m": 8.507,
+"drehweg_grad": 444.9,
+"kontakt": false,
+"abstand_m": 0.0927,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": true
+},
+"g4s9_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.283
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 50.39,
+"strecke_m": 2.55,
+"drehweg_grad": 103.5,
+"kontakt": false,
+"abstand_m": 0.0585,
+"monitor": 0,
+"rpp": 66,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.327
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 23.58,
+"strecke_m": 1.074,
+"drehweg_grad": 123.8,
+"kontakt": false,
+"abstand_m": 0.0928,
+"monitor": 1,
+"rpp": 31,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.81,
+0.872
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.4,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.2407,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 10,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+0.781
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 105.36,
+"strecke_m": 5.843,
+"drehweg_grad": 323.6,
+"kontakt": false,
+"abstand_m": 0.1046,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s9_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.291
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 141.02,
+"strecke_m": 7.876,
+"drehweg_grad": 497.9,
+"kontakt": false,
+"abstand_m": 0.0969,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+0.929
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 141.22,
+"strecke_m": 7.181,
+"drehweg_grad": 550.4,
+"kontakt": false,
+"abstand_m": 0.083,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+}
+},
+"ungueltig_versuche": [
+"g4s7_west_nordb"
+],
+"rechenzeit_kern": {
+"planer": 0.031,
+"tuerweg": 0.0776,
+"regler": 0.05
+}
+},
+"B-E2": {
+"schalter": "FE",
+"satz": "best",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s10_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.911
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 108.53,
+"strecke_m": 6.565,
+"drehweg_grad": 264.9,
+"kontakt": false,
+"abstand_m": 0.085,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.493
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 135.7,
+"strecke_m": 7.534,
+"drehweg_grad": 452.7,
+"kontakt": false,
+"abstand_m": 0.0769,
+"monitor": 0,
+"rpp": 1,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+2.663
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 135.74,
+"strecke_m": 8.37,
+"drehweg_grad": 346.5,
+"kontakt": false,
+"abstand_m": 0.1327,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s10_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+0.743
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 116.82,
+"strecke_m": 6.684,
+"drehweg_grad": 339.0,
+"kontakt": false,
+"abstand_m": 0.0893,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s10_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.395
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 145.75,
+"strecke_m": 9.176,
+"drehweg_grad": 300.7,
+"kontakt": false,
+"abstand_m": 0.0642,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.487
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 137.19,
+"strecke_m": 9.13,
+"drehweg_grad": 304.3,
+"kontakt": false,
+"abstand_m": 0.0704,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+2.201
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 34.58,
+"strecke_m": 0.871,
+"drehweg_grad": 59.8,
+"kontakt": false,
+"abstand_m": 0.0868,
+"monitor": 1,
+"rpp": 155,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.589
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 127.13,
+"strecke_m": 6.388,
+"drehweg_grad": 372.1,
+"kontakt": false,
+"abstand_m": 0.0878,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+0.715
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 117.19,
+"strecke_m": 5.743,
+"drehweg_grad": 322.9,
+"kontakt": false,
+"abstand_m": 0.0829,
+"monitor": 1,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s11_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.285
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 48.34,
+"strecke_m": 2.055,
+"drehweg_grad": 175.5,
+"kontakt": false,
+"abstand_m": 0.0438,
+"monitor": 0,
+"rpp": 30,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.21
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 146.58,
+"strecke_m": 7.878,
+"drehweg_grad": 393.5,
+"kontakt": false,
+"abstand_m": 0.0943,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.085
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 149.06,
+"strecke_m": 8.149,
+"drehweg_grad": 432.9,
+"kontakt": false,
+"abstand_m": 0.0797,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.353
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 102.6,
+"strecke_m": 5.801,
+"drehweg_grad": 271.2,
+"kontakt": false,
+"abstand_m": 0.0895,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.207
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 52.94,
+"strecke_m": 1.36,
+"drehweg_grad": 168.1,
+"kontakt": false,
+"abstand_m": 0.0481,
+"monitor": 0,
+"rpp": 180,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+2.583
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 136.91,
+"strecke_m": 8.64,
+"drehweg_grad": 221.9,
+"kontakt": false,
+"abstand_m": 0.0951,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s12_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+1.422
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 111.42,
+"strecke_m": 7.005,
+"drehweg_grad": 285.9,
+"kontakt": false,
+"abstand_m": 0.1122,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s12_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.281
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 126.28,
+"strecke_m": 6.401,
+"drehweg_grad": 416.7,
+"kontakt": false,
+"abstand_m": 0.0602,
+"monitor": 9,
+"rpp": 19,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.312
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 152.44,
+"strecke_m": 8.174,
+"drehweg_grad": 474.7,
+"kontakt": false,
+"abstand_m": 0.0821,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+0.619
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 96.66,
+"strecke_m": 5.361,
+"drehweg_grad": 378.0,
+"kontakt": false,
+"abstand_m": 0.1011,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.404
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 143.54,
+"strecke_m": 7.746,
+"drehweg_grad": 493.7,
+"kontakt": false,
+"abstand_m": 0.066,
+"monitor": 2,
+"rpp": 20,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+2.75
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 169.4,
+"strecke_m": 9.486,
+"drehweg_grad": 477.4,
+"kontakt": false,
+"abstand_m": 0.0873,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s13_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.62
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 137.01,
+"strecke_m": 7.736,
+"drehweg_grad": 499.9,
+"kontakt": false,
+"abstand_m": 0.1103,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s13_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.653
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 133.78,
+"strecke_m": 8.583,
+"drehweg_grad": 297.3,
+"kontakt": false,
+"abstand_m": 0.0789,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.088
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 123.71,
+"strecke_m": 7.705,
+"drehweg_grad": 295.4,
+"kontakt": false,
+"abstand_m": 0.0904,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+}
+},
+"ungueltig_versuche": [],
+"rechenzeit_kern": {
+"planer": 0.0335,
+"tuerweg": 0.0759,
+"regler": 0.0525
+}
+},
+"E4": {
+"schalter": "FE",
+"satz": "alt",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s1_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.439
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 1,
+"dauer_s": 60.71,
+"strecke_m": 2.561,
+"drehweg_grad": 165.8,
+"kontakt": false,
+"abstand_m": 0.053,
+"monitor": 1,
+"rpp": 51,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.519
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 136.5,
+"strecke_m": 7.978,
+"drehweg_grad": 400.8,
+"kontakt": false,
+"abstand_m": 0.0814,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+2.427
+],
+"klasse": "standort",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 178.34,
+"strecke_m": 9.246,
+"drehweg_grad": 570.9,
+"kontakt": false,
+"abstand_m": 0.0625,
+"monitor": 0,
+"rpp": 18,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s1_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.402
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 126.7,
+"strecke_m": 5.691,
+"drehweg_grad": 378.2,
+"kontakt": false,
+"abstand_m": 0.102,
+"monitor": 2,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.653
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 150.11,
+"strecke_m": 8.908,
+"drehweg_grad": 468.2,
+"kontakt": false,
+"abstand_m": 0.0935,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.311
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 143.21,
+"strecke_m": 8.264,
+"drehweg_grad": 385.1,
+"kontakt": false,
+"abstand_m": 0.082,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.025
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 107.98,
+"strecke_m": 5.153,
+"drehweg_grad": 467.0,
+"kontakt": false,
+"abstand_m": 0.0734,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+1.671
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.4,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.2665,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 10,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.066
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.12,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.2406,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.912
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 86.78,
+"strecke_m": 4.476,
+"drehweg_grad": 246.7,
+"kontakt": false,
+"abstand_m": 0.0595,
+"monitor": 0,
+"rpp": 23,
+"planer_fehler": 6,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.597
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 140.18,
+"strecke_m": 8.263,
+"drehweg_grad": 519.6,
+"kontakt": false,
+"abstand_m": 0.0947,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.45
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 131.48,
+"strecke_m": 8.323,
+"drehweg_grad": 417.1,
+"kontakt": false,
+"abstand_m": 0.0984,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.176
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 12.42,
+"strecke_m": 0.644,
+"drehweg_grad": 45.8,
+"kontakt": false,
+"abstand_m": 0.0907,
+"monitor": 1,
+"rpp": 30,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.409
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 29.16,
+"strecke_m": 1.181,
+"drehweg_grad": 83.0,
+"kontakt": false,
+"abstand_m": 0.0774,
+"monitor": 25,
+"rpp": 50,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.498
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 10,
+"dauer_s": 121.0,
+"strecke_m": 5.497,
+"drehweg_grad": 315.8,
+"kontakt": false,
+"abstand_m": 0.0926,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 10,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s3_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.321
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 135.75,
+"strecke_m": 6.848,
+"drehweg_grad": 432.3,
+"kontakt": false,
+"abstand_m": 0.0835,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s3_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.415
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 133.07,
+"strecke_m": 7.565,
+"drehweg_grad": 375.0,
+"kontakt": false,
+"abstand_m": 0.0905,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.336
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 133.96,
+"strecke_m": 7.849,
+"drehweg_grad": 364.4,
+"kontakt": false,
+"abstand_m": 0.0982,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.121
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 24.79,
+"strecke_m": 0.876,
+"drehweg_grad": 44.9,
+"kontakt": false,
+"abstand_m": 0.0994,
+"monitor": 1,
+"rpp": 19,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.522
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 122.37,
+"strecke_m": 7.117,
+"drehweg_grad": 336.8,
+"kontakt": false,
+"abstand_m": 0.1086,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s4_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.595
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 115.39,
+"strecke_m": 7.641,
+"drehweg_grad": 276.7,
+"kontakt": false,
+"abstand_m": 0.0749,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+0.844
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 117.92,
+"strecke_m": 6.878,
+"drehweg_grad": 311.5,
+"kontakt": false,
+"abstand_m": 0.0762,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+2.865
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 152.22,
+"strecke_m": 9.174,
+"drehweg_grad": 369.0,
+"kontakt": false,
+"abstand_m": 0.1062,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": true
+}
+},
+"ungueltig_versuche": [
+"g4s4_nordb_sueda",
+"g4s4_ost_norda",
+"g4s4_nordb_sueda"
+],
+"rechenzeit_kern": {
+"planer": 0.0315,
+"tuerweg": 0.0823,
+"regler": 0.0525
+}
+},
+"N-E4": {
+"schalter": "FE",
+"satz": "neu",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s5_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.347
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 94.48,
+"strecke_m": 5.536,
+"drehweg_grad": 272.9,
+"kontakt": false,
+"abstand_m": 0.117,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.431
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 126.67,
+"strecke_m": 6.892,
+"drehweg_grad": 473.9,
+"kontakt": false,
+"abstand_m": 0.0717,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+2.282
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 148.63,
+"strecke_m": 8.311,
+"drehweg_grad": 474.2,
+"kontakt": false,
+"abstand_m": 0.1179,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+]
+],
+"wiederholt": false
+},
+"g4s5_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.453
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 121.38,
+"strecke_m": 6.869,
+"drehweg_grad": 349.0,
+"kontakt": false,
+"abstand_m": 0.0898,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+]
+],
+"wiederholt": false
+},
+"g4s5_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.382
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 116.0,
+"strecke_m": 8.153,
+"drehweg_grad": 210.3,
+"kontakt": false,
+"abstand_m": 0.0659,
+"monitor": 1,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.453
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 114.12,
+"strecke_m": 6.241,
+"drehweg_grad": 365.2,
+"kontakt": false,
+"abstand_m": 0.0851,
+"monitor": 2,
+"rpp": 31,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.015
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 107.31,
+"strecke_m": 5.528,
+"drehweg_grad": 425.1,
+"kontakt": false,
+"abstand_m": 0.1106,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.032
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 112.14,
+"strecke_m": 6.221,
+"drehweg_grad": 387.9,
+"kontakt": false,
+"abstand_m": 0.0832,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+2.49
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 2,
+"dauer_s": 125.68,
+"strecke_m": 7.95,
+"drehweg_grad": 320.9,
+"kontakt": false,
+"abstand_m": 0.0982,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 4,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+]
+],
+"wiederholt": false
+},
+"g4s6_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.118
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 110.69,
+"strecke_m": 6.215,
+"drehweg_grad": 378.4,
+"kontakt": false,
+"abstand_m": 0.0875,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+]
+],
+"wiederholt": false
+},
+"g4s6_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.084
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 129.83,
+"strecke_m": 7.289,
+"drehweg_grad": 479.7,
+"kontakt": false,
+"abstand_m": 0.0706,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.374
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 91.65,
+"strecke_m": 5.667,
+"drehweg_grad": 339.4,
+"kontakt": false,
+"abstand_m": 0.0537,
+"monitor": 0,
+"rpp": 41,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 2,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+2.07
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 17.19,
+"strecke_m": 0.829,
+"drehweg_grad": 65.5,
+"kontakt": false,
+"abstand_m": 0.0909,
+"monitor": 1,
+"rpp": 35,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.537
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 136.43,
+"strecke_m": 7.658,
+"drehweg_grad": 376.7,
+"kontakt": false,
+"abstand_m": 0.1057,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.9
+],
+"klasse": "standort",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 150.15,
+"strecke_m": 9.495,
+"drehweg_grad": 478.0,
+"kontakt": false,
+"abstand_m": 0.0756,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s7_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+2.104
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 155.03,
+"strecke_m": 9.212,
+"drehweg_grad": 448.8,
+"kontakt": false,
+"abstand_m": 0.0635,
+"monitor": 4,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s9_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.545
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 142.81,
+"strecke_m": 6.188,
+"drehweg_grad": 672.9,
+"kontakt": false,
+"abstand_m": 0.0869,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.324
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 123.06,
+"strecke_m": 6.505,
+"drehweg_grad": 446.0,
+"kontakt": false,
+"abstand_m": 0.08,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.673
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 1,
+"dauer_s": 122.46,
+"strecke_m": 5.67,
+"drehweg_grad": 389.0,
+"kontakt": false,
+"abstand_m": 0.0865,
+"monitor": 1,
+"rpp": 17,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s9_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+0.806
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 107.93,
+"strecke_m": 5.866,
+"drehweg_grad": 349.5,
+"kontakt": false,
+"abstand_m": 0.0864,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s9_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.295
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 140.0,
+"strecke_m": 7.859,
+"drehweg_grad": 521.8,
+"kontakt": false,
+"abstand_m": 0.1073,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.337
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 117.4,
+"strecke_m": 5.924,
+"drehweg_grad": 514.3,
+"kontakt": false,
+"abstand_m": 0.0624,
+"monitor": 7,
+"rpp": 30,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+}
+},
+"ungueltig_versuche": [
+"g4s7_west_nordb",
+"g4s7_west_suedb",
+"g4s7_west_nordb",
+"g4s7_west_suedb"
+],
+"rechenzeit_kern": {
+"planer": 0.032,
+"tuerweg": 0.0812,
+"regler": 0.0532
+}
+},
+"B-E4": {
+"schalter": "FE",
+"satz": "best",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s10_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.881
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 109.98,
+"strecke_m": 6.552,
+"drehweg_grad": 265.4,
+"kontakt": false,
+"abstand_m": 0.0761,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.469
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 134.24,
+"strecke_m": 7.44,
+"drehweg_grad": 467.7,
+"kontakt": false,
+"abstand_m": 0.0786,
+"monitor": 0,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+2.666
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 139.18,
+"strecke_m": 8.428,
+"drehweg_grad": 374.5,
+"kontakt": false,
+"abstand_m": 0.1055,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s10_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+0.724
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 122.59,
+"strecke_m": 6.677,
+"drehweg_grad": 347.1,
+"kontakt": false,
+"abstand_m": 0.0854,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 1,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s10_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+1.116
+],
+"klasse": "standort",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 128.65,
+"strecke_m": 8.597,
+"drehweg_grad": 276.0,
+"kontakt": false,
+"abstand_m": 0.0717,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.489
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 137.76,
+"strecke_m": 9.102,
+"drehweg_grad": 311.6,
+"kontakt": false,
+"abstand_m": 0.0667,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+2.203
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 16.0,
+"strecke_m": 0.864,
+"drehweg_grad": 57.1,
+"kontakt": false,
+"abstand_m": 0.0949,
+"monitor": 1,
+"rpp": 31,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.55
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 125.48,
+"strecke_m": 6.349,
+"drehweg_grad": 371.8,
+"kontakt": false,
+"abstand_m": 0.0874,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+0.8
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 113.03,
+"strecke_m": 5.821,
+"drehweg_grad": 310.1,
+"kontakt": false,
+"abstand_m": 0.0627,
+"monitor": 6,
+"rpp": 118,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 2,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s11_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.288
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 88.15,
+"strecke_m": 2.691,
+"drehweg_grad": 536.5,
+"kontakt": false,
+"abstand_m": 0.0482,
+"monitor": 0,
+"rpp": 34,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.21
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 147.4,
+"strecke_m": 7.855,
+"drehweg_grad": 411.0,
+"kontakt": false,
+"abstand_m": 0.0756,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.077
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 149.81,
+"strecke_m": 8.122,
+"drehweg_grad": 416.8,
+"kontakt": false,
+"abstand_m": 0.099,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 1,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.381
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 103.99,
+"strecke_m": 5.85,
+"drehweg_grad": 276.0,
+"kontakt": false,
+"abstand_m": 0.1171,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.63
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 47.6,
+"strecke_m": 0.935,
+"drehweg_grad": 184.3,
+"kontakt": false,
+"abstand_m": 0.1066,
+"monitor": 1,
+"rpp": 155,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+2.558
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 120.51,
+"strecke_m": 8.365,
+"drehweg_grad": 195.6,
+"kontakt": false,
+"abstand_m": 0.1158,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 1,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s12_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+1.427
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 115.72,
+"strecke_m": 7.08,
+"drehweg_grad": 305.0,
+"kontakt": false,
+"abstand_m": 0.0642,
+"monitor": 0,
+"rpp": 1,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s12_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.3
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 106.37,
+"strecke_m": 6.212,
+"drehweg_grad": 410.9,
+"kontakt": false,
+"abstand_m": 0.059,
+"monitor": 0,
+"rpp": 43,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.339
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 150.92,
+"strecke_m": 8.157,
+"drehweg_grad": 480.4,
+"kontakt": false,
+"abstand_m": 0.0899,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+0.624
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 94.93,
+"strecke_m": 5.33,
+"drehweg_grad": 361.0,
+"kontakt": false,
+"abstand_m": 0.1024,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.345
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 1,
+"dauer_s": 50.82,
+"strecke_m": 1.539,
+"drehweg_grad": 316.3,
+"kontakt": false,
+"abstand_m": 0.0837,
+"monitor": 1,
+"rpp": 108,
+"planer_fehler": 1,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+2.726
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 166.95,
+"strecke_m": 9.465,
+"drehweg_grad": 497.0,
+"kontakt": false,
+"abstand_m": 0.0914,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 1,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s13_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.631
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 137.2,
+"strecke_m": 7.803,
+"drehweg_grad": 482.1,
+"kontakt": false,
+"abstand_m": 0.0878,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s13_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.648
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 135.27,
+"strecke_m": 8.569,
+"drehweg_grad": 308.4,
+"kontakt": false,
+"abstand_m": 0.0787,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.085
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 125.47,
+"strecke_m": 7.709,
+"drehweg_grad": 300.1,
+"kontakt": false,
+"abstand_m": 0.0948,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+}
+},
+"ungueltig_versuche": [],
+"rechenzeit_kern": {
+"planer": 0.0335,
+"tuerweg": 0.0804,
+"regler": 0.0521
+}
+},
+"E5": {
+"schalter": "FE",
+"satz": "alt",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s1_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.169
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 108.23,
+"strecke_m": 5.831,
+"drehweg_grad": 344.0,
+"kontakt": false,
+"abstand_m": 0.0704,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 1,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.513
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 124.37,
+"strecke_m": 7.725,
+"drehweg_grad": 399.5,
+"kontakt": false,
+"abstand_m": 0.0733,
+"monitor": 0,
+"rpp": 1,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.466
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 130.21,
+"strecke_m": 6.309,
+"drehweg_grad": 448.4,
+"kontakt": false,
+"abstand_m": 0.0565,
+"monitor": 1,
+"rpp": 46,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s1_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.423
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 126.65,
+"strecke_m": 5.688,
+"drehweg_grad": 411.9,
+"kontakt": false,
+"abstand_m": 0.1051,
+"monitor": 1,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.645
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 149.25,
+"strecke_m": 8.907,
+"drehweg_grad": 489.2,
+"kontakt": false,
+"abstand_m": 0.0856,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s1_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.311
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 141.56,
+"strecke_m": 8.263,
+"drehweg_grad": 388.4,
+"kontakt": false,
+"abstand_m": 0.0879,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.047
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 106.27,
+"strecke_m": 5.169,
+"drehweg_grad": 447.3,
+"kontakt": false,
+"abstand_m": 0.0995,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.518
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 12,
+"dauer_s": 52.41,
+"strecke_m": 1.248,
+"drehweg_grad": 246.4,
+"kontakt": false,
+"abstand_m": 0.1652,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 24,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.066
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.37,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.2406,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.874
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 83.84,
+"strecke_m": 4.476,
+"drehweg_grad": 201.9,
+"kontakt": false,
+"abstand_m": 0.0912,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.589
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 134.96,
+"strecke_m": 8.31,
+"drehweg_grad": 458.3,
+"kontakt": false,
+"abstand_m": 0.0928,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s2_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.477
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 124.11,
+"strecke_m": 8.006,
+"drehweg_grad": 423.1,
+"kontakt": false,
+"abstand_m": 0.0908,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+2.056
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 1,
+"dauer_s": 20.89,
+"strecke_m": 0.779,
+"drehweg_grad": 52.2,
+"kontakt": false,
+"abstand_m": 0.0479,
+"monitor": 5,
+"rpp": 97,
+"planer_fehler": 1,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.549
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 54.06,
+"strecke_m": 2.171,
+"drehweg_grad": 139.8,
+"kontakt": false,
+"abstand_m": 0.0728,
+"monitor": 1,
+"rpp": 96,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.501
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 12,
+"dauer_s": 117.53,
+"strecke_m": 5.506,
+"drehweg_grad": 325.3,
+"kontakt": false,
+"abstand_m": 0.1175,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 12,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s3_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.344
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 140.75,
+"strecke_m": 6.852,
+"drehweg_grad": 458.2,
+"kontakt": false,
+"abstand_m": 0.0678,
+"monitor": 0,
+"rpp": 22,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s3_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.87,
+1.186
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 15.11,
+"strecke_m": 0.0,
+"drehweg_grad": 0.0,
+"kontakt": false,
+"abstand_m": 0.2777,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 10,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s3_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.337
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 135.29,
+"strecke_m": 7.867,
+"drehweg_grad": 396.1,
+"kontakt": false,
+"abstand_m": 0.1123,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+0.668
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 91.63,
+"strecke_m": 5.292,
+"drehweg_grad": 178.2,
+"kontakt": false,
+"abstand_m": 0.0687,
+"monitor": 0,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.649
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 30.81,
+"strecke_m": 1.08,
+"drehweg_grad": 195.0,
+"kontakt": false,
+"abstand_m": 0.1083,
+"monitor": 1,
+"rpp": 35,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.735
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 122.39,
+"strecke_m": 7.031,
+"drehweg_grad": 303.9,
+"kontakt": false,
+"abstand_m": 0.0845,
+"monitor": 1,
+"rpp": 30,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s4_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.531
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 121.68,
+"strecke_m": 7.14,
+"drehweg_grad": 329.6,
+"kontakt": false,
+"abstand_m": 0.1024,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s4_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.574
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 117.39,
+"strecke_m": 7.626,
+"drehweg_grad": 266.0,
+"kontakt": false,
+"abstand_m": 0.0617,
+"monitor": 0,
+"rpp": 9,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s4_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+0.853
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 117.67,
+"strecke_m": 6.861,
+"drehweg_grad": 292.5,
+"kontakt": false,
+"abstand_m": 0.0751,
+"monitor": 0,
+"rpp": 5,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+}
+},
+"ungueltig_versuche": [],
+"rechenzeit_kern": {
+"planer": 0.0323,
+"tuerweg": 0.0835,
+"regler": 0.0501
+}
+},
+"N-E5": {
+"schalter": "FE",
+"satz": "neu",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s5_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.311
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 90.64,
+"strecke_m": 5.469,
+"drehweg_grad": 258.7,
+"kontakt": false,
+"abstand_m": 0.106,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+1.49
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 5,
+"dauer_s": 20.57,
+"strecke_m": 0.0,
+"drehweg_grad": 50.9,
+"kontakt": false,
+"abstand_m": 0.1794,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 5,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+2.269
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 149.27,
+"strecke_m": 8.33,
+"drehweg_grad": 484.4,
+"kontakt": false,
+"abstand_m": 0.1168,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+]
+],
+"wiederholt": false
+},
+"g4s5_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.444
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 120.02,
+"strecke_m": 6.816,
+"drehweg_grad": 377.1,
+"kontakt": false,
+"abstand_m": 0.111,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+]
+],
+"wiederholt": false
+},
+"g4s5_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.433
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 1,
+"dauer_s": 92.03,
+"strecke_m": 6.257,
+"drehweg_grad": 164.8,
+"kontakt": false,
+"abstand_m": 0.1096,
+"monitor": 20,
+"rpp": 31,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s5_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+0.991
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 110.73,
+"strecke_m": 7.439,
+"drehweg_grad": 196.7,
+"kontakt": false,
+"abstand_m": 0.0939,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.81,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.037
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 106.03,
+"strecke_m": 5.625,
+"drehweg_grad": 455.1,
+"kontakt": false,
+"abstand_m": 0.1099,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.35
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 2,
+"dauer_s": 93.91,
+"strecke_m": 4.848,
+"drehweg_grad": 329.1,
+"kontakt": false,
+"abstand_m": 0.0582,
+"monitor": 3,
+"rpp": 33,
+"planer_fehler": 4,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+2.544
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 147.14,
+"strecke_m": 8.282,
+"drehweg_grad": 407.9,
+"kontakt": false,
+"abstand_m": 0.0848,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+]
+],
+"wiederholt": false
+},
+"g4s6_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.124
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 111.28,
+"strecke_m": 6.21,
+"drehweg_grad": 393.9,
+"kontakt": false,
+"abstand_m": 0.0986,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+true
+]
+],
+"wiederholt": false
+},
+"g4s6_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.085
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 124.04,
+"strecke_m": 7.282,
+"drehweg_grad": 461.7,
+"kontakt": false,
+"abstand_m": 0.0727,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s6_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.37
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 94.81,
+"strecke_m": 5.684,
+"drehweg_grad": 358.9,
+"kontakt": false,
+"abstand_m": 0.0568,
+"monitor": 0,
+"rpp": 33,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+2.07
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 17.23,
+"strecke_m": 0.835,
+"drehweg_grad": 79.1,
+"kontakt": false,
+"abstand_m": 0.0871,
+"monitor": 1,
+"rpp": 30,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.485
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 138.03,
+"strecke_m": 7.608,
+"drehweg_grad": 390.3,
+"kontakt": false,
+"abstand_m": 0.0708,
+"monitor": 0,
+"rpp": 2,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s7_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+2.745
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 185.32,
+"strecke_m": 11.35,
+"drehweg_grad": 501.7,
+"kontakt": false,
+"abstand_m": 0.0836,
+"monitor": 0,
+"rpp": 4,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s7_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.87,
+2.028
+],
+"klasse": "standort",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 142.28,
+"strecke_m": 8.835,
+"drehweg_grad": 365.4,
+"kontakt": false,
+"abstand_m": 0.0607,
+"monitor": 1,
+"rpp": 7,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s7_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.87,
+0.43
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 31.41,
+"strecke_m": 0.87,
+"drehweg_grad": 248.7,
+"kontakt": false,
+"abstand_m": 0.046,
+"monitor": 1,
+"rpp": 39,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": true
+},
+"g4s9_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.534
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 110.25,
+"strecke_m": 5.995,
+"drehweg_grad": 407.7,
+"kontakt": false,
+"abstand_m": 0.0702,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.311
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 123.08,
+"strecke_m": 6.594,
+"drehweg_grad": 448.3,
+"kontakt": false,
+"abstand_m": 0.0919,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+2.754
+],
+"klasse": "angekommen",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 1,
+"dauer_s": 133.34,
+"strecke_m": 7.575,
+"drehweg_grad": 388.7,
+"kontakt": false,
+"abstand_m": 0.0734,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 2,
+"regler_takt_verfehlt": 1,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s9_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+0.789
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 108.19,
+"strecke_m": 5.847,
+"drehweg_grad": 340.7,
+"kontakt": false,
+"abstand_m": 0.1057,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s9_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.233
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 138.43,
+"strecke_m": 7.755,
+"drehweg_grad": 506.0,
+"kontakt": false,
+"abstand_m": 0.1034,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s9_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.357
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 118.65,
+"strecke_m": 5.852,
+"drehweg_grad": 499.1,
+"kontakt": false,
+"abstand_m": 0.0679,
+"monitor": 1,
+"rpp": 30,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+}
+},
+"ungueltig_versuche": [
+"g4s7_west_nordb",
+"g4s7_west_suedb",
+"g4s7_west_nordb"
+],
+"rechenzeit_kern": {
+"planer": 0.029,
+"tuerweg": 0.0829,
+"regler": 0.0482
+}
+},
+"B-E5": {
+"schalter": "FE",
+"satz": "best",
+"feld_cm": 2.5,
+"laeufe": {
+"g4s10_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.879
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 107.9,
+"strecke_m": 6.518,
+"drehweg_grad": 252.6,
+"kontakt": false,
+"abstand_m": 0.0838,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.419
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 110.44,
+"strecke_m": 5.55,
+"drehweg_grad": 422.7,
+"kontakt": false,
+"abstand_m": 0.0975,
+"monitor": 1,
+"rpp": 31,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+2.664
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 140.4,
+"strecke_m": 8.403,
+"drehweg_grad": 378.0,
+"kontakt": false,
+"abstand_m": 0.1331,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+true
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s10_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+0.742
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 121.11,
+"strecke_m": 6.707,
+"drehweg_grad": 370.8,
+"kontakt": false,
+"abstand_m": 0.0725,
+"monitor": 0,
+"rpp": 19,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+true
+],
+[
+0.72,
+false
+],
+[
+0.78,
+true
+]
+],
+"wiederholt": false
+},
+"g4s10_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+1.767
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 15.19,
+"strecke_m": 0.287,
+"drehweg_grad": 74.3,
+"kontakt": false,
+"abstand_m": 0.0481,
+"monitor": 0,
+"rpp": 61,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s10_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.72,
+0.533
+],
+"klasse": "standort",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 108.01,
+"strecke_m": 7.083,
+"drehweg_grad": 233.3,
+"kontakt": false,
+"abstand_m": 0.0771,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.81,
+false
+],
+[
+0.69,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.78,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_norda_west": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+2.204
+],
+"klasse": "planer",
+"letzter_abbruch": "planer",
+"planer_abbrueche": 4,
+"dauer_s": 27.75,
+"strecke_m": 0.864,
+"drehweg_grad": 60.5,
+"kontakt": false,
+"abstand_m": 0.0897,
+"monitor": 1,
+"rpp": 32,
+"planer_fehler": 8,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_nordb_sueda": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.562
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 123.51,
+"strecke_m": 6.308,
+"drehweg_grad": 340.2,
+"kontakt": false,
+"abstand_m": 0.0864,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_ost_norda": {
+"an": false,
+"ende_naechste_tuer": [
+0.78,
+0.712
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 115.31,
+"strecke_m": 5.763,
+"drehweg_grad": 324.1,
+"kontakt": false,
+"abstand_m": 0.0949,
+"monitor": 1,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s11_sueda_ost": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.553
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 62.98,
+"strecke_m": 2.344,
+"drehweg_grad": 183.4,
+"kontakt": false,
+"abstand_m": 0.0515,
+"monitor": 9,
+"rpp": 74,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_west_nordb": {
+"an": true,
+"ende_naechste_tuer": [
+0.72,
+1.21
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 143.59,
+"strecke_m": 7.856,
+"drehweg_grad": 428.5,
+"kontakt": false,
+"abstand_m": 0.0966,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s11_west_suedb": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.336
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 124.53,
+"strecke_m": 6.619,
+"drehweg_grad": 368.9,
+"kontakt": false,
+"abstand_m": 0.0495,
+"monitor": 4,
+"rpp": 37,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+1.37
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 103.36,
+"strecke_m": 5.831,
+"drehweg_grad": 273.6,
+"kontakt": false,
+"abstand_m": 0.104,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.567
+],
+"klasse": "planer",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 47.52,
+"strecke_m": 0.993,
+"drehweg_grad": 178.1,
+"kontakt": false,
+"abstand_m": 0.0557,
+"monitor": 0,
+"rpp": 165,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.78,
+2.565
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 134.19,
+"strecke_m": 8.541,
+"drehweg_grad": 217.1,
+"kontakt": false,
+"abstand_m": 0.0842,
+"monitor": 0,
+"rpp": 3,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+true
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s12_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.81,
+1.427
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 111.35,
+"strecke_m": 6.977,
+"drehweg_grad": 274.7,
+"kontakt": false,
+"abstand_m": 0.0876,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+false
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+true
+],
+[
+0.66,
+false
+],
+[
+0.81,
+true
+]
+],
+"wiederholt": false
+},
+"g4s12_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.69,
+0.325
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 116.9,
+"strecke_m": 6.163,
+"drehweg_grad": 440.4,
+"kontakt": false,
+"abstand_m": 0.0506,
+"monitor": 0,
+"rpp": 116,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+false
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s12_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.66,
+1.305
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 150.03,
+"strecke_m": 8.167,
+"drehweg_grad": 453.9,
+"kontakt": false,
+"abstand_m": 0.0856,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.78,
+true
+],
+[
+0.78,
+false
+],
+[
+0.69,
+false
+],
+[
+0.72,
+false
+],
+[
+0.66,
+true
+],
+[
+0.81,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_norda_west": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+0.668
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 94.0,
+"strecke_m": 5.413,
+"drehweg_grad": 359.8,
+"kontakt": false,
+"abstand_m": 0.0812,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_nordb_sueda": {
+"an": false,
+"ende_naechste_tuer": [
+0.66,
+0.41
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 39.83,
+"strecke_m": 1.418,
+"drehweg_grad": 247.7,
+"kontakt": false,
+"abstand_m": 0.0483,
+"monitor": 0,
+"rpp": 60,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_ost_norda": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+2.741
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 164.36,
+"strecke_m": 9.519,
+"drehweg_grad": 486.5,
+"kontakt": false,
+"abstand_m": 0.0912,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+true
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s13_sueda_ost": {
+"an": true,
+"ende_naechste_tuer": [
+0.87,
+1.6
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 135.9,
+"strecke_m": 7.656,
+"drehweg_grad": 476.6,
+"kontakt": false,
+"abstand_m": 0.1045,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+false
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+true
+],
+[
+0.69,
+false
+],
+[
+0.87,
+true
+]
+],
+"wiederholt": false
+},
+"g4s13_west_nordb": {
+"an": false,
+"ende_naechste_tuer": [
+0.87,
+0.425
+],
+"klasse": "regler",
+"letzter_abbruch": "regler",
+"planer_abbrueche": 0,
+"dauer_s": 103.66,
+"strecke_m": 6.418,
+"drehweg_grad": 240.0,
+"kontakt": false,
+"abstand_m": 0.1004,
+"monitor": 4,
+"rpp": 34,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+false
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+},
+"g4s13_west_suedb": {
+"an": true,
+"ende_naechste_tuer": [
+0.69,
+1.075
+],
+"klasse": "angekommen",
+"letzter_abbruch": null,
+"planer_abbrueche": 0,
+"dauer_s": 123.47,
+"strecke_m": 7.687,
+"drehweg_grad": 308.6,
+"kontakt": false,
+"abstand_m": 0.0867,
+"monitor": 0,
+"rpp": 0,
+"planer_fehler": 0,
+"regler_takt_verfehlt": 0,
+"tueren": [
+[
+0.87,
+true
+],
+[
+0.87,
+false
+],
+[
+0.66,
+false
+],
+[
+0.72,
+false
+],
+[
+0.69,
+true
+],
+[
+0.87,
+false
+]
+],
+"wiederholt": false
+}
+},
+"ungueltig_versuche": [],
+"rechenzeit_kern": {
+"planer": 0.0318,
+"tuerweg": 0.0843,
+"regler": 0.0508
 }
 }
 }

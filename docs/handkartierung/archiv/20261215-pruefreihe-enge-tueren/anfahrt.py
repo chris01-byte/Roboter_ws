@@ -11,7 +11,7 @@ Je gültiger Fahrt und je Tür bis 0,80 m, die auf dem Weg der Fahrt liegt
 - durch die Tür: ja/nein
 
 Liest die Laufordner der Prüfreihe (Arbeitsordner der Cloud-Sitzung, nicht
-abgelegt). Aufruf: LAEUFE_ORDNER=<Ordner> python3 anfahrt.py [anfahrten.json] > anfahrt.txt
+abgelegt). Aufruf: python3 anfahrt.py [anfahrten.json] > anfahrt.txt
 Ergebnis abgelegt in anfahrt.txt (PRUEFBERICHT_ENGE_TUEREN.md, Abschnitt 5.10).
 """
 import glob
@@ -33,6 +33,9 @@ VARIANTEN = {
     'F+G+T 1.Bau': ['a_tw2', 'n_tw2'],
     'F+P alt': ['v10', 'n_v10'],
     'F+G+P alt': ['v11', 'n_v11'],
+    'F+E': ['a_e1', 'n_e1', 'b_e1'],
+    'F+E2': ['a_e2', 'n_e2', 'b_e2'],
+    'F+E4': ['a_e4', 'n_e4', 'b_e4'],
 }
 ABSTAENDE = (0.60, 0.45, 0.35)
 NAH_QUER = 0.6

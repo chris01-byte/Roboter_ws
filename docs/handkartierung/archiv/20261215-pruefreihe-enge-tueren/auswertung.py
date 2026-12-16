@@ -459,6 +459,51 @@ if len(BEST) >= 2:
     vergleiche(Z, alle12, [(n, 'F') for n in Z if n != 'F']
                + [(n, 'F+LR') for n in ('F+G+T neu',) if n in Z], rng)
 
+# --- 5c. Einparken (KONZEPT 10.32), alle zwölf Grundrisse ----------------------------
+EINPARKEN = [('heute', ('GL3', 'N-heute', 'B-heute')), ('F', ('V3', 'N-V3', 'B-V3')),
+             ('F+LR', ('V9', 'N-V9', 'B-V9')), ('F+G+T neu', ('T5', 'N-T5', 'B-T5')),
+             ('F+E', ('E1', 'N-E1', 'B-E1')), ('F+E2', ('E2', 'N-E2', 'B-E2')),
+             ('F+E4', ('E4', 'N-E4', 'B-E4')), ('F+E5', ('E5', 'N-E5', 'B-E5'))]
+EINPARKEN = [(k, r) for k, r in EINPARKEN if all(n in R for n in r)]
+if any(k.startswith('F+E') for k, _ in EINPARKEN):
+    E = {}
+    for k, reihen in EINPARKEN:
+        E[k] = {}
+        for n in reihen:
+            E[k].update(R[n]['laeufe'])
+    szen_e = sorted(set.intersection(*[set(v) for v in E.values()]))
+    print(f'### Einparken: alle zwölf Grundrisse ({len(szen_e)} gemeinsame gültige Fahrten, '
+          'je eine Reihe)\n')
+    tabelle([(k, {s: E[k][s] for s in szen_e}) for k in E])
+    print('Je Grundriss angekommen:\n')
+    print('| Grundriss | ' + ' | '.join(E) + ' |')
+    print('|---|' + '---|' * len(E))
+    for nr in sorted({grundriss(s) for s in szen_e}):
+        print(f'| {nr} | ' + ' | '.join(
+            f"{sum(E[k][s]['an'] for s in szen_e if grundriss(s) == nr)} von "
+            f"{sum(1 for s in szen_e if grundriss(s) == nr)}" for k in E) + ' |')
+    print()
+    for teil, nummern in (('Grundrisse 1 bis 9', set(range(1, 10))),
+                          ('unbenutzte Grundrisse 10 bis 13', set(range(10, 14)))):
+        auswahl = [s for s in szen_e if grundriss(s) in nummern]
+        print(f'- {teil} (von {len(auswahl)}): ' + ', '.join(
+            f"{k} {sum(E[k][s]['an'] for s in auswahl)}" for k in E))
+    print()
+    rng = np.random.default_rng(SAMEN)
+    vergleiche(E, szen_e, [(k, 'F') for k in E if k != 'F']
+               + [(k, 'F+LR') for k in E if k.startswith('F+E')], rng)
+    print('Fahrzeit und Drehweg (nur Fahrten, die in beiden ankamen):\n')
+    for k in E:
+        if not k.startswith('F+E'):
+            continue
+        for b in ('F', 'F+LR'):
+            ko = kosten(E, szen_e, k, b)
+            if ko:
+                print(f'- {k} gegen {b}: {ko[0]} Fahrten, Fahrzeit {ko[1]:+.0f} % (Mittel '
+                      f'{ko[2]:+.0f} %), Drehweg {ko[3]:+.0f} % (Mittel {ko[4]:+.0f} %), '
+                      f'Median des Unterschieds {ko[5]:+.0f} s und {ko[6]:+.0f}°')
+    print()
+
 # --- 6. Summen ------------------------------------------------------------------
 print('### Summen\n')
 print('Reihen:', len(R), '| gültige Fahrten:', sum(len(r['laeufe']) for r in R.values()),

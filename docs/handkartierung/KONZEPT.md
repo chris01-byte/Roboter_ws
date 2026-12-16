@@ -1025,6 +1025,38 @@ Reihen, 868 gültige Fahrten, keine Berührung.
   (ein Wert im Profil, Vertragstest) und darauf `bau/tuerweg-start`
   (Schalter `tuerweg` in Start, Startskript, Prüfung und Simulation).
 
+### 2.37 Einparken vor engen Türen (Simulation, 16.12.2026)
+
+Nach der Entscheidung 10.32; alle Zahlen im
+[Prüfbericht](PRUEFBERICHT_ENGE_TUEREN.md), Abschnitte 5.10 und 5.11.
+
+- **Befund vorher (5.10):** Mittig und gerade vor einer engen Tür kommt
+  Amadeus fast immer durch (33 von 37), er kommt aber fast nie so an (37
+  von 217), auch mit dem Türweg nicht: RPP schneidet die Ecke vor der Tür ab.
+- **Gebaut:** Regel `einparken.py`, Knoten `tuerweg_planer` mit `art
+  einparken` (Etappe bis zum Parkpunkt auf der Türachse, dort Drehen und
+  Warten auf Stillstand, dann gerade hindurch; Prüfdienst `is_path_valid`
+  als Zwischenstelle, damit die beendete Etappe zur nächsten führt), Bäume
+  mit Etappen bis zum echten Ziel. Tests mit Gegenprobe.
+- **Ergebnis (Fassung E4):** An engen Türen im Median 2 cm neben der Mitte
+  und 2° schräg; auf allen zwölf Grundrissen 46 statt 33 von 69 mit feinen
+  Feldern (gesichert, auch auf den unbenutzten vorn: 17 gegen 15), durch
+  66-cm-Türen 15 statt 6 von 21, keine Berührung in 282 Fahrten mit
+  Einparken; Schutzszenarien wie bisher; rund +12 s und +29° je Fahrt.
+- **Was die Simulation lehrte:** Der Antrieb läuft nach einer Drehung auf
+  der Stelle nach (erster Probelauf: 15° Überdrehen, Halt vor der Tür) –
+  darum das Warten auf Stillstand. Der Parkpunkt darf beim Neuplanen nicht
+  wandern. Eine Prüfung der geraden Strecke am Planer vorbei (E5) nahm den
+  zweiten Versuch in der Tür und wurde zurückgenommen.
+- **Offen:** Neuplanen mitten in einer 66-cm-Tür durch die Wegprüfung des
+  Baums mit dem Kreis des Planers; Einparken nur mit Platz zum Drehen
+  (Flure ab rund 1,10 m); „Weg versperrt“, wenn der Planer die nächste
+  enge Tür für zu hält.
+- **Fertig auf dem lokalen Zweig `bau/einparken-start`** (nicht gepusht,
+  K-6p): feine Felder und Schalter `einparken` in Start, Startskript,
+  Prüfung und Simulation; in der Simulation über den echten Start geprüft
+  (Schalter wirksam in 12 von 12 Fahrten).
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -2435,6 +2467,12 @@ Vorgaben für den Bau (Agent, in der Cloud):
   (Profil und Start liegen in `robot_bringup`). Am Roboter sollen die
   gebauten Schalter ein- und ausgeschaltet werden, um Simulation und
   Wirklichkeit zu vergleichen.
+
+Nachtrag 16.12.2026 (Agent): Gebaut und auf allen zwölf Grundrissen
+geprüft (2.37, Prüfbericht 5.11): 46 statt 33 von 69 gegen die feinen Felder
+allein, gesichert. Der Schalter für den Roboter liegt fertig auf dem lokalen
+Zweig `bau/einparken-start`; er kommt nach dem Bericht zu K-6p auf den
+Branch, dann folgt der Fahrauftrag (feine Felder, Einparken an und aus).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

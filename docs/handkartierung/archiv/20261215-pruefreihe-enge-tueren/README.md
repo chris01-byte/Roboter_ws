@@ -24,7 +24,8 @@ Daten zum [Prüfbericht](../../PRUEFBERICHT_ENGE_TUEREN.md), Auftrag KONZEPT
 - `kiste.json`: Szenario „Kiste erscheint auf dem Weg“, je Variante sechs
   Läufe.
 - `anfahrt.py`, `anfahrt.txt`, `anfahrten.json`: Nachauswertung „Kommt er
-  wirklich gerade an?“ (Bericht 5.10). Je Anfahrt an einer Tür bis 0,80 m
+  wirklich gerade an?“ (Bericht 5.10, seit 5.11 mit den Reihen des
+  Einparkens). Je Anfahrt an einer Tür bis 0,80 m
   Versatz zur Türmitte und Winkel 0,60/0,45/0,35 m vor der Türebene,
   Einlenken, nächste Stelle, durch ja/nein. Das Skript liest die Laufordner
   (nicht abgelegt); `anfahrten.json` ist seine Zeilenausgabe, `anfahrt.txt`
@@ -36,7 +37,12 @@ F+G+N+P; V15 und V16 F+G+P mit 2,0 und 3,5 cm; V17 F+L; mit `N-` davor
 dieselbe Variante auf den neuen Grundrissen (N-V18: F+R), mit `B-` auf den
 Grundrissen 10 bis 13 (B-heute, B-V3, B-V9, B-T5). Neuer Türweg (KONZEPT
 10.31, Schalter T): T1 F+T, T2 F+G+T (erster Bau), T5 F+G+T nach der
-Berichtigung (Wandrauschen, Gang in einer Linie).
+Berichtigung (Wandrauschen, Gang in einer Linie). Einparken (KONZEPT 10.32,
+Schalter E, Bericht 5.11): E1, E2, E4, E5 je F+E auf allen zwölf
+Grundrissen (ohne Vorsilbe 1 bis 4, `N-` 5, 6, 7, 9, `B-` 10 bis 13); E4 ist
+die maßgebliche Fassung, E5 wurde zurückgenommen. Seit 5.11 stehen die
+Szenarien (`szenarien.json`) und die Kiste (`kiste.json`) auch mit E4 im
+Archiv, und die Summen in `tabellen.md` zählen alle 49 Reihen.
 
 Schalter: F feine Felder der lokalen Kostenkarte (2,5 cm; `feld_cm` nennt
 Abweichungen), N ohne Polster, G Planer-Grenze 0,25 m, P Türanflug-Weg

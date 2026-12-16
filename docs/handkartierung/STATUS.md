@@ -3,9 +3,23 @@
 **16.12.2026 (spät): Einparken vor engen Türen** (Christopher: „Ja, ich
 baue und simuliere das Einparken vor engen Türen …“, KONZEPT 10.32). Anlass
 ist die Nachauswertung (Prüfbericht 5.10): Mittig und gerade kommt Amadeus
-fast immer durch, kommt aber fast nie so an. Gebaut wird in der Cloud, mit
-Schalter (Vorgabe aus), geprüft auf den zwölf Grundrissen; danach feine
-Felder und Einparken am Roboter, frühestens nach dem Bericht zu K-6p.
+fast immer durch, kommt aber fast nie so an. Nur Simulation; kein Auftrag
+am Roboter, K-6p bleibt wie festgehalten.
+- **Gebaut und gepusht** (`robot_navigation`: `einparken.py`, Knoten
+  `tuerweg_planer` mit `art einparken`; `mission_manager`: Bäume mit
+  Etappen), in keinem Start verdrahtet. Tests mit Gegenprobe.
+- **Ergebnis (KONZEPT 2.37, Prüfbericht 5.11):** mit feinen Feldern auf
+  allen zwölf Grundrissen 46 statt 33 von 69 (gesichert; unbenutzte 17
+  gegen 15), durch 66-cm-Türen 15 statt 6 von 21, an engen Türen im Median
+  2 cm neben der Mitte; keine Berührung; Schutzszenarien wie bisher; rund
+  +12 s und +29° je Fahrt. Offen: Neuplanen mitten in einer 66-cm-Tür.
+- **Lokal fertig, nicht gepusht (K-6p):** `bau/einparken-start` = feine
+  Felder und Schalter `einparken` in Start, Startskript, Prüfung und
+  Simulation; über den echten Start in der Simulation geprüft.
+- **Nächster Schritt:** Bericht zu K-6p; danach pushe ich
+  `bau/einparken-start` und schreibe den Fahrauftrag „feine Felder und
+  Einparken am Roboter“ (Schalter an und aus, Küchentür), mit eigener
+  Freigabe für die Fahrten.
 
 **15.12.2026 (Abend): Türmessung** (Christopher: „Ja, messe, woran der
 Regler in den engen Türen genau scheitert.“, KONZEPT 10.27). Nur
