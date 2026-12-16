@@ -536,3 +536,91 @@ def test_eine_fehlende_messung_trennt_die_engstelle_nicht(monkeypatch):
     assert st[0]['vor'] + st[0]['hinter'] == pytest.approx(0.4, abs=0.06)
     teile, _befund = tw.tuerweg_plan(karte(d), kosten(d), weg, weg[0], weg[-1])
     assert teile is not None
+
+
+def test_abstand_zu_belegt():
+    d = feld(1.0)
+    d[10, 10] = 100                                  # Feld um (0,525, 0,525)
+    g = karte(d)
+    assert g.abstand_zu_belegt(0.525, 0.525) == pytest.approx(0.0)
+    assert g.abstand_zu_belegt(0.725, 0.525) == pytest.approx(0.2)
+    assert g.abstand_zu_belegt(-1.0, 0.5) == 0.0                 # außerhalb: wie belegt
+
+
+def test_laserrauschen_an_den_pfosten_sperrt_die_gerade_nicht():
+    """Der Laser markiert die Pfosten einer 0,66-m-Tür bis zwei Felder in die Öffnung
+    hinein (Rauschen, Raster). Das gehört zur Wand der Karte, nicht zu einem neuen
+    Hindernis: Die gerade Strecke bleibt. Ein Feld weiter in der Öffnung ist neu."""
+    d = wand_mit_tuer(tuer_von=1.0, tuer_bis=1.66)
+    k = d.copy()
+    setze(k, 1.0, 1.10, 2.0, 2.2, 100)               # zwei Felder Rauschen links
+    setze(k, 1.56, 1.66, 2.0, 2.2, 100)              # und rechts
+    weg = tw.gerade((1.33, 0.5), (1.33, 3.5))
+    teile, befund = tw.tuerweg_plan(karte(d), kosten(k), weg, weg[0], weg[-1])
+    assert teile is not None and 'bleibt' not in befund[0]
+    # Gegenprobe: mit der ganzen Kostenkarte als Hindernis wäre die Strecke belegt
+    voll = tw.Gitter(k.ravel(), k.shape[1], k.shape[0], AUFL, 0.0, 0.0, belegt_ab=100)
+    _a, vor, hinter = teile[1]
+    assert not tw.kontur_frei(voll, vor, hinter)
+    # ein Feld weiter in der Öffnung ist ein neues Hindernis
+    setze(k, 1.10, 1.15, 2.05, 2.1, 100)
+    teile, befund = tw.tuerweg_plan(karte(d), kosten(k), weg, weg[0], weg[-1])
+    assert teile is None and befund[0]['bleibt'] == tw.GRUND_BELEGT
+
+
+def test_neu_abstand_aus_rastern_und_rauschen():
+    g5, g3 = karte(feld(1.0)), karte(feld(1.02, 0.03), 0.03)
+    assert tw.neu_abstand_m(g5, g3) == pytest.approx(0.05 + 0.015 + tw.LASER_RAUSCHEN_M)
+    assert 0.02 <= tw.LASER_RAUSCHEN_M <= 0.04
+
+
+def test_gespeicherte_karte_im_streifen_bleibt_weg_des_planers(monkeypatch):
+    """Ein Pfeiler der Karte hinter der Tür, 0,17 m neben der Achse: Die Kontur
+    streifte ihn auf der geraden Strecke (Engstelle fest vorgegeben, damit nur die
+    Prüfung des Streifens wirkt)."""
+    d = wand_mit_tuer()                              # Achse x = 1,35
+    setze(d, 1.52, 1.57, 2.45, 2.5, 100)
+    st = {'mitte': (1.35, 2.1), 'achse': (0.0, 1.0), 'breite': 0.7, 'vor': 0.1,
+          'hinter': 0.1, 'weg_m': 1.6}
+    monkeypatch.setattr(tw, 'engstellen', lambda _k, _w: [dict(st)])
+    weg = tw.gerade((1.35, 0.5), (1.35, 3.5))
+    teile, befund = tw.tuerweg_plan(karte(d), kosten(d), weg, weg[0], weg[-1])
+    assert teile is None and befund[0]['bleibt'] == tw.GRUND_KARTE
+    # Gegenprobe ohne Pfeiler: gerade
+    d = wand_mit_tuer()
+    teile, befund = tw.tuerweg_plan(karte(d), kosten(d), weg, weg[0], weg[-1])
+    assert teile is not None and 'bleibt' not in befund[0]
+
+
+def test_gang_zwischen_moebeln_wird_eine_engstelle():
+    """Zwei Engstellen in einer Linie dicht hintereinander (Schrankpaar, dann Tür):
+    eine gerade Strecke durch beide statt keiner."""
+    d = wand_mit_tuer(tuer_von=1.0, tuer_bis=1.72, wand_y=(1.8, 1.9))
+    X, Y = mitten(d)
+    d[(Y >= 2.25) & (Y <= 2.35) & ~((X >= 1.0) & (X <= 1.72))] = 100
+    weg = tw.gerade((1.36, 0.4), (1.36, 3.7))
+    roh = tw.engstellen(karte(d), weg)
+    assert len(roh) == 2 and tw.dicht_folgend(roh[0], roh[1])
+    teile, befund = tw.tuerweg_plan(karte(d), kosten(d), weg, weg[0], weg[-1])
+    assert [t[0] for t in teile] == ['planer', 'gerade', 'planer']
+    assert len(befund) == 1 and befund[0]['teile'] == 2 and 'bleibt' not in befund[0]
+    _a, vor, hinter = teile[1]
+    assert vor[1] < 1.8 - 0.2 and hinter[1] > 2.35 + 0.2
+    assert vor[0] == pytest.approx(1.36, abs=0.04) and hinter[0] == pytest.approx(1.36, abs=0.04)
+
+
+def test_zusammenfassen_nur_in_einer_linie():
+    a = {'mitte': (0.0, 0.0), 'achse': (0.0, 1.0), 'breite': 0.7, 'vor': 0.05, 'hinter': 0.05,
+         'weg_m': 1.0}
+    gerade = dict(a, mitte=(0.0, 0.5), weg_m=1.5)
+    eine = tw.zusammenfassen(a, gerade)
+    assert eine['mitte'] == pytest.approx((0.0, 0.25)) and eine['achse'] == pytest.approx((0, 1))
+    assert eine['vor'] == pytest.approx(0.3) and eine['hinter'] == pytest.approx(0.3)
+    assert eine['teile'] == 2 and eine['breite'] == 0.7
+    schraeg = dict(a, achse=(math.sin(math.radians(20)), math.cos(math.radians(20))),
+                   mitte=(0.0, 0.5), weg_m=1.5)
+    assert tw.zusammenfassen(a, schraeg) is None                 # Achsen 20 Grad auseinander
+    versetzt = dict(a, mitte=(0.2, 0.5), weg_m=1.5)
+    assert tw.zusammenfassen(a, versetzt) is None                # Mitten 22 Grad neben der Achse
+    lang = dict(a, mitte=(0.0, 2.5), hinter=0.1, weg_m=3.5)
+    assert tw.zusammenfassen(a, lang) is None                    # länger als ein Flur

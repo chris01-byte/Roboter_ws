@@ -13,9 +13,12 @@ Grundsätze:
 - **Nur die gespeicherte Karte bestimmt, was eine Engstelle ist.** Ein
   Hindernis, das nur der Laser sieht (eine Kiste, ein Mensch), macht keine Tür;
   um solche Hindernisse plant weiter allein der Planer (Umfahren, 10.11).
-- **Im Zweifel der Weg des Planers.** Die gerade Strecke gilt nur, wenn in der
-  aktuellen Kostenkarte (gespeicherte Karte und Laser) nichts in der Kontur
-  liegt, die Amadeus auf ihr überstreicht. Sonst, und bei jeder Unklarheit
+- **Im Zweifel der Weg des Planers.** Die gerade Strecke gilt nur, wenn im
+  Streifen, den die gepolsterte Kontur auf ihr überstreicht, weder die
+  gespeicherte Karte etwas belegt noch die aktuelle Kostenkarte ein neues
+  Hindernis zeigt (eines, das nicht schon zu einer Wand der Karte gehört:
+  Der Laser markiert eine Wand nicht genau an ihrer Kante). Sonst, und bei
+  jeder Unklarheit
   (keine Karte, kein freier Punkt davor oder dahinter, lange Engstelle),
   bleibt für diese Engstelle der Weg des Planers.
 - **Allgemein (KONZEPT 10.14):** kein Wert einer Wohnung. Jede Grenze unten
@@ -56,6 +59,11 @@ KARTE_BELEGT_AB = 65
 # Belegt in der aktuellen Kostenkarte (0..100): nur das Hindernis selbst (100).
 # 99 heißt „näher als der Kreis des Planers“ und ist kein Hindernis.
 KOSTEN_HINDERNIS = 100
+# Rauschen des Lasers an einer Wand (STL27L: rund 1 bis 3 cm). Ein belegtes Feld
+# der Kostenkarte zählt nur dann als neues Hindernis, wenn es weiter als ein Feld
+# der Kostenkarte, ein halbes Feld der Karte und dieses Rauschen von jeder Wand
+# der gespeicherten Karte entfernt liegt (neu_abstand_m); näher gehört es zu ihr.
+LASER_RAUSCHEN_M = 0.03
 
 # --- Gerade Strecke -----------------------------------------------------------
 # Vorlauf vor und hinter der Engstelle, gezählt ab ihrem Anfang und Ende:
@@ -102,11 +110,21 @@ UMKREIS_MAX_M = 1.0
 # der Planer musste zu einem Vorlaufpunkt einen Umweg nehmen.
 UMWEG_FAKTOR = 1.3
 UMWEG_FEST_M = 1.0
+# Zwei Engstellen dicht hintereinander (ein Gang zwischen Möbeln, eine Tür in
+# einer Nische) werden eine, wenn sie in einer Linie liegen: Ihre Achsen und die
+# Linie zwischen ihren Mitten weichen höchstens so weit voneinander ab (mehr ist
+# eine Kurve, durch die keine gerade Strecke führt). Ob die gerade Strecke dann
+# frei ist, prüft kontur_frei wie bei jeder Engstelle.
+ZUSAMMEN_WINKEL_GRAD = 15.0
+# Länger als zwei tiefe Laibungen mit Vorraum wird eine zusammengefasste
+# Engstelle nicht (sonst ist es ein Flur).
+ZUSAMMEN_LAENGE_MAX_M = 2 * ENGSTELLE_LAENGE_MAX_M
 
 # Gründe, aus denen eine Engstelle wie geplant bleibt (für Protokoll und Tests)
 GRUND_NAH = 'nah an Start oder Ziel'
 GRUND_VORLAUF = 'kein freier Punkt davor oder dahinter'
-GRUND_BELEGT = 'gerade Strecke in der aktuellen Kostenkarte belegt'
+GRUND_BELEGT = 'neues Hindernis auf der geraden Strecke'
+GRUND_KARTE = 'gerade Strecke streift die gespeicherte Karte'
 GRUND_DICHT = 'Engstellen zu dicht hintereinander'
 
 
@@ -122,6 +140,17 @@ class Gitter:
         # mit belegtem Rand, damit ein Fenster um jeden Punkt der Karte passt
         self._rand = int(math.ceil(UMKREIS_MAX_M / self.aufl)) + 2
         self._belegt_mit_rand = np.pad(self.belegt, self._rand, constant_values=True)
+
+    def abstand_zu_belegt(self, x, y) -> np.ndarray:
+        """Abstand von den Punkten zur Mitte des nächsten belegten Felds (m); außerhalb 0.
+        Die Abstandskarte wird einmal je Gitter gerechnet."""
+        if getattr(self, '_abstand', None) is None:
+            from scipy.ndimage import distance_transform_edt
+            self._abstand = distance_transform_edt(~self.belegt) * self.aufl
+        i, j, innen = self._zellen(x, y)
+        aus = np.zeros(np.shape(i), dtype=float)
+        aus[innen] = self._abstand[j[innen], i[innen]]
+        return aus
 
     def belegte_mitten_um(self, x: float, y: float, radius: float):
         """Mitten der belegten Felder (auch: unbekannt, außerhalb) im Umkreis
@@ -416,6 +445,54 @@ def kontur_frei(hindernisse: Gitter, a: Punkt, b: Punkt, halb: float = KONTUR_HA
     return not bool(hindernisse.belegt_bei(px, py).any())
 
 
+def neu_abstand_m(kosten: Gitter, karte: Gitter) -> float:
+    """Abstand zur nächsten Wand der Karte, ab dem ein Feld der Kostenkarte neu ist."""
+    return kosten.aufl + karte.aufl / 2 + LASER_RAUSCHEN_M
+
+
+def neue_hindernisse(kosten: Gitter, karte: Gitter) -> Gitter:
+    """Die belegten (und unbekannten) Felder der Kostenkarte, die nicht zu einer Wand der
+    gespeicherten Karte gehören, als Gitter im Raster der Kostenkarte."""
+    hoehe, breite = kosten.d.shape
+    xs = kosten.ox + (np.arange(breite) + 0.5) * kosten.aufl
+    ys = kosten.oy + (np.arange(hoehe) + 0.5) * kosten.aufl
+    gx, gy = np.meshgrid(xs, ys)
+    weit = karte.abstand_zu_belegt(gx, gy) > neu_abstand_m(kosten, karte)
+    neu = ((kosten.d >= KOSTEN_HINDERNIS) | (kosten.d < 0)) & weit
+    return Gitter(np.where(neu, 100, 0).ravel(), breite, hoehe, kosten.aufl, kosten.ox,
+                  kosten.oy, belegt_ab=100)
+
+
+def dicht_folgend(a: Dict, b: Dict) -> bool:
+    """Passt zwischen den Engstellen a und b (in Fahrrichtung) nicht der kleinste
+    Vorlauf beider? Dann griffen ihre geraden Strecken ineinander."""
+    return b['weg_m'] - a['weg_m'] < a['hinter'] + b['vor'] + 2 * VORLAUF_MIN_M
+
+
+def zusammenfassen(a: Dict, b: Dict) -> Optional[Dict]:
+    """Eine Engstelle aus zwei dicht folgenden, wenn sie in einer Linie liegen; sonst None."""
+    grenze = math.cos(math.radians(ZUSAMMEN_WINKEL_GRAD))
+    aa, ab = a['achse'], b['achse']
+    if aa[0] * ab[0] + aa[1] * ab[1] < grenze:
+        return None
+    vx, vy = b['mitte'][0] - a['mitte'][0], b['mitte'][1] - a['mitte'][1]
+    abstand = math.hypot(vx, vy)
+    if abstand > 1e-6:
+        ux, uy = vx / abstand, vy / abstand
+        if min(ux * aa[0] + uy * aa[1], ux * ab[0] + uy * ab[1]) < grenze:
+            return None
+    else:
+        ux, uy = aa
+    vor = abstand / 2 + a['vor']
+    hinter = abstand / 2 + b['hinter']
+    if vor + hinter > ZUSAMMEN_LAENGE_MAX_M:
+        return None
+    return {'mitte': ((a['mitte'][0] + b['mitte'][0]) / 2, (a['mitte'][1] + b['mitte'][1]) / 2),
+            'achse': (ux, uy), 'breite': min(a['breite'], b['breite']), 'vor': vor,
+            'hinter': hinter, 'weg_m': (a['weg_m'] + b['weg_m']) / 2,
+            'teile': a.get('teile', 1) + b.get('teile', 1)}
+
+
 def tuerweg_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Punkt,
                  ziel: Punkt):
     """Teilstücke des Türwegs und, was dabei entschieden wurde.
@@ -425,20 +502,28 @@ def tuerweg_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Pun
     Fahrziel. Ohne verwertbare Engstelle ist teile None: Der Weg des Planers
     bleibt. befund nennt je Engstelle Breite, Mitte und entweder die Punkte
     davor und dahinter oder den Grund, aus dem sie wie geplant bleibt."""
-    hindernisse = Gitter(kosten.d.ravel(), kosten.d.shape[1], kosten.d.shape[0], kosten.aufl,
-                         kosten.ox, kosten.oy, belegt_ab=KOSTEN_HINDERNIS)
+    hindernisse = neue_hindernisse(kosten, karte)
     stuecke, befund = [], []
-    alle = engstellen(karte, weg)
-    # Zwei Engstellen, zwischen denen der kleinste Vorlauf beider nicht Platz
-    # hat, bleiben beide wie geplant: Die geraden Strecken griffen ineinander.
+    # Dicht folgende Engstellen in einer Linie werden eine (zusammenfassen).
+    alle = []
+    for st in engstellen(karte, weg):
+        if alle and dicht_folgend(alle[-1], st):
+            eine = zusammenfassen(alle[-1], st)
+            if eine is not None:
+                alle[-1] = eine
+                continue
+        alle.append(st)
+    # Was dann noch dicht folgt, bleibt beides wie geplant: Die geraden Strecken
+    # griffen ineinander.
     dicht = set()
     for k in range(len(alle) - 1):
-        a, b = alle[k], alle[k + 1]
-        if b['weg_m'] - a['weg_m'] < a['hinter'] + b['vor'] + 2 * VORLAUF_MIN_M:
+        if dicht_folgend(alle[k], alle[k + 1]):
             dicht.update((k, k + 1))
     for k, st in enumerate(alle):
         m = st['mitte']
         eintrag = {'breite_m': round(st['breite'], 3), 'mitte': [round(m[0], 3), round(m[1], 3)]}
+        if st.get('teile', 1) > 1:
+            eintrag['teile'] = st['teile']
         befund.append(eintrag)
         if k in dicht:
             eintrag['bleibt'] = GRUND_DICHT
@@ -451,6 +536,9 @@ def tuerweg_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Pun
         hinter = vorlaufpunkt(kosten, karte, m, st['achse'], 1.0, st['hinter'])
         if vor is None or hinter is None:
             eintrag['bleibt'] = GRUND_VORLAUF
+            continue
+        if not kontur_frei(karte, vor, hinter):
+            eintrag['bleibt'] = GRUND_KARTE
             continue
         if not kontur_frei(hindernisse, vor, hinter):
             eintrag['bleibt'] = GRUND_BELEGT
