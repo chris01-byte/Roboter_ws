@@ -1,26 +1,26 @@
 ### Alle Reihen auf den Grundrissen 1 bis 4
 
-| | GL1 (heute) | GL2 (heute) | GL3 (heute) | V3 (F) | V4 (FN) | V5 (PLR) | V6 (FPLR) | V7 (FG) | V8 (FGPLR) | V9 (FLR) | V10 (FP) | V11 (FGP) | V12 (FGLR) | V13 (GP) | V14 (FGNP) | V15 (FGP, 2,0 cm) | V16 (FGP, 3,5 cm) | V17 (FL) |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| gültige Fahrten | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 |
-| angekommen | 6 | 5 | 6 | 11 | 13 | 6 | 13 | 9 | 15 | 13 | 11 | 16 | 8 | 6 | 16 | 14 | 9 | 10 |
-| Berührung | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| kleinster Abstand [cm] | 5.2 | – | 4.9 | 5.3 | 3.5 | 5.7 | 6.0 | 3.8 | 4.8 | 4.5 | 4.9 | 4.8 | 5.8 | 6.8 | 2.9 | 4.8 | 4.3 | 4.4 |
-| Abstand je Fahrt, Median [cm] | 8.8 | – | 8.1 | 7.6 | 7.3 | 8.1 | 8.4 | 7.7 | 7.4 | 8.1 | 8.6 | 7.1 | 7.9 | 8.9 | 7.3 | 8.1 | 7.7 | 8.4 |
-| Fahrten unter 5 cm Abstand | 0 | – | 1 | 0 | 7 | 0 | 0 | 6 | 2 | 1 | 1 | 1 | 0 | 0 | 3 | 1 | 2 | 1 |
-| Fahrten mit Halt des Kollisionsmonitors | 8 | 3 | 6 | 7 | 8 | 4 | 3 | 10 | 6 | 3 | 7 | 4 | 15 | 8 | 6 | 9 | 6 | 12 |
-| Fahrten mit „collision ahead“ | 18 | 19 | 20 | 12 | 9 | 20 | 11 | 17 | 12 | 10 | 13 | 16 | 14 | 21 | 4 | 13 | 18 | 12 |
-| endet mit „Weg versperrt“ | 6 | 6 | 8 | 7 | 5 | 6 | 8 | 4 | 5 | 6 | 6 | 5 | 4 | 4 | 3 | 5 | 4 | 7 |
-| endet mit Abbruch des Reglers | 12 | 13 | 10 | 6 | 6 | 12 | 3 | 11 | 4 | 5 | 7 | 3 | 12 | 14 | 5 | 5 | 11 | 7 |
-| Lokalisierung verloren | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Fehlfahrten, letzter Abbruch vom Planer | 4 | 5 | 5 | 6 | 4 | 4 | 6 | 3 | 3 | 4 | 3 | 3 | 4 | 1 | 2 | 1 | 2 | 5 |
-| Fehlfahrten ganz ohne Fahrt (unter 0,1 m) | 3 | 3 | 2 | 3 | 2 | 2 | 2 | 2 | 1 | 1 | 2 | 1 | 2 | 1 | 1 | 1 | 1 | 3 |
-| durch 0,66 m (geschafft von nötig) | 0 von 8 | 0 von 8 | 0 von 8 | 2 von 8 | 3 von 8 | 0 von 8 | 3 von 8 | 3 von 8 | 5 von 8 | 3 von 8 | 2 von 8 | 5 von 8 | 1 von 8 | 0 von 8 | 3 von 8 | 4 von 8 | 0 von 8 | 1 von 8 |
-| durch 0,69 m (geschafft von nötig) | 4 von 16 | 0 von 16 | 4 von 16 | 8 von 16 | 9 von 16 | 4 von 16 | 7 von 16 | 6 von 16 | 8 von 16 | 10 von 16 | 8 von 16 | 12 von 16 | 9 von 16 | 4 von 16 | 13 von 16 | 9 von 16 | 6 von 16 | 7 von 16 |
-| durch 0,72 m (geschafft von nötig) | 3 von 6 | 0 von 6 | 3 von 6 | 5 von 6 | 5 von 6 | 5 von 6 | 5 von 6 | 3 von 6 | 6 von 6 | 4 von 6 | 4 von 6 | 4 von 6 | 4 von 6 | 4 von 6 | 6 von 6 | 5 von 6 | 5 von 6 | 5 von 6 |
-| Fahrzeit angekommen, Median [s] | 125.5 | 132.6 | 131.8 | 122.5 | 118.9 | 161.2 | 152.4 | 122.8 | 155.5 | 143.1 | 122.3 | 128.2 | 137.8 | 125.1 | 122.1 | 125.1 | 126.2 | 123.6 |
-| Drehweg angekommen, Median [°] | 384 | – | 390 | 399 | 378 | 532 | 540 | 388 | 509 | 512 | 389 | 380 | 523 | 393 | 402 | 373 | 380 | 451 |
-| Regler-Takt verfehlt (Meldungen) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| | GL1 (heute) | GL2 (heute) | GL3 (heute) | V3 (F) | V4 (FN) | V5 (PLR) | V6 (FPLR) | V7 (FG) | V8 (FGPLR) | V9 (FLR) | V10 (FP) | V11 (FGP) | V12 (FGLR) | V13 (GP) | V14 (FGNP) | V15 (FGP, 2,0 cm) | V16 (FGP, 3,5 cm) | V17 (FL) | T1 (FT) | T2 (FGT) | T5 (FGT) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| gültige Fahrten | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 | 24 |
+| angekommen | 6 | 5 | 6 | 11 | 13 | 6 | 13 | 9 | 15 | 13 | 11 | 16 | 8 | 6 | 16 | 14 | 9 | 10 | 11 | 9 | 11 |
+| Berührung | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| kleinster Abstand [cm] | 5.2 | – | 4.9 | 5.3 | 3.5 | 5.7 | 6.0 | 3.8 | 4.8 | 4.5 | 4.9 | 4.8 | 5.8 | 6.8 | 2.9 | 4.8 | 4.3 | 4.4 | 5.0 | 4.5 | 5.0 |
+| Abstand je Fahrt, Median [cm] | 8.8 | – | 8.1 | 7.6 | 7.3 | 8.1 | 8.4 | 7.7 | 7.4 | 8.1 | 8.6 | 7.1 | 7.9 | 8.9 | 7.3 | 8.1 | 7.7 | 8.4 | 7.9 | 7.6 | 6.2 |
+| Fahrten unter 5 cm Abstand | 0 | – | 1 | 0 | 7 | 0 | 0 | 6 | 2 | 1 | 1 | 1 | 0 | 0 | 3 | 1 | 2 | 1 | 1 | 2 | 1 |
+| Fahrten mit Halt des Kollisionsmonitors | 8 | 3 | 6 | 7 | 8 | 4 | 3 | 10 | 6 | 3 | 7 | 4 | 15 | 8 | 6 | 9 | 6 | 12 | 6 | 10 | 4 |
+| Fahrten mit „collision ahead“ | 18 | 19 | 20 | 12 | 9 | 20 | 11 | 17 | 12 | 10 | 13 | 16 | 14 | 21 | 4 | 13 | 18 | 12 | 15 | 13 | 17 |
+| endet mit „Weg versperrt“ | 6 | 6 | 8 | 7 | 5 | 6 | 8 | 4 | 5 | 6 | 6 | 5 | 4 | 4 | 3 | 5 | 4 | 7 | 8 | 3 | 4 |
+| endet mit Abbruch des Reglers | 12 | 13 | 10 | 6 | 6 | 12 | 3 | 11 | 4 | 5 | 7 | 3 | 12 | 14 | 5 | 5 | 11 | 7 | 5 | 12 | 9 |
+| Lokalisierung verloren | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Fehlfahrten, letzter Abbruch vom Planer | 4 | 5 | 5 | 6 | 4 | 4 | 6 | 3 | 3 | 4 | 3 | 3 | 4 | 1 | 2 | 1 | 2 | 5 | 3 | 3 | 2 |
+| Fehlfahrten ganz ohne Fahrt (unter 0,1 m) | 3 | 3 | 2 | 3 | 2 | 2 | 2 | 2 | 1 | 1 | 2 | 1 | 2 | 1 | 1 | 1 | 1 | 3 | 1 | 2 | 1 |
+| durch 0,66 m (geschafft von nötig) | 0 von 8 | 0 von 8 | 0 von 8 | 2 von 8 | 3 von 8 | 0 von 8 | 3 von 8 | 3 von 8 | 5 von 8 | 3 von 8 | 2 von 8 | 5 von 8 | 1 von 8 | 0 von 8 | 3 von 8 | 4 von 8 | 0 von 8 | 1 von 8 | 2 von 8 | 0 von 8 | 5 von 8 |
+| durch 0,69 m (geschafft von nötig) | 4 von 16 | 0 von 16 | 4 von 16 | 8 von 16 | 9 von 16 | 4 von 16 | 7 von 16 | 6 von 16 | 8 von 16 | 10 von 16 | 8 von 16 | 12 von 16 | 9 von 16 | 4 von 16 | 13 von 16 | 9 von 16 | 6 von 16 | 7 von 16 | 7 von 16 | 8 von 16 | 7 von 16 |
+| durch 0,72 m (geschafft von nötig) | 3 von 6 | 0 von 6 | 3 von 6 | 5 von 6 | 5 von 6 | 5 von 6 | 5 von 6 | 3 von 6 | 6 von 6 | 4 von 6 | 4 von 6 | 4 von 6 | 4 von 6 | 4 von 6 | 6 von 6 | 5 von 6 | 5 von 6 | 5 von 6 | 5 von 6 | 6 von 6 | 3 von 6 |
+| Fahrzeit angekommen, Median [s] | 125.5 | 132.6 | 131.8 | 122.5 | 118.9 | 161.2 | 152.4 | 122.8 | 155.5 | 143.1 | 122.3 | 128.2 | 137.8 | 125.1 | 122.1 | 125.1 | 126.2 | 123.6 | 126.2 | 125.1 | 125.6 |
+| Drehweg angekommen, Median [°] | 384 | – | 390 | 399 | 378 | 532 | 540 | 388 | 509 | 512 | 389 | 380 | 523 | 393 | 402 | 373 | 380 | 451 | 402 | 370 | 390 |
+| Regler-Takt verfehlt (Meldungen) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ### Versuchsplan: Wirkung je Stellgröße (Ankünfte je 24 Fahrten, mit minus ohne)
 
@@ -172,10 +172,128 @@ Fahrzeit und Drehweg (nur Fahrten, die in beiden ankamen):
 
 Fahrten mit Halt des Kollisionsmonitors, F+L gegen F+LR, je Grundriss-Satz: Grundrisse 1 bis 4: 12 gegen 3; neue: 7 gegen 6
 
+### Neuer Türweg auf den Grundrissen 1 bis 9 (46 gemeinsame gültige Fahrten: 24 + 22)
+
+| | heute | F | F+LR | F+P | F+G+P | F+T | F+G+T | F+G+T neu |
+|---|---|---|---|---|---|---|---|---|
+| angekommen Grundrisse 1–4 (von 24) | 6 | 11 | 13 | 11 | 16 | 11 | 9 | 11 |
+| angekommen neue Grundrisse (von 22) | 3 | 8 | 16 | 12 | 14 | 10 | 13 | 14 |
+| angekommen gesamt (von 46) | 9 | 19 | 29 | 23 | 30 | 21 | 22 | 25 |
+| Berührung | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| kleinster Abstand [cm] | 4.9 | 4.4 | 3.8 | 3.8 | 3.9 | 4.7 | 4.5 | 4.9 |
+| Abstand je Fahrt, Median [cm] | 7.8 | 8.1 | 8.1 | 8.3 | 7.5 | 7.7 | 8.0 | 7.0 |
+| Fahrten unter 5 cm Abstand | 1 | 5 | 3 | 3 | 3 | 3 | 6 | 3 |
+| Fahrten mit Halt des Kollisionsmonitors | 11 | 12 | 9 | 14 | 9 | 17 | 17 | 8 |
+| Fahrten mit „collision ahead“ | 38 | 25 | 21 | 26 | 27 | 29 | 24 | 31 |
+| endet mit „Weg versperrt“ | 13 | 12 | 7 | 7 | 6 | 12 | 4 | 4 |
+| endet mit Abbruch des Reglers | 24 | 15 | 9 | 16 | 10 | 13 | 20 | 16 |
+| Lokalisierung verloren | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Fehlfahrten, letzter Abbruch vom Planer | 6 | 9 | 6 | 3 | 4 | 5 | 4 | 2 |
+| Fehlfahrten ganz ohne Fahrt (unter 0,1 m) | 3 | 4 | 2 | 2 | 2 | 3 | 3 | 1 |
+| durch 0,66 m (geschafft von nötig) | 0 von 14 | 3 von 14 | 5 von 14 | 5 von 14 | 7 von 14 | 4 von 14 | 2 von 14 | 6 von 14 |
+| durch 0,69 m (geschafft von nötig) | 5 von 24 | 11 von 24 | 18 von 24 | 11 von 24 | 19 von 24 | 12 von 24 | 12 von 24 | 14 von 24 |
+| durch 0,72 m (geschafft von nötig) | 5 von 18 | 12 von 18 | 15 von 18 | 13 von 18 | 13 von 18 | 12 von 18 | 15 von 18 | 14 von 18 |
+| Fahrzeit angekommen, Median [s] | 131.3 | 122.1 | 136.5 | 115.1 | 118.9 | 117.5 | 112.0 | 113.7 |
+| Drehweg angekommen, Median [°] | 386 | 394 | 500 | 369 | 380 | 375 | 350 | 369 |
+| Regler-Takt verfehlt (Meldungen) | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
+
+Je Grundriss angekommen:
+
+| Grundriss | heute | F | F+LR | F+P | F+G+P | F+T | F+G+T | F+G+T neu |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | 4 | 2 | 2 | 5 | 4 | 2 | 5 |
+| 2 | 1 | 2 | 4 | 3 | 3 | 1 | 1 | 1 |
+| 3 | 1 | 2 | 3 | 1 | 3 | 2 | 2 | 3 |
+| 4 | 2 | 3 | 4 | 5 | 5 | 4 | 4 | 2 |
+| 5 | 1 | 2 | 4 | 6 | 4 | 3 | 5 | 5 |
+| 6 | 1 | 2 | 5 | 2 | 6 | 2 | 2 | 4 |
+| 7 | 1 | 2 | 3 | 1 | 1 | 1 | 2 | 2 |
+| 9 | 0 | 2 | 4 | 3 | 3 | 4 | 4 | 3 |
+
+| Vergleich | Unterschied | Bereich je Fahrt | nur die erste kam an | nur die zweite kam an | je Grundriss | Bereich je Grundriss | p je Grundriss |
+|---|---|---|---|---|---|---|---|
+| F+T gegen F | +2 | -4 bis +8 | 6 | 4 | +0 -1 +0 +1 +1 +0 -1 +2 | -4,9 bis +8,9 | 0,750 |
+| F+G+T gegen F | +3 | -4 bis +10 | 8 | 5 | -2 -1 +0 +1 +3 +0 +0 +2 | -7,7 bis +13,7 | 0,688 |
+| F+G+T neu gegen F | +6 | -2 bis +14 | 11 | 5 | +1 -1 +1 -1 +3 +2 +0 +1 | -3,3 bis +15,3 | 0,266 |
+| F+T gegen F+LR | -8 | -15 bis -1 | 3 | 11 | +2 -3 -1 +0 -1 -3 -2 +0 | -19,3 bis +3,3 | 0,188 |
+| F+T gegen F+G+P | -9 | -17 bis -1 | 5 | 14 | -1 -2 -1 -1 -1 -4 +0 +1 | -18,8 bis +0,8 | 0,094 |
+| F+T gegen heute | +12 | +5 bis +19 | 14 | 2 | +2 +0 +1 +2 +2 +1 +0 +4 | +3,2 bis +20,8 | 0,031 |
+| F+G+T gegen F+LR | -7 | -14 bis +0 | 4 | 11 | +0 -3 -1 +0 +1 -3 -1 +0 | -16,8 bis +2,8 | 0,250 |
+| F+G+T gegen F+G+P | -8 | -16 bis +0 | 5 | 13 | -3 -2 -1 -1 +1 -4 +1 +1 | -20,9 bis +4,9 | 0,258 |
+| F+G+T gegen heute | +13 | +6 bis +20 | 15 | 2 | +0 +0 +1 +2 +4 +1 +1 +4 | +2,3 bis +23,7 | 0,031 |
+| F+G+T neu gegen F+LR | -4 | -11 bis +3 | 5 | 9 | +3 -3 +0 -2 +1 -1 -1 -1 | -16,4 bis +8,4 | 0,578 |
+| F+G+T neu gegen F+G+P | -5 | -12 bis +2 | 5 | 10 | +0 -2 +0 -3 +1 -2 +1 +0 | -15,1 bis +5,1 | 0,375 |
+| F+G+T neu gegen heute | +16 | +8 bis +24 | 19 | 3 | +3 +0 +2 +0 +4 +3 +1 +3 | +5,9 bis +26,1 | 0,031 |
+
+Fahrzeit und Drehweg (nur Fahrten, die in beiden ankamen):
+
+- F+T gegen F: 15 Fahrten, Fahrzeit -1 % (Mittel +1 %), Drehweg +3 % (Mittel +2 %), Median des Unterschieds -1 s und +7°
+- F+G+T gegen F: 14 Fahrten, Fahrzeit +2 % (Mittel +2 %), Drehweg +1 % (Mittel +0 %), Median des Unterschieds +3 s und +2°
+- F+G+T neu gegen F: 14 Fahrten, Fahrzeit +2 % (Mittel +2 %), Drehweg +2 % (Mittel +2 %), Median des Unterschieds +3 s und +6°
+
+### Bestätigung auf vier unbenutzten Grundrissen (10 bis 13, 24 gemeinsame gültige Fahrten)
+
+| | heute | F | F+LR | F+G+T neu |
+|---|---|---|---|---|
+| gültige Fahrten | 24 | 24 | 24 | 24 |
+| angekommen | 9 | 15 | 15 | 11 |
+| Berührung | 0 | 0 | 0 | 0 |
+| kleinster Abstand [cm] | 3.6 | 4.4 | 4.1 | 4.3 |
+| Abstand je Fahrt, Median [cm] | 8.5 | 8.0 | 8.4 | 7.5 |
+| Fahrten unter 5 cm Abstand | 3 | 2 | 1 | 4 |
+| Fahrten mit Halt des Kollisionsmonitors | 5 | 7 | 6 | 4 |
+| Fahrten mit „collision ahead“ | 18 | 13 | 8 | 14 |
+| endet mit „Weg versperrt“ | 4 | 2 | 2 | 1 |
+| endet mit Abbruch des Reglers | 11 | 6 | 7 | 12 |
+| Lokalisierung verloren | 0 | 1 | 0 | 0 |
+| Fehlfahrten, letzter Abbruch vom Planer | 1 | 1 | 0 | 1 |
+| Fehlfahrten ganz ohne Fahrt (unter 0,1 m) | 2 | 1 | 0 | 1 |
+| durch 0,66 m (geschafft von nötig) | 0 von 7 | 3 von 7 | 2 von 7 | 3 von 7 |
+| durch 0,69 m (geschafft von nötig) | 1 von 6 | 3 von 6 | 5 von 6 | 2 von 6 |
+| durch 0,72 m (geschafft von nötig) | 3 von 7 | 7 von 7 | 5 von 7 | 3 von 7 |
+| Fahrzeit angekommen, Median [s] | 117.0 | 125.7 | 144.4 | 115.7 |
+| Drehweg angekommen, Median [°] | 323 | 340 | 496 | 340 |
+| Regler-Takt verfehlt (Meldungen) | 0 | 0 | 0 | 0 |
+
+Je Grundriss angekommen:
+
+| Grundriss | heute | F | F+LR | F+G+T neu |
+|---|---|---|---|---|
+| 10 | 2 von 6 | 4 von 6 | 3 von 6 | 4 von 6 |
+| 11 | 1 von 6 | 3 von 6 | 3 von 6 | 1 von 6 |
+| 12 | 2 von 6 | 5 von 6 | 4 von 6 | 2 von 6 |
+| 13 | 4 von 6 | 3 von 6 | 5 von 6 | 4 von 6 |
+
+| Vergleich | Unterschied | Bereich je Fahrt | nur die erste kam an | nur die zweite kam an | je Grundriss | Bereich je Grundriss | p je Grundriss |
+|---|---|---|---|---|---|---|---|
+| heute gegen F | -6 | -12 bis +0 | 2 | 8 | -2 -2 -3 +1 | -17,0 bis +5,0 | 0,250 |
+| F+LR gegen F | +0 | -6 bis +5 | 4 | 4 | -1 +0 -1 +2 | -9,0 bis +9,0 | 1,000 |
+| F+G+T neu gegen F | -4 | -10 bis +3 | 4 | 8 | +0 -2 -3 +1 | -15,6 bis +7,6 | 0,500 |
+| F+G+T neu gegen F+LR | -4 | -9 bis +1 | 2 | 6 | +1 -2 -2 -1 | -13,0 bis +5,0 | 0,375 |
+
+Fahrzeit und Drehweg (nur Fahrten, die in beiden ankamen):
+
+- F+LR gegen F: 11 Fahrten, Fahrzeit +18 % (Mittel +20 %), Drehweg +39 % (Mittel +49 %), Median des Unterschieds +23 s und +146°
+- F+G+T neu gegen F: 7 Fahrten, Fahrzeit +1 % (Mittel +1 %), Drehweg +1 % (Mittel +1 %), Median des Unterschieds +2 s und +1°
+
+### Alle zwölf Grundrisse zusammen (46 + 24 Fahrten; je eine Reihe)
+
+- heute: 18 von 70
+- F+LR: 44 von 70
+- F+G+T neu: 36 von 70
+- F: 34 von 70
+
+| Vergleich | Unterschied | Bereich je Fahrt | nur die erste kam an | nur die zweite kam an | je Grundriss | Bereich je Grundriss | p je Grundriss |
+|---|---|---|---|---|---|---|---|
+| heute gegen F | -16 | -24 bis -8 | 2 | 18 | -2 -1 -1 -1 -1 -1 -1 -2 -2 -2 -3 +1 | -23,5 bis -8,5 | 0,004 |
+| F+LR gegen F | +10 | +1 bis +19 | 17 | 7 | -2 +2 +1 +1 +2 +3 +1 +2 -1 +0 -1 +2 | -1,6 bis +21,6 | 0,124 |
+| F+G+T neu gegen F | +2 | -9 bis +12 | 15 | 13 | +1 -1 +1 -1 +3 +2 +0 +1 +0 -2 -3 +1 | -10,9 bis +14,9 | 0,865 |
+| F+G+T neu gegen F+LR | -8 | -17 bis +1 | 7 | 15 | +3 -3 +0 -2 +1 -1 -1 -1 +1 -2 -2 -1 | -20,7 bis +4,7 | 0,254 |
+
 ### Summen
 
-Reihen: 27 | gültige Fahrten: 632 | Berührungen: 0 | Regler-Takt verfehlt: 4
-Fehlfahrten: 332; davon enden mit „Weg versperrt“: 119, darunter letzter Abbruch vom Regler: 45, ganz ohne Abbruch des Planers: 11.
+Reihen: 37 | gültige Fahrten: 868 | Berührungen: 0 | Regler-Takt verfehlt: 4
+Fehlfahrten: 449; davon enden mit „Weg versperrt“: 148, darunter letzter Abbruch vom Regler: 60, ganz ohne Abbruch des Planers: 19.
 Rechenzeit (Anteil eines Kerns, Cloud; je Prozess ab 60 s Laufzeit CPU-Zeit durch Laufzeit, gemittelt; die CPU-Zeit liegt nur in ganzen Sekunden vor):
   V7       FG     {'planer': 0.0286, 'regler': 0.0492}
   V8       FGPLR  {'planer': 0.0286, 'tueranflug': 0.0102, 'regler': 0.0474}
@@ -197,3 +315,13 @@ Rechenzeit (Anteil eines Kerns, Cloud; je Prozess ab 60 s Laufzeit CPU-Zeit durc
   N-V11    FGP    {'planer': 0.0268, 'tueranflug': 0.0128, 'regler': 0.0461}
   N-V17    FL     {'planer': 0.0275, 'regler': 0.0482}
   N-V18    FR     {'planer': 0.0252, 'regler': 0.0449}
+  B-V3     F      {'planer': 0.0295, 'regler': 0.0501}
+  B-V9     FLR    {'planer': 0.0312, 'regler': 0.0508}
+  T1       FT     {'planer': 0.0306, 'tuerweg': 0.0076, 'regler': 0.0488}
+  N-T1     FT     {'planer': 0.0287, 'tuerweg': 0.007, 'regler': 0.0461}
+  T2       FGT    {'planer': 0.0287, 'tuerweg': 0.0071, 'regler': 0.0488}
+  N-T2     FGT    {'planer': 0.0293, 'tuerweg': 0.0055, 'regler': 0.0485}
+  T5       FGT    {'planer': 0.0278, 'tuerweg': 0.0068, 'regler': 0.046}
+  N-T5     FGT    {'planer': 0.0268, 'tuerweg': 0.007, 'regler': 0.0456}
+  B-T5     FGT    {'planer': 0.0298, 'tuerweg': 0.0079, 'regler': 0.0486}
+  B-heute  heute  {'planer': 0.0311, 'regler': 0.0483}

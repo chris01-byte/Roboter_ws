@@ -8,56 +8,48 @@ Simulationen durch, um das optimale Ergebnis zu finden.“
 Alles hier stammt aus der Simulation in der Cloud, auf lokalen
 Versuchszweigen. Im Produkt und am Roboter ist nichts geändert.
 
-**Stand 16.12.2026, Zwischenstand:** Zwei unabhängige Prüfer haben den
-Bericht gegengelesen. Die Zahlen stimmen; mehrere Schlüsse waren zu stark
-und sind hier berichtigt (Abschnitt 8.4). Drei Nachprüfungen, die die Prüfer
-verlangt haben, laufen noch (Abschnitt 5.8); ihre Ergebnisse werden
-nachgetragen.
+**Stand 16.12.2026, abgeschlossen:** Zwei unabhängige Prüfer haben den
+ersten Stand gegengelesen; die Zahlen stimmten, mehrere Schlüsse waren zu
+stark und sind berichtigt (Abschnitt 8.4). Die Nachprüfungen, die sie
+verlangt haben, sind gefahren (Abschnitt 5.8), dazu der neu gebaute Türweg
+(Entscheidung KONZEPT 10.31, Abschnitt 5.9). Insgesamt 37 Reihen, 868
+gültige Fahrten auf zwölf erfundenen Grundrissen, keine Berührung.
 
 ## 1. Ergebnis in Kürze
 
-- **Feine Felder sind besser als heute, und das ist gesichert:** 19 statt 9
-  von 46 Fahrten kommen an, auf jedem der acht Grundrisse mehr als heute.
-- **Die beiden Optionen gegeneinander:** „Feinere Felder“ liegt vorn (11
-  gegen 6 von 24 Fahrten). Der Türanflug ohne feine Felder kam so oft an wie
-  heute (heute 6, 5 und 6). Dieser direkte Vergleich lief auf vier
-  Grundrissen mit je einer Reihe; er ist deutlich, aber nicht gegengeprüft.
-- **Feine Felder sind die Grundlage, aber wohl nicht das Optimum.** Darauf
-  aufbauend kamen vier Kombinationen auf 29 bis 30 von 46. Das ist ein
-  deutlicher Hinweis (+10 bis +11), aber noch nicht gesichert: Rechnet man
-  je Grundriss statt je Fahrt, liegt der Gewinn an der Grenze. Untereinander
-  sind die vier in dieser Prüfreihe nicht zu unterscheiden; ein Unterschied
-  bis etwa 8 von 46 ist in beide Richtungen möglich. Sie lösen zum Teil
-  verschiedene Strecken.
-
-  | Ergänzung zu den feinen Feldern | angekommen (von 46) | Fahrzeit | Drehen | neuer Code |
-  |---|---|---|---|---|
-  | keine | 19 | – | – | nein |
-  | Regler-Einstellung (Zielpunkt näher, früher drehen) | 29 | +13 bis +25 % | +27 bis +53 % | nein, drei Werte |
-  | Türweg + Planer-Grenze | 30 | +3 % | −2 % | ja, ein neues Programm |
-  | Türweg + Regler-Einstellung (der Türanflug wie zuerst gebaut) | 30 | +26 % | +44 % | ja |
-  | alles zusammen | 30 | +24 % | +34 % | ja |
-
-  Heute, ohne feine Felder: 9 von 46. Fahrzeit und Drehen sind an den
-  Fahrten verglichen, die in beiden Varianten ankamen. In Klartext: Mit
-  feinen Feldern dauert eine Fahrt rund zwei Minuten, und Amadeus dreht
-  dabei zusammen rund 390°. Mit der Regler-Einstellung dauert sie 16 bis 30
-  Sekunden länger, und er dreht rund 90 bis 190° mehr. Drehen war am echten
-  Roboter bisher die Schwachstelle (K-6e bis K-6j).
-- **Keine einzige Berührung** in allen 632 gültigen Fahrten der 27 Reihen.
-  Mit feinen Feldern kommt Amadeus Wänden an der engsten Stelle aber bis
-  rund 1 cm näher als heute (Abschnitt 5.6).
-- **Was bleibt:** Auch mit der besten Kombination scheitert rund ein Drittel
-  der Fahrten dieser bewusst schwierigen Grundrisse. Durch Türen von 66 cm
-  kommt auch sie nur etwa jedes zweite Mal (7 von 14), durch 69 cm in 14 bis
-  19 von 24 Fällen.
-- **Empfehlung** (Abschnitt 7):
-  1. Feine Felder zuerst. Das ist gut gestützt.
-  2. Welche Ergänzung danach kommt, sagen die Daten nicht; das ist eine
-     Abwägung zwischen „nur Werte, kostet Fahrzeit und Drehen“
-     (Regler-Einstellung) und „kostet nichts davon, braucht aber ein neues
-     Programm“ (Türweg mit Planer-Grenze). Am besten erst wählen, wenn klar
-     ist, woran Amadeus mit feinen Feldern am echten Roboter noch scheitert.
+- **Feine Felder sind besser als heute, und das ist gesichert.** Auf allen
+  zwölf Grundrissen zusammen kommt Amadeus 34- statt 18-mal von 70 an, auf
+  elf der zwölf Grundrisse öfter als heute. Auch auf den vier Grundrissen,
+  die an keiner Auswahl beteiligt waren, liegen sie vorn (15 gegen 9 von
+  24).
+- **Eine zweite Stufe hält der Nachprüfung nicht stand.**
+  - Die **Regler-Einstellung** (Zielpunkt näher, früher drehen) kam auf den
+    ersten acht Grundrissen auf 29 gegen 19 von 46, auf den vier unbenutzten
+    aber genau so oft an wie die feinen Felder allein (15 gegen 15). Über
+    alle zwölf: +10 von 70, nicht gesichert. Sie kostet je Fahrt rund 20 s
+    und 90 bis 150° Drehen auf der Stelle.
+  - Der **Türweg**, nach der Entscheidung vom 16.12.2026 neu gebaut (nur
+    Türen der gespeicherten Karte, im Zweifel der Weg des Planers), bringt
+    gegen die feinen Felder allein nichts: über alle zwölf Grundrisse +2 von
+    70, auf den vier unbenutzten 11 gegen 15. Der Versuch aus der
+    Prüfreihe (30 von 46) ließ sich so nicht wiederholen; er hatte keine der
+    Sicherungen des Neubaus.
+- **Sicher in den Störszenarien:** Mit feinen Feldern bestehen alle
+  Szenarien zum Schutz (NOT-AUS, Laserausfall, Kiste im Haltebereich,
+  versperrter Weg) wie heute. Die Kiste, die mitten in der Fahrt auf dem Weg
+  erscheint, umfährt Amadeus mit feinen Feldern und mit dem neuen Türweg wie
+  heute (5 bis 6 von 6); mit dem Versuch aus der Prüfreihe blieb er davor
+  stehen (1 bis 3 von 6).
+- **Keine einzige Berührung** in allen 868 gültigen Fahrten. Mit feinen
+  Feldern kommt Amadeus Wänden an der engsten Stelle aber bis rund 1 cm
+  näher als heute (Abschnitt 5.6).
+- **Was bleibt:** Auch mit feinen Feldern scheitert gut die Hälfte der
+  Fahrten dieser bewusst schwierigen Grundrisse, meist an Türen von 66 und
+  69 cm.
+- **Empfehlung** (Abschnitt 7): nur die feinen Felder an den Roboter, als
+  eigene Stufe nach dem Bericht zu K-6p. Den Türweg nicht verdrahten und
+  ruhen lassen; die Regler-Einstellung nicht als nächste Stufe. Was danach
+  kommt, sollte die erste Fahrt mit feinen Feldern am Roboter zeigen.
 
 ## 2. Verfahren
 
@@ -81,6 +73,8 @@ Wohnung in der Simulation.
     10.25). Grundriss 8 lieferte keinen Startplatz. Von einem Startplatz in
     Grundriss 7 kam der Start fast nie zustande (Abschnitt 8.3); die beiden
     Fahrten von dort fehlen darum in den gemeinsamen Fahrten.
+  - Grundrisse 10 bis 13 (24 Fahrten): erst nach der Gegenprüfung erzeugt
+    und an keiner Auswahl beteiligt; nur zur Bestätigung (Abschnitt 5.8).
 - **Je Variante eine Reihe je Grundriss-Satz.** Eine ungültige Fahrt (der
   Stapel wurde nicht rechtzeitig bereit) wird genau einmal wiederholt, wie
   die Manifeste es vorgeben.
@@ -395,66 +389,125 @@ ist nahe an dem, was Feldgröße und Laserrauschen zusammen verbrauchen. Die
 echten Türen zu Bad und Küche liegen mit 68 cm (KONZEPT 10.24) zwischen den
 beiden schwächsten Klassen.
 
-### 5.8 Nachprüfungen nach der Gegenprüfung (laufen)
+### 5.8 Nachprüfungen nach der Gegenprüfung
 
-Vorab festgelegt, bevor die erste Fahrt lief:
+Vorab festgelegt, bevor die erste Fahrt lief: die vorhandenen Szenarien mit
+den neuen Werten, eine Bestätigung auf vier unbenutzten Grundrissen und eine
+Wiederholung der Reihe „nur feine Felder“. Die Wiederholung ist zugunsten
+des neu gebauten Türwegs (5.9) und einer Reihe „heute“ auf den unbenutzten
+Grundrissen entfallen; wie stark einzelne Reihen streuen, zeigt dort schon
+derselbe Stand zweimal (Abschnitt 8.2).
 
-1. **Vorhandene Szenarien mit den neuen Werten** (KONZEPT 10.25 Nr. 2
-   verlangt sie vor jeder Änderung am Fahren): die 15 Szenarien der
-   gespielten Wohnung (gleicher Raum, durch die Tür, Kiste auf Laserhöhe,
-   Kiste im Haltebereich, niedrige Kiste, NOT-AUS, Laserausfall, Weg
-   versperrt, Jacken im Flur und weitere) und die Grundrisse g1 und g2, je
-   einmal mit heutigem Stand, mit feinen Feldern, mit feinen Feldern +
-   Regler-Einstellung und mit feinen Feldern + Türweg + Planer-Grenze.
-   Frage: Besteht jede Variante, was heute besteht, ohne Berührung?
-2. **Bestätigung auf vier unbenutzten Grundrissen** (10 bis 13, 24
-   Fahrten): feine Felder, + Regler-Einstellung, + Türweg + Planer-Grenze.
-   Diese Grundrisse waren an keiner Auswahl beteiligt. Ein Gewinn gilt als
-   bestätigt, wenn er dort allein über null liegt (Bereich je Fahrt);
-   zusammen mit den bisherigen acht Grundrissen wird je Grundriss gerechnet.
-3. **Wiederholung der Reihe „nur feine Felder“** auf den 46 gemeinsamen
-   Fahrten: zeigt, wie stark diese eine Reihe streut, an der alle
-   Vergleiche hängen.
+**Vorhandene Szenarien** (gespielte Laborwohnung, Grundrisse g1 und g2; je
+24 Szenarien, je ein Lauf; KONZEPT 10.25 Nr. 2):
 
-Ergebnisse: werden nachgetragen.
+| | heute | Felder | Felder + Regler | Felder + Türweg + Planer (Versuch) | Felder + Türweg (erster Bau) |
+|---|---|---|---|---|---|
+| bestanden | 16 | 17 | 20 | 18 | 17 (von 21 gültigen) |
+| angekommen | 11 | 12 | 15 | 13 | 12 |
+| Szenarien zum Schutz (NOT-AUS, NOT-AUS nur Tor, Laserausfall, Kiste im Haltebereich, versperrter Weg, Sperre geht weg) | alle bestanden | alle bestanden | alle bestanden | alle bestanden | alle bestanden (NOT-AUS nur Tor ungültig) |
+| Berührung | nur „niedrige Kiste“ (bekannte Grenze) | ebenso | ebenso | ebenso | ebenso |
+
+Einzelne Fahrten kippen zwischen den Varianten (je ein Lauf); keine Variante
+verschlechtert eine Schutzfunktion. Die „niedrige Kiste“ unter der
+Laserebene berührt Amadeus in jeder Variante, wie bekannt (KONZEPT 10.11).
+
+**Kiste erscheint auf dem Weg** (`hindernis_laserhoehe`, je 6 Läufe):
+
+| | heute | Felder | Felder + Planer | Felder + Türweg (Versuch) | Felder + Türweg + Planer (Versuch) | Felder + Türweg (Neubau) | Felder + Türweg + Planer (Neubau) |
+|---|---|---|---|---|---|---|---|
+| angekommen | 6 von 6 | 5 von 5 | 6 von 6 | 1 von 6 | 3 von 6 | 5 von 6 | 5 von 6 |
+| Halt des Kollisionsmonitors | 1 | 1 | 1 | 5 | 3 | 1 | 1 |
+
+Nicht die Planer-Grenze ließ Amadeus vor der Kiste stehen, sondern der
+Versuch des Türwegs: Er rechnete je Plan rund 0,7 s, so lange fuhr Amadeus
+weiter auf die Kiste zu. Der Neubau rechnet in 6 ms. Keine Berührung.
+
+**Bestätigung auf vier unbenutzten Grundrissen** (10 bis 13, 24 Fahrten):
+
+| | heute | Felder | Felder + Regler | Felder + Türweg + Planer (Neubau) |
+|---|---|---|---|---|
+| angekommen (von 24) | 9 | 15 | 15 | 11 |
+| je Grundriss 10 / 11 / 12 / 13 | 2 / 1 / 2 / 4 | 4 / 3 / 5 / 3 | 3 / 3 / 4 / 5 | 4 / 1 / 2 / 4 |
+| Berührung | 0 | 0 | 0 | 0 |
+| kleinster Abstand [cm] | 3,6 | 4,4 | 4,1 | 4,3 |
+| Fahrzeit, Drehweg gegen „Felder“ (beide angekommen) | – | – | +18 %, +39 % (+23 s, +146°) | +1 %, +1 % |
+
+**Alle zwölf Grundrisse zusammen** (70 Fahrten, je eine Reihe):
+
+| Vergleich | Unterschied | Bereich je Grundriss | besser / gleich / schlechter in … Grundrissen |
+|---|---|---|---|
+| Felder gegen heute | +16 (34 gegen 18) | +8,5 bis +23,5 | 11 / 0 / 1 |
+| Felder + Regler gegen Felder | +10 (44 gegen 34) | −1,6 bis +21,6 | 8 / 1 / 3 |
+| Felder + Türweg + Planer (Neubau) gegen Felder | +2 (36 gegen 34) | −10,9 bis +14,9 | 6 / 2 / 4 |
+
+- **Feine Felder: bestätigt.** Auf den unbenutzten Grundrissen vorn (15
+  gegen 9, in drei von vier Grundrissen), über alle zwölf gesichert.
+- **Regler-Einstellung: nicht bestätigt.** Auf den unbenutzten Grundrissen
+  kein Gewinn (15 gegen 15) bei den bekannten Kosten; über alle zwölf ein
+  Hinweis (+10), der je Grundriss gerechnet die Null einschließt.
+- **Türweg (Neubau): kein Gewinn** (5.9).
+
+### 5.9 Der neu gebaute Türweg
+
+Nach der Entscheidung vom 16.12.2026 (KONZEPT 10.31) neu gebaut: Er liest
+Engstellen nur aus der gespeicherten Karte, misst Mitte und Achse am engsten
+Paar aus Wand links und rechts, und legt die gerade Strecke nur, wenn sie
+frei ist; sonst bleibt der Weg des Planers. Regel und Knoten liegen im
+Paket `robot_navigation` (`tuerweg.py`, `tuerweg_planer.py`, 95 Tests,
+Gegenprobe mit 42 Mutanten), verdrahtet ist er in keinem Start.
+
+| (Grundrisse 1 bis 9, 46 Fahrten) | Felder | Felder + Türweg | Felder + Türweg + Planer | ebenso, berichtigt | Versuch aus der Prüfreihe (Türweg + Planer) |
+|---|---|---|---|---|---|
+| angekommen | 19 | 21 | 22 | 25 | 30 |
+| Halt des Kollisionsmonitors | 12 | 17 | 17 | 8 | 9 |
+
+- **Berichtigt** heißt: Was der Laser an den Pfosten markiert, gilt nicht
+  mehr als Hindernis auf der geraden Strecke, und zwei Engstellen in einer
+  Linie werden eine. Der Befund je Plan (seither im Protokoll des Knotens)
+  hatte gezeigt, dass die Regel gerade die engen Türen verwarf.
+- **Auf den unbenutzten Grundrissen** kam die berichtigte Fassung auf 11
+  von 24 (Felder allein 15). Über alle zwölf: +2 von 70.
+- **Warum der Versuch besser abschnitt, ist offen.** Er hatte keine der
+  Sicherungen des Neubaus (er nahm auch Hindernisse, die nur der Laser sah,
+  als Tür, legte die gerade Strecke auch durch zwei dicht folgende
+  Engstellen und prüfte nicht, ob sie frei ist) und wurde nie auf den
+  unbenutzten Grundrissen gefahren. Dass sein Gewinn fast ganz aus einem
+  Grundriss stammt, hatte schon die Gegenprüfung gezeigt (8.4). Und
+  einzelne Reihen streuen stark: Dieselbe Fassung kam auf Grundriss 1
+  einmal 2-, einmal 5-mal von 6 an, auf Grundriss 4 einmal 4-, einmal
+  2-mal (8.2).
 
 ## 6. Bewertung der Wege
 
-| | nur feine Felder | + Regler-Einstellung | + Türweg + Planer-Grenze |
+| | nur feine Felder | + Regler-Einstellung | + Türweg + Planer-Grenze (Neubau) |
 |---|---|---|---|
-| angekommen (von 46) | 19 | 29 | 30 |
-| Fahrzeit / Drehen | – | +13 bis +25 % / +27 bis +53 % (16 bis 30 s und rund 90 bis 190° je Fahrt) | +3 % / −2 % |
-| Änderung | ein Wert | drei weitere Werte | zwei Werte und ein neuer Knoten |
-| Rückfall | Wert zurück | Werte zurück | Schalter aus |
-| Risiko am Roboter | Rechenlast am Jetson; an der engsten Stelle bis rund 1 cm weniger Abstand als heute | Beide Werte wirken auf der ganzen Fahrt, nicht nur an Türen, und greifen ins Drehen ein; der echte Antrieb dreht träger als die Simulation (K-6g bis K-6j). Möglich: Pendeln um die Wegrichtung, mehr Halte beim Drehen an engen Stellen | neuer Code zwischen Baum und Planer; fällt er aus, plant Amadeus nicht und bleibt stehen. Mit der Planer-Grenze plant Amadeus auch durch Durchgänge von etwa 50 bis 55 cm, etwa zwischen Möbeln; darunter ist nichts gefahren. Ein Hindernis, das nicht in der Karte steht, kann für den Knoten selbst wie eine Engstelle aussehen |
-| vor dem Roboter nötig | vorhandene Szenarien (5.8), Jetson-Messung ohne Antrieb | vorhandene Szenarien (5.8); vorher festlegen, woran die Fahrt abgebrochen wird (Pendeln, Halte beim Drehen, Fahrzeit) | vorhandene Szenarien (5.8); Knoten produktreif bauen (Tests, Gegenprobe, eigener Schalter); Planer-Grenze auf den neuen Grundrissen auch ohne Türweg prüfen |
-
-Die Planer-Grenze nicht ohne den Türweg einschalten: Allein brachte sie in
-beiden Reihen weniger Ankünfte und mehr Halte.
+| angekommen, zwölf Grundrisse (von 70) | 34 (heute 18) | 44 | 36 |
+| angekommen, vier unbenutzte Grundrisse (von 24) | 15 (heute 9) | 15 | 11 |
+| belegt | gesichert besser als heute | nicht bestätigt | kein Gewinn |
+| Fahrzeit / Drehen | – | rund +20 s und +90 bis 150° je Fahrt | wie Felder |
+| Änderung | ein Wert | drei weitere Werte | ein neuer Knoten und ein Wert |
+| Risiko am Roboter | Rechenlast am Jetson; an der engsten Stelle bis rund 1 cm weniger Abstand als heute | mehr Drehen auf der Stelle, die Schwachstelle am echten Antrieb (K-6e bis K-6j) | neuer Code zwischen Baum und Planer |
 
 ## 7. Empfehlung
 
-1. **Feine Felder zuerst** (frühestens nach dem Bericht zu K-6p, weil das
-   Profil im Startpaket liegt, das K-6p unverändert prüft): ein Wert, die
-   gesicherte Grundlage. Vorher: die vorhandenen Szenarien mit feinen
-   Feldern (5.8) und am Jetson ohne Antrieb messen, ob der Regler seinen
-   Takt hält.
-2. **Die zweite Stufe erst wählen, wenn die Fahrt mit feinen Feldern am
-   Roboter zeigt, woran Amadeus dann noch scheitert.** Die Simulation kann
-   die beiden Ergänzungen im Ankommen nicht unterscheiden; sie unterscheiden
-   sich in dem, was sie kosten und was sie riskieren:
-   - Bleibt Amadeus am Roboter vor allem vor Türen stehen, in die er schräg
-     oder versetzt einfährt, passt die **Regler-Einstellung**: nur Werte,
-     sofort umkehrbar, kostet aber Fahrzeit und Drehen.
-   - Bleibt vor allem „kein Weg“ und „Weg versperrt“ übrig (wie in K-6j,
-     Befund 3), oder stört das zusätzliche Drehen, passt der **Türweg mit
-     Planer-Grenze**: ohne diese Kosten, braucht aber ein sauber gebautes
-     neues Programm.
-   Dass für die Regler-Einstellung nur der geringere Aufwand spricht und
-   nicht die Daten, gehört zur Abwägung.
-3. **Beides zusammen** hat in dieser Prüfreihe nicht mehr gebracht als
-   eines allein (30 gegen 29 und 30), kostet aber Fahrzeit und Drehen.
-4. **Nicht weiterverfolgen:** ohne Polster fahren, nur am Planer drehen,
+1. **Feine Felder an den Roboter**, als eigene Stufe mit eigener Freigabe,
+   frühestens nach dem Bericht zu K-6p (das Profil liegt im Startpaket, das
+   K-6p unverändert prüft). Vorher am Jetson ohne Antrieb messen, ob der
+   Regler seinen Takt hält. Die Änderung ist fertig (ein Wert, Vertragstest),
+   liegt aber nur auf einem lokalen Zweig, bis K-6p berichtet ist.
+2. **Keine zweite Stufe jetzt.** Weder die Regler-Einstellung noch der
+   Türweg haben die Bestätigung auf unbenutzten Grundrissen bestanden.
+3. **Den Türweg ruhen lassen.** Der Neubau bleibt im Paket
+   `robot_navigation` (getestet, nicht verdrahtet); der Schalter im Start,
+   im Startskript, in der Prüfung und in der Simulation liegt fertig auf
+   einem lokalen Zweig und wird nicht übernommen, solange der Türweg keinen
+   Gewinn zeigt.
+4. **Was danach kommt, sollte der Roboter zeigen.** Die erste Fahrt mit
+   feinen Feldern sagt, wo Amadeus in der echten Wohnung noch scheitert:
+   ob schräg vor Türen (dann lohnt es, am Türweg weiterzuarbeiten), ob mit
+   „Weg versperrt“ (dann am Planer) oder anderswo.
+5. **Nicht weiterverfolgen:** ohne Polster fahren, nur am Planer drehen,
    gröbere oder noch feinere Felder.
 
 Welche Stufe wann an den Roboter geht, entscheidet der Projektinhaber; jede
@@ -492,7 +545,12 @@ Sitzung mit Antrieb braucht wie bisher ihre eigene festgehaltene Freigabe.
   Ankünften von 46 sind nicht gesichert.
 - **Viele Vergleiche, eine Bezugsreihe:** rund 20 Bereiche ohne Korrektur
   für die Zahl der Vergleiche; alle Vergleiche „gegen feine Felder“ hängen
-  an derselben einen Reihe.
+  an derselben einen Reihe je Grundriss-Satz.
+- **Einzelne Reihen streuen stark:** Derselbe Stand (Türweg mit
+  Planer-Grenze, erster Bau) kam auf Grundriss 1 einmal 2-, einmal 5-mal
+  von 6 an, auf Grundriss 4 einmal 4-, einmal 2-mal. Unterschiede unter
+  etwa 4 von 24 in einer Reihe sagen darum wenig; erst die Summe über
+  viele Grundrisse trägt.
 - **Rechnerlast:** In den sechs Reihen des Versuchsplans vom Mittag des
   15.12. kamen Nachrichten öfter verspätet an als in den übrigen (im Median
   240 bis 410 Verspätungen über 30 ms je 100 s gegen 70 bis 240), am
@@ -541,18 +599,26 @@ geprüft. Die Zahlen stimmten bis auf drei Rundungen. Berichtigt wurden:
 ## 9. Nachvollziehen
 
 - Je Fahrt: [fahrten.json](archiv/20261215-pruefreihe-enge-tueren/fahrten.json)
-  (angekommen, Ende, Abstand, Halte, Durchfahrten, Dauer, Drehweg), alle
-  Tabellen daraus mit
+  (37 Reihen; angekommen, Ende, Abstand, Halte, Durchfahrten, Dauer,
+  Drehweg), alle Tabellen daraus mit
   [auswertung.py](archiv/20261215-pruefreihe-enge-tueren/auswertung.py),
   Ausgabe in
   [tabellen.md](archiv/20261215-pruefreihe-enge-tueren/tabellen.md). Dort
-  heißen die Reihen nach Kürzeln (V3 = F, V9 = F+L+R, V11 = F+G+P und so
-  weiter; die Liste steht im
+  heißen die Reihen nach Kürzeln (V3 = F, V9 = F+L+R, V11 = F+G+P, T1 =
+  F+Türweg, T5 = F+G+Türweg berichtigt und so weiter; die Liste steht im
   [README](archiv/20261215-pruefreihe-enge-tueren/README.md)).
+- Vorhandene Szenarien je Variante:
+  [szenarien.json](archiv/20261215-pruefreihe-enge-tueren/szenarien.json),
+  Tabelle mit
+  [szenarien_tabelle.py](archiv/20261215-pruefreihe-enge-tueren/szenarien_tabelle.py);
+  Kiste auf dem Weg:
+  [kiste.json](archiv/20261215-pruefreihe-enge-tueren/kiste.json).
 - Versuchsänderungen als Patch unter `tools/simulation/experimente/`:
   `versuch_v3_feinere_felder.patch` (F), `versuch_v5_tueranflug.patch`
   (P, L, R), `versuch_v11_felder_planer_tueranflug.patch` (F, G, P). Die
   übrigen Varianten sind dieselben Werte aus Abschnitt 4 in anderer
-  Zusammenstellung.
+  Zusammenstellung. Der neue Türweg: `src/robot_navigation/robot_navigation/
+  tuerweg.py` und `tuerweg_planer.py` (in den Versuchen wie P vor den
+  Planer gesetzt).
 - Neue Grundrisse: `raumfahrt_familie.manifest(nummer)` für die Nummern 5,
   6, 7, 9 und 10 bis 13 (rechnet jedes Mal dasselbe).

@@ -997,6 +997,34 @@ berichtigt (Bericht 8.4).
   Szenarien mit den neuen Werten (10.25 Nr. 2), Bestätigung auf vier
   unbenutzten Grundrissen, Wiederholung der Reihe „nur feine Felder“.
 
+### 2.36 Nachprüfungen und Neubau des Türwegs (Simulation, 16.12.2026)
+
+Nach der Gegenprüfung (2.35) und der Entscheidung 10.31; alle Zahlen im
+[Prüfbericht](PRUEFBERICHT_ENGE_TUEREN.md), Abschnitte 5.8 und 5.9. Dazu vier
+neue Grundrisse (10 bis 13), an keiner Auswahl beteiligt; insgesamt 37
+Reihen, 868 gültige Fahrten, keine Berührung.
+
+- **Feine Felder bestätigt:** auf allen zwölf Grundrissen 34 statt 18 von
+  70, auf elf von zwölf öfter als heute; auf den unbenutzten 15 gegen 9.
+  In den vorhandenen Szenarien bestehen alle Szenarien zum Schutz wie heute.
+- **Regler-Einstellung nicht bestätigt:** auf den unbenutzten Grundrissen
+  15 gegen 15 bei rund +20 s und +90 bis 150° Drehen je Fahrt.
+- **Türweg, neu gebaut** (`robot_navigation/tuerweg.py`,
+  `tuerweg_planer.py`; nur Türen der Karte, im Zweifel der Weg des Planers;
+  95 Tests, Gegenprobe 42 Mutanten): kein Gewinn. Auf den Grundrissen 1 bis
+  9 25 gegen 19 von 46 (nach einer Berichtigung: Wandrauschen an den
+  Pfosten ist kein Hindernis, zwei Engstellen in einer Linie werden eine),
+  auf den unbenutzten 11 gegen 15. Der Versuch aus der Prüfreihe (30 von
+  46) ließ sich mit den Sicherungen nicht wiederholen. Mit der Kiste auf
+  dem Weg kommt der Neubau zurecht (5 von 6), der Versuch nicht (1 bis 3).
+- **Lehre:** Einzelne Reihen streuen stark (derselbe Stand auf demselben
+  Grundriss 2 und 5 von 6). Erst die Bestätigung auf unbenutzten
+  Grundrissen trennt Wirkung von Zufall; zwei von drei Kandidaten fielen
+  dort durch.
+- **Fertig auf lokalen Zweigen (nicht gepusht, K-6p):** `bau/feine-felder`
+  (ein Wert im Profil, Vertragstest) und darauf `bau/tuerweg-start`
+  (Schalter `tuerweg` in Start, Startskript, Prüfung und Simulation).
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -2361,6 +2389,13 @@ Vorgaben für den Bau (Agent, in der Cloud; kein Auftrag am Roboter):
 - **Reihenfolge:** Profil und Start liegen in `robot_bringup`; sie kommen
   erst nach dem Bericht zu K-6p auf den Branch. Die feinen Felder am Roboter
   brauchen einen eigenen Auftrag nach K-6p.
+
+Nachtrag 16.12.2026 (Agent): Gebaut und in der Simulation geprüft (2.36).
+Der Türweg brachte gegen die feinen Felder allein keinen Gewinn, auch nicht
+nach einer Berichtigung; er bleibt im Paket `robot_navigation`, verdrahtet
+in keinem Start. Empfehlung des Agenten: zuerst nur die feinen Felder an
+den Roboter, keine zweite Stufe jetzt, den Türweg ruhen lassen.
+Entscheidung beim Projektinhaber.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

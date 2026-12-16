@@ -1,0 +1,310 @@
+{
+"schema": "pruefreihe_enge_tueren_kiste.v1",
+"szenario": "hindernis_laserhoehe",
+"varianten": {
+"heute": [
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1465,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.163,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1232,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1097,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1277,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1491,
+"monitor_halte": 0
+}
+],
+"F+T (Türweg, erster Bau)": [
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1364,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1301,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1182,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1483,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1469,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.1108,
+"monitor_halte": 1
+}
+],
+"F+G+T (Türweg, erster Bau)": [
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1272,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.1099,
+"monitor_halte": 2
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1158,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1212,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1321,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1243,
+"monitor_halte": 0
+}
+],
+"F+P (Versuch)": [
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.116,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.117,
+"monitor_halte": 2
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.1066,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.1096,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.1074,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1262,
+"monitor_halte": 0
+}
+],
+"F+G+P (Versuch)": [
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1307,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.1127,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.1083,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": false,
+"kontakt": false,
+"abstand_kiste_m": 0.1109,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1149,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1261,
+"monitor_halte": 0
+}
+],
+"F": [
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1367,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1108,
+"monitor_halte": 1
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1299,
+"monitor_halte": 0
+},
+{
+"gueltig": false
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1354,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1318,
+"monitor_halte": 0
+}
+],
+"F+G": [
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1244,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1255,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1402,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1144,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.1399,
+"monitor_halte": 0
+},
+{
+"gueltig": true,
+"an": true,
+"kontakt": false,
+"abstand_kiste_m": 0.114,
+"monitor_halte": 1
+}
+]
+}
+}

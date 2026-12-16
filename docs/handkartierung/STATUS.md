@@ -35,14 +35,18 @@ Simulation; kein Auftrag am Roboter, K-6p bleibt wie festgehalten.
   und Drehen) oder der Türanflug-Weg mit Planer-Grenze (neuer Knoten, ohne
   diese Kosten). Drei Nachprüfungen laufen (Bericht 5.8).
 - **Entscheidung 16.12.2026 (Christopher: „Türweg neu bauen“, KONZEPT
-  10.31):** zuerst nur die feinen Felder an den Roboter (eigener Auftrag
-  nach K-6p, vorher Rechenlast am Jetson ohne Antrieb prüfen); danach der
-  Türanflug-Weg mit Planer-Grenze, in der Cloud neu gebaut: nur Türen der
-  gespeicherten Karte, im Zweifel der Weg des Planers, eigener Schalter. Die
-  Regler-Einstellung bleibt Reserve.
-- **Nächster Schritt:** Nachprüfungen auswerten und im Bericht nachtragen;
-  dann den Türweg neu bauen und prüfen (Profil und Start in `robot_bringup`
-  erst nach dem Bericht zu K-6p auf den Branch).
+  10.31):** zuerst nur die feinen Felder an den Roboter, danach der
+  Türanflug-Weg, neu gebaut.
+- **Nachprüfungen und Türweg (16.12.2026, KONZEPT 2.36, Bericht 5.8 und
+  5.9):** Feine Felder auf zwölf Grundrissen bestätigt (34 statt 18 von
+  70). Weder die Regler-Einstellung noch der neu gebaute Türweg bestehen die
+  Bestätigung auf vier unbenutzten Grundrissen (15 und 11 gegen 15 mit
+  feinen Feldern allein). Der Türweg bleibt im Paket `robot_navigation`,
+  verdrahtet in keinem Start. Lokal fertig, nicht gepusht (K-6p):
+  `bau/feine-felder` und `bau/tuerweg-start`.
+- **Nächster Schritt:** Christopher entscheidet, ob der Türweg ruht
+  (Empfehlung) und die feinen Felder als eigene Stufe nach dem Bericht zu
+  K-6p an den Roboter gehen (vorher Rechenlast am Jetson ohne Antrieb).
 
 **15.12.2026 (spät): Gebogenes Zurücksetzen gebaut, gegengeprüft und in
 der Simulation gefahren** (Christopher: „gehe nach der Auswertung das
