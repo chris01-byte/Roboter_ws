@@ -200,9 +200,6 @@ class TuerwegPlaner(Node):
         self.toleranz_gier = float(self.declare_parameter('ziel_toleranz_gier', 0.15).value)
         self.roboter_rahmen = self.declare_parameter('roboter_rahmen', 'base_link').value
         self._etappe = None
-        # Etappe gerade hindurch: Punkte, Ende, Punkt dahinter und Zahl der Punkte der
-        # geraden Strecke (für is_path_valid)
-        self._durch = None
         self._lagen = collections.deque(maxlen=int(3 * FEST_S / LAGE_TAKT_S))
         self._schloss = threading.Lock()
         self._karte: Optional[tuerweg.Gitter] = None
@@ -525,8 +522,6 @@ class TuerwegPlaner(Node):
 
     def _einparken(self, weg_planer, anfrage, start_vorgabe, auftrag):
         """(Weg der nächsten Etappe oder None, Befund für den Stand)."""
-        with self._schloss:
-            self._durch = None
         rahmen, stempel = weg_planer.header.frame_id, weg_planer.header.stamp
         weg = [(q.pose.position.x, q.pose.position.y) for q in weg_planer.poses]
         karte, kosten, grund = self._gitter(rahmen)
@@ -606,14 +601,8 @@ class TuerwegPlaner(Node):
         else:
             pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
             self._etappe_setzen(None)
-        with self._schloss:
-            self._durch = None
         if geparkt is not None:
             self._zaehlen('etappen_hindurch')
-            gerade_n = len(tuerweg.gerade(weg[0], tuple(geparkt['hinter'])))
-            with self._schloss:
-                self._durch = {'punkte': len(punkte), 'ende': punkte[-1],
-                               'hinter': tuple(geparkt['hinter']), 'gerade_n': gerade_n}
         was = ('bis zum Parkpunkt' if park is not None else 'bis zum Ziel')
         self.get_logger().info(
             f'Einparken: Etappe {was}{", zuerst gerade hindurch" if geparkt else ""}, '
@@ -639,30 +628,13 @@ class TuerwegPlaner(Node):
         (ungültig); alles andere fragt den Planer. Ohne Antwort des Planers:
         ungültig (der Baum plant neu, wie wenn der Dienst fehlte)."""
         with self._schloss:
-            etappe, durch = self._etappe, self._durch
+            etappe = self._etappe
         if ist_etappe(anfrage.path, etappe):
             lage_jetzt = self._roboterlage(anfrage.path.header.frame_id)
             if lage_jetzt is not None and self._erledigt(etappe, lage_jetzt):
                 self._zaehlen('etappe_erledigt')
                 antwort.is_valid = False
                 return antwort
-        if ist_etappe(anfrage.path, durch):
-            # gerade hindurch: die gerade Strecke prüft die Regel (Kontur gegen Karte und
-            # neue Hindernisse); der Planer prüfte sie mit seinem Kreis, der an engen
-            # Türen breiter ist als Amadeus, und meldete sie mitten in der Tür ungültig.
-            # Den Rest hinter der Tür prüft der Planer.
-            rahmen = anfrage.path.header.frame_id
-            karte, kosten, grund = self._gitter(rahmen)
-            if grund is None:
-                p0 = anfrage.path.poses[0].pose.position
-                neu = tuerweg.neue_hindernisse(kosten, karte)
-                if einparken.gerade_frei(karte, neu, (p0.x, p0.y), durch['hinter']) is not None:
-                    antwort.is_valid = False
-                    return antwort
-                rest = IsPathValid.Request()
-                rest.path.header = anfrage.path.header
-                rest.path.poses = list(anfrage.path.poses)[durch['gerade_n'] - 1:]
-                anfrage = rest
         if not self._pruefer.wait_for_service(timeout_sec=PRUEF_FRIST_S):
             antwort.is_valid = False
             return antwort
