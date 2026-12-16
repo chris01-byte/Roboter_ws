@@ -84,6 +84,8 @@ PRODUKT_SCHALTER = {
     'wiederfinden_bewegung_scharf': (('false', 'true'), 'false'),
     'wiederfinden_heck_bestaetigt': (('false', 'true'), 'false'),
     'freikommen': (('false', 'true'), 'false'),
+    # Einparken (KONZEPT 10.32): ein Wahrheitswert, Vorgabe false
+    'einparken': (('false', 'true'), 'false'),
 }
 # Gültige Verbindungen, wie sie die Startprüfung des Kerns verlangen wird (sonst
 # „nichts gestartet“): (Name, Wert) -> {anderer Schalter: erlaubte Werte}.
@@ -348,6 +350,17 @@ SCHALTER_NACHWEIS[('freikommen', 'true')] = {
             'scan_min_valid_points': 50,
             # seit G4: gebogenes Freikommen, Vorgabe false (mit freikommen_gebogen true)
             'gebogen': False}}}
+# Einparken (KONZEPT 10.32): ein Knoten mehr, tuerweg_planer (bei false darf er nicht laufen),
+# mit art einparken und den Zieltoleranzen des Reglers (raumfahrt_kern.launch.py
+# EINPARKEN_PARAMETER; ein Test hält beide gleich). Die Umbenennung von Aktion und Prüfdienst
+# des Planers, der Baum mit Etappen und nav2_einparken.yaml sind keine Parameter dieses
+# Knotens; ob der Baum über das Einparken plant, zeigt der Lauf an den Meldungen des Knotens
+# („Einparken: Etappe …“ in launch.log).
+EINPARKEN_KNOTEN = 'tuerweg_planer'
+SCHALTER_NACHWEIS[('einparken', 'true')] = {
+    'knoten': (EINPARKEN_KNOTEN,),
+    'parameter': {EINPARKEN_KNOTEN: {'art': 'einparken', 'ziel_toleranz_xy': 0.15,
+                                     'ziel_toleranz_gier': 0.15}}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -391,6 +404,10 @@ KNOTEN_MODULE_SCHALTER = {
                    'robot_navigation.freikommen_gleichlauf',
                    # seit G2/G4 laden Fahrtor und Knoten auch diese (wirksam nur mit gebogen)
                    'robot_navigation.freikommen_weg', 'robot_navigation.freikommen_rueckfolger'),
+    # Einparken (KONZEPT 10.32): der Knoten (Einstiegspunkt tuerweg_planer) und seine Regel. Ein
+    # Test liest die Importe und hält die Liste vollständig.
+    'einparken': ('robot_navigation.tuerweg_planer', 'robot_navigation.einparken',
+                  'robot_navigation.tuerweg'),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},
@@ -477,6 +494,9 @@ KETTE_SCHALTER[('freikommen', 'true')] = {
                    FREIKOMMEN_TOR_STAND_THEMA: (FREIKOMMEN_KNOTEN,),
                    FREIKOMMEN_STAND_THEMA: ('mission_manager',)},
     'tor_eingaenge': (FREIKOMMEN_EINGANG,)}
+# Einparken (KONZEPT 10.32): kein Fahrbefehl, kein Eingang des Fahrtors, kein Statusthema der
+# Pakete (sein Stand tuerweg/stand_json ist kein Thema der Befehlskette)
+KETTE_SCHALTER[('einparken', 'true')] = {}
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest). Seit Simulation Commit 34

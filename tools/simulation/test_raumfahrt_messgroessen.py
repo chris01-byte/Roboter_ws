@@ -32,10 +32,12 @@ TOR = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'cmd_vel_mission_
 def test_schalter_nach_entscheidung_ohne_weiche():
     """Entscheidungen 2.2 und 4.11: wiederfinden mit fünf Stufen, zwei Zusätze, freikommen."""
     assert list(mg.PRODUKT_SCHALTER) == ['wiederfinden', 'wiederfinden_bewegung_scharf',
-                                         'wiederfinden_heck_bestaetigt', 'freikommen']
+                                         'wiederfinden_heck_bestaetigt', 'freikommen',
+                                         'einparken']
     assert mg.PRODUKT_SCHALTER['wiederfinden'] == (
         ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'), 'aus')
-    for name in ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt', 'freikommen'):
+    for name in ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt', 'freikommen',
+                 'einparken'):
         assert mg.PRODUKT_SCHALTER[name] == (('false', 'true'), 'false')
     assert 'freikommen_weiche' not in mg.PRODUKT_SCHALTER
     assert mg.schalter_tabellen_pruefen() == []
@@ -54,10 +56,12 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
                    # seit Simulation Commit 34
                    ('wiederfinden', 'umsehen'), ('wiederfinden_heck_bestaetigt', 'true'),
                    # seit Simulation F14 (Paket Freikommen)
-                   ('freikommen', 'true')}
+                   ('freikommen', 'true'),
+                   # seit dem Einparken (KONZEPT 10.32)
+                   ('einparken', 'true')}
     assert set(mg.SCHALTER_NACHWEIS) == eingetragen
     assert set(mg.KETTE_SCHALTER) == eingetragen
-    assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden', 'freikommen'}
+    assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden', 'freikommen', 'einparken'}
     for tabelle in (mg.ZUSATZ_SCHLUESSEL_SCHALTER, mg.PRUEFFUNKTION_SCHALTER):
         assert tabelle == {}
     # Seit Simulation Commit 34 dreht mit heck_bestaetigt der Umsehen-Knoten bei ready false
@@ -150,6 +154,7 @@ def test_knoten_module_aller_schalter_ohne_doppel(monkeypatch):
     # Ohne Einträge genau die Basis (seit Commit 8 trägt Wiederfinden Module ein)
     monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'wiederfinden')
     monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'freikommen')     # seit Simulation F14
+    monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'einparken')        # seit dem Einparken
     assert mg.knoten_module_alle(basis) == basis
     monkeypatch.setitem(mg.KNOTEN_MODULE_SCHALTER, 'freikommen',
                         ('robot_navigation.freikommen', 'mission_manager.mission_manager_node'))
@@ -1366,10 +1371,12 @@ def test_beobachten_nachweis_wie_kern_und_lokalisierer():
     s_beob = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'beobachten'}))
     # Seit Simulation F14: ohne freikommen darf der Knoten freikommen nicht laufen
     s_beob = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'beobachten'}))
-    assert s_beob == {'knoten': [], 'knoten_fehlen': [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN],
+    assert s_beob == {'knoten': [], 'knoten_fehlen': [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN,
+                                                       mg.EINPARKEN_KNOTEN],
                       'parameter': eintrag['parameter']}
     assert mg.nachweis_soll(mg.schalter_voll()) == {
-        'knoten': [], 'knoten_fehlen': [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN],
+        'knoten': [], 'knoten_fehlen': [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN,
+                                                       mg.EINPARKEN_KNOTEN],
         'parameter': {}}
     graph = ['/global_scan_localizer', '/localization_guard']
     assert mg.nachweis_pruefen(s_beob, graph, {'global_scan_localizer': dict(soll)})['wirksam']
@@ -1411,7 +1418,9 @@ def test_beobachten_module_decken_was_der_lokalisierer_laedt():
     # seit Simulation F14 danach die Module des Pakets Freikommen (Reihenfolge der Tabelle)
     assert mg.knoten_module_alle(rs.KNOTEN_MODULE) == (
         rs.KNOTEN_MODULE + module + tuple(m for m in mg.KNOTEN_MODULE_SCHALTER['freikommen']
-                                          if m not in module))
+                                          if m not in module)
+        # seit dem Einparken danach dessen Module
+        + mg.KNOTEN_MODULE_SCHALTER['einparken'])
 
 
 def test_beobachten_kette_wie_raumfahrt_pruefen():
@@ -3221,14 +3230,16 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
                                                mg.HECK_ZUSATZ: 'true'}))
     assert s_ohne['knoten'] == s_mit['knoten'] == [mg.UMSEHEN_KNOTEN]
     # seit Simulation F14: ohne freikommen darf der Knoten freikommen nicht laufen
-    assert s_ohne['knoten_fehlen'] == s_mit['knoten_fehlen'] == [mg.FREIKOMMEN_KNOTEN]
+    # seit dem Einparken auch tuerweg_planer
+    assert s_ohne['knoten_fehlen'] == s_mit['knoten_fehlen'] == [mg.FREIKOMMEN_KNOTEN,
+                                                                  mg.EINPARKEN_KNOTEN]
     assert s_ohne['parameter']['cmd_vel_mission_gate'] == {'allow_look_around_unseen_rear': False}
     assert s_mit['parameter']['cmd_vel_mission_gate']['allow_look_around_unseen_rear'] is True
     assert s_ohne['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is False
     assert s_mit['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is True
     for stufe in ('aus', 'beobachten', 'pruefen', 'suchen'):
         assert mg.nachweis_soll(mg.schalter_voll({'wiederfinden': stufe}))['knoten_fehlen'] \
-            == [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN], stufe
+            == [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN, mg.EINPARKEN_KNOTEN], stufe
     # Wirksam nur mit allen Werten
     graph = ['/global_scan_localizer', '/localization_guard', '/mission_manager',
              '/cmd_vel_mission_gate', '/' + mg.UMSEHEN_KNOTEN]
@@ -3679,3 +3690,34 @@ def test_erwartet_umsehen_pruefen_form_und_schalter():
             mg.erwartet_umsehen_pruefen(falsch, heck)
     assert set(mg.ERWARTET_UMSEHEN_HECK) <= set(mg.ERWARTET_UMSEHEN)
     assert len(set(mg.ERWARTET_UMSEHEN)) == len(mg.ERWARTET_UMSEHEN)
+
+
+
+def test_einparken_eintraege_wie_kern_und_knoten():
+    """Einparken (KONZEPT 10.32): Knotenname und Parameter wie im Kern, Module wie die Importe
+    des Knotens."""
+    import ast
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[2]
+    kern_pfad = repo / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
+    kern = kern_pfad.read_text(encoding='utf-8')
+    assert f"EINPARKEN_KNOTEN = '{mg.EINPARKEN_KNOTEN}'" in kern
+    parameter = None
+    for teil in ast.parse(kern).body:
+        if isinstance(teil, ast.Assign) and any(getattr(z, 'id', '') == 'EINPARKEN_PARAMETER'
+                                                for z in teil.targets):
+            parameter = ast.literal_eval(teil.value)
+    assert mg.SCHALTER_NACHWEIS[('einparken', 'true')] == {
+        'knoten': (mg.EINPARKEN_KNOTEN,), 'parameter': {mg.EINPARKEN_KNOTEN: parameter}}
+    assert mg.KETTE_SCHALTER[('einparken', 'true')] == {}
+    knoten = repo / 'src' / 'robot_navigation' / 'robot_navigation' / 'tuerweg_planer.py'
+    importe = set()
+    for teil in ast.walk(ast.parse(knoten.read_text(encoding='utf-8'))):
+        if isinstance(teil, ast.ImportFrom) and teil.module == 'robot_navigation':
+            importe |= {f'robot_navigation.{n.name}' for n in teil.names}
+    assert set(mg.KNOTEN_MODULE_SCHALTER['einparken']) == importe | {
+        'robot_navigation.tuerweg_planer'}
+    # ohne den Schalter darf der Knoten nicht laufen
+    assert mg.EINPARKEN_KNOTEN in mg.nachweis_soll(mg.schalter_voll())['knoten_fehlen']
+    assert mg.nachweis_soll(mg.schalter_voll({'einparken': 'true'}))['knoten'] == [
+        mg.EINPARKEN_KNOTEN]

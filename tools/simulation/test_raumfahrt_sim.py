@@ -1597,7 +1597,9 @@ def test_stand_erfassen_haelt_sha256_und_git_fest(tmp_path, monkeypatch):
     assert rs.knoten_module_alle(rs.KNOTEN_MODULE) == (
         rs.KNOTEN_MODULE + rs.KNOTEN_MODULE_SCHALTER['wiederfinden']
         + tuple(m for m in rs.KNOTEN_MODULE_SCHALTER['freikommen']
-                if m not in rs.KNOTEN_MODULE_SCHALTER['wiederfinden']))
+                if m not in rs.KNOTEN_MODULE_SCHALTER['wiederfinden'])
+        # seit dem Einparken dessen Module
+        + rs.KNOTEN_MODULE_SCHALTER['einparken'])
     assert 'robot_navigation.cmd_vel_mission_gate' in rs.KNOTEN_MODULE
     assert 'mission_manager.mission_manager_node' in rs.KNOTEN_MODULE
 
@@ -2019,7 +2021,7 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
     # wiederfinden_heck_bestaetigt seit Wiederfinden Commit 31, freikommen seit Freikommen F8
     # (als Konstante FREIKOMMEN der Datei, seit Simulation F14 erkannt)
     gebaut = ('wiederfinden', 'wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt',
-              'freikommen')
+              'freikommen', 'einparken')                      # tuerweg seit KONZEPT 10.32
     for name in gebaut:
         assert rs.kern_deklariert(name), name
     for name in rs.PRODUKT_SCHALTER:
@@ -2190,9 +2192,11 @@ def test_stand_vergleicht_module_aller_schalter(monkeypatch):
                         lambda namen, umgebung=None: gesucht.append(tuple(namen)) or {'module': {}})
     monkeypatch.setitem(rs.KNOTEN_MODULE_SCHALTER, 'freikommen', ('robot_navigation.freikommen',))
     stand = rs.stand_erfassen(REPO, rs.MANIFEST, praefixe={})
-    # Reihenfolge der Schaltertabelle: erst wiederfinden (Commit 8), dann freikommen
+    # Reihenfolge der Schaltertabelle: erst wiederfinden (Commit 8), dann freikommen, dann
+    # tuerweg (KONZEPT 10.32)
     assert gesucht == [rs.KNOTEN_MODULE + rs.KNOTEN_MODULE_SCHALTER['wiederfinden']
-                       + ('robot_navigation.freikommen',) + rs.INSTALL_PAKETE]
+                       + ('robot_navigation.freikommen',)
+                       + rs.KNOTEN_MODULE_SCHALTER['einparken'] + rs.INSTALL_PAKETE]
     assert 'robot_navigation.freikommen: nicht gefunden' in stand['module']['abweichungen']
 
 
