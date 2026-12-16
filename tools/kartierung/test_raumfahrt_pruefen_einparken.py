@@ -35,10 +35,18 @@ def dienste(einparken):
             else {PRUEFUNG: ['planner_server'], PRUEFUNG_UMBENANNT: []})
 
 
+BAUM_EP = basis.BAUM_RAUMFAHRT.replace('navigate_to_pose_raumfahrt.xml',
+                                       'navigate_to_pose_raumfahrt_einparken.xml')
+
+
 def beobachtung(einparken, stufe='suchen', antrieb=False):
+    """Beobachtung eines laufenden Starts; mit einparken wie der Start ihn aufbaut:
+    Knoten, Server und der Baum mit Etappen in bt_navigator und mission_manager."""
     b = basis.wiederfinden_beobachtung(stufe, antrieb)
     if einparken:
         b['knoten'] = list(b['knoten']) + [rp.EINPARKEN_KNOTEN]
+        b['navigator_parameter'] = {'default_nav_to_pose_bt_xml': BAUM_EP}
+        b['auftrag_parameter'] = {'go_to_room_behavior_tree': BAUM_EP}
     b['aktionsserver'] = server(einparken)
     b['dienstserver'] = dienste(einparken)
     return b
@@ -88,6 +96,50 @@ class KonstantenTest(unittest.TestCase):
             self.assertTrue((REPO / eigen).is_file(), name)
         namen = {name for name, *_ in rp.EINPARKEN_VERGLEICHE}
         self.assertFalse(namen & {name for name, *_ in rp.VERGLEICHE})
+
+
+class BaumTest(unittest.TestCase):
+    """Mit dem Schalter lädt der Start den Baum mit Etappen; die Prüfung erwartet ihn."""
+
+    def test_namen_gleich_kern(self):
+        kern = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
+        self.assertEqual(rp.EINPARKEN_BAUM, konstante(kern, 'EINPARKEN_BAUM'))
+        self.assertEqual(rp.EINPARKEN_FREIKOMMEN_BAUM,
+                         konstante(kern, 'EINPARKEN_FREIKOMMEN_BAUM'))
+        for name in (rp.EINPARKEN_BAUM, rp.EINPARKEN_FREIKOMMEN_BAUM):
+            self.assertTrue((REPO / 'src' / 'mission_manager' / 'behavior_trees' / name).is_file())
+
+    def test_baum_je_schalter(self):
+        self.assertEqual(rp.raumfahrt_baum(), rp.UMFAHREN_BAUM)
+        self.assertEqual(rp.raumfahrt_baum(freikommen=True), rp.FREIKOMMEN_BAUM)
+        self.assertEqual(rp.raumfahrt_baum(einparken=True), rp.EINPARKEN_BAUM)
+        self.assertEqual(rp.raumfahrt_baum(True, True), rp.EINPARKEN_FREIKOMMEN_BAUM)
+        self.assertEqual(len({rp.UMFAHREN_BAUM, rp.FREIKOMMEN_BAUM, rp.EINPARKEN_BAUM,
+                              rp.EINPARKEN_FREIKOMMEN_BAUM}), 4)
+
+    def test_zeile_nennt_den_baum_mit_etappen(self):
+        bereit, zeilen = bewerte(beobachtung(True), True)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn(f'({rp.EINPARKEN_BAUM}, dazu Einparken in Etappen) – wie vorgesehen',
+                      '\n'.join(zeilen))
+        bereit, zeilen = bewerte(beobachtung(False), False)
+        self.assertTrue(bereit, zeilen[-1])
+        self.assertIn(f'({rp.UMFAHREN_BAUM}) – wie vorgesehen', '\n'.join(zeilen))
+
+    def test_schalter_und_baum_passen_nicht(self):
+        # verlangt, aber der Start lief ohne (oder umgekehrt): je Knoten ein Grund
+        for einparken, baum, soll in ((True, basis.BAUM_RAUMFAHRT, rp.EINPARKEN_BAUM),
+                                      (False, BAUM_EP, rp.UMFAHREN_BAUM)):
+            for schluessel, parameter, wer in (
+                    ('navigator_parameter', 'default_nav_to_pose_bt_xml', 'bt_navigator'),
+                    ('auftrag_parameter', 'go_to_room_behavior_tree', 'mission_manager')):
+                with self.subTest(einparken=einparken, wer=wer):
+                    b = beobachtung(einparken)
+                    b[schluessel] = {parameter: baum}
+                    bereit, zeilen = bewerte(b, einparken)
+                    self.assertFalse(bereit)
+                    ist = baum.rsplit('/', 1)[-1]
+                    self.assertIn(f'{wer} nutzt den Baum {ist} statt {soll}', zeilen[-1])
 
 
 class ZustandTest(unittest.TestCase):

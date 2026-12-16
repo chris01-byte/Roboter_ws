@@ -1159,6 +1159,11 @@ FREIKOMMEN_VERGLEICHE = (
 # rcl_action an den Sendern von …/_action/status, die eines Diensts an den
 # Diensten der Knoten.
 EINPARKEN_KNOTEN = 'tuerweg_planer'
+# Baum mit Etappen (raumfahrt_kern.launch.py EINPARKEN_BAUM,
+# EINPARKEN_FREIKOMMEN_BAUM; ein Test hält sie gleich): Mit dem Schalter
+# starten bt_navigator und mission_manager diesen Baum, nicht UMFAHREN_BAUM.
+EINPARKEN_BAUM = 'navigate_to_pose_raumfahrt_einparken.xml'
+EINPARKEN_FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen_einparken.xml'
 PLANER_AKTION = '/compute_path_to_pose'
 EINPARKEN_PLANER_AKTION = '/planer/compute_path_to_pose'
 EINPARKEN_AKTIONEN = (PLANER_AKTION, EINPARKEN_PLANER_AKTION)
@@ -4281,7 +4286,15 @@ def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
                        + ', '.join(abweichend))
 
 
-def _umfahren(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> None:
+def raumfahrt_baum(freikommen: bool = False, einparken: bool = False) -> str:
+    """Dateiname des Baums, den der Start mit diesen Schaltern lädt (raumfahrt_kern)."""
+    if einparken:
+        return EINPARKEN_FREIKOMMEN_BAUM if freikommen else EINPARKEN_BAUM
+    return FREIKOMMEN_BAUM if freikommen else UMFAHREN_BAUM
+
+
+def _umfahren(b: dict, zeilen: list, gruende: list, freikommen: bool = False,
+              einparken: bool = False) -> None:
     """Umfahren Schritt a: Baum der Raumfahrt und Laser in der globalen Kostenkarte.
 
     ``b``: navigator_parameter, auftrag_parameter, global_ebenen und
@@ -4297,8 +4310,9 @@ def _umfahren(b: dict, zeilen: list, gruende: list, freikommen: bool = False) ->
         gruende.append('Einstellung für das Umfahren nicht lesbar (' + ', '.join(fehlt) + ')')
         return
     abweichend = []
-    # Paket Freikommen: mit dem Schalter der Baum mit dem äußeren RecoveryNode
-    baum_soll = FREIKOMMEN_BAUM if freikommen else UMFAHREN_BAUM
+    # Paket Freikommen: mit dem Schalter der Baum mit dem äußeren RecoveryNode;
+    # Einparken: der Baum mit Etappen (derselbe Teilbaum darin)
+    baum_soll = raumfahrt_baum(freikommen, einparken)
     for wer, pfad in ((NAVIGATOR, nav.get('default_nav_to_pose_bt_xml')),
                       (AUFTRAGSDIENST, auftrag.get('go_to_room_behavior_tree'))):
         name = os.path.basename(str(pfad or '')) or 'keinen'
@@ -4322,6 +4336,7 @@ def _umfahren(b: dict, zeilen: list, gruende: list, freikommen: bool = False) ->
     else:
         zeilen.append('Umfahren: Planer sieht den Laser, Baum mit Neuplanen und Warten '
                       f'({baum_soll}' + (', dazu Freikommen' if freikommen else '')
+                      + (', dazu Einparken in Etappen' if einparken else '')
                       + ') – wie vorgesehen')
 
 
@@ -4573,7 +4588,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _tor(b, antrieb, zeilen, gruende, freikommen)
     _simzeit(b, zeilen, gruende, freikommen)
     _nav2(b, zeilen, gruende)
-    _umfahren(b, zeilen, gruende, freikommen)
+    _umfahren(b, zeilen, gruende, freikommen, einparken)
     _regler(b, zeilen, gruende)
     _mission(b, gebunden, zeilen, gruende)
     if freikommen:
