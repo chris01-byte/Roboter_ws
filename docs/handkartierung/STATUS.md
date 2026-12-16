@@ -1,5 +1,12 @@
 # Handkartierung in der App – aktueller Status
 
+**16.12.2026 (spät): Einparken vor engen Türen** (Christopher: „Ja, ich
+baue und simuliere das Einparken vor engen Türen …“, KONZEPT 10.32). Anlass
+ist die Nachauswertung (Prüfbericht 5.10): Mittig und gerade kommt Amadeus
+fast immer durch, kommt aber fast nie so an. Gebaut wird in der Cloud, mit
+Schalter (Vorgabe aus), geprüft auf den zwölf Grundrissen; danach feine
+Felder und Einparken am Roboter, frühestens nach dem Bericht zu K-6p.
+
 **15.12.2026 (Abend): Türmessung** (Christopher: „Ja, messe, woran der
 Regler in den engen Türen genau scheitert.“, KONZEPT 10.27). Nur
 Simulation; kein Auftrag am Roboter, K-6p bleibt wie festgehalten.

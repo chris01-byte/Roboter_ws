@@ -2397,6 +2397,45 @@ in keinem Start. Empfehlung des Agenten: zuerst nur die feinen Felder an
 den Roboter, keine zweite Stufe jetzt, den Türweg ruhen lassen.
 Entscheidung beim Projektinhaber.
 
+### 10.32 Entscheidung: Einparken vor engen Türen bauen und simulieren, danach am Roboter erproben (16.12.2026)
+
+**Anlass:** Die Nachauswertung (Prüfbericht 5.10) zeigte: Mittig und gerade
+vor einer engen Tür kommt Amadeus fast immer durch, er kommt aber fast nie so
+an, auch nicht mit dem Türweg. Der Regler schneidet die Ecke vor der Tür ab.
+Vorschlag des Agenten: vor der Tür auf der Türachse halten, auf der Stelle
+zur Tür drehen, dann gerade hindurchfahren („Einparken“).
+
+**Entscheidung des Projektinhabers** (wörtlich): „Ja, ich baue und simuliere
+das Einparken vor engen Türen und dann werde ich es, wenn du es fertig
+simuliert hast, in der Praxis umsetzen. Dann werden wir feine Felder in der
+Praxis fahren am Roboter und auch einparken vor engen Türen, auch in der
+Praxis einparken, damit ich mal ein paar Praxiserkenntnisse gewinnen kann.
+Vielleicht ist es danach wichtiger, die verschiedenen Schalter ein- und
+auszuschalten, die wir gebaut haben, um zu prüfen, nicht nur was die
+Simulation bei dir als Ergebnis erbracht hat, sondern auch was die
+Wirklichkeit und Realität dann zeigt.“
+
+Vorgaben für den Bau (Agent, in der Cloud):
+
+- **Kein zweiter Fahrer.** Das Einparken geschieht in der vorhandenen Kette:
+  Der Türweg-Knoten legt den Weg in Etappen (bis zum Parkpunkt, dann gerade
+  durch die Tür), der Regler fährt und dreht, Fahrtor und Kollisionsmonitor
+  prüfen wie bei jeder Fahrt. Der Baum fährt Etappe um Etappe, bis Amadeus
+  am echten Ziel steht; ein Parkpunkt zählt nie als „Raumziel erreicht“.
+- **Nur, wo es sicher geht.** Eingeparkt wird nur vor Engstellen der
+  gespeicherten Karte unter 0,80 m und nur, wo am Parkpunkt Platz zum Drehen
+  ist (Kontur und Haltebereich des Kollisionsmonitors) und die gerade
+  Strecke frei ist; sonst der Weg des Planers.
+- **Eigener Schalter, Vorgabe aus**; aus bleibt wie heute. Allgemein (10.14),
+  Humble und Jazzy, Tests und Gegenprobe wie beim Türweg.
+- **Prüfung:** die zwölf Grundrisse der Familie G4 gegen die feinen Felder
+  allein, die Szenarien zum Schutz und „Kiste erscheint auf dem Weg“.
+- **Danach am Roboter:** feine Felder und Einparken als Schalter, mit eigener
+  Freigabe je Sitzung mit Antrieb, frühestens nach dem Bericht zu K-6p
+  (Profil und Start liegen in `robot_bringup`). Am Roboter sollen die
+  gebauten Schalter ein- und ausgeschaltet werden, um Simulation und
+  Wirklichkeit zu vergleichen.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
