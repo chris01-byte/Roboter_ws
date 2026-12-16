@@ -763,7 +763,9 @@ def test_ueberlage_nur_die_ebenen_der_kostenkarten():
     heilung = yaml.safe_load(HEILUNG.read_text(encoding='utf-8'))
     lidar = heilung['local_costmap']['local_costmap']['ros__parameters']['lidar_layer']
     assert ueberlage == {
+        # Feine Felder (KONZEPT 10.31): lokal 2,5 statt 5 cm
         'local_costmap': {'local_costmap': {'ros__parameters': {
+            'resolution': 0.025,
             'plugins': ['lidar_layer', 'inflation_layer'],
             'lidar_layer': lidar}}},
         'global_costmap': {'global_costmap': {'ros__parameters': {
@@ -840,8 +842,14 @@ def test_ueberlage_auf_dem_realprofil():
     assert gemischt['velocity_smoother']['ros__parameters']['max_velocity'][0] == 0.12
     assert gemischt['controller_server']['ros__parameters']['FollowPath'][
         'allow_reversing'] is False
-    for name in ('footprint', 'footprint_padding', 'inflation_layer', 'resolution'):
+    for name in ('footprint', 'footprint_padding', 'inflation_layer'):
         assert lokal[name] == real['local_costmap']['local_costmap']['ros__parameters'][name]
+    # Feine Felder (KONZEPT 10.31): lokal 2,5 statt 5 cm, nur in diesem Profil;
+    # das Realprofil und die globale Kostenkarte bleiben bei 5 cm
+    assert real['local_costmap']['local_costmap']['ros__parameters']['resolution'] == 0.05
+    assert lokal['resolution'] == 0.025
+    assert glob.get('resolution', real['global_costmap']['global_costmap'][
+        'ros__parameters']['resolution']) == 0.05
     # Polsterung global wie im Realprofil (0,60 wie in der Selbstheilung blieb
     # im schmalen Flur hängen, Simulation flur_engstelle 10.12.2026)
     for name in ('robot_radius', 'static_layer', 'inflation_layer', 'track_unknown_space'):
