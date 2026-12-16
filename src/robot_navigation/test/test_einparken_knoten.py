@@ -316,6 +316,39 @@ def test_unterwegs_wartet_er_nicht(anlage):
     assert time.monotonic() - beginn < 0.5 + 2.0
 
 
+def test_drehung_steckt_fest_dann_erledigt_wenn_er_still_steht(anlage, monkeypatch):
+    _d, antwort = _etappe_zum_parkpunkt(anlage)
+    pfad = antwort.result.path
+    monkeypatch.setattr(tp, 'FEST_S', 0.8)
+    park = anlage.knoten._etappe['park']['park']
+    # 14 Grad Restwinkel (über der Zielprüfung, unter der Grenze des Reglers)
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.25)
+    anlage.drehrate, anlage.drehen_bis = 0.0, 0.0
+    assert anlage.gueltig(pfad) is True                # noch nicht lange genug still
+    time.sleep(1.2)
+    assert anlage.gueltig(pfad) is False               # steht still: erledigt
+    # und der nächste Weg geht hindurch
+    anlage.plane()
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True)
+
+
+def test_drehung_unterwegs_oder_zu_schraeg_nicht_erledigt(anlage, monkeypatch):
+    _d, antwort = _etappe_zum_parkpunkt(anlage)
+    pfad = antwort.result.path
+    monkeypatch.setattr(tp, 'FEST_S', 0.8)
+    park = anlage.knoten._etappe['park']['park']
+    # dreht noch langsam (0,02 rad/s), Restwinkel zwischen Zielprüfung und Grenze: nicht still
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.29)
+    anlage.drehrate, anlage.drehen_bis = 0.02, time.monotonic() + 30.0
+    time.sleep(1.2)
+    assert anlage.gueltig(pfad) is True
+    # steht still, aber 20 Grad schräg: der Regler müsste auf der Stelle drehen
+    anlage.drehrate, anlage.drehen_bis = 0.0, 0.0
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.35)
+    time.sleep(1.2)
+    assert anlage.gueltig(pfad) is True
+
+
 def test_am_parkpunkt_noch_nicht_gedreht_dieselbe_etappe_ab_hier(anlage):
     _d, _a = _etappe_zum_parkpunkt(anlage)
     etappe = anlage.knoten._etappe

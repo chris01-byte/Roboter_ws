@@ -36,6 +36,7 @@ Betriebsart (Parameter ``art``):
   der Start verdrahtet beides zusammen. Die Lage des Roboters kommt aus TF;
   ohne Lage, Karte oder Kostenkarte: der Weg des Planers.
 """
+import collections
 import json
 import math
 import threading
@@ -87,6 +88,10 @@ RUHE_TAKT_S = 0.25
 RUHE_GIER_RAD = 0.005
 RUHE_WEG_M = 0.003
 RUHE_FRIST_S = 3.0
+# Erledigt auch mit Restwinkel bis einparken.GIER_OHNE_DREHEN_RAD, wenn Amadeus so
+# lange still steht (die Drehung steckt fest); Lagen dafür alle LAGE_TAKT_S.
+FEST_S = 2.0
+LAGE_TAKT_S = 0.2
 # Der Planer rechnet auf dem Jetson deutlich unter 1 s; länger heißt Störung.
 PLANER_FRIST_S = 5.0
 PLANER_DA_FRIST_S = 2.0
@@ -195,6 +200,7 @@ class TuerwegPlaner(Node):
         self.toleranz_gier = float(self.declare_parameter('ziel_toleranz_gier', 0.15).value)
         self.roboter_rahmen = self.declare_parameter('roboter_rahmen', 'base_link').value
         self._etappe = None
+        self._lagen = collections.deque(maxlen=int(3 * FEST_S / LAGE_TAKT_S))
         self._schloss = threading.Lock()
         self._karte: Optional[tuerweg.Gitter] = None
         self._karte_rahmen = ''
@@ -225,6 +231,7 @@ class TuerwegPlaner(Node):
                                                callback_group=gruppe)
             self.create_service(IsPathValid, PFAD_GUELTIG, self._pfad_gueltig,
                                 callback_group=gruppe)
+            self.create_timer(LAGE_TAKT_S, self._lage_merken, callback_group=gruppe)
         self._melden(None)
         self.get_logger().info(
             f'Türweg bereit ({self.art}): Aktion {AKTION}, Planer unter {PLANER_AKTION}'
@@ -446,9 +453,7 @@ class TuerwegPlaner(Node):
             return None
         rahmen = anfrage.goal.header.frame_id or 'map'
         jetzt = self._roboterlage(rahmen)
-        if jetzt is None or not einparken.ist_geparkt(
-                jetzt, etappe['ende'], etappe['gier_achse'], self.toleranz_xy,
-                self.toleranz_gier):
+        if jetzt is None or not self._erledigt(etappe, jetzt):
             return None
         karte, kosten, grund = self._gitter(rahmen)
         if grund is not None:
@@ -472,6 +477,45 @@ class TuerwegPlaner(Node):
         teil.path = pfad
         return teil
 
+    def _lage_merken(self):
+        """Lagen merken, solange eine Etappe zum Parkpunkt läuft (für _steht_still)."""
+        with self._schloss:
+            etappe = self._etappe
+        if etappe is None:
+            self._lagen.clear()
+            return
+        jetzt = self._roboterlage(etappe.get('rahmen', 'map'))
+        if jetzt is not None:
+            self._lagen.append((time.monotonic(), *jetzt))
+
+    def _steht_still(self, dauer_s: float = None) -> bool:
+        """Hat sich Amadeus in den letzten dauer_s Sekunden nicht bewegt (Lagen aus
+        _lage_merken, lückenlos über die ganze Dauer)?"""
+        dauer_s = FEST_S if dauer_s is None else dauer_s
+        jetzt = time.monotonic()
+        lagen = [lg for lg in list(self._lagen) if jetzt - lg[0] <= dauer_s + LAGE_TAKT_S]
+        if len(lagen) < 2 or jetzt - lagen[0][0] < dauer_s:
+            return False
+        x0, y0, g0 = lagen[-1][1:]
+        for _t, x, y, g in lagen:
+            dg = abs((g - g0 + math.pi) % (2 * math.pi) - math.pi)
+            if math.hypot(x - x0, y - y0) > RUHE_WEG_M or dg > RUHE_GIER_RAD:
+                return False
+        return True
+
+    def _erledigt(self, etappe, lage_jetzt) -> bool:
+        """Ist die Etappe zum Parkpunkt beendet? Wie die Zielprüfung des Reglers;
+        steht Amadeus still (Drehung steckt fest), auch mit Restwinkel bis
+        einparken.GIER_OHNE_DREHEN_RAD."""
+        if einparken.ist_geparkt(lage_jetzt, etappe['ende'], etappe['gier_achse'],
+                                 self.toleranz_xy, self.toleranz_gier):
+            return True
+        # Lage wie die Zielprüfung (mit Rand), Winkel bis GIER_OHNE_DREHEN_RAD (der Rand
+        # 0,05 ist darin enthalten)
+        return (einparken.ist_geparkt(lage_jetzt, etappe['ende'], etappe['gier_achse'],
+                                      self.toleranz_xy, einparken.GIER_OHNE_DREHEN_RAD - 0.05)
+                and self._steht_still())
+
     def _etappe_setzen(self, etappe):
         with self._schloss:
             self._etappe = etappe
@@ -493,8 +537,7 @@ class TuerwegPlaner(Node):
             vorige = self._etappe
         geparkt = None
         if gleiches_ziel(vorige, anfrage.goal):
-            if einparken.ist_geparkt(lage_jetzt, vorige['ende'], vorige['gier_achse'],
-                                     self.toleranz_xy, self.toleranz_gier):
+            if self._erledigt(vorige, lage_jetzt):
                 geparkt = vorige['park']
             elif einparken.ist_geparkt(lage_jetzt, vorige['ende'], vorige['gier_achse'],
                                        self.toleranz_xy, math.pi):
@@ -502,11 +545,14 @@ class TuerwegPlaner(Node):
                 # er drehte): dieselbe Etappe ab hier, der Regler dreht fertig
                 return self._noch_drehen(vorige, weg[0], rahmen, stempel)
         ziel = (anfrage.goal.pose.position.x, anfrage.goal.pose.position.y)
+        # schon unterwegs zum Parkpunkt der vorigen Etappe: dort bleibt er
+        unterwegs = (vorige['park']['mitte']
+                     if geparkt is None and gleiches_ziel(vorige, anfrage.goal) else None)
         ausschliessen: List[Punkt] = []
         while True:
             try:
                 teile, befund, park = einparken.einparken_plan(
-                    karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen)
+                    karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs)
             except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
                 self._etappe_setzen(None)
                 self.get_logger().error(
@@ -549,7 +595,8 @@ class TuerwegPlaner(Node):
             gier_achse = einparken.gier_der_achse(park['achse'])
             pfad.poses[-1] = lage(punkte[-1], rahmen, stempel, gier_achse)
             self._etappe_setzen({'ziel': ziel, 'park': park, 'ende': punkte[-1],
-                                 'gier_achse': gier_achse, 'punkte': len(punkte)})
+                                 'gier_achse': gier_achse, 'punkte': len(punkte),
+                                 'rahmen': rahmen})
             self._zaehlen('etappen_parkpunkt')
         else:
             pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
@@ -584,9 +631,7 @@ class TuerwegPlaner(Node):
             etappe = self._etappe
         if ist_etappe(anfrage.path, etappe):
             lage_jetzt = self._roboterlage(anfrage.path.header.frame_id)
-            if lage_jetzt is not None and einparken.ist_geparkt(
-                    lage_jetzt, etappe['ende'], etappe['gier_achse'],
-                    self.toleranz_xy, self.toleranz_gier):
+            if lage_jetzt is not None and self._erledigt(etappe, lage_jetzt):
                 self._zaehlen('etappe_erledigt')
                 antwort.is_valid = False
                 return antwort

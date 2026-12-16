@@ -163,6 +163,14 @@ def ankunft_frei(karte: Gitter, neu: Gitter, park: Punkt, richtung: Punkt,
     return gerade_frei(karte, neu, park, ende) is None
 
 
+# Steckt die Drehung am Parkpunkt fest (etwa weil der Kollisionsmonitor hält) und
+# steht Amadeus still, gilt die Etappe auch mit größerem Restwinkel als erledigt,
+# solange der Regler danach nicht auf der Stelle drehen müsste
+# (rotate_to_heading_min_angle 0,35 rad im Realprofil, mit Rand): Er fährt dann
+# mit einem Bogen auf die gerade Strecke.
+GIER_OHNE_DREHEN_RAD = 0.30
+
+
 def ist_geparkt(lage: Tuple[float, float, float], ziel_etappe: Punkt, gier_achse: float,
                 toleranz_xy: float, toleranz_gier: float, rand: float = 0.05) -> bool:
     """Hat der Regler die Etappe zum Parkpunkt beendet? Gleicher Bereich wie seine
@@ -209,7 +217,7 @@ def vor_der_tuer(start: Punkt, mitte: Punkt, achse: Punkt) -> Optional[float]:
 
 def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Punkt,
                    ziel: Punkt, geparkt: Optional[Dict] = None,
-                   ausschliessen: Sequence[Punkt] = ()):
+                   ausschliessen: Sequence[Punkt] = (), unterwegs: Optional[Punkt] = None):
     """Teilstücke der nächsten Etappe und, was dabei entschieden wurde.
 
     Rückgabe (teile, befund, park). teile ist eine Liste aus ('planer', von,
@@ -226,7 +234,11 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
     eingeparkt wird (der Knoten fand die Ankunft nicht frei).
 
     Nah am Start wird nur eingeparkt, wenn Amadeus vor der Tür steht
-    (vor_der_tuer); so auch, wenn kurz vor dem Parkpunkt neu geplant wird."""
+    (vor_der_tuer), mit dem Parkpunkt nie hinter ihm. Außer für die Tür, zu
+    deren Parkpunkt er schon fährt (unterwegs: ihre Mitte; der Knoten plant neu,
+    etwa weil der Weg kurz versperrt war): Dort bleibt der Parkpunkt der mit dem
+    meisten Platz. Sonst rückte er mit jedem neuen Plan näher an die Tür, bis
+    der Platz zum Drehen nur noch knapp reichte."""
     neu = tuerweg.neue_hindernisse(kosten, karte)
     alle, dicht = _engstellen_zusammengefasst(karte, weg)
     befund: List[Dict] = []
@@ -261,7 +273,7 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
             tiefe = vor_der_tuer(start, m, st['achse'])
             if tiefe is None:
                 grund = GRUND_NAH
-            else:
+            elif unterwegs is None or not _nah(m, unterwegs, 0.25):
                 tiefe_max = tiefe + TIEFE_SCHRITT_M
         if grund is None and any(_nah(m, a, 0.25) for a in ausschliessen):
             grund = GRUND_AUSGESCHLOSSEN

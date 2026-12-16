@@ -215,6 +215,23 @@ def test_start_nah_vor_der_tuer_parkpunkt_nicht_hinter_ihm():
     assert park is None and befund[0]['bleibt'] == ep.GRUND_KEIN_PARKPUNKT
 
 
+def test_nah_vor_der_tuer_auf_dem_weg_zum_parkpunkt_bleibt_er():
+    """Neu geplant kurz vor dem Parkpunkt dieser Tür (unterwegs): derselbe Parkpunkt,
+    auch wenn er tiefer liegt als Amadeus jetzt steht; ohne unterwegs rückte er."""
+    d = flur()
+    _t, _b, park = plan(d)
+    tiefe_park = park['mitte'][1] - park['park'][1]
+    start = (TUER_X - 0.20, park['mitte'][1] - (tiefe_park - 0.06))   # 6 cm näher an der Tür
+    weg = tw.gerade(start, (TUER_X, 2.15)) + tw.gerade((TUER_X, 2.15), ZIEL)[1:]
+    _t, _b, ohne = plan(d, weg=weg, start=start)
+    assert ohne is not None and ohne['park'][1] > park['park'][1] + 0.03     # gerückt
+    _t, _b, mit = plan(d, weg=weg, start=start, unterwegs=park['mitte'])
+    assert mit['park'] == pytest.approx(park['park'], abs=0.01)
+    # eine andere Tür als unterwegs ändert nichts
+    _t, _b, andere = plan(d, weg=weg, start=start, unterwegs=(5.0, 2.15))
+    assert andere['park'] == pytest.approx(ohne['park'])
+
+
 @pytest.mark.parametrize('start, erwartet', [
     ((3.0, 1.849), 0.301),                           # knapp TIEFE_MIN_M davor
     ((3.0, 1.90), None),                             # im Rahmen
@@ -316,6 +333,11 @@ def test_ankunft_frei_prueft_bis_zur_kontur_vorn():
     assert not ep.ankunft_frei(g, neu, (3.0, 1.55), (1.0, 0.0), 0.15)
     # in Gegenrichtung frei
     assert ep.ankunft_frei(g, neu, (3.0, 1.55), (-1.0, 0.0), 0.15)
+
+
+def test_gier_ohne_drehen_unter_der_grenze_des_reglers():
+    # rotate_to_heading_min_angle 0,35 rad im Realprofil
+    assert ep.GIER_OHNE_DREHEN_RAD < 0.35 and ep.GIER_OHNE_DREHEN_RAD > 0.15 + 0.05
 
 
 @pytest.mark.parametrize('lage, erwartet', [
