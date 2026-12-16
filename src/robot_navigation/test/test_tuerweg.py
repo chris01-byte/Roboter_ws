@@ -86,8 +86,8 @@ def wand_schraeg(alpha_grad, dicke, tuer=0.70, schub=(0.0, 0.0), groesse=6.0,
     quer = -(X - cx) * ly + (Y - cy) * lx
     d[(np.abs(quer) <= dicke / 2) & (np.abs(laengs) > tuer / 2)] = 100
     if seitenwand > 0.0:
-        d[(laengs >= tuer / 2) & (laengs <= tuer / 2 + seitenwand)
-          & (quer >= 0.0) & (quer <= 1.5)] = 100
+        im_streifen = (laengs >= tuer / 2) & (laengs <= tuer / 2 + seitenwand)
+        d[im_streifen & (quer >= 0.0) & (quer <= 1.5)] = 100
     return d, (cx, cy), (-ly, lx)
 
 
@@ -491,3 +491,48 @@ def test_gerade_endet_genau_und_bleibt_im_schritt():
 def test_weg_mit_weniger_als_drei_punkten():
     d = wand_mit_tuer()
     assert tw.engstellen(karte(d), [(1.35, 2.08), (1.35, 2.1)]) == []
+
+
+def test_umweg_grenze_haelt_den_faktor():
+    """Ein Umweg von 45 % auf 4 m (6,8 m statt 4 m) ist zu lang; 25 % sind zulässig."""
+    planer = tw.gerade((0.0, 0.0), (4.0, 0.0))
+    assert not tw.umweg_zulaessig(planer, [(0.0, 0.0), (6.8, 0.0)])
+    assert tw.umweg_zulaessig(planer, [(0.0, 0.0), (5.0, 0.0)])
+
+
+def test_verfeinerte_achse_nur_nahe_der_ersten_schaetzung():
+    """Liegen die Wandstücke neben der Öffnung nicht in einer Linie (hier 23 Grad
+    versetzt), bleibt die erste Schätzung aus dem engsten Paar."""
+    d = feld()
+    setze(d, 1.0, 1.3, 2.3, 2.35, 100)               # links, 0,30 m höher
+    setze(d, 1.7, 2.0, 2.0, 2.05, 100)               # rechts
+    g = karte(d)
+    quer = (-1.0, 0.0)                               # von rechts nach links
+    achse = (0.0, 1.0)
+    u = tw.achse_verfeinern(g, (1.5, 2.17), quer, achse, 0.3, 0.3, 0.4)
+    assert u == quer
+    # Gegenprobe: gerade Wand mit einem Feld Versatz verfeinert die Richtung
+    d = feld()
+    setze(d, 1.0, 1.3, 2.05, 2.1, 100)
+    setze(d, 1.7, 2.0, 2.0, 2.05, 100)
+    u = tw.achse_verfeinern(karte(d), (1.5, 2.05), quer, achse, 0.05, 0.05, 0.4)
+    assert u != quer and math.degrees(math.acos(-u[0])) < tw.ACHSE_ABWEICHUNG_MAX_GRAD
+
+
+def test_eine_fehlende_messung_trennt_die_engstelle_nicht(monkeypatch):
+    """Fällt am Wegpunkt in der Mitte einer Tür ein Querschnitt aus (Raster), bleibt
+    es eine Engstelle; zwei getrennte gälten als zu dicht und blieben wie geplant."""
+    d = wand_mit_tuer(wand_y=(1.9, 2.3))
+    echt = tw.querschnitt_bei
+
+    def mit_luecke(g, x, y, tx, ty):
+        if abs(y - 2.1) < tw.SCHRITT_M / 2:
+            return None
+        return echt(g, x, y, tx, ty)
+    monkeypatch.setattr(tw, 'querschnitt_bei', mit_luecke)
+    weg = tw.gerade((1.35, 0.4), (1.35, 3.7))
+    st = tw.engstellen(karte(d), weg)
+    assert len(st) == 1
+    assert st[0]['vor'] + st[0]['hinter'] == pytest.approx(0.4, abs=0.06)
+    teile, _befund = tw.tuerweg_plan(karte(d), kosten(d), weg, weg[0], weg[-1])
+    assert teile is not None

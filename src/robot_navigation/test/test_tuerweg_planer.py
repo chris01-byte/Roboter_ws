@@ -110,6 +110,7 @@ class PlanerNachgestellt(Node):
         super().__init__('planer_nachgestellt')
         self.aufrufe = []                 # (Start oder None, Ziel) je Aufruf
         self.scheitern_ab = None          # ab diesem Aufruf (0 = erster) abbrechen
+        self.scheitern_mit_weg = False    # beim Abbrechen trotzdem einen Weg mitgeben
         self.dauer_s = 0.0
         self.rahmen = 'map'
         self.abgebrochen = 0
@@ -132,13 +133,15 @@ class PlanerNachgestellt(Node):
                 return ComputePathToPose.Result()
             time.sleep(0.01)
         ergebnis = ComputePathToPose.Result()
-        if self.scheitern_ab is not None and nummer >= self.scheitern_ab:
-            auftrag.abort()
-            return ergebnis
         pfad = Path()
         pfad.header.frame_id = self.rahmen
         for xy in tw.gerade(start or JETZT, ziel):
             pfad.poses.append(tp.lage(xy, self.rahmen, pfad.header.stamp))
+        if self.scheitern_ab is not None and nummer >= self.scheitern_ab:
+            if self.scheitern_mit_weg:
+                ergebnis.path = pfad
+            auftrag.abort()
+            return ergebnis
         ergebnis.path = pfad
         auftrag.succeed()
         return ergebnis
@@ -290,6 +293,17 @@ def test_planer_scheitert_dann_scheitert_die_aktion(anlage):
     assert anlage.warte(lambda: anlage.stand[-1]['planer_gescheitert'] == 1)
     assert anlage.stand[-1]['letzter'] == {'ergebnis': 'planer_gescheitert'}
     assert len(anlage.planer.aufrufe) == 1
+
+
+def test_gescheitert_zaehlt_auch_mit_weg(anlage):
+    """Nur der Status „gelungen“ zählt, nicht ein mitgegebener Weg."""
+    d = wand_mit_tuer()
+    anlage.karten(d_karte=d, d_kosten=d)
+    anlage.planer.scheitern_ab = 0
+    anlage.planer.scheitern_mit_weg = True
+    antwort = anlage.plane()
+    assert antwort.status == GoalStatus.STATUS_ABORTED
+    assert anlage.warte(lambda: anlage.stand[-1]['planer_gescheitert'] == 1)
 
 
 def test_teilplan_scheitert_dann_weg_des_planers(anlage):
