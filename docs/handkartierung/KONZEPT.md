@@ -2473,6 +2473,48 @@ geprüft (2.37, Prüfbericht 5.11): 46 statt 33 von 69 gegen die feinen Felder
 allein, gesichert. Der Schalter für den Roboter liegt fertig auf dem lokalen
 Zweig `bau/einparken-start`; er kommt nach dem Bericht zu K-6p auf den
 Branch, dann folgt der Fahrauftrag (feine Felder, Einparken an und aus).
+Überholt durch 10.33 (Christopher: „Wir ziehen einparken vor!“): Der Schalter
+liegt seit dem 16.12.2026 auf dem Branch, der Fahrauftrag ist K-6q.
+
+### 10.33 Entscheidung: Einparken am Roboter vor K-6p (16.12.2026)
+
+**Anlass:** Das Einparken ist in der Simulation geprüft (2.37, Prüfbericht
+5.11). Der Agent legte zwei Wege vor: erst den Bericht zu K-6p abwarten
+(die Probe läuft ohne Build auf dem Release von K-6o und verlangt, dass
+`src/robot_bringup` unverändert ist) oder das Einparken vorziehen.
+
+**Entscheidung des Projektinhabers** (wörtlich): „Wir ziehen einparken vor!
+Wurde schon einparken mit kleineren Flächen getestet?“
+
+Antwort auf die Frage (Agent): Ja. Alle Reihen mit Einparken liefen mit den
+feinen Feldern (2,5 cm); Einparken mit den alten 5-cm-Feldern ist nicht
+gefahren. Vor Türen in Fluren unter etwa 1,10 m Breite parkt Amadeus nicht
+ein (kein Platz zum Drehen), dort bleibt der Weg des Planers.
+
+Folgen (Agent):
+
+- **Auf dem Branch** liegen seit dem 16.12.2026 die feinen Felder (Profil
+  der Raumfahrt, gelten in jedem neuen Build) und der Schalter `einparken`
+  (Vorgabe aus) in Start, Startskript, Prüfwerkzeug und Simulation.
+- **K-6p ist zurückgestellt** und nicht mehr ausführbar, wie er geschrieben
+  war ([Archiv](archiv/20261216-k6p-zurueckgestellt/)); die Antriebsprobe
+  rückwärts wird nach K-6q für dessen Build neu geschrieben. Der rote Faden
+  aus 10.24 (erst gerades Freikommen am Roboter, dann das gebogene) bleibt,
+  rückt aber hinter das Einparken.
+- **Auftrag K-6q** (AUFTRAG.md): neuer Build, Tests unter Humble, zwei
+  Kurzstarts ohne Antrieb (beim zweiten plant das Einparken im Stand auf der
+  echten Karte), dann mit eigener Freigabe zwei Durchgänge mit Antrieb –
+  erst ohne, dann mit Einparken, möglichst dieselben Fahrten. So bleibt
+  trotz zweier Neuerungen in einer Sitzung jede für sich messbar (MASTERPLAN
+  §9.1).
+- **Noch nie unter Humble gelaufen** sind der Knoten `tuerweg_planer`, der
+  Baum mit Etappen und die Prüfung mit `--einparken`; K-6q prüft das, bevor
+  etwas fährt. Beim Schreiben des Auftrags fiel auf, dass die
+  Zustandsprüfung mit `--einparken` den Baum ohne Etappen erwartete und am
+  Roboter jede Fahrt gesperrt hätte; behoben und live gegen die Simulation
+  gelesen (`c91f8b5`).
+- **Die echte Wohnung bleibt Gegenprobe** (10.14, 10.25): Aus K-6q kommen
+  Zähler und Beobachtungen, keine Werte für Code oder Profile.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

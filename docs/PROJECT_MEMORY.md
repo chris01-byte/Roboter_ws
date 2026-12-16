@@ -3335,3 +3335,19 @@ mit sechs unabhängigen Prüfern fand an vier frisch gebauten Schutzbereichen
 über zwanzig Befunde, alle sicher, aber sieben davon hätten die Rückfahrt
 regelmäßig mit falschem Grund beendet. Vor einer Reihe mit neuer
 Schutzlogik lohnt die Gegenprüfung.
+
+**Nachtrag 16.12.2026 – Enge Türen: feine Felder und Einparken, Einparken
+vor der Antriebsprobe** (Handkartierung, KONZEPT 10.31 bis 10.33,
+[Prüfbericht](handkartierung/PRUEFBERICHT_ENGE_TUEREN.md)). Gemessen in der
+Simulation auf zwölf erfundenen Grundrissen: Der Regler scheitert an engen
+Türen, weil er Wände wegen der 5-cm-Felder näher sieht und Amadeus schräg
+und versetzt ankommt. Dagegen stehen jetzt zwei Dinge im Code: die lokale
+Kostenkarte der Raumfahrt in 2,5-cm-Feldern (immer) und das Einparken als
+Schalter (vor engen Türen auf der Türachse halten, zur Tür drehen, gerade
+hindurch; kein zweiter Fahrer, Schutzkette unverändert). Christopher
+entschied am 16.12.2026: „Wir ziehen einparken vor!“ – das Einparken kommt
+vor der Antriebsprobe rückwärts (K-6p, zurückgestellt) an den Roboter,
+Auftrag K-6q. Lehre für Aufträge: Ein neuer Schalter ist erst dann „im
+Prüfwerkzeug“, wenn das Werkzeug einmal gegen einen laufenden Start mit
+diesem Schalter gelesen hat; der Test mit gestellter Beobachtung hatte den
+falschen Baum nicht bemerkt.

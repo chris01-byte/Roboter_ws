@@ -1,5 +1,30 @@
 # Handkartierung in der App – aktueller Status
 
+**16.12.2026 (nachts): Einparken kommt vor K-6p an den Roboter; Auftrag
+K-6q festgehalten** (Christopher: „Wir ziehen einparken vor!“, KONZEPT
+10.33).
+- **Gepusht:** feine Felder (Profil der Raumfahrt) und Schalter `einparken`
+  (Vorgabe aus) in Start, Startskript, Prüfwerkzeug und Simulation; dazu
+  eine Korrektur am Prüfwerkzeug (`c91f8b5`: mit `--einparken` erwartete es
+  den Baum ohne Etappen und hätte am Roboter jede Fahrt gesperrt), live
+  gegen die Simulation gelesen, und eine Härtung (`c055a32`: Es liest die
+  Server des Einparkens bei jedem Aufruf und endet dabei nicht mehr mit
+  einer Fehlermeldung, wenn ein Knoten gerade verschwindet).
+- **K-6p zurückgestellt** ([Archiv](archiv/20261216-k6p-zurueckgestellt/)):
+  Der Text ist kein Auftrag mehr (er verlangt das Release von K-6o
+  unverändert). Die Antriebsprobe rückwärts folgt nach K-6q neu.
+- **[Auftrag K-6q](AUFTRAG.md):** neuer Build; Tests unter Humble; zwei
+  Kurzstarts ohne Antrieb, beim zweiten plant das Einparken im Stand zu
+  Küche und Bad (zeigt, ob vor den echten Türen Platz zum Drehen ist); dann
+  mit Christophers Freigabe zwei Durchgänge mit Antrieb: erst ohne, dann
+  mit Einparken. Fällt das Einparken aus (Tests, Start oder Probe), bleibt
+  der Durchgang mit den feinen Feldern.
+- **Nicht geprüft:** Einparken, Baum mit Etappen und `tuerweg_planer` liefen
+  nie unter Humble und nie am Roboter; Einparken mit 5-cm-Feldern ist nicht
+  gefahren.
+- **Nächster Schritt:** Christopher übergibt K-6q einem Jetson-Agenten und
+  lädt danach den Bericht `~/handkartierung_bericht_k6q.md` hoch.
+
 **16.12.2026 (spät): Einparken vor engen Türen** (Christopher: „Ja, ich
 baue und simuliere das Einparken vor engen Türen …“, KONZEPT 10.32). Anlass
 ist die Nachauswertung (Prüfbericht 5.10): Mittig und gerade kommt Amadeus
@@ -13,13 +38,10 @@ am Roboter, K-6p bleibt wie festgehalten.
   gegen 15), durch 66-cm-Türen 15 statt 6 von 21, an engen Türen im Median
   2 cm neben der Mitte; keine Berührung; Schutzszenarien wie bisher; rund
   +12 s und +29° je Fahrt. Offen: Neuplanen mitten in einer 66-cm-Tür.
-- **Lokal fertig, nicht gepusht (K-6p):** `bau/einparken-start` = feine
-  Felder und Schalter `einparken` in Start, Startskript, Prüfung und
-  Simulation; über den echten Start in der Simulation geprüft.
-- **Nächster Schritt:** Bericht zu K-6p; danach pushe ich
-  `bau/einparken-start` und schreibe den Fahrauftrag „feine Felder und
-  Einparken am Roboter“ (Schalter an und aus, Küchentür), mit eigener
-  Freigabe für die Fahrten.
+- **Schalter für den Roboter:** feine Felder und Schalter `einparken` in
+  Start, Startskript, Prüfung und Simulation; über den echten Start in der
+  Simulation geprüft. Zuerst lokal gehalten, seit der Entscheidung 10.33
+  auf dem Branch (Eintrag oben).
 
 **15.12.2026 (Abend): Türmessung** (Christopher: „Ja, messe, woran der
 Regler in den engen Türen genau scheitert.“, KONZEPT 10.27). Nur
