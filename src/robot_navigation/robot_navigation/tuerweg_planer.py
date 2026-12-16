@@ -86,6 +86,15 @@ def gier_entlang(punkte: Sequence[Punkt]) -> List[float]:
     return aus
 
 
+def befund_text(befund) -> str:
+    """Befund der Regel je Engstelle in einer Zeile: Breite und gerade oder der Grund."""
+    teile = []
+    for e in befund or ():
+        breite = f"{e.get('breite_m', 0.0):.2f}".replace('.', ',') + ' m'
+        teile.append(f"{breite} {'gerade' if 'vor' in e else e.get('bleibt', '?')}")
+    return '; '.join(teile) or 'keine Engstelle auf dem Weg'
+
+
 def warte_auf(zukunft, frist_s: float, abbruch=lambda: False, takt_s: float = 0.05) -> bool:
     """Wartet in diesem Faden, bis die rclpy-Zukunft fertig ist (True), die
     Frist abläuft oder abbruch() wahr wird (False); ein anderer Faden des
@@ -244,6 +253,7 @@ class TuerwegPlaner(Node):
             self.get_logger().error(f'Türweg: Weg des Planers ({GRUND_REGEL}: {fehler!r}).')
             return None, {'ergebnis': 'planer', 'grund': GRUND_REGEL}
         if teile is None:
+            self.get_logger().info(f'Türweg: Weg des Planers ({befund_text(befund)}).')
             return None, {'ergebnis': 'planer', 'grund': GRUND_KEINE, 'engstellen': befund}
         punkte: List[Punkt] = []
         for art, von, nach in teile:
@@ -269,7 +279,8 @@ class TuerwegPlaner(Node):
         pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
         geaendert = sum(1 for e in befund if 'vor' in e)
         self.get_logger().info(
-            f'Türweg: {geaendert} Engstelle(n) mittig und gerade, {len(punkte)} Wegpunkte.')
+            f'Türweg: {geaendert} Engstelle(n) mittig und gerade, {len(punkte)} Wegpunkte '
+            f'({befund_text(befund)}).')
         return pfad, {'ergebnis': 'tuerweg', 'engstellen': befund}
 
 

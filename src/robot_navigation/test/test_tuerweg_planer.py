@@ -76,6 +76,13 @@ class Zukunft:
             r(self)
 
 
+def test_befund_text():
+    assert tp.befund_text([]) == 'keine Engstelle auf dem Weg'
+    assert tp.befund_text([{'breite_m': 0.695, 'vor': [0, 0], 'hinter': [0, 1]},
+                           {'breite_m': 0.66, 'bleibt': tw.GRUND_NAH}]) == (
+        f'0,69 m gerade; 0,66 m {tw.GRUND_NAH}')
+
+
 def test_warte_auf_fertig_frist_und_abbruch():
     z = Zukunft()
     threading.Timer(0.05, z.erledigen).start()
