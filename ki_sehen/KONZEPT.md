@@ -203,8 +203,7 @@ Bilder.
 | B4 Zeit | Wie lange dauert ein Bild? | Sucher 0,5 s, Prüfer 3 s |
 | B5 Speicher | Passen Planer, Sucher und Prüfer zugleich auf die Karte? | zusammen 20 GB (Planer 7,6 GB) |
 
-Die Grenzen sind ein Vorschlag vom 17.12.2026 und gelten, bis der
-Projektinhaber andere festlegt.
+Der Projektinhaber hat diese Grenzen am 17.12.2026 bestätigt (E-S8).
 
 Ein Treffer zählt, wenn er denselben Namen trägt und den eingezeichneten
 Rahmen genug überdeckt (IoU ab 0,3). Die Schwelle eines Modells wird
@@ -223,6 +222,7 @@ Alle im Gespräch vom 17.12.2026.
 | E-S5 | Erster Gegenstand, erste Fläche | Tisch, Tasse oder Becher | „als Fläche und Gegenstand gerne Tisch und eine normale Tasse oder Becher als erstes.“ |
 | E-S6 | Kamera fest oder mit Antrieb? | fest | „ich bestätige, dass wir die OAK auf einen festen Winkel fixieren.“ |
 | E-S7 | Welcher Nahsensor für selbst gewählte Plätze? | offen | Vorschlag des Projektinhabers: „Vielleicht hilft auch dieser Sensor der Nova 20.“ Ein Testwerkzeug dafür ist nicht gewünscht („Nein, kein Testwerkzeug.“). |
+| E-S8 | Gelten die Grenzen B1 bis B5 aus Abschnitt 9? | ja | „Grenzen gelten“ |
 
 Folge von E-S4: `AGENTS.md` sagt heute „Kamerabilder der Wohnung bleiben
 auf Jetson und KI-Rechner“. Der Satz wird mit Stufe S-3 um die Anzeige in

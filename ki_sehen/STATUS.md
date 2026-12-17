@@ -61,8 +61,9 @@ selben Tag die Entscheidungen E-S1 bis E-S5 (KONZEPT 10).
   Es ist ein zweiter Zuhörer neben `semantic_perception` auf demselben
   Thema; auch das ist nicht erprobt.
 - SAM 3 und ein Sprachmodell mit Bild als Prüfer sind nicht angebunden.
-- Die Grenzen B1 bis B5 sind ein Vorschlag und vom Projektinhaber noch
-  nicht ausdrücklich bestätigt.
+
+**Nachtrag 17.12.2026:** Der Projektinhaber hat die Grenzen B1 bis B5
+bestätigt („Grenzen gelten“; KONZEPT 10, E-S8).
 
 **Am Roboter und an der App geändert:** nichts.
 
