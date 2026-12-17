@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotos beschriften</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f3,#121614);--fl:light-dark(#fff,#1b211e);--ink:light-dark(#141614,#e8eeea);--mut:light-dark(#5a635d,#9aa8a0);--rule:light-dark(#d2d8d3,#2c3731);--em:light-dark(#00875a,#3fcf96);--emink:light-dark(#fff,#04140d);--red:light-dark(#b3142c,#ff7a8a)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;padding:10px 16px;border-bottom:1px solid var(--rule);background:var(--fl)}
+header h1{font-size:17px;margin:0}
+header span{color:var(--mut)}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px;min-height:0}
+#buehne{min-width:0;display:flex;flex-direction:column;gap:8px}
+#flaeche{position:relative;background:var(--fl);border:1px solid var(--rule);overflow:hidden;touch-action:none;cursor:crosshair;align-self:flex-start;max-width:100%}
+#flaeche canvas{display:block;max-width:100%}
+#datei{color:var(--mut);font-size:13px}
+aside{display:flex;flex-direction:column;gap:14px;overflow:auto}
+aside h2{font-size:13px;margin:0 0 6px;color:var(--mut);font-weight:600}
+.reihe{display:flex;flex-wrap:wrap;gap:6px}
+button,input{font:inherit;color:inherit}
+button{border:1px solid var(--rule);background:var(--fl);padding:7px 11px;border-radius:6px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--em);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.haupt{background:var(--em);color:var(--emink);border-color:var(--em);font-weight:600;padding:10px 14px}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=text],input[type=number]{border:1px solid var(--rule);background:var(--fl);padding:7px 9px;border-radius:6px;width:100%}
+#weite{width:90px}
+#liste{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+#liste li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--fl)}
+#liste li.gewaehlt{border-color:var(--em)}
+#liste button{padding:2px 8px}
+#meldung{min-height:1.4em;color:var(--red);font-weight:600}
+#meldung.gut{color:var(--em)}
+.hilfe{color:var(--mut);font-size:13px;margin:0}
+kbd{border:1px solid var(--rule);border-radius:4px;padding:0 5px;font:inherit;font-size:12px;background:var(--fl)}
+#fertig{display:none;padding:14px;border:1px solid var(--em);border-radius:8px;background:var(--fl)}
+#fertig code{overflow-wrap:anywhere}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header><h1>Fotos beschriften</h1><span id="stand">lädt …</span></header>
+<main>
+<section id="buehne">
+ <div id="flaeche"><canvas id="bild" width="640" height="360"></canvas></div>
+ <div id="datei"></div>
+ <div id="fertig">Alle Fotos sind beschriftet. Im Terminal jetzt vergleichen:<br><code id="befehl"></code></div>
+</section>
+<aside>
+ <div><h2>Was ist im Rahmen?</h2><div class="reihe" id="klassen"></div></div>
+ <div><h2>Entfernung von der Gehäusefront zum Gegenstand</h2>
+  <div class="reihe" id="weiten"></div>
+  <div class="reihe" style="margin-top:6px;align-items:center"><input id="weite" type="number" min="0.2" max="10" step="0.1" aria-label="Entfernung in Metern"><span>m</span></div></div>
+ <div><h2>Rahmen in diesem Foto</h2><ul id="liste"></ul></div>
+ <div><h2>Notiz (freiwillig)</h2><input id="notiz" type="text" maxlength="120" placeholder="z. B. Küchentisch, Abendlicht"></div>
+ <div id="meldung" role="status"></div>
+ <div class="reihe">
+  <button class="haupt" id="speichern">Speichern und weiter</button>
+  <button id="leer">Foto ohne Gegenstand</button>
+ </div>
+ <div class="reihe"><button id="zurueck">Zurück</button><button id="vor">Überspringen</button><button id="offen">Zum nächsten offenen Foto</button></div>
+ <p class="hilfe">Rahmen ziehen: mit gedrückter Maustaste von einer Ecke zur anderen, eng um den Gegenstand. Entfernen: Rahmen anklicken, dann <kbd>Entf</kbd>. Speichern: <kbd>Eingabe</kbd>. Blättern: <kbd>←</kbd> <kbd>→</kbd>.</p>
+</aside>
+</main>
+<script>
+'use strict';
+const schluessel = new URLSearchParams(location.search).get('s') || '';
+const $ = id => document.getElementById(id);
+const leinwand = $('bild'), stift = leinwand.getContext('2d');
+const WEITEN = [1, 1.5, 2, 2.5, 3, 3.5];
+let satz = null, nr = 0, kaesten = [], klasse = '', weite = null, gewaehlt = -1, foto = null, zug = null, massstab = 1;
+
+const de = z => String(z).replace('.', ',');
+function melde(text, gut) { $('meldung').textContent = text || ''; $('meldung').className = gut ? 'gut' : ''; }
+
+async function hole(pfad, daten) {
+  const antwort = await fetch(pfad, daten === undefined ? {headers: {'X-Schluessel': schluessel}} :
+    {method: 'POST', headers: {'X-Schluessel': schluessel, 'Content-Type': 'application/json'}, body: JSON.stringify(daten)});
+  const inhalt = await antwort.json().catch(() => ({}));
+  if (!antwort.ok) throw new Error(inhalt.fehler || ('Fehler ' + antwort.status));
+  return inhalt;
+}
+
+function knoepfe() {
+  const k = $('klassen'); k.textContent = '';
+  satz.klassen.forEach((eintrag, i) => {
+    const b = document.createElement('button');
+    b.textContent = (i < 9 ? (i + 1) + ' · ' : '') + eintrag.name;
+    b.setAttribute('aria-pressed', eintrag.name === klasse);
+    b.onclick = () => { klasse = eintrag.name; if (gewaehlt >= 0) kaesten[gewaehlt].klasse = klasse; knoepfe(); zeichne(); };
+    k.appendChild(b);
+  });
+  const w = $('weiten'); w.textContent = '';
+  WEITEN.forEach(m => {
+    const b = document.createElement('button');
+    b.textContent = de(m) + ' m';
+    b.setAttribute('aria-pressed', weite === m);
+    b.onclick = () => { weite = m; $('weite').value = m; knoepfe(); zustand(); };
+    w.appendChild(b);
+  });
+}
+
+function zustand() {
+  const ziele = new Set(satz.klassen.filter(k => k.ziel).map(k => k.name));
+  const mitZiel = kaesten.some(k => ziele.has(k.klasse));
+  $('speichern').disabled = kaesten.length === 0 || (mitZiel && !(weite >= 0.2 && weite <= 10));
+  $('leer').disabled = kaesten.length > 0;
+  $('zurueck').disabled = nr <= 0;
+  $('vor').disabled = nr >= satz.bilder.length - 1;
+  const fertig = satz.bilder.filter(b => b.geprueft).length;
+  $('stand').textContent = `Foto ${nr + 1} von ${satz.bilder.length} · ${fertig} beschriftet · Ordner ${satz.ordner}`;
+  $('fertig').style.display = fertig === satz.bilder.length ? 'block' : 'none';
+  $('befehl').textContent = `python3 ki_sehen/werkzeuge/vergleichen.py ${satz.ordner} --sucher yoloworld:yolov8s-worldv2.pt`;
+  const liste = $('liste'); liste.textContent = '';
+  kaesten.forEach((k, i) => {
+    const li = document.createElement('li');
+    if (i === gewaehlt) li.className = 'gewaehlt';
+    const text = document.createElement('span');
+    text.textContent = `${k.klasse}, ${Math.round(k.rahmen[2] - k.rahmen[0])} × ${Math.round(k.rahmen[3] - k.rahmen[1])} Bildpunkte`;
+    const weg = document.createElement('button');
+    weg.textContent = 'Entfernen';
+    weg.onclick = () => { kaesten.splice(i, 1); gewaehlt = -1; zeichne(); zustand(); };
+    li.onclick = e => { if (e.target !== weg) { gewaehlt = i; zeichne(); zustand(); } };
+    li.append(text, weg); liste.appendChild(li);
+  });
+  if (!kaesten.length) { const li = document.createElement('li'); li.textContent = 'noch keiner'; liste.appendChild(li); }
+}
+
+function zeichne() {
+  const b = satz.bilder[nr];
+  stift.clearRect(0, 0, leinwand.width, leinwand.height);
+  if (foto) stift.drawImage(foto, 0, 0, leinwand.width, leinwand.height);
+  const alle = zug ? kaesten.concat([{klasse, rahmen: zug, neu: true}]) : kaesten;
+  alle.forEach((k, i) => {
+    const [x1, y1, x2, y2] = k.rahmen.map(v => v * massstab);
+    stift.lineWidth = i === gewaehlt ? 4 : 2.5;
+    stift.strokeStyle = '#000'; stift.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    stift.lineWidth = i === gewaehlt ? 2.5 : 1.5;
+    stift.strokeStyle = i === gewaehlt ? '#3fcf96' : '#ffe14d'; stift.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    if (!k.neu) {
+      stift.font = '600 13px system-ui, sans-serif';
+      const breite = stift.measureText(k.klasse).width + 8;
+      const oben = y1 > 18 ? y1 - 18 : y2;
+      stift.fillStyle = '#000'; stift.fillRect(x1, oben, breite, 18);
+      stift.fillStyle = '#ffe14d'; stift.fillText(k.klasse, x1 + 4, oben + 13);
+    }
+  });
+  $('datei').textContent = `${b.datei} · ${b.breite} × ${b.hoehe} Bildpunkte` + (b.geprueft ? ' · schon beschriftet' : '');
+}
+
+function zeige(neu) {
+  nr = Math.max(0, Math.min(satz.bilder.length - 1, neu));
+  const b = satz.bilder[nr];
+  kaesten = b.objekte.map(o => ({klasse: o.klasse, rahmen: o.rahmen.slice()}));
+  gewaehlt = -1; zug = null; foto = null;
+  if (b.entfernung_m) { weite = b.entfernung_m; }
+  $('weite').value = weite || '';
+  $('notiz').value = b.notiz || '';
+  const platz = Math.max(320, $('buehne').clientWidth - 2);
+  // Kleine Fotos groß zeigen: Eine Tasse in 3 m Entfernung ist nur etwa 14 Bildpunkte breit.
+  massstab = Math.min(3, platz / b.breite, Math.max(240, innerHeight - 170) / b.hoehe);
+  leinwand.width = Math.round(b.breite * massstab); leinwand.height = Math.round(b.hoehe * massstab);
+  knoepfe(); zeichne(); zustand();
+  const bild = new Image();
+  bild.onload = () => { if (satz.bilder[nr] === b) { foto = bild; zeichne(); } };
+  bild.onerror = () => melde('Das Foto lässt sich nicht laden: ' + b.datei);
+  bild.src = '/bild/' + encodeURIComponent(b.datei) + '?s=' + encodeURIComponent(schluessel);
+}
+
+function naechstesOffene(ab) {
+  for (let i = 1; i <= satz.bilder.length; i++) {
+    const k = (ab + i) % satz.bilder.length;
+    if (!satz.bilder[k].geprueft) return k;
+  }
+  return -1;
+}
+
+async function speichere(ohneGegenstand) {
+  const b = satz.bilder[nr];
+  try {
+    const antwort = await hole('/api/bild', {datei: b.datei, geprueft: true, notiz: $('notiz').value,
+      entfernung_m: ohneGegenstand ? null : weite,
+      objekte: ohneGegenstand ? [] : kaesten.map(k => ({klasse: k.klasse, rahmen: k.rahmen}))});
+    satz.bilder[nr] = antwort.bild;
+    melde('Gespeichert: ' + b.datei, true);
+    const weiter = naechstesOffene(nr);
+    zeige(weiter >= 0 ? weiter : Math.min(nr + 1, satz.bilder.length - 1));
+  } catch (fehler) { melde(fehler.message); }
+}
+
+function ort(e) {
+  const r = leinwand.getBoundingClientRect(), b = satz.bilder[nr];
+  const x = (e.clientX - r.left) * (leinwand.width / r.width) / massstab;
+  const y = (e.clientY - r.top) * (leinwand.height / r.height) / massstab;
+  return [Math.max(0, Math.min(b.breite, x)), Math.max(0, Math.min(b.hoehe, y))];
+}
+let anfang = null;
+leinwand.addEventListener('pointerdown', e => {
+  if (!satz) return;
+  leinwand.setPointerCapture(e.pointerId); anfang = ort(e); zug = null; melde('');
+});
+leinwand.addEventListener('pointermove', e => {
+  if (!anfang) return;
+  const [x, y] = ort(e);
+  zug = [Math.min(anfang[0], x), Math.min(anfang[1], y), Math.max(anfang[0], x), Math.max(anfang[1], y)];
+  zeichne();
+});
+leinwand.addEventListener('pointerup', e => {
+  if (!anfang) return;
+  const [x, y] = ort(e), start = anfang; anfang = null;
+  const r = zug; zug = null;
+  if (r && r[2] - r[0] >= 4 && r[3] - r[1] >= 4) {
+    kaesten.push({klasse, rahmen: r.map(v => Math.round(v * 10) / 10)}); gewaehlt = kaesten.length - 1;
+  } else {                                   // Klick: Rahmen unter dem Zeiger wählen
+    gewaehlt = -1;
+    for (let i = kaesten.length - 1; i >= 0; i--) {
+      const k = kaesten[i].rahmen;
+      if (start[0] >= k[0] && start[0] <= k[2] && start[1] >= k[1] && start[1] <= k[3]) { gewaehlt = i; break; }
+    }
+    if (gewaehlt >= 0) { klasse = kaesten[gewaehlt].klasse; knoepfe(); }
+  }
+  zeichne(); zustand();
+});
+leinwand.addEventListener('pointercancel', () => { anfang = null; zug = null; zeichne(); });
+
+$('weite').addEventListener('input', () => { const z = parseFloat($('weite').value); weite = isNaN(z) ? null : z; knoepfe(); zustand(); });
+$('speichern').onclick = () => speichere(false);
+$('leer').onclick = () => speichere(true);
+$('zurueck').onclick = () => zeige(nr - 1);
+$('vor').onclick = () => zeige(nr + 1);
+$('offen').onclick = () => { const k = naechstesOffene(nr); if (k >= 0) zeige(k); else melde('Alle Fotos sind beschriftet.', true); };
+addEventListener('keydown', e => {
+  if (!satz || e.target.tagName === 'INPUT') return;
+  if (e.key === 'Enter') { e.preventDefault(); if (!$('speichern').disabled) speichere(false); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    if (kaesten.length) { kaesten.splice(gewaehlt >= 0 ? gewaehlt : kaesten.length - 1, 1); gewaehlt = -1; zeichne(); zustand(); }
+  } else if (e.key === 'ArrowLeft') zeige(nr - 1);
+  else if (e.key === 'ArrowRight') zeige(nr + 1);
+  else if (/^[1-9]$/.test(e.key) && satz.klassen[e.key - 1]) {
+    klasse = satz.klassen[e.key - 1].name; if (gewaehlt >= 0) kaesten[gewaehlt].klasse = klasse; knoepfe(); zeichne(); zustand();
+  }
+});
+addEventListener('resize', () => { if (satz) { const merke = kaesten, g = gewaehlt; zeige(nr); kaesten = merke; gewaehlt = g; zeichne(); zustand(); } });
+
+hole('/api/bildsatz').then(daten => {
+  satz = daten;
+  klasse = (satz.klassen.find(k => k.ziel) || satz.klassen[0]).name;
+  const erstes = satz.bilder.findIndex(b => !b.geprueft);
+  zeige(erstes >= 0 ? erstes : 0);
+}).catch(fehler => { $('stand').textContent = 'Fehler'; melde(fehler.message); });
+</script>
+</body>
+</html>

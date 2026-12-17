@@ -1,0 +1,263 @@
+"""Vergleich von Anfang bis Ende, ohne echtes Modell: Läufe, Ablage, Urteil, Bericht."""
+import contextlib
+import io
+import json
+import unittest
+from unittest import mock
+
+from hilfe import GROSSER_PLAN, ORDNER, MitOrdner
+
+import vergleichen as v
+from sehen.bildsatz import lesen, speichern
+from sehen.modelle import Attrappe, ModellFehler
+from sehen.treffer import Grenzen, Treffer
+
+
+def aufruf(*argumente):
+    """main() aufrufen; gibt (Rückgabewert, Ausgabe, Fehlerausgabe) zurück."""
+    aus, fehler = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(aus), contextlib.redirect_stderr(fehler):
+        try:
+            code = v.main([str(a) for a in argumente])
+        except SystemExit as ende:
+            code = ende.code
+    return code, aus.getvalue(), fehler.getvalue()
+
+
+class VonAnfangBisEnde(MitOrdner):
+    def test_vollkommener_sucher_erfuellt_belegt(self):
+        satz = self.satz(GROSSER_PLAN)
+        code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe', '--leise',
+                              '--ergebnis', self.ordner / 'ergebnis.json')
+        self.assertEqual(code, 0)
+        self.assertIn('120 geprüfte Bilder (60 mit Tasse, 60 ohne; nah 30, fern 30)', aus)
+        self.assertIn('B1 gefunden, nah (bis 2,0 m)     ja    30/30 (100 %)', aus)
+        self.assertIn('B1 gefunden, fern                ja    30/30 (100 %)', aus)
+        self.assertIn('B2 nichts erfunden               ja    0 von 60', aus)
+        self.assertNotIn('nicht belegt', aus)
+        self.assertIn('Ein Sucher allein erfüllt die Kriterien: attrappe:1:0', aus)
+        self.assertIn('nach Entfernung: 1 m 15/15 · 2 m 15/15 · 2,5 m 15/15 · 3,5 m 15/15', aus)
+        ergebnis = json.loads((self.ordner / 'ergebnis.json').read_text('utf-8'))
+        k = ergebnis['einzeln'][0]['kriterien']
+        self.assertEqual((k['B1_nah'], k['B1_fern'], k['B2'], k['B2_belegt'], k['erfuellt']),
+                         (True, True, True, True, True))
+        self.assertEqual(ergebnis['bildsatz']['woerter'][:2], ['cup', 'mug'])
+        self.assertTrue((satz.ordner / 'laeufe' / 'lauf_attrappe_1_0.json').exists())
+
+    def test_kleiner_bildsatz_ist_nur_vorlaeufig(self):
+        satz = self.satz()                               # 12 Bilder, 4 ohne Gegenstand
+        code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        self.assertEqual(code, 1, 'ohne 50 Bilder ohne Gegenstand ist nichts belegt')
+        self.assertIn('nicht belegt: nötig sind 50 solche Bilder', aus)
+        self.assertIn('Vorläufig gut, aber noch nicht belegt: attrappe:1:0', aus)
+        self.assertIn('Achtung: nur 4 Bilder ohne Gegenstand', aus)
+
+    def test_schwacher_sucher_faellt_durch(self):
+        satz = self.satz(GROSSER_PLAN)
+        code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe:0.6:0.3', '--leise')
+        self.assertEqual(code, 1)
+        self.assertRegex(aus, r'B1 gefunden, nah \(bis 2,0 m\)     NEIN')
+        self.assertIn('Kein Modell erfüllt alle Kriterien', aus)
+        self.assertIn('zum Vergleich bei Schwelle 0,35 (Einstellung im Knoten heute)', aus)
+
+    def test_paar_rettet_einen_sucher_der_erfindet(self):
+        satz = self.satz(GROSSER_PLAN)
+        code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe:1:0.3', '--pruefer', 'attrappe', '--leise')
+        self.assertEqual(code, 0)
+        self.assertIn('== Paar attrappe:1:0.3 + attrappe:1:0', aus)
+        self.assertIn('Bestes Paar: attrappe:1:0.3 + attrappe:1:0', aus)
+        self.assertIn('== Prüfer (allein als Erkenner) attrappe:1:0', aus)
+        self.assertRegex(aus, r'der Prüfer wird auf \d+ von 120 Bildern gefragt')
+        self.assertIn('B5 Speicher                      offen nicht gemessen', aus)
+
+    def test_ungepruefte_bilder_zaehlen_nicht(self):
+        satz = self.satz(GROSSER_PLAN)
+        for bild in satz.bilder[:5]:
+            bild.geprueft = False
+        speichern(satz)
+        code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        self.assertIn('115 geprüfte Bilder', aus)
+        self.assertIn('5 Bilder sind noch nicht beschriftet', aus)
+
+    def test_beispiel_aus_dem_repository_laeuft(self):
+        code, aus, _ = aufruf(ORDNER / 'beispiel', '--sucher', 'attrappe', '--leise',
+                              '--ablage', self.ordner / 'ablage')
+        self.assertEqual(code, 1)
+        self.assertIn('12 geprüfte Bilder (8 mit Tasse, 4 ohne; nah 5, fern 3)', aus)
+        self.assertFalse((ORDNER / 'beispiel' / 'laeufe').exists())
+
+
+class Eingaben(MitOrdner):
+    def test_fehlende_angaben(self):
+        satz = self.satz()
+        self.assertEqual(aufruf(satz.ordner)[0], 2)
+        self.assertEqual(aufruf(self.ordner / 'nichts', '--sucher', 'attrappe')[0], 2)
+        self.assertEqual(aufruf(satz.ordner, '--sucher', 'attrappe', '--iou', '2')[0], 2)
+        code, _, fehler = aufruf(satz.ordner, '--sucher', 'unbekannt')
+        self.assertIn('unbekannt', str(code) + fehler)
+
+    def test_noch_nichts_beschriftet(self):
+        satz = self.satz()
+        for bild in satz.bilder:
+            bild.geprueft = False
+        speichern(satz)
+        code, _, fehler = aufruf(satz.ordner, '--sucher', 'attrappe')
+        self.assertEqual(code, 2)
+        self.assertIn('beschriften.py', fehler)
+
+    def test_ergebnisse_nicht_ins_repository(self):
+        satz = self.satz()
+        for schalter in ('--ablage', '--ergebnis'):
+            code, _, fehler = aufruf(satz.ordner, '--sucher', 'attrappe', schalter, ORDNER / 'x.json')
+            self.assertEqual(code, 2)
+            self.assertIn('Repository', fehler)
+        self.assertFalse((ORDNER / 'x.json').exists())
+
+    def test_modellfehler_wird_klartext(self):
+        satz = self.satz()
+        with mock.patch.object(Attrappe, 'vorbereiten', side_effect=ModellFehler('Gewichte fehlen')):
+            code, _, fehler = aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        self.assertEqual(code, 2)
+        self.assertIn('Gewichte fehlen', fehler)
+
+
+class Ablage(MitOrdner):
+    def test_zweiter_lauf_rechnet_nicht_neu(self):
+        satz = self.satz()
+        aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        with mock.patch.object(Attrappe, 'erkenne', side_effect=AssertionError('nicht nötig')) as erkenne:
+            code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+            self.assertEqual(erkenne.call_count, 0)
+        self.assertIn('7/7', aus)
+
+    def test_neu_rechnet_alles_noch_einmal(self):
+        satz = self.satz()
+        aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        with mock.patch.object(Attrappe, 'erkenne', return_value=[]) as erkenne:
+            aufruf(satz.ordner, '--sucher', 'attrappe', '--leise', '--neu')
+            self.assertEqual(erkenne.call_count, 12)
+
+    def test_neue_bilder_werden_nachgerechnet(self):
+        satz = self.satz()
+        for bild in satz.bilder[:3]:
+            bild.geprueft = False
+        speichern(satz)
+        aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        for bild in satz.bilder:
+            bild.geprueft = True
+        speichern(satz)
+        echtes = Attrappe.erkenne
+        with mock.patch.object(Attrappe, 'erkenne', autospec=True, side_effect=echtes) as erkenne:
+            code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+            self.assertEqual(erkenne.call_count, 3)
+        self.assertIn('12 geprüfte Bilder', aus)
+
+    def test_andere_wortliste_macht_die_ablage_ungueltig(self):
+        satz = self.satz()
+        aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        daten = json.loads((satz.ordner / 'bildsatz.json').read_text('utf-8'))
+        daten['klassen'][0]['woerter'] = ['cup', 'coffee cup']
+        (satz.ordner / 'bildsatz.json').write_text(json.dumps(daten), encoding='utf-8')
+        with mock.patch.object(Attrappe, 'erkenne', return_value=[]) as erkenne:
+            aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+            self.assertEqual(erkenne.call_count, 12)
+
+    def test_nur_auswerten(self):
+        satz = self.satz()
+        code, _, fehler = aufruf(satz.ordner, '--sucher', 'attrappe', '--nur-auswerten')
+        self.assertEqual(code, 2)
+        self.assertIn('kein gespeicherter Lauf', fehler)
+        aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        with mock.patch.object(Attrappe, 'vorbereiten', side_effect=AssertionError('kein Modell starten')):
+            code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe', '--nur-auswerten')
+        self.assertIn('7/7', aus)
+
+    def test_kaputte_ablage_wird_neu_gerechnet(self):
+        satz = self.satz()
+        (satz.ordner / 'laeufe').mkdir()
+        (satz.ordner / 'laeufe' / 'lauf_attrappe_1_0.json').write_text('{kaputt', encoding='utf-8')
+        code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe', '--leise')
+        self.assertIn('7/7', aus)
+
+
+class LaufTest(MitOrdner):
+    def test_ein_bild_darf_scheitern(self):
+        satz = self.satz()
+        modell = Attrappe(satz)
+        echtes = modell.erkenne
+
+        def manchmal(bild):
+            if bild.name == 'b_0005.png':
+                raise ValueError('Bild kaputt')
+            return echtes(bild)
+
+        modell.erkenne = manchmal
+        lauf = v.lauf_ausfuehren(modell, satz)
+        self.assertEqual(list(lauf.fehler), ['b_0005.png'])
+        self.assertEqual(len(lauf.treffer), 11)
+        self.assertIsNone(lauf.speicher_mib)
+
+    def test_scheitern_die_ersten_bilder_liegt_es_am_modell(self):
+        satz = self.satz()
+        modell = Attrappe(satz)
+        modell.erkenne = mock.Mock(side_effect=RuntimeError('CUDA out of memory'))
+        geschlossen = []
+        modell.schliessen = lambda: geschlossen.append(True)
+        with self.assertRaisesRegex(ModellFehler, 'CUDA out of memory'):
+            v.lauf_ausfuehren(modell, satz)
+        self.assertEqual(modell.erkenne.call_count, 3)
+        self.assertEqual(geschlossen, [True], 'das Modell wird auch nach einem Fehler geschlossen')
+
+    def test_treffer_werden_klassen_und_auf_das_bild_beschnitten(self):
+        satz = self.satz()
+        modell = Attrappe(satz)
+        modell.erkenne = lambda bild: [('mug', 0.7, (-5.0, -5.0, 400.0, 100.0)), ('unbekannt', 0.9, (1, 1, 5, 5))]
+        lauf = v.lauf_ausfuehren(modell, satz)
+        self.assertEqual(lauf.treffer['b_0001.png'], [Treffer('Tasse', 0.7, (0.0, 0.0, 320.0, 100.0))])
+
+    def test_rundlauf_der_ablage(self):
+        satz = self.satz()
+        lauf = v.lauf_ausfuehren(Attrappe(satz), satz)
+        lauf.speicher_mib, lauf.grafikkarte = 1234.5, 'RTX 3090'
+        wieder = v.lauf_aus_daten(json.loads(json.dumps(lauf.als_daten())))
+        self.assertEqual(wieder.speicher_mib, 1234.5)
+        self.assertEqual(sorted(wieder.treffer), sorted(lauf.treffer))
+        erster = lauf.treffer['b_0001.png'][0]
+        self.assertAlmostEqual(wieder.treffer['b_0001.png'][0].wert, erster.wert, places=3)
+
+
+class Speicher(MitOrdner):
+    def _paar(self, sucher_mib, pruefer_mib):
+        satz = self.satz(GROSSER_PLAN)
+        sucher = v.lauf_ausfuehren(Attrappe(satz), satz)
+        pruefer = v.lauf_ausfuehren(Attrappe(satz, kern=2), satz)
+        sucher.speicher_mib, pruefer.speicher_mib = sucher_mib, pruefer_mib
+        return v.paar_auswerten(sucher, pruefer, satz, Grenzen())
+
+    def test_b5_rechnet_den_planer_mit(self):
+        paar = self._paar(1536.0, 4096.0)
+        self.assertEqual(paar['speicher_mit_planer_gb'], 13.1)
+        self.assertTrue(paar['kriterien']['B5'])
+        self.assertTrue(paar['kriterien']['erfuellt'])
+        self.assertIn('B5 Speicher bis 20 GB            ja    13,10 GB mit Planer (7,6 GB)',
+                      '\n'.join(v.bericht_paar(paar, Grenzen(), 120)))
+
+    def test_b5_zu_viel(self):
+        paar = self._paar(2048.0, 12288.0)
+        self.assertFalse(paar['kriterien']['B5'])
+        self.assertFalse(paar['kriterien']['erfuellt'])
+
+    def test_zeitgrenze(self):
+        satz = self.satz(GROSSER_PLAN)
+        lauf = v.lauf_ausfuehren(Attrappe(satz), satz)
+        for datei in lauf.sekunden:
+            lauf.sekunden[datei] = 0.8
+        als_sucher = v.einzeln_auswerten(lauf, satz, Grenzen(), 'sucher', None)
+        als_pruefer = v.einzeln_auswerten(lauf, satz, Grenzen(), 'pruefer', None)
+        self.assertFalse(als_sucher['kriterien']['B4'])
+        self.assertFalse(als_sucher['kriterien']['erfuellt'])
+        self.assertTrue(als_pruefer['kriterien']['B4'])
+
+
+if __name__ == '__main__':
+    unittest.main()
