@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Fotos der Mastkamera aufnehmen (Stufe S-1), auf dem KI-Rechner.
 
-Speichert Bilder genau so, wie der Sucher sie heute bekommt: das JPEG, das
-die Bildweitergabe des Jetson 2-mal je Sekunde schickt
-(``/oak/semantic/rgb/compressed``, 640 × 360). Dafür muss auf dem Jetson nur
-die Kamera laufen; kein Antrieb, keine Fahrt.
+Speichert Bilder genau so, wie der Sucher sie bekommt: das JPEG, das die
+Bildweitergabe des Jetson 2-mal je Sekunde schickt
+(``/oak/semantic/rgb/compressed``). Dafür muss auf dem Jetson nur die Kamera
+laufen; kein Antrieb, keine Fahrt.
+
+Die Bildgröße hängt vom Profil der Kamera ab: 320 × 180 ohne Angabe
+(``oak_params.yaml``, für die Navigation), 640 × 360 mit
+``oak_params_slam.yaml``. Für S-1 das Zweite nehmen (README, Schritt 3). Das
+Werkzeug zeigt die Größe jedes Fotos an.
 
     # in der ROS-Umgebung des KI-Rechners
     python3 ki_sehen/werkzeuge/aufnehmen.py ~/amadeus_bilder/s1

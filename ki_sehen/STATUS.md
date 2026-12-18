@@ -71,6 +71,10 @@ bestätigt („Grenzen gelten“; KONZEPT 10, E-S8).
 
 ## Offen
 
+- Bildgröße beim Suchen: Der Kamerastart ohne Angabe liefert 320 × 180,
+  S-1 misst mit 640 × 360 (`oak_params_slam.yaml`). Welches Profil die
+  Kamera in S-3 nutzt, hängt an der Last auf dem Jetson und ist offen.
+  Befund vom 18.12.2026 beim Schreiben der Fotoanleitung.
 - E-S7: Nahsensor für selbst gewählte Standplätze (KONZEPT 7).
 - Ob das Tiefenbild der OAK für S-4b die freie Fläche vor dem Tisch prüfen
   darf (berührt die Entscheidung vom 04.11.2026).

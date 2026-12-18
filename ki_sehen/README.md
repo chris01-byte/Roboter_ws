@@ -9,7 +9,7 @@ auf Fotos der Mastkamera findet. Kein Roboter fährt, nichts am Roboter
 
 | Datei | Zweck |
 |---|---|
-| `werkzeuge/aufnehmen.py` | Fotos speichern, wie der Sucher sie heute bekommt (braucht ROS 2 auf dem KI-Rechner) |
+| `werkzeuge/aufnehmen.py` | Fotos der Mastkamera speichern, wie der Sucher sie bekommt (braucht ROS 2 auf dem KI-Rechner) |
 | `werkzeuge/beschriften.py` | Seite im Browser: Rahmen um jede Tasse ziehen, Entfernung wählen |
 | `werkzeuge/vergleichen.py` | Modelle über die Fotos laufen lassen, Kriterien B1, B2, B4, B5 messen |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
@@ -43,15 +43,39 @@ Für S-1 reicht das Augenmaß mit Winkelmesser. Genau eingemessen wird in S-2.
 
 ### 3. Fotos aufnehmen
 
-Auf dem Jetson nur die Kamera starten, ohne Antrieb, so wie am 26.08.2026
-erprobt (`docs/ROBOT_TRANSFER.md`, „OAK-RGB-D-Transport“). Prüfen, dass die
-Weitergabe läuft:
+**Welche Kamera:** nur die OAK-D-S2 am Mast, über `aufnehmen.py`. Kein
+Handy und keine andere Kamera. Gemessen werden soll genau das Bild, das
+der Sucher später bekommt: dieselbe Linse, dieselbe Höhe und Neigung,
+dieselbe Bildgröße, dasselbe JPEG.
+
+**Achtung, Bildgröße:** Der Kamerastart ohne Angabe nutzt das Profil für
+die Navigation und liefert nur 320 × 180. Für die Fotos das zweite Profil
+mit 640 × 360 angeben (`oak_params_slam.yaml`). `aufnehmen.py` zeigt bei
+jedem Foto die Größe an.
+
+Vorbereiten:
+
+1. Mastkamera fest auf etwa 19° nach unten stellen, Linse abwischen.
+2. Eine Tassenstelle auf dem Tisch festlegen, etwa 15 cm hinter der Kante.
+   Von dort mit dem Maßband sechs Plätze für die Gehäusefront auf dem
+   Boden markieren: 1 / 1,5 / 2 / 2,5 / 3 / 3,5 m.
+3. Drei bis fünf verschiedene Tassen und Becher bereitlegen (hell, dunkel,
+   gemustert, mit und ohne Henkel), dazu Ähnliches für die Fotos ohne
+   Tasse: Schüssel, Glas, Dose, Vase.
+4. Amadeus an den ersten Platz stellen, Blick auf den Tisch. Es läuft kein
+   Fahrstart, nur die Kamera. Auf dem Jetson:
+
+```bash
+ros2 launch robot_bringup oak.launch.py pointcloud:=false params_file:=$(ros2 pkg prefix robot_bringup)/share/robot_bringup/config/oak_params_slam.yaml
+```
+
+5. Prüfen, dass die Weitergabe läuft (`ready` wahr, Bildform 640 × 360):
 
 ```bash
 ros2 topic echo /oak/semantic/stream_status_json --once
 ```
 
-`ready` muss wahr sein. Dann auf dem KI-Rechner, in der ROS-Umgebung:
+6. Auf dem KI-Rechner, in der ROS-Umgebung:
 
 ```bash
 python3 ki_sehen/werkzeuge/aufnehmen.py ~/amadeus_bilder/s1
@@ -60,20 +84,36 @@ python3 ki_sehen/werkzeuge/aufnehmen.py ~/amadeus_bilder/s1
 Der Dienst `amadeus-ki` darf dabei weiterlaufen; `aufnehmen.py` hört nur
 zusätzlich zu (so noch nicht erprobt).
 
-Im Terminal: `2,5` und Eingabe setzt die Entfernung auf 2,5 m und speichert
-ein Foto. Eingabe allein speichert das nächste Foto mit derselben
-Entfernung. `0` und Eingabe speichert ein Foto ohne Tasse. `q` beendet.
+7. Drei Probefotos machen und mit `beschriften.py` ansehen: Tisch und Tasse
+   im Bild, scharf, 640 × 360? Erst dann weiter.
 
-Fotoplan (Vorschlag, etwa 200 Fotos):
+Aufnehmen, je Platz etwa 20 Fotos mit Tasse:
 
-| Was | Wie viele |
-|---|---|
-| Tasse oder Becher auf dem Tisch, Gehäusefront 1 / 1,5 / 2 / 2,5 / 3 / 3,5 m entfernt | je etwa 20 |
-| dabei wechseln: drei bis fünf verschiedene Tassen, Platz auf dem Tisch, Tageslicht und Lampe | |
-| derselbe Blick ohne Tasse, auch mit Ähnlichem: Schüssel, Glas, Dose, Vase | mindestens 60 |
+1. Entfernung eintippen, zum Beispiel `2,5` und Eingabe. Das speichert das
+   erste Foto. Danach speichert jede Eingabe ein weiteres Foto mit
+   derselben Entfernung.
+2. Zwischen zwei Fotos immer etwas ändern: andere Tasse, Platz links, Mitte
+   oder rechts im Bild, Henkel gedreht, einmal zwei Tassen, einmal Teller
+   oder Flasche daneben.
+3. Nach dem Hinstellen aus dem Bild gehen, zwei Sekunden warten, dann
+   Eingabe. Das Bild kommt nur 2-mal je Sekunde.
+4. Zum nächsten Platz: Amadeus umsetzen. Dabei darf kein Fahrstart laufen
+   (AGENTS.md: bei laufendem Start nicht von Hand versetzen).
+5. Den ganzen Durchgang einmal bei Tageslicht und einmal bei Lampenlicht.
 
-Die Entfernung misst von der Gehäusefront bis zur Tasse. Ohne 50 Fotos ohne
-Tasse gilt B2 nicht als belegt.
+Fotos ohne Tasse, mindestens 60:
+
+1. `0` und Eingabe speichert ein Foto ohne Tasse.
+2. Dieselben Blicke ohne Tasse, auch mit Ähnlichem auf dem Tisch.
+3. Dazu andere Blicke im Raum: Boden, Sofa, Regal, Arbeitsplatte.
+4. Es darf nirgends im Bild eine Tasse stehen, auch nicht im Regal oder an
+   der Spüle. Steht doch eine da, wird sie beim Beschriften eingerahmt.
+
+Am Ende `q` und Eingabe, dann die Kamera auf dem Jetson beenden.
+
+Häufige Fehler: mehrmals dasselbe Foto; die Hand noch an der Tasse; die
+Entfernung nach dem Umsetzen nicht neu eingetippt; eine vergessene Tasse im
+Hintergrund. Ohne 50 Fotos ohne Tasse gilt B2 nicht als belegt.
 
 ### 4. Fotos beschriften
 
@@ -118,7 +158,9 @@ Hugging Face). Dabei gehen keine Fotos hinaus. Die Läufe werden im
 Bildsatz unter `laeufe/` gespeichert; ein zweiter Aufruf rechnet nur neue
 Fotos nach. `--neu` rechnet alles neu.
 
-Weitere Angaben: `yoloe:yoloe-26l-seg.pt@1280` rechnet mit größerem Bild.
+Weitere Angaben: `yoloe:yoloe-26l-seg.pt@1280` rechnet mit größerem Bild,
+`yoloworld:yolov8s-worldv2.pt@320` mit kleinerem. Das Zweite zeigt in etwa,
+was beim Profil für die Navigation (320 × 180) übrig bliebe.
 `--nur-auswerten` startet kein Modell und liest die gespeicherten Läufe.
 
 ### 6. Bericht lesen

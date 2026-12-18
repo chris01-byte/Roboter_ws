@@ -58,7 +58,9 @@ Kurzfassung des Vorschlags:
   „nicht gefunden“. Deutsche Namen werden auf englische Suchwörter
   abgebildet („cup“ 0,396, „Tasse“ 0,029; `docs/ROBOT_TRANSFER.md`).
 - `semantic_stream_relay`: Farbbild als JPEG und Tiefe als 16-Bit-PNG,
-  640 × 360, 2-mal je Sekunde, vom Jetson zum KI-Rechner.
+  2-mal je Sekunde, vom Jetson zum KI-Rechner. Die Bildgröße folgt dem
+  Profil der Kamera: 320 × 180 mit `oak_params.yaml` (Vorgabe, für die
+  Navigation), 640 × 360 mit `oak_params_slam.yaml`.
 - `src/bt_orchestrator/bt_xml/pick_and_place.xml`: Suchen, Anfahrpunkt mit
   0,50 m Abstand, Fahren, Feinerkennung, Greifen. Nur die Suche hat einen
   echten Dienst; der Rest läuft gegen `mock_servers`.
@@ -128,10 +130,13 @@ des Rahmens. Bei einer Tasse mit Henkel liegt dort oft der Hintergrund.
 `ki_erkundung/KONZEPT.md` verlangt für KI-5 schon „Tiefe über die Fläche“
 und „nicht gefunden statt erfundener Lage“.
 
-**Erwartung vor der Messung:** Die Weitergabe schickt 640 × 360. Eine 9 cm
-breite Tasse ist darin gerechnet etwa 42 Bildpunkte breit auf 1 m, 21 auf
-2 m und 14 auf 3 m. Ob das für „fern“ reicht, zeigt S-1. Größere Bilder
-wären eine eigene Änderung an Kamera und Weitergabe.
+**Erwartung vor der Messung:** S-1 misst mit 640 × 360 (Profil
+`oak_params_slam.yaml`). Eine 9 cm breite Tasse ist darin gerechnet etwa
+42 Bildpunkte breit auf 1 m, 21 auf 2 m und 14 auf 3 m. Ob das für „fern“
+reicht, zeigt S-1. Mit dem Vorgabeprofil 320 × 180 wären es halb so viele.
+Welches Profil die Kamera beim Suchen nutzt, ist für S-3 zu entscheiden
+(Last auf dem Jetson). Größere Bilder als 640 × 360 wären eine eigene
+Änderung an Kamera und Weitergabe.
 
 ## 7. Nahbereich
 
