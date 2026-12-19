@@ -1,5 +1,18 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (abends): Die Karte der Laborwohnung darf in die Simulation**
+(Christopher: „… nutze doch die orginale Karte … Du darfst sie nutzen da es
+eine extra für Robotertests aufgebaute Umgebung ist …“, KONZEPT 10.36).
+- **Gebaut:** `tools/kartierung/karte_export.py` (nur lesend, ohne ROS):
+  packt Karte, Räume und Fahrziele einer Fassung in eine Datei zum
+  Hochladen; schreibt nie in die Arbeitskopie. Tests grün.
+- **Unverändert:** nichts Echtes ins Repository; kein Wert der Wohnung im
+  Code; erfundene Grundrisse zuerst, die echte Karte als Gegenprobe.
+- **Nicht gebaut:** Welt der Simulation aus einem Raster; der Haltepunkt.
+- **Nächster Schritt:** Christopher lässt am Jetson die Karte exportieren
+  (ohne Antrieb, Prompt im Chat) und lädt `~/amadeus_karte_export.json`
+  hoch. K-6s bleibt der aktuelle Auftrag mit Antrieb.
+
 **19.12.2026 (nachmittags): Auftrag K-6s festgehalten; danach der
 Haltepunkt in der App** (Christopher: „Schreibe mir erst den Prompt fürs
 Probefahren mit zurücksetzen und danach bauen wir das mit dem Haltepunkt.

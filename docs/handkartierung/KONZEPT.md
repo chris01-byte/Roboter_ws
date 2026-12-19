@@ -2747,6 +2747,50 @@ Umsetzung (Agent):
   Haltepunkt; die Frage nach dem Haltebereich des Kollisionsmonitors (10.23,
   Weg B) für Stellen, an denen er nirgends drehen kann; die Sensor-Aussetzer.
 
+### 10.36 Entscheidung: Die Karte der Laborwohnung darf in die Simulation (19.12.2026)
+
+**Anlass:** Der Haltepunkt (10.35) soll in einer Umgebung geprüft werden,
+bevor er an den Roboter kommt. Bisher galt 10.25: Die Karte bleibt zu
+Hause.
+
+**Entscheidung des Projektinhabers** (wörtlich): „um den code für den
+Haltepunkt in einer umgebung zu simulieren, nutze doch die orginale Karte
+die der Roboter vom meiner Laborwohnung aufgezeichnet hat. Du darfst sie
+nutzen da es eine extra für Robotertests aufgebaute Umgebung ist und es
+somit keinerlei Datenschutz bedenken gibt.“
+
+Umsetzung (Agent):
+
+- **Was sich ändert:** Für diese Laborwohnung ist „die Karte bleibt zu
+  Hause“ aus 10.25 aufgehoben. Christopher lädt die gespeicherte Karte mit
+  Räumen und Fahrzielen in die Cloud-Sitzung hoch; dort wird mit ihr
+  gerechnet und simuliert.
+- **Was bleibt (AGENTS.md 2.5):** Nichts davon kommt ins Repository: keine
+  Karte, kein Bild, keine Koordinaten, weder in Dateien noch in
+  Unterlagen, Tests oder Commit-Nachrichten. Die Exportdatei und alles
+  Entpackte liegen nur im Arbeitsordner der Sitzung; `.gitignore` schließt
+  die Namen zusätzlich aus, und das Werkzeug schreibt nie in die
+  Arbeitskopie. Berichtet werden wie bisher Zählwerte, Abstände und
+  Raumnamen.
+- **Was auch bleibt (10.14, 10.25, Christopher am 19.12.2026: „wir wollen
+  jedoch generalisieren und nicht overfitten“):** Die echte Karte ist eine
+  Umgebung unter mehreren. Kein Wert aus ihr steht im Code oder in einem
+  Profil; jede Änderung besteht zuerst auf erfundenen Grundrissen, die echte
+  Karte ist die Gegenprobe. Haltepunkte dieser Wohnung sind Daten dieser
+  Wohnung, kein Code.
+- **Werkzeug:** `tools/kartierung/karte_export.py` (nur lesend, ohne ROS)
+  packt `map.yaml`, das Kartenbild, `metadata.json` und die Raumdatei (ohne
+  Anfrageprotokoll) einer Fassung in eine JSON-Datei und entpackt sie in der
+  Cloud wieder. Am Jetson läuft es ohne Antrieb und ohne Start; LAB-1 deckt
+  das.
+- **Grenze der Aussage:** Die Karte ist das gespeicherte Raster auf Höhe
+  des Lasers, nicht die Wohnung selbst. Türen sind darauf schmaler als
+  gemessen (61 bis 62 cm statt 68 cm), Möbel und Türblätter stehen so, wie
+  sie beim Kartieren standen. Eine Simulation darauf prüft Geometrie und
+  Ablauf, nicht den Antrieb und nicht die Sensor-Aussetzer.
+- **Nicht gebaut:** die Welt der Simulation aus einem Raster (bisher baut
+  sie Welten nur aus erfundenen Grundrissen).
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
