@@ -67,7 +67,7 @@ from rclpy.time import Time
 from std_msgs.msg import String
 import tf2_ros
 
-from robot_navigation import einparken, haltepunkt, tuerweg
+from robot_navigation import durchfahrt, einparken, haltepunkt, tuerweg
 
 Punkt = Tuple[float, float]
 
@@ -117,6 +117,12 @@ GRUND_TEILPLAN = 'Teilplan gescheitert'
 GRUND_UMWEG = 'Umweg zu lang'
 GRUND_KEINE = 'keine verwertbare Engstelle'
 GRUND_OHNE_LAGE = 'Lage des Roboters unbekannt'
+# Angelernte Durchfahrt (KONZEPT 10.37): Auf dem angelernten Weg fährt der Regler
+# „Durchfahrt“ (Schritttempo, kurzer Vorausblick; nav2_einparken.yaml). Der Baum wählt
+# den Regler über dieses Thema (ControllerSelector); ohne Nachricht den normalen.
+REGLER_WAHL_THEMA = 'controller_selector'
+REGLER_NORMAL = 'FollowPath'
+REGLER_DURCHFAHRT = 'Durchfahrt'
 GRUND_ANKUNFT = 'Ankunft an keinem Parkpunkt frei'
 
 
@@ -165,6 +171,8 @@ def befund_text(befund) -> str:
         breite = f"{e.get('breite_m', 0.0):.2f}".replace('.', ',') + ' m'
         if 'vor' in e:
             was = 'gerade'
+        elif 'park' in e and e.get('durchfahrt') and 'durchfahrt_grund' not in e:
+            was = f"Durchfahrt {e['durchfahrt']}"
         elif 'park' in e and e.get('haltepunkt') and 'haltepunkt_grund' not in e:
             was = f"Haltepunkt {e['haltepunkt']}" + (', mit Einfahrt' if 'einfahrt' in e else '')
         elif 'park' in e:
@@ -175,6 +183,8 @@ def befund_text(befund) -> str:
             was = e.get('bleibt', '?')
             if 'platz_m' in e:
                 was += ' (höchstens ' + f"{e['platz_m']:.2f}".replace('.', ',') + ' m frei)'
+        if e.get('durchfahrt_grund'):
+            was += f" (Durchfahrt {e.get('durchfahrt', '')}: {e['durchfahrt_grund']})"
         if e.get('haltepunkt_grund'):
             was += f" (Haltepunkt {e.get('haltepunkt', '')}: {e['haltepunkt_grund']})"
         teile.append(f'{breite} {was}')
@@ -220,6 +230,7 @@ def hindurch_noch(etappe, lage_jetzt) -> bool:
     """Fährt Amadeus gerade durch die Tür, an deren Parkpunkt die Etappe begann
     (einparken.noch_hindurch)?"""
     return (etappe is not None and etappe.get('hindurch_von') is not None
+            and not etappe['hindurch_von'].get('weg')      # angelernt: _durchfahrt_stufe
             and lage_jetzt is not None
             and einparken.noch_hindurch(lage_jetzt[:2], etappe['hindurch_von']))
 
@@ -248,6 +259,11 @@ class TuerwegPlaner(Node):
         self._haltepunkte: List[Dict] = []
         self._haltepunkte_stand = None       # (Pfad, Änderungszeit) der geladenen Datei
         self._haltepunkte_fehler = ''
+        # Durchfahrten (KONZEPT 10.37): wie die Haltepunkte, eigener Ordner
+        self.durchfahrten_ordner = str(self.declare_parameter('durchfahrten_ordner', '').value)
+        self._durchfahrten: List[Dict] = []
+        self._durchfahrten_stand = None
+        self._durchfahrten_fehler = ''
         self._etappe = None
         self._lagen = collections.deque(maxlen=int(3 * FEST_S / LAGE_TAKT_S))
         self._schloss = threading.Lock()
@@ -258,7 +274,8 @@ class TuerwegPlaner(Node):
         self._kosten_zeit: Optional[float] = None
         self._zaehler = {'plaene': 0, 'mit_tuerweg': 0, 'planer_gescheitert': 0,
                          'etappen_parkpunkt': 0, 'etappen_hindurch': 0,
-                         'etappe_erledigt': 0, 'etappen_haltepunkt': 0}
+                         'etappe_erledigt': 0, 'etappen_haltepunkt': 0,
+                         'etappen_durchfahrt': 0, 'durchfahrt_belegt': 0}
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
@@ -281,6 +298,8 @@ class TuerwegPlaner(Node):
             self.create_service(IsPathValid, PFAD_GUELTIG, self._pfad_gueltig,
                                 callback_group=gruppe)
             self.create_timer(LAGE_TAKT_S, self._lage_merken, callback_group=gruppe)
+            self._regler_wahl = self.create_publisher(String, REGLER_WAHL_THEMA, fest)
+            self._regler_melden(REGLER_NORMAL)
         self._melden(None)
         self.get_logger().info(
             f'Türweg bereit ({self.art}): Aktion {AKTION}, Planer unter {PLANER_AKTION}'
@@ -291,11 +310,42 @@ class TuerwegPlaner(Node):
     def _karte_neu(self, nachricht):
         gitter = gitter_aus_nachricht(nachricht)
         abdruck = (fingerabdruck_aus(nachricht)
-                   if self.art == 'einparken' and self.haltepunkte_ordner else None)
+                   if self.art == 'einparken'
+                   and (self.haltepunkte_ordner or self.durchfahrten_ordner) else None)
         with self._schloss:
             self._karte, self._karte_rahmen = gitter, nachricht.header.frame_id
             self._karte_abdruck = abdruck
             self._haltepunkte_stand = None
+            self._durchfahrten_stand = None
+
+    def _durchfahrten_holen(self) -> List[Dict]:
+        """Angelernte Durchfahrten der Karte, aufbereitet; neu gelesen, wenn sich die
+        Datei geändert hat. Ohne Ordner, ohne Fingerabdruck oder mit einer fehlerhaften
+        Datei: keine."""
+        if not self.durchfahrten_ordner:
+            return []
+        with self._schloss:
+            abdruck = self._karte_abdruck
+        if abdruck is None:
+            return []
+        try:
+            pfad = durchfahrt.datei_fuer(os.path.expanduser(self.durchfahrten_ordner), abdruck)
+            stand = (str(pfad), pfad.stat().st_mtime_ns if pfad.exists() else None)
+            if stand != self._durchfahrten_stand:
+                self._durchfahrten = durchfahrt.laden(pfad, abdruck)
+                self._durchfahrten_stand, self._durchfahrten_fehler = stand, ''
+                self.get_logger().info(f'Einparken: {len(self._durchfahrten)} angelernte '
+                                       'Durchfahrt(en) für diese Karte.')
+        except (haltepunkt.AblageFehler, OSError) as fehler:
+            self._durchfahrten, self._durchfahrten_stand = [], None
+            if str(fehler) != self._durchfahrten_fehler:
+                self._durchfahrten_fehler = str(fehler)
+                self.get_logger().warn(f'Einparken: Durchfahrten nicht genutzt ({fehler}).')
+        return list(self._durchfahrten)
+
+    def _regler_melden(self, name: str):
+        """Wahl des Reglers für den Weg, der gleich zurückgegeben wird."""
+        self._regler_wahl.publish(String(data=name))
 
     def _haltepunkte_holen(self) -> List[Dict]:
         """Haltepunkte der Karte; die Datei wird neu gelesen, wenn sie sich geändert hat.
@@ -359,7 +409,8 @@ class TuerwegPlaner(Node):
     def _melden(self, letzter):
         with self._schloss:
             stand = {'schema': SCHEMA, 'art': self.art, **self._zaehler,
-                     'haltepunkte': len(self._haltepunkte), 'letzter': letzter}
+                     'haltepunkte': len(self._haltepunkte),
+                     'durchfahrten': len(self._durchfahrten), 'letzter': letzter}
         self._stand.publish(String(data=json.dumps(stand, ensure_ascii=False)))
 
     def _zaehlen(self, name):
@@ -389,6 +440,19 @@ class TuerwegPlaner(Node):
         erst = None
         if self.art == 'einparken':
             self._am_parkpunkt_ruhe_abwarten(anfrage.goal, auftrag)
+            # am Anfang einer angelernten Durchfahrt oder schon darauf: ihr Weg, ohne Planer
+            stufe = self._durchfahrt_stufe(anfrage)
+            if stufe is not None:
+                ergebnis, letzter = stufe
+                self._zaehlen('plaene')
+                self._melden(letzter)
+                if ergebnis is None:
+                    auftrag.abort()
+                    return ComputePathToPose.Result()
+                self._zaehlen('mit_tuerweg')
+                self._regler_melden(REGLER_DURCHFAHRT)
+                auftrag.succeed()
+                return ergebnis
             # geparkt: gerade hindurch, der Planer erst ab hinter der Tür
             erst = self._hindurch_weg(anfrage, auftrag)
         if erst is not None:
@@ -417,6 +481,8 @@ class TuerwegPlaner(Node):
         if pfad is not None:
             self._zaehlen('mit_tuerweg')
             erst.path = pfad
+        if self.art == 'einparken':
+            self._regler_melden(REGLER_NORMAL)
         self._melden(letzter)
         auftrag.succeed()
         return erst
@@ -515,6 +581,60 @@ class TuerwegPlaner(Node):
             vorher = jetzt
         return False
 
+    def _durchfahrt_stufe(self, anfrage):
+        """Steht Amadeus am Anfang einer angelernten Durchfahrt (Etappe dorthin beendet)
+        oder fährt er schon darauf: (Ergebnis mit ihrem Weg, Befund); der Weg endet am
+        Ende der Durchfahrt und ist eine eigene Etappe mit dem Regler „Durchfahrt“. Liegt
+        ein neues Hindernis auf dem angelernten Weg: (None, Befund), dann gibt es keinen
+        Weg (der Baum wartet und fragt wieder; ausgewichen wird in der Durchfahrt nie).
+        Sonst None: dann plant der Planer wie immer."""
+        with self._schloss:
+            etappe = self._etappe
+        if not gleiches_ziel(etappe, anfrage.goal):
+            return None
+        rahmen = anfrage.goal.header.frame_id or 'map'
+        jetzt = self._roboterlage(rahmen)
+        if jetzt is None:
+            return None
+        if etappe.get('durchfahrt_ende'):
+            durch = etappe['hindurch_von']
+            if (self._erledigt(etappe, jetzt)
+                    or durchfahrt.noch_unterwegs(jetzt[:2], durch['weg']) is None):
+                self._etappe_setzen(None)       # am Ende oder vom Weg ab: wieder der Planer
+                return None
+        elif (etappe['park'] is not None and etappe['park'].get('weg')
+              and self._erledigt(etappe, jetzt)):
+            durch = etappe['park']
+        else:
+            return None
+        karte, kosten, grund = self._gitter(rahmen)
+        if grund is not None:
+            return None
+        rest = durchfahrt.rest_ab(jetzt[:2], durch['weg'])
+        kennung = durch['durchfahrt']
+        if len(rest) < 2 or not durchfahrt.weg_frei(
+                karte, tuerweg.neue_hindernisse(kosten, karte), rest):
+            self._zaehlen('durchfahrt_belegt')
+            self.get_logger().warn(f'Einparken: Durchfahrt {kennung} belegt (neues Hindernis '
+                                   'auf dem angelernten Weg); kein Weg.',
+                                   throttle_duration_sec=5.0)
+            return None, {'ergebnis': 'durchfahrt_belegt', 'durchfahrt': kennung}
+        stempel = anfrage.goal.header.stamp
+        pfad = Path()
+        pfad.header.frame_id, pfad.header.stamp = rahmen, stempel
+        for x, y, gier in rest:
+            pfad.poses.append(lage((x, y), rahmen, stempel, gier))
+        ziel = (anfrage.goal.pose.position.x, anfrage.goal.pose.position.y)
+        self._etappe_setzen({'ziel': ziel, 'park': None, 'ende': (rest[-1][0], rest[-1][1]),
+                             'gier_achse': rest[-1][2], 'punkte': len(rest), 'rahmen': rahmen,
+                             'hindurch_von': durch, 'durchfahrt_ende': True})
+        self._zaehlen('etappen_durchfahrt')
+        self.get_logger().info(f'Einparken: Durchfahrt {kennung}, angelernter Weg, '
+                               f'{len(rest)} Wegpunkte.')
+        ergebnis = ComputePathToPose.Result()
+        ergebnis.path = pfad
+        return ergebnis, {'ergebnis': 'durchfahrt', 'durchfahrt': kennung, 'hindurch': True}
+
     def _hindurch_weg(self, anfrage, auftrag):
         """Steht Amadeus am Parkpunkt der Etappe zu diesem Ziel (oder fährt er schon
         gerade durch die Tür, hindurch_noch) und ist die gerade Strecke bis hinter die
@@ -532,8 +652,10 @@ class TuerwegPlaner(Node):
             return None
         rahmen = anfrage.goal.header.frame_id or 'map'
         jetzt = self._roboterlage(rahmen)
-        if jetzt is None:
+        if jetzt is None or etappe.get('durchfahrt_ende'):
             return None
+        if etappe['park'] is not None and etappe['park'].get('weg'):
+            return None                     # angelernt: _durchfahrt_stufe
         if self._erledigt(etappe, jetzt):
             durch = etappe['park']
         elif hindurch_noch(etappe, jetzt):
@@ -593,6 +715,10 @@ class TuerwegPlaner(Node):
         steht Amadeus still (Drehung steckt fest), auch mit Restwinkel bis
         einparken.GIER_OHNE_DREHEN_RAD. Eine Etappe ohne Parkpunkt (nach dem Parken bis
         zum Ziel) ist nie beendet."""
+        if etappe.get('durchfahrt_ende'):
+            # Ende des angelernten Wegs: nur die Lage zählt (er kommt in Fahrt an)
+            return einparken.ist_geparkt(lage_jetzt, etappe['ende'], etappe['gier_achse'],
+                                         self.toleranz_xy, math.pi)
         if etappe.get('park') is None:
             return False
         if einparken.ist_geparkt(lage_jetzt, etappe['ende'], etappe['gier_achse'],
@@ -646,11 +772,12 @@ class TuerwegPlaner(Node):
         ausschliessen: List[Punkt] = []
         gier_fest = None            # tatsächliche Ankunft aus dem vorigen Durchlauf
         halte = self._haltepunkte_holen()
+        angelernt = self._durchfahrten_holen()
         while True:
             try:
                 teile, befund, park = einparken.einparken_plan(
                     karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs,
-                    gier_fest, haltepunkte=halte)
+                    gier_fest, haltepunkte=halte, durchfahrten=angelernt)
             except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
                 self._etappe_setzen(None)
                 self.get_logger().error(
@@ -720,6 +847,8 @@ class TuerwegPlaner(Node):
         if geparkt is not None:
             self._zaehlen('etappen_hindurch')
         was = ('bis zum Ziel' if park is None
+               else f"bis zum Anfang der Durchfahrt {park['durchfahrt']}"
+               if park.get('durchfahrt')
                else f"bis zum Haltepunkt {park['haltepunkt']}"
                + (', mit Einfahrt' if park.get('einfahrt') is not None else '')
                if park.get('haltepunkt') else 'bis zum Parkpunkt')
@@ -754,6 +883,16 @@ class TuerwegPlaner(Node):
                 self._zaehlen('etappe_erledigt')
                 antwort.is_valid = False
                 return antwort
+            if etappe.get('durchfahrt_ende') and lage_jetzt is not None:
+                # der angelernte Weg: die Regel prüft ihn selbst (Kontur gegen Karte und
+                # neue Hindernisse); der Planer rechnet in der engen Stelle mit einem
+                # Kreis und hielte ihn für versperrt
+                karte, kosten, grund = self._gitter(anfrage.path.header.frame_id)
+                if grund is None:
+                    rest = durchfahrt.rest_ab(lage_jetzt[:2], etappe['hindurch_von']['weg'])
+                    antwort.is_valid = durchfahrt.weg_frei(
+                        karte, tuerweg.neue_hindernisse(kosten, karte), rest)
+                    return antwort
         if not self._pruefer.wait_for_service(timeout_sec=PRUEF_FRIST_S):
             antwort.is_valid = False
             return antwort

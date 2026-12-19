@@ -47,6 +47,7 @@ class PlanerNachgestellt(Node):
         super().__init__('planer_nachgestellt')
         self.jetzt = START
         self.versperrt = lambda start, ziel: False    # dann scheitert der Planer
+        self.um_die_ecke = None       # von -> Punkte: voller Weg aus dem Flur zum ZIEL
         self.aufrufe = []
         self.gueltig = True
         self.pruefungen = 0
@@ -67,6 +68,8 @@ class PlanerNachgestellt(Node):
         von = start or self.jetzt
         if von == START and ziel == ZIEL:
             punkte = weg_um_die_ecke()
+        elif self.um_die_ecke is not None and ziel == ZIEL and von[1] < 2.0:
+            punkte = self.um_die_ecke(von)
         else:
             punkte = tw.gerade(von, ziel)
         pfad = Path()
@@ -83,11 +86,13 @@ class PlanerNachgestellt(Node):
 
 
 class Anlage:
-    def __init__(self, art='einparken', mit_tf=True, toleranz_xy=0.15, haltepunkte_ordner=''):
+    def __init__(self, art='einparken', mit_tf=True, toleranz_xy=0.15, haltepunkte_ordner='',
+                 durchfahrten_ordner=''):
         self.knoten = tp.TuerwegPlaner(parameter_overrides=[
             Parameter('art', value=art), Parameter('ziel_toleranz_xy', value=toleranz_xy),
             Parameter('ziel_toleranz_gier', value=0.15),
-            Parameter('haltepunkte_ordner', value=haltepunkte_ordner)])
+            Parameter('haltepunkte_ordner', value=haltepunkte_ordner),
+            Parameter('durchfahrten_ordner', value=durchfahrten_ordner)])
         self.planer = PlanerNachgestellt()
         self.hilfe = Node('pruefer')
         self.karte_pub = self.hilfe.create_publisher(OccupancyGrid, tp.KARTE_THEMA, FEST)
@@ -102,6 +107,9 @@ class Anlage:
         self.stand = []
         self.hilfe.create_subscription(String, tp.STAND_THEMA,
                                        lambda m: self.stand.append(json.loads(m.data)), FEST)
+        self.regler = []                  # Wahl des Reglers (wie der Baum sie liest)
+        self.hilfe.create_subscription(String, tp.REGLER_WAHL_THEMA,
+                                       lambda m: self.regler.append(m.data), FEST)
         self.kunde = ActionClient(self.hilfe, ComputePathToPose, tp.AKTION)
         self.pruef_kunde = self.hilfe.create_client(IsPathValid, tp.PFAD_GUELTIG)
         self.ausf = MultiThreadedExecutor(num_threads=8)
@@ -595,3 +603,129 @@ def test_ohne_ordner_keine_haltepunkte(anlage):
     anlage.karten(d)
     assert anlage.knoten._karte_abdruck is None
     assert anlage.knoten._haltepunkte_holen() == []
+
+
+# --- Angelernte Durchfahrt (KONZEPT 10.37) --------------------------------------------
+
+DF_ORDNER = Pfad('/tmp') / f'durchfahrten_test_{__import__("os").getpid()}'
+
+
+def _durchfahrt_anlage(anlage, abdruck_falsch=False):
+    """Flur von 2 m mit einer angelernten Durchfahrt durch die Tür; Roboter im Flur."""
+    from robot_navigation import durchfahrt as df
+    from test_durchfahrt import breiter_flur, lehrfahrt
+    d = breiter_flur()
+    abdruck = tp.fingerabdruck_aus(raster_nachricht(d))
+    df.speichern(df.datei_fuer(DF_ORDNER, abdruck), 'cd' * 32 if abdruck_falsch else abdruck,
+                 [{'id': 'tuer', 'name': 'Tür', 'lagen': lehrfahrt()}])
+    anlage.planer.um_die_ecke = lambda von: weg_um_die_ecke(start=von, flur_mitte=von[1])
+    anlage.karten(d)
+    anlage.lage(0.6, 1.2, 0.0)
+    return d
+
+
+@pytest.mark.parametrize('anlage', [{'durchfahrten_ordner': str(DF_ORDNER)}], indirect=True)
+def test_durchfahrt_anfang_dann_angelernter_weg_dann_planer(anlage):
+    pytest.importorskip('amadeus_map_identity')
+    import shutil
+    from test_durchfahrt import X0, Y0
+    shutil.rmtree(DF_ORDNER, ignore_errors=True)
+    try:
+        d = _durchfahrt_anlage(anlage)
+        # 1. Etappe bis zum Anfang, Blick wie am Anfang der Aufnahme, normaler Regler
+        antwort = anlage.plane()
+        etappe = anlage.knoten._etappe
+        assert etappe['park']['durchfahrt'] == 'tuer'
+        assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+        assert punkte(antwort)[-1] == pytest.approx((X0 + 0.15, Y0), abs=0.01)
+        assert gier(antwort.result.path.poses[-1]) == pytest.approx(0.0, abs=0.02)
+        assert anlage.warte(lambda: anlage.regler and anlage.regler[-1] == tp.REGLER_NORMAL)
+        assert anlage.warte(lambda: anlage.stand and anlage.stand[-1]['durchfahrten'] == 1)
+        # 2. am Anfang und still: der angelernte Weg bis zu seinem Ende, Regler
+        #    „Durchfahrt“, ohne den Planer zu fragen
+        anlage.lage(X0 + 0.1, Y0, 0.05)
+        aufrufe = len(anlage.planer.aufrufe)
+        antwort = anlage.plane()
+        assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+        assert len(anlage.planer.aufrufe) == aufrufe
+        p = punkte(antwort)
+        assert p[0] == pytest.approx((X0, Y0), abs=1e-3)
+        assert p[-1] == pytest.approx((TUER_X, 3.2), abs=0.01)
+        assert max(abs(x - TUER_X) for x, y in p if y > 1.8) < 0.01      # gerade durch die Tür
+        etappe = anlage.knoten._etappe
+        assert etappe['durchfahrt_ende'] and etappe['park'] is None
+        assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_DURCHFAHRT)
+        assert anlage.warte(lambda: anlage.stand[-1]['etappen_durchfahrt'] == 1
+                            and anlage.stand[-1]['letzter']['ergebnis'] == 'durchfahrt')
+        # der Weg gilt, solange er frei ist; die Regel prüft ihn selbst (der Planer
+        # hielte ihn in der engen Tür für versperrt)
+        pruefungen = anlage.planer.pruefungen
+        anlage.planer.gueltig = False
+        assert anlage.gueltig(antwort.result.path) is True
+        assert anlage.planer.pruefungen == pruefungen
+        # 3. unterwegs neu geplant: dieselbe Linie, ab kurz hinter ihm
+        weg = etappe['hindurch_von']['weg']
+        anlage.lage(weg[80][0] + 0.02, weg[80][1], weg[80][2])
+        antwort = anlage.plane()
+        p2 = punkte(antwort)
+        assert p2[0] == pytest.approx(weg[76][:2], abs=1e-6) and p2[-1] == p[-1]
+        assert anlage.planer.aufrufe.__len__() == aufrufe
+        # 4. neues Hindernis auf dem angelernten Weg: kein Weg, und der Weg gilt als
+        #    versperrt (der Baum wartet und fragt wieder); ausgewichen wird nicht
+        k = d.copy()
+        setze(k, TUER_X - 0.05, TUER_X + 0.05, 2.6, 2.7, 100)
+        anlage.karten(d, k)
+        assert anlage.gueltig(antwort.result.path) is False
+        assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+        assert anlage.knoten._etappe['durchfahrt_ende']
+        assert anlage.warte(lambda: anlage.stand[-1]['durchfahrt_belegt'] == 1)
+        # 5. wieder frei: weiter auf dem angelernten Weg
+        anlage.karten(d)
+        assert anlage.plane().status == GoalStatus.STATUS_SUCCEEDED
+        assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_DURCHFAHRT)
+        # 6. am Ende: wieder der Planer bis zum Ziel, normaler Regler
+        anlage.planer.gueltig = True
+        anlage.lage(TUER_X, 3.1, math.pi / 2)
+        antwort = anlage.plane()
+        assert anlage.knoten._etappe is None
+        assert punkte(antwort)[-1] == pytest.approx(ZIEL)
+        assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_NORMAL)
+    finally:
+        shutil.rmtree(DF_ORDNER, ignore_errors=True)
+
+
+@pytest.mark.parametrize('anlage', [{'durchfahrten_ordner': str(DF_ORDNER)}], indirect=True)
+def test_durchfahrt_vom_weg_ab_dann_wieder_der_planer(anlage):
+    pytest.importorskip('amadeus_map_identity')
+    import shutil
+    from test_durchfahrt import X0, Y0
+    shutil.rmtree(DF_ORDNER, ignore_errors=True)
+    try:
+        _durchfahrt_anlage(anlage)
+        anlage.plane()
+        anlage.lage(X0 + 0.1, Y0, 0.0)
+        anlage.plane()
+        assert anlage.knoten._etappe['durchfahrt_ende']
+        # 0,5 m neben dem angelernten Weg (versetzt): die Etappe ist vergessen
+        anlage.lage(X0 + 0.6, Y0 - 0.5, 0.0)
+        assert anlage.plane().status == GoalStatus.STATUS_SUCCEEDED
+        etappe = anlage.knoten._etappe
+        assert etappe is None or not etappe.get('durchfahrt_ende')
+        assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_NORMAL)
+    finally:
+        shutil.rmtree(DF_ORDNER, ignore_errors=True)
+
+
+@pytest.mark.parametrize('anlage', [{'durchfahrten_ordner': str(DF_ORDNER)}], indirect=True)
+def test_durchfahrten_einer_anderen_karte_gelten_nicht(anlage):
+    pytest.importorskip('amadeus_map_identity')
+    import shutil
+    shutil.rmtree(DF_ORDNER, ignore_errors=True)
+    try:
+        _durchfahrt_anlage(anlage, abdruck_falsch=True)
+        anlage.plane()
+        etappe = anlage.knoten._etappe
+        assert etappe is None or not (etappe['park'] or {}).get('durchfahrt')
+        assert 'anderen Karte' in anlage.knoten._durchfahrten_fehler
+    finally:
+        shutil.rmtree(DF_ORDNER, ignore_errors=True)

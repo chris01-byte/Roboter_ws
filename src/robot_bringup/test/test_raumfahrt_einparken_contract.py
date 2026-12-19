@@ -37,7 +37,8 @@ TEILE = ('send_goal', 'cancel_goal', 'get_result', 'feedback', 'status')
 UMBENENNUNG = [(f'compute_path_to_pose/_action/{t}', f'planer/compute_path_to_pose/_action/{t}')
                for t in TEILE] + [('is_path_valid', 'planer/is_path_valid')]
 PARAMETER = {'art': 'einparken', 'ziel_toleranz_xy': 0.15, 'ziel_toleranz_gier': 0.15,
-             'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte'}
+             'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte',
+             'durchfahrten_ordner': '~/.local/share/amadeus/durchfahrten'}
 STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
 
 
@@ -119,7 +120,9 @@ def test_konstanten_des_kerns():
         ('robot_navigation', 'robot_navigation.tuerweg_planer',
          ('TuerwegPlaner', 'PLANER_PFAD_GUELTIG', 'RUHE_FRIST_S')),
         ('robot_navigation', 'robot_navigation.einparken', ('einparken_plan', 'DREH_RADIUS_M')),
-        ('robot_navigation', 'robot_navigation.haltepunkt', ('etappe', 'zuordnen', 'laden')))
+        ('robot_navigation', 'robot_navigation.haltepunkt', ('etappe', 'zuordnen', 'laden')),
+        ('robot_navigation', 'robot_navigation.durchfahrt',
+         ('etappe', 'zuordnen', 'laden', 'rest_ab')))
 
 
 def test_namen_wie_im_knoten():
@@ -140,6 +143,38 @@ def test_namen_wie_im_knoten():
         assert rufe and all('server_name' not in r and 'service_name' not in r for r in rufe)
 
 
+def test_regler_der_durchfahrt_wie_followpath_nur_langsamer_und_genauer():
+    """Angelernte Durchfahrt (KONZEPT 10.37, Stufe D-1): Der zweite Regler ist
+    FollowPath der Raumfahrt mit denselben Prüfungen; anders sind nur Tempo, Vorausblick,
+    die Schwelle für das Drehen auf der Stelle und der Kurvenradius, ab dem er bremst."""
+    kern = _modul(KERN)
+    real = yaml.safe_load((SRC / 'robot_navigation' / 'config' / 'nav2_params_real.yaml')
+                          .read_text(encoding='utf-8'))['controller_server']['ros__parameters']
+    raum = yaml.safe_load((CONFIG / 'nav2_raumfahrt.yaml').read_text(encoding='utf-8'))[
+        'controller_server']['ros__parameters']
+    ep = yaml.safe_load(Path(kern.NAV2_EINPARKEN).read_text(encoding='utf-8'))[
+        'controller_server']['ros__parameters']
+    assert ep['controller_plugins'] == real['controller_plugins'] + ['Durchfahrt']
+    normal = {**real['FollowPath'], **raum['FollowPath']}
+    durch = ep['Durchfahrt']
+    anders = {k for k in set(normal) | set(durch) if normal.get(k) != durch.get(k)}
+    assert anders == {'desired_linear_vel', 'lookahead_dist', 'min_lookahead_dist',
+                      'max_lookahead_dist', 'rotate_to_heading_min_angle',
+                      'regulated_linear_scaling_min_radius'}
+    assert durch['plugin'] == normal['plugin']
+    assert durch['use_collision_detection'] is True and durch['allow_reversing'] is False
+    assert 0.04 <= durch['desired_linear_vel'] < normal['desired_linear_vel']
+    assert durch['desired_linear_vel'] >= durch['regulated_linear_scaling_min_speed']
+    assert (durch['lookahead_dist'] == durch['min_lookahead_dist']
+            == durch['max_lookahead_dist'] < normal['lookahead_dist'])
+    assert durch['rotate_to_heading_min_angle'] > normal['rotate_to_heading_min_angle']
+    # der Knoten wählt genau diesen Namen (und sonst den normalen)
+    knoten = (SRC / 'robot_navigation' / 'robot_navigation' / 'tuerweg_planer.py').read_text(
+        encoding='utf-8')
+    assert "REGLER_DURCHFAHRT = 'Durchfahrt'" in knoten and "REGLER_NORMAL = 'FollowPath'" in knoten
+    assert "REGLER_WAHL_THEMA = 'controller_selector'" in knoten
+
+
 def test_toleranzen_wie_beim_regler():
     """Der Knoten erkennt die beendete Etappe am selben Bereich, in dem der Regler sie
     beendet: xy aus dem Realprofil, Gier aus nav2_einparken.yaml."""
@@ -149,8 +184,10 @@ def test_toleranzen_wie_beim_regler():
     pruefer = real['controller_server']['ros__parameters']['general_goal_checker']
     assert kern.EINPARKEN_PARAMETER['ziel_toleranz_xy'] == pruefer['xy_goal_tolerance']
     ep = yaml.safe_load(Path(kern.NAV2_EINPARKEN).read_text(encoding='utf-8'))
-    assert ep == {'controller_server': {'ros__parameters': {
-        'general_goal_checker': {'yaw_goal_tolerance': 0.15}}}}
+    assert list(ep) == ['controller_server']
+    regler = ep['controller_server']['ros__parameters']
+    assert set(regler) == {'general_goal_checker', 'controller_plugins', 'Durchfahrt'}
+    assert regler['general_goal_checker'] == {'yaw_goal_tolerance': 0.15}
     assert kern.EINPARKEN_PARAMETER['ziel_toleranz_gier'] == 0.15
     assert pruefer['yaw_goal_tolerance'] > 0.15            # nur mit dem Schalter enger
     # die Raumfahrt selbst setzt keine eigene Gier-Toleranz

@@ -14,7 +14,9 @@
 
   - Der Teilbaum mit Freikommen (RecoveryNode "RaumfahrtMitFreikommen" aus
     navigate_to_pose_raumfahrt_freikommen.xml) steht Element fuer Element
-    unveraendert als Etappe (ein Vertragstest vergleicht beide Baeume). Eine Etappe beginnt nur,
+    unveraendert als Etappe (ein Vertragstest vergleicht beide Baeume); neu ist nur die
+    Wahl des Reglers fuer angelernte Durchfahrten (ControllerSelector,
+    KONZEPT 10.37; ohne Nachricht FollowPath wie vorher). Eine Etappe beginnt nur,
     solange Amadeus nicht am Ziel ist (GoalReached, Abstand wie
     goal_reached_tol des bt_navigator, Vorgabe 0,25 m; groesser als die
     Zieltoleranz des Reglers, 0,15 m).
@@ -59,7 +61,12 @@
                                          server_timeout="2000"/>
                     </Fallback>
                   </RateController>
-                  <FollowPath path="{path}" controller_id="FollowPath"
+                  <!-- Angelernte Durchfahrt (KONZEPT 10.37): Der Knoten tuerweg_planer nennt
+                       den Regler fuer den Weg, den er zurueckgibt (Thema controller_selector);
+                       ohne Nachricht FollowPath, wie im Ausgangsbaum. -->
+                  <ControllerSelector selected_controller="{regler}" default_controller="FollowPath"
+                                      topic_name="controller_selector"/>
+                  <FollowPath path="{path}" controller_id="{regler}"
                               server_timeout="2000"/>
                 </PipelineSequence>
                 <Sequence name="NurWennWegVersperrt">

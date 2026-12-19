@@ -251,7 +251,9 @@
 #    navigate_to_pose_raumfahrt_freikommen_einparken.xml): Etappe um Etappe
 #    bis zum echten Ziel; ein Parkpunkt zaehlt nie als „Raumziel erreicht“.
 #  - der controller_server laedt als dritte Datei nav2_einparken.yaml
-#    (genau yaw_goal_tolerance 0,15 statt 0,40 rad).
+#    (yaw_goal_tolerance 0,15 statt 0,40 rad und der zweite Regler
+#    „Durchfahrt“ fuer angelernte Wege, KONZEPT 10.37; ohne angelernte
+#    Durchfahrt zur gebundenen Karte faehrt immer FollowPath).
 #  Der Knoten sendet keinen Fahrbefehl; Regler, Fahrtor und
 #  Kollisionsmonitor pruefen jede Etappe wie jede andere Fahrt.
 # =====================================================================
@@ -515,7 +517,9 @@ EINPARKEN_FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen_einparken.xml
 EINPARKEN_PARAMETER = {'art': 'einparken', 'ziel_toleranz_xy': 0.15,
                        'ziel_toleranz_gier': 0.15,
                        # Haltepunkte je Karte (KONZEPT 10.35); der Knoten löst ~ auf
-                       'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte'}
+                       'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte',
+                       # angelernte Durchfahrten je Karte (KONZEPT 10.37)
+                       'durchfahrten_ordner': '~/.local/share/amadeus/durchfahrten'}
 EINPARKEN_MELDUNG = (
     'Einparken: Vor engen Türen der gespeicherten Karte hält Amadeus auf der Türachse, '
     'dreht auf der Stelle zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder '
@@ -528,6 +532,8 @@ STAND_EINPARKEN = (
      ('einparken_plan', 'DREH_RADIUS_M')),                        # Regel
     ('robot_navigation', 'robot_navigation.haltepunkt',
      ('etappe', 'zuordnen', 'laden')),                            # Haltepunkte (10.35)
+    ('robot_navigation', 'robot_navigation.durchfahrt',
+     ('etappe', 'zuordnen', 'laden', 'rest_ab')),                 # Durchfahrten (10.37)
 )
 
 

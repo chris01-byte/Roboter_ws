@@ -1,7 +1,8 @@
 """Bäume der Raumfahrt mit Einparken (KONZEPT 10.32).
 
 Der heutige Teilbaum (und der mit Freikommen) steht Element für Element
-unverändert als Etappe in einer Wiederholung; eine Etappe beginnt nur, solange
+unverändert als Etappe in einer Wiederholung, bis auf die Wahl des Reglers für
+angelernte Durchfahrten (KONZEPT 10.37, ohne Nachricht FollowPath wie vorher); eine Etappe beginnt nur, solange
 Amadeus nicht am Ziel ist, und Erfolg gibt es nur am echten Ziel. Die
 Ausgangsbäume bleiben unverändert (eigene Tests)."""
 from pathlib import Path
@@ -16,6 +17,23 @@ PAARE = {
     'navigate_to_pose_raumfahrt_freikommen_einparken.xml':
         'navigate_to_pose_raumfahrt_freikommen.xml',
 }
+
+
+def _ohne_reglerwahl(test, teil):
+    """Nimmt die Wahl des Reglers (KONZEPT 10.37) aus dem Teilbaum und prüft sie: genau
+    ein ControllerSelector direkt vor FollowPath, Vorgabe FollowPath (ohne Nachricht
+    fährt derselbe Regler wie im Ausgangsbaum)."""
+    eltern = {kind: e for e in teil.iter() for kind in e}
+    wahl = [k for k in teil.iter() if k.tag == 'ControllerSelector']
+    test.assertEqual(len(wahl), 1)
+    test.assertEqual(wahl[0].attrib, {'selected_controller': '{regler}',
+                                      'default_controller': 'FollowPath',
+                                      'topic_name': 'controller_selector'})
+    geschwister = list(eltern[wahl[0]])
+    folgt = geschwister[geschwister.index(wahl[0]) + 1]
+    test.assertEqual((folgt.tag, folgt.get('controller_id')), ('FollowPath', '{regler}'))
+    eltern[wahl[0]].remove(wahl[0])
+    folgt.set('controller_id', 'FollowPath')
 
 
 def _ziel_erreicht(knoten, name):
@@ -46,6 +64,8 @@ class BaumEinparken(unittest.TestCase):
                 self.assertEqual(nicht.tag, 'Inverter')
                 self.assertTrue(_ziel_erreicht(list(nicht)[0], 'SchonAmZiel'))
                 self.assertEqual(len(nicht), 1)
+                # bis auf die Wahl des Reglers (10.37) Element für Element gleich
+                _ohne_reglerwahl(self, teil)
                 self.assertEqual(gleich(teil, quelle_teil), [])
                 # Erfolg nur am echten Ziel
                 self.assertTrue(_ziel_erreicht(schluss, 'AmEchtenZiel'))
@@ -53,7 +73,8 @@ class BaumEinparken(unittest.TestCase):
     def test_keine_zusaetzliche_bewegung_im_baum(self):
         """Nur die Knoten, die der Ausgangsbaum schon hat, dazu Wiederholung und
         Zielprüfung; kein Spin, DriveOnHeading oder neues BackUp."""
-        neu_erlaubt = {'ForceSuccess', 'Repeat', 'Sequence', 'Inverter', 'GoalReached'}
+        neu_erlaubt = {'ForceSuccess', 'Repeat', 'Sequence', 'Inverter', 'GoalReached',
+                       'ControllerSelector'}
         for datei, quelle in PAARE.items():
             with self.subTest(datei=datei):
                 tags = {k.tag for k in ET.parse(_BAEUME / datei).iter()}

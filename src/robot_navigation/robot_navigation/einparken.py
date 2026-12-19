@@ -343,7 +343,8 @@ def vor_der_tuer(start: Punkt, mitte: Punkt, achse: Punkt) -> Optional[float]:
 def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Punkt,
                    ziel: Punkt, geparkt: Optional[Dict] = None,
                    ausschliessen: Sequence[Punkt] = (), unterwegs: Optional[Punkt] = None,
-                   gier_ankunft: Optional[float] = None, haltepunkte: Sequence[Dict] = ()):
+                   gier_ankunft: Optional[float] = None, haltepunkte: Sequence[Dict] = (),
+                   durchfahrten: Sequence[Dict] = ()):
     """Teilstücke der nächsten Etappe und, was dabei entschieden wurde.
 
     Rückgabe (teile, befund, park). teile ist eine Liste aus ('planer', von,
@@ -376,8 +377,17 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
     Engstellen ab BREITE_MAX_M und dicht folgenden; mit einem Wendepunkt
     (haltepunkt.einfahrt) führt das letzte Stück gerade auf ihn zu. Taugt er
     gerade nicht (haltepunkt.etappe), gilt für diese Engstelle die Regel, und der
-    Befund nennt den Grund (haltepunkt_grund)."""
+    Befund nennt den Grund (haltepunkt_grund).
+
+    durchfahrten (KONZEPT 10.37): angelernte Wege (durchfahrt.laden). Führt einer durch
+    eine Engstelle des Wegs (durchfahrt.zuordnen), endet die Etappe an seinem Anfang;
+    park trägt dann den Weg (``weg``) und die Kennung (``durchfahrt``), und den Weg
+    hindurch setzt der Knoten als eigene Etappe. Eine Durchfahrt geht dem Haltepunkt
+    vor. Taugt sie gerade nicht (durchfahrt.etappe), gelten Haltepunkt und Regel, und
+    der Befund nennt den Grund (durchfahrt_grund)."""
     neu = tuerweg.neue_hindernisse(kosten, karte)
+    if geparkt is not None and geparkt.get('weg'):
+        geparkt = None      # die angelernte Etappe setzt der Knoten selbst
     alle, dicht = _engstellen_zusammengefasst(karte, weg)
     befund: List[Dict] = []
     teile: List[Tuple] = []
@@ -398,6 +408,21 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
         m = st['mitte']
         eintrag = {'breite_m': round(st['breite'], 3), 'mitte': [round(m[0], 3), round(m[1], 3)]}
         befund.append(eintrag)
+        if durchfahrten and not _nah(m, ziel):
+            from robot_navigation import durchfahrt     # hier: durchfahrt nutzt dieses Modul
+            df = durchfahrt.zuordnen(durchfahrten, st)
+            if df is not None:
+                eintrag['durchfahrt'] = str(df.get('id', ''))
+            if df is not None and any(_nah(m, a, 0.25) for a in ausschliessen):
+                eintrag['durchfahrt_grund'] = 'Ankunft am Anfang nicht frei'
+            elif df is not None:
+                park, grund_d = durchfahrt.etappe(karte, neu, df, st, start)
+                if park is not None:
+                    eintrag['park'] = [round(park['park'][0], 3), round(park['park'][1], 3)]
+                    eintrag['hinter'] = [round(park['hinter'][0], 3), round(park['hinter'][1], 3)]
+                    teile.append(('planer', von, park['park']))
+                    return teile, befund, park
+                eintrag['durchfahrt_grund'] = grund_d
         if haltepunkte and not _nah(m, ziel):
             from robot_navigation import haltepunkt     # hier: haltepunkt nutzt dieses Modul
             halt = haltepunkt.zuordnen(haltepunkte, st)
@@ -474,4 +499,6 @@ def als_liste(park: Optional[Dict]) -> Optional[Dict]:
         if isinstance(v, (tuple, list, np.ndarray)):
             return [round(float(x), 3) for x in v]
         return round(float(v), 3)
-    return {k: wert(v) for k, v in park.items()}
+    # der angelernte Weg einer Durchfahrt (weg) steht nur mit seiner Länge im Stand
+    return {('wegpunkte' if k == 'weg' else k): (len(v) if k == 'weg' else wert(v))
+            for k, v in park.items()}
