@@ -303,6 +303,43 @@ def test_einfahrt_gerade_aus_der_richtung_des_haltepunkts():
     assert park['einfahrt'] is None
 
 
+def test_dreht_von_je_seite():
+    assert hp.dreht_von(NORD, NORD, 0, 0)
+    assert hp.dreht_von(NORD + math.radians(40), NORD, 45, 0)        # links abgewichen
+    assert not hp.dreht_von(NORD + math.radians(40), NORD, 30, 90)
+    assert hp.dreht_von(NORD - math.radians(40), NORD, 0, 45)        # rechts abgewichen
+    assert not hp.dreht_von(NORD - math.radians(40), NORD, 90, 30)
+    assert hp.dreht_von(-math.pi + 0.01, math.pi - 0.01, 5, 5)      # über ±π hinweg
+
+
+def test_einfahrt_auch_nah_wenn_er_sonst_nicht_drehen_kann():
+    """Flur von 2 m mit Querwand 0,50 m rechts neben der Tür: Am Haltepunkt darf er
+    höchstens 15 Grad nach rechts gedreht ankommen. Nah gestartet und schräg von links
+    kommend (Ankunft 74 Grad rechts der Blickrichtung) fährt er über eine Einfahrt;
+    gerade von hinten kommend nicht. (Auf der Karte der Laborwohnung lag der
+    Haltepunkt der Küchentür 0,27 m vom Fahrziel im Flur, Ankunft 65 Grad schräg.)"""
+    d = flur(flur_von=0.1, groesse=(6.0, 4.0))
+    setze(d, TUER_X + 0.50, 6.0, 0.0, 2.1, 100)
+    g, st = stelle_im_flur(d)
+    r = hp.pruefen(g, (TUER_X, 1.55), NORD)
+    assert r['urteil'] == hp.GUT and r['drehen_rechts_grad'] < 30
+    h = halt(y=1.55)
+    start = (TUER_X - 0.35, 1.45)
+    assert math.hypot(TUER_X - start[0], 1.55 - start[1]) < hp.EINFAHRT_NAH_M
+    park, grund = hp.etappe(g, None, h, st, start)
+    wende = park['einfahrt']
+    assert grund == '' and wende is not None
+    richtung = math.atan2(1.55 - wende[1], TUER_X - wende[0])
+    assert hp.dreht_von(richtung, NORD, r['drehen_links_grad'], r['drehen_rechts_grad'])
+    assert ep.platz_bei(g, g, wende) >= ep.DREH_RADIUS_M
+    # von hinten, nah: direkt, ohne Einfahrt
+    park, _ = hp.etappe(g, None, h, st, (TUER_X, 1.2))
+    assert park['einfahrt'] is None
+    # dieselbe Lage, aber der Knoten meldet die tatsächliche Ankunft von Westen: Einfahrt
+    park, _ = hp.etappe(g, None, h, st, (TUER_X, 1.2), gier_ankunft=0.0)
+    assert park['einfahrt'] is not None
+
+
 def test_einfahrt_schraeg_wenn_dahinter_kein_platz():
     """Flur von 1,1 m: Auf der Linie ist nirgends eine ganze Drehung frei; schräg aus
     dem Flur heraus (in einem Raum daneben) schon, wenn die Drehung am Haltepunkt es
@@ -428,9 +465,11 @@ def test_einparken_untauglicher_haltepunkt_dann_die_regel():
     assert befund[0]['haltepunkt'] == 'h1'
     assert befund[0]['haltepunkt_grund'] == f'Haltepunkt {hp.STREIFT}'
     assert park is not None and 'haltepunkt' not in park              # Parkpunkt der Regel
-    # ausgeschlossene Tür: weder Haltepunkt noch Regel
+    # ausgeschlossene Tür (der Knoten fand die Ankunft nicht frei): weder Haltepunkt
+    # noch Regel, und der Befund sagt warum
     _t, befund, park = plan(d, haltepunkte=[halt()], ausschliessen=[(TUER_X, 2.15)])
-    assert park is None and 'haltepunkt' not in befund[0]
+    assert park is None and befund[0]['haltepunkt'] == 'h1'
+    assert befund[0]['haltepunkt_grund'] == 'Ankunft am Haltepunkt nicht frei'
     assert befund[0]['bleibt'] == ep.GRUND_AUSGESCHLOSSEN
 
 

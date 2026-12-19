@@ -377,13 +377,15 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
         m = st['mitte']
         eintrag = {'breite_m': round(st['breite'], 3), 'mitte': [round(m[0], 3), round(m[1], 3)]}
         befund.append(eintrag)
-        if haltepunkte and not _nah(m, ziel) and not any(_nah(m, a, 0.25)
-                                                         for a in ausschliessen):
+        if haltepunkte and not _nah(m, ziel):
             from robot_navigation import haltepunkt     # hier: haltepunkt nutzt dieses Modul
             halt = haltepunkt.zuordnen(haltepunkte, st)
             if halt is not None:
                 eintrag['haltepunkt'] = str(halt.get('id', ''))
-                park, grund_h = haltepunkt.etappe(karte, neu, halt, st, start)
+            if halt is not None and any(_nah(m, a, 0.25) for a in ausschliessen):
+                eintrag['haltepunkt_grund'] = 'Ankunft am Haltepunkt nicht frei'
+            elif halt is not None:
+                park, grund_h = haltepunkt.etappe(karte, neu, halt, st, start, gier_ankunft)
                 if park is not None:
                     eintrag['park'] = [round(park['park'][0], 3), round(park['park'][1], 3)]
                     eintrag['hinter'] = [round(park['hinter'][0], 3), round(park['hinter'][1], 3)]

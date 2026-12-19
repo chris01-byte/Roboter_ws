@@ -102,12 +102,15 @@ DAHINTER_QUER_M = 0.40
 # (mindestens der Vorausblick des Reglers, 0,40 m), in diesen Schritten; die
 # Richtung der Einfahrt in Schritten von EINFAHRT_WINKEL_GRAD innerhalb der
 # Richtungen, aus denen er am Haltepunkt drehen kann. Näher als EINFAHRT_NAH_M
-# am Haltepunkt gestartet: keine Einfahrt.
+# am Haltepunkt gestartet, fährt er ohne Einfahrt hin, wenn er aus der Richtung
+# vom Start zum Haltepunkt (ab ANKUNFT_RICHTUNG_MIN_M Abstand; näher zählt die
+# Richtung, mit der er ankommt) dort zur Durchfahrt drehen kann; sonst mit.
 EINFAHRT_MIN_M = 0.40
 EINFAHRT_MAX_M = 1.50
 EINFAHRT_SCHRITT_M = 0.05
 EINFAHRT_WINKEL_GRAD = 10
 EINFAHRT_NAH_M = 0.50
+ANKUNFT_RICHTUNG_MIN_M = 0.10
 # Vorschlag: auf der Linie durch die Engstelle so weit vor ihrer Mitte gesucht.
 VORSCHLAG_MIN_M = 0.60
 VORSCHLAG_MAX_M = 2.00
@@ -373,14 +376,27 @@ def einfahrt(karte: Gitter, neu: Optional[Gitter], punkt: Punkt, gier: float,
     return None
 
 
+def dreht_von(gier_an: float, gier: float, links_grad: int, rechts_grad: int) -> bool:
+    """Kann Amadeus, mit gier_an angekommen, am Haltepunkt zur Blickrichtung gier
+    drehen? Die Ankunft darf links_grad nach links und rechts_grad nach rechts
+    abweichen (aus ``pruefen``)."""
+    abweichung = math.degrees(math.atan2(math.sin(gier_an - gier), math.cos(gier_an - gier)))
+    return -float(rechts_grad) - 1e-6 <= abweichung <= float(links_grad) + 1e-6
+
+
 def etappe(karte: Gitter, neu: Optional[Gitter], halt: Dict, stelle: Dict,
-           start: Punkt) -> Tuple[Optional[Dict], str]:
+           start: Punkt, gier_ankunft: Optional[float] = None) -> Tuple[Optional[Dict], str]:
     """Etappe zum Haltepunkt vor dieser Engstelle -> (park, '') oder (None, Grund).
 
     park wie beim Einparken (Parkpunkt, Achse, Mitte, Breite, Punkt dahinter), dazu
     die Kennung des Haltepunkts und der Wendepunkt der Einfahrt (oder None). Der
     Punkt dahinter liegt auf der Linie des Haltepunkts, wie weit ``pruefen`` es
-    verlangt (bis HINTER_M hinter die Engstelle)."""
+    verlangt (bis HINTER_M hinter die Engstelle).
+
+    Einfahrt: ab EINFAHRT_NAH_M Abstand immer, wenn es eine gibt; näher nur, wenn
+    Amadeus aus der erwarteten Ankunft nicht zur Durchfahrt drehen kann. Erwartet
+    wird gier_ankunft (die tatsächliche Ankunft eines schon geplanten Wegs, vom
+    Knoten) oder die Richtung vom Start zum Haltepunkt."""
     punkt, gier = (float(halt['x']), float(halt['y'])), float(halt['gier'])
     ux, uy = math.cos(gier), math.sin(gier)
     dx, dy = start[0] - punkt[0], start[1] - punkt[1]
@@ -396,9 +412,14 @@ def etappe(karte: Gitter, neu: Optional[Gitter], halt: Dict, stelle: Dict,
     if neu is not None and einparken.gerade_frei(karte, neu, punkt, hinter) is not None:
         return None, 'neues Hindernis vor dem Haltepunkt'
     wende = None
-    if math.hypot(punkt[0] - start[0], punkt[1] - start[1]) >= EINFAHRT_NAH_M:
-        ein = einfahrt(karte, neu, punkt, gier, urteil['drehen_links_grad'],
-                       urteil['drehen_rechts_grad'])
+    links, rechts = urteil['drehen_links_grad'], urteil['drehen_rechts_grad']
+    abstand = math.hypot(punkt[0] - start[0], punkt[1] - start[1])
+    gier_an = gier_ankunft
+    if gier_an is None and abstand >= ANKUNFT_RICHTUNG_MIN_M:
+        gier_an = math.atan2(punkt[1] - start[1], punkt[0] - start[0])
+    direkt = gier_an is None or dreht_von(gier_an, gier, links, rechts)
+    if abstand >= EINFAHRT_NAH_M or not direkt:
+        ein = einfahrt(karte, neu, punkt, gier, links, rechts)
         if ein is not None:
             wende = ein[0]
     return {'park': punkt, 'achse': (ux, uy), 'mitte': tuple(stelle['mitte']),
