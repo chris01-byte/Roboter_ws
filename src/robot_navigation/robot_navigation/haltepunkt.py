@@ -27,14 +27,31 @@ was Amadeus wirklich braucht:
 
 ``einrasten`` rückt einen grob gesetzten Punkt in die Mitte des freien
 Spiels und richtet den Blick aus: Ein Finger auf dem Telefon trifft keine
-Durchfahrt auf wenige Zentimeter.
+Durchfahrt auf wenige Zentimeter. ``vorschlagen`` sucht für eine Engstelle
+den Punkt auf der Linie durch sie, an dem Amadeus am freiesten drehen kann
+(für die App und die Simulation; gesetzt wird er vom Menschen).
+
+In der Fahrt (Knoten ``tuerweg_planer``, Betriebsart einparken): Führt der Weg
+des Planers durch eine Engstelle, auf die ein Haltepunkt blickt (``zuordnen``),
+endet die Etappe dort statt am Parkpunkt der Regel (``etappe``). Kann Amadeus
+am Haltepunkt nicht aus jeder Richtung zur Durchfahrt drehen, fährt er vorher
+an einen Wendepunkt mit Platz für eine ganze Drehung und von dort gerade ein
+(``einfahrt``). Danach geht es wie beim Einparken gerade hindurch.
+
+Ablage (``laden``, ``speichern``): eine Datei je Karte, benannt nach ihrem
+Fingerabdruck, im Ordner der Haltepunkte (``ORDNER_VORGABE``). Ein Haltepunkt
+gilt nur für die Karte, auf der er gesetzt wurde.
 
 Die Regel sendet keinen Fahrbefehl und ändert keine Schutzprüfung. Sie rechnet
 auf der gespeicherten Karte; während der Fahrt prüfen Regler, Fahrtor und
 Kollisionsmonitor wie bei jeder Fahrt.
 """
+import json
 import math
-from typing import Dict, Optional, Tuple
+import os
+import re
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -69,6 +86,41 @@ RASTE_QUER_M = 0.20
 RASTE_QUER_SCHRITT_M = 0.01
 RASTE_GIER_GRAD = 15
 RASTE_GIER_SCHRITT_GRAD = 1
+
+# Zuordnung zu einer Engstelle des Wegs: Der Blick des Haltepunkts weicht höchstens
+# so weit von der Fahrtrichtung durch die Engstelle ab, seine Linie geht höchstens
+# so weit neben ihrer Mitte vorbei, und sie liegt so weit voraus.
+ZUORDNUNG_WINKEL_GRAD = 30
+ZUORDNUNG_QUER_M = 0.15
+ZUORDNUNG_ABSTAND_MIN_M = 0.20
+# Steht Amadeus schon so weit hinter dem Haltepunkt, zwischen ihm und der Tür
+# (höchstens DAHINTER_QUER_M neben der Linie), gilt der Haltepunkt für diese Fahrt
+# nicht mehr (er müsste wenden).
+DAHINTER_M = 0.10
+DAHINTER_QUER_M = 0.40
+# Einfahrt: so lang fährt er vom Wendepunkt gerade auf den Haltepunkt zu
+# (mindestens der Vorausblick des Reglers, 0,40 m), in diesen Schritten; die
+# Richtung der Einfahrt in Schritten von EINFAHRT_WINKEL_GRAD innerhalb der
+# Richtungen, aus denen er am Haltepunkt drehen kann. Näher als EINFAHRT_NAH_M
+# am Haltepunkt gestartet: keine Einfahrt.
+EINFAHRT_MIN_M = 0.40
+EINFAHRT_MAX_M = 1.50
+EINFAHRT_SCHRITT_M = 0.05
+EINFAHRT_WINKEL_GRAD = 10
+EINFAHRT_NAH_M = 0.50
+# Vorschlag: auf der Linie durch die Engstelle so weit vor ihrer Mitte gesucht.
+VORSCHLAG_MIN_M = 0.60
+VORSCHLAG_MAX_M = 2.00
+VORSCHLAG_SCHRITT_M = 0.10
+
+# Ablage
+SCHEMA = 'amadeus_haltepunkte 1'
+ORDNER_VORGABE = '~/.local/share/amadeus/haltepunkte'
+ANZAHL_MAX = 64
+KENNUNG = re.compile(r'[A-Za-z0-9_-]{1,40}')
+NAME_MAX = 60
+DATEI_MAX_BYTES = 256 * 1024
+FINGERABDRUCK = re.compile(r'[0-9a-f]{64}')
 
 GUT = 'gut'
 NUR_AUSGERICHTET = 'nur ausgerichtet'
@@ -254,6 +306,203 @@ def einrasten(karte: Gitter, punkt: Punkt, gier: float) -> Optional[Tuple[Punkt,
                 beste = ((punkt[0] - t * math.sin(blick), punkt[1] + t * math.cos(blick)), blick)
                 beste_guete = guete
     return beste
+
+
+# --- In der Fahrt ------------------------------------------------------------------
+
+def zuordnen(haltepunkte: Sequence[Dict], stelle: Dict) -> Optional[Dict]:
+    """Der Haltepunkt, der auf diese Engstelle (Mitte, Achse in Fahrtrichtung) blickt:
+    Blick höchstens ZUORDNUNG_WINKEL_GRAD neben der Fahrtrichtung, Linie höchstens
+    ZUORDNUNG_QUER_M neben der Mitte, Mitte ZUORDNUNG_ABSTAND_MIN_M bis STRECKE_MAX_M
+    voraus. Mehrere: der mit der Linie am nächsten an der Mitte, dann der nähere."""
+    mx, my = stelle['mitte']
+    ax, ay = stelle['achse']
+    grenze = math.cos(math.radians(ZUORDNUNG_WINKEL_GRAD))
+    beste, beste_wert = None, None
+    for h in haltepunkte:
+        ux, uy = math.cos(h['gier']), math.sin(h['gier'])
+        if ux * ax + uy * ay < grenze:
+            continue
+        dx, dy = mx - h['x'], my - h['y']
+        laengs = dx * ux + dy * uy
+        quer = abs(dx * uy - dy * ux)
+        if not (ZUORDNUNG_ABSTAND_MIN_M <= laengs <= STRECKE_MAX_M) or quer > ZUORDNUNG_QUER_M:
+            continue
+        wert = (round(quer, 3), laengs)
+        if beste_wert is None or wert < beste_wert:
+            beste, beste_wert = h, wert
+    return beste
+
+
+def einfahrt(karte: Gitter, neu: Optional[Gitter], punkt: Punkt, gier: float,
+             links_grad: int, rechts_grad: int) -> Optional[Tuple[Punkt, float]]:
+    """Wendepunkt vor dem Haltepunkt und Richtung der Einfahrt, oder None.
+
+    Am Wendepunkt ist Platz für eine ganze Drehung (einparken.platz_bei mindestens
+    einparken.DREH_RADIUS_M): Dort darf der Regler aus jeder Richtung des Planers auf
+    die Einfahrt drehen. Von dort geht es gerade (Kontur frei, auf der Karte und gegen
+    neue Hindernisse) auf den Haltepunkt zu, in einer Richtung, aus der Amadeus am
+    Haltepunkt zur Durchfahrt drehen kann (links_grad, rechts_grad aus ``pruefen``).
+    Gesucht wird zuerst die Richtung des Haltepunkts selbst, dann wachsende
+    Abweichungen; je Richtung die kürzeste Einfahrt."""
+    zweites = karte if neu is None else neu
+    grenze_links = min(int(links_grad), 90)
+    grenze_rechts = min(int(rechts_grad), 90)
+    abweichungen = [0]
+    k = EINFAHRT_WINKEL_GRAD
+    while k <= max(grenze_links, grenze_rechts):
+        if k <= grenze_links:
+            abweichungen.append(k)
+        if k <= grenze_rechts:
+            abweichungen.append(-k)
+        k += EINFAHRT_WINKEL_GRAD
+    laengen = np.arange(EINFAHRT_MIN_M, EINFAHRT_MAX_M + 1e-9, EINFAHRT_SCHRITT_M)
+    for grad in abweichungen:
+        richtung = gier + math.radians(grad)
+        ux, uy = math.cos(richtung), math.sin(richtung)
+        for laenge in laengen:
+            wende = (punkt[0] - laenge * ux, punkt[1] - laenge * uy)
+            # die gerade Strecke vom Wendepunkt bis zum Haltepunkt: Kontur frei
+            if gerade_frei_m(karte, wende, richtung, float(laenge)) < laenge - 1e-9:
+                continue
+            if einparken.platz_bei(karte, zweites, wende) < einparken.DREH_RADIUS_M:
+                continue
+            if einparken.gerade_frei(karte, zweites, wende, punkt) is not None:
+                continue
+            return wende, richtung
+    return None
+
+
+def etappe(karte: Gitter, neu: Optional[Gitter], halt: Dict, stelle: Dict,
+           start: Punkt) -> Tuple[Optional[Dict], str]:
+    """Etappe zum Haltepunkt vor dieser Engstelle -> (park, '') oder (None, Grund).
+
+    park wie beim Einparken (Parkpunkt, Achse, Mitte, Breite, Punkt dahinter), dazu
+    die Kennung des Haltepunkts und der Wendepunkt der Einfahrt (oder None). Der
+    Punkt dahinter liegt auf der Linie des Haltepunkts, wie weit ``pruefen`` es
+    verlangt (bis HINTER_M hinter die Engstelle)."""
+    punkt, gier = (float(halt['x']), float(halt['y'])), float(halt['gier'])
+    ux, uy = math.cos(gier), math.sin(gier)
+    dx, dy = start[0] - punkt[0], start[1] - punkt[1]
+    weiter = dx * ux + dy * uy                       # so weit ist der Start schon voraus
+    bis_mitte = (stelle['mitte'][0] - punkt[0]) * ux + (stelle['mitte'][1] - punkt[1]) * uy
+    if DAHINTER_M < weiter <= bis_mitte and abs(dx * uy - dy * ux) <= DAHINTER_QUER_M:
+        return None, 'Start zwischen Haltepunkt und Engstelle'
+    urteil = pruefen(karte, punkt, gier, neu)
+    if urteil['urteil'] not in (GUT, NUR_AUSGERICHTET):
+        return None, f'Haltepunkt {urteil["urteil"]}'
+    noetig = urteil['noetig_m']
+    hinter = (punkt[0] + noetig * ux, punkt[1] + noetig * uy)
+    if neu is not None and einparken.gerade_frei(karte, neu, punkt, hinter) is not None:
+        return None, 'neues Hindernis vor dem Haltepunkt'
+    wende = None
+    if math.hypot(punkt[0] - start[0], punkt[1] - start[1]) >= EINFAHRT_NAH_M:
+        ein = einfahrt(karte, neu, punkt, gier, urteil['drehen_links_grad'],
+                       urteil['drehen_rechts_grad'])
+        if ein is not None:
+            wende = ein[0]
+    return {'park': punkt, 'achse': (ux, uy), 'mitte': tuple(stelle['mitte']),
+            'breite': float(stelle['breite']), 'hinter': hinter,
+            'haltepunkt': str(halt.get('id', '')), 'einfahrt': wende}, ''
+
+
+def vorschlagen(karte: Gitter, stelle: Dict) -> Optional[Tuple[Punkt, float, Dict]]:
+    """Vorschlag für die Engstelle (Mitte, Achse in Fahrtrichtung): auf der Linie durch
+    sie, VORSCHLAG_MIN_M bis VORSCHLAG_MAX_M vor ihrer Mitte, eingerastet, der Punkt mit
+    dem Urteil GUT und der freiesten Drehung (Summe beider Seiten, je höchstens 90 Grad);
+    bei Gleichstand der nähere. None, wenn es dort keinen gibt."""
+    mx, my = stelle['mitte']
+    ax, ay = stelle['achse']
+    gier = math.atan2(ay, ax)
+    beste, beste_wert = None, None
+    for abstand in np.arange(VORSCHLAG_MIN_M, VORSCHLAG_MAX_M + 1e-9, VORSCHLAG_SCHRITT_M):
+        e = einrasten(karte, (mx - abstand * ax, my - abstand * ay), gier)
+        if e is None:
+            continue
+        p, g = e
+        r = pruefen(karte, p, g)
+        if r['urteil'] != GUT:
+            continue
+        wert = (min(r['drehen_links_grad'], 90) + min(r['drehen_rechts_grad'], 90), -abstand)
+        if beste_wert is None or wert > beste_wert:
+            beste, beste_wert = (p, g, r), wert
+    return beste
+
+
+# --- Ablage -------------------------------------------------------------------------
+
+class AblageFehler(ValueError):
+    """Die Datei der Haltepunkte passt nicht (Format, Karte, Größe)."""
+
+
+def datei_fuer(ordner, fingerabdruck: str) -> Path:
+    """Pfad der Datei für die Karte mit diesem Fingerabdruck."""
+    if not isinstance(fingerabdruck, str) or not FINGERABDRUCK.fullmatch(fingerabdruck):
+        raise AblageFehler('Fingerabdruck der Karte ungültig')
+    return Path(os.path.expanduser(str(ordner))) / f'{fingerabdruck}.json'
+
+
+def eintrag_pruefen(eintrag) -> Dict:
+    """Ein Haltepunkt: id (Buchstaben, Ziffern, _ und -), name (Text), x, y (endlich),
+    gier (-π bis π). Rückgabe nur mit diesen Schlüsseln."""
+    if not isinstance(eintrag, dict):
+        raise AblageFehler('Haltepunkt ist kein Objekt')
+    kennung = eintrag.get('id')
+    if not isinstance(kennung, str) or not KENNUNG.fullmatch(kennung):
+        raise AblageFehler('Haltepunkt: id fehlt oder ist ungültig')
+    name = eintrag.get('name', '')
+    if not isinstance(name, str) or len(name) > NAME_MAX:
+        raise AblageFehler(f'Haltepunkt {kennung}: name ungültig')
+    werte = {}
+    for schluessel in ('x', 'y', 'gier'):
+        wert = eintrag.get(schluessel)
+        if isinstance(wert, bool) or not isinstance(wert, (int, float)) or not math.isfinite(wert):
+            raise AblageFehler(f'Haltepunkt {kennung}: {schluessel} fehlt oder ist keine Zahl')
+        werte[schluessel] = float(wert)
+    if not -math.pi - 1e-9 <= werte['gier'] <= math.pi + 1e-9:
+        raise AblageFehler(f'Haltepunkt {kennung}: gier außerhalb von -π bis π')
+    return {'id': kennung, 'name': name, **werte}
+
+
+def laden(pfad, fingerabdruck: str) -> List[Dict]:
+    """Haltepunkte aus der Datei; keine Datei: leere Liste. Gehört die Datei zu einer
+    anderen Karte oder passt das Format nicht: AblageFehler."""
+    pfad = Path(pfad)
+    if not pfad.exists():
+        return []
+    if pfad.is_symlink() or not pfad.is_file() or pfad.stat().st_size > DATEI_MAX_BYTES:
+        raise AblageFehler('Datei der Haltepunkte ist keine einfache Datei oder zu groß')
+    try:
+        daten = json.loads(pfad.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as fehler:
+        raise AblageFehler(f'Datei der Haltepunkte nicht lesbar: {fehler}') from fehler
+    if not isinstance(daten, dict) or daten.get('schema') != SCHEMA:
+        raise AblageFehler(f'Datei der Haltepunkte: Schema {SCHEMA!r} erwartet')
+    if daten.get('fingerabdruck') != fingerabdruck:
+        raise AblageFehler('Datei der Haltepunkte gehört zu einer anderen Karte')
+    liste = daten.get('haltepunkte')
+    if not isinstance(liste, list) or len(liste) > ANZAHL_MAX:
+        raise AblageFehler(f'Datei der Haltepunkte: Liste mit höchstens {ANZAHL_MAX} erwartet')
+    aus = [eintrag_pruefen(e) for e in liste]
+    if len({e['id'] for e in aus}) != len(aus):
+        raise AblageFehler('Datei der Haltepunkte: id doppelt')
+    return aus
+
+
+def speichern(pfad, fingerabdruck: str, haltepunkte: Sequence[Dict]) -> None:
+    """Schreibt die Haltepunkte (geprüft) atomar: erst eine Nebendatei, dann umbenannt."""
+    if not isinstance(fingerabdruck, str) or not FINGERABDRUCK.fullmatch(fingerabdruck):
+        raise AblageFehler('Fingerabdruck der Karte ungültig')
+    liste = [eintrag_pruefen(e) for e in haltepunkte]
+    if len(liste) > ANZAHL_MAX or len({e['id'] for e in liste}) != len(liste):
+        raise AblageFehler(f'höchstens {ANZAHL_MAX} Haltepunkte, jede id einmal')
+    pfad = Path(pfad)
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    neu = pfad.with_name(pfad.name + '.neu')
+    neu.write_text(json.dumps({'schema': SCHEMA, 'fingerabdruck': fingerabdruck,
+                               'haltepunkte': liste}, ensure_ascii=False, indent=1),
+                   encoding='utf-8')
+    os.replace(neu, pfad)
 
 
 def _komma(wert: float, stellen: int = 2) -> str:

@@ -36,7 +36,8 @@ MELDUNG_EP = (
 TEILE = ('send_goal', 'cancel_goal', 'get_result', 'feedback', 'status')
 UMBENENNUNG = [(f'compute_path_to_pose/_action/{t}', f'planer/compute_path_to_pose/_action/{t}')
                for t in TEILE] + [('is_path_valid', 'planer/is_path_valid')]
-PARAMETER = {'art': 'einparken', 'ziel_toleranz_xy': 0.15, 'ziel_toleranz_gier': 0.15}
+PARAMETER = {'art': 'einparken', 'ziel_toleranz_xy': 0.15, 'ziel_toleranz_gier': 0.15,
+             'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte'}
 STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
 
 
@@ -117,7 +118,8 @@ def test_konstanten_des_kerns():
     assert kern.STAND_EINPARKEN == (
         ('robot_navigation', 'robot_navigation.tuerweg_planer',
          ('TuerwegPlaner', 'PLANER_PFAD_GUELTIG', 'RUHE_FRIST_S')),
-        ('robot_navigation', 'robot_navigation.einparken', ('einparken_plan', 'DREH_RADIUS_M')))
+        ('robot_navigation', 'robot_navigation.einparken', ('einparken_plan', 'DREH_RADIUS_M')),
+        ('robot_navigation', 'robot_navigation.haltepunkt', ('etappe', 'zuordnen', 'laden')))
 
 
 def test_namen_wie_im_knoten():

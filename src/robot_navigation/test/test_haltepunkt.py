@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from robot_navigation import einparken as ep  # noqa: E402
 from robot_navigation import haltepunkt as hp  # noqa: E402
+from robot_navigation import tuerweg as tw  # noqa: E402
 from test_einparken import AUFL, TUER_X, flur, setze  # noqa: E402
 from test_tuerweg import karte  # noqa: E402
 
@@ -215,3 +216,244 @@ def test_einrasten_findet_nichts_ohne_durchfahrt_in_reichweite():
     assert hp.einrasten(g, (1.0, 1.55), 0.0) is None
     assert hp.einrasten(g, (TUER_X + 0.6, 1.5), NORD) is None     # weiter weg als die Raste
     assert hp.RASTE_QUER_M == pytest.approx(0.20)
+
+
+# --- Zuordnung, Etappe, Einfahrt, Vorschlag (in der Fahrt) ---------------------------
+
+def stelle_im_flur(d=None):
+    """Die enge Tür des Flurs (Fahrtrichtung Norden), wie die Regel des Türwegs sie
+    auf einem Weg vom Flur durch die Tür findet."""
+    g = karte(flur() if d is None else d)
+    weg = [(TUER_X, 1.3 + 0.05 * k) for k in range(30)]
+    stellen = [s for s in tw.engstellen(g, weg) if s['breite'] < 0.8]
+    assert len(stellen) == 1
+    return g, stellen[0]
+
+
+def halt(x=TUER_X, y=1.5, gier=NORD, kennung='h1'):
+    return {'id': kennung, 'name': '', 'x': x, 'y': y, 'gier': gier}
+
+
+def test_zuordnen_nach_richtung_linie_und_abstand():
+    _g, st = stelle_im_flur()
+    assert hp.zuordnen([halt()], st)['id'] == 'h1'
+    assert hp.zuordnen([halt(gier=-NORD)], st) is None                  # Gegenrichtung
+    # schräg, aber mit der Linie durch die Mitte: bis ZUORDNUNG_WINKEL_GRAD
+    for grad, erwartet in ((25, True), (35, False)):
+        g = NORD + math.radians(grad)
+        h = halt(x=st['mitte'][0] - 0.65 * math.cos(g), y=st['mitte'][1] - 0.65 * math.sin(g),
+                 gier=g)
+        assert (hp.zuordnen([h], st) is not None) is erwartet
+    assert hp.zuordnen([halt(gier=NORD + math.radians(25))], st) is None  # Linie daneben
+    assert hp.zuordnen([halt(x=TUER_X + 0.20)], st) is None              # Linie neben der Tür
+    assert hp.zuordnen([halt(y=2.05)], st) is None                       # zu nah (im Rahmen)
+    assert hp.zuordnen([halt(y=-0.5)], st) is None                       # weiter als 2,5 m
+    # mehrere: die Linie am nächsten an der Mitte
+    beide = [halt(x=TUER_X + 0.1, kennung='schief'), halt(kennung='mittig')]
+    assert hp.zuordnen(beide, st)['id'] == 'mittig'
+
+
+def test_etappe_am_haltepunkt_mit_punkt_dahinter():
+    g, st = stelle_im_flur()
+    park, grund = hp.etappe(g, None, halt(), st, (0.5, 1.55))
+    assert grund == '' and park['haltepunkt'] == 'h1'
+    assert park['park'] == pytest.approx((TUER_X, 1.5))
+    assert park['achse'] == pytest.approx((0.0, 1.0), abs=1e-9)
+    assert park['mitte'] == pytest.approx(st['mitte'])
+    # Punkt dahinter auf der Linie, HINTER_M hinter der Engstelle
+    assert park['hinter'][0] == pytest.approx(TUER_X)
+    assert park['hinter'][1] == pytest.approx(st['mitte'][1] + hp.HINTER_M, abs=0.06)
+
+
+def test_etappe_gilt_nicht_zwischen_haltepunkt_und_tuer():
+    g, st = stelle_im_flur()
+    park, grund = hp.etappe(g, None, halt(y=1.3), st, (TUER_X, 1.6))
+    assert park is None and grund == 'Start zwischen Haltepunkt und Engstelle'
+    # weit weg auf derselben Linie, aber hinter der Tür (anderer Raum): gilt
+    park, _ = hp.etappe(g, None, halt(y=1.3), st, (TUER_X, 3.5))
+    assert park is not None
+    # neben der Linie: gilt
+    park, _ = hp.etappe(g, None, halt(y=1.3), st, (TUER_X - 1.0, 1.6))
+    assert park is not None
+
+
+def test_etappe_mit_schlechtem_punkt_oder_hindernis_nicht():
+    g, st = stelle_im_flur()
+    park, grund = hp.etappe(g, None, halt(x=TUER_X + 0.2), st, (0.5, 1.55))
+    assert park is None and grund == f'Haltepunkt {hp.STREIFT}'
+    k = np.zeros_like(flur())
+    setze(k, TUER_X - 0.05, TUER_X + 0.05, 2.5, 2.6, 100)   # Kiste hinter der Tür
+    park, grund = hp.etappe(g, karte(k), halt(), st, (0.5, 1.55))
+    assert park is None and grund in (f'Haltepunkt {hp.STREIFT}',
+                                      'neues Hindernis vor dem Haltepunkt')
+
+
+def test_einfahrt_gerade_aus_der_richtung_des_haltepunkts():
+    """Flur von 2 m: Hinter dem Haltepunkt ist Platz für eine ganze Drehung."""
+    d = flur(flur_von=0.1, groesse=(6.0, 4.0))
+    g, st = stelle_im_flur(d)
+    park, _ = hp.etappe(g, None, halt(y=1.5), st, (0.5, 0.8))
+    wende = park['einfahrt']
+    assert wende is not None
+    assert wende[0] == pytest.approx(TUER_X, abs=1e-6)              # gerade dahinter
+    assert hp.EINFAHRT_MIN_M - 1e-6 <= 1.5 - wende[1] <= hp.EINFAHRT_MAX_M + 1e-6
+    assert ep.platz_bei(g, g, wende) >= ep.DREH_RADIUS_M
+    # nah am Haltepunkt gestartet: keine Einfahrt
+    park, _ = hp.etappe(g, None, halt(y=1.5), st, (TUER_X - 0.3, 1.3))
+    assert park['einfahrt'] is None
+
+
+def test_einfahrt_schraeg_wenn_dahinter_kein_platz():
+    """Flur von 1,1 m: Auf der Linie ist nirgends eine ganze Drehung frei; schräg aus
+    dem Flur heraus (in einem Raum daneben) schon, wenn die Drehung am Haltepunkt es
+    zulässt."""
+    g, st = stelle_im_flur()
+    ein = hp.einfahrt(g, None, (TUER_X, 1.5), NORD, 180, 180)
+    if ein is not None:
+        wende, richtung = ein
+        assert ep.platz_bei(g, g, wende) >= ep.DREH_RADIUS_M
+        assert abs(math.degrees(richtung - NORD)) <= 90
+    # ohne erlaubte Drehung am Haltepunkt nur die eigene Richtung, und dahinter ist kein Platz
+    assert hp.einfahrt(g, None, (TUER_X, 1.5), NORD, 0, 0) is None
+
+
+def test_einfahrt_achtet_auf_neue_hindernisse():
+    d = flur(flur_von=0.1, groesse=(6.0, 4.0))
+    g = karte(d)
+    ohne = hp.einfahrt(g, None, (TUER_X, 1.5), NORD, 0, 0)
+    assert ohne is not None
+    k = np.zeros_like(d)
+    setze(k, TUER_X - 0.6, TUER_X + 0.6, 0.15, 1.2, 100)     # Kisten auf der ganzen Linie
+    assert hp.einfahrt(g, karte(k), (TUER_X, 1.5), NORD, 0, 0) is None
+
+
+def test_vorschlag_mit_platz_zum_drehen():
+    g, st = stelle_im_flur()
+    p, gier, r = hp.vorschlagen(g, st)
+    assert r['urteil'] == hp.GUT
+    assert p[0] == pytest.approx(TUER_X, abs=0.03)
+    assert gier == pytest.approx(NORD, abs=math.radians(3))
+    assert min(r['drehen_links_grad'], 90) + min(r['drehen_rechts_grad'], 90) >= 180
+    # in einer langen Nische liegt der Vorschlag davor, nicht darin
+    d = nische(laenge=0.5, flur_von=0.3)
+    g2 = karte(d)
+    weg = [(TUER_X, 0.6 + 0.05 * k) for k in range(40)]
+    st2 = [s for s in tw.engstellen(g2, weg) if s['breite'] < 0.8][0]
+    p2, _g, r2 = hp.vorschlagen(g2, st2)
+    assert p2[1] < 2.1 - 0.5                                   # vor der Nische
+    assert max(r2['drehen_links_grad'], r2['drehen_rechts_grad']) >= hp.DREHEN_GENUG_GRAD
+
+
+# --- Ablage ---------------------------------------------------------------------------
+
+ABDRUCK = 'ab' * 32
+
+
+def test_ablage_hin_und_zurueck(tmp_path):
+    pfad = hp.datei_fuer(tmp_path, ABDRUCK)
+    assert pfad == tmp_path / f'{ABDRUCK}.json'
+    assert hp.laden(pfad, ABDRUCK) == []                      # keine Datei: keine
+    hp.speichern(pfad, ABDRUCK, [halt(), dict(halt(y=1.2, kennung='h2'), name='Küche')])
+    geladen = hp.laden(pfad, ABDRUCK)
+    assert [h['id'] for h in geladen] == ['h1', 'h2'] and geladen[1]['name'] == 'Küche'
+    assert not (tmp_path / f'{ABDRUCK}.json.neu').exists()
+    with pytest.raises(hp.AblageFehler, match='anderen Karte'):
+        hp.laden(pfad, 'cd' * 32)
+
+
+def test_ablage_lehnt_fehlerhaftes_ab(tmp_path):
+    pfad = tmp_path / f'{ABDRUCK}.json'
+    falsch = [
+        dict(halt(), id='mit leerzeichen'), dict(halt(), x=float('nan')), dict(halt(), gier=4.0),
+        dict(halt(), y=True), dict(halt(), name='x' * 61)]
+    for eintrag in falsch:
+        with pytest.raises(hp.AblageFehler):
+            hp.speichern(pfad, ABDRUCK, [eintrag])
+    with pytest.raises(hp.AblageFehler, match='einmal'):
+        hp.speichern(pfad, ABDRUCK, [halt(), halt()])
+    with pytest.raises(hp.AblageFehler, match='höchstens'):
+        hp.speichern(pfad, ABDRUCK, [halt(kennung=f'h{i}') for i in range(hp.ANZAHL_MAX + 1)])
+    with pytest.raises(hp.AblageFehler, match='Fingerabdruck'):
+        hp.datei_fuer(tmp_path, '../boese')
+    pfad.write_text('{"schema": "anders"}', encoding='utf-8')
+    with pytest.raises(hp.AblageFehler, match='Schema'):
+        hp.laden(pfad, ABDRUCK)
+    pfad.unlink()
+    (tmp_path / 'echt.json').write_text('{}', encoding='utf-8')
+    pfad.symlink_to(tmp_path / 'echt.json')
+    with pytest.raises(hp.AblageFehler, match='einfache Datei'):
+        hp.laden(pfad, ABDRUCK)
+
+
+# --- Im Einparken ------------------------------------------------------------------------
+
+def test_einparken_endet_am_haltepunkt():
+    from test_einparken import plan
+    d = flur()
+    teile, befund, park = plan(d, haltepunkte=[halt(y=1.45)])
+    assert park['haltepunkt'] == 'h1'
+    assert park['park'] == pytest.approx((TUER_X, 1.45))
+    assert befund[0]['haltepunkt'] == 'h1' and 'haltepunkt_grund' not in befund[0]
+    # im Flur von 1,1 m ist hinter ihm keine ganze Drehung frei: ohne Einfahrt
+    assert park['einfahrt'] is None and teile == [('planer', None, park['park'])]
+    # ohne Haltepunkt: der Parkpunkt der Regel
+    _t, _b, auto = plan(d)
+    assert 'haltepunkt' not in auto
+
+
+def test_einparken_mit_einfahrt():
+    from test_einparken import plan, weg_um_die_ecke
+    d = flur(flur_von=0.1, groesse=(6.0, 4.0))
+    weg = weg_um_die_ecke(start=(0.5, 0.8), flur_mitte=0.8)
+    teile, befund, park = plan(d, weg=weg, start=(0.5, 0.8), haltepunkte=[halt(y=1.5)])
+    wende = park['einfahrt']
+    assert wende is not None and 'einfahrt' in befund[0]
+    assert teile == [('planer', None, wende), ('gerade', wende, park['park'])]
+
+
+def test_einparken_haltepunkt_auch_vor_breiter_tuer():
+    """Ab 0,80 m parkt die Regel nicht ein; ein gesetzter Haltepunkt gilt trotzdem."""
+    from test_einparken import plan
+    d = flur(breite_tuer=0.85)
+    _t, befund, park = plan(d)
+    assert park is None and befund[0]['bleibt'] == ep.GRUND_BREIT
+    _t, befund, park = plan(d, haltepunkte=[halt()])
+    assert park is not None and park['haltepunkt'] == 'h1'
+
+
+def test_einparken_untauglicher_haltepunkt_dann_die_regel():
+    from test_einparken import plan
+    d = flur()
+    _t, befund, park = plan(d, haltepunkte=[halt(x=TUER_X + 0.12)])   # streift
+    assert befund[0]['haltepunkt'] == 'h1'
+    assert befund[0]['haltepunkt_grund'] == f'Haltepunkt {hp.STREIFT}'
+    assert park is not None and 'haltepunkt' not in park              # Parkpunkt der Regel
+    # ausgeschlossene Tür: weder Haltepunkt noch Regel
+    _t, befund, park = plan(d, haltepunkte=[halt()], ausschliessen=[(TUER_X, 2.15)])
+    assert park is None and 'haltepunkt' not in befund[0]
+    assert befund[0]['bleibt'] == ep.GRUND_AUSGESCHLOSSEN
+
+
+def test_einparken_nach_dem_haltepunkt_gerade_hindurch():
+    from test_einparken import plan
+    d = flur()
+    _t, _b, park = plan(d, haltepunkte=[halt(y=1.45)])
+    teile, befund, park2 = plan(d, weg=[(TUER_X, 1.45 + 0.05 * k) for k in range(40)],
+                                start=(TUER_X, 1.45), geparkt=park, haltepunkte=[halt(y=1.45)])
+    assert teile[0] == ('gerade', None, tuple(park['hinter']))
+    assert befund[0]['durch'] is True
+
+
+def test_befund_text_nennt_den_haltepunkt():
+    pytest.importorskip('rclpy')
+    from robot_navigation import tuerweg_planer as tp
+    text = tp.befund_text([
+        {'breite_m': 0.62, 'park': [0, 0], 'haltepunkt': 'kueche', 'einfahrt': [0, 0]},
+        {'breite_m': 0.70, 'park': [0, 0], 'haltepunkt': 'bad',
+         'haltepunkt_grund': 'Haltepunkt streift'},
+        {'breite_m': 0.61, 'bleibt': ep.GRUND_KEIN_PARKPUNKT, 'haltepunkt': 'x',
+         'haltepunkt_grund': 'Start zwischen Haltepunkt und Engstelle'}])
+    assert text == ('0,62 m Haltepunkt kueche, mit Einfahrt; '
+                    '0,70 m einparken (Haltepunkt bad: Haltepunkt streift); '
+                    f'0,61 m {ep.GRUND_KEIN_PARKPUNKT} (Haltepunkt x: Start zwischen Haltepunkt '
+                    'und Engstelle)')

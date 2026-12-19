@@ -513,7 +513,9 @@ EINPARKEN_FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen_einparken.xml
 # Zieltoleranzen des Reglers: xy aus nav2_params_real.yaml (general_goal_checker),
 # Gier aus nav2_einparken.yaml; ein Vertragstest haelt sie gleich.
 EINPARKEN_PARAMETER = {'art': 'einparken', 'ziel_toleranz_xy': 0.15,
-                       'ziel_toleranz_gier': 0.15}
+                       'ziel_toleranz_gier': 0.15,
+                       # Haltepunkte je Karte (KONZEPT 10.35); der Knoten löst ~ auf
+                       'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte'}
 EINPARKEN_MELDUNG = (
     'Einparken: Vor engen Türen der gespeicherten Karte hält Amadeus auf der Türachse, '
     'dreht auf der Stelle zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder '
@@ -524,6 +526,8 @@ STAND_EINPARKEN = (
      ('TuerwegPlaner', 'PLANER_PFAD_GUELTIG', 'RUHE_FRIST_S')),   # Knoten
     ('robot_navigation', 'robot_navigation.einparken',
      ('einparken_plan', 'DREH_RADIUS_M')),                        # Regel
+    ('robot_navigation', 'robot_navigation.haltepunkt',
+     ('etappe', 'zuordnen', 'laden')),                            # Haltepunkte (10.35)
 )
 
 

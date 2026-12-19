@@ -35,13 +35,21 @@ Betriebsart (Parameter ``art``):
   ``navigate_to_pose_raumfahrt_einparken.xml`` (Etappen bis zum echten Ziel);
   der Start verdrahtet beides zusammen. Die Lage des Roboters kommt aus TF;
   ohne Lage, Karte oder Kostenkarte: der Weg des Planers.
+  Haltepunkte (KONZEPT 10.35, Parameter ``haltepunkte_ordner``): Liegt dort
+  eine Datei für die Karte auf /map (Fingerabdruck wie Karten- und
+  Raumspeicher), endet die Etappe vor einer Engstelle, auf die ein
+  Haltepunkt blickt, an diesem Haltepunkt (``robot_navigation.haltepunkt``).
+  Die Datei wird bei jeder Planung auf Änderungen geprüft; passt sie nicht
+  zur Karte oder ist sie fehlerhaft, gilt die Regel ohne Haltepunkte.
 """
 import collections
 import json
 import math
+import os
+import struct
 import threading
 import time
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import rclpy
 from action_msgs.msg import GoalStatus
@@ -59,7 +67,7 @@ from rclpy.time import Time
 from std_msgs.msg import String
 import tf2_ros
 
-from robot_navigation import einparken, tuerweg
+from robot_navigation import einparken, haltepunkt, tuerweg
 
 Punkt = Tuple[float, float]
 
@@ -120,6 +128,26 @@ def gitter_aus_nachricht(nachricht, belegt_ab=tuerweg.KARTE_BELEGT_AB) -> tuerwe
                           i.origin.position.x, i.origin.position.y, belegt_ab=belegt_ab)
 
 
+def fingerabdruck_aus(nachricht) -> Optional[str]:
+    """Fingerabdruck der Karte aus /map, wie ihn Karten- und Raumspeicher rechnen
+    (amadeus_map_identity); None, wenn er sich nicht rechnen lässt."""
+    try:
+        from amadeus_map_identity import compact_occupancy_cells, map_snapshot_fingerprint
+        i = nachricht.info
+        o, q = i.origin.position, i.origin.orientation
+        # Rasterweite ist in nav_msgs/MapMetaData ein float32 (so sieht sie der Speicher)
+        raster = struct.unpack('<f', struct.pack('<f', float(i.resolution)))[0]
+        return map_snapshot_fingerprint(
+            width=int(i.width), height=int(i.height), resolution=raster,
+            frame_id=nachricht.header.frame_id,
+            origin=(float(o.x), float(o.y), float(o.z), float(q.x), float(q.y), float(q.z),
+                    float(q.w)),
+            compact_cells=compact_occupancy_cells(cells=nachricht.data,
+                                                  cell_count=int(i.width) * int(i.height)))
+    except Exception:  # noqa: BLE001 - ohne Fingerabdruck keine Haltepunkte
+        return None
+
+
 def gier_entlang(punkte: Sequence[Punkt]) -> List[float]:
     """Blickrichtung je Wegpunkt aus den Nachbarn."""
     aus = []
@@ -137,6 +165,8 @@ def befund_text(befund) -> str:
         breite = f"{e.get('breite_m', 0.0):.2f}".replace('.', ',') + ' m'
         if 'vor' in e:
             was = 'gerade'
+        elif 'park' in e and e.get('haltepunkt') and 'haltepunkt_grund' not in e:
+            was = f"Haltepunkt {e['haltepunkt']}" + (', mit Einfahrt' if 'einfahrt' in e else '')
         elif 'park' in e:
             was = 'einparken'
         elif e.get('durch'):
@@ -145,6 +175,8 @@ def befund_text(befund) -> str:
             was = e.get('bleibt', '?')
             if 'platz_m' in e:
                 was += ' (höchstens ' + f"{e['platz_m']:.2f}".replace('.', ',') + ' m frei)'
+        if e.get('haltepunkt_grund'):
+            was += f" (Haltepunkt {e.get('haltepunkt', '')}: {e['haltepunkt_grund']})"
         teile.append(f'{breite} {was}')
     return '; '.join(teile) or 'keine Engstelle auf dem Weg'
 
@@ -201,6 +233,13 @@ class TuerwegPlaner(Node):
         self.toleranz_xy = float(self.declare_parameter('ziel_toleranz_xy', 0.15).value)
         self.toleranz_gier = float(self.declare_parameter('ziel_toleranz_gier', 0.15).value)
         self.roboter_rahmen = self.declare_parameter('roboter_rahmen', 'base_link').value
+        # Haltepunkte (KONZEPT 10.35): Ordner mit einer Datei je Karte (Fingerabdruck);
+        # leer: keine. Nur in der Betriebsart einparken.
+        self.haltepunkte_ordner = str(self.declare_parameter('haltepunkte_ordner', '').value)
+        self._karte_abdruck: Optional[str] = None
+        self._haltepunkte: List[Dict] = []
+        self._haltepunkte_stand = None       # (Pfad, Änderungszeit) der geladenen Datei
+        self._haltepunkte_fehler = ''
         self._etappe = None
         self._lagen = collections.deque(maxlen=int(3 * FEST_S / LAGE_TAKT_S))
         self._schloss = threading.Lock()
@@ -211,7 +250,7 @@ class TuerwegPlaner(Node):
         self._kosten_zeit: Optional[float] = None
         self._zaehler = {'plaene': 0, 'mit_tuerweg': 0, 'planer_gescheitert': 0,
                          'etappen_parkpunkt': 0, 'etappen_hindurch': 0,
-                         'etappe_erledigt': 0}
+                         'etappe_erledigt': 0, 'etappen_haltepunkt': 0}
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
@@ -243,8 +282,36 @@ class TuerwegPlaner(Node):
     # --- Eingänge ----------------------------------------------------------
     def _karte_neu(self, nachricht):
         gitter = gitter_aus_nachricht(nachricht)
+        abdruck = (fingerabdruck_aus(nachricht)
+                   if self.art == 'einparken' and self.haltepunkte_ordner else None)
         with self._schloss:
             self._karte, self._karte_rahmen = gitter, nachricht.header.frame_id
+            self._karte_abdruck = abdruck
+            self._haltepunkte_stand = None
+
+    def _haltepunkte_holen(self) -> List[Dict]:
+        """Haltepunkte der Karte; die Datei wird neu gelesen, wenn sie sich geändert hat.
+        Ohne Ordner, ohne Fingerabdruck oder mit einer fehlerhaften Datei: keine."""
+        if not self.haltepunkte_ordner:
+            return []
+        with self._schloss:
+            abdruck = self._karte_abdruck
+        if abdruck is None:
+            return []
+        try:
+            pfad = haltepunkt.datei_fuer(os.path.expanduser(self.haltepunkte_ordner), abdruck)
+            stand = (str(pfad), pfad.stat().st_mtime_ns if pfad.exists() else None)
+            if stand != self._haltepunkte_stand:
+                self._haltepunkte = haltepunkt.laden(pfad, abdruck)
+                self._haltepunkte_stand, self._haltepunkte_fehler = stand, ''
+                self.get_logger().info(f'Einparken: {len(self._haltepunkte)} Haltepunkt(e) '
+                                       'für diese Karte.')
+        except (haltepunkt.AblageFehler, OSError) as fehler:
+            self._haltepunkte, self._haltepunkte_stand = [], None
+            if str(fehler) != self._haltepunkte_fehler:
+                self._haltepunkte_fehler = str(fehler)
+                self.get_logger().warn(f'Einparken: Haltepunkte nicht genutzt ({fehler}).')
+        return list(self._haltepunkte)
 
     def _kosten_neu(self, nachricht):
         gitter = gitter_aus_nachricht(nachricht, belegt_ab=tuerweg.KOSTEN_HINDERNIS)
@@ -283,7 +350,8 @@ class TuerwegPlaner(Node):
     # --- Stand -------------------------------------------------------------
     def _melden(self, letzter):
         with self._schloss:
-            stand = {'schema': SCHEMA, 'art': self.art, **self._zaehler, 'letzter': letzter}
+            stand = {'schema': SCHEMA, 'art': self.art, **self._zaehler,
+                     'haltepunkte': len(self._haltepunkte), 'letzter': letzter}
         self._stand.publish(String(data=json.dumps(stand, ensure_ascii=False)))
 
     def _zaehlen(self, name):
@@ -552,11 +620,12 @@ class TuerwegPlaner(Node):
                      if geparkt is None and gleiches_ziel(vorige, anfrage.goal) else None)
         ausschliessen: List[Punkt] = []
         gier_fest = None            # tatsächliche Ankunft aus dem vorigen Durchlauf
+        halte = self._haltepunkte_holen()
         while True:
             try:
                 teile, befund, park = einparken.einparken_plan(
                     karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs,
-                    gier_fest)
+                    gier_fest, haltepunkte=halte)
             except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
                 self._etappe_setzen(None)
                 self.get_logger().error(
@@ -615,12 +684,17 @@ class TuerwegPlaner(Node):
                                  'gier_achse': gier_achse, 'punkte': len(punkte),
                                  'rahmen': rahmen})
             self._zaehlen('etappen_parkpunkt')
+            if park.get('haltepunkt'):
+                self._zaehlen('etappen_haltepunkt')
         else:
             pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
             self._etappe_setzen(None)
         if geparkt is not None:
             self._zaehlen('etappen_hindurch')
-        was = ('bis zum Parkpunkt' if park is not None else 'bis zum Ziel')
+        was = ('bis zum Ziel' if park is None
+               else f"bis zum Haltepunkt {park['haltepunkt']}"
+               + (', mit Einfahrt' if park.get('einfahrt') is not None else '')
+               if park.get('haltepunkt') else 'bis zum Parkpunkt')
         self.get_logger().info(
             f'Einparken: Etappe {was}{", zuerst gerade hindurch" if geparkt else ""}, '
             f'{len(punkte)} Wegpunkte ({befund_text(befund)}).')

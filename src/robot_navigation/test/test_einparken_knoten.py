@@ -83,10 +83,11 @@ class PlanerNachgestellt(Node):
 
 
 class Anlage:
-    def __init__(self, art='einparken', mit_tf=True, toleranz_xy=0.15):
+    def __init__(self, art='einparken', mit_tf=True, toleranz_xy=0.15, haltepunkte_ordner=''):
         self.knoten = tp.TuerwegPlaner(parameter_overrides=[
             Parameter('art', value=art), Parameter('ziel_toleranz_xy', value=toleranz_xy),
-            Parameter('ziel_toleranz_gier', value=0.15)])
+            Parameter('ziel_toleranz_gier', value=0.15),
+            Parameter('haltepunkte_ordner', value=haltepunkte_ordner)])
         self.planer = PlanerNachgestellt()
         self.hilfe = Node('pruefer')
         self.karte_pub = self.hilfe.create_publisher(OccupancyGrid, tp.KARTE_THEMA, FEST)
@@ -486,3 +487,75 @@ def test_befund_text_nennt_einparken_und_hindurch():
                            {'breite_m': 0.66, 'mitte': [1, 1], 'durch': True},
                            {'breite_m': 0.87, 'bleibt': ep.GRUND_BREIT}]) == (
         f'0,69 m einparken; 0,66 m hindurch; 0,87 m {ep.GRUND_BREIT}')
+
+
+# --- Haltepunkte (KONZEPT 10.35) ------------------------------------------------------
+
+HALT_ORDNER = Pfad('/tmp') / f'haltepunkte_test_{__import__("os").getpid()}'
+
+
+def _haltepunkte_schreiben(abdruck, y=1.45):
+    from robot_navigation import haltepunkt as hp
+    hp.speichern(hp.datei_fuer(HALT_ORDNER, abdruck), abdruck,
+                 [{'id': 'tuer', 'name': 'Tür im Flur', 'x': TUER_X, 'y': y,
+                   'gier': math.pi / 2}])
+
+
+@pytest.mark.parametrize('anlage', [{'haltepunkte_ordner': str(HALT_ORDNER)}], indirect=True)
+def test_haltepunkt_der_karte_beendet_die_etappe(anlage):
+    pytest.importorskip('amadeus_map_identity')
+    import shutil
+    shutil.rmtree(HALT_ORDNER, ignore_errors=True)
+    try:
+        d = flur()
+        abdruck = tp.fingerabdruck_aus(raster_nachricht(d))
+        assert abdruck is not None and len(abdruck) == 64
+        anlage.karten(d)
+        assert anlage.knoten._karte_abdruck == abdruck
+        # ohne Datei: der Parkpunkt der Regel
+        anlage.lage(*START, 0.0)
+        anlage.plane()
+        assert not anlage.knoten._etappe['park'].get('haltepunkt')
+        # mit Datei (gelesen bei der nächsten Planung, ohne Neustart): der Haltepunkt
+        _haltepunkte_schreiben(abdruck)
+        anlage.knoten._etappe = None
+        antwort = anlage.plane()
+        etappe = anlage.knoten._etappe
+        assert etappe['park']['haltepunkt'] == 'tuer'
+        assert etappe['park']['park'] == pytest.approx((TUER_X, 1.45))
+        assert gier(antwort.result.path.poses[-1]) == pytest.approx(math.pi / 2, abs=1e-6)
+        assert anlage.warte(lambda: anlage.stand
+                            and anlage.stand[-1]['etappen_haltepunkt'] == 1
+                            and anlage.stand[-1]['haltepunkte'] == 1)
+    finally:
+        shutil.rmtree(HALT_ORDNER, ignore_errors=True)
+
+
+@pytest.mark.parametrize('anlage', [{'haltepunkte_ordner': str(HALT_ORDNER)}], indirect=True)
+def test_haltepunkte_einer_anderen_karte_gelten_nicht(anlage):
+    pytest.importorskip('amadeus_map_identity')
+    import shutil
+    shutil.rmtree(HALT_ORDNER, ignore_errors=True)
+    try:
+        d = flur()
+        abdruck = tp.fingerabdruck_aus(raster_nachricht(d))
+        # Datei unter dem richtigen Namen, aber für eine andere Karte geschrieben
+        from robot_navigation import haltepunkt as hp
+        pfad = hp.datei_fuer(HALT_ORDNER, abdruck)
+        hp.speichern(pfad, 'cd' * 32, [{'id': 'tuer', 'x': TUER_X, 'y': 1.45,
+                                        'gier': math.pi / 2}])
+        anlage.karten(d)
+        anlage.lage(*START, 0.0)
+        anlage.plane()
+        assert not anlage.knoten._etappe['park'].get('haltepunkt')
+        assert 'anderen Karte' in anlage.knoten._haltepunkte_fehler
+    finally:
+        shutil.rmtree(HALT_ORDNER, ignore_errors=True)
+
+
+@pytest.mark.parametrize('anlage', [{'haltepunkte_ordner': ''}], indirect=True)
+def test_ohne_ordner_keine_haltepunkte(anlage):
+    d = flur()
+    anlage.karten(d)
+    assert anlage.knoten._karte_abdruck is None
+    assert anlage.knoten._haltepunkte_holen() == []

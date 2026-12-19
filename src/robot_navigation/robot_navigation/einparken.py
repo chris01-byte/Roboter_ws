@@ -322,7 +322,7 @@ def vor_der_tuer(start: Punkt, mitte: Punkt, achse: Punkt) -> Optional[float]:
 def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Punkt,
                    ziel: Punkt, geparkt: Optional[Dict] = None,
                    ausschliessen: Sequence[Punkt] = (), unterwegs: Optional[Punkt] = None,
-                   gier_ankunft: Optional[float] = None):
+                   gier_ankunft: Optional[float] = None, haltepunkte: Sequence[Dict] = ()):
     """Teilstücke der nächsten Etappe und, was dabei entschieden wurde.
 
     Rückgabe (teile, befund, park). teile ist eine Liste aus ('planer', von,
@@ -347,7 +347,15 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
 
     gier_ankunft: Mit dieser Blickrichtung kam der schon geplante Weg am
     Parkpunkt an (der Knoten fand die Drehung von dort nicht frei); die Suche
-    rechnet dann mit ihr statt mit der Schätzung aus dem Weg."""
+    rechnet dann mit ihr statt mit der Schätzung aus dem Weg.
+
+    haltepunkte (KONZEPT 10.35): vom Menschen gesetzte Punkte mit Blickrichtung
+    (haltepunkt.laden). Blickt einer auf eine Engstelle des Wegs (haltepunkt.
+    zuordnen), endet die Etappe dort statt am Parkpunkt der Regel, auch vor
+    Engstellen ab BREITE_MAX_M und dicht folgenden; mit einem Wendepunkt
+    (haltepunkt.einfahrt) führt das letzte Stück gerade auf ihn zu. Taugt er
+    gerade nicht (haltepunkt.etappe), gilt für diese Engstelle die Regel, und der
+    Befund nennt den Grund (haltepunkt_grund)."""
     neu = tuerweg.neue_hindernisse(kosten, karte)
     alle, dicht = _engstellen_zusammengefasst(karte, weg)
     befund: List[Dict] = []
@@ -369,6 +377,24 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
         m = st['mitte']
         eintrag = {'breite_m': round(st['breite'], 3), 'mitte': [round(m[0], 3), round(m[1], 3)]}
         befund.append(eintrag)
+        if haltepunkte and not _nah(m, ziel) and not any(_nah(m, a, 0.25)
+                                                         for a in ausschliessen):
+            from robot_navigation import haltepunkt     # hier: haltepunkt nutzt dieses Modul
+            halt = haltepunkt.zuordnen(haltepunkte, st)
+            if halt is not None:
+                eintrag['haltepunkt'] = str(halt.get('id', ''))
+                park, grund_h = haltepunkt.etappe(karte, neu, halt, st, start)
+                if park is not None:
+                    eintrag['park'] = [round(park['park'][0], 3), round(park['park'][1], 3)]
+                    eintrag['hinter'] = [round(park['hinter'][0], 3), round(park['hinter'][1], 3)]
+                    wende = park['einfahrt']
+                    if wende is not None:
+                        eintrag['einfahrt'] = [round(wende[0], 3), round(wende[1], 3)]
+                        teile += [('planer', von, wende), ('gerade', wende, park['park'])]
+                    else:
+                        teile.append(('planer', von, park['park']))
+                    return teile, befund, park
+                eintrag['haltepunkt_grund'] = grund_h
         grund = None
         tiefe_max = None
         if st['breite'] >= BREITE_MAX_M:
@@ -418,5 +444,11 @@ def als_liste(park: Optional[Dict]) -> Optional[Dict]:
     """park für JSON (Stand des Knotens)."""
     if park is None:
         return None
-    return {k: ([round(float(x), 3) for x in v] if isinstance(v, (tuple, list, np.ndarray))
-                else round(float(v), 3)) for k, v in park.items()}
+
+    def wert(v):
+        if v is None or isinstance(v, str):
+            return v
+        if isinstance(v, (tuple, list, np.ndarray)):
+            return [round(float(x), 3) for x in v]
+        return round(float(v), 3)
+    return {k: wert(v) for k, v in park.items()}
