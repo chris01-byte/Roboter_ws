@@ -1,5 +1,23 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (nachts): Stufe D-1 der angelernten Durchfahrt gebaut und in
+der Simulation gemessen (KONZEPT 2.41, 10.37;
+[Entwurf](ENTWURF_DURCHFAHRT.md)). Kein Auftrag am Roboter.**
+- **Entschieden:** Richtung „Durchfahrt anlernen“ und der Schutz-Grundsatz
+  dafür (Christopher: „ja passt soweit“).
+- **Gebaut (nur mit `einparken:=true`, Schutz unverändert):** Regel und
+  Ablage der Durchfahrt, Etappen im Knoten (bis zum Anfang, dann der
+  angelernte Weg, dann wieder der Planer), zweiter Regler „Durchfahrt“
+  (Schritttempo), Wahl des Reglers im Baum.
+- **Gemessen (Simulation, Lehrfahrt gerechnet):** Küche 7 von 8 (vorher 1
+  von 4), Bad 1 von 8, keine Berührung. Der größte Fehler ist der Standort
+  der Lokalisierung (2 bis 5 cm), nicht das Lenken.
+- **Nicht gebaut:** das Anlernen selbst (Aufnahme mit der Fernbedienung,
+  App), der Durchfahrtmodus des Schutzes (D-2). Unter Humble nicht geprüft.
+  Am Jetson liegt weiter `k6q-20261218_2332`.
+- **Nächster Schritt:** Stufe D-2 in der Simulation, zuerst die Führung am
+  Laserbild vom Anlernen (ohne sie bleibt das Bad Glückssache).
+
 **19.12.2026 (nachts): Richtung „Durchfahrt anlernen“ entschieden (KONZEPT
 10.37); [Entwurf](ENTWURF_DURCHFAHRT.md) zur Besprechung. Nichts gebaut,
 kein Auftrag am Roboter.**

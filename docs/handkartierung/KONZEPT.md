@@ -1255,6 +1255,78 @@ erfundenen Grundrissen; keine Berührung.
 Kollisionsmonitor; ob die Badecke in Wirklichkeit so eng ist wie auf der
 Karte.
 
+### 2.41 Angelernte Durchfahrt, Stufe D-1: Fahren auf einem vorgefahrenen Weg (Simulation, 19.12.2026)
+
+Entwurf: [ENTWURF_DURCHFAHRT.md](ENTWURF_DURCHFAHRT.md). Gebaut ist das Fahren
+auf einem angelernten Weg (Regel, Ablage je Karte, Etappen im Knoten, eigener
+Regler „Durchfahrt“ mit 0,05 m/s und 0,20 m Vorausblick). **Kein Schutz ist
+geändert:** dieselbe Kollisionsprüfung des Reglers, dasselbe Fahrtor,
+derselbe Kollisionsmonitor. Die Lehrfahrt fuhr in der Simulation ein
+Rechenverfahren vor (Lehrer 1: ein glatter Bogen; Lehrer 2: Bogen, dann
+gerade und mittig durch die Engstelle); eine Aufnahme von Christopher gibt es
+noch nicht. 35 gültige Fahrten, keine Berührung (kleinster Abstand 4,9 cm).
+
+**Gemessen auf der Karte der Laborwohnung** (je Richtung, zwei Rauschmuster,
+zwei Lehrer):
+
+| | vorher (heute, 2.40) | mit angelernter Durchfahrt |
+|---|---|---|
+| Küche (hinein und hinaus) | 1 von 4 | **7 von 8** |
+| Bad (hinein und hinaus) | 1 von 4 | 1 von 8 |
+| Labor, Wohnzimmer (keine Durchfahrt angelernt) | 4 von 4 | 6 von 7 |
+
+- **Küche:** In den sieben Fahrten hielt der Kollisionsmonitor nie; der
+  Regler meldete 2- bis 112-mal „collision ahead“ und fuhr weiter. Der Bogen
+  beginnt dort, wo Platz ist; das Drehen vor der Nische entfällt. Eine Fahrt
+  blieb nach 0,9 m stehen (Standort 3 bis 5 cm daneben, Körper 5,6 cm vor
+  der Wand).
+- **Bad:** Der angelernte Weg hat dort 5,5 cm (Lehrer 1) bzw. 6,8 cm (Lehrer
+  2, mehr geht nicht) Luft. Nach 0,4 bis 0,8 m hält der Regler („collision
+  ahead“, bis 144-mal) oder der Kollisionsmonitor. Einmal kam Amadeus hinein.
+  Hinaus scheitert zweimal schon die Ankunft am Anfang (im Bad ist dafür zu
+  wenig Platz).
+- **Spurtreue:** Auf 15 angelernten Etappen lag Amadeus im Mittel (Median je
+  Fahrt) 0,1 bis 3,5 cm neben dem Weg, höchstens 6,2 cm. Am Anfang steht er
+  bis 6 cm daneben (Zieltoleranz der Anfahrt) und läuft dann auf die Linie.
+- **Der größte Fehler ist der Standort, nicht das Lenken:** Die
+  Lokalisierung lag in diesen Fahrten im Mittel 1,4 bis 3,2 cm neben der
+  Wahrheit, höchstens 5,4 cm. Auf den erfundenen Grundrissen waren es bis
+  8,0 cm im Mittel und 11,5 cm höchstens.
+- **Dauer:** rund 100 s für Flur–Küche (heute 75 s, wenn es gelingt).
+
+**Gegenprobe auf zwei erfundenen Grundrissen** (Durchfahrten nur an Türen
+unter 0,75 m, 4 und 7 Lehrfahrten): 8 von 12 angekommen, mit Einparken allein
+9 von 11. Auf dem einen Grundriss 6 von 6, auf dem anderen 2 von 6: Dreimal
+meldete die Regel „Durchfahrt belegt“, obwohl nichts im Weg stand (Standort
+7 bis 9 cm daneben, dann sieht eine Wand wie ein neues Hindernis aus),
+einmal hielt der Kollisionsmonitor.
+
+**Fehler im neuen Code, in den Tests gefunden und behoben:** Die
+Standmeldung mit dem angelernten Weg brach die Planung ab.
+
+**Folgerungen (Agent):**
+
+1. Das Wiederholen eines vorgefahrenen Wegs funktioniert und löst in der
+   Simulation die Küche, ohne einen Schutz zu ändern. Der Gewinn kommt vom
+   Bogen ohne Halt vor der Nische, vom Schritttempo und vom kurzen
+   Vorausblick.
+2. Für das Bad reicht das nicht: Bei 5,5 bis 6,8 cm Luft hält der heutige
+   Schutz. Dafür ist Stufe D-2 da.
+3. **Die Führung am Laserbild vom Anlernen ist nötig, nicht nur „falls
+   nötig“** (Entwurf Abschnitt 5): Der Standort der Lokalisierung ist mit 2
+   bis 5 cm (erfunden bis 11 cm) zu ungenau für Stellen mit 6 bis 8 cm Luft,
+   und die eigene Prüfung auf neue Hindernisse gibt falschen Alarm, sobald
+   der Standort 7 cm daneben liegt. Korridorprüfung und Spurtreue aus D-2
+   müssen sich auf das beziehen, was der Laser beim Anlernen sah, nicht auf
+   die Karte.
+4. Durchfahrten bleiben ein gezieltes Werkzeug (wie 2.40): nur an Stellen,
+   die sonst scheitern.
+
+**Nicht geprüft:** am Roboter; unter Humble (Wahl des Reglers im Baum); eine
+echte Lehrfahrt von Hand (sie zittert mehr und ist weniger mittig als die
+gerechnete); das Anlernen selbst (Aufnahme, App); wie genau die
+Lokalisierung am Roboter ist.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

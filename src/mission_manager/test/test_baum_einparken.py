@@ -2,9 +2,9 @@
 
 Der heutige Teilbaum (und der mit Freikommen) steht Element für Element
 unverändert als Etappe in einer Wiederholung, bis auf die Wahl des Reglers für
-angelernte Durchfahrten (KONZEPT 10.37, ohne Nachricht FollowPath wie vorher); eine Etappe beginnt nur, solange
-Amadeus nicht am Ziel ist, und Erfolg gibt es nur am echten Ziel. Die
-Ausgangsbäume bleiben unverändert (eigene Tests)."""
+angelernte Durchfahrten (KONZEPT 10.37, ohne Nachricht FollowPath wie vorher). Eine
+Etappe beginnt nur, solange Amadeus nicht am Ziel ist, und Erfolg gibt es nur am
+echten Ziel. Die Ausgangsbäume bleiben unverändert (eigene Tests)."""
 from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET

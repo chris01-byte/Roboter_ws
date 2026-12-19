@@ -119,7 +119,12 @@ auf etwa 2 bis 3 cm wiederholen, den ganzen Weg lang. Zwei Fehlerquellen:
   nutzen dieselbe Karte). In der Simulation steht Amadeus am Haltepunkt im
   Median 2,4 cm genau; am Roboter ist die Streuung nicht gemessen (messbar
   ohne Antrieb).
-- **Stufe 2, falls nötig:** Führung am Laserbild vom Anlernen. Amadeus
+- **Nachtrag nach Stufe D-1 (KONZEPT 2.41): Stufe 2 ist nötig.** In der
+  Simulation lag der Standort im Mittel 1,4 bis 3,2 cm daneben, höchstens
+  5,4 cm (auf erfundenen Grundrissen bis 11,5 cm). Das Lenken selbst kostet
+  weniger. Für die Küche (8 cm Luft) reichte es meist, für das Bad (6,8 cm)
+  nicht.
+- **Stufe 2:** Führung am Laserbild vom Anlernen. Amadeus
   vergleicht, was der Laser jetzt sieht, mit dem, was er beim Anlernen an
   derselben Stelle sah, und richtet sich daran aus (Zarge links und rechts),
   unabhängig von der Karte. Für schmalere Luft als heute wird das nötig.
@@ -146,7 +151,7 @@ auf etwa 2 bis 3 cm wiederholen, den ganzen Weg lang. Zwei Fehlerquellen:
 
 | Stufe | Wo | Inhalt | Schutz |
 |---|---|---|---|
-| D-1 | Cloud | Datenformat und Ablage, Regel (glätten, prüfen, zuordnen), Knoten (Etappe „angelernter Weg“), ruhige Reglereinstellung. Simulation: Wie genau folgt er? Wo hält der heutige Schutz? | unverändert |
-| D-2 | Cloud | Durchfahrtmodus (Abschnitt 4). Simulation: Küche und Bad je Richtung, Störfälle (Kiste im Streifen, Tür halb zu, Standort springt), erfundene Grundrisse | nach eigener Entscheidung |
+| D-1 | Cloud | Datenformat und Ablage, Regel (glätten, prüfen, zuordnen), Knoten (Etappe „angelernter Weg“), ruhige Reglereinstellung. Simulation: Wie genau folgt er? Wo hält der heutige Schutz? **Gebaut und gemessen 19.12.2026 (KONZEPT 2.41): Küche 7 von 8, Bad 1 von 8.** | unverändert |
+| D-2 | Cloud | Zuerst die Führung am Laserbild vom Anlernen (Abschnitt 5; nach D-1 nötig), darauf Korridorprüfung und Spurtreue; dann der Durchfahrtmodus des Schutzes (Abschnitt 4). Simulation: Küche und Bad je Richtung, Störfälle (Kiste im Streifen, Tür halb zu, Standort springt), erfundene Grundrisse | Grundsatz bestätigt (10.37); eigener Commit, eigene Prüfung |
 | D-3 | Jetson ohne Antrieb | Streuung des Standorts vor den Türen messen; Anlern-Sitzung und App | – |
 | D-4 | Jetson mit Antrieb | Anlernen durch Christopher, dann Fahrten; zuerst an einer abgesteckten breiteren Engstelle | eigene Freigabe |
