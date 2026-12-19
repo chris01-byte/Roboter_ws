@@ -1057,6 +1057,78 @@ Nach der Entscheidung 10.32; alle Zahlen im
   Prüfung und Simulation; in der Simulation über den echten Start geprüft
   (Schalter wirksam in 12 von 12 Fahrten).
 
+### 2.38 K-6q: feine Felder und Einparken am Roboter (18./19.12.2026)
+
+Zahlen und Wortlaut im
+[Archiv](archiv/20261218-k6q-feine-felder-einparken/); hier, was daraus
+folgt. Deutungen sind als solche gekennzeichnet.
+
+**Gemessen:**
+
+- **Der neue Stand läuft unter Humble** (2279 Tests bestanden; Knoten
+  `tuerweg_planer`, Baum mit Etappen, Prüfung mit `--einparken`). Die
+  feinen Felder kosten keinen Takt (Regler und Kostenkarte 0-mal verfehlt);
+  die Last lag wie in K-6o bei 9 bis 17.
+- **Das Einparken griff in dieser Wohnung nie** (2 Planungen im Stand, 21
+  in Fahrten, immer „Weg des Planers“). Vor den drei engen Stellen der
+  gespeicherten Karte (0,75 m, 0,62 m, 0,61 m) fand die Regel keinen
+  Parkpunkt: „kein Platz zum Drehen davor“ oder „kein freier Punkt
+  dahinter“; stand Amadeus schon an der Tür, „nah an Start oder Ziel“. Die
+  Regel verlangt um den Parkpunkt einen freien Kreis von 0,53 m (die Ecke
+  des Haltebereichs des Kollisionsmonitors beim Drehen), also gut 1,10 m
+  Breite. Die Probe im Stand zeigte das vor der ersten Fahrt.
+- **Feine Felder allein:** Küche 2 von 8 Starts angekommen (K-6o: 0 von 2),
+  einmal ohne ein einziges „collision ahead“. Vier Fahrten endeten weiter
+  an der Tür im Regler (bis 155-mal „collision ahead“ aus dem Stand).
+  Christopher: Amadeus schneidet die Kurve zur Küchentür und kommt schräg
+  an; von weiter weg gestartet, kommt er durch.
+- **Der Kollisionsmonitor hielt diesmal in der Tür** (Durchgang 1: 7-mal;
+  auf dem Rückweg aus der Küche 10 bis 13 Laserpunkte im Haltebereich,
+  Nav2 wollte fahren). Christopher: An der Türschwelle driftet Amadeus weg,
+  dann geht der „Kollisionswarner“ an. Nachgerechnet (Teil D): Mit dem
+  Verfahren „Annäherung“ und der gepolsterten Kontur statt des
+  Haltebereichs wäre der Befehl von Nav2 in 9 von 11 Halten frei gewesen;
+  gerade zurück war in 22 von 22 Halten frei.
+- **Sensor-Aussetzer beenden Fahrten.** In Durchgang 2 endeten 5 von 9
+  Fahrten, weil das Fahrtor etwa 10 s zurückhielt (Kreisel- oder Raddaten
+  veraltet), nicht an einer Tür; in Durchgang 1 waren es 2 von 13. An zwei
+  Tagen 7 Selbstheilungen, dazu ein Start, der nicht bereit wurde, und am
+  Ende die Verriegelung (`wheel_recovery_attempt_limit`). Nach 10.22 gibt
+  das Fahrtor erst wieder frei, wenn keine Fahrt mehr läuft: Jeder
+  Aussetzer kostet also die laufende Fahrt.
+- **Freikommen, wie gebaut, hätte nicht geholfen:** Rückfahrt zugelassen 0
+  von 22 Halten. Meist beginnt die Fahrt schon im Stand an der Tür (keine
+  Spur in dieser Fahrt), oder der Haltebereich ist belegt.
+- **Der Planer fand dreimal keinen Weg.** Die engen Türen sind auf der
+  gespeicherten Karte 0,61 bis 0,62 m breit; Christopher maß 68 cm, der
+  Laser in der Fahrt 58 bis 65 cm.
+- **Wiederfinden:** bemerkte jedes Versetzen von Hand (4-mal) und fand sich
+  3-mal selbst wieder, einmal nach „braucht Hilfe“.
+
+**Folgerungen (Agent):**
+
+1. Das Einparken ist für diese Wohnung in der gebauten Form wirkungslos.
+   Die erfundenen Grundrisse (Familie G4) hatten vor den meisten engen Türen
+   mehr Platz als eine Wohnung mit schmalem Flur. Das ist ein Mangel der
+   Familie, kein Wert dieser Wohnung: Eine Familie für enge Türen braucht
+   auch Flure unter 1,10 m und Türen dicht an Raumecken (10.14, 10.25).
+2. Drei Dinge hängen am Haltebereich des Kollisionsmonitors: der Halt in
+   der Tür bei leichtem Schrägstand, der Platzbedarf beim Drehen (und damit
+   der Parkpunkt) und die Sperre des Zurücksetzens. Weg B aus 10.23
+   („Annäherung“) ist damit durch eine Messung am Roboter gestützt, aber
+   nicht entschieden; er ändert einen Schutzbereich.
+3. Christophers Wunsch („seine Position korrigieren, statt nicht mehr
+   weiterzufahren“) ist das Zurücksetzen. Dafür fehlen die Antriebsprobe
+   rückwärts (K-6p, zurückgestellt) und ein Auslöser, der auch aus dem
+   Stand an der Tür greift.
+4. Die Sensor-Aussetzer sind eine eigene Baustelle. Ihre Ursache ist nicht
+   gemessen (Bus, Kabel, Last). Solange sie so häufig sind, verdecken sie
+   jede Messung an den Türen.
+
+**Nicht geprüft:** das Einparken in Fahrt am Roboter (es plante nie einen
+Parkpunkt); feine Felder ohne Sensor-Aussetzer; Ursache der Aussetzer;
+warum die Türen auf der Karte schmaler sind als gemessen.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

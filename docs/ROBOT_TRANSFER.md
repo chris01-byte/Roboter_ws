@@ -526,6 +526,25 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 18./19.12.2026, Handkartierung **K-6q** (18.12. 23:28 bis 00:45
+und 19.12. 10:27 bis 11:00, **mit Build, mit Antrieb**): Arbeitskopie per
+`git pull --ff-only` von `23b2492` auf `3e3faff`; neues Release
+`~/.local/share/amadeus/releases/k6q-20261218_2332` mit
+`~/roboter_worktrees/k6q.env` (Build rc=0, 179 s, 14 Pakete; Tests 307,
+1755 und 217 bestanden). Darin zum ersten Mal am Roboter: lokale
+Kostenkarte der Raumfahrt mit 2,5 cm (immer), Schalter `einparken` (Knoten
+`tuerweg_planer`, Baum mit Etappen; Vorgabe aus), das Fahrtor mit dem
+Zurücksetzen (Schalter `freikommen` aus). Zwei Kurzstarts ohne Antrieb,
+dann je ein Durchgang mit `--antrieb --wiederfinden suchen
+--bewegung-scharf`, der zweite dazu mit `--einparken`; beendet je mit genau
+einem SIGINT. 22 Raumfahrten, 6 angekommen, keine Berührung gemeldet; das
+Einparken plante nie einen Parkpunkt. Neu am Jetson: das Release (darin
+`pruefung/k6q/` mit den Aufzeichnungen in `lauf1/aufz` und `aufz`),
+`k6q.env`, der Bericht `~/handkartierung_bericht_k6q.md`. Ein späterer
+Start nimmt `k6q.env`; ohne `--einparken` bleibt nur die feinere
+Kostenkarte gegenüber K-6o. Rückfall: mit `k6o.env` und dem Stand `23b2492`
+starten, oder diese Dateien löschen.
+
 Nachtrag 14.12.2026, Handkartierung **K-6o** (19:39 bis 20:35, **mit
 Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `65a3338`
 auf `23b2492`; neues Release

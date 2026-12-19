@@ -1,5 +1,30 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026: K-6q ausgeführt (mit Antrieb, neuer Build) und ausgewertet;
+[Archiv](archiv/20261218-k6q-feine-felder-einparken/), KONZEPT 2.38. Kein
+Auftrag am Roboter.**
+- **Unter Humble läuft alles** (2279 Tests, Start mit und ohne
+  `--einparken`); die feinen Felder kosten keinen Takt.
+- **Das Einparken griff nie:** 23 Planungen, immer „Weg des Planers“. Vor
+  den engen Türen dieser Wohnung ist kein Platz zum Drehen (die Regel
+  braucht gut 1,10 m Breite). Die Probe im Stand zeigte es vor der Fahrt.
+- **Durchgang 1 (feine Felder):** 4 von 13 Fahrten angekommen, Küche 2 von
+  8 Starts (K-6o: 0 von 2). An der Tür weiter „collision ahead“ (383-mal),
+  und der Kollisionsmonitor hielt 7-mal vorn.
+- **Durchgang 2 (dazu Einparken):** 2 von 9 angekommen; 5 von 9 endeten an
+  Sensor-Aussetzern (das Fahrtor hielt etwa 10 s zurück), nicht an Türen.
+  4 Selbstheilungen in 13 Minuten, dann verriegelt.
+- **Christopher:** Amadeus schneidet die Kurve zur Küchentür und kommt
+  schräg an; an der Schwelle driftet er, dann hält der Kollisionsmonitor;
+  er solle seine Position korrigieren, statt stehen zu bleiben.
+- **Nachgerechnet:** Mit „Annäherung“ statt Haltebereich wäre Nav2 in 9 von
+  11 Halten frei gewesen; gerade zurück war in 22 von 22 frei; das
+  Freikommen, wie gebaut, hätte 0-mal zurücksetzen dürfen.
+- **Nächster Schritt:** Christopher entscheidet, womit es weitergeht
+  (Vorschlag des Agenten: zuerst die Sensor-Aussetzer ohne Antrieb messen;
+  in der Cloud eine Grundriss-Familie mit schmalen Fluren bauen und dort
+  Weg B des Kollisionsmonitors und das Zurücksetzen aus dem Stand prüfen).
+
 **16.12.2026 (nachts): Einparken kommt vor K-6p an den Roboter; Auftrag
 K-6q festgehalten** (Christopher: „Wir ziehen einparken vor!“, KONZEPT
 10.33).
