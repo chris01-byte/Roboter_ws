@@ -42,6 +42,8 @@ setup(
             'robot_navigation.freikommen:main',
             'tuerweg_planer = '
             'robot_navigation.tuerweg_planer:main',
+            'durchfahrt_aufnahme = '
+            'robot_navigation.durchfahrt_aufnahme:main',
         ],
     },
 )

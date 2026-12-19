@@ -344,3 +344,71 @@ def test_befund_text_nennt_die_durchfahrt():
          'durchfahrt_grund': 'Durchfahrt streift'}])
     assert text == ('0,62 m Durchfahrt kueche; '
                     '0,61 m Haltepunkt h (Durchfahrt bad: Durchfahrt streift)')
+
+
+# --- Vorschau des Schutzes (Anlernen, KONZEPT 10.37) ----------------------------------
+
+def _mit_bild(**kw):
+    """Aufbereitete Lehrfahrt mit dem Laserbild der erfundenen Wände (test_laserbild:
+    dieselbe Tür, dahinter ein Raum, dessen Nordwand die Karte hier nicht kennt)."""
+    from test_laserbild import waende
+    return df.vorbereiten({'id': 'd1', 'name': 'Tür', 'lagen': lehrfahrt(**kw),
+                           'laserbild': [[float(x), float(y)] for x, y in waende()]})
+
+
+def test_vorschau_mittig_und_gerade_haelt_der_schutz_nicht():
+    urteil = df.pruefen(karte(breiter_flur()), _mit_bild())
+    assert urteil['urteil'] == df.GUT
+    schutz = urteil['schutz']
+    assert schutz['monitor_bei_m'] is None and schutz['regler_bei_m'] is None
+    assert schutz['monitor_m'] == 0.0 and schutz['regler_m'] == 0.0
+    assert schutz['hinweis'] == ''
+    assert schutz['engste_m'] == pytest.approx(0.12, abs=0.01)      # Tür 0,70 m, Kontur 0,46 m
+
+
+def test_vorschau_dicht_an_der_zarge_haelt_der_regler():
+    """8 cm neben der Mitte: laut Karte passt es (gut), aber die Zarge ist näher als
+    Polster und ein Feld der Kostenkarte, dort hielte der Regler an."""
+    urteil = df.pruefen(karte(breiter_flur()), _mit_bild(quer=0.08))
+    assert urteil['urteil'] == df.GUT
+    schutz = urteil['schutz']
+    assert schutz['monitor_bei_m'] is None
+    assert schutz['regler_bei_m'] == pytest.approx(2.0, abs=0.1)    # an der Tür
+    assert schutz['regler_m'] > 0.3 and schutz['engste_m'] <= df.VORSCHAU_REGLER_M
+    assert 'der Regler hielte an' in schutz['hinweis']
+    assert 'Kollisionsmonitor' not in schutz['hinweis']
+    assert 'gerade und mittig' in schutz['hinweis']
+    # ein Zentimeter mittiger als die Grenze: kein Hinweis mehr
+    frei = df.pruefen(karte(breiter_flur()), _mit_bild(quer=0.35 - hp.KONTUR_HALB_M
+                                                       - df.VORSCHAU_REGLER_M - 0.015))['schutz']
+    assert frei['regler_bei_m'] is None and frei['hinweis'] == ''
+
+
+def test_vorschau_wand_im_haltebereich_haelt_der_kollisionsmonitor():
+    """Der Weg endet 38 cm vor einer Wand, die nur der Laser sah: Sie liegt im
+    Haltebereich vor Amadeus (bis 0,43 m), der Kollisionsmonitor hielte kurz vor dem Ende."""
+    durch = _mit_bild(ende_y=3.62)
+    urteil = df.pruefen(karte(breiter_flur()), durch)
+    assert urteil['urteil'] == df.GUT                               # die Karte kennt die Wand nicht
+    schutz = urteil['schutz']
+    lang = df.laenge_m(durch['weg'])
+    assert schutz['regler_bei_m'] is None
+    assert schutz['monitor_bei_m'] == pytest.approx(lang - 0.05, abs=0.04)
+    assert 0.0 < schutz['monitor_m'] <= 0.10
+    assert 'Kollisionsmonitor hielte an' in schutz['hinweis']
+    # ein einzelner Punkt (Rauschen) löst nichts aus, ab VORSCHAU_PUNKTE_MIN schon
+    from robot_navigation import laserbild as lb
+    fern = np.column_stack((np.linspace(10.0, 14.0, lb.BILD_PUNKTE_MIN),
+                            np.full(lb.BILD_PUNKTE_MIN, 9.0)))
+    weg = [[0.0, 0.0, 0.0], [df.ABSTAND_M, 0.0, 0.0]]
+    for n, erwartet in ((df.VORSCHAU_PUNKTE_MIN - 1, None), (df.VORSCHAU_PUNKTE_MIN, 0.0)):
+        vorn = np.column_stack((np.full(n, 0.37), np.linspace(-0.1, 0.1, n)))
+        bild = lb.Bild(np.vstack([fern, vorn]))
+        assert df.schutz_vorschau(weg, bild)['monitor_bei_m'] == erwartet
+
+
+def test_vorschau_nur_mit_laserbild_und_gutem_urteil():
+    ohne = df.pruefen(karte(breiter_flur()), fahrt())
+    assert ohne['urteil'] == df.GUT and 'schutz' not in ohne
+    streift = df.pruefen(karte(breiter_flur()), _mit_bild(quer=0.14))
+    assert streift['urteil'] == df.STREIFT and 'schutz' not in streift

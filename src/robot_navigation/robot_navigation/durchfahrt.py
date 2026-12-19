@@ -61,6 +61,15 @@ ZURUECK_M = 0.10
 # Steht Amadeus schon so weit auf dem Weg, beginnt die Fahrt nicht mehr am Anfang.
 DAHINTER_M = 0.10
 
+# Vorschau des Schutzes (Stufe D-2b, KONZEPT 2.42): Aus Weg und Laserbild lässt sich
+# vorhersagen, wo der heutige Schutz Amadeus auf diesem Weg anhielte. Kollisionsmonitor:
+# eine Wand im Haltebereich vorn (von der Kontur bis einparken.HALTEBEREICH_ECKE_M, wie
+# kollisionsmonitor_raumfahrt.yaml). Regler: eine Wand näher an der Kontur als ihr
+# Polster plus ein Feld der lokalen Kostenkarte (0,025 m, nav2_raumfahrt.yaml). Das
+# Laserbild hat einen Punkt je 2 cm; ab VORSCHAU_PUNKTE_MIN Punkten zählt es.
+VORSCHAU_REGLER_M = haltepunkt.POLSTER_M + 0.025
+VORSCHAU_PUNKTE_MIN = 2
+
 SCHEMA = 'amadeus_durchfahrten 1'
 ORDNER_VORGABE = '~/.local/share/amadeus/durchfahrten'
 ANZAHL_MAX = 32
@@ -182,12 +191,58 @@ def weg_frei(karte: Gitter, neu: Optional[Gitter], weg: Sequence[Lage]) -> bool:
     return neu is None or _kontur_belegt(neu, weg, haltepunkt.POLSTER_M) is None
 
 
+def schutz_vorschau(weg: Sequence[Lage], bild) -> Dict:
+    """Wo hielte der heutige Schutz Amadeus auf dem angelernten Weg an? bild: Laserbild
+    der Durchfahrt (laserbild.Bild).
+
+    Rückgabe: monitor_bei_m und regler_bei_m (Lage der ersten Stelle auf dem Weg, oder
+    None), monitor_m und regler_m (so lang ist der Weg betroffen), engste_m (kleinster
+    Abstand der Kontur zu einer Wand des Laserbilds) und hinweis (ein Satz für den
+    Menschen, leer, wenn nichts zu erwarten ist)."""
+    w = np.asarray(weg, dtype=float).reshape(-1, 3)
+    p = bild.punkte
+    c, s = np.cos(w[:, 2])[:, None], np.sin(w[:, 2])[:, None]
+    dx = p[None, :, 0] - w[:, 0][:, None]
+    dy = p[None, :, 1] - w[:, 1][:, None]
+    vor = c * dx + s * dy
+    quer = np.abs(-s * dx + c * dy)
+    vorn, halb_halt = einparken.HALTEBEREICH_ECKE_M
+    im_halt = ((vor > haltepunkt.KONTUR_VORN_M) & (vor <= vorn) & (quer <= halb_halt))
+    aussen_x = np.maximum(np.maximum(vor - haltepunkt.KONTUR_VORN_M,
+                                     -haltepunkt.KONTUR_HINTEN_M - vor), 0.0)
+    aussen_y = np.maximum(quer - haltepunkt.KONTUR_HALB_M, 0.0)
+    abstand = np.hypot(aussen_x, aussen_y)
+    monitor = im_halt.sum(axis=1) >= VORSCHAU_PUNKTE_MIN
+    regler = (abstand <= VORSCHAU_REGLER_M).sum(axis=1) >= VORSCHAU_PUNKTE_MIN
+
+    def erste(maske):
+        return round(float(np.argmax(maske)) * ABSTAND_M, 2) if bool(maske.any()) else None
+
+    aus = {'monitor_bei_m': erste(monitor), 'monitor_m': round(float(monitor.sum()) * ABSTAND_M, 2),
+           'regler_bei_m': erste(regler), 'regler_m': round(float(regler.sum()) * ABSTAND_M, 2),
+           'engste_m': round(float(abstand.min()), 3), 'hinweis': ''}
+    teile = []
+    if aus['monitor_bei_m'] is not None:
+        teile.append(f'Nach {_komma(aus["monitor_bei_m"], 1)} m liegt eine Wand im Haltebereich '
+                     'vor Amadeus (er fährt dort auf sie zu oder biegt dicht an ihr ein); der '
+                     'Kollisionsmonitor hielte an.')
+    if aus['regler_bei_m'] is not None:
+        teile.append(f'Nach {_komma(aus["regler_bei_m"], 1)} m ist eine Wand nur '
+                     f'{_komma(aus["engste_m"] * 100, 0)} cm neben Amadeus; der Regler hielte '
+                     'an.')
+    if teile:
+        aus['hinweis'] = (' '.join(teile) + ' Besser: im Freien einbiegen und gerade und '
+                          'mittig durch die enge Stelle fahren.')
+    return aus
+
+
 def pruefen(karte: Gitter, durchfahrt: Dict) -> Dict:
     """Urteil über eine aufbereitete Durchfahrt (mit ``weg`` und ``rueckwaerts``).
 
     Rückgabe: urteil (GUT oder der Grund), grund (ein Satz für den Menschen, ohne
     Koordinaten) und die Zahlen dazu: laenge_m, radius_min_m, engste_m und
-    engste_bei_m (Abstand der Kontur zur Karte und wo), anfang_platz_m, ende_platz_m.
+    engste_bei_m (Abstand der Kontur zur Karte und wo), anfang_platz_m, ende_platz_m;
+    mit Laserbild und Urteil GUT dazu schutz (``schutz_vorschau``).
     """
     weg = durchfahrt.get('weg') or []
     lang = laenge_m(weg)
@@ -234,6 +289,9 @@ def pruefen(karte: Gitter, durchfahrt: Dict) -> Dict:
     aus.update(urteil=GUT, grund=f'{_komma(lang)} m, engste Stelle {_komma(eng * 100, 0)} cm '
                f'zur Wand (laut Karte), engste Kurve '
                + ('gerade' if math.isinf(radius) else f'{_komma(radius)} m') + '.')
+    if durchfahrt.get('bild') is not None:
+        # das Urteil bleibt gut; die Vorschau sagt, ob der heutige Schutz mitspielt
+        aus['schutz'] = schutz_vorschau(weg, durchfahrt['bild'])
     return aus
 
 
