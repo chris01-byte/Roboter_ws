@@ -1369,9 +1369,9 @@ keine Berührung (kleinster Abstand 4,5 cm).
 
 **Gegenprobe auf zwei erfundenen Grundrissen** (dieselben Lehrfahrten wie in
 2.41, jetzt mit Laserbild): 9 von 12 angekommen (D-1: 8 von 12; Einparken
-allein: 9 von 11). Berichtigt wurden dort bis 8,4 cm. Zwei der drei
-gescheiterten Fahrten endeten an Türen ohne angelernte Durchfahrt oder am
-Regler.
+allein: 9 von 11). Berichtigt wurden dort bis 8,4 cm. Von den drei
+gescheiterten Fahrten hatte eine keine angelernte Durchfahrt auf dem Weg;
+zwei endeten nach einem Halt von Regler oder Kollisionsmonitor.
 
 **Nachgelesen in den Quellen von Nav2 Humble** (nicht am Roboter geprüft):
 Der Baum kennt dort den Knoten zur Wahl des Reglers, und `FollowPath`
