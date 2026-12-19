@@ -1,5 +1,19 @@
 # Handkartierung in der App – aktueller Status
 
+**20.12.2026 (später): Anlern-Start gebaut und in der Simulation geprüft
+(KONZEPT 2.44). K-6t (ohne Antrieb) bleibt der nächste Auftrag.**
+- **Gebaut:** `tools/kartierung/start_anlernen.sh` (Fernbedienung direkt an
+  den Antrieb wie in der Kartiersitzung, dazu Ortung auf der gespeicherten
+  Karte und die Aufnahme; kein Nav2, kein Fahrtor, kein Kollisionsmonitor)
+  und `tools/kartierung/anlernen.py` zum Bedienen. Mit `--antrieb` nur mit
+  datierter Freigabe im Auftrag.
+- **Simulation:** Eine Fahrt vom Flur ins Labor aufgenommen (Weg im Median
+  1,0 cm neben der wahren Spur, Urteil gut), danach selbst auf diesem Weg
+  gefahren (angekommen, ohne Berührung, Spur im Median 1,2 cm daneben).
+- **Offen:** der Start unter Humble am Roboter, eine echte Handfahrt, die
+  Bedienung in der App. Die Handfahrt beim Anlernen braucht Christophers
+  eigene, festgehaltene Freigabe mit Bereich und Bedingungen.
+
 **20.12.2026: Anlernen am Roboter vorbereitet (KONZEPT 2.43, 10.38);
 Auftrag K-6t (ohne Antrieb) festgehalten, noch nicht ausgeführt.**
 - **Entschieden (19.12.2026, Christopher):** „Anlernen am Roboter“.
@@ -2054,5 +2068,6 @@ startet die Sitzung mit Antrieb ohne App.
 Auftrag **K-6t** (festgehalten am 20.12.2026, `AUFTRAG.md`) am Jetson
 ausführen, **ohne Antrieb**: neuer Build, Tests unter Humble, Raumfahrt-Start
 mit Einparken, Messung der Führung am Laserbild im Stand an drei Stellen,
-Aufnahme im Stand (KONZEPT 10.38). Danach in der Cloud: Anlern-Start und,
-nach eigener Freigabe für die Handfahrt, das Anlernen.
+Aufnahme im Stand (KONZEPT 10.38). Danach der Auftrag zum Anlernen (K-6u):
+zuerst der Anlern-Start ohne Antrieb, dann mit Christophers Freigabe die
+Handfahrt an einer breiteren Engstelle (KONZEPT 2.44).

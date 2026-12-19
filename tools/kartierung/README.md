@@ -1775,9 +1775,46 @@ laut Odometrie bewegt hat oder zu wenig Wand in 3 m liegt. Braucht
 Die Aufnahme selbst ist der Knoten `durchfahrt_aufnahme` (Paket
 `robot_navigation`): Dienste `durchfahrt_aufnahme/beginnen`, `fertig`,
 `verwerfen` (std_srvs/Trigger), Parameter `kennung`, `name`,
-`durchfahrten_ordner`. Er hat keinen Ausgang für Fahrbefehle. Einen Start,
-der Fernbedienung und Ortung auf der gespeicherten Karte verbindet, gibt es
-noch nicht.
+`durchfahrten_ordner`. Er hat keinen Ausgang für Fahrbefehle. Gestartet wird
+er mit dem Anlern-Start (nächster Abschnitt).
+
+### Durchfahrt anlernen (Anlern-Start, D-3c, 20.12.2026)
+
+`start_anlernen.sh` startet `anlernen.launch.py`: Basis der Raumfahrt (Laser,
+Kreisel, Radsensoren, EKF, Antrieb nur mit `--antrieb`), die gespeicherte
+Fassung als `/map` mit den App-Diensten im Modus handkartierung, die Ortung
+wie in der Raumfahrt (AMCL, Wächter, Vollscan, Stufe pruefen), die
+Fernbedienung **direkt auf /cmd_vel** wie in der Kartiersitzung (Schnellgang
+so schnell wie der normale Gang, 0,12 m/s) und die Aufnahme
+`durchfahrt_aufnahme`. Kein Nav2, kein Fahrtor, kein Kollisionsmonitor: Der
+Mensch mit der Fernbedienung ist die Sicherung. **Mit `--antrieb` nur mit der
+datierten Freigabe im Auftrag** (dieselbe Regel wie die Raumfahrt; LAB-1
+deckt diese Handfahrt nicht).
+
+```bash
+D=…/pruefung/anlernen; mkdir -p "$D"
+nohup env --default-signal=INT bash tools/kartierung/start_anlernen.sh --steht-still \
+    --fassung NAME/VERSION --log "$D/anlernen.log" > "$D/start.txt" 2>&1 < /dev/null &
+echo $! > "$D/anlernen.pid"
+python3 tools/kartierung/anlernen.py --zustand --ohne-antrieb   # bis BEREIT
+python3 tools/kartierung/anlernen.py --beginnen --kennung kueche_hinein --name "Küche hinein"
+#   … langsam hindurchfahren (mit Antrieb) …
+python3 tools/kartierung/anlernen.py --fertig        # prüfen und, wenn gut, speichern
+python3 tools/kartierung/anlernen.py --liste         # Durchfahrten der Karte, ohne Koordinaten
+kill -INT "$(cat "$D/anlernen.pid")"                 # genau ein SIGINT
+```
+
+- Die Aufnahme beginnt nur mit bestätigtem Standort; war er unterwegs
+  einmal nicht sicher (Lageprüfung widerlegt, Lage fehlt), speichert sie
+  nicht und nennt, wie oft und wie lange. Nach einem Verlust sucht der
+  Wächter nicht neu (Stufe pruefen): Start beenden, neu starten.
+- Die Antwort auf `--fertig` nennt das Urteil (zu kurz, Kurve zu eng,
+  streift, Platz am Anfang oder Ende …) und die Vorschau des Schutzes („hier
+  hielte der Kollisionsmonitor“); dann gerader und mittiger noch einmal.
+- Dieselbe Kennung ersetzt eine gespeicherte Durchfahrt. Je Richtung eine
+  eigene Kennung.
+- Ohne `--antrieb` lässt sich alles im Stand prüfen (Fahrbefehle erreichen
+  niemanden).
 
 ### Antriebsprobe Richtungswechsel, aufgebockt (K-6h, 11.12.2026)
 

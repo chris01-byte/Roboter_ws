@@ -1451,6 +1451,55 @@ wenige Millimeter, beim schnellen Drehen mehr); der Anlern-Start
 (Fernbedienung mit Ortung auf der gespeicherten Karte) und der Teil in der
 App sind nicht gebaut.
 
+### 2.44 Anlern-Start gebaut, Anlernen in der Simulation geprüft (20.12.2026)
+
+Auf Christophers Wunsch („baue jetzt schon den anlern-start“) vor K-6t
+gebaut. Am Roboter nichts gelaufen.
+
+**Der Start (`tools/kartierung/start_anlernen.sh`, `anlernen.launch.py`)**
+setzt nur vorhandene Teile zusammen: die Basis der Raumfahrt, die
+gespeicherte Fassung als Karte (App im Modus handkartierung, ohne
+Fahrbefehle), die Ortung wie in der Raumfahrt (Stufe pruefen: die laufende
+Lageprüfung entscheidet mit, ob der Standort sicher ist), die Fernbedienung
+direkt an den Antrieb wie in der Kartiersitzung und die Aufnahme. **Kein
+Nav2, kein Fahrtor, kein Kollisionsmonitor**: Wie in der Kartiersitzung ist
+der Mensch mit der Fernbedienung die Sicherung. Der Schnellgang ist so
+schnell wie der normale Gang (0,12 m/s; bis dahin ist die laufende
+Lageprüfung aus den Raumfahrten belegt). Mit `--antrieb` startet er nur mit
+der datierten Freigabe im Auftrag, dieselbe Regel wie die Raumfahrt.
+Bedient wird die Aufnahme mit `tools/kartierung/anlernen.py` (`--zustand`,
+`--beginnen --kennung …`, `--fertig`, `--verwerfen`, `--liste`); das
+Werkzeug sendet nie Fahrbefehle. Die App-Bedienung fehlt noch.
+
+**In der Simulation geprüft** (Karte der Laborwohnung, Weg vom Flur ins
+Labor): Statt der Hand fuhr Nav2; ein gespielter Mensch begann die Aufnahme,
+als Amadeus geradeaus losfuhr, und beendete sie bei der Ankunft. Die
+Aufnahme lief mit der echten Ortung der Simulation (AMCL, Wächter Stufe
+pruefen):
+
+| | |
+|---|---|
+| Aufgenommen | 4,25 m, 351 Lagen, 41 Laserbilder, Standort durchgehend sicher |
+| Urteil | gut (engste Stelle 10 cm laut Karte, engste Kurve 0,64 m), Vorschau des Schutzes ohne Halt |
+| Weg neben der wahren Spur | Median 1,0 cm, höchstens 2,5 cm |
+| Laserbild neben den Wänden der Karte | Median 1,5 cm, 95 % unter 4,2 cm (die Wände der Simulation stehen 2 cm zurück) |
+
+Danach fuhr Amadeus in einem neuen Lauf (Einparken an) **selbst auf diesem
+angelernten Weg**: angekommen, ohne Berührung, Führung am Laserbild mit
+100 % passenden Punkten und Berichtigungen von 0,6 bis 1,9 cm; die wahre
+Spur lag im Median 1,2 cm und höchstens 2,8 cm neben dem angelernten Weg.
+Damit ist die Kette Anlernen → Speichern → Fahren einmal ganz durchlaufen.
+
+Ein erster Versuch, bei dem die Aufnahme schon im Stand begann, endete mit
+„Kurve zu eng (0,23 m)“: Nav2 drehte am Start fast auf der Stelle. Das ist
+die gewollte Prüfung; ein Mensch beginnt die Aufnahme, wenn er geradeaus
+losfährt.
+
+**Nicht geprüft:** der Start selbst (braucht Geräte und Humble); eine echte
+Handfahrt (Ruckeln, Stillstände, Korrekturen); die engen Türen beim
+Anlernen; ob die laufende Lageprüfung bei der Handfahrt sicher bleibt; eine
+Gegenprobe auf einem erfundenen Grundriss.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

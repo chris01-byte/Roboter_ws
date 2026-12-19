@@ -48,9 +48,10 @@ gleiche Ablage, gleiche Zuordnung zur Engstelle, gleiche Etappen.
    angelernt (Amadeus ist vorn länger als hinten; derselbe Weg rückwärts
    gelesen passt nicht).
 
-Dafür fehlt heute ein Start: Die Handfahrt hat keine Lokalisierung auf der
-gespeicherten Karte, die Raumfahrt keinen Eingang für die Fernbedienung.
-Nötig ist eine **Anlern-Sitzung** (Lokalisierung und Wächter laufen, die
+Dafür gibt es seit 20.12.2026 einen eigenen Start (`start_anlernen.sh`,
+KONZEPT 2.44); vorher hatte die Handfahrt keine Lokalisierung auf der
+gespeicherten Karte und die Raumfahrt keinen Eingang für die Fernbedienung.
+Er ist eine **Anlern-Sitzung** (Lokalisierung und Wächter laufen, die
 Fernbedienung fährt wie bei der Handfahrt direkt, ein Aufzeichner schreibt
 mit, sendet nie Fahrbefehle). Der Mensch ist dabei der Schutz; wie jede
 Handfahrt braucht sie eine eigene Freigabe.
@@ -157,5 +158,5 @@ auf etwa 2 bis 3 cm wiederholen, den ganzen Weg lang. Zwei Fehlerquellen:
 | D-2c | Cloud | Durchfahrtmodus des Schutzes (Abschnitt 4) für Stellen, an denen die beste Linie nicht reicht; unter Humble machbar (Feld des Kollisionsmonitors im Betrieb schaltbar, Aktion `approach`), offen bleibt, wer umschaltet und wie der Rückfall bei Ausfall gesichert ist. Störfälle in der Fahrt | Grundsatz bestätigt (10.37); eigener Commit, eigene Prüfung |
 | D-3a | Cloud | Aufnahme beim Anlernen (Knoten `durchfahrt_aufnahme`, sendet nie Fahrbefehle) und Messung im Stand (`laserbild_messen.py`). **Gebaut 19./20.12.2026 (KONZEPT 2.43).** | unverändert |
 | D-3b | Jetson ohne Antrieb | Auftrag K-6t: Build, Tests unter Humble, Start mit Einparken, Zittern der Führung und der Ortung vor den engen Türen messen, Aufnahme im Stand | – |
-| D-3c | Cloud, dann Jetson | Anlern-Start (Fernbedienung mit Ortung auf der gespeicherten Karte, Aufnahme); Teil in der App. Nicht gebaut | Handfahrt: eigene Freigabe |
+| D-3c | Cloud, dann Jetson | Anlern-Start (Fernbedienung mit Ortung auf der gespeicherten Karte, Aufnahme). **Gebaut 20.12.2026, in der Simulation einmal Anlernen → Speichern → Fahren durchlaufen (KONZEPT 2.44).** Teil in der App fehlt | Handfahrt: eigene Freigabe |
 | D-4 | Jetson mit Antrieb | Anlernen durch Christopher, dann Fahrten; zuerst an einer abgesteckten breiteren Engstelle. Vorher: Grenze der Führung bei grob falscher Schätzung im Flur beheben (KONZEPT 2.43) | eigene Freigabe |
