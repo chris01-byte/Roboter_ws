@@ -2627,6 +2627,51 @@ Umsetzung (Agent):
 - **Die Sensor-Aussetzer** (2.38) bleiben offen; K-6r zeigt nebenbei, ob sie
   auch im Stand auf dem Bock auftreten.
 
+Nachtrag 19.12.2026 (Agent). Christopher auf die Frage nach der Flurbreite
+vor der Küchentür (wörtlich): „ca. 1,4m wir wollen jedoch generalisieren und
+nicht overfitten denke daran“. Das Maß ist nur Gegenprobe; kein Wert davon
+steht im Code.
+
+- **Nachgerechnet an erfundenen Fluren** (Türen 0,62 bis 0,70 m, Flure 0,8
+  bis 2,0 m, Wände 0,10 bis 0,40 m dick): Die Regel fand in jedem freien
+  Flur ab etwa 1,0 m einen Parkpunkt, auch bei dicken Wänden. Sie fand
+  **keinen**, sobald neben der Öffnung etwas stand, etwa ein offenes
+  Türblatt oder ein Möbel, und zwar bei jeder Flurbreite bis 1,6 m. Solche
+  Dinge gibt es in jeder Wohnung; in der Familie G4 fehlten sie. Ob das in
+  Christophers Wohnung der Grund war, ist nicht gemessen (die Karte bleibt
+  zu Hause).
+- **Zwei Ursachen in der Regel, beide allgemein:** Sie verlangte rundum
+  einen freien Kreis von 0,53 m, obwohl Amadeus beim Drehen zur Tür nur
+  einen Teil davon überstreicht (nach vorn 0,43 m, nach hinten 0,13 m, und
+  nur zwischen Ankunftsrichtung und Achse); und sie suchte den Parkpunkt nur
+  bis 0,80 m vor der Mitte der Tür, also nie hinter einem Türblatt.
+- **Umgebaut** (`einparken.py`, Schalter `einparken`, Vorgabe aus): Geprüft
+  wird die Fläche, die das Rechteck aus Kontur und Haltebereich beim Drehen
+  von der Ankunft zur Achse überstreicht (am Anfang 20°, am Ende 10° weiter;
+  ab 150° und ohne bekannte Ankunft weiter der volle Kreis). Gesucht wird
+  bis 1,50 m vor dem Rand der Engstelle, aber nie über eine Wand hinweg.
+  Der Knoten prüft mit der tatsächlichen Ankunftsrichtung des geplanten
+  Wegs nach und sucht bei Abweichung einmal neu. Die Meldung nennt jetzt,
+  wie viel Platz höchstens frei war.
+- **Wirkung an den erfundenen Fluren:** Parkpunkt ab 0,90 m Flurbreite
+  (vorher fand der Kreis dort keinen); mit einem Türblatt neben der Öffnung
+  in Räumen ab etwa 2,0 m Tiefe (vorher nie). In Fluren unter etwa 1,7 m
+  mit einem Türblatt, das in den Flur ragt, weiterhin kein Parkpunkt: Dort
+  reicht der Haltebereich des Kollisionsmonitors (0,43 m nach vorn) beim
+  Drehen an das Blatt oder die Wand gegenüber. Das ginge nur mit einer
+  Änderung am Kollisionsmonitor (10.23, Weg B), also mit eigener
+  Entscheidung.
+- **Schutz unverändert:** Regler, Fahrtor und Kollisionsmonitor prüfen die
+  Drehung wie bisher; irrt die Regel, hält der Kollisionsmonitor die
+  Drehung an, und die Etappe endet wie gehabt. Kleiner geworden ist der
+  Abstand, den die Regel seitlich und hinten verlangt (vorher der Kreis,
+  jetzt Kontur plus etwa 5 cm).
+- **Geprüft:** Tests der Regel und des Knotens (227 in der Liste des
+  Einparkens), Gegenprobe mit 15 eingebauten Fehlern, alle gefangen.
+  **Nicht geprüft:** Fahrten in der Simulation mit der neuen Regel;
+  Grundrisse mit Türblättern und Möbeln in der Simulation (die Familie
+  muss dafür wachsen); der Roboter.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

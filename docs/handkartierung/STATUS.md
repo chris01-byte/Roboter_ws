@@ -9,11 +9,17 @@ locker können. … Und dann könnten wir mal beides zusammen testen“, KONZEPT
   Amadeus (der zurückgestellte K-6p, jetzt ohne Build auf dem Release von
   K-6q); freigegeben erst mit „Probe freigegeben“ auf Nachricht A. Ohne
   ihren Beleg startet keine Raumfahrt mit `--freikommen` und Antrieb.
+- **Einparken umgebaut (Regel, noch ohne Simulation):** Es prüft jetzt die
+  Fläche, die Amadeus beim Drehen zur Tür überstreicht, statt eines vollen
+  Kreises, und sucht den Parkpunkt bis 1,50 m vor der Tür (hinter einem
+  offenen Türblatt). An erfundenen Fluren: Parkpunkt ab 0,90 m Breite; mit
+  Türblatt neben der Öffnung in Räumen ab etwa 2,0 m (vorher nie). Tests
+  mit Gegenprobe grün. Nicht geprüft: Fahrten in der Simulation, Grundrisse
+  mit Türblättern, der Roboter (KONZEPT 10.34, Nachtrag).
 - **In der Cloud als Nächstes:** das Zurücksetzen so ändern, dass es auch
   aus dem Stand an der Tür und bei belegtem Haltebereich greift (in K-6q
-  hätte es 0-mal von 22 gegriffen); den Platzbedarf des Einparkens senken
-  (hängt am Haltebereich des Kollisionsmonitors); beides auf Grundrissen
-  mit schmalen Fluren prüfen. Nichts davon ist gebaut.
+  hätte es 0-mal von 22 gegriffen); die Grundriss-Familie um Türblätter,
+  Möbel neben Türen und schmale Flure erweitern und beides dort fahren.
 - **Offen:** Ursache der Sensor-Aussetzer.
 - **Nächster Schritt:** Christopher übergibt K-6r einem Jetson-Agenten und
   lädt den Bericht `~/handkartierung_bericht_k6r.md` hoch.
