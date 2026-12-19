@@ -526,6 +526,17 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 19.12.2026, Handkartierung **K-6s** (12:35 bis 12:55, **ohne
+Build, mit Antrieb, am Boden im Labor**): Arbeitskopie per `git pull
+--ff-only` von `c46b41f` auf `348bea8` (Einparken-Regel und Unterlagen;
+nichts davon ist gebaut). Ein Durchgang FK-L über
+`freikommen_probe.launch.py` (0,389 m gerade rückwärts), beendet mit genau
+einem SIGINT. Danach, ohne Antrieb und ohne Start: Karte der Fassung
+`wohnung/20261207T140133130753Z-2a35c5c2672e` mit `karte_export.py` nach
+`~/amadeus_karte_export.json` exportiert (nur gelesen). Neu am Jetson:
+`$SH_PR/k6s/`, der Bericht `~/handkartierung_bericht_k6s.md` und die
+Exportdatei. Rückfall: diese Dateien löschen.
+
 Nachtrag 19.12.2026, Handkartierung **K-6r** (11:46 bis 12:10, **ohne
 Build, mit Antrieb, nur aufgebockt**): Arbeitskopie per `git pull
 --ff-only` von `3e3faff` auf `c46b41f` (nur Unterlagen); Release

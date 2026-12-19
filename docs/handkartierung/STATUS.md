@@ -1,5 +1,20 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (abends): K-6s ausgeführt (am Boden);
+[Archiv](archiv/20261219-k6s-zuruecksetzen-am-boden/). Die Karte der
+Laborwohnung liegt der Cloud-Sitzung vor. Kein Auftrag am Roboter.**
+- **K-6s:** ein Durchgang ohne Abbruch: 0,389 m gerade zurück, seitlich
+  0,002 m, Drehung 0,5 Grad, Räder gleich angelaufen, Nachlauf höchstens
+  0,008 m; Christopher: „alles gut“. Mit K-6r ist die Antriebsprobe
+  rückwärts gemessen. `RUECKWAERTS_PROBE` ist noch nicht gesetzt (eigener
+  Commit im Schutzbereich, zusammen mit dem Umbau des Auslösers).
+- **Karte:** exportiert mit `karte_export.py` und von Christopher
+  hochgeladen (Karte, sechs Räume mit Fahrzielen). Sie liegt nur im
+  Arbeitsordner der Sitzung (KONZEPT 10.36).
+- **Nächster Schritt:** der Haltepunkt (KONZEPT 10.35), zuerst die Prüfung
+  eines Punkts als Regel ohne ROS, auf erfundenen Grundrissen und an der
+  echten Karte als Gegenprobe.
+
 **19.12.2026 (abends): Die Karte der Laborwohnung darf in die Simulation**
 (Christopher: „… nutze doch die orginale Karte … Du darfst sie nutzen da es
 eine extra für Robotertests aufgebaute Umgebung ist …“, KONZEPT 10.36).
@@ -9,9 +24,7 @@ eine extra für Robotertests aufgebaute Umgebung ist …“, KONZEPT 10.36).
 - **Unverändert:** nichts Echtes ins Repository; kein Wert der Wohnung im
   Code; erfundene Grundrisse zuerst, die echte Karte als Gegenprobe.
 - **Nicht gebaut:** Welt der Simulation aus einem Raster; der Haltepunkt.
-- **Nächster Schritt:** Christopher lässt am Jetson die Karte exportieren
-  (ohne Antrieb, Prompt im Chat) und lädt `~/amadeus_karte_export.json`
-  hoch. K-6s bleibt der aktuelle Auftrag mit Antrieb.
+- Erledigt (Eintrag oben).
 
 **19.12.2026 (nachmittags): Auftrag K-6s festgehalten; danach der
 Haltepunkt in der App** (Christopher: „Schreibe mir erst den Prompt fürs
@@ -27,8 +40,7 @@ Probefahren mit zurücksetzen und danach bauen wir das mit dem Haltepunkt.
 - **Offen bleibt:** Beleg `RUECKWAERTS_PROBE` (Commit nach K-6s), Umbau des
   Auslösers für das Zurücksetzen an der Tür, Haltebereich des
   Kollisionsmonitors, Sensor-Aussetzer.
-- **Nächster Schritt:** Christopher übergibt K-6s einem Jetson-Agenten und
-  lädt den Bericht `~/handkartierung_bericht_k6s.md` hoch.
+- Erledigt (Eintrag oben).
 
 **19.12.2026 (mittags): K-6r ausgeführt (aufgebockt);
 [Archiv](archiv/20261219-k6r-antriebsprobe-rueckwaerts/). Kein Auftrag am
