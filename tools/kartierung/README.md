@@ -1751,6 +1751,34 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Aufzeichner in eigener Domäne (liest nur, keine Dienste, `/cmd_vel` nur
   mitlesend „best effort“, die dauerhaft gesendete Karte kommt an).
 
+### Laserbild im Stand messen (K-6t, 20.12.2026)
+
+`laserbild_messen.py` misst, bevor jemand eine Durchfahrt anlernt (KONZEPT
+2.43, 10.38), wie ruhig die Führung am Laserbild mit dem echten Laser ist.
+Es liest nur (Laser und TF), sendet nichts und schreibt nur die
+Ergebnisdatei. Amadeus steht; aus den ersten fünf Scans entsteht ein
+Laserbild der Stelle, jeder weitere wird darauf ausgerichtet. Was dabei als
+Korrektur herauskommt, ist Zittern.
+
+```bash
+python3 tools/kartierung/laserbild_messen.py --dauer 30 --ausgabe DIR/laserbild.json
+```
+
+Ausgabe (nur Streuungen und Anteile, keine Koordinaten): Rate, Strahlen und
+Rauschen des Lasers; Zittern der Führung vor, quer und in der Drehung und
+ob es über der Grenze fürs Nachführen des Knotens liegt (1 cm); Rechenzeit;
+Fangbereich (dieselben Scans mit absichtlich falscher Schätzung); Schwanken
+der Ortung auf der Karte und der Odometrie. „UNGÜLTIG“, wenn sich Amadeus
+laut Odometrie bewegt hat oder zu wenig Wand in 3 m liegt. Braucht
+`robot_navigation` aus dem geladenen Release (und `scipy`).
+
+Die Aufnahme selbst ist der Knoten `durchfahrt_aufnahme` (Paket
+`robot_navigation`): Dienste `durchfahrt_aufnahme/beginnen`, `fertig`,
+`verwerfen` (std_srvs/Trigger), Parameter `kennung`, `name`,
+`durchfahrten_ordner`. Er hat keinen Ausgang für Fahrbefehle. Einen Start,
+der Fernbedienung und Ortung auf der gespeicherten Karte verbindet, gibt es
+noch nicht.
+
 ### Antriebsprobe Richtungswechsel, aufgebockt (K-6h, 11.12.2026)
 
 `antriebsprobe_richtung.py` misst, ob ein ESS23-RS einen Vorzeichenwechsel

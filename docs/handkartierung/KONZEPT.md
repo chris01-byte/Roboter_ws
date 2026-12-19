@@ -1400,6 +1400,57 @@ ein Feld im Betrieb ein- und ausschalten (`<Feld>.enabled`).
 Laserbild; Störfälle in der Durchfahrt (Mensch im Streifen, Tür anders als
 beim Anlernen) nur im Knotentest, nicht in der Fahrt.
 
+### 2.43 Anlernen vorbereitet: Aufnahme, Vorschau des Schutzes, Messung im Stand (19./20.12.2026)
+
+Gebaut in der Cloud, am Roboter nichts gelaufen (10.38).
+
+**Aufnahme (`durchfahrt_aufnahme`, Knoten):** Er hört zu, während ein Mensch
+fährt: Lage auf der gespeicherten Karte (TF) und Laser. Drei Dienste
+(beginnen, fertig, verwerfen), Stand als Thema. Bei „fertig“ bereitet er den
+Weg auf, baut das Laserbild, prüft (2.41) und speichert zur Karte, wenn das
+Urteil gut ist. **Er hat keinen Ausgang für Fahrbefehle** (im Test geprüft).
+Er beginnt nur mit gebundener Karte, bekannter Lage, frischem Laser und
+sicherem Standort (`/localization/ready`). War der Standort unterwegs einmal
+nicht sicher oder fehlte die Lage länger als 1 s, speichert er nicht. Das
+Laserbild nimmt er mit der Lage **zum Zeitstempel des Scans** auf: Im ersten
+Test lagen Bildpunkte bis 38 cm neben der Wand, weil beim Drehen der Scan
+mit der jetzigen statt der damaligen Lage verrechnet wurde.
+
+**Vorschau des Schutzes (Stufe D-2b):** Aus Weg und Laserbild sagt die
+Prüfung vorher, wo der heutige Schutz hielte: eine Wand im Haltebereich vor
+Amadeus (Kollisionsmonitor) oder näher als Polster und ein Feld der
+Kostenkarte an der Kontur (Regler, 4,5 cm). Gegen die acht gerechneten
+Lehrfahrten aus 2.42 traf sie die Simulation: Bogen in die Nische der Küche
+„Kollisionsmonitor nach 0,7 m“ (dort hielt er), Bad „Regler nach 0,6 bis
+0,7 m“; für die geraden, mittigen Linien nichts. Bad hinaus sagt sie nicht
+vorher (dort scheitert der enge Anfang, nicht der Weg).
+
+**Messung im Stand (`tools/kartierung/laserbild_messen.py`):** Liest nur.
+Aus den ersten Scans entsteht ein Laserbild der Stelle, jeder weitere Scan
+wird darauf ausgerichtet. Amadeus steht, also ist jede Korrektur Zittern.
+Dazu: Rauschen des Lasers je Strahl, Dauer eines Umlaufs, Rechenzeit,
+Schwanken der Ortung auf der Karte und der Fangbereich (dieselben Scans mit
+absichtlich falscher Schätzung). Ergebnis nur als Streuungen, ohne
+Koordinaten.
+
+**Befund beim Bauen (Grenze der Führung aus 2.42):** Mit einer Schätzung,
+die bis 6 cm und 3° falsch ist, findet die Führung auf 1,5 mm zurück. Mit
+13 cm und 6° rastet sie in einem erfundenen Flur rund 11 cm längs der
+Flurwände falsch ein und meldet trotzdem „gilt“: Im Flur halten nur die
+Türpfosten und der Raum dahinter die Richtung längs der Wände. In der Fahrt
+fiele das in den meisten Fällen auf (der verschobene Weg läge im Türrahmen:
+Streifen belegt, kein Weg), sicher ist das nicht. Festgehalten als Test, der
+umschlägt, sobald es behoben ist. **Offen vor der ersten Fahrt (D-4):** die
+Führung so ändern, dass sie in einer Richtung ohne Halt nicht berichtigt
+oder nicht gilt.
+
+**Nicht geprüft:** alles am Roboter (Build unter Humble, echter Laser,
+echte Ortung, Rechenzeit am Jetson); ein Scan wird nicht nach der Bewegung
+während seines Umlaufs entzerrt (bei 0,1 s Umlauf und langsamer Fahrt
+wenige Millimeter, beim schnellen Drehen mehr); der Anlern-Start
+(Fernbedienung mit Ortung auf der gespeicherten Karte) und der Teil in der
+App sind nicht gebaut.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -3092,6 +3143,32 @@ passt soweit“. Das ist die Zustimmung zum Grundsatz und zur Reihenfolge der
 Stufen. Der Bau des Durchfahrtmodus (Stufe D-2) bleibt ein eigener Commit
 im Schutzbereich mit eigener Prüfung; Stufe D-1 ändert keinen Schutz. Eine
 Fahrt am Roboter braucht wie immer eine eigene Freigabe.
+
+### 10.38 Entscheidung: Anlernen am Roboter vorbereiten (19.12.2026)
+
+**Anlass:** Nach Stufe D-2a (2.42) nannte der Agent drei mögliche nächste
+Schritte. **Entscheidung des Projektinhabers** (wörtlich): „Anlernen am
+Roboter“.
+
+**Umsetzung (Agent), in dieser Reihenfolge:**
+
+1. In der Cloud: Aufnahme beim Anlernen, Vorschau des Schutzes, Messung im
+   Stand (2.43).
+2. Am Jetson **ohne Antrieb** (Auftrag K-6t): neuer Build, Tests unter
+   Humble, Raumfahrt-Start mit Einparken (lädt der Baum mit der Wahl des
+   Reglers, gibt es beide Regler?), Messung im Stand vor den engen Türen,
+   Aufnahme im Stand.
+3. Der Anlern-Start: Fernbedienung wie in der Kartiersitzung, dazu Ortung
+   auf der gespeicherten Karte und die Aufnahme; kein Nav2, kein Fahrtor,
+   kein Kollisionsmonitor. **Der Mensch mit der Fernbedienung ist die
+   Sicherung, wie in der Kartiersitzung; das braucht eine eigene,
+   festgehaltene Freigabe mit Bereich und Bedingungen** (AGENTS.md §7) und
+   ist nicht gebaut.
+4. Danach erst Fahrten auf dem angelernten Weg (D-4), mit eigener Freigabe;
+   vorher die Grenze der Führung aus 2.43.
+
+**Nicht entschieden:** die Freigabe für die Handfahrt beim Anlernen; ob das
+Anlernen später in der App oder zuerst über die Kommandozeile bedient wird.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -1,5 +1,26 @@
 # Handkartierung in der App – aktueller Status
 
+**20.12.2026: Anlernen am Roboter vorbereitet (KONZEPT 2.43, 10.38);
+Auftrag K-6t (ohne Antrieb) festgehalten, noch nicht ausgeführt.**
+- **Entschieden (19.12.2026, Christopher):** „Anlernen am Roboter“.
+- **Gebaut (Cloud):** Aufnahme beim Anlernen (Knoten `durchfahrt_aufnahme`:
+  hört zu, während ein Mensch fährt, prüft und speichert die Durchfahrt zur
+  Karte; kein Ausgang für Fahrbefehle), Vorschau des Schutzes (wo hielten
+  Kollisionsmonitor oder Regler auf dem angelernten Weg; trifft die
+  Simulation aus 2.42), Messung im Stand (`laserbild_messen.py`: Zittern
+  der Führung und der Ortung, Rauschen des Lasers, Fangbereich).
+- **Befund beim Bauen:** Die Führung am Laserbild findet bei einer bis 6 cm
+  und 3° falschen Schätzung auf 1,5 mm zurück; bei 13 cm und 6° rastet sie
+  in einem erfundenen Flur rund 11 cm längs der Wände falsch ein und meldet
+  trotzdem „gilt“. Vor der ersten Fahrt auf einem angelernten Weg zu
+  beheben.
+- **Nicht gebaut:** der Anlern-Start (Fernbedienung mit Ortung auf der
+  gespeicherten Karte) und der Teil in der App. Die Handfahrt beim Anlernen
+  braucht eine eigene, festgehaltene Freigabe.
+- **Nächster Schritt:** K-6t am Jetson (`AUFTRAG.md`): neuer Build, Tests
+  unter Humble, Start mit Einparken, Messung im Stand an drei Stellen,
+  Aufnahme im Stand. Am Jetson liegt bis dahin `k6q-20261218_2332`.
+
 **19.12.2026 (nachts): Stufe D-2a der angelernten Durchfahrt gebaut und
 gemessen: Führung am Laserbild (KONZEPT 2.42). Kein Auftrag am Roboter.**
 - **Gebaut (nur mit `einparken:=true`, Schutz unverändert):** Zu einer
@@ -2030,9 +2051,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag **K-6p** (festgehalten am 14.12.2026, `AUFTRAG.md`) am Jetson
-ausführen: Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P), Räder
-frei in der Luft, Werkzeug `freikommen_probe.py` (KONZEPT 10.24);
-freigegeben erst mit Christophers Antwort „Probe freigegeben“ auf
-Nachricht A. Danach FK-L im freien Labor, dann Raumfahrten mit
-`--freikommen`.
+Auftrag **K-6t** (festgehalten am 20.12.2026, `AUFTRAG.md`) am Jetson
+ausführen, **ohne Antrieb**: neuer Build, Tests unter Humble, Raumfahrt-Start
+mit Einparken, Messung der Führung am Laserbild im Stand an drei Stellen,
+Aufnahme im Stand (KONZEPT 10.38). Danach in der Cloud: Anlern-Start und,
+nach eigener Freigabe für die Handfahrt, das Anlernen.
