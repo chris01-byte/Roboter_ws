@@ -14,6 +14,7 @@ Kommandozeile:
   Standort (/localization/ready).
 - ``durchfahrt_aufnahme/fertig``: Aufnahme endet; der Weg wird geprüft und,
   wenn das Urteil gut ist, unter den Parametern ``kennung`` und ``name``
+  (gelesen beim Beginnen; Werkzeug: tools/kartierung/anlernen.py)
   gespeichert (eine vorhandene Durchfahrt derselben Kennung wird ersetzt). Die
   Antwort nennt Urteil, Grund und den Hinweis der Schutz-Vorschau, ohne
   Koordinaten.
@@ -93,6 +94,11 @@ class DurchfahrtAufnahme(Node):
         self._strecke = 0.0
         self._seit_bild = math.inf
         self._unsicher = False               # Standort war in der Aufnahme einmal nicht sicher
+        self._unsicher_mal = 0               # wie oft er unsicher wurde (für den Bericht)
+        self._unsicher_s = 0.0               # wie lange zusammen (Takte)
+        self._war_sicher = True
+        self._kennung = ''                   # beim Beginnen festgehalten
+        self._name = ''
         self._ohne_lage_seit = None
         self._bild_marke = None              # Stempel des zuletzt aufgenommenen Scans
         self._letztes = None
@@ -213,13 +219,15 @@ class DurchfahrtAufnahme(Node):
                 if self._ohne_lage_seit is None:
                     self._ohne_lage_seit = time.monotonic()
                 elif time.monotonic() - self._ohne_lage_seit > LAGE_ALTER_MAX_S:
-                    self._unsicher = True
+                    self._unsicher_takt()
             return
+        sicher = self._standort_sicher()
         with self._schloss:
             self._ohne_lage_seit = None
-        if not self._standort_sicher():
-            with self._schloss:
-                self._unsicher = True
+            if sicher:
+                self._war_sicher = True
+            else:
+                self._unsicher_takt()
         with self._schloss:
             bild_faellig = self._seit_bild >= AUFNAHME_M
         if bild_faellig:
@@ -240,15 +248,26 @@ class DurchfahrtAufnahme(Node):
         if melden:
             self._melden()
 
+    def _unsicher_takt(self):
+        """Ein Takt ohne sicheren Standort (unter dem Schloss)."""
+        self._unsicher = True
+        self._unsicher_s += TAKT_S
+        if self._war_sicher:
+            self._unsicher_mal += 1
+        self._war_sicher = False
+
     def _beginnen(self, _anfrage, antwort):
         with self._schloss:
             karte, abdruck, zustand = self._karte, self._abdruck, self._zustand
         grund = None
         kennung = str(self.get_parameter('kennung').value)
+        name = str(self.get_parameter('name').value)
         if zustand == NIMMT_AUF:
             grund = 'Eine Aufnahme läuft schon.'
         elif not haltepunkt.KENNUNG.fullmatch(kennung):
             grund = 'Parameter kennung fehlt oder ist ungültig (unter ihr wird gespeichert).'
+        elif len(name) > haltepunkt.NAME_MAX:
+            grund = f'Parameter name ist länger als {haltepunkt.NAME_MAX} Zeichen.'
         elif karte is None or abdruck is None:
             grund = 'Keine gespeicherte Karte gebunden.'
         elif self._lage() is None:
@@ -264,7 +283,9 @@ class DurchfahrtAufnahme(Node):
             self._zustand = NIMMT_AUF
             self._lagen, self._aufnahmen = [], []
             self._strecke, self._seit_bild, self._unsicher = 0.0, math.inf, False
+            self._unsicher_mal, self._unsicher_s, self._war_sicher = 0, 0.0, True
             self._ohne_lage_seit = None
+            self._kennung, self._name = kennung, name
         self._melden()
         self.get_logger().info('Aufnahme begonnen.')
         antwort.success, antwort.message = True, 'Aufnahme läuft. Langsam hindurchfahren.'
@@ -288,10 +309,15 @@ class DurchfahrtAufnahme(Node):
             self._zustand = BEREIT
             lagen, aufnahmen = list(self._lagen), list(self._aufnahmen)
             unsicher, karte, abdruck = self._unsicher, self._karte, self._abdruck
+            mal, dauer = max(self._unsicher_mal, int(unsicher)), self._unsicher_s
+            kennung, name = self._kennung, self._name
             self._lagen, self._aufnahmen = [], []
-        kennung = str(self.get_parameter('kennung').value)
-        name = str(self.get_parameter('name').value)
         ergebnis = self._auswerten(lagen, aufnahmen, unsicher, karte, abdruck, kennung, name)
+        ergebnis['standort_unsicher_mal'] = mal
+        ergebnis['standort_unsicher_s'] = round(dauer, 1)
+        if unsicher:
+            ergebnis['text'] += (f' (Standort {mal}-mal nicht sicher, zusammen etwa '
+                                 f'{dauer:.1f} s)'.replace('.', ','))
         with self._schloss:
             self._letztes = ergebnis
         self._melden()
@@ -351,6 +377,8 @@ class DurchfahrtAufnahme(Node):
             stand = {'schema': SCHEMA, 'zustand': self._zustand, 'lagen': len(self._lagen),
                      'strecke_m': round(self._strecke, 2), 'laserbilder': len(self._aufnahmen),
                      'standort_unsicher': self._unsicher, 'karte': self._abdruck is not None,
+                     'kennung': self._kennung if self._zustand == NIMMT_AUF else '',
+                     'name': self._name if self._zustand == NIMMT_AUF else '',
                      'letztes': self._letztes}
         self._stand.publish(String(data=json.dumps(stand, ensure_ascii=False)))
 

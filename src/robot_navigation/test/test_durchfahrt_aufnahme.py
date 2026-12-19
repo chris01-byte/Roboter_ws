@@ -249,9 +249,12 @@ def test_standort_unterwegs_unsicher_dann_nicht_gespeichert(anlage):
     anlage.fahre(lagen[150:])
     antwort = anlage.rufe('fertig')
     assert not antwort.success and 'Standort' in antwort.message
+    assert '(Standort 1-mal nicht sicher, zusammen etwa ' in antwort.message
     assert not df.datei_fuer(ORDNER, abdruck).exists()
     assert anlage.warte(lambda: anlage.stand[-1]['letztes'] is not None)
-    assert anlage.stand[-1]['letztes']['urteil'] is None
+    letztes = anlage.stand[-1]['letztes']
+    assert letztes['urteil'] is None and letztes['standort_unsicher_mal'] == 1
+    assert letztes['standort_unsicher_s'] > 0.0
 
 
 def test_lage_faellt_unterwegs_aus_dann_nicht_gespeichert(anlage):
@@ -292,6 +295,27 @@ def test_nicht_bewegt_und_verwerfen(anlage):
     assert anlage.stand[-1]['zustand'] == da.BEREIT or anlage.warte(
         lambda: anlage.stand[-1]['zustand'] == da.BEREIT)
     assert not df.datei_fuer(ORDNER, abdruck).exists()
+
+
+def test_kennung_und_name_gelten_ab_dem_beginnen(anlage):
+    """Wer Kennung oder Namen während der Aufnahme ändert, ändert nicht, wohin sie
+    gespeichert wird; ein zu langer Name wird beim Beginnen abgelehnt."""
+    from rclpy.parameter import Parameter
+    from robot_navigation import haltepunkt as hp
+    lagen = lehrfahrt()
+    abdruck = anlage.startklar(lagen)
+    anlage.beginne()
+    assert anlage.warte(lambda: anlage.stand[-1]['kennung'] == 'kueche')
+    anlage.knoten.set_parameters([Parameter('kennung', value='anders'),
+                                  Parameter('name', value='Anders')])
+    anlage.fahre(lagen)
+    assert anlage.rufe('fertig').success
+    (eintrag,) = df.laden(df.datei_fuer(ORDNER, abdruck), abdruck)
+    assert eintrag['id'] == 'kueche' and eintrag['name'] == 'Flur in die Küche'
+    anlage.knoten.set_parameters([Parameter('kennung', value='lang'),
+                                  Parameter('name', value='x' * (hp.NAME_MAX + 1))])
+    antwort = anlage.rufe('beginnen')
+    assert not antwort.success and 'name' in antwort.message
 
 
 def test_gleiche_kennung_ersetzt_andere_durchfahrten_bleiben(anlage):
