@@ -117,6 +117,9 @@ VORSCHLAG_MAX_M = 2.00
 VORSCHLAG_SCHRITT_M = 0.10
 
 # Ablage
+# Blickrichtung in der Ablage: -π bis π; was durch Runden (App, Vorschlag) bis so weit
+# darüber liegt, wird zurückgeführt, nicht abgelehnt.
+GIER_RUNDUNG_RAD = 0.01
 SCHEMA = 'amadeus_haltepunkte 1'
 ORDNER_VORGABE = '~/.local/share/amadeus/haltepunkte'
 ANZAHL_MAX = 64
@@ -130,6 +133,11 @@ NUR_AUSGERICHTET = 'nur ausgerichtet'
 STEHT_NICHT = 'steht nicht'
 KEINE_DURCHFAHRT = 'keine Durchfahrt voraus'
 STREIFT = 'streift'
+
+
+def winkel(a: float) -> float:
+    """Richtung auf -π bis π zurückgeführt."""
+    return math.atan2(math.sin(a), math.cos(a))
 
 
 def _rechteck(vorn: float, hinten: float, halb: float, schritt: float):
@@ -277,7 +285,7 @@ def einrasten(karte: Gitter, punkt: Punkt, gier: float) -> Optional[Tuple[Punkt,
     n_gier = RASTE_GIER_GRAD // RASTE_GIER_SCHRITT_GRAD
     n_quer = int(round(RASTE_QUER_M / RASTE_QUER_SCHRITT_M))
     for kg in sorted(range(-n_gier, n_gier + 1), key=abs):
-        blick = gier + math.radians(kg * RASTE_GIER_SCHRITT_GRAD)
+        blick = winkel(gier + math.radians(kg * RASTE_GIER_SCHRITT_GRAD))
         stelle = durchfahrt_voraus(karte, punkt, blick)
         if stelle is None:
             continue
@@ -465,7 +473,8 @@ def datei_fuer(ordner, fingerabdruck: str) -> Path:
 
 def eintrag_pruefen(eintrag) -> Dict:
     """Ein Haltepunkt: id (Buchstaben, Ziffern, _ und -), name (Text), x, y (endlich),
-    gier (-π bis π). Rückgabe nur mit diesen Schlüsseln."""
+    gier (-π bis π; bis GIER_RUNDUNG_RAD darüber zurückgeführt). Rückgabe nur mit diesen
+    Schlüsseln."""
     if not isinstance(eintrag, dict):
         raise AblageFehler('Haltepunkt ist kein Objekt')
     kennung = eintrag.get('id')
@@ -480,8 +489,9 @@ def eintrag_pruefen(eintrag) -> Dict:
         if isinstance(wert, bool) or not isinstance(wert, (int, float)) or not math.isfinite(wert):
             raise AblageFehler(f'Haltepunkt {kennung}: {schluessel} fehlt oder ist keine Zahl')
         werte[schluessel] = float(wert)
-    if not -math.pi - 1e-9 <= werte['gier'] <= math.pi + 1e-9:
+    if abs(werte['gier']) > math.pi + GIER_RUNDUNG_RAD:
         raise AblageFehler(f'Haltepunkt {kennung}: gier außerhalb von -π bis π')
+    werte['gier'] = winkel(werte['gier'])
     return {'id': kennung, 'name': name, **werte}
 
 

@@ -211,6 +211,19 @@ def test_einrasten_laesst_einen_guten_punkt_stehen():
     assert math.hypot(x - TUER_X, y - 1.5) <= 0.02 and gier == pytest.approx(NORD, abs=0.02)
 
 
+def test_einrasten_blick_bleibt_im_bereich():
+    """Tür nach Westen (Blick um π, Grundriss gedreht): Der eingerastete Blick liegt
+    in -π..π und die Ablage nimmt ihn. (Gegenprobe auf einem erfundenen Grundriss:
+    Ein Vorschlag mit 3,1444 wurde von der Ablage abgelehnt.)"""
+    g = karte(np.ascontiguousarray(np.rot90(flur(), 1)))
+    e = hp.einrasten(g, (2.75, 3.0), math.pi - 0.01)
+    assert e is not None
+    p, blick = e
+    assert -math.pi <= blick <= math.pi
+    assert math.cos(blick) < -0.999                                      # nach Westen
+    assert hp.eintrag_pruefen(halt(x=p[0], y=p[1], gier=blick))['gier'] == pytest.approx(blick)
+
+
 def test_einrasten_findet_nichts_ohne_durchfahrt_in_reichweite():
     g = karte(flur())
     assert hp.einrasten(g, (1.0, 1.55), 0.0) is None
@@ -406,6 +419,9 @@ def test_ablage_lehnt_fehlerhaftes_ab(tmp_path):
     for eintrag in falsch:
         with pytest.raises(hp.AblageFehler):
             hp.speichern(pfad, ABDRUCK, [eintrag])
+    # gerundet knapp über π (wie aus der App): zurückgeführt, nicht abgelehnt
+    nah = hp.eintrag_pruefen(dict(halt(), gier=3.1416))
+    assert -math.pi <= nah['gier'] <= math.pi and math.cos(nah['gier']) < -0.999
     with pytest.raises(hp.AblageFehler, match='einmal'):
         hp.speichern(pfad, ABDRUCK, [halt(), halt()])
     with pytest.raises(hp.AblageFehler, match='höchstens'):
