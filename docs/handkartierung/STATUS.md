@@ -1,5 +1,19 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (mittags): K-6r ausgeführt (aufgebockt);
+[Archiv](archiv/20261219-k6r-antriebsprobe-rueckwaerts/). Kein Auftrag am
+Roboter.**
+- **Gemessen:** In 15 Wiederholungen (Phasen S, V, K) liefen beide Räder
+  rückwärts gleich an (Unterschied höchstens 0,05 s, Grenze 0,20 s),
+  Nachlauf höchstens 0,010 m, der Kollisionsmonitor reicht rückwärts durch.
+- **Abbruch in Phase A (1 von 5):** „Laser sieht Bewegung (nicht
+  beurteilbar)“. Der Laser konnte zweimal hintereinander nichts schätzen;
+  eine Bewegung hat er nicht gemessen. Nach dem Auftrag ist der Durchgang
+  damit **kein Beleg**; `RUECKWAERTS_PROBE` bleibt ungesetzt.
+- **Offen (Christopher):** den Durchgang gelten lassen oder die Probe
+  wiederholen; und sein Vorschlag vom 19.12.2026, schwierige Durchfahrten
+  über einen Haltepunkt zu lösen, den man in der App setzt.
+
 **19.12.2026 (nach K-6q): zuerst das Zurücksetzen in der Praxis; Auftrag
 K-6r festgehalten** (Christopher: „Ich würde jetzt einmal erst zurücksetzen,
 gerne in der Praxis probieren. … einparken müsste er in meiner Wohnung
@@ -28,8 +42,7 @@ locker können. … Und dann könnten wir mal beides zusammen testen“, KONZEPT
   Ecke, Türblätter, Möbel neben Türen und schmale Flure erweitern und
   beides dort fahren.
 - **Offen:** Ursache der Sensor-Aussetzer.
-- **Nächster Schritt:** Christopher übergibt K-6r einem Jetson-Agenten und
-  lädt den Bericht `~/handkartierung_bericht_k6r.md` hoch.
+- K-6r ist ausgeführt (Eintrag oben).
 
 **19.12.2026: K-6q ausgeführt (mit Antrieb, neuer Build) und ausgewertet;
 [Archiv](archiv/20261218-k6q-feine-felder-einparken/), KONZEPT 2.38. Kein

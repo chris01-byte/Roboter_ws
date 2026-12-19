@@ -526,6 +526,15 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 19.12.2026, Handkartierung **K-6r** (11:46 bis 12:10, **ohne
+Build, mit Antrieb, nur aufgebockt**): Arbeitskopie per `git pull
+--ff-only` von `3e3faff` auf `c46b41f` (nur Unterlagen); Release
+`k6q-20261218_2332` unverändert. `freikommen_probe.launch.py` zum ersten
+Mal gestartet (Kette ab dem Glätter ohne Fahrtor), ein Durchgang FK-P,
+Abbruch in Phase A, beendet mit genau einem SIGINT. Neu am Jetson:
+`$SH_PR/k6r/` (Prüfordner von `k6q.env`) und der Bericht
+`~/handkartierung_bericht_k6r.md`. Rückfall: diese Dateien löschen.
+
 Nachtrag 18./19.12.2026, Handkartierung **K-6q** (18.12. 23:28 bis 00:45
 und 19.12. 10:27 bis 11:00, **mit Build, mit Antrieb**): Arbeitskopie per
 `git pull --ff-only` von `23b2492` auf `3e3faff`; neues Release
