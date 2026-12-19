@@ -2917,6 +2917,33 @@ Umsetzung (Agent):
 - **Nicht gebaut:** die Welt der Simulation aus einem Raster (bisher baut
   sie Welten nur aus erfundenen Grundrissen).
 
+### 10.37 Entscheidung: Richtung „Durchfahrt anlernen“ (19.12.2026)
+
+**Anlass:** Nach dem Prüfbericht Laborwohnung (2.40) gehen Küche und Bad mit
+keiner Variante verlässlich. Beobachtung des Projektinhabers (wörtlich):
+„aber wenn ich den Roboter mit dem Controller steuere komme ich immer zu 100%
+durch die Türen!“ Der Platz reicht also; es scheitert daran, wie die
+Software selbst fährt und prüft. (Am selben Tag genannt, nicht entschieden:
+Ein späterer Roboter soll 62 cm breit sein und durch dieselbe Küchentür
+müssen. Zuerst die Lösung für Amadeus.)
+
+**Entscheidung des Projektinhabers** (wörtlich): „Ja die Durchfahren erlernen
+wäre jetzt am sinnvollsten, wie würde man das am besten umsetzen? […]
+Erstelle und bespreche ein gutes Konzept!“
+
+**Umsetzung (Agent):** Entwurf in
+[ENTWURF_DURCHFAHRT.md](ENTWURF_DURCHFAHRT.md): Der Mensch fährt die
+schwierige Stelle einmal mit der Fernbedienung vor; Amadeus speichert den
+Weg zur Karte, fährt später zum Anfang (dort ist Platz zum Drehen) und
+wiederholt ihn im Schritttempo. Der Haltepunkt (10.35) ist der Sonderfall
+„gerade Linie“ und bleibt.
+
+**Nicht entschieden:** der Schutz in der Durchfahrt (Entwurf Abschnitt 4:
+nichts abschalten, aber den festen Haltebereich und die Kollisionsprüfung
+des Reglers dort durch genaue Prüfungen ersetzen). Das ändert
+Schutzbereiche und braucht eine eigene Entscheidung vor dem Bau. Gebaut ist
+nichts.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

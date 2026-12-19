@@ -1,5 +1,17 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (nachts): Richtung „Durchfahrt anlernen“ entschieden (KONZEPT
+10.37); [Entwurf](ENTWURF_DURCHFAHRT.md) zur Besprechung. Nichts gebaut,
+kein Auftrag am Roboter.**
+- **Idee:** Christopher kommt mit der Fernbedienung durch jede Tür. Er fährt
+  eine schwierige Stelle einmal vor, Amadeus speichert den Weg zur Karte,
+  fährt später zum Anfang und wiederholt ihn im Schritttempo.
+- **Offen (eigene Entscheidung):** der Schutz in der Durchfahrt. Entwurf:
+  nichts abschalten; den festen Haltebereich und „collision ahead“ dort
+  durch Korridorprüfung, „Annäherung“ und Spurtreue ersetzen.
+- **Nächster Schritt:** Christopher bespricht den Entwurf; danach Stufe D-1
+  (nur Cloud, Schutz unverändert).
+
 **19.12.2026 (spät): Haltepunkt in der Fahrt gebaut; Haltepunkt, Einparken
 und Zurücksetzen auf der Karte der Laborwohnung simuliert
 ([Prüfbericht](PRUEFBERICHT_LABORWOHNUNG.md), KONZEPT 2.40). Kein Auftrag am
