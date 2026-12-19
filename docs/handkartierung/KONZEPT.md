@@ -1327,6 +1327,79 @@ echte Lehrfahrt von Hand (sie zittert mehr und ist weniger mittig als die
 gerechnete); das Anlernen selbst (Aufnahme, App); wie genau die
 Lokalisierung am Roboter ist.
 
+### 2.42 Angelernte Durchfahrt, Stufe D-2a: Führung am Laserbild (Simulation, 19.12.2026)
+
+Gebaut nach 2.41: Zu einer Durchfahrt gehört jetzt das **Laserbild** (was der
+Laser beim Anlernen entlang des Wegs sah). In der Fahrt legt Amadeus den
+Laser darauf, kennt so seinen Standort zum angelernten Weg und setzt den Weg
+für den Regler danach (`laserbild.py`, Knoten `tuerweg_planer`). **Der
+Schutz ist weiter unverändert.** In der Simulation erzeugt der Lehrer das
+Laserbild; die Aufnahme beim Anlernen ist nicht gebaut. 28 gültige Fahrten,
+keine Berührung (kleinster Abstand 4,5 cm).
+
+**Gemessen auf der Karte der Laborwohnung** (je Richtung zwei Rauschmuster):
+
+| | D-1 (ohne Führung) | D-2a, Lehrer 1 (Bogen) | D-2a, Lehrer 2 (Bogen, dann gerade und mittig) |
+|---|---|---|---|
+| Küche hinein | 3 von 4 | 0 von 2 | **2 von 2** |
+| Küche hinaus | 4 von 4 | 2 von 2 | **2 von 2** |
+| Bad hinein | 1 von 4 | 0 von 2 | **2 von 2** |
+| Bad hinaus | 0 von 4 | 0 von 2 | 0 von 2 |
+
+- **Die Führung wirkt:** Amadeus lag im Mittel (Median je Fahrt) 0,1 bis
+  0,5 cm neben dem angelernten Weg (D-1: 0,1 bis 3,5 cm). Die Führung
+  berichtigte den Standort im Mittel um 1,0 bis 3,8 cm, höchstens 5,3 cm; 96
+  bis 100 % der Laserpunkte passten zum Laserbild. Der Weg wurde je Fahrt
+  rund achtmal neu gesetzt.
+- **Kein falscher Alarm mehr:** „Durchfahrt belegt“ 0-mal (D-1 auf erfundenen
+  Grundrissen: 9-mal in drei Fahrten).
+- **Jetzt entscheidet die Linie der Lehrfahrt:**
+  - Lehrer 2 (im Freien einbiegen, dann gerade und mittig durch die
+    Engstelle): Küche in beiden Richtungen und Bad hinein gelingen, in der
+    Küche ohne ein einziges „collision ahead“ und ohne Halt des
+    Kollisionsmonitors.
+  - Lehrer 1 (ein Bogen bis in die Nische): Genau auf dieser Linie hält der
+    Kollisionsmonitor in der Küche nach 0,73 m, mit dem Körper 10,1 cm vor
+    der Wand (sein Haltebereich reicht 12 cm vor die Kontur). In D-1 kam
+    Amadeus dort durch, weil er wegen des Standortfehlers eine andere Linie
+    fuhr. Im Bad lässt diese Linie 5,5 cm; dort hält der Regler.
+- **Bad hinaus** gelingt mit keinem Lehrer: Im Bad ist für Anfang und
+  Ausrichten zu wenig Platz (einmal „Ankunft am Anfang nicht frei“, sonst
+  Halt nach 0,65 bis 0,85 m).
+
+**Gegenprobe auf zwei erfundenen Grundrissen** (dieselben Lehrfahrten wie in
+2.41, jetzt mit Laserbild): 9 von 12 angekommen (D-1: 8 von 12; Einparken
+allein: 9 von 11). Berichtigt wurden dort bis 8,4 cm. Zwei der drei
+gescheiterten Fahrten endeten an Türen ohne angelernte Durchfahrt oder am
+Regler.
+
+**Nachgelesen in den Quellen von Nav2 Humble** (nicht am Roboter geprüft):
+Der Baum kennt dort den Knoten zur Wahl des Reglers, und `FollowPath`
+übernimmt einen Wechsel des Reglers während der Fahrt. Der Kollisionsmonitor
+kennt die Aktion `approach` (mit der Kontur aus `footprint_topic`) und kann
+ein Feld im Betrieb ein- und ausschalten (`<Feld>.enabled`).
+
+**Folgerungen (Agent):**
+
+1. Mit Führung am Laserbild und einer Lehrfahrt, die im Freien einbiegt und
+   dann gerade und mittig durch die Engstelle geht, gelingen in der
+   Simulation Küche (beide Richtungen) und Bad hinein, ohne einen Schutz zu
+   ändern.
+2. Ob ein angelernter Weg mit dem heutigen Schutz fahrbar ist, lässt sich aus
+   Weg und Laserbild vorhersagen (liegt eine Wand im Haltebereich oder zu nah
+   an der gepolsterten Kontur?). Das gehört in die Prüfung beim Anlernen,
+   damit die App sagen kann: „hier würde Amadeus anhalten, gerader und
+   mittiger fahren“.
+3. Der Durchfahrtmodus des Schutzes (10.37) bleibt nötig für Stellen, an
+   denen auch die beste Linie nicht reicht (Bad hinaus, Bögen dicht an
+   Wänden). Technisch ist er unter Humble machbar; er ist nicht gebaut.
+4. Die größte offene Frage ist jetzt die Wirklichkeit: ein echter Laser, eine
+   von Hand gefahrene Lehrfahrt, die Lokalisierung am Roboter.
+
+**Nicht geprüft:** am Roboter; mit einer echten Lehrfahrt und einem echten
+Laserbild; Störfälle in der Durchfahrt (Mensch im Streifen, Tür anders als
+beim Anlernen) nur im Knotentest, nicht in der Fahrt.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

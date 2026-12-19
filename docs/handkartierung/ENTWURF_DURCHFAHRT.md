@@ -152,6 +152,8 @@ auf etwa 2 bis 3 cm wiederholen, den ganzen Weg lang. Zwei Fehlerquellen:
 | Stufe | Wo | Inhalt | Schutz |
 |---|---|---|---|
 | D-1 | Cloud | Datenformat und Ablage, Regel (glätten, prüfen, zuordnen), Knoten (Etappe „angelernter Weg“), ruhige Reglereinstellung. Simulation: Wie genau folgt er? Wo hält der heutige Schutz? **Gebaut und gemessen 19.12.2026 (KONZEPT 2.41): Küche 7 von 8, Bad 1 von 8.** | unverändert |
-| D-2 | Cloud | Zuerst die Führung am Laserbild vom Anlernen (Abschnitt 5; nach D-1 nötig), darauf Korridorprüfung und Spurtreue; dann der Durchfahrtmodus des Schutzes (Abschnitt 4). Simulation: Küche und Bad je Richtung, Störfälle (Kiste im Streifen, Tür halb zu, Standort springt), erfundene Grundrisse | Grundsatz bestätigt (10.37); eigener Commit, eigene Prüfung |
+| D-2a | Cloud | Führung am Laserbild vom Anlernen (Abschnitt 5). **Gebaut und gemessen 19.12.2026 (KONZEPT 2.42): mit einer Lehrfahrt, die gerade und mittig durch die Engstelle geht, Küche 4 von 4 und Bad hinein 2 von 2; Bad hinaus 0.** | unverändert |
+| D-2b | Cloud | Vorschau des Schutzes beim Anlernen: Aus Weg und Laserbild vorhersagen, wo Kollisionsmonitor oder Regler halten würden, damit die App eine bessere Linie verlangen kann | unverändert |
+| D-2c | Cloud | Durchfahrtmodus des Schutzes (Abschnitt 4) für Stellen, an denen die beste Linie nicht reicht; unter Humble machbar (Feld des Kollisionsmonitors im Betrieb schaltbar, Aktion `approach`), offen bleibt, wer umschaltet und wie der Rückfall bei Ausfall gesichert ist. Störfälle in der Fahrt | Grundsatz bestätigt (10.37); eigener Commit, eigene Prüfung |
 | D-3 | Jetson ohne Antrieb | Streuung des Standorts vor den Türen messen; Anlern-Sitzung und App | – |
 | D-4 | Jetson mit Antrieb | Anlernen durch Christopher, dann Fahrten; zuerst an einer abgesteckten breiteren Engstelle | eigene Freigabe |

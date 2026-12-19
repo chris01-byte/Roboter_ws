@@ -1,5 +1,22 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (nachts): Stufe D-2a der angelernten Durchfahrt gebaut und
+gemessen: Führung am Laserbild (KONZEPT 2.42). Kein Auftrag am Roboter.**
+- **Gebaut (nur mit `einparken:=true`, Schutz unverändert):** Zu einer
+  Durchfahrt gehört das Laserbild vom Anlernen; Amadeus bestimmt seinen
+  Standort daran und setzt den Weg danach; ohne passendes Laserbild, mit
+  etwas im Streifen oder neben der Spur gibt es keinen Weg.
+- **Gemessen (Simulation):** Amadeus liegt im Mittel 0,1 bis 0,5 cm neben dem
+  angelernten Weg (vorher bis 3,5 cm). Mit einer Lehrfahrt, die gerade und
+  mittig durch die Engstelle geht: Küche 4 von 4, Bad hinein 2 von 2, Bad
+  hinaus 0 von 2. Mit einem Bogen dicht an der Wand hält der
+  Kollisionsmonitor. Keine Berührung.
+- **Nicht gebaut:** Aufnahme beim Anlernen (Fernbedienung, Laserbild, App),
+  Vorschau des Schutzes (D-2b), Durchfahrtmodus des Schutzes (D-2c). Am
+  Jetson liegt weiter `k6q-20261218_2332`.
+- **Nächster Schritt (Vorschlag):** D-2b (Vorschau des Schutzes), dann das
+  Anlernen am Roboter ohne Antrieb vorbereiten (D-3); D-2c für Bad hinaus.
+
 **19.12.2026 (nachts): Stufe D-1 der angelernten Durchfahrt gebaut und in
 der Simulation gemessen (KONZEPT 2.41, 10.37;
 [Entwurf](ENTWURF_DURCHFAHRT.md)). Kein Auftrag am Roboter.**
