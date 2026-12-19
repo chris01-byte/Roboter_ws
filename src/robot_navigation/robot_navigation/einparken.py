@@ -285,6 +285,27 @@ def ist_geparkt(lage: Tuple[float, float, float], ziel_etappe: Punkt, gier_achse
     return weit <= toleranz_xy + rand and winkel <= toleranz_gier + rand
 
 
+# Noch auf der geraden Strecke vom Parkpunkt (oder Haltepunkt) durch die Tür: so weit
+# neben der Achse und so weit hinter dem Parkpunkt (Zieltoleranz des Reglers mit Rand);
+# ab HINDURCH_ENDE_M vor dem Punkt dahinter gilt die Strecke als gefahren.
+HINDURCH_RAND_M = 0.30
+HINDURCH_ENDE_M = 0.05
+
+
+def noch_hindurch(punkt: Punkt, park: Dict) -> bool:
+    """Ist Amadeus noch auf der geraden Strecke vom Parkpunkt durch die Tür (park wie
+    von einparken_plan): zwischen Parkpunkt (bis HINDURCH_RAND_M dahinter) und dem Punkt
+    hinter der Tür, höchstens HINDURCH_RAND_M neben der Achse? Dann geht es bei neuer
+    Planung von hier gerade weiter, nicht zurück zum Parkpunkt."""
+    ax, ay = park['achse']
+    px, py = park['park']
+    dx, dy = punkt[0] - px, punkt[1] - py
+    laengs = dx * ax + dy * ay
+    quer = abs(dx * ay - dy * ax)
+    ende = (park['hinter'][0] - px) * ax + (park['hinter'][1] - py) * ay
+    return -HINDURCH_RAND_M <= laengs < ende - HINDURCH_ENDE_M and quer <= HINDURCH_RAND_M
+
+
 def _engstellen_zusammengefasst(karte: Gitter, weg: Sequence[Punkt]):
     """Engstellen wie beim Türweg; dicht folgende in einer Linie als eine, und
     die Nummern derer, die dann noch dicht folgen."""

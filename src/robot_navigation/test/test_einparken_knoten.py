@@ -278,9 +278,45 @@ def test_nach_dem_parken_gerade_hindurch_und_weiter_zum_ziel(anlage):
     assert all(abs(x - TUER_X) < 0.03 for x, _y in p[:k + 1])
     assert p[-1] == pytest.approx(ZIEL)
     assert gier(antwort.result.path.poses[-1]) == pytest.approx(0.7, abs=1e-6)
-    assert anlage.knoten._etappe is None
+    # gemerkt wird nur die Tür, durch die er fährt (kein Parkpunkt mehr)
+    etappe = anlage.knoten._etappe
+    assert etappe['park'] is None and etappe['hindurch_von']['mitte'] == park['mitte']
     assert anlage.warte(lambda: anlage.stand and anlage.stand[-1]['etappen_hindurch'] == 1)
     assert anlage.stand[-1]['letzter']['hindurch'] is True
+
+
+def test_neu_geplant_beim_hindurchfahren_gerade_weiter(anlage):
+    """Plant der Baum neu, während Amadeus nach dem Parken gerade durch die Tür fährt
+    (etwa weil der Planer den Weg in der enge Tür für ungültig hält), geht es von hier
+    gerade weiter. Vorher plante der Knoten ihn zurück zum Parkpunkt, und die Fahrt
+    pendelte (Gegenprobe auf einem erfundenen Grundriss und an der Küchentür der
+    Laborwohnung, Simulation 19.12.2026)."""
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    anlage.plane()
+    # 0,25 m weiter auf der Achse, Planer findet von hier nicht durch die Tür
+    anlage.lage(park['park'][0] + 0.02, park['park'][1] + 0.25, math.pi / 2)
+    anlage.planer.versperrt = lambda start, ziel: start is None
+    antwort = anlage.plane()
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    p = punkte(antwort)
+    assert p[0] == pytest.approx((park['park'][0] + 0.02, park['park'][1] + 0.25), abs=0.01)
+    assert p[-1] == pytest.approx(ZIEL)
+    assert min(y for _x, y in p) >= park['park'][1] + 0.25 - 1e-6    # nicht zurück
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True)
+    assert anlage.warte(lambda: anlage.stand[-1]['etappen_hindurch'] == 2)
+    # hinter der Tür angekommen: wie immer der Planer
+    anlage.planer.versperrt = lambda start, ziel: False
+    anlage.lage(park['hinter'][0], park['hinter'][1] + 0.1, math.pi / 2)
+    anlage.plane()
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is not True)
+    # weit neben der Achse (versetzt): nicht mehr hindurch
+    anlage.knoten._etappe = dict(anlage.knoten._etappe or {}, ziel=ZIEL, park=None,
+                                 hindurch_von=park, ende=ZIEL, gier_achse=None, punkte=0,
+                                 rahmen='map')
+    anlage.lage(park['park'][0] + 0.6, park['park'][1] + 0.1, math.pi / 2)
+    assert not tp.hindurch_noch(anlage.knoten._etappe, anlage.knoten._roboterlage('map'))
 
 
 def test_am_parkpunkt_erst_planen_wenn_er_still_steht(anlage):

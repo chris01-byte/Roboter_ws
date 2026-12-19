@@ -436,6 +436,26 @@ def test_geparkt_dann_gerade_hindurch_und_weiter_zum_ziel():
     assert len(befund) == 1                       # die Tür nur einmal, nicht noch „nah“
 
 
+def test_noch_hindurch_zwischen_parkpunkt_und_punkt_dahinter():
+    """Nach dem Parken fährt er gerade durch die Tür; plant der Knoten unterwegs neu,
+    geht es von hier gerade weiter, solange er zwischen Parkpunkt und dem Punkt
+    dahinter ist und nah an der Achse (sonst plante er ihn zurück zum Parkpunkt)."""
+    _t, _b, park = plan(flur())
+    ax, ay = park['achse']
+    px, py = park['park']
+    ende = (park['hinter'][0] - px) * ax + (park['hinter'][1] - py) * ay
+
+    def bei(laengs, quer=0.0):
+        return (px + laengs * ax - quer * ay, py + laengs * ay + quer * ax)
+    assert ep.noch_hindurch(bei(0.0), park)
+    assert ep.noch_hindurch(bei(ende / 2, 0.05), park)
+    assert ep.noch_hindurch(bei(-ep.HINDURCH_RAND_M + 0.01), park)       # Zieltoleranz
+    assert not ep.noch_hindurch(bei(-ep.HINDURCH_RAND_M - 0.05), park)   # weit davor
+    assert not ep.noch_hindurch(bei(ende - ep.HINDURCH_ENDE_M + 0.01), park)  # gefahren
+    assert not ep.noch_hindurch(bei(ende + 0.3), park)
+    assert not ep.noch_hindurch(bei(0.2, ep.HINDURCH_RAND_M + 0.05), park)   # daneben
+
+
 def test_geparkt_an_einer_tuer_die_nicht_mehr_auf_dem_weg_liegt():
     d = flur()
     _t, _b, park = plan(d)

@@ -216,6 +216,14 @@ def ist_etappe(pfad, etappe) -> bool:
     return math.hypot(p.x - etappe['ende'][0], p.y - etappe['ende'][1]) < 1e-3
 
 
+def hindurch_noch(etappe, lage_jetzt) -> bool:
+    """Fährt Amadeus gerade durch die Tür, an deren Parkpunkt die Etappe begann
+    (einparken.noch_hindurch)?"""
+    return (etappe is not None and etappe.get('hindurch_von') is not None
+            and lage_jetzt is not None
+            and einparken.noch_hindurch(lage_jetzt[:2], etappe['hindurch_von']))
+
+
 def gleiches_ziel(etappe, ziel) -> bool:
     p = ziel.pose.position
     return (etappe is not None
@@ -487,7 +495,7 @@ class TuerwegPlaner(Node):
         True, wenn gewartet wurde und er still steht."""
         with self._schloss:
             etappe = self._etappe
-        if not gleiches_ziel(etappe, ziel):
+        if not gleiches_ziel(etappe, ziel) or etappe['park'] is None:
             return False
         rahmen = ziel.header.frame_id or 'map'
         vorher = self._roboterlage(rahmen)
@@ -508,9 +516,10 @@ class TuerwegPlaner(Node):
         return False
 
     def _hindurch_weg(self, anfrage, auftrag):
-        """Steht Amadeus am Parkpunkt der Etappe zu diesem Ziel und ist die gerade
-        Strecke bis hinter die Tür frei: Ergebnis des Planers ab dort, mit dem Weg
-        gerade hindurch davor. Sonst None (dann plant der Planer wie immer).
+        """Steht Amadeus am Parkpunkt der Etappe zu diesem Ziel (oder fährt er schon
+        gerade durch die Tür, hindurch_noch) und ist die gerade Strecke bis hinter die
+        Tür frei: Ergebnis des Planers ab dort, mit dem Weg gerade hindurch davor.
+        Sonst None (dann plant der Planer wie immer).
 
         So hängt die Fahrt durch die enge Tür nicht davon ab, ob der Planer selbst
         hindurch findet (er rechnet mit einem Kreis um Amadeus, der an der Tür
@@ -523,12 +532,18 @@ class TuerwegPlaner(Node):
             return None
         rahmen = anfrage.goal.header.frame_id or 'map'
         jetzt = self._roboterlage(rahmen)
-        if jetzt is None or not self._erledigt(etappe, jetzt):
+        if jetzt is None:
+            return None
+        if self._erledigt(etappe, jetzt):
+            durch = etappe['park']
+        elif hindurch_noch(etappe, jetzt):
+            durch = etappe['hindurch_von']
+        else:
             return None
         karte, kosten, grund = self._gitter(rahmen)
         if grund is not None:
             return None
-        hinter = tuple(etappe['park']['hinter'])
+        hinter = tuple(durch['hinter'])
         neu = tuerweg.neue_hindernisse(kosten, karte)
         if einparken.gerade_frei(karte, neu, jetzt[:2], hinter) is not None:
             return None
@@ -576,7 +591,10 @@ class TuerwegPlaner(Node):
     def _erledigt(self, etappe, lage_jetzt) -> bool:
         """Ist die Etappe zum Parkpunkt beendet? Wie die Zielprüfung des Reglers;
         steht Amadeus still (Drehung steckt fest), auch mit Restwinkel bis
-        einparken.GIER_OHNE_DREHEN_RAD."""
+        einparken.GIER_OHNE_DREHEN_RAD. Eine Etappe ohne Parkpunkt (nach dem Parken bis
+        zum Ziel) ist nie beendet."""
+        if etappe.get('park') is None:
+            return False
         if einparken.ist_geparkt(lage_jetzt, etappe['ende'], etappe['gier_achse'],
                                  self.toleranz_xy, self.toleranz_gier):
             return True
@@ -609,15 +627,22 @@ class TuerwegPlaner(Node):
         if gleiches_ziel(vorige, anfrage.goal):
             if self._erledigt(vorige, lage_jetzt):
                 geparkt = vorige['park']
-            elif einparken.ist_geparkt(lage_jetzt, vorige['ende'], vorige['gier_achse'],
-                                       self.toleranz_xy, math.pi):
+            elif vorige['park'] is not None and einparken.ist_geparkt(
+                    lage_jetzt, vorige['ende'], vorige['gier_achse'], self.toleranz_xy,
+                    math.pi):
                 # am Parkpunkt, aber noch nicht zur Tür gedreht (neu geplant, während
                 # er drehte): dieselbe Etappe ab hier, der Regler dreht fertig
                 return self._noch_drehen(vorige, weg[0], rahmen, stempel)
+            elif hindurch_noch(vorige, lage_jetzt):
+                # neu geplant, während er gerade durch die Tür fährt (etwa weil der
+                # Planer den Weg in der Tür für ungültig hielt): von hier gerade weiter,
+                # nicht zurück zum Parkpunkt
+                geparkt = vorige['hindurch_von']
         ziel = (anfrage.goal.pose.position.x, anfrage.goal.pose.position.y)
         # schon unterwegs zum Parkpunkt der vorigen Etappe: dort bleibt er
         unterwegs = (vorige['park']['mitte']
-                     if geparkt is None and gleiches_ziel(vorige, anfrage.goal) else None)
+                     if geparkt is None and gleiches_ziel(vorige, anfrage.goal)
+                     and vorige['park'] is not None else None)
         ausschliessen: List[Punkt] = []
         gier_fest = None            # tatsächliche Ankunft aus dem vorigen Durchlauf
         halte = self._haltepunkte_holen()
@@ -682,13 +707,16 @@ class TuerwegPlaner(Node):
             pfad.poses[-1] = lage(punkte[-1], rahmen, stempel, gier_achse)
             self._etappe_setzen({'ziel': ziel, 'park': park, 'ende': punkte[-1],
                                  'gier_achse': gier_achse, 'punkte': len(punkte),
-                                 'rahmen': rahmen})
+                                 'rahmen': rahmen, 'hindurch_von': geparkt})
             self._zaehlen('etappen_parkpunkt')
             if park.get('haltepunkt'):
                 self._zaehlen('etappen_haltepunkt')
         else:
             pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
-            self._etappe_setzen(None)
+            # nach dem Parken bis zum Ziel: gemerkt wird nur die Tür, durch die er fährt
+            self._etappe_setzen(None if geparkt is None else {
+                'ziel': ziel, 'park': None, 'ende': punkte[-1], 'gier_achse': None,
+                'punkte': len(punkte), 'rahmen': rahmen, 'hindurch_von': geparkt})
         if geparkt is not None:
             self._zaehlen('etappen_hindurch')
         was = ('bis zum Ziel' if park is None
