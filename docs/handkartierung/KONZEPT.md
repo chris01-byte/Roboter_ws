@@ -2700,6 +2700,53 @@ Problem?“
   nicht nötig. Christophers Beschreibung ist eine Gegenprobe, kein Wert im
   Code.
 
+### 10.35 Entscheidung: Zurücksetzen am Boden proben, danach der Haltepunkt in der App (19.12.2026)
+
+**Anlass:** K-6q und K-6r (2.38, Archiv K-6r) und der Befund „Tür in der
+Ecke“ (10.34, Nachtrag 2). Christopher schlug vor (wörtlich): „Meinst du es
+wäre sinnvoller jetzt an solchen schwierigen Punkten einen Haltepunkt für
+den Roboter vorzugeben damit er sicher die Durchfahrt schafft anstatt immer
+mehr den code fine zu tunen? Das könnte man ja in der App festlegen und das
+kann auch später der Kunde.“ Der Agent hielt das für den besseren Weg: Das
+Wissen über die Wohnung steht dann in den Daten der Wohnung (wie Raumnamen
+und Fahrziele), der Code bleibt allgemein (10.14).
+
+**Entscheidung des Projektinhabers** (wörtlich): „Schreibe mir erst den
+Prompt fürs Probefahren mit zurücksetzen und danach bauen wir das mit dem
+Haltepunkt. Jedoch müssen wir aufpassen, dass wir den Haltepunkt recht nah
+an die Wand bekommen. Nicht wie jetzt in der App, wenn ich ein Fahrziel
+auswähle, bin ich sehr stark eingegrenzt, weil ich halt nicht zu nah an der
+Wand den Punkt setzen kann. Das muss beim Haltepunkt anders sein, da er an
+den schwierigen Stellen wie an Türen immer Wände oder irgendwas in der Nähe
+ist, muss ich trotzdem den Punkt setzen können. Sonst bringt das Ganze ja
+nichts.“
+
+Umsetzung (Agent):
+
+- **Zuerst K-6s** (AUFTRAG.md): das Zurücksetzen am Boden, Programm FK-L
+  der Antriebsprobe: im freien Labor 0,40 m gerade rückwärts, höchstens
+  drei Durchgänge. Nachricht A nennt Christopher, dass der Durchgang auf
+  dem Bock (K-6r) mit einem Abbruch endete und kein Beleg ist; mit „Probe
+  freigegeben“ lässt er die Probe am Boden trotzdem zu. Das selbständige
+  Zurücksetzen an einer Tür ist damit noch nicht am Roboter: Es braucht den
+  Beleg per Commit, den Umbau des Auslösers (10.34) und einen neuen Build.
+- **Danach der Haltepunkt** in der App: ein Punkt mit Blickrichtung je
+  schwieriger Durchfahrt. Führt ein Weg durch diese Durchfahrt, fährt
+  Amadeus zuerst zum Haltepunkt, dreht in die Blickrichtung und fährt gerade
+  hindurch (die Etappen des Einparkens, mit dem Punkt vom Menschen statt aus
+  der Regel).
+- **Vorgabe „nah an der Wand“:** Für den Haltepunkt gilt nicht die Grenze
+  des Fahrziels (0,50 m Freiraum rundum). Setzbar ist er überall, wo
+  Amadeus in der Blickrichtung steht, ohne mit der gepolsterten Kontur
+  etwas zu berühren, und von wo die gerade Strecke durch die Durchfahrt
+  frei ist. Ob er dort auch drehen kann, prüft die Software getrennt und
+  sagt es in der App, mit dem Grund und dem fehlenden Platz. Die Prüfung
+  darf nicht wegfallen (seitlich und hinten schützt Amadeus nichts), aber
+  sie darf nicht strenger sein, als Amadeus Platz braucht.
+- **Bleibt bestehen:** die Regel des Einparkens als Ergänzung für Türen ohne
+  Haltepunkt; die Frage nach dem Haltebereich des Kollisionsmonitors (10.23,
+  Weg B) für Stellen, an denen er nirgends drehen kann; die Sensor-Aussetzer.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

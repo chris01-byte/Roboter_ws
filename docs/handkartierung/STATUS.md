@@ -1,5 +1,22 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (nachmittags): Auftrag K-6s festgehalten; danach der
+Haltepunkt in der App** (Christopher: „Schreibe mir erst den Prompt fürs
+Probefahren mit zurücksetzen und danach bauen wir das mit dem Haltepunkt.
+…“, KONZEPT 10.35).
+- **[Auftrag K-6s](AUFTRAG.md):** Zurücksetzen am Boden (Programm FK-L): im
+  freien Labor 0,40 m gerade rückwärts, höchstens drei Durchgänge, ohne
+  Build auf dem Release von K-6q; freigegeben erst mit „Probe freigegeben“
+  auf Nachricht A. Die Nachricht nennt, dass K-6r mit einem Abbruch endete.
+- **Danach in der Cloud:** Haltepunkt mit Blickrichtung, in der App
+  setzbar, auch nah an Wänden (Grenze ist die Kontur, nicht die 0,50 m des
+  Fahrziels); die Software prüft beim Setzen und sagt, ob und warum nicht.
+- **Offen bleibt:** Beleg `RUECKWAERTS_PROBE` (Commit nach K-6s), Umbau des
+  Auslösers für das Zurücksetzen an der Tür, Haltebereich des
+  Kollisionsmonitors, Sensor-Aussetzer.
+- **Nächster Schritt:** Christopher übergibt K-6s einem Jetson-Agenten und
+  lädt den Bericht `~/handkartierung_bericht_k6s.md` hoch.
+
 **19.12.2026 (mittags): K-6r ausgeführt (aufgebockt);
 [Archiv](archiv/20261219-k6r-antriebsprobe-rueckwaerts/). Kein Auftrag am
 Roboter.**
