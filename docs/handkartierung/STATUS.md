@@ -16,10 +16,17 @@ locker können. … Und dann könnten wir mal beides zusammen testen“, KONZEPT
   Türblatt neben der Öffnung in Räumen ab etwa 2,0 m (vorher nie). Tests
   mit Gegenprobe grün. Nicht geprüft: Fahrten in der Simulation, Grundrisse
   mit Türblättern, der Roboter (KONZEPT 10.34, Nachtrag).
+- **Tür in der Ecke** (Christopher: neben der Küchentür steht direkt eine
+  Wand): An erfundenen Fluren findet auch die umgebaute Regel dort keinen
+  Parkpunkt, solange die Querwand näher als etwa 20 cm an der Zarge steht.
+  Auf der Achse kann Amadeus dort nicht drehen (Haltebereich 43 cm nach
+  vorn, 9 cm Luft zur Wand). Dafür bleiben das Zurücksetzen und der
+  Haltebereich des Kollisionsmonitors (KONZEPT 10.34, Nachtrag 2).
 - **In der Cloud als Nächstes:** das Zurücksetzen so ändern, dass es auch
   aus dem Stand an der Tür und bei belegtem Haltebereich greift (in K-6q
-  hätte es 0-mal von 22 gegriffen); die Grundriss-Familie um Türblätter,
-  Möbel neben Türen und schmale Flure erweitern und beides dort fahren.
+  hätte es 0-mal von 22 gegriffen); die Grundriss-Familie um Tür in der
+  Ecke, Türblätter, Möbel neben Türen und schmale Flure erweitern und
+  beides dort fahren.
 - **Offen:** Ursache der Sensor-Aussetzer.
 - **Nächster Schritt:** Christopher übergibt K-6r einem Jetson-Agenten und
   lädt den Bericht `~/handkartierung_bericht_k6r.md` hoch.

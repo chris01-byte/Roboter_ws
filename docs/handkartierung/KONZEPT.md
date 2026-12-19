@@ -2672,6 +2672,34 @@ steht im Code.
   Grundrisse mit Türblättern und Möbeln in der Simulation (die Familie
   muss dafür wachsen); der Roboter.
 
+Nachtrag 2 vom 19.12.2026 (Agent). Christopher (wörtlich): „Du kannst dir
+ja meine Karte anschauen, aber direkt neben der Küchentür ist eine Wand,
+Das heißt, nach der Türzage kommt direkt die Wand. Ist das vielleicht das
+Problem?“
+
+- **Ja, das ist ein allgemeiner Fall, und er erklärt die Meldung.** An
+  erfundenen Fluren (1,2 bis 2,0 m breit) mit einer Querwand direkt neben
+  der Öffnung („Tür in der Ecke“): kein Parkpunkt, solange die Wand näher
+  als etwa 20 cm an der Zarge steht, bei jeder Flurbreite, auch mit der
+  heute umgebauten Regel. Ab etwa 20 cm findet sie einen.
+- **Grund:** Auf der Achse einer 68-cm-Tür bleiben zur Querwand 9 cm neben
+  der Kontur. Parallel zur Wand passt Amadeus; drehen kann er dort nicht,
+  weil der Haltebereich des Kollisionsmonitors 43 cm nach vorn reicht. Er
+  müsste neben der Achse drehen (mindestens etwa 19 cm daneben) und sich
+  dann auf rund 70 cm Anlauf seitlich einfädeln, immer wenige Zentimeter
+  vor dem Haltebereich. Das ist rechnerisch knapp möglich und passt zu dem,
+  was am Roboter zu sehen war: mal durch, meist nicht, und besser von
+  weiter weg. Ohne den vorgezogenen Haltebereich (nur die Kontur, 33 cm)
+  genügten etwa 10 cm neben der Achse.
+- **Folge:** Für Türen in einer Ecke hilft das Einparken auf der Achse
+  nicht. Es bleiben das Zurücksetzen (neu ansetzen statt stehen bleiben)
+  und der Haltebereich des Kollisionsmonitors (10.23, Weg B; eigene
+  Entscheidung). Die Familie für die Simulation bekommt „Tür in der Ecke“
+  als eigenen Fall, neben Türblatt, Möbel und schmalem Flur.
+- **Zur Karte:** Sie bleibt nach 10.25 zu Hause; für diese Frage war sie
+  nicht nötig. Christophers Beschreibung ist eine Gegenprobe, kein Wert im
+  Code.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
