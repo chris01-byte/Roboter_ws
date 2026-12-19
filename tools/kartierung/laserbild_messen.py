@@ -234,8 +234,8 @@ def text(b):
                      f'{"JA" if zi["ueber_nachfuehr_grenze"] else "nein"}')
         for g in f['fang']:
             z.append(f'Fangbereich: Schätzung {g["vor_cm"]} cm vor, {g["quer_cm"]} cm quer und '
-                     f'{g["versatz_grad"]}° falsch -> gilt bei {100 * (g["gilt_anteil"] or 0):.0f} %, Restfehler '
-                     f'höchstens {g["rest_fehler_mm_max"]} mm und {g["rest_fehler_grad_max"]}°')
+                     f'{g["versatz_grad"]}° falsch -> gilt bei '
+                     f'{100 * (g["gilt_anteil"] or 0):.0f} %, Restfehler höchstens {g["rest_fehler_mm_max"]} mm und {g["rest_fehler_grad_max"]}°')
     for name, schluessel in (('Ortung auf der Karte', 'ortung'), ('Odometrie', 'odometrie')):
         o = b.get(schluessel)
         z.append(f'{name}: keine Lage empfangen' if o is None else
