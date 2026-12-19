@@ -1690,7 +1690,8 @@ class RasterWelt(RaumfahrtWelt):
         i = np.floor((np.asarray(x) - self._r_ursprung[0]) / self._r_fein).astype(int)
         j = np.floor((np.asarray(y) - self._r_ursprung[1]) / self._r_fein).astype(int)
         innen = (i >= 0) & (j >= 0) & (i < self._r_fest.shape[1]) & (j < self._r_fest.shape[0])
-        return np.clip(i, 0, self._r_fest.shape[1] - 1), np.clip(j, 0, self._r_fest.shape[0] - 1), innen
+        return (np.clip(i, 0, self._r_fest.shape[1] - 1), np.clip(j, 0, self._r_fest.shape[0] - 1),
+                innen)
 
     def raster_abstand(self, x, y):
         """Abstand der Punkte zur nächsten festen Fläche der Karte (0 in ihr, außerhalb 0)."""

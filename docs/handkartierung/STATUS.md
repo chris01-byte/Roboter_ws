@@ -1,5 +1,28 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (spät): Haltepunkt in der Fahrt gebaut; Haltepunkt, Einparken
+und Zurücksetzen auf der Karte der Laborwohnung simuliert
+([Prüfbericht](PRUEFBERICHT_LABORWOHNUNG.md), KONZEPT 2.40). Kein Auftrag am
+Roboter.**
+- **Gebaut:** Haltepunkt in der Fahrt (Ablage je Karte, Zuordnung, Etappe,
+  Einfahrt, Knoten, Start; nur mit `einparken:=true`), Simulation auf einer
+  gespeicherten Karte (RasterWelt). Drei Fehler, die erst die Fahrten
+  zeigten, behoben mit Tests (`0a786d6`, `d67e565`, `f562a77`; der letzte
+  betrifft jedes Einparken). Navigation, Start, Missionen, Kartierung: 3657
+  Tests bestanden.
+- **Ergebnis:** Die Simulation trifft den Roboter (K-6q). Labor und
+  Wohnzimmer gehen in jeder Variante; Küche und Bad in keiner verlässlich
+  (je 1 bis 2 von 8). Der Haltepunkt bringt Amadeus genau auf die Linie
+  (Median 2,4 cm, 1,6°), aber die Linie hat dort nur 8,0 bzw. 6,8 cm Luft,
+  und in die Küche verhindert der Haltebereich beim Drehen die Anfahrt.
+  Haltepunkte überall schaden (erfundene Grundrisse: 5 von 12 gegen 9 von 11
+  mit Einparken allein).
+- **Nicht gebaut:** App für den Haltepunkt. Am Jetson liegt weiter
+  `k6q-20261218_2332` (ohne Haltepunkt und ohne die drei Korrekturen).
+- **Nächster Schritt:** Christopher entscheidet: (a) App für den Haltepunkt,
+  (b) „Annäherung“ im Kollisionsmonitor zuerst in der Simulation auf dieser
+  Karte prüfen, (c) neuer Build mit den Korrekturen an den Jetson.
+
 **19.12.2026 (abends): K-6s ausgeführt (am Boden);
 [Archiv](archiv/20261219-k6s-zuruecksetzen-am-boden/). Die Karte der
 Laborwohnung liegt der Cloud-Sitzung vor. Kein Auftrag am Roboter.**

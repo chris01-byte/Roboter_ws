@@ -1201,6 +1201,60 @@ richtet den Blick aus. An der Karte:
 einem Raster bauen; Knoten, Ablage und App für den Haltepunkt gibt es noch
 nicht.
 
+### 2.40 Haltepunkt, Einparken und Zurücksetzen auf der Karte der Laborwohnung (Simulation, 19.12.2026)
+
+Ausführlich im [Prüfbericht Laborwohnung](PRUEFBERICHT_LABORWOHNUNG.md); hier
+das Wichtigste. Gefahren in der Simulation auf der gespeicherten Karte
+(RasterWelt, Wände 2 cm zurückgesetzt), 103 gültige Fahrten, dazu 40 auf zwei
+erfundenen Grundrissen; keine Berührung.
+
+**Gemessen:**
+
+- **Die Simulation trifft den Roboter:** Küche und Bad scheitern meist, an
+  denselben Stellen und mit denselben Meldungen wie in K-6q („collision
+  ahead“, „Planer fand keinen Weg“, Einparken nie vor diesen Türen,
+  Zurücksetzen fast nie zugelassen); Labor und Wohnzimmer gelingen immer.
+- **Küche und Bad, 8 Fahrten je Variante:** heute 2, Einparken 1,
+  Zurücksetzen 1, Haltepunkte 1, Kombinationen je 1 von 4. Labor und
+  Wohnzimmer je 4 von 4.
+- **Haltepunkt:** Für alle zehn engen Stellen (je Richtung) gibt es einen
+  guten Vorschlag, sieben sind aus jeder Richtung anfahrbar. Am Haltepunkt
+  steht Amadeus genau (43 Ankünfte: seitlich Median 2,4 cm, höchstens
+  6,2 cm; Blick Median 1,6°, höchstens 5°).
+- **Warum Küche und Bad trotzdem scheitern:** Auf der geraden Linie bleiben
+  der Kontur an der Küche 8,0 cm, am Bad 6,8 cm (Labor, Wohnzimmer 12 bis
+  14,5 cm); beim Anfahren schwenkt Amadeus bis 9° aus und läuft bis 5,6 cm
+  neben die Linie, dann hält der Regler („collision ahead“). In die Küche
+  wird der Haltepunkt nie freigegeben: Vor der Nische ist nirgends Platz
+  für den Drehkreis mit Haltebereich (0,43 statt 0,53 m); ohne den
+  Haltebereich beim Drehen wäre er aus jeder Richtung anfahrbar.
+- **Zurücksetzen:** 29 Anfragen, eine Rückfahrt (0,19 m gerade, sauber).
+- **Gegenprobe:** Auf zwei erfundenen Grundrissen kam Amadeus mit Einparken
+  allein 9- von 11-mal an, mit Haltepunkten an allen engen Stellen 5- von
+  12-mal. Haltepunkte vor Durchgängen, die er ohnehin schafft, führten ihn in
+  Ecken.
+- **Drei Fehler im neuen Code**, erst in der Fahrt sichtbar, behoben mit
+  Tests: Einfahrt nah am Start (`0a786d6`), Blickrichtung über π (`d67e565`),
+  Neuplanung während „gerade hindurch“ schickte Amadeus zurück zum Parkpunkt
+  oder Haltepunkt (`f562a77`, betrifft jedes Einparken).
+
+**Folgerungen (Agent):**
+
+1. Der Haltepunkt ist richtig gebaut und allgemein, aber ein gezieltes
+   Werkzeug: nur an Stellen, die sonst scheitern, und nur, wo die gerade
+   Linie genug Luft hat (in der Simulation um 12 cm je Seite). Die App soll
+   das vor dem Speichern zeigen.
+2. Für Küche und Bad dieser Wohnung liegt der Hebel in der Schutzkette: der
+   Haltebereich beim Drehen (Weg B „Annäherung“, 10.23) und die
+   Kollisionsprüfung des Reglers in der geraden Durchfahrt. Eigene
+   Entscheidung, eigener Commit, eigene Prüfung; die Simulation auf dieser
+   Karte ist dafür der Prüfstand.
+3. Befund 3 gehört vor der nächsten Fahrt mit Einparken auf den Jetson.
+
+**Nicht geprüft:** am Roboter; die App für den Haltepunkt; „Annäherung“ im
+Kollisionsmonitor; ob die Badecke in Wirklichkeit so eng ist wie auf der
+Karte.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
