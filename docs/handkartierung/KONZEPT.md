@@ -2938,11 +2938,15 @@ Weg zur Karte, fährt später zum Anfang (dort ist Platz zum Drehen) und
 wiederholt ihn im Schritttempo. Der Haltepunkt (10.35) ist der Sonderfall
 „gerade Linie“ und bleibt.
 
-**Nicht entschieden:** der Schutz in der Durchfahrt (Entwurf Abschnitt 4:
-nichts abschalten, aber den festen Haltebereich und die Kollisionsprüfung
-des Reglers dort durch genaue Prüfungen ersetzen). Das ändert
-Schutzbereiche und braucht eine eigene Entscheidung vor dem Bau. Gebaut ist
-nichts.
+**Schutz in der Durchfahrt, Grundsatz** (Entwurf Abschnitt 4: nichts
+abschalten, aber in der angelernten Durchfahrt und nur im Schritttempo den
+echten Körper prüfen statt 12 cm Puffer; Korridorprüfung, „Annäherung“,
+Spurtreue). Frage des Agenten: „Bist du mit dem Schutz-Grundsatz
+einverstanden […]?“ Antwort des Projektinhabers (wörtlich, 19.12.2026): „ja
+passt soweit“. Das ist die Zustimmung zum Grundsatz und zur Reihenfolge der
+Stufen. Der Bau des Durchfahrtmodus (Stufe D-2) bleibt ein eigener Commit
+im Schutzbereich mit eigener Prüfung; Stufe D-1 ändert keinen Schutz. Eine
+Fahrt am Roboter braucht wie immer eine eigene Freigabe.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -1,9 +1,8 @@
 # Entwurf: Durchfahrt anlernen
 
-Stand 19.12.2026. **Entwurf zur Besprechung, nichts davon ist gebaut.**
-Richtung entschieden vom Projektinhaber (KONZEPT 10.37); offen sind der
-Schutz in der Durchfahrt (Abschnitt 4, eigene Entscheidung) und die
-Reihenfolge der Stufen (Abschnitt 8).
+Stand 19.12.2026. Richtung und Schutz-Grundsatz hat der Projektinhaber
+bestätigt (KONZEPT 10.37: „ja passt soweit“). Gebaut wird in den Stufen aus
+Abschnitt 8; den Stand nennt [STATUS.md](STATUS.md).
 
 ## 1. Anlass
 
@@ -76,7 +75,7 @@ Meldung „Durchfahrt versperrt“. Spätere Stufe: auf dem angelernten Weg
 rückwärts zum Anfahrpunkt (das ist die bekannte freie Spur, die dem
 Zurücksetzen bisher fehlte; setzt `RUECKWAERTS_PROBE` voraus).
 
-## 4. Schutz in der Durchfahrt (offen, eigene Entscheidung)
+## 4. Schutz in der Durchfahrt (Grundsatz bestätigt, Bau in Stufe D-2)
 
 Grundsatz des Entwurfs: **Nichts wird abgeschaltet. Pauschale Abstände
 werden durch genaue Prüfungen ersetzt, nur in der angelernten Durchfahrt
