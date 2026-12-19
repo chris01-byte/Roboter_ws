@@ -11,9 +11,25 @@ Laborwohnung liegt der Cloud-Sitzung vor. Kein Auftrag am Roboter.**
 - **Karte:** exportiert mit `karte_export.py` und von Christopher
   hochgeladen (Karte, sechs Räume mit Fahrzielen). Sie liegt nur im
   Arbeitsordner der Sitzung (KONZEPT 10.36).
-- **Nächster Schritt:** der Haltepunkt (KONZEPT 10.35), zuerst die Prüfung
-  eines Punkts als Regel ohne ROS, auf erfundenen Grundrissen und an der
-  echten Karte als Gegenprobe.
+- **Gegenprobe an der Karte (KONZEPT 2.39):** Die Rechnung in der Cloud
+  gibt die Meldung aus K-6q wortgleich wieder. Die umgebaute Regel des
+  Einparkens parkt jetzt vor Labor- und Badtür, vor der Küchentür (Tür am
+  Ende einer Nische) nicht. Geometrisch sind Küche und Bad vom Flur aus
+  erreichbar, auch mit dem heutigen Haltebereich.
+- **Haltepunkt, erster Teil gebaut:** `robot_navigation/haltepunkt.py`
+  (Regel ohne ROS): prüft einen Punkt mit Blickrichtung (Stehen mit der
+  Kontur statt 0,50 m, Durchfahrt, gerade Strecke, seitliches Spiel,
+  Ankunftsrichtungen) und rastet einen grob gesetzten Punkt ein. 15 Tests,
+  Gegenprobe mit 15 eingebauten Fehlern. An der Karte: vor Küche und Bad
+  nach dem Einrasten „gut“, Spiel 4 bis 5 cm; vor der Küche darf Amadeus
+  nur aus bestimmten Richtungen ankommen (nicht geradewegs den Flur
+  entlang).
+- **Nicht gebaut:** die Fahrt zum Haltepunkt (Knoten, Ankunft aus dem
+  freien Winkelbereich oder im Bogen), Ablage und App, Simulation auf einer
+  Karte. In keinem Start verdrahtet.
+- **Nächster Schritt:** Simulation auf einem Raster (erfundene Grundrisse
+  mit Nische und die echte Karte als Gegenprobe), dann die Fahrt zum
+  Haltepunkt darin.
 
 **19.12.2026 (abends): Die Karte der Laborwohnung darf in die Simulation**
 (Christopher: „… nutze doch die orginale Karte … Du darfst sie nutzen da es

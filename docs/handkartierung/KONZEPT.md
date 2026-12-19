@@ -1129,6 +1129,78 @@ folgt. Deutungen sind als solche gekennzeichnet.
 Parkpunkt); feine Felder ohne Sensor-Aussetzer; Ursache der Aussetzer;
 warum die Türen auf der Karte schmaler sind als gemessen.
 
+### 2.39 Gegenprobe an der Karte der Laborwohnung: Einparken und Haltepunkt (19.12.2026)
+
+Seit 10.36 liegt die gespeicherte Karte der Cloud-Sitzung vor (nur im
+Arbeitsordner). Gerechnet wurde auf ihr, gefahren nicht. Abstände und
+Zählwerte stehen hier, Koordinaten nicht.
+
+**Die Rechnung in der Cloud trifft den Roboter.** Mit der alten Regel des
+Einparkens und einem eigenen Weg auf dem Raster kommt für Labor nach Küche
+wortgleich die Meldung aus K-6q heraus („0,75 m kein Platz zum Drehen
+davor; 0,90 m breit genug ohne Einparken; 0,62 m kein Platz zum Drehen
+davor“).
+
+**Was die Karte zeigt:** Der Flur ist etwa 1,35 m breit. An seinem Ende
+liegt die Badtür geradeaus. Die Küchentür liegt seitlich am Ende einer
+kurzen Nische von der Breite der Tür: Wände auf beiden Seiten der Anfahrt,
+davor ein freier Bereich des Flurs.
+
+**Umgebaute Regel des Einparkens (10.34):** findet jetzt einen Parkpunkt
+vor der Labortür (0,75 m, vorher keiner) und vor der Badtür. Vor der
+Küchentür findet sie weiter keinen: Ihre gerade Strecke entlang der
+geschätzten Achse streift in der Nische die Karte.
+
+**Geht es überhaupt?** Suche im Raum der Lagen (vorwärts fahren, Bögen ab
+0,3 m, Drehen auf der Stelle; frei ist eine Lage, wenn die Form nichts
+berührt): Vom Fahrziel im Flur sind Küche und Bad erreichbar, auch mit dem
+heutigen Haltebereich des Kollisionsmonitors (0,43 m nach vorn). Das
+Schlafzimmer ist mit gepolsterter Kontur vorwärts nicht erreichbar (wie
+10.24). Der gefundene Weg in die Küche ist ein Linksbogen, der auf der
+Türlinie endet, ohne Halt.
+
+**Regel für den Haltepunkt** (`robot_navigation/haltepunkt.py`, ohne ROS):
+prüft Stehen (gepolsterte Kontur, nicht die 0,50 m des Fahrziels),
+Durchfahrt voraus, gerade Strecke bis 0,50 m hinter die Engstelle, seitliches
+Spiel und aus welchen Richtungen Amadeus ankommen und sich zur Durchfahrt
+drehen kann (dieselbe Prüfung wie Einparken und Knoten, mit Haltebereich
+und Rand). `einrasten` rückt einen grob gesetzten Punkt in die Mitte und
+richtet den Blick aus. An der Karte:
+
+| | Küche | Bad |
+|---|---|---|
+| grob getippter Punkt (einige cm daneben, wenige Grad schief) | „streift“ | „streift“ |
+| nach dem Einrasten | „gut“ | „gut“ |
+| seitliches Spiel auf der Karte | 4 cm je Seite | 4 bis 5 cm je Seite |
+| Zone „gut“ auf der Türlinie | 0,80 bis 1,30 m vor der Mitte der Engstelle | weit in den Flur hinein |
+| näher an der Tür | nur ausgerichtet (kein Platz zum Drehen) | – |
+| Ankunft mit Blick nach links gedreht | bis 150 Grad | bis 180 Grad |
+| Ankunft mit Blick nach rechts gedreht | bis 65 Grad, und nur 1,05 bis 1,30 m vor der Mitte | bis 180 Grad |
+
+**Folgerungen (Agent):**
+
+1. Der Haltepunkt trägt: Auf der Türlinie gibt es vor beiden Türen eine
+   Zone, in der Amadeus steht, sich drehen und gerade hindurchfahren kann,
+   auch mit dem heutigen Haltebereich. Die alte Regel suchte dort nicht.
+2. Ohne Einrasten geht es nicht. Das Spiel beträgt auf der Karte wenige
+   Zentimeter (die Türen sind dort 0,61 bis 0,62 m breit, gemessen 0,68 m);
+   ein Finger auf dem Telefon trifft das nicht.
+3. Vor der Küche kommt es auf die Ankunftsrichtung an. Den Flur entlang
+   kommt Amadeus mit dem Blick gut 80 Grad nach rechts gedreht an; frei
+   sind höchstens 65 Grad. Halt und Drehung aus dieser Richtung gehen dort
+   also nicht (eine Wandecke gegenüber gerät in den Haltebereich), wohl aber
+   eine schräge Anfahrt aus dem freien Bereich des Flurs oder der Bogen
+   ohne Halt. Das muss die Fahrt zum Haltepunkt können: die Ankunft aus dem
+   freien Winkelbereich wählen, sonst im Bogen ankommen. Ein allgemeiner
+   Fall (Tür in einer Nische), kein Wert dieser Wohnung.
+4. Die Zieltoleranz des Reglers (0,15 m) ist gröber als das Spiel. Ob die
+   gerade Strecke von 0,8 bis 1,3 m vor der Tür reicht, damit der Regler auf
+   die Linie findet, ist nicht gemessen.
+
+**Nicht geprüft:** jede Fahrt. Die Simulation kann noch keine Welt aus
+einem Raster bauen; Knoten, Ablage und App für den Haltepunkt gibt es noch
+nicht.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
