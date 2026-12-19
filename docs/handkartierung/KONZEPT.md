@@ -2588,6 +2588,45 @@ Folgen (Agent):
 - **Die echte Wohnung bleibt Gegenprobe** (10.14, 10.25): Aus K-6q kommen
   Zähler und Beobachtungen, keine Werte für Code oder Profile.
 
+### 10.34 Entscheidung: zuerst das Zurücksetzen in der Praxis, das Einparken muss in der Wohnung greifen, dann beides zusammen (19.12.2026)
+
+**Anlass:** Auswertung K-6q (2.38). Der Agent schlug vor, zuerst die
+Sensor-Aussetzer zu messen und schmale Flure zu simulieren, und fragte, ob
+stattdessen zuerst das Zurücksetzen am Roboter drankommen soll.
+
+**Entscheidung des Projektinhabers** (wörtlich): „Ich würde jetzt einmal
+erst zurücksetzen, gerne in der Praxis probieren. Und das stimmt,
+einparken müsste er in meiner Wohnung locker können. Der Flur ist breit
+genug, damit er sich auf der Stelle drehen kann und sich neu positionieren
+kann. Das muss auf jeden Fall klappen. Und dann könnten wir mal beides
+zusammen testen, also einparken und zurücksetzen als Kombination.“
+
+Umsetzung (Agent):
+
+- **Reihenfolge:** (1) Zurücksetzen am Roboter, (2) Einparken so, dass es
+  in einer Wohnung mit diesem Platz greift, (3) beide Schalter zusammen.
+- **Zu (1), sofort möglich:** Auftrag K-6r, die Antriebsprobe rückwärts am
+  aufgebockten Amadeus (der zurückgestellte K-6p, jetzt auf dem Release von
+  K-6q). Ohne ihren Beleg startet keine Raumfahrt mit `--freikommen` und
+  Antrieb. Danach FK-L im freien Labor, dann die Konstanten per Commit.
+- **Zu (1), in der Cloud:** Das Zurücksetzen, wie gebaut, hätte in K-6q
+  0-mal von 22 gegriffen (2.38). Es muss auch aus dem Stand an der Tür
+  auslösen (die Fahrt beginnt dort ohne eigene Spur) und darf nicht daran
+  scheitern, dass vorn etwas im Haltebereich steht (10.23). Erst gebaut und
+  auf Grundrissen mit schmalen Fluren geprüft, dann am Roboter.
+- **Zu (2):** Christopher sieht, dass Amadeus im Flur auf der Stelle drehen
+  kann. Die Regel verlangt mehr Platz, als das Gehäuse braucht: Sie rechnet
+  mit der vorderen Ecke des Haltebereichs des Kollisionsmonitors (0,53 m),
+  nicht mit der Ecke des Gehäuses (0,40 m), weil der Kollisionsmonitor das
+  Drehen anhält, sobald eine Wand in seinen Haltebereich gerät. Dazu sind
+  die Wände auf der gespeicherten Karte dicker als in Wirklichkeit (Türen
+  dort 61 bis 62 cm, gemessen 68 cm). Ob der Platzbedarf sinken kann, hängt
+  am Kollisionsmonitor (Weg A/B aus 10.23); das wird zuerst in der
+  Simulation gemessen. Eine Änderung am Kollisionsmonitor ist ein
+  Schutzbereich und kommt nur mit eigener Entscheidung an den Roboter.
+- **Die Sensor-Aussetzer** (2.38) bleiben offen; K-6r zeigt nebenbei, ob sie
+  auch im Stand auf dem Bock auftreten.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

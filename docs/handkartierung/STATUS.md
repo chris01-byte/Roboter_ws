@@ -1,5 +1,23 @@
 # Handkartierung in der App – aktueller Status
 
+**19.12.2026 (nach K-6q): zuerst das Zurücksetzen in der Praxis; Auftrag
+K-6r festgehalten** (Christopher: „Ich würde jetzt einmal erst zurücksetzen,
+gerne in der Praxis probieren. … einparken müsste er in meiner Wohnung
+locker können. … Und dann könnten wir mal beides zusammen testen“, KONZEPT
+10.34).
+- **[Auftrag K-6r](AUFTRAG.md):** Antriebsprobe rückwärts am aufgebockten
+  Amadeus (der zurückgestellte K-6p, jetzt ohne Build auf dem Release von
+  K-6q); freigegeben erst mit „Probe freigegeben“ auf Nachricht A. Ohne
+  ihren Beleg startet keine Raumfahrt mit `--freikommen` und Antrieb.
+- **In der Cloud als Nächstes:** das Zurücksetzen so ändern, dass es auch
+  aus dem Stand an der Tür und bei belegtem Haltebereich greift (in K-6q
+  hätte es 0-mal von 22 gegriffen); den Platzbedarf des Einparkens senken
+  (hängt am Haltebereich des Kollisionsmonitors); beides auf Grundrissen
+  mit schmalen Fluren prüfen. Nichts davon ist gebaut.
+- **Offen:** Ursache der Sensor-Aussetzer.
+- **Nächster Schritt:** Christopher übergibt K-6r einem Jetson-Agenten und
+  lädt den Bericht `~/handkartierung_bericht_k6r.md` hoch.
+
 **19.12.2026: K-6q ausgeführt (mit Antrieb, neuer Build) und ausgewertet;
 [Archiv](archiv/20261218-k6q-feine-felder-einparken/), KONZEPT 2.38. Kein
 Auftrag am Roboter.**
@@ -20,10 +38,8 @@ Auftrag am Roboter.**
 - **Nachgerechnet:** Mit „Annäherung“ statt Haltebereich wäre Nav2 in 9 von
   11 Halten frei gewesen; gerade zurück war in 22 von 22 frei; das
   Freikommen, wie gebaut, hätte 0-mal zurücksetzen dürfen.
-- **Nächster Schritt:** Christopher entscheidet, womit es weitergeht
-  (Vorschlag des Agenten: zuerst die Sensor-Aussetzer ohne Antrieb messen;
-  in der Cloud eine Grundriss-Familie mit schmalen Fluren bauen und dort
-  Weg B des Kollisionsmonitors und das Zurücksetzen aus dem Stand prüfen).
+- **Entschieden am 19.12.2026 (10.34):** zuerst das Zurücksetzen in der
+  Praxis; siehe Eintrag oben.
 
 **16.12.2026 (nachts): Einparken kommt vor K-6p an den Roboter; Auftrag
 K-6q festgehalten** (Christopher: „Wir ziehen einparken vor!“, KONZEPT
