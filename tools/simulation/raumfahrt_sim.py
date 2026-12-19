@@ -330,7 +330,7 @@ WELT_SCHLUESSEL = frozenset({'quelle', 'aufloesung_m', 'karten_ursprung', 'antri
                              'grundriss', 'fahrziele', 'raeume_ohne_fahrziel',
                              # seit dem Haltepunkt (KONZEPT 10.36): Welt aus einer gespeicherten
                              # Karte (RasterWelt) und Haltepunkte für den Knoten
-                             'raster', 'haltepunkte'})
+                             'raster', 'haltepunkte', 'durchfahrten'})
 RASTER_SCHLUESSEL = frozenset({'karte', 'wand_versatz_m'})
 # seit S5: Wanddicke und schräge Möbel (Entwurf 3.8); ohne sie wie vorher (5 cm, keine)
 GRUNDRISS_SCHLUESSEL = frozenset({'raeume', 'durchgaenge', 'moebel', 'legende', 'wand_m',
@@ -4299,6 +4299,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                                  / 'haltepunkte', abdruck),
                             abdruck, w['haltepunkte'])
         ergebnis['haltepunkte'] = len(w['haltepunkte'])
+    if w.get('durchfahrten'):
+        # angelernte Durchfahrten der Karte (KONZEPT 10.37), wie die Haltepunkte abgelegt
+        sys.path.insert(0, str(REPO / 'src' / 'robot_navigation'))
+        from robot_navigation import durchfahrt as df_ablage
+        df_ablage.speichern(df_ablage.datei_fuer(heim / '.local' / 'share' / 'amadeus'
+                                                 / 'durchfahrten', abdruck),
+                            abdruck, w['durchfahrten'])
+        ergebnis['durchfahrten'] = len(w['durchfahrten'])
     ergebnis['karte'] = {'fassung': f'{KARTEN_NAME}/{gespeichert.version}',
                          'fingerabdruck': abdruck, 'zellen': list(gitter.shape),
                          'frei': int((gitter == 0).sum()), 'belegt': int((gitter >= 65).sum())}
