@@ -360,7 +360,8 @@ EINPARKEN_KNOTEN = 'tuerweg_planer'
 SCHALTER_NACHWEIS[('einparken', 'true')] = {
     'knoten': (EINPARKEN_KNOTEN,),
     'parameter': {EINPARKEN_KNOTEN: {'art': 'einparken', 'ziel_toleranz_xy': 0.15,
-                                     'ziel_toleranz_gier': 0.15}}}
+                                     'ziel_toleranz_gier': 0.15,
+                                     'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte'}}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -407,7 +408,7 @@ KNOTEN_MODULE_SCHALTER = {
     # Einparken (KONZEPT 10.32): der Knoten (Einstiegspunkt tuerweg_planer) und seine Regel. Ein
     # Test liest die Importe und hält die Liste vollständig.
     'einparken': ('robot_navigation.tuerweg_planer', 'robot_navigation.einparken',
-                  'robot_navigation.tuerweg'),
+                  'robot_navigation.tuerweg', 'robot_navigation.haltepunkt'),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},

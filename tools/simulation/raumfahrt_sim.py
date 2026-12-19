@@ -327,10 +327,14 @@ MANIFEST_SCHLUESSEL = frozenset({'schema', 'zweck', 'qualifikation', 'festgelegt
                                  'welt_aus', 'bewertung'})
 MANIFEST_VORSATZ = ('nachgeschaerft',)
 WELT_SCHLUESSEL = frozenset({'quelle', 'aufloesung_m', 'karten_ursprung', 'antrieb', 'starr',
-                             'grundriss', 'fahrziele', 'raeume_ohne_fahrziel'})
+                             'grundriss', 'fahrziele', 'raeume_ohne_fahrziel',
+                             # seit dem Haltepunkt (KONZEPT 10.36): Welt aus einer gespeicherten
+                             # Karte (RasterWelt) und Haltepunkte für den Knoten
+                             'raster', 'haltepunkte'})
+RASTER_SCHLUESSEL = frozenset({'karte', 'wand_versatz_m'})
 # seit S5: Wanddicke und schräge Möbel (Entwurf 3.8); ohne sie wie vorher (5 cm, keine)
 GRUNDRISS_SCHLUESSEL = frozenset({'raeume', 'durchgaenge', 'moebel', 'legende', 'wand_m',
-                                  'moebel_schraeg'})
+                                  'moebel_schraeg', 'polygone'})
 # welt_aus (seit S5): Diese Teile kommen aus dem Quellmanifest (Pfad relativ zum
 # Manifest); das Manifest selbst trägt sie dann nicht. Die Quelle darf selbst kein
 # welt_aus haben (keine Kette).
@@ -581,6 +585,10 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
     schluessel_pruefen(manifest['welt'], WELT_SCHLUESSEL, 'welt')
     schluessel_pruefen(manifest['welt']['grundriss'], GRUNDRISS_SCHLUESSEL, 'welt.grundriss')
     grundriss_pruefen(manifest['welt']['grundriss'])
+    if 'raster' in manifest['welt']:
+        schluessel_pruefen(manifest['welt']['raster'], RASTER_SCHLUESSEL, 'welt.raster')
+        if not manifest['welt']['grundriss'].get('polygone'):
+            raise ValueError('welt.raster braucht welt.grundriss.polygone (Räume als Vielecke)')
     schluessel_pruefen(manifest['sensor'], SENSOR_SCHLUESSEL, 'sensor')
     schluessel_pruefen(manifest['budgets'], BUDGET_SCHLUESSEL, 'budgets')
     schluessel_pruefen(manifest.get('stoerungen') or {}, STOERUNGEN_SCHLUESSEL, 'stoerungen')
@@ -1169,7 +1177,7 @@ class RaumfahrtWelt(GrundrissWelt):
         self.sperren = []
         self.kontakt_schritte = 0
         self.erster_kontakt = None
-        self.letzter_koerper = kontur_freiraum(self.pose, self.obstacles)
+        self.letzter_koerper = self.koerper_freiraum(self.pose, self.obstacles)
         self.minimum_koerper = self.letzter_koerper
         self.koerper_engste = None
         self.versetzungen = []      # je Versetzen von Hand: Zeit, von, nach, Drehung
@@ -1223,6 +1231,11 @@ class RaumfahrtWelt(GrundrissWelt):
     def alle_hindernisse(self) -> list:
         return list(self.obstacles) + [b for b, _ in self.niedrig]
 
+    def koerper_freiraum(self, pose, hindernisse, ecken=KOERPER) -> float:
+        """Abstand der Kontur zur Welt (hier: zu den Rechtecken, wie kontur_freiraum);
+        die RasterWelt nimmt die Karte dazu."""
+        return kontur_freiraum(pose, hindernisse, ecken)
+
     def antrieb_ruht(self) -> bool:
         """Steht Amadeus und ist kein Fahrbefehl unterwegs?
 
@@ -1253,7 +1266,7 @@ class RaumfahrtWelt(GrundrissWelt):
         if not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, x1, y0, y1 in flaechen):
             return 'Ziel liegt in keinem Raum und keiner Türöffnung'
         with self.lock:
-            frei = kontur_freiraum(ziel, self.alle_hindernisse())
+            frei = self.koerper_freiraum(ziel, self.alle_hindernisse())
         if frei <= 0.:
             return 'Gehäuse am Ziel berührt ein Hindernis'
         return None
@@ -1356,7 +1369,7 @@ class RaumfahrtWelt(GrundrissWelt):
                     self.odometrie.gier_sprung(dgier)
             self.velocity[:] = 0.
             self.checked_pose = None
-            self.letzter_koerper = kontur_freiraum(self.pose, self.alle_hindernisse())
+            self.letzter_koerper = self.koerper_freiraum(self.pose, self.alle_hindernisse())
             if punkte is not None:
                 neu = (float(neu[0]), float(neu[1]), gier)
             eintrag = {'t_s': self.zeit_s, 'von': [round(v, 4) for v in (x, y, gier)],
@@ -1394,7 +1407,7 @@ class RaumfahrtWelt(GrundrissWelt):
                 py = a[1] + (b[1] - a[1]) * i / anzahl
                 if not any(x0 <= px <= x1 and y0 <= py <= y1 for x0, x1, y0, y1 in flaechen):
                     return f'Weg des Tragens verlässt Räume und Türen bei ({px:.2f}, {py:.2f})'
-                if kontur_freiraum((px, py, float(gier)), alle) <= 0.:
+                if self.koerper_freiraum((px, py, float(gier)), alle) <= 0.:
                     return f'Gehäuse berührt beim geraden Tragen bei ({px:.2f}, {py:.2f})'
         return None
 
@@ -1427,7 +1440,7 @@ class RaumfahrtWelt(GrundrissWelt):
         alle = self.alle_hindernisse()
         for i in range(anzahl + 1):
             gier = float(ziel[2]) - float(dgier) * (1.0 - i / anzahl)
-            if kontur_freiraum((float(ziel[0]), float(ziel[1]), gier), alle) <= 0.:
+            if self.koerper_freiraum((float(ziel[0]), float(ziel[1]), gier), alle) <= 0.:
                 return 'Gehäuse berührt beim Drehen am Ziel ein Hindernis'
         return None
 
@@ -1504,7 +1517,7 @@ class RaumfahrtWelt(GrundrissWelt):
                             self.tragen = None
                     odometrie.schritt(float(rad[0]), gier_differenz(float(self.pose[2]),
                                                                     gier_vorher), h)
-                koerper = kontur_freiraum(self.pose, alle)
+                koerper = self.koerper_freiraum(self.pose, alle)
                 if self.starr and koerper <= 0.:
                     (pose, geschw, weg, motoren, minimum, kollision, hinten, geprueft) = vorher
                     self.pose[:] = pose
@@ -1524,7 +1537,7 @@ class RaumfahrtWelt(GrundrissWelt):
                     self.tragen_weg = tragen_weg_vorher
                     self.odom_rahmen = rahmen_vorher
                     self._kontakt(command, geschw)
-                    koerper = kontur_freiraum(self.pose, alle)
+                    koerper = self.koerper_freiraum(self.pose, alle)
                 elif niedrig:
                     frei = chassis_clearance(self.pose, niedrig)
                     self.minimum_clearance = min(self.minimum_clearance, frei)
@@ -1576,6 +1589,184 @@ class RaumfahrtWelt(GrundrissWelt):
         return winkel, entfernung
 
 
+# --- Welt aus einer gespeicherten Karte (seit dem Haltepunkt, KONZEPT 10.36) ---------------
+RASTER_FEIN_M = 0.01
+_RASTER_CACHE = {}
+
+
+def raster_lesen(map_yaml: Path):
+    """Gespeicherte Karte (map.yaml und Bild, Modus trinary wie nav2_map_server) ->
+    (Gitter mit -1/0/100, Zeile 0 unten; Ursprung (x, y); Rasterweite)."""
+    sys.path.insert(0, str(REPO / 'tools' / 'kartierung'))
+    from karte_fuer_nav2_pruefen import read_pgm as pgm_lesen
+    daten = yaml.safe_load(Path(map_yaml).read_text(encoding='utf-8'))
+    if daten.get('mode', 'trinary') != 'trinary' or daten.get('negate', 0) not in (0, False):
+        raise ValueError('raster.karte: nur mode trinary ohne negate')
+    ursprung = [float(v) for v in daten['origin']]
+    if len(ursprung) > 2 and abs(ursprung[2]) > 1e-9:
+        raise ValueError('raster.karte: gedrehter Ursprung wird nicht unterstützt')
+    breite, hoehe, maxval, pixel = pgm_lesen(Path(map_yaml).parent / daten['image'])
+    bild = np.asarray(pixel, dtype=np.float64).reshape(hoehe, breite)[::-1]
+    belegung = (maxval - bild) / maxval
+    gitter = np.full(bild.shape, -1, dtype=np.int16)
+    gitter[belegung > float(daten.get('occupied_thresh', 0.65))] = 100
+    gitter[belegung < float(daten.get('free_thresh', 0.196))] = 0
+    return gitter, (ursprung[0], ursprung[1]), float(daten['resolution'])
+
+
+def raster_welt_felder(gitter, aufloesung: float, versatz_m: float):
+    """Feine Felder der Welt (RASTER_FEIN_M) aus der Karte -> (fest, abstand).
+
+    Fest ist, was die Karte nicht frei kennt (belegt oder unbekannt). Die Wände der
+    Handkarte liegen eine Zelle zu weit im Raum (Laserrauschen, Raster): Gemessen ist
+    eine Tür 0,68 m breit, die Karte zeigt sie 0,61 bis 0,62 m (KONZEPT 2.39). Darum
+    rückt jede Wandfläche um ``versatz_m`` in die Wand zurück. Dünne Wände und kleine
+    Teile (schmaler als zweimal der Versatz) verschwinden dabei nicht: Ihr Grat (die
+    Felder, deren Tiefe in der Wand keiner der acht Nachbarn übertrifft) bleibt, um ein
+    feines Feld verbreitert (sonst bliebe von schrägen Linien eine Punktreihe, durch
+    die der Laser sähe).
+    ``abstand``: Abstand jeder Feldmitte zur nächsten festen Feldmitte (m)."""
+    from scipy.ndimage import binary_dilation, distance_transform_edt, maximum_filter
+    n = max(1, int(round(aufloesung / RASTER_FEIN_M)))
+    fein = aufloesung / n
+    fest = np.kron(gitter != 0, np.ones((n, n), dtype=bool))
+    if versatz_m <= 0:
+        welt = fest
+    else:
+        tiefe = distance_transform_edt(fest) * fein
+        grat = fest & (tiefe >= maximum_filter(tiefe, size=3) - 1e-9)
+        grat = binary_dilation(grat, structure=np.ones((3, 3), dtype=bool)) & fest
+        welt = (tiefe >= versatz_m + fein - 1e-9) | grat
+    return welt, distance_transform_edt(~welt) * fein, fein
+
+
+class RasterWelt(RaumfahrtWelt):
+    """Welt aus einer gespeicherten Karte (seit dem Haltepunkt, KONZEPT 10.36).
+
+    Wände und Möbel sind die festen feinen Felder aus ``raster_welt_felder`` (nicht
+    die Rechtecke eines Grundrisses); Laser und Kontaktprüfung rechnen darauf.
+    ``grundriss['polygone']``: Räume als Vielecke (für ``raum_von``); ``raeume`` sind
+    ihre umschreibenden Rechtecke (nur für die Grenzen der Welt). Kisten, Sperren und
+    niedrige Hindernisse kommen wie in RaumfahrtWelt als Rechtecke dazu.
+    """
+
+    def __init__(self, start, grundriss: dict, raster: dict, antrieb=None, starr: bool = True,
+                 odometrie=None):
+        kennung = (str(Path(raster['karte']).resolve()), float(raster.get('wand_versatz_m', 0.0)))
+        if kennung not in _RASTER_CACHE:
+            gitter, ursprung, aufloesung = raster_lesen(Path(raster['karte']))
+            welt, abstand, fein = raster_welt_felder(gitter, aufloesung, kennung[1])
+            _RASTER_CACHE[kennung] = (welt, abstand, fein, ursprung)
+        self._r_fest, self._r_abstand, self._r_fein, self._r_ursprung = _RASTER_CACHE[kennung]
+        self.polygone = {str(name): np.asarray(punkte, dtype=float)
+                         for name, punkte in grundriss['polygone'].items()}
+        boxen = {name: [float(p[:, 0].min()), float(p[:, 0].max()), float(p[:, 1].min()),
+                        float(p[:, 1].max())] for name, p in self.polygone.items()}
+        super().__init__(start, {'raeume': boxen}, antrieb=antrieb, starr=starr,
+                         odometrie=odometrie)
+        # Die Wände kommen aus der Karte; ein Rechteck weit draußen hält die Listen der
+        # Basis nicht leer (Kisten und Sperren kommen dazu)
+        ox, oy = self._r_ursprung
+        self.obstacles = [rectangle(ox - 100.0, ox - 99.9, oy - 100.0, oy - 99.9)]
+        self.feste_hindernisse = 1
+        self.letzter_koerper = self.koerper_freiraum(self.pose, [])
+        self.minimum_koerper = self.letzter_koerper
+        self.minimum_clearance = max(0.0, self.minimum_koerper - 0.02)
+        self.collision = False
+
+    def raum_von(self, punkt):
+        """Name des Raums (Vieleck), in dem der Punkt liegt, sonst None."""
+        x, y = float(punkt[0]), float(punkt[1])
+        for name, poly in self.polygone.items():
+            innen = False
+            for (x0, y0), (x1, y1) in zip(poly, np.roll(poly, -1, axis=0)):
+                if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+                    innen = not innen
+            if innen:
+                return name
+        return None
+
+    def _r_index(self, x, y):
+        i = np.floor((np.asarray(x) - self._r_ursprung[0]) / self._r_fein).astype(int)
+        j = np.floor((np.asarray(y) - self._r_ursprung[1]) / self._r_fein).astype(int)
+        innen = (i >= 0) & (j >= 0) & (i < self._r_fest.shape[1]) & (j < self._r_fest.shape[0])
+        return np.clip(i, 0, self._r_fest.shape[1] - 1), np.clip(j, 0, self._r_fest.shape[0] - 1), innen
+
+    def raster_abstand(self, x, y):
+        """Abstand der Punkte zur nächsten festen Fläche der Karte (0 in ihr, außerhalb 0)."""
+        i, j, innen = self._r_index(x, y)
+        return np.where(innen, np.maximum(self._r_abstand[j, i] - self._r_fein / 2, 0.0), 0.0)
+
+    def raster_kontur(self, pose, ecken=KOERPER) -> float:
+        """Abstand der Kontur (Rechteck ecken, um pose) zur Karte: Rand alle 5 mm, Inneres
+        alle 2 cm (berührt etwas Festes innen: 0)."""
+        x, y, gier = (float(v) for v in pose)
+        c, s = math.cos(gier), math.sin(gier)
+        xs = [a for a, _ in ecken]
+        ys = [b for _, b in ecken]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        rand = []
+        for a0, b0, a1, b1 in ((x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1),
+                               (x0, y1, x0, y0)):
+            k = max(2, int(math.ceil(math.hypot(a1 - a0, b1 - b0) / 0.005)) + 1)
+            f = np.linspace(0.0, 1.0, k)
+            rand.append(np.column_stack((a0 + (a1 - a0) * f, b0 + (b1 - b0) * f)))
+        gi, gj = np.meshgrid(np.arange(x0, x1 + 1e-9, 0.02), np.arange(y0, y1 + 1e-9, 0.02))
+        lokal = np.vstack(rand + [np.column_stack((gi.ravel(), gj.ravel()))])
+        wx = x + c * lokal[:, 0] - s * lokal[:, 1]
+        wy = y + s * lokal[:, 0] + c * lokal[:, 1]
+        abstand = self.raster_abstand(wx, wy)
+        if (abstand <= 0.0).any():
+            return 0.0
+        n_rand = sum(len(r) for r in rand)
+        return float(abstand[:n_rand].min())
+
+    def koerper_freiraum(self, pose, hindernisse, ecken=KOERPER) -> float:
+        raster = self.raster_kontur(pose, ecken)
+        if raster <= 0.0 or not len(hindernisse):
+            return raster
+        return min(raster, kontur_freiraum(pose, hindernisse, ecken))
+
+    def integrate(self, command, dt, tau=.05):
+        super().integrate(command, dt, tau)
+        # gepolsterte Kontur (2 cm mehr rundum) aus dem Abstand des Gehäuses
+        self.minimum_clearance = min(self.minimum_clearance,
+                                     max(0.0, self.minimum_koerper - 0.02))
+        self.collision |= self.minimum_clearance <= 0.0
+
+    def raycast(self, origin, angles, maximum=10.):
+        """Erster Treffer je Strahl auf der Karte (Kugelschritte auf dem Abstand), dazu
+        Kisten und Sperren wie in der Basis."""
+        richtungen = np.column_stack((np.cos(angles), np.sin(angles)))
+        o = np.asarray(origin, dtype=float)
+        t = np.zeros(len(richtungen))
+        ergebnis = np.full(len(richtungen), float(maximum))
+        aktiv = np.ones(len(richtungen), dtype=bool)
+        mindest = self._r_fein / 2
+        for _ in range(400):
+            if not aktiv.any():
+                break
+            px = o[0] + t[aktiv] * richtungen[aktiv, 0]
+            py = o[1] + t[aktiv] * richtungen[aktiv, 1]
+            d = self.raster_abstand(px, py)
+            treffer = d <= mindest
+            nummern = np.flatnonzero(aktiv)
+            ergebnis[nummern[treffer]] = t[nummern[treffer]]
+            t[nummern] += np.maximum(d, mindest)
+            aktiv[nummern[treffer]] = False
+            aktiv &= t < maximum
+        if len(self.obstacles) > 1 or self.niedrig:
+            ergebnis = np.minimum(ergebnis, World.raycast(self, origin, angles, maximum))
+        return ergebnis
+
+    def art_naechstes(self, pose=None) -> str:
+        pose = self.pose if pose is None else pose
+        if self.raster_kontur(pose) <= min(
+                [kontur_freiraum(pose, [b]) for b in self.alle_hindernisse()[1:]] or [math.inf]):
+            return 'wand_oder_moebel'
+        return super().art_naechstes(pose)
+
+
 def welt_bauen(manifest: dict, start, szenario: dict = None) -> RaumfahrtWelt:
     """Welt mit dem Antrieb des Szenarios (welt.antrieb, in Zusätzen überschreibbar).
 
@@ -1585,6 +1776,10 @@ def welt_bauen(manifest: dict, start, szenario: dict = None) -> RaumfahrtWelt:
     w = manifest['welt']
     odometrie = odometrie_bauen(stoerungen_fuer(manifest, szenario).get('odometrie'),
                                 zusatz=(szenario or {}).get('zusatz') is True)
+    if 'raster' in w:
+        return RasterWelt(start, w['grundriss'], w['raster'],
+                          antrieb=antrieb_bauen(antrieb_fuer(manifest, szenario)),
+                          starr=w.get('starr', True), odometrie=odometrie)
     return RaumfahrtWelt(start, w['grundriss'],
                          antrieb=antrieb_bauen(antrieb_fuer(manifest, szenario)),
                          starr=w.get('starr', True), odometrie=odometrie)
@@ -1650,10 +1845,12 @@ def raeume_bauen(manifest: dict) -> list:
     """Räume für den Raumspeicher (Format von upsert_room, wie die App)."""
     w = manifest['welt']
     raeume = []
+    polygone = w['grundriss'].get('polygone') or {}
     for nummer, (name, (x0, x1, y0, y1)) in enumerate(w['grundriss']['raeume'].items(), 1):
+        ecken = (polygone[name] if name in polygone
+                 else [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
         raum = {'id': f'sim-{nummer}', 'name': name, 'color': '#31A8FF',
-                'polygon': [{'x': x0, 'y': y0}, {'x': x1, 'y': y0}, {'x': x1, 'y': y1},
-                            {'x': x0, 'y': y1}]}
+                'polygon': [{'x': float(x), 'y': float(y)} for x, y in ecken]}
         ziel = w['fahrziele'].get(name)
         if ziel is not None:
             raum['navigation_goal'] = {'x': float(ziel[0]), 'y': float(ziel[1]),
@@ -4086,9 +4283,21 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     kartenspeicher = heim / '.local' / 'share' / 'amadeus' / 'maps'
     kartenspeicher.mkdir(parents=True)
     welt = welt_bauen(manifest, szenario['start'], szenario)
-    gitter, ursprung = karte_rendern(welt, aufloesung, w['karten_ursprung'])
+    if 'raster' in w:
+        # die gespeicherte Karte selbst (wie am Roboter), nicht aus der Welt gerechnet
+        gitter, ursprung, _r = raster_lesen(Path(w['raster']['karte']))
+    else:
+        gitter, ursprung = karte_rendern(welt, aufloesung, w['karten_ursprung'])
     gespeichert, abdruck, karte_yaml = fassung_speichern(gitter, ursprung, aufloesung,
                                                          kartenspeicher)
+    if w.get('haltepunkte'):
+        # Haltepunkte der Karte (KONZEPT 10.35) dort, wo der Knoten sie sucht
+        sys.path.insert(0, str(REPO / 'src' / 'robot_navigation'))
+        from robot_navigation import haltepunkt as hp_ablage
+        hp_ablage.speichern(hp_ablage.datei_fuer(heim / '.local' / 'share' / 'amadeus'
+                                                 / 'haltepunkte', abdruck),
+                            abdruck, w['haltepunkte'])
+        ergebnis['haltepunkte'] = len(w['haltepunkte'])
     ergebnis['karte'] = {'fassung': f'{KARTEN_NAME}/{gespeichert.version}',
                          'fingerabdruck': abdruck, 'zellen': list(gitter.shape),
                          'frei': int((gitter == 0).sum()), 'belegt': int((gitter >= 65).sum())}
