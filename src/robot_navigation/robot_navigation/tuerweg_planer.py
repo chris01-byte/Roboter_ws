@@ -143,6 +143,8 @@ def befund_text(befund) -> str:
             was = 'hindurch'
         else:
             was = e.get('bleibt', '?')
+            if 'platz_m' in e:
+                was += ' (höchstens ' + f"{e['platz_m']:.2f}".replace('.', ',') + ' m frei)'
         teile.append(f'{breite} {was}')
     return '; '.join(teile) or 'keine Engstelle auf dem Weg'
 
@@ -549,10 +551,12 @@ class TuerwegPlaner(Node):
         unterwegs = (vorige['park']['mitte']
                      if geparkt is None and gleiches_ziel(vorige, anfrage.goal) else None)
         ausschliessen: List[Punkt] = []
+        gier_fest = None            # tatsächliche Ankunft aus dem vorigen Durchlauf
         while True:
             try:
                 teile, befund, park = einparken.einparken_plan(
-                    karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs)
+                    karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs,
+                    gier_fest)
             except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
                 self._etappe_setzen(None)
                 self.get_logger().error(
@@ -573,10 +577,23 @@ class TuerwegPlaner(Node):
                 break
             richtung = einparken.ankunft(punkte, lage_jetzt[2])
             neu = tuerweg.neue_hindernisse(kosten, karte)
-            if einparken.ankunft_frei(karte, neu, park['park'], richtung, self.toleranz_xy):
+            # mit der tatsächlichen Ankunft nachprüfen: frei bis zum letzten Wegpunkt,
+            # und frei, was er beim Drehen von dort zur Achse überstreicht
+            gier_an = math.atan2(richtung[1], richtung[0])
+            frei_voraus = einparken.ankunft_frei(karte, neu, park['park'], richtung,
+                                                 self.toleranz_xy)
+            if frei_voraus and einparken.drehung_frei(
+                    karte, neu, park['park'], gier_an,
+                    einparken.gier_der_achse(park['achse'])):
                 ende = einparken.zielpunkt(park['park'], richtung, self.toleranz_xy)
                 punkte += tuerweg.gerade(park['park'], ende)[1:]
                 break
+            if frei_voraus and gier_fest is None:
+                # die Schätzung der Ankunft traf nicht: einmal mit der tatsächlichen
+                # Richtung neu suchen (ein anderer Parkpunkt derselben Tür)
+                gier_fest = gier_an
+                continue
+            gier_fest = None
             ausschliessen.append(park['mitte'])
             if len(ausschliessen) >= AUSSCHLUSS_MAX:
                 self._etappe_setzen(None)

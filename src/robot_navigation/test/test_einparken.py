@@ -144,22 +144,193 @@ def test_grenze_der_breite():
     assert park is not None
 
 
+def flur_parkpunkt(breite, befund=None, gier_ankunft=0.0):
+    """Parkpunkt vor einer Tür von 0,70 m in einem Flur der Breite, Ankunft den Flur
+    entlang (Blick Ost), Drehung nach links zur Tür im Norden."""
+    d = flur(flur_von=2.1 - breite, flur_bis=2.1)
+    g = karte(d)
+    return d, ep.parkpunkt(g, tw.neue_hindernisse(kosten(d), g), (TUER_X, 2.15), (0.0, 1.0),
+                           0.05, befund=befund, gier_ankunft=gier_ankunft)
+
+
 def test_zu_schmaler_flur_kein_platz_zum_drehen():
-    # Flur 0,85 m: Drehkreis 0,53 m passt nicht
-    d = flur(flur_von=1.25, flur_bis=2.1)
-    teile, befund, park = plan(d, weg=weg_um_die_ecke(start=(0.5, 1.67), flur_mitte=1.67),
-                               start=(0.5, 1.67))
-    assert park is None and teile is None
+    # Flur 0,75 m: Was er beim Drehen überstreicht (vorn 0,43 m zur Tür, die rechte
+    # vordere Ecke zur Wand gegenüber), passt nicht
+    befund = {}
+    _d, park = flur_parkpunkt(0.75, befund)
+    assert park is None
+    assert 0.3 < befund['platz_m'] < ep.DREH_RADIUS_M      # so viel war höchstens frei
+    # über die ganze Regel: der Grund steht im Befund der Tür
+    d = flur(flur_von=1.35, flur_bis=2.1)
+    teile, befund, park = plan(d, weg=weg_um_die_ecke(start=(0.5, 1.72), flur_mitte=1.72),
+                               start=(0.5, 1.72), gier_ankunft=0.0)
+    assert park is None
     tuer = [e for e in befund if e['breite_m'] == pytest.approx(0.70, abs=0.03)]
-    assert tuer and tuer[0]['bleibt'] == ep.GRUND_KEIN_PARKPUNKT
+    assert tuer and tuer[0]['bleibt'] == ep.GRUND_KEIN_PARKPUNKT and 'platz_m' in tuer[0]
+
+
+def test_flur_von_neunzig_zentimetern_reicht_zum_drehen():
+    # K-6q (KONZEPT 2.38): Der volle Kreis fand hier keinen Punkt; überstrichen
+    # wird weniger. Ankunft den Flur entlang, Drehung nach links zur Tür.
+    d, park = flur_parkpunkt(0.90)
+    assert park is not None
+    park = {'park': park}
+    befund = None
+    g, neu = karte(d), tw.neue_hindernisse(kosten(d), karte(d))
+    assert ep.platz_bei(g, neu, park['park']) < ep.DREH_RADIUS_M     # der Kreis passte nicht
+    assert ep.drehung_frei(g, neu, park['park'], 0.0, math.pi / 2)
+    assert not ep.drehung_frei(g, neu, park['park'], None, math.pi / 2)
+
+
+# --- Was er beim Drehen überstreicht -----------------------------------------------------
+
+def freies_feld(groesse=4.0):
+    n = int(round(groesse / AUFL))
+    return np.zeros((n, n), dtype=np.int16)
+
+
+def frei(d, punkt, von, nach):
+    g = karte(d)
+    return ep.drehung_frei(g, tw.neue_hindernisse(kosten(d), g), punkt, von, nach)
+
+
+def test_drehbereich_aus_haltebereich_und_kontur():
+    assert ep.DREH_VORN_M == pytest.approx(0.43) and ep.DREH_HALB_M == pytest.approx(0.25)
+    assert ep.DREH_HINTEN_M == pytest.approx(0.13)
+    datei = (Path(__file__).resolve().parents[1] / 'config' / 'nav2_params_real.yaml')
+    text = datei.read_text(encoding='utf-8')
+    kontur = re.search(r'footprint: "\[\[0\.31, 0\.23\], \[0\.31, -0\.23\], \[-0\.11, -0\.23\], '
+                       r'\[-0\.11, 0\.23\]\]"\s+footprint_padding: 0\.02', text)
+    assert kontur, 'Kontur oder Polster geändert: DREH_HINTEN_M und DREH_HALB_M nachziehen'
+
+
+def test_nur_was_er_ueberstreicht_muss_frei_sein():
+    p = (2.0, 2.0)
+    d = freies_feld()
+    setze(d, 2.43, 2.48, 2.13, 2.18, 100)                 # Pfosten im Nordosten, 0,47 m weg
+    assert not frei(d, p, 0.0, math.pi / 2)               # von Ost nach Nord: vorn streicht darüber
+    assert frei(d, p, math.pi, math.pi / 2)               # von West nach Nord: vorn bleibt im Westen
+    assert not frei(d, p, None, math.pi / 2)              # ohne Ankunft: voller Kreis
+    assert frei(freies_feld(), p, 0.0, math.pi / 2)
+
+
+def test_hinten_braucht_weniger_platz_als_vorn():
+    p = (2.0, 2.0)
+    d = freies_feld()
+    setze(d, 0.0, 4.0, 1.55, 1.65, 100)                   # Wand 0,35 m südlich (Rand 1,65)
+    assert frei(d, p, math.radians(60), math.pi / 2)      # Heck zeigt zur Wand: reicht
+    assert not frei(d, p, None, math.pi / 2)
+    d = freies_feld()
+    d[37, 40] = 100                                       # Pfosten 0,13 m genau hinter ihm
+    assert not frei(d, p, math.radians(85), math.pi / 2)  # nur das Heck erreicht ihn
+    d = freies_feld()
+    d[34, 40] = 100                                       # 0,28 m hinter ihm: frei
+    assert frei(d, p, math.radians(85), math.pi / 2)
+    d = freies_feld()
+    setze(d, 0.0, 4.0, 2.35, 2.45, 100)                   # dieselbe Wand vor ihm: reicht nicht
+    assert not frei(d, p, math.radians(60), math.pi / 2)
+
+
+def test_rand_am_ziel_kleiner_als_am_anfang():
+    assert ep.SEKTOR_RAND_ZIEL_RAD == pytest.approx(math.radians(10))
+    assert ep.SEKTOR_RAND_ZIEL_RAD > 0.15                 # mehr als die Drehtoleranz des Reglers
+    p = (2.0, 2.0)
+    d = freies_feld()
+    d[46, 48] = 100                 # Pfosten 0,425 m östlich, 0,325 m nördlich
+    # Drehung von West nach rechts: Die rechte vordere Ecke erreicht ihn erst bei
+    # etwa 72 Grad Blick. Ende 90 oder 85 Grad (geprüft bis 80 bzw. 75): frei.
+    assert frei(d, p, math.pi, math.radians(90))
+    assert frei(d, p, math.pi, math.radians(85))
+    assert not frei(d, p, math.pi, math.radians(80))      # geprüft bis 70 Grad
+    # gespiegelt, Drehung von Ost nach links: die linke vordere Ecke
+    d = freies_feld()
+    d[46, 31] = 100                 # Pfosten 0,425 m westlich, 0,325 m nördlich
+    assert frei(d, p, 0.0, math.radians(90))
+    assert frei(d, p, 0.0, math.radians(95))
+    assert not frei(d, p, 0.0, math.radians(100))         # geprüft bis 110 Grad
+
+
+def test_rand_an_beiden_enden_der_drehung():
+    p = (2.0, 2.0)
+    # Pfosten rechts vorn, knapp außerhalb der Ankunftslage (Blick Ost): Die
+    # vordere rechte Ecke streicht darüber, wenn er 20 Grad weiter rechts blickt
+    d = freies_feld()
+    setze(d, 2.30, 2.40, 1.60, 1.66, 100)
+    assert not frei(d, p, 0.0, math.pi / 2)
+    assert ep.SEKTOR_RAND_RAD == pytest.approx(math.radians(20))
+    # mit Blick 40 Grad weiter links kommt er dort nicht mehr hin
+    assert frei(d, p, math.radians(40), math.pi / 2)
+
+
+def test_ab_150_grad_gilt_der_volle_kreis():
+    p = (2.0, 2.0)
+    d = freies_feld()
+    setze(d, 1.65, 1.70, 1.65, 1.70, 100)                 # Pfosten im Südwesten, 0,46 m weg
+    assert frei(d, p, math.radians(-20), math.pi / 2)     # 110 Grad nach links: weit weg
+    assert not frei(d, p, math.radians(-70), math.pi / 2)  # 160 Grad: Richtung unsicher
+    assert ep.SEKTOR_VOLL_RAD == pytest.approx(math.radians(150))
+
+
+def test_ausserhalb_der_karte_nie_frei():
+    assert not frei(freies_feld(), (-3.0, 2.0), 0.0, math.pi / 2)
+
+
+def raum_mit_tuerblatt(tief=2.0, blatt=0.70):
+    """Raum y 1,0..1,0+tief unter einer Wand mit Tür bei x 3,0; das offene Türblatt
+    steht östlich neben der Öffnung in den Raum."""
+    d = flur(flur_von=1.0, flur_bis=1.0 + tief, groesse=(6.0, 1.0 + tief + 2.0))
+    setze(d, TUER_X + 0.35, TUER_X + 0.40, 1.0 + tief - blatt, 1.0 + tief, 100)
+    return d
+
+
+def test_offenes_tuerblatt_parkpunkt_weiter_hinten():
+    # Neben der Achse steht das Türblatt (0,35 m): Dort kann er nicht drehen. Der
+    # Parkpunkt liegt hinter dem Blatt; die alte Grenze von 0,80 m fand keinen.
+    tief = 2.0
+    d = raum_mit_tuerblatt(tief)
+    nord = 1.0 + tief + 0.05
+    weg = weg_um_die_ecke(start=(0.5, 1.9), ziel=(3.0, nord + 1.2), flur_mitte=1.9, nord=nord)
+    _t, befund, park = plan(d, weg=weg, start=(0.5, 1.9), ziel=(3.0, nord + 1.2),
+                            gier_ankunft=0.0)
+    assert park is not None, befund
+    tiefe = nord - park['park'][1]
+    assert tiefe > 0.70 + 0.30                              # hinter dem Blatt
+    assert tiefe <= 0.05 + ep.TIEFE_WEIT_M + 0.03
+    # ohne Blatt liegt er näher an der Tür
+    _t, _b, ohne = plan(raum_mit_tuerblatt(tief, blatt=0.0), weg=weg, start=(0.5, 1.9),
+                        ziel=(3.0, nord + 1.2), gier_ankunft=0.0)
+    assert ohne is not None and nord - ohne['park'][1] < tiefe
+
+
+def test_suche_endet_an_der_wand_gegenueber():
+    # schmaler Flur (0,80 m frei zwischen Tür und Wand gegenüber), dahinter ein
+    # weiter Raum: kein Parkpunkt jenseits der Wand, auch wenn dort Platz wäre
+    d = np.zeros((int(6.0 / AUFL), int(6.0 / AUFL)), dtype=np.int16)
+    setze(d, 0.0, 6.0, 3.0, 3.1, 100)                      # Wand mit Tür
+    setze(d, TUER_X - 0.35, TUER_X + 0.35, 3.0, 3.1, 0)
+    setze(d, 0.0, 6.0, 2.1, 2.2, 100)                      # Wand gegenüber, Flur 0,80 m
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    befund = {}
+    park = ep.parkpunkt(g, neu, (TUER_X, 3.05), (0.0, 1.0), 0.05, befund=befund,
+                        gier_ankunft=0.0)
+    assert park is None and befund['platz_m'] < ep.DREH_RADIUS_M
+    assert ep.platz_bei(g, neu, (TUER_X, 1.5)) >= ep.DREH_RADIUS_M   # dort wäre Platz
+
+
 
 
 def test_neues_hindernis_im_drehkreis_verschiebt_oder_verhindert_den_parkpunkt():
     d = flur()
     k = d.copy()
-    setze(k, 2.5, 2.6, 1.3, 1.8, 100)                # Kiste im Flur dicht neben der Achse
-    _t, befund, park = plan(d, k)
+    setze(k, 3.4, 3.5, 1.3, 1.8, 100)                # Kiste dort, wo vorn beim Drehen entlangstreicht
+    _t, befund, park = plan(d, k, gier_ankunft=0.0)
     assert park is None and befund[0]['bleibt'] == ep.GRUND_KEIN_PARKPUNKT
+    # dieselbe Kiste hinter ihm (Westen) stört die Drehung nach Norden nicht
+    k = d.copy()
+    setze(k, 2.5, 2.6, 1.3, 1.8, 100)
+    _t, _b, park = plan(d, k, gier_ankunft=0.0)
+    assert park is not None
     # Gegenprobe: dieselbe Kiste weit weg stört nicht
     k = d.copy()
     setze(k, 1.0, 1.1, 1.3, 1.8, 100)

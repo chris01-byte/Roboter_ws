@@ -22,8 +22,9 @@ Grundsätze wie beim Türweg (``robot_navigation.tuerweg``):
 
 - **Nur die gespeicherte Karte bestimmt, was eine Engstelle ist.**
 - **Im Zweifel der Weg des Planers.** Eingeparkt wird nur, wenn am Parkpunkt
-  der ganze Drehkreis frei ist (gespeicherte Karte und neue Hindernisse der
-  aktuellen Kostenkarte) und die gerade Strecke durch die Engstelle frei ist.
+  frei ist, was Amadeus beim Drehen zur Tür überstreicht (gespeicherte Karte
+  und neue Hindernisse der aktuellen Kostenkarte), und die gerade Strecke
+  durch die Engstelle frei ist.
 - **Allgemein (KONZEPT 10.14):** kein Wert einer Wohnung; jede Grenze nennt
   ihren Grund aus Amadeus' Maßen, dem Regler oder dem Kollisionsmonitor.
 
@@ -58,19 +59,50 @@ BREITE_MAX_M = 2 * tuerweg.KONTUR_HALB_M + 2 * SPIEL_JE_SEITE_M
 HALTEBEREICH_ECKE_M = (0.43, 0.25)
 DREH_RADIUS_M = math.hypot(*HALTEBEREICH_ECKE_M) + tuerweg.LASER_RAUSCHEN_M
 
+# Was sich beim Drehen auf der Stelle wirklich bewegt (K-6q, KONZEPT 2.38,
+# 10.34): ein Rechteck um den Drehpunkt, nach vorn bis zum Ende des
+# Haltebereichs (0,43 m), nach hinten nur bis zur gepolsterten Kontur (0,11 m
+# + 0,02 m), je Seite 0,25 m. Der volle Kreis mit DREH_RADIUS_M verlangt
+# rundum 0,53 m, also gut 1,10 m Breite; das Rechteck braucht quer zur Tür
+# etwa 0,85 m und neben der Achse nur dort Platz, wo es beim Drehen von der
+# Ankunftsrichtung zur Achse entlangstreicht. Vor Türen mit einem offenen
+# Türblatt oder einem Möbel neben der Öffnung fand der Kreis nie einen
+# Parkpunkt. Geprüft wird der Winkelbereich von der Ankunft bis zur Achse,
+# auf dem kurzen Weg (so dreht der Regler). Am Anfang um SEKTOR_RAND_RAD
+# weiter: Bei der Ankunft blickt Amadeus nicht genau entlang des letzten
+# Wegstücks. Am Ende um SEKTOR_RAND_ZIEL_RAD weiter: Der Regler hört in seiner
+# Drehtoleranz auf (0,15 rad im Einparken), dazu etwas Nachlauf. Ab
+# SEKTOR_VOLL_RAD ist die Drehrichtung nicht sicher; dann und ohne bekannte
+# Ankunftsrichtung gilt der volle Kreis.
+DREH_VORN_M = HALTEBEREICH_ECKE_M[0]
+DREH_HINTEN_M = 0.11 + 0.02
+DREH_HALB_M = HALTEBEREICH_ECKE_M[1]
+SEKTOR_RAND_RAD = math.radians(20.0)
+SEKTOR_RAND_ZIEL_RAD = math.radians(10.0)
+SEKTOR_SCHRITT_RAD = math.radians(2.0)
+SEKTOR_VOLL_RAD = math.radians(150.0)
+
 # Kontur vorn ab dem Drehpunkt mit Polster (0,31 m + 0,02 m): so weit muss
 # hinter dem letzten Wegpunkt frei sein, wenn der Regler ihn als Ziel prüft.
 KONTUR_VORN_M = 0.33
 
 # Tiefe des Parkpunkts vor der Mitte der Engstelle (entlang der Achse):
 # mindestens so weit, dass die Kontur (0,39 m Drehkreis) aus dem Rahmen ist;
-# höchstens so weit, dass die gerade Strecke kurz bleibt und der Parkpunkt
-# im selben Raum liegt wie die Tür. Gesucht wird in Schritten des
-# Kartenrasters; genommen wird der Punkt mit dem meisten Platz (im Flur: die
-# Mitte), bei Gleichstand der nähere.
+# höchstens TIEFE_WEIT_M vor dem Rand der Engstelle: ein offenes Türblatt
+# steht bis etwa 1,0 m in den Raum (übliche Türblätter bis 1,01 m), davor
+# braucht der Haltebereich beim Drehen 0,43 m und etwas Rand. Die Suche endet
+# früher, sobald der Streifen der Kontur zwischen Punkt und Engstelle die
+# gespeicherte Karte streift (dann läge der Punkt hinter einer Wand, in einem
+# anderen Raum). Gesucht wird in Schritten des Kartenrasters; genommen wird
+# der Punkt mit dem meisten Platz, bei Gleichstand der nähere.
 TIEFE_MIN_M = 0.30
-TIEFE_MAX_M = 0.80
+TIEFE_WEIT_M = 1.50
 TIEFE_SCHRITT_M = 0.025
+
+# Ankunftsrichtung, solange der Weg zum Parkpunkt noch nicht geplant ist:
+# geschätzt aus dem Weg des Planers, von dem Punkt, der so weit vor dem
+# Parkpunkt liegt. Der Knoten prüft mit der tatsächlichen Ankunft nach.
+ANKUNFT_SCHAETZ_M = 0.60
 
 # Ankunftsrichtung: aus dem letzten Stück des Wegs zum Parkpunkt.
 ANKUNFT_STUECK_M = 0.30
@@ -107,19 +139,91 @@ def platz_bei(karte: Gitter, neu: Gitter, punkt: Punkt) -> float:
     return platz
 
 
-def parkpunkt(karte: Gitter, neu: Gitter, mitte: Punkt, achse: Punkt,
-              vor: float, tiefe_max: float = TIEFE_MAX_M) -> Optional[Punkt]:
+def _winkel(a: float) -> float:
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def drehung_frei(karte: Gitter, neu: Gitter, punkt: Punkt, gier_von: Optional[float],
+                 gier_nach: float) -> bool:
+    """Ist frei, was Amadeus überstreicht, wenn er am Punkt von gier_von auf dem
+    kurzen Weg nach gier_nach dreht (Rechteck DREH_*, am Anfang um
+    SEKTOR_RAND_RAD, am Ende um SEKTOR_RAND_ZIEL_RAD weiter)? Ohne gier_von
+    oder ab SEKTOR_VOLL_RAD: der volle Kreis (DREH_RADIUS_M). Rand:
+    Laserrauschen und ein halbes Feld."""
+    delta = None if gier_von is None else _winkel(gier_nach - gier_von)
+    if delta is None or abs(delta) >= SEKTOR_VOLL_RAD:
+        return platz_bei(karte, neu, punkt) >= DREH_RADIUS_M
+    # Drehung nach links (delta >= 0): Anfang unten, Ziel oben; nach rechts umgekehrt
+    if delta >= 0.0:
+        lo, hi = -SEKTOR_RAND_RAD, delta + SEKTOR_RAND_ZIEL_RAD
+    else:
+        lo, hi = delta - SEKTOR_RAND_ZIEL_RAD, SEKTOR_RAND_RAD
+    schritte = int(math.ceil((hi - lo) / SEKTOR_SCHRITT_RAD)) + 1
+    blicke = gier_von + np.linspace(lo, hi, schritte)
+    c, s = np.cos(blicke)[:, None], np.sin(blicke)[:, None]
+    for g in (karte, neu):
+        rand = tuerweg.LASER_RAUSCHEN_M + g.aufl / 2
+        mitten = g.belegte_mitten_um(punkt[0], punkt[1], DREH_RADIUS_M + g.aufl)
+        if mitten is None:
+            return False
+        dx, dy = mitten
+        if not len(dx):
+            continue
+        vor = dx[None, :] * c + dy[None, :] * s          # im Rahmen von Amadeus
+        quer = -dx[None, :] * s + dy[None, :] * c
+        drin = ((vor <= DREH_VORN_M + rand) & (vor >= -DREH_HINTEN_M - rand)
+                & (np.abs(quer) <= DREH_HALB_M + rand))
+        if bool(drin.any()):
+            return False
+    return True
+
+
+def ankunft_geschaetzt(weg: Sequence[Punkt], weg_m: float, punkt: Punkt) -> Optional[float]:
+    """Blickrichtung, mit der Amadeus voraussichtlich am Punkt ankommt: vom Weg des
+    Planers her, von der Stelle ANKUNFT_SCHAETZ_M vor dem Punkt (weg_m: Lage des
+    Punkts auf dem Weg). None, wenn der Weg dafür zu kurz ist."""
+    p = tuerweg.neu_abtasten(weg)
+    if len(p) < 2:
+        return None
+    bogen = np.concatenate([[0.0], np.cumsum([math.hypot(b[0] - a[0], b[1] - a[1])
+                                              for a, b in zip(p, p[1:])])])
+    k = int(np.searchsorted(bogen, max(0.0, weg_m - ANKUNFT_SCHAETZ_M)))
+    k = min(k, len(p) - 1)
+    dx, dy = punkt[0] - p[k][0], punkt[1] - p[k][1]
+    if math.hypot(dx, dy) < ANKUNFT_STUECK_M:
+        return None
+    return math.atan2(dy, dx)
+
+
+def parkpunkt(karte: Gitter, neu: Gitter, mitte: Punkt, achse: Punkt, vor: float,
+              tiefe_max: Optional[float] = None, weg: Optional[Sequence[Punkt]] = None,
+              weg_m: float = 0.0, befund: Optional[Dict] = None,
+              gier_ankunft: Optional[float] = None) -> Optional[Punkt]:
     """Parkpunkt vor der Engstelle auf der Achse (achse zeigt in Fahrrichtung):
-    der mit dem meisten Platz, mindestens DREH_RADIUS_M, höchstens tiefe_max vor
-    der Mitte; sonst None."""
-    beste, beste_platz = None, -1.0
+    der mit dem meisten Platz, an dem die Drehung von der Ankunft zur Achse frei
+    ist (drehung_frei; ohne weg der volle Kreis), höchstens TIEFE_WEIT_M vor dem
+    Rand der Engstelle und höchstens tiefe_max vor der Mitte; sonst None. In
+    befund steht dann, wie viel Platz der beste geprüfte Punkt hatte (platz_m).
+    gier_ankunft: die tatsächliche Ankunftsrichtung aus einem schon geplanten
+    Weg (der Knoten prüft nach); sonst wird sie je Punkt aus weg geschätzt."""
+    gier_achse = gier_der_achse(achse)
+    beste, beste_platz, meist = None, -1.0, 0.0
     t = max(TIEFE_MIN_M, vor)
-    while t <= min(tiefe_max, TIEFE_MAX_M) + 1e-9:
+    ende = vor + TIEFE_WEIT_M if tiefe_max is None else min(tiefe_max, vor + TIEFE_WEIT_M)
+    rand = (mitte[0] - vor * achse[0], mitte[1] - vor * achse[1])
+    while t <= ende + 1e-9:
         p = (mitte[0] - t * achse[0], mitte[1] - t * achse[1])
+        if t > vor and not tuerweg.kontur_frei(karte, p, rand):
+            break                                   # dahinter liegt eine Wand
         platz = platz_bei(karte, neu, p)
-        if platz >= DREH_RADIUS_M and platz > beste_platz + 1e-9:
+        meist = max(meist, platz)
+        gier_an = (gier_ankunft if gier_ankunft is not None
+                   else None if weg is None else ankunft_geschaetzt(weg, weg_m - t, p))
+        if platz > beste_platz + 1e-9 and drehung_frei(karte, neu, p, gier_an, gier_achse):
             beste, beste_platz = p, platz
         t += TIEFE_SCHRITT_M
+    if beste is None and befund is not None:
+        befund['platz_m'] = round(meist, 2)
     return beste
 
 
@@ -217,7 +321,8 @@ def vor_der_tuer(start: Punkt, mitte: Punkt, achse: Punkt) -> Optional[float]:
 
 def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Punkt,
                    ziel: Punkt, geparkt: Optional[Dict] = None,
-                   ausschliessen: Sequence[Punkt] = (), unterwegs: Optional[Punkt] = None):
+                   ausschliessen: Sequence[Punkt] = (), unterwegs: Optional[Punkt] = None,
+                   gier_ankunft: Optional[float] = None):
     """Teilstücke der nächsten Etappe und, was dabei entschieden wurde.
 
     Rückgabe (teile, befund, park). teile ist eine Liste aus ('planer', von,
@@ -238,7 +343,11 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
     deren Parkpunkt er schon fährt (unterwegs: ihre Mitte; der Knoten plant neu,
     etwa weil der Weg kurz versperrt war): Dort bleibt der Parkpunkt der mit dem
     meisten Platz. Sonst rückte er mit jedem neuen Plan näher an die Tür, bis
-    der Platz zum Drehen nur noch knapp reichte."""
+    der Platz zum Drehen nur noch knapp reichte.
+
+    gier_ankunft: Mit dieser Blickrichtung kam der schon geplante Weg am
+    Parkpunkt an (der Knoten fand die Drehung von dort nicht frei); die Suche
+    rechnet dann mit ihr statt mit der Schätzung aus dem Weg."""
     neu = tuerweg.neue_hindernisse(kosten, karte)
     alle, dicht = _engstellen_zusammengefasst(karte, weg)
     befund: List[Dict] = []
@@ -261,7 +370,7 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
         eintrag = {'breite_m': round(st['breite'], 3), 'mitte': [round(m[0], 3), round(m[1], 3)]}
         befund.append(eintrag)
         grund = None
-        tiefe_max = TIEFE_MAX_M
+        tiefe_max = None
         if st['breite'] >= BREITE_MAX_M:
             grund = GRUND_BREIT
         elif k in dicht:
@@ -278,7 +387,8 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
         if grund is None and any(_nah(m, a, 0.25) for a in ausschliessen):
             grund = GRUND_AUSGESCHLOSSEN
         if grund is None:
-            park = parkpunkt(karte, neu, m, st['achse'], st['vor'], tiefe_max)
+            park = parkpunkt(karte, neu, m, st['achse'], st['vor'], tiefe_max, weg,
+                             st['weg_m'], eintrag, gier_ankunft)
             hinter = tuerweg.vorlaufpunkt(kosten, karte, m, st['achse'], 1.0, st['hinter'])
             if park is None:
                 grund = GRUND_KEIN_PARKPUNKT
