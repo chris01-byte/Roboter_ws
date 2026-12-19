@@ -38,7 +38,8 @@ UMBENENNUNG = [(f'compute_path_to_pose/_action/{t}', f'planer/compute_path_to_po
                for t in TEILE] + [('is_path_valid', 'planer/is_path_valid')]
 PARAMETER = {'art': 'einparken', 'ziel_toleranz_xy': 0.15, 'ziel_toleranz_gier': 0.15,
              'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte',
-             'durchfahrten_ordner': '~/.local/share/amadeus/durchfahrten'}
+             'durchfahrten_ordner': '~/.local/share/amadeus/durchfahrten',
+             'scan_thema': '/scan_normiert'}
 STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
 
 
@@ -122,7 +123,9 @@ def test_konstanten_des_kerns():
         ('robot_navigation', 'robot_navigation.einparken', ('einparken_plan', 'DREH_RADIUS_M')),
         ('robot_navigation', 'robot_navigation.haltepunkt', ('etappe', 'zuordnen', 'laden')),
         ('robot_navigation', 'robot_navigation.durchfahrt',
-         ('etappe', 'zuordnen', 'laden', 'rest_ab')))
+         ('etappe', 'zuordnen', 'laden', 'rest_ab')),
+        ('robot_navigation', 'robot_navigation.laserbild',
+         ('ausrichten', 'korridor_belegt', 'umrechnung')))
 
 
 def test_namen_wie_im_knoten():

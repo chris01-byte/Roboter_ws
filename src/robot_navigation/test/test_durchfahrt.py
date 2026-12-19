@@ -257,6 +257,30 @@ def test_ablage_lehnt_fehlerhaftes_ab(tmp_path):
     assert all(-math.pi <= lg[2] <= math.pi for lg in nah['lagen'])
 
 
+def test_ablage_mit_laserbild(tmp_path):
+    """Stufe D-2: Das Laserbild vom Anlernen liegt bei der Durchfahrt; ohne (oder zu
+    dünn) fährt Amadeus nach der Lokalisierung allein."""
+    from robot_navigation import laserbild as lb
+    pfad = df.datei_fuer(tmp_path, ABDRUCK)
+    punkte = [[0.02 * k, 2.1 + 0.001 * (k % 3)] for k in range(300)]
+    df.speichern(pfad, ABDRUCK, [{'id': 'mit', 'lagen': lehrfahrt(), 'laserbild': punkte},
+                                 {'id': 'ohne', 'lagen': lehrfahrt()},
+                                 {'id': 'duenn', 'lagen': lehrfahrt(), 'laserbild': punkte[:20]}])
+    mit, ohne, duenn = df.laden(pfad, ABDRUCK)
+    assert isinstance(mit['bild'], lb.Bild) and len(mit['bild'].punkte) == 300
+    assert mit['laserbild'][5] == pytest.approx(punkte[5], abs=1e-3)
+    assert ohne['bild'] is None and 'laserbild' not in ohne
+    assert duenn['bild'] is None
+    # die Etappe reicht das Bild an den Knoten weiter, der Stand nennt es nicht
+    g, st = stelle_im_flur(breiter_flur())
+    park, _ = df.etappe(g, None, mit, st, (0.5, 0.8))
+    assert park['bild'] is mit['bild'] and 'bild' not in ep.als_liste(park)
+    for falsch in ([[0.0, 0.0, 0.0]], [[0.0, float('inf')]], 'punkte', [[True, 0.0]],
+                   [[0.0, 0.0]] * (lb.BILD_PUNKTE_MAX + 1)):
+        with pytest.raises(hp.AblageFehler, match='laserbild'):
+            df.speichern(pfad, ABDRUCK, [{'id': 'x', 'lagen': lehrfahrt(), 'laserbild': falsch}])
+
+
 # --- Im Einparken ----------------------------------------------------------------------
 
 def _plan(d, **kw):

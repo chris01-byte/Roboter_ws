@@ -519,7 +519,9 @@ EINPARKEN_PARAMETER = {'art': 'einparken', 'ziel_toleranz_xy': 0.15,
                        # Haltepunkte je Karte (KONZEPT 10.35); der Knoten löst ~ auf
                        'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte',
                        # angelernte Durchfahrten je Karte (KONZEPT 10.37)
-                       'durchfahrten_ordner': '~/.local/share/amadeus/durchfahrten'}
+                       'durchfahrten_ordner': '~/.local/share/amadeus/durchfahrten',
+                       # Laser für die Führung am Laserbild (Stufe D-2), wie überall
+                       'scan_thema': '/scan_normiert'}
 EINPARKEN_MELDUNG = (
     'Einparken: Vor engen Türen der gespeicherten Karte hält Amadeus auf der Türachse, '
     'dreht auf der Stelle zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder '
@@ -534,6 +536,8 @@ STAND_EINPARKEN = (
      ('etappe', 'zuordnen', 'laden')),                            # Haltepunkte (10.35)
     ('robot_navigation', 'robot_navigation.durchfahrt',
      ('etappe', 'zuordnen', 'laden', 'rest_ab')),                 # Durchfahrten (10.37)
+    ('robot_navigation', 'robot_navigation.laserbild',
+     ('ausrichten', 'korridor_belegt', 'umrechnung')),            # Führung am Laserbild
 )
 
 

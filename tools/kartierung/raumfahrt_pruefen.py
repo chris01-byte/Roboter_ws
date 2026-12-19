@@ -1190,6 +1190,8 @@ EINPARKEN_VERGLEICHE = (
      'src/robot_navigation/robot_navigation/haltepunkt.py'),
     ('Durchfahrt-Regel', 'robot_navigation', '*/robot_navigation/durchfahrt.py',
      'src/robot_navigation/robot_navigation/durchfahrt.py'),
+    ('Laserbild-Regel', 'robot_navigation', '*/robot_navigation/laserbild.py',
+     'src/robot_navigation/robot_navigation/laserbild.py'),
     ('Einparken-Knoten', 'robot_navigation', '*/robot_navigation/tuerweg_planer.py',
      'src/robot_navigation/robot_navigation/tuerweg_planer.py'),
     ('Einparken-Baum', 'mission_manager',

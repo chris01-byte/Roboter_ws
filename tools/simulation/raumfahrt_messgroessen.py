@@ -363,7 +363,8 @@ SCHALTER_NACHWEIS[('einparken', 'true')] = {
                                      'ziel_toleranz_gier': 0.15,
                                      'haltepunkte_ordner': '~/.local/share/amadeus/haltepunkte',
                                      'durchfahrten_ordner':
-                                         '~/.local/share/amadeus/durchfahrten'}}}
+                                         '~/.local/share/amadeus/durchfahrten',
+                                     'scan_thema': '/scan_normiert'}}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -411,7 +412,7 @@ KNOTEN_MODULE_SCHALTER = {
     # Test liest die Importe und hält die Liste vollständig.
     'einparken': ('robot_navigation.tuerweg_planer', 'robot_navigation.einparken',
                   'robot_navigation.tuerweg', 'robot_navigation.haltepunkt',
-                  'robot_navigation.durchfahrt'),
+                  'robot_navigation.durchfahrt', 'robot_navigation.laserbild'),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},

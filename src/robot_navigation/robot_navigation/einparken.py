@@ -499,6 +499,7 @@ def als_liste(park: Optional[Dict]) -> Optional[Dict]:
         if isinstance(v, (tuple, list, np.ndarray)):
             return [round(float(x), 3) for x in v]
         return round(float(v), 3)
-    # der angelernte Weg einer Durchfahrt (weg) steht nur mit seiner Länge im Stand
+    # der angelernte Weg einer Durchfahrt (weg) steht nur mit seiner Länge im Stand, ihr
+    # Laserbild (bild) gar nicht
     return {('wegpunkte' if k == 'weg' else k): (len(v) if k == 'weg' else wert(v))
-            for k, v in park.items()}
+            for k, v in park.items() if k != 'bild'}

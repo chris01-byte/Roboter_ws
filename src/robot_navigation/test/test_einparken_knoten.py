@@ -24,11 +24,14 @@ from geometry_msgs.msg import TransformStamped  # noqa: E402
 from nav2_msgs.action import ComputePathToPose  # noqa: E402
 from nav2_msgs.srv import IsPathValid  # noqa: E402
 from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
+import numpy as np  # noqa: E402
 from rclpy.action import ActionClient, ActionServer, CancelResponse  # noqa: E402
 from rclpy.callback_groups import ReentrantCallbackGroup  # noqa: E402
 from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
+from rclpy.qos import qos_profile_sensor_data  # noqa: E402
+from sensor_msgs.msg import LaserScan  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 
 from robot_navigation import einparken as ep  # noqa: E402
@@ -107,6 +110,11 @@ class Anlage:
         self.stand = []
         self.hilfe.create_subscription(String, tp.STAND_THEMA,
                                        lambda m: self.stand.append(json.loads(m.data)), FEST)
+        # Laser: der letzte gesetzte Scan, 10-mal je Sekunde mit frischem Stempel
+        self.scan_pub = self.hilfe.create_publisher(LaserScan, tp.SCAN_THEMA_VORGABE,
+                                                    qos_profile_sensor_data)
+        self._scan = None
+        self.hilfe.create_timer(0.1, self._scan_senden)
         self.regler = []                  # Wahl des Reglers (wie der Baum sie liest)
         self.hilfe.create_subscription(String, tp.REGLER_WAHL_THEMA,
                                        lambda m: self.regler.append(m.data), FEST)
@@ -147,6 +155,32 @@ class Anlage:
         t.transform.translation.x, t.transform.translation.y = float(x), float(y)
         t.transform.rotation.z, t.transform.rotation.w = math.sin(gier / 2), math.cos(gier / 2)
         self.tf.sendTransform(t)
+
+    def _scan_senden(self):
+        if self._scan is not None:
+            self._scan.header.stamp = self.hilfe.get_clock().now().to_msg()
+            self.scan_pub.publish(self._scan)
+
+    def scan(self, lage_wahr, punkte_welt, strahlen=1440):
+        """Der Laser (im Rahmen base_link) sieht die Punkte von der wahren Lage aus: je
+        Strahl der nächste Punkt. Wartet, bis der Knoten diesen Scan hat."""
+        p = np.asarray(punkte_welt, dtype=float) - np.array(lage_wahr[:2])
+        c, s = math.cos(-lage_wahr[2]), math.sin(-lage_wahr[2])
+        x, y = c * p[:, 0] - s * p[:, 1], s * p[:, 0] + c * p[:, 1]
+        m = LaserScan()
+        m.header.frame_id = 'base_link'
+        m.angle_min, m.angle_increment = -math.pi, 2 * math.pi / strahlen
+        m.angle_max = math.pi - m.angle_increment
+        m.range_min, m.range_max = 0.05, 12.0
+        r = np.full(strahlen, np.inf)
+        fach = ((np.arctan2(y, x) + math.pi) / m.angle_increment).astype(int) % strahlen
+        np.minimum.at(r, fach, np.hypot(x, y))
+        m.ranges = [float(v) for v in r]
+        self._scan = m
+        kennung = float(np.nansum(r[np.isfinite(r)]))
+        assert self.warte(lambda: self.knoten._scan is not None and abs(float(np.nansum(
+            np.asarray(self.knoten._scan[1].ranges)[np.isfinite(self.knoten._scan[1].ranges)]))
+            - kennung) < 1e-3)
 
     def lage(self, x, y, gier):
         """Roboter an (x, y, gier); der nachgestellte Planer startet dort."""
@@ -610,14 +644,17 @@ def test_ohne_ordner_keine_haltepunkte(anlage):
 DF_ORDNER = Pfad('/tmp') / f'durchfahrten_test_{__import__("os").getpid()}'
 
 
-def _durchfahrt_anlage(anlage, abdruck_falsch=False):
+def _durchfahrt_anlage(anlage, abdruck_falsch=False, bild=None):
     """Flur von 2 m mit einer angelernten Durchfahrt durch die Tür; Roboter im Flur."""
     from robot_navigation import durchfahrt as df
     from test_durchfahrt import breiter_flur, lehrfahrt
     d = breiter_flur()
     abdruck = tp.fingerabdruck_aus(raster_nachricht(d))
+    eintrag = {'id': 'tuer', 'name': 'Tür', 'lagen': lehrfahrt()}
+    if bild is not None:
+        eintrag['laserbild'] = [[float(x), float(y)] for x, y in bild]
     df.speichern(df.datei_fuer(DF_ORDNER, abdruck), 'cd' * 32 if abdruck_falsch else abdruck,
-                 [{'id': 'tuer', 'name': 'Tür', 'lagen': lehrfahrt()}])
+                 [eintrag])
     anlage.planer.um_die_ecke = lambda von: weg_um_die_ecke(start=von, flur_mitte=von[1])
     anlage.karten(d)
     anlage.lage(0.6, 1.2, 0.0)
@@ -727,5 +764,71 @@ def test_durchfahrten_einer_anderen_karte_gelten_nicht(anlage):
         etappe = anlage.knoten._etappe
         assert etappe is None or not (etappe['park'] or {}).get('durchfahrt')
         assert 'anderen Karte' in anlage.knoten._durchfahrten_fehler
+    finally:
+        shutil.rmtree(DF_ORDNER, ignore_errors=True)
+
+
+@pytest.mark.parametrize('anlage', [{'durchfahrten_ordner': str(DF_ORDNER)}], indirect=True)
+def test_durchfahrt_mit_laserbild_richtet_den_weg_nach_dem_laser(anlage):
+    """Stufe D-2: Die Lokalisierung glaubt sich 4 cm östlich und 3 cm südlich der wahren
+    Lage. Der Laser sieht die Wände von der wahren Lage aus; der Knoten legt ihn auf das
+    Laserbild und setzt den Weg so, dass Amadeus die angelernte Linie zu den Wänden
+    fährt, nicht die der Karte."""
+    pytest.importorskip('amadeus_map_identity')
+    import shutil
+    from test_durchfahrt import X0, Y0
+    from test_laserbild import strecke, waende
+    shutil.rmtree(DF_ORDNER, ignore_errors=True)
+    try:
+        w = waende()
+        _durchfahrt_anlage(anlage, bild=w)
+        anlage.plane()                                   # Etappe bis zum Anfang
+        wahr = (X0 + 0.10, Y0, 0.0)
+        anlage.lage(wahr[0] + 0.04, wahr[1] - 0.03, 0.0)
+        anlage.scan(wahr, w)
+        antwort = anlage.plane()
+        assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+        p = punkte(antwort)
+        # im Rahmen der Lokalisierung liegt der Weg um ihren Fehler versetzt
+        assert max(abs(x - (TUER_X + 0.04)) for x, y in p if y > 1.9) < 0.008
+        assert p[-1] == pytest.approx((TUER_X + 0.04, 3.2 - 0.03), abs=0.01)
+        etappe = anlage.knoten._etappe
+        assert etappe['durchfahrt_ende'] and etappe['um'] is not None
+        assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('fuehrung') is not None)
+        fuehrung = anlage.stand[-1]['letzter']['fuehrung']
+        assert fuehrung['korrektur_m'] == pytest.approx(0.05, abs=0.008)
+        assert fuehrung['anteil'] > 0.9 and abs(fuehrung['spur_m']) < 0.01
+        # unverändert: der Weg gilt
+        assert anlage.gueltig(antwort.result.path) is True
+        # die Lokalisierung springt um 2 cm (Amadeus steht): der Weg wird neu gesetzt
+        anlage.lage(wahr[0] + 0.06, wahr[1] - 0.03, 0.0)
+        assert anlage.gueltig(antwort.result.path) is False
+        assert anlage.warte(lambda: anlage.knoten._zaehler['nachgefuehrt'] == 1)
+        antwort = anlage.plane()
+        assert max(abs(x - (TUER_X + 0.06)) for x, y in punkte(antwort) if y > 1.9) < 0.008
+        assert anlage.gueltig(antwort.result.path) is True
+        # eine Kiste im Streifen des angelernten Wegs, nur im Laser: kein Weg
+        kiste = np.vstack([strecke((2.9, 2.6), (3.1, 2.6), 0.005)])
+        anlage.scan(wahr, np.vstack([w, kiste]))
+        assert anlage.gueltig(antwort.result.path) is False
+        assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+        assert anlage.warte(lambda: anlage.stand[-1]['durchfahrt_belegt'] == 1)
+        # der Laser sieht etwas ganz anderes (falsche Stelle): ohne Führung kein Weg
+        anlage.scan(wahr, strecke((1.0, -2.0), (1.0, 4.0)))
+        assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+        assert anlage.warte(lambda: anlage.stand[-1]['durchfahrt_ohne_fuehrung'] == 1)
+        assert anlage.knoten._etappe['durchfahrt_ende']          # die Etappe bleibt
+        # hinter dem Anlauf 8 cm neben dem angelernten Weg: kein Weg (Spur)
+        weg = anlage.knoten._etappe['hindurch_von']['weg']
+        neben = (weg[40][0], weg[40][1] + 0.08, weg[40][2])
+        anlage.lage(neben[0] + 0.06, neben[1] - 0.03, neben[2])
+        anlage.scan(neben, w)
+        assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+        assert anlage.warte(lambda: anlage.stand[-1]['durchfahrt_spur'] == 1)
+        # auf dem Weg: weiter
+        auf = weg[40]
+        anlage.lage(auf[0] + 0.06, auf[1] - 0.03, auf[2])
+        anlage.scan(auf, w)
+        assert anlage.plane().status == GoalStatus.STATUS_SUCCEEDED
     finally:
         shutil.rmtree(DF_ORDNER, ignore_errors=True)

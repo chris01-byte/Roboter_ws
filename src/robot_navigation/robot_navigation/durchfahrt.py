@@ -20,7 +20,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from robot_navigation import einparken, haltepunkt
+from robot_navigation import einparken, haltepunkt, laserbild
 from robot_navigation.haltepunkt import AblageFehler
 from robot_navigation.tuerweg import Gitter
 
@@ -65,7 +65,7 @@ SCHEMA = 'amadeus_durchfahrten 1'
 ORDNER_VORGABE = '~/.local/share/amadeus/durchfahrten'
 ANZAHL_MAX = 32
 LAGEN_MAX = 4000
-DATEI_MAX_BYTES = 4 * 1024 * 1024
+DATEI_MAX_BYTES = 16 * 1024 * 1024
 
 GUT = 'gut'
 ZU_KURZ = 'zu kurz'
@@ -306,7 +306,8 @@ def etappe(karte: Gitter, neu: Optional[Gitter], durchfahrt: Dict, stelle: Dict,
     return {'park': (x, y), 'achse': (math.cos(gier), math.sin(gier)),
             'mitte': tuple(stelle['mitte']), 'breite': float(stelle['breite']),
             'hinter': (weg[-1][0], weg[-1][1]), 'weg': list(weg),
-            'durchfahrt': str(durchfahrt.get('id', '')), 'einfahrt': None}, ''
+            'durchfahrt': str(durchfahrt.get('id', '')), 'einfahrt': None,
+            'bild': durchfahrt.get('bild')}, ''
 
 
 # --- Ablage -------------------------------------------------------------------------
@@ -316,12 +317,19 @@ def vorbereiten(eintrag: Dict) -> Dict:
     aus = eintrag_pruefen(eintrag)
     aus['weg'] = aufbereiten(aus['lagen'])
     aus['rueckwaerts'] = rueckwaerts_anteil(aus['lagen'])
+    # Laserbild vom Anlernen (Stufe D-2): fehlt es oder ist es zu dünn, fährt Amadeus
+    # nach der Lokalisierung allein (wie Stufe D-1)
+    punkte = aus.get('laserbild') or []
+    aus['bild'] = (laserbild.Bild(punkte) if len(punkte) >= laserbild.BILD_PUNKTE_MIN
+                   else None)
     return aus
 
 
 def eintrag_pruefen(eintrag) -> Dict:
     """Eine Durchfahrt: id und name wie beim Haltepunkt, lagen als Liste aus [x, y, gier]
-    (endlich, gier -π bis π, höchstens LAGEN_MAX). Rückgabe nur mit diesen Schlüsseln."""
+    (endlich, gier -π bis π, höchstens LAGEN_MAX), dazu wahlweise laserbild als Liste aus
+    [x, y] (was der Laser beim Anlernen sah, im Rahmen des Wegs). Rückgabe nur mit diesen
+    Schlüsseln."""
     if not isinstance(eintrag, dict):
         raise AblageFehler('Durchfahrt ist kein Objekt')
     kennung = eintrag.get('id')
@@ -341,7 +349,17 @@ def eintrag_pruefen(eintrag) -> Dict:
                 or abs(lg[2]) > math.pi + haltepunkt.GIER_RUNDUNG_RAD):
             raise AblageFehler(f'Durchfahrt {kennung}: Lage ist nicht [x, y, gier]')
         aus.append([float(lg[0]), float(lg[1]), haltepunkt.winkel(float(lg[2]))])
-    return {'id': kennung, 'name': name, 'lagen': aus}
+    geprueft = {'id': kennung, 'name': name, 'lagen': aus}
+    bild = eintrag.get('laserbild')
+    if bild is not None:
+        if (not isinstance(bild, list) or len(bild) > laserbild.BILD_PUNKTE_MAX
+                or any(not isinstance(p, (list, tuple)) or len(p) != 2
+                       or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                              or not math.isfinite(v) for v in p) for p in bild)):
+            raise AblageFehler(f'Durchfahrt {kennung}: laserbild ist keine Liste aus [x, y] '
+                               f'(höchstens {laserbild.BILD_PUNKTE_MAX})')
+        geprueft['laserbild'] = [[float(p[0]), float(p[1])] for p in bild]
+    return geprueft
 
 
 def laden(pfad, fingerabdruck: str) -> List[Dict]:
@@ -378,6 +396,8 @@ def speichern(pfad, fingerabdruck: str, durchfahrten: Sequence[Dict]) -> None:
         raise AblageFehler(f'höchstens {ANZAHL_MAX} Durchfahrten, jede id einmal')
     for e in liste:
         e['lagen'] = [[round(x, 3), round(y, 3), round(g, 4)] for x, y, g in e['lagen']]
+        if 'laserbild' in e:
+            e['laserbild'] = [[round(x, 3), round(y, 3)] for x, y in e['laserbild']]
     pfad = Path(pfad)
     pfad.parent.mkdir(parents=True, exist_ok=True)
     neu = pfad.with_name(pfad.name + '.neu')

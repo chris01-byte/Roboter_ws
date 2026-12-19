@@ -62,12 +62,15 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 import tf2_ros
 
-from robot_navigation import durchfahrt, einparken, haltepunkt, tuerweg
+import numpy as np
+
+from robot_navigation import durchfahrt, einparken, haltepunkt, laserbild, tuerweg
 
 Punkt = Tuple[float, float]
 
@@ -123,6 +126,18 @@ GRUND_OHNE_LAGE = 'Lage des Roboters unbekannt'
 REGLER_WAHL_THEMA = 'controller_selector'
 REGLER_NORMAL = 'FollowPath'
 REGLER_DURCHFAHRT = 'Durchfahrt'
+# Führung am Laserbild vom Anlernen (Stufe D-2, KONZEPT 2.41): Der Laser (so alt
+# höchstens) wird auf das Laserbild der Durchfahrt gelegt; der Weg für den Regler wird
+# neu gesetzt, sobald er um NACHFUEHR_* neben dem angelernten läge. Spur: Hinter dem
+# Anlauf (dort läuft er noch auf die Linie) gilt der Weg nicht mehr, wenn Amadeus weiter
+# als SPUR_MAX_* neben dem angelernten Weg steht.
+SCAN_THEMA_VORGABE = '/scan_normiert'
+SCAN_ALTER_MAX_S = 0.5
+NACHFUEHR_M = 0.01
+NACHFUEHR_RAD = 0.01
+SPUR_ANLAUF_M = 0.40
+SPUR_MAX_M = 0.05
+SPUR_MAX_RAD = math.radians(10.0)
 GRUND_ANKUNFT = 'Ankunft an keinem Parkpunkt frei'
 
 
@@ -264,6 +279,9 @@ class TuerwegPlaner(Node):
         self._durchfahrten: List[Dict] = []
         self._durchfahrten_stand = None
         self._durchfahrten_fehler = ''
+        self.scan_thema = str(self.declare_parameter('scan_thema', SCAN_THEMA_VORGABE).value)
+        self._scan = None                    # (Zeit, LaserScan)
+        self._laser_lage: Dict[str, Tuple[float, float, float]] = {}
         self._etappe = None
         self._lagen = collections.deque(maxlen=int(3 * FEST_S / LAGE_TAKT_S))
         self._schloss = threading.Lock()
@@ -275,7 +293,9 @@ class TuerwegPlaner(Node):
         self._zaehler = {'plaene': 0, 'mit_tuerweg': 0, 'planer_gescheitert': 0,
                          'etappen_parkpunkt': 0, 'etappen_hindurch': 0,
                          'etappe_erledigt': 0, 'etappen_haltepunkt': 0,
-                         'etappen_durchfahrt': 0, 'durchfahrt_belegt': 0}
+                         'etappen_durchfahrt': 0, 'durchfahrt_belegt': 0,
+                         'durchfahrt_spur': 0, 'durchfahrt_ohne_fuehrung': 0,
+                         'nachgefuehrt': 0}
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
@@ -299,6 +319,8 @@ class TuerwegPlaner(Node):
                                 callback_group=gruppe)
             self.create_timer(LAGE_TAKT_S, self._lage_merken, callback_group=gruppe)
             self._regler_wahl = self.create_publisher(String, REGLER_WAHL_THEMA, fest)
+            self.create_subscription(LaserScan, self.scan_thema, self._scan_neu,
+                                     qos_profile_sensor_data, callback_group=gruppe)
             self._regler_melden(REGLER_NORMAL)
         self._melden(None)
         self.get_logger().info(
@@ -342,6 +364,75 @@ class TuerwegPlaner(Node):
                 self._durchfahrten_fehler = str(fehler)
                 self.get_logger().warn(f'Einparken: Durchfahrten nicht genutzt ({fehler}).')
         return list(self._durchfahrten)
+
+    def _scan_neu(self, nachricht):
+        with self._schloss:
+            self._scan = (time.monotonic(), nachricht)
+
+    def _laserpunkte(self):
+        """Laserpunkte des letzten Scans im Rahmen des Roboters (N, 2) bis zur Reichweite
+        des Laserbilds; None ohne frischen Scan oder ohne Lage des Lasers."""
+        with self._schloss:
+            scan = self._scan
+        if scan is None or time.monotonic() - scan[0] > SCAN_ALTER_MAX_S:
+            return None
+        m = scan[1]
+        rahmen = m.header.frame_id
+        lage_laser = self._laser_lage.get(rahmen)
+        if lage_laser is None:
+            try:
+                t = self._tf.lookup_transform(self.roboter_rahmen, rahmen, Time(),
+                                              timeout=Duration(seconds=TF_FRIST_S))
+            except tf2_ros.TransformException:
+                return None
+            lage_laser = (float(t.transform.translation.x), float(t.transform.translation.y),
+                          gier_aus(t.transform.rotation))
+            self._laser_lage[rahmen] = lage_laser
+        r = np.asarray(m.ranges, dtype=float)
+        w = m.angle_min + m.angle_increment * np.arange(len(r))
+        gut = (np.isfinite(r) & (r >= max(float(m.range_min), 0.05))
+               & (r <= min(float(m.range_max), laserbild.BILD_REICHWEITE_M)))
+        return laserbild.in_welt(np.column_stack((r[gut] * np.cos(w[gut]),
+                                                  r[gut] * np.sin(w[gut]))), lage_laser)
+
+    def _fuehrung(self, durch, lage_karte):
+        """Standort am Laserbild der Durchfahrt (laserbild.ausrichten), mit der Umrechnung
+        vom Rahmen der Karte in den des angelernten Wegs (``um``) und den Laserpunkten
+        in diesem Rahmen (``punkte``). None, wenn die Durchfahrt kein Laserbild hat."""
+        bild = durch.get('bild')
+        if bild is None:
+            return None
+        punkte = self._laserpunkte()
+        if punkte is None:
+            return {'gilt': False, 'grund': 'kein frischer Laser'}
+        r = laserbild.ausrichten(bild, punkte, lage_karte)
+        if r['gilt']:
+            r['um'] = laserbild.umrechnung(lage_karte, r['lage'])
+            r['punkte'] = laserbild.in_welt(punkte, r['lage'])
+        return r
+
+    def _durchfahrt_pruefen(self, durch, lage_karte, karte, kosten):
+        """(Grund oder None, Führung, Lage im Rahmen des angelernten Wegs, Rest des Wegs
+        in diesem Rahmen). Grund: 'ohne_fuehrung' (Laserbild da, passt aber nicht),
+        'spur' (zu weit neben dem angelernten Weg), 'belegt' (etwas im Streifen)."""
+        fuehrung = self._fuehrung(durch, lage_karte)
+        if fuehrung is not None and not fuehrung['gilt']:
+            return 'ohne_fuehrung', fuehrung, tuple(lage_karte), []
+        lage_weg = tuple(lage_karte) if fuehrung is None else fuehrung['lage']
+        rest = durchfahrt.rest_ab(lage_weg[:2], durch['weg'])
+        if len(rest) < 2:
+            return 'belegt', fuehrung, lage_weg, rest
+        if fuehrung is None:
+            frei = durchfahrt.weg_frei(karte, tuerweg.neue_hindernisse(kosten, karte), rest)
+            return (None if frei else 'belegt'), fuehrung, lage_weg, rest
+        k, quer, blick = laserbild.spur(lage_weg, durch['weg'])
+        fuehrung['spur_m'] = quer
+        if (k * durchfahrt.ABSTAND_M > SPUR_ANLAUF_M
+                and (abs(quer) > SPUR_MAX_M or abs(blick) > SPUR_MAX_RAD)):
+            return 'spur', fuehrung, lage_weg, rest
+        if laserbild.korridor_belegt(fuehrung['punkte'], rest, ab=lage_weg[:2]) is not None:
+            return 'belegt', fuehrung, lage_weg, rest
+        return None, fuehrung, lage_weg, rest
 
     def _regler_melden(self, name: str):
         """Wahl des Reglers für den Weg, der gleich zurückgegeben wird."""
@@ -584,10 +675,13 @@ class TuerwegPlaner(Node):
     def _durchfahrt_stufe(self, anfrage):
         """Steht Amadeus am Anfang einer angelernten Durchfahrt (Etappe dorthin beendet)
         oder fährt er schon darauf: (Ergebnis mit ihrem Weg, Befund); der Weg endet am
-        Ende der Durchfahrt und ist eine eigene Etappe mit dem Regler „Durchfahrt“. Liegt
-        ein neues Hindernis auf dem angelernten Weg: (None, Befund), dann gibt es keinen
-        Weg (der Baum wartet und fragt wieder; ausgewichen wird in der Durchfahrt nie).
-        Sonst None: dann plant der Planer wie immer."""
+        Ende der Durchfahrt und ist eine eigene Etappe mit dem Regler „Durchfahrt“.
+        Hat die Durchfahrt ein Laserbild, richtet sich der Weg nach dem Standort am
+        Laserbild, nicht nach der Lokalisierung (Stufe D-2). Liegt etwas im Streifen des
+        angelernten Wegs, steht Amadeus zu weit daneben oder passt das Laserbild nicht:
+        (None, Befund), dann gibt es keinen Weg (der Baum wartet und fragt wieder;
+        ausgewichen wird in der Durchfahrt nie). Sonst None: dann plant der Planer wie
+        immer."""
         with self._schloss:
             etappe = self._etappe
         if not gleiches_ziel(etappe, anfrage.goal):
@@ -596,11 +690,11 @@ class TuerwegPlaner(Node):
         jetzt = self._roboterlage(rahmen)
         if jetzt is None:
             return None
-        if etappe.get('durchfahrt_ende'):
+        unterwegs = bool(etappe.get('durchfahrt_ende'))
+        if unterwegs:
             durch = etappe['hindurch_von']
-            if (self._erledigt(etappe, jetzt)
-                    or durchfahrt.noch_unterwegs(jetzt[:2], durch['weg']) is None):
-                self._etappe_setzen(None)       # am Ende oder vom Weg ab: wieder der Planer
+            if self._erledigt(etappe, jetzt):
+                self._etappe_setzen(None)       # am Ende: wieder der Planer
                 return None
         elif (etappe['park'] is not None and etappe['park'].get('weg')
               and self._erledigt(etappe, jetzt)):
@@ -610,15 +704,27 @@ class TuerwegPlaner(Node):
         karte, kosten, grund = self._gitter(rahmen)
         if grund is not None:
             return None
-        rest = durchfahrt.rest_ab(jetzt[:2], durch['weg'])
         kennung = durch['durchfahrt']
-        if len(rest) < 2 or not durchfahrt.weg_frei(
-                karte, tuerweg.neue_hindernisse(kosten, karte), rest):
-            self._zaehlen('durchfahrt_belegt')
-            self.get_logger().warn(f'Einparken: Durchfahrt {kennung} belegt (neues Hindernis '
-                                   'auf dem angelernten Weg); kein Weg.',
+        grund, fuehrung, lage_weg, rest = self._durchfahrt_pruefen(durch, jetzt, karte, kosten)
+        if (unterwegs and grund != 'ohne_fuehrung'
+                and durchfahrt.noch_unterwegs(lage_weg[:2], durch['weg']) is None):
+            self._etappe_setzen(None)           # vom Weg ab oder am Ende: wieder der Planer
+            return None
+        if grund is not None:
+            self._zaehlen('durchfahrt_' + grund)
+            text = {'belegt': 'belegt (etwas liegt auf dem angelernten Weg)',
+                    'spur': 'verlassen (Amadeus steht '
+                            f"{abs((fuehrung or {}).get('spur_m', 0.0)) * 100:.1f} cm neben "
+                            'dem angelernten Weg)'.replace('.', ','),
+                    'ohne_fuehrung': 'ohne Führung (das Laserbild passt nicht: '
+                                     f"{(fuehrung or {}).get('grund', '')})"}[grund]
+            self.get_logger().warn(f'Einparken: Durchfahrt {kennung} {text}; kein Weg.',
                                    throttle_duration_sec=5.0)
-            return None, {'ergebnis': 'durchfahrt_belegt', 'durchfahrt': kennung}
+            return None, {'ergebnis': 'durchfahrt_' + grund, 'durchfahrt': kennung}
+        um = None
+        if fuehrung is not None:
+            um = fuehrung['um']
+            rest = laserbild.anwenden(laserbild.umrechnung(lage_weg, jetzt), rest)
         stempel = anfrage.goal.header.stamp
         pfad = Path()
         pfad.header.frame_id, pfad.header.stamp = rahmen, stempel
@@ -627,13 +733,23 @@ class TuerwegPlaner(Node):
         ziel = (anfrage.goal.pose.position.x, anfrage.goal.pose.position.y)
         self._etappe_setzen({'ziel': ziel, 'park': None, 'ende': (rest[-1][0], rest[-1][1]),
                              'gier_achse': rest[-1][2], 'punkte': len(rest), 'rahmen': rahmen,
-                             'hindurch_von': durch, 'durchfahrt_ende': True})
+                             'hindurch_von': durch, 'durchfahrt_ende': True, 'um': um})
         self._zaehlen('etappen_durchfahrt')
+        befund = {'ergebnis': 'durchfahrt', 'durchfahrt': kennung, 'hindurch': True}
+        zusatz = ''
+        if fuehrung is not None:
+            befund['fuehrung'] = {'korrektur_m': round(fuehrung['korrektur_m'], 3),
+                                  'korrektur_rad': round(fuehrung['korrektur_rad'], 4),
+                                  'anteil': round(fuehrung['anteil'], 2),
+                                  'spur_m': round(fuehrung['spur_m'], 3)}
+            zusatz = (f", Laserbild: Standort um {fuehrung['korrektur_m'] * 100:.1f} cm "
+                      f"berichtigt ({fuehrung['anteil'] * 100:.0f} % passen), Spur "
+                      f"{fuehrung['spur_m'] * 100:+.1f} cm").replace('.', ',')
         self.get_logger().info(f'Einparken: Durchfahrt {kennung}, angelernter Weg, '
-                               f'{len(rest)} Wegpunkte.')
+                               f'{len(rest)} Wegpunkte{zusatz}.')
         ergebnis = ComputePathToPose.Result()
         ergebnis.path = pfad
-        return ergebnis, {'ergebnis': 'durchfahrt', 'durchfahrt': kennung, 'hindurch': True}
+        return ergebnis, befund
 
     def _hindurch_weg(self, anfrage, auftrag):
         """Steht Amadeus am Parkpunkt der Etappe zu diesem Ziel (oder fährt er schon
@@ -889,9 +1005,17 @@ class TuerwegPlaner(Node):
                 # Kreis und hielte ihn für versperrt
                 karte, kosten, grund = self._gitter(anfrage.path.header.frame_id)
                 if grund is None:
-                    rest = durchfahrt.rest_ab(lage_jetzt[:2], etappe['hindurch_von']['weg'])
-                    antwort.is_valid = durchfahrt.weg_frei(
-                        karte, tuerweg.neue_hindernisse(kosten, karte), rest)
+                    grund_weg, fuehrung, _lage, _rest = self._durchfahrt_pruefen(
+                        etappe['hindurch_von'], lage_jetzt, karte, kosten)
+                    antwort.is_valid = grund_weg is None
+                    if antwort.is_valid and fuehrung is not None:
+                        # der Weg wurde mit einer anderen Berichtigung gesetzt: neu setzen
+                        alt = etappe.get('um')
+                        weit, dreh = ((math.inf, math.inf) if alt is None else
+                                      laserbild.unterschied(alt, fuehrung['um'], lage_jetzt))
+                        if weit > NACHFUEHR_M or dreh > NACHFUEHR_RAD:
+                            self._zaehlen('nachgefuehrt')
+                            antwort.is_valid = False
                     return antwort
         if not self._pruefer.wait_for_service(timeout_sec=PRUEF_FRIST_S):
             antwort.is_valid = False
