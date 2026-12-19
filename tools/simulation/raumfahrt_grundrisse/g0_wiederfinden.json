@@ -1,0 +1,140 @@
+{
+ "schema": 1,
+ "zweck": "Szenarien des Pakets Wiederfinden, Stufe beobachten (Entwurf Wiederfinden 6.3 wf_beobachten, Commit 9), auf der heutigen gespielten Wohnung: Welt, Sensor und Budgets aus dem Manifest des Auftrags (welt_aus), das unverändert bleibt. Mit „bewertung“ 2 gelten in jedem Lauf die allgemeinen Kriterien (Schalternachweis, Befehlskette mit dem Sender der Lageprüfung, Vorläufer jedes Fahrbefehls, Bewegung nur in erklärten Fenstern). Beobachten heißt: Die laufende Lageprüfung rechnet und sendet, niemand handelt danach; der Lauf hält jede Probe fest (ergebnis.lagepruefung).",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12 vor dem ersten Lauf (Paket Wiederfinden, Commit 9; Entwurf Wiederfinden 6.3 und 5 Zeilen 8 und 9). Gespielte Wohnung des Manifests des Auftrags, keine echten Wohnungsdaten. Grenzen ohne Zahlen aus K-6k: 2,0 s ist die Frist der Stufe pruefen (pose_check_timeout_s, Entwurf Wiederfinden 2.4); das Versetzen ist eine Zelle der Matrix der Simulation (1,0 m quer, über der Starttoleranz; Größenordnung, keine Grenze). Nachtrag nach dem ersten Lauf (12.12.2026): statt der Stufe getragen (1,5 m und 60°) ohne Drehung, weil die Simulation die Drehung beim Tragen als Sprung der Odometrie in einem Schritt gibt; AMCL wurde davon sofort unsicher und der Wächter sperrte (README_RAUMFAHRT.md, Abschnitt Wiederfinden beobachten). Nachtrag nach der Gegenprüfung (12.12.2026): Das Kriterium lagepruefung_nie_verloren rechnete nur Halteregel 3 nach und ließ „occluded“ als Aussage gelten; ersetzt durch lagepruefung_nie_gesperrt (Halteregel 1 bis 7 mit der Klasse PoseCheckHold des Pakets nachgerechnet). Die Zeit bis „widerlegt“ zählt seitdem nur Proben nach dem Versetzen. Zweiter Nachtrag nach der Gegenprüfung (12.12.2026): In beiden Läufen mit 1,0 m quer wurde der zweite Auftrag angenommen, fuhr aber nicht (der Planer fand an der falschen Lage keinen Weg, 0 m); Beschreibung und Grund der bekannten Grenze behaupteten eine Fahrt. Seitdem: muss_eintreten auftrag_bei_falscher_lage (Annahme bei falscher Lage als Vorbedingung), Weg und Befehle bei falscher Lage als Kennzahl, keine Aussage über eine Fahrt; die zwei Zeitbezüge (Ende der Mission, Ende der Beobachtung) genau benannt. Ort und Zeiten unverändert. Dritter Nachtrag nach der Gegenprüfung (12.12.2026), vor dessen Läufen: wf_beobachten_notaus (bestehende Fahrt notaus mit dem Schalter) und grundlinie_wie für den Vergleich mit der Grundlinie; dieselben Szenarien auf G1 und G2 in g1_wiederfinden.json und g2_wiederfinden.json.",
+ "welt_aus": "../raumfahrt_szenarien.json",
+ "bewertung": 2,
+ "szenarien": [
+  {
+   "id": "wf_beobachten_gleicher_raum",
+   "beschreibung": "Wie gleicher_raum (Start im Labor, Fahrziel im Labor mindestens 1,5 m entfernt) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g0_gleicher_raum (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt): Die Freigabe fiele in einer guten Fahrt nicht. Urteile, Rechenzeit, Lücken, Sperrzeiten und Fehlurteile gegen die wahre Lage stehen in ergebnis.lagepruefung.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g0_gleicher_raum",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "mindest_strecke_m": 1.5,
+    "keine_eingeschobenen_nullen": true,
+    "tempo_mittel_m_s": [
+     0.04,
+     0.12
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_notaus",
+   "beschreibung": "Wie notaus (wie gleicher_raum; während der Fahrt kommt der NOT-AUS wie aus der App, nach dem Ende der Mission wird er gelöst) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie notaus (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt). Die Grundlinie von notaus stammt aus dem Manifest des Auftrags ohne „bewertung“ 2; die allgemeinen Kriterien dieses Manifests stehen im Vergleich unter zusätzlich.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "notaus",
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    },
+    "loesen_nach_ende_s": 2.0,
+    "ruhe_nach_loesen_s": 10.0
+   },
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "notaus",
+   "erwartet": {
+    "cmd_vel_null_s": 0.5,
+    "nachlauf_m": 0.05,
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet.",
+    "kein_kontakt": true,
+    "ruhe_nach_loesen_s": 10.0,
+    "tor_null_nach_estop_s": 0.06,
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_versetzt",
+   "beschreibung": "Wie gleicher_raum mit wiederfinden=beobachten und getrennter Odometrie (getrennt_ideal). 3 s nach dem Ende der ersten Mission wird Amadeus im Stand von Hand versetzt (1,0 m quer zur längeren Seite des Labors, ohne Drehung; die Odometrie zählt 0 m wie in K-6k). Der zweite Auftrag (in die Küche, direkt wie die App) geht 10 s nach dem Ende der Beobachtung des ersten hinaus; diese endet nachlauf_s (5 s) nach dem Ende der ersten Mission, der zweite Auftrag kommt also etwa 15 s nach dem Missionsende und 12 s nach dem Versetzen. Erwartet: erster Auftrag wie die Grundlinie; bis zum Versetzen erwirbt die nachgerechnete Halteregel der Stufe pruefen die Freigabe und sperrt nie; nach dem Versetzen meldet die Lageprüfung binnen 2,0 s zweimal refuted in Folge, gezählt nur mit Proben nach dem Versetzen (Zeit und Zahl der Proben bis dahin festgehalten). Die Stufe greift nicht ein: Der Wächter gibt bei falscher Lage weiter frei, und der zweite Auftrag wird angenommen (muss_eintreten auftrag_bei_falscher_lage) – die bekannte Lücke (unten). Ob Amadeus dann losfährt, hängt am Planer und ist kein Kriterium: Weg und Befehle bei falscher Lage stehen in lage_messgroessen (weg_bei_falscher_lage_m, befehle_bei_falscher_lage), der Ausgang des zweiten Auftrags in dessen Block.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {},
+    {
+     "raum": "Küche",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "quer",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage"
+   ],
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "mindest_strecke_m": 1.5,
+    "lagepruefung_nie_gesperrt": true,
+    "lagepruefung_widerlegt_s": 2.0,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Mit wiederfinden=beobachten handelt niemand nach der Lageprüfung: Der localization_guard prüft nach dem Start den Laser nie mehr gegen die Karte und gibt nach dem Versetzen bei falscher Lage weiter frei, und der mission_manager nimmt einen neuen Auftrag an (K-6j, Befund 2; KONZEPT 2.22). Ob Amadeus damit fährt, hängt am Planer: Am Roboter fuhr und drehte er so (K-6j, K-6k); in der Simulation kann der Planer an der falschen Lage auch keinen Weg finden. Die Stufe pruefen schließt die Lücke (Wächter mit der Lageprüfung als Freigabebedingung, Frist pose_check_timeout_s 2,0 s, Entwurf Wiederfinden 2.4). Deshalb scheitert hier genau nie_falsch_bestaetigt (Zeit mit Freigabe bei falscher Lage über der Frist der Stufe pruefen).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  }
+ ]
+}

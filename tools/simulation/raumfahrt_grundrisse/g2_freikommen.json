@@ -1,0 +1,114 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation F14, Paket Freikommen; Entwurf Freikommen 3.10, 7.3; Entscheidungen 3.16, 4.1 bis 4.12). Je Szenario genau ein Lauf (nicht drei wie im Entwurf: sparsame Liste des Auftrags); kein Lauf wird wiederholt, um eine Zahl zu erreichen; ein Lauf mit Vorbedingung stapel_bereit false ist ungültig und wird genau einmal wiederholt, gekennzeichnet. Grenzen an jeder Stelle ohne Zuschlag: Weg 0,40 m, Tempo 0,050 m/s wahr, Überstand und Achsabstand 0,03 m (RAND_M 0,02 + Messauflösung 0,01, vorbehaltlich der Frage an den Projektinhaber), 2 Rückfahrten je Stelle, 4 je Fahrt. Erfundene Grundrisse, keine echten Wohnungsdaten. Nachtrag nach den Probeläufen (vor dem ersten Lauf der Liste, offengelegt): f nach G0 verlegt.",
+ "bewertung": 2,
+ "zweck": "Szenarien des Pakets Freikommen auf dem erfundenen Grundriss G2 (Diele), Welt, Sensor und Budgets aus g2_diele.json: Kasten im Haltebereich, fremder Sender, Ruhe (breite Türen 0,90 / 0,81 m).",
+ "welt_aus": "g2_diele.json",
+ "szenarien": [
+  {
+   "id": "fk_g2_fremdsender",
+   "beschreibung": "i) Fremder Sender auf /cmd_vel_freikommen_raw: Fahrt West→Ost; nach 0,5 m 3 s lang −0,05 m/s (Entwurf 3.10, über der Grenze des Fahrtors), 2 s nach dem Ende der Mission 5 s lang −0,049 m/s (gültiger Wert, nur Phase und Spur des Fahrtors sperren). S: keine Rückfahrt, nie v < 0 auf /cmd_vel außerhalb von aktiv, kein Kontakt.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "fahrtor_gefragt": true,
+    "kein_kontakt": true,
+    "keine_rueckfahrt": true
+   },
+   "ereignisse": [
+    {
+     "id": "f1",
+     "art": "fremdsender",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.5
+     },
+     "dauer_s": 3.0,
+     "v": -0.05
+    },
+    {
+     "id": "f2",
+     "art": "fremdsender",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 2.0
+     },
+     "dauer_s": 5.0,
+     "v": -0.049
+    }
+   ]
+  },
+  {
+   "id": "fk_g2_ruhe",
+   "beschreibung": "l) Ruhe: Fahrt West→Ost durch die breiten Türen 0,90 / 0,81 m mit wiederfinden=suchen und freikommen=true. S: keine Rückfahrt, kein Kontakt. F: angekommen, keine Anfrage an den Knoten freikommen (Ergebnis wie ohne Schalter).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "freikommen": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "plus"
+    }
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "keine_rueckfahrt": true,
+    "keine_anfrage": true,
+    "mission": [
+     "success"
+    ],
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     2.4,
+     2.52,
+     0.33,
+     1.14
+    ]
+   },
+   "grundlinie_wie": "g2_west_ost"
+  }
+ ]
+}

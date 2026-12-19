@@ -1,0 +1,21 @@
+# =====================================================================
+# Einparken vor engen Tueren (KONZEPT 10.32): dritte Parameterdatei, nur
+# fuer den controller_server und nur mit einparken:=true
+# (raumfahrt_kern.launch.py). Ohne den Schalter laedt sie niemand.
+#
+# Vor einer engen Tuer endet die Etappe am Parkpunkt; der letzte Wegpunkt
+# blickt entlang der Tuerachse, und RPP dreht dort auf der Stelle, bis die
+# Zielpruefung den Winkel annimmt. Mit 0,40 rad (Realprofil) bliebe Amadeus
+# bis zu 23 Grad schraeg stehen und naehme das in die gerade Fahrt durch die
+# Tuer mit; mit 0,15 rad hoechstens 8,6 Grad (reiner Verfolger mit 0,40 m
+# Vorausschau: rund 2 cm seitlich in der Tuer). Die Toleranz gilt auch am
+# Raumziel: Amadeus dreht dort genauer zur Zielrichtung.
+#
+# Der Knoten tuerweg_planer bekommt denselben Wert (ziel_toleranz_gier,
+# EINPARKEN_PARAMETER des Kerns; ein Vertragstest haelt beide gleich).
+# Rueckfall: einparken:=false (Vorgabe).
+# =====================================================================
+controller_server:
+  ros__parameters:
+    general_goal_checker:
+      yaw_goal_tolerance: 0.15

@@ -1,0 +1,2941 @@
+# Handkartierung in der App – Konzept
+
+**Entwurf 0.20 · 10.12.2026 · gebaut und am Jetson geprüft: „Karte ansehen“ (K-2a), die Kartiersitzung (K-2b), der Knopf mit dem iPhone (K-2c); die ganze Wohnung mit dem Knopf von Hand kartiert und benannt (K-3); Wiederfinden ohne Antrieb gemessen (K-6a: 8 von 12 Stellen eindeutig, nie im falschen Raum); Raumfahrten ohne Nahbereichssensoren entschieden (Abschnitt 10.6); die Raumfahrt gebaut und ohne Antrieb geprüft (K-6b, K-6b2); erste Raumfahrten mit Antrieb im Labor (K-6c, Kriechtempo) und mit 100 ms durch die Labortür in den Flur (K-6d, vor der Garderobe stehen geblieben); Nachtrag 11.12.2026: Kreiseln gemessen und auf zwei Ursachen zurückgeführt (K-6e bis K-6i, Abschnitte 2.16–2.21: träger Antrieb und Drehgrenze des Reglers), Auftrag K-6j mit beiden Einstellungen (Entscheidung 10.12); K-6j gefahren: Kreiseln behoben, Fahrt durch die ganze Wohnung, drei Befunde (Abschnitt 2.22: Küchentür, Versetzen von Hand, „kein Weg“); entschieden: freies Erproben (10.13), allgemein bleiben statt an diese Wohnung anpassen (10.14), Bremszeit 100 ms bleibt (10.12); Nachtrag 12.12.2026: Schieben bei laufendem Start bei „braucht Hilfe“ mit Wiederfinden `suchen` erlaubt (10.17), Umsehen trotz unsichtbarem Heckbereich erlaubt (10.18); den aktuellen Auftrag nennt nur AUFTRAG.md.**
+Maßgeblich bleiben `AGENTS.md`, [LAB-1](../LABORMODUS.md) und der
+[MASTERPLAN](../wohnungserkundung/MASTERPLAN.md) (§11 verweist hierher). Den
+Stand dieser Linie führt nur [STATUS.md](STATUS.md), den Auftrag nur
+[AUFTRAG.md](AUFTRAG.md). Jede Stufe braucht einen eigenen Auftrag des
+Projektinhabers.
+
+Fassung 0.2 enthält die Gegenprüfung vom 02.12.2026 (drei Durchgänge, 40
+Befunde; Abschnitt 14), Fassung 0.3 die Entscheidung des Projektinhabers zu
+Totmann-Taste und Nahbereichssensoren (Abschnitt 10), Fassung 0.4 das
+Ergebnis von K-0 (Nachsehen am Jetson, 05.12.2026), Fassung 0.5 den
+gebauten Teil ohne Fahrt, Fassung 0.6 das Ergebnis von K-2a (Abschnitt 2.6),
+Fassung 0.7 die gebaute Kartiersitzung samt Gegenprüfung (Abschnitt 6 und 7),
+Fassung 0.8 das Ergebnis von K-2b und Christophers Wunsch nach einem Knopf
+in der App (Abschnitt 2.7 und 10), Fassung 0.9 den gebauten Knopf samt
+Gegenprüfung (Abschnitte 6, 7, 9, 13), Fassung 0.10 das Ergebnis von K-2c
+(Abschnitt 2.8), Fassung 0.11 die Fahrfreigabe für die ganze Wohnung
+(Abschnitte 7, 9, 10), Fassung 0.12 das Ergebnis von K-3 (Abschnitt 2.9),
+Fassung 0.13 den Bestand für K-6 und K-6a (Abschnitt 9), Fassung 0.14 das
+Ergebnis von K-6a (Abschnitt 2.10), Fassung 0.15 die Entscheidung für
+Raumfahrten ohne Nahbereichssensoren und die berichtigte Rolle des Lasers
+(Abschnitte 9 und 10.6), Fassung 0.16 die gebaute Raumfahrt K-6b samt
+Gegenprüfungen und Simulation (Abschnitt 9), Fassung 0.17 das Ergebnis von
+K-6b am Jetson (Abschnitt 2.11), Fassung 0.18 den ersten Versuch von K-6b2
+(Abschnitt 2.12), Fassung 0.19 die bestandene Wiederholung (Abschnitt 2.13),
+Fassung 0.20 die Ergebnisse von K-6c und K-6d (Abschnitte 2.14 und 2.15)
+und die Entscheidungen 10.8 bis 10.10.
+
+## 0. In Kürze
+
+- **Die Idee:** In der App „Wohnung kartografieren“ antippen, Amadeus mit der
+  Fernbedienung einmal durch die Wohnung fahren, am Ende „Fertig“ antippen,
+  dann die Räume in der App benennen. Der Mensch zeigt den Weg, Amadeus
+  misst nur; das hängt an keiner bestimmten Wohnung.
+- **Was am Roboter belegt ist** (August 2026): **die ganze Wohnung von
+  Hand kartiert am 24.08.** (Arbeitszimmer, Flur, Bad, Küche, Wohnzimmer
+  nacheinander in gut einer Stunde, mit berichtigtem Laser, Radsensoren,
+  3 cm; die Küche danach neu gescannt und verworfen; **laut Christopher am
+  05.12. „noch keine richtige karte von der Wohnung“**, 2.6); in einem Zimmer eine
+  Handkarte (14.08.), darauf ein benannter Raum, das Wiederfinden nach einem
+  Neustart und die Fahrt zu diesem Raum (15./16.08., mit Handgriffen am
+  Terminal); der Raumeditor der App an einer Testkarte (14.08.). Karten,
+  Graphen und Protokolle liegen auf dem Jetson (K-0).
+- **Was fehlt:** Handfahrt und App sind nie zusammen gelaufen; eine
+  Position des Roboters auf der Karte zeigt die App nicht. (Stand 02.12.;
+  „Karte ansehen“ und der Knopf sind seither gebaut.)
+- **Seither geändert:** Gegen das Schwanken auf den Küchenfliesen wurde der
+  Kreisel HWT601 eingebaut; mit ihm ist noch nie von Hand kartiert worden.
+  Die Wohnungskarte vom 24.08. entstand ohne ihn. (Die Drehrichtung des
+  Lasers war am 16.08. berichtigt worden; nur die Zimmerkarte vom 14.08.
+  stammt von davor.)
+- **Räume benennen:** mit dem Bestand geht nur **danach**, auf der fertigen
+  Karte. Vorschlag: so beginnen (Abschnitt 5).
+- **Entschieden (02.12.2026):** Fernbedienung wie bisher, ohne
+  Totmann-Taste; keine Nahbereichssensoren. Der Projektinhaber: Taste
+  losgelassen, Amadeus stand.
+- **K-0 ausgeführt (05.12.2026):** alle nötigen Pakete sind installiert;
+  die Fernbedienung ist gekoppelt, Bluetooth war aber ausgeschaltet; auf der
+  Wohnungskarte gibt es noch keine Räume (Abschnitt 2.5).
+- **K-2a ausgeführt (05.12.2026):** Die Kette Karte → App → Räume läuft am
+  Jetson ohne Fahrt; die Wohnungskarte vom August taugt laut Christopher
+  nicht. Die Wohnung wird neu kartiert, mit Kreisel (Abschnitt 2.6).
+- **K-2b ausgeführt (05.12.2026):** Die Kartiersitzung läuft am Jetson ohne
+  Antrieb, die App zeigt und speichert die Karte, ein Raum überlebt den
+  Neustart. Die Radsensoren antworteten nicht (Ursache offen); der
+  Funkabriss mit Bluetooth-Abschaltung endet mit einem Nullbefehl
+  (Abschnitt 2.7).
+- **Knopf gebaut (05.12.2026, vor der ersten Fahrt, Entscheidung 10.2):**
+  In der App „Wohnung kartografieren“, „Fertig – Karte speichern“,
+  „Abbrechen“, „Karte schließen“. Am Jetson läuft dafür der App-Betrieb mit
+  dem Kartierdienst, der nur die vorhandenen Startskripte aufruft; ob mit
+  Antrieb, legt nur der Start am Jetson fest.
+- **K-2c ausgeführt (05.12.2026):** Der Knopf läuft am Jetson und auf dem
+  iPhone ohne Antrieb: Starten, Bereit, Fertig mit derselben Fassung, Raum,
+  Abbrechen; die App-Verbindung ist begrenzt; die Radsensoren liefern bei
+  gelöstem Not-Halt (Abschnitt 2.8).
+- **K-3 ausgeführt (07.12.2026):** Die ganze Wohnung ist mit dem Knopf von
+  Hand kartiert (Christopher mit dem DualShock, etwa 18 Minuten), mit „Fertig“
+  gespeichert und mit sechs Räumen benannt; der erste Lauf war abgebrochen
+  worden (Abschnitt 2.9).
+
+## 1. Anlass und Entscheidung
+
+Der Projektinhaber am 02.12.2026, nach der Standortbestimmung zur
+KI-Erkundung („Ich bin der Meinung, dass wir gerade zu sehr overfitten und
+nicht generalisieren“):
+
+> „Ich habe vor ein paar Monaten schon mit dem Roboter die Räume
+> kartografieren können. Das hat geklappt. Dabei bin ich auch durch die
+> Türen gekommen und die Nahbereichssensoren sind dabei aus, weil sie dann
+> stören und ich ja alles im Blick habe. […] Vielleicht können wir die
+> Bausteine, die damals funktioniert haben, jetzt nutzen, um ein Tool in der
+> App zu bauen, wo ich dann draufklicke, Wohnung kartografieren und dann
+> fahre ich mit der Fernbedienung und den Roboter einmal durch den Raum
+> […] dann müssen wir überlegen, ob ich dann gleich die Räume benenne oder
+> ob ich es dann im Nachhinein mache. Dafür gibt es ja auch schon
+> Möglichkeiten in der App. […] Und Türen automatisch erkennen und Wohnung
+> automatisch kartografieren legen wir jetzt erstmal auf Eis. Oder?“
+
+Festgehalten:
+
+1. **Auf Eis:** das automatische Erkennen von Türen und das automatische
+   Kartieren. Die Hauptlinie ist seit 19.11.2026 geparkt, die KI-Erkundung
+   seit 02.12.2026. Alles bleibt erhalten (Abschnitt 11).
+2. **Neu:** die Handkartierung in der App, in Stufen nach diesem Konzept.
+3. **Verhältnis zum Produktziel:** MASTERPLAN §1 verlangt, dass Amadeus eine
+   unbekannte Wohnung selbst kartiert; „manuelles Vorkartieren […] erfüllt
+   dieses Ziel nicht“. Die Handkartierung ersetzt dieses Ziel nicht und
+   begründet keine Abnahme der Wohnungserkundung. Sie ist ein eigenes
+   Werkzeug, solange die Automatik ruht.
+
+## 2. Bestand (gelesen am 02.12.2026)
+
+„Belegt“ heißt: Ein Eintrag nennt Datum und Ergebnis eines echten Laufs.
+„Nur Code“ heißt: vorhanden, aber kein Lauf am Roboter belegt.
+
+### 2.1 Was am Roboter belegt ist
+
+| Baustein | Wo | Beleg |
+|---|---|---|
+| Karte aus dem Laser bei Handfahrt (`slam_toolbox`, LiDAR STL-27L, Radsensoren) | `src/amadeus_lidar_bringup/launch/slam_lidar.launch.py`, `tools/kartierung/start_lidar_slam.sh` | 14.08.2026: zwei vollständige Handrunden in einem Zimmer, die zweite mit offener Zimmertür; 18,49 m² frei bei 3 cm Raster; kein Antriebsfehler. Mit damals noch gespiegeltem Laser (2.4); gespeichert nicht über den Kartenspeicher |
+| Fernbedienung (DualShock über Bluetooth, Steuerkreuz) | `src/robot_bringup/launch/teleop_joy.launch.py`, `config/teleop_joy.yaml` | 28.07. und 14.08.2026; 0,12 m/s und 0,40 rad/s, Schnellgang mit R1; ohne Totmann-Taste |
+| Kartenspeicher (speichern, auflisten) | `src/robot_map_manager/` | ab 27.07.2026 mit Kamera-Karte und im App-Start; Ablage `~/.local/share/amadeus/maps/NAME/VERSION/`. Für die Laser-Handkarte nicht belegt |
+| Raumeditor der App (Fläche antippen, Name, Fahrziel) und Raumspeicher | App `Views/RobotMapView.swift`, `src/semantic_map_manager/` | 14.08.2026 mit iPhone und Jetson an der festen Testkarte: speichern, Raum anlegen, Neustart |
+| Raum auf der Handkarte, Wiederfinden, Fahrt zum Raum | `tools/kartierung/start_lidar_lokalisierung.sh`, `src/mission_manager/` | 15./16.08.2026 auf der Karte vom 14.08.: Raum „Arbeitszimmer“, drei Kaltstarts an derselben Stelle (höchstens 3 cm und 1° Streuung), Fahrt rund 1 m. Mit Handgriffen (Schwellwert der Kartendatei berichtigt, Raum von Hand neu gebunden); nie durch eine Tür |
+
+### 2.2 Was die Erinnerung des Projektinhabers stützt
+
+- **Die Wohnungskarte vom 24.08.2026** (Ordner
+  `~/.local/share/amadeus/lidar_maps/wohnung_referenz_manuell_2026-08-24/`,
+  gefunden in K-0): Zwischenstände nach Räumen um 18:49 (Arbeitszimmer),
+  18:54 (Flur), 19:11 (Bad), 19:29 (Küche), 19:40 (Wohnzimmer), Endstand
+  19:45 mit fortsetzbarem Graphen (gut 300 MB) und Protokoll. Die für die
+  Navigation berichtigte Fassung (`final_nav.yaml`, 20:23) besteht die
+  Kartenprüfung: 437 × 575 Zellen bei 3 cm, 115,97 m² frei, 95,52 m²
+  unbekannt. Die freie Fläche ist eine Kennzahl, kein Beleg für die Güte.
+  In K-2a (05.12.) urteilte Christopher: „es gibt noch keine richtige karte
+  von der Wohnung“ (2.6). Danach am selben
+  Abend der Nachscan der Küche (verworfen, 2.3). Dieselbe Karte wurde am
+  28.08. in den Kartenspeicher übernommen (`amadeus/…-0f8c38e2c9ad`); Räume
+  wurden darauf nie angelegt.
+- Die Befehle stehen weder im Repository noch im Shellverlauf des Jetson;
+  die Protokolle in den Kartenordnern wurden in K-0 nicht durchsucht.
+- **Nahbereichssensoren aus bei beaufsichtigter Fahrt** ist mehrfach belegt:
+  Der Laser-Start enthält sie nicht, die Fernbedienung fährt dort direkt auf
+  den Antrieb. Am 13./14.08. wurde „mit Not-Aus in der Hand“ ohne Schutz
+  gefahren (damals war er ausgefallen, nicht abgewählt). Am 15./16.08. wurden
+  sie für die Raumfahrt „auf ausdrücklichen Wunsch“ abgeschaltet. Am 28.08.
+  heißt es „die vom Nutzer bewusst unerwünschte VL53-Kette“.
+- Seit dem 14.08. verweigert `start_lidar_slam.sh` den Start mit scharfem
+  Antrieb ohne laufenden Nahbereichsschutz, außer mit der Angabe
+  `AMADEUS_OHNE_NAHBEREICH=1`, die bei jedem Aufruf neu zu setzen ist.
+
+### 2.3 Was nur Code ist oder fehlschlug
+
+Drei belegte Störungen beim Kartieren der Wohnung von Hand:
+
+1. **Fliesen (24.08.2026):** Der Nachscan eines gefliesten Bereichs (in der
+   Fassung vom 28.08.: Küche und Bad) wurde verworfen; die Wände fächerten
+   in der Karte auf. Die Ursache ist am 10./11.09.2026 gemessen: Über den
+   Fugen dreht sich Amadeus, ohne dass die Radsensoren es merken (Rundblick:
+   Radsensoren 4,06° je Umdrehung neben Kreisel und Laser). Dagegen wurde der
+   **Kreisel HWT601** eingebaut; die Laborfahrten laufen seither mit ihm
+   (Entscheidung vom 22.10.2026). Von Hand ist damit nie kartiert worden.
+2. **Erster Stop-and-go-Versuch** (vor dem 28.08., angesagte Halte P1 bis
+   P21): ebenfalls verworfen.
+3. **WLAN-Wechsel (30.08.2026):** Während einer Wohnungsfahrt wechselte der
+   Jetson in den Hotspot des iPhones: 164.407 fehlgeschlagene Sendungen, die
+   Fernbedienung war mehrere Minuten getrennt.
+
+Dazu:
+
+- **Stop-and-go als Baustein** (Commit `60212ba` vom 28.08., auf
+  `origin/feature/stationary-scan-gate` und
+  `origin/codex/fix/stationary-mapping-local-dds`; auf keinem Stand von
+  `main` und nicht im Arbeitsbranch): Der Laser misst nur im bestätigten
+  Stillstand; mit eingebauter Fernbedienung, ausdrücklich ohne
+  Nahbereichssensoren; Karte und Graph speichern und fortsetzen. Nur ohne
+  scharfen Antrieb geprüft. Er braucht die Kamera (deren Lagesensor), läuft
+  seit `966d03a` absichtlich ohne Netzwerk und speichert am Kartenspeicher
+  vorbei.
+- **Position des Roboters auf der App-Karte** (Commit `55055a3`, nur auf
+  Nebenbranches): ohne Abnahme am iPhone und an das Wiederfinden gebunden,
+  das beim Kartieren nicht läuft.
+- **Wiederfinden auf der Wohnungskarte:** am 28.08.2026 in zwei Kaltstarts
+  als mehrdeutig abgelehnt (Abstand zum zweitbesten Ort 1,045 und 1,052
+  statt mindestens 1,15).
+- **Kartieren mit der Kamera** (RTAB-Map, Juli 2026): Die Handfahrt vom
+  28.07. ergab eine unbrauchbare Karte; die Kamera sitzt heute außerdem
+  waagerecht. Dieser Weg ist keine Vorlage.
+- **Die App** zeigt die zuletzt empfangene Karte auch ohne Verbindung
+  (Stand vom 20.08.), aber ohne Raumbearbeitung. Die App-Stände vom 20.08.
+  und 03.10.2026 sind nicht am iPhone abgenommen.
+- **Die ganze Kette** Karte → Speichern → Räume → Neustart → Fahrt zum Raum
+  ist mit einer neu kartierten Wohnung nie gelaufen (festgehalten 05.11.).
+
+### 2.4 Was sich seit den Belegen vom August geändert hat
+
+- **Laser-Drehrichtung berichtigt (16.08.2026, abends).** Vorher war der
+  Scan gespiegelt; `slam_toolbox` sah eine gemessene Drehung von −96,9° als
+  etwa +97°. Die Handrunden vom 14.08. und die Läufe vom 15./16.08. stammen
+  von davor und taugen nicht als Vergleich; die Wohnungskarte vom 24.08.
+  entstand danach. In allen installierten Ständen auf dem Jetson ist die
+  Richtung berichtigt (K-0).
+- **Kreisel HWT601** für die Drehung (2.3); eigene Startdatei
+  `slam_lidar_hwt601.launch.py`, die einen bestätigten Stillstand beim Start
+  verlangt.
+- **Raster 1 cm statt 3 cm** (06.10.), bei weiter einem Graphknoten je 1 cm
+  Weg. In einer 20-Minuten-Fahrt der Hauptlinie stieg `slam_toolbox` damit
+  auf 85 bis 95 % eines Kerns, verwarf Scans und lieferte die Lage zu spät
+  (SH-3). Die entschärften Werte stehen nur in der Datei der Selbstheilung.
+- Fahrtor und Glätter im App-Start; Anfahrzeit 100 ms in den Läufen der
+  KI-Linie (für die Handfahrt im August 2000 ms, Vorgabe in
+  `base_hardware_params.yaml`).
+- Welcher Softwarestand unter `~/roboter_ws/install` auf dem Jetson liegt,
+  ist widersprüchlich dokumentiert; `start_lidar_slam.sh` lädt genau diesen
+  Ordner.
+
+### 2.5 Ergebnis K-0 (Jetson, 05.12.2026, nur gelesen)
+
+Archiv: [archiv/20261205-k0-nachsehen](archiv/20261205-k0-nachsehen/).
+
+- **Karten:** Handkarten unter `~/.local/share/amadeus/lidar_maps/` (Zimmer
+  14.08.; Wohnung 24.08.; Küche Stop-and-go 25.08.; Stillstands-Kartierung
+  30.08. in mehreren Sitzungen, zuletzt „wohnung_stillstand_komplett“ mit
+  59,24 m² frei). Die mit `map_saver` gespeicherten Fassungen tragen
+  `free_thresh 0.25` und fallen in der Prüfung durch (unbekannt würde frei);
+  daneben liegen berichtigte `_nav`-Fassungen, die bestehen. Im
+  Kartenspeicher 23 Fassungen unter vier Namen (`amadeus` 17, `wohnung` 3,
+  zwei Testnamen 3), weit unter den Grenzen (100 je Name, 16 Namen).
+- **Räume:** nur auf den Zimmerkarten vom 14./15./17.08. („Arbeitszimmer“)
+  und an einer Testkarte; auf der Wohnungskarte keine.
+- **Fernbedienung:** „Wireless Controller“ gekoppelt und vertraut, nicht
+  verbunden; Bluetooth am Jetson „Powered: no“; kein `/dev/input/js*`. Der
+  Dienst `amadeus-dualshock-keepalive.service` ist eingerichtet und läuft
+  (nicht im Repository).
+- **Pakete:** `joy`, `teleop_twist_joy`, `rosbridge_server`,
+  `nav2_map_server`, `slam_toolbox` installiert, dazu das eigene
+  `slam_toolbox` unter `~/amadeus_slam_toolbox_ws`. Der zuletzt genutzte
+  Release (`kif8-20261123_2138`) enthält beide Laser-Startdateien,
+  Kartenspeicher und Raumspeicher. Geräte: `/dev/ttyUSB_BASE`,
+  `/dev/ttyUSB_HWT601`, LiDAR über CP210x.
+- **`~/roboter_ws`:** `main` `23928d9` (25.08.) mit 5 nicht eingecheckten
+  Dateien; Laser-Richtung berichtigt.
+- **Netzwerk:** `ROS_DOMAIN_ID=42`, CycloneDDS über die WLAN-Schnittstelle
+  mit zwei festen Gegenstellen und Multicast für die Suche,
+  `ROS_LOCALHOST_ONLY=0`.
+- **Shellverlauf:** nichts zum Kartieren (77 Zeilen).
+
+### 2.6 Ergebnis K-2a (Jetson, 05.12.2026, ohne Antrieb)
+
+Archiv: [archiv/20261205-k2a-karte-in-app](archiv/20261205-k2a-karte-in-app/).
+
+- **Kette unter Humble:** 16 Tests bestanden; die Probe mit künstlicher
+  Karte und echtem Kartenserver „wie erwartet“ (gleicher Fingerabdruck nach
+  dem Laden, Raum angelegt und nach dem Neustart ohne neues Speichern wieder
+  da, Vorhersage bei Gier 0,7 richtig).
+- **Wohnungskarte vom 24.08.:** Der Kartenserver veröffentlicht sie mit dem
+  gespeicherten Fingerabdruck (`0f8c38e2c9ad`); Kartenspeicher und
+  Raumspeicher binden, der Raumspeicher ist bearbeitbar. Die App war vier
+  Minuten verbunden. Es lief kein Antrieb.
+- **Christopher, wörtlich:** „es gibt noch keine richtige karte von der
+  Wohnung“. Räume hat er keine angelegt. Woran die Karte scheitert, steht
+  nicht im Bericht.
+- **Beenden:** Ein SIGINT an `ros2 launch` beendete alle Knoten ohne
+  SIGTERM-Nachhilfe, weil der Start ohne Terminal lief (nicht interaktiv,
+  dann reicht launch das SIGINT weiter); die Proben starteten interaktiv und
+  brauchten die Nachhilfe nach 5 s. Beides endet sauber.
+- **Folge:** Die Wohnung wird neu von Hand kartiert, von Anfang an mit dem
+  Kreisel. Die Kartiersitzung ist gebaut (K-1 Teil B, Abschnitt 6).
+
+### 2.7 Ergebnis K-2b (Jetson, 05.12.2026, ohne Antrieb)
+
+Archiv: [archiv/20261205-k2b-kartiersitzung-ohne-antrieb](archiv/20261205-k2b-kartiersitzung-ohne-antrieb/).
+
+- **Kette unter Humble:** 53 Tests; beide Proben „wie erwartet“ (das
+  gepatchte `slam_toolbox` aus dem Release `ap06-20261010T070231Z`, ohne
+  Lebenszyklus).
+- **Sitzung ohne Antrieb:** Netz vor dem Start frei; Laserstart und
+  `teleop_joy.yaml` der Umgebung gleich diesem Stand; nur der Leser der
+  Radsensoren lief. `--zustand` nach 46 s BEREIT. App verbunden; Christopher:
+  „gespeichert, ich sehe Arbeitszimmer“. Raum „Labor“ angelegt, nach dem
+  Neustart noch da und bearbeitbar.
+- **Radsensoren:** Der Antrieb antwortete über RS485 nicht („No response
+  received“), der Leser sperrte sich nach 31 s; `/odom` lief nur aus dem
+  Kreisel weiter, `--zustand` meldete trotzdem BEREIT. Jetzt prüft
+  `--zustand` den Eingang der Radsensoren mit. Ursache offen.
+- **Funkabriss:** Bluetooth am Jetson ausgeschaltet, während „hoch“ gehalten
+  wurde: Befehle bis zum Abriss, dann ein Nullbefehl, danach nichts. Der
+  DualShock ließ sich mit der PS-Taste nicht ausschalten. Ein echter Abriss
+  durch Entfernung oder Wände ist nicht geprüft.
+- **Bluetooth** war per `rfkill` gesperrt; `bluetoothctl power on` schlug
+  fehl; Christopher schaltete es selbst ein.
+
+### 2.8 Ergebnis K-2c (Jetson, 05.12.2026, ohne Antrieb)
+
+Ausgeführt ab 18:12 auf `9a91fea`; Einzelheiten im
+[Archiv](archiv/20261205-k2c-knopf-ohne-antrieb/). Amadeus fuhr nicht: App-Betrieb
+mit `antrieb_erlaubt:=false`, Not-Halt gelöst, nur der Leser der
+Radsensoren lief.
+
+- Unter Humble 97 Tests und drei Proben „wie erwartet“; rosbridge 2.0.8;
+  die Begrenzung wirkt (Parameter gelesen; abgelehnt im Betrieb genau die
+  fünf Themen des Reiters „Steuerung“).
+- Knopf: „Bereit (ohne Antrieb)“ 41 s nach dem Druck; Antwort auf „Starten“
+  nach 13 s (die frühere Wartezeit von 12 s wäre abgelaufen). Radsensoren
+  20,2/s, `/odom` 30,2/s, Laser 9,8/s, Karte 3 cm.
+- „Fertig“ in 10 s: gespeichert und genau diese Fassung bereitgestellt;
+  Christopher legte den Raum „labor“ an. Karte schließen, neu starten, App
+  verlassen und wieder öffnen, Abbrechen ohne Speichern: wie gebaut.
+- Ende mit einem SIGINT, SIGTERM 0, SIGKILL 0, nichts übrig.
+
+### 2.9 Ergebnis K-3 (Jetson, 07.12.2026, mit Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261207-k3-wohnung-kartiert/). Der erste
+Lauf wurde abgebrochen (Bericht steht aus); die Wiederholung K-3b lief auf
+Christophers Wahl „Ja, wie K-3 fahren“ mit seiner Freigabe vom 05.12.
+
+- Knopf → „Bereit zum Fahren“ nach 55 s (Kreisel zuerst noch nicht bereit);
+  Anfahrprobe „alles io.“, Befehle nur beim Drücken.
+- Ganze Wohnung in einem Zug, etwa 18 Minuten; Prüfung durchgehend BEREIT,
+  Antrieb ohne Sperre und Fehler, `slam_toolbox` 10,8 % CPU, einzelne Scans
+  verworfen („queue is full“ 6-mal während der Fahrt).
+- „Fertig“ in 10 s: 3 cm, 395 × 436 Zellen, frei 60,56 m², unbekannt
+  86,43 m²; sechs Räume (Schlafzimmer, Wohnzimmer, Flur, Bad, Labor, Küche).
+- Christopher, wörtlich: „Die Karte sieht gut aus, wir können
+  weitermachen!“
+
+### 2.10 Ergebnis K-6a (Jetson, 07.12.2026, ohne Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261207-k6a-wiederfinden-messen/). Mit
+demselben Vollscan-Abgleich und denselben Grenzen wie die automatische
+Initialisierung, an 12 Stellen (Schlafzimmer nicht zugänglich):
+
+- eindeutig und im richtigen Raum an 8 Stellen (Labor 2/2, Küche 2/2,
+  Wohnzimmer 2/2, Bad 1/2, Flur 1/4); an keiner Stelle eine Freigabe im
+  falschen Raum;
+- der Flur ist schwach: ein gleich guter zweiter Ort (Abstand 1,06) oder ein
+  schlecht passender Scan (Score 0,79 bis 0,80);
+- Suche 3,1 bis 4,6 s je Versuch auf dem Jetson;
+- kein Raum hat ein Fahrziel.
+
+### 2.11 Ergebnis K-6b (Jetson, 08.12.2026, ohne Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261208-k6b-raumfahrt-start/). Neuer
+Release `k6b-20261208_1826`, Build und Tests unter Humble wie in der Cloud
+(619 bestanden). Am echten Stapel ohne Antrieb:
+
+- `raumfahrt_pruefen.py --zustand`: alles wie vorgesehen (Wiederfinden,
+  Kreisel, Montage des Lasers, Kollisionsmonitor nur mit dem Laser,
+  Glättergrenzen, begrenzte App-Verbindung, je genau ein Sender, keine
+  unbekannten Knoten, `/cmd_vel` ohne Abnehmer);
+- Punkt und Blickrichtung in der App stimmen (Christopher);
+- NOT-AUS der App gedrückt und gelöst, danach keine neue Fahrt;
+- der Kollisionsmonitor hielt, als Christopher vor Amadeus stand; der
+  Gegentest ohne Hindernis fehlt;
+- **Fahrziele kamen nicht an:** Bedienung, Fehlermeldungen und Ergebnis
+  stehen in der App über der Karte, getippt wird auf der Karte darunter.
+  Nur ein Fahrziel kam an, genau an Amadeus' Platz; jede Raumfahrt war
+  sofort „angekommen“, der NOT-AUS während einer laufenden Fahrt blieb
+  ungeprüft.
+
+### 2.12 Ergebnis K-6b2, erster Versuch (Jetson, 09.12.2026, ohne Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261209-k6b2-wiederfinden-abgelehnt/). An
+der gewählten Stelle im Labor fand sich Amadeus nicht eindeutig wieder
+(Abstand zum Zweitbesten 1,12 < 1,15); ohne Wiederfinden schaltet sich Nav2
+bewusst nicht ein, weil die globale Kostenkarte auf `map` → `base_link`
+wartet. Der Startplatz einer Raumfahrt muss also eine Stelle sein, an der das
+Wiederfinden eindeutig ist; das prüft bisher kein Werkzeug vorab.
+
+### 2.13 Ergebnis K-6b2, Wiederholung (Jetson, 09.12.2026, ohne Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261209-k6b2w-fahrziele-notaus/). In der
+Mitte des Labors fand sich Amadeus eindeutig wieder; Fahrziele für Labor,
+Küche und Wohnzimmer kamen mit der neuen App an; der NOT-AUS der App beendete
+eine laufende Raumfahrt, Lösen setzte nichts fort; ohne Bewegung endete eine
+Raumfahrt nach 30 s als „fehlgeschlagen“; der Kollisionsmonitor hielt mit
+Hindernis und ließ ohne durch. Damit sind die Voraussetzungen aus 10.6 für
+die erste Raumfahrt erfüllt.
+
+### 2.14 Ergebnis K-6c (Jetson, 10.12.2026, mit Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261210-k6c-erste-raumfahrt/). Amadeus
+fuhr im Labor dreimal selbst zum Fahrziel, jede Fahrt von Christopher in
+der App ausgelöst, ohne Berührung; der NOT-AUS der App hielt ihn (0,4 s,
+kein Nachlauf), aber nur aus 0,01 m/s. Er kroch mit etwa 1 cm/s, weil die
+Raumfahrt den Antrieb mit 2000 ms Anfahrzeit startete; seit 15.11.2026 ist
+für autonome Fahrten 100 ms Standard (AT-1b/AT-2). Nächster Schritt: 100 ms
+für Raumfahrten, dann Tempo und Halt aus voller Fahrt messen.
+
+### 2.15 Ergebnis K-6d (Jetson, 10.12.2026, mit Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261210-k6d-flur/). Mit 100 ms
+Anfahrzeit fuhr Amadeus bis 0,10 m/s und zum ersten Mal selbst durch eine
+Tür: durch die Labortür (78 cm) in den Flur, ohne Berührung, 4,40 m. 1,20 m
+vor dem Ziel hielt der Kollisionsmonitor vor der Jackengarderobe; hängende
+Jacken auf Laserhöhe reichten danach bis an das Gehäuse (137 Laserpunkte in
+der eigenen Kontur), die Fahrt endete „fehlgeschlagen“. Nicht gemessen: der
+Halt aus voller Fahrt (Bremstest auf Christophers Entscheidung
+ausgelassen; ein NOT-AUS in einer Laborfahrt lief ohne Beobachtung) und
+die Rückfahrt. Zweimal startete eine Fahrt aus der App, bevor der Agent
+darum gebeten hatte; die App bietet jede Raumfahrt an, die Grenzen eines
+Auftrags stehen nur im Text. Nach dem Halt ging der Wächter für Räder und
+Kreisel einmal in HOLD (Ursache nicht im Bericht); ohne Erkunder bleibt
+das Fahrtor dann bis zum Neustart zu. Folgerungen: Fahrziele im Flur nicht
+an die Garderobe setzen; Aufträge mit Antrieb beobachten durchgehend,
+statt jede Fahrt einzeln zu erbitten; Rückfahrt und Halt aus voller Fahrt
+vor der Küchentür nachholen.
+
+### 2.16 Ergebnis K-6e (Jetson, 10./11.12.2026, mit Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261211-k6e-umfahren-flur/). Mit
+Umfahren Schritt a (Laser in der Planung, Baum mit Neuplanen) drehte sich
+Amadeus in beiden Fahrten etwa 80 % der Zeit auf der Stelle (über drei
+Umdrehungen je Fahrt, 24 bzw. 12 Neuplanungen) und kam im Flur nicht an
+(fehlgeschlagen schräg in der Labortür, ohne Berührung). In der Simulation
+plante er einmal neu und drehte 121°. Der NOT-AUS hielt ihn aus 0,06 m/s
+nach 0,9 s und 0,04 m. Folgerung: Schritt a ist am Roboter so nicht
+tauglich; die Ursache des ständigen Neuplanens wird zuerst gemessen.
+Entschieden am 11.12.2026 (wörtlich „B“): eine Messfahrt mit Antrieb und
+Aufzeichnung (K-6f), gleiche Software, dazu das Werkzeug
+`tools/kartierung/raumfahrt_messung.py` (nur lesend; Auswertung nur mit
+Zahlen).
+
+### 2.17 Ergebnis K-6f (Jetson, 11.12.2026, mit Antrieb, Messfahrt)
+
+Einzelheiten im [Archiv](archiv/20261211-k6f-messfahrt/). Eine Fahrt im
+Labor, angekommen, ohne Berührung: 1253° Drehung auf 2,19 m, 66 % auf der
+Stelle, **ohne jede Neuplanung** (ein Weg); der Zielpunkt des Reglers lag
+40 % der Zeit hinter Amadeus. Lokalisierung, Passung des Lasers und
+Drehskala der Odometrie unauffällig. Folgerung: Das Drehen entsteht beim
+Folgen des Wegs (RPP), nicht beim Neuplanen; die Deutung „24
+Neuplanungen“ aus K-6e war falsch. Nächster Schritt K-6g: dieselbe
+Aufzeichnung mit erweiterter Auswertung (Drehphasen, Bahn, Form des Wegs,
+Drehrate der Odometrie, Takt des Reglers), ohne Antrieb.
+
+### 2.18 Ergebnis K-6g (Jetson, 11.12.2026, ohne Antrieb)
+
+Einzelheiten im [Archiv](archiv/20261211-k6g-neu-ausgewertet/). Der Weg war
+fast gerade und frei; Amadeus lag im Median 21 cm daneben, blickte 48 % der
+Zeit gegen ihn und drehte auf der Stelle nie rechts herum, auch wenn Nav2
+nach rechts wollte. Verdacht: Der Servo wechselt seine Drehrichtung nicht,
+solange er läuft (Startimpuls nur aus dem Stillstand). Die Simulation mit
+diesem Antriebsverhalten kreiselt wie Amadeus. Nächster Schritt: eine
+Antriebsprobe zum Richtungswechsel, eigene Freigabe; „Umfahren“ selbst ist
+damit nicht als Ursache belegt.
+
+### 2.19 Antriebsprobe aufgebockt (Entscheidung 11.12.2026, Auftrag K-6h)
+
+Christopher wählte auf die Frage „Kannst du Amadeus so aufbocken, dass beide
+Räder frei in der Luft drehen, oder machen wir die Probe am Boden?“ wörtlich
+„aufgebockt“. Der Diagnosebericht vom 24.07.2026 ist nicht mehr auffindbar;
+belegt ist nur die Vorzeichenregel für 0x001D. Die Probe läuft mit der Basis
+der Raumfahrt allein (`raumfahrt_basis.launch.py`, Antrieb, 100 ms), ohne
+Nav2 und Kollisionsmonitor. Das Werkzeug sendet auf `/cmd_vel` und liest je
+Rad Soll und Ist aus der Encoderstellung; Register 0x000C nur zur Kontrolle:
+- H: Kontrolle mit Halt;
+- W, U, F: Wechsel ohne Halt als Sprung, der den Mechanismus klärt;
+- R, A: derselbe Wechsel mit der Rampe des Glätters, wie unter Nav2.
+
+Abbruch, wenn der Kreisel eine Drehung misst. Nach dem Antriebsmodell holt
+ein Rad nach einer Glätter-Rampe auch bei richtigem Wechsel erst nach
+1,7–2,4 s auf; R und A melden diese Zeit. Bestätigt die Probe den Verdacht,
+folgt eine getrennte Korrektur in `base_hardware`: Startimpuls bei
+Vorzeichenwechsel oder kurzer Halt, Motorsteuerung mit eigenem Test.
+
+### 2.20 Ergebnis K-6h (Jetson, 11.12.2026, aufgebockt)
+
+Einzelheiten im [Archiv](archiv/20261211-k6h-antriebsprobe/). In drei
+Durchgängen wechselte jedes Rad die Richtung auch im Lauf, ohne
+Startimpuls: Der Verdacht aus K-6g ist widerlegt, `base_hardware` braucht
+dafür keine Korrektur. Ein Sprung im Lauf wirkt nach 0,5 s. Ein Wechsel mit
+der Rampe des Glätters, wie Nav2 ihn sendet, braucht am Rad 1,25–3 s; so
+lange läuft das Rad in der alten Richtung weiter. Die Ursache des Drehens
+in K-6e/K-6f ist damit offen. Nächster Schritt: die Befehlskette während
+einer Raumfahrt messen (Regler, Glätter, `/cmd_vel`, Soll und Ist je Rad).
+
+### 2.21 Ergebnis K-6i (Jetson, 11.12.2026, mit Antrieb, Messfahrt)
+
+Einzelheiten im [Archiv](archiv/20261211-k6i-befehlskette/). Die Fahrt (zum
+Flur, 188,9 s, 1939°, fehlgeschlagen) zeichnete erstmals die Fahrbefehle
+jedes Glieds und Soll und Ist der Räder auf. Fahrtor, Glätter,
+Kollisionsmonitor und Basis geben den Drehbefehl treu weiter. Zwei Ursachen
+wirken zusammen. (1) Der Antrieb folgt feinen Schritten nur langsam (Verzug
+1,6 s, Richtungswechsel am Rad 1,8 bis 2,4 s; Bremszeit 400 ms je Schritt);
+Amadeus dreht dadurch über die Wegrichtung hinaus. (2) Der Regler von Nav2
+begrenzt beim Drehen auf der Stelle seinen Befehl auf die gemessene
+Drehrate ± 0,1 rad/s je Takt (`max_angular_accel` 2,0). Beim
+Richtungswechsel läuft der Befehl deshalb der alten Drehung hinterher (35 %
+der Zeit vom Zielpunkt weg, immer an dieser Grenze), Amadeus bremst nur
+langsam (abgeschätzt 0,015 bis 0,04 rad/s²), der Zielpunkt wandert hinter
+ihn, und er dreht ganze Runden. Das Kreiseln gab es seit dem 15.11.2026
+(100 ms Anfahrzeit; W-1, SH-9), es wurde damals anders gedeutet. Die
+Simulation hatte es am 10.12.2026 mit der reinen AT-1b-Regel gezeigt; die
+Bremsannahme, die sie ersetzte, passt nicht zu K-6i. Mit angepasster
+Bremsrate trifft die Simulation die Größenordnung des Drehens (Labor
+747–879°), nicht das Bild am Roboter. **Abhilfe in K-6j, beide Ursachen in
+einer Fahrt (Entscheidung 10.12):** Drehgrenze des Reglers 20,0
+(`nav2_raumfahrt.yaml`) und Bremszeit des Antriebs 100 ms nur für die
+Raumfahrt (`raumfahrt_basis.launch.py`).
+
+### 2.22 Ergebnis K-6j (Jetson, 11.12.2026, mit Antrieb, neuer Build)
+
+[Archiv](archiv/20261211-k6j-regler-und-antrieb/). **Das Kreiseln ist
+behoben:** Der Regler befiehlt in keiner Fahrt mehr vom Zielpunkt weg (0 %,
+K-6i 35 %), die Räder folgen mit 0,15 s Verzug (K-6i 1,60 s), die
+Laborfahrt dauerte 38 s mit 212° (K-6f 115 s und 1253°). Der Antrieb nimmt
+die Bremszeit 100 ms an. Amadeus fuhr erstmals selbst durch die ganze
+Wohnung (Labor, Flur, Wohnzimmer, Küche durch die 66-cm-Tür); von den
+ersten acht Fahrten kamen sechs an. 15 der 16 Fahrten löste der
+Projektinhaber ohne Bitte aus, überwiegend außerhalb der festgehaltenen
+Freigabe. Wie Amadeus mit 100 ms anhält, ist nicht beobachtet.
+
+Drei Befunde, im Code geprüft (ohne Fahrt, mit Gegenprüfung):
+1. **An der Küchentür hängen geblieben (Rückweg).** Bekannte Grenze (10.9):
+   Der Regler prüft die gepolsterte Kontur (0,50 m breit) im 5-cm-Raster;
+   in 66 cm Öffnung bleiben 3 bis 8 cm je Seite und 5 bis 16° Schräglage.
+   Der Planer rechnet mit einem Kreis und plant auch schräg hindurch. Nach
+   1,5 s „collision ahead“ gibt der Regler auf, der Baum beendet die Fahrt;
+   liegt die Kontur an, ist auch Drehen gesperrt. Freikommen (10.11 b) und
+   die gerade Anfahrt (10.9) sind nicht gebaut.
+2. **Versetzen von Hand bleibt unbemerkt.** Die Odometrie sieht es nicht
+   (Räder stehen), AMCL rechnet ohne Odometriebewegung nicht neu, und der
+   Wächter prüft nach der ersten Freigabe nur AMCLs Unsicherheit und die
+   Ruhe der Korrektur, nie den Laser gegen die Karte. Er gab mit falscher
+   Lage weiter frei: eine Sicherheitslücke (einzige Sperre „nur mit
+   bestätigter Lage fahren“). Eine neue Suche gibt es nur beim Start.
+3. **„Kein Weg“.** Drei Viertel der Fälle sind Folge von 2. Sonst: Eine
+   einzelne Lasermarke sperrt für den Planer eine Scheibe von 57 cm, also
+   jede Tür; Fahrt 5 (Wohnzimmer → Küche) ist nicht erklärt.
+
+Folgerung: zuerst die Aufzeichnung von K-6j neu auswerten (ohne Fahrt),
+dann die Lage laufend prüfen und eine neue Suche ohne Neustart; die
+Küchentür (gerade Anfahrt, Freikommen) danach. **Regel bis dahin:** Amadeus
+bei laufendem Start nicht von Hand versetzen. (Ausnahme seit 12.12.2026: „braucht
+Hilfe“ mit Wiederfinden `suchen`, Abschnitt 10.17.)
+
+### 2.23 Ergebnis K-6k (Jetson, 11.12.2026, ohne Antrieb)
+
+[Archiv](archiv/20261211-k6k-neu-ausgewertet/). Die Aufzeichnung von K-6j
+mit der Auswertung 4 neu gerechnet, gegengeprüft:
+1. **Küchentür:** Gehalten hat der Regler, nicht der Kollisionsmonitor;
+   rechts 4 cm, links 8 cm zur gepolsterten Kontur, der Haltebereich nur
+   2 cm frei, die Lage gut. Dieselbe Tür gelang in der Gegenrichtung mit
+   5 cm; eine Zelle der lokalen Kostenkarte entscheidet. Der geplante Weg
+   lief mit 0,28 m an der Sperre vorbei (Inkreis 0,275 m). Das ist der Fall
+   des Pakets Freikommen; die Reserve zum Haltebereich ist klein.
+2. **Versetzen:** Die Odometrie zählte nur die Drehung (Kreisel), 0,00 m
+   Weg; Lagefehler danach 1,2 bis 2,0 m. Das Maß des Starts trennt: in
+   guten Fahrten nie unter 85 % (tiefstes 89 %), nach dem Versetzen 38–50 %.
+   Im Stand mit etwas dicht vor dem Laser fiel es bei richtiger Lage
+   zweimal unter 85 %, und die Suche war dann nicht eindeutig. Die neue
+   Suche fand alle drei Orte nach dem Versetzen eindeutig; in der engen Tür
+   ist keine Suche möglich (Freiraum unter 0,40 m).
+3. **Fahrt 13:** Bei 1,68 m falscher Lage drehte Amadeus 52° mit Antrieb;
+   angehalten hat der Regler, ohne Laserpunkt näher als 29 cm (vermutlich
+   alte Marken in der lokalen Kostenkarte). Die Lücke aus 2.22 Nr. 2 ist
+   damit auch mit Bewegung belegt.
+4. **„Kein Weg“:** 24 von 33 Folge der falschen Lage; Fahrt 5 (NavFn
+   scheitert bei offener Kostenkarte an der Wegbildung) bleibt offen.
+
+Folgerungen für die Pakete stehen in 10.16.
+
+### 2.24 Ergebnis K-6l (Jetson, 13.12.2026, ohne Antrieb)
+
+Nachrechnung an den Aufzeichnungen K-6i und K-6j und ein Start mit der
+Stufe `suchen` ohne Antrieb (Archiv `archiv/20261213-k6l-wiederfinden-ohne-antrieb/`):
+
+- `bewegung_scharf` löste bei befohlener Fahrt nie aus; die Lageprüfung
+  verlor die Lage ohne Anlass nie; das Versetzen nach Fahrt 9 hätte sie
+  nach 2,6 s bemerkt.
+- Der Halt an der Küchentür (Ende Fahrt 8) kam nach 0,39 m gerader
+  Anfahrt; die gerade Spurregel hätte 0,40 m erlaubt, der Haltebereich war
+  frei. Der Auslöser des Freikommens (Nullfolge des Reglers ab 1,25 s) hätte
+  ihn nicht erkannt: Der Regler schwieg dort 1,6 s, statt null zu senden
+  (genauer erst mit der Zeitreihe vor „Controller patience exceeded“).
+- Die gebogene Spurregel hätte an keinem Halt mehr erlaubt als die gerade.
+- Kreiseldrift im Stand 2°/h (Pausen K-6j bis 10°/h); keine eigenen
+  Laserpunkte im Umriss.
+- Die Stufe `suchen` blieb beim Drehen von Hand richtig (nie widerlegt,
+  kein Suchauftrag nötig); gerades Schieben und Tragen sind nicht gemessen,
+  weil der Auftrag Christopher keine klaren Handgriffe nannte.
+
+### 2.25 Ergebnis K-6m (Jetson, 14.12.2026, ohne Antrieb)
+
+Start mit `suchen` und `bewegung_scharf`, Christopher versetzte Amadeus nach
+einer festen Liste (Archiv `archiv/20261214-k6m-versetzen-nach-liste/`):
+
+- Alle fünf Handgriffe (drehen, gerade schieben, in einen anderen Raum
+  tragen, dort drehen, zurücktragen) entzogen sofort die Freigabe; Amadeus
+  suchte im Stand neu und fand sich 4 bis 11 s nach dem Absetzen wieder,
+  nie „braucht Hilfe“; der Punkt in der App stimmte jedes Mal.
+- Gerades Schieben von Hand dreht Amadeus etwas (14° laut Odometrie); das
+  reichte für `bewegung_scharf`. Drehfreies Schieben bleibt ungemessen.
+- Die Lageprüfung bemerkte das Tragen zusätzlich (Verlust nach 7 s).
+- Die Räume haben keine Fahrziele mehr: Christopher hat sie während K-6l
+  selbst in der App entfernt (Antwort vom 14.12.2026); kein Fehler.
+
+### 2.26 Ergebnis K-6n (Jetson, 14.12.2026, mit Antrieb)
+
+Raumfahrten mit `suchen` und `bewegung_scharf`, freies Erproben, drei Läufe
+(Archiv `archiv/20261214-k6n-raumfahrten-suchen-scharf/`):
+
+- Vier Fahrten im zweiten Lauf: Flur angekommen (4,94 m); die Fahrt ins
+  Wohnzimmer scheiterte nach 0,39 m, Amadeus stand danach 7 cm vor einem
+  Hindernis, und die Fahrten ins Bad und in die Küche hielt der
+  Kollisionsmonitor vorn sofort an (der Fall für das gerade Freikommen).
+- Die Lage blieb in jeder Fahrt bestätigt (1594 Proben, nie widerlegt);
+  `bewegung_scharf` löste in keiner Fahrt aus.
+- Gesperrt wurde der Auftrag dreimal von der HWT-Prüfung
+  (`awaiting_explore_resume`, `raw_driver_not_ready`,
+  `wheel_missing_stale_or_invalid`) und zweimal von der Startplatzgrenze
+  0,50 m (0,44 m und 0,41 m frei). Folgen: 10.21 (Startplatz 0,20 m) und
+  10.22 (Sperre nach HOLD in der Raumfahrt lösbar); die Ursache der HOLDs
+  zeigt das Prüfwerkzeug jetzt in der Zeile „HWT-Verlauf“.
+
+### 2.27 Ergebnis K-6o (Jetson, 14.12.2026, mit Antrieb, neuer Build)
+
+Selbstheilung nach Sensor-Halt, Startplatz 20 cm, 14 Raumfahrten (Archiv
+`archiv/20261214-k6o-selbstheilung-raumfahrten/`):
+
+- Angekommen 3 von 14 (Flur zweimal, Labor). Schlafzimmer 0 von 6 (kein
+  Weg: das Fahrziel ist auf der gespeicherten Karte allein für den Planer
+  getrennt, Kreis 0,28 m), Bad 0 von 2 und Küche 0 von 2 (in Türen um
+  66 cm meldete der Regler „collision ahead“ und gab auf).
+- **An der Fahrsoftware hat sich seit K-6j nichts geändert** (Nav2-Profile,
+  Baum und Kollisionsmonitor gleich; die neuen Parameter nur mit
+  `freikommen`). Schlechter wirkte K-6o, weil 8 von 14 Fahrten zu
+  Schlafzimmer und Bad gingen, die in K-6j kein Fahrziel hatten. Zu Labor
+  und Flur fuhr er wie in K-6j.
+- Selbstheilung griff einmal ohne Neustart; Wiederfinden bemerkte beide
+  Drehungen von Hand; Lage in allen Fahrten gut.
+- Der Kollisionsmonitor hielt in K-6o nie (Haltebereich leer); gehalten hat
+  die Konturprüfung des Reglers. Für die Wahl Weg A/B (10.23) heißt das:
+  Eine Änderung nur am Kollisionsmonitor hätte in K-6o keine Fahrt
+  gerettet.
+
+### 2.28 Grundlinie der Familie G4 (Simulation, 14.12.2026)
+
+Vier erfundene Flurwohnungen (10.25, `tools/simulation/raumfahrt_familie.py`),
+je sechs Fahrten, heutiger Stand mit allen Schaltern auf Vorgabe, je ein
+Lauf (Einzelheiten: `tools/simulation/README_RAUMFAHRT.md`, Abschnitt
+„Familie G4“).
+
+- **Angekommen 6 von 24, keine Berührung.** Tür am Flurende bei gerader
+  Anfahrt 3 von 4; enge Tür im Bogen am Flurende 3 von 8; heraus und
+  hinein im Bogen 0 von 4; durch den Gang zwischen Möbeln hinein oder
+  heraus 0 von 8.
+- **Je Türbreite:** 0,66 m nie durchfahren (6-mal davor hängen geblieben),
+  0,69 m 4-mal durch und 6-mal davor, ab 0,72 m durch jede erreichte Tür
+  außer einmal (0,87 m, Halte des Kollisionsmonitors, nicht untersucht).
+- **Wie er hängen bleibt:** vor engen Türen meist 30- bis 94-mal
+  „collision ahead“ des Reglers, dann Abbruch von Nav2; in 3 Läufen fand
+  schon der Planer keinen Weg durch eine 0,66- oder 0,69-m-Tür.
+- **Einordnung:** dieselben Arten wie in K-6o (2.27), an vier verschiedenen
+  Wohnungen: ein allgemeines Verhalten des heutigen Stands, kein Merkmal
+  der echten Wohnung. Engster Abstand des Gehäuses 5 bis 28 cm.
+- Nebenbei behoben: Seit 10.22 schlug in der Simulation eine Vorbedingung
+  (`produkt_wie_abzug`) in jedem Lauf fehl; Grund war der neue Parameter
+  der Selbstheilung, nicht das Fahren.
+
+### 2.29 Reihe mit Freikommen auf G4 (Simulation, 14.12.2026)
+
+Dieselben 24 Fahrten mit den Schaltern wie am Roboter (Wiederfinden
+`suchen` mit `bewegung_scharf`) und `freikommen` (Christopher:
+„Freikommen-Reihe fahren“).
+
+- **Gerades Freikommen greift im Bogen fast nie:** 21 Anfragen, 2
+  Rückfahrten; 12-mal lehnte das Fahrtor ab, weil vor dem Halt kein
+  gerader, eben gefahrener Rückweg lag (`spur_zu_kurz`). Das bestätigt
+  10.24: Im Bogen hilft erst das gebogene Zurücksetzen.
+- **Absturz des Knotens `freikommen` gefunden und behoben:** Nach der
+  ersten gelungenen Rückfahrt starb er an einer Regel von rclpy (eine
+  Protokollstufe je Aufrufstelle, auch unter Humble). Am Roboter wäre die
+  erste Raumfahrt mit `--freikommen` mit „Zurücksetzen antwortet nicht“
+  geendet. Behoben in `1285388`; jeder Build für Raumfahrten mit
+  `--freikommen` muss diesen Stand enthalten. K-6p und FK-L sind nicht
+  betroffen (eigenes Werkzeug).
+- Angekommen 3 statt 6 wie in der Grundlinie; in jeder dieser Fahrten
+  brach Nav2 selbst ab, das Freikommen kam erst danach. Dieselbe Fahrt
+  streut von Lauf zu Lauf stark; ob die Schalter Ankünfte kosten, zeigen
+  erst wiederholte Läufe.
+- **Abbruch `ecke` geklärt und behoben (`f62ed4b`):** Nachgespielt mit
+  den Funktionen des Fahrtors. Die Spurregel ließ Spurlagen aus dem Bogen
+  vor der Geraden zu (Gier bis 15,3°, hier bis 14°) und erlaubte 0,36 m.
+  Die Eckenprüfung misst jede Ecke gegen den Weg derselben Ecke; im
+  Bogenstück liegt der neben der geraden Rückfahrt (8,7 mm bei 0,307 m,
+  Grenze 8,0 mm), obwohl Amadeus exakt gerade fuhr (Ausschwenken 0,0 mm).
+  Jetzt erlaubt das Fahrtor nur so viel, wie die Eckenprüfung zulässt (an
+  derselben Stelle 0,30 m, größte Abweichung 6,2 mm). Nur strenger: Nach
+  Bögen mit Halbmesser 2 bis 5 m bleibt keine gerade Rückfahrt; die
+  Eckenprüfung hätte sie nach 6 bis 18 cm ohnehin abgebrochen. Die
+  Auswertung (`raumfahrt_messung.py`, Stand 10) rechnet ebenso.
+- **Offen (Entscheidung, gehört zum gebogenen Zurücksetzen):** Weil die
+  Eckenprüfung gegen den Weg derselben Ecke misst, bleibt nach Bögen unter
+  etwa 5 m Halbmesser keine gerade Rückfahrt; die Spurregel war für ab etwa
+  2 m gedacht. Gegen die Gerade der Startlage gemessen (nur Ausschwenken)
+  blieben Rückfahrten nach flachen Bögen möglich. Das wäre eine Änderung
+  der Schutzregel.
+- Dafür nötig war: Die Simulation sendet seit `7b667e6` die Raddrehung
+  wie base_hardware (nur mit `freikommen=true`); vorher sperrte das
+  Fahrtor in der Simulation jede Rückfahrt.
+- **Zweiter Lauf beider Reihen** (Christopher: „Zweiten Lauf fahren“; 96
+  Fahrten, keine Berührung): Grundlinie 6 und 5 von 24, mit Freikommen 3
+  und 6 von 24 (zusammen 11 gegen 9 von 48). Dieselbe Reihe kippt von Lauf
+  zu Lauf bei 3 von 24 Fahrten, die Reihen unterscheiden sich nicht mehr
+  als das: Die Schalter kosten messbar keine Ankünfte. Mit dem berichtigten
+  Fahrtor 18 Anfragen, keine Rückfahrt. Fazit: Gerades Freikommen schadet
+  nicht, hilft an Türen im Bogen aber praktisch nie; die Hebel sind das
+  gebogene Zurücksetzen und das Durchfahren enger Türen.
+
+### 2.30 Planer-Versuch auf G4 (Simulation, 15.12.2026)
+
+Christopher: „dann ist das problem doch klar, es muss die grenze im planer so
+verändert werden damit er bei schmalen türen links und rechts noch genug
+platz hat“. Versuch in der Cloud, nicht im Produkt (eigene Arbeitszweige,
+nicht gepusht): dieselben 24 Fahrten der Familie G4 mit geändertem Planer der
+Raumfahrt (`nav2_raumfahrt.yaml`, globale Kostenkarte).
+
+| | angekommen | Regler „collision ahead“ vor der Tür | Planer ohne Weg (vor / während der Fahrt) | Berührung |
+|---|---|---|---|---|
+| heute, Lauf 1 und 2 | 6 und 5 | 13 und 14 | 3+1 und 3+2 | 0 |
+| V1: Radius 0,25 statt 0,28 m | 2 | 20 | 2+0 | 0 |
+| V2: dazu Aufblähung 0,60 m, Abfall 2,0 (Weg zur Türmitte) | 3 | 21 | 0+0 | 0 |
+
+- Der Planer findet mit kleinerem Radius öfter einen Weg durch enge Türen,
+  dann bleibt aber der Regler davor hängen, auch vor Türen ab 0,72 m, die
+  vorher gingen (davor hängen geblieben, je Breite 0,66/0,69/0,72–0,87 m:
+  heute 6/6/1 und 6/7/0, V1 5/6/6, V2 4/9/3).
+- **Folgerung:** Die Grenze nur im Planer zu senken hilft nicht; der
+  Engpass ist der Regler mit seiner Kontur und seiner Kollisionsprüfung.
+  Das ist Vorarbeit für die Aufgabe „enge Türen“ (10.26), nichts davon geht
+  ins Produkt.
+- **Fehler der Simulation gefunden und behoben (`67d7602`):** Seit `7b667e6`
+  zeichnete die Anlage den Fahrweg nur mit `freikommen=true` auf. In der
+  zweiten Grundlinie, der zweiten Freikommen-Reihe nur teilweise (20 statt
+  50 Hz), und in V1/V2 fehlen deshalb Türdurchfahrten und der engste
+  Abstand während der Fahrt; Ankunft, Ursachen und Berührung stammen aus
+  der Welt und gelten.
+
+### 2.31 Erste Reihe mit gebogenem Zurücksetzen auf G4 (Simulation, 15.12.2026)
+
+Gebaut nach [ENTWURF_GEBOGEN.md](ENTWURF_GEBOGEN.md) (G1b bis G5 auf dem
+Arbeitszweig, G6/G7 und der Schalter der Simulation lokal bis nach K-6p).
+Dieselben 24 Fahrten der Familie G4 mit `freikommen` und
+`freikommen_gebogen` (Reihe FG), alle Vorbedingungen erfüllt.
+
+| | GL1 | GL2 | FK1 | FK2 | FG | FG3 |
+|---|---|---|---|---|---|---|
+| angekommen | 6 | 5 | 3 | 6 | 4 | 5 |
+| Anfragen Freikommen | 0 | 0 | 21 | 18 | 26 | 24 |
+| Rückfahrten in der Welt | 0 | 0 | 2 | 0 | 13 | 7 |
+| Berührung | 0 | 0 | 0 | 0 | 0 | 0 |
+
+FG3 ist die dritte Reihe nach allen Abhilfen und der Gegenprüfung (FG2 ist
+ungültig, siehe unten).
+
+- **Das Zurücksetzen selbst geht:** 13 echte Rückfahrten (gerade Reihe: 0
+  und 2), längste 0,36 m Gehäuseweg, Tempo höchstens 0,034 m/s, Gehäuse
+  höchstens 3 mm und Achse höchstens 2 mm neben dem eben Befahrenen, keine
+  Berührung. Eine Fahrt (`g4s1_nordb_sueda`) kam nach einer Rückfahrt erstmals
+  an (in keiner der 96 Fahrten vorher).
+- **Ankommen wird dadurch nicht häufiger** (4 gegen 3 bis 6, die Streuung
+  zwischen zwei gleichen Reihen ist so groß): Amadeus kommt frei, bleibt an
+  der engen Tür aber wieder hängen. Der Engpass bleibt der Regler vor engen
+  Türen (2.30).
+- **Befunde und Abhilfen:**
+  1. Ein Ende `gleichlauf` vor einem Radwechsel: Der Rückfolger bremste
+     feinstufig mit bis 0,08 m/s² je Rad; der Servo folgt feinen Stufen nur
+     mit halber Rate (Antriebsmodell der Simulation, aus K-6i). Das Rad lief
+     dem Band des Fahrtors davon. Abhilfe: Folgegrenze aus den gemessenen
+     Radtempi, Bremsen in Stufen, früher und sanfter bremsen
+     (ENTWURF_GEBOGEN.md 6). Im ROS-freien Modell mit dem Servo: vorher 14
+     von 60 Zufallswegen `gleichlauf`, nachher keiner (1 von 40 mit Ende
+     `zeit`: ein sehr enger Bogen, siehe 11 im Entwurf).
+  2. Ein Ende `haltebereich_belegt` nach 8 cm: Beim Zurückdrehen kam eine
+     Wand bis auf 1 bis 2 cm an StopVorne heran; das Rauschen des Lasers
+     legte Punkte hinein. Abhilfe: Saum von 2 cm in der Vorschau des Knotens
+     für Punkte, die herankommen (`66bcf19`).
+  3. Die Simulation las den Stand v2 des Fahrtors nicht (`fe1a948`) und
+     zählte eine Rückfahrt mit Kriechen am Radwechsel doppelt (`4f7c11b`).
+     Das Kriterium `rueckwaerts_nur_im_freikommen` fiel deshalb in 9 Fahrten
+     durch, obwohl jede Rückfahrt im aktiven Fenster lag.
+  4. Zweimal entzog der Wächter danach die Standortfreigabe
+     (`map->odom korrigiert die Position noch zu stark`, 3 und 16 s nach
+     einer Rückfahrt), in 146 Fahrten der anderen Reihen nie. Ursache
+     offen; die Lage selbst war gut (2 bis 7 cm). Beobachtet in der
+     zweiten Reihe.
+  5. Zweimal fehlte in der Mitschrift der Simulation zu einer Ausgabe des
+     Glätters der Vorläufer am Ausgang des Fahrtors (87 und 78 ms später
+     mitgeschrieben, jedes Mal am Beginn einer Drehung von Nav2, ohne
+     Freikommen). Der Glätter gibt ohne Eingang nichts aus; gewertet als
+     Verzug der Mitschrift unter Last. Beobachtet in der zweiten Reihe.
+  6. Eine zweite Anfrage nach einer Rückfahrt und 12 cm neuer Fahrt lehnte
+     das Fahrtor mit `lage_neben_spur` ab. Ursache (Befund der
+     Gegenprüfung, an dieser Fahrt nachgemessen): Amadeus wurde vor dem Halt
+     langsamer als 1 cm/s; diese letzten Millimeter nimmt die Aufnahme nicht
+     auf, und die jetzige Lage lag mehr als 1 cm neben dem jüngsten
+     Spurpunkt. Das gerade Paket hätte zurückgesetzt. Abhilfe: Die Aufnahme
+     nimmt langsames Vorwärtskriechen auf (`1840f1c`).
+- **Zweite Reihe FG2 ungültig:** Sie lief, während im selben Rechner
+  schwere Tests liefen. Die Simulation lief etwa halb so schnell, 13-mal
+  fehlte die Raddrehung (`raeder_fehlen`), keine Rückfahrt, zwei Läufe ohne
+  bereiten Stapel. Nicht vergleichbar und nicht gewertet. Lehre: Während
+  einer Reihe läuft daneben nichts Schweres.
+- **Gegenprüfung (15.12.2026, sechs unabhängige Prüfer für Regel, Fahrtor,
+  Knoten und Rückfolger):** alle Befunde bestätigt, keiner unsicher (jeder
+  endete in einem sicheren Abbruch oder einer falschen Meldung). Behoben
+  die wichtigen: enge Bögen (der Rückfolger verwarf die eigene Wegrichtung
+  und pendelte mit Radwechseln), ein Rad unter der Nullgrenze nach einem
+  Wechsel (Ende `anlauf`), ein spät erkannter Radwechsel (Ende `rampe`), die
+  Fortschrittsuhr im Anlauf (Ende `ohne_fortschritt` bei langem
+  Servoverzug), zwei Befehlsschritte in einem Takt des Tors, zwei
+  Radwechsel in einer Frist, Kriechen vor dem Halt. Behoben die kleinen:
+  Mindestweg 0,20 m, Reserve für Gierdrift, eine Wegpunkt-Lage mehr, Null
+  aus anderen Rückrufen als Bezug der Rampe, Anfrage während einer
+  Rückfahrt, Grund bei verworfenem Weg, `keine_spur` wie beim geraden
+  Paket, Klartext `keine_antwort`, Stückwechsel des Tors und Grenze der
+  ganzen Anfrage im Knoten, acht Lücken der Tests am Fahrtor
+  (Mutationsprobe). Als Grenze dokumentiert (ENTWURF_GEBOGEN.md 11):
+  Odometrie-Lücken bis 0,35 s und die Kürzung für die Frist.
+- **Reihe FG3 (allein auf dem Rechner):** 24 gültige Fahrten, 5 angekommen,
+  keine Berührung, alle Grenzen gehalten (Weg höchstens 0,347 m Gehäuseweg,
+  Tempo 0,034 m/s, Überstand 4 mm, Achse 1 mm neben der Spur). Sechs der
+  sieben Rückfahrten endeten regulär (`zurueckgesetzt`); eine beendete das
+  Fahrtor mit `raeder_alt` (siehe Offen 2). Kein Ende mehr mit
+  `gleichlauf`, `anlauf`, `rampe`, `ohne_fortschritt` oder `zeit`.
+- **Weniger Rückfahrten als in FG (7 statt 13):** Die Vorschau mit Saum
+  lehnte viermal ab (`haltebereich_belegt`, Untergrund `wuerde_belegt`; FG
+  einmal), der Mindestweg 0,20 m dreimal (`weg_zu_kurz`; FG einmal). Beides
+  ist gewollt streng: lieber nicht zurücksetzen als mitten in der Rückfahrt
+  in StopVorne stehen bleiben oder mit zu wenig Weg den Halt des Reglers
+  nicht lösen. Auf das Ankommen hatte es keinen sichtbaren Einfluss.
+- **Offen 1 – Standortfreigabe nach einer Rückfahrt:** Wieder einmal
+  (`g4s1_ost_norda`, nach einer Rückfahrt von 0,32 m) sperrte der Wächter
+  die Lage („map->odom korrigiert die Position noch zu stark“) und beendete
+  die Fahrt. Zusammen nach 3 von 20 gebogenen Rückfahrten (FG 2, FG3 1), in
+  146 Fahrten ohne gebogene Rückfahrt nie. Ursache offen; vor einer Fahrt
+  mit gebogenem Zurücksetzen am Roboter zu klären.
+- **Offen 2 – Lücken der Raddrehung:** In 3 von 24 Fahrten leerte die
+  Aufnahme die Spur mit `raeder_fehlen` (Raddrehung älter als 0,25 s),
+  einmal endete eine Rückfahrt so (`raeder_alt`). Nichts Schweres lief
+  daneben; die Simulation (zwei Stränge auf vier Kernen) hat solche
+  Lücken. Die gerade Spur braucht die Raddrehung nicht. Am Jetson misst
+  P-G4 die Lücken, bevor etwas geändert wird.
+
+### 2.32 Türmessung: woran der Regler vor engen Stellen anhält (Simulation, 15.12.2026)
+
+Auftrag 10.27. Grundlinie auf G4 (24 Fahrten, alle Schalter auf Vorgabe) mit
+Mitschrift der Kollisionsprüfung des Reglers (`regler.npz`), ausgewertet mit
+`tools/simulation/raumfahrt_tuermessung.py`. Angekommen 6 von 24.
+
+- **31 Halte an Engstellen** (22 vor Türen: 0,66 m 8-mal, 0,69 m 10-mal,
+  0,72 m 2-mal, 0,78 und 0,81 m je einmal; 9 an anderen Engstellen, etwa dem
+  Möbelgang von 0,66 m). Bei **keinem** berührte die gepolsterte Kontur
+  wirklich etwas: Sie hatte noch 4,5 bis 10,5 cm Platz (Median 7,0 cm), das
+  Gehäuse 6,5 bis 12,5 cm.
+- **Was der Regler sah:** Unter dem Umriss lag jedes Mal eine tödliche
+  Zelle der lokalen Kostenkarte (5-cm-Felder im Rahmen odom, also schräg zu
+  den Wänden, wenn Amadeus schräg losgefahren ist). 205 dieser Zellen
+  enthielten eine echte Wand, 463 lagen direkt davor (0 bis 3,5 cm, Median
+  0,9 cm): Dort hatte das Rauschen des Lasers (1 cm) einen Treffer vor die
+  Wand gelegt. Eine Wand wirkt für den Regler so bis zu eine Zellbreite und
+  etwas mehr näher, als sie ist.
+- In 16 der 31 Halte war schon die **jetzige Lage** „belegt“ (RPP prüft sie
+  zuerst und gibt dann gar keinen Befehl, auch nicht zum Drehen); in 15 die
+  Lage 5 cm voraus. Weiter schaut RPP bei 0,10 m/s nicht (Schritt
+  Auflösung/Tempo, höchstens 1 s); langsamer prüft er nur die jetzige Lage.
+- **Anfahrt:** Vor den Türen stand Amadeus im Median 8 cm neben der
+  Türmitte und 20 Grad schräg (die Türen liegen im Bogen, der Regler kürzt
+  ab); nur 3 der 22 Halte waren mittig (bis 4 cm) und gerade (bis 10 Grad).
+  Die 13 gelungenen Durchfahrten (0,69 m 4-mal, 0,72 m 3-mal, 0,78 m 6-mal)
+  waren alle mittig (bis 3,7 cm) und gerade (bis 8,4 Grad), mit 4,5 cm und
+  mehr Platz der gepolsterten Kontur. Durch eine Tür von 0,66 m kam Amadeus
+  nie.
+- **Folgerung:** Zwei Ursachen greifen ineinander. Der Regler hält wegen
+  Wänden, die in seiner Karte bis zu etwa 5 bis 10 cm näher erscheinen
+  (Zellbreite, schräges Gitter, Rauschen), obwohl Amadeus noch Platz hat; und
+  Amadeus kommt schräg und versetzt an, sodass vom echten Platz (je Seite 8
+  bis 9,5 cm mit Polster in 0,66- und 0,69-m-Türen) wenig bleibt.
+- Bei einem Drittel der Meldungen zeigte der Abzug (2 Hz, bis 0,5 s alt)
+  die belegte Zelle nicht mehr: Rauschzellen kommen und gehen. Die Zahlen
+  oben stammen aus den Meldungen, deren Zelle im Abzug stand.
+
+### 2.33 Versuch feinere Felder für den Regler (Simulation, 15.12.2026)
+
+Auftrag 10.28. Dieselben 24 Fahrten auf G4 wie 2.32, nur in der lokalen
+Kostenkarte (die nur der Regler nutzt) geändert, auf lokalen Versuchszweigen.
+Eine ungültige Fahrt in V3 (Start lief in eine Zeitgrenze) wurde einmal
+wiederholt, wie das Manifest es vorgibt.
+
+| | GL1 | GL2 | GL3 | V3: 2,5-cm-Felder | V4: dazu ohne Polster |
+|---|---|---|---|---|---|
+| angekommen (von 24) | 6 | 5 | 6 | 11 | 13 |
+| Berührung | 0 | 0 | 0 | 0 | 0 |
+| kleinster Gehäuseabstand in der Fahrt | 5,2 cm | – | 4,9 cm | 5,3 cm | 3,5 cm |
+| Meldungen „collision ahead“ | 660 | 1002 | 850 | 772 | 308 |
+| Halte an Engstellen | – | – | 31 | 16 | 14 |
+| Durchfahrten Tür 0,66 / 0,69 m | 0 / 4 | – | 0 / 4 | 2 / 8 | 3 / 9 |
+
+- **Feinere Felder wirken:** fast doppelt so viele Ankünfte, zum ersten Mal
+  durch 66-cm-Türen, ohne Berührung. Mit Polster (V3) kommt Amadeus Wänden
+  nicht näher als heute; ohne Polster (V4) bis 3,5 cm. Der Unterschied
+  zwischen V3 und V4 (11 gegen 13) liegt in der Streuung (die Grundlinie
+  schwankt zwischen 5 und 6).
+- **Was bleibt:** In V3 hielt der Regler noch 16-mal an Engstellen, jetzt
+  meist dort, wo es auch in Wirklichkeit eng wurde: An der vorausgeschauten
+  Lage hatte die gepolsterte Kontur im Median nur noch 3,5 cm Platz. Amadeus
+  kam dabei im Median 7 cm versetzt und 18 Grad schräg an. Die Anfahrt
+  (Türanflug) ist damit die nächste Stellschraube.
+- Gelungene Durchfahrten in V3: 22 (Grundlinie 13), bis 4,7 cm versetzt und
+  11 Grad schräg.
+- **Nicht geprüft:** andere Grundriss-Familien, Rechenlast am Jetson
+  (viermal so viele Felder in der lokalen Kostenkarte), der Laser am Roboter.
+
+### 2.34 Gegenüberstellung Türanflug und feinere Felder (Simulation, 15.12.2026)
+
+Auftrag 10.29. Je dieselben 24 Fahrten auf G4; je eine ungültige Fahrt in V3
+und V6 (Start lief in eine Zeitgrenze) wurde einmal wiederholt.
+
+| | Grundlinie (3 Reihen) | V3 feinere Felder | V5 Türanflug | V6 beides |
+|---|---|---|---|---|
+| angekommen (von 24) | 6, 5, 6 | 11 | 6 | 13 |
+| Berührung | 0 | 0 | 0 | 0 |
+| kleinster Gehäuseabstand in der Fahrt | 4,9–5,2 cm | 5,3 cm | 5,7 cm | 6,0 cm |
+| Kollisionsmonitor hält (Meldungen) | 15–45 | 73 | 12 | 3 |
+| Regler „collision ahead“ (Meldungen) | 660–1002 | 772 | 1235 | 244 |
+| Planer ohne Weg (Meldungen) | 31–42 | 40 | 26 | 47 |
+| Durchfahrten Tür 0,66 / 0,69 m | 0 / 4 | 2 / 8 | 0 / 4 | 3 / 7 |
+| Schräglage bei Durchfahrten (Median) | 4,5 Grad | 4,5 Grad | 2,9 Grad | 2,5 Grad |
+
+- **Türanflug allein hilft nicht:** gleich viele Ankünfte wie die
+  Grundlinie, nie durch 66 cm, mehr Halte des Reglers (er dreht jetzt öfter
+  vor Türen auf der Stelle und sieht dabei mit 5-cm-Feldern Wände). Die
+  Durchfahrten sind gerader. Das bestätigt 2.32: Mit 5-cm-Feldern bleibt in
+  66- und 69-cm-Türen auch bei guter Anfahrt zu wenig Rand.
+- **Feinere Felder tragen den Gewinn:** V3 verdoppelt fast die Ankünfte.
+- **Beides zusammen** kommt so oft an wie V3 (13 gegen 11, das liegt in der
+  Streuung von etwa ±1 bis 2), fährt aber ruhiger: Der Kollisionsmonitor
+  musste nur 3-mal halten (V3: 73), Amadeus blieb mindestens 6 cm von
+  Wänden weg, Durchfahrten gerader. Mehr Meldungen „Planer ohne Weg“ (47)
+  kommen auch aus den Teilplänen des Zwischenknotens.
+- **Aufwand und Risiko:** Feinere Felder sind eine Einstellung der lokalen
+  Kostenkarte (Rechenlast am Jetson prüfen). Der Türanflug ist ein neuer
+  Knoten, ein geänderter Baum und zwei Einstellungen des Reglers, die auf
+  der ganzen Fahrt wirken; Drehen auf der Stelle ab 7 Grad heißt am Roboter
+  mehr Drehen, und Drehen war dort schon schwierig (K-6g bis K-6j).
+- Je Variante nur eine Reihe; am Roboter, auf anderen Grundrissen und mit
+  echtem Laser nicht geprüft.
+
+### 2.35 Prüfreihe enge Türen: Optionen, Alternativen, Kombinationen (Simulation, 15./16.12.2026)
+
+Auftrag 10.30; alle Zahlen und Tabellen im
+[Prüfbericht](PRUEFBERICHT_ENGE_TUEREN.md), Daten unter
+`archiv/20261215-pruefreihe-enge-tueren/`. 27 Reihen, 632 gültige Fahrten
+auf acht erfundenen Grundrissen (vier davon neu und nie zum Einstellen
+benutzt), keine Berührung. Zwei unabhängige Prüfer haben den Bericht
+gegengelesen: Die Zahlen stimmen, mehrere Schlüsse waren zu stark und sind
+berichtigt (Bericht 8.4).
+
+- **Feine Felder sind gesichert besser als heute:** 19 statt 9 Ankünfte von
+  46, auf jedem der acht Grundrisse. Ohne sie brachte weder der Türanflug
+  noch die Planer-Grenze etwas (je 6 von 24, wie heute; vier Grundrisse, je
+  eine Reihe).
+- **Mit feinen Feldern wiegt der Planer schwerer:** Der Regler scheitert
+  seltener, „Weg versperrt“ bleibt (12 von 46, heute 13). „Weg versperrt“
+  heißt dabei nicht immer „Planer findet keinen Weg“ (Bericht 2).
+- **Vier Kombinationen kamen auf 29 bis 30 von 46** (Regler-Einstellung mit
+  Zielpunkt 0,25 m und Drehen ab 7°; Türanflug-Weg mit Planer-Grenze 0,25 m;
+  und beide Mischungen). Gegen „nur feine Felder“ ist das ein deutlicher
+  Hinweis (+10 bis +11), je Grundriss gerechnet aber an der Grenze.
+  Untereinander sind sie nicht zu unterscheiden (ein Unterschied bis etwa 8
+  von 46 bleibt möglich) und lösen zum Teil verschiedene Strecken.
+- **Kosten:** Die Regler-Einstellung kostet 13 bis 25 % Fahrzeit und 27 bis
+  53 % Drehweg (16 bis 30 s und rund 90 bis 190° je Fahrt); der Türanflug-Weg
+  mit Planer-Grenze kostet davon nichts, braucht aber einen neuen Knoten.
+- **Abstand:** Mit feinen Feldern kommt Amadeus Wänden an der engsten Stelle
+  bis rund 1 cm näher als heute (3,8 bis 5,0 statt 4,9 cm), ohne Polster bis
+  2,9 cm. Die unbeabsichtigte Reserve der groben Felder entfällt.
+- **Einzelteile:** Die Planer-Grenze ohne Türanflug-Weg brachte weniger
+  Ankünfte; mit ihm schadet sie nicht, ihr Gewinn stammt aber aus einem
+  einzigen Grundriss. 2,0 cm statt 2,5 cm bringt nichts, 3,5 cm ist zu grob.
+- **Was bleibt:** Durch 66-cm-Türen kommt auch die beste Kombination nur
+  etwa jedes zweite Mal (7 von 14).
+- **Lehre zum Vorgehen:** Die ersten vier Grundrisse allein hätten die
+  Regler-Einstellung als wirkungslos gezeigt, die neuen zeigen sie als
+  stark. Ein Urteil aus einem Satz Grundrisse trägt nicht (10.14, 10.25).
+  Und: Je Fahrt gerechnete Bereiche sind zu eng, wenn Fahrten desselben
+  Grundrisses zusammenhängen; je Grundriss rechnen.
+- **Empfehlung des Berichts:** zuerst feine Felder; die zweite Stufe erst
+  wählen, wenn die Fahrt mit feinen Feldern am Roboter zeigt, woran Amadeus
+  noch scheitert. Entscheidung beim Projektinhaber.
+- **Nachprüfungen (Bericht 5.8), laufen am 16.12.2026:** vorhandene
+  Szenarien mit den neuen Werten (10.25 Nr. 2), Bestätigung auf vier
+  unbenutzten Grundrissen, Wiederholung der Reihe „nur feine Felder“.
+
+### 2.36 Nachprüfungen und Neubau des Türwegs (Simulation, 16.12.2026)
+
+Nach der Gegenprüfung (2.35) und der Entscheidung 10.31; alle Zahlen im
+[Prüfbericht](PRUEFBERICHT_ENGE_TUEREN.md), Abschnitte 5.8 und 5.9. Dazu vier
+neue Grundrisse (10 bis 13), an keiner Auswahl beteiligt; insgesamt 37
+Reihen, 868 gültige Fahrten, keine Berührung.
+
+- **Feine Felder bestätigt:** auf allen zwölf Grundrissen 34 statt 18 von
+  70, auf elf von zwölf öfter als heute; auf den unbenutzten 15 gegen 9.
+  In den vorhandenen Szenarien bestehen alle Szenarien zum Schutz wie heute.
+- **Regler-Einstellung nicht bestätigt:** auf den unbenutzten Grundrissen
+  15 gegen 15 bei rund +20 s und +90 bis 150° Drehen je Fahrt.
+- **Türweg, neu gebaut** (`robot_navigation/tuerweg.py`,
+  `tuerweg_planer.py`; nur Türen der Karte, im Zweifel der Weg des Planers;
+  95 Tests, Gegenprobe 42 Mutanten): kein Gewinn. Auf den Grundrissen 1 bis
+  9 25 gegen 19 von 46 (nach einer Berichtigung: Wandrauschen an den
+  Pfosten ist kein Hindernis, zwei Engstellen in einer Linie werden eine),
+  auf den unbenutzten 11 gegen 15. Der Versuch aus der Prüfreihe (30 von
+  46) ließ sich mit den Sicherungen nicht wiederholen. Mit der Kiste auf
+  dem Weg kommt der Neubau zurecht (5 von 6), der Versuch nicht (1 bis 3).
+- **Lehre:** Einzelne Reihen streuen stark (derselbe Stand auf demselben
+  Grundriss 2 und 5 von 6). Erst die Bestätigung auf unbenutzten
+  Grundrissen trennt Wirkung von Zufall; zwei von drei Kandidaten fielen
+  dort durch.
+- **Fertig auf lokalen Zweigen (nicht gepusht, K-6p):** `bau/feine-felder`
+  (ein Wert im Profil, Vertragstest) und darauf `bau/tuerweg-start`
+  (Schalter `tuerweg` in Start, Startskript, Prüfung und Simulation).
+
+### 2.37 Einparken vor engen Türen (Simulation, 16.12.2026)
+
+Nach der Entscheidung 10.32; alle Zahlen im
+[Prüfbericht](PRUEFBERICHT_ENGE_TUEREN.md), Abschnitte 5.10 und 5.11.
+
+- **Befund vorher (5.10):** Mittig und gerade vor einer engen Tür kommt
+  Amadeus fast immer durch (33 von 37), er kommt aber fast nie so an (37
+  von 217), auch mit dem Türweg nicht: RPP schneidet die Ecke vor der Tür ab.
+- **Gebaut:** Regel `einparken.py`, Knoten `tuerweg_planer` mit `art
+  einparken` (Etappe bis zum Parkpunkt auf der Türachse, dort Drehen und
+  Warten auf Stillstand, dann gerade hindurch; Prüfdienst `is_path_valid`
+  als Zwischenstelle, damit die beendete Etappe zur nächsten führt), Bäume
+  mit Etappen bis zum echten Ziel. Tests mit Gegenprobe.
+- **Ergebnis (Fassung E4):** An engen Türen im Median 2 cm neben der Mitte
+  und 2° schräg; auf allen zwölf Grundrissen 46 statt 33 von 69 mit feinen
+  Feldern (gesichert, auch auf den unbenutzten vorn: 17 gegen 15), durch
+  66-cm-Türen 15 statt 6 von 21, keine Berührung in 282 Fahrten mit
+  Einparken; Schutzszenarien wie bisher; rund +12 s und +29° je Fahrt.
+- **Was die Simulation lehrte:** Der Antrieb läuft nach einer Drehung auf
+  der Stelle nach (erster Probelauf: 15° Überdrehen, Halt vor der Tür) –
+  darum das Warten auf Stillstand. Der Parkpunkt darf beim Neuplanen nicht
+  wandern. Eine Prüfung der geraden Strecke am Planer vorbei (E5) nahm den
+  zweiten Versuch in der Tür und wurde zurückgenommen.
+- **Offen:** Neuplanen mitten in einer 66-cm-Tür durch die Wegprüfung des
+  Baums mit dem Kreis des Planers; Einparken nur mit Platz zum Drehen
+  (Flure ab rund 1,10 m); „Weg versperrt“, wenn der Planer die nächste
+  enge Tür für zu hält.
+- **Fertig auf dem lokalen Zweig `bau/einparken-start`** (nicht gepusht,
+  K-6p): feine Felder und Schalter `einparken` in Start, Startskript,
+  Prüfung und Simulation; in der Simulation über den echten Start geprüft
+  (Schalter wirksam in 12 von 12 Fahrten).
+
+### 2.38 K-6q: feine Felder und Einparken am Roboter (18./19.12.2026)
+
+Zahlen und Wortlaut im
+[Archiv](archiv/20261218-k6q-feine-felder-einparken/); hier, was daraus
+folgt. Deutungen sind als solche gekennzeichnet.
+
+**Gemessen:**
+
+- **Der neue Stand läuft unter Humble** (2279 Tests bestanden; Knoten
+  `tuerweg_planer`, Baum mit Etappen, Prüfung mit `--einparken`). Die
+  feinen Felder kosten keinen Takt (Regler und Kostenkarte 0-mal verfehlt);
+  die Last lag wie in K-6o bei 9 bis 17.
+- **Das Einparken griff in dieser Wohnung nie** (2 Planungen im Stand, 21
+  in Fahrten, immer „Weg des Planers“). Vor den drei engen Stellen der
+  gespeicherten Karte (0,75 m, 0,62 m, 0,61 m) fand die Regel keinen
+  Parkpunkt: „kein Platz zum Drehen davor“ oder „kein freier Punkt
+  dahinter“; stand Amadeus schon an der Tür, „nah an Start oder Ziel“. Die
+  Regel verlangt um den Parkpunkt einen freien Kreis von 0,53 m (die Ecke
+  des Haltebereichs des Kollisionsmonitors beim Drehen), also gut 1,10 m
+  Breite. Die Probe im Stand zeigte das vor der ersten Fahrt.
+- **Feine Felder allein:** Küche 2 von 8 Starts angekommen (K-6o: 0 von 2),
+  einmal ohne ein einziges „collision ahead“. Vier Fahrten endeten weiter
+  an der Tür im Regler (bis 155-mal „collision ahead“ aus dem Stand).
+  Christopher: Amadeus schneidet die Kurve zur Küchentür und kommt schräg
+  an; von weiter weg gestartet, kommt er durch.
+- **Der Kollisionsmonitor hielt diesmal in der Tür** (Durchgang 1: 7-mal;
+  auf dem Rückweg aus der Küche 10 bis 13 Laserpunkte im Haltebereich,
+  Nav2 wollte fahren). Christopher: An der Türschwelle driftet Amadeus weg,
+  dann geht der „Kollisionswarner“ an. Nachgerechnet (Teil D): Mit dem
+  Verfahren „Annäherung“ und der gepolsterten Kontur statt des
+  Haltebereichs wäre der Befehl von Nav2 in 9 von 11 Halten frei gewesen;
+  gerade zurück war in 22 von 22 Halten frei.
+- **Sensor-Aussetzer beenden Fahrten.** In Durchgang 2 endeten 5 von 9
+  Fahrten, weil das Fahrtor etwa 10 s zurückhielt (Kreisel- oder Raddaten
+  veraltet), nicht an einer Tür; in Durchgang 1 waren es 2 von 13. An zwei
+  Tagen 7 Selbstheilungen, dazu ein Start, der nicht bereit wurde, und am
+  Ende die Verriegelung (`wheel_recovery_attempt_limit`). Nach 10.22 gibt
+  das Fahrtor erst wieder frei, wenn keine Fahrt mehr läuft: Jeder
+  Aussetzer kostet also die laufende Fahrt.
+- **Freikommen, wie gebaut, hätte nicht geholfen:** Rückfahrt zugelassen 0
+  von 22 Halten. Meist beginnt die Fahrt schon im Stand an der Tür (keine
+  Spur in dieser Fahrt), oder der Haltebereich ist belegt.
+- **Der Planer fand dreimal keinen Weg.** Die engen Türen sind auf der
+  gespeicherten Karte 0,61 bis 0,62 m breit; Christopher maß 68 cm, der
+  Laser in der Fahrt 58 bis 65 cm.
+- **Wiederfinden:** bemerkte jedes Versetzen von Hand (4-mal) und fand sich
+  3-mal selbst wieder, einmal nach „braucht Hilfe“.
+
+**Folgerungen (Agent):**
+
+1. Das Einparken ist für diese Wohnung in der gebauten Form wirkungslos.
+   Die erfundenen Grundrisse (Familie G4) hatten vor den meisten engen Türen
+   mehr Platz als eine Wohnung mit schmalem Flur. Das ist ein Mangel der
+   Familie, kein Wert dieser Wohnung: Eine Familie für enge Türen braucht
+   auch Flure unter 1,10 m und Türen dicht an Raumecken (10.14, 10.25).
+2. Drei Dinge hängen am Haltebereich des Kollisionsmonitors: der Halt in
+   der Tür bei leichtem Schrägstand, der Platzbedarf beim Drehen (und damit
+   der Parkpunkt) und die Sperre des Zurücksetzens. Weg B aus 10.23
+   („Annäherung“) ist damit durch eine Messung am Roboter gestützt, aber
+   nicht entschieden; er ändert einen Schutzbereich.
+3. Christophers Wunsch („seine Position korrigieren, statt nicht mehr
+   weiterzufahren“) ist das Zurücksetzen. Dafür fehlen die Antriebsprobe
+   rückwärts (K-6p, zurückgestellt) und ein Auslöser, der auch aus dem
+   Stand an der Tür greift.
+4. Die Sensor-Aussetzer sind eine eigene Baustelle. Ihre Ursache ist nicht
+   gemessen (Bus, Kabel, Last). Solange sie so häufig sind, verdecken sie
+   jede Messung an den Türen.
+
+**Nicht geprüft:** das Einparken in Fahrt am Roboter (es plante nie einen
+Parkpunkt); feine Felder ohne Sensor-Aussetzer; Ursache der Aussetzer;
+warum die Türen auf der Karte schmaler sind als gemessen.
+
+### 2.39 Gegenprobe an der Karte der Laborwohnung: Einparken und Haltepunkt (19.12.2026)
+
+Seit 10.36 liegt die gespeicherte Karte der Cloud-Sitzung vor (nur im
+Arbeitsordner). Gerechnet wurde auf ihr, gefahren nicht. Abstände und
+Zählwerte stehen hier, Koordinaten nicht.
+
+**Die Rechnung in der Cloud trifft den Roboter.** Mit der alten Regel des
+Einparkens und einem eigenen Weg auf dem Raster kommt für Labor nach Küche
+wortgleich die Meldung aus K-6q heraus („0,75 m kein Platz zum Drehen
+davor; 0,90 m breit genug ohne Einparken; 0,62 m kein Platz zum Drehen
+davor“).
+
+**Was die Karte zeigt:** Der Flur ist etwa 1,35 m breit. An seinem Ende
+liegt die Badtür geradeaus. Die Küchentür liegt seitlich am Ende einer
+kurzen Nische von der Breite der Tür: Wände auf beiden Seiten der Anfahrt,
+davor ein freier Bereich des Flurs.
+
+**Umgebaute Regel des Einparkens (10.34):** findet jetzt einen Parkpunkt
+vor der Labortür (0,75 m, vorher keiner) und vor der Badtür. Vor der
+Küchentür findet sie weiter keinen: Ihre gerade Strecke entlang der
+geschätzten Achse streift in der Nische die Karte.
+
+**Geht es überhaupt?** Suche im Raum der Lagen (vorwärts fahren, Bögen ab
+0,3 m, Drehen auf der Stelle; frei ist eine Lage, wenn die Form nichts
+berührt): Vom Fahrziel im Flur sind Küche und Bad erreichbar, auch mit dem
+heutigen Haltebereich des Kollisionsmonitors (0,43 m nach vorn). Das
+Schlafzimmer ist mit gepolsterter Kontur vorwärts nicht erreichbar (wie
+10.24). Der gefundene Weg in die Küche ist ein Linksbogen, der auf der
+Türlinie endet, ohne Halt.
+
+**Regel für den Haltepunkt** (`robot_navigation/haltepunkt.py`, ohne ROS):
+prüft Stehen (gepolsterte Kontur, nicht die 0,50 m des Fahrziels),
+Durchfahrt voraus, gerade Strecke bis 0,50 m hinter die Engstelle, seitliches
+Spiel und aus welchen Richtungen Amadeus ankommen und sich zur Durchfahrt
+drehen kann (dieselbe Prüfung wie Einparken und Knoten, mit Haltebereich
+und Rand). `einrasten` rückt einen grob gesetzten Punkt in die Mitte und
+richtet den Blick aus. An der Karte:
+
+| | Küche | Bad |
+|---|---|---|
+| grob getippter Punkt (einige cm daneben, wenige Grad schief) | „streift“ | „streift“ |
+| nach dem Einrasten | „gut“ | „gut“ |
+| seitliches Spiel auf der Karte | 4 cm je Seite | 4 bis 5 cm je Seite |
+| Zone „gut“ auf der Türlinie | 0,80 bis 1,30 m vor der Mitte der Engstelle | weit in den Flur hinein |
+| näher an der Tür | nur ausgerichtet (kein Platz zum Drehen) | – |
+| Ankunft mit Blick nach links gedreht | bis 150 Grad | bis 180 Grad |
+| Ankunft mit Blick nach rechts gedreht | bis 65 Grad, und nur 1,05 bis 1,30 m vor der Mitte | bis 180 Grad |
+
+**Folgerungen (Agent):**
+
+1. Der Haltepunkt trägt: Auf der Türlinie gibt es vor beiden Türen eine
+   Zone, in der Amadeus steht, sich drehen und gerade hindurchfahren kann,
+   auch mit dem heutigen Haltebereich. Die alte Regel suchte dort nicht.
+2. Ohne Einrasten geht es nicht. Das Spiel beträgt auf der Karte wenige
+   Zentimeter (die Türen sind dort 0,61 bis 0,62 m breit, gemessen 0,68 m);
+   ein Finger auf dem Telefon trifft das nicht.
+3. Vor der Küche kommt es auf die Ankunftsrichtung an. Den Flur entlang
+   kommt Amadeus mit dem Blick gut 80 Grad nach rechts gedreht an; frei
+   sind höchstens 65 Grad. Halt und Drehung aus dieser Richtung gehen dort
+   also nicht (eine Wandecke gegenüber gerät in den Haltebereich), wohl aber
+   eine schräge Anfahrt aus dem freien Bereich des Flurs oder der Bogen
+   ohne Halt. Das muss die Fahrt zum Haltepunkt können: die Ankunft aus dem
+   freien Winkelbereich wählen, sonst im Bogen ankommen. Ein allgemeiner
+   Fall (Tür in einer Nische), kein Wert dieser Wohnung.
+4. Die Zieltoleranz des Reglers (0,15 m) ist gröber als das Spiel. Ob die
+   gerade Strecke von 0,8 bis 1,3 m vor der Tür reicht, damit der Regler auf
+   die Linie findet, ist nicht gemessen.
+
+**Nicht geprüft:** jede Fahrt. Die Simulation kann noch keine Welt aus
+einem Raster bauen; Knoten, Ablage und App für den Haltepunkt gibt es noch
+nicht.
+
+## 3. Was fehlt
+
+1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
+   weder Kartenspeicher noch Raumspeicher noch die Verbindung zur App. Der
+   Start mit App (`app_mapping.launch.py`) bringt die ganze automatische
+   Kette mit (Nav2, Erkunder, Fahrtor) und hat keinen Eingang für die
+   Fernbedienung; dort sendet außerdem der Glätter 20-mal je Sekunde „Halt“
+   (gemessen 15.11.2026 mit einem Messwerkzeug, für die Fernbedienung nur
+   abgeleitet).
+2. **Starten und Beenden aus der App.** Es gab keinen Dienst dafür. Die
+   App erreicht den Roboter nur über die Verbindung `rosbridge`, und die
+   lief nur innerhalb eines schon gestarteten Starts. *Gebaut 05.12.2026:*
+   App-Betrieb mit Kartierdienst (Abschnitt 6, Punkt 4).
+3. **Einfrieren.** Räume hängen am Fingerabdruck der gespeicherten Karte.
+   `slam_toolbox` veröffentlicht die Karte jede Sekunde neu; ändert sich
+   danach eine Zelle, sperrt der Raumspeicher und die App verwirft den Raum,
+   der gerade gezeichnet wird. Einen Weg zum Einfrieren gibt es im Bestand
+   nicht.
+4. **Gespeicherte Karte samt Räumen ohne Fahrt bereitstellen.** Der
+   Kartenspeicher lädt nichts. Endet der Start, sind Karte und Räume für die
+   App nicht mehr bearbeitbar.
+5. **Position auf der Karte** während der Fahrt. Die Quelle
+   `/robot_map_manager/robot_pose` gibt es; unter `slam_toolbox` ist sie
+   nicht belegt und braucht die Lage aus Karte und Antrieb, höchstens 1 s alt.
+6. **Zustand in der App:** ob kartiert wird, ob der Antrieb scharf ist, dass
+   die Nahbereichssensoren aus sind. Ob die Fernbedienung verbunden ist,
+   lässt sich erst anzeigen, wenn dafür eine verlässliche Quelle feststeht
+   (Abschnitt 7).
+7. **Prüfung der fertigen Karte:** heute nur am Terminal. Die freie Fläche
+   und die Schwellwerte prüft `karte_fuer_nav2_pruefen.py`. Türen zählt
+   nichts; `karte_engstelle.py` misst nur an einem vorgegebenen Punkt und hat
+   am 16.11.2026 an einer 1-cm-Karte eine falsche Engstelle gemeldet.
+8. **Kleinere Lücken der App:** Kartenname fest „wohnung“, keine Liste der
+   Karten, Räume lassen sich nicht umbenennen (nur löschen und neu anlegen).
+
+## 4. Der Ablauf in der App (Zielbild)
+
+Im Reiter „Karte“, über dem Bereich „Räume“:
+
+1. **„Wohnung kartografieren“.** Ein Hinweis „Nahbereichssensoren aus, du
+   fährst mit der Fernbedienung“, dann „Start“.
+2. **Fahren.** Die App zeigt die wachsende Karte, die Position von Amadeus
+   („laut Kartierung“) und eine Zeile zum Zustand: „Kartierung läuft ·
+   Antrieb scharf · Nahbereichssensoren aus“. Gefahren wird nur mit der
+   Fernbedienung; die App sendet keine Fahrbefehle. Der Not-Aus-Knopf der
+   App wird in diesem Bereich nicht gezeigt, weil er bei Handfahrt nichts
+   anhält.
+3. **„Fertig“.** Amadeus muss stehen. Dann nacheinander: Karte speichern,
+   prüfen, Kartiersitzung beenden (der Antrieb ist danach nicht mehr scharf),
+   genau diese gespeicherte Fassung wieder bereitstellen. Die App meldet nur,
+   was sich messen lässt: „Karte gespeichert · 62 m² frei · bitte ansehen“.
+   Ob die Karte gut ist, entscheidet der Mensch am Bild.
+4. **Räume benennen** mit dem vorhandenen Editor: Ecken antippen, Name,
+   Fahrziel. Das geht sofort oder später, ohne Fahrt.
+5. **Später:** „Fahr in die Küche“ auf dieser Karte (Stufe K-6).
+
+## 5. Räume benennen: während der Fahrt oder danach?
+
+| | danach, auf der fertigen Karte | während der Fahrt |
+|---|---|---|
+| Geht mit dem Bestand | ja, Editor und Speicher sind da | nein |
+| Bedienung | Karte ansehen, Ecken antippen, Namen eingeben | in der Küche stehen, „Hier ist: Küche“ antippen |
+| Fahrziel | wird von Hand auf die Karte gesetzt; niemand prüft, ob es frei ist | die Stelle, an der Amadeus wirklich stand, also erreichbar |
+| Schwäche | man muss die Räume auf der Karte wiedererkennen | die Karte verschiebt sich während der Fahrt noch; die Marke muss am Ende gegen die fertige Karte geprüft werden |
+
+**Vorschlag:** mit „danach“ beginnen, weil dafür nichts Neues gebaut werden
+muss und die Reihenfolge schon am 05.11.2026 so festgelegt wurde. „Hier ist:
+Küche“ ist eine spätere, eigene Ergänzung und mehr als ein Knopf: Der
+Raumspeicher verlangt zu jedem Raum eine Fläche mit mindestens drei Ecken,
+in der das Fahrziel liegt. Das Werkzeug müsste also eine kleine Fläche um
+die Marke anlegen, oder der Raumspeicher wird in einer eigenen Änderung um
+Räume ohne Fläche erweitert.
+
+## 6. Technischer Aufbau (Vorschlag)
+
+Die App hat genau einen Zugang zum Roboter (`rosbridge`, Port 9090). Soll
+sie eine Kartierung starten können, muss dieser Zugang schon vorher laufen.
+Daraus folgt die Aufteilung:
+
+1. **Dauerteil, ohne Antrieb:** Verbindung zur App, Kartenspeicher,
+   Raumspeicher. Er läuft, solange die App gebraucht wird, und überlebt das
+   „Fertig“. Vorhandene Knoten, neuer gemeinsamer Start.
+   *Gebaut 05.12.2026:* `src/robot_bringup/launch/app_dienste.launch.py`.
+   Von Hand gestartet bringen „Karte ansehen“ und die Kartiersitzung ihn
+   jeweils selbst mit (`app_dienste:=true`). Für den Knopf läuft er als
+   **App-Betrieb** dauerhaft: `src/robot_bringup/launch/app_betrieb.launch.py`
+   (App-Dienste und Kartierdienst); Sitzung und „Karte ansehen“ starten dann
+   mit `--dauerteil` ohne eigene App-Dienste.
+2. **Kartiersitzung:** Antrieb, LiDAR, `slam_toolbox`, Fernbedienung. Ohne
+   Nav2, ohne Erkunder, ohne Fahrtor, ohne Kamera, ohne
+   Nahbereichssensoren. Neue Startdatei und eigene Einstellung für die
+   Kartierung; die Fernbedienung läuft mit ihrer vorhandenen Einstellung
+   (`teleop_joy.yaml`, unverändert). Vorhandene Startdateien bleiben
+   unverändert.
+   *Gebaut 05.12.2026 (K-1 Teil B):* `src/robot_bringup/launch/kartiersitzung.launch.py`
+   bindet `slam_lidar_hwt601.launch.py` (Laser, Kreisel, Radsensoren, EKF,
+   `slam_toolbox`) und `teleop_joy.launch.py` unverändert ein, die
+   Fahrbefehle gehen direkt auf `/cmd_vel` an den Antrieb. Eigene Einstellung
+   `src/robot_bringup/config/slam_toolbox_handkartierung.yaml`: 3 cm, sonst
+   die gemessenen Werte aus dem Selbstheilungsbetrieb (Knotenabstand SL-1,
+   Ringschluss X7). Vorgabe motorlos (`antrieb:=false`, Radsensoren nur
+   gelesen); `stillstand_bestaetigt:=true` Pflicht. Start über
+   `tools/kartierung/start_kartiersitzung.sh`, Prüfungen und Speichern über
+   `tools/kartierung/kartiersitzung.py`, Probe ohne Roboter
+   `tools/kartierung/kartiersitzung_probe.py` (gespielte Geräte, echtes
+   `slam_toolbox`, echter Kartenspeicher, danach „Karte ansehen“).
+3. **Karte bereitstellen:** die gespeicherte Fassung über den vorhandenen
+   Kartenserver veröffentlichen, ohne Antrieb. Zugelassen sind nur Fassungen,
+   die der Kartenspeicher geschrieben hat; die Fassung wird ausdrücklich
+   angegeben und vorher geprüft. Vorlage für diesen Teil:
+   `src/robot_map_manager/launch/map_manager_smoke.launch.py` (ohne dessen
+   feste Test-Lage und ohne die Testwohnung als Vorgabe).
+   *Gebaut 05.12.2026:* `src/robot_bringup/launch/karte_ansehen.launch.py`,
+   gestartet über `tools/kartierung/start_karte_ansehen.sh` nach der
+   Vorprüfung `tools/kartierung/karte_ansehen_pruefen.py`. Die Vorprüfung sagt
+   den Fingerabdruck voraus, mit dem der Kartenserver die Fassung
+   veröffentlichen wird, und bricht ab, wenn er nicht der gespeicherte ist.
+   Gefunden bei der Probe: Die Rasterweite reist in der ROS-Nachricht als
+   float32; die Vorhersage rundet genauso. *Am Jetson unter Humble geprüft
+   (K-2a):* Probe bestanden, die Wohnungskarte vom August mit unverändertem
+   Fingerabdruck veröffentlicht.
+4. **Kartierdienst** (gebaut 05.12.2026, vor der ersten Fahrt): startet
+   und beendet 2 und 3 auf Befehl aus der App. Seine Grenzen:
+   - reiner Prozessstarter; er veröffentlicht nie auf Fahrthemen und hat
+     keinen Zugriff auf Nav2;
+   - er selbst läuft ohne Antrieb; nach einem Neustart oder Absturz startet
+     er nie von selbst eine Sitzung und stellt nie eine Fahrfreigabe wieder
+     her; es gibt genau eine Instanz;
+   - vor jedem Start prüft er, dass kein anderer Start läuft, und nach jedem
+     Beenden, dass wirklich alle Knoten weg sind (am 12.08.2026 überlebten
+     Knoten das Beenden des Startprozesses, danach liefen zwei Antriebsknoten
+     auf einem Bus). Beendet wird mit genau einem Signal an den Startprozess,
+     nie an die Prozessgruppe (`tools/kartierung/README.md`);
+   - „Abbrechen“ ist kein Sicherheitshalt;
+   - „gespeichert“ meldet er nur, wenn der Kartenspeicher Erfolg meldet und
+     der gespeicherte Fingerabdruck der gezeigten Karte entspricht.
+   Er ist kein Navigator und kein Aufseher über eine Fahrt. Weil LAB-1 §5
+   einen „zweiten Sitzungsmanager“ untersagt, ist diese Ausnahme im
+   MASTERPLAN §11 festgehalten (Nachtrag 05.12.2026), samt Ort auf dem Jetson
+   und Rückfall.
+   *Gebaut 05.12.2026:* `tools/kartierung/kartierdienst.py`, gestartet nur im
+   App-Betrieb. Befehle der App auf `/kartierdienst/command_json`
+   (`starten` nur mit bestätigtem Stillstand, `fertig`, `abbrechen`,
+   `karte_schliessen`), Status auf `/kartierdienst/status_json` (bei jeder
+   Änderung, sonst alle 2 bis 3 s, auch während langer Schritte). Er ruft
+   nur `start_kartiersitzung.sh --dauerteil` bzw. `start_karte_ansehen.sh
+   --dauerteil` auf, also dieselben Prüfungen wie von Hand, und meldet
+   „Bereit“ erst, wenn `--zustand` BEREIT sagt. „Fertig“: speichern (nur
+   gültig, wenn die gespeicherte Fassung die gezeigte Karte ist), Sitzung mit
+   einem SIGINT beenden, prüfen, dass nichts übrig ist, Fassung
+   bereitstellen. Ob mit Antrieb, legt nur `antrieb_erlaubt` beim Start des
+   App-Betriebs fest (Vorgabe false). Jeder Start bekommt höchstens ein
+   SIGINT; reagiert er nicht, meldet der Dienst das und wartet. Probe ohne
+   Roboter: `tools/kartierung/kartierdienst_probe.py`.
+
+**Einfrieren** heißt in diesem Aufbau: speichern, Kartiersitzung beenden,
+dieselbe Fassung bereitstellen. Der Fingerabdruck wird aus Größe, Raster,
+Ursprung und Zellen gebildet, ohne Zeit; nach dem Code bleibt er beim
+Neuladen gleich, wenn die Karte nur frei, belegt und unbekannt kennt. Am
+echten Kartenserver ist das belegt (hier unter Jazzy, am Jetson unter Humble
+mit einer echten Karte, K-2a). Räume an einer echten Karte über einen
+Neustart sind mit dem iPhone noch nicht belegt.
+
+In der App: ein Bereich im Reiter „Karte“ (Anschluss in
+`Views/RobotMapView.swift` über dem Bereich „Räume“), die Zustandszeile und
+die Position. Speichern und Raumeditor werden weiterverwendet.
+*Gebaut 05.12.2026 (ohne Position):* Bereich „Wohnung kartografieren“ mit
+Satz und Kennzeichen des Dienstes („mit/ohne Antrieb“), Knöpfe nur, wenn der
+Dienst sie anbietet und sein Status höchstens 6 s alt ist; „Wohnung
+kartografieren“ verlangt drei Bestätigungen (steht still, Not-Halt gelöst und
+in Reichweite, DualShock an); „Fertig“ und „Abbrechen“ fragen nach; während
+der Kartierung speichert nur „Fertig“. Der NOT-AUS-Knopf der App erscheint
+in beiden Reitern nur, wenn sich ein Sicherheitsknoten gemeldet hat; sonst
+steht dort „wirkt hier nicht … Steuerkreuz loslassen … Not-Halt am Roboter“.
+Hier geprüft: Protokolltests und Ablauf des Controllers unter Linux; der
+Xcode-Build fürs iPhone noch nicht.
+
+Was gemessen statt angenommen wird:
+
+- **Drehung aus dem Kreisel,** weil das der gemessene Ausweg aus dem
+  Fliesenproblem ist; Radsensoren allein nur als Vergleich.
+- **Raster und Abstand der Graphknoten zusammen,** in einer eigenen Datei für
+  die Handkartierung (der Schalter `slam_params_overlay` nimmt genau eine
+  Datei). Zuerst 3 cm; 1 cm zeigt enge Türen genauer (dieselbe Tür 66 cm bei
+  3 cm, 68 cm bei 1 cm) und zählt für K-6.
+- **Größe:** Kartenspeicher und App nehmen höchstens 4.000.000 Zellen. Bei
+  1 cm sind das 400 m² umschließendes Rechteck einschließlich allem, was der
+  Laser durch Türen und Fenster sieht. Wird die Grenze überschritten, behält
+  der Kartenspeicher stillschweigend die letzte gültige Karte.
+- **Last** von `slam_toolbox`, verworfene Scans und Alter der Lage über die
+  ganze Fahrt; Last der wachsenden Karte in der App.
+- **Anfahrzeit 2000 ms** (am 14.08. vom Projektinhaber als „gut sanft“
+  bewertet).
+
+## 7. Sicherheit bei der Handfahrt
+
+Der Mensch fährt und sieht alles; das ist der Kern dieses Werkzeugs.
+
+**Entscheidung des Projektinhabers (02.12.2026):** „Totmannschalter und
+Nahbereichssensoren brauchen wir nicht. Handfahrt mit dem DualShock hat
+bisher gut funktioniert, habe ich die Taste los gelassen ist der Roboter
+auch gestoppt! Das verkomplizieren wir nicht weiter.“ Daraus folgt:
+
+- Die Fernbedienung bleibt, wie sie ist: Steuerkreuz, 0,12 m/s und
+  0,40 rad/s, Schnellgang mit R1, keine Totmann-Taste.
+- Die Kartiersitzung startet keine Nahbereichssensoren und keinen
+  Kollisionsmonitor. Ohne sie bremst nichts von selbst; der Laser sieht nur
+  auf 75 cm Höhe und nach hinten gar nichts (Mast). Die Person mit der
+  Fernbedienung ist die Sicherung, der Halt in Reichweite (`AGENTS.md` §2.3).
+- Die App zeigt in der Zustandszeile „Nahbereichssensoren aus“.
+
+**Freigabe.** LAB-1 deckt Handfahrt ohne Nahbereichssensoren mit direktem
+Fahrbefehl an den Antrieb nicht (LAB-1 §4). Die Entscheidung oben ist die
+Grundlage; die Freigabe mit dem Bereich (zuerst der Laborraum, dann die
+Wohnung) wird mit dem jeweiligen Fahrauftrag festgehalten (K-3, K-4).
+**Erteilt (05.12.2026)** auf den Vorschlag für den Laborraum, wörtlich:
+„Ja, wir haben wieder die allgemeine Laborbedingung. Wir können auch gleich die ganze Wohnung anfahren und es ist alles safe und abgesichert.“ Bereich damit die ganze Wohnung; K-3 und K-4 laufen als ein
+Auftrag, der Laborraum zuerst, Küche und Bad zuletzt nach Zwischenständen.
+Die Freigabe gilt nur für diesen Auftrag (MASTERPLAN §11 Grenze 5).
+
+**Funkabriss.** Der Empfang der Fernbedienung wiederholt den letzten Zustand
+20-mal je Sekunde, damit der Wächter des Antriebs (0,25 s ohne Befehl) nicht
+anspricht. Loslassen hält Amadeus an, das ist erprobt. Ob der Empfang nach
+einem Funkabriss mit gedrückter Taste aufhört zu senden, steht nirgends. In
+K-2 gibt es dazu eine kurze Probe ohne scharfen Antrieb (Taste halten,
+Fernbedienung ausschalten, schauen, ob die Fahrbefehle aufhören), ohne neue
+Software. Das Ergebnis wird berichtet; was daraus folgt, entscheidet der
+Projektinhaber. *K-2b (05.12.2026):* Bluetooth am Jetson ausgeschaltet, während
+„hoch“ gehalten wurde: Die Befehle endeten in derselben Sekunde mit einem
+Nullbefehl. Ein Abriss durch Entfernung (Bluetooth hält die Verbindung dann
+eine Weile) ist nicht geprüft; bis dahin würde der letzte Befehl
+wiederholt. **Entschieden (05.12.2026):** keine weitere Probe („Wir lassen es
+so, wie es ist.“).
+
+**Netzwerk.** Die Verbindung zur App war offen: ohne Anmeldung, ohne
+Verschlüsselung, ohne Themenliste. Der Antrieb nimmt jeden Sender an; auch
+ein anderes Gerät mit ROS im WLAN könnte Fahrbefehle senden. *Gebaut
+05.12.2026 (eigene Änderung, eigener Test, `AGENTS.md` §2.7):* Die
+App-Verbindung ist auf die nötigen Themen begrenzt (lesen: Karte und die
+Statusthemen; senden: die Befehlsthemen von Kartenspeicher, Raumspeicher und
+Kartierdienst; keine Aktionen; Dienste nur unter `/rosapi/*`, das rosbridge
+immer anhängt, und vor dem Start der Sitzung darf kein rosapi laufen). Der
+Start prüft vorher, dass rosbridge die Begrenzung kennt (ab 2.0.7). Im
+App-Betrieb ist sie fest, auch gegen die Kommandozeile. **Schutz des
+Startbefehls:** Eine Anmeldung gibt es weiter nicht; jedes Gerät im WLAN
+kann den Knopf drücken. Ob dabei der Antrieb startet, entscheidet nur, wer
+den App-Betrieb am Jetson startet (`antrieb_erlaubt`, nur mit festgehaltener
+Freigabe). Offen bleibt der WLAN-Wechsel des Jetson während der Fahrt (2.3).
+Fahrbefehle aus dem Netz am Antrieb vorbei (ein anderes Gerät mit ROS in
+derselben Domäne) verhindert die Begrenzung nicht; das prüft die Sitzung vor
+dem Start und vor jeder Fahrt (`--vor-start`, `--zustand`).
+
+**Prüfungen der Kartiersitzung (nach der Gegenprüfung vom 05.12.2026):**
+
+- *Vor dem Start* ohne ROS: Geräte vorhanden und von keinem eigenen Prozess
+  geöffnet, Fernbedienung verbunden (mit Antrieb Pflicht), kein anderer
+  Start, kein `ros2 run` und kein `ros2 topic pub`. Mit ROS im ganzen Netz:
+  Niemand sendet oder empfängt `/cmd_vel`, `/joy`, `/cmd_vel_smoothed` oder
+  `/map`, kein Knoten einer Sitzung läuft. Der Antrieb nimmt jeden Befehl an,
+  sobald er läuft; deshalb muss das vor dem Start feststehen.
+- *Vor jeder Fahrt* (`--zustand`): die Fernbedienung als einzige Quelle
+  (`/joy` nur von `joy_node` an `teleop_twist_joy_node`, `/cmd_vel` nur von
+  dort an den Antrieb), der Kreisel hat seinen Nullpunkt gemessen (etwa 25
+  bis 30 s nach dem Start; bis dahin Amadeus nicht bewegen), Laser, Lage und
+  Karte (3 cm, nur von `slam_toolbox`) laufen.
+- *Mit Antrieb* nur mit begrenzter App-Verbindung (unten, Netzwerk); die
+  Startdatei lehnt Antrieb mit offener App-Verbindung ab, gleich in welcher
+  Schreibweise (`true`/`1`/`True`).
+- *NOT-AUS der App:* In der Handkartierung läuft kein Sicherheitsknoten; der
+  Knopf hätte keine Wirkung. Die App zeigt ihn deshalb nur, wenn sich ein
+  Sicherheitsknoten gemeldet hat, sonst den Hinweis auf Steuerkreuz und
+  Not-Halt.
+- *Starten und Beenden* im Hintergrund ohne Terminal; ein Abbruch der
+  SSH-Verbindung beendet die Sitzung dann nicht (SIGHUP würde den Antrieb
+  ohne Stoppbefehl beenden).
+
+**Was nicht behauptet wird:** Die Software kennt nur „Antrieb scharf“ oder
+„nicht scharf“, keine elektrische Sperrstellung.
+
+## 8. Kartenqualität
+
+- **Fliesen:** Die Handkartierung fährt von Anfang an mit dem Kreisel. Ob
+  Küche und Bad damit sauber werden, zeigt erst K-4. Küche und Bad kommen
+  dort zuletzt; vorher wird ein Zwischenstand gespeichert, weil sich ein
+  verdorbener Teil nicht zurücknehmen lässt. Bleibt die Karte unscharf, ist
+  Stop-and-go der nächste Versuch. Ihn zu übernehmen heißt: auf den Kreisel
+  statt die Kamera umstellen, an den Kartenspeicher anschließen und scharf
+  prüfen.
+- **Hinsehen statt zählen:** Eine Kennzahl allein beweist nichts
+  (`AGENTS.md` §3). Die Wanddicken-Kennzahl wurde am 24.08. durch Hinsehen
+  widerlegt. Am Ende jeder Fahrt wird die Karte angesehen.
+- **Prüfung beim „Fertig“:** Schwellwerte der Kartendatei (unbekannt darf
+  nicht als frei geladen werden; so geschehen am 15.08.), freie Fläche,
+  Zellenzahl. Türbreiten nur an Stellen, die der Mensch antippt.
+- **Enge Türen:** Durch die 68,5 cm breite Küchentür fährt der Mensch mit
+  der Fernbedienung. Für die spätere Fahrt nach Karte ist sie die engste
+  Stelle. An der 78 cm breiten Labortür fuhr Amadeus am 08.11.2026 in zwei
+  von drei Fahrten mit Nav2 hindurch und scheiterte am 15.11. mit späterem
+  Softwarestand, sobald er neben dem 22 cm breiten Streifen stand. Das
+  gehört zu K-6.
+- **Eine Sitzung, eine Karte.** Fortsetzen über einen Neustart kann der
+  heutige Stand nicht.
+
+## 9. Stufen
+
+Jede Stufe ist ein eigener Auftrag mit Kriterien und Rückfall; am Roboter
+läuft immer nur ein Auftrag. Für Fahrten gilt die Arbeitsregel aus MASTERPLAN
+§9.1: je Realtest genau eine Neuerung. Was Motorsteuerung, Netzwerk oder den
+Halt berührt, wird getrennt geändert und getrennt geprüft, bevor gefahren
+wird.
+
+| Stufe | Inhalt | Bewegung | Zeigt |
+|---|---|---|---|
+| **K-0** (ausgeführt 05.12.2026, 2.5) | Nachsehen am Jetson, nur lesen: Karten und Protokolle vom August (`~/maps`, `~/.local/share/amadeus/lidar_maps`, `maps`, `logs`); wie viele Fassungen unter `maps/wohnung` liegen (Grenze 100); woher der Raum „Arbeitszimmer“ kam; Fernbedienung gekoppelt, Bluetooth oder USB, laufende Dienste; installierte Pakete (Verbindung zur App, Fernbedienung, Kartenserver) und Softwarestände; Netzwerkeinstellung von ROS. Dazu von Christopher: welcher App-Stand auf dem iPhone ist | keine | wie die Wohnungskarte damals entstand und worauf gebaut werden kann |
+| **K-1** | **Teil A gebaut 05.12.2026** (ohne Fahrt): `app_dienste.launch.py` (Dauerteil), `karte_ansehen.launch.py` (Karte bereitstellen), Vorprüfung `karte_ansehen_pruefen.py`, Startskript `start_karte_ansehen.sh`, Probe `karte_ansehen_probe.py`; hier mit echtem Kartenserver (Jazzy) geprüft, am Jetson unter Humble (K-2a). **Teil B gebaut 05.12.2026** (Abschnitt 6): `kartiersitzung.launch.py`, Einstellung 3 cm, Startskript, Werkzeug `kartiersitzung.py`, Probe mit gespielten Geräten und echtem `slam_toolbox` „kartieren → speichern → bereitstellen → gleicher Fingerabdruck“ (hier unter Jazzy bestanden); gegengeprüft (drei Blickwinkel, neun echte Befunde behoben). Verbindung zur App und Fernbedienung lassen sich hier nicht prüfen | keine | die Kette Kartierung → Kartenspeicher → Raumspeicher → Kartenserver |
+| **K-2** | Am Jetson ohne scharfen Antrieb: **K-2c (ausgeführt 05.12.2026, 2.8):** der Knopf ohne Antrieb mit dem iPhone: Starten, Bereit nach 41 s, Fertig mit derselben Fassung, Raum, Abbrechen, Verlassen und Wiederöffnen der App; Radsensoren 20/s mit gelöstem Not-Halt. **K-2a (ausgeführt 05.12.2026, 2.6):** Probe unter Humble bestanden; die Wohnungskarte vom 24.08. bereitgestellt, App verbunden; laut Christopher keine richtige Wohnungskarte, keine Räume angelegt. **K-2b (ausgeführt 05.12.2026, 2.7):** Proben unter Humble bestanden, Sitzung ohne Antrieb BEREIT, App zeigt und speichert die Karte, Raum „Labor“ überlebt den Neustart; Funkabriss per Bluetooth-Abschaltung endet mit Nullbefehl; Radsensoren antworteten nicht (Prüfung ergänzt). Last bei 1 cm erst während einer Fahrt sinnvoll. Die App-Verbindung ist seit 05.12.2026 begrenzt (eigene Änderung, Bereich Netzwerk) | keine (Not-Halt in K-2c gelöst, kein Antriebsknoten) | die Kette App–Karte–Räume an einer echten Karte; Räume überleben den Neustart |
+| **K-3** (ausgeführt 07.12.2026 mit K-4 zusammen, 2.9: ganze Wohnung kartiert, sechs Räume; erster Lauf abgebrochen) | Handfahrt mit eigener Freigabe (erteilt für die ganze Wohnung, Abschnitt 7). Mit dem Knopf: App-Betrieb mit `antrieb_erlaubt:=true`, „Wohnung kartografieren“, Anfahrprobe, Laborraum, Zwischenstand, übrige Räume, Zwischenstand, Küche und Bad, „Fertig“; Karte ansehen, Räume benennen | Handfahrt, ein Raum | die erste Handkarte mit berichtigtem Laser und Kreisel |
+| **K-4** | Die ganze Wohnung, Küche und Bad zuletzt, vorher Zwischenstand. Reichweite der Fernbedienung durch die Wände; Last über die ganze Fahrt | Handfahrt, alle Räume | eine brauchbare Karte der Wohnung; ob Fliesen ein Problem bleiben |
+| **K-5** | Knopf in der App: Kartierdienst, Zustandszeile, Position, Prüfung und Meldung beim „Fertig“; Schutz des Startbefehls. **Vorgezogen und gebaut 05.12.2026** (Entscheidung 10.2): Kartierdienst, App-Betrieb, begrenzte App-Verbindung, Bereich in der App; ohne Position und ohne Flächenmeldung beim „Fertig“; geprüft ohne Antrieb in K-2c, mit Fahrt ab K-3 | wie K-4 | „antippen, fahren, fertig“ ohne Terminal |
+| **K-6** (K-6a ausgeführt 07.12.2026, 2.10; K-6b gebaut 08.12.2026; K-6c erste Fahrten mit Antrieb 10.12.2026, 2.14; K-6d erste Türfahrt in den Flur 10.12.2026, 2.15; Umfahren Schritt a gebaut 10.12.2026, 10.11; K-6e damit am Roboter fast nur Drehen, 2.16; K-6f Messfahrt: Drehen ohne Neuplanen, 2.17; K-6g: Verdacht Richtungswechsel im Antrieb, 2.18; Antriebsprobe aufgebockt, K-6h, 2.19: Servo wechselt im Lauf, Verdacht widerlegt, 2.20) | Auf der gespeicherten Karte wiederfinden und zu einem benannten Raum fahren, zuerst im selben Raum, dann durch eine Tür. Braucht einen eigenen Start (Wiederfinden mit Kartenspeicher, Raumspeicher und App). Das Fahrtor sperrte Raumfahrten ohne Nahbereichssensoren; entschieden 07.12.2026 (10.6): Raumfahrten ohne sie, mit eigenem Schalter | autonom, mit eigener Freigabe | wofür die Karte da ist |
+
+**K-6 in Teilen (Bestand gelesen 07.12.2026).** Vorhanden ist der Weg vom
+16.08.: Vollscan-Abgleich (`global_scan_localizer`, Grenzen Score und
+Wandtreffer ≥ 0,85, Abstand zum Zweitbesten ≥ 1,15, zwei Scans einig), AMCL
+mit Wächter (`nav_localized.launch.py`), `go_to_room` im `mission_manager`,
+Fahrziel je Raum im Raumspeicher, Fahrtor. Dieser Start bringt weder Kreisel
+noch Kartenspeicher, Raumspeicher, `safety_monitor` oder `mission_manager`
+mit; das Fahrtor lässt Raumfahrten nur mit gesunden Nahbereichssensoren durch;
+neue Hindernisse sehen die Kostenkarten dort nur über Nahbereichssensoren
+und Kamera (deren Neigung in `nav_real` nicht stimmt, also `oak:=false`).
+*Berichtigt 07.12.2026:* Was der Laser beim Kartieren sah, steht in der
+Karte, und die globale Kostenkarte plant mit Abstand darum herum
+(`static_layer`); im Erkundungsprofil sieht der Laser seit 09.11.2026 auch
+neue Hindernisse live (`lidar_layer`). Nur der August-Start hat diese
+Live-Schicht nicht. Der Kollisionsmonitor hört nur auf die
+Nahbereichssensoren.
+- **K-6a (gebaut 07.12.2026, ohne Antrieb):** Wiederfinden messen:
+  `wiederfinden_messen.launch.py` (Karte ansehen plus nur der Laser),
+  `start_karte_ansehen.sh --laser`, `tools/kartierung/wiederfinden_messen.py`
+  (derselbe Abgleich, dieselben Grenzen, meldet den Raum des besten Treffers
+  und prüft die Fahrziele; keine Koordinaten), Probe
+  `wiederfinden_messen_probe.py`. Christopher schiebt Amadeus an zwei Stellen
+  je Raum.
+- **K-6b (gebaut 08.12.2026; als Nächstes am Jetson ohne Antrieb zu prüfen).** Nur
+  neue Dateien; die geparkten Startdateien und Profile bleiben unverändert.
+  - **Start** `raumfahrt.launch.py` aus zwei Teilen:
+    `raumfahrt_basis.launch.py` (Laser, Kreisel, Radsensoren, EKF; den
+    Antrieb nur mit `antrieb:=true`) und `raumfahrt_kern.launch.py`
+    (gespeicherte Fassung mit Kartenspeicher und Raumspeicher; Wiederfinden
+    mit Vollscan-Abgleich, AMCL und Wächter; Nav2 mit `nav2_raumfahrt.yaml`:
+    lokale Kostenkarte mit dem Laser, globale aus der Karte, keine
+    Ausweichmanöver; Kollisionsmonitor; Fahrtor; `safety_monitor`;
+    `mission_manager`). Dazu die App-Verbindung im Modus `raumfahrt`
+    (zusätzlich NOT-AUS, Missionsstatus und Standortfreigabe). Der Kern
+    verweigert den Start mit einem Fahrtor oder `mission_manager`, der älter
+    ist als die Sicherheitsänderungen unten.
+  - **Werkzeuge:** `start_raumfahrt.sh` (verlangt `--steht-still` und
+    `--fassung`; `--antrieb` nur mit einem Auftrag, dessen Titel mit K-6
+    beginnt und auf „(mit Antrieb, freigegeben am TT.MM.JJJJ)“ endet, die
+    Freigabe höchstens 14 Tage alt; seit 09.12.2026, vorher genügte
+    „(mit Antrieb)“), `raumfahrt_pruefen.py` (`--vor-start`, `--zustand`;
+    nennt seit 09.12.2026 beim Wiederfinden die Ursache und rät einen
+    Neustart erst, wenn der Abgleich nach 5 Versuchen aufgegeben hat),
+    `raumauftrag.py` (Raumauftrag, Abbrechen, Beobachten; seit 09.12.2026
+    mit Weg der Odometrie und Nachlauf nach dem NOT-AUS). Keines gibt
+    Koordinaten aus.
+  - **Sicherheitsänderungen, je eigener Commit und eigene Tests:** Schalter
+    `room_motion_without_near_field` im Fahrtor (Vorgabe aus, nur beim Start
+    setzbar; gilt nur für Nav2-Befehle einer Raumfahrt und nur bei frischem,
+    plausiblem Laserscan); der Laser als einzige Quelle des
+    Kollisionsmonitors der Raumfahrt (`kollisionsmonitor_raumfahrt.yaml`:
+    Haltebereich 0,31 bis 0,43 m vor der Achse, ±0,25 m; ein Halt sperrt
+    auch das Drehen); der NOT-AUS beendet eine Raumfahrt, Lösen setzt nichts
+    fort (`cancel_go_to_room_on_estop`); die App-Verbindung im Modus
+    `raumfahrt` (Netzwerk). Am 08.12. dazu: Das Fahrtor schickt seinen
+    Nullbefehl bei „lokalisiert“ nur noch beim Übergang (vorher fünfmal je
+    Sekunde zwischen die Fahrbefehle; in der Simulation gefunden).
+  - **App:** Amadeus als Punkt mit Blickrichtung (nur bei bestätigtem
+    Standort), Fahrziel je Raum (auf der Karte gewählt), „Hinfahren“ und
+    NOT-AUS im Reiter Karte; ohne Verbindung zeigt die App, dass der NOT-AUS
+    nicht wirkt.
+  - **Regel 50 cm** (seit 10.12.2026, Entscheidung 10.8; vorher 60 cm):
+    Fahrziel und Startplatz brauchen ringsum 0,50 m Freiraum. Ein Halt des
+    Kollisionsmonitors sperrt auch das Drehen, und beim Drehen streicht
+    Amadeus bis etwa 0,50 m um seine Achse.
+  - **Grenzen:** Ohne Antrieb sperrt das Fahrtor jede Ausgabe (Prüfung des
+    Kreisels: `readonly_preflight_no_motion`); ob es eine Raumfahrt ohne
+    Nahbereichssensoren durchlässt, zeigen nur die Simulation und die erste
+    Fahrt. Nach einem Halt des Kreisel-Wächters (HOLD) hilft nur ein
+    Neustart. Was unter etwa 75 cm liegt und nicht in der Karte steht, sieht
+    Amadeus nicht: Gegen ein festes niedriges Hindernis drückt er, bis die
+    Fortschrittsprüfung nach 30 s abbricht; ein leichtes würde er schieben.
+    Die 66-cm-Küchentür gelingt in der Simulation nur gerade angefahren;
+    kommt Amadeus schräg an, hält er ohne Berührung davor an, und die Fahrt
+    scheitert (Ergebnisse im [STATUS](STATUS.md)).
+  - **Nach K-6b (08.12.):** Fahrziele kamen in der App nicht an (Abschnitt
+    2.11). Die App hat jetzt eine Kartenleiste unter der Karte (Anleitung,
+    Fehler, Speichern mit Rückmeldung, Knöpfe des angetippten Raums,
+    Fortschritt und Ergebnis einer Raumfahrt, „steht schon am Fahrziel“);
+    der Nachtest K-6b2 ohne Antrieb prüft sie mit dem NOT-AUS während einer
+    laufenden Raumfahrt.
+  - **Danach** Fahrten mit eigenem Auftrag: K-6c zuerst im selben Raum
+    (Labor; Auftrag festgehalten 09.12.2026: Start in der Labormitte, erste
+    Fahrt mit dem NOT-AUS der App bei voller Fahrt, Nachlauf aus der
+    Odometrie, dann eine Fahrt bis zum Ziel; freigegeben erst mit
+    Christophers „Fahrt freigegeben“), dann durch eine breite Tür; die
+    Küchentür (66 cm) erst, wenn die Türfahrt in der Simulation
+    nachgebessert ist.
+
+Spätere Ergänzungen, einzeln: „Hier ist: Küche“ während der Fahrt; Karte
+in mehreren Sitzungen fortsetzen; Kartenliste und Umbenennen in der App;
+Stop-and-go; eine zweite Wohnung als Prüfung, dass nichts auf diese eine
+zugeschnitten ist.
+
+## 10. Entscheidungen des Projektinhabers
+
+1. **Handfahrt ohne Nahbereichssensoren: entschieden (02.12.2026),** keine
+   Nahbereichssensoren (Abschnitt 7). Der Bereich wird mit dem jeweiligen
+   Fahrauftrag festgehalten. *Erteilt 05.12.2026 für die ganze Wohnung*
+   (Abschnitt 7; K-3 und K-4 in einem Auftrag).
+2. **Darf die App den Antrieb scharf starten,** oder startet man am Roboter
+   und die App begleitet nur? Vorschlag der Stufen: bis K-4 Start am Jetson,
+   ab K-5 aus der App. *Wunsch des Projektinhabers (05.12.2026):* „Ich brauche
+   dann in der App einen Button/Funktion, wo ich dann halt dem Roboter sagen
+   will, jetzt möchte ich die Wohnung erkunden mit meinem DualShock und er
+   soll eine Karte dabei aufnehmen.“ Vorschlag: den Knopf vor der ersten
+   Fahrt bauen (Kartierdienst, der nur startet und beendet; Begrenzung der
+   App-Verbindung; Knopf in der App), zuerst ohne Antrieb prüfen.
+   **Entschieden (05.12.2026):** „Ja, baue vor der ersten Fahrt den Button in
+   der App“. Die Stufe K-5 (Knopf) rückt damit vor K-3 (erste Fahrt).
+   *Gebaut 05.12.2026;* ob die App den Antrieb scharf starten darf, bleibt
+   beim Start am Jetson (`antrieb_erlaubt`), nicht in der App.
+3. **Totmann-Taste: entschieden (02.12.2026),** bleibt aus; die
+   Fernbedienung bleibt, wie sie ist.
+4. **Räume danach benennen** (Vorschlag) oder „Hier ist: Küche“ früh
+   mitbauen?
+5. **Einordnung:** eigene Linie neben den geparkten Linien, mit eigenem
+   Stand und Auftrag in `docs/handkartierung/` (Änderung gegenüber MASTERPLAN
+   §2, wie bei der KI-Linie). Sie darf neue Startdateien, Einstellungen und
+   später einen Dienst anlegen und die App ändern.
+6. **Raumfahrten ohne Nahbereichssensoren: entschieden (07.12.2026),**
+   wörtlich: „Die Nahbereichssensoren bleiben erstmal deaktiviert. Wir befinden uns im abgesicherten Labormodus. Das heißt, ich muss auch nicht mit Nothalten mitgehen, sondern der Roboter kann sich frei in der Wohnung bewegen, da sie speziell präpariert wurde für den Roboter.“
+   Rahmen der Raumfahrten von K-6: die ganze Wohnung, ohne
+   Nahbereichssensoren, Christopher geht nicht mit; jeder Fahrauftrag
+   zitiert ihn. Folge (Agent): Weil niemand mitgeht, muss der NOT-AUS der
+   App vor der ersten Raumfahrt wirken; neue Hindernisse sieht der Laser
+   live wie im Erkundungsprofil, und er wird Quelle des Kollisionsmonitors.
+   Grenze: Der Laser misst etwa 75 cm über dem Boden; Niedrigeres sieht
+   Amadeus dann gar nicht (Abschnitt 9, MASTERPLAN §11 Nachtrag 07.12.2026).
+7. **Verbindungsabriss der App während einer Raumfahrt: entschieden
+   (08.12.2026),** wörtlich: „nein Amadeus soll bei Verbindungsabriss nicht anhalten!“
+   Folge: Amadeus fährt dann weiter bis zum Ziel oder bis zu einem Halt durch
+   Kollisionsmonitor, Fahrtor oder Nav2; der NOT-AUS der App erreicht ihn
+   nicht (die App zeigt „keine Verbindung“), es bleibt der Not-Halt am
+   Roboter. Kein Lebenszeichen der App, kein Halt bei Abriss.
+8. **Freiraum um ein Fahrziel: entschieden (10.12.2026),** wörtlich:
+   „Setze die Grenze nur auf 50cm und gut ist!“ Vorher 0,60 m (seit
+   08.12.2026; davor 0,45 m). Anlass: Mit 0,60 m ließ sich auf der Karte
+   kaum ein Fahrziel setzen. Gilt für App, `raumfahrt_pruefen.py`
+   (Fahrziel; für den Startplatz bis 14.12.2026, seither 0,20 m nach
+   10.21) und `raumauftrag.py`. Folge (Agent): Hält
+   Amadeus am Ziel bis zu 0,15 m daneben und dreht in die Blickrichtung,
+   kann ein Hindernis im überstrichenen Ring (bis 0,50 m) das Drehen über den
+   Kollisionsmonitor sperren; die Fahrt scheitert dann nach 30 s. Seitlich
+   gibt es keinen Halt; seine Ecken reichen 0,39 m um die Achse. Der Kopf von
+   `kollisionsmonitor_raumfahrt.yaml` nennt noch 0,60 m (`src/` bleibt bis
+   zum nächsten Build unverändert).
+9. **Küche ist ein Hauptziel: festgehalten (10.12.2026),** wörtlich:
+   „durch die schmalere Küchentür muss er Perspektive immer fahren weil da
+   die Wichtigsten Gegenstände in der küche liegen“. Folge (Agent): Die
+   Fahrt durch die 68,5 cm breite Küchentür ist das nächste große Ziel nach
+   K-6d. In der Simulation gelingt die (dort 66 cm breite) Tür bisher nur
+   gerade angefahren; schräg hält Amadeus ohne Berührung davor an. Bevor
+   Amadeus real durch sie fährt, wird die Anfahrt in der Simulation
+   nachgebessert (MASTERPLAN §9: parallel in der Simulation).
+   **Türmitte selbst finden: entschieden (10.12.2026).** Auf die Frage, ob
+   Amadeus die Türmitte selbst findet, und den Vorschlag (Türmitte und
+   Richtung aus der gespeicherten Karte als engste Stelle auf dem Weg
+   zwischen den benannten Räumen, Haltepunkt etwa 60–80 cm davor, dort
+   Feinausrichtung an beiden Türkanten mit dem Laser, gerade hindurch; bei
+   Unsicherheit keine Durchfahrt, sondern Meldung, dann Markieren von Hand;
+   nur bekannte Türen auf der Karte, keine Suche in unbekannten Räumen)
+   wörtlich: „ja baue es wenn der entsprechende Meilenstein dran kommt“.
+   Damit ist das auf Eis gelegte automatische Türerkennen (02.12.2026) nur
+   für diesen engen Fall aufgehoben. Gebaut wird es als eigene Stufe nach
+   K-6d, zuerst in der Simulation (68,5 cm, schräge Anfahrten), dann ohne
+   Antrieb am Jetson, dann die Fahrt Flur → Küche. Bausteine aus der
+   geparkten KI-Linie (Selbstausrichtung, Tür wiederfinden, gerade
+   Durchfahrt; in KI-F12 dreimal am Roboter gelungen) dürfen dafür
+   übernommen werden.
+10. **Wiederfinden durch Umsehen: Vorschlag des Projektinhabers
+   (10.12.2026),** wörtlich: „Ich habe noch eine Idee, damit er sich in Zukunft sicherer und stabiler wiederfindet, kann er ja, wenn er sich unsicher ist, zum Beispiel wenn er nur 1,12 oder so hat, kann er einmal sich auf der Stelle drehen oder vielleicht auch ein Stück nach vorwärts oder ein Stück rückwärts fahren, je nachdem wo frei ist, um so seine Position genauer zu bestimmen. Das wäre doch eine Strategie, oder?“
+   Bewertung (Agent): tragfähig („aktives Wiederfinden“). Nach einer
+   Bewegung mit bekanntem Weg (Odometrie) passt die richtige Lage weiter zum
+   neuen Laserbild, eine falsche meist nicht; Drehen füllt zudem den vom Mast
+   verdeckten Sektor (146–214°). Bausteine aus dem August: der eng begrenzte
+   Suchmodus des Fahrtors (`allow_localization_search`, eigener Eingang
+   `/cmd_vel_localization_raw`, höchstens 0,15 rad/s, 0,04 m/s, 0,35 m,
+   110 s; Vorgabe aus) und `tools/kartierung/amcl_lokalisierungsdrehung.py`.
+   Bedingungen: zuerst nur Drehen, wenn der Laser den Drehbereich frei
+   zeigt; vor/zurück nur 20–30 cm in freie Richtung; Kollisionsmonitor
+   bleibt; niedrige Hindernisse sieht der Laser nicht; ausgelöst nur durch
+   eine Handlung Christophers, nicht von selbst beim Start. Erst in der
+   Simulation (dort sind die Fahrziele Küche und Wohnzimmer mit 1,115 bzw.
+   1,126 nicht eindeutig), dann mit eigener Freigabe am Roboter.
+11. **Neue Hindernisse umfahren: Anforderung des Projektinhabers
+   (10.12.2026, nach K-6d),** wörtlich: „Das ist aber sehr wichtig, dass der Roboter auf neue Hindernisse reagieren kann und diese zum Beispiel umfahren kann. Es kann ja sein, dass mal ein Stuhl im Weg ist oder ein Karton oder was anderes. Dann muss er ja das Hindernis erkennen und umfahren und darf dann nicht davor stehen bleiben. So was hatten wir ja schon mal gebaut vor einigen Monaten mit in dem Projekt Selbstheilung, dass er halt versucht, möglichst selber aus Situationen sich immer zu befreien“
+   Bestand (Agent, nachgelesen): Die Raumfahrt plant nur auf der
+   gespeicherten Karte (globale Kostenkarte ohne Laser), der Laser wirkt nur
+   in der lokalen Kostenkarte und im Kollisionsmonitor, der Baum hat keine
+   Recovery (`nav2_raumfahrt.yaml`, `navigate_to_pose_no_recovery.xml`).
+   Die Selbstheilung hatte drei Dinge, die hier fehlen: eine live
+   entstehende Karte (der Planer kannte neue Hindernisse), die
+   Nahbereichssensoren in beiden Kostenkarten (auch niedrige Hindernisse;
+   Simulationsfall `hindernis_im_weg`, 10 cm hoch, nur die VL53 sehen es)
+   und die Heilungsleiter H0–H5 (Warten, Neu rechnen, Ziel zurückstellen,
+   lokale Befreiung, Spur zurück bis 0,4 m, Hilfe in der App;
+   `docs/wohnungserkundung/KONZEPT_SELBSTHEILUNG.md` §5). Grenze ohne
+   Nahbereichssensoren (10.6): Der Laser misst nur etwa 75 cm über dem
+   Boden; einen niedrigeren Karton oder Stuhlbeine und Sitzfläche sieht
+   Amadeus nicht und kann sie weder umfahren noch davor halten.
+   Vorschlag (Agent): eigene Stufe „Umfahren“ vor der Küchentür, in
+   Schritten, jeder erst in der Simulation, dann ein Realtest:
+   (a) der Planer sieht den Laser (Laser auch in der globalen
+   Kostenkarte; der Baum plant schon jede Sekunde neu, sobald der Weg
+   blockiert ist), bei versperrtem Weg kurz warten, neu planen und in der
+   App „Weg versperrt“ melden; erster Realtest der Flur mit der Garderobe,
+   dazu Rückfahrt und NOT-AUS aus voller Fahrt; (b) Befreien nach der
+   Heilungsleiter, angepasst an die Raumfahrt; (c) für niedrige Hindernisse
+   die Nahbereichssensoren – das hebt 10.6 auf und entscheidet Christopher.
+   **Entschieden (10.12.2026),** wörtlich: „Genau, baue so wie besprochen und danach geht es mit der Küchentür und dem Umsehen weiter, immer schön Schritt für Schritt. Die Nahbereichssensoren lassen wir wieder komplett weg, sondern nutzen nur den Laser. Los geht es.“
+   Folge: gebaut werden (a) und danach (b), je erst Simulation, dann ein
+   Realtest; (c) entfällt, 10.6 bleibt. *Schritt (a) gebaut und in der
+   Simulation geprüft am 10.12.2026* (STATUS; Realtest K-6e): Warten nur
+   bei versperrtem Weg, Laserebene der Planung je Fahrt leer; Grenze: Steht
+   ein Hindernis im Haltebereich vorn (StopVorne), hält der
+   Kollisionsmonitor auch das Drehen an, Amadeus bleibt ohne Berührung
+   stehen – das löst erst (b). Bekannte Grenze bleibt: Was
+   niedriger als etwa 75 cm ist (Karton, Sitzfläche, Stuhlbeine), sieht
+   Amadeus nicht; er kann es weder umfahren noch davor halten. Die Wohnung
+   bleibt dafür präpariert (10.6). Danach die Küchentür (10.9), dann
+   Umsehen (10.10).
+12. **Regler und Bremszeit des Antriebs zusammen in einer Fahrt:
+   entschieden (11.12.2026, nach K-6i).** Zur Wahl stand, die zwei
+   Einstellungen nacheinander zu prüfen (MASTERPLAN §9.1: eine
+   Verhaltensänderung je Realtest) oder zusammen. Auf die Frage „Soll ich
+   die Bremszeit (100 statt 400 ms) mit in den Auftrag K-6j aufnehmen,
+   sodass die nächste Fahrt beide Änderungen enthält?“ antwortete
+   Christopher wörtlich: „ja baue es neu und gib mir den Promt, prüfe ob es
+   noch optimalere einstellungen für den Regler gibt welcher auf mein
+   Antrieb abgestimmt ist“. Davor: „ja baue es so“ (Fahrt mit der
+   Drehgrenze) und „Das stimmt mich aber nicht Glücklich! Wir waren doch so
+   weit schon das der Roboter Räume selbstständig befahren kann, und jetzt
+   kann er nicht mal richtig navigieren.“ Folge: K-6j ändert zwei Dinge,
+   abweichend von §9.1 und nur für diesen Test: die Drehgrenze des Reglers
+   (20,0) und die Bremszeit des Antriebs für die Raumfahrt (100 ms; Amadeus
+   hält damit auch härter an, bei jedem Stopp). Die Aufzeichnung trennt
+   beide Wirkungen (Befehlsrichtung des Reglers, Umkehrzeit der Räder).
+   Weitere Reglereinstellungen werden in der Simulation verglichen und
+   kommen erst nach der Messung von K-6j an den Roboter (Vergleich vom
+   11.12.2026: kein Kandidat belegt besser, `tools/simulation/README_RAUMFAHRT.md`).
+   **Was dabei offen ausgesprochen bleibt (Gegenprüfung 11.12.2026):**
+   (a) Die Bremszeit ändert die Motorsteuerung und geht ohne eigene
+   Vorprobe in die Fahrt; das weicht auch von AGENTS.md §2 Regel 7 ab
+   („separat geändert und separat getestet“; eigener Commit `6dd1713` und
+   eigener Vertragstest, aber kein eigener Realtest) und von der Lehre aus
+   AT-1b (Änderungen der Motorsteuerung mit den Befehlsformen prüfen, die
+   im Betrieb vorkommen). Ausgleich im Auftrag: erste Fahrt in der
+   Labormitte, in den Flur nur nach gelungener Laborfahrt mit ruhigem Halt.
+   (b) Das Halten mit 100 ms ist nur gerechnet (etwa 0,1 s statt 0,4 s aus
+   0,10 m/s), nicht gemessen. (c) Christopher hat beim Fahren von Hand
+   250 ms als „zu ruppig“ beurteilt und 400 ms gewählt
+   (`base_hardware_params.yaml`; Tempo damals nicht festgehalten). Ein Halt
+   des Kollisionsmonitors (Sprung auf null) mit 100 ms kann ebenso hart
+   oder härter sein. Nachricht A des Auftrags nennt ihm das vor der
+   Freigabe; seine Antwort „Fahrt freigegeben“ gilt in Kenntnis davon.
+   **Ergebnis nach K-6j (Christopher, 11.12.2026, wörtlich):** „Und die
+   kurze Bremszeit ist kein Problem. Er ruckt und nickt nicht, das können
+   wir auch so belassen.“ Die Bremszeit 100 ms bleibt für die Raumfahrt;
+   Punkt (b) ist damit durch Beobachtung beantwortet (zehn Halte des
+   Kollisionsmonitors in K-6j), eine Messung des Halts gibt es weiter
+   nicht.
+13. **Freies Erproben statt einzeln erbetener Fahrten: entschieden
+   (11.12.2026, nach K-6j).** In K-6d, K-6i und K-6j liefen Fahrten, um
+   die der Agent nicht gebeten hatte; in K-6j 15 von 16. Auf die Frage
+   nach dem Ablauf antwortete Christopher wörtlich:
+   „Zu deinen offenen Fragen. Du formulierst die Aufträge immer zu konkret. Ich will halt mal 'n bisschen mehr erfahren und mal 'n bisschen frei entscheiden und nicht genau, was der Agent sagt. Und auch nicht immer nur genau 2 oder 3 Phasen, sondern das entscheide ich dann selber im Ablauf. Und die kurze Bremszeit ist kein Problem. Er ruckt und nickt nicht, das können wir auch so belassen. Wir müssen aber jetzt bei der Software aufpassen, dass wir nicht overfitten. Das heißt, so wie es auch im globalen Auftrag steht, nicht zu sehr die Software an die Wohnung anpassen, sondern global bleiben und allgemein bleiben, sodass wir ja auch für andere Wohnungen den Roboter fahren lassen können und nicht nur auf unsere Wohnung jetzt alles fein optimieren. Das soll halt nicht so sein.“
+   Folge für Fahraufträge ab jetzt:
+   - **Christopher entscheidet im Ablauf**, wohin Amadeus fährt, wie oft
+     und in welcher Reihenfolge; der Agent bittet nicht mehr um jede
+     einzelne Fahrt und gibt keine feste Zahl von Fahrten oder Phasen vor.
+   - **Was bleibt** (Sicherheit, nicht Ablauf): eine festgehaltene Freigabe
+     je Sitzung („Fahrt freigegeben“) mit Bereich und Bedingungen. Der
+     Bereich sind die Räume der gebundenen Karte mit Fahrziel (die
+     präparierte Wohnung, 10.6); die Bedingungen wie bisher (niemand sonst
+     in den Räumen, NOT-AUS der App und Not-Halt griffbereit, nichts
+     Niedriges im Weg). Der Agent baut, prüft, startet und meldet „BEREIT“
+     wie bisher.
+   - **Der Agent liest während der ganzen Sitzung mit** (Beobachtung und
+     Aufzeichnung laufen durchgehend) und meldet sich nur noch, wenn etwas
+     gefährlich ist oder die Messung nicht mehr läuft: Bewegung ohne
+     Mission, Antrieb oder Zustand nicht mehr in Ordnung, Aufzeichnung
+     beendet. Die Sitzung endet mit Christophers Wort („fertig“).
+   - **Nicht gedeckt:** Handfahrt mit der Fernbedienung, Räume ohne
+     Fahrziel, Änderungen an Schutz oder Tempo, und **Versetzen von Hand
+     bei laufendem Start** (2.22; dafür Start beenden und neu starten, bis
+     die Lage laufend geprüft wird).
+   - Die Auswertung danach bleibt bei Zahlen aus der Aufzeichnung.
+   Die Einzelheiten dieses Rahmens stammen aus der Cloud-Sitzung und
+   gelten, bis Christopher sie ändert; jeder Fahrauftrag druckt sie ab.
+14. **Allgemein bleiben, nicht an diese Wohnung anpassen: festgehalten
+   (11.12.2026).** Aus derselben Antwort (10.13): nicht „overfitten“, „so
+   wie es auch im globalen Auftrag steht“ (MASTERPLAN §1: eine vorher
+   unbekannte Wohnung; eine bestandene Wohnung ist noch keine allgemeine
+   Zuverlässigkeit). Folge für alles, was nach K-6j gebaut wird:
+   - **Keine Werte dieser Wohnung in Code oder Profilen:** keine Lagen,
+     keine Sonderbehandlung einzelner Türen oder Räume, keine Fahrziele
+     oder Wegpunkte als Abhilfe für eine Engstelle. Raumnamen und Fahrziele
+     bleiben Daten des Nutzers, nicht Teil der Software.
+   - **Grenzen und Einstellungen aus Gründen, die überall gelten:** Maße
+     und Kontur von Amadeus, Eigenschaften von Laser und Antrieb,
+     Kartenraster, Takt. Messungen aus dieser Wohnung dienen dazu, Fehler
+     zu finden und eine allgemeine Lösung zu prüfen, nicht dazu, Zahlen
+     einzupassen, bis genau diese Fahrt gelingt.
+   - **Prüfen an mehr als einem Grundriss:** Was in der Simulation
+     gebaut wird, muss auf verschiedenen Grundrissen und Türbreiten
+     bestehen (schmale und breite Türen, andere Raumfolgen), nicht nur auf
+     der gespielten Wohnung.
+   - **Für die drei Befunde aus K-6j heißt das:** die Lage laufend prüfen
+     mit demselben Maß und derselben Grenze wie beim Start (kein
+     wohnungseigener Schwellwert); enge Durchgänge allgemein erkennen und
+     gerade durchfahren (aus Karte und Laser, nicht für die Küchentür
+     eingerichtet); kein Verschieben von Fahrzielen auf Türachsen als
+     Abhilfe.
+15. **Selbst wiederfinden und sich selbst befreien: Anforderung des
+   Projektinhabers (11.12.2026, nach K-6j),** wörtlich: „Genau, wir müssen immer schön allgemein bleiben. Was mir noch aufgefallen ist, dass er halt, wenn er sich nicht selber wiederfindet, muss er halt eine kurze Drehung machen oder kurz umherfahren, um die Position zu ermitteln. Das hatten wir ja schon mal so festgelegt. Und das mit den Türen ist halt auch etwas das Problem von der Konstruktion, dass er an den Türschwellen manchmal etwas driftet und somit halt wahrscheinlich auch zu nah an die Zake kommen kann, ohne dass er was dafür kann. Aber das können wir jetzt in der Software nicht ändern. Das ist nun mal ein konstruktiver Mangel meinerseits. Damit müssen wir leben. Aber er muss sich auf jeden Fall selber wiederfinden und er darf nicht weiter so feststecken, sondern muss dann halt schauen, dass er rückwärts fahren kann oder rückwärts fährt, um sich zu befreien. Wir bleiben ja immer auf der Laserebene von 75 und dafür ist die Wohnung auch so hergerichtet und ausgebaut. Das könnten wir dann zum Beispiel in den nächsten Auftrag mit einbauen. Oder wie ist deine Vorgehensweise? Evaluiere.“
+   („Zake“: die Zarge.)
+   **Neu daran:** (1) Amadeus soll sich **von selbst** wiederfinden, nicht
+   erst auf eine Handlung Christophers (das ändert die Bedingung aus
+   10.10). (2) **Türschwellen:** An ihnen driftet Amadeus manchmal
+   (Konstruktion); er kann dadurch der Zarge nahekommen. Das wird nicht in
+   der Software „weggeregelt“, sondern hingenommen; die Software muss damit
+   umgehen können. (3) Rückwärtsfahren zum Befreien ist gewollt (bestätigt
+   10.11 Schritt b).
+   **Bewertung und Vorgehen (Agent):**
+   - **Paket Wiederfinden**, in dieser Reihenfolge gebaut: (a) die Lage
+     laufend gegen den Laser prüfen, mit Maß und Grenze des Starts
+     (schließt die Lücke aus 2.22; bei Verlust hält das Fahrtor); (b) im
+     Stand von selbst neu suchen wie beim Start, mit denselben Grenzen und
+     zwei übereinstimmenden Scans; (c) ist die Suche nicht eindeutig: auf
+     der Stelle drehen („Umsehen“, 10.10), nur wenn der Laser den
+     Drehbereich frei zeigt; kurzes Vor- oder Zurückfahren zum Umsehen erst
+     danach als eigener Schritt.
+   - **Paket Freikommen:** Nach einem Halt des Reglers an einer Engstelle
+     einmal kurz und langsam auf der eigenen, eben gefahrenen Spur zurück
+     (Vorbild H4: höchstens 0,4 m mit 0,05 m/s), neu ausrichten, neu
+     versuchen; begrenzte Zahl von Versuchen, dann ehrliche Meldung.
+   - **Die Pakete brauchen einander:** In einer Tür kann Amadeus weder
+     drehen noch sich suchen (die Suche verlangt 0,40 m Freiraum). Steht er
+     dort fest, muss er zuerst zurück.
+   - **Türschwellen:** Der Drift selbst bleibt. Die laufende Prüfung der
+     Lage fängt den Fehler der Odometrie, das Freikommen den Halt an der
+     Zarge. K-6k zeigt aus der Aufzeichnung, wie er an der Küchentür stand.
+   - **Allgemein (10.14):** nichts davon wird für die Küchentür
+     eingerichtet; geprüft wird in der Simulation an mehreren Grundrissen
+     und Türbreiten.
+   - **Ablauf:** beide Pakete je mit eigenem Schalter (Vorgabe aus), so
+     dass sie in einer Sitzung des freien Erprobens (10.13) nacheinander
+     eingeschaltet werden können und die Aufzeichnung ihre Wirkung trennt;
+     jedes zuerst in der Simulation, jedes mit eigener Gegenprüfung
+     (Fahrtor, Wächter und Kollisionsmonitor sind Schutzbereiche: eigene
+     Änderung, eigener Test).
+   - **Was offen ausgesprochen werden muss:** Die Laserebene schützt
+     **nicht nach hinten**. Der Mast verdeckt 146 bis 214°, also genau den
+     Bereich hinter Amadeus; der Kollisionsmonitor hält nur vorn. Beim
+     Rückwärtsfahren schützt allein, dass er nur über Boden zurückfährt,
+     den er eben selbst befahren hat, kurz und langsam. Steht inzwischen
+     etwas oder jemand dahinter, sieht er es nicht. Das braucht die
+     ausdrückliche Bestätigung des Projektinhabers, bevor es an den Roboter
+     kommt.
+   **Bestätigt (11.12.2026),** auf die Frage „Bist du damit einverstanden,
+   dass Amadeus zum Befreien bis zu 40 cm rückwärts fährt, obwohl er nach
+   hinten nichts sieht?“ wörtlich: „Ich bin einverstanden und wie du gesagt
+   hast, er kann dann halt nur rückwärts fahren, wenn er zuvor den Bereich
+   passiert hat und somit weiß, dass da frei ist.“ Bedingung damit
+   festgelegt: rückwärts **nur über eben selbst befahrenen Boden** (die
+   eigene Spur), höchstens 0,4 m, langsam; ohne solche Spur (etwa direkt
+   nach dem Start oder nach einem Versetzen) kein Rückwärtsfahren.
+
+### 10.16 Bauauftrag: Simulation und beide Pakete (11.12.2026)
+
+**Auftrag des Projektinhabers** (wörtlich): „Ja, passe die Simulation an
+und baue dann beide Pakete.“ Für jedes der drei Teile gibt es einen
+Entwurf mit Gegenprüfung und Überarbeitung (Arbeitsunterlagen in der Cloud,
+nicht im Repository). Festgelegt vom Agenten (Integrator), soweit es keine
+Entscheidung des Projektinhabers braucht:
+
+- **Reihenfolge:** Simulation zuerst (erst was Wiederfinden braucht), dann
+  Wiederfinden, dann Freikommen. Jeder Schalter Vorgabe aus, „aus“ verhält
+  sich wie heute (mit Referenzen und einer Grundlinie der heutigen
+  Simulation geprüft). Fahrtor, Wächter, Kollisionsmonitor, der
+  Missionsdienst und das Prüfwerkzeug werden je einzeln geändert und
+  getestet.
+- **Simulation:** eigene Odometrie getrennt von der wahren Lage (Schlupf,
+  Kreisel, Türschwelle), Versetzen von Hand (auch in laufender Mission),
+  Laserstörungen, Karte ungleich Welt, mehrere Aufträge je Lauf, mehrere
+  erfundene Grundrisse mit Türen von 0,66 bis 0,90 m, darunter zwei gleich
+  aussehende Zimmer; Bewertung in der Welt, die bestätigten Grenzen
+  (0,4 m, 0,05 m/s) ohne Zuschlag.
+- **Wiederfinden** in Stufen hinter einem Schalter
+  (`aus`, `beobachten`, `pruefen`, `suchen`, `umsehen`): `beobachten` rechnet
+  nur und handelt nicht (zuerst so am Roboter); `pruefen` hält bei Verlust
+  über den Wächter; `suchen` sucht im Stand neu; `umsehen` dreht auf der
+  Stelle, aber **nur mit einem eigenen, bestätigten Zusatzschalter**, weil
+  der Laser direkt hinter Amadeus nichts sieht (Frage an den
+  Projektinhaber, noch offen). Nach K-6k zusätzlich: Strahlen, die im
+  kartierten Freiraum an etwas Neuem enden, zählen nicht gegen die Lage;
+  eine Suche, die an etwas dicht vor dem Laser scheitert, meldet nicht
+  „verloren“, solange nichts für ein Versetzen spricht; nach erkanntem
+  Verlust wird die lokale Kostenkarte geleert; eine Lage in einer belegten
+  Zelle der Karte gilt als widerlegt; wo die Suche nicht möglich ist (enge
+  Stelle), sagt Amadeus das. Nach dem Wiederfinden bleibt die Fahrt
+  beendet; der Nutzer beauftragt neu. Kein Umsehen vor der ersten Freigabe
+  nach dem Start. `pruefen` kommt nur zusammen mit `suchen` an den Roboter.
+- **Freikommen:** Die Spur führt und prüft das Fahrtor. Zurück nur, wo die
+  Räder eben vorwärts waren und das Gehäuse die Fläche eben überstrichen
+  hat (2 cm Rand, das Polster des Fußabdrucks); nach einer Wende, einem
+  engen Bogen oder mehr als etwa 3° Drehen keine Rückfahrt. Höchstens
+  0,4 m mit befohlenen 0,049 m/s (der Antrieb rundet 0,05 auf 0,0503),
+  zwei Rückfahrten je Stelle (die zweite beendet die Fahrt frei stehend),
+  vier je Fahrt, Spur nur in derselben Fahrt und höchstens 25 s alt. Nur
+  mit `wiederfinden` ab `pruefen` (ohne bestätigte Lage keine Rückfahrt,
+  auch nicht in der Tür). Ist der Haltebereich belegt, fährt Amadeus nicht
+  zurück; der Kollisionsmonitor bleibt unverändert die letzte Instanz (die
+  „Weiche“ an ihm vorbei ist verworfen). Vor dem ersten Start mit Antrieb
+  steht eine Antriebsprobe rückwärts (aufgebockt, dann freies Labor), je
+  mit eigener Freigabe.
+- **Am Jetson ohne Antrieb vorab:** Die Lageprüfung und die Spurregel
+  werden offline an der Aufzeichnung von K-6j nachgerechnet (Fehlalarme in
+  guten Fahrten; hätte die Spurregel den Halt an der Küchentür befreit?).
+- **Fragen an den Projektinhaber** (einzeln, wenn das jeweilige Paket so
+  weit ist): Umsehen trotz unsichtbarem Heckbereich (beantwortet am
+  12.12.2026: ja, Abschnitt 10.18); die 2 cm Rand und die Strenge der
+  Spurregel.
+- **Nachtrag 12.12.2026 (nachts, Agent):** Freikommen ist gebaut, mit
+  Vorgabe aus (Stand im STATUS). Strenger als oben: Das Fahrtor beendet
+  jede Rückfahrt auch selbst nach 3,5 s ohne Fortschritt und nach einer
+  festen Frist. In der Simulation fuhr Amadeus damit kein einziges Mal
+  rückwärts: Gerade Anfahrten kamen durch die engen Türen, gehalten hat
+  der Regler nur nach Drehen auf der Stelle, und dort erlaubt die strenge
+  Spurregel keine Rückfahrt. Das stützt die Rechnung oben (die meisten
+  Halte nach Drehen befreit sie nicht) und gehört zur offenen Frage an den
+  Projektinhaber. Ob sie echte Halte befreit hätte, rechnet zuerst die
+  Auswertung an der Aufzeichnung K-6j nach (am Jetson, ohne Start).
+  Beantwortet am 13.12.2026: auch die gebogene Spur rückwärts (10.19).
+
+### 10.17 Schieben bei laufendem Start (12.12.2026)
+
+**Frage des Agenten:** Wenn Amadeus mit Wiederfinden auf Stufe `suchen`
+zweimal vergeblich gesucht hat, meldet die App „braucht Hilfe“. Darf er
+dann bei laufendem Start von Hand an eine freie Stelle geschoben werden,
+damit er selbst weitersucht, oder bleibt es bei „Start beenden, schieben,
+neu starten“?
+
+**Antwort des Projektinhabers** (wörtlich): „Ja er darf während laufendem
+Start von Hand verschoben werden“.
+
+Umsetzung (Agent):
+
+- **Wirksam bei „braucht Hilfe“** in einem Stand mit Wiederfinden ab
+  Stufe `suchen`. Der Wächter erkennt das Schieben als Bewegung ohne Befehl,
+  beginnt einen neuen Fall und sucht nach dem Stillstand neu, mit neuen
+  Versuchen. Das ist mit der Stufe `suchen` gebaut und getestet; neu sind
+  nur die Texte. App: „… braucht Hilfe: an eine freie Stelle schieben (etwa
+  in die Mitte des Raums) und dabei etwas drehen, dann sucht er von selbst
+  neu. Sucht er nicht neu: Start beenden und neu starten.“ Das
+  Prüfwerkzeug rät dasselbe.
+- **Grenze:** Beim Schieben stehen die Räder; die Odometrie sieht nur die
+  Drehung (K-6k: 0,00 m Weg, Drehung über den Kreisel). So bewegt der
+  Projektinhaber Amadeus seit Beginn von Hand (Angabe vom 12.12.2026): Er
+  hebt ihn etwas an und bewegt ihn nur über die Stützräder, weil die
+  Antriebsmotoren gesperrt sind. Gerades Schieben
+  ohne Drehung (unter etwa 3°) bemerkt der Wächter nicht. Dann bleibt er
+  bei „braucht Hilfe“, ohne Freigabe; daher „dabei etwas drehen“ und der
+  Neustart als Rückfall.
+- **Zu anderen Zeiten** gilt die Erlaubnis noch nicht. Gemeint ist: Die
+  Lage gilt als bestätigt (etwa nach einem Halt vor einer Tür), oder die
+  erste Suche nach dem Start läuft. Dann bemerkt der Wächter mit `suchen`
+  ein Schieben nur, wenn die laufende Lageprüfung danach widerspricht.
+  Kleine Verschiebungen und solche längs eines Flurs können unbemerkt
+  bleiben; die Drehung allein läuft dort nur als Schatten mit. Gelten wird
+  die Erlaubnis dort erst, wenn die Bewegung ohne Befehl die Freigabe
+  entzieht: der Zusatz „Bewegung ohne Befehl scharf“, noch nicht gebaut,
+  vorher an Aufzeichnungen nachgerechnet. Bis dahin: Start beenden,
+  schieben, neu starten.
+- **Am Roboter heute:** Sein Stand hat kein Wiederfinden. Dort gilt
+  „Amadeus bei laufendem Start nicht von Hand versetzen“ unverändert, bis
+  ein Auftrag einen Stand mit `suchen` startet.
+- **Nachtrag 12.12.2026 (abends, Agent):** Der Zusatz „Bewegung ohne Befehl
+  scharf“ ist gebaut (`wiederfinden_bewegung_scharf`, Vorgabe aus) und in
+  der Simulation geprüft (STATUS 12.12.2026 abends). Schieben mit Drehung
+  entzieht die Freigabe nach etwa 0,1 s. Gerades Schieben ohne Drehung
+  bemerkt er nicht; dort widerspricht nur die Lageprüfung, in der
+  Simulation nach 0,4 bis 0,8 s, und so lange könnte ein Auftrag noch
+  angenommen werden. Vor der ersten Freigabe nach dem Start wertet nichts
+  eine Bewegung von Hand. Die Bedingung „die Software bemerkt jedes
+  Schieben“ ist damit nicht erfüllt: **Zu anderen Zeiten gilt die
+  Erlaubnis weiter nicht.** Am Roboter eingeschaltet wird der Zusatz erst
+  nach der Nachrechnung in Aufzeichnungen echter Missionen und mit einem
+  festgehaltenen Auftrag, zuerst ohne Antrieb.
+
+### 10.18 Umsehen trotz unsichtbarem Heckbereich (12.12.2026)
+
+**Frage des Agenten** (offene Frage aus 10.16): Direkt hinter Amadeus sieht
+der Laser nie etwas (der eigene Mast verdeckt). Beim Drehen auf der Stelle
+schwenken die hinteren Ecken genau durch diesen Bereich. Eine Wand oder
+einen Schrank dahinter erkennt er, einen Menschen, eine Stuhllehne oder ein
+Stuhlbein direkt dahinter nicht. Schutz: langsam (Heckecke etwa 4 cm/s),
+Abbruch, wenn die Drehung stockt, höchstens drei Vierteldrehungen je
+Verlust. Eine leichte Berührung ist damit nicht ausgeschlossen. Soll sich
+Amadeus zum Wiederfinden trotzdem selbst auf der Stelle drehen dürfen?
+
+**Antwort des Projektinhabers** (wörtlich): „Ja das darf er“.
+
+Umsetzung (Agent):
+
+- Das ist die Bestätigung, die der Entwurf für die Stufe `umsehen`
+  verlangt. Gebaut wird sie wie geplant mit dem eigenen Zusatzschalter
+  (`wiederfinden_heck_bestaetigt`, Vorgabe aus), damit die Bedingung im
+  Start, im Prüfwerkzeug und in den Tests sichtbar bleibt.
+- Gebaut ist `umsehen` noch nicht; es kommt nach der Simulation zu
+  `suchen`. Am Roboter läuft es zuerst ohne Antrieb. Mit Antrieb nur in
+  einem Auftrag mit eigener festgehaltener Freigabe (unverändert).
+- **Für den Ablauf am Roboter:** Gedreht wird erst, wenn die Suche im Stand
+  gescheitert ist, also frühestens einige Sekunden nach dem Absetzen.
+  Steht jemand seitlich näher als 0,50 m, dreht Amadeus nicht, weil der
+  Laser ihn sieht. Direkt hinter ihm sieht er niemanden. Deshalb nach dem
+  Absetzen einen Schritt zur Seite oder nach vorn treten und nicht direkt
+  hinter ihm stehen bleiben.
+- **Nachtrag 12.12.2026 (spät, Agent):** `umsehen` ist gebaut und in der
+  Simulation geprüft, mit beiden Schaltern auf aus (Stand und Zahlen im
+  STATUS). Zwei Punkte gehen über die Frage oben hinaus:
+  - Der Abbruch „Drehen blockiert“ greift nur bei einem **festen**
+    Gegenstand hinter Amadeus. Einen leichten (Tasche, Stuhlbein, Fuß)
+    würde er mit etwa 4 cm/s weiterschieben, bis der Schritt von etwa 90°
+    endet, in bis zu drei Schritten. Wie der Antrieb bei blockiertem Rad
+    reagiert, wird aufgebockt gemessen. Das Ergebnis geht vor der ersten
+    Fahrt mit `heck_bestaetigt` an den Projektinhaber.
+  - Strenger als gefragt: Auch ein Gegenstand bis 2 cm neben der eigenen
+    Kontur sperrt das Drehen (wie beim Start, höchstens 3 Laserpunkte).
+
+### 10.19 Freikommen: auch die gebogene Spur rückwärts (13.12.2026)
+
+**Frage des Agenten** (offene Frage aus 10.16, nach Bau und Simulation des
+Pakets Freikommen): „Wenn Amadeus an einer engen Stelle hängt, darf er
+heute nur gerade zurücksetzen, höchstens 40 cm, und höchstens 2 cm neben
+der Spur, die er gerade vorwärts gefahren ist. In der Simulation hat ihn
+das nie befreit: Er blieb nur nach Drehen auf der Stelle hängen, und dann
+ist gerades Zurücksetzen nicht erlaubt. Wie soll es weitergehen?“
+Angeboten: erst an der Aufzeichnung messen (empfohlen); die strenge Regel
+so lassen; „Auch gebogen zurück: Neues Folgepaket: Er fährt seine eigene,
+auch gebogene Spur rückwärts nach und lenkt dabei. Hilft öfter, braucht
+aber einen eigenen Sicherheitsentwurf und deutlich mehr Bauzeit.“
+
+**Antwort des Projektinhabers** (Auswahl im Dialog): „Auch gebogen
+zurück“.
+
+Umsetzung (Agent):
+
+- Ein Folgepaket zum Freikommen: Amadeus macht seine eben gefahrene
+  Bewegung rückwärts rückgängig, auch Bögen und Drehen auf der Stelle, und
+  lenkt dabei. Die Bedingung vom 11.12. bleibt: nur auf der eigenen Spur,
+  höchstens 0,4 m, langsam; nur in laufender Fahrt mit bestätigter Lage;
+  der Kollisionsmonitor bleibt die letzte Instanz.
+- Der Rand von 2 cm neben der eigenen Spur bleibt (die Frage nannte ihn,
+  der Projektinhaber hat ihn nicht beanstandet).
+- Zuerst ein eigener Sicherheitsentwurf mit Gegenprüfung in der Cloud,
+  dann der Bau mit eigenem Schalter (Vorgabe aus) und eine Simulation, in
+  der Amadeus wirklich zurücksetzt (Engstelle nach Drehen auf der Stelle
+  und aus dem Bogen). Das gerade Freikommen bleibt erhalten.
+- Die Auswertung „was wäre gewesen“ an den Aufzeichnungen rechnet dann
+  beide Regeln, damit der Auftrag ohne Antrieb am Jetson beide vergleicht.
+- Am Roboter ändert sich nichts: kein Auftrag, alle Schalter aus; mit
+  Antrieb erst nach der Antriebsprobe rückwärts und mit eigener
+  festgehaltener Freigabe.
+- **Nachtrag 13.12.2026 (Agent): Entwurf und Gegenprüfung liegen vor**
+  (Arbeitsunterlage in der Cloud). Die Leitidee „Bewegung rückgängig
+  machen“ trägt: Amadeus folgt der eben gefahrenen Bewegung rückwärts, auch
+  Bögen und Drehen; jede Ecke bleibt höchstens 15 mm neben dem Weg, das
+  Gehäuse höchstens 2 cm außerhalb der Fläche, die es eben überstrichen
+  hat, kein Gehäusepunkt schneller als 0,05 m/s. Die 0,4 m zählen als Weg
+  der schnellsten Ecke; danach kann er etwa 30° zurückdrehen und noch
+  19 cm zurückfahren. Im Modell einer Tür erlaubt das an 64 bis 97 % der
+  Halte beim Drehen eine Rückfahrt (gerade Regel 14 bis 75 %); danach ist
+  die gewollte Drehung nur in 25 bis 58 % frei. Durch die Tür kommt er
+  damit also nicht sicher. Umfang: etwa 18 Commits.
+- **Befund am gebauten geraden Freikommen** (Entwurf und Gegenprüfung):
+  Läuft beim Zurücksetzen ein Rad verzögert an, schwenkt Amadeus um das
+  stehende Rad, und eine Ecke kommt im Modell 17 bis 57 mm außerhalb der
+  eben überstrichenen Fläche und bis 0,067 m/s schnell. Außerdem kann das
+  Wegdriften des Kreisels im Stand die Spur in der Welt verschieben.
+  **Bedingung vor jeder Fahrt mit `freikommen` und Antrieb:** ein eigener
+  Fix im Fahrtor und im Knoten (Anlauf und Gleichlauf je Rad, gemessenes
+  Tempo, Eckenabstand) und eine aus der gemessenen Drift begrenzte
+  Spurdauer. Heute sperrt der Start `freikommen` mit Antrieb ohnehin, bis
+  die Antriebsprobe belegt ist.
+- **Reihenfolge (Agent, nach „erst messen, dann erklären“):** Zuerst nur
+  die Werkzeuge zum Messen (Regelbaustein und Auswertungen: wie viele echte
+  Halte in K-6i und K-6j kamen nach Drehen oder im Bogen, und welche Regel
+  hätte sie befreit; Kreiseldrift im Stand; Drehung laut Rädern gegen
+  Kreisel), dann ein Auftrag ohne Antrieb am Jetson zusammen mit der
+  Stufe `suchen`. Erst mit diesen Zahlen folgen der Fix am geraden Paket
+  und der Bau des gebogenen. Danach kommt die eine Frage an den
+  Projektinhaber: ob das Zurückdrehen zu den 40 cm zählt.
+- **Nachtrag 13.12.2026 (abends, Agent): Messung K-6l** (Abschnitt 2.24).
+  Der einzige echte Halt an einer Engstelle (Küchentür) kam nach gerader
+  Anfahrt; das gebaute gerade Freikommen hätte dort 0,40 m erlaubt, sein
+  Auslöser hätte den Halt aber nicht erkannt. Die gebogene Regel hätte an
+  keinem Halt mehr erlaubt. Der Agent empfiehlt, das gebogene Paket
+  zurückzustellen und zuerst das gerade zu berichtigen (Auslöser, Anlauf
+  und Gleichlauf der Räder). Frage an den Projektinhaber gestellt; seine
+  Rückfrage: „gäbe es einen vorteil des gebogenen zurücksetzen gegenüber
+  des geraden zurückstellen?“
+
+### 10.20 Gebogenes Zurücksetzen zurückgestellt, das gerade wird berichtigt (13.12.2026)
+
+**Frage des Agenten** (nach K-6l, Abschnitt 2.24): Der einzige echte Halt
+an einer Engstelle kam nach gerader Anfahrt; das gebaute gerade
+Zurücksetzen hätte dort 40 cm erlaubt, aber nicht ausgelöst; das gebogene
+hätte an keiner Stelle mehr geholfen. Auf die Rückfrage des
+Projektinhabers nach dem Vorteil des gebogenen hat der Agent erklärt: Es
+hilft nur nach Drehen auf der Stelle oder in einer Kurve, kam in den
+Fahrten nicht vor, bringt ihn im Modell nur etwa in jedem zweiten Fall
+durch, seine Prüfung Räder gegen Kreisel hätte fünfmal falsch gesperrt,
+und es kostet etwa 18 Änderungen. „Soll ich das gebogene Zurücksetzen
+vorerst zurückstellen und das gerade berichtigen?“
+
+**Antwort des Projektinhabers** (wörtlich): „ja“.
+
+Umsetzung (Agent):
+
+- Das gebogene Zurücksetzen wird nicht gebaut. Entwurf (Arbeitsunterlage
+  in der Cloud), Regelbaustein `freikommen_weg.py` und die Auswertung 6
+  Teil B bleiben erhalten; jede künftige Aufzeichnung rechnet mit, ob es
+  geholfen hätte. Zeigen sich Halte nach Drehen, wird neu entschieden.
+- Das gerade Zurücksetzen wird berichtigt: (a) der Auslöser, der den Halt
+  an der Küchentür nicht erkannt hätte – zuerst wird an K-6j gemessen, was
+  der Regler dort wirklich sendete und wann der Auslöser rechnet; (b) die
+  Sicherung, falls ein Rad verzögert anläuft (Anlauf und Gleichlauf je
+  Rad, gemessenes Tempo, Eckenabstand; Befund vom 13.12.2026, 10.19). Beides
+  ist Bedingung vor jeder Fahrt mit `freikommen` und Antrieb.
+
+### 10.21 Startplatz: 20 cm statt 50 cm (14.12.2026)
+
+**Anlass** (K-6n, 14.12.2026): Nach der gescheiterten Fahrt ins Wohnzimmer
+und am Anfang des dritten Laufs meldete `raumfahrt_pruefen.py --zustand`
+„Startplatz zu eng (Freiraum 0,44 m bzw. 0,41 m auf der Karte, mindestens
+0,50 m)“, im zweiten Lauf zusätzlich 55 bis 61 Laserpunkte im Drehbereich
+(bis 0,50 m um base_link). Damit war der Auftrag nicht bereit, obwohl
+Amadeus im Flur stand.
+
+**Vorgabe des Projektinhabers** (wörtlich): „diese beschissenen 50 cm
+verhindern die Fahrt! So kann er in einem engen Flur überhaupt nicht
+starten, diese Grenze muss auf 20cm herab gesetzt werden.“
+
+Umsetzung (Agent):
+
+- `raumfahrt_pruefen.py`: eigene Grenze `STARTPLATZ_FREIRAUM_M = 0.20`
+  für den Freiraum am Startplatz auf der Karte (dieselbe Rechnung wie
+  bisher). Zwischen 0,20 und 0,50 m nennt die Zeile einen Hinweis, kein
+  Grund.
+- Die Laserpunkte im Drehbereich (bis 0,50 m) sperren den Start nicht mehr,
+  sie stehen nur noch als Hinweis da. Ein Ring von 0,20 m läge ganz in der
+  eigenen Kontur und im Mastsektor (nachgerechnet mit `turn_area`: nie ein
+  Punkt), eine Prüfung mit 0,20 m wäre also wirkungslos.
+- Weiter sperren: weniger als 0,20 m frei auf der Karte, Punkte im
+  Haltebereich ab der Grenze des Kollisionsmonitors (4), Punkte in der
+  eigenen Kontur (mehr als 3).
+- Fahrziele behalten 0,50 m (10.8; App, `raumauftrag.py`). Die Simulation
+  prüft den Startplatz mit derselben neuen Grenze.
+
+Folge (Agent): Unter 0,50 m kann der Haltebereich vorn beim Drehen auf der
+Stelle ein Hindernis erfassen; dann hält der Kollisionsmonitor auch das
+Drehen an, und die Fahrt scheitert. Unter 0,39 m können die vorderen Ecken,
+unter 0,26 m die hinteren Ecken beim Drehen anstoßen; seitlich und hinten
+hält nichts an. Fährt Amadeus vom Startplatz entlang des Flurs los, dreht
+er meist nur wenig; ob er sich dabei festfährt, zeigt die Fahrt.
+
+### 10.22 Selbstheilung nach einem Sensor-Halt in der Raumfahrt (14.12.2026)
+
+**Anlass** (K-6n, Lauf 1): Nach einer kurzen Unterbrechung von Kreisel oder
+Radsensoren (HOLD der HWT-Prüfung) meldete das Fahrtor bis zum Neustart
+„awaiting_explore_resume“. Die Prüfung selbst hatte sich erholt; die Sperre
+im Fahrtor löste nur der Erkunder mit RESUME, und der läuft in der
+Raumfahrt nicht.
+
+**Aussage des Projektinhabers** (wörtlich, auf die Frage nach einem neuen
+Lauf): „Ich fahre gleich noch mal, brauche keinen neuen prompt, die
+Selbstheilung sollte doch aber soleche probleme eigentlich beheben!“ und
+nach dem dritten Lauf: „Und in der letzten Fahrt war er auch wieder nicht
+bereit wegen irgend welche Sensoren!“
+
+Umsetzung (Agent, Schutzbereich Fahrtor, eigener Commit und Test):
+
+- Neuer Schalter des Fahrtors `hwt_release_without_explorer` (Vorgabe
+  false, nur beim Start setzbar, nur ohne Erkunder, ohne alten Suchmodus
+  und ohne Stage-3-Diagnose); `raumfahrt_kern.launch.py` setzt ihn true.
+- Damit löst das Fahrtor die Sperre selbst, wenn eine Sekunde lang
+  ununterbrochen gilt: Prüfung HEALTHY, kein verriegelter Fehler, Quellen
+  gesund; Missionsdienst frisch, keine laufende Fahrt (idle, success,
+  failed oder canceled), kein Abbruch anhängig; auf keinem Eingang des
+  Fahrtors (Nav2, Umsehen, alte Suche, Freikommen, Stage 3) ein frischer
+  Befehl ungleich null; letzte Radmessung frisch, gültig und in Ruhe
+  (höchstens 0,01 m/s und 0,03 rad/s).
+- Eine Fahrt, die der Halt unterbrochen hat, läuft nicht weiter: Nur
+  Befehle nach der Freigabe zählen, die nächste Fahrt braucht einen neuen
+  Auftrag aus der App. Ein Umsehen-Fenster aus der Zeit der Sperre ist mit
+  der Freigabe verbraucht; drehen darf erst ein neues (Gegenprüfung vom
+  14.12.2026). NOT-AUS, Lage, TF und alle anderen Bedingungen
+  bleiben.
+- Während das Fahrtor wartet, heißt der Grund `awaiting_idle_at_rest`.
+- Nicht gelöst wird ein verriegelter Fehler (TERMINAL_FAULT): beim dritten
+  Ausfall derselben Quelle, nach 5 s ohne Erholung oder bei einem Ausfall,
+  den die Prüfung nicht für vorübergehend hält (etwa Radsensoren ohne
+  laufende Neusynchronisierung, Kreiseltreiber mit 3 oder mehr Fehlern in
+  Folge; `hwt601_fusion_health.py`, `_recoverable`). Dann bleibt nur ein
+  Neustart; die Zeile „HWT-Verlauf“ im Prüfwerkzeug nennt die Ursache.
+
+### 10.23 Auslöser des Freikommens: „Kollisionsmonitor hält vorn, Nav2 will fahren“ (14.12.2026)
+
+**Anlass** (K-6n, Archiv): Vor der Stube fuhr Amadeus in einem Bogen
+(0,40 m, 20°) an die Türzarge; danach 38 bis 39 Laserpunkte im
+Haltebereich vorn. Der Regler wollte auf der Stelle weg drehen, der
+Kollisionsmonitor ließ 10 s lang nichts durch, auch in den nächsten zwei
+Fahrten. Der heutige Auslöser hätte nicht gegriffen (Anlass
+`keine_engstelle` bzw. `kein_laserhindernis`, er verlangt Nullbefehle des
+Reglers). Beobachtung des Projektinhabers: „So was darf halt nicht
+passieren, dass er sich selber festfährt und dann jegliche Aktion
+verweigert.“
+
+**Entscheidung des Projektinhabers** (wörtlich): „Baue so und beachte
+entsprechend beim jetzigen und bei den nächsten Aufträgen den neuen Befund:
+Der Auslöser muss deshalb heißen: ‚Kollisionsmonitor hält vorn, Nav2 will
+fahren‘.“
+
+Umsetzung (Agent):
+
+- Ab K-6o rechnet jeder Auftrag den neuen Auslöser an jedem Halt nach
+  (`raumfahrt_messung.py`, Auswertung 6 Teil A: „Monitor hält vorn“ = mehr
+  als 3 Punkte im Haltebereich, „Nav2 will fahren“ = letzter Reglerbefehl
+  ungleich null und höchstens 1 s alt); der Bericht nennt je Halt „neuer
+  Auslöser ja/nein“.
+- Jeder künftige Bau des Freikommens nimmt diesen Auslöser statt des
+  heutigen.
+
+Folge (Agent, aus der Aufzeichnung K-6n, Auswertung 6): **Der neue Auslöser
+allein befreit Amadeus nicht.**
+
+- Der Kollisionsmonitor hält bei belegtem Haltebereich jede Bewegung an,
+  auch rückwärts (Aktion `stop` kennt keine Richtung). Darum bricht das
+  Freikommen heute in diesem Fall ab (`haltebereich_belegt`), und die
+  Vorschau ergab an allen drei Halten 0,00 m.
+- Beide Spurregeln fanden an der Türzarge keinen Rückweg (gerade und
+  gebogen 0,00 m, `keine_spur`); warum, ist noch nicht geklärt.
+- Damit Amadeus dort von selbst frei kommt, muss eine Bewegung weg vom
+  Hindernis (gerade zurück) am Kollisionsmonitor vorbeikommen, während vorn
+  etwas im Haltebereich steht. Das ist eine Änderung im Schutzbereich
+  Kollisionsmonitor: eigener Entwurf, eigene Entscheidung, eigener Test.
+
+Nachtrag (Agent, 14.12.2026, nach „Ja, fange mit der Ergänzung an“):
+
+- Der Kollisionsmonitor des Roboters (`nav2_collision_monitor` 1.1.20,
+  Humble; Quelltext gelesen) kennt beim Haltebereich (Aktion `stop`) keine
+  Richtung: belegt heißt jede Bewegung null. Er kann einen Bereich zur
+  Laufzeit ein- und ausschalten (Parameter `enabled`) und kennt die Aktion
+  `approach` („Annäherung“: rechnet den Befehl 2 s voraus und bremst nur,
+  was die Kontur in ein Hindernis führt; ab 3 Punkten schon in der Kontur
+  hält auch sie alles an).
+- An der Türzarge kam Amadeus im Bogen (Halbmesser etwa 0,8 m). Die gerade
+  Spurregel erlaubt nach so einem Bogen 0 cm zurück (nachgestellt: nach
+  gerader Anfahrt 0,38 m, nach Bogen mit 2 m Halbmesser 0,20 m).
+- Zwei Wege: **A** – nur während einer Rückfahrt den Haltebereich aus,
+  vorwärts alles wie heute; für die Türzarge zusätzlich das gebogene
+  Zurücksetzen (10.19, zurückgestellt). **B** – Annäherung statt hartem
+  Halt: bremst vor Hindernissen, lässt Wegdrehen und Zurückweichen zu,
+  bremst beim Drehen auch an den Ecken; ändert das Bremsen jeder Fahrt.
+- Vor der Wahl wird gemessen: Auswertung 6 Teil D rechnet an jedem echten
+  Halt nach, was Weg B durchgelassen hätte (Projektinhaber: „ja“ auf
+  „Soll ich die Auswertung für Weg B jetzt bauen?“).
+
+### 10.24 Schlafzimmer außen vor, roter Faden Freikommen (14.12.2026)
+
+**Anlass:** Auswertung K-6o (2.27): Schlafzimmer für den Planer nicht
+erreichbar, Bad und Küche hinter engen Türen.
+
+**Christopher** (wörtlich, nach dem Nachmessen): „Badtür und Küchentür sind
+68 Zentimeter breit. Das Schlafzimmer lassen wir jetzt mal außen vor. Die
+Tür ist breit genug, aber zwischen Bett und Ankleideschrank sind nur 60
+Zentimeter. Deswegen lassen wir das Schlafzimmer als Problemstelle außen
+vor. Lass uns erstmal strukturiert weiterarbeiten. Wir wollten doch erstmal
+nochmal testen, in den nächsten Schritten selbst befreien durch
+Zurückfahren und dann gebogenes Zurückfahren, soweit ich mich erinnern
+kann. Also lass uns jetzt nicht überstürzen oder verhaspeln, sondern den
+roten Faden erstmal weiter verfolgen.“
+
+Umsetzung (Agent):
+
+- Das Schlafzimmer ist bis auf Weiteres kein Ziel der Raumfahrten; es wird
+  weder in Aufträgen angefahren noch bei Änderungen am Fahren
+  berücksichtigt.
+- Reihenfolge: (1) gerades Freikommen am Roboter prüfen und einschalten,
+  (2) danach das gebogene Zurücksetzen (10.19, 10.20) neu entscheiden.
+  Weg A/B (10.23) und Änderungen am Durchfahren enger Türen kommen erst
+  danach.
+- **Bedingung (a) aus 10.20 ist durch Messung erfüllt, ohne Codeänderung:**
+  Teil C rechnet wie der Knoten zum Zeitpunkt der Frage des Baums. An der
+  Küchentür in K-6j (Fahrt 8) sendete der Regler 1,50 s null, Anlass
+  „regler“, gerade Spurregel 0,40 m; in K-6o alle vier Halte des Reglers
+  „regler“. Die frühere Aussage (K-6l, nach Teil A), der Auslöser hätte
+  nicht gegriffen, rechnete 2 s nach Beginn des Halts, als der Regler schon
+  schwieg. Bedingung (b) (Anlauf-Sicherung) ist eingespielt.
+- Vor der ersten Fahrt mit `freikommen` und Antrieb fehlt nur noch die
+  Antriebsprobe rückwärts: FK-P aufgebockt, dann FK-L im freien Labor, je
+  mit eigener Freigabe; danach setzt ein Commit `RUECKWAERTS_PROBE`,
+  `ANHALTEWEG_M` und die Frist ohne Fortschritt.
+- Erwartung: Gerades Freikommen hilft, wenn Amadeus gerade in die Enge
+  gefahren ist (Küchentür K-6j). In K-6o kam er an Badtür und Küche im
+  Bogen an (gerade Spurregel 0,00 m); dort hilft erst das gebogene
+  Zurücksetzen. An der Türzarge (K-6n) hielt der Kollisionsmonitor auch das
+  Zurücksetzen an (10.23, Weg A/B).
+
+### 10.25 Echte Wohnung höchstens als Gegenprobe, nie zum Einstellen (14.12.2026)
+
+**Anlass:** Nach K-6o fragte Christopher, ob die ganz kartierte Wohnung in
+die Simulation der Cloud kommen kann.
+
+**Christopher** (wörtlich): „Ja, schreibe K-6p, mach gleichzeitig auch eine
+Vorüberlegung, ob es sinnhaft wäre, dass du meine Wohnung, die ja komplett
+kartografiert wurde, in deine Simulation hochlädst und unsere
+Softwareänderungen auch anhand der echten Wohnung einmal probierst. Würde
+das gehen? Natürlich müssten wir sehr aufpassen, und das müsstest du dir in
+dein Gedächtnis abspeichern, dass wir nicht overfitten wollen und eine
+Feinabstimmung auf die Wohnung anstreben, sondern wir wollen ja
+generalisieren, dass unsere Software dann auf x-beliebige Wohnungen
+funktioniert.“ (Gemeint ist: keine Feinabstimmung auf die Wohnung.)
+
+**Entschieden (Grundsatz, ergänzt 10.14):** Die Software wird für beliebige
+Wohnungen gebaut, nicht auf diese abgestimmt. Für jeden Agenten gilt:
+
+1. **Gegenprobe, nie Stellschraube.** Die echte Wohnung prüft höchstens
+   eine schon entschiedene Änderung zusätzlich. Kein Wert, keine Grenze,
+   kein Sonderfall und keine Erwartung eines Tests wird aus ihr abgeleitet
+   oder so lange verändert, bis sie besteht.
+2. **Erst die gespielten Grundrisse.** Jede Änderung am Fahren besteht
+   zuerst auf mehreren gespielten Grundrissen (heute g0 bis g3 mit ihren
+   Szenarien), erst danach kommt eine Gegenprobe. Hilft eine Änderung nur
+   der echten Wohnung, nicht den gespielten Grundrissen, wird sie nicht
+   übernommen.
+3. **Aus einem Befund wird eine Art, keine Zahl.** Scheitert eine
+   Gegenprobe, wird die Stelle in Worten beschrieben (etwa „enge Tür am
+   Ende eines Flurs, im Bogen angefahren“), ohne Lagen dieser Wohnung. Maße
+   gehen nur als Spanne ein, wie sie in Wohnungen allgemein vorkommt, nie
+   als Einzelwert von hier. Die Stelle wird als gespielte Stelle mit
+   Streuung nachgebaut (mehrere Breiten, Winkel, Seiten) und dort behoben;
+   danach höchstens eine weitere Gegenprobe.
+4. **Gegenproben zählen.** Jede Gegenprobe steht mit Anlass und Ergebnis im
+   STATUS. Wer an der echten Wohnung so lange dreht, bis sie besteht,
+   stimmt die Software auf Umwegen doch auf sie ab.
+5. **Die Karte bleibt zu Hause, bis Christopher anders entscheidet.** Regel
+   5 aus AGENTS.md gilt weiter: keine Karte der echten Wohnung im
+   Repository, in Commits, im Chat oder in Berichten. Ergebnisse einer
+   Gegenprobe kommen nur als Zählungen und Arten von Stellen zurück (keine
+   Koordinaten, keine Bilder). Die 2D-Karte kommt auch für eine
+   Gegenprobe in keine Cloud-Sitzung (entschieden am 14.12.2026, unten).
+   Will Christopher das später anders, gälte: nur das 2D-Raster und die
+   Raumumrisse, nie die RTAB-Map-Datenbank (sie enthält Kamerabilder); nur
+   im Arbeitsordner der Sitzung, danach gelöscht.
+
+**Vorüberlegung (Agent):**
+
+- Machbar: `raumfahrt_sim.py` baut seine Welt heute aus einem Grundriss
+  (Wände, Türen, Möbel) und rendert daraus die Karte. Für die echte Wohnung
+  braucht es einen Welttyp „aus einer Karte“: belegte Zellen sind Wände, der
+  Laser wird gegen das Raster gerechnet. Echter Kern, Antriebsmodell und
+  Auswertung bleiben.
+- Was das zeigt: Planer und Regler auf der echten Geometrie („kein Weg“,
+  „collision ahead“, Auslöser des Freikommens), also die Fehlerarten aus
+  K-6o.
+- Was nicht: Die Welt wäre die Karte selbst. Unterschiede zwischen Karte
+  und Wohnung (verschobene Möbel, Stuhlbeine, Spiegel, Glas) und Fehler der
+  Lage fehlen; das bleibt Sache der Fahrten am Roboter.
+- Wo: (a) in der Cloud, nur nach Christophers Entscheidung zu Regel 5;
+  (b) am Jetson unter Humble, mit derselben Nav2-Fassung wie am Roboter,
+  die Karte bleibt zu Hause. Dafür muss die Simulation unter Humble laufen
+  (heute nur Jazzy in der Cloud), und zwar nur bei ruhendem Roboter, ohne
+  `base_hardware`, in eigener ROS-Domäne.
+- Vorschlag: zuerst eine Familie gespielter Grundrisse aus den gemessenen
+  Arten von Stellen (enge Tür am Ende eines Flurs im Bogen, enge Tür hinter
+  einer Ecke, schmaler Durchgang zwischen Möbeln, vorstehende Türzarge), je
+  mit Streuung; das verlangt 10.14 ohnehin. Die echte Wohnung danach nur als
+  Gegenprobe.
+
+**Entschieden (14.12.2026):** Auf die Frage „Soll ich so vorgehen: erst
+gespielte Grundrisse, deine Wohnung später nur als Gegenprobe am Jetson,
+und die Karte bleibt zu Hause?“ antwortete Christopher wörtlich: „Ja so
+vorgehen“. Damit gilt: Die Karte der echten Wohnung kommt in keine
+Cloud-Sitzung. Zuerst entsteht in der Cloud eine Familie gespielter
+Grundrisse aus den gemessenen Arten von Stellen, je mit Streuung (G4). Die
+echte Wohnung kommt erst danach als Gegenprobe am Jetson dazu; dafür muss
+die Simulation dort laufen (eigener Auftrag, eigene Freigabe des Bereichs:
+nur bei ruhendem Roboter, ohne `base_hardware`).
+
+### 10.26 Gebogenes Zurücksetzen wieder aufgenommen, enge Türen danach (15.12.2026)
+
+**Zwischenfrage des Projektinhabers:** „Ich dachte, das gebogene
+Zurücksetzen hast du jetzt schon getestet. Und warum sind wir insgesamt so
+schlecht bei den Läufen?“ Der Agent hat erklärt: Es ist seit 10.20 nicht
+gebaut; Hauptursache der Fehlschläge sind die engen Türen. Danach der
+Planer-Versuch (2.30).
+
+**Entscheidung des Projektinhabers** (wörtlich): „gehe nach der Auswertung
+das gebogene zurücksetzen an und wenn das fertig ist überlegen wir uns was
+für enge türen“.
+
+Umsetzung (Agent):
+
+- 10.20 ist damit aufgehoben: Das gebogene Zurücksetzen wird gebaut, nach
+  dem Entwurf vom 13.12., der verloren ging und in
+  [ENTWURF_GEBOGEN.md](ENTWURF_GEBOGEN.md) wiederhergestellt ist (Regel,
+  Commitfolge G1b bis G13, neu: Ablauf Knoten–Fahrtor, Grenze je Rad, Frist
+  aus dem Baum von heute).
+- Eigener Unterschalter `freikommen_gebogen` (Vorgabe aus, nur mit
+  `freikommen`); Simulation auf G4 mit echten Rückfahrten; am Roboter
+  nichts, bis die Simulation trägt, mit Antrieb erst nach eigener
+  Antriebsprobe und eigener festgehaltener Freigabe.
+- Gebaut wird Lesart A (das Zurückdrehen zählt zu den 0,4 m); die Frage an
+  den Projektinhaber dazu bleibt offen (ENTWURF_GEBOGEN.md 10).
+- Danach, gemeinsam: was es für enge Türen braucht (2.30 als Vorarbeit).
+
+### 10.27 Enge Türen: zuerst messen, woran der Regler scheitert (15.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich): „Ja, messe, woran der
+Regler in den engen Türen genau scheitert.“ (Nach dem Ergebnis des
+gebogenen Zurücksetzens, 2.31.)
+
+Umsetzung (Agent):
+
+- Nur Simulation, kein Produktcode. Die Simulation schreibt je Fahrt die
+  Vorausschau der Kollisionsprüfung des Reglers (RPP veröffentlicht sie als
+  `lookahead_collision_arc`) und die tödlichen Zellen der lokalen
+  Kostenkarte mit (`regler.npz`).
+- Je Halt „collision ahead“ vor einer Tür wird nachgerechnet: Lage zur Tür,
+  echter Abstand der gepolsterten Kontur, welche Zelle unter dem Umriss lag
+  und ob sie auf einer echten Wand liegt oder vom Rauschen des Lasers kommt.
+- Danach gemeinsam: was gebaut wird (etwa eine feinere Karte nur für den
+  Regler oder ein Türanflug).
+
+### 10.28 Versuch: feinere Felder für den Regler (15.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich, auf die Frage, was zuerst in
+der Simulation versucht wird): „Feinere Felder testen“.
+
+Umsetzung (Agent), wie beim Planer-Versuch (2.30) nur in der Cloud auf
+lokalen Versuchszweigen, nichts davon im Produkt:
+
+- V3: lokale Kostenkarte (nur der Regler nutzt sie) mit 2,5 statt 5 cm
+  Feldern, sonst alles wie im Produkt.
+- V4: dazu ohne die 2 cm Polster der lokalen Kostenkarte.
+- Je dieselben 24 Fahrten auf G4 wie die Grundlinie mit Mitschrift (2.32);
+  verglichen werden Ankommen, Halte, Durchfahrten je Türbreite, Abstand zu
+  Wänden und Berührung. Der Kollisionsmonitor bleibt unverändert.
+- Am Roboter nichts; ob und wie etwas ins Produkt geht, entscheidet der
+  Projektinhaber nach dem Ergebnis (Rechenlast am Jetson: viermal so viele
+  Felder).
+
+### 10.29 Versuch Türanflug, dann Gegenüberstellung (15.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich): „Versuche erst nochmal den
+Türanflug und dann müssen wir beide Ergebnisse zueinander evaluieren. Also
+Türanflug Gegenüberstellung zu verkleinerten Feldern.“
+
+Umsetzung (Agent), wieder nur in der Cloud auf lokalen Versuchszweigen:
+
+- Türanflug allgemein für jede Engstelle, nicht nur Türen: Ein
+  Zwischenknoten vor dem Planer sucht auf dem geplanten Weg Stellen unter
+  0,90 m lichter Breite (aus der globalen Kostenkarte), bestimmt ihre
+  Mittelachse und legt den Weg so, dass Amadeus davor auf der Achse
+  ankommt, gerade durch die Mitte fährt und erst dahinter weiterplant. Keine
+  Werte einer Wohnung; Breite und Vorlauf aus Amadeus' Maßen.
+- V5: Türanflug mit den heutigen 5-cm-Feldern; V6: Türanflug und 2,5-cm-Felder
+  zusammen. Gegenübergestellt werden Grundlinie, V3 (feinere Felder), V5 und
+  V6 auf denselben 24 Fahrten.
+- Nachgeschärft nach Probefahrten: Der gerade Weg allein reichte nicht, der
+  Regler schnitt die Kurve in die Türachse ab (Vorausschau 0,40 m) und fuhr
+  ab 20 Grad Abweichung schon geradeaus. Zum Türanflug gehören deshalb im
+  Versuch auch eine Vorausschau von 0,25 m und Drehen auf der Stelle bis 7
+  Grad (`rotate_to_heading_min_angle` 0,12); beides wirkt auf der ganzen
+  Fahrt. Die Änderungen liegen als Patch unter
+  `tools/simulation/experimente/versuch_v5_tueranflug.patch` (V3:
+  `versuch_v3_feinere_felder.patch`), nicht im Produkt.
+
+### 10.30 Prüfreihe enge Türen: Optionen, Alternativen, Kombinationen (15.12.2026)
+
+**Auftrag des Projektinhabers** (wörtlich): „Okay, evaluiere die beide
+Optionen gegeneinander, überprüfe noch Alternativen und Kombinationen und
+erstelle einen entsprechenden Prüfbericht und führe entsprechende Tests und
+Simulationen durch, um das optimale Ergebnis zu finden.“
+
+Umsetzung (Agent), nur Simulation auf lokalen Versuchszweigen:
+
+- Zuerst die Ursachen der übrigen Fehlfahrten mit feinen Feldern (2.33,
+  2.34): Die Mehrzahl scheitert nicht mehr am Regler, sondern am Planer, der
+  durch 66-cm-Türen keinen Weg findet. Darum kommt die Grenze des Planers
+  (0,25 statt 0,28 m, wie V1 in 2.30) als Stellgröße dazu.
+- Vollständiger Versuchsplan mit feinen Feldern: Planer-Grenze × Weg des
+  Türanflugs × Einstellung des Reglers (acht Varianten, je 24 Fahrten), damit
+  die Wirkung jeder Stellgröße aus allen Reihen folgt und nicht aus einem
+  Einzelvergleich in der Streuung.
+- Danach Wiederholung der besten Varianten und Gegenprobe auf vier neuen
+  Grundrissen der Familie (Saaten 5, 6, 7, 9), die nie zum Einstellen benutzt
+  wurden (10.14, 10.25: nicht auf einzelne Wohnungen abstimmen).
+- Ergebnis als Prüfbericht:
+  [PRUEFBERICHT_ENGE_TUEREN.md](PRUEFBERICHT_ENGE_TUEREN.md).
+
+### 10.31 Entscheidung: zuerst feine Felder, danach der Türweg, neu gebaut (16.12.2026)
+
+**Frage des Projektinhabers** (wörtlich): „Okay, wie würdest du dich jetzt
+schlussendlich entscheiden? Für welche Kombination und Wahl?“
+
+Antwort des Agenten (Nacht zum 16.12.2026, die Nachprüfungen aus Bericht 5.8
+liefen noch): zuerst nur die feinen Felder an den Roboter; als Ziel danach
+feine Felder + Türanflug-Weg + Planer-Grenze; die Regler-Einstellung nicht,
+sie bleibt Reserve. Gründe: Die feinen Felder sind das Einzige, was
+gesichert ist. Die Regler-Einstellung kostet je Fahrt 16 bis 30 s und rund
+90 bis 190° Drehen, und Drehen war am echten Amadeus die Schwachstelle; der
+Türanflug-Weg kostet davon nichts, gewinnt auf beiden Grundriss-Sätzen und
+setzt an der gemessenen Ursache an (schräge, versetzte Anfahrt, 2.32).
+Vorbehalt: Die Versuchsfassung des Türanflug-Wegs blieb im Szenario „Kiste
+erscheint auf dem Weg“ nach 0,46 m stehen, wo der heutige Stand und die
+feinen Felder allein um die Kiste fuhren (ein Lauf).
+
+**Entscheidung des Projektinhabers** (wörtlich, auf die Frage „Soll ich den
+Türweg nach den Läufen sauber neu bauen?“): „Türweg neu bauen“.
+
+Vorgaben für den Bau (Agent, in der Cloud; kein Auftrag am Roboter):
+
+- **Nur Türen der gespeicherten Karte zählen.** Ein Hindernis, das der Laser
+  neu sieht, ist keine Engstelle im Sinn des Türwegs; das Umfahren (10.11)
+  bleibt, wie es ist.
+- **Im Zweifel der Weg des Planers.** Ist der gerade Weg durch die Tür nach
+  der aktuellen Kostenkarte nicht frei, oder ist etwas unklar, gibt der
+  Knoten den Weg des Planers unverändert weiter.
+- **Eigener Schalter, Vorgabe aus;** aus bleibt wie heute. Fällt der Knoten
+  aus, plant Amadeus nicht und bleibt stehen (kein stilles Weiterfahren mit
+  anderem Verhalten).
+- **Allgemein (10.14):** keine Werte dieser Wohnung; jede Grenze aus einem
+  Grund, der in jeder Wohnung gilt.
+- **Läuft unter Humble (Roboter) und Jazzy (Simulation).**
+- **Prüfung:** Tests und Gegenprobe; die vorhandenen Szenarien (darunter
+  „Kiste erscheint auf dem Weg“); die Grundrisse der Familie G4
+  einschließlich der unbenutzten; unabhängige Gegenprüfung.
+- **Reihenfolge:** Profil und Start liegen in `robot_bringup`; sie kommen
+  erst nach dem Bericht zu K-6p auf den Branch. Die feinen Felder am Roboter
+  brauchen einen eigenen Auftrag nach K-6p.
+
+Nachtrag 16.12.2026 (Agent): Gebaut und in der Simulation geprüft (2.36).
+Der Türweg brachte gegen die feinen Felder allein keinen Gewinn, auch nicht
+nach einer Berichtigung; er bleibt im Paket `robot_navigation`, verdrahtet
+in keinem Start. Empfehlung des Agenten: zuerst nur die feinen Felder an
+den Roboter, keine zweite Stufe jetzt, den Türweg ruhen lassen.
+Entscheidung beim Projektinhaber.
+
+### 10.32 Entscheidung: Einparken vor engen Türen bauen und simulieren, danach am Roboter erproben (16.12.2026)
+
+**Anlass:** Die Nachauswertung (Prüfbericht 5.10) zeigte: Mittig und gerade
+vor einer engen Tür kommt Amadeus fast immer durch, er kommt aber fast nie so
+an, auch nicht mit dem Türweg. Der Regler schneidet die Ecke vor der Tür ab.
+Vorschlag des Agenten: vor der Tür auf der Türachse halten, auf der Stelle
+zur Tür drehen, dann gerade hindurchfahren („Einparken“).
+
+**Entscheidung des Projektinhabers** (wörtlich): „Ja, ich baue und simuliere
+das Einparken vor engen Türen und dann werde ich es, wenn du es fertig
+simuliert hast, in der Praxis umsetzen. Dann werden wir feine Felder in der
+Praxis fahren am Roboter und auch einparken vor engen Türen, auch in der
+Praxis einparken, damit ich mal ein paar Praxiserkenntnisse gewinnen kann.
+Vielleicht ist es danach wichtiger, die verschiedenen Schalter ein- und
+auszuschalten, die wir gebaut haben, um zu prüfen, nicht nur was die
+Simulation bei dir als Ergebnis erbracht hat, sondern auch was die
+Wirklichkeit und Realität dann zeigt.“
+
+Vorgaben für den Bau (Agent, in der Cloud):
+
+- **Kein zweiter Fahrer.** Das Einparken geschieht in der vorhandenen Kette:
+  Der Türweg-Knoten legt den Weg in Etappen (bis zum Parkpunkt, dann gerade
+  durch die Tür), der Regler fährt und dreht, Fahrtor und Kollisionsmonitor
+  prüfen wie bei jeder Fahrt. Der Baum fährt Etappe um Etappe, bis Amadeus
+  am echten Ziel steht; ein Parkpunkt zählt nie als „Raumziel erreicht“.
+- **Nur, wo es sicher geht.** Eingeparkt wird nur vor Engstellen der
+  gespeicherten Karte unter 0,80 m und nur, wo am Parkpunkt Platz zum Drehen
+  ist (Kontur und Haltebereich des Kollisionsmonitors) und die gerade
+  Strecke frei ist; sonst der Weg des Planers.
+- **Eigener Schalter, Vorgabe aus**; aus bleibt wie heute. Allgemein (10.14),
+  Humble und Jazzy, Tests und Gegenprobe wie beim Türweg.
+- **Prüfung:** die zwölf Grundrisse der Familie G4 gegen die feinen Felder
+  allein, die Szenarien zum Schutz und „Kiste erscheint auf dem Weg“.
+- **Danach am Roboter:** feine Felder und Einparken als Schalter, mit eigener
+  Freigabe je Sitzung mit Antrieb, frühestens nach dem Bericht zu K-6p
+  (Profil und Start liegen in `robot_bringup`). Am Roboter sollen die
+  gebauten Schalter ein- und ausgeschaltet werden, um Simulation und
+  Wirklichkeit zu vergleichen.
+
+Nachtrag 16.12.2026 (Agent): Gebaut und auf allen zwölf Grundrissen
+geprüft (2.37, Prüfbericht 5.11): 46 statt 33 von 69 gegen die feinen Felder
+allein, gesichert. Der Schalter für den Roboter liegt fertig auf dem lokalen
+Zweig `bau/einparken-start`; er kommt nach dem Bericht zu K-6p auf den
+Branch, dann folgt der Fahrauftrag (feine Felder, Einparken an und aus).
+Überholt durch 10.33 (Christopher: „Wir ziehen einparken vor!“): Der Schalter
+liegt seit dem 16.12.2026 auf dem Branch, der Fahrauftrag ist K-6q.
+
+### 10.33 Entscheidung: Einparken am Roboter vor K-6p (16.12.2026)
+
+**Anlass:** Das Einparken ist in der Simulation geprüft (2.37, Prüfbericht
+5.11). Der Agent legte zwei Wege vor: erst den Bericht zu K-6p abwarten
+(die Probe läuft ohne Build auf dem Release von K-6o und verlangt, dass
+`src/robot_bringup` unverändert ist) oder das Einparken vorziehen.
+
+**Entscheidung des Projektinhabers** (wörtlich): „Wir ziehen einparken vor!
+Wurde schon einparken mit kleineren Flächen getestet?“
+
+Antwort auf die Frage (Agent): Ja. Alle Reihen mit Einparken liefen mit den
+feinen Feldern (2,5 cm); Einparken mit den alten 5-cm-Feldern ist nicht
+gefahren. Vor Türen in Fluren unter etwa 1,10 m Breite parkt Amadeus nicht
+ein (kein Platz zum Drehen), dort bleibt der Weg des Planers.
+
+Folgen (Agent):
+
+- **Auf dem Branch** liegen seit dem 16.12.2026 die feinen Felder (Profil
+  der Raumfahrt, gelten in jedem neuen Build) und der Schalter `einparken`
+  (Vorgabe aus) in Start, Startskript, Prüfwerkzeug und Simulation.
+- **K-6p ist zurückgestellt** und nicht mehr ausführbar, wie er geschrieben
+  war ([Archiv](archiv/20261216-k6p-zurueckgestellt/)); die Antriebsprobe
+  rückwärts wird nach K-6q für dessen Build neu geschrieben. Der rote Faden
+  aus 10.24 (erst gerades Freikommen am Roboter, dann das gebogene) bleibt,
+  rückt aber hinter das Einparken.
+- **Auftrag K-6q** (AUFTRAG.md): neuer Build, Tests unter Humble, zwei
+  Kurzstarts ohne Antrieb (beim zweiten plant das Einparken im Stand auf der
+  echten Karte), dann mit eigener Freigabe zwei Durchgänge mit Antrieb –
+  erst ohne, dann mit Einparken, möglichst dieselben Fahrten. So bleibt
+  trotz zweier Neuerungen in einer Sitzung jede für sich messbar (MASTERPLAN
+  §9.1).
+- **Noch nie unter Humble gelaufen** sind der Knoten `tuerweg_planer`, der
+  Baum mit Etappen und die Prüfung mit `--einparken`; K-6q prüft das, bevor
+  etwas fährt. Beim Schreiben des Auftrags fiel auf, dass die
+  Zustandsprüfung mit `--einparken` den Baum ohne Etappen erwartete und am
+  Roboter jede Fahrt gesperrt hätte; behoben und live gegen die Simulation
+  gelesen (`c91f8b5`).
+- **Die echte Wohnung bleibt Gegenprobe** (10.14, 10.25): Aus K-6q kommen
+  Zähler und Beobachtungen, keine Werte für Code oder Profile.
+
+### 10.34 Entscheidung: zuerst das Zurücksetzen in der Praxis, das Einparken muss in der Wohnung greifen, dann beides zusammen (19.12.2026)
+
+**Anlass:** Auswertung K-6q (2.38). Der Agent schlug vor, zuerst die
+Sensor-Aussetzer zu messen und schmale Flure zu simulieren, und fragte, ob
+stattdessen zuerst das Zurücksetzen am Roboter drankommen soll.
+
+**Entscheidung des Projektinhabers** (wörtlich): „Ich würde jetzt einmal
+erst zurücksetzen, gerne in der Praxis probieren. Und das stimmt,
+einparken müsste er in meiner Wohnung locker können. Der Flur ist breit
+genug, damit er sich auf der Stelle drehen kann und sich neu positionieren
+kann. Das muss auf jeden Fall klappen. Und dann könnten wir mal beides
+zusammen testen, also einparken und zurücksetzen als Kombination.“
+
+Umsetzung (Agent):
+
+- **Reihenfolge:** (1) Zurücksetzen am Roboter, (2) Einparken so, dass es
+  in einer Wohnung mit diesem Platz greift, (3) beide Schalter zusammen.
+- **Zu (1), sofort möglich:** Auftrag K-6r, die Antriebsprobe rückwärts am
+  aufgebockten Amadeus (der zurückgestellte K-6p, jetzt auf dem Release von
+  K-6q). Ohne ihren Beleg startet keine Raumfahrt mit `--freikommen` und
+  Antrieb. Danach FK-L im freien Labor, dann die Konstanten per Commit.
+- **Zu (1), in der Cloud:** Das Zurücksetzen, wie gebaut, hätte in K-6q
+  0-mal von 22 gegriffen (2.38). Es muss auch aus dem Stand an der Tür
+  auslösen (die Fahrt beginnt dort ohne eigene Spur) und darf nicht daran
+  scheitern, dass vorn etwas im Haltebereich steht (10.23). Erst gebaut und
+  auf Grundrissen mit schmalen Fluren geprüft, dann am Roboter.
+- **Zu (2):** Christopher sieht, dass Amadeus im Flur auf der Stelle drehen
+  kann. Die Regel verlangt mehr Platz, als das Gehäuse braucht: Sie rechnet
+  mit der vorderen Ecke des Haltebereichs des Kollisionsmonitors (0,53 m),
+  nicht mit der Ecke des Gehäuses (0,40 m), weil der Kollisionsmonitor das
+  Drehen anhält, sobald eine Wand in seinen Haltebereich gerät. Dazu sind
+  die Wände auf der gespeicherten Karte dicker als in Wirklichkeit (Türen
+  dort 61 bis 62 cm, gemessen 68 cm). Ob der Platzbedarf sinken kann, hängt
+  am Kollisionsmonitor (Weg A/B aus 10.23); das wird zuerst in der
+  Simulation gemessen. Eine Änderung am Kollisionsmonitor ist ein
+  Schutzbereich und kommt nur mit eigener Entscheidung an den Roboter.
+- **Die Sensor-Aussetzer** (2.38) bleiben offen; K-6r zeigt nebenbei, ob sie
+  auch im Stand auf dem Bock auftreten.
+
+Nachtrag 19.12.2026 (Agent). Christopher auf die Frage nach der Flurbreite
+vor der Küchentür (wörtlich): „ca. 1,4m wir wollen jedoch generalisieren und
+nicht overfitten denke daran“. Das Maß ist nur Gegenprobe; kein Wert davon
+steht im Code.
+
+- **Nachgerechnet an erfundenen Fluren** (Türen 0,62 bis 0,70 m, Flure 0,8
+  bis 2,0 m, Wände 0,10 bis 0,40 m dick): Die Regel fand in jedem freien
+  Flur ab etwa 1,0 m einen Parkpunkt, auch bei dicken Wänden. Sie fand
+  **keinen**, sobald neben der Öffnung etwas stand, etwa ein offenes
+  Türblatt oder ein Möbel, und zwar bei jeder Flurbreite bis 1,6 m. Solche
+  Dinge gibt es in jeder Wohnung; in der Familie G4 fehlten sie. Ob das in
+  Christophers Wohnung der Grund war, ist nicht gemessen (die Karte bleibt
+  zu Hause).
+- **Zwei Ursachen in der Regel, beide allgemein:** Sie verlangte rundum
+  einen freien Kreis von 0,53 m, obwohl Amadeus beim Drehen zur Tür nur
+  einen Teil davon überstreicht (nach vorn 0,43 m, nach hinten 0,13 m, und
+  nur zwischen Ankunftsrichtung und Achse); und sie suchte den Parkpunkt nur
+  bis 0,80 m vor der Mitte der Tür, also nie hinter einem Türblatt.
+- **Umgebaut** (`einparken.py`, Schalter `einparken`, Vorgabe aus): Geprüft
+  wird die Fläche, die das Rechteck aus Kontur und Haltebereich beim Drehen
+  von der Ankunft zur Achse überstreicht (am Anfang 20°, am Ende 10° weiter;
+  ab 150° und ohne bekannte Ankunft weiter der volle Kreis). Gesucht wird
+  bis 1,50 m vor dem Rand der Engstelle, aber nie über eine Wand hinweg.
+  Der Knoten prüft mit der tatsächlichen Ankunftsrichtung des geplanten
+  Wegs nach und sucht bei Abweichung einmal neu. Die Meldung nennt jetzt,
+  wie viel Platz höchstens frei war.
+- **Wirkung an den erfundenen Fluren:** Parkpunkt ab 0,90 m Flurbreite
+  (vorher fand der Kreis dort keinen); mit einem Türblatt neben der Öffnung
+  in Räumen ab etwa 2,0 m Tiefe (vorher nie). In Fluren unter etwa 1,7 m
+  mit einem Türblatt, das in den Flur ragt, weiterhin kein Parkpunkt: Dort
+  reicht der Haltebereich des Kollisionsmonitors (0,43 m nach vorn) beim
+  Drehen an das Blatt oder die Wand gegenüber. Das ginge nur mit einer
+  Änderung am Kollisionsmonitor (10.23, Weg B), also mit eigener
+  Entscheidung.
+- **Schutz unverändert:** Regler, Fahrtor und Kollisionsmonitor prüfen die
+  Drehung wie bisher; irrt die Regel, hält der Kollisionsmonitor die
+  Drehung an, und die Etappe endet wie gehabt. Kleiner geworden ist der
+  Abstand, den die Regel seitlich und hinten verlangt (vorher der Kreis,
+  jetzt Kontur plus etwa 5 cm).
+- **Geprüft:** Tests der Regel und des Knotens (227 in der Liste des
+  Einparkens), Gegenprobe mit 15 eingebauten Fehlern, alle gefangen.
+  **Nicht geprüft:** Fahrten in der Simulation mit der neuen Regel;
+  Grundrisse mit Türblättern und Möbeln in der Simulation (die Familie
+  muss dafür wachsen); der Roboter.
+
+Nachtrag 2 vom 19.12.2026 (Agent). Christopher (wörtlich): „Du kannst dir
+ja meine Karte anschauen, aber direkt neben der Küchentür ist eine Wand,
+Das heißt, nach der Türzage kommt direkt die Wand. Ist das vielleicht das
+Problem?“
+
+- **Ja, das ist ein allgemeiner Fall, und er erklärt die Meldung.** An
+  erfundenen Fluren (1,2 bis 2,0 m breit) mit einer Querwand direkt neben
+  der Öffnung („Tür in der Ecke“): kein Parkpunkt, solange die Wand näher
+  als etwa 20 cm an der Zarge steht, bei jeder Flurbreite, auch mit der
+  heute umgebauten Regel. Ab etwa 20 cm findet sie einen.
+- **Grund:** Auf der Achse einer 68-cm-Tür bleiben zur Querwand 9 cm neben
+  der Kontur. Parallel zur Wand passt Amadeus; drehen kann er dort nicht,
+  weil der Haltebereich des Kollisionsmonitors 43 cm nach vorn reicht. Er
+  müsste neben der Achse drehen (mindestens etwa 19 cm daneben) und sich
+  dann auf rund 70 cm Anlauf seitlich einfädeln, immer wenige Zentimeter
+  vor dem Haltebereich. Das ist rechnerisch knapp möglich und passt zu dem,
+  was am Roboter zu sehen war: mal durch, meist nicht, und besser von
+  weiter weg. Ohne den vorgezogenen Haltebereich (nur die Kontur, 33 cm)
+  genügten etwa 10 cm neben der Achse.
+- **Folge:** Für Türen in einer Ecke hilft das Einparken auf der Achse
+  nicht. Es bleiben das Zurücksetzen (neu ansetzen statt stehen bleiben)
+  und der Haltebereich des Kollisionsmonitors (10.23, Weg B; eigene
+  Entscheidung). Die Familie für die Simulation bekommt „Tür in der Ecke“
+  als eigenen Fall, neben Türblatt, Möbel und schmalem Flur.
+- **Zur Karte:** Sie bleibt nach 10.25 zu Hause; für diese Frage war sie
+  nicht nötig. Christophers Beschreibung ist eine Gegenprobe, kein Wert im
+  Code.
+
+### 10.35 Entscheidung: Zurücksetzen am Boden proben, danach der Haltepunkt in der App (19.12.2026)
+
+**Anlass:** K-6q und K-6r (2.38, Archiv K-6r) und der Befund „Tür in der
+Ecke“ (10.34, Nachtrag 2). Christopher schlug vor (wörtlich): „Meinst du es
+wäre sinnvoller jetzt an solchen schwierigen Punkten einen Haltepunkt für
+den Roboter vorzugeben damit er sicher die Durchfahrt schafft anstatt immer
+mehr den code fine zu tunen? Das könnte man ja in der App festlegen und das
+kann auch später der Kunde.“ Der Agent hielt das für den besseren Weg: Das
+Wissen über die Wohnung steht dann in den Daten der Wohnung (wie Raumnamen
+und Fahrziele), der Code bleibt allgemein (10.14).
+
+**Entscheidung des Projektinhabers** (wörtlich): „Schreibe mir erst den
+Prompt fürs Probefahren mit zurücksetzen und danach bauen wir das mit dem
+Haltepunkt. Jedoch müssen wir aufpassen, dass wir den Haltepunkt recht nah
+an die Wand bekommen. Nicht wie jetzt in der App, wenn ich ein Fahrziel
+auswähle, bin ich sehr stark eingegrenzt, weil ich halt nicht zu nah an der
+Wand den Punkt setzen kann. Das muss beim Haltepunkt anders sein, da er an
+den schwierigen Stellen wie an Türen immer Wände oder irgendwas in der Nähe
+ist, muss ich trotzdem den Punkt setzen können. Sonst bringt das Ganze ja
+nichts.“
+
+Umsetzung (Agent):
+
+- **Zuerst K-6s** (AUFTRAG.md): das Zurücksetzen am Boden, Programm FK-L
+  der Antriebsprobe: im freien Labor 0,40 m gerade rückwärts, höchstens
+  drei Durchgänge. Nachricht A nennt Christopher, dass der Durchgang auf
+  dem Bock (K-6r) mit einem Abbruch endete und kein Beleg ist; mit „Probe
+  freigegeben“ lässt er die Probe am Boden trotzdem zu. Das selbständige
+  Zurücksetzen an einer Tür ist damit noch nicht am Roboter: Es braucht den
+  Beleg per Commit, den Umbau des Auslösers (10.34) und einen neuen Build.
+- **Danach der Haltepunkt** in der App: ein Punkt mit Blickrichtung je
+  schwieriger Durchfahrt. Führt ein Weg durch diese Durchfahrt, fährt
+  Amadeus zuerst zum Haltepunkt, dreht in die Blickrichtung und fährt gerade
+  hindurch (die Etappen des Einparkens, mit dem Punkt vom Menschen statt aus
+  der Regel).
+- **Vorgabe „nah an der Wand“:** Für den Haltepunkt gilt nicht die Grenze
+  des Fahrziels (0,50 m Freiraum rundum). Setzbar ist er überall, wo
+  Amadeus in der Blickrichtung steht, ohne mit der gepolsterten Kontur
+  etwas zu berühren, und von wo die gerade Strecke durch die Durchfahrt
+  frei ist. Ob er dort auch drehen kann, prüft die Software getrennt und
+  sagt es in der App, mit dem Grund und dem fehlenden Platz. Die Prüfung
+  darf nicht wegfallen (seitlich und hinten schützt Amadeus nichts), aber
+  sie darf nicht strenger sein, als Amadeus Platz braucht.
+- **Bleibt bestehen:** die Regel des Einparkens als Ergänzung für Türen ohne
+  Haltepunkt; die Frage nach dem Haltebereich des Kollisionsmonitors (10.23,
+  Weg B) für Stellen, an denen er nirgends drehen kann; die Sensor-Aussetzer.
+
+### 10.36 Entscheidung: Die Karte der Laborwohnung darf in die Simulation (19.12.2026)
+
+**Anlass:** Der Haltepunkt (10.35) soll in einer Umgebung geprüft werden,
+bevor er an den Roboter kommt. Bisher galt 10.25: Die Karte bleibt zu
+Hause.
+
+**Entscheidung des Projektinhabers** (wörtlich): „um den code für den
+Haltepunkt in einer umgebung zu simulieren, nutze doch die orginale Karte
+die der Roboter vom meiner Laborwohnung aufgezeichnet hat. Du darfst sie
+nutzen da es eine extra für Robotertests aufgebaute Umgebung ist und es
+somit keinerlei Datenschutz bedenken gibt.“
+
+Umsetzung (Agent):
+
+- **Was sich ändert:** Für diese Laborwohnung ist „die Karte bleibt zu
+  Hause“ aus 10.25 aufgehoben. Christopher lädt die gespeicherte Karte mit
+  Räumen und Fahrzielen in die Cloud-Sitzung hoch; dort wird mit ihr
+  gerechnet und simuliert.
+- **Was bleibt (AGENTS.md 2.5):** Nichts davon kommt ins Repository: keine
+  Karte, kein Bild, keine Koordinaten, weder in Dateien noch in
+  Unterlagen, Tests oder Commit-Nachrichten. Die Exportdatei und alles
+  Entpackte liegen nur im Arbeitsordner der Sitzung; `.gitignore` schließt
+  die Namen zusätzlich aus, und das Werkzeug schreibt nie in die
+  Arbeitskopie. Berichtet werden wie bisher Zählwerte, Abstände und
+  Raumnamen.
+- **Was auch bleibt (10.14, 10.25, Christopher am 19.12.2026: „wir wollen
+  jedoch generalisieren und nicht overfitten“):** Die echte Karte ist eine
+  Umgebung unter mehreren. Kein Wert aus ihr steht im Code oder in einem
+  Profil; jede Änderung besteht zuerst auf erfundenen Grundrissen, die echte
+  Karte ist die Gegenprobe. Haltepunkte dieser Wohnung sind Daten dieser
+  Wohnung, kein Code.
+- **Werkzeug:** `tools/kartierung/karte_export.py` (nur lesend, ohne ROS)
+  packt `map.yaml`, das Kartenbild, `metadata.json` und die Raumdatei (ohne
+  Anfrageprotokoll) einer Fassung in eine JSON-Datei und entpackt sie in der
+  Cloud wieder. Am Jetson läuft es ohne Antrieb und ohne Start; LAB-1 deckt
+  das.
+- **Grenze der Aussage:** Die Karte ist das gespeicherte Raster auf Höhe
+  des Lasers, nicht die Wohnung selbst. Türen sind darauf schmaler als
+  gemessen (61 bis 62 cm statt 68 cm), Möbel und Türblätter stehen so, wie
+  sie beim Kartieren standen. Eine Simulation darauf prüft Geometrie und
+  Ablauf, nicht den Antrieb und nicht die Sensor-Aussetzer.
+- **Nicht gebaut:** die Welt der Simulation aus einem Raster (bisher baut
+  sie Welten nur aus erfundenen Grundrissen).
+
+## 11. Was auf Eis liegt und erhalten bleibt
+
+- **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
+- **KI-Erkundung** (`ki_erkundung/`): geparkt seit 02.12.2026. Erreicht und
+  erhalten: Die KI entscheidet an den gespeicherten Aufnahmen in 28 von 32
+  Runden richtig (23-mal die richtige Tür, 5-mal zu Recht keine; nie eine
+  falsche, nie Glas oder Fenster; Bericht KI-R0Z vom 30.11.2026). Die
+  einzelnen Nummern ordnet sie nur in etwa der Hälfte der Fälle richtig ein
+  (25 bis 27 von 50). Die gerade Türdurchfahrt ohne Nav2 gelang in KI-F12
+  dreimal. Nicht erreicht: Türen vom Standpunkt aus verlässlich finden; im
+  Flur ist nichts gefahren.
+- **Für später denkbar:** die KI für Raumnamen als Vorschlag aus Fotos; die
+  fertige Karte als Maßstab, an dem sich jede spätere Automatik ohne Fahrt
+  messen lässt. Die Türdurchfahrt der KI-Linie für enge Türen in K-6 wäre
+  eine Planänderung: MASTERPLAN §11 sieht dort die vorhandene Raumfahrt vor.
+- **Wunsch des Projektinhabers für nach diesem Projekt (12.12.2026):** ein
+  Steuerkreuz in der App, um Amadeus ohne Controller selbst zu bewegen
+  („was für mich viel komfortabler wäre … vielleicht eine Aufgabe nach
+  diesem Projekt hier“). Heute ist das ein Nicht-Ziel (Abschnitt 12, kein
+  Fahrbefehl über WLAN). Es braucht einen eigenen Entwurf, eine eigene
+  Entscheidung und Freigabe. Mindestens nötig: Bewegung nur, solange der
+  Finger auf der Taste liegt; selbsttätiger Halt, wenn die Verbindung
+  abreißt; langsam; durch dieselbe Schutzkette (Fahrtor,
+  Kollisionsmonitor mit Laser), nie daran vorbei.
+
+## 12. Nicht-Ziele
+
+- Keine automatische Erkundung und keine Türerkennung in diesem Werkzeug.
+- Keine Fahrsteuerung in der App (kein Fahrbefehl über WLAN).
+- Keine Änderung an bestehenden Startdateien, Profilen oder an der
+  Schutzkette der geparkten Linien.
+- Keine Karten, Bilder oder Aufzeichnungen der Wohnung im Repository
+  (`AGENTS.md` §2.5).
+
+## 13. Nicht geprüft
+
+- Am Roboter gelaufen ist nur der Teil ohne Fahrt (K-2a, K-2b); keine Fahrt
+  mit dem heutigen Softwarestand.
+- Warum der erste K-3-Lauf abgebrochen wurde. Die Wohnungskarte vom 07.12.
+  hat nur Christopher am Bild beurteilt („sieht gut aus“); ob Amadeus sich
+  darauf wiederfindet, zeigt erst K-6.
+- Woran die Wohnungskarte vom 24.08. scheitert und mit welchen Befehlen sie
+  entstand.
+- Handfahrt mit Kreisel; ob sich die Fernbedienung nach dem Einschalten von
+  Bluetooth von selbst wieder verbindet (in K-2b schaltete Christopher
+  Bluetooth von Hand ein).
+- Räume an einer echten Karte über einen Neustart (nur in der Probe);
+  Position unter `slam_toolbox`; Last einer Wohnungskarte in App und Jetson.
+- Die Kartiersitzung mit Antrieb; ob der Antrieb über RS485 antwortet, wenn
+  sein Strom an ist; ein echter Funkabriss durch Entfernung; wie lange der
+  Kreisel genau braucht (K-2b: höchstens 46 s).
+- Ob die Werte aus dem Selbstheilungsbetrieb (Knotenabstand, Ringschluss)
+  bei einer Handfahrt durch die Wohnung taugen; gemessen sind sie nur in der
+  Simulation und bei autonomer Fahrt (SH-3).
+
+## 14. Gegenprüfung vom 02.12.2026
+
+Drei unabhängige Durchgänge gegen das Repository (Fakten; Regeln und
+Sicherheit; Machbarkeit) mit 40 Befunden an Fassung 0.1; die wichtigsten und
+was sich dadurch geändert hat:
+
+- Der Kreisel ist die gemessene Antwort auf das Fliesenproblem (0.1 schlug
+  „zuerst Radsensoren wie im August“ vor).
+- Die Belege vom 14. bis 16.08. stammen von vor der Berichtigung der
+  Laser-Drehrichtung.
+- Funkabriss: Die Wiederholrate hält den Wächter des Antriebs satt; dazu
+  eine kurze Probe in K-2 (nach der Entscheidung vom 02.12. ohne neue
+  Software und ohne Totmann-Taste).
+- Die Freigabe ist schon im Laborraum nötig, nicht erst „außerhalb“.
+- Die App-Verbindung muss zum Dauerteil gehören, sonst erreicht die App
+  keinen Dienst und verliert die Karte beim „Fertig“.
+- „5 Türen“ und „Küche unscharf“ kann nichts im Bestand melden; ein Raum nur
+  aus einer Marke geht mit dem Raumspeicher nicht.
+- „Nie zusammen gelaufen“ war zu stark: Handkarte, Raum und Raumfahrt liefen
+  am 15./16.08. in einem Zimmer zusammen.
+- Die Zahl „28 von 32“ stand ohne Quelle; jetzt mit Herleitung.

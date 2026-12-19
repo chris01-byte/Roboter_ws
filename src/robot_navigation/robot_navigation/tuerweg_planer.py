@@ -1,0 +1,680 @@
+"""Knoten tuerweg_planer: Zwischenknoten vor dem Planer (KONZEPT 10.31).
+
+Bietet die Aktion ``compute_path_to_pose`` (nav2_msgs/action/ComputePathToPose)
+an, die der Verhaltensbaum ruft, fragt den echten Planer (im Start umbenannt
+auf ``planer/compute_path_to_pose``) und legt den Weg nach der Regel
+``robot_navigation.tuerweg`` mittig und gerade durch Engstellen der
+gespeicherten Karte. Der Baum bleibt, wie er ist.
+
+Verhalten bei Fehlern (im Zweifel der Weg des Planers, nie ein eigener Weg):
+
+- Scheitert der Planer, scheitert die Aktion genauso (gleiches Ergebnis).
+- Fehlen Karte oder aktuelle Kostenkarte, ist die Kostenkarte veraltet,
+  scheitert ein Teilplan, dauert er zu lange oder wirft die Regel, geht der
+  Weg des Planers unverändert weiter.
+- Läuft dieser Knoten nicht, gibt es die Aktion nicht: Der Baum plant nicht,
+  Amadeus bleibt stehen.
+
+Der Knoten sendet keinen Fahrbefehl. Er veröffentlicht seinen Stand als JSON
+auf ``tuerweg/stand_json`` (Zähler und Befund des letzten Plans).
+
+Läuft unter ROS 2 Humble (Roboter) und Jazzy (Simulation): Das Ergebnis des
+Planers geht als Ganzes weiter, also auch Felder, die nur eine Fassung kennt.
+
+Betriebsart (Parameter ``art``):
+
+- ``gerade`` (Vorgabe): Türweg wie oben (KONZEPT 10.31).
+- ``einparken`` (KONZEPT 10.32): Regel ``robot_navigation.einparken``. Der Weg
+  endet vor einer engen Tür am Parkpunkt (der Regler hält dort und dreht zur
+  Tür); ist Amadeus dort angekommen, geht der nächste Weg gerade hindurch.
+  Dazu bietet der Knoten auch den Dienst ``is_path_valid`` an, den der Baum
+  zur Prüfung des Wegs ruft (der Planer im Start umbenannt auf
+  ``planer/is_path_valid``): Er reicht jede Frage an den Planer weiter, außer
+  für die Etappe zum Parkpunkt, wenn Amadeus sie beendet hat; die gilt dann
+  als erledigt (ungültig), und der Baum plant die nächste. Nur mit dem Baum
+  ``navigate_to_pose_raumfahrt_einparken.xml`` (Etappen bis zum echten Ziel);
+  der Start verdrahtet beides zusammen. Die Lage des Roboters kommt aus TF;
+  ohne Lage, Karte oder Kostenkarte: der Weg des Planers.
+"""
+import collections
+import json
+import math
+import threading
+import time
+from typing import List, Optional, Sequence, Tuple
+
+import rclpy
+from action_msgs.msg import GoalStatus
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import ComputePathToPose
+from nav2_msgs.srv import IsPathValid
+from nav_msgs.msg import OccupancyGrid, Path
+from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.time import Time
+from std_msgs.msg import String
+import tf2_ros
+
+from robot_navigation import einparken, tuerweg
+
+Punkt = Tuple[float, float]
+
+# Aktion, die der Baum ruft, und Aktion des echten Planers (Start benennt um)
+AKTION = 'compute_path_to_pose'
+PLANER_AKTION = 'planer/compute_path_to_pose'
+KARTE_THEMA = 'map'
+KOSTENKARTE_THEMA = 'global_costmap/costmap'
+STAND_THEMA = 'tuerweg/stand_json'
+SCHEMA = 'tuerweg.v2'
+# Betriebsart (Parameter art) und Dienst zur Prüfung des Wegs (nur einparken)
+ARTEN = ('gerade', 'einparken')
+PFAD_GUELTIG = 'is_path_valid'
+PLANER_PFAD_GUELTIG = 'planer/is_path_valid'
+PRUEF_FRIST_S = 2.0
+TF_FRIST_S = 0.2
+# Etappe zum Parkpunkt: höchstens so viele Engstellen ausschließen, weil die
+# Ankunft am Parkpunkt nicht frei war, dann der Weg des Planers.
+AUSSCHLUSS_MAX = 4
+# Am Parkpunkt erst planen, wenn Amadeus still steht: Der Antrieb läuft nach
+# (ein Rad braucht für einen Richtungswechsel 1,25 bis 3 s, K-6h); begänne die
+# Fahrt durch die Tür, während er noch dreht, drehte er schräg weiter.
+# Still: in RUHE_TAKT_S weniger als RUHE_GIER_RAD und RUHE_WEG_M (0,02 rad/s,
+# 0,012 m/s); höchstens RUHE_FRIST_S, dann wird trotzdem geplant.
+RUHE_TAKT_S = 0.25
+RUHE_GIER_RAD = 0.005
+RUHE_WEG_M = 0.003
+RUHE_FRIST_S = 3.0
+# Erledigt auch mit Restwinkel bis einparken.GIER_OHNE_DREHEN_RAD, wenn Amadeus so
+# lange still steht (die Drehung steckt fest); Lagen dafür alle LAGE_TAKT_S.
+FEST_S = 2.0
+LAGE_TAKT_S = 0.2
+# Der Planer rechnet auf dem Jetson deutlich unter 1 s; länger heißt Störung.
+PLANER_FRIST_S = 5.0
+PLANER_DA_FRIST_S = 2.0
+# Die globale Kostenkarte kommt mit 1 Hz (publish_frequency, voll gesendet:
+# always_send_full_costmap); älter als so heißt: Was der Laser jetzt sieht,
+# ist unbekannt.
+KOSTENKARTE_ALTER_MAX_S = 5.0
+
+GRUND_OHNE_KARTE = 'gespeicherte Karte fehlt'
+GRUND_OHNE_KOSTENKARTE = 'aktuelle Kostenkarte fehlt'
+GRUND_KOSTENKARTE_ALT = 'aktuelle Kostenkarte veraltet'
+GRUND_RAHMEN = 'Weg, Karte und Kostenkarte nicht im selben Rahmen'
+GRUND_REGEL = 'Fehler in der Regel'
+GRUND_TEILPLAN = 'Teilplan gescheitert'
+GRUND_UMWEG = 'Umweg zu lang'
+GRUND_KEINE = 'keine verwertbare Engstelle'
+GRUND_OHNE_LAGE = 'Lage des Roboters unbekannt'
+GRUND_ANKUNFT = 'Ankunft an keinem Parkpunkt frei'
+
+
+def gitter_aus_nachricht(nachricht, belegt_ab=tuerweg.KARTE_BELEGT_AB) -> tuerweg.Gitter:
+    """nav_msgs/OccupancyGrid -> Gitter. Ein gedrehtes Raster gibt es in der
+    Raumfahrt nicht (map_server und Kostenkarte senden achsparallel)."""
+    i = nachricht.info
+    return tuerweg.Gitter(nachricht.data, i.width, i.height, i.resolution,
+                          i.origin.position.x, i.origin.position.y, belegt_ab=belegt_ab)
+
+
+def gier_entlang(punkte: Sequence[Punkt]) -> List[float]:
+    """Blickrichtung je Wegpunkt aus den Nachbarn."""
+    aus = []
+    for k in range(len(punkte)):
+        nx, ny = punkte[min(k + 1, len(punkte) - 1)]
+        px, py = punkte[max(k - 1, 0)]
+        aus.append(math.atan2(ny - py, nx - px))
+    return aus
+
+
+def befund_text(befund) -> str:
+    """Befund der Regel je Engstelle in einer Zeile: Breite und gerade oder der Grund."""
+    teile = []
+    for e in befund or ():
+        breite = f"{e.get('breite_m', 0.0):.2f}".replace('.', ',') + ' m'
+        if 'vor' in e:
+            was = 'gerade'
+        elif 'park' in e:
+            was = 'einparken'
+        elif e.get('durch'):
+            was = 'hindurch'
+        else:
+            was = e.get('bleibt', '?')
+            if 'platz_m' in e:
+                was += ' (höchstens ' + f"{e['platz_m']:.2f}".replace('.', ',') + ' m frei)'
+        teile.append(f'{breite} {was}')
+    return '; '.join(teile) or 'keine Engstelle auf dem Weg'
+
+
+def warte_auf(zukunft, frist_s: float, abbruch=lambda: False, takt_s: float = 0.05) -> bool:
+    """Wartet in diesem Faden, bis die rclpy-Zukunft fertig ist (True), die
+    Frist abläuft oder abbruch() wahr wird (False); ein anderer Faden des
+    Ausführers bedient die Zukunft derweil."""
+    fertig = threading.Event()
+    zukunft.add_done_callback(lambda _z: fertig.set())
+    ende = time.monotonic() + frist_s
+    while not (fertig.wait(takt_s) or zukunft.done()):
+        if abbruch() or time.monotonic() >= ende:
+            return False
+    return True
+
+
+def lage(xy: Punkt, rahmen: str, stempel, gier: float = 0.0) -> PoseStamped:
+    p = PoseStamped()
+    p.header.frame_id, p.header.stamp = rahmen, stempel
+    p.pose.position.x, p.pose.position.y = float(xy[0]), float(xy[1])
+    p.pose.orientation.z, p.pose.orientation.w = math.sin(gier / 2), math.cos(gier / 2)
+    return p
+
+
+def gier_aus(q) -> float:
+    """Gierwinkel aus einer Quaternion (nur Drehung um z genutzt)."""
+    return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+
+def ist_etappe(pfad, etappe) -> bool:
+    """Ist pfad (nav_msgs/Path) der Weg dieser Etappe zum Parkpunkt? Gleich viele
+    Punkte und derselbe letzte Punkt."""
+    if etappe is None or len(pfad.poses) != etappe['punkte'] or not pfad.poses:
+        return False
+    p = pfad.poses[-1].pose.position
+    return math.hypot(p.x - etappe['ende'][0], p.y - etappe['ende'][1]) < 1e-3
+
+
+def gleiches_ziel(etappe, ziel) -> bool:
+    p = ziel.pose.position
+    return (etappe is not None
+            and math.hypot(p.x - etappe['ziel'][0], p.y - etappe['ziel'][1]) < 0.01)
+
+
+class TuerwegPlaner(Node):
+    def __init__(self, **optionen):
+        super().__init__('tuerweg_planer', **optionen)
+        gruppe = ReentrantCallbackGroup()
+        self.art = self.declare_parameter('art', 'gerade').value
+        if self.art not in ARTEN:
+            raise ValueError(f'tuerweg_planer: art={self.art!r} unbekannt '
+                             f'(erlaubt: {", ".join(ARTEN)}); nicht gestartet.')
+        self.toleranz_xy = float(self.declare_parameter('ziel_toleranz_xy', 0.15).value)
+        self.toleranz_gier = float(self.declare_parameter('ziel_toleranz_gier', 0.15).value)
+        self.roboter_rahmen = self.declare_parameter('roboter_rahmen', 'base_link').value
+        self._etappe = None
+        self._lagen = collections.deque(maxlen=int(3 * FEST_S / LAGE_TAKT_S))
+        self._schloss = threading.Lock()
+        self._karte: Optional[tuerweg.Gitter] = None
+        self._karte_rahmen = ''
+        self._kosten: Optional[tuerweg.Gitter] = None
+        self._kosten_rahmen = ''
+        self._kosten_zeit: Optional[float] = None
+        self._zaehler = {'plaene': 0, 'mit_tuerweg': 0, 'planer_gescheitert': 0,
+                         'etappen_parkpunkt': 0, 'etappen_hindurch': 0,
+                         'etappe_erledigt': 0}
+        fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
+                                 callback_group=gruppe)
+        self.create_subscription(OccupancyGrid, KOSTENKARTE_THEMA, self._kosten_neu, fest,
+                                 callback_group=gruppe)
+        self._stand = self.create_publisher(String, STAND_THEMA, fest)
+        self._planer = ActionClient(self, ComputePathToPose, PLANER_AKTION,
+                                    callback_group=gruppe)
+        self._server = ActionServer(
+            self, ComputePathToPose, AKTION,
+            execute_callback=self._ausfuehren, callback_group=gruppe,
+            goal_callback=lambda _g: GoalResponse.ACCEPT,
+            cancel_callback=lambda _g: CancelResponse.ACCEPT)
+        if self.art == 'einparken':
+            self._tf = tf2_ros.Buffer()
+            self._tf_hoerer = tf2_ros.TransformListener(self._tf, self)
+            self._pruefer = self.create_client(IsPathValid, PLANER_PFAD_GUELTIG,
+                                               callback_group=gruppe)
+            self.create_service(IsPathValid, PFAD_GUELTIG, self._pfad_gueltig,
+                                callback_group=gruppe)
+            self.create_timer(LAGE_TAKT_S, self._lage_merken, callback_group=gruppe)
+        self._melden(None)
+        self.get_logger().info(
+            f'Türweg bereit ({self.art}): Aktion {AKTION}, Planer unter {PLANER_AKTION}'
+            + (f'; Dienst {PFAD_GUELTIG}, Planer unter {PLANER_PFAD_GUELTIG}.'
+               if self.art == 'einparken' else '.'))
+
+    # --- Eingänge ----------------------------------------------------------
+    def _karte_neu(self, nachricht):
+        gitter = gitter_aus_nachricht(nachricht)
+        with self._schloss:
+            self._karte, self._karte_rahmen = gitter, nachricht.header.frame_id
+
+    def _kosten_neu(self, nachricht):
+        gitter = gitter_aus_nachricht(nachricht, belegt_ab=tuerweg.KOSTEN_HINDERNIS)
+        with self._schloss:
+            self._kosten, self._kosten_zeit = gitter, time.monotonic()
+            self._kosten_rahmen = nachricht.header.frame_id
+
+    # --- Planer ------------------------------------------------------------
+    def _planen(self, ziel, start, kennung, auftrag):
+        """(Ergebnis des echten Planers oder None, gelungen). None: nicht da,
+        abgelehnt, Frist, Abbruch verlangt. Gelungen nur mit einem Weg."""
+        g = ComputePathToPose.Goal()
+        g.goal, g.planner_id = ziel, kennung
+        if start is not None:
+            g.start, g.use_start = start, True
+        if not self._planer.wait_for_server(timeout_sec=PLANER_DA_FRIST_S):
+            self.get_logger().error(f'Türweg: Planer unter {PLANER_AKTION} nicht da.')
+            return None, False
+        senden = self._planer.send_goal_async(g)
+        if not warte_auf(senden, PLANER_DA_FRIST_S):
+            return None, False
+        griff = senden.result()
+        if griff is None or not griff.accepted:
+            return None, False
+        ergebnis = griff.get_result_async()
+        if not warte_auf(ergebnis, PLANER_FRIST_S, lambda: auftrag.is_cancel_requested):
+            griff.cancel_goal_async()
+            return None, False
+        antwort = ergebnis.result()
+        if antwort is None:
+            return None, False
+        gelungen = (antwort.status == GoalStatus.STATUS_SUCCEEDED
+                    and bool(antwort.result.path.poses))
+        return antwort.result, gelungen
+
+    # --- Stand -------------------------------------------------------------
+    def _melden(self, letzter):
+        with self._schloss:
+            stand = {'schema': SCHEMA, 'art': self.art, **self._zaehler, 'letzter': letzter}
+        self._stand.publish(String(data=json.dumps(stand, ensure_ascii=False)))
+
+    def _zaehlen(self, name):
+        with self._schloss:
+            self._zaehler[name] += 1
+
+    def _gitter(self, rahmen):
+        """(Karte, Kostenkarte, Grund): Grund nennt, warum die Regel nicht
+        angewandt werden kann."""
+        with self._schloss:
+            karte, kosten, zeit = self._karte, self._kosten, self._kosten_zeit
+            rahmen_da = (self._karte_rahmen, self._kosten_rahmen)
+        if karte is None:
+            return None, None, GRUND_OHNE_KARTE
+        if kosten is None or zeit is None:
+            return None, None, GRUND_OHNE_KOSTENKARTE
+        if time.monotonic() - zeit > KOSTENKARTE_ALTER_MAX_S:
+            return None, None, GRUND_KOSTENKARTE_ALT
+        if any(rahmen.lstrip('/') != r.lstrip('/') for r in rahmen_da):
+            return None, None, GRUND_RAHMEN
+        return karte, kosten, None
+
+    # --- Aktion ------------------------------------------------------------
+    def _ausfuehren(self, auftrag):
+        anfrage = auftrag.request
+        start_vorgabe = anfrage.start if anfrage.use_start else None
+        erst = None
+        if self.art == 'einparken':
+            self._am_parkpunkt_ruhe_abwarten(anfrage.goal, auftrag)
+            # geparkt: gerade hindurch, der Planer erst ab hinter der Tür
+            erst = self._hindurch_weg(anfrage, auftrag)
+        if erst is not None:
+            gelungen = True
+        else:
+            erst, gelungen = self._planen(anfrage.goal, start_vorgabe, anfrage.planner_id,
+                                          auftrag)
+        self._zaehlen('plaene')
+        leer = ComputePathToPose.Result()
+        if auftrag.is_cancel_requested:
+            auftrag.canceled()
+            return erst if erst is not None else leer
+        if erst is None or not gelungen:
+            # der Planer hat keinen Weg: genauso scheitern
+            self._zaehlen('planer_gescheitert')
+            self._melden({'ergebnis': 'planer_gescheitert'})
+            auftrag.abort()
+            return erst if erst is not None else leer
+        if self.art == 'einparken':
+            pfad, letzter = self._einparken(erst.path, anfrage, start_vorgabe, auftrag)
+        else:
+            pfad, letzter = self._tuerweg(erst.path, anfrage, start_vorgabe, auftrag)
+        if auftrag.is_cancel_requested:
+            auftrag.canceled()
+            return erst
+        if pfad is not None:
+            self._zaehlen('mit_tuerweg')
+            erst.path = pfad
+        self._melden(letzter)
+        auftrag.succeed()
+        return erst
+
+    def _tuerweg(self, weg_planer, anfrage, start_vorgabe, auftrag):
+        """(Weg mit Türweg oder None, Befund für den Stand)."""
+        rahmen, stempel = weg_planer.header.frame_id, weg_planer.header.stamp
+        weg = [(q.pose.position.x, q.pose.position.y) for q in weg_planer.poses]
+        karte, kosten, grund = self._gitter(rahmen)
+        if grund is not None:
+            self.get_logger().warn(f'Türweg: Weg des Planers ({grund}).',
+                                   throttle_duration_sec=10.0)
+            return None, {'ergebnis': 'planer', 'grund': grund}
+        ziel = (anfrage.goal.pose.position.x, anfrage.goal.pose.position.y)
+        try:
+            teile, befund = tuerweg.tuerweg_plan(karte, kosten, weg, weg[0], ziel)
+        except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
+            self.get_logger().error(f'Türweg: Weg des Planers ({GRUND_REGEL}: {fehler!r}).')
+            return None, {'ergebnis': 'planer', 'grund': GRUND_REGEL}
+        if teile is None:
+            self.get_logger().info(f'Türweg: Weg des Planers ({befund_text(befund)}).')
+            return None, {'ergebnis': 'planer', 'grund': GRUND_KEINE, 'engstellen': befund}
+        punkte = self._zusammensetzen(teile, weg[0], anfrage, start_vorgabe, auftrag,
+                                      rahmen, stempel)
+        if punkte is None:
+            self.get_logger().warn(f'Türweg: Weg des Planers ({GRUND_TEILPLAN}).')
+            return None, {'ergebnis': 'planer', 'grund': GRUND_TEILPLAN,
+                          'engstellen': befund}
+        if not tuerweg.umweg_zulaessig(weg, punkte):
+            self.get_logger().warn(f'Türweg: Weg des Planers ({GRUND_UMWEG}).')
+            return None, {'ergebnis': 'planer', 'grund': GRUND_UMWEG, 'engstellen': befund}
+        pfad = Path()
+        pfad.header.frame_id, pfad.header.stamp = rahmen, stempel
+        for xy, gier in zip(punkte, gier_entlang(punkte)):
+            pfad.poses.append(lage(xy, rahmen, stempel, gier))
+        pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
+        geaendert = sum(1 for e in befund if 'vor' in e)
+        self.get_logger().info(
+            f'Türweg: {geaendert} Engstelle(n) mittig und gerade, {len(punkte)} Wegpunkte '
+            f'({befund_text(befund)}).')
+        return pfad, {'ergebnis': 'tuerweg', 'engstellen': befund}
+
+    def _zusammensetzen(self, teile, jetzt: Punkt, anfrage, start_vorgabe, auftrag, rahmen,
+                        stempel) -> Optional[List[Punkt]]:
+        """Punkte aus den Teilstücken; Teile des Planers neu geplant. None, wenn ein
+        Teilplan scheitert. von = None heißt jetzige Lage (jetzt)."""
+        punkte: List[Punkt] = []
+        for art, von, nach in teile:
+            if art == 'gerade':
+                stueck = tuerweg.gerade(jetzt if von is None else von, nach)
+                punkte += stueck if not punkte else stueck[1:]
+                continue
+            z = anfrage.goal if nach is None else lage(nach, rahmen, stempel)
+            s = start_vorgabe if von is None else lage(von, rahmen, stempel)
+            teil, gelungen = self._planen(z, s, anfrage.planner_id, auftrag)
+            if teil is None or not gelungen:
+                return None
+            stueck = [(q.pose.position.x, q.pose.position.y) for q in teil.path.poses]
+            punkte += stueck if not punkte else stueck[1:]
+        return punkte
+
+    # --- Einparken (art einparken) -----------------------------------------
+    def _roboterlage(self, rahmen) -> Optional[Tuple[float, float, float]]:
+        """(x, y, Gier) des Roboters im Rahmen; None ohne TF."""
+        try:
+            t = self._tf.lookup_transform(rahmen, self.roboter_rahmen, Time(),
+                                          timeout=Duration(seconds=TF_FRIST_S))
+        except Exception:  # noqa: BLE001 - jede TF-Störung: Lage unbekannt
+            return None
+        v = t.transform.translation
+        return float(v.x), float(v.y), gier_aus(t.transform.rotation)
+
+    def _am_parkpunkt_ruhe_abwarten(self, ziel, auftrag) -> bool:
+        """Steht Amadeus am Parkpunkt der Etappe zu diesem Ziel (Lage wie beendet,
+        Winkel egal), wartet dies, bis er still steht (höchstens RUHE_FRIST_S).
+        True, wenn gewartet wurde und er still steht."""
+        with self._schloss:
+            etappe = self._etappe
+        if not gleiches_ziel(etappe, ziel):
+            return False
+        rahmen = ziel.header.frame_id or 'map'
+        vorher = self._roboterlage(rahmen)
+        if vorher is None or not einparken.ist_geparkt(
+                vorher, etappe['ende'], etappe['gier_achse'], self.toleranz_xy, math.pi):
+            return False
+        ende = time.monotonic() + RUHE_FRIST_S
+        while time.monotonic() < ende and not auftrag.is_cancel_requested:
+            time.sleep(RUHE_TAKT_S)
+            jetzt = self._roboterlage(rahmen)
+            if jetzt is None:
+                return False
+            dgier = abs((jetzt[2] - vorher[2] + math.pi) % (2 * math.pi) - math.pi)
+            if dgier < RUHE_GIER_RAD and math.hypot(jetzt[0] - vorher[0],
+                                                    jetzt[1] - vorher[1]) < RUHE_WEG_M:
+                return True
+            vorher = jetzt
+        return False
+
+    def _hindurch_weg(self, anfrage, auftrag):
+        """Steht Amadeus am Parkpunkt der Etappe zu diesem Ziel und ist die gerade
+        Strecke bis hinter die Tür frei: Ergebnis des Planers ab dort, mit dem Weg
+        gerade hindurch davor. Sonst None (dann plant der Planer wie immer).
+
+        So hängt die Fahrt durch die enge Tür nicht davon ab, ob der Planer selbst
+        hindurch findet (er rechnet mit einem Kreis um Amadeus, der an der Tür
+        breiter ist als die Kontur); die gerade Strecke prüft die Regel gegen
+        gespeicherte Karte und neue Hindernisse, und Regler, Fahrtor und
+        Kollisionsmonitor prüfen sie wie jede Fahrt."""
+        with self._schloss:
+            etappe = self._etappe
+        if not gleiches_ziel(etappe, anfrage.goal):
+            return None
+        rahmen = anfrage.goal.header.frame_id or 'map'
+        jetzt = self._roboterlage(rahmen)
+        if jetzt is None or not self._erledigt(etappe, jetzt):
+            return None
+        karte, kosten, grund = self._gitter(rahmen)
+        if grund is not None:
+            return None
+        hinter = tuple(etappe['park']['hinter'])
+        neu = tuerweg.neue_hindernisse(kosten, karte)
+        if einparken.gerade_frei(karte, neu, jetzt[:2], hinter) is not None:
+            return None
+        stempel = anfrage.goal.header.stamp
+        teil, gelungen = self._planen(anfrage.goal, lage(hinter, rahmen, stempel),
+                                      anfrage.planner_id, auftrag)
+        if teil is None or not gelungen:
+            return None
+        punkte = tuerweg.gerade(jetzt[:2], hinter) + [
+            (q.pose.position.x, q.pose.position.y) for q in teil.path.poses][1:]
+        pfad = Path()
+        pfad.header = teil.path.header
+        for xy, gier in zip(punkte, gier_entlang(punkte)):
+            pfad.poses.append(lage(xy, pfad.header.frame_id, pfad.header.stamp, gier))
+        pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
+        teil.path = pfad
+        return teil
+
+    def _lage_merken(self):
+        """Lagen merken, solange eine Etappe zum Parkpunkt läuft (für _steht_still)."""
+        with self._schloss:
+            etappe = self._etappe
+        if etappe is None:
+            self._lagen.clear()
+            return
+        jetzt = self._roboterlage(etappe.get('rahmen', 'map'))
+        if jetzt is not None:
+            self._lagen.append((time.monotonic(), *jetzt))
+
+    def _steht_still(self, dauer_s: float = None) -> bool:
+        """Hat sich Amadeus in den letzten dauer_s Sekunden nicht bewegt (Lagen aus
+        _lage_merken, lückenlos über die ganze Dauer)?"""
+        dauer_s = FEST_S if dauer_s is None else dauer_s
+        jetzt = time.monotonic()
+        lagen = [lg for lg in list(self._lagen) if jetzt - lg[0] <= dauer_s + LAGE_TAKT_S]
+        if len(lagen) < 2 or jetzt - lagen[0][0] < dauer_s:
+            return False
+        x0, y0, g0 = lagen[-1][1:]
+        for _t, x, y, g in lagen:
+            dg = abs((g - g0 + math.pi) % (2 * math.pi) - math.pi)
+            if math.hypot(x - x0, y - y0) > RUHE_WEG_M or dg > RUHE_GIER_RAD:
+                return False
+        return True
+
+    def _erledigt(self, etappe, lage_jetzt) -> bool:
+        """Ist die Etappe zum Parkpunkt beendet? Wie die Zielprüfung des Reglers;
+        steht Amadeus still (Drehung steckt fest), auch mit Restwinkel bis
+        einparken.GIER_OHNE_DREHEN_RAD."""
+        if einparken.ist_geparkt(lage_jetzt, etappe['ende'], etappe['gier_achse'],
+                                 self.toleranz_xy, self.toleranz_gier):
+            return True
+        # Lage wie die Zielprüfung (mit Rand), Winkel bis GIER_OHNE_DREHEN_RAD (der Rand
+        # 0,05 ist darin enthalten)
+        return (einparken.ist_geparkt(lage_jetzt, etappe['ende'], etappe['gier_achse'],
+                                      self.toleranz_xy, einparken.GIER_OHNE_DREHEN_RAD - 0.05)
+                and self._steht_still())
+
+    def _etappe_setzen(self, etappe):
+        with self._schloss:
+            self._etappe = etappe
+
+    def _einparken(self, weg_planer, anfrage, start_vorgabe, auftrag):
+        """(Weg der nächsten Etappe oder None, Befund für den Stand)."""
+        rahmen, stempel = weg_planer.header.frame_id, weg_planer.header.stamp
+        weg = [(q.pose.position.x, q.pose.position.y) for q in weg_planer.poses]
+        karte, kosten, grund = self._gitter(rahmen)
+        lage_jetzt = self._roboterlage(rahmen) if grund is None else None
+        if grund is None and lage_jetzt is None:
+            grund = GRUND_OHNE_LAGE
+        if grund is not None:
+            self._etappe_setzen(None)
+            self.get_logger().warn(f'Einparken: Weg des Planers ({grund}).',
+                                   throttle_duration_sec=10.0)
+            return None, {'ergebnis': 'planer', 'grund': grund}
+        with self._schloss:
+            vorige = self._etappe
+        geparkt = None
+        if gleiches_ziel(vorige, anfrage.goal):
+            if self._erledigt(vorige, lage_jetzt):
+                geparkt = vorige['park']
+            elif einparken.ist_geparkt(lage_jetzt, vorige['ende'], vorige['gier_achse'],
+                                       self.toleranz_xy, math.pi):
+                # am Parkpunkt, aber noch nicht zur Tür gedreht (neu geplant, während
+                # er drehte): dieselbe Etappe ab hier, der Regler dreht fertig
+                return self._noch_drehen(vorige, weg[0], rahmen, stempel)
+        ziel = (anfrage.goal.pose.position.x, anfrage.goal.pose.position.y)
+        # schon unterwegs zum Parkpunkt der vorigen Etappe: dort bleibt er
+        unterwegs = (vorige['park']['mitte']
+                     if geparkt is None and gleiches_ziel(vorige, anfrage.goal) else None)
+        ausschliessen: List[Punkt] = []
+        gier_fest = None            # tatsächliche Ankunft aus dem vorigen Durchlauf
+        while True:
+            try:
+                teile, befund, park = einparken.einparken_plan(
+                    karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs,
+                    gier_fest)
+            except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
+                self._etappe_setzen(None)
+                self.get_logger().error(
+                    f'Einparken: Weg des Planers ({GRUND_REGEL}: {fehler!r}).')
+                return None, {'ergebnis': 'planer', 'grund': GRUND_REGEL}
+            if teile is None:
+                self._etappe_setzen(None)
+                self.get_logger().info(f'Einparken: Weg des Planers ({befund_text(befund)}).')
+                return None, {'ergebnis': 'planer', 'grund': GRUND_KEINE, 'engstellen': befund}
+            punkte = self._zusammensetzen(teile, weg[0], anfrage, start_vorgabe, auftrag,
+                                          rahmen, stempel)
+            if punkte is None:
+                self._etappe_setzen(None)
+                self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_TEILPLAN}).')
+                return None, {'ergebnis': 'planer', 'grund': GRUND_TEILPLAN,
+                              'engstellen': befund}
+            if park is None:
+                break
+            richtung = einparken.ankunft(punkte, lage_jetzt[2])
+            neu = tuerweg.neue_hindernisse(kosten, karte)
+            # mit der tatsächlichen Ankunft nachprüfen: frei bis zum letzten Wegpunkt,
+            # und frei, was er beim Drehen von dort zur Achse überstreicht
+            gier_an = math.atan2(richtung[1], richtung[0])
+            frei_voraus = einparken.ankunft_frei(karte, neu, park['park'], richtung,
+                                                 self.toleranz_xy)
+            if frei_voraus and einparken.drehung_frei(
+                    karte, neu, park['park'], gier_an,
+                    einparken.gier_der_achse(park['achse'])):
+                ende = einparken.zielpunkt(park['park'], richtung, self.toleranz_xy)
+                punkte += tuerweg.gerade(park['park'], ende)[1:]
+                break
+            if frei_voraus and gier_fest is None:
+                # die Schätzung der Ankunft traf nicht: einmal mit der tatsächlichen
+                # Richtung neu suchen (ein anderer Parkpunkt derselben Tür)
+                gier_fest = gier_an
+                continue
+            gier_fest = None
+            ausschliessen.append(park['mitte'])
+            if len(ausschliessen) >= AUSSCHLUSS_MAX:
+                self._etappe_setzen(None)
+                self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_ANKUNFT}).')
+                return None, {'ergebnis': 'planer', 'grund': GRUND_ANKUNFT,
+                              'engstellen': befund}
+        if park is None and not tuerweg.umweg_zulaessig(weg, punkte):
+            self._etappe_setzen(None)
+            self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_UMWEG}).')
+            return None, {'ergebnis': 'planer', 'grund': GRUND_UMWEG, 'engstellen': befund}
+        pfad = Path()
+        pfad.header.frame_id, pfad.header.stamp = rahmen, stempel
+        for xy, gier in zip(punkte, gier_entlang(punkte)):
+            pfad.poses.append(lage(xy, rahmen, stempel, gier))
+        if park is not None:
+            gier_achse = einparken.gier_der_achse(park['achse'])
+            pfad.poses[-1] = lage(punkte[-1], rahmen, stempel, gier_achse)
+            self._etappe_setzen({'ziel': ziel, 'park': park, 'ende': punkte[-1],
+                                 'gier_achse': gier_achse, 'punkte': len(punkte),
+                                 'rahmen': rahmen})
+            self._zaehlen('etappen_parkpunkt')
+        else:
+            pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
+            self._etappe_setzen(None)
+        if geparkt is not None:
+            self._zaehlen('etappen_hindurch')
+        was = ('bis zum Parkpunkt' if park is not None else 'bis zum Ziel')
+        self.get_logger().info(
+            f'Einparken: Etappe {was}{", zuerst gerade hindurch" if geparkt else ""}, '
+            f'{len(punkte)} Wegpunkte ({befund_text(befund)}).')
+        return pfad, {'ergebnis': 'einparken', 'engstellen': befund,
+                      'park': einparken.als_liste(park), 'hindurch': geparkt is not None}
+
+    def _noch_drehen(self, vorige, jetzt: Punkt, rahmen, stempel):
+        """Weg vom Roboter zum letzten Wegpunkt der Etappe, Blick zur Tür."""
+        punkte = tuerweg.gerade(jetzt, vorige['ende'])
+        pfad = Path()
+        pfad.header.frame_id, pfad.header.stamp = rahmen, stempel
+        for xy in punkte:
+            pfad.poses.append(lage(xy, rahmen, stempel, vorige['gier_achse']))
+        self._etappe_setzen(dict(vorige, punkte=len(punkte)))
+        self._zaehlen('etappen_parkpunkt')
+        self.get_logger().info('Einparken: am Parkpunkt, zur Tür drehen.')
+        return pfad, {'ergebnis': 'einparken', 'park': einparken.als_liste(vorige['park']),
+                      'hindurch': False, 'drehen': True}
+
+    def _pfad_gueltig(self, anfrage, antwort):
+        """Dienst is_path_valid: die beendete Etappe zum Parkpunkt ist erledigt
+        (ungültig); alles andere fragt den Planer. Ohne Antwort des Planers:
+        ungültig (der Baum plant neu, wie wenn der Dienst fehlte)."""
+        with self._schloss:
+            etappe = self._etappe
+        if ist_etappe(anfrage.path, etappe):
+            lage_jetzt = self._roboterlage(anfrage.path.header.frame_id)
+            if lage_jetzt is not None and self._erledigt(etappe, lage_jetzt):
+                self._zaehlen('etappe_erledigt')
+                antwort.is_valid = False
+                return antwort
+        if not self._pruefer.wait_for_service(timeout_sec=PRUEF_FRIST_S):
+            antwort.is_valid = False
+            return antwort
+        zukunft = self._pruefer.call_async(anfrage)
+        if not warte_auf(zukunft, PRUEF_FRIST_S) or zukunft.result() is None:
+            antwort.is_valid = False
+            return antwort
+        return zukunft.result()
+
+
+def main(argv=None):
+    rclpy.init(args=argv)
+    knoten = TuerwegPlaner()
+    ausfuehrer = MultiThreadedExecutor(num_threads=4)
+    ausfuehrer.add_node(knoten)
+    try:
+        ausfuehrer.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        knoten.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

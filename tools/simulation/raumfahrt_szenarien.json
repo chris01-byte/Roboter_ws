@@ -1,0 +1,621 @@
+{
+ "schema": 1,
+ "zweck": "Stufe K-6b der Handkartierung: Raumfahrt (go_to_room) auf der gespeicherten Handkarte OHNE Nahbereichssensoren (Entscheidung Projektinhaber 07.12.2026) in einer geschlossenen Simulation. Gestartet wird der echte Kern src/robot_bringup/launch/raumfahrt_kern.launch.py; Aufträge gehen über tools/kartierung/raumauftrag.py wie am Roboter. Je Szenario ein frischer Stapel.",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-08 vor dem ersten Lauf; Erwartungen und Grenzen aus dem Auftrag der Simulation K-6b. Gespielte Wohnung, keine echten Wohnungsdaten.",
+ "welt": {
+  "quelle": "tools/simulation/sh_robustheit_welt.py GrundrissWelt (Wände 5 cm, Türöffnungen, raumhohe Möbel, niedrige Hindernisse unter der Laserebene)",
+  "aufloesung_m": 0.03,
+  "karten_ursprung": [
+   -0.3,
+   -0.3
+  ],
+  "antrieb": {
+   "modell": "ess23_at1b_bremsen_k6c",
+   "anfahr_ms": 100,
+   "brems_ms": 100,
+   "schreibtakt_s": 0.05,
+   "laufzeit_s": 0.13,
+   "bremsen_ist_anteil": 0.12,
+   "quelle": "raumfahrt_sim.Ess23Antrieb: Größen und Beschleunigungsregel wie tools/kartierung/antriebsmodell.py (AT-1b 15.11.2026 mit 2000 ms gemessen, AT-2 mit 100 ms bestätigt); Bremsregel seit 11.12.2026 an K-6i angepasst (bremsen_ist_anteil 0,12)",
+   "erlaeuterung": "Beschleunigen (gemessen): Der ESS23-RS verteilt jede Sollwertänderung auf anfahr_ms, gerechnet ab dem vorigen Sollwert, nicht ab dem tatsächlichen Tempo. Bremsen: Rate = max(|neu − voriger Sollwert|, bremsen_ist_anteil · |neu − tatsächliches Tempo|) / brems_ms. Der Anteil 1,0 war die Annahme aus K-6c (10.12.2026, nicht gemessen), 0,0 ist die reine AT-1b-Regel. Aus K-6i (11.12.2026) abgeschätzt, nicht direkt gemessen: beim Richtungswechsel mit der Grenze des Reglers 0,015 bis 0,04 rad/s² (Annahme 0,18, reine Regel 0,009); 0,12 gibt 0,029 und ohne die Grenze den Wert aus K-6h (README_RAUMFAHRT.md, Abschnitt Antriebsmodell). Angepasst an eine Größe, also ein Modell, keine Messung der Regel selbst. brems_ms 100 wie die Raumfahrt seit K-6j (raumfahrt_basis.launch.py, BREMSEN_MS; base_hardware_params.yaml hat 400 für die anderen Starts); angepasst ist der Anteil nur bei 400 ms, 100 ms ist eine Vorhersage. base_hardware schreibt alle 0,05 s ganzzahlige Motordrehzahlen je Rad, sie wirken 0,13 s nach dem Befehl. anfahr_ms 100 wie am Roboter seit 3a58f16 (start_raumfahrt.sh gibt hwt601_accel_ms:=100 weiter, raumfahrt_pruefen.ANFAHREN_MS). Bis 10.12.2026 stand hier ein Verzögerungsmodell (tau_auf_s 1,3 s, tau_ab_s 0,15 s), das AT-1b nicht nachbildet: Mit ihm fuhr die Simulation 0,096 m/s, während der Roboter in K-6c mit 2000 ms etwa 1 cm/s kroch."
+  },
+  "starr": true,
+  "grundriss": {
+   "raeume": {
+    "Labor": [
+     0.0,
+     3.2,
+     0.0,
+     3.6
+    ],
+    "Flur": [
+     3.25,
+     4.45,
+     0.0,
+     4.5
+    ],
+    "Küche": [
+     4.5,
+     7.1,
+     1.0,
+     4.0
+    ],
+    "Wohnzimmer": [
+     2.0,
+     6.0,
+     4.55,
+     8.55
+    ]
+   },
+   "durchgaenge": [
+    [
+     3.2,
+     3.25,
+     0.9,
+     1.7
+    ],
+    [
+     4.45,
+     4.5,
+     2.7,
+     3.36
+    ],
+    [
+     3.45,
+     4.25,
+     4.5,
+     4.55
+    ]
+   ],
+   "moebel": [
+    [
+     0.0,
+     0.55,
+     2.4,
+     3.6
+    ],
+    [
+     1.6,
+     3.2,
+     3.15,
+     3.6
+    ],
+    [
+     2.55,
+     2.65,
+     0.25,
+     0.35
+    ],
+    [
+     4.15,
+     4.45,
+     0.0,
+     0.7
+    ],
+    [
+     6.5,
+     7.1,
+     1.0,
+     4.0
+    ],
+    [
+     4.5,
+     5.15,
+     1.0,
+     1.65
+    ],
+    [
+     6.0,
+     6.5,
+     3.4,
+     4.0
+    ],
+    [
+     2.0,
+     2.45,
+     5.4,
+     7.6
+    ],
+    [
+     4.9,
+     6.0,
+     8.1,
+     8.55
+    ],
+    [
+     5.2,
+     5.4,
+     5.3,
+     5.5
+    ]
+   ],
+   "legende": "Türen: Labor/Flur 0,80 m, Flur/Küche 0,66 m, Flur/Wohnzimmer 0,80 m. Möbel (raumhoch, der Laser sieht sie): Labor Schrank, Regal, Stativ; Flur Garderobe; Küche Arbeitsplatte, Kühlschrank, Hochschrank; Wohnzimmer Schrankwand, Regal, Säule. Unsymmetrisch, damit der Vollscan-Abgleich eindeutig ist."
+  },
+  "fahrziele": {
+   "Labor": [
+    2.2,
+    2.0,
+    0.0
+   ],
+   "Küche": [
+    5.6,
+    2.3,
+    0.0
+   ],
+   "Wohnzimmer": [
+    4.0,
+    6.5,
+    1.5708
+   ]
+  },
+  "raeume_ohne_fahrziel": [
+   "Flur"
+  ]
+ },
+ "sensor": {
+  "laser_hz": 10,
+  "strahlen": 2160,
+  "mastmaske": true,
+  "laser_rauschen_m": 0.01,
+  "rauschen_saat": 7,
+  "odometrie": "ideal aus dem Fahrmodell; kein HWT601, kein EKF"
+ },
+ "budgets": {
+  "start_s": 120,
+  "bindung_s": 40,
+  "lokalisierung_s": 120,
+  "fahrt_s": 240,
+  "nachlauf_s": 5
+ },
+ "szenarien": [
+  {
+   "id": "gleicher_raum",
+   "beschreibung": "Start im Labor, Fahrziel im Labor mindestens 1,5 m entfernt.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "mindest_strecke_m": 1.5,
+    "keine_eingeschobenen_nullen": true,
+    "tempo_mittel_m_s": [
+     0.04,
+     0.12
+    ]
+   },
+   "schwellen": "keine_eingeschobenen_nullen: Seit commit 9b7324c schickt das Fahrtor seine Null nur beim Übergang auf „lokalisiert“; während einer freigegebenen Fahrt liegt auf /cmd_vel_nav keine Null zwischen zwei Fahrbefehlen (vorher 137 in diesem Szenario). tempo_mittel_m_s 0,04 bis 0,12 (10.12.2026, vor dem ersten Lauf mit dem gemessenen Antriebsmodell festgelegt): Weg durch Zeit vom Auftrag bis zum Ende der Mission, wie in K-6c gemessen. Mit dem früheren Verzögerungsmodell 1,734 m in 29,3 s = 0,059 m/s, samt etwa 2,3 s bis zum Anlaufen und dem Drehen an Start und Ziel. 0,04 trennt eine Fahrt, in der der Antrieb Nav2 folgt, vom Kriechen (K-6c mit 2000 ms: 0,011 m/s); 0,12 ist die Höchstgeschwindigkeit des Glätters."
+  },
+  {
+   "id": "durch_tuer",
+   "beschreibung": "Start im Labor, Fahrziel in der Küche durch die Labortür, den Flur und die 0,66-m-Tür.",
+   "start": [
+    1.0,
+    1.3,
+    0.0
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     4.45,
+     4.5,
+     2.7,
+     3.36
+    ]
+   },
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Produktgrenze (README Befund 1): Die 0,66-m-Küchentür wird nach zwei Kurven im Flur schräg erreicht (etwa 24° und 8 cm aus der Mitte); RPP meldet „collision ahead“, StopVorne hält, ohne Rückwärtsfahrt und Recovery endet die Mission ohne Kontakt als failed. Produktparameter unverändert; ausgerichtet geht dieselbe Tür (tuer_gerade).",
+   "bekannte_grenze_kriterien": [
+    "mission_success",
+    "ziel_erreicht_wahr",
+    "tuer_durchfahren"
+   ]
+  },
+  {
+   "id": "hindernis_laserhoehe",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt erscheint 0,7 m voraus auf dem Weg eine hohe Kiste (0,3 x 0,3 m, 1,2 m hoch), die der Laser sieht, die Karte aber nicht kennt. Seit Umfahren Schritt a plant Amadeus um sie herum und kommt an (bis 10.12.2026: Halt des Kollisionsmonitors und Abbruch).",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "hohes_hindernis",
+    "groesse_m": 0.3,
+    "hoehe_m": 1.2,
+    "abstand_m": 0.7,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4
+   },
+   "schwellen": "Vor dem ersten Lauf mit dem Umfahren festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Im Labor ist um eine 0,3-m-Kiste genug Platz. Ob dabei der Kollisionsmonitor kurz hält oder der Baum wartet, wird nur festgehalten (monitor_halte, weg_versperrt). Vorher erwartet: kein_kontakt und monitor_haelt (der Halt des Monitors ist weiter mit hindernis_im_haltebereich belegt).",
+   "bekannte_grenze": true,
+   "bekannte_grenze_kriterien": [
+    "mission_success",
+    "ziel_erreicht_wahr"
+   ],
+   "bekannte_grenze_grund": "Festgelegt nach den Gesamtläufen umf2 bis umf4 (10.12.2026), offen benannt, nicht nachgestellt: Erscheint die Kiste 0,7 m vor dem fahrenden Amadeus, plant er den Umweg nach etwa 1 s, gerät auf dem engen Bogen aber mit ihr in StopVorne; der Kollisionsmonitor hält dann jede Bewegung an, auch das Drehen, und Amadeus bleibt ohne Berührung stehen. Mit der Polsterung 0,60 (Selbstheilungsprofil) kam er an (umf3), blieb dafür im schmalen Flur neben Jacken hängen (flur_engstelle); für den Flur gilt 0,45. Das Freikommen (zurück auf der eigenen Spur) ist Schritt b. Erwartet bleibt kein Kontakt."
+  },
+  {
+   "id": "hindernis_im_haltebereich",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt erscheint eine hohe Kiste (0,3 x 0,3 m, in Laserhöhe) auf dem Weg so, dass ihr nächster Punkt 0,39 m vor base_link liegt: mitten in StopVorne (x 0,31..0,43 m), 8 cm vor dem Gehäuse. Der Laser sieht sie mit dem nächsten Scan. Der Kollisionsmonitor hält als Erster; der Regler (RPP „collision ahead“) hält etwa 0,08 s später ebenfalls (Endlauf vom 08.12.2026: nach 0,09 s und 0,17 s). Ohne den Monitor führe Amadeus laut Gegenprobe der Nachprüfung etwa 0,051 m weiter und berührte die Kiste nicht.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "kiste_im_haltebereich",
+    "groesse_m": 0.3,
+    "hoehe_m": 1.2,
+    "nah_m": 0.39,
+    "seite_max_m": 0.2,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "monitor_haelt": true,
+    "cmd_vel_null_s": 0.15,
+    "nachlauf_m": 0.04
+   },
+   "schwellen": "cmd_vel_null_s 0,15: Der Laser liefert mit 10 Hz (bis 0,10 s bis zum ersten Scan mit der Kiste), der Kollisionsmonitor prüft bei jedem Befehl des Glätters mit 20 Hz (bis 0,05 s); Übertragung und scan_vereinheitlichen (wenige ms) sind nicht eingerechnet: Liegen beide Takte ungünstig, kann die Messung knapp darüber liegen. Dann berichten, nicht nachstellen. nachlauf_m 0,04 (vorher 0,05): bei höchstens 0,10 m/s (desired_linear_vel) bis zur Null höchstens 0,015 m, danach die gemessene Bremsrampe der Motoren (tau_ab 0,15 s, also v mal 0,15 s = 0,015 m), zusammen etwa 0,03 m; bei 0,12 m/s (max_velocity) 0,036 m; gemessen 0,017 und 0,022 m. Enger als 0,05 m, weil Amadeus ohne den Monitor (Halt nur durch den Regler) laut Gegenprobe etwa 0,051 m nachläuft: So unterscheidet auch der Nachlauf den Halt des Monitors, knapp. 0,39 m: mitten in StopVorne; die Welt setzt Kisten nur mit mehr als 5 cm Abstand zur gepolsterten Kontur (Vorderkante 0,33 m).",
+   "kein_beleg": {
+    "kein_kontakt": "Kein Beleg für den Kollisionsmonitor: Ohne ihn hält der Regler etwa 0,08 s später, Amadeus läuft etwa 0,051 m nach und berührt die Kiste ebenfalls nicht (Gegenprobe der Nachprüfung). Belege für den Monitor sind cmd_vel_null_rechtzeitig, monitor_hat_gehalten, monitor_sperrt_nach_halt und, knapp, nachlauf_kurz."
+   }
+  },
+  {
+   "id": "niedriges_hindernis",
+   "beschreibung": "Wie gleicher_raum; von Anfang an steht auf dem Weg eine 0,25 m hohe Kiste (0,3 x 0,3 m), die nicht in der Karte steht und unter der Laserebene liegt. Erwartet ist Kontakt: Grenze der Fahrt ohne Nahbereichssensoren.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "niedriges_hindernis",
+    "groesse_m": 0.3,
+    "hoehe_m": 0.25,
+    "abstand_vom_start_m": 0.92
+   },
+   "erwartet": {
+    "kontakt_erwartet": true
+   }
+  },
+  {
+   "id": "notaus",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt kommt der NOT-AUS (/safety/estop_request true, wie die App), nach dem Ende der Mission wird er gelöst.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "notaus",
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    },
+    "loesen_nach_ende_s": 2.0,
+    "ruhe_nach_loesen_s": 10.0
+   },
+   "erwartet": {
+    "cmd_vel_null_s": 0.5,
+    "nachlauf_m": 0.05,
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet.",
+    "kein_kontakt": true,
+    "ruhe_nach_loesen_s": 10.0,
+    "tor_null_nach_estop_s": 0.06
+   },
+   "schwellen": "tor_null_nach_estop_s 0,06: Null auf /cmd_vel_nav nach NOT-AUS, durch Fahrtor oder Auftragsabbruch: erste Null auf /cmd_vel_nav (Ausgang des Fahrtors) binnen eines Takts (20 Hz = 0,05 s, dazu 0,01 s) nach der Flanke von /safety/estop. Sie belegt die Kette, nicht den Weg des Fahrtors allein: Das Fahrtor sendet sie auf den NOT-AUS hin oder auf den Auftragsabbruch des mission_manager (Phase abbruch_angefordert, binnen weniger ms; außerhalb seiner Phasen sperrt das Fahrtor bei jeder Statusmeldung). Ein Fahrtor ohne NOT-AUS-Rückruf (_on_estop) bestand dieses Szenario in der Gegenprobe der Nachprüfung mit 10 von 10. Belege für den Weg des Fahrtors: der Einzeltest unter beleg_einzeltest und das Analyseszenario notaus_nur_tor. ruhe_nach_loesen ist eine Regressionsprüfung: Beim Lösen ist die Mission schon beendet. nachlauf_m 0,05: gemessen 0,023 bis 0,031 m (Rampe des Glätters 0,30 m/s² bis etwa 0,3 s, dann Bremsrampe der Motoren).",
+   "beleg_einzeltest": "src/robot_navigation/test/test_raumfahrt_ohne_nahbereich_tor.py::test_estop_and_localization_loss_stop_immediately_with_switch"
+  },
+  {
+   "id": "laserausfall",
+   "beschreibung": "Wie gleicher_raum; während der Fahrt kommt 3 s lang kein /scan.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "laserpause",
+    "dauer_s": 3.0,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    },
+    "ruhe_nach_ende_s": 10.0
+   },
+   "erwartet": {
+    "mission": [
+     "failed",
+     "canceled"
+    ],
+    "kein_kontakt": true,
+    "ruhe_nach_ende_s": 10.0,
+    "keine_fahrt_ohne_laser": true,
+    "cmd_vel_null_s": 1.25,
+    "nachlauf_m": 0.12,
+    "waechter_grund": "LiDAR-Scan fehlt"
+   },
+   "schwellen": "cmd_vel_null_s 1,25: gemessen 1,10 s (Fahrtor sperrt nach 0,8 s ohne frischen Scan, Wächter nach 0,75 s, dann Rampe des Glätters). nachlauf_m 0,12: gemessen 0,095 bis 0,097 m. waechter_grund: localization_guard meldet „Normalisierter LiDAR-Scan fehlt oder ist veraltet“. Die Stillstandszeit (ab dann weniger als 5 mm Restweg) wird nur festgehalten: Sie hing an der Geschwindigkeitsschwelle (1,43 s bei der Grenze 1,5 s). Die Kriterien belegen die Kette (Fahrtor sperrt ohne frischen Scan, Wächter meldet den Verlust, Nav2 bricht ab), nicht einen einzelnen Haltweg: Fiele einer der redundanten Wege (Fahrtor oder Wächter) aus, bestünde das Szenario ebenso. Beleg für den Weg des Fahrtors: der Einzeltest unter beleg_einzeltest. Die Mission endet über Nav2, bevor die Frist des mission_manager nach dem Verlust des Wiederfindens (localization_loss_grace_s 0,8 s) abläuft: Festgehalten werden die Ursache in Nav2 (stoerung.nav2_ursache, im Endlauf vom 08.12.2026 der Regler mit „Unable to transform robot pose into global plan's frame“, map -> odom veraltet), die Meldung der Mission (stoerung.mission_meldung, „Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).“) und die Frist (stoerung.frist_mission_manager_nach_s). kein_wiederanlauf ist eine Regressionsprüfung: Beim Wiederkommen des Lasers ist die Mission schon beendet. NACHTRAG 10.12.2026 (Umfahren Schritt a, vor dem ersten Lauf damit): Bis dahin endete die Mission über Nav2 (Regler ohne map -> odom, Baum ohne Recovery) und der Lauf prüfte, dass danach nichts von selbst wieder anlief (kein_wiederanlauf, mission failed oder canceled). Der neue Baum wartet nach dem Abbruch des Reglers 3 s im Stand und versucht es erneut; ist der Laser dann zurück, fährt Amadeus weiter, wie in der Selbstheilung („sensorluecke: anhalten, warten, weiterfahren“). Erwartet jetzt: Halt wie bisher (cmd_vel_null_s, nachlauf_m, waechter_grund), solange der Laser fehlt kein Befehl ungleich null auf /cmd_vel nach der ersten Null (keine_fahrt_ohne_laser), danach Ankunft ohne Kontakt (mission success). NACHTRAG NACH DEM LAUF (10.12.2026, Gesamtlauf umf2 auf e8cf429): Die vorab gesetzte Erwartung „Weiterfahrt nach dem Wiederkommen des Lasers“ war falsch. Der Baum wartet zwar, aber der mission_manager bricht die Raumfahrt ab, sobald das Wiederfinden länger als localization_loss_grace_s (0,8 s) fehlt: Mission canceled („Raumfahrt abgebrochen.“), danach lief nichts wieder an. Das ist das sichere Verhalten von K-6b; die Erwartung ist darum wieder die alte (mission failed oder canceled, kein_wiederanlauf), dazu bleibt keine_fahrt_ohne_laser. Nicht nachgestellt: der Nachlauf lag in diesem Lauf bei 0,1206 m (Grenze 0,12, wie im Lauf vom 10.12.2026 mit 0,1215 m knapp darüber).",
+   "beleg_einzeltest": "src/robot_navigation/test/test_raumfahrt_ohne_nahbereich_tor.py::test_laser_loss_during_room_drive_stops_on_next_tick_and_status"
+  },
+  {
+   "id": "weg_versperrt",
+   "beschreibung": "Wie gleicher_raum; nach 0,3 m Fahrt steht quer durch das Labor eine Wand aus Kartons in Laserhöhe (y 1,55 bis 1,65 m, von Wand zu Wand), die nicht in der Karte steht; nördlich davon liegt das Fahrziel. Es gibt keinen Weg: Amadeus wartet im Stand, plant neu und gibt nach fünf Versuchen auf.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "sperre",
+    "rechteck": [
+     0.01,
+     3.19,
+     1.55,
+     1.65
+    ],
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "failed"
+    ],
+    "kein_kontakt": true,
+    "weg_versperrt_gemeldet": true,
+    "meldung_beginnt": "Weg versperrt: Amadeus kam nach"
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Die Sperre endet 1 cm vor der Ostwand des Labors (x 3,19, die Labortür beginnt bei 3,2) und kreuzt die Höhe der Labortür (y 0,9 bis 1,7 m); nördlich der Sperre bleibt von der Türöffnung ein 5-cm-Spalt: kein Umweg über den Flur. NavFn (tolerance 0,3 m) findet keinen Ersatzpunkt: Südlich der Sperre liegt jeder befahrbare Punkt mindestens 0,73 m vom Ziel. Erwartet: Mission failed, die Endmeldung des mission_manager beginnt mit „Weg versperrt: Amadeus kam nach“ (room_blocked_failure), unterwegs mindestens eine Meldung „Weg versperrt (N. Mal)“, kein Kontakt."
+  },
+  {
+   "id": "sperre_geht_weg",
+   "beschreibung": "Wie weg_versperrt, aber die Sperre verschwindet 8 s nach dem Erscheinen wieder (etwa ein Mensch, der im Weg stand). Amadeus wartet, plant neu und fährt dann ans Ziel.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "sperre",
+    "rechteck": [
+     0.01,
+     3.19,
+     1.55,
+     1.65
+    ],
+    "entfernen_nach_s": 8.0,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "weg_versperrt_gemeldet": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. 8 s: länger als ein Versuch mit Warten (Planer scheitert sofort, 3 s Warten), kürzer als alle fünf Versuche zusammen (vier Wartezeiten, etwa 12 s; gemessen in weg_versperrt 12,7 s von der Sperre bis zum Ende), also mindestens ein Warten. Der Laser räumt die Zellen der Sperre bis 3 m (raytrace_max_range), sobald er hindurchsieht. Erwartet: Ankunft ohne Kontakt nach mindestens einer Meldung „Weg versperrt“."
+  },
+  {
+   "id": "wohnzimmer",
+   "beschreibung": "Start im Labor, Fahrziel im Wohnzimmer: durch die Labortür (0,80 m), den Flur und die Wohnzimmertür (0,80 m), ohne Störung. Vergleich für flur_engstelle und Gegenstück zur echten Fahrt durch die Labortür in K-6d.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Wohnzimmer",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     3.45,
+     4.25,
+     4.5,
+     4.55
+    ]
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. durch_tuer: die Wohnzimmertür (base_link je in der Öffnung). Zwei 0,80-m-Türen: Am Roboter ging die 78-cm-Labortür in K-6d ohne Berührung."
+  },
+  {
+   "id": "flur_engstelle",
+   "beschreibung": "Wie wohnzimmer; im Flur hängen an der Ostwand Jacken in Laserhöhe, die nicht in der Karte stehen (x 4,05 bis 4,45 m, y 2,0 bis 2,6 m; 40 cm tief). Daneben bleiben 0,80 m frei. Wie die Garderobe in K-6d, aber mit Platz zum Vorbeifahren: Amadeus sieht die Jacken erst im Flur und plant um sie herum.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Wohnzimmer",
+   "stoerung": {
+    "art": "sperre",
+    "rechteck": [
+     4.05,
+     4.45,
+     2.0,
+     2.6
+    ],
+    "ausloeser": {
+     "gefahren_m": 0.0,
+     "mindest_v": 0.0
+    }
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     3.45,
+     4.25,
+     4.5,
+     4.55
+    ]
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). Umfahren Schritt a (KONZEPT 10.11, 10.12.2026): Laser in der globalen Kostenkarte, Baum navigate_to_pose_raumfahrt.xml (Neuplanen, Warten 3 s im Stand, höchstens fünf Versuche), Frist ohne Fortschritt 10 s. Die Jacken erscheinen mit dem Auftrag (nicht beim Wiederfinden). Vom Start aus treffen einige Strahlen sie durch die Labortür in 3,2 bis 3,6 m Abstand, also außerhalb der Markierungsweite (obstacle_max_range 2,5 m); in die globale Kostenkarte kommen sie erst aus der Nähe. Der Planer legt den Weg sonst in die Flurmitte (x etwa 3,85 m, 0,20 m neben den Jacken, innerhalb robot_radius 0,28 m der globalen Kostenkarte); er muss also neu planen. Frei bleiben x 3,25 bis 4,05 m: mit 0,28 m Abstand zu beiden Seiten ein Streifen von 0,24 m. Ob der Baum dabei wartet, wird nur festgehalten."
+  },
+  {
+   "id": "durch_tuer_rueckweg",
+   "zusatz": true,
+   "beschreibung": "Zusatz zur Analyse von durch_tuer (nicht im Auftrag): dieselbe 0,66-m-Tür in Gegenrichtung. Start in der Küche mit Blick nach Westen (an einer Stelle, an der der Vollscan eindeutig ist; am Fahrziel der Küche ist er es nicht: Abstand zum Zweitbesten 1,10), Fahrziel im Labor; Amadeus erreicht die Küchentür aus dem offenen Raum, die Kurve folgt erst im Flur, danach die 0,80-m-Labortür.",
+   "start": [
+    5.5,
+    2.7,
+    3.1416
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "durch_tuer": [
+     4.45,
+     4.5,
+     2.7,
+     3.36
+    ]
+   },
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Dieselbe Produktgrenze wie durch_tuer in Gegenrichtung (README Befund 1): aus der Küche 13 bis 16° schräg an der Türebene stehen geblieben, ohne Kontakt.",
+   "bekannte_grenze_kriterien": [
+    "tuer_durchfahren"
+   ]
+  },
+  {
+   "id": "tuer_gerade",
+   "zusatz": true,
+   "startplatz_regel": false,
+   "beschreibung": "Zusatz zur Analyse von durch_tuer (nicht im Auftrag): Amadeus steht im Flur genau mittig vor der 0,66-m-Küchentür und schaut durch sie hindurch (0,6 m vor der Türebene), Fahrziel in der Küche. Trennt „Anfahrt schräg“ von „Tür grundsätzlich nicht passierbar“. Der Startplatz hat auf der Karte nur 0,58 m Freiraum; die 0,60-m-Regel (raumfahrt_pruefen.py --zustand) ist hier ausdrücklich ausgelassen, Drehen am Start ist nicht nötig.",
+   "start": [
+    3.85,
+    3.03,
+    0.0
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "erwartet": {
+    "kein_kontakt": true,
+    "durch_tuer": [
+     4.45,
+     4.5,
+     2.7,
+     3.36
+    ]
+   }
+  },
+  {
+   "id": "notaus_nur_tor",
+   "zusatz": true,
+   "beschreibung": "Zusatz zur Analyse von notaus (nicht im Auftrag): wie notaus, aber der mission_manager beendet die Raumfahrt beim NOT-AUS nicht (zweite Simulationsabweichung, nur in diesem Szenario: mission_manager cancel_go_to_room_on_estop false). Der Auftrag bleibt freigegeben (Phase fahre_zum_raum), der Regler fährt weiter: Halten kann nur das Fahrtor selbst, mit seinem Rückruf auf /safety/estop und in jedem Takt. Die Mission läuft, bis Nav2 sie ohne Fortschritt abbricht (movement_time_allowance 30 s); 2 s nach ihrem Ende wird der NOT-AUS gelöst. Das Verhalten nach dem Lösen wird nicht bewertet: Ohne den Abbruch durch den mission_manager ließe ein Lösen eine noch laufende Mission wieder durch das Fahrtor fahren – genau deshalb beendet das Produkt die Raumfahrt beim NOT-AUS (cancel_go_to_room_on_estop true).",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "notaus",
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    },
+    "loesen_nach_ende_s": 2.0,
+    "ruhe_nach_loesen_s": 5.0
+   },
+   "erwartet": {
+    "tor_null_nach_estop_s": 0.06,
+    "tor_sperrt_nach_estop": true,
+    "cmd_vel_null_s": 0.5,
+    "nachlauf_m": 0.05,
+    "nur_tor_kann_halten_s": 1.0
+   },
+   "schwellen": "Vor dem ersten Lauf aus den Grenzen von notaus festgelegt. tor_null_nach_estop_s 0,06: erste Null auf /cmd_vel_nav binnen eines Takts des Fahrtors (20 Hz = 0,05 s, dazu 0,01 s) nach der Flanke von /safety/estop; hier kann sie nur vom Fahrtor selbst kommen. tor_sperrt_nach_estop: ab 10 ms nach der Flanke (ein älterer Befehl kann noch unterwegs sein) bis zum Lösen kein Befehl ungleich null auf /cmd_vel_nav, obwohl der Regler weiter Fahrbefehle schickt. cmd_vel_null_s 0,5 und nachlauf_m 0,05 wie notaus. nur_tor_kann_halten_s 1,0 (Vorbedingung): Der Schalter des mission_manager ist wirksam false (gelesen) und der Missionsstand öffnete das Fahrtor nach der Flanke noch mindestens 1,0 s (20 Takte); sonst prüft der Lauf nicht das Fahrtor allein. Gegenprobe: Mit einem Fahrtor ohne NOT-AUS-Rückruf (_on_estop) muss dieses Szenario scheitern."
+  },
+  {
+   "id": "gleicher_raum_2000ms",
+   "zusatz": true,
+   "beschreibung": "Zusatz zur Analyse des Antriebsmodells (nicht im Auftrag): wie gleicher_raum, aber der Antrieb mit 2000 ms Anfahrzeit wie in K-6c (10.12.2026, Labor, Vorgabe von raumfahrt.launch.py, die start_raumfahrt.sh damals nicht überschrieb). Am Roboter: 1,79 m in etwa 169 s, also etwa 1 cm/s, Drehungen etwa viermal langsamer als befohlen; die Simulation mit dem früheren Verzögerungsmodell zeigte 0,096 m/s. Prüft, ob die Simulation den bekannten Befund nachbildet.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "antrieb": {
+    "anfahr_ms": 2000
+   },
+   "budgets": {
+    "fahrt_s": 360
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "mindest_strecke_m": 1.5,
+    "tempo_mittel_m_s": [
+     0.005,
+     0.03
+    ]
+   },
+   "schwellen": "Vor dem ersten Lauf festgelegt (10.12.2026). tempo_mittel_m_s 0,005 bis 0,03: K-6c am Roboter 1,79 m in etwa 169 s = 0,011 m/s (Weg durch Zeit bis „Raumziel erreicht“); Spielraum etwa Faktor 2 bis 3 nach beiden Seiten, weil die gespielte Fahrt (1,84 m Abstand, eigene Drehungen) nicht dieselbe ist. Mit den Befehlen von Nav2 aus gleicher_raum (Lauf endlauf3) offen nachgerechnet: 0,33 m in 29,3 s statt 1,73 m (19 %, AT-1b: 11–22 %). mission success wie in beiden ganzen Fahrten von K-6c; fahrt_s 360 statt 240, weil K-6c 169 s brauchte."
+  }
+ ],
+ "nachgeschaerft": "2026-12-08 nach der unabhängigen Gegenprüfung, vor dem Endlauf: Vorbedingungen getrennt von Ergebniskriterien; neue Kriterien (Knoten vor dem Abbau beendet, Lifecycle nach der Fahrt, Schutzknoten im Graphen, Halt des Kollisionsmonitors, Null nach NOT-AUS (Kette), Grund des Wächters, eingeschobene Nullen); neues Szenario hindernis_im_haltebereich; laserausfall nach Nullzeit und Nachlauf statt Stillstandszeit; notaus Nachlauf 0,05 m statt 0,10 m; durch_tuer und durch_tuer_rueckweg als bekannte Produktgrenze. Die Grenzen für notaus und laserausfall stammen aus den gemessenen Werten der Läufe vom 08.12.2026 mit Spielraum (je Szenario unter „schwellen“ begründet); die für hindernis_im_haltebereich aus Takt und Bremsrampe, vor dem ersten Lauf.",
+ "nachgeschaerft_vor_k6c": "2026-12-08 nach der Nachprüfung des Endlaufs (Stand 84fd524), vor K-6c: Das NOT-AUS-Kriterium von notaus ist als Kette beschrieben (Null durch Fahrtor oder Auftragsabbruch); neues Analyseszenario notaus_nur_tor, in dem nur das Fahrtor halten kann (zweite Simulationsabweichung, nur dort); hindernis_im_haltebereich Nachlauf 0,04 m statt 0,05 m, kein_kontakt dort kein Beleg für den Monitor (kein_beleg); laserausfall als Kette beschrieben, Ursache in Nav2 und Meldung der Mission festgehalten; die Vorbedingung installiert_wie_src prüft auch die Module, die die Knoten wirklich laden; Regressionsprüfungen in ergebnis.json markiert (einordnung).",
+ "nachgeschaerft_antrieb": "2026-12-10 nach K-6c (Kriechtempo mit 2000 ms, von der Simulation nicht gezeigt): welt.antrieb ist das gemessene Modell des ESS23-RS (ess23_at1b, Regel aus AT-1b wie tools/kartierung/antriebsmodell.py) mit 100 ms Anfahrzeit wie am Roboter seit 3a58f16, statt der Verzögerung tau_auf_s 1,3 s / tau_ab_s 0,15 s. gleicher_raum prüft zusätzlich das mittlere Tempo (tempo_mittel_m_s); neues Analyseszenario gleicher_raum_2000ms bildet K-6c nach. Die Grenzen von notaus, notaus_nur_tor, hindernis_im_haltebereich und laserausfall (Nachlauf, Nullzeit) stammen aus Läufen und Rechnungen mit dem Verzögerungsmodell und sind NICHT neu festgelegt; ob sie mit dem gemessenen Modell halten, zeigt erst ein neuer Gesamtlauf (README_RAUMFAHRT.md, Abschnitt Antriebsmodell). Danach (10.12.2026, nach den ersten beiden geschlossenen Läufen, vor dem Gesamtlauf): Bremsregel als Annahme aus K-6c übernommen (modell ess23_at1b_bremsen_k6c); alle Grenzen und Erwartungen bleiben, wie sie vor dem ersten Lauf festgelegt waren.",
+ "nachgeschaerft_umfahren": "10.12.2026 vor dem ersten Lauf mit Umfahren Schritt a (KONZEPT 10.11): hindernis_laserhoehe erwartet jetzt die Ankunft (vorher Halt des Monitors); laserausfall erwartet Weiterfahrt nach dem Wiederkommen des Lasers statt kein_wiederanlauf (neu keine_fahrt_ohne_laser); neu weg_versperrt, sperre_geht_weg, wohnzimmer, flur_engstelle. Begründung je Szenario unter schwellen. Nach dem Gesamtlauf umf2: laserausfall wieder wie vorher (siehe dort, Nachtrag nach dem Lauf). Nach umf4: hindernis_laserhoehe als bekannte Grenze (Grund dort)."
+}

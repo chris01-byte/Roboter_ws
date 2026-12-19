@@ -1,0 +1,488 @@
+"""Knoten tuerweg_planer in der Betriebsart einparken (KONZEPT 10.32).
+
+Gegen einen nachgestellten Planer (Aktion und Dienst is_path_valid unter
+planer/...) und eine nachgestellte Lage (TF map -> base_link). Grundriss wie in
+test_einparken.py: Flur mit enger Tür nach Norden, erfunden."""
+import json
+import math
+import sys
+import threading
+import time
+from pathlib import Path as Pfad
+
+import pytest
+
+sys.path.insert(0, str(Pfad(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Pfad(__file__).resolve().parent))
+
+rclpy = pytest.importorskip('rclpy')
+pytest.importorskip('nav2_msgs')
+tf2_ros = pytest.importorskip('tf2_ros')
+
+from action_msgs.msg import GoalStatus  # noqa: E402
+from geometry_msgs.msg import TransformStamped  # noqa: E402
+from nav2_msgs.action import ComputePathToPose  # noqa: E402
+from nav2_msgs.srv import IsPathValid  # noqa: E402
+from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
+from rclpy.action import ActionClient, ActionServer, CancelResponse  # noqa: E402
+from rclpy.callback_groups import ReentrantCallbackGroup  # noqa: E402
+from rclpy.executors import MultiThreadedExecutor  # noqa: E402
+from rclpy.node import Node  # noqa: E402
+from rclpy.parameter import Parameter  # noqa: E402
+from std_msgs.msg import String  # noqa: E402
+
+from robot_navigation import einparken as ep  # noqa: E402
+from robot_navigation import tuerweg as tw  # noqa: E402
+from robot_navigation import tuerweg_planer as tp  # noqa: E402
+from test_einparken import START, TUER_X, ZIEL, flur, setze, weg_um_die_ecke  # noqa: E402
+from test_tuerweg_planer import FEST, raster_nachricht  # noqa: E402
+
+
+class PlanerNachgestellt(Node):
+    """Planer: vom Start (sonst der jetzigen Lage) zum Ziel; der volle Weg aus
+    START schneidet die Ecke (wie ein Planer), jeder andere ist gerade. Dazu
+    der Dienst is_path_valid mit fester Antwort."""
+
+    def __init__(self):
+        super().__init__('planer_nachgestellt')
+        self.jetzt = START
+        self.versperrt = lambda start, ziel: False    # dann scheitert der Planer
+        self.aufrufe = []
+        self.gueltig = True
+        self.pruefungen = 0
+        gruppe = ReentrantCallbackGroup()
+        ActionServer(self, ComputePathToPose, tp.PLANER_AKTION, execute_callback=self._planen,
+                     callback_group=gruppe, cancel_callback=lambda _g: CancelResponse.ACCEPT)
+        self.dienst = self.create_service(IsPathValid, tp.PLANER_PFAD_GUELTIG, self._pruefen,
+                                          callback_group=gruppe)
+
+    def _planen(self, auftrag):
+        a = auftrag.request
+        start = (a.start.pose.position.x, a.start.pose.position.y) if a.use_start else None
+        ziel = (a.goal.pose.position.x, a.goal.pose.position.y)
+        self.aufrufe.append((start, ziel))
+        if self.versperrt(start, ziel):
+            auftrag.abort()
+            return ComputePathToPose.Result()
+        von = start or self.jetzt
+        if von == START and ziel == ZIEL:
+            punkte = weg_um_die_ecke()
+        else:
+            punkte = tw.gerade(von, ziel)
+        pfad = Path()
+        pfad.header.frame_id = 'map'
+        for xy in punkte:
+            pfad.poses.append(tp.lage(xy, 'map', pfad.header.stamp))
+        auftrag.succeed()
+        return ComputePathToPose.Result(path=pfad)
+
+    def _pruefen(self, _anfrage, antwort):
+        self.pruefungen += 1
+        antwort.is_valid = self.gueltig
+        return antwort
+
+
+class Anlage:
+    def __init__(self, art='einparken', mit_tf=True, toleranz_xy=0.15):
+        self.knoten = tp.TuerwegPlaner(parameter_overrides=[
+            Parameter('art', value=art), Parameter('ziel_toleranz_xy', value=toleranz_xy),
+            Parameter('ziel_toleranz_gier', value=0.15)])
+        self.planer = PlanerNachgestellt()
+        self.hilfe = Node('pruefer')
+        self.karte_pub = self.hilfe.create_publisher(OccupancyGrid, tp.KARTE_THEMA, FEST)
+        self.kosten_pub = self.hilfe.create_publisher(OccupancyGrid, tp.KOSTENKARTE_THEMA, FEST)
+        # Lage laufend auf /tf (20 Hz), wie die Lokalisierung
+        self.tf = tf2_ros.TransformBroadcaster(self.hilfe) if mit_tf else None
+        self._lage = None
+        self.drehen_bis = 0.0             # bis dahin dreht der Roboter (monotone Zeit)
+        self.drehrate = 0.0               # rad/s
+        if mit_tf:
+            self.hilfe.create_timer(0.05, self._lage_senden)
+        self.stand = []
+        self.hilfe.create_subscription(String, tp.STAND_THEMA,
+                                       lambda m: self.stand.append(json.loads(m.data)), FEST)
+        self.kunde = ActionClient(self.hilfe, ComputePathToPose, tp.AKTION)
+        self.pruef_kunde = self.hilfe.create_client(IsPathValid, tp.PFAD_GUELTIG)
+        self.ausf = MultiThreadedExecutor(num_threads=8)
+        for n in (self.knoten, self.planer, self.hilfe):
+            self.ausf.add_node(n)
+        self.faden = threading.Thread(target=self.ausf.spin, daemon=True)
+        self.faden.start()
+        assert self.kunde.wait_for_server(timeout_sec=10.0)
+
+    def warte(self, bedingung, frist_s=10.0):
+        ende = time.monotonic() + frist_s
+        while time.monotonic() < ende:
+            if bedingung():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def karten(self, d_karte, d_kosten=None):
+        self.karte_pub.publish(raster_nachricht(d_karte))
+        assert self.warte(lambda: self.knoten._karte is not None)
+        vorher = self.knoten._kosten_zeit
+        self.kosten_pub.publish(raster_nachricht(d_kosten if d_kosten is not None else d_karte))
+        assert self.warte(lambda: self.knoten._kosten_zeit not in (None, vorher))
+
+    def _lage_senden(self):
+        if self._lage is None:
+            return
+        if time.monotonic() < self.drehen_bis:
+            x, y, g = self._lage
+            self._lage = (x, y, g + self.drehrate * 0.05)
+        x, y, gier = self._lage
+        t = TransformStamped()
+        t.header.frame_id, t.child_frame_id = 'map', 'base_link'
+        t.header.stamp = self.hilfe.get_clock().now().to_msg()
+        t.transform.translation.x, t.transform.translation.y = float(x), float(y)
+        t.transform.rotation.z, t.transform.rotation.w = math.sin(gier / 2), math.cos(gier / 2)
+        self.tf.sendTransform(t)
+
+    def lage(self, x, y, gier):
+        """Roboter an (x, y, gier); der nachgestellte Planer startet dort."""
+        self._lage = (x, y, gier)
+        self.planer.jetzt = (x, y)
+        assert self.warte(lambda: self.knoten._roboterlage('map') is not None
+                          and math.hypot(self.knoten._roboterlage('map')[0] - x,
+                                         self.knoten._roboterlage('map')[1] - y) < 1e-6
+                          and abs(self.knoten._roboterlage('map')[2] - gier) < 1e-6)
+
+    def plane(self, ziel=ZIEL, gier_ziel=0.7):
+        g = ComputePathToPose.Goal()
+        g.goal = tp.lage(ziel, 'map', self.hilfe.get_clock().now().to_msg(), gier_ziel)
+        g.planner_id = 'GridBased'
+        senden = self.kunde.send_goal_async(g)
+        assert self.warte(senden.done)
+        griff = senden.result()
+        assert griff.accepted
+        ergebnis = griff.get_result_async()
+        assert self.warte(ergebnis.done, 20.0)
+        return ergebnis.result()
+
+    def gueltig(self, pfad):
+        assert self.pruef_kunde.wait_for_service(timeout_sec=5.0)
+        z = self.pruef_kunde.call_async(IsPathValid.Request(path=pfad))
+        assert self.warte(z.done)
+        return z.result().is_valid
+
+    def ende(self):
+        self.ausf.shutdown()
+        for n in (self.knoten, self.planer, self.hilfe):
+            n.destroy_node()
+
+
+@pytest.fixture
+def anlage(request):
+    rclpy.init()
+    a = Anlage(**getattr(request, 'param', {}))
+    try:
+        yield a
+    finally:
+        a.ende()
+        rclpy.shutdown()
+
+
+def punkte(antwort):
+    return [(q.pose.position.x, q.pose.position.y) for q in antwort.result.path.poses]
+
+
+def gier(pose):
+    return tp.gier_aus(pose.pose.orientation)
+
+
+def test_unbekannte_art_startet_nicht():
+    rclpy.init()
+    try:
+        with pytest.raises(ValueError, match='art'):
+            tp.TuerwegPlaner(parameter_overrides=[Parameter('art', value='quer')])
+    finally:
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('anlage', [{'art': 'gerade', 'mit_tf': False}], indirect=True)
+def test_art_gerade_bietet_den_dienst_nicht_an(anlage):
+    assert not anlage.pruef_kunde.wait_for_service(timeout_sec=1.0)
+    assert anlage.knoten.art == 'gerade'
+
+
+def _etappe_zum_parkpunkt(anlage):
+    d = flur()
+    anlage.karten(d)
+    anlage.lage(*START, 0.0)
+    antwort = anlage.plane()
+    return d, antwort
+
+
+def test_etappe_endet_am_parkpunkt_und_zeigt_zur_tuer(anlage):
+    _d, antwort = _etappe_zum_parkpunkt(anlage)
+    p = punkte(antwort)
+    etappe = anlage.knoten._etappe
+    assert etappe is not None
+    park = etappe['park']['park']
+    # letzter Wegpunkt: um die Zieltoleranz hinter dem Parkpunkt, in Ankunftsrichtung
+    # (den Flur entlang nach Osten), Blick zur Tür (Norden)
+    assert p[-1] == pytest.approx((park[0] + 0.15, park[1]), abs=0.01)
+    assert park[0] == pytest.approx(TUER_X, abs=0.03)
+    assert gier(antwort.result.path.poses[-1]) == pytest.approx(math.pi / 2, abs=1e-6)
+    # Weg: vom Start den Flur entlang, nirgends durch die Tür
+    assert p[0] == pytest.approx(START) and max(y for _x, y in p) < 2.0
+    # Planer: einmal der volle Weg, einmal bis zum Parkpunkt
+    assert anlage.planer.aufrufe[-1][1] == pytest.approx(park)
+    assert anlage.warte(lambda: anlage.stand and anlage.stand[-1]['etappen_parkpunkt'] == 1)
+    assert anlage.stand[-1]['art'] == 'einparken'
+    assert anlage.stand[-1]['letzter']['ergebnis'] == 'einparken'
+
+
+def test_beendete_etappe_gilt_als_erledigt_sonst_fragt_er_den_planer(anlage):
+    _d, antwort = _etappe_zum_parkpunkt(anlage)
+    pfad = antwort.result.path
+    # unterwegs: der Planer entscheidet
+    assert anlage.gueltig(pfad) is True
+    anlage.planer.gueltig = False
+    assert anlage.gueltig(pfad) is False
+    anlage.planer.gueltig = True
+    vorher = anlage.planer.pruefungen
+    # am Parkpunkt, aber noch nicht zur Tür gedreht: der Planer entscheidet
+    park = anlage.knoten._etappe['park']['park']
+    anlage.lage(park[0], park[1], 0.0)
+    assert anlage.gueltig(pfad) is True
+    assert anlage.planer.pruefungen == vorher + 1
+    # zur Tür gedreht: erledigt, ohne den Planer zu fragen
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.1)
+    assert anlage.gueltig(pfad) is False
+    assert anlage.planer.pruefungen == vorher + 1
+    assert anlage.warte(lambda: anlage.knoten._zaehler['etappe_erledigt'] == 1)
+    # ein anderer Weg bleibt Sache des Planers: ein Punkt weniger (anderes Ende) ...
+    anders = Path(header=pfad.header, poses=list(pfad.poses)[:-1])
+    assert anlage.gueltig(anders) is True
+    # ... gleich viele Punkte, aber ein anderes Ende ...
+    anders = Path(header=pfad.header, poses=list(pfad.poses)[:-1] + [pfad.poses[-2]])
+    assert anlage.gueltig(anders) is True
+    # ... dasselbe Ende, aber ein Punkt weniger davor
+    anders = Path(header=pfad.header, poses=list(pfad.poses)[1:])
+    assert anlage.gueltig(anders) is True
+
+
+def test_nach_dem_parken_gerade_hindurch_und_weiter_zum_ziel(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    antwort = anlage.plane(gier_ziel=0.7)
+    p = punkte(antwort)
+    # gerade vom Parkpunkt auf der Achse bis hinter die Tür, dann zum Ziel
+    hinter = park['hinter']
+    k = min(range(len(p)), key=lambda i: math.hypot(p[i][0] - hinter[0], p[i][1] - hinter[1]))
+    assert math.hypot(p[k][0] - hinter[0], p[k][1] - hinter[1]) < 1e-6
+    assert all(abs(x - TUER_X) < 0.03 for x, _y in p[:k + 1])
+    assert p[-1] == pytest.approx(ZIEL)
+    assert gier(antwort.result.path.poses[-1]) == pytest.approx(0.7, abs=1e-6)
+    assert anlage.knoten._etappe is None
+    assert anlage.warte(lambda: anlage.stand and anlage.stand[-1]['etappen_hindurch'] == 1)
+    assert anlage.stand[-1]['letzter']['hindurch'] is True
+
+
+def test_am_parkpunkt_erst_planen_wenn_er_still_steht(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']['park']
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.12)
+    # der Antrieb läuft nach: noch 1 s mit 0,1 rad/s weiter
+    anlage.drehrate, anlage.drehen_bis = 0.1, time.monotonic() + 1.0
+    beginn = time.monotonic()
+    antwort = anlage.plane()
+    dauer = time.monotonic() - beginn
+    assert dauer >= 0.9
+    # geplant aus der Lage, in der er still steht: gerade hindurch
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True)
+    assert punkte(antwort)[0] == pytest.approx(park, abs=0.01)
+
+
+def test_steht_er_nicht_still_wird_nach_der_frist_trotzdem_geplant(anlage, monkeypatch):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    monkeypatch.setattr(tp, 'RUHE_FRIST_S', 0.6)
+    park = anlage.knoten._etappe['park']['park']
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.05)
+    anlage.drehrate, anlage.drehen_bis = 0.05, time.monotonic() + 30.0
+    beginn = time.monotonic()
+    anlage.plane()
+    assert 0.5 <= time.monotonic() - beginn < 5.0
+
+
+def test_unterwegs_wartet_er_nicht(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    anlage.drehrate, anlage.drehen_bis = 0.3, time.monotonic() + 30.0
+    beginn = time.monotonic()
+    anlage.plane()                       # Roboter noch am Start: kein Parkpunkt erreicht
+    assert time.monotonic() - beginn < 0.5 + 2.0
+
+
+def test_drehung_steckt_fest_dann_erledigt_wenn_er_still_steht(anlage, monkeypatch):
+    _d, antwort = _etappe_zum_parkpunkt(anlage)
+    pfad = antwort.result.path
+    monkeypatch.setattr(tp, 'FEST_S', 0.8)
+    park = anlage.knoten._etappe['park']['park']
+    # 14 Grad Restwinkel (über der Zielprüfung, unter der Grenze des Reglers)
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.25)
+    anlage.drehrate, anlage.drehen_bis = 0.0, 0.0
+    assert anlage.gueltig(pfad) is True                # noch nicht lange genug still
+    time.sleep(1.2)
+    assert anlage.gueltig(pfad) is False               # steht still: erledigt
+    # und der nächste Weg geht hindurch
+    anlage.plane()
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True)
+
+
+def test_drehung_unterwegs_oder_zu_schraeg_nicht_erledigt(anlage, monkeypatch):
+    _d, antwort = _etappe_zum_parkpunkt(anlage)
+    pfad = antwort.result.path
+    monkeypatch.setattr(tp, 'FEST_S', 0.8)
+    park = anlage.knoten._etappe['park']['park']
+    # dreht noch langsam (0,02 rad/s), Restwinkel zwischen Zielprüfung und Grenze: nicht still
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.29)
+    anlage.drehrate, anlage.drehen_bis = 0.02, time.monotonic() + 30.0
+    time.sleep(1.2)
+    assert anlage.gueltig(pfad) is True
+    # steht still, aber 20 Grad schräg: der Regler müsste auf der Stelle drehen
+    anlage.drehrate, anlage.drehen_bis = 0.0, 0.0
+    anlage.lage(park[0], park[1], math.pi / 2 - 0.35)
+    time.sleep(1.2)
+    assert anlage.gueltig(pfad) is True
+
+
+def test_am_parkpunkt_noch_nicht_gedreht_dieselbe_etappe_ab_hier(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    etappe = anlage.knoten._etappe
+    park = etappe['park']['park']
+    anlage.lage(park[0], park[1], 0.0)
+    aufrufe = len(anlage.planer.aufrufe)
+    antwort = anlage.plane()
+    p = punkte(antwort)
+    # vom Roboter zum selben letzten Wegpunkt, überall Blick zur Tür
+    assert p[0] == pytest.approx(park) and p[-1] == pytest.approx(etappe['ende'])
+    assert all(gier(q) == pytest.approx(math.pi / 2, abs=1e-6)
+               for q in antwort.result.path.poses)
+    neu = anlage.knoten._etappe
+    assert neu['ende'] == etappe['ende'] and neu['punkte'] == len(p)
+    # dieser Weg gilt als die Etappe: gedreht ist sie erledigt
+    anlage.lage(park[0], park[1], math.pi / 2)
+    assert anlage.gueltig(antwort.result.path) is False
+    # nur der volle Weg wurde geplant (der Knoten fragt den Planer immer zuerst)
+    assert len(anlage.planer.aufrufe) == aufrufe + 1
+    assert anlage.warte(lambda: anlage.stand and anlage.stand[-1]['letzter'].get('drehen'))
+
+
+def test_neu_geplant_kurz_vor_dem_parkpunkt_dann_weiter_dorthin(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    etappe = anlage.knoten._etappe
+    park = etappe['park']['park']
+    jetzt = (park[0] - 0.15, park[1])           # 0,57 m von der Türmitte: „nah“
+    anlage.lage(jetzt[0], jetzt[1], 0.0)
+    antwort = anlage.plane()
+    p = punkte(antwort)
+    assert anlage.knoten._etappe is not None
+    assert anlage.knoten._etappe['park']['park'] == pytest.approx(park, abs=0.01)
+    assert p[-1] == pytest.approx((park[0] + 0.15, park[1]), abs=0.01)
+    assert max(y for _x, y in p) < 2.0
+
+
+def test_anderes_ziel_hinter_derselben_tuer_gilt_nicht_als_geparkt(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']['park']
+    anlage.lage(park[0], park[1], math.pi / 2)
+    antwort = anlage.plane(ziel=(3.3, 3.5))
+    # nicht dieselbe Fahrt: nicht hindurch, sondern eine neue Etappe zum Parkpunkt
+    assert max(y for _x, y in punkte(antwort)) < 2.0
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is False
+                        and anlage.stand[-1]['letzter'].get('park'))
+
+
+def test_geparkt_hindurch_auch_wenn_der_planer_nicht_durch_die_tuer_findet(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    # der Planer findet vom Roboter aus keinen Weg (Kreis zu breit für die Tür),
+    # ab hinter der Tür schon
+    anlage.planer.versperrt = lambda start, ziel: start is None
+    antwort = anlage.plane()
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    p = punkte(antwort)
+    assert p[0] == pytest.approx(park['park'], abs=0.01) and p[-1] == pytest.approx(ZIEL)
+    assert all(abs(x - TUER_X) < 0.03 for x, y in p if y < park['hinter'][1])
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True)
+    # Gegenprobe: ohne Parkpunkt scheitert er wie der Planer
+    anlage.knoten._etappe = None
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+
+
+def test_geparkt_aber_tuer_versperrt_dann_wie_der_planer(anlage):
+    d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    k = d.copy()
+    setze(k, TUER_X - 0.05, TUER_X + 0.05, 2.3, 2.4, 100)      # Kiste in der Tür
+    anlage.karten(d, k)
+    anlage.planer.versperrt = lambda start, ziel: start is None
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+
+
+def test_anderes_ziel_vergisst_die_etappe(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']['park']
+    anlage.lage(park[0], park[1], math.pi / 2)
+    # neues Ziel im Flur: keine Tür auf dem Weg, der Weg des Planers
+    antwort = anlage.plane(ziel=(5.0, 1.55))
+    assert punkte(antwort)[-1] == pytest.approx((5.0, 1.55))
+    assert anlage.knoten._etappe is None
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter']['ergebnis'] == 'planer')
+
+
+@pytest.mark.parametrize('anlage', [{'mit_tf': False}], indirect=True)
+def test_ohne_lage_der_weg_des_planers(anlage):
+    anlage.karten(flur())
+    antwort = anlage.plane()
+    assert punkte(antwort) == pytest.approx(weg_um_die_ecke())
+    assert anlage.knoten._etappe is None
+    assert anlage.warte(lambda: anlage.stand
+                        and anlage.stand[-1]['letzter']['grund'] == tp.GRUND_OHNE_LAGE)
+
+
+@pytest.mark.parametrize('anlage', [{'toleranz_xy': 0.30}], indirect=True)
+def test_ankunft_nicht_frei_dann_ohne_einparken(anlage):
+    # Mit 0,15 m Zieltoleranz liegt die Ankunft ganz im Drehkreis; mit 0,30 m
+    # reicht sie darüber hinaus: Wand quer im Flur 0,575 m hinter der Achse
+    # (Drehkreis frei), aber im Streifen bis 0,30 + 0,33 m
+    d = flur()
+    setze(d, TUER_X + 0.56, TUER_X + 0.64, 1.0, 2.1, 100)
+    anlage.karten(d)
+    anlage.lage(*START, 0.0)
+    antwort = anlage.plane()
+    assert punkte(antwort) == pytest.approx(weg_um_die_ecke())
+    assert anlage.knoten._etappe is None
+    befund = anlage.stand[-1]['letzter']['engstellen']
+    assert any(e.get('bleibt') == ep.GRUND_AUSGESCHLOSSEN for e in befund)
+
+
+def test_ohne_antwort_des_planers_gilt_der_weg_als_ungueltig(anlage, monkeypatch):
+    _d, antwort = _etappe_zum_parkpunkt(anlage)
+    monkeypatch.setattr(tp, 'PRUEF_FRIST_S', 0.3)
+    anlage.planer.destroy_service(anlage.planer.dienst)
+    assert anlage.gueltig(antwort.result.path) is False
+
+
+def test_fehler_in_der_regel_dann_weg_des_planers(anlage, monkeypatch):
+    anlage.karten(flur())
+    anlage.lage(*START, 0.0)
+
+    def kaputt(*_a, **_k):
+        raise RuntimeError('kaputt')
+    monkeypatch.setattr(ep, 'einparken_plan', kaputt)
+    antwort = anlage.plane()
+    assert punkte(antwort) == pytest.approx(weg_um_die_ecke())
+    assert anlage.knoten._etappe is None
+
+
+def test_befund_text_nennt_einparken_und_hindurch():
+    assert tp.befund_text([{'breite_m': 0.69, 'park': [0, 0], 'hinter': [0, 1]},
+                           {'breite_m': 0.66, 'mitte': [1, 1], 'durch': True},
+                           {'breite_m': 0.87, 'bleibt': ep.GRUND_BREIT}]) == (
+        f'0,69 m einparken; 0,66 m hindurch; 0,87 m {ep.GRUND_BREIT}')

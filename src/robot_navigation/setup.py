@@ -26,10 +26,22 @@ setup(
         'console_scripts': [
             'cmd_vel_mission_gate = '
             'robot_navigation.cmd_vel_mission_gate:main',
+            'stage3_motion_diagnostic = '
+            'robot_navigation.stage3_motion_diagnostic:main',
             'localization_guard = '
             'robot_navigation.localization_guard:main',
             'global_scan_localizer = '
             'robot_navigation.global_scan_localizer:main',
+            'rueckfahr_kontur = '
+            'robot_navigation.rueckfahr_kontur:main',
+            'monitor_kontur = '
+            'robot_navigation.monitor_kontur:main',
+            'localization_look_around = '
+            'robot_navigation.localization_look_around:main',
+            'freikommen = '
+            'robot_navigation.freikommen:main',
+            'tuerweg_planer = '
+            'robot_navigation.tuerweg_planer:main',
         ],
     },
 )

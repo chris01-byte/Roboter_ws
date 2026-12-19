@@ -53,6 +53,58 @@ hinzu:
 - `semantic_map.status_age_seconds` und `stale_timeout_seconds`: Frische des
   ausschließlich vorbereitenden Raumziels.
 
+## Standortzustand (Paket Wiederfinden, Stufe `pruefen`)
+
+Schalter `report_localization_state` (Vorgabe `false`). Mit `false` abonniert,
+meldet und entscheidet der Dienst wie vor dem Paket; neu ist nur dieser
+Parameter (Referenz `test_referenz_stand_missionsdienst.py`). Mit `true`
+(verlangt `require_localization_for_real_go_to_room:=true`):
+
+- liest der Dienst `/localization/status_json` des `localization_guard`
+  (Parameter `localization_status_topic`, Frist `localization_status_timeout_s`
+  2,0 s = Frist der laufenden Lageprüfung; flüchtig abonniert). Gelesen wird
+  nur ein Status mit den Blöcken der Stufe `pruefen` (`phase`, `loss`,
+  `pose_check`); jeder andere Status heißt „Standort unbekannt“.
+- nimmt er eine neue echte Raumfahrt nur an, wenn der Status frisch ist, die
+  Phase `localized`, die Art der Freigabe `confirmed` und auch die jüngste
+  gewertete Probe `confirmed` (`pose_check.verdict`; die Art bleibt im
+  Wächter bis zur Frist nach der letzten Bestätigung `confirmed`); sonst Ablehnung
+  „Raumfahrt gesperrt: “ mit dem Standorttext. Das kommt zu allen heutigen
+  Prüfungen hinzu (NOT-AUS zuerst, `/localization/ready` weiter Pflicht) und
+  erlaubt nie, was eine von ihnen verweigert. Nur gestützt überbrückt eine
+  laufende Fahrt; aus dem Stand fährt Amadeus damit nicht los.
+- endet eine Raumfahrt, die der Takt nach `localization_loss_grace_s` ohne
+  Freigabe abbricht, nach dem Grund des Wächters beim Abbruch: „Raumfahrt
+  beendet: Standort verloren.“ (widerlegt oder ohne Fahrbefehl bewegt),
+  „… Standort nicht mehr bestätigt (Neues im Blick).“ (Lage nicht widerlegt,
+  Entscheidung 3.12 a: nie „verloren“), „… Standort nicht prüfbar (Sicht
+  verdeckt).“, „… Lageprüfung ausgefallen.“ oder „… Standortfreigabe fehlt
+  (Grund).“; kein „Weg versperrt“ in dieser Fahrt. Mit Stufe `suchen` gilt in
+  einer Verlustphase die Ursache des Falls (`relocalization.cause`), nicht
+  der technische Grund eines schon gestarteten Suchauftrags. Ein NOT-AUS
+  derselben Fahrt behält immer seine heutigen Texte.
+- hängt er ohne laufende Mission den Standorttext an `message` an
+  (`… | Standort verloren: …`); `self.message` bleibt unverändert. Der Block
+  `localization` bekommt `phase`, `release_kind`, `text`,
+  `report_age_seconds`, `report_timeout_seconds`, `report_error`.
+
+Die Texte stehen wörtlich in `execution_policy.py`. Phasen der Stufen `suchen`
+und `umsehen` (`searching`, `pausing`, `looking_around`, `needs_help`,
+`view_blocked`) liest der Dienst schon; ihre Zähler erwartet er im Block
+`relocalization` des Wächters (`failed_orders`, `orders_max`,
+`look_around_step`, wahlweise `look_around_steps`, `help_text`, `cause`).
+Nach einem Verlust „Neues im Blick“ (`cause` bzw. `loss.kind` `unconfirmed`)
+heißt es „Standort nicht mehr bestätigt (Neues im Blick) …“, nie „Standort
+verloren“ oder „Der Laser passt nicht mehr zur Karte“. Scheitert beim ersten
+Start der erste Suchauftrag (`cause` `start`), heißt es „Standort beim Start
+noch nicht gefunden. Amadeus sucht (Suche n von m).“, und die spätere
+Freigabe heißt nicht „wiedergefunden“. „Braucht Hilfe“ rät wie `AGENTS.md`
+(Ausnahme vom 12.12.2026, KONZEPT 10.17) und das Prüfwerkzeug: „… an eine
+freie Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen,
+dann sucht er von selbst neu. Sucht er nicht neu: Start beenden und neu
+starten.“ Die Odometrie sieht beim Schieben nur die Drehung (K-6k).
+Tests: `test/test_standort_meldungen.py`.
+
 ## Read-only Vertrag zur semantischen Karte
 
 Der Manager abonniert transient-local:

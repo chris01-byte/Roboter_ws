@@ -40,6 +40,12 @@ def generate_launch_description():
             default_value='true',
             description='Fail-closed: reales Raumziel nur mit frischer '
                         '/localization/ready-Freigabe.'),
+        DeclareLaunchArgument(
+            'cancel_go_to_room_on_estop',
+            default_value='false',
+            description='true = NOT-AUS (/safety/estop) beendet eine '
+                        'Raumfahrt endgueltig; neue Raumfahrt nur nach '
+                        'empfangenem estop=false.'),
         Node(
             package='mission_manager',
             executable='mission_manager',
@@ -59,6 +65,9 @@ def generate_launch_description():
                 'require_localization_for_real_go_to_room': ParameterValue(
                     LaunchConfiguration(
                         'require_localization_for_real_go_to_room'),
+                    value_type=bool),
+                'cancel_go_to_room_on_estop': ParameterValue(
+                    LaunchConfiguration('cancel_go_to_room_on_estop'),
                     value_type=bool),
             }],
         )

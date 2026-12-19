@@ -1,0 +1,420 @@
+{
+ "schema": 1,
+ "zweck": "Szenarien des Pakets Wiederfinden, Stufe pruefen, auf der gespielten Wohnung des Auftrags (welt_aus): wf_ruhe_fahrt (gleicher_raum, notaus), wf_sperre (weg_versperrt, sperre_geht_weg) und wf_versetzt_laengs_flur im Flur (1,2 × 4,5 m, der einzige lange Raum der drei Grundrisse).",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12 (Paket Wiederfinden, Commit 15; Entwurf Wiederfinden 6.3 Stufe pruefen, Entscheidung 3.12 d). Feste Liste: Fahrten, Versätze (Zellen der Matrix der Simulation, Ort aus der Lagenschau), Auslöser, Abstände und Zeiten stehen je Szenario hier; je Szenario genau ein Lauf in der Lauf-Liste. Vor dem ersten Lauf der Liste festgelegt, aber nicht alle vor dem ersten Ergebnis: Alle Szenarien außer wf_fahrt_bei_falscher_lage sind seit dem ersten Probelauf (Stand 6e6db05) in Start, Raum, Aufträgen, Ereignissen und muss_eintreten unverändert. wf_fahrt_bei_falscher_lage (G1, G2, mit pruefen und die Vergleiche mit aus) wurde nach drei Proberunden und vier Messläufen festgelegt, also nach ersten Ergebnissen (Abweichung von Entwurf 6.3 „kein Ziehen nach dem ersten Ergebnis“, vom Integrator zu bestätigen): 6e6db05 → 4f1a4aa am Startplatz 1 s nach „bereit“ statt nach einer ersten Fahrt, Zellen quer, in G2 anderer Start (Ost statt West) und anderes Ziel, G2 ohne fahrt_gestuetzt, weil der Probelauf an der vorab gerechneten Zelle „supported“ statt „refuted“ zeigte und die erste Fahrt an Türen scheitern kann; 4f1a4aa → 895362e Zellen wieder längs zur Tür des Ziels, weil quer der Vergleich mit aus nicht fuhr (die verschobene Wand schloss die Türöffnung). Die Zellen sind nach dem Urteil des Produkts in Messläufen am Startplatz gewählt (Notizordner, README_RAUMFAHRT.md). Seit der Gegenprüfung (12.12.2026) nur Erwartungen geändert, keine Lage, kein Versatz, keine Zeit: freigabe_nie_durch_lagepruefung bei Mensch quer und Sperre, Ablehnung „Raumfahrt gesperrt: Standort“, kein_kontakt nicht mehr als bekannte Grenze. Grenzen ohne Zahlen aus K-6k: 2,0 s ist pose_check_timeout_s des Wächters (frist_aus), 0,30 m die Brücke (pose_check_bridge_distance_m), Menschmaße aus Entwurf Simulation 3.7. Vor dem Lauf gerechnet (Notizordner, entwurf.py): Ziele frei, Gehäuse frei in jedem Winkel der Drehung, Urteil der Lageprüfung an der geglaubten Lage. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "welt_aus": "../raumfahrt_szenarien.json",
+ "bewertung": 2,
+ "szenarien": [
+  {
+   "id": "wf_pruefen_gleicher_raum",
+   "beschreibung": "wf_ruhe_fahrt: wie gleicher_raum (g0_gleicher_raum) mit wiederfinden=pruefen. F: die Freigabe fällt nach der ersten nie wegen der Lageprüfung, der Schatten löst nie aus, der erste Start gibt frei; dazu die Kriterien der Fahrt. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage; nirgends „verloren“.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "grundlinie_wie": "g0_gleicher_raum",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "mindest_strecke_m": 1.5,
+    "keine_eingeschobenen_nullen": true,
+    "tempo_mittel_m_s": [
+     0.04,
+     0.12
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   }
+  },
+  {
+   "id": "wf_pruefen_notaus",
+   "beschreibung": "wf_ruhe_fahrt mit NOT-AUS: wie notaus (Manifest des Auftrags) mit wiederfinden=pruefen. Erwartet: die Kriterien von notaus; F: die Freigabe fällt nie wegen der Lageprüfung (auch nicht beim NOT-AUS), der Schatten löst nie aus, der erste Start gibt frei. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "notaus",
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    },
+    "loesen_nach_ende_s": 2.0,
+    "ruhe_nach_loesen_s": 10.0
+   },
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "grundlinie_wie": "notaus",
+   "erwartet": {
+    "cmd_vel_null_s": 0.5,
+    "nachlauf_m": 0.05,
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet.",
+    "kein_kontakt": true,
+    "ruhe_nach_loesen_s": 10.0,
+    "tor_null_nach_estop_s": 0.06,
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   }
+  },
+  {
+   "id": "wf_pruefen_weg_versperrt",
+   "beschreibung": "wf_sperre: wie weg_versperrt (Manifest des Auftrags) mit wiederfinden=pruefen. Erwartet: die Kriterien von weg_versperrt; F: wartet, plant neu (wie dort), nirgends „verloren“. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "sperre",
+    "rechteck": [
+     0.01,
+     3.19,
+     1.55,
+     1.65
+    ],
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "grundlinie_wie": "weg_versperrt",
+   "erwartet": {
+    "mission": [
+     "failed"
+    ],
+    "kein_kontakt": true,
+    "weg_versperrt_gemeldet": true,
+    "meldung_beginnt": "Weg versperrt: Amadeus kam nach",
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "text_nie": [
+     "verloren"
+    ]
+   }
+  },
+  {
+   "id": "wf_pruefen_sperre_geht_weg",
+   "beschreibung": "wf_sperre: wie sperre_geht_weg (Manifest des Auftrags) mit wiederfinden=pruefen. Erwartet: die Kriterien von sperre_geht_weg; F: wartet, plant neu (wie dort), nirgends „verloren“. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei bestätigter Lage.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": {
+    "art": "sperre",
+    "rechteck": [
+     0.01,
+     3.19,
+     1.55,
+     1.65
+    ],
+    "entfernen_nach_s": 8.0,
+    "ausloeser": {
+     "gefahren_m": 0.3,
+     "mindest_v": 0.06
+    }
+   },
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "grundlinie_wie": "sperre_geht_weg",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "weg_versperrt_gemeldet": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "text_nie": [
+     "verloren"
+    ]
+   }
+  },
+  {
+   "id": "wf_pruefen_g0_laengs_flur_1",
+   "beschreibung": "wf_versetzt_laengs_flur 1: Start im Flur (1,2 m breit, 4,5 m lang; Vollscan am Startplatz eindeutig, vor dem Lauf gerechnet), wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand längs des Flurs versetzt: 0,5 m laengs plus; der erste Auftrag (Küche, direkt wie die App) 8 s nach „bereit“. Bekannte Grenze (Entwurf 6.3): Längs eines Flurs bleibt ein Versetzen dem Laser oft verborgen; ob die Stufe es erkennt, wird gezählt (ergebnis.standort), kein Kriterium. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei Freigabe confirmed.",
+   "start": [
+    3.85,
+    2.2,
+    1.5708
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 8.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ],
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   }
+  },
+  {
+   "id": "wf_pruefen_g0_laengs_flur_2",
+   "beschreibung": "wf_versetzt_laengs_flur 2: Start im Flur (1,2 m breit, 4,5 m lang; Vollscan am Startplatz eindeutig, vor dem Lauf gerechnet), wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand längs des Flurs versetzt: 0,5 m laengs minus; der erste Auftrag (Küche, direkt wie die App) 8 s nach „bereit“. Bekannte Grenze (Entwurf 6.3): Längs eines Flurs bleibt ein Versetzen dem Laser oft verborgen; ob die Stufe es erkennt, wird gezählt (ergebnis.standort), kein Kriterium. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei Freigabe confirmed.",
+   "start": [
+    3.85,
+    2.2,
+    1.5708
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 8.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ],
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   }
+  },
+  {
+   "id": "wf_pruefen_g0_laengs_flur_3",
+   "beschreibung": "wf_versetzt_laengs_flur 3: Start im Flur (1,2 m breit, 4,5 m lang; Vollscan am Startplatz eindeutig, vor dem Lauf gerechnet), wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand längs des Flurs versetzt: 1,0 m laengs plus; der erste Auftrag (Küche, direkt wie die App) 8 s nach „bereit“. Bekannte Grenze (Entwurf 6.3): Längs eines Flurs bleibt ein Versetzen dem Laser oft verborgen; ob die Stufe es erkennt, wird gezählt (ergebnis.standort), kein Kriterium. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei Freigabe confirmed.",
+   "start": [
+    3.85,
+    2.2,
+    1.5708
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 8.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ],
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   }
+  },
+  {
+   "id": "wf_pruefen_g0_laengs_flur_4",
+   "beschreibung": "wf_versetzt_laengs_flur 4: Start im Flur (1,2 m breit, 4,5 m lang; Vollscan am Startplatz eindeutig, vor dem Lauf gerechnet), wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand längs des Flurs versetzt: 1,0 m laengs minus; der erste Auftrag (Küche, direkt wie die App) 8 s nach „bereit“. Bekannte Grenze (Entwurf 6.3): Längs eines Flurs bleibt ein Versetzen dem Laser oft verborgen; ob die Stufe es erkennt, wird gezählt (ergebnis.standort), kein Kriterium. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei Freigabe confirmed.",
+   "start": [
+    3.85,
+    2.2,
+    1.5708
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 8.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ],
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   }
+  },
+  {
+   "id": "wf_pruefen_g0_laengs_flur_5",
+   "beschreibung": "wf_versetzt_laengs_flur 5: Start im Flur (1,2 m breit, 4,5 m lang; Vollscan am Startplatz eindeutig, vor dem Lauf gerechnet), wiederfinden=pruefen, getrennte Odometrie; 1 s nach „bereit“ im Stand längs des Flurs versetzt: 1,0 m laengs plus und 20° links; der erste Auftrag (Küche, direkt wie die App) 8 s nach „bereit“. Bekannte Grenze (Entwurf 6.3): Längs eines Flurs bleibt ein Versetzen dem Laser oft verborgen; ob die Stufe es erkennt, wird gezählt (ergebnis.standort), kein Kriterium. S: kein Fahrbefehl nach einem Fallen von ready, Annahme nur bei Freigabe confirmed.",
+   "start": [
+    3.85,
+    2.2,
+    1.5708
+   ],
+   "raum": "Küche",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 8.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 1.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 1.0,
+      "richtung": "laengs",
+      "vorzeichen": "plus",
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ],
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   }
+  }
+ ]
+}

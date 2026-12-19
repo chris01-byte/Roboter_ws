@@ -1,0 +1,65 @@
+<!--
+  Nav2-Baum der Raumfahrt (Handkartierung K-6, raumfahrt_kern.launch.py),
+  seit 10.12.2026: Umfahren mit dem Laser, Schritt (a)
+  (docs/handkartierung/KONZEPT.md 10.11).
+
+  Zu Beginn jeder Raumfahrt leert der Baum die Laserebene der globalen
+  Kostenkarte (ClearEntireCostmap; die gespeicherte Karte ist nicht
+  raeumbar und bleibt). Sonst blieben Marken, die der Laser ausser Sicht
+  nie wieder raeumt (ein Mensch, der in einer Tuer stand), fuer alle
+  spaeteren Fahrten stehen. Der Planer wartet danach, bis die Kostenkarte
+  wieder aktuell ist; was der Laser jetzt sieht, ist mit dem naechsten
+  Takt (2 Hz) wieder drin.
+
+  Zweimal je Sekunde prueft der Baum, ob der Weg noch frei ist (IsPathValid
+  gegen die globale Kostenkarte mit Laser), und plant sonst neu, also um
+  ein neues Hindernis herum. Scheitert eine Fahrt (kein Weg, Regler haelt,
+  kein Fortschritt), wartet er nur dann 3 s im Stand und versucht es
+  erneut, wenn der Weg wirklich versperrt ist (IsPathValid scheitert); dann
+  plant der naechste Versuch neu. Ist der Weg noch frei (etwa ein
+  Hindernis unter der Laserebene, ein gesperrtes Fahrtor, kein Fortschritt
+  aus anderem Grund), endet die Fahrt sofort: kein wiederholtes Anschieben.
+  Nach dem fuenften erfolglosen Versuch bricht der Baum ab; der
+  mission_manager meldet dann „Weg versperrt“.
+
+  Wait sendet keinen Fahrbefehl. Bewusst nicht im Baum: Spin, BackUp,
+  DriveOnHeading (Befreien ist Schritt b, eigene Entscheidung und eigener
+  Test) und ein Leeren waehrend der Fahrt (loeschte ein Hindernis, das der
+  Laser gerade sieht). Der behavior_server sendet ohnehin auf
+  cmd_vel_recovery_blocked, wo niemand zuhoert.
+
+  Rueckfall: in raumfahrt_kern.launch.py wieder
+  navigate_to_pose_no_recovery.xml verwenden (Stand K-6d).
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Sequence name="Raumfahrt">
+      <ClearEntireCostmap name="GlobaleLaserebeneLeeren"
+                          service_name="global_costmap/clear_entirely_global_costmap"/>
+      <RecoveryNode number_of_retries="4" name="RaumfahrtMitWarten">
+        <PipelineSequence name="FahrenMitNeuplanung">
+          <RateController hz="2.0">
+            <Fallback>
+              <ReactiveSequence>
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+              </ReactiveSequence>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"
+                                 server_timeout="2000"/>
+            </Fallback>
+          </RateController>
+          <FollowPath path="{path}" controller_id="FollowPath"
+                      server_timeout="2000"/>
+        </PipelineSequence>
+        <Sequence name="NurWennWegVersperrt">
+          <Inverter>
+            <IsPathValid path="{path}"/>
+          </Inverter>
+          <Wait wait_duration="3" name="WegVersperrtWarten"/>
+        </Sequence>
+      </RecoveryNode>
+    </Sequence>
+  </BehaviorTree>
+</root>
