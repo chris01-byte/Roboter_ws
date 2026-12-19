@@ -174,12 +174,10 @@ def test_flur_von_neunzig_zentimetern_reicht_zum_drehen():
     # wird weniger. Ankunft den Flur entlang, Drehung nach links zur Tür.
     d, park = flur_parkpunkt(0.90)
     assert park is not None
-    park = {'park': park}
-    befund = None
     g, neu = karte(d), tw.neue_hindernisse(kosten(d), karte(d))
-    assert ep.platz_bei(g, neu, park['park']) < ep.DREH_RADIUS_M     # der Kreis passte nicht
-    assert ep.drehung_frei(g, neu, park['park'], 0.0, math.pi / 2)
-    assert not ep.drehung_frei(g, neu, park['park'], None, math.pi / 2)
+    assert ep.platz_bei(g, neu, park) < ep.DREH_RADIUS_M              # der Kreis passte nicht
+    assert ep.drehung_frei(g, neu, park, 0.0, math.pi / 2)
+    assert not ep.drehung_frei(g, neu, park, None, math.pi / 2)
 
 
 # --- Was er beim Drehen überstreicht -----------------------------------------------------
@@ -209,7 +207,7 @@ def test_nur_was_er_ueberstreicht_muss_frei_sein():
     d = freies_feld()
     setze(d, 2.43, 2.48, 2.13, 2.18, 100)                 # Pfosten im Nordosten, 0,47 m weg
     assert not frei(d, p, 0.0, math.pi / 2)               # von Ost nach Nord: vorn streicht darüber
-    assert frei(d, p, math.pi, math.pi / 2)               # von West nach Nord: vorn bleibt im Westen
+    assert frei(d, p, math.pi, math.pi / 2)               # von West: vorn bleibt im Westen
     assert not frei(d, p, None, math.pi / 2)              # ohne Ankunft: voller Kreis
     assert frei(freies_feld(), p, 0.0, math.pi / 2)
 
@@ -316,8 +314,6 @@ def test_suche_endet_an_der_wand_gegenueber():
                         gier_ankunft=0.0)
     assert park is None and befund['platz_m'] < ep.DREH_RADIUS_M
     assert ep.platz_bei(g, neu, (TUER_X, 1.5)) >= ep.DREH_RADIUS_M   # dort wäre Platz
-
-
 
 
 def test_neues_hindernis_im_drehkreis_verschiebt_oder_verhindert_den_parkpunkt():
