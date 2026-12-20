@@ -9,12 +9,13 @@ auf Fotos der Mastkamera findet. Kein Roboter fährt, nichts am Roboter
 
 | Datei | Zweck |
 |---|---|
-| `werkzeuge/aufnehmen.py` | Fotos der Mastkamera speichern, wie der Sucher sie bekommt (braucht ROS 2 auf dem KI-Rechner) |
+| `werkzeuge/aufnehmen.py` | Seite mit Live-Bild der Mastkamera, Fotoplan und Auslöser, auch fürs Handy (braucht ROS 2 auf dem KI-Rechner) |
 | `werkzeuge/beschriften.py` | Seite im Browser: Rahmen um jede Tasse ziehen, Entfernung wählen |
 | `werkzeuge/vergleichen.py` | Modelle über die Fotos laufen lassen, Kriterien B1, B2, B4, B5 messen |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
 | `tests/` | Tests ohne Grafikkarte, ohne Netz, ohne ROS |
+| `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
 
 ## Auf dem KI-Rechner
 
@@ -78,42 +79,59 @@ ros2 topic echo /oak/semantic/stream_status_json --once
 6. Auf dem KI-Rechner, in der ROS-Umgebung:
 
 ```bash
-python3 ki_sehen/werkzeuge/aufnehmen.py ~/amadeus_bilder/s1
+python3 ki_sehen/werkzeuge/aufnehmen.py ~/amadeus_bilder/s1 --adresse 0.0.0.0
 ```
 
-Der Dienst `amadeus-ki` darf dabei weiterlaufen; `aufnehmen.py` hört nur
-zusätzlich zu (so noch nicht erprobt).
+Die angezeigte Adresse im Browser öffnen, am besten auf dem Handy im selben
+WLAN (`<Adresse dieses Rechners>` durch die Adresse des KI-Rechners
+ersetzen). Die Seite zeigt das Live-Bild der Mastkamera mit Raster und
+gelbem Rahmen, den Fotoplan und einen großen Knopf mit Selbstauslöser. Ein
+Foto in falscher Größe speichert sie nicht. Der Dienst `amadeus-ki` darf
+dabei weiterlaufen; die Seite hört nur zusätzlich zu (so noch nicht
+erprobt).
 
-7. Drei Probefotos machen und mit `beschriften.py` ansehen: Tisch und Tasse
-   im Bild, scharf, 640 × 360? Erst dann weiter.
+Wer das nicht von Hand machen will: [AUFTRAG.md](AUFTRAG.md) ist der
+Auftrag für den lokalen KI-Agenten. Er richtet Kamera und Seite ein und
+gibt den Link.
 
-Aufnehmen, je Platz etwa 20 Fotos mit Tasse:
+7. Drei Probefotos machen: Tisch und Tasse im gelben Rahmen, scharf, unter
+   dem Bild steht 640 × 360? Ein falsches Foto löscht „Letztes Foto löschen“.
 
-1. Entfernung eintippen, zum Beispiel `2,5` und Eingabe. Das speichert das
-   erste Foto. Danach speichert jede Eingabe ein weiteres Foto mit
-   derselben Entfernung.
-2. Zwischen zwei Fotos immer etwas ändern: andere Tasse, Platz links, Mitte
-   oder rechts im Bild, Henkel gedreht, einmal zwei Tassen, einmal Teller
-   oder Flasche daneben.
-3. Nach dem Hinstellen aus dem Bild gehen, zwei Sekunden warten, dann
-   Eingabe. Das Bild kommt nur 2-mal je Sekunde.
-4. Zum nächsten Platz: Amadeus umsetzen. Dabei darf kein Fahrstart laufen
-   (AGENTS.md: bei laufendem Start nicht von Hand versetzen).
-5. Den ganzen Durchgang einmal bei Tageslicht und einmal bei Lampenlicht.
+Aufnehmen, je Platz 20 Fotos mit Tasse (die Seite zählt mit):
 
-Fotos ohne Tasse, mindestens 60:
+1. Auf der Seite den Platz antippen, auf dem Amadeus steht (zuerst 1 m).
+2. Tasse hinstellen, den Hinweis der Seite befolgen („Tasse nach links
+   schieben“, „andere Tasse nehmen“ …), auf „Foto in 3 s“ tippen und aus dem
+   Bild gehen. Die Seite speichert das erste Bild, das nach dem Countdown
+   ankommt.
+3. Ist ein Platz voll, nennt die Seite den nächsten. Amadeus dorthin
+   schieben (kein Fahrstart läuft; AGENTS.md: bei laufendem Start nicht von
+   Hand versetzen) und die Meldung antippen.
+4. Einmal unterwegs sagt der Hinweis „Licht ändern“: Lampe an oder aus,
+   Vorhang auf oder zu.
 
-1. `0` und Eingabe speichert ein Foto ohne Tasse.
-2. Dieselben Blicke ohne Tasse, auch mit Ähnlichem auf dem Tisch.
-3. Dazu andere Blicke im Raum: Boden, Sofa, Regal, Arbeitsplatte.
-4. Es darf nirgends im Bild eine Tasse stehen, auch nicht im Regal oder an
+Fotos ohne Tasse, 60 Stück:
+
+1. Nach dem letzten Platz führt die Seite zu „ohne Tasse“.
+2. Dieselben Blicke ohne Tasse, auch mit Ähnlichem auf dem Tisch, dazu
+   andere Blicke im Raum. Die Hinweise der Seite sagen, was als Nächstes.
+3. Es darf nirgends im Bild eine Tasse stehen, auch nicht im Regal oder an
    der Spüle. Steht doch eine da, wird sie beim Beschriften eingerahmt.
 
-Am Ende `q` und Eingabe, dann die Kamera auf dem Jetson beenden.
+Ist alles voll, zeigt die Seite „Alle Fotos sind da“. Dann im Terminal mit
+Strg+C beenden und die Kamera auf dem Jetson beenden. Den Stand gibt es
+jederzeit auch als Text:
 
-Häufige Fehler: mehrmals dasselbe Foto; die Hand noch an der Tasse; die
-Entfernung nach dem Umsetzen nicht neu eingetippt; eine vergessene Tasse im
-Hintergrund. Ohne 50 Fotos ohne Tasse gilt B2 nicht als belegt.
+```bash
+python3 ki_sehen/werkzeuge/aufnehmen.py ~/amadeus_bilder/s1 --stand
+```
+
+Ohne Browser geht es auch im Terminal (`--terminal`): Eingabe speichert
+ein Foto, eine Zahl setzt die Entfernung, `0` heißt ohne Tasse, `q` beendet.
+
+Häufige Fehler: die Hand noch an der Tasse; nach dem Umsetzen den neuen
+Platz nicht angetippt; eine vergessene Tasse im Hintergrund. Ohne 50 Fotos
+ohne Tasse gilt B2 nicht als belegt.
 
 ### 4. Fotos beschriften
 

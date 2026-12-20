@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotos aufnehmen</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f3,#101412);--fl:light-dark(#fff,#1a201d);--ink:light-dark(#141614,#e8eeea);--mut:light-dark(#5a635d,#9aa8a0);--rule:light-dark(#d2d8d3,#2c3731);--em:light-dark(#00875a,#3fcf96);--emink:light-dark(#fff,#04140d);--red:light-dark(#b3142c,#ff7a8a);--gelb:#ffe14d}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:10px 12px 28px;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+#sicht{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9}
+#live{display:block;width:100%;height:100%;object-fit:contain}
+#raster{position:absolute;inset:0;pointer-events:none;
+ background:linear-gradient(to right,transparent calc(33.33% - 1px),rgba(255,255,255,.45) calc(33.33% - 1px),rgba(255,255,255,.45) 33.33%,transparent 33.33%,transparent calc(66.66% - 1px),rgba(255,255,255,.45) calc(66.66% - 1px),rgba(255,255,255,.45) 66.66%,transparent 66.66%),
+ linear-gradient(to bottom,transparent calc(33.33% - 1px),rgba(255,255,255,.45) calc(33.33% - 1px),rgba(255,255,255,.45) 33.33%,transparent 33.33%,transparent calc(66.66% - 1px),rgba(255,255,255,.45) calc(66.66% - 1px),rgba(255,255,255,.45) 66.66%,transparent 66.66%)}
+#rand{position:absolute;inset:6%;border:2px dashed rgba(255,225,77,.8);border-radius:4px;pointer-events:none}
+#zaehler{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:min(30vw,180px);font-weight:800;color:#fff;text-shadow:0 0 24px #000,0 0 4px #000}
+#blitz{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}
+#leer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
+.status{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mut);margin-top:6px}
+.status b{color:var(--ink)}
+.status .schlecht{color:var(--red);font-weight:700}
+#warnung{display:none;margin-top:8px;padding:10px 12px;border-radius:8px;border:2px solid var(--red);color:var(--red);font-weight:700;background:var(--fl)}
+aside{display:flex;flex-direction:column;gap:12px}
+.karte{background:var(--fl);border:1px solid var(--rule);border-radius:10px;padding:12px}
+.karte h2{font-size:13px;color:var(--mut);margin:0 0 8px;font-weight:600}
+#jetzt{font-size:22px;font-weight:800;line-height:1.2}
+#jetzt small{display:block;font-size:15px;font-weight:400;color:var(--mut);margin-top:4px}
+#hinweis{font-size:17px;margin-top:8px}
+.balken{height:8px;background:var(--rule);border-radius:99px;overflow:hidden;margin-top:8px}
+.balken i{display:block;height:100%;background:var(--em);width:0}
+button{font:inherit;color:inherit;border:1px solid var(--rule);background:var(--fl);border-radius:8px;padding:9px 12px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+#ausloesen{width:100%;font-size:24px;font-weight:800;padding:20px 12px;background:var(--em);color:var(--emink);border-color:var(--em);border-radius:12px}
+.reihe{display:flex;flex-wrap:wrap;gap:6px}
+#plaetze button{min-width:5.4em;text-align:left;line-height:1.2}
+#plaetze button small{display:block;font-size:12px;opacity:.8}
+#plaetze button.fertig::after{content:" ✓";font-weight:800;color:var(--em)}
+#plaetze button[aria-pressed=true].fertig::after{color:inherit}
+#weiter{display:none;border:2px solid var(--em)}
+#weiter p{margin:0 0 8px;font-weight:600}
+#weiter button{background:var(--em);color:var(--emink);border-color:var(--em);font-weight:700;width:100%;padding:12px}
+#meldung{min-height:1.5em;font-weight:600}
+#meldung.gut{color:var(--em)}#meldung.schlecht{color:var(--red)}
+#fertig{display:none;border:2px solid var(--em)}
+#fertig code{overflow-wrap:anywhere;font-size:13px}
+.klein{font-size:13px;color:var(--mut);margin:0}
+@media(prefers-reduced-motion:reduce){#blitz{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<section>
+ <div id="sicht">
+  <img id="live" alt="Live-Bild der Mastkamera">
+  <div id="raster"></div><div id="rand"></div>
+  <div id="leer">Warte auf das Bild der Mastkamera …</div>
+  <div id="zaehler" aria-live="assertive"></div>
+  <div id="blitz"></div>
+ </div>
+ <div class="status" id="status"></div>
+ <div id="warnung" role="alert"></div>
+ <p class="klein" style="margin-top:6px">Gelber Rahmen: Die Tasse soll ganz darin liegen, nicht am Bildrand. Das Live-Bild kommt 2-mal je Sekunde, genau wie später beim Sucher.</p>
+</section>
+<aside>
+ <div class="karte">
+  <div id="jetzt">lädt …</div>
+  <div class="balken"><i id="fortschritt"></i></div>
+  <div id="hinweis"></div>
+ </div>
+ <button id="ausloesen" disabled>Foto</button>
+ <div id="meldung" role="status"></div>
+ <div class="karte" id="weiter"><p id="weiter_text"></p><button id="weiter_knopf"></button></div>
+ <div class="karte" id="fertig"><p style="margin:0 0 6px;font-weight:700">Alle Fotos sind da.</p><p class="klein">Seite schließen, im Terminal mit Strg+C beenden, dann beschriften:</p><code id="befehl"></code></div>
+ <div class="karte">
+  <h2>Wo steht Amadeus? (antippen)</h2>
+  <div class="reihe" id="plaetze"></div>
+ </div>
+ <div class="karte">
+  <h2>Selbstauslöser</h2>
+  <div class="reihe" id="zeiten"></div>
+  <div class="reihe" style="margin-top:10px"><button id="zurueck" disabled>Letztes Foto löschen</button></div>
+  <p class="klein" style="margin-top:8px">Tastatur: Leertaste = Foto, Rücktaste = letztes Foto löschen.</p>
+ </div>
+</aside>
+</main>
+<script>
+'use strict';
+const schluessel = new URLSearchParams(location.search).get('s') || '';
+const kopf = {'X-Schluessel': schluessel};
+const $ = id => document.getElementById(id);
+const VARIANTEN_MIT = [
+  'Tasse in die Mitte stellen', 'Tasse nach links schieben', 'Tasse nach rechts schieben',
+  'Henkel zur Kamera drehen', 'Henkel nach hinten drehen', 'andere Tasse oder Becher nehmen',
+  'zweite Tasse dazustellen', 'Teller oder Flasche neben die Tasse', 'Tasse etwas nach hinten schieben',
+  'Licht ändern: Lampe an oder aus, Vorhang auf oder zu'];
+const VARIANTEN_OHNE = [
+  'dieselbe Stelle ohne Tasse', 'Schüssel auf den Tisch', 'Glas oder Dose auf den Tisch',
+  'Vase oder Flasche auf den Tisch', 'Teller auf den Tisch', 'Amadeus etwas drehen: anderer Blick in den Raum',
+  'Blick auf Sofa oder Regal (ohne Tassen!)', 'Blick auf die Arbeitsplatte (ohne Tassen!)'];
+let zustand = null, platz = undefined, verzoegerung = 3, laeuft = false, letzteUrl = null;
+const m = z => String(z).replace('.', ',') + ' m';
+const name = p => p === null ? 'ohne Tasse' : m(p);
+
+function melde(text, art) { $('meldung').textContent = text || ''; $('meldung').className = art || ''; }
+
+async function hole(pfad, daten) {
+  const antwort = await fetch(pfad, daten === undefined ? {headers: kopf, cache: 'no-store'} :
+    {method: 'POST', headers: {...kopf, 'Content-Type': 'application/json'}, body: JSON.stringify(daten)});
+  const inhalt = await antwort.json().catch(() => ({}));
+  if (!antwort.ok) throw new Error(inhalt.fehler || ('Fehler ' + antwort.status));
+  return inhalt;
+}
+
+function zaehlung(p) {
+  if (!zustand) return {anzahl: 0, ziel: 1};
+  return p === null ? zustand.stand.ohne : zustand.stand.plaetze.find(e => e.m === p);
+}
+function offenerPlatz() {
+  for (const e of zustand.stand.plaetze) if (e.anzahl < e.ziel) return e.m;
+  return zustand.stand.ohne.anzahl < zustand.stand.ohne.ziel ? null : undefined;
+}
+
+function zeichnePlan() {
+  const z = zustand.stand, box = $('plaetze');
+  box.textContent = '';
+  z.plaetze.map(e => e.m).concat([null]).forEach(p => {
+    const e = zaehlung(p), b = document.createElement('button');
+    b.innerHTML = '';
+    b.append(name(p));
+    const s = document.createElement('small'); s.textContent = `${e.anzahl} von ${e.ziel}`; b.append(s);
+    b.setAttribute('aria-pressed', p === platz);
+    if (e.anzahl >= e.ziel) b.classList.add('fertig');
+    b.onclick = () => { platz = p; melde(''); zeichne(); };
+    box.appendChild(b);
+  });
+}
+
+function zeichne() {
+  if (!zustand) return;
+  if (platz === undefined) { const o = offenerPlatz(); platz = o === undefined ? zustand.plan.plaetze[0] : o; }
+  zeichnePlan();
+  const e = zaehlung(platz);
+  const ohne = platz === null;
+  $('jetzt').textContent = ohne ? 'Fotos ohne Tasse' : `Amadeus steht ${m(platz)} vor der Tasse`;
+  const klein = document.createElement('small');
+  klein.textContent = `${e.anzahl} von ${e.ziel} Fotos` + (ohne ? ' · nirgends im Bild darf eine Tasse stehen' : ' · gemessen von der Gehäusefront bis zur Tasse');
+  $('jetzt').append(klein);
+  $('fortschritt').style.width = Math.min(100, 100 * e.anzahl / Math.max(1, e.ziel)) + '%';
+  const liste = ohne ? VARIANTEN_OHNE : VARIANTEN_MIT;
+  $('hinweis').textContent = 'Fürs nächste Foto: ' + liste[e.anzahl % liste.length];
+  $('ausloesen').textContent = laeuft ? 'Speichere …' : (verzoegerung ? `Foto in ${verzoegerung} s` : 'Foto jetzt');
+  const bild = zustand.bild;
+  $('ausloesen').disabled = laeuft || !bild.da || !bild.frisch || !bild.groesse_passt;
+  $('zurueck').disabled = laeuft || !zustand.zuruecknehmen_moeglich;
+  const z = $('zeiten'); z.textContent = '';
+  [0, 3, 5, 10].forEach(s => {
+    const b = document.createElement('button');
+    b.textContent = s ? s + ' s' : 'sofort'; b.setAttribute('aria-pressed', s === verzoegerung);
+    b.onclick = () => { verzoegerung = s; zeichne(); }; z.appendChild(b);
+  });
+  // Platz fertig: zum nächsten offenen Platz führen
+  const naechster = offenerPlatz();
+  const weiter = $('weiter');
+  if (e.anzahl >= e.ziel && naechster !== undefined) {
+    weiter.style.display = 'block';
+    $('weiter_text').textContent = `${name(platz)} ist fertig. ` + (naechster === null
+      ? 'Jetzt die Fotos ohne Tasse: Tasse wegräumen.' : `Amadeus auf die Markierung ${m(naechster)} stellen (Antrieb aus, nur schieben).`);
+    $('weiter_knopf').textContent = naechster === null ? 'Tasse ist weg' : `Amadeus steht auf ${m(naechster)}`;
+    $('weiter_knopf').onclick = () => { platz = naechster; melde(''); zeichne(); };
+  } else weiter.style.display = 'none';
+  $('fertig').style.display = zustand.stand.fertig ? 'block' : 'none';
+  $('befehl').textContent = `python3 ki_sehen/werkzeuge/beschriften.py ${zustand.ordner}`;
+  // Status unter dem Bild
+  const st = $('status'); st.textContent = '';
+  const teil = (text, schlecht) => { const s = document.createElement('span'); s.textContent = text; if (schlecht) s.className = 'schlecht'; st.append(s); };
+  if (!bild.da) teil('Noch kein Bild von der Kamera', true);
+  else {
+    teil(bild.frisch ? 'Kamera: live' : `Kein neues Bild seit ${Math.round(bild.alter_s)} s`, !bild.frisch);
+    teil(bild.breite ? `${bild.breite} × ${bild.hoehe}` : 'Größe unbekannt', !bild.groesse_passt);
+    if (bild.rate_hz) teil(String(bild.rate_hz).replace('.', ',') + ' Bilder je Sekunde');
+  }
+  teil(zustand.stand.gesamt === 1 ? '1 Foto im Ordner' : `${zustand.stand.gesamt} Fotos im Ordner`);
+  const warnung = $('warnung');
+  if (bild.da && !bild.groesse_passt && zustand.erwartet) {
+    warnung.style.display = 'block';
+    warnung.textContent = `Das Bild ist ${bild.breite} × ${bild.hoehe} statt ${zustand.erwartet[0]} × ${zustand.erwartet[1]}. ` +
+      'Die Kamera auf dem Jetson mit dem Profil oak_params_slam.yaml neu starten. So wird kein Foto gespeichert.';
+  } else if (bild.da && !bild.frisch) {
+    warnung.style.display = 'block';
+    warnung.textContent = 'Das Bild ist stehen geblieben. Läuft die Kamera auf dem Jetson noch, und ist das WLAN da?';
+  } else warnung.style.display = 'none';
+}
+
+async function zustandHolen() {
+  try { zustand = await hole('/api/zustand'); zeichne(); }
+  catch (fehler) { melde('Keine Verbindung zum KI-Rechner: ' + fehler.message, 'schlecht'); }
+}
+
+async function liveSchleife() {
+  for (;;) {
+    try {
+      const antwort = await fetch('/live.jpg', {headers: kopf, cache: 'no-store'});
+      if (antwort.status === 200) {
+        const url = URL.createObjectURL(await antwort.blob());
+        $('live').src = url; $('leer').style.display = 'none';
+        if (letzteUrl) URL.revokeObjectURL(letzteUrl);
+        letzteUrl = url;
+      }
+    } catch (_) { /* nächster Versuch */ }
+    await new Promise(r => setTimeout(r, 400));
+  }
+}
+
+let wachSperre = null;
+async function wachHalten() {
+  try { if (!wachSperre && navigator.wakeLock) wachSperre = await navigator.wakeLock.request('screen'); } catch (_) {}
+}
+
+async function ausloesen() {
+  if (laeuft || $('ausloesen').disabled) return;
+  wachHalten();
+  laeuft = true; zeichne(); melde('');
+  const gewaehlt = platz;
+  for (let s = verzoegerung; s > 0; s--) {
+    $('zaehler').style.display = 'flex'; $('zaehler').textContent = s;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  $('zaehler').style.display = 'none';
+  try {
+    const antwort = await hole('/api/foto', {platz: gewaehlt});
+    $('blitz').style.opacity = '.8'; setTimeout(() => { $('blitz').style.opacity = '0'; }, 120);
+    if (navigator.vibrate) navigator.vibrate(80);
+    melde(`Gespeichert: ${antwort.datei} (${name(gewaehlt)})`, 'gut');
+    zustand.stand = antwort.stand; zustand.zuruecknehmen_moeglich = true;
+  } catch (fehler) { melde('Nicht gespeichert: ' + fehler.message, 'schlecht'); }
+  laeuft = false; zeichne(); zustandHolen();
+}
+
+async function zuruecknehmen() {
+  if (laeuft) return;
+  try {
+    const antwort = await hole('/api/zuruecknehmen', {});
+    melde(`Gelöscht: ${antwort.geloescht}`, 'gut');
+    zustand.stand = antwort.stand;
+  } catch (fehler) { melde(fehler.message, 'schlecht'); }
+  zustandHolen();
+}
+
+$('ausloesen').onclick = ausloesen;
+$('zurueck').onclick = zuruecknehmen;
+addEventListener('keydown', e => {
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); ausloesen(); }
+  else if (e.key === 'Backspace') { e.preventDefault(); zuruecknehmen(); }
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { wachSperre = null; } });
+zustandHolen(); setInterval(zustandHolen, 1000); liveSchleife();
+</script>
+</body>
+</html>

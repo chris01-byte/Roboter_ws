@@ -11,6 +11,7 @@ erfundenen Bildern.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -159,41 +160,50 @@ def schreibbar_pruefen(ordner: Path) -> None:
 def bildgroesse(pfad: Path) -> Tuple[int, int]:
     """Breite und Höhe aus dem Dateikopf (PNG oder JPEG), ohne Bildbibliothek."""
     with open(pfad, 'rb') as datei:
-        kopf = datei.read(32)
-        if kopf.startswith(b'\x89PNG\r\n\x1a\n') and kopf[12:16] == b'IHDR':
-            breite, hoehe = struct.unpack('>II', kopf[16:24])
-            return _groesse_pruefen(breite, hoehe, pfad)
-        if kopf[:2] == b'\xff\xd8':
-            datei.seek(2)
-            while True:
-                marke = datei.read(2)
-                if len(marke) < 2 or marke[0] != 0xFF:
-                    break
-                while marke[1] == 0xFF:                      # Füllbytes
-                    naechstes = datei.read(1)
-                    if not naechstes:
-                        raise BildsatzFehler(f'{pfad.name}: JPEG endet vor der Bildgröße')
-                    marke = bytes([0xFF, naechstes[0]])
-                kennung = marke[1]
-                if kennung in (0xD8, 0x01) or 0xD0 <= kennung <= 0xD7:
-                    continue                                   # ohne Länge
-                laenge_roh = datei.read(2)
-                if len(laenge_roh) < 2:
-                    break
-                laenge = struct.unpack('>H', laenge_roh)[0]
-                if 0xC0 <= kennung <= 0xCF and kennung not in (0xC4, 0xC8, 0xCC):
-                    daten = datei.read(5)
-                    if len(daten) < 5:
-                        break
-                    hoehe, breite = struct.unpack('>HH', daten[1:5])
-                    return _groesse_pruefen(breite, hoehe, pfad)
-                datei.seek(laenge - 2, os.SEEK_CUR)
-    raise BildsatzFehler(f'{pfad.name}: weder PNG noch JPEG, oder die Bildgröße fehlt')
+        return _groesse_lesen(datei, pfad.name)
 
 
-def _groesse_pruefen(breite: int, hoehe: int, pfad: Path) -> Tuple[int, int]:
+def bildgroesse_aus_bytes(daten: bytes, name: str = 'Bild') -> Tuple[int, int]:
+    """Wie ``bildgroesse``, aber für Bilddaten im Speicher (etwa aus der Kamera)."""
+    return _groesse_lesen(io.BytesIO(daten), name)
+
+
+def _groesse_lesen(datei, name: str) -> Tuple[int, int]:
+    kopf = datei.read(32)
+    if kopf.startswith(b'\x89PNG\r\n\x1a\n') and kopf[12:16] == b'IHDR':
+        breite, hoehe = struct.unpack('>II', kopf[16:24])
+        return _groesse_pruefen(breite, hoehe, name)
+    if kopf[:2] == b'\xff\xd8':
+        datei.seek(2)
+        while True:
+            marke = datei.read(2)
+            if len(marke) < 2 or marke[0] != 0xFF:
+                break
+            while marke[1] == 0xFF:                      # Füllbytes
+                naechstes = datei.read(1)
+                if not naechstes:
+                    raise BildsatzFehler(f'{name}: JPEG endet vor der Bildgröße')
+                marke = bytes([0xFF, naechstes[0]])
+            kennung = marke[1]
+            if kennung in (0xD8, 0x01) or 0xD0 <= kennung <= 0xD7:
+                continue                                   # ohne Länge
+            laenge_roh = datei.read(2)
+            if len(laenge_roh) < 2:
+                break
+            laenge = struct.unpack('>H', laenge_roh)[0]
+            if 0xC0 <= kennung <= 0xCF and kennung not in (0xC4, 0xC8, 0xCC):
+                daten = datei.read(5)
+                if len(daten) < 5:
+                    break
+                hoehe, breite = struct.unpack('>HH', daten[1:5])
+                return _groesse_pruefen(breite, hoehe, name)
+            datei.seek(laenge - 2, os.SEEK_CUR)
+    raise BildsatzFehler(f'{name}: weder PNG noch JPEG, oder die Bildgröße fehlt')
+
+
+def _groesse_pruefen(breite: int, hoehe: int, name: str) -> Tuple[int, int]:
     if not (0 < breite <= MAX_KANTE and 0 < hoehe <= MAX_KANTE):
-        raise BildsatzFehler(f'{pfad.name}: unbrauchbare Bildgröße {breite}×{hoehe}')
+        raise BildsatzFehler(f'{name}: unbrauchbare Bildgröße {breite}×{hoehe}')
     return breite, hoehe
 
 
@@ -429,3 +439,19 @@ def bild_hinzufuegen(bildsatz: Bildsatz, daten: bytes, entfernung_m: Optional[fl
         pfad.unlink(missing_ok=True)         # keine Bilddatei ohne Eintrag liegen lassen
         raise
     return bild
+
+
+def bild_entfernen(bildsatz: Bildsatz, datei: str) -> None:
+    """Ein Foto aus dem Bildsatz nehmen und die Datei löschen (zum Zurücknehmen)."""
+    schreibbar_pruefen(bildsatz.ordner)
+    bild = bildsatz.bild(datei)
+    if bild is None:
+        raise BildsatzFehler(f'{datei} steht nicht im Bildsatz')
+    stelle = bildsatz.bilder.index(bild)
+    del bildsatz.bilder[stelle]
+    try:
+        speichern(bildsatz)
+    except BaseException:
+        bildsatz.bilder.insert(stelle, bild)
+        raise
+    (bildsatz.ordner / bild.datei).unlink(missing_ok=True)

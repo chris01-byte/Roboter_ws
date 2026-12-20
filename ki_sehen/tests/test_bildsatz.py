@@ -177,5 +177,27 @@ class Schreiben(MitOrdner):
                          ['b_0001.jpg', 'b_0002.png', 'bildsatz.json'], 'kein Bild ohne Eintrag')
 
 
+
+class Speicherbilder(MitOrdner):
+    def test_groesse_aus_bytes(self):
+        self.assertEqual(bs.bildgroesse_aus_bytes(jpeg_kopf(640, 360)), (640, 360))
+        self.assertEqual(bs.bildgroesse_aus_bytes(png_bytes(12, 7)), (12, 7))
+        with self.assertRaises(BildsatzFehler):
+            bs.bildgroesse_aus_bytes(b'kein Bild')
+
+    def test_foto_entfernen(self):
+        satz = bs.lesen_oder_neu(self.ordner / 's1')
+        erstes = bs.bild_hinzufuegen(satz, jpeg_kopf(640, 360), 1.0)
+        zweites = bs.bild_hinzufuegen(satz, jpeg_kopf(640, 360) + b'2', 1.0)
+        bs.bild_entfernen(satz, zweites.datei)
+        self.assertEqual([b.datei for b in bs.lesen(satz.ordner).bilder], [erstes.datei])
+        self.assertFalse((satz.ordner / zweites.datei).exists())
+        with self.assertRaisesRegex(BildsatzFehler, 'nicht im Bildsatz'):
+            bs.bild_entfernen(satz, 'fremd.jpg')
+        satz.ordner = ORDNER / 'fotos'
+        with self.assertRaisesRegex(BildsatzFehler, 'Repository'):
+            bs.bild_entfernen(satz, erstes.datei)
+
+
 if __name__ == '__main__':
     unittest.main()

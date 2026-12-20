@@ -6,8 +6,35 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
 
 **S-1 am KI-Rechner:** Kamera fest auf etwa 19° stellen, etwa 200 Fotos
 aufnehmen und beschriften, dann die Modelle vergleichen (Schritte in der
-[README](README.md)). Danach entscheidet Christopher mit Zahlen über Sucher
+[README](README.md); oder den lokalen Agenten mit [AUFTRAG.md](AUFTRAG.md)). Danach entscheidet Christopher mit Zahlen über Sucher
 und Prüfer. Kein Antrieb nötig.
+
+## 20.12.2026: Aufnahmeseite mit Live-Bild und Auftrag für den lokalen Agenten
+
+Christopher bat am 20.12.2026 um einen Ablauf, bei dem er „immer nur klicken
+und bestätigen“ muss, mit einem Sichtfenster der Kamera während der ganzen
+Zeit.
+
+**Gebaut:**
+
+- `aufnehmen.py` startet jetzt ohne weitere Angabe eine Seite (Port 8771):
+  Live-Bild aus der Bildweitergabe mit Raster und Rahmen, Fotoplan
+  (1 bis 3,5 m je 20 Fotos, 60 ohne Tasse), Hinweis fürs nächste Foto,
+  großer Knopf mit Selbstauslöser, „Letztes Foto löschen“. Gespeichert wird
+  das erste Bild nach dem Countdown. Fotos in falscher Größe (Vorgabe
+  640 × 360) und doppelte Bilder werden abgelehnt. `--stand` zeigt den
+  Fortschritt als Text, `--terminal` ist der alte Ablauf.
+- `sehen/seite.py`: gemeinsame Teile beider Seiten (Schlüssel, Antworten).
+- `AUFTRAG.md`: Auftrag für den lokalen KI-Agenten. Er richtet Arbeitskopie,
+  Kamera und Seiten ein, gibt Christopher die Links und berichtet am Ende.
+  Er sieht keine Fotos an.
+
+**Geprüft:** 110 Tests grün. Seite im Browser mit nachgestellter Kamera auf
+Handygröße durchgespielt: Live-Bild, Countdown, Speichern, Platzwechsel,
+Löschen, Sperre bei 320 × 180, ohne Schlüssel 403.
+
+**Nicht geprüft:** mit ROS und echter Kamera; der Auftrag ist noch nie
+gelaufen.
 
 ## 17.12.2026: Werkzeuge für S-1 gebaut
 
