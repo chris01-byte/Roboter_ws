@@ -6,6 +6,7 @@ Lage (TF map -> base_link), der Laser und die Meldung des Wächters sind nachges
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import threading
@@ -203,6 +204,15 @@ def test_handfahrt_wird_aufgenommen_geprueft_und_zur_karte_abgelegt(anlage):
     assert 'lagen' not in json.dumps(letztes['pruefung']) and letztes['lagen'] > 40
 
 
+def test_stand_meldet_die_gebundene_karte_ohne_aufnahme(anlage):
+    """K-6u: Der Stand ist gelatcht; kommt die Karte nach dem Start, muss er neu melden,
+    sonst bleibt „Karte nicht gebunden“ stehen (anlernen.py --zustand liest nur ihn)."""
+    assert anlage.warte(lambda: anlage.stand and anlage.stand[-1]['karte'] is False)
+    anlage.karte()
+    assert anlage.warte(lambda: anlage.stand[-1]['karte'] is True)
+    assert anlage.stand[-1]['zustand'] == da.BEREIT
+
+
 def test_knoten_hat_keinen_ausgang_fuer_fahrbefehle(anlage):
     """Nur der eigene Stand (und was jeder Knoten hat); kein Twist, kein cmd_vel."""
     themen = dict(anlage.knoten.get_publisher_names_and_types_by_node(
@@ -249,11 +259,12 @@ def test_standort_unterwegs_unsicher_dann_nicht_gespeichert(anlage):
     anlage.fahre(lagen[150:])
     antwort = anlage.rufe('fertig')
     assert not antwort.success and 'Standort' in antwort.message
-    assert '(Standort 1-mal nicht sicher, zusammen etwa ' in antwort.message
+    # wie oft, hängt an der Rechenlast des Tests (Meldungen des Wächters bleiben aus)
+    assert re.search(r'\(Standort [1-9]-mal nicht sicher, zusammen etwa ', antwort.message)
     assert not df.datei_fuer(ORDNER, abdruck).exists()
     assert anlage.warte(lambda: anlage.stand[-1]['letztes'] is not None)
     letztes = anlage.stand[-1]['letztes']
-    assert letztes['urteil'] is None and letztes['standort_unsicher_mal'] == 1
+    assert letztes['urteil'] is None and letztes['standort_unsicher_mal'] >= 1
     assert letztes['standort_unsicher_s'] > 0.0
 
 

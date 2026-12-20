@@ -127,8 +127,16 @@ class DurchfahrtAufnahme(Node):
     def _karte_neu(self, nachricht):
         gitter, abdruck = gitter_aus_nachricht(nachricht), fingerabdruck_aus(nachricht)
         with self._schloss:
+            neu = abdruck != self._abdruck
             self._karte, self._abdruck = gitter, abdruck
             self._karte_rahmen = nachricht.header.frame_id or 'map'
+        if abdruck is None:
+            self.get_logger().warn('Karte empfangen, aber ihr Fingerabdruck lässt sich nicht '
+                                   'rechnen; ohne ihn speichert die Aufnahme nichts.')
+        if neu:
+            # Der Stand ist gelatcht; ohne neue Meldung bliebe „keine Karte“ vom Start
+            # stehen (K-6u: „Karte NICHT gebunden“, obwohl sie da war).
+            self._melden()
 
     def _scan_neu(self, nachricht):
         with self._schloss:
