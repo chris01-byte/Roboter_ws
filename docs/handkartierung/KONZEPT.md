@@ -3424,6 +3424,33 @@ gebaut (gemessene Mittellinie, Regler „Gerade“); das Zurücksetzen wurde in
 keiner Fahrt gebraucht und ist unter Annäherung nicht gebaut. Am Roboter
 noch nicht gefahren; dafür braucht es eine eigene Freigabe.
 
+### 10.41 Freigabe: Probe des Pakets Annäherung am Roboter (20.12.2026)
+
+Auf den Vorschlag des Agenten nach 2.46 („Gibst du die Probe am Roboter mit
+diesen Bedingungen frei?“) hat Christopher am 20.12.2026 geantwortet
+(wörtlich): „Probe freigeben“. Freigegeben ist damit dieser Vorschlag:
+
+- **Bereich:** die Laborwohnung (die präparierte Wohnung, 10.6), Räume mit
+  Fahrziel; zuerst Labor und Wohnzimmer, dann die Küche, das Bad zuletzt.
+  Das Schlafzimmer bleibt außen vor (10.24).
+- **Personen:** Christopher mit dem Funk-Not-Halt in Reichweite, der
+  NOT-AUS der App bereit, sonst niemand auf dem Weg.
+- **Tempo:** wie bei jeder Raumfahrt (Regler höchstens 0,10 m/s, der
+  Glätter begrenzt auf 0,12 m/s), durch die enge Tür 0,05 m/s.
+- **Ablauf:** zuerst neuer Build und Prüfung ohne Antrieb; sieht der Laser
+  dabei 3 oder mehr Punkte von Amadeus selbst in seiner gepolsterten Kontur,
+  fährt er nicht. Danach freies Erproben (10.13): Christopher entscheidet,
+  wohin und wie oft; der Agent liest durchgehend mit.
+- **Bewusst angenommen** (im Vorschlag genannt): Mit dem Schalter hält der
+  Kollisionsmonitor erst etwa 2 cm vor dem Gehäuse (vorher bremst er); auf
+  der geraden Strecke durch eine enge Tür prüft der Regler nicht selbst,
+  dort wachen der Türweg-Knoten und der Kollisionsmonitor.
+
+Die Freigabe gilt für eine Sitzung, den Auftrag K-6v, mit dem Schalter
+`--einparken --annaeherung`. LAB-1 deckt diese Fahrt nicht. Wie in jedem
+Auftrag mit Antrieb fährt Amadeus erst nach Christophers Antwort „Fahrt
+freigegeben“ auf die Nachricht A des Auftrags.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

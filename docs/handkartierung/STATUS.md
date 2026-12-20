@@ -1,5 +1,21 @@
 # Handkartierung in der App – aktueller Status
 
+**20.12.2026 (nachts): Probe des Pakets Annäherung am Roboter freigegeben
+(KONZEPT 10.41); Auftrag K-6v (mit Antrieb) ersetzt K-6u.**
+- **Freigegeben:** Raumfahrten mit `--einparken --annaeherung` in den Räumen
+  mit Fahrziel, zuerst Labor und Wohnzimmer, dann Küche, Bad zuletzt; nie
+  das Schlafzimmer. Christopher mit Funk-Not-Halt, NOT-AUS der App bereit,
+  niemand sonst auf dem Weg; Tempo wie jede Raumfahrt, durch enge Türen
+  0,05 m/s. Bewusst angenommen: Der Monitor hält erst etwa 2 cm vor dem
+  Gehäuse; auf der geraden Strecke prüft der Regler nicht selbst.
+- **K-6v:** neuer Build (Release `k6v-…`), Tests unter Humble, Start ohne
+  Antrieb mit beiden Schaltern, Prüfwerkzeug gegen diesen laufenden Start
+  (Monitor mit Annäherung, eigene Laserpunkte in der Kontur höchstens 2),
+  Probe im Stand (Küche, Bad); erst dann ein Durchgang mit Antrieb, freies
+  Erproben. Schlägt etwas am Paket fehl, fährt heute nichts.
+- **K-6u** ist nach drei Versuchen archiviert; der Bericht des dritten
+  Versuchs liegt in der Cloud nicht vor.
+
 **20.12.2026 (abends): Paket Annäherung gebaut und in der Simulation geprüft
 (KONZEPT 2.46); am Roboter noch nicht gefahren.**
 - **Gebaut** (Schalter `annaeherung`, nur mit `einparken`, Vorgabe aus):
