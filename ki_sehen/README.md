@@ -187,6 +187,22 @@ Je Modell steht da, bei welcher Schwelle es B2 einhält und wie viele Tassen
 es dann findet, getrennt für nah und fern und je Entfernung. Am Ende steht
 das Ergebnis. Der Bericht enthält nur Zahlen und Modellnamen, keine Fotos.
 
+
+Finden alle Modelle kaum etwas und stehen die Schwellen um 0,9, liegt es oft
+an der Beschriftung: ein Foto ohne eingezeichnete Tasse, in dem doch eine
+steht. Diese Fotos nennt der Vergleich ohne neuen Modelllauf:
+
+```bash
+python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --nur-auswerten --nachpruefen 15 \
+  --sucher yoloworld:yolov8s-worldv2.pt --sucher yoloworld:yolov8l-worldv2.pt \
+  --sucher yoloe:yoloe-26s-seg.pt --sucher yoloe:yoloe-26l-seg.pt \
+  --pruefer gdino:tiny --pruefer gdino:base --pruefer llmdet:base
+```
+
+In `beschriften.py` springt das Feld „Zu Foto“ zu einem genannten Foto
+(oder die Adresse mit `&datei=b_0042.jpg`). Nach dem Korrigieren denselben
+Befehl noch einmal: Die gespeicherten Läufe bleiben gültig, ausgewertet wird
+in Sekunden.
 ## Sicherheit und Daten
 
 - Fotos, Beschriftung und Ergebnisse liegen außerhalb des Repositorys. Die

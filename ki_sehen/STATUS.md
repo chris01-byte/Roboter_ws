@@ -4,10 +4,66 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
 
 ## Nächster Schritt
 
-**S-1 am KI-Rechner:** Kamera fest auf etwa 19° stellen, etwa 200 Fotos
-aufnehmen und beschriften, dann die Modelle vergleichen (Schritte in der
-[README](README.md); oder den lokalen Agenten mit [AUFTRAG.md](AUFTRAG.md)). Danach entscheidet Christopher mit Zahlen über Sucher
-und Prüfer. Kein Antrieb nötig.
+**Beschriftung prüfen:** Der erste Lauf (21.12.2026) zeigt, dass wenige Fotos
+ohne eingezeichnete Tasse die Schwellen aller Modelle hochtreiben. Mit
+`vergleichen.py --nur-auswerten --nachpruefen 15` die verdächtigen Fotos
+nennen, in `beschriften.py` (Feld „Zu Foto“) nachsehen und korrigieren, dann
+ohne Modelllauf neu auswerten. Erst danach Sucher und Prüfer wählen.
+
+## 21.12.2026: Erster Lauf S-1 auf dem KI-Rechner
+
+Der lokale Agent hat auf dem KI-Rechner (RTX 3090) mit Christophers Fotos
+verglichen. Fotos, Beschriftung, Läufe und Ergebnisdatei liegen nur dort
+unter `~/amadeus_bilder/`; hier stehen nur Zahlen.
+
+**Bildsatz:** 184 Fotos der Mastkamera, 640 × 360, alle beschriftet. 119 mit
+Tasse (je Platz 1 m bis 3,5 m 19 bis 21 Fotos), 65 ohne; 148 Rahmen um
+Tassen (nah 68, fern 80). Die Wortliste wurde auf 14 Suchwörter erweitert
+(dazu apple, knife, fork, plate, lamp, spoon, can, tin can).
+
+| Modell | Schwelle für B2 | nah | fern | bei 0,35: nah / fern / Fotos ohne Tasse mit Treffer | Zeit je Bild | Speicher |
+|---|---|---|---|---|---|---|
+| yoloworld s (heute) | 0,91 | 4/68 | 0/80 | 88 % / 50 % / 6 von 65 | 0,004 s | 0,73 GB |
+| yoloworld l | 0,89 | 35/68 | 10/80 | 97 % / 66 % / 10 von 65 | 0,009 s | 0,91 GB |
+| yoloe-26s | 0,92 | 0/68 | 0/80 | 66 % / 44 % / 7 von 65 | 0,005 s | 0,32 GB |
+| yoloe-26l | 0,94 | 0/68 | 0/80 | 94 % / 82 % / 6 von 65 | 0,009 s | 0,30 GB |
+| gdino tiny (Prüfer) | 0,62 | 27/68 | 3/80 | – | 0,151 s | 2,35 GB |
+| gdino base (Prüfer) | 0,40 | 50/68 | 19/80 | – | 0,198 s | 2,44 GB |
+| llmdet base (Prüfer) | 0,80 | 0/68 | 0/80 | – | 0,190 s | 2,44 GB |
+
+Bestes Paar: yoloe-26l + gdino base (Schwellen 0,60 und 0,40): nah 49/68
+(72 %), fern 19/80 (24 %), 0 von 65 Fotos ohne Tasse mit Treffer, im Schnitt
+0,127 s je Bild, 10,3 GB mit Planer. Kein Sucher und kein Paar erfüllt B1.
+B2, B4 und B5 sind erfüllt.
+
+**Befunde:**
+
+- **B2 ist das Nadelöhr, nicht die Modelle.** Bei der Schwelle von heute
+  (0,35) findet yoloe-26l 94 % nah und 82 % fern. 6 von 65 Fotos ohne Tasse
+  haben dann einen Treffer. Damit höchstens eines übrig bleibt, muss die
+  Schwelle auf 0,94; dann findet es nichts mehr. Alle Modelle brauchen
+  Schwellen um 0,9. Es gibt also wenige Fotos ohne eingezeichnete Tasse, in
+  denen alle Modelle sehr sicher eine Tasse sehen.
+- **Verdacht: Beschriftungsfehler.** Auf der Beschriftungsseite blieb die
+  zuletzt gewählte Art stehen; neue Rahmen bekamen unbemerkt einen falschen
+  Namen (34 Fotos wurden nachkorrigiert). Eine als „Schüssel“ eingezeichnete
+  Tasse zählt als Foto ohne Tasse, und jeder richtige Treffer darauf als
+  falsch. Behoben: Jedes Foto beginnt wieder mit „Tasse“. Neu:
+  `--nachpruefen N` nennt die verdächtigen Fotos, die Seite springt mit „Zu
+  Foto“ dorthin.
+- **Fern ist schwer.** Auf 3 und 3,5 m findet selbst das beste Paar 7 von 23
+  und 1 von 29 Tassen. Ob das an der Bildgröße liegt, zeigt sich erst nach
+  der Bereinigung.
+- **llmdet base findet allein nichts.** Ob Modell oder Anbindung, ist
+  offen; erst nach der Bereinigung ansehen.
+- Zeit und Speicher sind kein Problem: Alle Sucher unter 0,01 s, alle Prüfer
+  unter 0,2 s je Bild, jedes Paar mit Planer unter 11 GB.
+
+**Am Rand:** In der Server-Umgebung fehlte `pip`; der Agent hat es mit
+`ensurepip` nachgerüstet und `transformers` 5.27.1 installiert (numpy und
+torch unverändert). Das Netzwerkprofil des Servers nennt die Kabelkarte
+`enp4s0`, der KI-Rechner hängt im WLAN (`wlo1`); der Dienst `amadeus-ki`
+stand auf „activating“ und ist nicht angefasst. Offen, vor S-2 zu klären.
 
 ## 20.12.2026: Zweiter Befund vom KI-Rechner behoben (torch nur einmal ladbar)
 

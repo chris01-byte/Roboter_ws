@@ -293,5 +293,62 @@ class MitGrafikkarte(MitOrdner):
         self.assertNotIn('GB mit Planer', aus)
 
 
+
+class Nachpruefen(MitOrdner):
+    """Befund vom 21.12.2026: Wenige Fotos ohne eingezeichnete Tasse, in denen
+    alle Modelle sehr sicher eine Tasse sehen, trieben die Schwellen auf 0,9
+    und mehr. Das Werkzeug nennt solche Fotos zum Nachprüfen."""
+
+    def setUp(self):
+        super().setUp()
+        self.satz_ = self.satz(GROSSER_PLAN)
+        ohne = [b for b in self.satz_.bilder if not b.objekte]
+        self.verdacht, self.zweites, self.leise = ohne[0], ohne[1], ohne[2]
+        self.rahmen = (100.0, 60.0, 130.0, 100.0)
+        from sehen.bildsatz import Objekt
+        self.verdacht.objekte = [Objekt('Schüssel', self.rahmen)]
+        mit = next(b for b in self.satz_.bilder if b.objekte and b.objekte[0].klasse == 'Tasse')
+
+        def lauf(name, treffer):
+            return v.Lauf(modell={'angabe': name}, woerter=self.satz_.woerter(), treffer=treffer)
+
+        self.laeufe = {
+            'a': lauf('a', {self.verdacht.datei: [Treffer('Tasse', 0.96, self.rahmen)],
+                            self.zweites.datei: [Treffer('Tasse', 0.5, (0, 0, 20, 20))],
+                            self.leise.datei: [Treffer('Tasse', 0.2, (0, 0, 20, 20))],
+                            mit.datei: [Treffer('Tasse', 0.99, mit.objekte[0].rahmen)]}),
+            'b': lauf('b', {self.verdacht.datei: [Treffer('Tasse', 0.91, self.rahmen),
+                                                 Treffer('Tasse', 0.4, (0, 0, 20, 20))],
+                            self.zweites.datei: [Treffer('Schüssel', 0.99, (0, 0, 20, 20))]}),
+        }
+
+    def test_reihenfolge_und_inhalt(self):
+        eintraege = v.nachzupruefen(self.satz_, self.laeufe, Grenzen(), 10)
+        self.assertEqual([e['datei'] for e in eintraege], [self.verdacht.datei, self.zweites.datei])
+        erster = eintraege[0]
+        self.assertEqual((erster['modelle'], erster['hoechster'], erster['auf_rahmen']), (2, 0.96, ['Schüssel']))
+        self.assertEqual(erster['werte'], {'a': 0.96, 'b': 0.91})
+        self.assertEqual((eintraege[1]['modelle'], eintraege[1]['auf_rahmen']), (1, []),
+                         'eine erkannte Schüssel zählt nicht, nur Tassen')
+        self.assertEqual(len(v.nachzupruefen(self.satz_, self.laeufe, Grenzen(), 1)), 1)
+
+    def test_bericht(self):
+        zeilen = v.bericht_nachpruefen(v.nachzupruefen(self.satz_, self.laeufe, Grenzen(), 10), 2)
+        text = '\n'.join(zeilen)
+        self.assertIn(f'{self.verdacht.datei}: 2 von 2 Modellen, höchster Wert 0,96, liegt auf dem Rahmen „Schüssel“',
+                      text)
+        self.assertIn(f'{self.zweites.datei}: 1 von 2 Modellen, höchster Wert 0,50', text)
+        self.assertIn('--nur-auswerten', text)
+        self.assertIn('keine', '\n'.join(v.bericht_nachpruefen([], 2)))
+
+    def test_ueber_die_kommandozeile(self):
+        satz = self.satz(GROSSER_PLAN, name='cli')
+        code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe:1:0.3', '--leise', '--nachpruefen', '3')
+        self.assertIn('== Zum Nachprüfen', aus)
+        self.assertEqual(aus.count('von 1 Modellen, höchster Wert'), 3)
+        code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe:1:0.3', '--leise', '--nur-auswerten')
+        self.assertNotIn('Zum Nachprüfen', aus, 'nur auf Wunsch')
+
+
 if __name__ == '__main__':
     unittest.main()

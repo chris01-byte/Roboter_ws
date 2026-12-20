@@ -62,6 +62,7 @@ kbd{border:1px solid var(--rule);border-radius:4px;padding:0 5px;font:inherit;fo
   <button id="leer">Foto ohne Gegenstand</button>
  </div>
  <div class="reihe"><button id="zurueck">Zurück</button><button id="vor">Überspringen</button><button id="offen">Zum nächsten offenen Foto</button></div>
+ <div class="reihe" style="align-items:center"><label for="gehe">Zu Foto</label><input id="gehe" type="text" placeholder="z. B. b_0042 oder 42" style="width:12em"><button id="springen">Öffnen</button></div>
  <p class="hilfe">Rahmen ziehen: mit gedrückter Maustaste von einer Ecke zur anderen, eng um den Gegenstand. Entfernen: Rahmen anklicken, dann <kbd>Entf</kbd>. Speichern: <kbd>Eingabe</kbd>. Blättern: <kbd>←</kbd> <kbd>→</kbd>.</p>
 </aside>
 </main>
@@ -151,11 +152,17 @@ function zeichne() {
   $('datei').textContent = `${b.datei} · ${b.breite} × ${b.hoehe} Bildpunkte` + (b.geprueft ? ' · schon beschriftet' : '');
 }
 
+function zielKlasse() { return (satz.klassen.find(k => k.ziel) || satz.klassen[0]).name; }
+
 function zeige(neu) {
   nr = Math.max(0, Math.min(satz.bilder.length - 1, neu));
   const b = satz.bilder[nr];
   kaesten = b.objekte.map(o => ({klasse: o.klasse, rahmen: o.rahmen.slice()}));
   gewaehlt = -1; zug = null; foto = null;
+  // Jedes Foto beginnt wieder mit „Tasse“. Früher blieb die zuletzt gewählte
+  // Art stehen, und neue Rahmen bekamen unbemerkt den falschen Namen
+  // (Befund vom 21.12.2026: 34 Fotos nachkorrigiert).
+  klasse = zielKlasse();
   if (b.entfernung_m) { weite = b.entfernung_m; }
   $('weite').value = weite || '';
   $('notiz').value = b.notiz || '';
@@ -168,6 +175,21 @@ function zeige(neu) {
   bild.onload = () => { if (satz.bilder[nr] === b) { foto = bild; zeichne(); } };
   bild.onerror = () => melde('Das Foto lässt sich nicht laden: ' + b.datei);
   bild.src = '/bild/' + encodeURIComponent(b.datei) + '?s=' + encodeURIComponent(schluessel);
+}
+
+function sucheFoto(text) {
+  // „b_0042.jpg“, „b_0042“ oder nur „42“
+  const t = String(text).trim().toLowerCase();
+  if (!t) return -1;
+  let k = satz.bilder.findIndex(b => b.datei.toLowerCase() === t || b.datei.toLowerCase().replace(/\.[a-z]+$/, '') === t);
+  if (k < 0 && /^\d+$/.test(t)) k = satz.bilder.findIndex(b => (b.datei.match(/(\d+)\.[a-z]+$/i) || [])[1] && Number(b.datei.match(/(\d+)\.[a-z]+$/i)[1]) === Number(t));
+  return k;
+}
+
+function springe() {
+  const k = sucheFoto($('gehe').value);
+  if (k < 0) { melde('Kein Foto mit diesem Namen: ' + $('gehe').value); return; }
+  melde(''); zeige(k);
 }
 
 function naechstesOffene(ab) {
@@ -231,6 +253,8 @@ $('speichern').onclick = () => speichere(false);
 $('leer').onclick = () => speichere(true);
 $('zurueck').onclick = () => zeige(nr - 1);
 $('vor').onclick = () => zeige(nr + 1);
+$('springen').onclick = springe;
+$('gehe').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); springe(); } });
 $('offen').onclick = () => { const k = naechstesOffene(nr); if (k >= 0) zeige(k); else melde('Alle Fotos sind beschriftet.', true); };
 addEventListener('keydown', e => {
   if (!satz || e.target.tagName === 'INPUT') return;
@@ -248,9 +272,11 @@ addEventListener('resize', () => { if (satz) { const merke = kaesten, g = gewaeh
 
 hole('/api/bildsatz').then(daten => {
   satz = daten;
-  klasse = (satz.klassen.find(k => k.ziel) || satz.klassen[0]).name;
+  klasse = zielKlasse();
+  const gewuenscht = new URLSearchParams(location.search).get('datei');
+  const dort = gewuenscht ? sucheFoto(gewuenscht) : -1;
   const erstes = satz.bilder.findIndex(b => !b.geprueft);
-  zeige(erstes >= 0 ? erstes : 0);
+  zeige(dort >= 0 ? dort : (erstes >= 0 ? erstes : 0));
 }).catch(fehler => { $('stand').textContent = 'Fehler'; melde(fehler.message); });
 </script>
 </body>

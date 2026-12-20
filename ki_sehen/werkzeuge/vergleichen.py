@@ -54,7 +54,7 @@ from sehen.bildsatz import Bildsatz, BildsatzFehler, im_repository, lesen  # noq
 from sehen.modelle import (Modell, ModellFehler, gemessen, grafikkarte, modell_aus_angabe,  # noqa: E402
                            speicher_ruecksetzen, speicher_spitze_mib)
 from sehen.treffer import (Grenzen, PaarErgebnis, Treffer, Zaehlung, b1_eingehalten,  # noqa: E402
-                           b2_belegt, b2_eingehalten, paar_suchen, schwelle_suchen, zaehlen,
+                           b2_belegt, b2_eingehalten, iou, paar_suchen, schwelle_suchen, zaehlen,
                            zeit_kennzahlen)
 
 ABBRUCH_NACH_FEHLERN = 3      # scheitern die ersten Bilder alle, liegt es am Modell
@@ -364,6 +364,54 @@ def bildsatz_zahlen(bildsatz: Bildsatz, grenzen: Grenzen) -> dict:
     }
 
 
+def nachzupruefen(bildsatz: Bildsatz, laeufe: Dict[str, Lauf], grenzen: Grenzen,
+                  anzahl: int, ab_wert: float = 0.35) -> List[dict]:
+    """Bilder, deren Beschriftung zu prüfen ist: Dort ist keine Tasse
+    eingezeichnet, aber Modelle sehen sicher eine.
+
+    Ein einziges solches Bild mit sehr hohem Wert zwingt die Schwelle aller
+    Modelle nach oben (B2), und dann finden sie kaum noch etwas. Ist dort doch
+    eine Tasse, fehlt ein Rahmen oder er trägt den falschen Namen. Sortiert
+    nach der Zahl der Modelle, die sich einig sind, dann nach dem Wert.
+    """
+    ziele = set(bildsatz.ziele())
+    eintraege = []
+    for bild in bildsatz.gepruefte():
+        if any(o.klasse in ziele for o in bild.objekte):
+            continue
+        werte: Dict[str, float] = {}
+        auf_rahmen = set()
+        for angabe, lauf in laeufe.items():
+            treffer = [t for t in lauf.treffer.get(bild.datei, ()) if t.klasse in ziele]
+            if not treffer:
+                continue
+            bester = max(treffer, key=lambda t: t.wert)
+            if bester.wert < ab_wert:
+                continue
+            werte[angabe] = round(bester.wert, 3)
+            auf_rahmen.update(o.klasse for o in bild.objekte
+                              if iou(o.rahmen, bester.rahmen) >= grenzen.iou_mindestens)
+        if werte:
+            eintraege.append({'datei': bild.datei, 'modelle': len(werte), 'hoechster': max(werte.values()),
+                              'werte': werte, 'auf_rahmen': sorted(auf_rahmen)})
+    eintraege.sort(key=lambda e: (-e['modelle'], -e['hoechster'], e['datei']))
+    return eintraege[:anzahl]
+
+
+def bericht_nachpruefen(eintraege: List[dict], modelle: int) -> List[str]:
+    zeilen = ['== Zum Nachprüfen: Fotos ohne eingezeichnete Tasse, in denen Modelle sicher eine sehen',
+              '  In beschriften.py öffnen (Feld „Zu Foto“). Steht dort doch eine Tasse, Rahmen ergänzen',
+              '  oder den Namen auf „Tasse“ ändern. Danach mit --nur-auswerten neu auswerten.']
+    if not eintraege:
+        zeilen.append('  keine')
+    for e in eintraege:
+        text = f'  {e["datei"]}: {e["modelle"]} von {modelle} Modellen, höchster Wert {de(e["hoechster"])}'
+        if e['auf_rahmen']:
+            text += ', liegt auf dem Rahmen „' + '“, „'.join(e['auf_rahmen']) + '“'
+        zeilen.append(text)
+    return zeilen
+
+
 def bericht(ergebnis: dict, grenzen: Grenzen) -> str:
     zahlen = ergebnis['bildsatz']
     zeilen = [f'Bildsatz {ergebnis["ordner"]}: {zahlen["geprueft"]} geprüfte Bilder '
@@ -377,6 +425,8 @@ def bericht(ergebnis: dict, grenzen: Grenzen) -> str:
     for e in ergebnis['paare']:
         zeilen += bericht_paar(e, grenzen, zahlen['geprueft'])
     zeilen += empfehlung(ergebnis['einzeln'], ergebnis['paare'], zahlen, grenzen)
+    if 'nachpruefen' in ergebnis:
+        zeilen += bericht_nachpruefen(ergebnis['nachpruefen'], len(ergebnis['einzeln']))
     return '\n'.join(zeilen)
 
 
@@ -384,7 +434,7 @@ def bericht(ergebnis: dict, grenzen: Grenzen) -> str:
 
 def vergleichen(bildsatz: Bildsatz, sucher: List[str], pruefer: List[str], ablage: Path,
                 grenzen: Grenzen = Grenzen(), neu: bool = False, nur_auswerten: bool = False,
-                heute: Optional[float] = None, melde=None) -> dict:
+                heute: Optional[float] = None, melde=None, nachpruefen: int = 0) -> dict:
     woerter = bildsatz.woerter()
     laeufe: Dict[str, Lauf] = {}
     rollen: Dict[str, str] = {}
@@ -410,9 +460,12 @@ def vergleichen(bildsatz: Bildsatz, sucher: List[str], pruefer: List[str], ablag
                for angabe, lauf in laeufe.items()]
     paare = [paar_auswerten(laeufe[s], laeufe[p], bildsatz, grenzen)
              for s in laeufe if rollen[s] == 'sucher' for p in laeufe if rollen[p] == 'pruefer']
-    return {'schema_version': SCHEMA_VERSION, 'ordner': str(bildsatz.ordner),
-            'bildsatz': bildsatz_zahlen(bildsatz, grenzen),
-            'grenzen': grenzen.__dict__, 'einzeln': einzeln, 'paare': paare}
+    ergebnis = {'schema_version': SCHEMA_VERSION, 'ordner': str(bildsatz.ordner),
+                'bildsatz': bildsatz_zahlen(bildsatz, grenzen),
+                'grenzen': grenzen.__dict__, 'einzeln': einzeln, 'paare': paare}
+    if nachpruefen > 0:
+        ergebnis['nachpruefen'] = nachzupruefen(bildsatz, laeufe, grenzen, nachpruefen)
+    return ergebnis
 
 
 def brauchbar(ergebnis: dict) -> bool:
@@ -439,6 +492,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument('--planer-gb', type=float, default=Grenzen.planer_gb,
                    help='Grafikspeicher des Planers für B5 (Vorgabe 7,6 GB)')
     p.add_argument('--ergebnis', help='Ergebnis zusätzlich als JSON in diese Datei schreiben')
+    p.add_argument('--nachpruefen', type=int, default=0, metavar='N',
+                   help='die N Fotos ohne eingezeichnete Tasse nennen, in denen Modelle am sichersten eine sehen')
     p.add_argument('--leise', action='store_true', help='keinen Fortschritt melden')
     a = p.parse_args(argv)
 
@@ -465,7 +520,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     melde = None if a.leise else (lambda text: print(text, file=sys.stderr, flush=True))
     try:
         ergebnis = vergleichen(bildsatz, a.sucher, a.pruefer, ablage, grenzen, a.neu,
-                               a.nur_auswerten, a.heute, melde)
+                               a.nur_auswerten, a.heute, melde, max(0, a.nachpruefen))
     except ModellFehler as fehler:
         print(f'Fehler: {fehler}', file=sys.stderr)
         return 2

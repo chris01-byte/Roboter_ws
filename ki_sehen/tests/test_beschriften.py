@@ -140,6 +140,13 @@ class Start(MitOrdner):
             self.assertEqual(beschriften.main([str(leer)]), 2)
         self.assertIn('keine Fotos', fehler.getvalue())
 
+    def test_jedes_foto_beginnt_mit_der_zielklasse(self):
+        # Befund vom 21.12.2026: Die zuletzt gewählte Art blieb stehen.
+        text = beschriften.SEITE.read_text('utf-8')
+        zeige = text[text.index('function zeige('):text.index('function sucheFoto(')]
+        self.assertIn('klasse = zielKlasse();', zeige)
+        self.assertIn("get('datei')", text, 'Sprung zu einem Foto über die Adresse')
+
     def test_seite_liegt_neben_dem_werkzeug(self):
         text = beschriften.SEITE.read_text('utf-8')
         self.assertIn("'X-Schluessel'", text)
