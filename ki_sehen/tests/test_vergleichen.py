@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest import mock
 
-from hilfe import GROSSER_PLAN, ORDNER, MitOrdner
+from hilfe import GROSSER_PLAN, ORDNER, MitOrdner, grafikkarte_nachgestellt
 
 import vergleichen as v
 from sehen.bildsatz import lesen, speichern
@@ -257,6 +257,40 @@ class Speicher(MitOrdner):
         self.assertFalse(als_sucher['kriterien']['B4'])
         self.assertFalse(als_sucher['kriterien']['erfuellt'])
         self.assertTrue(als_pruefer['kriterien']['B4'])
+
+
+
+class MitGrafikkarte(MitOrdner):
+    """Wie auf dem KI-Rechner mit RTX 3090 (Befund vom 20.12.2026: dort zeigte
+    die Attrappe 0 MiB Grafikspeicher, und B5 galt als gemessen)."""
+
+    def test_attrappe_hat_keinen_grafikspeicher(self):
+        satz = self.satz()
+        aufrufe = []
+        with grafikkarte_nachgestellt(3072.0, aufrufe):
+            lauf = v.lauf_ausfuehren(Attrappe(satz), satz)
+        self.assertIsNone(lauf.speicher_mib)
+        self.assertIsNone(lauf.grafikkarte)
+        self.assertEqual(aufrufe, [], 'die Attrappe fasst die Grafikkarte nicht an')
+
+    def test_modell_auf_der_grafikkarte_wird_gemessen(self):
+        satz = self.satz()
+        modell = Attrappe(satz)
+        modell.nutzt_grafikkarte = True
+        aufrufe = []
+        with grafikkarte_nachgestellt(3072.0, aufrufe):
+            lauf = v.lauf_ausfuehren(modell, satz)
+        self.assertEqual((lauf.speicher_mib, lauf.grafikkarte), (3072.0, 'RTX 3090 (nachgestellt)'))
+        self.assertEqual(aufrufe[:2], ['leeren', 'zurücksetzen'])
+        self.assertIn('warten', aufrufe)
+
+    def test_bericht_mit_attrappen_bleibt_ehrlich(self):
+        satz = self.satz(GROSSER_PLAN)
+        with grafikkarte_nachgestellt(0.0):
+            code, aus, _ = aufruf(satz.ordner, '--sucher', 'attrappe:1:0.3', '--pruefer', 'attrappe', '--leise')
+        self.assertEqual(code, 0)
+        self.assertIn('B5 Speicher                      offen nicht gemessen', aus)
+        self.assertNotIn('GB mit Planer', aus)
 
 
 if __name__ == '__main__':

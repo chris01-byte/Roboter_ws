@@ -9,6 +9,32 @@ aufnehmen und beschriften, dann die Modelle vergleichen (Schritte in der
 [README](README.md); oder den lokalen Agenten mit [AUFTRAG.md](AUFTRAG.md)). Danach entscheidet Christopher mit Zahlen über Sucher
 und Prüfer. Kein Antrieb nötig.
 
+## 20.12.2026: Befund vom KI-Rechner behoben (Tests mit Grafikkarte)
+
+Der lokale Agent hat Schritt 1 des Auftrags ausgeführt und wie vorgesehen
+angehalten: Auf dem KI-Rechner (RTX 3090) schlugen 2 von 110 Tests fehl, im
+ersten Lauf 3. Hier mit nachgestellter Grafikkarte genauso nachgestellt.
+
+- `test_ein_bild_darf_scheitern` und `test_paar_rettet_einen_sucher_der_erfindet`:
+  Mit Grafikkarte maß `vergleichen.py` auch bei der Attrappe Grafikspeicher
+  (0 MiB), und B5 galt als gemessen. Das war ein Fehler im Werkzeug, nicht
+  nur im Test: Ein Modell ohne Grafikkarte hätte den Speicher eines anderen
+  Modells im selben Prozess bekommen können. Jetzt misst es Speicher nur bei
+  Modellen auf der Grafikkarte (`nutzt_grafikkarte`).
+- `test_zeit_wird_gemessen` (nur im ersten Lauf): Die Zeitmessung lud `torch`
+  beim ersten Bild selbst. Das erste Laden dauert auf dem KI-Rechner
+  Sekunden und landete in der Zeit. Jetzt fragt sie nur ein schon geladenes
+  `torch` und wartet nur bei Modellen auf der Grafikkarte.
+- Die Fototests warten nicht mehr auf ein einzelnes, zeitlich gestelltes
+  Bild, sondern auf eine laufend sendende Kamera-Attrappe. Unter Last hier
+  nie fehlgeschlagen, aber auf einem langsamen Rechner möglich.
+- Neue Tests mit nachgestellter Grafikkarte, damit der Fall auch ohne
+  RTX 3090 geprüft wird. `AUFTRAG.md`: Passwort für den Jetson tippt
+  Christopher selbst; kein `scp` nötig; nach Schritt 1 folgt Schritt 2.
+
+**Geprüft:** 115 Tests grün ohne Grafikkarte, mit nachgestellter Grafikkarte
+und mit einem absichtlich langsam ladenden `torch`.
+
 ## 20.12.2026: Aufnahmeseite mit Live-Bild und Auftrag für den lokalen Agenten
 
 Christopher bat am 20.12.2026 um einen Ablauf, bei dem er „immer nur klicken

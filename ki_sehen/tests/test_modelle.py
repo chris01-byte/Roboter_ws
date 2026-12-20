@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hilfe import MitOrdner
+from hilfe import MitOrdner, grafikkarte_nachgestellt
 
 from sehen import modelle
 from sehen.modelle import (MIN_WERT, Attrappe, GroundingDino, ModellFehler, Yoloe, YoloWelt, gemessen,
@@ -75,6 +75,36 @@ class AttrappeTest(MitOrdner):
         treffer, sekunden = gemessen(Attrappe(satz), satz.ordner / satz.bilder[0].datei)
         self.assertEqual(len(treffer), 1)
         self.assertTrue(0 <= sekunden < 1)
+
+    def test_zeitmessung_laedt_kein_torch(self):
+        """Gefunden am KI-Rechner (20.12.2026): Das erste Laden von torch dauert
+        Sekunden. Es darf nicht in der gemessenen Zeit landen."""
+        satz = self.satz()
+        with mock.patch.dict(sys.modules):
+            sys.modules.pop('torch', None)
+            echtes_import = __import__
+
+            def kein_torch(name, *a, **k):
+                if name == 'torch':
+                    raise AssertionError('torch darf hier nicht geladen werden')
+                return echtes_import(name, *a, **k)
+
+            with mock.patch('builtins.__import__', side_effect=kein_torch):
+                gemessen(Attrappe(satz), satz.ordner / satz.bilder[0].datei)
+                gpu = Attrappe(satz)
+                gpu.nutzt_grafikkarte = True
+                gemessen(gpu, satz.ordner / satz.bilder[0].datei)
+
+    def test_mit_grafikkarte_wird_nur_bei_gpu_modellen_gewartet(self):
+        satz = self.satz()
+        aufrufe = []
+        with grafikkarte_nachgestellt(aufrufe=aufrufe):
+            gemessen(Attrappe(satz), satz.ordner / satz.bilder[0].datei)
+            self.assertEqual(aufrufe, [])
+            gpu = Attrappe(satz)
+            gpu.nutzt_grafikkarte = True
+            gemessen(gpu, satz.ordner / satz.bilder[0].datei)
+        self.assertEqual(aufrufe, ['warten'])
 
 
 class Wort(unittest.TestCase):

@@ -68,13 +68,18 @@ Handy. Alles andere machst du.
    python3 -m unittest discover -s ki_sehen/tests
    ```
 
-   Erwartet: `OK`. Sonst anhalten und berichten.
+   Erwartet: `OK`. Sonst anhalten und berichten. Danach geht es mit
+   Schritt 2 weiter, nicht mit Schritt 5: Ohne Fotos gibt es nichts zu
+   vergleichen.
 
 ## Schritt 2: Kamera auf dem Jetson
 
 1. Wie du den Jetson erreichst, steht in `docs/ROBOT_TRANSFER.md` und in
-   deiner Einrichtung. Rate keine Adressen. Kommst du nicht hin, gib
-   Christopher die Befehle dieses Schritts zum Abtippen.
+   deiner Einrichtung. Rate keine Adressen. Braucht `ssh` ein Passwort, öffne
+   ein Terminal, in dem Christopher es selbst eintippt; schreib es nirgends
+   hin. Kommst du gar nicht hin, gib Christopher die Befehle dieses Schritts
+   zum Abtippen. Ein `scp` ist nicht nötig: Die Fotos kommen über ROS direkt
+   auf den KI-Rechner (Schritt 3).
 2. Auf dem Jetson nachsehen, ob ein Fahrstart läuft:
 
    ```bash

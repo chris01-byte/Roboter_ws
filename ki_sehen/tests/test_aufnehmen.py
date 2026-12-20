@@ -9,7 +9,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
-from hilfe import ORDNER, MitOrdner, jpeg_kopf
+from hilfe import ORDNER, Kamera, MitOrdner, jpeg_kopf
 
 import aufnehmen
 from aufnehmen import Aufnahme, Eingang, Plan
@@ -23,7 +23,7 @@ def bild(nummer, breite=640, hoehe=360):
 
 
 def spaeter(eingang, daten, nach_s=0.05):
-    """Ein Bild kurz nach dem Auslösen ankommen lassen, wie bei der echten Kamera."""
+    """Ein einzelnes Bild kurz nach dem Start ankommen lassen (nur für Eingang-Tests)."""
     zeitgeber = threading.Timer(nach_s, eingang.neu, args=(daten,))
     zeitgeber.start()
     return zeitgeber
@@ -110,18 +110,23 @@ class AufnahmeTest(MitOrdner):
                                  schluessel='geheim', warten_s=1.0)
 
     def foto(self, platz, daten):
-        zeitgeber = spaeter(self.eingang, daten)
-        try:
+        """Auslösen, während die Kamera laufend dieses Bild schickt.
+
+        Laufend statt einmal: Ein einzelnes, zeitlich gestelltes Bild käme auf
+        einem langsamen Rechner schon an, bevor ausgelöst ist, und das Warten
+        auf das nächste Bild liefe ins Leere.
+        """
+        with Kamera(self.eingang, lambda nummer: daten):
             return self.aufnahme.foto({'platz': platz})
-        finally:
-            zeitgeber.join()
 
     def test_foto_wartet_auf_das_naechste_bild(self):
         self.eingang.neu(bild('vorher'))                  # dieses Bild war schon da: zählt nicht
-        antwort = self.foto(2.0, bild('nachher'))
+        with Kamera(self.eingang, lambda nummer: bild(f'nachher{nummer}')) as kamera:
+            antwort = self.aufnahme.foto({'platz': 2.0})
         self.assertEqual((antwort['datei'], antwort['platz']), ('b_0001.jpg', 2.0))
         gespeichert = (self.ordner / 's1' / 'b_0001.jpg').read_bytes()
-        self.assertEqual(gespeichert, bild('nachher'))
+        self.assertNotEqual(gespeichert, bild('vorher'))
+        self.assertIn(gespeichert, kamera.gesendet)
         eintrag = lesen(self.ordner / 's1').bilder[0]
         self.assertEqual((eintrag.entfernung_m, eintrag.geprueft, eintrag.breite), (2.0, False, 640))
         self.assertEqual(antwort['stand']['plaetze'][1]['anzahl'], 1)
@@ -223,9 +228,8 @@ class Seite(MitOrdner):
         self.assertEqual(koepfe['Cache-Control'], 'no-store')
 
     def test_foto_und_zuruecknehmen_ueber_die_seite(self):
-        zeitgeber = spaeter(self.eingang, bild(1), 0.1)
-        status, _, inhalt = self.frage('POST', '/api/foto', {'platz': 1.0})
-        zeitgeber.join()
+        with Kamera(self.eingang, lambda nummer: bild(nummer)):
+            status, _, inhalt = self.frage('POST', '/api/foto', {'platz': 1.0})
         self.assertEqual(status, 200, inhalt)
         self.assertEqual(json.loads(inhalt)['datei'], 'b_0001.jpg')
         status, _, inhalt = self.frage('GET', '/api/zustand')

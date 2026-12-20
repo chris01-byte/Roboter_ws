@@ -22,6 +22,7 @@ import contextlib
 import os
 import random
 import re
+import sys
 import time
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -52,6 +53,9 @@ class Modell:
     art = ''
     name = ''
     angabe = ''
+    # Rechnet das Modell auf der Grafikkarte? Nur dann werden Speicher gemessen
+    # und die Karte vor dem Stoppen der Zeit abgewartet.
+    nutzt_grafikkarte = True
 
     def vorbereiten(self, woerter: Sequence[str]) -> None:
         """Gewichte laden und das Vokabular einmal setzen."""
@@ -99,7 +103,9 @@ def speicher_spitze_mib() -> Optional[float]:
 
 
 def _warten_bis_fertig() -> None:
-    torch = _torch()
+    # Nur ein schon geladenes torch fragen: torch erst hier zu laden, dauert
+    # beim ersten Mal Sekunden und landete sonst in der gemessenen Zeit.
+    torch = sys.modules.get('torch')
     if torch is not None and torch.cuda.is_available():
         torch.cuda.synchronize()
 
@@ -108,7 +114,8 @@ def gemessen(modell: Modell, bild: Path) -> Tuple[List[Rohtreffer], float]:
     """Ein Bild erkennen und die Zeit dafür messen (mit Bild laden)."""
     start = time.perf_counter()
     treffer = modell.erkenne(bild)
-    _warten_bis_fertig()
+    if modell.nutzt_grafikkarte:
+        _warten_bis_fertig()
     return treffer, time.perf_counter() - start
 
 
@@ -123,6 +130,7 @@ class Attrappe(Modell):
     """
 
     art = 'attrappe'
+    nutzt_grafikkarte = False
 
     def __init__(self, bildsatz: Bildsatz, treffquote: float = 1.0, falschquote: float = 0.0,
                  kern: int = 1):

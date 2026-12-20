@@ -120,7 +120,8 @@ def lauf_ausfuehren(modell: Modell, bildsatz: Bildsatz, vorhanden: Optional[Lauf
     if not offen:
         return lauf
     wort_zu_klasse = bildsatz.wort_zu_klasse()
-    speicher_ruecksetzen()
+    if modell.nutzt_grafikkarte:
+        speicher_ruecksetzen()
     modell.vorbereiten(woerter)
     try:
         fehler_am_anfang = 0
@@ -146,7 +147,9 @@ def lauf_ausfuehren(modell: Modell, bildsatz: Bildsatz, vorhanden: Optional[Lauf
                 for wort, wert, rahmen in roh if wort in wort_zu_klasse]
             if melde and (nummer % 25 == 0 or nummer == len(offen)):
                 melde(f'  {modell.angabe}: Bild {nummer}/{len(offen)}')
-        spitze = speicher_spitze_mib()
+        # Speicher nur bei Modellen auf der Grafikkarte; sonst stünde dort
+        # 0 MiB oder der Speicher eines anderen Modells im selben Prozess.
+        spitze = speicher_spitze_mib() if modell.nutzt_grafikkarte else None
         if spitze is not None:
             lauf.speicher_mib = spitze
             lauf.grafikkarte = grafikkarte()
