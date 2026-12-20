@@ -9,6 +9,32 @@ aufnehmen und beschriften, dann die Modelle vergleichen (Schritte in der
 [README](README.md); oder den lokalen Agenten mit [AUFTRAG.md](AUFTRAG.md)). Danach entscheidet Christopher mit Zahlen über Sucher
 und Prüfer. Kein Antrieb nötig.
 
+## 20.12.2026: Zweiter Befund vom KI-Rechner behoben (torch nur einmal ladbar)
+
+Nach `1a0457d` meldete der lokale Agent auf dem KI-Rechner: 1 von 115 Tests
+bricht ab (`test_modelle.Ultralytics.test_yoloworld_wie_im_knoten`,
+`SystemError: … bad call flags` beim `import torch`). Einzeln lief der Test
+durch. Seine Erklärung stimmte und ist hier nachgestellt:
+
+- `torch` lässt sich in einem Prozess nur einmal laden. Ein Test
+  (`Transformers.test_bibliothek_fehlt`) lud das echte `torch`, während die
+  Modulliste mit `mock.patch.dict` ausgetauscht war. Beim Zurücksetzen fiel
+  `torch` wieder heraus, und jedes weitere Laden scheiterte. Hier meldete
+  torch 2.16 das als ImportError, den der Code abfing; torch 2.13 mit CUDA
+  auf dem KI-Rechner meldet SystemError.
+- Behoben im Code: Die Mess- und Wartefunktionen laden `torch` nie selbst,
+  sie fragen nur ein schon geladenes (`sys.modules`).
+- Behoben in den Tests: `module_ersetzen` in `tests/hilfe.py` tauscht nur
+  die genannten Module und lässt alles andere geladen. Ein Test verbietet
+  `mock.patch.dict` auf der Modulliste; `test_hilfe.py` prüft die Hilfe mit
+  einem Paket, das sich nur einmal laden lässt.
+- Neuer CI-Schritt „wie auf dem KI-Rechner“ mit nachgestelltem torch
+  (`tests/umgebungen/ki_rechner`): Grafikkarte da, zweites Laden SystemError.
+
+**Geprüft:** 121 Tests grün ohne Grafikkarte, mit nachgestellter Grafikkarte,
+mit torch nur einmal ladbar, mit langsam ladendem torch, mit echtem torch
+2.16 (CPU), mit Python 3.11, 3.12 und 3.13.
+
 ## 20.12.2026: Befund vom KI-Rechner behoben (Tests mit Grafikkarte)
 
 Der lokale Agent hat Schritt 1 des Auftrags ausgeführt und wie vorgesehen

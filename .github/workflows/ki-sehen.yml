@@ -32,6 +32,11 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python -m unittest discover -s ki_sehen/tests -v
+      - name: Unit tests wie auf dem KI-Rechner (Grafikkarte, torch nur einmal ladbar)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: ki_sehen/tests/umgebungen/ki_rechner
+        run: python -m unittest discover -s ki_sehen/tests
       - name: Beispiel mit der Attrappe (Auskunft, kein Kriterium)
         env:
           PYTHONDONTWRITEBYTECODE: "1"

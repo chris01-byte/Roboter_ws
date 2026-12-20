@@ -3,6 +3,7 @@
 Alles läuft ohne Netz, ohne Grafikkarte und ohne ROS. Bildsätze entstehen in
 einem Ordner außerhalb des Repositorys und verschwinden nach dem Test.
 """
+import contextlib
 import shutil
 import struct
 import sys
@@ -11,7 +12,6 @@ import threading
 import types
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ORDNER = Path(__file__).resolve().parents[1]
 for _pfad in (ORDNER, ORDNER / 'werkzeuge'):
@@ -45,6 +45,41 @@ class MitOrdner(unittest.TestCase):
         return bildsatz
 
 
+FEHLT = object()       # für module_ersetzen: diesen Eintrag während des Tests entfernen
+
+
+@contextlib.contextmanager
+def module_ersetzen(ersatz):
+    """Genau die genannten Einträge in ``sys.modules`` tauschen und genau sie
+    danach zurücksetzen.
+
+    Nicht ``mock.patch.dict`` auf die Modulliste: Das setzt beim Verlassen die
+    ganze Modulliste zurück und entfernt dabei auch, was während des Tests zum
+    ersten Mal geladen wurde. torch lässt sich in einem Prozess nur einmal
+    laden; danach scheiterte jedes weitere Laden mit SystemError (Befund vom
+    KI-Rechner, 20.12.2026).
+    """
+    vorher = {name: sys.modules.get(name, FEHLT) for name in ersatz}
+    try:
+        for name, modul in ersatz.items():
+            if modul is FEHLT:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = modul
+        yield
+    finally:
+        for name, alt in vorher.items():
+            if alt is FEHLT:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = alt
+
+
+def ohne_grafikkarte():
+    """``torch`` nachstellen, wie auf einem Rechner ohne Grafikkarte."""
+    return module_ersetzen({'torch': types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))})
+
+
 def grafikkarte_nachgestellt(spitze_mib: float = 0.0, aufrufe=None):
     """``torch`` mit einer Grafikkarte nachstellen, wie auf dem KI-Rechner.
 
@@ -59,7 +94,7 @@ def grafikkarte_nachgestellt(spitze_mib: float = 0.0, aufrufe=None):
         reset_peak_memory_stats=lambda: aufrufe.append('zurücksetzen'),
         max_memory_reserved=lambda: int(spitze_mib * 1024 * 1024),
         synchronize=lambda: aufrufe.append('warten'))
-    return mock.patch.dict(sys.modules, {'torch': types.SimpleNamespace(cuda=cuda)})
+    return module_ersetzen({'torch': types.SimpleNamespace(cuda=cuda)})
 
 
 class Kamera:
@@ -92,4 +127,5 @@ class Kamera:
         return False
 
 
-__all__ = ['ORDNER', 'GROSSER_PLAN', 'Kamera', 'MitOrdner', 'grafikkarte_nachgestellt', 'jpeg_kopf', 'png_bytes']
+__all__ = ['FEHLT', 'ORDNER', 'GROSSER_PLAN', 'Kamera', 'MitOrdner', 'grafikkarte_nachgestellt',
+           'jpeg_kopf', 'module_ersetzen', 'ohne_grafikkarte', 'png_bytes']

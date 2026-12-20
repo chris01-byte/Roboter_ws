@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hilfe import MitOrdner, grafikkarte_nachgestellt
+from hilfe import FEHLT, MitOrdner, grafikkarte_nachgestellt, module_ersetzen, ohne_grafikkarte
 
 from sehen import modelle
 from sehen.modelle import (MIN_WERT, Attrappe, GroundingDino, ModellFehler, Yoloe, YoloWelt, gemessen,
@@ -80,8 +80,7 @@ class AttrappeTest(MitOrdner):
         """Gefunden am KI-Rechner (20.12.2026): Das erste Laden von torch dauert
         Sekunden. Es darf nicht in der gemessenen Zeit landen."""
         satz = self.satz()
-        with mock.patch.dict(sys.modules):
-            sys.modules.pop('torch', None)
+        with module_ersetzen({'torch': FEHLT}):
             echtes_import = __import__
 
             def kein_torch(name, *a, **k):
@@ -160,10 +159,11 @@ class Ultralytics(MitOrdner):
         super().setUp()
         self.protokoll = []
         gewichte = mock.patch.object(modelle, 'GEWICHTE_ORDNER', self.ordner / 'gewichte')
-        nachbau = mock.patch.dict(sys.modules, {'ultralytics': _nachbau_ultralytics(self.protokoll)})
-        for p in (gewichte, nachbau):
-            p.start()
-            self.addCleanup(p.stop)
+        gewichte.start()
+        self.addCleanup(gewichte.stop)
+        for kontext in (module_ersetzen({'ultralytics': _nachbau_ultralytics(self.protokoll)}), ohne_grafikkarte()):
+            kontext.__enter__()
+            self.addCleanup(kontext.__exit__, None, None, None)
 
     def test_yoloworld_wie_im_knoten(self):
         vorher = os.getcwd()
@@ -199,19 +199,19 @@ class Ultralytics(MitOrdner):
         self.assertEqual(self.protokoll[0][1], str(eigene.resolve()))
 
     def test_bibliothek_fehlt(self):
-        with mock.patch.dict(sys.modules, {'ultralytics': None}):
+        with module_ersetzen({'ultralytics': None}):
             with self.assertRaisesRegex(ModellFehler, 'pip install ultralytics'):
                 YoloWelt('yolov8s-worldv2.pt').vorbereiten(WOERTER)
 
     def test_alte_bibliothek_ohne_yoloe(self):
-        with mock.patch.dict(sys.modules, {'ultralytics': types.SimpleNamespace()}):
+        with module_ersetzen({'ultralytics': types.SimpleNamespace()}):
             with self.assertRaisesRegex(ModellFehler, 'upgrade'):
                 Yoloe('yoloe-11s-seg.pt').vorbereiten(WOERTER)
 
     def test_fehler_beim_laden_wird_klartext(self):
         def kaputt(pfad):
             raise RuntimeError('Netz weg')
-        with mock.patch.dict(sys.modules, {'ultralytics': types.SimpleNamespace(YOLOWorld=kaputt)}):
+        with module_ersetzen({'ultralytics': types.SimpleNamespace(YOLOWorld=kaputt)}):
             with self.assertRaisesRegex(ModellFehler, 'Netz weg'):
                 YoloWelt('yolov8s-worldv2.pt').vorbereiten(WOERTER)
 
@@ -290,7 +290,7 @@ def _nachbau_transformers(protokoll, schluessel='text_labels'):
 class Transformers(unittest.TestCase):
     def _lauf(self, schluessel):
         protokoll = []
-        with mock.patch.dict(sys.modules, _nachbau_transformers(protokoll, schluessel)):
+        with module_ersetzen(_nachbau_transformers(protokoll, schluessel)):
             m = GroundingDino('IDEA-Research/grounding-dino-tiny')
             m.vorbereiten(WOERTER)
             treffer = m.erkenne(Path('foto.jpg'))
@@ -312,7 +312,8 @@ class Transformers(unittest.TestCase):
         self.assertEqual([t[0] for t in treffer], ['remote control', 'cup'])
 
     def test_bibliothek_fehlt(self):
-        with mock.patch.dict(sys.modules, {'transformers': None}):
+        # torch nachgestellt: Sonst lüde vorbereiten() hier das echte torch.
+        with module_ersetzen({'transformers': None}), ohne_grafikkarte():
             with self.assertRaisesRegex(ModellFehler, 'pip install transformers'):
                 GroundingDino('IDEA-Research/grounding-dino-tiny').vorbereiten(WOERTER)
 
@@ -324,11 +325,11 @@ class Transformers(unittest.TestCase):
 class Speicher(unittest.TestCase):
     def test_ohne_grafikkarte_keine_messung(self):
         ohne = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False))
-        with mock.patch.dict(sys.modules, {'torch': ohne}):
+        with module_ersetzen({'torch': ohne}):
             self.assertIsNone(modelle.speicher_spitze_mib())
             self.assertIsNone(modelle.grafikkarte())
             modelle.speicher_ruecksetzen()
-        with mock.patch.dict(sys.modules, {'torch': None}):
+        with module_ersetzen({'torch': FEHLT}):
             self.assertIsNone(modelle.speicher_spitze_mib())
 
     def test_mit_grafikkarte(self):
@@ -338,11 +339,42 @@ class Speicher(unittest.TestCase):
                                      reset_peak_memory_stats=lambda: rufe.append('zurück'),
                                      max_memory_reserved=lambda: 3 * 1024 * 1024 * 1024,
                                      synchronize=lambda: rufe.append('warten'))
-        with mock.patch.dict(sys.modules, {'torch': types.SimpleNamespace(cuda=cuda)}):
+        with module_ersetzen({'torch': types.SimpleNamespace(cuda=cuda)}):
             modelle.speicher_ruecksetzen()
             self.assertEqual(modelle.speicher_spitze_mib(), 3072.0)
             self.assertEqual(modelle.grafikkarte(), 'RTX 3090')
         self.assertEqual(rufe, ['leer', 'zurück'])
+
+
+
+class KeinTorchLaden(unittest.TestCase):
+    """Befund vom KI-Rechner (20.12.2026): torch lässt sich in einem Prozess nur
+    einmal laden. Der Code lädt es deshalb nie selbst, und die Tests tauschen
+    die Modulliste nie als Ganzes aus."""
+
+    def test_speicherfunktionen_laden_kein_torch(self):
+        echtes_import = __import__
+
+        def kein_torch(name, *a, **k):
+            if name == 'torch':
+                raise AssertionError('torch darf hier nicht geladen werden')
+            return echtes_import(name, *a, **k)
+
+        with module_ersetzen({'torch': FEHLT}), mock.patch('builtins.__import__', side_effect=kein_torch):
+            modelle.speicher_ruecksetzen()
+            self.assertIsNone(modelle.speicher_spitze_mib())
+            self.assertIsNone(modelle.grafikkarte())
+            modelle._warten_bis_fertig()
+
+    def test_tests_tauschen_die_modulliste_nie_als_ganzes(self):
+        ordner = Path(__file__).resolve().parent
+        verboten = 'patch.dict(' + 'sys.modules'
+        verboten2 = "patch.dict('" + "sys.modules'"
+        for datei in sorted(ordner.glob('*.py')):
+            text = datei.read_text(encoding='utf-8')
+            with self.subTest(datei.name):
+                self.assertNotIn(verboten, text, 'module_ersetzen aus hilfe.py nehmen')
+                self.assertNotIn(verboten2, text, 'module_ersetzen aus hilfe.py nehmen')
 
 
 if __name__ == '__main__':

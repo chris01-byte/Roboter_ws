@@ -73,11 +73,14 @@ class Modell:
 # ---------------------------------------------------------------- Grafikspeicher
 
 def _torch():
-    try:
-        import torch
-    except ImportError:
-        return None
-    return torch
+    """Das schon geladene torch, sonst None. Lädt torch nie selbst.
+
+    Hat noch kein Modell torch geladen, lief auch nichts auf der Grafikkarte;
+    dann gibt es nichts zu messen. Selbst laden wäre schädlich: Das erste Laden
+    dauert Sekunden, und torch lässt sich in einem Prozess nur einmal laden
+    (Befund KI-Rechner, 20.12.2026).
+    """
+    return sys.modules.get('torch')
 
 
 def grafikkarte() -> Optional[str]:
@@ -105,7 +108,7 @@ def speicher_spitze_mib() -> Optional[float]:
 def _warten_bis_fertig() -> None:
     # Nur ein schon geladenes torch fragen: torch erst hier zu laden, dauert
     # beim ersten Mal Sekunden und landete sonst in der gemessenen Zeit.
-    torch = sys.modules.get('torch')
+    torch = _torch()
     if torch is not None and torch.cuda.is_available():
         torch.cuda.synchronize()
 

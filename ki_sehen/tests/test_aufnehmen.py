@@ -7,9 +7,8 @@ import threading
 import time
 import unittest
 from http.server import ThreadingHTTPServer
-from unittest import mock
 
-from hilfe import ORDNER, Kamera, MitOrdner, jpeg_kopf
+from hilfe import ORDNER, Kamera, MitOrdner, jpeg_kopf, module_ersetzen
 
 import aufnehmen
 from aufnehmen import Aufnahme, Eingang, Plan
@@ -288,7 +287,7 @@ class Start(MitOrdner):
     def test_stand_ohne_ros(self):
         satz = lesen_oder_neu(self.ordner / 's1')
         aufnehmen.bild_hinzufuegen(satz, bild(1), 1.0)
-        with mock.patch.dict('sys.modules', {'rclpy': None}):
+        with module_ersetzen({'rclpy': None}):
             code, aus, _ = self._main(self.ordner / 's1', '--stand')
         self.assertEqual(code, 0)
         self.assertIn('1 Foto im Ordner.', aus)
@@ -296,7 +295,7 @@ class Start(MitOrdner):
         self.assertIn('ohne Tasse:   0 von 60 (offen)', aus)
 
     def test_ohne_ros_klare_meldung(self):
-        with mock.patch.dict('sys.modules', {'rclpy': None}):
+        with module_ersetzen({'rclpy': None}):
             code, _, fehler = self._main(self.ordner / 's1')
         self.assertEqual(code, 2)
         self.assertIn('ROS 2 fehlt', fehler)
