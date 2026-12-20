@@ -15,6 +15,14 @@ festgehalten (KONZEPT 10.39); Auftrag K-6u (mit Antrieb) ersetzt K-6t.**
   Ursache war eine falsche Erwartung im Auftrag (Zählung von
   `ControllerSelector`: Kommentar und Knoten = 2). Berichtigt; nichts gebaut,
   nichts gestartet.
+- **Zweiter Versuch von K-6u (11:54 bis 12:30):** Build und Tests unter
+  Humble bestanden; Raumfahrt mit Einparken ohne Antrieb bereit (beide
+  Regler, Baum ladbar). Der Anlern-Start ohne Antrieb blieb „NICHT BEREIT:
+  die Aufnahme hat keine Karte gebunden“, obwohl Karte und Standort da waren.
+  Ursache: Die Aufnahme meldete ihren (gelatchten) Stand nicht neu, als die
+  Karte kam. Berichtigt (Test schlägt am alten Stand fehl); der dritte
+  Versuch baut in ein neues Release `k6u3-…`. Beim Beenden warf der Wächter
+  einen bekannten Fehler von rclpy (Humble), ohne Folgen.
 
 **20.12.2026 (später): Anlern-Start gebaut und in der Simulation geprüft
 (KONZEPT 2.44). K-6t (ohne Antrieb) bleibt der nächste Auftrag.**

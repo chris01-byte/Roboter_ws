@@ -43,8 +43,20 @@ Auftrag: Das Wort steht im Baum einmal im Kommentar und einmal als Knoten.
 Die Zeile zählt jetzt nur den Knoten (`<ControllerSelector `). Sonst ist der
 Auftrag unverändert; nichts wurde gebaut oder gestartet.
 
+**Zweiter Versuch (20.12.2026, 11:54 bis 12:30):** Build und Tests unter
+Humble bestanden (1808 und 347 bestanden, 1 erwartet fehlgeschlagen), die
+Raumfahrt mit Einparken ohne Antrieb war bereit (beide Regler, Baum
+ladbar). Der Anlern-Start ohne Antrieb blieb „NICHT BEREIT: die Aufnahme
+hat keine Karte gebunden“, und der Agent hörte richtig auf. Ursache (in der
+Cloud nachgestellt): Die Aufnahme meldete ihren Stand nur beim Start und bei
+Aufnahmen; die Karte kam danach, die Meldung „keine Karte“ blieb stehen. Die
+Aufnahme meldet jetzt neu, sobald die Karte da ist. Darum ein neuer Build in
+ein neues Release `k6u3-<STAMP>` mit `k6u3.env`; Release
+`k6u-20261220_1154` und `k6u.env` aus dem zweiten Versuch bleiben
+unverändert liegen. Sonst ist der Auftrag unverändert.
+
 **Rückfall:** Das Release `k6q-20261218_2332` mit `k6q.env` bleibt
-unverändert liegen; dieser Auftrag legt daneben `k6u-<STAMP>` und `k6u.env`
+unverändert liegen; dieser Auftrag legt daneben `k6u3-<STAMP>` und `k6u3.env`
 an. Gespeicherte Durchfahrten liegen in `~/.local/share/amadeus/durchfahrten/`
 (eine Datei je Karte) und wirken nur mit `--einparken`.
 
@@ -96,7 +108,7 @@ python3 tools/kartierung/roboterknoten.py; echo "exit=$?"
 ls -d ~/.local/share/amadeus/releases/k6q-20261218_2332 ~/roboter_worktrees/k6q.env \
   ~/.local/share/amadeus/releases/ap06-20261010T070231Z/native-install/behaviortree_cpp/share/behaviortree_cpp/cmake \
   2>&1 | sed "s|$HOME|~|g"
-for p in ~/roboter_worktrees/k6u.env ~/.local/share/amadeus/releases/k6u-*; do
+for p in ~/roboter_worktrees/k6u3.env ~/.local/share/amadeus/releases/k6u3-*; do
   [ -e "$p" ] && echo "GIBT ES SCHON: $p" | sed "s|$HOME|~|g"; done
 ls ~/.local/share/amadeus/durchfahrten 2>/dev/null | wc -l
 df -B1G --output=avail ~ | tail -n 1; free -m | sed -n 2p
@@ -142,6 +154,7 @@ grep -cF "'durchfahrt_aufnahme = '" src/robot_navigation/setup.py
 grep -cF 'controller_plugins: ["FollowPath", "Durchfahrt"]' src/robot_bringup/config/nav2_einparken.yaml
 grep -c "<ControllerSelector " src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_einparken.xml
 grep -cF "STUFE = 'pruefen'" src/robot_bringup/launch/anlernen.launch.py
+grep -cF "Karte empfangen, aber ihr Fingerabdruck" src/robot_navigation/robot_navigation/durchfahrt_aufnahme.py
 ls src/robot_navigation/robot_navigation/durchfahrt.py src/robot_navigation/robot_navigation/laserbild.py \
   src/robot_navigation/robot_navigation/durchfahrt_aufnahme.py tools/kartierung/laserbild_messen.py \
   tools/kartierung/anlernen.py tools/kartierung/start_anlernen.sh
@@ -153,7 +166,7 @@ print('Freigabe im Auftrag:', rf.auftrag_gruende(rf.auftrag_titel()) or 'in Ordn
 
 Erwartet: `git status` leer, `pull` ohne Fehler, die Überschrift dieses
 Auftrags, „Pakete seit dem Build von K-6q: mission_manager robot_bringup
-robot_navigation“, viermal `1`, die sechs Dateien und „Freigabe im
+robot_navigation“, fünfmal `1`, die sechs Dateien und „Freigabe im
 Auftrag: in Ordnung“. Jede Abweichung: nichts bauen, nichts starten,
 berichten, Ende. (Steht dort statt „in Ordnung“ ein Grund mit dem Datum,
 geht die Uhr des Jetson falsch oder die Freigabe ist älter als 14 Tage:
@@ -168,32 +181,32 @@ STAMP=$(date +%Y%m%d_%H%M); echo "STAMP=$STAMP"
 Dann (`STAMP` von oben einsetzen; nichts Vorhandenes wird überschrieben):
 
 ```bash
-STAMP=<STAMP>; R=~/.local/share/amadeus/releases/k6u-$STAMP
-[ ! -e "$R" ] && [ ! -e ~/roboter_worktrees/k6u.env ] && mkdir -p "$R/pruefung" && \
-  cp ~/roboter_worktrees/k6q.env ~/roboter_worktrees/k6u.env && echo angelegt
+STAMP=<STAMP>; R=~/.local/share/amadeus/releases/k6u3-$STAMP
+[ ! -e "$R" ] && [ ! -e ~/roboter_worktrees/k6u3.env ] && mkdir -p "$R/pruefung" && \
+  cp ~/roboter_worktrees/k6q.env ~/roboter_worktrees/k6u3.env && echo angelegt
 ```
 
-In `~/roboter_worktrees/k6u.env` mit dem Datei-Werkzeug nur die Zeile
-`export SH_REL=…` auf `$HOME/.local/share/amadeus/releases/k6u-<STAMP>`
+In `~/roboter_worktrees/k6u3.env` mit dem Datei-Werkzeug nur die Zeile
+`export SH_REL=…` auf `$HOME/.local/share/amadeus/releases/k6u3-<STAMP>`
 ändern. Prüfen:
 
 ```bash
-source ~/roboter_worktrees/k6u.env; echo "rc=$?"; echo "$SH_SRC $SH_REL $SH_PR" | sed "s|$HOME|~|g"
+source ~/roboter_worktrees/k6u3.env; echo "rc=$?"; echo "$SH_SRC $SH_REL $SH_PR" | sed "s|$HOME|~|g"
 printenv AMENT_PREFIX_PATH | tr ':' '\n' | grep -c "roboter_ws/install"
-diff ~/roboter_worktrees/k6q.env ~/roboter_worktrees/k6u.env
+diff ~/roboter_worktrees/k6q.env ~/roboter_worktrees/k6u3.env
 mkdir -p "$SH_PR/k6u"
 ```
 
 Erwartet: „angelegt“; `rc=0`; `SH_SRC` ist
 `~/roboter_worktrees/selbstheilung-v2`, `SH_REL` und `SH_PR` liegen unter
-`k6u-<STAMP>`; Zähler `0`; `diff` zeigt genau die eine Zeile. Fehlt
+`k6u3-<STAMP>`; Zähler `0`; `diff` zeigt genau die eine Zeile. Fehlt
 „angelegt“: nichts bauen, berichten, Ende. **Jeder ROS-Befehl ab hier
-beginnt mit `source ~/roboter_worktrees/k6u.env`.**
+beginnt mit `source ~/roboter_worktrees/k6u3.env`.**
 
 Build (wie in K-6q, dieselben 14 Pakete, einige Minuten):
 
 ```bash
-source ~/roboter_worktrees/k6u.env && cd "$SH_SRC" && \
+source ~/roboter_worktrees/k6u3.env && cd "$SH_SRC" && \
 export MAKEFLAGS=-j2 CMAKE_BUILD_PARALLEL_LEVEL=2 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 && \
 SECONDS=0 && colcon --log-base "$SH_REL/product-log" build --executor sequential \
   --base-paths src/amadeus_map_identity src/base_hardware src/robot_interfaces \
@@ -210,7 +223,7 @@ SECONDS=0 && colcon --log-base "$SH_REL/product-log" build --executor sequential
 Danach prüfen, dass der Install diesem Stand entspricht:
 
 ```bash
-source ~/roboter_worktrees/k6u.env; I="$SH_REL/product-install"; cd "$SH_SRC"
+source ~/roboter_worktrees/k6u3.env; I="$SH_REL/product-install"; cd "$SH_SRC"
 ls "$I" | wc -l
 for m in robot_navigation.cmd_vel_mission_gate robot_navigation.einparken robot_navigation.haltepunkt \
     robot_navigation.durchfahrt robot_navigation.laserbild robot_navigation.tuerweg_planer \
@@ -239,7 +252,7 @@ fehlendes Paket: nichts starten, berichten, Ende.
 **3a – Bestand** (Fahrtor, Freikommen aus, Startverträge, Prüfwerkzeug):
 
 ```bash
-source ~/roboter_worktrees/k6u.env && cd "$SH_SRC" && \
+source ~/roboter_worktrees/k6u3.env && cd "$SH_SRC" && \
 env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q -p no:cacheprovider \
   src/robot_navigation/test/test_hwt_freigabe_raumfahrt.py src/robot_navigation/test/test_hwt601_gate_integration.py \
   src/robot_navigation/test/test_hwt601_gate_source_callbacks.py \
@@ -266,7 +279,7 @@ meisten zum ersten Mal unter Humble; dauert einige Minuten, drei der
 Dateien starten echte Knoten):
 
 ```bash
-source ~/roboter_worktrees/k6u.env && cd "$SH_SRC" && \
+source ~/roboter_worktrees/k6u3.env && cd "$SH_SRC" && \
 env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q -p no:cacheprovider \
   src/robot_navigation/test/test_tuerweg.py src/robot_navigation/test/test_tuerweg_planer.py \
   src/robot_navigation/test/test_einparken.py src/robot_navigation/test/test_haltepunkt.py \
@@ -309,7 +322,7 @@ beide Regler hat (Grundlage für das spätere Fahren auf den angelernten
 Wegen).
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
 D="$SH_PR/k6u/raumfahrt1"; mkdir -p "$D"
 K=wohnung/20261207T140133130753Z-2a35c5c2672e
 python3 tools/kartierung/raumfahrt_pruefen.py --vor-start --wiederfinden suchen --bewegung-scharf --einparken | tee "$D/vor_start.txt"; echo "rc=${PIPESTATUS[0]}"
@@ -352,7 +365,7 @@ Dann Schritt S mit `D="$SH_PR/k6u/raumfahrt1"` und `MUSTER=raumfahrt`.
 `anlernen`):
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
 D="<D>"; MUSTER=<MUSTER>
 P=$(cat "$D/start.pid")
 if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q "launch .*$MUSTER.launch.py"; then
@@ -377,7 +390,7 @@ den Bericht; ein Traceback beim Beenden ist kein Grund zum Aufhören. Steht
 Amadeus steht noch in der Mitte des Labors.
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
 D="$SH_PR/k6u/anlernen_ohne"; mkdir -p "$D"
 K=wohnung/20261207T140133130753Z-2a35c5c2672e
 nohup env --default-signal=INT bash tools/kartierung/start_anlernen.sh --steht-still --fassung "$K" \
@@ -394,7 +407,7 @@ Antrieb“ und eine Zeile „PID … (ros2 launch).“; keine Fehlerzeile; die d
 Meldungen „Anlernen OHNE Antrieb …“, „Anlernen: Ortung auf der
 gespeicherten Karte, Wiederfinden Stufe pruefen …“ und „Aufnahme einer
 Durchfahrt bereit …“; letzte Zeile von `zustand.txt` „BEREIT (ohne
-Antrieb)“.
+Antrieb)“, die Zeile davor „Aufnahme: bereit, Karte gebunden“.
 
 Bei „NICHT BEREIT“: 30 s warten und nur die letzte Zeile des Blocks einmal
 (mit `zustand_b.txt`). Bleibt es „NICHT BEREIT“: Gründe wörtlich in den
@@ -406,7 +419,7 @@ Wenn BEREIT – Messung im Stand (Stelle 1, Labor; liest nur, etwa 40 s) und
 Aufnahme im Stand (speichert nichts, weil Amadeus sich nicht bewegt):
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env; D="$SH_PR/k6u/anlernen_ohne"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env; D="$SH_PR/k6u/anlernen_ohne"
 python3 tools/kartierung/laserbild_messen.py --dauer 30 --ausgabe "$D/laserbild_labor.json" 2>&1 | tee "$D/laserbild_labor.txt"; echo "rc=${PIPESTATUS[0]}"
 python3 tools/kartierung/anlernen.py --fertig 2>&1 | tail -n 1 | tee "$D/dienst1.txt"
 python3 tools/kartierung/anlernen.py --beginnen --kennung probe --name Probe 2>&1 | tail -n 1 | tee "$D/dienst2.txt"
@@ -443,7 +456,7 @@ Auf „los“ warten. Bei jeder anderen Antwort: nachfragen, was fehlt; ohne
 „los“ kein Start mit Antrieb.
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
 N=1; D="$SH_PR/k6u/anlernen_mit$N"; mkdir -p "$D"
 K=wohnung/20261207T140133130753Z-2a35c5c2672e
 nohup env --default-signal=INT bash tools/kartierung/start_anlernen.sh --antrieb --steht-still --fassung "$K" \
@@ -515,7 +528,7 @@ Je Stelle:
    laufenden Start; `V` je Aufnahme an dieser Stelle 1, 2, 3):
 
    ```bash
-   cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+   cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
    N=1; D="$SH_PR/k6u/anlernen_mit$N"; NR=1; KENNUNG=labor_hinaus; NAME="Labor hinaus"; MESSEN=nein; V=1
    if [ "$MESSEN" = ja ]; then
      python3 tools/kartierung/laserbild_messen.py --dauer 30 --ausgabe "$D/laserbild_$KENNUNG.json" 2>&1 | tee "$D/laserbild_$KENNUNG.txt"; echo "rc=${PIPESTATUS[0]}"
@@ -539,11 +552,11 @@ Je Stelle:
 3. Auf „fertig“ warten (während des Wartens etwa alle 60 s den Leseblock W
    unten). Schreibt Christopher statt „fertig“ „abbrechen“ oder „nochmal“
    mitten in der Aufnahme: `python3 tools/kartierung/anlernen.py
-   --verwerfen` (mit `source …k6u.env` und `cd` davor), Antwort in den
+   --verwerfen` (mit `source …k6u3.env` und `cd` davor), Antwort in den
    Bericht, dann wie bei „nochmal“ unten. Dann:
 
    ```bash
-   cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+   cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
    N=1; D="$SH_PR/k6u/anlernen_mit$N"; NR=1; V=1
    python3 tools/kartierung/anlernen.py --fertig 2>&1 | tail -n 1 | tee "$D/fertig_${NR}_$V.txt"
    grep -E "\[ERROR\]|Traceback" "$D/start.log" | sed -E "s|$HOME|~|g; s/-?[0-9]+\.[0-9]+/#/g" | cut -c1-160 | sort | uniq -c | head -n 8
@@ -562,7 +575,7 @@ Je Stelle:
 hochzählen; nach einer Nachricht von Christopher sofort, ohne zu warten):
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
 N=1; D="$SH_PR/k6u/anlernen_mit$N"; W=1
 python3 tools/kartierung/anlernen.py --zustand --mit-antrieb --sekunden 3 > "$D/lesen$W.txt" 2>&1; echo "rc=$?"
 grep -E "^/cmd_vel|^Standort|^Aufnahme|^Kreisel|^NICHT BEREIT|^BEREIT" "$D/lesen$W.txt" | cut -c1-200
@@ -600,7 +613,7 @@ in die **Mitte des Labors**, Blick in den Raum, lass den Stick los und
 schreib ‚steht‘.“ Nach „steht“:
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
 N=1; D="$SH_PR/k6u/anlernen_mit$N"
 python3 tools/kartierung/anlernen.py --liste 2>&1 | tee "$D/liste.txt"
 ```
@@ -614,7 +627,7 @@ Nur, wenn Schritt 5 wie erwartet war und `liste.txt` mindestens eine
 Durchfahrt nennt; sonst weiter mit E. Der Antrieb bleibt aus.
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env
 D="$SH_PR/k6u/raumfahrt2"; mkdir -p "$D"
 K=wohnung/20261207T140133130753Z-2a35c5c2672e
 nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh --steht-still --wiederfinden suchen --bewegung-scharf --einparken \
@@ -634,7 +647,7 @@ Schritt S, dann E.
 Nach „getippt“:
 
 ```bash
-cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u.env; D="$SH_PR/k6u/raumfahrt2"
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6u3.env; D="$SH_PR/k6u/raumfahrt2"
 grep -E "\[tuerweg_planer\]: " "$D/start.log" | sed -E 's/^.*\[tuerweg_planer\]: //' | cut -c1-300 | tee "$D/einparken_probe.txt"
 echo "Durchfahrten geladen: $(grep -c 'angelernte Durchfahrt(en) für diese Karte' "$D/start.log"); Etappe bis zum Anfang: $(grep -c 'Etappe bis zum Anfang der Durchfahrt' "$D/start.log")"
 python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden suchen --bewegung-scharf --einparken > "$D/zustand_nach_probe.txt" 2>&1; echo "rc=$?"
@@ -678,7 +691,7 @@ Kurz, in dieser Reihenfolge, ohne Koordinaten:
 
 ## Ende
 
-Es läuft nichts mehr. Das Release `k6u-<STAMP>` und `k6u.env` bleiben
+Es läuft nichts mehr. Das Release `k6u3-<STAMP>` und `k6u3.env` bleiben
 liegen; `k6q` bleibt unverändert. Die angelernten Durchfahrten bleiben in
 `~/.local/share/amadeus/durchfahrten/` und wirken nur in einer Raumfahrt
 mit `--einparken`. Keine weitere Fahrt. Den Bericht gibt Christopher in die
