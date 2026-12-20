@@ -1500,6 +1500,46 @@ Handfahrt (Ruckeln, Stillstände, Korrekturen); die engen Türen beim
 Anlernen; ob die laufende Lageprüfung bei der Handfahrt sicher bleibt; eine
 Gegenprobe auf einem erfundenen Grundriss.
 
+### 2.45 Versuch „Grenzen zurücknehmen“ auf der Karte der Laborwohnung (Simulation, 20.12.2026)
+
+Anlass: Christopher nach dem dritten Versuch von K-6u (10.40). Versuch nur in
+der Cloud, auf lokalen Arbeitsbäumen (nicht gepusht): dieselben acht Wege
+wie in 2.40, je zwei Saaten (16 Fahrten je Variante).
+
+| Variante | angekommen | Küche und Bad | Planer ohne Weg (Meldungen) | Regler „collision ahead“ | Berührung |
+|---|---|---|---|---|---|
+| heute (2.40, a) | 6 von 12 | 2 von 8 | 42 | 344 | 0 |
+| Einparken (2.40, b) | 5 von 12 | 1 von 8 | 42 | 411 | 0 |
+| WB1: „Annäherung“ statt Haltebereich | 8 von 14 | 1 von 8 | 26 | 255 | 0 |
+| WB2: dazu Einparken, Drehkreis aus der gepolsterten Kontur | 8 von 16 | 0 von 8 | 26 | 475 | 0 |
+| WB3: dazu Planer-Kreis 0,25 statt 0,28 m | **11 von 16** | **3 von 8** | **0** | 266 | 0 |
+| WB4: dazu Zurücksetzen (Freikommen) | 11 von 16 | 3 von 8 | 0 | 356 | 0 |
+
+(Bei a und b fuhr die zweite Saat nur Küche und Bad; WB1 hat zwei
+ungültige Läufe: Start unter Last nicht bereit.)
+
+- **Annäherung** (Kollisionsmonitor, Aktion `approach` mit der gepolsterten
+  Kontur, 2 s voraus) lädt unter Jazzy und bremst; in der Simulation hielt
+  der Monitor danach nie mehr an. Allein bringt sie in der Simulation nichts,
+  weil dort niemand an einer Schwelle wegdriftet; am Roboter hielt der
+  Haltebereich in K-6q siebenmal in der Tür (2.38).
+- **Planer-Kreis 0,25 m** (halbe Breite plus Polster): Der Planer fand immer
+  einen Weg, das Einparken fand wieder Parkpunkte (6 Etappen).
+- **Was danach scheitert:** der Regler (prüft seine gepolsterte Kontur 2,5 s
+  voraus und verweigert jede Bewegung, sobald das Polster ein Hindernis
+  berührt, auch das Drehen) und zwei Regeln des Einparkens: „kein Platz zum
+  Drehen davor (höchstens 0,43 m frei)“ bei 0,44 m Bedarf (gepolsterte
+  Ecke plus 3 cm Laserrauschen) und „kein freier Punkt dahinter“ (der Punkt
+  hinter der Tür muss außerhalb der Aufblähung von 0,45 m liegen).
+- **Zurücksetzen, wie gebaut, fuhr nie:** 5 Anfragen, 0 Rückfahrten.
+
+**Folgerungen (Agent):** Die Grenzen zurückzunehmen hilft, reicht aber
+allein nicht. Was fehlt, ist das, was Christopher mit dem Controller tut:
+an der Tür neu ansetzen (ein Stück zurück, zur Türmitte drehen, gerade
+hindurch). Dazu die zwei Regeln des Einparkens aus der echten Kontur statt
+aus Haltebereich und Aufblähung. Nicht geprüft: am Roboter; auf erfundenen
+Grundrissen (Gegenprobe gegen Überanpassung).
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -3251,6 +3291,26 @@ braucht einen eigenen Auftrag und eine eigene Freigabe.
 K-6u auf: erst Build, Tests und die Prüfung im Stand, dann das Anlernen mit
 Antrieb, zum Schluss eine Probe im Stand, ob die Raumfahrt die angelernten
 Durchfahrten findet.
+
+### 10.40 Vorgabe: Amadeus soll selbst drehen und zurücksetzen, die Grenzen zurücknehmen (20.12.2026)
+
+**Anlass:** Der dritte Versuch von K-6u (Bericht noch nicht in der Cloud).
+Christopher (wörtlich): „Das mit dem Anlernen hat nicht richtig geklappt,
+da er an den Türschwellen immer etwas wegdriftet und somit immer Fehler
+auftauchen. Ich habe ihn jetzt mal per Controller drehen lassen und er dreht
+ja so gut wie um seine eigene Achse. Deswegen, warum kann er nicht selber
+während laufender Fahrmanöver sich drehen und ein Stückchen rückwärts
+bewegen? Das muss er einfach können und wir müssen die Grenzen, die er um
+sich einnimmt, zurücknehmen, damit er sich selber mehr Freiraum und Platz
+gibt.“
+
+Damit ist die offene Wahl aus 10.23 zugunsten von Weg B („Annäherung“
+statt hartem Halt) gefallen, und die Grenzen des Planers und des Einparkens
+sollen aus der echten Kontur kommen. **Umsetzung (Agent):** zuerst gemessen
+(2.45); der Umbau betrifft den Schutzbereich (Kollisionsmonitor) und das
+Fahrverhalten jeder Raumfahrt: eigener Schalter (Vorgabe aus), eigener
+Commit, eigene Prüfung in der Simulation (auch auf erfundenen Grundrissen),
+am Roboter mit eigener Freigabe.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

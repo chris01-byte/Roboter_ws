@@ -1,5 +1,16 @@
 # Handkartierung in der App – aktueller Status
 
+**20.12.2026 (spät): Vorgabe „selbst drehen und zurücksetzen, Grenzen
+zurücknehmen“ (KONZEPT 10.40); erster Versuch in der Simulation (2.45).**
+- **K-6u, dritter Versuch:** Anlernen klappte laut Christopher nicht (Drift
+  an den Türschwellen, immer Fehler). Bericht steht aus.
+- **Versuch:** Annäherung statt Haltebereich, Planer-Kreis 0,25 m und
+  Drehkreis aus der Kontur: 11 von 16 Fahrten angekommen (heute 6 von 12),
+  Küche und Bad 3 von 8 (heute 2 von 8), keine Berührung. Danach scheitert er
+  am Regler und an zwei Regeln des Einparkens; Zurücksetzen fuhr nie.
+- **Nächster Schritt (Vorschlag):** die Grenzen als Paket mit Schalter bauen
+  und „neu ansetzen“ (zurück, zur Türmitte drehen, gerade hindurch).
+
 **20.12.2026 (abends): Freigabe für das Anlernen mit dem Controller
 festgehalten (KONZEPT 10.39); Auftrag K-6u (mit Antrieb) ersetzt K-6t.**
 - **Freigegeben:** Handfahrt beim Anlernen in Labor, Flur, Küche und Bad,
